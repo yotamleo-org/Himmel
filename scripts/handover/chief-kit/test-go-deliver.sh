@@ -26,7 +26,7 @@ STEM33=$KP-1-N1-go-s1-2026-11-26; STEM33B=$KP-1-N1b-go-s1-2026-11-26; STEM33N2=$
 ANCHOR33="$(cd "$HERE/../../.." && pwd)"
 mkdir -p "$D33/bin" "$D33/fx"
 W33="$D33/fx/$STEM33.md"; W33N2="$D33/fx/$STEM33N2.md"; C33="$D33/fx/chief-33.md"
-ROOT33="$D33/root"; GO33="$ROOT33/.locks/go/42.$SHA"
+GDIR33="$D33/root"; GO33="$GDIR33/.locks/go/42.$SHA"
 BUSLOG33="$D33/bus.log"; BODY33="$D33/bus.body"; export BUSLOG33 BODY33
 CENSUS33_DEF=$(printf '4242\t%s' "$STEM33")
 cat > "$D33/bin/bus" <<'STUB'
@@ -56,14 +56,14 @@ c33() { printf '# chief\n\n## Live state\n\n%s\n\n## Results\n' "$2" > "$1"; }
 m33() { printf '{"workers":[%s]}\n' "$2" > "${1%.md}.fleet.json"; }
 row33() { printf '{"label":"%s","doc":"%s"%s}' "$1" "$2" "${3:+,\"lane\":\"$3\"}"; }
 fx33() {
-  rm -rf "$ROOT33" "$BUSLOG33" "$BODY33" "${C33%.md}.fleet.json"; mkdir -p "$ROOT33"
+  rm -rf "$GDIR33" "$BUSLOG33" "$BODY33" "${C33%.md}.fleet.json"; mkdir -p "$GDIR33"
   w33 "$W33" N1 "$BTOK33" "- 10:00 READY 42 $SHA GREEN"
   c33 "$C33" "workers: \`N1:$TOK33:lock-n1:4242\`"
   m33 "$C33" "$(row33 N1 "$W33" native)"
 }
 go33() {
   rc33=0
-  out33=$(env -u HIMMEL_BUS_NAME HANDOVER_DIR="$ROOT33" GO_DELIVER_BUS="$D33/bin/bus" GO_DELIVER_CENSUS="$D33/bin/census" \
+  out33=$(env -u HIMMEL_BUS_NAME HANDOVER_DIR="$GDIR33" GO_DELIVER_BUS="$D33/bin/bus" GO_DELIVER_CENSUS="$D33/bin/census" \
     CENSUS33="${CENSUS33-$CENSUS33_DEF}" ${BUS_NAME33:+HIMMEL_BUS_NAME="$BUS_NAME33"} \
     bash "${SCRIPT33:-$SCRIPT}" "$@" 2>"$D33/err") || rc33=$?
   err33=$(cat "$D33/err")
@@ -71,7 +71,7 @@ go33() {
 nrec33() { if [ -f "$BUSLOG33" ]; then wc -l < "$BUSLOG33" | tr -d ' '; else echo 0; fi; }
 tokleak33() {
   { printf '%s\n' "$out33" | grep -v '^SENDMESSAGE to='; printf '%s\n' "$err33"; fxread33 "$GO33"
-    find "$ROOT33" -path '*/verdicts/*' -type f -exec cat {} + 2>/dev/null; } | grep -cE "$TOK33|$BTOK33" || true
+    find "$GDIR33" -path '*/verdicts/*' -type f -exec cat {} + 2>/dev/null; } | grep -cE "$TOK33|$BTOK33" || true
 }
 fxread33() { case "$1" in "$D33"/*) cat "$1" 2>/dev/null ;; esac; }
 line33() { printf '%s\n' "$out33" | sed -n "${1}p"; }
@@ -114,9 +114,9 @@ check "GD4d: a token across character 150 is redacted before the cut" "$(line33 
 fx33; BUS33_MODE=noref BUS33_TOK="$TOK33" go33 --doc "$C33" --contract yes 42 "$SHA"
 check "GD4e: exit 0 with no record number -> bus-failed, redacted" "$(line33 1)" "NOT-SENT 42 $H833 reason=bus-failed bus send printed no record number: bus: rejected token <token>"
 check "GD4e: no token outside the SENDMESSAGE line" "$(tokleak33)" "0"
-fx33; mkdir -p "$ROOT33/$VSCOPE"; cp "$C33" "$ROOT33/$VSCOPE/chief-33.md"; cp "${C33%.md}.fleet.json" "$ROOT33/$VSCOPE/chief-33.fleet.json"
+fx33; mkdir -p "$GDIR33/$VSCOPE"; cp "$C33" "$GDIR33/$VSCOPE/chief-33.md"; cp "${C33%.md}.fleet.json" "$GDIR33/$VSCOPE/chief-33.fleet.json"
 BUS_NAME33=chief-33 go33 --fix-main-red 9 42 "$SHA"
-check "GD4c: a FIX-GO with a resolvable chief doc: exit 0, the fix-GO file is written" "$rc33|$(test -f "$ROOT33/.locks/go/fix-main-red.42.$SHA.9" && echo yes)" "0|yes"
+check "GD4c: a FIX-GO with a resolvable chief doc: exit 0, the fix-GO file is written" "$rc33|$(test -f "$GDIR33/.locks/go/fix-main-red.42.$SHA.9" && echo yes)" "0|yes"
 check "GD4c: no bus record and no SENT or NOT-SENT line" "$(nrec33)|$(grep -cE '^(SENT|NOT-SENT) ' <<< "$out33")" "0|0"
 if command -v timeout >/dev/null 2>&1; then
   fx33; t33=$SECONDS; BUS33_MODE='sleep' go33 --doc "$C33" --contract yes 42 "$SHA"; t33=$((SECONDS - t33))
@@ -126,10 +126,10 @@ else
   echo "ok - GD4b: skipped, no timeout binary"
 fi
 
-fx33; mkdir -p "$ROOT33/$VSCOPE"; cp "$C33" "$ROOT33/$VSCOPE/chief-33.md"; cp "${C33%.md}.fleet.json" "$ROOT33/$VSCOPE/chief-33.fleet.json"
+fx33; mkdir -p "$GDIR33/$VSCOPE"; cp "$C33" "$GDIR33/$VSCOPE/chief-33.md"; cp "${C33%.md}.fleet.json" "$GDIR33/$VSCOPE/chief-33.fleet.json"
 BUS_NAME33=chief-33 go33 --contract yes 42 "$SHA"
 check "GD5: no --doc, the chief doc from HIMMEL_BUS_NAME -> SENT" "$(line33 1)" "SENT 42 $H833 to N1 bus=#7"
-fx33; rc33=0; HANDOVER_DIR="$ROOT33" HIMMEL_CONSOLE_LEG=1 GO_DELIVER_BUS="$D33/bin/bus" GO_DELIVER_CENSUS="$D33/bin/census" \
+fx33; rc33=0; HANDOVER_DIR="$GDIR33" HIMMEL_CONSOLE_LEG=1 GO_DELIVER_BUS="$D33/bin/bus" GO_DELIVER_CENSUS="$D33/bin/census" \
   _as_claude bash "$SCRIPT" --doc "$C33" --contract yes 42 "$SHA" >/dev/null 2>&1 || rc33=$?
 check "GD5c: a worker -> exit 3, no record" "$rc33|$(nrec33)" "3|0"
 
@@ -155,7 +155,7 @@ check "GD8: a Merge: chief brief is GOed by hand -> SENT" "$(line33 1)" "SENT 42
 fx33; go33 --no-deliver --repo o/r --trust-reviewed q33 42 "$SHA"
 check "GD8c: --no-deliver with --repo -> exit 2" "$rc33|$(nrec33)" "2|0"
 
-fx33; VPR=42 verdict "$ROOT33" q33 "**GO** for head \`$SHA\`."; go33 --doc "$C33" --contract yes --trust-reviewed q33 42 "$SHA"
+fx33; VPR=42 verdict "$GDIR33" q33 "**GO** for head \`$SHA\`."; go33 --doc "$C33" --contract yes --trust-reviewed q33 42 "$SHA"
 check "GD9: a trust-reviewed GO -> SENT" "$(line33 1)" "SENT 42 $H833 to N1 bus=#7"
 fx33; go33 --doc "$C33" --contract yes --trust-reviewed q33 42 "$SHA"
 check "GD9c: no verdict -> exit 5, no record" "$rc33|$(nrec33)" "5|0"
@@ -185,7 +185,7 @@ check "GD18: an incomplete census (exit 3) is never read as a unique match" "$(l
 fx33; CENSUS33="$(printf '4242\t%s' "$STEM33B")" go33 --doc "$C33" --contract yes 42 "$SHA"
 check "GD15: a worker relaunched under a lettered label -> SENT" "$(line33 1)|$(cat "$BUSLOG33" 2>/dev/null)" "SENT 42 $H833 to N1 bus=#7|send $STEM33B"
 
-fx33; mkdir -p "$ROOT33/$VSCOPE"; cp "$C33" "$ROOT33/$VSCOPE/chief-33.md"; cp "${C33%.md}.fleet.json" "$ROOT33/$VSCOPE/chief-33.fleet.json"
+fx33; mkdir -p "$GDIR33/$VSCOPE"; cp "$C33" "$GDIR33/$VSCOPE/chief-33.md"; cp "${C33%.md}.fleet.json" "$GDIR33/$VSCOPE/chief-33.fleet.json"
 BUS_NAME33=chief-33 go33 --doc "$D33/fx/missing.md" --contract yes 42 "$SHA"
 check "GD16: an unreadable --doc never falls back to HIMMEL_BUS_NAME" "$(line33 1)|$(nrec33)" "NOT-SENT 42 $H833 reason=no-chief-doc|0"
 
@@ -200,7 +200,7 @@ check "GD17: an unloadable library -> NOT-SENT no-library, exit 0, the path last
 # shellcheck disable=SC2016  # the spy expands its own $4 when it runs
 printf '. %q || return 1\ngd_worker_token() { printf "%%s\\n" "${4:-<none>}" >> %q; return 1; }\n' "$ANCHOR33/scripts/handover/chief-kit/go-deliver.sh" "$D33/root.log" > "$LT33/scripts/handover/chief-kit/go-deliver.sh"
 fx33; SCRIPT33="$LT33/scripts/handover/chief-kit/go.sh" go33 --doc "$C33" --contract yes 42 "$SHA"
-EXP33=$(HANDOVER_DIR="$ROOT33"; . "$ANCHOR33/scripts/lib/handover-path.sh" && . "$ANCHOR33/scripts/lib/go-gate.sh" && go_resolve_root "$ANCHOR33")
+EXP33=$(HANDOVER_DIR="$GDIR33"; . "$ANCHOR33/scripts/lib/handover-path.sh" && . "$ANCHOR33/scripts/lib/go-gate.sh" && go_resolve_root "$ANCHOR33")
 check "GD18: go.sh hands gd_worker_token its own resolved GO root" "$(sort -u "$D33/root.log" 2>/dev/null)|$([ -n "$EXP33" ] && echo resolved)" "$EXP33|resolved"
 
 tp33() { grep -Ev '^[[:space:]]*(#|$)' "$1" > "$D33/pat"; grep -qE -f "$D33/pat" <<< "$2" && echo yes || echo no; }

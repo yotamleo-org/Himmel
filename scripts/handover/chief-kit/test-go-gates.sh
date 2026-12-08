@@ -238,39 +238,39 @@ check "8732-i: a two-hop no-op chain whose second hop (A to T) is a trust delta 
 VPR=
 
 cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
-ROOT30="$tmp/root30"; mkdir -p "$ROOT30"
+GDIR30="$tmp/root30"; mkdir -p "$GDIR30"
 KEYED30='fix(x): ['"$KP"'-1] a partial change'
 go30() {
     local title="$1" body="$2"; shift 2
     if [ "$body" = "-" ]; then
-        READY_STUB_HEAD="$SHA" READY_STUB_TITLE="$title" HANDOVER_DIR="$ROOT30" bash "$SCRIPT" "$@" 2>&1
+        READY_STUB_HEAD="$SHA" READY_STUB_TITLE="$title" HANDOVER_DIR="$GDIR30" bash "$SCRIPT" "$@" 2>&1
     else
-        READY_STUB_HEAD="$SHA" READY_STUB_TITLE="$title" READY_STUB_BODY="$body" HANDOVER_DIR="$ROOT30" bash "$SCRIPT" "$@" 2>&1
+        READY_STUB_HEAD="$SHA" READY_STUB_TITLE="$title" READY_STUB_BODY="$body" HANDOVER_DIR="$GDIR30" bash "$SCRIPT" "$@" 2>&1
     fi
 }
 rc=0; out="$(go30 "$KEYED30" - --contract no 77 "$SHA")" || rc=$?
 check    "8918 b-go: contract no and no remainder in the body -> exit 4" "$rc" "4"
 contains "8918 b-go: names item 17" "$out" "[FAIL] 17."
-check    "8918 b-go: nothing written" "$(find "$ROOT30" -type f | wc -l | tr -d ' ')" "0"
+check    "8918 b-go: nothing written" "$(find "$GDIR30" -type f | wc -l | tr -d ' ')" "0"
 rc=0; out="$(go30 "$KEYED30" $'## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED then GREEN: the new row failed before the change\n' --contract no 77 "$SHA" 2>/dev/null)" || rc=$?
 check    "8918 b2: contract no with a Remaining line -> exit 0" "$rc" "0"
-check    "8918 b2: the GO path last" "${out##*$'\n'}" "$ROOT30/.locks/go/77.$SHA"
-rm -rf "$ROOT30"; mkdir -p "$ROOT30"
+check    "8918 b2: the GO path last" "${out##*$'\n'}" "$GDIR30/.locks/go/77.$SHA"
+rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 "$KEYED30" - --contract yes 77 "$SHA" 2>/dev/null)" || rc=$?
 check    "8918 b3: contract yes with no remainder -> exit 0" "$rc" "0"
-rm -rf "$ROOT30"; mkdir -p "$ROOT30"
+rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 'fix(x): no ticket key in this title' - --contract no 77 "$SHA")" || rc=$?
 contains "8918 b5: an unkeyed title is not a partial merge" "$out" "[PASS] 17. partial-merge remainder: not applicable"
 check    "8918 b5: an unkeyed title is refused by item 23 alone -> exit 4" "$rc|$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "4|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])"
-rm -rf "$ROOT30"; mkdir -p "$ROOT30"
+rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 "$KEYED30" - 77 "$SHA")" || rc=$?
 check    "8918 b6: a keyed title and no --contract -> exit 4" "$rc" "4"
 contains "8918 b6: says to name the contract" "$out" "--contract yes|no"
-check    "8918 b6: nothing written" "$(find "$ROOT30" -type f | wc -l | tr -d ' ')" "0"
-rm -rf "$ROOT30"; mkdir -p "$ROOT30"
+check    "8918 b6: nothing written" "$(find "$GDIR30" -type f | wc -l | tr -d ' ')" "0"
+rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 "$KEYED30" - --fix-main-red 4242 77 "$SHA")" || rc=$?
 check    "9613: --fix-main-red on a keyed title and no --contract -> exit 0" "$rc" "0"
-check    "9613: the fix-GO is written" "$(find "$ROOT30" -type f -name "fix-main-red.77.$SHA.4242" | wc -l | tr -d ' ')" "1"
+check    "9613: the fix-GO is written" "$(find "$GDIR30" -type f -name "fix-main-red.77.$SHA.4242" | wc -l | tr -d ' ')" "1"
 rc=0; out="$(go30 "$KEYED30" - --contract maybe 77 "$SHA")" || rc=$?
 check    "8918: --contract maybe -> exit 2" "$rc" "2"
 rc=0; out="$(go30 "$KEYED30" - --contract yes --contract no 77 "$SHA")" || rc=$?
@@ -278,7 +278,7 @@ check    "8918: --contract twice -> exit 2" "$rc" "2"
 rc=0; out="$(go30 "$KEYED30" - --contract no --repo o/f --trust-reviewed J1 77 "$SHA")" || rc=$?
 check    "8918: --contract with --repo -> exit 2" "$rc" "2"
 
-S31="$tmp/s31"; ROOT31="$tmp/root31"; Q31="$tmp/quota31"
+S31="$tmp/s31"; GDIR31="$tmp/root31"; Q31="$tmp/quota31"
 rm -rf "$S31"; mkdir -p "$S31/scripts/handover/chief-kit" "$S31/scripts/cr"
 git init -q "$S31"
 cp "$SCRIPT" "$S31/scripts/handover/chief-kit/go.sh"
@@ -296,10 +296,10 @@ mkdir -p "$S31/bin"
 printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *"/.locks/go/.go."*) [ -z "${STUB_MKTEMP_MARK:-}" ] || echo hit > "$STUB_MKTEMP_MARK"; [ -z "${STUB_MKTEMP_SLEEP:-}" ] || sleep "$STUB_MKTEMP_SLEEP" ;; esac' 'exec /usr/bin/mktemp "$@"' > "$S31/bin/mktemp"
 chmod +x "$S31/bin/mktemp"
 go31() {
-    (cd "$S31" && PATH="$S31/bin:$PATH" HANDOVER_DIR="$ROOT31" HIMMEL_QUOTA_DIR="${Q31_DIR:-$Q31}" bash "$S31/scripts/handover/chief-kit/go.sh" "$@" 2>&1)
+    (cd "$S31" && PATH="$S31/bin:$PATH" HANDOVER_DIR="$GDIR31" HIMMEL_QUOTA_DIR="${Q31_DIR:-$Q31}" bash "$S31/scripts/handover/chief-kit/go.sh" "$@" 2>&1)
 }
-fresh31() { rm -rf "$ROOT31" "$Q31"; mkdir -p "$ROOT31"; }
-gofiles31() { find "$ROOT31/.locks/go" -type f ! -name '.go.*' 2>/dev/null | wc -l | tr -d ' '; }
+fresh31() { rm -rf "$GDIR31" "$Q31"; mkdir -p "$GDIR31"; }
+gofiles31() { find "$GDIR31/.locks/go" -type f ! -name '.go.*' 2>/dev/null | wc -l | tr -d ' '; }
 
 fresh31
 rc=0; out=$(STUB_RC_DISP=2 go31 77 "$SHA") || rc=$?
@@ -361,13 +361,13 @@ fresh31
 rc=0; out=$(STUB_WV_SLEEP=60 GO_DEADLINE=8 go31 77 "$SHA") || rc=$?
 check    "9479: GO_DEADLINE cut after the mv -> exit 0" "$rc" "0"
 check    "9479: a cut after the mv leaves the GO standing" "$(gofiles31)" "1"
-contains "9479: a cut after the mv still prints the GO path" "$out" "$ROOT31/.locks/go/77.$SHA"
+contains "9479: a cut after the mv still prints the GO path" "$out" "$GDIR31/.locks/go/77.$SHA"
 check    "9479: a cut after the mv leaves no marker" "$(find "$Q31/blocked" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 fresh31
 kc_t0=$SECONDS
 kc_rc=0
-(cd "$S31" && PATH="$S31/bin:$PATH" HANDOVER_DIR="$ROOT31" HIMMEL_QUOTA_DIR="$Q31" STUB_RC_SLEEP=10 GO_DEADLINE=30 timeout -k 5 3 bash "$S31/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" > /dev/null 2>&1) || kc_rc=$?  # gnu-ok: Linux-only kit
+(cd "$S31" && PATH="$S31/bin:$PATH" HANDOVER_DIR="$GDIR31" HIMMEL_QUOTA_DIR="$Q31" STUB_RC_SLEEP=10 GO_DEADLINE=30 timeout -k 5 3 bash "$S31/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" > /dev/null 2>&1) || kc_rc=$?  # gnu-ok: Linux-only kit
 kc_took=$((SECONDS - kc_t0))
 sleep 9
 check    "9479: an outer timeout ends go.sh (exit 124)" "$kc_rc" "124"
@@ -382,14 +382,14 @@ check    "9479: the run reached the GO write before the cut" "$([ -f "$tmp/mk31"
 check    "9479: a cut between the sentinel and the mv -> exit 11" "$rc" "11"
 check    "9479: a cut between the sentinel and the mv writes no GO" "$(gofiles31)" "0"
 fresh31
-mkdir -p "$ROOT31/.locks/go"
-printf 'pr=77\nhead=%s\nat=2000-01-01T00:00:00Z\n' "$SHA" > "$ROOT31/.locks/go/77.$SHA"
-cp "$ROOT31/.locks/go/77.$SHA" "$tmp/old-go31"
+mkdir -p "$GDIR31/.locks/go"
+printf 'pr=77\nhead=%s\nat=2000-01-01T00:00:00Z\n' "$SHA" > "$GDIR31/.locks/go/77.$SHA"
+cp "$GDIR31/.locks/go/77.$SHA" "$tmp/old-go31"
 rm -f "$tmp/mk31"
 rc=0; out=$(STUB_MKTEMP_MARK="$tmp/mk31" STUB_MKTEMP_SLEEP=20 GO_DEADLINE=8 go31 77 "$SHA") || rc=$?
 check    "9479: the run reached the GO write before the cut" "$([ -f "$tmp/mk31" ] && echo yes || echo no)" "yes"
 check    "9479: an older GO at the same path does not stand in for a cut run (exit 11)" "$rc" "11"
-check    "9479: the older GO is left as it was" "$(cmp -s "$ROOT31/.locks/go/77.$SHA" "$tmp/old-go31" && echo same || echo changed)" "same"
+check    "9479: the older GO is left as it was" "$(cmp -s "$GDIR31/.locks/go/77.$SHA" "$tmp/old-go31" && echo same || echo changed)" "same"
 
 victim31="$tmp/victim31"
 fresh31
@@ -411,7 +411,7 @@ check    "9479: the symlink target is untouched" "$(cat "$victim31")" "keep"
 fresh31
 ki_t0=$SECONDS
 ki_rc=0
-(cd "$S31" && PATH="$S31/bin:$PATH" HANDOVER_DIR="$ROOT31" HIMMEL_QUOTA_DIR="$Q31" STUB_RC_SLEEP=10 GO_DEADLINE=30 timeout -s INT -k 5 3 bash "$S31/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" > /dev/null 2>&1) || ki_rc=$?  # gnu-ok: Linux-only kit
+(cd "$S31" && PATH="$S31/bin:$PATH" HANDOVER_DIR="$GDIR31" HIMMEL_QUOTA_DIR="$Q31" STUB_RC_SLEEP=10 GO_DEADLINE=30 timeout -s INT -k 5 3 bash "$S31/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" > /dev/null 2>&1) || ki_rc=$?  # gnu-ok: Linux-only kit
 ki_took=$((SECONDS - ki_t0))
 sleep 9
 check    "9479: an outer INT ends go.sh (exit 124)" "$ki_rc" "124"
@@ -420,13 +420,13 @@ check    "9479: an interrupted go.sh writes no GO after its callee would have fi
 
 fresh31
 gs_rc=0
-gs_out=$(cd "$S31" && PATH="$S31/bin:$PATH" HANDOVER_DIR="$ROOT31" HIMMEL_QUOTA_DIR="$Q31" STUB_WV_SLEEP=20 GO_DEADLINE=60 timeout -k 5 3 bash "$S31/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>/dev/null) || gs_rc=$?  # gnu-ok: Linux-only kit
+gs_out=$(cd "$S31" && PATH="$S31/bin:$PATH" HANDOVER_DIR="$GDIR31" HIMMEL_QUOTA_DIR="$Q31" STUB_WV_SLEEP=20 GO_DEADLINE=60 timeout -k 5 3 bash "$S31/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>/dev/null) || gs_rc=$?  # gnu-ok: Linux-only kit
 check    "9479: a cancel after the GO is written is still what the outer timeout reports (exit 124)" "$gs_rc" "124"
-check    "9479: a cancel after the GO is written still prints the GO path" "$gs_out" "$ROOT31/.locks/go/77.$SHA"
+check    "9479: a cancel after the GO is written still prints the GO path" "$gs_out" "$GDIR31/.locks/go/77.$SHA"
 check    "9479: a cancel after the GO is written leaves the GO standing" "$(gofiles31)" "1"
 
 fresh31
-(cd "$S31" && exec env PATH="$S31/bin:$PATH" HANDOVER_DIR="$ROOT31" HIMMEL_QUOTA_DIR="$Q31" STUB_RC_SLEEP=8 GO_DEADLINE=60 bash "$S31/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" > /dev/null 2>&1) &
+(cd "$S31" && exec env PATH="$S31/bin:$PATH" HANDOVER_DIR="$GDIR31" HIMMEL_QUOTA_DIR="$Q31" STUB_RC_SLEEP=8 GO_DEADLINE=60 bash "$S31/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" > /dev/null 2>&1) &
 sk_pid=$!
 sleep 3
 kill -9 "$sk_pid" 2>/dev/null
