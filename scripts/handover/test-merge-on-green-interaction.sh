@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Promise: a himmel main PR whose combined tree the interaction gate refuses, or whose tip moved after the last gate result, is never merged by merge-on-green under enforce, on the first attempt or a retry.
 # selector: tree-scan
-# merge-on-green.sh calls the interaction gate early, late and final, and writes one receipt per run.
 # shellcheck disable=SC2016,SC2034  # fixture scripts are written literally; MOG_LIB_ONLY and MOG_SETUP_SHA are read by the sourced harness
 set -uo pipefail
 MOG_LIB_ONLY=1
