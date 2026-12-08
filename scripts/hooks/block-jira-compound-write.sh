@@ -472,22 +472,11 @@ is_help_form() {
     return 0
 }
 
-raw_help_clean() {
-    local r="$cmd" stmt pre p2 seen=0
-    while :; do
-        case "$r" in *scripts/jira/dist/index.js*) ;; *) [ "$seen" = 1 ]; return ;; esac
-        r="${r#*scripts/jira/dist/index.js}"
-        stmt="${r%%[;|$'\n']*} "
-        pre="${stmt%%[[:space:]<>]--help*}"
-        p2="${stmt%%[[:space:]<>]-h*}"
-        [ "${#p2}" -lt "${#pre}" ] && pre="$p2"
-        [ "$pre" = "$stmt" ] && continue
-        seen=1
-        case "$pre" in
-            *\'*|*\"*|*'`'*|*'$'*|*\\*) return 1 ;;
-        esac
-        case " $pre " in *" -- "*) return 1 ;; esac
-    done
+help_cmd_plain() {
+    case "$cmd" in
+        *\'*|*\"*|*'`'*|*'$'*|*\\*|*$'\n'*) return 1 ;;
+    esac
+    return 0
 }
 
 segment_has_write() {
@@ -571,7 +560,7 @@ segment_has_write() {
                 case "${a[$j]:-}" in '<'|'>') ;; *) j=$((j + 1)) ;; esac ;;
             *)  if is_write_verb "${a[$j]}" "${a[$((j + 1))]:-}"; then
                     [ "$node_i" -eq 0 ] && [ "$scr_j" -eq 1 ] && [ -z "$DETECTED_VAR" ] &&
-                        raw_help_clean && is_help_form "$j" && return 1
+                        help_cmd_plain && is_help_form "$j" && return 1
                     DETECTED_VERB="${a[$j]}"
                     [ "$DETECTED_VERB" = "worklog" ] && DETECTED_VERB="worklog add"
                     [ "$DETECTED_VERB" = "roadmap" ] && DETECTED_VERB="roadmap ${a[$((j + 1))]}"
