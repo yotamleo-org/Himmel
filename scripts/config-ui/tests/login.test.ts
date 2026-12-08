@@ -740,7 +740,9 @@ test("a remove refused for want of a session offers Log in and leaves the plante
   await onPage(b, `#t=${TOKEN}&page=config`, async (p) => {
     p.fire("click", removeEvent());
     await settle();
-    expect(p.main()).toContain("log in to save a secret");
+    expect(p.main()).toContain("log in to remove a secret; nothing was removed");
+    expect(p.main()).not.toContain("log in to save");
+    expect(p.main()).not.toContain("what you typed was cleared");
     expect(p.main()).toMatch(/<a class="btn primary" href="\/login\?next=%2F%23%2Fconfig" target="_blank" rel="noopener">Log in<\/a>/);
   });
   expect(readFileSync(envFile, "utf8")).toBe(`${NAME}=${planted}\n`);
@@ -751,4 +753,19 @@ test("a remove refused for want of a session offers Log in and leaves the plante
     expect(p.main()).toContain(">removed<");
   });
   expect(readFileSync(envFile, "utf8")).not.toContain(planted);
+});
+
+test("a local-window server (where a login cannot exist) never offers Log in on a refused save or remove", async () => {
+  const s = boot({ password: null });
+  const b = browser(s.base);
+  await onPage(b, "#t=wrong-token&page=config", async (p) => {
+    p.fire("submit", saveEvent("a-value").target);
+    await settle();
+    expect(p.main()).not.toContain("Log in");
+    expect(p.main()).not.toContain("/login");
+    p.fire("click", removeEvent());
+    await settle();
+    expect(p.main()).not.toContain("Log in");
+    expect(p.main()).not.toContain("/login");
+  });
 });

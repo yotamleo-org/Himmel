@@ -65,6 +65,7 @@ let setup = null, setupGen = 0;
 const setupMsgs = {};
 let session = null;
 const NEEDS_LOGIN = "log in to save a secret; what you typed was cleared, type it again after you are back";
+const NEEDS_LOGIN_REMOVE = "log in to remove a secret; nothing was removed";
 let verify = null;
 let roadmap = null, roadmapGen = 0, nvGen = 0;
 let boardExtras = null, boardGen = 0, boardAsked = "";
@@ -331,7 +332,7 @@ async function logout() {
   }
   loadMode();
 }
-function withLoginButton(html) { return html.split(`role="status">${NEEDS_LOGIN}</span>`).join(`role="status">${NEEDS_LOGIN} <a class="btn primary" href="${loginHref()}" target="_blank" rel="noopener">Log in</a></span>`); }
+function withLoginButton(html) { return [NEEDS_LOGIN, NEEDS_LOGIN_REMOVE].reduce((h, m) => h.split(`role="status">${m}</span>`).join(`role="status">${m} <a class="btn primary" href="${loginHref()}" target="_blank" rel="noopener">Log in</a></span>`), html); }
 
 async function post(path, body) {
   if (readOnly) return { ok: false, status: 403, j: { error: "read-only: this config UI was started with --read-only" } };
@@ -589,9 +590,9 @@ async function saveSecret(name, op, input) {
   const body = { name, op };
   if (input) { if (!input.value) { setupMsgs[name] = "type a value first"; return paint(); } body.value = input.value; input.value = ""; }
   const { ok, status, j } = await post("/api/setup/secret", body);
-  const needsLogin = status === 401 || (status === 403 && /^service mode: log in/.test(j.error || ""));
+  const needsLogin = (status === 401 && !token) || (status === 403 && /^service mode: log in/.test(j.error || ""));
   if (needsLogin) session = false;
-  setupMsgs[name] = ok ? (op === "set" ? "saved" : "removed") : needsLogin ? NEEDS_LOGIN : (j.error || "failed");
+  setupMsgs[name] = ok ? (op === "set" ? "saved" : "removed") : needsLogin ? (op === "set" ? NEEDS_LOGIN : NEEDS_LOGIN_REMOVE) : (j.error || "failed");
   const s = ok && setup && setup.secrets && setup.secrets.find((x) => x.name === name);
   if (s) s.status = j.status;
   paint();
