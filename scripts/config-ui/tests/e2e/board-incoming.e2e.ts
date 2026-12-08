@@ -1,6 +1,3 @@
-// The Incoming queue on the real Fleet page: `himmelctl ui --agui` over the fleet fixture, whose chief doc has a board file of its
-// own. Each test writes a `himmel.board/1` queue next to that doc and reads the rendered DOM: rows in file order with the full
-// queue as the denominator, `no priority`, the 50-row cap, unknown/unavailable with no rows, and a failed poll with no stale rows.
 import { test, expect } from "@playwright/test";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
