@@ -184,6 +184,10 @@ s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.uti
 q = {"gold": ["docs/lock.md"], "gold1": []}
 f = ["docs/lock.md", "archive/docs/lock.md"]
 print(m.precision(f, q, 5), m.gold_share(f, q, 5))' "$EV")"
+eq "an exact gold name is matched before a suffix match, so overlapping gold paths both count" "0.4" "$(py -c 'import importlib.util,sys
+s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+q = {"gold": ["lock.md", "docs/lock.md"], "gold1": []}
+print(m.precision(["docs/lock.md", "lock.md"], q, 5))' "$EV")"
 printf '{"id":"f1","kind":"where","q":"where is relay_batch defined","gold":["bin/run.sh"],"reason":[]}\n{"id":"f2","kind":"where","q":"where is relay_batch set","gold":["bin/run.sh"],"reason":[]}\n{"id":"f3","kind":"why","q":"why does a halt need no token","gold":["docs/lock.md"],"reason":[]}\n' > "$W/qf.jsonl"
 HIMMEL_EVAL_RUNS_LEDGER="$W/ledger-5a.jsonl" py "$EV" run --repo "$R" --questions "$W/qf.jsonl" --out "$W/outf" --arms qmd-hybrid > /dev/null 2>&1
 eq "tokens_per_hit keeps its fraction" "13.5" "$(awk -F'\t' 'NR==1{for(i=1;i<=NF;i++)h[$i]=i;next} {print $h["tokens_per_hit"]}' "$W/outf/scores.tsv")"
