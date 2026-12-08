@@ -1,29 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-update.sh: hermetic tests for the himmelctl `update` subcommand
-# Mirrors test-wizard-uninstall.sh's conventions: a stub PATH
-# via scripts/lib/hermetic-path.sh, a fake HOME, node launched by absolute
-# path, HIMMELCTL_REPO_ROOT pointed at a throwaway fixture carrying a no-op
-# himmel-update.sh stub so a real update (git pull, marketplace re-sync,
-# jira/qmd/hermes/luna chain) is never triggered against the real machine.
-#
-# Covers:
-#   A. --dry-run -> prints the derived plan (bash .../scripts/himmel-update.sh)
-#      without executing anything (the stub's call log stays absent).
-#   B. no --dry-run -> the derived command IS invoked verbatim, no confirm
-#      prompt (unlike uninstall: update has none, matching /himmel-ops:himmel-update's
-#      own established no-confirm behavior), its exit code propagates, and
-#      it is invoked with EXACTLY the expected args (none: deriveUpdateCommand
-#      passes only [<bash>, script], nothing extra).
-#   C. a failing update propagates its exact (non-standard) exit code
-#      unchanged back through himmelctl, not just "any" non-zero.
-#   D. `update` rejects options not in its own whitelist (e.g. --items),
-#      same validation posture as every other subcommand.
-#   F. resolveBash() falls through to bare `bash` when HIMMELCTL_BASH is unset.
-#
-# Cases A–D pin HIMMELCTL_BASH=bash so they exercise the update WRAPPER
-# in isolation: argv[0] stays the bare 'bash' those assertions
-# expect, independent of whichever bash resolveBash would pick on the host.
-# Case F drops the pin to exercise resolveBash()'s real resolution.
+# test-wizard-update.sh: hermetic tests for the himmelctl `update` subcommand.
 
 set -euo pipefail
 

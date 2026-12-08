@@ -1,52 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-option-validation.sh: hermetic tests for himmelctl bin.js's
-# per-subcommand option validation: every CLI flag is parsed
-# GLOBALLY by parseArgs (order-independent: a flag can appear before or
-# after its subcommand token), but each subcommand only READS a specific
-# subset of them (see cmdInstall/cmdUninstall/cmdStatus/cmdEnsure's own
-# args.* reads). Before this fix a misdirected combo like `status --profile`
-# or `ensure --json` was silently ACCEPTED. The extra flag parsed fine, was
-# simply never consulted, with no signal to the caller that they'd typo'd or
-# picked the wrong command. parseArgs now rejects any option outside the
-# parsed subcommand's whitelist with exit 2 + a message naming the flag and
-# the subcommand.
-#
-# Rejected-combo cases need ZERO fixture: the validation runs inside
-# parseArgs, before ANY manifest/cache/state I/O, so an invalid combo never
-# reaches loadManifest()/cachePath() at all.
-#
-# Covers:
-#   a. `status --profile core` -> exit 2, message names --profile + 'status'.
-#   b. `status --yes` -> exit 2, message names --yes + 'status'.
-#   c. `ensure --json` -> exit 2, message names --json + 'ensure'.
-#   d. `install --items a,b` -> exit 2, message names --items + 'install'.
-#   e. `uninstall --profile core` -> exit 2, message names --profile +
-#      'uninstall'.
-#   f. `uninstall --items a` -> exit 2, message names --items + 'uninstall'.
-#   g. every OTHER valid combination is preserved: `status --items x --json`
-#      and `ensure --items x --profile core --yes --dry-run` both pass
-#      validation and reach their subcommand handler (proven by getting the
-#      SAME "no himmelctl install profile found" error the handler itself
-#      raises for a missing cache, not the option-validation error).
-#   h. an entirely unrecognized flag (`--bogus-flag`, not just a
-#      valid-flag-wrong-subcommand) now reports via process.exitCode + return
-#      (not process.exit()), same flush hazard already fixed for --profile
-#      validation and the top-level .then() handler. Piped output (this
-#      whole suite captures via `$(...)`, exactly the exposed case) must
-#      show BOTH diagnostic lines, never a truncated single line.
-#   i. a flag placed BEFORE the subcommand token (`--json status`,
-#      valid for status) passes validation and reaches cmdStatus, same as
-#      the post-subcommand form: flags are parsed order-independently.
-#   j. an invalid flag placed BEFORE the subcommand token
-#      (`--profile core status`, --profile is ensure-only) is rejected with
-#      the SAME exit 2 + message as its post-subcommand form (case a):
-#      position never bypasses the per-subcommand whitelist.
-#   k. `status --contribute` -> exit 2, message names
-#      --contribute + 'status' (--contribute is install-only).
-#   l. `install --advanced` -> exit 2, the "unknown argument"
-#      message: --advanced was parsed-but-inert (reserved, never honored) and
-#      is now DELETED outright: the honest contract is rejection, not a
-#      silently accepted no-op flag.
+# test-wizard-option-validation.sh: hermetic tests for bin.js's per-subcommand option validation.
 
 set -euo pipefail
 

@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# test-trust-clean-checkout.sh: `himmelctl trust on|status|off` succeed in a
-# clean himmel checkout.
-#
-# WHY: wire-trust-hooks.mjs fails closed on two preconditions: (1) no entry
-# may MIX a shadow-ledger command with other hooks, (2) the settings file must
-# round-trip byte-for-byte through its fixed 2-space serializer, or `--off`
-# could not restore it. Both guards are correct; the bug was that the TRACKED
-# .claude/settings.json tripped both, so a documented top-level verb returned
-# rc=1 out of the box (found by the v1 Linux matrix). This suite
-# pins the shipped file to both preconditions, then proves the round trip on a
-# scratch copy: off; on->off round-trips the unwired baseline byte-for-byte.
+# test-trust-clean-checkout.sh: `himmelctl trust on|status|off` succeed in a clean himmel checkout.
 set -uo pipefail
 
 # shellcheck source=_hermetic-home.sh

@@ -1,40 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-himmel-clone-target.sh: the himmel checkout is not
-# a project TARGET, and the project-scope items a CONTRIBUTOR station really
-# carries stop reading n/a.
-#
-# Platform guard: any POSIX bash 3.2+. Pure bash + node.
-#
-# WHY: 2026-09-09 dogfood, `himmelctl install --scope project` run inside the
-# himmel checkout regenerated the repo's own tracked .claude/settings.json hook
-# block from the manifest (98+/38-) and dropped a hud config inside the repo.
-# That file is the SOURCE the installer generates from; the checkout is not an
-# adopt target. The remedy the operator actually wanted is BOTH halves of the
-# ticket: refuse project scope there, and let the user-scope record of a
-# CONTRIBUTOR station probe the five scopes:["project"] items that
-# scripts/setup.sh genuinely installs, instead of printing
-# n/a "not enabled for this target (profile/scope)" for things that are green.
-#
-# Covers:
-#   a. RED control: `install --scope project` with cwd INSIDE the himmel clone
-#      exits non-zero, names the checkout, and prints the remedy (setup.sh +
-#      `install --scope user`). No install-profile cache is written: a refused
-#      install must leave no `scope: project` record behind.
-#   b. negative control (load-bearing): an ORDINARY adopter repo that VENDORS
-#      himmel's portable core (scripts/hooks/*, scripts/guardrails/lib.sh, even
-#      a copy of adopt.sh) is NOT caught: `install --scope project` there
-#      proceeds. A content heuristic would have failed this.
-#   c. scope control: `install --scope user` from inside the himmel clone is
-#      unaffected: the refusal is project-scope only, not a blanket refusal.
-#   d. contributor membership: a user-scope report over an item carrying
-#      contributorScopes:["user"] reads desired + PROBED on a devOverlay:true
-#      (contributor) record...
-#   e. ...and still reads n/a on a devOverlay:false (plain adopter) record, and
-#      an item WITHOUT contributorScopes reads n/a on both. Without (e) the
-#      change would be a blanket turn-everything-on.
-#   a4. platform control: the remedy assertion in a/a2 follows uname, so Git
-#      Bash asserts the pwsh rendering the diagnostic actually prints there
-#      instead of reddening on correct behaviour.
+# test-wizard-himmel-clone-target.sh: the himmel checkout is not a project target, and contributor project-scope items stop reading n/a.
 
 set -euo pipefail
 

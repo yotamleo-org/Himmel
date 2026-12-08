@@ -1,21 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-ensure-no-network.sh: `himmelctl ensure --no-network` runs only
-# the manifest-declared local path and refuses everything else
-# A17). Deny by default: an item with no `noNetwork` declaration
-# refuses, with a reason, and none of bun, npm, git, qmd or adopt.sh is called.
-#
-# Sandboxed HOME, cache dir, repo root and target only; PATH stubs for bun, npm,
-# git, qmd and apt-get log to STUB_LOG, which must stay empty.
-#
-# Covers:
-#   a. fixture: a declared item converges, undeclared adopt/build/qmd/dep items
-#      refuse by id with a reason, exit 1, no stub is called.
-#   b. --items on an undeclared item: refused, nothing run, state byte-identical.
-#   c. --no-network --prune is rejected (exit 2).
-#   d. --dry-run previews the declared item only.
-#   e. the shipped manifest: dry-run under --no-network calls no stub and prints
-#      no network-capable command line; qmd-index and the build items refuse.
-#   f. the shipped manifest's declarations are exactly the traced set.
+# test-wizard-ensure-no-network.sh: `himmelctl ensure --no-network` runs only the manifest-declared local path and refuses everything else.
 
 set -euo pipefail
 

@@ -1,43 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-profile-lint.sh: CI staleness/validation check for CHECKED-IN
-# install-profile fixtures (part B item 4; mirrors the
-# secrets-manifest CI-staleness precedent, and the
-# test-wizard-manifest-v2.sh sibling-suite pattern in this same directory).
-#
-# docs/setup/profiles/*.install-profile.json is the agreed canonical location
-# for hand-authored install-profile fixtures an operator can point
-# --from-profile at. This
-# suite proves every file that ends up there actually validates against the
-# REAL v2 schema bin.js's own loadProfile() enforces, never a hand-rolled
-# duplicate of that schema that could silently drift from it.
-#
-# How the real validator is invoked: bin.js exports nothing (main() runs
-# unconditionally on load, so `require`-ing it as a module would execute the
-# CLI against this test's own argv) and there is no separate profile-lint
-# entrypoint. `loadProfile()` already runs as literally the FIRST thing
-# `install --from-profile <path>` does (bin.js's own cmdInstall step 0, before
-# any side effect. See its comment: "load + validate the FULL schema BEFORE
-# any side effect"), so `node bin.js install --dry-run --from-profile <path>`
-# invokes the real validator with zero code changes to bin.js: rc=2 + a
-# per-field message means the profile is rejected, rc=0 means it validated
-# AND the rest of the (side-effect-free, --dry-run) preview completed. This
-# can never drift from the real validator because it *is* the real validator.
-#
-# Covers:
-#   a. POSITIVE CONTROL (mandatory): a hand-built valid v2
-#      profile fixture -> rc=0.
-#   b. POSITIVE CONTROL: a hand-built v2 profile with one bad enum field
-#      -> rc=2, message naming the bad field. Cases a+b together prove the
-#      harness's invocation actually runs a real, discriminating validator:
-#      a suite that only ever saw rc=0 would pass just as "green" if the
-#      invocation were silently a no-op.
-#   c. every real docs/setup/profiles/*.install-profile.json in this checkout
-#      (today: operator.install-profile.json) lints
-#      clean via the SAME invocation as cases a/b. The empty-glob vacuous-pass
-#      path stays in the harness BY DESIGN: case a/b already prove the
-#      invocation isn't vacuous in general, and an empty directory should
-#      never fail this suite. It just isn't exercised while a real fixture
-#      is checked in.
+# test-wizard-profile-lint.sh: CI staleness/validation check for checked-in install-profile fixtures.
 
 set -euo pipefail
 
