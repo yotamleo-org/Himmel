@@ -1055,16 +1055,16 @@ class TestExportCrTrainingData(unittest.TestCase):
         os.chmod(hook, 0o755)
         gitconfig = os.path.join(self.root, "host-gitconfig")
         with open(gitconfig, "w", encoding="utf-8") as fh:
-            fh.write(f"[core]\n\thooksPath = {hooks}\n")
+            fh.write("[core]\n\thooksPath = " + json.dumps(hooks) + "\n")
         with open(os.path.join(self.repo, "isolation.txt"), "w", encoding="utf-8") as fh:
             fh.write("x\n")
-        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": gitconfig, "GIT_CONFIG_NOSYSTEM": "0"}):
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": gitconfig, "GIT_CONFIG_NOSYSTEM": "1"}):
             run_git(self.repo, "add", ".")
             run_git(self.repo, "commit", "-q", "-m", "isolation probe")
             self.assertFalse(os.path.exists(marker))
             host_env = {k: v for k, v in os.environ.items() if k not in GIT_ENV_SCRUB_VARS}
             subprocess.run(["git", "-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
-                            "commit", "-q", "--allow-empty", "-m", "control"],
+                            "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "control"],
                            check=True, capture_output=True, env=host_env)
             self.assertTrue(os.path.exists(marker), "control: the host hook must run without isolation")
 
