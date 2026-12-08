@@ -270,7 +270,7 @@ does, the command waits for the operator.
   preflight, so a usage or hourly brake that would block shows only at the real
   launch. Nothing is claimed or started. On a
   refusal it logs `REFUSED-PREFLIGHT <brief> rc=<n> <reason>`, appends the
-  same line to the chief's console inbox
+  same line to the chief's inbox
   (`<bridge root>/consoles/<chief>.md`, when that file exists), sends the
   operator nothing, and the request ends `<name>.req.refused`; the chief fixes
   the cause and files a new request. After the go, the daemon runs the dry-run

@@ -485,7 +485,7 @@ Edit both together.
   computed it. Limit: brief-template prose is the first layer; on its first
   drift, escalate to a structural check in `headed-arm-worker.sh` that refuses a
   surface ticket's launch without a lint-clean spec path.
-- (h) **A design leg's brief names the signing checks.** In a spec round it runs
+- (h) **A design worker's brief names the signing checks.** In a spec round it runs
   `bun <himmel>/scripts/telegram/chief-route.ts sign-shape <spec> --lint`, in a
   plan round `sign-shape <spec> --plan <plan> --lint`, before every critic
   dispatch, and fixes what it refuses in the same writer round; a seal refused on
