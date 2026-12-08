@@ -60,13 +60,17 @@ put pivot-ask.md 'Pivot: drop that and switch to the docs sweep.'
 run "$T/pivot-ask.md" "$T/bare.md"
 if [ "$RC" -eq 1 ]; then pass "pivot ask, bare reply -> 1"; else fail "pivot exit $RC: $OUT"; fi
 
-for phrase in "This is a scope change." "A change of plan for the sync job." "Pivot to the docs sweep." "New ask for the sync job." "Do the docs sweep instead of the sync job." "Switch to the docs sweep." "Also add the retry flag." "Add the retry flag to the sync job too." "Cover the docs sweep as well." "Fix the typo while you're at it." "Drop that and keep the old flag." "Expand the sync job to cover docs."; do
+for phrase in "This is a scope change." "A change of plan for the sync job." "Pivot to the docs sweep." "New ask for the sync job." "Do the docs sweep instead of the sync job." "Switch to the docs sweep." "Also add the retry flag." "Add the retry flag to the sync job too." "Add the docs sweep as well." "How is it going? Also add the retry flag." "Fix the typo while you're at it." "Drop that and keep the old flag." "Expand the sync job to cover docs."; do
     put one-ask.md "$phrase"
     run "$T/one-ask.md" "$T/bare.md"
     if [ "$RC" -eq 1 ]; then pass "trigger alone, bare reply -> 1: $phrase"; else fail "trigger not caught ($RC): $phrase"; fi
     run "$T/one-ask.md" "$T/good.md"
     if [ "$RC" -eq 0 ]; then pass "trigger alone, cost and split -> 0: $phrase"; else fail "trigger with answer exit $RC: $phrase"; fi
 done
+
+put ack-ask.md 'I approved the docs PR as well.'
+run "$T/ack-ask.md" "$T/bare.md"
+if [ "$RC" -eq 0 ]; then pass "as well without an add/include/build verb -> 0"; else fail "as well exit $RC: $OUT"; fi
 
 put status-switch.md 'How is the switch to the docs sweep going?'
 run "$T/status-switch.md" "$T/bare.md"
@@ -82,6 +86,8 @@ chmod 000 "$T/locked.md"
 if [ ! -r "$T/locked.md" ]; then
     run "$T/locked.md" "$T/good.md"
     if [ "$RC" -eq 2 ]; then pass "unreadable ask file -> 2"; else fail "unreadable ask exit $RC: $OUT"; fi
+else
+    echo "  SKIP: unreadable ask file (running with privileges that read a mode 000 file)"
 fi
 
 run "$T/absent.md" "$T/good.md"

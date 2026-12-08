@@ -10,13 +10,11 @@ for f in "$ask" "$reply"; do
 done
 
 STATUS_OPENER='^[[:space:]]*(how|what|where|when|why|who|status|is|are)([^a-z]|$)'
-TRIGGER='(scope change|change (of|in) scope|change of plan|change the plan|pivot|new ask|instead of|switch(ing)? (to|over)|also (add|do|build|include|fix)|(add|include|build) [^.?!]* too|as well|while you.?re at it|drop (that|this)|expand (it|this|the))'
+TRIGGER='(scope change|change (of|in) scope|change of plan|change the plan|pivot|new ask|instead of|switch(ing)? (to|over)|also (add|do|build|include|fix)|(add|include|build) [^.?!]* (too|as well)|while you.?re at it|drop (that|this)|expand (it|this|the))'
 
-if [ "$(LC_ALL=C grep -c '[^[:space:]]' "$ask")" -eq 1 ] && LC_ALL=C grep -Eiq "$STATUS_OPENER" "$ask"; then
-    exit 0
-fi
+scanned="$(LC_ALL=C tr '[:upper:]' '[:lower:]' < "$ask" | LC_ALL=C sed -E "/$STATUS_OPENER/ s/^[^.?!]*[.?!]?//")" || { echo "check-chief-scope-pushback: cannot scan: $ask" >&2; exit 2; }
 
-LC_ALL=C grep -Eiq "$TRIGGER" "$ask"
+printf '%s\n' "$scanned" | LC_ALL=C grep -Eq "$TRIGGER"
 case $? in
     0) ;;
     1) exit 0 ;;
