@@ -1239,7 +1239,44 @@ elif [ "$mr_conc" != success ]; then
 fi
 
 MERGE_INTENT_KEY=""
+IC_ENTERED=0 IC_ISSUED=0 IC_RECEIPTED=0 IC_VERDICTS="" IC_RUN="" IC_TIP="-" IC_BOUND=300 IC_CMD_T=0
+_ic_receipt_once() {
+    [ "$IC_ENTERED" -eq 1 ] && [ "$IC_RECEIPTED" -eq 0 ] || return 0
+    local reason="${1:-exit-unreceipted}" result="${2:-}" merged="${3:-}"
+    # shellcheck disable=SC2034 # read by the sourced interaction-call lib
+    INTERACTION_VIA=merge-on-green INTERACTION_RUN="$IC_RUN"
+    if [ -n "$result" ]; then
+        IC_RECEIPTED=1
+        interaction_receipt merge-on-green "$IC_RUN" "$pr_num" "$sha" "${IC_VERDICTS:--}" "$result" "$reason" "$merged" || true
+    elif [ "$IC_ISSUED" -eq 0 ]; then
+        IC_RECEIPTED=1
+        interaction_receipt merge-on-green "$IC_RUN" "$pr_num" "$sha" - not-merged "$reason" || true
+    else
+        interaction_confirm "$nwo" "$pr_num" "$sha" "$pr_base" "$IC_VERDICTS" "$reason" || true
+        IC_RECEIPTED=1
+    fi
+    return 0
+}
+# shellcheck disable=SC2329 # invoked via trap EXIT
+_ic_exit_trap() {
+    local rc=$?
+    [ "$IC_ISSUED" -eq 0 ] || _ic_receipt_once exit-unreceipted
+    exit "$rc"
+}
+_ic_cmd_begin() {
+    [ "$IC_ENTERED" -eq 1 ] || return 0
+    IC_CMD_T=$(date +%s)
+    IC_ISSUED=1
+    IC_VERDICTS="${IC_VERDICTS:+$IC_VERDICTS,}uncertain@$IC_CMD_T"
+}
+_ic_cmd_end() {
+    [ "$IC_ENTERED" -eq 1 ] || return 0
+    local v
+    v=$(interaction_cmd_verdict "$1" "$2")
+    IC_VERDICTS="${IC_VERDICTS%uncertain@"$IC_CMD_T"}$v@$IC_CMD_T"
+}
 _merge_not_merged_row() {
+    _ic_receipt_once "$1"
     [ -n "$MERGE_INTENT_KEY" ] || return 0
     status_event event=merge key="$MERGE_INTENT_KEY" pr="$pr_num" head="$sha" result=not-merged stage="$1" || true
 }
@@ -1468,6 +1505,85 @@ else
     fi
 fi
 
+_ic_refuse() {
+    local why="${IC_REASON:-unknown}"
+    echo "merge-on-green: the interaction gate refused PR #$pr_num ($why) at $1 — not merging." >&2
+    _merge_not_merged_row interaction-refused
+    _restart_row interaction-refused
+    audit "REFUSED reason=interaction:$why phase=$1 repo=$nwo pr=#$pr_num sha=$sha"
+    exit 30
+}
+_ic_bound_for() {
+    local b="$1" left
+    if [ "$3" -eq 1 ]; then
+        left=$(( RESTART_DEADLINE_EPOCH - $(date -u +%s) - $2 ))
+        [ "$left" -ge 1 ] || return 1
+        [ "$left" -ge "$b" ] || b=$left
+    fi
+    printf '%s' "$b"
+}
+_ic_late_step() {
+    [ "$IC_ENTERED" -eq 1 ] || return 0
+    local retry="$1" pre="" rc=0 b
+    [ "$retry" -eq 0 ] || pre=retry-
+    if [ "$IC_TIP" != - ]; then
+        b=$(_ic_bound_for 10 12 "$retry") || _restart_end_deadline
+        interaction_tip_check merge-on-green "$IC_RUN" "${pre}late-tip" "$pr_num" "$sha" "$IC_TIP" "$b" || rc=$?
+        [ "$rc" -ne 30 ] || _ic_refuse "${pre}late"
+        [ "$rc" -ne 0 ] || return 0
+        rc=0
+    fi
+    b=$(_ic_bound_for "$IC_BOUND" 15 "$retry") || _restart_end_deadline
+    interaction_call merge-on-green "$IC_RUN" "${pre}late" "$nwo" "$pr_num" "$sha" "$pr_base" "$b" || rc=$?
+    [ -z "$IC_AUDIT" ] || audit "$IC_AUDIT"
+    [ "$rc" -eq 0 ] || _ic_refuse "${pre}late"
+    if [ "$IC_RESULT" = pass ]; then IC_TIP=$IC_LIVE; else IC_TIP=-; fi
+}
+_ic_final_step() {
+    [ "$IC_ENTERED" -eq 1 ] || return 0
+    local retry="$1" pre="" rc=0 b
+    [ "$retry" -eq 0 ] || pre=retry-
+    b=$(_ic_bound_for 10 12 "$retry") || _restart_end_deadline
+    interaction_tip_check merge-on-green "$IC_RUN" "${pre}final" "$pr_num" "$sha" "$IC_TIP" "$b" || rc=$?
+    [ "$rc" -eq 0 ] || _ic_refuse "${pre}final"
+}
+ic_loaded=0
+# shellcheck source=scripts/lib/interaction-call.sh
+# shellcheck disable=SC1091
+if [ -r "$himmel_repo/scripts/lib/interaction-call.sh" ] && . "$himmel_repo/scripts/lib/interaction-call.sh" 2>/dev/null && declare -F interaction_call >/dev/null 2>&1; then
+    ic_loaded=1
+fi
+if [ "$ic_loaded" -eq 0 ]; then
+    if [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ] && ! sr_other_repo; then
+        echo "merge-on-green: the interaction library cannot be loaded from $himmel_repo — refusing." >&2
+        audit "REFUSED reason=interaction:gate-unavailable phase=early repo=$nwo pr=#$pr_num sha=$sha"
+        exit 30
+    fi
+else
+    case "${MERGE_INTERACTION_TIMEOUT:-}" in
+        ''|*[!0-9]*) IC_BOUND=300 ;;
+        *) IC_BOUND=$((10#$MERGE_INTERACTION_TIMEOUT)); { [ "$IC_BOUND" -ge 1 ] && [ "$IC_BOUND" -le 300 ]; } || IC_BOUND=300 ;;
+    esac
+    IC_RUN="$(date +%s).$$"
+    # shellcheck disable=SC2034 # read by the sourced interaction-call lib
+    INTERACTION_STATIC_BASE="${sr_base:-}"
+    # shellcheck disable=SC2034 # read by the sourced interaction-call lib
+    [ "$DRY_RUN" -eq 0 ] || INTERACTION_CALL_DRY=1
+    ic_rc=0
+    interaction_call merge-on-green "$IC_RUN" early "$nwo" "$pr_num" "$sha" "$pr_base" "$IC_BOUND" || ic_rc=$?
+    [ -z "$IC_AUDIT" ] || audit "$IC_AUDIT"
+    if [ "$IC_RESULT" != skip ]; then
+        IC_ENTERED=1
+        trap _ic_exit_trap EXIT
+    fi
+    if [ "$ic_rc" -ne 0 ]; then
+        echo "merge-on-green: the interaction gate refused PR #$pr_num (${IC_REASON:-unknown}) at early — not merging." >&2
+        audit "REFUSED reason=interaction:${IC_REASON:-unknown} phase=early repo=$nwo pr=#$pr_num sha=$sha"
+        exit 30
+    fi
+    if [ "$IC_RESULT" = pass ]; then IC_TIP=$IC_LIVE; else IC_TIP=-; fi
+fi
+
 MARKER_RESULT="not-attempted"
 clear_cr_marker_for_branch() {
     local branch="$1"
@@ -1676,6 +1792,7 @@ _late_nogo_gate() {
         exit 17
     fi
 }
+_ic_late_step 0
 _late_nogo_gate
 
 if ! audit "MERGING repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 cr=$CR_STATE$SOLO_TAG"; then
@@ -1749,7 +1866,7 @@ worktree_has_live_suite_run() {
             argc=$((argc + 1))
             if [ -z "$runner" ]; then
                 case "$arg" in
-                    run-shell-tests.sh|*/run-shell-tests.sh) runner=run-shell-tests.sh ;;
+                    run-shell-tests.sh|*/run-shell-tests.sh) runner='run-shell-tests.sh' ;;
                     quiet-run.sh|*/quiet-run.sh)             runner=quiet-run.sh ;;
                 esac
             fi
@@ -2560,9 +2677,13 @@ _restart_retry() {
     local first_rc=$merge_rc
     if _restart_deadline_reached; then _restart_end_deadline; fi
     audit "MERGE-RETRY reason=required-check-restart checks=$RESTART_NAMES polls=$RESTART_POLLS_RUN gh_rc=$first_rc repo=$nwo pr=#$pr_num sha=$sha"
+    _ic_final_step 1
+    if [ "$IC_ENTERED" -eq 1 ] && _restart_deadline_reached; then _restart_end_deadline; fi
     merge_attempt_tag=" attempt=2"
     merge_rc=0
+    _ic_cmd_begin
     merge_out=$(_merge_call) || merge_rc=$?
+    _ic_cmd_end "$merge_rc" "$merge_out"
     if [ "$merge_rc" -ne 0 ] && _is_policy_refusal "$merge_out"; then _restart_row retry-refused; else _restart_row retried; fi
 }
 
@@ -2606,6 +2727,7 @@ _restart_wait() {
     _restart_check_pr_repo || rc=$?
     [ "$rc" -ne 2 ] || return 0
     [ "$rc" -ne 3 ] || _restart_end_deadline
+    _ic_late_step 1
     _late_nogo_gate
     _restart_retry
     return 0
@@ -2618,7 +2740,10 @@ merge_rc=0
 merge_out=""
 merge_attempt_tag=""
 RESTART_SKIP_REFUSAL=0
+_ic_final_step 0
+_ic_cmd_begin
 merge_out=$(_merge_call) || merge_rc=$?
+_ic_cmd_end "$merge_rc" "$merge_out"
 if [ "$merge_rc" -ne 0 ] && _is_policy_refusal "$merge_out"; then
     _restart_after_refusal
 fi
@@ -2636,22 +2761,26 @@ if [ "$merge_rc" -ne 0 ]; then
     post_base=$POLL_BASE
     post_state_rc=$POLL_QUERY_RC
     if [ "$post_state" != "MERGED" ] && [ "$post_state_rc" -ne 0 ]; then
+        _ic_receipt_once merge-state-query-failed unconfirmed
         echo "merge-on-green: gh exited $merge_rc and the PR state re-query failed (exit $post_state_rc) after polling — merge outcome is INDETERMINATE. Check the PR; do NOT retry until its state is known." >&2
         audit "INDETERMINATE reason=merge-state-query-failed gh_rc=$merge_rc state_query_rc=$post_state_rc repo=$nwo pr=#$pr_num sha=$sha"
         exit 15
     fi
     if [ "$post_state" = "MERGED" ] && [ "$post_head" != "$sha" ]; then
+        _ic_receipt_once head-mismatch not-merged "$post_head"
         _merge_not_merged_row head-mismatch
         echo "merge-on-green: PR is MERGED but the merged head ($post_head) does not match the certified sha ($sha) — a different commit merged concurrently; NOT crediting this run. Check the PR manually." >&2
         audit "REFUSED reason=merge-state-head-mismatch repo=$nwo pr=#$pr_num sha=$sha merged_head=$post_head gh_rc=$merge_rc"
         exit 15
     fi
     if [ "$post_state" = "MERGED" ] && [ "$post_base" != "$pr_base" ]; then
+        _ic_receipt_once base-mismatch not-merged "$post_head"
         echo "merge-on-green: PR is MERGED at the certified sha but landed on base '$post_base', not the authorized '$pr_base' — a concurrent retarget-then-merge; NOT crediting this run. Check the PR manually." >&2
         audit "REFUSED reason=merge-state-base-mismatch repo=$nwo pr=#$pr_num sha=$sha authorized_base=$pr_base merged_base=$post_base gh_rc=$merge_rc"
         exit 15
     fi
     if [ "$post_state" = "MERGED" ]; then
+        _ic_receipt_once merged merged "$post_head"
         prune_merged_worktree "$head_branch" "$sha"
         record_after_report_pending_marker "$head_branch" "$pr_num" "$sha"
         jira_auto_transition_on_merge "$nwo" "$pr_num" "$sha"
@@ -2665,6 +2794,7 @@ if [ "$merge_rc" -ne 0 ]; then
         exit 0
     fi
     if [ "$post_state" = "OPEN" ]; then
+        case ",$IC_VERDICTS," in *,uncertain@*) _ic_receipt_once merge-pending-unconfirmed unconfirmed ;; *) _ic_receipt_once merge-pending-unconfirmed not-merged ;; esac
         echo "merge-on-green: gh exited $merge_rc and PR #$pr_num is still OPEN after polling — the merge outcome is INDETERMINATE (gh: ${merge_out:-<no output>}). It may have been accepted server-side and still be pending, or gh may have aborted on --match-head-commit because the head moved since the gate. Check the PR before doing anything else; do NOT retry via a different command path." >&2
         audit "INDETERMINATE reason=merge-pending-unconfirmed gh_rc=$merge_rc state=$post_state repo=$nwo pr=#$pr_num sha=$sha"
         exit 15
@@ -2682,22 +2812,26 @@ if [ "$merge_rc" -eq 0 ]; then
     final_base=$POLL_BASE
     final_query_rc=$POLL_QUERY_RC
     if [ "$final_state" != "MERGED" ] && [ "$final_query_rc" -ne 0 ]; then
+        _ic_receipt_once merge-state-query-failed unconfirmed
         echo "merge-on-green: gh accepted the merge but the post-merge state re-query failed (exit $final_query_rc) after polling — merge outcome is INDETERMINATE. Check the PR; do NOT retry until its state is known." >&2
         audit "INDETERMINATE reason=merge-state-query-failed repo=$nwo pr=#$pr_num sha=$sha"
         exit 15
     fi
     if [ "$final_state" = "MERGED" ] && [ "$final_head" != "$sha" ]; then
+        _ic_receipt_once head-mismatch not-merged "$final_head"
         _merge_not_merged_row head-mismatch
         echo "merge-on-green: PR #$pr_num reached MERGED but the merged head ($final_head) does not match the certified sha ($sha) — a different commit merged concurrently while queued; NOT crediting this run. Check the PR manually." >&2
         audit "REFUSED reason=merge-state-head-mismatch repo=$nwo pr=#$pr_num sha=$sha merged_head=$final_head"
         exit 15
     fi
     if [ "$final_state" = "MERGED" ] && [ "$final_base" != "$pr_base" ]; then
+        _ic_receipt_once base-mismatch not-merged "$final_head"
         echo "merge-on-green: PR #$pr_num reached MERGED at the certified sha but landed on base '$final_base', not the authorized '$pr_base' — a concurrent retarget while queued; NOT crediting this run. Check the PR manually." >&2
         audit "REFUSED reason=merge-state-base-mismatch repo=$nwo pr=#$pr_num sha=$sha authorized_base=$pr_base merged_base=$final_base"
         exit 15
     fi
     if [ "$final_state" = "MERGED" ]; then
+        _ic_receipt_once merged merged "$final_head"
         prune_merged_worktree "$head_branch" "$sha"
         record_after_report_pending_marker "$head_branch" "$pr_num" "$sha"
         jira_auto_transition_on_merge "$nwo" "$pr_num" "$sha"
@@ -2710,11 +2844,13 @@ if [ "$merge_rc" -eq 0 ]; then
         [ -z "$PRUNE_KEEP_HINT" ] || echo "$PRUNE_KEEP_HINT" >&2
         exit 0
     fi
+    if [ "$final_state" = CLOSED ]; then _ic_receipt_once merge-unconfirmed not-merged; else _ic_receipt_once merge-unconfirmed unconfirmed; fi
     echo "merge-on-green: gh accepted the merge but PR #$pr_num is '${final_state:-<unreadable>}' (not MERGED) after polling — refusing to report an unconfirmed merge. Check the PR; do NOT retry via a different command path." >&2
     audit "REFUSED reason=merge-unconfirmed state=${final_state:-unreadable} repo=$nwo pr=#$pr_num sha=$sha"
     exit 15
 fi
 
+if [ "${post_state:-}" = CLOSED ]; then _ic_receipt_once merge-failed not-merged; else _ic_receipt_once merge-failed unconfirmed; fi
 [ "${post_state:-}" != CLOSED ] || _merge_not_merged_row merge-failed
 echo "merge-on-green: merge failed (gh rc=$merge_rc): ${merge_out:-<no output>}" >&2
 echo "merge-on-green: if the head moved since the gate, this is the --match-head-commit safeguard — re-run the armed cycle; do NOT retry via a different command path." >&2
