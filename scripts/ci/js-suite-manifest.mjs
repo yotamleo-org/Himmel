@@ -17,10 +17,10 @@
 //           or disabled skips; "failed", or a file status "failed", fails.
 // Then: any failure is `ran 1`, a counted pass `ran 0` (with a skip too, also a
 // `::notice title=js-suite-mixed::<path>` on stdout), only skips `skip`, else no
-// line. A path resolves against its report's <cwd>, kept only when `git ls-files`
-// lists it or its single-source .map names a tracked file inside <cwd>. A bad
-// report prints a ::warning and gives no lines. Exit 0 once the arguments parse:
-// a writer fault means fewer lines, so suites go local, never a red CI step.
+// line. A path resolves against its report's <cwd> and is kept only when
+// `git ls-files` lists it. A missing or unreadable report prints a ::warning and
+// gives no lines. Exit 0 once the arguments parse: a writer fault means fewer
+// lines, so suites go local, never a red CI step.
 import { readFileSync, writeFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, resolve, relative, isAbsolute, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
