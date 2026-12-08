@@ -73,7 +73,8 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 . "$_ah_d/anchor-handoff.sh" || exit 2
 _kf_default="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/known-findings.json"
 kind="${1:-}"; shift || true
-la_kinds="finding avail usage amend rekey attempt delegation score ci-red-unlock preflight blast comments disposition dependabot-go round-scope impacted security-audit lineage pair"
+la_kinds="finding avail usage amend rekey attempt delegation score ci-red-unlock preflight blast comments disposition dependabot-go round-scope impacted security-audit lineage pair loop-stop suggestion-check"
+reason_codes=("scope-creep:disproved,deferred" "by-design:disproved" "pre-existing:deferred,disproved" "wrong:disproved" "duplicate:disproved,deferred" "polish:deferred" "post-cap:deferred" "dismissed-unverified:disproved")
 case "$kind" in *[!a-z-]*) _kind_chk="" ;; *) _kind_chk="$kind" ;; esac
 case " $la_kinds batch " in
   *" $_kind_chk "*) ;;
@@ -88,6 +89,7 @@ target_head="" disposition="" source="" attest="" pr="" mac=""
 scope="" base_sha="" from_sha="" impacted_n="" unverdicted_n="" skip_n="" rc_n="" hard="-" critic_exit="" persp_sha="" report="" report_sha=""
 local_pass_file="" ruled_skip_file="" count_n="" rekey_mode=0
 suites_blob="" list_mb="" lister_id="" ops_file="" lineage_kind="" family="" actor=""
+reason_code="" stop_kind="" size0_n="" size_n="" ratio_v="" key_v="" heads_v=""
 run_id="" dispatch_sha="" pair_result="" pair_base="" diff_sha="" ctx_sha="" slot_sha="" authors_csv="" first_j="" second_j="" floor_j="" cands_j="" verify_j="" paid_j=""
 while [ $# -gt 0 ]; do case "$1" in
   --branch) branch="$2"; shift 2;; --head) head="$2"; shift 2;;
@@ -100,6 +102,9 @@ while [ $# -gt 0 ]; do case "$1" in
   --prompt-chars) prompt_chars="$2"; shift 2;; --response-chars) response_chars="$2"; shift 2;;
   --reason) reason="$2"; shift 2;; --detail) detail="$2"; shift 2;;
   --deferred-to) deferred_to="$2"; shift 2;;
+  --reason-code) reason_code="$2"; shift 2;;
+  --stop) stop_kind="$2"; shift 2;; --size0) size0_n="$2"; shift 2;; --size) size_n="$2"; shift 2;;
+  --ratio) ratio_v="$2"; shift 2;; --key) key_v="$2"; shift 2;; --heads) heads_v="$2"; shift 2;;
   --fu-class) fu_class="$2"; shift 2;;
   --fu-why) fu_why="$2"; shift 2;;
   --text) text="$2"; shift 2;;
@@ -125,7 +130,7 @@ while [ $# -gt 0 ]; do case "$1" in
     case "$1" in --kind-of) lineage_kind="$2" ;; --family) family="$2" ;; --actor) actor="$2" ;; esac
     shift 2;;
   --run|--dispatch|--result|--base|--diff-sha256|--context-sha256|--slot-sha256|--authors|--first|--second|--floor|--candidates|--verify|--paid-calls)
-    if [ "$#" -lt 2 ] || { [ "$kind" != pair ] && { [ "$kind" != attempt ] || { [ "$1" != --run ] && [ "$1" != --dispatch ]; }; }; }; then
+    if [ "$#" -lt 2 ] || { [ "$kind" != pair ] && { [ "$kind" != attempt ] || { [ "$1" != --run ] && [ "$1" != --dispatch ]; }; } && { [ "$kind" != loop-stop ] || [ "$1" != --floor ]; }; }; then
       echo "ledger-append.sh: $1 requires a value and the pair kind (the attempt kind takes --run and --dispatch)" >&2
       exit 2
     fi
@@ -367,6 +372,11 @@ if [ "$kind" = "amend" ] && [ -z "$disposition_round" ] &&
   disposition_round="$CR_REVIEW_ROUND"
 fi
 
+if [ -n "$reason_code" ] && { [ "$kind" != finding ] || [ -n "$batch_file" ]; }; then
+  echo "ledger-append.sh: --reason-code applies to a single finding row (amend takes --set reason_code=, a batch row carries reason_code) - NOTHING was written" >&2
+  exit 2
+fi
+
 valid_ticket() { printf '%s' "$1" | grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$'; }
 if [ -n "$deferred_to" ] && ! valid_ticket "$deferred_to"; then
   echo "ledger-append.sh: --deferred-to must be a ticket key like PROJ-123 (got '$deferred_to')" >&2
@@ -466,9 +476,9 @@ if [ "$kind" = "amend" ]; then
       reason=*) _evidence="$_evidence ${_pair#reason=}" ;;
     esac
     case "$_pair" in
-      severity=*|head=*|verdict=*|deferred_to=*|fu_class=*|fu_why=*|class=*|reason=*|file=*|line=*|pre_existing=*) ;;
+      severity=*|head=*|verdict=*|deferred_to=*|fu_class=*|fu_why=*|class=*|reason=*|file=*|line=*|pre_existing=*|reason_code=*|increment=*) ;;
       rekey=true) [ "$rekey_mode" = 1 ] || { echo "ledger-append.sh: amend cannot set 'rekey' (use the rekey verb)" >&2; exit 2; } ;;
-      *=*) echo "ledger-append.sh: amend cannot set '${_pair%%=*}' (allowed: severity, head, verdict, deferred_to, fu_class, fu_why, class, reason, file, line, pre_existing)" >&2; exit 2;;
+      *=*) echo "ledger-append.sh: amend cannot set '${_pair%%=*}' (allowed: severity, head, verdict, deferred_to, fu_class, fu_why, class, reason, file, line, pre_existing, reason_code, increment)" >&2; exit 2;;
       *)   echo "ledger-append.sh: --set expects <key>=<value> (got '$_pair')" >&2; exit 2;;
     esac
     case "$_pair" in
@@ -653,6 +663,29 @@ if [ "$kind" = "security-audit" ]; then
   [ "$verdict" = "$_la9050_want" ] || _la9050_die "--verdict $verdict does not follow the counts (they give $_la9050_want)"
 fi
 
+if [ "$kind" = "loop-stop" ]; then
+  [ -n "$branch" ] || _la9050_die "needs --branch"
+  [ -n "$head" ] || _la9050_die "needs --head"
+  case "$stop_kind" in
+    growth)
+      for _ls in "--size0:$size0_n" "--size:$size_n" "--floor:$floor_j"; do
+        _la9050_num "${_ls#*:}" || _la9050_die "--stop growth needs ${_ls%%:*} as a non-negative integer (got '${_ls#*:}')"
+      done
+      LC_ALL=C expr "$ratio_v" : '^[0-9][0-9]*\(\.[0-9][0-9]*\)\{0,1\}$' >/dev/null 2>&1 || _la9050_die "--stop growth needs --ratio as a number (got '$ratio_v')" ;;
+    repeat)
+      [ -n "$key_v" ] && [[ "$key_v" != *[[:cntrl:]]* ]] || _la9050_die "--stop repeat needs --key without control characters"
+      [[ "$heads_v" =~ ^[0-9A-Za-z]+(,[0-9A-Za-z]+)*$ ]] || _la9050_die "--stop repeat needs --heads as a comma list of shas (got '$heads_v')" ;;
+    *) _la9050_die "--stop must be growth|repeat (got '$stop_kind')" ;;
+  esac
+fi
+
+if [ "$kind" = "suggestion-check" ]; then
+  for _sc in "branch:$branch" "head:$head" "id:$id"; do
+    [ -n "${_sc#*:}" ] || { echo "ledger-append.sh: suggestion-check requires --${_sc%%:*}" >&2; exit 2; }
+  done
+  case "$severity" in ""|crit|imp|sug) ;; *) echo "ledger-append.sh: suggestion-check --severity must be crit|imp|sug (got '$severity')" >&2; exit 2;; esac
+fi
+
 if [ "$kind" = "disposition" ]; then
   for _dp in "branch:$branch" "head:$head" "id:$id" "target-head:$target_head" "disposition:$disposition" "source:$source" "pr:$pr" "mac:$mac"; do
     [ -n "${_dp#*:}" ] || { echo "ledger-append.sh: disposition requires --${_dp%%:*}" >&2; exit 2; }
@@ -759,7 +792,7 @@ fi
 
 ledger="${CR_LEDGER:-$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl}"
 [ -n "$ledger" ] || { echo "ledger-append.sh: cannot resolve ledger path (not a git repo? set CR_LEDGER)" >&2; exit 2; }
-touch "$ledger" || { echo "ledger-append.sh: cannot write $ledger" >&2; exit 2; }
+[ "$kind" = suggestion-check ] || touch "$ledger" || { echo "ledger-append.sh: cannot write $ledger" >&2; exit 2; }
 
 ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # shellcheck disable=SC2016  # the $-refs inside are a JS heredoc (process.env), not shell expansions
@@ -768,7 +801,7 @@ FILE="$file" LINE="$line" VERDICT="$verdict" STATUS="$status" BATCH_FILE="$batch
 PROMPT_CHARS="$prompt_chars" RESPONSE_CHARS="$response_chars" TS="$ts" LEDGER="$ledger" ARTIFACT="$artifact" PERSPECTIVE="$perspective" \
 ATTEMPT_NUM="$attempt_num" DURATION_SECS="$duration_secs" ROUND="$round" DISPOSITION_ROUND="$disposition_round" \
 CRIT_N="$crit_n" IMP_N="$imp_n" SUG_N="$sug_n" DROPPED_N="$dropped_n" RAW_PATH="$raw_path" EFFORT="$effort" \
-RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" SUITES_BLOB="$suites_blob" LIST_MB="$list_mb" LISTER_ID="$lister_id" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" REKEY="$rekey_mode" KF_FILE="${KNOWN_FINDINGS_FILE:-$_kf_default}" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
+RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" SUITES_BLOB="$suites_blob" LIST_MB="$list_mb" LISTER_ID="$lister_id" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" REKEY="$rekey_mode" REASON_CODE="$reason_code" REASON_CODES="${reason_codes[*]}" STOP_KIND="$stop_kind" SIZE0_N="$size0_n" SIZE_N="$size_n" RATIO_V="$ratio_v" FLOOR_J="$floor_j" KEY_V="$key_v" HEADS_V="$heads_v" KF_FILE="${KNOWN_FINDINGS_FILE:-$_kf_default}" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
   const fs=require("fs"), cp=require("child_process"), crypto=require("crypto"), e=process.env;
   // The disproved-verdict bar's text test (see DISPROVAL_JS above).
   const {measured,scan}=new Function(e.DISPROVAL_JS+"; return {measured,scan};")();
@@ -779,6 +812,25 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
     catch(err){ process.stderr.write("ledger-append.sh: amend written unsigned ("+err.message.split("\n")[0]+")\n"); }
     return rec;
   };
+  const reasonAllowed=new Map(e.REASON_CODES.split(" ").map(x=>{const i=x.indexOf(":");return [x.slice(0,i),x.slice(i+1).split(",")];}));
+  const reasonCodeError=(code,verdict)=>{
+    if(!reasonAllowed.has(code)) return "reason_code must be one of "+[...reasonAllowed.keys()].join("|")+" (got "+JSON.stringify(code)+")";
+    if(verdict&&!reasonAllowed.get(code).includes(verdict)) return "reason_code "+code+" is not allowed for verdict "+verdict+" (allowed: "+reasonAllowed.get(code).join("|")+")";
+    return "";
+  };
+  const refuseEarly=(m)=>{ process.stderr.write("ledger-append.sh: "+m+" - NOTHING was written\n"); process.exit(2); };
+  if(e.KIND==="finding"&&!e.BATCH_FILE&&e.REASON_CODE){
+    const m=reasonCodeError(e.REASON_CODE,e.VERDICT);
+    if(m) refuseEarly(m);
+  }
+  if(e.KIND==="amend"){
+    const pairs=(e.SET_PAIRS||"").split("\n").filter(Boolean).map(p=>[p.slice(0,p.indexOf("=")),p.slice(p.indexOf("=")+1)]);
+    const lastOf=(k)=>{ const hit=pairs.filter(p=>p[0]===k).pop(); return hit?hit[1]:undefined; };
+    const rc=lastOf("reason_code");
+    if(rc!==undefined){ const m=reasonCodeError(rc,lastOf("verdict")||""); if(m) refuseEarly(m); }
+    const inc=lastOf("increment");
+    if(inc!==undefined&&!["in","outside-delta","pre-existing"].includes(inc)) refuseEarly("--set increment= must be in|outside-delta|pre-existing (got "+JSON.stringify(inc)+")");
+  }
   // Keep this small inline copy in parity with finding-fingerprint.js. The
   // writer is intentionally standalone: anchor/fixture flows copy this one
   // script without adjacent JS files. test-ledger-append.sh locks single/batch
@@ -839,7 +891,16 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
   // the shell block): a ticket key like ABC-1234 matches no pattern, so it
   // passes through byte-identical.
   const cleanFree=(s)=>scrubSecrets(String(s).replace(/[\r\n]/g," "));
-  const existing=fs.existsSync(led)?fs.readFileSync(led,"utf8").split("\n").filter(Boolean):[];
+  let ledgerText="";
+  try{ ledgerText=fs.readFileSync(led,"utf8"); }
+  catch(err){
+    if(err.code!=="ENOENT"){
+      if(e.KIND!=="suggestion-check") throw err;
+      process.stderr.write("ledger-append.sh: suggestion-check cannot read "+led+" ("+err.code+") - failing closed\n");
+      process.exit(2);
+    }
+  }
+  const existing=ledgerText.split("\n").filter(Boolean);
   const parsed=existing.map(l=>{try{return JSON.parse(l);}catch{return null;}}).filter(Boolean);
   // Resolve-then-compare head matching -
   // the SAME posture clear-review-marker.sh already takes on READ (its atHead()
@@ -949,6 +1010,70 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
     return s?Object.assign({},o,s):o;
   };
 
+  const suggestionCheck=(rows,q)=>{
+    const auth=require(e.AMEND_AUTH);
+    const sevRank={crit:3,critical:3,imp:2,important:2,sug:1,suggestion:1};
+    const rankOf=(v)=>sevRank[String(v==null?"":v).trim().toLowerCase()]||0;
+    const codeLocated=(f)=>{ const t=String(f==null?"":f).trim(); return t!==""&&!/^\(.*\)$/.test(t); };
+    const panelCritic=(m)=>m!=="claude"&&m!=="claude-floor"&&m!=="codex-adv";
+    const kept=new Set(auth.filterRows(rows));
+    const onBranch=(o)=>(o.branch||"")===""||o.branch===q.branch;
+    const byBucket=new Map();
+    const bucketKey=(b,h,id,a,p)=>[b,h,id,a,p].join(SEP);
+    for(const a of rows){
+      if(a.kind!=="amend"||!a.set||typeof a.set!=="object"||!kept.has(a)) continue;
+      const k=bucketKey(a.branch||"",a.target_head,a.finding_id,a.artifact||"diff",a.perspective||"off");
+      byBucket.set(k,Object.assign({},byBucket.get(k)||{},a.set));
+    }
+    const effOf=(o)=>{
+      const art=o.artifact||"diff", per=o.perspective||"off";
+      const legacy=byBucket.get(bucketKey("",o.head,o.finding_id,art,per));
+      const scoped=q.branch?byBucket.get(bucketKey(q.branch,o.head,o.finding_id,art,per)):undefined;
+      return (legacy||scoped)?Object.assign({},o,legacy||{},scoped||{}):o;
+    };
+    const routing=(o)=>Math.max(rankOf(o.severity),rankOf(effOf(o).severity));
+    const atHead=(o)=>headsMatch(o.head,q.head)||headsMatch(effOf(o).head,q.head);
+    const findings=rows.filter(o=>o.kind==="finding"&&onBranch(o));
+    const matches=findings.filter(o=>o.finding_id===q.id&&(o.artifact||"diff")===q.artifact&&(o.perspective||"off")===q.perspective&&atHead(o));
+    let file, rank;
+    if(matches.length>1) return {code:2,msg:"suggestion-check: finding "+q.id+" matches "+matches.length+" distinct rows at "+q.head+" - refusing to guess"};
+    if(matches.length===1){
+      file=effOf(matches[0]).file;
+      rank=routing(matches[0]);
+    } else if(q.severity&&q.file){
+      file=q.file;
+      rank=rankOf(q.severity);
+    } else {
+      return {code:2,msg:"suggestion-check: unknown finding "+q.id+"@"+q.head};
+    }
+    if(!codeLocated(file)||rank!==1) return {code:0};
+    const signedVerdict=(c)=>{
+      let v="";
+      for(const a of rows){
+        if(a.kind!=="amend"||!a.set||typeof a.set.verdict!=="string"||!onBranch(a)) continue;
+        if(a.target_head!==c.head||a.finding_id!==c.finding_id||(a.artifact||"diff")!==(c.artifact||"diff")||(a.perspective||"off")!==(c.perspective||"off")) continue;
+        if(auth.isSignedAmend(a)) v=a.set.verdict;
+      }
+      return v;
+    };
+    const reviewed=(model)=>{
+      if(!panelCritic(model)) return false;
+      const last=rows.filter(a=>a.kind==="avail"&&a.model===model&&onBranch(a)&&headsMatch(a.head,q.head)).pop();
+      return Boolean(last)&&last.status==="ok";
+    };
+    const qualifies=findings.some(c=>routing(c)>=2&&atHead(c)&&reviewed(c.model)&&["agreed","fixed"].includes(signedVerdict(c)));
+    return qualifies?{code:0}:{code:3,msg:"SUGGESTION-DEFER "+q.id+"@"+q.head};
+  };
+  if(e.KIND==="suggestion-check"){
+    let res;
+    try{
+      res=suggestionCheck(parsed,{branch:e.BRANCH,head:e.HEAD_,id:e.ID,artifact:e.ARTIFACT,perspective:e.PERSPECTIVE,severity:e.SEV,file:e.FILE});
+    }catch(err){
+      res={code:2,msg:"suggestion-check: "+String(err.message).split("\n")[0]};
+    }
+    if(res.msg) process.stderr.write(res.msg+(res.code===3?" - a code-located Suggestion is not recorded fixed alone: revert the change and run review-round.sh defer, or escalate with a signed amend --set severity=imp --reason <why>":"")+"\n");
+    process.exit(res.code);
+  }
   // BATCH: --batch-file writes N finding rows in ONE process -
   // one ledger read, one head-candidate resolution (above), N in-memory dedup
   // checks - instead of paying that fixed per-invocation cost N times over. A
@@ -1037,6 +1162,14 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
         }
         rec.fu_why=spec.fu_why;
       }
+      if(spec.reason_code!==undefined&&spec.reason_code!==null&&spec.reason_code!==""){
+        const m=reasonCodeError(String(spec.reason_code),String(spec.verdict||""));
+        if(m){
+          process.stderr.write("ledger-append.sh: batch row "+sid+": "+m+" - refusing this row.\n");
+          anyFail=true; continue;
+        }
+        rec.reason_code=String(spec.reason_code);
+      }
       if(spec.round) rec.round=Number(spec.round);
       if(spec.disposition_round) rec.disposition_round=Number(spec.disposition_round);
       else if(spec.verdict&&spec.round) rec.disposition_round=Number(spec.round);
@@ -1086,11 +1219,13 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
           const priorWithVerdict={...priorEff,verdict:rec.verdict};
           if(rec.reason) priorWithVerdict.reason=rec.reason;
           if(rec.deferred_to) priorWithVerdict.deferred_to=rec.deferred_to;
+          if(rec.reason_code) priorWithVerdict.reason_code=rec.reason_code;
           const verdictOnly=String(priorEff.verdict||"")===""&&String(rec.verdict||"")!==""&&norm(priorWithVerdict)===norm(rec);
           if(verdictOnly){
             const set={verdict:rec.verdict};
             if(rec.reason) set.reason=rec.reason;
             if(rec.deferred_to) set.deferred_to=rec.deferred_to;
+            if(rec.reason_code) set.reason_code=rec.reason_code;
             const amend={kind:"amend",ts:spec.ts||e.TS,branch:spec.branch,target_head:prior.head,finding_id:sid,
                          artifact,perspective,set,reason:"verdict appended after adjudication"};
             fs.appendFileSync(led, JSON.stringify(signAmend(amend))+"\n");
@@ -1326,6 +1461,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
     if(e.DEFERRED_TO) rec.deferred_to=e.DEFERRED_TO;
     if(e.FU_CLASS) rec.fu_class=e.FU_CLASS;
     if(e.FU_WHY) rec.fu_why=e.FU_WHY;
+    if(e.REASON_CODE) rec.reason_code=e.REASON_CODE;
     if(e.ROUND) rec.round=Number(e.ROUND);
     if(e.DISPOSITION_ROUND) rec.disposition_round=Number(e.DISPOSITION_ROUND);
     else if(e.VERDICT&&e.ROUND) rec.disposition_round=Number(e.ROUND);
@@ -1399,11 +1535,13 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
         const priorWithVerdict={...priorEff,verdict:rec.verdict};
         if(rec.reason) priorWithVerdict.reason=rec.reason;
         if(rec.deferred_to) priorWithVerdict.deferred_to=rec.deferred_to;
+        if(rec.reason_code) priorWithVerdict.reason_code=rec.reason_code;
         const verdictOnly=String(priorEff.verdict||"")===""&&String(rec.verdict||"")!==""&&norm(priorWithVerdict)===norm(rec);
         if(verdictOnly){
           const set={verdict:rec.verdict};
           if(rec.reason) set.reason=rec.reason;
           if(rec.deferred_to) set.deferred_to=rec.deferred_to;
+          if(rec.reason_code) set.reason_code=rec.reason_code;
           const amend={kind:"amend",ts:e.TS,branch:e.BRANCH,target_head:prior.head,finding_id:e.ID,
                        artifact:e.ARTIFACT,perspective:e.PERSPECTIVE,set,
                        reason:"verdict appended after adjudication"};
@@ -1530,6 +1668,14 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
     // another kind or branch at that head never suppresses it.
     rec={kind:"dependabot-go",ts:e.TS,branch:e.BRANCH,head:e.HEAD_,status:"ok",source:e.SOURCE,pr:Number(e.PR)};
     dup=parsed.some(o=>o.kind==="dependabot-go"&&o.branch===rec.branch&&o.head===rec.head&&o.status==="ok"&&o.source===rec.source&&o.pr===rec.pr);
+  } else if(e.KIND==="loop-stop"){
+    rec={kind:"loop-stop",ts:e.TS,branch:e.BRANCH,head:e.HEAD_,stop:e.STOP_KIND};
+    if(e.STOP_KIND==="growth"){
+      rec.size0=Number(e.SIZE0_N); rec.size=Number(e.SIZE_N); rec.ratio=Number(e.RATIO_V); rec.floor=Number(e.FLOOR_J);
+    } else {
+      rec.key=e.KEY_V; rec.heads=e.HEADS_V.split(",");
+    }
+    dup=false;
   } else if(e.KIND==="delegation"){
     // One row per anchor->branch delegation event. NEVER
     // deduped, same posture as `attempt` - a repeat run at the same head
