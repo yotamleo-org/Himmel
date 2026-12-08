@@ -220,6 +220,52 @@ export function readEnabledPluginIds(home, cwd, configDir) {
   return [...ids];
 }
 
+const OPERATOR_INSTANCE_RE = /^[A-Za-z0-9._-]+$/;
+const within = (root, p) => { const r = resolve(root); const x = resolve(p); return x === r || x.startsWith(r + '/'); };
+
+export function assertOperatorInputs({ home, configDir, anchor }) {
+  const readJson = (f) => {
+    if (!existsSync(f)) return null;
+    try { return JSON.parse(readFileSync(f, 'utf8')); }
+    catch (e) { throw new Error(`plugin-profiles: ${f} is unreadable/unparseable (${e?.message ?? e})`); }
+  };
+  const pluginsDir = join(configDir || join(home, '.claude'), 'plugins');
+  const cfgFile = join(home, '.himmel', 'config.json');
+  const t3 = readJson(cfgFile)?.t3;
+  for (const key of ['relay_instances', 'instance_narrow']) {
+    const ids = t3?.[key];
+    if (ids === undefined) continue;
+    if (!Array.isArray(ids) || !ids.every((i) => typeof i === 'string' && OPERATOR_INSTANCE_RE.test(i))) {
+      throw new Error(`plugin-profiles: ${cfgFile} .t3.${key} must be an array of plain instance ids`);
+    }
+  }
+  const installedFile = join(pluginsDir, 'installed_plugins.json');
+  const installed = readJson(installedFile);
+  const plugins = installed?.plugins ?? installed;
+  if (plugins && typeof plugins === 'object') {
+    for (const [id, rows] of Object.entries(plugins)) {
+      if (id === 'version') continue;
+      if (!ID_RE.test(id)) throw new Error(`plugin-profiles: ${installedFile} id "${id}" is not a plugin@marketplace id`);
+      for (const row of Array.isArray(rows) ? rows : []) {
+        if (typeof row?.installPath === 'string' && !within(pluginsDir, row.installPath)) {
+          throw new Error(`plugin-profiles: ${installedFile} "${id}" installPath ${row.installPath} is outside ${pluginsDir}`);
+        }
+      }
+    }
+  }
+  const marketsFile = join(pluginsDir, 'known_marketplaces.json');
+  const markets = readJson(marketsFile);
+  if (markets && typeof markets === 'object') {
+    for (const [name, row] of Object.entries(markets)) {
+      const loc = row?.installLocation;
+      if (typeof loc !== 'string') continue;
+      if (!within(pluginsDir, loc) && !(anchor && within(anchor, loc))) {
+        throw new Error(`plugin-profiles: ${marketsFile} "${name}" installLocation ${loc} is outside ${pluginsDir} and the primary checkout`);
+      }
+    }
+  }
+}
+
 function validateIdList(errors, ids, catalogSet, label, missingSuffix = '') {
   for (const id of ids) {
     if (!ID_RE.test(id)) errors.push(`${label} id "${id}" is not a valid plugin@marketplace id`);
@@ -800,11 +846,12 @@ export function collectMcpServerDefs(names, { homeConfigPath, repoMcpPath, marke
   const mcpServers = {};
   for (const name of names) {
     let def;
-    if (Object.hasOwn(home, name)) { def = home[name]; }
-    else if (Object.hasOwn(repo, name)) { def = repo[name]; }
+    const manifestPath = join(marketplaceDir, name, '.mcp.json');
+    const manifest = readDefs(manifestPath);
+    const owned = Object.hasOwn(manifest, name);
+    if (!owned && Object.hasOwn(home, name)) { def = home[name]; }
+    else if (!owned && Object.hasOwn(repo, name)) { def = repo[name]; }
     else {
-      const manifestPath = join(marketplaceDir, name, '.mcp.json');
-      const manifest = readDefs(manifestPath);
       if (!Object.hasOwn(manifest, name) && Object.hasOwn(mcpCatalog, name)) {
         def = resolveRepoToken(name, mcpCatalog[name], repoRoot);
       } else if (!Object.hasOwn(manifest, name)) {
@@ -863,6 +910,7 @@ if (isMain(import.meta.url)) {
       const errs = validateRegistry(registry);
       if (errs.length) die(2, 'plugin-profiles: registry invalid:\n  - ' + errs.join('\n  - '));
       const names = mcpServersForProfile(registry, name) ?? [];
+      assertOperatorInputs({ home: homedir(), configDir: process.env.CLAUDE_CONFIG_DIR, anchor: primaryCheckout(process.env.HIMMEL_REPO || SCRIPT_DIR) });
       const cfg = collectMcpServerDefs(names, {
         homeConfigPath: join(homedir(), '.claude.json'),
         repoMcpPath: join(process.cwd(), '.mcp.json'),
@@ -888,6 +936,7 @@ if (isMain(import.meta.url)) {
     }
     const installed = readEnabledPluginIds(homedir(), process.cwd(), process.env.CLAUDE_CONFIG_DIR);
     const anchor = primaryCheckout(process.env.HIMMEL_REPO || SCRIPT_DIR);
+    assertOperatorInputs({ home: homedir(), configDir: process.env.CLAUDE_CONFIG_DIR, anchor });
     await loadListingLib();
     const { scanSkillCosts } = await import('./skill-cost.mjs');
     const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');

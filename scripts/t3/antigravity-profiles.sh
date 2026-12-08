@@ -292,6 +292,10 @@ EOF
     done
 }
 
+pin_git() {
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+}
+
 fetch_pin() {
     local repo="$1" commit="$2" dir="$3" tmp
     mkdir -p "$CACHE_ROOT" || die 2 "cannot create $CACHE_ROOT"
@@ -338,8 +342,8 @@ EOF
                 continue
             fi
         fi
-        [ "$(git -C "$dir" rev-parse HEAD 2>/dev/null)" = "$commit" ] || die 2 "pinned checkout $dir is not at $commit"
-        pin_state="$(git --no-optional-locks -C "$dir" status --porcelain 2>/dev/null)" || die 2 "cannot read the state of pinned checkout $dir"
+        [ "$(pin_git -C "$dir" rev-parse HEAD 2>/dev/null)" = "$commit" ] || die 2 "pinned checkout $dir is not at $commit"
+        pin_state="$(pin_git --no-optional-locks -C "$dir" status --porcelain 2>/dev/null)" || die 2 "cannot read the state of pinned checkout $dir"
         [ -z "$pin_state" ] || die 2 "pinned checkout $dir has local changes"
         for name in $(printf '%s' "$names" | tr ',' ' '); do
             case "$name" in ''|*[!A-Za-z0-9._-]*) die 2 "profile '$p': bad pinned skill name '$name'" ;; esac

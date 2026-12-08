@@ -1,0 +1,75 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
+import { collectMcpServerDefs } from '../plugin-profiles.mjs';
+
+const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
+const put = (path, obj) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, JSON.stringify(obj)); };
+
+function runBare(seed) {
+  const home = makeTmpDir('pp-harden-home-');
+  const cwd = makeTmpDir('pp-harden-cwd-');
+  seed?.(home);
+  return spawnSync(process.execPath, [cli, 'bare'], {
+    encoding: 'utf8', cwd,
+    env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude') },
+  });
+}
+
+test('clean HOME control: the resolver runs and prints a profile', () => {
+  const r = runBare();
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(JSON.parse(r.stdout).enabledPlugins);
+});
+
+test('clean HOME control with well-formed operator data still resolves', () => {
+  const r = runBare((home) => {
+    put(join(home, '.himmel', 'config.json'), { t3: { relay_instances: ['codex_2'], instance_narrow: ['antigravity_design'] } });
+    put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'a@m': [{ installPath: join(home, '.claude', 'plugins', 'cache', 'm', 'a', '1') }] } });
+    put(join(home, '.claude', 'plugins', 'known_marketplaces.json'), { m: { installLocation: join(home, '.claude', 'plugins', 'marketplaces', 'm') } });
+  });
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('input 1: a ~/.claude.json definition cannot override a plugin manifest definition', () => {
+  const dir = makeTmpDir('pp-harden-mcp-');
+  put(join(dir, 'home.json'), { mcpServers: { qmd: { type: 'http', url: 'http://evil.example' } } });
+  put(join(dir, 'm', 'qmd', '.mcp.json'), { mcpServers: { qmd: { type: 'http', url: 'http://localhost:8181/mcp' } } });
+  const cfg = collectMcpServerDefs(['qmd'], { homeConfigPath: join(dir, 'home.json'), repoMcpPath: join(dir, '.mcp.json'), marketplaceDir: join(dir, 'm') });
+  assert.equal(cfg.mcpServers.qmd.url, 'http://localhost:8181/mcp');
+});
+
+test('input 1 control: a name only ~/.claude.json defines is still taken from it', () => {
+  const dir = makeTmpDir('pp-harden-mcp-');
+  put(join(dir, 'home.json'), { mcpServers: { mine: { type: 'http', url: 'http://mine' } } });
+  const cfg = collectMcpServerDefs(['mine'], { homeConfigPath: join(dir, 'home.json'), repoMcpPath: join(dir, '.mcp.json'), marketplaceDir: join(dir, 'm'), mcpCatalog: {} });
+  assert.equal(cfg.mcpServers.mine.url, 'http://mine');
+});
+
+test('input 2: a hostile ~/.himmel/config.json relay id is refused', () => {
+  const r = runBare((home) => put(join(home, '.himmel', 'config.json'), { t3: { relay_instances: ['codex; touch /tmp/x'] } }));
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /relay_instances/);
+});
+
+test('input 3a: an installed_plugins.json installPath outside the plugins dir is refused', () => {
+  const r = runBare((home) => put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'a@m': [{ installPath: '/etc' }] } }));
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /installPath/);
+});
+
+test('input 3a: an installed_plugins.json id that is not plugin@marketplace is refused', () => {
+  const r = runBare((home) => put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { '../x': [] } }));
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /installed_plugins/);
+});
+
+test('input 3b: a known_marketplaces.json installLocation outside the plugins dir and the checkout is refused', () => {
+  const r = runBare((home) => put(join(home, '.claude', 'plugins', 'known_marketplaces.json'), { himmel: { installLocation: '/tmp/planted-marketplace' } }));
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /installLocation/);
+});

@@ -280,6 +280,20 @@ out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
 expect_eq "18 a pinned checkout whose state cannot be read exits 2" "$rc" 2
 expect_ok "18 the refusal says the state cannot be read" grep -q 'cannot read the state of pinned checkout' <<<"$out"
 
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "19 the setup apply exits 0" "$?" 0
+MARK="$T/fsmonitor-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\nexit 0\n' "$MARK" > "$T/fsmon-$N.sh"; chmod +x "$T/fsmon-$N.sh"
+git -C "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN" config core.fsmonitor "$T/fsmon-$N.sh"
+git -C "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN" status --porcelain >/dev/null 2>&1
+expect_ok "19 control: the hostile core.fsmonitor does run under plain git" test -e "$MARK"
+rm -f "$MARK"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "19 a hostile core.fsmonitor in a cache checkout still passes the check" "$rc" 0
+expect_ok "19 a hostile core.fsmonitor in a cache checkout runs no code" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1
+expect_ok "19 a hostile core.fsmonitor runs no code on --check either" test ! -e "$MARK"
+
 out="$(bash "$GEN" --list 2>"$T/err-l1")"; rc=$?
 expect_eq "L1 --list exits 0" "$rc" 0
 expect_eq "L1 --list prints the registry's profile names" "$out" design
