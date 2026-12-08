@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 EVAL="$HERE/guard-fp-eval.mjs"
 CAD="$HERE/guard-fp-cadence.sh"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/guard-fp-eval-test.XXXXXX")" || { echo "test-guard-fp-eval: mktemp -d failed" >&2; exit 1; }
+TMP="$(. "$HERE/../lib/himmel-tmp.sh" && himmel_tmp_mkdir guard-fp-eval-test)" || { echo "test-guard-fp-eval: no scratch dir" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "PASS $1"; }
