@@ -3199,6 +3199,7 @@ CRP_USE_HOME="$CRP_HOME"
 OD_SUG_ID=cr-od-39c3193c8945; OD_SUG_FILE=.pre-commit-config.yaml; OD_SUG_LINE=459
 OD_IMP_ID=cr-od-2b1a31ba0692; OD_IMP_FILE=marketplace/plugins/himmel-ops/README.md; OD_IMP_LINE=80-91
 crp_prior() {
+    case "$2" in "$FIXD"/*) ;; *) return 1 ;; esac
     export GH_STUB_PRIOR_BODY; GH_STUB_PRIOR_BODY=$(cat "$2")
     dr_check_ci "$1"
     unset GH_STUB_PRIOR_BODY
