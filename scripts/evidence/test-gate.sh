@@ -376,7 +376,7 @@ work v3; node -e 'const fs = require("node:fs"); const p = process.argv[1]; cons
 run_gate "$W"
 if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-GATE FINDING hash-mismatch <unsafe-name>$' <<< "$OUT" && ! grep -qF -e "$KEY" <<< "$OUT"; then pass "(v) a key-shaped manifest frame name is redacted in the hash-mismatch finding"; else bad "(v) key-shaped frame name echoed (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 
-run_gate_t() { OUT="$(timeout -k 2 20 bash "$GATE" "$@" 2>&1)"; RC=$?; }
+run_gate_t() { OUT="$(timeout -k 2 20 bash "$GATE" "$@" 2>&1)"; RC=$?; } # gnu-ok: Linux-only suite
 work w1; rm "$W/after/final.txt"; mkfifo "$W/after/final.txt"; run_gate_t "$W"
 if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-GATE FINDING stray-file after/final.txt$' <<< "$OUT"; then pass "(w) a FIFO named after/final.txt fails closed without hanging"; else bad "(w) FIFO final.txt (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 work w2; rm "$W/before/frames/00001.txt"; mkfifo "$W/before/frames/00001.txt"; run_gate_t "$W"
