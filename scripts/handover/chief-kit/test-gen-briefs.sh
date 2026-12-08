@@ -272,7 +272,7 @@ has "the launcher is syntactically valid bash" "$(bash -n "$BUCKET/launch-N901.s
 has "it prints one manifest add per worker" "$out" "fleet-manifest.sh add $BUCKET/fleet.json $D2"
 { printf '%s\n' "$out" | grep -Fxq "launch with: bash $BUCKET/launch-N901.sh" && printf '%s\n' "$out" | grep -Fxq "launch with: bash $BUCKET/launch-N902.sh"; } \
     && pass "H1: it prints one launcher per line" || fail "H1: the launch lines are not one per line: $(printf '%s\n' "$out" | grep 'launch with')"
-{ [ "$(printf '%s\n' "$out" | grep -c '^launch all with: ')" = 1 ] && printf '%s\n' "$out" | grep -Fxq "launch all with: bash $REPO/scripts/handover/chief-kit/launches-parallel.sh $BUCKET/launch-N901.sh $BUCKET/launch-N902.sh"; } \
+{ [ "$(printf '%s\n' "$out" | grep -c '^launch all with: ')" = 1 ] && grep -Fxq "launch all with: bash $REPO/scripts/handover/chief-kit/launches-parallel.sh $BUCKET/launch-N901.sh $BUCKET/launch-N902.sh" <<< "$out"; } \
     && pass "S1: it prints one 'launch all with:' line naming every launcher in workers order" || fail "S1: the launch-all line is wrong: $(printf '%s\n' "$out" | grep 'launch all with')"
 [ "$(printf '%s\n' "$out" | tail -n 1)" = "launch all with: bash $REPO/scripts/handover/chief-kit/launches-parallel.sh $BUCKET/launch-N901.sh $BUCKET/launch-N902.sh" ] \
     && pass "S1: the launch-all line follows the per-worker launch lines" || fail "S1: the launch-all line is not last: $(printf '%s\n' "$out" | tail -n 2)"
