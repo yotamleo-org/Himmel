@@ -429,7 +429,8 @@ expect_eq "P9 enabled stays false" "$(jq -c --arg id "$MID" '.providerInstances[
 
 MP10="$T/mh-p10.json"
 jq -cn --argjson e "$S0_ENTRY" '{providerInstances:{"claudeAgent_maintainer-hooks":$e,"claudeAgent_zeta":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /z/zeta.json","usageLimits":false}},"mine":{"driver":"codex","enabled":true}}}' > "$MP10"
-mh_run --apply --settings-file "$MP10" >/dev/null 2>&1
+mh_run --apply --settings-file "$MP10" >/dev/null 2>&1; rc=$?
+expect_eq "P10 control: the plain run exits 0" "$rc" 0
 expect_eq "P10 control: a plain run keeps the maintainer entry first" "$(jq -r '.providerInstances | keys_unsorted | first' "$MP10")" "$MID"
 others() { jq -c --arg id "$MID" '.providerInstances | to_entries | map(select(.key != $id))' "$1"; }
 others_before="$(others "$MP10")"
