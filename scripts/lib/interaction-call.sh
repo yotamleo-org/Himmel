@@ -349,6 +349,7 @@ EOF
         if [ "$sz" -gt 5242880 ] && [ ! -e "$gen" ]; then
             lines=$(wc -l < "$logf" | tr -d ' ')
             sha=$(_ic_sha256 < "$logf")
+            case "$sha" in *[!0-9a-f]*|'') rmdir "$lk"; return 3 ;; esac
             printf '# prev=%s lines=%s sha256=%s\n' "gate.log.$stamp" "$lines" "$sha" > "$nx" || { rmdir "$lk"; return 3; }
             _ic_stall rotate-1
             mv "$logf" "$gen" || { rmdir "$lk"; return 3; }
@@ -730,19 +731,19 @@ _ic_finish() {
 
 _ic_bound() {
     local b="${1:-}"
-    case "$b" in ''|*[!0-9]*|0) b=300 ;; esac
-    [ "$b" -le 300 ] || b=300
+    case "$b" in ''|*[!0-9]*) b=300 ;; *) b=$((10#$b)) ;; esac
+    [ "$b" -ge 1 ] && [ "$b" -le 300 ] || b=300
     printf '%s' "$b"
 }
 
 interaction_call() {
-    local nwo="${4:-}" base_ref="${7:-}" bound b start out tbin="" crc=0 started=0 st="" v
+    local nwo="${4:-}" base_ref="${7:-}" bound b start out tbin="" crc=0 started=0 st="" v t
     _ic_reset
     _IC_VIA="${1:-}" _IC_RUN="${2:-}" _IC_CHECK="${3:-}" _IC_PR="${5:-}" _IC_HEAD="${6:-}" _IC_EVID=none
     _ic_next_eval "$_IC_RUN"
     bound=$(_ic_bound "${8:-}")
     b=$bound
-    case "${INTERACTION_CALL_TIMEOUT:-}" in ''|*[!0-9]*|0) ;; *) [ "$INTERACTION_CALL_TIMEOUT" -ge "$b" ] || b=$INTERACTION_CALL_TIMEOUT ;; esac
+    case "${INTERACTION_CALL_TIMEOUT:-}" in ''|*[!0-9]*) ;; *) t=$((10#$INTERACTION_CALL_TIMEOUT)); [ "$t" -eq 0 ] || [ "$t" -ge "$b" ] || b=$t ;; esac
     start=$(_ic_now)
     _IC_TEND=$((start + bound + 15))
     IC_PHASE=unknown IC_TARGET=unknown _IC_GRP=U0

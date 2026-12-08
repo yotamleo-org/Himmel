@@ -8,7 +8,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"
 HELPER_SRC="$SRC/scripts/handover/chief-kit/current-base-interaction.sh"
-unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_SIGNER HIMMEL_INTERACTION_ANCHOR INTERACTION_CALL_TIMEOUT INTERACTION_CALL_DRY INTERACTION_STATIC_BASE INTERACTION_VIA INTERACTION_EVAL INTERACTION_RUN 2> /dev/null || true
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_SIGNER HIMMEL_INTERACTION_ANCHOR INTERACTION_CALL_TIMEOUT INTERACTION_CALL_DRY INTERACTION_STATIC_BASE INTERACTION_VIA INTERACTION_EVAL INTERACTION_RUN IC_GROUP INTERACTION_TEST_STALL INTERACTION_TEST_NOW INTERACTION_TEST_FAIL_WRITE INTERACTION_TEST_PGID_FILE INTERACTION_TEST_LOG_BUDGET INTERACTION_TEST_CONFIRM_GAP 2> /dev/null || true
 
 . "$SRC/scripts/lib/himmel-tmp.sh"
 TOP="$(himmel_tmp_mkdir ci-icall)" || { echo "FAIL: himmel_tmp_mkdir"; exit 1; }
@@ -104,6 +104,14 @@ check "IC1 per-call dir removed" "$(percall_gone && echo yes)" yes
 cl
 check "IC1 second eval" "$IC_EVAL" "$RUN.2"
 check "IC1 second line eval" "$(gf 2 4)" "$RUN.2"
+cl call 08
+check "IC1 leading-zero bound rc" "$RC" 0
+check "IC1 leading-zero bound result" "$IC_RESULT" pass
+check "IC1 leading-zero bound stderr" "$ERR" ""
+INTERACTION_CALL_TIMEOUT=09 cl call 30
+check "IC1 leading-zero timeout rc" "$RC" 0
+check "IC1 leading-zero timeout stderr" "$ERR" ""
+unset INTERACTION_CALL_TIMEOUT
 
 echo "== IC2 enforce refusal =="
 mk_anchor enforce; set_gate enforce "$REFUSE_BODY"
