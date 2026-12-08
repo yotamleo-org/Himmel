@@ -103,6 +103,57 @@ else
     fail "crit, imp, and escape-class findings protection invariant failed"
 fi
 
+if python3 - "$WORK/scored_out.jsonl" "$WORK/noop_out.jsonl" <<'PY'
+import json, sys
+for path in sys.argv[1:]:
+    rows = [json.loads(ln) for ln in open(path, encoding="utf-8") if ln.strip()]
+    assert rows and all("shadow_scope_creep" in r and r["shadow_scope_creep"] is None for r in rows), path
+PY
+then
+    ok "every row has shadow_scope_creep, null when scope_creep.json is absent"
+else
+    fail "every row has shadow_scope_creep, null when scope_creep.json is absent"
+fi
+
+SC_MODEL_DIR="$WORK/scope-model"
+mkdir -p "$SC_MODEL_DIR"
+cp "$STUB_MODEL_DIR/stub_weights.json" "$SC_MODEL_DIR/stub_weights.json"
+cat > "$SC_MODEL_DIR/scope_creep.json" <<'EOF'
+{"bias": 0.0, "positive_terms": ["style preference"], "negative_terms": []}
+EOF
+rc=0
+HIMMEL_CR_PREFILTER_DIR="$SC_MODEL_DIR" python3 "$SCORER" --backend stub \
+    --input-jsonl "$WORK/findings.jsonl" --output-jsonl "$WORK/sc_out.jsonl" > /dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 0 ] && python3 - "$WORK/sc_out.jsonl" <<'PY'
+import json, sys
+rows = {r["finding_id"]: r for r in (json.loads(ln) for ln in open(sys.argv[1], encoding="utf-8") if ln.strip())}
+assert all(isinstance(r["shadow_scope_creep"], float) for r in rows.values())
+assert rows["codex-4"]["shadow_scope_creep"] > rows["codex-5"]["shadow_scope_creep"]
+PY
+then
+    ok "shadow_scope_creep is the head score when scope_creep.json exists"
+else
+    fail "shadow_scope_creep is the head score when scope_creep.json exists (rc=$rc)"
+fi
+
+HIMMEL_CR_PREFILTER_DIR="$STUB_MODEL_DIR" python3 "$SCORER" --backend stub \
+    --input-jsonl "$WORK/findings.jsonl" --output-jsonl "$WORK/nohead_out.jsonl" > /dev/null 2>&1
+if python3 - "$WORK/nohead_out.jsonl" "$WORK/sc_out.jsonl" <<'PY'
+import json, sys
+def load(p):
+    return [json.loads(ln) for ln in open(p, encoding="utf-8") if ln.strip()]
+base, with_head = load(sys.argv[1]), load(sys.argv[2])
+for a, b in zip(base, with_head):
+    for k in ("shadow_action", "confidence_score", "severity", "protected_reason"):
+        assert a[k] == b[k], (k, a[k], b[k])
+assert all(r["shadow_action"] == "keep_blocking" for r in with_head if r["severity"] in ("crit", "imp"))
+PY
+then
+    ok "scope_creep head leaves shadow_action and crit/imp keep_blocking unchanged"
+else
+    fail "scope_creep head leaves shadow_action and crit/imp keep_blocking unchanged"
+fi
+
 cat > "$WORK/panel.md" <<'EOF'
 # Critic Panel Review (1/1 critics responded)
 

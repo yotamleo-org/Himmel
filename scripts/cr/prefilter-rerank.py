@@ -227,6 +227,25 @@ class StubBackend:
         return 1.0 / (1.0 + math.exp(-logit))
 
 
+class ScopeCreepHead:
+    """Shadow-only scope-creep scorer: a linear term head read from <model-dir>/scope_creep.json."""
+
+    def __init__(self, cfg_path):
+        with open(cfg_path, encoding="utf-8") as fh:
+            cfg = json.load(fh)
+        self.bias = float(cfg.get("bias", 0.0))
+        self.pos_terms = [t.lower() for t in cfg.get("positive_terms", [])]
+        self.neg_terms = [t.lower() for t in cfg.get("negative_terms", [])]
+
+    def score_one(self, row):
+        q, d = format_encoder_inputs(row)
+        combined = f"{q}\n{d}".lower()
+        logit = self.bias
+        logit += 1.2 * sum(1 for t in self.pos_terms if t in combined)
+        logit -= 1.5 * sum(1 for t in self.neg_terms if t in combined)
+        return 1.0 / (1.0 + math.exp(-logit))
+
+
 class OnnxCrossEncoderBackend:
     """Local INT8 ONNX CPU cross-encoder backend."""
 
@@ -422,6 +441,9 @@ def main(argv=None):
             sys.stderr.write(f"prefilter-rerank: missing model_int8.onnx or tokenizer.json in {model_dir}\n")
             return 2
 
+    scope_cfg = os.path.join(model_dir, "scope_creep.json")
+    scope_head = ScopeCreepHead(scope_cfg) if os.path.isfile(scope_cfg) else None
+
     backend_calibration = backend.calibration_status if backend is not None else "not_scored"
     latencies_ms = []
     action_counts = collections.Counter()
@@ -456,6 +478,9 @@ def main(argv=None):
         out_row["shadow_action"] = action
         out_row["protected_reason"] = prot_reason
         out_row["prior_disproved_reraise"] = is_reraise
+        out_row["shadow_scope_creep"] = (
+            round(float(scope_head.score_one(row)), 6) if scope_head is not None else None
+        )
         out_row["backend_status"] = backend_status
         out_row["calibration_status"] = backend_calibration if score is not None else "not_scored"
         annotated.append(out_row)
