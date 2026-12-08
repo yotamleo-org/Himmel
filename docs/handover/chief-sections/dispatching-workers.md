@@ -153,7 +153,7 @@ line and no per-ticket reason.
   it: file, ledger, manifest, decision-mtime or decision filename selection drift can
   stale the record. The build brief carries residuals with full provenance; Ticket
   coverage treats `spec:F1` and `plan:F1` separately. A signature of two or more keys, or of a one-key spec the
-  shipped verifier refuses, is the separate v2 route: see "Ledger-bound capped carry (proof v2)" below, and do not use
+  shipped verifier refuses, is the separate v2 route: see [Ledger-bound capped carry (proof v2)](capped-carry.md), and do not use
   it for a real signing yet.
 - **The two checks.** `jira release spec-check <KEY…>` prints `SPEC ok`,
   `SPEC-STALE` (the file changed since signing), `NO-SPEC`,
