@@ -1444,7 +1444,6 @@ scripts/handover/chief-kit/test-owe.sh	4
 scripts/handover/chief-kit/test-proof-completion.sh	133
 scripts/handover/chief-kit/test-readiness-worker.sh	13
 scripts/handover/chief-kit/test-readiness.sh	5
-scripts/handover/chief-kit/test-scope-approve.sh	19
 scripts/handover/chief-kit/test-spec-cc.sh	0
 scripts/handover/chief-kit/test-spec-signer-alert.sh	0
 scripts/handover/chief-kit/test-t4-event-fixes.sh	61
