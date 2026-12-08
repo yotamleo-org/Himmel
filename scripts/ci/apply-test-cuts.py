@@ -1284,6 +1284,9 @@ def main(argv):
     except Refusal as e:
         print(f"REFUSED       {e}")
         return 1
+    if a.plan_json and a.regret_manifest and os.path.realpath(a.plan_json) == os.path.realpath(a.regret_manifest):
+        print("apply-test-cuts: --plan-json and --regret-manifest name the same file", file=sys.stderr)
+        return 2
     if a.plan_json or a.regret_manifest:
         inputs = {os.path.realpath(Tree(root).abs(p)) for p in Tree(root).tracked()} | {os.path.realpath(a.cut_list)}
         for flag, out in (("--plan-json", a.plan_json), ("--regret-manifest", a.regret_manifest)):
@@ -1308,13 +1311,12 @@ def main(argv):
     if report.get("errors"):
         print("apply-test-cuts: refused; nothing was written", file=sys.stdout)
         return 1
+    manifest = None
     if a.regret_manifest:
         try:
-            text = regret_manifest(root, by_suite, a.batch, a.cut_commit, a.cut_date)
-            with open(a.regret_manifest, "w") as f:
-                f.write(text)
+            manifest = regret_manifest(root, by_suite, a.batch, a.cut_commit, a.cut_date)
         except (OSError, ImportError, AttributeError) as e:
-            print(f"apply-test-cuts: cannot write the regret manifest: {e}", file=sys.stderr)
+            print(f"apply-test-cuts: cannot build the regret manifest: {e}", file=sys.stderr)
             return 2
     if a.apply:
         try:
@@ -1324,6 +1326,13 @@ def main(argv):
             print("apply-test-cuts: refused; nothing was written")
             return 1
         print("apply-test-cuts: applied")
+    if manifest is not None:
+        try:
+            with open(a.regret_manifest, "w") as f:
+                f.write(manifest)
+        except OSError as e:
+            print(f"apply-test-cuts: cannot write the regret manifest: {e}", file=sys.stderr)
+            return 2
     return 0
 
 

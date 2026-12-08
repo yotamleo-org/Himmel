@@ -577,5 +577,13 @@ rm -f "$TMP/m2.tsv"
 tool "$fx" "$(cuts 'scripts/trusted/test-guard.sh\tWHOLE-FILE\n')" --regret-manifest "$TMP/m2.tsv" --batch B1
 if [ "$RC" -eq 1 ] && [ ! -e "$TMP/m2.tsv" ]; then pass "a refused cut list writes no manifest"; else fail "refused manifest rc=$RC: $OUT"; fi
 
+tool "$fx" "$list" --plan-json "$TMP/same.json" --regret-manifest "$TMP/same.json" --batch B1
+if [ "$RC" -eq 2 ] && grep -qF 'the same file' <<<"$OUT" && [ ! -e "$TMP/same.json" ]; then pass "--plan-json and --regret-manifest naming one file is a usage error"; else fail "same file rc=$RC: $OUT"; fi
+rm -f "$TMP/m3.tsv"
+chmod 444 "$fx/scripts/foo/test-rows.sh"
+tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --apply --regret-manifest "$TMP/m3.tsv" --batch B1
+chmod 644 "$fx/scripts/foo/test-rows.sh"
+if [ "$RC" -eq 1 ] && grep -qF 'not writable' <<<"$OUT" && [ ! -e "$TMP/m3.tsv" ]; then pass "an apply that fails leaves no manifest for cuts that never happened"; else fail "failed apply rc=$RC: $OUT"; fi
+
 echo "== $failures failure(s)"
 [ "$failures" -eq 0 ]
