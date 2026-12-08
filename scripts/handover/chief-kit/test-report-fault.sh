@@ -37,6 +37,9 @@ before=$(wc -l < "$F" | tr -d ' ')
 bash "$SCRIPT" --kind bogus --surface x --summary y >/dev/null 2>&1; check "unknown kind rc" "$?" 2
 bash "$SCRIPT" --kind env --surface /etc/passwd --summary y >/dev/null 2>&1; check "path surface rc" "$?" 2
 bash "$SCRIPT" --kind env --surface x >/dev/null 2>&1; check "missing summary rc" "$?" 2
+bash "$SCRIPT" --kind env --surface x --summary y --lane /etc/x >/dev/null 2>&1; check "path lane rc" "$?" 2
+bash "$SCRIPT" --kind env --surface x --summary y --model /etc/x >/dev/null 2>&1; check "absolute model rc" "$?" 2
+bash "$SCRIPT" --kind env --surface x --summary y --session a/b >/dev/null 2>&1; check "slash session rc" "$?" 2
 bash "$SCRIPT" --kind "env credential" --surface x --summary y >/dev/null 2>&1; check "joined kinds rc" "$?" 2
 bash "$SCRIPT" --kind env --count >/dev/null 2>&1; check "count with kind rc" "$?" 2
 bash "$SCRIPT" --kind env --surface x --summary y --ticket nope >/dev/null 2>&1; check "bad ticket rc" "$?" 2

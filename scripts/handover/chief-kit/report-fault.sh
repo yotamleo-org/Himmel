@@ -50,9 +50,10 @@ case "$kind" in env|credential|tool-silent|guard-fp|safety-refusal) ;; *) die "-
 [ -n "$summary" ] || die "--summary is required"
 [[ $surface =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || die "--surface must be a short name (letters, digits, . _ : -), not a path"
 [ -z "$ticket" ] || [[ $ticket =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || die "--ticket must look like KEY-123"
-for v in "$lane" "$model" "$session"; do
-    [[ $v =~ ^[A-Za-z0-9._:@+/-]{1,64}$ ]] || die "--lane, --model and --session take a short plain name"
+for v in "$lane" "$session"; do
+    [[ $v =~ ^[A-Za-z0-9._:@+-]{1,64}$ ]] || die "--lane and --session take a short plain name"
 done
+[[ $model =~ ^[A-Za-z0-9._:@+-]{1,64}(/[A-Za-z0-9._:@+-]{1,64})?$ ]] || die "--model takes a short plain name or vendor/name"
 
 # shellcheck source=../../lib/redact.sh
 . "$HERE/../../lib/redact.sh" || die "cannot load redact.sh"
