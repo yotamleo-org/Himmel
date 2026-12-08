@@ -19,7 +19,7 @@ import { cwdForChat, isAllowed, isGroupAllowed, isOperatorIdentity, loadAccess, 
 import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, REPO_ROOT, type BridgeSpawn, type BusPaths, type PermissionMode, type PromptContext } from "./run";
 import { classifyForSpawn, type TriageVerdict, type TriageModelOverride, type ModelOverride } from "./triage";
 import { transcribe } from "./transcribe";
-import { makeAfkSudoGate, makeAfkSudoCallback, makeAfkSudoPrompts, dispatchAfkCallbacks, operatorIdFromConfig, helperInstalled, spawnHelper } from "./afk-sudo-route";
+import { makeAfkSudoGate, makeAfkSudoCallback, makeAfkSudoPrompts, dispatchAfkCallbacks, operatorIdFromConfig, noticeChatFromConfig, assertSudoChatNotReplyChat, helperInstalled, spawnHelper } from "./afk-sudo-route";
 import { makeConfigRestoreGate, configRestoreEnrolled, spawnConfigRestore, runConfigWatch } from "./config-restore-route";
 import { checkStaleHeartbeats, censusSessionAlive, DEFAULT_STALE_MS, type AlertedState, type AlertFn } from "./chief-heartbeat-watch";
 import { scanSkillCosts } from "../lanes/skill-cost.mjs";
@@ -1707,6 +1707,7 @@ export async function main(): Promise<void> {
   const token = bridgeEnv.TELEGRAM_BOT_TOKEN!;
   const access = await loadAccess();
   const allow = makeAllow(access);
+  assertSudoChatNotReplyChat(noticeChatFromConfig(), access);
   let botUsername = await getMe(token);
   if (!botUsername) {
     console.error(`[poller] could not resolve bot username via getMe — require_mention groups will NOT gate (failing open) until this succeeds; retrying every 60s`);
