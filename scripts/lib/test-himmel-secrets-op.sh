@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for himmel-secrets slot-name validation, opt-in op:// references and
 # the verify verb. A stub keyring and a stub `op` stand in for the real ones.
+# Promise: a traversal-shaped slot name reaches a backend, an op:// reference is read without opt-in, or verify prints a secret value.
 # shellcheck disable=SC2030,SC2031
 set -uo pipefail
 
