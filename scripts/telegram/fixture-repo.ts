@@ -1,6 +1,6 @@
 // scripts/telegram/fixture-repo.ts -- real-git test fixtures for the spawn-glm / spawn-claudex suites, and the only teardown they use.
 // A path is removable only because THIS process created and recorded it; teardown never infers ownership from shape, and refuses anything else loudly.
-// Fixtures are hermetic (host core.hooksPath off) and removal retries with bounded backoff, since Windows can hold a directory handle after the process exits.
+// Fixtures are hermetic (host core.hooksPath off) and removal retries with bounded backoff, since a directory handle can outlive the process that opened it.
 
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
