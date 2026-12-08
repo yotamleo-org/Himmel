@@ -1,8 +1,8 @@
 # Rows: file-regex <TAB> line-regex (empty = every line of the file) <TAB> reason. `#` starts a comment line.
 ^scripts/lib/test-run-guard$		the guard that refuses a test writing to those paths names them
 ^scripts/lib/himmel-tmp\.sh$		the helper that keeps scratch off those paths names them
-^scripts/handover/chief-kit/test-tick-fields-late-gauges\.sh$		the tick tmp= field and the suite-semaphore default dir are named by those paths
-^scripts/handover/chief-kit/test-tick-fields-late-pool\.sh$		the kit platform guard header names the tmp suite locks
+^scripts/handover/chief-kit/test-tick-fields-late-gauges\.sh$	/tmp suite locks|tmpfs 1000|the /tmp percentage|/tmp/himmel-suite-semaphore|under /tmp after	the tick tmp= field and the suite-semaphore default dir are named by those paths
+^scripts/handover/chief-kit/test-tick-fields-late-pool\.sh$	/tmp suite locks	the kit platform guard header names the tmp suite locks
 ^scripts/tmp-reap\.sh$		the reaper that clears old scratch from those paths names them
 ^scripts/test-tmp-reap\.sh$		the reaper's test builds fixtures under those paths
 ^scripts/ci/tmp-sweep\.sh$		the RAM check names the paths it measures
