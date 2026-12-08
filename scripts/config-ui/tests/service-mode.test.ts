@@ -80,6 +80,43 @@ test("rebuildAguiIfStale: a node_modules left half-installed is installed again 
   expect(readFileSync(calls, "utf8").split("\n").filter(Boolean)).toEqual(["install --frozen-lockfile", "run build"]);
 });
 
+function staleBuild(buildFailures: number) {
+  const dir = tmp();
+  const web = join(dir, "web");
+  mkdirSync(join(web, "src"), { recursive: true });
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const calls = join(dir, "calls");
+  const builds = join(dir, "builds");
+  const shim = [
+    "#!/bin/sh",
+    `echo "$*" >> ${JSON.stringify(calls)}`,
+    `[ "$1" = run ] || exit 0`,
+    `echo x >> ${JSON.stringify(builds)}`,
+    `[ "$(wc -l < ${JSON.stringify(builds)})" -le ${buildFailures} ] && exit 1`,
+    "exit 0",
+    "",
+  ].join("\n");
+  writeFileSync(join(bin, "bun"), shim, { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  let threw: unknown = null;
+  try { rebuildAguiIfStale(() => {}, join(web, "dist"), web); } catch (e) { threw = e; } finally { process.env.PATH = path; }
+  return { threw, calls: readFileSync(calls, "utf8").split("\n").filter(Boolean) };
+}
+
+test("rebuildAguiIfStale: a failed build is retried once after a forced reinstall", () => {
+  const r = staleBuild(1);
+  expect(r.threw).toBeNull();
+  expect(r.calls).toEqual(["install --frozen-lockfile", "run build", "install --force --frozen-lockfile", "run build"]);
+});
+
+test("rebuildAguiIfStale: a build that fails after the forced reinstall throws, with no further retry", () => {
+  const r = staleBuild(2);
+  expect(r.threw).not.toBeNull();
+  expect(r.calls).toEqual(["install --frozen-lockfile", "run build", "install --force --frozen-lockfile", "run build"]);
+});
+
 function firstUse(opts: { body: string; before?: (dist: string) => void }) {
   const dir = tmp();
   const web = join(dir, "web");

@@ -145,7 +145,7 @@ test("a label word, a hash or a ticket key right before six digits marks them as
 
 test("an unlabelled six-digit run is redacted, the rest is delivered, and the notice shows only the last two digits", async () => {
   for (const x of await bothPaths("kill 414524 then ship it, ACME-11998 is next")) {
-    expect(x.inbox, x.path).toContain("] [number held] then ship it, ACME-11998 is next\n");
+    expect(x.inbox, x.path).toContain("] kill [number held] then ship it, ACME-11998 is next\n");
     expect(x.inbox, x.path).not.toContain("414524");
     expect(x.replies, x.path).toContain("••••24");
     expect(x.replies, x.path).not.toContain("4145");
@@ -181,7 +181,7 @@ test("a message that is only a code, a pair or several codes is held whole, and 
 test("a fullwidth or Arabic-Indic six-digit run is redacted like an ASCII one", async () => {
   for (const text of ["kill １２３４５６ now", "kill ١٢٣٤٥٦ now"]) {
     for (const x of await bothPaths(text)) {
-      expect(x.inbox, `${x.path}: ${text}`).toContain("] [number held] now\n");
+      expect(x.inbox, `${x.path}: ${text}`).toContain("] kill [number held] now\n");
       expect(x.replies, `${x.path}: ${text}`).toContain("••••56");
     }
   }
