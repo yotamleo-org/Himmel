@@ -22,6 +22,7 @@ if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then
     exit 96
 fi
 chokepoint_seam_guard scripts/handover/chief-kit/tick.sh || exit 96
+{ read -r himmel_state_mono0 _ </proc/uptime; } 2>/dev/null || himmel_state_mono0=
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
@@ -5416,3 +5417,15 @@ if [ "$emit_fp" -eq 1 ]; then
     printf 'board-fp=%s\n' "$board_fp"
     printf '%s\n' "$queue_lines"
 fi
+tick_rc=$?
+if [ -n "${pr_list_rc:-}" ] && [ $((tick_deadline - SECONDS)) -ge 5 ]; then
+    # shellcheck disable=SC2016
+    { printf '%s' "$pr_out" | timeout -k 1 2 bash -c '. "$1/../../lib/git-clean.sh" && git_env_scrub &&
+        a="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && a="${a%/.git}" &&  # swallow-ok: an unreadable common dir skips the hook, the tick is unaffected
+        [ -f "$a/scripts/state/observe.sh" ] && exec bash "$a/scripts/state/observe.sh" "${@:2}"' _ "$HERE" \
+        --repo-dir "$pr_repo" --read-ok "$((pr_list_rc == 0))" --limit 200 --tick-elapsed "$SECONDS" --mono0 "$himmel_state_mono0" \
+        --doc "$console_doc" \
+        --grace "$unowned_grace_min" --tick-unowned "$unowned_prs" --owner-keys "$leg_owner_keys" \
+        --cloud-tsv "$cloud_tsv"; } >/dev/null 2>&1
+fi
+(exit "$tick_rc")
