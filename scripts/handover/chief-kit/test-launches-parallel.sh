@@ -91,9 +91,8 @@ lt "$par" 2 && pass "T1: one call at --fan-out 4 took ${par}s (< 2 s)" || fail "
 lt 3.99 "$ser" && pass "T1: the same four one after another took ${ser}s (>= 4 s)" || fail "T1: serial took ${ser}s, expected at least 4 s"
 
 d="$W/t2"; mkdir -p "$d/slots"
-args=""; for n in 1 2 3 4 5 6 7 8; do mk_stub "$d" "t2$n" slot "$d/slots"; args="$args $d/launch-t2$n.sh"; done
-# shellcheck disable=SC2086
-out="$(bash "$SUT" --fan-out 2 $args 2>&1)"; rc=$?
+args=(); for n in 1 2 3 4 5 6 7 8; do mk_stub "$d" "t2$n" slot "$d/slots"; args+=("$d/launch-t2$n.sh"); done
+out="$(bash "$SUT" --fan-out 2 "${args[@]}" 2>&1)"; rc=$?
 max="$(sort -n "$d/slots/counts" | tail -n 1)"
 check "T2: eight launchers at --fan-out 2 all OK" "8 0" "$(printf '%s\n' "$out" | grep -c '^OK ') $rc"
 check "T2: at most 2 in flight, and 2 were reached" "2" "$max"
@@ -133,7 +132,6 @@ export HIMMEL_POLICY_FOLLOWS_HOME=1
 printf '%s' '{"oauthAccount":{"accountUuid":"uuid-launches-parallel-test"}}' > "$HOME/.claude.json"
 printf '{"policy":{"HIMMEL_FLEET_CAP":4}}\n' > "$HOME/.himmel/config.json"
 # shellcheck source=../../lib/usage-cache-identity.sh
-# shellcheck disable=SC1091
 . "$REPO/scripts/lib/usage-cache-identity.sh"
 printf '{"five_hour":{"utilization":10},"seven_day":{"utilization":20},"primaries_refreshed_at":%s,"account":"%s"}' "$(date +%s)" "$(current_account_hash)" > "$f/c.json"
 mkdir -p "$f/ps3/proc"; : > "$f/ps3/ps.data"
@@ -142,12 +140,11 @@ for p in 9001 9002 9003; do
   mkdir -p "$f/ps3/proc/$p"; printf '%s' claude > "$f/ps3/proc/$p/comm"
 done
 printf '%s\n' '#!/usr/bin/env bash' "cat '$f/ps3/ps.data'" > "$f/ps3/ps"; chmod +x "$f/ps3/ps"
-args=""; for n in 1 2 3 4; do mk_stub "$f" "t5$n" pf "$f"; args="$args $f/launch-t5$n.sh"; done
+args=(); for n in 1 2 3 4; do mk_stub "$f" "t5$n" pf "$f"; args+=("$f/launch-t5$n.sh"); done
 t5_round() {
   local o r s
   s="$(mktemp -d "$f/slots.$1.XXXXXX")" || { echo "0 0 mktemp-failed"; return 0; }
-  # shellcheck disable=SC2086
-  o="$(STUB_SLOTS="$s" STUB_CAP_OK="${2:-}" bash "$SUT" $args 2>&1)"; r=$?
+  o="$(STUB_SLOTS="$s" STUB_CAP_OK="${2:-}" bash "$SUT" "${args[@]}" 2>&1)"; r=$?
   echo "$(printf '%s\n' "$o" | grep -c '^OK ') $(printf '%s\n' "$o" | grep -c '^FAIL t5. rc=10 ') $r"
 }
 for round in 1 2 3 4 5; do
