@@ -533,11 +533,22 @@ public_origin_merge_allowed() {
     return 0
 }
 
-if ! _truthy "${ARMAUTOMERGE:-}"; then
-    echo "merge-on-green: ARMAUTOMERGE not enabled — refusing (set ARMAUTOMERGE=1 in the launching shell to opt in)." >&2
-    audit "REFUSED reason=not-opted-in selector=${selector:-<cwd-branch>}"
-    exit 10
+_automerge="${ARMAUTOMERGE:-}"
+if [ -z "${ARMAUTOMERGE+set}" ] && _anchor=$(printenv HIMMEL_REPO | grep .) \
+    && [ -r "$_anchor/scripts/lib/load-dotenv.sh" ]; then
+    # shellcheck disable=SC1091
+    if . "$_anchor/scripts/lib/load-dotenv.sh" 2>/dev/null && declare -F load_policy >/dev/null 2>&1 \
+        && load_policy --root "$_anchor" ARMAUTOMERGE 2>/dev/null; then
+        _automerge="${ARMAUTOMERGE:-}"
+    fi
 fi
+case "$(printf '%s' "$_automerge" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')" in
+    1|true|on|yes) ;;
+    *)
+    echo "merge-on-green: ARMAUTOMERGE not enabled — refusing (set ARMAUTOMERGE=1 in the launching shell, or \"ARMAUTOMERGE\": true under \"policy\" in ~/.himmel/config.json (load_policy also reads a legacy \$HIMMEL_REPO/.env line), to opt in)." >&2
+    audit "REFUSED reason=not-opted-in selector=${selector:-<cwd-branch>}"
+    exit 10 ;;
+esac
 
 command -v git >/dev/null 2>&1 || { echo "merge-on-green: required tool 'git' not on PATH" >&2; exit 11; }
 command -v "$GH" >/dev/null 2>&1 || { echo "merge-on-green: required tool 'gh' not on PATH" >&2; exit 11; }
@@ -1239,7 +1250,7 @@ elif [ "$mr_conc" != success ]; then
 fi
 
 MERGE_INTENT_KEY=""
-IC_ENTERED=0 IC_ISSUED=0 IC_RECEIPTED=0 IC_VERDICTS="" IC_RUN="" IC_TIP="-" IC_BOUND=300 IC_CMD_T=0
+IC_ENTERED=0 IC_ISSUED=0 IC_RECEIPTED=0 IC_VERDICTS="" IC_RUN="" IC_TIP="-" IC_BOUND=300 IC_CMD_T=0 IC_RESULT="" IC_LIVE=""
 _ic_receipt_once() {
     [ "$IC_ENTERED" -eq 1 ] && [ "$IC_RECEIPTED" -eq 0 ] || return 0
     local reason="${1:-exit-unreceipted}" result="${2:-}" merged="${3:-}"
