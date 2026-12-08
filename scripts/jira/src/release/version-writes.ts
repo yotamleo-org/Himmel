@@ -215,6 +215,55 @@ export async function recordVersionWrite(request: WriteRequest, response: unknow
   append(pre.journal, { ts, key: pre.key, from: pre.set, to: after, mechanism: pre.mechanism, entry: String(fresh[0].id) });
 }
 
+const WRITER_FNS = ['setFixVersion', 'addFixVersionGated'];
+const IDENT = '[A-Za-z_$][\\w$]*';
+const escId = (n: string): string => n.replace(/\$/g, '\\$');
+
+function aliasesOf(text: string, bases: string[]): string[] {
+  const out = new Set(bases);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const b of [...out]) {
+      const re = new RegExp(`\\b${escId(b)}\\s+as\\s+(${IDENT})|\\b(?:const|let|var)\\s+(${IDENT})\\s*=\\s*(?:[\\w$.]+\\.)?${escId(b)}\\s*[;,\\n]|\\{[^}]*\\b${escId(b)}\\s*:\\s*(${IDENT})[^}]*\\}\\s*=`, 'g');
+      for (const m of text.matchAll(re)) {
+        const a = m[1] ?? m[2] ?? m[3];
+        if (!out.has(a)) {
+          out.add(a);
+          grew = true;
+        }
+      }
+    }
+  }
+  return [...out];
+}
+
+const DECL = /^\s*(?:import\b|export\s+(?:async\s+)?function\b|(?:async\s+)?function\b)|\)\s*:\s*Promise</;
+const FLAG = /--(?:add-|remove-)?fix-version\b|\bfix-version\s+\S+\s+--(?:add|remove)\b|['"`]fix-version['"`][^\]\n]*['"`]--(?:add|remove)['"`]/;
+
+export const FIX_VERSION_TOKEN = /fix-version|fixVersions|setFixVersion|addFixVersionGated/;
+
+const DIRECT = [
+  /['"`]?fixVersions['"`]?\s*:\s*[A-Za-z_$][\w$]*\s*[,})\n]/,
+  /['"`]?fixVersions['"`]?\s*:\s*$/,
+  /[{,]\s*fixVersions\s*[,}]/,
+  /fixVersions['"`]?\]?\s*=[^=]/,
+];
+const ARGV_MULTI = /['"`]fix-version['"`][^\]]*?['"`]--(?:add|remove)['"`]/g;
+
+export function versionWriteSites(text: string): string[] {
+  const calls = new RegExp(`(?<![\\w$])(?:${aliasesOf(text, WRITER_FNS).map(escId).join('|')})\\s*\\(`);
+  const keyVars = [...text.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(${IDENT})\\s*=\\s*['"\`]fixVersions['"\`]`, 'g'))].map((m) => escId(m[1]));
+  const keys = ['[\'"`]?fixVersions[\'"`]?', ...keyVars.map((k) => `\\[\\s*${k}\\s*\\]`)];
+  const body = new RegExp(`(?:${keys.join('|')})\\s*:\\s*(?:\\[|\\$\\()`);
+  const lines = text.split('\n');
+  const hit = new Set<number>();
+  lines.forEach((l, i) => {
+    if (!DECL.test(l) && (calls.test(l) || body.test(l) || FLAG.test(l) || DIRECT.some((d) => d.test(l)))) hit.add(i);
+  });
+  for (const m of text.matchAll(ARGV_MULTI)) hit.add(text.slice(0, m.index).split('\n').length - 1);
+  return [...hit].sort((x, y) => x - y).map((i) => lines[i].trim());
+}
+
 /** Every well-formed row, oldest first; a bad line is skipped and reads as unbound. */
 export function readVersionWrites(path: string): VersionWriteRow[] {
   if (!existsSync(path)) return [];
