@@ -5,7 +5,7 @@
 // mirroring resolve.mjs — the CI lanes-suite runs node --test over this dir.
 // Consumed by the Bun spawn scripts (spawn-glm.ts / spawn-claudex.ts import
 // resolveProfileByName) and by a small CLI (measurement / launcher use).
-import { readFileSync, existsSync, lstatSync, openSync, fstatSync, closeSync, constants } from 'node:fs';
+import { readFileSync, existsSync, lstatSync, openSync, fstatSync, closeSync, realpathSync, constants } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -221,7 +221,18 @@ export function readEnabledPluginIds(home, cwd, configDir) {
 }
 
 const OPERATOR_INSTANCE_RE = /^(?!\.\.?$)[A-Za-z0-9._-]+$/;
-const within = (root, p) => { if (!isAbsolute(p)) return false; const r = resolve(root); const x = resolve(p); return x === r || x.startsWith(r + '/'); };
+const canonical = (p) => {
+  let rest = '';
+  let cur = resolve(p);
+  while (!existsSync(cur)) {
+    const parent = dirname(cur);
+    if (parent === cur) return resolve(p);
+    rest = join(basename(cur), rest);
+    cur = parent;
+  }
+  return join(realpathSync(cur), rest);
+};
+const within = (root, p) => { if (!isAbsolute(p)) return false; const r = canonical(root); const x = canonical(p); return x === r || x.startsWith(r + '/'); };
 
 export function assertOperatorInputs({ home, configDir, anchor }) {
   const readJson = (f) => {

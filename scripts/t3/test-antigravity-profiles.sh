@@ -303,7 +303,7 @@ MARK="$T/filter-ran-$N"
 printf '#!/bin/sh\ntouch "%s"\ncat\n' "$MARK" > "$T/filt-$N.sh"; chmod +x "$T/filt-$N.sh"
 git -C "$PINDIR" config filter.x.clean "$T/filt-$N.sh"
 printf '* filter=x\n' > "$PINDIR/.git/info/attributes"
-touch -d '2001-01-01' "$PINDIR/skills/gemini-frontend-design/SKILL.md"
+touch -t 200101010000 "$PINDIR/skills/gemini-frontend-design/SKILL.md" || exit 1
 git -C "$PINDIR" status --porcelain >/dev/null 2>&1
 expect_ok "P2 control: the planted clean filter does run under plain git" test -e "$MARK"
 rm -f "$MARK"
@@ -331,7 +331,7 @@ git -C "$T/planted-$N" config filter.x.clean "$T/cfilt-$N.sh"
 mkdir -p "$T/planted-$N/.git/info"
 printf '* filter=x\n' > "$T/planted-$N/.git/info/attributes"
 printf '%s\n' "$T/planted-$N/.git" > "$PINDIR/.git/commondir"
-touch -d '2001-01-01' "$PINDIR/skills/gemini-frontend-design/SKILL.md"
+touch -t 200101010000 "$PINDIR/skills/gemini-frontend-design/SKILL.md" || exit 1
 git -C "$PINDIR" status --porcelain >/dev/null 2>&1
 expect_ok "P4 control: a commondir redirect runs the planted filter under plain git" test -e "$MARK"
 rm -f "$MARK"
@@ -351,7 +351,14 @@ git init -q "$HIMMEL_AGY_SKILL_CACHE" || exit 1
 git -C "$HIMMEL_AGY_SKILL_CACHE" config filter.x.clean "$T/pfilt-$N.sh"
 mkdir -p "$HIMMEL_AGY_SKILL_CACHE/.git/info"
 printf '* filter=x\n' > "$HIMMEL_AGY_SKILL_CACHE/.git/info/attributes"
+printf 'x\n' > "$HIMMEL_AGY_SKILL_CACHE/tracked"
+git -C "$HIMMEL_AGY_SKILL_CACHE" add tracked
+git -C "$HIMMEL_AGY_SKILL_CACHE" -c user.name=t -c user.email=t@example.invalid commit -q -m p || exit 1
+touch -t 200101010000 "$HIMMEL_AGY_SKILL_CACHE/tracked" || exit 1
 rm -f "$PINDIR/.git/HEAD"
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P5 control: without HEAD plain git falls through to the parent repo and runs its filter" test -e "$MARK"
+rm -f "$MARK"
 bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
 expect_eq "P5 a .git without HEAD under a hostile parent repo is refused on apply" "$rc" 2
 expect_ok "P5 the parent repo filter never runs on apply" test ! -e "$MARK"
@@ -372,7 +379,7 @@ git -C "$PINDIR/S" config filter.x.clean "$T/sfilt-$N.sh"
 mkdir -p "$PINDIR/S/.git/info"
 printf '* filter=x\n' > "$PINDIR/S/.git/info/attributes"
 git -C "$PINDIR" update-index --add --cacheinfo "160000,$(git -C "$PINDIR/S" rev-parse HEAD),S"
-touch -d '2001-01-01' "$PINDIR/S/f"
+touch -t 200101010000 "$PINDIR/S/f" || exit 1
 git -C "$PINDIR" status --porcelain >/dev/null 2>&1
 expect_ok "P6 control: a submodule filter runs under plain git status" test -e "$MARK"
 rm -f "$MARK"

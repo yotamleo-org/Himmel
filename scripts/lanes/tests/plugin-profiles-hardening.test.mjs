@@ -1,7 +1,7 @@
 // Promise: plugin-profiles refuses hostile out-of-root HOME ledger paths and checkout manifests beat ~/.claude.json or cwd .mcp.json.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, symlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -112,6 +112,25 @@ for (const label of ['prefix trick', 'traversal', 'relative']) {
     assert.match(r.stderr, /installPath/);
   });
 }
+
+test('input 3a: an in-store symlink whose target is outside the store is refused, one targeting the store resolves', () => {
+  const outside = makeTmpDir('pp-harden-out-');
+  const bad = runBare((home) => {
+    const store = join(home, '.claude', 'plugins');
+    mkdirSync(join(store, 'cache'), { recursive: true });
+    symlinkSync(outside, join(store, 'cache', 'escape'));
+    put(join(store, 'installed_plugins.json'), { version: 2, plugins: { 'a@m': [{ installPath: join(store, 'cache', 'escape') }] } });
+  });
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /installPath/);
+  const good = runBare((home) => {
+    const store = join(home, '.claude', 'plugins');
+    mkdirSync(join(store, 'real'), { recursive: true });
+    symlinkSync(join(store, 'real'), join(store, 'link'));
+    put(join(store, 'installed_plugins.json'), { version: 2, plugins: { 'a@m': [{ installPath: join(store, 'link') }] } });
+  });
+  assert.equal(good.status, 0, good.stderr);
+});
 
 test('input 2: ".." is refused as an instance id', () => {
   const r = runBare((home) => put(join(home, '.himmel', 'config.json'), { t3: { relay_instances: ['..'] } }));
