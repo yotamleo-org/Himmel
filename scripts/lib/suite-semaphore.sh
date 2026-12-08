@@ -518,6 +518,8 @@ _suite_sem_decide_stale() {
     if _suite_sem_read_ticket "$lock/owner"; then
         proc_tree_liveness_matches "$_SQ_TPID" "$_SQ_TID" || lr=$?
         [ "$lr" -ne 1 ] || return 0
+        [ -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]  # gnu-ok: -maxdepth/-mmin are BSD find too; bash has no mtime-age test
+        return
     fi
     [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]  # gnu-ok: -maxdepth/-mmin are BSD find too; bash has no mtime-age test
 }

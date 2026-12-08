@@ -1690,6 +1690,26 @@ sq14e() {
     rq_end
 }
 
+sq14g() {
+    rq_new SQ14g; rq_mut ''
+    local ident
+    mkdir -p "$QD/.decide.lock"
+    rq_sleeper
+    ident=$(rq_ident "$RQ_SLEEPER")
+    printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/.decide.lock/owner"
+    touch -d '3 minutes ago' "$QD/.decide.lock"
+    rq_start W 5 HIMMEL_SUITE_SLOTS=2
+    rq_until rq_ticket_exists W
+    sleep 7
+    rq_check 'W has not acquired past a live holder' rq_not rq_acquired W
+    rq_check 'the live holder lock is untouched' test -d "$QD/.decide.lock"
+    kill -KILL "$RQ_SLEEPER" 2>/dev/null
+    wait "$RQ_SLEEPER" 2>/dev/null
+    rq_until rq_acquired W
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
 sq14f() {
     rq_new SQ14f; rq_mut ''
     local n
@@ -1766,6 +1786,7 @@ rq_pass_row "SQ14c two slots: aging still lets the oldest through after K passes
 rq_pass_row "SQ14d two slots: a dead ticket is reaped, no decision lock left" sq14d
 rq_pass_row "SQ14e two slots: a stale decision lock is reclaimed" sq14e
 rq_pass_row "SQ14f two slots: eight ranked drivers never exceed two inside" sq14f
+rq_pass_row "SQ14g two slots: a live decision-lock holder is never reclaimed by age alone" sq14g
 rq_pass_row "SQ11 a child of the holder is re-entrant and makes no ticket" sq11
 rq_pass_row "SQ12a arrival numbers are distinct and increasing" sq12a
 rq_pass_row "SQ12b a delayed claimant across a prune never reuses a number" sq12b
