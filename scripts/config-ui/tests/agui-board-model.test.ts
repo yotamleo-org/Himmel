@@ -174,6 +174,15 @@ test("incomingView: an empty or missing priority reads `no priority`, never blan
   expect(v!.rows).toEqual(["#1 of 3 · A-1 · no priority · t", "#2 of 3 · A-2 · no priority · u", "#3 of 3 · A-3 · no priority · w"]);
 });
 
+test("incomingView: row denominator is the full queue total; heading and +N use incoming_total", () => {
+  const rows = Array.from({ length: 60 }, (_, i) => inc(i + 10, `A-${i}`, "High", "t"));
+  const v = incomingView(queue({ total: 70, incoming_total: 60, incoming: rows }));
+  expect(v!.rows[0]).toBe("#10 of 70 · A-0 · High · t");
+  expect(v!.heading).toContain("(60)");
+  expect(v!.more).toBe("+10 more incoming");
+  expect(incomingView(queue({ total: 10, incoming_total: 2, incoming: [inc(10, "A-1", "High", "t")] }))!.rows).toEqual(["#10 of 10 · A-1 · High · t"]);
+});
+
 test("incomingView: unknown owners show a notice and no rows; unavailable names its reason", () => {
   expect(incomingView(queue({ state: "unknown", incoming: [inc(1, "A-1", "High", "t")] }))).toMatchObject({ notice: "incoming unknown: a worker or open-PR read failed", rows: [] });
   expect(incomingView(queue({ state: "unavailable", reason: "tick", incoming: [] }))).toMatchObject({ notice: "queue unavailable — tick", rows: [] });

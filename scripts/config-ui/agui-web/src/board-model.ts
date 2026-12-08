@@ -52,13 +52,14 @@ export const QUEUE_ROWS = 50;
 export type IncomingView = { heading: string; rows: string[]; more: string | null; notice: string | null };
 export function incomingView(q: unknown): IncomingView | null {
   if (!q || typeof q !== "object") return null;
-  const { version, doc, state, reason, incoming_total, incoming } = q as Partial<Queue>;
+  const { version, doc, state, reason, total: queueTotal, incoming_total, incoming } = q as Partial<Queue>;
+  const rowTotal = typeof queueTotal === "number" && queueTotal >= 0 ? queueTotal : 0;
   const total = typeof incoming_total === "number" && incoming_total >= 0 ? incoming_total : 0;
   const heading = `Incoming, in queue order — ${version ?? ""} (${total}) · order of ${doc ?? ""}`;
   if (state === "unavailable") return { heading, rows: [], more: null, notice: `queue unavailable — ${reason ?? ""}` };
   if (state === "unknown") return { heading, rows: [], more: null, notice: "incoming unknown: a worker or open-PR read failed" };
   const shown = (Array.isArray(incoming) ? incoming : []).slice(0, QUEUE_ROWS);
-  const rows = shown.map((r) => `#${r.n} of ${total} · ${r.key} · ${typeof r.priority === "string" && r.priority.trim() ? r.priority : "no priority"} · ${r.title}`);
+  const rows = shown.map((r) => `#${r.n} of ${rowTotal} · ${r.key} · ${typeof r.priority === "string" && r.priority.trim() ? r.priority : "no priority"} · ${r.title}`);
   return { heading, rows, more: total > rows.length ? `+${total - rows.length} more incoming` : null, notice: null };
 }
 
