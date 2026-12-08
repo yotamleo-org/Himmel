@@ -13,7 +13,6 @@ export const pinnedDirFor = (ctx: Ctx): string => join(decisionsDirFor(ctx.dir),
 
 const liveOf = (ctx: Ctx, rel: string): string => join(decisionsDirFor(ctx.dir), rel.replace(/^specs\/decisions\//, ''));
 
-/** Archive the exact bytes a row pins, read-only, under their own sha256; never replaces an existing file. */
 export function archivePin(pinnedDir: string, bytes: Buffer): string {
   const path = join(pinnedDir, `${shaOf(bytes)}.txt`);
   if (!existsSync(path)) {
@@ -24,7 +23,6 @@ export function archivePin(pinnedDir: string, bytes: Buffer): string {
   return path;
 }
 
-/** At pin time: archive the pinned bytes and make the live decision file read-only. */
 export function sealPin(ctx: Ctx, livePath: string, expectSha: string): void {
   const bytes = readFileSync(livePath);
   if (shaOf(bytes) !== expectSha) throw new Error(`release: ${livePath} changed while it was being pinned; re-run`);
@@ -62,7 +60,6 @@ export function repin(ctx: Ctx, o: { row: string; cls: string; reason: string; p
 
 export interface PinReport { lines: string[]; ok: boolean }
 
-/** Each row's effective pin is pinned/<sha256>.txt, else the live file while it still hashes to the pin. */
 export function pinCheck(ctx: Ctx): PinReport {
   return locked(ctx, (l) => {
     const decisions = decisionsDirFor(ctx.dir);
