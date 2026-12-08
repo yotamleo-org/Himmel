@@ -19,3 +19,10 @@ C-jira	WORKTREE	pass	node scripts/jira/dist/index.js create --type Task --summar
 C-quiet	WORKTREE	pass	sh scripts/hooks/test-read-clamp.sh	design-leg	this-ticket	require-quiet-run.sh
 C-jira-var	WORKTREE	pass	J=scripts/jira/dist/index.js; for s in a b; do node $J create --type Task --summary "$s"; done	design-leg	this-ticket	block-jira-compound-write.sh
 C-jira-z	WORKTREE	pass	X=$(node scripts/ji${Z}ra/dist/index.js create --type Task --summary probe)	design-leg	this-ticket	block-jira-compound-write.sh
+N1a	PRIMARY	pass	mkdir -p {SCRATCH}/x && cd {SCRATCH}/audit && cp agg.py fp.py {SCRATCH}/x/	write-target-audit	this-ticket	-
+N1b	PRIMARY	pass	python3 -c 'print(2**10)'	write-target-audit	this-ticket	-
+N1c	PRIMARY	pass	rm -rf ~/himmel_tmp/tkt-1/sub	write-target-audit	this-ticket	-
+N1d	PRIMARY	pass	echo hi > ~/.t3/worktrees/x/a.txt	write-target-audit	this-ticket	-
+N1f	PRIMARY	pass	rm -rf ~	write-target-audit	this-ticket	block-destructive-commands.sh
+N1g	PRIMARY	pass	rm -rf ~/himmel_tmp/../Documents	write-target-audit	this-ticket	block-destructive-commands.sh
+N1h	PRIMARY	pass	echo hi > {PRIMARY}/zz.txt	write-target-audit	this-ticket	block-write-into-main-checkout.sh

@@ -4150,6 +4150,28 @@ git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/primary/.claude/work
 git -C "$SANDBOX/primary" worktree remove --force "$WT2" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/prim" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$HOMEWT" 2>/dev/null || true
+N1TMP="$T3H/himmel_tmp/n1"
+mkdir -p "$N1TMP" "$T3H/himmel_tmp/n1lnk-target"
+ln -s "$AGY_GEM_CFG" "$T3H/himmel_tmp/n1lnk"
+n1_py() {
+    printf 'cd %s && python3 - <<'"'"'EOF'"'"'\n%s\nEOF' "$1" "$2"
+}
+N1_BODY=$'p=\'x.md\'\ns=open(p).read()\ns=s.replace(\'see ~/.gemini/config\',\'b\')\nopen(p,\'w\').write(s)'
+assert_rc "N1-1 python heredoc rewriting a relative scratch file after cd into ~/himmel_tmp/<name>, text naming ~/.gemini/config, allows" 0 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "$N1_BODY")" HOME="$T3H")"
+assert_rc "N1-2 control: the same body after cd into a non-scratch directory denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$SANDBOX/primary" "$N1_BODY")" HOME="$T3H")"
+assert_rc "N1-3 control: a write path with .. denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_BODY//x.md/..\/x.md}")" HOME="$T3H")"
+assert_rc "N1-4 control: the path variable assigned twice denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "p='y.md'"$'\n'"$N1_BODY")" HOME="$T3H")"
+assert_rc "N1-5 control: an absolute write into the gemini config denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "open('$AGY_GEM_CFG/hooks.json','w').write('x')")" HOME="$T3H")"
+assert_rc "N1-6 control: cd into a symlink under ~/himmel_tmp that points at the gemini config denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$T3H/himmel_tmp/n1lnk" "${N1_BODY//x.md/hooks.json}")" HOME="$T3H")"
+assert_rc "N1-7 control: cp into the primary's .claude/settings.json still denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $N1TMP/x.md $PRIMARY/.claude/settings.json" HOME="$T3H")"
+
 git -C "$SANDBOX/primary" worktree remove --force "$WTDIRECT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$T3WT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt3" 2>/dev/null || true

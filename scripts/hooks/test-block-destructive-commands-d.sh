@@ -481,4 +481,32 @@ case "$_msg" in
     *) echo "FAIL deny message names the bypass - got: $_msg"; FAILED=$((FAILED + 1)) ;;
 esac
 
+_scr="/tmp/claude-1000/-proj/abc-123/scratchpad"
+assert_rc "N1 rm -rf ~/himmel_tmp/<ticket>/sub allows" 0 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/tkt-1/sub')")"
+assert_rc "N1 rm -rf ~/himmel_tmp/<ticket> allows" 0 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/tkt-1')")"
+assert_rc "N1 rm -rf ~/himmel_tmp/<ticket>/ trailing slash allows" 0 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/tkt-1/sub/')")"
+assert_rc "N1 rm -rf absolute home path under himmel_tmp allows" 0 "$(run_case "$(j_bash "rm -r -f $HOME/himmel_tmp/a/b $HOME/himmel_tmp/c")")"
+assert_rc "N1 rm -rf strictly below the session scratchpad allows" 0 "$(run_case "$(j_bash "rm -rf $_scr/sub")")"
+assert_rc "N1 control: rm -rf ~/himmel_tmp denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp')")"
+assert_rc "N1 control: rm -rf ~/himmel_tmp/ denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/')")"
+assert_rc "N1 control: rm -rf ~ denies" 2 "$(run_case "$(j_bash 'rm -rf ~')")"
+assert_rc "N1 control: rm -rf ~/ denies" 2 "$(run_case "$(j_bash 'rm -rf ~/')")"
+assert_rc "N1 control: rm -rf the scratchpad root denies" 2 "$(run_case "$(j_bash "rm -rf $_scr")")"
+assert_rc "N1 control: rm -rf ~/himmel_tmp/../Documents denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/../Documents')")"
+assert_rc "N1 control: rm -rf ~/himmel_tmp/x/../../Documents denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/x/../../Documents')")"
+assert_rc "N1 control: rm -rf a glob under himmel_tmp denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/x/*')")"
+assert_rc "N1 control: one scratch operand and one outside denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/x ~/Documents')")"
+assert_rc "N1 control: a scratch rm chained with a second rm denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/x; rm -rf ~')")"
+# shellcheck disable=SC2016
+assert_rc "N1 control: an env-var spelled home denies" 2 "$(run_case "$(j_bash 'rm -rf "$HOME/himmel_tmp/x"')")"
+assert_rc "N1 control: a doubled slash denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp//x')")"
+assert_rc "N1 control: rm -rf of a path under the scratchpad's parent denies" 2 "$(run_case "$(j_bash "rm -rf $_scr/../..")")"
+_lnk=$(mktemp -d "$HOME/himmel_tmp/n1lnk.XXXXXX" 2>/dev/null) || _lnk=""
+if [ -n "$_lnk" ]; then
+    ln -s /var "$_lnk/away"
+    printf '%s' "$(j_bash "rm -rf $_lnk/away/x")" | bash "$HOOK" >/dev/null 2>&1
+    assert_rc "N1 control: a symlinked component under himmel_tmp denies (unsandboxed: the sandbox hides the link)" 2 "$?"
+    rm -rf "$_lnk"
+fi
+
 finish_suite d

@@ -1839,8 +1839,43 @@ python_heredoc_readonly() {
     _py_heredoc_body "$1" && _py_body_readonly "$_PYH_BODY" 0
 }
 
+_plain_dir_no_symlink() {
+    local p=$1 pre="" part
+    [ -d "$p" ] || return 1
+    p=${p#/}
+    while [ -n "$p" ]; do
+        part=${p%%/*}
+        pre="$pre/$part"
+        [ -L "$pre" ] && return 1
+        case "$p" in */*) p=${p#*/} ;; *) p="" ;; esac
+    done
+    return 0
+}
+
 python_heredoc_scratch_write() {
-    _py_heredoc_body "$1" && _py_body_readonly "$_PYH_BODY" 1
+    local c=$1 rcd rc2=0
+    local h
+    _PYH_CD_SCRATCH=0
+    rcd="^cd[[:space:]]+([^[:space:]]+)[[:space:]]*&&[[:space:]]*(python.*)\$"
+    if [[ $c =~ $rcd ]]; then
+        local cdp=${BASH_REMATCH[1]}
+        local rest=${BASH_REMATCH[2]}
+        case "$cdp" in \~/*) cdp="${HOME:-}/${cdp#\~/}" ;; esac
+        case "$cdp" in *..* | *[!A-Za-z0-9_./-]* | */./* | *//*) ;; *)
+            h="${HOME:-}"
+            if [ -n "$h" ]; then
+                case "$cdp" in
+                    "$h"/himmel_tmp/[A-Za-z0-9_]*)
+                        _plain_dir_no_symlink "$cdp" && { _PYH_CD_SCRATCH=1; c=$rest; }
+                        ;;
+                esac
+            fi
+            ;;
+        esac
+    fi
+    _py_heredoc_body "$c" && _py_body_readonly "$_PYH_BODY" 1 || rc2=1
+    _PYH_CD_SCRATCH=0
+    return "$rc2"
 }
 
 _ansi_words_inert() {
@@ -1894,9 +1929,37 @@ _py_body_readonly() {
     [[ $body =~ $rnonascii ]] && return 1
     ob=$body
     if [ "$mode" = 1 ]; then
+        if [ "${_PYH_CD_SCRATCH:-0}" = 1 ]; then
+            local rvopen='open[[:space:]]*\([[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*,[[:space:]]*[\x27"][wa][bt]?[\x27"][[:space:]]*\)' vn vm vc ra
+            rvopen=${rvopen//\\x27/\'}
+            while [[ $ob =~ $rvopen ]]; do
+                vm=${BASH_REMATCH[0]}
+                vn=${BASH_REMATCH[1]}
+                ra="(^|$nl|;)[[:space:]]*${vn}[[:space:]]*=[[:space:]]*[\x27\"]([A-Za-z0-9_][A-Za-z0-9_.-]*)[\x27\"][[:space:]]*($nl|;|\$)"
+                ra=${ra//\\x27/\'}
+                [[ $ob =~ $ra ]] || return 1
+                vc=${BASH_REMATCH[2]}
+                local rcnt="(^|[^A-Za-z0-9_.])${vn}[[:space:]]*=[^=]" rest=$ob nasg=0
+                while [[ $rest =~ $rcnt ]]; do
+                    nasg=$((nasg + 1))
+                    rest=${rest#*"${BASH_REMATCH[0]}"}
+                done
+                [ "$nasg" = 1 ] || return 1
+                ob=${ob/"$vm"/"open('$vc','w')"}
+            done
+        fi
         while [[ $ob =~ $rwopen ]]; do
             wm=${BASH_REMATCH[0]}
             wp=${BASH_REMATCH[1]}
+            if [ "${_PYH_CD_SCRATCH:-0}" = 1 ]; then
+                case "$wp" in
+                    [A-Za-z0-9_]*)
+                        case "$wp" in */* | *..* | *.[Cc][Ll][Aa][Uu][Dd][Ee]* | *[!A-Za-z0-9_.-]*) return 1 ;; esac
+                        ob=${ob/"$wm"/ x }
+                        continue
+                        ;;
+                esac
+            fi
             case "$wp" in /tmp/* | /var/tmp/*) ;; *) return 1 ;; esac
             case "$wp" in *..* | *.[Cc][Ll][Aa][Uu][Dd][Ee]* | *'$'* | *'%'* | *'{'* | *\\*) return 1 ;; esac
             wp=$(canon "$wp") || return 1
@@ -1933,7 +1996,7 @@ _py_body_readonly() {
             import | as | with | for | in | if | else | elif | not | and | or | is | none | true | false | try | except | finally | pass) ;;
             print | len | sorted | sum | min | max | any | all | list | dict | set | tuple | str | int | float | bool | range | enumerate | zip | reversed | isinstance | open) ;;
             json | pathlib | collections | itertools | datetime | path | load | loads | dumps | get | keys | values | items | read | read_text | readlines | splitlines) ;;
-            strip | split | join | startswith | endswith | lower | upper | expanduser | home | joinpath | exists | isfile | isdir | basename | dirname | format | append | sort | index | count) ;;
+            strip | rstrip | lstrip | replace | find | split | join | startswith | endswith | lower | upper | expanduser | home | joinpath | exists | isfile | isdir | basename | dirname | format | append | sort | index | count) ;;
             d | data | f | k | v | x | i | j | n | e | s | t | p | h | cfg | conf | config | settings | hooks | line | lines | text | name | names | key | val | value | result | item) ;;
             *) return 1 ;;
         esac

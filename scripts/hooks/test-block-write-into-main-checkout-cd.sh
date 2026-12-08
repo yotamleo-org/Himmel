@@ -747,5 +747,40 @@ _subst_row "105y fromW: cd scratch && loop running chdir primary, relative write
     "cd $FIX/scratch8200 && for s in a; do chdir $FIX/primary; done; echo x > f"
 }
 
+echo "== cp source is never a write target; luna vault is an allowed write target =="
+mkdir -p "$FIX/plain12433" "$FIX/wt/n1x"
+_subst_row "N1-1 cd scratch && cp SRC.. wt/ from a primary cwd (the sources are read, not written) allows" allow \
+    "mkdir -p $FIX/wt/n1x && cd $FIX/plain12433 && cp agg.py fp.py $FIX/wt/n1x/" "$FIX/primary"
+_subst_row "N1-2 unresolved cd then cp SRC into an absolute wt dest allows" allow \
+    "popd; cd ../elsewhere && cp a.txt $FIX/wt/n1x/dest.txt" "$FIX/primary"
+_subst_row "N1-3 control: unresolved cd then cp into a relative dest denies" block \
+    "popd; cd ../elsewhere && cp a.txt dest.txt" "$FIX/primary"
+_subst_row "N1-4 control: cp SRC into the primary denies" block \
+    "cd $FIX/plain12433 && cp agg.py $FIX/primary/dest.txt" "$FIX/primary"
+_subst_row "N1-5 control: unresolved cd then mv (the source is removed) denies" block \
+    "popd; cd ../elsewhere && mv a.txt $FIX/wt/n1x/dest.txt" "$FIX/primary"
+_subst_row "N1-6 python3 -c arithmetic is not a write" allow \
+    "python3 -c 'print(2**10)'" "$FIX/primary"
+
+mkrepo_committed "$HOME/Documents/luna" main
+mkdir -p "$HOME/Documents/luna/sub"
+ln -sfn "$FIX/primary" "$HOME/Documents/luna/lnk-to-primary"
+_subst_row "N1-7 decision 2008: redirect into the luna vault allows" allow \
+    "echo hi > $HOME/Documents/luna/n.md" "$FIX/primary"
+_subst_row "N1-8 decision 2008: cp into the luna vault allows" allow \
+    "cp $FIX/wt/src.txt $HOME/Documents/luna/sub/n.md" "$FIX/primary"
+_subst_row "N1-9 decision 2008: mkdir -p under the luna vault allows" allow \
+    "mkdir -p $HOME/Documents/luna/a/b" "$FIX/primary"
+_subst_row "N1-10 decision 2008: cd luna && relative redirect allows" allow \
+    "cd $HOME/Documents/luna && echo hi > n.md" "$FIX/primary"
+_subst_row "N1-11 control: a .. climb out of luna into the primary denies" block \
+    "echo hi > $HOME/Documents/luna/../../../primary/n.md" "$FIX/primary"
+_subst_row "N1-12 control: a symlink in luna to the primary denies" block \
+    "echo hi > $HOME/Documents/luna/lnk-to-primary/n.md" "$FIX/primary"
+_subst_row "N1-13 control: the primary on main still denies" block \
+    "echo hi > $FIX/primary/n.md" "$FIX/wt"
+_subst_row "N1-14 control: another repo's primary on main still denies" block \
+    "echo hi > $FIX/Docs/Primary/n.md" "$FIX/wt"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
