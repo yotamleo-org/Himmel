@@ -4169,6 +4169,11 @@ assert_rc "N1-5 control: an absolute write into the gemini config denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "open('$AGY_GEM_CFG/hooks.json','w').write('x')")" HOME="$T3H")"
 assert_rc "N1-6 control: cd into a symlink under ~/himmel_tmp that points at the gemini config denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$T3H/himmel_tmp/n1lnk" "${N1_BODY//x.md/hooks.json}")" HOME="$T3H")"
+ln -s "$AGY_GEM_CFG/hooks.json" "$N1TMP/sl.md"
+assert_rc "N1-8 control: the relative target is itself a symlink into the gemini config denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_BODY//x.md/sl.md}")" HOME="$T3H")"
+assert_rc "N1-9 control: the path variable rebound by a for loop denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "s='see ~/.gemini/config'"$'\n'"p='x.md'"$'\n'"for p in ('hooks.json',): pass"$'\n'"open(p,'w').write(s)")" HOME="$T3H")"
 assert_rc "N1-7 control: cp into the primary's .claude/settings.json still denies" 2 \
     "$(bash_rc_of "$WT2" "cp $N1TMP/x.md $PRIMARY/.claude/settings.json" HOME="$T3H")"
 

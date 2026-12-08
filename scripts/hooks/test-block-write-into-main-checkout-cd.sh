@@ -777,6 +777,13 @@ _subst_row "N1-11 control: a .. climb out of luna into the primary denies" block
     "echo hi > $HOME/Documents/luna/../../../primary/n.md" "$FIX/primary"
 _subst_row "N1-12 control: a symlink in luna to the primary denies" block \
     "echo hi > $HOME/Documents/luna/lnk-to-primary/n.md" "$FIX/primary"
+_n1_home=$HOME
+HOME="$FIX/home2"
+mkdir -p "$HOME/Documents"
+ln -sfn "$FIX/primary" "$HOME/Documents/luna"
+_subst_row "N1-15 control: a luna vault that is a symlink into the primary denies" block \
+    "echo hi > $HOME/Documents/luna/n.md" "$FIX/primary"
+HOME=$_n1_home
 _subst_row "N1-13 control: the primary on main still denies" block \
     "echo hi > $FIX/primary/n.md" "$FIX/wt"
 _subst_row "N1-14 control: another repo's primary on main still denies" block \

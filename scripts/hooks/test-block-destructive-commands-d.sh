@@ -501,7 +501,9 @@ assert_rc "N1 control: a scratch rm chained with a second rm denies" 2 "$(run_ca
 assert_rc "N1 control: an env-var spelled home denies" 2 "$(run_case "$(j_bash 'rm -rf "$HOME/himmel_tmp/x"')")"
 assert_rc "N1 control: a doubled slash denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp//x')")"
 assert_rc "N1 control: rm -rf of a path under the scratchpad's parent denies" 2 "$(run_case "$(j_bash "rm -rf $_scr/../..")")"
-_lnk=$(mktemp -d "$HOME/himmel_tmp/n1lnk.XXXXXX" 2>/dev/null) || _lnk=""
+mkdir -p "$HOME/himmel_tmp"
+_lnk=$(mktemp -d "$HOME/himmel_tmp/n1lnk.XXXXXX") || _lnk=""
+assert_rc "N1 symlink fixture created" 0 "$([ -n "$_lnk" ] && echo 0 || echo 1)"
 if [ -n "$_lnk" ]; then
     ln -s /var "$_lnk/away"
     printf '%s' "$(j_bash "rm -rf $_lnk/away/x")" | bash "$HOOK" >/dev/null 2>&1

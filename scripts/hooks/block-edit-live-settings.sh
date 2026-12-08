@@ -1866,7 +1866,7 @@ python_heredoc_scratch_write() {
             if [ -n "$h" ]; then
                 case "$cdp" in
                     "$h"/himmel_tmp/[A-Za-z0-9_]*)
-                        _plain_dir_no_symlink "$cdp" && { _PYH_CD_SCRATCH=1; c=$rest; }
+                        _plain_dir_no_symlink "$cdp" && { _PYH_CD_SCRATCH=1; _PYH_CD_DIR=$cdp; c=$rest; }
                         ;;
                 esac
             fi
@@ -1930,7 +1930,9 @@ _py_body_readonly() {
     ob=$body
     if [ "$mode" = 1 ]; then
         if [ "${_PYH_CD_SCRATCH:-0}" = 1 ]; then
-            local rvopen='open[[:space:]]*\([[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*,[[:space:]]*[\x27"][wa][bt]?[\x27"][[:space:]]*\)' vn vm vc ra
+            local rvopen='open[[:space:]]*\([[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*,[[:space:]]*[\x27"][wa][bt]?[\x27"][[:space:]]*\)' vn vm vc ra va
+            local -a vnames=() vassigns=()
+            local vi chk rvread rvword
             rvopen=${rvopen//\\x27/\'}
             while [[ $ob =~ $rvopen ]]; do
                 vm=${BASH_REMATCH[0]}
@@ -1938,14 +1940,21 @@ _py_body_readonly() {
                 ra="(^|$nl|;)[[:space:]]*${vn}[[:space:]]*=[[:space:]]*[\x27\"]([A-Za-z0-9_][A-Za-z0-9_.-]*)[\x27\"][[:space:]]*($nl|;|\$)"
                 ra=${ra//\\x27/\'}
                 [[ $ob =~ $ra ]] || return 1
+                va=${BASH_REMATCH[0]}
                 vc=${BASH_REMATCH[2]}
-                local rcnt="(^|[^A-Za-z0-9_.])${vn}[[:space:]]*=[^=]" rest=$ob nasg=0
-                while [[ $rest =~ $rcnt ]]; do
-                    nasg=$((nasg + 1))
-                    rest=${rest#*"${BASH_REMATCH[0]}"}
-                done
-                [ "$nasg" = 1 ] || return 1
+                vnames+=("$vn")
+                vassigns+=("$va")
                 ob=${ob/"$vm"/"open('$vc','w')"}
+            done
+            vi=0
+            while [ "$vi" -lt "${#vnames[@]}" ]; do
+                vn=${vnames[$vi]}
+                chk=${ob/"${vassigns[$vi]}"/ }
+                rvread="open[[:space:]]*\([[:space:]]*${vn}[[:space:]]*(,[^()]*)?\)"
+                while [[ $chk =~ $rvread ]]; do chk=${chk/"${BASH_REMATCH[0]}"/ x }; done
+                rvword="(^|[^A-Za-z0-9_])${vn}([^A-Za-z0-9_]|\$)"
+                [[ $chk =~ $rvword ]] && return 1
+                vi=$((vi + 1))
             done
         fi
         while [[ $ob =~ $rwopen ]]; do
@@ -1955,6 +1964,7 @@ _py_body_readonly() {
                 case "$wp" in
                     [A-Za-z0-9_]*)
                         case "$wp" in */* | *..* | *.[Cc][Ll][Aa][Uu][Dd][Ee]* | *[!A-Za-z0-9_.-]*) return 1 ;; esac
+                        [ -L "${_PYH_CD_DIR:-/nonexistent}/$wp" ] && return 1
                         ob=${ob/"$wm"/ x }
                         continue
                         ;;

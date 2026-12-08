@@ -1519,8 +1519,9 @@ _bwimc_in_luna() {
     local c="$1"
     if [ -z "${_bwimc_luna_root+x}" ]; then
         _bwimc_luna_root=""
-        if [ -n "${HOME:-}" ] && [ -d "${HOME%/}/Documents/luna" ]; then
+        if [ -n "${HOME:-}" ] && [ -d "${HOME%/}/Documents/luna" ] && [ ! -L "${HOME%/}/Documents/luna" ]; then
             _bwimc_luna_root=$(guard_canon_path "${HOME%/}/Documents/luna") || _bwimc_luna_root=""
+            [ "$_bwimc_luna_root" = "${HOME%/}/Documents/luna" ] || _bwimc_luna_root=""
         fi
     fi
     [ -n "$_bwimc_luna_root" ] || return 1

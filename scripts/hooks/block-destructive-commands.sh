@@ -94,10 +94,8 @@ _rm_scratch_only() {
         case "$p" in /*) ;; *) return 1 ;; esac
         p="${p%/}"
         case "$p/" in *//*|*/./*|*/../*) return 1 ;; esac
-        local ok=0 h
-        for h in $homes; do
-            [[ $p =~ ^"$h"/himmel_tmp/[A-Za-z0-9._-]+(/.*)?$ ]] && ok=1
-        done
+        local ok=0
+        [[ $p =~ ^"$homes"/himmel_tmp/[A-Za-z0-9._-]+(/.*)?$ ]] && ok=1
         [[ $p =~ ^/tmp/claude-[0-9]+/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/scratchpad/.+$ ]] && ok=1
         [ "$ok" = 1 ] || return 1
         pre=""
