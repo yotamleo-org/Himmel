@@ -1340,9 +1340,39 @@ seed_signal() {
     assert_eq "seed-signal-$sig prints no maps" "" "$(cat "$REPO/seed.out")"
 }
 
+seed_signal_launch_window() {
+    local runner_rc pid
+    mk_repo || { fail "seed-signal-launch-window (no temp repo)"; return; }
+    link_install "$REPO"
+    mkfifo "$REPO/started.fifo" "$REPO/block.fifo" || { fail "seed-signal-launch-window (mkfifo)"; return; }
+    mkdir -p "$REPO/tmp"
+    stand_in "$REPO" oxlint "echo \$\$ > '$REPO/oxlint.pid'; echo started > '$REPO/started.fifo'; read -r _ < '$REPO/block.fifo'"
+    cat > "$REPO/window-hook.sh" <<EOF
+hook_at='child=\$!'
+trap 'if [[ \$BASH_COMMAND == "\$hook_at" ]]; then trap - DEBUG; read -r -t 60 _ < "$REPO/started.fifo"; kill -TERM \$\$; fi' DEBUG
+EOF
+    (
+        cd "$REPO" || exit 99
+        unset OXLINT_FAIL_CLOSED
+        BASH_ENV="$REPO/window-hook.sh" TMPDIR="$REPO/tmp" "$BASH_ABS" scripts/lint/check-test-honesty.sh --seed >"$REPO/seed.out" 2>"$REPO/seed.err" </dev/null
+    )
+    runner_rc=$?
+    assert_eq "seed-signal-launch-window gate exits through its trap" 143 "$runner_rc"
+    pid=$(cat "$REPO/oxlint.pid" 2>/dev/null)
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null
+        fail "seed-signal-launch-window leaves no oxlint process behind"
+    else
+        pass "seed-signal-launch-window leaves no oxlint process behind"
+    fi
+    assert_eq "seed-signal-launch-window leaves no seed config" 0 "$(seed_files_left)"
+    assert_eq "seed-signal-launch-window leaves no temp directory" "" "$(find "$REPO/tmp" -mindepth 1 | head -n 1)"
+}
+
 case_seed_signals() {
     seed_signal INT 130
     seed_signal TERM 143
+    seed_signal_launch_window
 }
 
 case_triggers_and_usage() {
