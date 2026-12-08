@@ -108,13 +108,13 @@ function staleBuild(buildFailures: number) {
 test("rebuildAguiIfStale: a failed build is retried once after a forced reinstall", () => {
   const r = staleBuild(1);
   expect(r.threw).toBeNull();
-  expect(r.calls).toEqual(["install --frozen-lockfile", "run build", "install --force", "run build"]);
+  expect(r.calls).toEqual(["install --frozen-lockfile", "run build", "install --force --frozen-lockfile", "run build"]);
 });
 
 test("rebuildAguiIfStale: a build that fails after the forced reinstall throws, with no further retry", () => {
   const r = staleBuild(2);
   expect(r.threw).not.toBeNull();
-  expect(r.calls).toEqual(["install --frozen-lockfile", "run build", "install --force", "run build"]);
+  expect(r.calls).toEqual(["install --frozen-lockfile", "run build", "install --force --frozen-lockfile", "run build"]);
 });
 
 function firstUse(opts: { body: string; before?: (dist: string) => void }) {

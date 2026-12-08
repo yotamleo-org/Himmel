@@ -922,7 +922,7 @@ export function rebuildAguiIfStale(log: (m: string) => void, dist = AGUI_DIST, w
     buildAgui(web);
   } catch {
     log("himmelctl: ui: the AG-UI build failed; reinstalling its packages once and retrying");
-    execFileSync("bun", ["install", "--force"], { cwd: web, stdio: ["ignore", 2, 2] });
+    execFileSync("bun", ["install", "--force", "--frozen-lockfile"], { cwd: web, stdio: ["ignore", 2, 2] });
     execFileSync("bun", ["run", "build"], { cwd: web, stdio: ["ignore", 2, 2] });
   }
 }
