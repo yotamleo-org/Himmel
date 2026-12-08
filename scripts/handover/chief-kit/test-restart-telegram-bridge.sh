@@ -17,7 +17,7 @@ cat > "$W/systemctl" <<'EOS'
 #!/usr/bin/env bash
 echo "$*" >> "$T_CALLS"
 case "$2" in
-    restart) exit "${T_RESTART_RC:-0}" ;;
+    restart) sleep "${T_RESTART_SLEEP:-0}"; exit "${T_RESTART_RC:-0}" ;;
     is-active)
         # T_STATES: space-separated states, one per is-active call, the last repeats
         i=$(grep -c is-active "$T_CALLS")
@@ -76,6 +76,12 @@ OUT=$(T_STATES=active T_RESTART_RC=1 bash "$SCRIPT" 2>&1); RC=$?
 check "4 rc" "$RC" 1
 contains "4 line" "$OUT" "restart command failed"
 check "4 no is-active" "$(grep -c is-active "$W/calls")" 0
+
+: > "$W/calls"
+OUT=$(T_STATES=active T_RESTART_SLEEP=5 RESTART_BRIDGE_WAIT=1 bash "$SCRIPT" 2>&1); RC=$?
+check "4b hung restart rc" "$RC" 1
+contains "4b hung restart line" "$OUT" "restart command failed"
+check "4b hung restart never polled" "$(grep -c is-active "$W/calls")" 0
 
 OUT=$(SYSTEMCTL_BIN="$W/no-such-systemctl" bash "$SCRIPT" 2>&1); RC=$?
 check "5 rc" "$RC" 3

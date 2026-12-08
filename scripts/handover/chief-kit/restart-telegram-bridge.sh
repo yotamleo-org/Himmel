@@ -21,14 +21,18 @@ if ! command -v "$SYSTEMCTL" >/dev/null 2>&1; then
 fi
 
 start=$(date +%s)
-if ! "$SYSTEMCTL" --user restart "$UNIT"; then
+bounded() {
+    if command -v timeout >/dev/null 2>&1; then timeout "$WAIT" "$@"; else "$@"; fi
+}
+
+if ! bounded "$SYSTEMCTL" --user restart "$UNIT"; then
     echo "FAIL $UNIT restart command failed" >&2
     exit 1
 fi
 
 state=""
 while :; do
-    state=$("$SYSTEMCTL" --user is-active "$UNIT" 2>/dev/null || true) # swallow-ok: is-active exits non-zero for every non-active state; the printed state is judged
+    state=$(bounded "$SYSTEMCTL" --user is-active "$UNIT" 2>/dev/null || true) # swallow-ok: is-active exits non-zero for every non-active state; the printed state is judged
     elapsed=$(( $(date +%s) - start ))
     if [ "$state" = "active" ]; then
         echo "OK $UNIT active (elapsed=${elapsed}s)"
