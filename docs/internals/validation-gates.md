@@ -465,10 +465,13 @@ time limit. `interaction_call` runs one bounded evaluation and `interaction_tip_
 re-reads the base tip just before a merge. `interaction_receipt` records the outcome of a
 merge command and `interaction_confirm` reads the merged state back. Each step runs in its own
 process group, so a hung `git` or `gh` is killed with its children when the call's one deadline
-(the bound plus 15 seconds) passes. A call never consults a log for its decision: it appends one 21-field line to the gate log under
-`<handover root>/.locks/interaction/`, taken under a lock, rotated at 5 MiB with a hash
-chain. The append is best effort, and a call that cannot write its line says so on stderr and
-keeps its result. It sets `IC_RESULT`, `IC_REASON` and `IC_CATEGORY` for the caller.
+(the bound plus 15 seconds) passes. A call never consults a log for its decision: it appends
+one 21-field line to the gate log under `<handover root>/.locks/interaction/`, taken under a
+lock, rotated at 5 MiB with a hash chain. The append is best effort, and a call that cannot
+write its line says so on stderr and keeps its result. A lock older than 330 seconds is
+recovered under a short second lock; a writer killed inside that window, or two recoverers
+racing on the same leftover, can cost whole log lines until the leftover ages out, never a
+gate decision. It sets `IC_RESULT`, `IC_REASON` and `IC_CATEGORY` for the caller.
 `interaction_reason_category` sorts every reason into `pass`, `moved`, `outcome`, `re-run`,
 `unavailable`, `merge-or-proof` or `unrecognized`. A PR that is positively not a target
 (another repository or a non-default base) is skipped; one whose target state cannot be
