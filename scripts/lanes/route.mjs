@@ -532,7 +532,8 @@ export function decide(table, snapshot, ask, registry = loadRegistry()) {
   if (present(ask.agent_type)) {
     const mapped = own(table.agent_types, ask.agent_type);
     const leafToResearch = ask.kind === 'research' && table.rows.some((r) => r.kinds.includes(mapped) && fieldOf(r, 'class') === 'leaf');
-    if (mapped && mapped !== ask.kind && !leafToResearch) return refuse('kind-mismatch', `agent type ${ask.agent_type} is kind ${mapped}, not ${ask.kind}`);
+    const alsoKind = own(table.agent_also_kinds, ask.agent_type)?.includes(ask.kind);
+    if (mapped && mapped !== ask.kind && !leafToResearch && !alsoKind) return refuse('kind-mismatch', `agent type ${ask.agent_type} is kind ${mapped}, not ${ask.kind}`);
   }
 
   const facts = computeFacts(table, snapshot, ask);
