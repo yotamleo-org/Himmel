@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# test-skill-scan.sh: himmelctl skill-scan wraps SkillSpector and never reports
-# an unscanned skill as clean. Hermetic: SKILLSPECTOR_BIN is a stub.
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"
