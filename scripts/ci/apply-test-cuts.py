@@ -9,6 +9,7 @@ test data: it lists helpers that look unused afterwards, for a later PR with its
 Usage:
   apply-test-cuts.py --cut-list FILE [--root DIR] [--apply] [--verify-suite]
                      [--plan-json FILE] [--count-list FILE]... [--list FILE]...
+                     [--regret-manifest FILE --batch ID [--cut-commit SHA|PENDING] [--cut-date YYYY-MM-DD|PENDING]]
 
   Without --apply this is a dry run: the report names every file it would delete, every row or test
   it would remove, every table entry it would update, every place that still names a deleted file,
@@ -36,6 +37,11 @@ The "only compares" rule for a shell row (docs spec section 7), applied to every
      running something, and the row is refused.
 Also refused: a row inside a loop, a row whose removal would leave an empty block, and a result
 that no longer passes `bash -n`.
+
+--regret-manifest FILE writes one row per cut suite in the cuts file `standing-table.py regret --cuts`
+reads: batch, suite, cut_commit, cut_date, product files (the files the suite names before the cut,
+found by standing-table.py's own matcher). The commit and date do not exist until the cut merges, so
+they default to PENDING; fill them in after the merge. `regret` refuses a row still holding PENDING.
 
 Every cut (whole file, row or test) is refused for a trust-path suite (by pattern, by sibling, or marked trust-path in suite-tiers.tsv). A whole-file cut is also refused for a suite
 paired with a wired hook, and any cut for a file that is not named like a test. After the cut the tree is scanned: any surviving file that still
@@ -1210,6 +1216,27 @@ def apply_plan(tree):
         raise Refusal(f"{failed}: could not be written ({e}); the files already written were put back")
 
 
+def load_named_files():
+    """standing-table.py's own matcher, so the manifest names exactly the files `regret` would derive."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "measurements", "standing-table.py")
+    spec = importlib.util.spec_from_file_location("standing_table", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.named_files
+
+
+def regret_manifest(root, suites, batch, cut_commit, cut_date):
+    named_files = load_named_files()
+    tree = Tree(root)
+    tracked = tree.tracked()
+    lines = []
+    for suite in sorted(suites):
+        files = named_files(tree.read(suite) or "", tracked)
+        lines.append("\t".join([batch, suite, cut_commit, cut_date] + ([",".join(files)] if files else [])) + "\n")
+    return "".join(lines)
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description="Apply a list of test cuts (see the module docstring).", add_help=True)
     ap.add_argument("--cut-list", required=True)
@@ -1222,7 +1249,24 @@ def main(argv):
     ap.add_argument("--plan-json", default=None)
     ap.add_argument("--list", action="append", default=[], help="another suite list to prune (one entry per line)")
     ap.add_argument("--count-list", action="append", default=[], help="a path<TAB>tag<TAB>count list whose counts a cut row's shortcut tag lowers")
+    ap.add_argument("--regret-manifest", default=None, help="write the cuts file `standing-table.py regret --cuts` reads")
+    ap.add_argument("--batch", default=None)
+    ap.add_argument("--cut-commit", default=None)
+    ap.add_argument("--cut-date", default=None)
     a = ap.parse_args(argv)
+    if not a.regret_manifest and (a.batch or a.cut_commit or a.cut_date):
+        print("apply-test-cuts: --batch, --cut-commit and --cut-date need --regret-manifest", file=sys.stderr)
+        return 2
+    if a.regret_manifest:
+        a.cut_commit = a.cut_commit or "PENDING"
+        a.cut_date = a.cut_date or "PENDING"
+        bad = (None if a.batch and re.fullmatch(r"[A-Za-z0-9._-]+", a.batch) else "--batch ID (letters, digits, . _ -) is required with --regret-manifest",
+               None if re.fullmatch(r"PENDING|[0-9a-f]{7,40}", a.cut_commit) else "--cut-commit must be a hex sha or PENDING",
+               None if re.fullmatch(r"PENDING|[0-9]{4}-[0-9]{2}-[0-9]{2}", a.cut_date) else "--cut-date must be YYYY-MM-DD or PENDING")
+        bad = next((b for b in bad if b), None)
+        if bad:
+            print("apply-test-cuts: " + bad, file=sys.stderr)
+            return 2
     if a.apply and a.dry_run:
         print("apply-test-cuts: --apply and --dry-run are exclusive", file=sys.stderr)
         return 2
@@ -1240,12 +1284,13 @@ def main(argv):
     except Refusal as e:
         print(f"REFUSED       {e}")
         return 1
-    if a.plan_json:
+    if a.plan_json or a.regret_manifest:
         inputs = {os.path.realpath(Tree(root).abs(p)) for p in Tree(root).tracked()} | {os.path.realpath(a.cut_list)}
-        if os.path.realpath(a.plan_json) in inputs:
-            print(f"REFUSED       --plan-json {a.plan_json} is a checkout input or the cut list; the plan is never written over it")
-            print("apply-test-cuts: refused; nothing was written")
-            return 1
+        for flag, out in (("--plan-json", a.plan_json), ("--regret-manifest", a.regret_manifest)):
+            if out and os.path.realpath(out) in inputs:
+                print(f"REFUSED       {flag} {out} is a checkout input or the cut list; the plan is never written over it")
+                print("apply-test-cuts: refused; nothing was written")
+                return 1
     try:
         tree, report, _deleted = build_plan(root, by_suite, a.list, a.count_list)
     except Refusal as e:
@@ -1263,6 +1308,14 @@ def main(argv):
     if report.get("errors"):
         print("apply-test-cuts: refused; nothing was written", file=sys.stdout)
         return 1
+    if a.regret_manifest:
+        try:
+            text = regret_manifest(root, by_suite, a.batch, a.cut_commit, a.cut_date)
+            with open(a.regret_manifest, "w") as f:
+                f.write(text)
+        except (OSError, ImportError, AttributeError) as e:
+            print(f"apply-test-cuts: cannot write the regret manifest: {e}", file=sys.stderr)
+            return 2
     if a.apply:
         try:
             apply_plan(tree)
