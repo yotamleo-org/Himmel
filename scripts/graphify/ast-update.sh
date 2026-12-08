@@ -293,7 +293,7 @@ set +e
 ) > "$_gout"
 _graphify_rc=$?
 set -e
-cat "$_gout"
+cat "$_gout" || true
 _extract="null"; _changed="null"; _scanned="null"; _reason="null"
 if grep -qF 'JS/TS resolution inputs changed' "$_gout"; then
   _reason='"js-resolution-inputs"'
@@ -301,6 +301,8 @@ elif _inc=$(sed -En 's/.*Incremental: re-extracting ([0-9]+) of ([0-9]+) scanned
   _extract="${_inc% *}"; _changed="$_extract"; _scanned="${_inc#* }"
 elif _inc=$(sed -En 's/.*Incremental: none of the ([0-9]+) scanned.*/\1/p' "$_gout" | tail -n 1) && [ -n "$_inc" ]; then
   _extract=0; _changed=0; _scanned="$_inc"
+elif grep -qF '[graphify watch] No relevant changes; graphify-out left untouched.' "$_gout"; then
+  _extract=0; _changed=0
 fi
 rm -f "$_gout"
 printf '{"ts":"%s","rc":%s,"forced":%s,"extract":%s,"changed":%s,"scanned":%s,"reason":%s}\n' \
