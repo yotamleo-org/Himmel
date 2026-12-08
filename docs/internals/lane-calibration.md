@@ -233,6 +233,9 @@ Models awaiting qualification are listed below. An unranked model is eligible on
 | claudex | gpt-6.1-sol | ticket 4940 |
 | claudex | gpt-6-sol | ticket 4940 |
 | claudex | gpt-6-astra | ticket 4940 |
+| antigravity-t3 | gemini-pro-orchestrator-neon | ticket 12248 (fixed effort, unpriced) |
+| antigravity-t3 | gemini-pro-orchestrator | ticket 12248 (Carbon pair, fixed effort, unpriced) |
+| antigravity-t3 | gemini-pro-orchestrator-argon | ticket 12248 (Argon pair, Argon left Antigravity 2026-12-01, fixed effort, unpriced) |
 | antigravity-t3 | claude-opus-5-5 | ticket 11231 |
 | antigravity-t3 | claude-sonnet-5-5 | ticket 11231 |
 | codex-t3 | gpt-6.1-sol | ticket 4940 |
@@ -551,7 +554,11 @@ Standalone `gemini-4-argon` and `gemini-3.8-flash` were removed from consumer An
 
 **Quota.** The plan has two quota pools, and each has one weekly bucket and one
 5-hour bucket. Every Gemini 4 model on Antigravity (Carbon, Neon, Hydrogen and legacy Orchestrators) draws
-the "Gemini Models" pool (bank `antigravity-gemini`). Claude Opus 5.5 and Claude Sonnet 5.5 draw the "Claude and GPT
+the "Gemini Models" pool (bank `antigravity-gemini`), and so do the three Orchestrators
+(`gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator` for Carbon, and `gemini-pro-orchestrator-argon`). They are on
+the `antigravity-t3` lane so the preflight can read their pool, with `model_class: none`, no effort list (the effort is
+fixed) and no price row (no published per-token price). `agy models` still lists the Argon pair although Argon left
+Antigravity on 2026-12-01. Claude Opus 5.5 and Claude Sonnet 5.5 draw the "Claude and GPT
 models" pool (bank `antigravity-third-party`). `bash scripts/lib/gemini-quota-probe.sh`
 reads a pool from `agy -p "/usage" --output-format json` (no turn, no quota spent):
 the Gemini pool by default, the Claude pool with
@@ -595,7 +602,8 @@ list none of these models yet. A ⚑ marks a figure that goes against the tier.
 
 The Orchestrator entries (`gemini-pro-orchestrator*`) are Antigravity pairs of a
 planner (Neon by default, or Carbon or legacy Argon) and an executor (Hydrogen). Their
-effort is fixed and cannot be set. Treat one as a team, never as a single tier. `guard-t3-route` explicitly refuses all `gemini-pro-orchestrator*` ids on routed launches.
+effort is fixed and cannot be set. Treat one as a team, never as a single tier. They are listed on the lane for the
+quota preflight only (unranked, unpriced). `guard-t3-route` explicitly refuses all `gemini-pro-orchestrator*` ids on routed launches.
 
 **Picking a model.** Pick the Gemini model the way you would pick the capability
 class it maps to. Use Carbon for the one hard call. Google's escalation is to
