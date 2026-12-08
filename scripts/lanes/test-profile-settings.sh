@@ -125,5 +125,34 @@ printf '%s\n' 'console.log("{\"env\":");' > "$TMP/stub-lanes/plugin-profiles.mjs
 O15=$(HIMMEL_PROFILE_SETTINGS_DIR="$TMP/stub-out" bash "$TMP/stub-lanes/profile-settings.sh" worker-impl 2>"$TMP/e15"); rc=$?
 [ "$rc" = 2 ] && [ -z "$O15" ] && grep -q 'could not be checked for a maintainer grant' "$TMP/e15" && ok "T15 an uncheckable resolver output fails closed (rc=2, no path)" || bad "T15 rc=$rc out=[$O15]"
 
+AM="$TMP/allow-maintainer"
+AM_S=$(env -u CLAUDECODE HIMMEL_PROFILE_SETTINGS_DIR="$AM" bash "$PS" maintainer-hooks --allow-maintainer 2>"$TMP/e15a"); rc=$?
+[ "$rc" = 0 ] && ok "T15a --allow-maintainer without CLAUDECODE: rc=0" || bad "T15a rc=$rc out=[$AM_S] err=$(cat "$TMP/e15a")"
+case "$AM_S" in "$AM"/*/maintainer-hooks.json) [ -f "$AM_S" ] && ok "T15a prints the written settings path" || bad "T15a path not a file: $AM_S" ;; *) bad "T15a path: [$AM_S]" ;; esac
+[ -f "$AM_S" ] && [ "$(envof "$AM_S" 2>/dev/null)" != null ] && ok "T15a the file carries the maintainer env block" || bad "T15a no env block in $AM_S"
+AM_M=$(env -u CLAUDECODE HIMMEL_PROFILE_SETTINGS_DIR="$AM" bash "$PS" maintainer-hooks --mcp-config --allow-maintainer 2>/dev/null); rc=$?
+case "$AM_M" in "$AM"/mcp-*/maintainer-hooks.mcp.json) [ "$rc" = 0 ] && [ -f "$AM_M" ] && ok "T15a --mcp-config --allow-maintainer writes the mcp file" || bad "T15a mcp rc=$rc" ;; *) bad "T15a mcp path: [$AM_M]" ;; esac
+AMC="$TMP/allow-maintainer-claude"
+AMC_O=$(CLAUDECODE=1 HIMMEL_PROFILE_SETTINGS_DIR="$AMC" bash "$PS" maintainer-hooks --allow-maintainer 2>"$TMP/e15b"); rc=$?
+if [ "$rc" = 4 ] && [ -z "$AMC_O" ] && grep -q -- '--allow-maintainer refused inside a Claude session' "$TMP/e15b"; then ok "T15b --allow-maintainer with CLAUDECODE: rc=4, named refusal, no path"
+else bad "T15b rc=$rc out=[$AMC_O] err=$(cat "$TMP/e15b")"; fi
+AMC_O=$(CLAUDECODE=1 HIMMEL_PROFILE_SETTINGS_DIR="$AMC" bash "$PS" maintainer-hooks --mcp-config --allow-maintainer 2>/dev/null); rc=$?
+[ "$rc" = 4 ] && [ -z "$AMC_O" ] && ok "T15b --mcp-config --allow-maintainer with CLAUDECODE: rc=4" || bad "T15b mcp rc=$rc out=[$AMC_O]"
+[ -z "$(find "$AMC" -type f 2>/dev/null)" ] && ok "T15b no file written inside a Claude session" || bad "T15b wrote $(find "$AMC" -type f)"
+CLAUDECODE=1 bash "$PS" maintainer-hooks >/dev/null 2>&1; rc=$?
+[ "$rc" = 4 ] && ok "T15c without the flag the refusal is unchanged (rc=4)" || bad "T15c rc=$rc"
+
+python3 - "$HERE/plugin-profiles.json" "$TMP/registry-f.json" <<'E'
+import json, sys
+d = json.load(open(sys.argv[1]))
+for k in ("maintainer-hooks", "worker-impl"):
+    d["profiles"][k]["_comment"] = "edited comment only"
+json.dump(d, open(sys.argv[2], "w"))
+E
+P8_W=$(PLUGIN_PROFILES_REGISTRY="$TMP/registry-f.json" bash "$PS" worker-impl 2>/dev/null)
+[ -n "$P8_W" ] && [ "$P8_W" = "$WI" ] && ok "P8 worker-impl resolves to the same path with an edited _comment" || bad "P8 worker-impl moved: [$P8_W] vs [$WI]"
+P8_M=$(env -u CLAUDECODE PLUGIN_PROFILES_REGISTRY="$TMP/registry-f.json" HIMMEL_PROFILE_SETTINGS_DIR="$AM" bash "$PS" maintainer-hooks --allow-maintainer 2>/dev/null)
+[ -n "$P8_M" ] && [ "$P8_M" = "$AM_S" ] && ok "P8 maintainer-hooks resolves to the same path with an edited _comment" || bad "P8 maintainer-hooks moved: [$P8_M] vs [$AM_S]"
+
 if [ "$FAILED" -gt 0 ]; then echo "---"; echo "FAIL $FAILED case(s)"; exit 1; fi
 echo "---"; echo "ALL PASS"
