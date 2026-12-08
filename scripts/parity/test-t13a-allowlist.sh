@@ -1,26 +1,7 @@
 #!/usr/bin/env bash
-# Control for T13(a) of scripts/parity/test-ws5-invariants.sh.
-#
-# T13(a) refuses a new SessionStart/PreToolUse registration in any hooks.json
-# or .claude/settings.json. The vendored i-have-adhd plugin's
-# hooks.json registers one flag-gated SessionStart hook. The ruling is an
-# explicit allowlist of (path, event) pairs, NOT a VENDORED.md exemption: a
-# vendored PreToolUse hook, or a vendored SessionStart hook at an unlisted
-# path, must still trip the gate.
-#
-# End-to-end against real fixture repos (same shape as test-t13b-relocation.sh):
-#   1. the listed path adds SessionStart                       -> PASS
-#   2. the listed path adds SessionStart AND PreToolUse        -> FAIL (event not listed)
-#   3. an unlisted hooks.json beside a VENDORED.md, SessionStart -> FAIL (path not listed)
-#
-# Assertions use `case` glob matching, not `printf | grep -q`.
-#
+# Control for T13(a) of test-ws5-invariants.sh: only the allowlisted (path, event) hook registration passes.
 # Platform guard: any POSIX bash 3.2+.
-# Pure git + shell against a temp repo; the only
-# consumer is this shell test suite.
-#
-# Usage: bash scripts/parity/test-t13a-allowlist.sh
-# Exit 0 if all cases pass, 1 otherwise.
+# Usage: bash scripts/parity/test-t13a-allowlist.sh; exit 0 if all cases pass, 1 otherwise.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

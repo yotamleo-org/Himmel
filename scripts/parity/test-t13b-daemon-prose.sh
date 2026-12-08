@@ -1,37 +1,7 @@
 #!/usr/bin/env bash
-# Control for T13(b)'s daemon class in scripts/parity/test-ws5-invariants.sh
-#.
-#
-# T13(b) used to match the bare word `daemon` on every added line of shipped
-# source, prose included, so a README sentence, a shell comment or a doctor
-# message naming an EXISTING daemon failed CI (PR #932). The narrowed rule:
-#   - `while true` / `setInterval` are unchanged (every shipped line);
-#   - the daemon class does not apply to *.md (prose);
-#   - in any other file, full-line comments are skipped (a leading inline
-#     /* ... */ is stripped first, so the code after it is still checked);
-#     every other line still counts the bare word `daemon`, quoted or not.
-#     Known limit: a message string naming a daemon still fails (pinned by
-#     sh-diagnostic-known-limit below);
-#   - service-creation shapes (backgrounded `nohup ... &`, systemctl ...
-#     enable, launchctl load|bootstrap) count too. Bare nohup/setsid/disown
-#     do not (hook case lists and bounded detach helpers use them routinely);
-#   - the exact command `systemctl [--user] daemon-reload` is carved out
-#: it reloads unit files and starts nothing. Nothing else
-#     named daemon is exempt, and a spawn beside it still fails.
-#
-# End-to-end against real fixture repos: each case commits a base and a feature
-# commit into a throwaway git repo carrying a COPY of the real ws5 script, then
-# runs it with --base main, and asserts the exit status too, so a fixture that
-# breaks some OTHER section cannot fake a T13(b) verdict.
-#
-# Assertions use `case` glob matching, not `printf | grep -q`.
-#
+# Control for T13(b)'s daemon class in test-ws5-invariants.sh: prose and comments naming a daemon pass, spawns still fail.
 # Platform guard: any POSIX bash 3.2+.
-# Pure git + shell against a temp repo; the only
-# consumer is this shell test suite.
-#
-# Usage: bash scripts/parity/test-t13b-daemon-prose.sh
-# Exit 0 if all cases pass, 1 otherwise.
+# Usage: bash scripts/parity/test-t13b-daemon-prose.sh; exit 0 if all cases pass, 1 otherwise.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

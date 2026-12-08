@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
-# Weekly, read-only inventory of existing security findings.
-# OFF until armed. No scanner/LLM is run and no vendor subscription is changed.
-# run [--repo owner/name|path]; arm [--day 0-6] [--time HH:MM] [--force] [--dry-run]; status; disarm [--dry-run]
-# Configuration (non-secret): SECURITY_AUDIT_{EXPORT_DIR,SNYK_DIR,STATE_DIR},
-# SECURITY_AUDIT_GITHUB=off, SECURITY_AUDIT_CODERABBIT=off, SECURITY_AUDIT_CODERABBIT_REPO_ID.
-# CodeRabbit's optional read API uses himmel-secrets get --no-dotenv CODERABBIT_API_KEY.
-# Export fallback: <EXPORT_DIR>/{arnica,coderabbit}.csv. See docs/cadences.md.
-# Seams: SECURITY_AUDIT_CRONTAB, SECURITY_AUDIT_RUNNER_DIR; CADENCE_ALERT_*.
-# Exit: 0 successful report (including skipped sources), 2 local IO/config failure,
-# 3 already armed, 4 scheduler write failure, 64 usage. Cron: Linux/macOS.
+# Weekly, read-only inventory of existing security findings; OFF until armed, no scanner or LLM runs. See docs/cadences.md.
+# Verbs: run [--repo owner/name|path]; arm [--day 0-6] [--time HH:MM] [--force] [--dry-run]; status; disarm [--dry-run].
+# Exit: 0 report, 2 local IO/config failure, 3 already armed, 4 scheduler write failure, 64 usage.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TASK_NAME=HIMMEL-SecurityAudit

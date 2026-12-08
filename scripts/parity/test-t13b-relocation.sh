@@ -1,32 +1,7 @@
 #!/usr/bin/env bash
-# Control for T13(b) of scripts/parity/test-ws5-invariants.sh.
-#
-# T13(b) greps the lines a diff ADDS for loop/service/timer markers. Code that
-# is merely MOVED (a refactor extracting a function, e.g. a startup
-# watchdog hoisted into a shared helper) reads as freshly added at its
-# new home and re-fires the gate -- the same class as renames and test
-# fixtures. The rule under test: an added marker line does
-# not count when an identical line (compared trimmed) is REMOVED elsewhere in
-# the SAME full-tree diff, one removal cancelling one addition.
-#
-# End-to-end against real fixture repos: each case commits a base and a feature
-# commit into a throwaway git repo carrying a COPY of the real ws5 script, then
-# runs it with --base main. Every case also asserts the script's exit status, so
-# a fixture that breaks some OTHER section cannot fake a T13(b) verdict:
-#   1. a marker line MOVED between two files            -> PASS  (the fix)
-#   1b. the same move, re-indented                      -> PASS  (trim)
-#   2. a brand-new marker line                          -> FAIL  (still gated)
-#   3. added marker while a DIFFERENT marker is removed -> FAIL  (not neutral)
-#   4. one removal, two additions (move + duplicate)    -> FAIL  (one-for-one)
-#
-# Assertions use `case` glob matching, not `printf | grep -q`.
-#
+# Control for T13(b) of test-ws5-invariants.sh: a marker line moved elsewhere in the diff is not counted as added.
 # Platform guard: any POSIX bash 3.2+.
-# Pure git + shell against a temp repo; the only
-# consumer is this shell test suite.
-#
-# Usage: bash scripts/parity/test-t13b-relocation.sh
-# Exit 0 if all cases pass, 1 otherwise.
+# Usage: bash scripts/parity/test-t13b-relocation.sh; exit 0 if all cases pass, 1 otherwise.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

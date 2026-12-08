@@ -1,34 +1,7 @@
 #!/usr/bin/env bash
-# snyk-scan-cadence.sh — weekly station run of snyk-scan.sh.
-#
-# WHY: Snyk is a second scanner beside pip-audit and the lockfile work, and the
-# free plan caps tests per month, so it runs once a week on the station, never
-# per PR. An untriaged High/Critical finding (a Code High listed in
-# snyk-code-triage.tsv does not count) or a failed scan (snyk missing, not
-# authenticated, quota reached) is raised through the shared cadence-alert.sh
-# sink so it is never silent; a clean or fully triaged run clears the alert.
-# arm and disarm rewrite the crontab under crontab_locked_rmw.
-#
-#   snyk-scan-cadence.sh run   [--repo <path>]    one pass (what cron fires)
-#   snyk-scan-cadence.sh arm   [--day 0-6] [--time HH:MM] [--force] [--dry-run]
-#   snyk-scan-cadence.sh status
-#   snyk-scan-cadence.sh disarm [--dry-run]
-#
-# `run` scans the PRIMARY checkout (default) and writes the JSON + summary into
-# the state repo (see snyk-scan.sh). OFF by default: only `arm` installs it.
-# Default schedule: Monday 06:30.
-#
-# Exit: run 0 clean, 1 High/Critical finding or failed scan, 64 usage.
-#       arm 0 armed (or dry-run), 1 bad argument, 2 no crontab / Windows / no primary checkout,
-#       3 already armed (use --force), 4 crontab or runner write failed.
-#       status 0 (1 unreadable crontab). disarm 0 (4 crontab write failed). Other verbs 64.
-#
-# `arm` bakes PATH and the handover root (the shell's HANDOVER_DIR, else the primary .env's) into the
-# runner, because cron has neither; with no root configured the runner carries none.
-#
-# Seams (tests): SNYKCAD_CRONTAB, SNYKCAD_RUNNER_DIR, SNYKCAD_SCAN, SNYK_SCAN_STATE_DIR,
-# plus cadence-alert.sh's CADENCE_ALERT_*.
-# Platform: cron (Linux). Windows development is parked.
+# snyk-scan-cadence.sh: weekly station run of snyk-scan.sh (run | arm | disarm | status); OFF until armed, alerts via cadence-alert.sh.
+# Usage: snyk-scan-cadence.sh run [--repo <path>]; arm [--day 0-6] [--time HH:MM] [--force] [--dry-run]; status; disarm [--dry-run].
+# Exit: run 0 clean, 1 High/Critical or failed scan, 64 usage. Platform: cron (Linux).
 set -uo pipefail
 
 TASK_NAME="HIMMEL-SnykScan"
