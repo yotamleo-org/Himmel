@@ -648,7 +648,7 @@ go_trust_policy() (
     local LC_ALL=C lib own own_main co_main work main pol
     lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || return 1
     # shellcheck source=scripts/lib/git-clean.sh
-    . "$lib/git-clean.sh" || { printf 'trust policy unreadable: cannot load the git scrub library\n'; return 1; }
+    . "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh" || { printf 'trust policy unreadable: cannot load the git scrub library\n'; return 1; }
     own=$(cd "$lib/../.." && pwd -P) || return 1
     if [ -z "${1:-}" ] || ! own_main=$(git_clean -C "$own" rev-parse --verify -q 'refs/remotes/origin/main^{commit}' 2>/dev/null); then
         printf 'trust policy unreadable: no origin/main in the own checkout\n'
@@ -685,7 +685,7 @@ go_delta_anchor_ok() (
     fi
     lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || return 1
     # shellcheck source=scripts/lib/git-clean.sh
-    . "$lib/git-clean.sh" || { printf 'cannot load the git scrub library\n'; return 1; }
+    . "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh" || { printf 'cannot load the git scrub library\n'; return 1; }
     own=$(cd "$lib/../.." && pwd -P) || return 1
     origin_own=$(git_clean -C "$own" remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:)##; s#\.git/?$##' | LC_ALL=C tr '[:upper:]' '[:lower:]')
     origin_co=$(git_clean -C "$checkout" remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:)##; s#\.git/?$##' | LC_ALL=C tr '[:upper:]' '[:lower:]')
