@@ -457,6 +457,7 @@ grp_run() {
     wait "$pid" 2>/dev/null; rc=$?
     GRP_OUT=$(cat "$pf.out" 2>/dev/null)
     if [ -n "$GRP_PGID" ] && kill -0 -- "-$GRP_PGID" 2>/dev/null; then GRP_ALIVE=1; fi
+    [ -n "$GRP_ALIVE" ] || rm -f "$pf"
     [ -z "$GRP_TIMEOUT" ] || rc=124
     return "$rc"
 }
@@ -842,7 +843,6 @@ for pend in "$Q"/*.req.pending; do
             *) log "REFUSED recovery ${req##*/} ($GRANT_ERROR)" ;;
         esac
     elif grep -q '^granted_at=' "$pend" 2>/dev/null; then
-        mv "$pend" "$req.failed"
         rb=${req##*/}; rb=${rb%.req}
         if [ "$pkind" = t3-maintainer-launch ] || [ "$pkind" = t3-maintainer-send ]; then
             for pgf in "$W/t3m-$rb".*.pgid; do
@@ -850,6 +850,9 @@ for pend in "$Q"/*.req.pending; do
                 opg=$(cat "$pgf" 2>/dev/null)
                 [[ "$opg" =~ ^[1-9][0-9]*$ ]] && kill -KILL -- "-$opg" 2>/dev/null
             done
+        fi
+        mv "$pend" "$req.failed"
+        if [ "$pkind" = t3-maintainer-launch ] || [ "$pkind" = t3-maintainer-send ]; then
             rm -f "$W/t3m-$rb".* 2>/dev/null
             what="T3 UI"; [ "$pkind" = t3-maintainer-send ] && what="T3 thread"
             log "INTERRUPTED ${req##*/} (a go was granted before the restart and the $pkind call may have run; file a new request)"

@@ -2408,6 +2408,7 @@ t3_ask b16 t3l_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$D/t3.
 kill -9 "$DPID" 2>/dev/null; wait "$DPID" 2>/dev/null; DPID=""
 rm -f "$Q/.lock.pid"; rm -f "$D/start.hang"; : > "$D/sent"
 t3_start; wait_path "$Q/b16.req.failed"
+for _ in $(seq 1 100); do kill -0 -- "-$(cat "$D/stub.pid")" 2>/dev/null || break; sleep 0.1; done
 assert_eq "B16: the restart reaps the surviving call group" gone "$(kill -0 -- "-$(cat "$D/stub.pid")" 2>/dev/null && echo alive || echo gone)"
 assert_contains "B16: a restart after granted_at= ends .failed, INTERRUPTED" "INTERRUPTED b16.req" "$(dlog)"
 assert_eq "B16: never re-queued, no second start" 1 "$(t3_calls start)"
