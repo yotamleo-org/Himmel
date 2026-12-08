@@ -14,14 +14,16 @@ export const WINDOW_DAYS = 7;
 export const SAMPLES = 5;
 export const LABEL = 'guard-fp-tuning';
 const SAMPLE_MAX = 200;
+const TABLE_ROWS = 20;
+const VALUE_FLAGS = new Set(['--epic', '--now', '--log', '--claude-dir', '--repo']);
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 const SECRET_SHAPES = [
   [/\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{16,}|sk-[A-Za-z0-9_-]{16,}|xox[abprs]-[\w-]{8,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,})/g, '[redacted]'],
   [/\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*/g, '[redacted]'],
   [/\b(authorization|bearer|basic)(:\s*|\s+)\S+(\s+\S+)?/gi, '$1 [redacted]'],
-  [/\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE_?KEY)[A-Za-z0-9_]*)=\S+/gi, '$1=[redacted]'],
-  [/--(token|password|passwd|secret|api-key|apikey)([= ])\S+/gi, '--$1$2[redacted]'],
+  [/\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE_?KEY)[A-Za-z0-9_]*)=(?:"[^"]*"|'[^']*'|\S+)/gi, '$1=[redacted]'],
+  [/--(token|password|passwd|secret|api-key|apikey)([= ])(?:"[^"]*"|'[^']*'|\S+)/gi, '--$1$2[redacted]'],
   [/(?<![A-Za-z0-9+_=-])(?=[A-Za-z0-9+_=-]*\d)(?=[A-Za-z0-9+_=-]*[A-Za-z])[A-Za-z0-9+_=-]{32,}/g, '[redacted]'],
 ];
 
@@ -70,10 +72,11 @@ const pct = (r) => (r === null || r === undefined ? 'n/a' : `${Math.round(r * 10
 
 export function renderTable(report) {
   const head = ['guard', 'refusals', 'joined', 'reached-anyway', 'no-write-verb', 'verdict'];
-  const rows = report.guards.slice(0, 20).map((g) => [g.member, g.refusals, g.joined, pct(g.reached_anyway_rate), pct(g.no_write_verb_rate), g.verdict === 'harmful' ? 'FLAG' : 'keep']);
+  const rows = report.guards.slice(0, TABLE_ROWS).map((g) => [g.member, g.refusals, g.joined, pct(g.reached_anyway_rate), pct(g.no_write_verb_rate), g.verdict === 'harmful' ? 'FLAG' : 'keep']);
   const width = head.map((h, i) => Math.max(h.length, ...rows.map((r) => String(r[i]).length)));
   const fmt = (r) => r.map((c, i) => String(c).padEnd(width[i])).join('  ').trimEnd();
-  return [fmt(head), ...rows.map(fmt)].join('\n');
+  const omitted = report.guards.length - rows.length;
+  return [fmt(head), ...rows.map(fmt), ...(omitted > 0 ? [`(${omitted} more guards not shown; only flagged guards are filed)`] : [])].join('\n');
 }
 
 const stem = (member) => member.replace(/\.sh$/, '');
@@ -152,7 +155,17 @@ export function evaluate(env, { repoRoot = null, claudeDir, logs = null, now = D
   return { ...report, window, logs_unreadable: unreadable, denies_map: denies, sessions_list: sessions };
 }
 
+export function unknownArg(argv) {
+  for (let i = 0; i < argv.length; i++) {
+    if (VALUE_FLAGS.has(argv[i])) i++;
+    else if (argv[i] !== '--dry-run') return argv[i];
+  }
+  return null;
+}
+
 function main(argv, env) {
+  const bad = unknownArg(argv);
+  if (bad !== null) { console.error(`guard-fp-eval: unknown argument: ${bad}`); return 1; }
   const flag = (n) => argv.includes(n);
   const val = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : null; };
   const dry = flag('--dry-run');
@@ -184,7 +197,7 @@ function main(argv, env) {
       console.log(`\nFLAGGED ${g.member}: refusals ${g.refusals}, joined ${g.joined}, reached-anyway ${pct(g.reached_anyway_rate)}, no-write-verb ${pct(g.no_write_verb_rate)}`);
       samples.forEach((s, i) => console.log(`  sample ${i + 1}: ${s}`));
       let existing = null, searchNote = '';
-      try { existing = findOpenTicket(jira, g.member, project); } catch (e) { searchNote = ` (open-ticket search failed: ${String(e.message).split('\n')[0]})`; if (!dry) { console.log(`  FAIL ${g.member}: ${searchNote.trim()}`); failed++; continue; } }
+      try { existing = findOpenTicket(jira, g.member, project); } catch (e) { searchNote = ` (open-ticket search failed: ${String(e.message).split('\n')[0]})`; console.log(`  FAIL ${g.member}: ${searchNote.trim()}`); failed++; if (!dry) continue; }
       const body = join(scratch, `${stem(g.member)}.md`);
       if (existing) {
         console.log(`  ${dry ? 'DRY would comment on' : 'commenting on'} ${existing}`);

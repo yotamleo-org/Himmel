@@ -32,9 +32,10 @@ cmd_run() {
     [ -n "$repo" ] || repo="$(resolve_primary)" || { echo "ERR guard-fp-cadence: cannot resolve the repo" >&2; return 1; }
     node "$EVAL_MJS" --repo "$repo" ${extra[@]+"${extra[@]}"}
     rc=$?
+    [ "${#extra[@]}" -eq 0 ] || return "$rc"
     if [ "$rc" -ne 0 ]; then
         bash "$ROOT/scripts/luna/cadence-alert.sh" fail guard-fp-eval "the weekly guard false-positive eval failed (exit $rc)" "$LOG" \
-            "no tuning ticket was filed or updated this week" "read the log for the error, then rerun the cadence runner by hand"
+            "some tuning tickets may not have been filed or updated this week" "read the log for the error, then rerun the cadence runner by hand"
         return "$rc"
     fi
     bash "$ROOT/scripts/luna/cadence-alert.sh" clear guard-fp-eval
@@ -103,6 +104,7 @@ cmd_arm() {
         printf 'PATH=%q\nexport PATH\n' "$PATH"
         [ -z "${JIRA_PROJECT_KEY:-}" ] || printf 'JIRA_PROJECT_KEY=%q\nexport JIRA_PROJECT_KEY\n' "$JIRA_PROJECT_KEY"
         [ -z "$epic" ] || printf 'GUARD_FP_EPIC=%q\nexport GUARD_FP_EPIC\n' "$epic"
+        [ -z "${CLAUDE_CONFIG_DIR:-}" ] || printf 'CLAUDE_CONFIG_DIR=%q\nexport CLAUDE_CONFIG_DIR\n' "$CLAUDE_CONFIG_DIR"
         printf 'log=%q\n' "$LOG"
         printf '[ -f "$log" ] && mv -f "$log" "$log.prev"\n'
         printf 'echo "[fired $(date "+%%F %%T")]" >> "$log"\n'
