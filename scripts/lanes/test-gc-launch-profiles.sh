@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test-gc-launch-profiles.sh - gc-launch-profiles.sh removes stale settings dirs and keeps live ones; scratch HOME only.
 # Usage: bash scripts/lanes/test-gc-launch-profiles.sh   (bash 3.2-safe)
+# Promise: gc-launch-profiles.sh never deletes live-referenced or <14d launch-profile dirs and fails closed on unreadable reference sources
 # shellcheck disable=SC2015,SC2016  # ok() cannot fail; the stub bodies are literal scripts
 set -uo pipefail
 
