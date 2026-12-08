@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# A sender never names a chat and never cuts its text: every line goes through
-# chief-route.ts reply --kind <k> (or a helper that calls it), and the router
-# picks the chat and splits a long line into parts.
-#
-#   chat-ids: no tracked file under scripts/ (tests and fixtures aside) reads
-#             TELEGRAM_GROUP_CHAT_ID or TELEGRAM_CHAT_ID, bar the config readers
-#             on the allow list below.
-#   cutters:  no shell sender cuts message text with ${x:0:N}, cut -c or
-#             head -c, or marks a cut with an ellipsis.
-#
-# Usage: bash scripts/telegram/test-sender-routes.sh
+# test-sender-routes.sh — no sender names a chat or cuts message text: every line goes through chief-route.ts reply --kind <k>, which picks the chat and splits long lines.
 # shellcheck disable=SC2016  # the fixtures are literal single-quoted shell lines
 set -uo pipefail
 

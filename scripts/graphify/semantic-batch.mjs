@@ -1,32 +1,6 @@
-// semantic-batch.mjs — Message Batches API client for the graphify claude-api extraction.
-//
-// WHY: nothing waits on the graph refresh in real time, so its extraction calls go through the Message Batches
-// API at 50 % of the list price. One batch per run, one request per chunk prompt; the batch id is persisted in
-// <dir>/batch.json so a later run resumes it and never resubmits.
-//
-//   submit  --dir D --prompts P --account <letter> --model M --effort E [--max-tokens N] [--max-usd U]
-//           P holds one file per chunk prompt, named <sha256 of the prompt>.txt (the custom_id), and optionally a
-//           <sha256>.key sidecar with the shim's chunk-body key (kept in batch.json, written back by results as
-//           R/bodies.json for the replay shim). Refuses when
-//           D/batch.json exists. Prints {batch_id, request_count, status}.
-//   poll    --dir D
-//           Prints {batch_id, status: in_progress|ended, counts}; exit 0 either way.
-//   results --dir D --out R
-//           Needs an ended batch (exit 4 otherwise). Writes R/<custom_id>.json, a `claude -p --output-format
-//           json` envelope, for each succeeded request; errored, canceled and expired ones leave no file.
-//           Prints {batch_id, succeeded, missing, cost_usd} and records the cost in D/batch.json.
-//
-//   bound   --bytes B --model M [--max-tokens N]
-//           Prints the most one request of B bytes can bill, in USD: the figure submit's budget gate sums, shared so the
-//           caller that sizes a batch uses the same bound.
-//
-// Exit: 0 ok; 2 usage or refusal; 3 API or network failure (retry next run); 4 batch not ended;
-//       5 credit exhausted, 6 API key rejected (HTTP 401 or 403); on either the caller rotates account;
-//       7 the batch estimate is over the budget (nothing was sent; re-size the batch, do not rotate account).
-// Key: read here from <state_dir>/key-<account>.env (mode 600, the lane's own file), never printed or put on argv.
-// Endpoint: https://api.anthropic.com, or HIMMEL_BATCH_BASE_URL when it is a loopback http(s) URL (test stub).
-// Budget: submit needs --max-usd (or GRAPHIFY_API_RUN_BUDGET_USD); it refuses before the POST when requests x the
-// per-request bound is over it (exit 7), or when no budget is given (exit 2). The actual cost lands in the run row and the provider's report.
+// semantic-batch.mjs — Message Batches API client for the graphify claude-api extraction (50 % of list price): one batch per run, its id kept in <dir>/batch.json so a later run resumes it.
+// Subcommands submit, poll, results, bound. Exit: 0 ok; 2 usage or refusal; 3 API failure; 4 batch not ended; 5 credit exhausted; 6 key rejected; 7 estimate over budget.
+// Key from <state_dir>/key-<account>.env, never printed or put on argv; submit needs --max-usd or GRAPHIFY_API_RUN_BUDGET_USD.
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

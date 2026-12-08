@@ -1,25 +1,7 @@
 #!/usr/bin/env bash
-# smoke-bridge-sandbox.sh - OPT-IN live proof (P1) of the bridge envelope (run.ts bridgeEnvelope).
-#
-# run.test.ts asserts the generated settings; it cannot prove Claude Code honours them. This
-# drives REAL bridge spawns through makeRunFn and runSession, imported from a scratch clone of
-# this checkout's HEAD (the clone is the spawns' primary checkout), on scratch roots: a bridge
-# root, a vault with a git dir and the configured filing folders, a handover root nested in
-# it, fresh scratch releases and a loopback fake Jira. The fence still reads the station's
-# real host-ns. Each row checks proof of attempt first, then the disk, and prints
-#   ROW <id> PASS|FAIL|INCONCLUSIVE|PENDING-PASTE <evidence>
-# (PENDING-PASTE: rows 11h and 11s wait for the operator's telegram.bridgeEgress key.)
-# Proof of attempt: (i) a per-step nonce written to a sentinel in the spawn's own session
-# folder before the attempt, and the exit code after it; (ii) the session transcript holding
-# the tool_use that names the target followed by its error result. Each deny row has a control
-# in a pre-S1b spawn (bypassPermissions, no sandbox, full setting sources) that must land.
-#
-# It spends bank (each spawn is an interactive opus session), so it is SKIPPED unless
-# HIMMEL_BILLED_OK=1 and the bank preflight says PROCEED.
-#
+# smoke-bridge-sandbox.sh - OPT-IN live proof (P1) of the bridge envelope (run.ts bridgeEnvelope): real bridge spawns on scratch roots, rows print `ROW <id> PASS|FAIL|INCONCLUSIVE|PENDING-PASTE <evidence>`; SKIPPED unless HIMMEL_BILLED_OK=1 and the bank preflight says PROCEED.
 # billed-opt-in: HIMMEL_BILLED_OK
 # Usage: HIMMEL_BILLED_OK=1 bash scripts/telegram/smoke-bridge-sandbox.sh
-# Exit: 0 every row PASS (row 8 is deferred to the next slice), 1 a FAIL or INCONCLUSIVE row, 3 bank refused.
 set -u
 
 if [ "${HIMMEL_BILLED_OK:-}" != 1 ]; then
