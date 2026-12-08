@@ -49,18 +49,21 @@ try:
             row = con.execute("SELECT thread_id, model_selection_json FROM scheduled_tasks WHERE task_id = ?", (key,)).fetchone()
             if row is None:
                 sys.exit(3)
-            if row[0]:
-                bound = con.execute("SELECT provider_instance_id FROM orchestration_v2_projection_threads WHERE thread_id = ?", (row[0],)).fetchone()
-                if bound is None:
-                    sys.exit(3)
-                emit(bound[0])
             try:
                 sel = json.loads(row[1]) if row[1] else {}
             except ValueError:
                 sys.exit(4)
             if not isinstance(sel, dict):
                 sys.exit(4)
-            emit(sel.get("instanceId") or sel.get("providerInstanceId"))
+            named = sel.get("instanceId") or sel.get("providerInstanceId")
+            if row[0]:
+                bound = con.execute("SELECT provider_instance_id FROM orchestration_v2_projection_threads WHERE thread_id = ?", (row[0],)).fetchone()
+                if bound is None:
+                    sys.exit(3)
+                if isinstance(named, str) and MAINT.match(named):
+                    emit(named)
+                emit(bound[0])
+            emit(named)
         elif mode == "session":
             rows = con.execute(
                 "SELECT t.provider_instance_id FROM orchestration_v2_projection_provider_threads pth "
@@ -109,13 +112,14 @@ _t3m_instances() {
     f="${1:-$(_t3m_settings)}"
     { [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ]; } || return 1
     # shellcheck disable=SC2016 # a jq program, not shell
-    "$jq" -r '
+    "$jq" -rs '
         def maint: split(" ") as $t
             | any(range(0; $t | length);
                 (if $t[.] == "--settings" then ($t[. + 1] // "")
                  elif ($t[.] | startswith("--settings=")) then $t[.][11:] else "" end)
                 | (split("/")[-1] // "") | rtrimstr(".json") | ascii_downcase | IN("maintainer-hooks", "maintainer-billed"));
-        if (.providerInstances | type) != "object" then error("providerInstances")
+        if length != 1 then error("not one JSON document") else .[0] end
+        | if (.providerInstances | type) != "object" then error("providerInstances")
         else .providerInstances | to_entries[]
         | .key as $k | .value as $v
         | if ($v | type) != "object" then [$k, "bad", "-", ""]
@@ -203,6 +207,9 @@ t3m_require_telegram() {
     cfg="$home/.himmel/config.json"
     jq=$(_t3m_bin jq) || return 2
     if [ -L "$home/.himmel" ] || [ -L "$cfg" ]; then return 2; fi
+    { [ -d "$home" ] && [ -x "$home" ]; } || return 2
+    [ -e "$home/.himmel" ] || return 1
+    { [ -d "$home/.himmel" ] && [ -x "$home/.himmel" ]; } || return 2
     [ -e "$cfg" ] || return 1
     { [ -f "$cfg" ] && [ -r "$cfg" ]; } || return 2
     # shellcheck disable=SC2016 # a jq program, not shell

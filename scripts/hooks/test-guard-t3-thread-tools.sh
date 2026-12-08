@@ -133,6 +133,7 @@ for sess, tid in [("S-maint", "T-maint"), ("S-worker", "T-worker"), ("S-null", "
 con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-bound-maint", "T-maint", None))
 con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-unbound-maint", None, json.dumps({"instanceId": M})))
 con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-bound-worker", "T-worker", None))
+con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-bound-worker-sel", "T-worker", json.dumps({"instanceId": M})))
 con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("task-1", "T-worker", None))
 con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-unbound-none", None, json.dumps({})))
 con.commit()
@@ -883,6 +884,10 @@ run "G6: the DB is unreadable and a maintainer is configured" 2 "$UNK_SAYS" "$(t
 printf '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings %s"}}}}\n' "$WI" > "$T3_SETTINGS"
 run "G6: the DB is unreadable, settings readable with no maintainer: passes" 0 - "$(tc t3_thread_send '{"threadId":"T-worker","message":"x"}')" T3M_DB="$TMP/no-such.sqlite"
 run "G9: no maintainer anywhere (clean DB), an unknown well-formed id passes" 0 - "$(tc t3_thread_send '{"threadId":"no-such-thread","message":"x"}')" T3M_DB="$TMP/clean.sqlite"
+printf '' > "$T3_SETTINGS"
+run "G6: an empty settings file is unknown, not a clean pass" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":"no-such-thread","message":"x"}')" T3M_DB="$TMP/clean.sqlite"
+printf '{"providerInstances":{}}{"providerInstances":{}}\n' > "$T3_SETTINGS"
+run "G6: two settings documents are unknown, not a clean pass" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":"no-such-thread","message":"x"}')" T3M_DB="$TMP/clean.sqlite"
 write_t3_settings
 run "G7: a numeric threadId is uncertain" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":7,"message":"x"}')"
 run "G7: an object threadId is uncertain" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":{"id":"T-maint"},"message":"x"}')"
@@ -940,6 +945,7 @@ run "G15b: schedule_task (create) from a session with no DB row passes" 0 - "$(j
 
 run "G17: schedule_task on a schedule bound to a maintainer thread is refused" 2 'rule maintainer-schedule' "$(tc schedule_task '{"scheduledTaskId":"S-bound-maint","prompt":"x"}')"
 run "G17: run_scheduled_task_now on a maintainer-bound schedule is refused" 2 'rule maintainer-schedule' "$(tc run_scheduled_task_now '{"taskId":"S-bound-maint"}')"
+run "G17: a bound schedule whose stored selection names the maintainer instance is refused" 2 'rule maintainer-schedule' "$(tc run_scheduled_task_now '{"taskId":"S-bound-worker-sel"}')"
 run "G17: an unbound schedule set to the maintainer instance is refused" 2 'rule maintainer-schedule' "$(tc schedule_task '{"scheduledTaskId":"S-unbound-maint","prompt":"x"}')"
 run "G17: delete_scheduled_task on a maintainer schedule passes" 0 - "$(tc delete_scheduled_task '{"taskId":"S-bound-maint"}')"
 run "G17: run_scheduled_task_now on a worker schedule passes" 0 - "$(tc run_scheduled_task_now '{"taskId":"S-bound-worker"}')"
@@ -1084,6 +1090,9 @@ for p in LC DC SC; do
         printf '{"t3":{}}\n' > "$CFG"; chmod 000 "$CFG"
         unreadable "config.json at mode 000" "$p" "${!p}"
         chmod 600 "$CFG"; rm -f "$CFG"
+        printf '{"t3":{}}\n' > "$CFG"; chmod 000 "$HOME/.himmel"
+        unreadable "~/.himmel at mode 000" "$p" "${!p}"
+        chmod 700 "$HOME/.himmel"; rm -f "$CFG"
     fi
     mkdir "$CFG"; unreadable "config.json is a directory" "$p" "${!p}"; rmdir "$CFG"
     mkfifo "$CFG"; unreadable "config.json is a FIFO" "$p" "${!p}"; rm -f "$CFG"
