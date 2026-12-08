@@ -37,7 +37,7 @@ pre-commit and, through its suite, on every PR. It refuses each of these:
   or a `.github/workflows/` file;
 - a `scripts/one-shot/` helper that carries `# selector: tree-scan`.
 
-The current example is `scripts/one-shot/check-leg-term.sh`, the leg-to-worker sweep's helper; see its header for usage and exit codes.
+The current example is `scripts/one-shot/check-leg-term.sh`, the worker-term sweep's helper; see its header for usage and exit codes.
 
 The gate keys on a directory and a filename and never reads shell text. A
 ratchet renamed to dodge the `test-no-*` key is a new suite, and a new suite
