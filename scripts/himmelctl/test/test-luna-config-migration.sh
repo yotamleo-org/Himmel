@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard: bash + node + jq.
-# test-luna-config-migration.sh -- `himmelctl install` must not fail
-# on a ~/.himmel/config.json that carries an unknown key, and must migrate a
-# pre-schema config (a required v1 field missing) instead of refusing it.
-#
-# Every run is a scratch HOME with the config, ledger, cache, bin dir and repo
-# root all redirected into it -- the operator's real ~/.himmel is never touched.
-#
-# RED at the base (093371c8): validateConfig() treats any extra key as an error
-# and every missing field as an error, so applyLunaSectionsStep sets rc=1.
+# test-luna-config-migration.sh: `himmelctl install` tolerates an unknown key in ~/.himmel/config.json and migrates a legacy config.
 set -u
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

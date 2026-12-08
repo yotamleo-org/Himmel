@@ -1,49 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-questions.sh: hermetic tests for the himmelctl install wizard's
-# question engine + answer schema/cache (T3). Mirrors
-# test-wizard-preflight.sh conventions: a stub PATH built via
-# scripts/lib/hermetic-path.sh, a fake HOME, node launched by absolute path so
-# the wizard's tool detection sees ONLY the stub dir.
-#
-# the old role fork (adopter|contributor, detected from a git
-# origin + .himmel-dev marker) is GONE. Every install now walks the SAME
-# question set, first asking `profile` (starter|luna|operator|custom, a
-# numbered menu with per-option help text) instead of `role`. A profile only
-# SEEDS the default answer at each later question (PROFILE_PRESETS in
-# bin.js). It never skips one. `devOverlay` (the old contributor-dev
-# behavior) is no longer a question at all; it is set only by the
-# --contribute CLI flag (covered here + test-wizard-derive.sh for the
-# checkout-validity + derivation side).
-#
-# Covers (T2):
-#   1. starter-profile stdin sequence -> 7 main questions (profile+scope+
-#      vault+handover+pluginSet, then the adopter-profile pair
-#      lanes+alwaysOn) + the answer summary with profile=starter,
-#      devOverlay=false, and no luna/secretsWalk/bridge keys (vault=none
-#      never unlocks them).
-#   2. profile preset seeding: luna seeds vault=default-template (unlocking
-#      the cascading second-brain questions), operator seeds the richest
-#      defaults (vault=existing, handover=external, alwaysOn=yes, cadence=on,
-#      bridge=on) while EVERY question is still asked, and custom keeps
-#      today's plain defaults (vault=none, handover=inline, alwaysOn=no).
-#      Verified via the printed `(default: X)` headers with stdin closed
-#      right after the profile answer: every later ask() then returns ''
-#      (closed-stdin default acceptance), so the WHOLE chain still asks and
-#      answers with defaults, proving nothing is silently skipped.
-#   3. invalid profile answer -> the question repeats once, then accepts.
-#   4. non-interactive without --from-profile -> refuses (non-zero +
-#      message), no hang, and the question engine never starts.
-#   7. --contribute sets devOverlay=true without ever asking a question, and
-#      does not change the number of questions asked.
-#   8. --default-scope user changes only the scope question's default;
-#      accepting it still prints the plan normally and preserves confirmation.
-# Covers (T3):
-#   5. interactive run writes the v2 (schemaVersion:2, profile/devOverlay)
-#      cache; --from-profile on it reproduces the same answer JSON with ZERO
-#      prompts.
-#   6. --from-profile on a v2 cache missing `profile` -> non-zero + message,
-#      no hang (rc=2 via the strict schema validator); an unknown
-#      schemaVersion value fails loud the same way.
+# test-wizard-questions.sh: hermetic tests for the install wizard's question engine and answer schema/cache.
 
 set -euo pipefail
 

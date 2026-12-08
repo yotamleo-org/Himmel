@@ -1,48 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-uninstall-converge.sh: hermetic tests for the manifest-driven
-# uninstall advisory + completeness check
-# uninstall-completeness). Companion to test-wizard-uninstall.sh (which
-# covers the pre-existing thin-wrapper confirm/dry-run/flag behavior
-# unchanged by this sub-ticket): this suite covers the NEW manifest-aware
-# behavior added to cmdUninstall: partitioning items by `offboard`
-# (unwire/advise/keep), printing the advisory plan, and the post-teardown
-# residue WARN.
-#
-# Same hermetic conventions as test-wizard-uninstall.sh: a stub PATH via
-# scripts/lib/hermetic-path.sh, a fake HOME, node launched by absolute path,
-# HIMMELCTL_REPO_ROOT pointed at a throwaway fixture carrying a no-op
-# uninstall.sh (so a real uninstall is never triggered) plus a
-# minimal scripts/install/manifest.json exercising all three `offboard`
-# values.
-#
-# Covers:
-#   A. --dry-run prints the full plan (owned/unwire, shared/advise, keep) and
-#      executes nothing (mirrors test-wizard-uninstall.sh caseB, plus the new
-#      advisory content).
-#   B. an accepted run with nothing pre-wired: the advisory lists the shared
-#      items (never removed: no code path in cmdUninstall touches them) and
-#      the keep item is reported as left-untouched; completeness reads clean
-#      (no WARN) since nothing was wired to begin with.
-#   C. an accepted run with the tracked owned item's backing state PRE-WIRED
-#      (a `statusLine` key in the fake $HOME/.claude/settings.json): since
-#      the fixture's uninstall.sh stub is a no-op (never actually unwires
-#      anything), the post-teardown completeness probe finds it still
-#      present and WARNs, proving the residue check actually fires, not
-#      just prints an empty summary every time.
-#   D. manifest-lint.mjs still passes on the REAL manifest.json (the
-#      `offboard` field this sub-ticket added must stay lint-clean).
-#   E. the teardown itself FAILS (uninstall.sh exits 1, same
-#      pre-wired owned state as case C): cmdUninstall must propagate the
-#      teardown's rc=1 out as its own return value (never swallow/mask a
-#      failed teardown behind rc=0) AND still run the completeness check
-#      (which still WARNs, since a failed no-op stub never actually unwired
-#      fixture-owned, same residue signal as case C).
-#   F. project-scope residue: fixture-owned's PROJECT-scope settings.json
-#      (<fixture>/.claude/settings.json, not $HOME's) is pre-wired while
-#      $HOME stays clean. Proves the completeness check probes EVERY scope
-#      an item declares (not just 'user') and labels the residue with the
-#      scope it was found in ("fixture-owned (present, project)"), the
-#      CodeRabbit finding this case guards against.
+# test-wizard-uninstall-converge.sh: hermetic tests for the manifest-driven uninstall advisory and completeness check.
 
 set -euo pipefail
 

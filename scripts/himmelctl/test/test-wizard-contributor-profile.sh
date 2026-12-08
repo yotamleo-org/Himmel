@@ -1,34 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-contributor-profile.sh: hermetic coverage for the
-# contributor-dev overlay, now `devOverlay` (the old
-# adopter|contributor role fork is gone: devOverlay is an orthogonal layer
-# on top of a profile install, set only via --contribute, never a question;
-# see bin.js's deriveOverlayCommand()/printContributorProfile()). The overlay
-# keeps setup.sh as the idempotent mutation primitive. It now runs
-# AFTER adopt.sh, as an ADDITIONAL step, not a replacement for it, and
-# reports actual post-run state through the shared manifest/probe/dependency
-# engines plus the canonical lane resolver. Its report prints ALONGSIDE the
-# universal epilogue (bin.js's printAdopterEpilogue), never instead of it.
-#
-# Covers:
-#   A. dry-run reports missing three-stage git hooks, Jira dist, shell-test
-#      tools, Codex/Hermes and handover guidance without running setup.sh,
-#      and the universal epilogue (lanes/hardening/summary) prints alongside it.
-#   A2. a LEGACY v1 role='contributor' cache still migrates to devOverlay=true
-#      and keeps its own lanes:[] exemption.
-#   A3. 2 fix: the SAME legacy cache, APPLIED, must never
-#      persist an authoritative empty lane allowlist for a lanes question it
-#      was never asked: no lanes.local.json write, honest skip message only.
-#   B. applied setup is invoked once; hook/Jira artifacts created by the stub
-#      are re-probed as present rather than optimistically claimed; the (now
-#      universal) lane-profile allowlist persists too.
-#   C. repeated dry-runs produce byte-identical contributor reports.
-#   D. Codex/Hermes guidance is platform-correct and hardening remains a
-#      printed pointer, never an executed machine-hardening step.
-#   E. a manifest-less checkout still installs rc=0 + WARN
-#      defect 1: a reporting failure must never abort a succeeded install).
-#   F. applied install is hermetic: PATH launchers land only in the fixture
-#      HIMMELCTL_BIN_DIR, never the real user bin.
+# test-wizard-contributor-profile.sh: hermetic coverage for the contributor-dev overlay (`devOverlay`).
 
 set -euo pipefail
 

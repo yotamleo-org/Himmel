@@ -1,27 +1,5 @@
 #!/usr/bin/env bash
-# test-config-feed.sh: `himmelctl report --json`, the config
-# UI's one data feed (scripts/himmelctl/lib/config-feed.js), plus redact.js and
-# the flag-registry lint.
-#
-# Hermetic: a fake HOME + HIMMELCTL_CACHE_DIR + HIMMELCTL_REPO_ROOT fixture
-# (the test-wizard-status-golden.sh shape). The doctor, the five cadence
-# scripts and plugin-profile.sh are stubs reached through the test seams
-# HIMMEL_REPORT_DOCTOR and HIMMEL_REPORT_CADENCE_ROOT, and a fake `crontab` is
-# first on PATH so the operator's real crontab is never read (and the test
-# proves the report never calls it).
-#
-# Covers:
-#   a. one row per manifest item, per doctor line, per registry flag, per
-#      secrets-manifest entry, per cadence (4, each once), per optional
-#      plugin, per lane, per initiative worker; every spec §4 field present
-#   c. fires: doctor cadence = yes (last.tsv mtime); pipeline and qmd = yes from
-#      their own run logs (fired time + exit code); graphmap with an empty or
-#      absent log = no-run; nothing but component run evidence ever yields yes
-#   d. redact(): a canary .env value planted in a stub probe detail is absent
-#      from the output (and the RED control, redaction off, leaks it)
-#   e. --items: a cadence-only call never invokes the stub doctor
-#   f. flag-registry-lint: passes on the real tree, fails on a fixture hook
-#      reading FAKE_THING_OK, fails on an entry naming no hook
+# test-config-feed.sh: `himmelctl report --json` (lib/config-feed.js), redact.js and the flag-registry lint.
 
 set -uo pipefail
 

@@ -1,25 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# test-report-deep.sh: `himmelctl report --json --deep` adds the wiring layers
-# (pre-commit ids, Claude hooks, git hooks, CI workflows) to the config feed
-# (spec A15). declared + installed are derived from config files;
-# fires is `unverified` (A9: no component run evidence exists for these).
-#
-# Hermetic: fixture HOME + HIMMELCTL_CACHE_DIR + HIMMELCTL_REPO_ROOT, doctor and
-# cadence scripts stubbed through the report test seams.
-#
-# Covers:
-#   a. without --deep no wiring row appears
-#   b. --deep: one row per pre-commit id / Claude hook script / git hook type /
-#      CI workflow, every §4 field present
-#   c. installed is derived: a hook script that exists is present, a missing
-#      one is absent (health fail); a git hook file that exists is present
-#   d. fires is unverified on every wiring row (never yes)
-#   e. read-only: the fixture tree is byte-identical before and after
-#   f. --deep without --json is refused (rc 2)
-#   g. a hook with no stages: follows a top-level default_stages
-#   h. a foreign git hook file (not the pre-commit launcher) is not present:
-#      the pre-commit rows read degraded, never present
+# test-report-deep.sh: `himmelctl report --json --deep` adds the wiring layers (pre-commit ids, Claude hooks, git hooks, CI workflows) to the config feed.
 
 set -uo pipefail
 

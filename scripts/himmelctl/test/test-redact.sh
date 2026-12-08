@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-redact.sh: redact.js keeps hyphen-separated session names
-# readable (a chief or worker name is 32+ chars of word segments), while every
-# token shape, secret assignment, .env literal and random run still masks.
-#
-# WHY: LONG_RUN masked any 32+ char mixed letter+digit run, so every full session
-# name showed as the redaction marker in the config UI. Nothing token-shaped is
-# committed: the 40-char random runs are fixed non-secret strings built here.
+# test-redact.sh: redact.js keeps hyphen-separated session names readable while every token shape, secret assignment and random run still masks.
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"

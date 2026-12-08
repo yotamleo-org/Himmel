@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, symlink, rm, readFile, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, symlink, rm, readFile, stat, cp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -663,6 +663,65 @@ test('AGY5b two agy-chief registrations of different names from one agy pid race
   assert.equal(runs.filter(r => r.status === 'fulfilled').length, 1);
   const bound = Object.values(await identity.loadPeers(root)).filter(p => p.pid === 101);
   assert.equal(bound.length, 1);
+});
+
+async function agyTree(t, start) {
+  const proc = await mkdtemp(join(tmpdir(), 'agy-tree-'));
+  t.after(() => rm(proc, { recursive: true, force: true }));
+  await cp(join(agyFix, 'agy-chief'), proc, { recursive: true });
+  const stat101 = join(proc, '101', 'stat');
+  await writeFile(stat101, (await readFile(stat101, 'utf8')).replace(' 1101 ', ` ${start} `));
+  return proc;
+}
+
+test('AGY5c two agy-chief candidates of different names racing to succeed one dead predecessor never publish the loser', async t => {
+  for (let round = 0; round < 10; round++) {
+    const { root } = await fixture(t);
+    await identity.registerAgyChief(root, 'neon-old', { proc: await agyTree(t, 1500), pid: 100 });
+    const lanes = [['neon-a', await agyTree(t, 1600)], ['neon-b', await agyTree(t, 1700)]];
+    const seen = new Set();
+    let racing = true;
+    const watch = (async () => {
+      while (racing) {
+        for (const name of Object.keys(await identity.loadPeers(root))) seen.add(name);
+        await new Promise(resolve => setImmediate(resolve));
+      }
+    })();
+    const runs = await Promise.allSettled(lanes.map(([n, proc]) => identity.registerAgyChief(root, n, { proc, pid: 100, predecessor: 'neon-old' })));
+    racing = false;
+    await watch;
+    assert.equal(runs.filter(r => r.status === 'fulfilled').length, 1, `round ${round}`);
+    const peers = await identity.loadPeers(root);
+    const winner = peers['neon-old'].successor;
+    const loser = lanes.map(([n]) => n).find(n => n !== winner);
+    assert.ok(winner && peers[winner], `round ${round}`);
+    assert.ok(!seen.has(loser), `round ${round}: the losing candidate ${loser} was visible to a reader`);
+    assert.equal(peers[loser], undefined);
+  }
+});
+
+test('AGY5d a candidate whose name is already taken never stamps the dead predecessor, even for a reader', async t => {
+  for (let round = 0; round < 20; round++) {
+    const { root } = await fixture(t);
+    await identity.registerAgyChief(root, 'neon-old', { proc: await agyTree(t, 1500), pid: 100 });
+    await identity.registerAgyChief(root, 'neon-a', { proc: await agyTree(t, 1600), pid: 100 });
+    const proc = await agyTree(t, 1700);
+    let stamped = false;
+    let racing = true;
+    const watch = (async () => {
+      while (racing) {
+        if ((await identity.loadPeers(root))['neon-old'].successor !== undefined) stamped = true;
+        await new Promise(resolve => setImmediate(resolve));
+      }
+    })();
+    const run = await Promise.allSettled([identity.registerAgyChief(root, 'neon-a', { proc, pid: 100, predecessor: 'neon-old' })]);
+    racing = false;
+    await watch;
+    assert.equal(run[0].status, 'rejected', `round ${round}`);
+    assert.match(run[0].reason.message, /name already registered: neon-a/, `round ${round}`);
+    assert.ok(!stamped, `round ${round}: a reader saw the dead predecessor stamped by a candidate that never published`);
+    assert.equal((await identity.loadPeers(root))['neon-old'].successor, undefined, `round ${round}`);
+  }
 });
 
 test('AGY6 mutation control: the cap is 64 processes, so a claude at the 64th is found and one at the 65th is not', async t => {
