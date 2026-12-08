@@ -1,5 +1,5 @@
 import { createContext, Fragment, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { applyKey, BOARD_URL, BRIEF_IDLE, BRIEF_URL, briefNext, ciCount, failKind, incomingView, normalizeBoard, openAt, ROLLUP_URL, stageSegments, STAGES, type Board, type BoardWorker, type Drawer, type Joined, type Rollup, type RollupCard, type RollupCompared, type Section, type Stage } from "./board-model";
+import { applyKey, BOARD_URL, BRIEF_IDLE, BRIEF_URL, briefNext, ciCount, failKind, incomingQueueView, normalizeBoard, openAt, ROLLUP_URL, stageSegments, STAGES, type Board, type BoardQueue,type BoardWorker, type Drawer, type Joined, type Rollup, type RollupCard, type RollupCompared, type Section, type Stage } from "./board-model";
 import { runHash } from "./fleet-model";
 
 const POLL_MS = 5_000;
@@ -84,15 +84,16 @@ export function SectionsStrip({ sections }: { sections: Section[] }) {
   </details>;
 }
 
-export function IncomingQueue({ queue }: { queue: unknown }) {
-  const v = incomingView(queue);
-  if (!v) return null;
-  return <section className="bd-incoming" aria-label="Incoming queue">
-    <h3>{v.heading}</h3>
-    {v.notice && <p className="quiet" role="status">{v.notice}</p>}
-    {v.rows.length > 0 && <ol className="bd-incoming-rows" style={{ listStyle: "none", padding: 0 }}>{v.rows.map((r, i) => <li key={i}>{r}</li>)}</ol>}
-    {v.more && <p className="quiet">{v.more}</p>}
-  </section>;
+export function IncomingQueue({ queue, boardError = null }: { queue?: BoardQueue; boardError?: string | null }) {
+  const view = incomingQueueView(queue, boardError);
+  if (!view) return null;
+  return <details className="bd-incoming" open aria-label="Incoming, in queue order">
+    <summary>{view.heading}</summary>
+    {view.kind !== "ok" && <p className="bd-nod" role="status">{view.message}</p>}
+    {view.kind === "ok" && view.rows.length === 0 && view.emptyNote && <p className="quiet">{view.emptyNote}</p>}
+    {view.kind === "ok" && view.rows.length > 0 && <ol className="bd-incoming-list">{view.rows.map((r) => <li key={r.key} className="bd-incoming-row">{r.line}</li>)}</ol>}
+    {view.kind === "ok" && view.moreLine && <p className="bd-incoming-more quiet">{view.moreLine}</p>}
+  </details>;
 }
 
 export const StateChip =({ board, state }: { board: Board; state: string }) => <Swatch board={board} group="state" k={state} />;

@@ -2,7 +2,7 @@
 // reducer, the deep-link fragment, and the stage segments the drill-in strip draws.
 import { test, expect } from "bun:test";
 import { join } from "node:path";
-import { applyKey, briefNext, BRIEF_IDLE, ciCount, failKind, incomingView, joinBoard, needsShown, normalizeBoard, openAt, parseView, STAGES, stageSegments, viewHash, type Board, type BoardWorker, type Drawer } from "../agui-web/src/board-model";
+import { applyKey, briefNext, BRIEF_IDLE, ciCount, failKind, incomingQueueView, joinBoard, needsShown, normalizeBoard, openAt, parseView, STAGES, stageSegments, viewHash, type Board, type BoardWorker, type Drawer } from "../agui-web/src/board-model";
 import type { Row } from "../agui-web/src/fleet-model";
 const KP = "HIMMEL";
 const PFX_H = "HIMMEL";
@@ -160,48 +160,118 @@ test("briefNext: a new request clears the previous text and error", () => {
   expect(briefNext(withErr, { kind: "start" })).toEqual(BRIEF_IDLE);
 });
 
-const inc = (n: number, key: string, priority: string, title: string) => ({ n, key, priority, title });
-const queue = (o: Record<string, unknown> = {}) => ({ version: "v1.2", total: 3, doc: "chief-doc", pline: "", state: "ok", reason: "", incoming_total: 3, incoming: [], ...o });
+const INCOMPLETE = { version: "", total: 0, doc: "", pline: "", state: "unavailable", reason: "incomplete", incoming_total: 0, incoming: [] };
+const NON_MONOTONIC_QUEUE = {
+  version: "v9", total: 12, doc: "chief-alpha", pline: "59e73a8a", state: "ok", reason: "", incoming_total: 4,
+  incoming: [
+    { n: 7, key: "ACME-300", priority: "Low", title: "z first <alpha> & <b>literal</b>" },
+    { n: 2, key: "ACME-101", priority: "Highest", title: "a second" },
+    { n: 9, key: "ACME-205", priority: "", title: "m third" },
+    { n: 4, key: "ACME-150", priority: "High", title: "b fourth" },
+  ],
+};
+const UNAVAILABLE = { version: "", total: 0, doc: "", pline: "", state: "unavailable", reason: "snapshot-stale", incoming_total: 0, incoming: [] };
+const UNKNOWN = { version: "v9", total: 12, doc: "chief-alpha", pline: "59e73a8a", state: "unknown", reason: "", incoming_total: 0, incoming: [] };
+const EMPTY_OK = { version: "v9", total: 5, doc: "chief-alpha", pline: "", state: "ok", reason: "", incoming_total: 0, incoming: [] };
+const items = (count: number, first = 1) => Array.from({ length: count }, (_, i) => ({ n: first + i, key: `A-${first + i}`, priority: "High", title: "t" }));
+const model = (queue: unknown) => normalizeBoard({ workers: [], needs_you: [], trends: {}, queue }).queue;
+const view = (queue: unknown, err: string | null = null) => incomingQueueView(model(queue), err);
 
-test("incomingView: rows follow queue.incoming order, never the key order", () => {
-  const v = incomingView(queue({ incoming: [inc(1, "ACME-9", "High", "nine"), inc(2, "ACME-2", "Low", "two"), inc(3, "ACME-5", "Medium", "five")] }));
-  expect(v!.rows).toEqual(["#1 of 3 · ACME-9 · High · nine", "#2 of 3 · ACME-2 · Low · two", "#3 of 3 · ACME-5 · Medium · five"]);
-  expect(v!.heading).toBe("Incoming, in queue order — v1.2 (3) · order of chief-doc");
+test("queue: non-monotonic order, the full-queue denominator and inert literal text survive intact", () => {
+  expect(model(NON_MONOTONIC_QUEUE)!.incoming.map((r) => [r.n, r.key])).toEqual([[7, "ACME-300"], [2, "ACME-101"], [9, "ACME-205"], [4, "ACME-150"]]);
+  const v = view(NON_MONOTONIC_QUEUE)!;
+  expect(v.kind).toBe("ok");
+  expect(v.rows.map((r) => r.line)).toEqual([
+    "#7 of 12 · ACME-300 · Low · z first <alpha> & <b>literal</b>",
+    "#2 of 12 · ACME-101 · Highest · a second",
+    "#9 of 12 · ACME-205 · no priority · m third",
+    "#4 of 12 · ACME-150 · High · b fourth",
+  ]);
+  expect(v.heading).toBe("Incoming, in queue order — v9, 12 numbered (Epics and Sub-tasks unnumbered), order of chief-alpha");
 });
 
-test("incomingView: an empty or missing priority reads `no priority`, never blank", () => {
-  const v = incomingView(queue({ incoming_total: 3, incoming: [inc(1, "A-1", "", "t"), { n: 2, key: "A-2", title: "u" }, inc(3, "A-3", "  ", "w")] }));
-  expect(v!.rows).toEqual(["#1 of 3 · A-1 · no priority · t", "#2 of 3 · A-2 · no priority · u", "#3 of 3 · A-3 · no priority · w"]);
+test("queue: priority is kept verbatim in the model and only the view falls back to `no priority`", () => {
+  for (const [priority, stored, shown] of [["High", "High", "High"], ["", "", "no priority"], ["   ", "   ", "no priority"], ["no priority", "no priority", "no priority"], [undefined, "", "no priority"], [null, "", "no priority"]] as const) {
+    const q = { ...NON_MONOTONIC_QUEUE, total: 1, incoming_total: 1, incoming: [{ n: 1, key: "A-1", priority, title: "t" }] };
+    expect(model(q)!.incoming[0].priority).toBe(stored);
+    expect((view(q) as any).rows[0].displayPriority).toBe(shown);
+  }
+  for (const priority of [42, {}, [], true]) {
+    expect(model({ ...NON_MONOTONIC_QUEUE, total: 1, incoming_total: 1, incoming: [{ n: 1, key: "A-1", priority, title: "t" }] })).toEqual(INCOMPLETE);
+  }
 });
 
-test("incomingView: row denominator is the full queue total; heading and +N use incoming_total", () => {
-  const rows = Array.from({ length: 60 }, (_, i) => inc(i + 10, `A-${i}`, "High", "t"));
-  const v = incomingView(queue({ total: 70, incoming_total: 60, incoming: rows }));
-  expect(v!.rows[0]).toBe("#10 of 70 · A-0 · High · t");
-  expect(v!.heading).toContain("(60)");
-  expect(v!.more).toBe("+10 more incoming");
-  expect(incomingView(queue({ total: 10, incoming_total: 2, incoming: [inc(10, "A-1", "High", "t")] }))!.rows).toEqual(["#10 of 10 · A-1 · High · t"]);
+test("queue: an absent queue stays absent, a malformed one fails closed, and the raw queue never leaks", () => {
+  expect("queue" in normalizeBoard({ workers: [], needs_you: [], trends: {} })).toBe(false);
+  expect(incomingQueueView(undefined, null)).toBeNull();
+  for (const bad of [null, "bad", 123, [], { state: "bogus" }]) expect(model(bad)).toEqual(INCOMPLETE);
+  expect(normalizeBoard({ workers: [], needs_you: [], trends: {}, queue: { state: "bogus", leak: 1 } }).queue).toEqual(INCOMPLETE);
 });
 
-test("incomingView: unknown owners show a notice and no rows; unavailable names its reason", () => {
-  expect(incomingView(queue({ state: "unknown", incoming: [inc(1, "A-1", "High", "t")] }))).toMatchObject({ notice: "incoming unknown: a worker or open-PR read failed", rows: [] });
-  expect(incomingView(queue({ state: "unavailable", reason: "tick", incoming: [] }))).toMatchObject({ notice: "queue unavailable — tick", rows: [] });
+test("queue: a genuine empty queue is told apart from invalid counts and arrays", () => {
+  for (const q of [EMPTY_OK, { ...EMPTY_OK, total: 0 }]) {
+    expect(view(q)).toMatchObject({ kind: "ok", rows: [], emptyNote: "No incoming tickets in queue.", moreLine: null });
+  }
+  const ok = (o: Record<string, unknown>) => ({ ...NON_MONOTONIC_QUEUE, ...o });
+  const invalid = [
+    ok({ total: undefined }), ok({ incoming_total: undefined }), ok({ incoming_total: "4" }), ok({ incoming_total: null }), ok({ incoming_total: NaN }),
+    ok({ incoming_total: Infinity }), ok({ incoming_total: 1.5 }), ok({ incoming_total: -1 }), ok({ total: 3 }), ok({ incoming: undefined }),
+    ok({ incoming: null }), ok({ incoming: {} }), ok({ incoming: "x" }), ok({ incoming_total: 4, incoming: NON_MONOTONIC_QUEUE.incoming.slice(0, 2) }),
+    ok({ total: 10, incoming_total: 2, incoming: items(3) }), ok({ total: 70, incoming_total: 55, incoming: items(56) }),
+    ok({ total: 70, incoming_total: 60, incoming: items(3) }),
+  ];
+  for (const q of invalid) expect(model(q)).toEqual(INCOMPLETE);
 });
 
-test("incomingView: at most 50 rows, then `+N more incoming`; no queue draws nothing", () => {
-  const rows = Array.from({ length: 60 }, (_, i) => inc(i + 1, `A-${i + 1}`, "High", "t"));
-  const v = incomingView(queue({ incoming_total: 60, incoming: rows }));
-  expect(v!.rows).toHaveLength(50);
-  expect(v!.more).toBe("+10 more incoming");
-  expect(incomingView(queue({ incoming_total: 60, incoming: rows.slice(0, 50) }))!.more).toBe("+10 more incoming");
-  expect(incomingView(queue({ incoming_total: 0, incoming: [] }))).toMatchObject({ rows: [], more: null, notice: null });
-  expect(incomingView(undefined)).toBeNull();
-  expect(incomingView("junk")).toBeNull();
+test("queue: every bad item rejects the whole queue, and each valid counterpart passes", () => {
+  const one = (item: unknown) => ({ ...NON_MONOTONIC_QUEUE, total: 3, incoming_total: 1, incoming: [item] });
+  expect(model(one({ n: 3, key: "A-1", priority: "High", title: "t" }))!.state).toBe("ok");
+  for (const item of [null, 5, "x", { n: undefined, key: "A-1", title: "t" }, { n: "1", key: "A-1", title: "t" }, { n: 1.5, key: "A-1", title: "t" }, { n: 0, key: "A-1", title: "t" },
+    { n: -1, key: "A-1", title: "t" }, { n: 4, key: "A-1", title: "t" }, { n: 1, title: "t" }, { n: 1, key: "  ", title: "t" }, { n: 1, key: 7, title: "t" },
+    { n: 1, key: "A-1" }, { n: 1, key: "A-1", title: null }, { n: 1, key: "A-1", title: 42 }, { n: 1, key: "A-1", title: {} }]) {
+    expect(model(one(item)), JSON.stringify(item)).toEqual(INCOMPLETE);
+  }
+  const two = (a: object, b: object) => ({ ...NON_MONOTONIC_QUEUE, total: 5, incoming_total: 2, incoming: [a, b] });
+  expect(model(two({ n: 1, key: "A-1", title: "t" }, { n: 2, key: "A-2", title: "t" }))!.state).toBe("ok");
+  expect(model(two({ n: 1, key: "A-1", title: "t" }, { n: 1, key: "A-2", title: "t" }))).toEqual(INCOMPLETE);
+  expect(model(two({ n: 1, key: "A-1", title: "t" }, { n: 2, key: "A-1", title: "t" }))).toEqual(INCOMPLETE);
 });
 
-test("normalizeBoard: queue passes through unchanged, in file order", () => {
-  const q = queue({ incoming: [inc(2, "Z-2", "High", "b"), inc(1, "A-1", "Low", "a")], incoming_total: 2 });
-  expect(normalizeBoard({ workers: [], needs_you: [], trends: {}, queue: q }).queue).toEqual(q as any);
+test("queue: each state accepts only its canonical metadata and reason", () => {
+  expect(view(UNKNOWN)).toMatchObject({ kind: "unknown", message: "incoming unknown: a worker or open-PR read failed", rows: [] });
+  expect(view(UNAVAILABLE)).toMatchObject({ kind: "unavailable", message: "queue unavailable — snapshot-stale", rows: [], heading: "Incoming, in queue order" });
+  for (const bad of [{ reason: "err" }, { reason: undefined }, { reason: null }, { reason: 42 }, { version: 1 }, { doc: null }, { pline: 0 }]) {
+    expect(model({ ...NON_MONOTONIC_QUEUE, ...bad }), JSON.stringify(bad)).toEqual(INCOMPLETE);
+  }
+  for (const bad of [{ reason: "x" }, { reason: undefined }, { reason: null }, { reason: 42 }, { reason: {} }, { incoming: undefined }, { incoming: null }, { incoming: {} }, { incoming: "x" },
+    { incoming: items(1) }, { incoming_total: 1 }, { total: undefined }, { total: -1 }, { total: 1.5 }, { version: 7 }, { doc: null }]) {
+    expect(model({ ...UNKNOWN, ...bad }), JSON.stringify(bad)).toEqual(INCOMPLETE);
+  }
+  for (const bad of [{ reason: undefined }, { reason: null }, { reason: 42 }, { reason: {} }, { reason: "  " }, { version: undefined }, { doc: undefined }, { pline: undefined }, { total: undefined },
+    { version: null }, { version: 123 }, { doc: null }, { pline: 0 }, { total: "0" }, { total: null }, { version: "v1" }, { doc: "d" }, { pline: "p" }, { total: 1 }, { incoming_total: 1 },
+    { incoming: undefined }, { incoming: null }, { incoming: {} }, { incoming: items(1) }]) {
+    expect(model({ ...UNAVAILABLE, ...bad }), JSON.stringify(bad)).toEqual(INCOMPLETE);
+  }
+  expect(view(INCOMPLETE)).toMatchObject({ kind: "unavailable", message: "queue unavailable — incomplete", rows: [] });
+});
+
+test("queue: a wire-capped 50 and an oversized 60 both show 50 rows and `+10 more incoming`, with the queue total as the row denominator", () => {
+  for (const n of [50, 60]) {
+    const q = { version: "v1", total: 70, doc: "d", pline: "", state: "ok", reason: "", incoming_total: 60, incoming: items(n) };
+    expect(model(q)!.incoming).toHaveLength(n);
+    const v = view(q) as any;
+    expect(v.rows).toHaveLength(50);
+    expect(v.rows[0].line).toBe("#1 of 70 · A-1 · High · t");
+    expect(v.more).toBe(10);
+    expect(v.moreLine).toBe("+10 more incoming: the full order is on the tracker page");
+  }
+});
+
+test("queue: a failed poll hides stale rows with the error and the rows return once it clears", () => {
+  expect(view(NON_MONOTONIC_QUEUE, "the board answered 503")).toMatchObject({ kind: "unavailable", message: "queue unavailable — the board answered 503", rows: [], heading: "Incoming, in queue order" });
+  expect(incomingQueueView(undefined, "no handover doc for c")).toMatchObject({ kind: "unavailable", rows: [] });
+  expect(view(NON_MONOTONIC_QUEUE, null)).toMatchObject({ kind: "ok" });
+  expect((view(NON_MONOTONIC_QUEUE, null) as any).rows).toHaveLength(4);
 });
 
 test("IncomingQueue: rendered markup escapes title, priority, reason and doc; no HTML sink", () => {
@@ -209,17 +279,19 @@ test("IncomingQueue: rendered markup escapes title, priority, reason and doc; no
     import { createElement } from "react";
     import { renderToStaticMarkup } from "react-dom/server";
     import { IncomingQueue } from "./src/Board";
-    const q = (o) => ({ version: "v1", total: 1, doc: "<i>d</i>", pline: "", state: "ok", reason: "", incoming_total: 1, incoming: [], ...o });
-    const h = (queue) => renderToStaticMarkup(createElement(IncomingQueue, { queue }));
+    import { normalizeBoard } from "./src/board-model";
+    const q = (o) => normalizeBoard({ workers: [], needs_you: [], trends: {}, queue: { version: "v1", total: 1, doc: "<i>d</i>", pline: "", state: "ok", reason: "", incoming_total: 1, incoming: [], ...o } }).queue;
+    const h = (queue, boardError) => renderToStaticMarkup(createElement(IncomingQueue, { queue, boardError }));
     console.log(JSON.stringify([
       h(q({ incoming: [{ n: 1, key: "A-1", priority: "<b>P</b>", title: "<img src=x onerror=1>" }] })),
-      h(q({ state: "unavailable", reason: "<script>x</script>" })),
-      h(q({ state: "unknown" })),
+      h(q({ version: "", total: 0, doc: "", state: "unavailable", reason: "<script>x</script>", incoming_total: 0 })),
+      h(q({ state: "unknown", incoming_total: 0 })),
       h(undefined),
+      h(undefined, "<u>down</u>"),
     ]));
   `], { cwd: join(import.meta.dir, "../agui-web") });
   expect(r.exitCode, r.stderr.toString()).toBe(0);
-  const [rows, unavail, unknown, none] = JSON.parse(r.stdout.toString());
+  const [rows, unavail, unknown, none, failed] = JSON.parse(r.stdout.toString());
   expect(rows).not.toContain("<img");
   expect(rows).not.toContain("<b>P");
   expect(rows).not.toContain("<i>d");
@@ -229,4 +301,5 @@ test("IncomingQueue: rendered markup escapes title, priority, reason and doc; no
   expect(unavail).toContain("queue unavailable — &lt;script&gt;x&lt;/script&gt;");
   expect(unknown).toContain("incoming unknown: a worker or open-PR read failed");
   expect(none).toBe("");
+  expect(failed).toContain("queue unavailable — &lt;u&gt;down&lt;/u&gt;");
 });

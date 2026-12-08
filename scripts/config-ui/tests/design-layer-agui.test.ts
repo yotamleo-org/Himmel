@@ -84,3 +84,27 @@ test("the Chief notes strip draws a body as a text child only: no HTML sink, no 
   const board = normalizeBoard({ workers: [], needs_you: [], trends: {}, sections: [{ id: "a", title: "<b>t</b>", body, tone: "warn" }] });
   expect(board.sections[0]).toMatchObject({ title: "<b>t</b>", body });
 });
+
+test("the Incoming queue draws every string as a text child, keeps queue order and styles itself with shared tokens only", () => {
+  const src = readFileSync(join(SRC, "Board.tsx"), "utf8");
+  const widget = src.slice(src.indexOf("export function IncomingQueue"), src.indexOf("export const StateChip"));
+  expect(widget).toContain("incomingQueueView(queue, boardError)");
+  expect(widget).toContain("{r.line}</li>");
+  expect(widget).toContain("{view.message}</p>");
+  expect(widget).toContain('role="status"');
+  expect(widget).not.toMatch(/dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML|\.sort\(|<input|<button|<a |<form/);
+  for (const selector of [".bd-incoming", ".bd-incoming>summary", ".bd-incoming-list", ".bd-incoming-row", ".bd-incoming-more"]) {
+    const body = rule(selector);
+    expect(body, selector).not.toBe("");
+    expect(body, selector).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgb\(/);
+  }
+});
+
+test("the Fleet page mounts the Incoming queue after the Finished section, on the Fleet tab, and on a failed poll too", () => {
+  const src = readFileSync(join(SRC, "Fleet.tsx"), "utf8");
+  expect(src).toMatch(/import \{[^}]*\bIncomingQueue\b[^}]*\} from "\.\/Board"/);
+  const at = src.indexOf("<IncomingQueue");
+  expect(at).toBeGreaterThan(src.indexOf('<Section id="finished"'));
+  expect(at).toBeLessThan(src.indexOf("</>}", at));
+  expect(src.slice(src.lastIndexOf("{", at), at + 80)).toContain("(board?.queue || boardError) && <IncomingQueue queue={board?.queue} boardError={boardError} />");
+});

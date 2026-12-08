@@ -210,7 +210,6 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
           {s.running.map((g) => <ConsoleGroup key={g.console?.name ?? "-"} group={g} all={all} hops={s.hops} token={token} now={now}
             counts={g.console ? chiefCounts(all, g.console.name, fleet.processOrphans ?? []) : null} selected={selected} />)}
         </Section>}
-        {board && <IncomingQueue queue={board.queue} />}
         {fleet && !unavailable && s.cadences.length > 0 && <Section id="cadences" title="Cadences" count={s.cadences.length} initial={true} className="fleet-cadences">
           <ul className="fleet-rows fleet-tree" aria-label="Cadence sessions">
             {s.cadences.map((r) => <FleetNode key={r.name} node={{ row: r, kids: [] }} live={all} hops={s.hops} token={token} now={now} />)}
@@ -219,6 +218,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
         {s.finished.length > 0 && <Section id="finished" title="Finished" count={counts.finished} initial={false} force={filters.finished} className="fleet-closed">
           <Finished entries={s.finished} token={token} now={now} />
         </Section>}
+        {(board?.queue || boardError) && <IncomingQueue queue={board?.queue} boardError={boardError} />}
         </>}
       </main>
       {board && <DrawerView token={token} board={board} joined={joined} drawer={drawer} panel={panel} now={now} set={setDrawer} setPanel={setPanel} close={closeDrawer} />}
