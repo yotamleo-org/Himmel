@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: without this suite the weekly eval could file tuning tickets with unredacted secrets, against the wrong project, or touch a guard.
 # shellcheck disable=SC2016
 set -u
 
