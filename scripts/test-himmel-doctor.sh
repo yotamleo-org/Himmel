@@ -2791,6 +2791,17 @@ for c127_rc in 2 5 127; do
     out="$(C127_RC=$c127_rc c127_run)"
     if grepq "$out" -F 'FAIL C127-pin-check' && grepq "$out" -F "exited $c127_rc"; then pass "C127 rc $c127_rc -> FAIL"; else fail "C127 rc $c127_rc -> $(printf '%s' "$out" | head -4)"; fi
 done
+mkdir -p "$t/rel/R2"; printf '{"name":"R2"}\n' > "$t/rel/R2/release.json"
+out="$(c127_run)"
+if grepq "$out" -F 'OK   C127-pin-check' && grepq "$out" -F 'not checked, SKIP: R2 (no release key)'; then pass "C127 one release checked, one without a key -> OK that names the unchecked release"; else fail "C127 partial skip -> $(printf '%s' "$out" | head -4)"; fi
+: > "$t/keys/R2.key"
+cat > "$t/probe2" <<'PROBE'
+#!/usr/bin/env bash
+case "$1" in R1) exit 1 ;; *) exit 2 ;; esac
+PROBE
+out="$(HIMMEL_DOCTOR_PIN_CHECK_PROBE="$t/probe2" HIMMEL_RELEASE_STATE_DIR="$t/rel" HIMMEL_RELEASE_KEY_DIR="$t/keys" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C127 --no-color 2>&1)"
+if grepq "$out" -F 'FAIL C127-pin-check' && grepq "$out" -F 'R2 pin-check exited 2' && ! grepq "$out" -F ': ; '; then pass "C127 a WARN release and a FAIL release -> FAIL without a stray separator"; else fail "C127 mixed -> $(printf '%s' "$out" | head -4)"; fi
+rm -f "$t/keys/R2.key" "$t/rel/R2/release.json"
 out="$(C127_SLEEP=30 C127_DEADLINE=1 c127_run)"
 if grepq "$out" -F 'FAIL C127-pin-check' && grepq "$out" -F '1s deadline'; then pass "C127 a pin-check past its deadline -> FAIL, bounded"; else fail "C127 deadline -> $(printf '%s' "$out" | head -4)"; fi
 rm -rf "$t"

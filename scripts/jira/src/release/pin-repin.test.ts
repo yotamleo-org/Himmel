@@ -322,6 +322,22 @@ describe('recorded renumbers (read-only, no file renames)', () => {
     expect(r.lines.some((l) => l.startsWith('PIN RENUMBER 7 conflicting targets'))).toBe(true);
   });
 
+  it('fails the number check when a renumbered.jsonl record names a target that is not on disk', () => {
+    writeFileSync(join(decisionsDir(), 'renumbered.jsonl'), `${JSON.stringify({ from: 7, file: 'verbatim-decision-7-go.txt', sha256: sha(ORIGINAL), to: 70, date: '2026-11-28' })}\n`);
+    const r = pinCheck(ctx);
+    expect(r.ok).toBe(false);
+    expect(r.lines.find((l) => l.startsWith('PIN NUMBER 7'))).toMatch(/resolves=none \(renumbered to verbatim-decision-70-\*, which is missing/);
+  });
+
+  it('fails the number check when the renumber target shares its number with another file', () => {
+    writeFileSync(target(), 'x');
+    writeFileSync(join(decisionsDir(), 'verbatim-decision-70-intruder.txt'), 'y');
+    rulings(moved);
+    const r = pinCheck(ctx);
+    expect(r.ok).toBe(false);
+    expect(r.lines.find((l) => l.startsWith('PIN NUMBER 7'))).toMatch(/shares number 70 with verbatim-decision-70-intruder\.txt/);
+  });
+
   it('fails the number check when the renumber target is not on disk', () => {
     rulings(moved);
     const r = pinCheck(ctx);

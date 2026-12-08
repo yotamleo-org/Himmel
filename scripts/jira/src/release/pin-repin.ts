@@ -42,7 +42,7 @@ function loadRenumbers(ctx: Ctx): { list: Renumber[]; conflicts: string[] } {
   for (const r of jsonlRows(join(dir, 'renumbered.jsonl'))) {
     if (typeof r.from !== 'number' || typeof r.to !== 'number' || typeof r.file !== 'string' || typeof r.sha256 !== 'string') continue;
     const targets = names.filter((n) => n.startsWith(`verbatim-decision-${r.to}-`));
-    if (targets.length === 1) add({ from: r.from, to: r.to, path: `specs/decisions/${targets[0]}`, file: r.file, sha256: r.sha256 });
+    add({ from: r.from, to: r.to, path: `specs/decisions/${targets.length === 1 ? targets[0] : `verbatim-decision-${r.to}-*`}`, file: r.file, sha256: r.sha256 });
   }
   for (const r of jsonlRows(join(dir, 'rulings-in-force.jsonl'))) {
     const m = typeof r.line === 'string' ? RENUMBERED.exec(r.line) : null;
@@ -184,15 +184,16 @@ export function pinCheck(ctx: Ctx): PinReport {
     const names = existsSync(decisions) ? readdirSync(decisions) : [];
     for (const [n, pins] of [...pinnedFiles].sort((a, b) => Number(a[0]) - Number(b[0]))) {
       const pinned = new Set(pins.map((p) => p.file));
-      const moved = [...new Set(renumbersOf(renumbers.list, n, pins).map((r) => r.path))];
+      const hits = renumbersOf(renumbers.list, n, pins);
       const files = names.filter((x) => x.startsWith(`verbatim-decision-${n}-`));
-      if (moved.length === 1) {
-        const target = basename(moved[0]);
-        if (names.includes(target)) {
+      if (new Set(hits.map((r) => r.path)).size === 1) {
+        const target = basename(hits[0].path);
+        const holders = names.filter((x) => x.startsWith(`verbatim-decision-${hits[0].to}-`));
+        if (holders.length === 1 && holders[0] === target) {
           lines.push(`PIN NUMBER ${n} resolves=${target} (renumbered from ${n})`);
         } else {
           ok = false;
-          lines.push(`PIN NUMBER ${n} resolves=none (renumbered to ${target}, which is missing)`);
+          lines.push(`PIN NUMBER ${n} resolves=none (renumbered to ${target}, which is missing or shares number ${hits[0].to} with ${holders.filter((x) => x !== target).join(', ') || 'no other file'})`);
         }
       } else if (files.length === 1 && pinned.has(files[0])) {
         lines.push(`PIN NUMBER ${n} resolves=${files[0]}`);

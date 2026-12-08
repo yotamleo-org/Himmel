@@ -2838,7 +2838,7 @@ check_c84_release_queue() {
 }
 
 check_c127_pin_check() {
-    local roots="" root hroot f rel keydir pk cli node_bin out rc ran=0 skip="" warn="" bad="" sep="" first
+    local roots="" root hroot f rel keydir pk cli node_bin out rc ran=0 skip="" warn="" bad="" first
     if [ -n "${HIMMEL_RELEASE_STATE_DIR:-}" ]; then
         roots="$HIMMEL_RELEASE_STATE_DIR"
     else
@@ -2870,10 +2870,10 @@ check_c127_pin_check() {
             first="$(printf '%s\n' "$out" | grep -v ' ok ' | head -n 2 | tr '\n' ' ')"
             case "$rc" in
                 0) ;;
-                1) warn="$warn$sep$rel has unresolved pins (${first% })"; sep="; " ;;
-                3) warn="$warn$sep$rel ledger is unreadable (${first% })"; sep="; " ;;
-                124) bad="$bad$sep$rel pin-check hit its ${HIMMEL_DOCTOR_PIN_CHECK_DEADLINE:-20}s deadline"; sep="; " ;;
-                *) bad="$bad$sep$rel pin-check exited $rc (${first% })"; sep="; " ;;
+                1) warn="$warn${warn:+; }$rel has unresolved pins (${first% })" ;;
+                3) warn="$warn${warn:+; }$rel ledger is unreadable (${first% })" ;;
+                124) bad="$bad${bad:+; }$rel pin-check hit its ${HIMMEL_DOCTOR_PIN_CHECK_DEADLINE:-20}s deadline" ;;
+                *) bad="$bad${bad:+; }$rel pin-check exited $rc (${first% })" ;;
             esac
         done
     done <<< "$roots"
@@ -2882,7 +2882,7 @@ check_c127_pin_check() {
     elif [ -n "$warn" ]; then
         emit WARN C127-pin-check "$warn" "node scripts/jira/dist/index.js release operator pin-check <release>   # then repin the drifted rows (release operator repin)"
     elif [ "$ran" -gt 0 ]; then
-        emit OK C127-pin-check "every signed decision pin resolves to the bytes it was signed on"
+        emit OK C127-pin-check "every checked signed decision pin resolves to the bytes it was signed on${skip:+ (not checked, SKIP: $skip)}"
     else
         emit INFO C127-pin-check "SKIP: pin-check was not run for ${skip:-any release (none declared, so no release key)}"
     fi
