@@ -108,6 +108,19 @@
       "grandfathered": true
     },
     {
+      "id": "agent-faults",
+      "default_path": "~/.himmel/state/agent-faults.jsonl",
+      "override_env": "HIMMEL_AGENT_FAULTS_FILE",
+      "writer": "scripts/handover/chief-kit/report-fault.sh",
+      "readers": ["scripts/handover/chief-kit/report-fault.sh"],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false
+    },
+    {
       "id": "guard-refusals",
       "default_path": "~/.himmel/state/guard-refusals.jsonl",
       "override_env": "HIMMEL_GUARD_REFUSALS_LOG",

@@ -71,6 +71,7 @@ fi
 
 umask 077
 mkdir -p "$(dirname "$FILE")" || die "cannot create $(dirname "$FILE")"
-printf '{"ts":%s,"lane":"%s","model":"%s","session":"%s","ticket":"%s","kind":"%s","surface":"%s","summary":"%s"}\n' \
-    "$epoch" "$lane" "$model" "$session" "$ticket" "$kind" "$surface" "$summary" >> "$FILE" || die "cannot append to $FILE"
+host=$(uname -n | tr -c 'A-Za-z0-9._-' '_')
+printf '{"ts":%s,"v":1,"host":"%s","source":"report-fault","lane":"%s","model":"%s","session":"%s","ticket":"%s","kind":"%s","surface":"%s","summary":"%s"}\n' \
+    "$epoch" "$host" "$lane" "$model" "$session" "$ticket" "$kind" "$surface" "$summary" >> "$FILE" || die "cannot append to $FILE"
 echo "reported $kind $surface"
