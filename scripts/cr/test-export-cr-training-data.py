@@ -1055,7 +1055,8 @@ class TestExportCrTrainingData(unittest.TestCase):
         os.chmod(hook, 0o755)
         gitconfig = os.path.join(self.root, "host-gitconfig")
         with open(gitconfig, "w", encoding="utf-8") as fh:
-            fh.write("[core]\n\thooksPath = " + json.dumps(hooks) + "\n")
+            quoted = '"' + hooks.replace("\\", "\\\\").replace('"', '\\"') + '"'
+            fh.write("[core]\n\thooksPath = " + quoted + "\n")
         with open(os.path.join(self.repo, "isolation.txt"), "w", encoding="utf-8") as fh:
             fh.write("x\n")
         with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": gitconfig, "GIT_CONFIG_NOSYSTEM": "1"}):
