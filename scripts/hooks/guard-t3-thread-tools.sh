@@ -161,15 +161,23 @@ A schedule meant to run unbound passes bindToCurrentThread: false." non-fresh-bo
 fi
 t3_tool="${tool#"$p"}"
 agy_role=""
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+lib_ok=0
+# shellcheck source=scripts/hooks/t3-maintainer-lib.sh
+# shellcheck disable=SC1091
+if { [ -r "$here/t3-maintainer-lib.sh" ] && . "$here/t3-maintainer-lib.sh"; } 2>/dev/null && declare -F t3m_instance_ok >/dev/null 2>&1; then lib_ok=1; fi
+
+load_go_gate() {
+    unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+    # shellcheck source=scripts/lib/go-gate.sh
+    # shellcheck disable=SC1091
+    if ! { [ -r "$here/../lib/go-gate.sh" ] && . "$here/../lib/go-gate.sh"; } 2>/dev/null || ! declare -F agy_lane_role >/dev/null 2>&1; then
+        refuse "$tool" "scripts/lib/go-gate.sh cannot be loaded, so whether this caller is the Antigravity chief cannot be told; a call that could inherit the chief's instance is refused from every caller." chief-go-gate-missing
+    fi
+}
 case "$t3_tool" in
     t3_thread_launch | create_threads | delegate_task | schedule_task)
-        unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
-        here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-        # shellcheck source=scripts/lib/go-gate.sh
-        # shellcheck disable=SC1091
-        if ! { [ -r "$here/../lib/go-gate.sh" ] && . "$here/../lib/go-gate.sh"; } 2>/dev/null || ! declare -F agy_lane_role >/dev/null 2>&1; then
-            refuse "$tool" "scripts/lib/go-gate.sh cannot be loaded, so whether this caller is the Antigravity chief cannot be told; a call that could inherit the chief's instance is refused from every caller." chief-go-gate-missing
-        fi
+        load_go_gate
         # shellcheck disable=SC2218  # defined by the go-gate.sh sourced above
         agy_role=$(agy_lane_role)
         ;;
@@ -221,6 +229,193 @@ driver_only=$(jq -r --arg t "$t3_tool" --arg role "$agy_role" --argjson models "
     || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed
 if [ -n "$driver_only" ]; then
     refuse "$tool with a model selection that names no instance (rule driver-only)" "name the instance. A target or modelSelection with no instanceId or providerInstanceId can resolve to the first instance that fits the driver or model, which could be antigravity_chief, so it is refused when it names the Antigravity driver or a Gemini model, from an Antigravity caller, and always on t3_thread_configure." driver-only
+fi
+
+MAINT_ID=claudeAgent_maintainer-hooks
+RETASK_MARKER='> RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread'
+chief_maint_ok=0
+maint_route="" maint_checked=0 caller_sid=""
+
+chief_nearest_ok() {
+    local pid="${BASHPID:-$$}" n=0 count=0 st ppid kind
+    [ -d /proc/self ] || { printf 0; return 0; }
+    while :; do
+        n=$((n + 1))
+        [ "$n" -le 64 ] || { printf 0; return 0; }
+        { st=$(<"/proc/$pid/status"); } 2>/dev/null || { printf 0; return 0; }
+        ppid=""
+        case "$st" in
+            *$'\n'PPid:*) ppid="${st#*$'\n'PPid:}"; ppid="${ppid%%$'\n'*}"; ppid="${ppid//[[:space:]]/}" ;;
+        esac
+        case "$ppid" in '' | *[!0-9]*) printf 0; return 0 ;; esac
+        # shellcheck disable=SC2218  # defined by the go-gate.sh load_go_gate sourced
+        kind=$(_go_agy_kind /proc "$pid")
+        case "$kind" in agy | claude) count=$((count + 1)) ;; esac
+        if [ "$pid" = 1 ] || [ "$ppid" = 0 ]; then break; fi
+        pid="$ppid"
+    done
+    if [ "$count" = 1 ]; then printf 1; else printf 0; fi
+}
+
+caller_session() {
+    local inst rc vr
+    [ "$maint_checked" = 0 ] || return 0
+    maint_checked=1
+    if [ -n "${HIMMEL_MAINTAINER_ACTION:-}" ]; then maint_route="env"; return 0; fi
+    caller_sid=$(jq -r '.session_id | strings' <<<"$input" 2>/dev/null) || caller_sid="" # swallow-ok: no session id means not a maintainer session by the DB route
+    t3m_id_wellformed "$caller_sid" || return 0
+    inst=$(t3m_session_instance "$caller_sid"); rc=$?
+    if [ "$rc" = 3 ]; then return 0; fi
+    if [ "$rc" = 0 ]; then
+        t3m_instance_is_maintainer "$inst"; vr=$?
+        case "$vr" in 0) maint_route="session-db"; return 0 ;; 1) return 0 ;; esac
+    fi
+    t3m_any_maintainer; vr=$?
+    [ "$vr" = 1 ] || maint_route="session-db"
+    return 0
+}
+
+chief_gate() {
+    local rc
+    t3m_require_telegram; rc=$?
+    case "$rc" in
+        0) refuse "$tool by the chief (rule maintainer-chief-escalation)" "the operator closed the chief's direct route to claudeAgent_maintainer-hooks (.t3.maintainer_hooks_require_telegram is true). Escalate through the bypass daemon: file kind=t3-maintainer-$1 in the bypass queue after bash scripts/station-ops/bypass-launchd.sh --check --request <f>." maintainer-chief-escalation ;;
+        1) ;;
+        *) refuse "$tool by the chief (rule maintainer-chief-config-unreadable)" "\$HOME/.himmel/config.json cannot be read as one JSON document with an optional boolean .t3.maintainer_hooks_require_telegram, so the chief's direct route is closed. Escalate through the bypass daemon: file kind=t3-maintainer-$1 in the bypass queue after bash scripts/station-ops/bypass-launchd.sh --check --request <f>." maintainer-chief-config-unreadable ;;
+    esac
+    t3m_instance_ok "$MAINT_ID" \
+        || refuse "$tool by the chief (rule maintainer-chief-instance)" "claudeAgent_maintainer-hooks is not present, enabled and verified (its settings files must hash to their resolved names)." maintainer-chief-instance
+}
+
+chief_verified() {
+    local nearest=0
+    caller_session
+    [ -z "$maint_route" ] || return 1
+    declare -F agy_lane_role >/dev/null 2>&1 || load_go_gate
+    [ -n "$agy_role" ] || agy_role=$(agy_lane_role)
+    [ "$agy_role" != chief ] || nearest=$(chief_nearest_ok)
+    t3m_caller_is_chief "$agy_role" "$nearest" "$caller_sid"
+}
+
+thread_exempt=0 inherit_tool=0 self_tool=0 sched_raw=""
+case "$t3_tool" in
+    t3_thread_read | t3_thread_wait | t3_thread_list | t3_thread_search | t3_worktree_status | t3_worktree_list | task_status | list_thread_pull_requests | list_thread_issues | t3_thread_interrupt | task_cancel) thread_exempt=1 ;;
+    t3_thread_launch | delegate_task | create_threads | schedule_task | run_scheduled_task_now | t3_worktree_handoff) inherit_tool=1 ;;
+    t3_queue | t3_pending_request | t3_thread_configure | t3_thread_transfer | t3_thread_update | t3_thread_send_attachments) self_tool=1 ;;
+    t3_thread_organize)
+        if jq -e '.tool_input | type == "object" and ((.action // "") | tostring | ascii_downcase | IN("settle", "archive"))' <<<"$input" >/dev/null 2>&1; then thread_exempt=1; else self_tool=1; fi ;;
+esac
+if [ "$self_tool" = 1 ] && ! jq -e '.tool_input | type == "object" and .threadId == null' <<<"$input" >/dev/null 2>&1; then self_tool=0; fi
+case "$t3_tool" in
+    schedule_task) sched_raw=$(jq -c '.tool_input | objects | .scheduledTaskId | select(. != null and . != "")' <<<"$input" 2>/dev/null) || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed ;; # swallow-ok: a failed walk refuses
+    run_scheduled_task_now) sched_raw=$(jq -c '.tool_input | objects | .taskId // empty' <<<"$input" 2>/dev/null) || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed ;; # swallow-ok: a failed walk refuses
+esac
+thread_ids=""
+if [ "$thread_exempt" = 0 ]; then
+    thread_ids=$(jq -r '
+        def walk_pairs: if type == "object" then to_entries[] | {key, value}, (.value | walk_pairs) elif type == "array" then .[] | walk_pairs else empty end;
+        [.tool_input // {} | walk_pairs][] | select(.key | ascii_downcase | gsub("_"; "") | IN("threadid", "targetthreadid")) | select(.value != null)
+        | (if (.value | type) == "string" then "s\t" else "n\t" end) + (.value | tojson)' <<<"$input" 2>/dev/null) \
+        || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed
+fi
+needs_lib=0
+{ [ "$inherit_tool" = 1 ] || [ "$self_tool" = 1 ] || [ -n "$thread_ids" ] || [ -n "$sched_raw" ]; } && needs_lib=1
+case "$findings" in instance$'\t'* | *$'\n'instance$'\t'* | source$'\t'* | *$'\n'source$'\t'*) needs_lib=1 ;; esac
+if [ "$needs_lib" = 1 ] && [ "$lib_ok" = 0 ]; then
+    refuse "$tool" "scripts/hooks/t3-maintainer-lib.sh cannot be loaded, so whether this call reaches a maintainer instance, thread or schedule cannot be told; it is refused from every caller." t3-maintainer-lib-missing
+fi
+
+if [ "$needs_lib" = 1 ]; then
+    if [ "$inherit_tool" = 1 ] || [ "$self_tool" = 1 ]; then
+        caller_session
+        if [ -n "$maint_route" ]; then
+            inherit_refused=0
+            case "$t3_tool" in
+                t3_thread_launch | delegate_task | create_threads)
+                    jq -e --arg t "$t3_tool" '
+                        def named: type == "object" and ((.instanceId // .providerInstanceId) | type == "string" and length > 0 and (test("^claudeAgent_maintainer-(hooks|billed)(_relay)?$") | not));
+                        .tool_input as $in
+                        | if $t == "t3_thread_launch" then (($in | named) or ($in.modelSelection | named))
+                          elif $t == "delegate_task" then (($in | named) or ($in.target | named))
+                          else ($in.threads | type == "array" and length > 0 and all(.[]; named or (.target | named))) end' <<<"$input" >/dev/null 2>&1 || inherit_refused=1 ;;
+                *) inherit_refused=1 ;;
+            esac
+            if [ "$inherit_refused" = 1 ]; then
+                refuse "$tool from a maintainer session (rule maintainer-inherit ($maint_route))" "a maintainer-hooks session never starts a thread without naming a non-maintainer instance, never schedules, and never acts on its own thread with a T3 tool (a child or continuation would keep the maintainer instance and its hook-integrity bypass). Name a non-maintainer instance, or report over himmel-bus." "maintainer-inherit ($maint_route)"
+            fi
+        fi
+    fi
+
+    if [ "$t3_tool" = t3_thread_launch ] || [ "$t3_tool" = delegate_task ]; then
+        inst_vals=$(printf '%s\n' "$findings" | grep -a "^instance$(printf '\t')" | sort -u)
+        if [ "$inst_vals" = "instance$(printf '\t')\"$MAINT_ID\"" ] && chief_verified; then
+            chief_gate launch
+            shape=$(jq -r --arg t "$t3_tool" --arg marker "$RETASK_MARKER" '
+                .tool_input as $in
+                | (if $t == "t3_thread_launch" then ($in.message) else ($in.task) end) as $prompt
+                | if $t == "t3_thread_launch" and ((($in.workspaceStrategy | objects | .type) // "") != "worktree") then "workspaceStrategy.type must be \"worktree\""
+                  elif $t == "t3_thread_launch" and $in.environmentId != null then "a remote environmentId is not allowed"
+                  elif $t == "delegate_task" and $in.isolation != "worktree" then "isolation must be \"worktree\""
+                  elif $t == "delegate_task" and ((($in.target | objects | .environmentId) // null) != null) then "a remote target.environmentId is not allowed"
+                  elif ($prompt | type) != "string" then "the prompt must be a string"
+                  elif ($prompt | split("\n") | any(test("^> \\*\\*Maintainer:\\*\\* hook-edit — .+")) | not) then "the prompt lacks the \"> **Maintainer:** hook-edit — <reason>\" line"
+                  elif ($prompt | split("\n") | any(. == $marker) | not) then "the prompt lacks the exact RETASK (maintainer) marker line"
+                  else empty end' <<<"$input" 2>/dev/null) \
+                || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed
+            if [ -n "$shape" ]; then
+                refuse "$tool by the chief (rule maintainer-chief-shape)" "a chief launch on claudeAgent_maintainer-hooks needs a new worktree, no remote environment, the Maintainer line and the RETASK marker line: $shape." maintainer-chief-shape
+            fi
+            chief_maint_ok=1
+        fi
+    fi
+
+    if [ -n "$thread_ids" ]; then
+        while IFS=$'\t' read -r tkind tval; do
+            [ -n "$tkind" ] || continue
+            verdict=uncertain tinst=""
+            if [ "$tkind" = s ]; then
+                tid=$(jq -rn --argjson v "$tval" '$v' 2>/dev/null) || tid="" # swallow-ok: an undecodable id stays uncertain
+                if t3m_id_wellformed "$tid" && tinst=$(t3m_thread_instance "$tid"); then
+                    t3m_instance_is_maintainer "$tinst"; vr=$?
+                    case "$vr" in 0) verdict=maintainer ;; 1) verdict=pass ;; esac
+                fi
+            fi
+            case "$verdict" in
+                pass) ;;
+                maintainer)
+                    if [ "$t3_tool" = t3_thread_send ] && [ "$tinst" = "$MAINT_ID" ] && chief_verified; then
+                        chief_gate send
+                    else
+                        refuse "$tool naming a thread on a maintainer instance (rule maintainer-thread)" "a maintainer-hooks thread takes no T3 tool call from an agent: the thread id resolves to a maintainer instance. Its operator types in the T3 UI." maintainer-thread "$tinst"
+                    fi ;;
+                *)
+                    t3m_any_maintainer; vr=$?
+                    if [ "$vr" != 1 ]; then
+                        refuse "$tool naming a thread whose instance cannot be told (rule thread-instance-unknown)" "the thread id is malformed, unknown, has no instance, or T3's settings cannot be read, while a maintainer instance exists. It is refused until the id resolves." thread-instance-unknown
+                    fi ;;
+            esac
+        done <<<"$thread_ids"
+    fi
+
+    if [ -n "$sched_raw" ]; then
+        sverdict=uncertain sinst=""
+        if [ "$(jq -r 'type' <<<"$sched_raw" 2>/dev/null)" = string ]; then # swallow-ok: a non-string id stays uncertain
+            sid_val=$(jq -r '.' <<<"$sched_raw" 2>/dev/null) || sid_val="" # swallow-ok: an undecodable id stays uncertain
+            if t3m_id_wellformed "$sid_val" && sinst=$(t3m_schedule_instance "$sid_val"); then
+                t3m_instance_is_maintainer "$sinst"; vr=$?
+                case "$vr" in 0) sverdict=maintainer ;; 1) sverdict=pass ;; esac
+            fi
+        fi
+        case "$sverdict" in
+            pass) ;;
+            maintainer) refuse "$tool naming a schedule that runs on a maintainer instance (rule maintainer-schedule)" "a schedule bound to, or set to run on, a maintainer-hooks instance is not edited or fired by an agent." maintainer-schedule "$sinst" ;;
+            *)
+                t3m_any_maintainer; vr=$?
+                if [ "$vr" != 1 ]; then
+                    refuse "$tool naming a schedule whose instance cannot be told (rule thread-instance-unknown)" "the schedule id is malformed, unknown, or has no instance, while a maintainer instance exists." thread-instance-unknown
+                fi ;;
+        esac
+    fi
 fi
 
 [ -n "$findings" ] || exit 0
@@ -347,7 +542,9 @@ while IFS= read -r line; do
             case "$val" in
                 'non-string '*) bad_instances="$bad_instances  ${val}: not a string instance id"$'\n'; note_rule non-string-instance; note_id "${val#non-string }"; continue ;;
             esac
-            if jq -en --argjson v "$val" '$v | test("^claudeAgent_maintainer-(hooks|billed)(_relay)?$")' >/dev/null 2>&1; then
+            chief_skip=0
+            [ "$chief_maint_ok" = 1 ] && [ "$line" = "instance$(printf '\t')\"$MAINT_ID\"" ] && chief_skip=1
+            if [ "$chief_skip" = 0 ] && jq -en --argjson v "$val" '$v | test("^claudeAgent_maintainer-(hooks|billed)(_relay)?$")' >/dev/null 2>&1; then
                 bad_instances="$bad_instances  ${val}: is a maintainer-profile instance (its hook bypass rides the profile's settings file)"$'\n'
                 note_rule maintainer-instance; note_id "$val"
                 continue
@@ -363,7 +560,7 @@ while IFS= read -r line; do
                 continue
             fi
             maint=$(jq -r '[.files[].name | ascii_downcase | select(. == "maintainer-hooks" or . == "maintainer-billed")] | first // ""' <<<"$entry")
-            if [ -n "$maint" ]; then
+            if [ "$chief_skip" = 0 ] && [ -n "$maint" ]; then
                 bad_instances="$bad_instances  ${val}: is a maintainer-profile instance (its launchArgs point at the $maint resolved file)"$'\n'
                 note_rule maintainer-instance; note_id "$val"
                 continue

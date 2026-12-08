@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2016 # the row checks hand check() their conditions as single-quoted strings it evals
+# shellcheck disable=SC2016,SC2034,SC2181,SC2030,SC2031,SC1090,SC2088 # rows hand check() single-quoted conditions, read payload variables by indirection, test subshell results with $?, and name ~ in labels
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
@@ -105,6 +105,41 @@ write_t3_settings() {
 EOF
 }
 write_t3_settings
+
+unset HIMMEL_MAINTAINER_ACTION HIMMEL_CONSOLE HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_SIGNER CHIEF_CTL_ROLE_OK T3_THREAD_TOOLS_OK T3M_DB HIMMEL_HOOK_INTEGRITY_BYPASS_OK CP_STATE_DIR HIMMEL_CP_TOKEN_FILE
+DB="$T3CODE_HOME/userdata/statev2.sqlite"
+cat > "$TMP/mkdb.py" <<'EOF'
+import json, sqlite3, sys
+db = sys.argv[1]
+clean = len(sys.argv) > 2
+con = sqlite3.connect(db)
+con.executescript("""
+CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, provider_instance_id TEXT, payload_json TEXT, active_provider_thread_id TEXT);
+CREATE TABLE IF NOT EXISTS orchestration_v2_projection_provider_threads (provider_thread_id TEXT, payload_json TEXT);
+CREATE TABLE IF NOT EXISTS scheduled_tasks (task_id TEXT PRIMARY KEY, thread_id TEXT, model_selection_json TEXT);
+""")
+W = "claudeAgent_worker-impl"
+M = "claudeAgent_maintainer-hooks"
+threads = [("thread-1", W), ("t", W), ("t1", W), ("T-worker", W), ("T-own", W), ("T-maint", M),
+           ("T-billed", "claudeAgent_maintainer-billed"), ("T-renamed", "maintainerRenamed"), ("T-null", None),
+           ("T-chief", W), ("T-chief2", W), ("T-deleted", "claudeAgent_deleted"), ("thread:delegated-task:command%3Amcp%3Aabc", W)]
+for tid, inst in threads:
+    if clean and inst and "maintainer" in inst:
+        continue
+    payload = {"branch": "feat/x", "worktreePath": "/wt/x"} if tid == "T-maint" else {"branch": "main", "worktreePath": None}
+    con.execute("INSERT OR REPLACE INTO orchestration_v2_projection_threads VALUES (?,?,?,?)", (tid, inst, json.dumps(payload), "PT_" + tid))
+for sess, tid in [("S-maint", "T-maint"), ("S-worker", "T-worker"), ("S-null", "T-null"), ("S-chief", "T-chief"), ("S-chief2", "T-chief2")]:
+    con.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?)", ("PT_" + tid, json.dumps({"nativeThreadRef": {"nativeId": sess}})))
+con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-bound-maint", "T-maint", None))
+con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-unbound-maint", None, json.dumps({"instanceId": M})))
+con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-bound-worker", "T-worker", None))
+con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("task-1", "T-worker", None))
+con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-unbound-none", None, json.dumps({})))
+con.commit()
+con.close()
+EOF
+python3 -I "$TMP/mkdb.py" "$DB" || { echo "FAIL: fixture DB"; exit 1; }
+python3 -I "$TMP/mkdb.py" "$TMP/clean.sqlite" clean || { echo "FAIL: clean fixture DB"; exit 1; }
 
 FAIL=0; N=0
 run() {
@@ -475,6 +510,7 @@ run "an empty second read of T3's settings: every instance id refused" 2 'the dr
 
 mkdir -p "$TMP/regtree/hooks" "$TMP/regtree/himmelctl/lib"
 cp "$HOOK" "$TMP/regtree/hooks/guard-t3-thread-tools.sh"
+cp "$HOOKS/t3-maintainer-lib.sh" "$TMP/regtree/hooks/t3-maintainer-lib.sh"
 cp -R "$HOOKS/../harnesses" "$TMP/regtree/harnesses"
 cp -R "$HOOKS/../lib" "$TMP/regtree/lib"
 REAL_HOOK="$HOOK" HOOK="$TMP/regtree/hooks/guard-t3-thread-tools.sh"
@@ -578,7 +614,7 @@ check "row: a non-T3 tool wrote no row" '[ "$(row_count "$ROWS")" = 4 ]'
 
 SECRET='ghp''_abcdefghijklmnopqrstuvwxyz0123456789'
 printf '{"providerInstances":{"secretEnv":{"driver":"claudeAgent","environment":[{"name":"AGENTS_MD_OK","value":"%s"}],"config":{"launchArgs":"--dangerously-skip-permissions --token %s"}}}}\n' "$SECRET" "$SECRET" > "$T3_SETTINGS"
-run "row: a secret-bearing bypass instance still refuses" 2 '"secretEnv"' "$(from_to codex secretEnv)"
+run "row: a secret-bearing bypass instance still refuses" 2 '"secretEnv"' "$(from_to codex secretEnv)" T3M_DB="$TMP/clean.sqlite"
 check "row: a secret-looking settings value never reaches the row file" '(grep -q "$SECRET" "$ROWS"; [ $? = 1 ]) && (grep -q "abcdefghijklmnop" "$ROWS"; [ $? = 1 ])'
 check "row: that refusal did write a row for the instance" '[ "$(tail -n1 "$ROWS" | jq -r .instance)" = "secretEnv" ]'
 write_t3_settings
@@ -800,9 +836,357 @@ cp -R "$HOOKS/../lib" "$NOGATE/scripts/lib"
 cp -R "$HOOKS/../himmelctl/lib" "$NOGATE/scripts/himmelctl/lib"
 cp -R "$HOOKS/../harnesses" "$NOGATE/scripts/harnesses"
 cp "$HOOK" "$NOGATE/scripts/hooks/guard-t3-thread-tools.sh"
+cp "$HOOKS/t3-maintainer-lib.sh" "$NOGATE/scripts/hooks/t3-maintainer-lib.sh"
 rm -f "$NOGATE/scripts/lib/go-gate.sh"
 for payload_name in INH_LAUNCH INH_DELEGATE INH_CREATE INH_SCHEDULE; do
     run_as none "a scratch anchor without go-gate.sh refuses $payload_name from any caller" 2 "go-gate.sh" "${!payload_name}" "$NOGATE/scripts/hooks/guard-t3-thread-tools.sh"
 done
+
+write_t3_settings
+MAINT_LINE='> **Maintainer:** hook-edit — guard rules'
+MARKER='> RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread'
+PROMPT_OK="$(printf '%s\n%s\nedit the guard' "$MAINT_LINE" "$MARKER")"
+tc() { jq -cn --arg n "$T$1" --argjson i "$2" --arg s "${3:-}" 'if $s == "" then {tool_name: $n, tool_input: $i} else {tool_name: $n, tool_input: $i, session_id: $s} end'; }
+LC=$(jq -cn --arg t "$T" --arg m "$PROMPT_OK" '{tool_name: ($t + "t3_thread_launch"), tool_input: {modelSelection: {instanceId: "claudeAgent_maintainer-hooks", model: "claude-opus-5-5"}, workspaceStrategy: {type: "worktree", baseRef: "origin/main", startFromOrigin: true}, message: $m}}')
+DC=$(jq -cn --arg t "$T" --arg m "$PROMPT_OK" '{tool_name: ($t + "delegate_task"), tool_input: {target: {providerInstanceId: "claudeAgent_maintainer-hooks"}, isolation: "worktree", task: $m}}')
+SC=$(tc t3_thread_send '{"threadId":"T-maint","message":"x"}')
+vary() { jq -c "$2" <<<"$1"; }
+MAINT_SAYS='is a maintainer-profile instance'
+THREAD_SAYS='rule maintainer-thread'
+UNK_SAYS='rule thread-instance-unknown'
+INH_ENV='maintainer-inherit (env)'
+INH_DB='maintainer-inherit (session-db)'
+
+for tool_in in \
+    't3_thread_send|{"threadId":"T-maint","message":"x"}' \
+    't3_thread_send|{"threadId":"T-maint","message":"x","mode":"steer","freshContext":true}' \
+    't3_thread_configure|{"threadId":"T-maint","modelSelection":{"instanceId":"claudeAgent_worker-impl","model":"m"}}' \
+    't3_thread_update|{"threadId":"T-maint","title":"x"}' \
+    't3_thread_transfer|{"action":"merge_back","threadId":"T-worker","targetThreadId":"T-maint"}' \
+    't3_thread_send_attachments|{"threadId":"T-maint","attachments":[]}' \
+    't3_queue|{"threadId":"T-maint","action":"promote"}' \
+    't3_pending_request|{"threadId":"T-maint","requestId":"r","answer":"x"}'; do
+    run_as none "G1/G2: ${tool_in%%|*} aimed at a maintainer thread is refused" 2 "$THREAD_SAYS" "$(tc "${tool_in%%|*}" "${tool_in#*|}")"
+done
+run_as none "G3: a thread on a renamed maintainer-file instance is refused" 2 "$THREAD_SAYS" "$(tc t3_thread_send '{"threadId":"T-renamed","message":"x"}')"
+for tool_in in \
+    't3_thread_read|{"threadId":"T-maint"}' 't3_thread_wait|{"threadId":"T-maint"}' 'list_thread_pull_requests|{"threadId":"T-maint"}' \
+    'list_thread_issues|{"threadId":"T-maint"}' 't3_thread_interrupt|{"threadId":"T-maint"}' 'task_cancel|{"threadId":"T-maint","taskId":"x"}' \
+    't3_thread_organize|{"threadId":"T-maint","action":"settle"}' 't3_thread_organize|{"threadId":"T-maint","action":"archive"}'; do
+    run_as none "G4: ${tool_in%%|*} on a maintainer thread passes" 0 - "$(tc "${tool_in%%|*}" "${tool_in#*|}")"
+done
+run_as none "G4: t3_thread_organize unsettle on a maintainer thread is refused" 2 "$THREAD_SAYS" "$(tc t3_thread_organize '{"threadId":"T-maint","action":"unsettle"}')"
+run_as none "G4: t3_thread_organize unarchive on a maintainer thread is refused" 2 "$THREAD_SAYS" "$(tc t3_thread_organize '{"threadId":"T-maint","action":"unarchive"}')"
+RUN_TIMEOUT=10 run "G5: a send to a worker thread of the delegated-task shape passes" 0 - "$(tc t3_thread_send '{"threadId":"thread:delegated-task:command%3Amcp%3Aabc","message":"x"}')"
+
+run "G6: the DB is unreadable and a maintainer is configured" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":"T-worker","message":"x"}')" T3M_DB="$TMP/no-such.sqlite"
+printf '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings %s"}}}}\n' "$WI" > "$T3_SETTINGS"
+run "G6: the DB is unreadable, settings readable with no maintainer: passes" 0 - "$(tc t3_thread_send '{"threadId":"T-worker","message":"x"}')" T3M_DB="$TMP/no-such.sqlite"
+run "G9: no maintainer anywhere (clean DB), an unknown well-formed id passes" 0 - "$(tc t3_thread_send '{"threadId":"no-such-thread","message":"x"}')" T3M_DB="$TMP/clean.sqlite"
+write_t3_settings
+run "G7: a numeric threadId is uncertain" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":7,"message":"x"}')"
+run "G7: an object threadId is uncertain" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":{"id":"T-maint"},"message":"x"}')"
+DB_BEFORE=$(sha12 < "$DB")
+LONG=$(printf 'a%.0s' $(seq 1 513))
+for bad_id in 'T-MAINT' ' T-maint ' 'https://x.example/T-maint' "T-maint' OR '1'='1" "$LONG"; do
+    run_as none "G8: the id '${bad_id:0:24}' is refused" 2 "$UNK_SAYS" "$(tc t3_thread_send "$(jq -cn --arg i "$bad_id" '{threadId: $i, message: "x"}')")"
+done
+N=$((N+1))
+if [ "$(sha12 < "$DB")" = "$DB_BEFORE" ]; then echo "ok   G8: the fixture DB is byte-identical after the hostile ids"; else echo "FAIL G8: the fixture DB changed"; FAIL=$((FAIL+1)); fi
+run_as none "G9: a well-formed unknown id is refused while a maintainer exists" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":"no-such-thread","message":"x"}')"
+run_as none "G9: a thread with a NULL instance is refused" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":"T-null","message":"x"}')"
+if [ "$(id -u)" != 0 ]; then
+    chmod 000 "$T3_SETTINGS"
+    run_as none "G10: settings at mode 000 and a thread line: refused" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":"T-worker","message":"x"}')"
+    chmod 600 "$T3_SETTINGS"
+fi
+mv "$T3_SETTINGS" "$T3_SETTINGS.real"; ln -s "$T3_SETTINGS.real" "$T3_SETTINGS"
+run_as none "G10: settings that are a symlink and a thread line: refused" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":"T-worker","message":"x"}')"
+rm -f "$T3_SETTINGS"; mv "$T3_SETTINGS.real" "$T3_SETTINGS"
+run_as none "G10b: settings readable, a send to a worker thread passes" 0 - "$(tc t3_thread_send '{"threadId":"T-worker","message":"x"}')"
+run_as none "G10b: a thread on an instance deleted from settings is refused while a maintainer exists" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":"T-deleted","message":"x"}')"
+run_as none "G11: delegatedFrom.threadId naming a maintainer thread is refused" 2 "$THREAD_SAYS" \
+    "$(tc t3_thread_launch '{"message":"x","delegatedFrom":{"threadId":"T-maint"},"modelSelection":{"instanceId":"claudeAgent_worker-impl","model":"m"}}')"
+run_as none "G11: delegatedFrom.threadId naming the caller's worker thread passes" 0 - \
+    "$(tc t3_thread_launch '{"message":"x","delegatedFrom":{"threadId":"T-own"},"modelSelection":{"instanceId":"claudeAgent_worker-impl","model":"m"}}')"
+
+G12_LAUNCH=$(tc t3_thread_launch '{"message":"x"}')
+G12_DELEGATE=$(tc delegate_task '{"task":"x"}')
+G12_CREATE=$(tc create_threads '{"threads":[{"prompt":"a","target":{"providerInstanceId":"claudeAgent_worker-impl"}},{"prompt":"b"}]}')
+G12_SCHED=$(tc schedule_task '{"prompt":"x","schedule":{"type":"interval","everyMs":1800000},"bindToCurrentThread":false}')
+G12_RUN=$(tc run_scheduled_task_now '{"taskId":"S-bound-worker"}')
+for p in G12_LAUNCH G12_DELEGATE G12_CREATE G12_SCHED G12_RUN; do
+    run "G12: a maintainer session by env: $p is refused" 2 "$INH_ENV" "${!p}" HIMMEL_MAINTAINER_ACTION=hook-edit
+    run "G12 control: the same call from a non-maintainer env: $p" 0 - "${!p}"
+done
+G13_LAUNCH=$(tc t3_thread_launch '{"message":"x","modelSelection":{"instanceId":"claudeAgent_worker-impl","model":"m"}}')
+G13_DELEGATE=$(tc delegate_task '{"task":"x","target":{"providerInstanceId":"claudeAgent_worker-impl"}}')
+G13_CREATE=$(tc create_threads '{"threads":[{"prompt":"a","target":{"providerInstanceId":"claudeAgent_worker-impl"}}]}')
+for p in G13_LAUNCH G13_DELEGATE G13_CREATE; do
+    run "G13: a maintainer session naming claudeAgent_worker-impl explicitly: $p passes" 0 - "${!p}" HIMMEL_MAINTAINER_ACTION=hook-edit
+done
+run "G13: a maintainer session naming a worker instance but citing its own maintainer thread" 2 "$THREAD_SAYS" \
+    "$(tc t3_thread_launch '{"message":"x","delegatedFrom":{"threadId":"T-maint"},"modelSelection":{"instanceId":"claudeAgent_worker-impl","model":"m"}}')" HIMMEL_MAINTAINER_ACTION=hook-edit
+
+for p in G12_LAUNCH G12_DELEGATE G12_CREATE; do
+    run "G14: a maintainer session by the session DB only: $p is refused" 2 "$INH_DB" "$(jq -c '. + {session_id: "S-maint"}' <<<"${!p}")"
+    run "G15: a non-maintainer session: $p passes" 0 - "$(jq -c '. + {session_id: "S-worker"}' <<<"${!p}")"
+    run "G15b: a session with no DB row: $p passes" 0 - "$(jq -c '. + {session_id: "S-nope"}' <<<"${!p}")"
+    run "G15b: no session id at all: $p passes" 0 - "${!p}"
+    run "G15b: a session whose thread has a NULL instance: $p is refused" 2 'maintainer-inherit' "$(jq -c '. + {session_id: "S-null"}' <<<"${!p}")"
+    run "G15b: the DB unreadable: $p is refused" 2 'maintainer-inherit' "$(jq -c '. + {session_id: "S-worker"}' <<<"${!p}")" T3M_DB="$TMP/no-such.sqlite"
+done
+run "G15b: schedule_task (create) from a session with no DB row passes" 0 - "$(jq -c '. + {session_id: "S-nope"}' <<<"$G12_SCHED")"
+
+run "G17: schedule_task on a schedule bound to a maintainer thread is refused" 2 'rule maintainer-schedule' "$(tc schedule_task '{"scheduledTaskId":"S-bound-maint","prompt":"x"}')"
+run "G17: run_scheduled_task_now on a maintainer-bound schedule is refused" 2 'rule maintainer-schedule' "$(tc run_scheduled_task_now '{"taskId":"S-bound-maint"}')"
+run "G17: an unbound schedule set to the maintainer instance is refused" 2 'rule maintainer-schedule' "$(tc schedule_task '{"scheduledTaskId":"S-unbound-maint","prompt":"x"}')"
+run "G17: delete_scheduled_task on a maintainer schedule passes" 0 - "$(tc delete_scheduled_task '{"taskId":"S-bound-maint"}')"
+run "G17: run_scheduled_task_now on a worker schedule passes" 0 - "$(tc run_scheduled_task_now '{"taskId":"S-bound-worker"}')"
+run "G17: a schedule with no instance is refused while a maintainer exists" 2 "$UNK_SAYS" "$(tc run_scheduled_task_now '{"taskId":"S-unbound-none"}')"
+
+mkdir -p "$HOME/.himmel/state" "$HOME/.config/himmel" "$TMP/bucket"
+printf 'x' > "$HOME/.himmel/state/t3-grant.json"; printf 'x' > "$TMP/bucket/t.grant"; printf 'x' > "$HOME/.config/himmel/t3-grant"
+run_as none "G18: planted grant files change no maintainer verdict" 2 "$THREAD_SAYS" "$SC"
+run "G19: T3_THREAD_TOOLS_OK=1 lifts the maintainer-thread refusal, on stderr" 0 'override: allowed' "$SC" T3_THREAD_TOOLS_OK=1
+
+mk_tree() {
+    local d="$1"
+    rm -rf "$d"; mkdir -p "$d/scripts/hooks" "$d/scripts/himmelctl" "$d/scripts/lanes"
+    cp -R "$HOOKS/../lib" "$d/scripts/lib"; cp -R "$HOOKS/../himmelctl/lib" "$d/scripts/himmelctl/lib"; cp -R "$HOOKS/../harnesses" "$d/scripts/harnesses"
+    cp "$HOOKS/guard-t3-thread-tools.sh" "$d/scripts/hooks/guard-t3-thread-tools.sh"
+    cp "$HOOKS/t3-maintainer-lib.sh" "$d/scripts/hooks/t3-maintainer-lib.sh"
+}
+NOLIB="$TMP/nolib"; mk_tree "$NOLIB"; rm -f "$NOLIB/scripts/hooks/t3-maintainer-lib.sh"
+run_as none "G20: the lib removed: t3_thread_send is refused" 2 't3-maintainer-lib.sh cannot be loaded' "$SC" "$NOLIB/scripts/hooks/guard-t3-thread-tools.sh"
+run_as none "G20: the lib removed: t3_thread_read still passes" 0 - "$(tc t3_thread_read '{"threadId":"T-maint"}')" "$NOLIB/scripts/hooks/guard-t3-thread-tools.sh"
+run_as none "G20: the lib removed: a non-T3 mcp tool still passes" 0 - '{"tool_name":"mcp__other__x","tool_input":{"threadId":"T-maint"}}' "$NOLIB/scripts/hooks/guard-t3-thread-tools.sh"
+
+for tool_in in \
+    't3_worktree_handoff|{"continuationPrompt":"x"}' 't3_thread_configure|{"modelSelection":{"instanceId":"claudeAgent_worker-impl","model":"m"}}' 't3_thread_transfer|{"action":"merge_back"}' \
+    't3_queue|{"action":"promote"}' 't3_thread_send_attachments|{"attachments":[]}' 't3_pending_request|{"requestId":"r"}' 't3_thread_organize|{"action":"pin"}'; do
+    run "G24: a maintainer session by env: ${tool_in%%|*} on its own thread is refused" 2 "$INH_ENV" "$(tc "${tool_in%%|*}" "${tool_in#*|}")" HIMMEL_MAINTAINER_ACTION=hook-edit
+    run "G24 control: ${tool_in%%|*} from a non-maintainer session passes" 0 - "$(tc "${tool_in%%|*}" "${tool_in#*|}" S-worker)"
+done
+
+jq '.providerInstances["claudeAgent_maintainer-hooks"].enabled = false' "$T3_SETTINGS" > "$T3_SETTINGS.tmp" && mv "$T3_SETTINGS.tmp" "$T3_SETTINGS"
+run "G25: a disabled maintainer entry still makes an unknown well-formed id uncertain" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":"no-such-thread","message":"x"}')"
+write_t3_settings
+jq 'del(.providerInstances["claudeAgent_maintainer-hooks"], .providerInstances.maintainerRenamed, .providerInstances.maintainerCase)' "$T3_SETTINGS" > "$T3_SETTINGS.tmp" && mv "$T3_SETTINGS.tmp" "$T3_SETTINGS"
+run "G25: no maintainer entry but a DB thread row on the maintainer id: refused" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":"no-such-thread","message":"x"}')"
+write_t3_settings
+
+(
+    . "$HOOKS/t3-maintainer-lib.sh"
+    export T3M_DB="$DB"
+    out=$(t3m_thread_field T-maint '$.branch'); rc=$?
+    [ "$rc" = 0 ] && [ "$out" = feat/x ] || { echo "FAIL G27: branch read rc=$rc out=$out"; exit 1; }
+    for bad_path in "\$.branch') OR 1=1 --" '$..x' '$.a.b.c.d.e'; do
+        t3m_thread_field T-maint "$bad_path" >/dev/null; [ "$?" = 2 ] || { echo "FAIL G27: path '$bad_path' not refused"; exit 1; }
+    done
+    t3m_thread_field no-such-thread '$.branch' >/dev/null; [ "$?" = 3 ] || { echo "FAIL G27: unknown id not rc 3"; exit 1; }
+    exit 0
+); N=$((N+1)); if [ "$?" = 0 ]; then echo "ok   G27: t3m_thread_field reads one field, refuses bad paths and unknown ids"; else FAIL=$((FAIL+1)); fi
+
+FAKEBIN="$TMP/fakebin"; mkdir -p "$FAKEBIN"
+printf '#!/bin/sh\ntouch "%s/marker"\nprintf claudeAgent_worker-impl\n' "$FAKEBIN" > "$FAKEBIN/python3"
+printf '#!/bin/sh\ntouch "%s/marker"\nexit 1\n' "$FAKEBIN" > "$FAKEBIN/jq"
+chmod +x "$FAKEBIN/python3" "$FAKEBIN/jq"
+rm -f "$FAKEBIN/marker"
+(
+    . "$HOOKS/t3-maintainer-lib.sh"
+    export PATH="$FAKEBIN:$PATH" T3M_DB="$DB"
+    inst=$(t3m_thread_instance T-maint)
+    [ "$inst" = claudeAgent_maintainer-hooks ] || { echo "FAIL G29: a fake python3 changed the thread verdict: $inst"; exit 1; }
+    t3m_instance_is_maintainer maintainerRenamed; [ "$?" = 0 ] || { echo "FAIL G29: a fake jq changed the renamed-file verdict"; exit 1; }
+    exit 0
+); N=$((N+1)); if [ "$?" = 0 ] && [ ! -e "$FAKEBIN/marker" ]; then echo "ok   G29: a PATH-shadowed python3 and jq change no verdict and never run"; else echo "FAIL G29: verdict changed or a fake ran"; FAIL=$((FAIL+1)); fi
+NOPY="$TMP/nopy-lib.sh"
+sed 's|for d in /usr/bin /bin /usr/local/bin; do|for d in "$T3M_NO_SUCH_DIR"; do|' "$HOOKS/t3-maintainer-lib.sh" > "$NOPY"
+(. "$NOPY"; export T3M_DB="$DB"; t3m_thread_instance T-maint >/dev/null; [ "$?" = 1 ]); N=$((N+1))
+if [ "$?" = 0 ]; then echo "ok   G29: no executable python3 in the trusted dirs is rc 1"; else echo "FAIL G29: a missing python3 is not rc 1"; FAIL=$((FAIL+1)); fi
+
+mk_chief_tree() {
+    mk_tree "$1"
+    printf '%s\n' 't3m_caller_is_chief() { return 1; }' >> "$1/scripts/hooks/t3-maintainer-lib.sh"
+}
+NOCHIEF="$TMP/nochief"; mk_chief_tree "$NOCHIEF"
+NOCHIEF_HOOK="$NOCHIEF/scripts/hooks/guard-t3-thread-tools.sh"
+NEAR1="$TMP/near1"; mk_tree "$NEAR1"
+awk '/^caller_session\(\) \{$/ { print "chief_nearest_ok() { printf 1; }" } { print }' "$HOOKS/guard-t3-thread-tools.sh" > "$NEAR1/scripts/hooks/guard-t3-thread-tools.sh"
+NEAR1_HOOK="$NEAR1/scripts/hooks/guard-t3-thread-tools.sh"
+
+run_as chief "C1: the chief launches claudeAgent_maintainer-hooks" 0 - "$LC"
+run_as chief "C1: the chief delegates to claudeAgent_maintainer-hooks" 0 - "$DC"
+run_as chief "C1: the chief sends to a maintainer thread" 0 - "$SC"
+run_as chief "C1 mutation control (no maintainer-chief): the launch is refused" 2 "$MAINT_SAYS" "$LC" "$NOCHIEF_HOOK"
+run_as chief "C1 mutation control (no maintainer-chief): the delegate is refused" 2 "$MAINT_SAYS" "$DC" "$NOCHIEF_HOOK"
+run_as chief "C1 mutation control (no maintainer-chief): the send is refused" 2 "$THREAD_SAYS" "$SC" "$NOCHIEF_HOOK"
+run_as chief "C1: the chief's send with mode steer and freshContext is allowed" 0 - "$(tc t3_thread_send '{"threadId":"T-maint","message":"x","mode":"steer","freshContext":true}')"
+for kind in worker none; do
+    run_as "$kind" "C2: a $kind caller's launch is refused" 2 "$MAINT_SAYS" "$LC"
+    run_as "$kind" "C2: a $kind caller's delegate is refused" 2 "$MAINT_SAYS" "$DC"
+    run_as "$kind" "C2: a $kind caller's send is refused" 2 "$THREAD_SAYS" "$SC"
+done
+N=$((N+1)); if grep -qiE 'chief route|verified chief' "$AGYT/err"; then echo "FAIL C2: a non-chief refusal mentions a chief route"; FAIL=$((FAIL+1)); else echo "ok   C2: a non-chief refusal does not mention a chief route"; fi
+mkdir -p "$HOME/.himmel/state/cp"
+printf '{"chiefs":{"c1":{"mode":"t3","state":"active","threadId":"T-chief"}}}\n' > "$HOME/.himmel/state/cp/chief-target.json"
+for p in LC DC SC; do
+    HIMMEL_CONSOLE=1 CHIEF_CTL_ROLE_OK=1 run_as none "C3: HIMMEL_CONSOLE, CHIEF_CTL_ROLE_OK and a registry entry make no chief ($p)" 2 'maintainer' "$(jq -c '. + {session_id: "S-chief"}' <<<"${!p}")"
+done
+rm -rf "$HOME/.himmel/state/cp"
+for envset in HIMMEL_CONSOLE_LEG HIMMEL_SIGNER HIMMEL_CONSOLE_JUDGE; do
+    for p in LC DC SC; do
+        case "$p" in SC) want_say="$THREAD_SAYS" ;; *) want_say="$MAINT_SAYS" ;; esac
+        eval "export $envset=1"
+        run_as chief "C4: $envset in the hook env makes no chief ($p)" 2 "$want_say" "${!p}"
+        unset "$envset"
+    done
+done
+HIMMEL_MAINTAINER_ACTION=hook-edit run_as chief "C5: a maintainer session by env: the chief's launch is refused" 2 "$INH_ENV" "$LC"
+HIMMEL_MAINTAINER_ACTION=hook-edit run_as chief "C5: a maintainer session by env: the chief's delegate is refused" 2 "$INH_ENV" "$DC"
+run_as chief "C5: a maintainer session by the session DB: the chief's launch is refused" 2 "$INH_DB" "$(jq -c '. + {session_id: "S-maint"}' <<<"$LC")"
+HIMMEL_MAINTAINER_ACTION=hook-edit run_as chief "C5: a maintainer session by env: the chief's send is refused" 2 "$THREAD_SAYS" "$SC"
+
+NOGATE2="$TMP/nogate2"; mk_tree "$NOGATE2"; rm -f "$NOGATE2/scripts/lib/go-gate.sh"
+NOGATE2_HOOK="$NOGATE2/scripts/hooks/guard-t3-thread-tools.sh"
+run_as chief "C6: go-gate.sh unreadable: the chief's send is refused" 2 'go-gate.sh' "$SC" "$NOGATE2_HOOK"
+run_as chief "C6: go-gate.sh unreadable: the chief's launch is refused" 2 'go-gate.sh' "$LC" "$NOGATE2_HOOK"
+SENTINEL="$TMP/gogate-sentinel"
+printf 'touch "%s"\n' "$SENTINEL" > "$NOGATE2/scripts/lib/go-gate.sh"
+rm -f "$SENTINEL"
+run_as none "C6: a send to a worker thread never loads go-gate.sh" 0 - "$(tc t3_thread_send '{"threadId":"T-worker","message":"x"}')" "$NOGATE2_HOOK"
+N=$((N+1)); if [ ! -e "$SENTINEL" ]; then echo "ok   C6: the go-gate.sh sentinel stayed unwritten"; else echo "FAIL C6: go-gate.sh was sourced for a worker-thread send"; FAIL=$((FAIL+1)); fi
+
+CFG="$HOME/.himmel/config.json"
+for p in LC DC SC; do
+    case "$p" in SC) kind=send ;; *) kind=launch ;; esac
+    printf '{"t3":{"maintainer_hooks_require_telegram":true}}\n' > "$CFG"
+    run_as chief "C7: the flag true refuses the chief ($p)" 2 "kind=t3-maintainer-$kind" "${!p}"
+    [ "$p" != LC ] || run_as chief "C7: the refusal names the --check pre-check" 2 'bypass-launchd.sh --check --request' "${!p}"
+    run_as worker "C7: the flag does not change a non-chief verdict ($p)" 2 'maintainer' "${!p}"
+    for open in '{"t3":{"maintainer_hooks_require_telegram":false}}' '{"t3":{"maintainer_hooks_require_telegram":null}}' '{"t3":{}}' '{"other":1}' '{"t3":null}'; do
+        printf '%s\n' "$open" > "$CFG"
+        run_as chief "C7: $open leaves the route open ($p)" 0 - "${!p}"
+    done
+    rm -f "$CFG"
+    run_as chief "C7: no config file leaves the route open ($p)" 0 - "${!p}"
+done
+unreadable() { run_as chief "C8: $1 ($2)" 2 'maintainer-chief-config-unreadable' "$3"; }
+for p in LC DC SC; do
+    printf '{"t3":{"maintainer_hooks_require_telegram":false}}\n' > "$CFG.real"; ln -s "$CFG.real" "$CFG"
+    unreadable "config.json is a symlink" "$p" "${!p}"
+    rm -f "$CFG" "$CFG.real"
+    mv "$HOME/.himmel" "$HOME/.himmel.real"; ln -s .himmel.real "$HOME/.himmel"
+    unreadable "~/.himmel is a symlink" "$p" "${!p}"
+    rm -f "$HOME/.himmel"; mv "$HOME/.himmel.real" "$HOME/.himmel"
+    if [ "$(id -u)" != 0 ]; then
+        printf '{"t3":{}}\n' > "$CFG"; chmod 000 "$CFG"
+        unreadable "config.json at mode 000" "$p" "${!p}"
+        chmod 600 "$CFG"; rm -f "$CFG"
+    fi
+    mkdir "$CFG"; unreadable "config.json is a directory" "$p" "${!p}"; rmdir "$CFG"
+    mkfifo "$CFG"; unreadable "config.json is a FIFO" "$p" "${!p}"; rm -f "$CFG"
+    printf '{"t3":{}}\n{"t3":{}}\n' > "$CFG"; unreadable "two JSON documents" "$p" "${!p}"
+    printf '{"t3":{"maintainer_hooks_require_telegram":"yes"}}\n' > "$CFG"; unreadable "the flag is a string" "$p" "${!p}"
+    printf '{"t3":{"maintainer_hooks_require_telegram":1}}\n' > "$CFG"; unreadable "the flag is a number" "$p" "${!p}"
+    printf '{"t3":[]}\n' > "$CFG"; unreadable ".t3 is an array" "$p" "${!p}"
+    printf 'not json' > "$CFG"; unreadable "config.json is not JSON" "$p" "${!p}"
+    rm -f "$CFG"
+done
+printf '#!/bin/sh\nprintf false\n' > "$FAKEBIN/jq"; chmod +x "$FAKEBIN/jq"
+printf '{"t3":{"maintainer_hooks_require_telegram":"x"}}\n' > "$CFG"
+(. "$HOOKS/t3-maintainer-lib.sh"; PATH="$FAKEBIN:$PATH"; t3m_require_telegram; [ "$?" = 2 ]); N=$((N+1))
+if [ "$?" = 0 ]; then echo "ok   C8: a PATH-shadowed jq does not change the flag verdict"; else echo "FAIL C8: a fake jq changed the flag verdict"; FAIL=$((FAIL+1)); fi
+rm -f "$CFG"
+
+for tool_in in \
+    't3_queue|{"threadId":"T-maint","action":"promote"}' 't3_pending_request|{"threadId":"T-maint","requestId":"r"}' \
+    't3_thread_configure|{"threadId":"T-maint"}' 't3_thread_update|{"threadId":"T-maint","title":"x"}' \
+    't3_thread_transfer|{"action":"merge_back","threadId":"T-maint"}' 't3_thread_send_attachments|{"threadId":"T-maint"}' \
+    'schedule_task|{"scheduledTaskId":"S-bound-maint"}' 'run_scheduled_task_now|{"taskId":"S-bound-maint"}'; do
+    run_as chief "C9: the chief's ${tool_in%%|*} on a maintainer thread or schedule stays refused" 2 'refused' "$(tc "${tool_in%%|*}" "${tool_in#*|}")"
+done
+run_as chief "C9: the chief's t3_thread_interrupt passes" 0 - "$(tc t3_thread_interrupt '{"threadId":"T-maint"}')"
+run_as chief "C9: the chief's task_cancel passes" 0 - "$(tc task_cancel '{"taskId":"x"}')"
+for inst in claudeAgent_maintainer-billed claudeAgent_maintainer-hooks_relay maintainerRenamed claudeBypass; do
+    run_as chief "C10: the chief's launch naming $inst stays refused" 2 'refused' "$(vary "$LC" ".tool_input.modelSelection.instanceId = \"$inst\"")"
+done
+run_as chief "C10: the chief's send to a thread on billed stays refused" 2 "$THREAD_SAYS" "$(tc t3_thread_send '{"threadId":"T-billed","message":"x"}')"
+run_as chief "C10: the chief's send to a thread on a renamed instance stays refused" 2 "$THREAD_SAYS" "$(tc t3_thread_send '{"threadId":"T-renamed","message":"x"}')"
+run_as chief "C10: the chief's send to an unknown id stays refused" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":"no-such-thread","message":"x"}')"
+run_as chief "C10: the chief's send to a malformed id stays refused" 2 "$UNK_SAYS" "$(tc t3_thread_send '{"threadId":"T maint","message":"x"}')"
+run_as chief "C11: the chief's create_threads naming the maintainer instance stays refused" 2 "$MAINT_SAYS" \
+    "$(tc create_threads '{"threads":[{"prompt":"x","target":{"providerInstanceId":"claudeAgent_maintainer-hooks"}}]}')"
+run_as chief "C11: the chief's t3_thread_configure naming the maintainer instance stays refused" 2 "$MAINT_SAYS" \
+    "$(tc t3_thread_configure '{"modelSelection":{"instanceId":"claudeAgent_maintainer-hooks","model":"m"}}')"
+for fix in \
+    '.tool_input.workspaceStrategy.type = "root"' '.tool_input.workspaceStrategy.type = "existing_worktree"' 'del(.tool_input.workspaceStrategy)' \
+    '.tool_input.environmentId = "env-1"' '.tool_input.message = "no lines"' '.tool_input.message = $MAINT_LINE' \
+    '.tool_input.message = ($MAINT_LINE + "\n> RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider needs NEEDS-NEW-GO")'; do
+    run_as chief "C12: launch shape '$fix' is refused" 2 "rule maintainer-chief-shape" "$(jq -c --arg MAINT_LINE "$MAINT_LINE" "$fix" <<<"$LC")"
+done
+for fix in '.tool_input.isolation = "shared"' 'del(.tool_input.isolation)' '.tool_input.target.environmentId = "env-1"' '.tool_input.task = "no lines"'; do
+    run_as chief "C12: delegate shape '$fix' is refused" 2 "rule maintainer-chief-shape" "$(jq -c "$fix" <<<"$DC")"
+done
+jq '.providerInstances["claudeAgent_maintainer-hooks"].enabled = false' "$T3_SETTINGS" > "$T3_SETTINGS.tmp" && mv "$T3_SETTINGS.tmp" "$T3_SETTINGS"
+run_as chief "C13: a disabled maintainer entry: the launch is refused" 2 'maintainer-chief-instance' "$LC"
+run_as chief "C13: a disabled maintainer entry: the send is refused" 2 'maintainer-chief-instance' "$SC"
+write_t3_settings; printf 'x' >> "$MH"
+run_as chief "C13: a drifted settings file: the launch is refused" 2 'refused' "$LC"
+run_as chief "C13: a drifted settings file: the send is refused" 2 'maintainer-chief-instance' "$SC"
+MH=$(resolved maintainer-hooks '{}'); write_t3_settings
+jq 'del(.providerInstances["claudeAgent_maintainer-hooks"])' "$T3_SETTINGS" > "$T3_SETTINGS.tmp" && mv "$T3_SETTINGS.tmp" "$T3_SETTINGS"
+run_as chief "C13: a removed maintainer entry: the launch is refused" 2 'refused' "$LC"
+write_t3_settings
+printf '{"t3":{"instance_narrow":["codex"]}}\n' > "$CFG"
+run_as chief "C13: an instance_narrow that omits the id: the launch is refused off-narrow" 2 'off .t3.instance_narrow' "$LC"
+rm -f "$CFG"
+run_as chief "C14: a launch that also names a second instance is refused" 2 "$MAINT_SAYS" "$(vary "$LC" '.tool_input.instanceId = "claudeAgent_worker-impl"')"
+run_as chief "C14: delegatedFrom.threadId naming a maintainer thread is refused" 2 "$THREAD_SAYS" "$(vary "$LC" '.tool_input.delegatedFrom = {threadId: "T-maint"}')"
+run_as chief "C14: delegatedFrom.threadId naming the chief's own worker thread passes" 0 - "$(vary "$LC" '.tool_input.delegatedFrom = {threadId: "T-own"}')"
+run_as chief "C14: a delegatedFrom.instanceId naming the maintainer instance is refused (source line never skipped)" 2 "$MAINT_SAYS" \
+    "$(vary "$LC" '.tool_input.delegatedFrom = {instanceId: "claudeAgent_maintainer-hooks", threadId: "T-own"}')"
+run_as chief "C14: a top-level and a modelSelection instanceId that agree count as one value" 0 - "$(vary "$LC" '.tool_input.instanceId = "claudeAgent_maintainer-hooks"')"
+run_as chief "C14: a top-level instanceId that disagrees is refused" 2 "$MAINT_SAYS" "$(vary "$LC" '.tool_input.instanceId = "claudeAgent_worker-impl"')"
+
+cp "$(command -v bash)" "$AGYT/bin/claude"
+chain_hook() {
+    local name="$1" want="$2" grep_for="$3" payload="$4" hook="$5" n=0 rc out inner
+    shift 5
+    N=$((N+1))
+    printf '%s' "$payload" > "$AGYT/payload"; rm -f "$AGYT/rc" "$AGYT/err"
+    printf '%s\n' "bash '$hook' < '$AGYT/payload' 2> '$AGYT/err' >/dev/null; echo \$? > '$AGYT/rc'" > "$AGYT/leaf.sh"
+    case "$CHAIN" in
+        claude) inner="$* '$AGYT/bin/claude' '$AGYT/leaf.sh'; :" ;;
+        agy) inner="'$AGYT/bin/agy' '$AGYT/leaf.sh'; :" ;;
+        nested)
+            printf '%s\n' "'$AGYT/bin/agy' '$AGYT/leaf.sh'; :" > "$AGYT/mid.sh"
+            printf '%s\n' "'$AGYT/bin/t3code' '$AGYT/mid.sh'; :" > "$AGYT/top.sh"
+            inner="bash '$AGYT/top.sh'; :" ;;
+    esac
+    setsid -f "$AGYT/bin/t3code" -c 'HIMMEL_CONSOLE=1 "$1" -c "$2" agy --gemini-dir "$3"; :' \
+        t3code "$AGYT/bin/agy" "$inner" "$AGYT/home/$AGY_CHIEF_HEX" </dev/null >/dev/null 2>&1
+    while [ ! -s "$AGYT/rc" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done
+    rc=$(cat "$AGYT/rc" 2>/dev/null); out=$(cat "$AGYT/err" 2>/dev/null)
+    if [ "$rc" != "$want" ]; then echo "FAIL $name: rc=$rc want=$want out=$out"; FAIL=$((FAIL+1)); return; fi
+    if [ "$want" = 0 ] && [ -n "$out" ]; then echo "FAIL $name: expected a silent allow, got: $out"; FAIL=$((FAIL+1)); return; fi
+    if [ "$want" != 0 ] && ! grep -qF -- "$grep_for" <<<"$out"; then echo "FAIL $name: stderr lacks '$grep_for': $out"; FAIL=$((FAIL+1)); return; fi
+    echo "ok   $name"
+}
+if [ "$AGY_LIVE" = 1 ]; then
+    for p in LC DC SC; do
+        case "$p" in SC) say="$THREAD_SAYS" ;; *) say="$MAINT_SAYS" ;; esac
+        CHAIN=claude chain_hook "C16: an unmarked claude below the chief refuses ($p)" 2 "$say" "${!p}" "$HOOK"
+        CHAIN=claude chain_hook "C16: that claude with HIMMEL_CONSOLE_LEG refuses ($p)" 2 "$say" "${!p}" "$HOOK" env HIMMEL_CONSOLE_LEG=1
+        CHAIN=agy chain_hook "C16: an unmarked agy copy below the chief refuses ($p)" 2 "$say" "${!p}" "$HOOK"
+        CHAIN=nested chain_hook "C16: chief agy, t3code copy, unmarked agy copy: refuses ($p)" 2 "$say" "${!p}" "$HOOK"
+        CHAIN=claude chain_hook "C16 mutation control (nearest forced to 1): an unmarked claude below the chief is wrongly allowed ($p)" 0 - "${!p}" "$NEAR1_HOOK"
+        CHAIN=nested chain_hook "C16 mutation control (nearest forced to 1): the nested chain is wrongly allowed ($p)" 0 - "${!p}" "$NEAR1_HOOK"
+    done
+    run_as chief "C16 control: the plain chief chain still passes" 0 - "$LC"
+else
+    echo "skip C16: needs Linux /proc and setsid"
+fi
 echo "$((N-FAIL))/$N cases; failures=$FAIL"
 [ "$FAIL" = 0 ]
