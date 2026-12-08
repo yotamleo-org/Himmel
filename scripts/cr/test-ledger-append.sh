@@ -1703,4 +1703,129 @@ attempt_refuse "a malformed --dispatch" "--dispatch" --status error --reason quo
 CR_LEDGER="$QL5" bash "$LA" attempt --branch b --head H1 --model codex --status error --reason quota-5h --run "$PR32" --dispatch "$PD64"
 check "QL5 two identical attempt calls write two rows" "$(grep -c '"dispatch":"'"$PD64"'"' "$QL5")" "2"
 
+RCL="$tmp/reason-code.jsonl"
+run_la() { OUT=$(CR_LEDGER="$1" bash "$LA" "${@:2}" 2>&1); RC=$?; }
+for rc_id in rc-0 rc-1 rc-2 rc-7 rc-inc; do
+  CR_LEDGER="$RCL" bash "$LA" finding --branch b --head RH1 --model m --id "$rc_id" --severity imp --file a.sh --line 1 2>/dev/null
+done
+run_la "$RCL" amend --head RH1 --id rc-0 --set verdict=disproved --reason x
+check "RC0 a disproved amend with no code still exits 0" "$RC" "0"
+run_la "$RCL" amend --head RH1 --id rc-1 --set verdict=disproved --set reason_code=bogus --reason x
+check "RC1 an unknown reason_code exits 2" "$RC" "2"
+check "RC1 and names the closed set" "$(printf '%s' "$OUT" | grep -c 'reason_code must be one of')" "1"
+check "RC1 and writes nothing for that id" "$(grep -c '"finding_id":"rc-1".*"kind":"amend"\|"kind":"amend".*"finding_id":"rc-1"' "$RCL")" "0"
+run_la "$RCL" amend --head RH1 --id rc-2 --set verdict=disproved --set reason_code=polish --reason x
+check "RC2 a code not allowed for the verdict exits 2" "$RC" "2"
+check "RC2 and says it is not allowed for that verdict" "$(printf '%s' "$OUT" | grep -c 'not allowed for verdict disproved')" "1"
+run_la "$RCL" amend --head RH1 --id rc-2 --set verdict=disproved --set reason_code=wrong --reason x
+check "RC2 an allowed code on the same verdict exits 0" "$RC" "0"
+check "RC2 and the signed amend carries the code" "$(grep -c '"reason_code":"wrong".*"amend_mac"' "$RCL")" "1"
+run_la "$RCL" finding --branch b --head RH1 --model m --id rc-5 --severity imp --file a.sh --line 1 --verdict deferred --deferred-to ACME-1 --fu-class polish --reason x --reason-code pre-existing
+check "RC5 a deferred finding row with a code exits 0" "$RC" "0"
+check "RC5 and writes the code" "$(grep -c '"finding_id":"rc-5".*"reason_code":"pre-existing"' "$RCL")" "1"
+run_la "$RCL" finding --branch b --head RH1 --model m --id rc-5b --severity imp --file a.sh --line 1 --verdict deferred --deferred-to ACME-1 --fu-class polish --reason x --reason-code wrong
+check "RC5 a code not allowed for deferred exits 2" "$RC" "2"
+run_la "$RCL" finding --branch b --head RH1 --model m --id rc-7 --severity imp --file a.sh --line 1 --verdict disproved --reason-code wrong --reason x
+check "RC7 a verdict-only conversion with a code exits 0" "$RC" "0"
+check "RC7 and the conversion is a signed amend carrying the code" "$(tail -n 1 "$RCL" | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log([r.kind,r.set.verdict,r.set.reason_code,typeof r.amend_mac].join(","))')" "amend,disproved,wrong,string"
+RCB="$tmp/reason-code-batch.jsonl"
+RCBF="$tmp/reason-code-batch-rows.jsonl"
+RB_HEAD=0123456789abcdef0123456789abcdef01234567
+printf '%s\n' \
+  '{"id":"rc8-bad","branch":"b","head":"'"$RB_HEAD"'","model":"m","severity":"imp","file":"a.sh","line":1,"verdict":"disproved","reason":"x","reason_code":"bogus"}' \
+  '{"id":"rc8-good","branch":"b","head":"'"$RB_HEAD"'","model":"m","severity":"imp","file":"a.sh","line":2,"verdict":"disproved","reason":"x","reason_code":"wrong"}' > "$RCBF"
+OUT=$(CR_LEDGER="$RCB" bash "$LA" finding --batch-file "$RCBF" 2>&1); RC=$?
+check "RC8 a batch with one bad code exits 3" "$RC" "3"
+check "RC8 and names the closed set for the bad row" "$(printf '%s' "$OUT" | grep -c 'rc8-bad: reason_code must be one of')" "1"
+check "RC8 and skips the bad row" "$(grep -c 'rc8-bad' "$RCB")" "0"
+check "RC8 and still writes the valid sibling with its code" "$(grep -c '"finding_id":"rc8-good".*"reason_code":"wrong"' "$RCB")" "1"
+run_la "$RCL" amend --head RH1 --id rc-inc --set increment=outside-delta --reason x
+check "INCK a valid increment exits 0" "$RC" "0"
+check "INCK and writes it" "$(grep -c '"increment":"outside-delta"' "$RCL")" "1"
+run_la "$RCL" amend --head RH1 --id rc-inc --set increment=elsewhere --reason x
+check "INCK an unknown increment exits 2" "$RC" "2"
+LSL="$tmp/loop-stop.jsonl"
+run_la "$LSL" loop-stop --branch b --head LH1 --stop growth --size0 18 --size 208 --ratio 1.5 --floor 100
+check "LS1 a growth loop-stop exits 0" "$RC" "0"
+check "LS1 and appends one row with every growth field" "$(node -e 'const r=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse);console.log(r.length+","+[r[0].kind,r[0].branch,r[0].head,r[0].stop,r[0].size0,r[0].size,r[0].ratio,r[0].floor].join(","))' "$LSL")" "1,loop-stop,b,LH1,growth,18,208,1.5,100"
+run_la "$LSL" loop-stop --branch b --head LH2 --stop repeat --key file:a.sh --heads H1,H2,H3
+check "LS1 a repeat loop-stop exits 0" "$RC" "0"
+check "LS1 and carries the key and the heads" "$(tail -n 1 "$LSL" | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log([r.stop,r.key,r.heads.join("+")].join(","))')" "repeat,file:a.sh,H1+H2+H3"
+run_la "$LSL" loop-stop --branch b --head LH3 --stop bogus
+check "LS1 an unknown stop exits 2" "$RC" "2"
+check "LS1 and writes no row" "$(wc -l < "$LSL" | tr -d ' ')" "2"
+run_la "$LSL" loop-stop --branch b --head LH3 --stop growth --size0 18 --size 208
+check "LS1 a growth row without ratio and floor exits 2" "$RC" "2"
+
+SQL="$tmp/suggestion-check.jsonl"
+sc() { OUT=$(CR_LEDGER="$SQL" bash "$LA" suggestion-check --branch b "$@" 2>&1); RC=$?; }
+CR_LEDGER="$SQL" bash "$LA" finding --branch b --head H1 --model codex --id sq-1 --severity sug --file a.sh --line 3 2>/dev/null
+sc --head H1 --id sq-1
+check "SQ1 a code-located sug row with no qualifying row exits 3" "$RC" "3"
+check "SQ1 and prints SUGGESTION-DEFER with the id and head" "$(printf '%s' "$OUT" | grep -c 'SUGGESTION-DEFER sq-1@H1')" "1"
+CR_LEDGER="$SQL" bash "$LA" finding --branch b --head H1 --model codex --id sq-2 --severity imp --file a.sh --line 9 2>/dev/null
+CR_LEDGER="$SQL" bash "$LA" avail --branch b --head H1 --model codex --status ok 2>/dev/null
+SQLU="$tmp/suggestion-check-unsigned.jsonl"
+cp "$SQL" "$SQLU"
+printf '%s\n' '{"kind":"amend","ts":"2026-01-01T00:00:00Z","branch":"b","target_head":"H1","finding_id":"sq-2","artifact":"diff","perspective":"off","set":{"verdict":"fixed"},"reason":"raw"}' >> "$SQLU"
+OUT=$(CR_LEDGER="$SQLU" bash "$LA" suggestion-check --branch b --head H1 --id sq-1 2>&1); RC=$?
+check "SQ2 an imp row with only a raw unsigned fixed amend does not qualify" "$RC" "3"
+CR_LEDGER="$SQL" bash "$LA" amend --head H1 --id sq-2 --set verdict=fixed --reason fixed 2>/dev/null
+sc --head H1 --id sq-1
+check "SQ2 a panel imp row with a signed fixed amend lets fixed through" "$RC" "0"
+CR_LEDGER="$SQL" bash "$LA" finding --branch b --head H2 --model codex --id sq-3 --severity sug --file a.sh --line 3 2>/dev/null
+sc --head H2 --id sq-3
+check "SQ2 the exception is head-scoped" "$RC" "3"
+CR_LEDGER="$SQL" bash "$LA" avail --branch b --head H3 --model codex --status ok 2>/dev/null
+CR_LEDGER="$SQL" bash "$LA" finding --branch b --head H3 --model codex --id sq-5 --severity imp --file a.sh --line 9 --verdict fixed 2>/dev/null
+CR_LEDGER="$SQL" bash "$LA" finding --branch b --head H3 --model codex --id sq-6 --severity sug --file a.sh --line 3 2>/dev/null
+sc --head H3 --id sq-6
+check "SQ2 a verdict carried on a finding row never qualifies" "$RC" "3"
+CR_LEDGER="$SQL" bash "$LA" avail --branch b --head H5 --model codex --status ok 2>/dev/null
+CR_LEDGER="$SQL" bash "$LA" finding --branch b --head H5 --model nopanel --id sq-4 --severity imp --file a.sh --line 9 2>/dev/null
+CR_LEDGER="$SQL" bash "$LA" amend --head H5 --id sq-4 --set verdict=fixed --reason fixed 2>/dev/null
+CR_LEDGER="$SQL" bash "$LA" finding --branch b --head H5 --model codex --id sq-9 --severity sug --file a.sh --line 3 2>/dev/null
+sc --head H5 --id sq-9
+check "SQ2 a model with no panel avail row never qualifies" "$RC" "3"
+CR_LEDGER="$SQL" bash "$LA" finding --branch b --head H1 --model codex --id sq-7 --severity sug --file "(review body)" --line 0 2>/dev/null
+sc --head H1 --id sq-7
+check "SQ3 a (review body) sug row exits 0" "$RC" "0"
+CR_LEDGER="$SQL" bash "$LA" finding --branch b --head H3 --model codex --id sq-8 --severity crit --file a.sh --line 3 2>/dev/null
+sc --head H3 --id sq-8
+check "SQ3 a crit row exits 0" "$RC" "0"
+SQLM="$tmp/suggestion-check-000.jsonl"
+cp "$SQL" "$SQLM"
+chmod 000 "$SQLM"
+if [ "$(id -u)" = 0 ]; then
+  check "SQ3 a mode-000 ledger exits 2 (skipped as root)" "2" "2"
+else
+  OUT=$(CR_LEDGER="$SQLM" bash "$LA" suggestion-check --branch b --head H1 --id sq-1 2>&1); RC=$?
+  check "SQ3 a mode-000 ledger exits 2" "$RC" "2"
+fi
+chmod 600 "$SQLM"
+mkdir -p "$tmp/nokey-home" "$tmp/badkey-home/.config/himmel"
+printf 'not-a-key\n' > "$tmp/badkey-home/.config/himmel/go-hmac.key"
+OUT=$(HOME="$tmp/nokey-home" CR_LEDGER="$SQL" bash "$LA" suggestion-check --branch b --head H1 --id sq-1 2>&1); RC=$?
+check "SQ3 with no GO key the signed exception is closed" "$RC" "3"
+OUT=$(HOME="$tmp/badkey-home" CR_LEDGER="$SQL" bash "$LA" suggestion-check --branch b --head H1 --id sq-1 2>&1); RC=$?
+check "SQ3 with a GO key that is not 64 hex the verb exits 2" "$RC" "2"
+sc --head H1 --id no-such
+check "SQ4 an unknown id with no candidate flags exits 2" "$RC" "2"
+check "SQ4 and says unknown finding" "$(printf '%s' "$OUT" | grep -c 'unknown finding')" "1"
+sc --head H9 --id no-such --severity sug --file a.sh
+check "SQ4 the candidate form sug with no row exits 3" "$RC" "3"
+sc --head H9 --id no-such --severity imp --file a.sh
+check "SQ4 the candidate form imp with no row exits 0" "$RC" "0"
+sc --head H9 --id no-such --severity sug
+check "SQ4 a candidate with only one flag is an unknown finding" "$RC" "2"
+CR_LEDGER="$SQL" bash "$LA" finding --branch b --head H4 --model codex --id x --severity sug --file a.sh --line 3 --perspective off 2>/dev/null
+CR_LEDGER="$SQL" bash "$LA" finding --branch b --head H4 --model codex --id x --severity imp --file a.sh --line 3 --perspective on 2>/dev/null
+sc --head H4 --id x --perspective off
+check "SQ4 perspective off is the sug row" "$RC" "3"
+sc --head H4 --id x --perspective on
+check "SQ4 perspective on is the imp row" "$RC" "0"
+sc --head H4 --id x --perspective off --severity imp --file a.sh
+check "SQ4 candidate flags never override an existing sug row" "$RC" "3"
+check "SQ4 the verb writes nothing to the ledger" "$(grep -c '"kind":"suggestion-check"' "$SQL")" "0"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
