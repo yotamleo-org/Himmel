@@ -1687,12 +1687,13 @@ sr_sha() { sha256_stdin; }
 sr_reason() { printf '%s\n' "$1" >> "$SR/reasons.txt"; }
 
 sr_walk() {
-    local name="$1" strict="$2" dir="$3" cur first hdr prev lines sha plines psha list="" n=0 f w0i
+    local name="$1" strict="$2" dir="$3" cur first hdr prev lines sha plines psha list="" n=0 f w0i g gens
     w0i=$(jq -rn --argjson e "$SR_W0" '$e | todate' 2> /dev/null) || w0i=""
     cur="$dir/$name"
     : > "$SR/$name.tsv"
     if [ ! -f "$cur" ]; then
-        if [ -e "$cur.next" ] || [ -n "$(find "$dir" -maxdepth 1 -name "$name.2*" 2> /dev/null | head -n 1)" ]; then sr_reason "$name: current file missing (rotation interrupted)"; return 0; fi
+        gens=0; for g in "$dir/$name".2*; do [ -e "$g" ] && gens=1; done
+        if [ -e "$cur.next" ] || [ "$gens" = 1 ]; then sr_reason "$name: current file missing (rotation interrupted)"; return 0; fi
         [ "$strict" = 1 ] && sr_reason "$name: no log at all, nothing at or before $SR_SINCE"
         return 0
     fi
