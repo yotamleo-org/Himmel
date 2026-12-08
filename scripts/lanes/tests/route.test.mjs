@@ -7,7 +7,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
-import { decide as decideWith, collect, laneOfInstance, loadTable, lintInputs, lintTable, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
+import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, lintInputs, lintTable, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -242,8 +242,6 @@ test('Claude bank spent and a Gemini bank open moves a design thread to the Anti
   assert.equal(r.lane, 'antigravity-t3');
   assert.equal(r.model, 'gemini-4-neon');
   assert.equal(r.class, 'deep', 'the fallback keeps the class');
-  assert.equal(decide(loadTable(), s, { kind: 'build', role: 't3' }).lane, 'sonnet', 'a build stays on Claude');
-  assert.equal(decide(loadTable(), s, { kind: 'design' }).lane, 'opus', 'a worker stays native');
 });
 
 test('Claude bank spent and the Gemini bank unknown or empty keeps a design thread on Claude', () => {
@@ -1736,4 +1734,135 @@ test('named-lane selection and cross-lane verification preserve provider pins an
   const excludedJudgeAgy = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'anthropic', '--instance', 'antigravity', '--model', 'gemini-4-neon', '--effort', 'high'], env));
   assert.equal(excludedJudgeAgy.ok, true);
   assert.equal(excludedJudgeAgy.route.provider, 'google-antigravity');
+});
+
+const FAMILY_LANES = {
+  anthropic: ['haiku', 'sonnet', 'opus', 'fable'],
+  'openai-codex': ['codex-t3'],
+  'google-antigravity': ['antigravity-t3'],
+  'grok-harness': ['grok-t3', 'cursor-t3'],
+};
+const familySnap = (spentFamilies = []) => {
+  const spentLanes = new Set(spentFamilies.flatMap((f) => FAMILY_LANES[f]));
+  const lanes = { parent: lane(), api: lane(), 'copilot-cli': lane({ up: false }) };
+  for (const id of Object.values(FAMILY_LANES).flat()) {
+    const bank = spentLanes.has(id) ? 'spent' : 'open';
+    const held = REGISTRY.lanes.find((l) => l.id === id);
+    lanes[id] = lane({ bank, ...(held.class === 'claude-tier' ? {} : { models: Object.fromEntries(held.models.map((m) => [m.id, { bank }])) }) });
+  }
+  return snap({ lanes });
+};
+const FAILOVER_KINDS = ['chief', 'build', 'research', 'extract', 'design', 'chief-coordination'];
+
+test('Claude exhausted routes chief to antigravity-t3 gemini-4-carbon and impl and leaf to the next healthy family', () => {
+  const table = loadTable();
+  const s = familySnap(['anthropic']);
+  const chief = decide(table, s, { kind: 'chief' });
+  assert.deepEqual([chief.lane, chief.model, chief.provider], ['antigravity-t3', 'gemini-4-carbon', 'google-antigravity']);
+  for (const kind of ['build', 'extract', 'research']) {
+    const r = decide(table, s, { kind });
+    assert.equal(r.refusal, undefined, `${kind}: ${JSON.stringify(r)}`);
+    assert.equal(r.lane, 'antigravity-t3', kind);
+    assert.notEqual(r.provider, 'anthropic', kind);
+  }
+  assert.equal(decide(table, s, { kind: 'extract' }).class, 'leaf');
+});
+
+test('the chief chain runs native, then antigravity-t3, codex-t3, grok-t3, as each family is spent', () => {
+  const table = loadTable();
+  const lead = (spent) => decide(table, familySnap(spent), { kind: 'chief' });
+  assert.equal(lead([]).model, 'claude-opus-5-5');
+  assert.equal(lead(['anthropic']).model, 'gemini-4-carbon');
+  const codex = lead(['anthropic', 'google-antigravity']);
+  assert.deepEqual([codex.lane, codex.model], ['codex-t3', 'gpt-6.2-sol']);
+  const grok = lead(['anthropic', 'google-antigravity', 'openai-codex']);
+  assert.deepEqual([grok.lane, grok.model], ['grok-t3', 'grok-4.7']);
+});
+
+test('every single-provider exhaustion still routes every kind to a live family', () => {
+  const table = loadTable();
+  for (const spent of Object.keys(FAMILY_LANES)) {
+    for (const kind of FAILOVER_KINDS) {
+      const r = decide(table, familySnap([spent]), { kind });
+      assert.equal(r.refusal, undefined, `${spent} exhausted, ${kind}: ${JSON.stringify(r)}`);
+      assert.equal(r.bank, 'open', `${spent} exhausted, ${kind} must land on an open bank`);
+      assert.notEqual(r.provider, spent, `${spent} exhausted, ${kind} stayed on it`);
+    }
+  }
+});
+
+const COOLING = { anthropic: { cooldown_until: '2026-12-08T12:30:00Z', reason: 'rate-limit' } };
+const at = (iso) => Date.parse(iso);
+
+test('an active provider-health cooldown skips the provider and an expired one admits it', () => {
+  const table = loadTable();
+  const run = (now) => {
+    const s = collect({ kind: 'chief', class: 'himmel-code' }, { deps: deps({ providerHealth: COOLING, now, bankExec: () => ALL_OPEN }) });
+    const base = familySnap();
+    const claude = Object.fromEntries(FAMILY_LANES.anthropic.map((id) => [id, s.lanes[id]]));
+    return { s, r: decide(table, { ...base, lanes: { ...base.lanes, ...claude } }, { kind: 'chief' }) };
+  };
+  const cooling = run(at('2026-12-08T12:00:00Z'));
+  assert.equal(cooling.s.lanes.opus.up, false);
+  assert.equal(cooling.s.lanes.opus.cooldown, true);
+  assert.equal(cooling.r.lane, 'antigravity-t3');
+  const expired = run(at('2026-12-08T12:30:01Z'));
+  assert.equal(expired.s.lanes.opus.cooldown, undefined);
+  assert.equal(expired.r.lane, 'opus');
+});
+
+test('a missing, unreadable or malformed provider-health.json reads as healthy', () => {
+  const dir = makeTmpDir('provider-health-');
+  assert.deepEqual(readProviderHealth(join(dir, 'absent.json')), {});
+  writeFileSync(join(dir, 'bad.json'), '{not json');
+  assert.deepEqual(readProviderHealth(join(dir, 'bad.json')), {});
+  writeFileSync(join(dir, 'odd.json'), JSON.stringify({ providers: { anthropic: { cooldown_until: 'soon' } } }));
+  assert.equal(activeCooldowns(readProviderHealth(join(dir, 'odd.json')), at('2026-12-08T12:00:00Z')).size, 0);
+  writeFileSync(join(dir, 'ok.json'), JSON.stringify({ providers: COOLING }));
+  assert.deepEqual([...activeCooldowns(readProviderHealth(join(dir, 'ok.json')), at('2026-12-08T12:00:00Z')).keys()], ['anthropic']);
+  const s = collect({ kind: 'chief', class: 'himmel-code' }, { deps: deps({ providerHealth: readProviderHealth(join(dir, 'absent.json')), bankExec: () => ALL_OPEN }) });
+  assert.equal(s.lanes.opus.up, true);
+});
+
+test('table --check-resilience passes on the full table and fails when a slot keeps one vendor family', () => {
+  const ok = rcli(['table', '--check-resilience']);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /table resilience: ok/);
+  assert.deepEqual(resilienceGaps(loadTable(), REGISTRY), []);
+
+  const dir = makeTmpDir('resilience-');
+  let n = 0;
+  const broken = (mutate) => {
+    const t = loadTable();
+    mutate(t);
+    const path = join(dir, `table-${n += 1}.json`);
+    writeFileSync(path, JSON.stringify(t));
+    return { path, table: t };
+  };
+  const chiefOne = broken((t) => { t.chains.chief.lanes = ['native']; });
+  const chiefRun = rcli(['table', '--check-resilience', '--table', chiefOne.path]);
+  assert.equal(chiefRun.status, 1);
+  assert.match(chiefRun.stderr, /chief chain class deep/);
+  const leafOne = broken((t) => { t.chains.impl.lanes = ['native', 'antigravity-t3']; });
+  const leafRun = rcli(['table', '--check-resilience', '--table', leafOne.path]);
+  assert.equal(leafRun.status, 1);
+  assert.match(leafRun.stderr, /capability class leaf/);
+  assert.ok(resilienceGaps(leafOne.table, REGISTRY).some((g) => /removing anthropic leaves 1 vendor families/.test(g)));
+  const crOne = broken((t) => { t.chains.think.lanes = ['native']; });
+  assert.ok(resilienceGaps(crOne.table, REGISTRY).some((g) => /CR slot cr-critic/.test(g)));
+});
+
+test('copilot-cli is refused for impl, chief and think routes and admitted only for harness-smoke', () => {
+  const table = loadTable();
+  const s = familySnap();
+  s.lanes['copilot-cli'] = lane({ up: true });
+  for (const kind of ['build', 'chief', 'design', 'research', 'extract']) {
+    const r = decide(table, s, { kind, named_lane: 'copilot-cli' });
+    assert.ok(['no-lane', 'no-model-for-class'].includes(r.refusal), `${kind}: ${JSON.stringify(r)}`);
+    assert.notEqual(decide(table, s, { kind }).lane, 'copilot-cli', kind);
+  }
+  const smoke = decide(table, s, { kind: 'harness-smoke', named_lane: 'copilot-cli' });
+  assert.equal(smoke.refusal, undefined, JSON.stringify(smoke));
+  assert.deepEqual([smoke.lane, smoke.model], ['copilot-cli', 'auto']);
+  assert.notEqual(decide(table, s, { kind: 'harness-smoke' }).lane, 'copilot-cli', 'never picked unnamed');
 });
