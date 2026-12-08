@@ -443,6 +443,35 @@ quote_mask() {
     return 0
 }
 
+is_help_form() {
+    local k="$1" w tgt help="" fdre=$'^\003([0-9]+|-)$'
+    local -a ws
+    ws=()
+    while [ "$k" -lt "$n" ]; do
+        w="${a[$k]}"
+        case "$w" in
+            '<') return 1 ;;
+            '>')
+                k=$((k + 1)); tgt="${a[$k]:-}"
+                [ "$tgt" = /dev/null ] || [[ $tgt =~ $fdre ]] || return 1 ;;
+            [0-9]*)
+                case "$w" in *[!0-9]*) return 1 ;; esac
+                [ "${a[$((k + 1))]:-}" = '>' ] || return 1 ;;
+            --help|-h) help="$w"; ws[${#ws[@]}]="$w" ;;
+            *) ws[${#ws[@]}]="$w" ;;
+        esac
+        k=$((k + 1))
+    done
+    [ -n "$help" ] || return 1
+    [ "${ws[$((${#ws[@]} - 1))]}" = "$help" ] || return 1
+    [ "${#ws[@]}" -eq 2 ] || [ "${#ws[@]}" -eq 3 ] || return 1
+    for w in "${ws[@]}"; do
+        [ "$w" = "$help" ] && continue
+        case "$w" in ''|[!a-z]*|*[!a-z-]*) return 1 ;; esac
+    done
+    return 0
+}
+
 segment_has_write() {
     local -a a
     local IFS=$' \t\n' seg="$1"
@@ -452,7 +481,7 @@ segment_has_write() {
     # shellcheck disable=SC2206 # intentional word split for tokenisation
     a=($seg)
     set +f
-    local n=${#a[@]} i=0 j scr
+    local n=${#a[@]} i=0 j scr node_i scr_j
     local nm strict=0
     while [ "$i" -lt "$n" ]; do
         case "${a[$i]}" in
@@ -490,6 +519,7 @@ segment_has_write() {
         node|node.exe|*/node|*/node.exe) ;;
         *) return 1 ;;
     esac
+    node_i=$i
     j=$((i + 1)); scr=""
     while [ "$j" -lt "$n" ]; do
         case "${a[$j]}" in
@@ -513,6 +543,7 @@ segment_has_write() {
         *) return 1 ;;
     esac
     DETECTED_SCRIPT="$scr"
+    scr_j=$j
     j=$((j + 1))
     while [ "$j" -lt "$n" ]; do
         case "${a[$j]}" in
@@ -521,6 +552,8 @@ segment_has_write() {
                 j=$((j + 1))
                 case "${a[$j]:-}" in '<'|'>') ;; *) j=$((j + 1)) ;; esac ;;
             *)  if is_write_verb "${a[$j]}" "${a[$((j + 1))]:-}"; then
+                    [ "$node_i" -eq 0 ] && [ "$scr_j" -eq 1 ] && [ -z "$DETECTED_VAR" ] &&
+                        is_help_form "$j" && return 1
                     DETECTED_VERB="${a[$j]}"
                     [ "$DETECTED_VERB" = "worklog" ] && DETECTED_VERB="worklog add"
                     [ "$DETECTED_VERB" = "roadmap" ] && DETECTED_VERB="roadmap ${a[$((j + 1))]}"
@@ -534,7 +567,7 @@ segment_has_write() {
 }
 
 has_jira_write() {
-    local t stmt sub seg kw ekw nm val rest exec_cmd et
+    local t stmt sub seg kw ekw nm val rest exec_cmd et fd
     local -a ets
     local rest="$1" head lseg lok
     t=""
@@ -563,6 +596,7 @@ has_jira_write() {
     t="${t%%$'\001'*}"
     t="${t//&>>/>>}"
     t="${t//&>/>}"
+    for fd in 0 1 2 3 4 5 6 7 8 9 -; do t="${t//>&$fd/>$'\003'$fd}"; done
     t="${t//>&/>}"
     t="${t//>|/>}"
     t="${t//<&/<}"
@@ -740,10 +774,12 @@ VAREOF
 }
 
 loop_jira_write() {
-    local t stmt kw found=0 xa depth=0
+    local t stmt kw found=0 xa depth=0 fd
     local -a xt
     LOOP_SEEN=0; XARGS_SEEN=0
-    t="${1//&>>/>>}"; t="${t//&>/>}"; t="${t//>&/>}"; t="${t//>|/>}"; t="${t//<&/<}"
+    t="${1//&>>/>>}"; t="${t//&>/>}"
+    for fd in 0 1 2 3 4 5 6 7 8 9 -; do t="${t//>&$fd/>$'\003'$fd}"; done
+    t="${t//>&/>}"; t="${t//>|/>}"; t="${t//<&/<}"
     t="${t//&&/$'\n'}"; t="${t//||/$'\n'}"
     t="${t//[;&|()]/$'\n'}"
     while IFS= read -r stmt; do
