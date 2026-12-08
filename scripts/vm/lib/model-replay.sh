@@ -1,27 +1,7 @@
 #!/usr/bin/env bash
-# model-replay.sh — record-once / replay-without-model for a model-driven check.
-# Source it; bash 3.2 safe.
-#
-# A check that needs a live model records the artifact the model produced under
-# a key hashed from its inputs (model + prompt + any extra input file). The next
-# run with the same key restores that artifact and makes NO model call; a changed
-# input changes the key and re-records. Idea borrowed from tester-army/e2e
-# (Apache-2.0); no code taken.
-#
-#   replay_key <model> <input-file>...           -> prints the sha256 key (rc 2: input unreadable)
-#   replay_valid <cache-dir> <key>               -> rc 0 when a checksum-valid recording exists
-#   replay_run <cache-dir> <key> <artifact> -- <record-cmd> [args...]
-#       Sets REPLAY_MODE_USED=replay|record and REPLAY_MODEL_CALLS=0|1.
-#       rc 0 ok; the record command's rc when it fails; 4 replay-only with no
-#       valid recording; 2 an unknown HIMMEL_REPLAY_MODE; 5 the record command wrote no artifact.
-#
-# HIMMEL_REPLAY_MODE: auto (default: replay if recorded, else record) |
-#   record (always call the model and overwrite) | replay-only (never call it).
-# A recording is valid only when its stored sha256 matches the artifact bytes, so
-# a hand-edited or half-written recording is re-recorded, never replayed.
-#
-# The key covers only what is listed: a check whose answer also depends on code
-# the model read must list that code as an input file, or it will replay stale.
+# model-replay.sh — record-once / replay-without-model for a model-driven check. Source it; bash 3.2 safe.
+# Functions: replay_key <model> <input-file>..., replay_valid <cache-dir> <key>, replay_run <cache-dir> <key> <artifact> -- <cmd>...
+# HIMMEL_REPLAY_MODE: auto (default) | record | replay-only; a recording replays only when its stored sha256 matches.
 
 # shellcheck disable=SC2034  # REPLAY_MODE_USED / REPLAY_MODEL_CALLS are read by the sourcing caller
 replay_sha256() {

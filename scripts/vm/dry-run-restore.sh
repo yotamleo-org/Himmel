@@ -1,51 +1,7 @@
 #!/usr/bin/env bash
-# dry-run-restore.sh — prove a clone can be restored/booted/reached over ssh
-# and then powered back off, WITHOUT touching its guest filesystem at all
-# (written to verify himmel-ar-1's usability after it was
-# interrupted mid-restore_snapshot during the after-report.sh incident this
-# ticket's hardening responds to; the operator runs this, not this session).
-#
-# Platform guard (linux-only): drives VirtualBox via VBoxManage/vbox.py and
-# ssh-probes the guest on the Linux station. Same sibling as after-report.sh.
-#
-# Does exactly four real VBoxManage-touching things, in order, all under the
-# SAME vm-lock as after-report.sh (scripts/vm/vm-lock.sh) so it can never
-# race a live after-report.sh run against the same clone:
-#   1. restore_snapshot(<vm>, <snapshot>)
-#   2. ensure_running(<vm>)
-#   3. wait_for_ssh(127.0.0.1, <port>)   -- proves the guest actually boots
-#      and its sshd answers; NEVER logs in, NEVER touches the guest checkout
-#   4. power_off(<vm>)                   -- always, even on failure
-#
-# Usage: scripts/vm/dry-run-restore.sh <vm-name> [snapshot]
-#   snapshot defaults to HIMMEL_VM_AR_SNAPSHOT or "suite-ready-v4" (the
-#   current default) — NOT "suite-ready" (v1, kept
-#   deliberately, never deleted: himmel-ar-1's disk chain still runs back
-#   through it), which pinned netplan to the SOURCE VM's own MAC and so could
-#   never answer ssh from any clone at all; NOT "suite-ready-v2" (fixed that,
-#   but still exists on ubuntu_new, superseded); and NOT "suite-ready-v3"
-#   (also kept, also superseded) — a linked clone also inherits the source's
-#   /etc/machine-id and ssh host keys verbatim, an identity collision v2
-#   predates and v3 fixed by shipping unpersonalised (machine-id zeroed, host
-#   keys removed, a first-boot oneshot regenerating both). That is why a
-#   clone's OWN baseline snapshot must be taken AFTER its first boot, not
-#   before — a rule v4 inherits unchanged. v4 adds Guest
-#   Additions, bidirectional clipboard AND drag-and-drop as machine config, a
-#   tty1 auto-login console, and node 24.20.0 + npm 11.19.0 + bun 1.4.2 +
-#   Claude Code 2.1.263 on top, closing the runtime-skew gap (v3
-#   shipped node 18.19.1 against this repo's .nvmrc pin of 24). See
-#   after-report.sh's own header for the full image-level explanation and
-#   the migration record (himmel-ar-1 was deleted and re-cloned
-#   from the golden v4 image, identity verified regenerated, not a rename of
-#   the snapshot name). This script itself verifies the named snapshot
-#   actually exists on <vm-name> before touching anything (see the
-#   vbox.list_snapshots check below) rather than assuming.
-#
-# Same opt-in guard as after-report.sh: an
-# unset VBOXMANAGE_PATH requires HIMMEL_VM_AR_LIVE=1 to fall through to the
-# real default. Env otherwise mirrors after-report.sh's own knobs
-# (VBOXMANAGE_PATH, HIMMEL_VM_PYTHON, HIMMEL_VM_AR_SSH_WAIT, the HIMMEL_VM_LOCK*
-# family) — see that script's header for the full list and defaults.
+# dry-run-restore.sh — prove a clone restores, boots and answers ssh, then powers off, without touching its guest filesystem.
+# Usage: dry-run-restore.sh <vm-name> [snapshot]; snapshot defaults to HIMMEL_VM_AR_SNAPSHOT or suite-ready-v4. See after-report.sh for env knobs.
+# Platform guard (linux-only): drives VirtualBox via VBoxManage/vbox.py and ssh-probes the guest on the Linux station.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

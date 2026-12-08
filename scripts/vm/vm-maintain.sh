@@ -1,43 +1,6 @@
 #!/usr/bin/env bash
-# vm-maintain.sh - keep one himmel test VM current, snapshot it, and report a dead login.
-#
-# WHY: test VMs rot between uses. On 2026-11-07 a VM proof worker failed because every snapshot's
-# Claude login had expired and the VM had no Codex or CLI proxy; nobody knew until a worker was
-# launched. A pure-code run (no model turn, no paid call) fixes the packages and a probe names the
-# login that needs the operator before a worker needs it.
-#
-#   vm-maintain.sh run   <vm> [--no-secret-scan]   one maintenance pass
-#   vm-maintain.sh probe <vm>                      report a dead login, silent when all are live
-#
-# run: take the vm-lock, boot the VM from its CURRENT state (no restore), apt update + upgrade, bring
-# claude to the pin in scripts/machine-setup/installer-pins.sh, codex to npm latest (himmel-update.sh's
-# rule, there is no codex pin), the CLIProxyAPI binary to the pin in scripts/setup/cli-proxy-lane.sh,
-# power off, snapshot IN PLACE as maint-YYYYMMDD-HHMM (never a clone: a snapshot may hold a login),
-# record it, prune maint-* beyond the last $KEEP_DATED. Any failed step stops the run with
-# "FAILED <step>", takes no snapshot, records nothing, and the VM is powered off on every exit path.
-# Steps: lock boot apt-update apt-upgrade claude-update codex-update cli-proxy-update secret-scan snapshot
-#
-# --no-secret-scan: for the one run an operator makes by hand after checking the VM holds no host copy.
-#
-# probe: boot, read the login files in the guest (a free check, no model turn), power off. Claude is
-# expired when its refresh token is past refreshTokenExpiresAt (or absent with the access token past
-# expiresAt); codex when ~/.codex/auth.json has no refresh token; cli-proxy when no enabled
-# ~/.cli-proxy-api/codex-*.json carries one. "live" means "not provably expired": a token revoked
-# server-side is only found by a real turn, which this probe never spends. The probe reads the VM's
-# CURRENT state only; probing each saved snapshot is not done here. An expired login prints
-# the exact command to run on the guest and pages the operator ONCE per CLI through
-# scripts/luna/cadence-alert.sh (its dedupe sentinel); a live login clears that page, so a later
-# death pages again. Probes the VM's current state (it is the newest snapshot right after a run).
-#
-# The newest good snapshot per VM lives in ONE file: $STATE_DIR/newest-good.tsv
-# (default ~/.himmel/state/vm-maintain/newest-good.tsv), lines "<vm><TAB><snapshot><TAB><utc iso>".
-#
-# Waits behind other workers: export HIMMEL_VM_LOCK_WAIT=<seconds> (vm-lock.sh default 0 = refuse).
-# Exit: 0 ok / all live; 1 FAILED step or an expired login; 2 usage or lock refused.
-#
-# Seams (tests): VM_MAINTAIN_GUEST_EXEC, VM_MAINTAIN_VMSDK, VM_MAINTAIN_VBOX, VM_MAINTAIN_ALERT,
-# VM_MAINTAIN_STATE_DIR, VM_MAINTAIN_NOW (YYYYMMDD-HHMM), HIMMEL_VM_LOCK_DIR.
-#
+# vm-maintain.sh - keep one himmel test VM current, snapshot it, and report a dead login (run <vm> [--no-secret-scan] | probe <vm>).
+# Exit: 0 ok / all live; 1 FAILED step or an expired login; 2 usage or lock refused. HIMMEL_VM_LOCK_WAIT=<seconds> waits behind other workers.
 # Platform guard (linux-only): VirtualBox on the Linux station.
 # shellcheck disable=SC2016  # the guest commands are single-quoted on purpose: $HOME expands in the guest
 set -uo pipefail

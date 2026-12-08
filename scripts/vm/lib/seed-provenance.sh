@@ -1,32 +1,7 @@
 #!/usr/bin/env bash
-# seed-provenance.sh — pre-seed a guest HOME with a user's own Claude/himmel-
-# adjacent state before a himmel install.
-# Runs ON the guest, from scripts/vm/provenance-roundtrip.sh. Every file is
-# written directly (never through the claude CLI: the guest is not signed in,
-# and the CLI creates state of its own on first run).
-#
-# Writes, next to itself (the harness's /tmp/rt-work):
-#   seeded.list   every seeded path, absolute, one per line (the byte-identity set)
-#   state.list    the telegram + bridge state seeded for the --purge-state
-#                 variant (three files, their two directories): a plain uninstall
-#                 must keep them and --purge-state must remove them, so they are
-#                 NOT in seeded.list (whose paths must always survive)
-#   seed-state/   facts the checks compare against later: the crontab text,
-#                 mine.service's enabled state, and pristine copies of the
-#                 seeded JSON files
-#
-# RT_PROFILE=all (the harness's --profile all) also seeds executable stubs
-# ~/.local/bin/qmd and ~/.local/bin/graphify. They exist only so the qmd and
-# graphmap cadence arms find an absolute executable (`command -v`) and install
-# can arm its crontab lines; they are the USER's own pre-existing files, listed
-# in seeded.list, so uninstall must leave them alone and nothing counts them as
-# himmel's.
-#
-#
-# Refuses (rc 2, writing nothing) unless HIMMEL_RT_GUEST=1, when any target
-# already exists (~/.bashrc excepted: the seed lines are PREPENDED to the
-# image's own, ahead of its interactive-shell guard, so a login shell reads
-# them), or when the user already has a crontab.
+# seed-provenance.sh — pre-seed a guest HOME with a user's own Claude/himmel-adjacent state before a himmel install.
+# Runs ON the guest from provenance-roundtrip.sh; writes seeded.list, state.list and seed-state/ next to itself.
+# Refuses (rc 2, writing nothing) unless HIMMEL_RT_GUEST=1, a target exists, or the user already has a crontab.
 # shellcheck disable=SC2016 # jq programs and literal shell lines are single-quoted on purpose.
 set -u
 export LC_ALL=C

@@ -1,30 +1,7 @@
 #!/usr/bin/env bash
-# adopted-features-guest.sh -- GUEST side of the VM e2e adopted-features stage.
-#
-# Runs ON a test VM against a staged himmel tree (scripts/vm/adopted-features-e2e.sh
-# stages it and calls this). For each of the thirteen feature rows it adopts himmel into
-# a scratch git project with scripts/adopt.sh, then HIDES the staged himmel tree
-# (mv <tree> <tree>.away) so that nothing a row runs can reach the clone, and runs one
-# check per row from the project:
-#   1 /pr-check + review-owed gates   2 /cr-scores /cr-tune   3 no force push
-#   4 check-ci.sh                     5 merge gate            6 merge-on-green solo
-#   7 usage preflight                 8 /morning-report       9 inject-initiative
-#  10 /afk-shift                     11 handover resume      12 session end hook
-#  13 Fleet page (himmelctl ui)
-# Each row prints `ROW <n> PASS|FINDING|FAIL <name>: <detail>`. A FINDING is a row that
-# cannot run from an adopted project, with the cause; it never fails the stage, and a
-# row is never skipped silently. gh is a stub on PATH (the credential-free guest has no
-# gh auth), so no row proves a live authenticated forge verdict.
-#
-# Env: HIMMEL_ADOPTED_E2E_GUEST=1 (required: adopt writes into $HOME, so this refuses
-#      anywhere but the VM driver); ADOPTED_E2E_RED=1 (RED control: row 3's adopted
-#      gate is deleted before it runs, so row 3 must FAIL).
-# Usage: HIMMEL_ADOPTED_E2E_GUEST=1 bash scripts/vm/adopted-features-guest.sh [tree-root]
-# Exit: 0 no FAIL row and all thirteen rows reported; 1 a row failed; 2 not on the VM.
-# The final line is `RESULT: N failure(s), M finding(s)`.
-#
-# Sourced (BASH_SOURCE != $0) it defines only the helpers and row functions, for the
-# hermetic test.
+# adopted-features-guest.sh -- GUEST side of the VM e2e adopted-features stage: one check per feature row.
+# Needs HIMMEL_ADOPTED_E2E_GUEST=1 (refuses anywhere but the VM driver); ADOPTED_E2E_RED=1 is the RED control.
+# Exit: 0 no FAIL row; 1 a row failed; 2 not on the VM. Final line: `RESULT: N failure(s), M finding(s)`.
 
 row_report() { printf 'ROW %s %s %s: %s\n' "$1" "$3" "$2" "$4"; }
 

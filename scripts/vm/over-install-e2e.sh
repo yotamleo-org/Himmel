@@ -1,29 +1,7 @@
 #!/usr/bin/env bash
-# over-install-e2e.sh -- host-driven over-install stage of the VM e2e.
-#
-# Stages two git-archive trees onto a VM (the BASE release tag and the CANDIDATE ref)
-# and runs scripts/vm/over-install-guest.sh there: install the base with its own
-# installer, configure a project + secret + commit rule, install the candidate over it,
-# and assert the install converged. Opt-in: scripts/test-install-symmetry-vm.sh runs it
-# after a green symmetry pass only when HIMMEL_VM_E2E_OVERINSTALL=1; it can also be run
-# on its own.
-#
-# Refs (env, default in brackets):
-#   OVERINSTALL_BASE_REF  the installed release [v1.1.2]
-#   OVERINSTALL_CAND_REF  the version installed over it [HEAD]
-#
-# Usage: bash scripts/vm/over-install-e2e.sh [--expect-red] [user@host] [port] [identity]
-#   --expect-red  RED control: the guest duplicates one settings hook entry after the
-#                 over-install and the run exits 0 only when the stage FAILS on the
-#                 "hooks appear once each" assertion (proves the stage can fail).
-#                 Never run it as the real stage.
-#
-# The stage installs into the guest HOME: run it on a disposable clone restored to a
-# clean snapshot (the himmel-ar-N clones at suite-ready-v4), never the golden image,
-# and restore + power off afterwards.
-#
-# Exit: 0 passed (or, with --expect-red, failed as expected); 1 an assertion failed
-# (or --expect-red did not fail); 2 bad inputs; 3 VM unreachable / vm.mode none.
+# over-install-e2e.sh -- host-driven over-install stage of the VM e2e: installs a base release, then the candidate over it.
+# Usage: over-install-e2e.sh [--expect-red] [user@host] [port] [identity]; refs from OVERINSTALL_BASE_REF / OVERINSTALL_CAND_REF.
+# Exit: 0 passed; 1 an assertion failed; 2 bad inputs; 3 VM unreachable / vm.mode none. Run on a disposable restored clone.
 set -uo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

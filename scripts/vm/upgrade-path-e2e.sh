@@ -1,28 +1,7 @@
 #!/usr/bin/env bash
-# upgrade-path-e2e.sh -- host-driven upgrade-path stage of the VM e2e.
-#
-# Stages THIS worktree onto a VM and runs scripts/vm/upgrade-path-guest.sh there:
-# baseline pins -> station targets -> himmel-doctor / graphify / qmd / cli-proxy /
-# lane-canary --dry-run assertions. Opt-in: scripts/test-install-symmetry-vm.sh runs
-# it after a green symmetry pass only when HIMMEL_VM_E2E_UPGRADE=1; it can also be
-# run on its own.
-#
-# The upgrade TARGETS are stage inputs (env), not repo pins, so the stage stays
-# independent of whichever dependency PR carries them:
-#   UPGRADE_AST_GREP_VERSION  UPGRADE_GRAPHIFY_VERSION
-#   UPGRADE_CLIPROXY_VERSION  UPGRADE_CLIPROXY_SHA256
-#
-# Usage: bash scripts/vm/upgrade-path-e2e.sh [--expect-red] [user@host] [port] [identity]
-#   --expect-red  RED control: swaps in a deliberately bad cli-proxy-api sha256 and
-#                 exits 0 only when the stage FAILS on the checksum (proves the
-#                 stage can fail). Never run it as the real stage.
-#
-# The stage installs tools into the guest HOME and a baseline tree: run it on a
-# disposable clone restored to a clean snapshot (the himmel-ar-N clones at
-# suite-ready-v4), never the golden image, and restore + power off afterwards.
-#
-# Exit: 0 passed (or, with --expect-red, failed as expected); 1 an assertion failed
-# (or --expect-red did not fail); 2 bad inputs; 3 VM unreachable / vm.mode none.
+# upgrade-path-e2e.sh -- host-driven upgrade-path stage of the VM e2e: stages this worktree and runs upgrade-path-guest.sh.
+# Usage: upgrade-path-e2e.sh [--expect-red] [user@host] [port] [identity]; targets come from the UPGRADE_* env inputs.
+# Exit: 0 passed; 1 an assertion failed; 2 bad inputs; 3 VM unreachable / vm.mode none. Run on a disposable restored clone.
 set -uo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

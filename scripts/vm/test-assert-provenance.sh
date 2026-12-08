@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
-# test-assert-provenance.sh — hermetic coverage for the guest-side helpers of
-# the install-provenance round trip:
-# scripts/vm/lib/assert-provenance.sh and seed-provenance.sh. NEVER touches a
-# VM or the host: both run against a scratch HOME, fabricated inventories
-# (INV_BASE) and a fake crontab / systemctl / systemd-analyze on PATH.
-#
-# Covers: the seeded telegram + bridge state (kept by a plain uninstall, purged
-# by --purge-state, and not reported as residue either way), the qmd/graphify
-# stubs the `all` profile seeds (user-owned: they must SURVIVE uninstall and are
-# never himmel's), ~/.claude.json deleted = too-much, user-units-removed judged
-# against inventory A, and the cadence-crontab-armed-at-B precondition.
-#
-# Platform guard (linux-only): the scripts under test are guest (Ubuntu) scripts.
-#
-# Usage: bash scripts/vm/test-assert-provenance.sh
+# test-assert-provenance.sh — hermetic coverage for lib/assert-provenance.sh and seed-provenance.sh against a scratch HOME.
+# Platform guard (linux-only): the scripts under test are guest (Ubuntu) scripts. Usage: bash scripts/vm/test-assert-provenance.sh
 # No pipefail: every assert is `producer | grep -q`.
 set -u
 

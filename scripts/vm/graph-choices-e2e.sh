@@ -1,28 +1,7 @@
 #!/usr/bin/env bash
-# graph-choices-e2e.sh -- the VM end-to-end proof of the graph choices (slice S7 of the adopter
-# graph choices plan): install himmel and graphify on a test VM, walk the setup answers, fire the
-# daily pass once against a stub API and prove the uninstall leaves nothing behind.
-#
-#   graph-choices-e2e.sh [--expect-red] <vm>   host mode: takes the vm-lock on <vm> (a himmel-ar-N or
-#                                              himmel-ci-N clone, never the golden image), restores the
-#                                              clean snapshot, stages THIS worktree's tracked tree, runs
-#                                              this script there with --guest through guest-exec.sh, then
-#                                              restores the snapshot, powers the VM off and releases the lock.
-#   graph-choices-e2e.sh --guest <tree>        guest mode: runs ON the VM (refuses anywhere else).
-#
-# Exit: 0 every assertion passed; 1 an assertion failed (or --expect-red did not fail where it must);
-# 2 bad inputs; 3 the lock or the VM lifecycle failed. It prints PASS and FAIL lines and a final
-# `RESULT: N failure(s)` line; a run with no RESULT line proved nothing and fails.
-#
-# --expect-red is the RED control: the staged tree has no S4 pass (graph-choices-pass.sh is left out of the
-# tarball), so the guest's FIRST assertion must fail; the driver exits 0 only then.
-#
-# No real key and no paid call: the key is a dummy file, the API a loopback stub, claude a stub.
-#
-# Seams (tests): HIMMEL_GCE_VMSDK, HIMMEL_GCE_GUEST_EXEC, HIMMEL_GCE_STAGE_TMP, HIMMEL_GCE_SHOTS_DIR,
-# HIMMEL_GCE_SNAPSHOT (default suite-ready-v4), HIMMEL_GCE_RESTORE_RETRY_SECS (default 10), HIMMEL_VM_LOCK_DIR.
-#
-# Sourced (BASH_SOURCE != $0) it defines only the pure helpers, for the hermetic test.
+# graph-choices-e2e.sh -- VM end-to-end proof of the adopter graph choices: install, setup answers, daily pass, clean uninstall.
+# Usage: graph-choices-e2e.sh [--expect-red] <vm> (host mode); --guest <tree> runs ON the VM and refuses anywhere else.
+# Exit: 0 every assertion passed; 1 one failed; 2 bad inputs; 3 lock or VM lifecycle failed. A run with no RESULT line fails.
 
 
 gce_words() {
