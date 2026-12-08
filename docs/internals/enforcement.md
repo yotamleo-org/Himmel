@@ -5874,7 +5874,7 @@ only the tick's `denials=` field.
   written to a temp file and linked into place, so it never exists empty. If the
   waiter cannot write it, the operator page goes at once (fail open). A marker an
   earlier crash left empty counts from its mtime.
-- **Waiter ack.** For a page whose leg is on `denial-unavail=`, the waiter writes
+- **Waiter ack.** For a page whose worker is on `denial-unavail=`, the waiter writes
   `<key>.<ts>.wack` (`by=waiter-progress`) once the worker commits after the page.
   It does so only while the page still carries that ts, and only when the tail
   starts 5 min or more before the page's own window (`win=` on the page record).

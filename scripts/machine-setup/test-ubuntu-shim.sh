@@ -1,27 +1,6 @@
 #!/usr/bin/env bash
-# test-ubuntu-shim.sh — ubuntu.sh is soft-deprecated: it KEEPS
-# its full-toolchain provisioning (locked O4 option (b) — zero capability
-# loss) but stops doing himmel/luna WIRING itself and delegates that to
-# `himmelctl bootstrap` (the correct entry for a node-less machine; `install`
-# directly would fail pre-node).
-#
-# Covers:
-#   A. capability-regression guard — every tool the OLD script's fatal
-#      provisioning block installed is still installed by the shim. Parses
-#      the provisioning block and compares against a committed expected list
-#      ("banners gone" alone is NOT sufficient).
-#   B. order assertion — runs the REAL ubuntu.sh (stubbed sudo/apt/curl/git/
-#      node/nvm/uv/claude/rtk on PATH, HOME redirected to a temp dir) and
-#      asserts provisioning happens BEFORE the deprecation notice, which
-#      happens BEFORE the delegated bootstrap invocation — AND that
-#      the bootstrap runs with cwd=$HIMMEL_PATH (the wizard's role/scope
-#      inference reads the CWD, so delegating from the operator's launch
-#      directory would target the wrong repo).
-#   C. Fail-closed --luna-remote guard — the delegated flow can't
-#      restore a remote vault yet, so passing the flag must
-#      error out BEFORE any provisioning (no apt call, no bootstrap
-#      invocation) instead of silently completing a rebuild without the
-#      operator's vault.
+# test-ubuntu-shim.sh — ubuntu.sh keeps its full-toolchain provisioning but delegates himmel/luna wiring to `himmelctl bootstrap`.
+# Covers provisioning parity, provisioning -> deprecation notice -> bootstrap order, and the fail-closed --luna-remote guard.
 
 set -euo pipefail
 

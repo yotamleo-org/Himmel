@@ -1,48 +1,6 @@
 #!/usr/bin/env bash
-# synth-input-check.sh — free precondition for the nightly
-# Pipeline-Synthesize cadence step: is there anything new to synthesize?
-#
-# WHY: /synthesize-clips wrote 0, 1, 0 pages on 2026-08-21/22/23 — two of three
-# sonnet sessions bought nothing. The decision "is there new triaged input?" is
-# a filesystem question, so it must never cost a model call. This script answers
-# it; the generated runner branches on the token and skips the claude launch.
-#
-# CONTRACT (deliberately the usage-preflight.sh shape — the cadence already has
-# one verdict-token helper and a second dialect would be a trap):
-#   * Prints exactly ONE token to stdout: NEW or NONE.
-#   * Diagnostics to stderr.
-#   * ALWAYS exits 0. Callers branch on the TOKEN, never the exit code — a
-#     non-zero exit is indistinguishable from a crash to the cron
-#     wrapper.
-#   * FAIL-OPEN: anything this script cannot determine yields NEW. A broken
-#     checker must never be the reason the pipeline silently stops
-#     synthesizing; the cost of a wrong NEW is one session, the cost of a
-#     wrong NONE is unbounded silence.
-#
-# REFERENCE POINT, in order of preference:
-#   1. <stamp-file>, written by the runner ONLY after a worker that actually
-#      completed. This is the load-bearing one: on a night where synthesis
-#      legitimately wrote 0 pages, the newest _synthesis/ page does NOT move,
-#      so keying off that page alone would re-fire every night forever on the
-#      same already-considered clips — the exact waste this script exists to
-#      stop.
-#   2. the newest Clippings/_synthesis/*.md page, when no stamp exists yet
-#      (a freshly armed cadence that has never completed a worker).
-#   3. nothing — then any triaged clip at all counts as new.
-#
-# WHAT COUNTS AS INPUT: a top-level Clippings/*.md carrying `triaged_at:` and
-# newer than the reference. Top-level only (-maxdepth 1): _synthesis/ is the
-# output and _done/ is the archive, and a clip graduating into _done/ is not
-# new input. The `triaged_at:` filter is what keeps the daily byte-identical
-# _deferred.md regeneration from reading as new work.
-#
-# Usage:
-#   synth-input-check.sh [vault-root] [stamp-file]   -> print NEW | NONE
-#   synth-input-check.sh --stamp [vault-root] [stamp-file]
-#                                                   -> record "a worker completed"
-#
-# The runner calls it as `synth-input-check.sh .` because it has already cd'd
-# into the vault. The stamp defaults inside the vault too.
+# synth-input-check.sh — free precondition for the nightly Pipeline-Synthesize step: prints one token, NEW or NONE (fail-open to NEW), always exit 0.
+# Usage: synth-input-check.sh [vault-root] [stamp-file] | --stamp [vault-root] [stamp-file] (records that a worker completed).
 set -u
 
 STAMP_MODE=0

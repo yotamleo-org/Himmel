@@ -1382,3 +1382,61 @@ test('explicit monthly rollover refuses unsettled or discrepant accounts and adv
   assert.equal(m.call().verdict, 'PROCEED');
   assert.equal(callB('status').verdict, 'PROCEED');
 });
+
+function keepFixture(available) {
+  const f = fixture();
+  f.config.accounts.A.cap_usd = available;
+  f.snapshot.accounts.A.grant_usd = '30.00';
+  f.snapshot.accounts.A.remaining_usd = '30.00';
+  f.save();
+  return f;
+}
+const jobCount = (f) => (existsSync(f.paths.state) ? Object.keys(JSON.parse(readFileSync(f.paths.state, 'utf8')).accounts.A?.jobs ?? {}).length : 0);
+const reserveKeep = (f, id, keep = '25') => new Promise((resolve, reject) => {
+  const p = spawn(process.execPath, f.args('reserve', ['--id', id, '--usd', '1', '--keep-usd', keep]), { env: f.env });
+  let out = ''; p.stdout.on('data', (b) => { out += b; }); p.on('error', reject);
+  p.on('close', (code) => { if (code !== 0) reject(new Error(`child ${code}`)); else resolve(JSON.parse(out)); });
+});
+
+test('QK1 reserve with keep_usd refuses reserve-floor below the reserve and reserves nothing', () => {
+  const f = keepFixture('25.50');
+  const r = f.call('reserve', ['--id', 'job', '--usd', '1', '--keep-usd', '25']);
+  assert.equal(r.verdict, 'SKIPPED-BANK');
+  assert.equal(r.reason, 'reserve-floor');
+  assert.equal(jobCount(f), 0);
+  const ok = keepFixture('26.50');
+  assert.equal(ok.call('reserve', ['--id', 'job', '--usd', '1', '--keep-usd', '25']).verdict, 'PROCEED');
+  assert.equal(jobCount(ok), 1);
+});
+
+test('QK2 two simultaneous reserves with keep_usd admit exactly one and keep the reserve', async () => {
+  const f = keepFixture('26.50');
+  const results = await Promise.all([reserveKeep(f, 'one'), reserveKeep(f, 'two')]);
+  assert.equal(results.filter((r) => r.verdict === 'PROCEED').length, 1);
+  assert.equal(results.filter((r) => r.reason === 'reserve-floor').length, 1);
+  assert.ok(Number(f.call().available_est_usd) >= 25);
+});
+
+test('QK3 a reserve without keep_usd may use the reserve after QK2', async () => {
+  const f = keepFixture('26.50');
+  const results = await Promise.all([reserveKeep(f, 'one'), reserveKeep(f, 'two')]);
+  assert.equal(results.filter((r) => r.verdict === 'PROCEED').length, 1);
+  assert.equal(f.call('reserve', ['--id', 'standby', '--usd', '1']).verdict, 'PROCEED');
+  assert.equal(jobCount(f), 2);
+});
+
+test('QK1 a malformed keep_usd is refused as invalid-money and reserves nothing', () => {
+  const f = keepFixture('26.50');
+  for (const bad of ['1.1234567', 'abc']) {
+    const r = f.call('reserve', ['--id', 'job', '--usd', '1', '--keep-usd', bad]);
+    assert.equal(r.verdict, 'BANK-UNKNOWN');
+    assert.equal(r.reason, 'invalid-money');
+  }
+  assert.equal(jobCount(f), 0);
+});
+
+test('QK4 reserve without keep_usd near the cap is unchanged', () => {
+  const f = keepFixture('1.00');
+  assert.equal(f.call('reserve', ['--id', 'job', '--usd', '1']).verdict, 'PROCEED');
+  assert.equal(f.call('reserve', ['--id', 'next', '--usd', '0.000001']).verdict, 'SKIPPED-BANK');
+});

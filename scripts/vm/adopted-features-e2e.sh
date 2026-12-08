@@ -1,23 +1,7 @@
 #!/usr/bin/env bash
-# adopted-features-e2e.sh -- host-driven adopted-features stage of the VM e2e.
-#
-# Takes the vm-lock on <vm>, restores it to the clean snapshot, stages THIS worktree's
-# tracked scripts/.claude tree onto it, and runs scripts/vm/adopted-features-guest.sh
-# there: himmel is adopted into scratch git projects (adopt.sh) and each of the thirteen
-# features (ten clone-only ones, then handover resume, the session end hook and the Fleet
-# page) is checked from the project, never from the clone. The VM is
-# restored and powered off afterwards, and the lock released, on every exit path.
-#
-# Usage: bash scripts/vm/adopted-features-e2e.sh [--expect-red] <vm>
-#   <vm>          a himmel-ar-N / himmel-ci-N clone (never the golden image)
-#   --expect-red  RED control: the guest deletes the adopted no-force-push gate before
-#                 row 3, and the driver exits 0 only when the stage FAILS on row 3.
-#
-# Env (test seams): HIMMEL_ADOPTED_VMSDK, HIMMEL_ADOPTED_GUEST_EXEC, HIMMEL_ADOPTED_STAGE_TMP,
-#   HIMMEL_VM_LOCK_DIR, HIMMEL_ADOPTED_E2E_SNAPSHOT (default suite-ready-v4).
-#
-# Exit: 0 passed (or, with --expect-red, failed on row 3 as expected); 1 a row failed
-# (or --expect-red did not fail on row 3); 2 bad inputs; 3 lock or VM lifecycle failed.
+# adopted-features-e2e.sh -- host-driven adopted-features stage of the VM e2e, run on a restored VM.
+# Usage: adopted-features-e2e.sh [--expect-red] <vm>; --expect-red passes only when row 3 fails.
+# Exit: 0 passed; 1 a row failed; 2 bad inputs; 3 lock or VM lifecycle failed.
 set -uo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

@@ -6,7 +6,7 @@
 #   current-base-interaction.sh classify <pr> <head> [--since ci|merge-base|<B0>] [--judge <qid>]
 #   current-base-interaction.sh prove    <pr> <head> [--judge <qid>]
 #   current-base-interaction.sh status   <pr> <head> [--b0 <sha> --proof <none|disjoint|proof:sha>] [--judge <qid>]
-#   current-base-interaction.sh replay   [--limit <n>] [--witness <h> <b> <inc> <suite>|none] [--recall on|off]
+#   current-base-interaction.sh replay   [--b0 ci|merge-base] [--limit <n>] [--witness <h> <b> <inc> <suite>|none] [--recall on|off]
 #
 # Everything runs in a scratch repo under the himmel temp root whose object store is the
 # anchor's (alternates); the anchor's refs and objects are never written. Run it by the
@@ -55,8 +55,11 @@ S="" W=""
 CLASS="" REASON="" EDGES="" FLOOR="" PROVABLE="" RTOUCH="" CEIL=0
 T="" TP="" A="" B="" H="" B0="" DEADLINE=0
 B0_SOURCE="" CI_BASE="" CI_RUN="" CI_SECS=0 X1P="" X2P="" X3S="" DISP="" CID="" RB_DEADLINE=0 RB_WHY="" RB_RID="" RB_ATT="" RB_CREATED="" RB_NEED_CACHE=0
-INTERACTION_GH="${INTERACTION_GH:-$LIB/gh-read.sh}"
+if [ "${HIMMEL_TEST:-}" = 1 ]; then INTERACTION_GH="${INTERACTION_GH:-$LIB/gh-read.sh}"; else INTERACTION_GH="$LIB/gh-read.sh"; fi
 RB_MAX_SECS=10
+RB_CUTOFF=0 RB_NO_CACHE=0 RB_READS=0
+ST_ACTIVE=0 ST_PRIMARY=0 CLASSIFIED=0 EV_ON=0 EV_FD="" EV_CLASSED=0 SID="" PF_SHA="-" PF_LIST="-"
+TAB=$'\t'
 
 sg() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$S/repo" -c core.hooksPath=/dev/null "$@"; }
 sgt() { GIT_TERMINAL_PROMPT=0 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 300} env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$S/repo" -c core.hooksPath=/dev/null "$@"; }
@@ -281,6 +284,7 @@ rb_gh() {
     shift
     left=$((RB_DEADLINE - SECONDS))
     if [ "$left" -lt 1 ]; then RB_WHY=timeout; return 1; fi
+    RB_READS=$((RB_READS + 1))
     lim=$((left * 10))
     "$INTERACTION_GH" "$@" > "$out" 2> /dev/null < /dev/null &
     pid=$!
@@ -360,9 +364,12 @@ rb_resolve() {
     jq -s -e --argjson total "$total" '
         all(.[]; (.total_count == $total) and (.workflow_runs | type == "array") and all(.workflow_runs[]; '"$RB_RUN_OK"'))
         and ([.[].workflow_runs[].id] | length == $total and (unique | length) == $total)' "$d"/p[0-9] > /dev/null 2>&1 || { rb_fail inconsistent-enumeration; return 1; }
-    jq -s -r --arg h "$H" --arg nwo "$nwo" '.[].workflow_runs[]
-        | select(.path == ".github/workflows/ci.yml" and .head_sha == $h and .event == "pull_request" and (.repository.full_name | ascii_downcase) == ($nwo | ascii_downcase))
-        | [.id, .run_attempt, .updated_at, .created_at, .status, (.conclusion // "-")] | @tsv' "$d"/p[0-9] > "$d/eligible.tsv" 2> /dev/null || { rb_fail inconsistent-enumeration; return 1; }
+    if [ "$RB_NO_CACHE" = 1 ]; then
+        case "$RB_CUTOFF" in ''|*[!0-9]*|0) rb_fail no-cutoff; return 1 ;; esac
+    fi
+    jq -s -r --arg h "$H" --arg nwo "$nwo" --argjson cut "$RB_CUTOFF" '.[].workflow_runs[]
+        | select(.path == ".github/workflows/ci.yml" and .head_sha == $h and .event == "pull_request" and (.repository.full_name | ascii_downcase) == ($nwo | ascii_downcase) and ($cut == 0 or (.created_at | fromdateiso8601) < $cut))
+        | [.id, .run_attempt, .updated_at, .created_at, (if $cut > 0 and (.updated_at | fromdateiso8601) > $cut then "in_progress" else .status end), (.conclusion // "-")] | @tsv' "$d"/p[0-9] > "$d/eligible.tsv" 2> /dev/null || { rb_fail inconsistent-enumeration; return 1; }
     [ -s "$d/eligible.tsv" ] || { rb_fail no-completed-run; return 1; }
     if awk -F'\t' '$5 != "completed" { f = 1 } END { exit !f }' "$d/eligible.tsv"; then rb_fail run-in-progress; return 1; fi
     LC_ALL=C sort -t "$tq" -k3,3r "$d/eligible.tsv" > "$d/sorted.tsv"
@@ -373,7 +380,7 @@ rb_resolve() {
     RB_RID=$(printf '%s' "$newest" | cut -f1); RB_ATT=$(printf '%s' "$newest" | cut -f2); RB_CREATED=$(printf '%s' "$newest" | cut -f4)
     cache="$(rec_dir)/ci-base/$PR.$H.$RB_RID.$RB_ATT"
     RB_NEED_CACHE=0
-    if [ -f "$cache" ] && [ ! -L "$cache" ] && rb_cache_valid "$cache"; then
+    if [ "$RB_NO_CACHE" != 1 ] && [ -f "$cache" ] && [ ! -L "$cache" ] && rb_cache_valid "$cache"; then
         pjid=$(rec_field "$cache" plan_job_id); M=$(rec_field "$cache" merge_sha); BC=$(rec_field "$cache" ci_base); TREE=$(rec_field "$cache" tree_sha)
     else
         rb_read "$d/jobs" api "repos/$nwo/actions/runs/$RB_RID/attempts/$RB_ATT/jobs?per_page=100" || return 1
@@ -410,7 +417,7 @@ rb_resolve() {
         jq -e --arg m "$M" '(.sha == $m) and (.tree.sha | type == "string" and test("^[0-9a-f]{40}$")) and (.parents | type == "array")' "$d/commit" > /dev/null 2>&1 || { rb_fail merge-object-unavailable; return 1; }
         jq -e --arg b "$BC" --arg h "$H" '[.parents[].sha] == [$b, $h]' "$d/commit" > /dev/null 2>&1 || { rb_fail merge-object-mismatch; return 1; }
         TREE=$(jq -r '.tree.sha' "$d/commit")
-        RB_NEED_CACHE=1
+        [ "$RB_NO_CACHE" = 1 ] || RB_NEED_CACHE=1
     fi
     rb_tick || return 1
     sg cat-file -e "$BC^{commit}" 2> /dev/null || { rb_fail not-ancestor; return 1; }
@@ -458,10 +465,11 @@ edge_list() {
 classify_core() {
     local since="$1" judge="$2" n1 n2 n3 f
     CLASS="" REASON="" EDGES="" FLOOR="" PROVABLE="" RTOUCH="" CEIL=0 T="" TP="" X1P="" X2P="" X3S=""
-    B0_SOURCE="" CI_BASE="-" CI_RUN="-" CI_SECS=0
+    B0_SOURCE="" CI_BASE="-" CI_RUN="-" CI_SECS=0 A="" B="" B0=""
     H=$(sg rev-parse --verify -q refs/h) || { uk fetch; return 1; }
-    B=$(sg rev-parse --verify -q refs/b) || { uk fetch; return 1; }
     [ "$H" = "$HEAD_ARG" ] || { uk fetch; return 1; }
+    B=$(sg rev-parse --verify -q refs/b) || { uk fetch; return 1; }
+    [ "$ST_PRIMARY" -ne 1 ] || st_stall in-classify
     r_set || { uk missing-object; return 1; }
     if [ "${INTERACTION_REPLAY:-0}" != 1 ] && wiring_stale; then uk anchor-stale; return 1; fi
     DEADLINE=$((SECONDS + CLASSIFY_LIMIT))
@@ -593,8 +601,12 @@ run_classify() {
     if [ -n "$since" ] && [ "$since" != ci ] && [ "$since" != merge-base ] && ! sg cat-file -e "$since^{commit}" 2>/dev/null; then
         GIT_TERMINAL_PROMPT=0 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$S/repo" -c core.hooksPath=/dev/null fetch -q --no-tags "$(ag config --local remote.origin.url)" "$since" > /dev/null 2>&1 || true  # swallow-ok: a failed top-up fetch surfaces as a missing object later
     fi
+    [ "$ST_ACTIVE" -ne 1 ] || st_pre_classify
+    CLASSIFIED=1 ST_PRIMARY=1
     classify_core "$since" "$judge" || true
+    ST_PRIMARY=0
     CSECS=$((SECONDS - t0))
+    [ "$ST_ACTIVE" -ne 1 ] || st_post_classify
     return 0
 }
 
@@ -911,7 +923,174 @@ cmd_prove() {
     esac
 }
 
-status_refuse() { printf 'INTERACTION-DISPOSITION %s\n' "$DISP"; printf 'INTERACTION-REFUSED reason=%s\n' "$1"; [ -z "${2:-}" ] || printf 'NEXT: %s\n' "$2"; exit "${3:-1}"; }
+st_stall() {
+    [ "${HIMMEL_TEST:-}" = 1 ] && [ "${INTERACTION_TEST_STALL:-}" = "$1" ] && sleep 60
+    return 0
+}
+
+st_dash() { if [ -n "$1" ]; then printf '%s' "$1"; else printf -- '-'; fi; }
+
+ev_init() {
+    EV_ON=0
+    case "${INTERACTION_EVIDENCE_FD:-}" in ''|*[!0-9]*) return 0 ;; esac
+    [ "$INTERACTION_EVIDENCE_FD" -ge 3 ] || return 0
+    { : >&"$INTERACTION_EVIDENCE_FD"; } 2> /dev/null || return 0
+    EV_FD="$INTERACTION_EVIDENCE_FD" EV_ON=1
+}
+
+ev_write() {
+    [ "$EV_ON" -eq 1 ] || return 0
+    { printf '%s\n' "$1"; } 1>&"$EV_FD" 2> /dev/null
+}
+
+ev_abort() {
+    DISP="unproven:blocked-retry:evidence"
+    printf 'INTERACTION-DISPOSITION %s\nINTERACTION-REFUSED reason=blocked-retry:evidence\nNEXT: re-run status with a writable evidence descriptor\n' "$DISP"
+    exit 2
+}
+
+st_pre_classify() {
+    st_stall before-class
+    ev_write "evidence-classify=$SID" || ev_abort
+}
+
+st_post_classify() {
+    PF_SHA=- PF_LIST=-
+    if [ "$CLASS" = INTERACTION ] && [ -s "$W/floor" ]; then
+        if ! { LC_ALL=C sort "$W/floor" > "$W/floor.primary" && PF_SHA=$(sha256_stdin < "$W/floor.primary") && PF_LIST=$(paste -sd, "$W/floor.primary") && [ -n "$PF_SHA" ] && [ -n "$PF_LIST" ]; }; then ev_abort; fi
+    fi
+    EV_CLASSED=1
+    if [ "$EV_ON" -eq 1 ] && [ "${HIMMEL_TEST:-}" = 1 ] && [ "${INTERACTION_TEST_FAIL_WRITE:-}" = class ]; then ev_abort; fi
+    ev_write "evidence-class=${SID}${TAB}${CLASS}${TAB}${PF_SHA}${TAB}${PF_LIST}" || ev_abort
+    st_stall after-class
+}
+
+st_ev_end() {
+    local disp="$1" proof="$2" rc="$3" reason="$4" c=- d=- f=- lb=-
+    if [ "$EV_CLASSED" -eq 1 ]; then c="$CLASS" d="$disp" f="$PF_SHA" lb=$(st_dash "$B"); fi
+    ev_write "evidence=${SID}${TAB}${c}${TAB}${d}${TAB}${f}${TAB}${lb}${TAB}$(st_dash "$proof")${TAB}${rc}${TAB}$(st_dash "$reason")" || ev_abort
+}
+
+st_lock_stale() {
+    local now mt
+    now=$(date +%s)
+    if [ "${HIMMEL_TEST:-}" = 1 ] && [ -n "${INTERACTION_TEST_NOW:-}" ]; then now="$INTERACTION_TEST_NOW"; fi
+    mt=$(stat -c %Y "$1" 2> /dev/null) || mt=$(stat -f %m "$1" 2> /dev/null) || return 1
+    case "$mt$now" in ''|*[!0-9]*) return 1 ;; esac
+    [ $((now - mt)) -gt 330 ]
+}
+
+st_log_step() {
+    local line="$1" dir logf lk nx why="$S/log.why" have=0 n=0 stale=0 sz stamp gen lines sha rc=0
+    dir="$(rec_dir)"
+    logf="$dir/status.log" lk="$dir/status.log.lock" nx="$dir/status.log.next"
+    if ! mkdir -p "$dir" || [ ! -w "$dir" ]; then printf 'log directory not writable' > "$why"; return 1; fi
+    if [ "$PF_SHA" != - ] && [ ! -f "$dir/floors/$PF_SHA" ]; then
+        if ! { mkdir -p "$dir/floors" && atomic_write "$dir/floors/$PF_SHA" < "$W/floor.primary"; }; then printf 'floor file not written' > "$why"; rc=1; fi
+    fi
+    trap 'if [ "$have" = 1 ]; then rmdir "$lk"; fi; exit 143' TERM
+    while ! mkdir "$lk" 2> /dev/null; do
+        if [ "$stale" -eq 0 ]; then
+            stale=1
+            if st_lock_stale "$lk"; then rmdir "$lk" 2> /dev/null; continue; fi
+        fi
+        n=$((n + 1))
+        if [ "$n" -gt 25 ]; then printf 'log lock busy' > "$why"; return 1; fi
+        sleep 0.02
+    done
+    have=1
+    if [ "${HIMMEL_TEST:-}" = 1 ] && [ "${INTERACTION_TEST_STALL:-}" = status-log-hold ]; then trap '' TERM; sleep 60; fi
+    if [ ! -e "$logf" ] && [ -e "$nx" ]; then
+        if ! mv "$nx" "$logf"; then
+            printf 'log rotation incomplete' > "$why"
+            rmdir "$lk"
+            return 1
+        fi
+    elif [ -e "$logf" ] && [ -e "$nx" ]; then
+        rm -f "$nx"
+    fi
+    if [ -f "$logf" ] && [ ! -L "$logf" ]; then
+        sz=$(wc -c < "$logf" | tr -d ' ')
+        stamp=$(date -u +%Y%m%dT%H%M%SZ)
+        gen="$logf.$stamp"
+        if [ "$sz" -gt 5242880 ] && [ ! -e "$gen" ]; then
+            lines=$(wc -l < "$logf" | tr -d ' ')
+            sha=$(sha256_stdin < "$logf")
+            if ! { printf '# prev=%s lines=%s sha256=%s\n' "status.log.$stamp" "$lines" "$sha" > "$nx" && mv "$logf" "$gen" && mv "$nx" "$logf"; }; then
+                printf 'log rotation incomplete' > "$why"
+                rmdir "$lk"
+                return 1
+            fi
+        fi
+    fi
+    if ! printf '%s\n' "$line" >> "$logf"; then printf 'log append failed' > "$why"; rc=1; fi
+    rmdir "$lk"
+    have=0
+    return "$rc"
+}
+
+st_inline() {
+    local budget="$1" line="$2" pid n=0 term_at kill_at termed=0 rc=0
+    kill_at=$((budget * 10))
+    term_at=$(((budget > 1 ? budget - 1 : budget) * 10))
+    ( st_log_step "$line" ) > /dev/null 2>&1 < /dev/null &
+    pid=$!
+    if [ "${HIMMEL_TEST:-}" = 1 ] && [ -n "${INTERACTION_TEST_PGID_FILE:-}" ]; then
+        printf 'inline %s %s\n' "$pid" "$(ps -o pgid= -p "$pid" 2> /dev/null | tr -d ' ')" >> "$INTERACTION_TEST_PGID_FILE"
+    fi
+    while kill -0 "$pid" 2> /dev/null; do
+        if [ "$n" -ge "$kill_at" ]; then
+            kill -KILL "$pid" 2> /dev/null
+            { wait "$pid"; } 2> /dev/null
+            printf 'timeout' > "$S/log.why"
+            return 1
+        fi
+        if [ "$termed" -eq 0 ] && [ "$n" -ge "$term_at" ]; then kill -TERM "$pid" 2> /dev/null; termed=1; fi
+        sleep 0.1
+        n=$((n + 1))
+    done
+    { wait "$pid"; } 2> /dev/null
+    rc=$?
+    [ "$rc" -eq 0 ] || [ -s "$S/log.why" ] || printf 'timeout' > "$S/log.why"
+    return "$rc"
+}
+
+st_log_line() {
+    local disp="$1" proof="$2" carried="$3" floor="$4" role via ev tree b0=- b0s=-
+    if chief_worker; then role=worker; else role=chief; fi
+    case "${INTERACTION_VIA:-}" in ready-check|merge-on-green|sweep|pr-merge) via="$INTERACTION_VIA" ;; *) via=direct ;; esac
+    ev=-
+    grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "${INTERACTION_EVAL:-}" && ev="$INTERACTION_EVAL"
+    tree=-
+    case "$CLASS" in INTERACTION|DISJOINT) tree=$(st_dash "$T") ;; esac
+    if [ -n "$B0_SOURCE" ]; then b0=$(st_dash "$B0") b0s="$B0_SOURCE"; fi
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PR" "$HEAD_ARG" "$(st_dash "$B")" "$b0" "$b0s" "$(st_dash "$CI_RUN")" "$CLASS" "$disp" "$tree" "$PF_SHA" "$floor" "$(st_dash "$proof")" "$(st_dash "$carried")" "$role" "$via" "$ev" "$SID"
+}
+
+st_log_record() {
+    local disp="$1" proof="$2" carried="$3" line why budget
+    [ "$CLASSIFIED" -eq 1 ] || return 0
+    line=$(st_log_line "$disp" "$proof" "$carried" "$PF_LIST")
+    if [ "$(printf '%s\n' "$line" | wc -c | tr -d ' ')" -ge 4096 ] && [ "$PF_SHA" != - ]; then line=$(st_log_line "$disp" "$proof" "$carried" "@$PF_SHA"); fi
+    budget=2
+    if [ "${HIMMEL_TEST:-}" = 1 ]; then
+        case "${INTERACTION_TEST_LOG_BUDGET:-}" in ''|*[!0-9]*|0) ;; *) budget="$INTERACTION_TEST_LOG_BUDGET" ;; esac
+    fi
+    : > "$S/log.why"
+    if ! st_inline "$budget" "$line"; then
+        why=$(cat "$S/log.why" 2> /dev/null)
+        printf 'current-base-interaction: warning: status log not written (%s)\n' "${why:-unknown}" >&2
+    fi
+}
+
+st_done() {
+    st_log_record "$2" "$3" "$4"
+    st_stall after-log
+    st_ev_end "$2" "$3" "$1" "$5"
+}
+
+status_refuse() { st_done "${3:-1}" "$DISP" - - "$1"; printf 'INTERACTION-DISPOSITION %s\n' "$DISP"; printf 'INTERACTION-REFUSED reason=%s\n' "$1"; [ -z "${2:-}" ] || printf 'NEXT: %s\n' "$2"; exit "${3:-1}"; }
 
 cmd_status() {
     local pr="$1" head="$2" b0="" proof="" judge="" f b1 res kind psha prove_cmd
@@ -925,6 +1104,10 @@ cmd_status() {
         esac
     done
     prepare "$pr" "$head"
+    SID="$(date +%s).$$.$(printf '%04x%04x' "$RANDOM" "$RANDOM")"
+    ST_ACTIVE=1
+    ev_init
+    ev_write "evidence-start=$SID" || ev_abort
     prove_cmd="bash $ANCHOR/scripts/handover/chief-kit/current-base-interaction.sh prove $PR $HEAD_ARG${judge:+ --judge $judge}"
     run_classify "$b0" "$judge" || true
     case "$CLASS" in
@@ -936,9 +1119,11 @@ cmd_status() {
                     f="$(rec_dir)/$PR.$H.$b0"
                     psha=$(sha256_stdin < "$f" 2>/dev/null) || psha=""  # swallow-ok: an unreadable file is an unmatched proof
                     if [ "$psha" != "${proof#proof:}" ] || ! rec_explicit "$f" "$b0" "${judge:--}"; then DISP="unproven:proof-mismatch"; status_refuse "proof" "$prove_cmd" 1; fi
+                    st_done 0 compatible "$psha" - -
                     printf 'INTERACTION-DISPOSITION compatible\n'
                     printf 'INTERACTION base=%s class=%s proof=%s\n' "$B" "$CLASS" "${proof#proof:}"; exit 0 ;;
             esac
+            st_done 0 unrelated - - -
             printf 'INTERACTION-DISPOSITION unrelated\n'
             printf 'INTERACTION base=%s class=%s proof=-\n' "$B" "$CLASS"; exit 0 ;;
     esac
@@ -946,7 +1131,7 @@ cmd_status() {
     if [ -f "$f" ] && rec_fresh "$f" "${judge:--}"; then
         res=$(rec_field "$f" result); kind=$(rec_field "$f" kind)
         case "$res" in
-            PASS) printf 'INTERACTION-DISPOSITION compatible\nINTERACTION base=%s class=INTERACTION proof=%s\n' "$B" "$(sha256_stdin < "$f")"; exit 0 ;;
+            PASS) psha=$(sha256_stdin < "$f"); st_done 0 compatible "$psha" - -; printf 'INTERACTION-DISPOSITION compatible\nINTERACTION base=%s class=INTERACTION proof=%s\n' "$B" "$psha"; exit 0 ;;
             FAIL) DISP=material; status_refuse fail "the PR fails with main merged in: merge main in and fix" 1 ;;
             BLOCKED)
                 DISP="unproven:blocked-$kind"
@@ -958,7 +1143,9 @@ cmd_status() {
     for f in "$(rec_dir)/$PR.$H".*; do
         [ -f "$f" ] || continue
         if rec_carried "$f" "${judge:--}"; then
-            printf 'INTERACTION-DISPOSITION compatible\nINTERACTION base=%s class=INTERACTION proof=%s\n' "$B" "$(sha256_stdin < "$f")"; exit 0  # read-sink-ok: $f is a record under the handover lock dir, verified by rec_carried before this read
+            psha=$(sha256_stdin < "$f")  # read-sink-ok: $f is a record under the handover lock dir, verified by rec_carried before this read
+            st_done 0 compatible "$psha" "$(rec_field "$f" base_sha)" -
+            printf 'INTERACTION-DISPOSITION compatible\nINTERACTION base=%s class=INTERACTION proof=%s\n' "$B" "$psha"; exit 0
         fi
     done
     DISP=needs-proof
@@ -1004,15 +1191,26 @@ dur_secs() {
 }
 
 replay_one() {
-    local pr="$1" h="$2" b="$3" t0 s res kind reason rec=""
+    local pr="$1" h="$2" b="$3" p="${4:-}" t0 s res kind reason rec="" since=merge-base
     R_CLASS="" R_EDGES="" R_FLOOR="" R_FSECS=0 R_FRES=- R_FKIND=- R_CSECS=0 R_A=""
+    R_B0=- R_B0S=merge-base R_CISECS=0 R_CIRUN=-
     PR="$pr" HEAD_ARG="$h"
     sg update-ref refs/h "$h" && sg update-ref refs/b "$b" || return 1
     rm -rf "$W"; mkdir -p "$W"
+    if [ "$REPLAY_MODE" = ci ] && [ "$pr" != witness ]; then
+        since=ci RB_NO_CACHE=1 RB_READS=0
+        RB_CUTOFF=$(sg log -1 --format=%ct "$p" 2> /dev/null)
+    fi
     t0=$SECONDS
-    classify_core merge-base "" || true
+    classify_core "$since" "" || true
     R_CSECS=$((SECONDS - t0))
-    R_CLASS="$CLASS" R_EDGES="${EDGES:--}" R_A="${A:--}"
+    R_CLASS="$CLASS" R_EDGES="${EDGES:--}" R_A="${A:--}" R_B0="${A:--}"
+    if [ "$since" = ci ]; then
+        R_B0="${B0:--}" R_B0S="${B0_SOURCE:--}" R_CISECS="$CI_SECS" R_CIRUN="${CI_RUN:--}"
+        REPLAY_READS=$((REPLAY_READS + RB_READS))
+        [ "$RB_READS" -le "$REPLAY_READS_MAX" ] || REPLAY_READS_MAX="$RB_READS"
+    fi
+    RB_NO_CACHE=0 RB_CUTOFF=0
     if [ "$pr" = witness ]; then cp "$W/x2.pairs" "$S/x2.wit" 2>/dev/null || true; fi  # swallow-ok: a missing pair list only thins the diagnostic
     if [ "$pr" != witness ] && [ -s "$W/x2.pairs" ]; then sed "s/^/$pr	/" "$W/x2.pairs" >> "$S/x2.all"; fi
     [ "$CLASS" != UNKNOWN ] || R_FKIND="$REASON"
@@ -1031,7 +1229,9 @@ replay_one() {
     return 0
 }
 
-replay_row() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$R_A" "$2" "$R_CLASS" "$R_EDGES" "${R_FLOOR:--}" "$R_FSECS" "$R_FRES" "$R_FKIND" "$R_CSECS"; }
+replay_row() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$R_A" "$2" "$R_CLASS" "$R_EDGES" "${R_FLOOR:--}" "$R_FSECS" "$R_FRES" "$R_FKIND" "$R_CSECS" "$R_B0" "$R_B0S" "$R_CISECS" "$R_CIRUN"; }
+
+REPLAY_HEADER=$'pr\tA\tB\tclass\tedges\tfloor\tfloor_fast_secs\tfloor_result\tblocked_kind\tclassify_secs\tb0\tb0_source\tci_base_secs\tci_run'
 
 replay_witness() {
     local wh="$1" wb="$2" winc="$3" wsuite="$4" h b inc ok=1 why="" budgeted=0
@@ -1040,6 +1240,8 @@ replay_witness() {
     inc=$(sg rev-parse --verify -q "$winc^{commit}") || inc=""
     if [ -z "$h" ] || [ -z "$b" ] || [ -z "$inc" ]; then printf 'T1 witness MISS (commits not in the object store)\n'; return 1; fi
     replay_one witness "$h" "$b" || { printf 'T1 witness MISS (replay failed)\n'; return 1; }
+    R_B0S=witness
+    WIT_ROW=$(replay_row witness "$b")
     [ "$R_CLASS" = INTERACTION ] || { ok=0; why="class=$R_CLASS"; }
     case ",$R_FLOOR," in *",$wsuite,"*) ;; *) ok=0; why="$why floor-lacks-suite" ;; esac
     [ "$PROVABLE" = yes ] || [ "$R_FKIND" = budget ] || { ok=0; why="$why not-eligible:$PROVABLE floor=$R_FLOOR x2=$(head -n 8 "$S/x2.wit" 2>/dev/null | tr "\t\n" ">;")"; }  # swallow-ok: the diagnostic only decorates a miss line
@@ -1082,6 +1284,7 @@ replay_stats() {
     function med(arr, n) { srt(arr, n); return n ? arr[int((n + 1) / 2)] : 0 }
     {
         n++; cs[n] = $10 + 0; if ($10 + 0 > cmax) cmax = $10 + 0
+        cis[n] = $13 + 0; if ($12 == "ci") cires++
         retry = ($4 == "UNKNOWN") || ($8 == "BLOCKED" && $9 == "retry")
         envb = ($8 == "BLOCKED" && $9 == "env")
         capped = ($8 == "skipped_cap")
@@ -1104,6 +1307,7 @@ replay_stats() {
         ok = 1
         printf "pairs N=%d N_def=%d interaction=%d budget_fallback=%d unknown_or_retry=%d env=%d skipped_cap=%d\n", n, ndef, inter, bud, unk, env, cap
         if (n == 0) { print "REPLAY-EMPTY"; exit 2 }
+        printf "ci_base_resolved=%d/%d ci_base_secs_p95=%ss\n", cires, n, p95(cis, n)
         nr = clean + prv; r = pct(nr, n); printf "T2 no-rebase share %d/%d = %.1f%% (none+disjoint %d, proved bounded interaction %d; falls back to a merge of main: over budget %d, not provable %d, unknown %d, env %d, skipped %d) (floor 80%%) %s\n", nr, n, r, clean, prv, bud, unprov, unk, env, cap, (r >= 80 ? "PASS" : "MISS"); if (r < 80) ok = 0
         r = pct(fp, ndef); printf "T3 false positives %d/%d (N_def) = %.1f%% (limit 8%%) %s\n", fp, ndef, r, (r <= 8 ? "PASS" : "MISS"); if (r > 8) ok = 0
         r = pct(unk, n); r2 = pct(env, n); printf "T4 unknown+retry %d/%d = %.1f%%, env %d/%d = %.1f%% (limit 2%% each) %s\n", unk, n, r, env, n, r2, (r <= 2 && r2 <= 2 ? "PASS" : "MISS"); if (r > 2 || r2 > 2) ok = 0
@@ -1115,8 +1319,10 @@ replay_stats() {
 
 cmd_replay() {
     local limit=200 wit="117945d76 a84cacda2 34f23b995 scripts/hooks/test-hook-jq-no-user-library.sh" recall=on url def nwo scan main12 out n p b h a stats_rc=0 t1_rc=0 t7_rc=0 chunk rows=0
+    REPLAY_MODE=merge-base REPLAY_READS=0 REPLAY_READS_MAX=0 WIT_ROW=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
+            --b0) REPLAY_MODE="${2:-}"; shift 2 || exit 2 ;;
             --limit) limit="${2:-}"; shift 2 || exit 2 ;;
             --recall) recall="${2:-}"; shift 2 || exit 2 ;;
             --witness)
@@ -1126,6 +1332,7 @@ cmd_replay() {
         esac
     done
     case "$limit" in ''|*[!0-9]*|0) echo "current-base-interaction: --limit must be a positive number" >&2; exit 2 ;; esac
+    case "$REPLAY_MODE" in ci|merge-base) ;; *) echo "current-base-interaction: --b0 must be ci or merge-base" >&2; exit 2 ;; esac
     caller_refused && { echo "current-base-interaction: replay executes suites and is chief-only" >&2; exit 3; }
     REPLAY_PROVED=0 REPLAY_CAP=40 INTERACTION_REPLAY=1
     scratch_init || { echo "current-base-interaction: no scratch" >&2; exit 2; }
@@ -1156,15 +1363,17 @@ cmd_replay() {
         h=$(sg rev-parse --verify -q "refs/replay/$n") || continue
         a=$(sg merge-base "$b" "$h" 2>/dev/null) || continue  # swallow-ok: no merge base is an unreplayable pair
         [ "$a" != "$b" ] || continue
-        replay_one "$n" "$h" "$b" || continue
+        replay_one "$n" "$h" "$b" "$p" || continue
         replay_row "$n" "$b" >> "$S/rows.tsv"
         printf '%s\t%s\t%s\t%s\n' "$n" "$p" "$b" "$h" >> "$S/pairmeta.tsv"
         rows=$((rows + 1))
     done < "$S/cand.tsv"
     out="$(rec_dir)/replay-$main12.tsv"
+    [ "$REPLAY_MODE" != ci ] || out="$(rec_dir)/replay-$main12.ci.tsv"
     mkdir -p "$(rec_dir)" || exit 2
-    { printf 'pr\tA\tB\tclass\tedges\tfloor\tfloor_fast_secs\tfloor_result\tblocked_kind\tclassify_secs\n'; cat "$S/rows.tsv"; } | atomic_write "$out" || exit 2
-    printf 'replay main=%s limit=%s out=%s\n' "$main12" "$limit" "$out"
+    { printf '%s\n' "$REPLAY_HEADER"; cat "$S/rows.tsv"; } | atomic_write "$out" || exit 2
+    printf 'replay main=%s limit=%s b0=%s out=%s\n' "$main12" "$limit" "$REPLAY_MODE" "$out"
+    [ "$REPLAY_MODE" != ci ] || printf 'ci mode GitHub reads: up to 7 per pair, used %s in total, at most %s on one pair\n' "$REPLAY_READS" "$REPLAY_READS_MAX"
     if [ -s "$S/x2.all" ]; then
         atomic_write "${out%.tsv}.x2.tsv" < "$S/x2.all" || exit 2
         printf 'X2 edges remaining (pr, source, target) in %s:\n' "${out%.tsv}.x2.tsv"
@@ -1174,6 +1383,10 @@ cmd_replay() {
     else
         # shellcheck disable=SC2086
         replay_witness $wit || t1_rc=$?
+        if [ "$REPLAY_MODE" = ci ] && [ -n "$WIT_ROW" ]; then
+            { printf '%s\n' "$REPLAY_HEADER"; printf '%s\n' "$WIT_ROW"; } | atomic_write "${out%.tsv}.witness.tsv" || exit 2
+            printf 'T1 witness row (%s): %s\n' "${out%.tsv}.witness.tsv" "$WIT_ROW"
+        fi
     fi
     replay_stats "$S/rows.tsv" || stats_rc=$?
     if [ "$recall" = on ]; then replay_recall "$nwo" "$def" || t7_rc=$?; else printf 'T7 recall NOT-EVALUATED (disabled)\n'; t7_rc=2; fi

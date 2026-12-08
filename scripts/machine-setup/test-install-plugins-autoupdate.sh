@@ -1,19 +1,7 @@
 #!/usr/bin/env bash
 # test-install-plugins-autoupdate.sh — hermetic test for the
 # marketplace auto-update patch in scripts/machine-setup/install-plugins.sh.
-#
-# Stubs the `claude` CLI on PATH (marketplace add / install no-op; `plugin list`
-# reports the enabled specs so the verify step passes), seeds a scope settings
-# file as `marketplace add` would have written it, runs the REAL script
-# (--scope local from a temp cwd), and asserts the patch:
-#   1. flagged + registered marketplace → autoUpdate:true added
-#   2. unflagged marketplace            → left untouched (no autoUpdate)
-#   3. flagged but NOT registered       → skipped (no orphan entry created)
-#   4. unrelated keys                   → preserved
-#   5. re-run                           → idempotent (stays true, exit 0)
-#   6. link pre-planted at the OLD predictable temp path
-#      ("$SF.autoupdate.tmp") → not written through; patch still lands.
-#
+# Stubs the CLI and runs the real script with --scope local from a temp cwd.
 set -uo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)

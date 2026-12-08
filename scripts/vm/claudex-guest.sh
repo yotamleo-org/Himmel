@@ -1,26 +1,6 @@
 #!/usr/bin/env bash
-# claudex-guest.sh — create, provision and probe the himmel-claudex test VM: the one
-# guest that carries the claudex lane (Claude Code on the Codex / cli-proxy lane), so a
-# lane proof can run off-station.
-#
+# claudex-guest.sh — create, provision and probe the himmel-claudex test VM. Usage: claudex-guest.sh create|provision|status himmel-claudex
 # launch-profile-ok-file: this script runs `claude install` and `claude --version` inside a test-VM guest to pin and probe its binary; it launches no worker, so a worker profile would change nothing it does
-#
-# Usage: bash scripts/vm/claudex-guest.sh create|provision|status himmel-claudex
-#
-#   create     linked clone of ubuntu_new@suite-ready-v4 on the fixed port 2229, first boot,
-#              snapshot claudex-base (under the vm-lock on himmel-claudex)
-#   provision  needs claudex-base. Guest secret scan, repo symlink + clone (the PAT is the
-#              transient one vmsdk's clone verb uses), claude pinned to 2.1.314, a guest-local
-#              0600 cliproxy key, cli-proxy-lane --install/--register, the worker-impl
-#              settings file, then a --status check. Safe to run twice.
-#   status     claude path + version, `cli-proxy-lane.sh --status` verbatim, and the exit
-#              code of `claude-codex --preflight-only` (liveness, not a bank check).
-#
-# Every verb refuses any VM name but himmel-claudex (exit 2). Guest commands go through
-# scripts/vm/guest-exec.sh only; nothing is copied from the station's own logins (a
-# Codex / Claude login is made by the operator in the guest), and the guest gets no .env.
-# Seams: HIMMEL_VMSDK (vmsdk.py path), VBOXMANAGE_PATH, HIMMEL_VM_PYTHON, HIMMEL_VM_LOCK_DIR.
-#
 # Platform guard (linux-only): VirtualBox on the station plus flock-based vm-lock.
 # shellcheck disable=SC2016,SC2088  # the guest-command strings are single-quoted on purpose: the GUEST shell expands $HOME and ~
 set -uo pipefail

@@ -41,7 +41,7 @@ constant-time comparisons.
 | Primitive | Where | Use | Quantum-safe |
 |-----------|-------|-----|--------------|
 | SHA-256 | `createHash("sha256")` (about 120 calls), `hashlib.sha256` (about 120 calls), `sha256sum` / `shasum -a 256` / `openssl dgst -sha256` in shell | Content digests, ledger record hashes (`afk_sudo.py` `rec_hash`), cache keys, integrity pins | Yes |
-| SHA-512-crypt | `scripts/machine-setup/make-cloudinit-seed.py` (stdlib `crypt`, or `openssl passwd -6`) | VM console password hash in the cloud-init seed (`ssh_pwauth: false`, console-only) | Hash primitive yes; offline guessing resistance depends on password entropy |
+| SHA-512-crypt | `scripts/machine-setup/make-cloudinit-seed.py` (stdlib `crypt`, or `openssl passwd -6`) | VM login password hash in the cloud-init seed (`ssh_pwauth: false`, local-login only) | Hash primitive yes; offline guessing resistance depends on password entropy |
 | SHA-1 | `scripts/hooks/hook-integrity.js`, `scripts/hooks/guardrail-block.mjs` | Git object IDs (`blob <size>\0<body>`), which must match git's own hash; `guardrail-block.mjs` uses SHA-256 for SHA-256 repos | Not a security boundary; follows the repo's git object format |
 | SHA-1 | `hashlib.sha1` in `chain-graph.py`, `vmsdk.py`, `fold-chat-history.py`, `himmel_report.py`; `createHash("sha1")` in `scripts/config-ui/projects.ts` | Short IDs and cache keys | Not a security use |
 | MD5 | `md5sum` in `scripts/eval/ci-metrics.sh` | Cache key | Not a security use |

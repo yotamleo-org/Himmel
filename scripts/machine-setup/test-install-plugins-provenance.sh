@@ -1,25 +1,6 @@
 #!/usr/bin/env bash
-# test-install-plugins-provenance.sh — hermetic tests for the
-# install-provenance records written by scripts/machine-setup/install-plugins.sh:
-#
-#   1. Every `claude plugin install` / `marketplace add` writes one `register`
-#      row, and `preexisted` is read from enabledPlugins /
-#      extraKnownMarketplaces plus the plugin/marketplace dirs BEFORE the CLI
-#      call — so the operator's own context7 + claude-plugins-official come
-#      back `preexisted:true` and himmel's own come back `preexisted:false`.
-#   2. CLAUDE_CONFIG_DIR is honoured (both the pre-state read and the recorded
-#      path); project / local scope read + record the project settings file, and
-#      a user-scope plugin dir does not make a project-scope plugin "pre-existing".
-#   3. A re-run reads the pre-state again (the first run's own writes are now
-#      `preexisted:true`), a failed marketplace add closes the session `failed`,
-#      a dry run writes no ledger, a child of a session appends into that
-#      session, and a ledger that cannot be written never fails the install.
-#
-# Every case runs under a scratch HOME (the ledger defaults to $HOME/.himmel)
-# with a stub `claude` on PATH; HIMMEL_UNINSTALL_REAL_HOME is never set.
-#
+# test-install-plugins-provenance.sh — hermetic tests for the install-provenance ledger rows written by scripts/machine-setup/install-plugins.sh
 # Platform guard: any POSIX bash 3.2+.
-# Uses git, jq and mktemp.
 set -uo pipefail
 
 unset HIMMEL_RECONCILE_PLUGINS HIMMEL_PROVENANCE_IID HIMMEL_PROVENANCE_DIR CLAUDE_CONFIG_DIR DRY_RUN

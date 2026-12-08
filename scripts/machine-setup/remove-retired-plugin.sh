@@ -1,32 +1,6 @@
 #!/usr/bin/env bash
-# remove-retired-plugin.sh — offer to remove the response-compression plugin
-# himmel retired (`caveman@caveman` + its `caveman` marketplace).
-#
-# WHY: new installs no longer get it (it is out of full-plugin-enable.json and
-# settings-template.json), but machines provisioned before still
-# carry it — a dead upstream whose vendored skills trip Hermes's skill scanner
-# on every gateway start. `/himmel-ops:himmel-update` is the one thing that
-# already runs on those machines, so the offer lives here and is called from it.
-#
-# Contract:
-#   - absent            -> silent, exit 0 (idempotent: safe on every update).
-#   - present + TTY     -> prompt "Remove now? [Y/n]", DEFAULT = remove.
-#   - present + "n"     -> one-line notice, removes nothing.
-#   - present + no TTY  -> advisory only. NEVER hangs, NEVER removes silently.
-#   - --advisory-only   -> same as no-TTY (used by `/himmel-ops:himmel-update --check`).
-#   - EOF at the prompt -> keeps. A failed read is the ABSENCE of an answer,
-#                          never the bare-Enter default.
-#   - `plugin list` errored -> refuses to remove anything: whether the plugin
-#                          is installed is UNKNOWN, and de-registering its
-#                          marketplace on a guess would orphan it.
-# Best-effort: always exits 0 so a caller's chain never aborts on it.
-#
-# Seams (tests): HIMMEL_UPDATE_CLAUDE_BIN (the claude CLI),
-# CLAUDE_USER_SETTINGS (the settings.json read for detection),
-# HIMMEL_RETIRED_PLUGIN_ASSUME_TTY=1 (take the interactive branch with stdin
-# on a pipe, so both answers are drivable).
-#
-# Bash 3.2 compatible.
+# remove-retired-plugin.sh — offer to remove the retired response-compression plugin (`caveman@caveman`) and its marketplace.
+# Usage: bash remove-retired-plugin.sh [--advisory-only]
 set -uo pipefail
 
 SPEC='caveman@caveman'

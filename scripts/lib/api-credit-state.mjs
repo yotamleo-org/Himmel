@@ -422,6 +422,11 @@ export function creditState(command, options = {}, env = process.env) {
         if (!optional) return { ...result, verdict: 'SKIPPED-BANK', reason: 'insufficient-headroom' };
         if (maximum > money(ledgerRow(c, a, account).available_est_usd)) return { ...result, verdict: 'SKIPPED-BANK', reason: 'over-cap' };
       }
+      if (options.keep_usd !== undefined) {
+        const keep = money(options.keep_usd);
+        const estimate = optional && result.snapshot_stale ? ledgerRow(c, a, account).available_est_usd : result.available_est_usd;
+        if (maximum + keep > money(estimate)) return { ...result, verdict: 'SKIPPED-BANK', reason: 'reserve-floor' };
+      }
       if (!a) {
         a = { organization_id: c.organization_id, cycle_id: c.cycle_id, discrepancy: false, jobs: {} };
         state.accounts[account] = a;
@@ -738,8 +743,8 @@ function main() {
   }
   if (command === 'accounts') { console.log(JSON.stringify(accountTags(process.env))); return; }  const options = {};
   for (let i = 0; i < args.length; i += 2) {
-    const name = args[i]?.slice(2);
-    if (!['--id', '--usd', '--completion', '--kind', '--intent', '--operation', '--cycle'].includes(args[i]) || !args[i + 1] || own(options, name)) {
+    const name = args[i] === '--keep-usd' ? 'keep_usd' : args[i]?.slice(2);
+    if (!['--id', '--usd', '--completion', '--kind', '--intent', '--operation', '--cycle', '--keep-usd'].includes(args[i]) || !args[i + 1] || own(options, name)) {
       console.log(JSON.stringify({ verdict: 'BANK-UNKNOWN', reason: 'invalid-arguments' })); return;
     }
     options[name] = args[i + 1];

@@ -1,48 +1,6 @@
 #!/usr/bin/env bash
-# vm-clone.sh — SOURCED library: the VirtualBox linked-clone / restore / ssh
-# primitives, extracted from scripts/vm/after-report.sh
-# so a second consumer (the S9b install-provenance harness) shares ONE copy of
-# the incident-hardened code instead of forking it. Behaviour is unchanged:
-# after-report.sh and its tests are the proof (see scripts/vm/test-after-report.sh).
-#
-# Sets no shell options and installs no traps — those stay the caller's.
-#
-# Caller contract
-#   - sources scripts/vm/port-alloc.sh and scripts/vm/vm-lock.sh BEFORE calling
-#     vm_clone_ensure (vm_ar_* / vm_lock_* functions); the vm-lock around the
-#     clone name, and the EXIT trap that powers the clone off and releases it,
-#     are the caller's (after-report.sh owns them).
-#   - may define fail() (one string arg, must exit): every refusal in this lib
-#     goes through it, so the caller keeps its own message frame and host
-#     fallback. Without one, a refusal prints `ERROR: vm-clone: <reason>` and
-#     exits 1.
-#
-# Callers of vm_clone_ensure: after-report.sh, ci-runner.sh, provenance-roundtrip.sh,
-# chief-kit/vm-runner.sh (all take the allocator's port) and claudex-guest.sh (the one
-# caller that passes a fixed port: himmel-claudex on 2229).
-#
-# Globals (in / out)
-#   in : SOURCE_VM  the base VM the clones link to          (vm_clone_ensure)
-#        GUEST_USER the guest login                          (vm_ssh, vm_scp)
-#   out: VBOXMANAGE, HIMMEL_VM_PYTHON                        (vm_env_init)
-#        CLONE_IDX, CLONE_FD, CLONE_NAME                     (vm_slot_acquire)
-#        PORT  the clone's loopback ssh forward              (vm_restore)
-#   Every env knob keeps its existing name: HIMMEL_VM_AR_{MAX,SOURCE_VM,SNAPSHOT,
-#   GUEST_USER,SSH_KEY,SSH_WAIT,SLOT_WAIT,LOCK_DIR,RAM_MB,LIVE,VBOXMANAGE_DEFAULT},
-#   VBOXMANAGE_PATH, HIMMEL_VM_PYTHON.
-#
-# Functions
-#   vm_env_init        VBoxManage guard + binary + venv-python checks
-#   vbox_py <code> [argv...]   run a scripts/lib/vbox.py snippet through the venv python
-#   vm_slot_acquire    claim a free clone slot 1..HIMMEL_VM_AR_MAX (flock; a cap, not a FIFO)
-#   vm_slot_release    close the slot's fd
-#   vm_clone_ensure <snapshot> [port]  create $CLONE_NAME (linked clone + forward + baseline) if absent; [port] pins the forward
-#   vm_restore <snapshot>       verify the baseline exists, restore it, read $PORT
-#   vm_boot            RAM budget check, start the clone, wait for ssh
-#   vm_ssh <cmd...>    run a command on the guest (stdin passes through)
-#   vm_scp <guest-path> <local-path>   copy one file guest -> host
-#   vm_stage_tree <repo> <remote_dir> <runner> <rsync_e> <rsync_host> <path>...
-#                      stage repo paths onto a guest, then assert it carries no host secret
+# vm-clone.sh — SOURCED library: the VirtualBox linked-clone / restore / ssh primitives shared by after-report.sh and its siblings.
+# Sets no shell options and installs no traps; the caller sources port-alloc.sh and vm-lock.sh first and may define fail().
 
 REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
 

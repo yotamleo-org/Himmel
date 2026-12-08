@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
-# test-installer-pins.sh. What our own installers pull onto a
-# machine must be an exact version whose bytes are checked against a pinned
-# sha256: no `curl | sh`, no `releases/latest`, no mutable `rtk_amd64.deb`
-# alias, no `npm@latest` / `bun upgrade` in the updater, certifi at a release
-# that dropped the eMudhra (emSign) compromised intermediates.
-#
-# The FIXTURE_* rows below are copied verbatim from the upstream artifacts as
-# fetched on a credential-free VM on 2026-10-22 (SHASUMS256.txt, .sha256,
-# checksums.txt, the claude manifest, the node binary), not hand-written. The
-# pin file must agree with them byte for byte.
+# test-installer-pins.sh — what our installers pull must be an exact version checked against a pinned sha256 (no pipe-to-shell, releases/latest, mutable aliases, npm@latest).
+# The FIXTURE_* rows are verbatim upstream artifacts fetched 2026-10-22; the pin file must agree byte for byte.
 set -uo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)

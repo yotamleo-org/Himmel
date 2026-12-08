@@ -1,38 +1,7 @@
 #!/usr/bin/env bash
-# ci-runner.sh — the host side of the himmel-vm self-hosted Actions runner
-# Run it on the station; the runner itself only ever runs inside
-# the himmel-ci-1 test VM, a linked clone of ubuntu_new@suite-ready-v4.
-#
-#   bash scripts/vm/ci-runner.sh build         bake the ci-runner-v3 snapshot (unregistered)
-#   bash scripts/vm/ci-runner.sh run [--once]  the job loop (registers with GitHub)
-#
-# One loop iteration = one job, from a clean VM:
-#   1. kill switch: stop unless the repo variable HIMMEL_VM_RUNNER is `on` and
-#      the local stop file is absent;
-#   2. preflight: the repo's fork-PR approval policy must still be
-#      all_external_contributors (a weaker policy refuses, exit 3);
-#   3. restore ci-runner-v3, hide the station loopback, turn the VirtualBox
-#      clipboard and drag-and-drop off (each asserted, fail closed), boot, and
-#      check the guest's himmel_egress nft table is loaded (else refuse);
-#   4. mint a single-use, repo-level JIT runner config (labels self-hosted,
-#      himmel-vm) and hand it to the guest on ssh STDIN — never an argv on this
-#      host, never a file, never a log line;
-#   5. the guest runs ONE job as the non-root `runner` user (its job-started
-#      hook refuses fork PRs and non-owner actors), bounded by
-#      HIMMEL_CI_RUNNER_JOB_MAX seconds; while it waits, a watcher re-reads the
-#      kill switch every HIMMEL_CI_RUNNER_WATCH_SECS (30) and deregisters the
-#      runner at once when it is off (a runner mid-job is refused by GitHub and
-#      finishes that job);
-#   6. deregister the runner, power off. The next iteration restores again, so
-#      nothing one job leaves on the disk reaches the next.
-#
-# Kill switch (one action, both halves): `gh variable set HIMMEL_VM_RUNNER
-# --body off` stops this loop at its next iteration (an idle registered runner
-# is deregistered within the watch interval), and ci.yml routes on the same
-# variable. A local `touch $HIMMEL_CI_RUNNER_STOP_FILE` stops the loop alone.
-#
+# ci-runner.sh — the host side of the himmel-vm self-hosted Actions runner; one job per loop iteration from a clean VM.
+# Usage: ci-runner.sh build | run [--once]. Kill switch: repo variable HIMMEL_VM_RUNNER off, or HIMMEL_CI_RUNNER_STOP_FILE.
 # Platform guard (linux-only): drives VirtualBox through scripts/vm/lib/vm-clone.sh.
-#
 set -u
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

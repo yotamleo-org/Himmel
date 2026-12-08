@@ -239,7 +239,7 @@ skipped GO verification. The chief replies with
 status summary or a merge report that needs no answer is sent with
 `bun scripts/telegram/chief-route.ts reply --kind chief-status operator <text>`, which goes
 to the status group when one is set; an ask, a question or anything that needs an
-answer keeps `chief-reply`. A `Needs you:` ask in your console reply is posted for you by the
+answer keeps `chief-reply`. A `Needs you:` ask in your reply is posted for you by the
 Stop hook with kind `chief-ask` (never post it yourself): it goes to the needs-you group when
 one is set, else to the group `TELEGRAM_STATUS_CHAT_ID` names, else to the DM, and an answer
 typed in either chat binds to it. A line tagged
@@ -328,7 +328,7 @@ explicit locator required`. With `--fleet`, a doc that another chief's
 manifest still lists for a worker that has not wrapped is refused as
 `unknown legacy family ownership`. Every refused or failed launch leaves one
 `LAUNCH-REFUSED <session> <reason>` line in `<log>`. The line also goes to your
-console inbox, which wakes the waiter. The full stderr is in
+chief inbox, which wakes the waiter. The full stderr is in
 `<log>.launcher.out`. `--dry-run` runs the same worktree check and, without
 writing anything, the same fleet admission a real launch makes before it
 claims a slot: the manifest reference, a paused fleet, and a family that
@@ -592,16 +592,16 @@ line and no per-ticket reason.
   file or a word of prose, the marker brief is refused outright. A build brief
   never carries the marker, so it still needs `SPEC ok`. Without the marker, a
   `specs/` token is not a path, and the ticket's own paths decide.
-- **A design leg's `Writes:` line also names its spec's minerva files.**
+- **A design worker's `Writes:` line also names its spec's minerva files.**
   `gen-briefs.py` adds them itself, after the core gate, for every absolute spec
-  under `specs/design`, `specs/designs` or `specs/spec` on a design leg: the
+  under `specs/design`, `specs/designs` or `specs/spec` on a design worker: the
   `<stem>.estimate.json`, the `<stem>.html` page, the plan in `specs/plans/`, and
-  the spec and plan critic returns r1 to r6 beside the spec. So a design leg's
+  the spec and plan critic returns r1 to r6 beside the spec. So a design worker's
   `scope` text need not list them and should not say "spec and plan only": a
   `> **Minerva files:**` line right after the `Writes:` line tells the worker they
   are part of its Writes. `brief-lint.sh` and `gen-briefs.py` fold those exact names
-  out of the docs-only test, so a ticket may name them too and the leg stays a
-  design leg; any other `.json` or `.html` still makes it a build leg. Siblings fold
+  out of the docs-only test, so a ticket may name them too and the worker stays a
+  design worker; any other `.json` or `.html` still makes it a build worker. Siblings fold
   only beside an absolute spec path under the handover root: next to a
   bucket-relative spec, a sibling still refuses the `Design leg: minerva` brief.
   A spec that keeps its estimate under another name, the `specs/<KEY>/` layout and a
@@ -1043,6 +1043,16 @@ read. Every case is yours, a trust-path brief, one past 300 files and one past 1
 it, and `gh pr diff` fails on it with HTTP 406, so a judge of one that stays whole reads its files through
 the paginated files API.
 
+### Pushback on a scope change
+
+When the operator changes scope, pivots or adds an ask while work is running, answer before you agree. The answer has three parts, in plain words:
+
+- `Cost:` what stops, what slips, what grows.
+- `Split:` what to ship as is and what to file as a new ticket ("ship this as is and file the rest" is a valid answer).
+- `Disagree:` one line, only when you disagree; write it even when you then go along.
+
+You never refuse a ruling and never stall: after the three parts, do what he rules. A status question or a reply that changes no scope needs none of this. Record each pushback in your doc as `Pushback: <date> <the ask> | <cost> | <split> | <his answer>`, so the rate can be read later. `scripts/lint/check-chief-scope-pushback.sh <ask-file> <reply-file>` flags a reply to a scope change with no `Cost:` or no `Split:` line.
+
 ### A denied write: HOLD-ASK and the write barrier
 
 `check-write-hold.sh` denies a worker's write onto a file another live worker or an
@@ -1163,7 +1173,7 @@ round**, even a one-line fix after a judge's NO-GO. A ruling of "no new
 script refuses when no critic answered at that head. Word the ruling as "one
 `/pr-check` round at the new head; only Critical or Important findings block".
 
-A PR on one of the five cost-reduction levers (the console-arm autocompact
+A PR on one of the five cost-reduction levers (the chief-arm autocompact
 default and the four others) is READY only if its body cites the cost-reduction
 program ticket's line `"GATE <previous lever> PASS <date>"` (for the autocompact
 lever: `P0 EXIT <date>`; this line carries no separate status word, and its mere
@@ -1690,13 +1700,43 @@ its subagent children too.
   Run it by hand or from a chief duty; the retired `keepalive.sh` ran it with `--wake`
   every 15 polls (about 5 minutes) while it was armed.
 
-### Checkpoint a T3 worker over its context limit
+### A T3 worker's context wake: compact in place, or hand over
 
-For an Antigravity worker, prepare the artifact on Linux with Python's
-`os.memfd_create` and `/proc/self/fd` available. Check the host before asking
-the worker to pause.
+Compaction in place is the default (decision 1804) where an enforceable path
+exists: today the Codex harness on the OR-A instance. For other drivers, hand
+over until the follow-up "T3 conditional send and instructed compaction"
+lands; never send `/compact` by hand.
 
-On `WAKE t3-ctx <ticket> <threadId> ...`, ask the worker to commit its
+Two wakes reach you. The legacy `WAKE t3-ctx <ticket> <threadId> pth=<id> ...`
+line (and the relayed `T3-CTX` row) says a worker is over its context limit.
+The advisor line `WAKE t3-ctx <ticket|-> <threadId> pth=<id> k=<n> action=...`
+(`scripts/t3/compact-thread.sh`, run by the waiter every tick after the legacy
+step) only wakes; it never posts. Each advisor line wakes once per generation,
+and both wakes may repeat each other. Handle them in this order:
+
+1. `action=handover reason=third-compaction`: hand over, over or under the
+   limit, on the OR-A instance too. Use the hand-over steps below.
+2. `action=unmeasured`: the worker has run but no context is recorded. For Grok
+   Build, relaunch from the worker doc. For another driver, read the thread and
+   hand over if it is long.
+3. After OR-A is applied, a legacy `WAKE t3-ctx` line without `action=` whose
+   `role=` is `codex_worker`, or a relayed `T3-CTX` row whose fifth field is
+   `codex_worker`: take the thread id and pth from the line (fourth token and
+   `pth=`) or the row (second and third tab fields), then run
+
+       bash scripts/t3/compact-thread.sh --doc <this chief's doc> [--manifest <the fleet file this chief's waiter reads>] --disposition --thread <id> --pth <pth> --instance <the ruled OR-A instance>
+
+   Take no action only when the output is exactly one line
+   `DISPOSITION <id> no-action` and the exit code is 0; the harness compacts at
+   its next call. Anything else means hand over: `handover`, any other output,
+   a non-zero exit including 10 (the switch is on) and a timeout. A thread on
+   plain `codex` under option 1 gets `reason=instance` and is handed over as
+   today.
+4. A legacy line or relayed row for any other thread: hand over.
+
+To hand over, first check the host. For an Antigravity worker, prepare the
+artifact on Linux with Python's `os.memfd_create` and `/proc/self/fd`
+available. Then ask the worker to commit its
 work, leave the worktree clean, and write `CHECKPOINT <40-hex-HEAD> pushed`
 or `CHECKPOINT <40-hex-HEAD> clean` on its own line in the worker handover
 doc. Send the request with `scripts/t3/t3-send.sh` or
@@ -1714,8 +1754,8 @@ Add `--upto <row> --chiefs <csv>` when preparing a pack.
 Use the artifact path printed on the `RESUME` line after verification.
 The script exits 12 if it cannot confirm the recorded Git worktree root, a clean
 tree, a checkpoint for the current HEAD, and a stable worker generation.
-The shared `<handover-root>/.context-defaults-off` switch mutes
-the wake and makes the script exit 10.
+The shared `<handover-root>/.context-defaults-off` switch mutes both wakes,
+makes `compact-thread.sh` exit 10 and makes `prepare-t3-resume.sh` exit 10.
 
 ### A worker in a T3 thread reaches the chief: no relay thread
 
@@ -1816,7 +1856,7 @@ not a hostile one.
 
 ### Every chief runs operations on a cheap model
 
-This holds for every chief, on any harness and any model: a Claude console, a Codex or Gemini thread in
+This holds for every chief, on any harness and any model: a Claude Code session, a Codex or Gemini thread in
 T3 Code, or a chief of one provider's lane. A chief starts workers and helpers, runs the gates and merges
 through them. Its job is operations, not judgement, so it runs on a cheap model at the minimum bar for the
 chief role (the routing table and main-chief launch profile migrate separately while this operating contract

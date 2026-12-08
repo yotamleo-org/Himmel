@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # test-upgrade-rtk.sh — hermetic suite for upgrade-rtk.sh.
-#
-# Fully offline: a fake `rtk` script (embedding its own version literal, same
-# fixture shape as scripts/upstreams/test-apply-drift-bump.sh's widget-bin.sh)
-# stands in for the real binary. RTK_UPGRADE_PLATFORM forces the Linux
-# backup/smoke/rollback code path regardless of the host OS this suite
-# actually runs on (Windows Git-Bash included) and lets the "unsupported
-# platform" branch be exercised without a real Mac. RTK_DOWNLOAD_CMD replaces
-# the real curl+apt install step with a fixture "installer" script, so no
-# network call and no real rtk install are ever touched.
-#
+# A fake rtk binary plus the RTK_UPGRADE_PLATFORM and RTK_DOWNLOAD_CMD seams replace the real binary, host OS and installer. Offline.
 # bash 3.2-safe (macOS ships 3.2): no mapfile, no associative arrays.
 set -uo pipefail
 
