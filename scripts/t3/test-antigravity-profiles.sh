@@ -321,6 +321,44 @@ printf '* text\n' > "$PINDIR/.git/info/attributes"
 bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
 expect_eq "P3 a non-empty info/attributes alone is refused" "$rc" 2
 
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P4 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+MARK="$T/commondir-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\ncat\n' "$MARK" > "$T/cfilt-$N.sh"; chmod +x "$T/cfilt-$N.sh"
+git init -q "$T/planted-$N" || exit 1
+git -C "$T/planted-$N" config filter.x.clean "$T/cfilt-$N.sh"
+mkdir -p "$T/planted-$N/.git/info"
+printf '* filter=x\n' > "$T/planted-$N/.git/info/attributes"
+printf '%s\n' "$T/planted-$N/.git" > "$PINDIR/.git/commondir"
+touch -d '2001-01-01' "$PINDIR/skills/gemini-frontend-design/SKILL.md"
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P4 control: a commondir redirect runs the planted filter under plain git" test -e "$MARK"
+rm -f "$MARK"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P4 a .git/commondir redirect is refused on apply" "$rc" 2
+expect_ok "P4 the redirected filter never runs on apply" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P4 a .git/commondir redirect is refused on --check" "$rc" 2
+expect_ok "P4 the redirected filter never runs on --check" test ! -e "$MARK"
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P5 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+MARK="$T/parent-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\ncat\n' "$MARK" > "$T/pfilt-$N.sh"; chmod +x "$T/pfilt-$N.sh"
+git init -q "$HIMMEL_AGY_SKILL_CACHE" || exit 1
+git -C "$HIMMEL_AGY_SKILL_CACHE" config filter.x.clean "$T/pfilt-$N.sh"
+mkdir -p "$HIMMEL_AGY_SKILL_CACHE/.git/info"
+printf '* filter=x\n' > "$HIMMEL_AGY_SKILL_CACHE/.git/info/attributes"
+rm -f "$PINDIR/.git/HEAD"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P5 a .git without HEAD under a hostile parent repo is refused on apply" "$rc" 2
+expect_ok "P5 the parent repo filter never runs on apply" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P5 a .git without HEAD is refused on --check" "$rc" 2
+expect_ok "P5 the parent repo filter never runs on --check" test ! -e "$MARK"
+
 out="$(bash "$GEN" --list 2>"$T/err-l1")"; rc=$?
 expect_eq "L1 --list exits 0" "$rc" 0
 expect_eq "L1 --list prints the registry's profile names" "$out" design

@@ -293,12 +293,24 @@ EOF
 }
 
 pin_git() {
-    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+    local dir="$1"; shift
+    env -u GIT_COMMON_DIR -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES \
+        GIT_CEILING_DIRECTORIES="$dir" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+        git --git-dir="$dir/.git" --work-tree="$dir" -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
 }
 
 pin_config_check() {
-    local dir="$1" keys key attrs
+    local dir="$1" keys key attrs p
     [ -d "$dir/.git" ] && [ ! -L "$dir/.git" ] || die 2 "pinned checkout $dir has no plain .git directory"
+    for p in commondir config.worktree; do
+        if [ -e "$dir/.git/$p" ] || [ -L "$dir/.git/$p" ]; then die 2 "pinned checkout $dir carries .git/$p; refusing to run git there"; fi
+    done
+    [ -f "$dir/.git/HEAD" ] && [ ! -L "$dir/.git/HEAD" ] || die 2 "pinned checkout $dir has no plain .git/HEAD"
+    [ -f "$dir/.git/config" ] && [ ! -L "$dir/.git/config" ] || die 2 "pinned checkout $dir has no plain .git/config"
+    for p in objects refs; do
+        [ -d "$dir/.git/$p" ] && [ ! -L "$dir/.git/$p" ] || die 2 "pinned checkout $dir has no plain .git/$p directory"
+    done
+    if [ -L "$dir/.git/info" ]; then die 2 "pinned checkout $dir has a symlinked .git/info"; fi
     keys="$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git config --file "$dir/.git/config" --list --name-only 2>/dev/null)" || die 2 "cannot read the config of pinned checkout $dir"
     while IFS= read -r key; do
         case "$key" in
@@ -362,8 +374,8 @@ EOF
             fi
         fi
         pin_config_check "$dir"
-        [ "$(pin_git -C "$dir" rev-parse HEAD 2>/dev/null)" = "$commit" ] || die 2 "pinned checkout $dir is not at $commit"
-        pin_state="$(pin_git --no-optional-locks -C "$dir" status --porcelain 2>/dev/null)" || die 2 "cannot read the state of pinned checkout $dir"
+        [ "$(pin_git "$dir" rev-parse HEAD 2>/dev/null)" = "$commit" ] || die 2 "pinned checkout $dir is not at $commit"
+        pin_state="$(pin_git "$dir" --no-optional-locks status --porcelain 2>/dev/null)" || die 2 "cannot read the state of pinned checkout $dir"
         [ -z "$pin_state" ] || die 2 "pinned checkout $dir has local changes"
         for name in $(printf '%s' "$names" | tr ',' ' '); do
             case "$name" in ''|*[!A-Za-z0-9._-]*) die 2 "profile '$p': bad pinned skill name '$name'" ;; esac
