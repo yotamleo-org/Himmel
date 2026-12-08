@@ -330,6 +330,17 @@ out="$(node "$SCAN" "$F/canary.txt" 2>&1; node "$SCAN" --identity "$IDENT" "$F/c
 if printf '%s\n' "$out" | grep -q '^provider-key ' && printf '%s\n' "$out" | grep -q '^identity ' \
     && ! printf '%s\n' "$out" | grep -qF "$CANARY_KEY" && ! printf '%s\n' "$out" | grep -qF "canary-operator-name"; then pass "(o) output names the class and line, never the canary"; else bad "(o) canary output"; fi
 
+big=("$F/canary.txt")
+for _ in $(seq 3000); do big+=("$F/canary.txt"); done
+want_big="${#big[@]}"
+big_out="$F/big.out"
+node "$SCAN" "${big[@]}" 2>&1 | { sleep 0.3; cat > "$big_out"; }
+big_rc="${PIPESTATUS[0]}"
+big_bytes="$(wc -c < "$big_out")"
+big_lines="$(wc -l < "$big_out")"
+[ "$big_bytes" -gt 131072 ] && [ "$big_lines" -eq "$want_big" ] && pass "(q) a finding list over 128 KB arrives whole through a slow pipe" || bad "(q) piped output truncated: $big_lines of $want_big lines, $big_bytes bytes"
+[ "$big_rc" -eq 1 ] && pass "(q) the large finding list still exits 1" || bad "(q) large list rc=$big_rc"
+
 DRV="$F/driver.sh"
 printf '#!/usr/bin/env bash\n# evidence: the claim\n# not-shown: a path\n# size: 120x40\necho hello\n' > "$DRV"
 node "$SCAN" --driver "$DRV" >/dev/null 2>&1 && pass "(p) a valid driver exits 0" || bad "(p) valid driver"
