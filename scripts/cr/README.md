@@ -2,6 +2,22 @@
 
 Review-gate scripts (review rounds, verdict ledger, CR marker).
 
+## Two-call code review
+
+`pr-check-collect.sh` and `pr-check-finish.sh` run the plumbing of `/pr-check` in
+two anchored calls, with your judgment between them:
+
+```bash
+bash "$HIMMEL_REPO/scripts/cr/pr-check-collect.sh"
+bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" --head <sha> --verdicts <file> --suites <file>
+```
+
+Collect prints one packet: the run context, the critic panel's first pass, the
+impacted suites and the thread snapshot. Write your verdicts and suite answers to
+files, then finish records them and clears the review marker only when nothing
+blocks. Both refuse a dirty or unpushed tree, and both run their helpers from the
+`HIMMEL_REPO` checkout, never from the branch under review.
+
 ## Live review-gate e2e
 
 `scripts/cr/live-gate-e2e.sh` drives one canned PR through the gate against a
