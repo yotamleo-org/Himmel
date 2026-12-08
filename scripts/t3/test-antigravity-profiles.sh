@@ -359,6 +359,30 @@ bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
 expect_eq "P5 a .git without HEAD is refused on --check" "$rc" 2
 expect_ok "P5 the parent repo filter never runs on --check" test ! -e "$MARK"
 
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P6 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+MARK="$T/submodule-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\ncat\n' "$MARK" > "$T/sfilt-$N.sh"; chmod +x "$T/sfilt-$N.sh"
+git init -q "$PINDIR/S" || exit 1
+printf 'x\n' > "$PINDIR/S/f"
+git -C "$PINDIR/S" add f
+git -C "$PINDIR/S" -c user.name=t -c user.email=t@example.invalid commit -q -m s || exit 1
+git -C "$PINDIR/S" config filter.x.clean "$T/sfilt-$N.sh"
+mkdir -p "$PINDIR/S/.git/info"
+printf '* filter=x\n' > "$PINDIR/S/.git/info/attributes"
+git -C "$PINDIR" update-index --add --cacheinfo "160000,$(git -C "$PINDIR/S" rev-parse HEAD),S"
+touch -d '2001-01-01' "$PINDIR/S/f"
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P6 control: a submodule filter runs under plain git status" test -e "$MARK"
+rm -f "$MARK"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P6 a submodule entry in a cache checkout is refused on apply" "$rc" 2
+expect_ok "P6 the submodule filter never runs on apply" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P6 a submodule entry is refused on --check" "$rc" 2
+expect_ok "P6 the submodule filter never runs on --check" test ! -e "$MARK"
+
 out="$(bash "$GEN" --list 2>"$T/err-l1")"; rc=$?
 expect_eq "L1 --list exits 0" "$rc" 0
 expect_eq "L1 --list prints the registry's profile names" "$out" design
