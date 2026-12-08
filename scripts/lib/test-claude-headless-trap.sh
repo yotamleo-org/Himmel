@@ -64,10 +64,10 @@ spawn_sleeper() {
   disown "$SLEEPER_PID" 2>/dev/null || true
 }
 
-BANK_CACHE="$W/bank-cache.json"
-mk_bank_cache() { printf '{"account":"%s","five_hour":{"utilization":10},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}\n' "$ACCT" "$(date +%s)" > "$BANK_CACHE"; }
+USAGE_CACHE="$W/bank-cache.json"
+mk_bank_cache() { printf '{"account":"%s","five_hour":{"utilization":10},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}\n' "$ACCT" "$(date +%s)" > "$USAGE_CACHE"; }
 mk_bank_cache
-export CADENCE_USAGE_CACHE="$BANK_CACHE"
+export CADENCE_USAGE_CACHE="$USAGE_CACHE"
 export CADENCE_USAGE_SKIP_REFRESH=1
 export CADENCE_USAGE_LEDGER="$W/bank-ledger.jsonl"
 FLEET_PS_STUB="$W/no-fleet-ps.sh"
@@ -123,7 +123,7 @@ check "concurrency-cap refusal stderr names the concurrency cap" \
 rm -f "$LIVE_DIR"/*.json
 
 spawn_sleeper; S2="$SLEEPER_PID"
-printf '{"five_hour":{"utilization":95},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}\n' "$(date +%s)" > "$BANK_CACHE"
+printf '{"five_hour":{"utilization":95},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}\n' "$(date +%s)" > "$USAGE_CACHE"
 STDERR_A2="$W/stderr-a2.txt"
 run_with_ambient_claude_pid "$S2" "$W/artifact-a2.txt" --permission-mode default >/dev/null 2>"$STDERR_A2"
 RC_A2=$?

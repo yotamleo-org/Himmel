@@ -447,7 +447,7 @@ not_contains 'a leading-zero hook cursor is compared in decimal' "$(bash "$SUT")
 printf '4\n' > "$W/handover/inbox/.cursor/N61"
 rm -f "$W/handover/inbox/N66.md" "$W/handover/inbox/N66.md.cursor" "$W/handover/inbox/.cursor/N66" "$W/handover/inbox/N67.md"
 
-weekly_only="$(STUB_BANK_ROW='claudex funded measured weekly used=6% free=94% resets=2026-10-20T05:00:09.000Z' HIMMEL_CLASSIFIER_DENIALS_LOG="$W/denials-default-missing.jsonl" bash "$SUT")"
+weekly_only="$(STUB_USAGE_ROW='claudex funded measured weekly used=6% free=94% resets=2026-10-20T05:00:09.000Z' HIMMEL_CLASSIFIER_DENIALS_LOG="$W/denials-default-missing.jsonl" bash "$SUT")"
 case "$weekly_only" in
     *' usage=5h30/wk28/codex=5hnone/wk6 '*) pass 'a weekly-only codex row reads as no 5h limit' ;;
     *) fail "weekly-only codex row (out='$weekly_only')" ;;
