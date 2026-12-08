@@ -15,7 +15,7 @@ ancestor of --from, the last round's head), the line is outside this round's
 delta and the bullet gets the informational tag [outside-delta], with no amend.
 Anything else is left as it is.
 
-Every [file:line] finding of any severity, a Critical, a Suggestion and a [context] finding
+Every [file:line] finding of any severity whose line git can place, a Critical, a Suggestion and a [context] finding
 included, also gets an amend row `increment=<value>`: `in` when the line sits in
 a hunk of the reviewed diff, `outside-delta` when blame places it in an earlier round of the PR, and
 `pre-existing` when blame places it in a base ancestor. The stamp is measurement only: it changes no
@@ -115,7 +115,7 @@ def shown_state(args, path, line):
 
 
 def amend(args, fid, field, value, reason):
-    """Write one amend through ledger-append.sh; True when the ledger accepted it."""
+    """Write one amend through ledger-append.sh; the ledger's exit status, 0 when it accepted it."""
     r = subprocess.run(["bash", args.ledger_append, "amend", "--branch", args.branch, "--head", args.head,
                         "--id", fid, "--set", "%s=%s" % (field, value), "--reason", reason],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, env=CHILD_ENV)

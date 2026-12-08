@@ -118,10 +118,13 @@ if [ "$JSON" = 1 ]; then
   qv_json="$(python3 -I "$crl" "${crl_args[@]}" --json)"; qv_rc=$?
   [ "$qv_rc" -eq 0 ] || { [ -z "$qv_json" ] || printf '%s\n' "$qv_json"; exit "$qv_rc"; }
   # shellcheck disable=SC2016  # JS in single quotes
-  inc_json="$(LEDGER="$ledger" AUTH="$AUTH" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" node -e "$INC_JS"'
+  inc_win="$(printf '%s' "$qv_json" | python3 -I -c 'import json,sys
+d=json.load(sys.stdin); print((d.get("since") or "") + "|" + (d.get("until") or ""))')"
+  inc_json="$(LEDGER="$ledger" AUTH="$AUTH" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" WIN_SINCE="${inc_win%%|*}" WIN_UNTIL="${inc_win#*|}" node -e "$INC_JS"'
 const lines = require("fs").readFileSync(process.env.LEDGER, "utf8").split("\n").filter(Boolean);
-const by = {};
+const by = {}, lo = process.env.WIN_SINCE, hi = process.env.WIN_UNTIL;
 for (const x of incStats(lines, process.env.AUTH, process.env.FILTER_ARTIFACT, process.env.FILTER_PERSPECTIVE)) {
+  if ((lo && String(x.r.ts) < lo) || (hi && String(x.r.ts) > hi)) continue;
   const s = by[x.r.model] = by[x.r.model] || { in: 0, n: 0 };
   s.n++; if (x.in) s.in++;
 }
@@ -143,10 +146,11 @@ if [ "$TOUCH" = 1 ]; then
     exit 0
   fi
   # shellcheck disable=SC2016  # $-refs below are inside the single-quoted node script (JS), not shell
-  LEDGER="$ledger" AUTH="$AUTH" LA="$here/ledger-append.sh" SINCE="$SINCE" node -e '
+  LEDGER="$ledger" AUTH="$AUTH" LA="$here/ledger-append.sh" SINCE="$SINCE" UNTIL="$UNTIL" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" node -e '
 const fs = require("fs"), cp = require("child_process");
 const auth = require(process.env.AUTH);
-const since = process.env.SINCE || "";
+const since = process.env.SINCE || "", until = process.env.UNTIL || "";
+const art = process.env.FILTER_ARTIFACT || "", per = process.env.FILTER_PERSPECTIVE || "";
 const SEP = String.fromCharCode(31);
 const rows = [];
 for (const l of fs.readFileSync(process.env.LEDGER, "utf8").split("\n").filter(Boolean)) {
@@ -191,7 +195,8 @@ const hunks = (R, N, file) => {
 let n = 0, touched = 0, unknown = 0, beside = 0, fixedSug = 0;
 const seen = new Set();
 for (const o of rows) {
-  if (o.kind !== "finding" || !o.branch || (since && String(o.ts) < since)) continue;
+  if (o.kind !== "finding" || !o.branch || (since && String(o.ts) < since) || (until && String(o.ts) > until)) continue;
+  if ((art && (o.artifact || "diff") !== art) || (per && (o.perspective || "off") !== per)) continue;
   const e = effOf(o), dk = [o.branch, o.head, o.finding_id, o.artifact || "diff", o.perspective || "off"].join(SEP);
   const file = String(e.file == null ? "" : e.file).trim();
   if (seen.has(dk) || !file || /^\(.*\)$/.test(file) || Math.max(rankOf(o.severity), rankOf(e.severity)) !== 1) continue;
