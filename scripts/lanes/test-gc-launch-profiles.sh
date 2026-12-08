@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-gc-launch-profiles.sh - gc-launch-profiles.sh removes stale settings dirs and keeps live ones; scratch HOME only.
 # Usage: bash scripts/lanes/test-gc-launch-profiles.sh   (bash 3.2-safe)
-# Promise: gc-launch-profiles.sh never deletes live-referenced or <14d launch-profile dirs and fails closed on unreadable reference sources
+# Promise: gc-launch-profiles.sh never deletes live-referenced or <14d launch-profile dirs, fails closed when a reference source cannot be read (a per-process /proc race is skipped), and stays off the real scheduler under a test fixture
 # shellcheck disable=SC2015,SC2016  # ok() cannot fail; the stub bodies are literal scripts
 set -uo pipefail
 
@@ -19,7 +19,7 @@ export HIMMEL_PROFILE_SETTINGS_DIR="$TMP/profiles"
 export HIMMEL_PROFILE_GC_REF_FILES=""
 export HIMMEL_PROFILE_GC_DAYS=14
 STUBS="$TMP/stubs"; mkdir -p "$STUBS"
-printf '%s\n' '#!/bin/sh' 'if [ -n "${GC_TEST_CRON:-}" ]; then printf "%s\n" "$GC_TEST_CRON"; fi' 'exit 0' > "$STUBS/crontab"
+printf '%s\n' '#!/bin/sh' 'if [ -n "${GC_TEST_LOG:-}" ]; then echo crontab >> "$GC_TEST_LOG"; fi' 'if [ -n "${GC_TEST_CRON:-}" ]; then printf "%s\n" "$GC_TEST_CRON"; fi' 'exit 0' > "$STUBS/crontab"
 printf '%s\n' '#!/bin/sh' 'if [ -n "${GC_TEST_AT:-}" ]; then printf "7\tjob\n"; fi' 'exit 0' > "$STUBS/atq"
 printf '%s\n' '#!/bin/sh' 'if [ -n "${GC_TEST_AT:-}" ]; then printf "%s\n" "$GC_TEST_AT"; fi' 'exit 0' > "$STUBS/at"
 chmod +x "$STUBS/crontab" "$STUBS/atq" "$STUBS/at"
@@ -86,7 +86,7 @@ bash "$GC" --auto >/dev/null; rc=$?
 if [ "$rc" = 0 ] && ! exists $STALE; then ok "T5 the next --auto still collects"; else bad "T5 dry-run stamped the day (rc=$rc)"; fi
 
 mkdirs
-OUT=$(bash "$PS" user); rc=$?
+OUT=$(env -u HIMMEL_TEST_FIXTURE bash "$PS" user); rc=$?
 if [ "$rc" = 0 ] && [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" = 1 ] && [ -f "$OUT" ]; then ok "T6 profile-settings.sh still prints exactly the path"; else bad "T6 rc=$rc out=[$OUT]"; fi
 if ! exists $STALE && ! exists $STALE_MCP; then ok "T6 profile-settings.sh collects the stale dirs"; else bad "T6 stale dir survived the resolve"; fi
 if exists $FRESH && [ -f "$OUT" ]; then ok "T6 fresh dir and the file it just wrote survive"; else bad "T6 fresh or own dir removed"; fi
@@ -95,7 +95,7 @@ mkdirs
 mkdir -p "$TMP/unreadable-ref"
 HIMMEL_PROFILE_GC_REF_FILES="$TMP/unreadable-ref" bash "$GC" > "$TMP/unread.out" 2>&1; rc=$?
 if [ "$rc" = 3 ] && exists $STALE && exists $STALE_MCP; then ok "T7 an unreadable reference source removes nothing (rc=3)"; else bad "T7 rc=$rc"; fi
-OUT=$(HIMMEL_PROFILE_GC_REF_FILES="$TMP/unreadable-ref" bash "$PS" user); rc=$?
+OUT=$(env -u HIMMEL_TEST_FIXTURE HIMMEL_PROFILE_GC_REF_FILES="$TMP/unreadable-ref" bash "$PS" user); rc=$?
 if [ "$rc" = 0 ] && [ -f "$OUT" ] && exists $STALE; then ok "T7 profile-settings.sh still resolves when the collector refuses"; else bad "T7 resolve rc=$rc"; fi
 
 mkdirs
@@ -104,6 +104,14 @@ if [ "$rc" = 0 ] && exists $LIVE_REF && grep -qx "kept-live $LIVE_REF" "$TMP/cro
 mkdirs
 GC_TEST_AT="claude --settings $B/$LIVE_PROC/user.json" bash "$GC" > "$TMP/at.out"; rc=$?
 if [ "$rc" = 0 ] && exists $LIVE_PROC && grep -qx "kept-live $LIVE_PROC" "$TMP/at.out" && ! exists $STALE; then ok "T8 a dir a pending at job names is kept"; else bad "T8 at rc=$rc $(cat "$TMP/at.out")"; fi
+
+mkdirs
+: > "$TMP/sched.log"
+OUT=$(GC_TEST_LOG="$TMP/sched.log" HIMMEL_TEST_FIXTURE=1 bash "$PS" user); rc=$?
+if [ "$rc" = 0 ] && [ -f "$OUT" ] && exists $STALE && [ ! -s "$TMP/sched.log" ]; then ok "T10 under a test fixture the resolve never starts the collector or the scheduler"; else bad "T10 rc=$rc sched=[$(cat "$TMP/sched.log")]"; fi
+: > "$TMP/sched.log"
+OUT=$(env -u HIMMEL_TEST_FIXTURE GC_TEST_LOG="$TMP/sched.log" bash "$PS" user); rc=$?
+if [ "$rc" = 0 ] && ! exists $STALE && [ -s "$TMP/sched.log" ]; then ok "T10 control: outside a fixture the same resolve collects and reads the scheduler"; else bad "T10 control rc=$rc"; fi
 
 if [ "$(id -u)" != 0 ]; then
     mkdirs
