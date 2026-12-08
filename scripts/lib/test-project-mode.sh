@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# Tests for scripts/lib/project-mode.sh, the tracker/forge mode resolver
-#
-# Walks every row of fixtures/project-modes.tsv and every origin of
-# fixtures/forge-origins.tsv. scripts/lib/project-mode.test.mjs walks the same
-# two tables against project-mode.mjs, so the shell and JS resolvers give
-# identical answers (I2). Each row runs in a fresh directory under `env -i`
-# with no global or system git config, so the operator's own environment
-# cannot leak into an answer.
+# test-project-mode.sh -- tests for project-mode.sh, walking fixtures/project-modes.tsv and forge-origins.tsv under `env -i`
+# (same tables as project-mode.test.mjs).
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

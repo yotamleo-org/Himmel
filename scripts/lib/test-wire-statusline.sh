@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# Hermetic test for wire-statusline.sh. No network,
-# temp dir only. The command is the hud renderer
-# (node) + the .env extra-cmd gate + the dropped hud config.
-#
-# the hud config now lands under ${CLAUDE_CONFIG_DIR:-~/.claude},
-# never beside the settings file — so every case that can reach the drop pins
-# CLAUDE_CONFIG_DIR at a throwaway dir. Without that pin this suite would write
-# into the RUNNER'S real ~/.claude/claude-hud.json.
+# Hermetic test for wire-statusline.sh: the hud renderer command, the .env extra-cmd gate and the dropped hud config
+# (CLAUDE_CONFIG_DIR pinned to a throwaway dir).
 set -euo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 HELPER="$HERE/wire-statusline.sh"

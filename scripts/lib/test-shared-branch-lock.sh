@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
-# test-shared-branch-lock.sh -- regression test for scripts/lib/shared-branch-lock.sh
-#
-# Usage: bash scripts/lib/test-shared-branch-lock.sh
-# Exit:  0 = all pass, 1 = one or more failures.
-#
-# Hermetic: builds its own temp git repo (+ a second worktree of it) under
-# mktemp -d, never touches the real himmel repo or $HOME. Cleaned up with a
-# trap on EXIT.
-#
-# Invokes the library as a SUBPROCESS (bash shared-branch-lock.sh <verb> ...)
-# rather than sourcing it -- the contract under test is the CLI exit-code
-# table, and test 7 (cross-worktree collision) needs two independent
-# processes racing the same mkdir the way the real lanes will.
+# test-shared-branch-lock.sh -- regression test for shared-branch-lock.sh, run as a subprocess against a temp git repo and second worktree.
+# Usage: bash scripts/lib/test-shared-branch-lock.sh (exit 0 = all pass, 1 = failures).
 
 set -uo pipefail
 

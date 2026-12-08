@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# test-wire-luna-vault.sh -- hermetic tests for wire-luna-vault.sh.
-# Verifies the settings.json .env.LUNA_VAULT_PATH merge: create, preserve
-# siblings (F1-SC2), forward-slash, refuse invalid JSON (F1-SC3), idempotent,
-# last-adopt-wins overwrite to a different target (F1-SC6).
+# test-wire-luna-vault.sh -- hermetic tests for wire-luna-vault.sh: the settings.json .env.LUNA_VAULT_PATH merge.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 wire="$here/wire-luna-vault.sh"

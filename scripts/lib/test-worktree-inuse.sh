@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# test-worktree-inuse.sh — self-contained tests for worktree_in_use /
-# worktree_intact (scripts/lib/worktree-inuse.sh).
-#
-# Usage: bash scripts/lib/test-worktree-inuse.sh
-# Exit:  0 = all pass, 1 = one or more failures.
+# test-worktree-inuse.sh -- self-contained tests for worktree_in_use / worktree_intact (worktree-inuse.sh).
+# Usage: bash scripts/lib/test-worktree-inuse.sh (exit 0 = all pass, 1 = failures).
 
 set -uo pipefail
 

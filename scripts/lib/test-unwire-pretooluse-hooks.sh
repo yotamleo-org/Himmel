@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# test-unwire-pretooluse-hooks.sh -- hermetic tests for unwire-pretooluse-hooks.sh.
-# Covers: removes only the UNIVERSAL himmel stanzas; SC12 (a SessionStart sibling
-# like check-update-available survives); HIMMEL-DEV-ONLY PreToolUse hooks survive;
-# idempotent; absent -> no-op; invalid JSON refused; --scope project --target.
+# test-unwire-pretooluse-hooks.sh -- hermetic tests for unwire-pretooluse-hooks.sh: removes only the UNIVERSAL himmel stanzas,
+# keeps siblings, idempotent, refuses invalid JSON.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 unwire="$here/unwire-pretooluse-hooks.sh"

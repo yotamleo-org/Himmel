@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2030,SC2031
+# test-provenance.sh -- tests for provenance.sh under a scratch HOME / HIMMEL_PROVENANCE_DIR.
 # Platform guard: bash + jq + (sha256sum|shasum).
-# test-provenance.sh -- tests for scripts/lib/provenance.sh.
-# Everything runs under a scratch HOME / HIMMEL_PROVENANCE_DIR; the real
-# ~/.himmel is never read or written. The node twin and the bash<->node
-# byte-identity cross-check live in scripts/himmelctl/test/test-provenance-js.sh.
-# shellcheck disable=SC2030,SC2031  # PATH is overridden per-subshell on purpose (fake jq)
 set -u
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

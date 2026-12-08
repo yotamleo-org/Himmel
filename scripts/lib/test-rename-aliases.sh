@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/test-rename-aliases.sh -- shape test for the R1 seed rows in
-# scripts/lib/rename-aliases.tsv: every seed row is present, byte for byte, in
-# the registry's own vocabulary; no old name is listed twice; an exact name sits
-# above the prefix that would swallow it (first match wins); HIMMEL_WORKER
-# stays do-not-rename.
-#
-# RENAME_ALIASES_FILE points the rows at another copy of the registry, so a
-# mutant (the HIMMEL_WORKER row deleted) can be shown to turn a row red.
-#
+# test-rename-aliases.sh -- shape test for the seed rows of rename-aliases.tsv (rows present, no duplicates, exact above prefix, HIMMEL_WORKER kept).
 # Platform guard: pure awk and bash 3.2-safe.
 set -uo pipefail
 

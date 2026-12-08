@@ -1,12 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# test-setup-wire.sh -- hermetic test for the wiring sequence setup.sh's [9/10]
-# performs (R3): statusline + HIMMEL_REPO + the UNIVERSAL hooks
-# (PreToolUse trio + SessionStart inject-initiative) at user scope.
-#   SC1: after wiring, the user settings.json has the UNIVERSAL hooks at abs path
-#        AND a pre-existing rtk-hook-guard entry is preserved.
-#   SC8: running the sequence TWICE (with a changed clone path the 2nd time) leaves
-#        exactly one of each UNIVERSAL stanza (basename dedup survives a path move).
+# test-setup-wire.sh -- hermetic test for setup.sh's [9/10] wiring: statusline, HIMMEL_REPO and the UNIVERSAL hooks at user scope,
+# idempotent across a clone-path change.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/../.." && pwd)"

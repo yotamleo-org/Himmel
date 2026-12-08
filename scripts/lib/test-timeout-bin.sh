@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/test-timeout-bin.sh — tests for scripts/lib/timeout-bin.sh
-#. Hermetic: every PATH is a stub dir; nothing touches the host's
-# real timeout except T1, which needs a GNU one to prove the bound still bites.
-#
-#   T1  GNU timeout present -> resolved, and a sleeping child IS killed (rc 124)
-#   T2  neither timeout nor gtimeout -> empty + ONE stderr note; the
-#       `${_TIMEOUT_BIN:+...}` idiom then runs the child unbounded
-#   T3  only gtimeout (the macOS+brew shape) -> gtimeout is resolved
-#   T4  a non-GNU `timeout` (--version fails) is
-#       rejected, and does not shadow a working gtimeout behind it
-#   T5  sourcing under `set -u` with an empty PATH does not error
-#   T6  a relative PATH dir is stored ABSOLUTE (survives a cd); a shell function
-#       named timeout (command -v prints a bare name) is rejected
+# test-timeout-bin.sh -- tests for timeout-bin.sh (GNU timeout, gtimeout, non-GNU rejected, set -u, absolute PATH); every PATH is a stub dir.
 
 set -uo pipefail
 

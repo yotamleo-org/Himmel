@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for scripts/lib/vbox.py's VBoxManage path resolution
-#: PATH-first, explicit VBOXMANAGE_PATH always wins, and the bare
-# name is the fallback when `which` finds nothing. Hermetic — never invokes a
-# real VBoxManage.
+# Smoke test for vbox.py's VBoxManage path resolution: PATH first, VBOXMANAGE_PATH wins, bare name fallback. Hermetic.
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 

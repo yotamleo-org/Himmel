@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# scripts/lib/test-override-env.sh -- suite for scripts/lib/override-env.sh
-# the guard-override list, the scrub, the drift gate that keeps
-# the list complete, and the runner wiring that applies it to every suite.
-#
-# Ambient guard overrides leak from a chief worker's shell into hook suites and
-# turn "override UNSET, guard must fire" cases into vacuous or red ones. This
-# suite pins the four invariants: the scrub clears the list, the list cannot
-# silently drift behind a new `FOO_OK` read, the runner scrubs every suite it
-# launches, and the affected hook suites self-scrub for the launch paths that do
-# not go through the runner (quiet-run, direct bash).
-#
+# test-override-env.sh -- suite for override-env.sh: the guard-override list, scrub, drift gate and runner wiring.
 # Platform guard: bash + git + grep only.
 set -uo pipefail
 

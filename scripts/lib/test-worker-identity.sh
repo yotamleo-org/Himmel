@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/test-worker-identity.sh -- table test for worker-identity.sh.
-#
-# Every row uses a name the harness really produces: docs filed per
-# docs/handover/worker-brief-template.md, sessions as chief.sh / headed-arm-worker.sh
-# name them, and the legacy -leg<k>- / -legN<k>- spellings live handover buckets
-# still carry. The point of the suite is that a derivation is only trusted once
-# it has been shown to MATCH a real name, not merely to agree with itself.
+# test-worker-identity.sh -- table test for worker-identity.sh; every row uses a name the harness really produces.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=worker-identity.sh

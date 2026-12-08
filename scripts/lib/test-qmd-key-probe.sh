@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2016  # literal payloads in the stub server source
-# Tests for scripts/lib/qmd-key-probe.sh.
-# Usage: bash scripts/lib/test-qmd-key-probe.sh
-# Hermetic: a python3 stub HTTP server on a throwaway port stands in for the qmd
-# daemon (it arms its own 120 s alarm and is killed directly by pid on exit). The 401 body is the real OpenRouter reply to a keyless embeddings call
-# (curl -X POST https://openrouter.ai/api/v1/embeddings, no Authorization,
-# 2026-10-16: HTTP 401). Every server and probe runs under a deadline.
+# shellcheck disable=SC2016
+# Tests for qmd-key-probe.sh. Usage: bash scripts/lib/test-qmd-key-probe.sh
+# Hermetic: a python3 stub HTTP server on a throwaway port stands in for the qmd daemon; every probe runs under a deadline.
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 

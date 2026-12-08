@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/test-worker-tail-status.sh -- suite for worker_terminal_tail, the one rule that says
-# whether a worker's newest status marker plus its queue-lock state mean the worker is finished.
-#
-# Rows: the truth table (WRAPPED finished; HALTED finished only with the lock free; every other
-# marker, and an empty tail, never finished), then the real doc shapes the rule is read from
-# (worker_tail_status on a doc that ends WRAPPED then HALTED).
+# test-worker-tail-status.sh -- suite for worker_terminal_tail: whether the newest status marker plus queue-lock state mean the worker is finished.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HELPER="$HERE/worker-tail-status.sh"

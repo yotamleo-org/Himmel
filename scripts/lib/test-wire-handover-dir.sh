@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# test-wire-handover-dir.sh -- hermetic tests for wire-handover-dir.sh.
-# Verifies the settings.json .env.HANDOVER_DIR merge: create, preserve
-# siblings, forward-slash, refuse invalid JSON, idempotent, last-adopt-wins
-# overwrite, plus the seam into handover_root() (scripts/lib/handover-path.sh)
-# reading HANDOVER_DIR straight from the process env.
+# test-wire-handover-dir.sh -- hermetic tests for wire-handover-dir.sh: the settings.json .env.HANDOVER_DIR merge and the handover_root() seam.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 wire="$here/wire-handover-dir.sh"

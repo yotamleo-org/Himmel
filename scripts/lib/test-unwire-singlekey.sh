@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# test-unwire-singlekey.sh -- hermetic tests for the single-key unwire helpers
-# (unwire-statusline.sh, unwire-himmel-repo.sh, unwire-luna-vault.sh,
-# unwire-handover-dir.sh; SC6). Each: removes only its
-# key/stanza, preserves siblings, idempotent, absent -> no-op, refuses
-# invalid JSON. statusLine removal is conditional (himmel binary only).
+# test-unwire-singlekey.sh -- hermetic tests for the single-key unwire helpers (statusline, himmel-repo, luna-vault, handover-dir):
+# remove only their key, keep siblings, idempotent, refuse invalid JSON.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 sl="$here/unwire-statusline.sh"

@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
-# scripts/lib/test-resolve-user-home.sh — unit tests for resolve-user-home.sh.
-#
-# Covers resolve_user_home + default_vault, extracted
-# verbatim from scripts/luna/pipeline-cadence.sh. Pins
-# the fallback chain: LUNA_VAULT_PATH override wins over everything; plain
-# $HOME next; /tmp as the last-resort floor when it is unset. Never touches the
-# real HOME/LUNA_VAULT_PATH — every
-# case runs in a subshell with its own env so it cannot leak into (or read
-# from) the operator's real environment or the live luna vault.
+# test-resolve-user-home.sh -- unit tests for resolve_user_home + default_vault: LUNA_VAULT_PATH, then $HOME, then /tmp;
+# each case runs in a subshell with its own env.
 
 set -uo pipefail
 

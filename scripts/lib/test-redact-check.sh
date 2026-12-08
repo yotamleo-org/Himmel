@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Tests for redact_check in scripts/lib/redact.sh: it reads stdin, exits 0 when
-# no secret shape matches, else 10+i for shape i and prints
-# `shape=<name> precision=<high|low>`.
-# Usage: bash scripts/lib/test-redact-check.sh
-# Fixtures are built at run time, so no token-shaped literal sits in this file.
+# Tests for redact_check in redact.sh: exit 0 on no match, else 10+i with `shape=<name> precision=<high|low>`.
+# Usage: bash scripts/lib/test-redact-check.sh (fixtures built at run time).
 set -uo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"

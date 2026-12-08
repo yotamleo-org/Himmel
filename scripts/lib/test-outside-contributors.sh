@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# scripts/lib/test-outside-contributors.sh — suite for scripts/lib/outside-contributors.sh
-# (T1.56): the allowlist reader and the security-audit row verifier.
-# Fixture: a temp anchor holding a copy of the lib and a fixture perspective, a
-# temp HOME and a synthetic git repo whose common dir holds the ledger.
+# shellcheck disable=SC2030,SC2031
+# test-outside-contributors.sh -- suite for outside-contributors.sh: the allowlist reader and the security-audit row verifier.
 # Platform guard: bash 3.2+, jq, git.
-# shellcheck disable=SC2030,SC2031  # HOME is set per subshell on purpose
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 W=$(mktemp -d "${TMPDIR:-/tmp}/outside-contributors-test.XXXXXX") || exit 1

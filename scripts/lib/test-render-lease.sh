@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Unit tests for scripts/lib/render-lease.sh. Hermetic: the
-# registry lives in a mktemp dir and the proc-tree identity primitives are
-# stubbed, so no real process is probed or signaled and no shared state is
-# touched. The launcher that used it was removed.
+# Unit tests for render-lease.sh. Hermetic: registry in a mktemp dir, proc-tree identity primitives stubbed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

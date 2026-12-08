@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC1090
-# test-wire-pretooluse-hooks.sh -- hermetic tests for wire-pretooluse-hooks.sh.
-# Covers: PreToolUse trio wired; dedup-by-basename across a clone-path change
-# (SC8 -> no double-wire); rtk-hook-guard / non-himmel hook preserved; SessionStart
-# shared-array merge; idempotent re-run.
+# test-wire-pretooluse-hooks.sh -- hermetic tests for wire-pretooluse-hooks.sh: PreToolUse trio wired, dedup by basename, siblings kept, idempotent.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 wire="$here/wire-pretooluse-hooks.sh"

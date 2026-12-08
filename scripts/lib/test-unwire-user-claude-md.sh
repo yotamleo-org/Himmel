@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2016,SC2059 # A && B || C is the sibling suites' check() idiom; the backticks in fixtures are literal fence text; a case's printf format IS its fixture
-# test-unwire-user-claude-md.sh -- hermetic fixture matrix for
-# unwire-user-claude-md.sh. Every case is a file under one
-# mktemp dir, removed on exit; no $HOME, no install, no network. The verdicts
-# are BYTE verdicts (cmp against the expected bytes), never "the BEGIN line is
-# gone": exactness means the operator's text is identical before and after,
-# and a refusal means the file is identical to what we were handed.
+# shellcheck disable=SC2015,SC2016,SC2059
+# test-unwire-user-claude-md.sh -- hermetic byte-exact fixture matrix for unwire-user-claude-md.sh; no $HOME, install or network.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 uw="$here/unwire-user-claude-md.sh"

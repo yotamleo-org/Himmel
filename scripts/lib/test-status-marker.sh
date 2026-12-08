@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
-# scripts/lib/test-status-marker.sh -- rows for scripts/lib/status-marker.sh:
-# status_marker_parse over fixtures/status-marker-rows.tsv (shared with the JS
-# and Python twins, which this suite also runs) and status_marker_is_parked.
-#
-# STATUS_MARKER_SCRIPT points the rows at another copy of the helper, so a
-# mutant (PARKED-USAGE not accepted) can be shown to turn a row red.
-#
+# test-status-marker.sh -- rows for status-marker.sh: status_marker_parse over fixtures/status-marker-rows.tsv
+# (shared with the JS and Python twins) and status_marker_is_parked.
 # Platform guard: pure bash 3.2-safe.
 set -uo pipefail
 

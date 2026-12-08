@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
+# test-vm-guest-excludes.sh -- hermetic coverage for vm-guest-excludes.sh: the host->guest copy never carries secrets and the guest is
+# asserted clean; T1 is the RED control (exclude-free tar).
 # Platform guard: POSIX bash 3.2+ suite.
-# test-vm-guest-excludes.sh — hermetic coverage for scripts/lib/vm-guest-excludes.sh
-#: the host->guest copy must never carry the gitignored-but-present
-# secret set (.env, .env.*, *.local.json incl. .claude/settings.local.json), and
-# the guest must be ASSERTED clean. No VM, no network, no live .env: every case
-# runs on a throwaway fixture tree holding STUB secrets, with ssh/rsync stubbed
-# on PATH where a caller script is exercised.
-#
-# T1 is the RED control: it copies the fixture through the PRE-FIX path (an
-# exclude-free tar) and proves the scanner sees the leak — a control that cannot
-# fail is not evidence.
-#
-# Platform: linux/macOS bash (tar, find, rsync optional). Usage:
-#   bash scripts/lib/test-vm-guest-excludes.sh
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

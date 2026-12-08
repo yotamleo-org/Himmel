@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# test-session-note.sh — focused tests for render_session_note's Summary heuristic
-#. The mechanical Summary must drop LEADING preamble/meta lines
-# (system-reminder reactions, bare acknowledgments) without dropping substantive
-# content once it begins. bash 3.2-safe. Run: bash scripts/lib/test-session-note.sh
+# test-session-note.sh -- tests for render_session_note's Summary heuristic: leading preamble/meta lines are dropped, substance kept.
+# bash 3.2-safe. Run: bash scripts/lib/test-session-note.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null

@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Unit and contract suite for scripts/lib/supported-models.cjs and
-# scripts/lib/supported-models.sh (normalization, lane restriction, empty model,
-# nearest-model Steps A-D, R5 control loop, I3 reader-never-reads-override, and
-# R6 deleted-reader caller-first off-switch).
+# Unit and contract suite for supported-models.cjs and supported-models.sh.
 # Usage: bash scripts/lib/test-supported-models.sh
 set -uo pipefail
 

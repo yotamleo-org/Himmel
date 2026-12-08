@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034
+# test-provenance-identity.sh -- tests for provenance-identity.sh, the live-identity reader for register-kind units (stub qmd, scratch HOME).
 # Platform guard: bash + jq only.
-# test-provenance-identity.sh -- tests for scripts/lib/provenance-identity.sh
-# the live-identity reader for register-kind units. A stub
-# `qmd` first on PATH stands in for the registrar; BUN_INSTALL points at a
-# directory with no qmd.js so qmd_cmd always falls back to it. Scratch HOME,
-# nothing real is read or written.
 set -u
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

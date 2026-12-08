@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# scripts/lib/test-open-review-threads.sh - suite for open-review-threads.sh
-# the count and the names come from every page, the cursor is
-# sent, a stuck or failed read is rc 1, and gh's {owner}/{repo} placeholders go
-# through -F. Hermetic: a stub gh script runs the caller's own --jq on fixture
-# JSON; no network. bash 3.2-safe.
+# test-open-review-threads.sh - suite for open-review-threads.sh (paged counts and names, cursor, stuck-read rc 1);
+# hermetic with a stub gh, no network.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

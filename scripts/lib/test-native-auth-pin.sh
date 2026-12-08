@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC1090,SC2030,SC2031,SC2016,SC2317,SC2329
-# test-native-auth-pin.sh -- hermetic tests for native-auth-pin.sh.
-#
-# Every neutralisation case is asserted on a CHILD process's environment, never
-# on the parent shell's table: the observers are separate `bash` processes that
-# inspect the environment a headless claude launch would actually inherit. A
-# guard asserted only through its refusal path can pass while neutralising
-# nothing -- the child-observer cases are what prove the pin works.
-#
-# Screen cases mirror scripts/test-claude-glm.sh's T14 series (the
-# profile-injection channel): refusal must be non-zero, on stderr, BEFORE any
-# launch -- caller.sh writes its marker file only when the screen returned 0,
-# so "marker absent" is the never-spawned assertion.
+# test-native-auth-pin.sh -- hermetic tests for native-auth-pin.sh; neutralisation is asserted on a child process's environment, not the parent's.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 lib="$here/native-auth-pin.sh"

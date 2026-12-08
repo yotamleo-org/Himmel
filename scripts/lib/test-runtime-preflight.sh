@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# Verdict-table suite for scripts/lib/runtime-preflight.sh.
-#
-# One canned runtime tuple per case, assembled as a stub PATH: node/npm/bun are
-# all stubs, so every verdict is decided by the policy under test and not by
-# whatever this host happens to have installed.
+# Verdict-table suite for runtime-preflight.sh: one canned runtime tuple per case on a stub PATH (node/npm/bun stubs).
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

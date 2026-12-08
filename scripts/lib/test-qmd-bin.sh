@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/test-qmd-bin.sh — smoke test for qmd-bin.sh resolver.
-#
-# Validates:
-#   1. qmd_install_hint emits the bun command (no npm).
-#   2. qmd_cmd prefers the bun install when both bun-qmd and PATH-qmd exist.
-#   3. qmd_cmd falls through to PATH qmd when bun install is absent.
-#   4. qmd_cmd returns 127 when no qmd is available.
-#   5. has_qmd matches qmd_cmd --version success.
+# test-qmd-bin.sh -- smoke test for the qmd-bin.sh resolver (bun install first, PATH fallback, rc 127 when absent).
 
 set -uo pipefail
 

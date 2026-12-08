@@ -1,13 +1,8 @@
 #!/usr/bin/env bash
-# Tests for scripts/lib/subagent-caps.sh and the launch paths that use it:
-# every claude session himmel launches starts with
-# CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=2 and CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=20,
-# and a Haiku session starts with the Agent tool disallowed.
-#
+# shellcheck disable=SC2016
+# Tests for subagent-caps.sh and its launch paths: depth 2, 20 concurrent, Agent tool disallowed for Haiku.
 # Usage: bash scripts/lib/test-subagent-caps.sh
 # Platform guard: any POSIX bash 3.2+; the HEADED cases stub konsole and
-# pgrep, so they run on Linux and macOS alike (HEADED_ARM_UNAME=Linux).
-# shellcheck disable=SC2016  # single-quoted fixture scripts and source text, expanded later or never
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

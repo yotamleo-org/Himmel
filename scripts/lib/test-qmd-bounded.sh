@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2016,SC2030,SC2031,SC2123,SC2317,SC2329  # literal $ payloads; PATH scoped to subshells on purpose; cleanup runs via trap
-# Tests for scripts/lib/qmd-bounded.sh.
-# Usage: bash scripts/lib/test-qmd-bounded.sh
-# Hermetic: a sh trampoline stands in for the qmd launcher (node, which forwards
-# no signals) and a TERM-ignoring sleep stands in for bun blocked in native
-# llama.cpp. No GPU, no qmd install.
+# shellcheck disable=SC2016,SC2030,SC2031,SC2123,SC2317,SC2329
+# Tests for qmd-bounded.sh. Usage: bash scripts/lib/test-qmd-bounded.sh
+# Hermetic: a sh trampoline stands in for the qmd launcher and a TERM-ignoring sleep for bun; no GPU, no qmd install.
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 
