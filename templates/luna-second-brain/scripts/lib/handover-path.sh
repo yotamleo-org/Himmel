@@ -1,25 +1,7 @@
 #!/usr/bin/env bash
-# Resolver for the project's handover directory.
-#
-# Source this file and call `handover_root` (pure) or
-# `handover_root_ensure` (creates inline dir on demand).
-#
-# Resolution order:
-#   1. $HANDOVER_DIR — explicit override. Must resolve to an existing
-#      directory; otherwise the resolver fails-closed (rc=2) rather than
-#      silently falling back, so a typo or unmounted external repo gets
-#      caught immediately instead of writing to the wrong location.
-#   2. <repo-root>/handovers — inline default. Used when HANDOVER_DIR is
-#      unset.
-#
-# Mode names (used by diagnostics):
-#   A — inline:   HANDOVER_DIR unset, content under <repo>/handovers
-#   B — external: HANDOVER_DIR set, content under that path
-#
-# Return codes:
-#   0 — printed an absolute path to stdout
-#   2 — HANDOVER_DIR was set but did not resolve to a directory, OR
-#       Mode A inline path does not yet exist (use _ensure to create)
+# Resolver for the project's handover directory: source it, call `handover_root` (pure) or `handover_root_ensure` (creates the inline dir).
+# Order: $HANDOVER_DIR (must be an existing dir, else rc=2, never a silent fallback), then <repo-root>/handovers (rc=2 if missing; use _ensure).
+# Mode A = inline default, Mode B = external via HANDOVER_DIR; rc=0 prints an absolute path.
 
 # handover_root — PURE resolver.
 # Mode B: validates $HANDOVER_DIR exists, prints it.

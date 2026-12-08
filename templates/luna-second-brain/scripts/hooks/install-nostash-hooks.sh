@@ -1,22 +1,7 @@
 #!/usr/bin/env bash
-# Install stash-free git hooks for this single-writer vault.
-#
-# Why not `pre-commit install`? Its generated hook stashes every unstaged change
-# to a tracked file before running, then re-applies the stash afterwards. With
-# Obsidian running, .obsidian/plugins/*/{data.json,main.js,...} are rewritten
-# under it, the re-apply fails ("patch does not apply") and pre-commit rolls
-# back — reverting OTHER unstaged files on disk (see _CLAUDE.md, "pre-commit trap").
-#
-# `pre-commit run --files ...` never stashes (pre_commit/commands/run.py:
-# `stash = not args.all_files and not args.files`), so these wrappers pass the
-# staged file list explicitly. Trade-off: hooks see the WORKTREE content of a
-# partially-staged file, not the index — acceptable for a single-writer vault.
-#
-# Only pre-commit and commit-msg are installed. pre-push is deliberately left
-# out: the two pre-push checks are no-ops on a .single-writer repo, and hooking
-# the Obsidian Git plugin's push path adds failure surface for zero benefit.
-#
-# Idempotent. Re-run after a fresh clone (.git/hooks is not versioned).
+# Install stash-free pre-commit and commit-msg git hooks for this single-writer vault (idempotent; re-run after a fresh clone).
+# `pre-commit install` stashes unstaged files, and Obsidian rewriting .obsidian/plugins/* under it makes the re-apply fail (see _CLAUDE.md, "pre-commit trap"),
+# so these wrappers use `pre-commit run --files` with the staged list. pre-push is left out: its checks are no-ops on a .single-writer repo.
 set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)

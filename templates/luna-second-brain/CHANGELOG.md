@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.140] — 2026-12-08
+
+### Changed
+- Script header comments in the template are trimmed to a short purpose line; behaviour is unchanged.
+
 ## [0.4.139] — 2026-12-06
 
 ### Fixed
