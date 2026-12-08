@@ -60,8 +60,11 @@ try:
                 bound = con.execute("SELECT provider_instance_id FROM orchestration_v2_projection_threads WHERE thread_id = ?", (row[0],)).fetchone()
                 if bound is None:
                     sys.exit(3)
-                if isinstance(named, str) and MAINT.match(named):
-                    emit(named)
+                if bound[0] is None or str(bound[0]) == "":
+                    sys.exit(4)
+                if isinstance(named, str) and named and named != bound[0]:
+                    sys.stdout.write(str(bound[0]) + "\n" + named)
+                    sys.exit(0)
                 emit(bound[0])
             emit(named)
         elif mode == "session":
@@ -97,7 +100,19 @@ _t3m_query() {
 }
 
 t3m_thread_instance() { t3m_id_wellformed "$1" || return 1; _t3m_query thread "$1"; }
-t3m_schedule_instance() { t3m_id_wellformed "$1" || return 1; _t3m_query schedule "$1"; }
+t3m_schedule_instance() {
+    local out rc id first="" vr
+    t3m_id_wellformed "$1" || return 1
+    out=$(_t3m_query schedule "$1"); rc=$?
+    [ "$rc" = 0 ] || return "$rc"
+    while IFS= read -r id; do
+        [ -n "$id" ] || continue
+        [ -n "$first" ] || first="$id"
+        t3m_instance_is_maintainer "$id"; vr=$?
+        if [ "$vr" != 1 ]; then printf '%s' "$id"; return 0; fi
+    done <<<"$out"
+    printf '%s' "$first"
+}
 t3m_session_instance() { t3m_id_wellformed "$1" || return 1; _t3m_query session "$1"; }
 
 t3m_thread_field() {
