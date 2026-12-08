@@ -368,7 +368,9 @@ const verbs = {
     if (lines.length === 0) { out({ withheld: 0, wrote: true }); return; }
     try {
       fs.mkdirSync(path.dirname(e.SIDE), { recursive: true });
-      fs.appendFileSync(e.SIDE, lines.join("\n") + "\n");
+      let had = "";
+      try { had = fs.readFileSync(e.SIDE, "utf8"); } catch (err) { if (err.code !== "ENOENT") throw err; }
+      fs.writeFileSync(e.SIDE, had + lines.join("\n") + "\n");
     } catch (err) { out({ withheld: 0, wrote: false, error: String(err.message) }); return; }
     const drop = new Set(sp.advisory.map((f) => f.slug + "\u0001" + f.id));
     const keep = enriched.filter((r) => !drop.has(r.model + "\u0001" + r.id));
