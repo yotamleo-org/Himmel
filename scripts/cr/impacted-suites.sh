@@ -2970,6 +2970,22 @@ if [ -s "$fl_class" ] || [ "$fl_check_warned" -eq 1 ]; then
     fl_telemetry check "$fl_check_verdict" anchor 0 "$fl_check_reason"
     printf 'FAST-LOCAL DEFERRED total=%s\n' "$fl_deferred" >&2
 fi
+sort -u "$skip_raw" > "$work/skip.sorted" || io_fail "sorting the SKIP verdicts"
+sort -u "$ruled_raw" > "$work/ruled.sorted" || io_fail "sorting the ruled SKIP verdicts"
+sort -u "$pass_raw" > "$work/pass.sorted" || io_fail "sorting the PASS verdicts"
+comm -23 "$work/skip.sorted" "$work/ruled.sorted" | comm -23 - "$work/pass.sorted" | comm -12 "$impacted" - > "$work/skip.bare" || io_fail "finding the bare SKIP verdicts"
+: > "$work/skip.refused"
+while IFS= read -r s; do
+    case "${s##*/}" in test-*.sh) continue ;; esac
+    why=$(js_ci_refusal "$s")
+    [ -n "$why" ] || continue
+    printf 'impacted-suites: SKIP NOT ACCEPTED %s (%s; item 19 takes no bare SKIP as evidence: write = PASS after a local run, or a chief-ruled SKIP)\n' "$s" "$why" >&2
+    printf '%s\n' "$s" >> "$work/skip.refused" || io_fail "writing the refused SKIP verdicts"
+done < "$work/skip.bare"
+if [ -s "$work/skip.refused" ]; then
+    sort -u "$work/skip.refused" | comm -23 "$have.local" - > "$have.kept" || io_fail "dropping the refused SKIP verdicts"
+    mv -f -- "$have.kept" "$have.local" || io_fail "dropping the refused SKIP verdicts"
+fi
 sort -u "$have.local" "$ci_ok" > "$have" || io_fail "merging the verdicts"
 missing="$work/missing"
 comm -23 "$impacted" "$have" > "$missing" || io_fail "comparing verdicts to the impacted list"
