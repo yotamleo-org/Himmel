@@ -222,3 +222,12 @@ test("board: with no board file the route answers no-board and never runs a buil
   expect(b.error).toBe("no board file for this console");
   expect(existsSync(marker)).toBe(false);
 });
+
+test("board: the queue block is served in file order, unsorted, with markup left as inert text", async () => {
+  const { port, bucket } = boot();
+  const queue = { version: "v1", total: 2, doc: CHIEF, pline: "", state: "ok", reason: "", incoming_total: 2,
+    incoming: [{ n: 1, key: "ACME-9", priority: "", title: "<img src=x onerror=1>" }, { n: 2, key: "ACME-2", priority: "High", title: "two" }] };
+  writeFileSync(join(bucket, `${CHIEF}.board.json`), JSON.stringify({ schema: "himmel.board/1", console: { name: CHIEF }, workers: [], queue }));
+  const b = await (await get(port, `/api/agui/board?console=${CHIEF}`)).json();
+  expect(b.queue).toEqual(queue);
+});

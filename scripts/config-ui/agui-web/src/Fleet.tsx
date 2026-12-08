@@ -14,7 +14,7 @@ import { pageHref } from "../../public/nav.js";
 import { FLEET_URL } from "./stream";
 import { FleetFilterBar } from "./FleetMenu";
 import { chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, NO_FILTERS, rowHref, runHash, shortName, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Thread } from "./fleet-model";
-import { BoardContext, cardOf, DrawerView, Legend, SectionsStrip, StageDots, StateChip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
+import { BoardContext, cardOf, DrawerView, IncomingQueue, Legend, SectionsStrip, StageDots, StateChip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
 import { joinBoard, needsShown, openAt, parseView, viewHash, type Drawer, type Stage } from "./board-model";
 export { rowHref, orphanReason, visibleRows, consoleGroups, type Row } from "./fleet-model";
 type Node = { row: Row; kids: Node[] };
@@ -210,6 +210,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
           {s.running.map((g) => <ConsoleGroup key={g.console?.name ?? "-"} group={g} all={all} hops={s.hops} token={token} now={now}
             counts={g.console ? chiefCounts(all, g.console.name, fleet.processOrphans ?? []) : null} selected={selected} />)}
         </Section>}
+        {board && <IncomingQueue queue={board.queue} />}
         {fleet && !unavailable && s.cadences.length > 0 && <Section id="cadences" title="Cadences" count={s.cadences.length} initial={true} className="fleet-cadences">
           <ul className="fleet-rows fleet-tree" aria-label="Cadence sessions">
             {s.cadences.map((r) => <FleetNode key={r.name} node={{ row: r, kids: [] }} live={all} hops={s.hops} token={token} now={now} />)}

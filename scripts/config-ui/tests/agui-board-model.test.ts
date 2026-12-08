@@ -1,7 +1,8 @@
 // The Fleet page's board model: the join of himmel.board/1 workers to /api/agui/fleet rows, the drawer's keyboard
 // reducer, the deep-link fragment, and the stage segments the drill-in strip draws.
 import { test, expect } from "bun:test";
-import { applyKey, briefNext, BRIEF_IDLE, ciCount, failKind, joinBoard, needsShown, normalizeBoard, openAt, parseView, STAGES, stageSegments, viewHash, type Board, type BoardWorker, type Drawer } from "../agui-web/src/board-model";
+import { join } from "node:path";
+import { applyKey, briefNext, BRIEF_IDLE, ciCount, failKind, incomingView, joinBoard, needsShown, normalizeBoard, openAt, parseView, STAGES, stageSegments, viewHash, type Board, type BoardWorker, type Drawer } from "../agui-web/src/board-model";
 import type { Row } from "../agui-web/src/fleet-model";
 const KP = "HIMMEL";
 const PFX_H = "HIMMEL";
@@ -157,4 +158,66 @@ test("briefNext: a new request clears the previous text and error", () => {
   expect(briefNext(withText, { kind: "start" })).toEqual(BRIEF_IDLE);
   const withErr = briefNext(withText, { kind: "error", err: "boom" });
   expect(briefNext(withErr, { kind: "start" })).toEqual(BRIEF_IDLE);
+});
+
+const inc = (n: number, key: string, priority: string, title: string) => ({ n, key, priority, title });
+const queue = (o: Record<string, unknown> = {}) => ({ version: "v1.2", total: 3, doc: "chief-doc", pline: "", state: "ok", reason: "", incoming_total: 3, incoming: [], ...o });
+
+test("incomingView: rows follow queue.incoming order, never the key order", () => {
+  const v = incomingView(queue({ incoming: [inc(1, "ACME-9", "High", "nine"), inc(2, "ACME-2", "Low", "two"), inc(3, "ACME-5", "Medium", "five")] }));
+  expect(v!.rows).toEqual(["#1 of 3 · ACME-9 · High · nine", "#2 of 3 · ACME-2 · Low · two", "#3 of 3 · ACME-5 · Medium · five"]);
+  expect(v!.heading).toBe("Incoming, in queue order — v1.2 (3) · order of chief-doc");
+});
+
+test("incomingView: an empty or missing priority reads `no priority`, never blank", () => {
+  const v = incomingView(queue({ incoming_total: 3, incoming: [inc(1, "A-1", "", "t"), { n: 2, key: "A-2", title: "u" }, inc(3, "A-3", "  ", "w")] }));
+  expect(v!.rows).toEqual(["#1 of 3 · A-1 · no priority · t", "#2 of 3 · A-2 · no priority · u", "#3 of 3 · A-3 · no priority · w"]);
+});
+
+test("incomingView: unknown owners show a notice and no rows; unavailable names its reason", () => {
+  expect(incomingView(queue({ state: "unknown", incoming: [inc(1, "A-1", "High", "t")] }))).toMatchObject({ notice: "incoming unknown: a worker or open-PR read failed", rows: [] });
+  expect(incomingView(queue({ state: "unavailable", reason: "tick", incoming: [] }))).toMatchObject({ notice: "queue unavailable — tick", rows: [] });
+});
+
+test("incomingView: at most 50 rows, then `+N more incoming`; no queue draws nothing", () => {
+  const rows = Array.from({ length: 60 }, (_, i) => inc(i + 1, `A-${i + 1}`, "High", "t"));
+  const v = incomingView(queue({ incoming_total: 60, incoming: rows }));
+  expect(v!.rows).toHaveLength(50);
+  expect(v!.more).toBe("+10 more incoming");
+  expect(incomingView(queue({ incoming_total: 60, incoming: rows.slice(0, 50) }))!.more).toBe("+10 more incoming");
+  expect(incomingView(queue({ incoming_total: 0, incoming: [] }))).toMatchObject({ rows: [], more: null, notice: null });
+  expect(incomingView(undefined)).toBeNull();
+  expect(incomingView("junk")).toBeNull();
+});
+
+test("normalizeBoard: queue passes through unchanged, in file order", () => {
+  const q = queue({ incoming: [inc(2, "Z-2", "High", "b"), inc(1, "A-1", "Low", "a")], incoming_total: 2 });
+  expect(normalizeBoard({ workers: [], needs_you: [], trends: {}, queue: q }).queue).toEqual(q as any);
+});
+
+test("IncomingQueue: rendered markup escapes title, priority, reason and doc; no HTML sink", () => {
+  const r = Bun.spawnSync(["bun", "-e", `
+    import { createElement } from "react";
+    import { renderToStaticMarkup } from "react-dom/server";
+    import { IncomingQueue } from "./src/Board";
+    const q = (o) => ({ version: "v1", total: 1, doc: "<i>d</i>", pline: "", state: "ok", reason: "", incoming_total: 1, incoming: [], ...o });
+    const h = (queue) => renderToStaticMarkup(createElement(IncomingQueue, { queue }));
+    console.log(JSON.stringify([
+      h(q({ incoming: [{ n: 1, key: "A-1", priority: "<b>P</b>", title: "<img src=x onerror=1>" }] })),
+      h(q({ state: "unavailable", reason: "<script>x</script>" })),
+      h(q({ state: "unknown" })),
+      h(undefined),
+    ]));
+  `], { cwd: join(import.meta.dir, "../agui-web") });
+  expect(r.exitCode, r.stderr.toString()).toBe(0);
+  const [rows, unavail, unknown, none] = JSON.parse(r.stdout.toString());
+  expect(rows).not.toContain("<img");
+  expect(rows).not.toContain("<b>P");
+  expect(rows).not.toContain("<i>d");
+  expect(rows).toContain("&lt;img src=x onerror=1&gt;");
+  expect(rows).toContain("#1 of 1 · A-1 · &lt;b&gt;P&lt;/b&gt; · ");
+  expect(unavail).not.toContain("<script>");
+  expect(unavail).toContain("queue unavailable — &lt;script&gt;x&lt;/script&gt;");
+  expect(unknown).toContain("incoming unknown: a worker or open-PR read failed");
+  expect(none).toBe("");
 });

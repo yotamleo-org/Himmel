@@ -38,12 +38,29 @@ export type Board = {
     failures: { classes: { class: string; sessions: number; route: string }[]; [k: string]: unknown } | null;
     tools: Succession[];
   };
+  queue?: Queue;
   legend: Legend; cards: Record<"velocity" | "health" | "tools" | "roadmap", { recommendation: string }>;
 };
 
 const sectionsOf = (raw: unknown): Section[] => !Array.isArray(raw) ? [] : raw.flatMap((s: any) =>
   typeof s?.id === "string" && typeof s.title === "string" && typeof s.body === "string" && typeof s.tone === "string"
     ? [{ id: s.id, title: s.title, body: s.body, tone: s.tone, ...(typeof s.order === "number" ? { order: s.order } : {}) }] : []);
+
+export type QueueIncoming = { n: number; key: string; priority: string; title: string };
+export type Queue = { version: string; total: number; doc: string; pline: string; state: "ok" | "unknown" | "unavailable"; reason: string; incoming_total: number; incoming: QueueIncoming[] };
+export const QUEUE_ROWS = 50;
+export type IncomingView = { heading: string; rows: string[]; more: string | null; notice: string | null };
+export function incomingView(q: unknown): IncomingView | null {
+  if (!q || typeof q !== "object") return null;
+  const { version, doc, state, reason, incoming_total, incoming } = q as Partial<Queue>;
+  const total = typeof incoming_total === "number" && incoming_total >= 0 ? incoming_total : 0;
+  const heading = `Incoming, in queue order — ${version ?? ""} (${total}) · order of ${doc ?? ""}`;
+  if (state === "unavailable") return { heading, rows: [], more: null, notice: `queue unavailable — ${reason ?? ""}` };
+  if (state === "unknown") return { heading, rows: [], more: null, notice: "incoming unknown: a worker or open-PR read failed" };
+  const shown = (Array.isArray(incoming) ? incoming : []).slice(0, QUEUE_ROWS);
+  const rows = shown.map((r) => `#${r.n} of ${total} · ${r.key} · ${typeof r.priority === "string" && r.priority.trim() ? r.priority : "no priority"} · ${r.title}`);
+  return { heading, rows, more: total > rows.length ? `+${total - rows.length} more incoming` : null, notice: null };
+}
 
 export function normalizeBoard(raw: any): Board {
   const { sections: rawSections, sections_error: rawError, ...rest } = raw;
