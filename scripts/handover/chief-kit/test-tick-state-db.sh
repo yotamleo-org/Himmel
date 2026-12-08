@@ -8,6 +8,10 @@ if [ "$(uname -s)" != Linux ]; then
     echo "SKIP - the tick state DB hook needs flock and /proc (Linux)"
     exit 0
 fi
+if [ "${BASH_VERSINFO[0]}" -lt 5 ]; then
+    echo "SKIP - the suite reads EPOCHREALTIME and needs bash 5"
+    exit 0
+fi
 
 SUITE_HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="${TK_TREE:-$(cd "$SUITE_HERE/../../.." && pwd)}"
@@ -117,6 +121,7 @@ settled() {
     ! pgrep -f "$DB/drain.lock" >/dev/null 2>&1 && ! pgrep -f "_ $DB " >/dev/null 2>&1 && ! pgrep -f "himmel-state.mjs ingest" >/dev/null 2>&1
 }
 
+wrapper_gone() { ! pgrep -f "_ $DB " >/dev/null 2>&1; }
 drained() { sleep 0.7; wait_for 60 settled; }
 walltime() { local a b; read -r a b < "$1.times"; awk -v a="$a" -v b="$b" 'BEGIN { printf "%.3f", b - a }'; }
 within_by() { awk -v x="$1" -v y="$2" -v m="$3" 'BEGIN { print (x <= y + m) ? 1 : 0 }'; }
@@ -627,11 +632,13 @@ if want_row TK10; then
     obs_run >/dev/null 2>&1
     PATH="$OLDPATH"; export PATH
     same 'TK10 after the rename (no launch happened): the entry is in the spool' "$(spool_n '\.obs$')" 1
+    earlier_dir="$(ls "$DB/spool" | grep '\.obs$' | head -n 1)"
+    earlier_obs="${earlier_dir#*-}"; earlier_obs="${earlier_obs%.obs}"
     sleep 1.3
     obs_run >/dev/null 2>&1
     wait_for 40 no_obs_left
     drained
-    ok "TK10 the next launch applied the earlier entry" "$([ "$(q "SELECT count(*) FROM ingest_obs WHERE scope LIKE 'queue:%'")" -ge 1 ] && [ "$(spool_n '\.obs$')" = 0 ] && echo 1 || echo 0)"
+    ok "TK10 the next launch applied the earlier entry" "$([ -n "$earlier_obs" ] && [ "$(q "SELECT count(*) FROM ingest_obs WHERE obs='$earlier_obs' AND scope LIKE 'queue:%'")" -ge 1 ] && [ "$(spool_n '\.obs$')" = 0 ] && echo 1 || echo 0)"
 fi
 
 if want_row TK12; then
@@ -648,7 +655,8 @@ if want_row TK12; then
     same 'TK12 an ingest paused at after-claim holds overflow.claimed' "$(spool_n '^overflow\.claimed$')" 1
     obs_run >/dev/null 2>&1
     same 'TK12 a producer whose lock wait expired created a new plain overflow' "$(spool_n '^overflow$')" 1
-    drained
+    sleep 0.7
+    ok 'TK12 the competing wrapper exited while the reference ingest stayed paused' "$(wait_for 60 wrapper_gone && echo 1 || echo 0)"
     : > "$DB/test-release/after-claim"
     wait "$ing" 2>/dev/null
     rm -f "$DB/test-release/after-claim"
@@ -663,13 +671,16 @@ if want_row TK12; then
     healthy_tick "$W/tk12b"
     same 'TK12 a later healthy sample closes it' "$(q "SELECT count(*) FROM open_gaps WHERE scope='prs:o/n'")" 0
     fresh_db
-    max_plain=0; max_claimed=0
+    max_plain=0; max_claimed=0; killed_ok=1
     for i in 1 2 3; do
         ( set -C; : > "$DB/spool/overflow" ) 2>/dev/null
         HIMMEL_STATE_TEST_FAULT=after-claim st ingest >/dev/null 2>&1
+        frc=$?
         p="$(spool_n '^overflow$')"; c="$(spool_n '^overflow\.claimed$')"
         [ "$p" -le 1 ] && [ "$c" -le 1 ] || max_plain=99
+        [ "$frc" -ne 0 ] && [ "$c" = 1 ] || killed_ok=0
     done
+    ok 'TK12 each faulted ingest was killed and left an overflow.claimed' "$killed_ok"
     ok 'TK12 after every killed run the spool holds at most one plain and one claimed overflow' "$([ "$max_plain" = 0 ] && echo 1 || echo 0)"
     for i in 1 2 3; do st ingest >/dev/null 2>&1; done
     same 'TK12 the final runs left no overflow file' "$(( $(spool_n '^overflow$') + $(spool_n '^overflow\.claimed$') ))" 0

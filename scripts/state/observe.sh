@@ -303,7 +303,8 @@ while :; do
         done
         break
     fi
-    shopt -s nullglob; left=("$spool"/*.obs); shopt -u nullglob
+    shopt -s nullglob; left=("$spool"/*.obs "$spool"/*.drop); shopt -u nullglob
+    [ -e "$spool/overflow" ] && left+=(overflow)
     [ "${#left[@]}" -gt 0 ] || break
     launches=$((launches + 1))
     [ "$launches" -le 3 ] || break
@@ -323,7 +324,8 @@ done
 if [ "$seams" = 1 ] && [ "${HIMMEL_STATE_TEST_PAUSE:-}" = after-final-check ]; then
     rel="$root/test-release/after-final-check"
     : >"$rel.paused" 2>/dev/null
-    until [ -e "$rel" ]; do sleep 0.01; done
+    waited=0
+    until [ -e "$rel" ] || [ "$waited" -ge 6000 ]; do sleep 0.01; waited=$((waited + 1)); done
     rm -f -- "$rel" "$rel.paused"
 fi
 exit 0
@@ -332,6 +334,16 @@ launch_drain() {
     exec 9<&-
     DRAIN="$DRAIN" setsid nohup bash -c "$WRAPPER" _ "$root" "$anchor" "$seams_ok" </dev/null >/dev/null 2>&1 &  # t13b-ok: the bounded drain wrapper exits after three passes and holds drain.lock
     disown 2>/dev/null || true
+}
+
+epilogue() {
+    exec 9<&-
+    if [ "$ingest_now" = 1 ]; then
+        timeout -k 10 300 node "$anchor/scripts/state/himmel-state.mjs" ingest
+        final_rc=$?
+        return 0
+    fi
+    launch_drain
 }
 
 main() {
@@ -366,6 +378,10 @@ main() {
     case "$limit" in '' | *[!0-9]*) limit=200 ;; esac
     case "$tick_elapsed" in '' | *[!0-9]*) tick_elapsed=0 ;; esac
     case "$grace" in '' | *[!0-9]*) grace=10 ;; esac
+    [ "${#limit}" -le 9 ] || limit=200
+    [ "${#tick_elapsed}" -le 9 ] || tick_elapsed=0
+    [ "${#grace}" -le 9 ] || grace=10
+    limit=$((10#$limit)); tick_elapsed=$((10#$tick_elapsed)); grace=$((10#$grace))
     if [ ! -t 0 ]; then pr_in="$(cat)"; fi
     pr_rows=""
     if [ -n "$pr_in" ]; then
@@ -381,7 +397,7 @@ main() {
             if [ "$dtype" = 'regular file' ] || [ "$dtype" = 'regular empty file' ]; then
                 if [ "$duid" = "$UID" ] && [ "$dsize" -le 4194304 ]; then
                     if queue_line="$(awk '$0 == "## Live state" { s = 1; next } s && /^## / { exit } s && index($0, "queue:") == 1 { print; exit }' <"$doc" 2>/dev/null)"; then
-                        if [ "${#queue_line}" -le 16384 ]; then doc_read=ok; else queue_line=""; fi
+                        if [ "${#queue_line}" -le 16383 ]; then doc_read=ok; else queue_line=""; fi
                     else
                         queue_line=""
                     fi
@@ -425,11 +441,10 @@ main() {
 
     seam before-tmp
 
-    { exec 9<>"$root/spool.lock"; } 2>/dev/null || { make_overflow; launch_drain; return 0; }
+    { exec 9<>"$root/spool.lock"; } 2>/dev/null || { make_overflow; epilogue; return 0; }
     if ! flock -w 1 9; then  # prim-ok: a bounded lock on the state root, not with_lock
-        exec 9<&-
         make_overflow
-        launch_drain
+        epilogue
         return 0
     fi
     expire_tmp
@@ -451,8 +466,7 @@ main() {
             } 2>/dev/null; then
                 rm -rf -- "$staged"
                 make_overflow
-                exec 9<&-
-                launch_drain
+                epilogue
                 return 0
             fi
             seam before-rename
@@ -476,13 +490,7 @@ main() {
             make_overflow
         fi
     fi
-    exec 9<&-
-    if [ "$ingest_now" = 1 ]; then
-        timeout -k 10 300 node "$anchor/scripts/state/himmel-state.mjs" ingest
-        final_rc=$?
-        return 0
-    fi
-    launch_drain
+    epilogue
     return 0
 }
 
