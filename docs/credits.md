@@ -57,6 +57,7 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | telegram-himmel | https://github.com/anthropics/claude-plugins-official/tree/main/external_plugins/telegram | Anthropic (upstream) / yotamleo (fork) | Apache-2.0 | [Fork record](../marketplace/plugins/telegram-himmel/README.md) |
 | threejs-skills | https://github.com/CloudAI-X/threejs-skills | CloudAI-X | MIT | 0e181866f095b5f06d005133876e926515390d95 |
 | ui-ux-pro-max | https://github.com/nextlevelbuilder/ui-ux-pro-max-skill | nextlevelbuilder | MIT | v2.15.0 |
+| cook | https://github.com/Leonxlnx/cook | Leonxlnx | MIT | b23cac6fd9439dfddcab61b14808e7bf72549b46 |
 | unslop-ui | https://github.com/heydamir/unslop | heydamir | CC-BY-4.0 | 8091f22aaf303843caf45528541f746b4767e3de |
 
 ## Standalone skill families

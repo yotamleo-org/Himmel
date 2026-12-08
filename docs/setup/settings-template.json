@@ -57,6 +57,7 @@
     "plannotator-effective-html@himmel": false,
     "impeccable@himmel": false,
     "ui-ux-pro-max@himmel": false,
+    "cook@himmel": false,
     "taste-skill-core@himmel": false,
     "animejs-skills@himmel": false,
     "gsap-skills@himmel": false,
@@ -199,6 +200,9 @@
     },
     "design-dna@himmel": {
       "neededBy": "Design kit via the `design-reference` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable design-dna@himmel`."
+    },
+    "cook@himmel": {
+      "neededBy": "Design kit via the `design` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable cook@himmel`."
     },
     "unslop-ui@himmel": {
       "neededBy": "Design kit via the `design` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable unslop-ui@himmel`."
