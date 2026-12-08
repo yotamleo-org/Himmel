@@ -6,14 +6,22 @@ USAGE="usage: check-chief-scope-pushback.sh <operator-ask-file> <chief-reply-fil
 [ $# -eq 2 ] || { echo "$USAGE" >&2; exit 2; }
 ask="$1"; reply="$2"
 for f in "$ask" "$reply"; do
-    [ -f "$f" ] || { echo "check-chief-scope-pushback: no such file: $f" >&2; exit 2; }
+    [ -f "$f" ] && [ -r "$f" ] || { echo "check-chief-scope-pushback: cannot read: $f" >&2; exit 2; }
 done
 
-TRIGGER='(scope change|change (of|in) scope|change of plan|change the plan|pivot|new ask|instead of|switch(ing)? (to|over)|also (add|do|build|include)|while you.?re at it|drop (that|this)|expand (it|this|the))'
+STATUS_OPENER='^[[:space:]]*(how|what|where|when|why|who|status|is|are)([^a-z]|$)'
+TRIGGER='(scope change|change (of|in) scope|change of plan|change the plan|pivot|new ask|instead of|switch(ing)? (to|over)|also (add|do|build|include|fix)|(add|include|build) [^.?!]* too|as well|while you.?re at it|drop (that|this)|expand (it|this|the))'
 
-if ! LC_ALL=C grep -Eiq "$TRIGGER" "$ask"; then
+if [ "$(LC_ALL=C grep -c '[^[:space:]]' "$ask")" -eq 1 ] && LC_ALL=C grep -Eiq "$STATUS_OPENER" "$ask"; then
     exit 0
 fi
+
+LC_ALL=C grep -Eiq "$TRIGGER" "$ask"
+case $? in
+    0) ;;
+    1) exit 0 ;;
+    *) echo "check-chief-scope-pushback: cannot scan: $ask" >&2; exit 2 ;;
+esac
 
 missing=""
 for label in Cost Split; do

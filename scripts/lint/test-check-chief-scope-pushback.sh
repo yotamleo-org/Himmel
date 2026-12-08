@@ -60,6 +60,30 @@ put pivot-ask.md 'Pivot: drop that and switch to the docs sweep.'
 run "$T/pivot-ask.md" "$T/bare.md"
 if [ "$RC" -eq 1 ]; then pass "pivot ask, bare reply -> 1"; else fail "pivot exit $RC: $OUT"; fi
 
+for phrase in "This is a scope change." "A change of plan for the sync job." "Pivot to the docs sweep." "New ask for the sync job." "Do the docs sweep instead of the sync job." "Switch to the docs sweep." "Also add the retry flag." "Add the retry flag to the sync job too." "Cover the docs sweep as well." "Fix the typo while you're at it." "Drop that and keep the old flag." "Expand the sync job to cover docs."; do
+    put one-ask.md "$phrase"
+    run "$T/one-ask.md" "$T/bare.md"
+    if [ "$RC" -eq 1 ]; then pass "trigger alone, bare reply -> 1: $phrase"; else fail "trigger not caught ($RC): $phrase"; fi
+    run "$T/one-ask.md" "$T/good.md"
+    if [ "$RC" -eq 0 ]; then pass "trigger alone, cost and split -> 0: $phrase"; else fail "trigger with answer exit $RC: $phrase"; fi
+done
+
+put status-switch.md 'How is the switch to the docs sweep going?'
+run "$T/status-switch.md" "$T/bare.md"
+if [ "$RC" -eq 0 ]; then pass "status question naming a switch -> 0"; else fail "status switch exit $RC: $OUT"; fi
+
+put status-then-ask.md 'How is it going?
+Also add the retry flag.'
+run "$T/status-then-ask.md" "$T/bare.md"
+if [ "$RC" -eq 1 ]; then pass "status line followed by a new ask -> 1"; else fail "status then ask exit $RC: $OUT"; fi
+
+put locked.md 'Pivot to the docs sweep.'
+chmod 000 "$T/locked.md"
+if [ ! -r "$T/locked.md" ]; then
+    run "$T/locked.md" "$T/good.md"
+    if [ "$RC" -eq 2 ]; then pass "unreadable ask file -> 2"; else fail "unreadable ask exit $RC: $OUT"; fi
+fi
+
 run "$T/absent.md" "$T/good.md"
 if [ "$RC" -eq 2 ]; then pass "missing ask file -> 2"; else fail "missing ask exit $RC: $OUT"; fi
 
