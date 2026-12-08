@@ -238,7 +238,7 @@ ${named}
     Platforms tested: linux
     Security reviewed: manual — confirm the change only does what the ticket asks and widens no permission or check
 
-7. Push the branch and open a PR to \`main\` titled \`${subject}\`. The body must include a summary, the files changed, the test/shellcheck/impacted-suite results, the line \`cloud-pilot: ${t.key} (console ${o.consoleId ?? 'unknown'})\`, the line \`completes-ticket: ${completes}\` a \`## Jira steps not done\` section listing each Jira step you skipped (write "none" if you did them all), and a \`## Ticket coverage\` section: one line per ask of the ticket, each ending \`done\` or \`deferred → HIMMEL-<n>\`. The asks:
+7. Push the branch and open a PR to \`main\` titled \`${subject}\`. The body must include a summary, the files changed, the test/shellcheck/impacted-suite results, the line \`cloud-pilot: ${t.key} (chief ${o.chiefId ?? 'unknown'})\`, the line \`completes-ticket: ${completes}\` a \`## Jira steps not done\` section listing each Jira step you skipped (write "none" if you did them all), and a \`## Ticket coverage\` section: one line per ask of the ticket, each ending \`done\` or \`deferred → HIMMEL-<n>\`. The asks:
 
 ${coverage}
 
@@ -394,12 +394,12 @@ function mergedPrs(keys) {
 }
 
 function main(argv) {
-  const opt = { bucket: null, console: null, held: null, spec: null, classifyOnly: false };
+  const opt = { bucket: null, chief: null, held: null, spec: null, classifyOnly: false };
   const keys = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--bucket') opt.bucket = argv[++i];
-    else if (a === '--chief') opt.console = argv[++i];
+    else if (a === '--chief') opt.chief = argv[++i];
     else if (a === '--held') opt.held = argv[++i];
     else if (a === '--spec') opt.spec = argv[++i];
     else if (a === '--classify-only') opt.classifyOnly = true;
@@ -408,7 +408,7 @@ function main(argv) {
       return 2;
     } else keys.push(a);
   }
-  if (!keys.length || (!opt.classifyOnly && (!opt.bucket || !opt.console))) {
+  if (!keys.length || (!opt.classifyOnly && (!opt.bucket || !opt.chief))) {
     process.stderr.write('usage: cloud-route.mjs [--classify-only] --bucket <dir> --chief <id> [--held <file>] [--spec <json>] HIMMEL-<n>...\n');
     return 2;
   }
@@ -441,7 +441,7 @@ function main(argv) {
         requireCompletes(key, s.completes);
         brief = join(resolve(opt.bucket), `cloud-brief-${key}.md`);
         const exists = (f) => existsSync(join(REPO, f));
-        text = buildBrief({ ...t, files: v.files }, { consoleId: opt.console, date, exists, change: s.change, branchType: s.branchType, completes: s.completes });
+        text = buildBrief({ ...t, files: v.files }, { chiefId: opt.chief, date, exists, change: s.change, branchType: s.branchType, completes: s.completes });
         launches.push(launchLine(brief));
       }
       pending.push({ brief, text, record: JSON.stringify({ ticket: key, class: v.class, reason: v.reason, files: v.files, brief, time: new Date().toISOString() }) + '\n' });

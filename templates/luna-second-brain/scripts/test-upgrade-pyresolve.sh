@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# Hermetic test for upgrade.sh's _resolve_python. Proves the engine picks a
-# working python3/python, skips broken executables and rejects other launchers.
-#
-# It extracts the REAL _resolve_python from upgrade.sh (no logic duplication),
-# then exercises it against shimmed PATHs. bash 3.2-safe; fully hermetic (own
-# temp dir + temp PATH; touches no real vault/template).
+# Hermetic test for upgrade.sh's _resolve_python: it picks a working python3/python, skips broken executables and rejects other launchers.
+# Extracts the real function from upgrade.sh and runs it against shimmed PATHs in a temp dir. bash 3.2-safe.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

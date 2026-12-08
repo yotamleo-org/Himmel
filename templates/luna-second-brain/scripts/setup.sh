@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# New-machine setup for the luna-brain repo.
-# Run once after cloning: bash scripts/setup.sh [--medical]
-#   --medical (alias --salus): also apply the salus medical-vault overlay
-#   (medic skill + PHI-egress floor + skin scaffolds). See _profiles/salus/README.md.
+# New-machine setup for the luna-brain repo. Run once after cloning: bash scripts/setup.sh [--medical]
+# --medical (alias --salus) also applies the salus medical-vault overlay; see _profiles/salus/README.md.
 set -e
 
 trap 'echo "setup interrupted by signal" >&2; exit 130' INT TERM

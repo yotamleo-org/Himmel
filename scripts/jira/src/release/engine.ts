@@ -1,4 +1,5 @@
 export { pinnedSha, type Pinned } from './pinned.js';
+export { repin, pinCheck, REPIN_CLASSES } from './pin-repin.js';
 export { operatorFence, readMirror, readMirrorFilesUnverified, readOperatorRecords, type Ctx, type JiraPort, type ReleaseRecord } from './engine-core.js';
 export { signSpec, specCheck, specReview, type SpecAnswer } from './spec-sign.js';
 

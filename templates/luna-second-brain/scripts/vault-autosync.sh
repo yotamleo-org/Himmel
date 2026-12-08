@@ -1,44 +1,7 @@
 #!/usr/bin/env bash
-# vault-autosync.sh — OPT-IN auto-commit + push for a luna-brain vault.
-#
-# OFF by default. A vault's content IS the product, so when enabled this stages
-# everything (`git add -A`) and commits THROUGH pre-commit — NEVER `--no-verify`
-# — so the vault's gitleaks + secret hooks BLOCK any commit containing an API
-# key BEFORE it can be committed or pushed. `.gitignore` (.env, .single-writer,
-# …) is the second layer. Push targets the configured remote only.
-#
-# Enable explicitly (the operator sets the flag; it is never defaulted on):
-#   LUNA_VAULT_AUTOSYNC=1 bash scripts/vault-autosync.sh
-#
-# Behaviour:
-#   OFF                  → no commit, no push, no network.
-#   ON  + no remote      → logged no-op (autosync = push; nothing to push to).
-#   ON  + remote         → git add -A; commit (through pre-commit); push.
-#
-# Stall alert: a pre-commit hook that keeps refusing the pending
-# changes stops the vault committing without a word. Once the refusals have
-# gone on for LUNA_VAULT_STALL_THRESHOLD_MIN minutes (default 30) the operator
-# is alerted ONCE per stall episode, naming the failing hook, file and reason (the
-# linter's code, a gitleaks rule id or pre-commit's exit code; never a source line). An
-# episode starts at the first refused run and ends at the next commit or clean
-# tree. Delivery is pluggable: LUNA_VAULT_ALERT_CMD names an executable that is
-# called with one argument, the message. Unset → the stall is only logged. A
-# sink that exits non-zero leaves the episode un-alerted, so the next run retries;
-# exit 77 means the sink refused to send from a test, and is logged as that.
-#
-# Push stall: a push that fails on two runs in a row alerts through the same sink,
-# ONCE per episode, saying to pull the remote branch and then push. Each branch has
-# its own line in <git-dir>/vault-autosync-push-stall, and a run with nothing to
-# commit pushes each one. An episode ends when its branch pushes or is gone.
-#
-# Stall reason + tool-state self-heal: every refused run records
-# `<hook id>:<first file>` in <git-dir>/vault-autosync-reason (cleared with the
-# episode) so vault-status.sh can print STALL:<age>,<n>,<reason>. When EVERY file
-# the hooks refused is browser-profile / tool state that is new to the vault
-# (a Chrome Default/Preferences holds tokens), those files and any other staged
-# tool state are unstaged, moved to LUNA_VAULT_QUARANTINE_DIR (default
-# ~/.himmel/state/vault-quarantine)/<utc-stamp>/, and the commit is retried
-# once. Anything else stays a STALL for the operator.
+# vault-autosync.sh — OPT-IN auto-commit + push for a luna-brain vault (LUNA_VAULT_AUTOSYNC=1); OFF → no commit, push or network; no remote → logged no-op.
+# Commits THROUGH pre-commit, never --no-verify, so the gitleaks and secret hooks block a key before it is committed or pushed.
+# Stall and push-stall alerts go to LUNA_VAULT_ALERT_CMD once per episode; tool-state files are quarantined to LUNA_VAULT_QUARANTINE_DIR.
 set -uo pipefail
 
 log() { echo "[vault-autosync] $*"; }

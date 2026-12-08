@@ -25,7 +25,7 @@ import { readAdmissions, underTmp } from './admissions-ledger.js';
 import { parseFrozen } from './version-freeze.js';
 import { coreCheckBatch, coreGroupLines, loadCoreInputs } from './core-check.js';
 import {
-  ack, apply, bucketCheck, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
+  ack, apply, bucketCheck, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
   type ApprovalAlert, type Ctx, type FoldItem, type JiraPort, type Judge, type RunRecord, type StateOut,
 } from '../release/engine.js';
 import { signCheck, signerCheck, specSigner, type SignerAlert } from '../release/spec-sign.js';
@@ -624,7 +624,7 @@ export function registerRelease(program: Command): void {
     .option('--decision <n>', 'The operator decision whose words this request records (its specs/decisions verbatim file); optional for every filer, since the door rules the request')
     .option('--words <text>', 'The operator\'s exact words in that file; with --decision, recorded as an O- record the request cites')
     .option('--required-by <key>', 'The open current-version ticket that cannot close without this one: records the remainder in the evidence (follow_up_of, remainder)')
-    .option('--chief-reason <reason>', 'The chief places the ticket at --to with this reason (console session only, never from a worker); never later than a version the key holds')
+    .option('--chief-reason <reason>', 'The chief places the ticket at --to with this reason (chief session only, never from a worker); never later than a version the key holds')
     .option('--mirror-root <dir>', 'Jira mirror directory (default: the JIRA_PROJECT_KEY mirror)')
     .action(async (release: string, o: { verb: string; key: string; from: string; to: string; why: string; evidence: string; decision?: string; words?: string; requiredBy?: string; chiefReason?: string; mirrorRoot?: string }) => {
       if (!['INTAKE', 'REVERSION', 'DISCHARGE'].includes(o.verb)) throw new Error('release request: --verb is INTAKE, REVERSION or DISCHARGE');
@@ -865,6 +865,23 @@ export function registerRelease(program: Command): void {
           : { verbatim: readBodyFile(o.verbatimFile as string, '--verbatim-file').trim() }),
       });
       console.log(`${r.id} recorded; cite it as --authority operator --ref ${r.id}`);
+    });
+  operator.command('repin <release>')
+    .description('Record that a pinned decision file drifted; appends a row, never replaces the original pin')
+    .requiredOption('--row <id>', 'The operator row whose pin drifted')
+    .requiredOption('--class <class>', 'header | framing | superseding (superseding is flagged for chief review)')
+    .requiredOption('--reason <text>', 'Why the file drifted')
+    .option('--prior-bytes <path>', 'The bytes the row was signed on (mandatory)')
+    .action((release: string, o: { row: string; class: string; reason: string; priorBytes?: string }) => {
+      const r = repin(ctxFor(release), { row: o.row, cls: o.class, reason: o.reason, priorBytes: o.priorBytes });
+      console.log(`${r.id} repin of ${o.row} (${o.class})${o.class === 'superseding' ? '; flagged for chief review' : ''}`);
+    });
+  operator.command('pin-check <release>')
+    .description('Check every decision-file pin resolves to the bytes it was signed on; exit 1 on drift')
+    .action((release: string) => {
+      const r = pinCheck(ctxFor(release));
+      for (const l of r.lines) console.log(l);
+      if (!r.ok) process.exitCode = 1;
     });
   operator.command('go-answer')
     .description('Record the operator\'s Telegram answer to a go-code ask (the bypass service only; refused in any Claude session)')

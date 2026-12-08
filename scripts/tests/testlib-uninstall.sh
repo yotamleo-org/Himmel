@@ -137,6 +137,10 @@ mk_state() {
 
 u_suite_setup() {
 U_HOME="${1:-$TMP/u-home}"
+case "$U_HOME" in
+    "$TMP"/?*|"$(cd -P -- "$TMP" && pwd -P)"/?*) ;;
+    *) echo "FAIL U_HOME is not a strict descendant of the suite temp dir — u_fixture empties it"; exit 1 ;;
+esac
 mkdir -p "$U_HOME"
 case "$(cd -P -- "$U_HOME" && pwd -P)" in
     "$(cd -P -- "$TMP" && pwd -P)"/?*) ;;
@@ -202,7 +206,7 @@ u_fixture() {
         "$(cd -P -- "$TMP" && pwd -P)"/?*) ;;
         *) echo "FAIL u_fixture: U_HOME is empty or not under the suite temp dir — it empties U_HOME"; exit 1 ;;
     esac
-    for _e in "$U_HOME"/* "$U_HOME"/.[!.]*; do
+    for _e in "$U_HOME"/* "$U_HOME"/.[!.]* "$U_HOME"/..?*; do
         [ "${_e##*/}" = u-repo ] && continue
         { [ -e "$_e" ] || [ -L "$_e" ]; } && { rm -rf -- "$_e" || exit 1; }
     done

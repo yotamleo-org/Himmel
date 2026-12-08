@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# Tests for C4: luna-brain single-writer git bootstrap (setup.sh
-# git-state step) + opt-in vault autosync (vault-autosync.sh). Each phase builds
-# a throwaway vault fixture under a temp dir and runs the real scripts against
-# it. No real network — pushes target a LOCAL bare remote.
-#
-# Precondition B (the secret hooks must actually fire): this template uses the
-# `pre-commit` framework, so the whole suite SKIPs loud (never false-greens) if
-# `pre-commit` is not installed.
+# Tests for C4: the single-writer git bootstrap (setup.sh git-state step) and opt-in vault-autosync.sh, against throwaway vault fixtures and a LOCAL bare remote.
+# The whole suite SKIPs loud (never false-greens) if `pre-commit` is not installed, since the secret hooks must actually fire.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
