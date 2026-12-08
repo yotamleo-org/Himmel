@@ -1756,7 +1756,11 @@ cmd_shadow_report() {
     done > "$SR/cat.tsv"
     : > "$SR/floors.txt"
     if [ -d "$dir/floors" ]; then
-        for g in "$dir/floors"/*; do [ -f "$g" ] && [ -s "$g" ] && basename "$g" >> "$SR/floors.txt"; done
+        if [ -r "$dir/floors" ] && [ -x "$dir/floors" ]; then
+            for g in "$dir/floors"/*; do [ -f "$g" ] && [ -r "$g" ] && [ -s "$g" ] && basename "$g" >> "$SR/floors.txt"; done
+        else
+            sr_reason "floors: unreadable"
+        fi
     fi
     : > "$SR/merges.tsv"
     nwo=$(rb_nwo) || { sr_reason "GitHub: no origin repository to read merges from"; nwo=""; }
@@ -1764,12 +1768,10 @@ cmd_shadow_report() {
     def="${def#origin/}"; [ -n "$def" ] || def=main
     if [ -n "$nwo" ]; then
         RB_DEADLINE=$((SECONDS + 90)) RB_WHY=""
-        if rb_gh "$SR/prs.json" pr list --repo "$nwo" --state merged --base "$def" --limit 1000 --json number,mergedAt,headRefOid,baseRefName,mergedBy; then
+        if rb_gh "$SR/prs.json" pr list --repo "$nwo" --state merged --base "$def" --search "merged:>=$(jq -nr --argjson w "$SR_W0" '($w - 86400) | todate[0:10]')" --limit 1000 --json number,mergedAt,headRefOid,baseRefName,mergedBy; then
             n=$(jq -r 'length' "$SR/prs.json" 2> /dev/null) || n=""
             case "$n" in ''|*[!0-9]*) sr_reason "GitHub: the merge list is not JSON" ;; *)
-                if [ "$n" -ge 1000 ] && [ "$(jq -r --arg d "$def" '[.[] | select(.baseRefName == $d) | (.mergedAt | fromdateiso8601)] | min // 0' "$SR/prs.json" 2> /dev/null)" -ge "$SR_W0" ]; then
-                    sr_reason "GitHub: 1000 merges returned, the list may be truncated"
-                fi
+                [ "$n" -lt 1000 ] || sr_reason "GitHub: 1000 merges returned, the list may be truncated"
                 jq -r --arg d "$def" --argjson w "$SR_W0" '.[] | select(.baseRefName == $d) | [.number, (.mergedAt | fromdateiso8601), .headRefOid, .baseRefName, (.mergedBy.login // "-")] | select(.[1] >= $w) | @tsv' "$SR/prs.json" > "$SR/merges.tsv" 2> /dev/null || sr_reason "GitHub: the merge list is malformed" ;;
             esac
         else
