@@ -286,6 +286,26 @@ original text moved verbatim, and every standing rule in it still binds (standin
 | A ledger-bound capped carry or proof v2 comes up | [`chief-sections/capped-carry.md`](chief-sections/capped-carry.md) |
 | The chief or a worker runs in a T3 thread (context wake, relay, author stamp, cheap-model ops, coordinator) | [`chief-sections/t3-threads.md`](chief-sections/t3-threads.md) |
 
+## Helper subagents
+
+The chief's own helper subagents (`Agent` dispatches inside the chief session)
+follow the same policy: raise *effort* before tier, and name the model per
+helper kind.
+
+| Helper kind | Agent | Model | Effort |
+|---|---|---|---|
+| Worker-brief or `workers.json` drafting, wave prep | `brief-drafter` | `sonnet` | `medium` |
+| Ticket audit (still open, fixed or partial) | `ticket-auditor` | `haiku` | `medium` |
+| Read-only audit or research with qmd, graphify, Jira read, web and the notes vault | `auditor` | `opus` | `high` |
+| Per-page docs review | `page-reviewer` | `sonnet` | `medium` |
+| A specified edit list ending in a machine check | `edit-runner` | `haiku` | `medium` |
+| Other bulk or mechanical Haiku work (a Haiku child never spawns) | `haiku-worker` | `haiku` | `medium` |
+| A verdict-grade judge call (never a spec or plan critic round or a closure check) | `judge`, `judge-ro` | `opus` | `high` |
+| Comment cleanup (`/no-comments`) | `comment-sicko` | `sonnet` | `medium` |
+| A closure round's writer (applies the findings in place) | `closure-writer` | `sonnet` | `medium` |
+| A closure round's critic (spec or plan, both kinds; never a judge, decision 1606) | `closure-critic` | `sonnet` | `high` |
+| The one hard call | `general-purpose` | `fable` | `high` |
+
 ## See also
 
 - [`chief-template.md`](chief-template.md): the chief's operating contract

@@ -340,23 +340,8 @@ line and no per-ticket reason.
   A spec that keeps its estimate under another name, the `specs/<KEY>/` layout and a
   round past r6 are not added; those still cost one ask to the chief.
 
-The chief's own helper subagents (`Agent` dispatches inside the chief session)
-follow the same policy: raise *effort* before tier, and name the model per
-helper kind.
-
-| Helper kind | Agent | Model | Effort |
-|---|---|---|---|
-| Worker-brief or `workers.json` drafting, wave prep | `brief-drafter` | `sonnet` | `medium` |
-| Ticket audit (still open, fixed or partial) | `ticket-auditor` | `haiku` | `medium` |
-| Read-only audit or research with qmd, graphify, Jira read, web and the notes vault | `auditor` | `opus` | `high` |
-| Per-page docs review | `page-reviewer` | `sonnet` | `medium` |
-| A specified edit list ending in a machine check | `edit-runner` | `haiku` | `medium` |
-| Other bulk or mechanical Haiku work (a Haiku child never spawns) | `haiku-worker` | `haiku` | `medium` |
-| A verdict-grade judge call (never a spec or plan critic round or a closure check) | `judge`, `judge-ro` | `opus` | `high` |
-| Comment cleanup (`/no-comments`) | `comment-sicko` | `sonnet` | `medium` |
-| A closure round's writer (applies the findings in place) | `closure-writer` | `sonnet` | `medium` |
-| A closure round's critic (spec or plan, both kinds; never a judge, decision 1606) | `closure-critic` | `sonnet` | `high` |
-| The one hard call | `general-purpose` | `fable` | `high` |
+The chief's helper-subagent table (agent, model, effort per helper kind) lives in
+[`../running-a-chief.md`](../running-a-chief.md#helper-subagents).
 
 Dispatch a helper by its agent name (`subagent_type`) and still pass its
 `model`. The dispatch guards read the call's `model`, not the frontmatter, so
