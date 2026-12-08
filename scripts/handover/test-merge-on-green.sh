@@ -30,6 +30,7 @@ export TMPDIR="$MOG_SUITE_TMP"
 MOG_HOME=$(mktemp -d "${TMPDIR:-/tmp}/mog-home.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 if [ -z "$MOG_HOME" ] || [ ! -d "$MOG_HOME" ]; then echo "FAIL: mktemp -d produced no HOME sandbox" >&2; exit 1; fi
 export HOME="$MOG_HOME"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMEL_INSTALLED_PLUGINS_JSON="$MOG_HOME/installed_plugins.json"
 
 . "$SCRIPT_DIR/../lib/red-control.sh"
@@ -77,6 +78,7 @@ mog_build_fixture() {
         chmod +x "$tmp/bin/timeout"
     fi
     cp "${TS_LIB_SRC:-$SCRIPT_DIR/../lib/ticket-status.sh}" "$tmp/scripts/lib/ticket-status.sh"
+    cp "$SCRIPT_DIR/../lib/load-dotenv.sh" "$tmp/scripts/lib/load-dotenv.sh"
     cp "$SCRIPT_DIR/../lib/required-checks.sh" "$SCRIPT_DIR/../lib/prim.sh" "$SCRIPT_DIR/../lib/status-marker.sh" "$SCRIPT_DIR/../lib/merge-rows-effective.py" "$tmp/scripts/lib/"
     # shellcheck disable=SC2016 # $* must reach the stub FILE unexpanded
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/funnel.log"\n' "$tmp" > "$tmp/scripts/handover/chief-kit/worker-jira-status.sh"
@@ -2438,6 +2440,19 @@ fi
 rm -rf "$cf_root"
 
 ARMAUTOMERGE=yes run_mog 0 "ARMAUTOMERGE=yes also enables"
+
+mkdir -p "$HOME/.himmel"
+_mog_policy() { printf '{"policy":{"ARMAUTOMERGE":%s}}\n' "$1" > "$HOME/.himmel/config.json"; }
+_mog_policy true;  ( unset ARMAUTOMERGE; run_mog 0 "policy ARMAUTOMERGE=true, env unset → merges" )
+_mog_policy false; ( unset ARMAUTOMERGE; run_mog 10 "policy ARMAUTOMERGE=false, env unset → exit 10" )
+rm -f "$HOME/.himmel/config.json"
+( unset ARMAUTOMERGE; run_mog 10 "no policy, env unset → exit 10" )
+_mog_policy true
+ARMAUTOMERGE=0 run_mog 10 "env ARMAUTOMERGE=0 overrides policy true → exit 10"
+ARMAUTOMERGE=false run_mog 10 "env ARMAUTOMERGE=false overrides policy true → exit 10"
+_mog_policy false
+ARMAUTOMERGE=1 run_mog 0 "env ARMAUTOMERGE=1 overrides policy false → merges"
+rm -f "$HOME/.himmel/config.json"
 
 help_out=$(bash "$MOG" --help 2>&1)
 help_rc=$?

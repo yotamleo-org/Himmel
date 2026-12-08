@@ -533,8 +533,17 @@ public_origin_merge_allowed() {
     return 0
 }
 
-if ! _truthy "${ARMAUTOMERGE:-}"; then
-    echo "merge-on-green: ARMAUTOMERGE not enabled — refusing (set ARMAUTOMERGE=1 in the launching shell to opt in)." >&2
+_automerge="${ARMAUTOMERGE:-}"
+if [ -z "$_automerge" ] && _anchor=$(printenv HIMMEL_REPO | grep .) \
+    && [ -r "$_anchor/scripts/lib/load-dotenv.sh" ]; then
+    # shellcheck disable=SC1091
+    if . "$_anchor/scripts/lib/load-dotenv.sh" 2>/dev/null && declare -F load_policy >/dev/null 2>&1 \
+        && load_policy --root "$_anchor" ARMAUTOMERGE 2>/dev/null; then
+        _automerge="${ARMAUTOMERGE:-}"
+    fi
+fi
+if ! _truthy "$_automerge"; then
+    echo "merge-on-green: ARMAUTOMERGE not enabled — refusing (set ARMAUTOMERGE=1 in the launching shell, or \"ARMAUTOMERGE\": true under \"policy\" in ~/.himmel/config.json, to opt in)." >&2
     audit "REFUSED reason=not-opted-in selector=${selector:-<cwd-branch>}"
     exit 10
 fi

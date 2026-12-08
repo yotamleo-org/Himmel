@@ -610,8 +610,8 @@ sits at the *bottom* of the precedence chain: launching shell > project
 `settings.json` `env` > user `settings.json` `env` > `himmel.conf.local` >
 `himmel.conf` > the `.env` line. `load_policy` skips the live environment for
 gate-policy keys: `config.json` `"policy"` > the `.env` line > unset
-(`merge-on-green.sh` is the one exception: it reads `ARMAUTOMERGE` from the
-live environment only).
+(`merge-on-green.sh` is the one exception: a set live `ARMAUTOMERGE` wins,
+including `0`/`false`; when unset it falls back to the `"policy"` value).
 
 Minimum config: nothing is strictly required — `USER_SLUG` is recommended
 (falls back to slugified `git config user.name`), and the four `JIRA_*` keys
