@@ -2443,10 +2443,12 @@ ARMAUTOMERGE=yes run_mog 0 "ARMAUTOMERGE=yes also enables"
 
 mkdir -p "$HOME/.himmel"
 _mog_policy() { printf '{"policy":{"ARMAUTOMERGE":%s}}\n' "$1" > "$HOME/.himmel/config.json"; }
-_mog_policy true;  ( unset ARMAUTOMERGE; run_mog 0 "policy ARMAUTOMERGE=true, env unset → merges" )
-_mog_policy false; ( unset ARMAUTOMERGE; run_mog 10 "policy ARMAUTOMERGE=false, env unset → exit 10" )
+unset ARMAUTOMERGE
+_mog_policy true;  run_mog 0 "policy ARMAUTOMERGE=true, env unset → merges"
+_mog_policy false; run_mog 10 "policy ARMAUTOMERGE=false, env unset → exit 10"
 rm -f "$HOME/.himmel/config.json"
-( unset ARMAUTOMERGE; run_mog 10 "no policy, env unset → exit 10" )
+run_mog 10 "no policy, env unset → exit 10"
+export ARMAUTOMERGE=1
 _mog_policy true
 ARMAUTOMERGE=0 run_mog 10 "env ARMAUTOMERGE=0 overrides policy true → exit 10"
 ARMAUTOMERGE=false run_mog 10 "env ARMAUTOMERGE=false overrides policy true → exit 10"
