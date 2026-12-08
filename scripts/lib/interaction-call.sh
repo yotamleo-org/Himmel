@@ -10,7 +10,6 @@ _IC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=handover-path.sh
 . "$_IC_DIR/handover-path.sh" || return 2
 
-# shellcheck disable=SC2034  # the sourcing merge paths read the IC_ outputs
 IC_PHASE="" IC_TARGET="" IC_RESULT="" IC_REASON="" IC_CATEGORY="" IC_AUDIT="" IC_NEXT="" IC_LIVE="" IC_EVAL=""
 _IC_EVAL_RUN="" _IC_EVAL_N=0 _IC_VIA="" _IC_RUN="" _IC_TEND=0 _IC_B=0 _IC_V="" _IC_RC=0
 _IC_OUT="" _IC_ERR=""
