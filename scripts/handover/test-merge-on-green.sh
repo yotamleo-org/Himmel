@@ -2460,6 +2460,7 @@ unset ARMAUTOMERGE
 _mog_policy '"maybe"'; run_mog 10 "policy ARMAUTOMERGE=maybe, env unset → exit 10"
 _mog_policy '"2"';     run_mog 10 "policy ARMAUTOMERGE=2, env unset → exit 10"
 _mog_policy '"Yes"';   run_mog 0 "policy ARMAUTOMERGE=Yes, env unset → merges"
+_mog_policy '"tr ue"'; run_mog 10 "policy ARMAUTOMERGE=tr ue (embedded space), env unset → exit 10"
 export ARMAUTOMERGE=1
 ARMAUTOMERGE=enabled run_mog 10 "env ARMAUTOMERGE=enabled is not on the allowlist → exit 10"
 rm -f "$HOME/.himmel/config.json"

@@ -542,7 +542,7 @@ if [ -z "${ARMAUTOMERGE+set}" ] && _anchor=$(printenv HIMMEL_REPO | grep .) \
         _automerge="${ARMAUTOMERGE:-}"
     fi
 fi
-case "$(printf '%s' "$_automerge" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
+case "$(printf '%s' "$_automerge" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')" in
     1|true|on|yes) ;;
     *)
     echo "merge-on-green: ARMAUTOMERGE not enabled — refusing (set ARMAUTOMERGE=1 in the launching shell, or \"ARMAUTOMERGE\": true under \"policy\" in ~/.himmel/config.json (load_policy also reads a legacy \$HIMMEL_REPO/.env line), to opt in)." >&2
