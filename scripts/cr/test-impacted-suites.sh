@@ -3160,6 +3160,62 @@ else
     fail "FLS8 stale head lock: rc=$rc out=$out"
 fi
 
+cat > "$FLH/head-lock-race.sh" <<'EOS'
+#!/usr/bin/env bash
+set -uo pipefail
+. /dev/stdin <<< "$(sed -n -E '/^fl_head_lock_(stale|acquire)\(\) \{/,/^fl_mutex_acquire\(\) \{/p' "$1" | sed '$d')"
+fl_lock_dir="$2"; head_sha=deadbeef; FL_LOCK_WAIT=60
+holders="$2/holders"
+fl_head_lock_acquire || exit 3
+mkdir "$holders/$$" || exit 4
+[ "$(ls "$holders" | wc -l | tr -d ' ')" -le 1 ] || : > "$2/violation"
+sleep .3
+rmdir "$holders/$$"
+fl_head_lock_release
+EOS
+fls_race_bad=0
+for fls_trial in 1 2 3 4 5; do
+    fls_rd="$FLH/race-$fls_trial"
+    mkdir -p "$fls_rd/holders" "$fls_rd/head-deadbeef.lock"
+    printf '%s\n' 2147483646 > "$fls_rd/head-deadbeef.lock/pid"
+    fls_race_pids=()
+    for fls_i in 1 2 3 4 5 6; do
+        bash "$FLH/head-lock-race.sh" "$IS" "$fls_rd" &
+        fls_race_pids+=($!)
+    done
+    for fls_p in "${fls_race_pids[@]}"; do wait "$fls_p" || fls_race_bad=1; done
+    [ ! -e "$fls_rd/violation" ] || fls_race_bad=1
+done
+if [ "$fls_race_bad" = 0 ]; then
+    pass 'FLS9 six waiters racing a dead-pid head lock never hold it together'
+else
+    fail 'FLS9 head lock reclaim let two waiters hold it at once'
+fi
+
+flr_case fls-term
+(flr_hold_mutex "$FLH/term-ready" 0 "$FLH/term-release") &
+fls_term_holder=$!
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+    if [ -e "$FLH/term-ready" ] || ! kill -0 "$fls_term_holder" 2>/dev/null; then break; fi
+    sleep .1
+done
+flr_runs="$FLH/fls-term.runs"; : > "$flr_runs"
+flq_bg fls-term "$FLR" "$flr_head" SUITE_LOCK_WAIT=60
+fls_term_pid=$flq_pid
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+    if compgen -G "$FLH/mutex/head-*.lock/pid" >/dev/null || ! kill -0 "$fls_term_pid" 2>/dev/null; then break; fi
+    sleep .1
+done
+kill -TERM "$fls_term_pid"
+wait "$fls_term_pid" 2>/dev/null
+: > "$FLH/term-release"
+wait "$fls_term_holder"
+if ! compgen -G "$FLH/mutex/head-*.lock" >/dev/null; then
+    pass 'FLS10 TERM while waiting for a slot leaves no head lock behind'
+else
+    fail "FLS10 head lock leaked: $(ls "$FLH/mutex")"
+fi
+
 echo "== fast-local slot count =="
 fls_slots() {
     (cd "$FLH" && HIMMEL_TEST_FIXTURE="${FLS_FIX:-0}" HIMMEL_FAST_LOCAL_SLOTS="${FLS_ENV:-}" PATH="$FLH/nproc-bin:$PATH" bash -c '. <(sed -n "/^fl_cpus() {/,/^fl_mutex_acquire() {/p" "$1" | sed "\$d"); fl_fast_local_slots' _ "$IS")

@@ -2095,7 +2095,7 @@ fl_head_lock_stale() {
     local pid=''
     if [ -f "$1/pid" ]; then IFS= read -r pid < "$1/pid" || pid=''; fi
     if [ -n "$pid" ]; then ! kill -0 "$pid" 2>/dev/null; return; fi
-    find "$1" -maxdepth 0 -mmin +1 | grep -q .
+    [ -n "$(find "$1" -maxdepth 0 -mmin +1)" ]
 }
 
 fl_head_lock_acquire() {
@@ -2112,7 +2112,7 @@ fl_head_lock_acquire() {
                 if fl_head_lock_stale "$dir"; then rm -rf -- "$dir"; fi
                 rmdir "$dir.reclaim"
                 [ -e "$dir" ] || continue
-            elif find "$dir.reclaim" -maxdepth 0 -mmin +1 | grep -q .; then
+            elif [ -n "$(find "$dir.reclaim" -maxdepth 0 -mmin +1)" ]; then
                 rmdir "$dir.reclaim"
             fi
         fi
@@ -2122,7 +2122,10 @@ fl_head_lock_acquire() {
 }
 
 fl_head_lock_release() {
-    [ -z "${fl_head_lock:-}" ] || rm -rf -- "$fl_head_lock"
+    local pid=''
+    [ -n "${fl_head_lock:-}" ] || return 0
+    if [ -f "$fl_head_lock/pid" ]; then IFS= read -r pid < "$fl_head_lock/pid" || pid=''; fi
+    [ "$pid" != "$$" ] || rm -rf -- "$fl_head_lock"
     fl_head_lock=""
 }
 
@@ -2131,10 +2134,17 @@ fl_mutex_acquire() {
     HIMMEL_SUITE_SLOTS=$(fl_fast_local_slots)
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT
     fl_head_lock_acquire || return $?
+    trap fl_head_lock_release EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     SUITE_LOCK_WAIT=$((FL_LOCK_WAIT - (SECONDS - started)))
     [ "$SUITE_LOCK_WAIT" -ge 1 ] || SUITE_LOCK_WAIT=1
     suite_sem_acquire_ranked fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha" "$fl_rank" || rc=$?
-    [ "$rc" -eq 0 ] || fl_head_lock_release
+    if [ "$rc" -ne 0 ]; then
+        fl_head_lock_release
+        trap - EXIT HUP INT TERM
+    fi
     return "$rc"
 }
 
