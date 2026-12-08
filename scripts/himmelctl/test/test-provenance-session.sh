@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard: bash + node + jq.
-# test-provenance-session.sh -- `himmelctl install` opens a
-# provenance session (install-begin ... install-end) and its writers record
-# their own units into it.
-#
-# RED at the S5 base: bin.js never calls provBegin/provEnd/provRecord, so no
-# ledger exists. Every install-path run here uses a scratch HOME with the
-# ledger, cache, config, bin dir and repo root all redirected into it -- the
-# operator's real ~/.himmel is never touched.
+# test-provenance-session.sh: `himmelctl install` opens a provenance session (install-begin ... install-end) and its writers record into it.
 set -u
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

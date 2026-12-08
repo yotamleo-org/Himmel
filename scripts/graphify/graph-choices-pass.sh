@@ -1,17 +1,7 @@
 #!/usr/bin/env bash
 # billed-opt-in: arming
-# graph-choices-pass.sh -- the daily graph pass: runs each corpus the user chose, on the accounts the user chose, under a
-# spend cap, and never lets a failed or rejected account fall through to the subscription.
-#
-# No args. The HIMMEL-GraphChoices runner (graph-choices-cadence.sh arm) is the only opt-in: storing a choice alone
-# spends nothing. Prints one result line per corpus (`graph-choices-pass: <corpus> <word> [reason]`), plus
-# `graph-choices-pass: <corpus> ALERT <word> <reason>` for every alert so a station with no Telegram still reads it in
-# the runner's log (~/.claude/graph-choices-cadence/graph-choices.log). Lines that name no corpus read
-# `graph-choices-pass: - <text>`.
-#
-# Exit: 0 when the pass finished, whatever the words were; non-zero only on a crash.
-#
-# Seams (tests): GRAPH_CHOICES_AST_UPDATE, GRAPH_CHOICES_SEMANTIC_UPDATE.
+# graph-choices-pass.sh -- the daily graph pass: runs each corpus the user chose, on the accounts the user chose, under a spend cap; a failed or rejected account never falls through to the subscription.
+# No args; arming the HIMMEL-GraphChoices runner is the only opt-in. One `graph-choices-pass: <corpus> <word> [reason]` line per corpus; exit 0 unless it crashes. Seams: GRAPH_CHOICES_AST_UPDATE, GRAPH_CHOICES_SEMANTIC_UPDATE.
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

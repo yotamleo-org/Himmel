@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# test-afk-approve.sh: `himmelctl approve <id>`, `himmelctl deny <id>` and `himmelctl approve status <id>`
-# answer an AFK request from an SSH shell.
-#
-# WHY: after a classifier denial an operator working over SSH had no way to say "allow this one". The verb
-# is a thin caller of the root afk-sudo helper: it must refuse a user who is not the config's operator_user
-# before anything is sent, send only the config's own operator id plus --via ssh --approver, and hand the
-# nonce and the TOTP code to the helper on stdin, never argv. The helper and broker (test-afk-sudo.sh) do
-# every other check; this suite stubs the helper and reads what it was given.
-#
-# Hermetic: the config and the helper are stubs under a temp dir (HIMMELCTL_AFK_CONFIG and
-# HIMMELCTL_AFK_SUDO); nothing runs sudo or reads /etc/himmel. Every nonce and code below is a fixture.
+# test-afk-approve.sh: `himmelctl approve <id>`, `deny <id>` and `approve status <id>` answer an AFK request from an SSH shell.
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"

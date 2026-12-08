@@ -1,38 +1,7 @@
 #!/usr/bin/env python3
-# harden-graph.py -- idempotent post-update step that bridges
-# doc-extracted concept nodes whose label literally names a code file to that
-# file's AST node (relation "references"), and adds allowlisted subprocess-exec
-# code-fact edges (relation "calls"). With --root, also resolves shell
-# calls/sources between shell files (harden_shell_calls.py). Writes only <out>/graph.json;
-# stdlib only -- never imports the `graphify` package (not importable from
-# system python3; see refresh-graph-map.sh's own venv note).
-#
-# Matching rule (never guessed): a doc node's label must be EXACTLY a code-file
-# token optionally followed by " script"/" file"/" router"/" module" -- full
-# path match against an AST file node's source_file first; if the token has a
-# directory component, it must then match by PATH SUFFIX (never fall through
-# to a bare-basename guess -- a token naming a directory that contradicts the
-# only same-named file must not fabricate a confidence-1.0 edge);
-# only a token with no directory component falls back to a basename match, and
-# only if it is unique across AST file nodes. An ambiguous match (two+ files)
-# is skipped and counted; a directory-qualified token matching zero files is
-# skipped and counted separately -- never resolved by guessing.
-#
-# Canonical identity (runs first): graphify ids are file-scoped, so one entity
-# named in several files is several nodes and `graphify path` refuses the
-# label as ambiguous. A semantic node whose label is exactly a code-file token
-# (resolved by the rule above), a `name()` symbol defined by exactly one AST
-# node, or a term defined in docs/glossary.md is merged into that canonical
-# node: its edges and hyperedge memberships are redirected and the canonical
-# node lists it in `merged_ids`. A symbol with no AST node, and a registry name
-# (`/command`, `<name> plugin|skill|hook`, unique by construction), merges its
-# semantic copies into the smallest id. Never merged: AST nodes (two same-name
-# symbols in different files are distinct entities), a token or symbol
-# matching two+ AST nodes, a code-file token with no AST file node named from
-# two+ files (YAML/JSON/TOML get no AST node, and two docs naming
-# .pre-commit-config.yaml may mean two different files) -- both counted
-# identity-ambiguous -- and other prose labels outside the glossary
-# ("Precedence ladder" names a different ladder in two docs).
+# harden-graph.py -- idempotent post-update step: bridges doc concept nodes that name a code file to its AST node ("references"), adds allowlisted exec "calls" edges and merges duplicate canonical identities.
+# Matching is never guessed: an ambiguous or unmatched token is skipped and counted; --root also resolves shell calls/sources (harden_shell_calls.py).
+# Writes only <out>/graph.json; stdlib only, never imports the `graphify` package (not importable from system python3).
 import argparse
 import json
 import os

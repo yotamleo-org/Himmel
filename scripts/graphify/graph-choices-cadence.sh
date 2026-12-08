@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
-# graph-choices-cadence.sh -- arm, report and disarm the HIMMEL-GraphChoices cron row: one daily fire of
-# scripts/graphify/graph-choices-pass.sh, the pass that runs the repos and accounts a user chose.
-#
-#   graph-choices-cadence.sh arm|status|disarm [--time HH:MM] [--force] [--dry-run]
-#
-# Arming is the opt-in: storing a choice spends nothing, and this row is the only thing that fires the pass. The
-# default time is 04:40. `arm` refuses to replace a row already armed unless --force (which also re-renders the runner
-# after a runner-format bump). `arm --dry-run` prints the row it would install and writes nothing.
-#
-# Exit: 0 done (armed, already armed, status, disarmed, dry run); 1 a bad argument or --time; 2 a missing tool at arm
-# time (bash, node or graphify) or a crontab that could not be read; 4 the crontab install failed, the rejected tab is
-# left in TMPDIR.
-#
-# Seams (tests): GRAPH_CHOICES_CRONTAB (command invoked instead of `crontab`), GRAPH_CHOICES_BAT_DIR (the runner dir).
+# graph-choices-cadence.sh -- arm, report and disarm the HIMMEL-GraphChoices cron row: one daily fire (default 04:40) of graph-choices-pass.sh; arming is the opt-in.
+# Usage: graph-choices-cadence.sh arm|status|disarm [--time HH:MM] [--force] [--dry-run]
+# Exit: 0 done; 1 bad argument or --time; 2 missing tool or unreadable crontab; 4 crontab install failed. Seams: GRAPH_CHOICES_CRONTAB, GRAPH_CHOICES_BAT_DIR.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
