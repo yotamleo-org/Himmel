@@ -58,10 +58,10 @@ try:
             named = sel.get("instanceId") or sel.get("providerInstanceId")
             if row[0]:
                 bound = con.execute("SELECT provider_instance_id FROM orchestration_v2_projection_threads WHERE thread_id = ?", (row[0],)).fetchone()
-                if bound is None:
-                    sys.exit(3)
-                if bound[0] is None or str(bound[0]) == "":
-                    sys.exit(4)
+                if bound is None or bound[0] is None or str(bound[0]) == "":
+                    if isinstance(named, str) and named:
+                        sys.stdout.write(named)
+                    sys.exit(3 if bound is None else 4)
                 if isinstance(named, str) and named and named != bound[0]:
                     sys.stdout.write(str(bound[0]) + "\n" + named)
                     sys.exit(0)
@@ -104,7 +104,10 @@ t3m_schedule_instance() {
     local out rc id first="" vr
     t3m_id_wellformed "$1" || return 1
     out=$(_t3m_query schedule "$1"); rc=$?
-    [ "$rc" = 0 ] || return "$rc"
+    if [ "$rc" != 0 ]; then
+        [ -n "$out" ] && t3m_instance_is_maintainer "$out" && { printf '%s' "$out"; return 0; }
+        return "$rc"
+    fi
     while IFS= read -r id; do
         [ -n "$id" ] || continue
         [ -n "$first" ] || first="$id"

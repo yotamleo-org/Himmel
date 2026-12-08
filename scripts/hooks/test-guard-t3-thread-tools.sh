@@ -136,6 +136,8 @@ con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-bound-w
 con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-bound-worker-sel", "T-worker", json.dumps({"instanceId": M})))
 con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-bound-worker-renamed", "T-worker", json.dumps({"instanceId": "maintainerRenamed"})))
 con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-bound-maint-worker-sel", "T-maint", json.dumps({"instanceId": "claudeAgent_worker-impl"})))
+con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-bound-null-maint", "T-null", json.dumps({"instanceId": M})))
+con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-bound-gone-maint", "T-gone", json.dumps({"instanceId": M})))
 con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("task-1", "T-worker", None))
 con.execute("INSERT OR REPLACE INTO scheduled_tasks VALUES (?,?,?)", ("S-unbound-none", None, json.dumps({})))
 con.commit()
@@ -950,6 +952,8 @@ run "G17: run_scheduled_task_now on a maintainer-bound schedule is refused" 2 'r
 run "G17: a bound schedule whose stored selection names the maintainer instance is refused" 2 'rule maintainer-schedule' "$(tc run_scheduled_task_now '{"taskId":"S-bound-worker-sel"}')"
 run "G17: a bound schedule whose stored selection names a renamed maintainer instance is refused" 2 'rule maintainer-schedule' "$(tc run_scheduled_task_now '{"taskId":"S-bound-worker-renamed"}')"
 run "G17: a schedule bound to a maintainer thread stays refused when its selection names a worker instance" 2 'rule maintainer-schedule' "$(tc run_scheduled_task_now '{"taskId":"S-bound-maint-worker-sel"}')"
+run "G17: a schedule bound to a NULL-instance thread with a maintainer selection is refused as maintainer" 2 'rule maintainer-schedule' "$(tc run_scheduled_task_now '{"taskId":"S-bound-null-maint"}')"
+run "G17: a schedule bound to a missing thread with a maintainer selection is refused as maintainer" 2 'rule maintainer-schedule' "$(tc run_scheduled_task_now '{"taskId":"S-bound-gone-maint"}')"
 run "G17: an unbound schedule set to the maintainer instance is refused" 2 'rule maintainer-schedule' "$(tc schedule_task '{"scheduledTaskId":"S-unbound-maint","prompt":"x"}')"
 run "G17: delete_scheduled_task on a maintainer schedule passes" 0 - "$(tc delete_scheduled_task '{"taskId":"S-bound-maint"}')"
 run "G17: run_scheduled_task_now on a worker schedule passes" 0 - "$(tc run_scheduled_task_now '{"taskId":"S-bound-worker"}')"
