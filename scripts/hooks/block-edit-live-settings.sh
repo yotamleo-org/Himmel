@@ -1993,12 +1993,12 @@ _py_body_readonly() {
         -e 's/(^|[^a-z0-9_.])os\.(path|environ|getenv|getcwd|listdir|stat|sep|walk|scandir|fspath)([^a-z0-9_]|$)/\1 \3/g' \
         -e 's/(^|[^a-z0-9_.])os\.(path|environ|getenv|getcwd|listdir|stat|sep|walk|scandir|fspath)([^a-z0-9_]|$)/\1 \3/g')
     [[ $b =~ $rfrom ]] && return 1
+    case "$b" in *\\* | *'#'* | *"'''"* | *'"""'* | *'`'*) return 1 ;; esac
     b=$(printf '%s\n' "$b" | sed -E "s/\.[[:space:]]*replace[[:space:]]*\([[:space:]]*('[^']*'|\"[^\"]*\")[[:space:]]*,[[:space:]]*('[^']*'|\"[^\"]*\")[[:space:]]*\)/.x/g") || return 1
     b2=$b
     while [[ $b2 =~ $ropen ]]; do b2=${b2/"${BASH_REMATCH[0]}"/ }; done
     [[ $b2 =~ open[[:space:]]*\( ]] && return 1
     [[ $b2 =~ $rbareopen ]] && return 1
-    case "$b" in *\\* | *'#'* | *"'''"* | *'"""'* | *'`'*) return 1 ;; esac
     lit=$(printf '%s\n' "$b" | sed -E -e "s/'[^']*'|\"[^\"]*\"/0/g")
     case "$lit" in *\'* | *\"*) return 1 ;; esac
     words=$(printf '%s' "$lit" | tr -c 'a-z0-9_' '\n')

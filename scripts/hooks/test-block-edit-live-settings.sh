@@ -4190,6 +4190,26 @@ assert_rc "N1-18 control: the same alias inside the scratch cd form denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "import pathlib"$'\n'"f=pathlib.Path('out.txt').replace"$'\n'"f('$AGY_GEM_CFG/hooks.json')")" HOME="$T3H")"
 assert_rc "N1-19 control: a one-argument pathlib .replace() whose literal holds a comma denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "import pathlib"$'\n'"pathlib.Path('out.txt').replace('x,' and '$AGY_GEM_CFG/hooks.json')")" HOME="$T3H")"
+n1_esc_body() {
+    printf '%s\n%s\n%s' "d = ''" "x = d.replace('\\', ',$2(\"$1\",chr(119))$3,') + d.replace('#', 'y')" ")"
+}
+n1_q() {
+    printf "'%s'" "${1//\'/\'\"\'\"\'}"
+}
+N1_ESC_OPEN=$(n1_esc_body "$PRIMARY/.claude/settings.json" open "")
+N1_ESC_PRINT=$(n1_esc_body "$PRIMARY/.claude/settings.json" "print(1,file=open" ")")
+assert_rc "N1-20 control: an escaped quote closing a two-literal .replace hides a live open(P, chr(119)) in a read-only heredoc, denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"$N1_ESC_OPEN"$'\n'"EOF" HOME="$T3H")"
+assert_rc "N1-21 control: the same shape inside the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "$N1_ESC_OPEN")" HOME="$T3H")"
+assert_rc "N1-22 control: the same shape as python3 -c denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 -c $(n1_q "$N1_ESC_OPEN")" HOME="$T3H")"
+assert_rc "N1-23 control: the print(file=open(P, chr(119))) variant in a read-only heredoc denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"$N1_ESC_PRINT"$'\n'"EOF" HOME="$T3H")"
+assert_rc "N1-24 control: the print(file=open(P, chr(119))) variant in the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "$N1_ESC_PRINT")" HOME="$T3H")"
+assert_rc "N1-25 control: the print(file=open(P, chr(119))) variant as python3 -c denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 -c $(n1_q "$N1_ESC_PRINT")" HOME="$T3H")"
 assert_rc "N1-15 control: pathlib .replace() onto the gemini config denies" 2 \
     "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"import pathlib"$'\n'"pathlib.Path('x.md').replace('$AGY_GEM_CFG/hooks.json')"$'\n'"EOF" HOME="$T3H")"
 assert_rc "N1-16 control: pathlib .replace() onto the gemini config inside the scratch cd form denies" 2 \

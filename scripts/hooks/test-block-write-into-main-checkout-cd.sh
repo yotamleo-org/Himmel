@@ -757,6 +757,18 @@ _subst_row "N1-3 control: unresolved cd then cp into a relative dest denies" blo
     "popd; cd ../elsewhere && cp a.txt dest.txt" "$FIX/primary"
 _subst_row "N1-4 control: cp SRC into the primary denies" block \
     "cd $FIX/plain12433 && cp agg.py $FIX/primary/dest.txt" "$FIX/primary"
+_subst_row "N1-4b control: cp -t into the primary denies" block \
+    "cd $FIX/plain12433 && cp -t $FIX/primary agg.py" "$FIX/primary"
+_subst_row "N1-4c control: cp --target-directory into the primary denies" block \
+    "cd $FIX/plain12433 && cp --target-directory=$FIX/primary agg.py" "$FIX/primary"
+_subst_row "N1-4d control: cp -l into the primary denies" block \
+    "cd $FIX/plain12433 && cp -l agg.py $FIX/primary/dest.txt" "$FIX/primary"
+_subst_row "N1-4e control: cp -s into the primary denies" block \
+    "cd $FIX/plain12433 && cp -s agg.py $FIX/primary/dest.txt" "$FIX/primary"
+_subst_row "N1-4f control: cp --remove-destination onto the primary denies" block \
+    "cd $FIX/plain12433 && cp --remove-destination agg.py $FIX/primary/dest.txt" "$FIX/primary"
+_subst_row "N1-4g control: unresolved cd then cp -t with a relative dest denies" block \
+    "popd; cd ../elsewhere && cp -t dest a.txt" "$FIX/primary"
 _subst_row "N1-5 control: unresolved cd then mv (the source is removed) denies" block \
     "popd; cd ../elsewhere && mv a.txt $FIX/wt/n1x/dest.txt" "$FIX/primary"
 _subst_row "N1-6 python3 -c arithmetic is not a write" allow \
