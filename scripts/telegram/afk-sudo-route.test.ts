@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dispatchAfkCallbacks, noticeChatFromConfig, screenSudoCode, makeAfkSudoCallback, makeAfkSudoGate, makeAfkSudoPrompts, parseAfkSudo, type AfkSudoCallbackDeps, type AfkSudoDeps } from "./afk-sudo-route";
+import { dispatchAfkCallbacks, noticeChatFromConfig, assertSudoChatNotReplyChat, screenSudoCode, makeAfkSudoCallback, makeAfkSudoGate, makeAfkSudoPrompts, parseAfkSudo, type AfkSudoCallbackDeps, type AfkSudoDeps } from "./afk-sudo-route";
 import { GROUP_ANONYMOUS_BOT_ID, isOperatorIdentity } from "./gate";
 import { afkTapUnlessLocked, handleInbound, ingestBatch, ingestUpdates, inboundToDelivered, type AutoGate } from "./poller";
 import { sessionDir } from "./bus";
@@ -1300,4 +1300,12 @@ test("screenSudoCode: a command shape or a text of only codes is held, one code 
   expect(screenSudoCode("see PR １２３４５６ and kill 414524 now")).toEqual({ hold: false, text: "see PR １２３４５６ and [number held] now", masked: ["••••24"] });
   const s = screenSudoCode("done 123456 ok");
   expect(s).toEqual({ hold: false, text: "[number held] ok", masked: ["••••56"] });
+});
+
+test("a sudo chat that is also a reply chat is refused naming the chat; disjoint chats load", () => {
+  expect(() => assertSudoChatNotReplyChat(-5333001590, { groups: { "-5333001590": { mode: "reply" } } })).toThrow(/sudo chat -5333001590.*reply chat/);
+  expect(() => assertSudoChatNotReplyChat(-5333001590, { groups: { "-777": { mode: "reply" }, "-5333001590": { mode: "off" } } })).not.toThrow();
+  expect(() => assertSudoChatNotReplyChat(-5333001590, { groups: { "-777": { mode: "reply" } } })).not.toThrow();
+  expect(() => assertSudoChatNotReplyChat(null, { groups: { "-777": { mode: "reply" } } })).not.toThrow();
+  expect(() => assertSudoChatNotReplyChat(-5, null)).not.toThrow();
 });
