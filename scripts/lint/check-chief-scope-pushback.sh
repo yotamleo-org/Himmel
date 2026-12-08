@@ -10,9 +10,10 @@ for f in "$ask" "$reply"; do
 done
 
 STATUS_OPENER='^[[:space:]]*(how|what|where|when|why|who|status|is|are)([^a-z]|$)'
-TRIGGER='(scope change|change (of|in) scope|change of plan|change the plan|pivot|new ask|instead of|switch(ing)? (to|over)|also (add|do|build|include|fix)|(add|include|build) [^.?!]* (too|as well)|while you.?re at it|drop (that|this)|expand (it|this|the))'
+PROPOSAL_OPENER='^[[:space:]]*(how|what) (about|if)([^a-z]|$)'
+TRIGGER='(scope change|change (of|in) scope|change of plan|change the plan|pivot|new ask|instead of|switch(ing)? (to|over)|also (add|do|build|include|fix)|(add|include|build|cover|handle|fix|support) [^.?!]* (too|as well)|while you.?re at it|drop (that|this)|expand (it|this|the))'
 
-scanned="$(LC_ALL=C tr '[:upper:]' '[:lower:]' < "$ask" | LC_ALL=C sed -E "/$STATUS_OPENER/ s/^[^.?!]*[.?!]?//")" || { echo "check-chief-scope-pushback: cannot scan: $ask" >&2; exit 2; }
+scanned="$(LC_ALL=C tr '[:upper:]' '[:lower:]' < "$ask" | LC_ALL=C sed -E "/$STATUS_OPENER/ { /$PROPOSAL_OPENER/! s/^[^.?!]*[.?!]?//; }")" || { echo "check-chief-scope-pushback: cannot scan: $ask" >&2; exit 2; }
 
 printf '%s\n' "$scanned" | LC_ALL=C grep -Eq "$TRIGGER"
 case $? in
