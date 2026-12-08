@@ -2818,7 +2818,7 @@ def arm_result_lines(stem):
         'arm_rc=0; kill -0 "$arm_pid" 2>/dev/null || { wait "$arm_pid"; arm_rc=$?; }',
         '[ "$arm_rc" -eq 0 ] || { echo "REFUSED sig-%s rc=$arm_rc"; exit "$arm_rc"; }' % stem,
         'touch "$W/sig-%s"' % stem,
-        'echo "fired sig-%s"' % stem,
+        'echo "fired sig-%s log=$W/%s.log"' % (stem, stem),
     ]
 
 
@@ -3050,6 +3050,7 @@ def main():
             print('bash scripts/handover/chief-kit/fleet-manifest.sh add %s %s --lane %s%s --pending' % (shlex.quote(a.manifest), shlex.quote(os.path.join(a.bucket, l['stem'] + '.md')), shlex.quote(l.get('lane', 'native')), arm))
         for l in workers:
             print('launch with: bash %s/launch-%s.sh' % (a.bucket, l['label']))
+        print('launch all with: bash %s %s' % (shlex.quote(kit + '/scripts/handover/chief-kit/launches-parallel.sh'), ' '.join(shlex.quote('%s/launch-%s.sh' % (a.bucket, l['label'])) for l in workers)))
 
 
 if __name__ == '__main__':
