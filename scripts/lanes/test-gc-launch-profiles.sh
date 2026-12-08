@@ -79,7 +79,10 @@ if ! exists $STALE && ! exists $STALE_MCP; then ok "T6 profile-settings.sh colle
 if exists $FRESH && [ -f "$OUT" ]; then ok "T6 fresh dir and the file it just wrote survive"; else bad "T6 fresh or own dir removed"; fi
 
 mkdirs
-OUT=$(HIMMEL_PROFILE_GC=0 bash "$PS" user); rc=$?
-if [ "$rc" = 0 ] && exists $STALE; then ok "T7 HIMMEL_PROFILE_GC=0 skips the collection"; else bad "T7 rc=$rc"; fi
+mkdir -p "$TMP/unreadable-ref"
+HIMMEL_PROFILE_GC_REF_FILES="$TMP/unreadable-ref" bash "$GC" > "$TMP/unread.out" 2>&1; rc=$?
+if [ "$rc" = 3 ] && exists $STALE && exists $STALE_MCP; then ok "T7 an unreadable reference source removes nothing (rc=3)"; else bad "T7 rc=$rc"; fi
+OUT=$(HIMMEL_PROFILE_GC_REF_FILES="$TMP/unreadable-ref" bash "$PS" user); rc=$?
+if [ "$rc" = 0 ] && [ -f "$OUT" ] && exists $STALE; then ok "T7 profile-settings.sh still resolves when the collector refuses"; else bad "T7 resolve rc=$rc"; fi
 
 if [ "$FAILED" = 0 ]; then echo "ALL PASS"; else echo "$FAILED FAILED"; exit 1; fi
