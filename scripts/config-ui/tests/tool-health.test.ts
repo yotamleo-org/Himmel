@@ -1818,6 +1818,7 @@ test("a later call with no recorded result, or one issued in the refused call's 
 
 test("a missing or unreadable log set reads absent, and a write guard with no matched Bash call is never harmful", () => {
   expect(guardFpFromLogs({ HOME: tmpdir(), CLAUDE_CONFIG_DIR: tmpdir() }, null, { ...fpWindow, logs: [join(tmpdir(), "no-such-hook-runs.jsonl")] })).toEqual({ state: "absent", logs_unreadable: 0 });
+  expect(guardFpFromLogs({ HOME: tmpdir(), CLAUDE_CONFIG_DIR: tmpdir() }, null, { ...fpWindow, logs: [tmpdir()] })).toEqual({ state: "absent", logs_unreadable: 1 });
   const bare = { refusals: 500, joined: 480, reached_anyway_rate: 0.6, no_write_verb_rate: null };
   expect(guardVerdict({ ...bare, member: "block-edit-live-settings.sh" })).toBe("keep");
   expect(guardVerdict({ ...bare, member: "block-tail-pipe-on-gates.sh" })).toBe("harmful");
