@@ -102,7 +102,8 @@ ln -s "$FAKE/.claude" "$TMP/b/home/.claude"
 HOME="$TMP/b/home" run_wet
 expect_refused "(b) nested .claude portal" "$B_CHK"
 
-XROOT=$(env -u TMPDIR mktemp -d -t uninstall-realhome-x.XXXXXX) || exit 1
+unset TMPDIR
+XROOT=$(mktemp -d "${TMPDIR:-/tmp}/uninstall-realhome-x.XXXXXX") || exit 1
 trap 'rm -rf "$TMP" "$XROOT"' EXIT
 case "$XROOT" in
     "$PW_PHYS"/*) pass "(b3) skipped: system temp dir is inside the passwd home" ;;
