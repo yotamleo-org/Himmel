@@ -1,29 +1,7 @@
 #!/usr/bin/env bash
-# user-slug.sh — resolver for the operator's user slug.
-#
-# Source this file and call `user_slug` to get the operator-specific slug
-# used in handover bucket paths, registry entries, and scratch dirs.
-#
-# Resolution order (first hit wins):
-#   1. $USER_SLUG env var (preferred — explicit operator intent).
-#   2. `git config user.name`, slugified (kebab-case, lowercase, non-alnum
-#      stripped). Useful for fresh-clone operators who haven't set the env
-#      var yet.
-#   3. Refuse with a helpful error pointing at .env.example.
-#
-# Return codes:
-#   0  printed a non-empty slug to stdout
-#   2  could not resolve (env unset + git config missing/empty)
-#
-# Pure function: no side effects. Capture once and reuse:
-#
-#   user_slug_value=$(user_slug) || exit 2
-#
-# `user_slug_verify [severity]` prints the resolved slug + source to stderr
-# (rc=0) or a diagnostic labelled by `severity` (default ERR, rc=2 either
-# way). setup.sh's step [2/6] calls it via scripts/lib/check-user-slug.sh,
-# which passes WARN and turns the rc=2 failure into an advisory rc=3 —
-# An unresolved slug no longer aborts install.
+# user-slug.sh — source it and call `user_slug` for the operator slug used in handover buckets, registry entries and scratch dirs.
+# Order: $USER_SLUG, then `git config user.name` slugified (kebab, lowercase, 30 chars), else rc=2 pointing at .env.example. Pure, no side effects.
+# `user_slug_verify [severity]` prints slug + source to stderr (rc=0) or a diagnostic labelled by severity (rc=2); setup.sh uses it via check-user-slug.sh.
 
 user_slug() {
     if [ -n "${USER_SLUG:-}" ]; then

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Hermetic integration test for the salus PROFILE GATE in upgrade.sh.
-# Asserts: a vault that opted in (.salus-profile) gets the medic skill + egress
-# floor refreshed with operator content preserved; a NON-medical vault never
-# receives the egress floor (which would break its MCP/web workflows).
+# Hermetic test for the salus PROFILE GATE in upgrade.sh: an opted-in vault (.salus-profile) gets the medic skill + egress floor
+# refreshed with operator content preserved; a non-medical vault never receives the egress floor.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TEMPLATE_SRC="$(cd "$HERE/.." && pwd)"

@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
-# vault-autosync.sh must ALERT the operator when a pre-commit hook
-# keeps refusing the vault's pending changes (a "stall"), once per stall
-# episode, naming the failing hook and the offending file. A stall is silent
-# otherwise: the vault stops committing and nobody is told.
-#
-# Hermetic: a scratch repo with a LOCAL pre-commit hook that fails on a marker
-# file, a local bare remote, and a stubbed alert sink (LUNA_VAULT_ALERT_CMD).
-# SKIPs loud (never false-greens) without git or pre-commit.
-#
+# vault-autosync.sh must alert the operator once per stall episode when a pre-commit hook keeps refusing pending changes, naming the hook and file.
+# Hermetic: scratch repo with a failing local hook, local bare remote, stub alert sink (LUNA_VAULT_ALERT_CMD). SKIPs loud without git or pre-commit.
 # Usage: bash scripts/test-vault-autosync-stall.sh
 set -uo pipefail
 
