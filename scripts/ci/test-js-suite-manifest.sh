@@ -215,6 +215,7 @@ write_manifest "$T/m11b.txt" --report node "$T/m10a.jsonl" pkg
 m10_rc0 M11b "$T/m11b.txt.stdout"
 same_lines "M11b: a map naming two tracked sources gives no line" "$T/m11b.txt"
 
+put pkg/tests/untracked.test.ts "// an existing source that git does not list"
 put pkg/dist/tests/a.test.js.map '{"version":3,"sourceRoot":"","sources":["../../tests/untracked.test.ts"]}'
 write_manifest "$T/m11c.txt" --report node "$T/m10a.jsonl" pkg
 m10_rc0 M11c "$T/m11c.txt.stdout"
@@ -224,7 +225,12 @@ put pkg/dist/tests/a.test.js.map 'this is not json'
 write_manifest "$T/m11d.txt" --report node "$T/m10a.jsonl" pkg
 m10_rc0 M11d "$T/m11d.txt.stdout"
 same_lines "M11d: a map that is not JSON gives no line" "$T/m11d.txt"
-if grep -q '^::warning' "$T/m11d.txt.stdout"; then bad "M11d: a bad map raised a ::warning"; else ok "M11d: a bad map raises no ::warning"; fi
+grep -q '^::warning' "$T/m11d.txt.stdout"; m11d_rc=$?
+case "$m11d_rc" in
+  1) ok "M11d: a bad map raises no ::warning" ;;
+  0) bad "M11d: a bad map raised a ::warning" ;;
+  *) bad "M11d: could not read the writer's stdout (grep rc $m11d_rc)" ;;
+esac
 
 put pkg/dist/tests/a.test.js.map '{"version":3,"sourceRoot":"","sources":["../../../other/z.test.ts"]}'
 write_manifest "$T/m11e.txt" --report node "$T/m10a.jsonl" pkg
@@ -534,6 +540,11 @@ rep_dest=$(grep -oE -- '--test-reporter-destination="[^"]*node-luna-mcp\.jsonl"'
 rep_read=$(grep -oE -- '--report node ("[^"]*"|[^ ]+)' <<< "$d_line" | sed 's/^--report node //' | unquote)
 if [ -n "$rep_dest" ] && [ "$rep_dest" = "$rep_read" ]; then ok "M12g: the manifest reads the report path the node --test step writes"
 else bad "M12g: report destination [$rep_dest] differs from the manifest's --report path [$rep_read]"; fi
+ustep=$(step_of node-suites 'name: js-suite-manifest-node-suites-${{ matrix.pkg }}')
+want_up="\${{ !cancelled() && matrix.pkg != 'himmel-bus' && $nodecond }}"
+if [ "$(m12_if "$ustep")" = "$want_up" ] && grep -qxF '          path: js-suite-manifest/' <<< "$ustep"; then
+  ok "M12i: the manifest upload step skips only himmel-bus, so luna-mcp's manifest is uploaded"
+else bad "M12i: the manifest upload step has if [$(m12_if "$ustep")] or lost its path: [$ustep]"; fi
 bus_run='run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/${{ matrix.pkg }} -- npm test'
 bus_lines=$(job_block node-suites | sed 's/^[[:space:]]*//' | grep -cxF "$bus_run")
 bus_if=$(m12_if "$(m12_step_exact "$bus_run")")
