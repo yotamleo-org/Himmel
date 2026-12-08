@@ -1,35 +1,7 @@
 #!/usr/bin/env bash
-# Control for scripts/parity/t12-no-bloat-lib.sh's t12_verdict().
-#
-# Proves the T12 net-growth threshold is non-vacuous in BOTH directions,
-# against synthetic add/del pairs -- no real git diff needed, so this
-# exercises the arithmetic directly rather than merely inferring it from
-# test-ws5-invariants.sh passing on our own diff:
-#   - a genuine bloat addition (add=10 del=0, net +10) still FAILS;
-#   - a net-zero rewording (add=2 del=2 -- the shape the OLD per-side cap
-#     wrongly failed) PASSES;
-#   - a net-shrink (add=1 del=9 -- a pure deletion) PASSES;
-#   - the <=1 net-growth boundary itself is exact (net=1 passes, net=2 fails).
-#
-# Assertions use `case` glob matching, NOT `printf | grep -q`
-# (grep-q-pipe-under-pipefail): this file sets `set -uo pipefail`,
-# so a pipeline's exit status is its LAST stage, and a `grep -q` early-exit
-# match can SIGPIPE the producer, turning a successful match into a failed
-# pipeline. Not live today at this file's ~60-char single-line `$out` (it
-# fits the pipe buffer, so `printf` always finishes before `grep -q` could
-# SIGPIPE it) -- but a test file silently inverting its own assertions later,
-# when someone lengthens the message, is exactly the wrong place to leave
-# that latent. `case` has no pipeline status to invert. Each pattern below
-# requires BOTH the `PASS`/`FAIL T12 no-bloat` prefix AND the exact,
-# terminator-anchored `add=/del=/net=` substring (the trailing space or `--`
-# after each numeric value stops e.g. `net=1` from matching inside `net=10`).
-#
+# Control for t12_verdict() in t12-no-bloat-lib.sh: net growth above 1 fails, a net-zero rewording or a shrink passes.
 # Platform guard: any POSIX bash 3.2+.
-# Pure git-free shell (command substitution, `$(( ))`, `case` glob matching);
-# the only consumer is this shell test suite.
-#
-# Usage: bash scripts/parity/test-t12-no-bloat-lib.sh
-# Exit 0 if all cases pass, 1 otherwise.
+# Usage: bash scripts/parity/test-t12-no-bloat-lib.sh; exit 0 if all cases pass, 1 otherwise.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
