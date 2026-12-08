@@ -570,6 +570,15 @@ if [ "$cmd" = "api" ]; then
             esac
             exit 0 ;;
     esac
+    # The resolved post-rollout thread gate's query: GH_STUB_RTHREADS holds the raw GraphQL
+    # answer, and the script's own --jq filter is applied to it, so the 2020/2099 cut is the real one.
+    case "$*" in
+        *"nodes{createdAt author{"*)
+            _rq=""; _rp=""
+            for _ra in "$@"; do [ "$_rp" = "--jq" ] && _rq="$_ra"; _rp="$_ra"; done
+            if [ -n "${GH_STUB_RTHREADS:-}" ] && [ -f "$GH_STUB_RTHREADS" ]; then jq -r "$_rq" "$GH_STUB_RTHREADS"; else echo "PAGE false null"; fi
+            exit 0 ;;
+    esac
     if [ "${GH_STUB_THREADS:-0}" = "fail" ]; then echo "graphql boom" >&2; exit 1; fi
     if [ "${GH_STUB_THREADS:-0}" = "badnext" ]; then echo "0 banana cursor1"; exit 0; fi
     if [ "${GH_STUB_THREADS:-0}" = "nullcursor" ]; then echo "0 true null"; exit 0; fi
@@ -618,6 +627,9 @@ if [ "$cmd" = "api" ]; then
         fi
         exit 0
     fi
+    case "$*" in
+        *"comments(first:1){nodes{author{__typename"*) echo "${GH_STUB_THREADS:-0} false null ${GH_STUB_THREADS:-0}"; exit 0 ;;
+    esac
     echo "${GH_STUB_THREADS:-0} false null"; exit 0
 fi
 if [ "$cmd" = "pr" ] && [ "${2:-}" = "view" ]; then
@@ -991,7 +1003,7 @@ ALERT_FAIL_OVERRIDE=""
 ACCESS_OVERRIDE="$STUBDIR/access.json"
 MERGE_STATE_OVERRIDE=CLEAN; MERGE_HEAD_OVERRIDE=sha1
 BUDGET_PREFLIGHT_OVERRIDE=0; RL_PROBE_OVERRIDE=""; RL_ONCE_OVERRIDE=""; QUOTA_OVERRIDE=""; CORE_OVERRIDE=""
-HEAD_SHA_OVERRIDE=""; PRODUCERS_SEQ_OVERRIDE=""
+HEAD_SHA_OVERRIDE=""; PRODUCERS_SEQ_OVERRIDE=""; RTHREADS_OVERRIDE=""
 
 CHECK_CI_CASE_TIMEOUT="${CHECK_CI_CASE_TIMEOUT:-600}"
 case "$CHECK_CI_CASE_TIMEOUT" in
@@ -1048,6 +1060,7 @@ run() {
         GH_STUB_HEAD="$HEAD_OVERRIDE" \
         GH_STUB_DECISION="$DECISION_OVERRIDE" \
         GH_STUB_THREADS="$THREADS_OVERRIDE" \
+        GH_STUB_RTHREADS="$RTHREADS_OVERRIDE" \
         GH_STUB_FRESHNESS="$FRESHNESS_OVERRIDE" \
         GH_STUB_FILES="$FILES_OVERRIDE" \
         GH_STUB_MPR="$MPR_OVERRIDE" \
@@ -1104,7 +1117,7 @@ run() {
     KEEP_ALERT_STATE=0; ALERT_FAIL_OVERRIDE=""; ACCESS_OVERRIDE="$STUBDIR/access.json"
     MERGE_STATE_OVERRIDE=CLEAN; MERGE_HEAD_OVERRIDE=sha1
     BUDGET_PREFLIGHT_OVERRIDE=0; RL_PROBE_OVERRIDE=""; RL_ONCE_OVERRIDE=""; QUOTA_OVERRIDE=""; CORE_OVERRIDE=""
-    HEAD_SHA_OVERRIDE=""; PRODUCERS_SEQ_OVERRIDE=""
+    HEAD_SHA_OVERRIDE=""; PRODUCERS_SEQ_OVERRIDE=""; RTHREADS_OVERRIDE=""
 }
 
 run_in_repo() {
@@ -3056,7 +3069,238 @@ assert_rc 0 "11274-newer-run-pending exit 0"
 if [ "$(alert_count)" = 0 ]; then pass "11274-newer-run-pending no alert"; else fail "11274-newer-run-pending no alert" "count=$(alert_count)"; fi
 if [ "$(cat "$STUBDIR/producers-seq-count" 2>/dev/null)" = 2 ]; then pass "11274-newer-run-pending two producer reads"; else fail "11274-newer-run-pending two producer reads" "reads=$(cat "$STUBDIR/producers-seq-count" 2>/dev/null)"; fi
 
+CRP_HOME=$(mktemp -d "$STUBDIR/crp-home.XXXXXX") || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
+CRP_NOKEY_HOME=$(mktemp -d "$STUBDIR/crp-nokey.XXXXXX") || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
+CRP_BADKEY_HOME=$(mktemp -d "$STUBDIR/crp-badkey.XXXXXX") || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
+mkdir -p "$CRP_HOME/.config/himmel" "$CRP_BADKEY_HOME/.config/himmel"
+printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$CRP_HOME/.config/himmel/go-hmac.key"
+printf 'not-a-key\n' > "$CRP_BADKEY_HOME/.config/himmel/go-hmac.key"
+CRP_USE_HOME="$CRP_HOME"
+CRP_POST=2099-06-01T10:00:00Z; CRP_PRE=2020-06-01T10:00:00Z
+
+crp_threads() {
+    local f="$STUBDIR/rthreads.json" nodes='[]' spec id res at
+    for spec in "$@"; do
+        IFS='|' read -r id res at <<<"$spec"
+        nodes=$(jq -c --arg id "$id" --argjson res "$res" --arg at "$at" \
+            '. + [{id:$id,isResolved:$res,comments:{nodes:[{createdAt:$at,author:{__typename:"Bot",databaseId:136622811}}]}}]' <<<"$nodes")
+    done
+    jq -n --argjson n "$nodes" '{data:{repository:{pullRequest:{reviewThreads:{pageInfo:{hasNextPage:false,endCursor:null},nodes:$n}}}}}' > "$f"
+    RTHREADS_OVERRIDE="$f"
+}
+crp_repo() {
+    CRP_REPO=$(mk_od_repo) || { echo "FATAL: crp_repo" >&2; exit 1; }
+    CRP_LED="$CRP_REPO/.git/cr-critic-scores.jsonl"; : > "$CRP_LED"
+    CRP_H=$(git -C "$CRP_REPO" rev-parse HEAD)
+}
+crp_row() {
+    jq -nc --arg t "$1" --arg f "$2" --arg s "$3" --arg h "$CRP_H" --arg v "${4:-}" \
+        '{kind:"finding",ts:"2099-06-01T10:01:00Z",branch:"feat/x",head:$h,model:"coderabbit",finding_id:$f,severity:$s,file:"a.sh",line:10,verdict:$v,artifact:"diff",perspective:"off",text:"x",pr:42,thread_id:$t,source:"cr-thread-recorder"}' >> "$CRP_LED"
+}
+la_in() {
+    local repo="$1" home="$2"; shift 2
+    ( cd "$repo" && CR_LEDGER="$repo/.git/cr-critic-scores.jsonl" HOME="$home" bash "$SCRIPT_DIR/cr/ledger-append.sh" "$@" >/dev/null 2>&1 )
+}
+crp_amend() { la_in "$CRP_REPO" "$CRP_USE_HOME" amend --head "$CRP_H" --branch feat/x --id "$1" --set "verdict=$2" --reason "recorded in the test"; }
+crp_check() {
+    local home_save="$HOME"
+    export HOME="$CRP_USE_HOME"
+    run_in_repo "$CRP_REPO" "$@"
+    export HOME="$home_save"
+}
+
+crp_repo; crp_row THR1 cr-thread-aaa imp; crp_threads "THR1|true|$CRP_POST"
+crp_check register-then-green
+assert_rc 3 "CRT1 a resolved post-rollout thread whose row has no verdict blocks"
+assert_err_has "undispositioned CodeRabbit thread THR1" "CRT1 the refusal names the thread"
+assert_err_has "ledger-append.sh amend --head $CRP_H --branch feat/x --id cr-thread-aaa" "CRT1 the exact amend is printed"
+assert_verdict 3 "CRT1 verdict line exit 3"
+
+crp_amend cr-thread-aaa fixed; crp_threads "THR1|true|$CRP_POST"
+crp_check register-then-green
+assert_rc 0 "CRT2 the same thread with a signed fixed amend passes"
+
+THREADS_OVERRIDE=1
+crp_check register-then-green
+assert_rc 3 "CRT3 an unresolved thread still blocks"
+assert_err_has "unresolved review thread" "CRT3 the unresolved-thread reason is unchanged"
+BODY_FILE_OVERRIDE="$OD_BQ_BODY"; run_in_repo "$EMPTY_LEDGER_REPO" body-file
+assert_rc 3 "CRT3 an outside-diff finding still needs an exact-head row"
+
+crp_repo; crp_threads "OLD|true|$CRP_PRE"
+crp_check register-then-green
+assert_rc 0 "CRT4 a resolved pre-rollout thread with no row passes"
+
+crp_repo; crp_row THR1 cr-thread-aaa imp; crp_threads "THR1|true|$CRP_POST" "THR2|true|$CRP_POST"
+THREADS_OVERRIDE=1
+crp_check register-then-green --coderabbit-advisory
+assert_rc 0 "CRT5 advisory mode: an open, an undispositioned and an unrecorded thread do not block"
+assert_err_has "advisory CodeRabbit thread(s) open" "CRT5 the open thread prints a NOTE"
+assert_err_has "NOTE — undispositioned CodeRabbit thread THR1" "CRT5 the undispositioned thread prints a NOTE"
+assert_err_has "NOTE — unrecorded CodeRabbit thread THR2" "CRT5 the unrecorded thread prints a NOTE"
+
+CRP_REPO=$(mktemp -d "$STUBDIR/crp-noled.XXXXXX") || exit 1
+git -C "$CRP_REPO" init --quiet
+git -C "$CRP_REPO" -c user.email=t@t -c user.name=t commit --allow-empty -m seed --quiet --no-verify
+crp_threads "THR1|true|$CRP_POST"
+crp_check register-then-green
+assert_rc 0 "CRT6 no ledger file prints a NOTE and passes"
+assert_err_has "has no CR ledger" "CRT6 the NOTE says why"
+
+crp_repo; crp_row THR1 cr-thread-aaa imp; crp_threads "THR1|true|$CRP_POST"
+chmod 000 "$CRP_LED"
+crp_check register-then-green
+chmod 600 "$CRP_LED"
+if [ "$(id -u)" -eq 0 ]; then pass "CRT6 an unreadable ledger exits 2 (skipped: running as root)"; else assert_rc 2 "CRT6 a ledger with mode 000 exits 2"; fi
+
+crp_repo; printf '{"kind":"finding","thread_id":"THR1","head":\n' >> "$CRP_LED"; crp_threads "THR1|true|$CRP_POST"
+crp_check register-then-green
+assert_rc 2 "CRT6 an unparseable row for that thread exits 2"
+
+crp_repo; crp_row THR1 cr-thread-aaa imp; crp_threads "THR1|true|$CRP_POST"
+_crp_mutant="$SCRIPT_DIR/check-ci.mutant.$$.sh"
+sed 's/--parity-since/--parity-bogus/' "$SCRIPT" > "$_crp_mutant"
+if cmp -s "$SCRIPT" "$_crp_mutant"; then fail "CRT6 control: the mutation changed nothing"; fi
+_crp_real="$SCRIPT"; SCRIPT="$_crp_mutant"
+crp_check register-then-green
+SCRIPT="$_crp_real"; rm -f "$_crp_mutant"
+assert_rc 2 "CRT6 a failing --parity-since call exits 2"
+
+crp_repo; crp_row THR1 cr-thread-aaa imp; crp_row THR0 cr-thread-zzz imp
+crp_amend cr-thread-zzz fixed
+jq -nc --arg h "$CRP_H" '{kind:"amend",ts:"2099-06-01T11:00:00Z",branch:"feat/x",target_head:$h,finding_id:"cr-thread-aaa",artifact:"diff",perspective:"off",set:{verdict:"fixed"},reason:"raw"}' >> "$CRP_LED"
+crp_threads "THR1|true|$CRP_POST"
+crp_check register-then-green
+assert_rc 3 "CRT7 past the cutover a raw-appended unsigned fixed amend does not count"
+
+crp_repo; crp_row THR1 cr-thread-aaa imp fixed; crp_threads "THR1|true|$CRP_POST"
+crp_check register-then-green
+assert_rc 3 "CRT8 a verdict carried on the finding row is ignored"
+
+crp_repo; crp_threads "THR1|true|$CRP_POST"
+crp_check register-then-green
+assert_rc 3 "CRT9 a resolved post-rollout thread with no row blocks"
+assert_err_has "unrecorded CodeRabbit thread THR1 - run cr-thread-recorder.sh --open --pr 42" "CRT9 the recorder command is printed"
+
+CRP_USE_HOME="$CRP_NOKEY_HOME"
+crp_repo; crp_row THR1 cr-thread-aaa imp; crp_amend cr-thread-aaa fixed; crp_threads "THR1|true|$CRP_POST"
+crp_check register-then-green
+assert_rc 0 "CRT10 no GO key: an unsigned fixed amend written by ledger-append.sh clears the thread"
+crp_repo; crp_row THR1 cr-thread-aaa imp fixed; crp_threads "THR1|true|$CRP_POST"
+crp_check register-then-green
+assert_rc 3 "CRT10 no GO key: a verdict on the finding row alone still blocks"
+assert_err_has "--id cr-thread-aaa" "CRT10 and the amend command is printed"
+CRP_USE_HOME="$CRP_BADKEY_HOME"
+crp_repo; crp_row THR1 cr-thread-aaa imp; crp_threads "THR1|true|$CRP_POST"
+crp_check register-then-green
+assert_rc 2 "CRT10 a GO key that is not 64 hex exits 2"
+CRP_USE_HOME="$CRP_HOME"
+
+OD_SUG_ID=cr-od-39c3193c8945; OD_SUG_FILE=.pre-commit-config.yaml; OD_SUG_LINE=459
+OD_IMP_ID=cr-od-2b1a31ba0692; OD_IMP_FILE=marketplace/plugins/himmel-ops/README.md; OD_IMP_LINE=80-91
+crp_prior() {
+    export GH_STUB_PRIOR_BODY; GH_STUB_PRIOR_BODY=$(cat "$2")
+    dr_check_ci "$1"
+    unset GH_STUB_PRIOR_BODY
+}
+crp_printed() { printf '%s\n' "$ERR" | sed -n 's/^ *\(bash scripts\/cr\/ledger-append\.sh amend .*\)$/\1/p'; }
+crp_run_printed() {
+    local repo="$1" which="$2" line cmd n=0 rc=0
+    while IFS= read -r line; do
+        n=$((n + 1))
+        [ "$which" = all ] || [ "$n" -le "$which" ] || continue
+        cmd=${line//scripts\/cr\/ledger-append.sh/$SCRIPT_DIR/cr/ledger-append.sh}
+        cmd=${cmd//<TICKET>/ACME-9001}; cmd=${cmd//<why>/tracked-separately}
+        ( cd "$repo" && CR_LEDGER="$repo/.git/cr-critic-scores.jsonl" HOME="$DR_HOME" bash -c "$cmd" >/dev/null 2>&1 ) || rc=1
+    done <<<"$(crp_printed)"
+    return "$rc"
+}
+crp_finding() {
+    local repo="$1" sev="$2" persp="$3" verdict="$4" reason="$5"
+    la_in "$repo" "$DR_HOME" finding --head "$DR_P" --branch feat/x --model coderabbit-outside --id "$OD_SUG_ID" \
+        --severity "$sev" --file "$OD_SUG_FILE" --line "$OD_SUG_LINE" --text t --perspective "$persp" \
+        ${verdict:+--verdict "$verdict"} ${reason:+--reason "$reason"}
+}
+crp_count() { grep -c "$1" "$DR_REPO/.git/cr-critic-scores.jsonl" | tr -d ' '; }
+
+dr_repo
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+assert_rc 3 "CRT11 a prior-head Minor outside-diff finding blocks with no row"
+assert_err_lacks "CRT11 a Suggestion row prints no --verdict fixed option" "the fixed option was printed" -F -- "--verdict fixed"
+assert_err_has "--verdict deferred --deferred-to <TICKET> --fu-class polish --reason-code polish" "CRT11 the deferral with its reason code is shown first"
+if la_in "$DR_REPO" "$DR_HOME" finding --head "$DR_P" --branch feat/x --model coderabbit-outside --id "$OD_SUG_ID" --severity sug --file "$OD_SUG_FILE" --line "$OD_SUG_LINE" --text t --verdict deferred --deferred-to ACME-9001 --fu-class polish --reason-code polish --reason tracked; then pass "CRT11 the printed command (with a ticket) is accepted"; else fail "CRT11 the printed command (with a ticket) is accepted"; fi
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+assert_rc 0 "CRT11 writing the printed command makes check-ci exit 0"
+dr_repo
+crp_prior "$DR_REPO" "$OD_RANGE_BODY"
+assert_rc 3 "CRT11 a prior-head Major outside-diff finding blocks with no row"
+assert_err_has '--verdict fixed --reason "fixed in <sha>"' "CRT11 a Major row still prints the fixed option"
+assert_err_has "--reason-code <code>" "CRT11 every deferred/disproved command names a reason code"
+
+dr_repo
+crp_finding "$DR_REPO" imp off fixed "fixed in $DR_F"
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+assert_rc 3 "CRT12 a Minor finding recorded imp and fixed is a severity mismatch"
+assert_err_has "severity mismatch: $OD_SUG_ID is recorded imp, CodeRabbit's body says sug" "CRT12 the mismatch names both severities"
+assert_err_has "--set severity=sug" "CRT12 the severity correction is printed"
+assert_err_has "--set class=unattributed" "CRT12 the deferral amend carries class=unattributed"
+assert_err_has "--artifact diff --perspective off" "CRT12 both commands carry the row's artifact and perspective"
+
+dr_repo
+crp_finding "$DR_REPO" crit off fixed "fixed in $DR_F"
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+assert_rc 3 "CRT12a a Minor finding recorded crit and fixed is a severity mismatch"
+if crp_run_printed "$DR_REPO" all; then pass "CRT12a both printed commands are accepted by ledger-append.sh"; else fail "CRT12a both printed commands are accepted by ledger-append.sh"; fi
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+assert_rc 0 "CRT12a the printed recovery clears it"
+check_eq "CRT12a the original finding row is still there, once" "1" "$(crp_count '"kind":"finding"')"
+check_eq "CRT12a both amends are in the ledger, signed" "2" "$(crp_count '"amend_mac"')"
+
+dr_repo
+crp_finding "$DR_REPO" crit off fixed "fixed in $DR_F"
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+crp_run_printed "$DR_REPO" 1 || fail "CRT12b the severity amend is accepted"
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+assert_rc 3 "CRT12b correcting the severity alone does not allow fixed"
+assert_err_has "SUGGESTION-DEFER $OD_SUG_ID" "CRT12b the refusal is SUGGESTION-DEFER"
+
+dr_repo
+la_in "$DR_REPO" "$DR_HOME" finding --head "$DR_P" --branch feat/x --model coderabbit-outside --id "$OD_IMP_ID" --severity crit \
+    --file "$OD_IMP_FILE" --line "$OD_IMP_LINE" --text t --verdict fixed --reason "fixed in $DR_F"
+crp_prior "$DR_REPO" "$OD_RANGE_BODY"
+assert_rc 3 "CRT12c a Major finding recorded crit and fixed is a severity mismatch"
+check_eq "CRT12c only the severity amend is printed" "1" "$(crp_printed | grep -c .)"
+crp_run_printed "$DR_REPO" all || fail "CRT12c the severity amend is accepted"
+crp_prior "$DR_REPO" "$OD_RANGE_BODY"
+assert_rc 0 "CRT12c after the severity amend alone, check-ci exits 0 (the corrected severity is imp)"
+
+dr_repo
+jq -nc --arg h "${DR_P:0:7}" --arg r "fixed in $DR_F" --arg id "$OD_SUG_ID" --arg f "$OD_SUG_FILE" \
+    '{kind:"finding",ts:"2026-12-09T00:00:00Z",branch:"feat/x",head:$h,model:"coderabbit-outside",finding_id:$id,severity:"imp",file:$f,line:459,verdict:"fixed",artifact:"diff",perspective:"off",reason:$r,text:"t"}' >> "$DR_REPO/.git/cr-critic-scores.jsonl"
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+assert_rc 3 "CRT12d a legacy short-head row is read as the reader reads it and reports the mismatch"
+assert_err_has "--head ${DR_P:0:7} " "CRT12d the printed commands carry the 7-hex head"
+if crp_run_printed "$DR_REPO" all; then pass "CRT12d the printed commands are accepted"; else fail "CRT12d the printed commands are accepted"; fi
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+assert_rc 0 "CRT12d the printed recovery clears the short-head row"
+
+dr_repo
+crp_finding "$DR_REPO" imp on fixed "fixed in $DR_F"
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+assert_rc 3 "CRT12d2 a mismatched row on a non-default perspective blocks"
+assert_err_has "--perspective on" "CRT12d2 the printed commands carry the row's perspective"
+if crp_run_printed "$DR_REPO" all; then pass "CRT12d2 each amend finds the row (not 'amend found NO finding')"; else fail "CRT12d2 each amend finds the row"; fi
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+assert_rc 0 "CRT12d2 the printed recovery clears it"
+
+dr_repo
+crp_finding "$DR_REPO" sug off "" ""
+la_in "$DR_REPO" "$DR_HOME" amend --head "$DR_P" --branch feat/x --id "$OD_SUG_ID" --set severity=imp --reason "real fault" || fail "CRT12e the escalation amend is accepted"
+la_in "$DR_REPO" "$DR_HOME" amend --head "$DR_P" --branch feat/x --id "$OD_SUG_ID" --set verdict=fixed --set "reason=fixed in $DR_F" --reason r || fail "CRT12e the fixed amend is accepted"
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+assert_rc 0 "CRT12e an honest escalation (raised sug, signed amend to imp, then fixed) is a disposition"
+
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 300 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 300"; exit 1; fi
+if [ "$COUNT" -ne 331 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 331"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

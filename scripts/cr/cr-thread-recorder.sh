@@ -37,23 +37,34 @@
 # Exit: 0 done, 1 usage, 2 cannot run, 3 stopped early (budget, or a PR unreadable).
 #
 set -uo pipefail
+CR_PARITY_SINCE="2026-12-08"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/prim.sh
 . "$HERE/../lib/prim.sh" || exit 2
 # shellcheck source=scripts/lib/coderabbit-body-findings.sh
 . "$HERE/../lib/coderabbit-body-findings.sh" || exit 2
 
-CAP="${CR_RECORDER_LIST_CAP:-1000}"; PRS=""; SINCE=""; UNTIL=""; REPO="${CR_RECORDER_REPO:-}"
+CAP="${CR_RECORDER_LIST_CAP:-1000}"; PRS=""; SINCE=""; UNTIL=""; REPO="${CR_RECORDER_REPO:-}"; OPEN=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --since) [ $# -ge 2 ] || { echo "cr-thread-recorder: --since needs a date" >&2; exit 1; }; SINCE="$2"; shift 2 ;;
     --until) [ $# -ge 2 ] || { echo "cr-thread-recorder: --until needs a date" >&2; exit 1; }; UNTIL="$2"; shift 2 ;;
+    --parity-since) printf '%s\n' "$CR_PARITY_SINCE"; exit 0 ;;
+    --open) OPEN=1; shift ;;
+    --pr)
+      case "${2:-}" in ''|*[!0-9]*) echo "cr-thread-recorder: --pr needs a PR number" >&2; exit 1 ;; esac
+      PRS="$PRS $2"; shift 2 ;;
     --repo)  [ $# -ge 2 ] || { echo "cr-thread-recorder: --repo needs owner/name" >&2; exit 1; }; REPO="$2"; shift 2 ;;
     ''|*[!0-9]*) echo "cr-thread-recorder: unknown argument '$1'" >&2; exit 1 ;;
     *) PRS="$PRS $1"; shift ;;
   esac
 done
-[ -n "$PRS" ] || [ -n "$SINCE" ] || { echo "usage: cr-thread-recorder.sh <pr>... | --since <YYYY-MM-DD> [--until <YYYY-MM-DD>] [--repo owner/name]" >&2; exit 1; }
+[ -n "$PRS" ] || [ -n "$SINCE" ] || { echo "usage: cr-thread-recorder.sh <pr>... | --since <YYYY-MM-DD> [--until <YYYY-MM-DD>] [--repo owner/name] | --open --pr <n> | --parity-since" >&2; exit 1; }
+if [ "$OPEN" -eq 1 ]; then
+  # shellcheck disable=SC2086  # PRS is a space-separated list of numbers
+  set -- $PRS
+  [ -z "$SINCE$UNTIL" ] && [ "$#" -eq 1 ] || { echo "cr-thread-recorder: --open takes exactly one --pr <n> (no --since/--until)" >&2; exit 1; }
+fi
 for _t in jq node; do command -v "$_t" >/dev/null 2>&1 || { echo "cr-thread-recorder: $_t not found" >&2; exit 2; }; done
 
 GH="${GH_CMD:-gh}"
@@ -194,8 +205,9 @@ fi
 # shellcheck disable=SC2329  # called through with_lock
 _record_pr() {
   # shellcheck disable=SC2016  # JS program, not shell
-  PRFILE="$pj" OUTFILE="$ot" LEDGER="$LEDGER" BATCHFILE="$bf" node -e '
-const fs = require("fs"), crypto = require("crypto"), e = process.env;
+  PRFILE="$pj" OUTFILE="$ot" LEDGER="$LEDGER" BATCHFILE="$bf" OPEN="$OPEN" PARITY="$CR_PARITY_SINCE" LEDGER_APPEND="$HERE/ledger-append.sh" node -e '
+const fs = require("fs"), crypto = require("crypto"), cp = require("child_process"), e = process.env;
+const open = e.OPEN === "1";
 const pr = JSON.parse(fs.readFileSync(e.PRFILE, "utf8"));
 const outside = fs.existsSync(e.OUTFILE) ? fs.readFileSync(e.OUTFILE, "utf8").split("\n").filter(Boolean).map(l => {
   const [head, id, sev, file, line, ...t] = l.split("\t"); return { head, id, sev, file, line, title: t.join("\t") }; }) : [];
@@ -225,21 +237,32 @@ const titleOf = b => { const m = String(b).match(/^\*\*((?:[^*\n]|\*(?!\*))+)\*\
 const rows = []; let matched = 0, dup = 0, inline = 0, out = 0;
 for (const t of pr.threads) {
   if (!/^coderabbitai(\[bot\])?$/.test(t.author || "")) continue;
+  if (open && !(String(t.createdAt || "") >= e.PARITY)) continue;
   inline++;
   if (seenThread.has(t.id)) { dup++; continue; }
   const title = titleOf(t.body), head = t.oid || pr.headOid;
-  const h = hand.find(c => !c.used && (
+  const h = open ? null : hand.find(c => !c.used && (
     (c.r.head === head && ((c.r.file === t.path && (String(c.r.line) === String(t.line) || overlap(c.r.text, title) >= 0.5)) || overlap(c.r.text, title) >= 0.8)) ||
     (c.r.file === t.path && overlap(c.r.text, title) >= 0.6)));
   if (h) { h.used = true; matched++; continue; }
-  let verdict, reason;
-  if (!t.isResolved) { verdict = "unaddressed"; reason = "thread still open at merge"; }
-  else if (pr.lastCommit && pr.lastCommit > t.createdAt) { verdict = "fixed"; reason = "thread resolved after a later commit on the branch"; }
-  else { verdict = "disproved"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no later commit"; }
-  rows.push({ kind: "finding", ts: t.createdAt, branch: pr.branch, head, model: "coderabbit",
-    id: "cr-thread-" + crypto.createHash("sha256").update(t.id).digest("hex").slice(0, 12),
-    severity: sevOf(t.body), file: t.path, line: t.line || 0, verdict, artifact: "diff", perspective: "off",
-    reason, text: clean(title), pr: pr.number, thread_id: t.id, source: "cr-thread-recorder" });
+  let verdict, reason, reasonCode;
+  const sev = sevOf(t.body), id = "cr-thread-" + crypto.createHash("sha256").update(t.id).digest("hex").slice(0, 12);
+  if (open) { verdict = ""; reason = ""; }
+  else if (!t.isResolved) { verdict = "unaddressed"; reason = "thread still open at merge"; }
+  else if (pr.lastCommit && pr.lastCommit > t.createdAt) {
+    verdict = "fixed"; reason = "thread resolved after a later commit on the branch";
+    const sc = cp.spawnSync("bash", [e.LEDGER_APPEND, "suggestion-check", "--branch", pr.branch, "--head", head, "--id", id,
+      "--severity", sev, "--file", t.path || ""], { env: Object.assign({}, process.env, { CR_LEDGER: e.LEDGER }), encoding: "utf8" });
+    if (sc.status === 3) { verdict = ""; reason = "resolved after a later commit, Suggestion alone"; }
+    else if (sc.status !== 0) { process.stderr.write("cr-thread-recorder: suggestion-check for " + id + " exited " + sc.status + ": " + String(sc.stderr || "").trim() + "\n"); process.exit(12); }
+  }
+  else { verdict = "disproved"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no later commit"; reasonCode = "dismissed-unverified"; }
+  const row = { kind: "finding", ts: t.createdAt, branch: pr.branch, head, model: "coderabbit",
+    id, severity: sev, file: t.path, line: t.line || 0, verdict, artifact: "diff", perspective: "off",
+    text: clean(title), pr: pr.number, thread_id: t.id, source: "cr-thread-recorder" };
+  if (reason) row.reason = reason;
+  if (reasonCode) row.reason_code = reasonCode;
+  rows.push(row);
 }
 for (const o of outside) {
   out++;
@@ -251,7 +274,7 @@ for (const o of outside) {
 }
 fs.writeFileSync(e.BATCHFILE, rows.map(r => JSON.stringify(r) + "\n").join(""));
 console.log("+" + rows.length + " row(s) (" + inline + " thread(s), " + out + " outside, " + matched + " matched a hand-written row, " + dup + " already recorded)");
-' || return 1
+' || { _rc=$?; [ "$_rc" -eq 12 ] && return 12; return 1; }
   [ -s "$bf" ] || return 0
   CR_LEDGER="$LEDGER" bash "$HERE/ledger-append.sh" finding --batch-file "$bf" 2>"$bf.err" >/dev/null || {
     cat "$bf.err" >&2; return 1; }
@@ -263,15 +286,18 @@ for num in $PRS; do
   _fetch_pr "$num" "$pj"; rc=$?
   if [ "$rc" -eq 3 ]; then rc_all=3; break; fi
   if [ "$rc" -ne 0 ]; then n_fail=$((n_fail + 1)); rc_all=3; continue; fi
-  if [ "$(jq -r '.state' "$pj")" != "MERGED" ]; then
+  if [ "$OPEN" -eq 0 ] && [ "$(jq -r '.state' "$pj")" != "MERGED" ]; then
     echo "cr-thread-recorder: PR #$num is not merged — skipped"; n_skip=$((n_skip + 1)); continue
   fi
-  if ! _outside "$num" "$(jq -r '.headOid' "$pj")" "$ot"; then
+  if [ "$OPEN" -eq 0 ] && ! _outside "$num" "$(jq -r '.headOid' "$pj")" "$ot"; then
     echo "cr-thread-recorder: PR #$num: outside-diff findings may be missing (a read failed or a review body no longer parses)" >&2
     rc_all=3
   fi
   bf="$WORK/batch-$num.jsonl"
-  with_lock "$LEDGER.lock" _record_pr | sed "s/^/cr-thread-recorder: PR #$num: /" || {
+  with_lock "$LEDGER.lock" _record_pr | sed "s/^/cr-thread-recorder: PR #$num: /"
+  rec_rc=${PIPESTATUS[0]}
+  [ "$rec_rc" -ne 12 ] || { echo "cr-thread-recorder: PR #$num: the Suggestion check could not run - stopping" >&2; exit 2; }
+  [ "$rec_rc" -eq 0 ] || {
     echo "cr-thread-recorder: PR #$num: could not read or append the ledger — re-run to retry" >&2
     n_fail=$((n_fail + 1)); rc_all=3; continue; }
   n_pr=$((n_pr + 1))
