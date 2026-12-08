@@ -38,6 +38,7 @@ ROOT="$(cd "$HERE/../.." && pwd -P)"
 LINT="${LAUNCH_PREFLIGHT_LINT:-$ROOT/scripts/handover/chief-kit/brief-lint.sh}"
 ROUTE="${LAUNCH_PREFLIGHT_ROUTE:-$ROOT/scripts/lanes/route.mjs}"
 BANK_VALUE="${LAUNCH_PREFLIGHT_BANK_VALUE:-$ROOT/scripts/lanes/codex-bank-value.mjs}"
+USAGE_PREFLIGHT="${LAUNCH_PREFLIGHT_USAGE_PREFLIGHT:-$ROOT/scripts/lib/usage-preflight.sh}"
 GH="${LAUNCH_PREFLIGHT_GH:-gh}"
 REMAINDER="${LAUNCH_PREFLIGHT_REMAINDER:-$ROOT/scripts/lib/pr_remainder.py}"
 # shellcheck source=../lib/prim.sh
@@ -181,17 +182,36 @@ check_route() {
 }
 
 bank_route() {
-    local brief="$1" kind="$2" out rc=0
+    local brief="$1" kind="$2" spent="${3:-codex-t3}" out rc=0
     [ -n "$kind" ] || return 1
     out="$(HIMMEL_ROUTE_LEDGER=/dev/null node "$ROUTE" verify --brief "$brief" --kind "$kind" --role t3 2>/dev/null)" || rc=$?
     [ "$rc" -eq 0 ] || return 1
-    printf '%s' "$out" | jq -er 'select(.ok == true and (.route.refusal // null) == null and ((.route.lane // "") | . != "" and . != "codex-t3") and (.route.bank // "") != "spent" and (.route.model // "") != "") | "lane=\(.route.lane) model=\(.route.model)"' 2>/dev/null
+    printf '%s' "$out" | jq -er --arg spent "$spent" 'select(.ok == true and (.route.refusal // null) == null and ((.route.lane // "") | . != "" and . != $spent) and (.route.bank // "") != "spent" and (.route.model // "") != "") | "lane=\(.route.lane) model=\(.route.model)"' 2>/dev/null
+}
+
+check_antigravity_bank() {
+    local brief="$1" lane="$2" model="$3" kind="$4" ticket verdict target
+    [ -n "$model" ] || return 0
+    ticket="$(sed -n 's/^# \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p' "$brief" | sed -n 1p)"
+    verdict="$(CADENCE_USAGE_WORKER="${ticket:-launch-preflight}" CADENCE_USAGE_LANE="$lane" CADENCE_USAGE_MODEL="$model" bash "$USAGE_PREFLIGHT" 2>/dev/null | tail -n 1)" || verdict=""
+    case "$verdict" in
+        PROCEED) return 0 ;;
+        SKIPPED-BANK)
+            if target="$(bank_route "$brief" "$kind" "$lane")"; then
+                refuse B "BANK reroute $target quota pool of $lane model=$model spent"
+            else
+                refuse B "BANK defer lane=$lane model=$model quota pool spent or unreadable"
+            fi
+            ;;
+        *) echo "PREFLIGHT WARN BANK unknown reason=\"antigravity quota verdict ${verdict:-empty}\"" >&2 ;;
+    esac
 }
 
 check_bank() {
-    local brief="$1" instance="$2" kind="$3" value threshold used until reason target lane over
+    local brief="$1" instance="$2" kind="$3" model="${4:-}" value threshold used until reason target lane over
     [ -n "$instance" ] || return 0
     lane="$(node "$BANK_VALUE" --lane-of "$instance" 2>/dev/null)" || { echo "PREFLIGHT WARN BANK unknown reason=\"codex bank reader failed\"" >&2; return 0; }
+    case "$lane" in antigravity-t3*) check_antigravity_bank "$brief" "$lane" "$model" "$kind"; return 0 ;; esac
     [ "$lane" = codex-t3 ] || return 0
     value="$(node "$BANK_VALUE" 2>/dev/null)" || value=""
     if [ "$(printf '%s' "$value" | jq -r '.state // empty' 2>/dev/null)" != measured ]; then
@@ -252,7 +272,7 @@ check_lint "$brief" "$profile"
 check_prereqs "$brief" "$repo"
 check_route "$brief" "$model" "$effort" "$instance" "$kind"
 [ -n "$kind" ] || kind="$(sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' "$brief" | sed -n 1p)"
-check_bank "$brief" "$instance" "$kind"
+check_bank "$brief" "$instance" "$kind" "$model"
 
 [ -z "$FAILS" ] || exit 1
 echo "PREFLIGHT OK"
