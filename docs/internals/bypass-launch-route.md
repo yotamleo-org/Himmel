@@ -169,13 +169,16 @@ the same two names the gate tests. `hard` means `taint/<session>` exists.
 `provisional` means only `taint/<session>.pending.*` marks exist. A request whose
 `class=` disagrees is refused with `class mismatch: the session holds <class>`,
 and a session the gate would not restrict is refused with `nothing to clear`.
-Neither reaches the phone. `--check --request` checks the fields only and never
-reads the taint state.
+Neither produces an ask or a go code. The operator gets only a `bypass-result`
+refusal notice. `--check --request` checks the fields only and never reads the
+taint state.
 
 **The ask** names the full session id, the class, how many taint files exist and
 how old the oldest is, what each file records (`verified read`, `Antigravity
-assumed taint (<tool>)`, `Antigravity step <n>`, or the hook's own reason such as
-`rc=1`, `runner-missing` or `no record`), how many signed envelopes the session
+assumed taint (<tool>)`, `Antigravity step <n>`, or `no record` for a pending mark the hook left empty,
+which is every pending mark the shipped hooks write; the reasons `rc=<n>`,
+`runner-missing`, `taint-write-failed` and `uninspectable` appear only once the
+hooks' change ships), how many signed envelopes the session
 recorded, the chief's reason and the chief's recommendation. The reason is the
 only request text it shows, so a "false positive" story cannot hide a `verified
 read`.
@@ -214,7 +217,13 @@ unexpected`, or a `.failed` before anything is removed, and every file stays.
 
 **A check in flight at the clear.** A mark or resume check that started before
 the snapshot can still finish after it and mark the session again. The result
-card says so. If the session is still restricted, file a new request.
+card says so. If the session is still restricted, file a new request. The daemon
+does not coordinate with the hooks: a live provisional mark looks like an
+abandoned one, so a go can remove a restriction a hook is still verifying, and a
+hook that finishes against an already-snapshotted hard mark writes the same
+pathname the daemon then removes. The go-time digest catches only changes it
+sees at the re-snapshot. Treat a go as an operator decision that the session is
+safe, taken with that window open.
 
 The terminal command `scripts/peer-bridge/untaint.sh` stays as it is. Its clears
 are not durable: a resume can taint the session again, and the operator follows

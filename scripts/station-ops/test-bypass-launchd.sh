@@ -1841,9 +1841,9 @@ ut_body() {
 ut_start() { start HOME="$D/home" "$@"; }
 ut_ask_for() {
     local want _
-    want=$(( $(n_lines bypass-ask "$D/kinds") + 1 ))
+    want=$(( $(n_lines ' → clear ' "$D/sent") + 1 ))
     ut_body "$@" > "$Q/ut.req"
-    for _ in $(seq 100); do [ "$(n_lines bypass-ask "$D/kinds")" -ge "$want" ] && break; sleep 0.1; done
+    for _ in $(seq 100); do [ "$(n_lines ' → clear ' "$D/sent")" -ge "$want" ] && break; sleep 0.1; done
     CODE=$(sed -n 's/^go \([A-Z2-9]\{6\}\) → clear .*$/\1/p' "$D/ask" 2>/dev/null)
 }
 ut_answer() { reply "$OPERATOR" "$OPERATOR" "$1 $CODE"; wait_path "$Q/ut.req.$2"; [ -z "${3:-}" ] || wait_for "$D/sent" "$3"; }
