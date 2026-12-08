@@ -918,7 +918,13 @@ export function launchUrl(base: string, token: string, o: { landing: "fleet" | "
 export function rebuildAguiIfStale(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB): void {
   if (existsSync(join(dist, "index.html")) && !aguiStale(dist, web)) return;
   log("himmelctl: ui: rebuilding the AG-UI page");
-  buildAgui(web);
+  try {
+    buildAgui(web);
+  } catch {
+    log("himmelctl: ui: the AG-UI build failed; reinstalling its packages once and retrying");
+    execFileSync("bun", ["install", "--force"], { cwd: web, stdio: ["ignore", 2, 2] });
+    execFileSync("bun", ["run", "build"], { cwd: web, stdio: ["ignore", 2, 2] });
+  }
 }
 
 function buildAgui(web: string): void {
