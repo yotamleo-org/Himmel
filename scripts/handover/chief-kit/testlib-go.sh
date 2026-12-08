@@ -1,0 +1,131 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2015,SC2034  # A && B || C is intentional in check()/contains(); the vars are read by the sourcing suites
+# git-env-ok: test fixture; its git calls run on suite-owned temp repos and `git -C` on the checkout
+# scripts/handover/chief-kit/testlib-go.sh - shared fixture for test-go.sh, test-go-gates.sh and test-go-deliver.sh: temp tree, gh stubs, ready-pass fixture, check/contains/verdict/vsign, $SHA.
+# Sourced, never run; the suite sets KP and set -uo pipefail first. bash 3.2-safe.
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT="$HERE/go.sh"
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT CHIEF_SESSION_NAME HIMMEL_CHIEF_INBOX CHIEF_NAME 2>/dev/null || true
+
+# prim-ok: sourced test fixture; the sourcing suite owns tmp and its EXIT trap
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/go-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+trap 'rm -rf "$tmp"' EXIT
+tmp="$(cd "$tmp" && pwd)"
+ROOT14="$tmp/root14"; ROOT15="$tmp/root15"; ROOT16="$tmp/root16"; ROOT18="$tmp/root18"
+NOWHERE32="$tmp/nowhere32"; DECOY32="$tmp/decoy32"; ROOT32="$tmp/root32"; D33="$tmp/d33"
+export HOME="$tmp/home"; mkdir -p "$HOME"
+export HIMMELCTL_CACHE_DIR="$tmp/launch-cache"
+
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+    "repo view")
+        json=""
+        while [ $# -gt 0 ]; do
+            case "$1" in --json) json="$2" ;; esac
+            shift
+        done
+        case "$json" in
+            nameWithOwner)
+                [ "${STUB_GH_RL:-0}" = "1" ] && { echo "GraphQL: API rate limit already exceeded for user ID 1." >&2; exit 1; }
+                [ "${STUB_GH_REPO_VIEW_FAIL:-0}" = "1" ] && exit 1
+                printf '%s' "${STUB_NWO:-o/r}" ;;
+            *) exit 90 ;;
+        esac ;;
+    *) exit 91 ;;
+esac
+STUB
+chmod +x "$tmp/bin/gh"
+export PATH="$tmp/bin:$PATH"
+export STUB_NWO="o/r"
+
+# shellcheck source=scripts/handover/chief-kit/testlib-ready-pass.sh
+# shellcheck disable=SC1091
+. "$HERE/testlib-ready-pass.sh"
+ready_pass_bin "$tmp/ready-bin"
+export PATH="$tmp/ready-bin:$PATH"
+READY_REPO="$tmp/ready-repo"
+git init -q "$READY_REPO"
+export HIMMEL_REPO="$READY_REPO"
+cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
+
+fails=0
+grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
+check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
+contains() { grepq "$2" -F -e "$3" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); }; }
+
+verdict() {
+  local vf="$1/$VSCOPE/verdicts/$2/${4:-$KP-1-judge-$2}.md" vmac extra="${VEXTRA:-}" dh=""
+  case "$extra" in 'delta: no-op'$'\n'*) dh=$extra; extra="" ;; esac
+  mkdir -p "$1/$VSCOPE/verdicts/$2"
+  printf '# VERDICT %s - judge\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n%s\nreason\n\n## Evidence checked\n\ne\n%s' \
+    "$2" "${VWRITTEN:+written-at: $VWRITTEN$'\n\n'}" "$3" "${VPR:-83}" "$dh" "$extra" > "$vf"
+  [ "${VSIGN:-1}" = 1 ] || return 0
+  vsign "$2" "$vf"
+}
+vsign() {
+  local vmac
+  mkdir -p "$HOME/.config/himmel"
+  [ -s "$HOME/.config/himmel/go-hmac.key" ] || printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
+  vmac="$(cat "$2" | bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" "$1" "$(basename "$2" .md)")" || { echo "FAIL: cannot sign $2" >&2; return 1; }
+  printf 'mac: %s\n' "$vmac" >> "$2"
+}
+
+export USER_SLUG=u
+VBUCKET="$(basename "$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
+VSCOPE="u/$VBUCKET"
+
+SHA=$(ready_pass_repo "$READY_REPO") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
+export READY_STUB_HEAD="$SHA"
+ready_pass_ledger "$READY_REPO" "$SHA"
+ROOT="$tmp/root"; mkdir -p "$ROOT"
+GO="$ROOT/.locks/go/77.$SHA"
+
+mkdir -p "$tmp/i6-date"
+cat > "$tmp/i6-date/date" <<'STUB'
+#!/usr/bin/env bash
+if [ "$*" = '-u +%F' ]; then printf '%s\n' "$I6_DATE"; else exec "$I6_REAL_DATE" "$@"; fi
+STUB
+chmod +x "$tmp/i6-date/date"
+I6_REAL_DATE=$(command -v date)
+_as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
+ROOT23="$tmp/root23"; mkdir -p "$ROOT23"
+A23_BIN="$tmp/a23-bin"; mkdir -p "$A23_BIN"
+A23_ORIGIN=$(git -C "$HERE" remote get-url origin | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##')
+export A23_ORIGIN A23_ADOPTED="$tmp/a23-adopted.json" A23_ADAPTERS="$tmp/a23-adapters.json" A23_ADAPTERS_OTHER="$tmp/a23-adapters-other.json" A23_HEAD="$SHA"
+cat > "$A23_BIN/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+    "repo view")
+        case "$*" in
+            *defaultBranchRef*) printf 'main' ;;
+            *) printf '%s' "${STUB_NWO:-o/r}" ;;
+        esac ;;
+    "api repos/"*)
+        case "$2" in
+            "repos/$A23_ORIGIN/contents/scripts/guardrails/himmel-adopted.json?ref=main") cat "$A23_ADOPTED" 2>/dev/null || exit 1 ;;
+            "repos/$A23_ORIGIN/contents/scripts/guardrails/himmel-adapters.json?ref=main") cat "$A23_ADAPTERS" 2>/dev/null || exit 1 ;;
+            "repos/$A23_ORIGIN/contents/scripts/guardrails/himmel-adapters.json"*) cat "$A23_ADAPTERS_OTHER" 2>/dev/null || exit 1 ;;
+            *) exit 1 ;;
+        esac ;;
+    "pr view")
+        printf '{"state":"OPEN","headRefOid":"%s","mergeable":"MERGEABLE","baseRefName":"%s","mergeStateStatus":"CLEAN","statusCheckRollup":[{"name":"ci","status":"COMPLETED","conclusion":"SUCCESS"}]}\n' "$A23_HEAD" "${A23_BASE:-main}" ;;
+    "api graphql")
+        printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}\n' ;;
+    *) exit 91 ;;
+esac
+STUB
+chmod +x "$A23_BIN/gh"
+a23() { PATH="$A23_BIN:$PATH" HANDOVER_DIR="$ROOT23" bash "$SCRIPT" "$@"; }
+averdict() {
+  local vf="$ROOT23/$1/verdicts/$2/judge.md" vmac
+  mkdir -p "$ROOT23/$1/verdicts/$2"
+  # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+  printf '# VERDICT %s - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\n%smodel: claude-opus-5-5\neffort: high\n\nreason\n' "$2" "$SHA" "${3:+$3
+}" > "$vf"
+  vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" judge' _ "$HERE/../../lib/go-gate.sh" "$1" "$2" < "$vf")" || { echo "FAIL - cannot sign $vf"; fails=$((fails+1)); return 1; }
+  printf 'mac: %s\n' "$vmac" >> "$vf"
+}
+printf '[{"nwo":"acme/widget","merge_allowed":true},{"nwo":"acme/off","merge_allowed":false}]\n' > "$A23_ADOPTED"
