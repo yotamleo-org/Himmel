@@ -1493,6 +1493,13 @@ $_cos_text"
     body_outside_note=" (outside-diff dispositioned=$n_ok (crit=$c imp=$i sug=$s))"
 }
 
+_cr_shq() {
+    case "$1" in
+        *[!A-Za-z0-9._/@:+-]*) printf "'%s'" "${1//\'/\'\\\'\'}" ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
 _cr_od_severity_blocks() {
     local gate_head="$1" id="$2" body_sev="$3" file="$4" line="$5" git_dir ledger out rc
     local kind rsev rhead rart rper rbr rverdict br cmd1 cmd2
@@ -1563,7 +1570,7 @@ process.stdout.write(best ? [best.kind, best.effSev, best.head, best.art, best.p
     case "$kind" in mismatch | defer) ;; *) return 1 ;; esac
     br="$rbr"
     [ -n "$br" ] || br=$(pr_view --json headRefName --jq .headRefName 2>/dev/null) || br=""
-    [ -n "$br" ] || br="<pr-branch>"
+    if [ -n "$br" ]; then br=$(_cr_shq "$br"); else br="<pr-branch>"; fi
     cmd1="bash scripts/cr/ledger-append.sh amend --head $rhead --branch $br --id $id --artifact $rart --perspective $rper --set severity=$body_sev --reason \"misrecorded: CodeRabbit's body says $body_sev\""
     cmd2="bash scripts/cr/ledger-append.sh amend --head $rhead --branch $br --id $id --artifact $rart --perspective $rper --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=polish --set reason_code=polish --set class=unattributed --set 'reason=<why>' --reason \"Suggestion: deferred, not fixed\""
     if [ "$kind" = defer ]; then
@@ -1688,7 +1695,7 @@ process.stdout.write(out.join("\n"));
                     continue
                 fi
                 [ -n "$br" ] || br=$(pr_view --json headRefName --jq .headRefName 2>/dev/null) || br=""
-                [ -n "$br" ] || br="<pr-branch>"
+                if [ -n "$br" ]; then br=$(_cr_shq "$br"); else br="<pr-branch>"; fi
                 echo "check-ci: ${ctx}undispositioned CodeRabbit thread $tid on PR #$num - a resolved thread counts only once a signed amend on its ledger row sets the verdict. Record it, then re-run:" >&2
                 if [ "$sev_t" != sug ]; then
                     echo "  bash scripts/cr/ledger-append.sh amend --head $head --branch $br --id $fid --artifact $art --perspective $per --set verdict=fixed --reason \"<why>\"" >&2
