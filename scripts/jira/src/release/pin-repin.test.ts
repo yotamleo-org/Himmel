@@ -348,6 +348,15 @@ describe('recorded renumbers (read-only, no file renames)', () => {
     expect(r.lines.some((l) => l.startsWith('PIN RENUMBER 7 conflicting targets'))).toBe(true);
   });
 
+  it('fails closed when the two ledgers give one file two different destination numbers', () => {
+    writeFileSync(target(), 'x');
+    writeFileSync(join(decisionsDir(), 'renumbered.jsonl'), `${JSON.stringify({ from: 7, file: 'verbatim-decision-7-go.txt', sha256: sha(ORIGINAL), to: 70, date: '2026-11-28' })}\n`);
+    rulings({ ...moved, id: 71 });
+    const r = pinCheck(ctx);
+    expect(r.ok).toBe(false);
+    expect(r.lines.some((l) => l.startsWith('PIN RENUMBER 7 conflicting targets'))).toBe(true);
+  });
+
   it('fails the number check when a renumbered.jsonl record names a target that is not on disk', () => {
     writeFileSync(join(decisionsDir(), 'renumbered.jsonl'), `${JSON.stringify({ from: 7, file: 'verbatim-decision-7-go.txt', sha256: sha(ORIGINAL), to: 70, date: '2026-11-28' })}\n`);
     const r = pinCheck(ctx);

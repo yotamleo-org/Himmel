@@ -52,7 +52,7 @@ function loadRenumbers(ctx: Ctx): { list: Renumber[]; conflicts: Array<{ from: n
   const wild = (r: Renumber) => r.path.endsWith('-*');
   const list = all.filter((r) => !(wild(r) && all.some((o) => o !== r && o.from === r.from && o.to === r.to && !wild(o))));
   const conflicts = [...new Set(list.map((r) => r.from))]
-    .filter((from) => new Set(list.filter((r) => r.from === from).map((r) => r.path)).size > 1)
+    .filter((from) => [(r: Renumber) => r.path, (r: Renumber) => String(r.to)].some((key) => new Set(list.filter((r) => r.from === from).map(key)).size > 1))
     .map((from) => ({ from, line: `PIN RENUMBER ${from} conflicting targets: ${[...new Set(list.filter((r) => r.from === from).map((r) => r.path))].join(', ')}` }));
   return { list, conflicts };
 }
