@@ -1690,13 +1690,43 @@ its subagent children too.
   Run it by hand or from a chief duty; the retired `keepalive.sh` ran it with `--wake`
   every 15 polls (about 5 minutes) while it was armed.
 
-### Checkpoint a T3 worker over its context limit
+### A T3 worker's context wake: compact in place, or hand over
 
-For an Antigravity worker, prepare the artifact on Linux with Python's
-`os.memfd_create` and `/proc/self/fd` available. Check the host before asking
-the worker to pause.
+Compaction in place is the default (decision 1804) where an enforceable path
+exists: today the Codex harness on the OR-A instance. For other drivers, hand
+over until the follow-up "T3 conditional send and instructed compaction"
+lands; never send `/compact` by hand.
 
-On `WAKE t3-ctx <ticket> <threadId> ...`, ask the worker to commit its
+Two wakes reach you. The legacy `WAKE t3-ctx <ticket> <threadId> pth=<id> ...`
+line (and the relayed `T3-CTX` row) says a worker is over its context limit.
+The advisor line `WAKE t3-ctx <ticket|-> <threadId> pth=<id> k=<n> action=...`
+(`scripts/t3/compact-thread.sh`, run by the waiter every tick after the legacy
+step) only wakes; it never posts. Each advisor line wakes once per generation,
+and both wakes may repeat each other. Handle them in this order:
+
+1. `action=handover reason=third-compaction`: hand over, over or under the
+   limit, on the OR-A instance too. Use the hand-over steps below.
+2. `action=unmeasured`: the worker has run but no context is recorded. For Grok
+   Build, relaunch from the worker doc. For another driver, read the thread and
+   hand over if it is long.
+3. After OR-A is applied, a legacy `WAKE t3-ctx` line without `action=` whose
+   `role=` is `codex_worker`, or a relayed `T3-CTX` row whose fifth field is
+   `codex_worker`: take the thread id and pth from the line (fourth token and
+   `pth=`) or the row (second and third tab fields), then run
+
+       bash scripts/t3/compact-thread.sh --doc <this chief's doc> [--manifest <the fleet file this chief's waiter reads>] --disposition --thread <id> --pth <pth> --instance <the ruled OR-A instance>
+
+   Take no action only when the output is exactly one line
+   `DISPOSITION <id> no-action` and the exit code is 0; the harness compacts at
+   its next call. Anything else means hand over: `handover`, any other output,
+   a non-zero exit including 10 (the switch is on) and a timeout. A thread on
+   plain `codex` under option 1 gets `reason=instance` and is handed over as
+   today.
+4. A legacy line or relayed row for any other thread: hand over.
+
+To hand over, first check the host. For an Antigravity worker, prepare the
+artifact on Linux with Python's `os.memfd_create` and `/proc/self/fd`
+available. Then ask the worker to commit its
 work, leave the worktree clean, and write `CHECKPOINT <40-hex-HEAD> pushed`
 or `CHECKPOINT <40-hex-HEAD> clean` on its own line in the worker handover
 doc. Send the request with `scripts/t3/t3-send.sh` or
@@ -1714,8 +1744,8 @@ Add `--upto <row> --chiefs <csv>` when preparing a pack.
 Use the artifact path printed on the `RESUME` line after verification.
 The script exits 12 if it cannot confirm the recorded Git worktree root, a clean
 tree, a checkpoint for the current HEAD, and a stable worker generation.
-The shared `<handover-root>/.context-defaults-off` switch mutes
-the wake and makes the script exit 10.
+The shared `<handover-root>/.context-defaults-off` switch mutes both wakes,
+makes `compact-thread.sh` exit 10 and makes `prepare-t3-resume.sh` exit 10.
 
 ### A worker in a T3 thread reaches the chief: no relay thread
 

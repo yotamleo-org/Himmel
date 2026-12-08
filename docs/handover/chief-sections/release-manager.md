@@ -270,7 +270,7 @@ release is declared (`jira release state <R>` prints a status other than
   run. The apply files at most 20 requests and 20 folds per run, each only after a
   live Jira read agrees with the mirror, so a long fold lane takes many runs. It
   writes `repair-held.json`, and on a clean finish the `repair-reviewed` marker,
-  which turns the tick's own runs on. Run it from your console: a worker you
+  which turns the tick's own runs on. Run it from the chief session: a worker you
   spawned is refused. With the marker the tick launches the apply itself, detached, only when
   the run signature (leak set plus the operator, requests, journal and mirror
   heads) changed, or when the last launch left no end record; it never writes a Fix Version. What you do: put the held batch

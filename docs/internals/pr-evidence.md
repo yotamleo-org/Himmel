@@ -56,7 +56,7 @@ The toolchain is `secret-scan.mjs`, `gate.sh`, `record.sh`, `render.mjs`, `compo
 
 ## Leak layers
 
-No API key, token, credential or private identity may reach the evidence host, a PR comment or a console. Seven layers enforce this, and each fails closed:
+No API key, token, credential or private identity may reach the evidence host, a PR comment or a terminal. Seven layers enforce this, and each fails closed:
 
 | Layer | Stops |
 |---|---|
