@@ -10,6 +10,7 @@ import { LOGIN_EXISTS, readLogin, writeLogin } from "./login";
 import { runChild } from "./lock";
 import * as store from "../himmelctl/lib/secret-store.js";
 import { readConfLayers } from "./conf-layers";
+import { telegramGroups } from "./telegram-groups";
 import { projectModeForge } from "../lib/project-mode.mjs";
 import manifest from "../himmelctl/lib/secrets-manifest.json";
 
@@ -107,6 +108,7 @@ export async function setupState(o: SetupOpts & AccountOpts) {
     testProject: readConfLayers({ HOME: o.home }).JIRA_TEST_PROJECT?.trim() || null,
     choices: choices(o),
     coderabbit: await coderabbit(o),
+    telegram: telegramGroups({ env: o.env, home: o.home }),
   };
 }
 
