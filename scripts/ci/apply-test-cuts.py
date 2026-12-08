@@ -1313,6 +1313,10 @@ def main(argv):
         return 1
     manifest = None
     if a.regret_manifest:
+        dest = os.path.realpath(a.regret_manifest)
+        if not os.access(os.path.dirname(dest), os.W_OK | os.X_OK) or (os.path.exists(dest) and not os.access(dest, os.W_OK)):
+            print(f"apply-test-cuts: cannot write the regret manifest {a.regret_manifest}: no writable directory or file; nothing was applied", file=sys.stderr)
+            return 2
         try:
             manifest = regret_manifest(root, by_suite, a.batch, a.cut_commit, a.cut_date)
         except (OSError, ImportError, AttributeError) as e:

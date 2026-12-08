@@ -585,5 +585,8 @@ tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --apply --re
 chmod 644 "$fx/scripts/foo/test-rows.sh"
 if [ "$RC" -eq 1 ] && grep -qF 'not writable' <<<"$OUT" && [ ! -e "$TMP/m3.tsv" ]; then pass "an apply that fails leaves no manifest for cuts that never happened"; else fail "failed apply rc=$RC: $OUT"; fi
 
+tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --apply --regret-manifest "$TMP/no-such-dir/m4.tsv" --batch B1
+if [ "$RC" -eq 2 ] && grep -qF 'nothing was applied' <<<"$OUT" && clean "$fx"; then pass "an unwritable manifest destination stops the run before any cut is applied"; else fail "unwritable manifest rc=$RC: $OUT"; fi
+
 echo "== $failures failure(s)"
 [ "$failures" -eq 0 ]
