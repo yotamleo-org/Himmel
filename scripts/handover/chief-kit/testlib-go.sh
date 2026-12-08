@@ -8,17 +8,17 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/go.sh"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT CHIEF_SESSION_NAME HIMMEL_CHIEF_INBOX CHIEF_NAME 2>/dev/null || true
 
-# prim-ok: sourced test fixture; the sourcing suite owns tmp and its EXIT trap
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/go-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
-trap 'rm -rf "$tmp"' EXIT
-tmp="$(cd "$tmp" && pwd)"
-ROOT14="$tmp/root14"; ROOT15="$tmp/root15"; ROOT16="$tmp/root16"; ROOT18="$tmp/root18"
-NOWHERE32="$tmp/nowhere32"; DECOY32="$tmp/decoy32"; ROOT32="$tmp/root32"; D33="$tmp/d33"
-export HOME="$tmp/home"; mkdir -p "$HOME"
-export HIMMELCTL_CACHE_DIR="$tmp/launch-cache"
+# prim-ok: sourced test fixture; the sourcing suite owns GO_TMP and its EXIT trap
+GO_TMP="$(mktemp -d "${TMPDIR:-/tmp}/go-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+trap 'rm -rf "$GO_TMP"' EXIT
+GO_TMP="$(cd "$GO_TMP" && pwd)"
+ROOT14="$GO_TMP/root14"; ROOT15="$GO_TMP/root15"; ROOT16="$GO_TMP/root16"; ROOT18="$GO_TMP/root18"
+NOWHERE32="$GO_TMP/nowhere32"; DECOY32="$GO_TMP/decoy32"; ROOT32="$GO_TMP/root32"; D33="$GO_TMP/d33"
+export HOME="$GO_TMP/home"; mkdir -p "$HOME"
+export HIMMELCTL_CACHE_DIR="$GO_TMP/launch-cache"
 
-mkdir -p "$tmp/bin"
-cat > "$tmp/bin/gh" <<'STUB'
+mkdir -p "$GO_TMP/bin"
+cat > "$GO_TMP/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
     "repo view")
@@ -37,16 +37,16 @@ case "$1 $2" in
     *) exit 91 ;;
 esac
 STUB
-chmod +x "$tmp/bin/gh"
-export PATH="$tmp/bin:$PATH"
+chmod +x "$GO_TMP/bin/gh"
+export PATH="$GO_TMP/bin:$PATH"
 export STUB_NWO="o/r"
 
 # shellcheck source=scripts/handover/chief-kit/testlib-ready-pass.sh
 # shellcheck disable=SC1091
 . "$HERE/testlib-ready-pass.sh"
-ready_pass_bin "$tmp/ready-bin"
-export PATH="$tmp/ready-bin:$PATH"
-READY_REPO="$tmp/ready-repo"
+ready_pass_bin "$GO_TMP/ready-bin"
+export PATH="$GO_TMP/ready-bin:$PATH"
+READY_REPO="$GO_TMP/ready-repo"
 git init -q "$READY_REPO"
 export HIMMEL_REPO="$READY_REPO"
 cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
@@ -69,7 +69,7 @@ vsign() {
   local vmac
   mkdir -p "$HOME/.config/himmel"
   [ -s "$HOME/.config/himmel/go-hmac.key" ] || printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
-  case "$2" in "$tmp"/*) ;; *) echo "FAIL: outside temp root: $2" >&2; return 1 ;; esac
+  case "$2" in "$GO_TMP"/*) ;; *) echo "FAIL: outside temp root: $2" >&2; return 1 ;; esac
   vmac="$(cat "$2" | bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" "$1" "$(basename "$2" .md)")" || { echo "FAIL: cannot sign $2" >&2; return 1; }
   printf 'mac: %s\n' "$vmac" >> "$2"
 }
@@ -81,21 +81,21 @@ VSCOPE="u/$VBUCKET"
 SHA=$(ready_pass_repo "$READY_REPO") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 export READY_STUB_HEAD="$SHA"
 ready_pass_ledger "$READY_REPO" "$SHA"
-ROOT="$tmp/root"; mkdir -p "$ROOT"
+ROOT="$GO_TMP/root"; mkdir -p "$ROOT"
 GO="$ROOT/.locks/go/77.$SHA"
 
-mkdir -p "$tmp/i6-date"
-cat > "$tmp/i6-date/date" <<'STUB'
+mkdir -p "$GO_TMP/i6-date"
+cat > "$GO_TMP/i6-date/date" <<'STUB'
 #!/usr/bin/env bash
 if [ "$*" = '-u +%F' ]; then printf '%s\n' "$I6_DATE"; else exec "$I6_REAL_DATE" "$@"; fi
 STUB
-chmod +x "$tmp/i6-date/date"
+chmod +x "$GO_TMP/i6-date/date"
 I6_REAL_DATE=$(command -v date)
 _as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
-ROOT23="$tmp/root23"; mkdir -p "$ROOT23"
-A23_BIN="$tmp/a23-bin"; mkdir -p "$A23_BIN"
+ROOT23="$GO_TMP/root23"; mkdir -p "$ROOT23"
+A23_BIN="$GO_TMP/a23-bin"; mkdir -p "$A23_BIN"
 A23_ORIGIN=$(git -C "$HERE" remote get-url origin | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##')
-export A23_ORIGIN A23_ADOPTED="$tmp/a23-adopted.json" A23_ADAPTERS="$tmp/a23-adapters.json" A23_ADAPTERS_OTHER="$tmp/a23-adapters-other.json" A23_HEAD="$SHA"
+export A23_ORIGIN A23_ADOPTED="$GO_TMP/a23-adopted.json" A23_ADAPTERS="$GO_TMP/a23-adapters.json" A23_ADAPTERS_OTHER="$GO_TMP/a23-adapters-other.json" A23_HEAD="$SHA"
 cat > "$A23_BIN/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in

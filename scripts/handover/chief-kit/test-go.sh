@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2034,SC2153,SC2154  # A && B || C is intentional in check()/contains(); tmp, fails, check, ROOT* ... come from testlib-go.sh
+# shellcheck disable=SC2015,SC2034,SC2153,SC2154  # A && B || C is intentional in check()/contains(); GO_TMP, fails, check, ROOT* ... come from testlib-go.sh
 # scripts/handover/chief-kit/test-go.sh - suite for go.sh, the
 # chief's GO-evidence writer that merge-on-green.sh's chief-GO gate reads.
 # test-merge-on-green.sh drives the reader end to end with GO files written by
@@ -47,8 +47,8 @@ grepq "$body" -Ex 'mac=[0-9a-f]{64}' \
 grepq "$body" -Ex 'at=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' \
   && echo "ok - write: at= is ISO-8601 UTC" || { echo "FAIL - write: at= not ISO-8601 UTC: [$body]"; fails=$((fails+1)); }
 
-I6_ROOT="$tmp/i6-root"; mkdir -p "$I6_ROOT" "$HOME/.claude/projects/i6"
-export HIMMEL_ROUTE_LEDGER="$tmp/i6-route-ledger.jsonl"
+I6_ROOT="$GO_TMP/i6-root"; mkdir -p "$I6_ROOT" "$HOME/.claude/projects/i6"
+export HIMMEL_ROUTE_LEDGER="$GO_TMP/i6-route-ledger.jsonl"
 I6_SID=11111111-1111-4111-8111-111111111111
 I6_ROUTE=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$SHA" --no-lanes --record | jq -er .route_id) || exit 1
 bash "$HERE/../launch-record.sh" i6 native native judge "$I6_SID" opus "$I6_ROUTE" high || exit 1
@@ -76,19 +76,19 @@ rc=0; out=$(i6_go 2>&1) || rc=$?
 check "I6: a second run under the same route also has to pass" "$rc" 5
 contains "I6: the additional run refused because its effective model is Sonnet" "$out" "effective model sonnet is below"
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/i6-other.log"
-cp "$I6_FILE" "$tmp/i6-routed-verdict"
+cp "$I6_FILE" "$GO_TMP/i6-routed-verdict"
 VPR=77 verdict "$I6_ROOT" i6 "**GO** for head \`$SHA\`." judge
-rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-14 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
+rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-14 PATH="$GO_TMP/i6-date:$PATH" i6_go 2>&1) || rc=$?
 check "I6 unrouted: an unrouted GO verifies" "$rc" 0
-rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
+rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$GO_TMP/i6-date:$PATH" i6_go 2>&1) || rc=$?
 check "I6 unrouted: an unrouted GO still verifies on and after 2026-12-15 (no dated cutover)" "$rc" 0
 I6_NOOP="${I6_FILE%/*}/no-op.md"
 awk '/^mac: / { next } { print } /^pr: 77$/ { print "delta: no-op\ndelta-judged: " head }' head="$SHA" "$I6_FILE" > "$I6_NOOP"
 vsign i6 "$I6_NOOP" || exit 1
-rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
+rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$GO_TMP/i6-date:$PATH" i6_go 2>&1) || rc=$?
 check "I6 unrouted: a no-op beside an unrouted real GO verifies" "$rc" 0
 rm "$I6_NOOP" || exit 1
-sed '$d' "$tmp/i6-routed-verdict" > "${I6_FILE%/*}/z-routed.md"
+sed '$d' "$GO_TMP/i6-routed-verdict" > "${I6_FILE%/*}/z-routed.md"
 vsign i6 "${I6_FILE%/*}/z-routed.md" || exit 1
 rc=0; out=$(i6_go 2>&1) || rc=$?
 check "I6 unrouted: a routed GO beside an unrouted GO verifies" "$rc" 0
@@ -103,7 +103,7 @@ check "a model ranked on a different lane cannot attest a native judge session" 
 contains "refusal names the evidence mismatch" "$out" "native judge lane"
 printf '{"type":"assistant","message":{"model":"opus"}}\n' > "$I6_TRANSCRIPT"
 
-LANE_ROOT="$tmp/i6-lane"
+LANE_ROOT="$GO_TMP/i6-lane"
 LANE_DIR="$LANE_ROOT/$VSCOPE/verdicts/lane-pr77"; mkdir -p "$LANE_DIR"
 printf "# VERDICT lane-pr77 - lane\n\nwriter-session: %s\n\n## Verdict\n\n**GO** for head \`%s\`.\n\npr: 77\nmodel: opus\neffort: high\nroute_id: 0123456789ab\nlane-rubric: R1-R4\n\nreason\n" \
   "$I6_SID" "$SHA" > "$LANE_DIR/lane.md"
@@ -124,19 +124,19 @@ rc=0; out=$(lane_trust lane-pr77x 2>&1) || rc=$?
 check "lane record control: a lane-pr qid with a non-digit suffix still has its route checked" "$rc" 2
 contains "lane record control: the suffixed qid's refusal is the route check" "$out" "judge route refused"
 
-ROOT2A="$tmp/root2a"; mkdir -p "$ROOT2A"
+ROOT2A="$GO_TMP/root2a"; mkdir -p "$ROOT2A"
 rc=0; HANDOVER_DIR="$ROOT2A" CHIEF_SESSION_NAME=chief-x CONSOLE_SESSION_NAME=console-y bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$? # old-term-ok
 check "write: CHIEF_SESSION_NAME set -> exit 0" "$rc" "0"
 contains "write: by= is CHIEF_SESSION_NAME beside the retired name" "$(cat "$ROOT2A/.locks/go/77.$SHA" 2>/dev/null)" "by=chief-x"
-ROOT2A2="$tmp/root2a2"; mkdir -p "$ROOT2A2"
+ROOT2A2="$GO_TMP/root2a2"; mkdir -p "$ROOT2A2"
 rc=0; HANDOVER_DIR="$ROOT2A2" CONSOLE_SESSION_NAME=console-y bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$? # old-term-ok
 check "write: the retired CONSOLE_SESSION_NAME alone -> exit 0" "$rc" "0" # old-term-ok
 check "write: the retired CONSOLE_SESSION_NAME is not the by= name" "$(grep -c 'console-y' "$ROOT2A2/.locks/go/77.$SHA" 2>/dev/null)" "0" # old-term-ok
 
 RB="$HERE/reply-readback.sh"
-RBI="$tmp/rb-inbox.md"; : > "$RBI"
+RBI="$GO_TMP/rb-inbox.md"; : > "$RBI"
 bash "$RB" scan "$RBI" 0 '- 19:21Z [telegram from=1 chat=2 reply_to=77] Yes, but only for High bugs' >/dev/null
-ROOTRB="$tmp/rootrb"; mkdir -p "$ROOTRB"
+ROOTRB="$GO_TMP/rootrb"; mkdir -p "$ROOTRB"
 rc=0; out="$(HANDOVER_DIR="$ROOTRB" HIMMEL_CHIEF_INBOX="$RBI" bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1)" || rc=$?
 check "11771-s2b: an open READ-BACK-OWED mark refuses the GO (exit 3)" "$rc" "3"
 contains "11771-s2b: the refusal names the read-back" "$out" "read-back owed"
@@ -144,13 +144,13 @@ check "11771-s2b: no GO file is written while the mark is open" "$(find "$ROOTRB
 bash "$RB" confirm "$RBI" 1 --words "yes, High only" >/dev/null
 rc=0; HANDOVER_DIR="$ROOTRB" HIMMEL_CHIEF_INBOX="$RBI" bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "11771-s2b: the same GO passes once the mark is confirmed" "$rc" "0"
-RBN="$tmp/rb-none.md"; : > "$RBN"
+RBN="$GO_TMP/rb-none.md"; : > "$RBN"
 rc=0; HANDOVER_DIR="$ROOTRB" HIMMEL_CHIEF_INBOX="$RBN" bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "11771-s2b control: an inbox with no mark does not refuse" "$rc" "0"
 
-mkdir -p "$tmp/no-read-token"; : > "$tmp/no-read-token/.env"
-ROOT2B="$tmp/root2b"; mkdir -p "$ROOT2B"
-rc=0; out="$(GH_READ_ENV_ROOT="$tmp/no-read-token" HANDOVER_DIR="$ROOT2B" CHIEF_SESSION_NAME=chief-x bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1)" || rc=$?
+mkdir -p "$GO_TMP/no-read-token"; : > "$GO_TMP/no-read-token/.env"
+ROOT2B="$GO_TMP/root2b"; mkdir -p "$ROOT2B"
+rc=0; out="$(GH_READ_ENV_ROOT="$GO_TMP/no-read-token" HANDOVER_DIR="$ROOT2B" CHIEF_SESSION_NAME=chief-x bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1)" || rc=$?
 check "6837: read token unset -> go.sh still exits 0" "$rc" "0"
 check "6837: read token unset -> the GO is written" "$(test -f "$ROOT2B/.locks/go/77.$SHA" && echo yes)" "yes"
 
@@ -167,31 +167,31 @@ leftover=0
 for f in "$ROOT/.locks/go"/.go.*; do [ -e "$f" ] && leftover=$((leftover+1)); done
 check "rewrite: no temp file left behind" "$leftover" "0"
 
-LEGROOT="$tmp/legroot"; mkdir -p "$LEGROOT"
+LEGROOT="$GO_TMP/legroot"; mkdir -p "$LEGROOT"
 rc=0; out="$(HANDOVER_DIR="$LEGROOT" HIMMEL_CONSOLE_LEG=1 _as_claude bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1)" || rc=$?
 check "worker marker: exit 3" "$rc" "3"
 contains "worker marker: names the reason" "$out" "chief-spawned worker"
 check "worker marker: nothing written" "$(ls -A "$LEGROOT")" ""
-LEGHOME="$tmp/leghome"; mkdir -p "$LEGHOME"
+LEGHOME="$GO_TMP/leghome"; mkdir -p "$LEGHOME"
 rc=0; HOME="$LEGHOME" HANDOVER_DIR="$LEGROOT" HIMMEL_CONSOLE_LEG=1 _as_claude bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "worker marker: exit 3 with a fresh HOME" "$rc" "3"
 check "worker marker: no GO key minted" "$(find "$LEGHOME" -type f | wc -l | tr -d ' ')" "0"
 rc=0; HANDOVER_DIR="$LEGROOT" HIMMEL_CONSOLE_LEG=0 _as_claude bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "worker marker: a falsy marker is no marker" "$rc" "0"
 
-AGYW="$tmp/agy-chain"; mkdir -p "$AGYW/bin"
+AGYW="$GO_TMP/agy-chain"; mkdir -p "$AGYW/bin"
 cp "$(command -v bash)" "$AGYW/bin/agy"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 _as_agy() { "$AGYW/bin/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 [ "$(_as_agy bash -c '. "$1"; agy_lane_role; :' _ "$HERE/../../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
-AGYROOT="$tmp/agyroot"; mkdir -p "$AGYROOT"
+AGYROOT="$GO_TMP/agyroot"; mkdir -p "$AGYROOT"
 rc=0; out="$(HANDOVER_DIR="$AGYROOT" _as_agy bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1)" || rc=$?
 check "agy worker: exit 3" "$rc" "3"
 contains "agy worker: names the reason" "$out" "an Antigravity worker thread"
 check "agy worker: nothing written" "$(ls -A "$AGYROOT")" ""
 
-SGROOT="$tmp/sgroot"; mkdir -p "$SGROOT"
+SGROOT="$GO_TMP/sgroot"; mkdir -p "$SGROOT"
 rc=0; ( . "$HERE/../../lib/go-gate.sh"; HIMMEL_SIGNER=1 chief_worker ) || rc=$?
 check "signer: chief_worker returns 0 (barred) for HIMMEL_SIGNER=1" "$rc" "0"
 for sv in 0 false OFF No ''; do
@@ -232,7 +232,7 @@ contains "relay: names the relay" "$out" "chief relay"
 check    "relay: no GO file written" "$(find "$ROOT6" -type f | wc -l | tr -d ' ')" "0"
 rm -rf "$ROOT6"
 
-FXA10="$tmp/fxa10"; FXW10="$tmp/fxw10"; ROOT10="$tmp/root10"; mkdir -p "$ROOT10"
+FXA10="$GO_TMP/fxa10"; FXW10="$GO_TMP/fxw10"; ROOT10="$GO_TMP/root10"; mkdir -p "$ROOT10"
 for fx10 in "$FXA10" "$FXW10"; do
   mkdir -p "$fx10/scripts/handover/chief-kit" "$fx10/scripts/cr"
   git init -q "$fx10"
@@ -264,10 +264,10 @@ else
 fi
 contains "relay: correctly names the chief as the GO writer" "$out" "only the chief writes a GO"
 
-rc=0; HANDOVER_DIR="$tmp/absent" bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
+rc=0; HANDOVER_DIR="$GO_TMP/absent" bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "no root: exit 1" "$rc" "1"
 
-rc=0; out=$(HANDOVER_DIR="$tmp/PLACEHOLDER-NOT-A-DIR" bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1) || rc=$?
+rc=0; out=$(HANDOVER_DIR="$GO_TMP/PLACEHOLDER-NOT-A-DIR" bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1) || rc=$?
 check "invalid root: exit 1" "$rc" "1"
 contains "invalid root: resolver names the key" "$out" "HANDOVER_DIR is set but is not a directory"
 contains "invalid root: GO refusal names the failure" "$out" "cannot resolve the handover root merge-on-green reads"
@@ -288,7 +288,7 @@ mk_go_entry_tree() {
   printf '%s\necho "RAN:%s"\n' "$(cat "$1/head.tmp")" "$2" > "$1/scripts/handover/chief-kit/go.sh"
   rm -f "$1/head.tmp"
 }
-G3437_WT="$tmp/g3437-wt"; G3437_ANCHOR="$tmp/g3437-anchor"
+G3437_WT="$GO_TMP/g3437-wt"; G3437_ANCHOR="$GO_TMP/g3437-anchor"
 mk_go_entry_tree "$G3437_WT" branch
 mk_go_entry_tree "$G3437_ANCHOR" anchor
 
@@ -301,7 +301,7 @@ check "3437: absolute entry runs local" "$out" "RAN:branch"
 rc=0; (cd "$G3437_WT" && env -u CR_ANCHOR_HANDED_OFF -u HIMMEL_REPO bash scripts/handover/chief-kit/go.sh >/dev/null 2>&1) || rc=$?
 check "3437: unset HIMMEL_REPO exits 2" "$rc" "2"
 
-S10="$tmp/s10"; S10_REAL="$tmp/s10-real"
+S10="$GO_TMP/s10"; S10_REAL="$GO_TMP/s10-real"
 mkdir -p "$S10/scripts/handover/chief-kit" "$S10/scripts/cr" "$S10/scripts/ci" "$S10/handovers" "$S10_REAL"
 git init -q "$S10"
 cp "$SCRIPT" "$S10/scripts/handover/chief-kit/go.sh"
@@ -333,12 +333,12 @@ check "3572: HANDOVER_DIR=stub -> exit 0" "$rc" "0"
 check "3572: HANDOVER_DIR=stub -> nothing under the repo stub" "$(find "$S10/handovers" -type f | wc -l | tr -d ' ')" "0"
 check "3572: HANDOVER_DIR=stub -> GO in the .env-configured root" "$([ -f "$S10_REAL/$S10_GO" ] && echo yes)" "yes"
 
-printf 'HANDOVER_DIR=%s\n' "$tmp/s10-missing" > "$S10/.env"
+printf 'HANDOVER_DIR=%s\n' "$GO_TMP/s10-missing" > "$S10/.env"
 rc=0; out=$(cd "$S10" && env -u HANDOVER_DIR -u HIMMEL_REPO bash "$S10/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>&1) || rc=$?
 [ "$rc" -ne 0 ] && echo "ok - 3572: configured root missing -> non-zero ($rc)" || { echo "FAIL - 3572: configured root missing -> rc=0 (GO written where the gate cannot see it)"; fails=$((fails+1)); }
 check "3572: configured root missing -> nothing under the repo stub" "$(find "$S10/handovers" -type f | wc -l | tr -d ' ')" "0"
 
-printf 'HANDOVER_DIR=%s\n' "$tmp/PLACEHOLDER-NOT-A-DIR" > "$S10/.env" || { echo "FAIL: invalid configured root fixture" >&2; exit 1; }
+printf 'HANDOVER_DIR=%s\n' "$GO_TMP/PLACEHOLDER-NOT-A-DIR" > "$S10/.env" || { echo "FAIL: invalid configured root fixture" >&2; exit 1; }
 rc=0; out=$(cd "$S10" && env -u HANDOVER_DIR -u HIMMEL_REPO bash "$S10/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>&1) || rc=$?
 check "invalid configured root: exit 1" "$rc" "1"
 contains "invalid configured root: resolver names the key" "$out" "HANDOVER_DIR is set but is not a directory"
@@ -346,18 +346,18 @@ contains "invalid configured root: GO refusal names the failure" "$out" "cannot 
 contains "invalid configured root: no GO written" "$out" "no GO written"
 check "invalid configured root: no value disclosed" "$(grep -cF 'PLACEHOLDER-NOT-A-DIR' <<< "$out")" "0"
 
-ROOT11="$tmp/root11"; mkdir -p "$ROOT11"
+ROOT11="$GO_TMP/root11"; mkdir -p "$ROOT11"
 rc=0; out="$(STUB_GH_REPO_VIEW_FAIL=1 HANDOVER_DIR="$ROOT11" bash "$SCRIPT" --contract yes 79 "$SHA" 2>&1)" || rc=$?
 check "3578: gh repo view fails -> exit 1" "$rc" "1"
 contains "3578: names the cause" "$out" "gh repo view"
 check "3578: nothing written" "$(find "$ROOT11" -type f | wc -l | tr -d ' ')" "0"
 
-ROOT12="$tmp/root12"; mkdir -p "$ROOT12"
+ROOT12="$GO_TMP/root12"; mkdir -p "$ROOT12"
 rc=0; STUB_NWO="a/b" HANDOVER_DIR="$ROOT12" bash "$SCRIPT" --contract yes 80 "$SHA" >/dev/null 2>&1 || rc=$?
 check "3578: write with nwo=a/b -> exit 0" "$rc" "0"
 GO12="$ROOT12/.locks/go/80.$SHA"
 MAC_AB=$(sed -n 's/^mac=//p' "$GO12" 2>/dev/null)
-ROOT12B="$tmp/root12b"; mkdir -p "$ROOT12B"
+ROOT12B="$GO_TMP/root12b"; mkdir -p "$ROOT12B"
 rc=0; STUB_NWO="c/d" HANDOVER_DIR="$ROOT12B" bash "$SCRIPT" --contract yes 80 "$SHA" >/dev/null 2>&1 || rc=$?
 check "3578: write with nwo=c/d -> exit 0" "$rc" "0"
 MAC_CD=$(sed -n 's/^mac=//p' "$ROOT12B/.locks/go/80.$SHA" 2>/dev/null)
@@ -365,7 +365,7 @@ MAC_CD=$(sed -n 's/^mac=//p' "$ROOT12B/.locks/go/80.$SHA" 2>/dev/null)
   && echo "ok - 3578: different nwo -> different mac for the same pr/sha" \
   || { echo "FAIL - 3578: mac [$MAC_AB] does not vary with nwo (got [$MAC_CD] for c/d)"; fails=$((fails+1)); }
 
-ROOT13="$tmp/root13"; mkdir -p "$ROOT13"
+ROOT13="$GO_TMP/root13"; mkdir -p "$ROOT13"
 GO13="$ROOT13/.locks/go/81.$SHA"
 for bad in "" "a b" "x;y" "id|z" "$(printf '%0129d' 0)"; do
   rc=0; HANDOVER_DIR="$ROOT13" bash "$SCRIPT" --contract yes --trust-reviewed "$bad" 81 "$SHA" >/dev/null 2>&1 || rc=$?
@@ -434,7 +434,7 @@ rc=0; out="$(READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14" bash "$SCRIPT" --co
 check    "4565: reviewed head -> exit 0" "$rc" "0"
 check    "4565: reviewed head -> the GO path last" "${out##*$'\n'}" "$ROOT14/.locks/go/82.$SHA14"
 
-ROOT14L="$tmp/root14-later"; ROOT14N="$tmp/root14-none"
+ROOT14L="$GO_TMP/root14-later"; ROOT14N="$GO_TMP/root14-none"
 mkdir -p "$ROOT14L" "$ROOT14N"
 C14A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; C14B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 LATER14='[{"oid":"'"$C14A"'","messageHeadline":"docs(x): ['"$KP"'-1] note (#1)","messageBody":"","parents":{"totalCount":1}},{"oid":"'"$C14B"'","messageHeadline":"fix(x): ['"$KP"'-2] code (#1)","messageBody":"Platforms tested: linux\nSecurity reviewed: manual","parents":{"totalCount":1}}]'
@@ -536,7 +536,7 @@ check "4589: an unresolvable user slug fails closed -> exit 5" "$rc" "5"
 contains "4589: and says the scope cannot resolve" "$out" "cannot resolve this repo's <user>/<bucket> verdict scope"
 
 # shellcheck disable=SC2031  # tmp is assigned at the top; the subshell reads are not writes
-ROOT17="$tmp/root17"; mkdir -p "$ROOT17"
+ROOT17="$GO_TMP/root17"; mkdir -p "$ROOT17"
 t17() {
   local rc=0
   out="$(HANDOVER_DIR="$ROOT17" bash "$SCRIPT" --contract yes --trust-reviewed "$2" "$3" "$SHA" 2>&1)" || rc=$?
@@ -584,7 +584,7 @@ rc=0; HANDOVER_DIR="$ROOT18" bash "$SCRIPT" --contract yes --trust-reviewed M4 9
 check "4984: a signed GO still satisfies --trust-reviewed -> exit 0" "$rc" "0"
 VPR=
 
-ROOT19="$tmp/root19"; mkdir -p "$ROOT19"
+ROOT19="$GO_TMP/root19"; mkdir -p "$ROOT19"
 t19() {
   local rc=0
   out="$(HANDOVER_DIR="$ROOT19" bash "$SCRIPT" --contract yes --trust-reviewed "$2" 96 "$SHA" 2>&1)" || rc=$?
@@ -609,7 +609,7 @@ fi
 chmod 600 "$ROOT19/$VSCOPE/verdicts/N3/zz-locked.md"
 VPR=
 
-ROOT20="$tmp/root20"; mkdir -p "$ROOT20"
+ROOT20="$GO_TMP/root20"; mkdir -p "$ROOT20"
 rc=0; out="$(HANDOVER_DIR="$ROOT20" bash "$SCRIPT" --fix-main-red 37964772913 97 "$SHA" 2>&1)" || rc=$?
 check "5134: --fix-main-red writes -> exit 0" "$rc" "0"
 check "5134: prints the fix-GO path" "$out" "$ROOT20/.locks/go/fix-main-red.97.$SHA.37964772913"
@@ -626,7 +626,7 @@ for bad in "abc" "0123" "-1" "" "1 2"; do
 done
 rc=0; HANDOVER_DIR="$ROOT20" bash "$SCRIPT" --fix-main-red 37964772913 --trust-reviewed J1 97 "$SHA" >/dev/null 2>&1 || rc=$?
 check "5134: --fix-main-red with --trust-reviewed -> exit 2" "$rc" "2"
-ROOT20B="$tmp/root20b"; mkdir -p "$ROOT20B"
+ROOT20B="$GO_TMP/root20b"; mkdir -p "$ROOT20B"
 rc=0; HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$ROOT20B" _as_claude bash "$SCRIPT" --fix-main-red 37964772913 97 "$SHA" >/dev/null 2>&1 || rc=$?
 check "5134: a chief-spawned worker cannot write a fix-GO -> exit 3" "$rc" "3"
 check "5134: nothing written by the refused worker" "$(find "$ROOT20B" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
@@ -663,7 +663,7 @@ check    "6033: unreadable trust list -> ready-check refuses, exit 4" "$rc" "4"
 check    "6033: unreadable trust list -> nothing written for 87" "$(compgen -G "$ROOT21/.locks/go/87.*" | wc -l | tr -d ' ')" "0"
 unset READY_CHECK_ANCHOR
 
-ROOT22="$tmp/root22"; mkdir -p "$ROOT22"
+ROOT22="$GO_TMP/root22"; mkdir -p "$ROOT22"
 REC22="$ROOT22/$VSCOPE/verdicts/go-pr-77/chief-go-$SHA.md"
 rc=0; out="$(HANDOVER_DIR="$ROOT22" CHIEF_SESSION_NAME=chief-x bash "$SCRIPT" --contract yes --model claude-opus-5-5 --effort high 77 "$SHA" 2>&1)" || rc=$?
 check "22: a plain GO exits 0" "$rc" "0"
@@ -682,33 +682,33 @@ rc=0
 HANDOVER_DIR="$ROOT22" bash -c '. "$1"; go_trust_verdict --allow-audit "$2" go-pr-77 "$3" "$4" 77 >/dev/null' _ "$HERE/../../lib/go-gate.sh" "$ROOT22" "$SHA" "$HERE/../../.." || rc=$?
 check "22: the record is signed so go_trust_verdict --allow-audit accepts it" "$rc" "0"
 check "22: the printed path is still the GO file" "$(printf '%s\n' "$out" | tail -n 1)" "$ROOT22/.locks/go/77.$SHA"
-ROOT22B="$tmp/root22b"; mkdir -p "$ROOT22B"
+ROOT22B="$GO_TMP/root22b"; mkdir -p "$ROOT22B"
 rc=0; HANDOVER_DIR="$ROOT22B" HIMMEL_VERDICT_MODEL=env-model HIMMEL_VERDICT_EFFORT=low bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "22: a GO with the env model exits 0" "$rc" "0"
 contains "22: the env model is recorded" "$(cat "$ROOT22B/$VSCOPE/verdicts/go-pr-77/chief-go-$SHA.md" 2>/dev/null)" "model: env-model"
-ROOT22C="$tmp/root22c"; mkdir -p "$ROOT22C"
+ROOT22C="$GO_TMP/root22c"; mkdir -p "$ROOT22C"
 rc=0; env -u HIMMEL_VERDICT_MODEL -u HIMMEL_VERDICT_EFFORT -u CLAUDE_CODE_EFFORT_LEVEL HANDOVER_DIR="$ROOT22C" bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "22: a GO with no model or effort anywhere still exits 0" "$rc" "0"
 check "22: that GO file is written" "$(test -f "$ROOT22C/.locks/go/77.$SHA" && echo yes)" "yes"
 rec22c="$(cat "$ROOT22C/$VSCOPE/verdicts/go-pr-77/chief-go-$SHA.md" 2>/dev/null || true)"
 contains "22: model falls back to unknown" "$rec22c" "model: unknown"
 contains "22: effort falls back to unknown" "$rec22c" "effort: unknown"
-ROOT22D="$tmp/root22d"; mkdir -p "$ROOT22D/$VSCOPE/verdicts" "$tmp/elsewhere22"
-ln -s "$tmp/elsewhere22" "$ROOT22D/$VSCOPE/verdicts/go-pr-77"
+ROOT22D="$GO_TMP/root22d"; mkdir -p "$ROOT22D/$VSCOPE/verdicts" "$GO_TMP/elsewhere22"
+ln -s "$GO_TMP/elsewhere22" "$ROOT22D/$VSCOPE/verdicts/go-pr-77"
 rc=0; out="$(HANDOVER_DIR="$ROOT22D" bash "$SCRIPT" --contract yes --model m --effort e 77 "$SHA" 2>&1)" || rc=$?
 check "22: an unwritable record does not block the GO" "$rc" "0"
 check "22: the GO file is written despite it" "$(test -f "$ROOT22D/.locks/go/77.$SHA" && echo yes)" "yes"
 contains "22: the failure is a warning" "$out" "verdict record was not persisted"
-ROOT22G="$tmp/root22g"; mkdir -p "$ROOT22G"
+ROOT22G="$GO_TMP/root22g"; mkdir -p "$ROOT22G"
 rc=0; out="$(HIMMEL_TMP_ROOT=relative/scratch HANDOVER_DIR="$ROOT22G" bash "$SCRIPT" --contract yes --model m --effort e 77 "$SHA" 2>&1)" || rc=$?
 check "22: a refused scratch root does not block the GO" "$rc" "0"
 check "22: the GO file is written despite it" "$(test -f "$ROOT22G/.locks/go/77.$SHA" && echo yes)" "yes"
 contains "22: the warning names the refused scratch root and the operator action" "$out" "set HIMMEL_TMP_ROOT to a disk directory"
-ROOT22E="$tmp/root22e"; mkdir -p "$ROOT22E"
+ROOT22E="$GO_TMP/root22e"; mkdir -p "$ROOT22E"
 rc=0; HANDOVER_DIR="$ROOT22E" bash "$SCRIPT" --fix-main-red 4242 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "22: a fix-main-red GO exits 0" "$rc" "0"
 check "22: a fix-main-red GO persists no verdict record" "$(test -e "$ROOT22E/$VSCOPE/verdicts/go-pr-77" && echo yes || echo no)" "no"
-ROOT22F="$tmp/root22f"; mkdir -p "$ROOT22F"
+ROOT22F="$GO_TMP/root22f"; mkdir -p "$ROOT22F"
 rc=0; HANDOVER_DIR="$ROOT22F" bash "$SCRIPT" --contract yes --model m1 --model m2 78 "$SHA" >/dev/null 2>&1 || rc=$?
 check "22: a repeated --model -> exit 2" "$rc" "2"
 rc=0; HANDOVER_DIR="$ROOT22F" bash "$SCRIPT" --contract yes --effort high --effort low 78 "$SHA" >/dev/null 2>&1 || rc=$?
@@ -718,7 +718,7 @@ rc=0; out="$(HANDOVER_DIR="$ROOT22F" bash "$SCRIPT" --contract yes --trust-revie
 check "22: --trust-reviewed go-pr-78 -> exit 2" "$rc" "2"
 contains "22: the refusal names the reserved namespace" "$out" "go-pr-"
 check "22: the reserved qid writes no GO" "$(test -e "$ROOT22F/.locks/go/78.$SHA" && echo yes || echo no)" "no"
-ROOT22T3="$tmp/root22t3"; mkdir -p "$ROOT22T3"
+ROOT22T3="$GO_TMP/root22t3"; mkdir -p "$ROOT22T3"
 REC22T3="$ROOT22T3/$VSCOPE/verdicts/go-pr-79/chief-go-$SHA.md"
 rc=0; out="$(CLAUDE_CODE_SESSION_ID="" HANDOVER_DIR="$ROOT22T3" bash "$SCRIPT" --contract yes --model gemini-4-neon --effort high --thread-id mcp:launch:chief79 --provider antigravity 79 "$SHA" 2>&1)" || rc=$?
 check "22: T3 chief GO with --thread-id and --provider exits 0" "$rc" "0"
@@ -817,8 +817,8 @@ printf '[{"nwo":"acme/gadget","merge_allowed":true,"himmel_branch":"main"}]\n' >
 A23_BASE=pin-x t23 "pin_branch present only off the default branch" 7 --repo acme/gadget --trust-reviewed G1 88 "$SHA"
 rm -f "$A23_ADAPTERS_OTHER"
 
-ROOT27="$tmp/root27"; mkdir -p "$ROOT27"
-fx27="$tmp/fx27"
+ROOT27="$GO_TMP/root27"; mkdir -p "$ROOT27"
+fx27="$GO_TMP/fx27"
 git init -q "$fx27"
 fx27_git() { git -C "$fx27" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
 mkdir -p "$fx27/scripts/ci" "$fx27/src" "$fx27/docs"
@@ -879,8 +879,8 @@ rc=0; (cd "$fx27" && A23_HEAD="$N27d" PATH="$A23_BIN:$PATH" HANDOVER_DIR="$ROOT2
 check "adopter delta no-op over a none delta is accepted (exit 0)" "$rc" "0"
 check "...and its GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" ] && echo yes || echo no)" "yes"
 
-him28b="$tmp/him28b"; git init -q "$him28b"
-roots28b="$tmp/roots28b"; mkdir -p "$roots28b"
+him28b="$GO_TMP/him28b"; git init -q "$him28b"
+roots28b="$GO_TMP/roots28b"; mkdir -p "$roots28b"
 git clone -q "$fx27" "$roots28b/widget-clone"
 git -C "$roots28b/widget-clone" remote set-url origin https://github.com/acme/widget.git
 git -C "$roots28b/widget-clone" update-ref refs/remotes/origin/main "$J27"
@@ -893,12 +893,12 @@ run28b() {
 rc=0; run28b "$roots28b" || rc=$?
 check "9272: from the himmel checkout the fork checkout is found by its origin (exit 0)" "$rc" "0"
 check "9272: ...and its GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" ] && echo yes || echo no)" "yes"
-rc=0; run28b "$tmp/no-such-root" || rc=$?
+rc=0; run28b "$GO_TMP/no-such-root" || rc=$?
 check "9272: no fork checkout found -> exit 10" "$rc" "10"
 check "9272: ...and no GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" ] && echo yes || echo no)" "no"
-rc=0; run28b "$tmp/no-such-root" --checkout "$fx27" || rc=$?
+rc=0; run28b "$GO_TMP/no-such-root" --checkout "$fx27" || rc=$?
 check "9272: --checkout names the fork checkout (exit 0)" "$rc" "0"
-rc=0; run28b "$roots28b" --checkout "$tmp/not-a-checkout" || rc=$?
+rc=0; run28b "$roots28b" --checkout "$GO_TMP/not-a-checkout" || rc=$?
 check "9272: --checkout that is not a git checkout -> exit 10" "$rc" "10"
 check "9272: ...and no GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" ] && echo yes || echo no)" "no"
 rc=0; ( cd "$him28b" && A23_HEAD="$N27d" PATH="$A23_BIN:$PATH" HANDOVER_DIR="$ROOT23" bash "$SCRIPT" --checkout "$fx27" --trust-reviewed W6 88 "$N27d" >/dev/null 2>&1 ) || rc=$?

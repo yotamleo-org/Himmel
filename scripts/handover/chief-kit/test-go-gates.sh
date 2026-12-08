@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2034,SC2153,SC2154  # A && B || C is intentional in check()/contains(); tmp, fails, check, ROOT* ... come from testlib-go.sh
+# shellcheck disable=SC2015,SC2034,SC2153,SC2154  # A && B || C is intentional in check()/contains(); GO_TMP, fails, check, ROOT* ... come from testlib-go.sh
 # scripts/handover/chief-kit/test-go-gates.sh - the go.sh gates: supersession (11770), partial change (S30), GO_DEADLINE (9479).
 # Promise: go.sh refuses a GO whose head a judge NO-GO, a trust delta or a partial-change title still blocks, and a cut or killed go.sh never leaves a stray GO.
 # Platform guard: POSIX bash 3.2+.
@@ -10,8 +10,8 @@ set -uo pipefail
 # shellcheck disable=SC1091
 . "$(dirname "$0")/testlib-go.sh"
 
-ROOT29="$tmp/root29"; mkdir -p "$ROOT29"
-fx29="$tmp/fx29"
+ROOT29="$GO_TMP/root29"; mkdir -p "$ROOT29"
+fx29="$GO_TMP/fx29"
 git init -q "$fx29"
 fx29_git() { git -C "$fx29" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
 mkdir -p "$fx29/scripts/ci" "$fx29/src" "$fx29/docs"
@@ -45,12 +45,12 @@ VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$R
 check "8732-b0: the no-op GO at B with no NO-GO anywhere is written" "$(go29 "$B29")" "0:go"
 N29="$V29/J/delta-noop-$B29.md"
 VSIGN=0 verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
-awk '{ print } /^pr: 93$/ { print "delta: no-op\ndelta-judged: " root "\ndelta-class: none" }' root="$A29" "$N29" > "$tmp/n29" && mv "$tmp/n29" "$N29"
+awk '{ print } /^pr: 93$/ { print "delta: no-op\ndelta-judged: " root "\ndelta-class: none" }' root="$A29" "$N29" > "$GO_TMP/n29" && mv "$GO_TMP/n29" "$N29"
 vsign J "$N29" || exit 1
 check "I6 unrouted: a header no-op GO on an unrouted real GO carries" \
-  "$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-14 PATH="$tmp/i6-date:$PATH" go29 "$B29")" "0:go"
+  "$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-14 PATH="$GO_TMP/i6-date:$PATH" go29 "$B29")" "0:go"
 check "I6 unrouted: a header no-op GO on an unrouted real GO still carries on and after 2026-12-15" \
-  "$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" go29 "$B29")" "0:go"
+  "$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$GO_TMP/i6-date:$PATH" go29 "$B29")" "0:go"
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." "${KP}-1-judge-K"
 check "8732-a: a no-op GO at B after K's NO-GO at A is refused (exit 10, no GO)" "$(go29 "$B29")" "10:none"
@@ -98,7 +98,7 @@ hv29() {
 sha29() { bash -c '. "$1"; _go_sha256 < "$2"' _ "$HERE/../../lib/go-gate.sh" "$1"; }
 go29s() {
   local r=0
-  ( cd "$fx29" && HIMMEL_REPO="$fx29" READY_STUB_HEAD="$1" HANDOVER_DIR="$ROOT29" bash "$SCRIPT" --contract yes --trust-reviewed J 93 "$1" >/dev/null 2>"$tmp/go29.err" ) || r=$?
+  ( cd "$fx29" && HIMMEL_REPO="$fx29" READY_STUB_HEAD="$1" HANDOVER_DIR="$ROOT29" bash "$SCRIPT" --contract yes --trust-reviewed J 93 "$1" >/dev/null 2>"$GO_TMP/go29.err" ) || r=$?
   printf '%s:%s' "$r" "$([ -e "$ROOT29/.locks/go/93.$1" ] && echo go || echo none)"
   rm -f "$ROOT29/.locks/go/93.$1"
 }
@@ -108,7 +108,7 @@ hv29 J judge-t2 "**GO** for head \`$A29\`." "$T2_29" ""
 check "9845-a: K's older ci NO-GO at the root that J's real GO there does not name vetoes the no-op GO (exit 10, no GO)" "$(go29 "$B29")" "10:none"
 hv29 J judge-t2 "**GO** for head \`$A29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
 check "9845-a2: J's real GO at the root naming K's older ci NO-GO carries the no-op GO (exit 0, GO)" "$(go29s "$B29")" "0:go"
-contains "9845-a2: ...and go.sh names the superseded NO-GO" "$(cat "$tmp/go29.err")" "go: NO-GO of K (judge) at ${A29:0:8} superseded by J (written $T2_29)"
+contains "9845-a2: ...and go.sh names the superseded NO-GO" "$(cat "$GO_TMP/go29.err")" "go: NO-GO of K (judge) at ${A29:0:8} superseded by J (written $T2_29)"
 hv29 K judge "**NO-GO** for head \`$A29\`." "$T3_29" "nogo-cause: ci"
 hv29 J judge-t2 "**GO** for head \`$A29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
 check "9845-b: a named NO-GO at the root newer than the real GO still vetoes (exit 10, no GO)" "$(go29 "$B29")" "10:none"
@@ -141,13 +141,13 @@ E29=$(fx29_git rev-parse HEAD)
 fx29_git checkout -q a29
 s29() {
   check "$1" "$(go29s "$B29")" "$2"
-  [ -z "${3:-}" ] || contains "$1: ...refused for that reason" "$(cat "$tmp/go29.err")" "$3"
+  [ -z "${3:-}" ] || contains "$1: ...refused for that reason" "$(cat "$GO_TMP/go29.err")" "$3"
 }
 clear29() { rm -rf "$V29/K" "$V29/J"; }
 hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci"
 hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
 s29 "S1: J's GO naming K's older ci NO-GO at the same head is written (exit 0, GO)" "0:go"
-contains "S1: ...and go.sh names the superseded NO-GO" "$(cat "$tmp/go29.err")" "go: NO-GO of K (judge) at ${B29:0:8} superseded by J (written $T2_29)"
+contains "S1: ...and go.sh names the superseded NO-GO" "$(cat "$GO_TMP/go29.err")" "go: NO-GO of K (judge) at ${B29:0:8} superseded by J (written $T2_29)"
 clear29
 hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: defect"
 hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
@@ -166,7 +166,7 @@ sc29=$(himmel_judge_scratch_root) || { echo "FAIL: no judge scratch root for the
 ev29d=$(mktemp -d "$sc29/test-go-29.XXXXXX") || { echo "FAIL: mktemp -d for the D1d evidence" >&2; exit 1; }
 ev29="$ev29d/ev.md"
 printf 'class: other\nclass-reason: CI was not finished at this head\n\n## Evidence checked\n\n- read the checks\n' > "$ev29"
-wv29() { env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$ROOT29" HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings.tsv" \
+wv29() { env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$ROOT29" HIMMEL_CEILINGS_LEDGER="$GO_TMP/no-ceilings.tsv" \
   bash "$HERE/write-verdict.sh" K NO-GO "$B29" --pr 93 --evidence-file "$ev29" --model claude-opus-5-5 --effort high --cause "$1" >/dev/null 2>&1; }
 rc=0; wv29 defect || rc=$?
 check "D1d: the writer writes K's defect NO-GO (exit 0)" "$rc" "0"
@@ -238,7 +238,7 @@ check "8732-i: a two-hop no-op chain whose second hop (A to T) is a trust delta 
 VPR=
 
 cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
-GDIR30="$tmp/root30"; mkdir -p "$GDIR30"
+GDIR30="$GO_TMP/root30"; mkdir -p "$GDIR30"
 KEYED30='fix(x): ['"$KP"'-1] a partial change'
 go30() {
     local title="$1" body="$2"; shift 2
@@ -278,7 +278,7 @@ check    "8918: --contract twice -> exit 2" "$rc" "2"
 rc=0; out="$(go30 "$KEYED30" - --contract no --repo o/f --trust-reviewed J1 77 "$SHA")" || rc=$?
 check    "8918: --contract with --repo -> exit 2" "$rc" "2"
 
-S31="$tmp/s31"; GDIR31="$tmp/root31"; Q31="$tmp/quota31"
+S31="$GO_TMP/s31"; GDIR31="$GO_TMP/root31"; Q31="$GO_TMP/quota31"
 rm -rf "$S31"; mkdir -p "$S31/scripts/handover/chief-kit" "$S31/scripts/cr"
 git init -q "$S31"
 cp "$SCRIPT" "$S31/scripts/handover/chief-kit/go.sh"
@@ -376,22 +376,22 @@ check    "9479: a cancelled go.sh writes no GO after its callee would have finis
 check    "9479: a cancelled go.sh leaves no orphan" "$(pgrep -f "$S31/scripts/handover/chief-kit/go.sh" | wc -l | tr -d ' ')" "0"
 
 fresh31
-rm -f "$tmp/mk31"
-rc=0; out=$(STUB_MKTEMP_MARK="$tmp/mk31" STUB_MKTEMP_SLEEP=20 GO_DEADLINE=8 go31 77 "$SHA") || rc=$?
-check    "9479: the run reached the GO write before the cut" "$([ -f "$tmp/mk31" ] && echo yes || echo no)" "yes"
+rm -f "$GO_TMP/mk31"
+rc=0; out=$(STUB_MKTEMP_MARK="$GO_TMP/mk31" STUB_MKTEMP_SLEEP=20 GO_DEADLINE=8 go31 77 "$SHA") || rc=$?
+check    "9479: the run reached the GO write before the cut" "$([ -f "$GO_TMP/mk31" ] && echo yes || echo no)" "yes"
 check    "9479: a cut between the sentinel and the mv -> exit 11" "$rc" "11"
 check    "9479: a cut between the sentinel and the mv writes no GO" "$(gofiles31)" "0"
 fresh31
 mkdir -p "$GDIR31/.locks/go"
 printf 'pr=77\nhead=%s\nat=2000-01-01T00:00:00Z\n' "$SHA" > "$GDIR31/.locks/go/77.$SHA"
-cp "$GDIR31/.locks/go/77.$SHA" "$tmp/old-go31"
-rm -f "$tmp/mk31"
-rc=0; out=$(STUB_MKTEMP_MARK="$tmp/mk31" STUB_MKTEMP_SLEEP=20 GO_DEADLINE=8 go31 77 "$SHA") || rc=$?
-check    "9479: the run reached the GO write before the cut" "$([ -f "$tmp/mk31" ] && echo yes || echo no)" "yes"
+cp "$GDIR31/.locks/go/77.$SHA" "$GO_TMP/old-go31"
+rm -f "$GO_TMP/mk31"
+rc=0; out=$(STUB_MKTEMP_MARK="$GO_TMP/mk31" STUB_MKTEMP_SLEEP=20 GO_DEADLINE=8 go31 77 "$SHA") || rc=$?
+check    "9479: the run reached the GO write before the cut" "$([ -f "$GO_TMP/mk31" ] && echo yes || echo no)" "yes"
 check    "9479: an older GO at the same path does not stand in for a cut run (exit 11)" "$rc" "11"
-check    "9479: the older GO is left as it was" "$(cmp -s "$GDIR31/.locks/go/77.$SHA" "$tmp/old-go31" && echo same || echo changed)" "same"
+check    "9479: the older GO is left as it was" "$(cmp -s "$GDIR31/.locks/go/77.$SHA" "$GO_TMP/old-go31" && echo same || echo changed)" "same"
 
-victim31="$tmp/victim31"
+victim31="$GO_TMP/victim31"
 fresh31
 printf 'keep\n' > "$victim31"
 rc=0; out=$(_GO_SENTINEL="$victim31" GO_DEADLINE=0 go31 77 "$SHA") || rc=$?
@@ -402,7 +402,7 @@ rc=0; out=$(_GO_ARMED=1 _GO_SENTINEL="$victim31" go31 77 "$SHA") || rc=$?
 check    "9479: an armed child refuses a sentinel outside go-sentinel.* in TMPDIR (exit 0)" "$rc" "0"
 check    "9479: the foreign sentinel file is untouched" "$(cat "$victim31")" "keep"
 fresh31
-sd31="$tmp/sd31"; mkdir -p "$sd31"
+sd31="$GO_TMP/sd31"; mkdir -p "$sd31"
 ln -s "$victim31" "$sd31/go-sentinel.link"
 rc=0; out=$(_GO_ARMED=1 _GO_SENTINEL="$sd31/go-sentinel.link" TMPDIR="$sd31" go31 77 "$SHA") || rc=$?
 check    "9479: an armed child refuses a symlinked sentinel (exit 0)" "$rc" "0"

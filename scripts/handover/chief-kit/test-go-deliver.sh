@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2034,SC2153,SC2154  # A && B || C is intentional in check()/contains(); tmp, fails, check, ROOT* ... come from testlib-go.sh
+# shellcheck disable=SC2015,SC2034,SC2153,SC2154  # A && B || C is intentional in check()/contains(); GO_TMP, fails, check, ROOT* ... come from testlib-go.sh
 # scripts/handover/chief-kit/test-go-deliver.sh - go.sh GO delivery (GD1-GD19), cwd independence (S32) and the go-gate load check (S9).
 # Promise: go.sh writes its GO from any cwd, hands the GO to the PR's worker (SENT / NOT-SENT) and refuses to run on an unloadable go-gate.sh.
 # Platform guard: POSIX bash 3.2+.
@@ -213,7 +213,7 @@ check "TP1: go-deliver.sh is a core path" "$(tp33 "$CORE33" scripts/handover/chi
 check "TP1c: go.sh is a trust and a core path" "$(tp33 "$TRUST33" scripts/handover/chief-kit/go.sh)|$(tp33 "$CORE33" scripts/handover/chief-kit/go.sh)" "yes|yes"
 check "TP1c: a path no line names matches neither list" "$(tp33 "$TRUST33" zz/no-such-path)|$(tp33 "$CORE33" zz/no-such-path)" "no|no"
 
-S9="$tmp/s9"; S9ROOT="$S9-root"; rm -rf "$S9"; mkdir -p "$S9/scripts/handover/chief-kit" "$S9/scripts/cr"
+S9="$GO_TMP/s9"; S9ROOT="$S9-root"; rm -rf "$S9"; mkdir -p "$S9/scripts/handover/chief-kit" "$S9/scripts/cr"
 git init -q "$S9"
 cp "$SCRIPT" "$S9/scripts/handover/chief-kit/go.sh"
 cp "$HERE/reply-readback.sh" "$S9/scripts/handover/chief-kit/reply-readback.sh"
