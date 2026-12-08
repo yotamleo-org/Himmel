@@ -2103,8 +2103,8 @@ fl_head_lock_acquire() {
     mkdir -p "$fl_lock_dir" || return 2
     while :; do
         if mkdir "$dir" 2>/dev/null; then
-            printf '%s\n' "$$" > "$dir/pid" || { rm -rf -- "$dir"; return 2; }
             fl_head_lock="$dir"
+            printf '%s\n' "$$" > "$dir/pid" || { fl_head_lock_release; return 2; }
             return 0
         fi
         if fl_head_lock_stale "$dir"; then
@@ -2125,7 +2125,7 @@ fl_head_lock_release() {
     local pid=''
     [ -n "${fl_head_lock:-}" ] || return 0
     if [ -f "$fl_head_lock/pid" ]; then IFS= read -r pid < "$fl_head_lock/pid" || pid=''; fi
-    [ "$pid" != "$$" ] || rm -rf -- "$fl_head_lock"
+    if [ -z "$pid" ] || [ "$pid" = "$$" ]; then rm -rf -- "$fl_head_lock"; fi
     fl_head_lock=""
 }
 
@@ -2133,17 +2133,24 @@ fl_mutex_acquire() {
     local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT="$FL_LOCK_WAIT" rc=0 started=$SECONDS
     HIMMEL_SUITE_SLOTS=$(fl_fast_local_slots)
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT
-    fl_head_lock_acquire || return $?
-    trap fl_head_lock_release EXIT
+    trap 'fl_head_lock_release; rm -rf "$work"' EXIT
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
+    rc=0
+    fl_head_lock_acquire || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        trap 'rm -rf "$work"' EXIT
+        trap - HUP INT TERM
+        return "$rc"
+    fi
     SUITE_LOCK_WAIT=$((FL_LOCK_WAIT - (SECONDS - started)))
     [ "$SUITE_LOCK_WAIT" -ge 1 ] || SUITE_LOCK_WAIT=1
     suite_sem_acquire_ranked fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha" "$fl_rank" || rc=$?
     if [ "$rc" -ne 0 ]; then
         fl_head_lock_release
-        trap - EXIT HUP INT TERM
+        trap 'rm -rf "$work"' EXIT
+        trap - HUP INT TERM
     fi
     return "$rc"
 }

@@ -10,7 +10,7 @@
 # Usage: bash scripts/cr/test-impacted-suites.sh
 # Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
-unset SUITE_LOCK_WAIT
+unset SUITE_LOCK_WAIT HIMMEL_FAST_LOCAL_SLOTS
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -3130,6 +3130,8 @@ for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
     if compgen -G "$FLH/mutex/head-*.lock/pid" >/dev/null || ! kill -0 "$fls_pid_a" 2>/dev/null; then break; fi
     sleep .1
 done
+fls_a_held=0
+if compgen -G "$FLH/mutex/head-*.lock/pid" >/dev/null && kill -0 "$fls_pid_a" 2>/dev/null; then fls_a_held=1; fi
 flq_bg fls-same-b "$FLH/wt-same-b" "$fls_same_head" HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=120 FL_FIXTURE_PAR_DIR="$FLS_PAR6"
 fls_pid_b=$flq_pid
 wait "$fls_pid_a"; fls_rc_a=$?
@@ -3137,7 +3139,7 @@ wait "$fls_pid_b"; fls_rc_b=$?
 fls_p1=$(grep -c '^P1' "$flr_runs")
 fls_bad=$(cat "$FLH"/fls-same-?.out | grep -c 'invalid')
 fls_rec="$FLR/.git/fast-local/$fls_same_head.tsv"
-if [ "$fls_rc_a" -eq 0 ] && [ "$fls_rc_b" -eq 0 ] && [ "$fls_p1" -eq 1 ] && [ "$fls_bad" -eq 0 ] \
+if [ "$fls_a_held" -eq 1 ] && [ "$fls_rc_a" -eq 0 ] && [ "$fls_rc_b" -eq 0 ] && [ "$fls_p1" -eq 1 ] && [ "$fls_bad" -eq 0 ] \
    && grep -Eq '^status[[:space:]]+complete$' "$fls_rec"; then
     pass 'FLS6 two same-commit runs on two slots serialize: both rc 0, one P1 run, record stays complete'
 else
@@ -3206,16 +3208,25 @@ for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
     if compgen -G "$FLH/mutex/head-*.lock/pid" >/dev/null || ! kill -0 "$fls_term_pid" 2>/dev/null; then break; fi
     sleep .1
 done
-kill -TERM "$fls_term_pid"
-wait "$fls_term_pid" 2>/dev/null
+fls_term_ready=0
+if compgen -G "$FLH/mutex/head-*.lock/pid" >/dev/null && kill -0 "$fls_term_pid" 2>/dev/null; then fls_term_ready=1; fi
+fls_term_sent=1
+if [ "$fls_term_ready" -eq 1 ]; then kill -TERM "$fls_term_pid" && fls_term_sent=0; fi
+wait "$fls_term_pid" 2>/dev/null; fls_term_rc=$?
 : > "$FLH/term-release"
 wait "$fls_term_holder"
-if ! compgen -G "$FLH/mutex/head-*.lock" >/dev/null; then
+if [ "$fls_term_ready" -eq 1 ] && [ "$fls_term_sent" -eq 0 ] && [ "$fls_term_rc" -eq 143 ] && ! compgen -G "$FLH/mutex/head-*.lock" >/dev/null; then
     pass 'FLS10 TERM while waiting for a slot leaves no head lock behind'
 else
-    fail "FLS10 head lock leaked: $(ls "$FLH/mutex")"
+    fail "FLS10 ready=$fls_term_ready sent=$fls_term_sent rc=$fls_term_rc leftover=$(ls "$FLH/mutex")"
 fi
 
+if compgen -G "$FLH/himmel_tmp/impacted-suites.*" >/dev/null; then
+    fail "FLS11 work dir leaked after TERM during the slot wait: $(ls -d "$FLH"/himmel_tmp/impacted-suites.* 2>&1)"
+else
+    pass 'FLS11 work dir removed after TERM during the slot wait'
+fi
+rm -rf -- "$FLH/mutex"
 echo "== fast-local slot count =="
 fls_slots() {
     (cd "$FLH" && HIMMEL_TEST_FIXTURE="${FLS_FIX:-0}" HIMMEL_FAST_LOCAL_SLOTS="${FLS_ENV:-}" PATH="$FLH/nproc-bin:$PATH" bash -c '. <(sed -n "/^fl_cpus() {/,/^fl_mutex_acquire() {/p" "$1" | sed "\$d"); fl_fast_local_slots' _ "$IS")
