@@ -1,5 +1,6 @@
 // Reader for the two hook-chain logs behind the Tool health page.
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 export const TAIL_BYTES = 16 * 1024 * 1024;
@@ -21,6 +22,21 @@ const nonNegative = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0
 const count = (n) => Number.isSafeInteger(n) && n >= 0;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+function t3WorktreeLogDirs(home) {
+  const root = join(home, '.t3', 'worktrees'), dirs = [];
+  let unreadable = false;
+  const subdirs = (dir) => {
+    try { return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() || e.isSymbolicLink()).map((e) => join(dir, e.name)); } catch (e) { if (e?.code !== 'ENOENT') unreadable = true; return []; }
+  };
+  for (const project of subdirs(root)) {
+    for (const dir of [project, ...subdirs(project)]) {
+      const logs = join(dir, '.claude', 'logs');
+      if (existsSync(logs)) dirs.push(logs);
+    }
+  }
+  return { dirs, unreadable };
+}
+
 export function chainLogPaths(env, repoRoot) {
   const skipOverride = (env.RUN_HOOK_CHAIN_SKIP_LOG || '').trim();
   const runOverride = (env.RUN_HOOK_CHAIN_RUN_LOG || '').trim();
@@ -37,6 +53,8 @@ export function chainLogPaths(env, repoRoot) {
         }
       } catch { worktreesUnreadable = true; }
     }
+    const t3 = t3WorktreeLogDirs(env.HOME || homedir());
+    dirs.push(...t3.dirs); worktreesUnreadable ||= t3.unreadable;
   }
   return {
     skip: skipOverride ? [skipOverride] : dirs.map((d) => join(d, 'hook-chain-skips.jsonl')),
@@ -74,6 +92,36 @@ function readSource(files) {
   }
   const state = unreadable ? 'error' : readable ? 'ok' : 'absent';
   return { state, rows, malformed, truncated, files: readable };
+}
+
+const READ_CHUNK = 8 * 1024 * 1024;
+
+export function readDenyRows(files, { firstDay = null, lastDay = null } = {}) {
+  const rows = [];
+  let unreadable = 0;
+  const take = (text) => {
+    if (!text.includes('"deny"')) return;
+    let r; try { r = JSON.parse(text); } catch { return; }
+    const day = typeof r?.ts === 'string' ? r.ts.slice(0, 10) : null;
+    if (day && (!firstDay || day >= firstDay) && (!lastDay || day <= lastDay)) rows.push(r);
+  };
+  for (const file of files) {
+    let fd;
+    try { fd = openSync(file, 'r'); } catch (e) { if (e?.code !== 'ENOENT') unreadable++; continue; }
+    try {
+      const chunk = Buffer.alloc(READ_CHUNK);
+      let carry = Buffer.alloc(0), pos = 0, n;
+      while ((n = readSync(fd, chunk, 0, READ_CHUNK, pos)) > 0) {
+        pos += n;
+        const buf = Buffer.concat([carry, chunk.subarray(0, n)]), cut = buf.lastIndexOf(10);
+        if (cut < 0) { carry = buf; continue; }
+        carry = buf.subarray(cut + 1);
+        for (const line of buf.toString('utf8', 0, cut).split('\n')) take(line);
+      }
+      if (carry.length) take(carry.toString('utf8'));
+    } catch { unreadable++; } finally { closeSync(fd); }
+  }
+  return { rows, unreadable };
 }
 
 export function readChainLogs(env = process.env, repoRoot = null) {

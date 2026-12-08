@@ -331,6 +331,17 @@ function eligibleWords(h) {
   if (!isNum(h.eligible_calls)) return "eligible tools unknown";
   return isNum(h.outside_eligible) && h.outside_eligible > 0 ? `÷${h.eligible_calls} eligible call attempts · Count check failed: ${h.outside_eligible} refused on another tool` : `÷${h.eligible_calls} eligible call attempts`;
 }
+const FP_STATE_WORDS = { "not-read": "Guard false-positive signals were not read for this view.", absent: "No hook-run log was readable, so no guard false-positive signal can be computed.", error: "Guard false-positive signals could not be computed." };
+const FP_VERDICT_WORDS = { harmful: "Harmful: fires often and most refusals stop nothing", keep: "Keep" };
+const tokensM = (v) => (!isNum(v) ? "—" : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : String(v));
+function guardFpPanel(data) {
+  const fp = data.guard_fp;
+  if (!fp || fp.state !== "ok") return `<p class="nodata" data-guard-fp-state="${esc(fp ? fp.state : "not-read")}">${esc(FP_STATE_WORDS[fp ? fp.state : "not-read"] || FP_STATE_WORDS.error)}</p>`;
+  const t = fp.thresholds || {};
+  const rows = (fp.guards || []).map((g) => `<tr data-guard-fp="${esc(g.member)}">${tdWrap(esc(g.member.replace(/\.sh$/, "")))}${td(num(g.refusals))}${td(num(g.joined))}${td(pct(g.reached_anyway_rate))}${td(pct(g.no_write_verb_rate))}${td(`${tokensM(g.reaction_tokens)} (+${tokensM(g.reaction_cache_read_tokens)} cache reads)`)}${tdWrap(esc(FP_VERDICT_WORDS[g.verdict] || g.verdict))}</tr>`);
+  const note = `<p class="sub" data-guard-fp-note>${num(fp.denies)} refused calls in this window, ${num(fp.joined)} matched to a session transcript from ${num(fp.sessions)} sessions. Harmful means at least ${num(t.minRefusals)} refusals, at least ${pct(t.minReachedAnywayRate)} reached the same goal within ${num(fp.reaction_window)} calls and, for write guards, at least ${pct(t.minNoWriteVerbRate)} of refused Bash commands held no write verb. Suggestion only: no guard changes.</p>`;
+  return `${note}${table(["Guard", "Refused", "Matched", "Reached anyway", "No write verb", "Reaction tokens", "Verdict"], rows, "No guard refused a call in this window", "thtab")}`;
+}
 function classifierPanel(data) {
   const rows = (data.hooks || []).filter((h) => isClassifier(h.class)).sort((a, b) => b.failures - a.failures);
   return table(["Category", "Denied", "Label"], rows.map((h) => `<tr data-classifier-row="${esc(h.class)}">${td(esc(h.class.replace(/^denied\/classifier:?/, "") || "classifier"))}${td(num(h.failures))}${td("category · reason unverified")}</tr>`), "No classifier denial recorded in this window");
@@ -396,6 +407,7 @@ function overview(data, st, ui) {
 ${box("tools", "Tools", "Which tool, skill, hook or plugin fails most? Each name opens its drill-in.", toolList(data, st.inventory, ui), "First build")}
 ${launchesBox()}
 <div class="th-cols">${box("guards", "Guards that refuse most", "Which guard blocks the most calls? The rate is over the calls to the tools each guard is wired to check; the Bash-only rate is the older denominator, kept for comparison. A refusal can be correct.", guardsPanel(data, ui), "÷ eligible call attempts")}${box("classifier", "Classifier denials", "Which calls did the auto-mode classifier deny? A count per category; the reason stays unverified.", classifierPanel(data), "reason unverified")}</div>
+${box("guard-fp", "Did the refusals stop anything?", "For each guard: how often the agent reached the same goal with a reshaped call right after the refusal, how often the refused write guard's command had no write verb, and what the reaction cost in tokens. Read from the hook-run logs of this checkout and every T3 worktree, joined to the session transcripts.", guardFpPanel(data), "false-positive signals")}
 ${box("lanes", "Bash on each lane", "Does Bash fail more on one lane?", lanePanel(data))}
 ${box("roles", "Role, lane and profile", "Which role ran on which lane under which profile, and how much of the fleet the launch records leave unnamed?", crossTabPanel(data))}
 ${box("unused", "Loaded, never used", "Costs usage in every session; could load on demand. The cost is the estimated tokens per listing, not a measured gain.", candidatesPanel(data) + profilePanel(data))}`;

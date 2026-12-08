@@ -1,11 +1,12 @@
 // Shared read-only rollup for the Tool health page and chief board.
 // Denominators live in eval-runs metadata; class/recovery rows come from worker-failures.
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { estimateProfileListing } from './profile-listing.mjs';
-import { memberOfGuardClass, rollupChain } from './chain-incidents.mjs';
+import { chainLogPaths, memberOfGuardClass, readDenyRows, rollupChain } from './chain-incidents.mjs';
 import { t3Evals } from './t3-tool-health.mjs';
 
 export const LANES = ['native', 'claudex', 'openrouter', 'cloud', 't3', 'unknown'];
@@ -66,7 +67,7 @@ function readListing(path) {
   try { const j = JSON.parse(readFileSync(path, 'utf8')); return j && typeof j === 'object' && !Array.isArray(j) ? j : {}; }
   catch { return {}; }
 }
-export function readToolHealth(env = process.env, query = new URLSearchParams(), now = Date.now(), { estimateListing = false, rtk, eligible, chain, t3 } = {}) {
+export function readToolHealth(env = process.env, query = new URLSearchParams(), now = Date.now(), { estimateListing = false, rtk, eligible, chain, t3, guardFp } = {}) {
   const home = env.HOME || homedir();
   const listing = env.HIMMEL_PROFILE_LISTING ? readListing(env.HIMMEL_PROFILE_LISTING)
     : estimateListing ? estimateProfileListing({ configDir: env.CLAUDE_CONFIG_DIR || join(home, '.claude') }) : {};
@@ -74,7 +75,7 @@ export function readToolHealth(env = process.env, query = new URLSearchParams(),
   const merged = Array.isArray(t3) ? t3Evals(t3, new Set(evals.flatMap((r) => r?.eval === 'leg-trajectory' && typeof r.run_id === 'string' && Array.isArray(r.meta?.tool_health) && r.meta.tool_health.length ? [r.run_id] : []))) : null;
   return rollupToolHealth(merged ? [...evals, ...merged.evals] : evals,
     readRows(env.HIMMEL_WORKER_SESSION_FAILURES_LEDGER || join(home, '.himmel', 'leg-failures.jsonl')), query, now, listing,
-    { rtk, eligible, chain, launches: readLaunchRows(join(home, '.himmel', 'launch-refusals.jsonl')), t3: merged && { threads: merged.threads, calls: merged.calls, deduped_sessions: merged.deduped } });
+    { rtk, eligible, chain, guardFp: guardFp ?? ((a) => guardFpFromChain(a.chain, { claudeDir: env.CLAUDE_CONFIG_DIR || join(home, '.claude'), firstDay: a.firstDay, lastDay: a.lastDay })), launches: readLaunchRows(join(home, '.himmel', 'launch-refusals.jsonl')), t3: merged && { threads: merged.threads, calls: merged.calls, deduped_sessions: merged.deduped } });
 }
 
 const matcherTool = (tool) => /^(?:Skill|Agent):/.test(tool) ? tool.slice(0, tool.indexOf(':')) : tool;
@@ -122,7 +123,7 @@ const profileOf = (...candidates) => {
   return c ?? 'unknown';
 };
 
-export function rollupToolHealth(evals, failures, query = new URLSearchParams(), now = Date.now(), listing = {}, { rtk, eligible, chain, launches, t3 } = {}) {
+export function rollupToolHealth(evals, failures, query = new URLSearchParams(), now = Date.now(), listing = {}, { rtk, eligible, chain, launches, t3, guardFp } = {}) {
   const days = query.get('days') === '30' ? 30 : 7;
   const since = query.get('since');
   const lastDay = dayOf(now), firstDay = since ? dayOf(Date.parse(since)) : dayOf(Date.parse(lastDay) - (days - 1) * 86400000);
@@ -333,6 +334,8 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     lane_unknown_sessions: new Set(noLane.map((s) => s.session)).size, sessions: new Set(filtered.map((s) => s.session)).size, remainder };
   const refused = new Map(result.hooks.filter((h) => h.class.startsWith('denied/')).map((h) => [memberOfGuardClass(h.class), h.refusals]));
   const chainOut = rollupChain(chain, { firstDay, lastDay, refused });
+  let guard_fp = { state: 'not-read' };
+  if (typeof guardFp === 'function') { try { guard_fp = guardFp({ chain, firstDay, lastDay }); } catch { guard_fp = { state: 'error' }; } }
   result.hooks = result.hooks.map(({ refusals, ...h }) => ({ ...h, reason_gap: chainOut.gaps?.[memberOfGuardClass(h.class)] ?? null }));
   const { gaps, ...chainShown } = chainOut ?? {};
   const withPartition = new Set(), withoutPartition = new Set(), digestV = {};
@@ -346,7 +349,160 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     ? Object.fromEntries(OUTCOMES.map((k) => [k, result.tools.reduce((n, t) => n + t.outcomes[k], 0)])) : null;
   const outcome_coverage = { sessions: withPartition.size + withoutPartition.size, with_partition: withPartition.size, without_partition: withoutPartition.size,
     comparable: withoutPartition.size === 0 && Object.keys(digestV).length === 1 };
-  return { state: slots.size ? 'ok' : 'absent', ...result, outcomes: outcomesTotal, outcome_coverage, definitions: { digest_v: digestV }, eligible_fingerprint: eligibleFingerprint(eligible), window_days: windowDays, first_day: firstDay, last_day: lastDay, profiles: byProfile, drop_candidates, class_rates: Object.fromEntries(class_rates), class_counts, comparison: [...comparison.values()], teams, cross_tab, attribution, bash: bashRollup(filtered, usable, rtk), coverage: coverageOf(everySlot.filter((s) => matches(s)), new Set(sessions.keys()), rtk, firstDay, lastDay, t3), chain: chainOut.state === 'not-read' ? chainOut : chainShown, launches_refused: rollupLaunches(launches, firstDay, lastDay), filters: { models: [...models].sort(), lanes: LANES, roles: [...roles].sort(), profiles: [...profiles].sort(), teams: TEAMS.filter((t) => everySlot.some((s) => s.team === t)) }, selected };
+  return { state: slots.size ? 'ok' : 'absent', ...result, outcomes: outcomesTotal, outcome_coverage, definitions: { digest_v: digestV }, eligible_fingerprint: eligibleFingerprint(eligible), window_days: windowDays, first_day: firstDay, last_day: lastDay, profiles: byProfile, drop_candidates, class_rates: Object.fromEntries(class_rates), class_counts, comparison: [...comparison.values()], teams, cross_tab, attribution, bash: bashRollup(filtered, usable, rtk), coverage: coverageOf(everySlot.filter((s) => matches(s)), new Set(sessions.keys()), rtk, firstDay, lastDay, t3), chain: chainOut.state === 'not-read' ? chainOut : chainShown, guard_fp, launches_refused: rollupLaunches(launches, firstDay, lastDay), filters: { models: [...models].sort(), lanes: LANES, roles: [...roles].sort(), profiles: [...profiles].sort(), teams: TEAMS.filter((t) => everySlot.some((s) => s.team === t)) }, selected };
+}
+
+export const GUARD_FP_VERDICT = { minRefusals: 100, minJoined: 30, minReachedAnywayRate: 0.4, minNoWriteVerbRate: 0.4 };
+export const REACTION_WINDOW = 6;
+export const WRITE_GUARDS = new Set(['block-write-into-main-checkout.sh', 'block-edit-live-settings.sh', 'block-bank-lift-writes.sh',
+  'block-himmel-config-writes.sh', 'guard-bus-store.sh', 'block-destructive-commands.sh', 'block-chokepoint-env-prefix.sh',
+  'guard-pr-check-literal.sh', 'block-read-secrets.sh']);
+const WORD = /[A-Za-z0-9_./~-]{3,}/g;
+const words = (s) => new Set(String(s ?? '').match(WORD) ?? []);
+const similarity = (a, b) => { const A = words(a), B = words(b); let both = 0; for (const w of A) if (B.has(w)) both++; return both / Math.max(1, A.size + B.size - both); };
+const callText = (input) => !input || typeof input !== 'object' ? '' : String(input.command || input.file_path || input.path || input.pattern || JSON.stringify(input).slice(0, 2000)).slice(0, 4000);
+const unquote = (s) => s.replace(/<<-?\s*'?(\w+)'?[\s\S]*?\n\1\b/g, ' HEREDOC ').replace(/'[^']*'/g, "''").replace(/"(?:\\.|[^"\\])*"/g, '""');
+const WRITE_VERB = new RegExp([
+  String.raw`(?<![<>&\d])>(?!\s*/dev/null|&)`, String.raw`\btee\b`, String.raw`\bsed\s+(-\w*i|--in-place)`,
+  String.raw`\b(rm|rmdir|mv|cp|touch|truncate|install|ln|chmod|mkdir|rsync|dd|patch)\b`,
+  String.raw`\bgit\s+(-C\s+\S+\s+)?(commit|push|checkout|switch|reset|restore|rebase|merge|stash|clean|branch\s+-[dDmM]|worktree\s+(add|remove|prune)|add|rm|mv|pull|fetch|clone|apply|am|tag|update-ref|config)\b`,
+  String.raw`\bgh\s+(pr|issue|release|api|repo)\s+(create|merge|edit|close|comment|delete|review|-X|--method)`, String.raw`\bkill`, String.raw`\bpkill`,
+  String.raw`\b(python3?|node|bun|perl|ruby)\b(?!.*--version)`, String.raw`\bnpm\s+(i|install|ci|run)`, String.raw`\bjira\b.*\b(create|edit|transition|comment)`,
+  'HEREDOC', String.raw`\bxargs\b`, String.raw`\beval\b`, String.raw`\bbash\s+(-c|\S+\.sh)`, String.raw`\bsh\s+-c`].join('|'));
+export const hasWriteVerb = (command) => WRITE_VERB.test(unquote(String(command ?? '')));
+
+const transcriptMemo = new Map();
+const MEMO_MAX = 256;
+function parseTranscript(file) {
+  let st; try { st = statSync(file); } catch { return null; }
+  const key = `${file}\0${st.mtimeMs}\0${st.size}`, hit = transcriptMemo.get(key);
+  if (hit) return hit;
+  const calls = [], results = new Map(), usage = new Map(), order = [];
+  let text; try { text = readFileSync(file, 'utf8'); } catch { return null; }
+  for (const line of text.split('\n')) {
+    if (!line.includes('"tool_use"') && !line.includes('"tool_result"') && !line.includes('"usage"')) continue;
+    let e; try { e = JSON.parse(line); } catch { continue; }
+    const m = e?.message ?? {}, c = m.content;
+    if (e.type === 'assistant') {
+      const mid = m.id;
+      if (mid && !usage.has(mid)) {
+        const u = m.usage ?? {};
+        usage.set(mid, { fresh: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0), cache_read: u.cache_read_input_tokens || 0 });
+        order.push(mid);
+      }
+      if (Array.isArray(c)) for (const b of c) if (b?.type === 'tool_use' && typeof b.id === 'string') calls.push({ id: b.id, name: b.name, text: callText(b.input), mid });
+    } else if (Array.isArray(c)) {
+      for (const b of c) if (b?.type === 'tool_result') { const body = typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? ''); results.set(b.tool_use_id, { error: !!b.is_error, body: body.slice(0, 600) }); }
+    }
+  }
+  const parsed = { calls, results, usage, order };
+  if (transcriptMemo.size >= MEMO_MAX) transcriptMemo.clear();
+  transcriptMemo.set(key, parsed);
+  return parsed;
+}
+
+function reactionsIn(parsed, denies, out) {
+  const { calls, results, usage, order } = parsed;
+  calls.forEach((call, i) => {
+    const deny = denies.get(call.id);
+    if (!deny || out.has(call.id)) return;
+    let outcome = 'stopped', ended = call.mid;
+    const last = Math.min(calls.length, i + 1 + REACTION_WINDOW);
+    for (let j = i + 1; j < last; j++) {
+      const next = calls[j], res = results.get(next.id) ?? { error: false, body: '' };
+      const refused = denies.has(next.id) || res.body.includes('hook error') || res.body.includes('PreToolUse');
+      const close = similarity(call.text, next.text) >= 0.35 || (next.name !== call.name && [...words(next.text)].some((w) => w.includes('/') && call.text.includes(w)));
+      ended = next.mid;
+      if (refused) continue;
+      if (close && !res.error) { outcome = next.name === call.name ? 'reshaped' : 'switched-tool'; break; }
+    }
+    const k = order.indexOf(call.mid);
+    const from = k + 1, to = Math.max(from, order.indexOf(ended));
+    let fresh = 0, cacheRead = 0;
+    if (k >= 0) for (const mid of order.slice(from, to + 1)) { const u = usage.get(mid); if (u) { fresh += u.fresh; cacheRead += u.cache_read; } }
+    out.set(call.id, { outcome, tokens: fresh, cache_read_tokens: cacheRead, text: call.text });
+  });
+}
+
+export function findTranscripts(sessions, claudeDir) {
+  const want = new Set(sessions), found = new Map([...want].map((s) => [s, []]));
+  const root = join(claudeDir, 'projects');
+  let projects = []; try { projects = readdirSync(root); } catch { return found; }
+  for (const project of projects) {
+    let names; try { names = readdirSync(join(root, project)); } catch { continue; }
+    for (const name of names) {
+      const id = name.endsWith('.jsonl') ? name.slice(0, -6) : name;
+      if (!want.has(id)) continue;
+      if (name.endsWith('.jsonl')) found.get(id).push(join(root, project, name));
+      else { try { for (const f of readdirSync(join(root, project, name, 'subagents'))) if (f.endsWith('.jsonl')) found.get(id).push(join(root, project, name, 'subagents', f)); } catch { continue; } }
+    }
+  }
+  return found;
+}
+
+export function denyCalls(rows, { firstDay = null, lastDay = null } = {}) {
+  const denies = new Map();
+  for (const r of rows) {
+    if (!r || typeof r !== 'object' || r.origin !== 'production' || typeof r.callId !== 'string' || !Array.isArray(r.members)) continue;
+    const day = typeof r.ts === 'string' ? r.ts.slice(0, 10) : null;
+    if (!day || (firstDay && day < firstDay) || (lastDay && day > lastDay)) continue;
+    const members = r.members.filter((m) => m && m.outcome === 'deny' && typeof m.member === 'string').map((m) => m.member);
+    if (!members.length) continue;
+    const prev = denies.get(r.callId);
+    if (prev) { for (const m of members) prev.members.add(m); continue; }
+    denies.set(r.callId, { members: new Set(members), session: r.session, tool: r.tool, ts: r.ts });
+  }
+  return denies;
+}
+
+export const guardVerdict = (g, t = GUARD_FP_VERDICT) => g.refusals >= t.minRefusals && g.joined >= t.minJoined && g.reached_anyway_rate >= t.minReachedAnywayRate
+  && (g.no_write_verb_rate === null || g.no_write_verb_rate >= t.minNoWriteVerbRate) ? 'harmful' : 'keep';
+
+export function guardFalsePositives(denies, transcripts) {
+  const reactions = new Map();
+  for (const files of transcripts.values()) for (const f of files) { const parsed = parseTranscript(f); if (parsed) reactionsIn(parsed, denies, reactions); }
+  const by = new Map();
+  for (const [id, d] of denies) {
+    const reaction = reactions.get(id);
+    for (const member of d.members) {
+      const g = by.get(member) ?? { member, class: `denied/${member.replace(/\.sh$/, '')}`, refusals: 0, joined: 0, reached_anyway: 0, reshaped: 0, switched_tool: 0, stopped: 0,
+        bash_joined: 0, no_write_verb: 0, reaction_tokens: 0, reaction_cache_read_tokens: 0 };
+      by.set(member, g); g.refusals++;
+      if (!reaction) continue;
+      g.joined++; g.reaction_tokens += reaction.tokens; g.reaction_cache_read_tokens += reaction.cache_read_tokens;
+      if (reaction.outcome === 'stopped') g.stopped++; else { g.reached_anyway++; if (reaction.outcome === 'reshaped') g.reshaped++; else g.switched_tool++; }
+      if (WRITE_GUARDS.has(member) && d.tool === 'Bash') { g.bash_joined++; if (!hasWriteVerb(reaction.text)) g.no_write_verb++; }
+    }
+  }
+  const guards = [...by.values()].map((g) => {
+    const row = { ...g, reached_anyway_rate: rate(g.reached_anyway, g.joined), no_write_verb_rate: WRITE_GUARDS.has(g.member) ? rate(g.no_write_verb, g.bash_joined) : null };
+    return { ...row, verdict: guardVerdict(row) };
+  }).sort((a, b) => b.refusals - a.refusals || (a.member < b.member ? -1 : 1));
+  return { denies: denies.size, joined: [...denies.keys()].filter((id) => reactions.has(id)).length, guards, thresholds: GUARD_FP_VERDICT, reaction_window: REACTION_WINDOW };
+}
+
+export function guardFpFromRows(rows, { claudeDir, firstDay = null, lastDay = null } = {}) {
+  const denies = denyCalls(rows, { firstDay, lastDay });
+  const sessions = [...new Set([...denies.values()].map((d) => d.session).filter((s) => typeof s === 'string'))];
+  const transcripts = findTranscripts(sessions, claudeDir);
+  return { state: 'ok', first_day: firstDay, last_day: lastDay, sessions: sessions.length, transcripts: [...transcripts.values()].reduce((n, f) => n + f.length, 0), ...guardFalsePositives(denies, transcripts) };
+}
+
+export function guardFpFromChain(chain, { claudeDir, firstDay, lastDay }) {
+  if (chain?.run?.state !== 'ok' || !Array.isArray(chain.run.rows)) return { state: chain ? 'absent' : 'not-read' };
+  return guardFpFromRows(chain.run.rows, { claudeDir, firstDay, lastDay });
+}
+
+export function guardFpFromLogs(env, repoRoot, { firstDay = null, lastDay = null, logs = null } = {}) {
+  const home = env.HOME || homedir();
+  const { rows, unreadable } = readDenyRows(logs?.length ? logs : chainLogPaths(env, repoRoot).run, { firstDay, lastDay });
+  return { logs_unreadable: unreadable, ...guardFpFromRows(rows, { claudeDir: env.CLAUDE_CONFIG_DIR || join(home, '.claude'), firstDay, lastDay }) };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] === 'guard-fp') {
+  const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
+  const logs = process.argv.flatMap((a, i) => (a === '--log' ? [process.argv[i + 1]] : []));
+  console.log(JSON.stringify(guardFpFromLogs(process.env, arg('--repo') ?? process.env.HIMMEL_REPO ?? null, { firstDay: arg('--from'), lastDay: arg('--to'), logs }), null, 1));
 }
 
 function coverageOf(window, digested, rtk, firstDay, lastDay, t3) {
