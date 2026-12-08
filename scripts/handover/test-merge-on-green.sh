@@ -91,6 +91,23 @@ STUB
     cp "$SCRIPT_DIR/../lib/coderabbit-available.sh" "$tmp/scripts/lib/coderabbit-available.sh"
     cp "$SCRIPT_DIR/../lib/coderabbit-trigger-ledger.sh" "$SCRIPT_DIR/../lib/nwo.sh" "$SCRIPT_DIR/../lib/coderabbit-signal.sh" "$tmp/scripts/lib/"
     cp "$SCRIPT_DIR/../lib/handover-path.sh" "$tmp/scripts/lib/handover-path.sh"
+    cat > "$tmp/scripts/lib/interaction-call.sh" <<'STUBIC'
+interaction_phase() { printf 'shadow'; }
+interaction_target_state() { IC_TARGET=no; }
+interaction_reason_category() { printf 'pass'; }
+interaction_call() { IC_RESULT=skip IC_TARGET=no IC_PHASE=- IC_REASON="" IC_AUDIT="" IC_NEXT="" IC_LIVE="" IC_EVAL=""; return 0; }
+interaction_tip_check() { IC_RESULT=skip IC_TARGET=no IC_PHASE=- IC_REASON="" IC_AUDIT="" IC_NEXT="" IC_LIVE="" IC_EVAL=""; return 0; }
+interaction_receipt() { return 0; }
+interaction_confirm() { return 0; }
+interaction_cmd_verdict() {
+    if [ "${1:-1}" != 0 ]; then
+        case "${2:-}" in
+            *"base branch policy prohibits the merge"*|*"equired status check"*|*"Repository rule violations"*|*"approving review is required"*|*"Head branch was modified"*|*"Pull request is not mergeable"*) printf 'rejected'; return 0 ;;
+        esac
+    fi
+    printf 'uncertain'
+ }
+STUBIC
     cp "${GO_GATE_SRC:-$SCRIPT_DIR/../lib/go-gate.sh}" "$tmp/scripts/lib/go-gate.sh"
     for _mog_lib in go-head-nogo.sh load-dotenv.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh project-mode.sh coderabbit-trigger-ledger.sh coderabbit-available.sh; do
         cp "$SCRIPT_DIR/../lib/$_mog_lib" "$tmp/scripts/lib/$_mog_lib"
