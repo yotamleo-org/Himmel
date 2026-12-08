@@ -1181,6 +1181,16 @@ class TestJobHeartbeat(unittest.TestCase):
         self.assertTrue(warnings)
         self.assertTrue(all("no progress" in w for w in warnings), warnings)
 
+    def test_non_finite_or_bool_windows_fail_closed_instead_of_waiting_forever(self):
+        def probe():
+            return False, "step-1"
+
+        for name in ("stall_abort_s", "warn_after_s"):
+            for bad in (float("nan"), float("inf"), float("-inf"), True):
+                with self.subTest(name=name, bad=bad):
+                    with self.assertRaises(ValueError):
+                        self._watch(probe, **{name: bad})
+
     def test_probe_errors_count_as_no_progress(self):
         def probe():
             raise self.mod.ColabMcpError("probe failed")

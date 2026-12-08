@@ -9,6 +9,7 @@ import datetime
 import fcntl
 import http.client
 import json
+import math
 import os
 import re
 import signal
@@ -1065,6 +1066,9 @@ def watch_job_progress(
 
     Warns every warn_after_s; aborts only after stall_abort_s without progress.
     """
+    for name, value in (("warn_after_s", warn_after_s), ("stall_abort_s", stall_abort_s)):
+        if isinstance(value, bool) or not math.isfinite(value):
+            raise ValueError(f"{name} must be a finite number, got {value!r}")
     warn = warn or (lambda msg: sys.stderr.write(f"colab-mcp-stdio: {msg}\n"))
     start = last_progress = clock()
     marker = None
