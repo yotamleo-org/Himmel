@@ -53,6 +53,7 @@ MCP_JIRA_OK	grant	registry	-
 MEMORY_CAPTURE_OK	grant	registry	-
 MERGED_PR_COMMIT_OK	grant	registry	-
 MILESTONE_MESSAGE_OK	grant	registry	-
+NEW_COMMENT_EDIT_OK	grant	registry	-
 ORCH_GUARD_DISABLE	grant	registry	-
 PLATFORMS_TESTED_OK	grant	registry	-
 PR_CHECK_ARGS_OK	grant	registry	-
