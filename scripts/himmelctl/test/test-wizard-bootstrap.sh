@@ -1,30 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-bootstrap.sh: hermetic tests for the himmelctl bootstrap
-# shim: scripts/himmelctl/bootstrap.sh (darwin
-# brew / linux apt). A throwaway HIMMELCTL_REPO_ROOT fixture (the
-# same env-var seam bin.js itself honors) carries a stub bin.js so the
-# hand-off is observable without ever touching the real wizard; a stub
-# PATH carries a fake `sudo` install shell-out so a real
-# node/bun install is never triggered against the real machine.
-#
-# Covers:
-#   A. node present -> short-circuits straight to the hand-off; the
-#      platform installer is never invoked (T7 done-check c).
-#   B. --dry-run, node absent -> prints the install plan + the
-#      hand-off command; nothing is invoked or mutated (T7 done-check a).
-#   C. node absent, non-dry-run, install does NOT make node resolvable ->
-#      the installer IS invoked, but bootstrap prints exactly ONE re-run
-#      line instead of chaining to bin.js (the PATH-refresh trap, T7
-#      done-check b).
-#   D. node absent, non-dry-run, install DOES make node resolvable ->
-#      chains to bin.js with "install".
-#   F. CR r1 FIX 1/2: the package-manager install plan/line no longer asks
-#      for `bun` on non-darwin apt (bun is not an apt package). apt gets
-#      `nodejs npm` only; a bun-is-optional note is printed instead.
-#   G. CR r1 FIX 1/2: the platform installer itself EXITS
-#      NONZERO (a genuine apt failure, not just a not-yet-refreshed-PATH)
-#      -> bootstrap.sh prints "node install failed" and aborts immediately (no
-#      re-run line).
+# test-wizard-bootstrap.sh: hermetic tests for scripts/himmelctl/bootstrap.sh (darwin brew / linux apt) against a throwaway repo-root fixture.
 
 set -euo pipefail
 

@@ -1,13 +1,5 @@
-// scripts/telegram/quota-gauge-codex.ts
-// WS9 Codex lane probe. Parse the primary (5h) and secondary
-// (weekly) banks' used_percent + reset_at out of a ~/.codex/logs_2.sqlite*
-// rate-limit blob and build canonical quota-gauge rows. A best-effort
-// PIGGYBACK on the (rare) hermes Codex dispatch: no standalone lean-invoke
-// command (F5, YAGNI until a reader consumes it), no new poll. Pure parse +
-// row-build are fixture-tested here; the thin append is wired at the hermes
-// Codex dispatch touchpoint (deferred, see Task 4 verify / PR body: no such
-// touchpoint on main yet, and a parallel change owns the hermes Codex
-// surface).
+// scripts/telegram/quota-gauge-codex.ts — WS9 Codex lane probe: parse the 5h and weekly banks' used_percent + reset_at from a ~/.codex/logs_2.sqlite* rate-limit blob into canonical quota-gauge rows.
+// A best-effort piggyback on the rare hermes Codex dispatch, with no standalone command and no new poll; pure parse and row-build are fixture-tested here.
 import type { QuotaGaugeRecord } from "./quota-gauge";
 
 export type CodexBank = { usedPct: number; resetAtMs: number | null };

@@ -529,7 +529,7 @@ test("PHI/egress pre-check runs BEFORE git worktree add, ensureWorkspaceTrust an
   const guardIdx = src.indexOf("--guard-check");
   const wtIdx = src.indexOf('"worktree", "add"');
   const trustIdx = src.indexOf("ensureWorkspaceTrust(worktree);");
-  const authIdx = src.indexOf("runAuthPreflightWithBackoff(");
+  const authIdx = src.indexOf("await runAuthPreflightWithBackoff(");
   expect(guardIdx).toBeGreaterThan(-1);
   expect(wtIdx).toBeGreaterThan(-1);
   expect(trustIdx).toBeGreaterThan(-1);

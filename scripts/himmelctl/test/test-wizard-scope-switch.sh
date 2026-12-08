@@ -1,35 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-scope-switch.sh: hermetic tests for the himmelctl `scope`
-# subcommand (scope-switch MVP): `scope get` / `scope status`
-# read the current scope; `scope set <project|user>` re-projects the install
-# to the target scope (wires the target scope, UNWIRES the old scope, refuses
-# to leave any item wired in BOTH scopes). Drives bin.js end-to-end via a
-# HIMMELCTL_REPO_ROOT fixture carrying a small manifest + STUB wire/unwire
-# primitives (never the real wire-*.sh) that set/del a statusLine.command key
-# the settings-key probe reads, so a single wire item genuinely RELOCATES
-# its settings.json by scope (project: target/.claude, user: $HOME/.claude).
-# Mirrors sibling test-wizard-*.sh conventions (fake HOME +
-# HIMMELCTL_CACHE_DIR/HIMMELCTL_REPO_ROOT, node by absolute path, winpath for
-# node.exe's MSYS-path blindness).
-#
-# Covers:
-#   a. project->user switch: the OLD (project) scope's wiring is GONE and the
-#      NEW (user) scope's is PRESENT.
-#   b. state.json is re-keyed to the target scope (the old project key is
-#      DELETED, the user key is present, so no item is enabled in both
-#      scopes); the recorded scope (install-profile cache) is flipped to
-#      'user' and `scope get` returns 'user'.
-#   c. FAIL-CLOSED: a full-offboard-only item that exists in BOTH scopes with
-#      NO runnable unwire descriptor, present in the old scope, REFUSES the
-#      whole switch (exit 3, zero mutation, distinct from a real
-#      mid-switch error) and is named; the UNWIREABLE wire item is NOT named
-#      (correctly excluded).
-#   c2. the fail-closed pre-flight runs BEFORE the --dry-run check, so
-#      `--dry-run` predicting THIS refusal still exits 3, not 0.
-#   d. `--dry-run` prints the plan (unwire old, wire new, re-key) and changes
-#      nothing, for a switch that is not fail-closed.
-#   e. non-interactive without `--yes` refuses (exit 2, zero mutation).
-#   f. `scope get` / `scope status` print the current scope (the read path).
+# test-wizard-scope-switch.sh: hermetic tests for `himmelctl scope get|status|set <project|user>`.
 
 set -euo pipefail
 

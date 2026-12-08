@@ -1,40 +1,7 @@
 #!/usr/bin/env python3
-# semantic-merge.py -- the stdlib half of semantic-update.sh.
-# Owns the content-hash manifest (<out>/semantic-manifest.json) and the merge of
-# a scratch semantic extraction into the live <out>/graph.json. Never imports
-# the `graphify` package (not importable from system python3; see
-# harden-graph.py's header).
-#
-#   plan  --root R --out O --max-files N --plan P   diff corpus vs manifest
-#   seed  --root R --out O                          stamp current hashes only
-#   merge --out O --scratch S --plan P --runtime-s T --tokens-in I --tokens-out J
-#   unrestore --out O              before an AST rebuild: set aside the nodes stamped `_restored`,
-#                                  with their edges; restore puts them back
-#   restore --out O --before B [--root R] [--rebuilt]  put back the semantic items an AST rebuild
-#                                  (ast-update.sh) dropped from B's snapshot, stamping each node
-#                                  `_restored`; with --root, not those of files R no longer tracks,
-#                                  and drop those too; --rebuilt (graph.json is graphify's output)
-#                                  first clears that stamp from the nodes already there
-#   prune --root R --out O         drop the nodes, edges and hyperedge members of files R no longer tracks
-#   untracked --root R --graph G   list G's source files R no longer tracks, one per line
-#   status --root R --out O        backed-off, unstamped and oldest-unstamped counts
-#   unstick --out O                drop every backed-off "stuck" record so the next plan retries it
-#   held --out O                   list "<file> new N vs old M" for each file the shrink guard refused in
-#                                  both of the last two merge runs and that is still stuck on it
-#
-# A batch file that fails or is shrink-refused gets a manifest "stuck" record
-# {hash, attempts, reason, since}; a shrink refusal also carries new_nodes and
-# old_nodes. After MAX_ATTEMPTS failures on the same content a file is backed off:
-# plan skips it until its content changes, so it is not re-billed. A shrink
-# refusal is never retried a third time: the second extraction of unchanged
-# content is accepted (see the shrink guard in cmd_merge).
-#
-# Ownership rule for the merge: the AST pass (`graphify update`, hourly) owns
-# every `_origin: ast` node/edge; this step owns only `_origin: semantic` ones.
-# For each re-extracted or deleted file it drops that file's semantic nodes,
-# edges and hyperedges, then adds the scratch extraction's semantic items.
-# Clustering is left to the next AST pass, which reclusters the whole graph
-# and keeps semantic nodes.
+# semantic-merge.py -- the stdlib half of semantic-update.sh: owns <out>/semantic-manifest.json and merges a scratch semantic extraction into the live <out>/graph.json; never imports the `graphify` package.
+# Subcommands: plan, seed, merge, unrestore, restore, prune, untracked, status, unstick, held. The AST pass owns `_origin: ast` items; this step only `_origin: semantic` ones.
+# A file that fails repeatedly is backed off in the manifest "stuck" record until its content changes; a shrink refusal is never retried a third time, the second extraction of unchanged content is accepted.
 import argparse
 import hashlib
 import json

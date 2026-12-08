@@ -1,23 +1,7 @@
 #!/usr/bin/env node
-// publish-graph-map.mjs — curate a graphify GRAPH_REPORT.md into a compact,
-// tracked 60-Maps MOC note.
-//
-// WHY: the raw GRAPH_REPORT.md is 3k+ lines / 150KB+ (one ### per community,
-// 1500+ of them) — too big to track as an Obsidian note (git-diff noise every
-// refresh, sluggish vault, over-chunked in qmd). The navigational VALUE lives
-// in a few sections: Summary, God Nodes (core abstractions), Surprising
-// Connections, and the largest named communities. This tool extracts exactly
-// those into a small MOC that IS worth tracking — the full report + graph.json
-// stay repo-local (gitignored, regenerable) as the "latest in repo" substrate;
-// the MOC is what "moves" to 60-Maps on each update.
-//
-// Pure core: parseReport(text) + renderMoc(parsed, meta) are side-effect-free
-// (unit-tested). main() does the fs IO.
-//
-// Usage:
-//   publish-graph-map.mjs --report <GRAPH_REPORT.md> --out <60-Maps/note.md>
-//       --title "<Name>" --slug <kebab-slug> [--corpus <tag>]
-//       [--top-communities N] [--top-surprising N] [--source-graph <rel-path>]
+// publish-graph-map.mjs — curate a graphify GRAPH_REPORT.md (3k+ lines) into a compact, tracked 60-Maps MOC note; the full report stays repo-local.
+// Pure core parseReport(text) + renderMoc(parsed, meta) is unit-tested; main() does the fs IO.
+// Usage: publish-graph-map.mjs --report <GRAPH_REPORT.md> --out <note.md> --title "<Name>" --slug <slug> [--corpus <tag>] [--top-communities N] [--top-surprising N] [--source-graph <rel-path>]
 
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";

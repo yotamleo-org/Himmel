@@ -1,30 +1,5 @@
 #!/usr/bin/env bash
-# test-update-autostash.sh: HIMMEL_UPDATE_AUTOSTASH opt-in for himmel-update.sh
-#
-# himmel-update.sh resolves its own repo root via BASH_SOURCE/.. and cd's there,
-# so we test it by COPYING it (+ the libs it sources) into throwaway mock clones
-# and either running it as a subprocess (T1/T1b, the top-level dirty pre-check)
-# or sourcing it via the HIMMEL_UPDATE_LIB=1 seam and calling update_pull
-# directly (T2/T3, the autostash pull mechanics): the same two patterns
-# scripts/test-himmel-update.sh already uses. Hermetic: local bare upstreams
-# only, no network.
-#
-# Covers:
-#   T0  default (env unset) + UNTRACKED-only dirt → pulls clean, no refusal
-#       (the gate only needs to know about tracked changes
-#       `--ff-only` never touches untracked files and refuses on its own if an
-#       incoming path would overwrite one).
-#   T1  default (env unset) + TRACKED dirty tree → refuses (exit 1) before the
-#       chain. The control T0 proves: same gate, same env, tracked vs
-#       untracked is the only variable, and only tracked still refuses.
-#   T1b HIMMEL_UPDATE_AUTOSTASH=1 + dirty tree → takes the autostash fall-through
-#       (advisory printed, no refusal).
-#   T2  autostash, non-conflicting upstream → pull succeeds, local diff restored.
-#   T3  autostash, conflicting upstream → reports failed, stash + conflict
-#       markers preserved (guards the verified git quirk: --autostash returns 0
-#       on a reapply conflict).
-#
-# Bash 3.2 compatible.
+# test-update-autostash.sh: the HIMMEL_UPDATE_AUTOSTASH opt-in for himmel-update.sh.
 
 set -euo pipefail
 

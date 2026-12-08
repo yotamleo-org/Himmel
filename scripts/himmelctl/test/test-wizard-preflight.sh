@@ -1,25 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-preflight.sh: hermetic tests for the himmelctl install wizard's
-# preflight-first gate. Mirrors scripts/test-adopt.sh
-# conventions: a stub PATH built via scripts/lib/hermetic-path.sh, a fake HOME,
-# node launched by absolute path so the wizard's tool detection sees ONLY the
-# stub dir. Nothing on the real machine is read or written.
-#
-# Covers:
-#   1. non-interactive, missing jq -> missing-tool message + exit non-zero,
-#      WITHOUT asking anything (no install prompt).
-#   2. all hard-gate tools present -> `install --dry-run` reaches `preflight OK`.
-#   3. interactive (HIMMELCTL_INTERACTIVE=1), missing jq + a fake pkg-manager
-#      stub that logs its argv and creates the missing tool -> answering `y`
-#      triggers exactly ONE pkg-mgr call and the re-check reaches
-#      `preflight OK`.
-#   4. interactive, missing jq, stdin closed BEFORE any answer at the
-#      "Install missing tools now?" confirm -> declines safely (CR r1 FIX 8:
-#      the confirm used to hang forever on EOF-before-answer; it now uses the
-#      same EOF-safe helper as every other confirm in this file).
-#   5. `install uninstall` (two subcommands) -> hard error rc=2, nothing run
-#      (CR r2 FIX 1: the later subcommand used to silently win, so
-#      `himmelctl install uninstall` ran uninstall).
+# test-wizard-preflight.sh: hermetic tests for the install wizard's preflight-first gate.
 
 set -euo pipefail
 
