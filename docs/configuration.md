@@ -611,7 +611,9 @@ sits at the *bottom* of the precedence chain: launching shell > project
 `himmel.conf` > the `.env` line. `load_policy` skips the live environment for
 gate-policy keys: `config.json` `"policy"` > the `.env` line > unset
 (`merge-on-green.sh` is the one exception: a set live `ARMAUTOMERGE` wins,
-including `0`/`false`; when unset it falls back to the `"policy"` value).
+including `0`, `false` or an empty value; only when it is unset does it fall
+back to `load_policy`: the `"policy"` value, else the legacy `.env` line. Only
+`1`, `true`, `on` or `yes` enables; any other value refuses).
 
 Minimum config: nothing is strictly required — `USER_SLUG` is recommended
 (falls back to slugified `git config user.name`), and the four `JIRA_*` keys
