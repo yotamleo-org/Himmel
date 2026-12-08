@@ -267,7 +267,7 @@ has secret-assignment --only-view 4b "$F/perf4b-real.txt" && pass "(k) 4b still 
 
 RNDP="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(1500).toString("base64").replace(/[^A-Za-z0-9]/g, "").slice(0, 60))')"
 printf 'header\n%s\n' "$RNDP" > "$F/noent.txt"
-printf 'header\nsk-proj-%s\n' "$(rep a 20)" > "$F/noent-key.txt" # gitleaks:allow
+printf 'header\nsk-proj-%s\n' "$(rep a 20)" > "$F/noent-key.txt"
 has high-entropy "$F/noent.txt" && pass "(r) a high-entropy run is high-entropy by default" || bad "(r) default entropy"
 node "$SCAN" --no-entropy "$F/noent.txt" >/dev/null 2>&1 && pass "(r) --no-entropy skips only the high-entropy check" || bad "(r) --no-entropy on a random run"
 has provider-key --no-entropy "$F/noent-key.txt" && pass "(r) --no-entropy still reports a provider key" || bad "(r) --no-entropy keeps the key rules"
