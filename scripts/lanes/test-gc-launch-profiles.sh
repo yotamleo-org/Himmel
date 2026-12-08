@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-gc-launch-profiles.sh - gc-launch-profiles.sh removes stale settings dirs and keeps live ones; scratch HOME only.
 # Usage: bash scripts/lanes/test-gc-launch-profiles.sh   (bash 3.2-safe)
-# shellcheck disable=SC2015  # ok() cannot fail; A && ok || bad is the intended guard
+# shellcheck disable=SC2015,SC2016  # ok() cannot fail; the stub bodies are literal scripts
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
@@ -16,6 +16,13 @@ export HOME="$TMP/home"; mkdir -p "$HOME"
 export TMPDIR="$TMP/scratch"; mkdir -p "$TMPDIR"
 export HIMMEL_PROFILE_SETTINGS_DIR="$TMP/profiles"
 export HIMMEL_PROFILE_GC_REF_FILES=""
+export HIMMEL_PROFILE_GC_DAYS=14
+STUBS="$TMP/stubs"; mkdir -p "$STUBS"
+printf '%s\n' '#!/bin/sh' 'if [ -n "${GC_TEST_CRON:-}" ]; then printf "%s\n" "$GC_TEST_CRON"; fi' 'exit 0' > "$STUBS/crontab"
+printf '%s\n' '#!/bin/sh' 'if [ -n "${GC_TEST_AT:-}" ]; then printf "7\tjob\n"; fi' 'exit 0' > "$STUBS/atq"
+printf '%s\n' '#!/bin/sh' 'if [ -n "${GC_TEST_AT:-}" ]; then printf "%s\n" "$GC_TEST_AT"; fi' 'exit 0' > "$STUBS/at"
+chmod +x "$STUBS/crontab" "$STUBS/atq" "$STUBS/at"
+export PATH="$STUBS:$PATH"
 FAILED=0
 ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
@@ -60,8 +67,8 @@ if exists $LIVE_REF && grep -qx "kept-live $LIVE_REF" "$TMP/live.out"; then ok "
 if ! exists $STALE; then ok "T3 the unreferenced stale dir is still removed"; else bad "T3 stale dir survived"; fi
 
 mkdirs
-bash "$GC" --days 36500 > "$TMP/days.out"
-if exists $STALE; then ok "T4 --days widens the window"; else bad "T4 --days ignored"; fi
+bash "$GC" --days 36500 > "$TMP/days.out"; rc=$?
+if [ "$rc" = 0 ] && exists $STALE; then ok "T4 --days widens the window"; else bad "T4 --days ignored (rc=$rc)"; fi
 bash "$GC" --days x >/dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "T4 a bad --days is a usage error (rc=2)" || bad "T4 rc=$rc"
 
@@ -69,8 +76,12 @@ mkdirs
 bash "$GC" --auto >/dev/null; rc=$?
 if [ "$rc" = 0 ] && ! exists $STALE; then ok "T5 --auto collects on its first run"; else bad "T5 first --auto rc=$rc"; fi
 mkdir -p "$B/$STALE"; touch -t 202001010000 "$B/$STALE"
+bash "$GC" --auto >/dev/null; rc=$?
+if [ "$rc" = 0 ] && exists $STALE; then ok "T5 a second --auto inside a day does nothing"; else bad "T5 --auto ran twice in a day (rc=$rc)"; fi
+mkdirs
+bash "$GC" --auto --dry-run >/dev/null
 bash "$GC" --auto >/dev/null
-if exists $STALE; then ok "T5 a second --auto inside a day does nothing"; else bad "T5 --auto ran twice in a day"; fi
+if ! exists $STALE; then ok "T5 a dry-run --auto leaves no stamp, so the next --auto still collects"; else bad "T5 dry-run stamped the day"; fi
 
 mkdirs
 OUT=$(bash "$PS" user); rc=$?
@@ -84,5 +95,20 @@ HIMMEL_PROFILE_GC_REF_FILES="$TMP/unreadable-ref" bash "$GC" > "$TMP/unread.out"
 if [ "$rc" = 3 ] && exists $STALE && exists $STALE_MCP; then ok "T7 an unreadable reference source removes nothing (rc=3)"; else bad "T7 rc=$rc"; fi
 OUT=$(HIMMEL_PROFILE_GC_REF_FILES="$TMP/unreadable-ref" bash "$PS" user); rc=$?
 if [ "$rc" = 0 ] && [ -f "$OUT" ] && exists $STALE; then ok "T7 profile-settings.sh still resolves when the collector refuses"; else bad "T7 resolve rc=$rc"; fi
+
+mkdirs
+GC_TEST_CRON="0 3 * * * claude --settings $B/$LIVE_REF/user.json" bash "$GC" > "$TMP/cron.out"; rc=$?
+if [ "$rc" = 0 ] && exists $LIVE_REF && grep -qx "kept-live $LIVE_REF" "$TMP/cron.out" && ! exists $STALE; then ok "T8 a dir the crontab names is kept"; else bad "T8 rc=$rc $(cat "$TMP/cron.out")"; fi
+mkdirs
+GC_TEST_AT="claude --settings $B/$LIVE_PROC/user.json" bash "$GC" > "$TMP/at.out"; rc=$?
+if [ "$rc" = 0 ] && exists $LIVE_PROC && grep -qx "kept-live $LIVE_PROC" "$TMP/at.out" && ! exists $STALE; then ok "T8 a dir a pending at job names is kept"; else bad "T8 at rc=$rc $(cat "$TMP/at.out")"; fi
+
+if [ "$(id -u)" != 0 ]; then
+    mkdirs
+    chmod 555 "$B"
+    bash "$GC" > "$TMP/fail.out" 2>&1; rc=$?
+    chmod 755 "$B"
+    if [ "$rc" = 1 ] && exists $STALE && grep -qx "failed $STALE" "$TMP/fail.out"; then ok "T9 a removal that fails is reported and exits 1"; else bad "T9 rc=$rc $(cat "$TMP/fail.out")"; fi
+fi
 
 if [ "$FAILED" = 0 ]; then echo "ALL PASS"; else echo "$FAILED FAILED"; exit 1; fi

@@ -23,7 +23,7 @@ case "$BASE" in ''|/|*/..|*/../*|./*|../*) echo "gc-launch-profiles: unusable ba
 
 if [ "$AUTO" = 1 ]; then
     if [ -n "$(find "$BASE/.gc-stamp" -maxdepth 0 -mtime -1 2>/dev/null)" ]; then exit 0; fi
-    : > "$BASE/.gc-stamp" 2>/dev/null || exit 0
+    [ "$DRY" = 1 ] || : > "$BASE/.gc-stamp" 2>/dev/null || exit 0
 fi
 
 [ -r "$HERE/../lib/prim.sh" ] || { echo "gc-launch-profiles: scripts/lib/prim.sh unreadable" >&2; exit 2; }
@@ -69,9 +69,13 @@ for f in $REF_FILES; do
 done
 IFS="$OLDIFS"
 
-grep -oE '/(mcp-)?[0-9a-f]{12}/' "$REFS" 2>/dev/null | sort -u > "$WORK/live"
+grep -oE '/(mcp-)?[0-9a-f]{12}/' "$REFS" > "$WORK/live.raw" 2>/dev/null
+[ $? -le 1 ] || { echo "gc-launch-profiles: cannot index the live references" >&2; exit 3; }
+sort -u "$WORK/live.raw" > "$WORK/live" || { echo "gc-launch-profiles: cannot index the live references" >&2; exit 3; }
+find "$BASE" -mindepth 1 -maxdepth 1 -type d > "$WORK/dirs.raw" 2>/dev/null || { echo "gc-launch-profiles: cannot list $BASE" >&2; exit 3; }
+sort "$WORK/dirs.raw" > "$WORK/dirs" || { echo "gc-launch-profiles: cannot list $BASE" >&2; exit 3; }
 
-scanned=0; stale=0; kept=0; removed=0
+scanned=0; stale=0; kept=0; removed=0; failed=0
 while IFS= read -r path; do
     name="${path##*/}"
     case "$name" in
@@ -82,15 +86,19 @@ while IFS= read -r path; do
     scanned=$((scanned + 1))
     [ -n "$(find "$path" -maxdepth 0 -type d -mtime +"$DAYS" 2>/dev/null)" ] || continue
     stale=$((stale + 1))
-    if grep -qxF "/$name/" "$WORK/live"; then
-        kept=$((kept + 1)); printf 'kept-live %s\n' "$name"; continue
-    fi
+    grep -qxF "/$name/" "$WORK/live"
+    case $? in
+        0) kept=$((kept + 1)); printf 'kept-live %s\n' "$name"; continue ;;
+        1) ;;
+        *) echo "gc-launch-profiles: cannot read the live reference index" >&2; exit 3 ;;
+    esac
     if [ "$DRY" = 1 ]; then
         printf 'would-remove %s\n' "$name"; continue
     fi
     [ -n "$(find "$path" -maxdepth 0 -type d -mtime +"$DAYS" 2>/dev/null)" ] || continue
-    if rm -rf -- "$path"; then removed=$((removed + 1)); printf 'removed %s\n' "$name"; fi
-done < <(find "$BASE" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort)
+    if rm -rf -- "$path"; then removed=$((removed + 1)); printf 'removed %s\n' "$name"; else failed=$((failed + 1)); printf 'failed %s\n' "$name"; fi
+done < "$WORK/dirs"
 
-printf 'gc-launch-profiles: scanned %s, older than %s days %s, kept-live %s, removed %s%s\n' \
-    "$scanned" "$DAYS" "$stale" "$kept" "$removed" "$([ "$DRY" = 1 ] && printf ' (dry-run)')"
+printf 'gc-launch-profiles: scanned %s, older than %s days %s, kept-live %s, removed %s, failed %s%s\n' \
+    "$scanned" "$DAYS" "$stale" "$kept" "$removed" "$failed" "$([ "$DRY" = 1 ] && printf ' (dry-run)')"
+[ "$failed" = 0 ] || exit 1
