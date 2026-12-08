@@ -1288,6 +1288,19 @@ test("screenSudoCode: only an exact label word or a hash before six digits makes
   }
 });
 
+test("screenSudoCode: a lowercase nonce-shaped word never lets the code or the nonce through (glued, trailing, fullwidth, zero-width, alone)", () => {
+  const redacted = (t: string, out: string) => expect(screenSudoCode(t)).toEqual({ hold: false, text: out, masked: ["••••56"] });
+  redacted("ok abcd123456 ok", "ok [number held] ok");
+  redacted("x wxyz123-456 y", "x [number held] y");
+  redacted("ok ｗｘｙｚ123456 ok", "ok [number held] ok");
+  redacted("ok wxyz​123456 ok", "ok [number held] ok");
+  redacted("wxyz 123456x", "[number held]x");
+  expect(screenSudoCode("wxyz 123456-")).toEqual({ hold: true });
+  expect(screenSudoCode("wxyz 123456_")).toEqual({ hold: true });
+  expect(screenSudoCode("abcd123456")).toEqual({ hold: true });
+  expect(screenSudoCode("wxyz 123456")).toEqual({ hold: true });
+});
+
 test("screenSudoCode: a hyphen-joined pair or a leading-hyphen code is redacted, a command word is kept", () => {
   expect(screenSudoCode("here K7QF-123456 ok")).toEqual({ hold: false, text: "here [number held] ok", masked: ["••••56"] });
   expect(screenSudoCode("use -123456 now")).toEqual({ hold: false, text: "use -[number held] now", masked: ["••••56"] });

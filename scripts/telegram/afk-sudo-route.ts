@@ -217,7 +217,8 @@ function codeReply(deps: AfkSudoDeps, prompts: AfkSudoPrompts, msg: AfkSudoMsg, 
 const isOutsidePrApprove = (text: string): boolean => classify(text).kind === "approve";
 
 const CODE_WORD = /(?<![\p{L}\p{N}_])(?<![\p{L}\p{N}_]-)\d{3}[\s-]?\d{3}(?![\p{L}\p{N}_-])/u;
-const PAIR_SCREEN = /(?<![0-9A-Za-z])(?:(?![a-z]{4}\s*\d)[0-9A-Za-z]{4}\s*|(?=[A-Za-z]{0,3}\d)[0-9A-Za-z]{4}-)\d{3}[\s-]?\d{3}(?!\d)/g;
+const PAIR_SCREEN = /(?<![0-9A-Za-z])(?:[0-9A-Za-z]{4}\s*|(?=[A-Za-z]{0,3}\d)[0-9A-Za-z]{4}-)\d{3}[\s-]?\d{3}(?!\d)/g;
+const KEPT_WORD = /^[a-z]{4}\s+/;
 const CODE_WORD_GLOBAL = new RegExp(CODE_WORD.source, `${CODE_WORD.flags}g`);
 const NUMBER_LABEL = /(?:(?:^|[^\p{L}\p{N}\p{M}_]|(?<=[^\p{L}\p{N}\p{M}_])[\uFE0E\uFE0F])(?:pid|pr|decision) ?|#)$/iu;
 export const CODE_PLACEHOLDER = "[number held]";
@@ -235,9 +236,16 @@ export function screenSudoCode(text: string): SudoCodeScreen {
     folded += f;
     at += ch.length;
   }
-  const hits: { from: number; to: number }[] = [];
-  for (const m of folded.matchAll(PAIR_SCREEN)) hits.push({ from: m.index!, to: m.index! + m[0].length });
-  const pairs = hits.slice();
+  const hits: { from: number; to: number; whole?: number }[] = [];
+  for (const m of folded.matchAll(PAIR_SCREEN)) {
+    const at0 = m.index!, to = at0 + m[0].length;
+    const word = KEPT_WORD.exec(m[0]);
+    const from = word ? at0 + word[0].length : at0;
+    const clean = new RegExp(CODE_WORD.source, `${CODE_WORD.flags}y`);
+    clean.lastIndex = from;
+    hits.push(word && clean.test(folded) && clean.lastIndex === to ? { from, to, whole: at0 } : { from: at0, to });
+  }
+  const pairs = hits.map((h) => ({ from: h.whole ?? h.from, to: h.to }));
   for (const m of folded.matchAll(CODE_WORD_GLOBAL)) {
     const from = m.index!, to = from + m[0].length;
     if (pairs.some((h) => from < h.to && to > h.from) || NUMBER_LABEL.test(folded.slice(0, from))) continue;
@@ -254,6 +262,10 @@ export function screenSudoCode(text: string): SudoCodeScreen {
   }
   out += text.slice(pos);
   if (out.split(CODE_PLACEHOLDER).join("").replace(/[\s\p{P}\p{Z}]/gu, "") === "") return { hold: true };
+  let rest = "", at1 = 0;
+  for (const h of hits) { rest += text.slice(at1, starts[h.whole ?? h.from]); at1 = ends[h.to - 1]; }
+  rest += text.slice(at1);
+  if (rest.replace(/[\s\p{P}\p{Z}]/gu, "") === "") return { hold: true };
   return { hold: false, text: out, masked };
 }
 
