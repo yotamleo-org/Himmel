@@ -395,10 +395,15 @@ const raw = Buffer.alloc(1080 * 1921);
 for (let y = 0; y < 1080; y++) c.randomFillSync(raw, y * 1921 + 1, 1920);
 fs.writeFileSync(process.argv[1], Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", z.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]));
 fs.writeFileSync(process.argv[2], Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", z.deflateSync(Buffer.from(process.argv[3]), { level: 0 })), chunk("IEND", Buffer.alloc(0))]));
-' "$MEDIA/noise.png" "$MEDIA/idat-key.png" "$KEY" 2>/dev/null
-[ -s "$MEDIA/noise.png" ] && [ -s "$MEDIA/idat-key.png" ] || { echo "FAIL - could not generate the noise and IDAT-key PNG fixtures" >&2; exit 1; }
-work n5; cp "$MEDIA/noise.png" "$W/after/screenshot.png"; resync "$W"; run_gate "$W"; clean_ok "(n) a pure random-noise 1920x1080 PNG passes"
-work n6; cp "$MEDIA/idat-key.png" "$W/after/screenshot.png"; resync "$W"; run_gate "$W"; finding "(n) a key stored uncompressed in an IDAT chunk gives provider-key" provider-key after/screenshot.png
+fs.writeFileSync(process.argv[4], Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", z.deflateSync(Buffer.from(process.argv[3].slice(0, 14) + "\n" + process.argv[3].slice(14)), { level: 0 })), chunk("IEND", Buffer.alloc(0))]));
+' "$MEDIA/noise.png" "$MEDIA/idat-key.png" "$KEY" "$MEDIA/idat-split.png" 2>/dev/null
+[ -s "$MEDIA/noise.png" ] && [ -s "$MEDIA/idat-key.png" ] && [ -s "$MEDIA/idat-split.png" ] || { echo "FAIL - could not generate the noise and IDAT-key PNG fixtures" >&2; exit 1; }
+work n5
+if cp "$MEDIA/noise.png" "$W/after/screenshot.png" && resync "$W"; then run_gate "$W"; clean_ok "(n) a pure random-noise 1920x1080 PNG passes"; else bad "(n) noise PNG fixture setup failed"; fi
+work n6
+if cp "$MEDIA/idat-key.png" "$W/after/screenshot.png" && resync "$W"; then run_gate "$W"; finding "(n) a key stored uncompressed in an IDAT chunk gives provider-key" provider-key after/screenshot.png; else bad "(n) IDAT key PNG fixture setup failed"; fi
+work n7
+if cp "$MEDIA/idat-split.png" "$W/after/screenshot.png" && resync "$W"; then run_gate "$W"; finding "(n) a key split by a line break into two 14-character runs in IDAT gives provider-key" provider-key after/screenshot.png; else bad "(n) IDAT split key PNG fixture setup failed"; fi
 
 SHIM="$SUITE/shim"
 mkdir -p "$SHIM"

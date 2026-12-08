@@ -56,7 +56,7 @@ umask 077
 tree="$gate_tmp/tree"
 FIND="$gate_tmp/findings.tsv"
 HELP="$gate_tmp/helper.mjs"
-mkdir "$tree" "$tree/b" "$tree/f" "$tree/n" || refuse "scratch-unavailable"
+mkdir "$tree" "$tree/b" "$tree/f" "$tree/n" "$tree/m" || refuse "scratch-unavailable"
 : > "$FIND"
 
 cat > "$HELP" <<'JS'
@@ -106,7 +106,7 @@ if (cmd === 'list') {
         try { new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { emit('text-shape', f, 1); }
     }
 } else if (cmd === 'png') {
-    const [src, shown, listOut, idatOut] = a;
+    const [src, shown, listOut, idatOut, idatLongOut] = a;
     const b = rd(src);
     const types = [];
     let ok = b !== null && b.length >= 33 && b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
@@ -123,6 +123,7 @@ if (cmd === 'list') {
     const printable = (x) => Array.from(x, (c) => (c >= 32 && c <= 126 ? String.fromCharCode(c) : ' ')).join('');
     const texts = [];
     const idatTexts = [];
+    const idatLong = [];
     if (b) {
         const idat = [];
         for (let q = 8; q + 8 <= b.length;) {
@@ -136,11 +137,12 @@ if (cmd === 'list') {
         const rest = Buffer.from(b);
         for (const [s, e] of idat) rest.fill(0, s, e);
         const stream = Buffer.concat(idat.map(([s, e]) => b.subarray(s, e)));
-        for (const m of stream.toString('latin1').matchAll(/[\x20-\x7e]{16,}/g)) idatTexts.push(m[0]);
+        for (const m of stream.toString('latin1').matchAll(/[\x20-\x7e]{8,}/g)) { idatTexts.push(m[0]); if (m[0].length >= 16) idatLong.push(m[0]); }
         for (const m of rest.toString('latin1').matchAll(/[\x20-\x7e]{8,}/g)) texts.push(m[0]);
     }
     writeFileSync(listOut, `${[...types, ...texts].join('\n')}\n`);
     writeFileSync(idatOut, idatTexts.length ? `${idatTexts.join('\n')}\n` : '');
+    writeFileSync(idatLongOut, idatLong.length ? `${idatLong.join('\n')}\n` : '');
     if (!ok) emit('media-shape', shown);
     else {
         if (types.some((t) => !PNG_OK.has(t))) emit('png-chunk', shown);
@@ -250,7 +252,7 @@ ingest() {
         line="${rest##*:}"; file="${rest%:*}"
         case "$line" in ''|*[!0-9]*) line=""; file="$rest" ;; esac
         [ "$file" != "$rest" ] || line=""
-        case "$file" in b/*|f/*|n/*) file="${file#?/}" ;; esac
+        case "$file" in b/*|f/*|n/*|m/*) file="${file#?/}" ;; esac
         add_finding "$cls" "$file" "$line"
     done
 }
@@ -301,9 +303,9 @@ fi
 
 for side in before after; do
     if [ -f "$bundle/$side/screenshot.png" ] && [ ! -L "$bundle/$side/screenshot.png" ]; then
-        mkdir -p "$tree/b/$side" "$tree/n/$side"
-        helper_ingest png "$bundle/$side/screenshot.png" "$side/screenshot.png" "$tree/b/$side/screenshot.png" "$tree/n/$side/screenshot.png"
-        printf 'b/%s/screenshot.png\nn/%s/screenshot.png\n' "$side" "$side" >> "$TEXTS" || refuse "scratch-unavailable"
+        mkdir -p "$tree/b/$side" "$tree/n/$side" "$tree/m/$side"
+        helper_ingest png "$bundle/$side/screenshot.png" "$side/screenshot.png" "$tree/b/$side/screenshot.png" "$tree/n/$side/screenshot.png" "$tree/m/$side/screenshot.png"
+        printf 'b/%s/screenshot.png\nn/%s/screenshot.png\nm/%s/screenshot.png\n' "$side" "$side" "$side" >> "$TEXTS" || refuse "scratch-unavailable"
     fi
     if [ -f "$bundle/$side/recording.mp4" ] && [ ! -L "$bundle/$side/recording.mp4" ]; then
         mkdir -p "$tree/b/$side"
@@ -339,8 +341,9 @@ for l in ${ALL[@]+"${ALL[@]}"}; do
 done
 OTHERS=()
 NOISE=()
+LONGRUNS=()
 for l in ${FILES[@]+"${FILES[@]}"}; do
-    case "$l" in b/before/final.txt|b/before/frames/*.txt|b/after/final.txt|b/after/frames/*.txt) ;; n/*) NOISE+=("$l") ;; *) OTHERS+=("$l") ;; esac
+    case "$l" in b/before/final.txt|b/before/frames/*.txt|b/after/final.txt|b/after/frames/*.txt) ;; n/*) NOISE+=("$l") ;; m/*) LONGRUNS+=("$l") ;; *) OTHERS+=("$l") ;; esac
 done
 
 slug="" host="" bcols=160 acols=160
@@ -406,7 +409,7 @@ idf="$gate_tmp/identity.txt"
     # read-sink-ok: local identity-canary list for redaction matcher; contents are never printed or exported
     [ -n "${EVIDENCE_IDENTITY_EXTRA:-}" ] && [ -r "$EVIDENCE_IDENTITY_EXTRA" ] && cat "$EVIDENCE_IDENTITY_EXTRA"
 } 2>/dev/null | awk 'NF' > "$idf" || refuse "scratch-unavailable"
-run_scan --identity "$idf" -- ${OTHERS[@]+"${OTHERS[@]}"} ${NOISE[@]+"${NOISE[@]}"}
+run_scan --identity "$idf" -- ${OTHERS[@]+"${OTHERS[@]}"} ${LONGRUNS[@]+"${LONGRUNS[@]}"}
 run_scan --identity "$idf" --cols "$bcols" -- ${FRAMES_B[@]+"${FRAMES_B[@]}"}
 run_scan --identity "$idf" --cols "$acols" -- ${FRAMES_A[@]+"${FRAMES_A[@]}"}
 
