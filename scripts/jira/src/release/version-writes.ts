@@ -219,7 +219,6 @@ const WRITER_FNS = ['setFixVersion', 'addFixVersionGated'];
 const IDENT = '[A-Za-z_$][\\w$]*';
 const escId = (n: string): string => n.replace(/\$/g, '\\$');
 
-/** Names a file can call a writer by: the writer itself, `import { w as x }` and `const x = w`, followed to a fixed point. */
 function aliasesOf(text: string, bases: string[]): string[] {
   const out = new Set(bases);
   for (let grew = true; grew;) {
@@ -241,7 +240,6 @@ function aliasesOf(text: string, bases: string[]): string[] {
 const DECL = /^\s*(?:import\b|export\s+(?:async\s+)?function\b|(?:async\s+)?function\b)|\)\s*:\s*Promise</;
 const FLAG = /--(?:add-|remove-)?fix-version\b|\bfix-version\s+\S+\s+--(?:add|remove)\b|['"`]fix-version['"`][^\]\n]*['"`]--(?:add|remove)['"`]/;
 
-/** The lines of a file that write Fix Versions, found by what they do: a call to a writer under any alias, a request body whose Fix Versions key (or a variable holding that key) is given a value, or a write flag. A read of the field is not a write. */
 export function versionWriteSites(text: string): string[] {
   const calls = new RegExp(`(?<![\\w$])(?:${aliasesOf(text, WRITER_FNS).map(escId).join('|')})\\s*\\(`);
   const keyVars = [...text.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(${IDENT})\\s*=\\s*['"\`]fixVersions['"\`]`, 'g'))].map((m) => escId(m[1]));
