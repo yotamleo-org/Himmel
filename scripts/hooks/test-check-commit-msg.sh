@@ -539,7 +539,8 @@ chmod +x "$MTH/.git/hooks/commit-msg"
 mkdir -p "$MTH/graphify-out"
 printf '{}\n' > "$MTH/graphify-out/graph.json"
 printf 'w\n' > "$MTH/other.txt"
-git -C "$MTH" add graphify-out/graph.json other.txt
+printf 'ren\n' > "$MTH/ren.txt"
+git -C "$MTH" add graphify-out/graph.json other.txt ren.txt
 TICKET_ID_REQUIRED=0 git -C "$MTH" commit -q -m "chore: seed"
 printf '{"v":1}\n' > "$MTH/graphify-out/graph.json"
 printf 'x\n' > "$MTH/other.txt"
@@ -556,6 +557,10 @@ $MT_GEN" graphify-out/graph.json other.txt
 mt_commit "MT12 generated-by another script, graphify-out only: refused" 1 "$MTH" "chore: publish graph
 
 Generated-by: scripts/other.sh" graphify-out/graph.json
+git -C "$MTH" mv ren.txt graphify-out/ren.txt
+mt_commit "MT13 generated-by trailer, a rename from outside graphify-out into it: refused" 1 "$MTH" "chore: publish graph
+
+$MT_GEN" graphify-out/ren.txt ren.txt
 rm -rf "$MTH"
 
 if [ "$failures" -eq 0 ]; then

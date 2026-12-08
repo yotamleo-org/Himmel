@@ -176,7 +176,7 @@ scripted_committer_ok() {
   [ -n "$gen" ] || return 1
   for entry in "${SCRIPTED_COMMITTERS[@]}"; do
     [ "$gen" = "${entry%%=*}" ] || continue
-    staged=$(git diff --cached --name-only) || return 1
+    staged=$(git diff --cached --name-only --no-renames) || return 1
     [ -n "$staged" ] || return 1
     while IFS= read -r p; do
       case "$p" in
