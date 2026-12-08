@@ -489,7 +489,7 @@ _suite_sem_expire() {
         fi
     fi
     rm -f "$_SQ_OWN" 2>/dev/null
-    _suite_sem_busy_report "$_SQ_DIR" 1 "$_SQ_HINT"
+    _suite_sem_busy_report "$_SQ_DIR" "$_SQ_SLOTS" "$_SQ_HINT"
     printf 'suite-semaphore: queue: %s waiting (ranks%s)\n' "$n" "${ranks:- none}" >&2
     _suite_sem_finish expired 75
 }
@@ -511,6 +511,53 @@ _suite_sem_reap() {
         printf 'suite-semaphore: could not restore ticket %s; tomb kept\n' "$name" >&2
     fi
     return 1
+}
+
+_suite_sem_decide_stale() {
+    local lock="$1" lr=0
+    if _suite_sem_read_ticket "$lock/owner"; then
+        proc_tree_liveness_matches "$_SQ_TPID" "$_SQ_TID" || lr=$?
+        [ "$lr" -ne 1 ] || return 0
+    fi
+    [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]  # gnu-ok: -maxdepth/-mmin are BSD find too; bash has no mtime-age test
+}
+
+_suite_sem_decide_lock() {
+    local lock="$_SQ_QUEUE/.decide.lock" guard="$_SQ_QUEUE/.decide.lock.reclaim" tomb i=0
+    _SQ_DLOCK=0
+    while [ "$i" -lt 50 ]; do
+        i=$((i + 1))
+        if mkdir "$lock" 2>/dev/null; then  # prim-ok: the decision section mutates this shell's globals, which with_lock's subshell cannot, and it needs a bounded stale reclaim
+            _SQ_DLOCK=1
+            printf 'pid=%s\nidentity=%s\n' "$$" "$_SQ_ID" >"$lock/owner" 2>/dev/null || true
+            return 0
+        fi
+        if _suite_sem_decide_stale "$lock"; then
+            if mkdir "$guard" 2>/dev/null; then
+                if _suite_sem_decide_stale "$lock"; then
+                    tomb="$_SQ_QUEUE/.decide.tomb.$$.$RANDOM"
+                    if mv "$lock" "$tomb" 2>/dev/null; then
+                        rm -rf "$tomb" 2>/dev/null
+                        printf 'suite-semaphore: reclaimed a stale decision lock\n' >&2
+                    fi
+                fi
+                rmdir "$guard" 2>/dev/null || true
+                continue
+            fi
+            if [ -n "$(find "$guard" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rmdir "$guard" 2>/dev/null || true; fi  # gnu-ok: -maxdepth/-mmin are BSD find too
+        fi
+        sleep 0.1
+    done
+    return 1
+}
+
+_suite_sem_decide_unlock() {
+    local lock="$_SQ_QUEUE/.decide.lock"
+    [ "${_SQ_DLOCK:-0}" -eq 1 ] || return 0
+    _SQ_DLOCK=0
+    if _suite_sem_read_ticket "$lock/owner" && [ "$_SQ_TPID" != "$$" ]; then return 0; fi
+    rm -rf "$lock" 2>/dev/null
+    return 0
 }
 
 _suite_sem_rank_decide() {
@@ -622,7 +669,7 @@ _suite_sem_note_grant() {
 }
 
 suite_sem_acquire_ranked() {
-    local label="$1" hint="$2" rank="${3:-}" n wait poll rc d now first slotstate free_seen=0 firstiter=1
+    local label="$1" hint="$2" rank="${3:-}" n wait poll rc d g now first slotstate free_seen=0 firstiter=1 si
     _SQ_START=$(date +%s)
     SUITE_SEM_WAITED=0; SUITE_SEM_GRANT=error; SUITE_SEM_DEADLINE=''; SUITE_SEM_ACQUIRED_AT=''
     wait=${SUITE_LOCK_WAIT:-0}
@@ -632,7 +679,7 @@ suite_sem_acquire_ranked() {
     SUITE_SEM_DEADLINE="$_SQ_DEADLINE"
     _SQ_LABEL="$label"; _SQ_HINT="$hint"; _SQ_RANK="$rank"
     _SQ_QUEUE=''; _SQ_NAME=''; _SQ_OWN=''; _SQ_SEEN=''; _SQ_REAPED=''; _SQ_OLDEST=''
-    _SQ_COUNT=0; _SQ_AGING=0; _SQ_N=0; _SQ_NONCE=''; _SQ_ID=''; _SQ_WHY=''
+    _SQ_COUNT=0; _SQ_AGING=0; _SQ_N=0; _SQ_NONCE=''; _SQ_ID=''; _SQ_WHY=''; _SQ_DLOCK=0; _SQ_SLOTS=1
     case "$rank" in
         [0-9]) ;;
         *) printf 'ERR suite-semaphore: rank must be a digit 0-9\n' >&2; return 2 ;;
@@ -642,10 +689,7 @@ suite_sem_acquire_ranked() {
         return 2
     fi
     n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 6)
-    if [ "$n" -ne 1 ]; then
-        printf 'ERR suite-semaphore: the ranked acquire needs HIMMEL_SUITE_SLOTS=1 (got %s)\n' "$n" >&2
-        return 2
-    fi
+    _SQ_SLOTS="$n"
     if _suite_sem_held_ok; then
         _suite_sem_finish reentrant 0
         return 0
@@ -685,7 +729,11 @@ suite_sem_acquire_ranked() {
         _suite_sem_note_seen
         first="${_SQ_ORDER[0]:-}"
         slotstate=busy
-        if [ ! -e "$_SQ_DIR/slot-1" ] || _suite_sem_stale "$_SQ_DIR/slot-1"; then slotstate=free; fi
+        si=1
+        while [ "$si" -le "$n" ]; do
+            if [ ! -e "$_SQ_DIR/slot-$si" ] || _suite_sem_stale "$_SQ_DIR/slot-$si"; then slotstate=free; break; fi
+            si=$((si + 1))
+        done
         if [ "$slotstate" = free ]; then free_seen=$((free_seen + 1)); else free_seen=0; fi
         if [ "$first" = "$_SQ_NAME" ] || [ "$free_seen" -ge 2 ]; then
             _suite_sem_barrier pre-try
@@ -693,7 +741,7 @@ suite_sem_acquire_ranked() {
                 _suite_sem_expire
                 return $?
             fi
-            if _suite_sem_try_all "$_SQ_DIR" 1 "$_SQ_LABEL"; then rc=0; else rc=$?; fi
+            if _suite_sem_try_all "$_SQ_DIR" "$n" "$_SQ_LABEL"; then rc=0; else rc=$?; fi
             case "$rc" in
                 2)
                     rm -f "$_SQ_OWN" 2>/dev/null
@@ -702,17 +750,24 @@ suite_sem_acquire_ranked() {
                     ;;
                 0)
                     free_seen=0
-                    if _suite_sem_rank_decide; then d=0; else d=$?; fi
+                    if [ "$n" -gt 1 ] && ! _suite_sem_decide_lock; then
+                        suite_sem_release
+                        d=1
+                    elif _suite_sem_rank_decide; then d=0; else d=$?; fi
                     case "$d" in
                         0)
-                            if _suite_sem_note_grant; then return 0; fi
+                            if _suite_sem_note_grant; then g=0; else g=1; fi
+                            _suite_sem_decide_unlock
+                            if [ "$g" -eq 0 ]; then return 0; fi
                             continue
                             ;;
                         3)
+                            _suite_sem_decide_unlock
                             _suite_sem_degrade "$_SQ_WHY"
                             return 0
                             ;;
                         *)
+                            _suite_sem_decide_unlock
                             if [ "$(date +%s)" -ge "$_SQ_DEADLINE" ]; then
                                 _suite_sem_expire
                                 return $?
