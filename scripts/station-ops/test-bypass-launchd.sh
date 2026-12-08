@@ -1853,6 +1853,7 @@ ut_refused() {
     UT_N=$(( ${UT_N:-0} + 1 )); n=$UT_N
     ut_body "$@" > "$Q/c$n.req"
     wait_path "$Q/c$n.req.refused"
+    wait_for "$Q/daemon.log" "REFUSED $want $Q/c$n.req"
     assert_contains "$label" "REFUSED $want $Q/c$n.req" "$(cat "$Q/daemon.log" 2>/dev/null)"
 }
 ut_exists() { local f; for f in "$@"; do [ -e "$f" ] || [ -L "$f" ] || { echo missing; return; }; done; echo all; }
