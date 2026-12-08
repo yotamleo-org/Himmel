@@ -9,7 +9,7 @@ import { classify, isTicketKey, type Route } from "./router";
 import { groupChat } from "./routes";
 import { routeToConsole, routeFleetCommand, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
 import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ClipRun, type ReplyChatDeps } from "./reply-chat";
-import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, type Profile, type Turn } from "./profiles";
+import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, UNPROFILED_TURNS, type Profile, type Turn } from "./profiles";
 import { dispatchAutoAction, describeEnabledOps, KNOWN_OPS, CONFIRM_OPS, BREAK_GLASS_OPS, appendAuditLine, type RunScriptFn, type AuditFields } from "./auto-action";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getUpdates, getMe, sendMessage, sendDocument, sendChatAction, answerCallbackQuery, getFile, downloadFile, redactChatId } from "./telegram-api";
@@ -19,7 +19,7 @@ import { cwdForChat, isAllowed, isGroupAllowed, isOperatorIdentity, loadAccess, 
 import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, REPO_ROOT, type BridgeSpawn, type BusPaths, type PermissionMode, type PromptContext } from "./run";
 import { classifyForSpawn, type TriageVerdict, type TriageModelOverride, type ModelOverride } from "./triage";
 import { transcribe } from "./transcribe";
-import { makeAfkSudoGate, makeAfkSudoCallback, makeAfkSudoPrompts, dispatchAfkCallbacks, operatorIdFromConfig, helperInstalled, spawnHelper } from "./afk-sudo-route";
+import { makeAfkSudoGate, makeAfkSudoCallback, makeAfkSudoPrompts, dispatchAfkCallbacks, operatorIdFromConfig, noticeChatFromConfig, assertSudoChatNotReplyChat, helperInstalled, spawnHelper } from "./afk-sudo-route";
 import { makeConfigRestoreGate, configRestoreEnrolled, spawnConfigRestore, runConfigWatch } from "./config-restore-route";
 import { checkStaleHeartbeats, censusSessionAlive, DEFAULT_STALE_MS, type AlertedState, type AlertFn } from "./chief-heartbeat-watch";
 import { scanSkillCosts } from "../lanes/skill-cost.mjs";
@@ -1096,22 +1096,22 @@ async function resolveTelegramProfileSettings(cwd: string, lanesDir: string): Pr
 }
 
 export type ProfileRunDeps = { profileOf?: (chat: number | null) => Profile | null; preflight?: () => Promise<string> };
-type ProfileRun = { profile: Profile | null; skip: boolean; ctx?: PromptContext; outboxBefore: number; startedAt: number; inTurns: Turn[]; operatorWords: string[] };
+type ProfileRun = { profile: Profile | null; memory?: boolean; skip: boolean; ctx?: PromptContext; outboxBefore: number; startedAt: number; inTurns: Turn[]; operatorWords: string[] };
 
 async function prepareProfileRun(root: string, sd: string, session: string, chat: number | null, deps: ProfileRunDeps): Promise<ProfileRun> {
   const found = deps.profileOf?.(chat) ?? null;
   const outboxBefore = await stat(join(sd, "outbox.jsonl")).then((s) => s.size, () => 0);
   const base = { outboxBefore, startedAt: Date.now(), inTurns: [], operatorWords: [] };
-  if (!found) return { ...base, profile: null, skip: false };
-  if (found.handler !== "run") return { ...base, profile: null, skip: true };
+  if (found && found.handler !== "run") return { ...base, profile: null, skip: true };
+  if (!found && isTicketKey(session)) return { ...base, profile: null, skip: false };
   await archiveOldContext(root, sd, session);
   const lines = (await readFile(join(sd, "inbox.pending.jsonl"), "utf8").catch(() => "")).split("\n").flatMap((l) => {
     try { const o = JSON.parse(l); return typeof o.text === "string" ? [o as { text: string; operator?: boolean }] : []; } catch { return []; }
   });
-  const block = await contextBlock(sd, found);
+  const block = await contextBlock(sd, found ?? { turns: UNPROFILED_TURNS });
   return {
-    ...base, profile: found, skip: false,
-    ctx: { profile: found.name, rules: found.rules, ...block, ...(found.forward ? { forward: forwardPath(sd) } : {}) },
+    ...base, profile: found, memory: !found, skip: false,
+    ctx: { profile: found?.name ?? "unprofiled", rules: found?.rules ?? [], ...block, ...(found?.forward ? { forward: forwardPath(sd) } : {}) },
     inTurns: lines.map((l) => ({ who: "in" as const, text: l.text })),
     operatorWords: lines.filter((l) => l.operator === true).map((l) => l.text),
   };
@@ -1134,7 +1134,12 @@ async function runReplies(root: string, sd: string, chat: number | null, pr: Pro
 }
 
 async function finishProfileRun(root: string, sd: string, chat: number | null, pr: ProfileRun, ok: boolean): Promise<void> {
-  if (!pr.profile) return;
+  if (!pr.profile) {
+    if (!pr.memory || !ok) return;
+    await recordTurns(sd, [...pr.inTurns, ...await runReplies(root, sd, chat, pr)], UNPROFILED_TURNS);
+    await capNote(sd);
+    return;
+  }
   const forwards = pr.profile.forward ? await takeForwards(sd) : [];
   if (!ok) return;
   await recordTurns(sd, [...pr.inTurns, ...await runReplies(root, sd, chat, pr)], pr.profile.turns);
@@ -1707,6 +1712,7 @@ export async function main(): Promise<void> {
   const token = bridgeEnv.TELEGRAM_BOT_TOKEN!;
   const access = await loadAccess();
   const allow = makeAllow(access);
+  assertSudoChatNotReplyChat(noticeChatFromConfig(), access);
   let botUsername = await getMe(token);
   if (!botUsername) {
     console.error(`[poller] could not resolve bot username via getMe — require_mention groups will NOT gate (failing open) until this succeeds; retrying every 60s`);

@@ -49,11 +49,15 @@ mkdir -p "$ANCHOR/scripts/cr"
 cp "$HERE/../../cr/impacted-suites.sh" "$HERE/../../cr/anchor-handoff.sh" "$ANCHOR/scripts/cr/"
 cp "$HERE/../../lib/review-default-base.sh" "$ANCHOR/scripts/lib/"
 cp "$HERE/../../lib/pr_remainder.py" "$ANCHOR/scripts/lib/pr_remainder.py"
+cp "$HERE/../../lib/interaction-call.sh" "$HERE/../../lib/timeout-bin.sh" "$HERE/../../lib/himmel-tmp.sh" "$HERE/../../lib/handover-path.sh" "$ANCHOR/scripts/lib/"
+sed 's/^INTERACTION_GATE=.*/INTERACTION_GATE=shadow/' "$HERE/../../lib/interaction-gate.sh" > "$ANCHOR/scripts/lib/interaction-gate.sh"
 git -C "$ANCHOR" add -A
 git -C "$ANCHOR" -c user.name=t -c user.email=t@t commit -q -m init
 git -C "$ANCHOR" remote add origin "$tmp/origin.git"
 git -C "$ANCHOR" push -q origin HEAD:refs/heads/main 2>/dev/null
 git -C "$tmp/origin.git" symbolic-ref HEAD refs/heads/main
+git -C "$ANCHOR" fetch -q origin
+git -C "$ANCHOR" remote set-head origin main >/dev/null
 export READY_GO_ANCHOR="$ANCHOR"
 export READY_CHECK_ANCHOR="$ANCHOR"
 
@@ -205,7 +209,19 @@ check "ledger: a failing run appends nothing" "$(wc -l < "$DOC")" "$before"
 run --contract yes --ledger "$tmp/missing.md" 77 "$SHA"
 check "ledger: missing doc -> exit 2" "$RC" "2"
 
-check "read-only: no GO file written" "$(ls -A "$HANDOVER_DIR")" ""
+check "read-only: no GO file written" "$(ls -A "$HANDOVER_DIR/.locks/go" 2>/dev/null)" ""
+
+for rg_phase in shadow enforce; do
+    sed "s/^INTERACTION_GATE=.*/INTERACTION_GATE=$rg_phase/" "$HERE/../../lib/interaction-gate.sh" > "$ANCHOR/scripts/lib/interaction-gate.sh"
+    check "RG1 $rg_phase: the ordinary anchor's library carries that phase line" "$(grep -c "^INTERACTION_GATE=$rg_phase\$" "$ANCHOR/scripts/lib/interaction-gate.sh")" "1"
+    run --contract yes --to ACME-9-worker --token BE-N1-abc 77 "$SHA"
+    check    "RG1 $rg_phase: ordinary clean case exit 0" "$RC" "0"
+    contains "RG1 $rg_phase: ordinary clean case still prints READY-GO PASS" "$OUT" "READY-GO PASS"
+    lacks    "RG1 $rg_phase: no item-19 line on a non-harness anchor" "$OUT" "19. interaction"
+    lacks    "RG1 $rg_phase: no interaction NEXT line" "$OUT" "NEXT: interaction with main"
+    contains "RG1 $rg_phase: the GO NEXT line is kept" "$OUT" "NEXT: bash scripts/handover/chief-kit/go.sh --contract yes 77 $SHA"
+done
+sed 's/^INTERACTION_GATE=.*/INTERACTION_GATE=shadow/' "$HERE/../../lib/interaction-gate.sh" > "$ANCHOR/scripts/lib/interaction-gate.sh"
 
 export READY_STUB_TITLE='fix(x): [ACME-1] a partial change'
 run --to worker --token tok --contract no 77 "$SHA"
@@ -312,12 +328,16 @@ ANCHOR_INT="$tmp/anchor-int"
 cp -R "$ANCHOR" "$ANCHOR_INT"
 cp "$HERE/../../lib/interaction-gate.sh" "$ANCHOR_INT/scripts/lib/interaction-gate.sh"
 mkdir -p "$ANCHOR_INT/scripts/handover/chief-kit"
+: > "$ANCHOR_INT/scripts/handover/chief-kit/go.sh"
+sed 's/^INTERACTION_GATE=.*/INTERACTION_GATE=shadow/' "$HERE/../../lib/interaction-gate.sh" > "$ANCHOR_INT/scripts/lib/interaction-gate.sh"
+check "RG1 interaction anchor: the shadow phase line is explicit" "$(grep -c '^INTERACTION_GATE=shadow$' "$ANCHOR_INT/scripts/lib/interaction-gate.sh")" "1"
 git -C "$ANCHOR_INT" remote set-url origin https://github.com/o/r.git
 git -C "$ANCHOR_INT" config "url.$tmp/origin.git.insteadOf" https://github.com/o/r.git
 cat > "$ANCHOR_INT/scripts/handover/chief-kit/current-base-interaction.sh" <<'IHELPER'
 #!/usr/bin/env bash
 case "${STUB_INTERACTION:-refuse}" in
     ok) printf 'INTERACTION base=%s class=DISJOINT proof=-\n' "$(git -C "$(dirname "$0")/../../.." ls-remote origin refs/heads/main | cut -f1)"; exit 0 ;;
+    needs-proof) printf 'INTERACTION-REFUSED reason=needs-proof\nNEXT: bash scripts/handover/chief-kit/current-base-interaction.sh prove %s %s\n' "$2" "$3"; exit 1 ;;
     *) printf 'INTERACTION-REFUSED reason=interaction\nNEXT: bash scripts/handover/chief-kit/current-base-interaction.sh prove %s %s\n' "$2" "$3"; exit 1 ;;
 esac
 IHELPER
@@ -332,7 +352,15 @@ contains "interaction pass: item 19 reports the class" "$OUT" "[PASS] 19. intera
 lacks    "interaction pass: ready-go adds no interaction NEXT" "$OUT" "NEXT: interaction with main"
 READY_CHECK_ANCHOR="$ANCHOR_INT" STUB_BASE=release STUB_INTERACTION=refuse run --contract yes --to worker --token tok 77 "$SHA"
 lacks    "interaction scope: a non-default base prints no interaction line" "$OUT" "19. interaction"
-sed 's/^INTERACTION_GATE=shadow/INTERACTION_GATE=enforce/' "$HERE/../../lib/interaction-gate.sh" > "$ANCHOR_INT/scripts/lib/interaction-gate.sh"
+READY_CHECK_ANCHOR="$ANCHOR_INT" STUB_BASE=main STUB_INTERACTION=needs-proof run --contract yes --to worker --token tok 77 "$SHA"
+check    "RG2 shadow: a needs-proof status never fails the READY" "$RC" "0"
+contains "RG2 shadow: NEXT names prove" "$OUT" "NEXT: interaction with main (needs-proof) - run: bash scripts/handover/chief-kit/current-base-interaction.sh prove 77 $SHA"
+sed 's/^INTERACTION_GATE=.*/INTERACTION_GATE=enforce/' "$HERE/../../lib/interaction-gate.sh" > "$ANCHOR_INT/scripts/lib/interaction-gate.sh"
+check "RG1 interaction anchor: the enforce phase line is explicit" "$(grep -c '^INTERACTION_GATE=enforce$' "$ANCHOR_INT/scripts/lib/interaction-gate.sh")" "1"
+READY_CHECK_ANCHOR="$ANCHOR_INT" STUB_BASE=main STUB_INTERACTION=needs-proof run --contract yes --to worker --token tok 77 "$SHA"
+check    "RG2 enforce: a needs-proof status fails the READY" "$RC" "4"
+contains "RG2 enforce: the FAIL line names item 19" "$OUT" "[FAIL] 19. interaction: needs-proof"
+contains "RG2 enforce: the INTERACTION-NEXT line names prove" "$OUT" "INTERACTION-NEXT: bash scripts/handover/chief-kit/current-base-interaction.sh prove 77 $SHA"
 READY_CHECK_ANCHOR="$ANCHOR_INT" STUB_BASE=main STUB_INTERACTION=refuse run --contract yes --to worker --token tok 77 "$SHA"
 check    "interaction enforce: a refused status fails the READY" "$RC" "4"
 contains "interaction enforce: the FAIL line names the cause" "$OUT" "[FAIL] 19. interaction: interaction"

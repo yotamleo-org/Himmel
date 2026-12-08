@@ -98,4 +98,5 @@ if [ "$MODE" = mcp-config ] && ! chmod 600 "$OUT" 2>/dev/null; then
     echo "profile-settings: cannot restrict $OUT to 0600" >&2
     exit 2
 fi
+[ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] || bash "$HERE/gc-launch-profiles.sh" --auto >/dev/null 2>&1 </dev/null || true
 printf '%s\n' "$(cd "$DIR" && pwd)/${OUT##*/}"

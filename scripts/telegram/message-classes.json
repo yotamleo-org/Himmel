@@ -270,6 +270,16 @@
       }
     },
     {
+      "kind": "cadence:guard-fp-eval",
+      "class": "monitor",
+      "sender": "scripts/eval/guard-fp-cadence.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
+      }
+    },
+    {
       "kind": "cadence:failure-review",
       "class": "monitor",
       "sender": "scripts/eval/worker-digest/failure-review-cadence.sh",
@@ -630,18 +640,18 @@
     },
     {
       "kind": "bypass-result",
+      "class": "silent",
+      "sender": "scripts/station-ops/bypass-launchd.sh"
+    },
+    {
+      "kind": "bypass-refusal",
       "class": "monitor",
       "sender": "scripts/station-ops/bypass-launchd.sh",
       "on-alert": [
         {
-          "match": "bypass launch \\S+: launched with ",
-          "do": "info",
-          "why": "a record of a launch the operator approved"
-        },
-        {
           "do": "escalate",
           "to": "chief",
-          "reason": "the line reports a decision (a denial, a refusal, a merge, a launch policy) only an agent with context may make"
+          "reason": "the line reports a refused, voided or expired bypass request; only an agent with context may decide whether to file it again"
         }
       ]
     },

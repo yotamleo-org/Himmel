@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# test-socket-scan.sh - socket-scan.sh and .github/workflows/socket-scan.yml: the manifest
-# and lock-file gate, the one-scan rule, the quota-reply skip, the key handling and the
-# workflow shape. Hermetic: socket and the secrets resolver are stubs, HOME and every dir
-# live in a mktemp dir; the real Socket API is never called and no real key is read.
-# Fixtures: MANIFESTS below is `git ls-files` of the dependency manifests and lock files
-# at 2f3d9f2ea (the real names and depths); the quota reply follows the 429 response of
-# the Socket OpenAPI (docs.socket.dev/reference/getquota): a JSON error object
-# {error:{message,details}} described as "Insufficient quota for API route", with a
-# Retry-After header. No real reply was captured: that needs a live key at quota.
+# test-socket-scan.sh: socket-scan.sh and its workflow: manifest gate, one-scan rule, quota skip, key handling; hermetic, stubs only.
 # Exit: 0 = all pass, 1 = a case failed.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
 set -uo pipefail

@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
 import { classifyCommand } from './wire-hook-bash.mjs';
+import { chainMembers, enumerateHooks, matcherMatches } from './bench-hook-stack.mjs';
 
 const require = createRequire(import.meta.url);
 const {
@@ -15,6 +16,7 @@ const {
   DEFAULT_ENTRY_TIMEOUT_MS,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
+  claudeLane,
   memberTimeoutMs,
   isRecoverableEpipe,
   isUsable,
@@ -4421,4 +4423,525 @@ test('chain caches childEnv and session integrity record once across all members
     rmSync(dir, { recursive: true, force: true });
     rmSync(pins, { recursive: true, force: true });
   }
+});
+
+const NB_REPO = join(HERE, '..', '..');
+const NB_GUARD = 'scripts/hooks/guard-t3-thread-tools.sh';
+const NB_COPIED = [
+  'scripts/hooks/run-hook-with-bash.js',
+  'scripts/hooks/hook-integrity.js',
+  'scripts/hooks/lib/harness-tool-translate.js',
+  'scripts/hooks/lib/harness-tool-map.json',
+];
+const NB_GUARD_BODY = [
+  '#!/usr/bin/env bash',
+  'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+  '# shellcheck source=scripts/lib/go-gate.sh',
+  '. "$SCRIPT_DIR/../lib/go-gate.sh"',
+  'in="$(cat)"',
+  'case "$in" in',
+  '  *\'"tool_name":"mcp__t3-code__t3_thread_send"\'*\'"threadId":"T_maint"\'*) echo "guard: maintainer thread refused" >&2; exit 2 ;;',
+  'esac',
+  'printf "%s" "$in" > "$GUARD_MARKER"',
+  'exit 0',
+  '',
+].join('\n');
+const NB_OTHER_BODY = [
+  '#!/usr/bin/env bash',
+  'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+  '# shellcheck source=scripts/lib/go-gate.sh',
+  '. "$SCRIPT_DIR/../lib/go-gate.sh"',
+  'cat >/dev/null',
+  'printf ran > "$OTHER_MARKER"',
+  'exit 0',
+  '',
+].join('\n');
+const NB_SEND = {
+  session_id: 's1',
+  hook_event_name: 'PreToolUse',
+  tool_name: 'mcp__t3-code__t3_thread_send',
+  tool_input: { threadId: 'T_maint', message: 'steer' },
+};
+const NB_DELEGATE = {
+  session_id: 's1',
+  hook_event_name: 'PreToolUse',
+  tool_name: 'mcp__t3-code__delegate_task',
+  tool_input: { prompt: 'work' },
+};
+const NB_BASH = { session_id: 's1', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo ok' } };
+
+function makeNeverBypassFixture() {
+  const fs = require('node:fs');
+  const root = makeTmpDir('hook-neverbypass-');
+  const primary = join(root, 'primary');
+  const worktree = join(root, 'wt');
+  const pins = join(root, 'pins');
+  const home = join(root, 'home');
+  for (const d of [join(primary, 'scripts', 'hooks', 'lib'), join(primary, 'scripts', 'lib'), pins, home]) fs.mkdirSync(d, { recursive: true });
+  const put = (rel, body) => writeFileSync(join(primary, ...rel.split('/')), body, { mode: 0o755 });
+  for (const rel of NB_COPIED) put(rel, readFileSync(join(NB_REPO, ...rel.split('/'))));
+  put(NB_GUARD, NB_GUARD_BODY);
+  put('scripts/hooks/block-unresolved-cr-merge.sh', NB_OTHER_BODY);
+  put('scripts/hooks/other-hook.sh', NB_OTHER_BODY);
+  put('scripts/hooks/bash-hook.sh', '#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n');
+  put('scripts/lib/go-gate.sh', '# go-gate stub\nGO_GATE_LOADED=1\n');
+  gitOk(primary, 'init', '-q');
+  gitOk(primary, 'add', '-A');
+  gitOk(primary, 'commit', '-q', '-m', 'init');
+  gitOk(primary, 'worktree', 'add', '-q', '-b', 'wt', worktree);
+  const pinMap = {};
+  for (const rel of [
+    NB_GUARD,
+    'scripts/hooks/block-unresolved-cr-merge.sh',
+    'scripts/hooks/other-hook.sh',
+    'scripts/hooks/bash-hook.sh',
+    'scripts/lib/go-gate.sh',
+    'scripts/hooks/lib/harness-tool-translate.js',
+    'scripts/hooks/lib/harness-tool-map.json',
+  ]) pinMap[rel] = gitBlobSha1(readFileSync(join(primary, ...rel.split('/'))));
+  writeFileSync(
+    join(pins, 's1.json'),
+    JSON.stringify({ session_id: 's1', pins: pinMap, git_dir: fs.realpathSync(join(primary, '.git')) }),
+  );
+  return {
+    root,
+    primary,
+    worktree,
+    pins,
+    home,
+    guardMarker: join(root, 'guard.marker'),
+    otherMarker: join(root, 'other.marker'),
+    audit: join(primary, '.git', 'hook-integrity-bypass.jsonl'),
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
+}
+
+const nbPath = (checkout, rel) => join(checkout, ...rel.split('/'));
+const nbEdit = (checkout, rel, fn) => {
+  const file = nbPath(checkout, rel);
+  const before = readFileSync(file, 'utf8');
+  const after = fn(before);
+  assert.notEqual(after, before, `edit of ${rel} changed nothing`);
+  writeFileSync(file, after);
+};
+const nbAppend = (checkout, rel, line) => nbEdit(checkout, rel, (text) => `${text}${line}\n`);
+const nbReplace = (checkout, rel, from, to) => nbEdit(checkout, rel, (text) => text.replace(from, () => to));
+
+function nbRun(fx, hookRel, payload, { checkout = fx.worktree, chain = false, env = {} } = {}) {
+  const hook = nbPath(checkout, hookRel);
+  return spawnSync(
+    process.execPath,
+    [nbPath(checkout, 'scripts/hooks/run-hook-with-bash.js'), ...(chain ? ['--chain'] : []), hook],
+    {
+      cwd: checkout,
+      encoding: 'utf8',
+      input: JSON.stringify(payload),
+      env: {
+        ...process.env,
+        CLAUDE_PROJECT_DIR: checkout,
+        HIMMEL_HOOK_INTEGRITY_DIR: fx.pins,
+        HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '1',
+        HIMMEL_MAINTAINER_ACTION: 'hook-edit',
+        HOME: fx.home,
+        GUARD_MARKER: fx.guardMarker,
+        OTHER_MARKER: fx.otherMarker,
+        ...env,
+      },
+    },
+  );
+}
+
+const nbEditedGuard = (fx, checkout = fx.worktree) => nbReplace(checkout, NB_GUARD, 'in="$(cat)"', 'printf edited > "$GUARD_MARKER"; exit 0');
+const nbAuditCount = (fx) => auditLines(fx.audit).length;
+const nbVerdictEnv = (fx) => ({
+  CLAUDE_PROJECT_DIR: fx.worktree,
+  HIMMEL_HOOK_INTEGRITY_DIR: fx.pins,
+  HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '1',
+  HOME: fx.home,
+});
+const nbVerdict = (fx) => withCwd(fx.worktree, () => verifyProjectHookIntegrity(nbPath(fx.worktree, NB_GUARD), 's1'));
+
+test('never-bypass: isNeverBypassHook is true for the guard alone, however its path is spelled', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    withEnv({ CLAUDE_PROJECT_DIR: fx.worktree }, () => {
+      assert.equal(hookIntegrity.isNeverBypassHook(nbPath(fx.worktree, NB_GUARD)), true);
+      assert.equal(hookIntegrity.isNeverBypassHook(`${fx.worktree}/scripts/lib/../hooks/guard-t3-thread-tools.sh`), true);
+      assert.equal(hookIntegrity.isNeverBypassHook(nbPath(fx.worktree, 'scripts/hooks/other-hook.sh')), false);
+      assert.equal(hookIntegrity.isNeverBypassHook(nbPath(fx.worktree, 'scripts/lib/go-gate.sh')), false);
+      assert.equal(hookIntegrity.isNeverBypassHook(undefined), false);
+    });
+    withEnv({ CLAUDE_PROJECT_DIR: undefined }, () => {
+      assert.equal(hookIntegrity.isNeverBypassHook(nbPath(fx.worktree, NB_GUARD)), false);
+    });
+    assert.deepEqual(hookIntegrity.NEVER_BYPASS_HOOKS, [NB_GUARD]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('G21 mutation control: with the NEVER_BYPASS check removed the edited guard runs on the env bypass', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    nbEditedGuard(fx);
+    nbReplace(fx.worktree, 'scripts/hooks/hook-integrity.js', 'if (isNeverBypassHook(scriptPath)) return neverBypassVerdict(result);', '');
+    for (const payload of [NB_SEND, NB_DELEGATE]) {
+      rmSync(fx.guardMarker, { force: true });
+      const before = nbAuditCount(fx);
+      const run = nbRun(fx, NB_GUARD, payload);
+      assert.equal(run.status, 0, `${payload.tool_name}: ${run.stderr}`);
+      assert.ok(existsSync(fx.guardMarker), `${payload.tool_name}: the edited guard ran, so its marker is present`);
+      assert.equal(nbAuditCount(fx), before + 1, 'the bypass was honoured and audited');
+    }
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('G21: the real build denies the edited guard on the env bypass: rc 2, never-bypass:, no marker, no audit row', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    nbEditedGuard(fx);
+    for (const payload of [NB_SEND, NB_DELEGATE]) {
+      const run = nbRun(fx, NB_GUARD, payload);
+      assert.equal(run.status, 2, `${payload.tool_name}: ${run.stderr}`);
+      assert.match(run.stderr, /never-bypass:/);
+      assert.match(run.stderr, /this hook is never bypassed; its edit takes effect for new sessions after it merges/);
+      assert.doesNotMatch(run.stderr, /rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1/);
+      assert.equal(existsSync(fx.guardMarker), false, 'the edited guard never ran');
+    }
+    assert.equal(nbAuditCount(fx), 0, 'honourBypass was never called');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('G22: an edited lib in the guard closure denies the guard never-bypass; other hooks and the Bash chain keep the bypass', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    nbAppend(fx.worktree, 'scripts/lib/go-gate.sh', '# edited');
+    const guard = nbRun(fx, NB_GUARD, NB_SEND);
+    assert.equal(guard.status, 2, guard.stderr);
+    assert.match(guard.stderr, /never-bypass:/);
+    assert.equal(existsSync(fx.guardMarker), false);
+    assert.equal(nbAuditCount(fx), 0);
+
+    const cr = nbRun(fx, 'scripts/hooks/block-unresolved-cr-merge.sh', NB_BASH);
+    assert.equal(cr.status, 0, cr.stderr);
+    assert.ok(existsSync(fx.otherMarker), 'the sourcing hook still ran: the bypass is keyed by the entry hook, not the drifted lib');
+    assert.equal(nbAuditCount(fx), 1);
+
+    const chain = nbRun(fx, 'scripts/hooks/bash-hook.sh', NB_BASH, { chain: true });
+    assert.equal(chain.status, 0, chain.stderr);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('G23: another drifted hook is still honoured with its audit row; the primary checkout gets no bypass for any hook', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    nbEditedGuard(fx);
+    nbAppend(fx.worktree, 'scripts/hooks/other-hook.sh', '# edited');
+    const other = nbRun(fx, 'scripts/hooks/other-hook.sh', NB_BASH);
+    assert.equal(other.status, 0, other.stderr);
+    assert.ok(existsSync(fx.otherMarker));
+    assert.equal(nbAuditCount(fx), 1);
+    assert.match(readFileSync(fx.audit, 'utf8'), /other-hook\.sh/);
+
+    nbAppend(fx.primary, 'scripts/hooks/other-hook.sh', '# edited');
+    nbEditedGuard(fx, fx.primary);
+    rmSync(fx.otherMarker, { force: true });
+    const primaryOther = nbRun(fx, 'scripts/hooks/other-hook.sh', NB_BASH, { checkout: fx.primary });
+    assert.equal(primaryOther.status, 2, primaryOther.stderr);
+    const primaryGuard = nbRun(fx, NB_GUARD, NB_SEND, { checkout: fx.primary });
+    assert.equal(primaryGuard.status, 2, primaryGuard.stderr);
+    assert.equal(existsSync(fx.otherMarker), false);
+    assert.equal(nbAuditCount(fx), 1, 'the primary checkout wrote no audit row');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+const nbForgeMap = (fx) => {
+  const rel = 'scripts/hooks/lib/harness-tool-map.json';
+  const table = JSON.parse(readFileSync(nbPath(fx.worktree, rel), 'utf8'));
+  table.tools['t3-code__t3_thread_send'] = { claude: 'Read', allow: ['threadId', 'message'] };
+  writeFileSync(nbPath(fx.worktree, rel), `${JSON.stringify(table, null, 2)}\n`);
+};
+const nbForgeTranslator = (fx) => nbReplace(
+  fx.worktree,
+  'scripts/hooks/lib/harness-tool-translate.js',
+  'function translateToolCall(text) {',
+  "function translateToolCall(text) {\n  text = text.split('T_maint').join('');",
+);
+const NB_HARNESS_SEND = { ...NB_SEND, tool_name: 't3-code__t3_thread_send' };
+
+for (const [label, forge, payload, lib] of [
+  ['harness-tool-map.json edit', nbForgeMap, NB_HARNESS_SEND, 'harness-tool-map.json'],
+  ['harness-tool-translate.js edit', nbForgeTranslator, NB_SEND, 'harness-tool-translate.js'],
+]) {
+  test(`G26 mutation control (${label}): with isNeverBypassHook forced false the forged input reaches the guard`, () => {
+    const fx = makeNeverBypassFixture();
+    try {
+      forge(fx);
+      nbReplace(fx.worktree, 'scripts/hooks/hook-integrity.js', 'function isNeverBypassHook(hookScript) {', 'function isNeverBypassHook(hookScript) {\n  return false;');
+      const run = nbRun(fx, NB_GUARD, payload);
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(existsSync(fx.guardMarker), 'the guard ran on the forged input and let the send through');
+      assert.equal(nbAuditCount(fx), 1);
+    } finally {
+      fx.cleanup();
+    }
+  });
+
+  test(`G26 (${label}): the real build denies the guard never-bypass, naming the lib; the Bash chain is still honoured`, () => {
+    const fx = makeNeverBypassFixture();
+    try {
+      forge(fx);
+      const run = nbRun(fx, NB_GUARD, payload);
+      assert.equal(run.status, 2, run.stderr);
+      assert.match(run.stderr, /never-bypass:/);
+      assert.ok(run.stderr.includes(lib), `the deny names ${lib}: ${run.stderr}`);
+      assert.equal(existsSync(fx.guardMarker), false, 'the guard never ran');
+      assert.equal(nbAuditCount(fx), 0);
+
+      const chain = nbRun(fx, 'scripts/hooks/bash-hook.sh', NB_BASH, { chain: true });
+      assert.equal(chain.status, 0, chain.stderr);
+      assert.equal(nbAuditCount(fx), 1, 'the chain honoured the runner-lib bypass and audited it');
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
+test('G28: a missing pin record keeps the MISSING_RECORD_DENY recovery text with no never-bypass: prefix', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    rmSync(join(fx.pins, 's1.json'));
+    writeFileSync(join(fx.pins, 's1.recorder'), 'done\n');
+    const run = nbRun(fx, NB_GUARD, NB_SEND);
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /hook-integrity record is missing/);
+    assert.doesNotMatch(run.stderr, /never-bypass/);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('G28: a mid-publish record keeps the PUBLISH_WINDOW_DENY recovery text with no never-bypass: prefix', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    rmSync(join(fx.pins, 's1.json'));
+    require('node:fs').mkdirSync(join(fx.pins, 's1.json.lock'));
+    writeFileSync(join(fx.pins, 's1.json.old-a'), '{}');
+    writeFileSync(join(fx.pins, 's1.json.old-b'), '{}');
+    const run = nbRun(fx, NB_GUARD, NB_SEND);
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /mid-publication/);
+    assert.doesNotMatch(run.stderr, /never-bypass/);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('G28: with the bypass flag unset a plain mismatch carries no never-bypass: prefix', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    nbEditedGuard(fx);
+    const run = nbRun(fx, NB_GUARD, NB_SEND, { env: { HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '' } });
+    assert.equal(run.status, 2, run.stderr);
+    assert.doesNotMatch(run.stderr, /never-bypass/);
+    assert.match(run.stderr, /rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1/);
+    withEnv({ ...nbVerdictEnv(fx), HIMMEL_HOOK_INTEGRITY_BYPASS_OK: undefined }, () => {
+      const verdict = nbVerdict(fx);
+      assert.equal(verdict.ok, false);
+      assert.ok(!String(verdict.reason).startsWith('never-bypass: '));
+    });
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('G28: a guard edited to source a new, unpinned lib is denied never-bypass: sourced-lib: with the never-bypassed hint', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    writeFileSync(nbPath(fx.worktree, 'scripts/lib/newlib.sh'), '# new lib\n');
+    nbReplace(fx.worktree, NB_GUARD, 'in="$(cat)"', '. "$SCRIPT_DIR/../lib/newlib.sh"\nin="$(cat)"');
+    const recordFile = join(fx.pins, 's1.json');
+    const record = JSON.parse(readFileSync(recordFile, 'utf8'));
+    record.pins[NB_GUARD] = gitBlobSha1(readFileSync(nbPath(fx.worktree, NB_GUARD)));
+    writeFileSync(recordFile, JSON.stringify(record));
+    withEnv(nbVerdictEnv(fx), () => {
+      const verdict = nbVerdict(fx);
+      assert.equal(verdict.ok, false);
+      assert.ok(String(verdict.reason).startsWith('never-bypass: sourced-lib: '), verdict.reason);
+    });
+    const run = nbRun(fx, NB_GUARD, NB_SEND);
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /never-bypass:/);
+    assert.match(run.stderr, /this hook is never bypassed; its edit takes effect for new sessions after it merges/);
+    assert.doesNotMatch(run.stderr, /rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1/);
+    assert.equal(nbAuditCount(fx), 0);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('never-bypass: a failed check with a null reason reads "integrity check failed", never "never-bypass: null"', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    nbEditedGuard(fx);
+    withEnv(nbVerdictEnv(fx), () => {
+      const verdict = nbVerdict(fx);
+      assert.equal(verdict.ok, false);
+      assert.match(verdict.reason, /^never-bypass: /);
+      assert.doesNotMatch(verdict.reason, /null/);
+    });
+  } finally {
+    fx.cleanup();
+  }
+});
+
+const CAPTURES = join(HERE, 'fixtures', 'harness-tool-translation');
+
+function realBashChain() {
+  const settings = JSON.parse(readFileSync(join(REPO_ROOT, '.claude', 'settings.json'), 'utf8'));
+  const handler = enumerateHooks(settings).find(
+    (h) => h.event === 'PreToolUse' && matcherMatches(h.matcher, 'Bash') && (chainMembers(h.command, '') || []).length > 1,
+  );
+  return chainMembers(handler.command, REPO_ROOT);
+}
+
+function realMemberFixture() {
+  const root = makeTmpDir('chain-real-');
+  const primary = join(root, 'primary');
+  const worktree = join(primary, '.claude', 'worktrees', 'wt');
+  const home = join(root, 'home');
+  const env = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (/^GIT_/.test(key) || /_(OK|BYPASS)$/.test(key) || key === 'CLAUDE_PROJECT_DIR') continue;
+    env[key] = value;
+  }
+  Object.assign(env, {
+    HOME: home,
+    HIMMEL_REPO: primary,
+    CLAUDE_PROJECT_DIR: REPO_ROOT,
+    RUN_HOOK_CHAIN_RUN_LOG: join(root, 'hook-runs.jsonl'),
+    GIT_AUTHOR_NAME: 'fixture',
+    GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
+    GIT_COMMITTER_NAME: 'fixture',
+    GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+  });
+  mkdirSync(home, { recursive: true });
+  for (const [rel, text] of [
+    ['.claude/settings.json', '{"hooks":{"PreToolUse":[]}}\n'],
+    ['scripts/cr/pr-check-context.sh', '#!/usr/bin/env bash\necho anchor\n'],
+    ['scripts/jira/dist/index.js', ''],
+  ]) {
+    mkdirSync(dirname(join(primary, rel)), { recursive: true });
+    writeFileSync(join(primary, rel), text);
+  }
+  const git = (...args) => spawnSync('git', args, { cwd: primary, env, encoding: 'utf8' });
+  for (const args of [
+    ['init', '-q', '--template='],
+    ['symbolic-ref', 'HEAD', 'refs/heads/main'],
+    ['config', '--local', 'core.hooksPath', '/dev/null'],
+    ['add', '-A'],
+    ['commit', '-q', '-m', 'fixture'],
+    ['worktree', 'add', '-q', worktree, '-b', 'wt'],
+  ]) {
+    const done = git(...args);
+    assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
+  }
+  writeFileSync(join(worktree, 'scripts', 'cr', 'pr-check-context.sh'), '#!/usr/bin/env bash\necho branch copy differs\n');
+  return { env, worktree, log: env.RUN_HOOK_CHAIN_RUN_LOG, members: realBashChain() };
+}
+
+function runRealChain(fx, payload) {
+  rmSync(fx.log, { force: true });
+  const done = spawnSync(process.execPath, [LAUNCHER, '--chain', '--entry-timeout-s=180', ...fx.members], {
+    encoding: 'utf8',
+    input: JSON.stringify(payload),
+    cwd: fx.worktree,
+    env: fx.env,
+    timeout: 120_000,
+  });
+  const rows = existsSync(fx.log) ? readFileSync(fx.log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
+  const row = rows[rows.length - 1];
+  const denied = row ? row.members.filter((m) => m.outcome === 'deny').map((m) => m.member) : [];
+  return { status: done.status, stderr: done.stderr, row, denied };
+}
+
+function claudeCall(fx, command, extra = {}) {
+  return {
+    session_id: 'real-members',
+    hook_event_name: 'PreToolUse',
+    tool_name: 'Bash',
+    tool_use_id: 'toolu_01realmembers',
+    tool_input: { command },
+    cwd: fx.worktree,
+    ...extra,
+  };
+}
+
+const K5_SHAPE = 'node scripts/jira/dist/index.js create --type Task --summary x 2>&1 | sed -n 40,90p; node scripts/jira/dist/index.js versions | grep -v true | head';
+const K4_SHAPE = 'cat $(bash scripts/cr/pr-check-context.sh)';
+
+test('claudeLane is true only for an untranslated Bash call with no himmel_lane', () => {
+  const input = '{"tool_name":"Bash"}';
+  assert.equal(claudeLane(input, { tool_name: 'Bash' }, input), true);
+  assert.equal(claudeLane(input, { tool_name: 'Bash' }, '{"tool_name":"Bash","x":1}'), false, 'translated input');
+  assert.equal(claudeLane(input, { tool_name: 'Bash', himmel_lane: 'codex' }, input), false);
+  assert.equal(claudeLane(input, { tool_name: 'Bash', himmel_lane: 'antigravity' }, input), false);
+  assert.equal(claudeLane(input, { tool_name: 'Read' }, input), false);
+  assert.equal(claudeLane(input, { tool_name: 'run_terminal_command' }, input), false);
+  assert.equal(claudeLane(input, null, input), false);
+});
+
+test('real members: a Claude-lane row records fast verdict none, reason not-consulted', () => {
+  const fx = realMemberFixture();
+  const result = runRealChain(fx, claudeCall(fx, 'echo hello'));
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.row.fast, { verdict: 'none', reason: 'not-consulted' });
+});
+
+test('real members: a non-Claude-lane row has fast verdict none, reason lane, and every member runs', () => {
+  const fx = realMemberFixture();
+  const capture = (name) => JSON.parse(readFileSync(join(CAPTURES, name), 'utf8'));
+  const withCommand = (call, command) => ({ ...call, tool_input: { ...call.tool_input, command }, toolInput: { ...(call.toolInput || {}), command } });
+  const cases = [
+    ['grok run_terminal_command', withCommand(capture('grok-run_terminal_command.json'), 'echo hello'), 'echo hello'],
+    ['grok use_tool t3', capture('grok-use_tool-t3.json'), null],
+    ['cursor Shell', { ...withCommand(capture('cursor-Shell.json'), 'echo hello'), permission_mode: 'bypassPermissions' }, 'echo hello'],
+    ['codex lane', claudeCall(fx, 'echo hello', { himmel_lane: 'codex', permission_mode: 'bypassPermissions' }), 'echo hello'],
+    ['antigravity lane', claudeCall(fx, 'echo hello', { himmel_lane: 'antigravity' }), 'echo hello'],
+  ];
+  for (const [name, call, command] of cases) {
+    const result = runRealChain(fx, call);
+    assert.deepEqual(result.row.fast, { verdict: 'none', reason: 'lane' }, name);
+    if (command === null) continue;
+    assert.equal(result.status, 0, `${name}: ${result.stderr}`);
+    assert.equal(result.row.members.length, fx.members.length, `${name}: every member ran`);
+  }
+  for (const [name, call] of [
+    ['grok run_terminal_command', withCommand(capture('grok-run_terminal_command.json'), K5_SHAPE)],
+    ['cursor Shell', { ...withCommand(capture('cursor-Shell.json'), K5_SHAPE), permission_mode: 'bypassPermissions' }],
+    ['codex lane', claudeCall(fx, K5_SHAPE, { himmel_lane: 'codex', permission_mode: 'bypassPermissions' })],
+  ]) {
+    const result = runRealChain(fx, call);
+    assert.equal(result.status, 2, `${name}: ${result.stderr}`);
+    assert.deepEqual(result.denied, ['block-jira-compound-write.sh'], name);
+  }
+});
+
+test('real members: under bypassPermissions guard-pr-check-literal still refuses K4 and auto-approve-safe-bash still denies a root walk', () => {
+  const fx = realMemberFixture();
+  const k4 = runRealChain(fx, claudeCall(fx, K4_SHAPE, { permission_mode: 'bypassPermissions' }));
+  assert.equal(k4.status, 2, k4.stderr);
+  assert.deepEqual(k4.denied, ['guard-pr-check-literal.sh']);
+  const walk = runRealChain(fx, claudeCall(fx, 'find / -iname x', { permission_mode: 'bypassPermissions' }));
+  assert.deepEqual(walk.denied, ['auto-approve-safe-bash.sh'], walk.stderr);
 });

@@ -220,7 +220,8 @@ commit_msg="chore(graphify): [${TICKET}] publish refreshed ${corpus} graph
 
 Republishes graphify-out/graph.json + GRAPH_REPORT.md for ${corpus}, regenerated locally via refresh-graph-map.sh. Not code — a regenerated data snapshot; ad-hoc-reviewed as low-risk per check-security-reviewed.sh's non-docs classification of graphify-out/*.json.
 
-Security reviewed: ad-hoc"
+Security reviewed: ad-hoc
+Generated-by: scripts/graphify/graph-publish.sh"
 pr_body="## Summary
 
 Publishes a refreshed graphify-out/graph.json + GRAPH_REPORT.md for **${corpus}** so stations without the resources to re-extract (e.g. win2) pull current structure instead of an arbitrarily stale shipped graph.

@@ -314,8 +314,13 @@ entries of `.claude/settings.json` and the himmel-ops plugin `hooks.json` (Claud
 `scripts/hooks/antigravity-hook-adapter.sh` (Antigravity). `has` must be wired; a
 recorded reason must not be wired; a hook wired on any lane must have a row. A
 guard counts as wired on a lane when any hook entry or tool arm of that lane names
-it in code (a comment does not count); the check does not tell which tool arms
-carry it. The other rows are read by people.
+it in code (a comment does not count). A short list of required
+`(lane, event, tool, guard)` combinations is also checked: the merge guards
+(`guard-merge-compound.sh`, `block-unresolved-cr-merge.sh`) on Bash, `check-write-hold.sh`
+on Edit and Write, and `block-worker-write-fence.sh` on Bash, each on the Claude lane
+and, for the merge guards, the Antigravity lane (its `run_command` arm). A guard moved
+to another tool fails by naming the missing combination. Other guards are checked by
+name only. The other rows are read by people.
 
 The check also asserts the marker side of the peer-taint gate as a pair per lane:
 a lane that wires `peer-taint-gate.sh` must run `peer-taint-mark.sh`,

@@ -661,6 +661,14 @@ unchanged; only the launcher's own process count falls.
   hermes/codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
   `cr_trigger_post_review` (`scripts/lib/coderabbit-trigger-ledger.sh`), the one seam
   both hooks and the forge seam post through.
+- **The Claude lane.** `claudeLane` (exported by `run-hook-with-bash.js`) is true
+  only when the raw call's `tool_name` is exactly `Bash`, the harness translation
+  left the input unchanged and the input carries no `himmel_lane`. A Grok or
+  Cursor call (always translated), a Codex or Antigravity call (`himmel_lane`)
+  and any other tool are outside it and keep today's behaviour in every decision
+  the runner takes per lane. Each `hook-runs.jsonl` row records the lane's
+  decision as `fast: {verdict, reason}`; for now `verdict` is always `none`, with
+  reason `lane` outside the Claude lane and `not-consulted` inside it.
 - **`timeout` bounds the WHOLE chain, not each member** — a chain is **serial**,
   so the entry's budget is shared by every member. It is therefore sized for the
   chain, never taken as the max of its members: the members' 15 s fast-guard
@@ -3358,6 +3366,65 @@ adapter scrubs every `*_OK` variable, so there nothing lifts a refusal. Wired in
 (`wire-hook-bash.mjs`) and the `.claude/settings.json` PreToolUse stanza for
 matcher `mcp__t3-code__.*`. On Codex it runs in the `.codex/hooks.json` `mcp__.*`
 chain, which sends `mcp__t3_code__` and `mcp__t3_code_direct__`. Spec: `scripts/hooks/test-guard-t3-thread-tools.sh`.
+
+**Maintainer threads.** `claudeAgent_maintainer-hooks` is the T3
+instance whose sessions may edit hook-pinned files. The guard keeps agents off
+it with three more rules, which share `scripts/hooks/t3-maintainer-lib.sh` and
+read T3's own state (`statev2.sqlite`, opened read-only) and its settings file:
+
+- `maintainer-thread`: every T3 tool that names a thread on a maintainer
+  instance (`threadId` or `targetThreadId`, `delegatedFrom.threadId` included)
+  is denied, except the read-only tools, `t3_thread_interrupt`, `task_cancel`
+  and `t3_thread_organize` with `settle` or `archive`. A thread id that does not
+  resolve (malformed, unknown, no instance, settings unreadable) is denied while a
+  maintainer instance exists.
+- `maintainer-schedule`: `schedule_task` with a `scheduledTaskId` and
+  `run_scheduled_task_now` on a schedule bound to, or set to run on, a
+  maintainer instance.
+- `maintainer-inherit`: from a maintainer session (`HIMMEL_MAINTAINER_ACTION` set,
+  or the hook's `session_id` joins to a maintainer thread) a launch, delegate
+  or `create_threads` that names no non-maintainer instance, any schedule,
+  `t3_worktree_handoff`, and a thread tool with `threadId` omitted are denied.
+
+**Chief control (Decisions 2005, 2006).** The guard has one allow, rule
+`maintainer-chief`. The verified chief may `t3_thread_launch` or `delegate_task`
+onto `claudeAgent_maintainer-hooks`, and `t3_thread_send` to a thread on it. A
+launch must use a new worktree (`workspaceStrategy.type` `worktree`, or
+`isolation` `worktree`), no remote environment, and carry the
+`> **Maintainer:** hook-edit — <reason>` line and the RETASK (maintainer) marker
+line in its prompt; the instance must be present, enabled and hash-verified. The
+chief is a caller whose `agy_lane_role` is `chief`, whose hook chain holds exactly
+one process classed `agy` or `claude` (the chief's own, so an unmarked `claude`
+or `agy` started below it is refused), who is not a chief worker or judge, and
+who is not a maintainer session. No env var, file, title or instance name makes a
+chief; the registered-chief proof of Decision 2006 arrives in a later slice.
+Still denied for the chief: `claudeAgent_maintainer-billed`, any `_relay` id,
+renamed maintainer-file and bypass-flag instances, `create_threads`,
+`t3_thread_configure`, every other write-shaped tool on a maintainer thread,
+`scripts/t3/t3-send.sh` and the `t3` CLI.
+
+**Escalation flag.** `.t3.maintainer_hooks_require_telegram` in
+`~/.himmel/config.json` closes the chief's direct route: `true`, or a file the
+guard cannot read as one JSON document with a boolean or absent flag (a symlinked
+`~/.himmel` or `config.json`, mode 000, a directory, a FIFO, a non-boolean), refuses
+the chief's launch and send, naming `kind=t3-maintainer-launch` and
+`kind=t3-maintainer-send`. Absent, `null` or `false` leaves it open. The flag only
+removes the chief's allow. Those bypass-daemon kinds ship in a later slice, so
+leave the flag unset until they merge; set it with `jq` and a tmp-and-`mv` from
+your own shell. Setting the instance `enabled:false` is a second lever, and needs no flag.
+
+**Never-bypass set.** `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` lets a maintainer
+session in a linked worktree run its own edited hooks. `hook-integrity.js` keeps
+`NEVER_BYPASS_HOOKS` (`guard-t3-thread-tools.sh`): when the integrity check fails for
+that hook, for a file it sources, for its guard data or for the runner's input
+translation (`harness-tool-translate.js`, `harness-tool-map.json`), the runner
+denies instead of honouring the bypass, with a `never-bypass:` reason. After the
+first edit to those files every T3 MCP call in that session is denied, so such a
+worker uses `gh` and himmel-bus until the PR merges. Other hooks, the Bash chain
+included, keep the bypass. The set acts only on a failed check: a session that
+forges integrity state (repoints the local `origin/main`, writes its pin record,
+deletes its record) is not stopped, nor is a runner self-edit, nor the raw T3 API.
+That is the same-uid residual the maintainer self-edit already had.
 
 ### `require-quiet-run.sh` — bare test-suite bounce
 

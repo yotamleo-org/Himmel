@@ -1,15 +1,6 @@
 #!/usr/bin/env node
-//   role                      publisher | adopter | unreadable
-//   route [--state]           the validated choices as JSON, or the state word alone
-//   listed <abs>              exit 0 when the real path is a listed root, 1 when not
-//   root-check <abs>          exit 0, or 1 with one reason per line
-//   out <name>                the corpus's graph directory
-//   pending <name>            the waiting batch's directory, or nothing
-//   sentence [--state S | --fix preflight|credential|helper]
-//   worst-case | remedy | first-question | check | lane-runners | alert-lines <cause>
-//
-// Seams: HIMMEL_CONFIG_DIR (the station dir, default ~/.himmel), HIMMEL_CONFIG_AUDIT_DIR (config-audit's state dir)
-// and GRAPHMAP_BAT_DIR (the runner dir), each the one its writer uses.
+// graph-choices.js <subcommand>: reads the graph choices (role, route, listed, root-check, out, pending, sentence, ...).
+// Subcommands are in the usage line below; seams: HIMMEL_CONFIG_DIR, HIMMEL_CONFIG_AUDIT_DIR, GRAPHMAP_BAT_DIR.
 'use strict';
 const fs = require('fs');
 const os = require('os');

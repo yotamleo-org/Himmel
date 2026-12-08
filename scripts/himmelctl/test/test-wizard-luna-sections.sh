@@ -1,39 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-luna-sections.sh: hermetic tests for PR-C
-# Task 8: the himmelctl wizard's three new sections (luna cadence, secrets
-# walk, telegram bridge): lib/cadence-emit.js's config->CLI-flag mapping,
-# bin.js's askQuestions()/buildAnswers()/loadProfile()/runPlan() wiring, and
-# lib/adopter-profile.js's buildSummary() honest-bucket contribution.
-# Mirrors sibling test-wizard-*.sh conventions: node launched by absolute
-# path, winpath for node.exe's MSYS-path blindness, a stub-only PATH via
-# scripts/lib/hermetic-path.sh, HIMMELCTL_REPO_ROOT/HIMMELCTL_CACHE_DIR/
-# HIMMELCTL_BIN_DIR/HIMMEL_LUNA_CONFIG_PATH so nothing ever touches the real
-# checkout, ~/.himmel/config.json, or ~/.claude/himmel/.
-#
-# Covers (task brief Part 3, Definition of Done):
-#   V9    cadence-emit.js: exact flag names + the synthesize->--synth-*
-#         mapping + weekly health emitting --health-day SUN + health.day
-#         absent emitting --health-day DAILY + a loud error when a `day`
-#         lands on a dayless schedule.
-#   V1    two --from-profile --dry-run replays produce byte-identical output.
-#   caseApply  a full --from-profile APPLY run (no live TTY, hermetic
-#         fixtures for adopt.sh/pipeline-cadence.sh):
-#     - 8a persistence: luna.vaultPath/cadence.enabled/phi.declared/bridge.*
-#       land in the sandboxed ~/.himmel/config.json and round-trip via
-#       lunaConfigLib.load().
-#     - bridge.envPath + bridge.whisper.{cli,model} are the OPERATOR's
-#       configured values, not the schema defaults.
-#     - the cadence arm step actually spawns pipeline-cadence.sh with the
-#       expected argv (end-to-end wiring, not just the emitter unit).
-#     - secrets walk: an unconfigured secret reports 'unconfigured', not an
-#       error. The run still exits 0.
-#     - V12: TELEGRAM_AUTO_ACTIONS is absent from the bridge .env and from
-#       the printed profile JSON, both before and after the run.
-#   V11   adopter-profile.js's buildSummary(): a skipped secret + a
-#         trust-class bridge-probe result land under skipped/manual and
-#         NEVER under installed.
-#   ask-first  non-interactive with no --from-profile still refuses (rc 1);
-#         nothing derived, nothing installed.
+# test-wizard-luna-sections.sh: hermetic tests for the wizard's luna cadence, secrets walk and telegram bridge sections.
 
 set -euo pipefail
 

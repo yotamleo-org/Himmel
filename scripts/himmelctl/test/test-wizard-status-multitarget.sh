@@ -1,37 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-status-multitarget.sh: himmelctl `status` against a state.json
-# carrying TWO coexisting targets: one project-scope temp
-# repo target (keyed by path.resolve(cwd), lib/state.js's targetKeyForScope)
-# and one "user" target (the literal "user" key). Mirrors sibling
-# test-wizard-status-cmd.sh / test-wizard-status-golden.sh conventions: a
-# fake HOME + HIMMELCTL_CACHE_DIR + HIMMELCTL_REPO_ROOT fixture, node
-# launched by absolute path, winpath for node.exe's MSYS-path blindness.
-#
-# Both targets share ONE cache dir (HIMMELCTL_CACHE_DIR), so ONE state.json
-# accumulates both entries: install-profile.json's `scope` field is the
-# ONLY thing that picks which target a given `status` invocation resolves
-# against (project scope -> cwd-keyed; user scope -> the "user" key), and
-# it's overwritten between runs the same way a real adopter would re-run
-# `install` with a different scope answer. wiring-statusline (settings-key,
-# resolves against ctx.targetPath for project scope / $HOME for user scope)
-# is the shared litmus item: authored desired-enabled on BOTH target
-# entries directly (state.json's own documented schema: see
-# lib/state.js's module header), independent of the manifest's own
-# scopes:["project"] restriction, which gates deriveTarget()'s natural
-# derivation, not the probe or the hand-authored state read here.
-#
-# Covers:
-#   a. status against target A reports A's red/green set; flipping the
-#      wiring on B's scope (adding statusLine.command to the user-scope
-#      $HOME/.claude/settings.json) is in effect for A too (a project probe
-#      reads the user settings), while the reverse (flipping A's
-#      targetPath-relative settings.json) does NOT change B's report. Both directions re-probed live (not a
-#      cached/stale read) at each step.
-#   b. --items subset scoping works per target (each target's run returns
-#      exactly the requested ids, scoped to THAT target's own state).
-#   c. the state file's OTHER target entry is byte-untouched (jq -S
-#      comparison, plus a whole-file sha256) after a run against one target:
-#      running against A only ever touches state.targets[[A's key]].
+# test-wizard-status-multitarget.sh: `himmelctl status` against a state.json carrying two coexisting targets.
 
 set -euo pipefail
 

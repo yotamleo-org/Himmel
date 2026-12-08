@@ -457,13 +457,21 @@ def mk($day; $tu; $call; $at; $src; $rid; $rule; $am; $ae; $eff):
     | ( $led.by_tool[$c.id // ""] ) as $r
     | ( $pins[($c.st // $c.meta_type // "")] ) as $pin
     | ( $c.st // (if $c.meta_type == "" then null else $c.meta_type end) ) as $at
-    | if $r != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "ledger"; $r.route_id; $r.rule; $r.model; $r.effort; $c.eff)
-      elif $c.model != null or $c.effort != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "call"; "none"; null; $c.model; $c.effort; $c.eff)
-      elif $pin != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "pin"; "none"; null; $pin.m; $pin.e; $c.eff)
-      else mk($c.ts[0:10]; $c.id; "helper"; $at; "none"; "none"; null; null; null; $c.eff) end )'
+    | (if $c.n != null then { calls: $c.n, calls_over_100k: $c.o } else {} end) as $cnt
+    | ( if $r != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "ledger"; $r.route_id; $r.rule; $r.model; $r.effort; $c.eff)
+        elif $c.model != null or $c.effort != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "call"; "none"; null; $c.model; $c.effort; $c.eff)
+        elif $pin != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "pin"; "none"; null; $pin.m; $pin.e; $c.eff)
+        else mk($c.ts[0:10]; $c.id; "helper"; $at; "none"; "none"; null; null; null; $c.eff) end ) + $cnt )'
+
+helper_counts() {
+  { grep -a '"type":"assistant"' "$1" || true; } | jq -Rsc '[split("\n")[] | fromjson? | select((.message | type) == "object" and .message.id != null and .message.model != "<synthetic>")]
+    | group_by(.message.id) | map(last | .message.usage // {}) as $u
+    | if ($u | length) == 0 then null
+      else { n: ($u | length), o: ([ $u[] | select(((.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0)) > 100000) ] | length) } end'
+}
 
 route_unit() {
-  local u="$1" top base c id agent meta eff atype first
+  local u="$1" top base c id agent meta eff atype first cnt
   top="$(jq -r --arg u "$u" '.[] | select(.unit == $u) | .files[] | select(.sub | not) | .rel' "$WORK/wunits.json" | head -n 1)"
   [ -n "$top" ] && [ -f "$PROJECTS/$top" ] || return 0
   base="$PROJECTS/${top%.jsonl}/subagents"
@@ -476,14 +484,16 @@ route_unit() {
     | [ $uses[] | . + { agent: ($res[.id] // null) } ]' > "$WORK/rcalls.json" || die "cannot read the helper calls in $top"
   : > "$WORK/rcalls2.jsonl"
   while IFS= read -r c; do
-    id="$(jq -r .id <<<"$c")"; agent="$(jq -r '.agent // ""' <<<"$c")"; eff=null; atype=""
+    id="$(jq -r .id <<<"$c")"; agent="$(jq -r '.agent // ""' <<<"$c")"; eff=null; atype=""; cnt=null
     meta="$base/agent-$agent.meta.json"
     if [[ "$agent" =~ ^[A-Za-z0-9_-]+$ ]] && [ -f "$meta" ] && [ -f "$base/agent-$agent.jsonl" ] \
       && [ "$(jq -r '.toolUseId // ""' "$meta" 2>/dev/null || true)" = "$id" ]; then
       eff="$(last_eff "$base/agent-$agent.jsonl")"
+      cnt="$(helper_counts "$base/agent-$agent.jsonl")"
+      [ -n "$cnt" ] || cnt=null
       atype="$(jq -r '.agentType // ""' "$meta" 2>/dev/null || true)"
     fi
-    jq -c --argjson e "$eff" --arg t "$atype" '. + { eff: $e, meta_type: $t }' <<<"$c" >> "$WORK/rcalls2.jsonl"
+    jq -c --argjson e "$eff" --arg t "$atype" --argjson n "$cnt" '. + { eff: $e, meta_type: $t, n: $n.n, o: $n.o }' <<<"$c" >> "$WORK/rcalls2.jsonl"
   done < <(jq -c '.[]' "$WORK/rcalls.json")
   first="$(grep -a -m 1 -o '"timestamp":"[^"]*"' "$PROJECTS/$top" | head -n 1 | cut -d'"' -f4 || true)"
   jq -nc --arg session "$u" --arg first "$first" --argjson top "$(last_eff "$PROJECTS/$top")" --slurpfile calls "$WORK/rcalls2.jsonl" \

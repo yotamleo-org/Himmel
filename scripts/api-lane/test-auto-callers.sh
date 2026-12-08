@@ -21,6 +21,8 @@ scripts/luna/graphmap-cadence.sh
         backend="claude-api" lane="HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto "
 scripts/lib/llm-backend.sh
         && { llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = "auto" ]; }
+scripts/api-lane/claude-api.sh
+  HIMMEL_API_ACCOUNT=auto
 docs/internals/api-lane.md
 Auto routing is for the himmel repo only. `HIMMEL_API_ACCOUNT=auto` is accepted for any kind (the role map or the
 docs/internals/api-lane.md
@@ -175,6 +177,10 @@ fresh; allowed_line scripts/luna/graphmap-cadence.sh 'lane="HIMMEL_API_LANE=on H
 expect_hit "a second copy of an allowed line fails" "check1-2 scripts/luna/graphmap-cadence.sh:"
 fresh; echo 'export HIMMEL_API_ACCOUNT=auto' >>"$T/scripts/luna/graphmap-cadence.sh"
 expect_hit "HIMMEL_API_ACCOUNT=auto in an allowed file fails" "check1-2 scripts/luna/graphmap-cadence.sh:"
+fresh; echo '  HIMMEL_API_ACCOUNT=auto' >>"$T/scripts/api-lane/claude-api.sh"
+expect_hit "a second HIMMEL_API_ACCOUNT=auto line in claude-api.sh fails" "check1-2 scripts/api-lane/claude-api.sh:"
+fresh; lit_replace "$T/scripts/api-lane/claude-api.sh" '  HIMMEL_API_ACCOUNT=auto' '  CHAIN_ROUTE=auto; HIMMEL_API_ACCOUNT=auto'
+expect_hit "the allowed claude-api.sh line changed fails" "check1-2 scripts/api-lane/claude-api.sh:"
 fresh; echo '# account A|B|C|auto' >>"$T/scripts/lib/llm-backend.sh"
 expect_hit "A|B|C|auto in llm-backend.sh fails" "check1-2 scripts/lib/llm-backend.sh:"
 fresh; echo '# account A|B|C|D|auto' >>"$T/scripts/lib/llm-backend.sh"

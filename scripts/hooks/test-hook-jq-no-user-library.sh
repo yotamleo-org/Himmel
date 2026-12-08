@@ -174,6 +174,7 @@ scripts/hooks/require-quiet-run.sh	pending	-	-
 scripts/hooks/rtk-hook-guard.sh	pending	-	-
 scripts/hooks/stop-chief-ask-mirror.sh	pending	-	-
 scripts/hooks/stop-chief-telegram-reply.sh	pending	-	-
+scripts/hooks/t3-maintainer-lib.sh	pending	-	-
 scripts/hooks/telegram-notification.sh	pending	-	-
 scripts/hooks/telegram-session-end.sh	pending	-	-
 scripts/hooks/trigger-cr-on-pr-create.sh	pending	-	-
@@ -220,6 +221,8 @@ scripts/handover/chief-kit/rulings-in-force.sh	text	scripts/hooks/guard-decision
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-merge-compound.sh:209
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-t3-thread-tools.sh:127
 scripts/lanes/worker-pr-open.sh	text	scripts/hooks/guard-t3-thread-tools.sh:116
+scripts/station-ops/bypass-launchd.sh	text	scripts/hooks/guard-t3-thread-tools.sh:282
+scripts/station-ops/bypass-launchd.sh	text	scripts/hooks/guard-t3-thread-tools.sh:284
 scripts/lanes/worker-pr-open.sh	text	scripts/lib/lane-grants.sh:494
 scripts/lib/pr-poll-own-comment.sh	run	scripts/hooks/trigger-cr-on-pr-create.sh:192
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-cache-ttl.sh:168

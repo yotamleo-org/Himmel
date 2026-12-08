@@ -1,34 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-status-cmd.sh: hermetic tests for the himmelctl `status`
-# subcommand: the severity-grouped diff between
-# desired (state.js-derived) and actual (probes.js) per manifest item, plus
-# its stable --json mode. Mirrors sibling test-wizard-*.sh conventions: a
-# fake HOME + HIMMELCTL_CACHE_DIR + HIMMELCTL_REPO_ROOT fixture, node
-# launched by absolute path, winpath for node.exe's MSYS-path blindness.
-# `status` never prompts (no readline anywhere in its code path) and never
-# shells out to a stub-able installer, so (unlike test-wizard-derive.sh)
-# there is no install/uninstall script stub to fake; the fixture only needs
-# a real copy of scripts/install/manifest.json plus the handful of files
-# the chosen probe set reads.
-#
-# Covers:
-#   a. `status --help` / bare `--help` both list the status subcommand.
-#   b. a fixture with a known-missing enabled item (pre-commit-hooks: no
-#      .pre-commit-config.yaml in the target) reads severity red, exit 0,
-#      and its detail plainly names the missing file (review carry-forward
-#      #3) rather than implying a broken install.
-#   c. --items scoping: only the listed ids appear in the output; an
-#      unknown id exits 2 naming it.
-#   d. no install-profile cache -> exit 2 with the exact "run himmelctl
-#      install first" message, and no state.json is created.
-#   e. --json: valid JSON, byte-identical across two consecutive runs,
-#      summary.red equals the count of severity=="red" items, items sorted
-#      by id.
-#   f. no-prompt guard: stdin closed (</dev/null) does not hang or error.
-#   g. purity: status NEVER writes state.json, not even a first derive
-# a run against a target with no prior state.json entry
-#      leaves it absent, and a second run leaves the whole fixture tree (repo
-#      fixture, target, cache) byte-identical.
+# test-wizard-status-cmd.sh: hermetic tests for `himmelctl status`, the severity-grouped diff of desired (state.js) against actual (probes.js) per manifest item.
 
 set -euo pipefail
 

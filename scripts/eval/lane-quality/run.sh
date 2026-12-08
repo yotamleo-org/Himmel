@@ -424,6 +424,7 @@ run_task() {
   (
     cd "$wt" || exit 1
     export CLAUDE_END_SESSION_WIKI=0
+    for v in $(compgen -v HIMMEL_CONSOLE); do unset "$v"; done
     if [ "$LANE" = api ]; then
       unset CLAUDE_CODE_OAUTH_TOKEN
       export HIMMEL_API_JOB_ID="$call_id"

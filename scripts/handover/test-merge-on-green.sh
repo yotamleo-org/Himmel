@@ -30,6 +30,7 @@ export TMPDIR="$MOG_SUITE_TMP"
 MOG_HOME=$(mktemp -d "${TMPDIR:-/tmp}/mog-home.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 if [ -z "$MOG_HOME" ] || [ ! -d "$MOG_HOME" ]; then echo "FAIL: mktemp -d produced no HOME sandbox" >&2; exit 1; fi
 export HOME="$MOG_HOME"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMEL_INSTALLED_PLUGINS_JSON="$MOG_HOME/installed_plugins.json"
 
 . "$SCRIPT_DIR/../lib/red-control.sh"
@@ -77,6 +78,7 @@ mog_build_fixture() {
         chmod +x "$tmp/bin/timeout"
     fi
     cp "${TS_LIB_SRC:-$SCRIPT_DIR/../lib/ticket-status.sh}" "$tmp/scripts/lib/ticket-status.sh"
+    cp "$SCRIPT_DIR/../lib/load-dotenv.sh" "$tmp/scripts/lib/load-dotenv.sh"
     cp "$SCRIPT_DIR/../lib/required-checks.sh" "$SCRIPT_DIR/../lib/prim.sh" "$SCRIPT_DIR/../lib/status-marker.sh" "$SCRIPT_DIR/../lib/merge-rows-effective.py" "$tmp/scripts/lib/"
     # shellcheck disable=SC2016 # $* must reach the stub FILE unexpanded
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/funnel.log"\n' "$tmp" > "$tmp/scripts/handover/chief-kit/worker-jira-status.sh"
@@ -91,6 +93,23 @@ STUB
     cp "$SCRIPT_DIR/../lib/coderabbit-available.sh" "$tmp/scripts/lib/coderabbit-available.sh"
     cp "$SCRIPT_DIR/../lib/coderabbit-trigger-ledger.sh" "$SCRIPT_DIR/../lib/nwo.sh" "$SCRIPT_DIR/../lib/coderabbit-signal.sh" "$tmp/scripts/lib/"
     cp "$SCRIPT_DIR/../lib/handover-path.sh" "$tmp/scripts/lib/handover-path.sh"
+    cat > "$tmp/scripts/lib/interaction-call.sh" <<'STUBIC'
+interaction_phase() { printf 'shadow'; }
+interaction_target_state() { IC_TARGET=no; }
+interaction_reason_category() { printf 'pass'; }
+interaction_call() { IC_RESULT=skip IC_TARGET=no IC_PHASE=- IC_REASON="" IC_AUDIT="" IC_NEXT="" IC_LIVE="" IC_EVAL=""; return 0; }
+interaction_tip_check() { IC_RESULT=skip IC_TARGET=no IC_PHASE=- IC_REASON="" IC_AUDIT="" IC_NEXT="" IC_LIVE="" IC_EVAL=""; return 0; }
+interaction_receipt() { return 0; }
+interaction_confirm() { return 0; }
+interaction_cmd_verdict() {
+    if [ "${1:-1}" != 0 ]; then
+        case "${2:-}" in
+            *"base branch policy prohibits the merge"*|*"equired status check"*|*"Repository rule violations"*|*"approving review is required"*|*"Head branch was modified"*|*"Pull request is not mergeable"*) printf 'rejected'; return 0 ;;
+        esac
+    fi
+    printf 'uncertain'
+ }
+STUBIC
     cp "${GO_GATE_SRC:-$SCRIPT_DIR/../lib/go-gate.sh}" "$tmp/scripts/lib/go-gate.sh"
     for _mog_lib in go-head-nogo.sh load-dotenv.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh project-mode.sh coderabbit-trigger-ledger.sh coderabbit-available.sh; do
         cp "$SCRIPT_DIR/../lib/$_mog_lib" "$tmp/scripts/lib/$_mog_lib"
@@ -2421,6 +2440,30 @@ fi
 rm -rf "$cf_root"
 
 ARMAUTOMERGE=yes run_mog 0 "ARMAUTOMERGE=yes also enables"
+
+mkdir -p "$HOME/.himmel"
+_mog_policy() { printf '{"policy":{"ARMAUTOMERGE":%s}}\n' "$1" > "$HOME/.himmel/config.json"; }
+unset ARMAUTOMERGE
+_mog_policy true;  run_mog 0 "policy ARMAUTOMERGE=true, env unset → merges"
+_mog_policy false; run_mog 10 "policy ARMAUTOMERGE=false, env unset → exit 10"
+rm -f "$HOME/.himmel/config.json"
+run_mog 10 "no policy, env unset → exit 10"
+export ARMAUTOMERGE=1
+_mog_policy true
+ARMAUTOMERGE=0 run_mog 10 "env ARMAUTOMERGE=0 overrides policy true → exit 10"
+ARMAUTOMERGE=false run_mog 10 "env ARMAUTOMERGE=false overrides policy true → exit 10"
+_mog_policy false
+ARMAUTOMERGE=1 run_mog 0 "env ARMAUTOMERGE=1 overrides policy false → merges"
+_mog_policy true
+ARMAUTOMERGE='' run_mog 10 "env ARMAUTOMERGE set but empty with policy true → exit 10"
+unset ARMAUTOMERGE
+_mog_policy '"maybe"'; run_mog 10 "policy ARMAUTOMERGE=maybe, env unset → exit 10"
+_mog_policy '"2"';     run_mog 10 "policy ARMAUTOMERGE=2, env unset → exit 10"
+_mog_policy '"Yes"';   run_mog 0 "policy ARMAUTOMERGE=Yes, env unset → merges"
+_mog_policy '"tr ue"'; run_mog 10 "policy ARMAUTOMERGE=tr ue (embedded space), env unset → exit 10"
+export ARMAUTOMERGE=1
+ARMAUTOMERGE=enabled run_mog 10 "env ARMAUTOMERGE=enabled is not on the allowlist → exit 10"
+rm -f "$HOME/.himmel/config.json"
 
 help_out=$(bash "$MOG" --help 2>&1)
 help_rc=$?
