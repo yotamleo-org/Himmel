@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/test-guard-fp-eval.sh - suite for guard-fp-eval.mjs and guard-fp-cadence.sh: a generated
-# fixture of hook-runs rows and transcripts, a stub Jira CLI and a stub crontab. Never real Jira or crontab.
-# shellcheck disable=SC2016,SC2034
+# shellcheck disable=SC2016
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -39,7 +37,7 @@ NOW="2026-12-08T12:00:00Z"
 run() { node "$EVAL" --now "$NOW" --claude-dir "$1/claude" --log "$1/hook-runs.jsonl" "${@:2}"; }
 
 hooks_state() { git -C "$ROOT" status --porcelain -- scripts/hooks .claude/settings.json .claude/settings.local.json 2>/dev/null; }
-BEFORE="$(hooks_state)"
+BEFORE="$(hooks_state)"; export BEFORE
 
 : >"$TMP/jira-calls"; rm -f "$TMP/list-out"
 OUT="$(run "$TMP/dirty" --dry-run 2>&1)"; RC=$?
@@ -58,7 +56,7 @@ OUT="$(run "$TMP/clean" 2>&1)"; RC=$?
 check "a clean window exits 0 and files nothing" '[ "$RC" -eq 0 ] && grep -q "no guard flagged" <<<"$OUT" && [ ! -s "$TMP/jira-calls" ]'
 
 : >"$TMP/jira-calls"; rm -f "$TMP/list-out"
-OUT="$(run "$TMP/dirty" --epic TST-7 2>&1)"; RC=$?; LIVE_OUT="$OUT"
+OUT="$(run "$TMP/dirty" --epic TST-7 2>&1)"; RC=$?; LIVE_OUT="$OUT"; export LIVE_OUT
 check "live run files one ticket under the epic with the label" '[ "$RC" -eq 0 ] && [ "$(grep -c "^create " "$TMP/jira-calls")" -eq 1 ] && grep -q -- "--parent TST-7" "$TMP/jira-calls" && grep -q -- "--labels guard-fp-tuning" "$TMP/jira-calls"'
 check "the epic is named in the ticket body" 'grep -q "Part of epic TST-7" "$TMP/created-body"'
 : >"$TMP/jira-calls"
@@ -91,11 +89,11 @@ check "a live run without JIRA_PROJECT_KEY exits 2 before any Jira call" '[ "$RC
 OUT="$(unset JIRA_PROJECT_KEY; run "$TMP/dirty" --dry-run 2>&1)"; RC=$?
 check "a dry-run without JIRA_PROJECT_KEY still works" '[ "$RC" -eq 0 ] && grep -q "DRY would file" <<<"$OUT"'
 : >"$TMP/jira-calls"
-OUT="$(run "$TMP/dirty" --epic 2>&1)"; RC=$?
+OUT="$(run "$TMP/dirty" --epic 2>&1)"; RC=$?; export RC
 check "a flag without its value exits 1 and calls no Jira" '[ "$RC" -eq 1 ] && grep -q "missing value" <<<"$OUT" && [ ! -s "$TMP/jira-calls" ]'
-ESCAPED="$(node -e 'import("'"$EVAL"'").then((m) => console.log(m.redact("A_TOKEN=\"ab\\\"cd ef\"gh tail --secret \"x\\\"y z\"")))')"
+ESCAPED="$(node -e 'import("'"$EVAL"'").then((m) => console.log(m.redact("A_TOKEN=\"ab\\\"cd ef\"gh tail --secret \"x\\\"y z\"")))')"; export ESCAPED
 check "redaction handles escaped quotes inside a quoted secret" '[ "$ESCAPED" = "A_TOKEN=[redacted] tail --secret [redacted]" ]'
-REDACTED="$(node -e 'import("'"$EVAL"'").then((m) => console.log(m.redact("X_API_TOKEN=\"a b c\" run --password '"'"'p q'"'"' end")))')"
+REDACTED="$(node -e 'import("'"$EVAL"'").then((m) => console.log(m.redact("X_API_TOKEN=\"a b c\" run --password '"'"'p q'"'"' end")))')"; export REDACTED
 check "redaction removes quoted secret values that hold whitespace" '[ "$REDACTED" = "X_API_TOKEN=[redacted] run --password [redacted] end" ]'
 
 check "the eval and the cadence have no path to hook files or settings" '! grep -Eq "scripts/hooks|settings(\.local)?\.json|run-hook-with|hooks\.json" "$EVAL" "$CAD"'
@@ -124,9 +122,9 @@ fi
 export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$STUB/notify"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$STUB/notify"; chmod +x "$STUB/notify"
 : >"$TMP/jira-calls"; rm -f "$TMP/list-out"
-CADOUT="$(GUARDFP_EVAL_MJS="$TMP/eval-stub.mjs" bash "$CAD" run --repo "$ROOT" 2>&1)"; CRC=$?
+CADOUT="$(GUARDFP_EVAL_MJS="$TMP/eval-stub.mjs" bash "$CAD" run --repo "$ROOT" 2>&1)"; CRC=$?; export CADOUT CRC
 check "cadence run with a failing eval exits non-zero and raises the alert" '[ "$CRC" -ne 0 ] && grep -q "guard-fp-eval" "$TMP/alerts.log"'
-ALERTS_BEFORE="$(wc -l <"$TMP/alerts.log")"
+ALERTS_BEFORE="$(wc -l <"$TMP/alerts.log")"; export ALERTS_BEFORE
 GUARDFP_EVAL_MJS="$TMP/eval-stub.mjs" bash "$CAD" run --repo "$ROOT" --dry-run >/dev/null 2>&1
 check "cadence run --dry-run raises and clears no alert" '[ "$(wc -l <"$TMP/alerts.log")" -eq "$ALERTS_BEFORE" ]'
 

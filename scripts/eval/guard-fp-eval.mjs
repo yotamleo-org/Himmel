@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Weekly guard false-positive eval. Reads the hook-chain run logs and the Claude Code
-// transcripts, applies GUARD_FP_VERDICT from tool-health.mjs, and files or comments on one
-// Jira tuning ticket per flagged guard. Writes only to Jira and a scratch body file.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';

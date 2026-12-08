@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# guard-fp-cadence.sh — the weekly guard false-positive eval on a schedule. Files or comments on tuning tickets; changes no guard.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-GuardFpEval"

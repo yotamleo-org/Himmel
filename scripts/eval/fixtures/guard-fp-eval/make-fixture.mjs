@@ -1,6 +1,3 @@
-// Builds the guard-fp-eval fixture: node make-fixture.mjs <outDir> [clean]
-// noisy-guard.sh: 130 refusals, each followed by a similar call that goes through; the newest quotes a token.
-// quiet-guard.sh: 5 refusals, each abandoned.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
