@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-secret-store.sh: secret-store.js writes one secret to
-# its documented 0600 store in-process (never on a child's argv), detects it
-# without returning the value, and validates without echoing the input.
-#
-# WHY: the .env writer (set-env-var.sh KEY VALUE) puts
-# the value on a child's argv, visible in `ps`. Every value here is generated at
-# runtime; nothing token-shaped is committed. Everything lives under a temp dir.
+# test-secret-store.sh: secret-store.js writes one secret to its 0600 store in-process, detects it without returning the value, and validates without echoing.
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"

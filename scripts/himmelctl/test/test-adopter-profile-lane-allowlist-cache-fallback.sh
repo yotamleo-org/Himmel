@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-adopter-profile-lane-allowlist-cache-fallback.sh (S3):
-# when the install prefix's scripts/lanes/ is NOT writable (a packaged,
-# root-owned tree), persistProfileLaneAllowlist must not throw. It falls
-# back to $HIMMELCTL_CACHE_DIR/lanes.local.json instead of the in-tree file.
-# A WRITABLE repoRoot keeps today's behaviour byte-for-byte (in-tree, scope
-# 'clone'). readLaneRegistries() must find the cache-dir overlay too.
-# Hermetic: throwaway fixture trees only, no real HOME or repo touched.
+# test-adopter-profile-lane-allowlist-cache-fallback.sh: persistProfileLaneAllowlist falls back to the cache when scripts/lanes/ is not writable.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

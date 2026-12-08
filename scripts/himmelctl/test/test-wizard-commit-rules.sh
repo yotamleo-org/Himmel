@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-commit-rules.sh: hermetic tests: the frame-11
-# install wording and the Commit rules step (journey J7 of the docs-site plan).
-#
-# Covers:
-#   1. J7 jira+required  -> TRACKER=jira and TICKET_ID_REQUIRED=1 land in the
-#      temp ~/.himmel/himmel.conf (and nothing else changes in it).
-#   2. J7 none           -> TRACKER=none lands; "ticket ID required" is never asked.
-#   3. --dry-run         -> prints the would-write line, writes no file.
-#   4. declining consent -> writes no file.
-#   5. frame-11 wording  -> starter help text, operator hidden without
-#      --contribute, pluginSet not asked, starter offers only the doctor
-#      cadence, summary ends with "commit these files on a branch".
-#   6. J7 gate row       -> pending on the commit-msg gate work (stated, not run).
-#
-# Every run uses a temp HOME; the operator's real ~/.himmel is never touched.
+# test-wizard-commit-rules.sh: hermetic tests for the install wording and the Commit rules step.
 
 set -uo pipefail
 

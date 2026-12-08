@@ -1,30 +1,5 @@
 #!/usr/bin/env bash
-# test-versioned-layout.sh: the release tarball's versioned
-# layout (~/.local/share/himmel/<version>/ + a `current` symlink) and the
-# non-git branch of `himmelctl update` (design -linux-packaging.md
-# §1.4 / §8 row S4).
-#
-# Drives the REAL bin.js from a fixture tree laid out exactly as the README
-# recipe lays it out, invoked THROUGH `current` (as the launcher and the README
-# do). Only scripts/adopt.sh + scripts/setup.sh are stubbed, and `curl` / `gh`
-# are PATH stubs serving a locally built release pair: no network, and no
-# environment seam steering the download URL (release-check.sh's integrity
-# note: the URL is a constant).
-#
-#   A  install through `current`: the wiring (the root adopt.sh/setup.sh derive
-#      HIMMEL_REPO from, the PATH launcher's target) is the `current` path,
-#      never the versioned dir, while the ledger's himmel_root records the
-#      versioned dir (the bytes that wrote the rows). §1.4's canonicalisation
-#      risk.
-#   B  `update --dry-run` on the versioned layout names the tarball plan and
-#      touches nothing; on a git clone it is the unchanged himmel-update.sh line.
-#   C  `update`: download -> sha256 verify -> extract into <base>/<new> ->
-#      atomic `current` swap; the previous version dir stays for rollback.
-#   D  a bad checksum extracts nothing and never swaps.
-#   E  a failed attestation (gh present + authenticated) extracts nothing.
-#   F  up to date: nothing downloaded, nothing changed.
-#   G  the new version dir already exists: refused, nothing changed.
-#   H  a tarball whose top dir is not himmel-<version>/: refused, no swap.
+# test-versioned-layout.sh: the release tarball's versioned layout (`current` symlink) and the non-git branch of `himmelctl update`.
 set -uo pipefail
 
 fail() { echo "FAIL: $1" >&2; exit 1; }

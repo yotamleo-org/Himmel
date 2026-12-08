@@ -1,20 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-ensure-scope.sh: `himmelctl ensure --items <id>` runs ONLY that
-# item. himmel-update calls `ensure --items pre-commit-hooks
-# --yes`; that used to run a full adopt, persist every other recorded-profile
-# item into the target's state, and fail on an unrelated step.
-#
-# Sandboxed HOME, cache dir, repo root and target only. The fixture's stub
-# adopt.sh logs its argv to ENSURE_LOG.
-#
-# Covers:
-#   a. a single-item ensure leaves state.json byte-identical, never turns
-#      another recorded item on, runs adopt.sh with --only-hooks, exits 0.
-#   b. a bare ensure on the same fixture DOES enable + converge the other item
-#      (the additive reconcile is kept for the bare verb).
-#   c. an installer that exits non-zero AFTER placing the requested item
-#      (unrelated step failing) does not fail the item: exit 0 + a warning.
-#   d. the requested item still red after a failing installer stays a failure.
+# test-wizard-ensure-scope.sh: `himmelctl ensure --items <id>` runs only that item.
 
 set -euo pipefail
 

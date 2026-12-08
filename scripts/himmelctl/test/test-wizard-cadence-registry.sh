@@ -1,28 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-cadence-registry.sh: CI staleness lint for
-# scripts/himmelctl/lib/cadence-registry.json, mirroring the
-# test-wizard-profile-lint.sh case a/b pattern: a positive
-# control proving the real registry lints clean, and a NEGATIVE control
-# (a deliberately broken fixture) proving the lint actually discriminates.
-# A suite that only ever saw a pass would be just as "green" if the check
-# were silently a no-op.
-#
-# What "lints clean" means here: every row's `script` (repo-root-relative)
-# exists on disk AND contains cmd_arm()/cmd_status()/cmd_disarm() function
-# definitions: the same three subcommands bin.js's arm/disarm plumbing
-# assumes every registry row's script implements (see
-# cadenceArmFlags()/cadenceScriptPath()). A row naming a renamed/deleted
-# script, or one missing a subcommand, must fail loud in CI rather than
-# surface as a silent runtime spawn failure at install time.
-#
-# Covers:
-#   a. POSITIVE CONTROL: the real cadence-registry.json lints clean: every
-#      row's script exists and defines all three cmd_*().
-#   b. NEGATIVE CONTROL (mandatory): a synthetic registry naming
-#      a script missing cmd_disarm() -> the SAME lint logic fails, naming the
-#      row and the missing function.
-#   c. every registry id is unique (a duplicate id would let one row's
-#      disposition silently shadow another's in bin.js's dispositions map).
+# test-wizard-cadence-registry.sh: CI staleness lint for scripts/himmelctl/lib/cadence-registry.json.
 
 set -euo pipefail
 

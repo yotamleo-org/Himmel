@@ -82,6 +82,7 @@ if [ -n "$SERVICE" ]; then
 fi
 HOMEDIR="${PW_HOME:-$HOME}"
 ROUTE_GRANTS="$HOMEDIR/.himmel/state/bypass-service/route-grants.log"
+PEERS="$HOMEDIR/.himmel/peer-bridge"
 if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${HIMMEL_ROUTE_GRANTS:-}" ]; then
     ROUTE_GRANTS="$HIMMEL_ROUTE_GRANTS"
 fi
@@ -373,11 +374,104 @@ check_route_step() {
     return 1
 }
 
+check_peer_untaint() {
+    local line key field_name="" seen=" "
+    ut_sid=$(field session); ut_class=$(field class); ticket=$(field ticket); chief=$(field chief)
+    reason=$(field reason); recommend=$(field recommend)
+    base=${1##*/}; base=${base%.req}
+    while IFS= read -r line || [ -n "$line" ]; do
+        key=${line%%=*}
+        case $line in *=*) ;; *) key="" ;; esac
+        case $key in
+            kind|session|class|ticket|chief|reason|recommend) ;;
+            *) field_name=${key:-line}; break ;;
+        esac
+        case $seen in *" $key "*) field_name=$key; break ;; esac
+        seen+="$key "
+    done < <(printf '%s' "$REQ_TEXT")
+    if [ -n "$field_name" ]; then :
+    elif ! [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$ ]]; then field_name=request-id
+    elif ! [[ "$ut_sid" =~ ^[A-Za-z0-9-]{1,64}$ ]]; then field_name=session
+    elif ! [[ "$ut_class" =~ ^(provisional|hard)$ ]]; then field_name=class
+    elif ! [[ "$ticket" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]]; then field_name=ticket
+    elif ! [[ "$chief" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$ ]]; then field_name=chief
+    elif ! [[ "$reason" =~ ^[[:print:]]{1,120}$ ]]; then field_name=reason
+    elif ! [[ "$recommend" =~ ^(go|no)$ || "$recommend" =~ ^no:[[:print:]]{1,60}$ ]]; then field_name=recommend
+    else
+        case $recommend in go) word="Chief: GO" ;; no) word="Chief: NO" ;; *) word="Chief: NO — ${recommend#no:}" ;; esac
+        return 0
+    fi
+    REASON="malformed peer-untaint: $field_name"
+    return 1
+}
+
+file_id() { stat -c '%i %s' "$1" 2>/dev/null || stat -f '%i %z' "$1" 2>/dev/null; }
+file_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+real_dir_or_absent() { { [ ! -e "$1" ] && [ ! -L "$1" ]; } || { [ -d "$1" ] && [ ! -L "$1" ]; }; }
+
+untaint_snapshot() {
+    local sid=$1 tdir="$PEERS/taint" nf="$PEERS/nonces/$1" f b rec line id h now m din="" recs="" oldest=0
+    UT_CLASS="" UT_ENTRIES=() UT_PAIRS="" UT_NPAIRS=0 UT_RECORDS="" UT_OLDEST=0 UT_DIGEST=""
+    if [ ! -e "$tdir" ] && [ ! -L "$tdir" ]; then REASON="nothing to clear"; return 1; fi
+    if [ ! -d "$tdir" ] || [ -L "$tdir" ]; then REASON="taint state unexpected"; return 1; fi
+    for f in "$tdir/$sid" "$tdir/$sid".pending.*; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        b=${f##*/}
+        if ! [[ "$b" =~ ^${sid}(\.pending\.[A-Za-z0-9._-]{1,64})?$ ]] || [ -L "$f" ] || [ ! -f "$f" ]; then
+            REASON="taint state unexpected"; return 1
+        fi
+        UT_ENTRIES+=("$f")
+    done
+    if [ "${#UT_ENTRIES[@]}" -eq 0 ]; then REASON="nothing to clear"; return 1; fi
+    UT_CLASS=provisional
+    [ ! -e "$tdir/$sid" ] || UT_CLASS=hard
+    if ! real_dir_or_absent "$PEERS/nonces" || ! real_dir_or_absent "$PEERS/approved"; then REASON="taint state unexpected"; return 1; fi
+    if [ -e "$nf" ] || [ -L "$nf" ]; then
+        if [ -L "$nf" ] || [ ! -f "$nf" ]; then REASON="taint state unexpected"; return 1; fi
+        while IFS= read -r line || [ -n "$line" ]; do
+            [[ "$line" =~ ^[0-9a-f]{16}\ [0-9a-f]{16}$ ]] || { REASON="taint state unexpected"; return 1; }
+        done <"$nf" || { REASON="taint state unexpected"; return 1; }
+        UT_PAIRS=$(LC_ALL=C sort -u "$nf") || { REASON="taint state unexpected"; return 1; }
+        UT_NPAIRS=$(printf '%s\n' "$UT_PAIRS" | grep -c .)
+    fi
+    now=$(date +%s)
+    for f in "${UT_ENTRIES[@]}"; do
+        b=${f##*/}
+        rec=$(head -c 64 "$f" 2>/dev/null | head -n 1)
+        if [ "$b" = "$sid" ]; then
+            if [ -z "$rec" ]; then rec="verified read"
+            elif [[ "$rec" =~ ^[a-z_]{1,40}$ ]]; then rec="Antigravity assumed taint ($rec)"
+            else rec="unrecognised"; fi
+        elif [[ "${b#"$sid".pending.}" =~ ^agy-([0-9]+)$ ]]; then rec="Antigravity step ${BASH_REMATCH[1]}"
+        elif [ -z "$rec" ]; then rec="no record"
+        elif ! [[ "$rec" =~ ^(runner-missing|rc=[0-9]{1,3}|taint-write-failed|uninspectable)$ ]]; then rec="unrecognised"; fi
+        case "; $recs;" in *"; $rec;"*) ;; *) recs+="${recs:+; }$rec" ;; esac
+        id=$(file_id "$f") && h=$(sha256_of "$f") && [ ${#h} -eq 64 ] || { REASON="taint state unexpected"; return 1; }
+        din+="$b $id $h"$'\n'
+        m=$(file_mtime "$f") || m=$now
+        [ $((now - m)) -le "$oldest" ] || oldest=$((now - m))
+    done
+    UT_RECORDS=$recs UT_OLDEST=$oldest
+    UT_DIGEST=$(sha256_text "$din$UT_CLASS"$'\n'"$UT_PAIRS")
+    [ ${#UT_DIGEST} -eq 64 ] || { REASON="taint state unexpected"; return 1; }
+    return 0
+}
+
+untaint_ask_text() {
+    local head="clear peer taint" what="provisional mark" pairs="$UT_NPAIRS envelopes recorded"
+    [ "$UT_CLASS" != hard ] || { head="clear HARD peer taint"; what="HARD taint"; }
+    if [ "$UT_NPAIRS" -gt 0 ]; then pairs+=": this clear approves them, so a resume will not re-taint"
+    elif [ "$UT_CLASS" = hard ]; then pairs="no envelopes recorded: a later resume may re-taint"; fi
+    printf 'go %s → %s · no %s → keep it\n%s session %s · chief %s\n%s: %s files, oldest %s h (%s) · %s\nReason: %s\n%s\nExpires 6 h' \
+        "$code" "$head" "$code" "$ticket" "$ut_sid" "$chief" "$what" "${#UT_ENTRIES[@]}" "$((UT_OLDEST / 3600))" "$UT_RECORDS" "$pairs" "$reason" "$word"
+}
+
 check_request() {
     local f row in_reg text tier src why="" fl=()
     REASON=""
     request_kind=$(field kind)
     if [ "$request_kind" = route-step ]; then check_route_step "$1"; return; fi
+    if [ "$request_kind" = peer-untaint ]; then check_peer_untaint "$1"; return; fi
     brief=$(field brief); model=$(field model); chief=$(field chief)
     flags=$(field flags); effort=$(field effort); decision=$(field decision)
     api_account=$(field api_account); blocks=$(field blocks); recommend=$(field recommend); brake=$(field brake)
@@ -551,7 +645,9 @@ for pend in "$Q"/*.req.pending; do
         mv "$pend" "$req.refused"; log "REFUSED ${req##*/} (the pending entry is not a regular file)"
         continue
     fi
-    if req_load "$pend" && [ "$(field kind)" = route-step ]; then
+    pkind=''
+    ! req_load "$pend" || pkind=$(field kind)
+    if [ "$pkind" = route-step ]; then
         route_id=${req##*/}; route_id=${route_id%.req}
         grant_status=0
         route_grant_status "$route_id" || grant_status=$?
@@ -561,8 +657,14 @@ for pend in "$Q"/*.req.pending; do
             *) log "REFUSED recovery ${req##*/} ($GRANT_ERROR)" ;;
         esac
     elif grep -q '^granted_at=' "$pend" 2>/dev/null; then
-        mv "$pend" "$req.failed"; log "INTERRUPTED ${req##*/} (a go was granted before the restart and the launch may have run; file a new request)"
-        send bypass-failed "bypass request ${req##*/}: the daemon restarted after your go, the launch may have run. It was not re-run; check the fleet and file a new request if needed." # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        mv "$pend" "$req.failed"
+        if [ "$pkind" = peer-untaint ]; then
+            log "INTERRUPTED ${req##*/} (a go was granted before the restart and the taint may be partly cleared; file a new request)"
+            send bypass-failed "Peer taint request ${req##*/}: the daemon restarted after your go; the taint may be partly cleared; file a new request if the session is still restricted." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
+        else
+            log "INTERRUPTED ${req##*/} (a go was granted before the restart and the launch may have run; file a new request)"
+            send bypass-failed "bypass request ${req##*/}: the daemon restarted after your go, the launch may have run. It was not re-run; check the fleet and file a new request if needed." # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        fi
     else
         mv "$pend" "$req"; log "REQUEUE ${req##*/} (an ask in flight does not survive a restart)"
     fi
@@ -594,6 +696,81 @@ after_route_go() {
     mv "$req.pending" "$req.done"
     log "GRANT $base ticket=$ticket $scope rule=$rule rung=$rung go=$code"
     send bypass-result "Route step $base: grant recorded."
+    return 0
+}
+
+ut_fail() {
+    mv "$1.pending" "$1.failed"; log "UNTAINT-FAILED $base session=$ut_sid $2"
+    send bypass-failed "Peer taint of $ut_sid: $2"
+}
+
+ut_record_grant() {
+    printf 'granted_at=%s\ngo=%s\nsnap=%s\n' "$(date -u +%FT%TZ)" "$2" "${AK_DIGEST:0:12}" >>"$1.pending" ||
+        { ut_fail "$1" "your go was not recorded (the request file cannot be written), so nothing was cleared. File a new request."; return 1; }
+}
+
+ut_write_union() {
+    local old=""
+    case $1 in "$PEERS"/approved/*) ;; *) return 1 ;; esac
+    [ ! -f "$1" ] || old=$(cat "$1") || return 1
+    { printf '%s\n' "$old" | grep -E '^[0-9a-f]{16} [0-9a-f]{16}$'; printf '%s\n' "$AK_PAIRS"; } | LC_ALL=C sort -u >"$2" && mv -f -- "$2" "$1"
+}
+
+ut_approve() {
+    local adir="$PEERS/approved" af why=""
+    af="$adir/$ut_sid"
+    if [ ! -e "$adir" ] && [ ! -L "$adir" ]; then mkdir -m 700 "$adir" 2>/dev/null || why="the approved directory could not be created"; fi
+    if [ -n "$why" ]; then :
+    elif [ ! -d "$adir" ] || [ -L "$adir" ]; then why="approved is not a real directory"
+    elif { [ -e "$af" ] || [ -L "$af" ]; } && { [ ! -f "$af" ] || [ -L "$af" ]; }; then why="approved/$ut_sid is not a regular file"
+    elif [ -n "$AK_PAIRS" ] && ! ut_write_union "$af" "$adir/.$ut_sid.tmp.$$"; then rm -f "$adir/.$ut_sid.tmp.$$"; why="approved/$ut_sid could not be written"
+    fi
+    [ -z "$why" ] || { ut_fail "$1" "$why; nothing was removed. File a new request."; return 1; }
+}
+
+ut_remove() {
+    local f left=0
+    if [ ! -d "$PEERS/taint" ] || [ -L "$PEERS/taint" ]; then
+        ut_fail "$1" "the taint directory is no longer a real directory; nothing was removed. The envelopes were approved. File a new request."; return 1
+    fi
+    for f in "${AK_ENTRIES[@]}"; do rm -f -- "$f" 2>/dev/null; done
+    for f in "${AK_ENTRIES[@]}"; do
+        if [ -e "$f" ] || [ -L "$f" ]; then left=$((left + 1)); fi
+    done
+    [ "$left" -eq 0 ] || { ut_fail "$1" "$left of ${#AK_ENTRIES[@]} taint files could not be removed and are still there. The envelopes were approved; the session is still restricted. File a new request."; return 1; }
+}
+
+ut_log_clear() {
+    local lf="$PEERS/taint/cleared.log"
+    if [ -L "$lf" ] || ! printf '{"sid":"%s","by":"telegram","at":"%s","go":"%s","class":"%s","files":%s,"pairs":%s,"chief":"%s"}\n' \
+        "$ut_sid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" "$AK_CLASS" "${#AK_ENTRIES[@]}" "$AK_NPAIRS" "$chief" >>"$lf" 2>/dev/null; then
+        ut_fail "$1" "the taint files were removed and the envelopes approved, but the cleared.log line could not be written."; return 1
+    fi
+}
+
+after_untaint_go() {
+    local req=$1 code=$2
+    if ! live; then
+        mv "$req.pending" "$req.refused"; log "REFUSED after go $base (stop or expiry)"
+        send bypass-result "Peer taint of $ut_sid: refused after your go because the queue stopped. Nothing was cleared."; return 0
+    fi
+    if stale_now; then
+        mv "$req.pending" "$req"; log "STALE after go $base: go not used, re-queued"
+        send bypass-result "Peer taint of $ut_sid: your go was not used. The request waits for a restart."
+        hold; return 3
+    fi
+    if ! untaint_snapshot "$ut_sid" || [ "$UT_DIGEST" != "$AK_DIGEST" ]; then
+        mv "$req.pending" "$req.refused"; log "REFUSED after go $base (the taint changed since the ask)"
+        send bypass-result "Peer taint of $ut_sid: REFUSED after go: the taint changed since the ask. Nothing was cleared; file a new request if it is still needed."
+        return 0
+    fi
+    ut_record_grant "$req" "$code" || return 0
+    ut_approve "$req" || return 0
+    ut_remove "$req" || return 0
+    ut_log_clear "$req" "$code" || return 0
+    mv "$req.pending" "$req.done"
+    log "UNTAINT $base session=$ut_sid class=$AK_CLASS files=${#AK_ENTRIES[@]} pairs=$AK_NPAIRS go=$code"
+    send bypass-result "Peer taint of $ut_sid cleared (${#AK_ENTRIES[@]} files, $AK_NPAIRS envelopes approved). A check that was still running at the clear can mark the session again; if it is still restricted, file a new request."
     return 0
 }
 
@@ -687,7 +864,7 @@ while :; do
         case ${req##*/} in *[[:cntrl:]]*) mv "$req" "$req.refused"; log "REFUSED request name has a control character"; continue ;; esac
         req_load "$req" || { refuse "$req" "request unreadable"; continue; }
         check_request "$req" || { refuse "$req" "$REASON"; continue; }
-        if [ "$request_kind" != route-step ] && ! preflight; then
+        if [ "$request_kind" != route-step ] && [ "$request_kind" != peer-untaint ] && ! preflight; then
             mv "$req" "$req.refused"; log "REFUSED-PREFLIGHT $base $PF_REASON"
             tell_chief "$chief" "REFUSED-PREFLIGHT $base $PF_REASON — the operator was not asked; fix the cause and file a new request"
             continue
@@ -702,6 +879,13 @@ $ticket $scope $rule $rung
 Reason: $reason
 Chief: $chief
 Expires 6 h"
+        elif [ "$request_kind" = peer-untaint ]; then
+            if ! untaint_snapshot "$ut_sid"; then refuse "$req" "$REASON"; continue; fi
+            if [ "$UT_CLASS" != "$ut_class" ]; then refuse "$req" "class mismatch: the session holds $UT_CLASS"; continue; fi
+            AK_ENTRIES=("${UT_ENTRIES[@]}") AK_PAIRS=$UT_PAIRS AK_NPAIRS=$UT_NPAIRS AK_CLASS=$UT_CLASS AK_DIGEST=$UT_DIGEST
+            mv "$req" "$req.pending" || continue
+            log "ASK $base peer-untaint session=$ut_sid class=$UT_CLASS files=${#UT_ENTRIES[@]} pairs=$UT_NPAIRS ticket=$ticket chief=$chief"
+            send bypass-ask "$(untaint_ask_text)"
         else
             rsha=$(sha256_text "$REQ_TEXT")
             sha=$(sha256_of "$brief"); [ ${#sha} -eq 64 ] || { refuse "$req" "brief unreadable"; continue; }
@@ -728,6 +912,8 @@ Expires 6 h · brief sha ${sha:0:12}"
             mv "$req.pending" "$req.$verdict"; log "$verdict $base"
             if [ "$request_kind" = route-step ]; then
                 send bypass-result "Route step $base: $verdict, no grant recorded."
+            elif [ "$request_kind" = peer-untaint ]; then
+                send bypass-result "Peer taint of $ut_sid: $verdict, nothing cleared."
             else
                 send bypass-result "bypass launch $base: $verdict, nothing ran."
             fi
@@ -735,6 +921,8 @@ Expires 6 h · brief sha ${sha:0:12}"
         fi
         if [ "$request_kind" = route-step ]; then
             after_route_go "$req" "$code" || [ $? -ne 3 ] || break
+        elif [ "$request_kind" = peer-untaint ]; then
+            after_untaint_go "$req" "$code" || [ $? -ne 3 ] || break
         else
             after_go "$req" "$code" "$sha" "$rsha" "$t0" || [ $? -ne 3 ] || break
         fi
