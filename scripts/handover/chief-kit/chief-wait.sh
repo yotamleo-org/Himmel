@@ -218,9 +218,9 @@
 #                               HIMMEL_T3_FAIL_WAVE_OFF=1 wakes each failure alone at once with no repeat suppression. Lines carry
 #                               ids and enum values only. State files: <inbox>.wait.t3fail.seen, .state, .last, .rep.
 #   WAKE t3-ctx <TICKET> <threadId> pth=<id> model=<driver>/<model> role=<role> used=<tokens> limit=<tokens> reread=<tokens>
-#                               An unsettled fleet thread exceeds its context limit. Reminds after 900 s by default.
-#                               A provider-thread change starts a fresh interval. The .context-defaults-off switch disables it.
-#   WAKE t3-ctx skipped=timeout|error timeout_s=<seconds> rc=<code>  the bounded context read failed.
+#                               An unsettled fleet thread exceeds its limit (repeats after 900 s; a provider-thread change restarts it).
+#   WAKE t3-ctx <TICKET|-> <threadId> pth=<id> k=<n> action=handover|unmeasured [reason=third-compaction] budget_role=<role> driver=<d> limit=<tokens>
+#   WAKE t3-ctx skipped=timeout|error|compact ...  a bounded read failed; the advisor (compact-thread.sh, CHIEF_WAIT_T3_COMPACT) pauses 900 s
 #   WAKE worker-renudge <label> <go-owed|answer-owed> waited=<m>m n=<k> hold=<hold id> [id=<id> head=<sha>] [t3=ask]
 #                               with --workers-from: a worker still owed a GO or an answer (chief_owed_state, scripts/lib/
 #                               chief-owed.sh), again once per 30-minute slot of this inbox, with no cap on k. A slot
@@ -3736,6 +3736,39 @@ t3_context_step() {
     [ -n "$wakes" ] || return 1
     printf '%s' "$wakes"
 }
+t3compact_fail="$inbox.wait.t3compact.fail"
+t3_compact_step() {
+    local out rc now tmo last line wakes=""
+    [ -n "$console_doc" ] || return 1
+    [ -z "${CHIEF_WAIT_TICK:-}" ] || [ -n "${CHIEF_WAIT_T3_COMPACT:-}" ] || return 1
+    context_defaults_off && return 1
+    local compact_args=(--doc "$console_doc")
+    [ -z "$legs_from" ] || compact_args+=(--manifest "$legs_from")
+    now="$(stuck_now)"
+    tmo="${CHIEF_WAIT_T3_COMPACT_TIMEOUT:-5}"
+    case "$tmo" in ''|*[!0-9]*) tmo=5 ;; esac
+    [ "$((10#$tmo))" -gt 0 ] || tmo=5
+    if [ -f "$t3compact_fail" ]; then
+        read -r last < "$t3compact_fail" || last=0
+        case "$last" in ''|*[!0-9]*) last=0 ;; esac
+        [ "$((now - last))" -ge 900 ] || return 1
+    fi
+    out="$(timeout -k 2 "$tmo" bash "${CHIEF_WAIT_T3_COMPACT:-$REPO/scripts/t3/compact-thread.sh}" "${compact_args[@]}" --scan --now "$now" </dev/null 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the exit code is handled below
+    case "$rc" in
+        0) rm -f "$t3compact_fail" ;;
+        3|4|10) return 1 ;;
+        *)
+            printf '%s\n' "$now" > "$t3compact_fail" || return 1
+            printf 'WAKE t3-ctx skipped=compact rc=%s\n' "$rc"
+            return 0
+            ;;
+    esac
+    while IFS= read -r line; do
+        [[ "$line" =~ ^WAKE\ t3-ctx\ [-A-Za-z0-9\ =:._/+@%]+$ ]] && wakes="${wakes}${line}"$'\n'
+    done <<< "$out"
+    [ -n "$wakes" ] || return 1
+    printf '%s' "$wakes"
+}
 
 t3_waiting_step() {
     local out rc tmo floor now n line tk id run upd first misses base ue pair
@@ -4533,9 +4566,13 @@ while :; do
     fi
     if [ -z "$handover_live" ] && [ "$(date +%s)" -ge "$next_tick" ]; then
         if budget_wake; then exit_reason='wake-handover-budget'; exit 0; fi
-        if t3ctx_out="$(t3_context_step)"; then
-            printf '%s\n' "$t3ctx_out"
-            exit_reason='wake-t3-ctx'; exit 0
+        t3ctx_out="$(t3_context_step)" || t3ctx_out=""
+        t3compact_out="$(t3_compact_step)" || t3compact_out=""
+        if [ -n "$t3ctx_out$t3compact_out" ]; then
+            [ -z "$t3ctx_out" ] || printf '%s\n' "$t3ctx_out"
+            [ -z "$t3compact_out" ] || printf '%s\n' "$t3compact_out"
+            if [ -n "$t3ctx_out" ]; then exit_reason='wake-t3-ctx'; else exit_reason='wake-t3-compact'; fi
+            exit 0
         fi
         stream_tick_turn=""
         idle_passes=0
