@@ -1,23 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-deps-lint.sh: hermetic tests for scripts/install/deps-lint.mjs
-# Mirrors test-wizard-manifest-v2.sh's conventions (needs no
-# node process beyond the lint script itself: pure fs-read validator).
-#
-# Covers:
-#   a. a dep with an unknown extra key -> exit 1, naming the key.
-#   b. minVersion not null and not a dotted version string -> exit 1.
-#   c. install.<os>.manager not in the closed vocabulary -> exit 1.
-#   d. install missing one of linux/macos -> exit 1.
-#   e. manager:"brew" missing its required 'pkg' field -> exit 1.
-#   f. manager:"script" with a non-array 'args' -> exit 1.
-#   g. duplicate dep ids -> exit 1.
-#   h. the real deps.json lints clean -> exit 0.
-#   i. minVersion:null is accepted (the real file's own shape).
-#   j. manager:"ensure-tools" with an unexpected extra field -> exit 1.
-#   k. a whitespace-only 'pkg' (brew) -> exit 1 (identifier fields pkg/
-#      script/resolver must be non-blank, not merely string-typed).
-#   l. a whitespace-only dep 'cmd' -> exit 1 (the dep-level cmd is an
-#      identifier field too: non-blank, not merely string-typed).
+# test-wizard-deps-lint.sh: hermetic tests for scripts/install/deps-lint.mjs, a pure fs-read validator.
 
 set -euo pipefail
 

@@ -1,43 +1,7 @@
 #!/usr/bin/env bash
-# publish-graph-channel.sh — publish one himmel graph to the graph-data branch.
-# Adopters fetch that branch in himmel-update.sh
-# (sync_graph) and skip their own paid semantic pass.
-#
-# graph-cadence.sh runs this after a semantic pass promoted cleanly. It:
-#   1. refuses unless <src> holds graph.json, GRAPH_REPORT.md and manifest.json,
-#      graph.json carries a literal built_at_commit, and the graph carries the
-#      semantic layer (semantic-manifest.json with at least one stamped file);
-#   2. copies exactly graph.json, GRAPH_REPORT.md and manifest.json into a
-#      staging dir and writes a one-line built_at_commit file beside them.
-#      graph.html, the cache, semantic-runs.jsonl and semantic-manifest.json are
-#      never published;
-#   3. scans those exact staged bytes: gitleaks (the repo's .gitleaks.toml) and
-#      a host-path regex (home dirs, user-profile dirs, scratch dirs). Any hit
-#      blocks the publish. No gitleaks, or a gitleaks error, blocks it too;
-#   4. builds the git tree of those four files and compares it with the tree of
-#      the graph-data tip (fetched when this checkout does not hold it). The same
-#      tree prints "graph-data unchanged at <tip> (built at <bac>)" and pushes
-#      nothing: a semantic merge can change graph.json under the same
-#      built_at_commit, so the bytes decide, not the build commit;
-#   5. otherwise builds ONE orphan commit (no parent) of that tree and pushes it to
-#      refs/heads/graph-data with --force-with-lease on the tip it just read,
-#      under BRANCH_NAME_OK=1 (the pre-push branch-name hook refuses
-#      'graph-data' as a new branch). A refused push names its reason.
-# Every failure raises a cadence alert (scripts/luna/cadence-alert.sh, worker
-# graph-channel-publish) naming the file and the rule, never the matched text;
-# a clean publish or an unchanged graph clears it. No model call, no semantic pass.
-#
-# Usage:
-#   publish-graph-channel.sh --src <graphify-out dir> --repo <git checkout>
-#                            [--remote <name or url>] [--log <path>]
-#   --remote defaults to $GRAPH_CHANNEL_REMOTE, else origin. The suite points it
-#   at a local bare repo.
-# Seams: GRAPH_CHANNEL_REMOTE, GRAPH_CHANNEL_GITLEAKS (default gitleaks),
-#   GRAPH_CHANNEL_ALERT (default scripts/luna/cadence-alert.sh).
-#
-# Exit: 0 published, or graph-data already holds this graph; 1 usage; 2 not
-#   publishable (missing file, no semantic layer, bad built_at_commit); 3 the
-#   scan found a hit; 4 the scan could not run; 5 git or the push failed.
+# publish-graph-channel.sh — publish one himmel graph (graph.json, GRAPH_REPORT.md, manifest.json, built_at_commit) as one orphan commit on the graph-data branch that adopters fetch in himmel-update.sh.
+# Refuses an unpublishable graph or a gitleaks/host-path hit and pushes nothing when the tree matches the tip; every failure raises a cadence alert (graph-channel-publish).
+# Usage: publish-graph-channel.sh --src <graphify-out dir> --repo <checkout> [--remote <name|url>] [--log <path>]; exit 0 ok, 1 usage, 2 unpublishable, 3 scan hit, 4 scan failed, 5 git/push failed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

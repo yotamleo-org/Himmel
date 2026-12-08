@@ -1,16 +1,7 @@
 #!/usr/bin/env node
-// semantic-batch-shim.mjs — a `claude -p` stand-in for graphify's claude-cli backend, in two modes.
-//
-// graphify answers each chunk with one `claude -p` call: prompt on stdin, a result envelope on stdout. A batch
-// cannot be answered in-line, so a run goes through graphify twice with the SAME inputs:
-//   record  GRAPHIFY_BATCH_MODE=record: write each prompt to $GRAPHIFY_BATCH_DIR/<sha256>.txt and answer with a
-//           one-node placeholder so graphify finishes without retrying. The result is discarded; semantic-batch.mjs
-//           submit turns the recorded prompts into one batch.
-//   replay  GRAPHIFY_BATCH_MODE=replay: answer from $GRAPHIFY_BATCH_DIR/<sha256>.json (semantic-batch.mjs results).
-//           A prompt the batch did not answer exits 1, so graphify counts a failed chunk and the files stay unstamped.
-//           A chunk is answered by its full-prompt hash, else by its chunk-body key (see bodyKey below).
-// The prompt is graphify's stdin plus, when GRAPHIFY_SEMANTIC_ADDENDUM names a file, the requirements addendum the
-// claude-api path appends; the hash is over exactly the text the batch request carries.
+// semantic-batch-shim.mjs — a `claude -p` stand-in for graphify's claude-cli backend (prompt on stdin, result envelope on stdout), in two modes set by GRAPHIFY_BATCH_MODE.
+// record writes each prompt to $GRAPHIFY_BATCH_DIR/<sha256>.txt and answers a one-node placeholder; replay answers from <sha256>.json and exits 1 on a prompt the batch did not answer.
+// A chunk is matched by its full-prompt hash, else by its chunk-body key (see bodyKey below).
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

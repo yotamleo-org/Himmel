@@ -1,30 +1,6 @@
 // scripts/telegram/spawn-claudex.ts
-// Poller-free claudex-lane worker spawn (the codex-lane twin of
-// spawn-glm.ts). Own-branch + shared-branch dispatch through
-// scripts/claude-codex, which owns the ENTIRE trust boundary
-// (PHI/egress guard union, ANTHROPIC_*/CLAUDE_CODE_USE_*/proxy env sweeps,
-// config-dir seeding, proxy pinning, the effort default). This
-// file NEVER sets an ANTHROPIC_* var, NEVER builds a GLM-style env block, and
-// NEVER re-implements any guard claude-codex already owns, it only mints the
-// worktree/branch, composes the worker prompt, and dispatches THROUGH the
-// launcher, mirroring spawn-glm's own+shared-branch lifecycle. ONE
-// pre-creation call goes INTO that same launcher (`claude-codex
-// --guard-check <dir>`, a check-only entry onto its existing guard_workspace)
-// so a PHI-marked dispatch refuses before any worktree/branch/session
-// side-effect and before the auth preflight, instead of only at launch,
-// still nothing re-implemented, since it is the launcher's own verdict.
-//
-// Lane-agnostic helpers are IMPORTED from spawn-common.ts (transcriptDirFor,
-// preflightWindowCheck, measureOverheadChars, finalMeta) rather than
-// copy-pasted. Everything GLM-branded (worker
-// prompt, plan functions, args parser, the shared-dispatch lock lifecycle,
-// main) is twinned here with codex/claudex wording and a claudex/<slug>
-// branch, see the design brief for the twin/import split.
-//
-// Fresh-context: every dispatch is a NEW Claude Code
-// session. Claude Code gives each subagent/session its own context, so
-// there is no v2-subagent-history-copy and no fast-mode toggle to carry or
-// disable here; nothing to implement for that requirement.
+// Poller-free claudex-lane worker spawn (the codex twin of spawn-glm.ts): mints the worktree/branch, composes the worker prompt and dispatches THROUGH scripts/claude-codex, which owns the whole trust boundary (guards, env sweeps, proxy pinning, effort default).
+// Never sets an ANTHROPIC_* var or re-implements a guard; lane-agnostic helpers are imported from spawn-common.ts, and every dispatch is a new Claude Code session.
 import { existsSync, mkdirSync, chmodSync, writeFileSync, appendFileSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";

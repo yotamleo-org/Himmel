@@ -1,33 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-reconcile.sh: hermetic tests for
-# scripts/himmelctl/lib/state.js's reconcileTarget: the
-# state re-derivation path ensureTarget() deliberately lacks (it never
-# re-derives an existing entry). Mirrors sibling test-wizard-state.sh
-# conventions: a fake HOME + HIMMELCTL_CACHE_DIR fixture, node launched by
-# absolute path, winpath for node.exe's MSYS-path blindness. state.js has no
-# shell-out surface, so no HIMMELCTL_REPO_ROOT fixture is needed: the REAL
-# scripts/install/manifest.json is read (read-only reference, safe).
-#
-# Covers:
-#   a. a core/project fixture (derived via ensureTarget under profile 'core')
-#      reconciled to {profile:'luna', scope:'project'} flips the luna-only
-#      items (qmd-binary/qmd-index: profiles ["luna","all"]) enabled
-#      false -> true.
-#   b. a pre-set override on one item survives the reconcile unchanged.
-#   c. handover-wiring keeps tracking cachedAnswers.handover.mode
-#      independent of the profile/scope change (both before and after).
-#   d. reconcileTarget mutates state in place (no explicit save() call
-#      needed to see the change in the same in-memory object) and the
-#      result round-trips through save()/load().
-#   e. lastEnsured normalizes a missing/
-#      undefined/non-string existing value to null (present in serialized
-#      JSON, not dropped) while preserving any genuinely-stored STRING
-#      value unchanged.
-#   f. a malformed `overrides` on an existing
-#      item, a truthy NON-object (a string, an array), normalizes to {} on
-#      rebuild instead of persisting through (the SAME bug class as e's
-#      lastEnsured; state.js, item 1). Valid-override preservation
-#      stays case b's concern; this case covers ONLY the malformed shapes.
+# test-wizard-reconcile.sh: hermetic tests for reconcileTarget in scripts/himmelctl/lib/state.js, the state re-derivation path ensureTarget() lacks.
 
 set -euo pipefail
 

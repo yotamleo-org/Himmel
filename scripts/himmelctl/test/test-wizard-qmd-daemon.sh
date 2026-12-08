@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-qmd-daemon.sh: hermetic tests for the himmelctl `qmd-daemon`
-# status item: the qmd daemon's initialize round-trip, judged in
-# himmelctl status (one owner per fact) instead of doctor C40.
-# The probe runs against a stubbed curl through the doctor's own seams
-# (HIMMEL_DOCTOR_QMD_CURL / _URL / _INIT_TIMEOUT), read from ctx.env.
+# test-wizard-qmd-daemon.sh: hermetic tests for the himmelctl `qmd-daemon` status item (initialize round-trip).
 
 set -euo pipefail
 

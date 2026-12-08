@@ -1,16 +1,7 @@
 #!/usr/bin/env python3
-# semantic-metrics.py -- rationale coverage and cross-file semantic edges of a graphify graph.json.
-#
-# Definitions (the DoD bar for the semantic re-extraction is coverage >= 80):
-#   semantic node  = file_type document, concept, rationale or paper
-#   coverage       = semantic nodes with a non-empty `rationale` / semantic nodes, in percent (all nodes)
-#   model_made_coverage_pct = the same over concept, rationale and paper nodes only: file-level document nodes
-#                     are made by graphify itself and carry no rationale, so this is the DoD metric
-#   cross-file edge = an edge not from the AST pass whose relation is one of SEMANTIC_RELATIONS and whose two
-#                     ends have different source_file values
-# --files a.md,b.md restricts both numbers to nodes (and edges starting at nodes) from those source files.
-#
-# Usage: semantic-metrics.py <graph.json> [--files a.md,b.md]
+# semantic-metrics.py -- rationale coverage and cross-file semantic edges of a graphify graph.json (the DoD bar is model_made_coverage_pct >= 80).
+# Usage: semantic-metrics.py <graph.json> [--files a.md,b.md]; --files restricts both numbers to nodes from those source files.
+# coverage = semantic nodes with a non-empty `rationale` / all semantic nodes; model_made_coverage_pct is the same without file-level document nodes.
 import argparse
 import json
 import sys
