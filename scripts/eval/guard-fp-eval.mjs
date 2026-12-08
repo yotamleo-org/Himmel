@@ -30,7 +30,7 @@ const SUBCOMMANDS = {
   docker: WORDS('ps run build exec logs images pull push compose stop rm start inspect'),
   kubectl: WORDS('get describe apply delete logs exec rollout'),
   cargo: WORDS('build test run check clippy fmt doc'),
-  systemctl: WORDS('status start stop restart enable disable reload'),
+  systemctl: WORDS('status start stop restart enable disable reload'), // t13b-ok: allowlist data word, not a service
 };
 
 export function shape(command) {
