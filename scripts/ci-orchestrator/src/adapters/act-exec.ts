@@ -1,11 +1,6 @@
 // scripts/ci-orchestrator/src/adapters/act-exec.ts
-// The act-exec backbone adapter (dispatched).
-//
-// Shells to scripts/ci-orchestrator/bin/act-run.sh (the P1.2 executor) to run one
-// workflow job via nektos/act in Docker, GitHub-independently. `exec` is injected
-// so this file is hermetic — the adapter test asserts the composed command +
-// status parsing, never runs Docker. available() reflects Docker/act presence
-// (injected probe) + the enforced per-lane cap.
+// The act-exec backbone adapter (dispatched): shells to scripts/ci-orchestrator/bin/act-run.sh to run one job via nektos/act in Docker.
+// `exec` is injected, so tests assert the composed command and status parsing and never run Docker; available() reflects Docker/act presence plus the per-lane cap.
 import { type JobAttrs } from "../ledger.js";
 import { type LaneAdapter, type ExecFn, type PollStatus } from "./types.js";
 

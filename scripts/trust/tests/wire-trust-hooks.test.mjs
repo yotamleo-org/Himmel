@@ -1,10 +1,5 @@
-// the suite is the spec for the trust-ledger wiring script.
-//
-// The properties that matter, in order:
-//   1. it is REVERSIBLE byte-for-byte (the ledger's zero-behaviour-change
-//      claim is untestable if removal cannot restore the file exactly);
-//   2. it is IDEMPOTENT in both directions;
-//   3. it never touches permissions, and never touches anybody else's hooks.
+// the suite is the spec for the trust-ledger wiring script. In order: (1) REVERSIBLE byte-for-byte, (2) IDEMPOTENT both ways,
+// (3) never touches permissions or anybody else's hooks.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

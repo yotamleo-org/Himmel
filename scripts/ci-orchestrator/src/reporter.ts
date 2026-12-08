@@ -1,27 +1,9 @@
 // scripts/ci-orchestrator/src/reporter.ts
 // The required-check reporter (resolves OQ3).
-//
-// Writes a job's verdict to the GitHub Checks / commit-status API at
-// `job.headSha` — ALWAYS the PR head, NEVER `runSha` (M2). Because a public-fork
-// verdict has runSha = the propagated commit ≠ headSha, posting to headSha means
-// a fork verdict can never masquerade as a private required check BY
-// CONSTRUCTION (no verbal contract needed). Compute never waits on GitHub: when
-// the status writer throws the verdict is kept `verdict-known, status-unposted`
-// and re-attempted on a later scheduler pass (OQ3).
-//
-// P3 hardening wires the error classification + bounded backoff +
-// dead-letter the P3 V1 boundary deferred:
-//   - classifyGhError: a PERMANENT gh error (4xx — bad sha, auth, not-found) can
-//     never be fixed by retrying, so it dead-letters immediately and is surfaced
-//     rather than re-attempted every pass forever. TRANSIENT (5xx / network /
-//     429 rate-limit / unknown shape) retries with bounded exponential backoff.
-//   - dead-letter after `maxAttempts` transient failures so a poison verdict
-//     cannot wedge the scheduler re-attempting a required check indefinitely.
-// The attempt/backoff/dead-letter state is IN-MEMORY in the reporter closure
-// (never the append-only ledger — the single ledger writer is the VM daemon).
-// INVARIANT: the caller MUST construct the reporter ONCE and reuse the instance
-// across passes (the scheduler injects it as a persistent dep) — a per-pass
-// reporter would reset the counters and defeat backoff + dead-letter.
+// Writes a job's verdict to the GitHub Checks / commit-status API at `job.headSha`, ALWAYS the PR head, NEVER `runSha`,
+// so a public-fork verdict cannot masquerade as a private required check. A throwing status writer keeps the verdict `verdict-known, status-unposted` for a later pass.
+// classifyGhError dead-letters PERMANENT (4xx) errors at once; TRANSIENT ones retry with bounded backoff, then dead-letter after `maxAttempts`.
+// INVARIANT: attempt/backoff state is in-memory in the reporter closure, so the caller MUST construct the reporter ONCE and reuse it across passes.
 import { type JobAttrs, type JobState } from "./ledger.js";
 
 export type GhStatusFn = (args: {
