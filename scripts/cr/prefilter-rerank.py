@@ -442,7 +442,12 @@ def main(argv=None):
             return 2
 
     scope_cfg = os.path.join(model_dir, "scope_creep.json")
-    scope_head = ScopeCreepHead(scope_cfg) if os.path.isfile(scope_cfg) else None
+    scope_head = None
+    if os.path.isfile(scope_cfg):
+        try:
+            scope_head = ScopeCreepHead(scope_cfg)
+        except (OSError, ValueError, TypeError):
+            sys.stderr.write("prefilter-rerank: scope_creep.json unreadable; shadow_scope_creep stays null\n")
 
     backend_calibration = backend.calibration_status if backend is not None else "not_scored"
     latencies_ms = []

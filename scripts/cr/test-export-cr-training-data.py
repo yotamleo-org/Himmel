@@ -891,6 +891,22 @@ class TestExportCrTrainingData(unittest.TestCase):
         self.assertEqual([(r["verdict"], r["reason_code"], r["in_increment"]) for r in local],
                          [("agreed", None, True)])
 
+    def test_ex3_escaped_kind_amend_is_still_filtered(self):
+        home = self._amend_home()
+        head, branch = self.commits[0][0], "feat/PROJ-100-alpha"
+        finding = self._write_ledger("escaped-base.jsonl", [
+            self._finding("codex-1", "Claim 1: the operator role widens the strict check in check_access.",
+                          head=head, branch=branch, ts="2026-10-01T10:00:00Z"),
+            self._signed_amend(home, head, "codex-1", branch, increment="in"),
+        ])
+        with open(finding, "a", encoding="utf-8") as fh:
+            fh.write('{"kind": "\\u0061mend", "branch": "%s", "target_head": "%s", "finding_id": "codex-1", '
+                     '"ts": "2026-10-03T10:00:00Z", "set": {"verdict": "disproved"}}\n' % (branch, head))
+        self._publish(self.commits[5][0])
+        out = self._out("escaped")
+        self._export(finding, out, env={"HOME": home})
+        self.assertEqual([r["verdict"] for r in self._local_rows(out)], ["agreed"])
+
     def test_missing_or_unusable_benchmark_key_fails_closed(self):
         ledger = self._write_ledger("key-ledger.jsonl", [])
         empty_key = os.path.join(self.root, "empty-key.json")

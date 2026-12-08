@@ -860,7 +860,14 @@ def read_authorised_ledger(ledger_path):
     """Return ledger lines with unsigned lowering amends dropped, via ledger-amend-auth.js filterLines."""
     with open(ledger_path, encoding="utf-8") as fh:
         lines = [ln for ln in fh.read().split("\n") if ln.strip()]
-    if not any('"amend"' in ln for ln in lines):
+    def is_amend(ln):
+        try:
+            obj = json.loads(ln)
+        except ValueError:
+            return False
+        return isinstance(obj, dict) and obj.get("kind") == "amend"
+
+    if not any(is_amend(ln) for ln in lines):
         return lines
     prog = (
         "const l=JSON.parse(require('fs').readFileSync(0,'utf8'));"
