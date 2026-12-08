@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # adopted-features-guest.sh -- GUEST side of the VM e2e adopted-features stage: one check per feature row.
 # Needs HIMMEL_ADOPTED_E2E_GUEST=1 (refuses anywhere but the VM driver); ADOPTED_E2E_RED=1 is the RED control.
-# Exit: 0 no FAIL row; 1 a row failed; 2 not on the VM. Final line: `RESULT: N failure(s), M finding(s)`.
+# Exit: 0 all thirteen rows reported, none FAIL; 1 a row failed; 2 not on the VM. Final line: `RESULT: N failure(s), M finding(s)`.
 
 row_report() { printf 'ROW %s %s %s: %s\n' "$1" "$3" "$2" "$4"; }
 

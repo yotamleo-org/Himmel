@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: subscription claude -p behind a usage-preflight PROCEED on native auth (scripts/lib/native-auth-pin.sh); the API lane runs when CRYSTALLIZE_BACKEND=claude-api or HIMMEL_API_LANE=on, refuses unless HIMMEL_API_ACCOUNT names an account letter (never auto), and the API-credit ledger meters it
 # crystallize-note.sh — upgrade a mechanical session note into an LLM synthesis via a bounded `claude` run (backend: CRYSTALLIZE_BACKEND).
-# Usage: crystallize-note.sh <note_path> <transcript_path>. Best-effort: an unavailable backend exits 0 and leaves the mechanical note.
+# Usage: crystallize-note.sh <note_path> <transcript_path>. Best-effort: once launched, an unavailable backend exits 0 and leaves the mechanical note; a bad backend or lane refusal exits 2.
 set -uo pipefail
 
 NOTE_PATH="${1:-}"

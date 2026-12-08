@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # upgrade-path-e2e.sh -- host-driven upgrade-path stage of the VM e2e: stages this worktree and runs upgrade-path-guest.sh.
 # Usage: upgrade-path-e2e.sh [--expect-red] [user@host] [port] [identity]; targets come from the UPGRADE_* env inputs.
-# Exit: 0 passed; 1 an assertion failed; 2 bad inputs; 3 VM unreachable / vm.mode none. Run on a disposable restored clone.
+# Exit: 0 passed (--expect-red: failed as expected); 1 an assertion failed or the expected failure did not occur; 2 bad inputs; 3 VM unreachable / vm.mode none.
 set -uo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

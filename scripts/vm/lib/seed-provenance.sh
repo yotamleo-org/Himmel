@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # seed-provenance.sh — pre-seed a guest HOME with a user's own Claude/himmel-adjacent state before a himmel install.
 # Runs ON the guest from provenance-roundtrip.sh; writes seeded.list, state.list and seed-state/ next to itself.
-# Refuses (rc 2, writing nothing) unless HIMMEL_RT_GUEST=1, a target exists, or the user already has a crontab.
+# Refuses (rc 2, writing nothing) unless HIMMEL_RT_GUEST=1; it also refuses when a target already exists or the user already has a crontab.
 # shellcheck disable=SC2016 # jq programs and literal shell lines are single-quoted on purpose.
 set -u
 export LC_ALL=C

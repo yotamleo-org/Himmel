@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # dry-run-restore.sh — prove a clone restores, boots and answers ssh, then powers off, without touching its guest filesystem.
-# Usage: dry-run-restore.sh <vm-name> [snapshot]; snapshot defaults to HIMMEL_VM_AR_SNAPSHOT or suite-ready-v4. See after-report.sh for env knobs.
+# Usage: dry-run-restore.sh <vm-name> [snapshot]; snapshot defaults to HIMMEL_VM_AR_SNAPSHOT or suite-ready-v4.
 # Platform guard (linux-only): drives VirtualBox via VBoxManage/vbox.py and ssh-probes the guest on the Linux station.
 set -uo pipefail
 

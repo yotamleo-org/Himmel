@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # graph-choices-e2e.sh -- VM end-to-end proof of the adopter graph choices: install, setup answers, daily pass, clean uninstall.
 # Usage: graph-choices-e2e.sh [--expect-red] <vm> (host mode); --guest <tree> runs ON the VM and refuses anywhere else.
-# Exit: 0 every assertion passed; 1 one failed; 2 bad inputs; 3 lock or VM lifecycle failed. A run with no RESULT line fails.
+# Exit: 0 every assertion passed (--expect-red: failed where it must); 1 otherwise; 2 bad inputs; 3 lock or VM lifecycle failed. No RESULT line fails.
 
 
 gce_words() {

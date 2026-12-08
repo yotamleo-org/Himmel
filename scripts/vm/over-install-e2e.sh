@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # over-install-e2e.sh -- host-driven over-install stage of the VM e2e: installs a base release, then the candidate over it.
 # Usage: over-install-e2e.sh [--expect-red] [user@host] [port] [identity]; refs from OVERINSTALL_BASE_REF / OVERINSTALL_CAND_REF.
-# Exit: 0 passed; 1 an assertion failed; 2 bad inputs; 3 VM unreachable / vm.mode none. Run on a disposable restored clone.
+# Exit: 0 passed (--expect-red: failed as expected); 1 an assertion failed or the expected failure did not occur; 2 bad inputs; 3 VM unreachable / vm.mode none.
 set -uo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
