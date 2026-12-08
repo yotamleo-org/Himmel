@@ -6,6 +6,7 @@ import { appendChain, contentSha, loadKey, readChain, readSigned, withLock, type
 import { FENCE_MARKERS, walk } from './fence-ancestry.js';
 import { readAdmissions, type Admission } from '../commands/admissions-ledger.js';
 import { reduce, type ReleaseState } from './reducer.js';
+import { sealRowPins } from './pin-seal.js';
 import type { SignerState } from './signer.js';
 import type { Baseline, Declaration, EventRow, IssueSnap, Lease, Op, OperatorKind, OperatorRow, RequestRow, RulingRow } from './types.js';
 
@@ -183,6 +184,7 @@ export function readMirror(root: string | null): { issues: Map<string, IssueSnap
 function appendOperator<R extends OperatorRow = OperatorRow>(ctx: Ctx, k: Buffer, row: Omit<R, 'id' | 'ts'> & { id?: string }): R {
   const chain = readChain<OperatorRow>(f(ctx, 'operator.jsonl'), k);
   const id = row.id ?? seq(`O-${ctx.release}`, chain.rows.map((o) => o.id));
+  sealRowPins(ctx, row);
   return appendChain<R>(f(ctx, 'operator.jsonl'), k, { ...row, id, ts: ts(ctx) });
 }
 

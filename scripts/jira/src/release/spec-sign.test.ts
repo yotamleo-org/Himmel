@@ -1324,7 +1324,7 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
     expect(proof.pins.find(p => p.role === 'decision')).toMatchObject({ path: f.decision, mtime_ms: mtime });
     expect(cappedCheck(api).lines).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]);
     const bytes = readFileSync(f.decision);
-    if (fault === 'bytes') { writeFileSync(f.decision, `${bytes.toString()}changed\n`); keepMtime(f.decision, mtime); }
+    if (fault === 'bytes') { chmodSync(f.decision, 0o644); writeFileSync(f.decision, `${bytes.toString()}changed\n`); keepMtime(f.decision, mtime); }
     if (fault === 'selection') writeFileSync(join(dirname(f.decision), 'verbatim-decision-990-second.txt'), bytes);
     if (fault === 'mtime') { utimesSync(f.decision, mtime / 1000 + 10, mtime / 1000 + 10); expect(readFileSync(f.decision)).toEqual(bytes); }
     if (fault === 'file-alias') { const moved = join(dirname(f.specsRoot), 'same-decision'); renameSync(f.decision, moved); symlinkSync(moved, f.decision); }
@@ -2236,7 +2236,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       expect(proof.pins.some(p => p.role === 'decision-selection')).toBe(true);
       expect(check(keys)).toEqual(okLines(keys, f, row.id));
       const ledger = readFileSync(f.ledgerPath, 'utf8'); const bytes = readFileSync(f.decision!);
-      if (fault === 'bytes') { writeFileSync(f.decision!, `${bytes.toString()}changed\n`); keepMtime(f.decision!, mtime); }
+      if (fault === 'bytes') { chmodSync(f.decision!, 0o644); writeFileSync(f.decision!, `${bytes.toString()}changed\n`); keepMtime(f.decision!, mtime); }
       if (fault === 'selection') writeFileSync(join(dirname(f.decision!), 'verbatim-decision-990-second.txt'), bytes);
       if (fault === 'mtime') { utimesSync(f.decision!, mtime / 1000 + 10, mtime / 1000 + 10); expect(readFileSync(f.decision!)).toEqual(bytes); }
       if (fault === 'file-alias') { const moved = join(dirname(f.specsRoot), 'same-decision'); renameSync(f.decision!, moved); symlinkSync(moved, f.decision!); }

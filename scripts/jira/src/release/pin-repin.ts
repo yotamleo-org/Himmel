@@ -1,33 +1,83 @@
-import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { appendOperator, type Ctx, locked, operatorFence } from './engine-core.js';
-import { decisionsDirFor } from './verbatim.js';
+import { archivePin, cappedDecisionPins, liveOf, pinnedDirFor, shaOf } from './pin-seal.js';
+import { decisionsDirFor, normText } from './verbatim.js';
 import type { OperatorRow } from './types.js';
+
+export { archivePin, pinnedDirFor, sealPin } from './pin-seal.js';
 
 export const REPIN_CLASSES = ['header', 'framing', 'superseding'] as const;
 
-const shaOf = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex');
+const DECISION_FILE = /^verbatim-decision-(\d+)-/;
+const HEADING = /^Decision \d+\b/;
+const RENUMBERED = /\(renumbered from (\d+)\)/;
 
-export const pinnedDirFor = (ctx: Ctx): string => join(decisionsDirFor(ctx.dir), 'pinned');
+interface Renumber { from: number; to: number; path: string; file?: string; sha256?: string }
 
-const liveOf = (ctx: Ctx, rel: string): string => join(decisionsDirFor(ctx.dir), rel.replace(/^specs\/decisions\//, ''));
-
-export function archivePin(pinnedDir: string, bytes: Buffer): string {
-  const path = join(pinnedDir, `${shaOf(bytes)}.txt`);
-  if (!existsSync(path)) {
-    mkdirSync(pinnedDir, { recursive: true });
-    writeFileSync(path, bytes, { mode: 0o444 });
-    chmodSync(path, 0o444);
+function jsonlRows(path: string): Array<Record<string, unknown>> {
+  if (!existsSync(path)) return [];
+  const rows: Array<Record<string, unknown>> = [];
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const r = JSON.parse(line) as unknown;
+      if (r && typeof r === 'object') rows.push(r as Record<string, unknown>);
+    } catch {
+      continue;
+    }
   }
-  return path;
+  return rows;
 }
 
-export function sealPin(ctx: Ctx, livePath: string, expectSha: string): void {
-  const bytes = readFileSync(livePath);
-  if (shaOf(bytes) !== expectSha) throw new Error(`release: ${livePath} changed while it was being pinned; re-run`);
-  archivePin(pinnedDirFor(ctx), bytes);
-  chmodSync(livePath, 0o444);
+/** Reads the recorded renumbers (never writes them): renumbered.jsonl and the "(renumbered from N)" lines of rulings-in-force.jsonl. */
+function loadRenumbers(ctx: Ctx): { list: Renumber[]; conflicts: string[] } {
+  const dir = decisionsDirFor(ctx.dir);
+  const names = existsSync(dir) ? readdirSync(dir) : [];
+  const found = new Map<string, Renumber>();
+  const add = (r: Renumber) => {
+    const k = `${r.from}|${r.to}|${r.path}`;
+    found.set(k, { ...found.get(k), ...r });
+  };
+  for (const r of jsonlRows(join(dir, 'renumbered.jsonl'))) {
+    if (typeof r.from !== 'number' || typeof r.to !== 'number' || typeof r.file !== 'string' || typeof r.sha256 !== 'string') continue;
+    const targets = names.filter((n) => n.startsWith(`verbatim-decision-${r.to}-`));
+    if (targets.length === 1) add({ from: r.from, to: r.to, path: `specs/decisions/${targets[0]}`, file: r.file, sha256: r.sha256 });
+  }
+  for (const r of jsonlRows(join(dir, 'rulings-in-force.jsonl'))) {
+    const m = typeof r.line === 'string' ? RENUMBERED.exec(r.line) : null;
+    if (m && typeof r.id === 'number' && typeof r.path === 'string' && r.path) add({ from: Number(m[1]), to: r.id, path: r.path });
+  }
+  const list = [...found.values()];
+  const conflicts = [...new Set(list.map((r) => r.from))]
+    .filter((from) => new Set(list.filter((r) => r.from === from).map((r) => r.path)).size > 1)
+    .map((from) => `PIN RENUMBER ${from} conflicting targets: ${[...new Set(list.filter((r) => r.from === from).map((r) => r.path))].join(', ')}`);
+  return { list, conflicts };
+}
+
+const renumbersOf = (list: Renumber[], decision: string | null, files: Array<{ file: string; sha: string }>): Renumber[] =>
+  list.filter((r) => String(r.from) === decision && (r.file === undefined || files.some((f) => f.file === r.file || f.sha === r.sha256)));
+
+/** The live path a pinned row is checked against: its own file when present, else the one a recorded renumber moved it to. */
+function resolveLive(ctx: Ctx, list: Renumber[], row: Pick<OperatorRow, 'decision' | 'decision_file' | 'decision_sha256'>): { rel: string; abs: string } | null {
+  const own = liveOf(ctx, row.decision_file as string);
+  if (existsSync(own)) return { rel: row.decision_file as string, abs: own };
+  const hit = renumbersOf(list, row.decision, [{ file: basename(row.decision_file as string), sha: row.decision_sha256 as string }])
+    .find((r) => existsSync(liveOf(ctx, r.path)));
+  return hit ? { rel: hit.path, abs: liveOf(ctx, hit.path) } : null;
+}
+
+const linesOf = (s: string): string[] => s.split('\n').map((l) => l.replace(/\r$/, ''));
+
+function checkPinnedLines(prior: string, live: string, verbatim: string | undefined, cls: string): void {
+  const have = new Set(linesOf(live));
+  const lost = linesOf(prior).find((l, i) => l.trim() && !(i === 0 && cls === 'header' && HEADING.test(l)) && !have.has(l));
+  if (lost !== undefined) {
+    throw new Error(`release operator repin: --class ${cls} keeps every signed line whole, but "${lost.slice(0, 60)}" is no longer a whole line of the live file; use --class superseding`);
+  }
+  if (verbatim && !live.includes(verbatim) && !normText(live).includes(normText(verbatim))) {
+    throw new Error(`release operator repin: the row's verbatim words are not in the live file; use --class superseding`);
+  }
 }
 
 export function repin(ctx: Ctx, o: { row: string; cls: string; reason: string; priorBytes?: string }): OperatorRow {
@@ -41,58 +91,110 @@ export function repin(ctx: Ctx, o: { row: string; cls: string; reason: string; p
     const row = l.operator.verified.find((x) => x.id === o.row);
     if (!row?.decision_sha256 || !row.decision_file) throw new Error(`release operator repin: ${o.row} is not a verified row that pins a decision file`);
     const prior = readFileSync(o.priorBytes as string);
-    const dir = pinnedDirFor(ctx);
-    const archPath = join(dir, `${row.decision_sha256}.txt`);
-    const archived = existsSync(archPath) && shaOf(readFileSync(archPath)) === row.decision_sha256;
-    if (shaOf(prior) !== row.decision_sha256 && !archived) {
-      throw new Error(`release operator repin: --prior-bytes hash to ${shaOf(prior)}, not the pin ${row.decision_sha256}, and that pin is not archived`);
+    if (shaOf(prior) !== row.decision_sha256) {
+      throw new Error(`release operator repin: --prior-bytes hash to ${shaOf(prior)}, not the pin ${row.decision_sha256}`);
     }
-    if (shaOf(prior) === row.decision_sha256) archivePin(dir, prior);
-    const live = liveOf(ctx, row.decision_file);
-    if (!existsSync(live)) throw new Error(`release operator repin: live file ${row.decision_file} is missing`);
+    const renumbers = loadRenumbers(ctx);
+    const clash = renumbers.conflicts.find((c) => c.startsWith(`PIN RENUMBER ${row.decision} `));
+    if (clash) throw new Error(`release operator repin: ${clash}`);
+    const live = resolveLive(ctx, renumbers.list, row);
+    if (!live) throw new Error(`release operator repin: live file ${row.decision_file} is missing`);
+    const liveBytes = readFileSync(live.abs);
+    if (o.cls !== 'superseding') checkPinnedLines(prior.toString('utf8'), liveBytes.toString('utf8'), row.verbatim, o.cls);
+    archivePin(pinnedDirFor(ctx), prior);
     return appendOperator(ctx, l.k, {
-      kind: 'repin', decision: row.decision, repins: row.id, decision_file: row.decision_file,
-      old_sha256: row.decision_sha256, live_sha256: shaOf(readFileSync(live)), repin_class: o.cls, reason: o.reason,
+      kind: 'repin', decision: row.decision, repins: row.id, decision_file: live.rel,
+      old_sha256: row.decision_sha256, live_sha256: shaOf(liveBytes), repin_class: o.cls, reason: o.reason,
       ...(o.cls === 'superseding' ? { review: 'chief' as const } : {}),
     });
   });
 }
 
+/** The chief's ack of a `superseding` repin; until it is appended, `pin-check` fails closed on PIN REVIEW. */
+export function repinReview(ctx: Ctx, o: { row: string; note: string }): OperatorRow {
+  if (!o.note.trim()) throw new Error('release operator repin-review: --note records what the chief reviewed');
+  operatorFence(ctx);
+  return locked(ctx, (l) => {
+    const target = l.operator.verified.find((x) => x.id === o.row && x.kind === 'repin' && x.review === 'chief');
+    if (!target) throw new Error(`release operator repin-review: ${o.row} is not a verified superseding repin row awaiting chief review`);
+    if (l.operator.verified.some((x) => x.kind === 'repin-review' && x.reviews === o.row)) {
+      throw new Error(`release operator repin-review: ${o.row} is already reviewed`);
+    }
+    return appendOperator(ctx, l.k, { kind: 'repin-review', decision: target.decision, reviews: o.row, reviewed_by: 'chief', note: o.note });
+  });
+}
+
 export interface PinReport { lines: string[]; ok: boolean }
+
+interface PinSite { id: string; decision: string | null; sha: string; file: string; abs: string; row: OperatorRow | null }
 
 export function pinCheck(ctx: Ctx): PinReport {
   return locked(ctx, (l) => {
     const decisions = decisionsDirFor(ctx.dir);
     const dir = pinnedDirFor(ctx);
     const lines: string[] = [];
-    let ok = true;
-    const repinned = new Map<string, string>();
-    for (const r of l.operator.verified) if (r.kind === 'repin' && r.repins) repinned.set(r.repins, r.repin_class ?? '?');
-    const pinnedFiles = new Map<string, Set<string>>();
+    const renumbers = loadRenumbers(ctx);
+    let ok = renumbers.conflicts.length === 0;
+    lines.push(...renumbers.conflicts);
+    const latestRepin = new Map<string, OperatorRow>();
+    for (const r of l.operator.verified) if (r.kind === 'repin' && r.repins) latestRepin.set(r.repins, r);
+    const sites: PinSite[] = [];
     for (const r of l.operator.verified) {
-      if (!r.decision_sha256 || !r.decision_file || r.kind === 'repin') continue;
-      const arch = join(dir, `${r.decision_sha256}.txt`);
-      const live = liveOf(ctx, r.decision_file);
-      if (r.decision) pinnedFiles.set(r.decision, (pinnedFiles.get(r.decision) ?? new Set<string>()).add(r.decision_file.split('/').pop() as string));
-      const tag = repinned.has(r.id) ? ` repinned=${repinned.get(r.id)}` : '';
-      if (existsSync(arch)) {
-        if (shaOf(readFileSync(arch)) === r.decision_sha256) {
-          lines.push(`PIN ${r.id} ok archive${tag}`);
-        } else {
-          ok = false;
-          lines.push(`PIN ${r.id} TAMPERED archive ${arch} no longer hashes to its name`);
-        }
-      } else if (existsSync(live) && shaOf(readFileSync(live)) === r.decision_sha256) {
-        lines.push(`PIN ${r.id} ok live (not archived)${tag}`);
-      } else {
+      if (r.kind !== 'repin' && r.decision_sha256 && r.decision_file) {
+        sites.push({ id: r.id, decision: r.decision, sha: r.decision_sha256, file: basename(r.decision_file), abs: liveOf(ctx, r.decision_file), row: r });
+      }
+      for (const p of cappedDecisionPins(r)) {
+        const file = basename(p.path);
+        sites.push({ id: `${r.id}#${file}`, decision: DECISION_FILE.exec(file)?.[1] ?? null, sha: p.sha256, file, abs: p.path, row: null });
+      }
+    }
+    const pinnedFiles = new Map<string, Array<{ file: string; sha: string }>>();
+    for (const s of sites) {
+      if (s.decision) pinnedFiles.set(s.decision, [...(pinnedFiles.get(s.decision) ?? []), { file: s.file, sha: s.sha }]);
+      const arch = join(dir, `${s.sha}.txt`);
+      const archived = existsSync(arch);
+      if (archived && shaOf(readFileSync(arch)) !== s.sha) {
         ok = false;
-        lines.push(`PIN ${r.id} ${existsSync(live) ? 'DRIFT live file was rewritten' : 'MISSING file was removed'}; no archive of ${r.decision_sha256}${tag}`);
+        lines.push(`PIN ${s.id} TAMPERED archive ${arch} no longer hashes to its name`);
+        continue;
+      }
+      const live = s.row ? resolveLive(ctx, renumbers.list, s.row) : existsSync(s.abs) ? { rel: s.abs, abs: s.abs } : null;
+      const liveSha = live ? shaOf(readFileSync(live.abs)) : null;
+      const where = archived ? 'archive+live' : 'live (not archived)';
+      if (liveSha === s.sha) {
+        lines.push(`PIN ${s.id} ok ${where}`);
+        continue;
+      }
+      const rp = latestRepin.get(s.id);
+      if (archived && live && rp && rp.live_sha256 === liveSha && rp.decision_file === live.rel) {
+        lines.push(`PIN ${s.id} ok archive+live repinned=${rp.repin_class ?? '?'}`);
+        continue;
+      }
+      ok = false;
+      const state = live ? `DRIFT live file was rewritten${rp ? ' after its repin' : ''}` : 'MISSING file was removed';
+      lines.push(`PIN ${s.id} ${state}; ${archived ? `archive of ${s.sha} intact` : `no archive of ${s.sha}`}`);
+    }
+    const reviewed = new Set(l.operator.verified.filter((x) => x.kind === 'repin-review' && x.reviews).map((x) => x.reviews));
+    for (const r of l.operator.verified) {
+      if (r.kind === 'repin' && r.review === 'chief' && !reviewed.has(r.id)) {
+        ok = false;
+        lines.push(`PIN REVIEW ${r.id} pending chief review`);
       }
     }
     const names = existsSync(decisions) ? readdirSync(decisions) : [];
-    for (const [n, pinned] of [...pinnedFiles].sort((a, b) => Number(a[0]) - Number(b[0]))) {
+    for (const [n, pins] of [...pinnedFiles].sort((a, b) => Number(a[0]) - Number(b[0]))) {
+      const pinned = new Set(pins.map((p) => p.file));
+      const moved = [...new Set(renumbersOf(renumbers.list, n, pins).map((r) => r.path))];
       const files = names.filter((x) => x.startsWith(`verbatim-decision-${n}-`));
-      if (files.length === 1 && pinned.has(files[0])) {
+      if (moved.length === 1) {
+        const target = basename(moved[0]);
+        if (names.includes(target)) {
+          lines.push(`PIN NUMBER ${n} resolves=${target} (renumbered from ${n})`);
+        } else {
+          ok = false;
+          lines.push(`PIN NUMBER ${n} resolves=none (renumbered to ${target}, which is missing)`);
+        }
+      } else if (files.length === 1 && pinned.has(files[0])) {
         lines.push(`PIN NUMBER ${n} resolves=${files[0]}`);
       } else if (files.length === 1) {
         ok = false;
@@ -103,7 +205,7 @@ export function pinCheck(ctx: Ctx): PinReport {
       } else {
         ok = false;
         const newcomers = files.filter((x) => !pinned.has(x));
-        lines.push(`PIN NUMBER ${n} resolves=${files.length} files (pinned keeps the number: ${[...pinned].join(', ')}; newcomer takes rulings-in-force.sh next-id: ${newcomers.join(', ') || 'none'})`);
+        lines.push(`PIN NUMBER ${n} resolves=${files.length} files (pinned: ${[...pinned].join(', ')}; newcomers: ${newcomers.join(', ') || 'none'}): unrecorded collision — record the renumber via rulings-in-force.sh renumber in specs/decisions/renumbered.jsonl (do not rename decision files)`);
       }
     }
     return { lines, ok };
