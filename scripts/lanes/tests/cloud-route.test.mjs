@@ -241,7 +241,7 @@ test('brief carries every template section, in order', () => {
     'scripts/cr/impacted-suites.sh origin/main..HEAD --shell',
     'Platforms tested: linux',
     'Security reviewed: manual',
-    'cloud-pilot: ACME-9001 (console AD)',
+    'cloud-pilot: ACME-9001 (chief AD)',
     'completes-ticket: yes',
     '## Ticket coverage',
     '/autofix-pr',
@@ -367,7 +367,7 @@ test('CLI: routes four tickets, writes one brief, one launch line, one JSONL rec
   assert.equal(recs[0].brief, brief);
   assert.equal(recs[1].brief, null);
   for (const x of recs) { assert.ok(x.reason); assert.ok(!Number.isNaN(Date.parse(x.time))); }
-  assert.match(readFileSync(brief, 'utf8'), /cloud-pilot: ACME-9001 \(console AD\)/);
+  assert.match(readFileSync(brief, 'utf8'), /cloud-pilot: ACME-9001 \(chief AD\)/);
 });
 
 test('CLI: the old --console is refused; only --chief names the chief', () => {
