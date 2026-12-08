@@ -1994,6 +1994,11 @@ _py_body_readonly() {
         -e 's/(^|[^a-z0-9_.])os\.(path|environ|getenv|getcwd|listdir|stat|sep|walk|scandir|fspath)([^a-z0-9_]|$)/\1 \3/g')
     [[ $b =~ $rfrom ]] && return 1
     case "$b" in *\\* | *'#'* | *"'''"* | *'"""'* | *'`'*) return 1 ;; esac
+    lit=$(printf '%s\n' "$b" | sed -E -e "s/'[^']*'|\"[^\"]*\"/0/g") || return 1
+    case "$lit" in *\'* | *\"*) return 1 ;; esac
+    wp=${b//replace/}
+    wm=${lit//replace/}
+    [ $((${#b} - ${#wp})) -eq $((${#lit} - ${#wm})) ] || return 1
     b=$(printf '%s\n' "$b" | sed -E "s/\.[[:space:]]*replace[[:space:]]*\([[:space:]]*('[^']*'|\"[^\"]*\")[[:space:]]*,[[:space:]]*('[^']*'|\"[^\"]*\")[[:space:]]*\)/.x/g") || return 1
     b2=$b
     while [[ $b2 =~ $ropen ]]; do b2=${b2/"${BASH_REMATCH[0]}"/ }; done
