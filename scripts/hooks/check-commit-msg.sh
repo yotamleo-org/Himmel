@@ -191,12 +191,19 @@ EOF
   return 1
 }
 
+agent_session() {
+  local v
+  for v in CLAUDECODE HERMES_ENGINE CODEX_ADAPTER CODEX_THREAD_ID ANTIGRAVITY_AGENT T3_THREAD_ID T3_ACP_MCP_NODE; do
+    [ -z "${!v:-}" ] || return 0
+  done
+  case "${ANTHROPIC_BASE_URL:-}" in
+    https://api.z.ai|https://api.z.ai/*) return 0 ;;
+  esac
+  [ "${ANTHROPIC_BASE_URL:-}" = "${CODEX_PROXY_BASE_URL:-http://127.0.0.1:8317}" ]
+}
+
 if [ "${SKIP_CONVENTIONAL}" -eq 0 ]; then
-  SESSION_LANE_LIB="$SCRIPT_DIR/../lib/session-lane.sh"
-  # shellcheck source=../lib/session-lane.sh
-  if ! { [ -r "$SESSION_LANE_LIB" ] && . "$SESSION_LANE_LIB"; } 2>/dev/null; then
-    echo "WARN check-commit-msg: ${SESSION_LANE_LIB} is missing; the model Co-Authored-By check is skipped." >&2
-  elif [ -n "${CLAUDECODE:-}" ] || session_lane_signal >/dev/null || [ -n "${T3_THREAD_ID:-}" ] || [ -n "${T3_ACP_MCP_NODE:-}" ]; then
+  if agent_session; then
     MODEL_TRAILER_RE='^[[:space:]]*Co-Authored-By:.*(claude|opus|sonnet|haiku|fable|gpt|codex|gemini|glm)'
     MODEL_TRAILER_HIT=$(printf '%s\n' "${COMMIT_MSG}" | sed 's/<[^>]*>//g' | grep -Ei "${MODEL_TRAILER_RE}")
     if [ -z "${MODEL_TRAILER_HIT}" ] && ! scripted_committer_ok; then
