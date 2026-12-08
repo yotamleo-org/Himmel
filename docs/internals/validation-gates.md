@@ -460,6 +460,19 @@ the next command as `NEXT: interaction with main (<why>) - run: <command>` ahead
 line. The floor is the machine's: a judge adds a suite with `interaction-add: <suite path>`
 and cannot remove one.
 
+Merge paths reach the gate through `scripts/lib/interaction-call.sh`, which wraps it with a
+time limit. `interaction_call` runs one bounded evaluation and `interaction_tip_check`
+re-reads the base tip just before a merge. `interaction_receipt` records the outcome of a
+merge command and `interaction_confirm` reads the merged state back. Each step runs in its own
+process group, so a hung `git` or `gh` is killed with its children when the call's one deadline
+(the bound plus 15 seconds) passes. A call never reads a log: it appends one 21-field line to
+the gate log under `<handover root>/.locks/interaction/`, taken under a lock, rotated at
+5 MiB with a hash chain. It sets `IC_RESULT`, `IC_REASON` and `IC_CATEGORY` for the caller.
+`interaction_reason_category` sorts every reason into `pass`, `moved`, `outcome`, `re-run`,
+`unavailable`, `merge-or-proof` or `unrecognized`. A PR that is positively not a target
+(another repository or a non-default base) is skipped; one whose target state cannot be
+decided is refused under enforce rather than let through.
+
 | Route | Result |
 |---|---|
 | A worker uploads an artifact outside the selected run or writes an unrelated local file | An upload requires a running job's token. Item 19 reads the selected run's artifacts from its own temporary download directory |
