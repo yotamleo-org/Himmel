@@ -15,7 +15,7 @@
 #   7. unresolvable handover root -> exit 1.
 #   13. --trust-reviewed <id>: id validated, signed into the mac.
 #   20. --fix-main-red <run-id>: the signed fix-GO for the red-main gate.
-#   33. a himmel merge GO is delivered to the PR's worker (SENT / NOT-SENT, the path last).
+#   33. a himmel merge GO is delivered to the PR's worker (SENT / NOT-SENT, the path last); see test-go-deliver.sh.
 #
 # Platform guard: POSIX bash 3.2+.
 KP=HIMMEL
@@ -535,7 +535,7 @@ rc=0; out="$(USER_SLUG='../x' HANDOVER_DIR="$ROOT16" bash "$SCRIPT" --contract y
 check "4589: an unresolvable user slug fails closed -> exit 5" "$rc" "5"
 contains "4589: and says the scope cannot resolve" "$out" "cannot resolve this repo's <user>/<bucket> verdict scope"
 
-# shellcheck disable=SC2031  # tmp is assigned at the top; the subshell reads are not writes
+# shellcheck disable=SC2031  # GO_TMP is assigned in testlib-go.sh; the subshell reads are not writes
 ROOT17="$GO_TMP/root17"; mkdir -p "$ROOT17"
 t17() {
   local rc=0
