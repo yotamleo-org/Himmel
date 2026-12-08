@@ -1810,5 +1810,347 @@ assert_contains "append refuses and names the grant file error" "REFUSED after g
 assert_eq "a read error at append issues no grant" 0 "$(n_lines 'GRANT step' "$Q/daemon.log")"
 stop
 
+echo
+echo "-- operator peer-untaint requests --"
+UT_SID=889164f9-85c8-48d4-ab61-5fc94c7b111e
+UT_P1="aaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbb"
+UT_P2="cccccccccccccccc dddddddddddddddd"
+UT_P3="eeeeeeeeeeeeeeee ffffffffffffffff"
+UT_FILTER='type=="object" and (.sid|test("^[A-Za-z0-9-]{1,64}$")) and (.by|type=="string") and (.at|test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))'
+ut_setup() {
+    setup_repo "$1"
+    UTB="$D/home/.himmel/peer-bridge"; UTT="$UTB/taint"
+    mkdir -p "$UTT"; touch "$D/kinds"
+}
+ut_body() {
+    local session=$UT_SID class=hard ticket=ACME-12287 chief=HIMMEL-route-chief reason="false positive after a thread read" recommend=go extra="" kv
+    for kv in "$@"; do
+        case ${kv%%=*} in
+            session) session=${kv#*=} ;;
+            class) class=${kv#*=} ;;
+            ticket) ticket=${kv#*=} ;;
+            chief) chief=${kv#*=} ;;
+            reason) reason=${kv#*=} ;;
+            recommend) recommend=${kv#*=} ;;
+            extra) extra=${kv#*=} ;;
+        esac
+    done
+    printf 'kind=peer-untaint\nsession=%s\nclass=%s\nticket=%s\nchief=%s\nreason=%s\nrecommend=%s\n' "$session" "$class" "$ticket" "$chief" "$reason" "$recommend"
+    [ -z "$extra" ] || printf '%s\n' "$extra"
+}
+ut_start() { start HOME="$D/home" "$@"; }
+ut_ask_for() {
+    local want _
+    want=$(( $(n_lines bypass-ask "$D/kinds") + 1 ))
+    ut_body "$@" > "$Q/ut.req"
+    for _ in $(seq 100); do [ "$(n_lines bypass-ask "$D/kinds")" -ge "$want" ] && break; sleep 0.1; done
+    CODE=$(sed -n 's/^go \([A-Z2-9]\{6\}\) → clear .*$/\1/p' "$D/ask" 2>/dev/null)
+}
+ut_answer() { reply "$OPERATOR" "$OPERATOR" "$1 $CODE"; wait_path "$Q/ut.req.$2"; }
+ut_reset() { rm -f "$Q"/ut.req.*; }
+ut_refused() {
+    local label=$1 want=$2 n; shift 2
+    UT_N=$(( ${UT_N:-0} + 1 )); n=$UT_N
+    ut_body "$@" > "$Q/c$n.req"
+    wait_path "$Q/c$n.req.refused"
+    assert_contains "$label" "REFUSED $want $Q/c$n.req" "$(cat "$Q/daemon.log" 2>/dev/null)"
+}
+ut_exists() { local f; for f in "$@"; do [ -e "$f" ] || [ -L "$f" ] || { echo missing; return; }; done; echo all; }
+
+ut_setup ut-malformed
+ut_start
+wait_for "$Q/daemon.log" "start pid="
+long65=$(printf 'a%.0s' $(seq 65)); long121=$(printf 'x%.0s' $(seq 121))
+ut_refused "U1: a session with a slash is malformed" "malformed peer-untaint: session" "session=a/b"
+ut_refused "U1: a session of .. is malformed" "malformed peer-untaint: session" "session=.."
+ut_refused "U1: a 65-character session is malformed" "malformed peer-untaint: session" "session=$long65"
+ut_refused "U1: class=verified is malformed" "malformed peer-untaint: class" "class=verified"
+ut_refused "U1: a bad ticket is malformed" "malformed peer-untaint: ticket" "ticket=acme-1"
+ut_refused "U1: a bad chief is malformed" "malformed peer-untaint: chief" "chief=a b"
+ut_refused "U1: a control character in the reason is malformed" "malformed peer-untaint: reason" "reason=$(printf 'bad\tchar')"
+ut_refused "U1: a 121-character reason is malformed" "malformed peer-untaint: reason" "reason=$long121"
+ut_refused "U1: a bad recommend is malformed" "malformed peer-untaint: recommend" "recommend=maybe"
+ut_refused "U1: an extra brief= line is malformed" "malformed peer-untaint: brief" "extra=brief=$BRIEF"
+assert_eq "U1: no malformed request is asked" 0 "$(n_lines bypass-ask "$D/kinds")"
+ut_refused "U2: a session with no taint entry has nothing to clear" "nothing to clear"
+assert_eq "U2: nothing to clear is not asked" 0 "$(n_lines bypass-ask "$D/kinds")"
+: > "$UTT/s3a"; : > "$UTT/s3b.pending.1-x"
+ut_refused "U3: class=provisional while taint/<sid> exists is a mismatch" "class mismatch: the session holds hard" "session=s3a" "class=provisional"
+ut_refused "U3: class=hard with only a pending mark is a mismatch" "class mismatch: the session holds provisional" "session=s3b" "class=hard"
+assert_eq "U3: a class mismatch is not asked" 0 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+ut_setup ut-state
+mkdir -p "$D/outside" "$D/cwd"
+: > "$D/outside/target"; : > "$D/cwd/evil"
+ln -s "$D/outside/target" "$UTT/s4b"
+mkdir "$UTT/s4c.pending.1-x"
+nl_name=$(printf 's4d.pending.x\nevil')
+: > "$UTT/$nl_name"
+: > "$UTT/s4e.pending.a b"
+: > "$UTT/s4f"; mkdir -p "$UTB/nonces"; printf 'not a pair\n' > "$UTB/nonces/s4f"
+orig_pwd=$PWD; cd "$D/cwd" || exit 1
+ut_start
+cd "$orig_pwd" || exit 1
+wait_for "$Q/daemon.log" "start pid="
+ut_refused "U4(b): an entry that is a symlink is refused" "taint state unexpected" "session=s4b"
+ut_refused "U4(c): an entry that is a directory is refused" "taint state unexpected" "session=s4c"
+ut_refused "U4(d): an entry name holding a newline is refused" "taint state unexpected" "session=s4d"
+ut_refused "U4(d): an entry name outside the grammar is refused" "taint state unexpected" "session=s4e"
+ut_refused "U4(e): a nonces line that is not a pair is refused" "taint state unexpected" "session=s4f"
+assert_eq "U4: every file, the symlink target and evil still exist" all "$(ut_exists "$UTT/s4b" "$D/outside/target" "$UTT/s4c.pending.1-x" "$UTT/$nl_name" "$UTT/s4e.pending.a b" "$UTT/s4f" "$D/cwd/evil")"
+assert_eq "U4: none of those is asked" 0 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+ut_setup ut-state-taintlink
+mkdir -p "$D/outside"; : > "$D/outside/$UT_SID"
+rmdir "$UTT"; ln -s "$D/outside" "$UTT"
+ut_start
+wait_for "$Q/daemon.log" "start pid="
+ut_refused "U4(a): a symlinked taint dir is refused" "taint state unexpected"
+assert_eq "U4(a): the file behind the symlink is still there" all "$(ut_exists "$D/outside/$UT_SID")"
+stop
+
+ut_setup ut-state-noncesdir
+mkdir -p "$D/outside"; : > "$UTT/$UT_SID"; printf '%s\n' "$UT_P1" > "$D/outside/$UT_SID"
+ln -s "$D/outside" "$UTB/nonces"
+ut_start
+wait_for "$Q/daemon.log" "start pid="
+ut_refused "U4(f): a symlinked nonces dir is refused" "taint state unexpected"
+assert_eq "U4(f): the taint file and the outside record are still there" all "$(ut_exists "$UTT/$UT_SID" "$D/outside/$UT_SID")"
+stop
+
+ut_setup ut-state-approveddir
+mkdir -p "$D/outside"; : > "$UTT/$UT_SID"
+ln -s "$D/outside" "$UTB/approved"
+ut_start
+wait_for "$Q/daemon.log" "start pid="
+ut_refused "U4(f): a symlinked approved dir is refused" "taint state unexpected"
+assert_eq "U4(f): the taint file is still there" all "$(ut_exists "$UTT/$UT_SID")"
+stop
+
+ut_setup ut-state-noncesfile
+mkdir -p "$D/outside" "$UTB/nonces"; : > "$UTT/$UT_SID"; printf '%s\n' "$UT_P1" > "$D/outside/rec"
+ln -s "$D/outside/rec" "$UTB/nonces/$UT_SID"
+ut_start
+wait_for "$Q/daemon.log" "start pid="
+ut_refused "U4(f): a symlinked nonces/<sid> is refused" "taint state unexpected"
+assert_eq "U4(f): the taint file and the outside record are still there" all "$(ut_exists "$UTT/$UT_SID" "$D/outside/rec")"
+stop
+
+ut_setup ut-ask
+mkdir -p "$UTB/nonces"
+: > "$UTT/$UT_SID.pending.1-a"; printf 'rc=0\n' > "$UTT/$UT_SID.pending.2-b"
+ut_start
+ut_ask_for "class=provisional" "reason=distinctive reason text"
+ask=$(last_ask)
+assert_contains "U5(a): the provisional ask names the full session id" "$UT_SID" "$ask"
+assert_contains "U5(a): the provisional ask says provisional mark: 2 files" "provisional mark: 2 files" "$ask"
+assert_contains "U5(a): the provisional ask shows the record rc=0" "rc=0" "$ask"
+assert_contains "U5(a): the provisional ask shows no record" "no record" "$ask"
+assert_contains "U5(a): the provisional ask says 0 envelopes recorded" "0 envelopes recorded" "$ask"
+assert_contains "U5(a): the provisional ask carries the reason" "Reason: distinctive reason text" "$ask"
+assert_contains "U5(a): the provisional ask names the chief" "HIMMEL-route-chief" "$ask"
+assert_contains "U5(a): the provisional ask says Expires 6 h" "Expires 6 h" "$ask"
+assert_contains "U5(a): a provisional ask does not say HARD" "→ clear peer taint · no" "$ask"
+assert_absent "U5(a): request fields other than the reason are not echoed" "recommend=" "$ask"
+ut_answer no no; ut_reset
+rm -f "$UTT/$UT_SID.pending.1-a" "$UTT/$UT_SID.pending.2-b"
+: > "$UTT/$UT_SID"; printf '%s\n%s\n' "$UT_P1" "$UT_P2" > "$UTB/nonces/$UT_SID"
+ut_ask_for "class=hard"
+ask=$(last_ask)
+assert_contains "U5(b): a hard ask says clear HARD peer taint" "clear HARD peer taint" "$ask"
+assert_contains "U5(b): an empty taint/<sid> is a verified read" "verified read" "$ask"
+assert_contains "U5(b): a hard ask names the envelopes it approves" "2 envelopes recorded: this clear approves them" "$ask"
+ut_answer no no; ut_reset
+printf 'update_steps' > "$UTT/$UT_SID"
+ut_ask_for "class=hard"
+assert_contains "U5(c): an Antigravity assumed taint names its tool" "Antigravity assumed taint (update_steps)" "$(last_ask)"
+ut_answer no no; ut_reset
+: > "$UTT/$UT_SID"; rm -f "$UTB/nonces/$UT_SID"
+ut_ask_for "class=hard"
+assert_contains "U5(d): a hard ask with no pairs warns of a later re-taint" "no envelopes recorded: a later resume may re-taint" "$(last_ask)"
+ut_answer no no
+assert_contains "U7: a no sends the nothing-cleared card" "Peer taint of $UT_SID: no, nothing cleared." "$(cat "$D/sent")"
+assert_eq "U7: a no removes nothing" all "$(ut_exists "$UTT/$UT_SID")"
+stop
+
+ut_setup ut-go
+mkdir -p "$UTB/nonces" "$UTB/approved"
+: > "$UTT/$UT_SID"; printf 'rc=1\n' > "$UTT/$UT_SID.pending.1-a"; : > "$UTT/other-sid"
+printf '%s\n%s\n%s\n' "$UT_P2" "$UT_P1" "$UT_P2" > "$UTB/nonces/$UT_SID"
+printf '%s\n' "$UT_P3" > "$UTB/approved/$UT_SID"
+printf '{"sid":"older","by":"someone","at":"2026-12-01T00:00:00Z"}\n' > "$UTT/cleared.log"
+ut_start
+ut_ask_for "class=hard"
+ut_answer go "done"
+assert_eq "U6: the asked taint files are removed" none "$([ -e "$UTT/$UT_SID" ] || [ -e "$UTT/$UT_SID.pending.1-a" ] && echo some || echo none)"
+assert_eq "U6: another session's taint file stays" all "$(ut_exists "$UTT/other-sid")"
+assert_eq "U6: approved/<sid> is the union of its lines and the snapshot pairs" "$(printf '%s\n%s\n%s' "$UT_P1" "$UT_P2" "$UT_P3")" "$(cat "$UTB/approved/$UT_SID")"
+line=$(tail -n 1 "$UTT/cleared.log")
+assert_eq "U6: the cleared.log line names telegram, the go code, the class and the counts" "telegram $CODE hard 2 2 HIMMEL-route-chief $UT_SID" \
+    "$(jq -r '[.by, .go, .class, (.files|tostring), (.pairs|tostring), .chief, .sid] | join(" ")' <<<"$line")"
+assert_eq "U6: the earlier cleared.log line is kept" 2 "$(wc -l < "$UTT/cleared.log" | tr -d ' ')"
+assert_contains "U6: the result card names the in-flight re-mark" "can mark the session again" "$(cat "$D/sent")"
+assert_contains "U6: daemon.log records the clear" "UNTAINT ut session=$UT_SID class=hard files=2 pairs=2 go=$CODE" "$(cat "$Q/daemon.log")"
+assert_eq "U14: the telegram cleared.log line passes the shared jq filter" 0 "$(jq -e "$UT_FILTER" <<<"$line" >/dev/null 2>&1; echo $?)"
+assert_eq "U14: the older cleared.log line passes the same filter" 0 "$(head -n 1 "$UTT/cleared.log" | jq -e "$UT_FILTER" >/dev/null 2>&1; echo $?)"
+stop
+
+ut_setup ut-no
+mkdir -p "$UTB/nonces"
+: > "$UTT/$UT_SID"; printf '%s\n' "$UT_P1" > "$UTB/nonces/$UT_SID"
+ut_start
+ut_ask_for "class=hard"
+reply "$OPERATOR" "$OPERATOR" "go $CODE" true
+reply 999 999 "go $CODE"
+reply "$OPERATOR" "$OPERATOR" "go ZZZZZZ"
+sleep 1
+assert_eq "U7: a forwarded go, a go from another id and a wrong code leave the request pending" yes "$([ -f "$Q/ut.req.pending" ] && echo yes || echo no)"
+assert_eq "U7: those replies remove nothing and approve nothing" "all no" "$(ut_exists "$UTT/$UT_SID") $([ -e "$UTB/approved" ] && echo yes || echo no)"
+ut_answer no no
+assert_eq "U7: a no leaves the files, no approval and no cleared.log line" "all no no" "$(ut_exists "$UTT/$UT_SID") $([ -e "$UTB/approved" ] && echo yes || echo no) $([ -e "$UTT/cleared.log" ] && echo yes || echo no)"
+stop
+
+ut_setup ut-expiry
+: > "$UTT/$UT_SID"
+ut_start BYPASSD_TTL=2
+ut_ask_for "class=hard"
+wait_path "$Q/ut.req.expired"
+assert_eq "U7: an expired ask removes nothing and writes no log" "all no" "$(ut_exists "$UTT/$UT_SID") $([ -e "$UTT/cleared.log" ] && echo yes || echo no)"
+assert_contains "U7: an expired ask sends the nothing-cleared card" "Peer taint of $UT_SID: expired, nothing cleared." "$(cat "$D/sent")"
+stop
+
+ut_changed() {
+    local label=$1 mutate=$2
+    ut_setup "ut-changed-$label"
+    mkdir -p "$UTB/nonces"
+    : > "$UTT/$UT_SID.pending.1-a"; printf 'rc=1\n' > "$UTT/$UT_SID.pending.2-b"
+    printf '%s\n' "$UT_P1" > "$UTB/nonces/$UT_SID"
+    ut_start
+    ut_ask_for "class=provisional"
+    case $mutate in
+        add) : > "$UTT/$UT_SID.pending.9-x" ;;
+        hard) : > "$UTT/$UT_SID" ;;
+        rewrite) printf 'rc=2\n' > "$UTT/$UT_SID.pending.2-b" ;;
+        pair) printf '%s\n' "$UT_P2" >> "$UTB/nonces/$UT_SID" ;;
+    esac
+    ut_answer go refused
+    assert_contains "U8($label): the card says the taint changed since the ask" "REFUSED after go: the taint changed since the ask" "$(cat "$D/sent")"
+    assert_eq "U8($label): nothing is removed or approved" "all no no" "$(ut_exists "$UTT/$UT_SID.pending.1-a" "$UTT/$UT_SID.pending.2-b") $([ -e "$UTB/approved" ] && echo yes || echo no) $([ -e "$UTT/cleared.log" ] && echo yes || echo no)"
+    stop
+}
+ut_changed add add
+ut_changed hard hard
+ut_changed rewrite rewrite
+ut_changed pair pair
+
+ut_approve_fails() {
+    local mut=${1:-}
+    ut_setup "ut-approve-fails${mut:+-m$mut}"
+    mkdir -p "$UTB/nonces"
+    : > "$UTT/$UT_SID"; printf '%s\n' "$UT_P1" > "$UTB/nonces/$UT_SID"
+    case $mut in
+        order) sed '/^    ut_record_grant /{h;d;};/^    ut_approve /{G;}' "$R/$DAEMON_REL" > "$R/mutant.sh" && mv "$R/mutant.sh" "$R/$DAEMON_REL"; g -C "$R" commit -q -am "mutate: record after approve" ;;
+        precheck) sed '/is not a regular file/d' "$R/$DAEMON_REL" > "$R/mutant.sh" && mv "$R/mutant.sh" "$R/$DAEMON_REL"; g -C "$R" commit -q -am "mutate: no regular-file pre-check" ;;
+    esac
+    ut_start
+    ut_ask_for "class=hard"
+    mkdir -p "$UTB/approved/$UT_SID"
+    reply "$OPERATOR" "$OPERATOR" "go $CODE"
+    for _ in $(seq 100); do [ -e "$Q/ut.req.failed" ] || [ -e "$Q/ut.req.done" ] && break; sleep 0.1; done
+    sleep 0.3
+    U9_GRANT=$(grep -c '^granted_at=' "$Q/ut.req.failed" 2>/dev/null || true)
+    U9_LOG=$(grep -cF "approved/$UT_SID is not a regular file" "$Q/daemon.log" 2>/dev/null || true)
+    U9_CARD=$(grep -cF "approved/$UT_SID is not a regular file" "$D/sent" 2>/dev/null || true)
+    U9_KEPT=$(ut_exists "$UTT/$UT_SID")
+    U9_LOGGED=$([ -e "$UTT/cleared.log" ] && echo yes || echo no)
+    U9_FAILCARD=$(n_lines bypass-failed "$D/kinds")
+    stop
+}
+u9_holds() {
+    U9_GRANT=${U9_GRANT:-0}
+    [ "$U9_GRANT" -ge 1 ] && [ "$U9_LOG" -ge 1 ] && [ "$U9_CARD" -ge 1 ] && [ "$U9_KEPT" = all ] && [ "$U9_LOGGED" = no ] && [ "$U9_FAILCARD" -ge 1 ] && echo yes || echo no
+}
+ut_approve_fails
+assert_eq "U9: a failed approval is .failed with granted_at=, the pre-check reason in the log and the card, nothing removed, no cleared.log line" yes "$(u9_holds)"
+ut_approve_fails order
+assert_eq "U9 mutation: appending granted_at= after the approval turns the row red" no "$(u9_holds)"
+ut_approve_fails precheck
+assert_eq "U9 mutation: removing the regular-file pre-check turns the row red" no "$(u9_holds)"
+
+if [ "$(id -u)" -ne 0 ]; then
+    ut_setup ut-remove-fails
+    mkdir -p "$UTB/nonces"
+    : > "$UTT/$UT_SID"; printf '%s\n' "$UT_P1" > "$UTB/nonces/$UT_SID"
+    ut_start
+    ut_ask_for "class=hard"
+    chmod 500 "$UTT"
+    reply "$OPERATOR" "$OPERATOR" "go $CODE"
+    wait_path "$Q/ut.req.failed"
+    chmod 700 "$UTT"
+    assert_eq "U9b: a failed removal is .failed with granted_at=" 1 "$(grep -c '^granted_at=' "$Q/ut.req.failed" 2>/dev/null || true)"
+    assert_eq "U9b: the approval ran before the removal" "$UT_P1" "$(cat "$UTB/approved/$UT_SID" 2>/dev/null)"
+    assert_contains "U9b: the bypass-failed card names the files left" "1 of 1 taint files could not be removed" "$(cat "$D/sent")"
+    assert_eq "U9b: the taint file stays and no cleared.log line is written" "all no" "$(ut_exists "$UTT/$UT_SID") $([ -e "$UTT/cleared.log" ] && echo yes || echo no)"
+    stop
+fi
+
+ut_setup ut-preflight
+: > "$UTT/$UT_SID"
+printf '1' > "$D/dry.rc"; printf 'would refuse\n' > "$D/dry.msg"
+ut_start
+ut_ask_for "class=hard"
+assert_eq "U10: a refusing preflight stub does not stop the ask" 1 "$(n_lines bypass-ask "$D/kinds")"
+assert_eq "U10: preflight never ran for the kind" no "$([ -e "$D/dry.args" ] && echo yes || echo no)"
+ut_answer no no
+stop
+
+ut_setup ut-check
+ut_body > "$D/ut-ok.req"
+ut_body "session=a/b" > "$D/ut-bad.req"
+out=$(env -u CLAUDECODE HOME="$D/home" bash "$DAEMON" --check --bucket "$B" --request "$D/ut-ok.req" 2>&1); rc=$?
+assert_eq "U11: --check accepts a valid request with the taint dir absent" "0 accepted" "$rc $(head -n 1 <<<"$out")"
+out=$(env -u CLAUDECODE HOME="$D/home" bash "$DAEMON" --check --bucket "$B" --request "$D/ut-bad.req" 2>&1); rc=$?
+assert_eq "U11: --check refuses a malformed request by field" "1 refused: malformed peer-untaint: session" "$rc $(head -n 1 <<<"$out")"
+mkdir -p "$D/home/.himmel/peer-bridge/taint"; : > "$D/home/.himmel/peer-bridge/taint/$UT_SID"
+out=$(env -u CLAUDECODE HOME="$D/home" bash "$DAEMON" --check --bucket "$B" --request "$D/ut-ok.req" 2>&1)
+assert_absent "U11: --check prints no taint file name" "$UT_SID" "$out"
+
+ut_setup ut-restart
+: > "$UTT/$UT_SID"
+{ ut_body; printf 'granted_at=2026-12-08T00:00:00Z\ngo=ABC234\nsnap=0123456789ab\n'; } > "$Q/ut.req.pending"
+ut_start
+wait_path "$Q/ut.req.failed"
+wait_for "$D/sent" "the taint may be partly cleared"
+assert_contains "U12: a restart after the go sends this kind's card text" "the daemon restarted after your go; the taint may be partly cleared" "$(cat "$D/sent")"
+assert_eq "U12: a restart does not ask again" 0 "$(n_lines bypass-ask "$D/kinds")"
+assert_eq "U12: a restart removes nothing" all "$(ut_exists "$UTT/$UT_SID")"
+stop
+
+ut_setup ut-class
+mkdir -p "$D/home/.himmel"; printf '{"policy":{"peer_taint_scope":"all"}}\n' > "$D/home/.himmel/config.json"
+: > "$UTT/c-pending.pending.1-a"; : > "$UTT/c-hard"; : > "$UTT/c-both"; : > "$UTT/c-both.pending.1-a"
+ut_start
+for sid in c-none c-pending c-hard c-both; do
+    gate=$(printf '{"session_id":"%s","tool_name":"Read","tool_input":{"file_path":"/etc/hostname"}}' "$sid" | HOME="$D/home" bash "$REPO_ROOT/scripts/hooks/peer-taint-gate.sh" >/dev/null 2>&1; echo $?)
+    ut_reset
+    case $sid in
+        c-none)
+            ut_body "session=$sid" > "$Q/ut.req"; wait_path "$Q/ut.req.refused"
+            assert_eq "U13: the gate allows a session with no taint, and the daemon has nothing to clear" "0 yes" "$gate $(grep -qF 'REFUSED nothing to clear' "$Q/daemon.log" && echo yes || echo no)"
+            ;;
+        *)
+            want=provisional; [ "$sid" = c-pending ] || want=hard
+            ut_ask_for "session=$sid" "class=$want"
+            hard_word=no; case $(last_ask) in *"clear HARD peer taint"*) hard_word=yes ;; esac
+            wanthard=no; [ "$want" = hard ] && wanthard=yes
+            assert_eq "U13: for $sid the gate restricts, and the ask says HARD exactly when taint/<sid> exists" "2 $wanthard" "$gate $hard_word"
+            ut_answer no no
+            ;;
+    esac
+done
+stop
+
 echo "bypass-launchd: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
