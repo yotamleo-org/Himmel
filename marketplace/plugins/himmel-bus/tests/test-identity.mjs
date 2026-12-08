@@ -700,14 +700,28 @@ test('AGY5c two agy-chief candidates of different names racing to succeed one de
   }
 });
 
-test('AGY5d a candidate whose name is already taken leaves the dead predecessor unstamped', async t => {
-  const { root } = await fixture(t);
-  await identity.registerAgyChief(root, 'neon-old', { proc: await agyTree(t, 1500), pid: 100 });
-  await identity.registerAgyChief(root, 'neon-a', { proc: await agyTree(t, 1600), pid: 100 });
-  await assert.rejects(
-    identity.registerAgyChief(root, 'neon-a', { proc: await agyTree(t, 1700), pid: 100, predecessor: 'neon-old' }),
-    /name already registered: neon-a/);
-  assert.equal((await identity.loadPeers(root))['neon-old'].successor, undefined);
+test('AGY5d a candidate whose name is already taken never stamps the dead predecessor, even for a reader', async t => {
+  for (let round = 0; round < 20; round++) {
+    const { root } = await fixture(t);
+    await identity.registerAgyChief(root, 'neon-old', { proc: await agyTree(t, 1500), pid: 100 });
+    await identity.registerAgyChief(root, 'neon-a', { proc: await agyTree(t, 1600), pid: 100 });
+    const proc = await agyTree(t, 1700);
+    let stamped = false;
+    let racing = true;
+    const watch = (async () => {
+      while (racing) {
+        if ((await identity.loadPeers(root))['neon-old'].successor !== undefined) stamped = true;
+        await new Promise(resolve => setImmediate(resolve));
+      }
+    })();
+    const run = await Promise.allSettled([identity.registerAgyChief(root, 'neon-a', { proc, pid: 100, predecessor: 'neon-old' })]);
+    racing = false;
+    await watch;
+    assert.equal(run[0].status, 'rejected', `round ${round}`);
+    assert.match(run[0].reason.message, /name already registered: neon-a/, `round ${round}`);
+    assert.ok(!stamped, `round ${round}: a reader saw the dead predecessor stamped by a candidate that never published`);
+    assert.equal((await identity.loadPeers(root))['neon-old'].successor, undefined, `round ${round}`);
+  }
 });
 
 test('AGY6 mutation control: the cap is 64 processes, so a claude at the 64th is found and one at the 65th is not', async t => {

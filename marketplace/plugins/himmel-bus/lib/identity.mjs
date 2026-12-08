@@ -294,15 +294,15 @@ export async function registerAgyChief(root, name, { predecessor, proc = '/proc'
       if (old.successor) throw new Error(`${predecessor} already stamped ${old.successor}`);
       if (await status(root, predecessor, { proc }) === 'live') throw new Error(`${predecessor} is still live`);
     }
+    if (await readPeer(root, name)) throw new Error(`name already registered: ${name}`);
     const path = await temp(root, name, { ...peer, role: stored(peer.role) });
-    let stamped = false;
-    try {
-      if (old) { await replace(root, predecessor, { ...old, successor: name }); stamped = true; }
-      await link(path, peerFile(root, name));
-    } catch (error) {
-      if (stamped) await replace(root, predecessor, old);
-      throw error.code === 'EEXIST' ? new Error(`name already registered: ${name}`) : error;
-    } finally { await unlink(path).catch(() => {}); }
+    try { await link(path, peerFile(root, name)); }
+    catch (error) { throw error.code === 'EEXIST' ? new Error(`name already registered: ${name}`) : error; }
+    finally { await unlink(path).catch(() => {}); }
+    if (old) {
+      try { await replace(root, predecessor, { ...old, successor: name }); }
+      catch (error) { await unlink(peerFile(root, name)).catch(() => {}); throw error; }
+    }
   });
   return peer;
 }
