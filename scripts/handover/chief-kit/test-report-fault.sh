@@ -14,6 +14,7 @@ check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] lacks [$3]"; fails=$((fails+1)) ;; esac; }
 lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] has [$3]"; fails=$((fails+1)) ;; *) echo "ok - $1" ;; esac; }
 
+unset HIMMEL_TICKET HIMMEL_LANE HIMMEL_MODEL HIMMEL_BUS_NAME
 export HIMMEL_AGENT_FAULTS_FILE="$tmp/state/agent-faults.jsonl"
 export HIMMEL_FAULT_NOW=1800000000
 F="$HIMMEL_AGENT_FAULTS_FILE"
@@ -36,6 +37,8 @@ before=$(wc -l < "$F" | tr -d ' ')
 bash "$SCRIPT" --kind bogus --surface x --summary y >/dev/null 2>&1; check "unknown kind rc" "$?" 2
 bash "$SCRIPT" --kind env --surface /etc/passwd --summary y >/dev/null 2>&1; check "path surface rc" "$?" 2
 bash "$SCRIPT" --kind env --surface x >/dev/null 2>&1; check "missing summary rc" "$?" 2
+bash "$SCRIPT" --kind "env credential" --surface x --summary y >/dev/null 2>&1; check "joined kinds rc" "$?" 2
+bash "$SCRIPT" --kind env --count >/dev/null 2>&1; check "count with kind rc" "$?" 2
 bash "$SCRIPT" --kind env --surface x --summary y --ticket nope >/dev/null 2>&1; check "bad ticket rc" "$?" 2
 bash "$SCRIPT" --kind env --surface x --summary y --bogus >/dev/null 2>&1; check "unknown flag rc" "$?" 2
 check "refusals write nothing" "$(wc -l < "$F" | tr -d ' ')" "$before"
@@ -62,8 +65,8 @@ contains "after 60s writes" "$out" "reported credential gh-cli"
 
 export HIMMEL_FAULT_NOW=1800000300
 cnt=$(bash "$SCRIPT" --count)
-contains "count env" "$cnt" "env=1"
-contains "count credential" "$cnt" "credential=3"
+check "count env" "$(printf '%s\n' "$cnt" | grep -x 'env=[0-9]*')" "env=1"
+check "count credential" "$(printf '%s\n' "$cnt" | grep -x 'credential=[0-9]*')" "credential=3"
 export HIMMEL_FAULT_NOW=1800200000
 cnt=$(bash "$SCRIPT" --count)
 contains "old rows age out" "$cnt" "env=0"
