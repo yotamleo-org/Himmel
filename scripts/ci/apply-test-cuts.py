@@ -1311,31 +1311,34 @@ def main(argv):
     if report.get("errors"):
         print("apply-test-cuts: refused; nothing was written", file=sys.stdout)
         return 1
-    manifest = None
+    staged = None
     if a.regret_manifest:
         dest = os.path.realpath(a.regret_manifest)
-        if not os.access(os.path.dirname(dest), os.W_OK | os.X_OK) or (os.path.exists(dest) and not os.access(dest, os.W_OK)):
-            print(f"apply-test-cuts: cannot write the regret manifest {a.regret_manifest}: no writable directory or file; nothing was applied", file=sys.stderr)
-            return 2
+        staged = dest + ".tmp"
         try:
-            manifest = regret_manifest(root, by_suite, a.batch, a.cut_commit, a.cut_date)
+            if os.path.isdir(dest) or os.path.isdir(staged):
+                raise OSError("the destination is a directory")
+            text = regret_manifest(root, by_suite, a.batch, a.cut_commit, a.cut_date)
+            with open(staged, "w") as f:
+                f.write(text)
         except (OSError, ImportError, AttributeError) as e:
-            print(f"apply-test-cuts: cannot build the regret manifest: {e}", file=sys.stderr)
+            print(f"apply-test-cuts: cannot stage the regret manifest {a.regret_manifest}: {e}; nothing was applied", file=sys.stderr)
             return 2
     if a.apply:
         try:
             apply_plan(tree)
         except Refusal as e:
+            if staged:
+                os.remove(staged)
             print(f"REFUSED       {e}")
             print("apply-test-cuts: refused; nothing was written")
             return 1
         print("apply-test-cuts: applied")
-    if manifest is not None:
+    if staged:
         try:
-            with open(a.regret_manifest, "w") as f:
-                f.write(manifest)
+            os.replace(staged, dest)
         except OSError as e:
-            print(f"apply-test-cuts: cannot write the regret manifest: {e}", file=sys.stderr)
+            print(f"apply-test-cuts: cannot publish the regret manifest: {e}", file=sys.stderr)
             return 2
     return 0
 

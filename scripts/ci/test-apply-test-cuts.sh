@@ -588,5 +588,11 @@ if [ "$RC" -eq 1 ] && grep -qF 'not writable' <<<"$OUT" && [ ! -e "$TMP/m3.tsv" 
 tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --apply --regret-manifest "$TMP/no-such-dir/m4.tsv" --batch B1
 if [ "$RC" -eq 2 ] && grep -qF 'nothing was applied' <<<"$OUT" && clean "$fx"; then pass "an unwritable manifest destination stops the run before any cut is applied"; else fail "unwritable manifest rc=$RC: $OUT"; fi
 
+mkdir -p "$TMP/mdir"
+tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --apply --regret-manifest "$TMP/mdir" --batch B1
+if [ "$RC" -eq 2 ] && grep -qF 'nothing was applied' <<<"$OUT" && clean "$fx"; then pass "a manifest destination that is a directory stops the run before any cut is applied"; else fail "directory manifest rc=$RC: $OUT"; fi
+tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --apply --regret-manifest "$TMP/m5.tsv" --batch B1
+if [ "$RC" -eq 0 ] && [ -s "$TMP/m5.tsv" ] && [ ! -e "$TMP/m5.tsv.tmp" ]; then pass "a published manifest leaves no staging file"; else fail "staging file rc=$RC: $OUT"; fi
+
 echo "== $failures failure(s)"
 [ "$failures" -eq 0 ]
