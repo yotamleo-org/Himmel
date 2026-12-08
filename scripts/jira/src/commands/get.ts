@@ -23,17 +23,41 @@ function fixVersionsLine(issue: IssueWithLabels): string | undefined {
 
 const BATCH_MARKER = '\x1Ebatch\n';
 
-async function fetchIssue(key: string): Promise<IssueWithLabels | null> {
+const MAX_IN_FLIGHT = 4;
+
+type Fetched = { issue: IssueWithLabels } | { error: string };
+
+async function fetchIssue(key: string): Promise<Fetched> {
   try {
-    return await request<IssueWithLabels>(
-      'GET',
-      `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority${sectorField() ? `,${sectorField()}` : ''}`,
-    );
+    return {
+      issue: await request<IssueWithLabels>(
+        'GET',
+        `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority${sectorField() ? `,${sectorField()}` : ''}`,
+      ),
+    };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    process.stderr.write(`jira: get ${key} failed: ${msg}\n`);
-    return null;
+    return { error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+function failLine(key: string, error: string): string {
+  return `jira: get ${key} failed: ${error}\n`;
+}
+
+function fetchPool(keys: string[]): { results: Array<Promise<Fetched>>; stop: () => void } {
+  let next = 0;
+  let stopped = false;
+  const resolvers: Array<(f: Fetched) => void> = [];
+  const results = keys.map((_, i) => new Promise<Fetched>((resolve) => { resolvers[i] = resolve; }));
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      if (stopped || next >= keys.length) return;
+      const i = next++;
+      resolvers[i](await fetchIssue(keys[i]));
+    }
+  };
+  for (let w = 0; w < Math.min(MAX_IN_FLIGHT, keys.length); w++) void worker();
+  return { results, stop: () => { stopped = true; } };
 }
 
 function renderIssue(issue: IssueWithLabels, key: string): string[] {
@@ -73,17 +97,21 @@ export function registerGet(program: Command): void {
           process.exit(1);
         }
         process.stdout.write(BATCH_MARKER);
-        for (const k of keys) {
-          const issue = await fetchIssue(k);
-          if (!issue) {
+        const pool = fetchPool(keys);
+        for (const [i, k] of keys.entries()) {
+          const fetched = await pool.results[i];
+          if ('error' in fetched) {
+            pool.stop();
+            process.stderr.write(failLine(k, fetched.error));
             process.exitCode = 1;
             return;
           }
           try {
-            const block = renderIssue(issue, k).map((l) => `${l}\n`).join('');
+            const block = renderIssue(fetched.issue, k).map((l) => `${l}\n`).join('');
             process.stdout.write(`\x1E${k} ${Buffer.byteLength(block)}\n`);
             process.stdout.write(block);
           } catch (err) {
+            pool.stop();
             console.error((err as Error).message);
             process.exitCode = 1;
             return;
@@ -92,8 +120,12 @@ export function registerGet(program: Command): void {
         return;
       }
       const key = keys[0];
-      const issue = await fetchIssue(key);
-      if (!issue) process.exit(1);
+      const fetched = await fetchIssue(key);
+      if ('error' in fetched) {
+        process.stderr.write(failLine(key, fetched.error));
+        process.exit(1);
+      }
+      const issue = fetched.issue;
       if (options.json) {
         printJson(issue);
       } else if (options.short) {
