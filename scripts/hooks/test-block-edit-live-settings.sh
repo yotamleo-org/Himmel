@@ -4210,6 +4210,14 @@ assert_rc "N1-24 control: the print(file=open(P, chr(119))) variant in the scrat
     "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "$N1_ESC_PRINT")" HOME="$T3H")"
 assert_rc "N1-25 control: the print(file=open(P, chr(119))) variant as python3 -c denies" 2 \
     "$(bash_rc_of "$WT2" "python3 -c $(n1_q "$N1_ESC_PRINT")" HOME="$T3H")"
+N1_BS2="\\\\"
+N1_RP="p='x.md'"$'\n'"s=open(p).read()"$'\n'"s=s.replace('see ~/.gemini/config','b')"$'\n'
+assert_rc "N1-26 control: a backslash alone inside a two-literal .replace denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_RP}s=s.replace('$N1_BS2','b')"$'\n'"open(p,'w').write(s)")" HOME="$T3H")"
+assert_rc "N1-27 control: a comment marker alone inside a two-literal .replace denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_RP}s=s.replace('#','b')"$'\n'"open(p,'w').write(s)")" HOME="$T3H")"
+assert_rc "N1-28 a second plain two-literal .replace in the same body allows" 0 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_RP}s=s.replace('a','b')"$'\n'"open(p,'w').write(s)")" HOME="$T3H")"
 assert_rc "N1-15 control: pathlib .replace() onto the gemini config denies" 2 \
     "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"import pathlib"$'\n'"pathlib.Path('x.md').replace('$AGY_GEM_CFG/hooks.json')"$'\n'"EOF" HOME="$T3H")"
 assert_rc "N1-16 control: pathlib .replace() onto the gemini config inside the scratch cd form denies" 2 \
