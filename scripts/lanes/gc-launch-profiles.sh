@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # gc-launch-profiles.sh - remove stale generated settings dirs a live process, cron, at job or T3 settings file no longer names.
-# Usage: gc-launch-profiles.sh [--dry-run] [--days N] [--auto]   (rc 0 ok, 2 usage, 3 a reference source was unreadable)
+# Usage: gc-launch-profiles.sh [--dry-run] [--days N] [--auto]   (rc 0 ok, 1 a removal failed, 2 usage, 3 a reference source or the index was unreadable)
 # Env: HIMMEL_PROFILE_SETTINGS_DIR, HIMMEL_PROFILE_GC_DAYS (14), HIMMEL_PROFILE_GC_REF_FILES (colon list; default the T3 settings.json)
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"

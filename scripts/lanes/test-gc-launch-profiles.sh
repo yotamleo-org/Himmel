@@ -79,9 +79,10 @@ mkdir -p "$B/$STALE"; touch -t 202001010000 "$B/$STALE"
 bash "$GC" --auto >/dev/null; rc=$?
 if [ "$rc" = 0 ] && exists $STALE; then ok "T5 a second --auto inside a day does nothing"; else bad "T5 --auto ran twice in a day (rc=$rc)"; fi
 mkdirs
-bash "$GC" --auto --dry-run >/dev/null
-bash "$GC" --auto >/dev/null
-if ! exists $STALE; then ok "T5 a dry-run --auto leaves no stamp, so the next --auto still collects"; else bad "T5 dry-run stamped the day"; fi
+bash "$GC" --auto --dry-run >/dev/null; rc=$?
+if [ "$rc" = 0 ] && exists $STALE && [ ! -e "$B/.gc-stamp" ]; then ok "T5 a dry-run --auto deletes nothing and leaves no stamp"; else bad "T5 dry-run rc=$rc"; fi
+bash "$GC" --auto >/dev/null; rc=$?
+if [ "$rc" = 0 ] && ! exists $STALE; then ok "T5 the next --auto still collects"; else bad "T5 dry-run stamped the day (rc=$rc)"; fi
 
 mkdirs
 OUT=$(bash "$PS" user); rc=$?
