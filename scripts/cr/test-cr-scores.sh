@@ -495,6 +495,8 @@ SG3_L="$tmp/sg3.jsonl"
   printf '{"kind":"avail","ts":"2026-12-01T00:00:01Z","branch":"fb","head":"0000000000000000000000000000000000000002","model":"codex","status":"ok"}\n'
 } > "$SG3_L"
 check "SG3 a head git cannot resolve is unknown, not in n" "$( cd "$SG_DIR" && HOME="$GH" CR_LEDGER="$SG3_L" bash "$CS" --suggestion-touch 2>&1 | head -1 )" "suggestion-touch: 0/0 (-), unknown 1; touched-beside-fix 0; window ±3"
+check "SG6 --until compares instants, not text: a +02:00 cutoff before the row excludes it" "$( cd "$SG_DIR" && HOME="$GH" CR_LEDGER="$SG3_L" bash "$CS" --suggestion-touch --until 2026-12-01T01:00:00+02:00 2>&1 | head -1 )" "suggestion-touch: 0/0 (-), unknown 0; touched-beside-fix 0; window ±3"
+( cd "$SG_DIR" && HOME="$GH" CR_LEDGER="$SG3_L" bash "$CS" --suggestion-touch --since not-a-date >/dev/null 2>&1 ); check "SG6 --since not a date exits 2" "$?" "2"
 
 sg_fix beside 11 || echo "FAIL - SG fixture beside did not build"
 ( cd "$SG_DIR" && sg_la finding --branch fb --head "$SG_R" --model codex --id imp-1 --severity imp --file a.sh --line 30 \

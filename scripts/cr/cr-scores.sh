@@ -119,12 +119,13 @@ if [ "$JSON" = 1 ]; then
   [ "$qv_rc" -eq 0 ] || { [ -z "$qv_json" ] || printf '%s\n' "$qv_json"; exit "$qv_rc"; }
   # shellcheck disable=SC2016  # JS in single quotes
   inc_win="$(printf '%s' "$qv_json" | python3 -I -c 'import json,sys
-d=json.load(sys.stdin); print((d.get("since") or "") + "|" + (d.get("until") or ""))')"
+d=json.load(sys.stdin); print((d.get("since") or "") + "|" + (d.get("until") or ""))')" || { echo "cr-scores.sh: cannot read the quality-view window" >&2; exit 2; }
   inc_json="$(LEDGER="$ledger" AUTH="$AUTH" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" WIN_SINCE="${inc_win%%|*}" WIN_UNTIL="${inc_win#*|}" node -e "$INC_JS"'
 const lines = require("fs").readFileSync(process.env.LEDGER, "utf8").split("\n").filter(Boolean);
-const by = {}, lo = process.env.WIN_SINCE, hi = process.env.WIN_UNTIL;
+const by = {}, lo = Date.parse(process.env.WIN_SINCE), hi = Date.parse(process.env.WIN_UNTIL);
 for (const x of incStats(lines, process.env.AUTH, process.env.FILTER_ARTIFACT, process.env.FILTER_PERSPECTIVE)) {
-  if ((lo && String(x.r.ts) < lo) || (hi && String(x.r.ts) > hi)) continue;
+  const t = Date.parse(x.r.ts);
+  if ((lo && t < lo) || (hi && t > hi)) continue;
   const s = by[x.r.model] = by[x.r.model] || { in: 0, n: 0 };
   s.n++; if (x.in) s.in++;
 }
@@ -149,7 +150,10 @@ if [ "$TOUCH" = 1 ]; then
   LEDGER="$ledger" AUTH="$AUTH" LA="$here/ledger-append.sh" SINCE="$SINCE" UNTIL="$UNTIL" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" node -e '
 const fs = require("fs"), cp = require("child_process");
 const auth = require(process.env.AUTH);
-const since = process.env.SINCE || "", until = process.env.UNTIL || "";
+const since = Date.parse(process.env.SINCE || ""), until = Date.parse(process.env.UNTIL || "");
+for (const [flag, name] of [["SINCE", "--since"], ["UNTIL", "--until"]]) {
+  if (process.env[flag] && Number.isNaN(Date.parse(process.env[flag]))) { console.error("cr-scores.sh: " + name + " is not an ISO-8601 time: " + process.env[flag]); process.exit(2); }
+}
 const art = process.env.FILTER_ARTIFACT || "", per = process.env.FILTER_PERSPECTIVE || "";
 const SEP = String.fromCharCode(31);
 const rows = [];
@@ -195,7 +199,7 @@ const hunks = (R, N, file) => {
 let n = 0, touched = 0, unknown = 0, beside = 0, fixedSug = 0;
 const seen = new Set();
 for (const o of rows) {
-  if (o.kind !== "finding" || !o.branch || (since && String(o.ts) < since) || (until && String(o.ts) > until)) continue;
+  if (o.kind !== "finding" || !o.branch || (since && Date.parse(o.ts) < since) || (until && Date.parse(o.ts) > until)) continue;
   if ((art && (o.artifact || "diff") !== art) || (per && (o.perspective || "off") !== per)) continue;
   const e = effOf(o), dk = [o.branch, o.head, o.finding_id, o.artifact || "diff", o.perspective || "off"].join(SEP);
   const file = String(e.file == null ? "" : e.file).trim();
