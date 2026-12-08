@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
 # install-code-kit-clis.sh — install the CLIs of the opt-in `code` kit (ast-grep, shfmt, bats).
-# Opt-in, never run by the base bootstrap: these cost 0 listing tokens but are only needed
-# by workers that restructure code or touch shell. The `code` / `code-ui` plugin profiles
-# (scripts/lanes/plugin-profiles.json) cover the plugin half of the kit.
-#   ast-grep  npm @ast-grep/cli, pinned below (drift row `ast-grep` in scripts/upstreams.json
-#             rewrites the pin literal on a bump, version_pin)
-#   shfmt, bats  the system package manager (apt / brew / pacman); distro-versioned, so their
-#             drift rows are probe-only and report, never bump
 # Usage: install-code-kit-clis.sh [--dry-run]
 set -euo pipefail
 

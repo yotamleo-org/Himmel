@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# test-install-plugins-drift.sh — a marketplace whose source in the scope's
-# extraKnownMarketplaces differs from the template's is DRIFT, not an install
-# failure: install-plugins.sh reports both sources + a reconcile command and
-# exits 0 instead of aborting with "marketplace registration failed". A genuine
-# add failure still exits 1. Stubs `claude` on PATH.
+# test-install-plugins-drift.sh — a marketplace source differing from the template is drift (reported, exit 0), not an install failure; a real add failure exits 1.
 # SUT=<path> overrides the script under test (used to show the RED run).
 set -uo pipefail
 

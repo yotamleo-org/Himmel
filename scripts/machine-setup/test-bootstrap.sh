@@ -1,22 +1,6 @@
 #!/usr/bin/env bash
-# test-bootstrap.sh -- install the MINIMAL deps to RUN himmel's bash test suites
-# on a fresh Debian/Ubuntu box: a throwaway test VM or a CI runner.
-#
-# This is the TEST-HARNESS dependency set, deliberately SEPARATE from
-# scripts/setup.sh's user-facing RUNTIME set ([0/10]: bash git node npm bun
-# python3 jq gh mktemp + claude). Running the committed hermetic suites needs only:
-#   bash  (always present)   git  (test-load-dotenv, test-inject-initiative)   jq
-# node/npm/bun/python3/gh are NOT needed to run the suites -- they're runtime deps
-# a real himmel USER installs, not test-harness deps.
-#
-# Idempotent: already-present tools are skipped. On a GitHub Actions ubuntu runner
-# git+jq are preinstalled, so this is a no-op there. Uses `sudo apt-get` unless
-# already root or --no-sudo is passed.
-#
-# Usage:
-#   bash scripts/machine-setup/test-bootstrap.sh            # install missing test deps
-#   bash scripts/machine-setup/test-bootstrap.sh --check    # report only, install nothing
-#   bash scripts/machine-setup/test-bootstrap.sh --no-sudo  # don't prefix apt-get with sudo
+# test-bootstrap.sh -- install the minimal deps (git, jq) to RUN himmel's bash test suites on a fresh Debian/Ubuntu box.
+# Usage: bash scripts/machine-setup/test-bootstrap.sh [--check | --no-sudo]   (--check reports only; --no-sudo skips the sudo prefix)
 set -euo pipefail
 
 TEST_DEPS="git jq"

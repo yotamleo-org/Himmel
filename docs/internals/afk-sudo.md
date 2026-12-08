@@ -424,7 +424,7 @@ approval, and the worker's retry passes the classifier for that one call.
      or carries a quote), never an argument. A never-remote result says its rule and
      that the call can never be approved from the phone, so the worker must take another
      route.
-   - no chief: with `HIMMEL_CONSOLE_NAME` unset, a session whose own console inbox
+   - no chief: with `HIMMEL_CONSOLE_NAME` unset, a session whose own chief inbox
      `~/.claude/handover/bridge/consoles/<its -n name>.md` exists is a chief and routes
      its own ask. Any other session files nothing; it gets one `afk-grant-refused` line
      saying no ask was sent, naming it, the command head and the category, only when

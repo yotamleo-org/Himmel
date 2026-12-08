@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for scripts/machine-setup/make-cloudinit-seed.py:
-# --dry-run must emit user-data containing the user, pubkey, and package
-# list, while NEVER leaking the plaintext password (or its hash) it was
-# given; the openssl-fallback subprocess env is scrubbed of secrets; blank
-# passwords, embedded-newline passwords, malformed/empty-payload hashes,
-# and an empty/malformed --pubkey are all rejected (rc=2); ssh_pwauth
-# defaults off and only --allow-password-ssh flips it; user-controlled
-# scalars (hostname etc.) are JSON/YAML-quoted so a stray colon/quote
-# cannot restructure the document; a CRLF password file derives the same
-# plaintext as an LF one; and the written seed (and _open_private's target
-# generally) always ends up mode 0600. Hermetic — never writes an ISO via
-# --dry-run, never needs pycdlib or python-dotenv installed for most rows
-# (--user/--pubkey are passed explicitly so no .env lookup fires); the
-# PyYAML-based parse assertion and the real ISO-write permissions row run
-# only when PyYAML / pycdlib happen to be importable, else print a SKIP line.
+# test-make-cloudinit-seed.sh — smoke test for scripts/machine-setup/make-cloudinit-seed.py (--dry-run user-data, no secret leakage, input rejection, 0600 seed)
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 

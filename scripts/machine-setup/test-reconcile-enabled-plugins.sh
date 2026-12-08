@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
-# test-reconcile-enabled-plugins.sh — hermetic tests for the lean plugin-set
-# reconciler. No global state: every case builds its own fixture
-# template + settings.json in a temp dir and drives the real script with
-# --settings/--template. No plugin is installed, no ~/.claude touched.
-#
-# Covers:
-#   1. Drift force-off       — a template-`false` plugin left `true` -> `false`.
-#   2. Template-`true` kept   — a floor plugin stays enabled.
-#   3. Whitelist catch-all    — a live-enabled spec ABSENT from the template
-#                               (ad-hoc /plugin drift) -> forced `false`.
-#   4. Local `true` override  — settings.local.json keeps an off-template plugin.
-#   5. Local `false` override — settings.local.json disables a floor plugin.
-#   6. Idempotent             — a second run reports no drift + no write.
-#   7. --dry-run              — reports the plan, writes nothing.
-#   8. Invalid settings JSON  — exits non-zero, leaves the file untouched.
-#   9. Missing settings file  — exits 0 (nothing to reconcile).
-#  10. Temp path               — a link pre-planted at the OLD predictable temp
-#                               path ("$SETTINGS.reconcile.tmp") is not written
-#                               through; the patch still lands via mktemp.
+# test-reconcile-enabled-plugins.sh — hermetic tests for the lean plugin-set reconciler
+# Each case drives the real script with --settings/--template against a temp fixture; no home config is touched.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

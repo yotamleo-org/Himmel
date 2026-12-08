@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
-# enable-i-have-adhd-always.sh — create the i-have-adhd always-on flag file
-# The plugin's SessionStart hook injects the skill body only when
-# ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.i-have-adhd-always exists (~1.75k tokens
-# once per session). The installer and the updater call this so a machine that
-# has the plugin installed gets it on without a manual `touch`.
-#
-#   enable-i-have-adhd-always.sh [--check]
-#
-#   --check   report what would happen; write nothing (updater --check).
-#
-# Opt-out: HIMMEL_NO_ADHD_ALWAYS=1 (1/true/yes). When set the flag is never
-# created, so a flag the operator deleted stays deleted. Without the opt-out the
-# step is idempotent: flag present = silent no-op, absent = created again.
-# Best-effort: always exits 0 (never fails an install or an update).
+# enable-i-have-adhd-always.sh — create the i-have-adhd always-on flag file in the Claude config dir.
+# Usage: enable-i-have-adhd-always.sh [--check]
 set -u
 
 check=0

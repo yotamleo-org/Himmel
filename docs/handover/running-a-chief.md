@@ -239,7 +239,7 @@ skipped GO verification. The chief replies with
 status summary or a merge report that needs no answer is sent with
 `bun scripts/telegram/chief-route.ts reply --kind chief-status operator <text>`, which goes
 to the status group when one is set; an ask, a question or anything that needs an
-answer keeps `chief-reply`. A `Needs you:` ask in your console reply is posted for you by the
+answer keeps `chief-reply`. A `Needs you:` ask in your reply is posted for you by the
 Stop hook with kind `chief-ask` (never post it yourself): it goes to the needs-you group when
 one is set, else to the group `TELEGRAM_STATUS_CHAT_ID` names, else to the DM, and an answer
 typed in either chat binds to it. A line tagged
@@ -328,7 +328,7 @@ explicit locator required`. With `--fleet`, a doc that another chief's
 manifest still lists for a worker that has not wrapped is refused as
 `unknown legacy family ownership`. Every refused or failed launch leaves one
 `LAUNCH-REFUSED <session> <reason>` line in `<log>`. The line also goes to your
-console inbox, which wakes the waiter. The full stderr is in
+chief inbox, which wakes the waiter. The full stderr is in
 `<log>.launcher.out`. `--dry-run` runs the same worktree check and, without
 writing anything, the same fleet admission a real launch makes before it
 claims a slot: the manifest reference, a paused fleet, and a family that
@@ -592,16 +592,16 @@ line and no per-ticket reason.
   file or a word of prose, the marker brief is refused outright. A build brief
   never carries the marker, so it still needs `SPEC ok`. Without the marker, a
   `specs/` token is not a path, and the ticket's own paths decide.
-- **A design leg's `Writes:` line also names its spec's minerva files.**
+- **A design worker's `Writes:` line also names its spec's minerva files.**
   `gen-briefs.py` adds them itself, after the core gate, for every absolute spec
-  under `specs/design`, `specs/designs` or `specs/spec` on a design leg: the
+  under `specs/design`, `specs/designs` or `specs/spec` on a design worker: the
   `<stem>.estimate.json`, the `<stem>.html` page, the plan in `specs/plans/`, and
-  the spec and plan critic returns r1 to r6 beside the spec. So a design leg's
+  the spec and plan critic returns r1 to r6 beside the spec. So a design worker's
   `scope` text need not list them and should not say "spec and plan only": a
   `> **Minerva files:**` line right after the `Writes:` line tells the worker they
   are part of its Writes. `brief-lint.sh` and `gen-briefs.py` fold those exact names
-  out of the docs-only test, so a ticket may name them too and the leg stays a
-  design leg; any other `.json` or `.html` still makes it a build leg. Siblings fold
+  out of the docs-only test, so a ticket may name them too and the worker stays a
+  design worker; any other `.json` or `.html` still makes it a build worker. Siblings fold
   only beside an absolute spec path under the handover root: next to a
   bucket-relative spec, a sibling still refuses the `Design leg: minerva` brief.
   A spec that keeps its estimate under another name, the `specs/<KEY>/` layout and a
@@ -1846,7 +1846,7 @@ not a hostile one.
 
 ### Every chief runs operations on a cheap model
 
-This holds for every chief, on any harness and any model: a Claude console, a Codex or Gemini thread in
+This holds for every chief, on any harness and any model: a Claude Code session, a Codex or Gemini thread in
 T3 Code, or a chief of one provider's lane. A chief starts workers and helpers, runs the gates and merges
 through them. Its job is operations, not judgement, so it runs on a cheap model at the minimum bar for the
 chief role (the routing table and main-chief launch profile migrate separately while this operating contract
