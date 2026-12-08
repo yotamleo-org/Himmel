@@ -250,7 +250,7 @@ non-empty `kind=` is refused the same way.
 its first line, a `> **Maintainer:** hook-edit — <reason>` line in its first 60 lines, the ticket key of `ticket=` in its
 file name, at most 100,000 bytes, and this line exactly:
 
-```
+```text
 > RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread
 ```
 
