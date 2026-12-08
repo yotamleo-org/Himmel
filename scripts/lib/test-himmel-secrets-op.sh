@@ -46,6 +46,7 @@ for n in 'a/b' 'a\b' '..' 'a..b' '../x' '/etc/passwd'; do
     done
 done
 
+unset HIMMEL_SECRETS_OP OP_BIN OP_STUB_FAIL TEST_HS_OP TEST_HS_V TEST_HS_V2 TEST_HS_V3 TEST_HS_SP TEST_HS_X
 kreset; rm -f "$OPLOG"
 put TEST_HS_OP 'op://v/i/f'
 got=$(cd "$REPO" && "$HS" get TEST_HS_OP 2>/dev/null)
@@ -82,6 +83,14 @@ got=$(cd "$REPO" && HIMMEL_SECRETS_OP=on OP_BIN="$OPSTUB" OP_STUB_FAIL=1 "$HS" v
 assert_eq "V4 verify fails when op fails, and leaks nothing" "unresolved TEST_HS_V2|rc=1" "$(printf '%s' "$got" | flat)"
 got=$(cd "$REPO" && TEST_HS_V3=envsecret "$HS" verify TEST_HS_V3 2>&1; echo "rc=$?")
 assert_eq "V5 verify passes for an env slot without printing it" "ok TEST_HS_V3 (env)|rc=0" "$(printf '%s' "$got" | flat)"
+
+kreset; rm -f "$OPLOG"
+put TEST_HS_SP 'op://My Vault/My Item/f'
+got=$(cd "$REPO" && HIMMEL_SECRETS_OP=on OP_BIN="$OPSTUB" "$HS" verify TEST_HS_SP 2>&1; echo "rc=$?")
+assert_eq "S1 a reference with spaces reaches op, not served raw" "op read -n -- op://My Vault/My Item/f|unresolved TEST_HS_SP|rc=1" "$(cat "$OPLOG")|$(printf '%s' "$got" | flat)"
+# shellcheck disable=SC2016
+got=$(cd "$REPO" && TEST_HS_X='op://v/i/nope' HIMMEL_SECRETS_OP=on OP_BIN="$OPSTUB" "$HS" exec --keys TEST_HS_X -- sh -c 'printf "[%s]" "${TEST_HS_X-unset}"' 2>&1)
+assert_eq "X1 exec drops an inherited reference that does not resolve" "[unset]" "$got"
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All himmel-secrets op/verify tests passed."; else echo "$FAILED himmel-secrets op/verify test(s) failed."; exit 1; fi
