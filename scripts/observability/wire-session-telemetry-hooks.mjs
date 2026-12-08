@@ -1,64 +1,6 @@
 #!/usr/bin/env node
-// wire-session-telemetry-hooks.mjs — install/remove the
-// session-telemetry writer's four hook entries in
-// `.claude/settings.json` -- plus a fifth, the queue lock's
-// self-heartbeat.
-//
-// WHY THIS EXISTS
-// session-run-hook.ts shipped with its wiring documented in README.md's
-// "Wiring the writer" section as four JSON blocks to paste by hand. The
-// trust ledger shipped the same way first and paid for it:
-// three chain workers measured zero rows because nothing ever pasted the
-// blocks in. A capability that ships behind a manual paste is a capability
-// that does not ship. This makes the wiring reviewable in a PR, versioned,
-// idempotent, and reversible — modeled directly on
-// scripts/trust/wire-trust-hooks.mjs.
-//
-// WHY A SCRIPT IS ALLOWED TO WRITE A DENY-LISTED FILE
-// `Edit(**/.claude/settings.json)` is deny-listed so nothing edits it ad hoc.
-// A reviewed script with a narrow, asserted mutation is the sanctioned path;
-// an agent's free-form Edit is not. That distinction only holds while the
-// assertions below hold, so they are unconditional.
-//
-// WHY A FIFTH ENTRY
-// scripts/handover/queue-lock.sh's `self-heartbeat` verb keeps a long worker's
-// queue lock alive (and records its transcript as a liveness marker) from a
-// PostToolUse hook, so a worker that acquires at step 0 and releases at wrap no
-// longer goes silently STALE after one TTL. It rides this sanctioned writer
-// rather than a new one: same shared settings lock, same reviewable
-// assertions, same install/--off/--check reversibility. It is the one entry
-// whose command is NOT the bun session-run-hook.ts writer, so each spec may
-// carry its own `runner` and `script` (defaults: bun + session-run-hook.ts);
-// writer recognition and the install-time "script exists" precondition are
-// per-script. Its matcher is null (no matcher key) so it fires after EVERY
-// tool call -- the throttle lives in queue-lock.sh, not here.
-//
-// COEXISTENCE WITH OTHER SANCTIONED WRITERS
-// wire-hook-bash.mjs owns PreToolUse/PostToolUse/
-// SessionStart, but only commands matching its own `scripts/hooks/*.sh`
-// routing pattern — a `bun .../session-run-hook.ts` command (and the
-// queue-lock.sh one, whose script is not under scripts/hooks/ either) never
-// matches that pattern, so there is no ownership
-// collision and both stay invisible to wire-hook-bash's owned-inventory count
-// and the two writers never
-// disagree about it. wire-trust-hooks.mjs owns its own `shadow-ledger.mjs`
-// commands the same way. All three hold the SAME shared lock
-// (scripts/lib/settings-lock.mjs) across their read -> transform -> write,
-// so they serialise rather than race.
-//
-// The PostToolUse "Agent" matcher group already carries
-// auto-arm-on-subagent-cap.sh's hook (wired by wire-hook-bash). This script
-// APPENDS its own hook into that existing group rather than creating a
-// second "Agent" group — ownership below is tracked per HOOK OBJECT, not
-// per group (the wire-hook-bash model), specifically so two independent
-// writers can share one matcher group without either refusing the other's
-// hook or disturbing it.
-//
-// USAGE
-//   node wire-session-telemetry-hooks.mjs            # install (idempotent)
-//   node wire-session-telemetry-hooks.mjs --off      # remove (idempotent)
-//   node wire-session-telemetry-hooks.mjs --check    # report, write nothing
-//   node wire-session-telemetry-hooks.mjs [--...] <settings-path>
+// wire-session-telemetry-hooks.mjs — install/remove the session-telemetry
+// writer's four hook entries (plus the queue lock's self-heartbeat) in the project settings file.
 
 import {
   existsSync, readFileSync, renameSync, unlinkSync, writeFileSync,

@@ -1,52 +1,6 @@
 #!/usr/bin/env bash
 # test-capture-operator-profile.sh — hermetic suite for
 # scripts/install/capture-operator-profile.mjs.
-#
-# Hermetic via env overrides the script itself honors:
-#   HIMMEL_CAPTURE_REPO_ROOT   fixture repo root (.env, .env.example,
-#                              docs/setup/settings-template.json) — same
-#                              idiom as scripts/lib/load-dotenv.sh's --root
-#   CLAUDE_CONFIG_DIR          fixture ~/.claude (settings.json,
-#                              settings.local.json, handover/registry.json,
-#                              channels/telegram/.env)
-#   HIMMEL_OBSERVABILITY_CONFIG  fixture observability.json
-#   LANES_REGISTRY             fixture lanes.json (moot here — the fixture
-#                              repo carries no scripts/lanes/resolve.mjs, so
-#                              the lane probe degrades gracefully; wired
-#                              anyway per the brief's fixture-point list)
-#   WHISPER_DIR                fixture whisper dir (empty -> "not found")
-#   PATH                       a stub `crontab` first on PATH
-#
-# Nothing here mutates machine state; every fixture lives under one mktemp
-# tree. Covers at minimum: (a) profile shape, (b) scrub self-test, (c)
-# --check exit 0/1 + named diff, (d) idempotence, (e) cadence armed/off from
-# a stubbed crontab, (f) a planted secret VALUE never appears in any output
-# while its NAME appears only in the delta's keysBeyondGeneratedBlock, (g)
-# assertScrubbed's failure message names a label + JSON path, never the
-# regex/matched text, (h) observability flow objects are reduced to names
-# (an extra field never leaks), (i) a degraded devOverlay probe exits 2
-# naming the field, (j) a failed scheduler query with no bridge-persistence
-# proof exits 2 naming alwaysOn, (k) a corrupt settings-template.json sets
-# templateReadFailed instead of reading as clean-empty, (l) a non-git repo
-# root still captures (the primaryCheckoutRoot fallback), FIX_REPO itself is
-# a real git checkout so the git-common-dir branch runs too, (m) crontab
-# error classification, (n) POSIX prefix-group cadence matching, (o) a
-# failed askable-lane read, (p) a malformed handover registry, (q) non-string
-# observability entries are dropped not leaked, plus: (t)
-# matchCadenceGroups skips commented-out crontab lines, (u) a malformed
-# observability.json is a read failure not present-and-empty, (v)
-# bridge.envPath names CLAUDE_CONFIG_DIR when it differs from ~/.claude, (w)
-# assertScrubbed catches a backslash-doubled home path, (x) --check never
-# echoes the caller-supplied path unscrubbed, plus:
-# (y) --check drift output scrubs the COMMITTED
-# profile's raw old value, not just the fresh capture, (z) a --check target
-# whose path embeds the real home dir scrubs the readFileSync error message
-# too, (aa) assertScrubbed's key-leak diagnostic scrubs the leaking KEY
-# itself before reporting it, plus tier-aware plugin drift:
-# (qq) a disabled onDemandPlugins spec is not in any drift bucket, (rr) an
-# enabled onDemandPlugins spec is reported in delta.plugins.onDemandEnabled
-# and excluded from enabledBeyondTemplate, (ss) a malformed onDemandPlugins
-# (non-object) degrades safely — no throw, no false-clean exemption.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

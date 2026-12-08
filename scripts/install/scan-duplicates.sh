@@ -1,21 +1,5 @@
 #!/usr/bin/env bash
 # scan-duplicates.sh — READ-ONLY post-install scan for duplicated wiring.
-#
-# llms.txt tells an installing LLM to run this after an install and report the
-# output to the user verbatim. It never writes: no files, no settings, no
-# `claude plugin` calls. It reads ~/.claude/settings.json, the project's
-# .claude/settings.json and settings.local.json, ~/.claude/plugins/
-# installed_plugins.json and the hooks.json of each enabled plugin, and reports
-#   1. the same hook script wired more than once (settings vs settings, or
-#      settings vs an enabled plugin — himmel-guard's block-destructive-commands
-#      wired by the harness AND the plugin is the likely case);
-#   2. a plugin enabled at more than one scope, or under two marketplaces;
-#   3. leftovers a pre-1.1.3 install carries (the retired caveman plugin, an
-#      unsubstituted <himmel-path> placeholder).
-#
-# Usage: bash scripts/install/scan-duplicates.sh [<project-dir>]   (default: $PWD)
-# Exit:  0 = scan ran (clean or duplicates found), 2 = could not scan (no jq).
-#
 set -u
 
 command -v jq >/dev/null 2>&1 || { echo "scan-duplicates: jq is required" >&2; exit 2; }

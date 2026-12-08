@@ -1,60 +1,6 @@
 #!/usr/bin/env bash
 # update-marketplaces.sh — re-sync the installed Claude Code marketplaces that
 # NOTHING else updates.
-#
-# WHY: the 2026-08-26 full drift sweep (issue #518) found `mkt-manual` rows
-# sitting BEHIND with no repair path on either side of the fence:
-#
-#   * `scripts/check-plugin-drift.sh` DETECTS them — it discovers every entry in
-#     ~/.claude/plugins/known_marketplaces.json and reports `mkt:<name>` rows
-#     tiered `mkt-auto` (autoUpdate true — Claude Code refreshes them itself) or
-#     `mkt-manual` (autoUpdate falsy — nothing refreshes them, ever).
-#   * `.claude/commands/drift-fix.md` step 2 explicitly says to IGNORE `mkt:*`
-#     rows, because a marketplace re-sync is not a version bump and produces no
-#     repo diff, so the drift worker's PR flow has nothing to carry.
-#   * `scripts/himmel-update.sh`'s chain item 2 re-syncs exactly ONE marketplace,
-#     `himmel` — a `directory` source, where autoUpdate only re-reads the on-disk
-#     dir, which is why that step exists at all.
-#
-# So a `mkt-manual` marketplace was detected nightly and repaired never. This
-# script is the repair, and it is deliberately the ONLY place the recipe lives:
-# himmel-update.sh's advisory block calls it (machine-local catch-up) and the
-# /drift-fix runbook calls it (the sweep's own repair worker). One implementation,
-# two front doors — the same shape himmel-update.sh already has with himmelctl.
-#
-# SCOPE — `mkt-manual` ONLY, and never `himmel`:
-#   * autoUpdate:true rows are refreshed by Claude Code at session start.
-#     Re-updating them here would be N wasted network calls per run.
-#   * `himmel` is chain item 2 of himmel-update.sh, where a failure MUST abort
-#     the update (a stale himmel marketplace means stale hooks + commands). Here
-#     a failure must NOT abort anything. Keeping the two apart preserves that
-#     severity split rather than flattening it. `himmel` is autoUpdate:true so
-#     the tier filter already excludes it; the explicit skip below makes that
-#     independent of a future known_marketplaces.json edit.
-#
-# FAILURE ISOLATION is the whole point: one marketplace failing to update must
-# never stop the others. Every row is attempted; failures are collected and
-# reported together at the end.
-#
-# Usage:
-#   bash scripts/upstreams/update-marketplaces.sh [--check]
-#
-#   --check   list the rows that WOULD be updated; run no update, mutate nothing.
-#
-# Test seams (used by test-update-marketplaces.sh):
-#   DRIFT_KNOWN_MARKETPLACES   path to known_marketplaces.json (same env name
-#                              check-plugin-drift.sh uses — one seam, not two)
-#   HIMMEL_UPDATE_CLAUDE_BIN   claude binary override (same env name
-#                              himmel-update.sh uses)
-#
-# Exit codes:
-#   0  every selected row updated, or nothing selected (a no-op is a success)
-#   1  at least one row FAILED to update (the others were still attempted)
-#   2  cannot run: no claude CLI, no python3, or an unreadable/malformed
-#      known_marketplaces.json. Distinct from 1 on purpose — "could not look"
-#      is not "looked and something is broken".
-#
-# Bash 3.2 compatible (no mapfile, no associative arrays, no `wait -n`).
 
 set -uo pipefail
 

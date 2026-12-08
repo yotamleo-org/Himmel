@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
-# scripts/upstreams/test-protect-forks.sh — hermetic suite for protect-forks.sh
-# A stub `gh` under a temp dir answers from fixtures and logs
-# every call; the live API and the real HOME are never touched. The repo
-# fixtures for qmd and himmel-voice are the real `gh api repos/<nwo>` answers
-# of 2026-11-05 trimmed to the fields the script reads.
-#
-# bash 3.2-safe: no mapfile, no associative arrays.
+# scripts/upstreams/test-protect-forks.sh — hermetic suite for protect-forks.sh;
+# a stub `gh` answers from fixtures, the live API and the real HOME are never touched.
 set -uo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

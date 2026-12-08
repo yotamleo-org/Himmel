@@ -1,28 +1,6 @@
 // scripts/observability/session-run-hook.ts
 // Writer side: the thin hook entrypoint that turns a Claude Code
 // hook payload into one `session-runs.jsonl` row.
-//
-//   bun scripts/observability/session-run-hook.ts session-start   < SessionStart payload
-//   bun scripts/observability/session-run-hook.ts session-end     < SessionEnd payload
-//   bun scripts/observability/session-run-hook.ts subagent-start  < PreToolUse  (matcher "Agent")
-//   bun scripts/observability/session-run-hook.ts subagent-end    < PostToolUse (matcher "Agent")
-//   bun scripts/observability/session-run-hook.ts session-close --evidence <token>
-//     NOT a hook payload verb. Called directly from a close-protocol
-//     call site (e.g. scripts/handover/queue-lock.sh's release path) WHILE THE
-//     SESSION IS STILL ALIVE, so it takes no stdin — the session id comes from
-//     $CLAUDE_CODE_SESSION_ID and the evidence token from argv.
-//
-// FAIL-OPEN, ALWAYS. Every path exits 0 with empty stdout. This rides on
-// existing hook chokepoints (piggyback, don't poll) and must never block, slow
-// or fail the tool call it observes — a telemetry gap is always cheaper than a
-// bricked session. It emits no permissionDecision and no additionalContext.
-//
-// It is also a PURE WRITER: it appends one line and exits. It controls no
-// process and takes no decision. Its ONE read is the session transcript, at
-// SessionEnd only, to derive the v2 fields the hook payload does not carry
-// (model, effort, token usage, tool-call counts) — read-only, bounded, and
-// discarded. The reader half lives in flow-exporter.ts and stays equally
-// passive.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import {

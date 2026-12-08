@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # Suite for scripts/observability/tool-call-census.sh.
-#
-# Synthetic transcripts only — never a copy of a real one. Every fixture below
-# is hand-written to the shape the extractor documents, so the suite pins OUR
-# contract (row shape, counts, denial classes, dedup, --since/--project
-# filtering) and not Claude Code's transcript format.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

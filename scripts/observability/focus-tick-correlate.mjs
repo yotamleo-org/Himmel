@@ -1,24 +1,7 @@
 #!/usr/bin/env node
-// Sweeper plan Task 9c (acceptance 2 / D16). The owner of acceptance 2's
-// statistic -- nothing else in the plan computes it. Correlates
-// foreground-window-change timestamps (focus.jsonl, written by
-// the foreground-window logger) against the vault sweeper's tick_start times
-// (sync.log, written by the sweeper Task 5 built) and prints a single
-// PASS/FAIL verdict for whether the sweeper coincides with focus loss more
-// than chance predicts over the soak.
-//
-// Usage:
-//   node focus-tick-correlate.mjs <focus.jsonl> <sync.log> [--seed N]
-//
-// Method (frozen by the plan -- do not re-derive):
-//   - Coincidence = a focus-change `ts` within +/-3s of a `tick_start`.
-//   - Surrogates: 100 synthetic tick sets, each produced by shifting EVERY
-//     real tick time by ONE SHARED uniform random offset in [0, 600)s --
-//     this preserves the 10-minute structure. Ticks are never jittered
-//     independently; that would destroy the null model the surrogate test
-//     depends on.
-//   - PASS = real_count <= the 95th percentile of the 100 surrogate counts.
-//   - Prints exactly one line: {"real_count":N,"surrogate_p95":M,"verdict":"PASS|FAIL"}
+// Correlates foreground-window-change timestamps (focus.jsonl) against the vault
+// sweeper's tick_start times (sync.log) and prints one PASS/FAIL verdict
+// (sweeper plan Task 9c, acceptance 2 / D16).
 
 import fs from 'node:fs';
 

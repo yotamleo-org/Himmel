@@ -1,18 +1,4 @@
 // Grafana webhook contact point -> scripts/luna/cadence-alert.sh.
-//
-// WHY: the Linux Grafana tier must alert through the ONE existing sink
-// (cadence-alert.sh: chief-readable log + a deduped Telegram DM), not a second
-// Telegram path of its own. Grafana can only POST a webhook, so this small
-// receiver turns each alert of a webhook payload into one cadence-alert call:
-//   firing   -> cadence-alert.sh fail grafana-<alertname> <alertname> <summary url>
-//   resolved -> cadence-alert.sh clear grafana-<alertname>
-// The worker is per alertname so a resolve re-arms only that alert's dedupe.
-//
-// It is a listening service, so: loopback only (the host is a constant, never
-// configurable), POST /alert needs a bearer token read from a 0600 file (never
-// logged), the body is size-capped and must be JSON, payload text only ever
-// reaches cadence-alert as sanitized, length-capped argv (never a shell), and
-// repeats are deduped and rate-limited.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { timingSafeEqual } from "node:crypto";

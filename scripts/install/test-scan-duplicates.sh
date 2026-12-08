@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # test-scan-duplicates.sh — rows for scripts/install/scan-duplicates.sh, the
 # read-only post-install duplicate scan llms.txt tells an installing LLM to run.
-#
-# Every row builds a fixture HOME + project under a scratch dir and runs the
-# scan against it. The himmel-guard row copies its two halves from the real
-# repo: the plugin's shipped hooks.json and the harness's own block-destructive-
-# commands hook stanza, so the fixture is the real shape, not a hand-written one.
 # shellcheck disable=SC2016
 set -uo pipefail
 

@@ -1,37 +1,7 @@
 #!/usr/bin/env node
 // scripts/install/capture-operator-profile.mjs
-//
-// Captures THIS machine's live state into the v2 install-profile shape
-// (schemaVersion 2 — see docs/setup/profiles/README.md) plus a "delta"
-// object naming everything the wizard cannot yet ask about. Read-only:
-// no arm/disarm, no writes to ~/.claude, no scheduled-task mutation.
-//
-// SECRETS: captures key NAMES and boolean presence only, never values. A
-// scrub pass replaces the real home directory / username with placeholder
-// tokens before any emission, then a self-test asserts none of that leaked
-// through (fails loudly if it did — gitleaks discipline).
-//
-// Determinism: two consecutive runs on an unchanged machine emit
-// byte-identical profile + delta — every object's keys are sorted, every
-// array of ids is sorted, and nothing carries a timestamp.
-//
-// Modes:
-//   --json                    print {profile, delta} JSON to stdout
-//   --profile-out <path>      write ONLY the scrubbed v2 profile object
-//                             (pretty JSON + trailing newline)
-//   --delta-out <path>        write ONLY the delta object (same format)
-//   --check <profile-path>    fresh capture vs. a committed profile file;
-//                             prints a field-level diff on drift
-//   (no args)                 human-readable summary
-//
-// Exit codes:
-//   0 — success (every mode), or --check found no drift
-//   1 — --check found drift (diff printed to stdout)
-//   2 — usage/runtime error
-//
-// Test overrides (see test-capture-operator-profile.sh):
-//   HOME / USERPROFILE, CLAUDE_CONFIG_DIR, HIMMEL_OBSERVABILITY_CONFIG,
-//   LANES_REGISTRY, PATH (stub crontab), WHISPER_DIR / WHISPER_MODEL.
+// Captures THIS machine's live state into the v2 install-profile shape plus a "delta"
+// object. Read-only; captures key names and presence only, never secret values.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';

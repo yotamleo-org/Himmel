@@ -1,19 +1,7 @@
 #!/usr/bin/env node
-// flag-registry-lint.mjs (spec §5.1): every `*_OK` / `*_BYPASS`
-// environment flag a hook reads must have an entry in the display registry
-// scripts/himmelctl/lib/bypass-flags.json, and every entry must name a hook
-// file that exists. The config UI shows bypass flags display-only, so an
-// unregistered flag is a flag the UI silently cannot show.
-//
-// Scans every non-test file under scripts/hooks/ plus every scripts/lib/*.sh
-// those hooks source (one level). Test files (test-*, *.test.*, fixtures/) and
-// *.md are not hooks and are skipped; a flag that only a test mentions is not
-// a bypass.
-//
-// usage: flag-registry-lint.mjs [--root <repo>]   lint, exit 1 on a finding
-//        flag-registry-lint.mjs --seed [--root <repo>]
-//                                                  print a registry skeleton
-//                                                  (name + hooks[]) from the scan
+// flag-registry-lint.mjs (spec §5.1): every `*_OK` / `*_BYPASS` environment flag a hook
+// reads must have an entry in scripts/himmelctl/lib/bypass-flags.json, and every entry
+// must name a hook file that exists.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -2,16 +2,6 @@
 # scripts/upstreams/test-upstream-watch.sh — hermetic suite for the daily
 # upstream-watch delta scan (including report bucketing and the null-row
 # guard).
-#
-# Never touches the real gh/state/handover/registry: gh is replaced by a fake
-# driven by a $STATE/world.json fixture (UPSTREAM_WATCH_GH), state lands in a
-# scratch dir (UPSTREAM_WATCH_STATE_DIR), the report lands in a scratch
-# HANDOVER_DIR, the report BUCKET resolves via a scratch registry.json
-# (HANDOVER_REGISTRY), and UPSTREAM_WATCH_HIMMEL_ROOT points at an empty dir
-# so send_telegram's .env lookup can never reach the real one (it also doubles
-# as the checkout path matched against the registry).
-#
-# bash 3.2-safe: no mapfile, no associative arrays.
 set -uo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

@@ -1,47 +1,6 @@
 #!/usr/bin/env bash
 # scripts/observability/ledger-prune.sh — sanctioned prune helper for
 # ~/.himmel/flow-runs.jsonl.
-#
-# WHY: the operator's own park-protocol prune (backup + filter unpaired start
-# rows older than a cutoff) is the precedented recovery for ghost start rows
-# that pile up in the ledger (killed workers, hermes-invoke stalls, ...). An
-# inline write to ~/.himmel/flow-runs.jsonl is classifier-blocked in auto mode
-# — it reads as an arbitrary write to a state file — and a bare
-# `curl 127.0.0.1:9877/metrics` read was ALSO blocked. This script is the
-# sanctioned single-purpose write path, same role scripts/cr/write-verdicts.sh
-# plays for its own state.
-#
-# Drops ONLY unpaired start rows (ev="start" with no matching ev="end"
-# run_id) older than --cutoff-hours (default 30h). Every end row, every
-# paired start row, and every row this script cannot parse or judge the age
-# of is kept untouched.
-#
-# Why 30h, not FLOW_STALLED_ALERT_TTL_SECONDS's 24h directly: the exporter counts a row as ALERTING only until
-# `age > deadlineSeconds(flow) + FLOW_STALLED_ALERT_TTL_SECONDS` — for the
-# DEFAULT 6h stall deadline that's 6h + 24h = 30h from fired_at, not 24h. A
-# flat 24h-from-fired_at cutoff would prune (and so silently resolve) a row
-# still inside the exporter's own alerting window for every flow at or below
-# the default deadline. This script has no observability.json parser, so it
-# cannot compute a per-flow deadline the way flow-exporter.ts does — for any
-# flow with a LONGER declared stall_deadline_seconds, pass a correspondingly
-# larger --cutoff-hours (that flow's deadline + 24h) or the same premature-
-# prune risk applies to it too.
-#
-# Usage:
-#   bash scripts/observability/ledger-prune.sh [--dry-run] [--cutoff-hours N] [--ledger PATH]
-#
-# --dry-run       report what WOULD be dropped; writes nothing.
-# --cutoff-hours  default 30 (see WHY above).
-# --ledger        override the ledger path. Default: $HIMMEL_FLOW_RUNS_LEDGER,
-#                 else the flow-runs row's default_path in ledgers.json
-#                 (HIMMEL_LEDGERS_JSON points at an alternate registry).
-#
-# A live write backs the ledger up first, to <ledger>.bak-<UTC timestamp>,
-# then replaces it via tmp-file + rename (atomic — a concurrent reader, e.g.
-# the exporter's own scrape, never sees a half-written file).
-#
-# Exit codes: 0 success (including "ledger missing, nothing to prune");
-# 2 usage error; 3 python3 not found on PATH.
 set -uo pipefail
 
 ledger=""

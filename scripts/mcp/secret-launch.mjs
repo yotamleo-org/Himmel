@@ -1,14 +1,5 @@
 #!/usr/bin/env node
 // secret-launch.mjs — MCP launcher shim.
-//
-// build-mcp-profiles.mjs keeps secret env values (API keys, tokens) OUT of the
-// repo-tree profile JSON: it writes each one to a 0600 file under
-//   ~/.config/himmel/mcp-secrets/<server>/<VAR>
-// and points the profile at this shim, which reads those files and starts the
-// real MCP server with the secrets in its environment only.
-//
-// Usage: node secret-launch.mjs <server> <command> [args...]
-// Cross-platform: pure node, no shell.
 
 import fs from "node:fs";
 import os from "node:os";

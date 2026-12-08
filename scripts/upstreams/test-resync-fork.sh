@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
 # scripts/upstreams/test-resync-fork.sh — hermetic suite for the fork-resync
 # auditor.
-#
-# Fully offline: every case builds TWO real local git repos under a temp dir
-# (a fake "upstream" and a clone of it standing in for the himmel "fork"),
-# points a synthetic scripts/upstreams.json at them via local filesystem
-# paths (git treats a local path as an ordinary remote — clone/fetch/push all
-# work with zero network), and lets the script exercise genuine git rebase
-# behaviour against them. No gh, no real qmd/tobi repos, no writes to any
-# remote the operator owns.
-#
-# bash 3.2-safe (macOS ships 3.2): no mapfile, no associative arrays.
 set -uo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

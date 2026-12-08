@@ -1,17 +1,6 @@
 #!/usr/bin/env node
-// bundle-registry-lint.mjs: every config-feed row id must match
-// exactly one entry of the bundle table scripts/himmelctl/lib/feed-bundles.json,
-// and every entry must match at least one id. The config UI groups rows by that
-// table, so an unmapped id would silently land in Unsorted.
-//
-// Row ids are enumerated from the registries the feed reads, from --root:
-// manifest.json items, `emit <SEV> <Cnn-id>` literals of himmel-doctor.sh,
-// lanes.json, bypass-flags.json, secrets-manifest.json, settings-template.json
-// onDemandPlugins. The code constants (CADENCES, INITIATIVE_WORKERS, DOCTOR_OWNER)
-// come from this tree's config-feed.js, so a fixture root needs only JSON and a
-// stub doctor.
-//
-// usage: bundle-registry-lint.mjs [--root <repo>]   lint, exit 1 on a finding
+// bundle-registry-lint.mjs: every config-feed row id must match exactly one entry of
+// scripts/himmelctl/lib/feed-bundles.json, and every entry must match at least one id.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';

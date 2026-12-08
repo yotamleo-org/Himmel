@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # Lint for scripts/observability/ledgers.json — the ledger registry.
-#
-# Keeps the registry current, structurally rather than by prose:
-#   1. ledgers.json parses and every row carries every required field.
-#   2. Row ids and default paths are unique.
-#   3. Each row's writer and every reader exist in the repo and actually
-#      reference the ledger (its default basename or its override env var) —
-#      a stale row (renamed writer, dropped reader) fails here.
-#   4. Completeness: every ~/.himmel ledger path a tracked non-test script
-#      spells out is registered — a NEW ledger cannot land without a row.
-#   5. Envelope: a row that is not grandfathered must list the minimum
-#      envelope v, ts, host, source, kind.
-# Read-only: touches no live ledger.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$DIR/../.." && pwd)"

@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Suite for scripts/observability/install-stack.sh: the
-# Linux/macOS flow-exporter user service. Every external tool the installer
-# drives — uname, systemctl, launchctl, curl, bun, crontab, sleep — is a
-# PATH stub, and HOME points at a
-# throwaway tree, so no case touches a real service manager or real unit dir.
+# Suite for scripts/observability/install-stack.sh: the Linux/macOS flow-exporter
+# user service, driven through PATH stubs and a throwaway HOME.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

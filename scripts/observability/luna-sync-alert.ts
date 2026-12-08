@@ -1,23 +1,6 @@
 // scripts/observability/luna-sync-alert.ts
-// A SEPARATE scheduled checker (NOT part of flow-exporter.ts,
-// which must stay a pure Prometheus reader). Root cause: the luna vault's
-// auto-sync PUSH was silently blocked by a gitleaks false positive, so
-// auto-committed commits piled up unpushed (9 deep) with zero visible signal.
-// flow-exporter.ts's `luna_git_unpushed_commits`/`luna_git_uncommitted_files`
-// gauges are the passive DETECTION signal; this script is the ACTIVE
-// notification on top of it — invoked on a schedule (see scripts/observability/README.md, Alerting),
-// never a hook, never in the exporter's request path.
-//
-// Reuses the exact same git-reading function the exporter uses
-// (runGitDivergence, imported from ./flow-exporter) so the two never drift on
-// what "unpushed"/"uncommitted" mean. NEVER runs `git fetch` — same passivity
-// invariant as the exporter.
-//
-// Debounce: a tiny state file (~/.himmel/luna-sync-alert-state.json) tracks
-// the last-alerted timestamp. Alerts on the RISING EDGE (clean -> >0,
-// immediate) and re-alerts if the condition persists past a cooldown
-// (default 6h) rather than every ~5-10min poll. The state resets the moment
-// the tree reads clean again, so the next divergence is a fresh rising edge.
+// Scheduled checker that alerts when the luna vault's auto-sync push is stuck
+// (unpushed or uncommitted work piling up); separate from flow-exporter.ts.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";

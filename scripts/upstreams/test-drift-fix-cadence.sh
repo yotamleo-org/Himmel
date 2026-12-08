@@ -2,14 +2,6 @@
 # scripts/upstreams/test-drift-fix-cadence.sh — hermetic suite for the nightly
 # upstream-drift repair cadence: two workers, HIMMEL-DriftFix
 # (/drift-fix) and HIMMEL-ForkResync (/fork-resync).
-#
-# Never touches the real scheduler: crontab is replaced by a fake via
-# DRIFTFIX_CRONTAB, the runner dir by DRIFTFIX_BAT_DIR, and
-# the himmel root by DRIFTFIX_HIMMEL_ROOT pointing at a stub tree. The stub tree
-# deliberately omits scripts/lib/ensure-workspace-trust.sh so the arm path's
-# workspace pre-seed short-circuits instead of writing to the real ~/.claude.json.
-#
-# bash 3.2-safe (macOS ships 3.2): no mapfile, no associative arrays.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

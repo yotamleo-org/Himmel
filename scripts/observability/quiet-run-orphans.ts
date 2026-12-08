@@ -1,15 +1,5 @@
-// Linux /proc scan for the two quiet-run orphan shapes that
-// HimmelOrphanProcesses never saw on
-// 2026-08-29. Pure reader: no process control, same passivity contract as the
-// rest of the exporter.
-//
-//   suite - a `quiet-run.sh <label> -- <cmd>` wrapper, or a process writing a
-//           quiet-run log, that has been REPARENTED (its owning session is
-//           gone). A wrapper that dies leaves the command reparented; a
-//           wrapper whose session dies is itself reparented.
-//   tail  - a `tail -f` on a quiet-run log that no process holds open for
-//           writing any more (caller-side follower: quiet-run.sh starts none).
-//
+// Linux /proc scan for the two quiet-run orphan shapes (reparented suite wrappers and
+// orphaned `tail -f` followers). Pure reader: no process control.
 import { readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 

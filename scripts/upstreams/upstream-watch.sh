@@ -1,57 +1,6 @@
 #!/usr/bin/env bash
 # upstream-watch.sh — daily, delta-gated, zero-token-on-no-delta scan of
 # himmel's open upstream PRs/issues.
-#
-# WHY: a resident interactive claude session used to poll these every 20
-# minutes, burning tokens on a mostly-unchanged inventory. Operator ruling
-# 2026-09-01: "we should monitor it daily not as a puller and with tokens" —
-# this replaces that poller with bash + gh + jq + node. It NEVER calls claude.
-#
-# Builds the inventory of open PRs/issues authored by the operator across
-# every tracked repo (excluding the operator's OWN repos), enriches each item
-# (comments, reviews, CI conclusion at the item's CURRENT head SHA, mergeable
-# state), diffs it against the previous run's snapshot, and — only when
-# something actually changed — writes a dated report under the handover root
-# (bucketed <user>/<repo>/specs/reports, resolved via the handover registry —
-# see docs/internals/upstream-watch.md) and sends one Telegram line. A no-delta
-# run touches nothing but the state file and costs zero tokens (it is pure
-# shell; nothing here invokes claude).
-#
-# Usage: bash scripts/upstreams/upstream-watch.sh   (no args)
-#
-# Exit codes:
-#   0   ran clean, no delta
-#   10  ran clean, delta found (report written + telegram sent, best-effort)
-#   2   instrument failure: gh auth/rate-limit/parse failure on any gh call,
-#       the "0 items now vs >0 last-seen" positive-control refusal (do NOT
-#       read that as "everything closed" — presume the instrument broke), a
-#       required render field (title/url) resolving null/empty, or a broken
-#       handover_root / report-bucket-resolution / report-write on a run
-#       that DOES have a delta to report (state is left UNTOUCHED in every
-#       one of those last cases — the inventory itself was fine, only the
-#       reporting step failed, and leaving state alone means the same delta
-#       is retried next run instead of being permanently marked "seen" with
-#       no report ever written for it)
-#
-# Test seams (used by test-upstream-watch.sh):
-#   UPSTREAM_WATCH_GH           gh binary override (default: gh)
-#   UPSTREAM_WATCH_ME           skip `gh api user`; use this login directly
-#   UPSTREAM_WATCH_SLEEP        sleep command for rate-limit retries
-#   UPSTREAM_WATCH_STATE_DIR    overrides the whole .himmel/upstream-watch dir
-#   UPSTREAM_WATCH_HIMMEL_ROOT  overrides the resolved primary checkout, used
-#                                as the path matched against the handover
-#                                registry to resolve the report bucket
-#                                (mirrors drift-fix-cadence.sh's
-#                                resolve_himmel_root; not part of the original
-#                                spec but required for a test run to never
-#                                reach a real .env or registry)
-#   HANDOVER_DIR                 (existing convention) where the delta report
-#                                is written; see scripts/lib/handover-path.sh
-#   HANDOVER_REGISTRY            (existing convention, see
-#                                scripts/handover/resolve-active-item.sh)
-#                                registry.json used to resolve the report's
-#                                <user>/<repo-bucket> segment; default
-#                                ~/.claude/handover/registry.json
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

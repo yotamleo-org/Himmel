@@ -1,27 +1,5 @@
 #!/usr/bin/env bash
 # test-promtool-validation.sh — REAL-BINARY positive control for promtool validation.
-#
-# WHY: a stub promtool that always exits 0 or 1 on command proves no more
-# than plumbing. It never proves promtool actually REJECTS a broken
-# rules/config file — a validation step that cannot be shown
-# to reject anything is exactly the vacuous-verdict class this suite exists
-# to close. This suite runs the REAL promtool binary against a known-good
-# copy of each repo file (negative control: must pass) and a deliberately
-# broken one (positive control: must fail) for both `check rules` and
-# `check config`, plus the `test rules` unit-test fixture:
-# whether ANY automated path runs at all — before this suite, none did, so
-# alerts.rules.test.yml was decorative.
-#
-# CAPABILITY-CONDITIONAL, loud-skip: this needs the real promtool from the
-# stack's own install dir (or PATH), which is not guaranteed to exist on
-# every machine that checks out this repo (a station that never ran
-# the stack installer has no Prometheus release unpacked at all).
-# scripts/ci/run-shell-tests.sh's SUITE_REQUIRE_TOOL table can't express this
-# gate — it keys capability checks on PATH presence, and promtool is
-# deliberately NOT on PATH — so
-# this suite carries its own runtime guard instead of relying on that table.
-# Never touches this machine's real %LOCALAPPDATA% state: it only READS repo
-# files and WRITES broken copies into its own mktemp -d tmp dir.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

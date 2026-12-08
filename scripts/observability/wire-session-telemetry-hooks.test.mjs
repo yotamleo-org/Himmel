@@ -1,11 +1,5 @@
-// The suite is the spec for the session-telemetry wiring
-// script. Mirrors scripts/trust/tests/wire-trust-hooks.test.mjs's approach:
-// the properties that matter, in order:
-//   1. it is REVERSIBLE byte-for-byte;
-//   2. it is IDEMPOTENT in both directions;
-//   3. it never touches permissions, and never disturbs anybody else's
-//      hooks — including a hook sharing its OWN matcher group (the
-//      PostToolUse "Agent" coexistence case this ticket exists for).
+// Spec suite for wire-session-telemetry-hooks.mjs: wiring is reversible byte-for-byte,
+// idempotent both ways, and never disturbs permissions or other hooks.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

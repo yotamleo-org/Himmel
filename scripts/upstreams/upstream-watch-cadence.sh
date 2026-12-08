@@ -1,60 +1,6 @@
 #!/usr/bin/env bash
 # upstream-watch-cadence.sh — arm/status/disarm the daily upstream-watch scan
 # cadence.
-#
-# WHY: a resident interactive claude session used to poll himmel's open
-# upstream PRs/issues every 20 minutes, burning tokens. Operator ruling
-# 2026-09-01: "we should monitor it daily not as a puller and with tokens" —
-# this arms ONE daily local cron task on Linux/macOS
-# (structural sibling of drift-fix-cadence.sh / qmd-cadence.sh)
-# that runs `bash scripts/upstreams/upstream-watch.sh` directly. There is NO
-# claude session here at all — never `--model`, never a payload prompt — so
-# the headless-claude billing rule does not apply even indirectly, the
-# same reasoning qmd-cadence.sh's header gives for its own deterministic
-# runner. ONE worker, unlike drift-fix-cadence's two: upstream-watch.sh has no
-# "conflicted, a human must decide" branch that would need isolating from a
-# sibling repair — it either finds a delta or it doesn't, so nothing here can
-# get stuck the way a fork rebase can.
-#
-# This cadence self-registers with the observability registry
-# (scripts/lib/observability-registry.sh) on arm/disarm, unlike
-# drift-fix-cadence.sh, which does not register anywhere and is invisible to
-# himmel-doctor's C24 check. That gap is not repeated here — see the
-# observability_register_cadence / observability_unregister_cadence call
-# sites below.
-#
-# Default fire time 06:00 local — after drift-fix-cadence's 05:00/05:30 workers
-# (no overlap on the same machine) and still well before the workday.
-#
-# Usage:
-#   bash scripts/upstreams/upstream-watch-cadence.sh arm [--time HH:MM] [--force] [--dry-run]
-#   bash scripts/upstreams/upstream-watch-cadence.sh status
-#   bash scripts/upstreams/upstream-watch-cadence.sh disarm [--dry-run]
-#
-# Test seams (used by test-upstream-watch-cadence.sh):
-#   UPSTREAMWATCH_CRONTAB        command invoked instead of `crontab` (POSIX)
-#   UPSTREAMWATCH_BAT_DIR        where the persistent runner (.sh) + log live
-#   UPSTREAMWATCH_HIMMEL_ROOT    overrides the resolved primary checkout outright
-#   UPSTREAMWATCH_PLATFORM       override OS detection (`posix` is supported)
-#   HIMMEL_OBSERVABILITY_CONFIG  (existing seam, scripts/lib/observability-registry.sh)
-#                                 overrides the observability-registry path arm/disarm
-#                                 register with — MUST be set in tests, real or hand
-#                                 smoke-tests alike: this arm/disarm's registration
-#                                 write is otherwise unscoped and lands in the real
-#                                 ~/.himmel/observability.json regardless of every
-#                                 other UPSTREAMWATCH_* seam above (a hand
-#                                 smoke-test without this set
-#                                 registered HIMMEL-UpstreamWatch as an expected task
-#                                 and paged on the resulting scheduled-task-missing
-#                                 alert once disarm wasn't called to match)
-#
-# Exit codes (mirrors drift-fix-cadence.sh's contract exactly):
-#   0  done (armed / status printed / disarmed / dry-run complete)
-#   1  usage or input error (bad subcommand, flag, --time)
-#   2  env unusable (no scheduler, unknown platform, missing payload script)
-#   3  dedup block — already armed; --force replaces
-#   4  scheduler invocation failed (create/delete/query), or the post-arm
-#      verify failed
 set -euo pipefail
 
 TASK_NAME="HIMMEL-UpstreamWatch"

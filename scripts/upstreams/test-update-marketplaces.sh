@@ -1,24 +1,5 @@
 #!/usr/bin/env bash
 # test-update-marketplaces.sh — hermetic tests for update-marketplaces.sh
-#
-# Fully offline: known_marketplaces.json is a fixture supplied via
-# DRIFT_KNOWN_MARKETPLACES, and the claude CLI is a local stub supplied via
-# HIMMEL_UPDATE_CLAUDE_BIN. The real CLI is never invoked and no marketplace on
-# this machine is ever touched.
-#
-# Covers:
-#   1. tier filter — only autoUpdate-falsy rows are selected; autoUpdate:true
-#      rows and `himmel` are never touched.
-#   2. `himmel` is excluded even when its autoUpdate is FALSE (the belt-and-
-#      braces second reason in the script header — chain item 2 owns it).
-#   3. FAILURE ISOLATION — a row that fails does not stop the rows after it;
-#      every row is still attempted and rc is 1 with the failure named.
-#   4. --check mutates nothing (the stub is never invoked) and exits 0.
-#   5. no manual-tier rows at all -> rc 0 (a no-op is a success).
-#   6. malformed / missing known_marketplaces.json -> rc 2, never a clean 0.
-#   7. claude CLI absent -> rc 2 (cannot look), not rc 1 (looked and broke).
-#
-# Bash 3.2 compatible.
 
 set -uo pipefail
 

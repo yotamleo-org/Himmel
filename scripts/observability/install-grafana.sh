@@ -1,32 +1,6 @@
 #!/usr/bin/env bash
 # install-grafana.sh — run Prometheus + Grafana as systemd USER units on Linux,
 # provisioned with the himmel-health dashboard.
-#
-# WHY: the dashboard engine is Grafana + Prometheus (operator ruling 2026-10-05).
-# install-stack.sh runs only the flow exporter; this is the opt-in tier above it
-# (see the observability spec). Nothing here needs root and nothing is a distro package:
-# both servers are the UPSTREAM release tarballs, pinned by version and sha256,
-# unpacked under one machine-local directory.
-#
-#   install-grafana.sh [install|status|uninstall]     (default: install)
-#
-# Layout (everything under $DATA, so uninstall is one directory):
-#   $DATA/prometheus-<ver>/   $DATA/grafana-<ver>/    the pinned upstream trees
-#   $DATA/prometheus.yml      the repo copy
-#   $DATA/alerts.rules.yml    the repo copy
-#   $DATA/grafana.ini         telemetry/analytics/update checks OFF, loopback only
-#   $DATA/grafana-provisioning/  the repo provisioning, with the contact point
-#                             rendered to the cadence-alert webhook
-#   $DATA/dashboards/         dashboards/ copied from the repo
-# Units (~/.config/systemd/user): himmel-observability-prometheus,
-# himmel-observability-grafana, himmel-observability-grafana-alert-hook.
-#
-# Alerts: Grafana's one contact point is a webhook to grafana-cadence-hook.ts,
-# which calls scripts/luna/cadence-alert.sh — one dedupe path, one log. The
-# Telegram contact point (GRAFANA_TELEGRAM_*) is not used here.
-#
-# macOS is not supported yet (launchd packaging).
-#
 set -uo pipefail
 
 PROM_VER="3.16.0"

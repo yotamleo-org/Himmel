@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Suite for scripts/observability/install-grafana.sh: the Linux
-# Prometheus + Grafana user-unit installer. Every external tool it drives —
-# uname, systemctl, curl, sha256sum, bun, sleep — is a PATH stub, tar is real
-# (a fixture tarball), and HOME/XDG point at a throwaway tree, so no case
-# touches a real service manager, a real unit dir or the network.
+# Suite for scripts/observability/install-grafana.sh: the Linux Prometheus + Grafana
+# user-unit installer, driven through PATH stubs and a throwaway HOME.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

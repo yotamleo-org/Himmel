@@ -1,24 +1,5 @@
 #!/usr/bin/env node
 // build-mcp-profiles.mjs — MCP fleet tiered management.
-//
-// Emits per-lane MINIMAL `--strict-mcp-config` profiles so a session/subagent
-// launches with only the servers it needs instead of the full per-session fleet
-// (~6 node procs × N sessions). The verified lever: `--strict-mcp-config
-// --mcp-config <file>` loads ONLY the servers named in <file>, ignoring
-// ~/.claude.json and every enabled plugin's MCP server.
-//
-// Committed = this generator + profiles.json manifest + README (all path- and
-// secret-free). Generated = .claude/mcp-profiles/local.<name>.json, which carry
-// the machine's real absolute paths + env (incl. secrets) and are gitignored.
-// This is why the profiles are generated, not committed: it keeps the operator's
-// OBSIDIAN_API_KEY and C:\Users\... paths out of git while staying runnable.
-//
-// Server specs resolve from ~/.claude.json, then the on-demand registry
-// (~/.config/himmel/mcp-on-demand.json, same {"mcpServers":{...}} shape), then
-// PLUGIN_SERVERS below.
-//
-// Usage:  node scripts/mcp/build-mcp-profiles.mjs [--list]
-// Cross-platform: pure node, no shell.
 
 import fs from "node:fs";
 import os from "node:os";

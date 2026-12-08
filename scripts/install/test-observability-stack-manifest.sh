@@ -1,36 +1,6 @@
 #!/usr/bin/env bash
 # test-observability-stack-manifest.sh — regression guard for the observability-stack manifest item
 # (observability stack has zero install-manifest coverage).
-#
-# Mirrors test-himmel-ops-plugin-enablement.sh's structure exactly: a
-# handful of self-contained cases run against the REAL manifest.json/
-# manifest-lint.mjs/probes.js, no fixture harness invented.
-#
-# Cases:
-#   a. manifest.json still lints clean.
-#   b. manifest.json carries an "observability-stack" item wired to
-#      probe.type:observability-stack and install.type:observability
-#      (target:stack) — the item this ticket exists to add.
-#   c. a malformed observability-stack probe descriptor (an unknown extra
-#      field) is REJECTED by manifest-lint — the closed-shape check.
-#   e. when not opted in, the probe reads absent, honestly naming the
-#      observability.enabled opt-in key — never present, never a
-#      repairable-looking degraded.
-#   g. status-report.js's severity mapping: probe.actual:absent (not opted in)
-#      is downgraded to 'n/a' — the operator can never converge this without
-#      opting in, so it must not read as an alarm. Proves the false-red class
-#      the doc-guard-map/graphify-mcp precedent blocks already fixed doesn't
-#      reopen for this item.
-#   h. status-report.js's severity mapping: probe.actual:degraded stays
-#      'degraded' — proves the n/a downgrade is scoped to 'absent' only and
-#      can never swallow a real partial-install warning.
-#   j. install-engine.js's dispatch for install.type:observability:
-#      planInstall() with an injected ctx.platform (no global process.platform
-#      stubbing needed — install-engine.js reads ctx.platform directly)
-#      resolves to an `unrunnable` entry (never a cmd/args spawn shape at all)
-#      naming the opt-in key when not opted in, and to
-#      `bash install-stack.sh install` when opted in — asserted on the
-#      returned descriptor, not on side effects.
 # shellcheck disable=SC2016  # case k's stub scripts expand $* / $OBS_* when THEY run, not here
 set -euo pipefail
 

@@ -1,38 +1,5 @@
 #!/usr/bin/env node
 // scripts/install/deps-lint.mjs — validates scripts/install/deps.json.
-// Sibling to manifest-lint.mjs, same closed-shape discipline,
-// deliberately much smaller: deps.json is a flat toolchain declaration with
-// no dependency graph, no scopes/profiles, no probe-type vocabulary — see
-// deps.json's own header comment and scripts/himmelctl/lib/deps-engine.js
-// for why it's a separate, simpler artifact from manifest.json.
-//
-// Checks per dep:
-//   (a) exactly the six required keys (id, cmd, versionProbe, minVersion,
-//       bootstrap, install) plus the optional 'resolver' key.
-//   (b) versionProbe is an object with 'args' (non-empty string array).
-//   (c) minVersion is null or a dotted-version string (x.y or x.y.z).
-//   (d) bootstrap is a boolean.
-//   (e) install has EXACTLY the two keys linux/macos, each a recipe
-//       object whose shape matches its 'manager' (below).
-//   (f) ids are unique.
-//
-// Per-manager recipe shape:
-//   manager        | fields (all required unless noted)
-//   ---------------|--------------------------------------------------
-//   ensure-tools   | (none — dispatches via ensure_tools(dep.cmd))
-//   brew           | pkg: non-empty string
-//   pip            | pkg: non-empty string
-//   script         | script: non-empty string; args: string[] (optional, default [])
-//   hint           | detail: string
-//
-// Usage:
-//   node scripts/install/deps-lint.mjs [path-to-deps.json]
-// Defaults to deps.json next to this script; override via a CLI arg
-// (argv[2]) or the DEPS_PATH env var (CLI arg wins), same seam convention
-// as manifest-lint.mjs's MANIFEST_PATH.
-//
-// Exits 0 on a clean file; exits 1 and prints one message per violation
-// otherwise.
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

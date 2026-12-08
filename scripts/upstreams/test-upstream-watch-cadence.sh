@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
 # scripts/upstreams/test-upstream-watch-cadence.sh — hermetic suite for the
 # daily upstream-watch scheduler cadence.
-#
-# Never touches the real scheduler or observability registry: crontab is
-# replaced by a fake via UPSTREAMWATCH_CRONTAB, the runner dir by
-# UPSTREAMWATCH_BAT_DIR, the himmel root by UPSTREAMWATCH_HIMMEL_ROOT pointing
-# at a stub tree, and — critically — HIMMEL_OBSERVABILITY_CONFIG is pinned to
-# a per-test scratch file on EVERY invocation below. Omitting that seam is
-# exactly the leak seen live: a hand smoke-test that
-# forgot it registered a real task into ~/.himmel/observability.json and paged
-# on the resulting scheduled-task-missing alert.
-#
-# bash 3.2-safe: no mapfile, no associative arrays.
 set -uo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

@@ -1,9 +1,5 @@
-// Sweeper plan Task 9d (acceptance 2 / D16). node:test suite for
-// focus-tick-correlate.mjs -- the correlator is the only thing in the plan
-// that computes acceptance 2's PASS/FAIL statistic, so this suite proves it
-// actually discriminates: C1 plants a real correlation and requires the
-// correlator to genuinely FAIL on it (a correlator that always prints PASS
-// would falsely exonerate the sweeper, which is worse than no correlator).
+// node:test suite for focus-tick-correlate.mjs: proves the correlator discriminates
+// (a planted correlation must FAIL) so it cannot falsely exonerate the sweeper.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

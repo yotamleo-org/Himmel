@@ -1,69 +1,6 @@
 #!/usr/bin/env bash
 # scripts/upstreams/apply-drift-bump.sh — mechanically apply ONE upstream pin
 # bump.
-#
-# WHY: the nightly fork-drift workflow only DETECTS drift and files a tracking
-# issue; every resolution was a hand-driven ticket, and those stall (a pin
-# silently advanced past a still-open bump ticket in unrelated PRs). The bump
-# itself is two edits
-# that MUST move together: the in-repo pin literal (what a fresh machine
-# actually installs) and `synced_base` in scripts/upstreams.json (what the drift
-# guard compares against). Split them and the guard lies in one direction or the
-# other. This script is the structural fix: ONE call moves both, verifies the
-# result, and restores both files untouched if anything is off.
-#
-# It deliberately does NOT resolve "what is upstream's latest" — that is
-# scripts/check-plugin-drift.sh's job and it already owns the Releases-API /
-# highest-stable-tag logic plus the latest_source escape hatch. Duplicating it
-# here would mean a second version comparator to keep in sync (the first one is
-# still being chased). So the caller reads the
-# guard's BEHIND line and passes the target version in. That also keeps this
-# script hermetic: no network, no gh, unit-testable offline.
-#
-# AUTO-BUMPABLE means the registry entry declares `version_pin`:
-#     "version_pin": { "file": "<repo-relative path>",
-#                      "template": "<literal with a {version} placeholder>" }
-# The template must match EXACTLY ONCE in the file at the OLD version. An entry
-# without `version_pin` is NOT auto-bumpable and exits 3 (SKIP) without writing
-# anything — that is the correct answer for qmd, whose in-repo pin is a fork SHA
-# rather than a version: moving its synced_base alone would flip the guard to
-# CURRENT while the fork sits unrebased, laundering the signal.
-#
-# Usage:
-#   bash scripts/upstreams/apply-drift-bump.sh <name> <new-version> --published <ISO-8601> [--sha256 <hex>] [--dry-run]
-#
-# Release-age gate: the npm rows already refuse a release younger than 72 h
-# (minimumReleaseAge = 259200 s in bunfig.toml, min-release-age in .npmrc). A tag
-# bump gets the same buffer: the caller passes the publish time of <new-version>
-# (the Releases API `published_at`) and a tag younger than RELEASE_AGE_HOURS is
-# refused (rc=5), never bumped. This script is offline, so it cannot look the date
-# up; a bump without --published is refused too, else omitting the flag would
-# skip the gate. DRIFT_NOW is the clock seam, for tests only.
-#
-# Split pins: an entry may add `companion_pins`, a list of
-# {file, template} rows for literals that live elsewhere than `version_pin`
-# (cli-proxy-api: ASSET_SHA256= beside the VERSION= pin). Each template
-# holds ONE placeholder, {version} or {sha256}; a {sha256} row needs --sha256
-# <64-hex> (this script is offline and cannot derive a checksum). Every pin
-# moves or none does; a companion not sitting at the old version aborts rc=4.
-#
-# Env / test seams:
-#   DRIFT_REGISTRY    registry path (default: <repo>/scripts/upstreams.json).
-#                     Same variable name check-plugin-drift.sh uses.
-#   DRIFT_REPO_ROOT   root that `version_pin.file` resolves against
-#                     (default: the repo this script lives in).
-#   DRIFT_NOW         ISO-8601 clock for the release-age gate (test seam only;
-#                     default: the real UTC time).
-#
-# Exit codes:
-#   0  bumped (or, with --dry-run, would bump)
-#   1  nothing to do — synced_base already equals <new-version>
-#   2  usage / unknown entry / wrong kind+mode / malformed registry
-#   3  SKIP — entry is not auto-bumpable (no version_pin); handle it manually
-#   4  bump required but could NOT be applied safely (pin literal missing,
-#      ambiguous, or post-write verification failed) — both files left untouched
-#   5  release-age gate: --published missing, or <new-version> younger than 72 h
-#      — nothing written; retry once the tag has aged
 set -uo pipefail
 
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

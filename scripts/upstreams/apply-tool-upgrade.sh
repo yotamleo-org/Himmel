@@ -1,56 +1,6 @@
 #!/usr/bin/env bash
 # scripts/upstreams/apply-tool-upgrade.sh — upgrade ONE installed vendor CLI
 # that himmel tracks by probe.
-#
-# WHY a second script instead of extending apply-drift-bump.sh: the two repair
-# the same registry but they are not the same operation. A `mode: base` entry's
-# drift is a PIN in the repo — repairing it is a file edit that lands as a PR,
-# reviewable, revertable, identical on every machine. A `mode: probe` entry's
-# drift is a BINARY on THIS machine — there is nothing in the repo to change,
-# nothing to review, and the result is a mutation of the operator's toolchain
-# that no PR can undo. Sharing one entry point would blur exactly the line that
-# matters here.
-#
-# The check that makes this trustworthy is the RE-PROBE. A package manager that
-# exits 0 without actually moving the version is the normal failure mode (a
-# resolver that decided nothing was needed, a partial install, a shim pointing
-# at the old build), and it is indistinguishable from success by exit code
-# alone. So success is defined as "the probed version STRICTLY advanced", never
-# as "the command exited 0".
-#
-# POLICY GATE. A registry `upgrade` block carries `unattended: true|false`.
-# `--unattended` — which the nightly drift-fix cadence ALWAYS passes — refuses
-# any entry not marked `unattended: true`, so a gated entry stays a one-command
-# MANUAL upgrade rather than a nightly automatic one. Invoking this script
-# WITHOUT --unattended is the operator's approval for a gated entry.
-#
-# WHICH entries are gated lives in the registry, not here — read it, do not
-# trust this comment for that. (As of 2026-07-28 rtk is not gated: it was
-# approved unattended by the operator that day, overriding its Tier B default; its entry note carries the
-# reservation and the revert path.) This paragraph is deliberately short on
-# specifics because four earlier copies of it went stale within hours of the
-# registry changing — a comment must not restate a fact that lives in data.
-#
-# `upgrade.command` is an argv ARRAY and is executed as argv — never through a
-# shell. There is no string to quote, so there is no injection surface, and a
-# registry entry cannot smuggle a `;` into a command.
-#
-# Usage:
-#   bash scripts/upstreams/apply-tool-upgrade.sh <name> [target-version] [--dry-run] [--unattended]
-#
-# Env / test seams:
-#   DRIFT_REGISTRY    registry path (default: <repo>/scripts/upstreams.json).
-#   DRIFT_REPO_ROOT   cwd the upgrade command runs from (default: this repo).
-#
-# Exit codes:
-#   0  upgraded — the probed version strictly advanced
-#   1  nothing to do — already at or ahead of the requested version
-#   2  usage / unknown entry / wrong kind+mode / malformed registry / the tool
-#      is not installed (this UPGRADES, it does not install)
-#   3  SKIP — no `upgrade` declared, or `--unattended` was passed and the entry
-#      is not marked `unattended: true`
-#   4  the upgrade ran but the version did NOT advance (or the tool stopped
-#      reporting a version at all) — treat the toolchain as suspect
 set -uo pipefail
 
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

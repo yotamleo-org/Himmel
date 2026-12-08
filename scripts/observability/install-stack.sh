@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
 # install-stack.sh — run the flow exporter as a user service on
 # Linux (systemd --user) and macOS (launchd agent).
-#
-# WHY: the flow exporter (scripts/observability/flow-exporter.ts) only helps if
-# it is up when the operator looks; a hand-started `bun run` dies with the
-# terminal. A user-level service restarts it on failure and at login, with no
-# root and no repo-owned daemon state.
-#
-#   install-stack.sh [install|status|uninstall]     (default: install)
-#
-# Scope: the EXPORTER ONLY. Prometheus + Grafana are a separate opt-in tier
-# and are not installed here.
-#
-# The unit/plist points at the PRIMARY checkout (via git-common-dir, as
-# doctor-cadence.sh does), never a worktree: a worktree is prunable and would
-# leave the service pointing at a deleted path.
-#
-#   Linux : ~/.config/systemd/user/himmel-flow-exporter.service
-#   macOS : ~/Library/LaunchAgents/himmel-flow-exporter.plist
-#
 set -uo pipefail
 
 NAME="himmel-flow-exporter"
