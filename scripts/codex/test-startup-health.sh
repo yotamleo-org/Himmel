@@ -360,10 +360,13 @@ else
   echo "  skip: python3 absent (SQLite cases)"
 fi
 
-rc=0; out="$(CODEX_HOME="$TMP/none" bash "$DETECT" --thread-id= 2>&1)" || rc=$?
-check_rc 2 "$rc" "empty --thread-id= -> exit 2 (never the newest session)"
-rc=0; out="$(CODEX_HOME="$TMP/none" bash "$DETECT" --thread-id "" 2>&1)" || rc=$?
-check_rc 2 "$rc" "empty --thread-id '' -> exit 2 (never the newest session)"
+H="$(make_home emptytid "$NEW_TID" "$SMALL_WAW")"
+rc=0; out="$(CODEX_HOME="$H" bash "$DETECT" --thread-id= 2>&1)" || rc=$?
+check_rc 2 "$rc" "empty --thread-id= on a valid home -> exit 2 (never the newest session)"
+want_line 'must not be empty' "$out" "empty --thread-id= names the rejection"
+rc=0; out="$(CODEX_HOME="$H" bash "$DETECT" --thread-id "" 2>&1)" || rc=$?
+check_rc 2 "$rc" "empty --thread-id '' on a valid home -> exit 2 (never the newest session)"
+want_line 'must not be empty' "$out" "empty --thread-id '' names the rejection"
 
 echo ""
 if [ "$fails" -eq 0 ]; then echo "PASS"; else echo "FAIL ($fails)"; exit 1; fi
