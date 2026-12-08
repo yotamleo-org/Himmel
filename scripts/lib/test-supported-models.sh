@@ -209,9 +209,9 @@ expect_rc "canonical constructor id resolves cleanly" 0
 expect_eq "canonical constructor id not shadowed by Object.prototype" "constructor"
 
 echo "== Case B: unknown family =="
-run_sh check --model grok-4.7
+run_sh check --model mistral-9
 expect_rc "Case B unknown family exits 3" 3
-expect_contains "Case B names family grok" "(no supported model in family grok)"
+expect_contains "Case B names family mistral" "(no supported model in family mistral)"
 expect_contains "Case B lists current models" "Supported current models:"
 expect_contains "Case B points at list" "Add it to scripts/models/supported-models.json"
 expect_contains "Case B names SUPPORTED_MODEL_OK=1" "SUPPORTED_MODEL_OK=1"
