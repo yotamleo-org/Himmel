@@ -181,7 +181,7 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 . "$_ah_d/anchor-handoff.sh" || exit 2
 FAST_LOCAL_MAX_SECS=15
 FAST_LOCAL_PHASE=enforce
-FL_LOCK_WAIT=600
+FL_LOCK_WAIT=1800
 FL_SUITE_CAP=60
 FL_INFLIGHT=120
 FL_INNER_WAIT=120
@@ -2054,23 +2054,43 @@ fl_result_rc() {
     return 0
 }
 
-fl_jobs() {
+fl_cpus() {
     local n
-    case "${HIMMEL_WORKER:-0}:${HIMMEL_CONSOLE_LEG:-0}" in 1:*|*:1) echo 2; return ;; esac
     n=1
     if command -v nproc >/dev/null && n=$(nproc); then :
     elif command -v sysctl >/dev/null && n=$(sysctl -n hw.ncpu); then :
     elif command -v getconf >/dev/null && n=$(getconf _NPROCESSORS_ONLN); then :
     else n=1; fi
     case "$n" in ''|*[!0-9]*) n=1 ;; esac
-    n=$((n / 4))
+    printf '%s\n' "$n"
+}
+
+fl_fast_local_slots() {
+    local n
+    case "${HIMMEL_FAST_LOCAL_SLOTS:-}" in
+        ''|*[!0-9]*|0*) ;;
+        *) printf '%s\n' "$HIMMEL_FAST_LOCAL_SLOTS"; return ;;
+    esac
+    if [ "${HIMMEL_TEST_FIXTURE:-0}" = 1 ]; then echo 1; return; fi
+    n=$(( $(fl_cpus) / 8 ))
+    [ "$n" -ge 1 ] || n=1
+    [ "$n" -le 4 ] || n=4
+    printf '%s\n' "$n"
+}
+
+fl_jobs() {
+    local n slots
+    case "${HIMMEL_WORKER:-0}:${HIMMEL_CONSOLE_LEG:-0}" in 1:*|*:1) echo 2; return ;; esac
+    slots=$(fl_fast_local_slots)
+    n=$(( $(fl_cpus) / (4 * slots) ))
     [ "$n" -ge 1 ] || n=1
     [ "$n" -le 4 ] || n=4
     printf '%s\n' "$n"
 }
 
 fl_mutex_acquire() {
-    local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT="$FL_LOCK_WAIT"
+    local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT="$FL_LOCK_WAIT"
+    HIMMEL_SUITE_SLOTS=$(fl_fast_local_slots)
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT
     suite_sem_acquire_ranked fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha" "$fl_rank"
 }
@@ -2365,7 +2385,7 @@ fl_run_phase() {
     fi
     (cd "$cwd" && exec env -u SUITE_STOP_ON_FAIL -u SUITE_IMPACTED_FROM_BASE -u SUITE_TIER_MODE -u SUITE_LOCK_DIR \
         -u SUITE_CHANGED_SINCE -u HIMMEL_SUITE_SEMAPHORE_DIR -u RST_SENTINEL_DIR -u HIMMEL_SUITE_LEDGER \
-        SUITE_JOBS="$jobs" SUITE_TIMEOUT="$FL_SUITE_CAP" SUITE_RUN_BUDGET="$budget" SUITE_ROTATE=0 SUITE_LOCK_WAIT=60 \
+        SUITE_JOBS="$jobs" SUITE_TIMEOUT="$FL_SUITE_CAP" SUITE_RUN_BUDGET="$budget" SUITE_ROTATE=0 SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$p/scan-root.lock" \
         HOME_CANARY_TIMEOUT="$cap" HOME_CANARY_REQUIRE_WITNESS=1 HOME_CANARY_STATUS_FILE="$p/canary.status" \
         SUITE_MANIFEST="$p/manifest" FAIL_LOG_DIR="$p/fail-logs" TMPDIR="$fl_tmp" \
         bash "$top/scripts/ci/home-canary.sh" --runner "$runner" --only-list "$p/list" .) > "$p/canary.log" 2>&1 &

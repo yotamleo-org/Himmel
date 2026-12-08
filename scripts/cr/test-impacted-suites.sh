@@ -2147,7 +2147,7 @@ trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA"' EX
     git config user.name Fixture
 )
 mkdir -p "$FLR/scripts/ci" "$FLR/scripts/handover" "$FLR/scripts/lib" "$FLA/scripts/cr" "$FLA/scripts/ci" "$FLA/scripts/lib" "$FLH/state"
-sed 's/^FL_LOCK_WAIT=600$/FL_LOCK_WAIT=2/' "$IS" > "$FLA/scripts/cr/impacted-suites.sh"
+sed 's/^FL_LOCK_WAIT=1800$/FL_LOCK_WAIT=2/' "$IS" > "$FLA/scripts/cr/impacted-suites.sh"
 cp "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$FLA/scripts/cr/"
 cp "$REPO_ROOT/scripts/cr/ledger-append.sh" "$FLA/scripts/cr/"
 cp "$REPO_ROOT/scripts/lib/"{review-default-base,suite-semaphore,proc-tree}.sh "$FLA/scripts/lib/"
@@ -2234,9 +2234,21 @@ phase="${phase_dir##*/}"
 scenario="$FL_FIXTURE_SCENARIO"
 printf '%s\t%s\t%s\n' "$phase" "$SUITE_JOBS" "$HOME" >> "$FL_FIXTURE_RUNS"
 printf '%s %s\n' "$phase" "$(git rev-parse HEAD)" >> "$FL_FIXTURE_RUNS.heads"
-for var in SUITE_STOP_ON_FAIL SUITE_IMPACTED_FROM_BASE SUITE_TIER_MODE SUITE_LOCK_DIR SUITE_CHANGED_SINCE HIMMEL_SUITE_SEMAPHORE_DIR RST_SENTINEL_DIR HIMMEL_SUITE_LEDGER; do
+for var in SUITE_STOP_ON_FAIL SUITE_IMPACTED_FROM_BASE SUITE_TIER_MODE SUITE_CHANGED_SINCE HIMMEL_SUITE_SEMAPHORE_DIR RST_SENTINEL_DIR HIMMEL_SUITE_LEDGER; do
     [ -z "${!var+x}" ] || exit 2
 done
+[ "${SUITE_LOCK_DIR:-}" = "$phase_dir/scan-root.lock" ] || exit 2
+printf '%s\t%s\n' "$phase" "$SUITE_LOCK_DIR" >> "$FL_FIXTURE_RUNS.lockdirs"
+if [ -n "${FL_FIXTURE_PAR_DIR:-}" ] && [ "$phase" = P1 ]; then
+    : > "$FL_FIXTURE_PAR_DIR/in.$$"
+    for (( i=0; i<50; i++ )); do
+        [ "$(ls "$FL_FIXTURE_PAR_DIR" | grep -c '^in\.')" -ge 2 ] && break
+        sleep .1
+    done
+    printf '%s\n' "$(ls "$FL_FIXTURE_PAR_DIR" | grep -c '^in\.')" >> "$FL_FIXTURE_PAR_DIR/seen"
+    sleep .5
+    rm -f "$FL_FIXTURE_PAR_DIR/in.$$"
+fi
 if [ "$scenario" = interrupt-late ]; then
     trap 'trap "" TERM; sleep 60 & late=$!; printf "%s\n" "$late" > "$FL_FIXTURE_RUNS.late-child"; wait "$late"' TERM
 fi
@@ -2592,7 +2604,7 @@ if [ "$rc" -eq 2 ] && grepq "$out" 'FAST-LOCAL UNAVAILABLE (untrusted-base-ref' 
 
 echo "== fast-local check =="
 flr_phase() {
-    sed "s/^FAST_LOCAL_PHASE=.*/FAST_LOCAL_PHASE=$1/; s/^FL_LOCK_WAIT=600$/FL_LOCK_WAIT=2/" "$IS" > "$FLI"
+    sed "s/^FAST_LOCAL_PHASE=.*/FAST_LOCAL_PHASE=$1/; s/^FL_LOCK_WAIT=1800$/FL_LOCK_WAIT=2/" "$IS" > "$FLI"
 }
 flr_check() {
     local suite="$1" verdict="$2"; shift 2
@@ -2656,7 +2668,7 @@ for phase in shadow enforce; do
     done
 done
 if [ "$(sed -n 's/^FAST_LOCAL_PHASE=//p' "$IS")" = enforce ]; then pass 'FL8a committed phase is enforce'; else fail 'FL8a committed phase must be enforce'; fi
-sed "s/^FL_LOCK_WAIT=600$/FL_LOCK_WAIT=2/" "$IS" > "$FLI" || exit 1
+sed "s/^FL_LOCK_WAIT=1800$/FL_LOCK_WAIT=2/" "$IS" > "$FLI" || exit 1
 grep -q '^FAST_LOCAL_PHASE=enforce$' "$FLI" || fail 'FL8a fixture copy is not the committed enforce script'
 flr_case check-committed-phase
 flr_check a CI
@@ -2943,9 +2955,9 @@ flr_lw_log="$FLH/lock-wait.log"
 flr_case lock-wait-default
 : > "$flr_lw_log"
 flr_run FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 600 ]; then pass 'FL-LW1 default unset SUITE_LOCK_WAIT passes 600 to suite_sem_acquire'; else fail "FL-LW1 unset SUITE_LOCK_WAIT: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
-flr_header lock_wait 600 'FL-LW1 record lock_wait default 600'
-flr_header deadline 2880 'FL-LW1 record deadline default 2880'
+if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW1 default unset SUITE_LOCK_WAIT passes 1800 to suite_sem_acquire'; else fail "FL-LW1 unset SUITE_LOCK_WAIT: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+flr_header lock_wait 1800 'FL-LW1 record lock_wait default 1800'
+flr_header deadline 4080 'FL-LW1 record deadline default 4080'
 
 flr_case lock-wait-override
 : > "$flr_lw_log"
@@ -2973,12 +2985,12 @@ for fl_lw_spec in 'empty:' 'zero:0' 'zeros:000' 'neg:-5' 'alpha:abc' 'suffix:180
     flr_case "lock-wait-bad-$fl_lw_tag"
     : > "$flr_lw_log"
     flr_run SUITE_LOCK_WAIT="$fl_lw_val" FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-    if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 600 ]; then pass "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val) falls back to 600"; else fail "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val): rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
-    flr_header lock_wait 600 "FL-LW5 record lock_wait 600 for invalid $fl_lw_tag"
-    flr_header deadline 2880 "FL-LW5 record deadline 2880 for invalid $fl_lw_tag"
+    if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val) falls back to 1800"; else fail "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val): rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+    flr_header lock_wait 1800 "FL-LW5 record lock_wait 1800 for invalid $fl_lw_tag"
+    flr_header deadline 4080 "FL-LW5 record deadline 4080 for invalid $fl_lw_tag"
 done
 
-sed 's/^FL_LOCK_WAIT=600$/FL_LOCK_WAIT=1/' "$IS" > "$FLI" || exit 1
+sed 's/^FL_LOCK_WAIT=1800$/FL_LOCK_WAIT=1/' "$IS" > "$FLI" || exit 1
 flr_case lock-wait-live
 : > "$flr_lw_log"
 (flr_hold_mutex "$FLH/lw-live-ready" 3) &
@@ -3074,6 +3086,61 @@ else
 fi
 git -C "$FLR" worktree remove --force "$FLH/wt-l" 2>/dev/null
 git -C "$FLR" worktree remove --force "$FLH/wt-a" 2>/dev/null
+
+fls_heads=()
+for fls_i in 1 2 3; do
+    flr_case "fls-$fls_i"
+    fls_heads+=("$flr_head")
+    git -C "$FLR" worktree add -q --detach "$FLH/wt-s$fls_i" "$flr_head" || exit 1
+done
+FLS_PAR="$FLH/par"; mkdir -p "$FLS_PAR"
+flr_runs="$FLH/fls.runs"; : > "$flr_runs"
+for fls_i in 1 2 3; do
+    flq_bg "fls-$fls_i" "$FLH/wt-s$fls_i" "${fls_heads[fls_i-1]}" HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=60 FL_FIXTURE_PAR_DIR="$FLS_PAR"
+    eval "fls_pid$fls_i=$flq_pid"
+done
+fls_ok=1
+for fls_i in 1 2 3; do
+    fls_p="fls_pid$fls_i"
+    wait "${!fls_p}" || fls_ok=0
+done
+fls_max=$(sort -n "$FLS_PAR/seen" 2>/dev/null | tail -1)
+fls_two=$(grep -c '^2$' "$FLS_PAR/seen" 2>/dev/null)
+fls_expired=$(cat "$FLH"/fls-?.out 2>/dev/null | grep -c 'lock-wait-expired')
+fls_lockdirs=$(cut -f2 "$flr_runs.lockdirs" 2>/dev/null | sort -u | wc -l | tr -d ' ')
+fls_runs=$(wc -l < "$flr_runs.lockdirs" 2>/dev/null | tr -d ' ')
+if [ "$fls_ok" = 1 ] && [ "$fls_two" -ge 2 ] && [ "$fls_max" = 2 ] && [ "$(wc -l < "$FLS_PAR/seen" | tr -d ' ')" = 3 ]; then
+    pass 'FLS1 two slots run two fast-local runs in parallel and the third queues behind them'
+else
+    fail "FLS1 ok=$fls_ok seen=$(tr '\n' ' ' < "$FLS_PAR/seen" 2>/dev/null) out=$(cat "$FLH"/fls-?.out 2>/dev/null)"
+fi
+if [ "$fls_expired" = 0 ] && [ "$fls_lockdirs" = "$fls_runs" ] && [ "$fls_runs" -ge 3 ]; then
+    pass 'FLS2 concurrent slots never expire the lock and each run has its own scan-root lock dir'
+else
+    fail "FLS2 expired=$fls_expired lockdirs=$fls_lockdirs runs=$fls_runs"
+fi
+for fls_i in 1 2 3; do git -C "$FLR" worktree remove --force "$FLH/wt-s$fls_i" 2>/dev/null; done
+
+echo "== fast-local slot count =="
+fls_slots() {
+    (cd "$FLH" && HIMMEL_TEST_FIXTURE="${FLS_FIX:-0}" HIMMEL_FAST_LOCAL_SLOTS="${FLS_ENV:-}" PATH="$FLH/nproc-bin:$PATH" bash -c '. <(sed -n "/^fl_cpus() {/,/^fl_mutex_acquire() {/p" "$1" | sed "\$d"); fl_fast_local_slots' _ "$IS")
+}
+mkdir -p "$FLH/nproc-bin"
+for fls_cpus in 1 8 15 16 32 64; do
+    printf '#!/usr/bin/env bash\necho %s\n' "$fls_cpus" > "$FLH/nproc-bin/nproc"
+    chmod +x "$FLH/nproc-bin/nproc"
+    case "$fls_cpus" in 1|8|15) fls_want=1 ;; 16) fls_want=2 ;; *) fls_want=4 ;; esac
+    fls_got=$(FLS_FIX=0 FLS_ENV='' fls_slots)
+    if [ "$fls_got" = "$fls_want" ]; then pass "FLS3 $fls_cpus cpus -> $fls_want slots"; else fail "FLS3 $fls_cpus cpus: got '$fls_got' want $fls_want"; fi
+done
+fls_got=$(FLS_FIX=0 FLS_ENV=3 fls_slots)
+if [ "$fls_got" = 3 ]; then pass 'FLS4 HIMMEL_FAST_LOCAL_SLOTS overrides cpu scaling'; else fail "FLS4 got '$fls_got'"; fi
+fls_got=$(FLS_FIX=0 FLS_ENV=0 fls_slots)
+if [ "$fls_got" = 4 ]; then pass 'FLS4 invalid HIMMEL_FAST_LOCAL_SLOTS=0 falls back to cpu scaling'; else fail "FLS4 zero got '$fls_got'"; fi
+fls_got=$(FLS_FIX=1 FLS_ENV='' fls_slots)
+if [ "$fls_got" = 1 ]; then pass 'FLS5 fixture mode defaults to one slot'; else fail "FLS5 got '$fls_got'"; fi
+fls_got=$(FLS_FIX=1 FLS_ENV=2 fls_slots)
+if [ "$fls_got" = 2 ]; then pass 'FLS5 fixture mode honours an explicit slot count'; else fail "FLS5 explicit got '$fls_got'"; fi
 
 flq_hdr_keys() { awk '/^scripts\//{exit} {print $1}' "$1" | LC_ALL=C sort | tr '\n' ' '; }
 flr_case flq2-run; : > "$flq_tel"
