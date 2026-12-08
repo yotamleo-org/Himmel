@@ -572,6 +572,7 @@ function logChainRun(ctx, st, code) {
         stretched: st.stretched,
         preClockMs: ctx.preClockMs,
       },
+      fast: ctx.fast,
       members: st.runs,
     };
     fs.appendFileSync(file, `${JSON.stringify(row)}\n`);
@@ -1212,6 +1213,13 @@ function unrollCommand(command) {
   return unrolled;
 }
 
+function claudeLane(input, hookInput, memberInput) {
+  return Boolean(hookInput)
+    && hookInput.tool_name === 'Bash'
+    && memberInput === input
+    && !Object.prototype.hasOwnProperty.call(hookInput, 'himmel_lane');
+}
+
 function guardPayload(input, hookInput) {
   if (!hookInput || hookInput.hook_event_name !== 'PreToolUse' || hookInput.tool_name !== 'Bash') return input;
   const toolInput = hookInput.tool_input;
@@ -1284,6 +1292,7 @@ function runChain(members, lifecycle = false, entryTimeoutS = null) {
     integrityCache,
     input: guardPayload(memberInput, memberCall),
     hookInput,
+    fast: { verdict: 'none', reason: claudeLane(input, hookInput, memberInput) ? 'not-consulted' : 'lane' },
     sessionId,
     startedAt: chainStartedAt,
     invocation: newInvocationId(),
@@ -1432,6 +1441,7 @@ module.exports = {
   loneGuardTimeoutMs,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
+  claudeLane,
   memberTimeoutMs,
   isRecoverableEpipe,
   isUsable,

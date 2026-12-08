@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
 import { classifyCommand } from './wire-hook-bash.mjs';
+import { chainMembers, enumerateHooks, matcherMatches } from './bench-hook-stack.mjs';
 
 const require = createRequire(import.meta.url);
 const {
@@ -15,6 +16,7 @@ const {
   DEFAULT_ENTRY_TIMEOUT_MS,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
+  claudeLane,
   memberTimeoutMs,
   isRecoverableEpipe,
   isUsable,
@@ -4420,4 +4422,147 @@ test('chain caches childEnv and session integrity record once across all members
     rmSync(dir, { recursive: true, force: true });
     rmSync(pins, { recursive: true, force: true });
   }
+});
+
+const CAPTURES = join(HERE, 'fixtures', 'harness-tool-translation');
+
+function realBashChain() {
+  const settings = JSON.parse(readFileSync(join(REPO_ROOT, '.claude', 'settings.json'), 'utf8'));
+  const handler = enumerateHooks(settings).find(
+    (h) => h.event === 'PreToolUse' && matcherMatches(h.matcher, 'Bash') && (chainMembers(h.command, '') || []).length > 1,
+  );
+  return chainMembers(handler.command, REPO_ROOT);
+}
+
+function realMemberFixture() {
+  const root = makeTmpDir('chain-real-');
+  const primary = join(root, 'primary');
+  const worktree = join(primary, '.claude', 'worktrees', 'wt');
+  const home = join(root, 'home');
+  const env = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (/^GIT_/.test(key) || /_(OK|BYPASS)$/.test(key) || key === 'CLAUDE_PROJECT_DIR') continue;
+    env[key] = value;
+  }
+  Object.assign(env, {
+    HOME: home,
+    HIMMEL_REPO: primary,
+    CLAUDE_PROJECT_DIR: REPO_ROOT,
+    RUN_HOOK_CHAIN_RUN_LOG: join(root, 'hook-runs.jsonl'),
+    GIT_AUTHOR_NAME: 'fixture',
+    GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
+    GIT_COMMITTER_NAME: 'fixture',
+    GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+  });
+  mkdirSync(home, { recursive: true });
+  for (const [rel, text] of [
+    ['.claude/settings.json', '{"hooks":{"PreToolUse":[]}}\n'],
+    ['scripts/cr/pr-check-context.sh', '#!/usr/bin/env bash\necho anchor\n'],
+    ['scripts/jira/dist/index.js', ''],
+  ]) {
+    mkdirSync(dirname(join(primary, rel)), { recursive: true });
+    writeFileSync(join(primary, rel), text);
+  }
+  const git = (...args) => spawnSync('git', args, { cwd: primary, env, encoding: 'utf8' });
+  for (const args of [
+    ['init', '-q', '--template='],
+    ['symbolic-ref', 'HEAD', 'refs/heads/main'],
+    ['config', '--local', 'core.hooksPath', '/dev/null'],
+    ['add', '-A'],
+    ['commit', '-q', '-m', 'fixture'],
+    ['worktree', 'add', '-q', worktree, '-b', 'wt'],
+  ]) {
+    const done = git(...args);
+    assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
+  }
+  writeFileSync(join(worktree, 'scripts', 'cr', 'pr-check-context.sh'), '#!/usr/bin/env bash\necho branch copy differs\n');
+  return { env, worktree, log: env.RUN_HOOK_CHAIN_RUN_LOG, members: realBashChain() };
+}
+
+function runRealChain(fx, payload) {
+  rmSync(fx.log, { force: true });
+  const done = spawnSync(process.execPath, [LAUNCHER, '--chain', '--entry-timeout-s=180', ...fx.members], {
+    encoding: 'utf8',
+    input: JSON.stringify(payload),
+    cwd: fx.worktree,
+    env: fx.env,
+    timeout: 120_000,
+  });
+  const rows = existsSync(fx.log) ? readFileSync(fx.log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
+  const row = rows[rows.length - 1];
+  const denied = row ? row.members.filter((m) => m.outcome === 'deny').map((m) => m.member) : [];
+  return { status: done.status, stderr: done.stderr, row, denied };
+}
+
+function claudeCall(fx, command, extra = {}) {
+  return {
+    session_id: 'real-members',
+    hook_event_name: 'PreToolUse',
+    tool_name: 'Bash',
+    tool_use_id: 'toolu_01realmembers',
+    tool_input: { command },
+    cwd: fx.worktree,
+    ...extra,
+  };
+}
+
+const K5_SHAPE = 'node scripts/jira/dist/index.js create --type Task --summary x 2>&1 | sed -n 40,90p; node scripts/jira/dist/index.js versions | grep -v true | head';
+const K4_SHAPE = 'cat $(bash scripts/cr/pr-check-context.sh)';
+
+test('claudeLane is true only for an untranslated Bash call with no himmel_lane', () => {
+  const input = '{"tool_name":"Bash"}';
+  assert.equal(claudeLane(input, { tool_name: 'Bash' }, input), true);
+  assert.equal(claudeLane(input, { tool_name: 'Bash' }, '{"tool_name":"Bash","x":1}'), false, 'translated input');
+  assert.equal(claudeLane(input, { tool_name: 'Bash', himmel_lane: 'codex' }, input), false);
+  assert.equal(claudeLane(input, { tool_name: 'Bash', himmel_lane: 'antigravity' }, input), false);
+  assert.equal(claudeLane(input, { tool_name: 'Read' }, input), false);
+  assert.equal(claudeLane(input, { tool_name: 'run_terminal_command' }, input), false);
+  assert.equal(claudeLane(input, null, input), false);
+});
+
+test('real members: a Claude-lane row records fast verdict none, reason not-consulted', () => {
+  const fx = realMemberFixture();
+  const result = runRealChain(fx, claudeCall(fx, 'echo hello'));
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.row.fast, { verdict: 'none', reason: 'not-consulted' });
+});
+
+test('real members: a non-Claude-lane row has fast verdict none, reason lane, and every member runs', () => {
+  const fx = realMemberFixture();
+  const capture = (name) => JSON.parse(readFileSync(join(CAPTURES, name), 'utf8'));
+  const withCommand = (call, command) => ({ ...call, tool_input: { ...call.tool_input, command }, toolInput: { ...(call.toolInput || {}), command } });
+  const cases = [
+    ['grok run_terminal_command', withCommand(capture('grok-run_terminal_command.json'), 'echo hello'), 'echo hello'],
+    ['grok use_tool t3', capture('grok-use_tool-t3.json'), null],
+    ['cursor Shell', { ...withCommand(capture('cursor-Shell.json'), 'echo hello'), permission_mode: 'bypassPermissions' }, 'echo hello'],
+    ['codex lane', claudeCall(fx, 'echo hello', { himmel_lane: 'codex', permission_mode: 'bypassPermissions' }), 'echo hello'],
+    ['antigravity lane', claudeCall(fx, 'echo hello', { himmel_lane: 'antigravity' }), 'echo hello'],
+  ];
+  for (const [name, call, command] of cases) {
+    const result = runRealChain(fx, call);
+    assert.deepEqual(result.row.fast, { verdict: 'none', reason: 'lane' }, name);
+    if (command === null) continue;
+    assert.equal(result.status, 0, `${name}: ${result.stderr}`);
+    assert.equal(result.row.members.length, fx.members.length, `${name}: every member ran`);
+  }
+  for (const [name, call] of [
+    ['grok run_terminal_command', withCommand(capture('grok-run_terminal_command.json'), K5_SHAPE)],
+    ['cursor Shell', { ...withCommand(capture('cursor-Shell.json'), K5_SHAPE), permission_mode: 'bypassPermissions' }],
+    ['codex lane', claudeCall(fx, K5_SHAPE, { himmel_lane: 'codex', permission_mode: 'bypassPermissions' })],
+  ]) {
+    const result = runRealChain(fx, call);
+    assert.equal(result.status, 2, `${name}: ${result.stderr}`);
+    assert.deepEqual(result.denied, ['block-jira-compound-write.sh'], name);
+  }
+});
+
+test('real members: under bypassPermissions guard-pr-check-literal still refuses K4 and auto-approve-safe-bash still denies a root walk', () => {
+  const fx = realMemberFixture();
+  const k4 = runRealChain(fx, claudeCall(fx, K4_SHAPE, { permission_mode: 'bypassPermissions' }));
+  assert.equal(k4.status, 2, k4.stderr);
+  assert.deepEqual(k4.denied, ['guard-pr-check-literal.sh']);
+  const walk = runRealChain(fx, claudeCall(fx, 'find / -iname x', { permission_mode: 'bypassPermissions' }));
+  assert.deepEqual(walk.denied, ['auto-approve-safe-bash.sh'], walk.stderr);
 });
