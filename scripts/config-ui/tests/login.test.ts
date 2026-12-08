@@ -782,5 +782,8 @@ test("a tab holding a stale launch token, with a login configured, still offers 
     await settle();
     expect(p.main()).toMatch(/<a class="btn primary"[^>]* href="\/login\?next=[^"]*"[^>]*>Log in<\/a>/);
     expect(p.top()).toContain("not logged in");
+    p.fire("submit", saveEvent("a-value").target);
+    await settle();
+    expect(p.main()).toMatch(/<a class="btn primary"[^>]* href="\/login\?next=[^"]*"[^>]*>Log in<\/a>/);
   });
 });

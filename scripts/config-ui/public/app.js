@@ -64,6 +64,7 @@ let thQuery = null, thReturn = null;
 let setup = null, setupGen = 0;
 const setupMsgs = {};
 let session = null;
+let sawSession = false;
 const NEEDS_LOGIN = "log in to save a secret; what you typed was cleared, type it again after you are back";
 const NEEDS_LOGIN_REMOVE = "log in to remove a secret; nothing was removed";
 let verify = null;
@@ -304,6 +305,7 @@ async function loadMode() {
     readOnlyNow = (await r.json()).readOnly === true;
     const held = r.headers.get("X-Himmel-Session");
     session = readOnlyNow || held === null ? null : held === "1";
+    if (session === true) sawSession = true;
   } catch (_) { return; }
   if (feed || currentPage.needsFeed === false) paint();
   if (!readOnlyNow) return;
@@ -590,7 +592,7 @@ async function saveSecret(name, op, input) {
   const body = { name, op };
   if (input) { if (!input.value) { setupMsgs[name] = "type a value first"; return paint(); } body.value = input.value; input.value = ""; }
   const { ok, status, j } = await post("/api/setup/secret", body);
-  const needsLogin = (status === 401 && (!token || session === true)) || (status === 403 && /^service mode: log in/.test(j.error || ""));
+  const needsLogin = (status === 401 && (!token || sawSession)) || (status === 403 && /^service mode: log in/.test(j.error || ""));
   if (needsLogin) session = false;
   setupMsgs[name] = ok ? (op === "set" ? "saved" : "removed") : needsLogin ? (op === "set" ? NEEDS_LOGIN : NEEDS_LOGIN_REMOVE) : (j.error || "failed");
   const s = ok && setup && setup.secrets && setup.secrets.find((x) => x.name === name);
