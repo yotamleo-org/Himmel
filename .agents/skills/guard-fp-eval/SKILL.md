@@ -11,7 +11,7 @@ When the user asks which guards over-refuse, or to run the weekly guard false-po
 
 It prints the last 7 days of per-guard refusals, the share followed by a reshaped or switched-tool call that went through, and the no-write-verb share for write guards. A guard is flagged when `GUARD_FP_VERDICT` in `scripts/eval/worker-digest/tool-health.mjs` says so; that is the one threshold config.
 
-Summarise the table, then each FLAGGED guard with its numbers and the 5 sample refused commands (secret-shaped values are already redacted; never paste a deny line). The dry run files nothing and says whether it would comment on an open ticket or file a new one.
+Summarise the table, then each FLAGGED guard with its numbers and the 5 most refused command shapes (first command word only; arguments never leave the station, and never paste a deny line). The dry run files nothing and says whether it would comment on an open ticket or file a new one.
 
 Run without `--dry-run` only when the user asks to file. It then comments on the open ticket whose summary names the guard (or that carries the `guard-fp-tuning` label), else files one Task, under `--epic <KEY>` (or `GUARD_FP_EPIC`) when given, else standalone. A live run needs `JIRA_PROJECT_KEY` set (exit 2 otherwise). Exit 1 is a bad argument, exit 3 means no hook-runs log was readable, and exit 4 means a Jira call failed.
 

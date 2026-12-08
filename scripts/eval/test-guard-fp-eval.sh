@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: without this suite the weekly eval could file tuning tickets with unredacted secrets, against the wrong project, or touch a guard.
+# Promise: without this suite the weekly eval could send command arguments or secrets to Jira, search the wrong project, or touch a guard.
 # shellcheck disable=SC2016
 set -u
 
@@ -18,6 +18,7 @@ command -v node >/dev/null 2>&1 || { echo "SKIP test-guard-fp-eval: node not on 
 
 node "$HERE/fixtures/guard-fp-eval/make-fixture.mjs" "$TMP/dirty"
 node "$HERE/fixtures/guard-fp-eval/make-fixture.mjs" "$TMP/clean" clean
+node "$HERE/fixtures/guard-fp-eval/make-fixture.mjs" "$TMP/leaks" leaks
 
 STUB="$TMP/stub"; mkdir -p "$STUB"
 cat >"$STUB/jira" <<EOF
@@ -46,10 +47,10 @@ check "dry-run exits 0" '[ "$RC" -eq 0 ]'
 check "dry-run flags the seeded guard" 'grep -q "^FLAGGED noisy-guard.sh: refusals 130" <<<"$OUT"'
 check "dry-run table marks the seeded guard FLAG and the quiet one keep" 'grep -Eq "^noisy-guard.sh +130 .* FLAG$" <<<"$OUT" && grep -Eq "^quiet-guard.sh +5 .* keep$" <<<"$OUT"'
 check "dry-run does not flag the clean guard" '! grep -q "FLAGGED quiet-guard.sh" <<<"$OUT"'
-check "dry-run prints exactly 5 samples" '[ "$(grep -c "^  sample " <<<"$OUT")" -eq 5 ]'
+check "dry-run prints the refused command shapes" '[ "$(grep -c "^  shape " <<<"$OUT")" -eq 2 ] && grep -q "shape 1: ls (129 refused)" <<<"$OUT" && grep -q "shape 2: curl (1 refused)" <<<"$OUT"'
 check "dry-run says it would file" 'grep -q "DRY would file" <<<"$OUT"'
 check "dry-run prints no token and no deny line" '! grep -q "ghp_" <<<"$OUT" && ! grep -q "blocked, token" <<<"$OUT"'
-check "dry-run redacts the newest sample" 'grep -q "sample 1: curl .*\[redacted\]" <<<"$OUT"'
+check "dry-run prints no argument or path of a refused command" '! grep -q "/srv/" <<<"$OUT" && ! grep -q "Authorization" <<<"$OUT"'
 check "dry-run makes no create or comment call" '! grep -Eq "^(create|comment) " "$TMP/jira-calls"'
 
 : >"$TMP/jira-calls"
@@ -60,12 +61,13 @@ check "a clean window exits 0 and files nothing" '[ "$RC" -eq 0 ] && grep -q "no
 OUT="$(run "$TMP/dirty" --epic TST-7 2>&1)"; RC=$?; LIVE_OUT="$OUT"; export LIVE_OUT
 check "live run files one ticket under the epic with the label" '[ "$RC" -eq 0 ] && [ "$(grep -c "^create " "$TMP/jira-calls")" -eq 1 ] && grep -q -- "--parent TST-7" "$TMP/jira-calls" && grep -q -- "--labels guard-fp-tuning" "$TMP/jira-calls"'
 check "the epic is named in the ticket body" 'grep -q "Part of epic TST-7" "$TMP/created-body"'
+check "the open-ticket search is scoped to the project" 'grep -q "^list --jql project = TST AND statusCategory != Done " "$TMP/jira-calls"'
 : >"$TMP/jira-calls"
 run "$TMP/dirty" >/dev/null 2>&1
 check "without an epic the ticket is filed standalone" '! grep -q -- "--parent" "$TMP/jira-calls" && grep -q -- "--labels guard-fp-tuning,standalone" "$TMP/jira-calls"'
 : >"$TMP/jira-calls"; rm -f "$TMP/list-out"; run "$TMP/dirty" --epic TST-7 >/dev/null 2>&1
 check "live run names the new key" 'grep -q "filed TST-99999" <<<"$LIVE_OUT"'
-check "ticket body carries the numbers, 5 samples and no token" 'grep -q "refused 130 calls" "$TMP/created-body" && [ "$(sed -n "/^\`\`\`$/,/^\`\`\`$/p" "$TMP/created-body" | grep -c "/srv/")" -eq 5 ] && ! grep -q "ghp_" "$TMP/created-body"'
+check "ticket body carries the numbers and the shapes, with no path and no token" 'grep -q "refused 130 calls" "$TMP/created-body" && grep -q "^ls (129 refused)$" "$TMP/created-body" && ! grep -q "/srv/" "$TMP/created-body" && ! grep -q "ghp_" "$TMP/created-body"'
 check "ticket body has the seven sections" 'for s in Impact What Why Plan DoD Proof "Agent detail"; do grep -q "^## $s\$" "$TMP/created-body" || exit 1; done'
 
 : >"$TMP/jira-calls"; printf 'TST-123\tTask\tTo Do\tnoisy guard tuning\n' >"$TMP/list-out"
@@ -92,10 +94,15 @@ check "a dry-run without JIRA_PROJECT_KEY still works" '[ "$RC" -eq 0 ] && grep 
 : >"$TMP/jira-calls"
 OUT="$(run "$TMP/dirty" --epic 2>&1)"; RC=$?; export RC
 check "a flag without its value exits 1 and calls no Jira" '[ "$RC" -eq 1 ] && grep -q "missing value" <<<"$OUT" && [ ! -s "$TMP/jira-calls" ]'
-ESCAPED="$(node -e 'import("'"$EVAL"'").then((m) => console.log(m.redact("A_TOKEN=\"ab\\\"cd ef\"gh tail --secret \"x\\\"y z\"")))')"; export ESCAPED
-check "redaction handles escaped quotes inside a quoted secret" '[ "$ESCAPED" = "A_TOKEN=[redacted] tail --secret [redacted]" ]'
-REDACTED="$(node -e 'import("'"$EVAL"'").then((m) => console.log(m.redact("X_API_TOKEN=\"a b c\" run --password '"'"'p q'"'"' end")))')"; export REDACTED
-check "redaction removes quoted secret values that hold whitespace" '[ "$REDACTED" = "X_API_TOKEN=[redacted] run --password [redacted] end" ]'
+LEAK_RE="URLPASSWD1|CURLPASSWD2|PRIVTOK3|APIKEY4|JSONPASS5|MYSQLPW6|SSHPW7|B64LEAK8|PICKSECRET9"; export LEAK_RE
+: >"$TMP/jira-calls"; rm -f "$TMP/list-out" "$TMP/created-body" "$TMP/comment-body"
+LEAK_OUT="$(run "$TMP/leaks" --epic TST-7 2>&1)"; export LEAK_OUT
+printf 'TST-123\tTask\tTo Do\tleaky guard tuning\n' >"$TMP/list-out"
+LEAK_OUT2="$(run "$TMP/leaks" 2>&1)"; export LEAK_OUT2
+check "leak shapes (URL creds, curl -u, header tokens, JSON password, mysql -p, sshpass -p, base64 with a slash) never reach the ticket body" '[ -s "$TMP/created-body" ] && ! grep -Eq "$LEAK_RE" "$TMP/created-body"'
+check "leak shapes never reach the comment body" '[ -s "$TMP/comment-body" ] && ! grep -Eq "$LEAK_RE" "$TMP/comment-body"'
+check "leak shapes never reach the console output" '! grep -Eq "$LEAK_RE" <<<"$LEAK_OUT$LEAK_OUT2"'
+check "the bodies still carry the command shapes" 'grep -q "^curl (" "$TMP/created-body" && grep -q "^sshpass (" "$TMP/created-body" && grep -q "^git log (" "$TMP/comment-body"'
 
 check "the eval and the cadence have no path to hook files or settings" '! grep -Eq "scripts/hooks|settings(\.local)?\.json|run-hook-with|hooks\.json" "$EVAL" "$CAD"'
 check "the eval opens files for writing only for its scratch body" '[ "$(grep -c "writeFileSync" "$EVAL")" -eq 3 ] && ! grep -Eq "appendFile|createWriteStream|copyFile|renameSync|chmodSync|symlinkSync" "$EVAL"'

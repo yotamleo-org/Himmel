@@ -10,24 +10,20 @@ import { GUARD_FP_VERDICT, REACTION_WINDOW, denyCalls, findTranscripts, guardFpF
 export const WINDOW_DAYS = 7;
 export const SAMPLES = 5;
 export const LABEL = 'guard-fp-tuning';
-const SAMPLE_MAX = 200;
 const TABLE_ROWS = 20;
 const VALUE_FLAGS = new Set(['--epic', '--now', '--log', '--claude-dir', '--repo']);
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-const SECRET_SHAPES = [
-  [/\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{16,}|sk-[A-Za-z0-9_-]{16,}|xox[abprs]-[\w-]{8,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,})/g, '[redacted]'],
-  [/\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*/g, '[redacted]'],
-  [/\b(authorization|bearer|basic)(:\s*|\s+)\S+(\s+\S+)?/gi, '$1 [redacted]'],
-  [/\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE_?KEY)[A-Za-z0-9_]*)=(?:"(?:\\.|[^"\\])*"\S*|'(?:\\.|[^'\\])*'\S*|\S+)/gi, '$1=[redacted]'],
-  [/--(token|password|passwd|secret|api-key|apikey)([= ])(?:"(?:\\.|[^"\\])*"\S*|'(?:\\.|[^'\\])*'\S*|\S+)/gi, '--$1$2[redacted]'],
-  [/(?<![A-Za-z0-9+_=-])(?=[A-Za-z0-9+_=-]*\d)(?=[A-Za-z0-9+_=-]*[A-Za-z])[A-Za-z0-9+_=-]{32,}/g, '[redacted]'],
-];
+const SUBCOMMAND_TOOLS = new Set(['git', 'npm', 'npx', 'pnpm', 'yarn', 'bun', 'gh', 'docker', 'kubectl', 'cargo', 'systemctl', 'pip', 'brew']);
 
-export function redact(text) {
-  let s = String(text ?? '').replace(/\s+/g, ' ').trim();
-  for (const [re, to] of SECRET_SHAPES) s = s.replace(re, to);
-  return s.length > SAMPLE_MAX ? `${s.slice(0, SAMPLE_MAX)}…` : s;
+export function shape(command) {
+  let s = String(command ?? '').trim();
+  while (/^cd\s+\S+\s*(?:&&|;)\s*/.test(s)) s = s.replace(/^cd\s+\S+\s*(?:&&|;)\s*/, '');
+  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(s)) return '(env-assignment)';
+  const words = s.split(/\s+/).filter(Boolean);
+  const first = (words[0] ?? '').split('/').pop();
+  if (!/^[A-Za-z][A-Za-z0-9._+-]{0,39}$/.test(first)) return '(other)';
+  return SUBCOMMAND_TOOLS.has(first) && /^[a-z][a-z-]{1,19}$/.test(words[1] ?? '') ? `${first} ${words[1]}` : first;
 }
 
 export const windowOf = (now, days = WINDOW_DAYS) => ({
@@ -41,7 +37,7 @@ const callCommand = (name, input) => {
   return name === 'Bash' ? String(body) : `${name} ${body}`;
 };
 
-export function sampleCommands(denies, member, transcripts, limit = SAMPLES) {
+export function sampleShapes(denies, member, transcripts, limit = SAMPLES) {
   const wanted = [...denies].filter(([, d]) => d.members.has(member)).sort((a, b) => (a[1].ts < b[1].ts ? 1 : -1)).map(([id]) => id);
   const want = new Set(wanted), found = new Map();
   for (const files of transcripts.values()) {
@@ -55,14 +51,13 @@ export function sampleCommands(denies, member, transcripts, limit = SAMPLES) {
       }
     }
   }
-  const seen = new Set(), out = [];
+  const counts = new Map();
   for (const id of wanted) {
-    const text = redact(found.get(id));
-    if (!text || seen.has(text)) continue;
-    seen.add(text); out.push(text);
-    if (out.length >= limit) break;
+    if (!found.has(id)) continue;
+    const key = shape(found.get(id));
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return out;
+  return [...counts].sort((x, y) => y[1] - x[1]).slice(0, limit).map(([key, n]) => `${key} (${n} refused)`);
 }
 
 const pct = (r) => (r === null || r === undefined ? 'n/a' : `${Math.round(r * 100)}%`);
@@ -89,7 +84,7 @@ export function ticketBody(g, samples, window, epic = null) {
     '## Why',
     `The weekly eval flags a guard at ${t.minRefusals}+ refusals, ${t.minJoined}+ refusals joined to a transcript, a reached-anyway share of ${pct(t.minReachedAnywayRate)}+ and, for write guards, a no-write-verb share of ${pct(t.minNoWriteVerbRate)}+. ${epic ? `Part of epic ${epic}.` : ''}`,
     '## Plan',
-    `1. Read the sample refused commands below and the guard's rule that matched.`,
+    `1. Read the refused command shapes below (first command word only; the full commands stay in the local transcripts) and the guard's rule that matched.`,
     `2. Add the passing shapes to the guard's allow path with a RED row on main, GREEN on the branch.`,
     '3. Add a deny control for each protection the guard keeps.',
     '## DoD',
@@ -101,7 +96,7 @@ export function ticketBody(g, samples, window, epic = null) {
     '',
     `Numbers (${window.firstDay} to ${window.lastDay}): refusals ${g.refusals}, joined ${g.joined}, reached anyway ${g.reached_anyway} (${pct(g.reached_anyway_rate)}; reshaped ${g.reshaped}, switched tool ${g.switched_tool}), stopped ${g.stopped}, no-write-verb ${pct(g.no_write_verb_rate)}.`,
     '',
-    `Sample refused commands (${samples.length}, secret-shaped values redacted):`,
+    `Most refused command shapes (${samples.length}; arguments are never sent to Jira):`,
     '',
     '```',
     ...(samples.length ? samples : ['(none recoverable from the transcripts)']),
@@ -115,7 +110,7 @@ export function commentBody(g, samples, window) {
     '',
     `Refusals ${g.refusals}, joined ${g.joined}, reached anyway ${pct(g.reached_anyway_rate)}, no-write-verb ${pct(g.no_write_verb_rate)}.`,
     '',
-    `Sample refused commands (${samples.length}):`,
+    `Most refused command shapes (${samples.length}; arguments are never sent to Jira):`,
     '',
     '```',
     ...(samples.length ? samples : ['(none recoverable from the transcripts)']),
@@ -193,9 +188,9 @@ function main(argv, env) {
   const scratch = mkdtempSync(join(env.TMPDIR || tmpdir(), 'guard-fp-eval-'));
   try {
     for (const g of flagged) {
-      const samples = sampleCommands(r.denies_map, g.member, transcripts);
+      const samples = sampleShapes(r.denies_map, g.member, transcripts);
       console.log(`\nFLAGGED ${g.member}: refusals ${g.refusals}, joined ${g.joined}, reached-anyway ${pct(g.reached_anyway_rate)}, no-write-verb ${pct(g.no_write_verb_rate)}`);
-      samples.forEach((s, i) => console.log(`  sample ${i + 1}: ${s}`));
+      samples.forEach((s, i) => console.log(`  shape ${i + 1}: ${s}`));
       let existing = null, searchNote = '';
       try { existing = findOpenTicket(jira, g.member, project); } catch (e) { searchNote = ` (open-ticket search failed: ${String(e.message).split('\n')[0]})`; console.log(`  FAIL ${g.member}: ${searchNote.trim()}`); failed++; if (!dry) continue; }
       const body = join(scratch, `${stem(g.member)}.md`);

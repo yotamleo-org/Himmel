@@ -10,12 +10,25 @@ const call = (mid, id, command) => JSON.stringify({ type: 'assistant', message: 
 const result = (id, error, body) => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: error, content: body }] } });
 const stamp = (n) => `2026-12-05T10:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000Z`;
 
+const LEAKS = [
+  `curl https://deploy:${'URLPASSWD1'}@git.example.com/repo.git`,
+  ['curl', '-u', 'admin:CURLPASSWD2', 'https://api.example.com/v1'].join(' '),
+  'curl -H "PRIVATE-TOKEN: PRIVTOK3" https://gitlab.example.com/api/v4',
+  'curl -H "X-Api-Key: APIKEY4" https://api.example.com/v1',
+  `curl -d '{"password":"JSONPASS5"}' https://api.example.com/login`,
+  'mysql -pMYSQLPW6 -u root appdb',
+  'sshpass -p SSHPW7 ssh deploy@host.example.com',
+  'echo B64LEAK8/ABCD+efgh0123456789 | base64 -d',
+  'git log -S PICKSECRET9',
+];
+const leaky = mode === 'leaks';
+const noisyName = leaky ? 'leaky-guard.sh' : 'noisy-guard.sh';
 if (mode !== 'clean') {
   for (let i = 0; i < 130; i++) {
-    const cmd = i === 129 ? `curl -H "Authorization: Bearer ${TOKEN}" GITHUB_TOKEN=${TOKEN} /srv/item-${i}` : `ls /srv/item-${i}`;
-    logs.push(row(stamp(i), 'sess-noisy', `toolu_n${i}`, 'Bash', 'noisy-guard.sh'));
+    const cmd = leaky ? LEAKS[i % LEAKS.length] : i === 129 ? `curl -H "Authorization: Bearer ${TOKEN}" GITHUB_TOKEN=${TOKEN} /srv/item-${i}` : `ls /srv/item-${i}`;
+    logs.push(row(stamp(i), 'sess-noisy', `toolu_n${i}`, 'Bash', noisyName));
     noisy.push(call(`msg_n${i}a`, `toolu_n${i}`, cmd), result(`toolu_n${i}`, true, 'PreToolUse:Bash hook error: blocked'),
-      call(`msg_n${i}b`, `toolu_n${i}x`, `ls /srv/item-${i} -la`), result(`toolu_n${i}x`, false, 'ok'));
+      call(`msg_n${i}b`, `toolu_n${i}x`, leaky ? `${cmd} -x` : `ls /srv/item-${i} -la`), result(`toolu_n${i}x`, false, 'ok'));
   }
 }
 for (let i = 0; i < 5; i++) {
