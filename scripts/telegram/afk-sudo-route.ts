@@ -216,8 +216,8 @@ function codeReply(deps: AfkSudoDeps, prompts: AfkSudoPrompts, msg: AfkSudoMsg, 
 
 const isOutsidePrApprove = (text: string): boolean => classify(text).kind === "approve";
 
-const CODE_WORD = /(?<![\p{L}\p{N}_-])\d{3}[\s-]?\d{3}(?![\p{L}\p{N}_-])/u;
-const PAIR_GLOBAL = new RegExp(PAIR_IN_TEXT.source, `${PAIR_IN_TEXT.flags}g`);
+const CODE_WORD = /(?<![\p{L}\p{N}_])(?<![\p{L}\p{N}_]-)\d{3}[\s-]?\d{3}(?![\p{L}\p{N}_-])/u;
+const PAIR_SCREEN = /(?<![0-9A-Za-z])(?:(?![a-z]{4}\s*\d)[0-9A-Za-z]{4}\s*|(?=[A-Za-z]{0,3}\d)[0-9A-Za-z]{4}-)\d{3}[\s-]?\d{3}(?!\d)/g;
 const CODE_WORD_GLOBAL = new RegExp(CODE_WORD.source, `${CODE_WORD.flags}g`);
 const NUMBER_LABEL = /(?:(?:^|[^\p{L}\p{N}\p{M}_]|(?<=[^\p{L}\p{N}\p{M}_])[\uFE0E\uFE0F])(?:pid|pr|decision) ?|#)$/iu;
 export const CODE_PLACEHOLDER = "[number held]";
@@ -236,7 +236,7 @@ export function screenSudoCode(text: string): SudoCodeScreen {
     at += ch.length;
   }
   const hits: { from: number; to: number }[] = [];
-  for (const m of folded.matchAll(PAIR_GLOBAL)) hits.push({ from: m.index!, to: m.index! + m[0].length });
+  for (const m of folded.matchAll(PAIR_SCREEN)) hits.push({ from: m.index!, to: m.index! + m[0].length });
   const pairs = hits.slice();
   for (const m of folded.matchAll(CODE_WORD_GLOBAL)) {
     const from = m.index!, to = from + m[0].length;
