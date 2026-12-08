@@ -1349,7 +1349,7 @@ seed_signal_launch_window() {
     stand_in "$REPO" oxlint "echo \$\$ > '$REPO/oxlint.pid'; echo started > '$REPO/started.fifo'; read -r _ < '$REPO/block.fifo'"
     cat > "$REPO/window-hook.sh" <<EOF
 hook_at='child=\$!'
-trap 'if [[ \$BASH_COMMAND == "\$hook_at" ]]; then trap - DEBUG; read -r -t 60 _ < "$REPO/started.fifo"; kill -TERM \$\$; fi' DEBUG
+trap 'if [[ \$BASH_COMMAND == "\$hook_at" ]]; then trap - DEBUG; read -r -t 60 _ <> "$REPO/started.fifo"; kill -TERM \$\$; fi' DEBUG
 EOF
     (
         cd "$REPO" || exit 99
@@ -1359,7 +1359,9 @@ EOF
     runner_rc=$?
     assert_eq "seed-signal-launch-window gate exits through its trap" 143 "$runner_rc"
     pid=$(cat "$REPO/oxlint.pid" 2>/dev/null)
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    if [ -z "$pid" ]; then
+        fail "seed-signal-launch-window recorded the oxlint pid"
+    elif kill -0 "$pid" 2>/dev/null; then
         kill "$pid" 2>/dev/null
         fail "seed-signal-launch-window leaves no oxlint process behind"
     else
