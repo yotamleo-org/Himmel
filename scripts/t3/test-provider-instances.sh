@@ -372,7 +372,8 @@ expect_eq "P3 entry shape" "$(jq -c --arg id "$MID" '.providerInstances[$id] | {
 expect_eq "P3 the entry carries no environment grant, only the two helper backstops" "$(jq -c --arg id "$MID" '[.providerInstances[$id].environment // [] | .[].name] | sort' "$MP")" '["CLAUDE_CODE_SUBAGENT_EFFORT","CLAUDE_CODE_SUBAGENT_MODEL"]'
 expect_eq "P3 the entry is not in the narrow list" "$(narrow_part "$out" | grep -ci 'maintainer')" 0
 cp "$MP" "$T/mh-p3.after1"
-mh_run --maintainer-hooks --apply --settings-file "$MP" >/dev/null 2>&1
+mh_run --maintainer-hooks --apply --settings-file "$MP" >/dev/null 2>&1; rc=$?
+expect_eq "P3 the second --maintainer-hooks --apply exits 0" "$rc" 0
 expect_ok "P3 a second --maintainer-hooks --apply is a no-op" cmp -s "$MP" "$T/mh-p3.after1"
 
 MP4="$T/mh-p4.json"; printf '{"providerInstances":{}}' > "$MP4"; cp "$MP4" "$T/mh-p4.orig"
@@ -395,7 +396,8 @@ for shape in "$S0_ENTRY" "$S0_OFF"; do
     expect_eq "P5 the other profile's instance is still written" "$(jq -r '.providerInstances|has("claudeAgent_alpha")' "$MP5")" true
     expect_fail "P5 the present entry is not reported as missing" grep -qiE 'maintainer.*(missing|not provisioned|did not resolve)' <<<"$out"
     cp "$MP5" "$T/mh-p5.after1"
-    env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$MP5" >/dev/null 2>&1
+    env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$MP5" >/dev/null 2>&1; rc=$?
+    expect_eq "P5 the second plain --apply exits 0" "$rc" 0
     expect_ok "P5 a second plain --apply is a no-op" cmp -s "$MP5" "$T/mh-p5.after1"
 done
 MP5="$T/mh-p5-none.json"; printf '{"providerInstances":{}}' > "$MP5"

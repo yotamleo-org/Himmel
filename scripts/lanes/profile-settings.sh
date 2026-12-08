@@ -53,7 +53,7 @@ fi
 case "$JSON" in '{'*) ;; *) echo "profile-settings: profile '$PROFILE' resolver output is not JSON: $JSON" >&2; exit 2 ;; esac
 printf '%s' "$JSON" | node -e 'process.exit(Object.hasOwn(JSON.parse(require("fs").readFileSync(0, "utf8")), "env") ? 10 : 11)' 2>/dev/null
 case $? in
-    10) [ "$ALLOW_MAINTAINER" = 1 ] || { echo "profile-settings: profile '$PROFILE' carries a maintainer grant; only headed-arm-worker.sh launches it, so this path refuses it" >&2; exit 4; } ;;
+    10) [ "$ALLOW_MAINTAINER" = 1 ] || { echo "profile-settings: profile '$PROFILE' carries a maintainer grant; only headed-arm-worker.sh or an operator's --allow-maintainer run outside a Claude session writes it, so this path refuses it" >&2; exit 4; } ;;
     11) ;;
     *) echo "profile-settings: profile '$PROFILE' settings could not be checked for a maintainer grant" >&2; exit 2 ;;
 esac
