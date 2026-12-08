@@ -84,6 +84,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | edit-list | route | leaf | medium | edit-runner | - | - | `node scripts/lanes/route.mjs ask --kind edit-list` |
 | extract | route | leaf | medium | haiku-worker | - | - | `node scripts/lanes/route.mjs ask --kind extract` |
 | hard-call | route | top | high | - | - | - | `node scripts/lanes/route.mjs ask --kind hard-call` |
+| harness-smoke | route | leaf | low | - | - | - | `node scripts/lanes/route.mjs ask --kind harness-smoke` |
 | implement | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind implement` |
 | judge | route | standard, deep | high, medium | - | - | - | `node scripts/lanes/route.mjs ask --kind judge` |
 | plan-writing | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind plan-writing` |

@@ -707,6 +707,14 @@ repos:
         always_run: true
         stages: [pre-commit]
 
+      - id: profiles-catalog-drift
+        name: docs/profiles-catalog.md matches its profile sources
+        language: system
+        entry: bash scripts/docs/gen-profiles-catalog.sh --check
+        files: '^(docs/profiles-catalog\.md|docs/setup/profiles/.*\.install-profile\.json|scripts/lanes/(plugin-profiles\.(json|mjs)|routing-table\.json)|scripts/t3/antigravity-profiles\.json|\.claude/agents/[^/]+\.md|scripts/docs/gen-profiles-catalog\.sh)$'
+        pass_filenames: false
+        stages: [pre-commit]
+
       - id: doctor-check-ids
         name: himmel-doctor.sh check_cNN namespace stays collision-free
         language: system
