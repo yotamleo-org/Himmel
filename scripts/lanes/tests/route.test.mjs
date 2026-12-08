@@ -406,7 +406,7 @@ const brief = (dir, lines) => {
   writeFileSync(p, ['# brief', ...lines, ''].join('\n'));
   return p;
 };
-const verify = (dir, p, flags) => cli(['verify', '--brief', p, ...flags], { PATH: `${shimBin(dir, `printf '${FULL_STATUS}'`)}:${process.env.PATH}` });
+const verify = (dir, p, flags) => cli(['verify', '--brief', p, ...flags], { PATH: `${shimBin(dir, `printf '${FULL_STATUS}'`)}:${process.env.PATH}`, HIMMEL_PROVIDER_HEALTH: join(dir, 'no-provider-health.json') });
 
 function grantFixture() {
   const dir = makeTmpDir('route-operator-');
