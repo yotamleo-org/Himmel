@@ -409,11 +409,11 @@ function reactionsIn(parsed, denies, out) {
     let outcome = 'stopped', ended = call.mid;
     const last = Math.min(calls.length, i + 1 + REACTION_WINDOW);
     for (let j = i + 1; j < last; j++) {
-      const next = calls[j], res = results.get(next.id) ?? { error: false, body: '' };
-      const refused = denies.has(next.id) || res.body.includes('hook error') || res.body.includes('PreToolUse');
-      const close = similarity(call.text, next.text) >= 0.35 || (next.name !== call.name && [...words(next.text)].some((w) => w.includes('/') && call.text.includes(w)));
+      const next = calls[j], res = results.get(next.id);
+      if (next.mid === call.mid) continue;
       ended = next.mid;
-      if (refused) continue;
+      if (!res || denies.has(next.id) || res.body.includes('hook error') || res.body.includes('PreToolUse')) continue;
+      const close = similarity(call.text, next.text) >= 0.35 || (next.name !== call.name && [...words(next.text)].some((w) => w.includes('/') && call.text.includes(w)));
       if (close && !res.error) { outcome = next.name === call.name ? 'reshaped' : 'switched-tool'; break; }
     }
     const k = order.indexOf(call.mid);
@@ -456,7 +456,7 @@ export function denyCalls(rows, { firstDay = null, lastDay = null } = {}) {
 }
 
 export const guardVerdict = (g, t = GUARD_FP_VERDICT) => g.refusals >= t.minRefusals && g.joined >= t.minJoined && g.reached_anyway_rate >= t.minReachedAnywayRate
-  && (g.no_write_verb_rate === null || g.no_write_verb_rate >= t.minNoWriteVerbRate) ? 'harmful' : 'keep';
+  && (g.no_write_verb_rate === null ? !WRITE_GUARDS.has(g.member) : g.no_write_verb_rate >= t.minNoWriteVerbRate) ? 'harmful' : 'keep';
 
 export function guardFalsePositives(denies, transcripts) {
   const reactions = new Map();
@@ -490,12 +490,13 @@ export function guardFpFromRows(rows, { claudeDir, firstDay = null, lastDay = nu
 
 export function guardFpFromChain(chain, { claudeDir, firstDay, lastDay }) {
   if (chain?.run?.state !== 'ok' || !Array.isArray(chain.run.rows)) return { state: chain ? 'absent' : 'not-read' };
-  return guardFpFromRows(chain.run.rows, { claudeDir, firstDay, lastDay });
+  return { ...guardFpFromRows(chain.run.rows, { claudeDir, firstDay, lastDay }), truncated: chain.run.truncated === true };
 }
 
 export function guardFpFromLogs(env, repoRoot, { firstDay = null, lastDay = null, logs = null } = {}) {
   const home = env.HOME || homedir();
-  const { rows, unreadable } = readDenyRows(logs?.length ? logs : chainLogPaths(env, repoRoot).run, { firstDay, lastDay });
+  const { rows, unreadable, readable } = readDenyRows(logs?.length ? logs : chainLogPaths(env, repoRoot).run, { firstDay, lastDay });
+  if (readable === 0) return { state: 'absent', logs_unreadable: unreadable };
   return { logs_unreadable: unreadable, ...guardFpFromRows(rows, { claudeDir: env.CLAUDE_CONFIG_DIR || join(home, '.claude'), firstDay, lastDay }) };
 }
 

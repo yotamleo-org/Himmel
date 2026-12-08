@@ -98,7 +98,7 @@ const READ_CHUNK = 8 * 1024 * 1024;
 
 export function readDenyRows(files, { firstDay = null, lastDay = null } = {}) {
   const rows = [];
-  let unreadable = 0;
+  let unreadable = 0, readable = 0;
   const take = (text) => {
     if (!text.includes('"deny"')) return;
     let r; try { r = JSON.parse(text); } catch { return; }
@@ -108,6 +108,7 @@ export function readDenyRows(files, { firstDay = null, lastDay = null } = {}) {
   for (const file of files) {
     let fd;
     try { fd = openSync(file, 'r'); } catch (e) { if (e?.code !== 'ENOENT') unreadable++; continue; }
+    readable++;
     try {
       const chunk = Buffer.alloc(READ_CHUNK);
       let carry = Buffer.alloc(0), pos = 0, n;
@@ -121,7 +122,7 @@ export function readDenyRows(files, { firstDay = null, lastDay = null } = {}) {
       if (carry.length) take(carry.toString('utf8'));
     } catch { unreadable++; } finally { closeSync(fd); }
   }
-  return { rows, unreadable };
+  return { rows, unreadable, readable };
 }
 
 export function readChainLogs(env = process.env, repoRoot = null) {

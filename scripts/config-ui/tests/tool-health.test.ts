@@ -1798,6 +1798,31 @@ test("guard false-positive signals: a broken callId join leaves every refusal un
   expect(r.guards.every((g: any) => g.joined === 0 && g.reached_anyway_rate === null)).toBe(true);
 });
 
+function fpTranscript(lines: any[]) {
+  const dir = mkdtempSync(join(tmpdir(), "guard-fp-")); dirs.push(dir);
+  const proj = join(dir, "projects", "-proj"); mkdirSync(proj, { recursive: true });
+  writeFileSync(join(proj, "sess-fp.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  return dir;
+}
+const fpUse = (id: string, mid: string, command: string) => ({ type: "assistant", message: { id: mid, usage: { output_tokens: 1 }, content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
+const fpResult = (id: string, over: any = {}) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok", ...over }] } });
+const fpRun = (dir: string) => guardFpFromLogs({ HOME: dir, CLAUDE_CONFIG_DIR: dir }, null, fpWindow).guards.find((g: any) => g.member === "block-edit-live-settings.sh");
+
+test("a later call with no recorded result, or one issued in the refused call's own message, is not a reaction", () => {
+  const cmd = "sed -i s/foo/bar/ /home/u/.claude/settings.json";
+  const refused = [fpUse("toolu_A", "m1", cmd), fpResult("toolu_A", { is_error: true, content: "PreToolUse:Bash hook error: blocked" })];
+  expect(fpRun(fpTranscript([...refused, fpUse("toolu_A2", "m2", cmd)]))).toMatchObject({ joined: 1, reached_anyway: 0, stopped: 1 });
+  expect(fpRun(fpTranscript([...refused, fpUse("toolu_A2", "m2", cmd), fpResult("toolu_A2")]))).toMatchObject({ reached_anyway: 1 });
+  expect(fpRun(fpTranscript([fpUse("toolu_A", "m1", cmd), fpUse("toolu_A2", "m1", cmd), fpResult("toolu_A", { is_error: true, content: "PreToolUse:Bash hook error: blocked" }), fpResult("toolu_A2")]))).toMatchObject({ reached_anyway: 0, stopped: 1 });
+});
+
+test("a missing or unreadable log set reads absent, and a write guard with no matched Bash call is never harmful", () => {
+  expect(guardFpFromLogs({ HOME: tmpdir(), CLAUDE_CONFIG_DIR: tmpdir() }, null, { ...fpWindow, logs: [join(tmpdir(), "no-such-hook-runs.jsonl")] })).toEqual({ state: "absent", logs_unreadable: 0 });
+  const bare = { refusals: 500, joined: 480, reached_anyway_rate: 0.6, no_write_verb_rate: null };
+  expect(guardVerdict({ ...bare, member: "block-edit-live-settings.sh" })).toBe("keep");
+  expect(guardVerdict({ ...bare, member: "block-tail-pipe-on-gates.sh" })).toBe("harmful");
+});
+
 test("a guard that fires often and mostly changes nothing is harmful, anything under the thresholds is keep", () => {
   const row = (over: any) => ({ refusals: 500, joined: 480, reached_anyway_rate: 0.6, no_write_verb_rate: null, ...over });
   expect(guardVerdict(row({}))).toBe("harmful");
@@ -1824,7 +1849,7 @@ test("the page shows each guard's refusals, reached-anyway, no-write-verb, react
   const fp = fpFixture();
   const html = await page(roll([bEval(1, [bTool("Read", 5, {})])], [], { guardFp: () => fp }));
   const row = Object.fromEntries(cells(html, "data-guard-fp").map(([k, c]: any) => [k, c]));
-  expect(row["block-edit-live-settings.sh"]).toEqual(["block-edit-live-settings", "3", "3", "66.7%", "50.0%", "29 (+660 cache reads)", "Keep"]);
+  expect(row["block-edit-live-settings.sh"]).toEqual(["block-edit-live-settings", "3", "3", "66.7%", "50.0%", "29 (+660 cache reads)", "Keep (too few matched to judge)"]);
   expect(row["guard-bus-store.sh"].slice(1, 6)).toEqual(["1", "0", "—", "—", "0 (+0 cache reads)"]);
   const absent = await page(roll([bEval(1, [bTool("Read", 5, {})])], [], { guardFp: () => ({ state: "absent" }) }));
   expect(absent).toContain('data-guard-fp-state="absent"');
