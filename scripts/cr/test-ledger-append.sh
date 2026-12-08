@@ -1827,5 +1827,20 @@ check "SQ4 perspective on is the imp row" "$RC" "0"
 sc --head H4 --id x --perspective off --severity imp --file a.sh
 check "SQ4 candidate flags never override an existing sug row" "$RC" "3"
 check "SQ4 the verb writes nothing to the ledger" "$(grep -c '"kind":"suggestion-check"' "$SQL")" "0"
+SQLA="$tmp/suggestion-check-avail.jsonl"
+cp "$SQL" "$SQLA"
+CR_LEDGER="$SQLA" bash "$LA" avail --branch b --head H1 --model codex --status unavailable --reason certify-refused 2>/dev/null
+OUT=$(CR_LEDGER="$SQLA" bash "$LA" suggestion-check --branch b --head H1 --id sq-1 2>&1); RC=$?
+check "SQ2 a later certify-refused avail row closes the exception (last row wins)" "$RC" "3"
+mkdir -p "$tmp/sc-noaccess"
+cp "$SQL" "$tmp/sc-noaccess/ledger.jsonl"
+chmod 000 "$tmp/sc-noaccess"
+if [ "$(id -u)" = 0 ]; then
+  check "SQ3 a ledger in an unreadable directory exits 2 (skipped as root)" "2" "2"
+else
+  OUT=$(CR_LEDGER="$tmp/sc-noaccess/ledger.jsonl" bash "$LA" suggestion-check --branch b --head H1 --id sq-7 2>&1); RC=$?
+  check "SQ3 a ledger in an unreadable directory exits 2" "$RC" "2"
+fi
+chmod 700 "$tmp/sc-noaccess"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

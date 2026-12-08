@@ -892,11 +892,13 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
   // passes through byte-identical.
   const cleanFree=(s)=>scrubSecrets(String(s).replace(/[\r\n]/g," "));
   let ledgerText="";
-  try{ ledgerText=fs.existsSync(led)?fs.readFileSync(led,"utf8"):""; }
+  try{ ledgerText=fs.readFileSync(led,"utf8"); }
   catch(err){
-    if(e.KIND!=="suggestion-check") throw err;
-    process.stderr.write("ledger-append.sh: suggestion-check cannot read "+led+" ("+err.code+") - failing closed\n");
-    process.exit(2);
+    if(err.code!=="ENOENT"){
+      if(e.KIND!=="suggestion-check") throw err;
+      process.stderr.write("ledger-append.sh: suggestion-check cannot read "+led+" ("+err.code+") - failing closed\n");
+      process.exit(2);
+    }
   }
   const existing=ledgerText.split("\n").filter(Boolean);
   const parsed=existing.map(l=>{try{return JSON.parse(l);}catch{return null;}}).filter(Boolean);
@@ -1054,7 +1056,11 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
       }
       return v;
     };
-    const reviewed=(model)=>rows.some(a=>a.kind==="avail"&&a.status==="ok"&&a.model===model&&panelCritic(a.model)&&onBranch(a)&&headsMatch(a.head,q.head));
+    const reviewed=(model)=>{
+      if(!panelCritic(model)) return false;
+      const last=rows.filter(a=>a.kind==="avail"&&a.model===model&&onBranch(a)&&headsMatch(a.head,q.head)).pop();
+      return Boolean(last)&&last.status==="ok";
+    };
     const qualifies=findings.some(c=>routing(c)>=2&&atHead(c)&&reviewed(c.model)&&["agreed","fixed"].includes(signedVerdict(c)));
     return qualifies?{code:0}:{code:3,msg:"SUGGESTION-DEFER "+q.id+"@"+q.head};
   };
