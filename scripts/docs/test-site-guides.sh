@@ -152,6 +152,21 @@ nojs_missing() {
   printf '%s' "$out"
 }
 
+sstep_regions_missing() {
+  python3 -I -c '
+import re, sys
+t = open(sys.argv[1], encoding="utf-8").read()
+steps = re.findall(r"<details class=\"sstep\"[^>]*>(.*?)</details>", t, flags=re.S)
+if not steps:
+    print("no static installer steps")
+for i, s in enumerate(steps, 1):
+    if not re.search(r"<div class=\"term\"><pre[^>]*>\s*\S", s):
+        print("step %d: no terminal region" % i)
+    if not re.search(r"<div class=\"means\">.*?<li>\s*\S", s, flags=re.S):
+        print("step %d: no explanation region" % i)
+' "$1"
+}
+
 check_page() {
   local page="$1" keys rel err text unknown dead ref ids id hit want got
   rel="${page#"$ROOT"/}"
@@ -207,6 +222,11 @@ check_page() {
   fi
 
   if [ "${page##*/}" = installer-journey.html ]; then
+    got="$(sstep_regions_missing "$page")"
+    if [ -z "$got" ]; then ok "$rel shows every installer step's terminal and explanation with scripts removed"; else bad "$rel installer steps lack a static region" "$(printf '%s' "$got" | head -3 | tr '\n' '|')"; fi
+  fi
+
+  if [ "${page##*/}" = installer-journey.html ]; then
     want="$(wizard_steps)"
     got="$(guide_steps "$page")"
     if [ -n "$want" ] && [ "$want" = "$got" ]; then ok "$rel question steps match the wizard order ($want)"; else bad "$rel question steps differ from bin.js askQuestions()" "wizard: $want / guide: $got"; fi
@@ -257,6 +277,19 @@ for want in installer-journey:sstep loops-and-graphs:sloop; do
     bad "control: the NOJS check accepted ${want%%:*} without its first static block"
   fi
 done
+
+if [ -f "$ROOT/docs/guide/installer-journey.html" ]; then
+  for want in term means; do
+    python3 -I -c 'import re,sys; t=open(sys.argv[1],encoding="utf-8").read(); print(re.sub(r"<div class=\"" + sys.argv[2] + r"\">.*?</div>\n", "", t, count=1, flags=re.S), end="")' "$ROOT/docs/guide/installer-journey.html" "$want" > "$tmp/regions.html"
+    if cmp -s "$tmp/regions.html" "$ROOT/docs/guide/installer-journey.html"; then
+      bad "control: the $want region was not found to remove; the control proved nothing"
+    elif [ -n "$(sstep_regions_missing "$tmp/regions.html")" ]; then
+      ok "control: an installer step without its $want region is reported"
+    else
+      bad "control: the NOJS check accepted an installer step without its $want region"
+    fi
+  done
+fi
 
 printf '<p>Run <span class="mono">adopt.ps1</span> in Git Bash.</p>\n' > "$tmp/trail.html"
 if [ -n "$(trail_stale "$tmp/trail.html")" ]; then

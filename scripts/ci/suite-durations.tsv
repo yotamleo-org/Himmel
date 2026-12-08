@@ -1365,7 +1365,9 @@ scripts/handover/chief-kit/test-drift-summary-wait.sh	0
 scripts/handover/chief-kit/test-pr-watch.sh	31
 scripts/handover/chief-kit/test-quota-no-hang.sh	84
 scripts/handover/chief-kit/test-silent-go-merge.sh	29
-scripts/handover/chief-kit/test-tick-fields-late.sh	400
+scripts/handover/chief-kit/test-tick-fields-late-holds.sh	105
+scripts/handover/chief-kit/test-tick-fields-late-pool.sh	130
+scripts/handover/chief-kit/test-tick-fields-late.sh	165
 scripts/handover/chief-kit/test-version-approval-alert.sh	0
 scripts/handover/test-one-rule-per-gate-docs.sh	0
 scripts/hooks/test-afk-denied-to-request.sh	1
@@ -1442,7 +1444,6 @@ scripts/handover/chief-kit/test-owe.sh	4
 scripts/handover/chief-kit/test-proof-completion.sh	133
 scripts/handover/chief-kit/test-readiness-worker.sh	13
 scripts/handover/chief-kit/test-readiness.sh	5
-scripts/handover/chief-kit/test-scope-approve.sh	19
 scripts/handover/chief-kit/test-spec-cc.sh	0
 scripts/handover/chief-kit/test-spec-signer-alert.sh	0
 scripts/handover/chief-kit/test-t4-event-fixes.sh	61

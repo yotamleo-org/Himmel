@@ -25,6 +25,7 @@ SEP = "\x1f"
 
 _HERE = os.path.dirname(os.path.realpath(__file__))
 LEDGER_CORPUS = "himmel-code"
+AMEND_AUTH = os.path.join(_HERE, "ledger-amend-auth.js")
 EGRESS_EVAL = os.path.realpath(os.path.join(_HERE, "..", "guardrails", "egress-matrix-eval.mjs"))
 GITLEAKS_CONFIG = os.path.realpath(os.path.join(_HERE, "..", "..", ".gitleaks.toml"))
 PUBLIC_ORIGIN_RE = re.compile(
@@ -49,6 +50,8 @@ REMOTE_FIELDS = (
     "rationale_backed",
     "reason",
     "claim_cluster_id",
+    "reason_code",
+    "in_increment",
 )
 REMOTE_TEXT_FIELDS = ("claim_text", "diff_hunk", "surrounding_context", "reason", "file_path")
 EGRESS_EVAL_TIMEOUT_S = 30
@@ -853,6 +856,50 @@ def default_paths():
     return top, ledger, seeds, kf
 
 
+def read_authorised_ledger(ledger_path):
+    """Return ledger lines with unsigned lowering amends dropped, via ledger-amend-auth.js filterLines."""
+    with open(ledger_path, encoding="utf-8") as fh:
+        lines = [ln for ln in fh.read().split("\n") if ln.strip()]
+    def is_amend(ln):
+        try:
+            obj = json.loads(ln)
+        except ValueError:
+            return False
+        return isinstance(obj, dict) and obj.get("kind") == "amend"
+
+    if not any(is_amend(ln) for ln in lines):
+        return lines
+    prog = (
+        "const l=JSON.parse(require('fs').readFileSync(0,'utf8'));"
+        "process.stdout.write(JSON.stringify(require(process.argv[1]).filterLines(l)))"
+    )
+    env = {k: v for k, v in os.environ.items() if not k.startswith("NODE_")}
+    try:
+        proc = subprocess.run(
+            ["node", "-e", prog, AMEND_AUTH],
+            input=json.dumps(lines),
+            capture_output=True,
+            text=True,
+            timeout=EGRESS_EVAL_TIMEOUT_S,
+            env=env,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise ExportError("amend authorisation filter failed; ledger amends cannot be trusted")
+        return json.loads(proc.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise ExportError("amend authorisation filter unavailable; ledger amends cannot be trusted") from None
+
+
+def in_increment_flag(value):
+    """Map a stamped increment value to True (in), False (outside-delta, pre-existing) or None."""
+    if value == "in":
+        return True
+    if value in ("outside-delta", "pre-existing"):
+        return False
+    return None
+
+
 def _ledger_key(head, fid, artifact, perspective):
     return SEP.join([str(head or ""), str(fid or ""), str(artifact or "diff"), str(perspective or "off")])
 
@@ -880,16 +927,13 @@ def export_dataset(
     kf_rules = load_known_findings_rules(known_findings_path)
 
     raw_rows = []
-    with open(ledger_path, encoding="utf-8") as fh:
-        for line in fh:
-            if not line.strip():
-                continue
-            try:
-                obj = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(obj, dict):
-                raw_rows.append(obj)
+    for line in read_authorised_ledger(ledger_path):
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            raw_rows.append(obj)
 
     amends = {}
     substantive_reasons = collections.defaultdict(list)
@@ -1048,6 +1092,8 @@ def export_dataset(
                 label = 0
                 label_tier = "disproved_with_reason" if rationale_backed else "boilerplate_disproved"
 
+            raw_code = eff.get("reason_code")
+            reason_code = raw_code if isinstance(raw_code, str) and raw_code else None
             strict_defect_label = 1 if label_tier == "real_defect" else (0 if label == 0 else None)
             resp_model = responding.get(
                 (r.get("branch"), raw_head, slug, r.get("artifact") or "diff"), ""
@@ -1085,6 +1131,8 @@ def export_dataset(
                     "reason": best_reason,
                     "fingerprint": str(r.get("fingerprint") or ""),
                     "claim_cluster_id": cdigest,
+                    "reason_code": reason_code,
+                    "in_increment": in_increment_flag(eff.get("increment")),
                     "known_finding_matches": match_known_findings(kf_rules, file_path, claim_text),
                 }
             )

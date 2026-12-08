@@ -1,5 +1,5 @@
 import { createContext, Fragment, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { applyKey, BOARD_URL, BRIEF_IDLE, BRIEF_URL, briefNext, ciCount, failKind, normalizeBoard, openAt, ROLLUP_URL, stageSegments, STAGES, type Board, type BoardWorker, type Drawer, type Joined, type Rollup, type RollupCard, type RollupCompared, type Section, type Stage } from "./board-model";
+import { applyKey, BOARD_URL, BRIEF_IDLE, BRIEF_URL, briefNext, ciCount, failKind, incomingQueueView, normalizeBoard, openAt, ROLLUP_URL, stageSegments, STAGES, type Board, type BoardQueue,type BoardWorker, type Drawer, type Joined, type Rollup, type RollupCard, type RollupCompared, type Section, type Stage } from "./board-model";
 import { runHash } from "./fleet-model";
 
 const POLL_MS = 5_000;
@@ -81,6 +81,18 @@ export function SectionsStrip({ sections }: { sections: Section[] }) {
         <p className="bd-note-body">{s.body}</p>
       </article>)}
     </div>
+  </details>;
+}
+
+export function IncomingQueue({ queue, boardError = null }: { queue?: BoardQueue; boardError?: string | null }) {
+  const view = incomingQueueView(queue, boardError);
+  if (!view) return null;
+  return <details className="bd-incoming" open aria-label="Incoming, in queue order">
+    <summary>{view.heading}</summary>
+    {view.kind !== "ok" && <p className="bd-nod" role="status">{view.message}</p>}
+    {view.kind === "ok" && view.rows.length === 0 && view.emptyNote && <p className="quiet">{view.emptyNote}</p>}
+    {view.kind === "ok" && view.rows.length > 0 && <ol className="bd-incoming-list">{view.rows.map((r) => <li key={r.key} className="bd-incoming-row">{r.line}</li>)}</ol>}
+    {view.kind === "ok" && view.moreLine && <p className="bd-incoming-more quiet">{view.moreLine}</p>}
   </details>;
 }
 

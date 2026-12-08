@@ -31,6 +31,8 @@ NOT_ROLES = {
         "a chief helper agent: it drafts briefs and workers.json for the chief; it holds no seat in a shift",
     ".claude/agents/ticket-auditor.md":
         "a chief helper agent: it audits tickets for the chief; it holds no seat in a shift",
+    ".claude/agents/auditor.md":
+        "a chief helper agent: it runs read-only audit and research for the chief; it holds no seat in a shift",
     ".claude/agents/page-reviewer.md":
         "a chief helper agent: it reviews one docs page for the chief; it holds no seat in a shift",
     ".claude/agents/edit-runner.md":

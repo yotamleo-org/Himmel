@@ -1839,8 +1839,43 @@ python_heredoc_readonly() {
     _py_heredoc_body "$1" && _py_body_readonly "$_PYH_BODY" 0
 }
 
+_plain_dir_no_symlink() {
+    local p=$1 pre="" part
+    [ -d "$p" ] || return 1
+    p=${p#/}
+    while [ -n "$p" ]; do
+        part=${p%%/*}
+        pre="$pre/$part"
+        [ -L "$pre" ] && return 1
+        case "$p" in */*) p=${p#*/} ;; *) p="" ;; esac
+    done
+    return 0
+}
+
 python_heredoc_scratch_write() {
-    _py_heredoc_body "$1" && _py_body_readonly "$_PYH_BODY" 1
+    local c=$1 rcd rc2=0
+    local h
+    _PYH_CD_SCRATCH=0
+    rcd="^cd[[:space:]]+([^[:space:]]+)[[:space:]]*&&[[:space:]]*(python.*)\$"
+    if [[ $c =~ $rcd ]]; then
+        local cdp=${BASH_REMATCH[1]}
+        local rest=${BASH_REMATCH[2]}
+        case "$cdp" in \~/*) cdp="${HOME:-}/${cdp#\~/}" ;; esac
+        case "$cdp" in *..* | *[!A-Za-z0-9_./-]* | */./* | *//*) ;; *)
+            h="${HOME:-}"
+            if [ -n "$h" ]; then
+                case "$cdp" in
+                    "$h"/himmel_tmp/[A-Za-z0-9_]*)
+                        _plain_dir_no_symlink "$cdp" && { _PYH_CD_SCRATCH=1; _PYH_CD_DIR=$cdp; c=$rest; }
+                        ;;
+                esac
+            fi
+            ;;
+        esac
+    fi
+    _py_heredoc_body "$c" && _py_body_readonly "$_PYH_BODY" 1 || rc2=1
+    _PYH_CD_SCRATCH=0
+    return "$rc2"
 }
 
 _ansi_words_inert() {
@@ -1894,9 +1929,48 @@ _py_body_readonly() {
     [[ $body =~ $rnonascii ]] && return 1
     ob=$body
     if [ "$mode" = 1 ]; then
+        if [ "${_PYH_CD_SCRATCH:-0}" = 1 ]; then
+            local rvopen='open[[:space:]]*\([[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*,[[:space:]]*[\x27"][wa][bt]?[\x27"][[:space:]]*\)' vn vm vc ra va
+            local -a vnames=() vassigns=()
+            local vi chk rvread rvword
+            rvopen=${rvopen//\\x27/\'}
+            while [[ $ob =~ $rvopen ]]; do
+                vm=${BASH_REMATCH[0]}
+                vn=${BASH_REMATCH[1]}
+                ra="(^|$nl|;)[[:space:]]*${vn}[[:space:]]*=[[:space:]]*[\x27\"]([A-Za-z0-9_][A-Za-z0-9_.-]*)[\x27\"][[:space:]]*($nl|;|\$)"
+                ra=${ra//\\x27/\'}
+                [[ $ob =~ $ra ]] || return 1
+                va=${BASH_REMATCH[0]}
+                vc=${BASH_REMATCH[2]}
+                vnames+=("$vn")
+                vassigns+=("$va")
+                ob=${ob/"$vm"/"open('$vc','w')"}
+            done
+            vi=0
+            while [ "$vi" -lt "${#vnames[@]}" ]; do
+                vn=${vnames[$vi]}
+                chk=${ob/"${vassigns[$vi]}"/ }
+                rvread="open[[:space:]]*\([[:space:]]*${vn}[[:space:]]*(,[^()]*)?\)"
+                while [[ $chk =~ $rvread ]]; do chk=${chk/"${BASH_REMATCH[0]}"/ x }; done
+                chk=$(printf '%s' "$chk" | sed -E "s/'[^']*'|\"[^\"]*\"/S/g") || return 1
+                rvword="(^|[^A-Za-z0-9_])${vn}([^A-Za-z0-9_]|\$)"
+                [[ $chk =~ $rvword ]] && return 1
+                vi=$((vi + 1))
+            done
+        fi
         while [[ $ob =~ $rwopen ]]; do
             wm=${BASH_REMATCH[0]}
             wp=${BASH_REMATCH[1]}
+            if [ "${_PYH_CD_SCRATCH:-0}" = 1 ]; then
+                case "$wp" in
+                    [A-Za-z0-9_]*)
+                        case "$wp" in */* | *..* | *.[Cc][Ll][Aa][Uu][Dd][Ee]* | *[!A-Za-z0-9_.-]*) return 1 ;; esac
+                        [ -L "${_PYH_CD_DIR:-/nonexistent}/$wp" ] && return 1
+                        ob=${ob/"$wm"/ x }
+                        continue
+                        ;;
+                esac
+            fi
             case "$wp" in /tmp/* | /var/tmp/*) ;; *) return 1 ;; esac
             case "$wp" in *..* | *.[Cc][Ll][Aa][Uu][Dd][Ee]* | *'$'* | *'%'* | *'{'* | *\\*) return 1 ;; esac
             wp=$(canon "$wp") || return 1
@@ -1919,11 +1993,17 @@ _py_body_readonly() {
         -e 's/(^|[^a-z0-9_.])os\.(path|environ|getenv|getcwd|listdir|stat|sep|walk|scandir|fspath)([^a-z0-9_]|$)/\1 \3/g' \
         -e 's/(^|[^a-z0-9_.])os\.(path|environ|getenv|getcwd|listdir|stat|sep|walk|scandir|fspath)([^a-z0-9_]|$)/\1 \3/g')
     [[ $b =~ $rfrom ]] && return 1
+    case "$b" in *\\* | *'#'* | *"'''"* | *'"""'* | *'`'*) return 1 ;; esac
+    lit=$(printf '%s\n' "$b" | sed -E -e "s/'[^']*'|\"[^\"]*\"/0/g") || return 1
+    case "$lit" in *\'* | *\"*) return 1 ;; esac
+    wp=${b//replace/}
+    wm=${lit//replace/}
+    [ $((${#b} - ${#wp})) -eq $((${#lit} - ${#wm})) ] || return 1
+    b=$(printf '%s\n' "$b" | sed -E "s/\.[[:space:]]*replace[[:space:]]*\([[:space:]]*('[^']*'|\"[^\"]*\")[[:space:]]*,[[:space:]]*('[^']*'|\"[^\"]*\")[[:space:]]*\)/.x/g") || return 1
     b2=$b
     while [[ $b2 =~ $ropen ]]; do b2=${b2/"${BASH_REMATCH[0]}"/ }; done
     [[ $b2 =~ open[[:space:]]*\( ]] && return 1
     [[ $b2 =~ $rbareopen ]] && return 1
-    case "$b" in *\\* | *'#'* | *"'''"* | *'"""'* | *'`'*) return 1 ;; esac
     lit=$(printf '%s\n' "$b" | sed -E -e "s/'[^']*'|\"[^\"]*\"/0/g")
     case "$lit" in *\'* | *\"*) return 1 ;; esac
     words=$(printf '%s' "$lit" | tr -c 'a-z0-9_' '\n')
@@ -1933,7 +2013,7 @@ _py_body_readonly() {
             import | as | with | for | in | if | else | elif | not | and | or | is | none | true | false | try | except | finally | pass) ;;
             print | len | sorted | sum | min | max | any | all | list | dict | set | tuple | str | int | float | bool | range | enumerate | zip | reversed | isinstance | open) ;;
             json | pathlib | collections | itertools | datetime | path | load | loads | dumps | get | keys | values | items | read | read_text | readlines | splitlines) ;;
-            strip | split | join | startswith | endswith | lower | upper | expanduser | home | joinpath | exists | isfile | isdir | basename | dirname | format | append | sort | index | count) ;;
+            strip | rstrip | lstrip | find | split | join | startswith | endswith | lower | upper | expanduser | home | joinpath | exists | isfile | isdir | basename | dirname | format | append | sort | index | count) ;;
             d | data | f | k | v | x | i | j | n | e | s | t | p | h | cfg | conf | config | settings | hooks | line | lines | text | name | names | key | val | value | result | item) ;;
             *) return 1 ;;
         esac

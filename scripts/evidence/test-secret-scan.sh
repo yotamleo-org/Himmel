@@ -11,7 +11,7 @@ SCAN="$ROOT/scripts/evidence/secret-scan.mjs"
 P=0
 FAILN=0
 pass() { P=$((P + 1)); printf 'ok - %s\n' "$1"; }
-has() { local cls="$1" out; shift; out="$(node "$SCAN" "$@" 2>&1)"; printf '%s\n' "$out" | grep -q "^$cls "; }
+has() { local cls="$1" out; shift; out="$(node "$SCAN" "$@" 2>&1)"; grep -q "^$cls " <<< "$out"; }
 bad() { FAILN=$((FAILN + 1)); printf 'FAIL - %s\n' "$1" >&2; }
 
 command -v node >/dev/null 2>&1 || { echo "FAIL - node is missing" >&2; exit 1; }
@@ -40,20 +40,20 @@ LISTS="$SUITE/lists"
 mkdir -p "$LISTS"
 addl() { printf '%s\t%s\n' "$2" "$3" >> "$LISTS/$1"; }
 hit_batch() {
-    local label="$1" args="$2" l files="" c p n=0 miss=0 out rc
+    local label="$1" args="$2" l files="" c p n=0 miss=0 outf="$SUITE/batch.out" rc
     shift 2
     for l in "$@"; do
         [ -f "$LISTS/$l" ] || continue
         while IFS="$(printf '\t')" read -r c p; do files="$files $p"; done < "$LISTS/$l"
     done
     # shellcheck disable=SC2086
-    out="$(node "$SCAN" $args $files 2>&1)"; rc=$?
+    node "$SCAN" $args $files > "$outf" 2>&1; rc=$?
     [ "$rc" -eq 1 ] || { miss=$((miss + 1)); printf 'FAIL - %s: scanner exit %s, wanted 1\n' "$label" "$rc" >&2; }
     for l in "$@"; do
         [ -f "$LISTS/$l" ] || continue
         while IFS="$(printf '\t')" read -r c p; do
             n=$((n + 1))
-            printf '%s\n' "$out" | grep -qx "$c $p:2" || { miss=$((miss + 1)); printf 'FAIL - %s: no %s at %s:2\n' "$label" "$c" "${p#"$F"/}" >&2; }
+            grep -qxF "$c $p:2" "$outf" || { miss=$((miss + 1)); printf 'FAIL - %s: no %s at %s:2\n' "$label" "$c" "${p#"$F"/}" >&2; }
         done < "$LISTS/$l"
     done
     if [ "$miss" -eq 0 ] && [ "$n" -gt 0 ]; then pass "$label ($n fixtures hit)"; else bad "$label ($miss of $n missed)"; fi
@@ -258,6 +258,20 @@ bnd fc provider-key "fc-$(rep 0 16) $(rep 1 16)" "rfc-$(rep 0 16) $(rep 1 16)" #
 bnd tg provider-key "12345678:$(rep t 17) $(rep t 18)" "12345678901:$(rep t 17) $(rep t 18)" # gitleaks:allow
 bnd assign secret-assignment 'FOO_TOKEN=abcd efgh' 'xFOO_TOKEN=abcd efgh'
 
+printf 'x%s%s\n' "$(rep A 200000)" 'KEY=abcdefghij' > "$F/perf4b.txt"
+t0="$(date +%s%N)"; node "$SCAN" --only-view 4b "$F/perf4b.txt" >/dev/null 2>&1; perf_rc=$?; t1="$(date +%s%N)"
+perf_ms=$(((t1 - t0) / 1000000))
+if [ "$perf_rc" -eq 0 ] && [ "$perf_ms" -lt 3000 ]; then pass "(k) 4b runs in linear time on a crafted 200k-char x...KEY= word run (${perf_ms} ms)"; else bad "(k) 4b crafted word run: rc=$perf_rc, ${perf_ms} ms (wanted rc 0, under 3000 ms)"; fi
+printf 'x%s\n%s %s\n' "$(rep A 2000)" 'FOO_TOKEN=abcd' 'efgh' > "$F/perf4b-real.txt"
+has secret-assignment --only-view 4b "$F/perf4b-real.txt" && pass "(k) 4b still catches a real assignment after a rejected in-word match" || bad "(k) 4b real assignment after a rejected run"
+
+RNDP="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(1500).toString("base64").replace(/[^A-Za-z0-9]/g, "").slice(0, 60))')"
+printf 'header\n%s\n' "$RNDP" > "$F/noent.txt"
+printf 'header\nsk-proj-%s\n' "$(rep a 20)" > "$F/noent-key.txt"
+has high-entropy "$F/noent.txt" && pass "(r) a high-entropy run is high-entropy by default" || bad "(r) default entropy"
+node "$SCAN" --no-entropy "$F/noent.txt" >/dev/null 2>&1 && pass "(r) --no-entropy skips only the high-entropy check" || bad "(r) --no-entropy on a random run"
+has provider-key --no-entropy "$F/noent-key.txt" && pass "(r) --no-entropy still reports a provider key" || bad "(r) --no-entropy keeps the key rules"
+
 printf '%s\n%s\n' "$(rep a 40)" "$(rep b 64)" > "$F/hex.txt"
 if node "$SCAN" "$F/hex.txt" >/dev/null 2>&1; then pass "(h) a 40-hex SHA and a 64-hex sha256 pass"; else bad "(h) hex"; fi
 node -e '
@@ -327,8 +341,8 @@ node "$SCAN" --only-view 3 "$F/english.txt" >/dev/null 2>&1; [ $? -eq 2 ] && pas
 CANARY_KEY="sk-proj-$A20"
 printf 'x\n%s\ncanary-operator-name\n' "$CANARY_KEY" > "$F/canary.txt" # gitleaks:allow
 out="$(node "$SCAN" "$F/canary.txt" 2>&1; node "$SCAN" --identity "$IDENT" "$F/canary.txt" 2>&1; node "$SCAN" --raw "$F/canary.txt" 2>&1)"
-if printf '%s\n' "$out" | grep -q '^provider-key ' && printf '%s\n' "$out" | grep -q '^identity ' \
-    && ! printf '%s\n' "$out" | grep -qF "$CANARY_KEY" && ! printf '%s\n' "$out" | grep -qF "canary-operator-name"; then pass "(o) output names the class and line, never the canary"; else bad "(o) canary output"; fi
+if grep -q '^provider-key ' <<< "$out" && grep -q '^identity ' <<< "$out" \
+    && ! grep -qF "$CANARY_KEY" <<< "$out" && ! grep -qF "canary-operator-name" <<< "$out"; then pass "(o) output names the class and line, never the canary"; else bad "(o) canary output"; fi
 
 big=("$F/canary.txt")
 for _ in $(seq 3000); do big+=("$F/canary.txt"); done
@@ -349,7 +363,7 @@ for pat in 'ls .himmel' 'cat .env' 'cat x/.env.local' 'secret-tool lookup x' 'ke
     n=$((n + 1))
     { cat "$DRV"; printf '%s\n' "$pat"; } > "$F/drv$n.sh"
     out="$(node "$SCAN" --driver "$F/drv$n.sh" 2>&1)"; rc=$?
-    if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "^driver-secret-path $F/drv$n.sh:6\$"; then pass "(p) driver pattern $n gives driver-secret-path at its line"; else bad "(p) driver pattern $n: rc=$rc"; fi
+    if [ "$rc" -eq 1 ] && grep -q "^driver-secret-path $F/drv$n.sh:6\$" <<< "$out"; then pass "(p) driver pattern $n gives driver-secret-path at its line"; else bad "(p) driver pattern $n: rc=$rc"; fi
 done
 printf '# not-shown: a\necho x\n' > "$F/h1.sh"
 printf '# evidence: a\n# evidence: b\n# not-shown: a\n' > "$F/h2.sh"

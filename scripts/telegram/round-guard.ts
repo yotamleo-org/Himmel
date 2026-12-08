@@ -1,37 +1,6 @@
-// scripts/telegram/round-guard.ts. The symptom-brief loop breaker.
-//
-// Live incident (2026-08-04): one ticket burned FOUR CR review rounds across
-// four overnight workers without landing. Every round's dispatch brief described
-// the PREVIOUS round's defect; nobody ever wrote down the invariant all four
-// defects shared (what identity a CR certificate is keyed to). The orchestrator
-// holds the full history and kept handing the symptom forward; the worker lane
-// inherits nothing and can only fix what the brief names. Nothing in the system
-// noticed "this ticket is on round N" and forced a change of approach, so per
-// CLAUDE.md's structural>instructional doctrine this guard makes the dispatch
-// REFUSE, rather than adding more handover prose.
-//
-// Mechanism: the CR ledger (<git-common-dir>/cr-critic-scores.jsonl) already
-// records review evidence per branch. The counter follows the TICKET's
-// trailing sequence of heads with blocking critic findings across every branch
-// that carries the ticket key; a clean response resets that sequence. The
-// budget is keyed on the ticket, not the branch or the panel, so a respawned
-// panel on a fresh branch (or an anonymous dispatch) cannot reset it. Two-stage escalation (see the threshold constants below for the
-// operator decision + evidence): at ROUND_WARN_THRESHOLD consecutive blocking
-// reviews the dispatch is refused unless the brief carries a substantive
-// `INVARIANT:` section, the property every prior round's defect violated,
-// which the whole fix must preserve; at
-// ROUND_ESCALATE_THRESHOLD the CHEAP LANE ITSELF is refused. The permitted
-// paths are a judgment-tier lane given the abstraction as the task, or an
-// explicit recorded operator override (--rounds-override). The guard cannot
-// check an invariant is TRUE; it forces the escalation step all four
-// rounds skipped.
-//
-// FAIL-OPEN by design: no ticket key extractable, no ledger, unreadable ledger,
-// malformed lines, all pass. This is a workflow guard against an expensive
-// loop, not a security gate; blocking every dispatch on a fresh clone (no
-// ledger) or a keyless exploratory brief would be a worse failure than the one
-// it prevents. The refusal itself is self-serviceable (add the section and
-// re-dispatch), so there is no bypass env var to leak into automation.
+// scripts/telegram/round-guard.ts. The symptom-brief loop breaker: counts the ticket's trailing blocking CR review rounds from the CR ledger (<git-common-dir>/cr-critic-scores.jsonl) across every branch carrying its key.
+// At ROUND_WARN_THRESHOLD a dispatch is refused without a substantive `INVARIANT:` section; at ROUND_ESCALATE_THRESHOLD the cheap lane is refused unless a judgment-tier lane or --rounds-override is used.
+// FAIL-OPEN (no ticket key, no or unreadable ledger, malformed lines): a workflow guard against an expensive loop, not a security gate.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 

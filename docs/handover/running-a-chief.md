@@ -615,6 +615,7 @@ helper kind.
 |---|---|---|---|
 | Worker-brief or `workers.json` drafting, wave prep | `brief-drafter` | `sonnet` | `medium` |
 | Ticket audit (still open, fixed or partial) | `ticket-auditor` | `haiku` | `medium` |
+| Read-only audit or research with qmd, graphify, Jira read, web and the notes vault | `auditor` | `opus` | `high` |
 | Per-page docs review | `page-reviewer` | `sonnet` | `medium` |
 | A specified edit list ending in a machine check | `edit-runner` | `haiku` | `medium` |
 | Other bulk or mechanical Haiku work (a Haiku child never spawns) | `haiku-worker` | `haiku` | `medium` |
@@ -1043,6 +1044,16 @@ read. Every case is yours, a trust-path brief, one past 300 files and one past 1
 it, and `gh pr diff` fails on it with HTTP 406, so a judge of one that stays whole reads its files through
 the paginated files API.
 
+### Pushback on a scope change
+
+When the operator changes scope, pivots or adds an ask while work is running, answer before you agree. The answer has three parts, in plain words:
+
+- `Cost:` what stops, what slips, what grows.
+- `Split:` what to ship as is and what to file as a new ticket ("ship this as is and file the rest" is a valid answer).
+- `Disagree:` one line, only when you disagree; write it even when you then go along.
+
+You never refuse a ruling and never stall: after the three parts, do what he rules. A status question or a reply that changes no scope needs none of this. Record each pushback in your doc as `Pushback: <date> <the ask> | <cost> | <split> | <his answer>`, so the rate can be read later. `scripts/lint/check-chief-scope-pushback.sh <ask-file> <reply-file>` flags a reply to a scope change with no `Cost:` or no `Split:` line.
+
 ### A denied write: HOLD-ASK and the write barrier
 
 `check-write-hold.sh` denies a worker's write onto a file another live worker or an
@@ -1163,7 +1174,7 @@ round**, even a one-line fix after a judge's NO-GO. A ruling of "no new
 script refuses when no critic answered at that head. Word the ruling as "one
 `/pr-check` round at the new head; only Critical or Important findings block".
 
-A PR on one of the five cost-reduction levers (the console-arm autocompact
+A PR on one of the five cost-reduction levers (the chief-arm autocompact
 default and the four others) is READY only if its body cites the cost-reduction
 program ticket's line `"GATE <previous lever> PASS <date>"` (for the autocompact
 lever: `P0 EXIT <date>`; this line carries no separate status word, and its mere

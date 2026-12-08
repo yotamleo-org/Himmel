@@ -1,29 +1,7 @@
 #!/usr/bin/env bash
-# worker-graph.sh — run `graphify query|explain|path` from a worker worktree against the
-# PRIMARY checkout's graphify-out/.
-#
-# WHY: graphify-out/ is gitignored, so a fresh worktree has no graph and a bare
-# `graphify query` fails with "graph file not found". graphify honours the
-# GRAPHIFY_OUT env var, but a `VAR=` prefix typed in a worker drops to the
-# classifier; this wrapper sets it itself. Read-only: it never builds a graph.
-#
-# Usage: bash scripts/graphify/worker-graph.sh query|explain|path <graphify args...>
-#   A larger default --budget (graphify's own 2000 tokens truncates most
-#   answers) is added unless you pass --budget; a TRUNCATED answer gets a
-#   re-run line naming this wrapper on stderr.
-#   query and explain run with graphify's --rationale when the installed graphify has it: a semantic node's stored `rationale` text
-#   follows its NODE line as ` WHY <text>` (query) or is printed as a Rationale line (explain).
-#   A query naming a file or identifier also starts from that node (anchor-seeds.py); the files
-#   whose content best matches its words are added after any anchors (semantic-seeds.py).
-#   A query with no anchor whose best file match is weak (semantic-seeds.py scored) and no --budget
-#   of yours is answered on WEAK_BUDGET tokens under a LOW CONFIDENCE header naming that file.
-#   A why/how query lists doc and rationale nodes before code symbols (rank-why-how.py).
-#   WORKER_GRAPH_OUT=<dir> reads <dir>/graph.json instead of the primary's (the staleness eval's scratch graphs).
-#   With no WORKER_GRAPH_OUT and no graph for the cwd's repo (a vault), the graph of the checkout
-#   this wrapper lives in answers, with a NOTE naming it.
-#   An explain whose name matches several nodes of one file is answered on that file's node, with a NOTE.
-#   If the graph's built_at_commit is behind this worktree's HEAD, a NOTE goes
-#   to stderr (the answer is still printed) so a stale graph is never silent.
+# worker-graph.sh — run `graphify query|explain|path` from a worker worktree against the PRIMARY checkout's graphify-out/ (gitignored, so a worktree has none); read-only, never builds a graph.
+# Usage: bash scripts/graphify/worker-graph.sh query|explain|path <graphify args...>; adds a larger default --budget and, when installed, --rationale.
+# WORKER_GRAPH_OUT=<dir> reads <dir>/graph.json instead; a NOTE on stderr says when the graph's built_at_commit is behind this worktree's HEAD.
 set -u
 
 # shellcheck source=../lib/timeout-bin.sh

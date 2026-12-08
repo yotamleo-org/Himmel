@@ -4150,6 +4150,112 @@ git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/primary/.claude/work
 git -C "$SANDBOX/primary" worktree remove --force "$WT2" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/prim" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$HOMEWT" 2>/dev/null || true
+N1TMP="$T3H/himmel_tmp/n1"
+mkdir -p "$N1TMP" "$T3H/himmel_tmp/n1lnk-target"
+ln -s "$AGY_GEM_CFG" "$T3H/himmel_tmp/n1lnk"
+n1_py() {
+    printf 'cd %s && python3 - <<'"'"'EOF'"'"'\n%s\nEOF' "$1" "$2"
+}
+N1_BODY=$'p=\'x.md\'\ns=open(p).read()\ns=s.replace(\'see ~/.gemini/config\',\'b\')\nopen(p,\'w\').write(s)'
+assert_rc "N1-1 python heredoc rewriting a relative scratch file after cd into ~/himmel_tmp/<name>, text naming ~/.gemini/config, allows" 0 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "$N1_BODY")" HOME="$T3H")"
+assert_rc "N1-2 control: the same body after cd into a non-scratch directory denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$SANDBOX/primary" "$N1_BODY")" HOME="$T3H")"
+assert_rc "N1-3 control: a write path with .. denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_BODY//x.md/..\/x.md}")" HOME="$T3H")"
+assert_rc "N1-4 control: the path variable assigned twice denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "p='y.md'"$'\n'"$N1_BODY")" HOME="$T3H")"
+assert_rc "N1-5 control: an absolute write into the gemini config denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "open('$AGY_GEM_CFG/hooks.json','w').write('x')")" HOME="$T3H")"
+assert_rc "N1-6 control: cd into a symlink under ~/himmel_tmp that points at the gemini config denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$T3H/himmel_tmp/n1lnk" "${N1_BODY//x.md/hooks.json}")" HOME="$T3H")"
+ln -s "$AGY_GEM_CFG/hooks.json" "$N1TMP/sl.md"
+assert_rc "N1-8 control: the relative target is itself a symlink into the gemini config denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_BODY//x.md/sl.md}")" HOME="$T3H")"
+assert_rc "N1-9 control: the path variable rebound by a for loop denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "s='see ~/.gemini/config'"$'\n'"p='x.md'"$'\n'"for p in ('hooks.json',): pass"$'\n'"open(p,'w').write(s)")" HOME="$T3H")"
+assert_rc "N1-10 python heredoc whose path variable name also appears inside its filename literal allows" 0 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "data='data.json'"$'\n'"s=open(data).read().replace('see ~/.gemini/config','b')"$'\n'"open(data,'w').write(s)")" HOME="$T3H")"
+assert_rc "N1-11 control: an escaped quote in a literal before the write denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "data='data.json'"$'\n'"t=open(data).read().replace('it\\'s see ~/.gemini/config','b')"$'\n'"open(data,'w').write(t)")" HOME="$T3H")"
+assert_rc "N1-12 control: an unterminated quote before the write denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "data='data.json'"$'\n'"t=open(data).read().replace('see ~/.gemini/config,'b')"$'\n'"open(data,'w').write(t)")" HOME="$T3H")"
+assert_rc "N1-13 control: pathlib .replace() renaming the live settings file denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"import pathlib"$'\n'"pathlib.Path('$PRIMARY/.claude/settings.json').replace('$N1TMP/x.json')"$'\n'"EOF" HOME="$T3H")"
+assert_rc "N1-14 control: pathlib .replace() onto the live settings file inside the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "import pathlib"$'\n'"pathlib.Path('out.txt').replace('$PRIMARY/.claude/settings.json')")" HOME="$T3H")"
+assert_rc "N1-17 control: a bound pathlib .replace method called through an alias onto the gemini config denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"import pathlib"$'\n'"f=pathlib.Path('x.md').replace"$'\n'"f('$AGY_GEM_CFG/hooks.json')"$'\n'"EOF" HOME="$T3H")"
+assert_rc "N1-18 control: the same alias inside the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "import pathlib"$'\n'"f=pathlib.Path('out.txt').replace"$'\n'"f('$AGY_GEM_CFG/hooks.json')")" HOME="$T3H")"
+assert_rc "N1-19 control: a one-argument pathlib .replace() whose literal holds a comma denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "import pathlib"$'\n'"pathlib.Path('out.txt').replace('x,' and '$AGY_GEM_CFG/hooks.json')")" HOME="$T3H")"
+n1_esc_body() {
+    printf '%s\n%s\n%s' "d = ''" "x = d.replace('\\', ',$2(\"$1\",chr(119))$3,') + d.replace('#', 'y')" ")"
+}
+n1_q() {
+    printf "'%s'" "${1//\'/\'\"\'\"\'}"
+}
+N1_ESC_OPEN=$(n1_esc_body "$PRIMARY/.claude/settings.json" open "")
+N1_ESC_PRINT=$(n1_esc_body "$PRIMARY/.claude/settings.json" "print(1,file=open" ")")
+assert_rc "N1-20 control: an escaped quote closing a two-literal .replace hides a live open(P, chr(119)) in a read-only heredoc, denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"$N1_ESC_OPEN"$'\n'"EOF" HOME="$T3H")"
+assert_rc "N1-21 control: the same shape inside the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "$N1_ESC_OPEN")" HOME="$T3H")"
+assert_rc "N1-22 control: the same shape as python3 -c denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 -c $(n1_q "$N1_ESC_OPEN")" HOME="$T3H")"
+assert_rc "N1-23 control: the print(file=open(P, chr(119))) variant in a read-only heredoc denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"$N1_ESC_PRINT"$'\n'"EOF" HOME="$T3H")"
+assert_rc "N1-24 control: the print(file=open(P, chr(119))) variant in the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "$N1_ESC_PRINT")" HOME="$T3H")"
+assert_rc "N1-25 control: the print(file=open(P, chr(119))) variant as python3 -c denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 -c $(n1_q "$N1_ESC_PRINT")" HOME="$T3H")"
+N1_BS2="\\\\"
+N1_RP="p='x.md'"$'\n'"s=open(p).read()"$'\n'"s=s.replace('see ~/.gemini/config','b')"$'\n'
+assert_rc "N1-26 control: a backslash alone inside a two-literal .replace denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_RP}s=s.replace('$N1_BS2','b')"$'\n'"open(p,'w').write(s)")" HOME="$T3H")"
+assert_rc "N1-27 control: a comment marker alone inside a two-literal .replace denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_RP}s=s.replace('#','b')"$'\n'"open(p,'w').write(s)")" HOME="$T3H")"
+assert_rc "N1-28 a second plain two-literal .replace in the same body allows" 0 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_RP}s=s.replace('a','b')"$'\n'"open(p,'w').write(s)")" HOME="$T3H")"
+N1_SET="$PRIMARY/.claude/settings.json"
+N1_LIT=$'import json\n'"d = 'x.replace(' ; m = \"w\" ; open(\"$N1_SET\", m) ; s = ',' ; t = ')'"
+N1_LITP=$'import json\n'"d = 'x.replace(' ; m = \"w\" ; print(\"{}\", file=open(\"$N1_SET\", m)) ; s = ',' ; t = ')'"
+N1_LITM=$'import json\n'"d = \"it's .replace(\" ; m = 'w' ; open(\"$N1_SET\", m) ; s = \",\" ; t = \")\""
+N1_LITR=$'import json\n'"d = 'replace' ; m = \"w\" ; open(\"$N1_SET\", m)"
+assert_rc "N1-29 control: .replace( inside a string literal hides open(P, m) on the live settings in a read-only heredoc, denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"$N1_LIT"$'\n'"EOF" HOME="$T3H")"
+assert_rc "N1-30 control: the same shape inside the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "$N1_LIT")" HOME="$T3H")"
+assert_rc "N1-31 control: the same shape as python3 -c denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 -c $(n1_q "$N1_LIT")" HOME="$T3H")"
+assert_rc "N1-32 control: the print(file=open(P, m)) variant in a read-only heredoc denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"$N1_LITP"$'\n'"EOF" HOME="$T3H")"
+assert_rc "N1-33 control: the print(file=open(P, m)) variant in the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "$N1_LITP")" HOME="$T3H")"
+assert_rc "N1-34 control: the print(file=open(P, m)) variant as python3 -c denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 -c $(n1_q "$N1_LITP")" HOME="$T3H")"
+assert_rc "N1-35 control: a mixed-quote literal holding .replace( hides open(P, m), denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"$N1_LITM"$'\n'"EOF" HOME="$T3H")"
+assert_rc "N1-36 control: the same mixed-quote shape in the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "$N1_LITM")" HOME="$T3H")"
+assert_rc "N1-37 control: the same mixed-quote shape as python3 -c denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 -c $(n1_q "$N1_LITM")" HOME="$T3H")"
+assert_rc "N1-38 control: a literal holding replace alone beside a live open(P, m) denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"$N1_LITR"$'\n'"EOF" HOME="$T3H")"
+assert_rc "N1-39 control: a literal holding replace alone in the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "$N1_LITR")" HOME="$T3H")"
+assert_rc "N1-40 control: a literal holding replace alone as python3 -c denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 -c $(n1_q "$N1_LITR")" HOME="$T3H")"
+assert_rc "N1-41 a two-literal .replace with a double-quoted apostrophe argument allows" 0 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_RP}s=s.replace(\"it's\",'b')"$'\n'"open(p,'w').write(s)")" HOME="$T3H")"
+assert_rc "N1-15 control: pathlib .replace() onto the gemini config denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"import pathlib"$'\n'"pathlib.Path('x.md').replace('$AGY_GEM_CFG/hooks.json')"$'\n'"EOF" HOME="$T3H")"
+assert_rc "N1-16 control: pathlib .replace() onto the gemini config inside the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "import pathlib"$'\n'"pathlib.Path('out.txt').replace('$AGY_GEM_CFG/hooks.json')")" HOME="$T3H")"
+assert_rc "N1-7 control: cp into the primary's .claude/settings.json still denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $N1TMP/x.md $PRIMARY/.claude/settings.json" HOME="$T3H")"
+
 git -C "$SANDBOX/primary" worktree remove --force "$WTDIRECT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$T3WT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt3" 2>/dev/null || true

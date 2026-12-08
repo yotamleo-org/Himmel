@@ -11,7 +11,7 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 # shellcheck disable=SC1091
 . "$REPO/scripts/lib/override-env.sh"
 scrub_override_env
-unset CLAUDE_GLM_CONFIG_DIR
+unset CLAUDE_GLM_CONFIG_DIR HIMMEL_MAINTAINER_ACTION HIMMEL_CONSOLE HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_SIGNER T3M_DB
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/t3-guard-conformance.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
@@ -455,6 +455,31 @@ for tool in $PREVIEW_TOOLS; do
     run_claude guard-t3-thread-tools.sh "$tool" "$ARGS_SEND" allow "$tool allowed on claude"
     run_codex "$tool" "$ARGS_SEND" allow "$tool allowed on codex"
     run_antigravity "$tool" "$ARGS_SEND" allow "$tool allowed on antigravity"
+done
+
+echo "== T3 maintainer thread, schedule and inherit rules (K1): the same verdict on every registry harness =="
+printf '{"providerInstances":{"claudeAgent_maintainer-hooks":{"driver":"claudeAgent","enabled":true,"config":{}},"claudeAgent_worker-impl":{"driver":"claudeAgent","enabled":true,"config":{}}}}\n' > "$T3CODE_HOME/userdata/settings.json"
+cat > "$TMP/mkdb.py" <<'EOF'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.executescript("""
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, provider_instance_id TEXT, payload_json TEXT, active_provider_thread_id TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, payload_json TEXT);
+CREATE TABLE scheduled_tasks (task_id TEXT PRIMARY KEY, thread_id TEXT, model_selection_json TEXT);
+""")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('T-maint','claudeAgent_maintainer-hooks','{}','PT-maint')")
+con.execute("INSERT INTO scheduled_tasks VALUES ('S-bound-maint','T-maint',NULL)")
+con.commit()
+EOF
+python3 -I "$TMP/mkdb.py" "$T3CODE_HOME/userdata/statev2.sqlite" || bad "K1: the fixture DB could not be built"
+K1_SEND='{"threadId":"T-maint","message":"x"}'
+K1_RUN='{"taskId":"S-bound-maint"}'
+K1_LAUNCH='{"message":"x"}'
+for id in $HARNESS_IDS; do
+    run_harness "$id" t3_thread_send "$K1_SEND" deny "K1 G1: a send to a maintainer thread denied" "rule maintainer-thread"
+    run_harness "$id" run_scheduled_task_now "$K1_RUN" deny "K1 G17: firing a maintainer schedule denied" "rule maintainer-schedule"
+    HIMMEL_MAINTAINER_ACTION=hook-edit run_harness "$id" t3_thread_launch "$K1_LAUNCH" deny "K1 G12: an inheriting launch from a maintainer session denied" "maintainer-inherit (env)"
+    run_harness "$id" schedule_task "$SCHED_UNBOUND" allow "K1: an inheriting schedule with no session id and no maintainer env allowed"
 done
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

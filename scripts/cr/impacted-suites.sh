@@ -181,7 +181,7 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 . "$_ah_d/anchor-handoff.sh" || exit 2
 FAST_LOCAL_MAX_SECS=15
 FAST_LOCAL_PHASE=enforce
-FL_LOCK_WAIT=600
+FL_LOCK_WAIT=1800
 FL_SUITE_CAP=60
 FL_INFLIGHT=120
 FL_INNER_WAIT=120
@@ -322,6 +322,9 @@ runner_for() {
         marketplace/plugins/telegram-himmel/*.test.mjs|marketplace/plugins/telegram-himmel/*.test.js|marketplace/plugins/telegram-himmel/*.test.ts)
             rel="${path#marketplace/plugins/telegram-himmel/}"
             printf 'cd marketplace/plugins/telegram-himmel && bun test %q\n' "$rel" ;;
+        marketplace/plugins/luna-mcp/tests/*.test.ts)
+            rel="${path#marketplace/plugins/luna-mcp/tests/}"
+            printf 'cd marketplace/plugins/luna-mcp && npm run build && node --test %q\n' "dist/tests/${rel%.ts}.js" ;;
         *)
             echo "impacted-suites.sh: --runner has no CI-runner mapping for '${path}' — refusing to guess" >&2
             return 2 ;;
@@ -345,6 +348,7 @@ lessons|node-test|scripts/lessons/tests/*.test.mjs
 op-env-observability-mjs|node-test|"scripts/observability/*.test.mjs"
 himmelctl|node-test|scripts/himmelctl/test/*.test.js
 observability|bun-test|scripts/observability --path-ignore-patterns=
+luna-mcp|node-test|node-luna-mcp.jsonl
 EOF
 }
 
@@ -1792,7 +1796,7 @@ js_ci_refusal() {
             echo "CI skips it (bun reports its tests under the suites that import it, so CI writes no line for it): run it locally"; return 0 ;;
     esac
     case "$cmd" in
-        *"node_modules/.bin/vitest"*)
+        *"node_modules/.bin/vitest"*|"cd marketplace/plugins/luna-mcp "*)
             [ "$(node_suites_gate)" = true ] ||
                 echo "the node_suites gate is off for this diff, so CI does not run it: run it locally" ;;
     esac
@@ -2050,25 +2054,110 @@ fl_result_rc() {
     return 0
 }
 
-fl_jobs() {
+fl_cpus() {
     local n
-    case "${HIMMEL_WORKER:-0}:${HIMMEL_CONSOLE_LEG:-0}" in 1:*|*:1) echo 2; return ;; esac
     n=1
     if command -v nproc >/dev/null && n=$(nproc); then :
     elif command -v sysctl >/dev/null && n=$(sysctl -n hw.ncpu); then :
     elif command -v getconf >/dev/null && n=$(getconf _NPROCESSORS_ONLN); then :
     else n=1; fi
     case "$n" in ''|*[!0-9]*) n=1 ;; esac
-    n=$((n / 4))
+    printf '%s\n' "$n"
+}
+
+fl_fast_local_slots() {
+    local n
+    case "${HIMMEL_FAST_LOCAL_SLOTS:-}" in
+        ''|*[!0-9]*|0*) ;;
+        *)
+            n="$HIMMEL_FAST_LOCAL_SLOTS"
+            if [ "${#n}" -gt 2 ] || [ "$n" -gt 16 ]; then n=16; fi
+            printf '%s\n' "$n"; return ;;
+    esac
+    if [ "${HIMMEL_TEST_FIXTURE:-0}" = 1 ]; then echo 1; return; fi
+    n=$(( $(fl_cpus) / 8 ))
     [ "$n" -ge 1 ] || n=1
     [ "$n" -le 4 ] || n=4
     printf '%s\n' "$n"
 }
 
+fl_jobs() {
+    local n slots
+    case "${HIMMEL_WORKER:-0}:${HIMMEL_CONSOLE_LEG:-0}" in 1:*|*:1) echo 2; return ;; esac
+    slots=$(fl_fast_local_slots)
+    n=$(( $(fl_cpus) / (4 * slots) ))
+    [ "$n" -ge 1 ] || n=1
+    [ "$n" -le 4 ] || n=4
+    printf '%s\n' "$n"
+}
+
+fl_head_lock_stale() {
+    local pid=''
+    if [ -f "$1/pid" ]; then IFS= read -r pid < "$1/pid" || pid=''; fi
+    if [ -n "$pid" ]; then ! kill -0 "$pid" 2>/dev/null; return; fi
+    [ -n "$(find "$1" -maxdepth 0 -mmin +1)" ]
+}
+
+fl_head_lock_acquire() {
+    local dir="$fl_lock_dir/head-$head_sha.lock" deadline=$((SECONDS + FL_LOCK_WAIT))
+    mkdir -p "$fl_lock_dir" || return 2
+    while :; do
+        if mkdir "$dir" 2>/dev/null; then
+            fl_head_lock="$dir"
+            printf '%s\n' "$$" > "$dir/pid" || { fl_head_lock_release; return 2; }
+            return 0
+        fi
+        if fl_head_lock_stale "$dir"; then
+            if mkdir "$dir.reclaim" 2>/dev/null; then
+                if fl_head_lock_stale "$dir"; then rm -rf -- "$dir"; fi
+                rmdir "$dir.reclaim"
+                [ -e "$dir" ] || continue
+            elif [ -n "$(find "$dir.reclaim" -maxdepth 0 -mmin +1)" ]; then
+                rmdir "$dir.reclaim"
+            fi
+        fi
+        [ "$SECONDS" -lt "$deadline" ] || return 75
+        sleep 1
+    done
+}
+
+fl_head_lock_release() {
+    local pid=''
+    [ -n "${fl_head_lock:-}" ] || return 0
+    if [ -f "$fl_head_lock/pid" ]; then IFS= read -r pid < "$fl_head_lock/pid" || pid=''; fi
+    if [ -z "$pid" ] || [ "$pid" = "$$" ]; then rm -rf -- "$fl_head_lock"; fi
+    fl_head_lock=""
+}
+
 fl_mutex_acquire() {
-    local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT="$FL_LOCK_WAIT"
+    local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT="$FL_LOCK_WAIT" rc=0 started=$SECONDS
+    HIMMEL_SUITE_SLOTS=$(fl_fast_local_slots)
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT
-    suite_sem_acquire_ranked fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha" "$fl_rank"
+    trap 'fl_head_lock_release; rm -rf "$work"' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    rc=0
+    fl_head_lock_acquire || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        trap 'rm -rf "$work"' EXIT
+        trap - HUP INT TERM
+        return "$rc"
+    fi
+    SUITE_LOCK_WAIT=$((FL_LOCK_WAIT - (SECONDS - started)))
+    [ "$SUITE_LOCK_WAIT" -ge 1 ] || SUITE_LOCK_WAIT=1
+    suite_sem_acquire_ranked fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha" "$fl_rank" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        fl_head_lock_release
+        trap 'rm -rf "$work"' EXIT
+        trap - HUP INT TERM
+    fi
+    return "$rc"
+}
+
+fl_mutex_release() {
+    suite_sem_release
+    fl_head_lock_release
 }
 
 fl_resolve_rank() {
@@ -2361,7 +2450,7 @@ fl_run_phase() {
     fi
     (cd "$cwd" && exec env -u SUITE_STOP_ON_FAIL -u SUITE_IMPACTED_FROM_BASE -u SUITE_TIER_MODE -u SUITE_LOCK_DIR \
         -u SUITE_CHANGED_SINCE -u HIMMEL_SUITE_SEMAPHORE_DIR -u RST_SENTINEL_DIR -u HIMMEL_SUITE_LEDGER \
-        SUITE_JOBS="$jobs" SUITE_TIMEOUT="$FL_SUITE_CAP" SUITE_RUN_BUDGET="$budget" SUITE_ROTATE=0 SUITE_LOCK_WAIT=60 \
+        SUITE_JOBS="$jobs" SUITE_TIMEOUT="$FL_SUITE_CAP" SUITE_RUN_BUDGET="$budget" SUITE_ROTATE=0 SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$p/scan-root.lock" \
         HOME_CANARY_TIMEOUT="$cap" HOME_CANARY_REQUIRE_WITNESS=1 HOME_CANARY_STATUS_FILE="$p/canary.status" \
         SUITE_MANIFEST="$p/manifest" FAIL_LOG_DIR="$p/fail-logs" TMPDIR="$fl_tmp" \
         bash "$top/scripts/ci/home-canary.sh" --runner "$runner" --only-list "$p/list" .) > "$p/canary.log" 2>&1 &
@@ -2483,9 +2572,9 @@ fl_cleanup() {
     fi
     if [ "${fl_interrupt_surviving:-0}" -eq 0 ]; then
         fl_remove_base
-        [ ! -d "$fl_tmp" ] || rm -rf -- "$fl_tmp"
+        [ ! -d "$fl_run_tmp" ] || rm -rf -- "$fl_run_tmp"
     fi
-    suite_sem_release
+    fl_mutex_release
     fl_lock_telemetry
     rm -rf -- "$work"
 }
@@ -2619,8 +2708,10 @@ fl_fast_local() {
     fl_lock_dir="${fl_lock_dir:-$fl_real_home/.himmel/locks/fast-local.sem}"
     fl_state_dir="${fl_state_dir:-$fl_real_home/.himmel/state}"
     case "$fl_lock_dir" in /*) ;; *) return 2 ;; esac
-    fl_tmp="$fl_real_home/himmel_tmp/fast-local/${head_sha:0:12}/tmp"
-    fl_base_wt="$fl_real_home/himmel_tmp/fast-local/${head_sha:0:12}/base"
+    fl_head_tmp="$fl_real_home/himmel_tmp/fast-local/${head_sha:0:12}"
+    fl_run_tmp="$fl_head_tmp/$fl_run_id"
+    fl_tmp="$fl_run_tmp/tmp"
+    fl_base_wt="$fl_run_tmp/base"
     . "$is_dir/../lib/suite-semaphore.sh" || return 2
     . "$is_dir/../ci/suite-ledger.sh" || return 2
     fl_resolve_rank
@@ -2638,10 +2729,10 @@ fl_fast_local() {
     fl_lock_hold_start=$SECONDS
     if ! fl_interrupted_guard; then
         fl_status=invalid; fl_reason='interrupted-survivors'; fl_lock_outcome=survivors
-        fl_unrun_rows "$todo" "$fl_reason" > "$fl_row_file" || { suite_sem_release; fl_lock_telemetry; return 2; }
-        fl_write_record if-absent || { suite_sem_release; fl_lock_telemetry; return 2; }
+        fl_unrun_rows "$todo" "$fl_reason" > "$fl_row_file" || { fl_mutex_release; fl_lock_telemetry; return 2; }
+        fl_write_record if-absent || { fl_mutex_release; fl_lock_telemetry; return 2; }
         fl_summary "$fl_published_record"
-        suite_sem_release
+        fl_mutex_release
         fl_lock_telemetry
         return 2
     fi
@@ -2676,6 +2767,16 @@ fl_fast_local() {
         cp "$final_file" "$fl_row_file" || return 2
         fl_unrun_rows "$todo" pending >> "$fl_row_file" || return 2
     fi
+    for fl_stale in "$fl_head_tmp"/*; do
+        [ -e "$fl_stale" ] && [ "$fl_stale" != "$fl_run_tmp" ] || continue
+        fl_stale_base="$fl_stale"
+        [ ! -d "$fl_stale/base" ] || fl_stale_base="$fl_stale/base"
+        if git worktree list --porcelain | grep -Fx "worktree $fl_stale_base" >/dev/null; then
+            git worktree remove --force "$fl_stale_base" 2>/dev/null || :
+        fi
+        rm -rf -- "$fl_stale"
+    done
+    git worktree prune
     mkdir -p "$fl_tmp" || return 2
     fl_remove_base
     if [ -s "$todo" ]; then
@@ -2969,6 +3070,22 @@ if [ -s "$fl_class" ] || [ "$fl_check_warned" -eq 1 ]; then
     case "$fl_read" in invalid|stale|missing) fl_check_reason="$fl_read" ;; esac
     fl_telemetry check "$fl_check_verdict" anchor 0 "$fl_check_reason"
     printf 'FAST-LOCAL DEFERRED total=%s\n' "$fl_deferred" >&2
+fi
+sort -u "$skip_raw" > "$work/skip.sorted" || io_fail "sorting the SKIP verdicts"
+sort -u "$ruled_raw" > "$work/ruled.sorted" || io_fail "sorting the ruled SKIP verdicts"
+sort -u "$pass_raw" > "$work/pass.sorted" || io_fail "sorting the PASS verdicts"
+comm -23 "$work/skip.sorted" "$work/ruled.sorted" | comm -23 - "$work/pass.sorted" | comm -12 "$impacted" - > "$work/skip.bare" || io_fail "finding the bare SKIP verdicts"
+: > "$work/skip.refused"
+while IFS= read -r s; do
+    case "${s##*/}" in test-*.sh) continue ;; esac
+    why=$(js_ci_refusal "$s")
+    [ -n "$why" ] || continue
+    printf 'impacted-suites: SKIP NOT ACCEPTED %s (%s; item 19 takes no bare SKIP as evidence: write = PASS after a local run, or a chief-ruled SKIP)\n' "$s" "$why" >&2
+    printf '%s\n' "$s" >> "$work/skip.refused" || io_fail "writing the refused SKIP verdicts"
+done < "$work/skip.bare"
+if [ -s "$work/skip.refused" ]; then
+    sort -u "$work/skip.refused" | comm -23 "$have.local" - > "$have.kept" || io_fail "dropping the refused SKIP verdicts"
+    mv -f -- "$have.kept" "$have.local" || io_fail "dropping the refused SKIP verdicts"
 fi
 sort -u "$have.local" "$ci_ok" > "$have" || io_fail "merging the verdicts"
 missing="$work/missing"

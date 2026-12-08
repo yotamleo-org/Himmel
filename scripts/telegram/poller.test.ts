@@ -4231,7 +4231,7 @@ test("a code inside other text in the clippings chat is saved masked, never raw"
   try {
     expect(await c.route(c.msg("nonce K7QF code 123456, thanks"))).toBe(true);
     expect(c.clips).toHaveLength(1);
-    expect(c.clips[0]).toBe("nonce K7QF [number held], thanks");
+    expect(c.clips[0]).toBe("nonce K7QF code [number held], thanks");
   } finally { c.done(); }
 });
 

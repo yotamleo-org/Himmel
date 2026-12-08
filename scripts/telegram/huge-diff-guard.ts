@@ -1,36 +1,6 @@
-// scripts/telegram/huge-diff-guard.ts. The huge-diff lane guard.
-//
-// Live incident (2026-08): two consecutive claudex dispatches died before
-// editing a single file with "Prompt is too long · automatic compaction
-// failed: summarization produced empty response". Root cause: the target
-// branch had regenerated the TRACKED, generated artifact
-// graphify-out/graph.json (~15 MB / ~430k lines), so a worker orienting
-// itself with `git diff main` ingested ~408k diff lines and blew its context
-// window. The error named nothing useful, so the first diagnosis ("the brief
-// is too dense") was wrong and cost a second failed dispatch to disprove.
-//
-// The .gitattributes `-diff` entries (PR #1686, same ticket) already make git
-// report the two graph artifacts as `Bin` instead of hundreds of thousands of
-// diff lines, but they only protect a worktree whose TREE carries the entry:
-// a branch that predates #1686 and regenerated the graph still explodes when
-// ITS worktree runs `git diff main`, and a huge non-artifact file regenerates
-// the same failure class on any repo. This guard is the lane-boundary
-// backstop: name the dominating file BY NAME and its share, before the worker
-// launches, so the next misdiagnosis has the actual cause in the dispatch log.
-//
-// WARN-ONLY and FAIL-OPEN by design: a legitimately large branch must still
-// dispatch (unattended runs fail LOUD, never block); the guard
-// only makes the hazard visible. A probe that cannot evaluate (no default-
-// branch ref, broken git, a timed-out probe, git's rename-limit overflow, a
-// synthetic test repo) still dispatches, but logs exactly ONE stderr line per
-// fail-open path. A silent fail-open cannot be told apart from "no hazard".
-// The happy paths (hazard found, clean diff) log nothing.
-//
-// Shared seam (the defect class this repo keeps re-learning): ONE predicate
-// in this module, imported by both spawn-glm.ts and spawn-claudex.ts, never
-// copy-pasted into the two spawners (the moonshot fence bypass, PR #1680, and
-// the openrouter first-match-wins bug, #1691, were both a predicate written
-// twice and drifting).
+// scripts/telegram/huge-diff-guard.ts. The huge-diff lane guard: before a worker launches, name the file that dominates `git diff main` (a regenerated graphify-out/graph.json blew two claudex dispatches' context, 2026-08) and its share.
+// WARN-ONLY and FAIL-OPEN: a large branch still dispatches, and a probe that cannot evaluate logs exactly one stderr line per fail-open path; the happy paths log nothing.
+// ONE predicate here, imported by spawn-glm.ts and spawn-claudex.ts, never copy-pasted into the two spawners.
 
 // Thresholds, named once (round-guard convention: a number stated in a
 // comment drifts from the code, the code is the only home).

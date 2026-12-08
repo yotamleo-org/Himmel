@@ -27,7 +27,7 @@ CODEX_SRC="$ROOT/.codex/hooks.json"
 ADAPTER="$ROOT/scripts/hooks/antigravity-hook-adapter.sh"
 AGY_HOOKS="$ROOT/.agents/hooks.json"
 for f in "${CLAUDE_SRC[@]}" "$CODEX_SRC" "$ADAPTER" "$AGY_HOOKS" "$DOC"; do
-    [ -f "$f" ] || { echo "lane-parity-check: missing input: $f" >&2; exit 2; }
+    { [ -f "$f" ] && [ -r "$f" ]; } || { echo "lane-parity-check: missing or unreadable input: $f" >&2; exit 2; }
 done
 
 [ -r "$HERE/../lib/prim.sh" ] || { echo "lane-parity-check: scripts/lib/prim.sh unreadable" >&2; exit 2; }
@@ -146,6 +146,39 @@ while IFS= read -r line; do
 done < "$T/rows.txt"
 
 [ "$seen_header" = 1 ] || bad "no table rows between the cli-lane-parity anchors"
+
+REQUIRED_COMBOS="
+claude PreToolUse Bash guard-merge-compound.sh
+claude PreToolUse Bash block-unresolved-cr-merge.sh
+claude PreToolUse Edit check-write-hold.sh
+claude PreToolUse Write check-write-hold.sh
+claude PreToolUse Bash block-worker-write-fence.sh
+antigravity PreToolUse Bash guard-merge-compound.sh
+antigravity PreToolUse Bash block-unresolved-cr-merge.sh
+"
+agy_arm_of() {
+    case "$1" in Bash) echo run_command ;; Read) echo read_file ;; Edit) echo edit_file ;; Write) echo write_file ;; *) echo "$1" ;; esac
+}
+combo_wired() {
+    local lane="$1" tool="$2" hook="$3" f arm names
+    case "$lane" in
+        claude)
+            for f in "${CLAUDE_SRC[@]}"; do
+                jq -e --arg t "$tool" --arg h "$hook" '[.hooks.PreToolUse[]? | select((.matcher // "*") as $m | $m == "*" or $m == "" or ($t | test("^(" + $m + ")$"))) | .hooks[]?.command // empty | select(contains($h))] | length > 0' "$f" >/dev/null 2>&1 && return 0
+            done
+            return 1 ;;
+        antigravity)
+            arm="$(agy_arm_of "$tool")"
+            names="$(sed -n '/^build_claude_payload() {/,$p' "$ADAPTER" | sed -e 's/^[[:space:]]*#.*//' -e 's/[[:space:]]#.*//' \
+                | awk -v a="    $arm)" '$0 == a { f = 1; next } f && /^        ;;/ { f = 0 } f' | names_of)"
+            grep -qxF "$hook" <<< "$names" ;;
+        *) return 1 ;;
+    esac
+}
+while read -r lane event tool hook; do
+    [ -n "$lane" ] || continue
+    combo_wired "$lane" "$tool" "$hook" || bad "combination ($lane, $event, $tool, $hook): the guard is not wired on that tool for that lane"
+done <<< "$REQUIRED_COMBOS"
 
 sort -u "$T/rowed.txt" > "$T/rowed.sorted"
 while IFS= read -r h; do

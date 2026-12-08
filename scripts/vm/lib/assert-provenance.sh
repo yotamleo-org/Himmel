@@ -1,25 +1,6 @@
 #!/usr/bin/env bash
-# assert-provenance.sh — the named checks of the install-provenance round trip
-# Runs ON the guest after inventory
-# C, from scripts/vm/provenance-roundtrip.sh, and only reports: every check is
-# one line
-#     CHECK <group> <direction> <PASS|FAIL|SKIP> <name> — <detail>
-# and the verdict is the host's. Directions:
-#     too-much    uninstall removed or broke something of the user's
-#     too-little  uninstall left something of himmel's behind
-#     identity    a seeded file differs from its seeded bytes (either cause)
-#     ledger      the install ledger is missing, incomplete or unrecording
-#     precondition  the run could not observe a direction at all (RT_PROFILE=all
-#                 only: install armed no cadence crontab line, so a leftover one
-#                 would be invisible); a FAIL is never green, and it is in
-#                 neither count of the RED verdict
-# Inputs: $INV_BASE (default /tmp)/inv-{A,B,C} (inventory.sh), and next to this
-# script seeded.list, state.list, seed-state/ (all seed-provenance.sh),
-# ledger-B.jsonl (the harness's copy of the ledger after install, absent when
-# install wrote none) and, under RT_PROFILE=all, crontab-B.txt (`crontab -l`
-# after install). RT_PURGE=1 when the uninstall ran with --purge-state.
-# Exit 0 after reporting; 2 when an input is missing (nothing is judged).
-#
+# assert-provenance.sh — the named checks of the install-provenance round trip; runs ON the guest and only reports.
+# Each check is one line: CHECK <group> <direction> <PASS|FAIL|SKIP> <name> — <detail>. Exit 0 after reporting; 2 when an input is missing.
 # shellcheck disable=SC2016 # jq programs and literal shell lines are single-quoted on purpose.
 set -u
 export LC_ALL=C

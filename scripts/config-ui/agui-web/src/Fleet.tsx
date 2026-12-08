@@ -14,7 +14,7 @@ import { pageHref } from "../../public/nav.js";
 import { FLEET_URL } from "./stream";
 import { FleetFilterBar } from "./FleetMenu";
 import { chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, NO_FILTERS, rowHref, runHash, shortName, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Thread } from "./fleet-model";
-import { BoardContext, cardOf, DrawerView, Legend, SectionsStrip, StageDots, StateChip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
+import { BoardContext, cardOf, DrawerView, IncomingQueue, Legend, SectionsStrip, StageDots, StateChip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
 import { joinBoard, needsShown, openAt, parseView, viewHash, type Drawer, type Stage } from "./board-model";
 export { rowHref, orphanReason, visibleRows, consoleGroups, type Row } from "./fleet-model";
 type Node = { row: Row; kids: Node[] };
@@ -218,6 +218,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
         {s.finished.length > 0 && <Section id="finished" title="Finished" count={counts.finished} initial={false} force={filters.finished} className="fleet-closed">
           <Finished entries={s.finished} token={token} now={now} />
         </Section>}
+        {(board?.queue || boardError) && <IncomingQueue queue={board?.queue} boardError={boardError} />}
         </>}
       </main>
       {board && <DrawerView token={token} board={board} joined={joined} drawer={drawer} panel={panel} now={now} set={setDrawer} setPanel={setPanel} close={closeDrawer} />}

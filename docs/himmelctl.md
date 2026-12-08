@@ -25,6 +25,7 @@ ones change something.
 | `uninstall` | yes | |
 | `scope` | yes (`set`) | |
 | `profile` | yes (`lean`/`full`/`enable`/`disable`) | |
+| `skill-scan` | no (writes reports) | [skill-scan.md](skill-scan.md) |
 | `config` | yes (`set`) | |
 | `deps` | `ensure`/`upgrade` only | |
 | `gaps` | no | |

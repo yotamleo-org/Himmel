@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# test-himmelctl-path-shim.sh: hermetic coverage for the
-# himmelctl launcher written by both `install` and `update`.
-#
-# Covers: checkout-targeted creation, idempotent rewrite, moved-checkout
-# re-point, PATH-missing guidance without profile/PATH mutation, honest dry-run,
-# and install self-application.
+# test-himmelctl-path-shim.sh: hermetic coverage for the himmelctl launcher written by `install` and `update`.
 
 set -uo pipefail
 

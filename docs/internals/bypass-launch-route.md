@@ -143,6 +143,92 @@ The daemon and router use the same fixed grant path. Tests can supply
 refuses the request, and restart recovery leaves the pending request in place
 if it cannot read the grant file.
 
+## Clearing a peer taint by go code
+
+A session that read peer text is restricted until its taint is cleared. A chief
+can ask the operator to clear one session by queueing
+`<bucket>/bypass-queue/<id>.req` with these lines:
+
+```text
+kind=peer-untaint
+session=<session id>
+class=provisional | hard
+ticket=<ticket key>
+chief=<chief session name>
+reason=<one line, at most 120 printable characters>
+recommend=go | no | no:<reason>
+```
+
+Any other line refuses the request with `malformed peer-untaint: <field>`. The
+request skips launch preflight and needs no brief or model. A tainted session
+cannot file it, because the peer-taint gate denies it every call except the two
+bridge shapes. The chief files it.
+
+**The class is the daemon's, not the request's.** The daemon computes it from
+the same two names the gate tests. `hard` means `taint/<session>` exists.
+`provisional` means only `taint/<session>.pending.*` marks exist. A request whose
+`class=` disagrees is refused with `class mismatch: the session holds <class>`,
+and a session the gate would not restrict is refused with `nothing to clear`.
+Neither produces an ask or a go code. The operator gets only a `bypass-result`
+refusal notice. `--check --request` checks the fields only and never reads the
+taint state.
+
+**The ask** names the full session id, the class, how many taint files exist and
+how old the oldest is, what each file records (`verified read`, `Antigravity
+assumed taint (<tool>)`, `Antigravity step <n>`, or `no record` for a pending mark the hook left empty,
+which is every pending mark the shipped hooks write; the reasons `rc=<n>`,
+`runner-missing`, `taint-write-failed` and `uninspectable` appear only once the
+hooks' change ships), how many signed envelopes the session
+recorded, the chief's reason and the chief's recommendation. The reason is the
+only request text it shows, so a "false positive" story cannot hide a `verified
+read`.
+
+**After `go <code>`**, in this order:
+
+1. The daemon takes the snapshot again. If any taint file's name, inode, size or
+   content, the class, or the set of recorded envelopes changed since the ask, it
+   refuses with `REFUSED after go: the taint changed since the ask`, and removes
+   and approves nothing.
+2. It appends `granted_at=`, `go=` and `snap=` to the request before it writes
+   anything. A restart after that point ends the request as `.failed` with a card
+   saying the taint may be partly cleared.
+3. It approves the session's envelope pairs, then removes the taint files, then
+   appends the `taint/cleared.log` line (`by` is `telegram`, with `go`, `class`,
+   `files`, `pairs` and `chief` added to the keys `untaint.sh` writes). A failure
+   at any step ends the request as `.failed` with a `bypass-failed` card naming
+   the cause. The approval always runs before the removal, so a failed removal
+   never leaves a session unapproved and half cleared.
+
+**A clear is durable and exact.** The hooks record each signed envelope they see
+in `nonces/<session>` as a `<nonce> <mac>` pair. The go copies those pairs into
+`approved/<session>`, and the mark and resume hooks drop an envelope whose exact
+pair is there. A resume of the cleared session, or a re-read of its own old
+peer text, therefore does not taint it again. An envelope with a new nonce, or
+the same nonce with another MAC, still taints. Only this daemon writes
+`approved/`. The hooks' half (recording pairs, honoring approvals) ships as a
+separate change of the same ticket; until an install carries it, a go still clears
+the files, and the clear is not yet durable there.
+
+**What it refuses.** A taint, nonces or approved directory that is a symlink; a
+taint file that is a symlink, a directory or named outside
+`<session>[.pending.<tag>]`; a record line that is not a pair; or an existing
+`approved/<session>` that is not a regular file. Each refuses with `taint state
+unexpected`, or a `.failed` before anything is removed, and every file stays.
+
+**A check in flight at the clear.** A mark or resume check that started before
+the snapshot can still finish after it and mark the session again. The result
+card says so. If the session is still restricted, file a new request. The daemon
+does not coordinate with the hooks: a live provisional mark looks like an
+abandoned one, so a go can remove a restriction a hook is still verifying, and a
+hook that finishes against an already-snapshotted hard mark writes the same
+pathname the daemon then removes. The go-time digest catches only changes it
+sees at the re-snapshot. Treat a go as an operator decision that the session is
+safe, taken with that window open.
+
+The terminal command `scripts/peer-bridge/untaint.sh` stays as it is. Its clears
+are not durable: a resume can taint the session again, and the operator follows
+it with a go-code clear or a `/clear` of the session.
+
 ## How the flag list is built
 
 The list of hook flags is `scripts/himmelctl/lib/bypass-flags.json`, the

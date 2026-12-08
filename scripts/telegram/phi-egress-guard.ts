@@ -1,34 +1,6 @@
-// scripts/telegram/phi-egress-guard.ts
-// PHI/egress guard for env-injected worker spawns (spec D2). An env-injection
-// spawn bypasses the launcher's wrapper guards, so the SAME semantics are
-// re-implemented here against the SAME config files.
-//
-// Named for the invariant it enforces, not the lane that first needed it
-// this was `glm-guard.ts` until the GLM/Zhipu lane was dropped
-// (operator ruling 2026-08-19; `zai-glm` de-listed from the egress matrix
-// 2026-08-29). The predicate is a property of the target
-// DIRECTORY (is it PHI-marked or egress-denied), so it outlives any one lane.
-//
-// KEEP IN SYNC with scripts/claude-codex path_under_any / guard block.
-// Fail-closed: unreadable guard config refuses.
-// No --force override on this path (unattended lane; force stays interactive).
-//
-// The `cfgDir` default below is a DEPLOYED on-disk path shared with
-// scripts/claude-glm, and scripts/guardrails/egress-matrix.json defines the
-// `salus` corpus in exactly those path terms. It is deliberately NOT renamed
-// with this module: changing it would stop reading operators' existing lists,
-// a fail-OPEN regression on a PHI fence, and put the code out of step with
-// the authoritative matrix. Rename the module, never the config contract.
-//
-// NOTE (spec D2): dormant-by-construction in v1 (cwd is a spawn-created himmel
-// worktree); ships for the vault follow-up + investigation blocker (b).
-// spawn-claudex.ts deliberately does NOT call this module, it
-// calls scripts/claude-codex's own `--guard-check <dir>` check-only entry
-// instead, so the launcher stays the single owner of that lane's PHI/egress
-// verdict (two recognisers over the same directory could reach different
-// answers; one owner means they can't). This module remains the
-// env-injected-spawn path's implementation (spawn-glm.ts) and the TypeScript
-// side of scripts/telegram/test-phi-egress-guard-parity.sh's cross-lane check.
+// scripts/telegram/phi-egress-guard.ts — PHI/egress guard for env-injected worker spawns (spec D2): the same semantics as the launcher's wrapper guards, against the same config files. KEEP IN SYNC with scripts/claude-codex path_under_any.
+// Fail-closed (unreadable guard config refuses, no --force on this path); the `cfgDir` default is a deployed on-disk path shared with scripts/claude-glm and the egress matrix, so rename the module, never the config contract.
+// spawn-claudex.ts does not call it: scripts/claude-codex's own `--guard-check <dir>` stays the single owner of that lane's verdict.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";

@@ -202,17 +202,75 @@ test("a bounded run waits when the usage preflight says SKIPPED-BANK, and runs o
   }
 });
 
-test("Salus keeps its context file and prompt exactly: no profile, no ring", async () => {
-  const r = bridge();
+async function salusRun(r: string, text: string, onRun: (prompt: string, spawn: any) => void = () => {}) {
   const s = `group_${SALUS}`;
   await ensureSession(r, s);
   await writeMeta(r, s, { chat_id: SALUS, status: "idle", last_run_pid: null, last_run_at: null, task_name: null });
-  await appendLine(join(sessionDir(r, s), "inbox.jsonl"), JSON.stringify({ text: "file this", from: OP, ts: 1, operator: true }));
-  const prompts: string[] = []; let profile: unknown = "unset";
-  const run = makeRunFn(r, r, async (prompt, _c, _m, _l, _o, _s, _ob, _e, _mcp, spawn) => { prompts.push(prompt); profile = spawn?.profile; return { code: 0, capped: false, pid: 1 }; },
-    undefined, undefined, undefined, undefined, undefined, undefined, undefined, ACCESS, () => false, { profileOf: (c) => profileFor(c, ACCESS, ROUTES, profiles) });
+  await appendLine(join(sessionDir(r, s), "inbox.jsonl"), JSON.stringify({ text, from: OP, ts: 1, operator: true }));
+  const run = makeRunFn(r, r, async (prompt, _c, _m, _l, _o, _s, _ob, _e, _mcp, spawn) => {
+    onRun(prompt, spawn);
+    appendFileSync(join(sessionDir(r, s), "outbox.jsonl"), JSON.stringify({ text: `ack ${text}` }) + "\n");
+    return { code: 0, capped: false, pid: 1 };
+  }, undefined, undefined, undefined, undefined, undefined, undefined, undefined, ACCESS, () => false, { profileOf: (c) => profileFor(c, ACCESS, ROUTES, profiles) });
   await run(s);
+  return sessionDir(r, s);
+}
+
+test("an unprofiled group stays profile-less but gets bounded memory and neutral prompt wording", async () => {
+  const r = bridge();
+  let profile: unknown = "unset"; let prompt = "";
+  const sd = await salusRun(r, "file this", (p, spawn) => { prompt = p; profile = spawn?.profile; });
   expect(profile).toBeUndefined();
-  expect(prompts[0]).toContain("First, read your cross-run memory");
-  expect(existsSync(join(sessionDir(r, s), "turns.jsonl"))).toBe(false);
+  expect(prompt).toContain("This chat keeps its recent turns");
+  expect(prompt).not.toContain("runs the");
+  expect(prompt).not.toContain("First, read your cross-run memory");
+  const turns = readFileSync(join(sd, "turns.jsonl"), "utf8");
+  expect(turns).toContain("file this");
+  expect(turns).toContain("ack file this");
+});
+
+test("an oversized context.md in an unprofiled group is archived whole and the prompt carries only the newest 8 KB", async () => {
+  const r = bridge();
+  const sd = sessionDir(r, `group_${SALUS}`);
+  mkdirSync(sd, { recursive: true });
+  const big = Array.from({ length: 4000 }, (_, i) => `fact ${i} ${"y".repeat(90)}`).join("\n") + "\nLIVE-FACT-LAST\n";
+  writeFileSync(join(sd, "context.md"), big);
+  let prompt = "";
+  await salusRun(r, "hi", (p) => { prompt = p; });
+  const [name] = readdirSync(join(r, "memory-archive"));
+  expect(readFileSync(join(r, "memory-archive", name), "utf8")).toBe(big);
+  expect(prompt).toContain("LIVE-FACT-LAST");
+  expect(prompt).not.toContain("fact 0 ");
+  expect(Buffer.byteLength(readFileSync(join(sd, "context.md"), "utf8"), "utf8")).toBeLessThanOrEqual(NOTE_MAX_BYTES);
+});
+
+test("repeated turns in an unprofiled group keep only the last 10", async () => {
+  const r = bridge();
+  let sd = "";
+  for (let i = 0; i < 12; i++) sd = await salusRun(r, `msg ${i}`);
+  const lines = readFileSync(join(sd, "turns.jsonl"), "utf8").trim().split("\n");
+  expect(lines).toHaveLength(10);
+  expect(lines.at(-1)).toContain("ack msg 11");
+  expect(lines.join("\n")).not.toContain("msg 0\"");
+});
+
+test("deterministic routes never load or touch context.md", async () => {
+  for (const [chat, profile] of [[DIRECT, "chief-inbox"], [CLIPS, "clip"]] as const) {
+    const r = bridge();
+    const s = `group_${chat}`;
+    await ensureSession(r, s);
+    await writeMeta(r, s, { chat_id: chat, status: "idle", last_run_pid: null, last_run_at: null, task_name: null });
+    const sd = sessionDir(r, s);
+    const big = "z".repeat(NOTE_MAX_BYTES * 3);
+    writeFileSync(join(sd, "context.md"), big);
+    await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "x", from: OP, ts: 1, operator: true }));
+    let ran = 0;
+    const run = makeRunFn(r, r, async () => { ran++; return { code: 0, capped: false, pid: 1 }; },
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, ACCESS, () => false, { profileOf: (c) => profileFor(c, ACCESS, ROUTES, profiles) });
+    await run(s);
+    expect(ran, profile).toBe(0);
+    expect(readFileSync(join(sd, "context.md"), "utf8"), profile).toBe(big);
+    expect(existsSync(join(sd, "turns.jsonl")), profile).toBe(false);
+    expect(existsSync(join(r, "memory-archive")), profile).toBe(false);
+  }
 });
