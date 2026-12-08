@@ -75,7 +75,7 @@ export function decisionWords(ctx: Ctx, decision: string, words: string): Decisi
   const d = resolveDecision(decisionsDirFor(ctx.dir), decision);
   const c = checkWords(d.text, words);
   if (!c.ok) throw new Error(`release: --words for decision ${decision} (${d.rel}): ${c.why}`);
-  sealPin(ctx, d.path);
+  sealPin(ctx, d.path, d.sha256);
   return { decision_file: d.rel, decision_sha256: d.sha256, words: 1 };
 }
 

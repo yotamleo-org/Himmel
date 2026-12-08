@@ -25,8 +25,10 @@ export function archivePin(pinnedDir: string, bytes: Buffer): string {
 }
 
 /** At pin time: archive the pinned bytes and make the live decision file read-only. */
-export function sealPin(ctx: Ctx, livePath: string): void {
-  archivePin(pinnedDirFor(ctx), readFileSync(livePath));
+export function sealPin(ctx: Ctx, livePath: string, expectSha: string): void {
+  const bytes = readFileSync(livePath);
+  if (shaOf(bytes) !== expectSha) throw new Error(`release: ${livePath} changed while it was being pinned; re-run`);
+  archivePin(pinnedDirFor(ctx), bytes);
   chmodSync(livePath, 0o444);
 }
 
@@ -42,7 +44,8 @@ export function repin(ctx: Ctx, o: { row: string; cls: string; reason: string; p
     if (!row?.decision_sha256 || !row.decision_file) throw new Error(`release operator repin: ${o.row} is not a verified row that pins a decision file`);
     const prior = readFileSync(o.priorBytes as string);
     const dir = pinnedDirFor(ctx);
-    const archived = existsSync(join(dir, `${row.decision_sha256}.txt`));
+    const archPath = join(dir, `${row.decision_sha256}.txt`);
+    const archived = existsSync(archPath) && shaOf(readFileSync(archPath)) === row.decision_sha256;
     if (shaOf(prior) !== row.decision_sha256 && !archived) {
       throw new Error(`release operator repin: --prior-bytes hash to ${shaOf(prior)}, not the pin ${row.decision_sha256}, and that pin is not archived`);
     }
@@ -92,8 +95,11 @@ export function pinCheck(ctx: Ctx): PinReport {
     const names = existsSync(decisions) ? readdirSync(decisions) : [];
     for (const [n, pinned] of [...pinnedFiles].sort((a, b) => Number(a[0]) - Number(b[0]))) {
       const files = names.filter((x) => x.startsWith(`verbatim-decision-${n}-`));
-      if (files.length === 1) {
+      if (files.length === 1 && pinned.has(files[0])) {
         lines.push(`PIN NUMBER ${n} resolves=${files[0]}`);
+      } else if (files.length === 1) {
+        ok = false;
+        lines.push(`PIN NUMBER ${n} resolves=${files[0]} but the pinned file was ${[...pinned].join(', ')}: the number was reassigned`);
       } else if (!files.length) {
         ok = false;
         lines.push(`PIN NUMBER ${n} resolves=none`);

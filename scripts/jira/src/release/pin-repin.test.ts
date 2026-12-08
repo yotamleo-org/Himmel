@@ -70,6 +70,16 @@ describe('repin', () => {
     expect(() => repin(ctx, { row: ROW, cls: 'header', reason: 'x', priorBytes: p })).toThrow(/not archived/);
   });
 
+  it('does not accept a corrupted archive as proof of the original bytes', () => {
+    drift(`${ORIGINAL}added\n`);
+    const arch = join(root, 'specs', 'decisions', 'pinned', `${sha(ORIGINAL)}.txt`);
+    chmodSync(arch, 0o644);
+    writeFileSync(arch, 'corrupt');
+    const p = join(root, 'wrong.txt');
+    writeFileSync(p, 'something else');
+    expect(() => repin(ctx, { row: ROW, cls: 'header', reason: 'x', priorBytes: p })).toThrow(/not archived/);
+  });
+
   it('refuses a class outside header | framing | superseding and accepts each valid one', () => {
     drift(`${ORIGINAL}added\n`);
     expect(() => repin(ctx, { row: ROW, cls: 'cosmetic', reason: 'x', priorBytes: prior() })).toThrow(/not allowed/);
@@ -124,6 +134,15 @@ describe('pin-check', () => {
     expect(r.ok).toBe(false);
     expect(r.lines.some((l) => l.startsWith(`PIN ${ROW} DRIFT`))).toBe(true);
     expect(existsSync(arch)).toBe(false);
+  });
+
+  it('flags a number reassigned to a different file after the pinned one is removed', () => {
+    chmodSync(live, 0o644);
+    rmSync(live);
+    writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-7-other.txt'), 'other');
+    const r = pinCheck(ctx);
+    expect(r.ok).toBe(false);
+    expect(r.lines.find((l) => l.startsWith('PIN NUMBER 7'))).toMatch(/reassigned/);
   });
 
   it('flags a number collision: the pinned file keeps the number, the newcomer takes next-id', () => {
