@@ -285,13 +285,28 @@ _last_forced=$(cat "$_forced_stamp" 2>/dev/null) || _last_forced=""
 case "$_last_forced" in ''|*[!0-9]*) _last_forced=0 ;; esac
 _force_args=()
 [ "$((_now - 10#$_last_forced))" -lt 86400 ] || _force_args=(--force)
+_gout=$(mktemp "${TMPDIR:-/tmp}/ast-update-out.XXXXXX") || { echo "ast-update: FAILED -- could not create a temp file for graphify's output; nothing run. Exiting 5" >&2; exit 5; }
 set +e
 (
   CDPATH='' cd -- "$CORPUS_ROOT/" &&
     "${_lowprio[@]}" "$_graphify_bin" update "$PWD" ${_force_args[@]+"${_force_args[@]}"}
-)
+) > "$_gout"
 _graphify_rc=$?
 set -e
+cat "$_gout"
+_extract="null"; _changed="null"; _scanned="null"; _reason="null"
+if grep -qF 'JS/TS resolution inputs changed' "$_gout"; then
+  _reason='"js-resolution-inputs"'
+elif _inc=$(sed -En 's/.*Incremental: re-extracting ([0-9]+) of ([0-9]+) scanned.*/\1 \2/p' "$_gout" | tail -n 1) && [ -n "$_inc" ]; then
+  _extract="${_inc% *}"; _changed="$_extract"; _scanned="${_inc#* }"
+elif _inc=$(sed -En 's/.*Incremental: none of the ([0-9]+) scanned.*/\1/p' "$_gout" | tail -n 1) && [ -n "$_inc" ]; then
+  _extract=0; _changed=0; _scanned="$_inc"
+fi
+rm -f "$_gout"
+printf '{"ts":"%s","rc":%s,"forced":%s,"extract":%s,"changed":%s,"scanned":%s,"reason":%s}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_graphify_rc" "$([ "${#_force_args[@]}" -gt 0 ] && echo true || echo false)" \
+  "$_extract" "$_changed" "$_scanned" "$_reason" >> "$OUT_DIR/ast-update-runs.jsonl" 2>/dev/null \
+  || echo "ast-update: WARN could not append to $OUT_DIR/ast-update-runs.jsonl" >&2
 if [ -f "$_pre_ast" ]; then
   _kept="$OUT_DIR/graph.pre-ast.kept.json"
   if [ "$_graphify_rc" -eq 0 ] && [ -f "$OUT_DIR/graph.json" ] \
