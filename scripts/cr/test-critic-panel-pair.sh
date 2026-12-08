@@ -3,7 +3,8 @@
 set -uo pipefail
 unset HIMMEL_REPO CRITICS_JSON CRITICS_BASE_JSON CRITICS_LOCAL_JSON HIMMELCTL_CACHE_DIR BASH_ENV CR_LEDGER CRITIC_LEDGER_APPEND \
     CRITIC_FIRST_PASS CR_PROFILE CRITIC_PANEL_TIERS CRITIC_PARALLEL CRITIC_TIMEOUT_SECS CRITIC_PANEL_TOTAL_TIMEOUT_SECS \
-    CRITIC_PANEL_STARTED_AT CR_TRIVIALITY_OVERRIDE CR_CLAUDE_CRITIC_EFFORT HIMMEL_API_LANE CFP_GEMINI_API_LAUNCHER
+    CRITIC_PANEL_STARTED_AT CR_TRIVIALITY_OVERRIDE CR_CLAUDE_CRITIC_EFFORT HIMMEL_API_LANE CFP_GEMINI_API_LAUNCHER \
+    FM_BEHAV FM_VMODE FM_MUTATE FM_JUMP
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PANEL_SRC="${PAIR_PANEL_SRC:-$HERE/critic-panel.sh}"
 W="$(mktemp -d -t critic-panel-pair.XXXXXX)" || exit 1
@@ -37,7 +38,8 @@ done
 cp "$HERE/../guardrails/lib.sh" "$T/scripts/guardrails/lib.sh"
 cp "$PANEL_SRC" "$T/scripts/cr/critic-panel.sh"
 BASE_PANEL="$W/base-panel.sh"
-if git -C "$HERE" show origin/main:scripts/cr/critic-panel.sh > "$BASE_PANEL" 2>/dev/null && ! grep -q 'critic-pair.cjs' "$BASE_PANEL"; then :; else cp "$PANEL_SRC" "$BASE_PANEL"; fi
+BASE_OK=1
+if git -C "$HERE" show origin/main:scripts/cr/critic-panel.sh > "$BASE_PANEL" 2>/dev/null && ! grep -q 'critic-pair.cjs' "$BASE_PANEL"; then :; else BASE_OK=0; cp "$PANEL_SRC" "$BASE_PANEL"; fi
 mkdir -p "$W/basetree" && cp -R "$T/." "$W/basetree/" && cp "$BASE_PANEL" "$W/basetree/scripts/cr/critic-panel.sh"
 REAL_DATE="$(command -v date)"
 cat > "$W/bin/date" <<EOS
@@ -263,13 +265,17 @@ compare_base() {
     PANEL_USE="$W/basetree/scripts/cr/critic-panel.sh" run "${name}b" "$regname"; b="$(cat "$W/out-${name}b")|$(sed 's/START pid=[0-9]*/START/' "$W/err-${name}b")|$(norm_led)|$rc"
     CMP_A="$a"; CMP_B="$b"
 }
-compare_base n2 off
-check "QN2: with pair_scope absent, stdout, stderr and ledger rows equal C's base panel" "$CMP_A" "$CMP_B"
-has "QN2: the run really reviewed (findings on the ledger)" "$CMP_A" '"kind":"finding"'
-policy_off
-compare_base n3 both
-check "QN3: with CR_IMPL_FAMILY_SINCE unset, a guard-scope head runs as at base" "$CMP_A" "$CMP_B"
-policy_on
+if [ "$BASE_OK" = 1 ]; then
+    compare_base n2 off
+    check "QN2: with pair_scope absent, stdout, stderr and ledger rows equal C's base panel" "$CMP_A" "$CMP_B"
+    has "QN2: the run really reviewed (findings on the ledger)" "$CMP_A" '"kind":"finding"'
+    policy_off
+    compare_base n3 both
+    check "QN3: with CR_IMPL_FAMILY_SINCE unset, a guard-scope head runs as at base" "$CMP_A" "$CMP_B"
+    policy_on
+else
+    echo "skip - QN2, QN3: origin/main holds no pre-pair panel to compare against"
+fi
 
 new_repo scope; stamp claude-opus-5-5
 run n4 both
@@ -651,6 +657,20 @@ run n28f adv
 check "QN28: a promoted advisory row answers but is neither first nor a candidate" "$(qj '(pair.candidates || []).map((c) => c.slug).indexOf("adv-x")'):$(qj 'pair.first.slug')" "-1:gemini-api"
 check "QN28: it is never a second member either" "$(qj 'pair.second.slug')" "claude-pair"
 OVERLAY=""
+
+new_repo docs; stamp claude-opus-5-5
+run n29a tight "FM_BEHAV=codex=fail gemini-api@gemini-4-neon=exhaust gemini-api@gemini-4-flash=slow"
+check "QN29: a single-head chain stop writes no stopped attempt row" "$(qj 'r.filter((o) => o.kind === "attempt" && o.status === "stopped").length')" "0"
+check "QN29: the single-head chain stop reaches the same end as at base (no pair row)" "$(qj 'pair === undefined')" "true"
+
+new_repo scope; stamp claude-opus-5-5
+: > "$W/empty.txt"
+run n29b both -- --context-file "$W/empty.txt"
+check "QN29: an empty context file reaches no member by path" "$(awk -F '\t' '{print $6}' "$W/cap-n29b" | sort -u | tr '\n' ' ')" "noctx "
+check "QN29: the empty context digest is recorded" "$(qj '(pair || {}).context_sha256')" "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+new_repo scope; stamp claude-opus-5-5
+run n29c both -- --context-file "$W/nonexistent.txt"
+check "QN29: an unreadable context file is refused at parse, before any dispatch" "$rc:$(capcount n29c codex)" "2:0"
 
 if [ "$fails" -gt 0 ]; then echo "$fails failure(s)"; exit 1; fi
 echo "all rows passed"

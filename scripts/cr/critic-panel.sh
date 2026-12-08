@@ -345,7 +345,7 @@ const verbs = {
       try { rec = P.dispatch(ctx, s); } catch (err) { continue; }
       let review = 0, refusals = 0;
       for (const o of rows) {
-        if (o.kind !== "attempt" || o.run !== e.RUN || o.model !== s || o.dispatch !== rec.sha256) continue;
+        if (o.kind !== "attempt" || o.status === "stopped" || o.run !== e.RUN || o.model !== s || o.dispatch !== rec.sha256) continue;
         const a = rec.attempts[(Number(o.attempt) || 1) - 1];
         if (a && a.provider === "gemini-api") { review++; if (o.reason === "pair-reserve") refusals++; }
       }
@@ -368,14 +368,13 @@ const verbs = {
     if (lines.length === 0) { out({ withheld: 0, wrote: true }); return; }
     try {
       fs.mkdirSync(path.dirname(e.SIDE), { recursive: true });
-      let had = "";
-      try { had = fs.readFileSync(e.SIDE, "utf8"); } catch (err) { if (err.code !== "ENOENT") throw err; }
-      fs.writeFileSync(e.SIDE, had + lines.join("\n") + "\n");
+      fs.writeFileSync(e.SIDE, lines.join("\n") + "\n", { flag: "a" });
     } catch (err) { out({ withheld: 0, wrote: false, error: String(err.message) }); return; }
     const drop = new Set(sp.advisory.map((f) => f.slug + "\u0001" + f.id));
     const keep = enriched.filter((r) => !drop.has(r.model + "\u0001" + r.id));
-    fs.writeFileSync(e.ENRICHED, keep.length ? keep.map((r) => JSON.stringify(r)).join("\n") + "\n" : "");
     fs.writeFileSync(e.WITHHELD, sp.advisory.map((f) => f.id).join("\n") + "\n");
+    fs.writeFileSync(e.ENRICHED + ".new", keep.length ? keep.map((r) => JSON.stringify(r)).join("\n") + "\n" : "");
+    fs.renameSync(e.ENRICHED + ".new", e.ENRICHED);
     out({ withheld: sp.advisory.length, wrote: true });
   },
   vprep() {
@@ -536,9 +535,12 @@ _pair_tried_add() {
 }
 
 _pair_inputs_ok() {
+    local _pi_d _pi_c
     [ "$_PAIR_SNAP" = 1 ] || return 0
-    [ "$(_pair_sha256 "$PANEL_SPOOL_DIR/input.diff")" = "$_PAIR_DIFF_SHA" ] \
-        && [ "$(_pair_sha256 "$PANEL_SPOOL_DIR/input.context")" = "$_PAIR_CTX_SHA" ]
+    _pi_d="$(_pair_sha256 "$PANEL_SPOOL_DIR/input.diff")"
+    _pi_c="$(_pair_sha256 "$PANEL_SPOOL_DIR/input.context")"
+    grep -qE '^[0-9a-f]{64}$' <<< "$_pi_d" && grep -qE '^[0-9a-f]{64}$' <<< "$_pi_c" \
+        && [ "$_pi_d" = "$_PAIR_DIFF_SHA" ] && [ "$_pi_c" = "$_PAIR_CTX_SHA" ]
 }
 
 _pair_setup() {
@@ -575,15 +577,20 @@ _pair_setup() {
         if git -C "$REVIEW_ROOT" diff --no-color --no-ext-diff --no-textconv --no-renames --full-index \
             "$_PAIR_BASE" "$REVIEW_HEAD" > "$PANEL_SPOOL_DIR/input.diff" 2>/dev/null && [ -s "$PANEL_SPOOL_DIR/input.diff" ]; then
             if [ -n "$_ps_ctx_src" ]; then
-                cp "$_ps_ctx_src" "$PANEL_SPOOL_DIR/input.context" || : > "$PANEL_SPOOL_DIR/input.context"
+                cp "$_ps_ctx_src" "$PANEL_SPOOL_DIR/input.context" 2>/dev/null || { _PAIR_CFG="config-error"; _PAIR_CFG_WHY="the context file could not be copied"; }
             else
                 : > "$PANEL_SPOOL_DIR/input.context"
             fi
             _PAIR_DIFF_SHA="$(_pair_sha256 "$PANEL_SPOOL_DIR/input.diff")"
             _PAIR_CTX_SHA="$(_pair_sha256 "$PANEL_SPOOL_DIR/input.context")"
+            if [ -z "$_PAIR_CFG" ] && { ! grep -qE '^[0-9a-f]{64}$' <<< "$_PAIR_DIFF_SHA" || ! grep -qE '^[0-9a-f]{64}$' <<< "$_PAIR_CTX_SHA"; }; then
+                _PAIR_CFG="config-error"
+                _PAIR_CFG_WHY="the review input digest could not be computed"
+            fi
             _PAIR_SNAP=1
             _tmp_orig="$tmp"
             tmp="$PANEL_SPOOL_DIR/input.diff"
+            CTX_ARGS=()
             if [ -s "$PANEL_SPOOL_DIR/input.context" ]; then
                 CTX_ARGS=(--context-file "$PANEL_SPOOL_DIR/input.context")
             fi
@@ -790,6 +797,7 @@ _pair_split_stage() {
     _PAIR_FIRST="$(printf '%s\n' "$_PAIR_A" | awk -F '\t' 'NF { print $1; exit }')"
     _PAIR_SECOND="$(printf '%s\n' "$_PAIR_A" | awk -F '\t' 'NF { n++; if (n == 2) { print $1; exit } }')"
     _ss_common="$(git -C "$REVIEW_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || _ss_common=""  # swallow-ok: an empty common dir skips the advisory file
+    [ -n "$_ss_common" ] || return 0
     if ! _ss_sum="$(PY="$_PAIR_PY" ENRICHED="$PANEL_SPOOL_DIR/.finding-enriched.jsonl" LEDGER="$PANEL_LEDGER" \
         CATALOG="$_pair_anchor/scripts/cr/known-findings.json" ACCEPTED="$_PAIR_FIRST,$_PAIR_SECOND" \
         SIDE="$_ss_common/cr-advisory/$REVIEW_BRANCH.jsonl" BRANCH="$REVIEW_BRANCH" HEAD="$REVIEW_HEAD" RUN="$_PAIR_RUN" \
@@ -1894,13 +1902,13 @@ process_member() {
                 _fb_attempt_num=$((_fb_attempt_num + 1))
                 if _panel_deadline_passed; then
                     echo "panel-availability: $_pm_slug fallback-chain stopped — total panel deadline reached reason=panel-deadline" >&2
-                    _pm_attempt "$_fb_model" "$_fb_attempt_num" stopped "" "fallback chain stopped before this attempt" panel-deadline
+                    [ "$_PAIR" != 1 ] || _pm_attempt "$_fb_model" "$_fb_attempt_num" stopped "" "fallback chain stopped before this attempt" panel-deadline
                     break
                 fi
                 _fb_remaining=$((_fb_deadline - SECONDS))
                 if [ "$_fb_remaining" -le 0 ]; then
                     echo "panel-availability: $_pm_slug fallback-chain budget exhausted (${_pm_timeout}s) — remaining candidates skipped" >&2
-                    _pm_attempt "$_fb_model" "$_fb_attempt_num" stopped "" "fallback chain stopped before this attempt" fallback-budget
+                    [ "$_PAIR" != 1 ] || _pm_attempt "$_fb_model" "$_fb_attempt_num" stopped "" "fallback chain stopped before this attempt" fallback-budget
                     break
                 fi
                 _fb_remaining="$(_clamp_to_panel_budget "$_fb_remaining")"
