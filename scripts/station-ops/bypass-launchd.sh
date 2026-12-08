@@ -660,7 +660,7 @@ for pend in "$Q"/*.req.pending; do
         mv "$pend" "$req.failed"
         if [ "$pkind" = peer-untaint ]; then
             log "INTERRUPTED ${req##*/} (a go was granted before the restart and the taint may be partly cleared; file a new request)"
-            send bypass-failed "Peer taint request ${req##*/}: the daemon restarted after your go; the taint may be partly cleared; file a new request if the session is still restricted."
+            send bypass-failed "Peer taint request ${req##*/}: the daemon restarted after your go; the taint may be partly cleared; file a new request if the session is still restricted." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
         else
             log "INTERRUPTED ${req##*/} (a go was granted before the restart and the launch may have run; file a new request)"
             send bypass-failed "bypass request ${req##*/}: the daemon restarted after your go, the launch may have run. It was not re-run; check the fleet and file a new request if needed." # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
