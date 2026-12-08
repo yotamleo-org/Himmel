@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# _hermetic-home.sh: sourced by every himmelctl test suite; pins the home directory so a node child cannot resolve the real homedir.
+# _hermetic-home.sh: sourced by every himmelctl test suite; the single shared winpath() (fails on an empty path) that suites use to hand node child paths.
 _HERMETIC_UNAME="$(uname -s)"
 
 winpath() {

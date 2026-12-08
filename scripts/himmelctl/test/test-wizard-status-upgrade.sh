@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-status-upgrade.sh: `himmelctl status` reconciles new manifest items into an existing state.json and stops false-redding opt-in tools.
+# test-wizard-status-upgrade.sh: `himmelctl status` reconciles new manifest items in memory only (state.json is never written) and stops false-redding opt-in tools.
 
 set -euo pipefail
 

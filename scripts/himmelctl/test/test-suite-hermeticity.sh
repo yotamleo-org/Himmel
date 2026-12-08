@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# test-suite-hermeticity.sh: structural guard that every himmelctl suite pins HOME and USERPROFILE for its node children.
+# test-suite-hermeticity.sh: structural guard; static checks that suites pin HOME/USERPROFILE for node children and share winpath(),
+# plus an opt-in runtime canary. A static check cannot enumerate every leak shape.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

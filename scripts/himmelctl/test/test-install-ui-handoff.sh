@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# test-install-ui-handoff.sh: `himmelctl install` hands off to the UI's Setup page, reusing a running UI or starting a token-bound one.
-# token-bound one, and prints http://127.0.0.1:<port>/#t=<token>&page=setup. A machine with no
+# test-install-ui-handoff.sh: `himmelctl install` hands off to the UI's Setup page: reuses a running UI or starts a token-bound one,
+# and prints http://127.0.0.1:<port>/#t=<token>&page=setup.
 set -uo pipefail
 
 fail() { echo "FAIL: $1" >&2; exit 1; }

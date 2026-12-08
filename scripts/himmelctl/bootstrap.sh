@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# bootstrap.sh: node-less bootstrap shim; installs node via brew (darwin) or apt (linux), then runs `node scripts/himmelctl/bin.js install`.
+# bootstrap.sh: node-less bootstrap shim; when node is missing, installs it via brew (darwin, with bun) or apt (linux, no bun),
+# then runs `node scripts/himmelctl/bin.js install`.
 
 set -euo pipefail
 

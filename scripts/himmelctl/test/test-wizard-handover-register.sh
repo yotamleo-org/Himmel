@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-handover-register.sh: the install wizard registers the handover state through scripts/handover/register-state.sh when handover.mode=external.
+# test-wizard-handover-register.sh: the install wizard registers the handover state through scripts/handover/register-state.sh only when handover.mode=external and the answer handover.register=yes.
 set -euo pipefail
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
