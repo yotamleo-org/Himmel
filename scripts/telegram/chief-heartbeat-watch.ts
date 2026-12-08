@@ -1,21 +1,6 @@
-// scripts/telegram/chief-heartbeat-watch.ts
-// Bridge-side alert for a chief's chief-wait.sh heartbeat
-// (scripts/handover/chief-kit/chief-wait.sh)
-// going stale while the
-// chief session is still running. N383 measured that an external SIGKILL
-// of the waiter re-invokes the chief (a task notification fires), not
-// silent. The harness's own "low memory" kill of a background task
-// (workers N129/N132 never woke) is unreproduced and may NOT
-// re-invoke: the waiter dies, the session sits idle, and nothing tells the
-// operator. This module is pure code (no model turn, no new always-on
-// process), driven by a periodic timer already living in poller.ts's main().
-//
-// Heartbeat contract (owned by chief-wait.sh):
-//   hb=<epoch> pid=<pid> key=<sha16> tick=<ok|fail|-> state=<waiting|exited> [exit=<reason>]
-// rewritten on every poll (CHIEF_WAIT_POLL_SEC, default 1s), atomically
-// (write-then-rename). A line that doesn't match the contract is read
-// defensively and is NEVER an alert. The contract can change out from under
-// this file (send a FINDING to the chief per the brief, don't guess).
+// scripts/telegram/chief-heartbeat-watch.ts — bridge-side alert when a chief's chief-wait.sh heartbeat goes stale while the chief session still runs; pure code driven by the periodic timer in poller.ts's main().
+// Heartbeat contract (owned by chief-wait.sh): hb=<epoch> pid=<pid> key=<sha16> tick=<ok|fail|-> state=<waiting|exited> [exit=<reason>], rewritten atomically on every poll.
+// A line that does not match the contract is read defensively and is never an alert; if the contract changes, send a FINDING to the chief, don't guess.
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BASH_BIN, REPO_ROOT } from "./run";

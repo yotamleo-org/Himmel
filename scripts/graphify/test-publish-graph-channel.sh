@@ -1,25 +1,7 @@
 #!/usr/bin/env bash
-# test-publish-graph-channel.sh — publish-graph-channel.sh pushing through the REAL
-# installed pre-push chain: pre-commit's own .git/hooks/pre-push shim, which runs
-# pre-push.legacy (written by install-cr-pre-push-legacy.sh: check-push-target.sh, then
-# check-cr-before-push.sh) and then the pre-push hooks of a .pre-commit-config.yaml
-# that carries the repo's real pre-push entries (the npm and gh ones left out: they
-# need the network).
-#
-# The fixture is a primary checkout with copies of the real hook scripts, a linked
-# worktree on its own branch (its HEAD differs from the commit the publisher pushes) and
-# a local bare origin. gitleaks and the alert sender are stubbed through the script's own
-# seams. No model call.
-#
-# Rows:
-#   the first publish and a second publish land on graph-data through the whole chain
-#   the same graph again is not pushed (also from a checkout that must fetch the tip
-#     to compare), and a changed graph.json with the same built_at_commit is published
-#   the controls: another branch name, a ref that is not the worktree HEAD, a parentless
-#     commit on another ref, and a mixed push naming graph-data are all still refused
-#   a refusal from the chain is named in the output and in the alert, once, and the
-#     alert claims no cause the publisher does not know (the tip moved, the remote refused)
-#   an unrecognised refusal gets a neutral reason
+# test-publish-graph-channel.sh — publish-graph-channel.sh pushing through the REAL installed pre-push chain (pre-commit shim, pre-push.legacy, the repo's pre-push entries); no model call.
+# Fixture: a primary checkout with copies of the real hook scripts, a linked worktree and a local bare origin; gitleaks and the alert sender are stubbed through the script's seams.
+# Rows: first and second publish land, an unchanged graph is not pushed, other branch/ref/mixed pushes stay refused, and a refusal is named once in the output and the alert.
 
 set -uo pipefail
 

@@ -1385,6 +1385,22 @@ test('a leaf type opening ROUTE: research runs the research route on Sonnet; oth
   assert.equal(out(notLeaf).route.refusal, 'kind-mismatch');
 });
 
+test('the auditor type serves the research and audit routes and no other kind', () => {
+  const research = helperCli(['--agent-type', 'auditor', '--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium', '--session-trust', 'yes']);
+  assert.equal(research.status, 0, research.stdout + research.stderr);
+  assert.equal(out(research).route.rule, 'H3');
+  assert.equal(out(research).route.agent_type, 'auditor');
+  const audit = helperCli(['--agent-type', 'auditor', '--route-line', 'ROUTE: audit', '--model', 'opus', '--effort', 'high', '--session-trust', 'yes']);
+  assert.equal(audit.status, 0, audit.stdout + audit.stderr);
+  assert.equal(out(audit).route.rule, 'H5');
+  assert.equal(out(audit).route.agent_type, 'auditor');
+  const draft = helperCli(['--agent-type', 'auditor', '--route-line', 'ROUTE: draft', '--model', 'sonnet', '--effort', 'medium']);
+  assert.equal(draft.status, 1);
+  assert.equal(out(draft).route.refusal, 'kind-mismatch');
+  const bare = helperCli(['--agent-type', 'auditor', '--model', 'opus', '--effort', 'high', '--session-trust', 'yes']);
+  assert.equal(out(bare).route.rule, 'H5', 'a bare auditor call routes as audit');
+});
+
 test('with --need-effort a closure-writer call with no effort takes its file pin, with or without a model', () => {
   for (const model of [['--model', 'sonnet'], []]) {
     const r = helperCli(['--agent-type', 'closure-writer', ...model, '--need-effort'], { CLAUDE_PROJECT_DIR: REPO });

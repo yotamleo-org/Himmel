@@ -423,4 +423,96 @@ check "existing flags with the quality view: exit 0" "$q7_rc" "0"
 contains "existing flags: the window table stays" "$q7_out" "Last-3-PRs"
 contains "accept_yield_not_precision: the yield is labelled not precision" "$q7_out" "acceptance_yield = agreed / all findings, not precision"
 
+LI="$tmp/in-increment.jsonl"
+inc_now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+inc_find() { printf '{"kind":"finding","ts":"'"$inc_now"'","branch":"b","head":"%s","model":"%s","finding_id":"%s","severity":"imp","file":"f","line":1,"verdict":""}\n' "$@"; }
+inc_stamp() { printf '{"kind":"amend","ts":"'"$inc_now"'","branch":"b","target_head":"%s","finding_id":"%s","set":{"increment":"%s"},"reason":"r"}\n' "$@"; }
+{
+  printf '{"kind":"round-scope","ts":"2026-12-01T00:00:00Z","branch":"b","head":"I1","round":1,"scope":"full","source":"panel-first-pass","status":"ok"}\n'
+  printf '{"kind":"round-scope","ts":"2026-12-01T00:00:00Z","branch":"b","head":"I2","round":2,"scope":"increment","source":"panel-first-pass","status":"ok"}\n'
+  inc_find I1 alpha i-1; inc_stamp I1 i-1 in
+  inc_find I2 alpha i-2; inc_stamp I2 i-2 in
+  inc_find I2 alpha i-3; inc_stamp I2 i-3 in
+  inc_find I2 alpha i-4; inc_stamp I2 i-4 outside-delta
+  inc_find I2 alpha i-5
+  inc_find I1 beta j-1; inc_stamp I1 j-1 in
+  inc_find I2 beta j-2
+} > "$LI"
+ins_out="$(CR_LEDGER="$LI" bash "$CS" 2>&1)"
+check "INS1 3 stamped round-2 rows, 2 of them in, give 67% (3)" "$(printf '%s\n' "$ins_out" | awk '$1=="alpha"{print $(NF-1), $NF; exit}')" "67% (3)"
+check "INS2 round-1 and unstamped rows are not counted; n=0 shows -" "$(printf '%s\n' "$ins_out" | awk '$1=="beta"{print $NF; exit}')" "-"
+contains "INS1 the column is headed in_inc% (n)" "$ins_out" "in_inc% (n)"
+CR_LEDGER="$LI" bash "$CS" --json > "$tmp/ins.json" 2>/dev/null
+check "INS3 --json carries in_increment_share and in_increment_n" "$(python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+print(sorted((r["slug"], r["in_increment_n"], r["in_increment_share"]) for r in d["rows"]))' "$tmp/ins.json")" "[('alpha', 3, 0.6667), ('beta', 0, None)]"
+LI2="$tmp/in-increment-old.jsonl"
+{
+  cat "$LI"
+  printf '{"kind":"round-scope","ts":"2020-01-01T00:00:00Z","branch":"b","head":"I0","round":2,"scope":"increment","source":"panel-first-pass","status":"ok"}\n'
+  printf '{"kind":"finding","ts":"2020-01-01T00:00:00Z","branch":"b","head":"I0","model":"alpha","finding_id":"old-1","severity":"imp","file":"f","line":1,"verdict":""}\n'
+  printf '{"kind":"amend","ts":"2020-01-01T00:00:01Z","branch":"b","target_head":"I0","finding_id":"old-1","set":{"increment":"outside-delta"},"reason":"r"}\n'
+} > "$LI2"
+CR_LEDGER="$LI2" bash "$CS" --json > "$tmp/ins2.json" 2>/dev/null
+check "INS3 --json counts only the rows inside the quality-view window" "$(python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+print(sorted((r["slug"], r["in_increment_n"], r["in_increment_share"]) for r in d["rows"]))' "$tmp/ins2.json")" "[('alpha', 3, 0.6667), ('beta', 0, None)]"
+CR_LEDGER="$LI2" bash "$CS" --json --since 2019-01-01T00:00:00Z > "$tmp/ins3.json" 2>/dev/null
+check "INS3 an explicit --since widens the count with the quality view" "$(python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+print(sorted((r["slug"], r["in_increment_n"]) for r in d["rows"]))' "$tmp/ins3.json")" "[('alpha', 4), ('beta', 0)]"
+
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
+GH="$tmp/sg-home"; mkdir -p "$GH/.config/himmel"; printf '%064d\n' 1 > "$GH/.config/himmel/go-hmac.key"
+LA="$HERE/ledger-append.sh"
+sg_la() { HOME="$GH" CR_LEDGER="$SG_L" bash "$LA" "$@" >/dev/null 2>&1; }
+sg_fix() {
+  SG_DIR="$tmp/sg-$1"; SG_L="$SG_DIR.jsonl"; mkdir -p "$SG_DIR"
+  ( cd "$SG_DIR" && git init -q && git config user.email t@t.test && git config user.name tester && git config commit.gpgsign false \
+    && seq 1 60 | sed 's/^/l/' > a.sh && printf 'x\n' > b.sh && git add a.sh b.sh && git commit -q -m R \
+    && sed "$2s/.*/changed/" a.sh > a.new && mv a.new a.sh && git commit -q -am N ) || return 1
+  SG_R="$(git -C "$SG_DIR" rev-parse HEAD~1)"; SG_N="$(git -C "$SG_DIR" rev-parse HEAD)"
+  ( cd "$SG_DIR" \
+    && sg_la finding --branch fb --head "$SG_R" --model codex --id sug-1 --severity sug --file a.sh --line 10 \
+    && sg_la avail --branch fb --head "$SG_R" --model codex --status ok \
+    && sg_la avail --branch fb --head "$SG_N" --model codex --status ok )
+}
+sg_run() { ( cd "$SG_DIR" && HOME="$GH" CR_LEDGER="$SG_L" bash "$CS" --suggestion-touch "$@" 2>&1 ); }
+
+sg_fix one 11 || echo "FAIL - SG fixture one did not build"
+check "SG1 a Suggestion at a.sh:10 with line 11 changed is touched" "$(sg_run)" "suggestion-touch: 1/1 (100%), unknown 0; touched-beside-fix 0; window ±3
+sug-fixed 0"
+check "SG6 --until before the row leaves nothing to measure" "$(sg_run --until 2020-01-01T00:00:00Z | head -1)" "suggestion-touch: 0/0 (-), unknown 0; touched-beside-fix 0; window ±3"
+check "SG6 --artifact doc leaves nothing to measure" "$(sg_run --artifact doc | head -1)" "suggestion-touch: 0/0 (-), unknown 0; touched-beside-fix 0; window ±3"
+check "SG6 --perspective on leaves nothing to measure" "$(sg_run --perspective on | head -1)" "suggestion-touch: 0/0 (-), unknown 0; touched-beside-fix 0; window ±3"
+sg_fix far 40 || echo "FAIL - SG fixture far did not build"
+check "SG2 a change at line 40 is not touched" "$(sg_run | head -1)" "suggestion-touch: 0/1 (0%), unknown 0; touched-beside-fix 0; window ±3"
+
+SG3_L="$tmp/sg3.jsonl"
+{
+  printf '{"kind":"finding","ts":"2026-12-01T00:00:00Z","branch":"fb","head":"0000000000000000000000000000000000000001","model":"codex","finding_id":"sug-1","severity":"sug","file":"a.sh","line":10,"verdict":""}\n'
+  printf '{"kind":"avail","ts":"2026-12-01T00:00:00Z","branch":"fb","head":"0000000000000000000000000000000000000001","model":"codex","status":"ok"}\n'
+  printf '{"kind":"avail","ts":"2026-12-01T00:00:01Z","branch":"fb","head":"0000000000000000000000000000000000000002","model":"codex","status":"ok"}\n'
+} > "$SG3_L"
+check "SG3 a head git cannot resolve is unknown, not in n" "$( cd "$SG_DIR" && HOME="$GH" CR_LEDGER="$SG3_L" bash "$CS" --suggestion-touch 2>&1 | head -1 )" "suggestion-touch: 0/0 (-), unknown 1; touched-beside-fix 0; window ±3"
+check "SG6 --until compares instants, not text: a +02:00 cutoff before the row excludes it" "$( cd "$SG_DIR" && HOME="$GH" CR_LEDGER="$SG3_L" bash "$CS" --suggestion-touch --until 2026-12-01T01:00:00+02:00 2>&1 | head -1 )" "suggestion-touch: 0/0 (-), unknown 0; touched-beside-fix 0; window ±3"
+( cd "$SG_DIR" && HOME="$GH" CR_LEDGER="$SG3_L" bash "$CS" --suggestion-touch --since not-a-date >/dev/null 2>&1 ); check "SG6 --since not a date exits 2" "$?" "2"
+
+sg_fix beside 11 || echo "FAIL - SG fixture beside did not build"
+( cd "$SG_DIR" && sg_la finding --branch fb --head "$SG_R" --model codex --id imp-1 --severity imp --file a.sh --line 30 \
+  && sg_la amend --branch fb --head "$SG_R" --id imp-1 --set verdict=fixed --reason "SG4 fixture" )
+check "SG4 a qualifying signed imp row on a.sh leaves 1/1 and counts touched-beside-fix 1" "$(sg_run | head -1)" "suggestion-touch: 1/1 (100%), unknown 0; touched-beside-fix 1; window ±3"
+sg_fix fresh 11 || echo "FAIL - SG fixture fresh did not build"
+( cd "$SG_DIR" && sg_la finding --branch fb --head "$SG_R" --model codex --id imp-2 --severity imp --file a.sh --line 30 --verdict fixed )
+check "SG4 the fresh imp row is in the ledger, so the negative control is not vacuous" "$(grep -c '"finding_id":"imp-2"' "$SG_L")" "1"
+check "SG4 a fresh imp finding carrying fixed opens nothing: touched-beside-fix 0" "$(sg_run | head -1)" "suggestion-touch: 1/1 (100%), unknown 0; touched-beside-fix 0; window ±3"
+
+sg_fix other 11 || echo "FAIL - SG fixture other did not build"
+( cd "$SG_DIR" && sg_la finding --branch fb --head "$SG_R" --model codex --id imp-3 --severity imp --file b.sh --line 1 \
+  && sg_la amend --branch fb --head "$SG_R" --id imp-3 --set verdict=fixed --reason "SG5 fixture" )
+check "SG5 a qualifying imp row on b.sh still counts: the exception is head-scoped" "$(sg_run)" "suggestion-touch: 1/1 (100%), unknown 0; touched-beside-fix 1; window ±3
+sug-fixed 0"
+( cd "$SG_DIR" && sg_la amend --branch fb --head "$SG_R" --id sug-1 --set verdict=fixed --reason "SG5 fixture" )
+check "SG5 amending the sug row fixed gives sug-fixed 1" "$(sg_run | tail -1)" "sug-fixed 1"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

@@ -1,14 +1,5 @@
-// scripts/telegram/compose-brief.ts
-// Design §4.3, C4: compose a lane dispatch brief as CODE,
-// not retyped prose. This is the fix for "the RETASK block reaches only the
-// GLM/claudex lanes" (design §1), a lane-agnostic CLI any dispatcher can
-// shell out to, producing a brief file a spawn-glm/spawn-claudex `--brief-file`
-// (or a judge's own dispatch) can point a worker at.
-//
-// Deliberately imports ONLY brief-blocks.ts, never spawn-glm.ts, pulling in
-// the GLM spawner here would drag its whole env/quota/guard machinery into a
-// composer that has no business touching any of it (the reason brief-blocks.ts
-// was extracted in the first place, design §4.3).
+// scripts/telegram/compose-brief.ts — design §4.3 C4: compose a lane dispatch brief as code, not retyped prose, via a lane-agnostic CLI whose output a spawn-glm/spawn-claudex `--brief-file` can point a worker at.
+// Imports ONLY brief-blocks.ts, never spawn-glm.ts, so the spawner's env/quota/guard machinery stays out of the composer.
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { mintRetaskNonce, composeRetaskBlock, composeWaiterBlock, composeWriteSetBlock } from "./brief-blocks";

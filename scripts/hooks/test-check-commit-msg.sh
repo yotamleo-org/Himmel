@@ -3,6 +3,9 @@
 # Exercises default-off compatibility, strict Jira/custom patterns, and exemptions.
 set -uo pipefail
 
+for _agent_var in $(compgen -e | grep -E '^(CODEX_|T3_)'); do unset "$_agent_var"; done
+unset CLAUDECODE ANTIGRAVITY_AGENT HERMES_ENGINE ANTHROPIC_BASE_URL
+
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HOOKS/check-commit-msg.sh"
 # shellcheck source=../lib/fixture-tempdir.sh
@@ -470,6 +473,100 @@ case "$PBAD_OUT" in
   *"WARN check-commit-msg: 'Platforms tested:'"*) printf '  PASS  %s\n' "the platforms warning names the trailer" ;;
   *) printf '  FAIL  %s\n' "the platforms warning names the trailer"; failures=$((failures + 1)) ;;
 esac
+
+MT_TRAILER='Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>'
+mt_repo() {
+  local d
+  d=$(fixture_mktemp_dir) || exit 1
+  git -C "$d" init -q
+  git -C "$d" config user.email t@t
+  git -C "$d" config user.name t
+  git -C "$d" config commit.gpgsign false
+  git -C "$d" commit -q --allow-empty -m "chore: base"
+  printf '%s' "$d"
+}
+mt_expect() {
+  local name="$1" want="$2" repo="$3" message="$4" rc=0
+  shift 4
+  printf '%s\n' "$message" > "$repo/MSG"
+  ( cd "$repo" && env TICKET_ID_REQUIRED=0 "$@" bash "$SCRIPT" --attest-refuse "$repo/MSG" ) >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -eq "$want" ]; then printf '  PASS  %s\n' "$name"; else printf '  FAIL  %s (rc=%s, want %s)\n' "$name" "$rc" "$want"; failures=$((failures + 1)); fi
+}
+MTR=$(mt_repo)
+mt_expect "MT1 CLAUDECODE, no trailer: refused" 1 "$MTR" "chore: add feature" CLAUDECODE=1
+mt_expect "MT1 CLAUDECODE, model trailer: accepted" 0 "$MTR" "chore: add feature
+
+$MT_TRAILER" CLAUDECODE=1
+mt_expect "MT2 no agent env, no trailer: accepted" 0 "$MTR" "chore: add feature"
+mt_expect "MT3 CODEX_THREAD_ID, no trailer: refused" 1 "$MTR" "chore: add feature" CODEX_THREAD_ID=x
+mt_expect "MT3 CODEX_THREAD_ID, GPT trailer: accepted" 0 "$MTR" "chore: add feature
+
+Co-Authored-By: GPT-6.2 <x>" CODEX_THREAD_ID=x
+mt_expect "MT3 CODEX_THREAD_ID, human trailer: refused" 1 "$MTR" "chore: add feature
+
+Co-Authored-By: Alice <a@b>" CODEX_THREAD_ID=x
+mt_expect "MT4 ANTIGRAVITY_AGENT, no trailer: refused" 1 "$MTR" "chore: add feature" ANTIGRAVITY_AGENT=1
+mt_expect "MT4 ANTIGRAVITY_AGENT, Gemini trailer: accepted" 0 "$MTR" "chore: add feature
+
+Co-Authored-By: Gemini 4 <x>" ANTIGRAVITY_AGENT=1
+mt_expect "MT5 T3_THREAD_ID, no trailer: refused" 1 "$MTR" "chore: add feature" T3_THREAD_ID=x
+mt_expect "MT5 T3_ACP_MCP_NODE, no trailer: refused" 1 "$MTR" "chore: add feature" T3_ACP_MCP_NODE=x
+mt_expect "MT5 HERMES_ENGINE, no trailer: refused" 1 "$MTR" "chore: add feature" HERMES_ENGINE=x
+mt_expect "MT5 z.ai base URL, no trailer: refused" 1 "$MTR" "chore: add feature" ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic
+mt_expect "MT5 codex proxy base URL, no trailer: refused" 1 "$MTR" "chore: add feature" ANTHROPIC_BASE_URL=http://127.0.0.1:8317
+mt_expect "MT5 other base URL, no trailer: accepted" 0 "$MTR" "chore: add feature" ANTHROPIC_BASE_URL=https://example.invalid
+git -C "$MTR" rev-parse HEAD > "$MTR/.git/MERGE_HEAD"
+mt_expect "MT6 CLAUDECODE, MERGE_HEAD present, no trailer: accepted" 0 "$MTR" "chore: merge" CLAUDECODE=1
+rm -f "$MTR/.git/MERGE_HEAD"
+MT_SHA=$(git -C "$MTR" rev-parse HEAD)
+mt_expect "MT7 CLAUDECODE, valid Revert, no trailer: accepted" 0 "$MTR" "Revert \"chore: base\"
+
+This reverts commit $MT_SHA." CLAUDECODE=1
+mt_expect "MT8 CLAUDECODE, fixup!, no trailer: accepted" 0 "$MTR" "fixup! feat: x" CLAUDECODE=1
+mt_expect "MT8 CLAUDECODE, amended message, no trailer: refused" 1 "$MTR" "feat: x" CLAUDECODE=1
+printf '%s\n' "chore: add feature" > "$MTR/MSG"
+MT_WARN_RC=0
+( cd "$MTR" && env TICKET_ID_REQUIRED=0 CLAUDECODE=1 bash "$SCRIPT" "$MTR/MSG" ) >/dev/null 2>&1 || MT_WARN_RC=$?
+if [ "$MT_WARN_RC" -eq 0 ]; then printf '  PASS  %s\n' "MT9 without --attest-refuse a missing trailer passes"; else printf '  FAIL  %s (rc=%s)\n' "MT9 without --attest-refuse a missing trailer passes" "$MT_WARN_RC"; failures=$((failures + 1)); fi
+rm -rf "$MTR"
+
+MT_GEN='Generated-by: scripts/graphify/graph-publish.sh'
+mt_commit() {
+  local name="$1" want="$2" repo="$3" message="$4" rc=0 out
+  shift 4
+  out=$( cd "$repo" && env TICKET_ID_REQUIRED=0 CLAUDECODE=1 git commit -q --only -m "$message" -- "$@" 2>&1 ) || rc=1
+  if [ "$rc" -eq "$want" ]; then printf '  PASS  %s\n' "$name"; else printf '  FAIL  %s (rc=%s, want %s): %s\n' "$name" "$rc" "$want" "$out"; failures=$((failures + 1)); fi
+}
+MTH=$(mt_repo)
+mkdir -p "$MTH/.git/hooks"
+printf '%s\n' '#!/bin/sh' "exec bash \"$SCRIPT\" --attest-refuse \"\$1\"" > "$MTH/.git/hooks/commit-msg"
+chmod +x "$MTH/.git/hooks/commit-msg"
+mkdir -p "$MTH/graphify-out"
+printf '{}\n' > "$MTH/graphify-out/graph.json"
+printf 'w\n' > "$MTH/other.txt"
+printf 'ren\n' > "$MTH/ren.txt"
+git -C "$MTH" add graphify-out/graph.json other.txt ren.txt
+TICKET_ID_REQUIRED=0 git -C "$MTH" commit -q -m "chore: seed"
+printf '{"v":1}\n' > "$MTH/graphify-out/graph.json"
+printf 'x\n' > "$MTH/other.txt"
+git -C "$MTH" add other.txt
+mt_commit "MT10 generated-by trailer, only graphify-out paths, another file staged: accepted" 0 "$MTH" "chore: publish graph
+
+$MT_GEN" graphify-out/graph.json
+printf '{"v":2}\n' > "$MTH/graphify-out/graph.json"
+mt_commit "MT10 no trailer: refused" 1 "$MTH" "chore: publish graph" graphify-out/graph.json
+printf 'y\n' > "$MTH/other.txt"
+mt_commit "MT11 generated-by trailer with a path outside graphify-out: refused" 1 "$MTH" "chore: publish graph
+
+$MT_GEN" graphify-out/graph.json other.txt
+mt_commit "MT12 generated-by another script, graphify-out only: refused" 1 "$MTH" "chore: publish graph
+
+Generated-by: scripts/other.sh" graphify-out/graph.json
+git -C "$MTH" mv ren.txt graphify-out/ren.txt
+mt_commit "MT13 generated-by trailer, a rename from outside graphify-out into it: refused" 1 "$MTH" "chore: publish graph
+
+$MT_GEN" graphify-out/ren.txt ren.txt
+rm -rf "$MTH"
 
 if [ "$failures" -eq 0 ]; then
   echo "OK: all cases passed"

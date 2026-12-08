@@ -1,14 +1,6 @@
-// scripts/telegram/onboard.ts. Bridge onboarding mode.
-//
-// A dedicated, BOUNDED entry point (`bun scripts/telegram/onboard.ts`) that helps
-// an adopter discover the chat.id / from.id values they will hand-author into
-// access.json (spec A11). Deliberately NOT a poller flag: the poller's
-// single-consumer `getUpdates` invariant must stay untangled from onboarding, so
-// this refuses to run at all while the bridge is armed (see checkBridgeArmed)
-// rather than becoming a second consumer.
-//
-// It never writes access.json. That file is trust-bearing and human-authored
-// (spec A8.1). Onboarding REPORTS; the human edits.
+// scripts/telegram/onboard.ts. Bridge onboarding mode: a bounded entry point (`bun scripts/telegram/onboard.ts`) that helps an adopter discover the chat.id / from.id values to hand-author into access.json (spec A11).
+// Not a poller flag: it refuses to run while the bridge is armed (checkBridgeArmed), so getUpdates keeps a single consumer.
+// It never writes access.json (trust-bearing, human-authored, spec A8.1): onboarding reports, the human edits.
 
 import { randomBytes, createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";

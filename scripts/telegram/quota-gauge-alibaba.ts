@@ -1,21 +1,6 @@
-// scripts/telegram/quota-gauge-alibaba.ts
-// Alibaba Model Studio lane probe for the quota-gauge.
-// Alibaba (qwen models, free per-model quotas) exposes per-model CONSUMED
-// tokens (NOT free-remaining) via a private Prometheus HTTP API: metric
-// `model_usage`, labels workspace_id/model/user_id/apikey_id/usage_type
-// (usage_type ∈ total_tokens/input_tokens/output_tokens/cache_tokens), auth
-// HTTP Basic base64(AccessKey:AccessKeySecret). Free-remaining is exposed
-// NOWHERE, so it is DERIVED: used_pct = round(100 * consumed / grant), where
-// the per-model grant is operator-configured. Never fabricated: a missing
-// env/grant/response collapses to explicit invisible/null semantics
-// matching the codex probe's style (quota-gauge-codex.ts).
-//
-// Mirrors quota-gauge-codex.ts: a best-effort PIGGYBACK probe, a rare
-// piggyback on an Alibaba dispatch, 1h freshness like codex. Pure parse +
-// row-build are fixture-tested here; the thin append is wired at a consumer
-// touchpoint later (same deferred pattern the codex probe header documents,
-// no such touchpoint on main yet). This module ships PURE: NO live HTTP in
-// tests, NO new poll, NO always-on anything.
+// scripts/telegram/quota-gauge-alibaba.ts — Alibaba Model Studio lane probe for the quota-gauge: reads per-model CONSUMED tokens (Prometheus `model_usage`, HTTP Basic auth) and derives used_pct = round(100 * consumed / grant) from an operator-configured grant.
+// Never fabricated: a missing env, grant or response collapses to explicit invisible/null, like quota-gauge-codex.ts; a piggyback probe with 1h freshness.
+// Pure parse and row-build, fixture-tested with no live HTTP, no new poll and nothing always-on.
 import type { QuotaGaugeRecord } from "./quota-gauge";
 
 export type AlibabaEnv = { promUrl?: string; accessKey?: string; accessSecret?: string };

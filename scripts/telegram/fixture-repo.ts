@@ -1,23 +1,6 @@
-// scripts/telegram/fixture-repo.ts -- real-git test fixtures for the
-// spawn-glm / spawn-claudex suites, and the ONLY teardown those suites use.
-//
-// A teardown that decides what to delete by SHAPE ("looks
-// abandoned", "zero commits", "branch is at main") cannot tell a spent fixture
-// from a worktree an operator is working in: every freshly created worktree
-// sits at main with zero commits until its first commit, and that state has no
-// recovery path (nothing committed -> no reflog; branch deleted -> no handle;
-// directory emptied -> no files). So this module never infers ownership: a
-// path is removable only because THIS process created it, recorded here at
-// creation time. Anything else is refused, loudly, and left alone.
-//
-// Two Windows-contention flakes in the same fixtures, fixed at the
-// source rather than by widening timeouts:
-//   * fixtures are HERMETIC -- the host's global core.hooksPath is switched off
-//     inside the fixture repo, so the tokensave post-checkout auto-init does
-//     not background a ~30s index into it (that index is what held the handle
-//     that EBUSY'd cleanup and what pushed these cases past bun's 5s default);
-//   * removal retries with a bounded backoff, because Windows can hold a
-//     directory handle for a moment after the process that opened it exits.
+// scripts/telegram/fixture-repo.ts -- real-git test fixtures for the spawn-glm / spawn-claudex suites, and the only teardown they use.
+// A path is removable only because THIS process created and recorded it; teardown never infers ownership from shape, and refuses anything else loudly.
+// Fixtures are hermetic (host core.hooksPath off) and removal retries with bounded backoff, since a directory handle can outlive the process that opened it.
 
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
