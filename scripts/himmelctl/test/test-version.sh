@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-version.sh: himmel carries a version, and himmelctl reports it.
-#
-# WHY: himmel had NO version of its own. The `template-version`
-# gate versions the luna TEMPLATE, not the harness, so every measurement we
-# take (gate false-positive rates, dispatch-completion rates, suite timings)
-# was unattributable: "this run was slower" with nothing to attribute it to.
-# A version is the cheapest thing that makes a measurement comparable.
+# test-version.sh: himmel carries a version and himmelctl reports it.
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"

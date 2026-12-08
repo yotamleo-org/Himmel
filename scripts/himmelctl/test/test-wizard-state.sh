@@ -1,22 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-state.sh: hermetic tests for scripts/himmelctl/lib/state.js
-# target-keyed install state derived from the manifest +
-# the wizard's cached install-profile answers. Mirrors sibling test-wizard-*
-# suites: a fake HOME + HIMMELCTL_CACHE_DIR so nothing touches the real
-# ~/.claude/himmel/, node launched by absolute path, winpath for node.exe's
-# MSYS-path blindness. state.js has no shell-out surface (pure fs read/write
-# against HIMMELCTL_CACHE_DIR), so no HIMMELCTL_REPO_ROOT fixture is needed:
-# the REAL scripts/install/manifest.json is read (read-only reference, safe).
-#
-# Covers:
-#   A. deriveTarget(): role=adopter, vault.mode=default-template (profile
-#      "all"), scope=project: the golden-six manifest items (all∈profiles,
-#      project∈scopes) are enabled:true; handover-wiring tracks
-#      handover.mode (external -> true, none -> false) independent of
-#      manifest membership.
-#   B. ensureTarget(): one project target + one "user" target coexist in
-#      the same state object with no key collision.
-#   C. save()/load() round-trip byte-stably across two saves.
+# test-wizard-state.sh: hermetic tests for scripts/himmelctl/lib/state.js, target-keyed install state derived from the manifest and cached answers.
 
 set -euo pipefail
 

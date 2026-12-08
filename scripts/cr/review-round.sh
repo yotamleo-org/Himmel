@@ -826,6 +826,7 @@ try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } c
 const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && e.FROM.startsWith(h); };
 const critic = (m) => m !== "claude" && m !== "claude-floor" && m !== "codex-adv";
 let reviewed = false, rowed = false, seen = false;
+const notDispatchedSkipReasons = new Set(["same-family-skipped", "standby-skipped", "tier-excluded", "keep-one-skipped"]);
 const verdicts = new Map(), settled = new Set(), files = new Map(), severities = new Map();
 // One finding is id + artifact + perspective, as the defer
 // analysis and clear-cr-marker key it; a bare id merges distinct findings.
@@ -839,7 +840,7 @@ for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
   let o;
   try { o = JSON.parse(line); } catch { continue; }
   if (!o || (e.MATCH_ANY_BRANCH !== "1" && o.branch !== e.BRANCH)) continue;
-  if ((o.kind === "avail" || o.kind === "finding") && at(o.head)) seen = true;
+  if ((o.kind === "avail" || o.kind === "finding") && at(o.head) && !(o.kind === "avail" && o.status === "unavailable" && notDispatchedSkipReasons.has(String(o.reason || "")))) seen = true;
   if (o.kind === "avail" && o.status === "ok" && critic(o.model) && at(o.head)) reviewed = true;
   if (o.kind === "finding" && critic(o.model) && at(o.head)) { rowed = true; note(keyOf(o), String(o.verdict || "")); files.set(keyOf(o), String(o.file || "")); severities.set(keyOf(o), String(o.severity || "")); }
   if (o.kind === "amend" && at(o.target_head) && verdicts.has(keyOf(o)) && o.set) {

@@ -1,16 +1,6 @@
-// scripts/telegram/quota-gauge.ts
-// WS9 cross-lane quota-gauge ledger, append helper + reader
-// (Task 2 adds the reader; this file ships the path resolver, the record
-// schema, and the append helper).
-//
-// A PASSIVE observability layer: one append-only JSONL ledger keyed by
-// lane, ONE read-only reader. Writers piggyback existing touchpoints; this
-// module NEVER routes/arms/spawns/blocks (AC10). The ledger rests on atomic
-// single-line O_APPEND (AC0 — Windows Git Bash atomicity gate PASSED 5/5).
-//
-// Byte-identical twin of scripts/lib/quota-gauge-ledger.sh (the bash append
-// helper used by the in-hook Claude writer, Task 3): both emit the canonical
-// record line in the exact QUOTA_GAUGE_FIELDS order (AC12/T22).
+// scripts/telegram/quota-gauge.ts — WS9 cross-lane quota-gauge ledger: path resolver, record schema, append helper and the one read-only reader.
+// Passive observability: one append-only JSONL ledger keyed by lane on atomic single-line O_APPEND; it never routes, arms, spawns or blocks (AC10).
+// Byte-identical twin of scripts/lib/quota-gauge-ledger.sh: both emit the canonical record in the same QUOTA_GAUGE_FIELDS order (AC12/T22).
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";

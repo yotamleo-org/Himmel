@@ -1,43 +1,7 @@
 #!/usr/bin/env bash
-# Conformance test for the deny-guard x lane sub-table in
-# docs/internals/lane-parity.md.
-#
-# Parses the markdown table inside the stable anchor
-#   <!-- BEGIN guard-lane-conformance --> ... <!-- END guard-lane-conformance -->
-# and asserts:
-#   (i)  the anchor is present (FAIL LOUDLY if absent -- Task 3 and Task 6 both
-#        rewrite this file, so a reformat must not silently void the parser);
-#   (ii) every lane x deny-guard cell carries a valid Task-0 token:
-#          tested:<path>  -> the path resolves via [ -f <path> ] from the
-#                            repo root;
-#          GAP            -> accepted literal;
-#          pending:TaskN  -> accepted literal (N a run of digits);
-#          n/a            -> accepted literal: an explicit out-of-scope
-#                            contract (the lane's guard is not an in-repo
-#                            artifact, so there is nothing to prove here). The
-#                            doc note for the lane must say why. An n/a cell is
-#                            not tested, so its column is never tested-green.
-#        Anything else, or an empty cell, FAILS.
-#   (iii) no lane column that is "tested-green" (EVERY one of its cells is a
-#        tested cell -- across the six deny-guards AND the write-authority
-#        dimension row) contains any GAP or pending: cell. A consistency guard
-#        against parser-classification drift. The write-authority row counts
-#        toward tested-green because write-authority is the load-bearing parity
-#        dimension (Task 0): a lane is fully guard-tested only once its
-#        write-fence is also tested, so a column with a pending/GAP write-fence
-#        cell is honestly NOT tested-green.
-#
-# Platform guard: any POSIX bash. The parser relies on
-# GNU sed/grep POSIX-E regex + [ -f ] over a POSIX path tree.
-#
-# Usage:
-#   bash scripts/parity/test-guard-conformance.sh [--doc <path>]
-#     --doc <path>   parse a different doc (defaults to
-#                    docs/internals/lane-parity.md at the repo root). Used by
-#                    the negative test: a tmp copy with the anchor removed must
-#                    make this script exit non-zero.
-#
-# Exit codes: 0 = PASS, 1 = FAIL.
+# Conformance test for the deny-guard x lane table in docs/internals/lane-parity.md: every cell carries a valid token.
+# Platform guard: any POSIX bash.
+# Usage: bash scripts/parity/test-guard-conformance.sh [--doc <path>]; exit 0 PASS, 1 FAIL.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

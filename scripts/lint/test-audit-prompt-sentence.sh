@@ -15,6 +15,7 @@ ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 SENTENCE='Be thorough in your analysis and bold in your recommendations'
 PROMPTS=(
   .claude/agents/ticket-auditor.md
+  .claude/agents/auditor.md
   .claude/commands/claude-md-audit.md
   .claude/commands/prose-audit.md
   .claude/skills/test-audit/SKILL.md

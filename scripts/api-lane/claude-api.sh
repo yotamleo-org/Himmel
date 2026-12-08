@@ -453,8 +453,7 @@ if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
   fi
   if [ "$CHAIN_SUB" = 1 ]; then HIMMEL_API_FALLBACK=on; else HIMMEL_API_FALLBACK=off; fi
   [ -n "$CHAIN_ACCTS" ] || CHAIN_SUB_ONLY=1
-  CHAIN_ROUTE=auto
-  HIMMEL_API_ACCOUNT="$CHAIN_ROUTE"
+  HIMMEL_API_ACCOUNT=auto
 fi
 
 if [ "$CHAIN_SUB_ONLY" = 1 ]; then
@@ -464,9 +463,33 @@ if [ "$CHAIN_SUB_ONLY" = 1 ]; then
   refuse "HIMMEL_API_CHAIN is sub alone and the subscription did not run"
 fi
 
+account_local_refusal() {
+  local a="$1" r k v key_id="" sdir="" kf
+  r="$(HIMMEL_API_ACCOUNT="$a" node "$REPO/scripts/api-lane/roster.mjs")" || { echo "roster: ${r#reason=}"; return 0; }
+  while IFS='=' read -r k v; do
+    case "$k" in key_id) key_id="$v" ;; state_dir) sdir="$v" ;; esac
+  done <<EOF
+$r
+EOF
+  [ -n "$key_id" ] || { echo "roster has no key_id for account $a"; return 0; }
+  kf="$sdir/key-$a.env"
+  [ -f "$kf" ] || { echo "no key file for account $a"; return 0; }
+  [ -n "$(find "$kf" -maxdepth 0 -perm 600 -user "$(id -u)")" ] || { echo "key file for account $a must be mode 600 and owned by you"; return 0; } # gnu-ok: BSD find has -maxdepth/-perm/-user too
+  [ -n "$(sed -n 's/^ANTHROPIC_API_KEY=//p' "$kf" | head -n 1)" ] || { echo "key file for account $a has no ANTHROPIC_API_KEY line"; return 0; }
+  [ -z "${HIMMEL_API_KEY_ID:-}" ] || [ "$HIMMEL_API_KEY_ID" = "$key_id" ] || { echo "key id does not match account $a"; return 0; }
+  return 1
+}
+
+chain_all_local_refused() {
+  local l
+  for l in ${1//,/ }; do account_local_refusal "$l" >/dev/null || return 1; done
+  return 0
+}
+
 chain_pick() {
-  local list="$1" strict="${2:-}" l p marked=""
+  local list="$1" strict="${2:-}" l p marked="" why
   for l in ${list//,/ }; do
+    if why="$(account_local_refusal "$l")"; then echo "claude-api: chain account $l skipped: $why" >&2; continue; fi
     p="$(node "$REPO/scripts/lib/api-credit-state.mjs" pick --usd "$BUDGET" --only "$l" 2>/dev/null)"
     case "$p" in *'"verdict":"PROCEED"'*) ;; *) continue ;; esac
     if [ "$STATION_CHAIN" = 1 ]; then printf '%s' "$p"; return 0; fi
@@ -526,7 +549,9 @@ if [ "$STATION_CHAIN" = 0 ] && [ "$HIMMEL_API_ACCOUNT" = auto ] && llm_backend_a
 fi
 if [ "$HIMMEL_API_ACCOUNT" = auto ]; then
   AUTO_ROUTED=1 REQ_ACCOUNT="$HIMMEL_API_ACCOUNT"
-  if [ "$CHAIN_ON" = 1 ]; then PICK="$(chain_pick "$ROLE_ACCTS")" || PICK="the chain has no account with room"
+  if [ "$CHAIN_ON" = 1 ]; then
+    PICK="$(chain_pick "$ROLE_ACCTS")" || PICK="the chain has no account with room"
+    case "$PICK" in *'"verdict":"PROCEED"'*) ;; *) ! chain_all_local_refused "$ROLE_ACCTS" || STATION_CHAIN_REJECTED=1 ;; esac
   else PICK="$(node "$REPO/scripts/lib/api-credit-state.mjs" pick --usd "$BUDGET" ${ROLE_ACCTS:+--only "$ROLE_ACCTS"})"
   fi
   case "$PICK" in *'"verdict":"PROCEED"'*) ;; *) refuse "auto routing: no account has room for the budget ($PICK)" ;; esac
@@ -805,11 +830,15 @@ station_chain_after_rejection() {
   local account rc tried="$HIMMEL_API_ACCOUNT" all_rejected=1
   local rest="${ROLE_ACCTS#*"$HIMMEL_API_ACCOUNT"}"
   local -a accounts
-  [ "$HIMMEL_API_ACCOUNT" = "${ROLE_ACCTS%%,*}" ] || all_rejected=0
+  local before="${ROLE_ACCTS%%"$HIMMEL_API_ACCOUNT"*}"
+  for account in ${before//,/ }; do account_local_refusal "$account" >/dev/null || all_rejected=0; done
   IFS=, read -ra accounts <<< "${rest#,}"
   for account in ${accounts[@]+"${accounts[@]}"}; do
     [ "$STOPPED" = 0 ] || exit 143
-    if ! chain_pick "$account" >/dev/null; then all_rejected=0; continue; fi
+    if ! chain_pick "$account" >/dev/null; then
+      account_local_refusal "$account" >/dev/null || all_rejected=0
+      continue
+    fi
     run_rotated_child "$account,sub" "" "${#tried}" off >"$OUT"
     rc=$?
     if [ "$rc" -ne 6 ] || ! station_provider_rejection >/dev/null; then

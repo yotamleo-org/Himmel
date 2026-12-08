@@ -602,6 +602,24 @@
       "autocompact": 200000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
+    "auditor": {
+      "_comment": "the read-only audit and research session (the auditor agent, .claude/agents/auditor.md; routing-table rows H3 research and H5 audit). Reads through qmd (mcpServers qmd, whose luna collection is the vault read), graphify (the plugin enabled here; its CLI runs through Bash), Jira read (the Jira plugin CLI through Bash) and the native WebSearch and WebFetch. disallowedTools removes Write, Edit and NotebookEdit like lane-review. Deliberately no gateAllow: an auditor ships nothing, so a gate-shaped call takes the ordinary classifier path.",
+      "enable": [
+        "graphify@himmel"
+      ],
+      "disallowedTools": [
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "mcpServers": [
+        "qmd"
+      ],
+      "contextBudget": 45000,
+      "contextMode": "standard",
+      "autocompact": 200000,
+      "_comment_contextBudget": "2026-12-08: new profile, n=0 attributable merged workers; contextBudget set to the lane-review figure and kept under n<3."
+    },
     "lane-content": {
       "gateAllow": true,
       "enable": [

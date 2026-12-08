@@ -481,4 +481,24 @@ case "$_msg" in
     *) echo "FAIL deny message names the bypass - got: $_msg"; FAILED=$((FAILED + 1)) ;;
 esac
 
+assert_rc "N1 rm -rf ~/himmel_tmp/<ticket>/sub allows" 0 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/tkt-1/sub')")"
+assert_rc "N1 rm -rf ~/himmel_tmp/<ticket> allows" 0 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/tkt-1')")"
+assert_rc "N1 rm -rf ~/himmel_tmp/<ticket>/ trailing slash allows" 0 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/tkt-1/sub/')")"
+assert_rc "N1 rm -r -f two operands under himmel_tmp allows" 0 "$(run_case "$(j_bash 'rm -r -f ~/himmel_tmp/a/b ~/himmel_tmp/c')")"
+assert_rc "N1 control: rm -rf ~/himmel_tmp denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp')")"
+assert_rc "N1 control: rm -rf ~/himmel_tmp/ denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/')")"
+assert_rc "N1 control: rm -rf ~ denies" 2 "$(run_case "$(j_bash 'rm -rf ~')")"
+assert_rc "N1 control: rm -rf ~/ denies" 2 "$(run_case "$(j_bash 'rm -rf ~/')")"
+assert_rc "N1 control: rm -rf ~/himmel_tmp/../Documents denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/../Documents')")"
+assert_rc "N1 control: rm -rf ~/himmel_tmp/x/../../Documents denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/x/../../Documents')")"
+assert_rc "N1 control: rm -rf a glob under himmel_tmp denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/x/*')")"
+assert_rc "N1 control: one scratch operand and one outside denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/x ~/Documents')")"
+assert_rc "N1 control: a scratch rm chained with a second rm denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp/x; rm -rf ~')")"
+# shellcheck disable=SC2016
+assert_rc "N1 control: an env-var spelled home denies" 2 "$(run_case "$(j_bash 'rm -rf "$HOME/himmel_tmp/x"')")"
+assert_rc "N1 control: a doubled slash denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp//x')")"
+_n1_script="mkdir -p \"\$HOME/himmel_tmp/n1lnk\" && ln -s /var \"\$HOME/himmel_tmp/n1lnk/away\" && bash \"\$1\" >/dev/null 2>&1; echo \$?"
+_rc=$(printf '%s' "$(j_bash 'rm -rf ~/himmel_tmp/n1lnk/away/x')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash -c "$_n1_script" _ "$HOOK")
+assert_rc "N1 control: a symlinked component under himmel_tmp denies" 2 "$_rc"
+
 finish_suite d

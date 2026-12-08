@@ -82,7 +82,7 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
   `VAR=` prefix, no `cd … &&`, no compound operators, no `$(…)`, no loops; a
   gate script is `bash scripts/cr/X.sh <args>`. A refused SHAPE runs **nothing**:
   rewrite as one literal command, retry once. A GUARD or classifier denial is
-  never reshaped (never reshape it to dodge a guardrail): route it to the chief;
+  never reshaped: route it to the chief;
   a denied loop is a shape denial.
   **The cwd persists: never `cd` into the primary** (absolute paths, `git -C <primary>`,
   Write): `worker-sections/shell-and-tests.md`. [prose]
@@ -115,7 +115,7 @@ commands: VM only): `worker-sections/shell-and-tests.md`.
 - **Never run `worker-burn.sh`**: `worker-pr-open.sh` inserts the PR's
   `worker-burn:` line. **Clear the review-owed marker** with
   `bash <anchor>/scripts/cr/clear-review-marker.sh` (`<anchor>` the primary checkout). [prose]
-- Conventional commit carrying the ticket ID. [enforced: conventional-commit-msg]
+- Conventional commit with the ticket ID and a model `Co-Authored-By:`. [enforced: conventional-commit-msg]
 - **Attestation trailers go in the FIRST commit** (`Platforms tested: <os>`;
   `Security reviewed: <token>`, tokens listed in `check-security-reviewed.sh`).
   Never `git commit --amend` (blocked): use the stuck playbook. [enforced: security-reviewed]
@@ -128,11 +128,10 @@ commands: VM only): `worker-sections/shell-and-tests.md`.
   not the PR's fault** (`MAIN-RED <job> <failing case> caused-by: #<pr>`, or
   `caused-by: unknown`, once). `suite-coverage.sh` and the
   loaded-budget rule: `worker-sections/ci-red.md`. [prose]
-- Verify a finding against the code, not its word; if agreed,
-  **sweep the whole class** across every site and record it with
-  `write-verdicts.sh sweep` (`SWEEP [<id>@<head>] class=<text> ::
-  sites=<a>, <b>`). Every finding you fix or defer needs a **terminal** ledger
-  verdict (`fixed` / `disproved` / `deferred`) before READY. [prose]
+- **Review findings, every lane:** verify against the code, not its word; agreed: **sweep
+  the class** (`write-verdicts.sh sweep`). Never code a Suggestion alone: revert, or
+  escalate with a reason. Every no carries `--reason-code`; `REPEAT-STOP` → a
+  judge, never a patch; every finding gets a **terminal** verdict before READY. [prose]
 - **Resolve review threads**, one literal call each, `<primary>` = `$HIMMEL_REPO` typed out:
   `node <primary>/plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --owner <o> --repo <r> --number <pr> --thread-id <PRRT_…> --reason "fixed <7-40 hex sha>"`,
   or `followup <KEY-n>` / `rejected <why>`; denied → `BLOCKED resolve <pr> <ids>`. [prose]

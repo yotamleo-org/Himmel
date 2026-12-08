@@ -7,6 +7,8 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 README="$ROOT/README.md"
 SVG="$ROOT/docs/assets/flows.svg"
 GEN="$ROOT/scripts/docs/render-flows.py"
+CHARTS_GEN="$ROOT/scripts/docs/render-readme-charts.py"
+CHART_SVGS="safety-layers.svg modular-tracks.svg measured-metrics.svg what-runs-where.svg"
 
 pass=0
 fail=0
@@ -55,6 +57,27 @@ elif cmp -s "$TMP/flows.svg" "$SVG"; then
   ok "docs/assets/flows.svg matches its generator"
 else
   bad "docs/assets/flows.svg is stale (run: python3 scripts/docs/render-flows.py)"
+fi
+
+if [ ! -f "$CHARTS_GEN" ]; then
+  bad "generator $CHARTS_GEN is missing"
+elif ! python3 "$CHARTS_GEN" --out-dir "$TMP/charts"; then
+  bad "render-readme-charts.py failed"
+else
+  for chart in $CHART_SVGS; do
+    if grep -q -F "<img src=\"docs/assets/$chart\"" "$README"; then
+      ok "README.md embeds docs/assets/$chart"
+    else
+      bad "README.md must embed docs/assets/$chart with an <img> tag"
+    fi
+    if [ ! -f "$ROOT/docs/assets/$chart" ]; then
+      bad "docs/assets/$chart is missing (run: python3 scripts/docs/render-readme-charts.py)"
+    elif cmp -s "$TMP/charts/$chart" "$ROOT/docs/assets/$chart"; then
+      ok "docs/assets/$chart matches its generator"
+    else
+      bad "docs/assets/$chart is stale (run: python3 scripts/docs/render-readme-charts.py)"
+    fi
+  done
 fi
 
 echo "# pass=$pass fail=$fail"

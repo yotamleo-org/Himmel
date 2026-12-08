@@ -57,7 +57,11 @@
     "closure-writer": "closure-round",
     "page-reviewer": "draft",
     "ticket-auditor": "ticket-audit",
-    "himmel-ops:comment-review": "comment-review"
+    "himmel-ops:comment-review": "comment-review",
+    "auditor": "audit"
+  },
+  "agent_also_kinds": {
+    "auditor": ["research"]
   },
   "rows": [
     { "id": "H1", "kinds": ["extract"], "family": "helper", "chain": "helper",
@@ -72,8 +76,8 @@
       "pending": {}, "ruling": {} },
     { "id": "H3", "kinds": ["research"], "family": "helper", "chain": "helper",
       "why": "research: scoped search or read across files on Sonnet at medium",
-      "today": { "class": "standard", "effort": "medium", "review": false, "agent_type": null, "top_rung": "standard:high" },
-      "proposed": { "class": "standard", "effort": "medium", "review": false, "agent_type": null, "top_rung": "standard:high" },
+      "today": { "class": "standard", "effort": "medium", "review": false, "agent_type": "auditor", "top_rung": "standard:high" },
+      "proposed": { "class": "standard", "effort": "medium", "review": false, "agent_type": "auditor", "top_rung": "standard:high" },
       "pending": {}, "ruling": {} },
     { "id": "H4", "kinds": ["draft"], "family": "helper", "chain": "helper",
       "why": "draft: brief drafting, wave prep, page review or comment cleanup on Sonnet at medium",
@@ -82,8 +86,8 @@
       "pending": {}, "ruling": {} },
     { "id": "H5", "kinds": ["audit"], "family": "helper", "chain": "helper",
       "why": "audit on Opus at high (decisions 274 to 276)",
-      "today": { "class": "deep", "effort": "high", "review": false, "agent_type": null, "top_rung": "deep:high" },
-      "proposed": { "class": "deep", "effort": "high", "review": false, "agent_type": null, "top_rung": "deep:high" },
+      "today": { "class": "deep", "effort": "high", "review": false, "agent_type": "auditor", "top_rung": "deep:high" },
+      "proposed": { "class": "deep", "effort": "high", "review": false, "agent_type": "auditor", "top_rung": "deep:high" },
       "pending": {}, "ruling": {} },
     { "id": "H6", "kinds": ["docs"], "family": "helper", "chain": "helper",
       "why": "docs: docs writing, a mock-up or an HTML render on Sonnet at high with one Opus review pass",

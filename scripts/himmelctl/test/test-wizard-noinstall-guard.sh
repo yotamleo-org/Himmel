@@ -1,26 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-noinstall-guard.sh: the "no new install logic" guard
-# Statically asserts bin.js's ONLY side effects
-# are: (a) read answers, (b) write the profile cache, (c) exec the ENUMERATED
-# existing scripts, never a NEW script, and never a reimplementation of
-# plugin-install / hook-wire / settings-merge logic of its own.
-#
-# Covers:
-#   A. every *.sh script-literal referenced anywhere in bin.js is a
-#      member of the documented allow-set (script-target guard).
-#   B. NEGATIVE proof the guard actually constrains: removing ANY single name
-#      from the allow-set makes case A's checker fail.
-#   C. bin.js calls fs.writeFileSync exactly six times: the profile-cache
-#      write (writeCache()), the named install-profile save
-#      (offerSaveProfile()), the vm.mode resolver probe (vmProofRoute()),
-#      the two PHI guard-input writes (mergePhiRoot(), the .salus marker),
-#      and the retired-cadence profile rewrite
-#      (dropRetiredFromProfileFile()), no other file the wizard itself
-#      writes. The PATH-launcher shim write lives in lib/launcher.js and is
-#      pinned there.
-#   D. bin.js requires ONLY node builtins (fs/os/path/readline/child_process),
-#      zero npm deps, and no new lib smuggled in to reimplement
-#      plugin-install/hook-wire/settings-merge logic.
+# test-wizard-noinstall-guard.sh: the "no new install logic" guard; statically asserts bin.js's only side effects.
 
 set -euo pipefail
 

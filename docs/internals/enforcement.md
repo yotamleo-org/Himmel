@@ -661,6 +661,14 @@ unchanged; only the launcher's own process count falls.
   hermes/codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
   `cr_trigger_post_review` (`scripts/lib/coderabbit-trigger-ledger.sh`), the one seam
   both hooks and the forge seam post through.
+- **The Claude lane.** `claudeLane` (exported by `run-hook-with-bash.js`) is true
+  only when the raw call's `tool_name` is exactly `Bash`, the harness translation
+  left the input unchanged and the input carries no `himmel_lane`. A Grok or
+  Cursor call (always translated), a Codex or Antigravity call (`himmel_lane`)
+  and any other tool are outside it and keep today's behaviour in every decision
+  the runner takes per lane. Each `hook-runs.jsonl` row records the lane's
+  decision as `fast: {verdict, reason}`; for now `verdict` is always `none`, with
+  reason `lane` outside the Claude lane and `not-consulted` inside it.
 - **`timeout` bounds the WHOLE chain, not each member** — a chain is **serial**,
   so the entry's budget is shared by every member. It is therefore sized for the
   chain, never taken as the max of its members: the members' 15 s fast-guard

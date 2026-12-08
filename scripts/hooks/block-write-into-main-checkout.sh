@@ -1515,12 +1515,27 @@ _bwimc_deny() {
     exit 2
 }
 
+_bwimc_in_luna() {
+    local c="$1"
+    if [ -z "${_bwimc_luna_root+x}" ]; then
+        _bwimc_luna_root=""
+        if [ -n "${HOME:-}" ] && [ -d "${HOME%/}/Documents/luna" ] && [ ! -L "${HOME%/}/Documents/luna" ]; then
+            _bwimc_luna_root=$(guard_canon_path "${HOME%/}/Documents/luna") || _bwimc_luna_root=""
+            [ "$_bwimc_luna_root" = "${HOME%/}/Documents/luna" ] || _bwimc_luna_root=""
+        fi
+    fi
+    [ -n "$_bwimc_luna_root" ] || return 1
+    case "$c" in "$_bwimc_luna_root"|"$_bwimc_luna_root"/*) return 0 ;; esac
+    return 1
+}
+
 _bwimc_check_canon() {
     local canon="$1" raw="$2" abs="$3"
     if [ -z "$canon" ]; then
         _bwimc_deny "cannot-canonicalise" "$raw" "$abs" ""
     fi
     local repo_root vrc
+    _bwimc_in_luna "$canon" && return 0
     vrc=0
     main_checkout_verdict_set "$canon" 2>/dev/null || vrc=$?
     repo_root="$_MCV_ROOT"
@@ -2004,7 +2019,7 @@ _bwimc_ecwd_track() {
                                 && [ "$i" = 1 ] && case "$carg" in /*) true ;; *) false ;; esac \
                                 && _bwimc_plain_word "$craw" \
                                 && cs=$(guard_canon_path "$r" 2>/dev/null) && [ -n "$cs" ] \
-                                && main_checkout_verdict_set "$cs" && [ -z "$_MCV_ROOT" ] \
+                                && { _bwimc_in_luna "$cs" || { main_checkout_verdict_set "$cs" && [ -z "$_MCV_ROOT" ]; }; } \
                                 && _bwimc_ecwd_sure=1 && _bwimc_ecwd_cs="$cs"
                             if [ "$first" = 1 ] && [ "$cmdi" = 0 ] && [ "$piped" = 1 ] \
                                 && [ "${_bwimc_orig_onecd:-0}" = 1 ] \
@@ -5627,7 +5642,7 @@ while IFS= read -r _bwimc_clause; do
                 _bwimc_j=0
                 while [ "$_bwimc_j" -lt "${#_bwimc_ops[@]}" ]; do
                     _bwimc_src_raw="${_bwimc_ops[$_bwimc_j]}"
-                    _bwimc_cd_guard "$_bwimc_src_raw" "$_bwimc_src_cdmode"
+                    [ "$_bwimc_verb" = "mv" ] && _bwimc_cd_guard "$_bwimc_src_raw" "$_bwimc_src_cdmode"
                     _bwimc_src_abs=$(_bwimc_resolve_abs "$_bwimc_src_raw" "$_bwimc_ecwd") || _bwimc_src_abs=""
                     if [ "$_bwimc_verb" = "mv" ]; then
                         if [ -n "$_bwimc_src_abs" ]; then
@@ -5674,7 +5689,7 @@ while IFS= read -r _bwimc_clause; do
                     _bwimc_j=0
                     while [ "$_bwimc_j" -lt "$((_bwimc_n-1))" ]; do
                         _bwimc_src_raw="${_bwimc_ops[$_bwimc_j]}"
-                        _bwimc_cd_guard "$_bwimc_src_raw" "$_bwimc_src_cdmode"
+                        [ "$_bwimc_verb" = "mv" ] && _bwimc_cd_guard "$_bwimc_src_raw" "$_bwimc_src_cdmode"
                         _bwimc_src_abs=$(_bwimc_resolve_abs "$_bwimc_src_raw" "$_bwimc_ecwd") || _bwimc_src_abs=""
                         if [ "$_bwimc_verb" = "mv" ]; then
                             if [ -n "$_bwimc_src_abs" ]; then
