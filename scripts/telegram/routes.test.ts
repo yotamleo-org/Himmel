@@ -79,7 +79,7 @@ test("discover prints the config section, the access lines, the monitor line and
   ];
   const out = discoverText(infos, DM, null);
   const json = out.slice(out.indexOf("{"), out.indexOf("\n}\n") + 2);
-  expect(JSON.parse(json)).toEqual({ telegram: { default_chief: "<the chief console name>", chats: { "needs-you": { id: -11, state: "reply" }, "spec-copy": { id: -12, state: "out" }, "front-desk": { id: -13, profile: "front-desk" } } } });
+  expect(JSON.parse(json)).toEqual({ telegram: { default_chief: "<the chief name>", chats: { "needs-you": { id: -11, state: "reply" }, "spec-copy": { id: -12, state: "out" }, "front-desk": { id: -13, profile: "front-desk" } } } });
   expect(out).toContain(`"-11": {"mode":"reply","allowFrom":["7"]},`);
   expect(out).toContain(`"-13": {"allowFrom":["7"]},`);
   expect(out).not.toContain(`"-12": `);
