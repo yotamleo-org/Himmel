@@ -1,29 +1,6 @@
 #!/usr/bin/env bash
-# test-after-report.sh — hermetic coverage for scripts/vm/after-report.sh and
-# scripts/vm/port-alloc.sh. NEVER touches a real
-# VirtualBox VM: a fake, stateful `VBoxManage` on PATH stands in for the
-# whole VM lifecycle (list/showvminfo/clonevm/snapshot/startvm/controlvm/
-# modifyvm), fake `ssh`/`scp` scripts pattern-match the exact guest command
-# shapes after-report.sh sends and answer from test-controlled fixtures
-# (never a real network, never a real guest filesystem), and a fake `gh`
-# records what would have been posted instead of calling GitHub. The venv
-# python (HIMMEL_VM_PYTHON) is left pointed at a REAL python3 — vbox.py has
-# no dependency beyond the stdlib (subprocess/socket/time), so this is still
-# fully hermetic; only the ssh/paramiko-shaped path (unused by
-# after-report.sh, which never calls vmsdk.py) would need stubbing further.
-#
-# Covers: port allocation skipping claimed ports, HIMMEL_VM_AR_MAX being
-# honoured, the copied-back log landing at the quiet-run-ar-<ticket>-<ts>.log
-# path shape with both the `== Summary ==` and `GAVE UP` markers intact, the
-# absence-assertions refusing to proceed when a guest checkout
-# carries .env/.claude/settings.local.json/.himmel-dev, and the fallback
-# message naming the host invocation when VBoxManage is missing or the guest
-# never answers ssh.
-#
-# Platform guard (linux-only): a bash test harness driving a FAKE
-# VBoxManage/ssh/scp/gh, never a real VM. Bash-only
-# because the script it covers, after-report.sh, is itself linux-only.
-#
+# test-after-report.sh — hermetic coverage for after-report.sh and port-alloc.sh; a fake VBoxManage/ssh/scp/gh stands in for every VM call.
+# Platform guard (linux-only): a bash test harness driving a FAKE VBoxManage/ssh/scp/gh, never a real VM.
 # Usage: bash scripts/vm/test-after-report.sh
 set -uo pipefail
 

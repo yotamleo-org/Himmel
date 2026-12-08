@@ -82,6 +82,7 @@
     "marketplace/plugins/himmel-ops/skills/minerva/plan-charter.md",
     "scripts/api-lane/judge-call.sh",
     "scripts/cr/perspectives/outside-security.md",
+    "scripts/cr/perspectives/pair-verifier.md",
     "scripts/cr/perspectives/pragmatist.md",
     "scripts/cr/perspectives/skeptic.md",
     "scripts/eval/lane-quality/judge-claims-rubric.md",

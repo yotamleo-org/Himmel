@@ -1,53 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: subscription claude -p behind a usage-preflight PROCEED on native auth (scripts/lib/native-auth-pin.sh); the API lane runs when CRYSTALLIZE_BACKEND=claude-api or HIMMEL_API_LANE=on, refuses unless HIMMEL_API_ACCOUNT names an account letter (never auto), and the API-credit ledger meters it
-# crystallize-note.sh — upgrade a mechanical session note into an LLM synthesis.
-# Reads the session transcript + the just-written note and asks a
-# bounded `claude` run to rewrite the four body sections (Summary / Decisions /
-# Files Touched / Follow-ups), preserving frontmatter identity and setting
-# `crystallized: true`.
-#
-# Backend rule: an explicit CRYSTALLIZE_BACKEND wins, else HIMMEL_API_LANE=on means
-# claude-api, else claude-cli. The value is resolved by scripts/lib/llm-backend.sh
-# (aliases cli, api); an unknown value, and ollama, fail closed (exit 2). So a session
-# that has the API lane on keeps the API path, and nothing moves silently.
-#   claude-cli  the default with the lane off. One print-mode `claude -p` on the
-#               subscription, behind scripts/lib/usage-preflight.sh pinned to the
-#               native bank: anything but PROCEED is a quiet skip (exit 0, note
-#               untouched; a later `backfill-sessions.sh --reheal` run recovers it
-#               once the bank allows, since the sweep asks the same bank). The run is pinned to native
-#               auth through scripts/lib/native-auth-pin.sh (every ANTHROPIC_* and
-#               CLAUDE_CODE_USE_* variable, and every LQ_API_* one, is removed, so a
-#               proxy base URL or a provider toggle cannot reroute it), under a
-#               deadline (CRYSTALLIZE_TIMEOUT_SECS, default 600). Tools Read,Edit
-#               only, --permission-mode acceptEdits.
-#   claude-api  CRYSTALLIZE_BACKEND=claude-api, or HIMMEL_API_LANE=on with no explicit
-#               backend. The launch path is scripts/api-lane/claude-api.sh (one
-#               print-mode call, tools limited to Read,Edit, a per-call budget; its
-#               own fallback covers an empty account). It needs HIMMEL_API_LANE=on and
-#               HIMMEL_API_ACCOUNT=<letter> (never auto) in the launching shell and fails closed
-#               (exit 2) without them: there is no claude-cli fallback from here.
-#
-# Usage: crystallize-note.sh <note_path> <transcript_path>
-#
-# Model: CRYSTALLIZE_MODEL (the hook exports it from .claude/end-session-wiki.json),
-# else DEFAULT_MODEL below, which that config value must equal.
-# CRYSTALLIZE_MAX_BUDGET_USD bounds each call.
-#
-# Best-effort once launched: any unavailability after the backend gate (over the
-# concurrency cap, note not yet on disk, a failed preflight, no claude binary, a
-# lane refusal such as no credit) -> exit 0, leaving the mechanical note
-# (`crystallized: false`). The reheal sweep (`backfill-sessions.sh --reheal`)
-# recovers anything a backgrounded run missed.
-#
-# A claude run that exits non-zero, times out or reports is_error leaves one line on
-# stderr; the hash comparison below, never the exit code, decides crystallized: true,
-# so an edit made before the failure still counts, as on the API path. The deadline
-# needs a timeout binary; without one only --max-budget-usd bounds the call.
-#
-# Test seams: CRYSTALLIZE_CLAUDE_BIN overrides the launcher (the claude binary, or
-# the API-lane launcher) with a stub and CRYSTALLIZE_PREFLIGHT_CMD overrides the
-# preflight, so the suite stays hermetic. CRYSTALLIZE_PID_DIR /
-# CRYSTALLIZE_MAX_CONCURRENCY tune the concurrency cap. bash 3.2-safe.
+# crystallize-note.sh — upgrade a mechanical session note into an LLM synthesis via a bounded `claude` run (backend: CRYSTALLIZE_BACKEND).
+# Usage: crystallize-note.sh <note_path> <transcript_path>. Best-effort: once launched, an unavailable backend exits 0 and leaves the mechanical note; a bad backend or lane refusal exits 2.
 set -uo pipefail
 
 NOTE_PATH="${1:-}"

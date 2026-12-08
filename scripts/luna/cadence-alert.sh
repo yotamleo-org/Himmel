@@ -1,45 +1,7 @@
 #!/usr/bin/env bash
-# scripts/luna/cadence-alert.sh — the one failure sink every generated cadence
-# runner calls. A failed worker must never be silent: the 2026-10-03
-# harvest did nothing and logged rc=0, and nobody found out until morning.
-#
-#   cadence-alert.sh fail <worker> <reason> <log-path> [<cause> [<do>]]
-#   cadence-alert.sh clear <worker>
-#
-# <reason> is the plain result in words; <cause> one line on why; <do> the one
-# step to take, or "nothing". The Telegram message is always
-#   <worker>: <reason>. Cause: <cause>. Do: <do>. Log: <log-path>
-# with `Cause: unknown, see log` and `Do: read the log` for a caller that gave none.
-#
-# `fail` ALWAYS appends one line `<UTC iso-ts> <worker> <reason> <log-path>` to the
-# chief-readable alert file, then sends the plain message to the operator's
-# Telegram ONCE through the existing sender (vault-stall-alert.sh, i.e. the
-# merge-block-alert.sh -> chief-route.ts bridge path). A repeat of the same
-# worker+reason appends again but does not re-send until `clear` — a completed
-# run of that worker — re-arms it. The dedupe sentinel is written only after a
-# delivered send, so a failed send means the next failure retries the DM. A
-# failed send also writes CADENCE_ALERT_SEND_FAILED_MARK (default
-# ~/.himmel/state/cadence-alert-send-failed), which himmel-doctor C33 reports
-# as a WARN until a later send is delivered. A sender exiting 77 was refused by
-# the test guard: no sentinel, no marker, a standing marker stays, and `fail`
-# still counts it as not delivered for CADENCE_ALERT_EXIT_ON_SEND_FAIL below.
-#
-# A `qmd-reindex` `rc-5` with no <cause> quotes the `summary=` line of qmd-reindex.sh's
-# reindex-state file (the remaining hash count and the last provider error) as the
-# cause; CADENCE_ALERT_QMD_STATE names that file (default: beside the qmd index).
-#
-# `clear vault-stall` also drops vault-stall-alert.sh's last-sent record
-# (VAULT_STALL_ALERT_STATE), so the same finding after a recovery is alerted again.
-#
-# Seams: CADENCE_ALERT_FILE (default ~/.himmel/state/cadence-alerts.log),
-# CADENCE_ALERT_DEDUPE_DIR (default ~/.himmel/state/cadence-alert-sent),
-# CADENCE_ALERT_SEND_CMD (default vault-stall-alert.sh; called with one
-# argument, the message, and HIMMEL_ALERT_KIND=cadence:<worker slug> in its
-# environment, the router's message kind; a sender that ignores it still works).
-#
-# Always exits 0: alerting must never change a runner's own exit status. The one
-# opt-in is CADENCE_ALERT_EXIT_ON_SEND_FAIL=1, which makes `fail` exit 1 when
-# the send was attempted and not delivered, for a caller that must retry it.
+# cadence-alert.sh — the one failure sink every generated cadence runner calls, so a failed worker is never silent.
+# Usage: cadence-alert.sh fail <worker> <reason> <log-path> [<cause> [<do>]] | clear <worker>. Sends one Telegram DM per worker+reason until `clear`.
+# Always exits 0 (alerting never changes a runner's status), except CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 makes `fail` exit 1 on an undelivered send.
 set -u
 
 _here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

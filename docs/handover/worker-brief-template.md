@@ -375,7 +375,7 @@ template_version: 3
 
 ## Proof leg (kind proof)
 
-A ticket whose next step writes nothing (a proof the chief would otherwise run by hand) is dispatched to a **proof leg**:
+A ticket whose next step writes nothing (a proof the chief would otherwise run by hand) is dispatched to a **proof worker**:
 a worker entry with `"kind": "proof"` in `gen-briefs.py`. The generated brief is the fenced brief above with four blocks replaced,
 and every other block (front matter, head lines, Why, Prior art, the Writes line and note, RETASK) unchanged:
 
@@ -386,7 +386,7 @@ and every other block (front matter, head lines, Why, Prior art, the Writes line
 - a Scope / do not block whose "your Writes:" is the bucket evidence path and whose Overlaps line has no merge-forward sentence.
 
 Writes must name at least one absolute `.md` path directly in a `specs/audits/` directory under the handover root, and nothing else:
-`gen-briefs.py` refuses any other token before it writes a file. A proof leg refuses `grants`, `inherited`, `series` and `hook`, and a
+`gen-briefs.py` refuses any other token before it writes a file. A proof worker refuses `grants`, `inherited`, `series` and `hook`, and a
 scope that states `completes-ticket: yes`. Nothing in code stops a repo edit before a PR would open; the barriers are that refusal,
 the brief's text and the three empty reads of step 5. The chief validates their evidence before any close; proof workers never receive transition authority.
 

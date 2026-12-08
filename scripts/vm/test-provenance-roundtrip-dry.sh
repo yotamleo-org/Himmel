@@ -1,27 +1,7 @@
 #!/usr/bin/env bash
-# test-provenance-roundtrip-dry.sh — hermetic coverage for
-# scripts/vm/provenance-roundtrip.sh. NEVER touches a real
-# VM: a fake `VBoxManage`, a fake venv python (HIMMEL_VM_PYTHON, standing in
-# for every scripts/lib/vbox.py call) and a fake `ssh` on PATH log every call.
-# The fake ssh answers the guest command shapes the harness sends and, for the
-# assertion step, prints the CHECK lines the case put in $FAKE_ASSERT — so the
-# host-side verdict logic (the two-direction RED) is exercised without a guest.
-#
-# Covers: the guest step order, the printed `env -i` environment equalling the
-# one passed, --expect-red needing BOTH directions, the normal
-# verdict, the uninstall step's flags, the himmelctl `--yes` / `--purge-state`
-# pass-through the uninstall step relies on, the VBoxManage guard,
-# cleanup (power off, snapshot restore, lock release) on success and on a
-# failed guest step, a bad ref, seed-provenance.sh's refusals, the profile the
-# seed step carries and the crontab capture (the guest-side helpers' own
-# behaviour is test-assert-provenance.sh).
-#
-# Platform guard (linux-only): a bash harness driving FAKE VBoxManage/ssh —
-# the script it covers is itself linux-only (flock, VirtualBox on the station).
-#
-# Usage: bash scripts/vm/test-provenance-roundtrip-dry.sh
-# No pipefail: every assert is `producer | grep -q`, and under pipefail an
-# early grep exit SIGPIPEs the producer and flips a match to a failure.
+# test-provenance-roundtrip-dry.sh — hermetic coverage for provenance-roundtrip.sh with a fake VBoxManage, venv python and ssh.
+# Platform guard (linux-only): a bash harness driving FAKE VBoxManage/ssh. Usage: bash scripts/vm/test-provenance-roundtrip-dry.sh
+# No pipefail: every assert is `producer | grep -q`, and an early grep exit would SIGPIPE the producer.
 set -u
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

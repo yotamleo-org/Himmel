@@ -1,33 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: POC check run by the VM queue; its record step is bank-doctor gated and replay is free
-# replay-poc-check.sh — POC: ONE model-driven check run through
-# record-once / replay-without-model (scripts/vm/lib/model-replay.sh), in the
-# fixed verify shape Launch -> Doctor -> Drive -> Evidence -> Cleanup.
-#
-# The check is the trivial live `claude -p` dispatch of
-# scripts/lib/test-claude-headless-live.sh: a haiku worker writes the line OK to
-# a file. The first run records that artifact; later runs restore it with no
-# model call until an input changes. The key covers the model, the prompt and
-# scripts/lib/claude-headless.sh (the code under test), so editing the wrapper
-# re-records. What replay does NOT re-check: the live dispatch plumbing itself
-# (registry row, artifact verdict) — that is the live self-test's job; this check
-# asserts only the artifact the model produced.
-#
-# Phases:
-#   Launch   scratch work dir + the check's inputs
-#   Doctor   read-only: is this run worth driving? (inputs readable; if a model
-#            call would be needed, bank-preflight must say PROCEED)
-#   Drive    replay_run: replay a recording, or record via claude-headless.sh
-#   Evidence a fixed file: $HIMMEL_REPLAY_ROOT/evidence/last.json
-#   Cleanup  remove the work dir (the recording and evidence are kept)
-#
-# Usage: bash scripts/vm/replay-poc-check.sh [--record]
-#   --record   force a live model call and overwrite the recording
-# Env: HIMMEL_REPLAY_ROOT  cache + evidence root (default ~/.himmel/replay-poc)
-#      HIMMEL_REPLAY_MODE  auto | record | replay-only (see model-replay.sh)
-# Exit: 0 asserted OK (replay or record); 1 assertion or dispatch failed;
-#       3 doctor: not worth driving (bank not PROCEED and nothing to replay);
-#       4 replay-only with no recording.
+# replay-poc-check.sh — POC: ONE model-driven check run through record-once / replay-without-model (lib/model-replay.sh).
+# Usage: replay-poc-check.sh [--record]. Exit: 0 asserted OK; 1 assertion or dispatch failed; 3 not worth driving; 4 replay-only, no recording.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
