@@ -193,7 +193,13 @@ else bad "M8: rc=$rc output: $(head -3 "$T/m8.out")"; fi
 
 m10_event() { printf '{"file":"%s","name":"t","nesting":0,"fail":%s,"kind":"test"}\n' "$REPO/pkg/dist/tests/$1" "$2"; }
 m10_good_map() { put "pkg/dist/tests/$1.test.js.map" "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../tests/$1.test.ts\"]}"; }
-m10_rc0() { if [ "$wrc" = 0 ]; then ok "$1: writer exit 0"; else bad "$1: writer exit $wrc: $(head -3 "$2")"; fi; }
+m10_rc0() {
+  if [ "$wrc" = 0 ]; then ok "$1: writer exit 0"; return; fi
+  case "$2" in
+    "$T"/*) bad "$1: writer exit $wrc: $(head -3 "$2")" ;;
+    *) bad "$1: writer exit $wrc" ;;
+  esac
+}
 m10_good_map a
 m10_good_map b
 m10_event a.test.js false > "$T/m10a.jsonl"
