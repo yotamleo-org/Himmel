@@ -181,6 +181,11 @@ describe('writer table', () => {
     expect(versionWriteSites('node "$JIRA" edit "$k" --add-fix-version "$v"')).toHaveLength(1);
   });
 
+  it('finds a destructured writer alias and an argv-array CLI write', () => {
+    expect(versionWriteSites("const { setFixVersion: stamp } = versions;\nawait stamp(key, 'add', v);")).toEqual(["await stamp(key, 'add', v);"]);
+    expect(versionWriteSites("run('node', [jira, 'fix-version', key, '--add', v]);")).toEqual(["run('node', [jira, 'fix-version', key, '--add', v]);"]);
+  });
+
   it('control: a read of the field and an unrelated call are not writes', () => {
     expect(versionWriteSites("const names = got.fields.fixVersions.map((v) => v.name);\nawait stamp(key);\nget(`/issue/${k}?fields=fixVersions`);")).toEqual([]);
   });

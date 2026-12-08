@@ -225,9 +225,9 @@ function aliasesOf(text: string, bases: string[]): string[] {
   for (let grew = true; grew;) {
     grew = false;
     for (const b of [...out]) {
-      const re = new RegExp(`\\b${escId(b)}\\s+as\\s+(${IDENT})|\\b(?:const|let|var)\\s+(${IDENT})\\s*=\\s*(?:[\\w$.]+\\.)?${escId(b)}\\s*[;,\\n]`, 'g');
+      const re = new RegExp(`\\b${escId(b)}\\s+as\\s+(${IDENT})|\\b(?:const|let|var)\\s+(${IDENT})\\s*=\\s*(?:[\\w$.]+\\.)?${escId(b)}\\s*[;,\\n]|\\{[^}]*\\b${escId(b)}\\s*:\\s*(${IDENT})[^}]*\\}\\s*=`, 'g');
       for (const m of text.matchAll(re)) {
-        const a = m[1] ?? m[2];
+        const a = m[1] ?? m[2] ?? m[3];
         if (!out.has(a)) {
           out.add(a);
           grew = true;
@@ -239,7 +239,7 @@ function aliasesOf(text: string, bases: string[]): string[] {
 }
 
 const DECL = /^\s*(?:import\b|export\s+(?:async\s+)?function\b|(?:async\s+)?function\b)|\)\s*:\s*Promise</;
-const FLAG = /--(?:add-|remove-)?fix-version\b|\bfix-version\s+\S+\s+--(?:add|remove)\b/;
+const FLAG = /--(?:add-|remove-)?fix-version\b|\bfix-version\s+\S+\s+--(?:add|remove)\b|['"`]fix-version['"`][^\]\n]*['"`]--(?:add|remove)['"`]/;
 
 /** The lines of a file that write Fix Versions, found by what they do: a call to a writer under any alias, a request body whose Fix Versions key (or a variable holding that key) is given a value, or a write flag. A read of the field is not a write. */
 export function versionWriteSites(text: string): string[] {
