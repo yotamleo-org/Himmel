@@ -271,10 +271,12 @@ printf "phase=%s\nrc=%s\naudit=%s\nreason=%s\nnext=%s\nend=1\n" "$INTERACTION_GA
 }
 
 _ic_step_capread() {
-    local sz
+    local sz ln
     sz=$(wc -c < "$1") || return 1
     sz=${sz//[!0-9]/}
-    if [ "${sz:-0}" -gt 1048576 ]; then printf 'size' > "$3"; return 0; fi
+    ln=$(wc -l < "$1") || return 1
+    ln=${ln//[!0-9]/}
+    if [ "${sz:-0}" -gt 1048576 ] || [ "${ln:-0}" -gt 256 ]; then printf 'size' > "$3"; return 0; fi
     cat "$1" > "$2" || return 1
     printf 'ok' > "$3"
 }
@@ -329,7 +331,12 @@ EOF
     while ! mkdir "$lk" 2> /dev/null; do
         if [ "$stale" -eq 0 ]; then
             stale=1
-            if _ic_lock_stale "$lk"; then rmdir "$lk" 2> /dev/null; continue; fi
+            if _ic_lock_stale "$lk"; then
+                if mv "$lk" "$lk.old.$$" 2> /dev/null; then
+                    if _ic_lock_stale "$lk.old.$$"; then rmdir "$lk.old.$$"; else mv "$lk.old.$$" "$lk" 2> /dev/null || rmdir "$lk.old.$$"; fi
+                fi
+                continue
+            fi
         fi
         n=$((n + 1))
         if [ "$n" -gt 25 ]; then return 2; fi

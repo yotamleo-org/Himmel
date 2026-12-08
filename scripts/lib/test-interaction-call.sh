@@ -290,6 +290,7 @@ case9 carry unexpected-carry "$(aud "INTERACTION carry base=$L40 live=$L40")"
 case9 reason-mismatch reason-mismatch 'k=refused; r=30; if [ "$INTERACTION_GATE" = shadow ]; then k=shadow; r=0; fi; INTERACTION_AUDIT="INTERACTION $k reason=b"; INTERACTION_REASON=a; return $r'
 case9 reason-empty reason-mismatch 'k=refused; r=30; if [ "$INTERACTION_GATE" = shadow ]; then k=shadow; r=0; fi; INTERACTION_AUDIT="INTERACTION $k reason="; return $r'
 case9 capture-size capture-size 'yes xxxxxxxxxxxxxxxx | head -c 2097152; printf "\n"; return 0'
+case9 capture-lines capture-size 'yes x | head -n 5000; return 0'
 case9 target-disagreement target-disagreement 'return 0'
 mk_anchor shadow; set_gate shadow 'INTERACTION_AUDIT="INTERACTION refused reason=x"; INTERACTION_REASON=x; return 30'; cl call 3
 check "IC9 refused audit in shadow fixture" "$IC_REASON" blocked-retry:gate-abnormal:audit-shape
