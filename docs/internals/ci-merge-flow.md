@@ -174,9 +174,9 @@ prints the next command. In shadow nothing refuses a merge.
 early gate call after the static re-check, a late tip check plus gate call just before
 the merge, and a final tip check that the head still equals the head the last gate answer
 covered. A restart retry repeats the late and final checks under a `retry-` prefix. Each
-call has a per-call deadline, `MERGE_INTERACTION_TIMEOUT` (default and maximum 300 s),
-shared by the three checks; on a retry it is shortened so the call cannot outlive the
-restart wait's own deadline, and when no time is left the run ends as `restart-deadline`.
+gate call has a deadline, `MERGE_INTERACTION_TIMEOUT` (default and maximum 300 s); each
+tip check has a fixed 10 s bound. On a retry both are shortened so a call cannot outlive
+the restart wait's own deadline, and when no time is left the run ends as `restart-deadline`.
 Each run writes one receipt naming the result (`merged`, `not-merged` or `unconfirmed`)
 and the reason, for every exit after the first merge call and every restart termination.
 The static re-check's base is passed to the gate (`INTERACTION_STATIC_BASE`), so the gate
@@ -185,8 +185,10 @@ unanswerable call (gate or library unavailable, timeout, malformed answer) or a 
 moved after the last gate result exits 30 with nothing merged; under shadow the answer is
 audited and the merge goes on. A `--dry-run` marks the call dry and never merges. The
 residual window is the gap between the final tip check and the forge accepting the merge:
-a push in that gap is caught by the head and base checks after the merge and receipted as
-`head-mismatch` or `base-mismatch`, not prevented. `dependabot-go.sh`, `pr-merge.sh` and
+a push to the PR head, or a retarget, in that gap is caught by the head and base-name
+checks after the merge and receipted as `head-mismatch` or `base-mismatch`, not prevented.
+A push to the base branch in that gap is not detected: the base tip is read once, as for
+the static re-check. `dependabot-go.sh`, `pr-merge.sh` and
 `go-gate.sh` do not call the gate yet; wiring them, and flipping the constant to enforce,
 are separate later changes.
 
