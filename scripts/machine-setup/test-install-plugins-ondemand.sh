@@ -1,31 +1,6 @@
 #!/usr/bin/env bash
-# test-install-plugins-ondemand.sh — hermetic tests for the
-# two-tier profile in scripts/machine-setup/install-plugins.sh:
-#
-#   1. INSTALL set = enabledPlugins-true (ALWAYS) UNION onDemandPlugins keys
-#      (ON-DEMAND) — both tiers get `claude plugin install`ed.
-#   2. Presence-verify covers the WHOLE union — a missing on-demand plugin is
-#      a real install failure (exit 1), not silently ignored.
-#   3. A `false`-flagged entry ABSENT from onDemandPlugins is still never
-#      installed (the plain lean-profile case, unaffected by this
-#      ticket).
-#   4. After a real run, the scope's settings file ends up with EXACTLY the
-#      ALWAYS tier at `true` and every onDemandPlugins key at `false` (RED
-#      control #1 from the brief).
-#   5. No-clobber: an on-demand spec the operator already enabled (`true` in
-#      the live settings before the run) is left `true` after a re-run — the
-#      override is read before installing, not from CLI-written state (RED #2).
-#   6. The force-enable step never force-enables an on-demand
-#      spec, even when it is present in `claude plugin list` (installed) and
-#      still `false` in the live settings.
-#   7. A partially failed install or failed presence-list still normalizes
-#      successful fresh on-demand installs to `false` before exiting; a retry
-#      cannot misclassify the install side effect as a deliberate override.
-#   8. The install summary names each on-demand spec with its `neededBy` text
-#      plus the enable recipe, and names the onDemandConnectors entries.
-#
+# test-install-plugins-ondemand.sh — hermetic tests for the two-tier (always + on-demand) profile in scripts/machine-setup/install-plugins.sh
 # Platform guard: any POSIX bash 3.2+.
-# Uses git, jq, and mktemp to validate the two-tier install logic.
 set -uo pipefail
 
 unset HIMMEL_RECONCILE_PLUGINS

@@ -2,40 +2,6 @@
 # test-uninstall-plugins-scope.sh — Platform guard: POSIX-only bash test
 # (mirrors test-install-plugins-verify.sh) for the --scope fix in
 # scripts/machine-setup/uninstall-plugins.sh.
-#
-# A project/local-scope plugin install could never be
-# uninstalled — uninstall-plugins.sh never passed --scope to `claude plugin
-# uninstall`/`marketplace remove`, so every call ran at the CLI's default
-# scope and every plugin refused removal ("Plugin ... is enabled at project
-# scope ..."). Also covers the sibling defect: uninstall-plugins.sh used to
-# attempt EVERY settings-template.json key regardless of its true/false
-# flag, so a lean install (13 true-flagged entries) produced 18 spurious
-# "not found" failures for the false-flagged entries it never installed.
-#
-# Stubs `claude` on PATH to RECORD its argv (never a real plugin
-# uninstall) and drives the real script (no --dry-run — dry-run never
-# invokes the stub, and the whole point here is to inspect the recorded
-# argv) against a temp template with a marketplace + 2 true-flagged +
-# 1 false-flagged plugin. Covers:
-#   1. default (no --scope)  -> every claude call carries --scope user
-#   2. --scope project       -> every claude call carries --scope project
-#   3. --scope bogus         -> exit 2, validation runs before preflight
-#   4. false-flagged entry   -> never uninstalled (mirrors install's own
-#      select(.value == true) filter)
-#   6. two-tier profile: a `false`-flagged entry that IS listed in
-#      onDemandPlugins IS still uninstalled (it mirrors what install-
-#      plugins.sh actually installs — the ALWAYS tier UNION the ON-DEMAND
-#      tier), while a plain `false` entry absent from onDemandPlugins stays
-#      excluded (same as case 4).
-#   5. RED control: the SAME drive against a FROZEN inline reproduction of
-#      the pre-call shape (a heredoc stub written by this test,
-#      NOT `git show HEAD:...`) proves it (a) still uninstalls the
-#      true-flagged plugins, (b) also attempts the false-flagged one (the
-#      31-vs-13 noise), and (c) never passes --scope at all. A git-history
-#      read of uninstall-plugins.sh cannot serve as this control: the
-#      instant this branch's fix is committed, `HEAD:...` IS the fixed
-#      script, and the "never passes --scope" assertion would flip to a
-#      false pass forever after — the control must outlive its own fix.
 
 set -uo pipefail
 

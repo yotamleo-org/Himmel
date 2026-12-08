@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# test-install-plugins-diagnostics.sh — install-plugins.sh surfaces a real step
-# failure LOUDLY (with the CLI's own output) and exits non-zero via the
-# presence-verify, while a benign "already installed" re-run stays exit 0
-# (idempotent). Stubs `claude` on PATH so nothing touches the real plugin state.
+# test-install-plugins-diagnostics.sh — a real step failure is surfaced loudly and exits non-zero via presence-verify; a benign re-run stays exit 0.
+# Stubs the CLI on PATH so nothing touches real plugin state.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

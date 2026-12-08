@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# installer-pins.sh — sourced by ubuntu.sh (and read by macos.sh). Every tool
-# our installer pulls onto a machine is an exact version whose bytes are
-# checked against a sha256 pinned here. No `curl | sh`, no `releases/latest`.
-#
-# Each value was taken from the upstream-published checksum on a credential-free
-# VM and cross-checked against the git tag. To
-# move a pin: fetch the new artifact on a VM, verify it against the upstream
-# checksum file and the tag, then change the version and the sha256 together.
-# Defining the pins has no side effects.
+# installer-pins.sh — sourced by ubuntu.sh and macos.sh: every installed tool is an exact version checked against a sha256 pinned here.
 # shellcheck disable=SC2034 # the pins are consumed by the script that sources this
 
 # nvm — install.sh at an exact tag; the clone it makes must land on NVM_COMMIT.

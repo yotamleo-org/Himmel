@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # Hermetic control-flow test for scripts/machine-setup/macos.sh (ALPHA installer).
-# Real macOS behavior is unverified (no Mac); this asserts the script wires the
-# statusline, registers the auto-arm hook, verifies crontab, is idempotent, and
-#  installs uv/bun via Homebrew when brew is present, and fails
-# LOUD (never a silent skip) when it is not.
+# Asserts statusline, auto-arm hook, cron verify, idempotency, and a brew-gated uv/bun install that fails loud without brew.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
