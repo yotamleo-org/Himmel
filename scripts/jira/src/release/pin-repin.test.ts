@@ -1,3 +1,4 @@
+// Promise: pin-check rejects drift, tampering, or reassigned decision numbers and repin appends a fenced chain row without rewriting prior pins.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
