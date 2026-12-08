@@ -120,6 +120,9 @@ the same limit (the lower of the baseline row and the base's count).
   the delete is refused.
 - It judges only the paths `--code-re` selects, a path through a symlinked directory by
   its physical path, and never a `file_path` that is itself a symlink.
+- It runs a repository's own gate script only for a file in the session's own repository
+  (the same git common directory as `CLAUDE_PROJECT_DIR`), so an edit in a repository the
+  session did not start in never executes that repository's code.
 - It fails open: no `jq` or `node`, an edit whose `old_string` does not match, a gate copy
   without `--code-re`, or `--proposed` exiting 2 passes the call, and the pre-commit gate
   still judges the commit.

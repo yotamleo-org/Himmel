@@ -1488,7 +1488,9 @@ a note that a move is a delete first, or one MultiEdit. Policy and the move rule
 [`code-comments.md`](code-comments.md#the-edit-time-check).
 
 - Scope: a path that `check-new-comments.sh --code-re` selects, judged by its physical
-  path (`canon_path_partial`); a `file_path` that is itself a symlink passes.
+  path (`canon_path_partial`); a `file_path` that is itself a symlink passes, and so does
+  a file whose repository is not the session's own (`CLAUDE_PROJECT_DIR`'s git common
+  directory), because the hook runs that repository's gate script.
 - Fails open and is never must-run: no `jq` or `node`, an unmatched `old_string`, a gate
   copy without `--code-re`, or `--proposed` exiting 2 passes the call (the last prints one
   stderr line); the pre-commit gate still judges the commit.

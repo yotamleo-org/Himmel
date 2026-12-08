@@ -40,6 +40,10 @@ dir=${phys%/*}
 while [ -n "$dir" ] && [ ! -d "$dir" ]; do dir=${dir%/*}; done
 [ -n "$dir" ] || exit 0
 top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || exit 0  # swallow-ok: a path outside any repository is not judged
+[ -n "${CLAUDE_PROJECT_DIR:-}" ] || exit 0
+mine=$(git -C "$CLAUDE_PROJECT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0  # swallow-ok: a session outside a repository judges nothing
+theirs=$(git -C "$top" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0  # swallow-ok: an unreadable repository is not judged
+[ "$mine" = "$theirs" ] || exit 0
 gate="$top/scripts/lint/check-new-comments.sh"
 [ -f "$gate" ] || exit 0
 case "$phys" in

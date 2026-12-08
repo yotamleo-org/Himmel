@@ -66,7 +66,7 @@ edit() { jq -nc --arg f "$1" --arg o "$2" --arg n "$3" --arg c "$R" '{tool_name:
 write() { jq -nc --arg f "$1" --arg b "$2" --arg c "$R" '{tool_name:"Write",cwd:$c,tool_input:{file_path:$f,content:$b}}' > "$P"; }
 multi() { jq -nc --arg f "$1" --arg o1 "$2" --arg n1 "$3" --arg o2 "$4" --arg n2 "$5" --arg c "$R" '{tool_name:"MultiEdit",cwd:$c,tool_input:{file_path:$f,edits:[{old_string:$o1,new_string:$n1},{old_string:$o2,new_string:$n2}]}}' > "$P"; }
 run() {
-    OUT="$(bash "$HOOK" < "$P" 2> "$ERRF")"; RC=$?
+    OUT="$(CLAUDE_PROJECT_DIR="${PROJ:-$R}" bash "$HOOK" < "$P" 2> "$ERRF")"; RC=$?
     ERR="$(cat "$ERRF")"
 }
 has() { case "$ERR" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
@@ -166,6 +166,14 @@ mkrepo
 edit "$R/src/a.sh" "set -u" "set -u
 $HASH new note"
 NEW_COMMENT_EDIT_OK=1 run; quiet "NEW_COMMENT_EDIT_OK=1 passes"
+PROJ="$T/elsewhere"; mkdir -p "$PROJ"; git -C "$PROJ" init -q -b main
+run; quiet "a file in a repository other than the session's passes without running its gate"
+unset PROJ
+mkrepo
+edit "$R/src/a.sh" "set -u" "set -u
+$HASH new note"
+OUT="$(env -u CLAUDE_PROJECT_DIR bash "$HOOK" < "$P" 2> "$ERRF")"; RC=$?; ERR="$(cat "$ERRF")"
+quiet "no CLAUDE_PROJECT_DIR passes"
 mkrepo
 jq -nc --arg f "$R/src/a.sh" '{tool_name:"NotebookEdit",tool_input:{notebook_path:$f}}' > "$P"
 run; quiet "a tool the hook does not judge passes"
@@ -273,7 +281,7 @@ if [ -f "$HOLD" ] && command -v python3 >/dev/null 2>&1; then
     esc() { local s="${1//\%/%25}"; printf '%s' "${s//\//%2F}"; }
     ROW="$T/home/.himmel/state/holds/$(esc "$R")/$(esc src/a.sh)"
     chain() {
-        env HOME="$T/home" HANDOVER_DIR="$T/h" XDG_RUNTIME_DIR="$T/xdg" HIMMELCTL_CACHE_DIR="$T/cache" HIMMEL_CONFIG_DIR="$T/cfg" CLAUDE_CONFIG_DIR="$T/home/.claude" \
+        env HOME="$T/home" HANDOVER_DIR="$T/h" XDG_RUNTIME_DIR="$T/xdg" HIMMELCTL_CACHE_DIR="$T/cache" HIMMEL_CONFIG_DIR="$T/cfg" CLAUDE_CONFIG_DIR="$T/home/.claude" CLAUDE_PROJECT_DIR="$R" \
             HIMMEL_CONSOLE_LEG=1 HIMMEL_HOLD_KEY=ACME-1 HIMMEL_HOLD_DOC="$T/h/u/r/ACME-1-case.md" HIMMEL_HOLD_LABEL="ACME-1 lbl" \
             RUN_HOOK_CHAIN_RUN_LOG="$T/run.jsonl" node "$LAUNCHER" --chain "$HOOK" "$HOLD" < "$P" > "$T/chain.out" 2> "$T/chain.err"
         RC=$?
