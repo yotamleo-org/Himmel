@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
-# scripts/one-shot/no-markers.sh - no tracked file carries a ponytail marker.
-# A one-shot removal check, run by hand: never a suite, a hook or a CI step.
-#
-# Usage:
-#   no-markers.sh                                  scan this checkout
-#   no-markers.sh --removed <base> --draft <tsv>   count the markers a branch removed
-#
-# The scan fails naming each tracked file that holds the marker token (any
-# case), skipping files under a whole-file or `vendor` row of
-# scripts/lint/ticket-ref-allow.tsv (ticket-refs.awk mode comment-exempt, the files
-# the comment gate leaves out: a fixture's marker is test data) and the paths listed in
-# scripts/ledger/held-paths.txt (one path per line, `# PR <n>` beside it).
-# --removed counts the token on removed lines minus added lines of
-# `git diff -U0 <base>...HEAD`, skipping the whole-file rows only, and fails
-# unless that equals the draft's row count.
-# Exit: 0 clean; 1 a marker found or a count differs; 2 usage or cannot evaluate.
+# scripts/one-shot/no-markers.sh - no tracked file carries a ponytail marker (a one-shot removal check, run by hand).
+# Usage: no-markers.sh | no-markers.sh --removed <base> --draft <tsv>; exit 0 clean, 1 marker found or count differs, 2 usage.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 AWKF="$HERE/../lint/ticket-refs.awk"

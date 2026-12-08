@@ -1,19 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034  # the OPT_* flags are read by the part functions as they are built
 # shellcheck disable=SC2016  # the jq programs are single-quoted on purpose: $name there is jq's, not the shell's
-# remote-setup.sh: set up the remote pieces of a himmel station from one entry.
-#
-#   bash scripts/remote-setup/remote-setup.sh bot [--replace]
-#   bash scripts/remote-setup/remote-setup.sh away [--off]
-#   bash scripts/remote-setup/remote-setup.sh sudo [--replace]
-#   bash scripts/remote-setup/remote-setup.sh monitor
-#   bash scripts/remote-setup/remote-setup.sh status [--json]
-#
-# Run each writing part in a separate plain Terminal (not inside Claude, not with !), from your
-# himmel folder. Every run ends with one `DONE: ...` (exit 0) or one `FIX: ...` (exit 3) line;
-# a usage error exits 2. `status` only reads. See docs/setup/remote-setup.md.
-#
-# bash 3.2-safe.
+# remote-setup.sh: set up the remote pieces of a himmel station: bot, away, sudo, monitor, status. bash 3.2-safe.
+# Run each writing part in a plain Terminal, not inside Claude. Ends with one `DONE:` (exit 0) or `FIX:` (exit 3) line; see docs/setup/remote-setup.md.
 
 RS_SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=lib.sh

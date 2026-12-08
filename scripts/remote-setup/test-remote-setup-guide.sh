@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # the fixtures and sed programs hold literal $ and backticks on purpose
-# test-remote-setup-guide.sh: the command lint for docs/setup/remote-setup.md, and its self-tests.
-#
-#   bash scripts/remote-setup/test-remote-setup-guide.sh              lint the page, then run the self-tests
-#   bash scripts/remote-setup/test-remote-setup-guide.sh --lint FILE  lint one page: exit 0 clean, 1 findings
-#
-# The rule: every fenced block on the page (any section, Before you start, Undo and Check
-# everything included) is a command the reader pastes, unless it is tagged `text` (an output sample,
-# such as a DONE line). A command block holds no placeholder-style construct (an angle bracket, a
-# command substitution, && or ||, a backtick) and parses in bash, zsh and fish, because the reader's
-# shell is not ours to choose. With CI=true a missing zsh or fish fails the lint, so the check is
-# never vacuous.
-#
-# bash 3.2-safe.
+# test-remote-setup-guide.sh: the command lint for docs/setup/remote-setup.md, and its self-tests. bash 3.2-safe.
+# Usage: bash scripts/remote-setup/test-remote-setup-guide.sh [--lint FILE]; exit 0 clean, 1 findings. Every command block must parse in bash, zsh and fish.
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 REPO=$(cd "$HERE/../.." && pwd -P)

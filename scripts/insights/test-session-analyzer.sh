@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
-# test-session-analyzer.sh — Tests for scripts/insights/session-analyzer.sh.
-#
-# Usage: bash scripts/insights/test-session-analyzer.sh
-#
-# Cases covered:
-#   1. subagent-exclusion : transcripts under subagents/ are NOT counted
-#   2. session-count      : correct total count (excludes subagents)
-#   3. date-range         : min FIRST_TS → max LAST_TS in report header
-#   4. per-month buckets  : correct YYYY-MM → count breakdown
-#   5. friction-signals   : guardrail denial marker detected and reported
-#   6. --since filter     : sessions before date are excluded from count
-#   7. --out flag         : output goes to file, not stdout
-#   8. --help             : exits 0 and prints usage
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
-#
-# bash 3.2-safe; shellcheck-clean.
+# test-session-analyzer.sh — tests for session-analyzer.sh: subagent exclusion, counts, buckets, friction signals, --since, --out, --help.
+# Usage: bash scripts/insights/test-session-analyzer.sh (exit 0 all passed, 1 a case failed)
 
 set -uo pipefail
 

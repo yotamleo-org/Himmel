@@ -1,21 +1,7 @@
 #!/usr/bin/env bash
-# plan-index.sh — Index the roadmap plan into the
-# `roadmap-plan` qmd collection, rebuilding only when something it depends on
-# changed. Same "no change = no rebuild" idea as tick.sh's tracker= freshness.
-#
-#   plan-index.sh --refresh [--force] --plan-dir D [--out DIR] [--watch P]...
-#   plan-index.sh --check             --plan-dir D [--out DIR] [--watch P]...
-#
-# --watch P (repeatable): the Jira mirror dir, a handover status file/dir, the
-# fleet manifest. Their size+mtime joins the plan files' content hashes in the
-# change key. --out defaults to ~/.himmel/state/roadmap-plan (outside any repo or
-# vault; docs land in <out>/docs, the graphify graph.json in
-# <out>/graph.json, the key in <out>/.fp, the doc-name manifest in <out>/.docs). The key is written ONLY
-# after the rebuild (docs AND graph: a failed emit fails the refresh) and the qmd
-# register+embed both succeed, so a failed run is retried next time; a missing or failing qmd exits non-zero. ROADMAP_QMD_BIN
-# overrides the qmd binary (test seam).
-#
-# Exit: 0 ok/unchanged (--check: fresh), 1 failure or (--check) stale, 2 usage.
+# plan-index.sh — index the roadmap plan into the `roadmap-plan` qmd collection, rebuilding only when something it depends on changed.
+#   plan-index.sh --refresh [--force] | --check   --plan-dir D [--out DIR] [--watch P]...
+# Exit: 0 ok/unchanged (--check: fresh), 1 failure or (--check) stale, 2 usage. ROADMAP_QMD overrides the qmd binary (test seam).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

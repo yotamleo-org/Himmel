@@ -1,16 +1,9 @@
 #!/usr/bin/env bash
 # Live smoke test for the himmel bitbucket CLI (spec §8).
-#
-# Exercises the real write path against a THROWAWAY repo in the test workspace,
-# then deletes it. Gated on creds + an explicit workspace — NOT run in CI
-# (the offline unit tests are the CI gate). Documented + manual by design.
-#
+# Drives the real write path against a THROWAWAY repo in the test workspace, then deletes it (trap).
 # Usage:
 #   BITBUCKET_SMOKE_WS=example-ws bash scripts/bitbucket/tests/live-smoke.sh # leak-allow: hostname doc example workspace for the live-smoke usage comment
-#
-# Requires BITBUCKET_EMAIL + BITBUCKET_API_TOKEN (repo-root .env or env).
-# Creates repo <ws>/forge-smoke, drives repo view → src commits → pr create →
-# pr merge → pr list merged, and ALWAYS deletes the repo on exit (trap).
+# Requires BITBUCKET_EMAIL + BITBUCKET_API_TOKEN and an explicit workspace; manual, never run in CI.
 set -uo pipefail
 
 WS="${BITBUCKET_SMOKE_WS:-}"

@@ -1,7 +1,5 @@
-// thread-prefix.mjs — expand a 6-char thread prefix to its full id via the per-PR
-// thread cache. Shared by the forge-routed mutate CLIs (thread-reply-cli /
-// thread-resolve-action-cli). Returns a discriminated result instead of exiting
-// so each CLI owns its own stderr/exit conventions.
+// thread-prefix.mjs — expand a 6-char thread prefix to its full id via the per-PR thread cache.
+// Returns a discriminated result, never exits, so each CLI owns its stderr/exit conventions.
 
 import { readThreadCache, lookupPrefix } from './thread-cache.mjs';
 

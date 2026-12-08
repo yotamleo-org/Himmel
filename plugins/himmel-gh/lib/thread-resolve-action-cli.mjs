@@ -1,16 +1,6 @@
 #!/usr/bin/env node
-// thread-resolve-action-cli.mjs — forge-routed PR review-thread resolve (spec
-// §5.3), the one sanctioned resolve path for workers and the chief. Every
-// resolve carries a reason, which is posted as a thread reply BEFORE the
-// thread is resolved; a failed reply resolves nothing. The thread is named by
-// a 6-char cache prefix (--prefix, after /gh-pr-comments) or by its full id
-// (--thread-id, no cache, GitHub only). GitHub uses the GraphQL reply + resolveReviewThread
-// mutations; Bitbucket (no GraphQL) routes through the `bitbucket pr reply` /
-// `bitbucket pr resolve` CLI verbs. Prints a `resolved: ok` summary line the
-// runner's --summary-regex captures.
-//
-// (Distinct from thread-resolve-cli.mjs, which only expands prefix → id and is
-// kept for back-compat.)
+// thread-resolve-action-cli.mjs — forge-routed PR review-thread resolve (spec §5.3), the one sanctioned resolve path: posts the reason as a reply BEFORE resolving, and a failed reply resolves nothing. Names the thread by --prefix or --thread-id (GitHub only).
+// Prints a `resolved: ok` line for the runner's --summary-regex. Distinct from thread-resolve-cli.mjs (prefix → id only).
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';

@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
-# scripts/one-shot/check-ticket-refs.sh — hand-run check for ticket keys left in tracked text.
-# Lists every tracked line that still carries a key outside the rule list. A removal
-# helper, never a suite: no CI or pre-commit wiring (scripts/ci/check-removal-ratchets.sh
-# keeps that shape); the forever-gate is the diff gate scripts/lint/check-history-comments.sh,
-# which reads the same classifier and rule list.
-#
-# Usage: check-ticket-refs.sh [--root DIR] [--paths FILE]
-#   --root DIR    repo to scan (default: this repo); tracked files only
-#   --paths FILE  scan only the paths listed in FILE, one per line (a batch's file set)
-# Output: one `HIT path:line: text` per line not covered by scripts/lint/ticket-ref-allow.tsv.
-# Exit codes: 0 clean, 1 hits, 2 usage or git error.
+# scripts/one-shot/check-ticket-refs.sh — hand-run check: lists tracked lines that still carry a ticket key outside the rule list.
+# A removal helper, never a suite; the forever-gate is scripts/lint/check-history-comments.sh.
+# Usage: check-ticket-refs.sh [--root DIR] [--paths FILE]; exit 0 clean, 1 hits, 2 usage or git error.
 set -uo pipefail
 
 usage() { echo "usage: $0 [--root DIR] [--paths FILE]" >&2; exit 2; }

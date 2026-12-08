@@ -1,7 +1,5 @@
 // scripts/docs-site/check-built-links.mjs <dist> [base]
-// Walks every built .html under <dist> (generated pages and raw passthrough
-// guides alike) and fails on a local <a href> whose route is not built or whose
-// #fragment is not an id/name on the target page. External schemes are skipped.
+// Fails on a local <a href> in a built .html under <dist> whose route is not built or whose #fragment is missing; external schemes are skipped.
 // Exit 0 clean, 1 dead links found (one line each), 2 nothing to check.
 import fs from 'node:fs';
 import path from 'node:path';

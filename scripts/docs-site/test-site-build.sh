@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# scripts/docs-site/test-site-build.sh — docs-site go/no-go: builds the docs site from
-# docs/ as-is and asserts the four criteria of the docs-site plan.
-#   1 titles come from the H1, no duplicate H1, no docs/ file edited
-#   2 relative .md links resolve to site routes, repo-path links point at the
-#     GitHub blob URL, a broken link fails the build
-#   3 a bare <placeholder> renders as visible text
-#   4 every page's diagram blocks reach it, drawn by a lazy pele chunk themed to
-#     Starlight (no mermaid.js bundled), and the standalone HTML pages are byte-identical
-#   5 every local route and #fragment in the built site resolves, passthrough
-#     pages included (check-built-links.mjs, with a broken-link control)
+# scripts/docs-site/test-site-build.sh — docs-site go/no-go: builds the site from docs/ as-is and asserts the plan's five criteria.
 # Needs `npm ci` in site/ (network); without site/node_modules it skips loudly.
 set -u
 repo=$(cd "$(dirname "$0")/../.." && pwd) || exit 1

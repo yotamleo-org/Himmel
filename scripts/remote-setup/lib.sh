@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034  # the RS_* variables are read by remote-setup.sh and the trap handlers
-# lib.sh: shared pieces of scripts/remote-setup/remote-setup.sh. Sourced, never run.
-# bash 3.2-safe: no associative arrays, no ${x,,}, no mapfile, no |&.
-#
-# Output contract: every run ends with exactly one
-# `DONE: ...` (exit 0) or `FIX: ...` (exit 3) as its last line. A usage error is the one
-# exception: a `usage:` line on stderr and exit 2.
-# No token is ever put in argv, a log, stdout, stderr or a status item (I1): the only way
-# a token reaches Telegram is rs_tg, which hands curl a config on stdin.
+# lib.sh: shared pieces of scripts/remote-setup/remote-setup.sh. Sourced, never run. bash 3.2-safe.
+# Every run ends with one `DONE: ...` (exit 0) or `FIX: ...` (exit 3) line; a usage error is exit 2. No token reaches argv, a log or output (I1).
 
 RS_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 RS_ROOT_GUESS=$(cd "$RS_LIB_DIR/../.." && pwd -P)

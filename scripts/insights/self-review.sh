@@ -3,15 +3,7 @@
 #
 # Usage: self-review.sh [--since <date>] [--until <date>] [--ref <rev>] [--repo <dir>]
 #
-# Reads first-parent merges of <rev> (default origin/main, else main) between
-# --since (default 30 days ago) and --until (default now). A bare YYYY-MM-DD
-# covers the whole day. Prints one line per number:
-#   merges: <n>                                  subjects ending in (#<pr>)
-#   fix-share: fix=<n> feat=<n> share=<pct>%     fix subjects / merges
-#   guard-churn: <n>                             fix(hooks) or "guard" subjects
-#   compaction-share: compacted=<n> runs=<n> share=<pct>%   worker-burn compactions=
-#   sprawl: <KEY> merges=<n> | none              the ticket with the most merges
-#   red-main: <n>                                merges whose body names a red main
+# Prints one line per number: merges, fix-share, guard-churn, compaction-share, sprawl, red-main.
 set -uo pipefail
 
 usage() { sed -n '4,5p' "$0" | sed 's/^# //'; }

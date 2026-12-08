@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# scripts/docs-site/test-serve.sh — journey J1: the operator opens
-# the local docs site. Runs serve.sh for real on 127.0.0.1:4321.
-# The mid-build port race runs against stub npm/npx; the real serve needs
-# `npm ci` in site/ (network) and skips loudly without it.
+# scripts/docs-site/test-serve.sh — journey J1: the operator opens the local docs site (serve.sh on 127.0.0.1:4321).
+# The port race runs against stub npm/npx; the real serve needs `npm ci` in site/ and skips loudly without it.
 set -u
 repo=$(cd "$(dirname "$0")/../.." && pwd) || exit 1
 pass=0

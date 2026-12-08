@@ -1,13 +1,6 @@
 // forge/bitbucket-cli.mjs — resolve the himmel `bitbucket` CLI argv prefix,
 // the JS parallel of _bb_cmd / BITBUCKET_CMD in scripts/lib/forge-bitbucket.sh.
-//
-// Default mirrors the Jira-CLI convention: invoke dist/index.js by absolute
-// path from the repo root (dist/ is an untracked build artifact). Override via
-// env.BITBUCKET_CLI — the test seam, exact parallel to the shell's BITBUCKET_CMD.
-// Two forms: a JSON array (`["node","/path/to/index.js"]`) is parsed as an exact
-// argv with NO splitting — the safe form when `process.execPath` or the script
-// path contains a space, which the space-split form mangles; any other string
-// is space-split for back-compat.
+// env.BITBUCKET_CLI overrides the default (the test seam): a JSON array is an exact argv with no splitting, any other string is space-split.
 
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';

@@ -1,9 +1,6 @@
 #!/usr/bin/env node
 // thread-reply-cli.mjs — forge-routed PR review-thread reply (spec §5.3).
-// Expands a 6-char prefix to its thread id, then posts the reply via the active
-// forge: GitHub uses the GraphQL reply mutation; Bitbucket (no GraphQL) routes
-// through the `bitbucket pr reply` CLI verb. Prints a `reply: ok` summary line
-// the runner's --summary-regex captures, regardless of forge.
+// Expands a 6-char prefix, then replies via GraphQL (GitHub) or `bitbucket pr reply`; prints a `reply: ok` line for the runner's --summary-regex.
 
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';

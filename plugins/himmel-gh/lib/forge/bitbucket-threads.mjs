@@ -1,11 +1,5 @@
 // forge/bitbucket-threads.mjs — Bitbucket review-thread backend (spec §5.3).
-//
-// Bitbucket Cloud has NO GraphQL, so the GitHub reviewThreads path can't be
-// reused. This calls the himmel `bitbucket` CLI `pr comments|reply|resolve`
-// verbs and adapts the flat ReviewThread[] the CLI emits into the GraphQL-node
-// shape that thread-cache.mjs (buildPrefixMap) and threads-list-cli.mjs (table
-// formatter) already consume from the GitHub path — so everything downstream of
-// "give me an array of nodes" stays forge-agnostic.
+// Bitbucket has no GraphQL: calls the `bitbucket` CLI `pr comments|reply|resolve` and adapts its flat ReviewThread[] into the GraphQL-node shape the GitHub path feeds downstream.
 
 import { bitbucketCli, spawnForge } from './bitbucket-cli.mjs';
 

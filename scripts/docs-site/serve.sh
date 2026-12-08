@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # scripts/docs-site/serve.sh — build the docs site and serve it for review.
 #   bash scripts/docs-site/serve.sh          # build + static preview
-# Loopback only, port 4321 (never shifts to another port); site/ is the Starlight
-# workspace, docs/ is its source. Preview only: the standalone HTML pages are
-# copied at build time, which astro dev never runs.
+# Loopback only, port 4321; preview only: astro dev never copies the standalone HTML pages.
 set -uo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd) || exit 1
 site="$repo/site"

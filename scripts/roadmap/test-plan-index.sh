@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# test-plan-index.sh — Hermetic tests for plan-index.sh: a lookup by
-# ticket key returns its version/theme/goal, no change = no rebuild, a change =
-# rebuild, the source plan dir is never written, a failing/missing qmd fails the
-# refresh and leaves the fingerprint unadvanced. Fixture plan dir + stub qmd +
-# temp out dir in a scratch tempdir; never the real qmd, plan dir or ~/.himmel/state.
-#
+# test-plan-index.sh — hermetic tests for plan-index.sh: key lookup, no change = no rebuild, a failing qmd leaves the fingerprint unadvanced.
+# Fixture plan dir + stub qmd + temp out dir; never the real qmd, plan dir or ~/.himmel/state.
 # PLATFORM GUARD: the roadmap tooling is operator-side
 # (the chief kit it pairs with is Linux-only); this suite needs bash + python3.
 # shellcheck disable=SC2015  # `[ cond ] && pass || fail`: pass() cannot fail, so A && B || C is if-then-else here

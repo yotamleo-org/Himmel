@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
-# scripts/one-shot/check-leg-term.sh — hand-run check for the retired term "leg".
-# Lists every tracked line that still says leg/legs outside the allowlist. A
-# removal helper, never a suite: no CI or pre-commit wiring
-# (scripts/ci/check-removal-ratchets.sh keeps that shape).
-#
-# Usage: check-leg-term.sh [--root DIR] [--paths FILE]
-#   --root DIR    repo to scan (default: this repo); tracked files only
-#   --paths FILE  scan only the paths listed in FILE, one per line (a batch's file set)
-# Output: one `HIT path:line: text` per line not covered by leg-term-allow.tsv.
-# Exit codes: 0 clean, 1 hits, 2 usage or git error.
+# scripts/one-shot/check-leg-term.sh — hand-run check: lists tracked lines that still say leg/legs outside the allowlist.
+# A removal helper, never a suite (scripts/ci/check-removal-ratchets.sh keeps that shape).
+# Usage: check-leg-term.sh [--root DIR] [--paths FILE]; exit 0 clean, 1 hits, 2 usage or git error.
 set -uo pipefail
 
 usage() { echo "usage: $0 [--root DIR] [--paths FILE]" >&2; exit 2; }
