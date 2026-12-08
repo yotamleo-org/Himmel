@@ -343,6 +343,44 @@ check "an unreadable threshold does not block" "$rc" 0
 has "an unreadable threshold warns" "PREFLIGHT WARN BANK unknown reason=\"codex bank threshold unreadable\"" "$out"
 check "an unreadable threshold prints one BANK line" "$(bank_lines)" 1
 
+cat > "$T/usage-stub.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s|%s|%s\n' "${CADENCE_USAGE_LANE-unset}" "${CADENCE_USAGE_MODEL-unset}" "${CADENCE_USAGE_WORKER-unset}" >> "$USAGE_LOG"
+echo "bank-preflight: noise" >&2
+[ "${USAGE_STUB:-}" = empty ] || echo "${USAGE_STUB:-PROCEED}"
+STUB
+agy_run() {
+    : > "$T/usage.log"
+    USAGE_LOG="$T/usage.log" LAUNCH_PREFLIGHT_USAGE_PREFLIGHT="$T/usage-stub.sh" LAUNCH_PREFLIGHT_ROUTE="$T/route-stub.mjs" run bash "$PF" check "$bb" --repo "$T/repo" "$@"
+}
+AGY_FLAGS=(--model gemini-3.5-pro --effort high --instance antigravity_x)
+bank_cache 40
+USAGE_STUB=SKIPPED-BANK BANK_STUB=spent agy_run "${AGY_FLAGS[@]}"
+check "a spent Antigravity pool refuses" "$rc" 1
+has "a spent Antigravity pool defers" "PREFLIGHT BANK defer lane=antigravity-t3 model=gemini-3.5-pro" "$out"
+check "an Antigravity defer prints one BANK line" "$(bank_lines)" 1
+check "the usage stub got the lane, model and ticket" "$(cat "$T/usage.log")" "antigravity-t3|gemini-3.5-pro|ABC-1"
+USAGE_STUB=SKIPPED-BANK BANK_STUB=reroute agy_run "${AGY_FLAGS[@]}"
+check "a spent pool with a launchable other lane refuses" "$rc" 1
+has "a spent pool reroutes to the table's lane" "PREFLIGHT BANK reroute lane=opus model=claude-opus-5-5" "$out"
+USAGE_STUB=SKIPPED-BANK BANK_STUB=reroute agy_run --model gemini-3.5-pro --effort high --instance antigravity_design_x
+has "a design instance asks for the design lane" "PREFLIGHT BANK" "$out"
+check "the usage stub got the design lane" "$(cat "$T/usage.log")" "antigravity-t3-design|gemini-3.5-pro|ABC-1"
+USAGE_STUB=PROCEED agy_run "${AGY_FLAGS[@]}"
+check "an open Antigravity pool passes" "$rc" 0
+check "an open Antigravity pool prints no BANK line" "$(bank_lines)" 0
+USAGE_STUB=BANK-UNKNOWN agy_run "${AGY_FLAGS[@]}"
+check "an unknown verdict does not block" "$rc" 0
+has "an unknown verdict warns" "PREFLIGHT WARN BANK unknown reason=\"antigravity quota verdict BANK-UNKNOWN\"" "$out"
+USAGE_STUB=empty agy_run "${AGY_FLAGS[@]}"
+check "an empty verdict does not block" "$rc" 0
+has "an empty verdict warns" "antigravity quota verdict empty" "$out"
+USAGE_STUB=SKIPPED-BANK agy_run --instance antigravity_x
+check "an Antigravity launch with no model is not checked" "$rc" 0
+check "no model never calls usage-preflight" "$(cat "$T/usage.log")" ""
+USAGE_STUB=SKIPPED-BANK agy_run --model sonnet --effort high --instance claudeAgent_x
+check "a Claude launch never calls usage-preflight" "$(cat "$T/usage.log")" ""
+
 run bash "$PF" check "$T/absent.md"
 check "unreadable brief is a usage error" "$rc" 2
 run bash "$PF" bogus
