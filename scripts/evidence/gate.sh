@@ -177,8 +177,9 @@ if (cmd === 'list') {
     for (const h of hits) {
         const f = String((h && h.File) || '');
         const rel = f.startsWith(`${root}/`) ? f.slice(root.length + 1) : '';
+        if (!rel || !/^[A-Za-z0-9._-]+$/.test(String(h && h.RuleID))) process.exit(2);
         const k = `${h && h.RuleID} ${rel}`;
-        if (want.has(rel) && /^[A-Za-z0-9._-]+$/.test(String(h.RuleID)) && !seen.has(k)) { seen.add(k); emit(`gitleaks:${h.RuleID}`, rel); }
+        if (want.has(rel) && !seen.has(k)) { seen.add(k); emit(`gitleaks:${h.RuleID}`, rel); }
     }
 } else if (cmd === 'meta') {
     let m = null;
