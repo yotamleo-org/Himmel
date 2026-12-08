@@ -285,7 +285,7 @@ _last_forced=$(cat "$_forced_stamp" 2>/dev/null) || _last_forced=""
 case "$_last_forced" in ''|*[!0-9]*) _last_forced=0 ;; esac
 _force_args=()
 [ "$((_now - 10#$_last_forced))" -lt 86400 ] || _force_args=(--force)
-_gout=$(mktemp "${TMPDIR:-/tmp}/ast-update-out.XXXXXX") || { echo "ast-update: FAILED -- could not create a temp file for graphify's output; nothing run. Exiting 5" >&2; exit 5; }
+_gout=$(mktemp "${TMPDIR:-$OUT_DIR}/ast-update-out.XXXXXX") || { echo "ast-update: FAILED -- could not create a temp file for graphify's output; nothing run. Exiting 5" >&2; exit 5; }
 set +e
 (
   CDPATH='' cd -- "$CORPUS_ROOT/" &&
