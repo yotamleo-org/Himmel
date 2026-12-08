@@ -74,7 +74,7 @@ function incStats(lines, authPath, art, per) {
   const auth = require(authPath);
   const SEP = String.fromCharCode(31);
   const recs = [];
-  for (const l of auth.filterLines(lines)) { try { recs.push(JSON.parse(l)); } catch (_) { /* skip malformed */ } }
+  for (const l of auth.filterLines(lines)) { try { recs.push(JSON.parse(l)); } catch (_) { continue; } }
   const round = new Map();
   for (const r of recs) {
     if (r.kind !== "round-scope" || !r.branch || !r.head) continue;
@@ -158,7 +158,7 @@ const art = process.env.FILTER_ARTIFACT || "", per = process.env.FILTER_PERSPECT
 const SEP = String.fromCharCode(31);
 const rows = [];
 for (const l of fs.readFileSync(process.env.LEDGER, "utf8").split("\n").filter(Boolean)) {
-  try { rows.push(JSON.parse(l)); } catch (_) { /* skip malformed */ }
+  try { rows.push(JSON.parse(l)); } catch (_) { continue; }
 }
 let kept;
 try { kept = new Set(auth.filterRows(rows)); } catch (e) { console.error("cr-scores.sh: " + e.message); process.exit(2); }

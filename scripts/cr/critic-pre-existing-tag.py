@@ -86,15 +86,6 @@ _shown = {}
 
 
 def shown_state(args, path, line):
-    """True when the reviewed diff showed this line, False when git says it did not, None when git cannot say.
-
-    The reviewed diff is --from..HEAD when there is a start point, else the
-    base...HEAD diff, read with the repository's own context setting, like the
-    critic's. Any
-    hunk range on the new side counts as shown, context lines included; a hunk
-    with no new-side lines (a deletion at the very edge) shows the line beside
-    it.
-    """
     if path not in _shown:
         spec = "%s..%s" % (args.from_sha, args.head) if args.from_sha else "%s...%s" % (args.db_sha, args.head)
         r = run(["git", "--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-renames",
@@ -110,12 +101,11 @@ def shown_state(args, path, line):
         _shown[path] = ranges
     ranges = _shown[path]
     if ranges is None:
-        return None
-    return any(a <= line <= b for a, b in ranges)
+        return "unknown"
+    return "shown" if any(a <= line <= b for a, b in ranges) else "outside"
 
 
 def amend(args, fid, field, value, reason):
-    """Write one amend through ledger-append.sh; the ledger's exit status, 0 when it accepted it."""
     r = subprocess.run(["bash", args.ledger_append, "amend", "--branch", args.branch, "--head", args.head,
                         "--id", fid, "--set", "%s=%s" % (field, value), "--reason", reason],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, env=CHILD_ENV)
@@ -159,9 +149,9 @@ def main():
             body = stripped
             line = body + " " + cite
         path, n = c.group(1), int(c.group(2))
-        shown = shown_state(args, path, n) if n > 0 else None
-        commit = blame(args.head, path, n) if shown is False else None
-        increment = "in" if shown else None
+        shown = shown_state(args, path, n) if n > 0 else "unknown"
+        commit = blame(args.head, path, n) if shown == "outside" else None
+        increment = "in" if shown == "shown" else None
         if commit and is_ancestor(commit, args.db_sha):
             increment = "pre-existing"
         elif commit and args.from_sha and is_ancestor(commit, args.from_sha):
