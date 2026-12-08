@@ -1838,8 +1838,9 @@ chmod 000 "$tmp/sc-noaccess"
 if [ "$(id -u)" = 0 ]; then
   check "SQ3 a ledger in an unreadable directory exits 2 (skipped as root)" "2" "2"
 else
-  OUT=$(CR_LEDGER="$tmp/sc-noaccess/ledger.jsonl" bash "$LA" suggestion-check --branch b --head H1 --id sq-7 2>&1); RC=$?
-  check "SQ3 a ledger in an unreadable directory exits 2" "$RC" "2"
+  OUT=$(CR_LEDGER="$tmp/sc-noaccess/ledger.jsonl" bash "$LA" suggestion-check --branch b --head H9 --id no-such --severity imp --file a.sh 2>&1); RC=$?
+  check "SQ3 a ledger in an unreadable directory exits 2 even for a candidate that would pass" "$RC" "2"
+  check "SQ3 and names the failing-closed read, not an unknown finding" "$(printf '%s' "$OUT" | grep -c 'failing closed')" "1"
 fi
 chmod 700 "$tmp/sc-noaccess"
 
