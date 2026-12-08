@@ -1365,7 +1365,7 @@ scripts/handover/chief-kit/test-drift-summary-wait.sh	0
 scripts/handover/chief-kit/test-pr-watch.sh	31
 scripts/handover/chief-kit/test-quota-no-hang.sh	84
 scripts/handover/chief-kit/test-silent-go-merge.sh	29
-scripts/handover/chief-kit/test-tick-fields-late-gauges.sh	115
+scripts/handover/chief-kit/test-tick-fields-late-holds.sh	115
 scripts/handover/chief-kit/test-tick-fields-late-pool.sh	135
 scripts/handover/chief-kit/test-tick-fields-late.sh	150
 scripts/handover/chief-kit/test-version-approval-alert.sh	0

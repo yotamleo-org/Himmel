@@ -453,7 +453,7 @@ scripts/handover/chief-kit/test-chief-wait-resume-stale.sh
 scripts/handover/chief-kit/test-orphan-pr-check.sh  # prim-ok: skip-list reason text, no path is canonicalised here
 scripts/handover/chief-kit/test-pr-watch.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-readiness.sh
-scripts/handover/chief-kit/test-tick-fields-late-gauges.sh  # prim-ok: skip-list reason text, no lock runs here
+scripts/handover/chief-kit/test-tick-fields-late-holds.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-tick-fields-late-pool.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-tick-fields-late.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-tick-parked.sh

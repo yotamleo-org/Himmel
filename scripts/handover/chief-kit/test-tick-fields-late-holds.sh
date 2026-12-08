@@ -171,49 +171,6 @@ contains 'the re-run effort fixture tick prints its TICK line' "$ef_out2" 'TICK 
 not_contains 'only the newest LIVE bullet decides the effort' "$ef_out2" 'effort=MISMATCH'
 rm -f "$ef_doc" "$ef_ok" "$ef_none" "$W/handover/launch-N77.sh" "$W/handover/launch-N78.sh" "$W/handover/launch-N79.sh" "$fm"
 
-cat > "$W/df-stub.sh" <<'STUB'
-#!/usr/bin/env bash
-[ "$1" = -P ] && [ "$2" = "$TICK_TMP_DIR" ] || exit 1
-printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n'
-printf 'tmpfs 1000 %s %s %s%% /tmp\n' "$STUB_TMP_PCT" "$((1000 - STUB_TMP_PCT))" "$STUB_TMP_PCT"
-STUB
-chmod +x "$W/df-stub.sh"
-tmp_run() { STUB_TMP_PCT="$1" TICK_TMP_DIR="$W" TICK_DF="$W/df-stub.sh" bash "$SUT" "${@:2}"; }
-contains 'tmp= shows the /tmp percentage below the warn level' "$(tmp_run 42)" ' tmp=42'
-not_contains 'tmp= has no ! below 80' "$(tmp_run 79)" ' tmp=79!'
-contains 'tmp= carries ! at 80' "$(tmp_run 80)" ' tmp=80!'
-contains 'tmp= carries ! above 80' "$(tmp_run 97)" ' tmp=97!'
-contains 'verbose labels tmp' "$(tmp_run 42 --verbose)" 'tmp: 42'
-not_contains 'tmp= is absent when the dir is unreadable' "$(bash "$SUT")" ' tmp='
-IFS= read -r cw_loop <<'LOOP'
-for f in $(awk -F'\t' '$0 !~ /^#/ && $5 == "key" && $1 != "usage" { print $1 }' "$HERE/wake-rules.tsv"); do
-LOOP
-# shellcheck disable=SC2016  # the text searched for is the loop's own, not an expansion
-cw_have="$(grep -F -e 'for f in $(awk' "$HERE/chief-wait.sh" | sed -E 's/^[[:space:]]+//')"
-cw_keys=""
-if [ "$cw_have" = "$cw_loop" ]; then
-    # shellcheck disable=SC2016  # $4 is awk's field, not an expansion
-    cw_prog="$(printf '%s' "$cw_loop" | awk -F"'" '{ print $4 }')"
-    cw_keys=" $(awk -F'\t' "$cw_prog" "$HERE/wake-rules.tsv" | tr '\n' ' ')"
-fi
-contains "chief-wait's wake key list was found" "$cw_keys" ' vmrun '
-not_contains "tmp= is not in chief-wait's wake key" "$cw_keys" ' tmp'
-cired_tick() { STUB_CIRED_OUT="$1" bash "$SUT" 2>/dev/null; }
-contains 'cired= prints the open ci-red issue count' "$(cired_tick 3)" ' cired=3 '
-contains 'a failed ci-red read prints cired=unknown' "$(STUB_CIRED_RC=1 bash "$SUT" 2>/dev/null)" ' cired=unknown '
-contains 'a non-count ci-red read prints cired=unknown' "$(cired_tick 'oops')" ' cired=unknown '
-contains 'a ci-red count at the read cap prints cired=1000+' "$(cired_tick 1000)" ' cired=1000+ '
-not_contains "cired= is not in chief-wait's wake key" "$cw_keys" ' cired'
-bw_tick() { STUB_BUDGET_WATCH_OUT="$1" bash "$SUT" "${@:2}" 2>/dev/null; }
-contains 'budget-watch= prints the open budget-watch issue count' "$(bw_tick 1)" ' budget-watch=1 '
-bw_zero="$(bw_tick 0)"
-contains 'a zero budget-watch count still prints a TICK line' "$bw_zero" 'TICK '
-not_contains 'budget-watch= is absent at zero' "$bw_zero" ' budget-watch='
-contains 'a failed budget-watch read prints budget-watch=unknown' "$(STUB_BUDGET_WATCH_RC=1 bash "$SUT" 2>/dev/null)" ' budget-watch=unknown '
-contains 'a non-count budget-watch read prints budget-watch=unknown' "$(bw_tick 'oops')" ' budget-watch=unknown '
-not_contains "budget-watch= is not in chief-wait's wake key" "$cw_keys" ' budget-watch'
-contains 'verbose prints budget-watch issues: 0 at zero' "$(bw_tick 0 --verbose)" 'budget-watch issues: 0'
-contains 'verbose prints budget-watch issues: unknown on a failed read' "$(STUB_BUDGET_WATCH_RC=1 bash "$SUT" --verbose 2>/dev/null)" 'budget-watch issues: unknown'
 
 mkdir -p "$W/repo/.github/workflows"
 printf '%s\n' 'jobs:' '  shell:' '    timeout-minutes: 120' '  summary:' '    timeout-minutes: 10' > "$W/repo/.github/workflows/macos-cadence.yml"
@@ -405,57 +362,6 @@ if [ ! -r "/proc/$$/status" ]; then skip 'the focus fields make no gh or jira ca
 elif [ "$f_probe" != 'gh probe' ]; then fail "the call-log stub missed a gh call under focus-refresh.sh (got '$f_probe')"
 elif [ -s "$f_calls" ]; then fail "focus-refresh.sh called gh or jira from the tick: $(tr '\n' ';' < "$f_calls")"; else pass 'the focus fields make no gh or jira call'; fi
 
-sa_dir="$W/sem5788"
-sa_now="$(date +%s)"
-mkdir -p "$sa_dir/slot-1" "$sa_dir/slot-2" "$sa_dir/slot-3" "$sa_dir/slot-4" "$sa_dir/slot-5"
-sa_dead="$(sh -c 'echo $$')"
-# shellcheck source=../../lib/proc-tree.sh
-. "$HERE/../../lib/proc-tree.sh"
-sa_id="$(proc_tree_process_identity "$$")"
-sa_owner() {
-    printf 'pid=%s\nidentity=%s\nlabel=run-shell-tests\nstarted=%s\n%s' "$2" "${5-$sa_id}" "$((sa_now - $3))" "${4:+detail=$4$'\n'}" > "$sa_dir/slot-$1/owner"
-}
-sa_owner 1 $$ 1500 'worker=N3912 range=aaa1111..bbb2222 suites=3'
-sa_owner 2 $$ 60 'worker=N3913 range=ccc..ddd suites=9'
-sa_owner 3 "$sa_dead" 9000 'worker=N3914 range=eee..fff suites=5'
-sa_owner 4 $$ 1300
-sa_owner 5 $$ 9000 'worker=N3915 range=ggg..hhh suites=7' 'reused-pid-other-process'
-sa_tick() { HIMMEL_SUITE_SEMAPHORE_DIR="$sa_dir" bash "$SUT" "$@" 2>/dev/null; }
-sa_out="$(sa_tick)"
-contains 'a live slot held past the cap prints its worker, range, suite count and age' "$sa_out" ' slotage=N3912:aaa1111..bbb2222:3suites:25m'
-not_contains 'a slot younger than the cap is not listed' "$sa_out" 'N3913'
-not_contains 'a slot whose owner is dead is not listed' "$sa_out" 'N3914'
-not_contains 'a slot whose pid now names another process is not listed' "$sa_out" 'N3915'
-contains 'a slot past the cap with no detail reads ? for each part' "$sa_out" ',?:?:?suites:21m'
-contains 'verbose labels slotage' "$(sa_tick --verbose)" 'slot age: N3912:aaa1111..bbb2222:3suites:25m'
-contains 'HIMMEL_SUITE_SLOT_CAP lowers the cap' "$(HIMMEL_SUITE_SLOT_CAP=30 sa_tick)" 'N3913:ccc..ddd:9suites:1m'
-not_contains 'a raised cap lists nothing' "$(HIMMEL_SUITE_SLOT_CAP=99999 sa_tick)" 'slotage='
-not_contains 'no semaphore dir leaves slotage= off the line' "$(HIMMEL_SUITE_SEMAPHORE_DIR="$W/no-sem5788" bash "$SUT" 2>/dev/null)" 'slotage='
-not_contains "slotage= is not in chief-wait's wake key" "$cw_keys" 'slotage'
-sd_uid=''
-sd_default=''
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-    sd_uid=$((900000 + RANDOM))
-    if mkdir "/tmp/himmel-suite-semaphore-$sd_uid.d" 2>/dev/null; then sd_default="/tmp/himmel-suite-semaphore-$sd_uid.d"; break; fi
-done
-sd_old="$W/sd-tmp/himmel-suite-semaphore.d"
-if [ -z "$sd_default" ]; then fail 'no unclaimed fake-uid semaphore dir under the temp dir after 10 tries'; exit 1; fi
-trap 'rm -rf "$W" "$sd_default"' EXIT
-mkdir -p "$W/sd-bin" "$sd_default/slot-1" "$sd_old/slot-1"
-# shellcheck disable=SC2016  # the stub's own $1 and $@ expand when it runs, not here
-printf '#!/bin/sh\nif [ "${1-}" = "-u" ]; then echo %s; else exec /usr/bin/id "$@"; fi\n' "$sd_uid" > "$W/sd-bin/id"
-chmod +x "$W/sd-bin/id"
-printf 'pid=%s\nidentity=%s\nlabel=run-shell-tests\nstarted=%s\ndetail=%s\n' "$$" "$sa_id" "$((sa_now - 1500))" 'worker=N10209 range=ddd..eee suites=4' > "$sd_default/slot-1/owner"
-printf 'pid=%s\nidentity=%s\nlabel=run-shell-tests\nstarted=%s\ndetail=%s\n' "$$" "$sa_id" "$((sa_now - 1500))" 'worker=NOLDDIR range=old..old suites=1' > "$sd_old/slot-1/owner"
-sd_out="$(env -u HIMMEL_SUITE_SEMAPHORE_DIR PATH="$W/sd-bin:$PATH" TICK_TMPDIR="$W/sd-tmp" bash "$SUT" 2>/dev/null)"
-contains 'a slot past the cap in the default dir shows in slotage= whatever TMPDIR the tick runs under' "$sd_out" ' slotage=N10209:ddd..eee:4suites:25m'
-not_contains 'the old TMPDIR-keyed dir is no longer read by default' "$sd_out" 'NOLDDIR'
-sd_seam="$(HIMMEL_SUITE_SEMAPHORE_DIR="$sa_dir" PATH="$W/sd-bin:$PATH" TICK_TMPDIR="$W/sd-tmp" bash "$SUT" 2>/dev/null)"
-contains 'HIMMEL_SUITE_SEMAPHORE_DIR set still picks that dir' "$sd_seam" ' slotage=N3912:aaa1111..bbb2222:3suites:25m'
-not_contains 'HIMMEL_SUITE_SEMAPHORE_DIR set ignores the default dir' "$sd_seam" 'N10209'
-not_contains 'HIMMEL_SUITE_SEMAPHORE_DIR set ignores the old TMPDIR-keyed dir' "$sd_seam" 'NOLDDIR'
-rm -rf "$sd_default"
-rm -rf "$sa_dir"
 
 cg9247="$W/cadence9247"
 mkdir -p "$cg9247"
@@ -578,9 +484,350 @@ rm -f "$rv"/*
 not_contains 'no review file leaves review= off the line (decision 593)' "$(rv_tick)" 'review='
 rm -rf "$rv"
 
+PH="$W/ph"; mkdir -p "$PH/rel/v1.1.3" "$PH/state" "$PH/handover"
+printf '{}\n' > "$PH/rel/v1.1.3/release.json"
+PH_STEM=HIMMEL-nextleg-2026-11-15PH-roadmap-chief
+ph_doc="$PH/handover/$PH_STEM.md"
+ph_now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+ph_state() {
+    jq -n --argjson w "$1" --argjson a "$2" --arg s "${3:-OK}" --arg t "${4:-$(ph_now)}" \
+        '{ts: $t, status: $s, words_records: $w, asks_operator_keys: $a}' > "$PH/state/release-state-$PH_STEM.json"
+}
+ph_words='[{"id":"O-v1.1.3-0001","decision":"9","keys":["'"$KP"'-46","'"$KP"'-47","'"$KP"'-48","'"$KP"'-49","'"$KP"'-50","'"$KP"'-51","'"$KP"'-53","APP2-46","MY_APP-46"],"op":"none","verbatim":"Approved one more round"}]'
+ph_mk() { printf '%s\n' '# chief' '' '## Live state' "$@" '' '## Results' > "$ph_doc"; }
+ph_env() { HIMMEL_RELEASE_STATE_DIR="$PH/rel" TICK_STATE_DIR="$PH/state" "$@"; }
+ph_holds() { ph_env bash "$SUT" --pool-holds --doc "$ph_doc" 2>/dev/null; }
+ph_pd() { ph_env bash "$SUT" --pool-dispositions --doc "$ph_doc" < "$PH/rows" 2>/dev/null; }
+ph_file="$PH/state/pool-holds-$PH_STEM.json"
+ph_class() { jq -r --arg k "HIMMEL-$1" '.rows[] | select(.key == $k) | .class' "$ph_file" 2>/dev/null; }
+ph_unres() { printf '%s\n' "$1" | grep "^# pool-unresolved [a-z-]* HIMMEL-$2 "; }
+for n in 4 41 42 43 44 45 46 47 48 49 50 51 52 53 54 8 55; do printf '# disposition HIMMEL-%s listed LOCAL\n' "$n"; done > "$PH/rows"
+for n in APP2-46 MY_APP-46 APP2-54 MY_APP-54; do printf '# disposition %s listed LOCAL\n' "$n"; done >> "$PH/rows"
+ph_mk 'release: v1.1.3' \
+    'pool-disposition: '"$KP"'-4 question operator decision 268' \
+    'pool-disposition: '"$KP"'-41 close the ticket is obsolete' \
+    'pool-disposition: '"$KP"'-42 hold until the release' \
+    'pool-disposition: '"$KP"'-43 park for now' \
+    'pool-disposition: '"$KP"'-44 question ask the operator' \
+    'pool-disposition: '"$KP"'-45 slice later' \
+    'pool-disposition: '"$KP"'-46 close obsolete authority=O-v1.1.3-0001' \
+    'pool-disposition: '"$KP"'-47 hold until the release authority=O-v1.1.3-0001' \
+    'pool-disposition: '"$KP"'-48 park for now authority=O-v1.1.3-0001' \
+    'pool-disposition: '"$KP"'-49 question one more round authority=O-v1.1.3-0001' \
+    'pool-disposition: '"$KP"'-50 slice later authority=O-v1.1.3-0001' \
+    'pool-disposition: '"$KP"'-51 question the operator said so authority=decision-9' \
+    'pool-disposition: '"$KP"'-52 question operator decision 268 authority=decision-268' \
+    'pool-disposition: '"$KP"'-53 question a legacy row authority=O-v1.1.3-0002' \
+    'pool-disposition: '"$KP"'-54 slice '"$KP"'-900' \
+    'pool-disposition: '"$KP"'-8 slice '"$KP"'-900' \
+    'pool-disposition: APP2-46 close obsolete authority=O-v1.1.3-0001' \
+    'pool-disposition: MY_APP-46 close obsolete authority=O-v1.1.3-0001' \
+    'pool-disposition: APP2-54 slice APP2-900' \
+    'pool-disposition: MY_APP-54 slice MY_APP-900' \
+    'pool-disposition: '"$KP"'-77 park the operator asked for it' \
+    'pool-disposition: '"$KP"'-78 park not asked'
+ph_state "$ph_words" '["'"$KP"'-77"]'
+mkdir -p "$PH/decisions"; printf 'keep it, '"$KP"'-52\n' > "$PH/decisions/verbatim-decision-268.txt"
+ph_out="$(ph_holds)"; ph_rc=$?
+same 'the pool-holds step exits 0' "$ph_rc" 0
+contains 'the pool-holds step names the unhandled lines' "$ph_out" 'pool-holds='
+ph_pdo="$(ph_pd)"
+contains 'a bare question line counts as unhandled' "$ph_pdo" '# pool-unresolved no-authority '"$KP"'-4 '
+for n in 41 42 43 44 45; do
+    contains "every give-up verb needs a form: bare HIMMEL-$n is no-authority" "$ph_pdo" "# pool-unresolved no-authority HIMMEL-$n "
+done
+for n in 46 47 48 49 50; do
+    same "every give-up verb needs a form: HIMMEL-$n with a valid authority= is handled" "$(ph_unres "$ph_pdo" "$n")" ""
+done
+same 'a words O- record naming the key is handled, and the holds row carries the words' \
+    "$(jq -r '.rows[] | select(.key == "'"$KP"'-49") | "\(.class)|\(.words)"' "$ph_file" 2>/dev/null)" 'authority|Approved one more round'
+same 'decision-<n> resolves through words_records only: decision-9 names the key' "$(ph_class 51)" authority
+same 'decision-<n> resolves through words_records only: a decision file on disk does not help' "$(ph_class 52)" invalid
+contains 'and the invalid line is unresolved with its reason' "$ph_pdo" '# pool-unresolved invalid '"$KP"'-52 authority=decision-268 names no record of the operator'"'"'s words for '"$KP"'-52'
+same 'a legacy O- row is not authority' "$(ph_class 53)" invalid
+same 'a slice naming a key reads unchecked when the step had no mirror (mirror_fresh false)' \
+    "$(ph_unres "$ph_pdo" 54)" '# pool-unresolved unchecked '"$KP"'-54 the Jira mirror is stale or incomplete: '"$KP"'-54 slice '"$KP"'-900'
+ph_kclass() { jq -r --arg k "$1" '.rows[] | select(.key == $k) | .class' "$ph_file" 2>/dev/null; }
+for kg in APP2 MY_APP; do
+    same "(10306) $kg: a close line with an authority= record naming its key is handled" "$(ph_kclass "$kg-46")" authority
+    same "(10306) $kg: a slice naming a key of its own project is not a give-up line" "$(ph_kclass "$kg-54")" ''
+    same "(10306) $kg: a slice naming a key reads unchecked when the step had no mirror" \
+        "$(printf '%s\n' "$ph_pdo" | grep "^# pool-unresolved [a-z-]* $kg-54 ")" "# pool-unresolved unchecked $kg-54 the Jira mirror is stale or incomplete: $kg-54 slice $kg-900"
+done
+contains 'a free-text slice needs a form' "$ph_pdo" '# pool-unresolved no-authority '"$KP"'-45 '
+contains 'an off-pool operator key is checked' "$ph_pdo" '# pool-unresolved no-authority '"$KP"'-77 '
+contains 'an off-pool key the operator did not ask for stays invalid as today' "$ph_pdo" '# pool-unresolved invalid '"$KP"'-78 malformed, duplicate or unknown'
+same 'chief-wait'"'"'s call reads the same file (same classes)' \
+    "$(printf '%s\n' "$(cat "$PH/rows")" | ph_env env DOC='' bash "$SUT" --pool-dispositions --doc "$ph_doc" 2>/dev/null)" "$ph_pdo"
+mkdir -p "$PH/mirror"; printf '{"lastSync":"%s","total":1,"project":"HIMMEL"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$PH/mirror/.cursor.json"
+ph_env bash "$SUT" --pool-holds --doc "$ph_doc" --mirror "$PH/mirror" > /dev/null 2>&1
+same 'a slice naming a key keeps today'"'"'s rule when the step read a fresh mirror' "$(ph_unres "$(ph_pd)" 54)" ''
+ph_holds > /dev/null
+ph_series="$KP-4,$KP-41"
+contains 'the no-doc call still prints pool-keys' \
+    "$(printf 'SERIES\tser-1\t%s\n' "$ph_series" | ph_env env DOC='' bash "$SUT" --pool-dispositions 2>/dev/null)" "# pool-keys 1 SERIES $ph_series"
+
+rm -f "$PH/state/release-state-$PH_STEM.json"; ph_holds > /dev/null
+same 'missing inputs: no state file reads an authority= line unchecked' "$(ph_class 49)" unchecked
+contains 'and names the missing input' "$(jq -r '.rows[] | select(.key == "'"$KP"'-49") | .reason' "$ph_file")" 'no release state file'
+ph_state "$ph_words" '[]' OK "$(date -u -d '2 hours ago' +%Y-%m-%dT%H:%M:%SZ)"; ph_holds > /dev/null  # gnu-ok: chief kit is Linux-only
+same 'missing inputs: a state file older than the holds window reads unchecked' "$(ph_class 49)" unchecked
+ph_state "$ph_words" '[]' UNKNOWN; ph_holds > /dev/null
+same 'missing inputs: a state that is not OK reads unchecked' "$(ph_class 49)" unchecked
+printf '{"ts": ' > "$PH/state/release-state-$PH_STEM.json"
+ph_rc=0; ph_holds > /dev/null || ph_rc=$?
+same 'a corrupt state file never fails the step' "$ph_rc" 0
+same 'a corrupt state file reads an authority= line unchecked' "$(ph_class 49)" unchecked
+
+ph_state "$ph_words" '["'"$KP"'-77"]'; ph_holds > /dev/null
+rm -f "$ph_file"
+ph_pdo="$(ph_pd)"
+contains 'a missing holds file reads every give-up line unchecked' "$ph_pdo" '# pool-unresolved unchecked '"$KP"'-49 no holds file'
+contains 'and a bare one too, never an all-clear' "$ph_pdo" '# pool-unresolved unchecked '"$KP"'-4 '
+same 'a slice naming a key is not a give-up line' "$(ph_unres "$ph_pdo" 54)" ''
+ph_holds > /dev/null; touch -d '31 minutes ago' "$ph_file"  # gnu-ok: chief kit is Linux-only
+contains 'an old holds file reads every give-up line unchecked' "$(ph_pd)" '# pool-unresolved unchecked '"$KP"'-49 the holds file is older than 30 min'
+ph_holds > /dev/null
+ph_mk 'release: v1.1.3' 'pool-disposition: '"$KP"'-49 question one more round authority=O-v1.1.3-0001' 'pool-disposition: '"$KP"'-4 question operator decision 268 and more'
+contains 'a line changed since the holds run reads unchecked' "$(ph_pd)" '# pool-unresolved unchecked '"$KP"'-4 the line changed since the holds run'
+ph_mk 'release: v1.1.4' 'pool-disposition: '"$KP"'-49 question one more round authority=O-v1.1.3-0001' 'pool-disposition: '"$KP"'-4 question operator decision 268 and more'
+contains 'a holds file written for another release reads unchecked' "$(ph_pd)" '# pool-unresolved unchecked '"$KP"'-49 the holds file was written for release v1.1.3'
+jq '.release = "v1.1.2"' "$PH/state/release-state-$PH_STEM.json" > "$PH/state/rs.tmp" && mv "$PH/state/rs.tmp" "$PH/state/release-state-$PH_STEM.json"
+ph_mk 'release: v1.1.3' 'pool-disposition: '"$KP"'-49 question one more round authority=O-v1.1.3-0001'
+ph_holds > /dev/null
+same 'a release state of another release reads authority unchecked' "$(ph_class 49)" unchecked
+ph_mk 'pool-disposition: '"$KP"'-49 question one more round authority=O-v1.1.3-0001' 'pool-disposition: '"$KP"'-4 question operator decision 268 and more'
+ph_holds > /dev/null
+same 'a doc with no release line in a declaring bucket reads unchecked' "$(ph_class 49)" unchecked
+contains 'and says why' "$(jq -r '.rows[] | select(.key == "'"$KP"'-49") | .reason' "$ph_file")" 'the doc has no release: line'
+ph_mk 'release: v1.1.3' 'pool-disposition: '"$KP"'-4 question operator decision 268'
+ph_nl="$(TICK_STATE_DIR="$PH/state" bash "$SUT" --pool-holds --doc "$ph_doc" 2>/dev/null)"
+same 'a bucket with no declaration keeps today'"'"'s rule: the step says so' "$ph_nl" 'pool-holds=off:no-ledger'
+ph_nlo="$(TICK_STATE_DIR="$PH/state" bash "$SUT" --pool-dispositions --doc "$ph_doc" < "$PH/rows" 2>/dev/null)"
+same 'a bucket with no declaration keeps today'"'"'s rule: a bare question is dispositioned' "$(ph_unres "$ph_nlo" 4)" ''
+rm -f "$ph_file"
+same 'with no declaration a missing holds file changes nothing' "$(ph_unres "$(TICK_STATE_DIR="$PH/state" bash "$SUT" --pool-dispositions --doc "$ph_doc" < "$PH/rows" 2>/dev/null)" 4)" ''
+
+PHM="$PH/mirror/HIMMEL"; mkdir -p "$PHM"
+printf '#!/usr/bin/env bash\nprintf "not json"\n' > "$PH/rmq-probe"; chmod +x "$PH/rmq-probe"
+ph_mk 'release: v1.1.3' 'pool-disposition: '"$KP"'-49 question one more round authority=O-v1.1.3-0001' 'pool-disposition: '"$KP"'-52 question x authority=the-boss'
+printf '{"ts": ' > "$PH/state/release-state-$PH_STEM.json"; rm -f "$ph_file"
+ph_rc=0
+ph_tick="$(ph_env env NEXT_DISPATCH_MIRROR="$PHM" TICK_RMQ_PROBE="$PH/rmq-probe" TOKEN='' bash "$SUT" --doc "$ph_doc" 2>/dev/null)" || ph_rc=$?
+same 'a corrupt state file never fails the tick (rc 0)' "$ph_rc" 0
+contains 'the tick still prints with invalid lines' "$ph_tick" 'TICK '
+same 'the tick ran the pool-holds step: the authority= line reads unchecked' "$(ph_class 49)" unchecked
+same 'and the invalid line is invalid' "$(ph_class 52)" invalid
+
+ph_field() { jq -r --arg k "HIMMEL-$1" --arg f "$2" '.rows[] | select(.key == $k) | .[$f] | tostring' "$ph_file" 2>/dev/null; }
+mk_ph() {
+    printf -- '---\nkey: "HIMMEL-%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "%s"\npriority: "Medium"\nlabels: []\nfixVersions: %s\nparent: null\n---\n\n# HIMMEL-%s: t\n' \
+        "$1" "$2" "$3" "$4" "$1" > "$PHM/HIMMEL-$1.md"
+}
+mk_ph 901 "To Do" "To Do" '[]'
+mk_ph 902 Done Done '[]'
+mk_ph 903 "To Do" "To Do" '["v1.1.3"]'
+mk_ph 904 "To Do" "To Do" '[]'
+printf 'v1.1.3\tfalse\t\n' > "$PH/mirror/HIMMEL.versions.tsv"
+printf '{"lastSync":"%s","total":4,"project":"HIMMEL"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PHM/.cursor.json"
+mkdir -p "$PH/w"; ph_w="$PH/w/$KP-901-N1-x-2026-11-15.md"
+printf '# w\n\n## Results\n- 10:00 LIVE — on it\n' > "$ph_w"
+printf '#!/usr/bin/env bash\necho "status: FRESH"\nexit 11\n' > "$PH/lock-held.sh"; chmod +x "$PH/lock-held.sh"
+printf '4999\tfeat/other\tfalse\tme\tfalse\n5001\tfeat/'"$kp"'-904-x\tfalse\tme\tfalse\n4761\tupstream/fix\tfalse\tbob\ttrue\n' > "$PH/open-prs.tsv"
+cat > "$PH/gh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$PH_GH_LOG"
+[ -z "${PH_GH_FAIL:-}" ] || exit 1
+case "$*" in *"api graphql"*) ;; *) exit 1 ;; esac
+out=""
+for n in $(printf '%s\n' "$*" | grep -o 'issueOrPullRequest(number:[0-9]*)' | grep -o '[0-9][0-9]*'); do
+    s="$(printf '%s\n' "${PH_GH_STATES:-}" | tr ',' '\n' | sed -n "s/^$n://p")"
+    if [ -n "$s" ]; then out="$out${out:+,}\"p$n\":{\"__typename\":\"PullRequest\",\"state\":\"$s\"}"; else out="$out${out:+,}\"p$n\":null"; fi
+done
+printf '{"data":{"repository":{%s}}}\n' "$out"
+STUB
+chmod +x "$PH/gh"
+ph_day() { date -u -d "$1" +%Y-%m-%d; }  # gnu-ok: chief kit is Linux-only
+ph_wake() { ph_env env NEXT_DISPATCH_MIRROR="$PHM" TICK_GH_CMD="$PH/gh" PH_GH_LOG="$PH/gh.log" PH_GH_STATES="${PH_GH_STATES:-4999:OPEN,5001:OPEN,4761:OPEN,3905:MERGED}" \
+    bash "$SUT" --pool-holds --doc "$ph_doc" --repo "$PH" "$@" 2>/dev/null; }
+ph_state "$ph_words" '[]'
+ph_mk 'release: v1.1.3' \
+    "pool-disposition: $KP-60 park until then wake=date:$(ph_day '+3 days')" \
+    "pool-disposition: $KP-61 park until then wake=date:$(ph_day yesterday)" \
+    "pool-disposition: $KP-62 park until then wake=date:$(ph_day '+30 days')" \
+    'pool-disposition: '"$KP"'-63 hold after it wake=done:'"$KP"'-901' \
+    'pool-disposition: '"$KP"'-64 hold after it wake=done:'"$KP"'-904' \
+    'pool-disposition: '"$KP"'-65 hold after it wake=done:'"$KP"'-902' \
+    'pool-disposition: '"$KP"'-66 hold after it wake=done:'"$KP"'-903' \
+    'pool-disposition: '"$KP"'-67 hold for a file wake=file:relative/x' \
+    'pool-disposition: '"$KP"'-68 hold for a file wake=file:/etc/x' \
+    "pool-disposition: $KP-69 hold for a file wake=file:$PH/state/../x" \
+    "pool-disposition: $KP-70 hold for a file wake=file:$PH/state/flag-not-yet" \
+    'pool-disposition: '"$KP"'-71 hold on the merge wake=pr-4999-merge' \
+    'pool-disposition: '"$KP"'-72 hold on the merge wake=pr:777' \
+    'pool-disposition: '"$KP"'-46 close obsolete authority=O-v1.1.3-0001 wake=date:2026-13-45' \
+    "pool-disposition: $KP-73 park for now authority=bogus wake=date:$(ph_day '+3 days')" \
+    'pool-disposition: '"$KP"'-74 hold waits on PR 4761 wake=pr:4761' \
+    'pool-disposition: '"$KP"'-75 park soon wake=sometime' \
+    'pool-disposition: APP2-65 hold after it wake=done:APP2-902' \
+    'pool-disposition: MY_APP-65 hold after it wake=done:MY_APP-902'
+for kg in APP2 MY_APP; do
+    printf -- '---\nkey: "%s-902"\ntype: "Task"\nstatus: "Done"\nstatusCategory: "Done"\npriority: "Medium"\nlabels: []\nfixVersions: []\nparent: null\n---\n\n# %s-902: t\n' "$kg" "$kg" > "$PHM/$kg-902.md"
+done
+: > "$PH/gh.log"
+ph_wake --open-prs "$PH/open-prs.tsv" > /dev/null
+same 'a near date holds nothing (decisions 1281, 1282)' "$(ph_class 60)|$(ph_field 60 reason)" 'no-authority|wake=date holds nothing: no live holder (decisions 1281, 1282)'
+same 'a past date never fires and holds nothing' "$(ph_class 61)|$(ph_field 61 fired)" 'no-authority|false'
+same 'a date more than 7 days out is a timer like any date, not invalid' "$(ph_class 62)" no-authority
+same 'done: with no owner found and no fleet manifest read is unchecked, never no-authority' "$(ph_class 63)" unchecked
+same 'done: on a key an open PR'"'"'s head branch names is handled' "$(ph_class 64)" wake
+same 'done: on a Done key is fired, never invalid' "$(ph_class 65)|$(ph_field 65 fired)" 'no-authority|true'
+same 'done: on a key only in the current version is no owner: unchecked with no manifest read' "$(ph_class 66)" unchecked
+for kg in APP2 MY_APP; do
+    same "(10306) $kg: done: on a Done key with a digit or an underscore is fired" "$(ph_kclass "$kg-65")|$(jq -r --arg k "$kg-65" '.rows[] | select(.key == $k) | .fired | tostring' "$ph_file")" 'no-authority|true'
+done
+same 'file: with a relative path is invalid' "$(ph_class 67)" invalid
+same 'file: outside the handover root and the state dir is invalid' "$(ph_class 68)" invalid
+same 'file: with a .. segment is invalid' "$(ph_class 69)" invalid
+same 'file: under the state dir holds nothing (ruling (a))' "$(ph_class 70)|$(ph_field 70 reason)" 'no-authority|wake=file holds nothing: no live holder (decisions 1281, 1282)'
+same 'wake=pr-<n>-merge on an open PR is handled' "$(ph_class 71)" wake
+same 'wake=pr:<n> GitHub cannot resolve on a successful read is invalid' "$(ph_class 72)|$(ph_field 72 reason)" 'invalid|PR 777 not found'
+same 'an invalid part wins: a valid authority beside an invalid wake' "$(ph_class 46)" invalid
+same 'an invalid part wins: an invalid authority beside a valid wake' "$(ph_class 73)" invalid
+same 'an unknown wake form is invalid' "$(ph_class 75)" invalid
+same 'the PR read names exactly the cited PRs in one call' "$(grep -c 'api graphql' "$PH/gh.log")" 1
+same 'the holds file carries the PR state map' "$(jq -r '.prs | to_entries | map("\(.key)=\(.value)") | join(",")' "$ph_file")" '4761=OPEN,4999=OPEN'
+same 'outside from the real read: a cross-repository PR with no manifest reads null' "$(ph_field 74 outside)" null
+printf '{"schema":1,"workers":[]}\n' > "$PH/manifest.json"
+ph_wake --open-prs "$PH/open-prs.tsv" --workers-from "$PH/manifest.json" > /dev/null
+same 'outside from the real read: a cross-repository PR with no watch row is outside' "$(ph_field 74 outside)" true
+printf '{"schema":1,"workers":[],"watch":[{"pr":4761,"repo":""}]}\n' > "$PH/manifest.json"
+ph_wake --open-prs "$PH/open-prs.tsv" --workers-from "$PH/manifest.json" > /dev/null
+same 'outside from the real read: a watch row makes it a live wake' "$(ph_field 74 outside)" false
+TICKET_STATUS_QUEUE_LOCK="$PH/lock-held.sh" ph_wake --open-prs "$PH/open-prs.tsv" --workers "$ph_w" > /dev/null
+same 'done: on a key a live --workers worker holds is handled' "$(ph_class 63)" wake
+jq -n --arg d "$ph_w" '{schema: 1, workers: [{doc: $d}]}' > "$PH/manifest.json"
+TICKET_STATUS_QUEUE_LOCK="$PH/lock-held.sh" ph_wake --open-prs "$PH/open-prs.tsv" --workers-from "$PH/manifest.json" > /dev/null
+same 'done: on a key a live manifest worker holds is handled' "$(ph_class 63)" wake
+ph_rc=0; PH_GH_FAIL=1 ph_wake --open-prs "$PH/open-prs.tsv" > /dev/null || ph_rc=$?
+same 'a failed PR read never fails the step' "$ph_rc" 0
+same 'a failed PR read is unchecked, neither invalid nor fired' "$(ph_class 71)|$(ph_field 71 fired)" 'unchecked|false'
+same 'and a not-found PR is unchecked too' "$(ph_class 72)" unchecked
+ph_wake > /dev/null
+same 'an unread open-PR list leaves done: worked test unchecked' "$(ph_class 63)" unchecked
+same 'and done: in the current version reads unchecked too: a fixVersion holds nothing' "$(ph_class 66)" unchecked
+ph_mk 'release: v1.1.3' "pool-disposition: $KP-60 park until then wake=date:$(ph_day '+3 days')" 'pool-disposition: '"$KP"'-63 hold after it wake=done:'"$KP"'-903'
+: > "$PH/gh.log"
+ph_wake --open-prs "$PH/open-prs.tsv" > /dev/null
+same 'no PR target, no gh call' "$(wc -l < "$PH/gh.log" | tr -d ' ')" 0
+ph_mk 'release: v1.1.3' 'pool-disposition: '"$KP"'-71 hold on the merge wake=pr-4999-merge'
+printf '#!/usr/bin/env bash\nexit 1\n' > "$PH/gh-fail"; chmod +x "$PH/gh-fail"
+ph_state "$ph_words" '[]'; rm -f "$ph_file"
+ph_rc=0
+ph_tick="$(ph_env env NEXT_DISPATCH_MIRROR="$PHM" TICK_GH_CMD="$PH/gh-fail" GH_READ_BIN="$PH/gh-fail" TOKEN='' bash "$SUT" --doc "$ph_doc" 2>/dev/null)" || ph_rc=$?
+same 'a failing gh never fails the tick (rc 0)' "$ph_rc" 0
+contains 'and the tick still prints' "$ph_tick" 'TICK '
+same 'and the PR-dependent line reads unchecked' "$(ph_class 71)" unchecked
+mk_ph 90 "To Do" "To Do" '[]'
+ph_mk 'release: v1.1.3' 'pool-disposition: '"$KP"'-76 hold after it wake=done:'"$KP"'-90'
+printf '{"schema":1,"workers":[]}\n' > "$PH/manifest.json"
+ph_wake --open-prs "$PH/open-prs.tsv" --workers-from "$PH/manifest.json" > /dev/null
+same 'done: never matches a longer key in a head branch' "$(ph_class 76)|$(ph_field 76 reason)" 'no-authority|done:'"$KP"'-90 has no live owner'
+ph_state "$ph_words" '[]'
+: > "$PH/state/flag-present"
+ph_mk 'release: v1.1.3' \
+    'pool-disposition: '"$KP"'-79 question not in the record authority=O-v1.1.3-0001' \
+    'pool-disposition: '"$KP"'-83 question not in the record authority=decision-9' \
+    'pool-disposition: '"$KP"'-56 hold on the merge wake=pr:3905' \
+    'pool-disposition: '"$KP"'-57 hold on the close wake=pr:3906' \
+    "pool-disposition: $KP-58 hold for a file wake=file:$PH/state/flag-present"
+PH_GH_STATES=3905:MERGED,3906:CLOSED ph_wake --open-prs "$PH/open-prs.tsv" > /dev/null
+same 'a real O- record that does not name the key is not authority' "$(ph_class 79)" invalid
+same 'a real decision-<n> record that does not name the key is not authority' "$(ph_class 83)" invalid
+same 'a wake on a merged PR fired and holds nothing' "$(ph_class 56)|$(ph_field 56 fired)" 'no-authority|true'
+same 'a wake on a closed PR fired and holds nothing' "$(ph_class 57)|$(ph_field 57 fired)" 'no-authority|true'
+same 'a file: wake on a file that exists never fires and holds nothing' "$(ph_class 58)|$(ph_field 58 fired)" 'no-authority|false'
+rm -f "$PH/state/pool-lines.tsv"; mkdir "$PH/state/pool-lines.tsv"
+ph_rc=0
+ph_env env NEXT_DISPATCH_MIRROR="$PHM" TICK_GH_CMD="$PH/gh-fail" TOKEN='' bash "$SUT" --doc "$ph_doc" > /dev/null 2>&1 || ph_rc=$?
+same 'a failed pool-holds step still leaves the tick at rc 0' "$ph_rc" 0
+same 'and removes the previous holds file, so the lines read unchecked' "$([ -e "$ph_file" ] && echo kept || echo gone)" gone
+rmdir "$PH/state/pool-lines.tsv"
+
+PA="$PH/age"; mkdir -p "$PA/docs"
+pa_line='pool-disposition: '"$KP"'-80 park for now'
+pa_doc() {
+    local s="$1"; shift
+    printf '%s\n' '# chief' '' 'release: v1.1.3' '' '## Live state' "$@" 'pool-disposition: '"$KP"'-81 park the other one' '' '## Results' > "$PA/docs/$s.md"
+    printf '%s' "$PA/docs/$s.md"
+}
+pa_run() {
+    local st="$1" now="$2" s="$3"; shift 3
+    HIMMEL_RELEASE_STATE_DIR="$PH/rel" TICK_STATE_DIR="$st" TICK_NOW="$now" bash "$SUT" --pool-holds --doc "$(pa_doc "$s" "$@")" > /dev/null 2>&1
+}
+pa_age() { jq -r --arg f "$3" '.rows[] | select(.key == "'"$KP"'-80") | .[$f] | tostring' "$1/pool-holds-$2.json" 2>/dev/null; }
+pa_n=HIMMEL-nextleg-2026-11-0
+st="$PA/s-seed"; mkdir -p "$st"
+for s in 1SA 2SB 3SC; do pa_doc "${pa_n}${s}-roadmap-chief" "$pa_line" > /dev/null; done
+printf '%s\n' "$PA/docs/${pa_n}1SA-roadmap-chief.md" "$PA/docs/${pa_n}2SB-roadmap-chief.md" "$PA/docs/${pa_n}3SC-roadmap-chief.md" > "$PA/seed.list"
+TICK_STATE_DIR="$st" TICK_NOW=2026-11-05T12:00:00Z bash "$SUT" --pool-holds --seed-age "$PA/seed.list" > /dev/null 2>&1
+same 'the seed mode appends one row per doc and writes no holds file' "$(wc -l < "$st/pool-lines.tsv" | tr -d ' '):$(find "$st" -name 'pool-holds-*.json' | wc -l | tr -d ' ')" '3:0'
+same 'a seeded row is stamped with the doc'"'"'s filename date' "$(head -n 1 "$st/pool-lines.tsv" | cut -f1)" '2026-11-01T00:00:00Z'
+pa_run "$st" 2026-11-05T12:00:00Z "${pa_n}3SC-roadmap-chief" "$pa_line"
+same 'seeding three stems in order gives age_gen 3' "$(pa_age "$st" "${pa_n}3SC-roadmap-chief" age_gen)" 3
+same 'and age_days follows the filename dates' "$(pa_age "$st" "${pa_n}3SC-roadmap-chief" age_days)" 4
+same 'and first_seen is the first stem'"'"'s date' "$(pa_age "$st" "${pa_n}3SC-roadmap-chief" first_seen)" '2026-11-01T00:00:00Z'
+st="$PA/s-seq"; mkdir -p "$st"
+pa_run "$st" 2026-11-05T10:00:00Z "${pa_n}1AA-roadmap-chief" "$pa_line"
+same 'a first generation is age_gen 1' "$(pa_age "$st" "${pa_n}1AA-roadmap-chief" age_gen)" 1
+pa_run "$st" 2026-11-05T11:00:00Z "${pa_n}1AB-roadmap-chief" "$pa_line"
+same 'the next stem of the lineage with the same line gives age_gen 2' "$(pa_age "$st" "${pa_n}1AB-roadmap-chief" age_gen)" 2
+pa_run "$st" 2026-11-05T11:30:00Z "${pa_n}1AB-roadmap-chief" "$pa_line"
+same 'the same stem again stays at 2' "$(pa_age "$st" "${pa_n}1AB-roadmap-chief" age_gen)" 2
+same 'an unchanged line set appends no row' "$(grep -c "${pa_n}1AB" "$st/pool-lines.tsv")" 1
+pa_run "$st" 2026-11-05T12:00:00Z "${pa_n}1ZZ-chief"
+pa_run "$st" 2026-11-05T12:30:00Z "${pa_n}1AC-roadmap-chief" "$pa_line"
+same 'a stem of another lineage without the line never resets' "$(pa_age "$st" "${pa_n}1AC-roadmap-chief" age_gen)" 3
+pa_run "$st" 2026-11-05T13:00:00Z "${pa_n}1AD-roadmap-chief"
+pa_run "$st" 2026-11-05T14:00:00Z "${pa_n}1AE-roadmap-chief" "$pa_line"
+same 'a stem of the lineage without the line resets the age to 1' "$(pa_age "$st" "${pa_n}1AE-roadmap-chief" age_gen)" 1
+st="$PA/s-days"; mkdir -p "$st"
+pa_doc HIMMEL-nextleg-2026-10-28CA-roadmap-chief "$pa_line" > /dev/null
+pa_doc HIMMEL-nextleg-2026-10-01OLD-roadmap-chief "$pa_line" > /dev/null
+printf '%s\n' "$PA/docs/HIMMEL-nextleg-2026-10-01OLD-roadmap-chief.md" "$PA/docs/HIMMEL-nextleg-2026-10-28CA-roadmap-chief.md" > "$PA/seed2.list"
+TICK_STATE_DIR="$st" TICK_NOW=2026-11-05T00:00:00Z bash "$SUT" --pool-holds --seed-age "$PA/seed2.list" > /dev/null 2>&1
+pa_run "$st" 2026-11-05T00:00:00Z HIMMEL-nextleg-2026-11-05CB-roadmap-chief "$pa_line"
+same 'age_days from a seeded first-seen 8 days back is 8' "$(pa_age "$st" HIMMEL-nextleg-2026-11-05CB-roadmap-chief age_days)" 8
+same 'a stem unseen for 14 days is pruned' "$(grep -c 'OLD-roadmap-chief' "$st/pool-lines.tsv")" 0
+st="$PA/s-long"; mkdir -p "$st"
+pa_run "$st" 2026-11-01T00:00:00Z "${pa_n}1LA-roadmap-chief" "$pa_line"
+pa_run "$st" 2026-11-10T00:00:00Z "${pa_n}1LA-roadmap-chief" "$pa_line"
+pa_run "$st" 2026-11-20T00:00:00Z "${pa_n}1LB-roadmap-chief" "$pa_line"
+same 'a stem seen unchanged for over 14 days is never pruned while it is read' "$(pa_age "$st" "${pa_n}1LB-roadmap-chief" age_gen)" 2
+
+GD="$PA/golden"; mkdir -p "$GD/state" "$GD/docs"
+gd_l1='pool-disposition: '"$KP"'-1 question one more round authority=O-v1.1.3-0001'
+gd_l2='pool-disposition: '"$KP"'-2 park operator words: hold it'
+gd_l3='pool-disposition: '"$KP"'-3 hold on the merge wake=pr:4999'
+gd_l4='pool-disposition: '"$KP"'-4 hold on the other merge wake=pr:4998'
+gd_l5='pool-disposition: '"$KP"'-5 park until then wake=date:2026-11-18'
+gd_doc() { printf '%s\n' '# chief' '' 'release: v1.1.3' '' '## Live state' "${@:2}" '' '## Results' > "$GD/docs/HIMMEL-nextleg-$1-roadmap-chief.md"; }
+gd_doc 2026-11-08GA "$gd_l2" "$gd_l3"
+gd_doc 2026-11-09GB "$gd_l2" "$gd_l3" "$gd_l4"
+gd_doc 2026-11-15GD "$gd_l1" "$gd_l2" "$gd_l3" "$gd_l4" "$gd_l5"
+printf '%s\n' "$GD/docs/HIMMEL-nextleg-2026-11-08GA-roadmap-chief.md" "$GD/docs/HIMMEL-nextleg-2026-11-09GB-roadmap-chief.md" > "$GD/seed.list"
+TICK_STATE_DIR="$GD/state" TICK_NOW=2026-11-15T12:00:00Z bash "$SUT" --pool-holds --seed-age "$GD/seed.list" > /dev/null 2>&1
+jq -n '{ts: "2026-11-15T12:00:00Z", status: "OK", words_records: [{id: "O-v1.1.3-0001", decision: "9", keys: ["'"$KP"'-1"], op: "none", verbatim: "Approved one more round"}], asks_operator_keys: []}' \
+    > "$GD/state/release-state-HIMMEL-nextleg-2026-11-15GD-roadmap-chief.json"
+printf '4999\tfeat/a\tfalse\tme\tfalse\n4998\tfeat/b\tfalse\tme\tfalse\n' > "$GD/open.tsv"
+HIMMEL_RELEASE_STATE_DIR="$PH/rel" TICK_STATE_DIR="$GD/state" TICK_NOW=2026-11-15T12:00:00Z NEXT_DISPATCH_MIRROR="$PHM" TICK_GH_CMD="$PH/gh" PH_GH_LOG="$PH/gh.log" \
+    PH_GH_STATES=4999:OPEN,4998:OPEN bash "$SUT" --pool-holds --doc "$GD/docs/HIMMEL-nextleg-2026-11-15GD-roadmap-chief.md" --open-prs "$GD/open.tsv" > /dev/null 2>&1
+same 'golden holds file: the producer output equals fixtures/pool-holds-golden.json' \
+    "$(jq -S 'del(.doc)' "$GD/state/pool-holds-HIMMEL-nextleg-2026-11-15GD-roadmap-chief.json" 2>/dev/null)" "$(sed "s/@@KP@@/$KP/g" "$HERE/fixtures/pool-holds-golden.json" | jq -S 'del(.doc)' 2>/dev/null)"
+
 if [ "$fails" -eq 0 ]; then
-    printf '%s\n' 'PASS - test-tick-fields-late-gauges.sh'
+    printf '%s\n' 'PASS - test-tick-fields-late-holds.sh'
     exit 0
 fi
-printf 'FAIL - test-tick-fields-late-gauges.sh (%s failure(s))\n' "$fails"
+printf 'FAIL - test-tick-fields-late-holds.sh (%s failure(s))\n' "$fails"
 exit 1
