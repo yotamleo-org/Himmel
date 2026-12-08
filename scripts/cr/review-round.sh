@@ -2210,7 +2210,9 @@ if [ "$verb" = "judge-go" ]; then
             cf_rhdr="$(printf '%s' "$GO_VERDICT_SNAP" | go_header_lines /dev/stdin)"
             cf_model="$(printf '%s\n' "$cf_rhdr" | sed -n 's/^model: //p' | head -n 1)"
             cf_provider="$(printf '%s\n' "$cf_rhdr" | sed -n 's/^provider: //p' | head -n 1)"
-            cf_family="$(node -e 'const mf = require(process.argv[1]); process.stdout.write(mf.familyOf(process.argv[2]) || "");' "$HIMMEL_ROOT/scripts/lib/model-family.cjs" "$cf_model" 2>/dev/null)" || cf_family=""  # swallow-ok: empty family fails closed below
+            if ! cf_family="$(node -e 'const mf = require(process.argv[1]); process.stdout.write(mf.familyOf(process.argv[2]) || "");' "$HIMMEL_ROOT/scripts/lib/model-family.cjs" "$cf_model")"; then
+                cf_family=""
+            fi
             if [ -z "$cf_provider" ] || [ -z "$cf_family" ]; then
                 echo "review-round: the no-op root verdict lacks a signed provider or a recognized model family - cross-family judge-go refused" >&2
                 exit 8
