@@ -324,7 +324,7 @@ A re-routed line keeps its chief in the send receipt, so a reply in its group fi
 
 ### Profiles
 
-`scripts/telegram/profiles.json` ships four profiles; `telegram.chats.<key>.profile` picks one by name, and a name the file does not ship runs nothing. The DM always runs `general`. A chat with no profile (Salus, a tent group) keeps the tools, prompt and `context.md` it had.
+`scripts/telegram/profiles.json` ships four profiles; `telegram.chats.<key>.profile` picks one by name, and a name the file does not ship runs nothing. The DM always runs `general`. A chat with no profile (Salus, a tent group) keeps its tools, permission envelope and `telegram.bridgeLegacyChats` behaviour unchanged, and gets the same bounded memory as a profiled run (below) with the last 10 turns. Its prompt says "This chat keeps its recent turns" and never claims a profile. A ticket session (named by its ticket key) is the exception: it keeps its unbounded `context.md` until retired. `bridgeLegacyChats` only selects the permission envelope; it neither grants nor removes memory bounds.
 
 | Profile | Handler | Tools | Context per turn |
 |---|---|---|---|
@@ -335,7 +335,7 @@ A re-routed line keeps its chief in the send receipt, so a reply in its group fi
 
 A profile only narrows: `loadProfiles` refuses a tool that an unprofiled run does not have (`Bash`, `WebFetch`, `WebSearch` or a `Bash(<prefix>:*)` rule), and `bridgeEnvelope` takes the allow list from the profile. The cwd is the same, so vault mode is not triggered. Under `--setting-sources ""` no CLAUDE.md loads, user or project (only the auto-memory `MEMORY.md` did, in a probe against a local capture server), so a profile's rules ride in the prompt.
 
-A profiled run's prompt carries its last N turns (`turns.jsonl`, kept by the poller, each turn at most 2 000 characters) and the note `context.md`, which the run may rewrite and the poller cuts to 8 KB, oldest lines first. On first use an oversized `context.md` is copied whole to `<bridge root>/memory-archive/`. A front-desk run that needs a chief appends `{"forward":"chief","why":"..."}` to the session's `forward.jsonl` (writable only for that profile); after a clean run the poller sends the operator's own lines, unchanged, to `default_chief` tagged `[front-desk, not operator]`.
+A profiled run's prompt carries its last N turns (`turns.jsonl`, kept by the poller, each turn at most 2 000 characters) and the note `context.md`, which the run may rewrite and the poller cuts to 8 KB, oldest lines first. On first use an oversized `context.md` is copied whole to `<bridge root>/memory-archive/<session>-<timestamp>.md` before it is cut, so a fact trimmed from the live note is recovered from that copy; the same holds for an unprofiled chat. Deterministic routes (reply groups, `chief-inbox`, `clip`, an unknown profile) return before any session run: they never read, trim, archive or append `context.md`, and any file left there is dead weight, never loaded. A front-desk run that needs a chief appends `{"forward":"chief","why":"..."}` to the session's `forward.jsonl` (writable only for that profile); after a clean run the poller sends the operator's own lines, unchanged, to `default_chief` tagged `[front-desk, not operator]`.
 
 Every bounded run calls `scripts/lib/usage-preflight.sh` first. `SKIPPED-BANK` (or `SKIPPED-FLEET`) backs the session off like a usage cap; any other verdict runs.
 
