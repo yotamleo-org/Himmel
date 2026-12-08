@@ -1,138 +1,161 @@
 # himmel
 
-> **A control plane for coding agents.**
+> **Guardrails and independent code review for coding agents.**
 
-**Agents you can trust.** himmel wraps [Claude Code](https://claude.com/claude-code)
-in runtime guards, local git gates, independent code review, and (in fleet runs)
-commit-locked merge sign-off so parallel and unattended agents ship cleanly
-without you hovering over every session.
+**Coding agents you do not have to babysit.** Coding agents like
+[Claude Code](https://claude.com/claude-code) write code quickly, but rules you
+write in a prompt fade out halfway through a long session. **himmel** enforces
+those rules in software instead: it blocks dangerous commands and secret leaks
+on your machine, keeps every task on its own branch, runs a fresh second-model
+review, and stops unfinished pull requests from merging. You can run agents in
+parallel or walk away while they work, and step in only when a real decision
+needs your call.
 
 [Quickstart](#quickstart) ·
-[How it works](#how-a-change-clears-himmel) ·
+[Safety layers](#how-himmel-keeps-code-safe) ·
+[How a change ships](#how-a-change-clears-himmel) ·
 [Modular tracks](#what-you-get) ·
-[Measured evals](#measured-not-promised) ·
-[What runs where](#what-runs-where) ·
+[Measured results](#measured-not-promised) ·
+[Support](#support-matrix) ·
 [Adoption trail](https://yotamleo-org.github.io/Himmel/adoption-trail.html)
 
 ---
 
-## Agents you can trust
+## How himmel keeps code safe
 
-**Trust is engineered into the environment, not prompted.** Spawning ten agents
-without trust only multiplies low-quality PRs and silent regressions. Rules
-written in prompt prose fall out of the context window during long sessions;
-himmel pushes every recurring failure as high up the trust ladder as it will
-go so the safe path is the default path:
+**Trust comes from the environment, not from hoping the agent remembers a prompt.**
+Running ten agents without guardrails only multiplies broken PRs and silent
+regressions. himmel enforces safety in four layers so the safe path is the
+default path:
 
-| Rung | Layer | What it enforces |
-|---|---|---|
-| **1** | **Runtime hooks** | Block specified risky actions before they execute: worktree isolation (never edit `main`), secret-file read blocks (`.env`, keys), and destructive-command guards (`rm -rf`, `git reset --hard`). |
-| **2** | **Git gates + your CI** | Pre-commit, commit-message, and push gates run locally; on GitHub, himmel plugs into your existing CI and blocks Claude Code merges while checks are red or pending. |
-| **3** | **Independent review & fleet GO** | A fresh review pass — Codex/GPT for cross-model coverage, or Claude alone when [Codex is not installed](docs/configuration.md#reviewer-modes) — audits the diff; every finding is ruled against code, and in fleet runs the chief signs `GO` for that exact commit. |
-| **4** | **Human judgment** | Reserved for what's left: you own specs, product calls, branch conflicts, and releases — never policing forgotten instructions. |
+<p align="center">
+  <img src="docs/assets/safety-layers.svg" alt="Four layers of protection in himmel: Layer 1 blocks .env and key reads, destructive commands like rm -rf or git reset --hard, and direct edits on main before a tool runs; Layer 2 runs local git hooks and gates merges on your existing CI; Layer 3 runs independent GPT or Claude review with ruled findings and chief GO in fleets; Layer 4 reserves specs, product calls, branch conflicts, and releases for humans." width="960">
+</p>
 
-himmel is most useful when you run parallel sessions, leave work unattended, or
-need decisions to survive session boundaries.
+<!-- The overview charts are rendered by scripts/docs/render-readme-charts.py: edit the script, not the images. -->
+
+### What this stops that branch protection cannot
+
+GitHub and Bitbucket branch protection only kick in after code leaves your
+machine. himmel also protects your local checkout and the merge step itself:
+
+- **Stops risky commands before they run.** Local hooks catch attempts to read
+  secrets (`.env`, SSH or API keys), run destructive shell commands (`rm -rf`,
+  `git reset --hard`, `git clean -f`), or edit `main` directly right at the tool
+  call — before credentials enter model context or files are lost.
+- **Stops agents from merging broken or unreviewed PRs.** On GitHub (and
+  Bitbucket Cloud), himmel refuses a Claude Code merge while your CI is red or
+  pending, while any review comment is still unanswered against the code, or
+  when the review did not cover the latest commit. In multi-agent runs, a lead
+  agent (the *chief*) must also sign a `GO` for that exact PR and commit.
+- **Keeps parallel agents out of each other's way.** Hand a queue of tickets to
+  one *chief* session. It dispatches isolated *workers* into separate folders
+  (git worktrees) so each file keeps one writer at a time, checks test and
+  review evidence on every PR, sends guardrail or CI edits to an independent
+  judge, and interrupts you only when a human decision is needed. When a later
+  PR merges the latest `main` in, its description records which conflicts it
+  resolved ([parallel waves](docs/handover/running-a-chief.md#parallel-waves)).
+
+himmel is most useful when you run parallel sessions, leave work running
+unattended, or need decisions to carry over between sessions.
 
 ---
 
 ## How a change clears himmel
 
+Here is the full path a single task takes — from an isolated branch, through
+automated checks and an independent review, to a clean merge. Whenever a test
+fails or a reviewer flags a blocking issue, the change loops back to the agent
+to fix before it can ship:
+
 <p align="center">
-  <img src="docs/assets/flows.svg" alt="Animated himmel delivery graph: Chief dispatches a scoped ticket to an isolated worker worktree guarded by PreToolUse hooks; local git gates, your existing GitHub CI, and independent /pr-check review verify the change; blocking findings or red CI loop back to the worktree; on GitHub or Bitbucket the merge gate requires every reported CI check or status to pass (a head with none is allowed), ruled findings, and exact HEAD match, and in fleet runs the chief signs GO before merge and cleanup" width="960">
+  <img src="docs/assets/flows.svg" alt="Animated himmel delivery graph: a chief dispatches a scoped ticket to an isolated worker worktree guarded by runtime hooks; local git gates, your existing GitHub CI, and independent /pr-check review verify the change; blocking findings or red CI loop back to the worktree; on GitHub or Bitbucket the merge gate requires every reported CI check or status to pass (a head with none is allowed), ruled findings, and exact HEAD match, and in fleet runs the chief signs GO before merge and cleanup." width="960">
 </p>
 
 <!-- The diagram is rendered by scripts/docs/render-flows.py: edit the script, not the image. -->
 
-### What branch protection cannot stop
+### Your daily loop
 
-Repository branch protection governs changes at the remote; himmel also guards
-actions inside the agent's local runtime:
+You work in Claude Code as usual. The agent handles git branches, worktrees, and
+PR steps while himmel's checks run automatically along the way:
 
-- **Intercept before the tool runs.** `PreToolUse` hooks stop secret reads
-  (`.env`, SSH/API keys), destructive shell commands (`rm -rf`,
-  `git reset --hard`, `git clean -f`), and edits on `main` at the tool call —
-  before credentials enter model context or commands execute.
-- **No self-rubber-stamped merges (GitHub).** In a project-scope install or a
-  himmel checkout on GitHub, the merge gate refuses a Claude Code session's
-  merge while your CI is red or pending, a reviewer finding is still unruled
-  against the code, the required reviewer has not passed at that exact HEAD
-  commit, or (in a fleet run) the chief has not signed a `GO` for that PR and
-  commit.
-- **Parallel waves, human calls only.** Hand a queue of tickets to one *chief*
-  session; it dispatches isolated *workers* across worktrees, verifies test and
-  review evidence on every PR, escalates guardrail or CI changes to an
-  independent judge, and interrupts you only when a decision needs your call.
-  Each file keeps one writer at a time; a later PR merges the latest `main` in
-  and its description says which conflicts it resolved
-  ([parallel waves](docs/handover/running-a-chief.md#parallel-waves)).
-
-### The daily loop
-
-You work in Claude Code; the agent handles git, worktrees, and PR mechanics while himmel's hooks and gates enforce the rules automatically at every step:
-
-1. **Give Claude a task or ticket.** If Claude tries to edit on `main`, a `PreToolUse` hook stops it and directs it into an isolated branch and worktree.
-2. **Claude implements, tests, and commits.** Local git gates verify commit format, ticket reference, and branch safety on every commit and push automatically.
-3. **Run an independent review pass** in Claude Code:
+1. **Give Claude a task or ticket.** If Claude tries to edit `main`, himmel
+   stops it and sends it into its own branch and folder (git worktree).
+2. **Claude builds, tests, and commits.** Local git hooks automatically verify
+   commit format, ticket reference, and branch safety on every commit and push.
+3. **Run an independent review pass** inside Claude Code:
 
    ```text
    /himmel-ops:pr-check    # `/pr-check` inside a himmel checkout
    ```
 
-   Every finding is ruled against the code; blocking issues loop back for fixes before merge.
-4. **Ship through the gate.** Claude opens the PR and merges it once GitHub CI is green and findings are ruled, then prunes the merged worktree.
+   Every finding is checked against the real code, and blocking issues go back
+   for fixes before merge.
+4. **Ship once everything is green.** Claude opens the PR, merges it after your
+   CI passes and findings are ruled, and cleans up the temporary folder.
 
-Going unattended across a queue of tickets, in Claude Code:
+To work through a short list of tickets while you are away, run this in Claude
+Code:
 
 ```text
 /afk-shift --limit 5    # dispatch tickets to parallel workers, each ending in a reviewed PR
 /stop                   # halt an unattended shift gracefully
 ```
 
-[`docs/daily-loop.md`](docs/daily-loop.md) walks every hook at the moment it
-fires; [`how-a-change-ships.html`](https://yotamleo-org.github.io/Himmel/guide/how-a-change-ships.html)
-lets you inspect every check and its source citation.
+Want the full technical trace? [`docs/daily-loop.md`](docs/daily-loop.md) walks
+every hook at the moment it fires, and
+[`how-a-change-ships.html`](https://yotamleo-org.github.io/Himmel/guide/how-a-change-ships.html)
+lets you inspect each check and its source code.
 
 ---
 
 <a id="what-you-get"></a>
 ## Start with Core, add only the tracks you want
 
-Start with Guarded Core, then choose the optional tracks that fit your
-workflow. Each track can be turned off cleanly, and you never need an Obsidian
-vault or a Telegram bot just to get cross-model PR review, usage protection, or
-parallel workers:
+You do not need an Obsidian vault, a Telegram bot, or a multi-agent setup to use
+himmel. Start with **Guarded Core** in two minutes, then turn on optional tracks
+only when they fit your workflow. Every track turns off cleanly:
+
+<p align="center">
+  <img src="docs/assets/modular-tracks.svg" alt="Modular adoption tracks in himmel: start with Guarded Core (--scope project) for isolated branches, secret and destructive guards, local git checks, local web UI, and clean uninstall; optionally add Independent Review (--with-codex or Claude alone), Shifts and Spend Guard, Parallel Fleet, or Second Brain and Mobile (luna install profile)." width="960">
+</p>
 
 - **Start here — Guarded Core (`--scope project`):** Worktree isolation,
-  secret-file and destructive-command guards, local git commit/push gates, the
-  local UI (`himmelctl ui`), and reversible uninstall. Complete on its own.
+  secret-file and destructive-command guards, local git commit and push checks,
+  the local UI (`himmelctl ui`), and clean, reversible uninstall. Complete on
+  its own.
 - **Independent review:** Opt in to OpenAI GPT via Codex (`--with-codex`) for
-  true cross-model coverage plus a tracked critic scorecard (`/cr-scores`,
+  cross-model coverage plus a tracked critic scorecard (`/cr-scores`,
   `/cr-tune`). Without Codex, `/himmel-ops:pr-check` reviews with Claude alone,
-  and the install writes `scripts/cr/critics.local.json` so the GitHub merge gate
-  asks for that Claude review instead of a Codex one; see
+  and the install writes `scripts/cr/critics.local.json` so the GitHub merge
+  gate asks for that Claude review instead of a Codex one; see
   [reviewer modes](docs/configuration.md#reviewer-modes).
 - **Autonomous shifts & spend protection (opt-in):** Usage-window preflight
   (`usage-preflight.sh`) before heavy runs, plain-markdown handovers across
   session boundaries, `/afk-shift` queues, and one `/morning-report`.
 - **Parallel fleet (opt-in):** One chief coordinating parallel workers across
   tickets, signed `GO` approvals pinned to the exact reviewed commit, and the
-  live AG-UI Fleet console (`himmelctl ui`).
+  live AG-UI Fleet view (`himmelctl ui`).
 - **Second brain & mobile (optional):** Cross-project Obsidian vault (the
   `luna` [install profile](docs/setup/profiles/README.md)) with end-session
-  capture, local `qmd` keyword+vector search, `graphify` code/note maps, and
-  Telegram alerts.
+  capture, local `qmd` keyword and vector search, `graphify` code and note maps,
+  and Telegram alerts.
 
-The interactive [adoption trail](https://yotamleo-org.github.io/Himmel/adoption-trail.html)
+The interactive
+[adoption trail](https://yotamleo-org.github.io/Himmel/adoption-trail.html)
 lists what each capability installs, what it costs, and how to turn it off.
 
 ---
 
 ## Measured, not promised
 
-Every claim below links to its measured sample — including what the review
-panel misses. Token and byte metrics are reported as counts, never unmeasured
-dollar claims:
+We measure himmel on the real PRs that build himmel itself, and we report what
+the review panel misses alongside what it catches. Token and byte metrics are
+reported as actual counts, never guessed dollar savings:
+
+<p align="center">
+  <img src="docs/assets/measured-metrics.svg" alt="Four measured results from himmel: 6,260 PRs reviewed on himmel (4,620 drew 34,641 findings, 33,513 ruled, 1,128 unadjudicated as of 2026-12-06); 75.2% required reviewer agreement on codex:gpt-6.2-sol (4,116 of 5,477 ruled findings across 649 PRs, 95% CI 73.0 to 77.3%); 97.6% cached session input across 166 sessions (0.85B tokens); and 46.8% hard-escape defect catch (22 of 47 planted and historical escapes, 95% CI 33.3 to 60.8%, as of 2026-11-22)." width="960">
+</p>
 
 | Metric | Measured | Sample & methodology |
 |---|---|---|
@@ -150,12 +173,13 @@ Full methodology and failure taxonomy live in
 <a id="quickstart"></a>
 ## Quickstart (2 minutes, reversible)
 
-Test the guards, worktree flow, and local UI in a fresh folder before adding
-himmel to a real repo — uninstall removes everything cleanly. Requires `node`
-(with `npm` or `bun`), `git`, `jq`, `python3`, and signed-in
-[Claude Code](https://claude.com/claude-code)
-(`curl -fsSL https://claude.ai/install.sh | bash`), plus `bun` for the UI (the
-installer warns if `claude` is missing and never checks sign-in):
+Try the guards, branch worktree flow, and local UI in a throwaway folder before
+adding himmel to a real repo. Uninstall removes everything cleanly.
+
+**Requirements:** `node` (with `npm` or `bun`), `git`, `jq`, `python3`, and
+signed-in [Claude Code](https://claude.com/claude-code)
+(`curl -fsSL https://claude.ai/install.sh | bash`), plus `bun` for the local UI
+(the installer warns if `claude` is missing and never checks sign-in):
 
 ```bash
 # 1. Create a fresh folder, clone himmel once, preview and install
@@ -192,11 +216,11 @@ variables (Jira CLI, `HANDOVER_DIR`, `USER_SLUG`), upgrading, and rollback, see
 
 ## What runs where
 
-himmel uses a two-part layout: your cloned `~/himmel` folder acts as the
-control plane, while each adopted repository gets lightweight local guards and
-worktree scripts.
+himmel uses a two-part layout: your cloned `~/himmel` folder holds the shared
+orchestration and tooling, while each repository you adopt gets lightweight
+local guards and worktree scripts.
 
-| Capability | Adopted repo (`--scope project`) | Control plane (`~/himmel` clone) | Optional vault (`luna` install profile) |
+| Capability | Adopted repo (`--scope project`) | Shared `~/himmel` clone | Optional vault (`luna` install profile) |
 |---|---|---|---|
 | Worktree, secret & destructive-command guards | Yes | Yes (+ attestation & secret gates) | — |
 | Independent `pr-check` & GitHub merge gate | Yes (reviewer gate activates after 1st recorded review) | Yes (+ review-owed PR-creation gate) | — |
