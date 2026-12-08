@@ -158,20 +158,22 @@ fi
 BAD_MODEL_DIR="$WORK/bad-scope-model"
 mkdir -p "$BAD_MODEL_DIR"
 cp "$STUB_MODEL_DIR/stub_weights.json" "$BAD_MODEL_DIR/stub_weights.json"
-printf '{not json' > "$BAD_MODEL_DIR/scope_creep.json"
-rc=0
-HIMMEL_CR_PREFILTER_DIR="$BAD_MODEL_DIR" python3 "$SCORER" --backend stub \
-    --input-jsonl "$WORK/findings.jsonl" --output-jsonl "$WORK/bad_out.jsonl" > /dev/null 2>&1 || rc=$?
-if [ "$rc" -eq 0 ] && python3 - "$WORK/bad_out.jsonl" <<'PY'
+for bad_body in '{not json' '[1]' '{"positive_terms": [7]}'; do
+    printf '%s' "$bad_body" > "$BAD_MODEL_DIR/scope_creep.json"
+    rc=0
+    HIMMEL_CR_PREFILTER_DIR="$BAD_MODEL_DIR" python3 "$SCORER" --backend stub \
+        --input-jsonl "$WORK/findings.jsonl" --output-jsonl "$WORK/bad_out.jsonl" > /dev/null 2>&1 || rc=$?
+    if [ "$rc" -eq 0 ] && python3 - "$WORK/bad_out.jsonl" <<'PY'
 import json, sys
 rows = [json.loads(ln) for ln in open(sys.argv[1], encoding="utf-8") if ln.strip()]
 assert len(rows) == 5 and all(r["shadow_scope_creep"] is None for r in rows)
 PY
-then
-    ok "a malformed scope_creep.json leaves shadow_scope_creep null and the run intact"
-else
-    fail "a malformed scope_creep.json leaves shadow_scope_creep null and the run intact (rc=$rc)"
-fi
+    then
+        ok "scope_creep.json '$bad_body' leaves shadow_scope_creep null and the run intact"
+    else
+        fail "scope_creep.json '$bad_body' leaves shadow_scope_creep null and the run intact (rc=$rc)"
+    fi
+done
 
 cat > "$WORK/panel.md" <<'EOF'
 # Critic Panel Review (1/1 critics responded)

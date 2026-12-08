@@ -894,14 +894,16 @@ class TestExportCrTrainingData(unittest.TestCase):
     def test_ex3_escaped_kind_amend_is_still_filtered(self):
         home = self._amend_home()
         head, branch = self.commits[0][0], "feat/PROJ-100-alpha"
-        finding = self._write_ledger("escaped-base.jsonl", [
-            self._finding("codex-1", "Claim 1: the operator role widens the strict check in check_access.",
-                          head=head, branch=branch, ts="2026-10-01T10:00:00Z"),
-            self._signed_amend(home, head, "codex-1", branch, increment="in"),
-        ])
-        with open(finding, "a", encoding="utf-8") as fh:
+        finding = os.path.join(self.root, "escaped-base.jsonl")
+        signed = json.dumps(self._signed_amend(home, head, "codex-1", branch, increment="in"))
+        with open(finding, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(self._finding(
+                "codex-1", "Claim 1: the operator role widens the strict check in check_access.",
+                head=head, branch=branch, ts="2026-10-01T10:00:00Z")) + "\n")
+            fh.write(signed.replace('"amend"', '"\\u0061mend"') + "\n")
             fh.write('{"kind": "\\u0061mend", "branch": "%s", "target_head": "%s", "finding_id": "codex-1", '
                      '"ts": "2026-10-03T10:00:00Z", "set": {"verdict": "disproved"}}\n' % (branch, head))
+        self.assertNotIn('"amend"', open(finding, encoding="utf-8").read())
         self._publish(self.commits[5][0])
         out = self._out("escaped")
         self._export(finding, out, env={"HOME": home})

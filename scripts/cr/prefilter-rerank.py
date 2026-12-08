@@ -446,7 +446,7 @@ def main(argv=None):
     if os.path.isfile(scope_cfg):
         try:
             scope_head = ScopeCreepHead(scope_cfg)
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, AttributeError):
             sys.stderr.write("prefilter-rerank: scope_creep.json unreadable; shadow_scope_creep stays null\n")
 
     backend_calibration = backend.calibration_status if backend is not None else "not_scored"
