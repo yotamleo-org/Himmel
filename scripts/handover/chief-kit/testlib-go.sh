@@ -8,8 +8,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/go.sh"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT CHIEF_SESSION_NAME HIMMEL_CHIEF_INBOX CHIEF_NAME 2>/dev/null || true
 
-# prim-ok: sourced test fixture; the sourcing suite owns GO_TMP and its EXIT trap
-GO_TMP="$(mktemp -d "${TMPDIR:-/tmp}/go-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+# shellcheck source=scripts/lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+. "$HERE/../../lib/himmel-tmp.sh"
+GO_TMP="$(himmel_tmp_mkdir go-test)" || { echo "FAIL: himmel_tmp_mkdir failed" >&2; exit 1; }
 trap 'rm -rf "$GO_TMP"' EXIT
 GO_TMP="$(cd "$GO_TMP" && pwd)"
 ROOT14="$GO_TMP/root14"; ROOT15="$GO_TMP/root15"; ROOT16="$GO_TMP/root16"; ROOT18="$GO_TMP/root18"
