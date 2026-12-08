@@ -240,12 +240,30 @@ function aliasesOf(text: string, bases: string[]): string[] {
 const DECL = /^\s*(?:import\b|export\s+(?:async\s+)?function\b|(?:async\s+)?function\b)|\)\s*:\s*Promise</;
 const FLAG = /--(?:add-|remove-)?fix-version\b|\bfix-version\s+\S+\s+--(?:add|remove)\b|['"`]fix-version['"`][^\]\n]*['"`]--(?:add|remove)['"`]/;
 
+/** The floor: any file holding one of these must be classified, whatever else the detector finds. */
+export const FIX_VERSION_TOKEN = /fix-version|fixVersions|setFixVersion|addFixVersionGated/;
+
+const DIRECT = [
+  /['"`]?fixVersions['"`]?\s*:\s*[A-Za-z_$][\w$]*\s*[,})\n]/,
+  /['"`]?fixVersions['"`]?\s*:\s*$/,
+  /[{,]\s*fixVersions\s*[,}]/,
+  /fixVersions['"`]?\]?\s*=[^=]/,
+];
+const ARGV_MULTI = /['"`]fix-version['"`][^\]]*?['"`]--(?:add|remove)['"`]/g;
+
+/** Additive to FIX_VERSION_TOKEN: finds writes by what they do, including aliased calls with no token. Never a reason to drop a token file. */
 export function versionWriteSites(text: string): string[] {
   const calls = new RegExp(`(?<![\\w$])(?:${aliasesOf(text, WRITER_FNS).map(escId).join('|')})\\s*\\(`);
   const keyVars = [...text.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(${IDENT})\\s*=\\s*['"\`]fixVersions['"\`]`, 'g'))].map((m) => escId(m[1]));
   const keys = ['[\'"`]?fixVersions[\'"`]?', ...keyVars.map((k) => `\\[\\s*${k}\\s*\\]`)];
   const body = new RegExp(`(?:${keys.join('|')})\\s*:\\s*(?:\\[|\\$\\()`);
-  return text.split('\n').filter((l) => !DECL.test(l) && (calls.test(l) || body.test(l) || FLAG.test(l))).map((l) => l.trim());
+  const lines = text.split('\n');
+  const hit = new Set<number>();
+  lines.forEach((l, i) => {
+    if (!DECL.test(l) && (calls.test(l) || body.test(l) || FLAG.test(l) || DIRECT.some((d) => d.test(l)))) hit.add(i);
+  });
+  for (const m of text.matchAll(ARGV_MULTI)) hit.add(text.slice(0, m.index).split('\n').length - 1);
+  return [...hit].sort((x, y) => x - y).map((i) => lines[i].trim());
 }
 
 /** Every well-formed row, oldest first; a bad line is skipped and reads as unbound. */
