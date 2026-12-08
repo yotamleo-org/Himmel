@@ -1396,7 +1396,390 @@ cmd_replay() {
     exit 0
 }
 
+sr_prog() {
+    cat <<'AWK'
+function bad(m) { if (!(m in seenbad)) { seenbad[m] = 1; nbad++; badl[nbad] = m } }
+function epoch(s,   y, mo, d, h, mi, se, era, yoe, doy, doe) {
+    if (s !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/) return -1
+    y = substr(s, 1, 4) + 0; mo = substr(s, 6, 2) + 0; d = substr(s, 9, 2) + 0
+    h = substr(s, 12, 2) + 0; mi = substr(s, 15, 2) + 0; se = substr(s, 18, 2) + 0
+    if (mo <= 2) y--
+    era = int(y / 400); yoe = y - era * 400
+    doy = int((153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5) + d - 1
+    doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+    return (era * 146097 + doe - 719468) * 86400 + h * 3600 + mi * 60 + se
+}
+function sidok(s,   p, n) {
+    n = split(s, p, ".")
+    return (n == 3 && p[1] ~ /^[0-9]+$/ && p[2] ~ /^[0-9]+$/ && length(p[3]) == 8 && p[3] ~ /^[0-9a-f]+$/)
+}
+function hash64(s) { return (length(s) == 64 && s ~ /^[0-9a-f]+$/) }
+function pct(a, b) { return sprintf("%.1f", b > 0 ? 100 * a / b : 0) }
+function grp_of(res, rsn) {
+    if (res == "pass") return "S"
+    if (rsn == "gate-unavailable") return "UG"
+    if (rsn == "blocked-retry:target-unknown" || rsn == "blocked-retry:timeout-tool-missing" || rsn == "blocked-retry:gate-abnormal:capture") return "U0"
+    if (rsn == "blocked-retry:helper-missing") return "G"
+    if (rsn == "blocked-retry:gate-timeout" || index(rsn, "blocked-retry:gate-abnormal:") == 1) return "U1"
+    return "S"
+}
+function parse_sids(str,   a, n, i, e, c0, p, np) {
+    ent_n = 0; ent_bad = 0
+    if (str == "-") return
+    n = split(str, a, ",")
+    for (i = 1; i <= n; i++) {
+        e = a[i]; c0 = substr(e, 1, 1); ent_n++
+        ent_class[ent_n] = "-"; ent_fsha[ent_n] = "-"
+        if (c0 == "=") { ent_kind[ent_n] = "E"; ent_sid[ent_n] = substr(e, 2) }
+        else if (c0 == "?") { ent_kind[ent_n] = "X"; ent_sid[ent_n] = substr(e, 2) }
+        else if (c0 == "!") { ent_kind[ent_n] = "S"; ent_sid[ent_n] = substr(e, 2) }
+        else {
+            ent_kind[ent_n] = "C"
+            if (c0 == "~") { ent_kind[ent_n] = "Q"; e = substr(e, 2) }
+            np = split(e, p, "/")
+            if (np != 3) { ent_bad = 1; ent_sid[ent_n] = e; continue }
+            ent_sid[ent_n] = p[1]; ent_class[ent_n] = p[2]; ent_fsha[ent_n] = p[3]
+            if (p[2] != "NONE" && p[2] != "DISJOINT" && p[2] != "INTERACTION" && p[2] != "CONFLICT" && p[2] != "UNKNOWN") ent_bad = 1
+            if (p[3] != "-" && !hash64(p[3])) ent_bad = 1
+        }
+        if (!sidok(ent_sid[ent_n])) ent_bad = 1
+    }
+}
+function seqok(via, seq) {
+    if (via == "merge-on-green") return (seq ~ /^early (late-tip late|late-tip|late) final( (retry-late-tip retry-late|retry-late-tip|retry-late) retry-final)? outcome$/)
+    if (via == "sweep") return (seq == "call outcome")
+    if (via == "pr-merge") return (seq ~ /^call( retry-late-tip retry-late| retry-late-tip| retry-late)? outcome$/)
+    return 0
+}
+function permits(via, ck, res) {
+    if (res != "pass" && res != "would-refuse") return 0
+    if (via == "merge-on-green") return (ck == "final" || ck == "retry-final")
+    if (via == "sweep") return (ck == "call")
+    if (via == "pr-merge") return (ck == "call" || ck == "retry-late" || (ck == "retry-late-tip" && res == "pass"))
+    return 0
+}
+function scan_run(rk,   k, i, ck, res) {
+    rs_seq = ""; rs_np = 0; rs_nu = 0; rs_nm = 0; rs_nr = ""; rs_via = ""
+    for (k = 1; k <= rkn[rk]; k++) {
+        i = rkl[rk, k]
+        if (k == 1) rs_via = gl[i, 2]
+        ck = gl[i, 5]; res = gl[i, 10]
+        rs_seq = rs_seq (k > 1 ? " " : "") ck
+        if (ck == "outcome") {
+            if (res == "unconfirmed") rs_nu++
+            else if (res == "merged" || res == "not-merged") rs_nm++
+            if (res == "not-merged") rs_nr = rs_nr (rs_nr == "" ? "" : ",") gl[i, 11]
+        } else if (permits(rs_via, ck, res)) { rs_np++; rs_pat[rs_np] = epoch(gl[i, 1]) }
+    }
+}
+function merged_check(m,   n, h, mat, key, li, rk, nv, vs, j, v, e, s, ntied, nbefore, lastb, tied, cred, why, ver, st, sl) {
+    n = m_n[m]; h = m_h[m]; mat = m_at[m]; key = n SUBSEP h
+    li = ocl[key]; rk = gl[li, 3] SUBSEP n SUBSEP h
+    scan_run(rk)
+    why = ""; nv = 0; sl = ""
+    if (!seqok(rs_via, rs_seq)) why = "illegal label sequence [" rs_seq "] for " rs_via
+    else if (gl[li, 13] != h) why = "outcome head " gl[li, 13] " differs from the GitHub head"
+    else if (epoch(gl[li, 1]) < mat) why = "outcome precedes mergedAt"
+    else {
+        if (gl[li, 18] != "-") nv = split(gl[li, 18], vs, ",")
+        if (nv != rs_np) why = nv " verdicts for " rs_np " permitting validations"
+        for (j = 1; j <= nv && why == ""; j++) {
+            e = index(vs[j], "@")
+            v = substr(vs[j], 1, e - 1); s = substr(vs[j], e + 1)
+            if (e == 0 || (v != "rejected" && v != "uncertain") || s !~ /^[0-9]+$/) why = "malformed verdict " vs[j]
+            else {
+                ver[j] = v; st[j] = s + 0; sl = sl (j > 1 ? "," : "") s
+                if (j > 1 && st[j] < st[j - 1]) why = "start times out of order"
+                else if (st[j] < rs_pat[j]) why = "command " j " started before its permitting validation"
+            }
+        }
+        if (why == "") {
+            ntied = 0; nbefore = 0; lastb = 0; tied = 0
+            for (j = 1; j <= nv; j++) { if (st[j] < mat) { nbefore++; lastb = j } else if (st[j] == mat) { ntied++; tied = j } }
+            if (ntied == 0 && nbefore > 0) cred = lastb
+            else if (ntied == 1 && nbefore == 0) cred = tied
+            else cred = 0
+            if (cred == 0) why = (nv == 0 ? "no merge command" : (ntied == 0 ? "every command started after mergedAt" : "a tied command makes the order ambiguous"))
+            else if (ver[cred] != "uncertain") why = "the credited command was explicitly rejected"
+        }
+    }
+    if (why != "") { bad("PR " n " head " h ": outcome merged fails (" why "); run " gl[li, 3] " starts " sl " mergedAt " mat); return }
+    shadow++
+}
+function unattributed(n, h, mat,   k, rk, j, any, rsn) {
+    any = 0; rsn = ""
+    for (k = 1; k <= nrk; k++) {
+        rk = rks[k]
+        if (rk_pr[rk] != n || rk_head[rk] != h) continue
+        scan_run(rk)
+        if (rs_nr != "") rsn = rsn (rsn == "" ? "" : ",") rs_nr
+        if (rs_nu > 0) any = 1
+        else if (rs_nm == 0) for (j = 1; j <= rs_np; j++) if (rs_pat[j] <= mat) any = 1
+    }
+    un_reasons = rsn
+    return any
+}
+function eval_line(i,   ev, res, rsn, evd, sd, grp, j, k, sid, hasQ, hasX, hasS, has, c, fs, rec) {
+    ev = gl[i, 4]; res = gl[i, 10]; rsn = gl[i, 11]; evd = gl[i, 19]; sd = gl[i, 18]
+    if (ev == "-") { bad("evaluation line without an eval id (run " gl[i, 3] ")"); return }
+    evline[ev] = 1
+    if (evd == "ok") nok++
+    else if (evd == "none") nnone++
+    else if (evd == "partial") npart++
+    else { bad("evaluation " ev ": evidence " evd); return }
+    parse_sids(sd)
+    if (ent_bad) { bad("evaluation " ev ": malformed sid list " sd); return }
+    grp = grp_of(res, rsn)
+    hasQ = 0; hasX = 0; hasS = 0
+    for (j = 1; j <= ent_n; j++) {
+        evsid[ev SUBSEP ent_sid[j]] = 1
+        if (ent_kind[j] == "Q") hasQ = 1
+        else if (ent_kind[j] == "X") hasX = 1
+        else if (ent_kind[j] == "S") hasS = 1
+    }
+    if (hasX) bad("evaluation " ev ": a classifying sid has no class line")
+    if (evd == "none") {
+        if (ent_n != 0 || grp == "S") bad("evaluation " ev ": evidence none does not fit result " res " reason " rsn " sids " sd)
+    } else if (evd == "partial") {
+        if ((grp != "U1" && grp != "UG") || ent_n < 1 || hasX) bad("evaluation " ev ": evidence partial does not fit reason " rsn " sids " sd)
+    } else {
+        if (grp != "S" || ent_n < 1 || hasQ || hasX || hasS) bad("evaluation " ev ": evidence ok does not fit result " res " reason " rsn " sids " sd)
+    }
+    if (evd != "ok" && (gl[i, 15] != "-" || gl[i, 16] != "-" || gl[i, 17] != "-")) bad("evaluation " ev ": fields 15-17 must be - for evidence " evd)
+    for (j = 1; j <= ent_n; j++) {
+        sid = ent_sid[j]; k = ent_kind[j]; has = (sid in s_eval)
+        if (k == "C" || k == "Q") {
+            if (!has) { if (k == "C") bad("evaluation " ev ": completed sid " sid " has no status-log line") }
+            else if (s_eval[sid] != ev || s_class[sid] != ent_class[j] || s_f11[sid] != ent_fsha[j]) bad("evaluation " ev ": status-log line of sid " sid " disagrees with the gate line")
+            if (ent_class[j] == "INTERACTION") {
+                fs = ent_fsha[j]
+                if (fs == "-") rec = !(has && (s_f11[sid] != "-" || s_f12[sid] != "-"))
+                else rec = ((has && s_f12[sid] != "-" && substr(s_f12[sid], 1, 1) != "@") || (fs in floor))
+                if (!rec) { nb++; bl[nb] = "evaluation " ev " sid " sid " floor " fs }
+            }
+        } else if (k == "E" || k == "S") {
+            if (has) bad("evaluation " ev ": sid " sid " never classified but has a status-log line")
+        }
+    }
+    if (evd == "ok" && ent_n >= 1 && !hasQ && !hasX && !hasS) {
+        j = ent_n; sid = ent_sid[j]
+        if (ent_kind[j] == "C") {
+            if (gl[i, 15] != ent_class[j] || gl[i, 17] != ent_fsha[j]) bad("evaluation " ev ": fields 15 and 17 differ from the deciding sid " sid)
+            if ((sid in s_eval) && s_disp[sid] != gl[i, 16]) bad("evaluation " ev ": the deciding status-log disposition differs from field 16")
+        } else if (gl[i, 15] != "-" || gl[i, 16] != "-" || gl[i, 17] != "-") bad("evaluation " ev ": fields 15-17 must be - for an ended pre-classification sid")
+    }
+}
+kind == "reasons" { bad($0); next }
+kind == "cat" { cat[$1 SUBSEP $2] = $3; next }
+kind == "floors" { floor[$1] = 1; next }
+kind == "merges" {
+    if (NF != 5 || $2 !~ /^[0-9]+$/ || $1 !~ /^[0-9]+$/ || !($3 ~ /^[0-9a-f]+$/ && length($3) == 40)) { bad("malformed GitHub merge row " NR); next }
+    mn++; m_n[mn] = $1; m_at[mn] = $2 + 0; m_h[mn] = $3; m_by[mn] = $5; mset[$1 SUBSEP $3] = mn
+    next
+}
+kind == "status" {
+    sn++
+    if (NF != 18) { bad("malformed status-log line " sn ": " NF " fields"); next }
+    for (k = 1; k <= 18; k++) if ($k == "") { bad("malformed status-log line " sn ": empty field " k); next }
+    if (epoch($1) < 0 || !sidok($18)) { bad("malformed status-log line " sn ": bad time or sid"); next }
+    sid = $18
+    scnt[sid]++
+    if (scnt[sid] > 1) { bad("status-log sid " sid " occurs more than once"); next }
+    s_at[sid] = epoch($1); s_eval[sid] = $17; s_class[sid] = $8; s_disp[sid] = $9; s_f11[sid] = $11; s_f12[sid] = $12
+    nsid++; sidl[nsid] = sid
+    next
+}
+kind == "gate" {
+    gn0++
+    if (NF != 21) { bad("malformed gate-log line " gn0 ": " NF " fields"); next }
+    for (k = 1; k <= 21; k++) if ($k == "") { bad("malformed gate-log line " gn0 ": empty field " k); next }
+    e = epoch($1)
+    if (e < 0 || $20 !~ /^[01]$/ || ($8 != "shadow" && $8 != "enforce" && $8 != "unknown" && $8 != "-")) { bad("malformed gate-log line " gn0 ": bad time, phase or dry flag"); next }
+    if ($5 !~ /^(call|early|late|retry-late|late-tip|retry-late-tip|final|retry-final|outcome)$/ || $10 !~ /^(pass|would-refuse|refuse|skip|moved|merged|not-merged|unconfirmed)$/) { bad("malformed gate-log line " gn0 ": bad check or result"); next }
+    if ($4 != "-") ge[$4] = 1
+    if ($20 == "1" || e < w0) next
+    g++
+    for (k = 1; k <= 21; k++) gl[g, k] = $k
+    gl[g, 0] = e
+    next
+}
+END {
+    for (i = 1; i <= g; i++) {
+        ck = gl[i, 5]; res = gl[i, 10]; rsn = gl[i, 11]; ph = gl[i, 8]
+        c = ((res SUBSEP rsn) in cat) ? cat[res SUBSEP rsn] : "unrecognized"
+        if (c != gl[i, 12]) bad("gate line " i " (" ck "): category " gl[i, 12] " differs from " c " for result " res " reason " rsn)
+        rk = gl[i, 3] SUBSEP gl[i, 6] SUBSEP gl[i, 7]
+        if (!(rk in rkn)) { nrk++; rks[nrk] = rk; rk_pr[rk] = gl[i, 6]; rk_head[rk] = gl[i, 7] }
+        rkn[rk]++; rkl[rk, rkn[rk]] = i
+        if (ck == "outcome") {
+            noutcome++
+            if (res == "merged") { oc[gl[i, 6] SUBSEP gl[i, 7]]++; ocl[gl[i, 6] SUBSEP gl[i, 7]] = i }
+            continue
+        }
+        if (res == "skip") { nskip++; continue }
+        isE = (ck == "call" || ck == "early" || ck == "late" || ck == "retry-late")
+        isF = (ck == "final" || ck == "retry-final")
+        isT = (ck == "late-tip" || ck == "retry-late-tip")
+        isD = isE || isF || (isT && res == "refuse")
+        if (ph == "-") bad("gate line " i " (" ck ", run " gl[i, 3] "): phase - outside skip and outcome")
+        if (isD && ph == "enforce") bad("decision with phase enforce (" ck ", run " gl[i, 3] ")")
+        if (gl[i, 14] != "-" && gl[i, 13] != "-" && gl[i, 14] != gl[i, 13]) nsb++
+        if (!isD) { if (res == "moved") nmoved++; else ntp++; continue }
+        nD++; dcat[c]++
+        if (c == "unrecognized") bad("category unrecognized for result " res " reason " rsn " (" ck ", run " gl[i, 3] ")")
+        if (isF) { if (rsn == "main-moved-at-merge") tmm++; else if (rsn == "blocked-retry:tip-unreadable") ttu++; else if (rsn == "no-validated-tip") tnv++ }
+        if (isT) tlt++
+        if (isE) {
+            nE++; ecat[c]++
+            eval_line(i)
+            if (gl[i, 19] == "ok" && gl[i, 16] == "unrelated" && c == "merge-or-proof") { na++; al[na] = "evaluation " gl[i, 4] }
+        }
+    }
+    for (j = 1; j <= nsid; j++) {
+        sid = sidl[j]; ev = s_eval[sid]
+        if (s_at[sid] < w0 || ev == "-") continue
+        if (!(ev in ge)) bad("status-log line of sid " sid " has eval " ev " with no gate-log line")
+        else if ((ev in evline) && !((ev SUBSEP sid) in evsid)) bad("status-log sid " sid " is not listed by evaluation " ev)
+    }
+    for (i = 1; i <= g; i++) if (gl[i, 5] == "outcome" && gl[i, 10] == "merged" && !((gl[i, 6] SUBSEP gl[i, 7]) in mset)) bad("outcome merged for PR " gl[i, 6] " head " gl[i, 7] " matches no GitHub merge in the window")
+    for (m = 1; m <= mn; m++) {
+        n = m_n[m]; h = m_h[m]; key = n SUBSEP h
+        if (oc[key] > 1) { bad("PR " n " head " h ": " oc[key] " outcome merged lines"); continue }
+        if (oc[key] == 1) { merged_check(m); continue }
+        if (unattributed(n, h, m_at[m])) { bad("PR " n " head " h " merged by " m_by[m] " is unattributed: a station run left an unresolved merge command"); continue }
+        nug++; ugl[nug] = "PR " n " head " h " mergedBy " m_by[m] (un_reasons != "" ? " not-merged: " un_reasons : "")
+    }
+    split("pass merge-or-proof re-run unavailable unrecognized", cn, " ")
+    printf "SHADOW-REPORT since=%s window-merges=%d\n", since, mn
+    printf "E=%d D=%d\n", nE, nD
+    line = "category over E:"; for (j = 1; j <= 5; j++) line = line " " cn[j] " " ecat[cn[j]] + 0 "/" nE; print line
+    line = "category over D:"; for (j = 1; j <= 5; j++) line = line " " cn[j] " " dcat[cn[j]] + 0 "/" nD; print line
+    printf "evidence over E: ok=%d none=%d partial=%d\n", nok, nnone, npart
+    printf "deciding tip checks: main-moved-at-merge=%d tip-unreadable=%d no-validated-tip=%d terminal-late-tip=%d\n", tmm, ttu, tnv, tlt
+    printf "non-deciding: moved=%d tip-pass=%d skip=%d outcome=%d\n", nmoved, ntp, nskip, noutcome
+    printf "shadow merges: %d\n", shadow
+    printf "ungated merges: %d\n", nug
+    for (j = 1; j <= nug; j++) print "  ungated " ugl[j]
+    printf "static-base differences: %d\n", nsb
+    unrec = (dcat["unavailable"] + dcat["re-run"])
+    printf "criterion (a) merge-or-proof on unrelated: %d/%d\n", na, nE
+    printf "criterion (b) INTERACTION floors not recoverable: %d\n", nb
+    for (j = 1; j <= nb && j <= 20; j++) print "  " bl[j]
+    printf "criterion (c) unavailable+re-run over D: %d/%d (%s %%)\n", unrec, nD, pct(unrec, nD)
+    printf "criterion (d) shadow merges: %d (need 30)\n", shadow
+    for (j = 1; j <= nbad && j <= 60; j++) print "INCOMPLETE: " badl[j]
+    if (nbad > 60) printf "INCOMPLETE: +%d more\n", nbad - 60
+    if (nbad > 0) { print "SHADOW INCOMPLETE"; exit 2 }
+    if (na > 0 || nb > 0 || unrec * 100 > 2 * nD || shadow < 30) {
+        if (na > 0) print "MISS: (a) " na " evaluation(s) would demand an update-branch or proof round on an unrelated pair"
+        if (nb > 0) print "MISS: (b) " nb " INTERACTION record(s) with an unrecoverable floor"
+        if (unrec * 100 > 2 * nD) print "MISS: (c) unavailable and re-run decisions exceed 2 %"
+        if (shadow < 30) print "MISS: (d) fewer than 30 shadow merges"
+        print "SHADOW MISS"; exit 1
+    }
+    print "SHADOW PASS"; exit 0
+}
+AWK
+}
+
+sr_sha() { sha256_stdin; }
+
+sr_reason() { printf '%s\n' "$1" >> "$SR/reasons.txt"; }
+
+sr_walk() {
+    local name="$1" strict="$2" dir="$3" cur first hdr prev lines sha plines psha list="" n=0 f w0i
+    w0i=$(jq -rn --argjson e "$SR_W0" '$e | todate' 2> /dev/null) || w0i=""
+    cur="$dir/$name"
+    : > "$SR/$name.tsv"
+    if [ ! -f "$cur" ]; then
+        if [ -e "$cur.next" ] || [ -n "$(find "$dir" -maxdepth 1 -name "$name.2*" 2> /dev/null | head -n 1)" ]; then sr_reason "$name: current file missing (rotation interrupted)"; return 0; fi
+        [ "$strict" = 1 ] && sr_reason "$name: no log at all, nothing at or before $SR_SINCE"
+        return 0
+    fi
+    while :; do
+        n=$((n + 1))
+        [ "$n" -le 1000 ] || { sr_reason "$name: generation chain too long"; break; }
+        list="$cur"$'\n'"$list"
+        first=$(awk -F'\t' '!/^#/ { print $1; exit }' "$cur")
+        if [ -n "$first" ] && [ "$first" != "${first#[0-9][0-9][0-9][0-9]-}" ] && { [ "$first" = "$w0i" ] || [ "$(printf '%s\n%s\n' "$first" "$w0i" | LC_ALL=C sort | head -n 1)" = "$first" ]; }; then break; fi
+        hdr=$(sed -n 1p "$cur")
+        case "$hdr" in
+            "# prev="*" lines="*" sha256="*)
+                prev=${hdr#\# prev=}; prev=${prev%% *}
+                lines=${hdr#* lines=}; lines=${lines%% *}
+                sha=${hdr##* sha256=}
+                case "$prev" in "$name".[0-9]*Z) ;; *) sr_reason "$name: bad generation name in $(basename "$cur")"; break ;; esac
+                if [ ! -f "$dir/$prev" ]; then sr_reason "$name: generation $prev is missing (broken chain)"; break; fi
+                plines=$(wc -l < "$dir/$prev" | tr -d ' ')
+                psha=$(sr_sha < "$dir/$prev")
+                if [ "$plines" != "$lines" ] || [ "$psha" != "$sha" ]; then sr_reason "$name: generation $prev does not match its recorded lines and hash (broken chain)"; break; fi
+                cur="$dir/$prev" ;;
+            *)
+                [ "$strict" != 1 ] || sr_reason "$name: the earliest retained line is later than $SR_SINCE"
+                break ;;
+        esac
+    done
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        grep -v '^#' "$f" >> "$SR/$name.tsv" || true  # swallow-ok: grep -v exits 1 on a file with no data line
+    done <<EOF
+$list
+EOF
+}
+
+cmd_shadow_report() {
+    local since="" dir nwo def rc=0 n
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --since) since="${2:-}"; shift 2 || exit 2 ;;
+            *) echo "current-base-interaction: unknown argument $1" >&2; exit 2 ;;
+        esac
+    done
+    command -v jq > /dev/null 2>&1 || { echo "current-base-interaction: shadow-report needs jq" >&2; exit 2; }
+    case "$since" in
+        ''|*[!0-9]*) SR_W0=$(jq -rn --arg s "$since" '$s | fromdateiso8601' 2> /dev/null) || SR_W0="" ;;
+        *) SR_W0="$since" ;;
+    esac
+    case "$SR_W0" in ''|*[!0-9]*) echo "current-base-interaction: --since needs an ISO-8601 UTC time (2026-12-08T10:00:00Z) or epoch seconds" >&2; exit 2 ;; esac
+    SR_SINCE="$since"
+    # shellcheck source=../../lib/interaction-call.sh
+    . "$LIB/interaction-call.sh" || { echo "current-base-interaction: interaction-call.sh unloadable" >&2; exit 2; }
+    SR=$(himmel_tmp_mkdir shadow-report) || { echo "current-base-interaction: no scratch" >&2; exit 2; }
+    : > "$SR/reasons.txt"
+    dir=$(rec_dir)
+    sr_walk gate.log 1 "$dir"
+    sr_walk status.log 0 "$dir"
+    awk -F'\t' '{ print $10 "\t" $11 }' "$SR/gate.log.tsv" | LC_ALL=C sort -u | while IFS=$'\t' read -r res rsn; do
+        [ -n "$res" ] && [ -n "$rsn" ] || continue
+        printf '%s\t%s\t%s\n' "$res" "$rsn" "$(interaction_reason_category "$res" "$rsn")"
+    done > "$SR/cat.tsv"
+    if [ -d "$dir/floors" ]; then ls "$dir/floors" > "$SR/floors.txt" 2> /dev/null || sr_reason "floors: unreadable"; else : > "$SR/floors.txt"; fi
+    : > "$SR/merges.tsv"
+    nwo=$(rb_nwo) || { sr_reason "GitHub: no origin repository to read merges from"; nwo=""; }
+    def=$(ag symbolic-ref -q --short refs/remotes/origin/HEAD 2> /dev/null) || def=""  # swallow-ok: no origin HEAD falls back to main
+    def="${def#origin/}"; [ -n "$def" ] || def=main
+    if [ -n "$nwo" ]; then
+        RB_DEADLINE=$((SECONDS + 90)) RB_WHY=""
+        if rb_gh "$SR/prs.json" pr list --repo "$nwo" --state merged --base "$def" --limit 1000 --json number,mergedAt,headRefOid,baseRefName,mergedBy; then
+            n=$(jq -r 'length' "$SR/prs.json" 2> /dev/null) || n=""
+            case "$n" in ''|*[!0-9]*) sr_reason "GitHub: the merge list is not JSON" ;; *)
+                [ "$n" -lt 1000 ] || sr_reason "GitHub: 1000 merges returned, the list may be truncated"
+                jq -r --argjson w "$SR_W0" '.[] | select(.baseRefName == "'"$def"'") | [.number, (.mergedAt | fromdateiso8601), .headRefOid, .baseRefName, (.mergedBy.login // "-")] | select(.[1] >= $w) | @tsv' "$SR/prs.json" > "$SR/merges.tsv" 2> /dev/null || sr_reason "GitHub: the merge list is malformed" ;;
+            esac
+        else
+            sr_reason "GitHub: reading the merged PRs failed (${RB_WHY:-gh-failed})"
+        fi
+    fi
+    sr_prog > "$SR/prog.awk"
+    awk -F'\t' -v w0="$SR_W0" -v since="$SR_SINCE" -f "$SR/prog.awk" \
+        kind=reasons "$SR/reasons.txt" kind=cat "$SR/cat.tsv" kind=floors "$SR/floors.txt" kind=merges "$SR/merges.tsv" \
+        kind=status "$SR/status.log.tsv" kind=gate "$SR/gate.log.tsv" || rc=$?
+    rm -rf "$SR"
+    exit "$rc"
+}
+
 case "${1:-}" in
+    shadow-report) shift; cmd_shadow_report "$@" ;;
     classify) [ "$#" -ge 3 ] || { sed -n '2,15p' "$SELF" >&2; exit 2; }; shift; cmd_classify "$@" ;;
     prove) [ "$#" -ge 3 ] || { sed -n '2,15p' "$SELF" >&2; exit 2; }; shift; cmd_prove "$@" ;;
     status) [ "$#" -ge 3 ] || { sed -n '2,15p' "$SELF" >&2; exit 2; }; shift; cmd_status "$@" ;;

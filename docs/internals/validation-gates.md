@@ -477,6 +477,30 @@ gate decision. It sets `IC_RESULT`, `IC_REASON` and `IC_CATEGORY` for the caller
 (another repository or a non-default base) is skipped; one whose target state cannot be
 decided is refused under enforce rather than let through.
 
+The classifier measures the PR against the base CI last tested (`--since ci`, the default),
+read from the newest green run's own checkout log and checked field by field; when that base
+cannot be resolved it falls back to the merge base and says why in `ci_base=`. A proof is
+verified in one of three ways: explicit (`--b0` and `--proof`), fresh (a record for this head,
+base and floor), or carried (a record for an earlier base whose floor covers the current one).
+`status` prints one disposition (`compatible`, `unrelated`, `material`, `needs-proof`,
+`conflict` or `unproven:<reason>`) and appends one 18-field line to the status log beside the
+gate log, so each evaluation can be matched to the classification that decided it. A floor is
+kept under `floors/<sha>` whenever the log line cannot hold it.
+
+`current-base-interaction.sh shadow-report --since <W0>` is the read-only acceptance check
+for the flip to enforce. It reads every generation of both logs back to `W0` (a broken or
+late-starting hash chain is incomplete), `floors/`, and the PRs GitHub merged since. Each
+merge is a shadow merge when a `merged` receipt, a legal label sequence and an `uncertain`
+merge command started before `mergedAt` agree. It is unattributed when a station run left a
+merge command unresolved, and ungated, listed with its merger, when no station run reached it.
+It prints the evaluation and decision counts, each reason category over both, the evidence
+values, deciding tip-check outcomes and static-base differences, then one verdict: `SHADOW
+PASS` (exit 0) when no merge-or-proof round was asked of an unrelated pair, every
+INTERACTION floor is recoverable, re-run and unavailable decisions are at most 2 % of
+decisions, and at least 30 shadow merges are confirmed; `SHADOW MISS` (exit 1) when one of
+those fails; `SHADOW INCOMPLETE` (exit 2), which outranks a miss, when a log, merge or
+evidence record cannot be read, matched or reconciled.
+
 | Route | Result |
 |---|---|
 | A worker uploads an artifact outside the selected run or writes an unrelated local file | An upload requires a running job's token. Item 19 reads the selected run's artifacts from its own temporary download directory |
