@@ -167,19 +167,6 @@ if (cmd === 'list') {
         if (!b) continue;
         b.toString('utf8').split('\n').forEach((l, i) => { if (redact(l) !== l) emit('redact-residue', f, i + 1); });
     }
-} else if (cmd === 'gl') {
-    const [rep, root] = a;
-    let hits = null;
-    try { hits = JSON.parse(rd(rep).toString('utf8')); } catch { hits = null; }
-    if (!Array.isArray(hits)) process.exit(2);
-    const seen = new Set();
-    for (const h of hits) {
-        const f = h && typeof h.File === 'string' ? h.File : '';
-        const rel = f.startsWith(`${root}/`) ? f.slice(root.length + 1) : '';
-        if (!rel || typeof h.RuleID !== 'string' || !/^[A-Za-z0-9._-]+$/.test(h.RuleID)) process.exit(2);
-        const k = `${h.RuleID} ${rel}`;
-        if (!seen.has(k)) { seen.add(k); emit(`gitleaks:${h.RuleID}`, rel); }
-    }
 } else if (cmd === 'meta') {
     let m = null;
     try { m = JSON.parse(rd(a[0]).toString('utf8')); } catch { m = null; }
@@ -378,14 +365,23 @@ run_scan --no-entropy ${sh_args[@]+"${sh_args[@]}"} -- ${NOISE[@]+"${NOISE[@]}"}
 run_scan ${sh_args[@]+"${sh_args[@]}"} --cols "$bcols" -- ${FRAMES_B[@]+"${FRAMES_B[@]}"}
 run_scan ${sh_args[@]+"${sh_args[@]}"} --cols "$acols" -- ${FRAMES_A[@]+"${FRAMES_A[@]}"}
 
-if [ "${#FILES[@]}" -gt 0 ]; then
-    gitleaks detect --no-git --no-banner --redact -f json -r "$gate_tmp/gitleaks.json" --config "$ROOT/.gitleaks.toml" --source "$tree" >/dev/null 2>&1; rc=$?
+gl_n=0
+for l in ${FILES[@]+"${FILES[@]}"}; do
+    gl_n=$((gl_n + 1))
+    { bash "$ROOT/scripts/handover/chief-kit/bucket-gitleaks.sh" --config "$ROOT/.gitleaks.toml" "$tree/$l" > "$gate_tmp/gl.$gl_n.out" 2>/dev/null; printf '%s\n' "$?" > "$gate_tmp/gl.$gl_n.rc"; } &
+    [ $((gl_n % 8)) -ne 0 ] || wait
+done
+wait
+gl_n=0
+for l in ${FILES[@]+"${FILES[@]}"}; do
+    gl_n=$((gl_n + 1))
+    rc="$(cat "$gate_tmp/gl.$gl_n.rc" 2>/dev/null)"; g="$(cat "$gate_tmp/gl.$gl_n.out" 2>/dev/null)"
     case "$rc" in
         0) ;;
-        1) helper_ingest gl "$gate_tmp/gitleaks.json" "$tree" ;;
+        1) for r in $(printf '%s\n' "${g#GITLEAKS FINDING }" | tr ',' ' '); do add_finding "gitleaks:$r" "${l#?/}"; done ;;
         *) refuse "tool-missing gitleaks" ;;
     esac
-fi
+done
 
 if [ "${#FILES[@]}" -gt 0 ]; then
     unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
