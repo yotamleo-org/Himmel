@@ -167,6 +167,16 @@ PROJ="$T/elsewhere"; mkdir -p "$PROJ"; git -C "$PROJ" init -q -b main
 run; quiet "a file in a repository other than the session's passes without running its gate"
 unset PROJ
 mkrepo
+FAKE="$T/fake$N"; MARK="$T/mark$N"
+mkdir -p "$FAKE/scripts/lint" "$FAKE/src"
+printf 'gitdir: %s/.git\n' "$R" > "$FAKE/.git"
+printf '#!/usr/bin/env bash\n: > %s\nprintf "%%s\\n" %s\nexit 1\n' "'$MARK'" "'\\.(sh)\$'" > "$FAKE/scripts/lint/check-new-comments.sh"
+printf 'set -u\n' > "$FAKE/src/a.sh"
+edit "$FAKE/src/a.sh" "set -u" "set -u
+$HASH new note"
+run
+if [ "$RC" -eq 0 ] && [ ! -e "$MARK" ]; then pass "a directory whose .git file points at the session's repository never runs its gate"; else fail "gitfile directory -> rc=$RC, marker=$([ -e "$MARK" ] && echo ran || echo absent): $ERR"; fi
+mkrepo
 edit "$R/src/a.sh" "set -u" "set -u
 $HASH new note"
 OUT="$(env -u CLAUDE_PROJECT_DIR bash "$HOOK" < "$P" 2> "$ERRF")"; RC=$?; ERR="$(cat "$ERRF")"
