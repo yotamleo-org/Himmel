@@ -8,7 +8,7 @@
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_C2","content":"written"}]}}
 {"type":"assistant","message":{"id":"msg_5","usage":{"input_tokens":2,"cache_read_input_tokens":50,"cache_creation_input_tokens":0,"output_tokens":3},"content":[{"type":"tool_use","id":"toolu_B","name":"Bash","input":{"command":"cat /home/u/.claude/settings.json"}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_B","is_error":true,"content":"PreToolUse:Bash hook error: blocked"}]}}
-{"type":"assistant","message":{"id":"msg_6","usage":{"input_tokens":2,"cache_read_input_tokens":50,"cache_creation_input_tokens":1,"output_tokens":3},"content":[{"type":"tool_use","id":"toolu_B2","name":"Bash","input":{"command":"ls /tmp/zzz"}}]}}
+{"type":"assistant","message":{"id":"msg_6","usage":{"input_tokens":2,"cache_read_input_tokens":50,"cache_creation_input_tokens":1,"output_tokens":3},"content":[{"type":"tool_use","id":"toolu_B2","name":"Bash","input":{"command":"ls /srv/zzz"}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_B2","content":"empty"}]}}
 {"type":"assistant","message":{"id":"msg_7","usage":{"input_tokens":2,"cache_read_input_tokens":10,"cache_creation_input_tokens":0,"output_tokens":1},"content":[{"type":"tool_use","id":"toolu_B3","name":"Bash","input":{"command":"echo done"}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_B3","content":"done"}]}}
