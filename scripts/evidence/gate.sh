@@ -56,17 +56,23 @@ umask 077
 tree="$gate_tmp/tree"
 FIND="$gate_tmp/findings.tsv"
 HELP="$gate_tmp/helper.mjs"
-mkdir "$tree" "$tree/b" "$tree/f" || refuse "scratch-unavailable"
+mkdir "$tree" "$tree/b" "$tree/f" "$tree/n" || refuse "scratch-unavailable"
 : > "$FIND"
 
 cat > "$HELP" <<'JS'
-import { readFileSync, readdirSync, writeFileSync, constants } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, openSync, closeSync, fstatSync, ftruncateSync, writeSync, constants } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 const [cmd, ...a] = process.argv.slice(2);
 const out = [];
 const emit = (c, f, l) => out.push(l ? `${c} ${f}:${l}` : `${c} ${f}`);
-const rd = (p) => { try { return readFileSync(p); } catch { return null; } };
+const rd = (p) => {
+    let fd = -1;
+    try {
+        fd = openSync(p, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+        return fstatSync(fd).isFile() ? readFileSync(fd) : null;
+    } catch { return null; } finally { if (fd >= 0) closeSync(fd); }
+};
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const blob = (b) => createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex');
 const SLUG = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
@@ -100,7 +106,7 @@ if (cmd === 'list') {
         try { new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { emit('text-shape', f, 1); }
     }
 } else if (cmd === 'png') {
-    const [src, shown, listOut] = a;
+    const [src, shown, listOut, idatOut] = a;
     const b = rd(src);
     const types = [];
     let ok = b !== null && b.length >= 33 && b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
@@ -116,16 +122,26 @@ if (cmd === 'list') {
     if (ok && (p !== b.length || types[types.length - 1] !== 'IEND' || !types.includes('IDAT'))) ok = false;
     const printable = (x) => Array.from(x, (c) => (c >= 32 && c <= 126 ? String.fromCharCode(c) : ' ')).join('');
     const texts = [];
+    const idatTexts = [];
     if (b) {
+        const idat = [];
         for (let q = 8; q + 8 <= b.length;) {
             const len = b.readUInt32BE(q);
             if (q + 12 + len > b.length) break;
-            if (b.subarray(q + 4, q + 8).toString('latin1') === 'PLTE') texts.push(printable(b.subarray(q + 8, q + 8 + len)));
+            const t = b.subarray(q + 4, q + 8).toString('latin1');
+            if (t === 'PLTE') texts.push(printable(b.subarray(q + 8, q + 8 + len)));
+            if (t === 'IDAT') idat.push([q + 8, q + 8 + len]);
             q += 12 + len;
         }
-        for (const m of b.toString('latin1').matchAll(/[\x20-\x7e]{8,}/g)) texts.push(m[0]);
+        const rest = Buffer.from(b);
+        for (const [s, e] of idat) {
+            for (const m of b.subarray(s, e).toString('latin1').matchAll(/[\x20-\x7e]{16,}/g)) idatTexts.push(m[0]);
+            rest.fill(0, s, e);
+        }
+        for (const m of rest.toString('latin1').matchAll(/[\x20-\x7e]{8,}/g)) texts.push(m[0]);
     }
     writeFileSync(listOut, `${[...types, ...texts].join('\n')}\n`);
+    writeFileSync(idatOut, idatTexts.length ? `${idatTexts.join('\n')}\n` : '');
     if (!ok) emit('media-shape', shown);
     else {
         if (types.some((t) => !PNG_OK.has(t))) emit('png-chunk', shown);
@@ -152,7 +168,7 @@ if (cmd === 'list') {
     }
 } else if (cmd === 'meta') {
     let m = null;
-    try { m = JSON.parse(readFileSync(a[0], 'utf8')); } catch { m = null; }
+    try { m = JSON.parse(rd(a[0]).toString('utf8')); } catch { m = null; }
     const cols = (s) => { const x = /^([0-9]+)x[0-9]+$/.exec(String((s && s.size) || '')); return x ? x[1] : '160'; };
     if (m && typeof m.slug === 'string' && SLUG.test(m.slug)) console.log(`slug=${m.slug}`);
     if (m && typeof m.host === 'string' && SLUG.test(m.host)) console.log(`host=${m.host}`);
@@ -198,11 +214,17 @@ if (cmd === 'list') {
 } else if (cmd === 'report') {
     const [man, findings, ok, dest] = a;
     let m = {};
-    try { m = JSON.parse(readFileSync(man, 'utf8')); } catch { m = {}; }
+    try { m = JSON.parse(rd(man).toString('utf8')); } catch { m = {}; }
     const list = readFileSync(findings, 'utf8').split('\n').filter(Boolean).map((l) => { const [c, f, n] = l.split('\t'); return { class: c, file: f, line: n ? Number(n) : null }; });
     const str = (v) => (typeof v === 'string' ? v : '');
     const rep = { schema: 1, kind: 'himmel-pr-evidence-gate', ticket: str(m.ticket), slug: str(m.slug), pr: Number.isInteger(m.pr) ? m.pr : 0, base: str(m.base), head: str(m.head), ok: ok === '1', checked_at: new Date().toISOString().replace(/\.[0-9]+Z$/, 'Z'), findings: list };
-    writeFileSync(dest, `${JSON.stringify(rep, null, 2)}\n`, { flag: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, mode: 0o644 });
+    const fd = openSync(dest, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o644);
+    try {
+        const st = fstatSync(fd);
+        if (!st.isFile() || st.nlink !== 1) throw new Error('report target is not a single-link regular file');
+        ftruncateSync(fd, 0);
+        writeSync(fd, `${JSON.stringify(rep, null, 2)}\n`);
+    } finally { closeSync(fd); }
 }
 process.stdout.write(out.length ? `${out.join('\n')}\n` : '');
 JS
@@ -211,7 +233,14 @@ add_finding() {
     local f="$2"
     case "$f" in ''|*[!A-Za-z0-9._/?-]*) f="<unsafe-name>" ;; esac
     [ "${#f}" -le 120 ] || f="<unsafe-name>"
+    case "$1" in
+        stray-file|hash-mismatch) if [ "$f" != "<unsafe-name>" ] && ! allowed_file "$f" && name_secretish "$f"; then f="<unsafe-name>"; fi ;;
+    esac
     printf '%s\t%s\t%s\n' "$1" "$f" "${3:-}" >> "$FIND" || { : > "$gate_tmp/write-failed"; refuse "scratch-unavailable"; }
+}
+name_secretish() {
+    printf '%s\n' "$1" > "$gate_tmp/name.txt" || return 0
+    ! node "$SCAN" -- "$gate_tmp/name.txt" >/dev/null 2>&1
 }
 ingest() {
     local l cls rest file line
@@ -222,7 +251,7 @@ ingest() {
         line="${rest##*:}"; file="${rest%:*}"
         case "$line" in ''|*[!0-9]*) line=""; file="$rest" ;; esac
         [ "$file" != "$rest" ] || line=""
-        case "$file" in b/*|f/*) file="${file#?/}" ;; esac
+        case "$file" in b/*|f/*|n/*) file="${file#?/}" ;; esac
         add_finding "$cls" "$file" "$line"
     done
 }
@@ -273,9 +302,9 @@ fi
 
 for side in before after; do
     if [ -f "$bundle/$side/screenshot.png" ] && [ ! -L "$bundle/$side/screenshot.png" ]; then
-        mkdir -p "$tree/b/$side"
-        helper_ingest png "$bundle/$side/screenshot.png" "$side/screenshot.png" "$tree/b/$side/screenshot.png"
-        printf 'b/%s/screenshot.png\n' "$side" >> "$TEXTS" || refuse "scratch-unavailable"
+        mkdir -p "$tree/b/$side" "$tree/n/$side"
+        helper_ingest png "$bundle/$side/screenshot.png" "$side/screenshot.png" "$tree/b/$side/screenshot.png" "$tree/n/$side/screenshot.png"
+        printf 'b/%s/screenshot.png\nn/%s/screenshot.png\n' "$side" "$side" >> "$TEXTS" || refuse "scratch-unavailable"
     fi
     if [ -f "$bundle/$side/recording.mp4" ] && [ ! -L "$bundle/$side/recording.mp4" ]; then
         mkdir -p "$tree/b/$side"
@@ -310,8 +339,9 @@ for l in ${ALL[@]+"${ALL[@]}"}; do
     esac
 done
 OTHERS=()
+NOISE=()
 for l in ${FILES[@]+"${FILES[@]}"}; do
-    case "$l" in b/before/final.txt|b/before/frames/*.txt|b/after/final.txt|b/after/frames/*.txt) ;; *) OTHERS+=("$l") ;; esac
+    case "$l" in b/before/final.txt|b/before/frames/*.txt|b/after/final.txt|b/after/frames/*.txt) ;; n/*) NOISE+=("$l") ;; *) OTHERS+=("$l") ;; esac
 done
 
 slug="" host="" bcols=160 acols=160
@@ -329,6 +359,7 @@ sh_args=()
 
 [ ! -f "$tree/b/driver.sh" ] || run_scan --driver ${sh_args[@]+"${sh_args[@]}"} -- b/driver.sh
 run_scan ${sh_args[@]+"${sh_args[@]}"} -- ${OTHERS[@]+"${OTHERS[@]}"}
+run_scan --no-entropy ${sh_args[@]+"${sh_args[@]}"} -- ${NOISE[@]+"${NOISE[@]}"}
 run_scan ${sh_args[@]+"${sh_args[@]}"} --cols "$bcols" -- ${FRAMES_B[@]+"${FRAMES_B[@]}"}
 run_scan ${sh_args[@]+"${sh_args[@]}"} --cols "$acols" -- ${FRAMES_A[@]+"${FRAMES_A[@]}"}
 
@@ -376,7 +407,7 @@ idf="$gate_tmp/identity.txt"
     # read-sink-ok: local identity-canary list for redaction matcher; contents are never printed or exported
     [ -n "${EVIDENCE_IDENTITY_EXTRA:-}" ] && [ -r "$EVIDENCE_IDENTITY_EXTRA" ] && cat "$EVIDENCE_IDENTITY_EXTRA"
 } 2>/dev/null | awk 'NF' > "$idf" || refuse "scratch-unavailable"
-run_scan --identity "$idf" -- ${OTHERS[@]+"${OTHERS[@]}"}
+run_scan --identity "$idf" -- ${OTHERS[@]+"${OTHERS[@]}"} ${NOISE[@]+"${NOISE[@]}"}
 run_scan --identity "$idf" --cols "$bcols" -- ${FRAMES_B[@]+"${FRAMES_B[@]}"}
 run_scan --identity "$idf" --cols "$acols" -- ${FRAMES_A[@]+"${FRAMES_A[@]}"}
 

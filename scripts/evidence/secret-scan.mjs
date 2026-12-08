@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // secret-scan.mjs - key and identity scanner for PR evidence (D4).
 //
-//   node secret-scan.mjs [--raw] [--driver] [--identity <file>] [--only-view <1|2|3|4a|4b>]
+//   node secret-scan.mjs [--raw] [--driver] [--no-entropy] [--identity <file>] [--only-view <1|2|3|4a|4b>]
 import { readFileSync, writeSync } from 'node:fs';
 
 const B = '(?<![A-Za-z0-9_])';
@@ -68,7 +68,7 @@ const runsHit = (s) => {
 const die = (msg) => { writeSync(2, `secret-scan: ${msg}\n`); process.exit(2); };
 
 const args = process.argv.slice(2);
-const opt = { raw: false, driver: false, identity: null, only: null, cols: null, slug: null, host: null };
+const opt = { raw: false, driver: false, noEntropy: false, identity: null, only: null, cols: null, slug: null, host: null };
 const files = [];
 const SLUG = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 for (let i = 0; i < args.length; i++) {
@@ -76,6 +76,7 @@ for (let i = 0; i < args.length; i++) {
     const val = () => { if (i + 1 >= args.length) die(`${a} needs a value`); return args[++i]; };
     if (a === '--raw') opt.raw = true;
     else if (a === '--driver') opt.driver = true;
+    else if (a === '--no-entropy') opt.noEntropy = true;
     else if (a === '--identity') opt.identity = val();
     else if (a === '--only-view') opt.only = val();
     else if (a === '--cols') opt.cols = val();
@@ -129,7 +130,7 @@ function maskLine(l) {
     return out + l.slice(last).replace(MASK_RE, ' ');
 }
 function scanLine(s, out) {
-    if (!out.has('high-entropy') && s.length >= 24 && highEntropy(s)) out.add('high-entropy');
+    if (!opt.noEntropy && !out.has('high-entropy') && s.length >= 24 && highEntropy(s)) out.add('high-entropy');
     for (const r of rules) if (!out.has(r.c) && r.re.test(s)) out.add(r.c);
 }
 
@@ -188,7 +189,12 @@ function scanText(text, add) {
                         const o = origIdx[m.index];
                         const cls = r.lb === 'd' ? /[0-9]/ : /[A-Za-z0-9_]/;
                         const ok = o === 0 || (r.lb === 'd' && m[0].startsWith('bot')) || !cls.test(text[o - 1]);
-                        if (!ok) { re.lastIndex = m.index + 1; continue; }
+                        if (!ok) {
+                            let q = m.index + 1;
+                            while (q < coll.length && origIdx[q] !== 0 && cls.test(text[origIdx[q] - 1]) && !(r.lb === 'd' && coll.startsWith('bot', q))) q++;
+                            re.lastIndex = q;
+                            continue;
+                        }
                     }
                     add(r.c, lineOfColl(m.index));
                     if (m[0].length === 0) re.lastIndex++;

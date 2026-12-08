@@ -258,6 +258,20 @@ bnd fc provider-key "fc-$(rep 0 16) $(rep 1 16)" "rfc-$(rep 0 16) $(rep 1 16)" #
 bnd tg provider-key "12345678:$(rep t 17) $(rep t 18)" "12345678901:$(rep t 17) $(rep t 18)" # gitleaks:allow
 bnd assign secret-assignment 'FOO_TOKEN=abcd efgh' 'xFOO_TOKEN=abcd efgh'
 
+printf 'x%s%s\n' "$(rep A 200000)" 'KEY=abcdefghij' > "$F/perf4b.txt"
+t0="$(date +%s%N)"; node "$SCAN" --only-view 4b "$F/perf4b.txt" >/dev/null 2>&1; perf_rc=$?; t1="$(date +%s%N)"
+perf_ms=$(((t1 - t0) / 1000000))
+if [ "$perf_rc" -eq 0 ] && [ "$perf_ms" -lt 3000 ]; then pass "(k) 4b runs in linear time on a crafted 200k-char x...KEY= word run (${perf_ms} ms)"; else bad "(k) 4b crafted word run: rc=$perf_rc, ${perf_ms} ms (wanted rc 0, under 3000 ms)"; fi
+printf 'x%s\n%s %s\n' "$(rep A 2000)" 'FOO_TOKEN=abcd' 'efgh' > "$F/perf4b-real.txt"
+has secret-assignment --only-view 4b "$F/perf4b-real.txt" && pass "(k) 4b still catches a real assignment after a rejected in-word match" || bad "(k) 4b real assignment after a rejected run"
+
+RNDP="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(1500).toString("base64").replace(/[^A-Za-z0-9]/g, "").slice(0, 60))')"
+printf 'header\n%s\n' "$RNDP" > "$F/noent.txt"
+printf 'header\nsk-proj-%s\n' "$(rep a 20)" > "$F/noent-key.txt" # gitleaks:allow
+has high-entropy "$F/noent.txt" && pass "(r) a high-entropy run is high-entropy by default" || bad "(r) default entropy"
+node "$SCAN" --no-entropy "$F/noent.txt" >/dev/null 2>&1 && pass "(r) --no-entropy skips only the high-entropy check" || bad "(r) --no-entropy on a random run"
+has provider-key --no-entropy "$F/noent-key.txt" && pass "(r) --no-entropy still reports a provider key" || bad "(r) --no-entropy keeps the key rules"
+
 printf '%s\n%s\n' "$(rep a 40)" "$(rep b 64)" > "$F/hex.txt"
 if node "$SCAN" "$F/hex.txt" >/dev/null 2>&1; then pass "(h) a 40-hex SHA and a 64-hex sha256 pass"; else bad "(h) hex"; fi
 node -e '

@@ -38,7 +38,7 @@ case "$HOME$EVIDENCE_RUN_DIR$EVIDENCE_STATE_DIR" in *"$SUITE"*"$SUITE"*"$SUITE"*
 rep() { printf '%*s' "$2" '' | tr ' ' "$1"; }
 run_gate() { OUT="$(bash "$GATE" "$@" 2>&1)"; RC=$?; }
 finding() {
-    if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -q "^EVIDENCE-GATE FINDING $2 ${3-}"; then pass "$1"; else bad "$1 (rc=$RC, wanted $2 ${3-}; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
+    if [ "$RC" -eq 1 ] && grep -q "^EVIDENCE-GATE FINDING $2 ${3-}" <<< "$OUT"; then pass "$1"; else bad "$1 (rc=$RC, wanted $2 ${3-}; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
 }
 clean_ok() { if [ "$RC" -eq 0 ] && [ "$OUT" = "EVIDENCE-GATE ok" ]; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi; }
 
@@ -59,17 +59,17 @@ for drop in gitleaks ffprobe; do
         ln -s "$src" "$BIN/$t"
     done
     OUT="$(PATH="$BIN" "$BASH" "$GATE" "$EMPTY" 2>&1)"; RC=$?
-    if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "tool-missing $drop"; then pass "(q) $drop missing from PATH exits 2"; else bad "(q) $drop missing (rc=$RC)"; fi
+    if [ "$RC" -eq 2 ] && grep -q "tool-missing $drop" <<< "$OUT"; then pass "(q) $drop missing from PATH exits 2"; else bad "(q) $drop missing (rc=$RC)"; fi
 done
 if command -v gitleaks >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
     OUT="$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 bash "$GATE" "$EMPTY" 2>&1)"; RC=$?
-    if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED scratch-unavailable"; then pass "(q) an unknown filesystem type refuses scratch-unavailable"; else bad "(q) fstype unknown (rc=$RC)"; fi
+    if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED scratch-unavailable" <<< "$OUT"; then pass "(q) an unknown filesystem type refuses scratch-unavailable"; else bad "(q) fstype unknown (rc=$RC)"; fi
 else
     skip "(q) unknown-fstype row needs gitleaks and ffprobe"
 fi
 if command -v gitleaks >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
     OUT="$(EVIDENCE_IDENTITY_EXTRA="$SUITE" bash "$GATE" "$EMPTY" 2>&1)"; RC=$?
-    if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED identity-unreadable"; then pass "(q) an unreadable identity file refuses identity-unreadable"; else bad "(q) identity file is a directory (rc=$RC)"; fi
+    if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED identity-unreadable" <<< "$OUT"; then pass "(q) an unreadable identity file refuses identity-unreadable"; else bad "(q) identity file is a directory (rc=$RC)"; fi
 else
     skip "(q) identity-unreadable row needs gitleaks and ffprobe"
 fi
@@ -79,14 +79,14 @@ if [ -w "$SUITE/ro" ]; then
     skip "(q) unwritable scratch (this account ignores directory modes)"
 else
     OUT="$(TMPDIR="$SUITE/ro/t" HIMMEL_TMP_ROOT="$SUITE/ro/r" bash "$GATE" "$EMPTY" 2>&1)"; RC=$?
-    if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED scratch-unavailable"; then pass "(q) an unwritable scratch root refuses scratch-unavailable"; else bad "(q) unwritable scratch (rc=$RC)"; fi
+    if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED scratch-unavailable" <<< "$OUT"; then pass "(q) an unwritable scratch root refuses scratch-unavailable"; else bad "(q) unwritable scratch (rc=$RC)"; fi
 fi
 chmod 0700 "$SUITE/ro"
 if command -v findmnt >/dev/null 2>&1; then
     ram_dir="$(findmnt -rn -t tmpfs -o TARGET 2>/dev/null | head -n 1)"
     if [ -n "$ram_dir" ] && [ -d "$ram_dir" ]; then
         OUT="$(TMPDIR="$ram_dir" HIMMEL_TMP_ROOT="$ram_dir/ev" bash "$GATE" "$EMPTY" 2>&1)"; RC=$?
-        if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED scratch-unavailable"; then pass "(q) a live tmpfs mount refuses scratch-unavailable"; else bad "(q) tmpfs scratch (rc=$RC)"; fi
+        if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED scratch-unavailable" <<< "$OUT"; then pass "(q) a live tmpfs mount refuses scratch-unavailable"; else bad "(q) tmpfs scratch (rc=$RC)"; fi
     else
         skip "no-tmpfs-mount"
     fi
@@ -97,7 +97,7 @@ fi
 MEDIA_OK=1
 encoders=""
 command -v ffmpeg >/dev/null 2>&1 && encoders="$(ffmpeg -hide_banner -encoders 2>/dev/null)"
-if command -v ffprobe >/dev/null 2>&1 && printf '%s\n' "$encoders" | grep -q libx264; then :; else MEDIA_OK=0; skip "media-tool-missing"; fi
+if command -v ffprobe >/dev/null 2>&1 && grep -q libx264 <<< "$encoders"; then :; else MEDIA_OK=0; skip "media-tool-missing"; fi
 command -v gitleaks >/dev/null 2>&1 || { MEDIA_OK=0; skip "scanner-tool-missing"; }
 
 if [ "$MEDIA_OK" -eq 1 ]; then
@@ -235,7 +235,7 @@ chmod -R u+rwX "$SNAP"
 
 work h1; printf 'canary-operator-name\n' >> "$W/after/transcript.txt"; resync "$W"; run_gate "$W"; finding "(h) the EVIDENCE_IDENTITY_EXTRA canary gives identity" identity after/transcript.txt
 work h2; printf 'by %s here\n' "$(id -un)" >> "$W/before/transcript.txt"; resync "$W"; run_gate "$W"
-if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -q '^EVIDENCE-GATE FINDING identity before/transcript.txt'; then pass "(h) the live user name gives identity"; else bad "(h) live user name (rc=$RC)"; fi
+if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-GATE FINDING identity before/transcript.txt' <<< "$OUT"; then pass "(h) the live user name gives identity"; else bad "(h) live user name (rc=$RC)"; fi
 
 SP160="$(rep ' ' 147)"
 work i
@@ -256,9 +256,9 @@ printf 'canary-operator-name | fixture claim\nrow two text\nrow three text\n' > 
 resync "$W"; run_gate "$W"
 if [ "$RC" -eq 1 ]; then
     miss=""
-    for ln in 2 3 5 6 7 8 9 11 13; do printf '%s\n' "$OUT" | grep -q "^EVIDENCE-GATE FINDING identity before/transcript.txt:$ln\$" || miss="$miss $ln"; done
-    printf '%s\n' "$OUT" | grep -q '^EVIDENCE-GATE FINDING identity before/frames/00002.txt:2$' || miss="$miss frame"
-    printf '%s\n' "$OUT" | grep -q '^EVIDENCE-GATE FINDING identity after/final.txt:1$' || miss="$miss final"
+    for ln in 2 3 5 6 7 8 9 11 13; do grep -q "^EVIDENCE-GATE FINDING identity before/transcript.txt:$ln\$" <<< "$OUT" || miss="$miss $ln"; done
+    grep -q '^EVIDENCE-GATE FINDING identity before/frames/00002.txt:2$' <<< "$OUT" || miss="$miss frame"
+    grep -q '^EVIDENCE-GATE FINDING identity after/final.txt:1$' <<< "$OUT" || miss="$miss final"
     [ -z "$miss" ] && pass "(i) every identity rule is caught in each of its views through the whole gate" || bad "(i) identity matrix missed:$miss"
 else
     bad "(i) identity matrix (rc=$RC)"
@@ -306,7 +306,7 @@ work l
 } > "$W/before/transcript.txt"
 resync "$W"; run_gate "$W"
 miss=""
-for ln in 2 3 4 5 6 7 8 9; do printf '%s\n' "$OUT" | grep -q "^EVIDENCE-GATE FINDING allow-marker before/transcript.txt:$ln\$" || miss="$miss $ln"; done
+for ln in 2 3 4 5 6 7 8 9; do grep -q "^EVIDENCE-GATE FINDING allow-marker before/transcript.txt:$ln\$" <<< "$OUT" || miss="$miss $ln"; done
 [ -z "$miss" ] && [ "$RC" -eq 1 ] && pass "(l) all four markers give allow-marker, plain and split" || bad "(l) markers missed:$miss (rc=$RC)"
 
 work m; printf 'nonce R-%s\n' "$(rep a 32)" >> "$W/after/transcript.txt"; resync "$W"; run_gate "$W"; finding "(m) an R-<32 hex> residue gives redact-residue" redact-residue after/transcript.txt
@@ -350,17 +350,54 @@ work p6; printf 'fixture label | fixture claim\nrow two other\nrow three text\n'
 work p7; node -e 'const fs = require("node:fs"); const p = process.argv[1]; const m = JSON.parse(fs.readFileSync(p, "utf8")); m.pr = 13; fs.writeFileSync(p, JSON.stringify(m, null, 2) + "\n");' "$W/manifest.json"; run_gate "$W"; finding "(p) a manifest.json that differs from the quoted sha256 gives hash-mismatch" hash-mismatch EVIDENCE.md
 
 work r; printf '%s\ncanary-operator-name\n/home/canaryuser/x\n%s\n' "$KEY" "$SHP" >> "$W/after/transcript.txt"; resync "$W"; run_gate "$W" # leak-allow: home-path
-if [ "$RC" -eq 1 ] && ! printf '%s\n' "$OUT" | grep -qF -e "$KEY" -e "canary-operator-name" -e "canaryuser" -e "$SHP"; then pass "(r) the output names classes and files, never a planted value"; else bad "(r) canary in output or no finding"; fi
+if [ "$RC" -eq 1 ] && ! grep -qF -e "$KEY" -e "canary-operator-name" -e "canaryuser" -e "$SHP" <<< "$OUT"; then pass "(r) the output names classes and files, never a planted value"; else bad "(r) canary in output or no finding"; fi
 
 work s1; printf '%s\n' "$KEY" > "$W/before/frames/00001.txt"$'\nd\tbefore'; run_gate "$W"; finding "(s) a file name with a newline and a tab gives stray-file, never ok" stray-file '<unsafe-name>'
 work s2; printf '%s\n' "$KEY" > "$W/after/final.txt"$'\t'; run_gate "$W"; finding "(s) a file name ending in a tab gives stray-file, never ok" stray-file '<unsafe-name>'
 
 work t1; ln -s "$SUITE/outside.json" "$W/gate.json"; run_gate "$W" --report "$W/gate.json"
-if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED report-unwritable" && [ ! -e "$SUITE/outside.json" ]; then pass "(t) a gate.json symlink in the bundle is refused and its target is not written"; else bad "(t) gate.json symlink (rc=$RC)"; fi
+if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED report-unwritable" <<< "$OUT" && [ ! -e "$SUITE/outside.json" ]; then pass "(t) a gate.json symlink in the bundle is refused and its target is not written"; else bad "(t) gate.json symlink (rc=$RC)"; fi
 work t2; before_sum="$(cksum < "$W/driver.sh")"; ln -s "$W/driver.sh" "$SUITE/report-link.json"; run_gate "$W" --report "$SUITE/report-link.json"
-if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED report-unwritable" && [ "$(cksum < "$W/driver.sh")" = "$before_sum" ]; then pass "(t) a --report symlink to driver.sh is refused and driver.sh is untouched"; else bad "(t) report symlink to driver.sh (rc=$RC)"; fi
+if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED report-unwritable" <<< "$OUT" && [ "$(cksum < "$W/driver.sh")" = "$before_sum" ]; then pass "(t) a --report symlink to driver.sh is refused and driver.sh is untouched"; else bad "(t) report symlink to driver.sh (rc=$RC)"; fi
 work t3; before_sum="$(cksum < "$W/driver.sh")"; run_gate "$W" --report "$W/driver.sh"
-if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED report-unwritable" && [ "$(cksum < "$W/driver.sh")" = "$before_sum" ]; then pass "(t) --report naming a bundle input other than gate.json is refused"; else bad "(t) report into the bundle (rc=$RC)"; fi
+if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED report-unwritable" <<< "$OUT" && [ "$(cksum < "$W/driver.sh")" = "$before_sum" ]; then pass "(t) --report naming a bundle input other than gate.json is refused"; else bad "(t) report into the bundle (rc=$RC)"; fi
+work t4; before_sum="$(cksum < "$W/driver.sh")"; ln "$W/driver.sh" "$SUITE/report-hard.json"; run_gate "$W" --report "$SUITE/report-hard.json"
+if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED report-unwritable" <<< "$OUT" && [ "$(cksum < "$W/driver.sh")" = "$before_sum" ]; then pass "(t) a --report hardlink to driver.sh is refused and driver.sh is untouched"; else bad "(t) report hardlink to driver.sh (rc=$RC)"; fi
+rm -f "$SUITE/report-hard.json"
+work t5; before_sum="$(cksum < "$W/driver.sh")"; ln "$W/driver.sh" "$W/gate.json"; run_gate "$W" --report "$W/gate.json"
+if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED report-unwritable" <<< "$OUT" && [ "$(cksum < "$W/driver.sh")" = "$before_sum" ]; then pass "(t) a bundle gate.json hardlinked to driver.sh is refused and driver.sh is untouched"; else bad "(t) gate.json hardlink to driver.sh (rc=$RC)"; fi
+work t6; run_gate "$W" --report "$W/gate.json"; run_gate "$W" --report "$W/gate.json"
+if [ "$RC" -eq 0 ] && [ -f "$W/gate.json" ]; then pass "(t) an existing single-link gate.json is rewritten"; else bad "(t) rewrite of gate.json (rc=$RC)"; fi
+
+work v1; : > "$W/$KEY"; run_gate "$W" --report "$SUITE/v1-report.json"
+if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-GATE FINDING stray-file <unsafe-name>$' <<< "$OUT" && ! grep -qF -e "$KEY" <<< "$OUT" && ! grep -qF -e "$KEY" "$SUITE/v1-report.json"; then pass "(v) a key-shaped stray file name is redacted in the output and the report"; else bad "(v) key-shaped file name echoed (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+work v2; : > "$W/extra-notes.txt"; run_gate "$W"; finding "(v) an ordinary stray file name is still echoed" stray-file extra-notes.txt
+work v3; node -e 'const fs = require("node:fs"); const p = process.argv[1]; const m = JSON.parse(fs.readFileSync(p, "utf8")); m.sides.before.text_hashes.frames[process.argv[2]] = "0".repeat(64); fs.writeFileSync(p, JSON.stringify(m, null, 2) + "\n");' "$W/manifest.json" "$KEY"
+run_gate "$W"
+if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-GATE FINDING hash-mismatch <unsafe-name>$' <<< "$OUT" && ! grep -qF -e "$KEY" <<< "$OUT"; then pass "(v) a key-shaped manifest frame name is redacted in the hash-mismatch finding"; else bad "(v) key-shaped frame name echoed (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+
+run_gate_t() { OUT="$(timeout -k 2 20 bash "$GATE" "$@" 2>&1)"; RC=$?; }
+work w1; rm "$W/after/final.txt"; mkfifo "$W/after/final.txt"; run_gate_t "$W"
+if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-GATE FINDING stray-file after/final.txt$' <<< "$OUT"; then pass "(w) a FIFO named after/final.txt fails closed without hanging"; else bad "(w) FIFO final.txt (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+work w2; rm "$W/before/frames/00001.txt"; mkfifo "$W/before/frames/00001.txt"; run_gate_t "$W"
+if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-GATE FINDING stray-file before/frames/00001.txt$' <<< "$OUT"; then pass "(w) a FIFO frame text fails closed without hanging"; else bad "(w) FIFO frame (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+work w3; rm "$W/manifest.json"; mkfifo "$W/manifest.json"; run_gate_t "$W" --report "$SUITE/w3-report.json"
+if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-GATE FINDING hash-mismatch manifest.json$' <<< "$OUT"; then pass "(w) a FIFO manifest.json fails closed with --report without hanging"; else bad "(w) FIFO manifest (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+work w4; rm "$W/EVIDENCE.md"; mkfifo "$W/EVIDENCE.md"; run_gate_t "$W"
+if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-GATE FINDING hash-mismatch EVIDENCE.md$' <<< "$OUT"; then pass "(w) a FIFO EVIDENCE.md fails closed without hanging"; else bad "(w) FIFO EVIDENCE.md (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+
+node -e '
+const fs = require("node:fs"), z = require("node:zlib"), c = require("node:crypto");
+const chunk = (t, d) => { const h = Buffer.alloc(8); h.writeUInt32BE(d.length, 0); h.write(t, 4, "latin1"); const k = Buffer.alloc(4); k.writeUInt32BE(z.crc32(Buffer.concat([Buffer.from(t), d])) >>> 0, 0); return Buffer.concat([h, d, k]); };
+const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(1920, 0); ihdr.writeUInt32BE(1080, 4); ihdr[8] = 8;
+const raw = Buffer.alloc(1080 * 1921);
+for (let y = 0; y < 1080; y++) c.randomFillSync(raw, y * 1921 + 1, 1920);
+fs.writeFileSync(process.argv[1], Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", z.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]));
+fs.writeFileSync(process.argv[2], Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", z.deflateSync(Buffer.from(process.argv[3]), { level: 0 })), chunk("IEND", Buffer.alloc(0))]));
+' "$MEDIA/noise.png" "$MEDIA/idat-key.png" "$KEY" 2>/dev/null
+work n5; cp "$MEDIA/noise.png" "$W/after/screenshot.png"; resync "$W"; run_gate "$W"; clean_ok "(n) a pure random-noise 1920x1080 PNG passes"
+work n6; cp "$MEDIA/idat-key.png" "$W/after/screenshot.png"; resync "$W"; run_gate "$W"; finding "(n) a key stored uncompressed in an IDAT chunk gives provider-key" provider-key after/screenshot.png
 
 SHIM="$SUITE/shim"
 mkdir -p "$SHIM"
@@ -374,7 +411,7 @@ chmod +x "$SHIM/node"
 REAL_NODE="$(command -v node)"
 for sub in meta shape redact scan; do
     OUT="$(PATH="$SHIM:$PATH" REAL_NODE="$REAL_NODE" SHIM_SUB="$sub" bash "$GATE" "$CLEAN" 2>&1)"; RC=$?
-    if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q "EVIDENCE-REFUSED scanner-error"; then pass "(u) a failing $sub step refuses scanner-error"; else bad "(u) failing $sub step (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+    if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED scanner-error" <<< "$OUT"; then pass "(u) a failing $sub step refuses scanner-error"; else bad "(u) failing $sub step (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 done
 
 leftover="$(find "$SUITE" "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'evidence-gate.*' 2>/dev/null)"
