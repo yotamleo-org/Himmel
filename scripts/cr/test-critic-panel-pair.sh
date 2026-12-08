@@ -39,7 +39,16 @@ cp "$HERE/../guardrails/lib.sh" "$T/scripts/guardrails/lib.sh"
 cp "$PANEL_SRC" "$T/scripts/cr/critic-panel.sh"
 BASE_PANEL="$W/base-panel.sh"
 BASE_OK=1
-if git -C "$HERE" show origin/main:scripts/cr/critic-panel.sh > "$BASE_PANEL" 2>/dev/null && ! grep -q 'critic-pair.cjs' "$BASE_PANEL"; then :; else BASE_OK=0; cp "$PANEL_SRC" "$BASE_PANEL"; fi
+if ! git -C "$HERE" rev-parse --verify -q origin/main >/dev/null 2>&1; then
+    BASE_OK=0
+elif git -C "$HERE" show origin/main:scripts/cr/critic-panel.sh > "$BASE_PANEL" 2>/dev/null; then
+    ! grep -q 'critic-pair.cjs' "$BASE_PANEL" || BASE_OK=0
+else
+    BASE_OK=0
+    echo "FAIL - baseline: git could not read scripts/cr/critic-panel.sh from origin/main"
+    fails=$((fails + 1))
+fi
+[ "$BASE_OK" = 1 ] || cp "$PANEL_SRC" "$BASE_PANEL"
 mkdir -p "$W/basetree" && cp -R "$T/." "$W/basetree/" && cp "$BASE_PANEL" "$W/basetree/scripts/cr/critic-panel.sh"
 REAL_DATE="$(command -v date)"
 cat > "$W/bin/date" <<EOS
@@ -660,6 +669,7 @@ OVERLAY=""
 
 new_repo docs; stamp claude-opus-5-5
 run n29a tight "FM_BEHAV=codex=fail gemini-api@gemini-4-neon=exhaust gemini-api@gemini-4-flash=slow"
+has "QN29: the chain really stopped on its budget" "$(cat "$W/err-n29a")" "fallback-chain budget exhausted"
 check "QN29: a single-head chain stop writes no stopped attempt row" "$(qj 'r.filter((o) => o.kind === "attempt" && o.status === "stopped").length')" "0"
 check "QN29: the single-head chain stop reaches the same end as at base (no pair row)" "$(qj 'pair === undefined')" "true"
 

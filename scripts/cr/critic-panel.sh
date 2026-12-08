@@ -577,7 +577,7 @@ _pair_setup() {
         if git -C "$REVIEW_ROOT" diff --no-color --no-ext-diff --no-textconv --no-renames --full-index \
             "$_PAIR_BASE" "$REVIEW_HEAD" > "$PANEL_SPOOL_DIR/input.diff" 2>/dev/null && [ -s "$PANEL_SPOOL_DIR/input.diff" ]; then
             if [ -n "$_ps_ctx_src" ]; then
-                cp "$_ps_ctx_src" "$PANEL_SPOOL_DIR/input.context" 2>/dev/null || { _PAIR_CFG="config-error"; _PAIR_CFG_WHY="the context file could not be copied"; }
+                cp "$_ps_ctx_src" "$PANEL_SPOOL_DIR/input.context" 2>/dev/null || { _PAIR_CFG="config-error"; _PAIR_CFG_WHY="the context file could not be copied"; rm -f "$PANEL_SPOOL_DIR/input.context"; }
             else
                 : > "$PANEL_SPOOL_DIR/input.context"
             fi
@@ -587,7 +587,7 @@ _pair_setup() {
                 _PAIR_CFG="config-error"
                 _PAIR_CFG_WHY="the review input digest could not be computed"
             fi
-            _PAIR_SNAP=1
+            [ -n "$_PAIR_CFG" ] || _PAIR_SNAP=1
             _tmp_orig="$tmp"
             tmp="$PANEL_SPOOL_DIR/input.diff"
             CTX_ARGS=()
