@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-render-readme-charts.sh — verify deterministic README overview SVG charts.
+# Promise: catches stale, non-deterministic, invalid-XML, missing-dark-mode, script-bearing, or unembedded README overview SVG charts.
 # Platform guard: bash 3.2+, grep, cmp, python3.
 set -u
 
@@ -55,10 +56,10 @@ else
       bad "$chart is missing dark mode @media CSS"
     fi
 
-    if python3 -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$r1" 2>/dev/null; then
+    if xml_err=$(python3 -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$r1" 2>&1); then
       ok "$chart is valid XML"
     else
-      bad "$chart failed XML parsing"
+      bad "$chart failed XML parsing: $xml_err"
     fi
 
     grep -qiE '<script|javascript:|on(load|click|error)[[:space:]]*=' "$r1"
