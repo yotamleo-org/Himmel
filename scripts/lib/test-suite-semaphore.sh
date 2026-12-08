@@ -1421,11 +1421,9 @@ sq8() {
     rq_end || return 1
     rq_new SQ8-slots; rq_mut ''
     rq_start W 4 HIMMEL_SUITE_SLOTS=2
-    rq_until rq_returned W
-    rq_eq 'rc 2' "$(rq_field W rc)" 2
-    rq_eq 'grant error' "$(rq_field W grant)" error
+    rq_until rq_acquired W
+    rq_eq 'grant uncontended' "$(rq_field W grant)" uncontended
     rq_eq 'waited 0' "$(rq_field W waited)" 0
-    rq_check 'no slot' rq_slot_free
     rq_check 'no ticket' rq_no_tickets
     rq_end || return 1
     if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
@@ -1587,6 +1585,145 @@ sq13c() {
     rq_end
 }
 
+rq_slot2_owner() { sed -n 's/^pid=//p' "$SEM/slot-2/owner" 2>/dev/null; }
+rq_no_decide_lock() { [ ! -e "$QD/.decide.lock" ] && [ ! -e "$QD/.decide.lock.reclaim" ]; }
+rq_hold2() {
+    rq_start H1 0 HIMMEL_SUITE_SLOTS=2
+    rq_until rq_acquired H1
+    rq_start H2 0 HIMMEL_SUITE_SLOTS=2
+    rq_until rq_acquired H2
+}
+
+sq14a() {
+    rq_new SQ14a; rq_mut ''
+    rq_hold2
+    rq_eq 'H1 owns slot-1' "$(rq_slot_owner)" "$(rq_pid H1)"
+    rq_eq 'H2 owns slot-2' "$(rq_slot2_owner)" "$(rq_pid H2)"
+    rq_enq W 5 '' HIMMEL_SUITE_SLOTS=2
+    sleep 2
+    rq_check 'W is still queued' rq_not rq_acquired W
+    rq_check 'W keeps its ticket' rq_ticket_exists W
+    rq_release H1
+    rq_until rq_acquired W
+    rq_eq 'W took the freed slot-1' "$(rq_slot_owner)" "$(rq_pid W)"
+    rq_eq 'H2 still owns slot-2' "$(rq_slot2_owner)" "$(rq_pid H2)"
+    rq_eq 'order' "$(rq_order)" 'H1 H2 W'
+    rq_check 'no ticket left' rq_no_tickets
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
+sq14b() {
+    rq_new SQ14b; rq_mut ''
+    rq_hold2
+    rq_enq L 5 '' HIMMEL_SUITE_SLOTS=2
+    rq_enq A 1 '' HIMMEL_SUITE_SLOTS=2
+    rq_release H2
+    rq_until rq_acquired A
+    sleep 2
+    rq_check 'L is still queued' rq_not rq_acquired L
+    rq_release A
+    rq_until rq_acquired L
+    rq_eq 'order' "$(rq_order)" 'H1 H2 A L'
+    rq_eq 'A grant' "$(rq_field A grant)" ranked
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
+sq14c() {
+    rq_new SQ14c; rq_mut ''
+    local lname a
+    rq_hold2
+    rq_enq L 9 '' HIMMEL_SUITE_SLOTS=2
+    lname=$(rq_ticket_of L)
+    for a in A1 A2 A3 A4 A5; do rq_enq "$a" 0 '' HIMMEL_SUITE_SLOTS=2; done
+    rq_release H1
+    rq_until rq_acquired A1
+    rq_eq 'streak after A1' "$(rq_streak)" "1 $lname"
+    rq_release H2
+    rq_until rq_acquired A2
+    rq_eq 'streak after A2' "$(rq_streak)" "2 $lname"
+    rq_release A1
+    rq_until rq_acquired A3
+    rq_eq 'streak after A3' "$(rq_streak)" "3 $lname"
+    rq_release A2
+    rq_until rq_acquired A4
+    rq_eq 'streak after A4' "$(rq_streak)" "4 $lname"
+    rq_release A3
+    rq_until rq_acquired L
+    rq_eq 'L grant' "$(rq_field L grant)" aged
+    rq_eq 'streak after L' "$(rq_streak)" '0 -'
+    rq_release A4
+    rq_until rq_acquired A5
+    rq_eq 'order' "$(rq_order)" 'H1 H2 A1 A2 A3 A4 L A5'
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
+sq14d() {
+    rq_new SQ14d; rq_mut ''
+    rq_hold2
+    rq_enq D 0 '' HIMMEL_SUITE_SLOTS=2
+    rq_kill D
+    rq_start W 9 HIMMEL_SUITE_SLOTS=2
+    rq_until rq_ticket_exists W
+    rq_release H1
+    rq_until rq_acquired W
+    rq_check "D's ticket is gone" rq_no_tickets
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
+sq14e() {
+    rq_new SQ14e; rq_mut ''
+    local ident
+    mkdir -p "$QD/.decide.lock"
+    rq_sleeper
+    ident=$(rq_ident "$RQ_SLEEPER")
+    kill -KILL "$RQ_SLEEPER" 2>/dev/null
+    wait "$RQ_SLEEPER" 2>/dev/null
+    printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/.decide.lock/owner"
+    rq_start W 5 HIMMEL_SUITE_SLOTS=2
+    rq_until rq_acquired W
+    rq_check 'the stale lock was reclaimed' rq_grep_err W 'reclaimed a stale decision lock'
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
+sq14g() {
+    rq_new SQ14g; rq_mut ''
+    local ident
+    mkdir -p "$QD/.decide.lock"
+    rq_sleeper
+    ident=$(rq_ident "$RQ_SLEEPER")
+    printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/.decide.lock/owner"
+    rq_check 'aged the lock three minutes' touch -d '3 minutes ago' "$QD/.decide.lock"
+    rq_start W 5 HIMMEL_SUITE_SLOTS=2
+    rq_until rq_ticket_exists W
+    sleep 7
+    rq_check 'W has not acquired past a live holder' rq_not rq_acquired W
+    rq_check 'the live holder lock is untouched' test -d "$QD/.decide.lock"
+    rq_check 'aged the lock eleven minutes' touch -d '11 minutes ago' "$QD/.decide.lock"
+    rq_until rq_acquired W
+    rq_check 'the hung live holder lock was reclaimed' rq_grep_err W 'reclaimed a stale decision lock'
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
+sq14f() {
+    rq_new SQ14f; rq_mut ''
+    local n
+    RQ_INSIDE="$RB/inside"; mkdir -p "$RQ_INSIDE"
+    rq_hold2
+    for n in D1:0 D2:9 D3:3 D4:0 D5:9 D6:5; do rq_enq "${n%%:*}" "${n##*:}" '' HIMMEL_SUITE_SLOTS=2; done
+    rq_drain 8
+    rq_until rq_have_n_acquired 8
+    rq_check 'never more than two inside' rq_not grep -Eq 'inside=([3-9]|[1-9][0-9])' "$LOG"
+    rq_check 'no ticket left' rq_no_tickets
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
 echo "== ranked acquire (suite_sem_acquire_ranked) =="
 rq_pass_row "SQ1 rank order: A before L, both ranked" sq1
 rq_pass_row "SQ2a queue_order: rank, streak, stale oldest, equal ranks, no side effect" sq2a
@@ -1643,6 +1780,13 @@ rq_pass_row "SQ7 the deadline gives 75, one busy report, one queue line" sq7
 rq_pass_row "SQ8 outputs and contracts: waited, deadline, slots, subshell" sq8
 rq_pass_row "SQ9 a plain acquire ignores the queue" sq9
 rq_pass_row "SQ10 six ranked drivers are mutually exclusive" sq10
+rq_pass_row "SQ14a two slots: two holders at once, a third queues and enters on a release" sq14a
+rq_pass_row "SQ14b two slots: rank 1 beats rank 5 when one slot frees" sq14b
+rq_pass_row "SQ14c two slots: aging still lets the oldest through after K passes" sq14c
+rq_pass_row "SQ14d two slots: a dead ticket is reaped, no decision lock left" sq14d
+rq_pass_row "SQ14e two slots: a stale decision lock is reclaimed" sq14e
+rq_pass_row "SQ14f two slots: eight ranked drivers never exceed two inside" sq14f
+rq_pass_row "SQ14g two slots: a live decision-lock holder is reclaimed only after ten minutes" sq14g
 rq_pass_row "SQ11 a child of the holder is re-entrant and makes no ticket" sq11
 rq_pass_row "SQ12a arrival numbers are distinct and increasing" sq12a
 rq_pass_row "SQ12b a delayed claimant across a prune never reuses a number" sq12b

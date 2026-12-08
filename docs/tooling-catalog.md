@@ -141,7 +141,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/`, version `2.0.24` | ALWAYS (floor) | all |
 | `hermes-artifact-design` | Hermes-bundled design skill claude-design: one-off HTML design artifacts (landing, deck, prototype) in CLI/API mode, by BadTechBandit. | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/claude-design` | ON-DEMAND | `design-reference` |
 | `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `npm i -g @higgsfield/cli@1.2.2`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by npm. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `design-imagegen` |
-| `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/`, version `0.4.42` | ON-DEMAND | none |
+| `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/`, version `0.4.43` | ON-DEMAND | none |
 | `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/`, version `0.1.14` | ON-DEMAND | `user` |
 | `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.260` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/`, version `0.1.5` | ON-DEMAND | none |
@@ -2099,6 +2099,12 @@ Rerun it on monitoring-key rotation — never reuse the master pair for polling.
 ## Colab MCP stdio bridge (`scripts/colab/colab-mcp-stdio.py`)
 
 Stdlib Python Streamable HTTP + SSE MCP bridge for `https://colaboratory.googleapis.com/mcp` with in-memory ADC access-token refresh, OAuth/proxy token redaction, orphan-runtime journal reconciliation (`~/.himmel/state/colab-active-runtimes.json`), HTTP 502/503/504 + `DEADLINE_EXCEEDED` kernel reattach, and, for work wrapped in `ColabRuntimeSession` (the plain `--stdio` loop only forwards requests), guaranteed `delete_runtime` teardown of the lane's own runtime (any other active runtime fails the teardown by id and is never deleted). Test: `scripts/colab/test-colab-mcp-stdio.py`. Reference: [internals/colab-gpu-lane.md](internals/colab-gpu-lane.md).
+
+---
+
+## Emergency brake (`scripts/mission-control/emergency-brake.py`, `scripts/lib/brake-gate.sh`)
+
+`scripts/mission-control/emergency-brake.py` is the one writer of the brake files under `$HOME/.himmel/state/cp/`: soft halt and lift, a freeze-only hard kill (build F: it records the census and writes the freeze, and never signals a process), resume, clear, designation, chief binding and the Telegram transaction log. `scripts/lib/brake-gate.sh` is the fail-closed reader for merge and launch chokepoints: `brake_gate_check merge|launch` returns 97 on any doubt. In build F no merge or launch path calls it, so live admission is unchanged until Slice B wires it in. Tests: `scripts/mission-control/test-emergency-brake.sh`, `scripts/lib/test-brake-gate.sh`. Verbs, states and the resume entry table: `scripts/mission-control/README.md`.
 
 ---
 

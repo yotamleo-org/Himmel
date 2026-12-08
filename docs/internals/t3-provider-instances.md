@@ -80,7 +80,7 @@ the Claude entries go ahead.
 - **`--only <id>`** (repeatable) adds or edits only the named ids and leaves every other entry and key
   byte-identical. The operator uses it to provision `antigravity_chief` before the merge without marking the
   bare `antigravity` instance.
-- **Effect of the LEG marker.** An instance with `HIMMEL_CONSOLE_LEG=1` is a chief-spawned worker to every
+- **Effect of the worker marker.** An instance with `HIMMEL_CONSOLE_LEG=1` is a chief-spawned worker to every
   himmel check: it needs its chief's GO to merge and writes no verdict or disposition. The adapter-chain hooks
   that key on the marker newly apply to it, including on the bare instance the operator uses interactively:
   `read-clamp.sh` on `read_file` and the raw VM ssh deny of `block-destructive-commands.sh`.
@@ -125,6 +125,36 @@ beside `.t3.instance_narrow`:
 - `codex` is a built-in with no entry. A driver-only `codex_relay` is written only with
   `T3_PI_BUILTIN_RELAY=1`; the default is off, with a warning, until a read-only
   check shows T3 lists such an entry.
+
+## Maintainer instance (operator only)
+
+`claudeAgent_maintainer-hooks` is the T3 instance a hook-editing worker runs on. Its settings file carries
+the hook-edit marker and the hook-integrity bypass, so only the operator creates it.
+
+```bash
+bash scripts/t3/provider-instances.sh --maintainer-hooks --apply --settings-file ~/.t3/userdata/settings.json
+```
+
+- **How agents are refused.** `--maintainer-hooks` exits 2 when `CLAUDECODE` is set. It resolves the profile
+  through `profile-settings.sh maintainer-hooks --allow-maintainer` (and `--mcp-config --allow-maintainer`),
+  which exits 4 with `--allow-maintainer refused inside a Claude session` under `CLAUDECODE`, and exits 4 for
+  this profile without the flag. The flag is the last argument.
+- **What it writes.** `{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":true,"config":{"launchArgs":"--settings <file> --mcp-config <file> --strict-mcp-config","usageLimits":false}}`.
+  The grant rides the settings file's `env`, so the entry has no `environment` grant, only the two helper
+  backstops every Claude instance gets.
+- **Plain runs never touch it.** A run without `--maintainer-hooks` creates no maintainer entry and leaves an
+  existing one (any id starting `claudeAgent_maintainer-`, or any instance whose `--settings` file is
+  `maintainer-*.json`) byte-identical. Its absence is not reported as a missing profile.
+- **No relay copies.** The relay plan skips such an instance with `skip relay copy of denied role`, by id or by
+  settings file name, so listing it in `.t3.relay_instances` makes no `_relay` copy. It is never printed in the
+  `.t3.instance_narrow` list.
+- **The `enabled:false` toggle.** Between hook workers the operator sets the entry to `enabled:false`. A
+  later `--maintainer-hooks --apply` refreshes `launchArgs` and keeps `enabled:false`; set it back to `true`
+  only to start a hook worker.
+- **Always last.** The run deletes and re-adds the entry, so it is the last key of `providerInstances`. A
+  driver-only `claudeAgent` target can then never resolve to it as the first fit.
+- **New worktree only.** Start every thread on this instance on New worktree, never the primary checkout:
+  the hook-integrity bypass is honoured only in a linked worktree.
 
 ## Limits readout: exemption
 

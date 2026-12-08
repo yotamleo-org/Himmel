@@ -78,6 +78,11 @@ function filterLines(lines) {
   return lines.filter((l, i) => rows[i] === null || keep.has(rows[i]));
 }
 
+function isSignedAmend(o) {
+  const key = readKey();
+  return key !== null && Boolean(o) && verified(o, key);
+}
+
 function sign(rec) {
   const key = readKey();
   if (!key) return rec;
@@ -108,4 +113,4 @@ function verifyLineage(row) {
     Buffer.from(row.lineage_mac, "hex"), Buffer.from(lineageMac(row, key), "hex"));
 }
 
-module.exports = { filterLines, filterRows, sign, signLineage, verifyLineage };
+module.exports = { filterLines, filterRows, isSignedAmend, sign, signLineage, verifyLineage };
