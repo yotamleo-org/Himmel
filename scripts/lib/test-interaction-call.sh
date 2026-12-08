@@ -41,12 +41,14 @@ gf() { awk -F'\t' -v n="$1" -v f="$2" 'NR == n { print $f }' "$GL"; }
 gl() { awk -F'\t' -v f="$1" 'END { print $f }' "$GL"; }
 glf() { awk -F'\t' 'END { print NF }' "$GL"; }
 pgone() {
-  local kind pid pg ok=0
+  local pg ok=0
+  case "$1" in "$TOP"/*) ;; *) return 0 ;; esac
   [ -f "$1" ] || return 0
-  while read -r kind pid pg; do
-    [ "$kind" = group ] || continue
+  while read -r pg; do
     kill -0 -- "-$pg" 2> /dev/null && ok=1
-  done < "$1"
+  done <<EOF
+$(awk '$1 == "group" { print $3 }' "$1")
+EOF
   [ "$ok" -eq 0 ]
 }
 cnt_glob() { local n=0 f; for f in "$@"; do [ -e "$f" ] && n=$((n + 1)); done; echo "$n"; }

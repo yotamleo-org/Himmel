@@ -271,11 +271,12 @@ printf "phase=%s\nrc=%s\naudit=%s\nreason=%s\nnext=%s\nend=1\n" "$INTERACTION_GA
 
 _ic_step_capread() {
     local sz ln
+    case "$1" in "$_IC_DIRPATH"/*) ;; *) return 1 ;; esac
     sz=$(wc -c < "$1") || return 1
-    sz=${sz//[!0-9]/}
     ln=$(wc -l < "$1") || return 1
-    ln=${ln//[!0-9]/}
+    sz=${sz//[!0-9]/} ln=${ln//[!0-9]/}
     if [ "${sz:-0}" -gt 1048576 ] || [ "${ln:-0}" -gt 256 ]; then printf 'size' > "$3"; return 0; fi
+    case "$1" in "$_IC_DIRPATH"/*) ;; *) return 1 ;; esac
     cat "$1" > "$2" || return 1
     printf 'ok' > "$3"
 }
@@ -638,9 +639,15 @@ _ic_evidence_field() {
 }
 
 _ic_capture_load() {
-    local f="$1" l n=0 rc
+    local f="$1"
     _CAPL=()
     _IC_NCAP=0 _IC_UNTERM=0
+    case "$f" in "$_IC_DIRPATH"/*) ;; *) return 1 ;; esac
+    _ic_capture_lines < "$f"
+}
+
+_ic_capture_lines() {
+    local l n=0 rc
     while :; do
         IFS= read -r l
         rc=$?
@@ -650,7 +657,7 @@ _ic_capture_load() {
         fi
         _CAPL[n]=$l
         n=$((n + 1))
-    done < "$f"
+    done
     _IC_NCAP=$n
 }
 
