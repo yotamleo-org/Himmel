@@ -1,24 +1,7 @@
 #!/usr/bin/env bash
-# test-dry-run-restore.sh — hermetic coverage for scripts/vm/dry-run-restore.sh
-# Never touches a real VM: the same stateful fake
-# VBoxManage pattern as test-after-report.sh, plus a real (throwaway) TCP
-# listener standing in for the guest's sshd banner.
-#
-# The RED control (T1) is the point of this file: a prior live run of this
-# script printed its ERROR line and STILL exited 0 — the exact vacuous-rc
-# trap that has bitten this station before (an apt install failing under a
-# dpkg lock also reported 0, masked by a pipeline). T1 asserts the NON-ZERO
-# exit status directly (a plain `$(...)` capture, no pipe into the assertion
-# itself — the failure mode this guards against is specifically a lost exit
-# code, so the check must read it the one way that cannot itself lose it),
-# not merely the presence of the ERROR/DRY-RUN FAILED text.
-#
-# Platform guard (linux-only): a bash test harness driving a FAKE
-# VBoxManage plus a real loopback TCP listener, never a real VM.
-# Bash-only because the script it covers,
-# dry-run-restore.sh, is itself linux-only.
-#
-# Usage: bash scripts/vm/test-dry-run-restore.sh
+# test-dry-run-restore.sh — hermetic coverage for dry-run-restore.sh with a stateful fake VBoxManage and a loopback TCP listener.
+# T1 is the RED control: it asserts the NON-ZERO exit status directly, since an ERROR line once still exited 0.
+# Platform guard (linux-only): a bash test harness, never a real VM. Usage: bash scripts/vm/test-dry-run-restore.sh
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

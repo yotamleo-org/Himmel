@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
-# port-alloc.sh — loopback port allocator for the after-report VM
-# clones (himmel-ar-1 .. himmel-ar-$HIMMEL_VM_AR_MAX).
-#
-# Platform guard (linux-only): shells out to `VBoxManage list`/`showvminfo`
-# on the Linux station.
-#
-# Sourced by scripts/vm/after-report.sh and unit-tested directly by
-# scripts/vm/test-after-report.sh (source it, stub VBoxManage on PATH, call
-# the functions). Pure stdlib bash + VBoxManage (read-only ops only: `list
-# vms` and `showvminfo --machinereadable` — never a lifecycle op) so it has
-# no python dependency.
-#
-# WHY skip-the-claimed-set instead of counting up from a hardcoded base
-# a fixed base collides with whatever else is already
-# registered on this station — today the `himmel-parity-audit` clone holds
-# 2224, right above `ubuntu_new` (2222) and `win11_base_himmel` (2223), and
-# nothing stops a FUTURE audit clone from landing on tomorrow's hardcoded
-# base too. Skipping every port any REGISTERED VM already forwards is the
-# only allocation rule that stays correct as the audit/ops fleet grows
-# without this file's edit.
+# port-alloc.sh — loopback port allocator for the after-report VM clones; sourced by after-report.sh, read-only VBoxManage.
+# Platform guard (linux-only): shells out to `VBoxManage list`/`showvminfo` on the Linux station.
 set -uo pipefail
 
 : "${HIMMEL_VM_AR_BASE_PORT:=2231}"

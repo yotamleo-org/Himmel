@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
-# egress-refresh.sh — installed in the CI runner guest as
-# /usr/local/sbin/himmel-ci-egress-refresh and run as root by the host loop
-# after every boot, BEFORE a runner is minted. It fills the
-# himmel_egress allow-list sets (allowed4 / allowed6) that
-# guest-provision.sh's nftables.conf leaves empty, so a freshly restored guest
-# reaches nothing but the NAT DNS until this has run:
-#   1. api.github.com, resolved, so /meta can be fetched;
-#   2. GitHub's published ranges (api.github.com/meta: web, api, git, packages,
-#      actions), which cover github.com, codeload, objects, ghcr and the
-#      Actions runner service. The artifact/cache blob storage hosts are not in
-#      /meta; whether jobs need them is settled by the live proof;
-#   3. the package mirrors the shell-unit shards use, resolved.
-# Any failure, or an empty /meta, exits non-zero: the host loop then refuses to
-# serve a job. Nothing here widens the private-range rejects in nftables.conf.
-#
+# egress-refresh.sh — guest root script run by the host loop after every boot; fills the himmel_egress allow-list sets.
+# Any failure, or an empty /meta, exits non-zero so the host loop refuses to serve a job.
 set -euo pipefail
 
 BOOTSTRAP_HOST=api.github.com

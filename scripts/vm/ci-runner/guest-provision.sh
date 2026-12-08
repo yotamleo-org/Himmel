@@ -1,37 +1,6 @@
 #!/usr/bin/env bash
-# guest-provision.sh — runs ONCE, as root, INSIDE the himmel-ci-1 test VM
-# while scripts/vm/ci-runner.sh build bakes the ci-runner-v3
-# snapshot. Never run it on a station host: it refuses anything
-# systemd-detect-virt does not call a VM.
-#
-#   sudo bash guest-provision.sh <owner/repo>
-#
-# It installs, and leaves UNREGISTERED (registration happens per job, from the
-# host, with a single-use JIT config that never touches this disk):
-#   - a non-root `runner` user, outside every sudo/admin group;
-#   - the Actions runner, pinned by version AND sha256 (below);
-#   - the job-started fork guard (job-started-hook.sh, next to this file),
-#     wired through the run-job wrapper's environment;
-#   - /usr/local/sbin/himmel-ci-run-job, the one entry the host loop calls:
-#     it reads the JIT config from stdin and runs ONE job as `runner`;
-#   - an nftables egress allow-list: output policy drop; the guest
-#     reaches the VirtualBox NAT DNS and whatever egress-refresh.sh (installed
-#     as himmel-ci-egress-refresh, run by the host loop after every boot) puts
-#     in the allowed4/allowed6 sets: GitHub's published ranges and the package
-#     mirrors the shell-unit shards use. The private, link-local and CGNAT
-#     ranges stay explicitly rejected, so no station LAN. The host loop
-#     additionally sets `--nat-localhostreachable1 off` after every restore, so
-#     10.0.2.2 is not  # leak-allow: private-lan-ip VBox NAT address
-#     the station's loopback either.
-#   - no VirtualBox Guest Additions userspace: the base image carries
-#     virtualbox-guest-utils (clipboard and drag-and-drop services), which a
-#     job must not have a channel through; nothing the shell-unit shards run
-#     needs it. The host also sets both off as machine config.
-#   - the packages the ubuntu shell-unit shard otherwise installs with sudo
-#     (at/atd, bubblewrap, socat, ffmpeg 6.1, pre-commit 4.7.0), the node/npm and
-#     python the shard's tool steps call, and the userns sysctl the hosted
-#     shard flips with sudo, since `runner` has no sudo. ci.yml gates its own
-#     apt/sudo/pip steps on runner.environment == 'github-hosted'.
+# guest-provision.sh — runs ONCE as root inside the himmel-ci-1 VM while ci-runner.sh build bakes the snapshot.
+# Usage: sudo bash guest-provision.sh <owner/repo>; refuses anything systemd-detect-virt does not call a VM.
 set -eu
 
 virt=$(systemd-detect-virt --vm 2>/dev/null || true)

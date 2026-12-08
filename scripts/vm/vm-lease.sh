@@ -1,19 +1,7 @@
 #!/usr/bin/env bash
-# Platform guard (linux-only): it reads /proc, the station's VirtualBox and
-# systemd user units; with no VBoxManage or no /proc it exits 5 (skipped).
-#
-# Usage:
-#   vm-lease.sh take <vm> [--operator] [--ttl MIN]   exit 0 | 1 write failed | 2 usage | 5 skipped
-#   vm-lease.sh drop <vm>                            exit 0 | 1 write failed
-#   vm-lease.sh scope <vm>                           prints save|show|out
-#   vm-lease.sh port <vm>                            prints the VM's SSH forward port, or nothing
-#   vm-lease.sh status                               exit 0 | 4 unreadable | 5 skipped
-#   vm-lease.sh tick                                 exit 0 | 4 unreadable | 5 skipped
-#
-# Status lines:
-#   <vm> owned <ci|vmlock|lease|booting> <who> <age>m
-#   <vm> unknown <why>
-#   <vm> orphan <nolease|dead|expired|ssh-only> <age>m
+# Platform guard (linux-only): it reads /proc, the station's VirtualBox and systemd user units; no VBoxManage or /proc exits 5 (skipped).
+# Usage: vm-lease.sh take <vm> [--operator] [--ttl MIN] | drop <vm> | scope <vm> | port <vm> | status | tick
+# Exit: 0 ok; 1 write failed; 2 usage; 4 unreadable (status, tick); 5 skipped.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

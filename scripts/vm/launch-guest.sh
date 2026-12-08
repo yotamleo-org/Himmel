@@ -1,57 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: launcher into a test VM; the operator or chief arming it is the billed act
-# scripts/vm/launch-guest.sh - start ONE claude session on a himmel test VM.
-#
-# The sanctioned guest launch for the worker-vm profile: the profile's
-# only extra allow rule names this script, so a worker never types ssh or a claude
-# launch itself. The guest session runs on the guest's own claude login with an
-# explicit --permission-mode acceptEdits and a fixed --allowedTools list, never a
-# skip-permissions flag (docs/internals/enforcement.md, Claude invocation billing).
-#
+# launch-guest.sh - start ONE claude session on a himmel test VM, the sanctioned guest launch for the worker-vm profile.
 # Usage: launch-guest.sh [--dry-run] [--lane native|claudex] [--classifier-model <m>] [--debug-file <guest path>] <vm> <prompt-file>
-#   <vm>          a key of scripts/lib/vms.json that is an ubuntu guest with an
-#                 ssh_port and a user, and not kind=station. Anything else exits 2
-#                 before any connection.
-#   <prompt-file> a host file sent to the guest claude on stdin; it must resolve
-#                 under the cwd's git worktree or the session scratchpad and not
-#                 have a secret-shaped name (.env*, *.pem, *.key, id_*, credentials*).
-#   --dry-run     print the ssh command instead of running it (no preflight).
-#   --lane        native (default): the guest's own claude, acceptEdits. claudex: only
-#                 himmel-claudex; runs scripts/claude-codex with an explicit
-#                 --permission-mode auto (never a skip-permissions flag) after the
-#                 guest `claude-codex --preflight-only` and the Codex bank preflight.
-#                 Requires --classifier-model (a model word, or gateway) and --debug-file
-#                 (an absolute or ~/ guest path); both are spliced into the guest
-#                 shell, so each is validated to a closed shape. The Claude bank is
-#                 also preflighted when the classifier model is not gateway.
-#   Every lane pins ssh to the per-VM known_hosts ~/.himmel/vm/known_hosts/<vm>.
-# stdout: the guest session's --output-format json result. rc: the guest's, or 2
-#   on a refused argument.
-# Env: LAUNCH_GUEST_VMS_JSON (registry path; default scripts/lib/vms.json),
-#      LAUNCH_GUEST_PREFLIGHT (bank preflight script; default scripts/lib/usage-preflight.sh),
-#      LAUNCH_GUEST_TIMEOUT (seconds above 0, default 1800),
-#      LAUNCH_GUEST_TICKET (cost ledger ticket; default the HIMMEL-n of the branch, else unknown),
-#      LAUNCH_GUEST_ACCOUNT (cost ledger account label, never a token; default the VM name),
-#      LAUNCH_GUEST_COST_LEDGER (ledger path; default <handover root>/.ledger/vm-cost.jsonl),
-#      HIMMEL_GUEST_REPO (the himmel checkout on the guest, an absolute or ~/ guest path; default
-#        ~/himmel, where vmsdk clone and the ubuntu_new snapshot keep it; a host shell expands a bare ~ in an assignment, so pass an absolute path),
-#      LAUNCH_GUEST_WARN_PCT (guest account share of its limit, a number, default 80, from which a
-#        launch prints one WARN line; an account at 100 or more is refused),
-#      LAUNCH_GUEST_USAGE (guest usage command run as `<cmd> <vm> usage`; default scripts/lib/vmsdk.py).
-# Guest account: a native launch also asks the guest for its OWN account's usage percentage (the
-#   station bank above cannot see it). 100 or more: exit 2 naming the account label, nothing sent,
-#   no row. From the warn share: one WARN line with the percent on stderr. The guest login exposing
-#   no figure ("unknown"): one WARN line naming the account, and the launch goes on, as the station
-#   preflight does for a stale or unknown bank.
-# Cost: every launched run (not a dry-run, not a refusal) appends one row to the ledger
-#   with the guest result's total_cost_usd, or a null usd when it cannot be read, and the model
-#   that cost the most plus the input, output and cache token counts (each null when absent);
-#   scripts/vm/vm-cost.sh sums the ledger per ticket and per account.
-# Quota stop: a guest result with is_error true whose text names a usage limit, quota, rate limit,
-#   "Not logged in", an expired OAuth session or /login is a stop, not a failure to retry: the row is
-#   still written, stderr names the account label with "quota, not retried", and the exit is the
-#   guest's (1 when the guest exited 0). The script makes one guest attempt per run, never a second.
-# Platform: POSIX bash 3.2+, node, ssh with key auth to the guest.
 # launch-profile-ok-file: the claude runs on the guest's own login and config, where no host profile applies
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"

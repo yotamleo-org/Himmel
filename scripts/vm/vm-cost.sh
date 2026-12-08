@@ -1,23 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: reads a local ledger file, starts no claude session
-# scripts/vm/vm-cost.sh - what the VM test runs have cost, per ticket and per account.
-#
-# Usage: vm-cost.sh [--path|--today]
-#   (none)  print one tab-separated line per ticket and per account from the ledger:
-#           kind (ticket|account), key, runs, seconds, usd, usd_unknown
-#           usd sums the rows that carry a number; usd_unknown counts the rows whose
-#           cost could not be read (null usd), so a total is never silently low.
-#   --path  print the ledger path and exit (launch-guest.sh writes there).
-#   --today print ONE space-free line of today's (UTC) spend per account, for the chief tick and
-#           the Telegram station-status: <account>:<usd>usd[?]/<n>runs joined by commas, the ?
-#           marking a total that leaves out a null-cost row. An account label is printed with every
-#           character outside A-Za-z0-9._- as _, so it cannot split or spoof a tick field.
-#           No output when no row is from today.
-# Ledger: <handover root>/.ledger/vm-cost.jsonl (override: LAUNCH_GUEST_COST_LEDGER),
-#   one row per launched VM test run, written by launch-guest.sh:
-#   {ticket, vm, account, seconds, usd, usd_source, ts}. The account is a label, never a token.
-# Unparseable ledger lines are skipped. Exit: 0 report, 1 no ledger or no jq, 2 usage.
-# Platform: POSIX bash 3.2+ and jq.
+# vm-cost.sh - what the VM test runs have cost, per ticket and per account, read from the launch-guest.sh ledger.
+# Usage: vm-cost.sh [--path|--today]. Exit: 0 report, 1 no ledger or no jq, 2 usage. Platform: POSIX bash 3.2+ and jq.
 set -u -o pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 

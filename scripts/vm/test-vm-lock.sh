@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
-# test-vm-lock.sh — hermetic coverage for scripts/vm/vm-lock.sh.
-# Pure filesystem locking, no VBoxManage, no
-# VM, no network — every case runs against a throwaway HIMMEL_VM_LOCK_DIR.
-#
-# Covers the properties the operator named as non-negotiable: pid-named
-# tickets, the three time fields (started/seen/stale_after), an absolute
-# staleness ceiling, short-circuit ordering (disabled + re-entrancy before
-# the queue-turn check), a no-wait caller yielding to a live queue, TTL-based
-# reclaim of an abandoned lock, and the GAVE UP / VM-LOCK-WAIT EXPIRED wording
-# + distinct exit code on a timed-out wait.
-#
-# Platform guard (linux-only): a bash test harness — no fake VBoxManage
-# needed here since vm-lock.sh itself is pure filesystem locking.
-# Bash-only because vm-lock.sh's own constraint is the station, not this file.
-#
-# Usage: bash scripts/vm/test-vm-lock.sh
+# test-vm-lock.sh — hermetic coverage for vm-lock.sh: pure filesystem locking against a throwaway HIMMEL_VM_LOCK_DIR.
+# Platform guard (linux-only): a bash test harness, no fake VBoxManage needed. Usage: bash scripts/vm/test-vm-lock.sh
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
