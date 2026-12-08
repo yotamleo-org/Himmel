@@ -705,8 +705,8 @@ go_delta_anchor_ok() (
     case "$q" in go-pr-*|lane-pr*|dsk[0-9]*) printf 'no qualifying anchor record: reserved qid %s\n' "$q"; return 1 ;; esac
     pol=$(go_trust_policy "$checkout") || { printf '%s\n' "$pol"; return 1; }
     trap 'rm -rf "$pol" "$sdir"' EXIT
+    mkdir -m 700 "$pol.d" || { printf 'cannot create a private snapshot directory\n'; return 1; }
     sdir="$pol.d"
-    mkdir -m 700 "$sdir" || { printf 'cannot create a private snapshot directory\n'; return 1; }
     if ! git_clean -C "$checkout" cat-file -e "$j^{commit}" 2>/dev/null || ! git_clean -C "$checkout" cat-file -e "$head^{commit}" 2>/dev/null \
         || ! git_clean -C "$checkout" merge-base --is-ancestor "$j" "$head" 2>/dev/null; then
         printf 'the anchor %s is not an ancestor of %s\n' "${j:0:8}" "${head:0:8}"
@@ -738,7 +738,7 @@ go_delta_anchor_ok() (
             continue
         fi
         nsnap=$((nsnap + 1))
-        printf '%s' "$rsnap" > "$sdir/$nsnap.md" || continue
+        printf '%s' "$rsnap" > "$sdir/$nsnap.md" || { printf 'cannot copy a verified anchor snapshot\n'; return 1; }
         vfiles+=(--verdict-file "$sdir/$nsnap.md")
         ok=1
     done
