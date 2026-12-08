@@ -1,27 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-status-upgrade.sh: hermetic tests for: himmelctl `status` must reconcile new
-# manifest items into an EXISTING state.json, and stop false-redding
-# opt-in tools. Mirrors sibling test-wizard-status-*.sh conventions: a fake
-# HOME + HIMMELCTL_CACHE_DIR + HIMMELCTL_REPO_ROOT fixture, node launched by
-# absolute path, winpath for node.exe's MSYS-path blindness.
-#
-# Covers:
-#   a. UPGRADE: a target's state.json was derived against an OLDER manifest
-#      missing an item ('pre-commit-hooks') that a later himmel-update's
-#      manifest.json gained. Re-running `status` against the CURRENT
-#      (full) manifest (simulating that update) must surface the
-#      previously-invisible item in the report instead of silently omitting
-#      it, with its genuinely-derived desired/severity (not a stale
-#      n/a-forever), computed in memory only (`status` never
-#      writes state.json, so the migration is NOT persisted; every
-#      already-tracked item's on-disk state stays byte-for-byte untouched).
-#   b. OPT-IN: graphify-mcp carries profiles:["luna","all"] like any other
-#      luna-profile item, so a luna/all target reads it desired:true even
-#      though registering it is a genuinely opt-in, manual step (adopt.sh's
-#      --with-graphify). Absent -> severity n/a (informational), not red.
-#      Present (registered in ~/.claude.json) -> severity green, same as
-#      any other item: the fix only silences the "never opted in" alarm,
-#      it does not stop tracking the item.
+# test-wizard-status-upgrade.sh: `himmelctl status` reconciles new manifest items into an existing state.json and stops false-redding opt-in tools.
 
 set -euo pipefail
 

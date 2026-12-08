@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# test-standalone-bundle.sh: hermetic coverage for S13's bundle
-# writer, launcher fallback and standalone.js (plan
-# install-provenance-plan.md S13, design
-# standalone-undo.md §3, §6, §7). Drives the REAL bin.js through
-# `install --from-profile` (only scripts/adopt.sh + scripts/setup.sh are
-# stubbed) against a fixture tree built from `git archive HEAD`, so
-# writeStandaloneBundle() copies real files from a real closure. Covers the
-# plan's RED list (bundle written, launcher falls back once the clone is
-# gone, `status` also falls back and reports "not present") plus four
-# additional assertions: 0700 dir / 0600 file perms, symlinked bundle dir
-# refused and left alone, a higher-version bundle.json not overwritten, and
-# exactly one `tree` ledger row per writing session.
+# test-standalone-bundle.sh: hermetic coverage for the standalone bundle writer, launcher fallback and standalone.js.
 set -uo pipefail
 
 fail() { echo "FAIL: $1" >&2; exit 1; }

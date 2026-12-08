@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
-# test-standalone-bundle-closure.sh: drift guard for
-# scripts/himmelctl/lib/standalone-bundle.js's BUNDLE_FILES_POSIX
-# S13 item 8). Re-runs the design §3.2 closure walk transitively from
-# scripts/uninstall.sh (its own grep commands, plus the `for helper in …`
-# loop expanded by hand) and fails if a reached file is missing from
-# BUNDLE_FILES_POSIX, a listed file does not exist, or the loop parse finds
-# zero helper names. Node-entry additions (standalone.js, lib/*.js, VERSION)
-# and the deliberate exclusions (scripts/telegram/*, the runtime
-# $REPO_ROOT/bundle.json marker check) are not part of uninstall.sh's own
-# shell closure, so they are allow-listed rather than walked.
+# test-standalone-bundle-closure.sh: drift guard for BUNDLE_FILES_POSIX in lib/standalone-bundle.js; re-runs the transitive closure walk.
 
 set -euo pipefail
 

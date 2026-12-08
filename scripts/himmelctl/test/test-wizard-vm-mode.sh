@@ -1,20 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-vm-mode.sh: hermetic tests for (vm.mode in himmelctl):
-#
-#   a. luna-config.js: `vm` is an OPTIONAL managed section; validateVm()
-#      verdicts equal the resolver's (scripts/lib/vm-mode.sh mode: rc 0 vs 2)
-#      for a table of fixture vm objects; an absent `vm` is never injected.
-#   b. the install wizard's vm question (askVm) re-asks on invalid input with
-#      that same validator, one row per mode.
-#   c. the cadence menu (askCadences): a `vm_proof` row (vault-stall) is only
-#      pre-selected when the vm.mode route is a VM: one row per mode
-#      (local, remote, none, error).
-#   d. non-interactive: --from-profile never auto-arms a vm_proof row under
-#      none/error, still arms it under local/remote; a vm answer is persisted
-#      only when it changes the config.
-#
-# Tests never read or write the real ~/.himmel/config.json: every run uses a
-# temp HOME + HIMMEL_LUNA_CONFIG_PATH + HIMMEL_VM_MODE_CONFIG.
+# test-wizard-vm-mode.sh: hermetic tests for vm.mode in himmelctl: the optional `vm` section of luna-config.js.
 
 set -uo pipefail
 

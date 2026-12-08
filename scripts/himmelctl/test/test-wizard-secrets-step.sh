@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-secrets-step.sh: the install wizard collects secrets with a
-# masked prompt, keep/set/skip per key, and records STATUS ONLY in the answers.
-#
-# Each case runs the real `himmelctl install` on a PTY (pty-drive.py), so the
-# kernel echoes typed bytes exactly like a terminal, and declines the final
-# `Proceed?` so nothing is installed: the answers cache is written before it.
-#   J4  canary typed at the masked prompt: not in the transcript, store holds it
-#       at 0600, answers say set, a re-run keeps the store byte-identical.
-#   J6  an existing .env is reused (config keys excluded, set secret kept untouched);
-#       a work-tree .env that git does not ignore is refused, nothing written.
-#   CLAUDECODE=1 refuses the step.
-#   loadProfile refuses a value (anything but a status) under `secrets`.
-# Every fake value is generated at runtime.
+# test-wizard-secrets-step.sh: the install wizard collects secrets with a masked prompt, keep/set/skip per key, and records status only in the answers.
 set -uo pipefail
 
 export HIMMEL_SECRETS_KEYRING=off

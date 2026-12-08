@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# scripts/himmelctl/bootstrap.sh: node-less bootstrap shim for himmelctl
-# For a genuinely node-less clean machine: detect node
-# absent, install node (+ bun on darwin: apt has no bun package, so linux
-# gets node+npm and bun stays an optional post-bootstrap step) via the
-# platform package manager (darwin: brew, linux: apt), then hand off to
-# `node scripts/himmelctl/bin.js install`. Nothing else. himmelctl's own
-# preflight covers every other hard-gate tool. Windows is unsupported.
-#
-# Usage:
-#   bash scripts/himmelctl/bootstrap.sh [--dry-run] [--default-scope project|user]
-#
-# HIMMELCTL_REPO_ROOT overrides where bin.js is looked up (same seam bin.js
-# itself honors) so a hermetic test can point the hand-off at a stub.
+# bootstrap.sh: node-less bootstrap shim; installs node via brew (darwin) or apt (linux), then runs `node scripts/himmelctl/bin.js install`.
 
 set -euo pipefail
 

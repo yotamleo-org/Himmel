@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-handover-register.sh: the install wizard registers /
-# initializes the handover state through scripts/handover/register-state.sh
-# (the single writer of registry.json) when handover.mode=external AND the
-# recorded answer handover.register=yes. Ask-first: no recorded answer, or
-# 'no', never creates a registry entry.
-#
-# Covers:
-#   A. external + register=yes, empty registry -> entry written for the repo
-#      path, <state>/<user>/ bootstrapped (counter.md), one summary line.
-#   B. external + no register answer -> no registry file, no state dir.
-#   C. external + register=no -> same as B.
-#   D. register=yes with an existing entry -> idempotent, no duplicate.
-#   E. --dry-run previews the registration and writes nothing.
-#   F. profile validation rejects handover.register outside yes|no.
-# (The interactive register question is not exercised here.)
+# test-wizard-handover-register.sh: the install wizard registers the handover state through scripts/handover/register-state.sh when handover.mode=external.
 set -euo pipefail
 
 fail() { echo "FAIL: $1" >&2; exit 1; }

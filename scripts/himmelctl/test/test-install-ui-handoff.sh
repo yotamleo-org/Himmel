@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
-# test-install-ui-handoff.sh: `himmelctl install` hands off to the UI's Setup page.
-#
-# After a real install the one setup path is the UI: install reuses a running UI or starts a
+# test-install-ui-handoff.sh: `himmelctl install` hands off to the UI's Setup page, reusing a running UI or starting a token-bound one.
 # token-bound one, and prints http://127.0.0.1:<port>/#t=<token>&page=setup. A machine with no
-# reachable browser (no DISPLAY / WAYLAND_DISPLAY, or an SSH session) types secrets in the terminal.
-#
-# Hermetic: sandbox HOME, a fixture repo root with no-op adopt/setup stubs, a fake `bun` that runs a
-# loopback server printing the same `<url>` line the real config-ui server prints, and a fake
-# `systemctl` for the always-on unit. HIMMELCTL_UI_HANDOFF=1 forces the handoff on, because the
-# suite's stdout is not a TTY.
-#   A. no UI running      -> one server started, the Setup link printed
-#   B. second install     -> the same link, no second server
-#   C. always-on unit up  -> its link on port 47391, no server started
-#   C2. always-on unit up, no browser -> no link, the terminal secret prompt instead
-#   D. no browser         -> no server, no link; a secret typed in the terminal is stored
-#   E. --dry-run          -> nothing started, no link
-#   G. a handoff that throws -> a warning, the install rc stays 0
-#   F. page and server copy never name #page=configure, port 37931, a link without #t=, or
-#      send a secret to `himmelctl install`
 set -uo pipefail
 
 fail() { echo "FAIL: $1" >&2; exit 1; }

@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-qmd-himmel-collection.sh: hermetic tests for the
-# `qmd-himmel-collection` install item: a core-profile install
-# with qmd on the machine registers the himmel qmd collection, as adopt.sh's
-# wire_qmd_core already does. Drives the REAL manifest + REAL qmd-bin.sh
-# against a STUB `qmd` on PATH (a state file standing in for the index) under
-# a fake HOME, so nothing is ever registered on the station.
-#
-# Covers:
-#   a. RED row: core profile + stub qmd -> `ensure --items qmd-himmel-collection`
-#      exits 0 and himmel is in the registered collections.
-#   b. negative control: the same fixture WITHOUT qmd -> exit 0, nothing
-#      registered, status reads n/a with a hint (never red).
-#   c. luna/all: qmd-index still requires himmel+luna+skills, and the new item
-#      never registers himmel a second time once it is registered.
-#   d. manifest-lint passes.
+# test-wizard-qmd-himmel-collection.sh: hermetic tests for the `qmd-himmel-collection` install item.
 
 set -uo pipefail
 

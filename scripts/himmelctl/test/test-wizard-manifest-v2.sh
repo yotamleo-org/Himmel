@@ -1,50 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-manifest-v2.sh: hermetic tests for scripts/install/manifest-lint.mjs's
-# schema-v2 extension: optional install/unwire/removable item
-# keys, INSTALL_TYPES closed vocab + shape checks, the removable<=>unwire
-# biconditional, scopes/profiles value-enums, and a deps[] DAG check (dep-cycle
-# detector). Mirrors sibling test-wizard-*.sh conventions but needs no node
-# process of its own beyond the lint script (ESM, run directly by node), no
-# HOME/HIMMELCTL_CACHE_DIR fixture needed, since manifest-lint.mjs is a pure
-# fs-read validator with no cache/state surface.
-#
-# Covers:
-#   a. install.type:"bogus" -> exit 1, per-item message naming the bad type.
-#   b. removable:"per-item" with no 'unwire' -> exit 1 (biconditional violated).
-#   c. scopes:["projects"] (typo, not in the enum) -> exit 1.
-#   d. an unknown extra item key -> exit 1 (schema stays closed).
-#   e. a deps[] cycle (X deps Y, Y deps X) -> exit 1, message names the cycle.
-#   f. the real (post-v2) manifest.json lints clean -> exit 0.
-#   g. a non-array 'scopes' (a bare string, not [...]) -> exit 1 with a
-#      "'scopes' must be an array" message, not a silently-skipped enum check.
-#   h. a non-string deps[] entry (a number) -> exit 1 with a clear per-item
-#      message (not a crash/stack trace). The DFS cycle detector must
-#      reject it before building the graph, not choke on it.
-#   i. install.type:"config" with BOTH 'key' and 'keys' -> exit 1
-#      (the same key XOR keys shape probe type settings-key already
-#      enforces); install.type:"config" with a valid 'keys' array (no
-#      'key') -> accepted (case f's real-manifest check already covers
-#      jira-env-keys using this exact shape, but this fixture pins the
-#      shape check itself, independent of the real manifest's content).
-#   j. install.type:"config" cross-checked against the SAME item's
-#      probe: a probe with 4 keys + a singular install.key -> exit 1.
-#   k. a probe with 4 keys + install.keys missing one of them ->
-#      exit 1 (install must cover the probe's COMPLETE key set).
-#   l. install.keys == the probe's key set exactly -> accepted
-#      (the real jira-env-keys shape).
-#   m. install:{type:"wire",target:"statusline"} + unwire:
-#      {type:"wire",target:"pretooluse-hooks"} (mismatched targets) -> exit
-#      1, naming both targets. The two independent shape checks alone
-#      would each pass this incoherent pairing.
-#   n. install/unwire both target:"statusline" (matching) ->
-#      accepted: the real wiring-statusline/wiring-pretooluse items use
-#      this exact shape (case f's real-manifest check already covers them
-#      by content; this fixture pins the cross-check itself).
-#   o. the REVERSE half of the removable<=>unwire biconditional
-#      case b pins: `unwire` present but `removable` missing (or not
-#      'per-item') -> exit 1, message identifying the invalid relationship.
-#      Case b alone (removable-without-unwire) never catches an unwire
-#      someone added and forgot to mark removable:'per-item'.
+# test-wizard-manifest-v2.sh: hermetic tests for scripts/install/manifest-lint.mjs's schema-v2 extension (install/unwire/removable keys).
 
 set -euo pipefail
 
