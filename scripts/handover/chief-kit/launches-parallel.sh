@@ -50,10 +50,6 @@ label_of() { local b; b="$(basename "$1")"; b="${b#launch-}"; echo "${b%.sh}"; }
 bad=0
 seen=" "
 for p in "${LAUNCHERS[@]}"; do
-    case "$seen" in
-        *" $p "*) echo "FAIL $p listed twice"; bad=1; continue ;;
-    esac
-    seen="$seen$p "
     case "$(basename "$p")" in
         launch-*.sh) ;;
         *) echo "FAIL $p not named launch-*.sh"; bad=1; continue ;;
@@ -61,7 +57,13 @@ for p in "${LAUNCHERS[@]}"; do
     if [ ! -f "$p" ] || [ ! -r "$p" ]; then
         echo "FAIL $p not a readable file"
         bad=1
+        continue
     fi
+    key="$(cd "$(dirname "$p")" && pwd -P)/$(basename "$p")" || key="$p"
+    case "$seen" in
+        *" $key "*) echo "FAIL $p listed twice"; bad=1; continue ;;
+    esac
+    seen="$seen$key "
 done
 if [ "$bad" -ne 0 ]; then
     echo "ERR launches-parallel: refused — nothing launched; fix the paths above and re-run the whole list" >&2
@@ -91,7 +93,6 @@ for p in "${LAUNCHERS[@]}"; do
         case "$rest" in
             *" log="?*)
                 log="${rest#* log=}"
-                printf '%s\n' "$stem" > "$WORK/$i.stem"
                 (
                     crc=0
                     bash "$SCRIPT_DIR/launch-confirm.sh" --since "$(cat "$WORK/$i.epoch")" ${SECS_ARGS[@]+"${SECS_ARGS[@]}"} "$stem" "$log" \

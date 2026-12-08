@@ -122,6 +122,8 @@ bash "$SUT" "$d/launch-t4a.sh" "$d/notalauncher.sh" >/dev/null 2>&1; rc=$?
 { [ "$rc" -ne 0 ] && [ ! -e "$d/marker" ]; } && pass "T4: a path not named launch-*.sh exits $rc and starts nothing" || fail "T4: bad name rc=$rc marker=$(ls "$d")"
 bash "$SUT" "$d/launch-t4a.sh" "$d/launch-missing.sh" >/dev/null 2>&1; rc=$?
 { [ "$rc" -ne 0 ] && [ ! -e "$d/marker" ]; } && pass "T4: a missing path exits $rc and starts nothing" || fail "T4: missing rc=$rc marker=$(ls "$d")"
+bash "$SUT" "$d/launch-t4a.sh" "$d/../t4/launch-t4a.sh" >/dev/null 2>&1; rc=$?
+{ [ "$rc" -ne 0 ] && [ ! -e "$d/marker" ]; } && pass "T4: the same launcher spelled two ways exits $rc and starts nothing" || fail "T4: respelled duplicate rc=$rc marker=$(ls "$d")"
 bash "$SUT" >/dev/null 2>&1; check "T4: no launcher is a usage error (exit 2)" 2 "$?"
 bash "$SUT" --fan-out 0 "$d/launch-t4a.sh" >/dev/null 2>&1; check "T4: --fan-out 0 is a usage error (exit 2)" 2 "$?"
 [ ! -e "$d/marker" ] && pass "T4: usage errors start nothing" || fail "T4: a launcher ran on a usage error"
