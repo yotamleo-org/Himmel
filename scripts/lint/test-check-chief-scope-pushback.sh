@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: a chief reply to a scope-change ask with no Cost: or Split: line is flagged, while a reply with both and a normal status exchange pass.
 set -uo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
