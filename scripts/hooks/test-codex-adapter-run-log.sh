@@ -11,7 +11,8 @@ command -v jq >/dev/null 2>&1 || { echo "jq required" >&2; exit 1; }
 
 is() { if [ "$1" = "$2" ]; then ok "$3"; else bad "$3 (got: $1)"; fi }
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/codex-runlog.XXXXXX")" || exit 1
+. "$REPO/scripts/lib/fixture-tempdir.sh"
+T="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/.codex" "$T/scripts/hooks"
 cp "$REPO/.codex/run-hook.sh" "$REPO/.codex/codex-hook-adapter.sh" "$T/.codex/"
@@ -78,7 +79,7 @@ is "$(wc -l < "$T/both.jsonl" 2>/dev/null | tr -d ' ')" 1 "RUN_HOOK_CHAIN_RUN_LO
 STDIN='{"hook_event_name":"SessionStart","session_id":"sess-1"}' run allow.sh >/dev/null
 is "$(rows)" "$before" "lifecycle events leave no row"
 
-BRK="$(mktemp -d "${TMPDIR:-/tmp}/codex-runlog.XXXXXX")" || exit 1
+BRK="$(fixture_mktemp_dir)" || exit 1
 mkdir -p "$BRK/.codex" "$BRK/scripts/hooks"
 cp "$T/.codex/"* "$BRK/.codex/"; cp "$T/scripts/hooks/"* "$BRK/scripts/hooks/"
 : > "$BRK/.claude"
