@@ -430,8 +430,8 @@ untaint_snapshot() {
         if [ -L "$nf" ] || [ ! -f "$nf" ]; then REASON="taint state unexpected"; return 1; fi
         while IFS= read -r line || [ -n "$line" ]; do
             [[ "$line" =~ ^[0-9a-f]{16}\ [0-9a-f]{16}$ ]] || { REASON="taint state unexpected"; return 1; }
-        done <"$nf"
-        UT_PAIRS=$(LC_ALL=C sort -u "$nf")
+        done <"$nf" || { REASON="taint state unexpected"; return 1; }
+        UT_PAIRS=$(LC_ALL=C sort -u "$nf") || { REASON="taint state unexpected"; return 1; }
         UT_NPAIRS=$(printf '%s\n' "$UT_PAIRS" | grep -c .)
     fi
     now=$(date +%s)
@@ -453,6 +453,7 @@ untaint_snapshot() {
     done
     UT_RECORDS=$recs UT_OLDEST=$oldest
     UT_DIGEST=$(sha256_text "$din$UT_CLASS"$'\n'"$UT_PAIRS")
+    [ ${#UT_DIGEST} -eq 64 ] || { REASON="taint state unexpected"; return 1; }
     return 0
 }
 
@@ -709,7 +710,9 @@ ut_record_grant() {
 }
 
 ut_write_union() {
-    { [ ! -f "$1" ] || grep -E '^[0-9a-f]{16} [0-9a-f]{16}$' "$1"; printf '%s\n' "$AK_PAIRS"; } | LC_ALL=C sort -u >"$2" && mv -f -- "$2" "$1"
+    local old=""
+    [ ! -f "$1" ] || old=$(cat "$1") || return 1
+    { printf '%s\n' "$old" | grep -E '^[0-9a-f]{16} [0-9a-f]{16}$'; printf '%s\n' "$AK_PAIRS"; } | LC_ALL=C sort -u >"$2" && mv -f -- "$2" "$1"
 }
 
 ut_approve() {

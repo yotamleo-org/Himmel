@@ -1846,7 +1846,7 @@ ut_ask_for() {
     for _ in $(seq 100); do [ "$(n_lines bypass-ask "$D/kinds")" -ge "$want" ] && break; sleep 0.1; done
     CODE=$(sed -n 's/^go \([A-Z2-9]\{6\}\) → clear .*$/\1/p' "$D/ask" 2>/dev/null)
 }
-ut_answer() { reply "$OPERATOR" "$OPERATOR" "$1 $CODE"; wait_path "$Q/ut.req.$2"; }
+ut_answer() { reply "$OPERATOR" "$OPERATOR" "$1 $CODE"; wait_path "$Q/ut.req.$2"; [ -z "${3:-}" ] || wait_for "$D/sent" "$3"; }
 ut_reset() { rm -f "$Q"/ut.req.*; }
 ut_refused() {
     local label=$1 want=$2 n; shift 2
@@ -1889,6 +1889,8 @@ nl_name=$(printf 's4d.pending.x\nevil')
 : > "$UTT/$nl_name"
 : > "$UTT/s4e.pending.a b"
 : > "$UTT/s4f"; mkdir -p "$UTB/nonces"; printf 'not a pair\n' > "$UTB/nonces/s4f"
+: > "$UTT/s4g"; printf '%s\n' "$UT_P1" > "$UTB/nonces/s4g"
+[ "$(id -u)" -eq 0 ] || chmod 000 "$UTB/nonces/s4g"
 orig_pwd=$PWD; cd "$D/cwd" || exit 1
 ut_start
 cd "$orig_pwd" || exit 1
@@ -1898,6 +1900,8 @@ ut_refused "U4(c): an entry that is a directory is refused" "taint state unexpec
 ut_refused "U4(d): an entry name holding a newline is refused" "taint state unexpected" "session=s4d"
 ut_refused "U4(d): an entry name outside the grammar is refused" "taint state unexpected" "session=s4e"
 ut_refused "U4(e): a nonces line that is not a pair is refused" "taint state unexpected" "session=s4f"
+[ "$(id -u)" -eq 0 ] || ut_refused "U4(g): an unreadable nonces record is refused" "taint state unexpected" "session=s4g"
+[ "$(id -u)" -eq 0 ] || chmod 600 "$UTB/nonces/s4g"
 assert_eq "U4: every file, the symlink target and evil still exist" all "$(ut_exists "$UTT/s4b" "$D/outside/target" "$UTT/s4c.pending.1-x" "$UTT/$nl_name" "$UTT/s4e.pending.a b" "$UTT/s4f" "$D/cwd/evil")"
 assert_eq "U4: none of those is asked" 0 "$(n_lines bypass-ask "$D/kinds")"
 stop
@@ -1970,7 +1974,7 @@ ut_answer no no; ut_reset
 : > "$UTT/$UT_SID"; rm -f "$UTB/nonces/$UT_SID"
 ut_ask_for "class=hard"
 assert_contains "U5(d): a hard ask with no pairs warns of a later re-taint" "no envelopes recorded: a later resume may re-taint" "$(last_ask)"
-ut_answer no no
+ut_answer no no "nothing cleared"
 assert_contains "U7: a no sends the nothing-cleared card" "Peer taint of $UT_SID: no, nothing cleared." "$(cat "$D/sent")"
 assert_eq "U7: a no removes nothing" all "$(ut_exists "$UTT/$UT_SID")"
 stop
@@ -1983,7 +1987,7 @@ printf '%s\n' "$UT_P3" > "$UTB/approved/$UT_SID"
 printf '{"sid":"older","by":"someone","at":"2026-12-01T00:00:00Z"}\n' > "$UTT/cleared.log"
 ut_start
 ut_ask_for "class=hard"
-ut_answer go "done"
+ut_answer go "done" "can mark the session again"
 assert_eq "U6: the asked taint files are removed" none "$([ -e "$UTT/$UT_SID" ] || [ -e "$UTT/$UT_SID.pending.1-a" ] && echo some || echo none)"
 assert_eq "U6: another session's taint file stays" all "$(ut_exists "$UTT/other-sid")"
 assert_eq "U6: approved/<sid> is the union of its lines and the snapshot pairs" "$(printf '%s\n%s\n%s' "$UT_P1" "$UT_P2" "$UT_P3")" "$(cat "$UTB/approved/$UT_SID")"
@@ -2017,6 +2021,7 @@ ut_setup ut-expiry
 ut_start BYPASSD_TTL=2
 ut_ask_for "class=hard"
 wait_path "$Q/ut.req.expired"
+wait_for "$D/sent" "expired, nothing cleared"
 assert_eq "U7: an expired ask removes nothing and writes no log" "all no" "$(ut_exists "$UTT/$UT_SID") $([ -e "$UTT/cleared.log" ] && echo yes || echo no)"
 assert_contains "U7: an expired ask sends the nothing-cleared card" "Peer taint of $UT_SID: expired, nothing cleared." "$(cat "$D/sent")"
 stop
@@ -2035,7 +2040,7 @@ ut_changed() {
         rewrite) printf 'rc=2\n' > "$UTT/$UT_SID.pending.2-b" ;;
         pair) printf '%s\n' "$UT_P2" >> "$UTB/nonces/$UT_SID" ;;
     esac
-    ut_answer go refused
+    ut_answer go refused "taint changed since the ask"
     assert_contains "U8($label): the card says the taint changed since the ask" "REFUSED after go: the taint changed since the ask" "$(cat "$D/sent")"
     assert_eq "U8($label): nothing is removed or approved" "all no no" "$(ut_exists "$UTT/$UT_SID.pending.1-a" "$UTT/$UT_SID.pending.2-b") $([ -e "$UTB/approved" ] && echo yes || echo no) $([ -e "$UTT/cleared.log" ] && echo yes || echo no)"
     stop
@@ -2088,6 +2093,7 @@ if [ "$(id -u)" -ne 0 ]; then
     chmod 500 "$UTT"
     reply "$OPERATOR" "$OPERATOR" "go $CODE"
     wait_path "$Q/ut.req.failed"
+    wait_for "$D/sent" "could not be removed"
     chmod 700 "$UTT"
     assert_eq "U9b: a failed removal is .failed with granted_at=" 1 "$(grep -c '^granted_at=' "$Q/ut.req.failed" 2>/dev/null || true)"
     assert_eq "U9b: the approval ran before the removal" "$UT_P1" "$(cat "$UTB/approved/$UT_SID" 2>/dev/null)"
@@ -2107,6 +2113,7 @@ ut_answer no no
 stop
 
 ut_setup ut-check
+rmdir "$UTT"
 ut_body > "$D/ut-ok.req"
 ut_body "session=a/b" > "$D/ut-bad.req"
 out=$(env -u CLAUDECODE HOME="$D/home" bash "$DAEMON" --check --bucket "$B" --request "$D/ut-ok.req" 2>&1); rc=$?
