@@ -624,7 +624,7 @@ export function registerRelease(program: Command): void {
     .option('--decision <n>', 'The operator decision whose words this request records (its specs/decisions verbatim file); optional for every filer, since the door rules the request')
     .option('--words <text>', 'The operator\'s exact words in that file; with --decision, recorded as an O- record the request cites')
     .option('--required-by <key>', 'The open current-version ticket that cannot close without this one: records the remainder in the evidence (follow_up_of, remainder)')
-    .option('--chief-reason <reason>', 'The chief places the ticket at --to with this reason (console session only, never from a worker); never later than a version the key holds')
+    .option('--chief-reason <reason>', 'The chief places the ticket at --to with this reason (chief session only, never from a worker); never later than a version the key holds')
     .option('--mirror-root <dir>', 'Jira mirror directory (default: the JIRA_PROJECT_KEY mirror)')
     .action(async (release: string, o: { verb: string; key: string; from: string; to: string; why: string; evidence: string; decision?: string; words?: string; requiredBy?: string; chiefReason?: string; mirrorRoot?: string }) => {
       if (!['INTAKE', 'REVERSION', 'DISCHARGE'].includes(o.verb)) throw new Error('release request: --verb is INTAKE, REVERSION or DISCHARGE');

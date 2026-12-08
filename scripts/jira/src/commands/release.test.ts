@@ -1537,7 +1537,7 @@ describe('the door at the request entry point', () => {
     expect(requests().map((r) => r.evidence)).toEqual([{ pr: 12 }, { follow_up_of: 'K-1', remainder: true }]);
   });
 
-  it('--chief-reason is the console session\'s only, and never under a worker (I12)', async () => {
+  it('--chief-reason is the chief session\'s only, and never under a worker (I12)', async () => {
     await declared();
     const m = doorMirror({ key: 'K-2' });
     expect(await refusal(ask(m, ...intake('K-2'), '--chief-reason', 'the release needs it'))).toMatch(/--chief-reason refused: .*HIMMEL_CONSOLE=1/);
