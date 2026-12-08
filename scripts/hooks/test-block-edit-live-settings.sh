@@ -4180,6 +4180,20 @@ assert_rc "N1-11 control: an escaped quote in a literal before the write denies"
     "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "data='data.json'"$'\n'"t=open(data).read().replace('it\\'s see ~/.gemini/config','b')"$'\n'"open(data,'w').write(t)")" HOME="$T3H")"
 assert_rc "N1-12 control: an unterminated quote before the write denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "data='data.json'"$'\n'"t=open(data).read().replace('see ~/.gemini/config,'b')"$'\n'"open(data,'w').write(t)")" HOME="$T3H")"
+assert_rc "N1-13 control: pathlib .replace() renaming the live settings file denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"import pathlib"$'\n'"pathlib.Path('$PRIMARY/.claude/settings.json').replace('$N1TMP/x.json')"$'\n'"EOF" HOME="$T3H")"
+assert_rc "N1-14 control: pathlib .replace() onto the live settings file inside the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "import pathlib"$'\n'"pathlib.Path('out.txt').replace('$PRIMARY/.claude/settings.json')")" HOME="$T3H")"
+assert_rc "N1-17 control: a bound pathlib .replace method called through an alias onto the gemini config denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"import pathlib"$'\n'"f=pathlib.Path('x.md').replace"$'\n'"f('$AGY_GEM_CFG/hooks.json')"$'\n'"EOF" HOME="$T3H")"
+assert_rc "N1-18 control: the same alias inside the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "import pathlib"$'\n'"f=pathlib.Path('out.txt').replace"$'\n'"f('$AGY_GEM_CFG/hooks.json')")" HOME="$T3H")"
+assert_rc "N1-19 control: a one-argument pathlib .replace() whose literal holds a comma denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "import pathlib"$'\n'"pathlib.Path('out.txt').replace('x,' and '$AGY_GEM_CFG/hooks.json')")" HOME="$T3H")"
+assert_rc "N1-15 control: pathlib .replace() onto the gemini config denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"import pathlib"$'\n'"pathlib.Path('x.md').replace('$AGY_GEM_CFG/hooks.json')"$'\n'"EOF" HOME="$T3H")"
+assert_rc "N1-16 control: pathlib .replace() onto the gemini config inside the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "import pathlib"$'\n'"pathlib.Path('out.txt').replace('$AGY_GEM_CFG/hooks.json')")" HOME="$T3H")"
 assert_rc "N1-7 control: cp into the primary's .claude/settings.json still denies" 2 \
     "$(bash_rc_of "$WT2" "cp $N1TMP/x.md $PRIMARY/.claude/settings.json" HOME="$T3H")"
 

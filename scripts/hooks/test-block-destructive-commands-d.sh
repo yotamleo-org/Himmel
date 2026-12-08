@@ -497,14 +497,8 @@ assert_rc "N1 control: a scratch rm chained with a second rm denies" 2 "$(run_ca
 # shellcheck disable=SC2016
 assert_rc "N1 control: an env-var spelled home denies" 2 "$(run_case "$(j_bash 'rm -rf "$HOME/himmel_tmp/x"')")"
 assert_rc "N1 control: a doubled slash denies" 2 "$(run_case "$(j_bash 'rm -rf ~/himmel_tmp//x')")"
-mkdir -p "$HOME/himmel_tmp"
-_lnk=$(mktemp -d "$HOME/himmel_tmp/n1lnk.XXXXXX") || _lnk=""
-assert_rc "N1 symlink fixture created" 0 "$([ -n "$_lnk" ] && echo 0 || echo 1)"
-if [ -n "$_lnk" ]; then
-    ln -s /var "$_lnk/away"
-    printf '%s' "$(j_bash "rm -rf $_lnk/away/x")" | bash "$HOOK" >/dev/null 2>&1
-    assert_rc "N1 control: a symlinked component under himmel_tmp denies (unsandboxed: the sandbox hides the link)" 2 "$?"
-    rm -rf "$_lnk"
-fi
+_n1_script="mkdir -p \"\$HOME/himmel_tmp/n1lnk\" && ln -s /var \"\$HOME/himmel_tmp/n1lnk/away\" && bash \"\$1\" >/dev/null 2>&1; echo \$?"
+_rc=$(printf '%s' "$(j_bash 'rm -rf ~/himmel_tmp/n1lnk/away/x')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash -c "$_n1_script" _ "$HOOK")
+assert_rc "N1 control: a symlinked component under himmel_tmp denies" 2 "$_rc"
 
 finish_suite d

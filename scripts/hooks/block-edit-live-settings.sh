@@ -1993,6 +1993,7 @@ _py_body_readonly() {
         -e 's/(^|[^a-z0-9_.])os\.(path|environ|getenv|getcwd|listdir|stat|sep|walk|scandir|fspath)([^a-z0-9_]|$)/\1 \3/g' \
         -e 's/(^|[^a-z0-9_.])os\.(path|environ|getenv|getcwd|listdir|stat|sep|walk|scandir|fspath)([^a-z0-9_]|$)/\1 \3/g')
     [[ $b =~ $rfrom ]] && return 1
+    b=$(printf '%s\n' "$b" | sed -E "s/\.[[:space:]]*replace[[:space:]]*\([[:space:]]*('[^']*'|\"[^\"]*\")[[:space:]]*,[[:space:]]*('[^']*'|\"[^\"]*\")[[:space:]]*\)/.x/g") || return 1
     b2=$b
     while [[ $b2 =~ $ropen ]]; do b2=${b2/"${BASH_REMATCH[0]}"/ }; done
     [[ $b2 =~ open[[:space:]]*\( ]] && return 1
@@ -2007,7 +2008,7 @@ _py_body_readonly() {
             import | as | with | for | in | if | else | elif | not | and | or | is | none | true | false | try | except | finally | pass) ;;
             print | len | sorted | sum | min | max | any | all | list | dict | set | tuple | str | int | float | bool | range | enumerate | zip | reversed | isinstance | open) ;;
             json | pathlib | collections | itertools | datetime | path | load | loads | dumps | get | keys | values | items | read | read_text | readlines | splitlines) ;;
-            strip | rstrip | lstrip | replace | find | split | join | startswith | endswith | lower | upper | expanduser | home | joinpath | exists | isfile | isdir | basename | dirname | format | append | sort | index | count) ;;
+            strip | rstrip | lstrip | find | split | join | startswith | endswith | lower | upper | expanduser | home | joinpath | exists | isfile | isdir | basename | dirname | format | append | sort | index | count) ;;
             d | data | f | k | v | x | i | j | n | e | s | t | p | h | cfg | conf | config | settings | hooks | line | lines | text | name | names | key | val | value | result | item) ;;
             *) return 1 ;;
         esac
