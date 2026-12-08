@@ -492,7 +492,7 @@ for the flip to enforce. It reads every generation of both logs back to `W0` (a 
 late-starting hash chain is incomplete), `floors/`, and the PRs GitHub merged since. Each
 merge is a shadow merge when a `merged` receipt, a legal label sequence and an `uncertain`
 merge command started before `mergedAt` agree. It is unattributed when a station run left a
-merge command unresolved, and ungated, listed with its merger, when no station run reached it.
+merge command unresolved, and ungated, listed with its merger, when no station run reached it or every run that did ended with a definite not-merged.
 It prints the evaluation and decision counts, each reason category over both, the evidence
 values, deciding tip-check outcomes and static-base differences, then one verdict: `SHADOW
 PASS` (exit 0) when no merge-or-proof round was asked of an unrelated pair, every

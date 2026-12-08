@@ -1597,25 +1597,24 @@ kind == "gate" {
     if (e < 0 || $20 !~ /^[01]$/ || ($8 != "shadow" && $8 != "enforce" && $8 != "unknown" && $8 != "-")) { bad("malformed gate-log line " gn0 ": bad time, phase or dry flag"); next }
     if ($5 !~ /^(call|early|late|retry-late|late-tip|retry-late-tip|final|retry-final|outcome)$/ || $10 !~ /^(pass|would-refuse|refuse|skip|moved|merged|not-merged|unconfirmed)$/) { bad("malformed gate-log line " gn0 ": bad check or result"); next }
     if ($4 != "-") ge[$4] = 1
-    if ($20 == "1" || e < w0) next
+    if ($20 == "1") next
     g++
     for (k = 1; k <= 21; k++) gl[g, k] = $k
     gl[g, 0] = e
+    inw[g] = (e >= w0)
     next
 }
 END {
     for (i = 1; i <= g; i++) {
         ck = gl[i, 5]; res = gl[i, 10]; rsn = gl[i, 11]; ph = gl[i, 8]
-        c = ((res SUBSEP rsn) in cat) ? cat[res SUBSEP rsn] : "unrecognized"
-        if (c != gl[i, 12]) bad("gate line " i " (" ck "): category " gl[i, 12] " differs from " c " for result " res " reason " rsn)
         rk = gl[i, 3] SUBSEP gl[i, 6] SUBSEP gl[i, 7]
         if (!(rk in rkn)) { nrk++; rks[nrk] = rk; rk_pr[rk] = gl[i, 6]; rk_head[rk] = gl[i, 7] }
         rkn[rk]++; rkl[rk, rkn[rk]] = i
-        if (ck == "outcome") {
-            noutcome++
-            if (res == "merged") { oc[gl[i, 6] SUBSEP gl[i, 7]]++; ocl[gl[i, 6] SUBSEP gl[i, 7]] = i }
-            continue
-        }
+        if (ck == "outcome" && res == "merged") { oc[gl[i, 6] SUBSEP gl[i, 7]]++; ocl[gl[i, 6] SUBSEP gl[i, 7]] = i }
+        if (!inw[i]) continue
+        c = ((res SUBSEP rsn) in cat) ? cat[res SUBSEP rsn] : "unrecognized"
+        if (c != gl[i, 12]) bad("gate line " i " (" ck "): category " gl[i, 12] " differs from " c " for result " res " reason " rsn)
+        if (ck == "outcome") { noutcome++; continue }
         if (res == "skip") { nskip++; continue }
         isE = (ck == "call" || ck == "early" || ck == "late" || ck == "retry-late")
         isF = (ck == "final" || ck == "retry-final")
@@ -1641,7 +1640,7 @@ END {
         if (!(ev in ge)) bad("status-log line of sid " sid " has eval " ev " with no gate-log line")
         else if ((ev in evline) && !((ev SUBSEP sid) in evsid)) bad("status-log sid " sid " is not listed by evaluation " ev)
     }
-    for (i = 1; i <= g; i++) if (gl[i, 5] == "outcome" && gl[i, 10] == "merged" && !((gl[i, 6] SUBSEP gl[i, 7]) in mset)) bad("outcome merged for PR " gl[i, 6] " head " gl[i, 7] " matches no GitHub merge in the window")
+    for (i = 1; i <= g; i++) if (inw[i] && gl[i, 5] == "outcome" && gl[i, 10] == "merged" && !((gl[i, 6] SUBSEP gl[i, 7]) in mset)) bad("outcome merged for PR " gl[i, 6] " head " gl[i, 7] " matches no GitHub merge in the window")
     for (m = 1; m <= mn; m++) {
         n = m_n[m]; h = m_h[m]; key = n SUBSEP h
         if (oc[key] > 1) { bad("PR " n " head " h ": " oc[key] " outcome merged lines"); continue }
@@ -1687,7 +1686,7 @@ sr_sha() { sha256_stdin; }
 sr_reason() { printf '%s\n' "$1" >> "$SR/reasons.txt"; }
 
 sr_walk() {
-    local name="$1" strict="$2" dir="$3" cur first hdr prev lines sha plines psha list="" n=0 f w0i g gens
+    local name="$1" strict="$2" dir="$3" cur first hdr prev lines sha plines psha list="" n=0 f w0i g gens gr
     w0i=$(jq -rn --argjson e "$SR_W0" '$e | todate' 2> /dev/null) || w0i=""
     cur="$dir/$name"
     : > "$SR/$name.tsv"
@@ -1722,7 +1721,8 @@ sr_walk() {
     done
     while IFS= read -r f; do
         [ -n "$f" ] || continue
-        grep -v '^#' "$f" >> "$SR/$name.tsv" || true  # swallow-ok: grep -v exits 1 on a file with no data line
+        gr=0; grep -v '^#' "$f" >> "$SR/$name.tsv" || gr=$?
+        [ "$gr" -le 1 ] || sr_reason "$name: $(basename "$f") could not be read"
     done <<EOF
 $list
 EOF
@@ -1754,7 +1754,10 @@ cmd_shadow_report() {
         [ -n "$res" ] && [ -n "$rsn" ] || continue
         printf '%s\t%s\t%s\n' "$res" "$rsn" "$(interaction_reason_category "$res" "$rsn")"
     done > "$SR/cat.tsv"
-    if [ -d "$dir/floors" ]; then ls "$dir/floors" > "$SR/floors.txt" 2> /dev/null || sr_reason "floors: unreadable"; else : > "$SR/floors.txt"; fi
+    : > "$SR/floors.txt"
+    if [ -d "$dir/floors" ]; then
+        for g in "$dir/floors"/*; do [ -f "$g" ] && [ -s "$g" ] && basename "$g" >> "$SR/floors.txt"; done
+    fi
     : > "$SR/merges.tsv"
     nwo=$(rb_nwo) || { sr_reason "GitHub: no origin repository to read merges from"; nwo=""; }
     def=$(ag symbolic-ref -q --short refs/remotes/origin/HEAD 2> /dev/null) || def=""  # swallow-ok: no origin HEAD falls back to main
@@ -1764,8 +1767,10 @@ cmd_shadow_report() {
         if rb_gh "$SR/prs.json" pr list --repo "$nwo" --state merged --base "$def" --limit 1000 --json number,mergedAt,headRefOid,baseRefName,mergedBy; then
             n=$(jq -r 'length' "$SR/prs.json" 2> /dev/null) || n=""
             case "$n" in ''|*[!0-9]*) sr_reason "GitHub: the merge list is not JSON" ;; *)
-                [ "$n" -lt 1000 ] || sr_reason "GitHub: 1000 merges returned, the list may be truncated"
-                jq -r --argjson w "$SR_W0" '.[] | select(.baseRefName == "'"$def"'") | [.number, (.mergedAt | fromdateiso8601), .headRefOid, .baseRefName, (.mergedBy.login // "-")] | select(.[1] >= $w) | @tsv' "$SR/prs.json" > "$SR/merges.tsv" 2> /dev/null || sr_reason "GitHub: the merge list is malformed" ;;
+                if [ "$n" -ge 1000 ] && [ "$(jq -r --arg d "$def" '[.[] | select(.baseRefName == $d) | (.mergedAt | fromdateiso8601)] | min // 0' "$SR/prs.json" 2> /dev/null)" -ge "$SR_W0" ]; then
+                    sr_reason "GitHub: 1000 merges returned, the list may be truncated"
+                fi
+                jq -r --arg d "$def" --argjson w "$SR_W0" '.[] | select(.baseRefName == $d) | [.number, (.mergedAt | fromdateiso8601), .headRefOid, .baseRefName, (.mergedBy.login // "-")] | select(.[1] >= $w) | @tsv' "$SR/prs.json" > "$SR/merges.tsv" 2> /dev/null || sr_reason "GitHub: the merge list is malformed" ;;
             esac
         else
             sr_reason "GitHub: reading the merged PRs failed (${RB_WHY:-gh-failed})"

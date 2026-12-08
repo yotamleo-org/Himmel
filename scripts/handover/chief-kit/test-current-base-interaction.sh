@@ -1365,7 +1365,7 @@ sr_mog() {
 sr_pad() { local i; for i in $(seq 1 "$1"); do sr_eval sweep "p$i" "$((9000 + i))" "$(hh $((9000 + i)))" call; done; }
 base_fx() { local i; sr_reset; for i in $(seq 1 "$1"); do sr_sweep "$((100 + i))"; done; sr_pad "$(( $2 - $1 ))"; }
 sr_run() {
-  jq -Rn '[inputs | split("\t") | {number: (.[0] | tonumber), mergedAt: (.[1] | tonumber | todate), headRefOid: .[2], baseRefName: "main", mergedBy: {login: .[3]}}]' < "$SRM" > "$SRJ"
+  jq -Rn '[inputs | split("\t") | {number: (.[0] | tonumber), mergedAt: (.[1] | tonumber | todate), headRefOid: .[2], baseRefName: "main", mergedBy: {login: .[3]}}]' < "$SRM" > "$SRJ" # read-sink-ok: a fixture file this suite wrote
   OUT=$(HANDOVER_DIR="$SRH" HIMMEL_INTERACTION_ANCHOR="$SRA" HIMMEL_TEST=1 INTERACTION_NWO=o/n INTERACTION_GH="$SRGHB" bash "$HELPER" shadow-report --since "$SRW0" 2>&1); RC=$?
   VERD=$(printf '%s\n' "$OUT" | tail -n 1)
 }
@@ -1634,7 +1634,7 @@ for a in "$@"; do
         advance|advance-ro)
           if [ ! -e "$MODE24.done" ]; then
             : > "$MODE24.done"; sh "$ADV24"
-            [ "$mode" != advance-ro ] || chmod a-w "$(cat "$RO24")"
+            [ "$mode" != advance-ro ] || chmod a-w "$(cat "$RO24")" # read-sink-ok: a fixture file this suite wrote
           fi ;;
       esac ;;
   esac
