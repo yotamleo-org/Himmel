@@ -132,7 +132,6 @@ const TOKEN = FIX_VERSION_TOKEN;
 
 const tokenLines = (text: string): string[] => text.split('\n').map((l) => l.trim()).filter((l) => TOKEN.test(l));
 
-/** The floor: a token file is always scrutinised; versionWriteSites only adds files that carry no token. */
 const scrutinised = (text: string): boolean => TOKEN.test(text) || versionWriteSites(text).length > 0;
 
 const namedExempt = (path: string, text: string): boolean => {
