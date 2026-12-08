@@ -31,7 +31,7 @@ function jsonlRows(path: string): Array<Record<string, unknown>> {
 }
 
 /** Reads the recorded renumbers (never writes them): renumbered.jsonl and the "(renumbered from N)" lines of rulings-in-force.jsonl. */
-function loadRenumbers(ctx: Ctx): { list: Renumber[]; conflicts: string[] } {
+function loadRenumbers(ctx: Ctx): { list: Renumber[]; conflicts: Array<{ from: number; line: string }> } {
   const dir = decisionsDirFor(ctx.dir);
   const names = existsSync(dir) ? readdirSync(dir) : [];
   const found = new Map<string, Renumber>();
@@ -48,10 +48,12 @@ function loadRenumbers(ctx: Ctx): { list: Renumber[]; conflicts: string[] } {
     const m = typeof r.line === 'string' ? RENUMBERED.exec(r.line) : null;
     if (m && typeof r.id === 'number' && typeof r.path === 'string' && r.path) add({ from: Number(m[1]), to: r.id, path: r.path });
   }
-  const list = [...found.values()];
+  const all = [...found.values()];
+  const wild = (r: Renumber) => r.path.endsWith('-*');
+  const list = all.filter((r) => !(wild(r) && all.some((o) => o !== r && o.from === r.from && o.to === r.to && !wild(o))));
   const conflicts = [...new Set(list.map((r) => r.from))]
-    .filter((from) => new Set(list.filter((r) => r.from === from).map((r) => r.path)).size > 1)
-    .map((from) => `PIN RENUMBER ${from} conflicting targets: ${[...new Set(list.filter((r) => r.from === from).map((r) => r.path))].join(', ')}`);
+    .filter((from) => new Set(list.filter((r) => r.from === from).map((r) => r.to)).size > 1)
+    .map((from) => ({ from, line: `PIN RENUMBER ${from} conflicting targets: ${[...new Set(list.filter((r) => r.from === from).map((r) => r.path))].join(', ')}` }));
   return { list, conflicts };
 }
 
@@ -95,7 +97,7 @@ export function repin(ctx: Ctx, o: { row: string; cls: string; reason: string; p
       throw new Error(`release operator repin: --prior-bytes hash to ${shaOf(prior)}, not the pin ${row.decision_sha256}`);
     }
     const renumbers = loadRenumbers(ctx);
-    const clash = renumbers.conflicts.find((c) => c.startsWith(`PIN RENUMBER ${row.decision} `));
+    const clash = renumbers.conflicts.find((c) => String(c.from) === row.decision)?.line;
     if (clash) throw new Error(`release operator repin: ${clash}`);
     const live = resolveLive(ctx, renumbers.list, row);
     if (!live) throw new Error(`release operator repin: live file ${row.decision_file} is missing`);
@@ -134,8 +136,7 @@ export function pinCheck(ctx: Ctx): PinReport {
     const dir = pinnedDirFor(ctx);
     const lines: string[] = [];
     const renumbers = loadRenumbers(ctx);
-    let ok = renumbers.conflicts.length === 0;
-    lines.push(...renumbers.conflicts);
+    let ok = true;
     const latestRepin = new Map<string, OperatorRow>();
     for (const r of l.operator.verified) if (r.kind === 'repin' && r.repins) latestRepin.set(r.repins, r);
     const sites: PinSite[] = [];
@@ -149,6 +150,11 @@ export function pinCheck(ctx: Ctx): PinReport {
       }
     }
     const pinnedFiles = new Map<string, Array<{ file: string; sha: string }>>();
+    const pinnedNumbers = new Set(sites.map((s) => s.decision));
+    for (const c of renumbers.conflicts.filter((x) => pinnedNumbers.has(String(x.from)))) {
+      ok = false;
+      lines.push(c.line);
+    }
     for (const s of sites) {
       if (s.decision) pinnedFiles.set(s.decision, [...(pinnedFiles.get(s.decision) ?? []), { file: s.file, sha: s.sha }]);
       const arch = join(dir, `${s.sha}.txt`);

@@ -322,6 +322,14 @@ describe('recorded renumbers (read-only, no file renames)', () => {
     expect(r.lines.some((l) => l.startsWith('PIN RENUMBER 7 conflicting targets'))).toBe(true);
   });
 
+  it('does not read two ledgers that agree on the same mapping as a conflict, and ignores a conflict no pin references', () => {
+    writeFileSync(join(decisionsDir(), 'renumbered.jsonl'), `${JSON.stringify({ from: 7, file: 'verbatim-decision-7-go.txt', sha256: sha(ORIGINAL), to: 70, date: '2026-11-28' })}\n`);
+    rulings(moved, { id: 90, line: 'unrelated (renumbered from 55)', path: 'specs/decisions/verbatim-decision-90-a.txt' }, { id: 91, line: 'unrelated (renumbered from 55)', path: 'specs/decisions/verbatim-decision-91-b.txt' });
+    const r = pinCheck(ctx);
+    expect(r.lines.some((l) => l.startsWith('PIN RENUMBER'))).toBe(false);
+    expect(r.lines.find((l) => l.startsWith('PIN NUMBER 7'))).toMatch(/resolves=none \(renumbered to verbatim-decision-70-go\.txt, which is missing/);
+  });
+
   it('fails the number check when a renumbered.jsonl record names a target that is not on disk', () => {
     writeFileSync(join(decisionsDir(), 'renumbered.jsonl'), `${JSON.stringify({ from: 7, file: 'verbatim-decision-7-go.txt', sha256: sha(ORIGINAL), to: 70, date: '2026-11-28' })}\n`);
     const r = pinCheck(ctx);
