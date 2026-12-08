@@ -168,6 +168,48 @@ if [ -z "${STRIPPED}" ]; then
   exit 0
 fi
 
+SCRIPTED_COMMITTERS=("scripts/graphify/graph-publish.sh=graphify-out/")
+
+scripted_committer_ok() {
+  local gen entry staged p
+  gen=$(printf '%s\n' "${COMMIT_MSG}" | sed -n 's/^Generated-by:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' | head -1)
+  [ -n "$gen" ] || return 1
+  for entry in "${SCRIPTED_COMMITTERS[@]}"; do
+    [ "$gen" = "${entry%%=*}" ] || continue
+    staged=$(git diff --cached --name-only) || return 1
+    [ -n "$staged" ] || return 1
+    while IFS= read -r p; do
+      case "$p" in
+        "${entry#*=}"*) ;;
+        *) return 1 ;;
+      esac
+    done <<EOF
+$staged
+EOF
+    return 0
+  done
+  return 1
+}
+
+if [ "${SKIP_CONVENTIONAL}" -eq 0 ]; then
+  SESSION_LANE_LIB="$SCRIPT_DIR/../lib/session-lane.sh"
+  # shellcheck source=../lib/session-lane.sh
+  # shellcheck disable=SC1091
+  if ! { [ -r "$SESSION_LANE_LIB" ] && . "$SESSION_LANE_LIB"; } 2>/dev/null; then
+    echo "WARN check-commit-msg: ${SESSION_LANE_LIB} is missing; the model Co-Authored-By check is skipped." >&2
+  elif [ -n "${CLAUDECODE:-}" ] || session_lane_signal >/dev/null || [ -n "${T3_THREAD_ID:-}" ] || [ -n "${T3_ACP_MCP_NODE:-}" ]; then
+    MODEL_TRAILER_RE='^[[:space:]]*Co-Authored-By:.*(claude|opus|sonnet|haiku|fable|gpt|codex|gemini|glm)'
+    if ! printf '%s\n' "${COMMIT_MSG}" | sed 's/<[^>]*>//g' | grep -Eiq "${MODEL_TRAILER_RE}" && ! scripted_committer_ok; then
+      if [ "$ATTEST_REFUSE" -eq 1 ]; then
+        echo "COMMIT REJECTED: this commit comes from an agent session and its message has no 'Co-Authored-By:' trailer naming a model." >&2
+        echo "  Fix: Co-Authored-By: <model name> <noreply@anthropic.com>" >&2
+        exit 1
+      fi
+      echo "WARN check-commit-msg: agent-session commit without a 'Co-Authored-By:' trailer naming a model." >&2
+    fi
+  fi
+fi
+
 CONVENTIONAL_RE='^(feat|fix|chore|docs|refactor|test|style|perf|ci|build|revert)(\([^)]+\))?!?:[[:space:]]+[^[:space:]].+'
 
 if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && ! printf '%s\n' "${FIRST_LINE}" | grep -Eq "${CONVENTIONAL_RE}"; then
