@@ -108,7 +108,7 @@ so a chief that starts or takes over reads the tick line for `rm-blocked=` (the
 release-manager section, "A blocked ruling wakes you").
 
 **`WAKE held-priority n=<n> <first 10 keys> [+<m> more]`.** The tick's `held-hi=` names
-the tickets the dispatcher holds (no readable scope, or a merged PR with no remainder)
+the tickets the dispatcher holds (a merged PR with no remainder)
 that are High or above or `operator-directed`, in any version, or carry a fixVersion and
 are `TICK_HELD_OLD_DAYS` (30) or more days old. A key new to the set wakes on the next
 sample, a standing set again every 60 minutes (`CHIEF_WAIT_HELDHI_REWAKE_MIN`), at any

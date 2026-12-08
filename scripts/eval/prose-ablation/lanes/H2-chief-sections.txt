@@ -12,7 +12,6 @@ docs/handover/chief-sections/owed.md	17761	2
 docs/handover/chief-sections/proof-rows.md	1679	0
 docs/handover/chief-sections/refused-shapes.md	3637	0
 docs/handover/chief-sections/release-manager.md	21953	1
-docs/handover/chief-sections/scope-helper.md	4032	1
 docs/handover/chief-sections/successor-start.md	4175	0
 docs/handover/chief-sections/telegram-files.md	23044	1
 docs/handover/chief-sections/voice-lines.md	739	1
