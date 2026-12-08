@@ -131,18 +131,20 @@ def _pid_is_alive(pid):
 
 def _load_state_entries(state_file):
     """Return journal entries; a missing file is empty, a corrupt one is set aside, an unreadable one raises."""
-    if not state_file or not os.path.isfile(state_file):
+    if not state_file:
         return []
     try:
         with open(state_file, encoding="utf-8") as fh:
             doc = json.load(fh)
+    except FileNotFoundError:
+        return []
     except OSError as exc:
         raise ColabMcpError(f"Colab runtime journal {state_file} is unreadable: {exc}") from exc
     except ValueError:
         doc = None
-    entries = (doc.get("entries") or []) if isinstance(doc, dict) else None
+    entries = doc.get("entries", []) if isinstance(doc, dict) else None
     if not isinstance(entries, list):
-        aside = f"{state_file}.corrupt-{int(time.time())}-{os.getpid()}"
+        aside = f"{state_file}.corrupt-{time.time_ns()}-{os.getpid()}"
         try:
             os.replace(state_file, aside)
         except OSError as exc:
@@ -1074,17 +1076,18 @@ def watch_job_progress(
     seen = False
     next_warn = float(warn_after_s)
     while True:  # t13b-ok: bounded by probe done or the caller's stall window, not a service loop
+        failed = False
         try:
             done, current = probe()
         except ColabMcpError:
-            done, current = False, marker
+            done, current, failed = False, marker, True
         now = clock()
         if done:
             return current
-        if not seen or current != marker:
+        if not failed and (not seen or current != marker):
             seen = True
             last_progress = now
-        marker = current
+            marker = current
         idle = now - last_progress
         if stall_abort_s is not None and idle >= stall_abort_s:
             raise ColabJobStalledError(

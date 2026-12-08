@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1003,7 +1004,9 @@ class TestExportCrTrainingData(unittest.TestCase):
         cwd = os.getcwd()
         os.chdir(outside)
         try:
-            top, ledger, seeds, kf = self.mod.default_paths(self.repo)
+            with mock.patch.dict(os.environ):
+                os.environ.pop("CR_LEDGER", None)
+                top, ledger, seeds, kf = self.mod.default_paths(self.repo)
         finally:
             os.chdir(cwd)
         self.assertEqual(os.path.realpath(top), os.path.realpath(self.repo))
@@ -1048,7 +1051,7 @@ class TestExportCrTrainingData(unittest.TestCase):
         marker = os.path.join(self.root, "host-hook-ran")
         hook = os.path.join(hooks, "pre-commit")
         with open(hook, "w", encoding="utf-8") as fh:
-            fh.write(f"#!/bin/sh\ntouch {marker}\n")
+            fh.write(f"#!/bin/sh\ntouch {shlex.quote(marker)}\n")
         os.chmod(hook, 0o755)
         gitconfig = os.path.join(self.root, "host-gitconfig")
         with open(gitconfig, "w", encoding="utf-8") as fh:
@@ -1058,7 +1061,12 @@ class TestExportCrTrainingData(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": gitconfig, "GIT_CONFIG_NOSYSTEM": "0"}):
             run_git(self.repo, "add", ".")
             run_git(self.repo, "commit", "-q", "-m", "isolation probe")
-        self.assertFalse(os.path.exists(marker))
+            self.assertFalse(os.path.exists(marker))
+            host_env = {k: v for k, v in os.environ.items() if k not in GIT_ENV_SCRUB_VARS}
+            subprocess.run(["git", "-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                            "commit", "-q", "--allow-empty", "-m", "control"],
+                           check=True, capture_output=True, env=host_env)
+            self.assertTrue(os.path.exists(marker), "control: the host hook must run without isolation")
 
     def test_latest_amend_by_timestamp_supplies_the_reason(self):
         early = "earlier amend: widening the role grants unintended privilege everywhere"

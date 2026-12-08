@@ -1052,6 +1052,24 @@ class TestHardening(unittest.TestCase):
         self.assertIn("corrupt", err.getvalue())
         self.assertEqual([e["runtime_name"] for e in self._read_journal()], ["runtimes/rt-1"])
 
+    def test_falsey_malformed_entries_are_quarantined_too(self):
+        for body in ('{"entries": false}', '{"entries": null}', '{"entries": {}}', "[]"):
+            with self.subTest(body=body):
+                with open(self.state_file, "w", encoding="utf-8") as fh:
+                    fh.write(body)
+                with mock.patch.object(self.mod.sys, "stderr", io.StringIO()):
+                    self.assertEqual(self.mod._load_state_entries(self.state_file), [])
+                self.assertFalse(os.path.exists(self.state_file))
+        kept = [n for n in os.listdir(self._tmpdir.name) if ".corrupt" in n]
+        self.assertEqual(len(kept), 4, kept)
+
+    def test_an_empty_object_or_missing_file_is_an_empty_journal_not_corrupt(self):
+        self.assertEqual(self.mod._load_state_entries(self.state_file), [])
+        with open(self.state_file, "w", encoding="utf-8") as fh:
+            fh.write("{}")
+        self.assertEqual(self.mod._load_state_entries(self.state_file), [])
+        self.assertTrue(os.path.exists(self.state_file))
+
     def test_unreadable_journal_fails_loud_and_is_not_overwritten(self):
         self._write_journal([{"pid": 1, "request_id": "r-old", "runtime_name": "runtimes/rt-old"}])
         real_open = open
@@ -1170,6 +1188,15 @@ class TestJobHeartbeat(unittest.TestCase):
 
         with self.assertRaises(self.mod.ColabJobStalledError):
             self._watch(probe, warn_after_s=120.0, stall_abort_s=300.0)
+
+    def test_a_slow_failed_first_probe_does_not_extend_the_stall_deadline(self):
+        def probe():
+            self.clock.now += 130.0
+            raise self.mod.ColabMcpError("probe failed")
+
+        with self.assertRaises(self.mod.ColabJobStalledError):
+            self._watch(probe, warn_after_s=1800.0, stall_abort_s=120.0)
+        self.assertEqual(self.clock.now, 130.0)
 
     def test_a_job_that_finishes_before_the_warn_window_never_warns(self):
         calls = iter([(False, 1), (True, 2)])
