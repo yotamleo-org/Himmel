@@ -33,6 +33,7 @@ esac
 git_env_scrub
 { [ -r "$here/../lib/canon-path.sh" ] && . "$here/../lib/canon-path.sh"; } 2>/dev/null || exit 0
 phys=$(canon_path_partial "$fp") || exit 0  # swallow-ok: a path with no existing ancestor is not judged
+case "$phys" in //[!/]*) phys=${phys#/} ;; esac
 dir=${phys%/*}
 while [ -n "$dir" ] && [ ! -d "$dir" ]; do dir=${dir%/*}; done
 [ -n "$dir" ] || exit 0

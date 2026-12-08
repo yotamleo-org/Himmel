@@ -9,6 +9,8 @@ LINT="$HERE/../lint"
 LAUNCHER="$HERE/run-hook-with-bash.js"
 WIRER="$HERE/wire-hook-bash.mjs"
 BL=scripts/lint/comment-baseline.tsv
+# shellcheck source=lib/testlib-path-forms.sh
+. "$HERE/lib/testlib-path-forms.sh"
 for tool in git jq node; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         printf 'SKIP - test-block-new-comment-edit.sh (%s not installed)\n' "$tool"
@@ -104,6 +106,29 @@ write "$T/linkdir$N/new.sh" "echo x
 $HASH one
 "
 run; denied "a path through a symlinked directory is judged by its physical path" "src/new.sh: 1 comment lines"
+
+echo "== 1b. every spelling of a path gets the plain spelling's verdict =="
+mkdir -p "$T/scratch"
+spelled() {
+    local label=$1 want_deny=$2 body=$3 form forms nform=0
+    mkrepo
+    forms=$(path_forms "$R/src/new.sh" "$T/scratch")
+    while read -r form; do
+        [ -n "$form" ] || continue
+        nform=$((nform + 1))
+        write "$form" "$body"
+        run
+        if [ "$want_deny" = deny ]; then denied "$label: $form" "src/new.sh: 1 comment lines"; else quiet "$label: $form"; fi
+    done <<EOF
+$forms
+EOF
+    if [ "$nform" -ge 5 ]; then pass "$label: $nform spellings tried"; else fail "$label: only $nform spellings tried"; fi
+}
+spelled "a refused Write" deny "echo x
+$HASH one
+"
+spelled "an allowed Write" allow "echo x
+"
 
 echo "== 2. the pass rows =="
 mkrepo
