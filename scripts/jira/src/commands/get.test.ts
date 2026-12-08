@@ -263,6 +263,7 @@ describe('get several keys', () => {
     fields: { summary: `S ${key} ${description ?? ''}`, status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null },
   });
   const out = () => outSpy.mock.calls.map((c) => String(c[0])).join('');
+  const keyOfPath = (path: string) => /\/issue\/([^?]+)/.exec(path)?.[1] ?? '';
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -319,13 +320,14 @@ describe('get several keys', () => {
     expect(logSpy).toHaveBeenCalled();
   });
 
-  it('stops at the first failed key: marker, one frame, the stderr line, exit 1, no request for the third key', async () => {
-    mockRequest
-      .mockResolvedValueOnce(issueOf('ACME-1', 'a'))
-      .mockRejectedValueOnce(new Error('404 not found'))
-      .mockResolvedValueOnce(issueOf('ACME-3', 'c'));
+  it('stops at the first failed key: marker, one frame, the stderr line, exit 1', async () => {
+    mockRequest.mockImplementation(async (_method: string, path: string) => {
+      const key = keyOfPath(path);
+      if (key === 'ACME-2') throw new Error('404 not found');
+      return issueOf(key, key === 'ACME-1' ? 'a' : 'c');
+    });
     await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', 'ACME-2', 'ACME-3']);
-    expect(mockRequest).toHaveBeenCalledTimes(2);
+    expect(mockRequest).toHaveBeenCalledTimes(3);
     expect(process.exitCode).toBe(1);
     expect(exitSpy).not.toHaveBeenCalled();
     const text = out();
@@ -335,12 +337,79 @@ describe('get several keys', () => {
   });
 
   it('the first key failing prints the marker alone', async () => {
-    mockRequest.mockRejectedValueOnce(new Error('boom'));
+    mockRequest.mockImplementation(async (_method: string, path: string) => {
+      const key = keyOfPath(path);
+      if (key === 'ACME-1') throw new Error('boom');
+      return issueOf(key, 'b');
+    });
     await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', 'ACME-2']);
     expect(process.exitCode).toBe(1);
     expect(exitSpy).not.toHaveBeenCalled();
     expect(out()).toBe('\x1Ebatch\n');
-    expect(mockRequest).toHaveBeenCalledTimes(1);
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+  });
+
+  const expectedFrame = (key: string) => {
+    const block = `${key}\tTask\tTo Do\tS ${key} a\n`;
+    return `\x1E${key} ${Buffer.byteLength(block)}\n${block}`;
+  };
+
+  it('G1: five keys, all OK, print the serial framing byte for byte with no stderr', async () => {
+    mockRequest.mockImplementation(async (_method: string, path: string) => issueOf(keyOfPath(path), 'a'));
+    const keys = ['ACME-1', 'ACME-2', 'ACME-3', 'ACME-4', 'ACME-5'];
+    await freshProgram().parseAsync(['node', 'jira', 'get', ...keys]);
+    expect(out()).toBe('\x1Ebatch\n' + keys.map(expectedFrame).join(''));
+    expect(errSpy).not.toHaveBeenCalled();
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('G2: five keys with key 3 failing print the marker, blocks 1-2 and one stderr line, exit 1', async () => {
+    mockRequest.mockImplementation(async (_method: string, path: string) => {
+      const key = keyOfPath(path);
+      if (key === 'ACME-3' || key === 'ACME-4' || key === 'ACME-5') throw new Error(`down ${key}`);
+      return issueOf(key, 'a');
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', 'ACME-2', 'ACME-3', 'ACME-4', 'ACME-5']);
+    expect(out()).toBe('\x1Ebatch\n' + expectedFrame('ACME-1') + expectedFrame('ACME-2'));
+    expect(errSpy.mock.calls.map((c) => String(c[0]))).toEqual(['jira: get ACME-3 failed: down ACME-3\n']);
+    expect(process.exitCode).toBe(1);
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  describe('overlap', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('G3: four keys finish after one delay of fake time, not four', async () => {
+      vi.useFakeTimers();
+      mockRequest.mockImplementation(
+        (_method: string, path: string) =>
+          new Promise((resolve) => setTimeout(() => resolve(issueOf(keyOfPath(path), 'a')), 100)),
+      );
+      const keys = ['ACME-1', 'ACME-2', 'ACME-3', 'ACME-4'];
+      const done = freshProgram().parseAsync(['node', 'jira', 'get', ...keys]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(out()).toBe('\x1Ebatch\n' + keys.map(expectedFrame).join(''));
+      await done;
+    });
+  });
+
+  it('G4: ten keys never have more than four requests in flight, and do overlap', async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    mockRequest.mockImplementation(async (_method: string, path: string) => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight--;
+      return issueOf(keyOfPath(path), 'a');
+    });
+    const keys = Array.from({ length: 10 }, (_, i) => `ACME-${i + 1}`);
+    await freshProgram().parseAsync(['node', 'jira', 'get', ...keys]);
+    expect(maxInFlight).toBeLessThanOrEqual(4);
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(out()).toBe('\x1Ebatch\n' + keys.map(expectedFrame).join(''));
   });
 
   it.each(['--json', '--short'])('%s with two keys is a usage error with nothing on stdout', async (flag) => {
