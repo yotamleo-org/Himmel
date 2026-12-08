@@ -69,6 +69,7 @@ vsign() {
   local vmac
   mkdir -p "$HOME/.config/himmel"
   [ -s "$HOME/.config/himmel/go-hmac.key" ] || printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
+  case "$2" in "$tmp"/*) ;; *) echo "FAIL: outside temp root: $2" >&2; return 1 ;; esac
   vmac="$(cat "$2" | bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" "$1" "$(basename "$2" .md)")" || { echo "FAIL: cannot sign $2" >&2; return 1; }
   printf 'mac: %s\n' "$vmac" >> "$2"
 }
