@@ -26,7 +26,7 @@ and from the deterministic tools, not from your own reasoning. So:
 - Before every worker `delegate_task`, run
   `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh check <brief> --model <model> --effort <effort>`
   (add `--profile maintainer-hooks` for a hook-editing lane, and `--instance <provider instance>` for a Codex
-  launch so the Codex weekly usage is checked). Launch only on `PREFLIGHT OK`; a
+  or Antigravity launch so the Codex weekly usage or the Antigravity model's quota pool is checked). Launch only on `PREFLIGHT OK`; a
   `PREFLIGHT <CODE>` refusal names what would have started the worker blocked. A `PREFLIGHT ROUTE` refusal
   prints the route the table configures for that kind; relaunch with it, or raise the mismatch to the main
   chief. A `PREFLIGHT BANK defer until=<time>` refusal means the Codex weekly usage is low: do not start the
