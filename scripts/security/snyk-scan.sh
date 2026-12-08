@@ -1,63 +1,6 @@
 #!/usr/bin/env bash
-# snyk-scan.sh — scan the himmel checkout with the Snyk CLI (Open Source + Code),
-# write the raw JSON plus a short summary into the state repo, and exit 1 on any
-# High or Critical finding.
-#
-#   snyk-scan.sh [--repo <path>] [--out-dir <dir>] [--date YYYY-MM-DD]
-#   snyk-scan.sh --forks [...]    scan the forks himmel vendors or pins instead of the checkout
-#   snyk-scan.sh --check          preflight only: prints OK or WARN, always exits 0
-#
-# Output: <out-dir>/<date>.json (raw Open Source result array + raw Code SARIF +
-# code_status) and <out-dir>/<date>.summary.md. --out-dir defaults to
-# <handover root>/<user>/<bucket>/specs/security/snyk (the state repo bucket).
-#
-# Exit: 0 clean, 1 High/Critical found, 2 preflight/quota/scan failure.
-#
-# Preflight: snyk on PATH and `snyk whoami --experimental` succeeds. The token
-# lives in snyk's own config; this script never reads it and never prints it.
-#
-# Open Source runs `snyk test --all-projects --json --severity-threshold=medium`
-# (Low is noise at this scale); the High/Critical gate is this script's own count.
-# A result that is not a project object (vulnerabilities array, no error key) exits 2.
-#
-# Code triage: Snyk Code reads no .snyk ignore block, so a Code High
-# that has been looked at is recorded in scripts/security/snyk-code-triage.tsv, one row per
-# finding: <SARIF fingerprints.identity>, <verdict: fixed|hardened|false-positive>, <reason>. Only
-# an UNTRIAGED Code High (id not in that list, or a result with no id) counts toward the exit code.
-# A `fixed` row records a fix and suppresses nothing: that id coming back in a scan gates, so the scan
-# is the regression check. `hardened` and `false-positive` rows stay suppressed while Snyk reports them;
-# the summary lists the untriaged and the triaged findings separately by rule and file:line. The raw
-# SARIF in <date>.json is never changed and nothing is ignored in Snyk. A row with no id, an unknown
-# verdict or no reason exits 2 before any scan runs. Open Source findings are never triaged.
-#
-# Quota: the free plan allows 400 Open Source, 100 Code, 300 IaC and 100
-# Container tests per period (docs.snyk.io/snyk-platform-administration/
-# groups-and-organizations/usage-settings). Open Source counts ONE TEST PER
-# MANIFEST under --all-projects, Code one per repository
-# (docs.snyk.io/working-with-snyk/what-counts-as-a-test), so the guard counts
-# tests, not runs. It sums <state dir>/usage-YYYY-MM.tsv (date, product, tests)
-# and refuses a run whose estimated tests would pass the cap. Caps default well
-# below the free limits: SNYK_SCAN_OS_CAP=200, SNYK_SCAN_CODE_CAP=50.
-#
-#
-# Forks mode (--forks): shallow-fetches each fork at the ref himmel pins (qmd and graphify from
-# scripts/lib/*-bin.sh, claude-hud from scripts/upstreams.json, and
-# claude-obsidian from marketplace.json) into a scratch dir, runs the Open Source scan on it and
-# writes <date>.forks.json plus <date>.forks.summary.md with one section per fork. A fork that
-# tracks its upstream also gets a scan of the upstream default branch, and each finding is
-# marked fixed upstream or not. Exit 1 on any High or Critical; exit 2 when a pin cannot be read, a
-# fork cannot be fetched or scanned (snyk failed, uv missing, osv.dev unreachable), the monthly quota
-# would be passed, or the usage ledger cannot be written; exit 0 otherwise. The other forks still run.
-# An upstream HEAD tree is unpinned third-party code, so one that holds a gradlew, mvnw, build.gradle*,
-# pom.xml, build.sbt or Package.swift is not scanned (snyk would run that build tool with the token in
-# env); the summary reports the skip. --no-upstream skips every upstream scan (the CI workflow's mode).
-# Snyk (1.1308.2) cannot read uv.lock ("Could not detect package manager"), and its pip scan needs
-# the packages installed; a uv.lock is exported with `uv export` and looked up on osv.dev instead.
-# The export leaves out dev groups (--no-dev), as snyk test does by default: build and test tooling is not scanned.
-#
-# Seams (tests): SNYK_BIN, SNYK_SCAN_STATE_DIR, SNYK_SCAN_OUT_DIR, SNYK_SCAN_OS_CAP, SNYK_SCAN_CODE_CAP,
-# SNYK_SCAN_FORKS (rows `name|repo-url|ref|up-or-dash` replacing the pin table), SNYK_SCAN_OSV_URL,
-# SNYK_SCAN_UV (the uv binary), SNYK_SCAN_TRIAGE (the Code triage list).
+# snyk-scan.sh: scan the himmel checkout with the Snyk CLI (Open Source + Code), write JSON + summary to the state repo.
+# Usage: snyk-scan.sh [--repo <path>] [--out-dir <dir>] [--date YYYY-MM-DD] [--forks] [--no-upstream] [--check]; exit 0 clean, 1 High/Critical, 2 failure.
 # Platform: Linux station (needs jq).
 set -uo pipefail
 

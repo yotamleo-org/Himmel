@@ -1430,6 +1430,25 @@ gb_rr start --branch gb-keys --head "${gb_h[1]}"
 gb_id2="$(sed -n 's/^id //p' "$gb_rounds/gb-keys.start.bak" 2>/dev/null)"
 if [ -n "$gb_id1" ] && [ -n "$gb_id2" ] && [ "$gb_id1" != "$gb_id2" ]; then pass "H.unique-id: two starts at one head get different ids (times $gb_t1, $(sed -n 's/^time //p' "$gb_rounds/gb-keys.start.bak"))"; else fail "H.unique-id: ids '$gb_id1' and '$gb_id2'"; fi
 
+for gb_sk in same-family-skipped standby-skipped tier-excluded keep-one-skipped; do
+    gb_branch "gb-skip-$gb_sk"
+    gb_rr start --branch "gb-skip-$gb_sk" --head "${gb_h[0]}"; gb_av "gb-skip-$gb_sk" "${gb_h[0]}" codex ok
+    gb_rr start --branch "gb-skip-$gb_sk" --head "${gb_h[1]}"
+    gb_av "gb-skip-$gb_sk" "${gb_h[1]}" codex unavailable "$gb_sk"
+    gb_rr abort --branch "gb-skip-$gb_sk" --head "${gb_h[1]}"
+    assert_eq "$gb_rc" 0 "12252 $gb_sk: a head with only skip rows is given back (err: $gb_err)"
+    assert_eq "$(gb_cat "gb-skip-$gb_sk" round)" 1 "12252 $gb_sk: .round is back to its pre-start count"
+done
+gb_branch gb-skip-dispatched
+gb_rr start --branch gb-skip-dispatched --head "${gb_h[0]}"; gb_av gb-skip-dispatched "${gb_h[0]}" codex ok
+gb_rr start --branch gb-skip-dispatched --head "${gb_h[1]}"
+gb_av gb-skip-dispatched "${gb_h[1]}" codex unavailable same-family-skipped
+gb_av gb-skip-dispatched "${gb_h[1]}" glm unavailable timeout
+gb_before="$(gb_state gb-skip-dispatched)"
+gb_rr abort --branch gb-skip-dispatched --head "${gb_h[1]}"
+assert_eq "$gb_rc" 8 "12252 control: a dispatched member beside a skip row still counts (exit 8)"
+assert_eq "$(gb_state gb-skip-dispatched)" "$gb_before" "12252 control: the refusal writes nothing"
+
 gb_branch gb-off
 gb_rr start --branch gb-off --head "${gb_h[0]}"; gb_av gb-off "${gb_h[0]}" codex ok
 gb_rr start --branch gb-off --head "${gb_h[1]}"; gb_av gb-off "${gb_h[1]}" codex ok

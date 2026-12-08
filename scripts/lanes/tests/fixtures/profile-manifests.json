@@ -200,6 +200,16 @@
     ],
     "contextBudget": 45000
   },
+  "auditor": {
+    "enabled": [
+      "graphify@himmel",
+      "handover@himmel",
+      "himmel-ops@himmel",
+      "lean-skills@himmel",
+      "qmd@himmel"
+    ],
+    "contextBudget": 45000
+  },
   "lane-content": {
     "enabled": [
       "handover@himmel",

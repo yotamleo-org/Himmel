@@ -195,7 +195,8 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `afk-grant-denied` | monitor | `scripts/lib/afk-sudo-request` | An AFK grant ask was denied on the phone, or approved and then refused by the helper: the line names what it was for, the session and its chief, and says nothing ran. The chief gets the same line in its bridge inbox. |
 | `silent-go-merge` | monitor | `scripts/handover/chief-kit/silent-go-merge.sh` | A GO'd PR whose worker went silent was merged by the chief's script. |
 | `claude-only-clear` | silent | `scripts/cr/clear-review-marker.sh` | The review marker was cleared on the Claude-only fallback after every other review lane was out. |
-| `bypass-result` | monitor | `scripts/station-ops/bypass-launchd.sh` | A bypass worker launch you answered with go or no ran, was refused, or did not run; the outcome is logged on the station. |
+| `bypass-result` | silent | `scripts/station-ops/bypass-launchd.sh` | A bypass worker launch you answered with go or no ran, or a grant or taint clear was recorded; the outcome is logged on the station. |
+| `bypass-refusal` | monitor | `scripts/station-ops/bypass-launchd.sh` | The bypass daemon refused a request, voided or did not use your go, or let a held go expire; nothing ran. |
 | `version-approval` | escalate | `scripts/handover/chief-kit/version-approval-alert.sh` | An out-of-version approval was signed for a ticket in the current version, for 14 days; 3 approvals are open. Blocks: nothing. Do: check you gave this approval, else revoke it |
 | `codex-reset-ready` | escalate | `scripts/telegram/codex-reset-alert.ts` | Codex weekly bank reached 100% (resets 2026-12-12T09:00:00.000Z) — ready for manual reset. Blocks: nothing. Do: trigger the Codex weekly reset |
 | `cache-health` | monitor | `scripts/eval/cache-health-cadence.sh` | The hourly prompt-cache health check crossed a threshold. |
@@ -206,6 +207,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `recover-ok` | monitor | `scripts/station-ops/recover.sh` | Reboot recovery finished and the bridge is back up. |
 | `cadence:himmel-doctor` | monitor | `scripts/doctor-cadence.sh` | The himmel-doctor scheduled worker reported a failure. |
 | `cadence:judge-accuracy` | monitor | `scripts/eval/judge-accuracy/judge-accuracy-cadence.sh` | The judge-accuracy scheduled worker reported a failure. |
+| `cadence:guard-fp-eval` | monitor | `scripts/eval/guard-fp-cadence.sh` | The guard-fp-eval scheduled worker reported a failure. |
 | `cadence:failure-review` | monitor | `scripts/eval/worker-digest/failure-review-cadence.sh` | The failure-review scheduled worker reported a failure. |
 | `cadence:failure-review-digest` | monitor | `scripts/eval/worker-digest/failure-review-cadence.sh` | The failure-review-digest scheduled worker reported a failure. |
 | `cadence:failure-review-route` | monitor | `scripts/eval/worker-digest/failure-route-notify.sh` | The failure-review-route scheduled worker reported a failure. |
@@ -273,7 +275,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `session-notification` | monitor | `scripts/telegram/session-status.ts` | A Claude session waits at its own prompt (the Notification hook). |
 | `api-lane-alert` | monitor | `scripts/api-lane/claude-api.sh` | An API lane call was refused or rejected and no chief inbox took it. |
 
-A message with no kind is an `unclassified` escalate and goes to the operator chat. That is deliberate in one place: `chief-wait.sh` sends a denial page with no kind when it could not write the page record, so a page that could not be remembered is never made quiet. `bypass-launchd.sh` names a kind on every line it sends: `bypass-ask` for the go-or-no ask, `bypass-failed` for a failed launch, and `bypass-result` for every verdict and refusal.
+A message with no kind is an `unclassified` escalate and goes to the operator chat. That is deliberate in one place: `chief-wait.sh` sends a denial page with no kind when it could not write the page record, so a page that could not be remembered is never made quiet. `bypass-launchd.sh` names a kind on every line it sends: `bypass-ask` for the go-or-no ask, `bypass-failed` for a failed launch, `bypass-result` for a launch or answer record, and `bypass-refusal` for every refusal.
 
 Every `monitor` row also carries an `on-alert` field that says what should happen when a line of that kind arrives. It is one of three entries: `{"do":"repair","verb":…}` runs a repair that already exists, and the verb comes from a two-entry allow-list (`doctor-fix`, `rerun:rollup`) with no free command; `{"do":"escalate","to":"chief"|"operator","reason":…}` hands the line to its owner with the reason no automatic repair is safe; `{"do":"info","why":…}` marks a success or report line that needs no action. A kind whose lines differ carries an ordered list instead: each entry has a `match` regex tried in order, and the last entry has no `match` and is the fallback, so no line of the kind is left unmapped. For `cadence:himmel-doctor` the list is applied to each finding id the line names; for every other kind it is applied to the line text. `test-message-classes.sh` fails a `monitor` row with no valid `on-alert`. Nothing reads the field yet: the alerts watcher that acts on it arrives in a later change.
 
@@ -324,7 +326,7 @@ A re-routed line keeps its chief in the send receipt, so a reply in its group fi
 
 ### Profiles
 
-`scripts/telegram/profiles.json` ships four profiles; `telegram.chats.<key>.profile` picks one by name, and a name the file does not ship runs nothing. The DM always runs `general`. A chat with no profile (Salus, a tent group) keeps the tools, prompt and `context.md` it had.
+`scripts/telegram/profiles.json` ships four profiles; `telegram.chats.<key>.profile` picks one by name, and a name the file does not ship runs nothing. The DM always runs `general`. A chat with no profile (Salus, a tent group) keeps its tools, permission envelope and `telegram.bridgeLegacyChats` behaviour unchanged, and gets the same bounded memory as a profiled run (below) with the last 10 turns. Its prompt says "This chat keeps its recent turns" and never claims a profile. A ticket session (named by its ticket key) is the exception: it keeps its unbounded `context.md` until retired. `bridgeLegacyChats` only selects the permission envelope; it neither grants nor removes memory bounds.
 
 | Profile | Handler | Tools | Context per turn |
 |---|---|---|---|
@@ -335,7 +337,7 @@ A re-routed line keeps its chief in the send receipt, so a reply in its group fi
 
 A profile only narrows: `loadProfiles` refuses a tool that an unprofiled run does not have (`Bash`, `WebFetch`, `WebSearch` or a `Bash(<prefix>:*)` rule), and `bridgeEnvelope` takes the allow list from the profile. The cwd is the same, so vault mode is not triggered. Under `--setting-sources ""` no CLAUDE.md loads, user or project (only the auto-memory `MEMORY.md` did, in a probe against a local capture server), so a profile's rules ride in the prompt.
 
-A profiled run's prompt carries its last N turns (`turns.jsonl`, kept by the poller, each turn at most 2 000 characters) and the note `context.md`, which the run may rewrite and the poller cuts to 8 KB, oldest lines first. On first use an oversized `context.md` is copied whole to `<bridge root>/memory-archive/`. A front-desk run that needs a chief appends `{"forward":"chief","why":"..."}` to the session's `forward.jsonl` (writable only for that profile); after a clean run the poller sends the operator's own lines, unchanged, to `default_chief` tagged `[front-desk, not operator]`.
+A profiled run's prompt carries its last N turns (`turns.jsonl`, kept by the poller, each turn at most 2 000 characters) and the note `context.md`, which the run may rewrite and the poller cuts to 8 KB, oldest lines first. On first use an oversized `context.md` is copied whole to `<bridge root>/memory-archive/<session>-<timestamp>.md` before it is cut, so a fact trimmed from the live note is recovered from that copy; the same holds for an unprofiled chat. Deterministic routes (reply groups, `chief-inbox`, `clip`, an unknown profile) return before any session run: they never read, trim, archive or append `context.md`, and any file left there is dead weight, never loaded. A front-desk run that needs a chief appends `{"forward":"chief","why":"..."}` to the session's `forward.jsonl` (writable only for that profile); after a clean run the poller sends the operator's own lines, unchanged, to `default_chief` tagged `[front-desk, not operator]`.
 
 Every bounded run calls `scripts/lib/usage-preflight.sh` first. `SKIPPED-BANK` (or `SKIPPED-FLEET`) backs the session off like a usage cap; any other verdict runs.
 

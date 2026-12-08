@@ -74,6 +74,45 @@ if [ "$tool" != PowerShell ]; then
     guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
 fi
 
+_rm_scratch_only() {
+    local c=$1 w p pre part rem end_opts=0 nops=0
+    local homes="${HOME:-}"
+    [ "$tool" = Bash ] || return 1
+    [ -n "$homes" ] || return 1
+    c="${c%"${c##*[![:space:]]}"}"
+    [[ $c =~ ^rm(\ [-A-Za-z0-9_./~]+)+$ ]] || return 1
+    for w in ${c#rm }; do
+        if [ "$end_opts" = 0 ]; then
+            case "$w" in
+                --) end_opts=1; continue ;;
+                --recursive|--force|--verbose) continue ;;
+                -*) [[ $w =~ ^-[rRfvI]+$ ]] || return 1; continue ;;
+            esac
+        fi
+        p=$w
+        case "$p" in \~/*) p="${HOME:-}/${p#\~/}" ;; esac
+        case "$p" in /*) ;; *) return 1 ;; esac
+        p="${p%/}"
+        case "$p/" in *//*|*/./*|*/../*) return 1 ;; esac
+        local ok=0
+        [[ $p =~ ^"$homes"/himmel_tmp/[A-Za-z0-9._-]+(/.*)?$ ]] && ok=1
+        [ "$ok" = 1 ] || return 1
+        pre=""
+        rem=${p#/}
+        while [ -n "$rem" ]; do
+            part=${rem%%/*}
+            pre="$pre/$part"
+            [ -L "$pre" ] && return 1
+            case "$rem" in */*) rem=${rem#*/} ;; *) rem="" ;; esac
+        done
+        nops=$((nops + 1))
+    done
+    [ "$nops" -ge 1 ]
+}
+if _rm_scratch_only "$cmd"; then
+    exit 0
+fi
+
 cmd_lc=$(printf '%s' "$cmd" | LC_ALL=C tr '[:upper:]\n\r' '[:lower:];;')
 _bsnl=$'\\\n'
 _bscrlf=$'\\\r\n'

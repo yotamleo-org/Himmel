@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
-# test-launcher-context-env-parity.sh — the claude-codex launcher must feed
-# the context-window env pair from the CODEX_CONTEXT_WINDOW variable
-#, and the launcher defaults the per-dispatch effort to `xhigh` (decision 223),
-# the value lanes.json declares.
-#
-# A launcher missing the CLAUDE_CODE_MAX_CONTEXT_TOKENS export would ship
-# green without this guard. The export is load-bearing: Claude
-# Code resolves the effective compact window as min(modelWindow, configured),
-# and for an out-of-catalog model (gpt-5.6-sol) modelWindow falls back to a
-# hardcoded 200000 — without the export, CODEX_CONTEXT_WINDOW is silently
-# clamped and never takes effect.
-#
-# The variable-not-literal assertion is the load-bearing one: a hardcoded
-# number reintroduces the clamp the moment a caller overrides
-# CODEX_CONTEXT_WINDOW. End-of-line is deliberately unanchored (CRLF-safe);
-# matching the VARIABLE reference is what excludes a numeric literal.
-#
+# test-launcher-context-env-parity.sh: the claude-codex launcher feeds the context-window env pair from CODEX_CONTEXT_WINDOW,
+# never a numeric literal, and defaults the dispatch effort to xhigh (decision 223).
 # bash 3.2-safe; grep + coreutils only.
 # shellcheck disable=SC2016  # literal $VAR text IS the assertion — never expand
 set -u

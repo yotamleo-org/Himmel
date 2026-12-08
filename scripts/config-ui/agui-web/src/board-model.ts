@@ -38,6 +38,7 @@ export type Board = {
     failures: { classes: { class: string; sessions: number; route: string }[]; [k: string]: unknown } | null;
     tools: Succession[];
   };
+  queue?: BoardQueue;
   legend: Legend; cards: Record<"velocity" | "health" | "tools" | "roadmap", { recommendation: string }>;
 };
 
@@ -45,12 +46,79 @@ const sectionsOf = (raw: unknown): Section[] => !Array.isArray(raw) ? [] : raw.f
   typeof s?.id === "string" && typeof s.title === "string" && typeof s.body === "string" && typeof s.tone === "string"
     ? [{ id: s.id, title: s.title, body: s.body, tone: s.tone, ...(typeof s.order === "number" ? { order: s.order } : {}) }] : []);
 
+export const QUEUE_DISPLAY_MAX = 50;
+export type QueueItem = { n: number; key: string; priority: string; title: string };
+export type BoardQueue = { version: string; total: number; doc: string; pline: string; state: "ok" | "unknown" | "unavailable"; reason: string; incoming_total: number; incoming: QueueItem[] };
+export type IncomingQueueRow = QueueItem & { displayPriority: string; line: string };
+export type IncomingQueueView =
+  | { heading: string; kind: "ok"; rows: IncomingQueueRow[]; more: number; moreLine: string | null; emptyNote: string | null }
+  | { heading: string; kind: "unknown" | "unavailable"; message: string; rows: []; more: 0; moreLine: null; emptyNote: null };
+
+const isNonNegInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+const isPosInt = (v: unknown): v is number => isNonNegInt(v) && v >= 1;
+const incompleteQueue = (): BoardQueue => ({ version: "", total: 0, doc: "", pline: "", state: "unavailable", reason: "incomplete", incoming_total: 0, incoming: [] });
+
+function queueOf(raw: unknown): BoardQueue | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return incompleteQueue();
+  const q = raw as Record<string, unknown>;
+  const emptyIncoming = q.incoming_total === 0 && Array.isArray(q.incoming) && q.incoming.length === 0;
+  if (q.state === "unavailable") {
+    if (q.version !== "" || q.doc !== "" || q.pline !== "" || q.total !== 0 || !emptyIncoming) return incompleteQueue();
+    if (typeof q.reason !== "string" || !q.reason.trim()) return incompleteQueue();
+    return { version: "", total: 0, doc: "", pline: "", state: "unavailable", reason: q.reason.trim(), incoming_total: 0, incoming: [] };
+  }
+  if (q.state !== "ok" && q.state !== "unknown") return incompleteQueue();
+  if (typeof q.version !== "string" || typeof q.doc !== "string" || typeof q.pline !== "string" || q.reason !== "" || !isNonNegInt(q.total)) return incompleteQueue();
+  const { version, doc, pline, total } = q as { version: string; doc: string; pline: string; total: number };
+  if (q.state === "unknown") return emptyIncoming ? { version, total, doc, pline, state: "unknown", reason: "", incoming_total: 0, incoming: [] } : incompleteQueue();
+  const count = q.incoming_total;
+  if (!isNonNegInt(count) || count > total || !Array.isArray(q.incoming)) return incompleteQueue();
+  const len = q.incoming.length;
+  if (count <= QUEUE_DISPLAY_MAX ? len !== count : len < QUEUE_DISPLAY_MAX || len > count) return incompleteQueue();
+  const seenKeys = new Set<string>();
+  const seenNums = new Set<number>();
+  const incoming: QueueItem[] = [];
+  for (const item of q.incoming as any[]) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return incompleteQueue();
+    if (!isPosInt(item.n) || item.n > total || seenNums.has(item.n)) return incompleteQueue();
+    if (typeof item.key !== "string" || !item.key.trim() || seenKeys.has(item.key)) return incompleteQueue();
+    if (typeof item.title !== "string") return incompleteQueue();
+    if (item.priority !== undefined && item.priority !== null && typeof item.priority !== "string") return incompleteQueue();
+    seenNums.add(item.n);
+    seenKeys.add(item.key);
+    incoming.push({ n: item.n, key: item.key, priority: typeof item.priority === "string" ? item.priority : "", title: item.title });
+  }
+  return { version, total, doc, pline, state: "ok", reason: "", incoming_total: count, incoming };
+}
+
+export function incomingQueueView(queue: BoardQueue | undefined, boardError: string | null = null): IncomingQueueView | null {
+  const failure = typeof boardError === "string" ? boardError.trim() : "";
+  if (failure) return { heading: "Incoming, in queue order", kind: "unavailable", message: `queue unavailable — ${failure}`, rows: [], more: 0, moreLine: null, emptyNote: null };
+  if (!queue) return null;
+  if (queue.state === "unavailable") return { heading: "Incoming, in queue order", kind: "unavailable", message: `queue unavailable — ${queue.reason || "incomplete"}`, rows: [], more: 0, moreLine: null, emptyNote: null };
+  const heading = `Incoming, in queue order — ${queue.version || "current"}, ${queue.total} numbered (Epics and Sub-tasks unnumbered), order of ${queue.doc || "none"}`;
+  if (queue.state === "unknown") return { heading, kind: "unknown", message: "incoming unknown: a worker or open-PR read failed", rows: [], more: 0, moreLine: null, emptyNote: null };
+  const rows = queue.incoming.slice(0, QUEUE_DISPLAY_MAX).map((r) => {
+    const displayPriority = r.priority.trim() || "no priority";
+    return { ...r, displayPriority, line: `#${r.n} of ${queue.total} · ${r.key} · ${displayPriority} · ${r.title}` };
+  });
+  const more = Math.max(0, queue.incoming_total - rows.length);
+  return {
+    heading, kind: "ok", rows, more,
+    moreLine: more > 0 ? `+${more} more incoming: the full order is on the tracker page` : null,
+    emptyNote: rows.length === 0 && more === 0 ? "No incoming tickets in queue." : null,
+  };
+}
+
 export function normalizeBoard(raw: any): Board {
-  const { sections: rawSections, sections_error: rawError, ...rest } = raw;
+  const { sections: rawSections, sections_error: rawError, queue: rawQueue, ...rest } = raw;
+  const queue = queueOf(rawQueue);
   return {
     ...rest,
     sections: sectionsOf(rawSections),
     ...(typeof rawError === "string" ? { sections_error: rawError } : {}),
+    ...(queue ? { queue } : {}),
     trends: { ...raw.trends, worker_time: raw.trends.worker_time ?? { unit: "min", today: [] } },
   };
 }

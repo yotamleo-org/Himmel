@@ -399,6 +399,45 @@ printf 'local-dirty-edit\n' > "$CHECKOUT_DIR/file.txt"
 printf 'HIMMEL_UPDATE_AUTOSTASH=1\n' > "$CHECKOUT_DIR/.env"
 out=$(HIMMEL_UPDATE_AUTOSTASH=0 bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
 assert_contains "live 0 overrides .env 1: refuses to pull" "refusing to pull into a dirty tree" "$out"
+echo "Test 7b: a concurrent fetch's extra FETCH_HEAD line does not break the pull"
+REAL_GIT_7B="$(command -v git)"
+SHIM_7B="$TMP/shim7b"; mkdir -p "$SHIM_7B"
+cat > "$SHIM_7B/git" <<EOF7B
+#!/usr/bin/env bash
+"$REAL_GIT_7B" "\$@"; rc=\$?
+if [ "\${1:-}" = fetch ]; then
+    gd="\$("$REAL_GIT_7B" rev-parse --absolute-git-dir)"
+    printf '%s\t\tbranch side of other\n' "\$("$REAL_GIT_7B" rev-parse HEAD)" >> "\$gd/FETCH_HEAD"
+fi
+exit \$rc
+EOF7B
+chmod +x "$SHIM_7B/git"
+for f in "$("$REAL_GIT_7B" --exec-path)"/*; do [ "${f##*/}" = git ] || ln -sf "$f" "$SHIM_7B/${f##*/}"; done
+make_repo_behind 1
+th7b_home="$TMP/th7b-home"; mkdir -p "$th7b_home/.claude"
+rc=0
+(cd "$CHECKOUT_DIR" && GIT_EXEC_PATH="$SHIM_7B" PATH="$SHIM_7B:$PATH" git pull --ff-only >/dev/null 2>"$TMP/ctl7b.err") || rc=$?
+assert_eq "7b control: plain 'git pull --ff-only' fails under the injected race" "128" "$rc"
+assert_contains "7b control: with the multiple-branches error" "multiple branches" "$(cat "$TMP/ctl7b.err")"
+UP7B="$(git -C "$CHECKOUT_DIR" rev-parse "@{upstream}")"
+rc=0
+out=$(GIT_EXEC_PATH="$SHIM_7B" PATH="$SHIM_7B:$PATH" HOME="$th7b_home" HERMES_HOME="$TMP/th7b-no-hermes" \
+      CLAUDE_USER_SETTINGS="$th7b_home/.claude/settings.json" CLAUDE_CONFIG_DIR="$TMP/th7b-no-claude-config" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only pull 2>&1) || rc=$?
+assert_eq "7b: --only pull under the injected race: rc 0" "0" "$rc"
+assert_eq "7b: the checkout holds upstream's tip" "$UP7B" "$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
+
+echo "Test 7c: diverged branch still fails with the unchanged detail"
+make_repo_behind 1
+git -C "$CHECKOUT_DIR" commit --quiet --allow-empty -m "local-only"
+rc=0
+out=$(HOME="$th7b_home" HERMES_HOME="$TMP/th7b-no-hermes" \
+      CLAUDE_USER_SETTINGS="$th7b_home/.claude/settings.json" CLAUDE_CONFIG_DIR="$TMP/th7b-no-claude-config" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only pull 2>&1) || rc=$?
+assert_eq "7c: diverged: rc non-zero" "1" "$([ "$rc" -ne 0 ] && echo 1 || echo 0)"
+assert_contains "7c: diverged: git's own refusal" "Not possible to fast-forward" "$out"
+assert_contains "7c: diverged: the unchanged detail" "pull was not a fast-forward" "$out"
+
 echo "Test 8: unset channel → --check output unchanged (no 'channel:' line)"
 make_repo_channel
 channel_tag_here "v0.1.0"

@@ -227,7 +227,7 @@ req_load() {
     REQ_TEXT=$(cat "$1" 2>/dev/null && printf x) || return 1 # read-sink-ok: the queue loop names queue files; --check --request names the operator's own file and prints only accepted or a refusal reason
     REQ_TEXT=${REQ_TEXT%x}
 }
-refuse() { mv "$1" "$1.refused"; log "REFUSED $2 $1"; send bypass-result "bypass-launchd refused $(basename "$1"): $2"; }
+refuse() { mv "$1" "$1.refused"; log "REFUSED $2 $1"; send bypass-refusal "bypass-launchd refused $(basename "$1"): $2"; }
 live() { [ ! -e "$Q/stop" ] && [ "$(date +%s)" -lt "$EXPIRES" ]; }
 deadline() { if [ "$until" = forever ]; then echo $(( $(date +%s) + TTL )); else echo "$EXPIRES"; fi; }
 launch_env() {
@@ -675,16 +675,16 @@ after_route_go() {
     local req=$1 code=$2 stamp grant_host
     if ! live; then
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base (stop or expiry)"
-        send bypass-result "Route step $base: refused after your go because the queue stopped."; return 0
+        send bypass-refusal "Route step $base: refused after your go because the queue stopped."; return 0
     fi
     if stale_now; then
         mv "$req.pending" "$req"; log "STALE after go $base: go not used, re-queued"
-        send bypass-result "Route step $base: your go was not used. The request waits for a restart."
+        send bypass-refusal "Route step $base: your go was not used. The request waits for a restart."
         hold; return 3
     fi
     if ! require_unused_route_grant "$base"; then
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base ($REASON)"
-        send bypass-result "Route step $base: $REASON."; return 0
+        send bypass-refusal "Route step $base: $REASON."; return 0
     fi
     if ! stamp=$(date -u +%FT%TZ) || ! grant_host=$(hostname) || ! [[ "$grant_host" =~ ^[A-Za-z0-9._-]+$ ]] ||
         ! (umask 077; mkdir -p "$(dirname "$ROUTE_GRANTS")" &&
@@ -752,16 +752,16 @@ after_untaint_go() {
     local req=$1 code=$2
     if ! live; then
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base (stop or expiry)"
-        send bypass-result "Peer taint of $ut_sid: refused after your go because the queue stopped. Nothing was cleared."; return 0
+        send bypass-refusal "Peer taint of $ut_sid: refused after your go because the queue stopped. Nothing was cleared."; return 0
     fi
     if stale_now; then
         mv "$req.pending" "$req"; log "STALE after go $base: go not used, re-queued"
-        send bypass-result "Peer taint of $ut_sid: your go was not used. The request waits for a restart."
+        send bypass-refusal "Peer taint of $ut_sid: your go was not used. The request waits for a restart."
         hold; return 3
     fi
     if ! untaint_snapshot "$ut_sid" || [ "$UT_DIGEST" != "$AK_DIGEST" ]; then
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base (the taint changed since the ask)"
-        send bypass-result "Peer taint of $ut_sid: REFUSED after go: the taint changed since the ask. Nothing was cleared; file a new request if it is still needed."
+        send bypass-refusal "Peer taint of $ut_sid: REFUSED after go: the taint changed since the ask. Nothing was cleared; file a new request if it is still needed."
         return 0
     fi
     ut_record_grant "$req" "$code" || return 0
@@ -778,11 +778,11 @@ after_go() {
     local req=$1 code=$2 sha=$3 rsha=$4 asked=$5 fleet=() lp lrc
     if ! live || [ -L "$brief" ] || [ "$(sha256_of "$brief")" != "$sha" ]; then
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base (stop, expiry, or brief changed since the ask)"
-        send bypass-result "bypass launch $base: refused after your go, the brief changed or the queue stopped. Nothing ran."; return 0
+        send bypass-refusal "bypass launch $base: refused after your go, the brief changed or the queue stopped. Nothing ran."; return 0
     fi
     if stale_now; then
         mv "$req.pending" "$req"; log "STALE after go $base: go not used, re-queued"
-        send bypass-result "bypass launch $base: your go was not used, the daemon runs older code than its checkout ($STALE_CAUSE). Nothing ran; the request waits for a restart and will be asked again." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
+        send bypass-refusal "bypass launch $base: your go was not used, the daemon runs older code than its checkout ($STALE_CAUSE). Nothing ran; the request waits for a restart and will be asked again." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
         hold; return 3
     fi
     if ! preflight; then
@@ -840,18 +840,18 @@ while :; do
         if [ -L "$req.pending" ] || [ ! -f "$req.pending" ]; then
             IFS=$US read -r _ _ _ _ name _ <<<"${HELD[$hi]}"; HELD[hi]=''; rm -f "$held"
             mv "$req.pending" "$req.refused"; log "REFUSED after go $name (the request changed since the ask)"
-            send bypass-result "bypass launch $name: refused after your go, the request changed since you were asked. Nothing ran."; continue
+            send bypass-refusal "bypass launch $name: refused after your go, the request changed since you were asked. Nothing ran."; continue
         fi
         [ "$req.pending" -nt "$held" ] || continue
         IFS=$US read -r _ code sha rsha name asked <<<"${HELD[$hi]}"; HELD[hi]=''; rm -f "$held"
         age=$(( $(date +%s) - asked ))
         if [ "$age" -lt 0 ] || [ "$age" -ge "$TTL" ]; then
             mv "$req.pending" "$req.expired"; log "REFUSED after go $name (the go expired)"
-            send bypass-result "bypass launch $name: your go expired after 6 h. Nothing ran."; continue
+            send bypass-refusal "bypass launch $name: your go expired after 6 h. Nothing ran."; continue
         fi
         if ! req_load "$req.pending" || [ "$(sha256_text "$REQ_TEXT")" != "$rsha" ]; then
             mv "$req.pending" "$req.refused"; log "REFUSED after go $name (the request changed since the ask)"
-            send bypass-result "bypass launch $name: refused after your go, the request changed since you were asked. Nothing ran."; continue
+            send bypass-refusal "bypass launch $name: refused after your go, the request changed since you were asked. Nothing ran."; continue
         fi
         check_request "$req" || { mv "$req.pending" "$req.refused"; log "REFUSED $REASON $req"; continue; }
         log "RETRY $base: the request was touched since its go was held"

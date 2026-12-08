@@ -12,7 +12,7 @@
     "seam_env_vars": ["HIMMEL_POLICY_FOLLOWS_HOME"]
   },
   "scripts/handover/merge-on-green.sh": {
-    "seam_env_vars": ["ARMAUTOMERGE", "MERGE_ON_GREEN_LOG", "HIMMEL_CONSOLE_LEG", "HANDOVER_DIR", "HIMMEL_REPO", "MERGE_STATIC_RECHECK"]
+    "seam_env_vars": ["ARMAUTOMERGE", "MERGE_ON_GREEN_LOG", "HIMMEL_CONSOLE_LEG", "HANDOVER_DIR", "HIMMEL_REPO", "MERGE_STATIC_RECHECK", "HIMMEL_POLICY_FOLLOWS_HOME"]
   },
   "scripts/handover/chief-kit/go.sh": {
     "seam_env_vars": ["HIMMEL_CONSOLE_LEG", "HIMMEL_REPO", "GO_DELIVER_BUS", "GO_DELIVER_CENSUS"]

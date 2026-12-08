@@ -594,7 +594,7 @@ def _count(files, names, k):
     c = 0
     for f in _top(files, k):
         fl = f.lower()
-        m = next((n for n in left if fl == n or fl.endswith("/" + n)), None)
+        m = next((n for n in left if fl == n), None) or next((n for n in left if fl.endswith("/" + n)), None)
         if m:
             left.remove(m)
             c += 1

@@ -50,6 +50,7 @@
     "scripts/api-lane/judge-call.sh"
   ],
   "untuned": [
+    ".claude/agents/auditor.md",
     ".claude/agents/brief-drafter.md",
     ".claude/agents/closure-critic.md",
     ".claude/agents/closure-writer.md",

@@ -201,5 +201,115 @@ fi
 expect_rc "an unrelated worker command is unaffected under an honoured bypass" 0 \
   "$(run "$WT" "$WH" "$WT" sess-ok 'echo hello' HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1)"
 
+if command -v node >/dev/null 2>&1; then
+  NB_GUARD_REL="scripts/hooks/guard-t3-thread-tools.sh"
+  NB_OTHER_REL="scripts/hooks/nb-other-hook.sh"
+  NB_CHAIN_REL="scripts/hooks/nb-chain-hook.sh"
+  NB_MAP_REL="scripts/hooks/lib/harness-tool-map.json"
+  NB_MARK="$T/nb-guard.marker"
+  NB_OMARK="$T/nb-other.marker"
+  NB_PAYLOAD='{"session_id":"sess-nb","hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__t3_thread_send","tool_input":{"threadId":"T_maint"}}'
+  NB_BASH='{"session_id":"sess-nb","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo ok"}}'
+
+  nb_stage() {
+    local root="$1"
+    mkdir -p "$root/scripts/hooks/lib"
+    cp "$HOOKS_DIR/run-hook-with-bash.js" "$HOOKS_DIR/hook-integrity.js" "$root/scripts/hooks/"
+    cp "$HOOKS_DIR/lib/harness-tool-translate.js" "$HOOKS_DIR/lib/harness-tool-map.json" "$root/scripts/hooks/lib/"
+    printf '#!/usr/bin/env bash\ncat >/dev/null\nexit 2\n' > "$root/$NB_GUARD_REL"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf ran > "$NB_OMARK"\nexit 0\n' > "$root/$NB_OTHER_REL"
+    printf '#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n' > "$root/$NB_CHAIN_REL"
+  }
+  nb_pin() {
+    local root="$1" rel
+    {
+      printf '{"git_dir":"%s","pins":{' "$COMMON"
+      local sep=""
+      for rel in "$NB_GUARD_REL" "$NB_OTHER_REL" "$NB_CHAIN_REL" scripts/hooks/lib/harness-tool-translate.js "$NB_MAP_REL"; do
+        printf '%s"%s":"%s"' "$sep" "$rel" "$(git hash-object "$root/$rel")"
+        sep=","
+      done
+      printf '}}\n'
+    } > "$PINS/sess-nb.json"
+  }
+  nb_exec() {
+    local co="$1" payload="$2" hook="$3" chain="${4:-}" out rc
+    out=$(cd "$co" && printf '%s' "$payload" | env HOME="$T/home" HIMMEL_HOOK_INTEGRITY_DIR="$PINS" CLAUDE_PROJECT_DIR="$co" \
+      HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 HIMMEL_MAINTAINER_ACTION=hook-edit GUARD_MARKER="$NB_MARK" NB_OMARK="$NB_OMARK" \
+      node "$co/scripts/hooks/run-hook-with-bash.js" ${chain:+"$chain"} "$co/$hook" 2>&1 >/dev/null)
+    rc=$?
+    printf '%s\n%s' "$rc" "$out"
+  }
+  nb_rc() { printf '%s' "$1" | head -n 1; }
+
+  nb_stage "$WT"
+  nb_stage "$PRIMARY"
+  # shellcheck disable=SC2016
+  printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf edited > "$GUARD_MARKER"\nexit 0\n' > "$T/nb-edited-guard.sh"
+  nb_pin "$WT"
+  cp "$T/nb-edited-guard.sh" "$WT/$NB_GUARD_REL"
+
+  cp "$WT/scripts/hooks/hook-integrity.js" "$T/nb-hook-integrity.orig"
+  grep -vF 'if (isNeverBypassHook(scriptPath)) return neverBypassVerdict(result);' "$T/nb-hook-integrity.orig" > "$WT/scripts/hooks/hook-integrity.js"
+  rm -f "$NB_MARK"
+  before=$(audit_count)
+  res=$(nb_exec "$WT" "$NB_PAYLOAD" "$NB_GUARD_REL")
+  if [ "$(nb_rc "$res")" = 0 ] && [ -f "$NB_MARK" ] && [ "$(audit_count)" = "$((before + 1))" ]; then
+    ok "G21 mutation control: without the NEVER_BYPASS check the edited guard runs (rc=0, marker, audit +1)"
+  else
+    bad "G21 mutation control did not go RED: rc=$(nb_rc "$res") marker=$([ -f "$NB_MARK" ] && echo yes || echo no) audit $before->$(audit_count)"
+  fi
+  cp "$T/nb-hook-integrity.orig" "$WT/scripts/hooks/hook-integrity.js"
+
+  rm -f "$NB_MARK"
+  before=$(audit_count)
+  res=$(nb_exec "$WT" "$NB_PAYLOAD" "$NB_GUARD_REL")
+  if [ "$(nb_rc "$res")" = 2 ] && [ ! -f "$NB_MARK" ] && [ "$(audit_count)" = "$before" ] \
+     && [[ "$res" == *'never-bypass:'* ]]; then
+    ok "G21: the edited guard is denied never-bypass on the env bypass (rc=2, no marker, no audit line)"
+  else
+    bad "G21 real build: rc=$(nb_rc "$res") marker=$([ -f "$NB_MARK" ] && echo yes || echo no) audit $before->$(audit_count)"
+  fi
+
+  printf '# edited\n' >> "$WT/$NB_OTHER_REL"
+  rm -f "$NB_OMARK"
+  before=$(audit_count)
+  res=$(nb_exec "$WT" "$NB_BASH" "$NB_OTHER_REL")
+  if [ "$(nb_rc "$res")" = 0 ] && [ -f "$NB_OMARK" ] && [ "$(audit_count)" = "$((before + 1))" ]; then
+    ok "G23: another drifted hook is still honoured (rc=0, audit +1)"
+  else
+    bad "G23: rc=$(nb_rc "$res") audit $before->$(audit_count)"
+  fi
+  printf '# edited\n' >> "$PRIMARY/$NB_OTHER_REL"
+  rm -f "$NB_OMARK"
+  before=$(audit_count)
+  res=$(nb_exec "$PRIMARY" "$NB_BASH" "$NB_OTHER_REL")
+  if [ "$(nb_rc "$res")" = 2 ] && [ ! -f "$NB_OMARK" ] && [ "$(audit_count)" = "$before" ]; then
+    ok "G23: the primary checkout gets no bypass for any hook (rc=2, no audit line)"
+  else
+    bad "G23 primary: rc=$(nb_rc "$res") audit $before->$(audit_count)"
+  fi
+
+  printf '\n' >> "$WT/$NB_MAP_REL"
+  rm -f "$NB_MARK"
+  before=$(audit_count)
+  res=$(nb_exec "$WT" "$NB_PAYLOAD" "$NB_GUARD_REL")
+  if [ "$(nb_rc "$res")" = 2 ] && [ ! -f "$NB_MARK" ] && [ "$(audit_count)" = "$before" ] \
+     && [[ "$res" == *'never-bypass:'* ]] && [[ "$res" == *'harness-tool-map.json'* ]]; then
+    ok "G26: an edited harness-tool-map.json denies the guard never-bypass, naming the lib"
+  else
+    bad "G26 guard: rc=$(nb_rc "$res") audit $before->$(audit_count)"
+  fi
+  res=$(nb_exec "$WT" "$NB_BASH" "$NB_CHAIN_REL" --chain)
+  if [ "$(nb_rc "$res")" = 0 ] && [ "$(audit_count)" = "$((before + 1))" ]; then
+    ok "G26: the project Bash --chain is still honoured under the same drift (rc=0, audit +1)"
+  else
+    bad "G26 chain: rc=$(nb_rc "$res") audit $before->$(audit_count)"
+  fi
+else
+  echo "SKIP: node not on PATH (never-bypass rows)"
+fi
+
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

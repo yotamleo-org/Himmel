@@ -599,9 +599,32 @@ function honourBypass(scriptPath, sessionId) {
   }
 }
 
+const NEVER_BYPASS_HOOKS = ['scripts/hooks/guard-t3-thread-tools.sh'];
+const NEVER_BYPASS_PREFIX = 'never-bypass: ';
+
+function isNeverBypassHook(hookScript) {
+  const projectDir = process.env.CLAUDE_PROJECT_DIR;
+  if (!projectDir || !hookScript) return false;
+  const lexicalRoot = normalize(path.resolve(projectDir));
+  const lexical = normalize(path.resolve(hookScript));
+  let resolved = lexical;
+  let resolvedRoot = lexicalRoot;
+  try { resolved = normalize(resolveReal(hookScript)); } catch (_e) { }
+  try { resolvedRoot = normalize(resolveReal(projectDir)); } catch (_e) { }
+  return NEVER_BYPASS_HOOKS.some((rel) => lexical === `${lexicalRoot}/${rel}` || resolved === `${resolvedRoot}/${rel}`);
+}
+
+function neverBypassVerdict(verdict) {
+  if (process.env.HIMMEL_HOOK_INTEGRITY_BYPASS_OK !== '1' || !isPinDrift(verdict.reason)) return verdict;
+  const reason = typeof verdict.reason === 'string' && verdict.reason !== '' ? verdict.reason : 'integrity check failed';
+  return { ...verdict, reason: `${NEVER_BYPASS_PREFIX}${reason}` };
+}
+
 function verifyProjectHookIntegrity(scriptPath, sessionId, cache) {
   const result = verifyIntegrityUnbypassed(scriptPath, sessionId, cache);
-  if (result.ok || process.env.HIMMEL_HOOK_INTEGRITY_BYPASS_OK !== '1') return result;
+  if (result.ok) return result;
+  if (isNeverBypassHook(scriptPath)) return neverBypassVerdict(result);
+  if (process.env.HIMMEL_HOOK_INTEGRITY_BYPASS_OK !== '1') return result;
   return honourBypass(scriptPath, sessionId) ? { ok: true } : result;
 }
 
@@ -875,7 +898,7 @@ function loadCachedRecord(sessionId, cache) {
   return loaded;
 }
 
-function verifyRunnerLibs(runnerDir, sessionId, cache) {
+function verifyRunnerLibs(runnerDir, sessionId, cache, noBypass) {
   const projectDir = process.env.CLAUDE_PROJECT_DIR;
   if (!projectDir) return { ok: true };
   const runnerForeign = pathLocality(runnerDir, projectDir) === 'foreign';
@@ -889,6 +912,7 @@ function verifyRunnerLibs(runnerDir, sessionId, cache) {
     if (verdict.ok && resolved !== normalize(path.join(realRunnerDir, rel))) {
       verdict = { ok: false, relPath: normalize(path.relative(resolveReal(projectDir), file)), reason: `${SOURCED_DENY}it resolves through a link to ${resolved}, not to its place beside the runner` };
     }
+    if (!verdict.ok && noBypass) return neverBypassVerdict(verdict);
     if (!verdict.ok && process.env.HIMMEL_HOOK_INTEGRITY_BYPASS_OK === '1' && honourBypass(file, sessionId)) verdict = { ok: true };
     if (!verdict.ok) return verdict;
   }
@@ -1096,7 +1120,12 @@ function adoptUnpinnedLib(context) {
   }
 }
 
-function denyIntegrityMismatch(scriptPath, relPath, reason) {
+function denyIntegrityMismatch(scriptPath, relPath, rawReason) {
+  const neverBypassed = typeof rawReason === 'string' && rawReason.indexOf(NEVER_BYPASS_PREFIX) === 0;
+  const reason = neverBypassed ? rawReason.slice(NEVER_BYPASS_PREFIX.length) : rawReason;
+  const bypassHint = neverBypassed
+    ? `${NEVER_BYPASS_PREFIX}this hook is never bypassed; its edit takes effect for new sessions after it merges.`
+    : `Legitimate mid-session hook edit: rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 set in the LAUNCHING shell. ${BYPASS_SCOPE}`;
   if (typeof reason === 'string' && reason.indexOf(PUBLISH_WINDOW_DENY) === 0) {
     process.stderr.write(
       `run-hook-with-bash: DENY ${path.basename(scriptPath)} — the session's hook-integrity record is `
@@ -1133,8 +1162,8 @@ function denyIntegrityMismatch(scriptPath, relPath, reason) {
     process.stderr.write(
       `run-hook-with-bash: DENY ${path.basename(scriptPath)} — a file it sources (${relPath}) cannot be vouched for: `
       + `${reason.slice(SOURCED_DENY.length)}. A guard runs every lib it sources, so an unverified lib is an `
-      + 'unverified guard. Legitimate mid-session lib edit: rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 '
-      + `set in the LAUNCHING shell. ${BYPASS_SCOPE}\n`,
+      + 'unverified guard. '
+      + `${neverBypassed ? bypassHint : `Legitimate mid-session lib edit: rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 set in the LAUNCHING shell. ${BYPASS_SCOPE}`}\n`,
     );
     return;
   }
@@ -1151,8 +1180,7 @@ function denyIntegrityMismatch(scriptPath, relPath, reason) {
     + `git-committed version pinned at session start (${relPath}). A guard that fails this check cannot `
     + 'be trusted to run tampered, so the tool call it would have evaluated is refused instead. '
     + (reason ? `Re-pin refused: ${reason}. ` : '')
-    + 'Legitimate mid-session hook edit: rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 set in the LAUNCHING shell. '
-    + `${BYPASS_SCOPE}\n`,
+    + `${bypassHint}\n`,
   );
 }
 
@@ -1198,6 +1226,7 @@ module.exports = {
   DENY_PREFIX_CLASS,
   LOCK_MAX_WAIT_MS,
   LOCK_POLL_MS,
+  NEVER_BYPASS_HOOKS,
   PIN_DIRS,
   RUNNER_LIBS,
   SAFE_SESSION_ID,
@@ -1206,6 +1235,7 @@ module.exports = {
   gitBlobSha1,
   hookIntegrityDir,
   integrityRecordPath,
+  isNeverBypassHook,
   isPinDrift,
   isProjectMember,
   isV2Record,

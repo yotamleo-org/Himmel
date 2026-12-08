@@ -17,6 +17,7 @@ const {
   denyIntegrityMismatch,
   gitBlobSha1,
   hookIntegrityDir,
+  isNeverBypassHook,
   isPinDrift,
   isProjectMember,
   isWatchdogMember,
@@ -572,6 +573,7 @@ function logChainRun(ctx, st, code) {
         stretched: st.stretched,
         preClockMs: ctx.preClockMs,
       },
+      fast: ctx.fast,
       members: st.runs,
     };
     fs.appendFileSync(file, `${JSON.stringify(row)}\n`);
@@ -1212,6 +1214,13 @@ function unrollCommand(command) {
   return unrolled;
 }
 
+function claudeLane(input, hookInput, memberInput) {
+  return Boolean(hookInput)
+    && hookInput.tool_name === 'Bash'
+    && memberInput === input
+    && !Object.prototype.hasOwnProperty.call(hookInput, 'himmel_lane');
+}
+
 function guardPayload(input, hookInput) {
   if (!hookInput || hookInput.hook_event_name !== 'PreToolUse' || hookInput.tool_name !== 'Bash') return input;
   const toolInput = hookInput.tool_input;
@@ -1226,10 +1235,10 @@ function guardPayload(input, hookInput) {
   return JSON.stringify({ ...hookInput, tool_input: { ...toolInput, command: unrolled } });
 }
 
-function translatedInput(input, sessionId, integrityCache) {
+function translatedInput(input, sessionId, integrityCache, hookScript) {
   let libs;
   try {
-    libs = verifyRunnerLibs(__dirname, sessionId, integrityCache);
+    libs = verifyRunnerLibs(__dirname, sessionId, integrityCache, hookScript !== undefined && isNeverBypassHook(hookScript));
   } catch (error) {
     libs = { ok: false, relPath: RUNNER_LIBS.join(', '), reason: `the integrity check threw: ${error.message}` };
   }
@@ -1284,6 +1293,7 @@ function runChain(members, lifecycle = false, entryTimeoutS = null) {
     integrityCache,
     input: guardPayload(memberInput, memberCall),
     hookInput,
+    fast: { verdict: 'none', reason: claudeLane(input, hookInput, memberInput) ? 'not-consulted' : 'lane' },
     sessionId,
     startedAt: chainStartedAt,
     invocation: newInvocationId(),
@@ -1348,7 +1358,7 @@ function main() {
   const input = readAllStdin();
   const hookInput = parseJsonObject(input);
   const sessionId = hookInput && typeof hookInput.session_id === 'string' ? hookInput.session_id : null;
-  const translated = translatedInput(input, sessionId);
+  const translated = translatedInput(input, sessionId, undefined, hookScript);
   if (translated.refuse) process.exit(2);
   const integrity = verifyProjectHookIntegrity(hookScript, sessionId);
   if (!integrity.ok) {
@@ -1432,6 +1442,7 @@ module.exports = {
   loneGuardTimeoutMs,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
+  claudeLane,
   memberTimeoutMs,
   isRecoverableEpipe,
   isUsable,

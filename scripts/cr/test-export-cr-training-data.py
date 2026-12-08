@@ -831,6 +831,84 @@ class TestExportCrTrainingData(unittest.TestCase):
                 rows.extend(json.loads(line) for line in fh if line.strip())
         return rows
 
+    def _amend_home(self):
+        home = os.path.join(self.root, "amend-home")
+        os.makedirs(os.path.join(home, ".config", "himmel"), exist_ok=True)
+        with open(os.path.join(home, ".config", "himmel", "go-hmac.key"), "w", encoding="utf-8") as fh:
+            fh.write("ab" * 32 + "\n")
+        return home
+
+    def _signed_amend(self, home, target_head, fid, branch, **set_fields):
+        row = {"kind": "amend", "branch": branch, "target_head": target_head, "finding_id": fid,
+               "ts": "2026-10-02T10:00:00Z", "set": set_fields}
+        auth = os.path.join(HERE, "ledger-amend-auth.js")
+        proc = subprocess.run(
+            ["node", "-e", "const r=JSON.parse(process.argv[2]);"
+             "process.stdout.write(JSON.stringify(require(process.argv[1]).sign(r)))", auth, json.dumps(row)],
+            capture_output=True, text=True, check=True, env={"HOME": home, "PATH": os.environ["PATH"]})
+        return json.loads(proc.stdout)
+
+    def _label_case(self, with_labels):
+        home = self._amend_home()
+        head, branch = self.commits[0][0], "feat/PROJ-100-alpha"
+        rows = [self._finding("codex-1", "Claim 1: the operator role widens the strict check in check_access.",
+                              head=head, branch=branch, ts="2026-10-01T10:00:00Z",
+                              reason="confirmed the operator role passes the strict gate in claim 1")]
+        if with_labels:
+            rows.append(self._signed_amend(home, head, "codex-1", branch, verdict="disproved",
+                                           reason_code="scope-creep"))
+            rows.append(self._signed_amend(home, head, "codex-1", branch, increment="in"))
+        self._publish(self.commits[5][0])
+        out = self._out("labels")
+        ledger = self._write_ledger("labels-ledger.jsonl", rows)
+        self._export(ledger, out, env={"HOME": home})
+        return self._local_rows(out), self._remote_rows(out)
+
+    def test_ex1_signed_scope_creep_disproval_exports_reason_code_and_increment(self):
+        local, remote = self._label_case(True)
+        self.assertEqual([(r["reason_code"], r["in_increment"]) for r in local], [("scope-creep", True)])
+        self.assertEqual([(r["reason_code"], r["in_increment"]) for r in remote], [("scope-creep", True)])
+
+    def test_ex2_legacy_unstamped_row_exports_null_labels(self):
+        local, remote = self._label_case(False)
+        self.assertEqual([(r["reason_code"], r["in_increment"]) for r in local], [(None, None)])
+        self.assertEqual([(r["reason_code"], r["in_increment"]) for r in remote], [(None, None)])
+
+    def test_ex3_unsigned_lowering_amend_with_reason_code_is_ignored(self):
+        home = self._amend_home()
+        head, branch = self.commits[0][0], "feat/PROJ-100-alpha"
+        rows = [
+            self._finding("codex-1", "Claim 1: the operator role widens the strict check in check_access.",
+                          head=head, branch=branch, ts="2026-10-01T10:00:00Z"),
+            self._signed_amend(home, head, "codex-1", branch, increment="in"),
+            {"kind": "amend", "branch": branch, "target_head": head, "finding_id": "codex-1",
+             "ts": "2026-10-03T10:00:00Z", "set": {"verdict": "disproved", "reason_code": "scope-creep"}},
+        ]
+        self._publish(self.commits[5][0])
+        out = self._out("unsigned")
+        self._export(self._write_ledger("unsigned-ledger.jsonl", rows), out, env={"HOME": home})
+        local = self._local_rows(out)
+        self.assertEqual([(r["verdict"], r["reason_code"], r["in_increment"]) for r in local],
+                         [("agreed", None, True)])
+
+    def test_ex3_escaped_kind_amend_is_still_filtered(self):
+        home = self._amend_home()
+        head, branch = self.commits[0][0], "feat/PROJ-100-alpha"
+        finding = os.path.join(self.root, "escaped-base.jsonl")
+        signed = json.dumps(self._signed_amend(home, head, "codex-1", branch, increment="in"))
+        with open(finding, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(self._finding(
+                "codex-1", "Claim 1: the operator role widens the strict check in check_access.",
+                head=head, branch=branch, ts="2026-10-01T10:00:00Z")) + "\n")
+            fh.write(signed.replace('"amend"', '"\\u0061mend"') + "\n")
+            fh.write('{"kind": "\\u0061mend", "branch": "%s", "target_head": "%s", "finding_id": "codex-1", '
+                     '"ts": "2026-10-03T10:00:00Z", "set": {"verdict": "disproved"}}\n' % (branch, head))
+        self.assertNotIn('"amend"', open(finding, encoding="utf-8").read())
+        self._publish(self.commits[5][0])
+        out = self._out("escaped")
+        self._export(finding, out, env={"HOME": home})
+        self.assertEqual([r["verdict"] for r in self._local_rows(out)], ["agreed"])
+
     def test_missing_or_unusable_benchmark_key_fails_closed(self):
         ledger = self._write_ledger("key-ledger.jsonl", [])
         empty_key = os.path.join(self.root, "empty-key.json")

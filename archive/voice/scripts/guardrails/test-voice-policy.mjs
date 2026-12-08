@@ -1,10 +1,6 @@
 #!/usr/bin/env node
 // test-voice-policy.mjs — invariants for the voice action policy.
-//
-// The policy is EXPECTED to change as trust grows, so these tests pin the
-// things that must survive a re-tiering, not the current tier of every action.
-// A verdict moving from deny to confirm should be a one-line edit here; an
-// invariant breaking should be loud.
+// Pins what must survive a re-tiering, not the current tier of every action.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

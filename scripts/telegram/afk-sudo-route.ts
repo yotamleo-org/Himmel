@@ -371,6 +371,12 @@ export function noticeChatFromConfig(path = AFK_SUDO_CONFIG): number | null {
     return typeof n === "number" && Number.isInteger(n) && n < 0 && n >= -1e15 && /^-[1-9][0-9]{0,15}$/.test(String(n)) ? n : null;
   } catch { return null; }
 }
+export function assertSudoChatNotReplyChat(sudoChat: number | null, access: { groups?: Record<string, { mode?: string } | undefined> } | null): void {
+  if (sudoChat === null) return;
+  if (access?.groups?.[String(sudoChat)]?.mode === "reply") {
+    throw new Error(`afk-sudo config refused: sudo chat ${sudoChat} (notice_chat_id) is also configured as a reply chat in access.json groups; use a different chat for each`);
+  }
+}
 export function operatorIdFromConfig(path = AFK_SUDO_CONFIG): number | null {
   try {
     const n = Number(JSON.parse(readFileSync(path, "utf8")).operator_id);
