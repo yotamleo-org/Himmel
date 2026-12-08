@@ -206,6 +206,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `recover-ok` | monitor | `scripts/station-ops/recover.sh` | Reboot recovery finished and the bridge is back up. |
 | `cadence:himmel-doctor` | monitor | `scripts/doctor-cadence.sh` | The himmel-doctor scheduled worker reported a failure. |
 | `cadence:judge-accuracy` | monitor | `scripts/eval/judge-accuracy/judge-accuracy-cadence.sh` | The judge-accuracy scheduled worker reported a failure. |
+| `cadence:guard-fp-eval` | monitor | `scripts/eval/guard-fp-cadence.sh` | The guard-fp-eval scheduled worker reported a failure. |
 | `cadence:failure-review` | monitor | `scripts/eval/worker-digest/failure-review-cadence.sh` | The failure-review scheduled worker reported a failure. |
 | `cadence:failure-review-digest` | monitor | `scripts/eval/worker-digest/failure-review-cadence.sh` | The failure-review-digest scheduled worker reported a failure. |
 | `cadence:failure-review-route` | monitor | `scripts/eval/worker-digest/failure-route-notify.sh` | The failure-review-route scheduled worker reported a failure. |
