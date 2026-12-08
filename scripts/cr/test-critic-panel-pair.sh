@@ -687,7 +687,7 @@ REAL_CP="$(command -v cp)"
 REAL_SHA="$(command -v sha256sum)"
 cat > "$W/cpfail/cp" <<EOS
 #!/usr/bin/env bash
-case "\${*: -1}" in */input.context) echo "cp: injected failure" >&2; exit 1 ;; esac
+case "\${*: -1}" in */input.context) echo partial > "\${*: -1}"; echo "cp: injected failure" >&2; exit 1 ;; esac
 exec "$REAL_CP" "\$@"
 EOS
 cat > "$W/shafail/sha256sum" <<EOS
@@ -700,11 +700,13 @@ chmod +x "$W/cpfail/cp" "$W/shafail/sha256sum" "$W/shafail/shasum"
 
 new_repo scope; stamp claude-opus-5-5
 run n29d both "PATH=$W/cpfail:$W/bin:$PATH" -- --context-file "$W/ctx.txt"
+has "QN29: the copy failure names its own cause" "$(cat "$W/err-n29d")" "the context file could not be copied"
 check "QN29: a failed context copy leaves no snapshot path with any reviewer" "$(awk -F '\t' '{print $6}' "$W/cap-n29d" | sort -u | tr '\n' ' ')" "noctx "
 check "QN29: a failed context copy is an incomplete config-error row with no digests" "$(qj '[pair.result, pair.reason, pair.diff_sha256 === undefined, pair.context_sha256 === undefined]')" '["incomplete","config-error",true,true]'
 
 new_repo scope; stamp claude-opus-5-5
 run n29e both "PATH=$W/shafail:$W/bin:$PATH" -- --context-file "$W/ctx.txt"
+has "QN29: the digest failure names its own cause" "$(cat "$W/err-n29e")" "the review input digest could not be computed"
 check "QN29: a failed digest is an incomplete config-error row with no digests" "$(qj '[pair.result, pair.reason, pair.diff_sha256 === undefined, pair.context_sha256 === undefined]')" '["incomplete","config-error",true,true]'
 
 if [ "$fails" -gt 0 ]; then echo "$fails failure(s)"; exit 1; fi
