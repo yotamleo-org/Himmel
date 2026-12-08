@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { declare, decisionWords, operatorDecision, type Ctx, type JiraPort } from './engine.js';
-import { repin, pinCheck } from './pin-repin.js';
+import { repin, pinCheck, sealPin } from './pin-repin.js';
 import { readChain, loadKey } from './ledger.js';
 
 const sha = (b: string) => createHash('sha256').update(b).digest('hex');
@@ -52,6 +52,17 @@ describe('pin time', () => {
     expect(readFileSync(arch, 'utf8')).toBe(ORIGINAL);
     expect(statSync(arch).mode & 0o777).toBe(0o444);
     expect(statSync(live).mode & 0o777).toBe(0o444);
+  });
+});
+
+describe('sealPin', () => {
+  it('rejects bytes that no longer hash to the expected sha, with no archive and the mode untouched', () => {
+    chmodSync(live, 0o644);
+    writeFileSync(live, 'changed after hashing');
+    const arch = join(root, 'specs', 'decisions', 'pinned', `${sha('changed after hashing')}.txt`);
+    expect(() => sealPin(ctx, live, sha(ORIGINAL))).toThrow(/changed while it was being pinned/);
+    expect(existsSync(arch)).toBe(false);
+    expect(statSync(live).mode & 0o777).toBe(0o644);
   });
 });
 
