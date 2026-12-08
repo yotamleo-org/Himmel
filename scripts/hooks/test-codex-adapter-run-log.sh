@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Paired suite for the run-log rows .codex/codex-hook-adapter.sh appends to
-# <checkout>/.claude/logs/hook-runs.jsonl. Every case runs in an isolated
-# fixture checkout, never the real run log.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
