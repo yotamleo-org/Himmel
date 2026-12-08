@@ -168,18 +168,17 @@ if (cmd === 'list') {
         b.toString('utf8').split('\n').forEach((l, i) => { if (redact(l) !== l) emit('redact-residue', f, i + 1); });
     }
 } else if (cmd === 'gl') {
-    const [rep, root, ...files] = a;
+    const [rep, root] = a;
     let hits = null;
     try { hits = JSON.parse(rd(rep).toString('utf8')); } catch { hits = null; }
     if (!Array.isArray(hits)) process.exit(2);
-    const want = new Set(files);
     const seen = new Set();
     for (const h of hits) {
-        const f = String((h && h.File) || '');
+        const f = h && typeof h.File === 'string' ? h.File : '';
         const rel = f.startsWith(`${root}/`) ? f.slice(root.length + 1) : '';
-        if (!rel || !/^[A-Za-z0-9._-]+$/.test(String(h && h.RuleID))) process.exit(2);
-        const k = `${h && h.RuleID} ${rel}`;
-        if (want.has(rel) && !seen.has(k)) { seen.add(k); emit(`gitleaks:${h.RuleID}`, rel); }
+        if (!rel || typeof h.RuleID !== 'string' || !/^[A-Za-z0-9._-]+$/.test(h.RuleID)) process.exit(2);
+        const k = `${h.RuleID} ${rel}`;
+        if (!seen.has(k)) { seen.add(k); emit(`gitleaks:${h.RuleID}`, rel); }
     }
 } else if (cmd === 'meta') {
     let m = null;
@@ -383,7 +382,7 @@ if [ "${#FILES[@]}" -gt 0 ]; then
     gitleaks detect --no-git --no-banner --redact -f json -r "$gate_tmp/gitleaks.json" --config "$ROOT/.gitleaks.toml" --source "$tree" >/dev/null 2>&1; rc=$?
     case "$rc" in
         0) ;;
-        1) helper_ingest gl "$gate_tmp/gitleaks.json" "$tree" "${FILES[@]}" ;;
+        1) helper_ingest gl "$gate_tmp/gitleaks.json" "$tree" ;;
         *) refuse "tool-missing gitleaks" ;;
     esac
 fi
