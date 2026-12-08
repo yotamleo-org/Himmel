@@ -338,7 +338,7 @@ template_version: 3
 > **Writes note:** <context, prior art, stay-off paths and narrowing notes go
 > here, never on Writes. This field is never read for paths. Writes holds no repo file: it
 > drives the `Overlaps:` line gen-briefs writes after it (each open PR and each
-> other worker of the wave that shares a path, with "merge forward if they land
+> other worker of the parallel wave that shares a path, with "merge forward if they land
 > first"), and a Writes path outside the repo is still refused at launch while
 > another worker holds it. brief-lint refuses
 > an empty Writes line, parentheses or non-path words: the chief fills the

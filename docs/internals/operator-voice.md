@@ -1,6 +1,6 @@
 # How himmel talks to the operator
 
-These rules cover every message the operator reads: Telegram, the chief console, T3,
+These rules cover every message the operator reads: Telegram, the chief terminal, T3,
 and the top of a Jira ticket. Messages between agents (briefs, handover Results, bus
 messages, reports, a ticket's agent sections) keep their full ticket keys, PR numbers
 and detail: they are cheap there, and agents need them. The operator: "we still need
@@ -34,11 +34,11 @@ The chief carries these rules as its reply style (`docs/handover/chief-adhd-brie
    message,** sent straight after the `Needs you:` line. Operator: "If you want the
    code, give the code and say, I need your approval for blah, blah, blah, and please
    type this code."
-6. **Every ask goes to Telegram and the console.** Operator: "everything that needs
+6. **Every ask goes to Telegram and the terminal.** Operator: "everything that needs
    the user should be through telegram as well as in cli as we can never know if the
    user is where. and as long as this duplication is short sentences its ok".
    The Stop hook `scripts/hooks/stop-chief-ask-mirror.sh` does the Telegram half: a
-   chief writes each ask once, in the final text of its console reply (after any tool
+   chief writes each ask once, in the final text of its terminal reply (after any tool
    call), and never posts an ask to Telegram itself. The hook hands each finished reply that holds `Needs you:` to
    `scripts/handover/chief-kit/ask-mirror.sh` through the stop queue, which posts every
    `Needs you:` block to the operator as an owed `chief-route.ts reply --kind chief-ask`
@@ -54,13 +54,13 @@ The chief carries these rules as its reply style (`docs/handover/chief-adhd-brie
    delivery receipt becomes an `owe.sh` step row in the chief's bucket, so the tick shows it.
    A numbered answer that comes from Telegram uses the phone's numbers: the chief matches
    each number to the ask texts the hook posted to the phone (one file per ask in
-   `<handover root>/.ask-mirror/<chief>.posted/`), not to its console list, and asks back when a number names two open asks or another ask
-   than its console list does.
+   `<handover root>/.ask-mirror/<chief>.posted/`), not to its terminal list, and asks back when a number names two open asks or another ask
+   than its terminal list does.
 7. **A mistake names its cause and its follow-up,** the fix or a ticket in the current
    version at High priority. Operator: "we need mistakes to be diagnosed and always
    have a followup so we do self evolve" and "always to current version as high".
    A hiccup the system healed itself gets the same diagnosis and ticket, but stays
-   in the console and the doc: no Telegram message.
+   in the terminal and the doc: no Telegram message.
 8. **No time estimates.** No "in about 15 min", no ETA, no "shortly", no "I send it
    when done". A measured past duration ("took 50 min") is a fact. A deadline the
    system enforces (a code or request that expires) stays, stated plainly: "expires
