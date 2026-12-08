@@ -51,13 +51,13 @@ case "$kind" in env|credential|tool-silent|guard-fp|safety-refusal) ;; *) die "-
 [[ $surface =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || die "--surface must be a short name (letters, digits, . _ : -), not a path"
 [ -z "$ticket" ] || [[ $ticket =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || die "--ticket must look like KEY-123"
 for v in "$lane" "$model" "$session"; do
-    [[ $v =~ ^[A-Za-z0-9._:@+-]{1,64}$ ]] || die "--lane, --model and --session take a short plain name"
+    [[ $v =~ ^[A-Za-z0-9._:@+/-]{1,64}$ ]] || die "--lane, --model and --session take a short plain name"
 done
 
 # shellcheck source=../../lib/redact.sh
 . "$HERE/../../lib/redact.sh" || die "cannot load redact.sh"
 summary=$(redact "$summary") || die "redaction failed, nothing written"
-summary=$(printf '%s' "$summary" | tr -d '\000-\037\177' | sed -E 's#[^[:space:]]*/[^[:space:]]*#[path]#g' | cut -c1-160) || die "redaction failed, nothing written"
+summary=$(printf '%s' "$summary" | tr -cd '\040-\176' | sed -E 's#[^[:space:]]*/[^[:space:]]*#[path]#g' | cut -c1-160) || die "redaction failed, nothing written"
 summary=$(printf '%s' "$summary" | sed -E 's/\\/\\\\/g; s/"/\\"/g') || die "redaction failed, nothing written"
 
 epoch=$(now)

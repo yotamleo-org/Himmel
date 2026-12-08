@@ -50,6 +50,11 @@ lacks "secret removed" "$last" "ghp_abcdefghijklmnopqrstuvwx"
 lacks "path removed" "$last" "/home/u/salus"
 contains "path marker" "$last" "[path]"
 
+bash "$SCRIPT" --kind env --surface unicode --summary "caf$(printf '\303\251') done" --model vendor/model-1 >/dev/null
+last=$(tail -n 1 "$F")
+contains "non-ascii dropped" "$last" '"summary":"caf done"'
+contains "slash model kept" "$last" '"model":"vendor/model-1"'
+
 bash "$SCRIPT" --kind tool-silent --surface quoter --summary 'said "hi" \ there' >/dev/null
 last=$(tail -n 1 "$F")
 contains "quote escaped" "$last" 'said \"hi\" \\ there'
@@ -65,7 +70,7 @@ contains "after 60s writes" "$out" "reported credential gh-cli"
 
 export HIMMEL_FAULT_NOW=1800000300
 cnt=$(bash "$SCRIPT" --count)
-check "count env" "$(printf '%s\n' "$cnt" | grep -x 'env=[0-9]*')" "env=1"
+check "count env" "$(printf '%s\n' "$cnt" | grep -x 'env=[0-9]*')" "env=2"
 check "count credential" "$(printf '%s\n' "$cnt" | grep -x 'credential=[0-9]*')" "credential=3"
 export HIMMEL_FAULT_NOW=1800200000
 cnt=$(bash "$SCRIPT" --count)
