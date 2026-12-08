@@ -331,12 +331,7 @@ EOF
     while ! mkdir "$lk" 2> /dev/null; do
         if [ "$stale" -eq 0 ]; then
             stale=1
-            if _ic_lock_stale "$lk"; then
-                if mv "$lk" "$lk.old.$$" 2> /dev/null; then
-                    if _ic_lock_stale "$lk.old.$$"; then rmdir "$lk.old.$$"; else mv "$lk.old.$$" "$lk" 2> /dev/null || rmdir "$lk.old.$$"; fi
-                fi
-                continue
-            fi
+            if _ic_lock_stale "$lk"; then rmdir "$lk" 2> /dev/null; continue; fi
         fi
         n=$((n + 1))
         if [ "$n" -gt 25 ]; then return 2; fi
@@ -356,7 +351,8 @@ EOF
         if [ "$sz" -gt 5242880 ] && [ ! -e "$gen" ]; then
             lines=$(wc -l < "$logf" | tr -d ' ')
             sha=$(_ic_sha256 < "$logf")
-            case "$sha" in *[!0-9a-f]*|'') rmdir "$lk"; return 3 ;; esac
+            case "$sha" in *[!0-9a-f]*) rmdir "$lk"; return 3 ;; esac
+            [ "${#sha}" -eq 64 ] || { rmdir "$lk"; return 3; }
             printf '# prev=%s lines=%s sha256=%s\n' "gate.log.$stamp" "$lines" "$sha" > "$nx" || { rmdir "$lk"; return 3; }
             _ic_stall rotate-1
             mv "$logf" "$gen" || { rmdir "$lk"; return 3; }
@@ -738,7 +734,7 @@ _ic_finish() {
 
 _ic_bound() {
     local b="${1:-}"
-    case "$b" in ''|*[!0-9]*) b=300 ;; *) b=$((10#$b)) ;; esac
+    case "$b" in ''|*[!0-9]*|???????*) b=300 ;; *) b=$((10#$b)) ;; esac
     [ "$b" -ge 1 ] && [ "$b" -le 300 ] || b=300
     printf '%s' "$b"
 }
@@ -750,7 +746,7 @@ interaction_call() {
     _ic_next_eval "$_IC_RUN"
     bound=$(_ic_bound "${8:-}")
     b=$bound
-    case "${INTERACTION_CALL_TIMEOUT:-}" in ''|*[!0-9]*) ;; *) t=$((10#$INTERACTION_CALL_TIMEOUT)); [ "$t" -eq 0 ] || [ "$t" -ge "$b" ] || b=$t ;; esac
+    case "${INTERACTION_CALL_TIMEOUT:-}" in ''|*[!0-9]*|???????*) ;; *) t=$((10#$INTERACTION_CALL_TIMEOUT)); [ "$t" -eq 0 ] || [ "$t" -ge "$b" ] || b=$t ;; esac
     start=$(_ic_now)
     _IC_TEND=$((start + bound + 15))
     IC_PHASE=unknown IC_TARGET=unknown _IC_GRP=U0
