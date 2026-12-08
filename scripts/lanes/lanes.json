@@ -90,7 +90,7 @@
       "provider": "grok-harness",
       "effort_map": { "knob": "reasoning_effort", "values": { "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh" } },
       "models": [
-        { "id": "grok-4.7-build-fast", "model_class": "leaf", "class_efforts": { "leaf": ["low", "medium"], "standard": ["medium", "high"] }, "chains": ["impl", "helper"], "efforts": ["low", "medium", "high"], "evidence": "docs/internals/provider-resilience-playbook.md#grok-models" }
+        { "id": "grok-4.7-build-fast", "model_class": "leaf", "class_efforts": { "leaf": ["low", "medium"] }, "chains": ["impl", "helper"], "efforts": ["low", "medium", "high"], "evidence": "docs/internals/provider-resilience-playbook.md#grok-models" }
       ],
       "probe": { "kind": "path", "cli": "cursor-agent" } },
     { "id": "ollama-local", "label": "ollama (local models)", "class": "bulk", "bestFor": "zero-egress local inference — the ONLY salus-eligible backend (per-run opt-in) and the graphify zero-egress fallback; bare model names never reach cloud, cloud is opt-in only via the -cloud suffix (structural, always holds); OLLAMA_NO_CLOUD=1 is a defense-in-depth pin, not itself the guarantee; slow, small tasks", "history": "qwen2.5-coder:7b pulled. OLLAMA_NO_CLOUD=1 is set per-machine (docs/setup/new-machine.md) and checked advisory by /himmel-doctor.", "effort": "free, local wall-clock",

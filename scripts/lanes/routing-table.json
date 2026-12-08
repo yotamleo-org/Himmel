@@ -24,7 +24,12 @@
     "min_families": 2,
     "capability": { "chain": "impl", "classes": ["leaf", "standard", "deep", "top"] },
     "chief": { "chain": "chief", "classes": ["standard", "deep", "top"] },
-    "cr_slots": { "cr-critic": { "chain": "think", "class": "deep" }, "cr-judge": { "chain": "think", "class": "deep" } }
+    "cr_slots": {
+      "cr-critic-standard": { "chain": "helper", "class": "standard" },
+      "cr-critic-deep": { "chain": "helper", "class": "deep" },
+      "cr-judge-standard": { "chain": "helper", "class": "standard" },
+      "cr-judge-deep": { "chain": "helper", "class": "deep" }
+    }
   },
   "effort_rules": {
     "sizes": ["XS", "S", "M", "L", "XL"],

@@ -763,7 +763,8 @@ export function collect(ask, { lanes = true, deps = {} } = {}) {
   if (cooling.size) {
     snapshot.cooldowns = Object.fromEntries(cooling);
     for (const rawLane of registry.lanes ?? []) {
-      if (!cooling.has(rawLane.provider ?? (rawLane.class === 'claude-tier' ? 'anthropic' : null))) continue;
+      const eff = effectiveLane(registry, rawLane);
+      if (!cooling.has(eff.provider ?? (eff.class === 'claude-tier' ? 'anthropic' : null))) continue;
       const entry = snapshot.lanes[rawLane.id];
       entry.up = false;
       entry.bank = 'spent';

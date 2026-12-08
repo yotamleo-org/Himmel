@@ -174,7 +174,7 @@ test('every answer names its rule id and table version; the id is stable per fac
 });
 
 const STATUS = 'opus spent measured weekly used=99% free=1%\nsonnet funded measured weekly used=10% free=90%\n';
-const deps = (o = {}) => ({ registry: REGISTRY, ctx: CLAUDE_ONLY, bankExec: () => STATUS, ...o });
+const deps = (o = {}) => ({ registry: REGISTRY, ctx: CLAUDE_ONLY, bankExec: () => STATUS, providerHealth: {}, ...o });
 
 test('collect keeps a spent lane with a bank note', () => {
   const s = collect({ kind: 'thinker' }, { deps: deps() });
@@ -1848,8 +1848,32 @@ test('table --check-resilience passes on the full table and fails when a slot ke
   assert.equal(leafRun.status, 1);
   assert.match(leafRun.stderr, /capability class leaf/);
   assert.ok(resilienceGaps(leafOne.table, REGISTRY).some((g) => /removing anthropic leaves 1 vendor families/.test(g)));
-  const crOne = broken((t) => { t.chains.think.lanes = ['native']; });
-  assert.ok(resilienceGaps(crOne.table, REGISTRY).some((g) => /CR slot cr-critic/.test(g)));
+  const helperOne = broken((t) => { for (const k of Object.keys(t.chains.helper.fallback)) t.chains.helper.fallback[k] = 'explicit-only'; });
+  const helperGaps = resilienceGaps(helperOne.table, REGISTRY);
+  assert.ok(helperGaps.some((g) => /CR slot cr-judge-standard \(helper\/standard\)/.test(g)), helperGaps.join('\n'));
+  assert.ok(helperGaps.some((g) => /CR slot cr-critic-deep \(helper\/deep\)/.test(g)), helperGaps.join('\n'));
+  assert.equal(rcli(['table', '--check-resilience', '--table', helperOne.path]).status, 1);
+});
+
+test('cursor-t3 never ranks standard-class work: its grok-4.7-build-fast is leaf only', () => {
+  const table = loadTable();
+  const s = familySnap();
+  s.session_trust = 'yes';
+  for (const kind of ['build', 'research']) {
+    const r = decide(table, s, { kind, named_lane: 'cursor-t3' });
+    assert.ok(r.refusal || r.lane !== 'cursor-t3', `${kind} routed to ${r.lane}`);
+  }
+  const m = REGISTRY.lanes.find((l) => l.id === 'cursor-t3').models[0];
+  assert.deepEqual(Object.keys(m.class_efforts), ['leaf']);
+});
+
+test('a Google cooldown marks down every antigravity lane, including design, creative and chief', () => {
+  const GOOGLE = { 'google-antigravity': { cooldown_until: '2026-12-08T12:30:00Z', reason: 'rate-limit' } };
+  const s = collect({ kind: 'chief', class: 'himmel-code' }, { deps: deps({ providerHealth: GOOGLE, now: at('2026-12-08T12:00:00Z'), bankExec: () => ALL_OPEN }) });
+  for (const id of ['antigravity-t3', 'antigravity-t3-design', 'antigravity-t3-creative', 'antigravity-t3-chief']) {
+    assert.equal(s.lanes[id].up, false, id);
+    assert.equal(s.lanes[id].cooldown, true, id);
+  }
 });
 
 test('copilot-cli is refused for impl, chief and think routes and admitted only for harness-smoke', () => {
