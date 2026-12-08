@@ -1,3 +1,4 @@
+// Promise: plugin-profiles refuses hostile out-of-root HOME ledger paths and checkout manifests beat ~/.claude.json or cwd .mcp.json.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync } from 'node:fs';
