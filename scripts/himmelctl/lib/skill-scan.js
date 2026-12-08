@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { resolveBash } = require('./helpers');
 
 const WRAPPER_REL = ['marketplace', 'plugins', 'obsidian-triage', 'tools', 'skillspector-scan.sh'];
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
@@ -116,7 +117,7 @@ function runSkillScan(argv, opts) {
     const c = { clean: 0, findings: 0, blocked: 0, notScanned: 0 };
     for (const dir of skills) {
       const report = path.join(reportDir, `${String(++n).padStart(3, '0')}-${path.basename(dir)}.json`);
-      const r = spawnSync('bash', [wrapper, dir, report], { env: childEnv, encoding: 'utf8' });
+      const r = spawnSync(resolveBash(), [wrapper, dir, report], { env: childEnv, encoding: 'utf8' });
       if (r.status === 0 || r.status === 4) {
         const count = issueCount(report);
         if (r.status === 4) {
