@@ -376,6 +376,27 @@ mh_run --maintainer-hooks --apply --settings-file "$MP" >/dev/null 2>&1; rc=$?
 expect_eq "P3 the second --maintainer-hooks --apply exits 0" "$rc" 0
 expect_ok "P3 a second --maintainer-hooks --apply is a no-op" cmp -s "$MP" "$T/mh-p3.after1"
 
+MP11="$T/mh-p11.json"
+jq -c --arg id "$MID" '.providerInstances |= ({($id): .[$id]} + del(.[$id]))' "$MP" > "$MP11"
+expect_eq "P11 setup: the current maintainer entry is first" "$(jq -r '.providerInstances | keys_unsorted | first' "$MP11")" "$MID"
+mh_run --maintainer-hooks --apply --settings-file "$MP11" >/dev/null 2>&1; rc=$?
+expect_eq "P11 an out-of-order current entry: --maintainer-hooks --apply exits 0" "$rc" 0
+expect_eq "P11 the maintainer entry is moved last" "$(jq -r '.providerInstances | keys_unsorted | last' "$MP11")" "$MID"
+expect_eq "P11 only the key order changed" "$(jq -S -c '.' "$MP11")" "$(jq -S -c '.' "$MP")"
+cp "$MP11" "$T/mh-p11.after1"
+mh_run --maintainer-hooks --apply --settings-file "$MP11" >/dev/null 2>&1; rc=$?
+expect_eq "P11 the next --maintainer-hooks --apply exits 0" "$rc" 0
+expect_ok "P11 an already-last entry is a no-op" cmp -s "$MP11" "$T/mh-p11.after1"
+
+MP12="$T/mh-p12.json"
+jq -c --arg id "$MID" '.providerInstances |= ({($id): (.[$id] | .config.launchArgs = "--settings /x/stale.json")} + del(.[$id]))' "$MP" > "$MP12"
+expect_eq "P12 setup: the stale maintainer entry is first" "$(jq -r '.providerInstances | keys_unsorted | first' "$MP12")" "$MID"
+mh_run --maintainer-hooks --only "$MID" --apply --settings-file "$MP12" >/dev/null 2>&1; rc=$?
+expect_eq "P12 --only on a stale first-position entry exits 0" "$rc" 0
+expect_eq "P12 the maintainer entry is refreshed" "$(launch_args "$MP12" "$MID")" "--settings $MH_SP --mcp-config $MH_MP --strict-mcp-config"
+expect_eq "P12 the maintainer entry is moved last" "$(jq -r '.providerInstances | keys_unsorted | last' "$MP12")" "$MID"
+expect_eq "P12 no other entry changed" "$(jq -S -c --arg id "$MID" '.providerInstances | del(.[$id])' "$MP12")" "$(jq -S -c --arg id "$MID" '.providerInstances | del(.[$id])' "$MP")"
+
 MP4="$T/mh-p4.json"; printf '{"providerInstances":{}}' > "$MP4"; cp "$MP4" "$T/mh-p4.orig"
 nprof() { find "$HOME/.himmel/launch-profiles" -type f 2>/dev/null | wc -l | tr -d ' '; }
 nprof4="$(nprof)"

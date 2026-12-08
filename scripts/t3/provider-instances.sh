@@ -328,6 +328,14 @@ if [ -n "$ONLY" ]; then
     NEW="$(jq -c --argjson new "$NEW" --argjson only "$ONLY_JSON" '
       reduce $only[] as $id (.; if (($new.providerInstances // {}) | has($id)) then .providerInstances[$id] = $new.providerInstances[$id] else . end)' "$FILE")" \
         || die 2 "--only merge failed"
+    case " $ONLY " in
+        *" claudeAgent_maintainer-hooks "*)
+            if [ "$MAINT" = 1 ]; then
+                NEW="$(printf '%s' "$NEW" | jq -c --arg id claudeAgent_maintainer-hooks '
+                  if (.providerInstances // {}) | has($id) then .providerInstances |= (.[$id] as $v | del(.[$id]) + {($id): $v}) else . end')" \
+                    || die 2 "maintainer reorder failed"
+            fi ;;
+    esac
 fi
 
 BAD="$(printf '%s' "$NEW" | jq -r --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE" -)" || die 2 "bypass-flag check could not run (left untouched)"
@@ -339,10 +347,15 @@ fi
 
 jq -S '.' "$FILE" > "$WORK/before.json"
 printf '%s' "$NEW" | jq -S '.' > "$WORK/after.json"
-if cmp -s "$WORK/before.json" "$WORK/after.json"; then
+REORDER=0
+if [ "$MAINT" = 1 ] && [ "$(jq -c '(.providerInstances // {}) | keys_unsorted' "$FILE")" != "$(printf '%s' "$NEW" | jq -c '(.providerInstances // {}) | keys_unsorted')" ]; then
+    REORDER=1
+fi
+if cmp -s "$WORK/before.json" "$WORK/after.json" && [ "$REORDER" = 0 ]; then
     echo "provider-instances: $FILE already carries every profile instance (no change)"
 else
     diff -u --label "$FILE (current)" --label "$FILE (proposed)" "$WORK/before.json" "$WORK/after.json"
+    [ "$REORDER" = 0 ] || echo "provider-instances: moves claudeAgent_maintainer-hooks to the last key of providerInstances"
 fi
 
 echo ""
@@ -369,7 +382,7 @@ printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" --arg denied "$DENIED_ID" 
   | select(. != "antigravity_worker" or ($agy | has("antigravity_worker")))
   | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
 
-if [ "$MODE" = apply ] && ! cmp -s "$WORK/before.json" "$WORK/after.json"; then
+if [ "$MODE" = apply ] && { ! cmp -s "$WORK/before.json" "$WORK/after.json" || [ "$REORDER" = 1 ]; }; then
     [ "$(cksum < "$FILE")" = "$SUM_READ" ] || die 2 "$FILE changed while the profiles were resolved; nothing written, re-run"
     STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
     BAK="$FILE.bak.$STAMP"
