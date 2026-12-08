@@ -1331,6 +1331,295 @@ done
 # shellcheck disable=SC2015  # A && B || C is a pass/fail row here
 grep -q 'go-gate.sh' "$HERE/merge-block-alert.sh" && grep -q 'chief_worker' "$HERE/merge-block-alert.sh" || fail "agy-static: merge-block-alert.sh does not load go-gate.sh and call chief_worker"
 
+(
+DAF=0
+dfail() { echo "FAIL: $1" >&2; DAF=1; }
+d_ok() { [ "$2" -eq 0 ] || dfail "$1 (rc $2: $3)"; }
+d_no() { [ "$2" -ne 0 ] || dfail "$1 (rc 0 where a refusal was due: $3)"; }
+d_has() { case "$2" in *"$3"*) ;; *) dfail "$1 (missing [$3] in [$2])" ;; esac; }
+REAL="$(cd "$HERE/../.." && pwd)"
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$HERE/himmel-tmp.sh" || exit 1
+D="$(himmel_tmp_mkdir test-go-gate-da)" || exit 1
+trap 'rm -rf "$D"' EXIT
+mkdir -p "$D/home/.config/himmel" "$D/handover" "$D/cache/launch-logs" "$D/disktmp" "$D/t3" "$D/bin" "$D/home/.claude/projects/nat"
+printf '%s\n' "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" > "$D/home/.config/himmel/go-hmac.key"
+chmod 600 "$D/home/.config/himmel/go-hmac.key"
+cat > "$D/bin/t3" <<'T3EOF'
+#!/usr/bin/env bash
+if [ "$#" -eq 6 ] && [ "${1:-}" = "thread" ] && [ "${2:-}" = "show" ] && [ "${4:-}" = "--messages" ]; then
+    case "${3:-}" in ""|*/*|*..*) exit 1 ;; esac
+    [ -f "$T3_FIXTURE_DIR/${3}.json" ] || exit 1
+    cat "$T3_FIXTURE_DIR/${3}.json"
+    exit 0
+fi
+exit 2
+T3EOF
+cat > "$D/bin/gh" <<'GHEOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = api ] && [ "${2:-}" = graphql ]; then printf '0 false null\n'; exit 0; fi
+exit 1
+GHEOF
+chmod +x "$D/bin/t3" "$D/bin/gh"
+export HOME="$D/home" HANDOVER_DIR="$D/handover" HIMMELCTL_CACHE_DIR="$D/cache" HIMMEL_TMP_ROOT="$D/disktmp" \
+    HIMMEL_ROUTE_LEDGER="$D/route-ledger.jsonl" USER_SLUG=tuser T3_SEND_BIN="$D/bin/t3" T3_FIXTURE_DIR="$D/t3" PATH="$D/bin:$PATH"
+unset CLAUDE_CODE_SESSION_ID HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY HIMMEL_OPEN_FAMILIES HIMMEL_TEST_FIXTURE HIMMEL_BANK_STATUS_FILE GO_DELTA_DEPTH
+
+ORIGIN_URL="$(git -C "$REAL" remote get-url origin)"
+OWN="$D/own"
+lg init -q -b main "$OWN" || exit 1
+mkdir -p "$OWN/scripts/lib" "$OWN/scripts/handover/chief-kit" "$OWN/scripts/ci"
+cp "$GO_GATE_SRC" "$OWN/scripts/lib/go-gate.sh"
+for f in git-clean.sh load-dotenv.sh user-slug.sh handover-path.sh version-bump-only.sh; do cp "$REAL/scripts/lib/$f" "$OWN/scripts/lib/$f"; done
+cp "$REAL/scripts/handover/chief-kit/delta-class.sh" "$OWN/scripts/handover/chief-kit/delta-class.sh"
+printf '^trusted/\n' > "$OWN/scripts/ci/ci-trust-paths.txt"
+printf 'base\n' > "$OWN/app.sh"
+lg -C "$OWN" remote add origin "$ORIGIN_URL"
+lg -C "$OWN" add -A && lg -C "$OWN" commit -q -m base || exit 1
+lg -C "$OWN" update-ref refs/remotes/origin/main HEAD
+GG="$OWN/scripts/lib/go-gate.sh"
+CHK="$D/chk"
+lg clone -q "$OWN" "$CHK" || exit 1
+lg -C "$CHK" remote set-url origin "$ORIGIN_URL"
+lg -C "$CHK" checkout -q -b feat/da
+BASE=$(lg -C "$CHK" rev-parse HEAD)
+dcommit() {
+    mkdir -p "$CHK/$(dirname "$1")"; printf '%s\n' "$2" >> "$CHK/$1"
+    lg -C "$CHK" add -A && lg -C "$CHK" commit -q -m "c $1 $2" && lg -C "$CHK" rev-parse HEAD
+}
+J=$(dcommit app.sh j)
+HF=$(dcommit notes.txt f)
+HF2=$(dcommit notes.txt f2)
+lg -C "$CHK" checkout -q -b da-trust "$J"; HT=$(dcommit trusted/x.txt t)
+lg -C "$CHK" checkout -q -b da-side "$BASE"; HN=$(dcommit other.txt n)
+lg -C "$CHK" checkout -q -b da-chain "$J"
+K=(); prev=$J; for i in 1 2 3 4 5 6 7 8 9; do prev=$(dcommit notes.txt "k$i"); K[i]=$prev; done
+lg -C "$CHK" checkout -q feat/da
+export HIMMEL_REPO="$CHK" CR_LEDGER="$CHK/.git/cr-critic-scores.jsonl"
+bash "$REAL/scripts/cr/set-impl-family.sh" --model gemini-4-neon --source "t3:author-da" --actor launcher --worktree "$CHK" >/dev/null || { echo "FATAL: set-impl-family" >&2; exit 1; }
+
+PRN=201 BR=feat/da
+ask_row() {
+    jq -nc --arg r "$1" --arg c "$2" --arg ph "$3" --arg dc "$4" --arg h "$5" --arg j "${6:-}" --arg q "${7:-}" \
+        '{v:1,event:"ask",kind:"ask",route_id:$r,rule:"J2",class:$c,asked:({kind:"judge",phase:$ph,delta_class:$dc,head:$h}
+          + (if $j != "" then {judged_head:$j} else {} end) + (if $q != "" then {prior_qid:$q} else {} end))}' >> "$HIMMEL_ROUTE_LEDGER"
+}
+nrid=0; RID=; newrid() { nrid=$((nrid + 1)); RID=$(printf 'dd%010x' "$nrid"); }
+tcount=0
+t3v() {
+    local qid=$1 ans=$2 head=$3 route=$4 prov=$5 model=$6 eff=$7 lane=$8 name=$9 tid jd ev
+    shift 9
+    tcount=$((tcount + 1)); tid="dat$tcount"
+    printf '{"thread":{"threadId":"%s","providerInstanceId":"%s","model":"%s","options":[{"id":"reasoningEffort","value":"%s"}],"createdBy":"agent"},"error":null}\n' \
+        "$tid" "$prov" "$model" "$eff" > "$T3_FIXTURE_DIR/$tid.json"
+    bash "$REAL/scripts/handover/launch-record.sh" "dal-$tid" bare "$lane" judge "t3:$tid" "$model" "$route" "$eff" --provider "$prov" --head "$head" --branch "$BR" --pr "$PRN" >/dev/null || return 1
+    jd="$(bash "$REAL/scripts/judge-dir.sh" --t3 "$tid")" || return 1
+    ev="$jd/ev-$tcount.md"
+    if [ "$ans" = NO-GO ]; then printf 'class: other\nclass-reason: test veto\n\nchecked diff at %s\n' "$head" > "$ev"; else printf 'checked diff at %s\n' "$head" > "$ev"; fi
+    (cd "$CHK" && bash "$REAL/scripts/handover/chief-kit/write-verdict.sh" "$qid" "$ans" "$head" --pr "$PRN" --branch "$BR" --evidence-file "$ev" \
+        --model "$model" --effort "$eff" --provider "$prov" --thread-id "$tid" --route-id "$route" --judge "$name" "$@" >/dev/null) || return 1
+}
+vpath() { find "$D/handover" -path "*/verdicts/$1/$2.md" | head -n 1; }
+gg() { ( cd "$CHK" && bash -c '. "$1"; . "${1%/*}/handover-path.sh"; shift; "$@"' _ "$GG" "$@" ) 2>&1; }
+gsnap() {
+    local fn=$1 vf=$2; shift 2
+    ( cd "$CHK" && bash -c '. "$1"; . "${1%/*}/handover-path.sh"; fn=$2; vf=$3; shift 3; go_verdict_snapshot "$vf" || exit 99; "$fn" "$GO_VERDICT_SNAP" "$@"' _ "$GG" "$fn" "$vf" "$@" ) 2>&1
+}
+SC=$(bash -c '. "$1"; . "${1%/*}/handover-path.sh"; go_verdict_scope "$2" ""' _ "$GG" "$REAL") || { echo "FATAL: scope" >&2; exit 1; }
+HR=$(bash -c '. "$1"; . "${1%/*}/handover-path.sh"; go_resolve_root "$2"' _ "$GG" "$REAL") || { echo "FATAL: root" >&2; exit 1; }
+resign() {
+    local src=$1 qid=$2 name=$3 expr=${4:-} dst mac
+    dst="$HR/$SC/verdicts/$qid/$name.md"; mkdir -p "${dst%/*}"
+    sed '$d' "$src" > "$D/rs.tmp"
+    if [ -n "$expr" ]; then sed -E "$expr" "$D/rs.tmp" > "$D/rs.tmp2" && mv "$D/rs.tmp2" "$D/rs.tmp"; fi
+    mac=$(bash -c '. "$1"; . "${1%/*}/handover-path.sh"; go_verdict_mac "$2" "$3" "$4"' _ "$GG" "$SC" "$qid" "$name" < "$D/rs.tmp") || return 1
+    { cat "$D/rs.tmp"; printf 'mac: %s\n' "$mac"; } > "$dst"
+}
+mkH() {
+    local rid; newrid; rid=$RID
+    ask_row "$rid" standard re-judge finding "$2" "${4:-$J}" "$3"
+    t3v "$1" GO "$2" "$rid" claudeAgent claude-sonnet-5-5 high claude-t3 h || { dfail "fixture: mkH $1"; return 1; }
+    HV=$(vpath "$1" h)
+}
+RJ=$(node "$REAL/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$J" --no-lanes --record | jq -er .route_id)
+t3v daq1 NO-GO "$J" "$RJ" claudeAgent claude-opus-5-5 high claude-t3 anchor || { echo "FATAL: anchor" >&2; exit 1; }
+AJ=$(vpath daq1 anchor)
+mkH daq2 "$HF" daq1; VF=$HV
+mkH dah-t "$HT" daq1; VT=$HV
+
+out=$(gsnap go_check_verdict_route "$VF" "$REAL" "$HF" daq2 "" "$CHK"); rc=$?
+d_ok "DA1: a standard finding verdict on an admitted Opus NO-GO anchor is admitted" "$rc" "$out"
+out=$(gsnap go_check_verdict_route "$VF" "$REAL" "$HF" daq2); rc=$?
+d_no "DA7: with no checkout the call is unchanged (standard verdict refused)" "$rc" "$out"
+d_has "DA7: refusal names the deep floor" "$out" "deep"
+
+out=$(gsnap go_delta_anchor_ok "$VT" "$REAL" "$HT" "$CHK"); rc=$?
+d_no "DA2a: a trust file in J..H" "$rc" "$out"; d_has "DA2a: reason" "$out" "delta classifies trust"
+out=$(gsnap go_check_verdict_route "$VT" "$REAL" "$HT" dah-t "" "$CHK"); rc=$?
+d_no "DA2b: the standard verdict stays refused" "$rc" "$out"
+
+mkA() {
+    resign "$AJ" "aq-$1" anchor "$2"
+}
+da_anchor_row() {
+    local head=${4:-$HF}
+    mkH "dah-$2" "$head" "aq-$2" || return 0
+    out=$(gsnap go_delta_anchor_ok "$HV" "$REAL" "$head" "$CHK"); rc=$?
+    d_no "$1a: anchor refused" "$rc" "$out"; d_has "$1a: reason" "$out" "$3"
+    out=$(gsnap go_check_verdict_route "$HV" "$REAL" "$head" "dah-$2" "" "$CHK"); rc=$?
+    d_no "$1b: the standard verdict stays refused" "$rc" "$out"
+}
+mkA noop 's/^(pr: [0-9]+)$/\1\ndelta: no-op/'
+da_anchor_row DA3-noop noop "no qualifying anchor record"
+mkA scope 's/^(pr: [0-9]+)$/\1\ndelta-scope: x/'
+da_anchor_row DA3-scope scope "no qualifying anchor record"
+mkA bound 's/^(pr: [0-9]+)$/\1\nbound-from: x/'
+da_anchor_row DA3-bound bound "no qualifying anchor record"
+mkdir -p "$HR/$SC/verdicts/aq-badmac"; cp "$AJ" "$HR/$SC/verdicts/aq-badmac/anchor.md"
+da_anchor_row DA3-badmac badmac "no qualifying anchor record"
+mkA otherpr 's/^pr: 201$/pr: 999/'
+da_anchor_row DA4 otherpr "no qualifying anchor record"
+mkA routenone 's/^route_id: .*/route_id: none/'
+da_anchor_row DA6a-none routenone "no qualifying anchor record"
+mkA routebad 's/^route_id: .*/route_id: ffffffffffff/'
+da_anchor_row DA6a-fail routebad "no qualifying anchor record"
+
+mkH dah-n "$HN" daq1
+out=$(gsnap go_delta_anchor_ok "$HV" "$REAL" "$HN" "$CHK"); rc=$?
+d_no "DA5a: J is not an ancestor of H" "$rc" "$out"; d_has "DA5a: reason" "$out" "not an ancestor"
+out=$(gsnap go_check_verdict_route "$HV" "$REAL" "$HN" dah-n "" "$CHK"); rc=$?
+d_no "DA5b: the standard verdict stays refused" "$rc" "$out"
+
+mkH dah-6b "$HF2" daq2 "$HF"; V6B=$HV
+out=$(gsnap go_check_verdict_route "$V6B" "$REAL" "$HF2" dah-6b "" "$CHK"); rc=$?
+d_ok "DA6b: a two-hop anchored chain is admitted" "$rc" "$out"
+pq=daq1; pj=$J
+for i in 1 2 3 4 5 6 7 8 9; do
+    mkH "dac$i" "${K[$i]}" "$pq" "$pj" || break
+    pq="dac$i"; pj="${K[$i]}"; VK[i]=$HV
+done
+out=$(gsnap go_check_verdict_route "${VK[8]}" "$REAL" "${K[8]}" dac8 "" "$CHK"); rc=$?
+d_ok "DA6c: eight anchored hops are admitted" "$rc" "$out"
+out=$(gsnap go_delta_anchor_ok "${VK[9]}" "$REAL" "${K[9]}" "$CHK"); rc=$?
+d_no "DA6c-a: nine hops" "$rc" "$out"; d_has "DA6c-a: reason" "$out" "anchor recursion past 8"
+out=$(gsnap go_check_verdict_route "${VK[9]}" "$REAL" "${K[9]}" dac9 "" "$CHK"); rc=$?
+d_no "DA6c-b: the standard verdict stays refused" "$rc" "$out"
+
+out=$(gg go_trust_verdict "$HR" daq2 "$HF" "$REAL" "$PRN" "" "$CHK"); rc=$?
+d_ok "DA8: go_trust_verdict with a 7th checkout argument admits the DA1 verdict" "$rc" "$out"
+out=$(gg go_trust_verdict "$HR" daq2 "$HF" "$REAL" "$PRN" ""); rc=$?
+d_no "NC1-base: without the checkout the same call refuses" "$rc" "$out"
+
+CHK2="$D/chk2"; lg clone -q "$OWN" "$CHK2" && lg -C "$CHK2" remote set-url origin https://github.com/other/repo.git
+out=$(gsnap go_delta_anchor_ok "$VF" "$REAL" "$HF" "$CHK2"); rc=$?
+d_no "DA9a: a checkout with another origin" "$rc" "$out"; d_has "DA9a: reason" "$out" "another origin"
+printf '#!/bin/sh\necho finding\n' > "$CHK/scripts/handover/chief-kit/delta-class.sh"
+out=$(gsnap go_delta_anchor_ok "$VT" "$REAL" "$HT" "$CHK"); rc=$?
+d_no "DA9b: a planted classifier does not hide a trust delta" "$rc" "$out"; d_has "DA9b: reason (the gate used its own copy)" "$out" "delta classifies trust"
+out=$(gsnap go_check_verdict_route "$VT" "$REAL" "$HT" dah-t "" "$CHK"); rc=$?
+d_no "DA9c: the standard verdict stays refused" "$rc" "$out"
+lg -C "$CHK" checkout -q -- scripts/handover
+
+SIDE=$(lg -C "$CHK" commit-tree -p "$J" -m side "$(lg -C "$CHK" write-tree)")
+ORIGMAIN=$(lg -C "$CHK" rev-parse refs/remotes/origin/main)
+lg -C "$CHK" update-ref refs/remotes/origin/main "$SIDE"
+out=$(gsnap go_delta_anchor_ok "$VT" "$REAL" "$HT" "$CHK"); rc=$?
+d_no "DA10a: the reviewed checkout's origin/main moved" "$rc" "$out"; d_has "DA10a: reason" "$out" "origin/main differs from the own checkout"
+out=$(gsnap go_check_verdict_route "$VF" "$REAL" "$HF" daq2 "" "$CHK"); rc=$?
+d_no "DA10a-b: the standard verdict stays refused" "$rc" "$out"
+lg -C "$CHK" update-ref refs/remotes/origin/main "$ORIGMAIN"
+mv "$OWN/scripts/ci/ci-trust-paths.txt" "$D/trust.aside"
+out=$(gsnap go_delta_anchor_ok "$VF" "$REAL" "$HF" "$CHK"); rc=$?
+d_no "DA10b: the own working list unreadable" "$rc" "$out"; d_has "DA10b: reason" "$out" "trust policy unreadable"
+out=$(gsnap go_check_verdict_route "$VF" "$REAL" "$HF" daq2 "" "$CHK"); rc=$?
+d_no "DA10b-b: the standard verdict stays refused" "$rc" "$out"
+mv "$D/trust.aside" "$OWN/scripts/ci/ci-trust-paths.txt"
+printf '^notes\\.txt$\n' >> "$OWN/scripts/ci/ci-trust-paths.txt"
+out=$(gsnap go_delta_anchor_ok "$VF" "$REAL" "$HF" "$CHK"); rc=$?
+d_no "DA10c: a pattern only in the own working list" "$rc" "$out"; d_has "DA10c: reason (union)" "$out" "delta classifies trust"
+out=$(gsnap go_check_verdict_route "$VF" "$REAL" "$HF" daq2 "" "$CHK"); rc=$?
+d_no "DA10c-b: the standard verdict stays refused" "$rc" "$out"
+lg -C "$OWN" checkout -q -- scripts/ci/ci-trust-paths.txt
+printf '^other-only/\n' > "$CHK/scripts/ci/ci-trust-paths.txt"
+out=$(gsnap go_delta_anchor_ok "$VT" "$REAL" "$HT" "$CHK"); rc=$?
+d_no "DA10d: the reviewed checkout's own list edited to drop the pattern" "$rc" "$out"; d_has "DA10d: reason" "$out" "delta classifies trust"
+out=$(gsnap go_check_verdict_route "$VT" "$REAL" "$HT" dah-t "" "$CHK"); rc=$?
+d_no "DA10d-b: the standard verdict stays refused" "$rc" "$out"
+lg -C "$CHK" checkout -q -- scripts/ci/ci-trust-paths.txt
+
+NSID="55555555-5555-4555-8555-555555555555"
+newrid; ask_row "$RID" deep first trust "$J"; RJN=$RID
+printf '{"type":"assistant","message":{"model":"claude-opus-5-5"}}\n' > "$HOME/.claude/projects/nat/$NSID.jsonl"
+bash "$REAL/scripts/handover/launch-record.sh" dal-nat bare native judge "$NSID" opus "$RJN" high --head "$J" --branch "$BR" --pr "$PRN" >/dev/null || dfail "fixture: native launch"
+njd="$(bash "$REAL/scripts/judge-dir.sh" "$PRN" n)"; printf 'native checked %s\n' "$J" > "$njd/ev.md"
+(cd "$CHK" && CLAUDE_CODE_SESSION_ID="$NSID" bash "$REAL/scripts/handover/chief-kit/write-verdict.sh" daqn GO "$J" --pr "$PRN" --branch "$BR" --evidence-file "$njd/ev.md" \
+    --model claude-opus-5-5 --effort high --route-id "$RJN" --judge anchor >/dev/null) || dfail "fixture: native anchor"
+mkH dah-nat "$HF" daqn; VNAT=$HV
+out=$(gsnap go_delta_anchor_ok "$VNAT" "$REAL" "$HF" "$CHK" cross-family); rc=$?
+d_no "DA11a: a same-family native verdict at J anchoring a cross-family admission" "$rc" "$out"; d_has "DA11a: reason" "$out" "anchor not verified cross-family"
+out=$(gsnap go_check_verdict_route "$VNAT" "$REAL" "$HF" dah-nat cross-family "$CHK"); rc=$?
+d_no "DA11b: the cross-family standard verdict stays refused" "$rc" "$out"
+out=$(gsnap go_check_verdict_route "$VNAT" "$REAL" "$HF" dah-nat "" "$CHK"); rc=$?
+d_ok "DA12: the same anchor in plain mode admits the standard verdict" "$rc" "$out | anchor: $(gsnap go_delta_anchor_ok "$VNAT" "$REAL" "$HF" "$CHK") | native: $(gsnap go_check_verdict_route "$(vpath daqn anchor)" "$REAL" "$J" daqn "" "$CHK")"
+
+lg -C "$CHK" checkout -q -b da-nc "$BASE"; R0=$(dcommit app.sh r0); NF1=$(dcommit notes2.txt a); NF2=$(dcommit notes2.txt b); lg -C "$CHK" checkout -q feat/da
+newrid; ask_row "$RID" deep first trust "$R0"; RJ2=$RID
+t3v nq1 GO "$R0" "$RJ2" claudeAgent claude-opus-5-5 high claude-t3 root || dfail "fixture: nc root"
+NEV="$(bash "$REAL/scripts/judge-dir.sh" "$PRN" p)/ev-$NF1.md"; printf 'no-op over %s\n' "$R0" > "$NEV"
+(cd "$CHK" && bash "$REAL/scripts/handover/chief-kit/write-verdict.sh" nq1 GO "$NF1" --pr "$PRN" --delta-noop "$R0" --evidence-file "$NEV" --model claude-opus-5-5 --effort high >/dev/null 2>"$D/noop.err") \
+    || dfail "fixture: no-op $NF1: $(cat "$D/noop.err")"
+NQ1="$HR/$SC/verdicts/nq1"
+resign "$NQ1/delta-noop-$NF1.md" nq1 "delta-noop-$NF2" "s/for head \`$NF1\`/for head \`$NF2\`/;s/^delta-judged: .*/delta-judged: $NF1/"
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+out=$(gg go_cf_noop_root "$HR" nq1 "$PRN" "$BR" "$CHK" "$NF2" "$REAL"); rc=$?
+d_ok "NC3: a valid chain prints the six-field line" "$rc" "$out"
+read -ra nc3_f <<< "$out"; set -- "${nc3_f[@]}"
+[ "$#" -eq 6 ] || dfail "NC3: not six fields: $out"
+[ "${1:-}" = nq1 ] && [ "${2:-}" = "$(sha "$NQ1/delta-noop-$NF2.md")" ] && [ "${3:-}" = root ] && [ "${4:-}" = "$(sha "$NQ1/root.md")" ] && [ "${5:-}" = "$R0" ] \
+    || dfail "NC3: fields differ from sha256sum of the files: $out"
+out=$(gg go_trust_verdict "$HR" nq1 "$NF2" "$REAL" "$PRN" "" "$CHK"); rc=$?
+d_ok "NC1: the go.sh carry through go_trust_verdict with a checkout and no policy still admits" "$rc" "$out"
+
+ncq() {
+    local f
+    for f in "$NQ1"/*.md; do
+        if [ "${f##*/}" = root.md ]; then resign "$f" "nq-$1" root "${2:-}"; else resign "$f" "nq-$1" "$(basename "${f%.md}")"; fi
+    done
+}
+nc_refuse() {
+    out=$(gg go_cf_noop_root "$HR" "nq-$1" "$PRN" "$BR" "$CHK" "$NF2" "$REAL"); rc=$?
+    d_no "NC2/NC6: $1 refused" "$rc" "$out"; d_has "NC2/NC6: $1 reason" "$out" "$2"
+}
+ncq not-t3 's/^writer-session: t3:.*/writer-session: native-xyz/'; nc_refuse not-t3 "root is not a T3 writer"
+ncq route-none 's/^route_id: .*/route_id: none/'; nc_refuse route-none "no route id"
+ncq other-branch 's/^branch: .*/branch: feat\/other/'; nc_refuse other-branch "root is on another branch"
+ncq same-family 's/^model: .*/model: gemini-4-neon/;s/^provider: .*/provider: antigravity/'; nc_refuse same-family "cross-family"
+ncq amb ''; resign "$NQ1/root.md" nq-amb root2 ''; nc_refuse amb "ambiguous root"
+ncq badmac ''; printf 'tamper\n' >> "$HR/$SC/verdicts/nq-badmac/delta-noop-$NF1.md"; nc_refuse badmac "no valid mac"
+ncq cyc ''; resign "$NQ1/delta-noop-$NF1.md" nq-cyc "delta-noop-$NF1" "s/^delta-judged: .*/delta-judged: $NF2/"; nc_refuse cyc "cycle"
+
+ncq both ''; resign "$NQ1/root.md" nq-both real2 "s/for head \`$R0\`/for head \`$NF2\`/"
+: > "$D/nc-count"
+out=$(cd "$CHK" && NC_COUNT="$D/nc-count" bash -c '. "$1"; . "${1%/*}/handover-path.sh"; eval "$(declare -f go_noop_carry | sed "1s/go_noop_carry/orig_noop_carry/")"
+    go_noop_carry() { printf x >> "$NC_COUNT"; orig_noop_carry "$@"; }
+    go_cf_noop_root "$2" nq-both "$3" "$4" "$5" "$6" "$7" >/dev/null' _ "$GG" "$HR" "$PRN" "$BR" "$CHK" "$NF2" "$REAL" 2>&1)
+[ "$(wc -c < "$D/nc-count" | tr -d ' ')" -ge 1 ] || dfail "NC4: go_noop_carry was not called with a real GO and a no-op at H ($out)"
+
+resign "$NQ1/delta-noop-$NF2.md" daq2 "delta-noop-$HF2" "s/for head \`$NF2\`/for head \`$HF2\`/;s/^delta-judged: .*/delta-judged: $HF/"
+out=$(gg go_cf_noop_root "$HR" daq2 "$PRN" "$BR" "$CHK" "$HF2" "$REAL"); rc=$?
+d_ok "NC5: a no-op rooted at a verified standard-class finding judge GO is admitted" "$rc" "$out"
+
+ncq wrap ''
+out=$(cd "$CHK" && NC_VICTIM="$HR/$SC/verdicts/nq-wrap/root.md" bash -c '. "$1"; . "${1%/*}/handover-path.sh"; eval "$(declare -f go_noop_carry | sed "1s/go_noop_carry/orig_noop_carry/")"
+    go_noop_carry() { printf "\n" >> "$NC_VICTIM"; orig_noop_carry "$@"; }
+    go_cf_noop_root "$2" nq-wrap "$3" "$4" "$5" "$6" "$7"' _ "$GG" "$HR" "$PRN" "$BR" "$CHK" "$NF2" "$REAL" 2>&1); rc=$?
+d_no "NC7: a rewritten record" "$rc" "$out"; d_has "NC7: reason" "$out" "evidence changed during the proof"
+
+ncq sym ''; ln -s "$NQ1/root.md" "$HR/$SC/verdicts/nq-sym/link.md"; nc_refuse sym "non-regular entry"
+
+exit "$DAF"
+) || FAIL=1
+
 if [ "$FAIL" -eq 0 ]; then
     echo "PASS: test-go-gate.sh"
     exit 0

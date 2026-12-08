@@ -14,7 +14,9 @@ const t3SessionId = /^t3:([A-Za-z0-9][A-Za-z0-9._:-]{0,127})$/;
 const T3_LANES = new Set([
   't3', 'antigravity-t3', 'codex-t3', 'claude-t3', 'cursor-t3', 'grok-t3', 'copilot-t3',
 ]);
-const DEEP_EFFORTS = new Set(['high', 'xhigh']);
+const SHA40 = /^[0-9a-f]{40}$/;
+const QID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const DEEP_EFFORTS =new Set(['high', 'xhigh']);
 const STANDARD_EFFORTS = new Set(['medium', 'high', 'xhigh']);
 
 const home = process.env.HOME || homedir();
@@ -30,7 +32,7 @@ function lines(path) {
 function parseCli(argv) {
   const [route, head, writer, ...rest] = argv;
   const opts = {};
-  const allowed = new Set(['--branch', '--model', '--provider', '--effort', '--pr', '--require-cross-family']);
+  const allowed = new Set(['--branch', '--model', '--provider', '--effort', '--pr', '--require-cross-family', '--delta-verified']);
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i];
     const value = rest[i + 1];
@@ -43,7 +45,38 @@ function parseCli(argv) {
   if (opts['require-cross-family'] && opts['require-cross-family'] !== 'true') {
     throw new RouteRefusal('invalid cross-family verifier option');
   }
+  if (opts['delta-verified'] && !SHA40.test(opts['delta-verified'])) {
+    throw new RouteRefusal('invalid delta-verified anchor head');
+  }
   return { route, head, writer, opts };
+}
+
+function isFindingAsk(row) {
+  return row.asked?.kind === 'judge' && row.asked.phase === 're-judge' && row.asked.delta_class === 'finding';
+}
+
+function deltaAnchor(asks, head) {
+  if (!asks.every(isFindingAsk)) throw new RouteRefusal('not a re-judge finding route');
+  const judged = new Set(asks.map(row => row.asked.judged_head ?? null));
+  if (judged.size > 1) throw new RouteRefusal('asks disagree on judged_head');
+  const [j] = judged;
+  if (j === null) throw new RouteRefusal('ask lacks judged_head');
+  if (typeof j !== 'string' || !SHA40.test(j) || j === head) {
+    throw new RouteRefusal('ask judged_head is not a distinct 40-hex head');
+  }
+  const priors = new Set(asks.map(row => row.asked.prior_qid ?? null));
+  if (priors.has(null)) throw new RouteRefusal('ask lacks prior_qid');
+  if (priors.size > 1) throw new RouteRefusal('asks disagree on prior_qid');
+  const [q] = priors;
+  if (typeof q !== 'string' || !QID.test(q)) throw new RouteRefusal('ask prior_qid is malformed');
+  return { judged: j, qid: q };
+}
+
+function deltaAsk(argv) {
+  if (argv.length !== 3 || !SHA40.test(argv[2])) throw new RouteRefusal('usage: --delta-ask <route> <head>');
+  const [, route, head] = argv;
+  const { judged, qid } = deltaAnchor(routeAsks(route, head), head);
+  process.stdout.write(`${judged} ${qid}\n`);
 }
 
 function routeAsks(route, head) {
@@ -390,7 +423,14 @@ function verify(argv) {
   const ranks = [rank(trust.class), ...asks.map(row => rank(row.class))];
   const deep = rank('deep');
   if (deep < 0 || ranks.includes(-1) || ranks[0] < deep) throw new RouteRefusal('the required route class is unreadable');
-  const required = Math.max(...ranks);
+  let required = Math.max(...ranks);
+  if (opts['delta-verified']) {
+    if (!asks.every(isFindingAsk)) throw new RouteRefusal('not a re-judge finding route');
+    if (asks.some(row => row.asked.judged_head !== opts['delta-verified'])) {
+      throw new RouteRefusal('judged_head mismatch');
+    }
+    required = Math.max(...ranks.slice(1));
+  }
   if (isNative) {
     if (opts['require-cross-family'] === 'true') throw new RouteRefusal('strict cross-family verification requires a T3 judge session');
     verifyNative(table, registry, rank, required, asks, route, writer, opts);
@@ -400,7 +440,9 @@ function verify(argv) {
 }
 
 try {
-  verify(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  if (argv[0] === '--delta-ask') deltaAsk(argv);
+  else verify(argv);
 } catch (error) {
   const reason = error instanceof RouteRefusal ? error.message : 'the route ledger, launch record or transcript could not be read';
   process.stdout.write(`judge route refused: ${reason}.\n`);

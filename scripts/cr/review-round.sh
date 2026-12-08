@@ -2184,6 +2184,48 @@ if [ "$verb" = "judge-go" ]; then
             exit 8
         fi
         cf_hdr="$(printf '%s' "$cf_snap" | go_header_lines /dev/stdin)"
+        if grep -qx 'delta: no-op' <<< "$cf_hdr"; then
+            if [ "$cf_name" != "delta-noop-$jg_head" ]; then
+                echo "review-round: no-op name does not match head: $cf_name is not delta-noop-$jg_head - cross-family judge-go refused" >&2
+                exit 8
+            fi
+            if ! cf_proof="$(go_cf_noop_root "$cf_root" "$cf_qid" "$pr" "$branch" "$PWD" "$jg_head" "$HIMMEL_ROOT" 2>&1)"; then
+                printf 'review-round: cross-family no-op judge-go refused: %s\n' "$cf_proof" >&2
+                exit 8
+            fi
+            read -r _ cf_n_sha cf_r_name cf_r_sha cf_r_head cf_m_sha <<< "$cf_proof"
+            cf_source_sha=$(printf '%s' "$cf_snap" | go_record_sha256) || { echo "review-round: cannot digest the signed verdict snapshot" >&2; exit 5; }
+            if [ "$cf_n_sha" != "$cf_source_sha" ]; then
+                echo "review-round: no-op digest differs from the proof - cross-family judge-go refused" >&2
+                exit 8
+            fi
+            if ! cf_nogo="$(go_nogo_after "$cf_vdir" "$pr" "$PWD" "$jg_head" "" "$cf_scope" 2>&1)"; then
+                printf 'review-round: cross-family judge-go vetoed by judge NO-GO: %s\n' "$cf_nogo" >&2
+                exit 8
+            fi
+            if ! go_verdict_snapshot "$cf_vdir/$cf_qid/$cf_r_name.md" || [ "$(printf '%s' "$GO_VERDICT_SNAP" | go_record_sha256)" != "$cf_r_sha" ]; then
+                echo "review-round: the root record changed after the proof - cross-family judge-go refused" >&2
+                exit 8
+            fi
+            cf_rhdr="$(printf '%s' "$GO_VERDICT_SNAP" | go_header_lines /dev/stdin)"
+            cf_model="$(printf '%s\n' "$cf_rhdr" | sed -n 's/^model: //p' | head -n 1)"
+            cf_provider="$(printf '%s\n' "$cf_rhdr" | sed -n 's/^provider: //p' | head -n 1)"
+            cf_family="$(node -e 'const mf = require(process.argv[1]); process.stdout.write(mf.familyOf(process.argv[2]) || "");' "$HIMMEL_ROOT/scripts/lib/model-family.cjs" "$cf_model" 2>/dev/null)" || cf_family=""  # swallow-ok: empty family fails closed below
+            if [ -z "$cf_provider" ] || [ -z "$cf_family" ]; then
+                echo "review-round: the no-op root verdict lacks a signed provider or a recognized model family - cross-family judge-go refused" >&2
+                exit 8
+            fi
+            jg_hit="$cf_qid/$cf_name"
+            jg_ledger="$git_dir/cr-critic-scores.jsonl"
+            cf_row="$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg repo "$cf_repo" --argjson pr "$pr" \
+                --arg branch "$branch" --arg head "$jg_head" --arg source "judge:$jg_hit" --arg source_sha "$cf_source_sha" \
+                --arg jp "$cf_provider" --arg jm "$cf_model" --arg jf "$cf_family" \
+                --arg rh "$cf_r_head" --arg rs "judge:$cf_qid/$cf_r_name" --arg rsh "$cf_r_sha" --arg msh "$cf_m_sha" \
+                '{kind:"judge-go",cross_family:true,ts:$ts,repo:$repo,pr:$pr,branch:$branch,head:$head,status:"ok",source:$source,source_sha256:$source_sha,judge_provider:$jp,judge_model:$jm,judge_family:$jf,delta:"no-op",root_head:$rh,root_source:$rs,root_source_sha256:$rsh,manifest_sha256:$msh}')" || exit 5
+            printf '%s\n' "$cf_row" >> "$jg_ledger" || exit 5
+            printf '%s\n' "$jg_hit"
+            exit 0
+        fi
         cf_vpr="$(printf '%s\n' "$cf_hdr" | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)"
         if [ "$cf_vpr" != "$pr" ]; then
             echo "review-round: selected verdict PR ($cf_vpr) does not match PR #$pr - cross-family judge-go refused" >&2
@@ -2207,11 +2249,11 @@ if [ "$verb" = "judge-go" ]; then
             echo "review-round: cross-family judge-go requires a non-none route_id" >&2
             exit 8
         fi
-        if ! cf_why="$(go_check_verdict_route "$cf_snap" "$HIMMEL_ROOT" "$jg_head" "$cf_qid" cross-family)"; then
+        if ! cf_why="$(go_check_verdict_route "$cf_snap" "$HIMMEL_ROOT" "$jg_head" "$cf_qid" cross-family "$PWD")"; then
             printf 'review-round: cross-family judge-go route check refused: %s\n' "$cf_why" >&2
             exit 8
         fi
-        if ! cf_why="$(go_trust_verdict "$cf_root" "$cf_qid" "$jg_head" "$HIMMEL_ROOT" "$pr" "")"; then
+        if ! cf_why="$(go_trust_verdict "$cf_root" "$cf_qid" "$jg_head" "$HIMMEL_ROOT" "$pr" "" "$PWD")"; then
             printf 'review-round: cross-family judge-go refused: %s\n' "$cf_why" >&2
             exit 8
         fi
