@@ -55,5 +55,3 @@
 ^scripts/vm/test-after-report\.sh$	/tmp/quiet-run-ar-acme-2623-	asserts the log path pattern produced inside the test VM guest
 ^scripts/vm/test-inventory\.sh$	"/tmp/inv-\$L[AB]/home\.sha"	compares inventory files collected inside the test VM guest
 ^scripts/evidence/record\.sh$	^[ ]*(--tmpfs /tmp|--bind "\$run/tmp" /tmp|--setenv TMPDIR /tmp|for d in /mnt /media /srv /var/tmp /opt/himmel; do)$	Decision 1984: private bwrap guest-namespace mount points and guest TMPDIR only, never host /tmp
-^scripts/hooks/block-destructive-commands\.sh$	/tmp/claude-\[0-9\]\+	matches Claude Code's session scratchpad path, which lives under /tmp; the guard recognises it, writes nothing there
-^scripts/hooks/test-block-destructive-commands-d\.sh$	^_scr=	fixture for the session scratchpad match
