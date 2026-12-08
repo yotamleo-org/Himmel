@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard: bash + node + jq + (sha256sum|shasum).
-# test-provenance-js.sh -- scripts/himmelctl/lib/provenance.js,
-# and the bash<->node BYTE-IDENTITY cross-check: the same scenario is run
-# through scripts/lib/provenance.sh and through provenance.js into two scratch
-# ledgers, and the ledger rows and the backup trees must match byte for byte.
-# Runs entirely under a scratch HOME (real ~/.himmel is never touched).
+# test-provenance-js.sh: scripts/himmelctl/lib/provenance.js and the bash<->node byte-identity cross-check.
 # shellcheck disable=SC2030,SC2031  # each scenario scopes HIMMEL_PROVENANCE_DIR to its own subshell on purpose
 set -u
 

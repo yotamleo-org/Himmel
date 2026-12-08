@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# test-adopt-shared-file-clean.sh - given scopes, slice S2b-1: a project adopt keeps
-# station items out of the shared, committed .claude/settings.json and .mcp.json. The statusLine,
-# the clone-path hooks, himmel's marketplace entry and the graphify server go to the gitignored
-# local file or the on-demand registry; the shared file keeps the guard chain, the merge gate and
-# the plugin floor ids. HOME, the Claude config dir, the station list and the registry live under
-# mktemp -d; the claude CLI is a stub that writes the settings files the real one writes.
+# test-adopt-shared-file-clean.sh: a project adopt keeps station items out of the shared, committed .claude/settings.json and .mcp.json.
 set -uo pipefail
 
 W=$(cd "$(dirname "$0")/../../.." && pwd) || exit 1

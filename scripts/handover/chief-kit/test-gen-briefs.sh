@@ -272,6 +272,10 @@ has "the launcher is syntactically valid bash" "$(bash -n "$BUCKET/launch-N901.s
 has "it prints one manifest add per worker" "$out" "fleet-manifest.sh add $BUCKET/fleet.json $D2"
 { printf '%s\n' "$out" | grep -Fxq "launch with: bash $BUCKET/launch-N901.sh" && printf '%s\n' "$out" | grep -Fxq "launch with: bash $BUCKET/launch-N902.sh"; } \
     && pass "H1: it prints one launcher per line" || fail "H1: the launch lines are not one per line: $(printf '%s\n' "$out" | grep 'launch with')"
+{ [ "$(printf '%s\n' "$out" | grep -c '^launch all with: ')" = 1 ] && grep -Fxq "launch all with: bash $REPO/scripts/handover/chief-kit/launches-parallel.sh $BUCKET/launch-N901.sh $BUCKET/launch-N902.sh" <<< "$out"; } \
+    && pass "S1: it prints one 'launch all with:' line naming every launcher in workers order" || fail "S1: the launch-all line is wrong: $(printf '%s\n' "$out" | grep 'launch all with')"
+[ "$(printf '%s\n' "$out" | tail -n 1)" = "launch all with: bash $REPO/scripts/handover/chief-kit/launches-parallel.sh $BUCKET/launch-N901.sh $BUCKET/launch-N902.sh" ] \
+    && pass "S1: the launch-all line follows the per-worker launch lines" || fail "S1: the launch-all line is not last: $(printf '%s\n' "$out" | tail -n 2)"
 has "the add line for a default worker carries --lane native" "$out" "fleet-manifest.sh add $BUCKET/fleet.json $D1 --lane native"
 has "and so does the second worker's" "$out" "fleet-manifest.sh add $BUCKET/fleet.json $D2 --lane native"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -2942,7 +2946,7 @@ l_refused() {
     [ -z "$(find "$WORK/l-$2/w" -name 'sig-*' -print -quit 2>/dev/null)" ] && pass "$1: no signal file is created" || fail "$1: a signal file exists: $(ls "$WORK/l-$2/w")"
 }
 l_fired() {
-    { [ "$lrc" = 0 ] && [ -e "$WORK/l-$2/w/sig-$3" ]; } && has "$1: the launcher exits 0, touches the signal and prints fired" "$lo" "fired sig-$3" || fail "$1: rc=$lrc: $lo"
+    { [ "$lrc" = 0 ] && [ -e "$WORK/l-$2/w/sig-$3" ]; } && has "$1: the launcher exits 0, touches the signal and prints fired with its log" "$lo" "fired sig-$3 log=$WORK/l-$2/w/$3.log" || fail "$1: rc=$lrc: $lo"
 }
 l_alive() {
     p="$(cat "$WORK/l-$2/repo/scripts/handover/chief-kit/arm.pid" 2>/dev/null)"

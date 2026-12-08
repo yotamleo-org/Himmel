@@ -1,25 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-uninstall.sh: hermetic tests for the himmelctl `uninstall`
-# subcommand (§5.5 locked decision). Mirrors
-# test-wizard-derive.sh conventions: a stub PATH via scripts/lib/hermetic-path.sh,
-# a fake HOME, node launched by absolute path, HIMMELCTL_REPO_ROOT pointed at a
-# throwaway fixture carrying a no-op uninstall.sh stub so a real
-# uninstall (killing the telegram bridge, removing scheduled tasks, uninstalling
-# plugins/hooks, unwiring ~/.claude/settings.json) is never triggered against
-# the real machine. The flag-assertion case is the one that deliberately reads
-# the REAL uninstall.sh.
-#
-# Covers:
-#   A. flag-assertion guard: uninstall.sh's --help still documents the --yes
-#      flag the wizard always derives (script-flag drift guard).
-#   B. --dry-run -> prints the derived plan (the platform-appropriate
-#      launcher + --yes/-Yes) without asking or executing anything.
-#   C. piped "n" without --yes -> the uninstall script is NOT invoked,
-#      rc=2, non-interactive fail-closed refusal.
-#   D. explicit --yes with closed stdin -> the uninstall script IS invoked
-#      with --yes/-Yes; this tests forwarding, not the interactive prompt.
-#   E. non-interactive, closed stdin without --yes -> rc=2 fail-closed
-#      refusal, not a human decline; the uninstall script is NEVER run.
+# test-wizard-uninstall.sh: hermetic tests for the himmelctl `uninstall` subcommand.
 
 set -euo pipefail
 

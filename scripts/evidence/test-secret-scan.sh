@@ -11,7 +11,7 @@ SCAN="$ROOT/scripts/evidence/secret-scan.mjs"
 P=0
 FAILN=0
 pass() { P=$((P + 1)); printf 'ok - %s\n' "$1"; }
-has() { local cls="$1" out; shift; out="$(node "$SCAN" "$@" 2>&1)"; printf '%s\n' "$out" | grep -q "^$cls "; }
+has() { local cls="$1" out; shift; out="$(node "$SCAN" "$@" 2>&1)"; grep -q "^$cls " <<< "$out"; }
 bad() { FAILN=$((FAILN + 1)); printf 'FAIL - %s\n' "$1" >&2; }
 
 command -v node >/dev/null 2>&1 || { echo "FAIL - node is missing" >&2; exit 1; }
@@ -40,20 +40,20 @@ LISTS="$SUITE/lists"
 mkdir -p "$LISTS"
 addl() { printf '%s\t%s\n' "$2" "$3" >> "$LISTS/$1"; }
 hit_batch() {
-    local label="$1" args="$2" l files="" c p n=0 miss=0 out rc
+    local label="$1" args="$2" l files="" c p n=0 miss=0 outf="$SUITE/batch.out" rc
     shift 2
     for l in "$@"; do
         [ -f "$LISTS/$l" ] || continue
         while IFS="$(printf '\t')" read -r c p; do files="$files $p"; done < "$LISTS/$l"
     done
     # shellcheck disable=SC2086
-    out="$(node "$SCAN" $args $files 2>&1)"; rc=$?
+    node "$SCAN" $args $files > "$outf" 2>&1; rc=$?
     [ "$rc" -eq 1 ] || { miss=$((miss + 1)); printf 'FAIL - %s: scanner exit %s, wanted 1\n' "$label" "$rc" >&2; }
     for l in "$@"; do
         [ -f "$LISTS/$l" ] || continue
         while IFS="$(printf '\t')" read -r c p; do
             n=$((n + 1))
-            printf '%s\n' "$out" | grep -qx "$c $p:2" || { miss=$((miss + 1)); printf 'FAIL - %s: no %s at %s:2\n' "$label" "$c" "${p#"$F"/}" >&2; }
+            grep -qxF "$c $p:2" "$outf" || { miss=$((miss + 1)); printf 'FAIL - %s: no %s at %s:2\n' "$label" "$c" "${p#"$F"/}" >&2; }
         done < "$LISTS/$l"
     done
     if [ "$miss" -eq 0 ] && [ "$n" -gt 0 ]; then pass "$label ($n fixtures hit)"; else bad "$label ($miss of $n missed)"; fi
@@ -327,8 +327,8 @@ node "$SCAN" --only-view 3 "$F/english.txt" >/dev/null 2>&1; [ $? -eq 2 ] && pas
 CANARY_KEY="sk-proj-$A20"
 printf 'x\n%s\ncanary-operator-name\n' "$CANARY_KEY" > "$F/canary.txt" # gitleaks:allow
 out="$(node "$SCAN" "$F/canary.txt" 2>&1; node "$SCAN" --identity "$IDENT" "$F/canary.txt" 2>&1; node "$SCAN" --raw "$F/canary.txt" 2>&1)"
-if printf '%s\n' "$out" | grep -q '^provider-key ' && printf '%s\n' "$out" | grep -q '^identity ' \
-    && ! printf '%s\n' "$out" | grep -qF "$CANARY_KEY" && ! printf '%s\n' "$out" | grep -qF "canary-operator-name"; then pass "(o) output names the class and line, never the canary"; else bad "(o) canary output"; fi
+if grep -q '^provider-key ' <<< "$out" && grep -q '^identity ' <<< "$out" \
+    && ! grep -qF "$CANARY_KEY" <<< "$out" && ! grep -qF "canary-operator-name" <<< "$out"; then pass "(o) output names the class and line, never the canary"; else bad "(o) canary output"; fi
 
 big=("$F/canary.txt")
 for _ in $(seq 3000); do big+=("$F/canary.txt"); done
@@ -349,7 +349,7 @@ for pat in 'ls .himmel' 'cat .env' 'cat x/.env.local' 'secret-tool lookup x' 'ke
     n=$((n + 1))
     { cat "$DRV"; printf '%s\n' "$pat"; } > "$F/drv$n.sh"
     out="$(node "$SCAN" --driver "$F/drv$n.sh" 2>&1)"; rc=$?
-    if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "^driver-secret-path $F/drv$n.sh:6\$"; then pass "(p) driver pattern $n gives driver-secret-path at its line"; else bad "(p) driver pattern $n: rc=$rc"; fi
+    if [ "$rc" -eq 1 ] && grep -q "^driver-secret-path $F/drv$n.sh:6\$" <<< "$out"; then pass "(p) driver pattern $n gives driver-secret-path at its line"; else bad "(p) driver pattern $n: rc=$rc"; fi
 done
 printf '# not-shown: a\necho x\n' > "$F/h1.sh"
 printf '# evidence: a\n# evidence: b\n# not-shown: a\n' > "$F/h2.sh"
