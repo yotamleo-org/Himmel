@@ -769,3 +769,18 @@ test("a local-window server (where a login cannot exist) never offers Log in on 
     expect(p.main()).not.toContain("/login");
   });
 });
+
+test("a tab holding a stale launch token, with a login configured, still offers Log in on a 401 after the session ends and flips the header to not logged in", async () => {
+  const s = boot({ noIdle: true });
+  const b = browser(s.base);
+  await logIn(b, "", USER, s.password);
+  await onPage(b, "#t=stale-token&page=config", async (p) => {
+    expect(p.top()).toContain("logged in");
+    expect(p.top()).not.toContain("not logged in");
+    s.advance(60 * 60 * 1000 + 1);
+    p.fire("submit", saveEvent("a-value").target);
+    await settle();
+    expect(p.main()).toMatch(/<a class="btn primary"[^>]* href="\/login\?next=[^"]*"[^>]*>Log in<\/a>/);
+    expect(p.top()).toContain("not logged in");
+  });
+});

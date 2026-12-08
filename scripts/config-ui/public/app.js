@@ -590,7 +590,7 @@ async function saveSecret(name, op, input) {
   const body = { name, op };
   if (input) { if (!input.value) { setupMsgs[name] = "type a value first"; return paint(); } body.value = input.value; input.value = ""; }
   const { ok, status, j } = await post("/api/setup/secret", body);
-  const needsLogin = (status === 401 && !token) || (status === 403 && /^service mode: log in/.test(j.error || ""));
+  const needsLogin = (status === 401 && (!token || session === true)) || (status === 403 && /^service mode: log in/.test(j.error || ""));
   if (needsLogin) session = false;
   setupMsgs[name] = ok ? (op === "set" ? "saved" : "removed") : needsLogin ? (op === "set" ? NEEDS_LOGIN : NEEDS_LOGIN_REMOVE) : (j.error || "failed");
   const s = ok && setup && setup.secrets && setup.secrets.find((x) => x.name === name);
