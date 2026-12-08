@@ -2091,8 +2091,15 @@ fl_jobs() {
     printf '%s\n' "$n"
 }
 
+fl_head_lock_stale() {
+    local pid=''
+    if [ -f "$1/pid" ]; then IFS= read -r pid < "$1/pid" || pid=''; fi
+    if [ -n "$pid" ]; then ! kill -0 "$pid" 2>/dev/null; return; fi
+    find "$1" -maxdepth 0 -mmin +1 | grep -q .
+}
+
 fl_head_lock_acquire() {
-    local dir="$fl_lock_dir/head-$head_sha.lock" pid deadline=$((SECONDS + FL_LOCK_WAIT))
+    local dir="$fl_lock_dir/head-$head_sha.lock" deadline=$((SECONDS + FL_LOCK_WAIT))
     mkdir -p "$fl_lock_dir" || return 2
     while :; do
         if mkdir "$dir" 2>/dev/null; then
@@ -2100,11 +2107,14 @@ fl_head_lock_acquire() {
             fl_head_lock="$dir"
             return 0
         fi
-        pid=''
-        if [ -f "$dir/pid" ]; then IFS= read -r pid < "$dir/pid" || pid=''; fi
-        if { [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; } || { [ -z "$pid" ] && find "$dir" -maxdepth 0 -mmin +1 | grep -q .; }; then
-            if mv -- "$dir" "$dir.dead.$$" 2>/dev/null; then rm -rf -- "$dir.dead.$$"; fi
-            continue
+        if fl_head_lock_stale "$dir"; then
+            if mkdir "$dir.reclaim" 2>/dev/null; then
+                if fl_head_lock_stale "$dir"; then rm -rf -- "$dir"; fi
+                rmdir "$dir.reclaim"
+                [ -e "$dir" ] || continue
+            elif find "$dir.reclaim" -maxdepth 0 -mmin +1 | grep -q .; then
+                rmdir "$dir.reclaim"
+            fi
         fi
         [ "$SECONDS" -lt "$deadline" ] || return 75
         sleep 1
@@ -2117,10 +2127,12 @@ fl_head_lock_release() {
 }
 
 fl_mutex_acquire() {
-    local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT="$FL_LOCK_WAIT" rc=0
+    local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT="$FL_LOCK_WAIT" rc=0 started=$SECONDS
     HIMMEL_SUITE_SLOTS=$(fl_fast_local_slots)
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT
     fl_head_lock_acquire || return $?
+    SUITE_LOCK_WAIT=$((FL_LOCK_WAIT - (SECONDS - started)))
+    [ "$SUITE_LOCK_WAIT" -ge 1 ] || SUITE_LOCK_WAIT=1
     suite_sem_acquire_ranked fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha" "$fl_rank" || rc=$?
     [ "$rc" -eq 0 ] || fl_head_lock_release
     return "$rc"

@@ -3126,7 +3126,10 @@ FLS_PAR6="$FLH/par6"; mkdir -p "$FLS_PAR6"
 flr_runs="$FLH/fls-same.runs"; : > "$flr_runs"
 flq_bg fls-same-a "$FLH/wt-same-a" "$fls_same_head" HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=120 FL_FIXTURE_PAR_DIR="$FLS_PAR6"
 fls_pid_a=$flq_pid
-sleep 1
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+    if compgen -G "$FLH/mutex/head-*.lock/pid" >/dev/null || ! kill -0 "$fls_pid_a" 2>/dev/null; then break; fi
+    sleep .1
+done
 flq_bg fls-same-b "$FLH/wt-same-b" "$fls_same_head" HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=120 FL_FIXTURE_PAR_DIR="$FLS_PAR6"
 fls_pid_b=$flq_pid
 wait "$fls_pid_a"; fls_rc_a=$?
@@ -3146,6 +3149,16 @@ else
     fail "FLS6 leftover: $(find "$FLH/himmel_tmp/fast-local/${fls_same_head:0:12}" -mindepth 1 2>&1)"
 fi
 for fls_i in a b; do git -C "$FLR" worktree remove --force "$FLH/wt-same-$fls_i" 2>/dev/null; done
+
+flr_case fls-stale
+mkdir -p "$FLH/mutex/head-$flr_head.lock"
+printf '%s\n' 2147483646 > "$FLH/mutex/head-$flr_head.lock/pid"
+flr_run HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=20
+if [ "$rc" -eq 0 ] && [ ! -e "$FLH/mutex/head-$flr_head.lock" ] && [ ! -e "$FLH/mutex/head-$flr_head.lock.reclaim" ]; then
+    pass 'FLS8 a head lock left by a dead pid is reclaimed and the run completes'
+else
+    fail "FLS8 stale head lock: rc=$rc out=$out"
+fi
 
 echo "== fast-local slot count =="
 fls_slots() {
@@ -3248,7 +3261,7 @@ rm -rf "$FLH/himmel_tmp/fast-local/${flr_head:0:12}"
 : > "$FLH/himmel_tmp/fast-local/${flr_head:0:12}"
 : > "$flq_tel"
 flr_run "${flq_env[@]}"
-flq_expect 'FLQ2 setup error under the EXIT trap (fl_tmp is a regular file)' setup-error 0 number uncontended null null 2
+flq_expect 'FLQ2 setup error under the EXIT trap (the head temp dir is a regular file)' setup-error 0 number uncontended null null 2
 rm -f "$FLH/himmel_tmp/fast-local/${flr_head:0:12}/tmp"
 
 flr_case flq2-interrupt
