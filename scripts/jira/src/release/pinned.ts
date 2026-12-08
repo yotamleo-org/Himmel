@@ -406,8 +406,8 @@ export function findingIds(text: string): string[] {
 }
 
 const DISPOSITION_WORD = '(?:fixed|ASSUMPTION|ceiling|ponytail|deferred)';
-const LEGACY_LINE = /^\s*[-*]\s+R(\d+):\s+(fixed|ASSUMPTION|ceiling|ponytail|deferred → HIMMEL-\d+)\b/;
-const QUALIFIED_LINE = new RegExp(`^\\s*[-*]\\s+([RP])(\\d+)[- ](${FINDING_ID}):\\s+(?:fixed|ASSUMPTION|ceiling|ponytail|deferred (?:→|->) HIMMEL-\\d+)\\b`);
+const LEGACY_LINE = /^\s*[-*]\s+R(\d+):\s+(fixed|ASSUMPTION|ceiling|ponytail|deferred → [A-Z][A-Z0-9]+-\d+)\b/;
+const QUALIFIED_LINE = new RegExp(`^\\s*[-*]\\s+([RP])(\\d+)[- ](${FINDING_ID}):\\s+(?:fixed|ASSUMPTION|ceiling|ponytail|deferred (?:→|->) [A-Z][A-Z0-9]+-\\d+)\\b`);
 const ID_LIST_LINE = new RegExp(`^\\s*[-*]\\s+R\\d+:\\s+(?=[A-Za-z][\\w.-]*\\d)${FINDING_ID}(?:\\s*,\\s*(?:${FINDING_ID}|\\d+))*\\s+${DISPOSITION_WORD}\\b`);
 const NEAR_MISS_LINE = new RegExp(`^\\s*[-*]\\s+([RP])(\\d+)[- ][^\\s:]+:\\s*${DISPOSITION_WORD}\\b`);
 

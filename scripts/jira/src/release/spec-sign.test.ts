@@ -3666,6 +3666,17 @@ describe('residual lines: one grammar', () => {
     return parsed.legacy.size > pinned.parseResidualLines(rows).legacy.size ? 'legacy' : 'prose';
   };
 
+  it('a deferred line counts for any ticket prefix and refuses a malformed key', () => {
+    const legacy = (line: string) => pinned.parseResidualLines([line]).legacy.size;
+    expect(legacy('- R1: deferred → GGS-12')).toBe(1);
+    expect(legacy('- R1: deferred → ACME-12')).toBe(1);
+    expect(legacy('- R1: deferred → ggs-12')).toBe(0);
+    expect(legacy('- R1: deferred → G-12')).toBe(0);
+    expect(legacy('- R1: deferred → GGS-')).toBe(0);
+    expect(pinned.parseResidualLines(['- R3-F2: deferred → GGS-12']).qualified).toHaveLength(1);
+    expect(pinned.parseResidualLines(['- R3-F2: deferred → ggs-12']).qualified).toHaveLength(0);
+  });
+
   it('T-R7a: parseResidualLines classifies the shared table', () => {
     expect(RESIDUAL_ROWS.map(r => [r.line, classOf(r.context, r.line)])).toEqual(RESIDUAL_ROWS.map(r => [r.line, r.cls]));
     const q = pinned.parseResidualLines([`  - R3-F27: deferred → ${KP}-1`, '- P3-P17: fixed']).qualified;
