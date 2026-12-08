@@ -1005,6 +1005,7 @@ scripts/lib/test-wire-luna-vault.sh	5
 scripts/lib/test-wire-pretooluse-hooks.sh	14
 scripts/lib/test-wire-statusline.sh	31
 scripts/lib/test-worktree-inuse.sh	2
+scripts/lint/test-check-chief-scope-pushback.sh	1
 scripts/lint/test-check-history-comments.sh	4
 scripts/lint/test-check-mcp-sdk-v1.sh	1
 scripts/lint/test-check-platform-dropped.sh	4
