@@ -81,7 +81,7 @@ Why it costs time rather than just failing: the errors name the *source* file th
 wiring points at, not the cwd, so it reads as a broken import or a missing build
 artifact. The instinct is to go looking for a wiring bug that does not exist.
 
-Found by the wave-1 orchestration-MVP session, which recorded it as
+Found by the first parallel wave's orchestration-MVP session, which recorded it as
 a trap after the generalisation bit it.
 
 ## Anthropic output content-filter trips on policy text and minified blobs
