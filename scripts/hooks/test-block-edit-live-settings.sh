@@ -4176,6 +4176,10 @@ assert_rc "N1-9 control: the path variable rebound by a for loop denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "s='see ~/.gemini/config'"$'\n'"p='x.md'"$'\n'"for p in ('hooks.json',): pass"$'\n'"open(p,'w').write(s)")" HOME="$T3H")"
 assert_rc "N1-10 python heredoc whose path variable name also appears inside its filename literal allows" 0 \
     "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "data='data.json'"$'\n'"s=open(data).read().replace('see ~/.gemini/config','b')"$'\n'"open(data,'w').write(s)")" HOME="$T3H")"
+assert_rc "N1-11 control: an escaped quote in a literal before the write denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "data='data.json'"$'\n'"t=open(data).read().replace('it\\'s see ~/.gemini/config','b')"$'\n'"open(data,'w').write(t)")" HOME="$T3H")"
+assert_rc "N1-12 control: an unterminated quote before the write denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "data='data.json'"$'\n'"t=open(data).read().replace('see ~/.gemini/config,'b')"$'\n'"open(data,'w').write(t)")" HOME="$T3H")"
 assert_rc "N1-7 control: cp into the primary's .claude/settings.json still denies" 2 \
     "$(bash_rc_of "$WT2" "cp $N1TMP/x.md $PRIMARY/.claude/settings.json" HOME="$T3H")"
 
