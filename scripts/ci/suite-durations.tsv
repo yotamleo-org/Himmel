@@ -315,8 +315,10 @@ scripts/cr/test-ledger-append.sh	25
 scripts/cr/test-live-gate-e2e.sh	0
 scripts/cr/test-orphan-check.sh	0
 scripts/cr/test-panel-first-pass.sh	15
+scripts/cr/test-pr-check-collect.sh	1
 scripts/cr/test-pr-check-context.sh	101
 scripts/cr/test-pr-check-env.sh	1
+scripts/cr/test-pr-check-finish.sh	1
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
 scripts/cr/test-pr-check-rounds-b.sh	666
