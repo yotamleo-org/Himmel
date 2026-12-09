@@ -89,7 +89,7 @@ case " $* " in *" --json-schema "*)
 esac
 prompt="$2"
 env | grep '^HIMMEL_CONSOLE' >>"$LQ_FAKE_LOG.chiefenv"
-if [ -n "${LQ_FAKE_IPJSON:-}" ] && [ -f "$LQ_FAKE_IPJSON" ]; then # like the real CLI: a project-scope install row for the folder it ran in
+if [ -n "${LQ_FAKE_IPJSON:-}" ] && [ -f "$LQ_FAKE_IPJSON" ]; then
   jq --arg p "$PWD" '.plugins["p@x"] += [{scope:"project",projectPath:$p}]' "$LQ_FAKE_IPJSON" >"$LQ_FAKE_IPJSON.new" && mv "$LQ_FAKE_IPJSON.new" "$LQ_FAKE_IPJSON"
 fi
 case "$prompt" in
