@@ -112,7 +112,7 @@ expect_eq "2b plugin.json dir spec" "$(entry_of "$S" "$T/plug/b/skills")" '["b1"
 expect_eq "2b plugin.json .claude/skills dir spec" "$(entry_of "$S" "$T/plug/g/.claude/skills")" '["g1"]'
 expect_eq "2c plugin.json single-skill list" "$(entry_of "$S" "$T/plug/c/skills")" '["design-artifact","html"]'
 expect_eq "2d marketplace root-level single skills in one entry" "$(entry_of "$S" "$T/plug/d")" '["higgsfield-generate","higgsfield-soul-id"]'
-expect_eq "2e root SKILL.md: parent dirname, include basename" "$(entry_of "$S" "$T/plug")" '["e-root"]'
+expect_eq "2e root SKILL.md: staged under the plugin name, not the install dir name" "$(entry_of "$S" "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/e@mp")" '["e"]'
 expect_eq "2 pinned gemini-frontend-design entry" "$(entry_of "$S" "$CACHE_DIR/skills")" '["gemini-frontend-design"]'
 expect_eq "2f plugin without skills contributes nothing" "$(jq -r '[.entries[].path | select(contains("/plug/f"))] | length' "$S")" 0
 expect_eq "2 entries sorted by path" "$(jq -c '[.entries[].path]' "$S")" "$(jq -c '[.entries[].path] | sort' "$S")"
@@ -655,7 +655,7 @@ fresh
 env T3_AP_REGISTRY="$T/registry-excl.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
 S="$(home_of)/config/skills.json"
 expect_eq "38 apply with excludeSkills exits 0" "$rc" 0
-expect_eq "38 excluded names are gone, others and the pin stay" "$(names_of "$S")" "a1,b1,design-artifact,e-root,gemini-frontend-design,higgsfield-generate,higgsfield-soul-id,html"
+expect_eq "38 excluded names are gone, others and the pin stay" "$(names_of "$S")" "a1,b1,design-artifact,e,gemini-frontend-design,higgsfield-generate,higgsfield-soul-id,html"
 jq '.profiles.design.skillAllow = ["a1"] | .profiles.design.excludeSkills = ["a1"]' "$REG_ORIG" > "$T/registry-both.json"
 fresh
 env T3_AP_REGISTRY="$T/registry-both.json" bash "$GEN" --apply --profile design >/dev/null 2>&1
@@ -1037,6 +1037,58 @@ expect_eq "others-unchanged: the worker home is byte-identical with and without 
 [ -s "$T/others-shipped.sum" ] && ok "others-unchanged: the worker home was written" || bad "others-unchanged: the worker apply wrote nothing"
 write_installed
 
+rootskill() { mkdir -p "$1/references"; printf -- '---\nname: %s\ndescription: x\n---\n# skill\n' "$2" > "$1/SKILL.md"; printf 'ref\n' > "$1/references/r.md"; }
+rootskill "$T/plug/h/1796674a0e73" "root-skill-name"
+rootskill "$T/plug/h/2222222222ab" "root-skill-name"
+rootskill "$T/plug/k/aaaaaaaaaaaa" "bad name!"
+rootskill "$T/plug/m/named" "named"
+jq '.plugins += [{"name":"h","skills":["./"]},{"name":"k","skills":["./"]},{"name":"m","skills":["./"]}]' "$T/mp/.claude-plugin/marketplace.json" > "$T/mp-roots.json" && mv "$T/mp-roots.json" "$T/mp/.claude-plugin/marketplace.json"
+write_installed_roots() {
+    jq -n --arg r "$T/plug" --arg h "${1:-h/1796674a0e73}" '{version:2,plugins:({
+      "h@mp":[{scope:"user",installPath:($r+"/"+$h),version:"1"}],
+      "k@mp":[{scope:"user",installPath:($r+"/k/aaaaaaaaaaaa"),version:"1"}],
+      "m@mp":[{scope:"user",installPath:($r+"/m/named"),version:"1"}]})}' > "$P/installed_plugins.json"
+}
+printf '{"profiles":{"roots":{"enable":["h@mp","k@mp","m@mp"]}}}\n' > "$T/pp-roots.json"
+jq -n '{profiles:{design:{fromProfiles:["roots"]}}}' > "$T/reg-roots.json"
+roots_gen() { env T3_AP_REGISTRY="$T/reg-roots.json" T3_AP_PLUGIN_PROFILES="$T/pp-roots.json" bash "$GEN" "$@"; }
+
+write_installed_roots
+fresh
+RLINKS="$HIMMEL_AGY_SKILL_CACHE/plugin-roots"
+out="$(roots_gen --dry-run --profile design 2>&1)"; rc=$?
+expect_eq "R1 dry-run exits 0" "$rc" 0
+expect_ok "R1 dry-run lists no bare 12-hex include_only name" test -z "$(printf '%s\n' "$out" | grep -E '^ +"[0-9a-f]{12}"')"
+expect_ok "R1 dry-run names the real skill name" grep -q '"root-skill-name"' <<<"$out"
+expect_ok "R1 dry-run says it would link" grep -q "would link $RLINKS/h@mp/root-skill-name -> $T/plug/h/1796674a0e73" <<<"$out"
+expect_ok "R1 dry-run creates no cache" test ! -e "$HIMMEL_AGY_SKILL_CACHE"
+roots_gen --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "R2 apply exits 0" "$rc" 0
+RS="$(home_of)/config/skills.json"
+expect_eq "R2 hash-dir root skill: staged parent, include the SKILL.md name" "$(entry_of "$RS" "$RLINKS/h@mp")" '["root-skill-name"]'
+expect_eq "R2 an unusable SKILL.md name falls back to the plugin name" "$(entry_of "$RS" "$RLINKS/k@mp")" '["k"]'
+expect_eq "R2 a root dir already named like its skill keeps the plain entry" "$(entry_of "$RS" "$T/plug/m")" '["named"]'
+expect_eq "R2 no include_only is a bare 12-hex name" "$(jq -r '[.entries[].include_only[] | select(test("^[0-9a-f]{12}$"))] | length' "$RS")" 0
+expect_eq "R3 the staged name is a link to the version dir" "$(readlink "$RLINKS/h@mp/root-skill-name")" "$T/plug/h/1796674a0e73"
+expect_ok "R3 the skill and its files are readable through the staged name" test -f "$RLINKS/h@mp/root-skill-name/SKILL.md" -a -f "$RLINKS/h@mp/root-skill-name/references/r.md"
+roots_gen --check --profile design >/dev/null 2>&1; expect_eq "R4 check passes after apply" "$?" 0
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R4 a second apply exits 0" "$?" 0
+write_installed_roots h/2222222222ab
+roots_gen --check --profile design >/dev/null 2>&1; expect_eq "R5 check fails when the plugin moved to a new version dir" "$?" 1
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R5 apply after a plugin update exits 0" "$?" 0
+expect_eq "R5 the staged name now follows the new version dir" "$(readlink "$RLINKS/h@mp/root-skill-name")" "$T/plug/h/2222222222ab"
+roots_gen --check --profile design >/dev/null 2>&1; expect_eq "R5 check passes after the re-link" "$?" 0
+rm "$RLINKS/h@mp/root-skill-name"
+roots_gen --check --profile design >/dev/null 2>&1; expect_eq "R6 check fails when the staged link is missing" "$?" 1
+mkdir "$RLINKS/h@mp/root-skill-name"
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R6 apply refuses a real directory at the staged name" "$?" 2
+rmdir "$RLINKS/h@mp/root-skill-name"
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R6 apply restores the staged link" "$?" 0
+write_installed_roots
+fresh
+env GIT_TEMPLATE_DIR= T3_AP_REGISTRY="$T/reg-roots.json" T3_AP_PLUGIN_PROFILES="$T/pp-roots.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "R7 apply with an empty GIT_TEMPLATE_DIR exits 0" "$?" 0
+expect_eq "R7 the root skill is staged under its name with an empty GIT_TEMPLATE_DIR" "$(entry_of "$(home_of)/config/skills.json" "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp")" '["root-skill-name"]'
+write_installed
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]
