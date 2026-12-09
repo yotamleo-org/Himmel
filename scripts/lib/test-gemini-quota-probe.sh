@@ -226,6 +226,12 @@ pf gemini-4-hydrogen "$W/agy-empty5h"
 check "Gemini pool empty, another Gemini model → SKIPPED-BANK (one pool)" SKIPPED-BANK "$PFOUT"
 pf gemini-4-neon "$W/agy-full"
 check "Gemini pool full → PROCEED (control)" PROCEED "$PFOUT"
+for ORCH in gemini-pro-orchestrator-neon gemini-pro-orchestrator gemini-pro-orchestrator-argon; do
+  pf "$ORCH" "$W/agy-empty5h"
+  check "Gemini pool empty, $ORCH → SKIPPED-BANK (Orchestrators draw the Gemini pool)" SKIPPED-BANK "$PFOUT"
+  pf "$ORCH" "$W/agy-full"
+  check "Gemini pool full, $ORCH → PROCEED (control)" PROCEED "$PFOUT"
+done
 epoch_of() { jq -nr --arg t "$1" '$t | fromdateiso8601'; }
 pf gemini-4-neon "$W/agy-empty5h" "$(( $(epoch_of "$FUT2") + 1 ))"
 check "Gemini pool admits again after its reset time" PROCEED "$PFOUT"
