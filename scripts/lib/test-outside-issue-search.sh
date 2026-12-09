@@ -24,6 +24,7 @@ case "$1 $2" in
 esac
 STUB
 chmod +x "$tmp/bin/gh"
+unset GH_STUB_FAIL GH_STUB_ISSUES GH_STUB_PRS
 export PATH="$tmp/bin:$PATH" GH_STUB_LOG="$tmp/gh.log" HIMMEL_STATE_DIR="$tmp/state"
 REC="$tmp/state/outside-issue-search/TICKET_A/o__r.json"
 
@@ -37,6 +38,7 @@ sleep 2
 check "stale record refused" "$(bash "$SUT" --check --repo o/r --ticket TICKET_A --max-age 1 >/dev/null 2>&1; echo $?)" 1
 check "other repo has no record" "$(bash "$SUT" --check --repo o/other --ticket TICKET_A >/dev/null 2>&1; echo $?)" 1
 check "other ticket has no record" "$(bash "$SUT" --check --repo o/r --ticket TICKET_B >/dev/null 2>&1; echo $?)" 1
+check "empty --max-age refused" "$(bash "$SUT" --check --repo o/r --ticket TICKET_A --max-age '' >/dev/null 2>&1; echo $?)" 2
 
 rm -rf "$tmp/state"
 export GH_STUB_ISSUES='[{"number":7,"title":"Original report","state":"closed","url":"https://x/7"}]'
@@ -51,6 +53,9 @@ check "action link: exit 0" "$?" 0
 check "action link recorded" "$(jq -r .action "$REC")" link
 check "hits recorded with kind" "$(jq -r '[.hits[]|"\(.kind)\(.number)"]|sort|join(",")' "$REC")" "issue7,pr9"
 check "created_at is ISO" "$(jq -r .created_at "$REC" | grep -cE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$')" 1
+bash "$SUT" --repo o/r --ticket TICKET_A --query "bug" >/dev/null 2>&1
+check "new search with hits and no action: exit 3" "$?" 3
+check "new unadjudicated search drops the old record" "$(bash "$SUT" --check --repo o/r --ticket TICKET_A >/dev/null 2>&1; echo $?)" 1
 
 : >"$tmp/gh.log"
 bash "$SUT" --repo o/r --ticket TICKET_A --query "alpha beta gamma" --action link >/dev/null 2>&1

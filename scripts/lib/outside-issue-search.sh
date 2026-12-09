@@ -31,7 +31,8 @@ esac
 case "$ticket" in
     "" | *[!A-Za-z0-9_-]*) echo "outside-issue-search: --ticket must be a ticket key" >&2; exit 2 ;;
 esac
-case "$limit$max_age" in *[!0-9]*) echo "outside-issue-search: --limit and --max-age are whole numbers" >&2; exit 2 ;; esac
+case "$limit" in "" | *[!0-9]*) echo "outside-issue-search: --limit is a whole number" >&2; exit 2 ;; esac
+case "$max_age" in "" | *[!0-9]*) echo "outside-issue-search: --max-age is a whole number" >&2; exit 2 ;; esac
 case "$action" in "" | new | comment | link) ;; *) echo "outside-issue-search: --action is new, comment or link" >&2; exit 2 ;; esac
 
 state="${HIMMEL_STATE_DIR:-$HOME/.himmel/state}"
@@ -81,6 +82,7 @@ if [ -z "$action" ]; then
     if [ "$count" -eq 0 ]; then
         action=new
     else
+        rm -f "$record"
         echo "outside-issue-search: hits found; rerun with --action comment|link (or new) to record the choice" >&2
         exit 3
     fi

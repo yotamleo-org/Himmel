@@ -81,7 +81,9 @@ bash scripts/lib/outside-issue-search.sh --repo <owner/repo> --ticket <KEY> --qu
 
 It runs `gh search issues` and `gh search prs` (open and closed) for the query and its adjacent
 keyword pairs (a full-title query alone only finds a report that shares every word), then lists the
-merged hits, narrow queries weighing more. With no hit
+merged hits, narrow queries weighing more. At most 8 queries run (the full query and up to 7
+pairs) and only the 15 top-scoring hits are shown and recorded, so a related report can still fall
+outside the list: read the hits, and search the repo by hand when the list looks off. With no hit
 it records `new`. With a hit it asks for `--action`: `comment` or `link` instead of a new issue is
 the intent, `new` is allowed when the hits are a different problem. The record lands at
 `${HIMMEL_STATE_DIR:-$HOME/.himmel/state}/outside-issue-search/<KEY>/<owner>__<repo>.json`
