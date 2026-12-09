@@ -64,7 +64,7 @@ const txnFailure = (t: Txn): string => {
   return "could not complete; retry";
 };
 
-const clip = (s: string, max = MAX_REPLY): string => (s.length > max ? s.slice(0, max) + "\n…" : s);
+const clip = (s: string, max = MAX_REPLY): string => (s.length > max ? s.slice(0, max - 2) + "\n…" : s);
 const failText = (r: SpawnResult): string => {
   if (r.timedOut) return "running; check /mission or status shortly (the run was not interrupted)";
   const out = r.stdout.trim();
@@ -114,7 +114,7 @@ async function routeMalformed(c: Ctx, claim: Extract<BrakeClaim, { kind: "brake-
     const k = await txn(c.root, c.deps, { op: "claim", update_id: c.base.update_id });
     if (k.json?.outcome === "replay") { await c.audit(1, "replay"); return; }
     const consumed = k.json?.outcome === "claimed" ? await txn(c.root, c.deps, { op: "confirm", ...c.base, kind: claim.verb, code: "", malformed: true }) : k;
-    if (consumed.json === null) { await c.audit(3, "malformed-confirm-failed"); await c.say(`${txnFailure(consumed)}\na pending code may still be valid; ${USAGE}`); return; }
+    if (consumed.rc !== 0 || consumed.json === null) { await c.audit(3, "malformed-confirm-failed"); await c.say(`${txnFailure(consumed)}\na pending code may still be valid; ${USAGE}`); return; }
   }
   await c.audit(1, "refused-malformed");
   await c.say(USAGE);

@@ -370,14 +370,15 @@ test("TK19: a blast text past the reply cap is clipped before the confirm code, 
     return undefined;
   };
   const out = await f.say(10, "/kill");
-  expect(out.length).toBeLessThanOrEqual(3600);
+  const small = await fx().say(10, "/kill");
+  expect(out.length).toBeLessThanOrEqual(3500);
   expect(out).toMatch(/send \/kill confirm [0-9a-f]{8} within 60 s/);
-  expect(out).toContain("at-most-once");
+  expect(out.split("\n").pop()).toBe(small.split("\n").pop());
 });
 
 test("TK20: a malformed confirm whose transaction fails says so and does not claim the code was consumed", async () => {
   const f = fx();
-  f.hook = async (argv, opts) => (argv[3] === "bridge-txn" && JSON.parse(opts.stdin ?? "{}").op === "confirm" ? { code: 4, stdout: "", stderr: "BRAKE-ERR LOCK_BUSY", timedOut: false } : undefined);
+  f.hook = async (argv, opts) => (argv[3] === "bridge-txn" && JSON.parse(opts.stdin ?? "{}").op === "confirm" ? { code: 4, stdout: '{"ok":false,"code":"LOCK_BUSY"}', stderr: "BRAKE-ERR LOCK_BUSY", timedOut: false } : undefined);
   const out = await f.say(10, "/kill confirm zz");
   expect(out).toContain("busy, retry");
   expect(out).toContain("a pending code may still be valid");

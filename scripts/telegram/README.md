@@ -927,7 +927,8 @@ Every reply that carries a code says so.
 **Transaction log and tokens.** `claim`, `issue`, `confirm` and `retire` run inside the executor's `bridge-txn`
 verb, under `brake-route.lock`, written ahead to `$BRIDGE_ROOT/brake-txn.jsonl`. A resume token
 (`$CP/brake-auth/<receipt>.json`) is minted only by a valid confirm, serves one resume spawn and is retired when that
-spawn exits. A second confirm while a fresh token exists replies `resume in progress; retry after 60 s`.
+spawn exits. A resume still running past its 60 s bound keeps its token (the executor consumes it, or it expires
+or is superseded by the next issue). A second confirm while a fresh token exists replies `resume in progress; retry after 60 s`.
 
 **Brake lock.** `lockedNow(root)` replaces `lockdownEnabled(root)` at every poller site: a hard or broken brake state locks
 Telegram agent dispatch like `/lockdown` does. A soft halt does not. The independent `$BRIDGE_ROOT/lockdown` flag, `/lockdown`
