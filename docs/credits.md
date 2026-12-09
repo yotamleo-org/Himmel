@@ -23,6 +23,7 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | anydesign | https://github.com/uxKero/anydesign | uxKero | MIT | v0.6.0 |
 | builder-visual | https://github.com/BuilderIO/skills | BuilderIO | MIT | d5f5b84927772e670ec500ed0f3210c25b422243 |
 | claude-obsidian | https://github.com/AgriciDaniel/claude-obsidian | AgriciDaniel | MIT | v3.0.1 |
+| cook | https://github.com/Leonxlnx/cook | Leonxlnx | MIT | b23cac6fd9439dfddcab61b14808e7bf72549b46 |
 | design-dna | https://github.com/zanwei/design-dna | zanwei | MIT | 593e39bc9e3652734653bd75544a333d7d43615e |
 | design-md | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
 | diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | 8a6398c954b61fd98e0a7cfbd4f384ec10e1b7d6 |
@@ -57,7 +58,6 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | telegram-himmel | https://github.com/anthropics/claude-plugins-official/tree/main/external_plugins/telegram | Anthropic (upstream) / yotamleo (fork) | Apache-2.0 | [Fork record](../marketplace/plugins/telegram-himmel/README.md) |
 | threejs-skills | https://github.com/CloudAI-X/threejs-skills | CloudAI-X | MIT | 0e181866f095b5f06d005133876e926515390d95 |
 | ui-ux-pro-max | https://github.com/nextlevelbuilder/ui-ux-pro-max-skill | nextlevelbuilder | MIT | v2.15.0 |
-| cook | https://github.com/Leonxlnx/cook | Leonxlnx | MIT | b23cac6fd9439dfddcab61b14808e7bf72549b46 |
 | unslop-ui | https://github.com/heydamir/unslop | heydamir | CC-BY-4.0 | 8091f22aaf303843caf45528541f746b4767e3de |
 
 ## Standalone skill families
