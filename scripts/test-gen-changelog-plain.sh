@@ -148,7 +148,7 @@ run_test "no Under the hood heading when there is nothing internal" '
 run_test "output is deterministic and --check agrees with it" '
   new_repo && commit "feat(jira): one" && commit "fix(hooks): two" && cd "$R" || exit 1
   bash "$GEN" && cp CHANGELOG.md a && bash "$GEN" && diff -q a CHANGELOG.md &&
-  bash "$GEN" --check | grep -q "^OK gen-changelog"
+  [ "$(bash "$GEN" --check)" = "OK gen-changelog: CHANGELOG.md is current" ]
 '
 
 run_test "a ticket key and a PR number never reach a user-facing bullet or its summary" '
