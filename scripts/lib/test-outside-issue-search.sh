@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: a filing on a repo we do not own passes the search-record check with no fresh search record, or a record from a search that found hits is still accepted.
+# Promise: the search-record check accepts a missing, stale or future-dated record, or a search that found hits leaves a record without a recorded action.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -37,8 +37,12 @@ check "searched issues and prs with the repo" "$(grep -c -E '^search (issues|prs
 check "record is fresh" "$(bash "$SUT" --check --repo o/r --ticket TICKET_A >/dev/null 2>&1; echo $?)" 0
 sleep 2
 check "stale record refused" "$(bash "$SUT" --check --repo o/r --ticket TICKET_A --max-age 1 >/dev/null 2>&1; echo $?)" 1
-jq '.created_epoch += 100000' "$REC" >"$REC.future" && mv "$REC.future" "$REC"
-check "future-dated record refused" "$(bash "$SUT" --check --repo o/r --ticket TICKET_A >/dev/null 2>&1; echo $?)" 1
+jq '.created_epoch += 100000' "$REC" >"$REC.future" || fails=$((fails + 1))
+mv "$REC.future" "$REC" || fails=$((fails + 1))
+out=$(bash "$SUT" --check --repo o/r --ticket TICKET_A 2>&1 >/dev/null)
+rc=$?
+check "future-dated record refused" "$rc" 1
+check "future-dated record: says so" "$(printf '%s' "$out" | grep -c 'dated in the future')" 1
 check "other repo has no record" "$(bash "$SUT" --check --repo o/other --ticket TICKET_A >/dev/null 2>&1; echo $?)" 1
 check "other ticket has no record" "$(bash "$SUT" --check --repo o/r --ticket TICKET_B >/dev/null 2>&1; echo $?)" 1
 check "empty --limit refused" "$(bash "$SUT" --repo o/r --ticket TICKET_A --query q --limit '' >/dev/null 2>&1; echo $?)" 2
