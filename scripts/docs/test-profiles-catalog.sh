@@ -82,15 +82,36 @@ red_green install "install (docs/setup/profiles)" mut_install
 red_green agy "antigravity (antigravity-profiles.json)" mut_agy
 
 d=$(mkfix missing) && rm -f "$d/docs/profiles-catalog.md"
-[ "$(check_rc "$d")" != 0 ] && ok "--check fails when the page is missing" || bad "--check passed with the page missing"
+bash "$GEN" --check --root "$d" >/dev/null 2>"$TMP/missing.err"; rc=$?
+[ "$rc" = 1 ] && grep -qF 'is missing' "$TMP/missing.err" && ok "--check exits 1 with 'is missing' when the page is gone" || bad "--check with the page missing: rc=$rc" "$(cat "$TMP/missing.err")"
+bash "$GEN" --root "$d" >/dev/null 2>&1
+[ "$(check_rc "$d")" = 0 ] && ok "--check GREEN after regenerating the missing page" || bad "--check not GREEN after regenerating the missing page"
 
 PAGE="$ROOT/docs/profiles-catalog.md"
 for needle in '## Near-duplicates (no pruning)' '`worker-*`' '`judge` and `judge-ro`' 'judge-ro adds Write' '`design`, `chief`' '`creative` exists only in `scripts/t3/antigravity-profiles.json`'; do
     grep -qF -- "$needle" "$PAGE" && ok "near-duplicates: $needle" || bad "near-duplicates: missing $needle"
 done
+HEADER='| name | kind | model | effort | tools | MCP | permission mode | launch line |'
+[ "$(grep -m1 '^| name |' "$PAGE")" = "$HEADER" ] && ok "page header row is exactly the eight columns" || bad "page header row is not the eight columns"
 for k in install launch agent route antigravity; do
     grep -qE "^\| [^|]+ \| $k \|" "$PAGE" && ok "page lists kind $k" || bad "page lists no $k row"
 done
+cells() { python3 -I -c '
+import sys
+for ln in open(sys.argv[1], encoding="utf-8"):
+    if ln.startswith("| " + sys.argv[3] + " | " + sys.argv[2] + " | "):
+        print(" | ".join(ln.rstrip("\n")[2:-2].split(" | ")[:7]))
+        break
+' "$PAGE" "$1" "$2"; }
+cell_eq() {
+    local got
+    got=$(cells "$1" "$2")
+    [ "$got" = "$3" ] && ok "exact cells: $1 $2" || bad "exact cells: $1 $2" "got:  $got | want: $3"
+}
+cell_eq agent auditor 'auditor | agent | opus | high | Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status; deny: Write, Edit, NotebookEdit, Agent | plugin_qmd_qmd, qmd | default'
+cell_eq launch auditor 'auditor | launch | - | - | enable: graphify@himmel; deny: Write, Edit, NotebookEdit | qmd | default'
+cell_eq route audit 'audit | route | deep | high | auditor | - | -'
+cell_eq route research 'research | route | standard | medium | auditor | - | -'
 grep -qF '<maintainer grant: no direct launch line' "$PAGE" && ok "maintainer-hooks carries the non-relaunch marker" || bad "no non-relaunch marker"
 grep -F '| maintainer-hooks | launch |' "$PAGE" | grep 'claude --settings' >/dev/null && bad "maintainer-hooks has a relaunch command" || ok "maintainer-hooks has no relaunch command"
 
