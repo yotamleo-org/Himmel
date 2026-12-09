@@ -469,6 +469,10 @@ printf '{"v":1,"chiefs":{"chief-x":{"mode":"t3","state":"active","threadId":"thr
 run "registry with a nwo-less active entry" deny "$W" "$REG_OWN"
 jq -n '{v:1,chiefs:{"chief-r":{nwo:"acme/widget",mode:"t3",state:"retired",epoch:1,threadId:"thread-chief"}}}' > "$CP/chief-target.json"
 run "only a retired entry for this nwo, own thread" allow "$W" "$REG_OWN"
+jq -n '{v:1,chiefs:{"chief-p":{nwo:"acme/widget",mode:"native-waiter",state:"pending",epoch:1}}}' > "$CP/chief-target.json"
+run "a pending entry for this nwo, own thread" deny "$W" "$REG_OWN"
+printf '{"v":1,"chiefs":{"chief-j":"junk"}}\n' > "$CP/chief-target.json"
+run "a malformed registry entry is not an empty registry" deny "$W" "$REG_OWN"
 write_empty_registry
 
 echo "TEST 12438: chief.sh new needs a T3 thread and a repo with no active chief"
@@ -492,6 +496,8 @@ write_empty_registry
 run "chief.sh new, --project from a variable" deny "$W" "bash $NEW new --project \$P"
 run "chief.sh new, --project not a repo" deny "$W" "bash $NEW new --project $BARE"
 run "chief.sh next stays gated" deny "$W" "bash $NEW next --arm"
+run "chief.sh new after a cd" deny "$W" "cd $OTHER && bash $NEW new --arm"
+run "chief.sh new after a quoted cd" deny "$W" "'cd' $OTHER; bash $NEW new --arm"
 RUN_CWD=""
 
 echo "TEST 12438(e): a read-only program that only names the chief scripts is not a gated call"

@@ -62,6 +62,7 @@ NAMES = re.compile(r"chief-ctl|chief-target|chief\.sh")
 OVERRIDE = re.compile(r"(^|[\s;&|(`'\"{])(HIMMEL_CP_TOKEN_FILE|CHIEF_CTL_ROLE_OK)\+?=")
 DYNAMIC = re.compile(r"[$`]")
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
+CD_WORD = re.compile(r"(?:^|[\s;&|(`{])(?:cd|pushd|popd)(?:\s|$)")
 
 
 def ansi_body(body):
@@ -571,7 +572,7 @@ def repo_nwo(directory):
 
 def has_active_chief(entries, nwo):
     for e in entries:
-        if e.get("state") != "active":
+        if e.get("state") == "retired":
             continue
         n = e.get("nwo")
         if not isinstance(n, str) or n.lower() == nwo:
@@ -593,6 +594,8 @@ def first_chief(extra, payload, entries, threads):
     else:
         if not threads:
             return "this session has no T3 thread"
+        if payload.get("_cd"):
+            return "the command changes directory, so the repo chief.sh new runs in cannot be proven"
         base = extra["project"]
         if base and not os.path.isabs(base):
             base = os.path.join(payload.get("cwd") or os.getcwd(), base)
@@ -619,6 +622,8 @@ def proof(payload, cp_dir, extra=None):
     except (OSError, ValueError, KeyError, TypeError):
         return "chief-target.json is missing or unreadable, so no chief is registered"
     entries = [e for e in chiefs.values() if isinstance(e, dict)]
+    if extra is not None and len(entries) != len(chiefs):
+        extra = dict(extra, bad=True)
     if missing and extra is None:
         return "chief-target.json is missing or unreadable, so no chief is registered"
     tok = os.environ.get("HIMMEL_CP_TOKEN_FILE", "")
@@ -704,6 +709,7 @@ def main():
         if item[0] == "retire" and os.environ.get("CHIEF_CTL_ROLE_OK") != "1":
             deny(item[1] + " is operator-only; run it from the station shell, not from a hooked session")
     cp_dir = os.environ.get("CP_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".himmel", "state", "cp")
+    payload["_cd"] = any(CD_WORD.search(p) for p in plains)
     for item in found:
         if item[0] == "proof":
             why = proof(payload, cp_dir, item[2] if len(item) > 2 else None)
