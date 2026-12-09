@@ -10,8 +10,8 @@
 #   mint <doc> <prefix>   gen 1, current at once (the brief delivers it). Repeats the
 #                         token while only its dispatch (with its v:2 fence) exists
 #                         and the doc is absent; completes a matching lone fence
-#   rotate <doc> --to <S> the next generation, pending until the worker's handshake
-#                         bullet names chief S; prints its token
+#   rotate <doc> --to <S> the next generation, pending until `sent` and S's handshake bullet; prints its token
+#   sent <doc> --to <S>   relay-batch.sh's delivery proof: the fresh token reached the worker
 #   current <doc>         the current token
 #   gen <doc>             current=<n|-> pending=<n|->:<to|-> state=<state>, no token
 #   tokens <doc>          <g> <token> per minted generation, for the recovery only
@@ -20,7 +20,7 @@
 #
 # Every subcommand but mint first confirms a pending (or superseded, still newer than
 # current) rotation whose chief a strict handshake bullet in the doc names
-# (lib/succession-bullet.sh succession_names). One flock covers each read and append.
+# (lib/succession-bullet.sh succession_names) and a `sent` row (the bullet has no token). One flock covers each read and append.
 # State: ok, none (no rows), keymismatch (minted under another key, or no key; only
 # mint ever creates one), bad (the record, the key, the worker doc or the tools cannot
 # be read, a generation has mixed mint versions, or a confirm has no mint;
@@ -62,7 +62,7 @@ if chief_worker || relay_env; then
 fi
 
 usage() {
-    echo "usage: worker-token.sh mint <doc> <prefix> | rotate <doc> --to <chief> | current <doc> | gen <doc> | tokens <doc> | set <doc> <generation>" >&2
+    echo "usage: worker-token.sh mint <doc> <prefix> | rotate <doc> --to <chief> | sent <doc> --to <chief> | current <doc> | gen <doc> | tokens <doc> | set <doc> <generation>" >&2
     exit 2
 }
 safe_name() { case "$1" in ''|-*|*[!A-Za-z0-9_.-]*) return 1 ;; esac; return 0; }
@@ -78,7 +78,7 @@ sub="${1:-}"; doc="${2:-}"
 prefix=""; to=""; want=""
 case "$sub" in
     mint) [ "$#" -eq 3 ] || usage; prefix="$3"; safe_name "$prefix" || usage ;;
-    rotate) { [ "$#" -eq 4 ] && [ "$3" = --to ]; } || usage; to="$4"; safe_name "$to" || usage ;;
+    rotate|sent) { [ "$#" -eq 4 ] && [ "$3" = --to ]; } || usage; to="$4"; safe_name "$to" || usage ;;
     set) [ "$#" -eq 3 ] || usage; want="$3"; case "$want" in ''|0*|*[!0-9]*) usage ;; esac ;;
     current|gen|tokens) [ "$#" -eq 2 ] || usage ;;
     *) usage ;;
@@ -96,7 +96,7 @@ if [ -z "$bucket" ]; then
     absent "${docdir:-/}" || die 6 "cannot enter the doc's directory: $docdir"
     case "$sub" in
         mint) die 6 "the doc's directory does not exist: $docdir" ;;
-        rotate|set) die 4 "no record for $stem (its directory does not exist)" ;;
+        rotate|sent|set) die 4 "no record for $stem (its directory does not exist)" ;;
         gen) echo "current=- pending=-:- state=none"; exit 1 ;;
         *) die 1 "no record for $stem (its directory does not exist)" ;;
     esac
@@ -165,7 +165,7 @@ fi
 kid="$(key_id)" || kid=""
 
 nrows=0; cur=""; pend=""; pto=""; maxg=0; dprefix=""; mkid=""; first=""; rotations=""; minted=""; bad=0
-v1=""; v2=""; second=""; fenced=0
+v1=""; v2=""; second=""; fenced=0; sents=""
 parsed=""
 if ! absent "$rec"; then
     if body="$(rec_io read "$rec")"; then
@@ -176,6 +176,7 @@ if ! absent "$rec"; then
                 and (.gen | type) == "number" and .gen >= 1 and .gen == (.gen | floor)
                 and (.keyid | type) == "string" and (.keyid | test("^[0-9a-f]{8}$"))
                 and (.event == "confirm" or .event == "set"
+                     or (.event == "sent" and (.to | name))
                      or (.event == "mint" and (.kind == "dispatch" or .kind == "rotate")
                          and (.prefix | name) and (.to | name)));
             [inputs] | to_entries[]
@@ -185,7 +186,7 @@ if ! absent "$rec"; then
               elif $o.stem != $s then empty
               else (if $o.v == 1 then 1 else 2 end) as $v
                 | if $o.event == "mint" then "mint \($o.gen) \($o.kind) \($o.prefix) \($o.to) \($o.keyid) \($v)"
-                  else "\($o.event) \($o.gen) - \(if ($o.prefix | name) then $o.prefix else "-" end) - \($o.keyid) \($v)" end
+                  else "\($o.event) \($o.gen) - \(if ($o.prefix | name) then $o.prefix else "-" end) \(if ($o.to | name) then $o.to else "-" end) \($o.keyid) \($v)" end
               end')" || bad=1
     else
         bad=1
@@ -224,6 +225,8 @@ while read -r ev g kind pfx rto rkid v; do
         confirm)
             cur="$g"
             if [ "$pend" = "$g" ]; then pend=""; pto=""; fi ;;
+        sent)
+            sents="$sents $g:$rkid:$rto" ;;
         set)
             cur="$g"; pend=""; pto=""; rotations="" ;;
     esac
@@ -290,6 +293,7 @@ if [ "$state" = ok ] && [ -f "$doc" ]; then
     while read -r g rto rkid; do
         [ -n "$g" ] || continue
         { [ "$g" -gt "$cur" ] && [ "$rkid" = "$kid" ]; } || continue
+        case "$sents " in *" $g:$kid:$rto "*) ;; *) continue ;; esac
         if handshake_names "$rto"; then pick="$g"; fi
     done <<EOF
 $rotations
@@ -339,6 +343,13 @@ EOF
         append '{v:2, stem:$s, gen:$g, event:"mint", kind:"rotate", prefix:$p, to:$t, keyid:$k, at:$at}' \
             --argjson g "$next" --arg p "$dprefix" --arg t "$to"
         printf '%s\n' "$out" ;;
+    sent)
+        [ "$state" != bad ] || die 6 "the record is unreadable: $rec"
+        [ "$state" = ok ] || die 4 "no usable record for $stem ($state)"
+        { [ -n "$pend" ] && [ "$pto" = "$to" ]; } || die 4 "no rotation of $stem is pending to $to"
+        case "$sents " in *" $pend:$kid:$to "*) exit 0 ;; esac
+        # shellcheck disable=SC2016
+        append '{v:2, stem:$s, gen:$g, event:"sent", to:$t, keyid:$k, at:$at}' --argjson g "$pend" --arg t "$to" ;;
     set)
         [ "$state" != bad ] || die 6 "the record is unreadable: $rec"
         found=0
