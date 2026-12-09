@@ -94,10 +94,12 @@ list, or a bullet already names the successor and `rotate --to <successor>` refu
 token by hand. If the worker holds the pending fresh token, run `worker-token.sh sent <doc> --to <successor>`.
 Otherwise run `worker-token.sh reissue <doc>`: it records the next generation and prints its token
 (run it again and it prints the same one). A worker adopts a fresh token only from a relay that quotes
-the token it holds now (S1 in `worker-sections/succession.md`), so send one direct message quoting that
-held token (`worker-token.sh tokens <doc>` lists the recorded ones; use the one your last relay sent)
-and the reissued token as the fresh one. A worker's answer never carries a token: the message asks for
-a `LIVE — PROBE <g> ok` bullet (`PROBE <g>` in the message, `<g>` from `worker-token.sh gen <doc>`, which
+the token it holds now (S1 in `worker-sections/succession.md`), so send direct messages that each quote
+one held token and the reissued token as the fresh one. A relay you sent that the worker never answered
+may not have been adopted, so you cannot tell which recorded token it holds: send one message per
+generation `worker-token.sh tokens <doc>` lists, as in the probe below (the worker acts only on the one
+that quotes its own). A worker's answer never carries a token: each message asks for a
+`LIVE — PROBE <g> ok` bullet (`PROBE <g>` in the message, `<g>` from `worker-token.sh gen <doc>`, which
 reads `pending=<g>:-`). When that bullet appears, run `worker-token.sh set <doc> <g>`;
 `worker-token.sh current <doc>` prints the reissued token from then on. A bullet or `sent` never
 confirms a reissued generation, because the bullet was already in the doc before the token existed.
