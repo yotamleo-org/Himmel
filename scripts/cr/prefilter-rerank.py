@@ -460,9 +460,16 @@ def eval_shadow(shadow_path, ledger_path):
     """Join shadow predictions to eventual author verdicts; report live precision, recall and FP cut."""
     verdicts = load_ledger_verdicts(ledger_path)
     latest = {}
-    for r in sorted(_read_jsonl(shadow_path), key=lambda r: str(r.get("ts") or "")):
-        latest[(_head_key(r.get("head")), r.get("finding_id"))] = r
     c = collections.Counter()
+
+    def _usable(r):
+        return r.get("calibration_status") == "calibrated" and r.get("predicted_action") in ("keep", "demote")
+
+    for r in sorted(_read_jsonl(shadow_path), key=lambda r: (_usable(r), str(r.get("ts") or ""))):
+        if not _head_key(r.get("head")) or r.get("finding_id") is None:
+            c["excluded_unkeyed"] += 1
+            continue
+        latest[(_head_key(r.get("head")), r.get("finding_id"))] = r
     crit_real = crit_kept = 0
     for key, r in latest.items():
         c["shadow_rows"] += 1
@@ -632,7 +639,12 @@ def main(argv=None):
     shadow_head = args.head
     if args.shadow_log and args.repo and args.head and exp_mod is not None:
         shadow_head = exp_mod.batch_resolve_commits(args.repo, [args.head]).get(args.head) or args.head
-    model_sha = file_sha256(model_weights_path(model_dir, backend_status)) if args.shadow_log else None
+    model_sha = None
+    if args.shadow_log:
+        try:
+            model_sha = file_sha256(model_weights_path(model_dir, backend_status))
+        except OSError as exc:
+            sys.stderr.write(f"prefilter-rerank: model hash unavailable for the shadow log ({exc})\n")
     shadow_ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
     for row in rows:

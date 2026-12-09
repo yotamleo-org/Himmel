@@ -526,10 +526,10 @@ fi
 
 HIMMEL_CR_PREFILTER_DIR="$UNCAL_MODEL_DIR" python3 "$SCORER" --backend stub \
     --input-jsonl "$WORK/shadow_in.jsonl" --output-jsonl "$WORK/shadow_uncal_out.jsonl" \
-    --shadow-log "$WORK/state/shadow_uncal.jsonl" --pr 4242 --head "$HEAD_A" > /dev/null 2>&1
+    --shadow-log "$WORK/state/shadow_uncal.jsonl" --pr 4242 --head "$HEAD_A" > /dev/null 2>&1 || fail "uncalibrated shadow run exits 0"
 HIMMEL_CR_PREFILTER_DIR="$WORK/missing-model-dir" python3 "$SCORER" \
     --input-jsonl "$WORK/shadow_in.jsonl" --output-jsonl "$WORK/shadow_noop_out.jsonl" \
-    --shadow-log "$WORK/state/shadow_noop.jsonl" --head "$HEAD_A" > /dev/null 2>&1
+    --shadow-log "$WORK/state/shadow_noop.jsonl" --head "$HEAD_A" > /dev/null 2>&1 || fail "no-backend shadow run exits 0"
 if python3 - "$WORK/state/shadow_uncal.jsonl" "$WORK/state/shadow_noop.jsonl" <<'PY'
 import json, sys
 def load(p):
@@ -557,6 +557,8 @@ cat > "$WORK/eval_shadow.jsonl" <<'EOF'
 {"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-open","predicted_action":"keep","severity":"sug","calibration_status":"calibrated"}
 {"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-unc","predicted_action":"keep","severity":"sug","calibration_status":"uncalibrated"}
 {"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-uns","predicted_action":"unscored","severity":null,"calibration_status":"calibrated"}
+{"v":1,"ts":"2026-12-09T00:00:09Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-tp","predicted_action":"unscored","severity":"sug","calibration_status":"uncalibrated"}
+{"v":1,"ts":"2026-12-09T00:00:01Z","finding_id":"no-head","predicted_action":"keep","severity":"sug","calibration_status":"calibrated"}
 {"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-gone","predicted_action":"keep","severity":"sug","calibration_status":"calibrated"}
 EOF
 cat > "$WORK/eval_ledger.jsonl" <<'EOF'
@@ -583,6 +585,7 @@ assert r["precision"] == 0.75 and r["recall"] == 0.6 and r["fp_cut_pct"] == 66.6
 assert r["critical_defect_recall"] == 0.5 and r["critical_defects_joined"] == 2, r
 assert c["excluded_uncalibrated"] == 1 and c["excluded_unscored"] == 1
 assert c["unresolved_verdict"] == 1 and c["unmatched_in_ledger"] == 1 and c["joined"] == 8
+assert c["excluded_unkeyed"] == 1, c
 PY
 then
     ok "--eval-shadow joins verdicts (with amends) and reports precision, recall, FP cut and critical recall"
