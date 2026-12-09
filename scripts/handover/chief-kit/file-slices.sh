@@ -6,7 +6,7 @@
 #   --parent KEY          an Epic gets the slices as children (--parent); any other type as --follow-up-of
 #   --skip ID,...         slice ids that get no ticket (shipped or dispatched under the parent)
 #   --proposed-version V  placement for every NEW slice; an Epic parent without it is refused
-#   --apply               file the NEW slices; without it nothing is written
+#   --apply               check every NEW slice (create --check), then file them; without it nothing is written
 #   --jira-cli PATH       the Jira CLI entry (default: the primary checkout's scripts/jira/dist/index.js)
 #
 # Output: a header (the parent, its Sector and the `release spec-check` line, then spec-check's stderr word for
@@ -474,6 +474,29 @@ def stop():
     sys.exit(3)
 
 
+def create_argv(s, dks, desc):
+    argv = ['create', '--type', 'Task', '--title', title_of(s), '--desc-file', desc, '--sector', sector]
+    argv += ['--parent', parent] if is_epic else ['--follow-up-of', parent]
+    if labels_of(s):
+        argv += ['--labels', ','.join(labels_of(s))]
+    if version:
+        argv += ['--proposed-version', version]
+    if dks:
+        argv += ['--blocked-by', dks[0]]
+    return argv
+
+
+for s in order:
+    dks = [k for k in (dep_key(d, keys) for d in s['deps']) if k]
+    desc = os.path.join(TMP, 'check-%s.md' % s['id'])
+    with open(desc, 'w', encoding='utf-8') as f:
+        f.write(body_of(s, keys))
+    r = jira(*create_argv(s, dks, desc), '--check')
+    if r.returncode != 0:
+        print('REFUSED %s: create --check: %s' % (s['id'], last_line(r.stderr) or last_line(r.stdout) or 'exit %d' % r.returncode))
+        print('# nothing was filed: the check runs on every new slice before the first one is filed')
+        sys.exit(1)
+
 for s in order:
     sid = s['id']
     dks = [dep_key(d, keys) for d in s['deps']]
@@ -485,15 +508,7 @@ for s in order:
     desc = os.path.join(TMP, 'body-%s.md' % sid)
     with open(desc, 'w', encoding='utf-8') as f:
         f.write(body_of(s, keys))
-    argv = ['create', '--type', 'Task', '--title', title_of(s), '--desc-file', desc, '--sector', sector]
-    argv += ['--parent', parent] if is_epic else ['--follow-up-of', parent]
-    if labels_of(s):
-        argv += ['--labels', ','.join(labels_of(s))]
-    if version:
-        argv += ['--proposed-version', version]
-    if dks:
-        argv += ['--blocked-by', dks[0]]
-    r = jira(*argv)
+    r = jira(*create_argv(s, dks, desc))
     m = re.search(r'^Created (' + KEY_RE + r')\s*$', r.stdout, re.M)
     if r.returncode == 0 and m:
         key = m.group(1)

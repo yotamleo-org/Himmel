@@ -2956,8 +2956,12 @@ EOF
     local failed=""
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
-        echo "    ==> claude plugin update $spec"
-        "$claude_bin" plugin update "$spec" </dev/null || failed="$failed $spec"
+        set -- plugin update "$spec"
+        if [ -f "$installed" ] && jq -e --arg k "$spec" '[.plugins[$k][]? | select(.scope == "user")] | length > 0' "$installed" >/dev/null 2>&1; then
+            set -- "$@" --scope user
+        fi
+        echo "    ==> claude $*"
+        "$claude_bin" "$@" </dev/null || failed="$failed $spec"
     done <<EOF
 $specs
 EOF
