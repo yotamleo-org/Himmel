@@ -310,6 +310,13 @@ if [ "$rc" -eq 2 ] && ! grepq "$out" 'Traceback'; then
 else
   bad "S10: corrupt state rc=$rc" "$out"
 fi
+printf 'B5\tscripts/foo/test-a.sh\tPENDING\tPENDING\tscripts/foo/a.sh\n' > "$TMP/pending-cuts.tsv"
+out=$(st regret --cuts "$TMP/pending-cuts.tsv" --fixes "$FX/fixes.jsonl" --repo-dir "$RR" 2>&1); rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" 'still holds PENDING' && ! grepq "$out" 'Traceback'; then
+  ok "S10: a cuts row still holding PENDING is refused, not read as a cut that predates every fix"
+else
+  bad "S10: PENDING cuts rc=$rc" "$out"
+fi
 out=$(st regret --cuts "$TMP/no-such-cuts.tsv" --fixes "$FX/fixes.jsonl" --repo-dir "$RR" 2>&1); rc=$?
 if [ "$rc" -eq 2 ] && ! grepq "$out" 'Traceback'; then
   ok "S10: a --cuts file that does not exist exits 2 with a message"
