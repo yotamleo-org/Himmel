@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# sign-launch.sh list: prints the READY-TO-SIGN designs that have no sign record, one line per key.
-# list [--bucket D]; the doctor's C119 check reads the same rows.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -5215,7 +5215,6 @@ check_c119_unsigned_ready() {
     fi
     while IFS= read -r b; do
         [ -d "$b" ] || continue
-        # shellcheck disable=SC2086  # the glob is the point
         ! grep -qs 'READY-TO-SIGN' "$b"/*.md || any=1
         out="$(bash "$sl" list --bucket "$b" 2>&1)"; rc=$?
         if [ "$rc" -ne 0 ]; then

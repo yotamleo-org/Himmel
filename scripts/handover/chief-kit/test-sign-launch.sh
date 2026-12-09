@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016,SC2034  # A && B || C is the check idiom; single-quoted stub bodies expand at run time
 # Promise: sign-launch.sh list and doctor C119 agree on the unsigned READY-TO-SIGN set, from the newest bullet per key.
-# test-sign-launch.sh: suite for sign-launch.sh (list) and doctor C119 parity.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
