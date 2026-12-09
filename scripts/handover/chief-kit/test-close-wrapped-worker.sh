@@ -281,6 +281,7 @@ sweep_now() {
 }
 prune_calls() { grep -c -F -e "clean.sh --only $1 --only-allow-unmerged --pr-cache " "$CALLS"; }
 IPJ="$W/installed_plugins.json"
+mkdir -p "$WT/.claude/worktrees/other"
 mkipj() {
     cat > "$IPJ" <<EOF
 {"version":2,"plugins":{
