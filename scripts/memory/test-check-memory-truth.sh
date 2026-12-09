@@ -173,16 +173,33 @@ fresh; note models.md 'Run the critics on gpt-5.6-sol.
 Pin the critic to gpt-6.2-sol.
 Incident 2026-09-22: the critic ran on gpt-5.6-sol and timed out.
 > gpt-6.1-sol said: retry.
+
 Then Opus 4.8 and claude-opus-5-5.'
 run
 assert_rc "T12 rc" 1 "$rc"
 ok "T12 the retired id is reported" has "$out" "stale-model models.md:5 gpt-5.6-sol"
-ok "T12 a prose name of an old model is reported" has "$out" "stale-model models.md:9 claude-opus-4-8"
+ok "T12 a prose name of an old model is reported" has "$out" "stale-model models.md:10 claude-opus-4-8"
 ok "T12 the current id is not" lacks "$out" "models.md:6"
 ok "T12 the Incident line is not" lacks "$out" "models.md:7"
 ok "T12 a quoted line is not" lacks "$out" "models.md:8"
 ok "T12 a current Claude id is not" lacks "$out" "claude-opus-5-5"
 ok "T12 the summary counts the two findings" has "$out" "2 finding(s)"
+
+echo "== T12b an Incident paragraph is skipped whole for a retired model; the lines after it are not"
+fresh; note wrapmodel.md 'Incident 2026-09-22: the critic timed out and
+the retry ran on gpt-5.6-sol as well.
+
+Run the critics on gpt-5.6-sol.
+- Incident 2026-09-23: the first line is fine
+  but the wrap names gpt-6.1-sol.
+- Pin gpt-6.1-sol here.'
+run
+assert_rc "T12b rc" 1 "$rc"
+ok "T12b the wrapped incident line names nothing" lacks "$out" "wrapmodel.md:6 "
+ok "T12b a retired model after the blank line is reported" has "$out" "stale-model wrapmodel.md:8 gpt-5.6-sol"
+ok "T12b the wrapped line of an incident item names nothing" lacks "$out" "wrapmodel.md:10 "
+ok "T12b a retired model in the next list item is reported" has "$out" "stale-model wrapmodel.md:11 gpt-6.1-sol"
+ok "T12b the summary counts the two findings" has "$out" "2 finding(s)"
 
 echo "== T13 a re-pinned registry makes the id the note names stale"
 fresh; note pin.md 'Critics run on gpt-6.2-sol.'
