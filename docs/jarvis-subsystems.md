@@ -60,7 +60,7 @@ steer the fleet by messaging the chief.
   [internals/lane-calibration.md](internals/lane-calibration.md).
 - **The fleet cap** bounds how many workers run at once (default 4).
   Set it by hand in `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; the
-  himmel UI's Configure page (Project scope tile) shows it read-only.
+  himmel UI shows it read-only ([ui.md](ui.md)).
 - **The judge.** Before a merge, the chief has the diff judged at the
   cheapest tier that can rule on it (`scripts/handover/chief-kit/judge-ladder.sh`).
   A worker merges only on the chief's signed `GO`, through
