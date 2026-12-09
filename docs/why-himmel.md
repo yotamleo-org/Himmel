@@ -204,15 +204,12 @@ render time.
 
 ## The provenance argument
 
-Every mechanism above is traceable. On 2026-10-24 (main at `4daf5c89f`),
-himmel's commit subjects carried 3,044 distinct ticket references
-(`git log --format=%s | grep -o -E 'HIMMEL-[0-9]+' | sort -u | wc -l`) and 3,546
-distinct pull-request references (the same command with `'\(#[0-9]+\)'`),
-`scripts/ci/suite-tiers.tsv` listed 1,112 test suites, and
-`.github/workflows/ci.yml` defined 40 CI jobs (counted with the command in the
-table above).
-These grow with every merge, so treat them as a dated snapshot and re-run the
-commands for today's numbers. Nearly every guardrail in the
+Every mechanism above is traceable. himmel's commit subjects carry ticket
+and pull-request references, and you can count the distinct ones
+(`git log --format=%s | grep -o -E 'HIMMEL-[0-9]+' | sort -u | wc -l`; the same
+command with `'\(#[0-9]+\)'` counts pull requests). `scripts/ci/suite-tiers.tsv`
+lists the test suites, and the table above counts the CI jobs. These grow with
+every merge, so this page states no number. Nearly every guardrail in the
 enforcement table was added *after* a specific failure, and the ticket that
 motivated it is in the script's header.
 
