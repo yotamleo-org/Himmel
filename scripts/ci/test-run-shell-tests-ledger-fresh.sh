@@ -68,7 +68,7 @@ scripts/cr/test-dependabot-go.sh	10
 scripts/cr/test-finding-reraise.sh	42
 scripts/cr/test-impacted-suites.sh	69
 scripts/cr/test-ledger-append.sh	24
-scripts/cr/test-panel-first-pass.sh	13
+scripts/cr/test-panel-first-pass.sh	145
 scripts/cr/test-pr-check-context.sh	100
 scripts/docs/test-dev-graph.sh	10
 scripts/docs/test-docs-dropped-terms.sh	10
@@ -155,7 +155,7 @@ scripts/handover/test-arm-resume-proxy.sh	16
 scripts/handover/test-arm-resume-queue-lock.sh	56
 scripts/handover/test-bus-idle-waker.sh	57
 scripts/handover/test-generate-morning-briefing.sh	28
-scripts/handover/test-handover-root-dotenv.sh	13
+scripts/handover/test-handover-root-dotenv.sh	18
 scripts/handover/test-headed-arm-tabs.sh	27
 scripts/handover/test-headed-arm.sh	185
 scripts/handover/test-konsole-macos.sh	22

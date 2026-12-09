@@ -43,11 +43,12 @@ These are non-negotiable. The pass is zero-loss **only** if you keep this order.
    spot-check that the moved content is findable. Delete a topic file **only**
    after its content is confirmed searchable in the vault. No gate pass → no
    deletion.
-4. **Snapshot first.** Before the first write, `memory-snapshot.sh take` copies
-   the whole store (index and every topic file) and a checkpoint follows each
-   step (step 5 of the runbook), so an interrupted or wrong pass rolls back
-   without clobbering another writer's edits. If the script is not found, stop:
-   never run a pass without a verified snapshot.
+4. **Snapshot first.** Before the first write, `memory-snapshot.sh take
+   --pre-pass <key>` commits the store, then copies it whole; a checkpoint
+   follows each step (step 5), so a wrong pass rolls back without clobbering
+   another writer's edits. If the script is missing or the take exits 2 (the
+   store is no git repository), stop: never run a pass without a verified
+   snapshot.
 5. **Status is disposable, not durable.** PR numbers, "merged", ticket state,
    dates → drop them (already recoverable from Jira, git history, and the
    `sessions/` captures). Only the reusable gotcha / decision compounds.
@@ -138,7 +139,8 @@ check lists each note line naming a repo path missing on main (`dead-path`) and
 each "wait on" / "sync with" ticket the Jira mirror shows Done (`closed-wait`);
 it only reports. Hand each listed note to its reader batch: the synthesis
 corrects it against main, keeps the old fact as a line starting
-`Incident YYYY-MM-DD:` (the check skips its paragraph), and sets `verified:` in its
+`Incident YYYY-MM-DD:` (the check skips its paragraph; the date is the event's),
+and sets `verified:` in its
 front matter (docs/operator-conventions.md). The doctor shows the same count as
 `C105-memory-truth`. Then read
 `<memdir>/MEMORY.md` and list the topic files (`<memdir>/*.md`, excluding
@@ -163,7 +165,9 @@ reads its topic files and returns, per file, a structured verdict:
   synthesis.)
 - **mixed** — durable core + status chrome; return only the durable core.
 
-Readers write nothing.
+Readers write nothing. Every reader brief carries the dated-record rule: dated
+records, quotes and pasted output keep their old text, the current name added
+after ([references/propagation-review.md](references/propagation-review.md)).
 
 ### 3. Propagation review + Land (single-writer synthesis)
 You (the one writer) append each durable learning to the matching reference
@@ -181,18 +185,8 @@ directive / invocation) to decide where recall happens. **Read
 landing anything** — it carries the routing table, the luna-path rules and
 the shape triage.
 
-**Hub split (a topic file over 8192 bytes).** A keyword match reads the whole
-topic file, so an over-cap file becomes a hub plus sub-files:
-
-- Each sub-file is at most about 5 KB (never over 8192 bytes), lives flat in the
-  memory dir (no subdirectories), carries its own frontmatter, and is linked
-  from the hub as `[title](file.md)`.
-- Take the step-5 snapshot first. Do a **pure move first**: sections go to
-  sub-files verbatim, and the audit shows no lost line
-  (`bash <himmel>/scripts/memory/audit-memory-capture.sh --lost-lines <snap>`).
-  Only then strip status chrome (PR numbers, dates, "merged") in a second step.
-- A section is a unit and moves whole; one over about 2 KB splits at paragraph
-  or bullet boundaries.
+**Hub split (a topic file over 8192 bytes)**: pure move first, see
+[references/propagation-review.md](references/propagation-review.md).
 
 ### 4. qmd gate — THE GATE
 Re-index the vault and confirm findability **before** any deletion. The
@@ -229,10 +223,11 @@ until the change they back is accepted. **Abort the slim if the snapshot did not
 write or does not verify**: never edit the index without a recoverable copy.
 `<snap>` is `<home>/.himmel/state/memory-snapshots/<YYYY-MM-DD>-<key>`
 (`<home>` from `printenv HOME`, `<key>` a short label for the pass, e.g. `slim`);
-a non-zero exit from either command aborts the slim:
+a non-zero exit from either command aborts the slim. The first take also commits
+the store as `pre-pass <key>` and prints that commit (checkpoints omit the flag):
 
 ```bash
-bash <himmel>/scripts/memory/memory-snapshot.sh take <snap>
+bash <himmel>/scripts/memory/memory-snapshot.sh take <snap> --pre-pass <key>
 ```
 
 ```bash
@@ -346,6 +341,10 @@ pointer line) until the post-merge `himmel`-collection re-index finds them
 (step 4 caveat). Keep the
 snapshot directories until the operator accepts the change they back, then they
 can be removed.
+
+### 7. Commit the pass
+When both gates are clean (or the pass stops early), commit the store on top of
+`pre-pass <key>`: [references/lost-line-gate.md](references/lost-line-gate.md).
 
 ## Lesson provenance carry
 
