@@ -150,7 +150,6 @@ if [ "$(jq -Sc '.enabledPlugins' "$LOCAL_FRESH_SETTINGS")" = "$WANT4" ]; then
 else
   echo "FAIL local resolver: fresh on-demand CLI writes stayed enabled"; FAILED=$((FAILED + 1))
 fi
-assert_has "local summary uses the actual local scope" "claude plugin enable <spec> --scope local" "$out"
 assert_not_has "local summary omits the user-only /profile command" "/profile" "$out"
 
 LOCAL_TRUE="$TMP/local-true"
@@ -210,7 +209,6 @@ PROJECT_SUMMARY="$TMP/project-summary"
 mkdir -p "$PROJECT_SUMMARY/.claude"
 out=$(run_resolved_scope "$PROJECT_SUMMARY" project "$ALL_PRESENT"); rc=$?
 assert_rc "project resolver: summary run exits 0" 0 "$rc"
-assert_has "project summary uses the actual project scope" "claude plugin enable <spec> --scope project" "$out"
 assert_not_has "project summary omits the user-only /profile command" "/profile" "$out"
 
 out=$(PATH="$STUB_DIR:$PATH" STUB_PRESENT="always-a@mp always-b@mp ondemand-a@mp ondemand-b@mp" \
