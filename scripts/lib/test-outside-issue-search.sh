@@ -38,6 +38,7 @@ sleep 2
 check "stale record refused" "$(bash "$SUT" --check --repo o/r --ticket TICKET_A --max-age 1 >/dev/null 2>&1; echo $?)" 1
 check "other repo has no record" "$(bash "$SUT" --check --repo o/other --ticket TICKET_A >/dev/null 2>&1; echo $?)" 1
 check "other ticket has no record" "$(bash "$SUT" --check --repo o/r --ticket TICKET_B >/dev/null 2>&1; echo $?)" 1
+check "empty --limit refused" "$(bash "$SUT" --repo o/r --ticket TICKET_A --query q --limit '' >/dev/null 2>&1; echo $?)" 2
 check "empty --max-age refused" "$(bash "$SUT" --check --repo o/r --ticket TICKET_A --max-age '' >/dev/null 2>&1; echo $?)" 2
 
 rm -rf "$tmp/state"
@@ -63,6 +64,10 @@ check "pair variants searched" "$(grep -c '^search' "$tmp/gh.log")" 6
 check "pair variants named" "$(grep -c -E -- '-- (alpha beta|beta gamma)$' "$tmp/gh.log")" 4
 check "hits merged across variants" "$(jq -r '[.hits[]|select(.kind=="issue")]|length' "$REC")" 1
 check "merged hit counts every query" "$(jq -r '[.hits[]|select(.kind=="issue")][0].matched' "$REC")" 3
+
+chmod a-w "$(dirname "$REC")"
+check "unremovable old record: exit 1" "$(bash "$SUT" --repo o/r --ticket TICKET_A --query bug >/dev/null 2>&1; echo $?)" 1
+chmod u+w "$(dirname "$REC")"
 
 check "bad repo" "$(bash "$SUT" --repo nope --ticket TICKET_A --query q >/dev/null 2>&1; echo $?)" 2
 check "bad ticket (path escape)" "$(bash "$SUT" --repo o/r --ticket '../x' --query q >/dev/null 2>&1; echo $?)" 2

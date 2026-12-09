@@ -82,7 +82,7 @@ if [ -z "$action" ]; then
     if [ "$count" -eq 0 ]; then
         action=new
     else
-        rm -f "$record"
+        rm -f "$record" || { echo "outside-issue-search: cannot remove the previous record $record" >&2; exit 1; }
         echo "outside-issue-search: hits found; rerun with --action comment|link (or new) to record the choice" >&2
         exit 3
     fi
