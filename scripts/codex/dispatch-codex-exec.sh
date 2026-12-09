@@ -41,9 +41,9 @@
 #      passthrough, and translates it into a trusted `-c
 #      model_reasoning_effort="<value>"` override appended to pin_args (the
 #      caller-supplied `-c`/`--config` flag itself stays refused above; only
-#      this wrapper-computed override is emitted). With no flag, the pinned
-#      codex row's critics.json effort is used (refused if unusable); an
-#      unreadable registry pins no effort. The flag wins over the row.
+#      this wrapper-computed override is emitted). Does NOT change the
+#      model selection below; this flag only lets the default (or a
+#      caller-named model) run at a non-default reasoning effort.
 #   8. Watchdog + ledger: the wait below
 #      used to be UNBOUNDED, so a wedged headless run was invisible - no
 #      timeout, no kill, and (unlike the other dispatchers) no flow-run-ledger
