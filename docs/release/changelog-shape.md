@@ -89,7 +89,7 @@ folds the rest into one compact note.
 
 The jargon check is deterministic and rejects a script path, a file name, a
 `--flag`, a commit prefix, a ticket id, a PR number, a hook or guard name, a
-three-part hyphenated identifier, a snake_case or ALL_CAPS name, a check or
+three-part hyphenated identifier, a snake_case name or an ALL_CAPS name with an underscore, a check or
 slice id such as `C80`, and the vocabulary of the internal workflow (chief,
 worker, dispatch, ledger and similar). It over-rejects on purpose: a rejected
 bullet moves to Under the hood, never into a user section.

@@ -139,6 +139,14 @@ run_test "an unscoped subject keeps the legacy Added/Changed/Other shape" '
   sed -n "/^### Added/,\$p" CHANGELOG.md | diff want.txt -
 '
 
+run_test "an unscoped subject naming a PR number mid-text never reaches a user section" '
+  new_repo && cd "$R" || exit 1
+  commit "fix: restore behavior from #123 after the update"
+  bash "$GEN" || exit 1
+  ! grep -q "#123" CHANGELOG.md &&
+  grep -qxF -- "- Everything else: 1 change across 1 area" CHANGELOG.md
+'
+
 run_test "no Under the hood heading when there is nothing internal" '
   new_repo && commit "feat(jira): a clean thing" && cd "$R" || exit 1
   bash "$GEN" || exit 1

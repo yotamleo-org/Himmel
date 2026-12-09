@@ -33,7 +33,7 @@ function jargon(t, skipid,   l) {
     if (l ~ /\.(sh|mjs|cjs|js|ts|py|json|jsonl|tsv|yml|yaml|toml|md|html|lock)([^a-z0-9]|$)/) return 1
     if (l ~ /(^|[^a-z0-9-])--[a-z]/) return 1
     if (l ~ /(^|[^a-z0-9])(feat|fix|chore|docs|test|refactor|perf|ci|build|style)(\([^)]*\))?:/) return 1
-    if (!skipid && l ~ /[a-z]+-[0-9]+|#[0-9]+/) return 1
+    if (l ~ /#[0-9]+/ || (!skipid && l ~ /[a-z]+-[0-9]+/)) return 1
     if (l ~ /(^|[^a-z0-9])(guard|block|require|wire|enforce|deny|chief|worker)-[a-z]/) return 1
     if (l ~ /[a-z]+-[a-z]+-[a-z]+/) return 1
     if (l ~ /(^|[^a-z0-9])(hooks?|guards?|chiefs?|workers?|critics?|subagents?|retask|nonce|allowlist|denylist|sentinel|shards?|lint|linter|linters|fixtures?|ledger|mcp|stdin|stdout|stderr|pid|symlinks?|regex|argv|bash|awk|sed|bus|pr|prs|ci|cr|operator|bank|banks|ruling|ruled|specs?|escalations?|dispatch|dispatched|legs?|daemon|bridge|probe|preflight|profiles?|bypass|claudex|sandbox|srt|agy|slice|wave|usd)([^a-z0-9]|$)/) return 1
@@ -129,7 +129,7 @@ BEGIN { FS = "\t"; rank = 0 }
         else if (rank == 4) print "### Other"
         else {
             print "### Under the hood"; print ""
-            print "Internal changes with no user-visible effect; the git log has the per-commit record."
+            print "Internal work and changes too technical to describe here; the git log has the per-commit record."
             print ""
         }
     }
