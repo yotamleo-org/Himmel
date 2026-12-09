@@ -137,6 +137,27 @@ while True:
     echo $!
 }
 
+pick_free_port() {
+    "$PYTHON_BIN" -c '
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1])
+'
+}
+
+listener_is_bound() {
+    local port="$1" pid="$2"
+    for _ in $(seq 1 50); do
+        kill -0 "$pid" 2>/dev/null || return 1
+        if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    return 1
+}
+
 seed_vm() {
     local state="$1" vm="$2" port="$3" snap="$4" key
     key=$(printf '%s' "$vm" | cksum | awk '{print $1}')
@@ -185,14 +206,18 @@ foreign_pid=$(start_ssh_banner_listener 2283)
 sleep 0.3
 
 STATE_T2="$WORK/vbox-t2"
-seed_vm "$STATE_T2" himmel-ar-y 2283 "suite-ready-v3"
-listener_pid=$(start_ssh_banner_listener 2283)
-sleep 0.3
-t2_out=$(env VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" HIMMEL_VM_PYTHON="$PYTHON_BIN" \
-    HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t2" FAKE_VBOX_STATE="$STATE_T2" \
-    HIMMEL_VM_AR_SSH_WAIT=5 \
-    bash "$SCRIPT" himmel-ar-y suite-ready-v3 2>&1)
-t2_rc=$?
+t2_port=$(pick_free_port)
+seed_vm "$STATE_T2" himmel-ar-y "$t2_port" "suite-ready-v3"
+listener_pid=$(start_ssh_banner_listener "$t2_port")
+t2_rc=1
+t2_out="T2 setup: the stand-in ssh listener never bound 127.0.0.1:$t2_port, so the script under test was not run"
+if listener_is_bound "$t2_port" "$listener_pid"; then
+    t2_out=$(env VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" HIMMEL_VM_PYTHON="$PYTHON_BIN" \
+        HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t2" FAKE_VBOX_STATE="$STATE_T2" \
+        HIMMEL_VM_AR_SSH_WAIT=5 \
+        bash "$SCRIPT" himmel-ar-y suite-ready-v3 2>&1)
+    t2_rc=$?
+fi
 kill "$listener_pid" 2>/dev/null || true
 wait "$listener_pid" 2>/dev/null || true
 kill "$foreign_pid" 2>/dev/null || true
