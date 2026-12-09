@@ -4,6 +4,7 @@ import { spawn as nodeSpawn, spawnSync, type ChildProcess } from "node:child_pro
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { brakeDerivedState, brakeTelegramLocked, makeSpawn, routeBrake, type BrakeDeps, type BrakeMsg, type SpawnFn, type SpawnResult } from "./brake-route";
+import { BASH_BIN } from "./run";
 import { brakeClaim } from "./router";
 import type { AuditFields } from "./auto-action";
 
@@ -597,7 +598,7 @@ test("TK17: token lifecycle through the route: rejected then fresh, fresh in pro
 test("TK13: the TypeScript evaluator agrees with the shared corpus, including foreign-uid trees", () => {
   const dir = mkdtempSync(join(tmpdir(), "brake-corpus-"));
   made.push(dir);
-  const em = spawnSync("bash", [join(REPO, "scripts/lib/test-brake-gate.sh"), "--emit-corpus", dir], { encoding: "utf8", timeout: 60_000, killSignal: "SIGKILL" });
+  const em = spawnSync(BASH_BIN, [join(REPO, "scripts/lib/test-brake-gate.sh"), "--emit-corpus", dir], { encoding: "utf8", timeout: 60_000, killSignal: "SIGKILL" });
   expect(em.status).toBe(0);
   const FOREIGN: Record<string, string> = { "foreign-halt": "HALT.json", "foreign-pause": "PAUSE", "foreign-hard-sentinel": "PAUSE", "foreign-hard-receipt-pause": "MERGE_FREEZE" };
   const names = readdirSync(dir).sort();
