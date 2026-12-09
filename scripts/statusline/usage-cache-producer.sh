@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# usage-cache-producer.sh — single-writer producer for Claude usage state, invoked once per statusline render.
-# Reads the statusline stdin JSON; maintains the consumer cache ($CLAUDE_USAGE_CACHE) and the claude-hud snapshot ($HUD_USAGE_SNAPSHOT).
+# usage-cache-producer.sh — single-writer producer for Claude usage state, invoked once per statusline render. Reads the statusline stdin JSON; maintains the consumer cache ($CLAUDE_USAGE_CACHE: five_hour/seven_day ALWAYS JSON objects {utilization, resets_at}, plus extra_usage, oauth_checked_at; read by resume-slot's shape guard) and the claude-hud snapshot ($HUD_USAGE_SNAPSHOT: updated_at, five_hour/seven_day with EXACTLY the two keys used_percentage 0-100 and resets_at, optional balance_label; hud's write-throttle enforces it).
+# stdin HAS rate_limits: mirror them into both files (no network); NO rate_limits: query the OAuth seam, fetched primary keys win and existing five_hour/seven_day fields fill absent keys. Throttles: USAGE_CACHE_TTL (300s) skips an unchanged rewrite, USAGE_OAUTH_TTL (3540s) skips the OAuth query while extra_usage is fresher; USAGE_FORCE_REFRESH=1 bypasses both for one idempotent, concurrency-safe run (same single-writer path, fresh derived_at).
+# The statusline must NEVER break: any failure keeps the previous cache intact, emits a stderr WARN and exits 0.
 set -u
 
 CACHE_FILE="${CLAUDE_USAGE_CACHE:-/tmp/claude/statusline-usage-cache.json}"

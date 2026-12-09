@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# scripts/ledger/ceiling-lookup.sh - the open ceilings ledger rows for a change.
+# scripts/ledger/ceiling-lookup.sh - the open ceilings ledger rows for a change. Usage: [--repo <owner/name>] [--from <n>] (--range <base>...<head> | -- <file>... | --ids (--range ... | -- <file>... | --all)); prints a `CEILINGS:` header, then up to 20 row lines (<400 chars each, from row --from) and `+<k> more`. It informs review, never blocks it.
+# Header forms: `<n> open rows for <k> of <m> touched files`, `none for the <m> touched files`, `withheld (non-Claude session: <check>)`, `not read (<reason>)`. Row text shows only in a Claude session (session_lane_claude_only); a verified non-Claude lane (codex, antigravity/agy, copilot, cursor, grok) and --ids get `<id>\t<file>\t<anchor>\t<ticket>` lines with no ceiling text.
+# Exit 0 for rows, none, withheld and a repo with no ledger; exit 1 for any other `not read`, so a caller never takes a failed read for "none". Ledger path and row state: ledger-lib.sh.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

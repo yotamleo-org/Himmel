@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/usage/usage-compute.sh -- per-ticket usage records, computed once, append-only (schema: docs/internals/usage-records.md).
-# Joins per-session tokens with CR ledger rounds; --repo adds gh PR/CI facts. Fails closed: a gh failure aborts before any append.
+# Joins per-session tokens with CR ledger rounds; --repo adds gh PR/CI facts. Fails closed: a gh failure aborts before any append. Usage: [--projects <dir>] [--ledger <file>] [--store <dir>] [--range KEY-a..KEY-b | --tickets K1,K2] [--since <iso>] [--repo OWNER/NAME [--gh <exe>]] [--budget-seconds <n> (default 240, 0 = no bound)] [--max-windows <n>] [--print]; appends changed records to <store>/records.jsonl (--print writes them to stdout and touches no store); also appends `phase-cost` rows, which ignore --since and the ticket selectors.
 # Platform guard: pure bash 3.2-safe + jq.
 set -euo pipefail
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/usage/phase-call-state.mjs - the schema 2 call-state adapter of the usage collector (usage-compute.sh).
 //   phase-call-state.mjs [--state FILE] --chunk FILE --start-offset N --end-offset N --meta FILE [--role CLASS] [--timezone Z]
-//   exit 0 state printed; exit 2 invalid input; exit 3 legacy-state-replay-required (schema 1 state: rebuild from byte 0).
+//   exit 0 state printed; exit 2 invalid input (the stderr line starts with a code); exit 3 legacy-state-replay-required (schema 1 state: rebuild from byte 0).
 import { readFileSync, openSync, readSync, closeSync, statSync } from 'node:fs';
 import { loadPrices, priceFor, foldUsageCall, UsageError } from '../lanes/model-price.mjs';
 import { isMain } from '../lib/is-main.mjs';

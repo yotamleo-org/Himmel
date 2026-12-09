@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # classify-branches.sh - decide, per branch, whether its content is already in
 # main. REPORT ONLY: this script never deletes, never pushes, never writes to
-# the repo (first orchestration-MVP phase, Track 7.1).
+# the repo (first orchestration-MVP phase, Track 7.1). Exit 0 when the report was produced (a branch being AHEAD is a finding, not a failure); non-zero only on usage/environment errors.
 set -uo pipefail
 
 BASE="main"

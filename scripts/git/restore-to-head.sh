@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# restore-to-head.sh <path>... — the sanctioned restore of tracked files to HEAD in a worker (raw `git checkout --` is denied):
-# saves the outgoing content as plain copies first; refuses globs, untracked paths, directories and paths outside the worktree.
+# restore-to-head.sh <path>... — the sanctioned restore of tracked files to HEAD in a worker (raw `git checkout --` is denied); refuses globs, untracked paths, directories and paths outside the worktree.
+# Saves the outgoing content first as plain copies, not diffs: a per-file worktree copy (`cp -RPp`, mode kept; recover with `cp`) and, when the index differs from HEAD, the staged blob (`git show`) plus its `git ls-files -s` mode line (recover with `git update-index --cacheinfo`).
 # Platform guard: pure git + POSIX shell, bash 3.2+.
 set -uo pipefail
 

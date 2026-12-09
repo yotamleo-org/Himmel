@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Release notes in the user-facing shape (docs/release/changelog-shape.md).
+# Release notes in the user-facing shape (docs/release/changelog-shape.md). Usage: --prs <prs.json> --version <vX.Y.Z> [--date <YYYY-MM-DD>] renders merged PRs (<prs.json> = `gh pr list --state merged --limit 2000 --search 'merged:>=<date>' --json number,title,body`); a PR is user-facing when its body has a `## Release note` block of `- new|changed|update|known: <text>` lines, every other PR is folded into one internal count line.
+# --check <notes.md> exits 1 unless the file has the five sections in order, no ticket key or PR number in a user section, and exactly one line under Internal.
 set -uo pipefail
 
 H_NEW="What you can now do"

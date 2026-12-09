@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# followup-report.sh -- per-version follow-up report. Read-only.
+# followup-report.sh -- per-version follow-up report. Read-only. Usage: --version <fixVersion> [--store <usage dir>] [--project KEY] [--cap-pct N]. Jira is read through FOLLOWUP_JIRA_CMD (default: the primary checkout's jira CLI), the usage store through usage-read.sh. Exit 0 report printed, 1 usage, 2 the Jira read failed (never an empty report).
 # Platform guard: bash 3.2-safe + jq + awk.
 set -euo pipefail
 

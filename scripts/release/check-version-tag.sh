@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/release/check-version-tag.sh - VERSION must not be behind the X.Y.Z base of the highest v* tag
-# (`himmelctl --version` and the config feed read VERSION; a stale one mis-attributes every build).
+# (`himmelctl --version` and the config feed read VERSION; a stale one mis-attributes every build). Usage: check-version-tag.sh [--root <repo>]. Exit: 0 match or VERSION ahead of the tag (or no tags: prints SKIP), 1 VERSION behind, not bare X.Y.Z, or git failed, 2 usage. Tags compare by X.Y.Z base, numerically (no `--sort`: a bare vX.Y.Z sorts before its own -pre tags).
 # Platform guard: Linux/macOS bash 3.2+ (git, sed, sort only).
 set -u
 

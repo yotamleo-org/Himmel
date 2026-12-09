@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # LEDGER_* are set for the sourcing script
 # scripts/ledger/ledger-lib.sh - shared by ceiling-add.sh and ceiling-lookup.sh.
-# Sourced; defines functions only. Bash 3.2+.
+# Sourced; defines functions only. Bash 3.2+. Ledger: <bucket>/specs/ledgers/ceilings.tsv, keyed on the repo under review (cwd checkout or --repo), never on this script's location; override with HIMMEL_CEILINGS_LEDGER (the file; tests) or HIMMEL_BUCKET_DIR (<bucket>). Rows: TSV, one header, append-only, ten fields; the newest row per id is its state.
 
 LEDGER_HEADER=$'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote'
 

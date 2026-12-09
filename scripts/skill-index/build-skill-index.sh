@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # skill-index/build-skill-index — scan installed Claude Code skills,
 # commands, agents; emit one markdown file per item into a directory
-# that qmd can ingest as the `skills` collection.
+# that qmd can ingest as the `skills` collection: $OUT_DIR/<qualified-name>.md (`plugin:component`, or `local:component` for project-local), each with frontmatter name, kind (command|agent|skill), plugin (<name>|local), invocation, then the source description and the first 40 body lines. Exit: 0 index dir written (prints path + item count), 1 usage/input error, 2 required tool missing.
 set -uo pipefail
 
 OUT_DIR="${SKILL_INDEX_DIR:-$HOME/.claude/skill-index}"

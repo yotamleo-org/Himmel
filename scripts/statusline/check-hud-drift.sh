@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # hud-drift: fail when the vendored claude-hud tree diverges from its recorded
-# pin. himmel-contributor-only (gated by .himmel-dev).
+# pin. himmel-contributor-only (gated by .himmel-dev). Default verify: recompute the upstream-derived-subtree hash and compare to `vendored_tree_hash` in VENDORED.md (drift prints the offending paths + the pin-bump command); `--write` recomputes and records it (pin bump / first vendor). rc: 0 pass | 1 drift | 2 cannot-evaluate (fail-closed). Hash scope: every git-tracked file under the vendored dir except the himmel-owned VENDORED.md, VENDORED.manifest, .gitignore, config/**; bash 3.2-safe.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

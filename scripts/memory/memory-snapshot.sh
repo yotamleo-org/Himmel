@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # memory-snapshot.sh — conflict-aware snapshot and rollback of the auto-memory store.
-# The himmel-ops:memory-compound skill runs it around every compaction pass.
+# Usage: take <dir> | verify <dir> (prints `changed|added|deleted: f` per file; exit 0 when equal, 1 otherwise) | restore <before-dir> --expect <checkpoint-dir> (--expect required, exit 2 without it); the store is $MEMDIR, else the derived per-project dir; .capture-log.jsonl is never touched. Run by himmel-ops:memory-compound around every compaction pass.
+# restore (B = before, C = checkpoint, L = live): B==C skipped; B!=C and L==C restored from B; in C not B and L==C MOVED (never deleted) to <before-dir>.removed-<UTC ts>/; any other difference is a conflict, left untouched, exit 1 once the clean files are restored; a file in neither B nor C is never touched. Exit: 0 ok, 1 differences or conflicts, 2 cannot run (usage, missing store or snapshot, no hasher, a copy that no longer matches its manifest). bash 3.2-safe.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

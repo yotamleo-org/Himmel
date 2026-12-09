@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# reap-mcp-orphans.sh — find (and optionally kill) MCP/LSP children that
-# outlived their claude session.
+# reap-mcp-orphans.sh — find (and optionally kill) MCP/LSP children that outlived their claude session. Usage: reap-mcp-orphans.sh [--kill]
+# REPORT-ONLY by default (logs what WOULD be killed), --kill arms it; only the caller's own processes; REAP_ORPHANS_LOG sets the log (default ~/.cache/himmel/reap-mcp-orphans.log).
+# Exit: 0 done; 1 a kill failed or the log is not writable; 2 usage error, no way to enumerate, or --kill on the REAP_ORPHANS_INPUT test seam (unless REAP_ORPHANS_TEST_KILL=1).
 set -uo pipefail
 set -f
 

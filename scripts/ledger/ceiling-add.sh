@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2329  # the do_* verbs and their helpers run through with_lock
-# scripts/ledger/ceiling-add.sh - the only writer of the ceilings ledger.
+# scripts/ledger/ceiling-add.sh - the only writer of the ceilings ledger (append-only; ledger-lib.sh has the path and row format). Usage: add --file <path> --anchor <name> --ceiling <text> --trigger <text> [--ticket <key>] [--pr <n>] [--note <text>] | set --id <C-n> --state open|lifted|obsolete|dropped --note <text> [--pr <n>] | import --check <draft.tsv> | import --pr <n> <draft.tsv>.
+# Rules: no tab or newline in a field; an open row's file exists at the cwd checkout's HEAD and its anchor is found there with grep -F (obsolete/dropped exempt); trigger non-empty for open; a closing state needs a note; ticket key-shaped, pr digits when present; ceiling at most 300 characters (2000 for an import row whose note starts `migration: `). import --pr appends rows not already in the ledger (keyed on file + anchor + sha256 of ceiling) in one lock hold.
+# Exit: 0 written or checked; 1 a row refused (each reason named); 2 usage, no ledger path, or the lock could not be taken.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/ledger/ledger-lib.sh

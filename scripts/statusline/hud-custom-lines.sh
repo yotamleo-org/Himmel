@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/statusline/hud-custom-lines.sh — the SPAWN-FREE composer for himmel's
-# custom statusline lines under claude-hud.
+# custom statusline lines under claude-hud: plain text (hud strips ANSI), no economics rows, only the where-are-we and doctor lines hud has no native equivalent for. Reads pre-computed caches only; its one child, the where-are-we segment, is synchronous and timeout-bounded (no `& disown`; static-no-spawn gate). Fail-open: an error omits only its own line.
+# Env: HIMMEL_WHERE_ARE_WE off (0|false|off|no) suppresses the where-are-we line; HIMMEL_WHERE_ARE_WE_SEG_TIMEOUT bounds the segment call in seconds (default 3).
 set -uo pipefail
 
 SD="$(cd "$(dirname "$0")" && pwd)"

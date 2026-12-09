@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/usage/reread-report.sh -- per-session, per-hour table of cache re-read tokens from the Claude Code transcripts.
-# Read-only: it opens transcripts, never writes one and keeps no state.
+# Read-only: it opens transcripts, never writes one and keeps no state. Usage: [--projects <dir>] [--day YYYY-MM-DD] [--json] [--top <n>]; local-time hours (TZ honoured); a malformed turn/title line, an unreadable usage block or a turn with no usable timestamp is skipped and counted in totals.skipped_malformed. Exit: 0 printed, 2 a bad argument.
 # Platform guard: bash 3.2-safe wrapper + node.
 set -uo pipefail
 

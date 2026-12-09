@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/skill-index/skill-find.sh — /skill-find wrapper: checks the qmd 'skills' collection is registered and non-empty,
 # then queries it; otherwise prints the rebuild commands instead of qmd's bare `Collection not found`.
-# Usage: skill-find.sh <intent text> [limit]   (limit defaults to 5)
+# Usage: skill-find.sh <intent text> [limit] (default 5). Exit: 0 query ran (a 0-hit search is still 0); 2 no intent text; 3 the 'skills' collection is missing or empty (rebuild commands to stderr, qmd never queried); 127 qmd not resolvable.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

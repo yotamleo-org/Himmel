@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Report memory notes that tell a session something no longer true on main.
+# Report memory notes that tell a session something no longer true on main. Reports only (writes, moves, deletes nothing): `dead-path <note>:<line> <path>`, `closed-wait <note>:<line> <KEY>` (a ticket after "wait on|for" or "sync with" the Jira mirror shows Done), `stale-model <note>:<line> <id>`, then one summary line. An `Incident YYYY-MM-DD:` paragraph and a quoted line are not judged; a note named like a secret (secret, token, credential, password, keyring, private, keys, env) is counted, never opened; symlinks are not followed.
+# Env: MEMDIR (store; default derived by scripts/lib/memory-slug.sh), MEMORY_TRUTH_REPO (default this checkout), MEMORY_TRUTH_REF (default origin/main, else main), MEMORY_TRUTH_MIRROR (default ~/.himmel/state/jira-mirror, read as <mirror>/<PROJECT>/<KEY>.md), JIRA_PROJECT_KEY (default HIMMEL).
+# Exit: 0 nothing found, 1 findings, 2 setup error (no store, repo or ref, an unreadable note), and 2 when nothing else was found but a note waits on a ticket while the mirror is missing or unreadable.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

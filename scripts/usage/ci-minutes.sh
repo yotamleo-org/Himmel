@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/usage/ci-minutes.sh -- CI billed minutes per run, beside wall minutes. The one writer of <store>/ci-minutes.jsonl;
-# one row per Actions run keyed by run id; a rerun (higher run_attempt) replaces its row.
+# one row per Actions run keyed by run id; a rerun (higher run_attempt) replaces its row. Usage: ci-minutes.sh write|report --repo OWNER/NAME [--days N] [--until <iso>] [--store <dir>] [--gh <exe>]. A billing answer that is absent (HTTP 404/410, or no .billable entry) is stored as the string "unknown", never 0 (a real 0 ms is 0); any other gh failure aborts the run, rows already written stay. A window short of total_count is halved until complete (the API caps a filtered window at 1,000 rows); a single second still over the cap fails closed.
 # Platform guard: pure bash 3.2-safe + jq.
 set -uo pipefail
 
