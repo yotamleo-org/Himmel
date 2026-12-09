@@ -258,6 +258,19 @@ plan_root_links() {
     done < "$links"  # read-sink-ok: the caller's own scratch links file under $WORK
 }
 
+keep_listed_links() {
+    local pairs="$1" links="$2" target link
+    : > "$links.kept"
+    [ -s "$links" ] || { mv "$links.kept" "$links"; return 0; }
+    while IFS="$(printf '\t')" read -r target link; do
+        [ -n "$link" ] || continue
+        if grep -qxF -- "$(dirname "$link")$(printf '\t')$(basename "$link")" "$pairs"; then
+            printf '%s\t%s\n' "$target" "$link" >> "$links.kept"
+        fi
+    done < "$links"  # read-sink-ok: the caller's own scratch links file under $WORK
+    mv "$links.kept" "$links"
+}
+
 link_root_skills() {
     local links="$1" target link dir root="$CACHE_ROOT/plugin-roots"
     [ -s "$links" ] || return 0
@@ -265,8 +278,8 @@ link_root_skills() {
         [ -n "$link" ] || continue
         link_state "$target" "$link" && continue
         dir="$(dirname "$link")"
-        mkdir -p "$dir" || die 2 "cannot create $dir"
         [ ! -L "$root" ] && [ ! -L "$dir" ] || die 2 "$dir is a symlink; refusing"
+        mkdir -p "$dir" || die 2 "cannot create $dir"
         if [ -e "$link" ] && [ ! -L "$link" ]; then die 2 "$link is not a symlink; refusing to replace it"; fi
         ln -sfn "$target" "$link" || die 2 "cannot link $link"
     done < "$links"  # read-sink-ok: the caller's own scratch links file under $WORK
@@ -702,6 +715,7 @@ for p in $SELECTED; do
     resolve_plugins "$p" "$WORK/$p.pairs"
     fence_pairs "$WORK/$p.pairs"
     : > "$WORK/$p.notes"
+    keep_listed_links "$WORK/$p.pairs" "$WORK/$p.pairs.links"
     [ "$MODE" != apply ] || link_root_skills "$WORK/$p.pairs.links"
     resolve_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
     resolve_locals "$p" "$WORK/$p.pairs"

@@ -1088,6 +1088,22 @@ write_installed_roots
 fresh
 env GIT_TEMPLATE_DIR= T3_AP_REGISTRY="$T/reg-roots.json" T3_AP_PLUGIN_PROFILES="$T/pp-roots.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "R7 apply with an empty GIT_TEMPLATE_DIR exits 0" "$?" 0
 expect_eq "R7 the root skill is staged under its name with an empty GIT_TEMPLATE_DIR" "$(entry_of "$(home_of)/config/skills.json" "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp")" '["root-skill-name"]'
+fresh
+jq '.profiles.design.excludeSkills = ["root-skill-name"]' "$T/reg-roots.json" > "$T/reg-roots-ex.json"
+mkdir -p "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp"
+mkdir "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp/root-skill-name"
+rex() { env T3_AP_REGISTRY="$T/reg-roots-ex.json" T3_AP_PLUGIN_PROFILES="$T/pp-roots.json" bash "$GEN" "$@"; }
+rex --dry-run --profile design > "$T/rex.out" 2>&1; expect_eq "R8 dry-run with the root skill excluded exits 0" "$?" 0
+expect_ok "R8 an excluded root skill plans no link" test -z "$(grep 'would link .*root-skill-name' "$T/rex.out")"
+rex --apply --profile design >/dev/null 2>&1; expect_eq "R8 apply is not blocked by a directory at an excluded skill's link path" "$?" 0
+rex --check --profile design >/dev/null 2>&1; expect_eq "R8 check ignores an excluded root skill's link" "$?" 0
+expect_ok "R8 the excluded skill's directory is left alone" test -d "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp/root-skill-name" -a ! -L "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp/root-skill-name"
+
+fresh
+mkdir -p "$HIMMEL_AGY_SKILL_CACHE" "$T/elsewhere-$N"
+ln -s "$T/elsewhere-$N" "$HIMMEL_AGY_SKILL_CACHE/plugin-roots"
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R9 apply refuses a symlinked plugin-roots" "$?" 2
+expect_ok "R9 nothing was created through the symlinked plugin-roots" test -z "$(ls -A "$T/elsewhere-$N")"
 write_installed
 
 echo "pass=$PASS fail=$FAIL"
