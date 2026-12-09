@@ -396,7 +396,7 @@ _ic_cleanup() {
     local rc=0
     [ -n "${_IC_DIRPATH:-}" ] || return 0
     _ic_budget 1 2
-    if [ "$_IC_B" -lt 1 ]; then _ic_warn "per-call directory left at $_IC_DIRPATH"; _IC_DIRPATH=""; return 0; fi
+    [ "$_IC_B" -ge 1 ] || _IC_B=1
     _IC_OUT="" _ic_bounded "$_IC_B" 1 _ic_step_cleanup "$_IC_DIRPATH" || rc=$?
     [ "$rc" -eq 0 ] || _ic_warn "per-call directory left at $_IC_DIRPATH"
     _IC_DIRPATH=""

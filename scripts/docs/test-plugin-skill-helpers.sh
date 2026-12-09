@@ -10,6 +10,11 @@ PLUGINS="himmel-gh himmel-jira"
 fails=0
 fail() { echo "FAIL $1: ($2) $3"; fails=$((fails + 1)); }
 
+GEN_ROWS=$(node -e 'const m=require(process.argv[1]);console.log(m.rows.filter(r=>r.share==="generated").map(r=>r.name).join("\n"))' "$ROOT/scripts/agents-md/skills-manifest.json") || {
+    fail all g "cannot read the generated rows of scripts/agents-md/skills-manifest.json"
+    GEN_ROWS=""
+}
+
 S_HIMMEL=$(cat <<'EOF'
 `<himmel>` is the absolute path of the himmel primary checkout: the value of `printenv HIMMEL_REPO`, or, when that prints nothing, the parent folder of `git rev-parse --path-format=absolute --git-common-dir`. Type the path itself into the command, in double quotes. If the first file the block names under `<himmel>` does not exist there, stop and say `HIMMEL_REPO` must name the himmel checkout.
 EOF
@@ -80,9 +85,13 @@ for p in $PLUGINS; do
 
         while IFS= read -r named; do
             [ -n "$named" ] || continue
-            case "$named" in
-                gh-pr-comments|gh-pr-reply) ;;
-                *) fail "$name" g "names the $named skill, which is not stubbed" ;;
+            case "
+$GEN_ROWS
+" in
+                *"
+$named
+"*) ;;
+                *) fail "$name" g "names the $named skill, which is not a generated row of the manifest" ;;
             esac
         done < <(grep -oE 'the (gh|jira)-[a-z0-9-]+ skill' "$skill_file" | awk '{print $2}' | sort -u)
 
