@@ -1,22 +1,7 @@
 #!/usr/bin/env bash
-# scripts/guardrails/lib.sh — shared git-state predicates.
-#
-# Sourced by:
-#   - scripts/hooks/check-worktree-isolation.sh
-#   - scripts/hooks/check-push-target.sh
-#   - scripts/hooks/check-no-force-push.sh
-#
-# Contract: each predicate returns one of:
-#   0 - true  (predicate holds)
-#   1 - false (predicate does not hold)
-#   2 - internal error: predicate cannot be evaluated (git missing, repo
-#       broken, required ref absent). Callers MUST treat rc=2 as fail-closed.
-#
-# rc=2 is silent (predicates do NOT print to stderr); the caller is the right
-# place to emit a context-specific diagnostic on fail-closed paths.
-#
-# Each predicate accepts an optional first arg DIR (defaults to PWD).
-# Exception: `is_main_ref` takes a ref string (not a directory).
+# scripts/guardrails/lib.sh — shared git-state predicates, sourced by the check-worktree-isolation, check-push-target and check-no-force-push hooks.
+# Each predicate returns 0 true, 1 false, 2 internal error (callers MUST fail closed on 2; predicates stay silent on stderr).
+# Each takes an optional DIR first arg (default PWD), except `is_main_ref`, which takes a ref string.
 
 set -uo pipefail
 

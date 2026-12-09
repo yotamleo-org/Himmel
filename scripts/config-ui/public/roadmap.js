@@ -177,7 +177,7 @@ function syncHtml(d, ui) {
   const body = ops.length ? ops.map((o) => `<tr><td>${esc(opId(o))}</td><td>${esc(o.marker)}</td><td>${esc(o.why)}</td>
       <td><code>${esc(jira(o.argv))}</code> <button class="btn" data-act="copy" data-cmd="${esc(jira(o.argv))}">copy</button></td></tr>`).join("")
     : `<tr><td colspan="4" class="empty">Jira already matches the workers.</td></tr>`;
-  return `<p class="ro">Planned only: the console kit is the one writer, via the Jira CLI. Workers never write Jira and this page never does.</p>
+  return `<p class="ro">Planned only: the chief kit is the one writer, via the Jira CLI. Workers never write Jira and this page never does.</p>
     <div class="scroll"><table class="rm-sync data"><thead><tr><th>Ticket</th><th>Worker</th><th>Why</th><th>Command</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
@@ -742,7 +742,7 @@ function planDrift(d) {
 function tidySync(d, u) {
   const keep = shownKs(d, u), ops = (d.sync || []).filter((o) => keep.has(opId(o)));
   if (!ops.length) return { fold: finLine("rm-sync", true, "Worker to Jira sync", "Jira already matches the workers") };
-  return { card: groupOf("rm-sync", "Worker to Jira sync", `Worker to Jira sync · ${nTickets(ops.length)} · planned only: the console kit writes Jira, this page never does`,
+  return { card: groupOf("rm-sync", "Worker to Jira sync", `Worker to Jira sync · ${nTickets(ops.length)} · planned only: the chief kit writes Jira, this page never does`,
     `<div class="cc"><div class="scroll"><table class="data"><thead><tr><th>ticket</th><th>worker says</th><th>why</th><th></th></tr></thead><tbody>${ops.map((o) =>
       `<tr><td class="rm-key">${esc(opId(o))}</td><td>${esc(o.marker)}</td><td>${esc(o.why)}</td><td>${copyBtn(jira(o.argv), "copy the command")}</td></tr>`).join("")}</tbody></table></div></div>`) };
 }

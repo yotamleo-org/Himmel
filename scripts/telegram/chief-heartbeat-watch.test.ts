@@ -38,7 +38,7 @@ const writeHb = (dir: string, name: string, line: string) => {
   writeFileSync(join(dir, `${name}.md.wait`), line + "\n");
 };
 
-test("a stale waiting heartbeat plus a live console gives exactly one alert", async () => {
+test("a stale waiting heartbeat plus a live chief gives exactly one alert", async () => {
   const chiefs = join(tmp, "consoles");
   const nowSec = 1_758_000_600;
   writeHb(chiefs, "HIMMEL-A-chief", `hb=${nowSec - 600} pid=99 key=x tick=ok state=waiting`);
@@ -84,7 +84,7 @@ test("state=exited gives no alert even when old", async () => {
   expect(alerts).toEqual([]);
 });
 
-test("a dead console process gives no alert despite a stale waiting heartbeat", async () => {
+test("a dead chief process gives no alert despite a stale waiting heartbeat", async () => {
   const chiefs = join(tmp, "consoles");
   const nowSec = 1_758_000_600;
   writeHb(chiefs, "HIMMEL-D-chief", `hb=${nowSec - 600} pid=99 key=x tick=ok state=waiting`);
@@ -168,7 +168,7 @@ const pgrepXStub = (binDir: string, pids: number[]) => {
   writeFileSync(join(binDir, "pgrep"), script, { mode: 0o755 });
 };
 
-test("censusSessionAlive is true for a live claude session named for this console", async () => {
+test("censusSessionAlive is true for a live claude session named for this chief", async () => {
   const proc = join(tmp, "proc");
   const bin = join(tmp, "bin");
   mkcmdline(proc, 501, ["claude", "--model", "claude-sonnet-5", "-n", "HIMMEL-nextleg-2026-09-23E-chief", "work"]);

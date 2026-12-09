@@ -7,6 +7,16 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+vi.mock('node:child_process', async (orig) => {
+  const m = await orig<typeof import('node:child_process')>();
+  return {
+    ...m,
+    execFileSync: ((...a: Parameters<typeof m.execFileSync>) => {
+      if ((a[1] as string[] | undefined)?.[1] === 'ledger-verify') return '' as never;
+      return m.execFileSync(...a);
+    }) as typeof m.execFileSync,
+  };
+});
 const fenceTree = vi.hoisted(() => ({ at: null as { procRoot: string; hostNsPath: string } | null }));
 vi.mock('../release/engine.js', async (orig) => {
   const m = await orig<typeof import('../release/engine.js')>();

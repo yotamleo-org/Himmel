@@ -767,7 +767,7 @@ assert_has "step 5 named incomplete" "[5/8] git hooks" "$out"
 assert_has "pre-commit uninstall WARN still present" "pre-commit uninstall pre-commit (default) failed" "$out"
 
 mk_cache() {
-    CACHE="$SUITE_HOME/.claude/himmel"
+    CACHE="${1:-$SUITE_HOME/.claude/himmel}"
     rm -rf "$CACHE"
     mkdir -p "$CACHE"
     printf '{"profile":"starter"}\n' > "$CACHE/install-profile.json"
@@ -787,7 +787,7 @@ else
     echo "FAIL dry-run removed the himmelctl cache"; FAILED=$((FAILED + 1))
 fi
 
-mk_cache
+mk_cache "$SUITE_HOME/.himmel"
 out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$CACHE" PATH="$HBIN" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
@@ -1244,9 +1244,9 @@ out=$(mkdir -p "$SC14_HOME/cwd" && cd "$SC14_HOME/cwd" && HOME="$SC14_HOME" HIMM
     TELEGRAM_CHANNEL_DIR="$SC14_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SC14_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$SC14_HOME/.claude/himmel" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
-assert_rc "symlinked-parent-outside-HOME telegram override refused: exits 2" 2 "$rc"
-assert_has "symlinked-parent-outside-HOME override refused" "refusing to remove suspicious path" "$out"
-assert_not_has "symlinked-parent-outside-HOME refusal claims no completion" "Uninstall complete." "$out"
+assert_rc "symlinked-parent telegram override to a sibling dir inside HOME refused: exits 2" 2 "$rc"
+assert_has "symlinked-parent sibling-dir override refused" "refusing to remove suspicious path" "$out"
+assert_not_has "symlinked-parent sibling-dir refusal claims no completion" "Uninstall complete." "$out"
 if [ -f "$SC14_HOME/elsewhere/telegram/x" ]; then
     echo "PASS real sc14-elsewhere/telegram/x survives the symlinked-parent override"
 else

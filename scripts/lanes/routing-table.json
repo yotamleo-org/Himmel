@@ -13,11 +13,23 @@
   "efforts": ["low", "medium", "high", "xhigh"],
   "ladder": ["leaf:low", "leaf:medium", "standard:medium", "standard:high", "deep:medium", "deep:high", "top:medium", "top:high", "top:xhigh"],
   "chains": {
-    "impl": { "lanes": ["native", "codex-t3", "claudex", "antigravity-t3"], "named_only": ["claudex"], "fallback": { "codex-t3": "explicit-only", "claudex": "explicit-only", "antigravity-t3": "explicit-only" } },
-    "think": { "lanes": ["native", "antigravity-t3", "codex-t3", "claudex"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "claudex": "explicit-only" } },
-    "chief": { "lanes": ["native", "codex-t3", "claudex", "antigravity-t3"], "fallback": { "codex-t3": "explicit-only", "claudex": "explicit-only", "antigravity-t3": "explicit-only" } },
-    "helper": { "lanes": ["parent", "codex-t3", "claudex", "antigravity-t3"], "fallback": { "codex-t3": "explicit-only", "claudex": "explicit-only", "antigravity-t3": "explicit-only" } },
+    "impl": { "lanes": ["native", "antigravity-t3", "codex-t3", "grok-t3", "cursor-t3", "claudex"], "named_only": ["claudex"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "grok-t3": "native-spent", "cursor-t3": "native-spent", "claudex": "explicit-only" } },
+    "think": { "lanes": ["native", "antigravity-t3", "codex-t3", "grok-t3", "claudex"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "grok-t3": "native-spent", "claudex": "explicit-only" } },
+    "chief": { "lanes": ["native", "antigravity-t3", "codex-t3", "grok-t3", "claudex"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "grok-t3": "native-spent", "claudex": "explicit-only" } },
+    "helper": { "lanes": ["parent", "antigravity-t3", "codex-t3", "grok-t3", "cursor-t3", "claudex", "copilot-cli"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "grok-t3": "native-spent", "cursor-t3": "native-spent", "claudex": "explicit-only", "copilot-cli": "explicit-only" } },
     "api": { "lanes": ["api"], "ends": "refusal" }
+  },
+  "resilience": {
+    "$note": "route.mjs table --check-resilience: removing any one provider (vendor family) must leave at least min_families families on every capability class of the impl chain, every class of the chief chain, and every CR slot. Only lanes a chain takes without being named count: an explicit-only or named_only lane is not a fallback.",
+    "min_families": 2,
+    "capability": { "chain": "impl", "classes": ["leaf", "standard", "deep", "top"] },
+    "chief": { "chain": "chief", "classes": ["standard", "deep", "top"] },
+    "cr_slots": {
+      "cr-critic-standard": { "chain": "helper", "class": "standard" },
+      "cr-critic-deep": { "chain": "helper", "class": "deep" },
+      "cr-judge-standard": { "chain": "helper", "class": "standard" },
+      "cr-judge-deep": { "chain": "helper", "class": "deep" }
+    }
   },
   "effort_rules": {
     "sizes": ["XS", "S", "M", "L", "XL"],
@@ -133,6 +145,11 @@
       "why": "browser-check: bounded browser or computer-use verification at standard medium (fills GPT-6.1 Terra on Codex, Sonnet on Claude, Neon or Hydrogen on Antigravity)",
       "today": { "class": "standard", "effort": "medium", "review": false, "agent_type": null, "top_rung": "standard:high" },
       "proposed": { "class": "standard", "effort": "medium", "review": false, "agent_type": null, "top_rung": "standard:high" },
+      "pending": {}, "ruling": {} },
+    { "id": "H15", "kinds": ["harness-smoke"], "family": "smoke", "chain": "helper",
+      "why": "harness-smoke: a liveness probe of a harness lane; the only kind the dormant copilot-cli lane may take, and only by name",
+      "today": { "class": "leaf", "effort": "low", "review": false, "agent_type": null, "top_rung": "leaf:medium" },
+      "proposed": { "class": "leaf", "effort": "low", "review": false, "agent_type": null, "top_rung": "leaf:medium" },
       "pending": {}, "ruling": {} },
     { "id": "J2", "kinds": ["judge"], "family": "judge", "chain": "helper", "api_ok": true, "when": { "finding": true },
       "why": "judge: a re-judge of a later push whose delta class is finding, on Sonnet at high",

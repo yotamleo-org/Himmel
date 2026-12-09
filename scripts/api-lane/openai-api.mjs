@@ -25,7 +25,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { configuredAccount, creditState } from '../lib/api-credit-state.mjs';
+import { configuredAccount, creditState, namedKey } from '../lib/api-credit-state.mjs';
 import { Refusal as ScanRefusal, preReservationPathScan, readInputFile } from './gemini-api.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -87,10 +87,14 @@ async function readStdin() {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-function readKey(dir, letter) {
+function readKey(dir, letter, env) {
   const path = join(dir, `key-${letter}.env`);
   let st;
-  try { st = lstatSync(path); } catch { refuse(`no key file for account ${letter}`); }
+  try { st = lstatSync(path); } catch {
+    const named = namedKey(env, `OPEN_AI_API_ACCOUNT_${letter}`);
+    if (/^[\x21-\x7e]+$/.test(named)) return named;
+    refuse(`no key file for account ${letter}`);
+  }
   if (!st.isFile()) refuse(`key file for account ${letter} is not a regular file`);
   if ((st.mode & 0o777) !== 0o600) refuse(`key file for account ${letter} must be mode 600`);
   if (st.uid !== process.getuid()) refuse(`key file for account ${letter} is not owned by the caller`);
@@ -160,7 +164,7 @@ async function main() {
   const stateDir = dirname(roster.ledger_path);
   const ledgerEnv = { ...base, HIMMEL_API_CREDIT_SNAPSHOT: join(stateDir, 'snapshot.json') };
 
-  const key = readKey(stateDir, letter);
+  const key = readKey(stateDir, letter, env);
   const price = priceOf(o.model);
 
   const inputUpper = BigInt(Buffer.byteLength(instructions) + Buffer.byteLength(prompt) + 256);

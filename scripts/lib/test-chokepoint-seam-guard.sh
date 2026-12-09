@@ -365,6 +365,11 @@ Q15="$TMP/gproc15"; mkorphan "$Q15" PATH=/bin CLAUDECODE=1 CLAUDE_CODE_ENTRYPOIN
 assert_eq "G20f an at-style job carrying a usage override beside Claude markers -> 96" "96" "$(gate "$Q15" "$UP" FLEET_ADMIT_TEST_HOOK=csgt-probe)"
 assert_eq "G20g an at-style job with markers and no override -> ALLOW" "0" "$(gate "$Q15" "$UP")"
 
+TS=scripts/t3/t3-send.sh
+assert_eq "T4c t3-send on the anchor with T3_SEND_DB differing from the launch env -> 96" "96" "$(gate "$Q1" "$TS" "HIMMEL_REPO=$GA" HIMMEL_CONSOLE_LEG=1 T3_SEND_DB=/x)"
+assert_eq "T4c a registered t3-send seam set beside the markers is refused, T3M_DB too -> 96" "96" "$(gate "$Q1" "$TS" "HIMMEL_REPO=$GA" HIMMEL_CONSOLE_LEG=1 T3M_DB=/x)"
+assert_eq "T4c negative control: no registered seam set -> ALLOW" "0" "$(gate "$Q1" "$TS" "HIMMEL_REPO=$GA" HIMMEL_CONSOLE_LEG=1)"
+
 KEYS=$(jq -r 'keys[]' "$REGISTRY")
 for key in $KEYS; do
     f="$REPO/$key"

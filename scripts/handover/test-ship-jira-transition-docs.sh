@@ -74,7 +74,7 @@ contains 'brief template: yes means the worker passes --jira-transition' "$brief
 contains 'brief template: no means the ticket spans further PRs' "$brief" 'further PRs'
 contains 'brief template explains why the line is load-bearing' "$brief" 'five were closed by hand'
 
-for pair in "chief-sections/merge-go.md Merges:$DOCS/handover/chief-sections/merge-go.md" "running-a-chief.md Merges:$RUNNING"; do
+for pair in "chief-sections/merge-go.md Merges:$DOCS/handover/chief-sections/merge-go.md" "running-a-chief.md Merges:$DOCS/handover/chief-sections/merges-and-fork-prs.md"; do
     label="${pair%%:*}"; file="${pair#*:}"
     case "$file" in
         */merge-go.md) merges="$(cat "$file")" ;;

@@ -645,6 +645,26 @@ while IFS=$'\t' read -r unst_id unst_wt; do
     add "$(printf 'DUTY unstamped %s :: %s has no lineage :: next: bash scripts/t3/impl-family-sweep.sh' "$unst_id" "$unst_br")"
 done <<< "$unst_rows"
 
+sc_handoff=$(sed -n '/^## Results/,$p' "$doc" 2>/dev/null | awk '
+    /^- / {
+        line = $0; sub(/^- ([0-9]+:[0-9][0-9][ \t]+)?/, "", line)
+        if (line ~ /^SUBCHIEF-RETIRING handoff=[^ ]+/) { match(line, /handoff=[^ ]+/); h = substr(line, RSTART + 8, RLENGTH - 8); open = 1 }
+        else if (line ~ /^SUBCHIEF-STARTED( |$)/) open = 0
+    }
+    END { if (open) print h }')  # swallow-ok: an unreadable doc reads as no retire line
+if [ -n "$sc_handoff" ]; then
+    if [ "$unst_rc" != 0 ] || [ -z "$unst_json" ]; then
+        [ "$unst_rc" = 124 ] || [ "$unst_rc" = 137 ] || unread "subchief-threads"
+    else
+        sc_since=$(stat -c %Y "$sc_handoff" 2>/dev/null) || sc_since=9999999999  # gnu-ok: Linux-only kit; swallow-ok: an unreadable handoff predates no thread, so only a SUBCHIEF-STARTED bullet clears the duty
+        sc_live=$(jq -r --arg re "${CHIEF_DUTY_SWEEP_SUBCHIEF_TITLE:-sub-?chief|lane-chief}" --argjson since "$sc_since" '[(.threads | arrays)[] | select(.state != "settled" and ((.title | strings) | test($re; "i")) and ((.createdAt | strings | sub("\\.[0-9]+"; "") | fromdateiso8601) > $since))] | length' <<<"$unst_json" 2>/dev/null) || sc_live=""  # swallow-ok: an unparseable list is named unread below
+        case "$sc_live" in
+            0) add "$(printf 'DUTY subchief-successor-owed subchief :: the sub-chief retired (handoff=%s) and no running thread with a sub-chief title was created since :: next: launch the successor from that handoff (docs/handover/t3-lane-chief-brief-template.md), then bash %s/append-results.sh %s "SUBCHIEF-STARTED <thread id>"' "$sc_handoff" "$(q "$kit")" "$(q "$doc")")" ;;
+            ''|*[!0-9]*) unread "subchief-threads" ;;
+        esac
+    fi
+fi
+
 notes_path="${CHIEF_DUTY_SWEEP_RESUME_NOTES:-}"
 if [ -z "$notes_path" ]; then
     notes_path="$state/chief-duty-sweep-notes-$(printf '%s\n' "$bucket" | cksum | cut -d' ' -f1).txt"

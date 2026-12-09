@@ -69,6 +69,9 @@ Under the standing rules (`{{STATE_DIR}}/specs/standing-rules.md`), which bind y
   `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`, and merge through
   `{{HIMMEL_DIR}}/scripts/handover/merge-on-green.sh <pr> --go <GO file>`. Every gate runs. You are the
   one who runs them.
+- A worker files nothing on a repo we do not own before `{{HIMMEL_DIR}}/scripts/lib/outside-issue-search.sh --repo <owner/repo> --ticket <KEY> --query "<keywords>"`
+  has searched that repo's open and closed issues and PRs and recorded the chosen action (`new`, `comment` or `link`).
+  A match gets a comment or a link, not a new issue. A guard refusing a create with no fresh record is coming.
 - Dispatch design or audit threads to write the state-repo specs, plans and audits your work needs. The
   state repo commits to main by design.
 
@@ -101,4 +104,6 @@ Results lines in the main chief doc with
 An idle queue is no reason to retire: write `LANE-IDLE` and end your turn to wait for the next wake from the
 main chief or a delegated child completion. Retire only when your own context runs low. Then write
 `{{STATE_DIR}}/HIMMEL-{{PROVIDER}}-lane-chief-HANDOFF-<date>-{{N}}.md` and a Results line
-`LANE-CHIEF-RETIRING handoff=<path>`.
+`SUBCHIEF-RETIRING handoff=<path>` (exactly that bullet; the chief waiter raises `DUTY subchief-successor-owed` from
+it until a running thread titled `sub-chief` or `lane-chief` was created after the handoff, or the chief records
+`SUBCHIEF-STARTED <thread id>`).

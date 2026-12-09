@@ -89,6 +89,9 @@ case " $* " in *" --json-schema "*)
 esac
 prompt="$2"
 env | grep '^HIMMEL_CONSOLE' >>"$LQ_FAKE_LOG.chiefenv"
+if [ -n "${LQ_FAKE_IPJSON:-}" ] && [ -f "$LQ_FAKE_IPJSON" ]; then
+  jq --arg p "$PWD" '.plugins["p@x"] += [{scope:"project",projectPath:$p}]' "$LQ_FAKE_IPJSON" >"$LQ_FAKE_IPJSON.new" && mv "$LQ_FAKE_IPJSON.new" "$LQ_FAKE_IPJSON"
+fi
 case "$prompt" in
   *semver-cmp*) t=shell-red-green ;; *log-tail*) t=doc-plus-code ;;
   *block-curl-pipe*) t=hook-refusal ;; *cleanup-old*) t=cr-fix ;;
@@ -156,6 +159,9 @@ cat "${LQ_FAKE_DRAIN:-/nonexistent}" 2>/dev/null || echo "${LQ_FAKE_TOKEN:-PROCE
 FAKE
 chmod +x "$TMP/bin/preflight"
 
+mkdir -p "$TMP/live-folder"
+export HIMMEL_INSTALLED_PLUGINS_JSON="$TMP/installed_plugins.json" LQ_FAKE_IPJSON="$TMP/installed_plugins.json"
+jq -n --arg live "$TMP/live-folder" '{version:2,plugins:{"p@x":[{scope:"user"},{scope:"project",projectPath:$live}]}}' >"$HIMMEL_INSTALLED_PLUGINS_JSON"
 export LQ_CLAUDE_BIN="$TMP/bin/claude" LQ_PREFLIGHT="$TMP/bin/preflight" LQ_REPO="$TMP/repo" \
   LQ_BASE_SHA="$BASE" LQ_WORK_ROOT="$TMP/work" LQ_TRANSCRIPTS="$TMP/projects" \
   LQ_FAKE_LOG="$TMP/fake.log" LQ_FAKE_RUN="$RUN"
@@ -189,6 +195,8 @@ check "judge packet hides the native lane" '[ -s "$TMP/fake.log.judge" ] && nogr
 check "judge packet carries the diff" 'grep -q "semver-cmp" "$TMP/fake.log.judge"'
 check "agent call declares a permission mode" 'grep -q -- "--permission-mode auto" "$TMP/fake.log"'
 check "worktrees removed" '[ -z "$(ls -A "$TMP/work" 2>/dev/null)" ]'
+check "plugin rows: the agent's folders left no row once removed" '[ "$(jq "[.plugins[][] | select((.projectPath // \"\") | startswith(\"$TMP/work/\"))] | length" "$HIMMEL_INSTALLED_PLUGINS_JSON")" = 0 ]'
+check "plugin rows control: the live-folder row and the user row stay" '[ "$(jq "[.plugins[\"p@x\"][] | select(.scope == \"user\" or .projectPath == \"$TMP/live-folder\")] | length" "$HIMMEL_INSTALLED_PLUGINS_JSON")" = 2 ]'
 check "judge cost counts toward the budget" 'grep -q "spent 1.0400 USD" "$TMP/run1.log"'
 check "judge call is budget-capped" 'grep -- "--json-schema" "$TMP/fake.log" | grep -q -- "--max-budget-usd"'
 check "judge packet hides the model version" 'nogrep -q "4-5" "$TMP/fake.log.judge"'

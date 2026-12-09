@@ -38,6 +38,8 @@ vi.mock('node:fs', async (orig) => {
   }) as typeof m.openSync };
 });
 
+const ledgerVerify = vi.hoisted(() => ({ real: false }));
+
 const cappedCalls = vi.hoisted(() => [] as string[][]);
 
 const cappedSpawn = vi.hoisted(() => ({ fn: null as null | ((args: string[], options: unknown) => string), options: [] as unknown[], attempts: [] as string[][] }));
@@ -50,6 +52,7 @@ vi.mock('node:child_process', async (orig) => {
       && args[1] === dirname(fileURLToPath(import.meta.url)) && args.at(-1) === '--git-common-dir') {
       return m.execFileSync('git', ['-C', sourceFixture.primary, ...args.slice(2)], a[2]);
     }
+    if (args?.[1] === 'ledger-verify' && !ledgerVerify.real) return '' as never;
     if (args?.[1] === 'capped-fold') cappedSpawn.attempts.push([...args]);
     if (cappedSpawn.fn && args?.[1] === 'capped-fold' && args.includes('--keys')) { cappedSpawn.options.push(a[2]); cappedCalls.push([...args]); return cappedSpawn.fn([...args], a[2]) as never; }
     const r = m.execFileSync(...a);
@@ -293,6 +296,67 @@ describe('signed minerva specs', () => {
       unlinkSync(rootLock);
     }
     expect(readOperatorRecords('spec', specEnv())).toEqual([]);
+  });
+
+  describe('the signature checks the round ledger', () => {
+    const HERE = dirname(fileURLToPath(import.meta.url));
+    const ROUTE = join(HERE, '..', '..', '..', 'telegram', 'chief-route.ts');
+    const SEAL = join(HERE, '..', '..', '..', 'handover', 'chief-kit', 'critic-seal.sh');
+    const sha256 = (t: string) => createHash('sha256').update(t).digest('hex');
+    const KEY = 'ACME-9701';
+    const ret = (verdict: string, ...lines: string[]) => `the critic's return\n${lines.map((l) => `${l}\n`).join('')}${verdict}\n`;
+    const named = (p: string, kind: 'spec' | 'plan', n: number) => `${p}.critic-${kind}-r${n}.md`;
+    function seeded(specReturn: [string, ...string[]], body: string[] = []): { p: string; verdicts: string[] } {
+      const p = spec(`${KEY}-fixture.md`, join(root, 'specs', 'designs'), ['# K: a fixture design', ...body]);
+      const v = [named(p, 'spec', 2), named(p, 'plan', 2)];
+      writeFileSync(v[0], ret(...specReturn));
+      writeFileSync(v[1], ret('PLAN CLEAN'));
+      execFileSync('bun', [ROUTE, 'round-seed', '--all', join(root, 'specs')], { encoding: 'utf8', stdio: 'pipe' });
+      return { p, verdicts: v };
+    }
+    const sealRound3 = (p: string) => {
+      const other = join(dirname(p), `${KEY}-other.md.critic-spec-r3.md`);
+      const read = join(dirname(p), `${KEY}-other.md`);
+      const text = `---\ntickets: ${KEY}\n---\n# another design\n`;
+      writeFileSync(read, text);
+      writeFileSync(other, ret('SPEC CLEAN', `read ${sha256(text)}`));
+      execFileSync('bash', [SEAL, other, read, sha256(text)], { encoding: 'utf8', stdio: 'pipe' });
+    };
+    const refusal = (fn: () => unknown): string => { try { fn(); } catch (e) { return (e as Error).message; } return ''; };
+    beforeEach(() => { ledgerVerify.real = true; });
+    afterEach(() => { ledgerVerify.real = false; });
+    const critic = ['', '## Critic rounds', '', '- Round 2 (spec critic)', '  - R2-o1: fixed'];
+
+    it('R17 a round-2 verdict beside the spec is refused while the ledger holds a round-3 return sealed under another name', () => {
+      declared();
+      const { p, verdicts } = seeded(['SPEC CLEAN']);
+      sealRound3(p);
+      const msg = refusal(() => sign(sctx(), [KEY], p, { verdicts }));
+      expect(msg).toMatch(/^release operator spec: /);
+      expect(msg).toMatch(/latest spec round \(round 3 is /);
+      expect(readOperatorRecords('spec', specEnv())).toEqual([]);
+    });
+
+    it('R17 (control) the same tree signs when its latest verdicts are the ledger\'s', () => {
+      declared();
+      const { p, verdicts } = seeded(['SPEC CLEAN']);
+      const r = sign(sctx(), [KEY], p, { verdicts });
+      expect(check([KEY])).toEqual([`SPEC ok ${KEY} ${p} ${r.id}`]);
+    });
+
+    it('R20-sign an open operator-critical finding blocks the signature', () => {
+      declared();
+      const { p, verdicts } = seeded(['SPEC FINDINGS 1', '- **o1** (minor; operator-critical: spend-grant) a spend'], critic);
+      const msg = refusal(() => sign(sctx(), [KEY], p, { verdicts }));
+      expect(msg).toContain(`${KEY} has open operator-critical findings: o1 (spend-grant)`);
+      expect(readOperatorRecords('spec', specEnv())).toEqual([]);
+    });
+
+    it('R20-sign (control) the same finding without the operator-critical tag signs', () => {
+      declared();
+      const { p, verdicts } = seeded(['SPEC FINDINGS 1', '- **o1** (minor) a note'], critic);
+      expect(() => sign(sctx(), [KEY], p, { verdicts })).not.toThrow();
+    });
   });
 
   describe('latest-round verdicts beside the spec', () => {
@@ -1260,7 +1324,7 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
     expect(proof.pins.find(p => p.role === 'decision')).toMatchObject({ path: f.decision, mtime_ms: mtime });
     expect(cappedCheck(api).lines).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]);
     const bytes = readFileSync(f.decision);
-    if (fault === 'bytes') { writeFileSync(f.decision, `${bytes.toString()}changed\n`); keepMtime(f.decision, mtime); }
+    if (fault === 'bytes') { chmodSync(f.decision, 0o644); writeFileSync(f.decision, `${bytes.toString()}changed\n`); keepMtime(f.decision, mtime); }
     if (fault === 'selection') writeFileSync(join(dirname(f.decision), 'verbatim-decision-990-second.txt'), bytes);
     if (fault === 'mtime') { utimesSync(f.decision, mtime / 1000 + 10, mtime / 1000 + 10); expect(readFileSync(f.decision)).toEqual(bytes); }
     if (fault === 'file-alias') { const moved = join(dirname(f.specsRoot), 'same-decision'); renameSync(f.decision, moved); symlinkSync(moved, f.decision); }
@@ -2050,7 +2114,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
   };
   const OTHER = 'f'.repeat(64);
 
-  const CHIEF_DOCS = ['docs/handover/chief-sections/telegram-files.md', 'docs/handover/running-a-chief.md'] as const;
+  const CHIEF_DOCS = ['docs/handover/chief-sections/telegram-files.md', 'docs/handover/chief-sections/capped-carry.md'] as const;
   const SIGNING_MARKER = '<!-- signing-hash-check -->';
   const chiefDoc = (rel: string) => readFileSync(join(candidateRoot, rel), 'utf8');
   const occurrences = (text: string, needle: string) => text.split(needle).length - 1;
@@ -2172,7 +2236,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       expect(proof.pins.some(p => p.role === 'decision-selection')).toBe(true);
       expect(check(keys)).toEqual(okLines(keys, f, row.id));
       const ledger = readFileSync(f.ledgerPath, 'utf8'); const bytes = readFileSync(f.decision!);
-      if (fault === 'bytes') { writeFileSync(f.decision!, `${bytes.toString()}changed\n`); keepMtime(f.decision!, mtime); }
+      if (fault === 'bytes') { chmodSync(f.decision!, 0o644); writeFileSync(f.decision!, `${bytes.toString()}changed\n`); keepMtime(f.decision!, mtime); }
       if (fault === 'selection') writeFileSync(join(dirname(f.decision!), 'verbatim-decision-990-second.txt'), bytes);
       if (fault === 'mtime') { utimesSync(f.decision!, mtime / 1000 + 10, mtime / 1000 + 10); expect(readFileSync(f.decision!)).toEqual(bytes); }
       if (fault === 'file-alias') { const moved = join(dirname(f.specsRoot), 'same-decision'); renameSync(f.decision!, moved); symlinkSync(moved, f.decision!); }
@@ -3601,6 +3665,17 @@ describe('residual lines: one grammar', () => {
     if (parsed.nearMiss.includes(line)) return 'nearMiss';
     return parsed.legacy.size > pinned.parseResidualLines(rows).legacy.size ? 'legacy' : 'prose';
   };
+
+  it('a deferred line counts for any ticket prefix and refuses a malformed key', () => {
+    const legacy = (line: string) => pinned.parseResidualLines([line]).legacy.size;
+    expect(legacy('- R1: deferred → GGS-12')).toBe(1);
+    expect(legacy('- R1: deferred → ACME-12')).toBe(1);
+    expect(legacy('- R1: deferred → ggs-12')).toBe(0);
+    expect(legacy('- R1: deferred → G-12')).toBe(0);
+    expect(legacy('- R1: deferred → GGS-')).toBe(0);
+    expect(pinned.parseResidualLines(['- R3-F2: deferred → GGS-12']).qualified).toHaveLength(1);
+    expect(pinned.parseResidualLines(['- R3-F2: deferred → ggs-12']).qualified).toHaveLength(0);
+  });
 
   it('T-R7a: parseResidualLines classifies the shared table', () => {
     expect(RESIDUAL_ROWS.map(r => [r.line, classOf(r.context, r.line)])).toEqual(RESIDUAL_ROWS.map(r => [r.line, r.cls]));

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-dev-graph.sh — check-dev-graph.sh fails when the development graph no longer matches the code it names.
 # selector: names chief.sh chief-wait.sh tick.sh next-dispatchable.sh gen-briefs.py
-# selector: names headed-arm-worker.sh running-a-chief.md worker-preface.md check-commit-msg.sh
+# selector: names headed-arm-worker.sh running-a-chief.md rulings.md merges-and-fork-prs.md worker-preface.md check-commit-msg.sh
 # selector: names .pre-commit-config.yaml check-cr-before-push.sh pr-check.md
 # selector: names panel-first-pass.sh review-round.sh glossary.md grant-round.sh
 # selector: names check-cr-marker-on-pr-create.sh check-ci.sh ready-check.sh judge-ladder.sh

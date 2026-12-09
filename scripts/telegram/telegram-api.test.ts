@@ -1,7 +1,7 @@
 import { expect, test, spyOn, mock } from "bun:test";
 import { answerCallbackQuery, getUpdates, sendMessage, sendChatAction } from "./telegram-api";
 
-test("sendMessage exposes the accepted message id for console reply threading only on success", async () => {
+test("sendMessage exposes the accepted message id for chief reply threading only on success", async () => {
   const ids: number[] = [];
   const fetchOk = async () => new Response(JSON.stringify({ ok: true, result: { message_id: 777 } }));
   expect(await sendMessage("T", 1, "answer", fetchOk as any, async () => {}, id => { ids.push(id); })).toBe(true);

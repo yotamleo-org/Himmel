@@ -652,7 +652,7 @@ def seam_lib(variant):
                       % (hole, pat))
     else:
         body = cls + '_csg_brake() {\n  case "$1" in\n    %s) brake_gate_check "$(_csg_brake_class "$1")"; return $? ;;\n  esac\n  return 0\n}\n' % pat
-    return "#!/usr/bin/env bash\n" + body
+    return "#!/usr/bin/env bash\nchokepoint_seam_guard() { return 0; }\n" + body
 
 
 def forge_lib(variant):
@@ -695,6 +695,10 @@ class Env(object):
         shutil.copy(os.path.join(FB, "sudostub"), os.path.join(self.bin, "sudo"))
         self.set_stub_mode("ok")
         self.write_threads([])
+        os.makedirs(os.path.join(self.home, ".t3/userdata"), exist_ok=True)
+        with open(os.path.join(self.home, ".t3/userdata/settings.json"), "w") as f:
+            json.dump({"providerInstances": {"claudeAgent_chief": {"driver": "claudeAgent", "enabled": True,
+                       "config": {"launchArgs": "--settings /x/chief.json"}}}}, f)
         self.base_env = {
             "HOME": self.home, "BRIDGE_ROOT": self.bridge, "T3_USERDATA": self.ud, "CP_STATE_DIR": self.cp,
             "PATH": "%s:/usr/local/bin:/usr/bin:/bin" % self.bin, "TMPDIR": self.tmp, "LC_ALL": "C",
@@ -725,6 +729,10 @@ class Env(object):
                 shutil.copy(os.path.join(REPO, "scripts/lib", n), os.path.join(path, "scripts/lib", n))
         for n in ("t3-send.sh", "thread-list.sh"):
             shutil.copy(os.path.join(REPO, "scripts/t3", n), os.path.join(path, "scripts/t3", n))
+        t3lib = os.path.join(REPO, "scripts/hooks/t3-maintainer-lib.sh")
+        if os.path.exists(t3lib):
+            os.makedirs(os.path.join(path, "scripts/hooks"), exist_ok=True)
+            shutil.copy(t3lib, os.path.join(path, "scripts/hooks/t3-maintainer-lib.sh"))
         for mf in MERGE_FILES:
             p = os.path.join(path, mf)
             os.makedirs(os.path.dirname(p), exist_ok=True)

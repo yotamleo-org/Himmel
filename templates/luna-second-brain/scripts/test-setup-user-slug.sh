@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
-# Hermetic tests for scripts/lib/check-user-slug.sh and setup.sh's step
-# [2/6] wiring.
-#
-# The thing under test is a DISPOSITION, not a resolver: the resolver
-# (scripts/lib/user-slug.sh) is unchanged in its two sources (env var, git
-# config). What matters here is that an unresolved slug leaves setup.sh
-# running (rc=0, never the old exit 1), says what that costs, and is still
-# visible after "Setup complete." scrolls past.
-#
-# Bash setup path only.
+# Hermetic tests for scripts/lib/check-user-slug.sh and setup.sh's step [2/6] wiring (bash path only).
+# The unit under test is the disposition: an unresolved slug leaves setup.sh running (rc=0), says what that costs,
+# and stays visible after "Setup complete." scrolls past.
 set -uo pipefail
 
 here="$(cd -- "$(dirname -- "$0")" && pwd)"

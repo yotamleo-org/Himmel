@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-autocompact-ab.sh: scripts/eval/autocompact-ab.py over the
 # fixture workers (one 200k control with a compaction, one 400k arm with a
-# handoff and a second READY, one unwrapped worker). Linux-only like the console kit.
+# handoff and a second READY, one unwrapped worker). Linux-only like the chief kit.
 KP=ACME
 set -u
 _TK='ACME-'

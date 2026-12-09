@@ -109,7 +109,7 @@ test('HOOK-BYPASS wins over trust path for scripts/hooks/lib', () => {
   assert.equal(v.class, 'HOOK-BYPASS');
 });
 
-test('a held file (open PR or console list) is an overlap, never BLOCKED: the reason names it', () => {
+test('a held file (open PR or chief list) is an overlap, never BLOCKED: the reason names it', () => {
   const v = classifyTicket(tk(), ctx({ held: [{ file: 'scripts/lanes/example.sh', why: 'PR 1' }] }));
   assert.notEqual(v.class, 'BLOCKED');
   assert.equal(v.class, 'CLOUD-OK');
@@ -221,7 +221,7 @@ test('brief does not promise the context7 MCP (not enabled in a cloud session)',
 test('brief carries every template section, in order', () => {
   const raw = 'ACME-9001\tTask\tTo Do\ttick relayed results only\n\nFix scripts/lanes/example.sh.\nFix versions: v1.0.1';
   const t = { ...parseJiraGet(raw), files: ['scripts/lanes/example.sh'] };
-  const b = buildBrief(t, { consoleId: 'AD', change: 'Do the thing.', date: '2026-10-04', completes: 'yes' });
+  const b = buildBrief(t, { chiefId: 'AD', change: 'Do the thing.', date: '2026-10-04', completes: 'yes' });
   const order = [
     'You are working in a cloud clone of the GitHub repo yotamleo/Himmel.',
     'Atlassian MCP connector (the local jira CLI is absent in the cloud)',
@@ -241,7 +241,7 @@ test('brief carries every template section, in order', () => {
     'scripts/cr/impacted-suites.sh origin/main..HEAD --shell',
     'Platforms tested: linux',
     'Security reviewed: manual',
-    'cloud-pilot: ACME-9001 (console AD)',
+    'cloud-pilot: ACME-9001 (chief AD)',
     'completes-ticket: yes',
     '## Ticket coverage',
     '/autofix-pr',
@@ -367,7 +367,7 @@ test('CLI: routes four tickets, writes one brief, one launch line, one JSONL rec
   assert.equal(recs[0].brief, brief);
   assert.equal(recs[1].brief, null);
   for (const x of recs) { assert.ok(x.reason); assert.ok(!Number.isNaN(Date.parse(x.time))); }
-  assert.match(readFileSync(brief, 'utf8'), /cloud-pilot: ACME-9001 \(console AD\)/);
+  assert.match(readFileSync(brief, 'utf8'), /cloud-pilot: ACME-9001 \(chief AD\)/);
 });
 
 test('CLI: the old --console is refused; only --chief names the chief', () => {
@@ -628,7 +628,7 @@ const T4517 = {
 };
 const T4653 = {
   key: 'ACME-4653', type: 'Task', status: 'To Do', title: 'Controlled overnight end-to-end eval on a VM: seeded fixture ticket, chief-to-merge scorecard',
-  description: 'The fleet scorecard (scripts/lanes/bench/scorecard/) measures production.\nAsk. On a VM snapshot with a scratch repo: seed one or two frozen fixture tickets, arm a console and let it run unattended.\nEst. 3 worker-days plus heavy bank per run. VM-only (standing rule).',
+  description: 'The fleet scorecard (scripts/lanes/bench/scorecard/) measures production.\nAsk. On a VM snapshot with a scratch repo: seed one or two frozen fixture tickets, arm a chief and let it run unattended.\nEst. 3 worker-days plus heavy bank per run. VM-only (standing rule).',
 };
 
 test('a bare hook name in the title resolves to its path and routes HOOK-BYPASS (4503, 4517 shaped)', () => {

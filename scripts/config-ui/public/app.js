@@ -290,7 +290,7 @@ const WRITE_CONTROLS = [
   '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="reports-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]', '[data-act="gc-save"]',
   '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="drift-refresh"]',
   '[data-vm]', '[data-gc]', '[data-rs]', '[data-fc]', '[data-rg]', 'select.rm-theme',
-  'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)',
+  'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)', 'form[data-tg-form] :is(input,button)',
 ].join(",");
 function lockWrites() {
   for (const el of document.querySelectorAll(WRITE_CONTROLS)) el.disabled = true;
@@ -957,7 +957,17 @@ async function createAccount(f) {
   paint();
   if (ok) loadSetup();
 }
+async function saveTelegramGroup(group, id) {
+  const { ok, status, j } = await post("/api/setup/telegram-group", { group, id });
+  const needsLogin = status === 401 || (status === 403 && /^service mode: log in/.test(j.error || ""));
+  if (needsLogin) session = false;
+  setupMsgs.telegram = ok ? `saved ${group}; restart the bridge for it to take effect` : needsLogin ? NEEDS_LOGIN : (j.error || "failed");
+  if (ok) loadSetup();
+  paint();
+}
 document.addEventListener("submit", (e) => {
+  const tg = e.target.closest && e.target.closest("[data-tg-form]");
+  if (tg) { e.preventDefault(); return void saveTelegramGroup(tg.dataset.group, tg.querySelector("input").value); }
   const a = e.target.closest && e.target.closest("[data-account-form]");
   if (a) { e.preventDefault(); return void createAccount(a); }
   const pf = e.target.closest && e.target.closest("[data-path-form]");

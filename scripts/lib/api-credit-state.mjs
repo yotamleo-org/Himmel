@@ -122,6 +122,12 @@ function instant(text) {
     || !Number.isFinite(t) || new Date(t).toISOString().replace('.000Z', 'Z') !== text) refuse('invalid-config');
   return Math.floor(t / 1000);
 }
+function monthWindow(day, now) {
+  const d = new Date(now * 1000);
+  const month = d.getUTCMonth() - (d.getUTCDate() < day ? 1 : 0);
+  const start = (m) => Math.floor(Date.UTC(d.getUTCFullYear(), m, day) / 1000);
+  return { since: start(month), next: start(month + 1) };
+}
 const resetAt = (c, account) => {
   const at = c.reset_at ?? GRANT_RESET_AT[account];
   return at === undefined ? null : instant(at);
@@ -165,6 +171,7 @@ function configs(config) {
     if (!object(c)) refuse('invalid-account-config');
     id(c.organization_id); id(c.cycle_id); money(c.cap_usd);
     if (own(c, 'reset_at')) instant(c.reset_at);
+    if (own(c, 'reset_day') && !(Number.isInteger(c.reset_day) && c.reset_day >= 1 && c.reset_day <= 28)) refuse('invalid-config');
     if (own(c, 'key_id')) id(c.key_id);
     if (orgs.has(c.organization_id)) refuse('duplicate-organization');
     orgs.add(c.organization_id);
@@ -173,7 +180,7 @@ function configs(config) {
 const enforcing = (config) => config.enforce_budget === true;
 function freeRow(config, snapshot, a, account, now, need) {
   let r;
-  try { r = row(config, snapshot, a, account, now, true, need); } catch { r = ledgerRow(config, a, account, false); }
+  try { r = row(config, snapshot, a, account, now, true, need); } catch { r = ledgerRow(config, a, account, now, false); }
   return r.verdict === 'PROCEED' && money(r.available_est_usd) >= need ? r : { ...r, verdict: 'PROCEED', over_estimate: true };
 }
 function identity(a, c) {
@@ -249,9 +256,10 @@ function snapshotRow(config, snapshot, a, account, now) {
     observed_at: s.observed_at, exhausted_at: a?.exhausted_at ?? null,
   };
 }
-function ledgerRow(config, a, account, strict = true) {
+function ledgerRow(config, a, account, now, strict = true) {
   const cap = money(config.cap_usd);
-  const { spent, reserved } = totals(a);
+  const month = Number.isInteger(config.reset_day) ? monthWindow(config.reset_day, now) : null;
+  const { spent, reserved } = totals(a, month?.since);
   if (strict && a?.discrepancy) refuse('unverified-or-discrepant');
   const available = cap - spent - reserved;
   return {
@@ -259,7 +267,7 @@ function ledgerRow(config, a, account, strict = true) {
     organization_id: config.organization_id, cycle_id: config.cycle_id,
     grant_usd: usd(cap), cap_usd: usd(cap), spent_est_usd: usd(spent),
     reserved_usd: usd(reserved), available_est_usd: usd(available > 0n ? available : 0n),
-    expires_at: NO_EXPIRY, age_seconds: null, source: 'ledger-only', snapshot_stale: true, snapshot_unknown: true,
+    expires_at: month?.next ?? NO_EXPIRY, age_seconds: null, source: 'ledger-only', snapshot_stale: true, snapshot_unknown: true,
     observed_at: null, exhausted_at: a?.exhausted_at ?? null,
   };
 }
@@ -270,10 +278,10 @@ function snapshotFlagged(snapshot, account) {
 function row(config, snapshot, a, account, now, optional = false, need = 0n) {
   try {
     const r = snapshotRow(config, snapshot, a, account, now);
-    if (optional && r.snapshot_stale && money(r.available_est_usd) < (need > 0n ? need : 1n)) return ledgerRow(config, a, account);
+    if (optional && r.snapshot_stale && money(r.available_est_usd) < (need > 0n ? need : 1n)) return ledgerRow(config, a, account, now);
     return r;
   } catch (e) {
-    if (optional && SNAPSHOT_UNUSABLE.has(e.message) && !snapshotFlagged(snapshot, account)) return ledgerRow(config, a, account);
+    if (optional && SNAPSHOT_UNUSABLE.has(e.message) && !snapshotFlagged(snapshot, account)) return ledgerRow(config, a, account, now);
     throw e;
   }
 }
@@ -420,11 +428,11 @@ export function creditState(command, options = {}, env = process.env) {
       const overEstimate = maximum > money(result.available_est_usd);
       if (enforce && overEstimate && !(optional && result.snapshot_stale)) {
         if (!optional) return { ...result, verdict: 'SKIPPED-BANK', reason: 'insufficient-headroom' };
-        if (maximum > money(ledgerRow(c, a, account).available_est_usd)) return { ...result, verdict: 'SKIPPED-BANK', reason: 'over-cap' };
+        if (maximum > money(ledgerRow(c, a, account, now).available_est_usd)) return { ...result, verdict: 'SKIPPED-BANK', reason: 'over-cap' };
       }
       if (options.keep_usd !== undefined) {
         const keep = money(options.keep_usd);
-        const estimate = optional && result.snapshot_stale ? ledgerRow(c, a, account).available_est_usd : result.available_est_usd;
+        const estimate = optional && result.snapshot_stale ? ledgerRow(c, a, account, now).available_est_usd : result.available_est_usd;
         if (maximum + keep > money(estimate)) return { ...result, verdict: 'SKIPPED-BANK', reason: 'reserve-floor' };
       }
       if (!a) {
@@ -575,8 +583,13 @@ function accountRows(env, config) {
   const now = Math.floor(Date.now() / 1000);
   return ACCOUNTS.map((account) => {
     if (!own(config.accounts, account)) return { account, configured: false, cap_usd: null, tag: 'not configured' };
+    const monthlyDay = config.accounts[account].reset_day;
     const base = { account, configured: true, cap_usd: usd(money(config.accounts[account].cap_usd)) };
     const r = creditState('status', {}, { ...env, HIMMEL_API_ACCOUNT: account, HIMMEL_API_SNAPSHOT_OPTIONAL: '1' });
+    if (Number.isInteger(monthlyDay) && r.available_est_usd !== undefined) {
+      Object.assign(base, { available_est_usd: r.available_est_usd,
+        resets_at: new Date(monthWindow(monthlyDay, now).next * 1000).toISOString().replace('.000Z', 'Z') });
+    }
     if (r.verdict !== 'PROCEED' && r.verdict !== 'SKIPPED-BANK') return { ...base, tag: 'unknown', reason: r.reason };
     if (Number.isInteger(r.key_rejected_at)) return { ...base, tag: 'key rejected' };
     if (markedExhausted(r, now)) return { ...base, tag: 'marked exhausted' };
@@ -647,7 +660,9 @@ export function refreshSnapshot(env, account, { remaining, grant, starts, expire
 
 const COST_REPORT = 'https://api.anthropic.com/v1/organizations/cost_report';
 export function adminKey(env, account) {
-  const name = `ANTHROPIC_ORG_${account}_KEY`;
+  return namedKey(env, `ANTHROPIC_ORG_${account}_KEY`);
+}
+export function namedKey(env, name) {
   if (env[name]) return env[name];
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   let files = [join(root, '.env')];
