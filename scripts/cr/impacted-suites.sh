@@ -322,6 +322,8 @@ runner_for() {
         marketplace/plugins/telegram-himmel/*.test.mjs|marketplace/plugins/telegram-himmel/*.test.js|marketplace/plugins/telegram-himmel/*.test.ts)
             rel="${path#marketplace/plugins/telegram-himmel/}"
             printf 'cd marketplace/plugins/telegram-himmel && bun test %q\n' "$rel" ;;
+        scripts/handover/chief-kit/readiness-tools.test.mjs)
+            printf 'bash scripts/handover/chief-kit/readiness-adapter-suite.sh\n' ;;
         marketplace/plugins/luna-mcp/tests/*.test.ts)
             rel="${path#marketplace/plugins/luna-mcp/tests/}"
             printf 'cd marketplace/plugins/luna-mcp && npm run build && node --test %q\n' "dist/tests/${rel%.ts}.js" ;;
@@ -349,6 +351,7 @@ op-env-observability-mjs|node-test|"scripts/observability/*.test.mjs"
 himmelctl|node-test|scripts/himmelctl/test/*.test.js
 observability|bun-test|scripts/observability --path-ignore-patterns=
 luna-mcp|node-test|node-luna-mcp.jsonl
+readiness-adapter|node-test|node-readiness-adapter.jsonl
 EOF
 }
 
@@ -1796,7 +1799,7 @@ js_ci_refusal() {
             echo "CI skips it (bun reports its tests under the suites that import it, so CI writes no line for it): run it locally"; return 0 ;;
     esac
     case "$cmd" in
-        *"node_modules/.bin/vitest"*|"cd marketplace/plugins/luna-mcp "*)
+        *"node_modules/.bin/vitest"*|"cd marketplace/plugins/luna-mcp "*|"bash scripts/handover/chief-kit/readiness-adapter-suite.sh")
             [ "$(node_suites_gate)" = true ] ||
                 echo "the node_suites gate is off for this diff, so CI does not run it: run it locally" ;;
     esac

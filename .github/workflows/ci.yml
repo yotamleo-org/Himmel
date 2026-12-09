@@ -1612,7 +1612,7 @@ jobs:
         working-directory: ${{ matrix.dir }}
       - name: JS suite manifest
         if: ${{ !cancelled() && matrix.pkg != 'himmel-bus' && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
-        run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-${{ matrix.pkg }}.txt --report vitest "$RUNNER_TEMP/js-suite-report/vitest.json" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
+        run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-${{ matrix.pkg }}.txt --report vitest "$RUNNER_TEMP/js-suite-report/vitest.json" .${{ matrix.pkg == 'jira' && ' --report node "$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl" .' || '' }} || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: JS suite manifest (luna-mcp)
         if: ${{ !cancelled() && matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-luna-mcp.txt --report node "$RUNNER_TEMP/js-suite-report/node-luna-mcp.jsonl" marketplace/plugins/luna-mcp || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
