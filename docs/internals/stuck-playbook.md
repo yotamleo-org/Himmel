@@ -373,7 +373,7 @@ standing workaround to normalize.
 ## Symptom: every `git` call is refused — "runs rtk with a git command among its operands" — for the rest of one worker's session
 
 A worktree-pinned worker that has been running `git` normally can reach a state
-where its `git` Bash calls are refused. Observed once, on a native worker.
+where its `git` Bash calls are refused. First recorded on a native worker.
 The text as recorded — both `...` are elisions in the record (the
 full message was not preserved), and the worktree path is the worker's own:
 
@@ -432,7 +432,7 @@ and cache roots, the vocabulary the refusal cites ("from which directory or
 root") — leads only because the alternatives are gone; it has had no positive
 test. Do not act on it as if it were the cause.
 
-**It is rare.** In the one observed case a session was refused while four other
+**It is rare.** In the recorded case a session was refused while four other
 native workers ran `git` unrefused — a small sample, not a rate. A worker that hits it has hit something uncommon, not a routine gate; the
 cause is not identified, so do not spend the session diagnosing your own conduct.
 
