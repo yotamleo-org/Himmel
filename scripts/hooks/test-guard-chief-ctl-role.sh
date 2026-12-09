@@ -719,12 +719,14 @@ run "J1 \$_ after ls --, find -exec" deny "$W" 'ls -- -exec; find . -maxdepth 0 
 run "J1 \$_ after cat --, sort --compress-program" deny "$W" "cat -- --compress-program=sh; $JQC | sort -S 64K \$_"
 run "J1 \$_ after grep --, sed e command" deny "$W" 'grep -n x -- -e; sed -n 1p $_ '"'e chief-ctl ship foo'"' f'
 run "J1 \$IFS splits into -exec" deny "$W" 'find .$IFS-exec chief-ctl ship foo ";"'
+run "J1 double-quoted \$_" deny "$W" 'ls -- -exec; find . -maxdepth 0 "$_" chief-ctl ship foo ";"'
+run "J1 \$_ after ls --, rg --pre" deny "$W" "ls -- --pre=sh; rg \$_ 'chief-ctl ship' f"
 run "J1 \${IFS} splits into -exec" deny "$W" 'find . ${IFS}-exec chief-ctl ship foo ";"'
 run "J1 bare \$x set in the command" deny "$W" 'x=-exec; find . -maxdepth 0 $x chief-ctl ship foo ";"'
 run "J1 \${_}" deny "$W" 'ls -- -exec; find . -maxdepth 0 ${_} chief-ctl ship foo ";"'
 run "J1 positional \$1" deny "$W" 'set -- -exec; find . -maxdepth 0 $1 chief-ctl ship foo ";"'
 run "J1 bare \$HOME with no path" deny "$W" 'find . -maxdepth 0 $HOME chief-ctl ship foo ";"'
-run "J1 \$HOME-x is not path-anchored" deny "$W" 'grep -rn chief-ctl $HOME-x'
+run "J1 \$HOME-x is not path-anchored" deny "$W" 'find . -maxdepth 0 $HOME-x chief-ctl ship foo ";"'
 run "J1 one expansion in any segment voids every segment" deny "$W" 'grep -rn chief-ctl $HOME/notes; ls -- -exec; find . -maxdepth 0 $_ chief-ctl ship foo ";"'
 run "J1 control: \$HOME/path" allow "$W" 'grep -rn chief-ctl $HOME/notes'
 run "J1 control: \${HOME}/path" allow "$W" 'grep -rn chief-ctl ${HOME}/notes'

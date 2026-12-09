@@ -538,17 +538,26 @@ def simple_shell(cmd):
     return q is None
 
 
+ANCHORED_VAR = re.compile(r"\$(?:([A-Z][A-Z0-9_]*)|\{([A-Z][A-Z0-9_]*)\})/")
+
+
 def unsafe_text(text):
-    q, prev = None, " "
+    q, prev, skip = None, " ", 0
     for i, c in enumerate(text):
-        if q == "'":
+        if i < skip:
+            prev = c
+            continue
+        if c == "$" and q != "'" and text[i + 1:i + 2] not in ("", " ", "\t", "\n", "'", '"', ";", "|", "&", ")"):
+            m = ANCHORED_VAR.match(text, i)
+            if not m or (m.group(1) or m.group(2)) == "IFS":
+                return True
+            skip = m.end()
+        elif q == "'":
             if c == "'":
                 q = None
         elif q == '"':
             if c == '"':
                 q = None
-            elif c == "$" and text[i + 1:i + 2] == "{":
-                return True
         elif c in "'\"":
             q = c
         elif c in "{}":
