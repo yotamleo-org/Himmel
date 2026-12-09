@@ -192,8 +192,38 @@ skill_specs() {
     printf '%s' "$spec" | jq -r '.[]'
 }
 
+skill_md_name() {
+    awk '
+        { sub(/\r$/, "") }
+        NR == 1 { if ($0 != "---") exit; next }
+        $0 == "---" { exit }
+        /^name:/ { v = substr($0, 6); gsub(/^[ \t]+|[ \t]+$/, "", v); gsub(/^["\047]|["\047]$/, "", v); print v; exit }' "$1"
+}
+
+valid_skill_name() {
+    case "$1" in ''|.|..|*[!A-Za-z0-9._-]*) return 1 ;; esac
+}
+
+stage_root_skill() {
+    local out="$1" id="$2" dc="$3" sname
+    sname="$(skill_md_name "$dc/SKILL.md")"
+    valid_skill_name "$sname" || sname="${id%%@*}"
+    case "$id" in *[!A-Za-z0-9._@-]*) sname="" ;; esac
+    if ! valid_skill_name "$sname"; then
+        echo "antigravity-profiles: skip root skill of '$id': no usable skill name" >&2
+        return 0
+    fi
+    if [ "$sname" = "$(basename "$dc")" ]; then
+        printf '%s\t%s\n' "$(dirname "$dc")" "$sname" >> "$out"
+        return 0
+    fi
+    fence_check "$dc"
+    printf '%s\t%s\n' "$CACHE_ROOT/plugin-roots/$id" "$sname" >> "$out"
+    printf '%s\t%s\n' "$dc" "$CACHE_ROOT/plugin-roots/$id/$sname" >> "$out.links"
+}
+
 add_skill_dirs() {
-    local out="$1" spec="$2" ip="$3" rel d dc c
+    local out="$1" spec="$2" ip="$3" id="$4" rel d dc ipc c
     case "$spec" in /*) return 0 ;; esac
     rel="${spec#./}"; [ "$rel" = "." ] && rel=""; rel="${rel%/}"
     case "/$rel/" in */../*) echo "antigravity-profiles: skip skill path '$spec': outside the plugin" >&2; return 0 ;; esac
@@ -201,13 +231,45 @@ add_skill_dirs() {
     [ -d "$d" ] || return 0
     dc="$(cd -P "$d" && pwd -P)" || return 0
     if [ -f "$dc/SKILL.md" ]; then
-        printf '%s\t%s\n' "$(dirname "$dc")" "$(basename "$dc")" >> "$out"
+        ipc="$(cd -P "$ip" && pwd -P)" || return 0
+        if [ "$dc" = "$ipc" ]; then
+            stage_root_skill "$out" "$id" "$dc"
+        else
+            printf '%s\t%s\n' "$(dirname "$dc")" "$(basename "$dc")" >> "$out"
+        fi
         return 0
     fi
     for c in "$dc"/*; do
         [ -d "$c" ] && [ -f "$c/SKILL.md" ] || continue
         printf '%s\t%s\n' "$dc" "$(basename "$c")" >> "$out"
     done
+}
+
+link_state() {
+    [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ] && [ -f "$2/SKILL.md" ]
+}
+
+plan_root_links() {
+    local links="$1" target link
+    [ -s "$links" ] || return 0
+    while IFS="$(printf '\t')" read -r target link; do
+        [ -n "$link" ] || continue
+        link_state "$target" "$link" || printf 'would link %s -> %s\n' "$link" "$target"
+    done < "$links"  # read-sink-ok: the caller's own scratch links file under $WORK
+}
+
+link_root_skills() {
+    local links="$1" target link dir root="$CACHE_ROOT/plugin-roots"
+    [ -s "$links" ] || return 0
+    while IFS="$(printf '\t')" read -r target link; do
+        [ -n "$link" ] || continue
+        link_state "$target" "$link" && continue
+        dir="$(dirname "$link")"
+        mkdir -p "$dir" || die 2 "cannot create $dir"
+        [ ! -L "$root" ] && [ ! -L "$dir" ] || die 2 "$dir is a symlink; refusing"
+        if [ -e "$link" ] && [ ! -L "$link" ]; then die 2 "$link is not a symlink; refusing to replace it"; fi
+        ln -sfn "$target" "$link" || die 2 "cannot link $link"
+    done < "$links"  # read-sink-ok: the caller's own scratch links file under $WORK
 }
 
 resolve_plugins() {
@@ -223,7 +285,7 @@ resolve_plugins() {
         else $d.profiles[$f].enable // [] end] | add // []
         | reduce .[] as $x ([]; if index($x) then . else . + [$x] end)
         | map(select(. as $i | $ex | index($i) | not)) | .[]' "$PLUGIN_PROFILES")" || die 2 "malformed plugin profiles: $PLUGIN_PROFILES"
-    : > "$out"
+    : > "$out"; : > "$out.links"
     for id in $ids; do
         ip=""
         if [ -f "$INSTALLED_PLUGINS" ]; then
@@ -234,7 +296,7 @@ resolve_plugins() {
         if [ ! -d "$ip" ]; then echo "antigravity-profiles: skip plugin '$id': install path missing: $ip" >&2; continue; fi
         skill_specs "$id" "$ip" > "$WORK/specs"
         while IFS= read -r spec; do
-            add_skill_dirs "$out" "$spec" "$ip"
+            add_skill_dirs "$out" "$spec" "$ip" "$id"
         done < "$WORK/specs"
     done
     filter_skills "$p" "$out"
@@ -640,6 +702,7 @@ for p in $SELECTED; do
     resolve_plugins "$p" "$WORK/$p.pairs"
     fence_pairs "$WORK/$p.pairs"
     : > "$WORK/$p.notes"
+    [ "$MODE" != apply ] || link_root_skills "$WORK/$p.pairs.links"
     resolve_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
     resolve_locals "$p" "$WORK/$p.pairs"
     fence_pairs "$WORK/$p.pairs"
@@ -666,6 +729,7 @@ for p in $SELECTED; do
             hooks=absent; hooks_present "$home" && hooks=present
             printf '== %s\nhome: %s\nhooks: backstop %s\n' "$id" "$home" "$hooks"
             cat "$WORK/$p.notes"
+            plan_root_links "$WORK/$p.pairs.links"
             login_plan "$home"
             printf 'skills.json (%s):\n' "$cur"
             cat "$new"
@@ -680,6 +744,7 @@ for p in $SELECTED; do
             if [ -L "$home" ] || [ -L "$home/config" ]; then why="$why; home or its config dir is a symlink"; fi
             hooks_present "$home" || why="$why; hooks.json lacks $BACKSTOP_KEY"
             [ -s "$WORK/$p.notes" ] && why="$why; pinned checkout not fetched"
+            [ -z "$(plan_root_links "$WORK/$p.pairs.links")" ] || why="$why; root skill link missing or stale (run --apply)"
             if [ -s "$WORK/$p.incomplete" ]; then why="$why; $(cat "$WORK/$p.incomplete")"; fi
             if bare_login_present && ! login_ok "$home"; then
                 why="$why; login not shared (run --apply to link the bare antigravity login)"
