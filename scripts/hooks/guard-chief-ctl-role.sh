@@ -53,7 +53,7 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 read -r -d '' PY <<'PYEOF' || true  # swallow-ok: read -d '' returns 1 at the heredoc end
-import hashlib, json, os, re, shlex, sqlite3, sys
+import hashlib, json, os, re, shlex, sqlite3, subprocess, sys
 
 AUTH_VERBS = {"ship", "rule", "priority", "halt", "answer"}
 WRAPPERS = {"env", "exec", "command", "nohup", "time", "sudo", "builtin"}
@@ -297,7 +297,7 @@ def gated_canon(word):
 
 
 def scan_quote_stripped(text, found):
-    classified = {what for _, what in found}
+    classified = {item[1] for item in found}
     texts = [text]
     plain = marks_stripped(text)
     env_split = bool(ENV_WORD.search(plain) and ENV_SPLIT_OPT.search(plain))
@@ -339,8 +339,10 @@ def classify(cmd, found, depth=0):
         if not toks:
             continue
         prog = os.path.basename(toks[0])
+        full_rest = None
         if prog in SHELLS:
             rest = toks[1:]
+            full_rest = rest
             for i, t in enumerate(rest[:-1]):
                 if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", t):
                     classify_both(rest[i + 1], found, depth + 1)
@@ -352,6 +354,9 @@ def classify(cmd, found, depth=0):
                 continue
             prog = os.path.basename(toks[0])
         args = toks[1:]
+        argv = args
+        if full_rest is not None and toks[0] in full_rest:
+            argv = full_rest[full_rest.index(toks[0]) + 1:]
         if prog == "eval":
             classify_both(" ".join(args), found, depth + 1)
         elif prog.startswith("chief-ctl"):
@@ -359,22 +364,22 @@ def classify(cmd, found, depth=0):
             if DYNAMIC.search(verb):
                 found.append(("unparsed", ""))
             elif verb in AUTH_VERBS:
-                found.append(("proof", "chief-ctl " + verb))
+                found.append(("proof", "chief-ctl " + verb, None))
         elif prog == "chief-target.sh":
             verb = next((a for a in args if not a.startswith("-")), "")
             if DYNAMIC.search(verb):
                 found.append(("unparsed", ""))
             elif verb == "register":
-                found.append(("proof", "chief-target.sh register"))
+                found.append(("proof", "chief-target.sh register", register_args(argv)))
             elif verb == "retire":
-                found.append(("retire", "chief-target.sh retire"))
+                found.append(("retire", "chief-target.sh retire", None))
         elif prog == "chief.sh":
             verb = next((a for a in args if a in ("new", "next", "wrap", "overflow")), "")
             first = next((a for a in args if not a.startswith("-")), "")
             if DYNAMIC.search(first) or (not verb and any(DYNAMIC.search(a) for a in args)):
                 found.append(("unparsed", ""))
             elif verb in ("new", "next"):
-                found.append(("proof", "chief.sh " + verb))
+                found.append(("proof", "chief.sh " + verb, new_args(argv) if verb == "new" else None))
         elif any(NAMES.search(t) for t in seg):
             named = next(i for i, t in enumerate(seg) if NAMES.search(t))
             if any(a in ("new", "next", "register", "retire") or a in AUTH_VERBS for a in seg[named + 1:]):
@@ -388,18 +393,234 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def proof(payload, cp_dir):
+RO_ANY = {"grep", "egrep", "fgrep", "cat", "ls", "jq"}
+RO_FILTERS = {"head", "tail", "wc", "sort", "uniq", "cut", "tr", "nl", "column", "fold", "rev"}
+RO_UNWRAP = {"command", "nohup", "time"}
+FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir", "-delete"}
+SED_SCRIPT = re.compile(r"(?:\d+|\$|/[^/\\]*/)?(?:,(?:\d+|\$|/[^/\\]*/))?!?p")
+FILTER_BAD = ("--compress-program", "--output", "-o")
+
+
+def ro_word(prog):
+    if "/" not in prog:
+        return prog
+    head, _, tail = prog.rpartition("/")
+    return tail if head in ("/usr/bin", "/bin") else ""
+
+
+def ro_program(toks):
+    toks = list(toks)
+    while toks and toks[0] in RO_UNWRAP:
+        toks.pop(0)
+    if not toks:
+        return ""
+    name, args = ro_word(toks[0]), toks[1:]
+    if name in RO_ANY:
+        return name
+    if name == "rg" and not any(a.startswith(("--pre", "--hostname-bin")) for a in args):
+        return name
+    if name == "find" and not any(a in FIND_EXEC or a.startswith(("-fprint", "-fls")) for a in args):
+        return name
+    if name == "sed":
+        opts = [a for a in args if a.startswith("-")]
+        rest = [a for a in args if not a.startswith("-")]
+        if (opts and all(o in ("-n", "-E", "-r", "--quiet", "--silent", "--regexp-extended") for o in opts)
+                and any(o in ("-n", "--quiet", "--silent") for o in opts)
+                and rest and SED_SCRIPT.fullmatch(rest[0])):
+            return name
+        return ""
+    if name == "git":
+        i = 0
+        while i < len(args) and args[i] in ("-C", "--no-pager"):
+            i += 2 if args[i] == "-C" else 1
+        if i < len(args) and args[i] in ("show", "log", "diff") and not any(
+                a.startswith("--output") or a == "--ext-diff" for a in args[i + 1:]):
+            return name
+    return ""
+
+
+def ro_filter(toks):
+    toks = list(toks)
+    if not toks or ro_word(toks[0]) not in RO_FILTERS:
+        return False
+    return not any(a.startswith(FILTER_BAD) for a in toks[1:])
+
+
+def simple_shell(cmd):
+    if re.search(r"[\\`]|\$\(|\$'|\$\"|<<|<\(|>\(", cmd):
+        return False
+    q, prev = None, " "
+    for c in cmd:
+        if q:
+            if c == q:
+                q = None
+        elif c in "'\"":
+            q = c
+        elif c == "#" and prev in " \t\n;&|()":
+            return False
+        prev = c
+    return q is None
+
+
+def top_pieces(cmd):
+    pieces, start, q, i, n = [], 0, None, 0, len(cmd)
+    while i < n:
+        c = cmd[i]
+        if q:
+            if c == q:
+                q = None
+        elif c in "'\"":
+            q = c
+        elif c in "()":
+            return None
+        elif c in ";\n":
+            pieces.append((cmd[start:i], ";"))
+            start = i + 1
+        elif c == "|":
+            j = i + 1
+            if j < n and cmd[j] in "|&":
+                j += 1
+            pieces.append((cmd[start:i], cmd[i:j]))
+            start, i = j, j - 1
+        elif c == "&" and (i == 0 or cmd[i - 1] not in "<>") and not (i + 1 < n and cmd[i + 1] == ">"):
+            j = i + 2 if i + 1 < n and cmd[i + 1] == "&" else i + 1
+            pieces.append((cmd[start:i], cmd[i:j]))
+            start, i = j, j - 1
+        i += 1
+    pieces.append((cmd[start:], ""))
+    return pieces
+
+
+def strip_readonly(cmd):
+    if not simple_shell(cmd):
+        return None
+    pieces = top_pieces(cmd)
+    if pieces is None:
+        return None
+    toks = []
+    for text, _ in pieces:
+        try:
+            toks.append(drop_redirections(shlex.split(text, posix=True)))
+        except ValueError:
+            return None
+    drop = set()
+    for i, (text, _) in enumerate(pieces):
+        if toks[i] and ro_program(toks[i]) and NAMES.search(text):
+            drop.add(i)
+    for i in list(drop):
+        j = i
+        while pieces[j][1] in ("|", "|&"):
+            j += 1
+            if j >= len(pieces) or not (ro_program(toks[j]) or ro_filter(toks[j])):
+                drop.discard(i)
+                break
+    if not drop:
+        return None
+    return "\n".join(text for i, (text, _) in enumerate(pieces) if i not in drop)
+
+
+def flag_values(argv, flags):
+    seen = {f: [] for f in flags}
+    bad = False
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in seen:
+            if i + 1 >= len(argv):
+                bad = True
+            else:
+                seen[a].append(argv[i + 1])
+            i += 2
+            continue
+        if any(a.startswith(f + "=") for f in flags):
+            bad = True
+        i += 1
+    return seen, bad
+
+
+def register_args(argv):
+    seen, bad = flag_values(argv, ("--mode", "--thread", "--nwo"))
+    out = {"kind": "register", "bad": bad}
+    for flag, key in (("--mode", "mode"), ("--thread", "thread"), ("--nwo", "nwo")):
+        vals = seen[flag]
+        if len(vals) > 1 or any(DYNAMIC.search(v) for v in vals):
+            out["bad"] = True
+        out[key] = vals[0] if len(vals) == 1 else ""
+    return out
+
+
+def new_args(argv):
+    seen, bad = flag_values(argv, ("--project",))
+    vals = seen["--project"]
+    if len(vals) > 1 or any(DYNAMIC.search(v) or v.startswith("~") for v in vals):
+        bad = True
+    return {"kind": "new", "bad": bad, "project": vals[0] if len(vals) == 1 else ""}
+
+
+def repo_nwo(directory):
+    if not isinstance(directory, str) or not directory or not os.path.isdir(directory):
+        return ""
+    try:
+        out = subprocess.run(["git", "-C", directory, "remote", "get-url", "origin"], capture_output=True,
+                             text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.search(r"[:/]([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$", out)
+    return (m.group(1) + "/" + m.group(2)).lower() if m else ""
+
+
+def has_active_chief(entries, nwo):
+    for e in entries:
+        if e.get("state") != "active":
+            continue
+        n = e.get("nwo")
+        if not isinstance(n, str) or n.lower() == nwo:
+            return True
+    return False
+
+
+def first_chief(extra, payload, entries, threads):
+    if extra is None:
+        return "this command is not a first-chief registration"
+    if extra["bad"]:
+        return "the command's arguments cannot be read unambiguously"
+    if extra["kind"] == "register":
+        if extra["mode"] != "t3":
+            return "only --mode t3 may register itself"
+        if not extra["thread"] or extra["thread"] not in threads:
+            return "--thread is not this session's own T3 thread"
+        nwo = extra["nwo"].lower()
+    else:
+        if not threads:
+            return "this session has no T3 thread"
+        base = extra["project"]
+        if base and not os.path.isabs(base):
+            base = os.path.join(payload.get("cwd") or os.getcwd(), base)
+        nwo = repo_nwo(base or payload.get("cwd") or os.getcwd())
+    if not re.fullmatch(r"[a-z0-9._-]+/[a-z0-9._-]+", nwo):
+        return "the repo's owner/name cannot be determined"
+    if has_active_chief(entries, nwo):
+        return nwo + " already has an active chief"
+    return None
+
+
+def proof(payload, cp_dir, extra=None):
     if os.environ.get("CHIEF_CTL_ROLE_OK") == "1":
         return None
+    missing = False
     try:
         with open(os.path.join(cp_dir, "chief-target.json")) as fh:
             doc = json.load(fh)
         chiefs = doc["chiefs"]
         if not isinstance(chiefs, dict):
             raise ValueError("chiefs")
+    except FileNotFoundError:
+        chiefs, missing = {}, True
     except (OSError, ValueError, KeyError, TypeError):
         return "chief-target.json is missing or unreadable, so no chief is registered"
     entries = [e for e in chiefs.values() if isinstance(e, dict)]
+    if missing and extra is None:
+        return "chief-target.json is missing or unreadable, so no chief is registered"
     tok = os.environ.get("HIMMEL_CP_TOKEN_FILE", "")
     reason = "no role token and no matching T3 thread"
     if tok:
@@ -436,7 +657,10 @@ def proof(payload, cp_dir):
     for e in entries:
         if e.get("mode") == "t3" and e.get("state") == "active" and e.get("threadId") in threads:
             return None
-    return reason + "; this session is not the registered chief's thread"
+    why = first_chief(extra, payload, entries, threads)
+    if extra is not None and why is None:
+        return None
+    return reason + "; this session is not the registered chief's thread" + ("; " + why if extra is not None else "")
 
 
 def main():
@@ -459,6 +683,10 @@ def main():
         deny("--succeed-token-file is passed only by chief.sh itself, never typed in a command")
     if any(OVERRIDE.search(t) for t in texts + tuple(plains)):
         deny("a command may not set HIMMEL_CP_TOKEN_FILE or CHIEF_CTL_ROLE_OK; they come from the launching shell")
+    rest = strip_readonly(cmd)
+    if rest is not None:
+        texts = (rest, normalize(rest))
+        plains = [re.sub(r"['\"\\]", "", t) for t in texts]
     found = []
     unreadable = False
     for t in texts:
@@ -470,17 +698,17 @@ def main():
         scan_quote_stripped(t, found)
     if unreadable and any(NAMES.search(p) for p in plains):
         deny("a segment naming chief-ctl, chief-target.sh or chief.sh cannot be parsed (fail closed)")
-    if any(k == "unparsed" for k, _ in found):
+    if any(item[0] == "unparsed" for item in found):
         deny("a segment naming chief-ctl, chief-target.sh or chief.sh cannot be parsed (fail closed)")
-    for kind, what in found:
-        if kind == "retire" and os.environ.get("CHIEF_CTL_ROLE_OK") != "1":
-            deny(what + " is operator-only; run it from the station shell, not from a hooked session")
+    for item in found:
+        if item[0] == "retire" and os.environ.get("CHIEF_CTL_ROLE_OK") != "1":
+            deny(item[1] + " is operator-only; run it from the station shell, not from a hooked session")
     cp_dir = os.environ.get("CP_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".himmel", "state", "cp")
-    for kind, what in found:
-        if kind == "proof":
-            why = proof(payload, cp_dir)
+    for item in found:
+        if item[0] == "proof":
+            why = proof(payload, cp_dir, item[2] if len(item) > 2 else None)
             if why:
-                deny(what + " needs the registered chief: " + why)
+                deny(item[1] + " needs the registered chief: " + why)
 
 
 main()

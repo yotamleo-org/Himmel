@@ -29,6 +29,11 @@ write_registry() {
         "chief-a":{nwo:"acme/widget",mode:"native-waiter",state:"active",epoch:3,inbox:"/x/inbox",token_sha256:$sha},
         "chief-t":{nwo:"acme/widget",mode:"t3",state:"active",epoch:1,threadId:"thread-chief"}}}' > "$CP/chief-target.json"
 }
+mkrepo() { git init -q "$1" && git -C "$1" remote add origin "$2"; }
+WIDGET="$TMP/repo-widget"; OTHER="$TMP/repo-other"; BARE="$TMP/not-a-repo"
+mkrepo "$WIDGET" https://github.com/acme/widget.git || exit 1
+mkrepo "$OTHER" git@github.com:other/repo.git || exit 1
+mkdir -p "$BARE"
 write_registry
 
 python3 -I - "$DB" <<'PY'
@@ -150,12 +155,13 @@ ln -s "$TOKEN" "$CP/auth/link.token"
 run "symlinked token" deny "" "chief-ctl.sh rule x a" HIMMEL_CP_TOKEN_FILE="$CP/auth/link.token"
 
 echo "TEST 9: a worker's chief-target register is denied"
-run "worker register --mode t3 --thread" deny "$W" "bash scripts/handover/chief-kit/chief-target.sh register --chief w --nwo a/b --mode t3 --thread thread-worker"
+run "worker register --mode t3 --thread" deny "$W" "bash scripts/handover/chief-kit/chief-target.sh register --chief w --nwo acme/widget --mode t3 --thread thread-worker"
 
 echo "TEST 11: a session id equal to provider_session_id but to no nativeId is denied"
 run "provider_session_id as session" deny "provider-session:x:thread:thread-chief:1" "chief-ctl.sh rule x a"
 
 echo "TEST 12: a worker's chief.sh new/next in every form is denied"
+RUN_CWD="$WIDGET"
 for form in \
     "chief.sh new --arm" "chief.sh next --arm" \
     "./scripts/handover/chief/chief.sh new --arm --doc d.md" \
@@ -167,6 +173,7 @@ for form in \
     "exec bash scripts/handover/chief/chief.sh new"; do
     run "worker: $form" deny "$W" "$form"
 done
+RUN_CWD=""
 run "unparseable chief.sh segment" deny "$C" "bash scripts/handover/chief/chief.sh new --doc 'unterminated" HIMMEL_CP_TOKEN_FILE="$TOKEN"
 
 echo "TEST 14: text overrides are denied, whatever the proof"
@@ -403,11 +410,6 @@ write_empty_registry() { printf '{"v":1,"chiefs":{}}\n' > "$CP/chief-target.json
 write_other_nwo_registry() {
     jq -n '{v:1,chiefs:{"chief-o":{nwo:"other/repo",mode:"t3",state:"active",epoch:1,threadId:"thread-chief"}}}' > "$CP/chief-target.json"
 }
-mkrepo() { git init -q "$1" && git -C "$1" remote add origin "$2"; }
-WIDGET="$TMP/repo-widget"; OTHER="$TMP/repo-other"; BARE="$TMP/not-a-repo"
-mkrepo "$WIDGET" https://github.com/acme/widget.git || exit 1
-mkrepo "$OTHER" git@github.com:other/repo.git || exit 1
-mkdir -p "$BARE"
 REG_OWN="bash $REG register --chief w --nwo acme/widget --mode t3 --thread thread-worker"
 
 echo "TEST 12438(a): an empty registry lets a T3 session register its OWN thread"
