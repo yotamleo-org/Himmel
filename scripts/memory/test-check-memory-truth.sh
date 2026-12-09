@@ -172,8 +172,8 @@ echo "== T12 a note naming a retired model id is reported; a current id, an Inci
 fresh; note models.md 'Run the critics on gpt-5.6-sol.
 Pin the critic to gpt-6.2-sol.
 Incident 2026-09-22: the critic ran on gpt-5.6-sol and timed out.
-> gpt-6.1-sol said: retry.
 
+> gpt-6.1-sol said: retry.
 Then Opus 4.8 and claude-opus-5-5.'
 run
 assert_rc "T12 rc" 1 "$rc"
@@ -181,7 +181,7 @@ ok "T12 the retired id is reported" has "$out" "stale-model models.md:5 gpt-5.6-
 ok "T12 a prose name of an old model is reported" has "$out" "stale-model models.md:10 claude-opus-4-8"
 ok "T12 the current id is not" lacks "$out" "models.md:6"
 ok "T12 the Incident line is not" lacks "$out" "models.md:7"
-ok "T12 a quoted line is not" lacks "$out" "models.md:8"
+ok "T12 a quoted line is not" lacks "$out" "models.md:9"
 ok "T12 a current Claude id is not" lacks "$out" "claude-opus-5-5"
 ok "T12 the summary counts the two findings" has "$out" "2 finding(s)"
 
