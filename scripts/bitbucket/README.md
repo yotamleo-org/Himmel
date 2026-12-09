@@ -33,7 +33,9 @@ work for Bitbucket (scoped tokens are per app).
 `pr resolve`, `issue create`, `issue get`. Run any verb with `--help` for its
 options and the endpoint it calls. Verbs print JSON on stdout, except
 `auth status` (one line, exit 0 = authenticated) and `user --slug` (the bare
-slug). Exit codes beyond 0 and 1: `pr merge` exits 2 on a 400 conflict, and
+slug). `pr comments` and `pr statuses` print `{ threads | statuses, truncated, pages }`:
+`truncated` is true when the page cap stopped the listing, so the result may be
+incomplete. Exit codes beyond 0 and 1: `pr merge` exits 2 on a 400 conflict, and
 `issue create` and `issue get` exit 3 on a 404 (tracker disabled, or issue gone).
 
 Workspace/repo are derived from the `origin` remote (override with
