@@ -987,7 +987,7 @@ t3_go_prologue() {
     fi
     if stale_now; then
         mv "$req.pending" "$req"; log "STALE after go $base: go not used, re-queued"
-        send bypass-refusal "bypass $request_kind $base: your go was not used, the daemon runs older code than its checkout ($STALE_CAUSE). Nothing ran; the request waits for a restart and will be asked again."
+        send bypass-refusal "bypass $request_kind $base: your go was not used, bypass-launchd runs older code than its checkout ($STALE_CAUSE). Nothing ran; the request waits for a restart and will be asked again."
         t3_cleanup "$base"; hold; return 3
     fi
     if ! req_load "$req.pending" || [ "$(sha256_text "$REQ_TEXT")" != "$rsha" ]; then

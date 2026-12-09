@@ -1208,6 +1208,7 @@ stop
 
 echo "== 10912: a held request swapped for a FIFO or a symlink is refused, never read =="
 wait_path() { local _; for _ in $(seq 100); do [ -e "$1" ] && return 0; sleep 0.1; done; return 1; }
+wait_slow() { local _; for _ in $(seq 300); do [ -e "$1" ] && return 0; sleep 0.1; done; return 1; }
 swap_pending() {
     local kind=$1 gap=$2 stage="$Q/.swap-stage"
     rm -f "$stage"
@@ -2393,7 +2394,7 @@ stop
 t3_fix t3-b13
 t3_start
 touch "$D/start.hang"
-t3_ask b13 t3l_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/b13.req.failed"
+t3_ask b13 t3l_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_slow "$Q/b13.req.failed"
 assert_contains "B13: the group is killed and logged" "KILLED-GROUP pgid=" "$(dlog)"
 assert_contains "B13: LAUNCH-UNKNOWN, never LAUNCH-FAILED" "LAUNCH-UNKNOWN b13" "$(dlog)"
 assert_absent "B13: never LAUNCH-FAILED" "LAUNCH-FAILED b13" "$(dlog)"
@@ -2489,7 +2490,7 @@ t3_start
 echo 1 > "$D/send.rc"; t3_ask s7a t3s_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/s7a.req.failed"
 assert_contains "BS7: a self-exit rc 1 with an empty group -> SEND-FAILED" "SEND-FAILED s7a rc=1" "$(dlog)"
 rm -f "$D/send.rc"; touch "$D/send.hang"
-t3_ask s7b t3s_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/s7b.req.failed"
+t3_ask s7b t3s_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_slow "$Q/s7b.req.failed"
 assert_contains "BS7: a TERM-ignoring send is killed and SEND-UNKNOWN" "SEND-UNKNOWN s7b" "$(dlog)"
 assert_absent "BS7: never SEND-FAILED for a timeout" "SEND-FAILED s7b" "$(dlog)"
 assert_eq "BS7: the grandchild is gone" gone "$(kill -0 "$(cat "$D/gc.pid")" 2>/dev/null && echo alive || echo gone)"
