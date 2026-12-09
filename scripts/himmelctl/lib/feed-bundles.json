@@ -83,7 +83,7 @@
         "claude-plugins-pluginSet", "himmel-ops-plugin", "plugin:run",
         "plugin:context7@claude-plugins-official", "plugin:typescript-lsp@claude-plugins-official",
         "plugin:playwright@claude-plugins-official",
-        "plugin:plannotator-effective-html@himmel", "plugin:impeccable@himmel", "plugin:ui-ux-pro-max@himmel",
+        "plugin:plannotator-effective-html@himmel", "plugin:impeccable@himmel", "plugin:ui-ux-pro-max@himmel", "plugin:cook@himmel",
         "plugin:taste-skill-core@himmel", "plugin:animejs-skills@himmel", "plugin:gsap-skills@himmel",
         "plugin:lottie-motion-design@himmel", "plugin:motion-lexicon@himmel", "plugin:threejs-skills@himmel",
         "plugin:ai-image-prompts@himmel", "plugin:platform-design-skills@himmel", "plugin:diagram-design@himmel",
