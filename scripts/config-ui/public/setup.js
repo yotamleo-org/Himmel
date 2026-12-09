@@ -116,6 +116,19 @@ function setupChoices(c, plans) {
     <p class="sub">Plugin set, Review by a second model and Auto-ship steps are toggles on <a href="#/config">the Settings page</a>.</p>`;
 }
 
+function telegramGroups(t, msg) {
+  if (!t) return "";
+  const rows = t.groups.map((g) => `<div class="srow"><span class="id">${esc(g.label)}</span>
+      <span class="det">${g.id ? `${esc(g.id)}${g.valid ? "" : " · not a valid group id"}${g.from && g.from !== "config.json" ? ` · from ${esc(g.from)}` : ""}` : "not set · its lines go to your DM"}</span>
+      <p class="why">${esc(g.why)}</p>
+      <form class="sform" data-tg-form data-group="${esc(g.group)}" autocomplete="off">
+        <input type="text" data-tg="${esc(g.group)}" value="${esc(g.id)}" spellcheck="false" placeholder="-1001234567890" aria-label="${esc(g.label)} group id">
+        <button class="btn" type="submit">save</button></form></div>`).join("");
+  return `<h3>Telegram groups</h3>
+    <p class="sub">The chat id of each group the bridge bot sends a kind of line to; empty sends it to your DM. Saved to <code>telegram.chats</code> in <code>~/.himmel/config.json</code>; restart the bridge after a change. Steps: <code>docs/telegram-bridge.md</code>, Routing lines to their own chats.</p>
+    ${t.problem ? `<div class="nodata" role="alert">${esc(t.problem)}</div>` : ""}${msg ? `<p class="sub" role="status">${esc(msg)}</p>` : ""}${rows}`;
+}
+
 function account(a, msg, cfg) {
   if (!a) return "";
   const note = msg ? `<p class="sub" role="status">${esc(msg)}</p>` : "";
@@ -426,5 +439,6 @@ export function renderSetup(setup, plans, msgs, verify = null) {
     ${coderabbit(setup.coderabbit)}
     ${commitRules(setup.commit, plans, setup.testProject)}
     ${setupChoices(setup.choices, plans)}
+    ${telegramGroups(setup.telegram, msgs.telegram)}
     ${verifyStep(verify)}`;
 }

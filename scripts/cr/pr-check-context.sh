@@ -545,7 +545,7 @@ scripts/lanes/resolve.mjs scripts/lanes/check.mjs scripts/lanes/probe.mjs script
 scripts/observability/quota-sources.ts
 scripts/telegram/alibaba-probe-once.ts scripts/telegram/quota-gauge.ts scripts/telegram/quota-gauge-alibaba.ts
 scripts/telegram/chief-route.ts scripts/telegram/key-brief.ts scripts/telegram/bus.ts scripts/telegram/poller.ts
-scripts/telegram/lockdown.ts scripts/telegram/peer-notify-route.ts
+scripts/telegram/lockdown.ts scripts/telegram/peer-notify-route.ts scripts/telegram/brake-route.ts
 scripts/telegram/chief-heartbeat-watch.ts
 scripts/telegram/router.ts scripts/telegram/auto-action.ts scripts/telegram/telegram-api.ts scripts/telegram/session-status.ts
 scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts scripts/telegram/routes.ts scripts/telegram/reply-chat.ts scripts/telegram/profiles.ts scripts/telegram/profiles.json
@@ -554,7 +554,7 @@ scripts/telegram/triage.ts scripts/telegram/transcribe.ts
 scripts/telegram/huge-diff-guard.ts
 scripts/telegram/lane-args.ts scripts/telegram/phi-egress-guard.ts scripts/telegram/round-guard.ts
 scripts/telegram/config-restore-route.ts scripts/telegram/config-restore.py
-scripts/lanes/plugin-profiles.mjs scripts/lanes/plugin-profiles.json scripts/lanes/role-requires.mjs scripts/lanes/skill-cost.mjs scripts/lanes/skill-listing.mjs scripts/lanes/profile-settings.sh scripts/lanes/worker-pr-open.sh scripts/lanes/worker-burn.sh scripts/lanes/lib/burn-weights.sh
+scripts/lanes/plugin-profiles.mjs scripts/lanes/plugin-profiles.json scripts/lanes/role-requires.mjs scripts/lanes/skill-cost.mjs scripts/lanes/skill-listing.mjs scripts/lanes/profile-settings.sh scripts/lanes/gc-launch-profiles.sh scripts/lanes/worker-pr-open.sh scripts/lanes/worker-burn.sh scripts/lanes/lib/burn-weights.sh
 scripts/handover/chief-kit/worker-jira-status.sh scripts/handover/chief-kit/holds.py scripts/handover/chief-kit/size-override.sh
 scripts/handover/chief-kit/chain-push-check.sh scripts/handover/chief-kit/delta-class.sh
 marketplace/plugins/himmel-ops/scripts/humanizer-facts.py
@@ -588,7 +588,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/telegram/chief-route.ts' ':(top)scripts/telegram/key-brief.ts' ':(top)scripts/telegram/bus.ts'
     ':(top)scripts/telegram/chief-heartbeat-watch.ts'
     ':(top)scripts/telegram/poller.ts' ':(top)scripts/telegram/router.ts'
-    ':(top)scripts/telegram/lockdown.ts' ':(top)scripts/telegram/peer-notify-route.ts'
+    ':(top)scripts/telegram/lockdown.ts' ':(top)scripts/telegram/peer-notify-route.ts' ':(top)scripts/telegram/brake-route.ts'
     ':(top)scripts/telegram/auto-action.ts' ':(top)scripts/telegram/telegram-api.ts'
     ':(top)scripts/telegram/session-status.ts'
     ':(top)scripts/telegram/log-timestamp.ts' ':(top)scripts/telegram/gate.ts' ':(top)scripts/telegram/afk-sudo-route.ts'
@@ -607,7 +607,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/telegram/huge-diff-guard.ts' ':(top)scripts/telegram/lane-args.ts'
     ':(top)scripts/telegram/phi-egress-guard.ts' ':(top)scripts/telegram/round-guard.ts'
     ':(top)scripts/telegram/config-restore-route.ts' ':(top)scripts/telegram/config-restore.py'
-    ':(top)scripts/lanes/plugin-profiles.mjs' ':(top)scripts/lanes/plugin-profiles.json' ':(top)scripts/lanes/role-requires.mjs' ':(top)scripts/lanes/skill-cost.mjs' ':(top)scripts/lanes/skill-listing.mjs' ':(top)scripts/lanes/profile-settings.sh'
+    ':(top)scripts/lanes/plugin-profiles.mjs' ':(top)scripts/lanes/plugin-profiles.json' ':(top)scripts/lanes/role-requires.mjs' ':(top)scripts/lanes/skill-cost.mjs' ':(top)scripts/lanes/skill-listing.mjs' ':(top)scripts/lanes/profile-settings.sh' ':(top)scripts/lanes/gc-launch-profiles.sh'
     ':(top)scripts/lanes/worker-pr-open.sh' ':(top)scripts/lanes/worker-burn.sh' ':(top)scripts/lanes/lib/burn-weights.sh'
     ':(top)scripts/handover/chief-kit/worker-jira-status.sh' ':(top)scripts/handover/chief-kit/holds.py' ':(top)scripts/handover/chief-kit/size-override.sh'
     ':(top)scripts/handover/chief-kit/chain-push-check.sh' ':(top)scripts/handover/chief-kit/delta-class.sh'

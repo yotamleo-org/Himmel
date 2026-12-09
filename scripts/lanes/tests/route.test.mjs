@@ -7,7 +7,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
-import { decide as decideWith, collect, laneOfInstance, loadTable, lintInputs, lintTable, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
+import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, lintInputs, lintTable, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -174,7 +174,7 @@ test('every answer names its rule id and table version; the id is stable per fac
 });
 
 const STATUS = 'opus spent measured weekly used=99% free=1%\nsonnet funded measured weekly used=10% free=90%\n';
-const deps = (o = {}) => ({ registry: REGISTRY, ctx: CLAUDE_ONLY, bankExec: () => STATUS, ...o });
+const deps = (o = {}) => ({ registry: REGISTRY, ctx: CLAUDE_ONLY, bankExec: () => STATUS, providerHealth: {}, ...o });
 
 test('collect keeps a spent lane with a bank note', () => {
   const s = collect({ kind: 'thinker' }, { deps: deps() });
@@ -242,8 +242,6 @@ test('Claude bank spent and a Gemini bank open moves a design thread to the Anti
   assert.equal(r.lane, 'antigravity-t3');
   assert.equal(r.model, 'gemini-4-neon');
   assert.equal(r.class, 'deep', 'the fallback keeps the class');
-  assert.equal(decide(loadTable(), s, { kind: 'build', role: 't3' }).lane, 'sonnet', 'a build stays on Claude');
-  assert.equal(decide(loadTable(), s, { kind: 'design' }).lane, 'opus', 'a worker stays native');
 });
 
 test('Claude bank spent and the Gemini bank unknown or empty keeps a design thread on Claude', () => {
@@ -408,7 +406,7 @@ const brief = (dir, lines) => {
   writeFileSync(p, ['# brief', ...lines, ''].join('\n'));
   return p;
 };
-const verify = (dir, p, flags) => cli(['verify', '--brief', p, ...flags], { PATH: `${shimBin(dir, `printf '${FULL_STATUS}'`)}:${process.env.PATH}` });
+const verify = (dir, p, flags) => cli(['verify', '--brief', p, ...flags], { PATH: `${shimBin(dir, `printf '${FULL_STATUS}'`)}:${process.env.PATH}`, HIMMEL_PROVIDER_HEALTH: join(dir, 'no-provider-health.json') });
 
 function grantFixture() {
   const dir = makeTmpDir('route-operator-');
@@ -1385,6 +1383,22 @@ test('a leaf type opening ROUTE: research runs the research route on Sonnet; oth
   assert.equal(out(notLeaf).route.refusal, 'kind-mismatch');
 });
 
+test('the auditor type serves the research and audit routes and no other kind', () => {
+  const research = helperCli(['--agent-type', 'auditor', '--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium', '--session-trust', 'yes']);
+  assert.equal(research.status, 0, research.stdout + research.stderr);
+  assert.equal(out(research).route.rule, 'H3');
+  assert.equal(out(research).route.agent_type, 'auditor');
+  const audit = helperCli(['--agent-type', 'auditor', '--route-line', 'ROUTE: audit', '--model', 'opus', '--effort', 'high', '--session-trust', 'yes']);
+  assert.equal(audit.status, 0, audit.stdout + audit.stderr);
+  assert.equal(out(audit).route.rule, 'H5');
+  assert.equal(out(audit).route.agent_type, 'auditor');
+  const draft = helperCli(['--agent-type', 'auditor', '--route-line', 'ROUTE: draft', '--model', 'sonnet', '--effort', 'medium']);
+  assert.equal(draft.status, 1);
+  assert.equal(out(draft).route.refusal, 'kind-mismatch');
+  const bare = helperCli(['--agent-type', 'auditor', '--model', 'opus', '--effort', 'high', '--session-trust', 'yes']);
+  assert.equal(out(bare).route.rule, 'H5', 'a bare auditor call routes as audit');
+});
+
 test('with --need-effort a closure-writer call with no effort takes its file pin, with or without a model', () => {
   for (const model of [['--model', 'sonnet'], []]) {
     const r = helperCli(['--agent-type', 'closure-writer', ...model, '--need-effort'], { CLAUDE_PROJECT_DIR: REPO });
@@ -1720,4 +1734,187 @@ test('named-lane selection and cross-lane verification preserve provider pins an
   const excludedJudgeAgy = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'anthropic', '--instance', 'antigravity', '--model', 'gemini-4-neon', '--effort', 'high'], env));
   assert.equal(excludedJudgeAgy.ok, true);
   assert.equal(excludedJudgeAgy.route.provider, 'google-antigravity');
+});
+
+const FAMILY_LANES = {
+  anthropic: ['haiku', 'sonnet', 'opus', 'fable'],
+  'openai-codex': ['codex-t3'],
+  'google-antigravity': ['antigravity-t3'],
+  'grok-harness': ['grok-t3', 'cursor-t3'],
+};
+const familySnap = (spentFamilies = []) => {
+  const spentLanes = new Set(spentFamilies.flatMap((f) => FAMILY_LANES[f]));
+  const lanes = { parent: lane(), api: lane(), 'copilot-cli': lane({ up: false }) };
+  for (const id of Object.values(FAMILY_LANES).flat()) {
+    const bank = spentLanes.has(id) ? 'spent' : 'open';
+    const held = REGISTRY.lanes.find((l) => l.id === id);
+    lanes[id] = lane({ bank, ...(held.class === 'claude-tier' ? {} : { models: Object.fromEntries(held.models.map((m) => [m.id, { bank }])) }) });
+  }
+  return snap({ lanes });
+};
+const FAILOVER_KINDS = ['chief', 'build', 'research', 'extract', 'design', 'chief-coordination'];
+
+test('Claude exhausted routes chief to antigravity-t3 gemini-4-carbon and impl and leaf to the next healthy family', () => {
+  const table = loadTable();
+  const s = familySnap(['anthropic']);
+  const chief = decide(table, s, { kind: 'chief' });
+  assert.deepEqual([chief.lane, chief.model, chief.provider], ['antigravity-t3', 'gemini-4-carbon', 'google-antigravity']);
+  for (const kind of ['build', 'extract', 'research']) {
+    const r = decide(table, s, { kind });
+    assert.equal(r.refusal, undefined, `${kind}: ${JSON.stringify(r)}`);
+    assert.equal(r.lane, 'antigravity-t3', kind);
+    assert.notEqual(r.provider, 'anthropic', kind);
+  }
+  assert.equal(decide(table, s, { kind: 'extract' }).class, 'leaf');
+});
+
+test('the chief chain runs native, then antigravity-t3, codex-t3, grok-t3, as each family is spent', () => {
+  const table = loadTable();
+  const lead = (spent) => decide(table, familySnap(spent), { kind: 'chief' });
+  assert.equal(lead([]).model, 'claude-opus-5-5');
+  assert.equal(lead(['anthropic']).model, 'gemini-4-carbon');
+  const codex = lead(['anthropic', 'google-antigravity']);
+  assert.deepEqual([codex.lane, codex.model], ['codex-t3', 'gpt-6.2-sol']);
+  const grok = lead(['anthropic', 'google-antigravity', 'openai-codex']);
+  assert.deepEqual([grok.lane, grok.model], ['grok-t3', 'grok-4.7']);
+});
+
+test('every single-provider exhaustion still routes every kind to a live family', () => {
+  const table = loadTable();
+  for (const spent of Object.keys(FAMILY_LANES)) {
+    for (const kind of FAILOVER_KINDS) {
+      const r = decide(table, familySnap([spent]), { kind });
+      assert.equal(r.refusal, undefined, `${spent} exhausted, ${kind}: ${JSON.stringify(r)}`);
+      assert.equal(r.bank, 'open', `${spent} exhausted, ${kind} must land on an open bank`);
+      assert.notEqual(r.provider, spent, `${spent} exhausted, ${kind} stayed on it`);
+    }
+  }
+});
+
+const COOLING = { anthropic: { cooldown_until: '2026-12-08T12:30:00Z', reason: 'rate-limit' } };
+const at = (iso) => Date.parse(iso);
+
+test('an active provider-health cooldown skips the provider and an expired one admits it', () => {
+  const table = loadTable();
+  const run = (now) => {
+    const s = collect({ kind: 'chief', class: 'himmel-code' }, { deps: deps({ providerHealth: COOLING, now, bankExec: () => ALL_OPEN }) });
+    const base = familySnap();
+    const claude = Object.fromEntries(FAMILY_LANES.anthropic.map((id) => [id, s.lanes[id]]));
+    return { s, r: decide(table, { ...base, lanes: { ...base.lanes, ...claude } }, { kind: 'chief' }) };
+  };
+  const cooling = run(at('2026-12-08T12:00:00Z'));
+  assert.equal(cooling.s.lanes.opus.up, false);
+  assert.equal(cooling.s.lanes.opus.cooldown, true);
+  assert.equal(cooling.r.lane, 'antigravity-t3');
+  const expired = run(at('2026-12-08T12:30:01Z'));
+  assert.equal(expired.s.lanes.opus.cooldown, undefined);
+  assert.equal(expired.r.lane, 'opus');
+});
+
+test('a missing, unreadable or malformed provider-health.json reads as healthy', () => {
+  const dir = makeTmpDir('provider-health-');
+  assert.deepEqual(readProviderHealth(join(dir, 'absent.json')), {});
+  writeFileSync(join(dir, 'bad.json'), '{not json');
+  assert.deepEqual(readProviderHealth(join(dir, 'bad.json')), {});
+  writeFileSync(join(dir, 'odd.json'), JSON.stringify({ providers: { anthropic: { cooldown_until: 'soon' } } }));
+  assert.equal(activeCooldowns(readProviderHealth(join(dir, 'odd.json')), at('2026-12-08T12:00:00Z')).size, 0);
+  writeFileSync(join(dir, 'ok.json'), JSON.stringify({ providers: COOLING }));
+  assert.deepEqual([...activeCooldowns(readProviderHealth(join(dir, 'ok.json')), at('2026-12-08T12:00:00Z')).keys()], ['anthropic']);
+  const s = collect({ kind: 'chief', class: 'himmel-code' }, { deps: deps({ providerHealth: readProviderHealth(join(dir, 'absent.json')), bankExec: () => ALL_OPEN }) });
+  assert.equal(s.lanes.opus.up, true);
+});
+
+test('table --check-resilience passes on the full table and fails when a slot keeps one vendor family', () => {
+  const ok = rcli(['table', '--check-resilience']);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /table resilience: ok/);
+  assert.deepEqual(resilienceGaps(loadTable(), REGISTRY), []);
+
+  const dir = makeTmpDir('resilience-');
+  let n = 0;
+  const broken = (mutate) => {
+    const t = loadTable();
+    mutate(t);
+    const path = join(dir, `table-${n += 1}.json`);
+    writeFileSync(path, JSON.stringify(t));
+    return { path, table: t };
+  };
+  const chiefOne = broken((t) => { t.chains.chief.lanes = ['native']; });
+  const chiefRun = rcli(['table', '--check-resilience', '--table', chiefOne.path]);
+  assert.equal(chiefRun.status, 1);
+  assert.match(chiefRun.stderr, /chief chain class deep/);
+  const leafOne = broken((t) => { t.chains.impl.lanes = ['native', 'antigravity-t3']; });
+  const leafRun = rcli(['table', '--check-resilience', '--table', leafOne.path]);
+  assert.equal(leafRun.status, 1);
+  assert.match(leafRun.stderr, /capability class leaf/);
+  assert.ok(resilienceGaps(leafOne.table, REGISTRY).some((g) => /removing anthropic leaves 1 vendor families/.test(g)));
+  const helperOne = broken((t) => { for (const k of Object.keys(t.chains.helper.fallback)) t.chains.helper.fallback[k] = 'explicit-only'; });
+  const helperGaps = resilienceGaps(helperOne.table, REGISTRY);
+  assert.ok(helperGaps.some((g) => /CR slot cr-judge-standard \(helper\/standard\)/.test(g)), helperGaps.join('\n'));
+  assert.ok(helperGaps.some((g) => /CR slot cr-critic-deep \(helper\/deep\)/.test(g)), helperGaps.join('\n'));
+  assert.equal(rcli(['table', '--check-resilience', '--table', helperOne.path]).status, 1);
+});
+
+test('an Anthropic cooldown also downs the synthetic parent and api entries and probes the Gemini bank', () => {
+  const now = at('2026-12-08T12:00:00Z');
+  const probes = [];
+  const exec = (...a) => { probes.push(a); return ALL_OPEN; };
+  const cool = collect({ kind: 'chief', class: 'himmel-code' }, { deps: deps({ providerHealth: COOLING, now, bankExec: exec, apiUp: true }) });
+  for (const id of ['parent', 'api']) {
+    assert.equal(cool.lanes[id].up, false, id);
+    assert.equal(cool.lanes[id].cooldown, true, id);
+  }
+  const cooledProbes = probes.length;
+  assert.ok(cooledProbes > 1, 'a cooling Anthropic provider requests the Gemini bank probe too');
+  probes.length = 0;
+  const healthy = collect({ kind: 'chief', class: 'himmel-code' }, { deps: deps({ providerHealth: {}, now, bankExec: exec, apiUp: true }) });
+  assert.equal(probes.length, 1, 'a healthy native service keeps the single bank probe');
+  assert.equal(healthy.lanes.parent.up, true);
+  assert.equal(healthy.lanes.api.up, true);
+  const expired = collect({ kind: 'chief', class: 'himmel-code' }, { deps: deps({ providerHealth: COOLING, now: at('2026-12-08T12:30:01Z'), bankExec: () => ALL_OPEN, apiUp: true }) });
+  assert.equal(expired.lanes.parent.up, true);
+});
+
+test('cursor-t3 never ranks standard-class work: its grok-4.7-build-fast is leaf only', () => {
+  const table = loadTable();
+  const s = familySnap();
+  s.session_trust = 'yes';
+  for (const kind of ['build', 'research']) {
+    const r = decide(table, s, { kind, named_lane: 'cursor-t3' });
+    assert.ok(r.refusal || r.lane !== 'cursor-t3', `${kind} routed to ${r.lane}`);
+  }
+  const m = REGISTRY.lanes.find((l) => l.id === 'cursor-t3').models[0];
+  assert.deepEqual(Object.keys(m.class_efforts), ['leaf']);
+});
+
+test('a Google cooldown marks down every antigravity lane, including design, creative and chief', () => {
+  const GOOGLE = { 'google-antigravity': { cooldown_until: '2026-12-08T12:30:00Z', reason: 'rate-limit' } };
+  const s = collect({ kind: 'chief', class: 'himmel-code' }, { deps: deps({ providerHealth: GOOGLE, now: at('2026-12-08T12:00:00Z'), bankExec: () => ALL_OPEN }) });
+  for (const id of ['antigravity-t3', 'antigravity-t3-design', 'antigravity-t3-creative', 'antigravity-t3-chief']) {
+    assert.equal(s.lanes[id].up, false, id);
+    assert.equal(s.lanes[id].cooldown, true, id);
+  }
+});
+
+test('a live named harness-smoke request reaches copilot-cli through collect (the lane declares its egress provider)', () => {
+  const copilot = REGISTRY.lanes.find((l) => l.id === 'copilot-cli');
+  assert.equal(copilot.provider, 'copilot-cli');
+  const ctx = { ...CLAUDE_ONLY, env: { COPILOT_CLI_LANE_OK: '1' }, installed: { 'copilot-cli': true }, pathHas: (c) => c === 'copilot' };
+  const s = collect({ kind: 'harness-smoke', class: 'himmel-code', named_lane: 'copilot-cli' }, { deps: deps({ ctx, providerHealth: {}, bankExec: () => ALL_OPEN }) });
+  assert.equal(s.lanes['copilot-cli'].egress, 'allow');
+});
+
+test('copilot-cli is refused for impl, chief and think routes and admitted only for harness-smoke', () => {
+  const table = loadTable();
+  const s = familySnap();
+  s.lanes['copilot-cli'] = lane({ up: true });
+  for (const kind of ['build', 'chief', 'design', 'research', 'extract']) {
+    const r = decide(table, s, { kind, named_lane: 'copilot-cli' });
+    assert.ok(['no-lane', 'no-model-for-class'].includes(r.refusal), `${kind}: ${JSON.stringify(r)}`);
+    assert.notEqual(decide(table, s, { kind }).lane, 'copilot-cli', kind);
+  }
+  const smoke = decide(table, s, { kind: 'harness-smoke', named_lane: 'copilot-cli' });
+  assert.equal(smoke.refusal, undefined, JSON.stringify(smoke));
+  assert.deepEqual([smoke.lane, smoke.model], ['copilot-cli', 'auto']);
+  assert.notEqual(decide(table, s, { kind: 'harness-smoke' }).lane, 'copilot-cli', 'never picked unnamed');
 });

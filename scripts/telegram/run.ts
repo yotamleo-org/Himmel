@@ -309,7 +309,7 @@ export function buildPrompt(session: string, p: BusPaths, vault?: string | null,
   return [
     `You are Telegram bridge session "${session}", running in ${p.sessionCwd ?? p.cwd}.`,
     ...(ctx ? [
-      `This chat runs the ${ctx.profile} profile. Its recent turns, oldest first (your memory, already read for you):`,
+      `${ctx.profile === "unprofiled" ? "This chat keeps its" : `This chat runs the ${ctx.profile} profile. Its`} recent turns, oldest first (your memory, already read for you):`,
       ctx.turns || "(none yet)",
       `Your note from earlier runs (${p.context}):`,
       ctx.note || "(empty)",

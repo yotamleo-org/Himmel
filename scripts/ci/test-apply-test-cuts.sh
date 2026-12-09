@@ -538,5 +538,76 @@ expect_refusal "a tag with no count list is refused" "$fx" 'scripts/foo/test-row
 newfx ct7c; fx="$FX"
 expect_refusal "one refused cut stops the valid cuts beside it" "$fx" 'scripts/foo/test-lone.sh\tWHOLE-FILE\nscripts/foo/test-rows.sh\tadds one and one\nscripts/trusted/test-guard.sh\tWHOLE-FILE\n' 'a trust-path suite is never deleted'
 
+echo "== CT9 --regret-manifest writes the cuts file standing-table.py regret reads"
+ST="$SRC_ROOT/scripts/measurements/standing-table.py"
+newfx ct9; fx="$FX"
+printf '#!/usr/bin/env bash\n# covers scripts/foo/helper.sh\necho "1 passed"\n' > "$fx/scripts/foo/test-names.sh"
+git_fx "$fx" add -A
+git_fx "$fx" commit -q -m names
+M="$TMP/regret.tsv"
+list="$(cuts 'scripts/foo/test-names.sh\tWHOLE-FILE\nscripts/foo/test-rows.sh\tadds one and one\nscripts/foo/test-rows.sh\tadds two and two\n')"
+tool "$fx" "$list" --regret-manifest "$M" --batch B9
+want="$(printf 'B9\tscripts/foo/test-names.sh\tPENDING\tPENDING\tscripts/foo/helper.sh\nB9\tscripts/foo/test-rows.sh\tPENDING\tPENDING\tscripts/foo/lib.sh\n')"
+if [ "$RC" -eq 0 ] && [ "$(cat "$M")" = "$want" ] && clean "$fx"; then pass "a dry run writes one row per cut suite, PENDING commit and date, product files from the suite text"; else fail "manifest rc=$RC: $OUT; $(cat "$M" 2>&1)"; fi
+printf '[]\n' > "$TMP/nofixes.jsonl"
+out="$(python3 -I "$ST" regret --cuts "$M" --fixes "$TMP/nofixes.jsonl" --repo-dir "$fx" 2>&1)"; rc=$?
+if [ "$rc" -eq 2 ] && grep -qF 'PENDING' <<<"$out"; then pass "regret refuses a manifest whose commit and date are still PENDING"; else fail "PENDING regret rc=$rc: $out"; fi
+tool "$fx" "$list" --apply --regret-manifest "$M" --batch B9 --cut-commit abc1234 --cut-date 2026-12-09
+want="$(printf 'B9\tscripts/foo/test-names.sh\tabc1234\t2026-12-09\tscripts/foo/helper.sh\nB9\tscripts/foo/test-rows.sh\tabc1234\t2026-12-09\tscripts/foo/lib.sh\n')"
+if [ "$RC" -eq 0 ] && [ "$(cat "$M")" = "$want" ] && [ ! -e "$fx/scripts/foo/test-names.sh" ]; then pass "an applied whole-file cut still names the files its deleted suite named"; else fail "applied manifest rc=$RC: $OUT; $(cat "$M" 2>&1)"; fi
+printf '{"pr":300,"title":"fix(foo): helper.sh crashes","merged_at":"2026-12-12T08:00:00Z","files":["scripts/foo/helper.sh"]}\n{"pr":301,"title":"fix(bar): unrelated","merged_at":"2026-12-12T09:00:00Z","files":["scripts/bar/other.sh"]}\n' > "$TMP/fixes9.jsonl"
+out="$(python3 -I "$ST" regret --cuts "$M" --fixes "$TMP/fixes9.jsonl" --repo-dir "$fx" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && grep -qE '^B9	scripts/foo/test-names.sh	300	' <<<"$out" && ! grep -qF '	301	' <<<"$out" && grep -qF '# batch B9: 2 cuts, 1 with a later fix PR' <<<"$out"; then pass "regret accepts the filled manifest and lists the later fix of the named file"; else fail "filled regret rc=$rc: $out"; fi
+
+newfx ct9b; fx="$FX"
+list="$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')"
+for case in "no batch|--regret-manifest $TMP/m1.tsv|--batch" \
+            "a bad batch|--regret-manifest $TMP/m1.tsv --batch a/b|--batch" \
+            "a bad commit|--regret-manifest $TMP/m1.tsv --batch B1 --cut-commit xyz|--cut-commit" \
+            "a bad date|--regret-manifest $TMP/m1.tsv --batch B1 --cut-date 12-09-2026|--cut-date" \
+            "a batch without a manifest|--batch B1|need --regret-manifest"; do
+  IFS='|' read -r name args needle <<<"$case"
+  read -r -a argv <<<"$args"
+  tool "$fx" "$list" "${argv[@]}"
+  if [ "$RC" -eq 2 ] && grep -qF -- "$needle" <<<"$OUT" && [ ! -e "$TMP/m1.tsv" ] && clean "$fx"; then pass "$name is a usage error and writes nothing"; else fail "$name rc=$RC: $OUT"; fi
+done
+tool "$fx" "$list" --regret-manifest "$fx/scripts/foo/test-rows.sh" --batch B1
+if [ "$RC" -eq 1 ] && grep -qF -- '--regret-manifest' <<<"$OUT" && grep -qF 'never written over it' <<<"$OUT" && clean "$fx"; then pass "a manifest is never written over a checkout file"; else fail "manifest alias rc=$RC: $OUT"; fi
+rm -f "$TMP/m2.tsv"
+tool "$fx" "$(cuts 'scripts/trusted/test-guard.sh\tWHOLE-FILE\n')" --regret-manifest "$TMP/m2.tsv" --batch B1
+if [ "$RC" -eq 1 ] && [ ! -e "$TMP/m2.tsv" ]; then pass "a refused cut list writes no manifest"; else fail "refused manifest rc=$RC: $OUT"; fi
+
+tool "$fx" "$list" --plan-json "$TMP/same.json" --regret-manifest "$TMP/same.json" --batch B1
+if [ "$RC" -eq 2 ] && grep -qF 'the same file' <<<"$OUT" && [ ! -e "$TMP/same.json" ]; then pass "--plan-json and --regret-manifest naming one file is a usage error"; else fail "same file rc=$RC: $OUT"; fi
+rm -f "$TMP/m3.tsv"
+chmod 444 "$fx/scripts/foo/test-rows.sh"
+tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --apply --regret-manifest "$TMP/m3.tsv" --batch B1
+chmod 644 "$fx/scripts/foo/test-rows.sh"
+if [ "$RC" -eq 1 ] && grep -qF 'not writable' <<<"$OUT" && [ ! -e "$TMP/m3.tsv" ]; then pass "an apply that fails leaves no manifest for cuts that never happened"; else fail "failed apply rc=$RC: $OUT"; fi
+
+tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --apply --regret-manifest "$TMP/no-such-dir/m4.tsv" --batch B1
+if [ "$RC" -eq 2 ] && grep -qF 'nothing was applied' <<<"$OUT" && clean "$fx"; then pass "an unwritable manifest destination stops the run before any cut is applied"; else fail "unwritable manifest rc=$RC: $OUT"; fi
+
+mkdir -p "$TMP/mdir"
+tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --apply --regret-manifest "$TMP/mdir" --batch B1
+if [ "$RC" -eq 2 ] && grep -qF 'nothing was applied' <<<"$OUT" && clean "$fx"; then pass "a manifest destination that is a directory stops the run before any cut is applied"; else fail "directory manifest rc=$RC: $OUT"; fi
+tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --apply --regret-manifest "$TMP/m5.tsv" --batch B1
+if [ "$RC" -eq 0 ] && [ -s "$TMP/m5.tsv" ] && ! compgen -G "$TMP/m5.tsv.*" >/dev/null; then pass "a published manifest leaves no staging file"; else fail "staging file rc=$RC: $OUT"; fi
+
+newfx ct9c; fx="$FX"
+printf 'keep me\n' > "$fx/scripts/foo/out.tsv.tmp"
+git_fx "$fx" add -A
+git_fx "$fx" commit -q -m tmpfile
+tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --regret-manifest "$fx/scripts/foo/out.tsv" --batch B1
+if [ "$RC" -eq 0 ] && [ "$(cat "$fx/scripts/foo/out.tsv.tmp")" = 'keep me' ] && [ -s "$fx/scripts/foo/out.tsv" ]; then pass "a tracked file beside the manifest is never used as its staging file"; else fail "tmp clobber rc=$RC: $OUT"; fi
+rm -f "$fx/scripts/foo/out.tsv"
+( umask 077; tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --regret-manifest "$TMP/um.tsv" --batch B1; [ "$RC" -eq 0 ] ) || fail "umask manifest run failed"
+if [ -n "$(find "$TMP/um.tsv" -perm 600)" ]; then pass "a manifest written under umask 077 is mode 600, not widened"; else fail "manifest mode is not 600 under umask 077"; fi
+printf 'old\n' > "$TMP/ro.tsv"
+chmod 444 "$TMP/ro.tsv"
+tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds two and two\n')" --apply --regret-manifest "$TMP/ro.tsv" --batch B1
+chmod 644 "$TMP/ro.tsv"
+if [ "$RC" -eq 2 ] && grep -qF 'nothing was applied' <<<"$OUT" && clean "$fx"; then pass "an existing read-only manifest stops the run before any cut is applied"; else fail "read-only manifest rc=$RC: $OUT"; fi
+
 echo "== $failures failure(s)"
 [ "$failures" -eq 0 ]

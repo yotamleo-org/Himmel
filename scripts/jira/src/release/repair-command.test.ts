@@ -1209,7 +1209,8 @@ describe('T8 C: one serialized repair-state writer and the retry clock', () => {
     expect(Math.abs((a['attempted'] as number) - now())).toBeLessThan(5);
     expect(rec()).toMatchObject({ state: 'idle', attempts: 1, attempted: a['attempted'] });
     expect(await state('--attempt')).toMatchObject({ attempts: 2 });
-    for (let i = 0; i < 80; i++) await state('--attempt');
+    put({ attempts: 62 });
+    for (let i = 0; i < 4; i++) await state('--attempt');
     expect(rec()['attempts']).toBe(64);
     put({ state: 'running', launched: now(), pid: process.pid, pid_identity: processIdentity(process.pid), attempts: 3, attempted: now() - 5 });
     const busy = await cli('repair-state', 'R1', '--repo', 'o/r', '--json', '--attempt');

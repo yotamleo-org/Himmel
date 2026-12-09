@@ -7,6 +7,16 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+vi.mock('node:child_process', async (orig) => {
+  const m = await orig<typeof import('node:child_process')>();
+  return {
+    ...m,
+    execFileSync: ((...a: Parameters<typeof m.execFileSync>) => {
+      if ((a[1] as string[] | undefined)?.[1] === 'ledger-verify') return '' as never;
+      return m.execFileSync(...a);
+    }) as typeof m.execFileSync,
+  };
+});
 const fenceTree = vi.hoisted(() => ({ at: null as { procRoot: string; hostNsPath: string } | null }));
 vi.mock('../release/engine.js', async (orig) => {
   const m = await orig<typeof import('../release/engine.js')>();
@@ -1537,7 +1547,7 @@ describe('the door at the request entry point', () => {
     expect(requests().map((r) => r.evidence)).toEqual([{ pr: 12 }, { follow_up_of: 'K-1', remainder: true }]);
   });
 
-  it('--chief-reason is the console session\'s only, and never under a worker (I12)', async () => {
+  it('--chief-reason is the chief session\'s only, and never under a worker (I12)', async () => {
     await declared();
     const m = doorMirror({ key: 'K-2' });
     expect(await refusal(ask(m, ...intake('K-2'), '--chief-reason', 'the release needs it'))).toMatch(/--chief-reason refused: .*HIMMEL_CONSOLE=1/);

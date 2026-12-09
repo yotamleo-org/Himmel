@@ -652,7 +652,7 @@ def seam_lib(variant):
                       % (hole, pat))
     else:
         body = cls + '_csg_brake() {\n  case "$1" in\n    %s) brake_gate_check "$(_csg_brake_class "$1")"; return $? ;;\n  esac\n  return 0\n}\n' % pat
-    return "#!/usr/bin/env bash\n" + body
+    return "#!/usr/bin/env bash\nchokepoint_seam_guard() { return 0; }\n" + body
 
 
 def forge_lib(variant):
@@ -695,6 +695,10 @@ class Env(object):
         shutil.copy(os.path.join(FB, "sudostub"), os.path.join(self.bin, "sudo"))
         self.set_stub_mode("ok")
         self.write_threads([])
+        os.makedirs(os.path.join(self.home, ".t3/userdata"), exist_ok=True)
+        with open(os.path.join(self.home, ".t3/userdata/settings.json"), "w") as f:
+            json.dump({"providerInstances": {"claudeAgent_chief": {"driver": "claudeAgent", "enabled": True,
+                       "config": {"launchArgs": "--settings /x/chief.json"}}}}, f)
         self.base_env = {
             "HOME": self.home, "BRIDGE_ROOT": self.bridge, "T3_USERDATA": self.ud, "CP_STATE_DIR": self.cp,
             "PATH": "%s:/usr/local/bin:/usr/bin:/bin" % self.bin, "TMPDIR": self.tmp, "LC_ALL": "C",
@@ -725,6 +729,10 @@ class Env(object):
                 shutil.copy(os.path.join(REPO, "scripts/lib", n), os.path.join(path, "scripts/lib", n))
         for n in ("t3-send.sh", "thread-list.sh"):
             shutil.copy(os.path.join(REPO, "scripts/t3", n), os.path.join(path, "scripts/t3", n))
+        t3lib = os.path.join(REPO, "scripts/hooks/t3-maintainer-lib.sh")
+        if os.path.exists(t3lib):
+            os.makedirs(os.path.join(path, "scripts/hooks"), exist_ok=True)
+            shutil.copy(t3lib, os.path.join(path, "scripts/hooks/t3-maintainer-lib.sh"))
         for mf in MERGE_FILES:
             p = os.path.join(path, mf)
             os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -978,6 +986,16 @@ class Barrier(object):
         except OSError:
             pass
         return R(self.p.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"))
+
+
+def wake_files(env):
+    return set(glob.glob(os.path.join(env.cp, "brake", "*.wake-result.json")))
+
+
+def new_wake_result(env, before=frozenset()):
+    new = sorted(wake_files(env) - set(before))
+    assert len(new) == 1, "expected one new wake-result, got %r" % (new,)
+    return json.load(open(new[0]))
 
 
 def eb_traced(env, args, stdin=None, extra_env=None, wait_s=60):
@@ -1705,13 +1723,13 @@ def row_eb10():
         r = e.soft(wrap=["--fs", log])
         sent = sorted(s["thread"] for s in e.send_log())
         eq(sent, ["TSH", "TX1", "TY1", "TY2"], "wake recipients")
-        res = json.load(open(glob.glob(os.path.join(e.cp, "brake/*.wake-result.json"))[0]))
+        res = new_wake_result(e)
         eq(sorted(x["threadId"] for x in res["recipients"]), sent, "one disposition per recipient")
         ok(ordered(fs_records(log), [("os.open", ".tmp-", lambda x: x["flags"] & os.O_EXCL),
                                      ("os.link", ".wake-result.json", None)]), "result created once")
         e2 = Env("eb10b")
         e2.soft()
-        res = json.load(open(glob.glob(os.path.join(e2.cp, "brake/*.wake-result.json"))[0]))
+        res = new_wake_result(e2)
         eq(res.get("disposition"), "no-target", "missing chief-target.json is no-target")
         e2.cleanup()
     finally:
@@ -1733,20 +1751,28 @@ def row_eb11():
         e.chief_target({"a": {"nwo": "acme/a", "mode": "t3", "state": "active", "epoch": 1, "threadId": "T-NEON"},
                         "b": {"nwo": "acme/b", "mode": "t3", "state": "active", "epoch": 1, "threadId": "TMISSING"}})
         e.write_threads(["T-NEON"])
+        before = wake_files(e)
         r = e.soft()
-        res = json.load(open(glob.glob(os.path.join(e.cp, "brake/*.wake-result.json"))[0]))
+        res = new_wake_result(e, before)
         disp = sorted(x["disposition"].split(":")[0] for x in res["recipients"])
         eq(disp, ["failed", "sent"], "mixed wake outcomes")
         e.lift()
         e.chief_target({"a": {"nwo": "acme/a", "mode": "t3", "state": "active", "epoch": 1, "threadId": "T-NEON"}})
         e.set_stub_mode("hang")
         fslog, alog = os.path.join(e.logs, "fs.log"), os.path.join(e.logs, "audit.log")
+        before = wake_files(e)
         t0 = time.time()
         r, tlog, tp = eb_traced(e, ["soft-halt", "--source", "cli", "--actor", "cli:test", "--json"],
                                 stdin=json.dumps({"message": "m"}), extra_env={"EMERGENCY_BRAKE_WAKE_TIMEOUT_S": "2"})
         dt = time.time() - t0
         ok(2.0 <= dt <= 8.0, "executor waited about the timeout (%.1fs)" % dt)
-        res = json.load(open(glob.glob(os.path.join(e.cp, "brake/*soft-halt.wake-result.json"))[-1]))
+        res = new_wake_result(e, before)
+        real_glob = glob.glob
+        try:
+            glob.glob = lambda *a, **k: list(reversed(real_glob(*a, **k)))
+            eq(new_wake_result(e, before), res, "wake-result lookup is independent of glob order")
+        finally:
+            glob.glob = real_glob
         d0 = res["recipients"][0]
         eq(d0["disposition"], "timeout-unknown", "timeout-unknown")
         ok(d0.get("left_running"), "left_running names the stub identity")

@@ -271,6 +271,7 @@ pushed_content=$(git -C "$BARE" show "refs/heads/chore/graph-publish-t6-repo:gra
 assert_contains  "bare origin received the new content" '"id":1' "$pushed_content"
 commit_body=$(git -C "$BARE" log -1 --format='%B' refs/heads/chore/graph-publish-t6-repo)
 assert_contains  "commit carries Security reviewed trailer" "Security reviewed: ad-hoc" "$commit_body"
+assert_contains  "GP1 commit carries the Generated-by trailer" "Generated-by: scripts/graphify/graph-publish.sh" "$commit_body"
 assert_contains  "commit subject is conventional" "chore(graphify): [${KP}-2095] publish refreshed t6-repo graph" "$commit_body"
 assert_contains  "commit subject carries a ticket ID" "${KP}-2095" "$commit_body"
 assert_contains  "gh pr create log carries the ticket ID (in the --title arg)" "${KP}-2095" "$log"

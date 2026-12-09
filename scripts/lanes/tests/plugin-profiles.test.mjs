@@ -859,8 +859,9 @@ test('CLI: --validate exits 0 on the shipped registry', () => {
   assert.equal(run.status, 0, run.stderr);
 });
 
-test('lane-review carries disallowedTools; every other shipped profile does not', () => {
+test('lane-review and auditor carry disallowedTools; every other shipped profile does not', () => {
   assert.deepEqual(REG.profiles['lane-review'].disallowedTools, ['Write', 'Edit', 'NotebookEdit']);
+  assert.deepEqual(REG.profiles.auditor.disallowedTools, ['Write', 'Edit', 'NotebookEdit']);
   for (const name of ['user', 'lane-impl', 'lane-content', 'bare']) {
     assert.equal(REG.profiles[name]?.disallowedTools, undefined, `${name} must not carry disallowedTools`);
   }
@@ -1608,12 +1609,12 @@ test('chief profile opts in to himmel-bus so chief.sh registers the console on l
   assert.deepEqual(validateRegistry(REG), []);
 });
 
-test('collectMcpServerDefs: the mcpCatalog tier loses to home/repo/manifest and still refuses an unknown name', () => {
+test('collectMcpServerDefs: the mcpCatalog tier beats home/repo and still refuses an unknown name', () => {
   const dir = makeTmpDir('pp-cat-');
   const home = join(dir, 'home.json');
   writeFileSync(home, JSON.stringify({ mcpServers: { x: { command: 'home-x' } } }));
   const opts = { homeConfigPath: home, repoMcpPath: join(dir, '.mcp.json'), marketplaceDir: join(dir, 'm'), mcpCatalog: { x: { command: 'cat-x' }, y: { command: 'cat-y' } } };
-  assert.deepEqual(collectMcpServerDefs(['x', 'y'], opts).mcpServers, { x: { command: 'home-x' }, y: { command: 'cat-y' } });
+  assert.deepEqual(collectMcpServerDefs(['x', 'y'], opts).mcpServers, { x: { command: 'cat-x' }, y: { command: 'cat-y' } });
   assert.throws(() => collectMcpServerDefs(['z'], opts), /not defined/);
 });
 
@@ -1875,13 +1876,14 @@ test('worker family drops i-have-adhd, keeps the floor, and keeps lean-skills on
   for (const id of REG.floor) assert.equal(chief[id], true, `chief keeps the floor: ${id}`);
 });
 
-test('graphify@himmel is enabled only in the user profile', () => {
+test('graphify@himmel is enabled only in the user and auditor profiles', () => {
   const id = 'graphify@himmel';
   assert.ok(REG.catalog.includes(id));
   for (const [name, def] of Object.entries(REG.profiles)) {
     if (def === null) continue;
     const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
-    assert.equal(p[id], name === 'user', `${name}: ${id} enabled must be ${name === 'user'}`);
+    const want = name === 'user' || name === 'auditor';
+    assert.equal(p[id], want, `${name}: ${id} enabled must be ${want}`);
   }
 });
 

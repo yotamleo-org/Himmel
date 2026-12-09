@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dispatchAfkCallbacks, noticeChatFromConfig, screenSudoCode, makeAfkSudoCallback, makeAfkSudoGate, makeAfkSudoPrompts, parseAfkSudo, type AfkSudoCallbackDeps, type AfkSudoDeps } from "./afk-sudo-route";
+import { dispatchAfkCallbacks, noticeChatFromConfig, assertSudoChatNotReplyChat, screenSudoCode, makeAfkSudoCallback, makeAfkSudoGate, makeAfkSudoPrompts, parseAfkSudo, type AfkSudoCallbackDeps, type AfkSudoDeps } from "./afk-sudo-route";
 import { GROUP_ANONYMOUS_BOT_ID, isOperatorIdentity } from "./gate";
 import { afkTapUnlessLocked, handleInbound, ingestBatch, ingestUpdates, inboundToDelivered, type AutoGate } from "./poller";
 import { sessionDir } from "./bus";
@@ -1288,6 +1288,27 @@ test("screenSudoCode: only an exact label word or a hash before six digits makes
   }
 });
 
+test("screenSudoCode: a lowercase nonce-shaped word never lets the code or the nonce through (glued, trailing, fullwidth, zero-width, alone)", () => {
+  const redacted = (t: string, out: string) => expect(screenSudoCode(t)).toEqual({ hold: false, text: out, masked: ["••••56"] });
+  redacted("ok abcd123456 ok", "ok [number held] ok");
+  redacted("x wxyz123-456 y", "x [number held] y");
+  redacted("ok ｗｘｙｚ123456 ok", "ok [number held] ok");
+  redacted("ok wxyz​123456 ok", "ok [number held] ok");
+  redacted("wxyz 123456x", "[number held]x");
+  expect(screenSudoCode("wxyz 123456-")).toEqual({ hold: true });
+  expect(screenSudoCode("wxyz 123456_")).toEqual({ hold: true });
+  expect(screenSudoCode("abcd123456")).toEqual({ hold: true });
+  expect(screenSudoCode("wxyz 123456")).toEqual({ hold: true });
+});
+
+test("screenSudoCode: a hyphen-joined pair or a leading-hyphen code is redacted, a command word is kept", () => {
+  expect(screenSudoCode("here K7QF-123456 ok")).toEqual({ hold: false, text: "here [number held] ok", masked: ["••••56"] });
+  expect(screenSudoCode("use -123456 now")).toEqual({ hold: false, text: "use -[number held] now", masked: ["••••56"] });
+  expect(screenSudoCode("then kill 414524 now")).toEqual({ hold: false, text: "then kill [number held] now", masked: ["••••24"] });
+  expect(screenSudoCode("then k7qf 414524 now")).toEqual({ hold: false, text: "then [number held] now", masked: ["••••24"] });
+  expect(screenSudoCode("then K7QF 414524 now")).toEqual({ hold: false, text: "then [number held] now", masked: ["••••24"] });
+});
+
 test("screenSudoCode: a command shape or a text of only codes is held, one code among words is redacted", () => {
   for (const t of ["approve abcdefgh K7QF 123456", "/afk-lockdown", "/op x", "123456", "123456, 654321", "K7QF 123456", "１２３４５６", "#414524"]) expect(screenSudoCode(t), t).toEqual({ hold: true });
   expect(screenSudoCode("123456 ✅")).toEqual({ hold: false, text: "[number held] ✅", masked: ["••••56"] });
@@ -1297,7 +1318,15 @@ test("screenSudoCode: a command shape or a text of only codes is held, one code 
   expect(screenSudoCode("x\uFE0FPR 414524 is open")).toEqual({ hold: false, text: "x\uFE0FPR [number held] is open", masked: ["••••24"] });
   expect(screenSudoCode("xpr 414524 ok")).toEqual({ hold: false, text: "xpr [number held] ok", masked: ["••••24"] });
   expect(screenSudoCode("x\u200dPR 414524 ok")).toEqual({ hold: false, text: "x\u200dPR [number held] ok", masked: ["••••24"] });
-  expect(screenSudoCode("see PR １２３４５６ and kill 414524 now")).toEqual({ hold: false, text: "see PR １２３４５６ and [number held] now", masked: ["••••24"] });
+  expect(screenSudoCode("see PR １２３４５６ and kill 414524 now")).toEqual({ hold: false, text: "see PR １２３４５６ and kill [number held] now", masked: ["••••24"] });
   const s = screenSudoCode("done 123456 ok");
-  expect(s).toEqual({ hold: false, text: "[number held] ok", masked: ["••••56"] });
+  expect(s).toEqual({ hold: false, text: "done [number held] ok", masked: ["••••56"] });
+});
+
+test("a sudo chat that is also a reply chat is refused naming the chat; disjoint chats load", () => {
+  expect(() => assertSudoChatNotReplyChat(-5333001590, { groups: { "-5333001590": { mode: "reply" } } })).toThrow(/sudo chat -5333001590.*reply chat/);
+  expect(() => assertSudoChatNotReplyChat(-5333001590, { groups: { "-777": { mode: "reply" }, "-5333001590": { mode: "off" } } })).not.toThrow();
+  expect(() => assertSudoChatNotReplyChat(-5333001590, { groups: { "-777": { mode: "reply" } } })).not.toThrow();
+  expect(() => assertSudoChatNotReplyChat(null, { groups: { "-777": { mode: "reply" } } })).not.toThrow();
+  expect(() => assertSudoChatNotReplyChat(-5, null)).not.toThrow();
 });

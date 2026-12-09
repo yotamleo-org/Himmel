@@ -26,10 +26,10 @@ export function fleetToken(hash: string): string | null {
   return p.get("t") && !p.get("run") ? p.get("t") : null;
 }
 
-export const consoleName = (r: Row) => r.console === undefined ? r.parent : r.console;
+export const chiefName = (r: Row) => r.console === undefined ? r.parent : r.console;
 export const isLive = (r: Row) => r.live !== false && r.state !== "wrapped" && r.lock !== "released";
 export function chiefOf(r: Row, rows: Row[]): string | null {
-  const recorded = consoleName(r);
+  const recorded = chiefName(r);
   if (r.role === "cloud") return recorded;
   const seen = new Set<string>();
   const queue = [recorded];

@@ -17,6 +17,8 @@ PANEL="$HERE/critic-panel.sh"
 tmp="$(mktemp -d -t critic-panel-registry-test.XXXXXX)"
 # shellcheck disable=SC2064
 trap "rm -rf $tmp" EXIT
+mkdir -p "$tmp/home"
+export HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 fails=0
 LEDGER_NOOP="$tmp/ledger-noop.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$LEDGER_NOOP"

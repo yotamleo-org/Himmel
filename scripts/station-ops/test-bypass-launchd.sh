@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/station-ops/bypass-launchd.sh, the go-code launch route for allowlisted HIMMEL_*_OK flags.
 # Usage: bash scripts/station-ops/test-bypass-launchd.sh
+# shellcheck disable=SC2119,SC2120 # t3_start and t3l_body take optional arguments
 set -uo pipefail
 unset HIMMEL_WORKER_SESSION_TABS
 
@@ -290,8 +291,8 @@ refuse_row() {
     assert_eq "$label: the request is refused" "$n.req.refused" "$(cd "$Q" && ls "$n".req.* 2>/dev/null)"
     assert_contains "$label: the log names the field" "REFUSED $want $Q/$n.req" "$(cat "$Q/daemon.log" 2>/dev/null)"
     assert_contains "$label: the Telegram line names the field" "refused $n.req: $want" "$(cat "$D/sent" 2>/dev/null)"
-    assert_contains "RED 10558 $label: the refusal is bypass-result" "bypass-result|bypass-launchd refused $n.req: $want" "$(cat "$D/kinds" 2>/dev/null)"
-    assert_eq "RED 10558 $label: every send so far is bypass-result" 0 "$(kind_seq | tr ' ' '\n' | grep -vxc bypass-result || true)"
+    assert_contains "RED 10558 $label: the refusal is bypass-refusal" "bypass-refusal|bypass-launchd refused $n.req: $want" "$(cat "$D/kinds" 2>/dev/null)"
+    assert_eq "RED 11047 $label: no refusal is sent as bypass-result" 0 "$(kind_seq | tr ' ' '\n' | grep -xc bypass-result || true)"
 }
 refuse_row m1 "a lowercase series" "malformed: brief-name" "brief=$B/ACME-3-n3-slug.md" model=claude-sonnet-5-5 "chief=$CH"
 refuse_row m2 "a lowercase two-letter label" "malformed: brief-name" "brief=$B/ACME-1-tp1-x.md" model=claude-sonnet-5-5 "chief=$CH"
@@ -357,8 +358,8 @@ wait_for "$Q/daemon.log" "REFUSED after go"
 assert_eq "the changed brief launches nothing" "no-launch r.req.refused" \
     "$([ -e "$D/launch.env" ] && echo launched || echo no-launch) $(cd "$Q" && ls r.req.*)"
 wait_for "$D/kinds" "refused after your go"
-assert_contains "RED 10558: a refusal after the go is bypass-result" "bypass-result|bypass launch ACME-1-N1-sweep-pr1: refused after your go" "$(cat "$D/kinds" 2>/dev/null)"
-assert_eq "RED 10558: a refusal after the go sends exactly the ask then bypass-result" "bypass-ask bypass-result" "$(kind_seq)"
+assert_contains "RED 10558: a refusal after the go is bypass-refusal" "bypass-refusal|bypass launch ACME-1-N1-sweep-pr1: refused after your go" "$(cat "$D/kinds" 2>/dev/null)"
+assert_eq "RED 10558: a refusal after the go sends exactly the ask then bypass-refusal" "bypass-ask bypass-refusal" "$(kind_seq)"
 stop
 
 echo "== a launcher that fails is reported as failed =="
@@ -621,7 +622,7 @@ wait_for "$Q/daemon.log" "STALE after go"
 wait_for "$D/sent" "bypass request r.req waits"
 assert_eq "RED 10717 DoD3: the stub launcher never runs" "no" "$([ -e "$D/launch.args" ] && echo yes || echo no)"
 assert_contains "RED 10717 DoD3: the log says the go was not used" "STALE after go $(basename "$BRIEF" .md): go not used, re-queued" "$(cat "$Q/daemon.log")"
-assert_eq "RED 10717 DoD3: one bypass-result card says the go was not used" "1" "$(n_lines "bypass-result|bypass launch $(basename "$BRIEF" .md): your go was not used" "$D/kinds")"
+assert_eq "RED 10717 DoD3: one bypass-refusal card says the go was not used" "1" "$(n_lines "bypass-refusal|bypass launch $(basename "$BRIEF" .md): your go was not used" "$D/kinds")"
 assert_eq "RED 10717 DoD3: the request is queued again" "r.req" "$(cd "$Q" && ls r.req* 2>/dev/null)"
 assert_eq "RED 10717 DoD3: the daemon then holds" "yes" "$(has_hold)"
 assert_absent "RED 10717 DoD3: no GRANT line" "GRANT" "$(cat "$Q/daemon.log")"
@@ -1207,6 +1208,7 @@ stop
 
 echo "== 10912: a held request swapped for a FIFO or a symlink is refused, never read =="
 wait_path() { local _; for _ in $(seq 100); do [ -e "$1" ] && return 0; sleep 0.1; done; return 1; }
+wait_slow() { local _; for _ in $(seq 300); do [ -e "$1" ] && return 0; sleep 0.1; done; return 1; }
 swap_pending() {
     local kind=$1 gap=$2 stage="$Q/.swap-stage"
     rm -f "$stage"
@@ -2158,6 +2160,355 @@ for sid in c-none c-pending c-hard c-both; do
             ;;
     esac
 done
+stop
+
+echo "== ACME-7 S3: kind=t3-maintainer-launch and kind=t3-maintainer-send =="
+t3_sha12() { sha256sum | cut -c1-12; }
+cat > "$tmp/t3stub" <<'STUB'
+#!/usr/bin/env bash
+d="$BYPASSD_TEST_DIR"
+printf '%s\n' "$*" >> "$d/t3.calls"
+env | sort > "$d/t3.env"
+case "$2" in
+    list)
+        [ ! -e "$d/list.hang" ] || { trap '' TERM; echo $$ > "$d/list.pid"; sleep 1000; }
+        if [ -e "$d/off" ] || { [ -e "$d/started" ] && [ -e "$d/list.rc2" ]; }; then echo "No running T3 Code server uses $4. Start T3 Code, then retry." >&2; exit 1; fi
+        cat "$d/list.json" 2>/dev/null || echo '[]' ;;
+    start | send)
+        if [ "$2" = start ]; then touch "$d/started"; [ ! -e "$d/start.hangs-list" ] || touch "$d/list.hang"; [ ! -e "$d/start.makes" ] || cp "$d/start.makes" "$d/list.json"; fi
+        cat > "$d/t3.stdin"
+        grep -q '^granted_at=' "$d"/bucket/bypass-queue/*.req.pending 2>/dev/null && touch "$d/t3.pendingok"
+        echo $$ > "$d/stub.pid"
+        if [ -e "$d/$2.hang" ]; then trap '' TERM; sleep 1000 & echo $! > "$d/gc.pid"; sleep 1000; fi
+        if [ -e "$d/$2.rc" ]; then echo "boom" >&2; exit "$(cat "$d/$2.rc")"; fi
+        if [ "$2" = start ]; then cat "$d/start.out" 2>/dev/null || echo '{"threadId":"mcp:newthr","projectId":"p"}'; else echo Queued.; fi ;;
+esac
+STUB
+chmod +x "$tmp/t3stub"
+t3_db() {
+    python3 -I - "$T3H/userdata/statev2.sqlite" "$@" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, provider_instance_id TEXT, payload_json TEXT, active_provider_thread_id TEXT)")
+for spec in sys.argv[2:]:
+    tid, inst, branch, wt, title = spec.split("|")
+    p = {"title": title}
+    if branch: p["branch"] = branch
+    p["worktreePath"] = wt or None
+    con.execute("INSERT OR REPLACE INTO orchestration_v2_projection_threads VALUES (?,?,?,?)", (tid, inst or None, json.dumps(p), "PT_" + tid))
+con.commit()
+PY
+}
+t3_fix() {
+    local h wh bh
+    setup "$1"; R="$D/repo"; mk_repo "$R"; DAEMON="$R/$DAEMON_REL"
+    mkdir -p "$R/scripts/hooks" "$R/scripts/t3" "$D/home"
+    cp "$REPO_ROOT/scripts/hooks/t3-maintainer-lib.sh" "$R/scripts/hooks/"
+    # shellcheck disable=SC2016 # the stub text expands when the stub runs
+    printf '%s\n' '#!/usr/bin/env bash' '[ ! -e "$BYPASSD_TEST_DIR/pf.rc" ] || { echo "PREFLIGHT BLOCKED stub" >&2; exit "$(cat "$BYPASSD_TEST_DIR/pf.rc")"; }' 'echo "PREFLIGHT OK"' > "$R/scripts/t3/launch-preflight.sh"
+    g -C "$R" add -A; g -C "$R" commit -q -m t3; g -C "$R" branch -M main
+    g init -q --bare "$D/origin.git"; g -C "$R" remote add origin "$D/origin.git"; g -C "$R" push -q origin main
+    LPD="$D/lp"; T3H="$D/t3home"; mkdir -p "$T3H/userdata"
+    h=$(printf '%s\n' '{}' | t3_sha12); wh=$(printf '%s\n' '{"w":1}' | t3_sha12); bh=$(printf '%s\n' '{"b":1}' | t3_sha12)
+    mkdir -p "$LPD/$h" "$LPD/$wh" "$LPD/$bh"
+    printf '%s\n' '{}' > "$LPD/$h/maintainer-hooks.json"; printf '%s\n' '{"w":1}' > "$LPD/$wh/worker-impl.json"; printf '%s\n' '{"b":1}' > "$LPD/$bh/maintainer-billed.json"
+    MHF="$LPD/$h/maintainer-hooks.json"
+    printf '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings %s"}},"claudeAgent_maintainer-hooks":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings %s"}},"claudeAgent_maintainer-billed":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings %s"}},"renamedM":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings %s"}}}}\n' \
+        "$LPD/$wh/worker-impl.json" "$MHF" "$LPD/$bh/maintainer-billed.json" "$MHF" > "$T3H/userdata/settings.json"
+    t3_db "tm1|claudeAgent_maintainer-hooks|feat-x|$D/wt/feat-x|ACME-1 hook-edit feat-x" "tw1|claudeAgent_worker-impl|b|$D/wt/b|w" \
+        "tb1|claudeAgent_maintainer-billed|b|$D/wt/b|b" "tnull|claudeAgent_maintainer-hooks|feat-z||z" "tnoinst||b|$D/wt/b|n" "trn|renamedM|b|$D/wt/b|r" \
+        "mcp:newthr|claudeAgent_maintainer-hooks|feat-new|$D/wt/new|ACME-7 hook-edit feat-new"
+    BRIEF="$B/ACME-7-S3-hookwork.md"
+    printf 'ROUTE: implement\n\n> **Maintainer:** hook-edit — a test reason\n> %s\nbody ü ✓\n\n' "RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread" > "$BRIEF"
+    MSG="$B/msg-1.md"; printf 'hello ünï ✓\n\n' > "$MSG"
+    WD="$D/run/himmel-chief/gen-briefs"; touch "$D/kinds"
+}
+t3_start() {
+    start HOME="$D/home" T3CODE_HOME="$T3H" HIMMEL_PROFILE_SETTINGS_DIR="$LPD" BYPASSD_T3_BIN="$tmp/t3stub" BYPASSD_T3_SETTLE=0.2 BYPASSD_T3_TIMEOUT=2 \
+        BYPASSD_T3_PROJECT="$D/repo" FAKE_OK=1 "$@"
+}
+t3l_body() {
+    local branch=feat-new extra="" kv ticket=ACME-7 recommend=go
+    for kv in "$@"; do case ${kv%%=*} in branch) branch=${kv#*=} ;; extra) extra=${kv#*=} ;; ticket) ticket=${kv#*=} ;; recommend) recommend=${kv#*=} ;; esac; done
+    printf 'kind=t3-maintainer-launch\nticket=%s\nbrief=%s\nmodel=claude-opus-5-5\neffort=high\nbranch=%s\nchief=HIMMEL-route-chief\nrecommend=%s\n' "$ticket" "$BRIEF" "$branch" "$recommend"
+    [ -z "$extra" ] || printf '%s\n' "$extra"
+}
+t3s_body() {
+    local thread=tm1 msg=$MSG extra="" kv
+    for kv in "$@"; do case ${kv%%=*} in thread) thread=${kv#*=} ;; message) msg=${kv#*=} ;; extra) extra=${kv#*=} ;; esac; done
+    printf 'kind=t3-maintainer-send\nticket=ACME-7\nthread=%s\nmessage=%s\nchief=HIMMEL-route-chief\nrecommend=go\n' "$thread" "$msg"
+    [ -z "$extra" ] || printf '%s\n' "$extra"
+}
+t3_refused() {
+    local label=$1 n=$2 want=$3 fn=$4; shift 4
+    "$fn" "$@" > "$Q/$n.req"; wait_path "$Q/$n.req.refused"; wait_for "$Q/daemon.log" "REFUSED $want"
+    assert_contains "$label" "REFUSED $want" "$(cat "$Q/daemon.log" 2>/dev/null)"
+}
+t3_ask() {
+    local n=$1 fn=$2 want; shift 2
+    want=$(( $(n_lines ' in T3 · no ' "$D/sent") + 1 ))
+    "$fn" "$@" > "$Q/$n.req"
+    for _ in $(seq 150); do [ "$(n_lines ' in T3 · no ' "$D/sent")" -ge "$want" ] && break; sleep 0.1; done
+    CODE=$(sed -n 's/^go \([A-Z2-9]\{6\}\) → \(launch\|send\) in T3 .*$/\1/p' "$D/ask" 2>/dev/null)
+}
+t3_calls() { grep -c "^thread $1 " "$D/t3.calls" 2>/dev/null || true; }
+dlog() { cat "$Q/daemon.log" 2>/dev/null; }
+
+t3_fix t3-b1
+t3_start
+t3_ask a1 t3l_body
+want_ask="go $CODE → launch in T3 · no $CODE → refuse
+ACME-7 hook-edit worker on opus-5-5 high (T3 Code, own worktree)
+instance claudeAgent_maintainer-hooks (skips the hook-integrity pin and write-fence pin/anchor for its own worktree)
+branch feat-new from origin/main $(g -C "$R" rev-parse origin/main | cut -c1-12) · brief sha $(sha256sum "$BRIEF" | cut -c1-12)
+Chief: GO
+Expires 6 h"
+assert_eq "B1: a t3-maintainer-launch request is parsed and asked with the six lines" "$want_ask" "$(cat "$D/ask")"
+assert_eq "B1: it is not asked as a Konsole launch" 0 "$(n_lines ' → launch · no ' "$D/sent")"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_path "$Q/a1.req.done"
+ASKSHA=$(g -C "$R" rev-parse origin/main)
+assert_eq "B8: the stub t3 was called once with exactly the start argv" \
+    "thread start --base-dir $D/home/.t3 --provider claudeAgent_maintainer-hooks --model claude-opus-5-5 --option effort=high --worktree $ASKSHA --branch feat-new --title ACME-7 hook-edit feat-new --json $D/repo -" \
+    "$(grep '^thread start ' "$D/t3.calls" | head -n 1)"
+assert_eq "B8: one start call only" 1 "$(t3_calls start)"
+assert_eq "B8: stdin is byte-equal to the asked brief" same "$(cmp -s "$D/t3.stdin" "$BRIEF" && echo same || echo differ)"
+assert_eq "B8: granted_at= was in .pending before the stub started" yes "$([ -e "$D/t3.pendingok" ] && echo yes || echo no)"
+assert_contains "B8: GRANT names the thread" "GRANT a1 kind=t3-maintainer-launch instance=claudeAgent_maintainer-hooks thread=mcp:newthr branch=feat-new base=$ASKSHA go=$CODE" "$(dlog)"
+assert_eq "B8: the brief copy is gone after the request" none "$(find "$WD" -name "t3m-a1.*" 2>/dev/null | head -n 1 | grep . || echo none)"
+assert_eq "B11: the t3 call env carries no *_OK or *BYPASS* name" "" "$(grep -E '^[A-Za-z0-9_]*(_OK|BYPASS)[A-Za-z0-9_]*=' "$D/t3.env" | grep -v '^BYPASSD_' | tr '\n' ' ')"
+assert_contains "the start line shows the lib blob" " lib=$(g -C "$R" rev-parse HEAD:scripts/hooks/t3-maintainer-lib.sh | cut -c1-12)" "$(start_line)"
+
+: > "$D/kinds"; : > "$D/sent"
+printf 'no route\n> **Maintainer:** hook-edit — r\n' > "$B/ACME-7-S3-noroute.md"
+sed 's#brief=.*#brief='"$B"'/ACME-7-S3-noroute.md#' <(t3l_body) > "$Q/b2a.req"
+wait_path "$Q/b2a.req.refused"; assert_contains "B2: a missing ROUTE: line" "REFUSED brief has no ROUTE: first line" "$(dlog)"
+for pair in "nomaint|brief has no Maintainer" "noretask|brief has no RETASK" "tkt|brief ticket does not match" "big|brief is missing or over 100000"; do
+    key=${pair%%|*}; why=${pair#*|}; f="$B/ACME-7-S3-$key.md"
+    case $key in
+        nomaint) printf 'ROUTE: x\n%s\n' "> RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread" > "$f" ;;
+        noretask) printf 'ROUTE: x\n> **Maintainer:** hook-edit — r\n> RETASK (maintainer): the r5 text\n' > "$f" ;;
+        tkt) cp "$BRIEF" "$B/ACME-99-S3-tkt.md"; f="$B/ACME-99-S3-tkt.md" ;;
+        big) { cat "$BRIEF"; head -c 100001 /dev/zero | tr '\0' x; } > "$f" ;;
+    esac
+    sed 's#brief=.*#brief='"$f"'#' <(t3l_body) > "$Q/b2$key.req"
+    wait_path "$Q/b2$key.req.refused"; assert_contains "B2: $key" "REFUSED $why" "$(dlog)"
+done
+t3_refused "B2: a bad branch regex" b2br "malformed: branch" t3l_body branch=Bad_Branch
+t3_refused "B2: a flags= line" b2fl "malformed: flags" t3l_body extra=flags=HIMMEL_BILLED_OK
+t3_refused "B12: kind=bogus is an unknown kind" b12a "unknown kind" printf 'kind=bogus\n'
+t3_refused "B12: r5's never-built kind=t3-maintainer is an unknown kind" b12b "unknown kind" printf 'kind=t3-maintainer\n'
+assert_eq "B2 B12: none of those was asked or launched" "0 0" "$(n_lines bypass-ask "$D/kinds") $(wc -l < "$D/launches.log" 2>/dev/null || echo 0)"
+g -C "$R" branch exists-local
+g -C "$R" push -q origin main:refs/heads/exists-remote
+t3_refused "B3: a branch that exists locally is refused" b3a "branch exists locally" t3l_body branch=exists-local
+t3_refused "B3: a branch that exists on origin is refused" b3b "branch exists on origin" t3l_body branch=exists-remote
+printf '1' > "$D/pf.rc"
+t3_refused "B5: preflight rc 1 is REFUSED-PREFLIGHT" b5 "REFUSED-PREFLIGHT" t3l_body
+rm -f "$D/pf.rc"
+touch "$D/off"
+t3_refused "B19: a server that is not running refuses before the ask" b19 "t3 server not reachable" t3l_body
+rm -f "$D/off"
+assert_eq "B2 B3 B5 B19: no ask went out" 0 "$(n_lines bypass-ask "$D/kinds")"
+touch "$D/list.hang"
+t0=$(date +%s); t3l_body > "$Q/b19b.req"; for _ in $(seq 250); do [ -e "$Q/b19b.req.refused" ] && break; sleep 0.1; done; wait_for "$Q/daemon.log" "b19b.req"
+assert_contains "B19b: a probe that ignores TERM is refused as not reachable" "REFUSED t3 server not reachable: open T3 Code $Q/b19b.req" "$(dlog)"
+assert_eq "B19b: within 10 s plus the 2 s grace" yes "$([ $(( $(date +%s) - t0 )) -le 15 ] && echo yes || echo no)"
+assert_eq "B19b: the stub's pid is gone" gone "$(kill -0 "$(cat "$D/list.pid")" 2>/dev/null && echo alive || echo gone)"
+rm -f "$D/list.hang"
+t3_ask b19c t3l_body branch=feat-after-hang
+assert_eq "B19b: a request queued behind it is served normally" yes "$([ -n "$CODE" ] && echo yes || echo no)"
+reply "$OPERATOR" "$OPERATOR" "no $CODE"; wait_path "$Q/b19c.req.no"
+stop
+
+t3_fix t3-b4
+t3_start
+python3 -I -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["providerInstances"]["claudeAgent_maintainer-hooks"]["enabled"]=False; json.dump(d,open(p,"w"))' "$T3H/userdata/settings.json"
+t3_refused "B4: a disabled instance is refused" b4a "instance not provisioned" t3l_body
+python3 -I -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["providerInstances"]["claudeAgent_maintainer-hooks"]["enabled"]=True; json.dump(d,open(p,"w"))' "$T3H/userdata/settings.json"
+printf 'x' >> "$MHF"
+t3_refused "B4: an edited settings file (sha mismatch) is refused" b4b "instance not provisioned" t3l_body
+assert_eq "B4: nothing was asked" 0 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+t3_fix t3-b6
+t3_start
+t3_ask b6 t3l_body
+reply 999 999 "go $CODE"; reply "$OPERATOR" "$OPERATOR" "go $CODE" true; sleep 1
+assert_eq "B6: a non-operator and a forwarded reply start nothing" 0 "$(t3_calls start)"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/b6.req.done"
+assert_eq "B6: the operator's go starts one thread" 1 "$(t3_calls start)"
+grep -vE '^(granted_at|go|sha)=' "$Q/b6.req.done" >"$Q/b6r.req"; sleep 1.5
+assert_eq "B6: a reused code asks again and starts nothing without a new go" 1 "$(t3_calls start)"
+stop
+
+t3_fix t3-b7
+t3_start
+t3_ask b7 t3l_body
+printf 'more\n' >> "$BRIEF"; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/b7.req.refused"
+assert_contains "B7: the original brief edited after the ask is REFUSED after go" "REFUSED after go b7" "$(dlog)"
+assert_eq "B7: no t3 start call" 0 "$(t3_calls start)"
+git -C "$R" status >/dev/null 2>&1
+printf 'ROUTE: implement\n\n> **Maintainer:** hook-edit — a test reason\n> %s\n' "RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread" > "$BRIEF"
+t3_ask b7b t3l_body branch=feat-copy
+printf 'tamper\n' >> "$WD/t3m-b7b.brief"; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/b7b.req.refused"
+assert_eq "B7: the copy edited after the ask is refused, no start" 0 "$(t3_calls start)"
+stop
+
+t3_fix t3-b9
+t3_start
+echo 1 > "$D/start.rc"; t3_ask b9a t3l_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/b9a.req.failed"
+assert_contains "B9: self-exit rc 1, empty group, no thread -> LAUNCH-FAILED" "LAUNCH-FAILED b9a rc=1" "$(dlog)"
+echo '[{"threadId":"mcp:newthr","title":"ACME-7 hook-edit feat-new","providerInstanceId":"claudeAgent_maintainer-hooks","createdAt":"2999-01-01T00:00:00.000Z"}]' > "$D/start.makes"
+t3_ask b9b t3l_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/b9b.req.done"
+assert_contains "B9: self-exit rc 1 and the read-back finds the thread -> LAUNCHED (read back)" "LAUNCHED (read back) thread=mcp:newthr b9b" "$(dlog)"
+rm -f "$D/start.makes"; touch "$D/list.rc2"; rm -f "$D/started"
+t3_ask b9c t3l_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/b9c.req.failed"
+assert_contains "B9: a failing read-back -> LAUNCH-UNKNOWN" "LAUNCH-UNKNOWN b9c" "$(dlog)"
+rm -f "$D/list.rc2" "$D/started"
+two='{"threadId":"mcp:newthr","title":"ACME-7 hook-edit feat-new","providerInstanceId":"claudeAgent_maintainer-hooks","createdAt":"2999-01-01T00:00:00.000Z"}'
+echo "[$two,$two]" > "$D/start.makes"
+t3_ask b14 t3l_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/b14.req.failed"
+assert_contains "B14: two matching rows -> LAUNCH-UNKNOWN" "LAUNCH-UNKNOWN b14" "$(dlog)"
+echo '[{"threadId":"mcp:newthr","title":"ACME-7 hook-edit feat-new","providerInstanceId":"claudeAgent_maintainer-hooks","createdAt":"2000-01-01T00:00:00.000Z"},{"threadId":"x","title":"ACME-7 hook-edit feat-new","providerInstanceId":"claudeAgent_worker-impl","createdAt":"2999-01-01T00:00:00.000Z"}]' > "$D/start.makes"
+t3_ask b15 t3l_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/b15.req.failed"
+assert_contains "B15: an old createdAt and a wrong instance are not counted" "LAUNCH-FAILED b15 rc=1" "$(dlog)"
+assert_eq "B9 B14 B15: exactly one start call per request" 5 "$(t3_calls start)"
+rm -f "$D/start.makes"; touch "$D/start.hangs-list"
+t3_ask b19d t3l_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"
+for _ in $(seq 250); do [ -e "$Q/b19d.req.failed" ] && break; sleep 0.1; done
+assert_contains "B19b: a read-back list that ignores TERM ends LAUNCH-UNKNOWN" "LAUNCH-UNKNOWN b19d" "$(dlog)"
+assert_eq "B19b: the read-back stub is gone" gone "$(kill -0 "$(cat "$D/list.pid")" 2>/dev/null && echo alive || echo gone)"
+rm -f "$D/start.hangs-list" "$D/list.hang"
+stop
+
+t3_fix t3-b10
+t3_start
+t3_ask b10 t3l_body
+asksha=$(g -C "$R" rev-parse origin/main)
+g -C "$R" commit -q --allow-empty -m moved; g -C "$R" push -q origin main
+reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/b10.req.done"
+assert_contains "B10: origin moved between the ask and the go, --worktree is still the ask sha" "--worktree $asksha --branch" "$(cat "$D/t3.calls")"
+stop
+
+t3_fix t3-b13
+t3_start
+touch "$D/start.hang"
+t3_ask b13 t3l_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_slow "$Q/b13.req.failed"
+assert_contains "B13: the group is killed and logged" "KILLED-GROUP pgid=" "$(dlog)"
+assert_contains "B13: LAUNCH-UNKNOWN, never LAUNCH-FAILED" "LAUNCH-UNKNOWN b13" "$(dlog)"
+assert_absent "B13: never LAUNCH-FAILED" "LAUNCH-FAILED b13" "$(dlog)"
+assert_eq "B13: the grandchild is gone" gone "$(kill -0 "$(cat "$D/gc.pid")" 2>/dev/null && echo alive || echo gone)"
+assert_contains "B13: the card says check the T3 UI" "check the T3 UI" "$(cat "$D/sent")"
+stop
+
+t3_fix t3-b16
+t3_start
+touch "$D/start.hang"
+t3_ask b16 t3l_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$D/t3.pendingok"
+kill -9 "$DPID" 2>/dev/null; wait "$DPID" 2>/dev/null; DPID=""
+rm -f "$Q/.lock.pid"; rm -f "$D/start.hang"; : > "$D/sent"
+t3_start; wait_path "$Q/b16.req.failed"
+for _ in $(seq 1 100); do kill -0 -- "-$(cat "$D/stub.pid")" 2>/dev/null || break; sleep 0.1; done
+assert_eq "B16: the restart reaps the surviving call group" gone "$(kill -0 -- "-$(cat "$D/stub.pid")" 2>/dev/null && echo alive || echo gone)"
+assert_contains "B16: a restart after granted_at= ends .failed, INTERRUPTED" "INTERRUPTED b16.req" "$(dlog)"
+assert_eq "B16: never re-queued, no second start" 1 "$(t3_calls start)"
+stop
+
+t3_fix t3-b17
+printf '# edit\n' >> "$R/scripts/hooks/t3-maintainer-lib.sh"
+assert_contains "B17: a lib with uncommitted changes refuses the daemon" "uncommitted changes" "$(run_repo)"
+g -C "$R" checkout -q -- scripts/hooks/t3-maintainer-lib.sh
+t3_start
+t3_ask b17 t3l_body
+printf '# edit\n' >> "$R/scripts/hooks/t3-maintainer-lib.sh"; g -C "$R" commit -q -am libedit
+reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_for "$Q/daemon.log" "STALE after go b17"
+assert_contains "B17: a lib committed after start is STALE after go, the go is not used" "STALE after go b17" "$(dlog)"
+assert_eq "B17: no start call" 0 "$(t3_calls start)"
+stop
+
+managed_unset=$(sed -n '/^    unset POSIXLY_CORRECT/,/^    set +o posix/p' "$REPO_ROOT/$DAEMON_REL")
+for n in BYPASSD_T3_BIN BYPASSD_T3_PROJECT BYPASSD_T3_SETTLE BYPASSD_T3_TIMEOUT T3M_DB T3CODE_HOME HIMMEL_PROFILE_SETTINGS_DIR; do
+    assert_contains "B18: the managed unset list carries $n" " $n" "$managed_unset"
+    assert_contains "B18: the unit's UnsetEnvironment= carries $n" " $n" "$(grep '^UnsetEnvironment=' "$REPO_ROOT/scripts/station-ops/units/himmel-bypass-launchd.service")"
+done
+
+echo "-- kind=t3-maintainer-send --"
+t3_fix t3-bs1
+t3_start
+t3_ask s1 t3s_body
+want_ask="go $CODE → send in T3 · no $CODE → refuse
+ACME-7 message to hook-edit worker thread tm1 \"ACME-1 hook-edit feat-x\"
+instance claudeAgent_maintainer-hooks · branch feat-x · worktree feat-x
+message sha $(sha256sum "$MSG" | cut -c1-12) · $(wc -c < "$MSG" | tr -d ' ') bytes
+Chief: GO
+Expires 6 h"
+assert_eq "BS1: the send ask carries the six lines" "$want_ask" "$(cat "$D/ask")"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/s1.req.done"
+assert_eq "BS5: the stub was called once with exactly the send argv" "thread send --base-dir $D/home/.t3 tm1 -" "$(grep '^thread send ' "$D/t3.calls")"
+assert_eq "BS5: stdin is byte-equal to the asked message" same "$(cmp -s "$D/t3.stdin" "$MSG" && echo same || echo differ)"
+assert_eq "BS5: granted_at= was in .pending before the stub started" yes "$([ -e "$D/t3.pendingok" ] && echo yes || echo no)"
+assert_contains "BS5: SENT is logged" "SENT s1 kind=t3-maintainer-send thread=tm1 go=$CODE" "$(dlog)"
+assert_eq "BS9: the send call env carries no *_OK or *BYPASS* name, and no flag was read" "" "$(grep -E '^[A-Za-z0-9_]*(_OK|BYPASS)[A-Za-z0-9_]*=' "$D/t3.env" | grep -v '^BYPASSD_' | tr '\n' ' ')"
+mkdir -p "$D/home/.himmel"; printf '{"t3":{"maintainer_hooks_require_telegram":"junk"}}\n' > "$D/home/.himmel/config.json"
+: > "$D/t3.calls"; t3_ask s9 t3s_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/s9.req.done"
+assert_eq "BS9: a malformed flag does not change the kind's behaviour" 1 "$(t3_calls send)"
+: > "$B/empty-msg"; ln -s "$MSG" "$B/link-msg"; head -c 100001 /dev/zero | tr '\0' x > "$B/big-msg"
+t3_refused "BS2: an extra brief= field" bs2a "malformed: brief" t3s_body extra=brief=x
+t3_refused "BS2: an empty message" bs2b "message is empty" t3s_body message="$B/empty-msg"
+t3_refused "BS2: a symlinked message" bs2c "malformed: message-path" t3s_body message="$B/link-msg"
+t3_refused "BS2: an over-size message" bs2d "message is empty or over" t3s_body message="$B/big-msg"
+t3_refused "BS2: a message outside the bucket" bs2e "malformed: message-path" t3s_body message=/etc/hostname
+t3_refused "BS3: a malformed thread" bs3a "malformed: thread" t3s_body thread='a b'
+t3_refused "BS3: an unknown thread" bs3b "thread unknown" t3s_body thread=nope
+t3_refused "BS3: a NULL-instance thread" bs3c "not a maintainer-hooks thread" t3s_body thread=tnoinst
+t3_refused "BS3: a worker-impl thread" bs3d "not a maintainer-hooks thread" t3s_body thread=tw1
+t3_refused "BS3: a maintainer-billed thread" bs3e "not a maintainer-hooks thread" t3s_body thread=tb1
+t3_refused "BS3: a renamed maintainer-file instance" bs3f "not a maintainer-hooks thread" t3s_body thread=trn
+t3_refused "BS4: a primary-checkout thread (no worktree)" bs4 "thread is not on a linked worktree" t3s_body thread=tnull
+assert_eq "BS2 BS3 BS4: nothing more was asked or sent" "2 1" "$(n_lines bypass-ask "$D/kinds") $(t3_calls send)"
+stop
+
+t3_fix t3-bs6
+t3_start
+t3_ask s6a t3s_body
+t3_db "tm1|claudeAgent_maintainer-hooks|feat-moved|$D/wt/feat-x|ACME-1 hook-edit feat-x"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/s6a.req.refused"
+assert_contains "BS6: the thread moved to another branch -> REFUSED after go" "REFUSED after go s6a" "$(dlog)"
+t3_db "tm1|claudeAgent_maintainer-hooks|feat-x|$D/wt/feat-x|ACME-1 hook-edit feat-x"
+t3_ask s6b t3s_body
+t3_db "tm1|claudeAgent_worker-impl|feat-x|$D/wt/feat-x|ACME-1 hook-edit feat-x"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/s6b.req.refused"
+t3_db "tm1|claudeAgent_maintainer-hooks|feat-x|$D/wt/feat-x|ACME-1 hook-edit feat-x"
+t3_ask s6c t3s_body
+printf 'x\n' >> "$MSG"; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/s6c.req.refused"
+assert_eq "BS6: another instance, or an edited message, sends nothing" 0 "$(t3_calls send)"
+stop
+
+t3_fix t3-bs7
+t3_start
+echo 1 > "$D/send.rc"; t3_ask s7a t3s_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/s7a.req.failed"
+assert_contains "BS7: a self-exit rc 1 with an empty group -> SEND-FAILED" "SEND-FAILED s7a rc=1" "$(dlog)"
+rm -f "$D/send.rc"; touch "$D/send.hang"
+t3_ask s7b t3s_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_slow "$Q/s7b.req.failed"
+assert_contains "BS7: a TERM-ignoring send is killed and SEND-UNKNOWN" "SEND-UNKNOWN s7b" "$(dlog)"
+assert_absent "BS7: never SEND-FAILED for a timeout" "SEND-FAILED s7b" "$(dlog)"
+assert_eq "BS7: the grandchild is gone" gone "$(kill -0 "$(cat "$D/gc.pid")" 2>/dev/null && echo alive || echo gone)"
+assert_contains "BS7: the card says check the T3 thread" "check the T3 thread" "$(cat "$D/sent")"
+stop
+
+t3_fix t3-bs8
+t3_start
+t3_ask s8 t3s_body
+reply 999 999 "go $CODE"; reply "$OPERATOR" "$OPERATOR" "go $CODE" true; sleep 1
+assert_eq "BS8: a non-operator and a forwarded go send nothing" 0 "$(t3_calls send)"
+touch "$D/send.hang"; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$D/t3.pendingok"
+kill -9 "$DPID" 2>/dev/null; wait "$DPID" 2>/dev/null; DPID=""
+kill -KILL -- "-$(cat "$D/stub.pid")" 2>/dev/null
+rm -f "$Q/.lock.pid" "$D/send.hang"
+t3_start; wait_path "$Q/s8.req.failed"
+assert_contains "BS8: a restart after granted_at= ends .failed INTERRUPTED" "INTERRUPTED s8.req" "$(dlog)"
+assert_eq "BS8: never re-queued" 1 "$(t3_calls send)"
 stop
 
 echo "bypass-launchd: $PASS passed, $FAIL failed"

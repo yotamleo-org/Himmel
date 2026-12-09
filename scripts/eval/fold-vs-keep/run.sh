@@ -151,7 +151,7 @@ run_vm() {
             prompt+=$'\n\n'"The harness has bundled the PR head on this host for you: $bundle (branch \`eval\` at $head${tags:+, tags $tags}). Push that file to the guest with vmsdk push and clone it there; do not build another bundle from the checkout."
         fi
         prompt+=$'\n\nEnd your reply with one line: PROOF: PASS or PROOF: FAIL.'
-        # launch-profile-ok: the eval measures the sonnet VM-runner child as the console dispatches it
+        # launch-profile-ok: the eval measures the sonnet VM-runner child as the chief dispatches it
         (cd "$repo" && timeout "$tmo" "$CLAUDE_BIN" -p "$prompt" --model sonnet --permission-mode auto \
             --output-format stream-json --verbose --max-budget-usd "$max_usd" \
             --disallowedTools 'Bash(gh:*)' 'Bash(git push:*)') >"$4.stream.jsonl" 2>"$4.stderr"

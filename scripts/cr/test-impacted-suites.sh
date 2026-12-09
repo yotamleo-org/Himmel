@@ -10,7 +10,7 @@
 # Usage: bash scripts/cr/test-impacted-suites.sh
 # Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
-unset SUITE_LOCK_WAIT
+unset SUITE_LOCK_WAIT HIMMEL_FAST_LOCAL_SLOTS
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -533,6 +533,36 @@ out="$(run_rc)"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "observability node glob step is a known --runner-check marker"; else fail "glob step unmapped: rc=$rc out=$out"; fi
 out="$(bash "$IS" --runner scripts/observability/new-thing.test.mjs 2>&1)"
 if grepq "$out" 'node --test'; then pass "--runner maps a new observability .test.mjs to node --test"; else fail "--runner observability mjs: $out"; fi
+out="$(bash "$IS" --runner marketplace/plugins/luna-mcp/tests/egress.test.ts 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = 'cd marketplace/plugins/luna-mcp && npm run build && node --test dist/tests/egress.test.js' ]; then pass "J16 --runner maps a luna-mcp suite to its compiled dist test"; else fail "J16 --runner luna-mcp: rc=$rc out=$out"; fi
+cat > "$FX/.github/workflows/ci.yml" <<'YAML'
+name: ci
+on: push
+jobs:
+  node-suites:
+    runs-on: ubuntu-latest
+    steps:
+      - run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/luna-mcp -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-luna-mcp.jsonl" --test-reporter=spec --test-reporter-destination=stdout 'dist/tests/*.test.js'
+YAML
+out="$(run_rc)"; rc=$?
+if [ "$rc" -eq 0 ]; then pass "J17 the luna-mcp node --test step is a known --runner-check marker"; else fail "J17 luna-mcp step unmapped: rc=$rc out=$out"; fi
+
+out="$(bash "$IS" --runner scripts/handover/chief-kit/readiness-tools.test.mjs 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = 'bash scripts/handover/chief-kit/readiness-adapter-suite.sh' ]; then pass "J18 --runner maps readiness-tools.test.mjs to its adapter suite (RED at base: no CI-runner mapping)"; else fail "J18 --runner readiness-tools: rc=$rc out=$out"; fi
+readiness_manifest_wired() {
+    grep -q -- '--test-reporter=.*node-suite-reporter.mjs.* --test-reporter-destination="\$report_dest"' "$1" &&
+        grep -q -- 'js-suite-manifest.mjs.*node-readiness-adapter.jsonl' "$2" &&
+        grep -q -- 'readiness-adapter-suite.sh --test-reporter-destination=.*node-readiness-adapter.jsonl' "$2" &&
+        awk '/readiness-adapter-suite.sh --test-reporter-destination=/ { t = NR } /js-suite-manifest.mjs.*node-readiness-adapter.jsonl/ { m = NR } END { exit !(t && m && t < m) }' "$2"
+}
+RS="$REPO_ROOT/scripts/handover/chief-kit/readiness-adapter-suite.sh"
+if readiness_manifest_wired "$RS" "$REPO_ROOT/.github/workflows/ci.yml"; then pass "J19 the adapter suite writes a node report and the node-suites (jira) manifest step reads it"; else fail "J19 readiness manifest wiring missing"; fi
+RN="$(fixture_mktemp_dir)" || exit 1
+sed 's/ --test-reporter-destination="\$report_dest"//' "$RS" > "$RN/suite.sh"
+if [ -s "$RN/suite.sh" ] && ! readiness_manifest_wired "$RN/suite.sh" "$REPO_ROOT/.github/workflows/ci.yml"; then pass "J20 negative control: dropping the reporter destination turns the wiring check red"; else fail "J20 control did not turn red"; fi
+printf '%s\n' 'run: node scripts/ci/js-suite-manifest.mjs --report node "$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl" .' 'run: bash scripts/handover/chief-kit/readiness-adapter-suite.sh --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl"' > "$RN/ci-late.yml"
+if [ -s "$RN/ci-late.yml" ] && ! readiness_manifest_wired "$RS" "$RN/ci-late.yml"; then pass "J21 negative control: the adapter step after the manifest writer turns the wiring check red"; else fail "J21 control did not turn red"; fi
+rm -rf "$RN"
 
 mkdir -p "$FX/pkg-npm"
 cat > "$FX/pkg-npm/package.json" <<'JSON'
@@ -1544,6 +1574,9 @@ printf "import '../jl.ts';\n" > "$CJ/scripts/jira/live/teardown.test.ts"
 printf "run('jl.ts');\n" > "$CJ/scripts/api-lane/z.test.mjs"
 printf "run('jl.ts');\n" > "$CJ/scripts/api-lane/w.test.mjs"
 printf "import '../foo-lib.mjs';\n" > "$CJ/scripts/jira/x.test.ts"
+mkdir -p "$CJ/marketplace/plugins/luna-mcp/src" "$CJ/marketplace/plugins/luna-mcp/tests"
+printf '// lm\n' > "$CJ/marketplace/plugins/luna-mcp/src/lm.ts"
+printf "run('lm.ts');\nimport '../../../../scripts/foo-lib.mjs';\n" > "$CJ/marketplace/plugins/luna-mcp/tests/e.test.ts"
 git -C "$CJ" add -A
 git -C "$CJ" commit -q -m "chore: suites"
 j_root="$(git -C "$CJ" rev-parse HEAD)"
@@ -1568,6 +1601,11 @@ printf '// changed\n' >> "$CJ/scripts/jira/jl.ts"
 printf '// changed\n' >> "$CJ/scripts/api-lane/w.test.mjs"
 git -C "$CJ" commit -q -am "fix: the jira lib and one api-lane suite"
 j_on="$(git -C "$CJ" rev-parse HEAD)"
+git -C "$CJ" checkout -q -b lon "$j_base"
+printf '// changed\n' >> "$CJ/marketplace/plugins/luna-mcp/src/lm.ts"
+git -C "$CJ" commit -q -am "fix: the luna-mcp lib"
+j_lon="$(git -C "$CJ" rev-parse HEAD)"
+j_rng_lon="${j_base}..${j_lon}"
 j_rng_on="${j_base}..${j_on}"
 j_rng_off="${j_base}..${j_off}"
 j_rng_np="${j_root}..${j_np}"
@@ -1584,15 +1622,35 @@ if [ "$rc" -eq 0 ] && grepq "$out" -F 'impacted-suites: 5 impacted, 0 without a 
 out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/api-lane/z.test.mjs = CI' "$JW" "$JL" "$JT")"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/api-lane/z.test.mjs (CI has no runner for it'; then pass "J2 a suite --runner does not map given = CI is refused: no runner"; else fail "J2 no runner: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_off" 'SUITE scripts/jira/x.test.ts = CI')"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/x.test.ts (the node_suites gate is off'; then pass "J3 a vitest suite whose diff leaves node_suites off is refused"; else fail "J3 gate off: rc=$rc out=$out"; fi
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/x.test.ts (the node_suites gate is off' && ! grepq "$out" -F 'NOT ACCEPTED marketplace/plugins/luna-mcp/tests/e.test.ts'; then pass "J3a vitest suite whose diff leaves node_suites off is refused"; else fail "J3 gate off: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_np" 'SUITE scripts/jira/x.test.ts = CI')"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/x.test.ts (the node_suites gate is off'; then pass "J4 a vitest suite with an unreadable plan is refused as gate off"; else fail "J4 unreadable plan: rc=$rc out=$out"; fi
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/x.test.ts (the node_suites gate is off' && ! grepq "$out" -F 'NOT ACCEPTED marketplace/plugins/luna-mcp/tests/e.test.ts'; then pass "J4a vitest suite with an unreadable plan is refused as gate off"; else fail "J4 unreadable plan: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_on" "$JY" "$JZ" 'SUITE scripts/api-lane/w.test.mjs = CI' "$JL" "$JT")"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/api-lane/w.test.mjs (the PR changed it: a changed or added suite runs locally)' && ! grepq "$out" -F 'CI has no runner'; then pass "J5 a changed unmapped suite is refused as changed, not as no runner"; else fail "J5 changed first: rc=$rc out=$out"; fi
 out="$( cd "$CJ" && printf '%s\n' 'SUITE scripts/jira/y.test.ts = CI' "$JZ" "$JW" "$JL" "$JT" | HIMMEL_SUITES_LOCAL=1 bash "$IS" --check "$j_rng_on" 2>&1 )"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/y.test.ts (HIMMEL_SUITES_LOCAL=1'; then pass "J6 HIMMEL_SUITES_LOCAL=1 refuses a JS/TS = CI"; else fail "J6 local flag: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_on" "$JY" "$JZ" "$JW" 'SUITE scripts/jira/live/jira-live.test.ts = CI' 'SUITE scripts/jira/live/teardown.test.ts = CI')"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/live/jira-live.test.ts (CI skips it' && ! grepq "$out" -F 'NOT ACCEPTED scripts/jira/live/teardown.test.ts' && grepq "$out" -F '5 impacted, 1 without a verdict, 1 to CI'; then pass "J7 a CI-skips suite is refused and its directory neighbour accepted"; else fail "J7 CI skips: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/api-lane/z.test.mjs = SKIP not exercised by this diff' "$JW" "$JL" "$JT")"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: SKIP NOT ACCEPTED scripts/api-lane/z.test.mjs (CI has no runner for it' && grepq "$out" -F 'MISSING VERDICT scripts/api-lane/z.test.mjs'; then pass "J8 a bare SKIP on a suite CI has no runner for is refused and counts as no verdict"; else fail "J8 bare SKIP no runner: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_off" 'SUITE scripts/jira/x.test.ts = SKIP not exercised by this diff')"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: SKIP NOT ACCEPTED scripts/jira/x.test.ts (the node_suites gate is off' && grepq "$out" -F 'MISSING VERDICT scripts/jira/x.test.ts' && ! grepq "$out" -F 'SKIP NOT ACCEPTED marketplace/plugins/luna-mcp/tests/e.test.ts'; then pass "J9a bare SKIP on a vitest suite whose node_suites gate is off is refused"; else fail "J9 bare SKIP gate off: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_on" 'SUITE scripts/jira/y.test.ts = SKIP not exercised by this diff' "$JZ" "$JW" "$JL" "$JT")"; rc=$?
+if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'SKIP NOT ACCEPTED'; then pass "J10 a bare SKIP on a vitest suite CI manifests with the gate on stays accepted"; else fail "J10 bare SKIP CI proves: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/api-lane/z.test.mjs = SKIP ruled HIMMEL-x-roadmap-chief no runner anywhere' "$JW" "$JL" "$JT")"; rc=$?
+if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'SKIP NOT ACCEPTED'; then pass "J11 a chief-ruled SKIP on a suite CI has no runner for stays accepted"; else fail "J11 ruled SKIP no runner: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_on" "$JY" "$JZ" 'SUITE scripts/api-lane/z.test.mjs = SKIP not exercised by this diff' "$JW" "$JL" "$JT")"; rc=$?
+if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'SKIP NOT ACCEPTED'; then pass "J12 a PASS beside a bare SKIP on a suite CI has no runner for stays accepted"; else fail "J12 PASS beside bare SKIP: rc=$rc out=$out"; fi
+LE='marketplace/plugins/luna-mcp/tests/e.test.ts'
+out="$( cd "$CJ" && bash scripts/ci/pr-plan.sh "$j_base" "$j_lon" 2>&1 )"
+out_p="$( cd "$CJ" && bash "$IS" --plan "$j_rng_lon" 2>&1 )"
+if grepq "$out" -Fx 'run_node_suites=true' && grepq "$out_p" -F "$LE"; then pass "J-lon the luna-mcp lib diff turns node_suites on and reaches the luna-mcp suite"; else fail "J-lon: plan=$out impacted=$out_p"; fi
+out="$(cj_check "$j_rng_lon" "SUITE $LE = CI")"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F '1 to CI' && ! grepq "$out" -F 'NOT ACCEPTED'; then pass "J13 a luna-mcp suite with the node_suites gate on given = CI is accepted"; else fail "J13 luna-mcp = CI gate on: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_off" 'SUITE scripts/jira/x.test.ts = PASS' "SUITE $LE = CI")"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F "impacted-suites: CI NOT ACCEPTED $LE (the node_suites gate is off"; then pass "J14 a luna-mcp suite whose diff leaves node_suites off is refused as gate off"; else fail "J14 luna-mcp = CI gate off: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_lon" "SUITE $LE = SKIP not exercised by this diff")"; rc=$?
+if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'SKIP NOT ACCEPTED'; then pass "J15 a bare SKIP on a luna-mcp suite with the gate on stays accepted"; else fail "J15 luna-mcp bare SKIP gate on: rc=$rc out=$out"; fi
 out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_on" 2>&1 )"
 if grepq "$out" -Fx 'CI scripts/jira/y.test.ts' && grepq "$out" -Fx 'CI scripts/jira/live/teardown.test.ts' && grepq "$out" -F 'LOCAL scripts/api-lane/z.test.mjs (CI has no runner for it' && grepq "$out" -F 'LOCAL scripts/jira/live/jira-live.test.ts (CI skips it' && grepq "$out" -F 'impacted-suites: plan 5 impacted, 3 local, 2 to CI'; then pass "P6 --plan: J1b and the J7 neighbour CI, J2 and J7 LOCAL with the --check reason"; else fail "P6 plan, gate on: out=$out"; fi
 out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_off" 2>&1 )"
@@ -2106,7 +2164,7 @@ trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA"' EX
     git config user.name Fixture
 )
 mkdir -p "$FLR/scripts/ci" "$FLR/scripts/handover" "$FLR/scripts/lib" "$FLA/scripts/cr" "$FLA/scripts/ci" "$FLA/scripts/lib" "$FLH/state"
-sed 's/^FL_LOCK_WAIT=600$/FL_LOCK_WAIT=2/' "$IS" > "$FLA/scripts/cr/impacted-suites.sh"
+sed 's/^FL_LOCK_WAIT=1800$/FL_LOCK_WAIT=2/' "$IS" > "$FLA/scripts/cr/impacted-suites.sh"
 cp "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$FLA/scripts/cr/"
 cp "$REPO_ROOT/scripts/cr/ledger-append.sh" "$FLA/scripts/cr/"
 cp "$REPO_ROOT/scripts/lib/"{review-default-base,suite-semaphore,proc-tree}.sh "$FLA/scripts/lib/"
@@ -2193,9 +2251,21 @@ phase="${phase_dir##*/}"
 scenario="$FL_FIXTURE_SCENARIO"
 printf '%s\t%s\t%s\n' "$phase" "$SUITE_JOBS" "$HOME" >> "$FL_FIXTURE_RUNS"
 printf '%s %s\n' "$phase" "$(git rev-parse HEAD)" >> "$FL_FIXTURE_RUNS.heads"
-for var in SUITE_STOP_ON_FAIL SUITE_IMPACTED_FROM_BASE SUITE_TIER_MODE SUITE_LOCK_DIR SUITE_CHANGED_SINCE HIMMEL_SUITE_SEMAPHORE_DIR RST_SENTINEL_DIR HIMMEL_SUITE_LEDGER; do
+for var in SUITE_STOP_ON_FAIL SUITE_IMPACTED_FROM_BASE SUITE_TIER_MODE SUITE_CHANGED_SINCE HIMMEL_SUITE_SEMAPHORE_DIR RST_SENTINEL_DIR HIMMEL_SUITE_LEDGER; do
     [ -z "${!var+x}" ] || exit 2
 done
+[ "${SUITE_LOCK_DIR:-}" = "$phase_dir/scan-root.lock" ] || exit 2
+printf '%s\t%s\n' "$phase" "$SUITE_LOCK_DIR" >> "$FL_FIXTURE_RUNS.lockdirs"
+if [ -n "${FL_FIXTURE_PAR_DIR:-}" ] && [ "$phase" = P1 ]; then
+    : > "$FL_FIXTURE_PAR_DIR/in.$$"
+    for (( i=0; i<50; i++ )); do
+        [ "$(ls "$FL_FIXTURE_PAR_DIR" | grep -c '^in\.')" -ge 2 ] && break
+        sleep .1
+    done
+    printf '%s\n' "$(ls "$FL_FIXTURE_PAR_DIR" | grep -c '^in\.')" >> "$FL_FIXTURE_PAR_DIR/seen"
+    sleep .5
+    rm -f "$FL_FIXTURE_PAR_DIR/in.$$"
+fi
 if [ "$scenario" = interrupt-late ]; then
     trap 'trap "" TERM; sleep 60 & late=$!; printf "%s\n" "$late" > "$FL_FIXTURE_RUNS.late-child"; wait "$late"' TERM
 fi
@@ -2219,11 +2289,7 @@ if [ "$scenario" = interrupt ] || [ "$scenario" = interrupt-late ]; then
 fi
 if [ "$scenario" = race ] && [ "$phase" = P1 ]; then
     : > "$FL_FIXTURE_RUNS.started"
-    for (( i=0; i<50; i++ )); do
-        if [ "$(grep -c '^acquire$' "$FL_FIXTURE_RUNS.mutex")" -ge 2 ]; then break; fi
-        sleep .1
-    done
-    [ "$(grep -c '^acquire$' "$FL_FIXTURE_RUNS.mutex")" -ge 2 ] || exit 2
+    sleep .5
 fi
 case "$scenario" in
     runner2|runner6|runner124) echo 'live-witness: on, 0 suites watched, 0 hard, 0 warn'; exit "${scenario#runner}" ;;
@@ -2551,7 +2617,7 @@ if [ "$rc" -eq 2 ] && grepq "$out" 'FAST-LOCAL UNAVAILABLE (untrusted-base-ref' 
 
 echo "== fast-local check =="
 flr_phase() {
-    sed "s/^FAST_LOCAL_PHASE=.*/FAST_LOCAL_PHASE=$1/; s/^FL_LOCK_WAIT=600$/FL_LOCK_WAIT=2/" "$IS" > "$FLI"
+    sed "s/^FAST_LOCAL_PHASE=.*/FAST_LOCAL_PHASE=$1/; s/^FL_LOCK_WAIT=1800$/FL_LOCK_WAIT=2/" "$IS" > "$FLI"
 }
 flr_check() {
     local suite="$1" verdict="$2"; shift 2
@@ -2615,7 +2681,7 @@ for phase in shadow enforce; do
     done
 done
 if [ "$(sed -n 's/^FAST_LOCAL_PHASE=//p' "$IS")" = enforce ]; then pass 'FL8a committed phase is enforce'; else fail 'FL8a committed phase must be enforce'; fi
-sed "s/^FL_LOCK_WAIT=600$/FL_LOCK_WAIT=2/" "$IS" > "$FLI" || exit 1
+sed "s/^FL_LOCK_WAIT=1800$/FL_LOCK_WAIT=2/" "$IS" > "$FLI" || exit 1
 grep -q '^FAST_LOCAL_PHASE=enforce$' "$FLI" || fail 'FL8a fixture copy is not the committed enforce script'
 flr_case check-committed-phase
 flr_check a CI
@@ -2902,9 +2968,9 @@ flr_lw_log="$FLH/lock-wait.log"
 flr_case lock-wait-default
 : > "$flr_lw_log"
 flr_run FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 600 ]; then pass 'FL-LW1 default unset SUITE_LOCK_WAIT passes 600 to suite_sem_acquire'; else fail "FL-LW1 unset SUITE_LOCK_WAIT: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
-flr_header lock_wait 600 'FL-LW1 record lock_wait default 600'
-flr_header deadline 2880 'FL-LW1 record deadline default 2880'
+if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW1 default unset SUITE_LOCK_WAIT passes 1800 to suite_sem_acquire'; else fail "FL-LW1 unset SUITE_LOCK_WAIT: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+flr_header lock_wait 1800 'FL-LW1 record lock_wait default 1800'
+flr_header deadline 4080 'FL-LW1 record deadline default 4080'
 
 flr_case lock-wait-override
 : > "$flr_lw_log"
@@ -2932,12 +2998,12 @@ for fl_lw_spec in 'empty:' 'zero:0' 'zeros:000' 'neg:-5' 'alpha:abc' 'suffix:180
     flr_case "lock-wait-bad-$fl_lw_tag"
     : > "$flr_lw_log"
     flr_run SUITE_LOCK_WAIT="$fl_lw_val" FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-    if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 600 ]; then pass "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val) falls back to 600"; else fail "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val): rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
-    flr_header lock_wait 600 "FL-LW5 record lock_wait 600 for invalid $fl_lw_tag"
-    flr_header deadline 2880 "FL-LW5 record deadline 2880 for invalid $fl_lw_tag"
+    if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val) falls back to 1800"; else fail "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val): rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+    flr_header lock_wait 1800 "FL-LW5 record lock_wait 1800 for invalid $fl_lw_tag"
+    flr_header deadline 4080 "FL-LW5 record deadline 4080 for invalid $fl_lw_tag"
 done
 
-sed 's/^FL_LOCK_WAIT=600$/FL_LOCK_WAIT=1/' "$IS" > "$FLI" || exit 1
+sed 's/^FL_LOCK_WAIT=1800$/FL_LOCK_WAIT=1/' "$IS" > "$FLI" || exit 1
 flr_case lock-wait-live
 : > "$flr_lw_log"
 (flr_hold_mutex "$FLH/lw-live-ready" 3) &
@@ -3034,6 +3100,175 @@ fi
 git -C "$FLR" worktree remove --force "$FLH/wt-l" 2>/dev/null
 git -C "$FLR" worktree remove --force "$FLH/wt-a" 2>/dev/null
 
+fls_heads=()
+for fls_i in 1 2 3; do
+    flr_case "fls-$fls_i"
+    fls_heads+=("$flr_head")
+    git -C "$FLR" worktree add -q --detach "$FLH/wt-s$fls_i" "$flr_head" || exit 1
+done
+FLS_PAR="$FLH/par"; mkdir -p "$FLS_PAR"
+flr_runs="$FLH/fls.runs"; : > "$flr_runs"
+for fls_i in 1 2 3; do
+    flq_bg "fls-$fls_i" "$FLH/wt-s$fls_i" "${fls_heads[fls_i-1]}" HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=60 FL_FIXTURE_PAR_DIR="$FLS_PAR"
+    eval "fls_pid$fls_i=$flq_pid"
+done
+fls_ok=1
+for fls_i in 1 2 3; do
+    fls_p="fls_pid$fls_i"
+    wait "${!fls_p}" || fls_ok=0
+done
+fls_max=$(sort -n "$FLS_PAR/seen" 2>/dev/null | tail -1)
+fls_two=$(grep -c '^2$' "$FLS_PAR/seen" 2>/dev/null)
+fls_expired=$(cat "$FLH"/fls-?.out 2>/dev/null | grep -c 'lock-wait-expired')
+fls_lockdirs=$(cut -f2 "$flr_runs.lockdirs" 2>/dev/null | sort -u | wc -l | tr -d ' ')
+fls_runs=$(wc -l < "$flr_runs.lockdirs" 2>/dev/null | tr -d ' ')
+if [ "$fls_ok" = 1 ] && [ "$fls_two" -ge 2 ] && [ "$fls_max" = 2 ] && [ "$(wc -l < "$FLS_PAR/seen" | tr -d ' ')" = 3 ]; then
+    pass 'FLS1 two slots run two fast-local runs in parallel and the third queues behind them'
+else
+    fail "FLS1 ok=$fls_ok seen=$(tr '\n' ' ' < "$FLS_PAR/seen" 2>/dev/null) out=$(cat "$FLH"/fls-?.out 2>/dev/null)"
+fi
+if [ "$fls_expired" = 0 ] && [ "$fls_lockdirs" = "$fls_runs" ] && [ "$fls_runs" -ge 3 ]; then
+    pass 'FLS2 concurrent slots never expire the lock and each run has its own scan-root lock dir'
+else
+    fail "FLS2 expired=$fls_expired lockdirs=$fls_lockdirs runs=$fls_runs"
+fi
+for fls_i in 1 2 3; do git -C "$FLR" worktree remove --force "$FLH/wt-s$fls_i" 2>/dev/null; done
+
+flr_case fls-same
+fls_same_head=$flr_head
+for fls_i in a b; do
+    git -C "$FLR" worktree add -q --detach "$FLH/wt-same-$fls_i" "$fls_same_head" || exit 1
+done
+FLS_PAR6="$FLH/par6"; mkdir -p "$FLS_PAR6"
+flr_runs="$FLH/fls-same.runs"; : > "$flr_runs"
+flq_bg fls-same-a "$FLH/wt-same-a" "$fls_same_head" HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=120 FL_FIXTURE_PAR_DIR="$FLS_PAR6"
+fls_pid_a=$flq_pid
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+    if compgen -G "$FLH/mutex/head-*.lock/pid" >/dev/null || ! kill -0 "$fls_pid_a" 2>/dev/null; then break; fi
+    sleep .1
+done
+fls_a_held=0
+if compgen -G "$FLH/mutex/head-*.lock/pid" >/dev/null && kill -0 "$fls_pid_a" 2>/dev/null; then fls_a_held=1; fi
+flq_bg fls-same-b "$FLH/wt-same-b" "$fls_same_head" HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=120 FL_FIXTURE_PAR_DIR="$FLS_PAR6"
+fls_pid_b=$flq_pid
+wait "$fls_pid_a"; fls_rc_a=$?
+wait "$fls_pid_b"; fls_rc_b=$?
+fls_p1=$(grep -c '^P1' "$flr_runs")
+fls_bad=$(cat "$FLH"/fls-same-?.out | grep -c 'invalid')
+fls_rec="$FLR/.git/fast-local/$fls_same_head.tsv"
+if [ "$fls_a_held" -eq 1 ] && [ "$fls_rc_a" -eq 0 ] && [ "$fls_rc_b" -eq 0 ] && [ "$fls_p1" -eq 1 ] && [ "$fls_bad" -eq 0 ] \
+   && grep -Eq '^status[[:space:]]+complete$' "$fls_rec"; then
+    pass 'FLS6 two same-commit runs on two slots serialize: both rc 0, one P1 run, record stays complete'
+else
+    fail "FLS6 rc a=$fls_rc_a b=$fls_rc_b p1=$fls_p1 invalid=$fls_bad out=$(cat "$FLH"/fls-same-?.out)"
+fi
+if [ ! -e "$FLH/himmel_tmp/fast-local/${fls_same_head:0:12}/tmp" ] && [ -z "$(find "$FLH/himmel_tmp/fast-local/${fls_same_head:0:12}" -mindepth 1 2>/dev/null)" ]; then
+    pass 'FLS6 per-run temp dirs are removed after both runs'
+else
+    fail "FLS6 leftover: $(find "$FLH/himmel_tmp/fast-local/${fls_same_head:0:12}" -mindepth 1 2>&1)"
+fi
+for fls_i in a b; do git -C "$FLR" worktree remove --force "$FLH/wt-same-$fls_i" 2>/dev/null; done
+
+flr_case fls-stale
+mkdir -p "$FLH/mutex/head-$flr_head.lock"
+printf '%s\n' 2147483646 > "$FLH/mutex/head-$flr_head.lock/pid"
+flr_run HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=20
+if [ "$rc" -eq 0 ] && [ ! -e "$FLH/mutex/head-$flr_head.lock" ] && [ ! -e "$FLH/mutex/head-$flr_head.lock.reclaim" ]; then
+    pass 'FLS8 a head lock left by a dead pid is reclaimed and the run completes'
+else
+    fail "FLS8 stale head lock: rc=$rc out=$out"
+fi
+
+cat > "$FLH/head-lock-race.sh" <<'EOS'
+#!/usr/bin/env bash
+set -uo pipefail
+. /dev/stdin <<< "$(sed -n -E '/^fl_head_lock_(stale|acquire)\(\) \{/,/^fl_mutex_acquire\(\) \{/p' "$1" | sed '$d')"
+fl_lock_dir="$2"; head_sha=deadbeef; FL_LOCK_WAIT=60
+holders="$2/holders"
+fl_head_lock_acquire || exit 3
+mkdir "$holders/$$" || exit 4
+[ "$(ls "$holders" | wc -l | tr -d ' ')" -le 1 ] || : > "$2/violation"
+sleep .3
+rmdir "$holders/$$"
+fl_head_lock_release
+EOS
+fls_race_bad=0
+for fls_trial in 1 2 3 4 5; do
+    fls_rd="$FLH/race-$fls_trial"
+    mkdir -p "$fls_rd/holders" "$fls_rd/head-deadbeef.lock"
+    printf '%s\n' 2147483646 > "$fls_rd/head-deadbeef.lock/pid"
+    fls_race_pids=()
+    for fls_i in 1 2 3 4 5 6; do
+        bash "$FLH/head-lock-race.sh" "$IS" "$fls_rd" &
+        fls_race_pids+=($!)
+    done
+    for fls_p in "${fls_race_pids[@]}"; do wait "$fls_p" || fls_race_bad=1; done
+    [ ! -e "$fls_rd/violation" ] || fls_race_bad=1
+done
+if [ "$fls_race_bad" = 0 ]; then
+    pass 'FLS9 six waiters racing a dead-pid head lock never hold it together'
+else
+    fail 'FLS9 head lock reclaim let two waiters hold it at once'
+fi
+
+flr_case fls-term
+(flr_hold_mutex "$FLH/term-ready" 0 "$FLH/term-release") &
+fls_term_holder=$!
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+    if [ -e "$FLH/term-ready" ] || ! kill -0 "$fls_term_holder" 2>/dev/null; then break; fi
+    sleep .1
+done
+flr_runs="$FLH/fls-term.runs"; : > "$flr_runs"
+flq_bg fls-term "$FLR" "$flr_head" SUITE_LOCK_WAIT=60
+fls_term_pid=$flq_pid
+for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+    if compgen -G "$FLH/mutex/head-*.lock/pid" >/dev/null || ! kill -0 "$fls_term_pid" 2>/dev/null; then break; fi
+    sleep .1
+done
+fls_term_ready=0
+if compgen -G "$FLH/mutex/head-*.lock/pid" >/dev/null && kill -0 "$fls_term_pid" 2>/dev/null; then fls_term_ready=1; fi
+fls_term_sent=1
+if [ "$fls_term_ready" -eq 1 ]; then kill -TERM "$fls_term_pid" && fls_term_sent=0; fi
+wait "$fls_term_pid" 2>/dev/null; fls_term_rc=$?
+: > "$FLH/term-release"
+wait "$fls_term_holder"
+if [ "$fls_term_ready" -eq 1 ] && [ "$fls_term_sent" -eq 0 ] && [ "$fls_term_rc" -eq 143 ] && ! compgen -G "$FLH/mutex/head-*.lock" >/dev/null; then
+    pass 'FLS10 TERM while waiting for a slot leaves no head lock behind'
+else
+    fail "FLS10 ready=$fls_term_ready sent=$fls_term_sent rc=$fls_term_rc leftover=$(ls "$FLH/mutex")"
+fi
+
+if compgen -G "$FLH/himmel_tmp/impacted-suites.*" >/dev/null; then
+    fail "FLS11 work dir leaked after TERM during the slot wait: $(ls -d "$FLH"/himmel_tmp/impacted-suites.* 2>&1)"
+else
+    pass 'FLS11 work dir removed after TERM during the slot wait'
+fi
+rm -rf -- "$FLH/mutex"
+echo "== fast-local slot count =="
+fls_slots() {
+    (cd "$FLH" && HIMMEL_TEST_FIXTURE="${FLS_FIX:-0}" HIMMEL_FAST_LOCAL_SLOTS="${FLS_ENV:-}" PATH="$FLH/nproc-bin:$PATH" bash -c '. <(sed -n "/^fl_cpus() {/,/^fl_mutex_acquire() {/p" "$1" | sed "\$d"); fl_fast_local_slots' _ "$IS")
+}
+mkdir -p "$FLH/nproc-bin"
+for fls_cpus in 1 8 15 16 32 64; do
+    printf '#!/usr/bin/env bash\necho %s\n' "$fls_cpus" > "$FLH/nproc-bin/nproc"
+    chmod +x "$FLH/nproc-bin/nproc"
+    case "$fls_cpus" in 1|8|15) fls_want=1 ;; 16) fls_want=2 ;; *) fls_want=4 ;; esac
+    fls_got=$(FLS_FIX=0 FLS_ENV='' fls_slots)
+    if [ "$fls_got" = "$fls_want" ]; then pass "FLS3 $fls_cpus cpus -> $fls_want slots"; else fail "FLS3 $fls_cpus cpus: got '$fls_got' want $fls_want"; fi
+done
+fls_got=$(FLS_FIX=0 FLS_ENV=3 fls_slots)
+if [ "$fls_got" = 3 ]; then pass 'FLS4 HIMMEL_FAST_LOCAL_SLOTS overrides cpu scaling'; else fail "FLS4 got '$fls_got'"; fi
+fls_got=$(FLS_FIX=0 FLS_ENV=0 fls_slots)
+if [ "$fls_got" = 4 ]; then pass 'FLS4 invalid HIMMEL_FAST_LOCAL_SLOTS=0 falls back to cpu scaling'; else fail "FLS4 zero got '$fls_got'"; fi
+fls_got=$(FLS_FIX=1 FLS_ENV='' fls_slots)
+if [ "$fls_got" = 1 ]; then pass 'FLS5 fixture mode defaults to one slot'; else fail "FLS5 got '$fls_got'"; fi
+fls_got=$(FLS_FIX=1 FLS_ENV=2 fls_slots)
+if [ "$fls_got" = 2 ]; then pass 'FLS5 fixture mode honours an explicit slot count'; else fail "FLS5 explicit got '$fls_got'"; fi
+for fls_big in 17 99 4611686018427387904; do
+    fls_got=$(FLS_FIX=0 FLS_ENV="$fls_big" fls_slots)
+    if [ "$fls_got" = 16 ]; then pass "FLS7 HIMMEL_FAST_LOCAL_SLOTS=$fls_big clamps to 16"; else fail "FLS7 $fls_big got '$fls_got'"; fi
+done
+
 flq_hdr_keys() { awk '/^scripts\//{exit} {print $1}' "$1" | LC_ALL=C sort | tr '\n' ' '; }
 flr_case flq2-run; : > "$flq_tel"
 flr_run "${flq_env[@]}"
@@ -3105,11 +3340,12 @@ rm -f "$FLR/throwaway"
 flq_expect 'FLQ2 dirty tree after acquire' dirty 0 number uncontended null null 2
 
 flr_case flq2-setup
-mkdir -p "$FLH/himmel_tmp/fast-local/${flr_head:0:12}"
-: > "$FLH/himmel_tmp/fast-local/${flr_head:0:12}/tmp"
+mkdir -p "$FLH/himmel_tmp/fast-local"
+rm -rf "$FLH/himmel_tmp/fast-local/${flr_head:0:12}"
+: > "$FLH/himmel_tmp/fast-local/${flr_head:0:12}"
 : > "$flq_tel"
 flr_run "${flq_env[@]}"
-flq_expect 'FLQ2 setup error under the EXIT trap (fl_tmp is a regular file)' setup-error 0 number uncontended null null 2
+flq_expect 'FLQ2 setup error under the EXIT trap (the head temp dir is a regular file)' setup-error 0 number uncontended null null 2
 rm -f "$FLH/himmel_tmp/fast-local/${flr_head:0:12}/tmp"
 
 flr_case flq2-interrupt

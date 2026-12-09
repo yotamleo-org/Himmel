@@ -14,7 +14,7 @@ import { pageHref } from "../../public/nav.js";
 import { FLEET_URL } from "./stream";
 import { FleetFilterBar } from "./FleetMenu";
 import { chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, NO_FILTERS, rowHref, runHash, shortName, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Thread } from "./fleet-model";
-import { BoardContext, cardOf, DrawerView, Legend, SectionsStrip, StageDots, StateChip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
+import { BoardContext, cardOf, DrawerView, IncomingQueue, Legend, SectionsStrip, StageDots, StateChip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
 import { joinBoard, needsShown, openAt, parseView, viewHash, type Drawer, type Stage } from "./board-model";
 export { rowHref, orphanReason, visibleRows, consoleGroups, type Row } from "./fleet-model";
 type Node = { row: Row; kids: Node[] };
@@ -126,8 +126,8 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
   const unavailable = fleet?.census === "unavailable";
   const known = !selected || all.some((r) => r.name === selected || r.console === selected || r.parent === selected);
 
-  const boardConsole = selected ?? all.filter((r) => r.role === "console" && r.live !== false && r.state !== "wrapped").sort((a, b) => (b.runtime?.startedAt ?? 0) - (a.runtime?.startedAt ?? 0))[0]?.name ?? null;
-  const { board, error: boardError } = useBoard(token, boardConsole);
+  const boardChief = selected ?? all.filter((r) => r.role === "console" && r.live !== false && r.state !== "wrapped").sort((a, b) => (b.runtime?.startedAt ?? 0) - (a.runtime?.startedAt ?? 0))[0]?.name ?? null;
+  const { board, error: boardError } = useBoard(token, boardChief);
   const rollup = useRollup(token);
   const joined = useMemo(() => (board ? joinBoard(all, board) : []), [all, board]);
   const needs = needsShown(joined, all, filters).filter((j) => !s.attention.operator.some((a) => a.row.name === j.row?.name));
@@ -176,10 +176,10 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
           <nav className="bd-tabs" aria-label="Fleet views">
             {(["fleet", "trends"] as const).map((t) => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{t === "fleet" ? "Fleet" : "Trends"}</button>)}
           </nav>
-          {boardConsole && <span className="bd-aside">chief <b>{boardConsole}</b>{board && ` · read ${board.generated_at.slice(11, 16)}`}</span>}
-          {boardConsole && boardError && tab === "fleet" && <span className="quiet" role="status">{`board: ${boardError}`}</span>}
+          {boardChief && <span className="bd-aside">chief <b>{boardChief}</b>{board && ` · read ${board.generated_at.slice(11, 16)}`}</span>}
+          {boardChief && boardError && tab === "fleet" && <span className="quiet" role="status">{`board: ${boardError}`}</span>}
         </div>
-        {tab === "trends" && <Trends board={board} boardError={boardError} rollup={rollup} chief={boardConsole} onCard={(card) => setPanel({ kind: "card", card })} />}
+        {tab === "trends" && <Trends board={board} boardError={boardError} rollup={rollup} chief={boardChief} onCard={(card) => setPanel({ kind: "card", card })} />}
         {tab === "fleet" && board && <Legend board={board} groups={["verb", "stage", "state"]} />}
         {tab === "fleet" && board && <SectionsStrip sections={board.sections} />}
         {tab === "fleet" && <>
@@ -218,6 +218,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
         {s.finished.length > 0 && <Section id="finished" title="Finished" count={counts.finished} initial={false} force={filters.finished} className="fleet-closed">
           <Finished entries={s.finished} token={token} now={now} />
         </Section>}
+        {(board?.queue || boardError) && <IncomingQueue queue={board?.queue} boardError={boardError} />}
         </>}
       </main>
       {board && <DrawerView token={token} board={board} joined={joined} drawer={drawer} panel={panel} now={now} set={setDrawer} setPanel={setPanel} close={closeDrawer} />}

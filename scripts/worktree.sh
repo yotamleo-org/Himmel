@@ -1752,7 +1752,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
     if [ -n "$dedupe_tmp" ]; then
         case "$PRIMARY_WORKTREE" in "$dedupe_tmp"/*) dedupe_scratch=1 ;; esac
     fi
-    if [ "$DRY_RUN" -eq 0 ] && [ $((PRUNED + PARTIAL)) -gt 0 ] && [ -f "$SCRIPT_DIR/setup/dedupe-plugin-installs.sh" ] \
+    if [ "$DRY_RUN" -eq 0 ] && [ -f "$SCRIPT_DIR/setup/dedupe-plugin-installs.sh" ] \
         && { [ -n "${HIMMEL_INSTALLED_PLUGINS_JSON:-}" ] || [ "$dedupe_scratch" -eq 0 ]; }; then
         bash "$SCRIPT_DIR/setup/dedupe-plugin-installs.sh" --prune-gone --apply >/dev/null 2>&1 || true
     fi

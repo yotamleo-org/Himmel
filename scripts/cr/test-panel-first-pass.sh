@@ -966,6 +966,7 @@ p_eq "$(wc -l < "$CALL_LOG" | tr -d ' ')" 1 "F1 no-dispatch: the panel is called
 assert_has "$p_err" "critic panel found no cross-family critic (exit 9" "F1 no-dispatch: stderr names exit 9"
 assert_lacks "$p_err" "all critics failed" "F1 no-dispatch: not described as all critics failed"
 p_eq "$(p_calls "abort --branch feature --head $p_h2")" 1 "F1 no-dispatch: the give-back is requested (review-round.sh abort)"
+p_eq "$(p_f "$pa" round)" 2 "F1 no-dispatch: the round is given back"
 p_eq "$(p_calls 'abort --unanswered')" 0 "F1 no-dispatch: not through the unanswered give-back"
 pa="$tmp/p-f1-failed"; p_seed "$pa"
 P_ENV=(STUB_ROWS="codex:unavailable:timeout" FAKE_RC=9); p_run "$pa" "$p_h2"

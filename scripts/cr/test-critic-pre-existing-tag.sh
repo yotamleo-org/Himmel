@@ -82,6 +82,7 @@ run_tag() {
         --branch feature --ledger-append "$stub" "$@") 2>"$tmp/err" )"; rc=$?
     err="$(cat "$tmp/err")"
     amends="$(cat "$AMEND_LOG" 2>/dev/null)"
+    pre_amends="$(printf '%s\n' "$amends" | grep -F 'pre_existing=' || true)"
 }
 
 run_tag --increment --from "$p1"
@@ -89,21 +90,21 @@ assert_eq "$rc" "0" "T1 an increment round exits 0 ($err)"
 assert_has "$out" "- [codex-2]: imp on base code far from the change [pre-existing] [a.txt:8]" "T1 an Important on base code outside every hunk gets [pre-existing]"
 assert_has "$amends" "amend --branch feature --head $p2 --id codex-2 --set pre_existing=true" "T1 the tag is recorded as an amend with the pre_existing field"
 assert_has "$out" "- [codex-12]: imp on base code far from the deletion [pre-existing] [b.txt:9]" "T1 base code outside a deletion hunk's window is [pre-existing]"
-assert_eq "$(printf '%s\n' "$amends" | grep -c .)" "2" "T1 exactly the two out-of-hunk Importants are amended"
+assert_eq "$(printf '%s\n' "$pre_amends" | grep -c .)" "2" "T1 exactly the two out-of-hunk Importants get a pre_existing amend"
 assert_has "$out" "- [codex-3]: imp on the PRs round-1 code [outside-delta] [a.txt:12]" "T1 a line the PR added in round 1, outside the delta hunks, gets [outside-delta]"
 assert_lacks "$out" "round-1 code [pre-existing]" "T1 a line the PR changed is never [pre-existing]"
-assert_lacks "$amends" "codex-3" "T1 [outside-delta] is informational: no amend"
+assert_lacks "$pre_amends" "codex-3" "T1 [outside-delta] is informational: no pre_existing amend"
 assert_has "$out" "- [codex-10]: imp on an unchanged context line of the delta hunk [a.txt:3]" "T1 an unchanged context line of the delta hunk is NOT tagged (the delta may have broken it)"
-assert_lacks "$amends" "codex-10" "T1 a context-line citation earns no amend"
+assert_lacks "$pre_amends" "codex-10" "T1 a context-line citation earns no pre_existing amend"
 assert_has "$out" "- [codex-11]: imp on a context line beside a deletion-only hunk [b.txt:4]" "T1 a citation beside a deletion-only hunk is NOT tagged"
-assert_lacks "$amends" "codex-11" "T1 a deletion-only hunk's neighbour earns no amend"
+assert_lacks "$pre_amends" "codex-11" "T1 a deletion-only hunk's neighbour earns no pre_existing amend"
 assert_has "$out" "- [codex-4]: imp on the delta [a.txt:1]" "T1 an Important on the delta is left as it is"
 assert_has "$out" "- [codex-1]: crit on base code [a.txt:8]" "T1 a Critical on base code is untouched (I1)"
-assert_lacks "$amends" "codex-1 " "T1 a Critical gets no amend (I1)"
+assert_lacks "$pre_amends" "codex-1 " "T1 a Critical gets no pre_existing amend (I1)"
 assert_has "$out" "- [codex-5]: imp from context on base code [context] [a.txt:8]" "T1 a [context] Important is untouched (S2)"
-assert_lacks "$amends" "codex-5" "T1 a [context] Important gets no amend (S2)"
+assert_lacks "$pre_amends" "codex-5" "T1 a [context] Important gets no pre_existing amend (S2)"
 assert_has "$out" "- [codex-6]: model says it is old [a.txt:1]" "T1 a [pre-existing] the model wrote is stripped, not trusted"
-assert_lacks "$amends" "codex-6" "T1 a model-written [pre-existing] earns no amend"
+assert_lacks "$pre_amends" "codex-6" "T1 a model-written [pre-existing] earns no pre_existing amend"
 assert_has "$out" "- [codex-7]: imp in a file that is not there [missing.txt:1]" "T1 a citation git blame cannot place is untouched"
 assert_has "$out" "- [codex-8]: imp with a symbol citation [a.txt#base2]" "T1 a symbol citation is untouched"
 assert_has "$out" "- [codex-9]: sug on base code [a.txt:8]" "T1 a Suggestion is untouched"
@@ -119,7 +120,47 @@ git -C "$repo" config diff.context 10
 run_tag --increment --from "$p1"
 git -C "$repo" config diff.context 3
 assert_has "$out" "- [codex-2]: imp on base code far from the change [a.txt:8]" "T2b a line shown through the repository's diff.context is NOT tagged"
-assert_eq "$amends" "" "T2b a line shown through diff.context earns no amend"
+assert_eq "$pre_amends" "" "T2b a line shown through diff.context earns no pre_existing amend"
+
+inc_findings='## Critical Issues (1 found)
+- [codex-21]: crit on a round-1 line [a.txt:12]
+## Important Issues (1 found)
+- [codex-22]: imp on base code far from the change [a.txt:8]
+## Suggestions (2 found)
+- [codex-20]: sug inside the increment [a.txt:1]
+- [codex-23]: sug with a symbol citation [a.txt#base2]'
+saved_findings="$findings"
+findings="$inc_findings"
+run_tag --increment --from "$p1"
+assert_has "$amends" "amend --branch feature --head $p2 --id codex-20 --set increment=in" "INC1 a Suggestion inside the increment gets increment=in"
+assert_has "$amends" "--id codex-21 --set increment=outside-delta" "INC2 a Critical on a round-1 line gets increment=outside-delta"
+assert_has "$out" "- [codex-21]: crit on a round-1 line [a.txt:12]" "INC2 the Critical carries no tag"
+assert_lacks "$pre_amends" "codex-21" "INC2 the Critical gets no pre_existing amend"
+assert_has "$amends" "--id codex-22 --set increment=pre-existing" "INC1 an Important on base code is stamped pre-existing"
+assert_lacks "$amends" "codex-23" "INC1 a symbol citation is not stamped"
+run_tag
+assert_lacks "$amends" "increment=" "INC4 no stamp without --increment"
+findings="$saved_findings"
+
+run_tag --increment --from "$p1"
+expected_out='## Critical Issues (1 found)
+- [codex-1]: crit on base code [a.txt:8]
+## Important Issues (10 found)
+- [codex-2]: imp on base code far from the change [pre-existing] [a.txt:8]
+- [codex-3]: imp on the PRs round-1 code [outside-delta] [a.txt:12]
+- [codex-4]: imp on the delta [a.txt:1]
+- [codex-5]: imp from context on base code [context] [a.txt:8]
+- [codex-6]: model says it is old [a.txt:1]
+- [codex-7]: imp in a file that is not there [missing.txt:1]
+- [codex-8]: imp with a symbol citation [a.txt#base2]
+- [codex-10]: imp on an unchanged context line of the delta hunk [a.txt:3]
+- [codex-11]: imp on a context line beside a deletion-only hunk [b.txt:4]
+- [codex-12]: imp on base code far from the deletion [pre-existing] [b.txt:9]
+## Suggestions (1 found)
+- [codex-9]: sug on base code [a.txt:8]'
+assert_eq "$out" "$expected_out" "INC3 the Important fixture's stdout is unchanged by the stamp"
+assert_eq "$pre_amends" "amend --branch feature --head $p2 --id codex-2 --set pre_existing=true --reason critic-pre-existing-tag.py: git blame places the cited line before the PR
+amend --branch feature --head $p2 --id codex-12 --set pre_existing=true --reason critic-pre-existing-tag.py: git blame places the cited line before the PR" "INC3 the pre_existing amends are unchanged"
 
 run_tag --from "$p1"
 assert_eq "$out" "$findings" "T3 without --increment the findings pass through unchanged (S3)"

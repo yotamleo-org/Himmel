@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as sources from "../health-sources";
-import { rollupToolHealth } from "../../eval/worker-digest/tool-health.mjs";
+import { GUARD_FP_VERDICT, guardFpFromLogs, guardVerdict, rollupToolHealth } from "../../eval/worker-digest/tool-health.mjs";
 import { buildRecord } from "../../eval/worker-digest/tool-health-record.mjs";
 import { startServer } from "../server";
 import { navLinks, parseLanding } from "../public/nav.js";
@@ -12,6 +12,7 @@ import { navLinks, parseLanding } from "../public/nav.js";
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 const agent = { id: "main", role: "agent", kind: null, model: "gpt-6.1-sol" };
+const isolated = (dir: string) => ({ ...process.env, HOME: dir, HIMMELCTL_CACHE_DIR: join(dir, "himmelctl-cache") });
 function seed() {
   const dir = mkdtempSync(join(tmpdir(), "tool-health-")); dirs.push(dir);
   const evals = join(dir, "eval.jsonl"), failures = join(dir, "fail.jsonl");
@@ -29,7 +30,7 @@ function seed() {
       tool_health: [{ agent, lane: s.lane, tool: "Bash", calls: s.bash, failures: s.errors + s.denied, errors: s.errors, denials: s.denied, classes: { ...(s.denied ? { "denied/read-clamp": s.denied } : {}), ...(s.errors ? { "error/Bash": s.errors } : {}) } }, { agent, lane: s.lane, tool: "Read", calls: s.read, failures: 0, errors: 0, denials: 0, classes: {} }],
       failures: [row("denied/read-clamp", s.denied, s.recovered), ...(s.errors ? [row("error/Bash", s.errors, null)] : [])] };
     const file = join(dir, `digest${i}.json`); writeFileSync(file, JSON.stringify(digest));
-    const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", file, "--lane", s.lane, "--worker", `N${i + 1}`, "--failures-ledger", failures, "--eval-ledger", evals, "--state-dir", join(dir, "state")]);
+    const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", file, "--lane", s.lane, "--worker", `N${i + 1}`, "--failures-ledger", failures, "--eval-ledger", evals, "--state-dir", join(dir, "state")], { env: isolated(dir) });
     expect(r.exitCode).toBe(0);
   }
   const config = join(dir, "claude-config"); mkdirSync(config);
@@ -74,7 +75,7 @@ test("recorded worker-doc lane overrides extractor provenance and stamps every p
   const env = seed(), dir = dirs[dirs.length - 1];
   const doc = join(dir, "worker.md"), file = join(dir, "digest0.json"), evals = join(dir, "doc-eval.jsonl"), state = join(dir, "doc-state");
   writeFileSync(doc, "> Sibling N2 uses native lane.\n# N1 (gpt-6.1-sol, cloud lane, headed)\n");
-  const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", file, "--doc", doc, "--worker", "N1", "--failures-ledger", join(dir, "doc-fail.jsonl"), "--eval-ledger", evals, "--state-dir", state]);
+  const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", file, "--doc", doc, "--worker", "N1", "--failures-ledger", join(dir, "doc-fail.jsonl"), "--eval-ledger", evals, "--state-dir", state], { env: isolated(dir) });
   expect(r.exitCode).toBe(0);
   const row = JSON.parse(readFileSync(evals, "utf8"));
   expect(row.lane).toBe("cloud");
@@ -83,6 +84,24 @@ test("recorded worker-doc lane overrides extractor provenance and stamps every p
   expect(saved.lane).toBe("cloud");
   expect(saved.tool_health.every((h: any) => h.lane === "cloud")).toBe(true);
   expect(read({ ...env, HIMMEL_EVAL_RUNS_LEDGER: evals }).daily[0].lane).toBe("cloud");
+});
+
+test("a native launch record in the caller's cache does not override the worker doc's cloud lane", () => {
+  const parent = mkdtempSync(join(tmpdir(), "tool-health-parent-")); dirs.push(parent);
+  mkdirSync(join(parent, "launch-logs"));
+  writeFileSync(join(parent, "launch-logs", "worker.log"), "headed-arm-worker: profile=user lane=native model=opus role=resume session=worker launched=2026-11-28T06:41:13Z\n");
+  const saved = { HOME: process.env.HOME, HIMMELCTL_CACHE_DIR: process.env.HIMMELCTL_CACHE_DIR };
+  process.env.HOME = parent; process.env.HIMMELCTL_CACHE_DIR = parent;
+  try {
+    seed(); const dir = dirs[dirs.length - 1];
+    const doc = join(dir, "worker.md"), evals = join(dir, "parent-eval.jsonl");
+    writeFileSync(doc, "# N1 (gpt-6.1-sol, cloud lane, headed)\n");
+    const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", join(dir, "digest0.json"), "--doc", doc, "--worker", "N1", "--failures-ledger", join(dir, "parent-fail.jsonl"), "--eval-ledger", evals, "--state-dir", join(dir, "parent-state")], { env: isolated(dir) });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(readFileSync(evals, "utf8")).lane).toBe("cloud");
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
 });
 
 test("a session with no tool_health is left out of the denominators and counted, so the window keeps its numbers", () => {
@@ -1770,4 +1789,88 @@ test("source-coverage-names-the-measured-population-and-what-is-not-integrated",
   const note = (/<p class="sub" data-note="coverage">([^<]*)</.exec(html) || [])[1] || "";
   expect(note).toContain("ingested Claude Code journal attempts");
   expect(note).toContain("native Codex and T3 not integrated");
+});
+
+const FP_FX = resolve(import.meta.dir, "../../eval/worker-digest/fixtures/guard-fp");
+const fpWindow = { firstDay: "2026-12-01", lastDay: "2026-12-01", logs: [join(FP_FX, "fp-fixture-runs.jsonl")] };
+const fpGuards = (r: any) => Object.fromEntries(r.guards.map((g: any) => [g.member, g]));
+const fpFixture = () => guardFpFromLogs({ HOME: tmpdir(), CLAUDE_CONFIG_DIR: FP_FX }, null, fpWindow);
+
+test("guard false-positive signals: the fixture log and transcript give the exact per-guard numbers", () => {
+  const r = fpFixture();
+  expect(r).toMatchObject({ state: "ok", denies: 4, joined: 3, sessions: 2, transcripts: 1, reaction_window: 6 });
+  const g = fpGuards(r);
+  expect(g["block-edit-live-settings.sh"]).toMatchObject({ refusals: 3, joined: 3, reached_anyway: 2, reshaped: 1, switched_tool: 1, stopped: 1,
+    reaction_tokens: 29, reaction_cache_read_tokens: 660, bash_joined: 2, no_write_verb: 1, no_write_verb_rate: 0.5, verdict: "keep" });
+  expect(g["block-edit-live-settings.sh"].reached_anyway_rate).toBeCloseTo(2 / 3, 10);
+  expect(g["guard-pr-check-literal.sh"]).toMatchObject({ refusals: 1, joined: 1, reached_anyway: 1, reshaped: 1, reaction_tokens: 10, reaction_cache_read_tokens: 200, bash_joined: 1, no_write_verb: 0, no_write_verb_rate: 0 });
+  expect(g["guard-bus-store.sh"]).toMatchObject({ refusals: 1, joined: 0, reached_anyway_rate: null, no_write_verb_rate: null });
+  expect(g["read-clamp.sh"]).toBeUndefined();
+});
+
+test("guard false-positive signals: a broken callId join leaves every refusal unmatched", () => {
+  const dir = mkdtempSync(join(tmpdir(), "guard-fp-")); dirs.push(dir);
+  const proj = join(dir, "projects", "-proj"); mkdirSync(proj, { recursive: true });
+  writeFileSync(join(proj, "sess-fp.jsonl"), readFileSync(join(FP_FX, "projects", "-proj", "sess-fp.jsonl"), "utf8").replaceAll("toolu_", "other_"));
+  const r = guardFpFromLogs({ HOME: dir, CLAUDE_CONFIG_DIR: dir }, null, fpWindow);
+  expect(r.joined).toBe(0);
+  expect(r.guards.every((g: any) => g.joined === 0 && g.reached_anyway_rate === null)).toBe(true);
+});
+
+function fpTranscript(lines: any[]) {
+  const dir = mkdtempSync(join(tmpdir(), "guard-fp-")); dirs.push(dir);
+  const proj = join(dir, "projects", "-proj"); mkdirSync(proj, { recursive: true });
+  writeFileSync(join(proj, "sess-fp.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  return dir;
+}
+const fpUse = (id: string, mid: string, command: string) => ({ type: "assistant", message: { id: mid, usage: { output_tokens: 1 }, content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
+const fpResult = (id: string, over: any = {}) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok", ...over }] } });
+const fpRun = (dir: string) => guardFpFromLogs({ HOME: dir, CLAUDE_CONFIG_DIR: dir }, null, fpWindow).guards.find((g: any) => g.member === "block-edit-live-settings.sh");
+
+test("a later call with no recorded result, or one issued in the refused call's own message, is not a reaction", () => {
+  const cmd = "sed -i s/foo/bar/ /home/u/.claude/settings.json";
+  const refused = [fpUse("toolu_A", "m1", cmd), fpResult("toolu_A", { is_error: true, content: "PreToolUse:Bash hook error: blocked" })];
+  expect(fpRun(fpTranscript([...refused, fpUse("toolu_A2", "m2", cmd)]))).toMatchObject({ joined: 1, reached_anyway: 0, stopped: 1 });
+  expect(fpRun(fpTranscript([...refused, fpUse("toolu_A2", "m2", cmd), fpResult("toolu_A2")]))).toMatchObject({ reached_anyway: 1 });
+  expect(fpRun(fpTranscript([fpUse("toolu_A", "m1", cmd), fpUse("toolu_A2", "m1", cmd), fpResult("toolu_A", { is_error: true, content: "PreToolUse:Bash hook error: blocked" }), fpResult("toolu_A2")]))).toMatchObject({ reached_anyway: 0, stopped: 1 });
+});
+
+test("a missing or unreadable log set reads absent, and a write guard with no matched Bash call is never harmful", () => {
+  expect(guardFpFromLogs({ HOME: tmpdir(), CLAUDE_CONFIG_DIR: tmpdir() }, null, { ...fpWindow, logs: [join(tmpdir(), "no-such-hook-runs.jsonl")] })).toEqual({ state: "absent", logs_unreadable: 0 });
+  expect(guardFpFromLogs({ HOME: tmpdir(), CLAUDE_CONFIG_DIR: tmpdir() }, null, { ...fpWindow, logs: [tmpdir()] })).toEqual({ state: "absent", logs_unreadable: 1 });
+  const bare = { refusals: 500, joined: 480, reached_anyway_rate: 0.6, no_write_verb_rate: null };
+  expect(guardVerdict({ ...bare, member: "block-edit-live-settings.sh" })).toBe("keep");
+  expect(guardVerdict({ ...bare, member: "block-tail-pipe-on-gates.sh" })).toBe("harmful");
+});
+
+test("a guard that fires often and mostly changes nothing is harmful, anything under the thresholds is keep", () => {
+  const row = (over: any) => ({ refusals: 500, joined: 480, reached_anyway_rate: 0.6, no_write_verb_rate: null, ...over });
+  expect(guardVerdict(row({}))).toBe("harmful");
+  expect(guardVerdict(row({ refusals: 99 }))).toBe("keep");
+  expect(guardVerdict(row({ joined: 29 }))).toBe("keep");
+  expect(guardVerdict(row({ reached_anyway_rate: 0.39 }))).toBe("keep");
+  expect(guardVerdict(row({ no_write_verb_rate: 0.1 }))).toBe("keep");
+  expect(guardVerdict(row({ no_write_verb_rate: 0.8 }))).toBe("harmful");
+  expect(GUARD_FP_VERDICT).toEqual({ minRefusals: 100, minJoined: 30, minReachedAnywayRate: 0.4, minNoWriteVerbRate: 0.4 });
+});
+
+test("chain logs also come from every T3 worktree, and one call seen in two logs counts once", () => {
+  const env: any = seed(), repo = join(env.HOME, "repo");
+  const put = (dir: string, rows: any[]) => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "hook-runs.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n"); };
+  put(join(repo, ".claude", "logs"), [runRow(1, [runMember()])]);
+  put(join(env.HOME, ".t3", "worktrees", "proj", "wt-a", ".claude", "logs"), [runRow(1, [runMember()]), runRow(2, [runMember()])]);
+  put(join(env.HOME, ".t3", "worktrees", "proj", "wt-b", ".claude", "logs"), [runRow(3, [runMember()])]);
+  const chain = (sources as any).readToolHealth(env, new URLSearchParams(), B_NOW, { rtk: () => ({ state: "absent" }), repoRoot: repo }).chain;
+  expect(chain).toMatchObject({ sources: { run: { files: 3 } }, denials: 3 });
+  expect(chain.audit.duplicates).toBe(1);
+});
+
+test("the page shows each guard's refusals, reached-anyway, no-write-verb, reaction tokens and verdict", async () => {
+  const fp = fpFixture();
+  const html = await page(roll([bEval(1, [bTool("Read", 5, {})])], [], { guardFp: () => fp }));
+  const row = Object.fromEntries(cells(html, "data-guard-fp").map(([k, c]: any) => [k, c]));
+  expect(row["block-edit-live-settings.sh"]).toEqual(["block-edit-live-settings", "3", "3", "66.7%", "50.0%", "29 (+660 cache reads)", "Keep (too few matched to judge)"]);
+  expect(row["guard-bus-store.sh"].slice(1, 6)).toEqual(["1", "0", "—", "—", "0 (+0 cache reads)"]);
+  const absent = await page(roll([bEval(1, [bTool("Read", 5, {})])], [], { guardFp: () => ({ state: "absent" }) }));
+  expect(absent).toContain('data-guard-fp-state="absent"');
 });

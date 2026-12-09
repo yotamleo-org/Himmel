@@ -37,7 +37,7 @@ export function aliasOfModel(table, model) {
 }
 
 const NATIVE_ENTRIES = ['native', 'parent', 'api'];
-const KNOWN_PROVIDERS = ['anthropic', 'openai-codex', 'google-antigravity'];
+const KNOWN_PROVIDERS = ['anthropic', 'openai-codex', 'google-antigravity', 'grok-harness'];
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'];
 const claudeLanes = (registry) => (registry.lanes ?? []).filter((l) => l.class === 'claude-tier');
 const rankedClass = (m) => (present(m?.model_class) && m.model_class !== 'none' ? m.model_class : null);
@@ -103,6 +103,9 @@ export function rankedModels(registry, entry, cls, chainName, { effort = null, k
     const specA = Array.isArray(a.model.allowed_kinds) && present(kind) && a.model.allowed_kinds.includes(kind) ? 0 : 1;
     const specB = Array.isArray(b.model.allowed_kinds) && present(kind) && b.model.allowed_kinds.includes(kind) ? 0 : 1;
     if (specA !== specB) return specA - specB;
+    const prefA = a.model.prefer_chains?.includes(chainName) ? 0 : 1;
+    const prefB = b.model.prefer_chains?.includes(chainName) ? 0 : 1;
+    if (prefA !== prefB) return prefA - prefB;
     const fitsWithoutLift = (m) => {
       if (!present(effort)) return 0;
       const ce = effortsForClass(m, cls) ?? [];
@@ -407,7 +410,7 @@ function pickLane(table, registry, snapshot, chainName, cls, ask) {
   const cands = candidates(registry, snapshot, chainName, chain, cls, { effort: ask._target_effort ?? null, kind: ask.kind, provider: ask.provider });
   if (present(ask.provider)) return pickPinnedProvider(cands, chainName, cls, ask);
   if (present(ask.exclude_family)) return pickExcludedFamily(cands, chainName, cls, ask);
-  const nativeCand = cands.find((c) => c.entry === 'native');
+  const nativeCand = cands.find((c) => NATIVE_ENTRIES.includes(c.entry));
   const eligible = cands.filter((c) => {
     if (!c.up || chain.fallback?.[c.entry] === 'explicit-only') return false;
     if (chain.fallback?.[c.entry] === 'native-spent' && nativeCand?.bank !== 'spent') return false;
@@ -532,7 +535,8 @@ export function decide(table, snapshot, ask, registry = loadRegistry()) {
   if (present(ask.agent_type)) {
     const mapped = own(table.agent_types, ask.agent_type);
     const leafToResearch = ask.kind === 'research' && table.rows.some((r) => r.kinds.includes(mapped) && fieldOf(r, 'class') === 'leaf');
-    if (mapped && mapped !== ask.kind && !leafToResearch) return refuse('kind-mismatch', `agent type ${ask.agent_type} is kind ${mapped}, not ${ask.kind}`);
+    const alsoKind = own(table.agent_also_kinds, ask.agent_type)?.includes(ask.kind);
+    if (mapped && mapped !== ask.kind && !leafToResearch && !alsoKind) return refuse('kind-mismatch', `agent type ${ask.agent_type} is kind ${mapped}, not ${ask.kind}`);
   }
 
   const facts = computeFacts(table, snapshot, ask);
@@ -732,8 +736,10 @@ export function collect(ask, { lanes = true, deps = {} } = {}) {
   const ctx = deps.ctx ?? buildCtx(REPO_ROOT, process.env);
   const matrix = deps.egressMatrix ?? loadMatrix();
   const resolved = new Set(resolveLanes(registry, ctx).map((l) => l.id));
+  const cooling = activeCooldowns(deps.providerHealth ?? readProviderHealth(), deps.now ?? Date.now());
   const probeGemini = Boolean(
-    ask.provider === 'google-antigravity'
+    cooling.has('anthropic')
+    || ask.provider === 'google-antigravity'
     || String(ask.named_lane ?? '').startsWith('antigravity-t3')
     || ask.exclude_family === 'anthropic',
   );
@@ -755,7 +761,44 @@ export function collect(ask, { lanes = true, deps = {} } = {}) {
     }
     snapshot.lanes[rawLane.id] = entry;
   }
+  if (cooling.size) {
+    snapshot.cooldowns = Object.fromEntries(cooling);
+    if (cooling.has('anthropic')) {
+      for (const id of ['parent', 'api']) {
+        snapshot.lanes[id] = { ...snapshot.lanes[id], up: false, bank: 'spent', cooldown: true };
+      }
+    }
+    for (const rawLane of registry.lanes ?? []) {
+      const eff = effectiveLane(registry, rawLane);
+      if (!cooling.has(eff.provider ?? (eff.class === 'claude-tier' ? 'anthropic' : null))) continue;
+      const entry = snapshot.lanes[rawLane.id];
+      entry.up = false;
+      entry.bank = 'spent';
+      entry.cooldown = true;
+      for (const m of Object.values(entry.models ?? {})) m.bank = 'spent';
+    }
+  }
   return snapshot;
+}
+
+export const providerHealthPath = (env = process.env) => env.HIMMEL_PROVIDER_HEALTH || join(homedir(), '.himmel', 'state', 'provider-health.json');
+
+export function readProviderHealth(path = providerHealthPath()) {
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8'));
+    return parsed && typeof parsed === 'object' && parsed.providers && typeof parsed.providers === 'object' ? parsed.providers : {};
+  } catch {
+    return {};
+  }
+}
+
+export function activeCooldowns(providers, now = Date.now()) {
+  const out = new Map();
+  for (const [provider, row] of Object.entries(providers ?? {})) {
+    const until = Date.parse(row?.cooldown_until);
+    if (Number.isFinite(until) && until > now) out.set(provider, row.cooldown_until);
+  }
+  return out;
 }
 
 export function parseFrontmatter(path) {
@@ -771,7 +814,7 @@ export function parseFrontmatter(path) {
   return out;
 }
 
-const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint', 'record', 'need-effort', 'escalation']);
+const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint', 'check-resilience', 'record', 'need-effort', 'escalation']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -1363,6 +1406,38 @@ export function lintTable(table, { registry, agents, policy, paragraphs }) {
   return gaps;
 }
 
+function familiesFor(table, registry, chainName, cls) {
+  const chain = table.chains[chainName];
+  const out = new Set();
+  for (const entry of chain?.lanes ?? []) {
+    const native = NATIVE_ENTRIES.includes(entry);
+    if (!native && (chain.named_only?.includes(entry) || chain.fallback?.[entry] === 'explicit-only')) continue;
+    for (const r of rankedModels(registry, entry, cls, chainName)) out.add(r.lane.provider ?? 'anthropic');
+  }
+  return out;
+}
+
+export function resilienceGaps(table, registry) {
+  const rule = table.resilience;
+  if (!rule) return ['routing-table.json has no resilience block'];
+  const min = rule.min_families ?? 2;
+  const slots = [
+    ...(rule.capability?.classes ?? []).map((cls) => [`capability class ${cls}`, rule.capability.chain, cls]),
+    ...(rule.chief?.classes ?? []).map((cls) => [`chief chain class ${cls}`, rule.chief.chain, cls]),
+    ...Object.entries(rule.cr_slots ?? {}).map(([name, s]) => [`CR slot ${name}`, s.chain, s.class]),
+  ];
+  const gaps = [];
+  for (const [label, chainName, cls] of slots) {
+    const families = familiesFor(table, registry, chainName, cls);
+    for (const gone of families) {
+      const left = [...families].filter((f) => f !== gone);
+      if (left.length < min) gaps.push(`${label} (${chainName}/${cls}): removing ${gone} leaves ${left.length} vendor families (${left.join(', ') || 'none'}); need ${min}`);
+    }
+    if (families.size < min) gaps.push(`${label} (${chainName}/${cls}): only ${families.size} vendor family (${[...families].join(', ') || 'none'}) before any removal; need ${min}`);
+  }
+  return gaps;
+}
+
 export function routeLines(table = loadTable()) {
   const snapshot = { trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {} };
   const kinds = [...new Set(table.rows.flatMap((r) => r.kinds))];
@@ -1422,7 +1497,13 @@ export function main(argv) {
         return result.ok ? 0 : 1;
       }
       case 'table': {
-        if (!flags.lint) { fail('table needs --lint'); return 2; }
+        if (flags['check-resilience']) {
+          const gaps = resilienceGaps(table, loadRegistry());
+          for (const g of gaps) fail(g);
+          if (gaps.length === 0) process.stdout.write(`table resilience: ok (${table.version}, every slot keeps >= ${table.resilience.min_families ?? 2} vendor families after any one provider is removed)\n`);
+          return gaps.length === 0 ? 0 : 1;
+        }
+        if (!flags.lint) { fail('table needs --lint or --check-resilience'); return 2; }
         const gaps = lintTable(table, lintInputs());
         for (const g of gaps) fail(g);
         if (gaps.length === 0) process.stdout.write(`table lint: ok (${table.version})\n`);

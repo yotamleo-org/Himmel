@@ -26,9 +26,9 @@ test("composeRetaskBlock embeds the token and the fail-safe narrowing/expansion 
   expect(block).toMatch(/tool-permission envelope\s+never changes by message/i);
 });
 
-test("composeRetaskBlock names the console (or dispatching parent) as the sender, not a 'coordinator'", () => {
+test("composeRetaskBlock names the chief (or dispatching parent) as the sender, not a 'coordinator'", () => {
   const block = composeRetaskBlock("deadbeef");
-  expect(block).toContain("Your console (or dispatching parent) may revise this brief");
+  expect(block).toContain("Your chief (or dispatching parent) may revise this brief");
   expect(block).not.toMatch(/coordinator/i);
 });
 
