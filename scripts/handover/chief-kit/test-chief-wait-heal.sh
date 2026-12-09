@@ -69,9 +69,16 @@ chief="$WORK/chief.md"
 reset() { rm -f "$inbox".wait* "$STUB/heal.calls" "$STUB/tick.calls" "$WORK/owed.jsonl" "$WORK/station-heal.ts" "$SS_STATE"; printf '%s\n' '# chief' > "$chief"; }
 run_waiter() {
     HOUSEKEEPING_DIGEST_SECS=0 bash "$WAIT" "$inbox" --doc "$chief" > "$1" 2>/dev/null &
-    local wp=$! n=0
-    while [ "$n" -lt "$2" ] && kill -0 "$wp" 2>/dev/null; do sleep 0.1; n=$((n+1)); done
-    if kill -0 "$wp" 2>/dev/null; then kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null; return 1; fi
+    local wp=$! n=0 met=0
+    while [ "$n" -lt "$2" ] && kill -0 "$wp" 2>/dev/null; do
+        if [ -n "${3:-}" ] && [ "$(count "$STUB/tick.calls")" -ge "$3" ]; then met=1; break; fi
+        sleep 0.1; n=$((n+1))
+    done
+    if kill -0 "$wp" 2>/dev/null; then
+        kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
+        [ "$met" = 1 ] || fail "the waiter outran its ceiling of $2 x 0.1 s (target ${3:-its own exit}): $1"
+        return 1
+    fi
     wait "$wp" 2>/dev/null
 }
 count() { [ -f "$1" ] && grep -c . "$1" || echo 0; }
@@ -80,23 +87,23 @@ owed_rows() { bash "$HERE/owe.sh" list --bucket "$WORK" 2>/dev/null | grep -c . 
 reset
 export CHIEF_WAIT_STATION="$STUB/heal-ok.sh"
 tick_line ' station=BEHIND:plugins,jira_cli'
-run_waiter "$WORK/o1a.out" 60 > /dev/null
+run_waiter "$WORK/o1a.out" 300 > /dev/null
 contains '1 control: the first sight wakes the chief' "$(cat "$WORK/o1a.out")" 'WAKE station BEHIND:plugins,jira_cli'
-run_waiter "$WORK/o1.out" 60 > /dev/null
+run_waiter "$WORK/o1.out" 600 6 > /dev/null
 if [ "$(count "$STUB/tick.calls")" -ge 4 ]; then pass '1 control: the re-armed waiter sampled at least three more times'; else fail "1 control: the waiters sampled $(count "$STUB/tick.calls") times: $(cat "$WORK/o1.out")"; fi
 check '1 a station BEHIND over several samples is healed once' 1 "$(count "$STUB/heal.calls")"
 contains '1 the heal is started for the chief doc directory and stem' "$(cat "$STUB/heal.calls" 2>/dev/null)" "heal --heal --bucket $WORK --chief chief"
 
 reset
 tick_line ''
-run_waiter "$WORK/o2.out" 50 > /dev/null
+run_waiter "$WORK/o2.out" 600 4 > /dev/null
 if [ "$(count "$STUB/tick.calls")" -ge 4 ]; then pass '2 control: the waiter sampled at least four times'; else fail "2 control: the waiter sampled $(count "$STUB/tick.calls") times"; fi
 check '2 an up-to-date station runs no heal' 0 "$(count "$STUB/heal.calls")"
 
 reset
 tick_line ' station=BEHIND:pending'
-run_waiter "$WORK/o3a.out" 60 > /dev/null
-run_waiter "$WORK/o3.out" 50 > /dev/null
+run_waiter "$WORK/o3a.out" 300 > /dev/null
+run_waiter "$WORK/o3.out" 600 4 > /dev/null
 if [ "$(count "$STUB/tick.calls")" -ge 4 ]; then pass '3 control: the waiter sampled at least four times'; else fail "3 control: the waiter sampled $(count "$STUB/tick.calls") times"; fi
 check '3 a sync in flight is not healed' 0 "$(count "$STUB/heal.calls")"
 
@@ -104,12 +111,12 @@ reset
 export CHIEF_WAIT_STATION="$STUB/heal-real.sh"
 printf '%s\n' 'BEHIND:jira_cli' > "$SS_STATE"
 tick_line ' station=BEHIND:jira_cli'
-run_waiter "$WORK/o4a.out" 60 > /dev/null
-run_waiter "$WORK/o4.out" 50 > /dev/null
-n=0; while [ "$n" -lt 50 ] && [ "$(owed_rows)" -lt 1 ]; do sleep 0.1; n=$((n+1)); done
+run_waiter "$WORK/o4a.out" 300 > /dev/null
+run_waiter "$WORK/o4.out" 600 4 > /dev/null
+n=0; while [ "$n" -lt 300 ] && [ "$(owed_rows)" -lt 1 ]; do sleep 0.1; n=$((n+1)); done
 check '4 a failing heal leaves one owed row' 1 "$(owed_rows)"
 check '4 the first waiter started one heal' 1 "$(count "$STUB/heal.calls")"
-run_waiter "$WORK/o4b.out" 50 > /dev/null
+run_waiter "$WORK/o4b.out" 600 "$(( $(count "$STUB/tick.calls") + 4 ))" > /dev/null
 sleep 1
 check '4 a later waiter inside the back-off starts no second heal' 1 "$(count "$STUB/heal.calls")"
 check '4 and the owed row is not repeated' 1 "$(owed_rows)"
@@ -117,7 +124,7 @@ check '4 and the owed row is not repeated' 1 "$(owed_rows)"
 reset
 export CHIEF_WAIT_STATION="$STUB/heal-ok.sh"
 tick_line ' station=BEHIND:plugins'
-run_waiter "$WORK/o5.out" 60 > /dev/null
+run_waiter "$WORK/o5.out" 300 > /dev/null
 contains '5 control: the single sample wakes the chief' "$(cat "$WORK/o5.out")" 'WAKE station BEHIND:plugins'
 check '5 one BEHIND sample counts one and records no heal start' '1 0' "$(sed -n 1p "$inbox.wait.station-heal") $(sed -n 2p "$inbox.wait.station-heal")"
 check '5 one BEHIND sample runs no heal' 0 "$(count "$STUB/heal.calls")"
@@ -127,7 +134,7 @@ printf '#!/usr/bin/env bash\necho tick >> "$STUB/tick.calls"\ncat "$STUB/tick.li
 chmod +x "$STUB/tick-fail.sh"
 tick_line ' station=BEHIND:plugins'
 printf '2\n0\n' > "$inbox.wait.station-heal"
-CHIEF_WAIT_TICK="$STUB/tick-fail.sh" run_waiter "$WORK/o6.out" 50 > /dev/null
+CHIEF_WAIT_TICK="$STUB/tick-fail.sh" run_waiter "$WORK/o6.out" 600 4 > /dev/null
 if [ "$(count "$STUB/tick.calls")" -ge 4 ]; then pass '6 control: the waiter sampled at least four times'; else fail "6 control: the waiter sampled $(count "$STUB/tick.calls") times"; fi
 check '6 a failing tick runs no heal' 0 "$(count "$STUB/heal.calls")"
 check '6 and leaves the streak as it was' '2 0' "$(sed -n 1p "$inbox.wait.station-heal") $(sed -n 2p "$inbox.wait.station-heal")"
