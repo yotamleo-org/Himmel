@@ -267,6 +267,14 @@ has 'T7 --dry-run prints WOULD-LAUNCH' "$out" 'WOULD-LAUNCH FIXT-221'
 check 'T7 --dry-run leaves the bucket and manifest unchanged' "$before" "$after"
 check 'T7 --dry-run arms nothing and writes no manifest row' 00 "$(cnt "$S/arm.calls" '')$(cnt "$S/fm.calls" '^add')"
 fresh
+wdoc FIXT-281
+out="$(lrun --max 08)"; rc=$?
+has 'T7 --max 08 reads as decimal and launches' "$out" 'LAUNCHED FIXT-281'
+fresh
+wdoc FIXT-282
+out="$(cd "$E" && bash "$SL" launch --chief "$CHIEF" --manifest "$MAN" --bucket b 2>&1)"
+has 'T7 a relative --bucket launches with an absolute doc path' "$out" "LAUNCHED FIXT-282 $B/"
+fresh
 for n in 231 232 233 234 235 236; do wdoc FIXT-$n; done
 out="$(lrun --max 4)"
 check 'T7 six keys with --max 4 arm four' 4 "$(cnt "$S/arm.calls" '')"
@@ -391,6 +399,7 @@ rd="$(ls "$SC"/FIXT-301-S*-sign-*.md 2>/dev/null | head -n 1)"
 check 'render writes one doc' 1 "$(ls "$SC"/FIXT-301-S*-sign-*.md 2>/dev/null | wc -l | tr -d ' ')"
 has 'render prints the doc path' "$out" "$rd"
 has 'render prints the headed-arm signer line' "$out" '--role signer'
+has 'render prints the lock root the arm must adopt under' "$out" "HANDOVER_DIR=$SC"
 has 'render takes the doc lock in the scratch bucket' "$(cat "$S/ql.calls")" "$SC acquire $rd"
 hasnt 'render leaves no placeholder' "$(cat "$rd")" '{{'
 hasnt 'render without --probe leaves the probe step empty' "$(cat "$rd")" 'commit --allow-empty'

@@ -285,7 +285,7 @@ cmd_render() {
     render_doc "$doc" "$key" "$release" "$spec" "$plan" "$sr" "$pr" "$(sha_of "$spec")" "$(sha_of "$plan")" "$tok" scratch "scratch-S${key##*-}-$NEW_HEX" "$root" "$probe" \
         || { release_lock "$root" "$doc" "$tok"; rm -f "$doc"; return 1; }
     arm_line "$doc" "$NEW_HEX" "$key"
-    printf 'doc: %s\narm: %s\n' "$doc" "${ARM_ARGV[*]}"
+    printf 'doc: %s\narm: HANDOVER_DIR=%q %s\n' "$doc" "$root" "${ARM_ARGV[*]}"
 }
 
 DRY=0; MANIFEST=""; BUCKET=""; ROOT=""; WORK=""; RETRY=""
@@ -400,8 +400,10 @@ cmd_launch() {
     [ -n "$chief" ] && [ -n "$MANIFEST" ] || bad_usage
     case "$max" in '' | *[!0-9]*) bad_usage ;; esac
     { [ "$max" -ge 1 ] && [ "$max" -le 8 ]; } || { echo "sign-launch: --max is 1 to 8, got $max" >&2; exit 2; }
-    [ -n "$BUCKET" ] || BUCKET="$(cd -P -- "$(dirname -- "$chief")" && pwd -P)" || exit 2
+    max=$((10#$max))
+    [ -n "$BUCKET" ] || BUCKET="$(dirname -- "$chief")"
     [ -d "$BUCKET" ] || { echo "sign-launch: no bucket $BUCKET" >&2; exit 2; }
+    BUCKET="$(cd -P -- "$BUCKET" && pwd -P)" || exit 2
     CTAG="$(basename -- "$chief" .md)"
     ROOT="$(handover_root)" || ROOT="$(dirname -- "$(dirname -- "$BUCKET")")"
     with_lock "$BUCKET/.sign-launch.lock" launch_body "$keys" "$max"
