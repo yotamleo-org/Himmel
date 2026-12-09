@@ -73,6 +73,7 @@ export async function applyDecision(ctx: Ctx, oId: string, judge: Judge, o: Appl
   const op: Op = { kind: d.op, from_v: d.from_v ?? null, to_v: d.to_v ?? null };
   const out = new Map<string, Outcome>();
   const joined = new Set<string>();
+  const stale = new Map<string, string>();
   const failAll = (keysOf: Iterable<string>, e: unknown) => { for (const k of keysOf) out.set(k, { line: `UNAPPLIED ${oId} ${k} ${message(e)}` }); };
 
   const held = await liveRead(ctx, keys);
@@ -90,6 +91,7 @@ export async function applyDecision(ctx: Ctx, oId: string, judge: Judge, o: Appl
           if (r?.phase === 'receipted' && row.landed === true) { out.set(key, { line: `APPLIED ${oId} ${key} ${r.id}` }); continue; }
           if (r?.phase === 'receipted' && row.landed === false) {
             out.set(key, { line: `UNAPPLIED ${oId} ${key} moved: ${r.id} of this decision stands, Jira moved since`, newDecision: true });
+            stale.set(key, r.id);
             continue;
           }
           if (row.landed === 'unknown') { out.set(key, { line: `UNAPPLIED ${oId} ${key} jira unreadable: ${held.errors.get(key) ?? 'no answer'}` }); continue; }
@@ -113,6 +115,14 @@ export async function applyDecision(ctx: Ctx, oId: string, judge: Judge, o: Appl
   } catch (e) {
     joined.clear();
     failAll(keys.filter((k) => !out.has(k)), e);
+  }
+
+  if (stale.size) {
+    const again = await liveRead(ctx, [...stale.keys()]);
+    for (const [key, id] of stale) {
+      const now = again.versions.get(key);
+      if (now && landed(op, now)) out.set(key, { line: `APPLIED ${oId} ${key} ${id}` });
+    }
   }
 
   let runLines: string[] = [];

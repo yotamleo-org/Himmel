@@ -222,6 +222,16 @@ describe('step 1 classifies and files', () => {
     expect(vi.mocked(rmRunModule.rmRun)).not.toHaveBeenCalled();
   });
 
+  it('a ruling receipted between the live read and the lock is APPLIED, not moved', async () => {
+    const o = decide(['K-8'], 'add', null, 'v1');
+    await ruleUnder(o, 'K-8', 'receipted');
+    vi.spyOn(jira, 'fixVersions').mockResolvedValueOnce([]);
+    const got = await run(o.id);
+    expect(got.lines).toEqual([`APPLIED ${o.id} K-8 R-R1-0001`]);
+    expect(got.unapplied).toEqual([]);
+    expect(got.hints).toEqual([]);
+  });
+
   it('A19 a version outside the release is UNAPPLIED for a fresh row and SKIPPED for decision-apply', async () => {
     const o = decide(['K-11'], 'add', null, 'v1.1.33');
     const fresh = await run(o.id, { fresh: true });
