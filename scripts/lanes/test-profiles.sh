@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# Suite for profiles.sh: list, show, kind filters, JSON, ambiguity, exact launch lines, and live checks that every derived launch line resolves.
-# Scratch HOME, settings dir and route ledger only; never touches ~/.himmel or the live route ledger.
-# shellcheck disable=SC2015,SC2016  # ok() cannot fail; A && ok || bad is the intended guard
+# shellcheck disable=SC2015,SC2016
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd -P)"

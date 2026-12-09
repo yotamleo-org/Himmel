@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# Suite for docs/profiles-catalog.md and its generator gen-profiles-catalog.sh: a change to any of the five sources goes RED until regenerated.
-# Usage: bash scripts/docs/test-profiles-catalog.sh; exit 0 = every case passed, 1 = at least one failed.
-# shellcheck disable=SC2015,SC2016  # ok() cannot fail; A && ok || bad is the intended guard
+# shellcheck disable=SC2015,SC2016
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
