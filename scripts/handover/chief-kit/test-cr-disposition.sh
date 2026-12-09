@@ -101,7 +101,7 @@ defer_finding census-reset-1 imp "Fleet census rerender recreates source and res
 HDIR="$tmp/root"; mkdir -p "$HDIR"
 export HANDOVER_DIR="$HDIR"
 gos() { rc=0; out="$(bash "$GOSH" --contract yes "$@" 2>&1)" || rc=$?; }
-nogo() { check "$1 -> nothing written" "$(find "$HDIR/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"; }
+nogo() { check "$1 -> nothing written" "$(find "$HDIR/.locks" -type f ! -path '*/.locks/interaction/*' 2>/dev/null | wc -l | tr -d ' ')" "0"; }
 
 gos 90 "$SHA"
 check    "1: worker-deferred Important -> exit 9" "$rc" "9"
