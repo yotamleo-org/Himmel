@@ -11,7 +11,10 @@ MJS="$SCRIPT_DIR/skills.mjs"
 WRAP="$SCRIPT_DIR/check-skills-fresh.sh"
 STUB_TPL="$SCRIPT_DIR/skill-stub.md"
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/test-skills.XXXXXX")" || exit 1
+. "$REPO/scripts/lib/himmel-tmp.sh"
+TMP_ROOT="$(himmel_tmp_root)" || exit 1
+mkdir -p "$TMP_ROOT"
+TMP="$(mktemp -d "$TMP_ROOT/test-skills.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 F="$TMP/fx"
 RC=0
