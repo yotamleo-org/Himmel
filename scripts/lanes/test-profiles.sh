@@ -98,7 +98,7 @@ for name in $(lines_of route); do
     n=$((n + 1))
     out=$(node "$HERE/route.mjs" ask --kind "$name" --no-lanes 2>&1); rc=$?
     if [ "$name" = hard-call ]; then
-        [ "$rc" = 3 ] && printf '%s' "$out" | grep -qF '"refusal": "no-authority"' && ok "route.mjs ask --kind hard-call rc 3 no-authority" || bad "route.mjs ask --kind hard-call rc=$rc (want 3 no-authority)"
+        [ "$rc" = 3 ] && grep -qF '"refusal": "no-authority"' <<<"$out" && ok "route.mjs ask --kind hard-call rc 3 no-authority" || bad "route.mjs ask --kind hard-call rc=$rc (want 3 no-authority)"
     else
         [ "$rc" = 0 ] && ok "route.mjs ask --kind $name rc 0" || bad "route.mjs ask --kind $name rc=$rc (want 0)"
     fi
@@ -119,7 +119,7 @@ AGY_LIST=$(bash "$AGY" --list 2>/dev/null); rc=$?
 n=0
 for name in $(lines_of antigravity); do
     n=$((n + 1))
-    printf '%s\n' "$AGY_LIST" | grep -qx "$name" && ok "antigravity --list names $name" || bad "antigravity --list does not name $name"
+    grep -qx "$name" <<<"$AGY_LIST" && ok "antigravity --list names $name" || bad "antigravity --list does not name $name"
     bash "$AGY" --dry-run --profile "$name" >/dev/null 2>&1; rc=$?
     [ "$rc" = 0 ] && ok "antigravity-profiles.sh --dry-run --profile $name rc 0" || bad "antigravity-profiles.sh --dry-run --profile $name rc=$rc"
 done
