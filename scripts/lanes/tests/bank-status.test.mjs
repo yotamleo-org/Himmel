@@ -16,7 +16,7 @@ import {
 import { formatQuotaAnnotation, resolveActiveAccessPath, resolveBankTargets } from '../resolve.mjs';
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
-const BANK_STATUS = join(TEST_DIR, '..', 'usage-status.ts');
+const USAGE_STATUS = join(TEST_DIR, '..', 'usage-status.ts');
 const RESOLVER = join(TEST_DIR, '..', 'resolve.mjs');
 
 const BUN_SKIP = (() => {
@@ -86,7 +86,7 @@ test('bank-status CLI ignores retired GLM bank and reports Codex weekly headroom
   const cache = codexCacheFile(dir, 14);
   const ledger = join(dir, 'quota-gauge.jsonl');
   writeFileSync(ledger, glmLedgerLine({ usedPct: 2, resetAt: new Date(Date.now() + 3600_000).toISOString() }) + '\n');
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -102,7 +102,7 @@ test('bank-status CLI ignores retired GLM bank and reports Codex weekly headroom
 test('bank-status CLI names an unreadable Codex bank instead of silently reporting unknown', { skip: BUN_SKIP }, () => {
   const dir = makeTmpDir('lane-bank-missing-');
   const registry = fixtureRegistry(dir);
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: join(dir, 'missing.json') },
   });
@@ -256,7 +256,7 @@ test('bank-status CLI: a subscription path declaring no windows is unknown, not 
   const registry = writeRegistry(dir, [
     { id: 'nosub', quota: { bank: 'codex', accessPaths: [{ kind: 'subscription', windows: [] }], activeAccessPath: 0 } },
   ]);
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -274,7 +274,7 @@ test('bank-status CLI: an active metered-api-key path stays funded even when the
   const registry = writeRegistry(dir, [
     { id: 'payg', quota: { bank: 'codex', accessPaths: [{ kind: 'subscription', windows: ['weekly'] }, { kind: 'metered-api-key', provider: 'openai', windows: [] }], activeAccessPath: 1 } },
   ]);
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -290,7 +290,7 @@ test('bank-status CLI: out-of-range activeAccessPath reports unknown with a stde
   const registry = writeRegistry(dir, [
     { id: 'oor', quota: { bank: 'codex', accessPaths: [{ kind: 'subscription', windows: ['weekly'] }, { kind: 'metered-api-key', windows: [] }], activeAccessPath: 3 } },
   ]);
-  const run = spawnSync('bun', [BANK_STATUS], {
+  const run = spawnSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: codexCacheFile(dir, 14) },
   });
@@ -302,7 +302,7 @@ test('bank-status CLI: out-of-range activeAccessPath reports unknown with a stde
 test('bank-status CLI: a lane with no accessPaths at all is unknown, whatever the bank read', { skip: BUN_SKIP }, () => {
   const dir = makeTmpDir('lane-bank-nopath-');
   const registry = writeRegistry(dir, [{ id: 'nopath', quota: { bank: 'codex' } }]);
-  const run = spawnSync('bun', [BANK_STATUS], {
+  const run = spawnSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -325,7 +325,7 @@ test('the SHIPPED lanes.json stays guardable end-to-end against the reader contr
     five_hour: { utilization: 12, resets_at: Math.floor((Date.now() + 3600_000) / 1000) },
     seven_day: { utilization: 34, resets_at: Math.floor((Date.now() + 7 * 86400_000) / 1000) },
   }));
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -361,7 +361,7 @@ test('bank-status CLI: a stamped claude cache surfaces account/age/producer prov
     derived_at: derivedAt,
     produced_by: 4242,
   }));
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CLAUDE_USAGE_CACHE: cache, CLAUDE_ACCOUNT_CONFIG: acctConfig },
   });
@@ -382,7 +382,7 @@ test('bank-status CLI: a claude cache stamped by a DIFFERENT account surfaces MI
     derived_at: Math.floor(Date.now() / 1000),
     produced_by: 9999,
   }));
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CLAUDE_USAGE_CACHE: cache, CLAUDE_ACCOUNT_CONFIG: acctConfig },
   });
@@ -401,7 +401,7 @@ function staleCodexCache(dir) {
 }
 function runBankStatus(dir, extraEnv, timeout) {
   const started = Date.now();
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     timeout,
     env: { ...process.env, LANES_REGISTRY: fixtureRegistry(dir), HIMMEL_QUOTA_GAUGE_LEDGER: join(dir, 'none.jsonl'), ...extraEnv },
@@ -476,9 +476,9 @@ test('bank-status: a concurrent caller waits for the active refresh instead of r
     ...process.env, LANES_REGISTRY: fixtureRegistry(dir), HIMMEL_QUOTA_GAUGE_LEDGER: join(dir, 'none.jsonl'),
     CODEX_USAGE_CACHE: cache, CODEX_USAGE_PROBE_CMD: slow,
   };
-  const first = new Promise((resolve) => execFile('bun', [BANK_STATUS], { encoding: 'utf8', env, timeout: 60_000 }, (_e, out) => resolve(out)));
+  const first = new Promise((resolve) => execFile('bun', [USAGE_STATUS], { encoding: 'utf8', env, timeout: 60_000 }, (_e, out) => resolve(out)));
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
-  const second = execFileSync('bun', [BANK_STATUS], { encoding: 'utf8', env, timeout: 60_000 });
+  const second = execFileSync('bun', [USAGE_STATUS], { encoding: 'utf8', env, timeout: 60_000 });
   assert.match(second, /^claudex funded measured weekly used=20% free=80%/m);
   assert.match(await first, /^claudex funded measured weekly used=20% free=80%/m);
 });
