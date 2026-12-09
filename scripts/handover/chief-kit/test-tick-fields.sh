@@ -661,6 +661,28 @@ touch -d '20 minutes ago' "$dr7849/held.cache.run"
 DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/held.cache" bash "$SUT" > "$dr7849/lost-line" 2>/dev/null
 same 'a run directory older than 15 minutes is a lost run and a new one starts' "$(doctor_of < "$dr7849/lost-line")" 'C16-hooks,C77-bridge-stale'
 
+us11812="$W/unsigned11812"
+mkdir -p "$us11812"
+# shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
+printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$US_ARGS"' '[ -n "$US_FAIL" ] && { echo "doctor crashed" >&2; exit 3; }' \
+    'echo "himmel-doctor — Linux — checkout: /x"' \
+    'if [ -n "$US_SIGNED" ]; then' \
+    '  echo "{\"sev\":\"OK\",\"id\":\"C119-unsigned-ready\",\"msg\":\"every design marked READY-TO-SIGN has a sign record\",\"remedy\":\"\"}"' \
+    '  echo "{\"sev\":\"INFO\",\"id\":\"C120-build-unsigned\",\"msg\":\"no Jira mirror\",\"remedy\":\"\"}"; exit 0; fi' \
+    'echo "{\"sev\":\"WARN\",\"id\":\"C119-unsigned-ready\",\"msg\":\"2 design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC): DEMO-901 (DEMO-901-design-leg); DEMO-902 (DEMO-902-other-leg)\",\"remedy\":\"route\"}"' \
+    'echo "{\"sev\":\"WARN\",\"id\":\"C120-build-unsigned\",\"msg\":\"1 core ticket(s) in phase:build have no sign record (spec-check NO-SPEC), so the build may rest on a claim nobody signed: DEMO-903 (phase:build, core)\",\"remedy\":\"sign\"}"' \
+    'exit 0' > "$us11812/doctor"
+chmod +x "$us11812/doctor"
+us_tick11812() { US_ARGS="$us11812/args" TICK_UNSIGNED_CMD="$us11812/doctor" bash "$SUT" 2>/dev/null; }
+us_out11812="$(us_tick11812)"
+contains 'an unsigned READY-TO-SIGN design prints one ACTION line naming key and document' "$us_out11812" 'ACTION unsigned-design DEMO-901 (DEMO-901-design-leg): marked READY-TO-SIGN with no sign record'
+contains 'a second unsigned design prints its own line' "$us_out11812" 'ACTION unsigned-design DEMO-902 (DEMO-902-other-leg)'
+contains 'an unsigned phase:build core ticket prints its line' "$us_out11812" 'ACTION unsigned-build DEMO-903 (phase:build, core)'
+same 'the tick asks the doctor for C119 and C120 only' "$(cat "$us11812/args")" '--only C119,C120 --json --no-color'
+same 'control: signed designs (OK and INFO rows) print no unsigned line' "$(US_SIGNED=1 us_tick11812 | grep -c '^ACTION unsigned-')" '0'
+same 'a crashing doctor prints no unsigned line and the tick still answers' "$(US_FAIL=1 us_tick11812 | grep -c '^ACTION unsigned-')" '0'
+same 'a missing doctor script prints no unsigned line' "$(TICK_UNSIGNED_CMD="$us11812/none" bash "$SUT" 2>/dev/null | grep -c '^ACTION unsigned-')" '0'
+
 cpu9342() {
     local out="$1" t; shift
     t="$( { TIMEFORMAT='%U %S'; time "$@" >"$out" 2>/dev/null; } 2>&1 )"
