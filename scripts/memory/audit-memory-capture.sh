@@ -73,6 +73,8 @@ done
 # shellcheck source=../lib/prim.sh
 . "$HERE/../lib/prim.sh" || exit 2
 . "$HERE/../lib/memory-slug.sh"
+# shellcheck source=../lib/git-clean.sh
+. "$HERE/../lib/git-clean.sh" || exit 2
 if [ -z "${MEMDIR:-}" ]; then
     MEMDIR="$(memory_resolve_memdir)" || exit 2
 fi
@@ -112,15 +114,15 @@ if [ "$MODE" = lost ]; then
     TMP="$(tmpdir)" || exit 2
     trap 'rm -rf "$TMP"' EXIT
     if [ ! -d "$SNAP" ]; then
-        top="$(git -C "$MEMDIR" rev-parse --show-toplevel 2>/dev/null)" || top=""
+        top="$(git_clean -C "$MEMDIR" rev-parse --show-toplevel 2>/dev/null)" || top=""
         { [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$(cd "$MEMDIR" && pwd -P)" ] \
-            && git -C "$MEMDIR" rev-parse --verify --quiet "$SNAP^{commit}" >/dev/null 2>&1; } \
+            && git_clean -C "$MEMDIR" rev-parse --verify --quiet "$SNAP^{commit}" >/dev/null 2>&1; } \
             || { printf 'memory-capture audit: snapshot dir not found, and not a commit of the store'"'"'s own git repository: %s\n' "$SNAP" >&2; exit 2; }
         mkdir -p "$TMP/base" || exit 2
-        git -C "$MEMDIR" ls-tree -z --name-only "$SNAP" | while IFS= read -r -d '' n; do
-            t="$(git -C "$MEMDIR" cat-file -t "$SNAP:$n")" || exit 1
+        git_clean -C "$MEMDIR" ls-tree -z --name-only "$SNAP" | while IFS= read -r -d '' n; do
+            t="$(git_clean -C "$MEMDIR" cat-file -t "$SNAP:$n")" || exit 1
             [ "$t" = blob ] || continue
-            git -C "$MEMDIR" show "$SNAP:$n" > "$TMP/base/$n" || exit 1
+            git_clean -C "$MEMDIR" show "$SNAP:$n" > "$TMP/base/$n" || exit 1
         done || { printf 'memory-capture audit: cannot read commit %s\n' "$SNAP" >&2; exit 2; }
         SNAP="$TMP/base"
     fi
