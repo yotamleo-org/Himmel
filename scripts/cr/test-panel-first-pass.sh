@@ -1542,6 +1542,42 @@ pr_row="$(rs_rows "$prrepo" | tail -n 1)"
 assert_has "$pr_row" '"branch":"feat/outside-thing"' "T2.17 the round-scope row carries headRefName (real panel)"
 assert_has "$pr_row" "\"head\":\"$pr_oid\"" "T2.17 the round-scope row carries the PR head (real panel)"
 assert_has "$pr_row" '"pr":11' "T2.17 the round-scope row names the PR (real panel)"
+
+crr_order="$tmp/crr-order.log"
+cp "$fx/scripts/cr/review-round.sh" "$tmp/review-round.crr.orig"
+mv "$fx/scripts/cr/review-round.sh" "$fx/scripts/cr/review-round.real.sh"
+cat > "$fx/scripts/cr/review-round.sh" <<'CRRWRAP'
+#!/usr/bin/env bash
+printf 'round %s\n' "${1:-}" >> "$CRR_ORDER"
+exec bash "$(dirname "$0")/review-round.real.sh" "$@"
+CRRWRAP
+cat > "$fx/scripts/cr/cr-thread-recorder.sh" <<'CRRREC'
+#!/usr/bin/env bash
+printf 'recorder %s ledger=%s\n' "$*" "${CR_LEDGER:-unset}" >> "$CRR_ORDER"
+[ -z "${CRR_REC_FAIL:-}" ] || { echo "cr-thread-recorder: GraphQL read failed: boom" >&2; exit "$CRR_REC_FAIL"; }
+exit 0
+CRRREC
+for crr_n in 13 14 15; do git -C "$prrepo" update-ref "refs/himmel/outside/$crr_n" "$pr_oid"; done
+git -C "$prrepo" config --local himmel.coderabbit true
+rm -f "$crr_order"
+pr_run_x CRR_ORDER="$crr_order" PR_BRANCH=feat/crr1 -- --pr 13 --head "$pr_oid" --branch feat/crr1
+if [ "$pr_rc" -eq 0 ]; then ok "CRR1 an armed --pr run exits 0"; else bad "CRR1 exit (got $pr_rc; err: $pr_err)"; fi
+assert_has "$(cat "$crr_order" 2>/dev/null)" "recorder --open --pr 13" "CRR1 the recorder runs in open mode for the PR"
+assert_has "$(cat "$crr_order" 2>/dev/null)" "ledger=.git/cr-critic-scores.jsonl" "CRR1 the recorder writes the checkout's ledger"
+if [ "$(grep -n -E '^(recorder|round start)' "$crr_order" | sed -n '1s/^[0-9]*://p;2s/^[0-9]*://p' | cut -d' ' -f1-2 | paste -sd'|' -)" = "recorder --open|round start" ]; then ok "CRR1 the recorder runs before review-round.sh start"; else bad "CRR1 call order: $(paste -sd'|' - < "$crr_order")"; fi
+rm -f "$crr_order"
+pr_run_x CRR_ORDER="$crr_order" CRR_REC_FAIL=2 PR_BRANCH=feat/crr2 -- --pr 14 --head "$pr_oid" --branch feat/crr2
+if [ "$pr_rc" -eq 0 ]; then ok "CRR2 a failing recorder does not fail the run"; else bad "CRR2 exit (got $pr_rc; err: $pr_err)"; fi
+assert_has "$pr_err" "NOTE: CodeRabbit threads not recorded (recorder exit 2: cr-thread-recorder: GraphQL read failed: boom)" "CRR2 the NOTE names why"
+assert_has "$(cat "$crr_order" 2>/dev/null)" "round start" "CRR2 the round still starts"
+git -C "$prrepo" config --local --unset himmel.coderabbit
+rm -f "$crr_order"
+pr_run_x CRR_ORDER="$crr_order" PR_BRANCH=feat/crr3 -- --pr 15 --head "$pr_oid" --branch feat/crr3
+if [ "$pr_rc" -eq 0 ]; then ok "CRR3 an unarmed --pr run exits 0"; else bad "CRR3 exit (got $pr_rc; err: $pr_err)"; fi
+assert_lacks "$(cat "$crr_order" 2>/dev/null)" "recorder" "CRR3 an unarmed repo does not invoke the recorder"
+assert_has "$(cat "$crr_order" 2>/dev/null)" "round start" "CRR3 control: the round started"
+rm -f "$fx/scripts/cr/cr-thread-recorder.sh" "$fx/scripts/cr/review-round.real.sh"
+mv "$tmp/review-round.crr.orig" "$fx/scripts/cr/review-round.sh"
 cp "$tmp/critic-panel.stub" "$fx/scripts/cr/critic-panel.sh"
 cap_lit() { grep -o 'CRITIC_FIRST_PASS_CAP_BYTES:-[0-9]*' "$1" | sed -n '1s/.*-//p'; }
 cap_pfp="$(cap_lit "$HERE/panel-first-pass.sh")"; cap_cfp="$(cap_lit "$HERE/critic-first-pass.sh")"
