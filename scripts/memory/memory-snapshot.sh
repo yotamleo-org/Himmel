@@ -89,7 +89,10 @@ take)
         top="$(git -C "$MEMDIR" rev-parse --show-toplevel 2>/dev/null)" || top=""
         [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$(cd "$MEMDIR" && pwd -P)" ] \
             || die "--pre-pass needs the memory store to be its own git repository: $MEMDIR"
-        git -C "$MEMDIR" add -A -f -- . || die "cannot stage the store"
+        git -C "$MEMDIR" add -A -- . || die "cannot stage the store"
+        store_files "$MEMDIR" | while IFS= read -r n; do
+            git -C "$MEMDIR" add -f -- ":(literal)$n" || exit 1
+        done || die "cannot stage the store"
         git -C "$MEMDIR" reset -q -- .capture-log.jsonl || die "cannot stage the store"
         ident=""
         [ -n "$(git -C "$MEMDIR" config user.email)" ] || ident="-c user.name=himmel-memory -c user.email=memory@himmel.invalid"

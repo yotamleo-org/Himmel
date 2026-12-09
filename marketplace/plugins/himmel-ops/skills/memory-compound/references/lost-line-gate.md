@@ -45,6 +45,10 @@ git -C <memdir> add -A
 ```
 
 ```bash
+git -C <memdir> add -A -f -- '*.md'
+```
+
+```bash
 git -C <memdir> reset -q -- .capture-log.jsonl
 ```
 
@@ -52,5 +56,5 @@ git -C <memdir> reset -q -- .capture-log.jsonl
 git -C <memdir> commit --allow-empty -m "memory-compound <key>"
 ```
 
-The reset keeps the capture log, which the hook appends to concurrently, out of
+The second add keeps a topic file the store's git ignores in the commit. The reset keeps the capture log, which the hook appends to concurrently, out of
 the commit. To undo a bad pass, restore from the `pre-pass <key>` commit.

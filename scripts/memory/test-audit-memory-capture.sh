@@ -286,7 +286,8 @@ assert_rc "P3 the deleted file's line is printed" 0 "$([ "$LL_OUT" = "$(printf '
 printf 'accent body\n' > "$PP/café.md"; git -C "$PP" add -A; git -C "$PP" commit -q -m two
 PPC2="$(git -C "$PP" rev-parse HEAD)"
 ll "$PP" "$PPC2"
-assert_rc "P6 a non-ASCII topic name is read from the commit" 0 "$([ -z "$LL_OUT" ] && echo 0 || echo 1)"
+assert_rc "P6 a non-ASCII topic name is read from the commit" 0 "$LL_RC"
+assert_rc "P6 prints nothing for an unchanged store" 0 "$([ -z "$LL_OUT" ] && echo 0 || echo 1)"
 rm -f "$PP/café.md"
 ll "$PP" "$PPC2"
 assert_rc "P6 dropping the non-ASCII topic file is reported" 1 "$LL_RC"
