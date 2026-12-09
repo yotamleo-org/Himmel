@@ -2950,7 +2950,7 @@ for rl_name in HIMMEL-rl1 PROJ-9002-N1; do
   check "rl $rl_name: the next launch reached konsole" "$([ -s "$d/record" ] && echo yes || echo no)" yes
 done
 d="$tmp/rl-held"; mk_stub "$d" 1 alive HIMMEL-rlheld; cs_fixture "$d"; rl_refusing_tree "$d/tree"
-mkdir -p "$d/locks/HIMMEL-rlheld.lock"; date +%s > "$d/locks/HIMMEL-rlheld.lock/acquired"
+mkdir -p "$d/locks/HIMMEL-rlheld.lock"; date +%s > "$d/locks/HIMMEL-rlheld.lock/acquired"; echo 1 > "$d/locks/HIMMEL-rlheld.lock/owner"
 rl_rc=0; cs_run "$d" -- bash "$d/tree/scripts/handover/headed-arm.sh" HIMMEL-rlheld "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1 || rl_rc=$?
 check "rl control: a second launch while another launch holds a fresh claim is still refused (rc 6)" "$rl_rc" 6
 check "rl control: the refused second launch leaves the other launch's claim in place" "$([ -d "$d/locks/HIMMEL-rlheld.lock" ] && echo held || echo released)" held
