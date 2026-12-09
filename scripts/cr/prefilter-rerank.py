@@ -3,6 +3,7 @@
 
 import argparse
 import collections
+import hashlib
 import importlib.util
 import json
 import math
@@ -42,16 +43,18 @@ PANEL_BULLET_RE = re.compile(
 
 
 def block_outbound_network():
-    """Make socket.create_connection raise for this process.
+    """Make socket.create_connection, socket.socket.connect and connect_ex raise for this process.
 
-    Best effort, not a sandbox: other socket paths, native extensions and child
-    processes are not covered.
+    Best effort, not a sandbox: datagram sendto, native extensions that open
+    their own sockets, and child processes are not covered.
     """
 
     def _denied(*_args, **_kwargs):
         raise OSError("prefilter-rerank: outbound network access is forbidden at runtime")
 
     socket.create_connection = _denied
+    socket.socket.connect = _denied
+    socket.socket.connect_ex = _denied
 
 
 def load_calibration(model_dir):
@@ -345,6 +348,159 @@ def decide_shadow_action(sev, escape_flag, is_reraise, score, threshold, backend
     return "keep_sug", None
 
 
+SHADOW_LEDGER_ENV = "HIMMEL_CR_PREFILTER_SHADOW_LOG"
+REAL_VERDICTS = frozenset(("agreed", "fixed", "deferred"))
+FP_VERDICTS = frozenset(("disproved",))
+
+
+def file_sha256(path):
+    """Return the hex sha256 of a file, or None when it is absent."""
+    if not path or not os.path.isfile(path):
+        return None
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def model_weights_path(model_dir, backend_status):
+    """Return the file whose bytes identify the scoring model, or None."""
+    if backend_status == "active_onnx_int8_cpu":
+        return os.path.join(model_dir, "model_int8.onnx")
+    if backend_status == "active_stub":
+        return os.path.join(model_dir, "stub_weights.json")
+    return None
+
+
+def predicted_action(score, threshold):
+    """Map a raw score to the shadow prediction: keep, demote, or unscored."""
+    if score is None or threshold is None:
+        return "unscored"
+    return "keep" if score >= threshold else "demote"
+
+
+def build_shadow_row(row, pr, head, model_sha, backend, score, sev, calibration, ts):
+    """Build one content-free shadow row: ids, score and decision only, never claim or code text."""
+    threshold = backend.threshold if backend is not None else None
+    return {
+        "v": 1,
+        "ts": ts,
+        "host": socket.gethostname(),
+        "source": "prefilter-rerank",
+        "kind": "prefilter-shadow",
+        "pr": row.get("pr") if row.get("pr") is not None else pr,
+        "head": row.get("head") or head,
+        "finding_id": row.get("finding_id"),
+        "model_sha256": model_sha,
+        "threshold": threshold,
+        "raw_score": score,
+        "predicted_action": predicted_action(score, threshold),
+        "severity": sev,
+        "calibration_status": calibration if backend is not None else "uncalibrated",
+    }
+
+
+def append_shadow_rows(path, rows):
+    """Append rows to the shadow ledger; a write failure warns and never fails the review run."""
+    if not rows:
+        return
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        payload = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(payload)
+    except OSError as exc:
+        sys.stderr.write(f"prefilter-rerank: shadow log not written ({exc})\n")
+
+
+def _head_key(head):
+    return str(head or "").strip().lower()[:12]
+
+
+def _read_jsonl(path):
+    out = []
+    with open(path, encoding="utf-8") as fh:
+        for ln in fh:
+            if not ln.strip():
+                continue
+            try:
+                obj = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(obj, dict):
+                out.append(obj)
+    return out
+
+
+def load_ledger_verdicts(ledger_path):
+    """Return {(head12, finding_id): {verdict, severity}} from CR ledger finding rows plus amends in ts order."""
+    rows = _read_jsonl(ledger_path)
+    found = {}
+    for r in rows:
+        if r.get("kind") == "finding":
+            found[(_head_key(r.get("head")), r.get("finding_id"))] = {
+                "verdict": r.get("verdict") or "",
+                "severity": SEVERITY_MAP.get(str(r.get("severity") or "").strip().lower()),
+            }
+    amends = [r for r in rows if r.get("kind") == "amend" and isinstance(r.get("set"), dict)]
+    amends.sort(key=lambda r: str(r.get("ts") or ""))
+    for r in amends:
+        cur = found.get((_head_key(r.get("target_head") or r.get("head")), r.get("finding_id")))
+        if cur is not None and "verdict" in r["set"]:
+            cur["verdict"] = r["set"]["verdict"] or ""
+    return found
+
+
+def _ratio(num, den, scale=1.0, digits=4):
+    return round(scale * num / den, digits) if den else None
+
+
+def eval_shadow(shadow_path, ledger_path):
+    """Join shadow predictions to eventual author verdicts; report live precision, recall and FP cut."""
+    verdicts = load_ledger_verdicts(ledger_path)
+    latest = {}
+    for r in sorted(_read_jsonl(shadow_path), key=lambda r: str(r.get("ts") or "")):
+        latest[(_head_key(r.get("head")), r.get("finding_id"))] = r
+    c = collections.Counter()
+    crit_real = crit_kept = 0
+    for key, r in latest.items():
+        c["shadow_rows"] += 1
+        if r.get("calibration_status") != "calibrated":
+            c["excluded_uncalibrated"] += 1
+            continue
+        if r.get("predicted_action") not in ("keep", "demote"):
+            c["excluded_unscored"] += 1
+            continue
+        led = verdicts.get(key)
+        if led is None:
+            c["unmatched_in_ledger"] += 1
+            continue
+        verdict = led["verdict"]
+        if verdict in REAL_VERDICTS:
+            real = True
+        elif verdict in FP_VERDICTS:
+            real = False
+        else:
+            c["unresolved_verdict"] += 1
+            continue
+        kept = r["predicted_action"] == "keep"
+        c["joined"] += 1
+        c[("tp" if real else "fp") if kept else ("fn" if real else "tn")] += 1
+        if real and (led["severity"] or r.get("severity")) == "crit":
+            crit_real += 1
+            crit_kept += kept
+    return {
+        "counts": dict(c),
+        "precision": _ratio(c["tp"], c["tp"] + c["fp"]),
+        "recall": _ratio(c["tp"], c["tp"] + c["fn"]),
+        "fp_cut_pct": _ratio(c["tn"], c["tn"] + c["fp"], scale=100.0, digits=2),
+        "critical_defect_recall": _ratio(crit_kept, crit_real),
+        "critical_defects_joined": crit_real,
+        "note": "real = agreed|fixed|deferred, false positive = disproved; calibrated rows only",
+    }
+
+
 def percentile(sorted_vals, pct):
     if not sorted_vals:
         return 0.0
@@ -356,7 +512,16 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--input-jsonl", default=None, help="Input findings JSONL file (or - for stdin).")
     ap.add_argument("--panel-markdown", default=None, help="Parse findings from critic-panel Markdown file.")
-    ap.add_argument("--output-jsonl", required=True, help="Output path for shadow-annotated JSONL (or -).")
+    ap.add_argument("--output-jsonl", default=None, help="Output path for shadow-annotated JSONL (or -).")
+    ap.add_argument(
+        "--shadow-log",
+        default=os.environ.get(SHADOW_LEDGER_ENV) or None,
+        help="Append one content-free score/decision row per finding to this JSONL (opt-in; env "
+        + SHADOW_LEDGER_ENV + ").",
+    )
+    ap.add_argument("--pr", default=None, help="PR number recorded on shadow-log rows.")
+    ap.add_argument("--eval-shadow", default=None, help="Shadow-log JSONL to join against --ledger and report on.")
+    ap.add_argument("--ledger", default=None, help="CR ledger JSONL holding the author verdicts (with --eval-shadow).")
     ap.add_argument("--model-dir", default=None, help="Override model weights directory.")
     ap.add_argument("--backend", choices=("auto", "onnx", "stub"), default="auto")
     ap.add_argument("--threshold", type=float, default=None, help="Override confidence threshold for sug.")
@@ -375,6 +540,16 @@ def main(argv=None):
     )
     args = ap.parse_args(argv)
 
+    if args.eval_shadow:
+        if not args.ledger:
+            sys.stderr.write("prefilter-rerank: --eval-shadow needs --ledger\n")
+            return 2
+        sys.stdout.write(json.dumps(eval_shadow(args.eval_shadow, args.ledger), indent=2, sort_keys=True) + "\n")
+        return 0
+
+    if not args.output_jsonl:
+        sys.stderr.write("prefilter-rerank: --output-jsonl is required\n")
+        return 2
     if not args.input_jsonl and not args.panel_markdown:
         sys.stderr.write("prefilter-rerank: one of --input-jsonl or --panel-markdown is required\n")
         return 2
@@ -453,6 +628,12 @@ def main(argv=None):
     latencies_ms = []
     action_counts = collections.Counter()
     annotated = []
+    shadow_rows = []
+    shadow_head = args.head
+    if args.shadow_log and args.repo and args.head and exp_mod is not None:
+        shadow_head = exp_mod.batch_resolve_commits(args.repo, [args.head]).get(args.head) or args.head
+    model_sha = file_sha256(model_weights_path(model_dir, backend_status)) if args.shadow_log else None
+    shadow_ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
     for row in rows:
         out_row = dict(row)
@@ -489,6 +670,16 @@ def main(argv=None):
         out_row["backend_status"] = backend_status
         out_row["calibration_status"] = backend_calibration if score is not None else "not_scored"
         annotated.append(out_row)
+        if args.shadow_log:
+            shadow_rows.append(
+                build_shadow_row(
+                    row, args.pr, shadow_head, model_sha, backend, score, sev,
+                    backend_calibration, shadow_ts,
+                )
+            )
+
+    if args.shadow_log:
+        append_shadow_rows(args.shadow_log, shadow_rows)
 
     if args.output_jsonl == "-":
         for r in annotated:

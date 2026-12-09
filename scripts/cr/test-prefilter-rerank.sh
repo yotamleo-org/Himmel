@@ -459,6 +459,145 @@ else
     fail "fixed-padding tokenizer.json is unpadded before ONNX and oversized encodings fail closed"
 fi
 
+if python3 - "$SCORER" <<'PY'
+import importlib.util, socket, sys
+spec = importlib.util.spec_from_file_location("prefilter_rerank", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+orig = (socket.create_connection, socket.socket.connect, socket.socket.connect_ex)
+try:
+    mod.block_outbound_network()
+    s = socket.socket()
+    for call in (lambda: s.connect(("127.0.0.1", 9)), lambda: s.connect_ex(("127.0.0.1", 9))):
+        try:
+            call()
+        except OSError as exc:
+            assert "forbidden" in str(exc)
+        else:
+            raise AssertionError("socket connect was not blocked")
+    s.close()
+    assert "connect_ex" in mod.block_outbound_network.__doc__ and "not a sandbox" in mod.block_outbound_network.__doc__
+finally:
+    socket.create_connection, socket.socket.connect, socket.socket.connect_ex = orig
+PY
+then
+    ok "network guard also blocks socket.socket.connect and connect_ex"
+else
+    fail "network guard also blocks socket.socket.connect and connect_ex"
+fi
+
+HEAD_A="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+cat > "$WORK/shadow_in.jsonl" <<'EOF'
+{"finding_id":"codex-1","severity":"crit","file_path":"scripts/hooks/guard.sh","line":12,"claim_text":"Guard fails open SECRET_TOKEN_xyz when policy is unreadable.","diff_hunk":"+password=hunter2-SECRET_TOKEN_xyz"}
+{"finding_id":"codex-2","severity":"sug","file_path":"scripts/tools/fmt.sh","line":5,"claim_text":"Consider renaming helper for style preference.","diff_hunk":"+tmp_count=0"}
+{"finding_id":"codex-3","severity":"sug","file_path":"scripts/tools/fmt.sh","line":9,"claim_text":"Unquoted path breaks filenames with spaces.","diff_hunk":"+wc -l $f"}
+{"finding_id":"codex-4","severity":"blocker","file_path":"scripts/tools/fmt.sh","line":9,"claim_text":"Unknown severity word.","diff_hunk":"+x"}
+EOF
+rc=0
+HIMMEL_CR_PREFILTER_DIR="$STUB_MODEL_DIR" python3 "$SCORER" --backend stub \
+    --input-jsonl "$WORK/shadow_in.jsonl" --output-jsonl "$WORK/shadow_out.jsonl" \
+    --shadow-log "$WORK/state/shadow.jsonl" --pr 4242 --head "$HEAD_A" > /dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 0 ] && python3 - "$WORK/state/shadow.jsonl" <<'PY'
+import hashlib, json, re, sys
+raw = open(sys.argv[1], encoding="utf-8").read()
+rows = [json.loads(ln) for ln in raw.splitlines() if ln.strip()]
+assert len(rows) == 4, len(rows)
+want = {"v", "ts", "host", "source", "kind", "pr", "head", "finding_id", "model_sha256",
+        "threshold", "raw_score", "predicted_action", "severity", "calibration_status"}
+for r in rows:
+    assert set(r) == want, set(r) ^ want
+    assert r["source"] == "prefilter-rerank" and r["kind"] == "prefilter-shadow" and r["v"] == 1
+    assert str(r["pr"]) == "4242" and r["head"] == "a" * 40
+    assert re.fullmatch(r"[0-9a-f]{64}", r["model_sha256"])
+for leak in ("SECRET_TOKEN_xyz", "hunter2", "Guard fails", "fmt.sh", "style preference"):
+    assert leak not in raw, leak
+by = {r["finding_id"]: r for r in rows}
+assert by["codex-1"]["severity"] == "crit" and by["codex-1"]["predicted_action"] == "keep"
+assert by["codex-2"]["predicted_action"] == "demote" and by["codex-2"]["raw_score"] < by["codex-2"]["threshold"]
+assert by["codex-3"]["predicted_action"] == "keep" and by["codex-3"]["calibration_status"] == "calibrated"
+assert by["codex-4"]["predicted_action"] == "unscored" and by["codex-4"]["raw_score"] is None
+assert by["codex-4"]["severity"] is None
+PY
+then
+    ok "shadow log writes exact content-free rows with raw score and predicted action"
+else
+    fail "shadow log writes exact content-free rows with raw score and predicted action (rc=$rc)"
+fi
+
+HIMMEL_CR_PREFILTER_DIR="$UNCAL_MODEL_DIR" python3 "$SCORER" --backend stub \
+    --input-jsonl "$WORK/shadow_in.jsonl" --output-jsonl "$WORK/shadow_uncal_out.jsonl" \
+    --shadow-log "$WORK/state/shadow_uncal.jsonl" --pr 4242 --head "$HEAD_A" > /dev/null 2>&1
+HIMMEL_CR_PREFILTER_DIR="$WORK/missing-model-dir" python3 "$SCORER" \
+    --input-jsonl "$WORK/shadow_in.jsonl" --output-jsonl "$WORK/shadow_noop_out.jsonl" \
+    --shadow-log "$WORK/state/shadow_noop.jsonl" --head "$HEAD_A" > /dev/null 2>&1
+if python3 - "$WORK/state/shadow_uncal.jsonl" "$WORK/state/shadow_noop.jsonl" <<'PY'
+import json, sys
+def load(p):
+    return [json.loads(ln) for ln in open(p, encoding="utf-8") if ln.strip()]
+uncal, noop = load(sys.argv[1]), load(sys.argv[2])
+assert len(uncal) == 4 and all(r["calibration_status"] == "uncalibrated" for r in uncal)
+assert len(noop) == 4 and all(r["calibration_status"] == "uncalibrated" for r in noop)
+assert all(r["predicted_action"] == "unscored" and r["raw_score"] is None and r["model_sha256"] is None for r in noop)
+PY
+then
+    ok "shadow log marks rows uncalibrated without calibration and unscored without a backend"
+else
+    fail "shadow log marks rows uncalibrated without calibration and unscored without a backend"
+fi
+
+cat > "$WORK/eval_shadow.jsonl" <<'EOF'
+{"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-tp","predicted_action":"keep","severity":"sug","calibration_status":"calibrated"}
+{"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-fp","predicted_action":"keep","severity":"sug","calibration_status":"calibrated"}
+{"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-tn","predicted_action":"demote","severity":"sug","calibration_status":"calibrated"}
+{"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-tn2","predicted_action":"demote","severity":"sug","calibration_status":"calibrated"}
+{"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-fn","predicted_action":"demote","severity":"imp","calibration_status":"calibrated"}
+{"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"c-keep","predicted_action":"keep","severity":"crit","calibration_status":"calibrated"}
+{"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"c-miss","predicted_action":"demote","severity":"crit","calibration_status":"calibrated"}
+{"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-def","predicted_action":"keep","severity":"sug","calibration_status":"calibrated"}
+{"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-open","predicted_action":"keep","severity":"sug","calibration_status":"calibrated"}
+{"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-unc","predicted_action":"keep","severity":"sug","calibration_status":"uncalibrated"}
+{"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-uns","predicted_action":"unscored","severity":null,"calibration_status":"calibrated"}
+{"v":1,"ts":"2026-12-09T00:00:01Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-gone","predicted_action":"keep","severity":"sug","calibration_status":"calibrated"}
+EOF
+cat > "$WORK/eval_ledger.jsonl" <<'EOF'
+{"kind":"finding","ts":"2026-12-09T01:00:00Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-tp","severity":"sug","verdict":"agreed"}
+{"kind":"finding","ts":"2026-12-09T01:00:00Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-fp","severity":"sug","verdict":""}
+{"kind":"finding","ts":"2026-12-09T01:00:00Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-tn","severity":"sug","verdict":"disproved"}
+{"kind":"finding","ts":"2026-12-09T01:00:00Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-tn2","severity":"sug","verdict":"disproved"}
+{"kind":"finding","ts":"2026-12-09T01:00:00Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-fn","severity":"imp","verdict":"fixed"}
+{"kind":"finding","ts":"2026-12-09T01:00:00Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"c-keep","severity":"crit","verdict":"fixed"}
+{"kind":"finding","ts":"2026-12-09T01:00:00Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"c-miss","severity":"crit","verdict":"agreed"}
+{"kind":"finding","ts":"2026-12-09T01:00:00Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-def","severity":"sug","verdict":"deferred"}
+{"kind":"finding","ts":"2026-12-09T01:00:00Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-open","severity":"sug","verdict":"unaddressed"}
+{"kind":"finding","ts":"2026-12-09T01:00:00Z","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-unc","severity":"sug","verdict":"agreed"}
+{"kind":"amend","ts":"2026-12-09T02:00:00Z","target_head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","finding_id":"f-fp","set":{"verdict":"disproved"},"reason":"adjudicated"}
+EOF
+rc=0
+python3 "$SCORER" --eval-shadow "$WORK/eval_shadow.jsonl" --ledger "$WORK/eval_ledger.jsonl" > "$WORK/eval_report.json" 2> "$WORK/eval.err" || rc=$?
+if [ "$rc" -eq 0 ] && python3 - "$WORK/eval_report.json" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1]))
+c = r["counts"]
+assert (c["tp"], c["fp"], c["fn"], c["tn"]) == (3, 1, 2, 2), c
+assert r["precision"] == 0.75 and r["recall"] == 0.6 and r["fp_cut_pct"] == 66.67, r
+assert r["critical_defect_recall"] == 0.5 and r["critical_defects_joined"] == 2, r
+assert c["excluded_uncalibrated"] == 1 and c["excluded_unscored"] == 1
+assert c["unresolved_verdict"] == 1 and c["unmatched_in_ledger"] == 1 and c["joined"] == 8
+PY
+then
+    ok "--eval-shadow joins verdicts (with amends) and reports precision, recall, FP cut and critical recall"
+else
+    fail "--eval-shadow joins verdicts (with amends) and reports precision, recall, FP cut and critical recall (rc=$rc)"
+fi
+
+python3 "$SCORER" --eval-shadow "$WORK/eval_shadow.jsonl" > /dev/null 2>&1
+rc=$?
+if [ "$rc" -eq 2 ]; then
+    ok "--eval-shadow without --ledger exits 2"
+else
+    fail "--eval-shadow without --ledger exits 2 (rc=$rc)"
+fi
+
 if (cd "$REPO_ROOT" && python3 -m unittest scripts/colab/test-colab-mcp-stdio.py >/dev/null 2>&1); then
     ok "companion suite scripts/colab/test-colab-mcp-stdio.py passes"
 else
