@@ -32,6 +32,7 @@
 # assertions therefore go through assert_contains_either and accept either
 # rendering.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 ARM="$(cd "$(dirname "$0")" && pwd)/arm-resume.sh"
 [ -x "$ARM" ] || chmod +x "$ARM"

@@ -760,6 +760,49 @@ if [ "$_lg_rc" -ne 0 ]; then
 fi
 unset UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED PROMPT_TARGET_OK
 
+CPUSLICE_SEAMS="HEADED_ARM_BUSCTL HEADED_ARM_TIMEOUT HEADED_ARM_CGROUP_ROOT FLEET_SLICE_PROC_CGROUP"
+_cs_silent=""
+[ "${HEADED_ARM_CPUSLICE:-}" != off ] || _cs_silent=switch
+[ "$HEADLESS" != 1 ] || _cs_silent=headless
+{ [ "$HEADED_ARM_UNAME" = Linux ] && [ "$KONSOLE_IS_MACOS_SHIM" != 1 ]; } || _cs_silent=platform
+_cs_reason=""
+if [ -z "$_cs_silent" ]; then
+    if [ -n "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" ]; then
+        for _cs_v in $CPUSLICE_SEAMS; do
+            [ -z "${!_cs_v:-}" ] || { echo "headed-arm: refusing to arm under a consult with $_cs_v set (a CPU slice test seam; HEADED_ARM_CPUSLICE=off narrows it)" >&2; exit 2; }
+        done
+    fi
+    _cs_find() {
+        local c
+        if [ -n "$2" ]; then
+            [ -f "$2" ] && [ -x "$2" ] && { printf -v "$1" '%s' "$2"; return 0; }
+            return 1
+        fi
+        for c in "/usr/bin/$3" "/bin/$3"; do
+            [ -f "$c" ] && [ -x "$c" ] && { printf -v "$1" '%s' "$c"; return 0; }
+        done
+        return 1
+    }
+    _cs_busctl=""; _cs_timeout=""; _cs_bash=""
+    _cs_find _cs_busctl "${HEADED_ARM_BUSCTL:-}" busctl || _cs_reason="no busctl"
+    [ -n "$_cs_reason" ] || _cs_find _cs_timeout "${HEADED_ARM_TIMEOUT:-}" timeout || _cs_reason="no timeout"
+    [ -n "$_cs_reason" ] || _cs_find _cs_bash "" bash || _cs_reason="no bash"
+    case "$0" in */*) _cs_wrapper="${0%/*}" ;; *) _cs_wrapper=. ;; esac
+    _cs_wrapper="$(cd -P -- "$_cs_wrapper" 2>/dev/null && pwd -P)/fleet-slice-exec.sh" || _cs_wrapper=""  # swallow-ok: an unresolvable directory is the no-wrapper off below
+    [ -n "$_cs_reason" ] || [ -r "$_cs_wrapper" ] || _cs_reason="no wrapper"
+    if [ -z "$_cs_reason" ]; then
+        _cs_ctl=""
+        read -r _cs_ctl < "${HEADED_ARM_CGROUP_ROOT:-/sys/fs/cgroup}/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers" 2>/dev/null || :  # swallow-ok: an unreadable file is the not-delegated off below
+        case " $_cs_ctl " in *" cpu "*) ;; *) _cs_reason="cpu not delegated" ;; esac
+    fi
+fi
+_cs_note() {
+    local msg="WARN CPU slice NOT applied for $NAME ($_cs_reason) - launching unthrottled"
+    echo "headed-arm: $msg"
+    [ ! -d "$(dirname "$LOG")" ] || echo "$(date +%F_%T) $msg" >> "$LOG" 2>/dev/null  # swallow-ok: the log is best effort
+    bash "$(dirname "$0")/chief-kit/append-results.sh" "$DOC" "cpuslice=FAIL:$_cs_reason" >/dev/null 2>&1 || true  # swallow-ok: the bullet is best effort
+}
+
 if [ "$DRY_RUN" -eq 1 ]; then
     printf 'headed-arm: would exec: %s\n' "$(printf '%q ' "${LAUNCH_ARGV[@]}")"
     printf 'headed-arm: env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR%s CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE=%s ARMAUTOMERGE=1%s%s%s%s\n' \
@@ -772,6 +815,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
     printf 'headed-arm: %s (autocompact=%s)\n' "$CONTEXT_REASON" "$AUTOCOMPACT"
     printf 'headed-arm: launcher=%s recorder=%s konsole=%s pgrep=%s repo=%s\n' \
         "$LAUNCHER" "$RECORDER" "$KONSOLE" "$PGREP" "$REPO"
+    if [ -z "$_cs_silent" ]; then
+        if [ -n "$_cs_reason" ]; then printf 'headed-arm: cpuslice=off:%s\n' "$_cs_reason"; else printf 'headed-arm: cpuslice=on\n'; fi
+    fi
     if [ "$HEADLESS" = "1" ]; then
         printf 'headed-arm: headless=1 claude-cli=%s settings=%s\n' "$CLAUDE_CLI" "$WORKER_SESSION_PROFILE_SETTINGS"
     fi
@@ -1321,6 +1367,9 @@ else
         CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} ${SIGNER_ENV[@]+"${SIGNER_ENV[@]}"} $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} PATH="$DEDUPED_PATH"
         "${LAUNCH_ARGV[@]}")
 fi
+if [ -z "$_cs_silent" ] && [ -z "$_cs_reason" ]; then
+    TERM_ARGV=("$_cs_bash" -p "$_cs_wrapper" "$_cs_busctl" "$_cs_timeout" "$LOG" -- "${TERM_ARGV[@]}")
+fi
 
 TAB_SESSION=""
 TAB_WINDOW_FILE=""
@@ -1487,6 +1536,7 @@ tab_launch() {
 _ha_commit=()
 [ "$_HA_BRAKE_OFF" != 1 ] || _ha_commit=(--brake-off)
 fleet_launch_commit ${_ha_commit[@]+"${_ha_commit[@]}"} || { echo 'headed-arm: fleet-paused: final commitment refused' >&2; exit 10; }
+[ -z "$_cs_reason" ] || _cs_note
 if ! tab_launch; then
     "$KONSOLE" --separate --workdir "$REPO" -p "tabtitle=$NAME" -e "${TERM_ARGV[@]}" >> "$LOG" 2>&1 &
     KPID=$!

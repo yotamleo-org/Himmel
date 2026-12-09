@@ -19,6 +19,7 @@
 # binary honours the generated argv, or that the worker's own heartbeat (not the launcher's) advances the lease: those are
 # the parent-authorized VM run (C0v) and stay unproved here.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 if [ "${1:-}" = --vm-capability ]; then

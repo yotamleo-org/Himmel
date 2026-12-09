@@ -18,6 +18,7 @@
 # launches through konsole (Linux/KDE) or the konsole-macos.sh shim on
 # macOS (see chief.sh's own header) — same platform scope.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=testlib-chief.sh
 . "$HERE/testlib-chief.sh"
