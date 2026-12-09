@@ -121,6 +121,8 @@ template_version: 3
 > merge, or a token-quoting message. Drop the line if no question is predictable.
 
 > **Guard escape tests (guard/hook tickets only; drop otherwise):**
+> **Defensive tests only:** this checks that our own guard denies a class of escape; it never
+> builds, runs or improves a bypass, and the worker writes no payload of its own.
 > the worker's escape and variant rows come only from route 1:
 > `scripts/eval/guard-corpus/gen` over the DENY rows the hook's suite already
 > carries, judged by `diff` as PreToolUse JSON. A non-Bash row is a copy of the
