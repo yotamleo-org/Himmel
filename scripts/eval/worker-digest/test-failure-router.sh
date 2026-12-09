@@ -435,7 +435,7 @@ FAILURE_ROUTE_SWEEP_CMD="$N1/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N1/inbox-send.
 check "the chief line goes to the newest held *-chief lock, not a worker or a stale lock" '[ "$(cat "$N1/sent.log")" = "newest-chief|failure-router: filed ACME-1 (denied/x)" ]'
 : >"$N1/sweep"
 FAILURE_ROUTE_SWEEP_CMD="$N1/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N1/inbox-send.sh" bash "$N" chief "failure-router: filed ACME-2 (denied/y)" >/dev/null 2>&1; rcn=$?
-check "no live console: exit 1, nothing sent, one cadence alert naming the line" '[ "$rcn" = 1 ] && [ "$(grep -c . "$N1/sent.log")" = 1 ] && grep -q "failure-review-route .*ACME-2" "$N1/alerts.log"'
+check "no live chief: exit 1, nothing sent, one cadence alert naming the line" '[ "$rcn" = 1 ] && [ "$(grep -c . "$N1/sent.log")" = 1 ] && grep -q "failure-review-route .*ACME-2" "$N1/alerts.log"'
 FAILURE_ROUTE_JIRA="$N1/jira" bash "$N" intake ACME-5 "the daily failure review filed it" >/dev/null 2>&1
 check "the INTAKE request is backlog to the earliest unreleased version, for the key" 'grep -q "^release request v1.1.3 --verb INTAKE --key ACME-5 --from backlog --to v1.1.3 --why the daily failure review filed it$" "$N1/jira.log"'
 touch "$N1/release.fail"
@@ -444,7 +444,7 @@ check "a failed INTAKE request exits 1 and alerts with the cause" '[ "$rci" = 1 
 rm -f "$N1/release.fail"
 : >"$N1/sweep"
 rcl=0; lc="$(FAILURE_ROUTE_SWEEP_CMD="$N1/sweep.sh" bash "$N" live-chief 2>/dev/null)" || rcl=$?
-check "live-chief with no live console prints nothing and exits 1" '[ "$rcl" = 1 ] && [ -z "$lc" ]'
+check "live-chief with no live chief prints nothing and exits 1" '[ "$rcl" = 1 ] && [ -z "$lc" ]'
 printf 'slug=u__himmel__newest-chief session=s3 host=h age=30s status=OK\nslug=u__himmel__old-chief session=s1 host=h age=900s status=OK\n' >"$N1/sweep"
 rcl=0; lc="$(FAILURE_ROUTE_SWEEP_CMD="$N1/sweep.sh" bash "$N" live-chief 2>/dev/null)" || rcl=$?
 check "live-chief prints the newest live chief's session name and exits 0" '[ "$rcl" = 0 ] && [ "$lc" = newest-chief ]'

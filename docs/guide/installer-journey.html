@@ -201,14 +201,13 @@
       <details class="sstep">
         <summary><span class="n">2</span> Profile <small>how much to set up</small></summary>
         <p class="intro">The first question picks a starting point. A profile only fills in the default answers for the questions after it; it never skips a question.</p>
-        <div class="term"><pre aria-label="What the terminal shows"><span class="q">? profile [starter|luna|operator|custom] (default: starter)</span>
+        <div class="term"><pre aria-label="What the terminal shows"><span class="q">? profile [starter|luna|custom] (default: starter)</span>
 <span>  1) starter (recommended — press Enter) — core harness: hooks, guardrails, worktrees, statusline, jira CLI</span>
 <span>  2) luna — starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/secrets/bridge questions)</span>
-<span>  3) operator — the maintainer machine as a consumable profile (seeds defaults ONLY; lanes and every has-it-or-not feature are still asked)</span>
-<span>  4) custom — walk every question from scratch, no seeding</span>
+<span>  3) custom — walk every question from scratch, no seeding</span>
 <span class="in">&gt; starter</span></pre></div>
         <div class="means">
-          <div><h3>What you see</h3><ul><li>Four numbered options. Press Enter for starter, or type a number or a name.</li></ul></div>
+          <div><h3>What you see</h3><ul><li>Three numbered options. Press Enter for starter, or type a number or a name. A contributor install also lists operator, the maintainer machine.</li></ul></div>
           <div><h3>What it does</h3><ul><li>The core harness only: hooks, guardrails, worktrees, the status line and the Jira CLI.</li></ul></div>
         </div>
       </details>
@@ -470,7 +469,7 @@
   }
 
   var choiceDefs = [
-    { k: 'profile', label: 'Profile', opts: ['starter', 'luna', 'operator', 'custom'] },
+    { k: 'profile', label: 'Profile', opts: ['starter', 'luna', 'custom'] },
     { k: 'vault', label: 'Vault', opts: ['none', 'default-template', 'existing'], names: { none: 'none', 'default-template': 'new', existing: 'existing' } },
     { k: 'handover', label: 'Handover', opts: ['inline', 'external'] },
     { k: 'lanes', label: 'Extra lanes', opts: ['codex', 'hermes'], multi: true },
@@ -539,10 +538,10 @@
       means: function () { return { see: ['A hard check for bash, git, jq and python3, plus npm or bun (npm is the one it recommends).', 'A missing tool stops the run before the first question, with the command to install it.'], does: ['Nothing yet. No question has been answered, and nothing on your machine has changed.'] }; } },
     { id: 'profile', short: 'Profile', sub: 'how much to set up', kind: 'ask',
       intro: 'The first question picks a starting point. A profile only fills in the default answers for the questions after it; it never skips a question.',
-      term: function () { return menu('profile', ['starter', 'luna', 'operator', 'custom'], 'starter', help.profile).concat(answer(p.profile)); },
+      term: function () { return menu('profile', ['starter', 'luna', 'custom'], 'starter', help.profile).concat(answer(p.profile)); },
       means: function () {
         var d = { starter: 'The core harness only: hooks, guardrails, worktrees, the status line and the Jira CLI.', luna: 'The starter set plus a fresh companion vault (a second-brain notes folder) and its questions.', operator: 'Seeds an existing vault, an external handover repo, an always-on machine and three scheduled jobs: pipeline, qmd and graphmap.', custom: 'No seeding at all. Every question starts from its plain default.' };
-        return { see: ['Four numbered options. Press Enter for starter, or type a number or a name.'], does: [d[p.profile]] };
+        return { see: ['Three numbered options. Press Enter for starter, or type a number or a name. A contributor install also lists operator, the maintainer machine.'], does: [d[p.profile]] };
       } },
     // source: bin.js SCOPE_HELP
     { id: 'scope', short: 'Scope', sub: 'this repo or every repo', kind: 'ask',

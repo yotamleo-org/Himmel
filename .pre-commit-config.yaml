@@ -432,6 +432,14 @@ repos:
         always_run: true
         stages: [pre-push]
 
+      - id: no-tmp-literal
+        name: no literal /tmp, /var/tmp or /dev/shm path added under scripts/ (same gate as CI)
+        language: system
+        entry: bash -c 'bash scripts/lint/check-no-tmp-literal.sh --range origin/main --tip "${PRE_COMMIT_TO_REF:-HEAD}"'
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
       - id: npm-audit
         name: npm audit (production, high+) on every npm package
         language: system

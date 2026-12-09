@@ -836,5 +836,30 @@ newest31=$(cd "$OUT31" && for f in graph.refused.*.json; do :; done; printf '%s'
 ! compgen -G "$OUT16/graph.refused.*.json" >/dev/null \
   && pass "T31 a successful rebuild keeps no copy" || fail "T31 T16's successful run left a copy"
 
+echo "T32: every run appends a ledger row with extract and changed counts; a resolution-input rebuild is tagged"
+run32() {
+  local msg="$2" corpus="$WS/c$1" bin="$WS/bin$1"
+  mkdir -p "$corpus/graphify-out" "$bin"
+  printf '%s\n' "$(date -u +%s)" > "$corpus/graphify-out/.ast-forced-at"
+  printf '#!/usr/bin/env bash\necho %q\nexit 0\n' "$msg" > "$bin/graphify"
+  chmod +x "$bin/graphify"
+  PATH="$bin:$PATH" bash "$SCRIPT" "$corpus" >/dev/null 2>&1 || { echo "UPDATE-FAILED"; return 1; }
+  tail -n 1 "$corpus/graphify-out/ast-update-runs.jsonl" 2>/dev/null
+}
+row32a=$(run32 32 "[graphify watch] JS/TS resolution inputs changed; rebuilding the full code graph.")
+grep -qF '"reason":"js-resolution-inputs"' <<<"$row32a" && grep -qF '"extract":null,"changed":null,"scanned":null' <<<"$row32a" \
+  && pass "T32 a resolution-input rebuild is tagged reason=js-resolution-inputs with null extract/changed/scanned" \
+  || fail "T32 resolution-input row: '$row32a'"
+row32b=$(run32 33 "[graphify watch] Incremental: re-extracting 7 of 120 scanned files that changed since the last build.")
+grep -qF '"extract":7,"changed":7,"scanned":120' <<<"$row32b" && grep -qF '"reason":null' <<<"$row32b" \
+  && pass "T32 an incremental range records extract=7 changed=7 and no reason tag" \
+  || fail "T32 incremental row: '$row32b'"
+row32c=$(run32 34 "[graphify watch] Incremental: none of the 120 scanned files differ from the last build.")
+grep -qF '"extract":0,"changed":0,"scanned":120' <<<"$row32c" && grep -qF '"reason":null' <<<"$row32c" \
+  && pass "T32 a no-change range records extract=0 changed=0" || fail "T32 no-change row: '$row32c'"
+row32d=$(run32 35 "[graphify watch] No relevant changes; graphify-out left untouched.")
+grep -qF '"extract":0,"changed":0,"scanned":null' <<<"$row32d" && grep -qF '"reason":null' <<<"$row32d" \
+  && pass "T32 graphify's unchanged-inputs fast path records extract=0 changed=0 scanned=null" || fail "T32 fast-path row: '$row32d'"
+
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
 echo "ALL PASS"

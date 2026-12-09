@@ -390,9 +390,9 @@ run RL13-again
 eq "$(grep -c 'CR-FIRST ALERT' "$CHIEF")" 2 "RL13 a new outage after recovery alerts again"
 reset; led "$(av "$HEAD1" codex unavailable critic-skipped 'refused: no ANTHROPIC_API_KEY and no key file')" "$(av "$HEAD1" claude ok)"
 unset HIMMEL_CONSOLE_DOC; run M3p-no-chief
-has "$TMP/out-M3p-no-chief" '^CR-FIRST HOLD hard-unavailable codex ' "M3' no console: hold line printed"
-hasnt "$TMP/out-M3p-no-chief" 'CR-FIRST ERROR' "M3' no console: nothing errors"
-eq "$RC" 1 "M3' no console: a hold, not a failure"
+has "$TMP/out-M3p-no-chief" '^CR-FIRST HOLD hard-unavailable codex ' "M3' no chief: hold line printed"
+hasnt "$TMP/out-M3p-no-chief" 'CR-FIRST ERROR' "M3' no chief: nothing errors"
+eq "$RC" 1 "M3' no chief: a hold, not a failure"
 
 reset; CR_FIRST_READONLY=1 run readonly-pass
 has "$TMP/out-readonly-pass" '^CR-FIRST PENDING-RELEASE ' "read-only: a passing gate says it would release"

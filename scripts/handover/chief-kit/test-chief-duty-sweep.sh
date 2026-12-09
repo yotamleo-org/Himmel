@@ -1098,6 +1098,49 @@ rm -f "$STUB/t3-list.sleep"
 check "D1: a thread list that times out exits 0" 0 "$RC"
 has "D1: a thread list that times out prints one visible unstamped line" "DUTY unstamped ? :: the thread list timed out or was killed, so no thread was checked :: next: bash scripts/t3/impl-family-sweep.sh" "$OUT"
 
+SC_HANDOFF="$WORK/sc-handoff.md"; printf 'handoff\n' > "$SC_HANDOFF"; touch -d "@$((NOW - 600))" "$SC_HANDOFF"
+SC_RETIRE="- 10:30 SUBCHIEF-RETIRING handoff=$SC_HANDOFF"
+sc_chief() { printf '# chief\n\n## Results (newest at the bottom)\n%s\n' "$1" > "$CHIEF"; }
+sc_thread() { printf '{"threads":[{"threadId":"%s","title":"%s","state":"%s","createdAt":"%s"}],"owned":[]}\n' "$1" "$2" "$3" "$4" > "$STUB/t3-list.out"; }
+world; sc_chief "$SC_RETIRE"
+sweep
+has "successor-owed: a retire line with no running successor raises the duty" "DUTY subchief-successor-owed " "$OUT"
+has "successor-owed: the row names the handoff and a next command" "handoff=$SC_HANDOFF" "$OUT"
+check "successor-owed: the row is one line" 1 "$(printf '%s\n' "$OUT" | grep -c '^DUTY subchief-successor-owed ')"
+world; sc_chief "$SC_RETIRE"; sc_thread s1 "chief-neon-subchief-v113-opus" running "2027-01-15T07:55:00.000Z"
+sweep
+hasnt "successor-owed: a running successor created after the handoff clears it" "subchief-successor-owed" "$OUT"
+world; sc_chief "$SC_RETIRE"; sc_thread s1 "chief-neon-subchief-v113-opus" waiting "2027-01-15T07:55:00.000Z"
+sweep
+hasnt "successor-owed: an idle successor (waiting on a reply) clears it" "subchief-successor-owed" "$OUT"
+world; sc_chief "$SC_RETIRE"; sc_thread s1 "chief-neon-subchief-v113-opus" settled "2027-01-15T07:55:00.000Z"
+sweep
+has "successor-owed: a settled thread is no successor" "DUTY subchief-successor-owed " "$OUT"
+world; sc_chief "$SC_RETIRE"; sc_thread s0 "chief-neon-subchief-v113-opus" running "2027-01-15T07:00:00.000Z"
+sweep
+has "successor-owed: the retiring thread itself, created before the handoff, is no successor" "DUTY subchief-successor-owed " "$OUT"
+world; sc_chief "$SC_RETIRE"; sc_thread w1 "fix-something-worker" running "2027-01-15T07:55:00.000Z"
+sweep
+has "successor-owed: a running thread without a sub-chief title is no successor" "DUTY subchief-successor-owed " "$OUT"
+world; sc_chief "$SC_RETIRE
+- 10:50 SUBCHIEF-STARTED s1"
+sweep
+hasnt "successor-owed: a later SUBCHIEF-STARTED bullet closes it" "subchief-successor-owed" "$OUT"
+world; sc_chief "- 10:30 SUBCHIEF-RETIRING handoff=$WORK/no-such-handoff.md"; sc_thread s0 "chief-neon-subchief-v113-opus" running "2027-01-15T07:55:00.000Z"
+sweep
+has "successor-owed: a missing handoff file keeps the duty raised, a running thread cannot clear it" "DUTY subchief-successor-owed " "$OUT"
+world; sc_chief "- 10:30 SUBCHIEF-RETIRING handoff=$WORK/no-such-handoff.md
+- 10:50 SUBCHIEF-STARTED s1"
+sweep
+hasnt "successor-owed: with a missing handoff file the STARTED bullet still clears it" "subchief-successor-owed" "$OUT"
+world; sc_chief "- 10:00 LIVE — working"
+sweep
+hasnt "successor-owed: no retire line raises nothing" "subchief-successor-owed" "$OUT"
+world; sc_chief "$SC_RETIRE"; : > "$STUB/t3-list.rc"; printf '2\n' > "$STUB/t3-list.rc"
+sweep
+hasnt "successor-owed: an unreadable thread list never raises the duty" "DUTY subchief-successor-owed" "$OUT"
+has "successor-owed: and says so" "DUTY? subchief-threads unread" "$OUT"
+
 check "no gh call outside the seam" "" "$(cat "$STUB/path-gh-calls")"
 
 bash "$SWEEP" >/dev/null 2>&1; check "usage: no args exits 2" 2 "$?"

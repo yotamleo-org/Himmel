@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for scripts/colab/colab-mcp-stdio.py."""
 
+import base64
 import fcntl
 import http.client
 import importlib.util
@@ -11,6 +12,7 @@ import signal
 import tempfile
 import threading
 import unittest
+import urllib.parse
 from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -25,6 +27,13 @@ def load_bridge_module():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _isolate_timeout_env(case):
+    patcher = mock.patch.dict(os.environ)
+    patcher.start()
+    case.addCleanup(patcher.stop)
+    os.environ.pop("COLAB_MCP_TIMEOUT_S", None)
 
 
 class MockColabServer:
@@ -95,6 +104,7 @@ class MockColabServer:
 
 class TestColabMcpStdio(unittest.TestCase):
     def setUp(self):
+        _isolate_timeout_env(self)
         self.mod = load_bridge_module()
         self.fake_token = ".".join(["ya29", "a0AfH6SM_FAKE_SECRET_TOKEN_VALUE_998877"])
         self.fake_proxy_token = "colab_proxy_secret_tok_1122334455"
@@ -830,6 +840,7 @@ class RecordingResponse:
 
 class TestHardening(unittest.TestCase):
     def setUp(self):
+        _isolate_timeout_env(self)
         self.mod = load_bridge_module()
         self.fake_token = ".".join(["ya29", "a0AfH6SM_FAKE_SECRET_TOKEN_VALUE_998877"])
         self._tmpdir = tempfile.TemporaryDirectory(prefix="colab-mcp-hardening.")
@@ -1027,6 +1038,464 @@ class TestHardening(unittest.TestCase):
             rc = self.mod.main(["--url", "http://127.0.0.1:9/mcp", "--list-tools"])
         self.assertEqual(rc, 1)
         self.assertIn("https", err.getvalue())
+
+    def test_corrupt_journal_is_quarantined_not_silently_discarded(self):
+        with open(self.state_file, "w", encoding="utf-8") as fh:
+            fh.write("{not json")
+        err = io.StringIO()
+        sess = self.mod.ColabRuntimeSession(object(), state_file=self.state_file, reconcile_on_enter=False)
+        with mock.patch.object(self.mod.sys, "stderr", err):
+            sess._record_state("active", runtime_name="runtimes/rt-1")
+        kept = [n for n in os.listdir(self._tmpdir.name) if ".corrupt" in n]
+        self.assertEqual(len(kept), 1, os.listdir(self._tmpdir.name))
+        with open(os.path.join(self._tmpdir.name, kept[0]), encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "{not json")
+        self.assertIn("corrupt", err.getvalue())
+        self.assertEqual([e["runtime_name"] for e in self._read_journal()], ["runtimes/rt-1"])
+
+    def test_falsey_malformed_entries_are_quarantined_too(self):
+        for body in ('{"entries": false}', '{"entries": null}', '{"entries": {}}', "[]"):
+            with self.subTest(body=body):
+                with open(self.state_file, "w", encoding="utf-8") as fh:
+                    fh.write(body)
+                with mock.patch.object(self.mod.sys, "stderr", io.StringIO()):
+                    self.assertEqual(self.mod._load_state_entries(self.state_file), [])
+                self.assertFalse(os.path.exists(self.state_file))
+        kept = [n for n in os.listdir(self._tmpdir.name) if ".corrupt" in n]
+        self.assertEqual(len(kept), 4, kept)
+
+    def test_an_empty_object_or_missing_file_is_an_empty_journal_not_corrupt(self):
+        self.assertEqual(self.mod._load_state_entries(self.state_file), [])
+        with open(self.state_file, "w", encoding="utf-8") as fh:
+            fh.write("{}")
+        self.assertEqual(self.mod._load_state_entries(self.state_file), [])
+        self.assertTrue(os.path.exists(self.state_file))
+
+    def test_unreadable_journal_fails_loud_and_is_not_overwritten(self):
+        self._write_journal([{"pid": 1, "request_id": "r-old", "runtime_name": "runtimes/rt-old"}])
+        real_open = open
+
+        def deny(path, *args, **kwargs):
+            if path == self.state_file:
+                raise PermissionError("denied")
+            return real_open(path, *args, **kwargs)
+
+        with mock.patch("builtins.open", side_effect=deny):
+            with self.assertRaises(self.mod.ColabMcpError):
+                self.mod._load_state_entries(self.state_file)
+        self.assertEqual([e["request_id"] for e in self._read_journal()], ["r-old"])
+
+    def _upload_session(self):
+        sess = self.mod.ColabRuntimeSession(object(), state_file="", reconcile_on_enter=False)
+        sess.runtime_id = "runtimes/rt-1"
+        sess.runtime_info = {"connectionInfo": {"url": "https://rt.example.invalid", "token": "proxy-tok-1"}}
+        return sess
+
+    def _http_error(self, code):
+        import urllib.error
+
+        return urllib.error.HTTPError("https://rt.example.invalid", code, "x", {}, io.BytesIO(b"detail"))
+
+    def test_upload_ignores_only_an_existing_directory_response_during_setup(self):
+        calls = []
+
+        def fake_open(req, timeout=None):
+            calls.append((req.method, req.full_url))
+            if req.full_url.endswith("/api/contents/d"):
+                raise self._http_error(409)
+            return RecordingResponse()
+
+        with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open", side_effect=fake_open):
+            self._upload_session().upload_bytes("/d/f.bin", b"x")
+        self.assertEqual(len(calls), 2)
+
+    def test_upload_surfaces_a_real_directory_setup_failure(self):
+        def fake_open(req, timeout=None):
+            if req.full_url.endswith("/api/contents/d"):
+                raise self._http_error(403)
+            return RecordingResponse()
+
+        with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open", side_effect=fake_open):
+            with self.assertRaises(self.mod.ColabMcpHttpError) as cm:
+                self._upload_session().upload_bytes("/d/f.bin", b"x")
+        self.assertEqual(cm.exception.status, 403)
+
+    def test_teardown_failure_is_reported_alongside_a_job_exception(self):
+        sess = self.mod.ColabRuntimeSession(object(), state_file="", reconcile_on_enter=False)
+        sess.close = mock.Mock(side_effect=self.mod.ColabMcpError("delete_runtime failed for rt-1"))
+        err = io.StringIO()
+        with mock.patch.object(self.mod.sys, "stderr", err):
+            self.assertFalse(sess.__exit__(RuntimeError, RuntimeError("job"), None))
+        self.assertIn("delete_runtime failed for rt-1", err.getvalue())
+        self.assertIn("may still be active", err.getvalue())
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class TestJobHeartbeat(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_bridge_module()
+        self.clock = FakeClock()
+
+    def _watch(self, probe, **kwargs):
+        warnings = []
+        kwargs.setdefault("poll_s", 60.0)
+        result = self.mod.watch_job_progress(
+            probe, clock=self.clock, sleep=self.clock.sleep, warn=warnings.append, **kwargs
+        )
+        return result, warnings
+
+    def test_progress_observed_warns_but_keeps_waiting_past_the_warn_and_stall_windows(self):
+        steps = iter(range(1, 100))
+
+        def probe():
+            step = next(steps)
+            return step >= 10, step
+
+        result, warnings = self._watch(probe, warn_after_s=180.0, stall_abort_s=300.0)
+        self.assertEqual(result, 10)
+        self.assertGreaterEqual(self.clock.now, 540.0)
+        self.assertEqual(len(warnings), 2)
+        self.assertTrue(all("progress observed" in w for w in warnings), warnings)
+
+    def test_no_progress_warns_then_hard_aborts_after_the_stall_window(self):
+        def probe():
+            return False, "step-1"
+
+        warnings = []
+        with self.assertRaises(self.mod.ColabJobStalledError) as cm:
+            self.mod.watch_job_progress(
+                probe, warn_after_s=120.0, stall_abort_s=300.0, poll_s=60.0,
+                clock=self.clock, sleep=self.clock.sleep, warn=warnings.append,
+            )
+        self.assertIsInstance(cm.exception, self.mod.ColabMcpError)
+        self.assertIn("300", str(cm.exception))
+        self.assertLessEqual(self.clock.now, 300.0 + 60.0)
+        self.assertTrue(warnings)
+        self.assertTrue(all("no progress" in w for w in warnings), warnings)
+
+    def test_non_finite_or_bool_windows_fail_closed_instead_of_waiting_forever(self):
+        def probe():
+            return False, "step-1"
+
+        for name in ("stall_abort_s", "warn_after_s"):
+            for bad in (float("nan"), float("inf"), float("-inf"), True):
+                with self.subTest(name=name, bad=bad):
+                    with self.assertRaises(ValueError):
+                        self._watch(probe, **{name: bad})
+
+    def test_probe_errors_count_as_no_progress(self):
+        def probe():
+            raise self.mod.ColabMcpError("probe failed")
+
+        with self.assertRaises(self.mod.ColabJobStalledError):
+            self._watch(probe, warn_after_s=120.0, stall_abort_s=300.0)
+
+    def test_a_slow_failed_first_probe_does_not_extend_the_stall_deadline(self):
+        def probe():
+            self.clock.now += 130.0
+            raise self.mod.ColabMcpError("probe failed")
+
+        with self.assertRaises(self.mod.ColabJobStalledError):
+            self._watch(probe, warn_after_s=1800.0, stall_abort_s=120.0)
+        self.assertEqual(self.clock.now, 130.0)
+
+    def test_a_job_that_finishes_before_the_warn_window_never_warns(self):
+        calls = iter([(False, 1), (True, 2)])
+        result, warnings = self._watch(lambda: next(calls), warn_after_s=1800.0, stall_abort_s=1800.0)
+        self.assertEqual(result, 2)
+        self.assertEqual(warnings, [])
+
+    def test_progress_resets_the_stall_clock(self):
+        markers = iter([1, 1, 1, 1, 2, 2, 2, 2, 3])
+
+        def probe():
+            m = next(markers)
+            return m == 3, m
+
+        result, _ = self._watch(probe, warn_after_s=1800.0, stall_abort_s=300.0)
+        self.assertEqual(result, 3)
+
+    def test_a_progressing_run_far_past_the_stall_window_is_never_killed(self):
+        steps = iter(range(1, 1000))
+
+        def probe():
+            step = next(steps)
+            return step >= 500, step
+
+        result, warnings = self._watch(probe, warn_after_s=1800.0, stall_abort_s=300.0)
+        self.assertEqual(result, 500)
+        self.assertGreater(self.clock.now, 300.0 * 50)
+        self.assertTrue(warnings)
+
+
+class StubColabEndpoint:
+    def __init__(self, stuck_files=False):
+        self.calls = []
+        self.files = {}
+        self.deleted = []
+        self.received_prompts = []
+        self.stuck_files = stuck_files
+        self.on_first_call = None
+        self._lock = threading.Lock()
+        self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), self._make_handler())
+        self.port = self._httpd.server_address[1]
+        self.url = f"http://127.0.0.1:{self.port}/mcp"
+        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+
+    def _tool(self, name, args):
+        proxy = f"http://127.0.0.1:{self.port}/proxy"
+        if name == "create_runtime":
+            return {"name": "runtimes/stub-1", "connectionInfo": {"url": proxy, "token": "stub-proxy-token"}}
+        if name == "execute_code":
+            return self._execute(args.get("code", ""))
+        if name == "delete_runtime":
+            self.deleted.append(args.get("name"))
+            return {}
+        if name == "list_runtimes":
+            return {"runtimes": [] if self.deleted else [{"name": "runtimes/stub-1"}]}
+        return {}
+
+    def _execute(self, code):
+        if "HIMMEL_CLEANUP" in code:
+            if not self.stuck_files:
+                self.files.clear()
+            return {"text": "HIMMEL_CLEANUP:" + json.dumps(sorted(self.files))}
+        for rel in [k for k in self.files if k.endswith("/prompt.txt")]:
+            self.received_prompts.append(self.files[rel].decode("utf-8"))
+            self.files[rel[: -len("prompt.txt")] + "response.txt"] = b"STUB-REPLY"
+        return {"text": "HIMMEL_INFER_DONE"}
+
+    def _make_handler(self):
+        parent = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def _note(self, what):
+                with parent._lock:
+                    first = not parent.calls
+                    parent.calls.append(what)
+                if first and parent.on_first_call:
+                    parent.on_first_call()
+
+            def _reply(self, status, body=b"", ctype="application/json"):
+                self.send_response(status)
+                self.send_header("Content-Type", ctype)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                msg = json.loads(raw)
+                method = msg.get("method")
+                self._note(method)
+                if "id" not in msg:
+                    return self._reply(202)
+                result = {}
+                if method == "tools/list":
+                    props = {
+                        "create_runtime": {"runtime": {}},
+                        "delete_runtime": {"name": {}, "allowMissing": {}},
+                        "execute_code": {"code": {}, "runtime": {}},
+                    }
+                    result = {"tools": [{"name": n, "inputSchema": {"properties": p}} for n, p in props.items()]}
+                elif method == "tools/call":
+                    name = msg["params"]["name"]
+                    self._note(name)
+                    payload = parent._tool(name, msg["params"].get("arguments") or {})
+                    if "text" in payload:
+                        result = {"content": [{"type": "text", "text": payload["text"]}]}
+                    else:
+                        result = {"structuredContent": payload}
+                self._reply(200, json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}).encode())
+
+            def do_PUT(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                rel = urllib.parse.unquote(self.path.split("/api/contents/", 1)[1])
+                body = json.loads(raw)
+                self._note("PUT")
+                if body.get("type") == "file":
+                    parent.files[rel] = base64.b64decode(body["content"])
+                self._reply(200, b"{}")
+
+            def do_GET(self):
+                rel = urllib.parse.unquote(self.path.split("/files/", 1)[1])
+                self._note("GET")
+                self._reply(200, parent.files.get(rel, b""), "application/octet-stream")
+
+        return Handler
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self._httpd.shutdown()
+        self._httpd.server_close()
+        self._thread.join(timeout=5)
+
+
+class TestBoundedInference(unittest.TestCase):
+    PROMPT = "SYNTHETIC-PROMPT-7731 summarise the synthetic note"
+
+    def setUp(self):
+        _isolate_timeout_env(self)
+        self.mod = load_bridge_module()
+        self._tmp = tempfile.TemporaryDirectory(prefix="colab-infer-test.")
+        self.addCleanup(self._tmp.cleanup)
+        self.state_file = os.path.join(self._tmp.name, "active-runtimes.json")
+        self.ledger = os.path.join(self._tmp.name, ".himmel", "colab-egress.jsonl")
+
+    def _station(self, switch):
+        os.makedirs(os.path.join(self._tmp.name, ".himmel"), exist_ok=True)
+        if switch:
+            with open(os.path.join(self._tmp.name, ".himmel", "config.json"), "w", encoding="utf-8") as fh:
+                json.dump({"egress": {"google_private_corpora_ok": True}}, fh)
+
+    def _infer(self, stub, corpus, purpose="inference"):
+        client = self.mod.ColabMcpClient(
+            url=stub.url, quota_project="p", token_provider=lambda: "tok", allow_loopback_http=True
+        )
+        return self.mod.run_bounded_inference(
+            client,
+            self.PROMPT,
+            corpus=corpus,
+            purpose=purpose,
+            model="stub/model",
+            home=self._tmp.name,
+            state_file=self.state_file,
+        )
+
+    def _ledger_lines(self):
+        if not os.path.exists(self.ledger):
+            return []
+        with open(self.ledger, encoding="utf-8") as fh:
+            return fh.read().splitlines()
+
+    def test_salus_without_station_switch_is_refused_before_any_runtime(self):
+        self._station(switch=False)
+        with StubColabEndpoint() as stub:
+            with self.assertRaises(self.mod.ColabEgressRefused):
+                self._infer(stub, "salus")
+            self.assertEqual(stub.calls, [])
+        self.assertEqual(self._ledger_lines(), [])
+
+    def test_salus_with_station_switch_sends_once_ledgers_without_content_and_cleans_up(self):
+        self._station(switch=True)
+        with StubColabEndpoint() as stub:
+            seen = []
+            stub.on_first_call = lambda: seen.append(len(self._ledger_lines()))
+            report = self._infer(stub, "salus")
+            self.assertEqual(stub.received_prompts, [self.PROMPT])
+            self.assertEqual(seen, [1], "ledger line must exist before the first call to Colab")
+            self.assertEqual(stub.deleted, ["runtimes/stub-1"])
+            self.assertEqual(stub.files, {})
+        self.assertEqual(report["response"], "STUB-REPLY")
+        self.assertEqual(report["files_undeleted"], [])
+        self.assertIsNone(report["runtime_cleanup_error"])
+        lines = self._ledger_lines()
+        self.assertEqual(len(lines), 1)
+        entry = json.loads(lines[0])
+        self.assertEqual(
+            (entry["corpus"], entry["provider"], entry["purpose"], entry["verdict"]),
+            ("salus", "google-colab", "inference", "allow+log"),
+        )
+        self.assertEqual(entry["bytes"], len(self.PROMPT.encode("utf-8")))
+        self.assertNotIn("SYNTHETIC", lines[0])
+        self.assertNotIn("summarise", lines[0])
+
+    def test_cells_the_matrix_does_not_open_are_refused_in_both_switch_states(self):
+        cells = [
+            ("salus", "training"),
+            ("himmel-code", "fine-tuning"),
+            ("luna-personal", "inference"),
+            ("no-such-corpus", "inference"),
+        ]
+        for switch in (False, True):
+            self._station(switch=switch)
+            for corpus, purpose in cells:
+                with self.subTest(switch=switch, corpus=corpus, purpose=purpose):
+                    with StubColabEndpoint() as stub:
+                        with self.assertRaises(self.mod.ColabEgressRefused):
+                            self._infer(stub, corpus, purpose)
+                        self.assertEqual(stub.calls, [])
+            self.assertEqual(self._ledger_lines(), [])
+
+    def test_inference_only_even_where_the_matrix_opens_another_purpose(self):
+        self._station(switch=False)
+        with StubColabEndpoint() as stub:
+            with self.assertRaises(self.mod.ColabEgressRefused):
+                self._infer(stub, "himmel-code", "training")
+            self.assertEqual(stub.calls, [])
+
+    def test_corpus_and_purpose_are_required(self):
+        with StubColabEndpoint() as stub:
+            for corpus, purpose in (("", "inference"), ("salus", ""), (None, "inference")):
+                with self.assertRaises(self.mod.ColabEgressRefused):
+                    self._infer(stub, corpus, purpose)
+            self.assertEqual(stub.calls, [])
+
+    def test_public_corpus_needs_no_switch(self):
+        self._station(switch=False)
+        with StubColabEndpoint() as stub:
+            report = self._infer(stub, "himmel-code")
+            self.assertEqual(stub.received_prompts, [self.PROMPT])
+        self.assertEqual(report["response"], "STUB-REPLY")
+        self.assertEqual(len(self._ledger_lines()), 1)
+
+    def test_evaluator_failure_refuses_without_any_colab_call(self):
+        self._station(switch=True)
+        with StubColabEndpoint() as stub:
+            with mock.patch.object(self.mod.subprocess, "run", side_effect=FileNotFoundError("node")):
+                with self.assertRaises(self.mod.ColabEgressRefused):
+                    self._infer(stub, "salus")
+            self.assertEqual(stub.calls, [])
+
+    def test_ledger_write_failure_refuses_without_any_colab_call(self):
+        self._station(switch=True)
+        with StubColabEndpoint() as stub:
+            with mock.patch.object(self.mod.os, "write", return_value=1):
+                with self.assertRaises(self.mod.ColabEgressRefused):
+                    self._infer(stub, "salus")
+            self.assertEqual(stub.calls, [])
+
+    def test_symlinked_state_dir_refuses_the_ledger(self):
+        target = tempfile.mkdtemp(dir=self._tmp.name)
+        os.symlink(target, os.path.join(self._tmp.name, ".himmel"))
+        with self.assertRaises(self.mod.ColabEgressRefused):
+            self.mod._append_egress_ledger(self._tmp.name, {"v": 1})
+        self.assertEqual(os.listdir(target), [])
+
+    def test_model_id_with_trailing_newline_is_refused(self):
+        with StubColabEndpoint() as stub:
+            client = self.mod.ColabMcpClient(
+                url=stub.url, quota_project="p", token_provider=lambda: "tok", allow_loopback_http=True
+            )
+            with self.assertRaises(self.mod.ColabMcpError):
+                self.mod.run_bounded_inference(
+                    client, self.PROMPT, corpus="himmel-code", purpose="inference", model="stub/model\n"
+                )
+            self.assertEqual(stub.calls, [])
+
+    def test_files_that_survive_cleanup_are_reported(self):
+        self._station(switch=True)
+        with StubColabEndpoint(stuck_files=True) as stub, mock.patch("sys.stderr", io.StringIO()) as err:
+            report = self._infer(stub, "salus")
+            self.assertIn("cleanup incomplete", err.getvalue())
+            self.assertEqual(stub.deleted, ["runtimes/stub-1"])
+        self.assertEqual(len(report["files_undeleted"]), 2)
+        self.assertTrue(all(p.endswith(("prompt.txt", "response.txt")) for p in report["files_undeleted"]))
 
 
 if __name__ == "__main__":

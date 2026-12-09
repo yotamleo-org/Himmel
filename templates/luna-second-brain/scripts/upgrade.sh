@@ -1,61 +1,7 @@
 #!/usr/bin/env bash
-# upgrade.sh — content-preserving vault/template upgrade.
-#
-# Refreshes template-owned files in a luna-second-brain vault from a fresh
-# himmel template, WITHOUT touching user content (journal, notes, clips).
-# Vaults are scaffolded once and never updated; this brings later template
-# fixes (e.g. a new PLUGINS-SETUP note) to existing vaults safely.
-#
-# Distinct from himmel harness self-update and marketplace
-# autoUpdate: this is VAULT CONTENT/config, not the harness.
-#
-# Usage:
-#   bash scripts/upgrade.sh [--template-dir DIR] [--vault-dir DIR] [--check] [--dry-run] [--yes]
-#
-#   --template-dir DIR  fresh himmel template root (contains marketplace/ +
-#                       _CLAUDE.md). Default resolution: --template-dir >
-#                       $HIMMEL_DIR/templates/luna-second-brain > generic
-#                       $HOME-relative candidate paths ($HOME[/Documents]/github/
-#                       {himmel,Himmel}) > a sibling-dir scan for a himmel
-#                       checkout carrying the template.
-#   --vault-dir DIR     the vault to upgrade. Default: the parent of this
-#                       script's dir (scripts/.. — i.e. run from inside a vault).
-#   --check             print a one-line nudge of whether an upgrade is available
-#                       (no banner, no plan, no changes), then exit 0.
-#   --dry-run           print the plan, make zero filesystem changes.
-#   --yes               skip the confirm prompt (used by the /luna-upgrade skill).
-#   --backup-dir DIR    (optional) the pre-computed backup dest for this run,
-#                       named in the local-edit-withheld message so an operator
-#                       can recover the pre-upgrade file.
-#   --keep REL          (repeatable) explicitly keep the vault's
-#                       current content for a local-edit-withheld file <rel>
-#                       instead of the template's. Records the decision (which
-#                       template version it was kept against) so the stamp
-#                       advances and a later run with NO template change to
-#                       that file does not re-prompt; a template change to it
-#                       DOES re-surface it as withheld (renew with --keep
-#                       again, or drop it to take the template's update).
-#   --with-github-sync  install the optional github-sync Obsidian plugin (env
-#                       twin: LUNA_WITH_GITHUB_SYNC=1). Mutually exclusive with
-#                       vault-autosync.sh — see the github-sync note above. Only ever
-#                       ADDS the plugin: a vault that already has it ENABLED
-#                       keeps it with no flag needed, but only files missing
-#                       from the install get written (skip-if-present); the
-#                       flag never removes it either.
-#
-# Exit codes: 0 applied / already current / dry-run / aborted at the prompt;
-# 1 partial (a write or snapshot failure, or a _CLAUDE.md conflict/error —
-# stamp NOT written); 2 env/usage error; 3 NEEDS-RECONCILE: the
-# only non-success is withheld local edits, no write failed — stamp NOT written,
-# last stdout line is "upgrade: NEEDS-RECONCILE — …".
-#
-# Version source = the template's marketplace/.claude-plugin/marketplace.json
-# metadata.version. The vault records its level in .vault-template.json; a
-# missing stamp is treated as 0.0.0 (full pass). The stamp is written LAST so
-# an aborted run re-runs cleanly (idempotent).
-#
-# Self-upgrading: this script is template-owned (scripts/** overwrite class),
-# so a run also refreshes the upgrader itself.
+# upgrade.sh — content-preserving vault/template upgrade: refreshes template-owned files from a fresh himmel template without touching user content.
+# Usage: bash scripts/upgrade.sh [--template-dir DIR] [--vault-dir DIR] [--check] [--dry-run] [--yes] [--backup-dir DIR] [--keep REL] [--with-github-sync]
+# Exit: 0 applied/current/dry-run/aborted; 1 partial (stamp NOT written); 2 env/usage; 3 NEEDS-RECONCILE (withheld local edits, stamp NOT written).
 set -uo pipefail
 
 TEMPLATE_DIR=""

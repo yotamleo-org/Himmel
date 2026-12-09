@@ -41,7 +41,7 @@ async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, responde
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}/v1`;
   const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_API_LANE: 'on', HIMMEL_OPENAI_ACCOUNT: 'A',
-    HIMMEL_OPENAI_CREDIT_CONFIG: config, HIMMEL_OPENAI_BASE_URL: base };
+    HIMMEL_OPENAI_CREDIT_CONFIG: config, HIMMEL_OPENAI_BASE_URL: base, HIMMEL_DOTENV_FILE: join(dir, 'absent.env') };
   const run = (args, { stdin = '', extraEnv = {}, dropEnv = [], cwd } = {}) => new Promise((resolve) => {
     const e = { ...env, ...extraEnv };
     for (const k of dropEnv) delete e[k];
@@ -367,6 +367,32 @@ test('an ambient OPENAI_API_KEY is not used', () => withFixture({}, async (f) =>
   const r = await f.run(args(), { extraEnv: { OPENAI_API_KEY: 'sk-ambient-0000000000000000' } });
   assert.equal(r.code, 0, r.stderr);
   assert.equal(f.requests[0].headers.authorization, `Bearer ${KEY}`);
+}));
+
+const NAMED = 'sk-named-dummy-1111111111111111111';
+const dotenv = (f, text) => { const p = join(f.dir, 'named.env'); writeFileSync(p, text); return p; };
+
+test('with no key file the key is read by name from the .env and never printed', () => withFixture({ key: false }, async (f) => {
+  const file = dotenv(f, `OTHER=1\nOPEN_AI_API_ACCOUNT_A=${NAMED}\nOPEN_AI_API_ACCOUNT_B=sk-not-this-one-22222222\n`);
+  const r = await f.run(args(['--output-format', 'json']), { extraEnv: { HIMMEL_DOTENV_FILE: file } });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests[0].headers.authorization, `Bearer ${NAMED}`);
+  for (const text of [r.stdout, r.stderr, JSON.stringify(f.readLedger())]) assert.ok(!text.includes(NAMED));
+}));
+
+test('a key file wins over the named .env key', () => withFixture({}, async (f) => {
+  const file = dotenv(f, `OPEN_AI_API_ACCOUNT_A=${NAMED}\n`);
+  const r = await f.run(args(), { extraEnv: { HIMMEL_DOTENV_FILE: file } });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests[0].headers.authorization, `Bearer ${KEY}`);
+}));
+
+test('no key file and no named .env key refuses before any request', () => withFixture({ key: false }, async (f) => {
+  const file = dotenv(f, 'OPEN_AI_API_ACCOUNT_B=sk-other-account-3333333333\n');
+  const r = await f.run(args(), { extraEnv: { HIMMEL_DOTENV_FILE: file } });
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /refused: no key file/);
+  assert.equal(f.requests.length, 0);
 }));
 
 test('prices file: every model it lists is priced by the lanes table at the same rates', async () => {

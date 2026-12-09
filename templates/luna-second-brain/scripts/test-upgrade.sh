@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Tests for templates/luna-second-brain/scripts/upgrade.sh.
-# Content-preserving vault/template upgrade. Each case builds a throwaway
-# template + vault fixture under a temp dir and runs upgrade.sh against them
-# with explicit --template-dir / --vault-dir so nothing touches a real vault.
+# Tests for scripts/upgrade.sh (content-preserving vault/template upgrade).
+# Each case builds a throwaway template + vault under a temp dir and passes explicit --template-dir / --vault-dir.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

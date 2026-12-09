@@ -20,6 +20,7 @@ hook-integrity.js|module required by the himmel-ops plugin hook runner and block
 guardrail-skip-in-himmel.js|module required by guardrail-block.mjs, himmel-update.sh and himmelctl probes
 guardrail-block.mjs|CLI invoked by himmel-doctor.sh, himmel-update.sh and himmelctl, not a registered hook
 simulate-memory-edit.js|module required by guard-memory-capture.sh
+t3-maintainer-lib.sh|sourced by guard-t3-thread-tools.sh, not a registered hook itself
 narrow-allow.mjs|operator-run settings narrowing chokepoint, invoked by hand
 #
 # Shipped unwired on purpose, activation is an operator step:

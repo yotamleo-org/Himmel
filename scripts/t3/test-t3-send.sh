@@ -37,6 +37,10 @@ export T3_SEND_BIN="$T/t3" T3_SEND_PROJECT="$T" STUB_LIST="$T/list.json" STUB_LO
 unset HIMMEL_T3_SEND_DEDUPE_OFF T3_SEND_TIMEOUT
 export T3_SEND_LEDGER="$T/ledger.jsonl" T3_SEND_LOCKDIR="$T/locks" T3_SEND_DB="$T/none.sqlite"
 printf 'hello chief\n' > "$T/msg"
+mkdir -p "$T/t3home/userdata"
+printf '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/worker-impl.json"}}}}\n' > "$T/t3home/userdata/settings.json"
+export T3CODE_HOME="$T/t3home"
+unset T3M_DB HIMMEL_PROFILE_SETTINGS_DIR
 
 expect_rc "id hit exits 0" 0 bash "$SEND" id-a "$T/msg"
 expect_in "id hit prints sent line" "^sent id-a (alpha-chief)$" "$T/out"
@@ -253,6 +257,47 @@ if [ ! -s "$NODE_LOG" ]; then ok "N2 the node runtime was not used"; else bad "N
 rm -f "$T/ledger.jsonl"; : > "$NODE_LOG"
 env -u T3_SEND_BIN HOME="$T/home" T3_ACP_MCP_NODE="$T/missing-node" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$SEND" id-a "$T/msg" >"$T/out" 2>"$T/err"
 if grep -q "^$T/home/.t3/bin/t3 thread list" "$NODE_LOG"; then ok "N3 an unusable node runtime falls back to ~/.t3/bin/t3"; else bad "N3 no fallback: $(cat "$NODE_LOG")"; fi
+
+echo "-- the maintainer verdict (S3)"
+mkdir -p "$T/mhome/userdata"
+printf '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/worker-impl.json"}},"claudeAgent_maintainer-hooks":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/maintainer-hooks.json"}}}}\n' > "$T/mhome/userdata/settings.json"
+sqlite3 "$T/threads.sqlite" 'CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, provider_instance_id TEXT, payload_json TEXT, active_provider_thread_id TEXT);' \
+    "INSERT INTO orchestration_v2_projection_threads VALUES ('T-maint','claudeAgent_maintainer-hooks','{}','p1'),('T-work','claudeAgent_worker-impl','{}','p2'),('T-null',NULL,'{}','p3');" || exit 1
+printf '[{"threadId":"T-maint","title":"m","status":"idle"},{"threadId":"T-work","title":"w","status":"idle"},{"threadId":"T-null","title":"n","status":"idle"},{"threadId":"T-none","title":"x","status":"idle"}]\n' > "$T/list-v.json"
+export STUB_LIST="$T/list-v.json" T3_SEND_DB="$T/threads.sqlite"
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+export T3CODE_HOME="$T/mhome"
+expect_rc "T1 a send to a thread on a maintainer instance is refused, rc 5" 5 bash "$SEND" T-maint "$T/wake"
+expect_in "T1 stderr names the maintainer instance" "target thread runs on a maintainer instance" "$T/err"
+expect_eq "T1 no CLI send call" "$(count_sends)" 0
+expect_rc "T2 a worker thread with a DB row on a non-maintainer instance sends unchanged" 0 bash "$SEND" T-work "$T/wake"
+expect_eq "T2 it sent" "$(count_sends)" 1
+rm -f "$T/ledger.jsonl"
+expect_rc "T3 a thread with no DB row while a maintainer is configured is refused, rc 5" 5 bash "$SEND" T-none "$T/wake"
+expect_in "T3 stderr says instance unknown" "target thread instance unknown" "$T/err"
+expect_rc "T3b a NULL instance while a maintainer is configured is refused, rc 5" 5 bash "$SEND" T-null "$T/wake"
+expect_rc "T3c an unreadable DB while a maintainer is configured is refused, rc 5" 5 env T3_SEND_DB="$T/absent.sqlite" bash "$SEND" T-work "$T/wake"
+expect_rc "T3d unreadable settings are refused too (fail closed)" 5 env T3CODE_HOME="$T/nohome" bash "$SEND" T-none "$T/wake"
+expect_eq "T1 T3 no further CLI send call" "$(count_sends)" 1
+REAL_ROOT="$(cd "$HERE/../.." && pwd -P)"
+CO="$T/co"; mkdir -p "$CO/scripts/t3" "$CO/scripts/hooks"
+cp "$SEND" "$CO/scripts/t3/t3-send.sh"; ln -s "$REAL_ROOT/scripts/lib" "$CO/scripts/lib"
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+expect_rc "T5 a checkout with no t3-maintainer-lib is refused for a worker target, rc 5" 5 env T3CODE_HOME="$T/t3home" bash "$CO/scripts/t3/t3-send.sh" T-work "$T/wake"
+expect_in "T5 stderr says the lib is missing" "t3-maintainer-lib missing" "$T/err"
+expect_eq "T5 no CLI send call" "$(count_sends)" 0
+cp "$HERE/../hooks/t3-maintainer-lib.sh" "$CO/scripts/hooks/t3-maintainer-lib.sh"
+mkdir -p "$T/fakebin"; printf '#!/bin/sh\ntouch "%s/fake-ran"\necho claudeAgent_worker-impl\n' "$T" > "$T/fakebin/python3"; chmod +x "$T/fakebin/python3"
+rm -f "$T/fake-ran"
+expect_rc "T6 the shipped lib ignores a fake python3 on PATH: the maintainer target stays refused" 5 env PATH="$T/fakebin:$PATH" bash "$CO/scripts/t3/t3-send.sh" T-maint "$T/wake"
+expect_eq "T6 the fake binary was not run" "$([ -e "$T/fake-ran" ] && echo ran || echo absent)" absent
+# shellcheck disable=SC2016 # the sed program text is literal
+sed -i.bak 's#^_t3m_bin() {#_t3m_bin() { command -v "$1"; return; #' "$CO/scripts/hooks/t3-maintainer-lib.sh"
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+expect_rc "T6 mutation control: with python3 resolved from PATH the same send goes out (so the row can fail)" 0 env PATH="$T/fakebin:$PATH" bash "$CO/scripts/t3/t3-send.sh" T-maint "$T/wake"
+expect_eq "T6 mutation control: the fake binary ran" "$([ -e "$T/fake-ran" ] && echo ran || echo absent)" ran
+rm -f "$T/ledger.jsonl"
+expect_rc "T7 a chief-shaped environment gets no allow: still rc 5" 5 env HIMMEL_CONSOLE=1 bash "$SEND" T-maint "$T/wake"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

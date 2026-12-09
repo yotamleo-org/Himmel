@@ -38,6 +38,43 @@ const APPROVE = /^approve\s+#?([1-9][0-9]{0,5})\s+([0-9a-f]{1,40})$/i;
 
 const FLEET_VERB = /^\/(lockdown|fleet|workers|legs|halt|go|push)(?:@([A-Za-z0-9_]+))?(?![A-Za-z0-9_@])/i;
 
+export type BrakeClaim =
+  | { kind: "brake"; text: string; tagged: boolean }
+  | { kind: "kill"; reason: string; tagged: boolean }
+  | { kind: "kill-confirm"; code: string; tagged: boolean }
+  | { kind: "resume"; receipt: string; tagged: boolean }
+  | { kind: "resume-confirm"; code: string; tagged: boolean }
+  | { kind: "brake-malformed"; verb: "brake" | "kill" | "resume"; confirm: boolean; tagged: boolean };
+
+const BRAKE_VERB = /^\/(brake|kill|resume)(?:@([A-Za-z0-9_]+))?(?=\s|$)/i;
+const BRAKE_MODEL_TAG = /^model:\s*\S+\s+/i;
+const BRAKE_CODE = /^[0-9a-f]{8}$/;
+const BRAKE_RECEIPT = /^brk-[0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4}$/;
+
+export function brakeClaim(text: string, botUsername?: string | null): BrakeClaim | null {
+  let t = text.trim();
+  const tag = BRAKE_MODEL_TAG.exec(t);
+  const tagged = tag !== null;
+  if (tag) t = t.slice(tag[0].length);
+  const m = BRAKE_VERB.exec(t);
+  if (!m) return null;
+  const verb = m[1].toLowerCase() as "brake" | "kill" | "resume";
+  if (m[2] && botUsername && m[2].toLowerCase() !== botUsername.toLowerCase()) return null;
+  const rest = t.slice(m[0].length).trim();
+  const malformed = (confirm: boolean): BrakeClaim => ({ kind: "brake-malformed", verb, confirm, tagged });
+  if (m[2] && !botUsername) return malformed(false);
+  if (verb === "brake") return { kind: "brake", text: rest, tagged };
+  const words = rest.split(/\s+/).filter((w) => w !== "");
+  const isConfirm = words[0]?.toLowerCase() === "confirm";
+  if (isConfirm) {
+    if (words.length !== 2 || !BRAKE_CODE.test(words[1])) return malformed(true);
+    return { kind: verb === "kill" ? "kill-confirm" : "resume-confirm", code: words[1], tagged };
+  }
+  if (verb === "kill") return { kind: "kill", reason: rest, tagged };
+  if (words.length !== 1 || !BRAKE_RECEIPT.test(words[0])) return malformed(false);
+  return { kind: "resume", receipt: words[0], tagged };
+}
+
 export function classify(raw: string, botUsername?: string | null): Route {
   const t = raw.trim();
   const fv = t.match(FLEET_VERB);

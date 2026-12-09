@@ -64,7 +64,9 @@ let thQuery = null, thReturn = null;
 let setup = null, setupGen = 0;
 const setupMsgs = {};
 let session = null;
+let sawSession = false;
 const NEEDS_LOGIN = "log in to save a secret; what you typed was cleared, type it again after you are back";
+const NEEDS_LOGIN_REMOVE = "log in to remove a secret; nothing was removed";
 let verify = null;
 let roadmap = null, roadmapGen = 0, nvGen = 0;
 let boardExtras = null, boardGen = 0, boardAsked = "";
@@ -288,7 +290,7 @@ const WRITE_CONTROLS = [
   '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="reports-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]', '[data-act="gc-save"]',
   '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="drift-refresh"]',
   '[data-vm]', '[data-gc]', '[data-rs]', '[data-fc]', '[data-rg]', 'select.rm-theme',
-  'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)',
+  'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)', 'form[data-tg-form] :is(input,button)',
 ].join(",");
 function lockWrites() {
   for (const el of document.querySelectorAll(WRITE_CONTROLS)) el.disabled = true;
@@ -303,6 +305,7 @@ async function loadMode() {
     readOnlyNow = (await r.json()).readOnly === true;
     const held = r.headers.get("X-Himmel-Session");
     session = readOnlyNow || held === null ? null : held === "1";
+    if (session === true) sawSession = true;
   } catch (_) { return; }
   if (feed || currentPage.needsFeed === false) paint();
   if (!readOnlyNow) return;
@@ -331,7 +334,7 @@ async function logout() {
   }
   loadMode();
 }
-function withLoginButton(html) { return html.split(`role="status">${NEEDS_LOGIN}</span>`).join(`role="status">${NEEDS_LOGIN} <a class="btn primary" href="${loginHref()}" target="_blank" rel="noopener">Log in</a></span>`); }
+function withLoginButton(html) { return [NEEDS_LOGIN, NEEDS_LOGIN_REMOVE].reduce((h, m) => h.split(`role="status">${m}</span>`).join(`role="status">${m} <a class="btn primary" href="${loginHref()}" target="_blank" rel="noopener">Log in</a></span>`), html); }
 
 async function post(path, body) {
   if (readOnly) return { ok: false, status: 403, j: { error: "read-only: this config UI was started with --read-only" } };
@@ -589,9 +592,9 @@ async function saveSecret(name, op, input) {
   const body = { name, op };
   if (input) { if (!input.value) { setupMsgs[name] = "type a value first"; return paint(); } body.value = input.value; input.value = ""; }
   const { ok, status, j } = await post("/api/setup/secret", body);
-  const needsLogin = status === 401 || (status === 403 && /^service mode: log in/.test(j.error || ""));
+  const needsLogin = (status === 401 && (!token || sawSession)) || (status === 403 && /^service mode: log in/.test(j.error || ""));
   if (needsLogin) session = false;
-  setupMsgs[name] = ok ? (op === "set" ? "saved" : "removed") : needsLogin ? NEEDS_LOGIN : (j.error || "failed");
+  setupMsgs[name] = ok ? (op === "set" ? "saved" : "removed") : needsLogin ? (op === "set" ? NEEDS_LOGIN : NEEDS_LOGIN_REMOVE) : (j.error || "failed");
   const s = ok && setup && setup.secrets && setup.secrets.find((x) => x.name === name);
   if (s) s.status = j.status;
   paint();
@@ -954,7 +957,17 @@ async function createAccount(f) {
   paint();
   if (ok) loadSetup();
 }
+async function saveTelegramGroup(group, id) {
+  const { ok, status, j } = await post("/api/setup/telegram-group", { group, id });
+  const needsLogin = status === 401 || (status === 403 && /^service mode: log in/.test(j.error || ""));
+  if (needsLogin) session = false;
+  setupMsgs.telegram = ok ? `saved ${group}; restart the bridge for it to take effect` : needsLogin ? NEEDS_LOGIN : (j.error || "failed");
+  if (ok) loadSetup();
+  paint();
+}
 document.addEventListener("submit", (e) => {
+  const tg = e.target.closest && e.target.closest("[data-tg-form]");
+  if (tg) { e.preventDefault(); return void saveTelegramGroup(tg.dataset.group, tg.querySelector("input").value); }
   const a = e.target.closest && e.target.closest("[data-account-form]");
   if (a) { e.preventDefault(); return void createAccount(a); }
   const pf = e.target.closest && e.target.closest("[data-path-form]");

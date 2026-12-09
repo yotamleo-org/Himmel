@@ -107,6 +107,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Save or remove a file-stored secret | `/api/setup/secret` | `secretWrite` in `scripts/config-ui/setup.ts` |
 | Create the UI login once (Account step) | `/api/setup/account` | `accountCreate` in `scripts/config-ui/setup.ts` |
 | Run the doctor's read-only checks (Verify step) | `/api/setup/verify` | `verifyDoctor` in `scripts/config-ui/setup.ts` |
+| Set a Telegram routing group's chat id (Telegram step) | `/api/setup/telegram-group` | `telegramGroupWrite` in `scripts/config-ui/telegram-groups.ts` |
 | Re-run the status drift check (Board, Tidy up) | `/api/board/drift-refresh` | `refreshDrift` in `scripts/config-ui/board.ts` |
 | Review gate reviewers | `/api/review-gate` | `scripts/config-ui/review-gate.ts` |
 | Fleet cap (refused: answers 405, the cap is edited by hand) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |

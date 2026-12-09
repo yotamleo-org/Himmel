@@ -333,8 +333,15 @@ check '5. a send script that prints a raw title and WAKE on stdout and stderr le
 unset STUB_SEND_NOISE
 mkco c5b
 cp "$REAL/scripts/t3/t3-send.sh" "$CO/scripts/t3/t3-send.sh"
+mkdir -p "$CO/scripts/hooks" "$T/t3home/userdata"
+ln -sf "$REAL/scripts/hooks/t3-maintainer-lib.sh" "$CO/scripts/hooks/t3-maintainer-lib.sh"
+printf '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/worker-impl.json"}}}}\n' > "$T/t3home/userdata/settings.json"
+sqlite3 "$T/t3home/userdata/statev2.sqlite" 'CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, provider_instance_id TEXT, payload_json TEXT, active_provider_thread_id TEXT);' \
+    "INSERT INTO orchestration_v2_projection_threads VALUES ('rr1','claudeAgent_worker-impl','{}','p1');" || exit 1
+export T3CODE_HOME="$T/t3home"
 mklist "$(th rr1 "$RELAY" completed false)"
 scan
+unset T3CODE_HOME
 check '5. through the real t3-send.sh the fake t3 gets one thread send to the id' 'SEND rr1' "$(grep '^SEND' "$STUB_DIR/t3.log")"
 check '5. the body is the fixed template' yes "$(grep -q 'himmel chief relay is on for this thread' "$STUB_DIR/t3.body" && echo yes)"
 check '5. the row is sent' sent "$(jq -r '.workers[0].t3_notice' "$M")"

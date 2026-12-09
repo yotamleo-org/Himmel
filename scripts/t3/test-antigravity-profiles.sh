@@ -112,7 +112,7 @@ expect_eq "2b plugin.json dir spec" "$(entry_of "$S" "$T/plug/b/skills")" '["b1"
 expect_eq "2b plugin.json .claude/skills dir spec" "$(entry_of "$S" "$T/plug/g/.claude/skills")" '["g1"]'
 expect_eq "2c plugin.json single-skill list" "$(entry_of "$S" "$T/plug/c/skills")" '["design-artifact","html"]'
 expect_eq "2d marketplace root-level single skills in one entry" "$(entry_of "$S" "$T/plug/d")" '["higgsfield-generate","higgsfield-soul-id"]'
-expect_eq "2e root SKILL.md: parent dirname, include basename" "$(entry_of "$S" "$T/plug")" '["e-root"]'
+expect_eq "2e root SKILL.md: staged under the plugin name, not the install dir name" "$(entry_of "$S" "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/e@mp")" '["e"]'
 expect_eq "2 pinned gemini-frontend-design entry" "$(entry_of "$S" "$CACHE_DIR/skills")" '["gemini-frontend-design"]'
 expect_eq "2f plugin without skills contributes nothing" "$(jq -r '[.entries[].path | select(contains("/plug/f"))] | length' "$S")" 0
 expect_eq "2 entries sorted by path" "$(jq -c '[.entries[].path]' "$S")" "$(jq -c '[.entries[].path] | sort' "$S")"
@@ -279,6 +279,118 @@ printf 'garbage\n' > "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN/.git/index"
 out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
 expect_eq "18 a pinned checkout whose state cannot be read exits 2" "$rc" 2
 expect_ok "18 the refusal says the state cannot be read" grep -q 'cannot read the state of pinned checkout' <<<"$out"
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P1 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+MARK="$T/fsmonitor-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\nexit 0\n' "$MARK" > "$T/fsmon-$N.sh"; chmod +x "$T/fsmon-$N.sh"
+git -C "$PINDIR" config core.fsmonitor "$T/fsmon-$N.sh"
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P1 control: the hostile core.fsmonitor does run under plain git" test -e "$MARK"
+rm -f "$MARK"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P1 a hostile core.fsmonitor in a cache checkout is refused on apply" "$rc" 2
+expect_ok "P1 a hostile core.fsmonitor in a cache checkout runs no code" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P1 a hostile core.fsmonitor is refused on --check" "$rc" 2
+expect_ok "P1 a hostile core.fsmonitor runs no code on --check either" test ! -e "$MARK"
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P2 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+MARK="$T/filter-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\ncat\n' "$MARK" > "$T/filt-$N.sh"; chmod +x "$T/filt-$N.sh"
+git -C "$PINDIR" config filter.x.clean "$T/filt-$N.sh"
+mkdir -p "$PINDIR/.git/info"
+printf '* filter=x\n' > "$PINDIR/.git/info/attributes"
+touch -t 200101010000 "$PINDIR/skills/gemini-frontend-design/SKILL.md" || exit 1
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P2 control: the planted clean filter does run under plain git" test -e "$MARK"
+rm -f "$MARK"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P2 a planted clean filter plus info/attributes is refused on apply" "$rc" 2
+expect_ok "P2 the planted filter never runs on apply" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P2 a planted clean filter is refused on --check" "$rc" 2
+expect_ok "P2 the planted filter never runs on --check" test ! -e "$MARK"
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P3 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+mkdir -p "$PINDIR/.git/info"
+printf '* text\n' > "$PINDIR/.git/info/attributes"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P3 a non-empty info/attributes alone is refused" "$rc" 2
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P4 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+MARK="$T/commondir-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\ncat\n' "$MARK" > "$T/cfilt-$N.sh"; chmod +x "$T/cfilt-$N.sh"
+git init -q "$T/planted-$N" || exit 1
+git -C "$T/planted-$N" config filter.x.clean "$T/cfilt-$N.sh"
+mkdir -p "$T/planted-$N/.git/info"
+printf '* filter=x\n' > "$T/planted-$N/.git/info/attributes"
+printf '%s\n' "$T/planted-$N/.git" > "$PINDIR/.git/commondir"
+touch -t 200101010000 "$PINDIR/skills/gemini-frontend-design/SKILL.md" || exit 1
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P4 control: a commondir redirect runs the planted filter under plain git" test -e "$MARK"
+rm -f "$MARK"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P4 a .git/commondir redirect is refused on apply" "$rc" 2
+expect_ok "P4 the redirected filter never runs on apply" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P4 a .git/commondir redirect is refused on --check" "$rc" 2
+expect_ok "P4 the redirected filter never runs on --check" test ! -e "$MARK"
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P5 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+MARK="$T/parent-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\ncat\n' "$MARK" > "$T/pfilt-$N.sh"; chmod +x "$T/pfilt-$N.sh"
+git init -q "$HIMMEL_AGY_SKILL_CACHE" || exit 1
+git -C "$HIMMEL_AGY_SKILL_CACHE" config filter.x.clean "$T/pfilt-$N.sh"
+mkdir -p "$HIMMEL_AGY_SKILL_CACHE/.git/info"
+printf '* filter=x\n' > "$HIMMEL_AGY_SKILL_CACHE/.git/info/attributes"
+printf 'x\n' > "$HIMMEL_AGY_SKILL_CACHE/tracked"
+git -C "$HIMMEL_AGY_SKILL_CACHE" add tracked
+git -C "$HIMMEL_AGY_SKILL_CACHE" -c user.name=t -c user.email=t@example.invalid commit -q -m p || exit 1
+touch -t 200101010000 "$HIMMEL_AGY_SKILL_CACHE/tracked" || exit 1
+rm -f "$PINDIR/.git/HEAD"
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P5 control: without HEAD plain git falls through to the parent repo and runs its filter" test -e "$MARK"
+rm -f "$MARK"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P5 a .git without HEAD under a hostile parent repo is refused on apply" "$rc" 2
+expect_ok "P5 the parent repo filter never runs on apply" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P5 a .git without HEAD is refused on --check" "$rc" 2
+expect_ok "P5 the parent repo filter never runs on --check" test ! -e "$MARK"
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P6 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+MARK="$T/submodule-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\ncat\n' "$MARK" > "$T/sfilt-$N.sh"; chmod +x "$T/sfilt-$N.sh"
+git init -q "$PINDIR/S" || exit 1
+printf 'x\n' > "$PINDIR/S/f"
+git -C "$PINDIR/S" add f
+git -C "$PINDIR/S" -c user.name=t -c user.email=t@example.invalid commit -q -m s || exit 1
+git -C "$PINDIR/S" config filter.x.clean "$T/sfilt-$N.sh"
+mkdir -p "$PINDIR/S/.git/info"
+printf '* filter=x\n' > "$PINDIR/S/.git/info/attributes"
+git -C "$PINDIR" update-index --add --cacheinfo "160000,$(git -C "$PINDIR/S" rev-parse HEAD),S"
+touch -t 200101010000 "$PINDIR/S/f" || exit 1
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P6 control: a submodule filter runs under plain git status" test -e "$MARK"
+rm -f "$MARK"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P6 a submodule entry in a cache checkout is refused on apply" "$rc" 2
+expect_ok "P6 the submodule filter never runs on apply" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P6 a submodule entry is refused on --check" "$rc" 2
+expect_ok "P6 the submodule filter never runs on --check" test ! -e "$MARK"
 
 out="$(bash "$GEN" --list 2>"$T/err-l1")"; rc=$?
 expect_eq "L1 --list exits 0" "$rc" 0
@@ -543,7 +655,7 @@ fresh
 env T3_AP_REGISTRY="$T/registry-excl.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
 S="$(home_of)/config/skills.json"
 expect_eq "38 apply with excludeSkills exits 0" "$rc" 0
-expect_eq "38 excluded names are gone, others and the pin stay" "$(names_of "$S")" "a1,b1,design-artifact,e-root,gemini-frontend-design,higgsfield-generate,higgsfield-soul-id,html"
+expect_eq "38 excluded names are gone, others and the pin stay" "$(names_of "$S")" "a1,b1,design-artifact,e,gemini-frontend-design,higgsfield-generate,higgsfield-soul-id,html"
 jq '.profiles.design.skillAllow = ["a1"] | .profiles.design.excludeSkills = ["a1"]' "$REG_ORIG" > "$T/registry-both.json"
 fresh
 env T3_AP_REGISTRY="$T/registry-both.json" bash "$GEN" --apply --profile design >/dev/null 2>&1
@@ -925,6 +1037,74 @@ expect_eq "others-unchanged: the worker home is byte-identical with and without 
 [ -s "$T/others-shipped.sum" ] && ok "others-unchanged: the worker home was written" || bad "others-unchanged: the worker apply wrote nothing"
 write_installed
 
+rootskill() { mkdir -p "$1/references"; printf -- '---\nname: %s\ndescription: x\n---\n# skill\n' "$2" > "$1/SKILL.md"; printf 'ref\n' > "$1/references/r.md"; }
+rootskill "$T/plug/h/1796674a0e73" "root-skill-name # shown in the skill list"
+rootskill "$T/plug/h/2222222222ab" "root-skill-name # shown in the skill list"
+rootskill "$T/plug/k/aaaaaaaaaaaa" "bad name!"
+rootskill "$T/plug/m/named" "named"
+jq '.plugins += [{"name":"h","skills":["./"]},{"name":"k","skills":["./"]},{"name":"m","skills":["./"]}]' "$T/mp/.claude-plugin/marketplace.json" > "$T/mp-roots.json" && mv "$T/mp-roots.json" "$T/mp/.claude-plugin/marketplace.json"
+write_installed_roots() {
+    jq -n --arg r "$T/plug" --arg h "${1:-h/1796674a0e73}" '{version:2,plugins:({
+      "h@mp":[{scope:"user",installPath:($r+"/"+$h),version:"1"}],
+      "k@mp":[{scope:"user",installPath:($r+"/k/aaaaaaaaaaaa"),version:"1"}],
+      "m@mp":[{scope:"user",installPath:($r+"/m/named"),version:"1"}]})}' > "$P/installed_plugins.json"
+}
+printf '{"profiles":{"roots":{"enable":["h@mp","k@mp","m@mp"]}}}\n' > "$T/pp-roots.json"
+jq -n '{profiles:{design:{fromProfiles:["roots"]}}}' > "$T/reg-roots.json"
+roots_gen() { env T3_AP_REGISTRY="$T/reg-roots.json" T3_AP_PLUGIN_PROFILES="$T/pp-roots.json" bash "$GEN" "$@"; }
+
+write_installed_roots
+fresh
+RLINKS="$HIMMEL_AGY_SKILL_CACHE/plugin-roots"
+out="$(roots_gen --dry-run --profile design 2>&1)"; rc=$?
+expect_eq "R1 dry-run exits 0" "$rc" 0
+expect_ok "R1 dry-run lists no bare 12-hex include_only name" test -z "$(printf '%s\n' "$out" | grep -E '^ +"[0-9a-f]{12}"')"
+expect_ok "R1 dry-run names the real skill name" grep -q '"root-skill-name"' <<<"$out"
+expect_ok "R1 dry-run says it would link" grep -q "would link $RLINKS/h@mp/root-skill-name -> $T/plug/h/1796674a0e73" <<<"$out"
+expect_ok "R1 dry-run creates no cache" test ! -e "$HIMMEL_AGY_SKILL_CACHE"
+roots_gen --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "R2 apply exits 0" "$rc" 0
+RS="$(home_of)/config/skills.json"
+expect_eq "R2 hash-dir root skill: staged parent, include the SKILL.md name" "$(entry_of "$RS" "$RLINKS/h@mp")" '["root-skill-name"]'
+expect_eq "R2 an unusable SKILL.md name falls back to the plugin name" "$(entry_of "$RS" "$RLINKS/k@mp")" '["k"]'
+expect_eq "R2 a root dir already named like its skill keeps the plain entry" "$(entry_of "$RS" "$T/plug/m")" '["named"]'
+expect_eq "R2 no include_only is a bare 12-hex name" "$(jq -r '[.entries[].include_only[] | select(test("^[0-9a-f]{12}$"))] | length' "$RS")" 0
+expect_eq "R3 the staged name is a link to the version dir" "$(readlink "$RLINKS/h@mp/root-skill-name")" "$T/plug/h/1796674a0e73"
+expect_ok "R3 the skill and its files are readable through the staged name" test -f "$RLINKS/h@mp/root-skill-name/SKILL.md" -a -f "$RLINKS/h@mp/root-skill-name/references/r.md"
+roots_gen --check --profile design >/dev/null 2>&1; expect_eq "R4 check passes after apply" "$?" 0
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R4 a second apply exits 0" "$?" 0
+write_installed_roots h/2222222222ab
+roots_gen --check --profile design >/dev/null 2>&1; expect_eq "R5 check fails when the plugin moved to a new version dir" "$?" 1
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R5 apply after a plugin update exits 0" "$?" 0
+expect_eq "R5 the staged name now follows the new version dir" "$(readlink "$RLINKS/h@mp/root-skill-name")" "$T/plug/h/2222222222ab"
+roots_gen --check --profile design >/dev/null 2>&1; expect_eq "R5 check passes after the re-link" "$?" 0
+rm "$RLINKS/h@mp/root-skill-name"
+roots_gen --check --profile design >/dev/null 2>&1; expect_eq "R6 check fails when the staged link is missing" "$?" 1
+mkdir "$RLINKS/h@mp/root-skill-name"
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R6 apply refuses a real directory at the staged name" "$?" 2
+rmdir "$RLINKS/h@mp/root-skill-name"
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R6 apply restores the staged link" "$?" 0
+write_installed_roots
+fresh
+env GIT_TEMPLATE_DIR= T3_AP_REGISTRY="$T/reg-roots.json" T3_AP_PLUGIN_PROFILES="$T/pp-roots.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "R7 apply with an empty GIT_TEMPLATE_DIR exits 0" "$?" 0
+expect_eq "R7 the root skill is staged under its name with an empty GIT_TEMPLATE_DIR" "$(entry_of "$(home_of)/config/skills.json" "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp")" '["root-skill-name"]'
+fresh
+jq '.profiles.design.excludeSkills = ["root-skill-name"]' "$T/reg-roots.json" > "$T/reg-roots-ex.json"
+mkdir -p "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp"
+mkdir "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp/root-skill-name"
+rex() { env T3_AP_REGISTRY="$T/reg-roots-ex.json" T3_AP_PLUGIN_PROFILES="$T/pp-roots.json" bash "$GEN" "$@"; }
+rex --dry-run --profile design > "$T/rex.out" 2>&1; expect_eq "R8 dry-run with the root skill excluded exits 0" "$?" 0
+expect_ok "R8 an excluded root skill plans no link" test -z "$(grep 'would link .*root-skill-name' "$T/rex.out")"
+rex --apply --profile design >/dev/null 2>&1; expect_eq "R8 apply is not blocked by a directory at an excluded skill's link path" "$?" 0
+rex --check --profile design >/dev/null 2>&1; expect_eq "R8 check ignores an excluded root skill's link" "$?" 0
+expect_ok "R8 the excluded skill's directory is left alone" test -d "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp/root-skill-name" -a ! -L "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp/root-skill-name"
+
+fresh
+mkdir -p "$HIMMEL_AGY_SKILL_CACHE" "$T/elsewhere-$N"
+ln -s "$T/elsewhere-$N" "$HIMMEL_AGY_SKILL_CACHE/plugin-roots"
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R9 apply refuses a symlinked plugin-roots" "$?" 2
+expect_ok "R9 nothing was created through the symlinked plugin-roots" test -z "$(ls -A "$T/elsewhere-$N")"
+write_installed
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

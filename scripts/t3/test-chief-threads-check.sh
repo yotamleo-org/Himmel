@@ -43,6 +43,12 @@ JSON
 export T3_SEND_BIN="$T/t3" T3_SEND_PROJECT="$T" STUB_LOG="$T/log" STUB_STDIN="$T/stdin"
 export T3_SEND_LEDGER="$T/send-ledger.jsonl" T3_SEND_LOCKDIR="$T/send-locks"
 export STUB_LIST="$T/none.json"
+mkdir -p "$T/t3home/userdata"
+printf '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/worker-impl.json"}}}}\n' > "$T/t3home/userdata/settings.json"
+sqlite3 "$T/t3home/userdata/statev2.sqlite" 'CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, provider_instance_id TEXT, payload_json TEXT, active_provider_thread_id TEXT);' \
+    "INSERT INTO orchestration_v2_projection_threads VALUES ('t3x','claudeAgent_worker-impl','{}','p1');" || exit 1
+export T3CODE_HOME="$T/t3home"
+unset T3M_DB HIMMEL_PROFILE_SETTINGS_DIR
 
 expect_rc "none settled exits 0" 0 bash "$CHK"
 expect_eq "none settled prints nothing" "$(cat "$T/out")" ""
