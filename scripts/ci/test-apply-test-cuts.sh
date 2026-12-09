@@ -567,8 +567,8 @@ for case in "no batch|--regret-manifest $TMP/m1.tsv|--batch" \
             "a bad date|--regret-manifest $TMP/m1.tsv --batch B1 --cut-date 12-09-2026|--cut-date" \
             "a batch without a manifest|--batch B1|need --regret-manifest"; do
   IFS='|' read -r name args needle <<<"$case"
-  # shellcheck disable=SC2086  # the args are plain words
-  tool "$fx" "$list" $args
+  read -r -a argv <<<"$args"
+  tool "$fx" "$list" "${argv[@]}"
   if [ "$RC" -eq 2 ] && grep -qF -- "$needle" <<<"$OUT" && [ ! -e "$TMP/m1.tsv" ] && clean "$fx"; then pass "$name is a usage error and writes nothing"; else fail "$name rc=$RC: $OUT"; fi
 done
 tool "$fx" "$list" --regret-manifest "$fx/scripts/foo/test-rows.sh" --batch B1

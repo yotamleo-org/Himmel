@@ -56,6 +56,7 @@ supported), and a JS/TS suite runs with node --test. A skipped test is not a pas
 """
 import argparse
 import ast
+import contextlib
 import hashlib
 import json
 import os
@@ -1218,14 +1219,11 @@ def apply_plan(tree):
 
 def drop_staged(path):
     if path:
-        try:
+        with contextlib.suppress(OSError):
             os.remove(path)
-        except OSError:
-            pass  # swallow-ok: the staging file is scratch; the caller's own error is the one to report
 
 
 def load_named_files():
-    """standing-table.py's own matcher, so the manifest names exactly the files `regret` would derive."""
     import importlib.util
     path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "measurements", "standing-table.py")
     spec = importlib.util.spec_from_file_location("standing_table", path)
