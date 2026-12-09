@@ -455,8 +455,7 @@ room for it.
 `next-dispatchable.sh` counts the open versionless operator-directed, High+ Bug, `scope-<version>`, `proposed-<earliest version>`
 and worker-held tickets (a key labelled `backlog` is left out) and prints `# pool=<n>/<top>,INTAKE:<m>` (never a bare LOW) with a
 `# intake <m> for <version>: <keys>` line; the waiter's WAKE text names them and the INTAKE command.
-`create --priority <name>` sets the Jira priority. There is no date cutoff (the v1 bug freeze was removed by operator
-ruling 2026-10-05) and the release gate is the `v1-blocker` label and priority.
+`create --priority <name>` sets the Jira priority. There is no date cutoff (the v1 bug freeze was removed) and the release gate is the `v1-blocker` label and priority.
 
 **Override and admissions ledger.** `create --fix-version <v>
 --chief-override "<reason>"` is honoured only with `HIMMEL_CONSOLE=1` set, a
