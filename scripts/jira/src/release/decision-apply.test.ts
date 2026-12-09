@@ -232,6 +232,15 @@ describe('step 1 classifies and files', () => {
     expect(got.hints).toEqual([]);
   });
 
+  it('a moved read that cannot be confirmed by the second read is UNAPPLIED jira unreadable, not moved', async () => {
+    const o = decide(['K-8'], 'add', null, 'v1');
+    await ruleUnder(o, 'K-8', 'receipted');
+    vi.spyOn(jira, 'fixVersions').mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('jira is down'));
+    const got = await run(o.id);
+    expect(got.lines).toEqual([`UNAPPLIED ${o.id} K-8 jira unreadable: jira is down`]);
+    expect(got.hints).toEqual([`fix the cause, then jira release decision-apply R1 ${o.id}; jira release drift R1 lists it`]);
+  });
+
   it('A19 a version outside the release is UNAPPLIED for a fresh row and SKIPPED for decision-apply', async () => {
     const o = decide(['K-11'], 'add', null, 'v1.1.33');
     const fresh = await run(o.id, { fresh: true });

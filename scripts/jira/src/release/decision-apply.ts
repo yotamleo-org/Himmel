@@ -122,6 +122,7 @@ export async function applyDecision(ctx: Ctx, oId: string, judge: Judge, o: Appl
     for (const [key, id] of stale) {
       const now = again.versions.get(key);
       if (now && landed(op, now)) out.set(key, { line: `APPLIED ${oId} ${key} ${id}` });
+      else if (!now) out.set(key, { line: `UNAPPLIED ${oId} ${key} jira unreadable: ${again.errors.get(key) ?? 'no answer'}` });
     }
   }
 
