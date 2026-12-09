@@ -60,7 +60,7 @@ oic_m2() {
 
 oic_m3() {
     local repo=${OIC_REPO:-<owner>/<repo>}
-    oic_deny "guard-outside-issue-create: cannot check this issue create ($1). Name the repo literally on github.com (gh issue create --repo $repo, or gh api repos/$repo/issues) and give a literal title with real keywords (--title, or -f title=), then search first: bash $HELPER --repo $repo --ticket <YOUR-TICKET> --query \"<title keywords>\". Bypass (operator): OUTSIDE_ISSUE_SEARCH_OK=1 in the launching shell."
+    oic_deny "guard-outside-issue-create: cannot check this issue create ($1). Name the repo literally on github.com (gh issue create --repo $repo, or gh api repos/$repo/issues) and give a literal title with real keywords (--title, or a title= field), then search first: bash $HELPER --repo $repo --ticket <YOUR-TICKET> --query \"<title keywords>\". Bypass (operator): OUTSIDE_ISSUE_SEARCH_OK=1 in the launching shell."
 }
 
 oic_m4() {
