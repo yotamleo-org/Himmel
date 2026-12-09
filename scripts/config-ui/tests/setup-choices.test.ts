@@ -76,7 +76,12 @@ test("HIMMEL_PROFILE in the server env picks the station profile the commit rule
   const s = await boot("TRACKER=local\nHANDOVER_DIR=/srv/home\n", undefined, { HIMMEL_CONFIG_DIR: cd, HIMMEL_PROFILE: "st" }).setup();
   expect(s.commit.tracker).toBe("github");
   expect(s.choices.paths[0].value).toBe("/srv/profile");
-  expect(s.testProject).toBeNull();
+  expect(s.testProject).toBe("HTEST");
+});
+
+test("a test project equal to a work project is still shown, as before the profile layer", async () => {
+  const s = await boot("JIRA_TEST_PROJECT=HTEST\nJIRA_PROJECTS=HTEST,OTHER\nJIRA_PROJECT_KEY=HTEST\n").setup();
+  expect(s.testProject).toBe("HTEST");
 });
 
 test("an unset path reads as null with its default named", async () => {
