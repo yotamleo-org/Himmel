@@ -905,7 +905,7 @@ def pick_round_scope(scopes, finding_ts):
     if not scopes:
         return None
     earlier = [s for s in scopes if str(s.get("ts") or "") and str(s["ts"]) <= finding_ts]
-    return earlier[-1] if finding_ts and earlier else scopes[-1]
+    return max(reversed(earlier), key=lambda s: str(s["ts"])) if finding_ts and earlier else scopes[-1]
 
 
 def in_increment_flag(value):

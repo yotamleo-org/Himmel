@@ -1626,7 +1626,14 @@ class TestStaleJournalReap(JournalCase):
     DEAD = 99999999
 
     def _entry(self, pid=None, rid=""):
-        return {"pid": self.DEAD if pid is None else pid, "request_id": "r1", "runtime_name": rid, "status": "creating"}
+        return {
+            "pid": self.DEAD if pid is None else pid,
+            "request_id": "r1",
+            "runtime_name": rid,
+            "status": "creating",
+            "endpoint": ScriptedClient.url,
+            "quota_project": ScriptedClient.quota_project,
+        }
 
     def _reconcile(self, client, entries):
         self.write_journal(entries)
@@ -1984,6 +1991,91 @@ class TestBoundedInferenceStall(unittest.TestCase):
             self.assertIn("no progress", str(cm.exception))
             self.assertEqual(stub.deleted, ["runtimes/stub-1"])
             self.assertIsNone(cm.exception.report["runtime_cleanup_error"])
+
+
+class TestRoundOneFindings(JournalCase):
+    def test_a_scopeless_entry_without_a_runtime_id_is_not_reaped_by_an_empty_listing(self):
+        client = ScriptedClient(inventory=[])
+        legacy = {"pid": 99999999, "request_id": "r1", "runtime_name": "", "status": "creating"}
+        self.write_journal([legacy])
+        with mock.patch.object(self.mod.sys, "stderr", io.StringIO()):
+            self.session(client).reconcile_orphaned_runtimes()
+        self.assertEqual(len(self.journal()), 1)
+
+    def test_an_expired_token_and_an_expired_mcp_session_are_both_recovered(self):
+        import urllib.error
+
+        seen = []
+
+        class Tokens:
+            def __init__(self):
+                self.n = 0
+
+            def __call__(self):
+                self.n += 1
+                return f"tok{self.n}"
+
+            def invalidate(self):
+                pass
+
+        def fake_open(req, timeout=None):
+            msg = json.loads(req.data)
+            sid = req.get_header("Mcp-session-id")
+            seen.append((msg.get("method"), sid, req.get_header("Authorization")))
+            if msg.get("method") == "tools/call" and len([s for s in seen if s[0] == "tools/call"]) == 1:
+                raise urllib.error.HTTPError(req.full_url, 401, "expired", {}, io.BytesIO(b"x"))
+            if msg.get("method") == "tools/call" and sid == "old":
+                raise urllib.error.HTTPError(req.full_url, 404, "gone", {}, io.BytesIO(b"x"))
+            if msg.get("method") == "initialize":
+                resp = _Body("application/json", json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {}}).encode())
+                resp.headers["Mcp-Session-Id"] = "new"
+                return resp
+            if "id" not in msg:
+                return _Body("application/json", b"")
+            return _Body(
+                "application/json", json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"ok": 1}}).encode()
+            )
+
+        client = self.mod.ColabMcpClient(
+            url="https://colab.example.invalid/mcp", quota_project="p", token_provider=Tokens()
+        )
+        client.session_id, client._initialized = "old", True
+        with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open", side_effect=fake_open):
+            self.assertEqual(client.call_tool("list_runtimes", {}), {"ok": 1})
+
+    def test_invalid_progress_options_start_no_job(self):
+        started = []
+        sess = self.mod.ColabRuntimeSession(ScriptedClient(), state_file="", reconcile_on_enter=False)
+        sess.runtime_id = "runtimes/rt-1"
+        sess.execute_code = lambda *a, **k: started.append(1)
+        for bad in ({"hard_cap_s": float("nan")}, {"stall_abort_s": float("inf")}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                sess.execute_code_watched("job", **bad)
+        time.sleep(0.05)
+        self.assertEqual(started, [])
+
+    def test_an_interrupt_during_the_job_skips_file_cleanup_over_the_busy_kernel(self):
+        with tempfile.TemporaryDirectory() as tmp, StubColabEndpoint() as stub:
+            client = self.mod.ColabMcpClient(
+                url=stub.url, quota_project="p", token_provider=lambda: "tok", allow_loopback_http=True
+            )
+            with mock.patch.object(
+                self.mod.ColabRuntimeSession, "execute_code_watched", side_effect=KeyboardInterrupt
+            ), mock.patch.object(self.mod, "_delete_job_files") as cleanup, mock.patch.object(
+                self.mod.sys, "stderr", io.StringIO()
+            ):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.mod.run_bounded_inference(
+                        client,
+                        "SYNTHETIC",
+                        corpus="himmel-code",
+                        purpose="inference",
+                        model="stub/model",
+                        home=tmp,
+                        state_file=os.path.join(tmp, "j.json"),
+                    )
+            cleanup.assert_not_called()
+            self.assertEqual(stub.deleted, ["runtimes/stub-1"])
 
 
 if __name__ == "__main__":

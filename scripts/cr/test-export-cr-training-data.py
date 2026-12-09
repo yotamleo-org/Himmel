@@ -1772,6 +1772,14 @@ class TestContextBudget(unittest.TestCase):
     def setUp(self):
         self.mod = load_exporter()
 
+    def test_round_scope_pick_uses_the_greatest_eligible_timestamp_not_file_order(self):
+        scopes = [
+            {"ts": "2026-10-03T00:00:00Z", "from": "newer"},
+            {"ts": "2026-10-01T00:00:00Z", "from": "older"},
+        ]
+        self.assertEqual(self.mod.pick_round_scope(scopes, "2026-10-04T00:00:00Z")["from"], "newer")
+        self.assertEqual(self.mod.pick_round_scope(scopes, "2026-10-02T00:00:00Z")["from"], "older")
+
     def test_the_reviewed_line_stays_inside_the_context_budget(self):
         text = "\n".join(f"x{i} " + "y" * 120 for i in range(1, 80))
         for target in (3, 40, 79):

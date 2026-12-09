@@ -51,15 +51,19 @@ def block_outbound_network():
     socket.socket.connect_ex = _denied
 
 
+def valid_threshold(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def load_calibration(model_dir):
     cal_path = os.path.join(model_dir, "calibration.json")
     if not os.path.isfile(cal_path):
         return {}, "uncalibrated"
     with open(cal_path, encoding="utf-8") as fh:
         cal = json.load(fh)
-    threshold = cal.get("threshold") if isinstance(cal, dict) else None
-    valid = isinstance(threshold, (int, float)) and not isinstance(threshold, bool) and math.isfinite(threshold)
-    return cal, "calibrated" if valid else "uncalibrated"
+    if not isinstance(cal, dict):
+        return {}, "uncalibrated"
+    return cal, "calibrated" if valid_threshold(cal.get("threshold")) else "uncalibrated"
 
 
 def default_model_dir():
@@ -205,7 +209,7 @@ class StubBackend:
                 cfg = json.load(fh)
         self.model_id = cfg.get("model_id", "linear_stub")
         self.calibration_status = (
-            "calibrated" if "threshold" in cfg and threshold_override is None else "uncalibrated"
+            "calibrated" if valid_threshold(cfg.get("threshold")) and threshold_override is None else "uncalibrated"
         )
         self.threshold = (
             float(threshold_override)

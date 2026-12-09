@@ -390,7 +390,8 @@ class ColabMcpClient:
     def send_raw_payload(self, payload_obj, on_message=None):
         """POST one JSON-RPC object and return a list of decoded JSON-RPC response objects."""
         encoded = json.dumps(payload_obj, separators=(",", ":")).encode("utf-8")
-        for attempt in range(2):
+        token_refreshed = session_reinitialized = False
+        for _attempt in range(3):
             token = self._token_provider()
             headers = {
                 "Authorization": f"Bearer {token}",
@@ -436,16 +437,18 @@ class ColabMcpClient:
                         exc.close()
                     except OSError:
                         pass
-                if exc.code == 401 and attempt == 0 and hasattr(self._token_provider, "invalidate"):
+                if exc.code == 401 and not token_refreshed and hasattr(self._token_provider, "invalidate"):
+                    token_refreshed = True
                     self._token_provider.invalidate()
                     continue
                 if (
                     exc.code == 404
                     and self.session_id
-                    and attempt == 0
+                    and not session_reinitialized
                     and isinstance(payload_obj, dict)
                     and payload_obj.get("method") not in ("initialize", "notifications/initialized")
                 ):
+                    session_reinitialized = True
                     self.session_id = None
                     self._initialized = False
                     self.ensure_initialized()
@@ -769,14 +772,15 @@ class ColabRuntimeSession:
                 listing_empty = not self.list_runtimes()
             except ColabMcpError:
                 listing_empty = False
+            scoped = [e for e in idless if e.get("endpoint") or e.get("quota_project")]
             if listing_empty:
-                reaped.extend(idless)
-            else:
-                for entry in idless:
+                reaped.extend(scoped)
+            for entry in idless:
+                if not (listing_empty and entry in scoped):
                     sys.stderr.write(
                         "colab-mcp-stdio: dead journal entry "
                         f"request_id={entry.get('request_id')!r} pid={entry.get('pid')!r} has no runtime id; "
-                        "not reaped while the runtime listing is not empty, check the Colab account by hand\n"
+                        "not reaped (listing not empty or failed, or no recorded endpoint and account); check the Colab account by hand\n"
                     )
 
         if reaped:
@@ -927,6 +931,7 @@ class ColabRuntimeSession:
         stall window, or runs past hard_cap_s, raises ColabJobStalledError; the caller still owns
         teardown, so delete_runtime runs as for any other failure.
         """
+        _check_windows(**{k: v for k, v in watch_kw.items() if k in ("warn_after_s", "stall_abort_s", "hard_cap_s")})
         outcome = {}
         output_events = [0]
         finished = threading.Event()
@@ -1184,6 +1189,14 @@ class ColabJobStalledError(ColabMcpError):
     pass
 
 
+def _check_windows(**windows):
+    for name, value in windows.items():
+        if value is None and name == "hard_cap_s":
+            continue
+        if isinstance(value, bool) or not math.isfinite(value):
+            raise ValueError(f"{name} must be a finite number, got {value!r}")
+
+
 def watch_job_progress(
     probe,
     warn_after_s=1800.0,
@@ -1200,12 +1213,7 @@ def watch_job_progress(
     stall_abort_s without progress, or at hard_cap_s of total run time when that is set. Returns the
     final marker once probe reports done.
     """
-    windows = [("warn_after_s", warn_after_s), ("stall_abort_s", stall_abort_s)]
-    if hard_cap_s is not None:
-        windows.append(("hard_cap_s", hard_cap_s))
-    for name, value in windows:
-        if isinstance(value, bool) or not math.isfinite(value):
-            raise ValueError(f"{name} must be a finite number, got {value!r}")
+    _check_windows(warn_after_s=warn_after_s, stall_abort_s=stall_abort_s, hard_cap_s=hard_cap_s)
     warn = warn or (lambda msg: sys.stderr.write(f"colab-mcp-stdio: {msg}\n"))
     start = last_progress = clock()
     marker = None
@@ -1399,6 +1407,7 @@ def run_bounded_inference(
     session = ColabRuntimeSession(client, accelerators=accelerators, state_file=state_file)
     session.__enter__()
     failure = None
+    interrupted = False
     report = {"response": None, "files_undeleted": [], "runtime_id": None, "runtime_cleanup_error": None}
     try:
         session.upload_bytes(f"{job_dir}/prompt.txt", data)
@@ -1409,9 +1418,12 @@ def run_bounded_inference(
         report["response"] = session.download_bytes(f"{job_dir}/response.txt").decode("utf-8", errors="replace")
     except Exception as exc:
         failure = exc
+    except BaseException:
+        interrupted = True
+        raise
     finally:
         try:
-            if not isinstance(failure, ColabJobStalledError):
+            if not (interrupted or isinstance(failure, ColabJobStalledError)):
                 report["files_undeleted"] = _delete_job_files(session, job_dir)
         finally:
             report["runtime_id"] = session.runtime_id

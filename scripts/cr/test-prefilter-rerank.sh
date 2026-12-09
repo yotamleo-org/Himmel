@@ -627,6 +627,16 @@ with open(os.path.join(d, "stub_weights.json"), "w", encoding="utf-8") as fh:
     json.dump({"threshold": 0.4}, fh)
 assert mod.StubBackend(d).calibration_status == "calibrated"
 assert mod.StubBackend(d, threshold_override=0.9).calibration_status == "uncalibrated"
+d = os.path.join(work, "cal-array")
+os.makedirs(d)
+with open(os.path.join(d, "calibration.json"), "w", encoding="utf-8") as fh:
+    fh.write("[]")
+assert mod.load_calibration(d) == ({}, "uncalibrated")
+d = os.path.join(work, "cal-stub-bool")
+os.makedirs(d)
+with open(os.path.join(d, "stub_weights.json"), "w", encoding="utf-8") as fh:
+    json.dump({"threshold": True}, fh)
+assert mod.StubBackend(d).calibration_status == "uncalibrated"
 PY
 then
     ok "escape protection reads tags and labels; calibration status needs a valid threshold and no override"
