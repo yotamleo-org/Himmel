@@ -3588,3 +3588,57 @@ describe('create — commander takes no abbreviated long option (the subagent fe
     expect(stub).not.toHaveBeenCalled();
   });
 });
+
+describe('create --check', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(process, 'exit').mockImplementation(((c?: number) => {
+      throw new Error(`exit ${c}`);
+    }) as never);
+    mockRequest.mockResolvedValue({ key: 'ACME-1' });
+  });
+
+  async function run(args: string[], check = true) {
+    const p = new Command();
+    p.exitOverride();
+    registerCreate(p);
+    await p.parseAsync(['node', 'jira', 'create', ...(check ? ['--check'] : []), '--title', 'a check-only title', ...args]);
+  }
+  const writes = () => mockRequest.mock.calls.filter((c) => c[0] !== 'GET');
+  const ledger = () => join(baseRoot, 'topic-check.jsonl');
+  const valid = ['--type', 'Task', '--desc', PLAIN, '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test', ...HOME];
+
+  it('exits non-zero on a body create would refuse, and sends no request at all', async () => {
+    await expect(run(['--type', 'Task', '--desc', 'just agent notes'])).rejects.toThrow(/exit 1/);
+    expect(mockRequest).toHaveBeenCalledTimes(0);
+    expect((console.error as unknown as ReturnType<typeof vi.fn>).mock.calls.flat().join('\n')).toMatch(/missing "## Impact"/);
+  });
+
+  it('exits non-zero on a flag combination create would refuse, with no request', async () => {
+    await expect(run(['--type', 'Task', '--desc', PLAIN, '--backlog', '--fix-version', 'v1.1.3'])).rejects.toThrow(/exit 1/);
+    expect(mockRequest).toHaveBeenCalledTimes(0);
+  });
+
+  it('exits 0 on a valid body and sends no write request', async () => {
+    await run(valid);
+    expect(writes()).toEqual([]);
+    expect(console.log).toHaveBeenCalledWith(expect.stringMatching(/would file/));
+  });
+
+  it('control: the same valid body without --check files', async () => {
+    await run(valid, false);
+    expect(writes().map((c) => c[0])).toEqual(['POST']);
+  });
+
+  it('writes no topic-ledger row for a --new-reason override', async () => {
+    await run([...valid, '--new-reason', 'a different subject']);
+    expect(existsSync(ledger())).toBe(false);
+  });
+
+  it('control: the same override without --check writes its ledger row', async () => {
+    await run([...valid, '--new-reason', 'a different subject'], false);
+    expect(existsSync(ledger())).toBe(true);
+  });
+});

@@ -12,11 +12,11 @@
 #                         and the doc is absent; completes a matching lone fence
 #   rotate <doc> --to <S> the next generation, pending until `sent` and S's handshake bullet; prints its token
 #   sent <doc> --to <S>   relay-batch.sh's delivery proof: the fresh token reached the worker
+#   reissue <doc>         the next generation after a bad relay, pending to nobody; only `set` confirms it
 #   current <doc>         the current token
 #   gen <doc>             current=<n|-> pending=<n|->:<to|-> state=<state>, no token
 #   tokens <doc>          <g> <token> per minted generation, for the recovery only
-#   set <doc> <g>         the chief records a quote-back it saw: g is current and every
-#                         earlier rotation is retired
+#   set <doc> <g>         the chief records a quote-back it saw: g is current, earlier rotations retired
 #
 # Every subcommand but mint first confirms a pending (or superseded, still newer than
 # current) rotation whose chief a strict handshake bullet in the doc names
@@ -62,7 +62,7 @@ if chief_worker || relay_env; then
 fi
 
 usage() {
-    echo "usage: worker-token.sh mint <doc> <prefix> | rotate <doc> --to <chief> | sent <doc> --to <chief> | current <doc> | gen <doc> | tokens <doc> | set <doc> <generation>" >&2
+    echo "usage: worker-token.sh mint <doc> <prefix> | rotate <doc> --to <chief> | sent <doc> --to <chief> | reissue <doc> | current <doc> | gen <doc> | tokens <doc> | set <doc> <generation>" >&2
     exit 2
 }
 safe_name() { case "$1" in ''|-*|*[!A-Za-z0-9_.-]*) return 1 ;; esac; return 0; }
@@ -80,7 +80,7 @@ case "$sub" in
     mint) [ "$#" -eq 3 ] || usage; prefix="$3"; safe_name "$prefix" || usage ;;
     rotate|sent) { [ "$#" -eq 4 ] && [ "$3" = --to ]; } || usage; to="$4"; safe_name "$to" || usage ;;
     set) [ "$#" -eq 3 ] || usage; want="$3"; case "$want" in ''|0*|*[!0-9]*) usage ;; esac ;;
-    current|gen|tokens) [ "$#" -eq 2 ] || usage ;;
+    current|gen|tokens|reissue) [ "$#" -eq 2 ] || usage ;;
     *) usage ;;
 esac
 
@@ -96,7 +96,7 @@ if [ -z "$bucket" ]; then
     absent "${docdir:-/}" || die 6 "cannot enter the doc's directory: $docdir"
     case "$sub" in
         mint) die 6 "the doc's directory does not exist: $docdir" ;;
-        rotate|sent|set) die 4 "no record for $stem (its directory does not exist)" ;;
+        rotate|sent|reissue|set) die 4 "no record for $stem (its directory does not exist)" ;;
         gen) echo "current=- pending=-:- state=none"; exit 1 ;;
         *) die 1 "no record for $stem (its directory does not exist)" ;;
     esac
@@ -330,8 +330,13 @@ EOF
     rotate)
         [ "$state" != bad ] || die 6 "the record is unreadable: $rec"
         [ "$state" = ok ] || die 4 "no usable record for $stem ($state)"
-        ! { [ -f "$doc" ] && handshake_names "$to"; } \
-            || die 4 "a handshake bullet already names $to: the worker took that chief without a fresh token"
+        if [ -f "$doc" ] && handshake_names "$to"; then
+            hint="if the worker never held a fresh token, run worker-token.sh reissue <doc> and send what it prints"
+            if [ -n "$pend" ] && [ "$pto" = "$to" ]; then
+                hint="if the worker holds the pending fresh token, run worker-token.sh sent <doc> --to $to; else run worker-token.sh reissue <doc> and send what it prints"
+            fi
+            die 4 "a handshake bullet already names $to: the worker took that chief without a fresh token; $hint"
+        fi
         if [ -n "$pend" ] && [ "$pto" = "$to" ]; then
             print_token "$pend" "$dprefix"
             exit 0
@@ -342,6 +347,20 @@ EOF
         # shellcheck disable=SC2016
         append '{v:2, stem:$s, gen:$g, event:"mint", kind:"rotate", prefix:$p, to:$t, keyid:$k, at:$at}' \
             --argjson g "$next" --arg p "$dprefix" --arg t "$to"
+        printf '%s\n' "$out" ;;
+    reissue)
+        [ "$state" != bad ] || die 6 "the record is unreadable: $rec"
+        [ "$state" = ok ] || die 4 "no usable record for $stem ($state)"
+        if [ -n "$pend" ] && [ "$pto" = - ]; then
+            print_token "$pend" "$dprefix"
+            exit 0
+        fi
+        next=$((maxg + 1))
+        v2="$v2 $next"
+        out="$(print_token "$next" "$dprefix")" || exit 6
+        # shellcheck disable=SC2016
+        append '{v:2, stem:$s, gen:$g, event:"mint", kind:"rotate", prefix:$p, to:"-", keyid:$k, at:$at}' \
+            --argjson g "$next" --arg p "$dprefix"
         printf '%s\n' "$out" ;;
     sent)
         [ "$state" != bad ] || die 6 "the record is unreadable: $rec"

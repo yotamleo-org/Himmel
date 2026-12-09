@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Report memory notes that tell a session something no longer true on main. Reports only (writes, moves, deletes nothing): `dead-path <note>:<line> <path>`, `closed-wait <note>:<line> <KEY>` (a ticket after "wait on|for" or "sync with" the Jira mirror shows Done), `stale-model <note>:<line> <id>`, then one summary line. An `Incident YYYY-MM-DD:` paragraph is not judged for dead-path or closed-wait (for stale-model only its first line is skipped); a quoted line is skipped for stale-model only; a note named like a secret (secret, token, credential, password, keyring, private, keys, env) is counted, never opened; symlinks are not followed.
+# Report memory notes that tell a session something no longer true on main. Reports only (writes, moves, deletes nothing): `dead-path <note>:<line> <path>`, `closed-wait <note>:<line> <KEY>` (a ticket after "wait on|for" or "sync with" the Jira mirror shows Done), `stale-model <note>:<line> <id>`, then one summary line. An `Incident YYYY-MM-DD:` paragraph is not judged for dead-path or closed-wait (stale-model skips the same paragraph); a quoted line is skipped for stale-model only; a note named like a secret (secret, token, credential, password, keyring, private, keys, env) is counted, never opened; symlinks are not followed.
 # Env: MEMDIR (store; default derived by scripts/lib/memory-slug.sh), MEMORY_TRUTH_REPO (default this checkout), MEMORY_TRUTH_REF (default origin/main, else main), MEMORY_TRUTH_MIRROR (default ~/.himmel/state/jira-mirror, read as <mirror>/<PROJECT>/<KEY>.md), JIRA_PROJECT_KEY (default HIMMEL).
 # Exit: 0 nothing found, 1 findings, 2 setup error (no store, repo or ref, an unreadable note), and 2 when nothing else was found but a note waits on a ticket while the mirror is missing or unreadable.
 set -uo pipefail
@@ -92,9 +92,12 @@ if [ "${#notes[@]}" -gt 0 ]; then
     git -C "$REPO" show "$REF:$reg" > "$TMP/reg/models.json" 2>/dev/null && [ -s "$TMP/reg/models.json" ] \
         || { printf 'memory-truth: cannot read the model registry %s at %s in %s\n' "$reg" "$REF" "$REPO" >&2; exit 2; }
     awk -v dir="$TMP/body" '
-    FNR == 1 { if (out != "") close(out); fm = ($0 == "---"); name = FILENAME; sub(/.*\//, "", name); out = dir "/" name }
+    FNR == 1 { if (out != "") close(out); fm = ($0 == "---"); inc = 0; name = FILENAME; sub(/.*\//, "", name); out = dir "/" name }
     fm { print "" > out; if (FNR > 1 && $0 == "---") fm = 0; next }
-    /^[[:space:]]*([-*][[:space:]]+)?(\*\*|_)?Incident [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ || /^[[:space:]]*>/ { print "" > out; next }
+    /^[[:space:]]*$/ { inc = 0 }
+    /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ { inc = 0 }
+    /^[[:space:]]*(([-*+]|[0-9]+[.)])[[:space:]]+)?(\*\*|_)?Incident [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]:/ { inc = 1 }
+    inc || /^[[:space:]]*>/ { print "" > out; next }
     { print > out }' "${notes[@]}" || { printf 'memory-truth: could not read every note in %s\n' "$MEMDIR" >&2; exit 2; }
     # shellcheck source=../lib/current-models.sh
     . "$HERE/../lib/current-models.sh" || exit 2

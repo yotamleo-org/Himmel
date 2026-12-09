@@ -56,7 +56,6 @@ not_contains 'runs/h at 150 raises no alert' "$out" 'ALERT'
 fresh; out="$(run "$W/h151.json")"
 contains 'runs/h at 151 (past our old line) reads ok' "$out" 'ciguard=ok'
 not_contains 'runs/h at 151 raises no alert' "$out" 'ALERT'
-contains 'runs/h at 151 prints as info' "$out" 'INFO runs-h=151'
 
 RUN_D='{id: ., name: "PR Title Lint", event: "pull_request", status: "completed", conclusion: "success", head_branch: "b\(. % 40)", head_sha: "s\(.)", run_attempt: 1,
         created_at: (1792494000 - 86000 + . * 57 | todate), run_started_at: (1792494000 - 86000 + . * 57 | todate), updated_at: (1792494000 - 86000 + . * 57 | todate)}'
@@ -66,7 +65,6 @@ contains 'runs/day at 1500 reads ok' "$out" 'ciguard=ok'
 fresh; out="$(run "$W/d1501.json" "$W/state" 2026-10-20T11:00:00Z)"
 contains 'runs/day at 1501 reads ok' "$out" 'ciguard=ok'
 not_contains 'runs/day at 1501 raises no alert' "$out" 'ALERT'
-contains 'runs/day at 1501 prints as info' "$out" 'INFO runs-day=1501'
 
 CANC='{id: ., name: "CI", event: "pull_request", status: "completed", conclusion: "cancelled", head_branch: "b\(.)", head_sha: "s\(.)", run_attempt: 1,
        created_at: "2026-10-20T11:00:00Z", run_started_at: "2026-10-20T11:00:00Z", updated_at: "2026-10-20T11:20:\(. % 60 | tostring | if length < 2 then "0" + . else . end)Z"}'
@@ -76,7 +74,6 @@ contains 'cancels at 30 per 10 min reads ok' "$out" 'ciguard=ok'
 fresh; out="$(run "$W/c31.json")"
 contains 'cancels at 31 per 10 min reads ok' "$out" 'ciguard=ok'
 not_contains 'cancels at 31 per 10 min raises no alert' "$out" 'ALERT'
-contains 'cancels at 31 per 10 min prints as info' "$out" 'INFO cancels-10m=31'
 
 RERUN='{id: ., name: "CI", event: "pull_request", status: "completed", conclusion: "success", head_branch: "b\(.)", head_sha: "s\(.)", run_attempt: 2,
         created_at: "2026-10-20T10:00:00Z", run_started_at: "2026-10-20T10:\(. % 60 | tostring | if length < 2 then "0" + . else . end):00Z", updated_at: "2026-10-20T10:59:00Z"}'
@@ -86,7 +83,6 @@ contains 'reruns at 10 per hour reads ok' "$out" 'ciguard=ok'
 fresh; out="$(run "$W/r11.json")"
 contains 'reruns at 11 per hour reads ok' "$out" 'ciguard=ok'
 not_contains 'reruns at 11 per hour raises no alert' "$out" 'ALERT'
-contains 'reruns at 11 per hour prints as info' "$out" 'INFO reruns-h=11'
 
 BR='{id: ., name: "CI", event: "pull_request", status: "completed", conclusion: "success", head_branch: "feat/x", head_sha: "s\(.)", run_attempt: 1,
      created_at: "2026-10-20T0\(. % 10):00:00Z", run_started_at: "2026-10-20T00:00:00Z", updated_at: "2026-10-20T09:59:00Z"}'

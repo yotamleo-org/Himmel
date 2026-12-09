@@ -89,7 +89,7 @@ pin_commit="$(git -C "$ROOT" rev-parse "$pin^{commit}")"
 for p in scripts/evidence/record.sh scripts/evidence/render.mjs scripts/evidence/secret-scan.mjs scripts/evidence/gate.sh \
     scripts/evidence/compose.mjs scripts/evidence/publish.sh scripts/evidence/prove.sh \
     scripts/handover/chief-kit/redact.mjs scripts/handover/chief-kit/bucket-gitleaks.sh scripts/guardrails/leak-classes.sh \
-    scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh .gitleaks.toml; do
+    scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh scripts/lib/pr-poll-own-comment.sh scripts/lib/prim.sh scripts/hooks/lib/hook-jq.sh .gitleaks.toml; do
     here_has=0
     [ -e "$ROOT/$p" ] && here_has=1
     pin_blob="$(git -C "$ROOT" rev-parse -q --verify "$pin_commit:$p" 2>/dev/null)" || pin_blob=""
@@ -554,6 +554,7 @@ if [ -n "$cid" ]; then
 else
     tp comment_post "$slug" "$pr" "$run/final/comment.json" > "$run/scratch/resp.json" || tfail comment_post
 fi
+bash "$ROOT/scripts/lib/pr-poll-own-comment.sh" record "$(<"$run/scratch/resp.json")" evidence-publish "$pr" >/dev/null || true
 cid="$(nj cid "$run/scratch/resp.json")" || reject "comment-failed"
 
 tp comment_get "$slug" "$cid" > "$run/scratch/readback.json" || tfail comment_get

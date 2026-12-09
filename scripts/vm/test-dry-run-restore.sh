@@ -137,6 +137,59 @@ while True:
     echo $!
 }
 
+start_silent_listener() {
+    local port="$1"
+    "$PYTHON_BIN" -c "
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(('127.0.0.1', $port))
+s.listen(5)
+held = []
+while True:
+    conn, _ = s.accept()
+    held.append(conn)
+" >/dev/null 2>&1 &
+    echo $!
+}
+
+port_is_held_silently() {
+    "$PYTHON_BIN" -c '
+import socket, sys
+try:
+    s = socket.create_connection(("127.0.0.1", int(sys.argv[1])), 2)
+    s.settimeout(1.5)
+    try:
+        banner = s.recv(16)
+    except socket.timeout:
+        banner = b""
+except OSError:
+    sys.exit(1)
+sys.exit(1 if banner.startswith(b"SSH-") else 0)
+' "$1" >/dev/null 2>&1
+}
+
+pick_free_port() {
+    "$PYTHON_BIN" -c '
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1])
+'
+}
+
+listener_is_bound() {
+    local port="$1" pid="$2"
+    for _ in $(seq 1 50); do
+        kill -0 "$pid" 2>/dev/null || return 1
+        if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    return 1
+}
+
 seed_vm() {
     local state="$1" vm="$2" port="$3" snap="$4" key
     key=$(printf '%s' "$vm" | cksum | awk '{print $1}')
@@ -181,17 +234,29 @@ else
     fail_case "T1b — pipe_rc=$t1b_pipe_rc (want 0, proving the loss) marker_present=$(grep -q '^DRY-RUN FAILED:' <<< "$t1b_piped_text" && echo yes || echo no)"
 fi
 
+foreign_pid=$(start_silent_listener 2283)
+listener_is_bound 2283 "$foreign_pid" || true
+if ! port_is_held_silently 2283; then
+    fail_case "T2 setup — nothing silent holds 127.0.0.1:2283 (free, or held by an ssh banner), so the foreign-listener control did not run"
+fi
+
 STATE_T2="$WORK/vbox-t2"
-seed_vm "$STATE_T2" himmel-ar-y 2283 "suite-ready-v3"
-listener_pid=$(start_ssh_banner_listener 2283)
-sleep 0.3
-t2_out=$(env VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" HIMMEL_VM_PYTHON="$PYTHON_BIN" \
-    HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t2" FAKE_VBOX_STATE="$STATE_T2" \
-    HIMMEL_VM_AR_SSH_WAIT=5 \
-    bash "$SCRIPT" himmel-ar-y suite-ready-v3 2>&1)
-t2_rc=$?
+t2_port=$(pick_free_port)
+seed_vm "$STATE_T2" himmel-ar-y "$t2_port" "suite-ready-v3"
+listener_pid=$(start_ssh_banner_listener "$t2_port")
+t2_rc=1
+t2_out="T2 setup: the stand-in ssh listener never bound 127.0.0.1:$t2_port, so the script under test was not run"
+if listener_is_bound "$t2_port" "$listener_pid"; then
+    t2_out=$(env VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" HIMMEL_VM_PYTHON="$PYTHON_BIN" \
+        HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t2" FAKE_VBOX_STATE="$STATE_T2" \
+        HIMMEL_VM_AR_SSH_WAIT=5 \
+        bash "$SCRIPT" himmel-ar-y suite-ready-v3 2>&1)
+    t2_rc=$?
+fi
 kill "$listener_pid" 2>/dev/null || true
 wait "$listener_pid" 2>/dev/null || true
+kill "$foreign_pid" 2>/dev/null || true
+wait "$foreign_pid" 2>/dev/null || true
 if [ "$t2_rc" -eq 0 ] && grep -q "^DRY-RUN OK:" <<< "$t2_out"; then
     pass "T2 positive control: a clean restore/boot/ssh cycle exits 0 with the DRY-RUN OK marker"
 else

@@ -190,8 +190,7 @@ authentication; the named chief/token checks and permission envelope still
 apply. Its independent wake cursor confirms local emission, not model
 consumption, and never advances the hook's authoritative delivery cursor.
 
-- **Cursor locking:** a session-keyed `flock` beside the cursor serializes peek/deliver/commit; missing `flock` retains unlocked, fail-open delivery.
-- **Delivery confirmation:** PostToolUse, SessionStart, and direct stdout callers commit only after successful serialization/output; failures leave rulings pending (this confirms the local write, not downstream consumption).
+- **Cursor locking and delivery confirmation:** the `scripts/lib/claudex-inbox.sh` header states the session-keyed lock, the commit-after-output rule and the fail-open cases. A commit confirms the local write, not downstream consumption.
 - **Document mirroring:** `--doc` writers serialize on a canonical-path hash lock in a private user directory under `${TMPDIR:-/tmp}`; other doc writers must use the same lock to participate, and missing/failed `flock` aborts before mirroring or inbox append.
 - **Sent-record, delivery gate + audit:** every `inbox-send.sh` send, with or without a token, first records a `sha256` of the bullet, a digest of the token (never the token itself) and the recipient session in a per-sender ledger (`${HIMMEL_CONSOLE_RUNDIR:-<chief.sh convention>}/<sender>/inbox-sent.log`, mode 0600), and only then writes the doc mirror and the inbox; exit 4 means the ledger write failed and nothing was sent. `scripts/lib/claudex-inbox.sh` delivers only inbox lines whose `sha256` is recorded for this session in a trusted ledger (the file, its directory and its base all owned by this uid, none a symlink, neither the file nor its directory group- or world-writable; bases `HIMMEL_CONSOLE_RUNDIR`, `$XDG_RUNTIME_DIR/himmel-chief` and `${TMPDIR:-/tmp}/himmel-chief-<uid>`); any other line is dropped and alerted through `cadence-alert.sh`, so neither a copied token nor a genuine line copied from another inbox carries a forged ruling. An unreadable trusted ledger holds delivery, with an alert, rather than dropping genuine lines. `scripts/handover/chief-kit/inbox-audit.sh <inbox-file> <sent-log-dir>` names every inbox line, whatever its field order, with no ledger line recorded for that inbox's session.
 
@@ -281,8 +280,11 @@ chief's GO key per worker doc and generation, so the GO key is the secret to gua
 uses the bucket's physical absolute path and never reads `HANDOVER_DIR` for derivation; a `v:1`
 generation keeps its old key until its next rotation. Moving or re-cloning the handover root at a
 different physical path requires relaunching its live workers. A rotation becomes
-current only through the worker's own `SUCCESSION accepted` bullet naming its chief, or the chief's
-`set` after a quote-back it saw. `relay-batch.sh`, `go-batch.sh` and `auto-go.sh` ask
+current only through the worker's own `SUCCESSION accepted` bullet naming its chief plus a `sent`
+row (the proof the fresh token was handed over, written by `relay-batch.sh` or `worker-token.sh sent`),
+or the chief's `set` after a quote-back it saw. After a mismatched relay `worker-token.sh reissue`
+records the next generation, pending to nobody: no bullet or `sent` confirms it (the bullet was in
+the doc before the token), only `set` does, after the worker's `PROBE` bullet answers a relay that quotes the token it holds and the reissued one as the fresh token. `relay-batch.sh`, `go-batch.sh` and `auto-go.sh` ask
 `worker-token.sh current` first and fall back to the `## Live state` span and the brief only when the
 worker has no usable record. For a live worker with a usable record, `chief.sh next` writes `@record`
 (no token) in place of a missing span or a well-formed `NONCE-UNKNOWN` span. `worker-token.sh`
@@ -291,20 +293,13 @@ any generation, the same class as forging a GO mac (a ceilings-ledger row).
 
 **After a compaction.** The worker's chief and token come from the restore header
 (`scripts/handover/compact-restore.py`, the SessionStart `compact` hook), never from the
-contract the worker was launched with. The header starts from the chief that launched the
-session (`HIMMEL_CONSOLE_NAME`, else the brief's chief clause) and the brief's token at
-generation 1, then walks the worker's own transcript (`succession_walk` in
-`scripts/lib/transcript_deliveries.py`). Only a relay sentence of `relay-batch.sh` moves it: in
-a bus record with a trusted head, or a cross-session row whose structured `origin` proves a
-verified local peer of that name, sent by the current chief. A `Your fresh token` in that relay
-raises the generation. It never mints a token, and it never asks `worker-token.sh`. The
-worker's own `SUCCESSION accepted` bullets only lower trust: when they name a chief that the
-proven relays never reached (a hand-worded succession, or the token chain of (2), which the
-walk does not follow), the header marks the chief **unresolved** and names both. The worker
-then follows the stranded-worker rule of `docs/handover/worker-sections/succession.md`: it keeps
-its sealed scope, obeys a halt or a narrowing, declines every expansion and redirect, writes
-`FINDING succession-unverified: restore <n>`, and asks its chief to relaunch it. A relaunch
-binds the chief again at launch.
+contract the worker was launched with. The header walks the worker's own transcript
+(`succession_walk` in `scripts/lib/transcript_deliveries.py`): the module docstrings state
+what moves the chief and the token, and that nothing is minted. The worker's own `SUCCESSION
+accepted` bullets only lower trust: when they name a chief that the proven relays never reached
+(a hand-worded succession, or the token chain of (2), which the walk does not follow), the header
+marks the chief **unresolved** and names both. The worker then follows the stranded-worker rule of
+`docs/handover/worker-sections/succession.md`; a relaunch binds the chief again at launch.
 
 **Unchanged:** the EXPANSION/REDIRECT/narrowing semantics
 themselves, and every rule in §1–§3; this adds a succession path, it does not
