@@ -2899,7 +2899,9 @@ check "cs7 D4 rule 2's list is four names in one named list" 4 "$(printf '%s\n' 
 for _s in $CS_SEAMS; do
   d="$tmp/cs7-$_s"; mk_stub "$d" 1 alive "HIMMEL-cs7"; cs_fixture "$d"
   rc7=0
-  cs_run "$d" WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 "$_s=$d/x" -- bash "$SCRIPT" HIMMEL-cs7 "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1 || rc7=$?
+  cs7_unset=()
+  for _o in $CS_SEAMS; do [ "$_o" = "$_s" ] || cs7_unset+=(-u "$_o"); done
+  cs_run "$d" WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 "$_s=$d/x" -- env "${cs7_unset[@]}" bash "$SCRIPT" HIMMEL-cs7 "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1 || rc7=$?
   check "cs7 a consult refuses $_s: exit 2" "$rc7" 2
   check "cs7 a consult refuses $_s: no lock directory left" "$(find "$d/locks" -mindepth 1 2>/dev/null | wc -l | tr -d ' ')" 0
   check "cs7 a consult refuses $_s: konsole never invoked" "$([ -e "$d/record" ] && echo invoked || echo never)" never
