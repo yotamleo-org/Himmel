@@ -267,4 +267,52 @@ assert_rc "E8 an empty explained operand exits 2" 2 "$LL_RC"
 LL_OUT="$(MEMDIR="$LV" LUNA_VAULT_PATH="$VAULT" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" --explained "$EX" 2>/dev/null)"; LL_RC=$?
 assert_rc "E7 --explained without --lost-lines exits 2" 2 "$LL_RC"
 
+PP="$SB/prepass-store"; mkdir -p "$PP"
+git -C "$PP" init -q . && git -C "$PP" config user.email t@example.invalid && git -C "$PP" config user.name t
+printf -- '- [Hub](hub.md) — keep\n- old fact line\n' > "$PP/MEMORY.md"; printf 'hub body\n' > "$PP/hub.md"
+git -C "$PP" add -A && git -C "$PP" commit -q -m "pre-pass slim"
+PPC="$(git -C "$PP" rev-parse HEAD)"
+ll "$PP" "$PPC"
+assert_rc "P1 unchanged store vs its pre-pass commit exits 0" 0 "$LL_RC"
+assert_rc "P1 prints nothing" 0 "$([ -z "$LL_OUT" ] && echo 0 || echo 1)"
+printf -- '- [Hub](hub.md) — keep\n' > "$PP/MEMORY.md"
+ll "$PP" "$PPC"
+assert_rc "P2 a dropped line against the pre-pass commit exits 1" 1 "$LL_RC"
+assert_rc "P2 prints the dropped line" 0 "$([ "$LL_OUT" = "- old fact line" ] && echo 0 || echo 1)"
+rm -f "$PP/hub.md"
+ll "$PP" "$PPC"
+assert_rc "P3 a deleted topic file's lines are lost too" 1 "$LL_RC"
+assert_rc "P3 the deleted file's line is printed" 0 "$([ "$LL_OUT" = "$(printf '%s\n%s' '- old fact line' 'hub body')" ] && echo 0 || echo 1)"
+printf 'accent body\n' > "$PP/café.md"; git -C "$PP" add -A; git -C "$PP" commit -q -m two
+PPC2="$(git -C "$PP" rev-parse HEAD)"
+ll "$PP" "$PPC2"
+assert_rc "P6 a non-ASCII topic name is read from the commit" 0 "$LL_RC"
+assert_rc "P6 prints nothing for an unchanged store" 0 "$([ -z "$LL_OUT" ] && echo 0 || echo 1)"
+rm -f "$PP/café.md"
+ll "$PP" "$PPC2"
+assert_rc "P6 dropping the non-ASCII topic file is reported" 1 "$LL_RC"
+mkdir -p "$PP/sub"
+ll "$PP/sub" "$PPC"
+assert_rc "P7 a commit of an enclosing repo exits 2" 2 "$LL_RC"
+ll "$PP" "no-such-commit"
+assert_rc "P4 an unknown base exits 2" 2 "$LL_RC"
+ll "$LV" "$PPC"
+assert_rc "P5 a commit that is not in the store's repo exits 2" 2 "$LL_RC"
+
+OTHER="$SB/other-repo"; mkdir -p "$OTHER"
+git -C "$OTHER" init -q . && git -C "$OTHER" config user.email t@example.invalid && git -C "$OTHER" config user.name t
+printf 'other\n' > "$OTHER/o.md"; git -C "$OTHER" add -A && git -C "$OTHER" commit -q -m other-seed
+printf 'hub body\n' > "$PP/hub.md"
+for gv in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; do
+    case "$gv" in
+        GIT_DIR) gval="$OTHER/.git" ;;
+        GIT_WORK_TREE) gval="$OTHER" ;;
+        GIT_INDEX_FILE) gval="$OTHER/.git/index" ;;
+    esac
+    printf -- '- [Hub](hub.md) — keep\n' > "$PP/MEMORY.md"
+    LL_OUT="$(env "$gv=$gval" MEMDIR="$PP" LUNA_VAULT_PATH="$VAULT" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" --lost-lines "$PPC" 2>/dev/null)"; LL_RC=$?
+    assert_rc "G1 --lost-lines with $gv exported at another repo exits 1" 1 "$LL_RC"
+    assert_rc "G1 $gv: prints the dropped line from the store's commit" 0 "$([ "$LL_OUT" = "- old fact line" ] && echo 0 || echo 1)"
+done
+
 exit "$FAILED"
