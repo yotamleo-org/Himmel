@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/cr/pr-check-finish.sh - /pr-check finish half: verdict files in, then verdict writer, orphan check, impacted-suite record, thread gate and the clear-review-marker chokepoint; helpers run only from the HIMMEL_REPO anchor's himmel_dir.
-# Usage: bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" --head <40-hex> --verdicts <file> --suites <file> [--ledger-ops <file>] [--defer | --defer-to <TICKET>]. Exit 0 cleared, 2 usage or anchor, 5 dirty, 6 not pushed, 7 head moved, 20 input refused, 21 blockers hold the marker; the chokepoint's own refusal is relayed, and a --defer or --defer-to close exits with review-round.sh defer's own code (4 for an open Critical or Important).
+# Usage: bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" --head <40-hex> --verdicts <file> --suites <file> [--ledger-ops <file>] [--defer | --defer-to <TICKET>]. Exit 0 cleared, 2 usage, anchor or git status unreadable, 5 dirty, 6 not pushed, 7 head moved, 20 input refused, 21 blockers hold the marker; the chokepoint's own refusal is relayed, and a --defer or --defer-to close exits with review-round.sh defer's own code (4 for an open Critical or Important).
 # git-env-ok: trust-path calls inherit the caller's GIT_*; the context helper scrubs it and this script only reads the same repository
 set -uo pipefail
 

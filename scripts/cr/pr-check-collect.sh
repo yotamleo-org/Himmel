@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/cr/pr-check-collect.sh - /pr-check collect half: step 0, panel first pass, impacted suites and thread snapshot as one packet; helpers run only from the HIMMEL_REPO anchor's himmel_dir.
-# Usage: bash "$HIMMEL_REPO/scripts/cr/pr-check-collect.sh" (no arguments). Exit 2 anchor or context missing, 5 dirty, 6 head not pushed, 7 HEAD moved, 10 docs-audit lane; a helper's own refusal (3, 4, 8, ...) is relayed.
+# Usage: bash "$HIMMEL_REPO/scripts/cr/pr-check-collect.sh" (no arguments). Exit 2 anchor or context missing or git status unreadable, 5 dirty, 6 head not pushed, 7 HEAD moved, 10 docs-audit lane; a helper's own refusal (3, 4, 8, ...) is relayed.
 # git-env-ok: trust-path calls inherit the caller's GIT_*; the context helper scrubs it and this script only reads the same repository
 set -uo pipefail
 
