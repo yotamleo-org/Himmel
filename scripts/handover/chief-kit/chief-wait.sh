@@ -358,10 +358,10 @@
 #   WAKE handover-budget [repeat] <line>  with --doc <chief doc>: chief-budget.sh --title
 #                               <the doc's basename> says HANDOVER (400 turns, 120M
 #                               cache-read or 45 % context fill (chief-budget.sh defaults));
-#                               the marker clears on OK
-#                               and, while HANDOVER holds, the wake repeats (marked
-#                               `repeat`) every CHIEF_WAIT_BUDGET_REPEAT_MIN minutes
-#                               (default 30). CHIEF_WAIT_BUDGET replaces the command, tests.
+#                               the marker clears only on an OK whose line carries `fill=` (an OK without it leaves it);
+#                               while HANDOVER holds, the wake repeats (marked `repeat`) every CHIEF_WAIT_BUDGET_REPEAT_MIN
+#                               minutes (default 30). The TICK line's `fill=` is this budget's reading, replacing the
+#                               tick's own or appended to it. CHIEF_WAIT_BUDGET replaces the command, tests.
 #   WAKE status-sweep <line>    with --doc <chief doc>: status-sweep.sh every 15 min
 #                               (WAIT_SWEEP_SEC), bounded at 60 s, woke only when it
 #                               moved a ticket or its failure signature is new.
