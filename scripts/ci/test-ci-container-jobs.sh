@@ -214,8 +214,8 @@ k9_tmp="$(mktemp -d -t ci-digest-agree.XXXXXX)" || exit 1
 cp "$WF_DIR"/*.yml "$k9_tmp"/
 k9_pin="$(grep -lE 'himmel-ci@sha256:[0-9a-f]{64}' "$k9_tmp"/*.yml | head -n 1)"
 sed 's#\(himmel-ci@sha256:\)[0-9a-f]\{64\}#\1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#' "$k9_pin" > "$k9_tmp/zz-other-digest.yml"
-if k9_agree "$k9_tmp"; then bad "K9 a workflow pinning another digest passes"
-else ok "K9 a workflow pinning another digest is caught"; fi
+if [ "$(k9_digests "$k9_tmp" | grep -c .)" -eq 2 ] && ! k9_agree "$k9_tmp"; then ok "K9 a workflow pinning another digest is caught"
+else bad "K9 a workflow pinning another digest is not caught"; fi
 rm -rf "$k9_tmp"
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
