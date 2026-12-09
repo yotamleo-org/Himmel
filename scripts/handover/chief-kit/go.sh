@@ -770,7 +770,11 @@ if [ "$FIX_SET" -eq 0 ]; then
 fi
 
 _go_register_worker() {
-    ${_GD_TIMEOUT:+"$_GD_TIMEOUT" -k 2 15} "$1" register "$2" --role worker --chief "$3" >/dev/null 2>&1 < /dev/null
+    local out rc=0
+    out=$(${_GD_TIMEOUT:+"$_GD_TIMEOUT" -k 2 15} "$1" register "$2" --role worker --chief "$3" 2>&1 < /dev/null) || rc=$?
+    [ "$rc" -ne 0 ] || return 0
+    GD_ERR="$GD_ERR; register exit $rc: $(printf '%s' "${out%%$'\n'*}" | tr '\r\n\t' '   ' | cut -c1-80)"
+    return 1
 }
 
 _go_deliver() {

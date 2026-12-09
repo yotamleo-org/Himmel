@@ -38,11 +38,12 @@ if [ "$1" = register ]; then
 fi
 [ "$1" = send ] || exit 64
 printf 'send %s\n' "$2" >> "$BUSLOG33"
-if [ "${BUS33_MODE:-ok}" = noedge ] && [ ! -e "$BUSLOG33.reg" ]; then
-    echo "bus: no edge to $2; your edges: (none)" >&2; exit 1
-fi
+case "${BUS33_MODE:-ok}" in
+    noedge|noedgefail) [ -e "$BUSLOG33.reg" ] || { echo "bus: no edge to $2; your edges: (none)" >&2; exit 1; } ;;
+esac
 cp "$3" "$BODY33"
 case "${BUS33_MODE:-ok}" in
+    noedgefail) echo "bus: rejected after register" >&2; exit 1 ;;
     ok|noedge) echo "sent #7 to $2" ;;
     fail) printf 'bus: rejected token %s: %s\n' "$BUS33_TOK" "$(tr '\n' ' ' < "$3")" >&2; exit 1 ;;
     straddle) printf '%0145d%s tail\n' 0 "$BUS33_TOK" >&2; exit 1 ;;
@@ -139,6 +140,9 @@ check "GD4f: an inherited worker with no edge is registered under this chief, th
 check "GD4f: send, the launch's register call (--role worker --chief <this chief>), then the send again" "$(tr '\n' '|' < "$BUSLOG33")" "send $STEM33|register register $STEM33 --role worker --chief chief-33|send $STEM33|"
 rm -f "$BUSLOG33.reg"; fx33; BUS33_MODE=noedge BUS33_REG=refuse BUS_NAME33=chief-33 go33 --doc "$C33" --contract yes 42 "$SHA"
 check "GD4g: a refused register keeps the NOT-SENT no edge line and the SENDMESSAGE fallback, exit 0" "$(line33 1 | grep -c 'reason=bus-failed bus send exit 1: bus: no edge to')|$(line33 2 | grep -c '^SENDMESSAGE to=')|$rc33|$(nrec33)" "1|1|0|2"
+check "GD4g: the NOT-SENT line names why the register was refused" "$(line33 1 | grep -c '; register exit 1: bus: name already registered')" "1"
+rm -f "$BUSLOG33.reg"; fx33; BUS33_MODE=noedgefail BUS_NAME33=chief-33 go33 --doc "$C33" --contract yes 42 "$SHA"
+check "GD4i: a send that still fails after a good register: NOT-SENT bus-failed, the SENDMESSAGE fallback, exit 0, one register only" "$(line33 1 | grep -c 'reason=bus-failed bus send exit 1: bus: rejected after register')|$(line33 2 | grep -c '^SENDMESSAGE to=')|$rc33|$(tr '\n' '|' < "$BUSLOG33")" "1|1|0|send $STEM33|register register $STEM33 --role worker --chief chief-33|send $STEM33|"
 rm -f "$BUSLOG33.reg"; fx33; BUS33_MODE=fail BUS33_TOK="$TOK33" BUS_NAME33=chief-33 go33 --doc "$C33" --contract yes 42 "$SHA"
 check "GD4h: a send refused for another reason registers nothing" "$(tr '\n' '|' < "$BUSLOG33")" "send $STEM33|"
 rm -f "$BUSLOG33.reg"
