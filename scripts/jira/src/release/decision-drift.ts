@@ -77,7 +77,7 @@ function rulingOf(key: string, d: OperatorRow, rulings: Map<string, { first: Rul
 
 export function decisionStatus(
   l: Loaded,
-  fixVersionsOf: (key: string) => string[] | undefined,
+  heldOf: (key: string) => string[] | undefined,
   terminalOf: (key: string) => string | null,
 ): StatusRow[] {
   const rulings = firstAndLast(l);
@@ -87,7 +87,7 @@ export function decisionStatus(
     const d = keyNewestDecision(l.operator.verified, key);
     const g = governing(l, key, d, rulings, d);
     if (!('d' in g)) continue;
-    const jira = fixVersionsOf(key);
+    const jira = heldOf(key);
     const op: Op = { kind: g.d.op as Op['kind'], from_v: g.d.from_v ?? null, to_v: g.d.to_v ?? null };
     const { request, last } = requestsOf(l, key, g.d);
     rows.push({
