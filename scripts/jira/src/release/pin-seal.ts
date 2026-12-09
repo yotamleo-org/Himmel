@@ -11,7 +11,6 @@ export const pinnedDirFor = (ctx: Ctx): string => join(decisionsDirFor(ctx.dir),
 
 export const liveOf = (ctx: Ctx, rel: string): string => join(decisionsDirFor(ctx.dir), rel.replace(/^specs\/decisions\//, ''));
 
-/** Writes `<sha256>.txt` at 0444 when absent; an existing archive is never rewritten, only tightened to 0444. */
 export function archivePin(pinnedDir: string, bytes: Buffer): string {
   const path = join(pinnedDir, `${shaOf(bytes)}.txt`);
   if (!existsSync(path)) {
@@ -33,7 +32,6 @@ export function sealPin(ctx: Ctx, livePath: string, expectSha: string): void {
 
 export interface CappedDecisionPin { path: string; sha256: string }
 
-/** The `role: decision` file pins a capped-carry proof holds (the engine writes them beside the words pin). */
 export function cappedDecisionPins(row: Pick<OperatorRow, 'capped_carry'>): CappedDecisionPin[] {
   const pins = (row.capped_carry as { pins?: unknown } | undefined)?.pins;
   if (!Array.isArray(pins)) return [];
@@ -41,7 +39,6 @@ export function cappedDecisionPins(row: Pick<OperatorRow, 'capped_carry'>): Capp
     && typeof (p as { path?: unknown }).path === 'string' && typeof (p as { sha256?: unknown }).sha256 === 'string');
 }
 
-/** Seals every decision file a row about to be appended pins; called only at ledger-append time. */
 export function sealRowPins(ctx: Ctx, row: Pick<OperatorRow, 'decision_file' | 'decision_sha256' | 'capped_carry'>): void {
   if (row.decision_file && row.decision_sha256) sealPin(ctx, liveOf(ctx, row.decision_file), row.decision_sha256);
   for (const p of cappedDecisionPins(row)) sealPin(ctx, p.path, p.sha256);

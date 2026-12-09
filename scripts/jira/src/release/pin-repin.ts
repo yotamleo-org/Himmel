@@ -30,7 +30,6 @@ function jsonlRows(path: string): Array<Record<string, unknown>> {
   return rows;
 }
 
-/** Reads the recorded renumbers (never writes them): renumbered.jsonl and the "(renumbered from N)" lines of rulings-in-force.jsonl. */
 function loadRenumbers(ctx: Ctx): { list: Renumber[]; conflicts: Array<{ from: number; line: string }> } {
   const dir = decisionsDirFor(ctx.dir);
   const names = existsSync(dir) ? readdirSync(dir) : [];
@@ -60,7 +59,6 @@ function loadRenumbers(ctx: Ctx): { list: Renumber[]; conflicts: Array<{ from: n
 const renumbersOf = (list: Renumber[], decision: string | null, files: Array<{ file: string; sha: string }>): Renumber[] =>
   list.filter((r) => String(r.from) === decision && (r.file === undefined || files.some((f) => f.file === r.file || f.sha === r.sha256)));
 
-/** The live path a pinned row is checked against: its own file when present, else the one a recorded renumber moved it to. */
 function resolveLive(ctx: Ctx, list: Renumber[], row: Pick<OperatorRow, 'decision' | 'decision_file' | 'decision_sha256'>): { rel: string; abs: string } | null {
   const own = liveOf(ctx, row.decision_file as string);
   if (existsSync(own)) return { rel: row.decision_file as string, abs: own };
@@ -112,7 +110,6 @@ export function repin(ctx: Ctx, o: { row: string; cls: string; reason: string; p
   });
 }
 
-/** The chief's ack of a `superseding` repin; until it is appended, `pin-check` fails closed on PIN REVIEW. */
 export function repinReview(ctx: Ctx, o: { row: string; note: string }): OperatorRow {
   if (!o.note.trim()) throw new Error('release operator repin-review: --note records what the chief reviewed');
   operatorFence(ctx);
