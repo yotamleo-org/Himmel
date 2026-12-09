@@ -4398,6 +4398,67 @@ test("R5N11676 restore refuses a source edited after a seal made while the scope
   expect(existsSync(s2Scope(t))).toBe(true);
 });
 
+const s2LaterEpochSeals = async (t: Awaited<ReturnType<typeof roundTree>>, beforeFifth = () => {}) => {
+  const quote = "start this ticket over from scratch";
+  decide(t.specs, 906, `${CAP_KEY} operator: ${quote}\n`);
+  expect((await verb(true, "round-reset", CAP_KEY, "--decision", "906", "--quote", quote, "--specs", t.specs)).err).toBe("");
+  for (const n of [1, 2, 3, 4, 5]) {
+    const findings = n === 5 ? MAJOR : [];
+    if (n === 5) beforeFifth();
+    expect((await sealOn(`${t.a}.critic-r${n}-spec.md`, [t.a], verdictFor("SPEC", findings), ...findings)).err).toBe("");
+  }
+};
+
+test.each(["deleted", "replaced by a symlink"])("S12256 restore refuses a source a later seal covered that was %s and keeps the scope", async (damage) => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  await s2LaterEpochSeals(t);
+  if (damage === "deleted") unlinkSync(t.a);
+  else {
+    const target = join(t.r, "elsewhere.md");
+    writeFileSync(target, readFileSync(t.a, "utf8"));
+    unlinkSync(t.a);
+    symlinkSync(target, t.a);
+  }
+  const result = await s2Pack(t, "--restore");
+  expect(result.code).not.toBe(0);
+  expect(result.err).toContain(t.a);
+  expect(result.err).toContain("chief ruling required");
+  expect(existsSync(s2Scope(t))).toBe(true);
+});
+
+test("S12256 restore refuses a source that matches an older seal made while the scope was live but not the newest", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const older = readFileSync(t.a, "utf8");
+  await s2LaterEpochSeals(t, () => s2Append(t.a, 1));
+  writeFileSync(t.a, older);
+  const result = await s2Pack(t, "--restore");
+  expect(result.code).not.toBe(0);
+  expect(result.err).toContain(t.a);
+  expect(result.err).toContain("chief ruling required");
+  expect(readFileSync(t.a, "utf8")).toBe(older);
+  expect(existsSync(s2Scope(t))).toBe(true);
+});
+
+test("S12256 rows that share the opening timestamp are still ordered by ledger position", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const opened = ledgerRows(t.specs, CAP_KEY).length;
+  const scope = JSON.parse(readFileSync(s2Scope(t), "utf8"));
+  s2Append(t.a, 3);
+  await s2LaterEpochSeals(t);
+  const ledger = join(roundsDir(t.specs), `${CAP_KEY}.jsonl`);
+  const rows = readFileSync(ledger, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const openTs = rows[opened - 1].ts;
+  writeFileSync(ledger, rows.map((r, i) => JSON.stringify(i < opened ? r : { ...r, ts: openTs })).join("\n") + "\n");
+  const sealed = readFileSync(t.a, "utf8");
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(readFileSync(t.a, "utf8")).toBe(sealed);
+  expect(existsSync(s2Scope(t))).toBe(false);
+  expect(scope.opened_seq).toBe(opened);
+});
+
 test("J6665 a hand-edited scope record naming a path outside the two folders is refused", async () => {
   const t = await roundTree(MAJOR, []);
   expect((await s2Pack(t, "--writer")).err).toBe("");
@@ -4434,9 +4495,11 @@ test("R4N11676 holds the ticket's ledger lock while building the pack", async ()
   const t = await roundTree(MAJOR, []);
   expect((await s2Pack(t, "--writer")).err).toBe("");
   const lock = Bun.which("flock")!;
-  const pack = await s2DiffShim(t, `'${lock}' -n -E 42 '${join(roundsDir(t.specs), `${CAP_KEY}.jsonl.lock`)}' true; [ "$?" -eq 42 ] || exit 3`);
+  const ran = join(t.r, "diff-shim-ran");
+  const pack = await s2DiffShim(t, `touch '${ran}'; '${lock}' -n -E 42 '${join(roundsDir(t.specs), `${CAP_KEY}.jsonl.lock`)}' true; [ "$?" -eq 42 ] || exit 3`);
   expect(pack.err).toBe("");
   expect(pack.code).toBe(0);
+  expect(existsSync(ran)).toBe(true);
 });
 
 test("J11676 reprints a pack after the other critic writes its allowed return", async () => {

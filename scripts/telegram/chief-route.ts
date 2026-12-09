@@ -2151,7 +2151,7 @@ async function sealedBlock(b: { id: string; severity: string; verdict_path: stri
 
 const CLOSURE_LINE_BUDGET = 40;
 type ClosureHashes = Record<string, string>;
-type ClosureScope = { key: string; round: number; epoch?: number; opened_ts?: number; editable: string[]; verdicts: string[]; preimage: ClosureHashes; counted: ClosureHashes | null };
+type ClosureScope = { key: string; round: number; epoch?: number; opened_seq?: number; opened_ts?: number; editable: string[]; verdicts: string[]; preimage: ClosureHashes; counted: ClosureHashes | null };
 const closureSourceDirs = (specs: string) => [join(specs, "designs"), join(specs, "plans")];
 const closureScopePath = (specs: string, key: string) => join(ledgerDirOf(specs), key, "closure-scope.json");
 const closureSnapshot = (specs: string, key: string, sum: string) => join(ledgerDirOf(specs), key, sum);
@@ -2197,6 +2197,7 @@ async function readClosureScope(specs: string, key: string): Promise<ClosureScop
     Object.entries(value).every(([p, sum]) => ownPath(p) && typeof sum === "string" && /^[a-f0-9]{64}$/.test(sum));
   if (scope?.key !== key || !Number.isSafeInteger(scope.round) || scope.round <= CRITIC_ROUND_CAP ||
       (scope.epoch !== undefined && (!Number.isSafeInteger(scope.epoch) || scope.epoch < 0)) ||
+      (scope.opened_seq !== undefined && (!Number.isSafeInteger(scope.opened_seq) || scope.opened_seq < 0)) ||
       (scope.opened_ts !== undefined && (!Number.isFinite(scope.opened_ts) || scope.opened_ts < 0)) ||
       !paths(scope.editable) || !paths(scope.verdicts) || !hashes(scope.preimage) || (scope.counted !== null && !hashes(scope.counted))) {
     throw new Error(`closure-pack: invalid scope record ${path}`);
@@ -2289,7 +2290,7 @@ async function closureWriter(specs: string, key: string, kind: Kind): Promise<st
     if (sha256(await readFile(closureSnapshot(specs, key, sum))) !== sum) throw new Error(`snapshot ${sum} was edited`);
     preimage[path] = sum;
   }
-  const scope: ClosureScope = { key, round, epoch: epochNow(rows), opened_ts: latestRoundTs(rows), editable, verdicts, preimage, counted: null };
+  const scope: ClosureScope = { key, round, epoch: epochNow(rows), opened_seq: rows.length, editable, verdicts, preimage, counted: null };
   await atomicWrite(closureScopePath(specs, key), `${JSON.stringify(scope)}\n`);
   return block;
 }
@@ -2357,19 +2358,26 @@ async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): P
     if (rounds.some(r => returnMatches(rows, r, read.bytes.toString("utf8")) && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
   }
   const epoch = scope.epoch ?? 0;
-  const opened = scope.opened_ts;
-  const later = rounds.filter(r => opened !== undefined ? Number(r.ts) > opened
-    : (Number(r.epoch) || 0) > epoch || ((Number(r.epoch) || 0) === epoch && Number(r.round) > scope.round));
+  const isLater = (r: LedgerRow, at: number) => scope.opened_seq !== undefined ? at >= scope.opened_seq
+    : scope.opened_ts !== undefined ? Number(r.ts) > scope.opened_ts
+    : (Number(r.epoch) || 0) > epoch || ((Number(r.epoch) || 0) === epoch && Number(r.round) > scope.round);
+  const later = rows.filter((r, at) => r.row === "round" && isLater(r, at));
+  const newest = new Map<string, string>();
+  for (const s of later.flatMap(r => roundBefore(rows, r.critic, Number(r.round) + 1, Number(r.epoch) || 0).sealed)) newest.set(s.read_path, s.read_sha);
   const stale = new Set<string>();
-  for (const s of later.flatMap(r => roundBefore(rows, r.critic, Number(r.round) + 1, Number(r.epoch) || 0).sealed)) {
-    if (kept.has(s.read_path) || !files.includes(s.read_path) || !(await lstat(s.read_path)).isFile()) continue;
-    const read = pinnedRead(s.read_path);
-    if (!("bytes" in read) || sha256(read.bytes) !== s.read_sha) { stale.add(s.read_path); continue; }
-    kept.add(s.read_path);
-    if (s.read_path.endsWith(".md") && scope.editable.includes(s.read_path)) kept.add(s.read_path.replace(/\.md$/, ".html"));
+  for (const [path, sum] of newest) {
+    if (kept.has(path)) continue;
+    const info = await lstat(path).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === "ENOENT") return null;
+      throw e;
+    });
+    const read = info?.isFile() ? pinnedRead(path) : null;
+    if (!read || !("bytes" in read) || sha256(read.bytes) !== sum) { stale.add(path); continue; }
+    kept.add(path);
+    if (path.endsWith(".md") && scope.editable.includes(path)) kept.add(path.replace(/\.md$/, ".html"));
   }
   for (const path of stale) {
-    if (!kept.has(path)) throw new Error(`closure-pack: ${path} changed after a seal made while the scope was live and has no later snapshot to restore; chief ruling required`);
+    if (!kept.has(path)) throw new Error(`closure-pack: ${path} is missing, is not a regular file, or changed after the newest seal made while the scope was live, and has no later snapshot to restore; chief ruling required`);
   }
   for (const row of rounds) {
     const path = String(row.verdict_path);
