@@ -446,6 +446,44 @@ brun 10 0 "$tmp/no-such-bus-root"
 c="$(ncalls)"
 [ "$RUN_RC" -eq 0 ] && [ "$c" -eq 10 ] && pass "an unreadable bus root calls node every poll (got $c of 10)" || fail "unreadable stamp: node calls $c of 10, rc=$RUN_RC"
 
+echo "== a capped waker reads the bus tip only when the bus files changed =="
+cat > "$tmp/bus-tip" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+  unread) echo 1 ;;
+  tip) printf 'x\n' >> "$TIPC"; cat "$TIPV" ;;
+esac
+EOF
+chmod +x "$tmp/bus-tip"
+export TIPC="$tmp/tipc" TIPV="$tmp/tipv"
+tips() { wc -l < "$TIPC" | tr -d ' '; }
+grun() {
+  rm -rf "$BUS_WAKER_STATE_DIR"; : > "$QLOG"; : > "$TIPC"; rm -f "$QLOG.pid" "$QLOG.screen"
+  BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus-tip" BUS_WAKER_BUS_ROOT="$3" \
+    bash "$WAKER" --name legX --service org.kde.konsole-1 --session /Sessions/3 \
+    --poll 0.05 --grace 0 --rewake 0 --max-wakes 1 --max-polls "$1" >/dev/null 2>&1 &
+  GPID=$!
+  [ "${2:-}" = bg ] || { wait "$GPID"; RUN_RC=$?; }
+}
+: > "$BROOT/log/legX.jsonl"; : > "$BROOT/cur/legX"
+printf '5\n' > "$TIPV"
+grun 20 fg "$BROOT"
+t="$(tips)"
+[ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 1 ] && [ "$t" -eq 2 ] && pass "capped, bus files unchanged for 19 polls: the tip is read twice (before the cap wake, once on the first capped poll)" || fail "unchanged stamp: rc=$RUN_RC wakes $(sends), tip calls $t, wanted 1 wake and 2 calls"
+
+printf '5\n' > "$TIPV"
+grun 80 bg "$BROOT"
+sleep 1.5
+printf '6\n' > "$TIPV"; printf '{"n":6}\n' >> "$BROOT/log/legX.jsonl"
+wait "$GPID"
+t="$(tips)"
+[ "$(sends)" -eq 2 ] && [ "$t" -eq 5 ] && pass "capped, then a bus append: the moved stamp reads the tip, the new set wakes once and caps again, 5 tip calls in all" || fail "moved stamp: wakes $(sends), tip calls $t, wanted 2 wakes and 5 calls"
+
+printf '5\n' > "$TIPV"
+grun 12 fg "$tmp/no-such-bus-root"
+t="$(tips)"
+[ "$RUN_RC" -eq 0 ] && [ "$t" -eq 12 ] && pass "capped with an unreadable stamp (no bus root): the tip is read on every poll (got $t of 12)" || fail "unreadable stamp: rc=$RUN_RC tip calls $t, wanted 12"
+
 echo "== idle pass starts two programs =="
 CNT="$tmp/cnt"
 mkdir -p "$CNT/only" "$CNT/proc/4242" "$CNT/broot/log" "$CNT/broot/cur"
