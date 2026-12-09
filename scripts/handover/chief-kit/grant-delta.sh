@@ -4,8 +4,6 @@
 # Usage: grant-delta.sh <pr> <from-head> <to-head> --reason <text> [--repo <owner/repo>]
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
-case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
-. "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
 
 usage() {
     echo "usage: grant-delta.sh <pr> <from-head> <to-head> --reason <text> [--repo <owner/repo>]" >&2
