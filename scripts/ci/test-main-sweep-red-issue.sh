@@ -594,6 +594,14 @@ if command -v jq >/dev/null 2>&1; then
   sweep
   has "gh issue create" "$log" "a newer green pull_request run does not supersede a red sweep"
 
+  newcase stale-red-only-older-green
+  printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
+  printf '%s\n' '{"workflow_runs":[{"id":800,"event":"schedule"},{"id":700,"event":"workflow_dispatch"}]}' > "$STUB/newer-runs.json"
+  printf 'success%slint\n' "$tab" > "$STUB/jobs-800.tsv"
+  printf 'success%slint\n' "$tab" > "$STUB/jobs-700.tsv"
+  sweep
+  has "gh issue create" "$log" "an older green sweep never supersedes a newer red run"
+
   newcase stale-red-lookup-fails
   printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
   printf '%s\n' "$NEWER" > "$STUB/newer-runs.json"
