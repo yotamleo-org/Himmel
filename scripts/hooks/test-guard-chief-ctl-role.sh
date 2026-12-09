@@ -696,6 +696,20 @@ run "N1 the chief in its own repo" allow "$C" "chief-ctl ship x"
 RUN_CWD=""
 write_registry
 
+echo "TEST 12438 round 3: a registered chief's chief.sh new is judged on --project too, and a relative PATH entry leaves a bare name unresolved"
+jq -n '{v:1,chiefs:{
+    "chief-t":{nwo:"acme/widget",mode:"t3",state:"active",epoch:1,threadId:"thread-chief"},
+    "chief-w":{nwo:"zz/zz",mode:"t3",state:"active",epoch:1,threadId:"thread-worker"}}}' > "$CP/chief-target.json"
+RUN_CWD="$WIDGET/nested"
+run "R3 registered chief, chief.sh new --project another repo" deny "$W" "bash $WIDGET/nested/$NEW new --project $WIDGET"
+run "R3 control: registered chief, chief.sh new --project its own repo" allow "$W" "bash $WIDGET/nested/$NEW new --project $WIDGET/nested"
+RUN_CWD="$WIDGET"
+write_registry
+run "R3 relative PATH entry, bare chief-ctl" deny "$C" "chief-ctl ship x" PATH="rel-bin:$WIDGET/stubbin:$PATH"
+run "R3 empty PATH entry, bare chief-ctl" deny "$C" "chief-ctl ship x" PATH=":$WIDGET/stubbin:$PATH"
+run "R3 control: absolute PATH only, bare chief-ctl" allow "$C" "chief-ctl ship x"
+RUN_CWD=""
+
 echo
 echo "test summary: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
