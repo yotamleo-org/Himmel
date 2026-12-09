@@ -1,20 +1,7 @@
 #!/usr/bin/env bash
 # release-judge-reconcile.sh [--launches <launches.jsonl>] [--launch-logs <dir>] [--projects <dir>]
-#                            [--since <UTC ISO>] [--until <UTC ISO>] [--tolerance <pct>]
-#
-# Read-only. Matches each headless release-judge transcript to its launch row and prints
-# the counts and the class totals, so the cost page's release spend can be trusted or the gap named.
-#   transcripts: <projects>/*rm-run-judge*/<session id>.jsonl (the empty temp cwd every release judge run
-#                uses); a transcript's cost is its last cost-state totalCostUSD.
-#   launch rows: kind=judge rows of launches.jsonl; a row's cost is sub_cost_usd, else cost_usd.
-# A row matches a transcript by its session_id; a row without one (the API launcher's sub-fallback row) matches
-# the unused transcript with the same cost (to 1e-6) whose run ended within [-120s, +5s] of the row's ts.
-# A zero-cost row (a refused API-route attempt) matches a zero-cost transcript the same way; a zero-cost
-# transcript left over spent nothing, so it is counted apart and is never "unmatched".
-# A transcript that cannot be read is skipped with a WARN and counted: the report then says INCOMPLETE instead
-# of a tolerance verdict, and the exit is 1. Exit 2 = bad argument or unreadable launches file.
-# --since/--until bound both sides by the row ts and the transcript's last record. --tolerance <pct> adds
-# a verdict line on |ledger - transcripts| / transcripts. Defaults: the real paths of this station.
+#   [--since <UTC ISO>] [--until <UTC ISO>] [--tolerance <pct>]
+# Read-only. Matches each headless release-judge transcript to its launch row (by session_id; a row with no session id by cost and run end) and prints the counts and class totals. An unreadable transcript is skipped with a WARN and the report says INCOMPLETE (exit 1) instead of a tolerance verdict; exit 2 = bad argument or unreadable launches file; --since/--until bound both sides; --tolerance <pct> adds a verdict on |ledger - transcripts| / transcripts.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 # shellcheck source=../lib/prim.sh

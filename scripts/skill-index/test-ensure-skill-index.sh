@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# scripts/skill-index/test-ensure-skill-index.sh
-# ensure-skill-index.sh registers the 'skills' collection when absent, refreshes
-# it when present, and skips cleanly with no qmd or an empty source.
-# Stub qmd on PATH (BUN_INSTALL pointed at nothing), as test-skill-find.sh does.
+# scripts/skill-index/test-ensure-skill-index.sh — ensure-skill-index.sh registers the 'skills' collection when absent,
+# refreshes it when present, skips cleanly with no qmd or an empty source. Stub qmd on PATH.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

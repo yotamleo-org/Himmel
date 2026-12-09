@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 # test-qmd-auth-headers.sh - the qmd HTTP daemon requires a bearer
 # token; the himmel client side reads it from a 0600 file.
-#
-# Covers: (a) qmd-auth-headers.sh prints the Authorization header from a 0600
-# token file; (b) a group/world-readable file is NOT trusted (no token, no
-# leak); (c) no token file -> {} (first start, before the daemon creates it);
-# (d) ensure-qmd-daemon.sh's probe sends the token (via curl config on stdin,
-# never argv) and still short-circuits on a qmd-shaped reply; (e) .mcp.json
-# wires the helper as headersHelper and carries no secret.
-# Hermetic: HOME and the token path point into a temp dir; curl is a mock.
 set -u
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"

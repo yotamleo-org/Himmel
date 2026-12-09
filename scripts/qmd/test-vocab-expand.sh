@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# test-vocab-expand.sh -- a retrieval question asked in one fleet vocabulary also asks it in the
-# other. Docs use both console and chief, leg and worker, so "how does a worker report a blocker to
-# the chief" missed every doc written as "leg" and "console". vocab-expand.py turns the question into
-# a qmd query document with one lex: line per registry swap; a question naming no registry word, or
-# one that already is a document, passes through unchanged. Reads the real registry; no qmd needed.
-#
+# test-vocab-expand.sh -- a retrieval question in one fleet vocabulary also asks the other (console/chief, leg/worker):
+# vocab-expand.py adds one lex: line per registry swap; a question with no registry word, or already a document, passes through. No qmd needed.
 # Platform guard: python3 and bash 3.2-safe.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

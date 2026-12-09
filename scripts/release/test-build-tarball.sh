@@ -2,14 +2,6 @@
 # test-build-tarball.sh -- Hermetic (no network, no VM):
 # drives scripts/release/build-tarball.sh against a throwaway git fixture and
 # asserts .github/workflows/release.yml would publish BOTH assets.
-#
-# Every behavioural assertion has a control that VARIES THE CAUSE:
-#   - the checksum path is fed a matching pair (must pass) AND a tampered
-#     tarball / a wrong hash (must fail) -- a matching pair alone proves nothing;
-#   - "the tarball is build-complete" is checked against a --no-build tarball of
-#     the same tree, which must NOT be;
-#   - "the workflow uploads both assets" is checked against a mutated copy of
-#     the workflow that drops the .sha256 upload, which must be rejected.
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom (pass/fail echo, always rc 0)
 set -uo pipefail
 

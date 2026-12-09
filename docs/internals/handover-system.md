@@ -8,10 +8,10 @@
 > registered repos, paths, and routing — inspect/change via the
 > `/handover repos|register|init` slash commands, not by editing docs.
 
-**Since 2026-05-25:** all personal handover state has been
-centralized in your handover state repo (configured via `/handover-setup`
-/ `$HANDOVER_DIR`). himmel `handovers/<USER_SLUG>/` is
-empty except for a README pointer. Three resolution layers — the v2
+Personal handover state lives in your handover state repo when `$HANDOVER_DIR`
+is set (configured via `/handover-setup`); otherwise it sits inline under
+`<repo>/handovers/`. himmel tracks none of it. Three
+resolution layers — the v2
 handover skill's multi-repo registry (preferred for skills), the
 single-root resolver (still wired for scripts), and a
 recommended `HANDOVER_DIR` bridge for non-skill consumers.
@@ -126,8 +126,7 @@ skips the PR layer entirely (no-op exit 0).
 `gh pr merge <N> --squash --delete-branch`. It retries with `--admin` only
 when the plain merge fails for a non-cosmetic reason and `GH_ADMIN_MERGE_OK=1`
 is set; otherwise it exits 4. Squash is the
-only allowed mode — repo settings forbid merge-commits (operator
-confirmed 2026-05-25). The script suppresses the cosmetic
+only allowed mode — repo settings forbid merge-commits. The script suppresses the cosmetic
 `failed to run git: fatal: 'main' is already used by worktree` error
 when the local branch-delete trips on a held worktree (remote PR is
 merged either way).
@@ -284,10 +283,9 @@ flagged recovery; valid → deterministic).
 
 ## Operator-gated wrap + resume briefs
 
-On 2026-09-01 a worker sat idle for ~1.5h waiting on an operator settings edit,
-holding its queue lock and burning its prompt cache, until the chief woke
-it (a cold re-prime) just to produce a state summary the chief could have
-written from git. The `## Operator-Gated Wrap` clause now carried verbatim in
+A worker that idle-waits on an operator action holds its queue lock and burns
+its prompt cache, and the chief must wake it (a cold re-prime) just to produce a
+state summary the chief could have written from git. The `## Operator-Gated Wrap` clause carried verbatim in
 every `*-next-session.md` template (`marketplace/plugins/handover/templates/`,
 asserted byte-identical by `scripts/handover/test-template-operator-gated-clause.sh`)
 tells a worker to wrap at once when its only remaining dependency is an operator
@@ -344,22 +342,6 @@ unprobeable inside the ceiling), and it is never reaped. A pid recycled to an un
 toward never reaping. A dead seat is reported within one interval, plus the grace if it died
 within the grace of its last `meta.json` write. Test:
 `bash scripts/handover/test-reconcile-cadence.sh`.
-
-## Migration timeline + open work
-
-- **Initial migration** (done) — cross-project subset
-  (luna/, manual_notes.md, random_dreams.md) from himmel/handovers/
-  → <state-repo>/handovers/.
-- **Full centralization** (in progress). 234 files
-  migrated from himmel/handovers/<USER_SLUG>/* → <state-repo>/handovers/<USER_SLUG>/
-  (PR #138). himmel side reduced to a stub README. **Remaining:**
-  registry.json + SKILL.md updates to make <state-repo> the resolved
-  default for personal-state ops.
-- **Bucket layout** (done 2026-05-25) — split flat
-  `<state-repo>/handovers/<USER_SLUG>/` layout into `cross/himmel/luna/luna_brain/`
-  subfolders. 17 standalones + 15 epics routed by ticket prefix.
-  `<state-repo>/README.md` + SKILL.md resolver updated; bucket layer is
-  opt-in (activated by presence of any bucket dir under `<state-root>`).
 
 ## User-slug resolution
 
