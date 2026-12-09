@@ -210,7 +210,7 @@ k9_digests() { grep -hoE 'ghcr\.io/yotamleo-org/himmel-ci@sha256:[0-9a-f]{64}' "
 k9_agree() { [ "$(k9_digests "$1" | grep -c .)" -eq 1 ]; }
 if k9_agree "$WF_DIR"; then ok "K9 every workflow pins the same himmel-ci digest"
 else bad "K9 workflows pin different himmel-ci digests: $(k9_digests "$WF_DIR" | tr '\n' ' ')"; fi
-k9_tmp="$(mktemp -d "${TMPDIR:-/tmp}/k9.XXXXXX")" || exit 1
+k9_tmp="$(mktemp -d -t ci-digest-agree.XXXXXX)" || exit 1
 cp "$WF_DIR"/*.yml "$k9_tmp"/
 k9_pin="$(grep -lE 'himmel-ci@sha256:[0-9a-f]{64}' "$k9_tmp"/*.yml | head -n 1)"
 sed 's#\(himmel-ci@sha256:\)[0-9a-f]\{64\}#\1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#' "$k9_pin" > "$k9_tmp/zz-other-digest.yml"
