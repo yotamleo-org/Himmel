@@ -581,7 +581,8 @@ check_t3_maintainer_send() {
         [ "$s_wt" = "$ask_wt" ] && [ "$s_branch" = "$ask_branch" ] || { REASON="the thread moved since the ask"; return 1; }
     else
         t3m_lib ftitle t3m_thread_field "$thread" '$.title' || GRP_OUT='?'
-        s_title=$(printf '%s' "$GRP_OUT" | LC_ALL=C tr -d '\000-\037' | cut -c1-60)
+        s_title=$(printf '%s' "$GRP_OUT" | LC_ALL=C tr -d '\000-\037')
+        [ "${#s_title}" -le 120 ] || { REASON="thread title is over 120 characters"; return 1; }
     fi
     t3_probe check7 || return 1
     return 0
