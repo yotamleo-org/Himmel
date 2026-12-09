@@ -31,11 +31,22 @@ work for Bitbucket (scoped tokens are per app).
 `auth status`, `user`, `repo view`, `repo get`, `pr create`, `pr edit`,
 `pr merge`, `pr list`, `pr get`, `pr statuses`, `pr comments`, `pr reply`,
 `pr resolve`, `issue create`, `issue get`. Run any verb with `--help` for its
-options and the endpoint it calls. Verbs print JSON on stdout, except
+options; every verb except these two also names the endpoint it calls:
+
+- `repo view` is `GET /2.0/repositories/{ws}/{repo}` and prints `workspace`,
+  `repo_slug`, `full_name` and `default_branch`.
+- `repo get` is the same GET plus the raw `README.md` of the default branch
+  (`.../src/<default branch>/README.md`; a missing README is `null`, with a
+  warning on stderr). It prints `name`, `description`, `language`,
+  `default_branch`, `url`, `updated_on`, `is_private` and `readme`.
+
+Verbs print JSON on stdout, except
 `auth status` (one line, exit 0 = authenticated) and `user --slug` (the bare
 slug). `pr comments` and `pr statuses` print `{ threads | statuses, truncated, pages }`:
 `truncated` is true when the page cap stopped the listing, so the result may be
-incomplete. Exit codes beyond 0 and 1: `pr merge` exits 2 on a 400 conflict, and
+incomplete. `pr comments` lists only top-level, non-deleted inline comments
+(no replies, no general comments). `pr merge` makes a merge commit unless you
+pass `--squash`. Exit codes beyond 0 and 1: `pr merge` exits 2 on a 400 conflict, and
 `issue create` and `issue get` exit 3 on a 404 (tracker disabled, or issue gone).
 
 Workspace/repo are derived from the `origin` remote (override with
