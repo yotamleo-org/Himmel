@@ -192,7 +192,15 @@ assert_rc "G4 store inside another repo refuses" 2 "$rc"
 ok "G4 the outer repo got no commit" test -z "$(git -C "$SB/outer" log --format=%s 2>/dev/null)"
 MEM="$SB/mem"
 
-gitfresh; : > "$MEM/.git/info/exclude"; w a.md alpha-dirty
+gitfresh; printf '*.md\n' > "$MEM/.gitignore"; w ign.md ignored-body
+snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G6 take --pre-pass, topic files ignored by git" 0 "$?"
+ok "G6 an ignored topic file is in the commit" test "$(git -C "$MEM" show HEAD:ign.md)" = ignored-body
+
+gitfresh; mkdir -p "$SNAPS/A"; : > "$SNAPS/A/x"; n0="$(git -C "$MEM" rev-list --count HEAD)"; w a.md alpha-dirty
+snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G7 non-empty snapshot dir refuses" 2 "$?"
+ok "G7 no commit was made" test "$(git -C "$MEM" rev-list --count HEAD)" = "$n0"
+
+gitfresh; : >"$MEM/.git/info/exclude"; w a.md alpha-dirty
 snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G5 take --pre-pass, capture log not ignored" 0 "$?"
 ok "G5 the capture log still stays out of the commit" test -z "$(git -C "$MEM" ls-tree --name-only HEAD .capture-log.jsonl)"
 ok "G5 the dirty file is in the commit" test "$(git -C "$MEM" show HEAD:a.md)" = alpha-dirty

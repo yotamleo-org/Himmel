@@ -81,21 +81,21 @@ take)
         esac
     done
     [ -n "$dir" ] || usage
+    if [ -e "$dir" ]; then
+        [ -d "$dir" ] || die "not a directory: $dir"
+        [ -z "$(find "$dir" -mindepth 1 -maxdepth 1 | head -1)" ] || die "snapshot dir is not empty: $dir"
+    fi
     if [ -n "$key" ]; then
         top="$(git -C "$MEMDIR" rev-parse --show-toplevel 2>/dev/null)" || top=""
         [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$(cd "$MEMDIR" && pwd -P)" ] \
             || die "--pre-pass needs the memory store to be its own git repository: $MEMDIR"
-        git -C "$MEMDIR" add -A -- . || die "cannot stage the store"
+        git -C "$MEMDIR" add -A -f -- . || die "cannot stage the store"
         git -C "$MEMDIR" reset -q -- .capture-log.jsonl || die "cannot stage the store"
         ident=""
         [ -n "$(git -C "$MEMDIR" config user.email)" ] || ident="-c user.name=himmel-memory -c user.email=memory@himmel.invalid"
         # shellcheck disable=SC2086  # $ident is two fixed -c options, split on purpose
         git -C "$MEMDIR" -c commit.gpgsign=false $ident commit -q --allow-empty --no-verify -m "pre-pass $key" || die "cannot commit the store"
         printf 'pre-pass: %s\n' "$(git -C "$MEMDIR" rev-parse HEAD)"
-    fi
-    if [ -e "$dir" ]; then
-        [ -d "$dir" ] || die "not a directory: $dir"
-        [ -z "$(find "$dir" -mindepth 1 -maxdepth 1 | head -1)" ] || die "snapshot dir is not empty: $dir"
     fi
     mkdir -p "$dir" || die "cannot create $dir"
     : > "$dir/$MANIFEST" || die "cannot write $dir/$MANIFEST"

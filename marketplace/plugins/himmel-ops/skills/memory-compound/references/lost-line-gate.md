@@ -49,7 +49,7 @@ git -C <memdir> reset -q -- .capture-log.jsonl
 ```
 
 ```bash
-git -C <memdir> commit -m "memory-compound <key>"
+git -C <memdir> commit --allow-empty -m "memory-compound <key>"
 ```
 
 The reset keeps the capture log, which the hook appends to concurrently, out of
