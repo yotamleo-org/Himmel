@@ -2393,6 +2393,15 @@ fl_relative_paths() {
         sub(/^\.\//,"",s); print s}'
 }
 
+fl_log_clean() {
+    local r=0
+    awk '/^\[LIVE-STATE\] / && !/^\[LIVE-STATE\] WARN / {f=1; next}
+         /^[ \t]*FAIL:[ \t]*0[ \t\r]*$/ {next}
+         /^[ \t]*(not ok|FAIL|\[FAIL\])/ {f=1}
+         END{exit !f}' "$1" || r=$?
+    [ "$r" -eq 1 ]
+}
+
 fl_phase_rows() {
     local p="$1" ledger="$2" s line rc state detail secs log hash safe
     case "$p" in "$fl_run_dir/P1"|"$fl_run_dir/P2"|"$fl_run_dir/P3") ;; *) return 2 ;; esac
@@ -2422,8 +2431,8 @@ fl_phase_rows() {
             fi
         fi
         safe=$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g')
-        if [ "$state" = fail ] && [ "$rc" = 124 ] && [ -f "$p/fail-logs/$safe.log" ] && grep -Fxq "$s" "$p/capkills" &&
-           ! awk '/^[ \t]*(not ok|FAIL|\[FAIL\])/ && !/^[ \t]*FAIL:[ \t]*0[ \t\r]*$/ {f=1} END{exit !f}' "$p/fail-logs/$safe.log"; then
+        if [ "${p##*/}" = P1 ] && [ "$state" = fail ] && [ "$rc" = 124 ] && [ -f "$p/fail-logs/$safe.log" ] && grep -Fxq "$s" "$p/capkills" &&
+           fl_log_clean "$p/fail-logs/$safe.log" && { [ ! -e "$p/fail-logs/$safe.first.log" ] || fl_log_clean "$p/fail-logs/$safe.first.log"; }; then
             state=timeout detail=cap-kill
         fi
         case "$state" in
@@ -2470,7 +2479,7 @@ fl_run_phase() {
     [ ! -L "$fl_dir" ] && [ ! -L "$fl_run_root" ] && [ ! -L "$fl_run_dir" ] && [ ! -L "$p" ] && [ -f "$p/list" ] && [ -r "$p/list" ] && [ ! -L "$p/list" ] || return 2
     [ ! -L "$work" ] && [ -f "$list" ] && [ -r "$list" ] && [ ! -L "$list" ] && cmp -s "$list" "$p/list" || return 2
     local artifact
-    for artifact in header rows caps flakes missing unreached; do
+    for artifact in header rows caps capkills flakes missing unreached; do
         [ ! -e "$p/$artifact" ] && [ ! -L "$p/$artifact" ] || return 2
     done
     [ ! -L "$p/fail-logs" ] && [ -d "$p/fail-logs" ] && [ ! -L "$p/manifest" ] && [ ! -L "$p/canary.status" ] && [ ! -L "$p/canary.log" ] || return 2

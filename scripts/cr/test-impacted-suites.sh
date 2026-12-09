@@ -2311,6 +2311,8 @@ while IFS= read -r s; do
         compare-brackets:P1:test-fl-a.sh|compare-brackets:P2:test-fl-a.sh|compare-brackets:P3:test-fl-a.sh|compare-duration:P1:test-fl-a.sh|compare-duration:P2:test-fl-a.sh|compare-duration:P3:test-fl-a.sh|missing-log:P1:test-fl-a.sh|missing-log:P2:test-fl-a.sh|missing-log:P3:test-fl-a.sh) fate='ran 1' ;;
         missing-base:P1:test-fl-a.sh|missing-base:P2:test-fl-a.sh) fate='ran 1' ;;
         capkill:*:test-fl-a.sh|capkill-assert:P1:test-fl-a.sh|capkill-assert:P2:test-fl-a.sh) fate='ran 124' ;;
+        capkill-nomark:P[12]:test-fl-a.sh|capkill-similar:P[12]:test-fl-a.sh|capkill-first:P[12]:test-fl-a.sh|capkill-live:P[12]:test-fl-a.sh|capkill-p2:P2:test-fl-a.sh) fate='ran 124' ;;
+        capkill-p2:P1:test-fl-a.sh) fate='ran 1' ;;
         flake:P1:test-fl-a.sh)
             printf '{"suite":"%s"}\n' "$s" > "$FAIL_LOG_DIR/flake-ledger.jsonl"
             printf '[FLAKE] %s (first run rc=1, passed on retry, 1s)\n' "$s" ;;
@@ -2347,10 +2349,15 @@ while IFS= read -r s; do
     fi
     if [ "$fate" = 'ran 124' ]; then
         rc=1
-        printf '[CAP EXCEEDED] %s (ran 4s, cap 2s) — killed by the runner'"'"'s watchdog at the cap, no exit status observed\n' "$s"
+        capped_name="$s"
+        [ "$scenario" != capkill-similar ] || capped_name="${s%a.sh}aa.sh"
+        [ "$scenario" = capkill-nomark ] || printf '[CAP EXCEEDED] %s (ran 4s, cap 2s) — killed by the runner'"'"'s watchdog at the cap, no exit status observed\n' "$capped_name"
         message='ok 1 still running'
         [ "$scenario" != capkill-assert ] || message='FAIL expected 3 got 4'
-        printf '%s\n' "$message" > "$FAIL_LOG_DIR/$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g').log"
+        [ "$scenario" != capkill-live ] || message=$(printf 'ok 1 still running\n[LIVE-STATE] sentinel changed')
+        safe_name=$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g')
+        printf '%s\n' "$message" > "$FAIL_LOG_DIR/$safe_name.log"
+        [ "$scenario" != capkill-first ] || printf 'not ok 1 - real assertion\n' > "$FAIL_LOG_DIR/$safe_name.first.log"
     fi
     printf '%s %s\n' "$fate" "$s" >> "$SUITE_MANIFEST"
     printf '%s %s\n' "$phase" "$s" >> "$FL_FIXTURE_RUNS.suites"
@@ -2438,6 +2445,11 @@ flr_case cap; flr_run; flr_row a 'timeout[[:space:]]+cap-alert' 'FL3d double cap
 flr_case cap-log; flr_run; flr_row a 'timeout[[:space:]]+cap-alert' 'FL3e cap alert line without file'
 flr_case capkill; flr_run; flr_row a 'timeout[[:space:]]+cap-kill' 'FLK1 a runner cap kill with no failing assertion is a timeout'
 flr_case capkill-assert; flr_run; flr_row a 'fail[[:space:]]+base-pass' 'FLK2 a cap kill that already printed a failing assertion stays a fail, base-checked'
+flr_case capkill-nomark; flr_run; flr_row a 'fail[[:space:]]+base-pass' 'FLK3 control: rc 124 with no [CAP EXCEEDED] line stays a fail'
+flr_case capkill-similar; flr_run; flr_row a 'fail[[:space:]]+base-pass' 'FLK4 control: a [CAP EXCEEDED] line for a similar suite name stays a fail'
+flr_case capkill-first; flr_run; flr_row a 'fail[[:space:]]+base-pass' 'FLK5 a failing assertion in the first attempt'"'"'s log keeps a cap kill a fail'
+flr_case capkill-live; flr_run; flr_row a 'fail[[:space:]]+base-pass' 'FLK6 a non-WARN LIVE-STATE row keeps a cap kill a fail'
+flr_case capkill-p2; flr_run; flr_row a 'fail[[:space:]]+base-pass' 'FLK7 a P1 failure then a P2 cap kill stays a fail'
 for scenario in read token witness; do
     flr_case "$scenario"; flr_run
     flr_header status invalid "FL3f invalid $scenario"
