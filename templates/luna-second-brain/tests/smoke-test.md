@@ -78,7 +78,9 @@ operates end-to-end.
 
 `setup.sh` marks the vault single-writer (`.single-writer`), and the
 `worktree-isolation` hook lets a single-writer vault commit on `main`. To see
-the hook refuse a commit on main, move the marker aside first:
+the hook refuse a commit on main, run this in the throwaway copy from the
+fresh-clone test above (it holds nothing but the scaffold) and move the marker
+aside first:
 
 ```bash
 git switch main &&
@@ -89,11 +91,11 @@ git commit -m "test: should fail"
 # Expected: "ERROR: Committing directly on 'main' is not allowed."
 ```
 
-Then undo, whatever the result. If the commit went through, the hook is not
-refusing: run `git reset --hard HEAD~1` first.
+Then restore the copy. If the commit went through, the hook is not refusing:
+use `HEAD~1` instead of `HEAD`.
 
 ```bash
-git checkout HEAD -- README.md
+git reset --hard HEAD
 mv .git/single-writer.bak .single-writer
 ```
 
