@@ -1195,6 +1195,8 @@ for bad in \
     '{"name":"t3_thread_read x","arguments":{}}' '{"name":"t3_thread_read","arguments":"T-worker"}' '{"name":"t3_thread_read","arguments":[1]}' '"t3_thread_read"' 'null'; do
     run "W6: a malformed tool_call is refused ($bad)" 2 'tool_call' "$(jq -cn --arg t "$T" --argjson i "$bad" '{tool_name: ($t + "tool_call"), tool_input: $i}')"
 done
+run "W6: a name with a trailing newline is refused" 2 'tool_call' "$(jq -cn --arg t "$T" '{tool_name: ($t + "tool_call"), tool_input: {name: "t3_thread_read\n", arguments: {threadId: "T-worker"}}}')"
+run "W6: arguments that carry a _wrapper key are refused" 2 'tool_call' "$(jq -cn --arg t "$T" '{tool_name: ($t + "tool_call"), tool_input: {name: "t3_thread_read", arguments: {threadId: "T-worker", _wrapper: {instanceId: "claudeBypass"}}}}')"
 run "W6: a tool_call with no tool_input is refused" 2 'tool_call' "$(jq -cn --arg t "$T" '{tool_name: ($t + "tool_call")}')"
 run "W7: a wrapper-level instanceId sibling on a bypass instance is still judged" 2 '"claudeBypass"' \
     "$(jq -c '.tool_input.instanceId = "claudeBypass"' <<<"$WR")"
@@ -1238,8 +1240,6 @@ run_as chief "F4: the allowed flag on the instance plus another on its config: r
 set_maint_env "$FLAG_INT"
 jq '.providerInstances["claudeAgent_maintainer-hooks"].config.launchArgs += " --dangerously-skip-permissions"' "$T3_SETTINGS" > "$T3_SETTINGS.tmp" && mv "$T3_SETTINGS.tmp" "$T3_SETTINGS"
 run_as chief "F4: the allowed flag plus a permission-skip launch argument: refused" 2 'refused' "$LC"
-set_maint_env "$FLAG_INT"
-run_as worker "F5: a worker's launch on a flag-free maintainer-hooks stays refused (control)" 2 "$MAINT_SAYS" "$LC"
 write_t3_settings
 run_as worker "F5: a worker's launch on a flag-free maintainer-hooks stays refused" 2 "$MAINT_SAYS" "$LC"
 run_as none "F5: a launch with no chain on a flag-free maintainer-hooks stays refused" 2 "$MAINT_SAYS" "$LC"

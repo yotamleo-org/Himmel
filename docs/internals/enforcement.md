@@ -3258,7 +3258,7 @@ and `bad-tool-call`:
   direct one. A wrapper key other than `name` and `arguments` is judged too, as
   part of the input. A `tool_call` whose `name` is missing, not a string, not a
   known T3 tool (the list in the hook; `tool_call` itself is not in it) or not
-  made of `[a-z0-9_]`, or whose `arguments` is present and not an object, denies
+  made of `[a-z0-9_]`, or whose `arguments` is present (an absent or `null` one counts as `{}`) and not a plain object (one holding a `_wrapper` key included), denies
   under `bad-tool-call`. Denies, never allows, on anything it cannot read.
 
 - **Instances.** Every value under a key named `instanceId` or
