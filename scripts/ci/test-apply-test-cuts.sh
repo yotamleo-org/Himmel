@@ -592,7 +592,20 @@ mkdir -p "$TMP/mdir"
 tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --apply --regret-manifest "$TMP/mdir" --batch B1
 if [ "$RC" -eq 2 ] && grep -qF 'nothing was applied' <<<"$OUT" && clean "$fx"; then pass "a manifest destination that is a directory stops the run before any cut is applied"; else fail "directory manifest rc=$RC: $OUT"; fi
 tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --apply --regret-manifest "$TMP/m5.tsv" --batch B1
-if [ "$RC" -eq 0 ] && [ -s "$TMP/m5.tsv" ] && [ ! -e "$TMP/m5.tsv.tmp" ]; then pass "a published manifest leaves no staging file"; else fail "staging file rc=$RC: $OUT"; fi
+if [ "$RC" -eq 0 ] && [ -s "$TMP/m5.tsv" ] && ! compgen -G "$TMP/m5.tsv.*" >/dev/null; then pass "a published manifest leaves no staging file"; else fail "staging file rc=$RC: $OUT"; fi
+
+newfx ct9c; fx="$FX"
+printf 'keep me\n' > "$fx/scripts/foo/out.tsv.tmp"
+git_fx "$fx" add -A
+git_fx "$fx" commit -q -m tmpfile
+tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --regret-manifest "$fx/scripts/foo/out.tsv" --batch B1
+if [ "$RC" -eq 0 ] && [ "$(cat "$fx/scripts/foo/out.tsv.tmp")" = 'keep me' ] && [ -s "$fx/scripts/foo/out.tsv" ]; then pass "a tracked file beside the manifest is never used as its staging file"; else fail "tmp clobber rc=$RC: $OUT"; fi
+rm -f "$fx/scripts/foo/out.tsv"
+printf 'old\n' > "$TMP/ro.tsv"
+chmod 444 "$TMP/ro.tsv"
+tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds two and two\n')" --apply --regret-manifest "$TMP/ro.tsv" --batch B1
+chmod 644 "$TMP/ro.tsv"
+if [ "$RC" -eq 2 ] && grep -qF 'nothing was applied' <<<"$OUT" && clean "$fx"; then pass "an existing read-only manifest stops the run before any cut is applied"; else fail "read-only manifest rc=$RC: $OUT"; fi
 
 echo "== $failures failure(s)"
 [ "$failures" -eq 0 ]

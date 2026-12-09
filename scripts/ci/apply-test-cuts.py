@@ -1216,6 +1216,14 @@ def apply_plan(tree):
         raise Refusal(f"{failed}: could not be written ({e}); the files already written were put back")
 
 
+def drop_staged(path):
+    if path:
+        try:
+            os.remove(path)
+        except OSError:
+            pass  # swallow-ok: the staging file is scratch; the caller's own error is the one to report
+
+
 def load_named_files():
     """standing-table.py's own matcher, so the manifest names exactly the files `regret` would derive."""
     import importlib.util
@@ -1314,13 +1322,18 @@ def main(argv):
     staged = None
     if a.regret_manifest:
         dest = os.path.realpath(a.regret_manifest)
-        staged = dest + ".tmp"
         try:
-            if os.path.isdir(dest) or os.path.isdir(staged):
-                raise OSError("the destination is a directory")
+            if os.path.isdir(dest) or (os.path.exists(dest) and not os.access(dest, os.W_OK)):
+                raise OSError("the destination is a directory or not writable")
             text = regret_manifest(root, by_suite, a.batch, a.cut_commit, a.cut_date)
-            with open(staged, "w") as f:
-                f.write(text)
+            fd, staged = tempfile.mkstemp(dir=os.path.dirname(dest), prefix=os.path.basename(dest) + ".", suffix=".tmp")
+            try:
+                os.fchmod(fd, 0o644)
+                with os.fdopen(fd, "w") as f:
+                    f.write(text)
+            except OSError:
+                drop_staged(staged)
+                raise
         except (OSError, ImportError, AttributeError) as e:
             print(f"apply-test-cuts: cannot stage the regret manifest {a.regret_manifest}: {e}; nothing was applied", file=sys.stderr)
             return 2
@@ -1328,8 +1341,7 @@ def main(argv):
         try:
             apply_plan(tree)
         except Refusal as e:
-            if staged:
-                os.remove(staged)
+            drop_staged(staged)
             print(f"REFUSED       {e}")
             print("apply-test-cuts: refused; nothing was written")
             return 1
