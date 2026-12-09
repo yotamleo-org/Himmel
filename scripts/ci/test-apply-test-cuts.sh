@@ -601,6 +601,8 @@ git_fx "$fx" commit -q -m tmpfile
 tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --regret-manifest "$fx/scripts/foo/out.tsv" --batch B1
 if [ "$RC" -eq 0 ] && [ "$(cat "$fx/scripts/foo/out.tsv.tmp")" = 'keep me' ] && [ -s "$fx/scripts/foo/out.tsv" ]; then pass "a tracked file beside the manifest is never used as its staging file"; else fail "tmp clobber rc=$RC: $OUT"; fi
 rm -f "$fx/scripts/foo/out.tsv"
+( umask 077; tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds one and one\n')" --regret-manifest "$TMP/um.tsv" --batch B1; [ "$RC" -eq 0 ] ) || fail "umask manifest run failed"
+if [ -n "$(find "$TMP/um.tsv" -perm 600)" ]; then pass "a manifest written under umask 077 is mode 600, not widened"; else fail "manifest mode is not 600 under umask 077"; fi
 printf 'old\n' > "$TMP/ro.tsv"
 chmod 444 "$TMP/ro.tsv"
 tool "$fx" "$(cuts 'scripts/foo/test-rows.sh\tadds two and two\n')" --apply --regret-manifest "$TMP/ro.tsv" --batch B1

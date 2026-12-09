@@ -1328,7 +1328,9 @@ def main(argv):
             text = regret_manifest(root, by_suite, a.batch, a.cut_commit, a.cut_date)
             fd, staged = tempfile.mkstemp(dir=os.path.dirname(dest), prefix=os.path.basename(dest) + ".", suffix=".tmp")
             try:
-                os.fchmod(fd, 0o644)
+                umask = os.umask(0)
+                os.umask(umask)
+                os.fchmod(fd, 0o666 & ~umask)
                 with os.fdopen(fd, "w") as f:
                     f.write(text)
             except OSError:
