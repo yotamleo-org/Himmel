@@ -42,7 +42,7 @@
 #   SENDMESSAGE line and the claudex inbox relay; a bus record is token-free, so a native
 #   worker owed one is sent the SENDMESSAGE instead of a bus record. A label no relayed
 #   worker carries prints `FRESH-UNUSED <label>`. Without --fresh a relay keeps the
-#   worker's token (valid and complete).
+#   worker's token (valid and complete). Handing over a fresh token writes `worker-token.sh sent` (else `SENT-UNMARKED <label>`).
 #   A rotation already pending to this successor is offered again the same way, with or
 #   without the flag, for a worker in Live state or only in the manifest.
 # A worker whose brief's RETASK token is none of the record's minted tokens, with the record
@@ -182,18 +182,27 @@ offer_fresh() {
     out="$(bash "$wtoken" rotate "$2" --to "$successor" 2>"$rb_dir/err")" || trc=$?
     if [ "$trc" -eq 0 ]; then ftok="$out"; else out="$(wt_err "$out")"; echo "FRESH-REFUSED $1 (${out#worker-token: })"; fi
 }
+mark_sent() {
+    local out trc=0
+    [ -n "${ftok:-}" ] || return 0
+    wt_ready || { echo "SENT-UNMARKED $1 (cannot write $rb_dir/err) — the rotation stays pending: run worker-token.sh sent <doc> --to $successor once the worker holds the fresh token"; return 0; }
+    out="$(bash "$wtoken" sent "$2" --to "$successor" 2>"$rb_dir/err")" || trc=$?
+    [ "$trc" -eq 0 ] || echo "SENT-UNMARKED $1 ($(wt_err "$out")) — the rotation stays pending: run worker-token.sh sent <doc> --to $successor once the worker holds the fresh token"
+}
 unreadable() { echo "UNRESOLVED $1 (token record unreadable: $wt_why) — relay by hand"; }
 no_token() { echo "UNRESOLVED $1 (no usable token) — relay by hand"; }
 quoted_send() {
     if [ "$2" = claudex ]; then
         if bash "$send" "$3" "$(relay_text "$qtok" "$ftok")" --token "$qtok" --doc "$4" >/dev/null; then
             echo "SENT-INBOX $1 ($3)"; sent=$((sent + 1))
+            mark_sent "$1" "$4"
             send_notice "$1" "$3"
         else
             echo "FAILED-INBOX $1 ($3)"; rc=1
         fi
     else
         printf 'SENDMESSAGE to=%s :: %s\n' "$3" "$(relay_text "$qtok" "$ftok")"; sent=$((sent + 1))
+        mark_sent "$1" "$4"
     fi
 }
 relay_text() {

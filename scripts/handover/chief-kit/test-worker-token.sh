@@ -40,6 +40,7 @@ bucket() {
 }
 mkdoc() { printf '# worker\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE — started\n' > "$1"; }
 bullet() { printf -- '- 10:00 SUCCESSION accepted: %s replaces X\n' "$2" >> "$1"; }
+sent() { wt sent "$1" --to "$2" >/dev/null; }
 events() {
     jq -Rsc '[split("\n")[] | fromjson?] as $rows | $rows[] | . as $row
         | select((.event == "confirm" and .gen == 1 and .v == 1
@@ -74,6 +75,7 @@ eq "WT1: and no confirm row is written" "$(nev confirm)" 0
 eq "WT5c: gen prints pending to S and never a token" "$(wt gen "$D")" "current=1 pending=2:$S state=ok"
 wt mint "$D" Y-N1 >/dev/null; rc=$?
 eq "WT1c: mint on a stem with a rotation is refused (rc 4)" "$rc" 4
+sent "$D" "$S"
 bullet "$D" HIMMEL-other-chief
 eq "WT2c: a bullet naming another chief leaves gen 1 current" "$(wt current "$D")" "$t1"
 bullet "$D" "$S"
@@ -82,23 +84,49 @@ eq "WT2: with exactly one confirm row" "$(nev confirm)" 1
 wt current "$D" >/dev/null
 eq "WT2: a second read appends no second confirm row" "$(nev confirm)" 1
 
-bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S")"
+bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S")"; sent "$D" "$S"
 # shellcheck disable=SC2016
 printf '\n## Chief Rulings (newest at the bottom)\n- 10:01 LIVE — SUCCESSION accepted: `%s` replaces `X`\n- 10:05 SUCCESSION accepted: T replaces %s\n' "$S" "$S" >> "$D"
 eq "WT2b: a claudex bullet under Chief Rulings confirms gen 2" "$(wt current "$D")" "$t2"
 
+S1=HIMMEL-S1-chief; S2=HIMMEL-S2-chief
+bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S")"
+bullet "$D" "$S"
+eq "WT30: a rotation never sent stays pending after a bullet naming the successor" "$(wt gen "$D")" "current=1 pending=2:$S state=ok"
+eq "WT30: and current prints the token the worker holds" "$(wt current "$D")" "$t1"
+eq "WT30: and no confirm row is written" "$(nev confirm)" 0
+wt sent "$D" --to "$S"; rc=$?
+eq "WT30b: sent is rc 0" "$rc" 0
+eq "WT30b: the sent rotation is confirmed by the bullet already in the doc" "$(wt current "$D")" "$t2"
+eq "WT30b: with exactly one confirm row" "$(nev confirm)" 1
+bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"; wt rotate "$D" --to "$S" >/dev/null
+wt sent "$D" --to "$S"; wt sent "$D" --to "$S"; rc=$?
+eq "WT30c: a repeated sent is rc 0" "$rc" 0
+eq "WT30c: and writes one sent row" "$(nev sent)" 1
+wt sent "$D" --to HIMMEL-other-chief; rc=$?
+eq "WT30d: sent for a chief with no pending rotation is refused (rc 4)" "$rc" 4
+bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"
+wt sent "$D" --to "$S"; rc=$?
+eq "WT30d: sent with no rotation at all is refused (rc 4)" "$rc" 4
+eq "WT30d: and writes nothing" "$(nev sent)" 0
+wt rotate "$D" --to "$S1" >/dev/null; sent "$D" "$S1"; wt rotate "$D" --to "$S2" >/dev/null
+bullet "$D" "$S2"
+eq "WT30e: a sent row of a superseded rotation does not prove the next one" "$(wt gen "$D")" "current=1 pending=3:$S2 state=ok"
+wt sent "$D" --to "$S1" >/dev/null; rc=$?
+eq "WT30e: sent for the superseded chief is refused (rc 4)" "$rc" 4
+
 bucket; t1="$(wt mint "$D" Y-N1)"
 printf '# worker\n\n- 10:00 SUCCESSION accepted: %s replaces X\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE — started\n' "$S" > "$D"
-wt rotate "$D" --to "$S" >/dev/null
+wt rotate "$D" --to "$S" >/dev/null; sent "$D" "$S"
 eq "WT2d: a bullet above ## Results leaves gen 1 current" "$(wt current "$D")" "$t1"
 
-bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S")"; bullet "$D" "$S"
+bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S")"; sent "$D" "$S"; bullet "$D" "$S"
 bash "$SUT" current "$D" >/dev/null 2>&1 & p1=$!
 bash "$SUT" current "$D" >/dev/null 2>&1 & p2=$!
 wait "$p1"; wait "$p2"
 eq "WT7: two concurrent current calls append exactly one confirm row" "$(nev confirm)" 1
 
-bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S")"; bullet "$D" "$S"
+bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S")"; sent "$D" "$S"; bullet "$D" "$S"
 rm -f "$WORK/held" "$WORK/release"
 ( exec 7>>"$REC.lock"; flock 7; : > "$WORK/held"; while [ ! -e "$WORK/release" ]; do sleep 0.1; done ) & holder=$!  # prim-ok: the row proves worker-token.sh waits on this lock
 i=0; while [ ! -e "$WORK/held" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
@@ -118,7 +146,7 @@ eq "WT7c: and both print the same token" "$(cat "$WORK/r1")" "$(cat "$WORK/r2")"
 
 S1=HIMMEL-S1-chief; S2=HIMMEL-S2-chief
 bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"; wt rotate "$D" --to "$S1" >/dev/null
-t3="$(wt rotate "$D" --to "$S2")"; rc=$?
+t3="$(wt rotate "$D" --to "$S2")"; rc=$?; sent "$D" "$S2"
 eq "WT10: rotate to another chief supersedes the pending one (rc 0)" "$rc" 0
 eq "WT10: gen 3 is pending to S2" "$(wt gen "$D")" "current=1 pending=3:$S2 state=ok"
 bullet "$D" "$S2"
@@ -126,18 +154,18 @@ eq "WT10: a bullet naming S2 confirms gen 3" "$(wt current "$D")" "$t3"
 wt rotate "$D" --to "$S2" >/dev/null; rc=$?
 eq "WT10c: a bullet already naming S: rotate --to S is refused (rc 4)" "$rc" 4
 
-bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S1")"; bullet "$D" "$S1"
+bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S1")"; sent "$D" "$S1"; bullet "$D" "$S1"
 wt rotate "$D" --to "$S2" >/dev/null
 eq "WT10b: the unread S1 bullet is confirmed before the next rotation" "$(nev confirm)" 1
 eq "WT10b: gen 2 is current" "$(wt current "$D")" "$t2"
 eq "WT10d: and gen 3 is pending to S2" "$(wt gen "$D")" "current=2 pending=3:$S2 state=ok"
 
-bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S1")"
+bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S1")"; sent "$D" "$S1"
 wt rotate "$D" --to "$S2" >/dev/null; bullet "$D" "$S1"
 eq "WT10e: a late S1 bullet makes the superseded gen 2 current" "$(wt current "$D")" "$t2"
 eq "WT10e: gen 3 stays pending to S2" "$(wt gen "$D")" "current=2 pending=3:$S2 state=ok"
 
-bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S")"; bullet "$D" "$S"
+bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S")"; sent "$D" "$S"; bullet "$D" "$S"
 eq "WT12 setup: the forged bullet confirmed gen 2" "$(wt current "$D")" "$t2"
 wt set "$D" 1 >/dev/null; rc=$?
 eq "WT12: set 1 is rc 0" "$rc" 0
@@ -149,20 +177,20 @@ eq "WT12: tokens lists gens 1 and 2" "$(wt tokens "$D")" "1 $t1
 eq "WT12: the set row names the chief session" "$(jq -r 'select(.event == "set") | .by' "$REC")" "HIMMEL-test-chief"
 wt set "$D" 9 >/dev/null; rc=$?
 eq "WT12c: set of a never-minted generation is refused (rc 4)" "$rc" 4
-t3="$(wt rotate "$D" --to T)"
+t3="$(wt rotate "$D" --to T)"; sent "$D" T
 eq "WT12b: a rotation after set is gen 3 pending to T" "$(wt gen "$D")" "current=1 pending=3:T state=ok"
 eq "WT12b: current is still gen 1" "$(wt current "$D")" "$t1"
 bullet "$D" T
 eq "WT12d: a bullet naming T confirms gen 3" "$(wt current "$D")" "$t3"
 
-bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; wt rotate "$D" --to "$S" >/dev/null; wt set "$D" 1 >/dev/null
+bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; wt rotate "$D" --to "$S" >/dev/null; sent "$D" "$S"; wt set "$D" 1 >/dev/null
 bullet "$D" "$S"
 eq "WT12b: a rotation retired by set never becomes current" "$(wt current "$D")" "$t1"
 
 _as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
 for var in HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY; do
     bucket; printf '{}\n' > "$REC"; chmod 000 "$REC"; mkdoc "$D"; rm -f "$KEYF"
-    for sub in mint current gen rotate tokens set; do
+    for sub in mint current gen rotate sent tokens set; do
         (export "$var=1"; _as_claude bash "$SUT" "$sub" "$D" Y-N1) >/dev/null 2>&1; rc=$?
         eq "WT3: $sub under $var is refused (rc 3)" "$rc" 3
     done
@@ -243,14 +271,15 @@ eq "WT13c: a bucket outside the root: mint and a later current agree" "$(wt curr
 mkdir -p "$WORK/root2"
 eq "WT13c: and the token is keyed on the bucket's absolute path, not the root" "$(HANDOVER_DIR="$WORK/root2" wt current "$OD")" "$a"
 
-bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S")"; bullet "$D" "$S"
+bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S")"; sent "$D" "$S"; bullet "$D" "$S"
 wt current "$D" >/dev/null; wt set "$D" 1 >/dev/null
 eq "WT5b: the history holds all four row kinds" \
-    "$(jq -r '.event + ":" + (.kind // "")' "$REC" 2>/dev/null | tr '\n' ' ')" "confirm: mint:dispatch mint:rotate confirm: set: "
+    "$(jq -r '.event + ":" + (.kind // "")' "$REC" 2>/dev/null | tr '\n' ' ')" "confirm: mint:dispatch mint:rotate sent: confirm: set: "
 bad_keys="$(jq -r '
     (if .event == "mint" then ["at","event","gen","keyid","kind","prefix","stem","to","v"]
      elif .event == "confirm" and .gen == 1 and .v == 1 then ["at","event","gen","keyid","prefix","stem","v"]
      elif .event == "confirm" then ["at","event","gen","keyid","stem","v"]
+     elif .event == "sent" then ["at","event","gen","keyid","stem","to","v"]
      else ["at","by","event","gen","keyid","stem","v"] end) as $want
     | select((keys | sort) != $want) | .event' "$REC" 2>&1)"
 eq "WT5: every row has exactly its event's keys" "$bad_keys" ""
@@ -290,7 +319,7 @@ rm -f "$REC"
 SHIM="$WORK/shim"; mkdir -p "$SHIM"
 printf '#!/usr/bin/env bash\ncase "$*" in *SUCCESSION*) exit 2 ;; esac\nexec %q "$@"\n' "$(command -v awk)" > "$SHIM/awk"
 chmod +x "$SHIM/awk"
-bucket; mkdoc "$D"; wt mint "$D" Y-N1 >/dev/null; wt rotate "$D" --to "$S" >/dev/null; bullet "$D" "$S"
+bucket; mkdoc "$D"; wt mint "$D" Y-N1 >/dev/null; wt rotate "$D" --to "$S" >/dev/null; sent "$D" "$S"; bullet "$D" "$S"
 o="$(PATH="$SHIM:$PATH" wt current "$D")"; rc=$?
 eq "WT15: a failed handshake read is rc 6, never read as no handshake" "$rc" 6
 eq "WT15: and no token is printed" "$o" ""
@@ -394,7 +423,7 @@ for readform in "${forms[@]}"; do
     eq "WT21: tokens under $readform" "$(form "$readform" tokens "$D")" "1 $t1
 2 $t2"
 done
-bullet "$D" "$S"
+sent "$D" "$S"; bullet "$D" "$S"
 for readform in "${forms[@]}"; do eq "WT21: confirmed current under $readform" "$(form "$readform" current "$D")" "$t2"; done
 eq "WT21: confirm follows mint version" "$(jq -r 'select(.event=="confirm" and .gen==2)|.v' "$REC")" 2
 wt set "$D" 1 >/dev/null
@@ -408,7 +437,7 @@ for readform in "$ROOT20" unset "$WORK/unrelated"; do
     eq "WT21b: legacy pending repeat under $readform" "$(form "$readform" rotate "$D" --to "$S")" "$(legacy "$readform" 2)"
     eq "WT21b: legacy pending repeat writes nothing" "$(cksum "$REC")" "$before"
 done
-bullet "$D" "$S"
+sent "$D" "$S"; bullet "$D" "$S"
 for readform in "${forms[@]}"; do eq "WT22b: legacy confirmation under $readform" "$(form "$readform" current "$D")" "$(legacy "$readform" 2)"; done
 eq "WT22b: confirm retains v1" "$(jq -r 'select(.event=="confirm")|.v' "$REC")" 1
 eq "WT21b: next chief gets physical generation 3" "$(wt rotate "$D" --to T)" "$(physical 3)"
@@ -417,7 +446,7 @@ eq "WT21b: next chief has a v2 mint" "$(jq -r 'select(.event=="mint" and .gen==3
 bucket; v1row 1 dispatch - > "$REC"; mkdoc "$D"
 eq "WT23: legacy rotation heals" "$(wt rotate "$D" --to "$S")" "$(physical 2)"
 eq "WT23: rotation writes v2" "$(jq -r 'select(.event=="mint" and .gen==2)|.v' "$REC")" 2
-bullet "$D" "$S"
+sent "$D" "$S"; bullet "$D" "$S"
 for readform in "${forms[@]}"; do eq "WT23: healed current under $readform" "$(form "$readform" current "$D")" "$(physical 2)"; done
 HEALED_D="$D"; HEALED_LEGACY="$(legacy "$ROOT20" 1)"
 
