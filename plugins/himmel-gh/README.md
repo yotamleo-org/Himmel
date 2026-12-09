@@ -12,7 +12,7 @@ The plugin lives in this repo. Add via:
 /plugin install ./plugins/himmel-gh
 ```
 
-Requires `gh` CLI on PATH (install separately from https://cli.github.com/) and `himmel-run` on PATH (wired by `scripts/machine-setup/ubuntu.sh`).
+Requires `gh` CLI on PATH (install separately from https://cli.github.com/) and `himmel-run` on PATH. The launcher is `scripts/himmel-run/bin/himmel-run`; it needs `npm install && npm run build` in `scripts/himmel-run` first and follows a symlink.
 
 ## Auth
 
@@ -28,39 +28,13 @@ Then run `/gh-init` to verify scopes.
 
 ## Commands
 
-### Basics
+One slash command per file in [`commands/`](commands/); the frontmatter of each file gives its argument hint and what it returns. `/gh-pr-merge` refuses `--admin` unless `GH_ADMIN_MERGE_OK=1` is set in the shell that launched Claude.
 
-- `/gh-init` — verify auth + scopes (run once per machine).
-- `/gh-pr-view <N>` — one-line PR status (title | state | mergeable).
-- `/gh-pr-list [--author "@me"]` — list open PRs (one-line "N open PR(s)" summary; full JSON in `normal.log`).
-- `/gh-pr-create` — open a PR (pass through to `gh pr create`).
-- `/gh-pr-checks <N>` — CI check status summary.
+`/gh-pr-reply` and `/gh-pr-resolve` take a 6-char thread prefix, expanded against the cache `/gh-pr-comments <N>` writes. The cache is keyed by `(owner, repo, PR-N)`, so if no PR is in session context the command asks for the PR number first. `/gh-pr-resolve` requires a reason (`fixed <sha>`, `followup <KEY-n>` or `rejected <why>`) and posts it as a thread reply before the resolve.
 
-### Code-review loop
+The three thread commands are **forge-aware**: on a `github.com` repo they use GitHub GraphQL; on a `bitbucket.org` repo they route through the `bitbucket` CLI's `pr comments|reply|resolve` REST verbs (Bitbucket Cloud has no GraphQL, so its flat comment+`parent` model is mapped into the same thread abstraction). The prefix cache is identical across forges. The resolve CLI's `--thread-id` (a full id, no cache) is GitHub-only: there it is checked against the named PR first, and on Bitbucket it is refused.
 
-- `/gh-pr-review <N> [--approve|--request-changes|--comment] --body "<body>"` — submit a review with verdict.
-- `/gh-pr-comment <N> "<body>"` — add a general comment to the PR.
-- `/gh-pr-comments <N>` — list review threads (writes per-PR 6-char prefix cache; one-line `threads=N unresolved=M` summary; full table in normal.log).
-- `/gh-pr-reply <prefix> "<body>"` — reply to a review thread. The prefix is
-  expanded against the most recent PR's thread cache. The cache is keyed by
-  `(owner, repo, PR-N)`, so if no PR is currently in session context the skill
-  asks for the PR number first (or you can run `/gh-pr-comments <N>` to seed
-  the cache).
-- `/gh-pr-resolve <prefix> "<reason>"` — resolve a thread by 6-char prefix (same
-  cache lookup semantics as `/gh-pr-reply`). The reason (`fixed <sha>`,
-  `followup <KEY-n>` or `rejected <why>`) is required and is posted as a thread
-  reply before the resolve.
-
-The three thread commands are **forge-aware** (spec §5.3): on a `github.com`
-repo they use GitHub GraphQL; on a `bitbucket.org` repo they route through the
-`bitbucket` CLI's `pr comments|reply|resolve` REST verbs (Bitbucket Cloud has no
-GraphQL, so its flat comment+`parent` model is mapped into the same thread
-abstraction). The 6-char prefix cache is identical across forges — only the
-fetch/mutate calls differ. The resolve CLI's `--thread-id` (a full id, no
-cache) is GitHub-only: there it is checked against the named PR first, and on
-Bitbucket it is refused until a thread → PR check exists.
-
-Each command has a matching skill that auto-triggers on PR/GitHub intent. Skills explicitly do NOT trigger on Jira tickets (HIMMEL-N pattern → himmel-jira plugin), ambiguous "show issue" prompts, or whole-PR ops when the user means a thread.
+Each command except `/gh-pr-merge` has a matching skill in [`skills/`](skills/) that triggers on PR intent. Jira keys (`HIMMEL-N`) go to the himmel-jira plugin.
 
 ## Logs + cache
 

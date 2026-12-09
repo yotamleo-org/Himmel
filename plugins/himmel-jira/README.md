@@ -22,15 +22,9 @@ The email and base URL are written there either way. The file is `chmod 600`. A 
 
 ## Commands
 
-- `/jira-init` — bootstrap auth + metadata cache (run once per machine).
-- `/jira-list [project] [status]` — list issues.
-- `/jira-get <KEY>` — show one issue.
-- `/jira-create <type> "<title>"` — file issue.
-- `/jira-transition <KEY> <status>` — transition issue.
-- `/jira-comment <KEY> "<body>"` — add comment.
-- `/jira-refresh` — re-fetch metadata cache.
+One slash command per file in [`commands/`](commands/); the frontmatter of each file gives its argument hint and what it returns. `/jira-create` and `/jira-comment` take `--attach <path>` (repeatable), and `/jira-attach <KEY> <path>...` uploads files to an existing issue.
 
-Each command has a matching skill that auto-triggers on Jira intent.
+Each command except `/jira-attach` has a matching skill in [`skills/`](skills/) that triggers on Jira intent.
 
 ## Logs
 
