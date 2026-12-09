@@ -202,8 +202,8 @@ FROM=2026-06-01 TO=2026-06-15 pull-cadence.sh
 
 ## Coverage
 
-The connector writes daily series under `50-Vitals/` for heart vitals, body composition,
-activity, sleep and hydration. The series names, units and how each day is aggregated are
+The connector pulls daily series for heart vitals, body composition, activity, sleep and
+hydration into the review artifact; the write step above lands them in `50-Vitals/`. The series names, units and how each day is aggregated are
 `MAPPINGS` in [map/table.ts](../../scripts/luna-vitals/connectors/map/table.ts); the payload
 shapes behind them, and the authoritative emission rules (for example `sleep_hours` against
 `sleep_in_bed_hours`), are in [connectors/SCHEMA.md](../../scripts/luna-vitals/connectors/SCHEMA.md).
