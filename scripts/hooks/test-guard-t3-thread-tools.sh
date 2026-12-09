@@ -1167,6 +1167,84 @@ run_as chief "C14: a delegatedFrom.instanceId naming the maintainer instance is 
 run_as chief "C14: a top-level and a modelSelection instanceId that agree count as one value" 0 - "$(vary "$LC" '.tool_input.instanceId = "claudeAgent_maintainer-hooks"')"
 run_as chief "C14: a top-level instanceId that disagrees is refused" 2 "$MAINT_SAYS" "$(vary "$LC" '.tool_input.instanceId = "claudeAgent_worker-impl"')"
 
+wrapt() { jq -c --arg n "$2" --arg t "$T" '.tool_name = ($t + "tool_call") | .tool_input = {name: $n, arguments: .tool_input}' <<<"$1"; }
+WR=$(wrapt "$(tc t3_thread_read '{"threadId":"T-maint"}')" t3_thread_read)
+WS=$(wrapt "$(tc t3_thread_organize '{"threadId":"T-maint","action":"settle"}')" t3_thread_organize)
+WU=$(wrapt "$(tc t3_thread_organize '{"threadId":"T-maint","action":"unsettle"}')" t3_thread_organize)
+WSEND=$(wrapt "$SC" t3_thread_send)
+WLC=$(wrapt "$LC" t3_thread_launch)
+WDC=$(wrapt "$DC" delegate_task)
+WBYP=$(wrapt "$(tc t3_thread_launch '{"title":"w","message":"go","modelSelection":{"instanceId":"claudeBypass","model":"m"}}')" t3_thread_launch)
+WMERGE=$(wrapt "$(tc pull_request_merge '{"pullRequestUrl":"https://x/pull/1"}')" pull_request_merge)
+run "W1: a wrapped t3_thread_read on a maintainer thread is allowed like the direct call" 0 - "$WR"
+run "W1 control: the direct t3_thread_read is allowed" 0 - "$(tc t3_thread_read '{"threadId":"T-maint"}')"
+run "W2: a wrapped t3_thread_organize settle on a maintainer thread is allowed" 0 - "$WS"
+run "W2: a wrapped t3_thread_organize unsettle on a maintainer thread stays refused" 2 "$THREAD_SAYS" "$WU"
+run_as chief "W3: a wrapped t3_thread_send from the verified chief to a maintainer thread is allowed" 0 - "$WSEND"
+run_as worker "W3: the same wrapped send from a worker is refused" 2 "$THREAD_SAYS" "$WSEND"
+run_as none "W3: the same wrapped send with no chain is refused" 2 "$THREAD_SAYS" "$WSEND"
+run_as chief "W3: a wrapped launch on the maintainer instance from the verified chief is allowed" 0 - "$WLC"
+run_as chief "W3: a wrapped delegate_task on the maintainer instance from the verified chief is allowed" 0 - "$WDC"
+run_as worker "W3: the wrapped launch on the maintainer instance from a worker is refused" 2 "$MAINT_SAYS" "$WLC"
+run "W4: a wrapped launch naming a bypass instance is refused" 2 '"claudeBypass": carries a himmel bypass flag' "$WBYP"
+run "W4: a wrapped pull_request_merge is refused (t3-pr-route)" 2 't3-pr-route' "$WMERGE"
+run "W5: a wrapped t3_thread_send naming a worker thread is allowed" 0 - "$(wrapt "$(tc t3_thread_send '{"threadId":"T-worker","message":"x"}')" t3_thread_send)"
+for bad in \
+    '{"arguments":{"threadId":"T-worker"}}' '{"name":7,"arguments":{}}' '{"name":null,"arguments":{}}' '{"name":"","arguments":{}}' \
+    '{"name":"no_such_tool","arguments":{}}' '{"name":"tool_call","arguments":{"name":"t3_thread_read","arguments":{}}}' \
+    '{"name":"t3_thread_read x","arguments":{}}' '{"name":"t3_thread_read","arguments":"T-worker"}' '{"name":"t3_thread_read","arguments":[1]}' '"t3_thread_read"' 'null'; do
+    run "W6: a malformed tool_call is refused ($bad)" 2 'tool_call' "$(jq -cn --arg t "$T" --argjson i "$bad" '{tool_name: ($t + "tool_call"), tool_input: $i}')"
+done
+run "W6: a name with a trailing newline is refused" 2 'tool_call' "$(jq -cn --arg t "$T" '{tool_name: ($t + "tool_call"), tool_input: {name: "t3_thread_read\n", arguments: {threadId: "T-worker"}}}')"
+run "W6: arguments that carry a _wrapper key are refused" 2 'tool_call' "$(jq -cn --arg t "$T" '{tool_name: ($t + "tool_call"), tool_input: {name: "t3_thread_read", arguments: {threadId: "T-worker", _wrapper: {instanceId: "claudeBypass"}}}}')"
+run "W6: a tool_call with no tool_input is refused" 2 'tool_call' "$(jq -cn --arg t "$T" '{tool_name: ($t + "tool_call")}')"
+run "W7: a wrapper-level instanceId sibling on a bypass instance is still judged" 2 '"claudeBypass"' \
+    "$(jq -c '.tool_input.instanceId = "claudeBypass"' <<<"$WR")"
+run "W7: a wrapper-level chief-shaped title sibling is still judged" 2 'chief-shaped' "$(jq -c '.tool_input.title = "X-chief"' <<<"$WR")"
+run "W8: the Codex prefix unwraps alike" 0 - "$(jq -c '.tool_name = "mcp__t3_code__tool_call"' <<<"$WR")"
+run "W8: the direct-server prefix unwraps alike" 0 - "$(jq -c '.tool_name = "mcp__t3_code_direct__tool_call"' <<<"$WR")"
+run "W8: a Codex-prefix malformed tool_call is refused" 2 'tool_call' '{"tool_name":"mcp__t3_code__tool_call","tool_input":{"name":"no_such_tool"}}'
+run "W9: T3_THREAD_TOOLS_OK lifts a malformed tool_call refusal on stderr" 0 'override: allowed' '{"tool_name":"'$T'tool_call","tool_input":{}}' T3_THREAD_TOOLS_OK=1
+
+set_maint_env() { write_t3_settings; jq --argjson e "$1" '.providerInstances["claudeAgent_maintainer-hooks"].environment = $e' "$T3_SETTINGS" > "$T3_SETTINGS.tmp" && mv "$T3_SETTINGS.tmp" "$T3_SETTINGS"; }
+FLAG_INT='[{"name":"HIMMEL_HOOK_INTEGRITY_BYPASS_OK","value":"1"}]'
+set_maint_env "$FLAG_INT"
+run_as chief "F1: the chief's launch on maintainer-hooks carrying only HIMMEL_HOOK_INTEGRITY_BYPASS_OK is allowed" 0 - "$LC"
+run_as chief "F1: the chief's delegate on maintainer-hooks carrying only HIMMEL_HOOK_INTEGRITY_BYPASS_OK is allowed" 0 - "$DC"
+run_as chief "F1: the chief's wrapped launch carrying only that flag is allowed" 0 - "$WLC"
+run_as chief "F1: the chief's send to a maintainer thread carrying only that flag is allowed" 0 - "$SC"
+run_as worker "F2: a worker's launch on maintainer-hooks carrying the flag is refused" 2 "$MAINT_SAYS" "$LC"
+run_as none "F2: a launch with no chain on maintainer-hooks carrying the flag is refused" 2 "$MAINT_SAYS" "$LC"
+run_as none "F2: a delegate with no chain on maintainer-hooks carrying the flag is refused" 2 "$MAINT_SAYS" "$DC"
+HIMMEL_MAINTAINER_ACTION=hook-edit run_as chief "F2: a maintainer session by env: the chief's launch with the flag is refused" 2 "$INH_ENV" "$LC"
+run_as chief "F2: the chief's launch naming the instance with a second value stays refused with the flag" 2 "$MAINT_SAYS" "$(vary "$LC" '.tool_input.instanceId = "claudeAgent_worker-impl"')"
+run_as chief "F2: the chief's launch on a relay copy stays refused with the flag" 2 'refused' "$(vary "$LC" '.tool_input.modelSelection.instanceId = "claudeAgent_maintainer-hooks_relay"')"
+set_maint_env '[{"name":"HIMMEL_MAINTAINER_ACTION","value":"hook-edit"}]'
+run_as chief "F3: the chief's launch carrying only HIMMEL_MAINTAINER_ACTION is allowed" 0 - "$LC"
+set_maint_env '[{"name":"HIMMEL_HOOK_INTEGRITY_BYPASS_OK","value":"1"},{"name":"HIMMEL_MAINTAINER_ACTION","value":"hook-edit"}]'
+run_as chief "F3: the chief's launch carrying both allowed flags is allowed" 0 - "$LC"
+set_maint_env '{"HIMMEL_HOOK_INTEGRITY_BYPASS_OK":"1"}'
+run_as chief "F3: the object form of the environment is judged alike" 0 - "$LC"
+for extra in AGENTS_MD_OK SKIP_CR guard_bypass_x T3_THREAD_TOOLS_OK HIMMEL_HOOK_INTEGRITY_BYPASS_OK_X himmel_hook_integrity_bypass_ok; do
+    set_maint_env "$(jq -cn --arg x "$extra" '[{"name":"HIMMEL_HOOK_INTEGRITY_BYPASS_OK","value":"1"},{"name":$x,"value":"1"}]')"
+    run_as chief "F4: the allowed flag plus $extra: the chief's launch is refused" 2 'carries a himmel bypass flag' "$LC"
+    run_as chief "F4: the allowed flag plus $extra: the chief's delegate is refused" 2 'carries a himmel bypass flag' "$DC"
+done
+set_maint_env '[{"name":"AGENTS_MD_OK","value":"1"}]'
+run_as chief "F4: another flag alone: the chief's launch is refused" 2 'carries a himmel bypass flag (AGENTS_MD_OK)' "$LC"
+set_maint_env '[{"name":"HIMMEL_HOOK_INTEGRITY_BYPASS_OK","value":"1"},7]'
+run_as chief "F4: the allowed flag plus a malformed environment entry: refused" 2 'carries a himmel bypass flag' "$LC"
+set_maint_env "$FLAG_INT"
+jq '.providerInstances["claudeAgent_maintainer-hooks"].config.environment = [{"name":"AGENTS_MD_OK","value":"1"}]' "$T3_SETTINGS" > "$T3_SETTINGS.tmp" && mv "$T3_SETTINGS.tmp" "$T3_SETTINGS"
+run_as chief "F4: the allowed flag on the instance plus another on its config: refused" 2 'carries a himmel bypass flag' "$LC"
+set_maint_env "$FLAG_INT"
+jq '.providerInstances["claudeAgent_maintainer-hooks"].config.launchArgs += " --dangerously-skip-permissions"' "$T3_SETTINGS" > "$T3_SETTINGS.tmp" && mv "$T3_SETTINGS.tmp" "$T3_SETTINGS"
+run_as chief "F4: the allowed flag plus a permission-skip launch argument: refused" 2 'refused' "$LC"
+write_t3_settings
+run_as worker "F5: a worker's launch on a flag-free maintainer-hooks stays refused" 2 "$MAINT_SAYS" "$LC"
+run_as none "F5: a launch with no chain on a flag-free maintainer-hooks stays refused" 2 "$MAINT_SAYS" "$LC"
+run_as chief "F5: the chief's launch on a flag-free maintainer-hooks stays allowed" 0 - "$LC"
+
 cp "$(command -v bash)" "$AGYT/bin/claude"
 chain_hook() {
     local name="$1" want="$2" grep_for="$3" payload="$4" hook="$5" n=0 rc out inner

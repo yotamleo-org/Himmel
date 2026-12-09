@@ -252,7 +252,7 @@ branch run `main`'s scripts); safe because the git-common-dir match already
 proved the cwd is himmel. **adopter lane** (no match) — `himmel_dir` becomes
 the anchor, NEVER anything the reviewed repo supplied; a crafted repo's own
 `critic-panel.sh` or self-pointing baked gate line is never run, and an
-unarmed adopter simply has no marker, so step 1 reports nothing to do.
+unarmed adopter has no marker, so step 0 prints `no_marker_review=yes` and step 1 reviews the branch against `origin/<base>`.
 **refuse** (`HIMMEL_REPO` unset or empty) — no trusted source for himmel's
 location, so STOP before any paid critic call rather than guess from the cwd.
 
@@ -333,7 +333,9 @@ block need not survive into a later one). Take the WHOLE remainder after
 the marker path under it. The printed `head=` is also the input pin:
 carrying it as a literal is the point — a fresh `git rev-parse HEAD` in a
 later block would be the drift the pin exists to catch. It also prints
-`anchor_lane=<himmel|adopter>`, `delegated=<yes|no>` and
+`anchor_lane=<himmel|adopter>`, `delegated=<yes|no>`,
+`no_marker_review=<yes|no>` (yes on the adopter lane when no marker exists;
+step 1 reads it) and
 `cr_diff_files=<comma-joined, sorted, deduped set this run decided on
 — the merge-base diff of committed history plus
 working-tree/untracked changes under the guarded paths (scripts/cr/,
@@ -364,7 +366,7 @@ Step 0 printed `branch=`, `head=` and `marker=`. Carry each as the
 substituted literal `<branch>` / `<head>` / `<marker>` — the marker is
 `<marker>`, the pending CR file for this run.
 
-If `<marker>` is absent, report `no pending CR for <branch> — nothing to do` and stop.
+If `<marker>` is absent and step 0 printed `no_marker_review=yes` (the adopter lane), take `lane=full`, run steps 3 and 4 against `origin/<base>`, and decide in step 5 without the clear call, since there is no marker to clear. Otherwise, if `<marker>` is absent, report `no pending CR for <branch> — nothing to do` and stop.
 
 ## 2. Lane check
 
@@ -622,6 +624,11 @@ ledger deduplicates availability on `(head, model)` and findings on
   normalized panel `crit` / `imp` bullets recorded in step 4. If either line is
   missing, malformed, duplicated, or mismatched, **retain** the marker, report
   the count-parse failure, and stop before invoking `clear-review-marker.sh`.
+  - If step 0 printed `no_marker_review=yes` and no marker exists, there is
+    no marker to clear: do not invoke `clear-review-marker.sh`. With `C = 0`
+    and `I = 0`, report `CR clean — no marker to clear (M/N critics
+    responded)`; otherwise report the panel's Critical and Important findings
+    verbatim as blockers. Stop.
   - If `C = 0` AND `I = 0`, invoke the sanctioned chokepoint and inspect its
     exit status:
 

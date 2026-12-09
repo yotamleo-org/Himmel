@@ -3,7 +3,7 @@
   "claude-obsidian": {
     "upstream_repo": "AgriciDaniel/claude-obsidian",
     "track": "release",
-    "synced_base": "v3.0.1"
+    "synced_base": "v3.1.0"
   },
   "impeccable": {
     "upstream_repo": "pbakaus/impeccable",
@@ -57,7 +57,7 @@
     "standalone": true,
     "upstream_repo": "mattpocock/skills",
     "track": "head",
-    "ref": "72188b29f453b07d5759c56e303e1542cb1cea92"
+    "ref": "f72828b1963140a33111a18bb3c4c64ebac305bc"
   },
   "coderabbit": {
     "standalone": true,

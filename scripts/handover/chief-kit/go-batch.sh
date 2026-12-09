@@ -35,12 +35,12 @@
 #      rules GO for this PR at this head, a delta no-op record included. Its qid goes to go.sh as
 #      --trust-reviewed. A PR that needs none runs go.sh plain; go.sh's exit 8 (the diff hits a CI
 #      trust path) retries once with the newest verdict's qid, and no verdict holds the PR
-#   6. the worker has a usable token: the one in the chief doc's workers: span (its legs: span
-#      too while legacy names are on), else the first
-#      backticked value of the last `> **RETASK:**` line of its brief above `## Results`. A
-#      usable token has dash-joined parts (CJ-N1-b07851f7) and is not NONCE-UNKNOWN; with none
-#      the row is NO-TOKEN and no GO is written, so no GO exists that its worker is never told
-#      about and no message ever quotes a placeholder
+#   6. the worker has a token: its token record (worker-token.sh current), else the one in the chief doc's
+#      workers: span (its legs: span too while legacy names are on), else the first backticked value of the
+#      last `> **RETASK:**` line of its brief above `## Results`. A span or brief token must be usable:
+#      dash-joined parts (CJ-N1-b07851f7), not NONCE-UNKNOWN. A record is used as it stands, an unreadable one
+#      does not fall back; with no token the row is NO-TOKEN and no GO is written, so no GO exists that its
+#      worker is never told about and no message ever quotes a placeholder
 #
 # The primary checkout (GO_BATCH_ANCHOR, else this script's primary checkout) is fast-forwarded
 # once, before any go.sh runs; one that cannot fast-forward is exit 1 and no GO is written, because
