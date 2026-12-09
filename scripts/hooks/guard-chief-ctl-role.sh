@@ -679,8 +679,9 @@ def script_nwo(info, payload):
     else:
         path = os.path.join(cwd, word) if info["shell"] and not moved and os.path.isfile(os.path.join(cwd, word)) else ""
         if not path and not payload.get("_path_set"):
-            dirs = [d for d in os.environ.get("PATH", "").split(os.pathsep) if os.path.isabs(d)]
-            path = shutil.which(word, path=os.pathsep.join(dirs)) or ""
+            dirs = os.environ.get("PATH", "").split(os.pathsep)
+            if all(os.path.isabs(d) for d in dirs):
+                path = shutil.which(word, path=os.pathsep.join(dirs)) or ""
         if not path:
             return ""
     d = os.path.dirname(os.path.realpath(path))
@@ -694,7 +695,14 @@ def target_nwo(info, payload):
         return ""
     if info["kind"] == "register":
         return info["nwo"].lower()
-    return script_nwo(info, payload)
+    nwo = script_nwo(info, payload)
+    project = info.get("project")
+    if info["kind"] == "new" and project:
+        if not os.path.isabs(project) and payload.get("_cd"):
+            return ""
+        if repo_nwo(os.path.join(payload.get("cwd") or os.getcwd(), project)) != nwo:
+            return ""
+    return nwo
 
 
 def has_active_chief(entries, nwo):
