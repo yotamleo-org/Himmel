@@ -154,6 +154,11 @@ _="$(GG_HEAD_OVERRIDE="$gc_h3" grant bash "$GD" 77 "$gc_h3" "$gc_h4" --reason "s
 assert_eq "$o_rc" 15 "a grant for a head that is not the live PR head is refused (rc 15)"
 _="$(grant bash "$GD" 77 "$gc_h3" "$gc_h4")"; b_rc=$?
 assert_eq "$b_rc" 1 "a grant with no --reason is refused (rc 1)"
+_="$(grant bash "$GD" 77 "$gc_h3" "$gc_h4" --reason $'two\nlines')"; m_rc=$?
+assert_eq "$m_rc" 1 "a multi-line --reason is refused (rc 1)"
+_="$(grant bash "$GD" 77 "$gc_h3" "$gc_h4" --reason $'trailing newline\n')"; m_rc=$?
+assert_eq "$m_rc" 1 "a --reason ending in a newline is refused (rc 1)"
+assert_eq "$(grants_dir)" "" "the refused reasons wrote no grant directory"
 
 g_out="$(grant bash "$GD" 77 "$gc_h3" "$gc_h4" --reason "tests failed on a flake, rerun worth one round")"; g_rc=$?
 assert_eq "$g_rc" 0 "GREEN setup: the chief verb writes the grant (rc 0: $g_out)"

@@ -27,7 +27,7 @@ for h in "$FROM" "$TO"; do
 done
 [ "$FROM" != "$TO" ] || { echo "grant-delta: <from-head> and <to-head> are the same commit; there is no round to grant" >&2; exit 1; }
 [ -n "$REASON" ] && [ "${#REASON}" -le 300 ] && [ -z "$(printf '%s' "$REASON" | LC_ALL=C tr -d '[:print:]')" ] \
-    && case "$REASON" in [[:space:]]*) false ;; *) true ;; esac \
+    && case "$REASON" in [[:space:]]*|*$'\n'*) false ;; *) true ;; esac \
     || { echo "grant-delta: --reason must be one printable line of 1-300 characters that starts with a non-space" >&2; exit 1; }
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
