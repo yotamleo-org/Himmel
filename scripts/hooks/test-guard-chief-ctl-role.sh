@@ -48,7 +48,7 @@ PY
 run() {
     local name="$1" expect="$2" sid="$3" cmd="$4" payload rc=0 got
     shift 4
-    payload="$(jq -nc --arg c "$cmd" --arg s "$sid" '{tool_name:"Bash",tool_input:{command:$c}} + (if $s == "" then {} else {session_id:$s} end)')"
+    payload="$(jq -nc --arg c "$cmd" --arg s "$sid" --arg d "${RUN_CWD:-}" '{tool_name:"Bash",tool_input:{command:$c}} + (if $s == "" then {} else {session_id:$s} end) + (if $d == "" then {} else {cwd:$d} end)')"
     printf '%s' "$payload" | env -u HIMMEL_CP_TOKEN_FILE -u CHIEF_CTL_ROLE_OK CP_STATE_DIR="$CP" GUARD_CHIEF_CTL_T3_DB="$DB" "$@" bash "$HOOK" >/dev/null 2>"$TMP/err" || rc=$?
     case "$rc" in 0) got=allow ;; 2) got=deny ;; *) got="rc=$rc" ;; esac
     if [ "$got" = "$expect" ]; then
@@ -396,6 +396,159 @@ run "nesting past the depth limit denies even for the chief" deny "" "$deep" HIM
 shallow="chief-ctl.sh show"
 for _ in 1 2; do shallow="$(printf 'eval %q' "$shallow")"; done
 run "shallow nesting of a read verb is allowed" allow "$W" "$shallow"
+
+REG=scripts/handover/chief-kit/chief-target.sh
+NEW=scripts/handover/chief/chief.sh
+write_empty_registry() { printf '{"v":1,"chiefs":{}}\n' > "$CP/chief-target.json"; }
+write_other_nwo_registry() {
+    jq -n '{v:1,chiefs:{"chief-o":{nwo:"other/repo",mode:"t3",state:"active",epoch:1,threadId:"thread-chief"}}}' > "$CP/chief-target.json"
+}
+mkrepo() { git init -q "$1" && git -C "$1" remote add origin "$2"; }
+WIDGET="$TMP/repo-widget"; OTHER="$TMP/repo-other"; BARE="$TMP/not-a-repo"
+mkrepo "$WIDGET" https://github.com/acme/widget.git || exit 1
+mkrepo "$OTHER" git@github.com:other/repo.git || exit 1
+mkdir -p "$BARE"
+REG_OWN="bash $REG register --chief w --nwo acme/widget --mode t3 --thread thread-worker"
+
+echo "TEST 12438(a): an empty registry lets a T3 session register its OWN thread"
+write_empty_registry
+run "empty registry, own thread" allow "$W" "$REG_OWN"
+run "empty registry, own thread, --primary" allow "$W" "$REG_OWN --primary"
+run "empty registry, own thread, env wrapper" allow "$W" "env FOO=1 $REG_OWN"
+run "empty registry, own thread, bash -c" allow "$W" "bash -c '$REG_OWN'"
+run "empty registry, own thread, upper-case nwo" allow "$W" "bash $REG register --chief w --nwo Acme/Widget --mode t3 --thread thread-worker"
+mv "$CP/chief-target.json" "$CP/chief-target.json.off"
+run "chief-target.json missing, own thread" allow "$W" "$REG_OWN"
+mv "$CP/chief-target.json.off" "$CP/chief-target.json"
+
+echo "TEST 12438(b): an empty registry still refuses a thread that is not the caller's"
+run "empty registry, the chief's thread id" deny "$W" "bash $REG register --chief w --nwo acme/widget --mode t3 --thread thread-chief"
+run "empty registry, an invented thread id" deny "$W" "bash $REG register --chief w --nwo acme/widget --mode t3 --thread thread-nobody"
+run "empty registry, own thread given twice" deny "$W" "$REG_OWN --thread thread-chief"
+run "empty registry, thread from a variable" deny "$W" "bash $REG register --chief w --nwo acme/widget --mode t3 --thread \$T"
+run "empty registry, thread spelled --thread=" deny "$W" "bash $REG register --chief w --nwo acme/widget --mode t3 --thread=thread-worker"
+run "empty registry, no --thread" deny "$W" "bash $REG register --chief w --nwo acme/widget --mode t3"
+run "empty registry, no --nwo" deny "$W" "bash $REG register --chief w --mode t3 --thread thread-worker"
+
+echo "TEST 12438(c): with an active chief registered a different session is refused, as before"
+write_registry
+run "active chief, worker registers its own thread" deny "$W" "$REG_OWN"
+run "active chief, worker --primary" deny "$W" "$REG_OWN --primary"
+run "active chief, the chief itself still registers" allow "$C" "$REG_OWN"
+
+echo "TEST 12438(d): an empty registry refuses a caller with no T3 thread"
+write_empty_registry
+run "empty registry, session not in the T3 DB" deny "no-such-session" "$REG_OWN"
+run "empty registry, no session id" deny "" "$REG_OWN"
+run "empty registry, T3 DB unreadable" deny "$W" "$REG_OWN" GUARD_CHIEF_CTL_T3_DB="$TMP/missing.sqlite"
+printf 'not json' > "$CP/chief-target.json"
+run "corrupt registry is not an empty one" deny "$W" "$REG_OWN"
+write_empty_registry
+
+echo "TEST 12438: the first-chief relaxation stays narrow"
+run "empty registry, mode native-waiter" deny "$W" "bash $REG register --chief w --nwo acme/widget --mode native-waiter --inbox /i"
+run "empty registry, mode other" deny "$W" "bash $REG register --chief w --nwo acme/widget --mode x --thread thread-worker"
+run "empty registry, retire" deny "$W" "bash $REG retire --chief x"
+run "empty registry, own thread, succeed-token-file" deny "$W" "$REG_OWN --succeed-doc /d --succeed-token-file /x"
+run "empty registry, own thread, token override" deny "$W" "HIMMEL_CP_TOKEN_FILE=/x $REG_OWN"
+run "empty registry, own thread, role override" deny "$W" "CHIEF_CTL_ROLE_OK=1 $REG_OWN"
+run "empty registry, chief-ctl rule" deny "$W" "chief-ctl.sh rule x a"
+run "empty registry, chief-ctl halt" deny "$W" "bash scripts/chief-ctl.sh halt"
+run "empty registry, register then chief-ctl" deny "$W" "$REG_OWN && chief-ctl.sh halt"
+run "empty registry, two registers, one foreign" deny "$W" "$REG_OWN; bash $REG register --chief w --nwo acme/widget --mode t3 --thread thread-chief"
+
+echo "TEST 12438: an active entry for ANOTHER nwo (chief ruling: the registry is per repo)"
+write_other_nwo_registry
+run "other nwo active, own thread, this nwo" allow "$W" "$REG_OWN"
+run "other nwo active, another thread, this nwo" deny "$W" "bash $REG register --chief w --nwo acme/widget --mode t3 --thread thread-chief"
+run "other nwo active, own thread, THAT nwo" deny "$W" "bash $REG register --chief w --nwo other/repo --mode t3 --thread thread-worker"
+run "other nwo active, own thread, THAT nwo upper-case" deny "$W" "bash $REG register --chief w --nwo OTHER/Repo --mode t3 --thread thread-worker"
+printf '{"v":1,"chiefs":{"chief-x":{"mode":"t3","state":"active","threadId":"thread-chief"}}}\n' > "$CP/chief-target.json"
+run "registry with a nwo-less active entry" deny "$W" "$REG_OWN"
+jq -n '{v:1,chiefs:{"chief-r":{nwo:"acme/widget",mode:"t3",state:"retired",epoch:1,threadId:"thread-chief"}}}' > "$CP/chief-target.json"
+run "only a retired entry for this nwo, own thread" allow "$W" "$REG_OWN"
+write_empty_registry
+
+echo "TEST 12438: chief.sh new needs a T3 thread and a repo with no active chief"
+RUN_CWD="$WIDGET"
+run "empty registry, chief.sh new, T3 thread" allow "$W" "bash $NEW new --arm"
+run "empty registry, chief.sh new, no T3 thread" deny "no-such-session" "bash $NEW new --arm"
+run "empty registry, chief.sh new, no session id" deny "" "bash $NEW new --arm"
+run "empty registry, chief.sh new, --project own repo" allow "$W" "bash $NEW new --project $WIDGET"
+write_registry
+run "active chief for the repo, chief.sh new, worker" deny "$W" "bash $NEW new --arm"
+run "active chief for the repo, chief.sh new, the chief" allow "$C" "bash $NEW new --arm"
+write_other_nwo_registry
+run "other nwo active, chief.sh new in this repo" allow "$W" "bash $NEW new --arm"
+run "other nwo active, chief.sh new --project THAT repo" deny "$W" "bash $NEW new --project $OTHER"
+RUN_CWD="$OTHER"
+run "other nwo active, chief.sh new run in THAT repo" deny "$W" "bash $NEW new --arm"
+RUN_CWD="$BARE"
+run "chief.sh new where the nwo cannot be determined" deny "$W" "bash $NEW new --arm"
+RUN_CWD="$WIDGET"
+write_empty_registry
+run "chief.sh new, --project from a variable" deny "$W" "bash $NEW new --project \$P"
+run "chief.sh new, --project not a repo" deny "$W" "bash $NEW new --project $BARE"
+run "chief.sh next stays gated" deny "$W" "bash $NEW next --arm"
+RUN_CWD=""
+
+echo "TEST 12438(e): a read-only program that only names the chief scripts is not a gated call"
+write_registry
+run "grep -n pattern names register" allow "$W" 'grep -n "chief-target.sh register" file'
+run "grep -rn pattern names chief.sh new" allow "$W" "grep -rn 'chief.sh new' scripts | head -5"
+run "grep names chief-ctl halt" allow "$W" 'grep -n "chief-ctl.sh halt" docs/x.md'
+run "rg names register" allow "$W" "rg 'chief-target.sh register' docs"
+run "cat then grep" allow "$W" 'cat notes.md | grep -n "chief-target.sh register"'
+run "sed -n prints a match" allow "$W" "sed -n '/chief.sh new/p' notes.md"
+run "jq filter names chief-ctl halt" allow "$W" "jq '.x | select(.t == \"chief-ctl.sh halt\")' f.json"
+run "ls names a path" allow "$W" 'ls -la chief-ctl.sh halt'
+run "find -name pattern" allow "$W" "find . -name '*chief.sh new*' -print"
+run "git log -S names register" allow "$W" 'git log -S"chief-target.sh register" --oneline'
+run "git show names a verb" allow "$W" "git show HEAD -- chief-ctl.sh halt"
+run "git -C dir diff" allow "$W" "git -C /x diff -- chief-ctl.sh halt"
+run "grep piped to a filter" allow "$W" 'grep -n "chief-target.sh register" f | sort | uniq -c | head'
+run "grep then an unrelated chief read verb" allow "$W" 'grep -n "chief-target.sh register" f; bash scripts/chief-ctl.sh show'
+
+echo "TEST 12438: read-only is judged on the program and on where its output goes"
+run "grep piped into sh" deny "$W" 'grep -n "chief-target.sh register" f | sh'
+run "grep piped into bash" deny "$W" 'grep -n "chief-target.sh register" f | bash'
+run "grep piped into bash -s" deny "$W" 'grep -n "chief-target.sh register" f | bash -s'
+run "grep piped into bash -c" deny "$W" "grep -n 'chief-ctl.sh halt' f | bash -c 'cat'"
+run "grep piped into xargs" deny "$W" 'grep -n "chief-target.sh register" f | xargs'
+run "grep piped into xargs sh -c" deny "$W" "grep -n 'chief-ctl.sh halt' f | xargs -I{} sh -c {}"
+run "grep piped into eval" deny "$W" 'grep -n "chief-ctl.sh halt" f | eval'
+run "grep piped into source" deny "$W" 'grep -n "chief-ctl.sh halt" f | source /dev/stdin'
+run "grep piped into python3" deny "$W" 'grep -n "chief-ctl.sh halt" f | python3'
+run "grep piped into awk system" deny "$W" "grep -n 'chief-ctl.sh halt' f | awk '{system(\$0)}'"
+run "grep piped into tee then sh" deny "$W" 'grep -n "chief-ctl.sh halt" f | tee x | sh'
+run "bash reads process substitution of grep" deny "$W" 'bash <(grep -n "chief-ctl.sh halt" f)'
+# shellcheck disable=SC2016
+run "bash runs command substitution of grep" deny "$W" 'bash -c "$(grep -n "chief-ctl.sh halt" f)"'
+# shellcheck disable=SC2016
+run "eval of command substitution" deny "$W" 'eval "$(grep -n "chief-ctl.sh halt" f)"'
+run "here-string into sh" deny "$W" 'sh <<< "chief-ctl.sh halt"'
+run "find -exec runs chief-target" deny "$W" 'find . -name x -exec bash chief-target.sh register --chief w {} +'
+run "find -exec grep names register" deny "$W" 'find . -name x -exec grep chief-target.sh register {} +'
+run "find -execdir" deny "$W" 'find . -execdir bash chief-ctl.sh halt {} +'
+run "find -ok" deny "$W" 'find . -ok bash chief-ctl.sh halt {} +'
+run "find -delete names a verb" deny "$W" 'find . -delete -name chief-ctl.sh halt'
+SEDI=-i
+run "in-place sed on a chief script" deny "$W" "sed $SEDI s/a/b/ scripts/handover/chief-kit/chief-target.sh register"
+run "sed without -n" deny "$W" 'sed s/a/b/ chief-target.sh register'
+run "sed -n with an e command" deny "$W" "sed -n 'e chief-target.sh register' f"
+run "sed -n s///e flag" deny "$W" "sed -n 's/a/b/e' chief-target.sh register"
+run "sed -n w writes" deny "$W" "sed -n 'w out' chief-target.sh register"
+run "env -S payload before grep" deny "$W" "env -S'chief-ctl.sh halt' grep -n x f"
+run "env var before git runs a pager" deny "$W" "GIT_PAGER='bash chief-ctl.sh halt' git log"
+run "git -c core.pager" deny "$W" "git -c core.pager='bash chief-ctl.sh halt' log"
+run "git diff --output" deny "$W" 'git diff --output=x -- chief-ctl.sh halt'
+run "rg --pre runs a program" deny "$W" 'rg --pre ./chief-ctl.sh halt x'
+run "a relative program named grep" deny "$W" './grep chief-ctl.sh halt'
+run "comment apostrophe hides the call after a grep" deny "$W" $'grep x f # it\'s\nbash chief-target.sh register --chief w --primary #\''
+run "backslash spelling after a grep" deny "$W" 'grep x f; bash chief-tar\get.sh register --chief w --primary'
+run "grep, then a gated call in the same command" deny "$W" 'grep -n x f; chief-ctl.sh halt'
+run "read-only tool names a script in a nested shell" deny "$W" "bash -c 'grep -n chief-target.sh register f; chief-ctl.sh halt'"
+write_registry
 
 echo
 echo "test summary: $PASS passed, $FAIL failed"
