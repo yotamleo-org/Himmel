@@ -1482,7 +1482,7 @@ check_c30() {
     esac
     if [ "$mainpid" -eq 0 ] || ! kill -0 "$mainpid" 2>/dev/null; then
         emit WARN C30-bridge-liveness "$unit MainPID=$mainpid — armed but not running" \
-            "systemctl --user status $unit   # inspect; restarting it is an OPERATOR decision, this check never restarts it"
+            "systemctl --user status $unit   # inspect; to restart: bash scripts/handover/chief-kit/restart-telegram-bridge.sh (this check never restarts it)"
         return
     fi
     nrestarts="$("$systemctl_bin" --user show "$unit" -p NRestarts --value 2>/dev/null)"
