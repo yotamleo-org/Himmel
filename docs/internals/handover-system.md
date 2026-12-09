@@ -8,8 +8,9 @@
 > registered repos, paths, and routing — inspect/change via the
 > `/handover repos|register|init` slash commands, not by editing docs.
 
-All personal handover state lives in your handover state repo (configured
-via `/handover-setup` / `$HANDOVER_DIR`); himmel tracks none of it. Three
+Personal handover state lives in your handover state repo when `$HANDOVER_DIR`
+is set (configured via `/handover-setup`); otherwise it sits inline under
+`<repo>/handovers/`. himmel tracks none of it. Three
 resolution layers — the v2
 handover skill's multi-repo registry (preferred for skills), the
 single-root resolver (still wired for scripts), and a
