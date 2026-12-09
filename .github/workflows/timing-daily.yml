@@ -30,7 +30,7 @@ jobs:
     # The same prebuilt CI image the shell-unit shards run in (docs/internals/ci-image.md),
     # so a daily suite sees the tools it saw in CI.
     container:
-      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:69af83e4d5e4ef4d2827b15027671059d6a89f9d2bb35ff13b328281b61ae6e1' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}

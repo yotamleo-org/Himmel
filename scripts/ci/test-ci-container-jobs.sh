@@ -27,6 +27,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CI_YML="${CI_YML:-$ROOT/.github/workflows/ci.yml}"
+WF_DIR="${WF_DIR:-$ROOT/.github/workflows}"
 fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
@@ -204,6 +205,18 @@ done
 mut=$'  lint:\n    steps:\n      - run: true\n        env:\n          LANG: C.UTF-8\n          LC_ALL: C.UTF-8'
 if k6_locale_ok "$mut"; then bad "K6 a step-level LANG passes for the job env"
 else ok "K6 a step-level LANG is not the job env"; fi
+
+k8_digests() { grep -hoE 'ghcr\.io/yotamleo-org/himmel-ci@sha256:[0-9a-f]{64}' "$1"/*.yml | sort -u; } # env-literal-ok: the CI image's own GHCR path, pinned by digest
+k8_agree() { [ "$(k8_digests "$1" | grep -c .)" -eq 1 ]; }
+if k8_agree "$WF_DIR"; then ok "K8 every workflow pins the same himmel-ci digest"
+else bad "K8 workflows pin different himmel-ci digests: $(k8_digests "$WF_DIR" | tr '\n' ' ')"; fi
+k8_tmp="$(mktemp -d "${TMPDIR:-/tmp}/k8.XXXXXX")" || exit 1
+cp "$WF_DIR"/*.yml "$k8_tmp"/
+k8_pin="$(grep -lE 'himmel-ci@sha256:[0-9a-f]{64}' "$k8_tmp"/*.yml | head -n 1)"
+sed 's#\(himmel-ci@sha256:\)[0-9a-f]\{64\}#\1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#' "$k8_pin" > "$k8_tmp/zz-other-digest.yml"
+if k8_agree "$k8_tmp"; then bad "K8 a workflow pinning another digest passes"
+else ok "K8 a workflow pinning another digest is caught"; fi
+rm -rf "$k8_tmp"
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2

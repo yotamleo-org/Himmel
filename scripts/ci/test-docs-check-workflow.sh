@@ -145,13 +145,13 @@ check_bump() {
     [ -f "$f" ] || { echo "bump-covers-docs-check"; return; }
     s=$(strip_comments "$f")
     line=$(grep -E 'sed -i' <<< "$s")
-    grep -qF '.github/workflows/ci.yml' <<< "$line" && grep -qF '.github/workflows/docs-check.yml' <<< "$line" || echo "bump-covers-docs-check"
+    grep -qE '^ *files="[$][(]grep -lE .*himmel-ci@sha256.* [.]github/workflows/[*][.]yml' <<< "$s" && grep -qF '${files% }' <<< "$line" || echo "bump-covers-docs-check"
 }
 
 got=$(check_file "$WF" | sort -u)
 if [ -z "$got" ]; then ok "docs-check.yml satisfies every property"; else bad "docs-check.yml violates: ${got//$'\n'/ }"; fi
 got=$(check_bump "$IMG_WF")
-if [ -z "$got" ]; then ok "ci-image.yml's bump instruction names ci.yml and docs-check.yml"; else bad "ci-image.yml violates: $got"; fi
+if [ -z "$got" ]; then ok "ci-image.yml's bump instruction lists every pinning workflow, grep-derived"; else bad "ci-image.yml violates: $got"; fi
 
 for mode in pr impacted; do
     if [ "$mode" = pr ]; then pinned=$(export SUITE_TIER_MODE=pr; swept_list); else pinned=$(export SUITE_TIER_MODE=impacted SUITE_CHANGED_SINCE=HEAD; swept_list); fi
@@ -211,7 +211,7 @@ fi
 if [ -f "$IMG_WF" ]; then
     tmp2=$(mktemp -d -t docs-check-img.XXXXXX) || exit 1
     trap 'rm -rf "${tmp:-}" "$tmp2"' EXIT
-    sed -e "/sed -i/s# .github/workflows/docs-check.yml##" "$IMG_WF" > "$tmp2/ci-image.yml"
+    sed -e '/sed -i/s#[$]{files% }#.github/workflows/ci.yml#' "$IMG_WF" > "$tmp2/ci-image.yml"
     if [ -n "$(check_bump "$tmp2/ci-image.yml")" ]; then ok "control: bump-covers-docs-check detected"; else bad "control: bump-covers-docs-check NOT detected"; fi
 fi
 
