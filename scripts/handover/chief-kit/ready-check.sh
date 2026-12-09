@@ -3098,7 +3098,7 @@ check_interaction() {
     if [ -r "$lib" ] && . "$lib" 2>/dev/null && declare -F interaction_call >/dev/null 2>&1; then
         _TIMEOUT_BIN=""
         # shellcheck source=../../lib/timeout-bin.sh
-        . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary leaves the base read unbounded; the call library judges its own tool
+        . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary skips the base read; the call library judges its own tool
         base=""
         [ -z "$_TIMEOUT_BIN" ] || base=$("$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json baseRefName --jq '.baseRefName' 2>/dev/null) || base=""  # swallow-ok: an unreadable base is passed empty and the call library answers target-unknown
         bound=$(s17_bound 15)
