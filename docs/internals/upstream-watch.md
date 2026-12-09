@@ -67,3 +67,26 @@ even from a capture path the wrapper does not cover.
 ## Test seams
 
 See the header of `scripts/upstreams/upstream-watch.sh` and `scripts/upstreams/test-upstream-watch.sh`.
+
+## Filing on an outside repo
+
+An issue we file on a repo we do not own is searched for first, so we stop filing duplicates
+(pingdotgg/t3code 46528 was closed as a duplicate of an older report). Before any filing path
+(`gh issue create -R`, `gh api repos/<o>/<r>/issues`, `/upstream-file`, a T3 or Codex thread
+brief), run the helper:
+
+```bash
+bash scripts/lib/outside-issue-search.sh --repo <owner/repo> --ticket <KEY> --query "<title keywords>" [--action new|comment|link]
+```
+
+It runs `gh search issues` and `gh search prs` (open and closed) for the query and its adjacent
+keyword pairs (a full-title query alone only finds a report that shares every word), then lists the
+merged hits, narrow queries weighing more. With no hit
+it records `new`. With a hit it asks for `--action`: `comment` or `link` instead of a new issue is
+the intent, `new` is allowed when the hits are a different problem. The record lands at
+`${HIMMEL_STATE_DIR:-$HOME/.himmel/state}/outside-issue-search/<KEY>/<owner>__<repo>.json`
+(repo, ticket, query, hits, action, timestamp). `--check --repo <r> --ticket <K> [--max-age <s>]`
+exits 0 on a record no older than `--max-age` (default 86400 s).
+
+A guard that refuses an outside-repo create with no fresh record is coming and is not live yet:
+until it lands, the search record is owed by hand.

@@ -69,6 +69,9 @@ Under the standing rules (`{{STATE_DIR}}/specs/standing-rules.md`), which bind y
   `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`, and merge through
   `{{HIMMEL_DIR}}/scripts/handover/merge-on-green.sh <pr> --go <GO file>`. Every gate runs. You are the
   one who runs them.
+- A worker files nothing on a repo we do not own before `{{HIMMEL_DIR}}/scripts/lib/outside-issue-search.sh --repo <owner/repo> --ticket <KEY> --query "<keywords>"`
+  has searched that repo's open and closed issues and PRs and recorded the chosen action (`new`, `comment` or `link`).
+  A match gets a comment or a link, not a new issue. A guard refusing a create with no fresh record is coming.
 - Dispatch design or audit threads to write the state-repo specs, plans and audits your work needs. The
   state repo commits to main by design.
 
