@@ -24,6 +24,7 @@
 # Usage: bash scripts/handover/test-arm-resume-proxy.sh
 # Exit:  0 = all pass, 1 = one or more failures.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ARM="$SCRIPT_DIR/arm-resume.sh"
@@ -415,6 +416,37 @@ else
     assert_not_contains "T9 launcher emitted WITHOUT the proxy block" "/livez" "$out"
     assert_not_contains "T9 no mode marker without the proxy block" "mode=" "$out"
 fi
+
+CS_BASH=""
+for _b in /usr/bin/bash /bin/bash; do [ -x "$_b" ] && { CS_BASH="$_b"; break; }; done
+CS="$TMP/cs"
+mkdir -p "$CS/cg/user.slice/user-$UID.slice/user@$UID.service"
+printf '%s\n' "cpuset cpu io memory pids" > "$CS/cg/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"
+printf '#!%s\nprintf "%%s\\n" "$*" >> "%s/busctl-calls"\nexit 0\n' "$CS_BASH" "$CS" > "$CS/busctl"
+# shellcheck disable=SC2016  # the stub's $ expands when the stub runs
+printf '#!%s\nprintf "x\\n" >> "%s/timeout-calls"\nwhile [ "${1:-}" = -k ]; do shift 3; done\nexec "$@"\n' "$CS_BASH" "$CS" > "$CS/timeout"
+chmod 755 "$CS/busctl" "$CS/timeout"
+CS_SD="$(cd -P "$(dirname "$ARM")" && pwd -P)"
+CS_WRAP="$CS_SD/fleet-slice-exec.sh"
+
+NOAT="$TMP/noat"; mkdir -p "$NOAT"
+for _f in /usr/bin/* /bin/*; do
+    case "${_f##*/}" in at|atq|atrm|batch|crontab|claude) ;; *) ln -sf "$_f" "$NOAT/${_f##*/}" 2>/dev/null ;; esac
+done
+CS_LINBIN="$TMP/cs-linbin"; mkdir -p "$CS_LINBIN"
+cp "$MACBIN/claude" "$MACBIN/atq" "$MACBIN/crontab" "$CS_LINBIN/"
+ln -sf "$(command -v python3)" "$NOAT/python3"
+CS_CLAUDE_Q=$(printf '%q' "$CS_LINBIN/claude")
+HO=$(make_handover)
+out=$(env -u HEADED_ARM_CPUSLICE HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" \
+    PATH="$CS_LINBIN:$NOAT" OSTYPE=linux-gnu HIMMEL_HEADROOM_PROXY=1 bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run --no-automerge 2>&1)
+rc=$?
+assert_rc "CS1 a Linux proxied crontab dry-run exits 0" 0 "$rc"
+assert_contains "CS1 the proxied tail opens with the _himmel_fleet definition" "_himmel_fleet() { if [ -r $CS_WRAP ]; then $CS_BASH -p $CS_WRAP $CS/busctl $CS/timeout " "$out"
+assert_contains "CS1 the proxied call goes through _himmel_fleet" "HEADROOM_OFFLINE=1 _himmel_fleet $CS_CLAUDE_Q " "$out"
+assert_eq() { if [ "$3" = "$2" ]; then echo "PASS $1"; else echo "FAIL $1 -- expected [$2], got [$3]"; FAILED=$((FAILED + 1)); fi; }
+assert_eq "CS1 both claude calls (proxied and bare fallback) go through _himmel_fleet" "2" "$(printf '%s\n' "$out" | grep -o "_himmel_fleet $CS_CLAUDE_Q" | grep -c .)"
+assert_not_contains "CS1 no claude call bypasses the function" "; $CS_CLAUDE_Q " "$out"
 
 if [ "$FAILED" -gt 0 ]; then
     echo "---"

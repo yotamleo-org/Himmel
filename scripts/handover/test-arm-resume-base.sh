@@ -14,6 +14,7 @@
 # scripts/handover/test-arm-resume-tier.sh (do not invent a new hermetic
 # pattern).
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 ARM="$(cd "$(dirname "$0")" && pwd)/arm-resume.sh"
 [ -x "$ARM" ] || chmod +x "$ARM"
@@ -271,6 +272,114 @@ out=$(GH_CMD="$GH_CWDCHECK" run_arm --time "$(future_time)" --handover "$HO_H" -
 rc=$?
 assert_rc "h: base-status.sh runs from the resolved work repo, not the launch cwd" 0 "$rc"
 assert_not_contains "h: gh stub never saw the wrong-cwd refusal" "invoked from wrong cwd" "$out"
+
+CS_BASH=""
+for _b in /usr/bin/bash /bin/bash; do [ -x "$_b" ] && { CS_BASH="$_b"; break; }; done
+CS="$TMP/cs"
+mkdir -p "$CS/cg/user.slice/user-$UID.slice/user@$UID.service"
+printf '%s\n' "cpuset cpu io memory pids" > "$CS/cg/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"
+printf '#!%s\nprintf "%%s\\n" "$*" >> "%s/busctl-calls"\nexit 0\n' "$CS_BASH" "$CS" > "$CS/busctl"
+# shellcheck disable=SC2016  # the stub's $ expands when the stub runs
+printf '#!%s\nprintf "x\\n" >> "%s/timeout-calls"\nwhile [ "${1:-}" = -k ]; do shift 3; done\nexec "$@"\n' "$CS_BASH" "$CS" > "$CS/timeout"
+chmod 755 "$CS/busctl" "$CS/timeout"
+CS_SD="$(cd -P "$(dirname "$ARM")" && pwd -P)"
+CS_WRAP="$CS_SD/fleet-slice-exec.sh"
+cs_tree() {
+    local t="$1" e b
+    mkdir -p "$t/scripts/handover"
+    for e in "$CS_SD/../.."/* "$CS_SD/../.."/.[!.]*; do b="${e##*/}"; [ "$b" = scripts ] || [ -e "$t/$b" ] || ln -s "$e" "$t/$b"; done
+    for e in "$CS_SD/.."/*; do b="${e##*/}"; [ "$b" = handover ] || ln -s "$e" "$t/scripts/$b"; done
+    for e in "$CS_SD"/*; do
+        b="${e##*/}"
+        case "$b" in arm-resume.sh|headed-arm.sh|fleet-slice-exec.sh) ;; *) ln -s "$e" "$t/scripts/handover/$b" ;; esac
+    done
+    cp "$CS_SD/arm-resume.sh" "$CS_SD/headed-arm.sh" "$t/scripts/handover/"
+    [ "${2:-}" = nowrapper ] || [ ! -e "$CS_WRAP" ] || cp "$CS_WRAP" "$t/scripts/handover/"
+    return 0
+}
+
+cs_eq() {
+    local e a
+    e=$(printf '%s\n' "$2" | sed 's/session\.[A-Za-z0-9]*/session.X/g'); a=$(printf '%s\n' "$3" | sed 's/session\.[A-Za-z0-9]*/session.X/g')
+    if [ "$a" = "$e" ]; then echo "PASS $1"; else echo "FAIL $1 -- expected [$2], got [$3]"; FAILED=$((FAILED + 1)); fi
+}
+cs_arm() {
+    local arm="$1"; shift
+    local -a kv=()
+    while [ "$#" -gt 0 ] && [ "$1" != -- ]; do kv+=("$1"); shift; done
+    shift
+    env -u HEADED_ARM_CPUSLICE HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" \
+        ${kv[@]+"${kv[@]}"} PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu bash "$arm" --time "$(future_time)" --handover "$HO_CS" --dry-run "$@"
+}
+HO_CS=$(make_handover)
+
+cs_tree "$TMP/cs-consult-tree"
+rm -f "$CS/busctl-calls" "$CS/timeout-calls"
+out=$(cs_arm "$TMP/cs-consult-tree/scripts/handover/arm-resume.sh" WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 FLEET_SLICE_PROC_CGROUP="$CS/x" -- 2>&1)
+rc=$?
+assert_rc "CS-consult a consult with the four seams set still exits 2" 2 "$rc"
+assert_contains "CS-consult the existing refusal text" "refusing to arm from inside a consult" "$out"
+cs_eq "CS-consult no seam binary ran (the recorder logs are empty)" "none" "$([ -s "$CS/busctl-calls" ] || [ -s "$CS/timeout-calls" ] && echo ran || echo none)"
+
+out=$(cs_arm "$ARM" HEADED_ARM_CGROUP_ROOT="$TMP/cs-no-cg" -- 2>"$TMP/cs-noted.err")
+rc=$?
+assert_rc "CS-noted a noted off still arms (dry run)" 0 "$rc"
+assert_contains "CS-noted the WARN is on stderr, in D5's words" "arm-resume: WARN CPU slice NOT applied for " "$(cat "$TMP/cs-noted.err")"
+assert_contains "CS-noted the WARN names the reason" "(cpu not delegated) - launching unthrottled" "$(cat "$TMP/cs-noted.err")"
+assert_not_contains "CS-noted the body has no wrapper" "fleet-slice-exec.sh" "$out"
+assert_contains "CS-noted the body still launches claude" "--autocompact" "$out"
+
+mac_out=$(env -u HEADED_ARM_CPUSLICE HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" \
+    PATH="$SCHED_STUB:$PATH" OSTYPE=darwin23 ARM_TERMINAL_APP=Terminal bash "$ARM" --time "$(future_time)" --handover "$HO_CS" --dry-run 2>&1)
+mac_off=$(env HEADED_ARM_CPUSLICE=off HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" \
+    PATH="$SCHED_STUB:$PATH" OSTYPE=darwin23 ARM_TERMINAL_APP=Terminal bash "$ARM" --time "$(future_time)" --handover "$HO_CS" --dry-run 2>&1)
+cs_eq "CS-control macOS open -a gives the runner body of the off decision, byte for byte" "$mac_off" "$mac_out"
+assert_not_contains "CS-control macOS output has no wrapper, WARN or cpuslice text" "CPU slice" "$mac_out"
+lin_on=$(cs_arm "$ARM" -- 2>&1)
+lin_off=$(env HEADED_ARM_CPUSLICE=off PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu bash "$ARM" --time "$(future_time)" --handover "$HO_CS" --dry-run 2>&1)
+assert_not_contains "CS-control the off decision's body has no wrapper" "fleet-slice-exec.sh" "$lin_off"
+assert_contains "CS-control the on decision's body has the wrapper (the CONTROL row differs from it)" "fleet-slice-exec.sh" "$lin_on"
+
+CS_LIST="$(sed -n 's/^CPUSLICE_SEAMS="\(.*\)"$/\1/p' "$CS_SD/headed-arm.sh" | head -n 1)"
+CS_ENTRY="$(jq -r '.["scripts/handover/arm-resume.sh"].seam_env_vars[]' "$CS_SD/../chokepoints.json" 2>/dev/null | sort | tr '\n' ' ')"
+# shellcheck disable=SC2086  # the list is words by design
+cs_eq "CS-list headed-arm.sh names D4 rule 2's four seams in one list" "4" "$(printf '%s\n' $CS_LIST | grep -c .)"
+cs_miss=""
+for _s in $CS_LIST; do case " $CS_ENTRY" in *" $_s "*) ;; *) cs_miss="$cs_miss $_s" ;; esac; done
+cs_eq "CS-list the arm-resume.sh registry entry holds all four names" "" "$cs_miss"
+cs_eq "CS-list BC6: no headed-arm.sh registry entry" "false" "$(jq -r 'has("scripts/handover/headed-arm.sh")' "$CS_SD/../chokepoints.json" 2>/dev/null)"
+cs_eq "CS-list BC6: the headed-arm-worker.sh entry carries none of the new seams" "0" "$(jq -r '[.["scripts/handover/chief-kit/headed-arm-worker.sh"].seam_env_vars[] | select(test("BUSCTL|CGROUP_ROOT|FLEET_SLICE|HEADED_ARM_TIMEOUT"))] | length' "$CS_SD/../chokepoints.json" 2>/dev/null)"
+
+mkdir -p "$TMP/cs-par/proc" "$TMP/cs-par/repo"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/cs-par/konsole"; printf '#!/bin/sh\nexit 1\n' > "$TMP/cs-par/pgrep"
+chmod 755 "$TMP/cs-par/konsole" "$TMP/cs-par/pgrep"
+cs_tree "$TMP/cs-par-nowrap" nowrapper
+cs_fx_env() {
+    case "$1" in
+        nobusctl) echo "HEADED_ARM_BUSCTL=$TMP/cs-missing" ;;
+        notimeout) echo "HEADED_ARM_TIMEOUT=$TMP/cs-missing" ;;
+        nocpu) echo "HEADED_ARM_CGROUP_ROOT=$TMP/cs-no-cg" ;;
+        *) echo "CS_NOOP=1" ;;
+    esac
+}
+for fx in "nobusctl:no busctl" "notimeout:no timeout" "nowrapper:no wrapper" "nocpu:cpu not delegated" "on:on"; do
+    name="${fx%%:*}"; want="${fx#*:}"
+    ha="$CS_SD/headed-arm.sh"; ar="$ARM"
+    if [ "$name" = nowrapper ]; then ha="$TMP/cs-par-nowrap/scripts/handover/headed-arm.sh"; ar="$TMP/cs-par-nowrap/scripts/handover/arm-resume.sh"; fi
+    ha_out=$(env -u HEADED_ARM_CPUSLICE HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" "$(cs_fx_env "$name")" \
+        HEADED_ARM_UNAME=Linux UNGUARDED_LAUNCH_OK=1 KONSOLE_CMD="$TMP/cs-par/konsole" PGREP_CMD="$TMP/cs-par/pgrep" HEADED_ARM_REPO="$TMP/cs-par/repo" HEADED_ARM_PROC="$TMP/cs-par/proc" \
+        bash "$ha" --dry-run "HIMMEL-cs-par-$name" "$HO_CS" "$TMP/cs-par/signal" 9999999999 "$TMP/cs-par/log" 2>&1)
+    ar_out=$(cs_arm "$ar" "$(cs_fx_env "$name")" -- 2>"$TMP/cs-par/ar.err")
+    ar_err=$(cat "$TMP/cs-par/ar.err")
+    assert_contains "CS-parity $name: headed-arm.sh reached its decision (cpuslice=$want)" "headed-arm: cpuslice=$([ "$want" = on ] && echo on || echo "off:$want")" "$ha_out"
+    if [ "$want" = on ]; then
+        assert_contains "CS-parity $name: arm-resume.sh renders the wrapper prefix" "$CS_BASH -p " "$ar_out"
+        assert_not_contains "CS-parity $name: arm-resume.sh writes no WARN" "CPU slice NOT applied" "$ar_err"
+    else
+        assert_contains "CS-parity $name: arm-resume.sh reached its decision (WARN reason $want)" "($want) - launching unthrottled" "$ar_err"
+        assert_not_contains "CS-parity $name: arm-resume.sh renders no wrapper" "fleet-slice-exec.sh" "$ar_out"
+    fi
+done
 
 echo "---"
 if [ "$FAILED" -gt 0 ]; then

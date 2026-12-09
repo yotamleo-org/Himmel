@@ -16,6 +16,7 @@
 # scheduler jobs are created, EXCEPT the audit-field cases (LG6a/LG6b) which
 # need a real (stubbed) arm so the telemetry "armed" record is emitted.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 ARM="$(cd "$(dirname "$0")" && pwd)/arm-resume.sh"
 [ -x "$ARM" ] || chmod +x "$ARM"

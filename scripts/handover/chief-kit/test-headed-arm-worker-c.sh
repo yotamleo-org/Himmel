@@ -1693,6 +1693,38 @@ env -i PATH="$RL/bin:$PATH" HOME="$RL/home" WORKER_SESSION_PROFILE_READINESS=1 \
 check "readiness exec with a PATH claude: the same array reaches the binary" "$(cat "$rl_rec" 2>/dev/null || true)" "$rl_pre$rl_tail_default"
 
 
+cs9227="$tmp/cs9227"; mkdir -p "$cs9227/cg/user.slice/user-$UID.slice/user@$UID.service"
+printf '%s\n' "cpuset cpu io memory pids" > "$cs9227/cg/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"
+printf '#!%s\nexit 0\n' "$(command -v bash)" > "$cs9227/busctl"
+# shellcheck disable=SC2016  # the stub's $ expands when the stub runs
+printf '#!%s\nwhile [ "${1:-}" = -k ]; do shift 3; done\nexec "$@"\n' "$(command -v bash)" > "$cs9227/timeout"
+chmod 755 "$cs9227/busctl" "$cs9227/timeout"
+cs9227_wrap="$(cd -P "$HERE/.." && pwd -P)/fleet-slice-exec.sh"
+cs9227_launch() {
+  local tag="$1" un="$2" sw="$3" d
+  d="$tmp/c9227-$tag"
+  mk_launch_stubs "$d" "PROJ-9227-$tag"; mkdir -p "$tmp/repo9227-$tag"
+  (
+    if [ -n "$sw" ]; then export HEADED_ARM_CPUSLICE="$sw"; else unset HEADED_ARM_CPUSLICE; fi
+    export HEADED_ARM_UNAME="$un" HEADED_ARM_BUSCTL="$cs9227/busctl" HEADED_ARM_TIMEOUT="$cs9227/timeout" HEADED_ARM_CGROUP_ROOT="$cs9227/cg"
+    RUN_WORKER_ARGS=--no-profile run_worker "$d" "$tmp/repo9227-$tag" "PROJ-9227-$tag" "claude-sonnet-5" >"$d/stdout" 2>&1
+  ); cs9227_rc=$?
+  wait_record "$d" || true
+  cs9227_rec="$(cat "$d/record" 2>/dev/null || true)"
+  cs9227_out="$(cat "$d/stdout" 2>/dev/null || true) $(cat "$d/log" 2>/dev/null || true)"
+}
+cs9227_launch on Linux ""
+check "cpuslice on: the worker launch exits 0" "$cs9227_rc" "0"
+contains "cpuslice on: the konsole -e argv starts with the wrapper prefix" "$cs9227_rec" "-e /usr/bin/bash -p $cs9227_wrap $cs9227/busctl $cs9227/timeout"
+cs9227_launch darwin Darwin ""
+check "cpuslice, macOS shim: the worker launch exits 0" "$cs9227_rc" "0"
+not_contains "cpuslice, macOS shim: no prefix" "$cs9227_rec" "fleet-slice-exec"
+not_contains "cpuslice, macOS shim: no cpuslice line, WARN or bullet text" "$cs9227_out" "CPU slice"
+cs9227_launch off Linux off
+check "cpuslice off switch: the worker launch exits 0" "$cs9227_rc" "0"
+not_contains "cpuslice off switch: no prefix" "$cs9227_rec" "fleet-slice-exec"
+not_contains "cpuslice off switch: no WARN" "$cs9227_out" "CPU slice"
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-headed-arm-worker-c.sh"

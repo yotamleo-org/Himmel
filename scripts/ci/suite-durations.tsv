@@ -565,6 +565,7 @@ scripts/handover/test-cache-health-line.sh	0
 scripts/handover/test-cap-reset-time.sh	3
 scripts/handover/test-compound-distill.sh	5
 scripts/handover/test-compound-extract.sh	1
+scripts/handover/test-fleet-slice-exec.sh	10
 scripts/handover/test-flush.sh	2
 scripts/handover/test-friction-gate-docs.sh	0
 scripts/handover/test-generate-morning-briefing.sh	28

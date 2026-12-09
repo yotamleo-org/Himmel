@@ -25,6 +25,7 @@
 # --list minus "1879": a section added there and forgotten here silently drops
 # back out of per-PR coverage.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 cd "$(dirname "$0")" || exit 1
 out="$(mktemp "${TMPDIR:-/tmp}/arm-resume-fast.XXXXXX")" || exit 1
 trap 'rm -f "$out"' EXIT
