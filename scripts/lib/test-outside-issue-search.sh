@@ -65,9 +65,16 @@ check "pair variants named" "$(grep -c -E -- '-- (alpha beta|beta gamma)$' "$tmp
 check "hits merged across variants" "$(jq -r '[.hits[]|select(.kind=="issue")]|length' "$REC")" 1
 check "merged hit counts every query" "$(jq -r '[.hits[]|select(.kind=="issue")][0].matched' "$REC")" 3
 
-chmod a-w "$(dirname "$REC")"
-check "unremovable old record: exit 1" "$(bash "$SUT" --repo o/r --ticket TICKET_A --query bug >/dev/null 2>&1; echo $?)" 1
-chmod u+w "$(dirname "$REC")"
+if [ "$(id -u)" -eq 0 ]; then
+    echo "skip - unremovable old record (root ignores directory permissions)"
+else
+    chmod a-w "$(dirname "$REC")" || fails=$((fails + 1))
+    out=$(bash "$SUT" --repo o/r --ticket TICKET_A --query bug 2>&1 >/dev/null)
+    rc=$?
+    chmod u+w "$(dirname "$REC")" || fails=$((fails + 1))
+    check "unremovable old record: exit 1" "$rc" 1
+    check "unremovable old record: says so" "$(printf '%s' "$out" | grep -c 'cannot remove the previous record')" 1
+fi
 
 check "bad repo" "$(bash "$SUT" --repo nope --ticket TICKET_A --query q >/dev/null 2>&1; echo $?)" 2
 check "bad ticket (path escape)" "$(bash "$SUT" --repo o/r --ticket '../x' --query q >/dev/null 2>&1; echo $?)" 2
