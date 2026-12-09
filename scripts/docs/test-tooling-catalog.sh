@@ -187,16 +187,20 @@ else
 fi
 
 if d=$(fixture qprose); then
-    printf '\nIs it scripts/ghost-prose.sh? Or (scripts/ghost-prose2.sh?) too.\n' >>"$d/docs/tooling-catalog.md"
-    expect_fail "existence: a missing script followed by a prose ? still fails" "$d" "names scripts/ghost-prose.sh, which does not exist"
-    expect_fail "existence: a missing script followed by ?) still fails" "$d" "names scripts/ghost-prose2.sh, which does not exist"
+    if printf '\nIs it scripts/ghost-prose.sh? Or (scripts/ghost-prose2.sh?) too.\n' >>"$d/docs/tooling-catalog.md"; then
+        expect_fail "existence: a missing script followed by a prose ? still fails" "$d" "names scripts/ghost-prose.sh, which does not exist"
+        expect_fail "existence: a missing script followed by ?) still fails" "$d" "names scripts/ghost-prose2.sh, which does not exist"
+    else
+        bad "qprose: fixture" "could not append to the fixture page"
+    fi
 else
     bad "qprose: fixture" "could not build the fixture"
 fi
 
 if d=$(fixture qglob); then
-    printf '\nGlob form scripts/test-?.sh and scripts/test-??.sh is not a path.\n' >>"$d/docs/tooling-catalog.md"
-    if bash "$GEN" --check --root "$d" >/dev/null 2>&1; then
+    if ! printf '\nGlob form scripts/test-?.sh and scripts/test-??.sh is not a path.\n' >>"$d/docs/tooling-catalog.md"; then
+        bad "qglob: fixture" "could not append to the fixture page"
+    elif bash "$GEN" --check --root "$d" >/dev/null 2>&1; then
         ok "existence: a ? glob is not read as a missing path"
     else
         bad "existence: a ? glob is not read as a missing path"
