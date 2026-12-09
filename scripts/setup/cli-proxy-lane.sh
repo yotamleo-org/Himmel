@@ -45,7 +45,7 @@ VER_STAMP="$DIR/cli-proxy-api.version"
 PORT=8317
 RETRY_COUNT=3
 RETRY_INTERVAL=30
-VERSION="8.1.11"
+VERSION="8.1.16"
 if [ -n "${CLIPROXY_API_VERSION-}" ] || [ -n "${CLIPROXY_API_SHA256-}" ]; then
   if [ -z "${CLIPROXY_API_VERSION-}" ] || [ -z "${CLIPROXY_API_SHA256-}" ]; then
     echo "cli-proxy-lane: CLIPROXY_API_VERSION and CLIPROXY_API_SHA256 must be set together (the sha256 of that release's linux_amd64 asset)" >&2
@@ -64,7 +64,7 @@ fi
 RELEASE_BASE="https://github.com/router-for-me/CLIProxyAPI/releases/download/v${VERSION}"
 ASSET="CLIProxyAPI_${VERSION}_linux_amd64.tar.gz"
 RELEASE_URL="${RELEASE_BASE}/${ASSET}"
-ASSET_SHA256="413014c2c65798a49ba4d2727c981da440fb856a8416ca92cd0a0b96aaa65af2"
+ASSET_SHA256="549a7c762f54f47a2b92bca7c2cca66ebe1af8fa28df5ecf0ff134d658e341de"
 [ -n "${CLIPROXY_API_SHA256-}" ] && ASSET_SHA256="$CLIPROXY_API_SHA256"
 
 UNIT_NAME="cli-proxy-api.service"
