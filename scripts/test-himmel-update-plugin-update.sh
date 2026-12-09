@@ -893,6 +893,51 @@ assert_contains "(11344-d11) the missing lib is named" "ERROR: scripts/lib/plugi
 if [ "$rc_d" -ne 0 ]; then assert_pass "(11344-d11) the run fails (rc=$rc_d)"; else assert_fail "(11344-d11) rc=0 — out: $out_d"; fi
 if [ -z "$log_d" ]; then assert_pass "(11344-d11) no plugin is uninstalled or installed"; else assert_fail "(11344-d11) claude was invoked: $log_d"; fi
 
+echo "Test: (12026) the catch-up updates the USER-scope entry --versions reads, not the cwd project entry"
+make_mock_clone
+mkdir -p "$CHECKOUT_DIR/marketplace/.claude-plugin" "$CHECKOUT_DIR/marketplace/plugins/himmel-ops/.claude-plugin"
+cat > "$CHECKOUT_DIR/marketplace/.claude-plugin/marketplace.json" <<'EOF'
+{ "name": "himmel", "plugins": [ { "name": "himmel-ops", "source": "./plugins/himmel-ops" } ] }
+EOF
+printf '{"name":"himmel-ops","version":"0.4.242"}\n' > "$CHECKOUT_DIR/marketplace/plugins/himmel-ops/.claude-plugin/plugin.json"
+fake_home_scope="$TMP/fake-home-scope"
+mkdir -p "$fake_home_scope/.claude/plugins"
+printf '{"enabledPlugins":{"himmel-ops@himmel":true}}\n' > "$fake_home_scope/.claude/settings.json"
+jq -n --arg p "$CHECKOUT_DIR" '{version:2,plugins:{"himmel-ops@himmel":[
+  {scope:"user",version:"0.4.240",installPath:"/x/0.4.240"},
+  {scope:"project",projectPath:$p,version:"0.4.240",installPath:"/x/0.4.240"}]}}' \
+    > "$fake_home_scope/.claude/plugins/installed_plugins.json"
+claude_stub_scope="$TMP/claude-scope-stub"
+cat > "$claude_stub_scope" <<'EOF'
+#!/bin/bash
+[ "$1 $2" = "plugin update" ] || exit 0
+spec="$3"; name="${spec%@*}"; scope=""
+[ "${4:-}" = "--scope" ] && scope="${5:-}"
+reg="$HOME/.claude/plugins/installed_plugins.json"
+new="$(jq -r .version "$DRIFT_SCOPE_TREE/$name/.claude-plugin/plugin.json")"
+if [ -z "$scope" ]; then
+    jq -e --arg k "$spec" --arg p "$PWD" '.plugins[$k][] | select(.scope == "project" and .projectPath == $p)' "$reg" >/dev/null && scope=project || scope=user
+fi
+jq --arg k "$spec" --arg s "$scope" --arg v "$new" --arg p "$PWD" \
+    '.plugins[$k] |= map(if .scope == $s and ($s == "user" or .projectPath == $p) then .version = $v else . end)' "$reg" > "$reg.new" && mv "$reg.new" "$reg"
+exit 0
+EOF
+chmod +x "$claude_stub_scope"
+rc=0
+USERPROFILE='' HOME="$fake_home_scope" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_scope" DRIFT_SCOPE_TREE="$CHECKOUT_DIR/marketplace/plugins" \
+      HERMES_HOME="$TMP/no-hermes" CLAUDE_USER_SETTINGS="$fake_home_scope/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" >/dev/null 2>&1 || rc=$?
+out_scope="$(USERPROFILE='' HOME="$fake_home_scope" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_scope" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$fake_home_scope/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --versions 2>&1)" || true
+user_ver_scope="$(jq -r '.plugins["himmel-ops@himmel"][] | select(.scope == "user") | .version' "$fake_home_scope/.claude/plugins/installed_plugins.json")"
+if [ "$user_ver_scope" = "0.4.242" ]; then
+    assert_pass "(12026) the user-scope entry reads the checkout version after one update run"
+else
+    assert_fail "(12026) the user-scope entry reads the checkout version after one update run — got '$user_ver_scope'"
+fi
+assert_not_contains "(12026) --versions reports no plugin version drift after the update" "version drift" "$out_scope"
+
 echo ""
 echo "=== $pass passed, $fail failed ==="
 [ "$fail" -eq 0 ]

@@ -2953,11 +2953,16 @@ EOF
         done
         return 0
     fi
-    local failed=""
+    local failed="" scope_arg
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
-        echo "    ==> claude plugin update $spec"
-        "$claude_bin" plugin update "$spec" </dev/null || failed="$failed $spec"
+        scope_arg=""
+        if [ -f "$installed" ] && jq -e --arg k "$spec" '[.plugins[$k][]? | select(.scope == "user")] | length > 0' "$installed" >/dev/null 2>&1; then
+            scope_arg="--scope user"
+        fi
+        echo "    ==> claude plugin update $spec${scope_arg:+ $scope_arg}"
+        # shellcheck disable=SC2086  # scope_arg is empty or the two words "--scope user"
+        "$claude_bin" plugin update "$spec" $scope_arg </dev/null || failed="$failed $spec"
     done <<EOF
 $specs
 EOF
