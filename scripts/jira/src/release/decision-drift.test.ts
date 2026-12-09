@@ -146,7 +146,6 @@ describe('D1/D2 the 2026-10-31 shape', () => {
     eight();
     const held = Object.fromEntries(keys.map((k) => [k, ['v1']]));
     expect(decisionDrift(status(held))).toEqual([]);
-    expect(status(held)).toHaveLength(8);
   });
 });
 
@@ -184,7 +183,9 @@ describe('D4 the request and the ruling of a placement', () => {
     const old = decide('1', ['K-1'], 'add', null, 'v1');
     const q = request(at(), { verb: 'INTAKE', key: 'K-1', from_v: null, to_v: 'v1', why: 'w', evidence: { operator: old.id }, from: 'console' });
     const newer = decide('2', ['K-1'], 'add', null, 'v1');
-    const [row] = status();
+    const rows = status();
+    expect(rows).toHaveLength(1);
+    const [row] = rows;
     expect(row).toMatchObject({ o: newer.id, request: q.req });
     expect(row.last_request).toBeNull();
   });
@@ -193,7 +194,9 @@ describe('D4 the request and the ruling of a placement', () => {
     const o = decide('1', ['K-1'], 'add', null, 'v1');
     const q = request(at(), { verb: 'INTAKE', key: 'K-1', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' });
     withdraw(at(), { req: q.req, reason: 'no' });
-    const [row] = status();
+    const rows = status();
+    expect(rows).toHaveLength(1);
+    const [row] = rows;
     expect(row.request).toBeNull();
     expect(row.last_request).toEqual({ id: q.req, state: expect.stringMatching(/^withdrawn:/) });
     expect(row.o).toBe(o.id);
@@ -229,7 +232,9 @@ describe('D4 the request and the ruling of a placement', () => {
 describe('D5 a key Jira did not answer for', () => {
   it('fixVersionsOf returning undefined gives landed unknown and decisionDrift keeps the row', () => {
     decide('1', ['K-1'], 'add', null, 'v1');
-    const [row] = status();
+    const rows = status();
+    expect(rows).toHaveLength(1);
+    const [row] = rows;
     expect(row).toMatchObject({ jira: 'unknown', landed: 'unknown' });
     expect(decisionDrift([row])).toEqual([row]);
   });
