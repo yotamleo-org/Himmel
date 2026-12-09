@@ -7,7 +7,6 @@ import { baselineId, effectOn, terminalOf } from './reducer.js';
 import { checkWords, decisionsDirFor, resolveDecision } from './verbatim.js';
 import type { Baseline, Declaration, EventRow, GoProof, IssueSnap, OperatorRow, OutOfVersionRow, RequestRow } from './types.js';
 import { appendOperator, type Ctx, f, latestRequests, type Loaded, locked, lockedAcross, operatorFence, readMirror, readOperatorRecords, type ReleaseRecord, ts } from './engine-core.js';
-import { sealPin } from './pin-repin.js';
 import { mirrorState, type MirrorState } from '../mirror-cursor.js';
 
 export function declare(ctx: Ctx, o: { project: string; versions: string[]; decision: string; verbatim: string; mode: Declaration['mode'] }): Declaration {
@@ -75,7 +74,6 @@ export function decisionWords(ctx: Ctx, decision: string, words: string): Decisi
   const d = resolveDecision(decisionsDirFor(ctx.dir), decision);
   const c = checkWords(d.text, words);
   if (!c.ok) throw new Error(`release: --words for decision ${decision} (${d.rel}): ${c.why}`);
-  sealPin(ctx, d.path, d.sha256);
   return { decision_file: d.rel, decision_sha256: d.sha256, words: 1 };
 }
 
