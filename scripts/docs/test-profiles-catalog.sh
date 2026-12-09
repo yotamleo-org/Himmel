@@ -15,7 +15,7 @@ trap 'rm -rf "$TMP"' EXIT
 pass=0
 fail=0
 ok() { pass=$((pass + 1)); printf 'ok   %s\n' "$1"; }
-bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '       %s\n' "$2"; }
+bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; if [ -n "${2:-}" ]; then printf '       %s\n' "$2"; fi; }
 
 mkfix() {
     local d="$TMP/$1"
@@ -86,6 +86,9 @@ bash "$GEN" --check --root "$d" >/dev/null 2>"$TMP/missing.err"; rc=$?
 [ "$rc" = 1 ] && grep -qF 'is missing' "$TMP/missing.err" && ok "--check exits 1 with 'is missing' when the page is gone" || bad "--check with the page missing: rc=$rc" "$(cat "$TMP/missing.err")"
 bash "$GEN" --root "$d" >/dev/null 2>&1
 [ "$(check_rc "$d")" = 0 ] && ok "--check GREEN after regenerating the missing page" || bad "--check not GREEN after regenerating the missing page"
+
+d=$(mkfix rel) && (cd "$TMP" && bash "$GEN" --check --root rel >/dev/null 2>&1); rc=$?
+[ "$rc" = 0 ] && ok "--root accepts a relative directory" || bad "--root with a relative directory rc=$rc"
 
 PAGE="$ROOT/docs/profiles-catalog.md"
 for needle in '## Near-duplicates (no pruning)' '`worker-*`' '`judge` and `judge-ro`' 'judge-ro adds Write' '`design`, `chief`' '`creative` exists only in `scripts/t3/antigravity-profiles.json`'; do

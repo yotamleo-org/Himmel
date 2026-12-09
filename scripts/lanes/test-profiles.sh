@@ -21,7 +21,7 @@ export HIMMEL_ROUTE_LEDGER="$TMP/ledger.jsonl"
 pass=0
 fail=0
 ok() { pass=$((pass + 1)); printf 'ok   %s\n' "$1"; }
-bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '       %s\n' "$2"; }
+bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; if [ -n "${2:-}" ]; then printf '       %s\n' "$2"; fi; }
 
 LIST=$(bash "$PROFILES" list); rc=$?
 [ "$rc" = 0 ] && ok "list exits 0" || bad "list rc=$rc"

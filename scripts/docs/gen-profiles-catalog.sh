@@ -22,7 +22,7 @@ command -v node >/dev/null 2>&1 || { echo "gen-profiles-catalog: node required" 
 python3 -I - "$root" "$mode" <<'PY'
 import glob, json, os, re, subprocess, sys
 
-root, mode = sys.argv[1], sys.argv[2]
+root, mode = os.path.abspath(sys.argv[1]), sys.argv[2]
 PAGE = "docs/profiles-catalog.md"
 INSTALL_GLOB = "docs/setup/profiles/*.install-profile.json"
 LAUNCH = "scripts/lanes/plugin-profiles.json"
