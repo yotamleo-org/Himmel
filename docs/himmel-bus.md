@@ -32,8 +32,9 @@ A session's identity is `(name, pid, start time)`, written under
 `peers/<name>.json` by the **launcher** when it starts the session. A session
 never registers or binds itself; the one exception is an Antigravity chief, which
 runs `agy-chief` from inside its own thread. The CLI and MCP server stamp a caller by its
-nearest `claude` ancestor whose bound pid and start time match; a nested or
-pid-reused `claude` is `identity unbound`, and `send` and `wait` refuse for it.
+nearest `claude` ancestor (an Antigravity chief: its own `agy` process) whose bound pid and
+start time match; a nested or pid-reused `claude` is `identity unbound`, and `send` and
+`wait` refuse for it.
 Names are single-use once bound.
 
 ## CLI

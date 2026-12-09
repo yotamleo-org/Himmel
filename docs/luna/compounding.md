@@ -74,7 +74,7 @@ Fully-chained clips (harvested + processed + in-synthesis) are graduated to
 Use `/pipeline-cadence` to arm the OS scheduler for the standard cadence. It
 registers one cron job per stage group: a no-LLM fetch probe of the clip
 sources, harvest + triage, synthesize + archive, and a vault-lint health run.
-Each job launches with an explicit cheap `--model` pin, so the cadence never
+Each of the three Claude jobs launches with an explicit cheap `--model` pin, so the cadence never
 inherits your saved default tier; the cheap pins are what make the nightly
 synthesize run affordable.
 
