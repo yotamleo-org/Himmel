@@ -101,4 +101,6 @@ Results lines in the main chief doc with
 An idle queue is no reason to retire: write `LANE-IDLE` and end your turn to wait for the next wake from the
 main chief or a delegated child completion. Retire only when your own context runs low. Then write
 `{{STATE_DIR}}/HIMMEL-{{PROVIDER}}-lane-chief-HANDOFF-<date>-{{N}}.md` and a Results line
-`LANE-CHIEF-RETIRING handoff=<path>`.
+`SUBCHIEF-RETIRING handoff=<path>` (exactly that bullet; the chief waiter raises `DUTY subchief-successor-owed` from
+it until a running thread titled `sub-chief` or `lane-chief` was created after the handoff, or the chief records
+`SUBCHIEF-STARTED <thread id>`).
