@@ -21,15 +21,15 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | animejs-skills | https://github.com/BowTiedSwan/animejs-skills | BowTiedSwan | Unknown (not declared upstream) | cf2bed8d6654a6cfd02d3ff11b74ff3a7a7631e2 |
 | anthropic-design-skills | https://github.com/anthropics/skills | anthropics | Mixed: Apache-2.0 design skills; source-available docx/pdf/pptx/xlsx (per-skill LICENSE.txt) | c82f95bc9d46711013adb11f692bcd915f559ce0 |
 | anydesign | https://github.com/uxKero/anydesign | uxKero | MIT | v0.6.0 |
-| builder-visual | https://github.com/BuilderIO/skills | BuilderIO | MIT | d5f5b84927772e670ec500ed0f3210c25b422243 |
-| claude-obsidian | https://github.com/AgriciDaniel/claude-obsidian | AgriciDaniel | MIT | v3.0.1 |
+| builder-visual | https://github.com/BuilderIO/skills | BuilderIO | MIT | 19f45ceeab049e49a6689eee51ff1fe81959f018 |
+| claude-obsidian | https://github.com/AgriciDaniel/claude-obsidian | AgriciDaniel | MIT | v3.1.0 |
 | cook | https://github.com/Leonxlnx/cook | Leonxlnx | MIT | b23cac6fd9439dfddcab61b14808e7bf72549b46 |
 | design-dna | https://github.com/zanwei/design-dna | zanwei | MIT | 593e39bc9e3652734653bd75544a333d7d43615e |
 | design-md | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
-| diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | 8a6398c954b61fd98e0a7cfbd4f384ec10e1b7d6 |
+| diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | d493a68c765801dc4dd656f023d30534df41f51a |
 | domain-modeling | https://github.com/mattpocock/skills | Matt Pocock (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/domain-modeling/VENDORED.md) |
 | emilkowalski-skills | https://github.com/emilkowalski/skills | Emil Kowalski | MIT | f2a50de0df80919bea4a498af1c7d2b38bce5ebf |
-| find-docs | https://github.com/upstash/context7 | Upstash | MIT | 864b5aaa70c18658aa052de12e7d19ef9ba49cc4 |
+| find-docs | https://github.com/upstash/context7 | Upstash | MIT | 1a77754d9e40ecf82849bd55bd5917dc2116cf1c |
 | frontend-slides | https://github.com/zarazhangrui/frontend-slides | zarazhangrui | MIT | v2.1.0 |
 | graphify | https://github.com/Graphify-Labs/graphify | Graphify-Labs / yotamleo (wrapper) | Apache-2.0 | [Package pin](../scripts/lib/graphify-bin.sh) |
 | gsap-skills | https://github.com/greensock/gsap-skills | greensock | MIT | aed9cfd3277740755f6bfc1155c7aa645403b760 |

@@ -1522,18 +1522,18 @@ test('lane-impl, lane-review and lane-content drop i-have-adhd; telegram keeps i
   }
 });
 
-test('claude-obsidian is pinned to upstream tag v3.0.1, in the install pin and both drift registries', () => {
+test('claude-obsidian is pinned to upstream tag v3.1.0, in the install pin and both drift registries', () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const mp = JSON.parse(readFileSync(join(root, 'marketplace', '.claude-plugin', 'marketplace.json'), 'utf8'));
   const entry = mp.plugins.find((x) => x.name === 'claude-obsidian');
   assert.equal(entry?.source?.url, 'https://github.com/AgriciDaniel/claude-obsidian.git');
-  assert.equal(entry.source.ref, 'v3.0.1');
+  assert.equal(entry.source.ref, 'v3.1.0');
   assert.ok(!('sha' in entry.source), 'a bare sha is not installable; pin the tag');
-  assert.ok(entry.description.includes('v3.0.1'), 'description names the pinned version');
+  assert.ok(entry.description.includes('v3.1.0'), 'description names the pinned version');
   const pu = JSON.parse(readFileSync(join(root, 'scripts', 'plugin-upstreams.json'), 'utf8'));
-  assert.equal(pu['claude-obsidian'].synced_base, 'v3.0.1');
+  assert.equal(pu['claude-obsidian'].synced_base, 'v3.1.0');
   const up = JSON.parse(readFileSync(join(root, 'scripts', 'upstreams.json'), 'utf8'));
-  assert.equal(up.entries.find((e) => e.name === 'claude-obsidian')?.synced_base, 'v3.0.1');
+  assert.equal(up.entries.find((e) => e.name === 'claude-obsidian')?.synced_base, 'v3.1.0');
 });
 
 test('no doc calls claude-obsidian a vendor fork or SHA-pinned', () => {
