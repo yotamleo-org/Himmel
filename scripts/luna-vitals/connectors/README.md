@@ -8,15 +8,13 @@ does nothing without `GOOGLE_HEALTH_*` set in `.env` and a cadence armed.
 **Setup / config:** [`docs/luna/google-health-connector-setup.md`](../../../docs/luna/google-health-connector-setup.md).
 
 ## Layout
-- `map/table.ts` — `MAPPINGS`: which API dataType → which series (the source of truth for coverage).
-- `map/shape.ts` — per-dataPoint extraction (daily / sample / interval date + value, unit/string coercion).
-- `map/derive.ts` — day aggregation + derived `rhr_bpm` (raw-HR percentile) + `sleep_hours`/`sleep_in_bed_hours`.
-- `auth/oauth.ts` — refresh→access token, `auth-url`/`exchange`, `RECONSENT_EXIT=75`.
-- `fetch/dataType.ts` — paged list (+ gated `dailyRollUp`) + client-side date filter.
-- `google-health.ts` — CLI: `pull` / `auth-url` / `auth-exchange`.
-- `pull-cadence.sh` — scheduled-pull wrapper (stops at the review artifact).
-- `SCHEMA.md` — verified per-type payload shapes + mapping + tiebreaks.
-- `__fixtures__/` — synthetic, PHI-free test fixtures.
+
+`google-health.ts` is the CLI (`pull`, `auth-url`, `auth-exchange`) and
+`pull-cadence.sh` the scheduled-pull wrapper (it stops at the review artifact).
+`map/table.ts` (`MAPPINGS`) is the source of truth for which API data type feeds
+which series; `SCHEMA.md` records the verified payload shapes, the mapping and
+the tiebreaks. The rest of the directory splits by job (`map/`, `auth/`,
+`fetch/`), with PHI-free fixtures in `__fixtures__/`.
 
 ## Status
 Alpha. Single-operator Testing-mode OAuth (refresh token ~7-day expiry → re-consent
