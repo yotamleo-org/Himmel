@@ -197,13 +197,6 @@ docs/internals/lane-calibration.md	A live session launched with a plain `--model
 docs/internals/lane-calibration.md	`anthropic/claude-haiku-4.5`, which logs `unrecognized_model` with
 docs/internals/lesson-provenance.md	Bash/PowerShell `command` surface, which as of **round 4** uses an
 docs/internals/lesson-provenance.md	redirects, attached `-t` flags, PowerShell built-in aliases — and each
-docs/internals/lesson-provenance.md	script/PowerShell readers like `Get-Content`/`Select-String`/...) is
-docs/internals/lesson-provenance.md	uniformly instead of to three named cmdlets). PowerShell's free-form
-docs/internals/lesson-provenance.md	scan without a PowerShell-specific dispatch, because a value token's own
-docs/internals/lesson-provenance.md	`bash`/`sh`/`pwsh`/`bun`/`deno`) are no longer *unconditional* allow-list
-docs/internals/lesson-provenance.md	bash/sh `-c`, pwsh `-Command`/`-c`/`-EncodedCommand` — makes the
-docs/internals/lesson-provenance.md	- **`parity-guard`** — `parity_guard.py` / `glm-guard.ts` / `phi-egress-guard.ts`
-docs/internals/lesson-provenance.md	  (renamed from `glm-guard.ts`; both basenames stay
 docs/internals/retask-channel.md	codex/hermes lanes: OpenAI's GPT-6 Astra guide ("Initiative and Follow-Through")
 docs/internals/retask-channel.md	completion", while pvncher's *Rethinking skills and prompts for GPT-6 Astra*
 docs/internals/script-runtime-practices.md	| Here-strings / growing content in MSYS bash (historical: Windows is unsupported) | Temp file or case-membership once content can exceed ~64 KiB, never a herestring. | A herestring ≥ 64 KiB wedges MSYS bash forever. |
