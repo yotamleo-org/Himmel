@@ -2151,7 +2151,7 @@ async function sealedBlock(b: { id: string; severity: string; verdict_path: stri
 
 const CLOSURE_LINE_BUDGET = 40;
 type ClosureHashes = Record<string, string>;
-type ClosureScope = { key: string; round: number; epoch?: number; opened_seq?: number; opened_ts?: number; editable: string[]; verdicts: string[]; preimage: ClosureHashes; counted: ClosureHashes | null };
+type ClosureScope = { key: string; round: number; epoch?: number; opened_seq?: number; editable: string[]; verdicts: string[]; preimage: ClosureHashes; counted: ClosureHashes | null };
 const closureSourceDirs = (specs: string) => [join(specs, "designs"), join(specs, "plans")];
 const closureScopePath = (specs: string, key: string) => join(ledgerDirOf(specs), key, "closure-scope.json");
 const closureSnapshot = (specs: string, key: string, sum: string) => join(ledgerDirOf(specs), key, sum);
@@ -2198,7 +2198,6 @@ async function readClosureScope(specs: string, key: string): Promise<ClosureScop
   if (scope?.key !== key || !Number.isSafeInteger(scope.round) || scope.round <= CRITIC_ROUND_CAP ||
       (scope.epoch !== undefined && (!Number.isSafeInteger(scope.epoch) || scope.epoch < 0)) ||
       (scope.opened_seq !== undefined && (!Number.isSafeInteger(scope.opened_seq) || scope.opened_seq < 0)) ||
-      (scope.opened_ts !== undefined && (!Number.isFinite(scope.opened_ts) || scope.opened_ts < 0)) ||
       !paths(scope.editable) || !paths(scope.verdicts) || !hashes(scope.preimage) || (scope.counted !== null && !hashes(scope.counted))) {
     throw new Error(`closure-pack: invalid scope record ${path}`);
   }
@@ -2345,6 +2344,8 @@ function sealedClosureSources(rows: Rows, scope: ClosureScope, rounds: LedgerRow
 }
 
 async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): Promise<void> {
+  const opened = scope.opened_seq;
+  if (opened === undefined) throw new Error(`closure-pack: ${closureScopePath(specs, scope.key)} has no ledger position from when it was opened, so rows made while it was live cannot be told from earlier ones; chief ruling required`);
   const files = await closureFiles(specs, scope.key, true, scope.preimage);
   const rounds = rows.filter(r => r.row === "round");
   const referenced = new Set(rounds.map(r => String(r.verdict_path)));
@@ -2357,11 +2358,7 @@ async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): P
     const tracked = Object.hasOwn(scope.preimage, path);
     if (rounds.some(r => returnMatches(rows, r, read.bytes.toString("utf8")) && ((!tracked && !referenced.has(path)) || r.verdict_path === path))) kept.add(path);
   }
-  const epoch = scope.epoch ?? 0;
-  const isLater = (r: LedgerRow, at: number) => scope.opened_seq !== undefined ? at >= scope.opened_seq
-    : scope.opened_ts !== undefined ? Number(r.ts) > scope.opened_ts
-    : (Number(r.epoch) || 0) > epoch || ((Number(r.epoch) || 0) === epoch && Number(r.round) > scope.round);
-  const later = rows.filter((r, at) => r.row === "round" && isLater(r, at));
+  const later = rows.filter((r, at) => r.row === "round" && at >= opened);
   const newest = new Map<string, string>();
   for (const s of later.flatMap(r => roundBefore(rows, r.critic, Number(r.round) + 1, Number(r.epoch) || 0).sealed)) newest.set(s.read_path, s.read_sha);
   const stale = new Set<string>();

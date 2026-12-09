@@ -4459,6 +4459,18 @@ test("S12256 rows that share the opening timestamp are still ordered by ledger p
   expect(scope.opened_seq).toBe(opened);
 });
 
+test("S12256 restore refuses a scope written before the ledger position was recorded and keeps it", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const { opened_seq: _seq, ...legacy } = JSON.parse(readFileSync(s2Scope(t), "utf8"));
+  writeFileSync(s2Scope(t), `${JSON.stringify({ ...legacy, opened_ts: Date.now() })}\n`);
+  const result = await s2Pack(t, "--restore");
+  expect(result.code).not.toBe(0);
+  expect(result.err).toContain(s2Scope(t));
+  expect(result.err).toContain("chief ruling required");
+  expect(existsSync(s2Scope(t))).toBe(true);
+});
+
 test("J6665 a hand-edited scope record naming a path outside the two folders is refused", async () => {
   const t = await roundTree(MAJOR, []);
   expect((await s2Pack(t, "--writer")).err).toBe("");
