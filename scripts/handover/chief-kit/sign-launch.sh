@@ -414,7 +414,7 @@ launch_body() {
     word="$(printf '%s\n' "$pf" | head -n 1)"
     if [ "$word" != PROCEED ]; then echo "PREFLIGHT ${word:-none}"; exit 3; fi
     # shellcheck disable=SC1090
-    . "${SIGN_LAUNCH_TAIL_LIB:-$REPO/scripts/lib/worker-tail-status.sh}"
+    . "${SIGN_LAUNCH_TAIL_LIB:-$REPO/scripts/lib/worker-tail-status.sh}"  # read-sink-ok: a test seam set by the operator's own shell, like the other SIGN_LAUNCH_* seams
     WORK="$(tmpdir)" || exit 1
     trap 'rm -rf "$WORK"' EXIT
     rows="$(cmd_list --bucket "$BUCKET")" || { echo "sign-launch: the unsigned set cannot be read" >&2; exit 1; }
