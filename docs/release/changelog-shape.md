@@ -6,7 +6,8 @@ is what the release workflow publishes; `git log` is the per-commit record for
 anyone who wants the churn. `CHANGELOG.md` is generated
 (`scripts/gen-changelog.sh`) with no ticket key in it: a tagged release whose
 notes pass `gen-release-notes.sh --check` gets those notes as its section; any
-other tag lists commit subjects.
+other tag, and `[Unreleased]`, is built from commit subjects as described under
+"Generated sections" below.
 
 ## Sections
 
@@ -61,3 +62,41 @@ Edit the generated file for wording, then keep `--check` green: it fails on a
 missing or reordered section, a ticket key or PR number in a user section, or
 an Internal section that is not one line. The release workflow publishes
 `docs/release/<tag>-notes.md` when it exists.
+
+## Generated sections
+
+`bash scripts/gen-changelog.sh` regenerates `CHANGELOG.md` in place;
+`--check` writes nothing and exits 1 when the committed file is stale.
+
+A section built from commit subjects leads with what a user can now do and
+folds the rest into one compact note.
+
+- **Added** and **Fixed** hold only `feat` and `fix` commits whose scope is a
+  user-facing area (config UI, Jira, Telegram, Graphify, search, himmelctl,
+  update, doctor, Obsidian triage, release, setup, Codex). They are grouped
+  under one `####` heading per area, alphabetical, newest first inside an area.
+- Each bullet is a bold headline. When the PR's `## User summary` reached the
+  commit body, its first one or two sentences follow the headline; a headline
+  that fails the jargon check takes its first sentence from that summary
+  instead.
+- **Under the hood** counts everything else: other scopes, `chore`, `docs`,
+  `test` and `refactor` commits, and any headline that still fails the jargon
+  check. Areas with 20 or more changes get a line; the rest are one
+  "Everything else" line.
+- A subject with no scope has no area to map, so it keeps the older
+  Added, Fixed, Changed and Other buckets. An unscoped `feat`, `fix` or
+  non-conventional subject that fails the jargon check goes to Under the hood,
+  and so does an unscoped `docs`, `refactor`, `test`, `ci`, `build`, `perf` or
+  `style` subject or a Dependabot `chore(deps)::` line. An unscoped `chore`
+  line is the one exception: it still prints under Changed with its prefix.
+- The wording of each line is bounded by the commit subject. A subject that
+  states no user benefit gives a headline that states none; the `## User
+  summary` is how a commit adds one.
+
+The jargon check is deterministic and rejects a script path, a file name, a
+`--flag`, a commit prefix, a ticket id, a PR number, a hook or guard name, a
+hook event name such as `pre-commit` or `PreToolUse`, a
+three-part hyphenated identifier, a snake_case name or an ALL_CAPS name with an underscore, a check or
+slice id such as `C80`, and the vocabulary of the internal workflow (chief,
+worker, dispatch, ledger and similar). It over-rejects on purpose: a rejected
+bullet moves to Under the hood, never into a user section.

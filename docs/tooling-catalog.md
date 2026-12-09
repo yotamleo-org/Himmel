@@ -2118,7 +2118,7 @@ _Generated from the header comment of each script named in the table by `scripts
 | Script | What it does (first sentence of its header) |
 |--------|---------------------------------------------|
 | `scripts/check-plugin-drift.sh` | Proactive upstream-drift report for every externally-sourced plugin himmel ships. |
-| `scripts/gen-changelog.sh` | Generate CHANGELOG.md from conventional-commit history (newest first), grouped by version tag: `## [Unreleased]` for commits after the newest version tag, then one `## [<tag>] - <date>` section per release, newest release first. |
+| `scripts/gen-changelog.sh` | Generate CHANGELOG.md in plain English from the commit history, newest release first. |
 | `scripts/himmel-doctor.sh` | Diagnose common himmel-harness health problems, print a severity-grouped report with remediation, and (on request) file ONE consolidated GitHub issue. |
 | `scripts/insights/session-analyzer.sh` | Full-corpus Claude session analyzer for himmel. |
 | `scripts/luna-upgrade-all.sh` | Multi-vault luna template upgrade sweep. |
