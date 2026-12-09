@@ -679,6 +679,41 @@ if [ "$panel_ran" -eq 1 ] && [ -z "$panel_findings" ]; then
     echo "panel-elapsed: $((SECONDS - panel_t0))s with an EMPTY findings block (a real round is ~2min; a sub-second empty round means the panel did not review anything)" >&2
 fi
 
+prefilter_shadow() {
+    ps_script="$HIMMEL_ROOT/scripts/cr/prefilter-rerank.py"
+    [ -f "$ps_script" ] || return 0
+    ps_dir="${HIMMEL_CR_PREFILTER_DIR:-$HOME/.himmel/models/cr-prefilter}"
+    [ -f "$ps_dir/model_int8.onnx" ] || return 0
+    command -v python3 >/dev/null 2>&1 || return 0
+    ps_log="${HIMMEL_CR_PREFILTER_SHADOW_LOG:-$HOME/.himmel/state/cr-prefilter-shadow.jsonl}"
+    ps_md=$(mktemp -t cr-prefilter-md.XXXXXX 2>/dev/null) || return 0   # swallow-ok: advisory shadow scoring skips quietly
+    mkdir -p "$(dirname "$ps_log")" 2>/dev/null || :   # swallow-ok: a failed mkdir makes the scorer's own write fail, reported once below
+    printf '%s\n' "$panel_findings" > "$ps_md"
+    ps_cmd=(python3 "$ps_script" --panel-markdown "$ps_md" --output-jsonl /dev/null
+        --shadow-log "$ps_log" --repo "$PWD" --head "$HEAD_SHA" ${PR:+--pr "$PR"})
+    ps_limit="${HIMMEL_CR_PREFILTER_TIMEOUT:-60}"
+    ps_rc=0
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$ps_limit" "${ps_cmd[@]}" >/dev/null 2>&1 </dev/null || ps_rc=$?
+    else
+        "${ps_cmd[@]}" >/dev/null 2>&1 </dev/null &
+        ps_pid=$!
+        ps_waited=0
+        while kill -0 "$ps_pid" 2>/dev/null && [ "$ps_waited" -lt "$ps_limit" ]; do
+            sleep 1; ps_waited=$((ps_waited + 1))
+        done
+        if kill -0 "$ps_pid" 2>/dev/null; then
+            kill "$ps_pid" 2>/dev/null; ps_rc=124
+        else
+            wait "$ps_pid" 2>/dev/null || ps_rc=$?
+        fi
+    fi
+    [ "$ps_rc" -eq 0 ] || echo "panel-first-pass: prefilter shadow scoring skipped (rc=$ps_rc); the findings are unchanged" >&2
+    rm -f "$ps_md"
+    return 0
+}
+if [ "$panel_ran" -eq 1 ] && [ -n "$panel_findings" ]; then prefilter_shadow || :; fi
+
 if [ -n "$panel_findings" ]; then
     printf '%s\n' "$panel_findings"
 fi
