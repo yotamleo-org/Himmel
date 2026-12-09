@@ -349,6 +349,40 @@ test("TK10: a valid /resume confirm mints the token before the resume spawn, rel
   expect(f.state()).toBe("none");
 });
 
+test("TK18: a resume still running past its bound keeps its token (no retire while the child runs)", async () => {
+  if (skipNoNs("TK18")) return;
+  const f = fx();
+  await f.hardKill(10);
+  const rid = f.receiptId();
+  f.hook = async (argv) => (argv[3] === "resume" ? { code: null, stdout: "", stderr: "", timedOut: true } : undefined);
+  const code = f.codeFrom(await f.say(30, `/resume ${rid}`));
+  const out = await f.say(31, `/resume confirm ${code}`);
+  expect(out).toContain("running");
+  expect(f.txns("retire")).toEqual([]);
+  expect(readDir(join(f.cp, "brake-auth")).some((n) => n === `${rid}.json`)).toBe(true);
+});
+
+test("TK19: a blast text past the reply cap is clipped before the confirm code, never after it", async () => {
+  const f = fx();
+  const lines = Array.from({ length: 200 }, (_, i) => `process ${i} ${"x".repeat(60)}`);
+  f.hook = async (argv) => {
+    if (argv[3] === "status") return { code: 0, stdout: JSON.stringify({ lines }), stderr: "", timedOut: false };
+    return undefined;
+  };
+  const out = await f.say(10, "/kill");
+  expect(out.length).toBeLessThanOrEqual(3600);
+  expect(out).toMatch(/send \/kill confirm [0-9a-f]{8} within 60 s/);
+  expect(out).toContain("at-most-once");
+});
+
+test("TK20: a malformed confirm whose transaction fails says so and does not claim the code was consumed", async () => {
+  const f = fx();
+  f.hook = async (argv, opts) => (argv[3] === "bridge-txn" && JSON.parse(opts.stdin ?? "{}").op === "confirm" ? { code: 4, stdout: "", stderr: "BRAKE-ERR LOCK_BUSY", timedOut: false } : undefined);
+  const out = await f.say(10, "/kill confirm zz");
+  expect(out).toContain("busy, retry");
+  expect(out).toContain("a pending code may still be valid");
+});
+
 const CHILD = `
 import { routeBrake, makeSpawn } from ${JSON.stringify(join(import.meta.dir, "brake-route.ts"))};
 import { brakeClaim } from ${JSON.stringify(join(import.meta.dir, "router.ts"))};

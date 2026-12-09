@@ -64,7 +64,7 @@ const txnFailure = (t: Txn): string => {
   return "could not complete; retry";
 };
 
-const clip = (s: string): string => (s.length > MAX_REPLY ? s.slice(0, MAX_REPLY) + "\n…" : s);
+const clip = (s: string, max = MAX_REPLY): string => (s.length > max ? s.slice(0, max) + "\n…" : s);
 const failText = (r: SpawnResult): string => {
   if (r.timedOut) return "running; check /mission or status shortly (the run was not interrupted)";
   const out = r.stdout.trim();
@@ -113,7 +113,8 @@ async function routeMalformed(c: Ctx, claim: Extract<BrakeClaim, { kind: "brake-
   if (claim.confirm) {
     const k = await txn(c.root, c.deps, { op: "claim", update_id: c.base.update_id });
     if (k.json?.outcome === "replay") { await c.audit(1, "replay"); return; }
-    if (k.json?.outcome === "claimed") await txn(c.root, c.deps, { op: "confirm", ...c.base, kind: claim.verb, code: "", malformed: true });
+    const consumed = k.json?.outcome === "claimed" ? await txn(c.root, c.deps, { op: "confirm", ...c.base, kind: claim.verb, code: "", malformed: true }) : k;
+    if (consumed.json === null) { await c.audit(3, "malformed-confirm-failed"); await c.say(`${txnFailure(consumed)}\na pending code may still be valid; ${USAGE}`); return; }
   }
   await c.audit(1, "refused-malformed");
   await c.say(USAGE);
@@ -143,7 +144,8 @@ async function doKillIssue(c: Ctx, reason: string): Promise<void> {
   if (code === null) return;
   const st = await c.deps.spawn(py(c.deps.repoRoot, "status", "--json"), { timeoutMs: SNAPSHOT_BOUND_MS });
   await c.audit(0, "kill-issued");
-  await c.say(`${blastText(sj, lastJson(st.stdout))}\nsend /kill confirm ${code} within 60 s\n${AT_MOST_ONCE}`);
+  const ask = `\nsend /kill confirm ${code} within 60 s\n${AT_MOST_ONCE}`;
+  await c.say(`${clip(blastText(sj, lastJson(st.stdout)), MAX_REPLY - ask.length)}${ask}`);
 }
 
 async function doResumeIssue(c: Ctx, receipt: string): Promise<void> {
@@ -178,12 +180,13 @@ async function doHardKill(c: Ctx, digest: string): Promise<void> {
 
 async function doResume(c: Ctx, receipt: string, tokenId: string | null): Promise<void> {
   if (!tokenId) { await c.audit(3, "resume-no-token"); await c.say("could not complete; retry"); return; }
+  let ran: SpawnResult | undefined;
   try {
-    const r = await c.deps.spawn(py(c.deps.repoRoot, "resume", "--receipt", receipt, "--telegram-token", tokenId), { timeoutMs: ACTION_BOUND_MS });
+    const r = ran = await c.deps.spawn(py(c.deps.repoRoot, "resume", "--receipt", receipt, "--telegram-token", tokenId), { timeoutMs: ACTION_BOUND_MS });
     await c.audit(r.code ?? 3, r.timedOut ? "resume-running" : r.code === 0 ? "resume-done" : "resume-refused");
     await c.say(failText(r));
   } finally {
-    await txn(c.root, c.deps, { op: "retire", receipt, token_id: tokenId });
+    if (!ran?.timedOut) await txn(c.root, c.deps, { op: "retire", receipt, token_id: tokenId });
   }
 }
 
