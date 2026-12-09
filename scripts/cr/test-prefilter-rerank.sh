@@ -94,7 +94,7 @@ rows = {r["finding_id"]: r for r in (json.loads(ln) for ln in open(sys.argv[1], 
 assert rows["codex-1"]["shadow_action"] == "keep_blocking"
 assert rows["codex-2"]["shadow_action"] == "keep_blocking"
 assert rows["codex-3"]["shadow_action"] == "keep_protected"
-assert rows["codex-4"]["shadow_action"] in ("shadow_demote_sug", "shadow_suppress_reraise")
+assert rows["codex-4"]["shadow_action"] == "shadow_suppress_reraise", rows["codex-4"]["shadow_action"]
 assert rows["codex-5"]["shadow_action"] == "keep_sug"
 PY
 then
