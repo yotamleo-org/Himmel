@@ -53,8 +53,18 @@ N1=$(nodes) E1=$(edges)
 ge90 "$N1" "$N0" && ge90 "$E1" "$E0" && pass "G2 $N1 nodes / $E1 edges vs baseline $N0 / $E0" || fail "G2 degraded: $N1 nodes / $E1 edges vs baseline $N0 / $E0"
 
 echo "G3: a known query returns a known file"
-GQ=$(cd "$C" && graphify query "_promote_lock_release" --graph "$C/graphify-out/graph.json" 2>&1)
+g3_query() { (cd "$1" && graphify query "scripts/graphify/ast-update.sh::_promote_lock_release()" --graph "$1/graphify-out/graph.json" 2>&1); }
+GQ=$(g3_query "$C")
 case "$GQ" in *"src=scripts/graphify/ast-update.sh"*) pass "G3 query hit scripts/graphify/ast-update.sh" ;; *) fail "G3 no ast-update.sh in the answer: $(printf '%s' "$GQ" | head -3)" ;; esac
+
+echo "G3b: a same-named function in another file does not change the G3 answer"
+D="$WS/decoy"
+mkdir -p "$D/scripts/graphify" "$D/scripts/decoy"
+cp "$C/scripts/graphify/ast-update.sh" "$D/scripts/graphify/ast-update.sh"
+printf '#!/usr/bin/env bash\n_promote_lock_release() { :; }\n_promote_lock_release\n' > "$D/scripts/decoy/dup.sh"
+bash "$HERE/ast-update.sh" "$D" >"$WS/g3b.out" 2>&1 || fail "G3b decoy build failed: $(tail -3 "$WS/g3b.out")"
+GD=$(g3_query "$D")
+case "$GD" in *"Ambiguous"*) fail "G3b the qualified query is still ambiguous: $(printf '%s' "$GD" | head -3)" ;; *"src=scripts/graphify/ast-update.sh"*) pass "G3b qualified query hit ast-update.sh beside a duplicate in scripts/decoy/dup.sh" ;; *) fail "G3b no ast-update.sh in the answer: $(printf '%s' "$GD" | head -3)" ;; esac
 
 echo "G4: the count check bites (control): dropping 24 of 36 scripts reads below 0.9"
 grep -E '\.(sh|py)$' "$WS/list" | sed -n '13,36p' | while IFS= read -r f; do rm -f "${C:?}/$f"; done
