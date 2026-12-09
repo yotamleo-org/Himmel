@@ -2312,7 +2312,7 @@ while IFS= read -r s; do
         missing-base:P1:test-fl-a.sh|missing-base:P2:test-fl-a.sh) fate='ran 1' ;;
         capkill:*:test-fl-a.sh|capkill-assert:P1:test-fl-a.sh|capkill-assert:P2:test-fl-a.sh) fate='ran 124' ;;
         capkill-nomark:P[12]:test-fl-a.sh|capkill-similar:P[12]:test-fl-a.sh|capkill-first:P[12]:test-fl-a.sh|capkill-live:P[12]:test-fl-a.sh|capkill-p2:P2:test-fl-a.sh) fate='ran 124' ;;
-        capkill-abort:P[12]:test-fl-a.sh|capkill-abort-nofirst:P[12]:test-fl-a.sh|capkill-both:P[12]:test-fl-a.sh) fate='ran 124' ;;
+        capkill-abort:P[12]:test-fl-a.sh|capkill-abort-nofirst:P[12]:test-fl-a.sh|capkill-both:P[12]:test-fl-a.sh|capkill-nofirst:P[12]:test-fl-a.sh|capkill-firstdir:P[12]:test-fl-a.sh) fate='ran 124' ;;
         capkill-p2:P1:test-fl-a.sh) fate='ran 1' ;;
         flake:P1:test-fl-a.sh)
             printf '{"suite":"%s"}\n' "$s" > "$FAIL_LOG_DIR/flake-ledger.jsonl"
@@ -2359,13 +2359,14 @@ while IFS= read -r s; do
         safe_name=$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g')
         printf '%s\n' "$message" > "$FAIL_LOG_DIR/$safe_name.log"
         case "$scenario" in
-            capkill-first|capkill-both) printf '[RETRY] %s exceeded its 2s cap; re-running it once\n' "$s" ;;
+            capkill-first|capkill-both|capkill-nofirst|capkill-firstdir) printf '[RETRY] %s exceeded its 2s cap; re-running it once\n' "$s" ;;
             capkill-abort|capkill-abort-nofirst) printf '[RETRY] %s failed (rc=1); re-running it once\n' "$s" ;;
         esac
         case "$scenario" in
             capkill-first) printf 'not ok 1 - real assertion\n' > "$FAIL_LOG_DIR/$safe_name.first.log" ;;
             capkill-both) printf 'ok 1 still running\n' > "$FAIL_LOG_DIR/$safe_name.first.log" ;;
             capkill-abort) printf 'ok 1 - setup\n' > "$FAIL_LOG_DIR/$safe_name.first.log" ;;
+            capkill-firstdir) mkdir "$FAIL_LOG_DIR/$safe_name.first.log" ;;
         esac
     fi
     printf '%s %s\n' "$fate" "$s" >> "$SUITE_MANIFEST"
@@ -2462,6 +2463,8 @@ flr_case capkill-p2; flr_run; flr_row a 'fail[[:space:]]+base-pass' 'FLK7 a P1 f
 flr_case capkill-abort; flr_run; flr_row a 'fail[[:space:]]+base-pass' 'FLK8 an rc-1 abort with no failing row, then a capped retry, stays a fail'
 flr_case capkill-abort-nofirst; flr_run; flr_row a 'fail[[:space:]]+base-pass' 'FLK9 a retry after a failed attempt with no first-attempt log stays a fail'
 flr_case capkill-both; flr_run; flr_row a 'timeout[[:space:]]+cap-kill' 'FLK10 control: both attempts cap-killed is a timeout'
+flr_case capkill-nofirst; flr_run; flr_row a 'fail[[:space:]]+base-pass' 'FLK11 a capped retry with no first-attempt log stays a fail'
+flr_case capkill-firstdir; flr_run; flr_row a 'fail[[:space:]]+base-pass' 'FLK12 a capped retry whose first-attempt log is a directory stays a fail'
 for scenario in read token witness; do
     flr_case "$scenario"; flr_run
     flr_header status invalid "FL3f invalid $scenario"

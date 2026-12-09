@@ -2439,8 +2439,9 @@ fl_phase_rows() {
         fi
         safe=$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g')
         if [ "${p##*/}" = P1 ] && [ "$state" = fail ] && [ "$rc" = 124 ] && [ -f "$p/fail-logs/$safe.log" ] && grep -Fxq "$s" "$p/capkills" &&
-           fl_log_clean "$p/fail-logs/$safe.log" && { [ ! -e "$p/fail-logs/$safe.first.log" ] || fl_log_clean "$p/fail-logs/$safe.first.log"; } &&
-           { { [ ! -e "$p/fail-logs/$safe.first.log" ] && ! grep -Fxq "$s" "$p/retried"; } || grep -Fxq "$s" "$p/retrycapped"; }; then
+           fl_log_clean "$p/fail-logs/$safe.log" &&
+           { { [ ! -e "$p/fail-logs/$safe.first.log" ] && ! grep -Fxq "$s" "$p/retried"; } ||
+             { grep -Fxq "$s" "$p/retrycapped" && [ -f "$p/fail-logs/$safe.first.log" ] && fl_log_clean "$p/fail-logs/$safe.first.log"; }; }; then
             state=timeout detail=cap-kill
         fi
         case "$state" in
