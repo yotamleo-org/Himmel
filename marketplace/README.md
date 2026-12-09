@@ -65,8 +65,9 @@ choice recorded with the repo.
 
 - **Remove (user scope):** `/plugin uninstall <name>@himmel`.
 - **Remove (project scope):** delete that plugin's `enabledPlugins` line from
-  the repo's `.claude/settings.json` (drop an `extraKnownMarketplaces.himmel`
-  entry too once no himmel plugin is left).
+  the repo's `.claude/settings.json` (or `.claude/settings.local.json` if you
+  used `--scope local`). Drop an `extraKnownMarketplaces.himmel` entry too,
+  from whichever of the two files holds it, once no himmel plugin is left.
 - **Move user → project:** `/plugin uninstall <name>@himmel`, then add it to
   the repo's `.claude/settings.json` as shown above.
 - **Move project → user:** remove its `enabledPlugins` line from the repo
