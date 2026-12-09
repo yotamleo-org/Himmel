@@ -34,8 +34,12 @@ the relays below follow in the very next turn.
    and the token chain always rotates. `worker-preface.md` (`worker-sections/succession.md`) is the authority.
    The predecessor has already wrapped, so send each the token-chain form yourself.
    Take the current token from `worker-token.sh current <doc>` and the fresh one from
-   `worker-token.sh rotate <doc> --to <itself>` (your own session name); the only other
-   source of a fresh token is `relay-batch.sh --fresh <label>`. Only for a worker with no record (`gen` reads `state=none`, or `keymismatch` after a key change)
+   `worker-token.sh rotate <doc> --to <itself>` (your own session name); once you have sent
+   both, run `worker-token.sh sent <doc> --to <itself>` (until then the rotation stays pending
+   even after the worker's bullet names you). The only other
+   source of a fresh token is `relay-batch.sh --fresh <label>`; a worker that quotes back a
+   token the record does not list is repaired with `worker-token.sh reissue <doc>`
+   (`handing-over-runbook.md`), never a token made by hand. Only for a worker with no record (`gen` reads `state=none`, or `keymismatch` after a key change)
    take the current token from its span or brief (it can be stale after a rotation) and mint the fresh one by hand.
    **Then close the predecessor's window.** Once its doc's lock is
    free and its last Results bullet reads `WRAPPED`, run

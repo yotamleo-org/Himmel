@@ -115,6 +115,55 @@ eq "WT30e: a sent row of a superseded rotation does not prove the next one" "$(w
 wt sent "$D" --to "$S1" >/dev/null; rc=$?
 eq "WT30e: sent for the superseded chief is refused (rc 4)" "$rc" 4
 
+bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S")"
+bullet "$D" "$S"
+wt rotate "$D" --to "$S" >/dev/null; rc=$?
+eq "WT31: with a bullet naming S, rotate --to S is refused (rc 4)" "$rc" 4
+has "WT31: a pending unsent rotation: the refusal names sent" "$(err)" "worker-token.sh sent <doc> --to $S"
+has "WT31: and names reissue" "$(err)" "worker-token.sh reissue <doc>"
+t3="$(wt reissue "$D")"; rc=$?
+eq "WT31: reissue is rc 0" "$rc" 0
+matches "WT31: and prints a token of the dispatch prefix" "$t3" 'Y-N1-[0-9a-f]{8}'
+eq "WT31: the token is neither the held one nor the refused rotation's" "$([ "$t3" != "$t1" ] && [ "$t3" != "$t2" ] && echo new)" new
+eq "WT31: it is a recorded generation 3 pending to nobody" "$(wt gen "$D")" "current=1 pending=3:- state=ok"
+eq "WT31: and tokens lists it" "$(wt tokens "$D" | sed -n 3p)" "3 $t3"
+eq "WT31: before the worker's answer current is still the held token" "$(wt current "$D")" "$t1"
+wt sent "$D" --to - >/dev/null; rc=$?
+eq "WT31b: sent cannot mark a reissued generation (rc 2)" "$rc" 2
+bullet "$D" "$S"
+eq "WT31b: a second bullet does not confirm it either" "$(wt current "$D")" "$t1"
+eq "WT31b: and no confirm row is written" "$(nev confirm)" 0
+before="$(cksum "$REC")"
+eq "WT31c: a repeated reissue prints the same token" "$(wt reissue "$D")" "$t3"
+eq "WT31c: and writes nothing" "$(cksum "$REC")" "$before"
+wt set "$D" 3 >/dev/null; rc=$?
+eq "WT31d: set after the worker's answer is rc 0" "$rc" 0
+eq "WT31d: current prints the reissued token" "$(wt current "$D")" "$t3"
+eq "WT31d: and nothing is pending" "$(wt gen "$D")" "current=3 pending=-:- state=ok"
+t4="$(wt reissue "$D")"
+eq "WT31e: a reissue after the set is the next generation" "$(wt gen "$D")" "current=3 pending=4:- state=ok"
+eq "WT31e: with its own token" "$([ "$t4" != "$t3" ] && echo new)" new
+
+bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"; wt rotate "$D" --to "$S" >/dev/null; sent "$D" "$S"; bullet "$D" "$S"
+wt rotate "$D" --to "$S" >/dev/null; rc=$?
+eq "WT31f: a rotation already confirmed: rotate --to S is refused (rc 4)" "$rc" 4
+has "WT31f: the hint names reissue" "$(err)" "worker-token.sh reissue <doc>"
+bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"; bullet "$D" "$S"
+wt rotate "$D" --to "$S" >/dev/null
+has "WT31f: with no rotation pending the hint names reissue" "$(err)" "worker-token.sh reissue <doc>"
+case "$(err)" in *"sent <doc>"*) fail "WT31f: with no rotation pending the hint must not name sent" ;; *) pass "WT31f: with no rotation pending the hint does not name sent" ;; esac
+
+bucket; mkdoc "$D"
+wt reissue "$D" >/dev/null; rc=$?
+eq "WT31g: reissue with no record is refused (rc 4)" "$rc" 4
+bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"; setkey "$K2"
+wt reissue "$D" >/dev/null; rc=$?
+eq "WT31g: reissue under another key is refused (rc 4)" "$rc" 4
+setkey "$K1"
+eq "WT31g: and wrote nothing" "$(wt gen "$D")" "current=1 pending=-:- state=ok"
+wt reissue "$D" extra >/dev/null; rc=$?
+eq "WT31g: reissue with an extra argument is a usage error (rc 2)" "$rc" 2
+
 bucket; t1="$(wt mint "$D" Y-N1)"
 printf '# worker\n\n- 10:00 SUCCESSION accepted: %s replaces X\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE — started\n' "$S" > "$D"
 wt rotate "$D" --to "$S" >/dev/null; sent "$D" "$S"
@@ -190,13 +239,20 @@ eq "WT12b: a rotation retired by set never becomes current" "$(wt current "$D")"
 _as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
 for var in HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY; do
     bucket; printf '{}\n' > "$REC"; chmod 000 "$REC"; mkdoc "$D"; rm -f "$KEYF"
-    for sub in mint current gen rotate sent tokens set; do
+    for sub in mint current gen rotate sent reissue tokens set; do
         (export "$var=1"; _as_claude bash "$SUT" "$sub" "$D" Y-N1) >/dev/null 2>&1; rc=$?
         eq "WT3: $sub under $var is refused (rc 3)" "$rc" 3
     done
     [ ! -e "$KEYF" ] && pass "WT3: no key was minted under $var" || fail "WT3: a key was minted under $var"
     [ ! -e "$REC.lock" ] && pass "WT3: the record was not opened under $var" || fail "WT3: the lock was opened under $var"
     chmod 600 "$REC"; setkey "$K1"
+done
+for var in HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY; do
+    bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"; wt rotate "$D" --to "$S" >/dev/null; sent "$D" "$S"; bullet "$D" "$S"
+    before="$(cksum "$REC")"
+    (export "$var=1"; _as_claude bash "$SUT" reissue "$D") >/dev/null 2>&1; rc=$?
+    eq "WT31h: reissue under $var on a live record is refused (rc 3)" "$rc" 3
+    eq "WT31h: and writes nothing under $var" "$(cksum "$REC")" "$before"
 done
 bucket; wt mint "$D" Y-N1 >/dev/null; rc=$?
 eq "WT3c: with neither variable set mint is rc 0" "$rc" 0

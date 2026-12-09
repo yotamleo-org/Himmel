@@ -433,6 +433,13 @@ check "RB6c: and writes no delivery proof" "0" "$(nsent)"
 rbfix native NONCE-UNKNOWN; recmint >/dev/null
 o="$(rbrun "")"
 check "RB6d: a relay with no fresh token writes no delivery proof" "0" "$(nsent)"
+rbfix native tok-span; recmint >/dev/null
+bash "$WT" rotate "$RLEG" --to "$SUCC" >/dev/null 2>&1
+printf -- '- 10:05 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
+o="$(rbrun "")"
+check "RB6e: a refused fresh offer is reported" "1" "$(cnt "$o" '^FRESH-REFUSED N1')"
+check "RB6e: and the relay writes no delivery proof for a token it did not send" "0" "$(nsent)"
+check "RB6e: so the rotation stays pending" "current=1 pending=2:$SUCC state=ok" "$(bash "$WT" gen "$RLEG" 2>/dev/null)"
 rbfix native tok-span; t1="$(recmint)"
 printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
 o="$(rbrun "$RBC" --fresh N1)"
