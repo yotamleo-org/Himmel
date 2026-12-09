@@ -22,7 +22,7 @@
 # Reference files (any other .md at any depth under a skill directory of the
 # four skill roots above) get only the [ref-no-contents] check.
 # Deliberately out of scope: .agents/skills/** (generated Codex-compat
-# mirror, except the authored rows the manifest names), the bench-scorecard test fixture, and any externally-sourced
+# mirror), the bench-scorecard test fixture, and any externally-sourced
 # marketplace skill not vendored in this repo. The [mo-no-codex-policy] row
 # alone reads the mirror: its folder names, each folder's SKILL.md
 # frontmatter switch, and its agents/openai.yaml policy line.

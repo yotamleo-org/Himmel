@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Pre-commit gate: .agents/skills is regenerated from its sources (himmel-dev only).
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

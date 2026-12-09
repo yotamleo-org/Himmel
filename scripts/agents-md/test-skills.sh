@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Tests scripts/agents-md/skills.mjs and check-skills-fresh.sh.
-# Fixture cases build a throwaway git repo under TMPDIR and run the generator
-# with --root. Cases T1, T14b and T16 read the real tree. Bash 3.2-safe.
 # shellcheck disable=SC2016
 set -uo pipefail
 

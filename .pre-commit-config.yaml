@@ -603,7 +603,7 @@ repos:
       - id: skill-lint
         name: SKILL.md frontmatter hygiene (name/description present, name==dirname, no dup name)
         # v1 gate. Repo-owned SKILL.md corpus only — .agents/skills
-        # (generated Codex mirror, except the authored rows the manifest names) and bench-scorecard test fixtures are out of
+        # (generated Codex mirror) and bench-scorecard test fixtures are out of
         # scope by design. Description-LENGTH policy is skill-description-cap
         # above, not this hook.
         language: system
