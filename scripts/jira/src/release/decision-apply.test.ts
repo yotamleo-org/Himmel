@@ -192,7 +192,7 @@ describe('step 1 classifies and files', () => {
   it('A9 a keep row prints no placement and calls no Jira', async () => {
     const keep = operatorDecision(at(), { decision: '9', keys: ['K-7'], op: 'keep', from_v: 'v1', to_v: 'v1', verbatim: 'x' });
     const calls = jira.calls;
-    expect(await run(keep.id, { fresh: true })).toEqual({ lines: [`SKIPPED ${keep.id} no placement`], unapplied: [], hints: [] });
+    expect(await run(keep.id, { justRecorded: true })).toEqual({ lines: [`SKIPPED ${keep.id} no placement`], unapplied: [], hints: [] });
     expect(jira.calls).toBe(calls);
     expect(epoch()).toBe(0);
   });
@@ -243,7 +243,7 @@ describe('step 1 classifies and files', () => {
 
   it('A19 a version outside the release is UNAPPLIED for a fresh row and SKIPPED for decision-apply', async () => {
     const o = decide(['K-11'], 'add', null, 'v1.1.33');
-    const fresh = await run(o.id, { fresh: true });
+    const fresh = await run(o.id, { justRecorded: true });
     expect(fresh.lines).toEqual([`UNAPPLIED ${o.id} K-11 v1.1.33 is not a version of R1`]);
     expect(fresh.hints).toEqual(['record a new decision for K-11; jira release drift R1 lists it']);
     expect((await run(o.id)).lines).toEqual([`SKIPPED ${o.id} K-11 outside R1`]);
@@ -306,7 +306,7 @@ describe('step 1 classifies and files', () => {
 describe('steps 2 to 4 run, wait for the lease and report', () => {
   it('A2 a working Jira lands the key, the ruling cites the O-row, and no drift row is left', async () => {
     const o = decide(['K-1'], 'add', null, 'v1');
-    const got = await run(o.id, { fresh: true });
+    const got = await run(o.id, { justRecorded: true });
     expect(got.lines).toEqual([`APPLIED ${o.id} K-1 R-R1-0001`]);
     expect(got.unapplied).toEqual([]);
     expect(jira.fv.get('K-1')).toEqual(['v1']);
@@ -318,7 +318,7 @@ describe('steps 2 to 4 run, wait for the lease and report', () => {
     const o = decide(['K-1'], 'add', null, 'v1');
     jira.failPut.add('K-1');
     const count = operatorCount();
-    const got = await run(o.id, { fresh: true });
+    const got = await run(o.id, { justRecorded: true });
     expect(got.lines).toEqual([line(`^UNAPPLIED ${o.id} K-1 .*500 boom`)]);
     expect(got.hints).toEqual([`fix the cause, then jira release decision-apply R1 ${o.id}; jira release drift R1 lists it`]);
     expect(operatorCount()).toBe(count);
@@ -336,7 +336,7 @@ describe('steps 2 to 4 run, wait for the lease and report', () => {
     jira.fv.set('K-1', [...held]);
     mirror();
     const o = decide(['K-1'], op, from, to);
-    expect((await run(o.id, { fresh: true })).lines).toEqual([`APPLIED ${o.id} K-1 R-R1-0001`]);
+    expect((await run(o.id, { justRecorded: true })).lines).toEqual([`APPLIED ${o.id} K-1 R-R1-0001`]);
     expect(jira.fv.get('K-1')).toEqual(want);
   });
 

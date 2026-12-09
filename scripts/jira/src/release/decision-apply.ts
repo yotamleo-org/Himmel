@@ -9,8 +9,7 @@ import type { Op, OperatorRow, RulingRow, Verb } from './types.js';
 export interface ApplyOptions {
   leaseWaitMs?: number;
   pollMs?: number;
-  /** The command that has just written the O-row: a version outside the release is a failure, not a skip. */
-  fresh?: boolean;
+  justRecorded?: boolean;
   /** Called inside the filing lock, before each request is filed. */
   onWill?: (line: string) => void;
 }
@@ -68,7 +67,7 @@ export async function applyDecision(ctx: Ctx, oId: string, judge: Judge, o: Appl
   const d = first.operator.verified.find((x) => x.id === oId && x.kind === 'decision');
   if (!d) throw new Error(`release decision-apply: ${ctx.release} has no operator decision ${oId}`);
   if (d.op !== 'add' && d.op !== 'remove' && d.op !== 'move') return { lines: [`SKIPPED ${oId} no placement`], unapplied: [], hints: [] };
-  const fresh = o.fresh === true;
+  const fresh = o.justRecorded === true;
   const keys = [...new Set(d.keys ?? [])];
   const op: Op = { kind: d.op, from_v: d.from_v ?? null, to_v: d.to_v ?? null };
   const out = new Map<string, Outcome>();

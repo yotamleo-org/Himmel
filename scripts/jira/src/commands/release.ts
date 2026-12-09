@@ -733,7 +733,7 @@ export function registerRelease(program: Command): void {
         console.log(`OPERATOR ${got.operator.id} (decision ${o.decision}, the operator's words)`);
         if (got.withdrawn) console.log(`WITHDRAWN ${got.withdrawn.req} (${got.withdrawn.state})`);
         console.log(`REQ ${got.request.req}`);
-        if (applies) await applyAndReport(ctx, got.operator.id, { fresh: true });
+        if (applies) await applyAndReport(ctx, got.operator.id, { justRecorded: true });
         return;
       }
       const r = releaseRequest(ctx, { ...row, evidence: evidence as Record<string, unknown>, from: 'console' });
@@ -957,7 +957,7 @@ export function registerRelease(program: Command): void {
           : { verbatim: readBodyFile(o.verbatimFile as string, '--verbatim-file').trim() }),
       });
       console.log(`${r.id} recorded; cite it as --authority operator --ref ${r.id}`);
-      if (applies) await applyAndReport(ctx, r.id, { fresh: true });
+      if (applies) await applyAndReport(ctx, r.id, { justRecorded: true });
     });
   operator.command('repin <release>')
     .description('Record that a pinned decision file drifted; appends a row, never replaces the original pin')
