@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Promise: the chief tick shows the 24-hour agent fault count per kind as one faults= field, non-zero kinds only, and nothing (exit 0) when empty, absent or unreadable; hermetic fixture file and clock. Platform guard: POSIX bash 3.2+.
-# shellcheck disable=SC2015  # `[ cond ] && pass || fail`: pass() cannot fail
 # shellcheck disable=SC2154  # fails/W/SUT/HERE come from the sourced tick-test-fixture.sh
 set -uo pipefail
 
