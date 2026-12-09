@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Promise: pr-check-finish.sh records the model's verdict files, gates on orphans, blocking verdicts, impacted suites and threads, and clears the marker only through the anchored chokepoint, refusing a stale, dirty or unpushed head.
-# Usage: bash scripts/cr/test-pr-check-finish.sh
+# Promise: pr-check-finish.sh records the model's verdict files, gates on orphans, blocking verdicts, impacted suites and threads, and clears the marker only through the chokepoint of the himmel_dir the anchor's context names, refusing a stale, dirty or unpushed head.
+# Layer: shell behaviour suite against a bare origin, a work clone and call-logging stubs. Nearest test: test-pr-check-run.sh runs the step scripts one by one, never the finish gates or exits 20 and 21, so it cannot hold this promise.
+# Seen failing: cr="$himmel_dir/scripts/cr" mutated to cr="$PWD/scripts/cr" turns the tamper case red, to cr="$HIMMEL_REPO/scripts/cr" the work-tree himmel_dir case (PR body). Deterministic: scratch repos and stubs only, no network, no clock, no fixed wait, same from a worktree.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,7 +31,7 @@ case "$n" in
     echo "pr-check-context: branch=feat/x"
     echo "pr-check-context: head=$(git rev-parse HEAD)"
     echo "pr-check-context: base=main"
-    echo "pr-check-context: himmel_dir=$ANCHOR" ;;
+    echo "pr-check-context: himmel_dir=${STUB_HIMMEL_DIR:-$ANCHOR}" ;;
   orphan-check) echo "orphan-check: ${STUB_ORPHANS:-0} unaddressed phase-A candidate(s)" ;;
   clear-review-marker) [ "$rc" -eq 0 ] && echo "CR clean - marker cleared" ;;
 esac
@@ -141,6 +142,7 @@ new_repo
 echo dirty >> "$TMP/work/a.txt"
 run_finish
 assert_eq "dirty: exit 5" 5 "$RC"
+assert_lacks "dirty: nothing written" "$CALLS" "write-verdicts"
 
 new_repo
 echo b > "$TMP/work/b.txt"
@@ -158,7 +160,32 @@ assert_eq "no verdicts file: exit 2" 2 "$RC"
 new_repo
 : > "$TMP/in/suites"
 run_finish
-assert_eq "empty suites file: exit 2" 2 "$RC"
+assert_eq "empty suites file: exit 0" 0 "$RC"
+assert_has "empty suites file: reaches the impacted check" "$CALLS" "impacted-suites --check origin/main..$HEAD_SHA --from-file $TMP/in/suites"
+
+new_repo
+: > "$TMP/in/suites"
+STUB_RC_impacted_suites=1 run_finish
+assert_eq "empty suites with an open impacted check: exit 21" 21 "$RC"
+assert_lacks "empty suites with an open impacted check: marker not cleared" "$CALLS" "clear-review-marker"
+
+new_repo
+run_finish --defer
+assert_eq "--defer: exit 0" 0 "$RC"
+assert_has "--defer: defer without --defer-to, no clear" "$CALLS" "review-round defer --head $HEAD_SHA --branch feat/x"
+assert_lacks "--defer: no --defer-to passed" "$CALLS" "--defer-to"
+assert_lacks "--defer: no direct clear" "$CALLS" "clear-review-marker"
+
+new_repo
+run_finish --defer --defer-to later-ticket
+assert_eq "--defer with --defer-to: exit 2" 2 "$RC"
+assert_lacks "--defer with --defer-to: nothing written" "$CALLS" "write-verdicts"
+
+new_repo
+ln -s "$TMP/in/suites" "$TMP/in/suites-link"
+OUT=$(cd "$TMP/work" && PATH="$ANCHOR/bin:$PATH" HIMMEL_REPO="$ANCHOR" bash "$SCRIPT" --head "$HEAD_SHA" --verdicts "$TMP/in/verdicts" --suites "$TMP/in/suites-link" 2>&1)
+RC=$?
+assert_eq "symlinked suites: exit 2" 2 "$RC"
 
 new_repo
 ln -s "$TMP/in/verdicts" "$TMP/in/link"
@@ -185,5 +212,19 @@ git -C "$TMP/work" push -q origin feat/x
 FIN_HEAD=$(git -C "$TMP/work" rev-parse HEAD) run_finish
 assert_eq "tamper: exit 0 from the anchored chokepoint" 0 "$RC"
 if [ -e "$TMP/tampered" ]; then bad "tamper: the branch's own chokepoint ran"; else ok "tamper: the branch's own chokepoint never ran"; fi
+
+new_repo
+mkdir -p "$TMP/work/scripts/cr"
+for n in pr-check-context write-verdicts ledger-append orphan-check impacted-suites review-round; do
+    cp "$ANCHOR/stub.sh" "$TMP/work/scripts/cr/$n.sh"
+done
+cp "$ANCHOR/stub.sh" "$TMP/work/scripts/check-ci.sh"
+printf '#!/usr/bin/env bash\ntouch "%s/worktree-clear-ran"\n' "$TMP" > "$TMP/work/scripts/cr/clear-review-marker.sh"
+git -C "$TMP/work" add scripts
+git -C "$TMP/work" commit -q -m worktree-helpers
+git -C "$TMP/work" push -q origin feat/x
+FIN_HEAD=$(git -C "$TMP/work" rev-parse HEAD) STUB_HIMMEL_DIR="$TMP/work" run_finish
+assert_eq "work-tree himmel_dir: exit 0" 0 "$RC"
+if [ -e "$TMP/worktree-clear-ran" ]; then ok "work-tree himmel_dir: the work tree's chokepoint ran"; else bad "work-tree himmel_dir: the work tree's chokepoint ran"; fi
 
 exit $((FAILED > 0 ? 1 : 0))

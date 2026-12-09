@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Promise: pr-check-collect.sh gathers the review packet in one anchored call, runs every helper from the HIMMEL_REPO anchor (never the branch's copy), and refuses a dirty, unpushed or mismatched head.
-# Usage: bash scripts/cr/test-pr-check-collect.sh
+# Promise: pr-check-collect.sh gathers the review packet in one call, runs every helper from the himmel_dir the anchor's context names (never the cwd's own copy), and refuses a dirty, unpushed or mismatched head.
+# Layer: shell behaviour suite against a bare origin, a work clone and call-logging stubs. Nearest test: test-pr-check-run.sh runs the step scripts one by one, never the collect packet or its exit codes, so it cannot hold this promise.
+# Seen failing: cr="$himmel_dir/scripts/cr" mutated to cr="$PWD/scripts/cr" turns the tamper case red, to cr="$HIMMEL_REPO/scripts/cr" the work-tree himmel_dir case (PR body). Deterministic: scratch repos and stubs only, no network, no clock, no fixed wait, same from a worktree.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,7 +32,7 @@ case "$n" in
     echo "pr-check-context: branch=feat/x"
     echo "pr-check-context: head=$(git rev-parse HEAD)"
     echo "pr-check-context: base=main"
-    echo "pr-check-context: himmel_dir=$ANCHOR"
+    echo "pr-check-context: himmel_dir=${STUB_HIMMEL_DIR:-$ANCHOR}"
     echo "pr-check-context: marker=$MARKER"
     echo "pr-check-context: lane=${STUB_LANE:-}"
     echo "pr-check-context: no_marker_review=no" ;;
@@ -147,5 +148,17 @@ git -C "$TMP/work" push -q origin feat/x
 run_collect
 assert_eq "tamper: exit 0 from the anchored helper" 0 "$RC"
 if [ -e "$TMP/tampered" ]; then bad "tamper: the branch's own helper ran"; else ok "tamper: the branch's own helper never ran"; fi
+
+new_repo
+mkdir -p "$TMP/work/scripts/cr"
+printf '#!/usr/bin/env bash\ntouch "%s/worktree-helper-ran"\n' "$TMP" > "$TMP/work/scripts/cr/panel-first-pass.sh"
+cp "$ANCHOR/stub.sh" "$TMP/work/scripts/cr/impacted-suites.sh"
+cp "$ANCHOR/stub.sh" "$TMP/work/scripts/check-ci.sh"
+git -C "$TMP/work" add scripts
+git -C "$TMP/work" commit -q -m worktree-helpers
+git -C "$TMP/work" push -q origin feat/x
+STUB_HIMMEL_DIR="$TMP/work" run_collect
+assert_eq "work-tree himmel_dir: exit 0" 0 "$RC"
+if [ -e "$TMP/worktree-helper-ran" ]; then ok "work-tree himmel_dir: the work tree's helper ran"; else bad "work-tree himmel_dir: the work tree's helper ran"; fi
 
 exit $((FAILED > 0 ? 1 : 0))

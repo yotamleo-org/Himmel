@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # scripts/cr/pr-check-finish.sh - /pr-check finish half: verdict files in, then verdict writer, orphan check, impacted-suite record, thread gate and the clear-review-marker chokepoint; helpers run only from the HIMMEL_REPO anchor's himmel_dir.
-# Usage: bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" --head <40-hex> --verdicts <file> --suites <file> [--ledger-ops <file>] [--defer-to <TICKET>]. Exit 0 cleared, 2 usage or anchor, 5 dirty, 6 not pushed, 7 head moved, 20 input refused, 21 blockers hold the marker; the chokepoint's own refusal is relayed.
+# Usage: bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" --head <40-hex> --verdicts <file> --suites <file> [--ledger-ops <file>] [--defer | --defer-to <TICKET>]. Exit 0 cleared, 2 usage or anchor, 5 dirty, 6 not pushed, 7 head moved, 20 input refused, 21 blockers hold the marker; the chokepoint's own refusal is relayed.
 # git-env-ok: trust-path calls inherit the caller's GIT_*; the context helper scrubs it and this script only reads the same repository
 set -uo pipefail
 
 die() { echo "pr-finish: $2" >&2; exit "$1"; }
 
-head_arg="" verdicts="" suites="" ops="" defer_to=""
+head_arg="" verdicts="" suites="" ops="" defer_to="" defer=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --head) head_arg="${2:-}"; shift 2 || die 2 "--head needs a value" ;;
@@ -14,6 +14,7 @@ while [ $# -gt 0 ]; do
         --suites) suites="${2:-}"; shift 2 || die 2 "--suites needs a value" ;;
         --ledger-ops) ops="${2:-}"; shift 2 || die 2 "--ledger-ops needs a value" ;;
         --defer-to) defer_to="${2:-}"; shift 2 || die 2 "--defer-to needs a value" ;;
+        --defer) defer=1; shift ;;
         *) die 2 "unknown argument: $1" ;;
     esac
 done
@@ -23,10 +24,12 @@ esac
 [ ${#head_arg} -eq 40 ] || die 2 "--head must be the full 40-hex sha"
 [ -n "$verdicts" ] || die 2 "--verdicts <file> is required"
 [ -n "$suites" ] || die 2 "--suites <file> is required"
-for f in "$verdicts" "$suites" "$ops"; do
+{ [ "$defer" -eq 0 ] || [ -z "$defer_to" ]; } || die 2 "--defer and --defer-to are exclusive"
+for f in "$verdicts" "$ops"; do
     [ -z "$f" ] && continue
     { [ -f "$f" ] && [ ! -L "$f" ] && [ -s "$f" ]; } || die 2 "input is missing, empty or a symlink: $f"
 done
+{ [ -f "$suites" ] && [ ! -L "$suites" ]; } || die 2 "suites input is missing or a symlink: $suites"
 
 himmel_repo=$(printenv HIMMEL_REPO | grep .) || die 2 "HIMMEL_REPO is unset or empty; refusing to take a helper from the branch under review"
 [ -f "$himmel_repo/scripts/cr/pr-check-context.sh" ] || die 2 "no anchored scripts/cr/pr-check-context.sh under HIMMEL_REPO"
@@ -113,6 +116,9 @@ fi
 
 if [ -n "$defer_to" ]; then
     exec bash "$cr/review-round.sh" defer --head "$head" --branch "$branch" --defer-to "$defer_to"
+fi
+if [ "$defer" -eq 1 ]; then
+    exec bash "$cr/review-round.sh" defer --head "$head" --branch "$branch"
 fi
 clear_rc=0
 bash "$cr/clear-review-marker.sh" "$branch" || clear_rc=$?

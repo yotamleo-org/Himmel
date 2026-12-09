@@ -15,8 +15,9 @@ bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" --head <sha> --verdicts <file>
 Collect prints one packet: the run context, the critic panel's first pass, the
 impacted suites and the thread snapshot. Write your verdicts and suite answers to
 files, then finish records them and clears the review marker only when nothing
-blocks. Both refuse a dirty or unpushed tree, and both run their helpers from the
-`HIMMEL_REPO` checkout, never from the branch under review.
+blocks (`--defer` closes a Suggestions-only round, `--defer-to <TICKET>` defers to a
+ticket). Both refuse a dirty or unpushed tree, and both run their helpers from the
+`himmel_dir` the `HIMMEL_REPO` anchor's context script chose, the same rule as the runbook.
 
 ## Live review-gate e2e
 
