@@ -56,7 +56,9 @@ supported), and a JS/TS suite runs with node --test. A skipped test is not a pas
 """
 import argparse
 import ast
+import atexit
 import contextlib
+import functools
 import hashlib
 import json
 import os
@@ -1095,7 +1097,7 @@ def run_suite(scratch, suite, timeout, rx):
     else:
         cmd = ["node", "--test", suite]
     try:
-        r = subprocess.run(cmd, cwd=scratch, capture_output=True, text=True, timeout=timeout, errors="replace", env=scrubbed_env())
+        r = subprocess.run(cmd, cwd=scratch, capture_output=True, text=True, timeout=timeout, errors="replace", env=suite_env())
     except subprocess.TimeoutExpired:
         return None, None, "timed out"
     out = r.stdout + "\n" + r.stderr
@@ -1105,6 +1107,27 @@ def run_suite(scratch, suite, timeout, rx):
 def scrubbed_env():
     """The environment with every GIT_* variable removed, so a caller's GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE cannot point scratch git work at the live checkout."""
     return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
+@functools.cache
+def disk_run_dir_or_none():
+    lib = os.path.join(HERE, os.pardir, "lib", "himmel-tmp.sh")
+    if not os.path.isfile(lib):
+        return None
+    r = subprocess.run(["bash", "-c", '. "$1" && himmel_tmp_mkdir run', "_", lib], capture_output=True, text=True)
+    run_dir = r.stdout.strip() if r.returncode == 0 else ""
+    if not run_dir:
+        return None
+    atexit.register(shutil.rmtree, run_dir, ignore_errors=True)
+    return run_dir
+
+
+def suite_env():
+    env = scrubbed_env()
+    run_dir = disk_run_dir_or_none()
+    if run_dir:
+        env["TMPDIR"] = run_dir
+    return env
 
 
 def scratch_link_target_or_none(tree, src, d):
@@ -1117,7 +1140,7 @@ def scratch_link_target_or_none(tree, src, d):
 
 
 def scratch_copy(tree):
-    d = tempfile.mkdtemp(prefix="cut-tool-scratch-")
+    d = tempfile.mkdtemp(prefix="cut-tool-scratch-", dir=disk_run_dir_or_none())
     for rel in tree.tracked():
         src = tree.abs(rel)
         dst = os.path.join(d, rel)
