@@ -133,15 +133,16 @@ Both have resolver fallbacks — most operators never need to set them.
 
 ## Contributing
 
-PR-only — main is protected, force-push to main is blocked by pre-push
-hook, and conventional commits are enforced.
+PR-only. Hooks refuse a commit on `main`, a direct push to `main` and a
+force-push to a protected ref. The commit-message format below is a
+convention that no hook checks.
 
 1. Create a worktree branch (`git switch -c feat/<slug>`); never edit
    on `main`.
 2. Conventional commit format: `type(scope): [TICKET-N ]message`.
    Types: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `style`,
-   `perf`, `ci`, `build`, `revert`. Ticket prefix is optional but
-   validated if present.
+   `perf`, `ci`, `build`, `revert`. The ticket prefix is optional, and
+   no hook checks it.
 3. Pre-commit + pre-push hooks must pass.
 4. Open a PR; squash-merge to keep main history linear.
 
