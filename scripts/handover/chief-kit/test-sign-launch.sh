@@ -102,7 +102,7 @@ rm -f "$S/sc-rc"
 bash "$SL" list --bucket "$E/no-such-bucket" >/dev/null 2>&1; rc=$?
 check 'T6 list returns rc 2 for a bucket that does not exist' 2 "$rc"
 fresh
-printf '# T\n\n## Results\n\n- 09:00 LIVE — READY-TO-SIGN spec=/s/a plan=/s/b spec-return=/s/r1 plan-return=/s/r2 keys=FIXT-121,FIXT-122 spec-sha=%s plan-sha=%s\n' "$SHA_S" "$SHA_P" > "$B/FIXT-121-N1-design-2026-12-08.md"
+printf '# T\n\n## Results\n\n- 09:00 LIVE — READY-TO-SIGN spec=/s/a\\b plan=/s/b spec-return=/s/r1 plan-return=/s/r2 keys=FIXT-121,FIXT-122 spec-sha=%s plan-sha=%s\n' "$SHA_S" "$SHA_P" > "$B/FIXT-121-N1-design-2026-12-08.md"
 touch -d '2 days ago' "$B/FIXT-121-N1-design-2026-12-08.md"
 wdoc FIXT-121
 printf '# T\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/s/c plan=/s/d spec-return=/s/r1 plan-return=/s/r2 keys=NOKEY-123 spec-sha=%s plan-sha=%s\n' "$SHA_S" "$SHA_P" > "$B/NOKEY-123-N1-design-2026-12-09.md"

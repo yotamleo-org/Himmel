@@ -126,10 +126,10 @@ list_bucket() {
         esac
         case "$keys" in
             *,*)
-                case "$multi_seen" in *" $doc|$bl "*) continue ;; esac
-                multi_seen="$multi_seen$doc|$bl "
+                case "$multi_seen" in *" $doc|$keys "*) continue ;; esac
+                multi_seen="$multi_seen$doc|$keys "
                 sub=""
-                owned="$(awk -F'\t' -v d="$doc" -v b="$bl" '$2 == d && $4 == b { print $1 }' <<<"$open_rows")"
+                owned="$(D="$doc" K="$keys" awk -F'\t' '$2 == ENVIRON["D"] && $3 == ENVIRON["K"] { print $1 }' <<<"$open_rows")"
                 for n in $(printf '%s' "$keys" | tr ',' ' '); do
                     if grep -qxF "$n" <<<"$owned" && grep -qE "^NO-SPEC $n( |\$)" "$w/sc"; then sub="${sub:+$sub,}$n"; fi
                 done
