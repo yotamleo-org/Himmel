@@ -57,6 +57,10 @@ export ARM_TEMP_CWD_OK=1
 export UNGUARDED_LAUNCH_OK=1
 export ARM_RESUME_DOTENV_ROOT="$TMP/dotenv-shield"
 mkdir -p "$ARM_RESUME_DOTENV_ROOT"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
+POLICY_HOME="$TMP/policy-home"
+mkdir -p "$POLICY_HOME/.himmel"
+export HOME="$POLICY_HOME"
 unset ARMAUTOMERGE CR_MERGE_GATE_OK 2>/dev/null || true
 
 assert_rc() {
@@ -182,6 +186,30 @@ chmod +x "$SCHED_STUB/schtasks" "$SCHED_STUB/atq" "$SCHED_STUB/at" "$SCHED_STUB/
 run_arm() {
     SCHTASKS_CMD="$SCHED_STUB/schtasks" PATH="$SCHED_STUB:$PATH" bash "$ARM" "$@"
 }
+
+plant_policy() {
+    printf '{"policy":%s}\n' "$1" > "$POLICY_HOME/.himmel/config.json"
+}
+arm_policy_row() {
+    local ho
+    ho=$(make_handover)
+    run_arm --time "$(future_time)" --handover "$ho" --dry-run 2>&1
+}
+out=$(arm_policy_row)
+assert_contains "z1: with no scratch policy the arm reads none, whatever the real station has" "no ~/.himmel/config.json" "$out"
+plant_policy '{"ARMAUTOMERGE":"1"}'
+out=$(arm_policy_row)
+assert_contains "z2: ARMAUTOMERGE=1 planted in the scratch policy reaches the arm" "arm-resume: automerge=1 " "$out"
+plant_policy '{"ARMAUTOMERGE":"0"}'
+out=$(arm_policy_row)
+assert_contains "z3: ARMAUTOMERGE=0 planted in the scratch policy reaches the arm" "arm-resume: automerge=0 " "$out"
+plant_policy '{"CR_REQUIRE_CROSS_MODEL":"1"}'
+out=$(arm_policy_row)
+assert_contains "z4: CR_REQUIRE_CROSS_MODEL=1 planted alone makes the arm warn" "CR_REQUIRE_CROSS_MODEL is on and CR_FLOOR_FALLBACK is not set" "$out"
+plant_policy '{"CR_REQUIRE_CROSS_MODEL":"1","CR_FLOOR_FALLBACK":"claude-only"}'
+out=$(arm_policy_row)
+assert_not_contains "z5: the planted claude-only fallback silences that warning" "CR_REQUIRE_CROSS_MODEL is on and CR_FLOOR_FALLBACK is not set" "$out"
+rm -f "$POLICY_HOME/.himmel/config.json"
 
 HO_A1=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_A1" --context bogus --dry-run 2>&1)
