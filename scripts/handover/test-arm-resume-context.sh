@@ -57,6 +57,10 @@ export ARM_TEMP_CWD_OK=1
 export UNGUARDED_LAUNCH_OK=1
 export ARM_RESUME_DOTENV_ROOT="$TMP/dotenv-shield"
 mkdir -p "$ARM_RESUME_DOTENV_ROOT"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
+POLICY_HOME="$TMP/policy-home"
+mkdir -p "$POLICY_HOME/.himmel"
+export HOME="$POLICY_HOME"
 unset ARMAUTOMERGE CR_MERGE_GATE_OK 2>/dev/null || true
 
 assert_rc() {
@@ -182,6 +186,31 @@ chmod +x "$SCHED_STUB/schtasks" "$SCHED_STUB/atq" "$SCHED_STUB/at" "$SCHED_STUB/
 run_arm() {
     SCHTASKS_CMD="$SCHED_STUB/schtasks" PATH="$SCHED_STUB:$PATH" bash "$ARM" "$@"
 }
+
+plant_policy() {
+    printf '{"policy":%s}\n' "$1" > "$POLICY_HOME/.himmel/config.json"
+}
+arm_policy_row() {
+    local ho
+    ho=$(make_handover)
+    run_arm --time "$(future_time)" --handover "$ho" --dry-run 2>&1
+}
+out=$(arm_policy_row)
+assert_contains "z1: with no scratch policy the arm reads none, whatever the real station has" "no ~/.himmel/config.json" "$out"
+plant_policy '{"ARMAUTOMERGE":"1"}'
+out=$(arm_policy_row)
+assert_contains "z2: ARMAUTOMERGE=1 planted in the scratch policy reaches the arm" "arm-resume: automerge=1 " "$out"
+plant_policy '{"ARMAUTOMERGE":"0"}'
+out=$(arm_policy_row)
+assert_contains "z3: ARMAUTOMERGE=0 planted in the scratch policy reaches the arm" "arm-resume: automerge=0 " "$out"
+plant_policy '{"CR_REQUIRE_CROSS_MODEL":"1"}'
+out=$(arm_policy_row)
+assert_contains "z4: CR_REQUIRE_CROSS_MODEL=1 planted alone makes the arm warn" "CR_REQUIRE_CROSS_MODEL is on and CR_FLOOR_FALLBACK is not set" "$out"
+plant_policy '{"CR_REQUIRE_CROSS_MODEL":"1","CR_FLOOR_FALLBACK":"claude-only"}'
+out=$(arm_policy_row)
+assert_contains "z5: the planted claude-only fallback arm runs to the end of the dry-run" "arm-resume: dry-run complete" "$out"
+assert_not_contains "z5: the planted claude-only fallback silences that warning" "CR_REQUIRE_CROSS_MODEL is on and CR_FLOOR_FALLBACK is not set" "$out"
+rm -f "$POLICY_HOME/.himmel/config.json"
 
 HO_A1=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_A1" --context bogus --dry-run 2>&1)
@@ -363,7 +392,7 @@ arm_j() {
     local cache="$1" ho="$2"; shift 2
     env HIMMELCTL_CACHE_DIR="$cache" FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 "$@" \
         SCHTASKS_CMD="$REAL_SCHED/schtasks" PATH="$REAL_SCHED:$PATH" \
-        bash "$ARM" --time "$(future_time)" --handover "$ho" 2>&1
+        bash "$ARM" --time "$(future_time)" --handover "$ho" --no-automerge 2>&1
 }
 
 case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
@@ -378,6 +407,7 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         rc=$?
         assert_rc "j1: chief arm exits 0" 0 "$rc"
         assert_contains "j1: success is post-verify earned" 'RESUME ARMED for' "$out"
+        assert_contains "j1: the arm is not automerge, whatever the station policy config says" 'automerge=0' "$out"
         TITLE_J1=$(job_title "$REAL_SCHED/job.body")
         assert_contains "j1: precondition, the launch command names the session" 'arm-context-chief' "$TITLE_J1"
         assert_contains "j1: the reason line spells the source like headed-arm.sh" 'context=1m (default)' "$out"
@@ -404,7 +434,7 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         HO_J3=$(make_handover "arm-context-explicit-chief.md")
         rm -f "$REAL_SCHED/job.body"
         out=$(FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 HIMMELCTL_CACHE_DIR="$CACHE_J" SCHTASKS_CMD="$REAL_SCHED/schtasks" PATH="$REAL_SCHED:$PATH" \
-            bash "$ARM" --time "$(future_time)" --handover "$HO_J3" --context standard 2>&1)
+            bash "$ARM" --time "$(future_time)" --handover "$HO_J3" --context standard --no-automerge 2>&1)
         TITLE_J3=$(job_title "$REAL_SCHED/job.body")
         assert_contains "j3: explicit --context spells (explicit)" 'context=standard (explicit)' "$out"
         assert_contains "j3: the row carries source=explicit" "session=$TITLE_J3 context=standard source=explicit " "$(cat "$CACHE_J/launch-logs/$TITLE_J3.log" 2>/dev/null)"

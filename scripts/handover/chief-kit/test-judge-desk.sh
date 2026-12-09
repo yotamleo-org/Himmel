@@ -23,6 +23,13 @@ export TZ=UTC HIMMEL_TEST_FIXTURE=1
 unset JUDGE_DESK_GEN JUDGE_DESK_LIVE JUDGE_DESK_NOW JUDGE_DESK_PREFLIGHT DNOW DSESS
 NOW="$(python3 -I -c 'from datetime import datetime, timezone; print(int(datetime(2026, 11, 28, 12, 0, 0, tzinfo=timezone.utc).timestamp()))')"
 SINCE=2026-11-28T00:00:00+00:00
+cat > "$WORK/gh-stub.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "$1 $2 $4 $5" = "pr view --json headRefOid" ] && [ -f "${0%/*}/live-head.$3" ] && exec cat "${0%/*}/live-head.$3"
+exit 1
+STUB
+chmod +x "$WORK/gh-stub.sh"
+export GEN_JUDGE_BRIEF_GH="$WORK/gh-stub.sh"
 S0=11111111-1111-4111-8111-111111111111
 S1=22222222-2222-4222-8222-222222222222
 SX=33333333-3333-4333-8333-333333333333
@@ -84,6 +91,7 @@ s = {"qid": qid, "ticket": "'"$KP"'-11268", "question": "Does the change hold?",
 if dc:
     s["delta_class"] = dc
 json.dump(s, open(f, "w"))' "$1" "$2" "$3" "$4" "${5:-}"
+    printf '%s\n' "$4" > "$WORK/live-head.$3"
 }
 rowf() {
     python3 -I -c '
@@ -225,6 +233,14 @@ spec "$C/spec.json" dsk6139a 6139 "$H"
 touch "$B/judge-desk/STOP"
 out="$(D claim "$C/spec.json" 2>&1)"; rc=$?
 eq "row 4: claim with STOP present is refused (rc 1)" "$rc" 1
+newcase
+req 6139 "$H"
+spec "$C/spec.json" dsk6139a 6139 "$H"
+printf '%s\n' "$J2" > "$WORK/live-head.6139"
+out="$(D claim "$C/spec.json" 2>&1)"; rc=$?
+eq "row 4: a head that is not the PR's live head is refused (rc 1)" "$rc" 1
+has "row 4: the refusal names the live head" "$out" "is not the live head of PR 6139: the live head is $J2"
+eq "row 4: no claim row for the moved head" "$(nrows "$(RUNS)" claim)" 0
 
 newcase
 newrun 6139 "$H" a

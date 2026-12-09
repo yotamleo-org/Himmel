@@ -745,7 +745,8 @@ interface TopicMatch { hit: TopicHit; words: string[] }
 
 type TopicLedgerRow = { kind: 'refused' | 'override'; title: string; keys: string[] };
 
-function recordTopicCheck(row: TopicLedgerRow): void {
+function recordTopicCheck(row: TopicLedgerRow, check = false): void {
+  if (check) return;
   try {
     const path = process.env['HIMMEL_TOPIC_LEDGER'] || join(handoverRoot(), 'topic-check-ledger.jsonl');
     if (process.env['VITEST'] && !underTmp(path)) throw new Error(`${path} is outside the temp dir under vitest; set HIMMEL_TOPIC_LEDGER`);
@@ -839,13 +840,13 @@ export async function refuseOpenDuplicate(
   project: string,
   title: string,
   o: {
-    followUpOf?: string; residualOf?: string; class?: string; area?: string; newReason?: string;
+    followUpOf?: string; residualOf?: string; class?: string; area?: string; newReason?: string; check?: boolean;
     adf?: unknown; adfFile?: string; descFile?: string; desc?: string; labels?: string; sector?: string; parent?: string;
   },
 ): Promise<void> {
   if (o.newReason !== undefined) {
     console.error(`jira: --new-reason: ${o.newReason.trim()}`);
-    recordTopicCheck({ kind: 'override', title, keys: [] });
+    recordTopicCheck({ kind: 'override', title, keys: [] }, o.check);
     return;
   }
   const refuse = (hit: OpenHit, why: string): never => {
@@ -869,7 +870,7 @@ export async function refuseOpenDuplicate(
   const held = await openTopicMatches(project, title, o);
   if (held.length > 0) {
     const list = held.map(({ hit: h, words }) => `${h.key} ("${h.fields?.summary ?? ''}", ${h.fields?.status?.name ?? 'unknown status'}) on the words ${words.slice(0, TOPIC_TERMS_SHOWN).join(', ')}`).join('; ');
-    recordTopicCheck({ kind: 'refused', title, keys: held.map((m) => m.hit.key) });
+    recordTopicCheck({ kind: 'refused', title, keys: held.map((m) => m.hit.key) }, o.check);
     throw new CreateRefused(
       `jira create refused, nothing was filed: ${held.length === 1 ? 'an open ticket already holds' : 'open tickets already hold'} this topic: ${list}; extend ${held[0]!.hit.key} with jira comment, or pass --new-reason <why>`,
     );
@@ -1092,12 +1093,13 @@ export function registerCreate(program: Command): void {
     .option('--project <key>', 'Project key (default: JIRA_PROJECT_KEY env var)')
     .option('--change-class <class>', 'rename or bulk: a mechanical change touching a core path adds no core label and prints core-review for the chief')
     .option('--attach <path>', 'File to attach (repeatable)', collect, [])
+    .option('--check', 'Run every check create runs before its first write, then exit 0 (would file) or 1 (would be refused); sends no write request and writes no ledger row')
     .option(
       '--skeleton',
       'Print the seven-section body (Impact, What, Why, Plan, DoD, Proof, Agent detail) to fill, then exit; creates nothing',
     )
     .action(
-      async (options: CreateOptions & { skeleton?: boolean; operatorUpdate?: number; notChiefMiss?: boolean }) => {
+      async (options: CreateOptions & { skeleton?: boolean; operatorUpdate?: number; notChiefMiss?: boolean; check?: boolean }) => {
         if (options.skeleton) {
           console.log(PLAIN_BLOCK_TEMPLATE);
           return;
@@ -1105,11 +1107,16 @@ export function registerCreate(program: Command): void {
         try {
           const refusal = chiefMissRefusal(options);
           if (refusal) throw new CreateRefused(refusal);
-          const withPointer: CreateOptions & { pointer?: BridgePointer } = { ...options, pointer: bridgePointer(options), checkDuplicates: true };
+          const withPointer: CreateOptions & { pointer?: BridgePointer; check?: boolean } = { ...options, pointer: bridgePointer(options), checkDuplicates: true };
+          if (options.check) {
+            await runCreate(withPointer, { check: true });
+            console.log(`jira create --check: would file "${resolveTitle(options)}"`);
+            return;
+          }
           await runCreate(withPointer);
         } catch (e) {
-          if (!(e instanceof CreateRefused || e instanceof CreatePartial)) throw e;
-          console.error(e.message);
+          if (!options.check && !(e instanceof CreateRefused || e instanceof CreatePartial)) throw e;
+          console.error((e as Error).message);
           process.exit(1);
         }
       },

@@ -30,9 +30,11 @@ write the store files directly.
 
 A session's identity is `(name, pid, start time)`, written under
 `peers/<name>.json` by the **launcher** when it starts the session. A session
-never registers or binds itself. The CLI and MCP server stamp a caller by its
-nearest `claude` ancestor whose bound pid and start time match; a nested or
-pid-reused `claude` is `identity unbound`, and `send` and `wait` refuse for it.
+never registers or binds itself; the one exception is an Antigravity chief, which
+runs `agy-chief` from inside its own thread. The CLI and MCP server stamp a caller by its
+nearest `claude` ancestor (an Antigravity chief: its own `agy` process) whose bound pid and
+start time match; a nested or pid-reused `claude` is `identity unbound`, and `send` and
+`wait` refuse for it.
 Names are single-use once bound.
 
 ## CLI
@@ -42,6 +44,7 @@ Run `node marketplace/plugins/himmel-bus/bin/bus <verb>`.
 | Verb | Purpose |
 |---|---|
 | `register <name> --role worker\|chief\|judge\|consult [--chief <c>] [--pair <worker>] [--predecessor <old>]` | Reserve an identity (launcher use) |
+| `agy-chief <name> [--predecessor <old>]` | Register and bind an Antigravity chief in one step; it runs only from inside the Antigravity chief thread, and `--predecessor` names the earlier Antigravity chief, which must be gone |
 | `bind <name> <pid>` | Bind a registered name to a live pid, once |
 | `rebind <name> <pid>` | Rebind, only when the bound pid is gone |
 | `adopt <new-chief>` | Run as the worker: adopt a successor chief, only when the old one is gone or its own record names the new one |
