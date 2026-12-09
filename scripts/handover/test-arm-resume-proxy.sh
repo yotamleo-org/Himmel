@@ -436,6 +436,8 @@ done
 CS_LINBIN="$TMP/cs-linbin"; mkdir -p "$CS_LINBIN"
 cp "$MACBIN/claude" "$MACBIN/atq" "$MACBIN/crontab" "$CS_LINBIN/"
 ln -sf "$(command -v python3)" "$NOAT/python3"
+ln -sf "$(command -v node)" "$NOAT/node"
+ln -sf "$(command -v jq)" "$NOAT/jq"
 CS_CLAUDE_Q=$(printf '%q' "$CS_LINBIN/claude")
 HO=$(make_handover)
 out=$(env -u HEADED_ARM_CPUSLICE HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" \

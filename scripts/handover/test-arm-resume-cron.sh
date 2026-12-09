@@ -114,6 +114,7 @@ assert_contains() {
         *) echo "FAIL $label — output missing: $needle"; FAILED=$((FAILED + 1)) ;;
     esac
 }
+assert_eq() { if [ "$3" = "$2" ]; then echo "PASS $1"; else echo "FAIL $1 -- expected [$2], got [$3]"; FAILED=$((FAILED + 1)); fi; }
 assert_not_contains() {
     local label="$1" needle="$2" haystack="$3"
     case "$haystack" in
@@ -652,6 +653,8 @@ exit \${CS_CLAUDE_RC:-0}
 CLAUDEEOF
 chmod +x "$LINBIN/claude"
 ln -sf "$(command -v python3)" "$NOAT/python3"
+ln -sf "$(command -v node)" "$NOAT/node"
+ln -sf "$(command -v jq)" "$NOAT/jq"
 CS_PATH="$LINBIN:$NOAT"
 cs_lin() { env -u HEADED_ARM_CPUSLICE HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" \
     PATH="$CS_PATH" OSTYPE=linux-gnu ARM_TERMINAL_APP=none "$@"; }
