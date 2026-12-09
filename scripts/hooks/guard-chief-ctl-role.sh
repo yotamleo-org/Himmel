@@ -63,6 +63,8 @@ OVERRIDE = re.compile(r"(^|[\s;&|(`'\"{])(HIMMEL_CP_TOKEN_FILE|CHIEF_CTL_ROLE_OK
 DYNAMIC = re.compile(r"[$`]")
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
 CD_WORD = re.compile(r"(?:^|[\s;&|(`{])(?:cd|pushd|popd)(?:\s|$)")
+CMD_EXPAND = re.compile(r"(?:^|[;&|\n({`])\s*(?:[A-Za-z_][A-Za-z0-9_]*\+?=\S*\s+)*[$`]")
+ENV_CHDIR = re.compile(r"chdir|(?:^|[\s'\"S])--c(?:h(?:d(?:ir?)?)?)?(?:[=\s]|$)|(?:^|\s)-[A-Za-z]*C")
 
 
 def ansi_body(body):
@@ -380,7 +382,7 @@ def classify(cmd, found, depth=0):
             if DYNAMIC.search(first) or (not verb and any(DYNAMIC.search(a) for a in args)):
                 found.append(("unparsed", ""))
             elif verb in ("new", "next"):
-                found.append(("proof", "chief.sh " + verb, new_args(argv) if verb == "new" else None))
+                found.append(("proof", "chief.sh " + verb, new_args(argv, toks[0]) if verb == "new" else None))
         elif any(NAMES.search(t) for t in seg):
             named = next(i for i, t in enumerate(seg) if NAMES.search(t))
             if any(a in ("new", "next", "register", "retire") or a in AUTH_VERBS for a in seg[named + 1:]):
@@ -463,6 +465,24 @@ def simple_shell(cmd):
     return q is None
 
 
+def expands(text):
+    q = None
+    for c in text:
+        if q == "'":
+            if c == "'":
+                q = None
+        elif q == '"':
+            if c == '"':
+                q = None
+            elif c == "$":
+                return True
+        elif c in "'\"":
+            q = c
+        elif c in "${}*?[":
+            return True
+    return False
+
+
 def top_pieces(cmd):
     pieces, start, q, i, n = [], 0, None, 0, len(cmd)
     while i < n:
@@ -507,12 +527,15 @@ def strip_readonly(cmd):
     drop = set()
     for i, (text, _) in enumerate(pieces):
         if toks[i] and ro_program(toks[i]) and NAMES.search(text):
+            if expands(text):
+                deny("a read-only segment naming chief-ctl, chief-target.sh or chief.sh uses shell expansion, "
+                     "which can build an exec flag (fail closed)")
             drop.add(i)
     for i in list(drop):
         j = i
         while pieces[j][1] in ("|", "|&"):
             j += 1
-            if j >= len(pieces) or not (ro_program(toks[j]) or ro_filter(toks[j])):
+            if j >= len(pieces) or expands(pieces[j][0]) or not (ro_program(toks[j]) or ro_filter(toks[j])):
                 drop.discard(i)
                 break
     if not drop:
@@ -550,12 +573,12 @@ def register_args(argv):
     return out
 
 
-def new_args(argv):
+def new_args(argv, script):
     seen, bad = flag_values(argv, ("--project",))
     vals = seen["--project"]
     if len(vals) > 1 or any(DYNAMIC.search(v) or v.startswith("~") for v in vals):
         bad = True
-    return {"kind": "new", "bad": bad, "project": vals[0] if len(vals) == 1 else ""}
+    return {"kind": "new", "bad": bad, "project": vals[0] if len(vals) == 1 else "", "script": script}
 
 
 def repo_nwo(directory):
@@ -568,6 +591,27 @@ def repo_nwo(directory):
         return ""
     m = re.search(r"[:/]([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$", out)
     return (m.group(1) + "/" + m.group(2)).lower() if m else ""
+
+
+def script_nwo(word, cwd):
+    if not word or "/" not in word or DYNAMIC.search(word) or word.startswith("~"):
+        return ""
+    path = os.path.realpath(word if os.path.isabs(word) else os.path.join(cwd, word))
+    d = os.path.dirname(path)
+    while d and not os.path.isdir(d) and d != os.path.dirname(d):
+        d = os.path.dirname(d)
+    return repo_nwo(d)
+
+
+def foreign_entry(e, entries, payload):
+    n = e.get("nwo")
+    if not isinstance(n, str):
+        return False
+    here = repo_nwo(payload.get("cwd") or os.getcwd())
+    if not here or here == n.lower():
+        return False
+    return any(x is not e and x.get("state") != "retired" and isinstance(x.get("nwo"), str)
+               and x["nwo"].lower() == here for x in entries)
 
 
 def has_active_chief(entries, nwo):
@@ -585,21 +629,26 @@ def first_chief(extra, payload, entries, threads):
         return "this command is not a first-chief registration"
     if extra["bad"]:
         return "the command's arguments cannot be read unambiguously"
+    cwd = payload.get("cwd") or os.getcwd()
+    if payload.get("_cd"):
+        return "the command changes directory, so the repo it runs in cannot be proven"
     if extra["kind"] == "register":
         if extra["mode"] != "t3":
             return "only --mode t3 may register itself"
         if not extra["thread"] or extra["thread"] not in threads:
             return "--thread is not this session's own T3 thread"
         nwo = extra["nwo"].lower()
+        if nwo != repo_nwo(cwd):
+            return "--nwo is not the repo the caller stands in"
     else:
         if not threads:
             return "this session has no T3 thread"
-        if payload.get("_cd"):
-            return "the command changes directory, so the repo chief.sh new runs in cannot be proven"
         base = extra["project"]
         if base and not os.path.isabs(base):
-            base = os.path.join(payload.get("cwd") or os.getcwd(), base)
-        nwo = repo_nwo(base or payload.get("cwd") or os.getcwd())
+            base = os.path.join(cwd, base)
+        nwo = repo_nwo(base or cwd)
+        if nwo != script_nwo(extra["script"], cwd):
+            return "chief.sh is not in the repo chief.sh new would act for"
     if not re.fullmatch(r"[a-z0-9._-]+/[a-z0-9._-]+", nwo):
         return "the repo's owner/name cannot be determined"
     if has_active_chief(entries, nwo):
@@ -660,7 +709,8 @@ def proof(payload, cp_dir, extra=None):
         return reason + "; the T3 thread database is unreadable"
     threads = {r[0] for r in rows}
     for e in entries:
-        if e.get("mode") == "t3" and e.get("state") == "active" and e.get("threadId") in threads:
+        if (e.get("mode") == "t3" and e.get("state") == "active" and e.get("threadId") in threads
+                and not foreign_entry(e, entries, payload)):
             return None
     why = first_chief(extra, payload, entries, threads)
     if extra is not None and why is None:
@@ -709,7 +759,8 @@ def main():
         if item[0] == "retire" and os.environ.get("CHIEF_CTL_ROLE_OK") != "1":
             deny(item[1] + " is operator-only; run it from the station shell, not from a hooked session")
     cp_dir = os.environ.get("CP_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".himmel", "state", "cp")
-    payload["_cd"] = any(CD_WORD.search(p) for p in plains)
+    payload["_cd"] = any(CD_WORD.search(p) or CMD_EXPAND.search(p) or (ENV_WORD.search(p) and ENV_CHDIR.search(p))
+                         for p in plains)
     for item in found:
         if item[0] == "proof":
             why = proof(payload, cp_dir, item[2] if len(item) > 2 else None)

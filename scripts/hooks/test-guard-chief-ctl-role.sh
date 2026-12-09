@@ -620,7 +620,7 @@ run "B3 env --chdir" deny "$W" "env --chdir=$WIDGET bash $NEW new --arm"
 run "B3 env -C" deny "$W" "env -C $WIDGET bash $NEW new --arm"
 run "B3 env abbreviated --chd" deny "$W" "env --chd=$WIDGET bash $NEW new --arm"
 # shellcheck disable=SC2016
-run "B3 script path from a variable" deny "$W" 'bash $S new --arm'
+run "B3 script path built from a variable" deny "$W" 'bash $S/'"$NEW"' new --arm'
 RUN_CWD=""
 
 echo
