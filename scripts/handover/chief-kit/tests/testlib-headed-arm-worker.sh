@@ -9,6 +9,7 @@
 SCRIPT="$HERE/headed-arm-worker.sh"
 TRIM_DENY="$(jq -c '.profiles["worker-impl"].denyTools' "$HERE/../../lanes/plugin-profiles.json")"
 HEADED_ARM="$HERE/../headed-arm.sh"
+export HEADED_ARM_CPUSLICE=off
 export HEADED_ARM_WORKER_PROFILES="$HERE/../../lanes/plugin-profiles.mjs"
 export PLUGIN_PROFILES_ADAPTERS="$HERE/../../guardrails/himmel-adapters.json"
 unset HIMMEL_CONSOLE_DOC 2>/dev/null || true

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-headed-arm.sh
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 HERE="$(cd "$(dirname "$0")" && pwd)"; SCRIPT="$HERE/headed-arm.sh"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"

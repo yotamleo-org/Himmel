@@ -192,7 +192,7 @@ test('vm-runner.sh is allowed by exactly its five literals and never a wildcard'
   for (const r of rules) assert.ok(!/[*:]/.test(r.replace(/^Bash\(/, '')), `wildcard in vm-runner rule: ${r}`);
 });
 
-test('the project list carries every gateAllow quiet-run suite rule, so a console runs suites as a worker does', () => {
+test('the project list carries every gateAllow quiet-run suite rule, so a chief runs suites as a worker does', () => {
   for (const rule of REG.gateAllow.filter((r) => r.includes('quiet-run.sh suite'))) {
     assert.ok(ALLOW.includes(rule), `missing from .claude/settings.json: ${rule}`);
   }

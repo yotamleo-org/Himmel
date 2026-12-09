@@ -196,3 +196,5 @@ by design. A third-party tool (`uv run … pyright`, `npx`, a checkout under
 `/tmp`) runs directly, never under quiet-run: the wrapper gets it no allow rule.
 `suite` refuses a directory option aimed outside the worktree
 (`--directory /tmp/x`, `--cwd=/x`, `-C /x`) and prints the direct form; redirect a noisy direct run to a scratch file.
+
+On Linux your `claude` process runs in `himmel.slice/himmel-fleet.slice` (CPU weight 30), so the desktop wins the CPU under load. A suite that builds a launch from the real launchers exports `HEADED_ARM_CPUSLICE=off` before its first assertion, so no run here opens a real systemd scope or sets a property.

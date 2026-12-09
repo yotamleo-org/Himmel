@@ -32,7 +32,7 @@ These are the wrong ids, in the order the errors show them:
 `t3_thread_organize` with a settle on a thread that is still running is refused. Wait for the turn to end (or
 for the thread to report idle) and settle then. Settling closes the thread's process at once and T3 settles its
 subagent children too. A chief-role thread is never settled or organized at all:
-[running-a-chief.md](../handover/running-a-chief.md#chief-threads-in-t3-code).
+[t3-threads.md](../handover/chief-sections/t3-threads.md#chief-threads-in-t3-code).
 
 ## 3. `mode: "steer"` needs a running turn
 
@@ -59,7 +59,7 @@ for Jira: name the ticket key in the thread title and brief, and use the Jira pl
 ## Coordinator schedules and wakes
 
 A T3 coordinator runs as short fresh sessions that read a state file, act, checkpoint and end
-([running-a-chief.md](../handover/running-a-chief.md#a-t3-coordinator-runs-as-fresh-short-sessions)).
+([t3-threads.md](../handover/chief-sections/t3-threads.md#a-t3-coordinator-runs-as-fresh-short-sessions)).
 A schedule it needs starts a fresh session on every run:
 
 ```json

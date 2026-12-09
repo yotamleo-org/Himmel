@@ -2768,6 +2768,44 @@ out="$(c126_run 3 3)"
 if grepq "$out" -F "WARN C126-worktree-ceiling" && grepq "$out" -F "3 live worktrees, ceiling 3 (alarm 3): every worktree launch" && grepq "$out" -F 'HIMMEL_WORKTREE_CEILING'; then pass "C126 exactly at the ceiling -> WARN naming the key to raise"; else fail "C126 ceiling -> $(printf '%s' "$out" | head -4)"; fi
 rm -rf "$t"
 
+echo "== C127: pin-check row (SKIP without a key; exit 0 OK; 1 and 3 WARN; anything else FAIL; bounded) =="
+t="$(mktemp -d -t himmel-doctor-c127.XXXXXX)" || exit 1; mkdir -p "$t/rel/R1" "$t/keys" "$t/home" "$t/claude"
+printf '{"name":"R1"}\n' > "$t/rel/R1/release.json"
+cat > "$t/probe" <<'PROBE'
+#!/usr/bin/env bash
+[ -z "${C127_SLEEP:-}" ] || sleep "$C127_SLEEP"
+printf 'PIN O-R1-0001 %s\n' "${C127_LINE:-ok archive+live}"
+exit "${C127_RC:-0}"
+PROBE
+c127_run() { HIMMEL_DOCTOR_PIN_CHECK_PROBE="$t/probe" HIMMEL_RELEASE_STATE_DIR="$t/rel" HIMMEL_RELEASE_KEY_DIR="$t/keys" HIMMEL_DOCTOR_PIN_CHECK_DEADLINE="${C127_DEADLINE:-20}" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C127 --no-color 2>&1; }
+out="$(c127_run)"
+if grepq "$out" -F 'INFO C127-pin-check' && grepq "$out" -F 'SKIP' && grepq "$out" -F 'R1 (no release key)' && ! grepq "$out" -F 'OK   C127'; then pass "C127 no release key -> explicit SKIP naming the release"; else fail "C127 no key -> $(printf '%s' "$out" | head -4)"; fi
+: > "$t/keys/R1.key"
+out="$(c127_run)"
+if grepq "$out" -F 'OK   C127-pin-check'; then pass "C127 key present, rc 0 -> OK"; else fail "C127 rc 0 -> $(printf '%s' "$out" | head -4)"; fi
+out="$(C127_RC=1 C127_LINE='DRIFT live file was rewritten' c127_run)"
+if grepq "$out" -F 'WARN C127-pin-check' && grepq "$out" -F 'unresolved pins' && grepq "$out" -F 'DRIFT'; then pass "C127 rc 1 -> WARN naming the unresolved pins"; else fail "C127 rc 1 -> $(printf '%s' "$out" | head -4)"; fi
+out="$(C127_RC=3 c127_run)"
+if grepq "$out" -F 'WARN C127-pin-check' && grepq "$out" -F 'ledger is unreadable'; then pass "C127 rc 3 -> WARN"; else fail "C127 rc 3 -> $(printf '%s' "$out" | head -4)"; fi
+for c127_rc in 2 5 127; do
+    out="$(C127_RC=$c127_rc c127_run)"
+    if grepq "$out" -F 'FAIL C127-pin-check' && grepq "$out" -F "exited $c127_rc"; then pass "C127 rc $c127_rc -> FAIL"; else fail "C127 rc $c127_rc -> $(printf '%s' "$out" | head -4)"; fi
+done
+mkdir -p "$t/rel/R2"; printf '{"name":"R2"}\n' > "$t/rel/R2/release.json"
+out="$(c127_run)"
+if grepq "$out" -F 'OK   C127-pin-check' && grepq "$out" -F 'not checked, SKIP: R2 (no release key)'; then pass "C127 one release checked, one without a key -> OK that names the unchecked release"; else fail "C127 partial skip -> $(printf '%s' "$out" | head -4)"; fi
+: > "$t/keys/R2.key"
+cat > "$t/probe2" <<'PROBE'
+#!/usr/bin/env bash
+case "$1" in R1) exit 1 ;; *) exit 2 ;; esac
+PROBE
+out="$(HIMMEL_DOCTOR_PIN_CHECK_PROBE="$t/probe2" HIMMEL_RELEASE_STATE_DIR="$t/rel" HIMMEL_RELEASE_KEY_DIR="$t/keys" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C127 --no-color 2>&1)"
+if grepq "$out" -F 'FAIL C127-pin-check' && grepq "$out" -F 'R2 pin-check exited 2' && ! grepq "$out" -F ': ; '; then pass "C127 a WARN release and a FAIL release -> FAIL without a stray separator"; else fail "C127 mixed -> $(printf '%s' "$out" | head -4)"; fi
+rm -f "$t/keys/R2.key" "$t/rel/R2/release.json"
+out="$(C127_SLEEP=30 C127_DEADLINE=1 c127_run)"
+if grepq "$out" -F 'FAIL C127-pin-check' && grepq "$out" -F '1s deadline'; then pass "C127 a pin-check past its deadline -> FAIL, bounded"; else fail "C127 deadline -> $(printf '%s' "$out" | head -4)"; fi
+rm -rf "$t"
+
 if [ "$(uname -s)" != Linux ] || ! find /dev/null -maxdepth 0 -printf '' >/dev/null 2>&1; then
     if [ "$(uname -s)" = Linux ]; then fail "11819 site 2: this Linux host's find has no -printf, which the C25 scan needs"; else echo "  SKIP  11819 site 2: the C25 cwd add-on reads procfs, which is Linux-only"; fi
     if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

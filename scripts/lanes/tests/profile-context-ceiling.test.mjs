@@ -30,7 +30,7 @@ function fixture(t, reg = registry()) {
     PLUGIN_PROFILES_REGISTRY: join(dir, 'registry.json'), HANDOVER_DIR: join(dir, 'handovers'),
     WORKER_SESSION_REPO: dir, HEADED_ARM_REPO: dir, HIMMELCTL_CACHE_DIR: join(dir, 'cache'),
     HIMMEL_DENIAL_ACK_DIR: join(dir, 'acks'), XDG_RUNTIME_DIR: dir,
-    UNGUARDED_LAUNCH_OK: '1' } };
+    UNGUARDED_LAUNCH_OK: '1', HEADED_ARM_CPUSLICE: 'off' } };
 }
 function launch(f, profile, extra = {}) {
   return spawnSync(BASH_BIN, [join(ROOT, 'scripts/handover/chief-kit/headed-arm-worker.sh'),
@@ -178,7 +178,7 @@ for (const extra of [
   { HEADED_ARM_CONTEXT_PROFILE: 'design' },
   { HEADED_ARM_CONTEXT_PROFILE: 'design', HEADED_ARM_WORKER_PROFILES: join(ROOT, 'scripts/lanes/plugin-profiles.mjs') },
 ]) {
-  test(`direct console ignores ambient profile inputs ${JSON.stringify(extra)}`, (t) => {
+  test(`direct chief ignores ambient profile inputs ${JSON.stringify(extra)}`, (t) => {
     const f = fixture(t);
     f.env.KONSOLE_CMD = BASH_BIN;
     f.env.PGREP_CMD = BASH_BIN;
@@ -204,7 +204,7 @@ for (const extra of [
   });
 }
 
-test('headed console launcher validates the profile before rendering argv', (t) => {
+test('headed chief launcher validates the profile before rendering argv', (t) => {
   const r = registry(); r.profiles.chief.autocompact = '200000';
   const f = fixture(t, r);
   const result = spawnSync(BASH_BIN, [join(ROOT, 'scripts/handover/headed-arm.sh'), '--dry-run',

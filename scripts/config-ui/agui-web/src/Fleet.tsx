@@ -126,8 +126,8 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
   const unavailable = fleet?.census === "unavailable";
   const known = !selected || all.some((r) => r.name === selected || r.console === selected || r.parent === selected);
 
-  const boardConsole = selected ?? all.filter((r) => r.role === "console" && r.live !== false && r.state !== "wrapped").sort((a, b) => (b.runtime?.startedAt ?? 0) - (a.runtime?.startedAt ?? 0))[0]?.name ?? null;
-  const { board, error: boardError } = useBoard(token, boardConsole);
+  const boardChief = selected ?? all.filter((r) => r.role === "console" && r.live !== false && r.state !== "wrapped").sort((a, b) => (b.runtime?.startedAt ?? 0) - (a.runtime?.startedAt ?? 0))[0]?.name ?? null;
+  const { board, error: boardError } = useBoard(token, boardChief);
   const rollup = useRollup(token);
   const joined = useMemo(() => (board ? joinBoard(all, board) : []), [all, board]);
   const needs = needsShown(joined, all, filters).filter((j) => !s.attention.operator.some((a) => a.row.name === j.row?.name));
@@ -176,10 +176,10 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
           <nav className="bd-tabs" aria-label="Fleet views">
             {(["fleet", "trends"] as const).map((t) => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{t === "fleet" ? "Fleet" : "Trends"}</button>)}
           </nav>
-          {boardConsole && <span className="bd-aside">chief <b>{boardConsole}</b>{board && ` · read ${board.generated_at.slice(11, 16)}`}</span>}
-          {boardConsole && boardError && tab === "fleet" && <span className="quiet" role="status">{`board: ${boardError}`}</span>}
+          {boardChief && <span className="bd-aside">chief <b>{boardChief}</b>{board && ` · read ${board.generated_at.slice(11, 16)}`}</span>}
+          {boardChief && boardError && tab === "fleet" && <span className="quiet" role="status">{`board: ${boardError}`}</span>}
         </div>
-        {tab === "trends" && <Trends board={board} boardError={boardError} rollup={rollup} chief={boardConsole} onCard={(card) => setPanel({ kind: "card", card })} />}
+        {tab === "trends" && <Trends board={board} boardError={boardError} rollup={rollup} chief={boardChief} onCard={(card) => setPanel({ kind: "card", card })} />}
         {tab === "fleet" && board && <Legend board={board} groups={["verb", "stage", "state"]} />}
         {tab === "fleet" && board && <SectionsStrip sections={board.sections} />}
         {tab === "fleet" && <>

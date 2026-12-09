@@ -192,8 +192,38 @@ skill_specs() {
     printf '%s' "$spec" | jq -r '.[]'
 }
 
+skill_md_name() {
+    awk '
+        { sub(/\r$/, "") }
+        NR == 1 { if ($0 != "---") exit; next }
+        $0 == "---" { exit }
+        /^name:/ { v = substr($0, 6); sub(/[ \t]+#.*$/, "", v); gsub(/^[ \t]+|[ \t]+$/, "", v); gsub(/^["\047]|["\047]$/, "", v); print v; exit }' "$1"
+}
+
+valid_skill_name() {
+    case "$1" in ''|.|..|*[!A-Za-z0-9._-]*) return 1 ;; esac
+}
+
+stage_root_skill() {
+    local out="$1" id="$2" dc="$3" sname
+    sname="$(skill_md_name "$dc/SKILL.md")"
+    valid_skill_name "$sname" || sname="${id%%@*}"
+    case "$id" in *[!A-Za-z0-9._@-]*) sname="" ;; esac
+    if ! valid_skill_name "$sname"; then
+        echo "antigravity-profiles: skip root skill of '$id': no usable skill name" >&2
+        return 0
+    fi
+    if [ "$sname" = "$(basename "$dc")" ]; then
+        printf '%s\t%s\n' "$(dirname "$dc")" "$sname" >> "$out"
+        return 0
+    fi
+    fence_check "$dc"
+    printf '%s\t%s\n' "$CACHE_ROOT/plugin-roots/$id" "$sname" >> "$out"
+    printf '%s\t%s\n' "$dc" "$CACHE_ROOT/plugin-roots/$id/$sname" >> "$out.links"
+}
+
 add_skill_dirs() {
-    local out="$1" spec="$2" ip="$3" rel d dc c
+    local out="$1" spec="$2" ip="$3" id="$4" rel d dc ipc c
     case "$spec" in /*) return 0 ;; esac
     rel="${spec#./}"; [ "$rel" = "." ] && rel=""; rel="${rel%/}"
     case "/$rel/" in */../*) echo "antigravity-profiles: skip skill path '$spec': outside the plugin" >&2; return 0 ;; esac
@@ -201,13 +231,58 @@ add_skill_dirs() {
     [ -d "$d" ] || return 0
     dc="$(cd -P "$d" && pwd -P)" || return 0
     if [ -f "$dc/SKILL.md" ]; then
-        printf '%s\t%s\n' "$(dirname "$dc")" "$(basename "$dc")" >> "$out"
+        ipc="$(cd -P "$ip" && pwd -P)" || return 0
+        if [ "$dc" = "$ipc" ]; then
+            stage_root_skill "$out" "$id" "$dc"
+        else
+            printf '%s\t%s\n' "$(dirname "$dc")" "$(basename "$dc")" >> "$out"
+        fi
         return 0
     fi
     for c in "$dc"/*; do
         [ -d "$c" ] && [ -f "$c/SKILL.md" ] || continue
         printf '%s\t%s\n' "$dc" "$(basename "$c")" >> "$out"
     done
+}
+
+link_state() {
+    [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ] && [ -f "$2/SKILL.md" ]
+}
+
+plan_root_links() {
+    local links="$1" target link
+    [ -s "$links" ] || return 0
+    while IFS="$(printf '\t')" read -r target link; do
+        [ -n "$link" ] || continue
+        link_state "$target" "$link" || printf 'would link %s -> %s\n' "$link" "$target"
+    done < "$links"  # read-sink-ok: the caller's own scratch links file under $WORK
+}
+
+keep_listed_links() {
+    local pairs="$1" links="$2" target link
+    : > "$links.kept"
+    [ -s "$links" ] || { mv "$links.kept" "$links"; return 0; }
+    while IFS="$(printf '\t')" read -r target link; do
+        [ -n "$link" ] || continue
+        if grep -qxF -- "$(dirname "$link")$(printf '\t')$(basename "$link")" "$pairs"; then
+            printf '%s\t%s\n' "$target" "$link" >> "$links.kept"
+        fi
+    done < "$links"  # read-sink-ok: the caller's own scratch links file under $WORK
+    mv "$links.kept" "$links"
+}
+
+link_root_skills() {
+    local links="$1" target link dir root="$CACHE_ROOT/plugin-roots"
+    [ -s "$links" ] || return 0
+    while IFS="$(printf '\t')" read -r target link; do
+        [ -n "$link" ] || continue
+        link_state "$target" "$link" && continue
+        dir="$(dirname "$link")"
+        [ ! -L "$root" ] && [ ! -L "$dir" ] || die 2 "$dir is a symlink; refusing"
+        mkdir -p "$dir" || die 2 "cannot create $dir"
+        if [ -e "$link" ] && [ ! -L "$link" ]; then die 2 "$link is not a symlink; refusing to replace it"; fi
+        ln -sfn "$target" "$link" || die 2 "cannot link $link"
+    done < "$links"  # read-sink-ok: the caller's own scratch links file under $WORK
 }
 
 resolve_plugins() {
@@ -223,7 +298,7 @@ resolve_plugins() {
         else $d.profiles[$f].enable // [] end] | add // []
         | reduce .[] as $x ([]; if index($x) then . else . + [$x] end)
         | map(select(. as $i | $ex | index($i) | not)) | .[]' "$PLUGIN_PROFILES")" || die 2 "malformed plugin profiles: $PLUGIN_PROFILES"
-    : > "$out"
+    : > "$out"; : > "$out.links"
     for id in $ids; do
         ip=""
         if [ -f "$INSTALLED_PLUGINS" ]; then
@@ -234,7 +309,7 @@ resolve_plugins() {
         if [ ! -d "$ip" ]; then echo "antigravity-profiles: skip plugin '$id': install path missing: $ip" >&2; continue; fi
         skill_specs "$id" "$ip" > "$WORK/specs"
         while IFS= read -r spec; do
-            add_skill_dirs "$out" "$spec" "$ip"
+            add_skill_dirs "$out" "$spec" "$ip" "$id"
         done < "$WORK/specs"
     done
     filter_skills "$p" "$out"
@@ -292,6 +367,47 @@ EOF
     done
 }
 
+pin_git() {
+    local dir="$1"; shift
+    env -u GIT_COMMON_DIR -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS \
+        GIT_CEILING_DIRECTORIES="$dir" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+        git --git-dir="$dir/.git" --work-tree="$dir" -c core.fsmonitor=false -c core.hooksPath=/dev/null -c diff.ignoreSubmodules=all "$@"
+}
+
+pin_config_check() {
+    local dir="$1" keys key attrs p staged
+    [ -d "$dir/.git" ] && [ ! -L "$dir/.git" ] || die 2 "pinned checkout $dir has no plain .git directory"
+    for p in commondir config.worktree; do
+        if [ -e "$dir/.git/$p" ] || [ -L "$dir/.git/$p" ]; then die 2 "pinned checkout $dir carries .git/$p; refusing to run git there"; fi
+    done
+    [ -f "$dir/.git/HEAD" ] && [ ! -L "$dir/.git/HEAD" ] || die 2 "pinned checkout $dir has no plain .git/HEAD"
+    [ -f "$dir/.git/config" ] && [ ! -L "$dir/.git/config" ] || die 2 "pinned checkout $dir has no plain .git/config"
+    for p in objects refs; do
+        [ -d "$dir/.git/$p" ] && [ ! -L "$dir/.git/$p" ] || die 2 "pinned checkout $dir has no plain .git/$p directory"
+    done
+    if [ -L "$dir/.git/info" ]; then die 2 "pinned checkout $dir has a symlinked .git/info"; fi
+    keys="$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git config --file "$dir/.git/config" --list --name-only 2>/dev/null)" || die 2 "cannot read the config of pinned checkout $dir"
+    while IFS= read -r key; do
+        case "$key" in
+            ''|core.repositoryformatversion|core.filemode|core.bare|core.logallrefupdates|core.ignorecase|core.precomposeunicode|core.symlinks) ;;
+            remote.*.url|remote.*.fetch|branch.*) ;;
+            *) die 2 "pinned checkout $dir carries local git config $key; refusing to run git there" ;;
+        esac
+    done <<EOF
+$keys
+EOF
+    attrs="$dir/.git/info/attributes"
+    if [ -e "$attrs" ] || [ -L "$attrs" ]; then
+        [ -f "$attrs" ] && [ ! -L "$attrs" ] && [ ! -s "$attrs" ] || die 2 "pinned checkout $dir carries .git/info/attributes; refusing to run git there"
+    fi
+    if [ -e "$dir/.gitmodules" ] || [ -L "$dir/.gitmodules" ]; then die 2 "pinned checkout $dir carries .gitmodules; refusing to run git there"; fi
+    staged="$(pin_git "$dir" ls-files --stage 2>/dev/null)" || die 2 "cannot read the state of pinned checkout $dir"
+    case "$staged" in
+        "160000 "*|*"
+160000 "*) die 2 "pinned checkout $dir carries a submodule entry; refusing to run git there" ;;
+    esac
+}
+
 fetch_pin() {
     local repo="$1" commit="$2" dir="$3" tmp
     mkdir -p "$CACHE_ROOT" || die 2 "cannot create $CACHE_ROOT"
@@ -338,8 +454,9 @@ EOF
                 continue
             fi
         fi
-        [ "$(git -C "$dir" rev-parse HEAD 2>/dev/null)" = "$commit" ] || die 2 "pinned checkout $dir is not at $commit"
-        pin_state="$(git --no-optional-locks -C "$dir" status --porcelain 2>/dev/null)" || die 2 "cannot read the state of pinned checkout $dir"
+        pin_config_check "$dir"
+        [ "$(pin_git "$dir" rev-parse HEAD 2>/dev/null)" = "$commit" ] || die 2 "pinned checkout $dir is not at $commit"
+        pin_state="$(pin_git "$dir" --no-optional-locks status --ignore-submodules=all --porcelain 2>/dev/null)" || die 2 "cannot read the state of pinned checkout $dir"
         [ -z "$pin_state" ] || die 2 "pinned checkout $dir has local changes"
         for name in $(printf '%s' "$names" | tr ',' ' '); do
             case "$name" in ''|*[!A-Za-z0-9._-]*) die 2 "profile '$p': bad pinned skill name '$name'" ;; esac
@@ -598,6 +715,8 @@ for p in $SELECTED; do
     resolve_plugins "$p" "$WORK/$p.pairs"
     fence_pairs "$WORK/$p.pairs"
     : > "$WORK/$p.notes"
+    keep_listed_links "$WORK/$p.pairs" "$WORK/$p.pairs.links"
+    [ "$MODE" != apply ] || link_root_skills "$WORK/$p.pairs.links"
     resolve_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
     resolve_locals "$p" "$WORK/$p.pairs"
     fence_pairs "$WORK/$p.pairs"
@@ -624,6 +743,7 @@ for p in $SELECTED; do
             hooks=absent; hooks_present "$home" && hooks=present
             printf '== %s\nhome: %s\nhooks: backstop %s\n' "$id" "$home" "$hooks"
             cat "$WORK/$p.notes"
+            plan_root_links "$WORK/$p.pairs.links"
             login_plan "$home"
             printf 'skills.json (%s):\n' "$cur"
             cat "$new"
@@ -638,6 +758,7 @@ for p in $SELECTED; do
             if [ -L "$home" ] || [ -L "$home/config" ]; then why="$why; home or its config dir is a symlink"; fi
             hooks_present "$home" || why="$why; hooks.json lacks $BACKSTOP_KEY"
             [ -s "$WORK/$p.notes" ] && why="$why; pinned checkout not fetched"
+            [ -z "$(plan_root_links "$WORK/$p.pairs.links")" ] || why="$why; root skill link missing or stale (run --apply)"
             if [ -s "$WORK/$p.incomplete" ]; then why="$why; $(cat "$WORK/$p.incomplete")"; fi
             if bare_login_present && ! login_ok "$home"; then
                 why="$why; login not shared (run --apply to link the bare antigravity login)"

@@ -54,6 +54,7 @@
 # specifically (forced via OSTYPE), so they hold on a Windows host too — the
 # Windows .bat branch is never entered here.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 ARM="$(cd "$(dirname "$0")" && pwd)/arm-resume.sh"
 [ -x "$ARM" ] || chmod +x "$ARM"
@@ -113,6 +114,7 @@ assert_contains() {
         *) echo "FAIL $label — output missing: $needle"; FAILED=$((FAILED + 1)) ;;
     esac
 }
+assert_eq() { if [ "$3" = "$2" ]; then echo "PASS $1"; else echo "FAIL $1 -- expected [$2], got [$3]"; FAILED=$((FAILED + 1)); fi; }
 assert_not_contains() {
     local label="$1" needle="$2" haystack="$3"
     case "$haystack" in
@@ -610,6 +612,126 @@ if [ "$ATQ_SNAPSHOT_AFTER" != "$ATQ_SNAPSHOT_BEFORE" ]; then
     diff <(printf '%s\n' "$ATQ_SNAPSHOT_BEFORE") <(printf '%s\n' "$ATQ_SNAPSHOT_AFTER") || true
     FAILED=$((FAILED + 1))
 fi
+
+CS_BASH=""
+for _b in /usr/bin/bash /bin/bash; do [ -x "$_b" ] && { CS_BASH="$_b"; break; }; done
+CS="$TMP/cs"
+mkdir -p "$CS/cg/user.slice/user-$UID.slice/user@$UID.service"
+printf '%s\n' "cpuset cpu io memory pids" > "$CS/cg/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"
+printf '#!%s\nprintf "%%s\\n" "$*" >> "%s/busctl-calls"\nexit 0\n' "$CS_BASH" "$CS" > "$CS/busctl"
+# shellcheck disable=SC2016  # the stub's $ expands when the stub runs
+printf '#!%s\nprintf "x\\n" >> "%s/timeout-calls"\nwhile [ "${1:-}" = -k ]; do shift 3; done\nexec "$@"\n' "$CS_BASH" "$CS" > "$CS/timeout"
+chmod 755 "$CS/busctl" "$CS/timeout"
+CS_SD="$(cd -P "$(dirname "$ARM")" && pwd -P)"
+CS_WRAP="$CS_SD/fleet-slice-exec.sh"
+cs_tree() {
+    local t="$1" e b
+    mkdir -p "$t/scripts/handover"
+    for e in "$CS_SD/../.."/* "$CS_SD/../.."/.[!.]*; do b="${e##*/}"; [ "$b" = scripts ] || [ -e "$t/$b" ] || ln -s "$e" "$t/$b"; done
+    for e in "$CS_SD/.."/*; do b="${e##*/}"; [ "$b" = handover ] || ln -s "$e" "$t/scripts/$b"; done
+    for e in "$CS_SD"/*; do
+        b="${e##*/}"
+        case "$b" in arm-resume.sh|headed-arm.sh|fleet-slice-exec.sh) ;; *) ln -s "$e" "$t/scripts/handover/$b" ;; esac
+    done
+    cp "$CS_SD/arm-resume.sh" "$CS_SD/headed-arm.sh" "$t/scripts/handover/"
+    [ "${2:-}" = nowrapper ] || [ ! -e "$CS_WRAP" ] || cp "$CS_WRAP" "$t/scripts/handover/"
+    return 0
+}
+
+NOAT="$TMP/noat"; mkdir -p "$NOAT"
+for _f in /usr/bin/* /bin/*; do
+    case "${_f##*/}" in at|atq|atrm|batch|crontab|claude) ;; *) ln -sf "$_f" "$NOAT/${_f##*/}" 2>/dev/null ;; esac
+done
+LINBIN="$TMP/linbin"; mkdir -p "$LINBIN"
+CS_REC="$TMP/cs-claude-rec"
+cp "$MACBIN/crontab" "$MACBIN/powershell" "$LINBIN/"
+cat > "$LINBIN/claude" <<CLAUDEEOF
+#!/bin/sh
+if [ "\$1" = "--version" ]; then echo "2.1.296 (Claude Code)"; exit 0; fi
+printf 'run armauto=%s argc=%s\n' "\${ARMAUTOMERGE-unset}" "\$#" >> "$CS_REC"
+exit \${CS_CLAUDE_RC:-0}
+CLAUDEEOF
+chmod +x "$LINBIN/claude"
+ln -sf "$(command -v python3)" "$NOAT/python3"
+ln -sf "$(command -v node)" "$NOAT/node"
+ln -sf "$(command -v jq)" "$NOAT/jq"
+CS_PATH="$LINBIN:$NOAT"
+cs_lin() { env -u HEADED_ARM_CPUSLICE HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" \
+    PATH="$CS_PATH" OSTYPE=linux-gnu ARM_TERMINAL_APP=none "$@"; }
+CS_CLAUDE_Q=$(printf '%q' "$LINBIN/claude")
+cs_runs() { if [ -f "$CS_REC" ]; then awk '/^run /{n++} END{print n+0}' "$CS_REC"; else echo 0; fi; }
+CS_FLEET_DEF="_himmel_fleet() { if [ -r $CS_WRAP ]; then $CS_BASH -p $CS_WRAP $CS/busctl $CS/timeout $ARM_RESUME_LOG_DIR/HIMMEL-Resume-"
+
+: > "$CRON_STORE"
+HO_CS=$(make_handover)
+out=$(cs_lin bash "$ARM" --time "$(future_time)" --handover "$HO_CS" --dry-run --no-automerge 2>&1)
+rc=$?
+assert_rc "CS1 a Linux crontab dry-run exits 0" 0 "$rc"
+assert_contains "CS1 the tail opens with the _himmel_fleet definition" "$CS_FLEET_DEF" "$out"
+assert_contains "CS1 the else branch runs the command as it was" "else \"\$@\"; fi; }" "$out"
+assert_contains "CS1 the claude call goes through _himmel_fleet" "_himmel_fleet $CS_CLAUDE_Q " "$out"
+assert_not_contains "CS1 no bare claude call is left" "HIMMEL_ARMED_RELAUNCH=1 && $CS_CLAUDE_Q " "$out"
+
+cs_fire() {
+    local tag="$1" crc="$2"; shift 2
+    local rdir="$TMP/cs-runners-$tag" ho
+    : > "$CRON_STORE"; rm -f "$CS_REC" "$CS/busctl-calls"
+    ho=$(make_handover)
+    FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 ARM_RUNNER_DIR="$rdir" cs_lin bash "$ARM" --time "$(future_time)" --handover "$ho" "$@" >"$TMP/cs-arm-$tag.out" 2>&1
+    CS_ARM_RC=$?
+    CS_TASK=$(task_name_from_entry "$(grep -F '# HIMMEL-Resume-' "$CRON_STORE" | head -1)")
+    CS_RUNNER="$rdir/$CS_TASK.sh"
+    env PATH="$CS_PATH" CS_CLAUDE_RC="$crc" HIMMEL_FLOW_RUNS_LEDGER="$HIMMEL_FLOW_RUNS_LEDGER" /bin/sh "$CS_RUNNER" >"$TMP/cs-run-$tag.out" 2>&1
+    CS_RUN_RC=$?
+}
+cs_fire plain 3 --no-automerge
+assert_rc "CS2 the Linux arm through the stub crontab succeeds" 0 "$CS_ARM_RC"
+assert_contains "CS2 the runner carries the _himmel_fleet definition" "_himmel_fleet() {" "$(cat "$CS_RUNNER" 2>/dev/null)"
+assert_eq "CS2 the stub claude ran once through the fire-check block" "1" "$(cs_runs)"
+assert_rc "CS2 the tail sees claude's rc through the wrapper" 3 "$CS_RUN_RC"
+assert_contains "CS2 the stub busctl was called by the wrapper" "StartTransientUnit" "$(cat "$CS/busctl-calls" 2>/dev/null)"
+cs_fire auto 0 --automerge
+assert_contains "CS2 the env prefix (ARMAUTOMERGE=1) reaches the stub claude through the wrapper" "armauto=1" "$(cat "$CS_REC" 2>/dev/null)"
+assert_eq "CS2 an automerge arm ran claude once" "1" "$(cs_runs)"
+
+MANPY="$TMP/cs-manpy"; mkdir -p "$MANPY"
+REAL_PY3=$(command -v python3)
+cat > "$MANPY/python3" <<PYEOF
+#!/bin/sh
+case " \$* " in
+    *fleet_runtime.py*" resolve "*) printf '{"managed":true,"manifest":"","slots":"$TMP/cs-slots"}\n'; exit 0 ;;
+    *fleet_runtime.py*" run "*) while [ "\$#" -gt 0 ] && [ "\$1" != -- ]; do shift; done; shift; exec "\$@" ;;
+esac
+exec "$REAL_PY3" "\$@"
+PYEOF
+chmod +x "$MANPY/python3"
+CS_PATH_SAVE="$CS_PATH"; CS_PATH="$MANPY:$CS_PATH"
+cs_fire managed 0 --automerge
+CS_PATH="$CS_PATH_SAVE"
+assert_contains "CS2 managed: the runner hands the launch to the runtime's bash -c" "fleet_runtime.py run" "$(cat "$CS_RUNNER" 2>/dev/null)"
+assert_contains "CS2 managed: the definition travels inside the bash -c body (quoted, so no bare parentheses)" "_himmel_fleet" "$(cat "$CS_RUNNER" 2>/dev/null)"
+assert_eq "CS2 managed: the stub claude ran once" "1" "$(cs_runs)"
+assert_contains "CS2 managed: the env prefix reaches the stub claude" "armauto=1" "$(cat "$CS_REC" 2>/dev/null)"
+
+cs_tree "$TMP/cs-tree"
+cs_tree_fire() {
+    local tag="$1" tree="$2" rdir ho
+    rdir="$TMP/cs-runners-$tag"
+    : > "$CRON_STORE"; rm -f "$CS_REC"
+    ho=$(make_handover)
+    FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 ARM_RUNNER_DIR="$rdir" cs_lin bash "$tree/scripts/handover/arm-resume.sh" --time "$(future_time)" --handover "$ho" >/dev/null 2>&1
+    CS_TASK=$(task_name_from_entry "$(grep -F '# HIMMEL-Resume-' "$CRON_STORE" | head -1)")
+    rm -f "$tree/scripts/handover/fleet-slice-exec.sh"
+    env PATH="$CS_PATH" HIMMEL_FLOW_RUNS_LEDGER="$HIMMEL_FLOW_RUNS_LEDGER" /bin/sh "$rdir/$CS_TASK.sh" >/dev/null 2>&1
+}
+cs_tree_fire del "$TMP/cs-tree"
+assert_eq "CS3 the wrapper deleted after the arm: the stub claude still runs once" "1" "$(cs_runs)"
+cs_tree "$TMP/cs-mut"
+# shellcheck disable=SC2016  # the pattern is literal text
+sed 's/if \[ -r \$q_cs_wrap \]; then/if true; then/g' "$TMP/cs-mut/scripts/handover/arm-resume.sh" > "$TMP/cs-mut/mut.new" && mv "$TMP/cs-mut/mut.new" "$TMP/cs-mut/scripts/handover/arm-resume.sh"
+if cmp -s "$ARM" "$TMP/cs-mut/scripts/handover/arm-resume.sh"; then echo "FAIL CS3 mutation (ii) changed nothing"; FAILED=$((FAILED + 1)); fi
+cs_tree_fire mut "$TMP/cs-mut"
+assert_eq "CS3 mutation (ii): without the [ -r ] guard the deleted-wrapper row goes RED (claude never runs)" "0" "$(cs_runs)"
 
 if [ "$FAILED" -gt 0 ]; then
     echo "---"

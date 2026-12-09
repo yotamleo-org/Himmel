@@ -14,6 +14,7 @@
 # shields, helpers, and the scheduler stub are copied from
 # scripts/handover/test-arm-resume.sh (do not invent a new hermetic pattern).
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 ARM="$(cd "$(dirname "$0")" && pwd)/arm-resume.sh"
 [ -x "$ARM" ] || chmod +x "$ARM"

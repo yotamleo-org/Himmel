@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { classify } from "./router";
+import { brakeClaim, classify } from "./router";
 
 test("classifies approve <pr> <hex> and routes a malformed line nowhere", () => {
   expect(classify("approve 7 a1a1a1a")).toEqual({ kind: "approve", pr: 7, prefix: "a1a1a1a" });
@@ -149,4 +149,54 @@ test("/Arm and /arm@<bot> (and other auto ops) authorise nothing", () => {
     "/Mergepub@mybot 12 0123456789ab", "/restart@mybot", "/Restart@mybot full", "/Station-Status", "/confirm@mybot 0123abcd", "/Cr-Reset 12", "/cr-grant-delta@mybot 12 " + "a".repeat(40)]) {
     expect(classify(t, "mybot").kind).toBe("chat");
   }
+});
+
+const RID = "brk-1-20261207T120000Z-ab12";
+
+test("BR1: well-formed brake forms are claimed with their kind, in any case", () => {
+  expect(brakeClaim("/brake")).toMatchObject({ kind: "brake", text: "", tagged: false });
+  expect(brakeClaim("/BRAKE hold merges now")).toMatchObject({ kind: "brake", text: "hold merges now" });
+  expect(brakeClaim("/Kill x")).toMatchObject({ kind: "kill", reason: "x" });
+  expect(brakeClaim("/kill")).toMatchObject({ kind: "kill", reason: "" });
+  expect(brakeClaim("/kill confirm 0a1b2c3d")).toMatchObject({ kind: "kill-confirm", code: "0a1b2c3d" });
+  expect(brakeClaim(`/RESUME ${RID}`)).toMatchObject({ kind: "resume", receipt: RID });
+  expect(brakeClaim("/resume confirm 0a1b2c3d")).toMatchObject({ kind: "resume-confirm", code: "0a1b2c3d" });
+  expect(brakeClaim("  /brake  ")).toMatchObject({ kind: "brake" });
+  expect(brakeClaim("/kill confirmation of reasons")).toMatchObject({ kind: "kill", reason: "confirmation of reasons" });
+});
+
+test("BR2: a leading model tag is stripped and marks the claim tagged", () => {
+  expect(brakeClaim("model: opus /kill")).toMatchObject({ kind: "kill", tagged: true });
+  expect(brakeClaim("MODEL:X /brake")).toMatchObject({ kind: "brake", tagged: true });
+  expect(brakeClaim("/brake")).toMatchObject({ tagged: false });
+});
+
+test("BR3: malformed confirms and resumes are claimed as brake-malformed", () => {
+  expect(brakeClaim("/kill confirm 0A1B2C3D")).toMatchObject({ kind: "brake-malformed", verb: "kill", confirm: true });
+  expect(brakeClaim("/kill confirm xyz")).toMatchObject({ kind: "brake-malformed", verb: "kill", confirm: true });
+  expect(brakeClaim("/kill confirm")).toMatchObject({ kind: "brake-malformed", verb: "kill", confirm: true });
+  expect(brakeClaim("/kill confirm 0a1b2c3d extra")).toMatchObject({ kind: "brake-malformed", verb: "kill", confirm: true });
+  expect(brakeClaim("/resume confirm")).toMatchObject({ kind: "brake-malformed", verb: "resume", confirm: true });
+  expect(brakeClaim("/resume nonsense")).toMatchObject({ kind: "brake-malformed", verb: "resume", confirm: false });
+  expect(brakeClaim("/resume")).toMatchObject({ kind: "brake-malformed", verb: "resume", confirm: false });
+  expect(brakeClaim(`/resume ${RID.toUpperCase()}`)).toMatchObject({ kind: "brake-malformed", verb: "resume" });
+});
+
+test("BR4: @botname is matched against the known bot username, case-insensitively", () => {
+  expect(brakeClaim("/brake@ourbot", "ourbot")).toMatchObject({ kind: "brake" });
+  expect(brakeClaim("/brake@OurBot x", "ourbot")).toMatchObject({ kind: "brake", text: "x" });
+  expect(brakeClaim("/kill@ourbot", "OURBOT")).toMatchObject({ kind: "kill" });
+  expect(brakeClaim("/brake@otherbot", "ourbot")).toBeNull();
+  expect(brakeClaim("/kill@otherbot why", "ourbot")).toBeNull();
+  expect(brakeClaim("/brake@x", null)).toMatchObject({ kind: "brake-malformed", verb: "brake" });
+  expect(brakeClaim("/kill@x")).toMatchObject({ kind: "brake-malformed", verb: "kill" });
+});
+
+test("BR5: near-miss words are not claimed and classify is unchanged", () => {
+  for (const t of ["/brakes", "/killall", "/resumed", "brake now", "please /brake", "/brake_now", "/kill-all", "hello"]) {
+    expect(brakeClaim(t), t).toBeNull();
+  }
+  expect(classify("/brake").kind).toBe("chat");
+  expect(classify("/kill").kind).toBe("chat");
+  expect(classify("/lockdown")).toEqual({ kind: "lockdown" });
 });
