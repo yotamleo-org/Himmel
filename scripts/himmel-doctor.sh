@@ -1048,7 +1048,24 @@ _c24_dead_cron_paths() {
     done <<< "$cron"
 }
 
+_c24_stale_stores() {
+    local list="${HIMMEL_DOCTOR_STORES:-$SELF_DIR/lib/periodic-stores.tsv}" name path max file mt now stale=""
+    [ -r "$list" ] || return 0
+    now="$(date +%s)"
+    while IFS=$'\t' read -r name path max; do
+        case "$name" in ''|'#'*) continue ;; esac
+        file="${path/#\~/$HOME}"
+        [ -e "$file" ] || continue
+        mt="$(stat -c %Y "$file" 2>/dev/null || stat -f %m "$file" 2>/dev/null)" || continue  # gnu-ok: the BSD stat -f is the fallback
+        [ $((now - mt)) -gt "$max" ] || continue
+        stale="$stale${stale:+; }$name is $(( (now - mt) / 60 )) min old (limit $((max / 60)) min, $path)"
+    done < "$list"
+    [ -z "$stale" ] || emit WARN C24-cadence-registry "a periodic state writer has stopped: $stale" \
+        "run the writer by hand (usage: bash scripts/usage/usage-compute.sh --budget-seconds 120) and check its caller or cron entry; the list is scripts/lib/periodic-stores.tsv"
+}
+
 check_c24() {
+    _c24_stale_stores
     local dead; dead="$(_c24_dead_cron_paths | sort -u)"
     if [ -n "$dead" ]; then
         emit FAIL C24-cadence-registry "an installed cron runner calls a path that does not exist: $(printf '%s' "$dead" | tr '\n' ';' | sed 's/;$//; s/;/; /g')" \

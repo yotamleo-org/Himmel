@@ -1524,6 +1524,21 @@ else
 fi
 rm -rf "$t"
 
+echo "== C24: a periodic state store past its limit -> WARN C24-cadence-registry =="
+t="$(mktemp -d -t himmel-doctor-c24s.XXXXXX)" || exit 1; mkdir -p "$t/claude" "$t/home/st"; write_settings "$t/claude" "$WRAPPER"
+echo '{}' > "$t/home/st/fresh.json"; echo '{}' > "$t/home/st/old.json"; touch -d '2 hours ago' "$t/home/st/old.json"
+printf 'fresh\t~/st/fresh.json\t3600\nold\t~/st/old.json\t3600\ngone\t~/st/none.json\t3600\n' > "$t/stores.tsv"
+out="$(HIMMEL_DOCTOR_STORES="$t/stores.tsv" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
+if grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" -F 'old is 120 min old (limit 60 min' && ! grepq "$out" -F 'fresh is' && ! grepq "$out" -F 'gone is'; then
+    pass "C24 -> WARN names only the store past its limit"
+else
+    fail "C24 stale store -> $(printf '%s' "$out" | grep C24)"
+fi
+touch "$t/home/st/old.json"
+out="$(HIMMEL_DOCTOR_STORES="$t/stores.tsv" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
+if ! grepq "$out" -F 'a periodic state writer has stopped'; then pass "C24 every store fresh -> quiet"; else fail "C24 fresh stores -> $(printf '%s' "$out" | grep C24)"; fi
+rm -rf "$t"
+
 echo "== C24: registry present, empty expected_tasks -> OK C24-cadence-registry =="
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/home/.himmel"; write_settings "$t/claude" "$WRAPPER"
 printf '{"flows":[],"expected_tasks":[]}\n' > "$t/home/.himmel/observability.json"

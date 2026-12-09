@@ -644,34 +644,42 @@ heal "BEHIND:jira_cli" "$W/ver-heal-behind"
 contains "R2d control: the heal ran" "$calls" "update --only jira_cli"
 lacks "R2d control: no marker, no bypass step" "$calls" "bypass_daemon"
 
-set_window() { mkdir -p "$HIMMEL_USAGE_STORE"; printf '{"last_window":"%s"}\n' "$1" > "$HIMMEL_USAGE_STORE/build-checkpoint.json"; }
-D3="$(date -u -d '3 days ago' +%F)"; D1="$(date -u -d '1 day ago' +%F)"
-rm -rf "$HIMMEL_USAGE_STORE"; set_window "$D3"
+STORE_FILE="$HIMMEL_USAGE_STORE/build-checkpoint.json"
+printf 'usage\t%s\t3600\ncache_health\t%s\t5400\n' "$STORE_FILE" "$W/no-such-cache-history" > "$W/stores.tsv"
+export SS_STORES="$W/stores.tsv"
+age_store() { mkdir -p "$HIMMEL_USAGE_STORE"; echo '{}' > "$STORE_FILE"; touch -d "$1 seconds ago" "$STORE_FILE"; }
+rm -rf "$HIMMEL_USAGE_STORE"; age_store 7200
 run "$W/ver-current" docs/x.md
-contains "43 a store three days behind warns with its window" "$out" "WARN usage_compute stale last_window=$D3"
+contains "43 a store two hours old past a one hour limit warns with its age" "$out" "WARN usage stale age=72"
 contains "43 and the state names it, so the tick shows it" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
 check "43 the sync still exits 0" "$rc" 0
+lacks "43 an entry whose file does not exist is quiet" "$out" "cache_health"
 : > "$SS_UCALLS"; mkdir -p "$HIMMEL_USAGE_STORE/.lock"
 run "$W/ver-current" docs/x.md
-contains "43 a locked store is still checked" "$out" "WARN usage_compute stale last_window=$D3"
+contains "43 a locked store is still checked" "$out" "WARN usage stale"
 rm -rf "$HIMMEL_USAGE_STORE/.lock"
 run "$W/ver-behind" docs/x.md
 contains "43 a behind component keeps its name beside the stale store" "$(cat "$SS_STATE")" "BEHIND:luna_template,codex,usage_stale"
-set_window "$D1"
+age_store 600
 run "$W/ver-current" docs/x.md
-lacks "43 control: a store one day old does not warn" "$out" "WARN usage_compute"
+lacks "43 control: a store ten minutes old does not warn" "$out" "WARN"
 check "43 control: and the state reads ok" "$(cat "$SS_STATE")" "ok"
 SS_T_URC=124 run "$W/ver-current" docs/x.md
 contains "44 a non-zero compute rc is a WARN line" "$out" "WARN usage_compute rc=124"
 check "44 a fresh store keeps the state ok" "$(cat "$SS_STATE")" "ok"
 
-rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"; set_window "$D3"
+rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"; age_store 7200
 heal "BEHIND:usage_stale" "$W/ver-current"
 check "45 a heal of a stale store runs the usage build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 1
 contains "45 and stays behind while the store is stale" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
-rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"; set_window "$D1"
+rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"; age_store 600
 heal "BEHIND:usage_stale" "$W/ver-current"
 check "45 a heal that finds the store current clears it" "$(cat "$SS_STATE")" "ok"
 rm -rf "$HIMMEL_USAGE_STORE"
+unset SS_STORES
+
+REAL_STORES="$HERE/../../lib/periodic-stores.tsv"
+check "46 the shipped list names the usage store at one hour" "$(awk -F'\t' '$1=="usage" && $2 ~ /usage\/build-checkpoint.json$/ && $3==3600' "$REAL_STORES" | wc -l | tr -d ' ')" 1
+check "46 every shipped row has three fields and a numeric limit" "$(awk -F'\t' 'NF!=3 || $3 !~ /^[0-9]+$/' "$REAL_STORES" | wc -l | tr -d ' ')" 0
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

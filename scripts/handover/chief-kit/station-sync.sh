@@ -302,10 +302,15 @@ else
     echo "STEP usage_compute rc=$rc"
     [ "$rc" -eq 0 ] || echo "WARN usage_compute rc=$rc"
 fi
-last_window="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("last_window") or "")' "$USAGE_STORE/build-checkpoint.json" 2>/dev/null)" || last_window="" # swallow-ok: no readable checkpoint gives no staleness verdict, as on a fresh install
-if [ -n "$last_window" ] && [[ "$last_window" < "$(date -u -d '1 day ago' +%F)" ]]; then
-    echo "WARN usage_compute stale last_window=$last_window"
-    case "$val" in ok) val="BEHIND:usage_stale" ;; *) val="$val,usage_stale" ;; esac
+stale_now="$(date +%s)"
+while IFS=$'\t' read -r s_name s_path s_max; do
+    case "$s_name" in ''|'#'*) continue ;; esac
+    s_file="${s_path/#\~/$HOME}"
+    [ -e "$s_file" ] || continue
+    s_age=$((stale_now - $(stat -c %Y "$s_file")))  # gnu-ok: console kit is Linux-only
+    [ "$s_age" -gt "$s_max" ] || continue
+    echo "WARN $s_name stale age=${s_age}s max=${s_max}s"
+    case "$val" in ok) val="BEHIND:${s_name}_stale" ;; *) val="$val,${s_name}_stale" ;; esac
     printf '%s\n' "$val" > "$STATE" 2>/dev/null
-fi
+done < "${SS_STORES:-$HERE/../../lib/periodic-stores.tsv}"
 exit 0
