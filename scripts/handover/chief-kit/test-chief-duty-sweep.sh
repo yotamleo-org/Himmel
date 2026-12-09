@@ -1126,6 +1126,13 @@ world; sc_chief "$SC_RETIRE
 - 10:50 SUBCHIEF-STARTED s1"
 sweep
 hasnt "successor-owed: a later SUBCHIEF-STARTED bullet closes it" "subchief-successor-owed" "$OUT"
+world; sc_chief "- 10:30 SUBCHIEF-RETIRING handoff=$WORK/no-such-handoff.md"; sc_thread s0 "chief-neon-subchief-v113-opus" running "2027-01-15T07:55:00.000Z"
+sweep
+has "successor-owed: a missing handoff file keeps the duty raised, a running thread cannot clear it" "DUTY subchief-successor-owed " "$OUT"
+world; sc_chief "- 10:30 SUBCHIEF-RETIRING handoff=$WORK/no-such-handoff.md
+- 10:50 SUBCHIEF-STARTED s1"
+sweep
+hasnt "successor-owed: with a missing handoff file the STARTED bullet still clears it" "subchief-successor-owed" "$OUT"
 world; sc_chief "- 10:00 LIVE — working"
 sweep
 hasnt "successor-owed: no retire line raises nothing" "subchief-successor-owed" "$OUT"
