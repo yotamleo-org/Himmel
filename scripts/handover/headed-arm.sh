@@ -252,7 +252,7 @@
 # Worker tabs (on by default; "Worker tabs" in docs/handover/running-a-chief.md):
 # a worker arm whose HIMMEL_CONSOLE_NAME is set opens as a tab in that
 # chief's one konsole window instead of a --separate window of its own.
-# worker_tabs=off in himmel.conf.local or himmel.conf, or
+# worker_tabs=off in himmel.conf.local, the active profile conf or himmel.conf, or
 # HIMMEL_WORKER_SESSION_TABS=0, turns it off; see
 # tab_launch below. HEADED_ARM_QDBUS (default qdbus6) pins the D-Bus client
 # that opens the tab, so a suite can shim it.
@@ -1469,12 +1469,24 @@ tab_open_host() {
     echo "$(date +%F_%T) tab host window pid=$h opened for $HIMMEL_CONSOLE_NAME" >> "$LOG"
     TAB_HOST="$h"
 }
+tab_conf_off() {
+    local lib
+    lib="$(cd "$(dirname "$0")" && pwd)/../lib/load-dotenv.sh"
+    [ -r "$lib" ] || return 1
+    (
+        # shellcheck source=../lib/load-dotenv.sh
+        . "$lib" || exit 1
+        for f in "$(_himmel_config_dir)/himmel.conf.local" "$(_himmel_profile_conf)" "$(_himmel_config_dir)/himmel.conf"; do
+            [ -f "$f" ] || continue
+            v="$(_load_dotenv_trim "$(_load_dotenv_extract "$f" worker_tabs | head -n 1 | sed 's/^worker_tabs=//')")"
+            case "$v" in off) exit 0 ;; '') ;; *) exit 1 ;; esac
+        done
+        exit 1
+    )
+}
 tab_launch() {
-    local wpid sid tab_sh kv pred record=1 adopt_record=0 f
-    for f in "${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/himmel.conf.local" "${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/himmel.conf"; do
-        [ -r "$f" ] || continue
-        case "$(sed -n 's/^worker_tabs=//p' "$f" | head -n 1)" in off) return 1 ;; '') ;; *) break ;; esac
-    done
+    local wpid sid tab_sh kv pred record=1 adopt_record=0
+    tab_conf_off && return 1
     case "${HIMMEL_WORKER_SESSION_TABS:-}" in 0) return 1 ;; join) record=0 ;; esac
     [ "$ROLE" != "chief" ] && [ "$ROLE" != "signer" ] && [ "$KONSOLE_IS_MACOS_SHIM" != "1" ] || return 1
     case "${HIMMEL_CONSOLE_NAME:-}" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac

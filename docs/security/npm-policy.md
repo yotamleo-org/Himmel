@@ -1,7 +1,6 @@
 # npm policy
 
-Local-only supply-chain hygiene for npm projects in this repo. Part of the
-security-tooling epic (tracked in the operator's private handover repo).
+Local-only supply-chain hygiene for npm projects in this repo.
 
 ## Lockfile policy
 
@@ -25,7 +24,9 @@ next install pulls a floating dep tree — the "lockless install" footgun.
 Pre-commit hook `lockfile-integrity` (registered in
 `.pre-commit-config.yaml`) runs `scripts/hooks/check-lockfile-integrity.sh`
 on every commit. For each `package.json` under `scripts/` and `site/` (up to
-three levels deep) it asserts:
+three levels deep) it asserts the first two checks below. It runs the third only
+for a package with staged changes under it, or on every package when nothing is
+staged or the hook runs with `--all`:
 
 1. A sibling `package-lock.json` (npm) — or `bun.lock` (bun; e.g. `scripts/luna-vitals`, which takes precedence when both are present) — exists.
 2. The lockfile is tracked in git.
@@ -44,11 +45,11 @@ affected package and re-commit the updated lockfile.
 right after `git checkout`). It runs `npm ci --omit=dev --ignore-scripts` —
 `--ignore-scripts` is mandatory so no third-party postinstall script ever runs
 inside a pre-push gate. If `package-lock.json` is missing, it falls back to
-`npm install --omit=dev --ignore-scripts` and continues. Cost: a one-time
+`npm install --omit=dev --ignore-scripts` and continues. A Bun-managed package
+(a `bun.lock` and no `package-lock.json`) is skipped. Cost: a one-time
 ~5-15s install on each fresh worktree's first push; zero overhead afterwards
 (node_modules is gitignored but persists for the worktree lifetime).
 
 ## Reference
 
-- Brief: lockfile-integrity-check (tracked in the operator's private handover repo)
-- Related (pre-push): `check-npm-audit.sh`, `check-npm-licenses.sh` (epic #10)
+- Related (pre-push): `check-npm-audit.sh`, `check-npm-licenses.sh`

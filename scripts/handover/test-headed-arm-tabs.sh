@@ -213,6 +213,27 @@ check "1p key off in himmel.conf: the launch opens one window of its own" "$(kon
 lacks "1p key off in himmel.conf: no host window opens" "$(cat "$d1o/konsole-record")" "tabtitle=HIMMEL-tabs-"
 check "RED 12284 1i key off: qdbus never called" "$([ -e "$d1f/qdbus-record" ] && echo called || echo none)" none
 
+d1s="$tmp/c1s"; mk_env "$d1s"
+mkdir -p "$d1s/conf"; printf 'worker_tabs = off\n' > "$d1s/conf/himmel.conf.local"
+arm "$d1s" PROJ-1S-N1-a HIMMEL_CONFIG_DIR="$d1s/conf" HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A; rc1s=$?
+check "1s spaced key: launch exit 0" "$rc1s" 0
+check "RED 12291 1s spaced key (worker_tabs = off): qdbus never called, even with the switch at 1" "$([ -e "$d1s/qdbus-record" ] && echo called || echo none)" none
+lacks "RED 12291 1s spaced key: no host window opens" "$(cat "$d1s/konsole-record")" "tabtitle=HIMMEL-tabs-"
+d1t="$tmp/c1t"; mk_env "$d1t"
+mkdir -p "$d1t/conf"; printf 'worker_tabs=off\r\n' > "$d1t/conf/himmel.conf"
+arm "$d1t" PROJ-1T-N1-a HIMMEL_CONFIG_DIR="$d1t/conf" HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A; rc1t=$?
+check "1t CRLF key: launch exit 0" "$rc1t" 0
+check "RED 12291 1t CRLF key: qdbus never called, even with the switch at 1" "$([ -e "$d1t/qdbus-record" ] && echo called || echo none)" none
+lacks "RED 12291 1t CRLF key: no host window opens" "$(cat "$d1t/konsole-record")" "tabtitle=HIMMEL-tabs-"
+d1u="$tmp/c1u"; mk_env "$d1u"
+mkdir -p "$d1u/conf" "$d1u/vault/.himmel/profiles"
+: > "$d1u/vault/.himmel/himmel.conf"; printf 'worker_tabs=off\n' > "$d1u/vault/.himmel/profiles/p1.conf"
+ln -s "$d1u/vault/.himmel/himmel.conf" "$d1u/conf/himmel.conf"
+arm "$d1u" PROJ-1U-N1-a HIMMEL_CONFIG_DIR="$d1u/conf" HIMMEL_PROFILE=p1 HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A; rc1u=$?
+check "1u profile key: launch exit 0" "$rc1u" 0
+check "RED 12291 1u key in the profile conf layer: qdbus never called, even with the switch at 1" "$([ -e "$d1u/qdbus-record" ] && echo called || echo none)" none
+lacks "RED 12291 1u key in the profile conf layer: no host window opens" "$(cat "$d1u/konsole-record")" "tabtitle=HIMMEL-tabs-"
+
 if [ "$HAVE_PROC" = 1 ]; then
 d1j="$tmp/c1j"; mk_env "$d1j"
 arm "$d1j" PROJ-1J-N1-a HIMMEL_CONSOLE_NAME=CHIEF-A; rc1j=$?
