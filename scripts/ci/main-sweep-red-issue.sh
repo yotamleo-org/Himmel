@@ -187,6 +187,38 @@ if [ -z "$num" ] && [ -s "$TMP/failed" ]; then
   fi
 fi
 
+newer_sweep_clears() {
+  local rid="$1" jl line c n
+  jl="$(gh api "repos/$REPO/actions/runs/$rid/jobs?per_page=100" --paginate \
+    --jq '.jobs[] | "\(.conclusion // "none")\t\(.name)"' 2>/dev/null)" || return 1
+  : > "$TMP/newer-passed"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    c="${line%%"$tab"*}"; n="${line#*"$tab"}"
+    case "$n" in
+      "shell-unit (dispatch verify) ("*) n="${n/ (dispatch verify)/}" ;;
+    esac
+    case "$n" in
+      *"(windows-latest"*) return 1 ;;
+      "guard-corpus-full"*) [ "$c" = "skipped" ] || return 1; continue ;;
+    esac
+    [ "$c" = "success" ] && printf '%s\n' "$n" >> "$TMP/newer-passed"
+  done <<< "$jl"
+  ! grep -Fxv -f "$TMP/newer-passed" <(sort -u "$TMP/failed") > /dev/null
+}
+
+if [ -s "$TMP/failed" ]; then
+  newer_ids="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=20" \
+    --jq ".workflow_runs[] | select(.id > $RUN_ID and (.event == \"schedule\" or .event == \"workflow_dispatch\")) | .id" 2>/dev/null)" || newer_ids=""
+  for nid in $newer_ids; do
+    case "$nid" in ''|*[!0-9]*) continue ;; esac
+    if newer_sweep_clears "$nid"; then
+      echo "main-sweep-red-issue: run $RUN_ID is superseded: the newer sweep $nid passed every job this run failed -- nothing to report."
+      exit 0
+    fi
+  done
+fi
+
 { grep -Fxv -f "$TMP/passed" "$TMP/recorded" 2>/dev/null; cat "$TMP/failed"; } | sort -u > "$TMP/newset"
 [ -s "$TMP/passed" ] || { { cat "$TMP/recorded"; cat "$TMP/failed"; } | sort -u > "$TMP/newset"; }
 
