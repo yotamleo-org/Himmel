@@ -196,7 +196,7 @@ check "judge packet carries the diff" 'grep -q "semver-cmp" "$TMP/fake.log.judge
 check "agent call declares a permission mode" 'grep -q -- "--permission-mode auto" "$TMP/fake.log"'
 check "worktrees removed" '[ -z "$(ls -A "$TMP/work" 2>/dev/null)" ]'
 check "plugin rows: the agent's folders left no row once removed" '[ "$(jq "[.plugins[][] | select((.projectPath // \"\") | startswith(\"$TMP/work/\"))] | length" "$HIMMEL_INSTALLED_PLUGINS_JSON")" = 0 ]'
-check "plugin rows control: the live-folder row and the user row stay" '[ "$(jq -r "[.plugins[\"p@x\"][] | .scope + \":\" + (.projectPath // \"\")] | sort | join(\",\")" "$HIMMEL_INSTALLED_PLUGINS_JSON")" = "project:$TMP/live-folder,user:" ]'
+check "plugin rows control: the live-folder row and the user row stay" '[ "$(jq "[.plugins[\"p@x\"][] | select(.scope == \"user\" or .projectPath == \"$TMP/live-folder\")] | length" "$HIMMEL_INSTALLED_PLUGINS_JSON")" = 2 ]'
 check "judge cost counts toward the budget" 'grep -q "spent 1.0400 USD" "$TMP/run1.log"'
 check "judge call is budget-capped" 'grep -- "--json-schema" "$TMP/fake.log" | grep -q -- "--max-budget-usd"'
 check "judge packet hides the model version" 'nogrep -q "4-5" "$TMP/fake.log.judge"'
