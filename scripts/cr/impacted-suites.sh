@@ -2412,9 +2412,9 @@ fl_phase_rows() {
     case "$p" in "$fl_run_dir/P1"|"$fl_run_dir/P2"|"$fl_run_dir/P3") ;; *) return 2 ;; esac
     [ ! -L "$fl_dir" ] && [ ! -L "$fl_run_root" ] && [ ! -L "$fl_run_dir" ] && [ ! -L "$p" ] && [ -f "$p/list" ] && [ -r "$p/list" ] && [ ! -L "$p/list" ] || return 2
     fl_marker_paths CAP-ALERT "$p/canary.log" "$p/fail-logs/cap-alerts.txt" | fl_relative_paths > "$p/caps"
-    fl_marker_paths '[CAP EXCEEDED]' "$p/canary.log" | fl_relative_paths > "$p/capkills"
-    fl_retry_paths '(exceeded its [0-9]+s cap|failed [(]rc=[0-9]+[)])' "$p/canary.log" | fl_relative_paths > "$p/retried"
-    fl_retry_paths 'exceeded its [0-9]+s cap' "$p/canary.log" | fl_relative_paths > "$p/retrycapped"
+    fl_marker_paths '[CAP EXCEEDED]' "$p/canary.log" | fl_relative_paths > "$p/capkills" || return 2
+    fl_retry_paths '(exceeded its [0-9]+s cap|failed [(]rc=[0-9]+[)])' "$p/canary.log" | fl_relative_paths > "$p/retried" || return 2
+    fl_retry_paths 'exceeded its [0-9]+s cap' "$p/canary.log" | fl_relative_paths > "$p/retrycapped" || return 2
     {
         fl_marker_paths '[FLAKE]' "$p/canary.log"
         if [ -r "$p/fail-logs/flake-ledger.jsonl" ]; then jq -r '.suite // empty' "$p/fail-logs/flake-ledger.jsonl" 2>/dev/null || :; fi
