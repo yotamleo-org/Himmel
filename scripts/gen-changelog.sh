@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Generate CHANGELOG.md in plain English from the commit history, newest release first.
+# Usage: bash scripts/gen-changelog.sh [--check]   (--check prints OK or STALE and writes nothing)
 set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 OUT="$ROOT/CHANGELOG.md"
@@ -36,6 +37,7 @@ function jargon(t, skipid,   l) {
     if (l ~ /#[0-9]+/ || (!skipid && l ~ /[a-z]+-[0-9]+/)) return 1
     if (l ~ /(^|[^a-z0-9])(guard|block|require|wire|enforce|deny|chief|worker)-[a-z]/) return 1
     if (l ~ /[a-z]+-[a-z]+-[a-z]+/) return 1
+    if (l ~ /(pre|post)-(commit|push|merge|tool)|session-(start|end)|(pre|post)tooluse|session(start|end)/) return 1
     if (l ~ /(^|[^a-z0-9])(hooks?|guards?|chiefs?|workers?|critics?|subagents?|retask|nonce|allowlist|denylist|sentinel|shards?|lint|linter|linters|fixtures?|ledger|mcp|stdin|stdout|stderr|pid|symlinks?|regex|argv|bash|awk|sed|bus|pr|prs|ci|cr|operator|bank|banks|ruling|ruled|specs?|escalations?|dispatch|dispatched|legs?|daemon|bridge|probe|preflight|profiles?|bypass|claudex|sandbox|srt|agy|slice|wave|usd)([^a-z0-9]|$)/) return 1
     if (l ~ /(^|[^a-z0-9])[a-z][0-9]+[a-z]?([^a-z0-9]|$)/ || l ~ /\$[0-9]/) return 1
     if (l ~ /[a-z]+_[a-z]+/ || t ~ /[A-Z][A-Z0-9]*_[A-Z0-9_]+/) return 1
@@ -82,7 +84,7 @@ BEGIN {
         body = k ? substr(rest, k + 2) : ""
     }
     TAB = "\t"
-    if (match(subj, /^[a-z]+\([^)]*\): /)) {
+    if (match(subj, /^[a-z]+\([^)]*\):+ /)) {
         type = substr(subj, 1, index(subj, "(") - 1)
         scope = substr(subj, index(subj, "(") + 1, index(subj, ")") - index(subj, "(") - 1)
         text = trim(substr(subj, RLENGTH + 1))
@@ -100,11 +102,12 @@ BEGIN {
     }
     if (subj ~ /^feat[:(]/) { rank = 1; legacy = 1 }
     else if (subj ~ /^fix[:(]/) { rank = 2; legacy = 1 }
-    else if (subj ~ /^(chore|refactor|docs|test)[:(]/) { rank = 3; legacy = 0 }
+    else if (subj ~ /^chore[:(]/) { rank = 3; legacy = 0 }
+    else if (match(subj, /^(refactor|docs|test|ci|build|perf|style)[:(]/)) { ty = substr(subj, 1, RLENGTH - 1); print 5 TAB ((ty in area) ? area[ty] : cap(ty)) TAB 1; next }
     else { rank = 4; legacy = 0 }
     t = subj
     if (legacy) { i = index(subj, ": "); if (i) t = substr(subj, i + 2) }
-    if (legacy && jargon(t, 1)) { print 5 TAB "Other" TAB 1; next }
+    if ((legacy || rank == 4) && jargon(t, 1)) { print 5 TAB "Other" TAB 1; next }
     print rank TAB "" TAB "- " t
 }
 '

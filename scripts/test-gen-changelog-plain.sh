@@ -23,8 +23,9 @@ commit() {
 TK=HIMM; TK="${TK}EL"
 _failures=0
 run_test() {
-  local name="$1" body="$2" rc=0 errf
-  errf=$(mktemp "${TMPDIR:-/tmp}/test-gen-changelog-plain-err.XXXXXX") || errf=/dev/null
+  local name="$1" body="$2" rc=0 errd errf
+  errd=$(fixture_mktemp_dir) || return 1
+  errf="$errd/err"
   ( eval "$body" ) 2>"$errf" || rc=$?
   if [ "$rc" -eq 0 ]; then
     printf '  PASS  %s\n' "$name"
@@ -33,7 +34,7 @@ run_test() {
     sed -n '1,20s/^/        stderr: /p' "$errf"
     _failures=$((_failures + 1))
   fi
-  [ "$errf" = /dev/null ] || rm -f -- "$errf"
+  rm -rf -- "$errd"
 }
 
 run_test "a scoped feat reads as a bold headline under its area, with no commit prefix" '
@@ -136,6 +137,40 @@ run_test "an unscoped subject keeps the legacy Added/Changed/Other shape" '
   sed -n "/^### Added/,\$p" CHANGELOG.md | diff want.txt -
 '
 
+run_test "an unscoped docs, refactor, test, ci or Dependabot subject goes under the hood, never a raw subject" '
+  new_repo && cd "$R" || exit 1
+  commit "docs: reword a page"
+  commit "refactor: move a helper"
+  commit "test: cover a case"
+  commit "ci: pin the image"
+  commit "chore(deps):: Bump av from 18.0.0 to 18.1.0 in /tools"
+  commit "feat(jira): a clean thing"
+  bash "$GEN" || exit 1
+  ! grep -qE "reword|move a helper|cover a case|pin the image|Bump av" CHANGELOG.md &&
+  ! grep -q "^### Changed" CHANGELOG.md && ! grep -q "^### Other" CHANGELOG.md &&
+  grep -qxF -- "- Everything else: 5 changes across 5 areas" CHANGELOG.md
+'
+
+run_test "a plain non-conventional subject stays under Other, a jargon one goes under the hood" '
+  new_repo && cd "$R" || exit 1
+  commit "Revert the pre-push change for tick.sh"
+  commit "random no-type subject"
+  bash "$GEN" || exit 1
+  ! grep -q "tick.sh" CHANGELOG.md && grep -qxF -- "- random no-type subject" CHANGELOG.md &&
+  grep -qxF -- "- Everything else: 1 change across 1 area" CHANGELOG.md
+'
+
+run_test "a hook event or hook file name in a headline moves to Under the hood" '
+  new_repo && cd "$R" || exit 1
+  commit "fix(doctor): the pre-commit check reports a stale lock"
+  commit "fix(doctor): PreToolUse checks no longer double count"
+  commit "feat(setup): SessionStart prints the next step"
+  commit "fix(setup): a fresh install says what to do next"
+  bash "$GEN" || exit 1
+  ! grep -qiE "pre-commit|pretooluse|sessionstart" CHANGELOG.md &&
+  grep -qF "A fresh install says what to do next" CHANGELOG.md
+'
+
 run_test "an unscoped subject naming a PR number mid-text never reaches a user section" '
   new_repo && cd "$R" || exit 1
   commit "fix: restore behavior from #123 after the update"
@@ -165,17 +200,24 @@ Adds a thing for $TK-9 users (#4)." || exit 1
   ! grep -qE "$TK|#4" CHANGELOG.md && grep -qF "**Add a thing**" CHANGELOG.md
 '
 
-run_test "the user-facing section of a real-shape range has no jargon" '
+run_test "every bullet of a real-shape range has no jargon (unscoped chore: lines are exempt until slice 2)" '
   new_repo && cd "$R" || exit 1
   commit "feat(config-ui): the run page shows a live board"
   commit "feat(graphify): ask why and how questions and get rationale first"
   commit "fix(jira): jira create no longer breaks without a Sector field"
   commit "fix(hooks): block-unresolved-cr-merge requires the GO file"
   commit "feat(lanes): scripts/lanes/resolve.mjs --class-table prints the table"
+  commit "feat: adapter registry accepts a first-party repo"
+  commit "docs: humanizer pass over docs/setup/vms.md (B6)"
+  commit "refactor: the last hook callers use the shared primitives library (slice 16)"
+  commit "chore(deps):: Bump av from 18.0.0 to 18.1.0 in /tools"
+  commit "ci: size CI_MAX_SHARDS from a clean baseline"
+  commit "chore: scaffold"
+  commit "Revert the pre-push change for tick.sh"
   bash "$GEN" || exit 1
-  sed -n "/^### Added/,/^### Under the hood/p" CHANGELOG.md | grep "^- \*\*" > bullets.txt
+  sed -n "/^### Added/,/^### Under the hood/p" CHANGELOG.md | grep "^- " | grep -v "^- chore: " > bullets.txt
   [ -s bullets.txt ] &&
-  ! grep -qiE "scripts/|\.sh|\.mjs|(^|[ (])--[a-z]|guard-|block-|hooks?([^a-z]|$)|[A-Za-z]+-[0-9]+|#[0-9]+|^- \*\*(feat|fix|chore)" bullets.txt
+  ! grep -qiE "scripts/|docs/|\.sh|\.mjs|(^|[ (])--[a-z]|guard-|block-|hooks?([^a-z]|$)|[A-Za-z]+-[0-9]+|#[0-9]+|slice|[A-Z]+_[A-Z]+|pre-push|bump|\(b[0-9]\)|^- (\*\*)?(feat|fix|docs|refactor|test|ci)" bullets.txt
 '
 
 if [ "$_failures" -ne 0 ]; then
