@@ -13,13 +13,13 @@ conventions below keep that working at any team size.
 2. **Create a worktree per ticket / unit of work:**
 
    ```bash
-   bash scripts/worktree.sh feat/himmel-<N>-<slug>
+   bash scripts/worktree.sh new feat/himmel-<N>-<slug>
    # or
    /worktree feat/himmel-<N>-<slug>   # in Claude Code
    ```
 
    Branch names must be `<type>/<slug>` where
-   `type ∈ feat|fix|chore|docs|refactor|test`. `scripts/worktree.sh`
+   `type ∈ feat|fix|chore|docs|refactor|test`. `scripts/_new-worktree.sh`
    enforces this.
 
 3. **Commit format:** conventional commits with a required ticket key in this repo.
@@ -34,10 +34,8 @@ conventions below keep that working at any team size.
    ```
 
    `scripts/hooks/check-commit-msg.sh` validates the format on `commit-msg`;
-   CI rechecks every PR commit. A ticket reference is required by default: set
-   `JIRA_PROJECT_KEY` in `~/.himmel/himmel.conf` for `PROJECT-123`, or `TICKET_ID_PATTERN` for
-   another tracker; with neither, the gate accepts himmel's own `#N`
-   enumeration (`#123`). `TICKET_ID_REQUIRED=0` opts out.
+   CI rechecks every PR commit. A ticket reference is required by default;
+   [how to set the pattern or opt out](setup/install.md#adapting-himmel-to-a-repo-that-is-not-himmel).
 
    The `Co-Authored-By: Claude` trailer is emitted by Claude Code itself, not
    by any himmel script. To turn it off, set the `attribution` key in your
@@ -63,12 +61,10 @@ conventions below keep that working at any team size.
 5. **Open the PR**: `gh pr create --body-file <file>` (writing the body to
    a file avoids heredoc / shell-substitution surprises).
 
-6. **Merges are squash-only**, after CI is green and review threads are
-   resolved. Repo settings forbid merge-commits.
-
-   ```bash
-   gh pr merge <N> --squash --delete-branch
-   ```
+6. **Merges are squash-only**, after CI is green, review threads are
+   resolved and the PR has an approving review. Repo settings forbid
+   merge-commits. The merge gates are listed in
+   [the daily loop](daily-loop.md#8-merge).
 
 ## Pre-commit / pre-push gates
 
