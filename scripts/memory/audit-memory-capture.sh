@@ -108,10 +108,22 @@ store_files() {
 }
 
 if [ "$MODE" = lost ]; then
-    [ -d "$SNAP" ] || { printf 'memory-capture audit: snapshot dir not found: %s\n' "$SNAP" >&2; exit 2; }
     [ -z "${EXPLAINED+x}" ] || [ -f "$EXPLAINED" ] || { printf 'memory-capture audit: explained-drops file not found: %s\n' "$EXPLAINED" >&2; exit 2; }
     TMP="$(tmpdir)" || exit 2
     trap 'rm -rf "$TMP"' EXIT
+    if [ ! -d "$SNAP" ]; then
+        top="$(git -C "$MEMDIR" rev-parse --show-toplevel 2>/dev/null)" || top=""
+        { [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$(cd "$MEMDIR" && pwd -P)" ] \
+            && git -C "$MEMDIR" rev-parse --verify --quiet "$SNAP^{commit}" >/dev/null 2>&1; } \
+            || { printf 'memory-capture audit: snapshot dir not found, and not a commit of the store'"'"'s own git repository: %s\n' "$SNAP" >&2; exit 2; }
+        mkdir -p "$TMP/base" || exit 2
+        git -C "$MEMDIR" ls-tree -z --name-only "$SNAP" | while IFS= read -r -d '' n; do
+            t="$(git -C "$MEMDIR" cat-file -t "$SNAP:$n")" || exit 1
+            [ "$t" = blob ] || continue
+            git -C "$MEMDIR" show "$SNAP:$n" > "$TMP/base/$n" || exit 1
+        done || { printf 'memory-capture audit: cannot read commit %s\n' "$SNAP" >&2; exit 2; }
+        SNAP="$TMP/base"
+    fi
     body_lines() {
         local d="$1" n
         store_files "$d" | while IFS= read -r n; do

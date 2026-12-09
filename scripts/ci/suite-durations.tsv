@@ -314,7 +314,7 @@ scripts/cr/test-ledger-amend-auth.sh	1
 scripts/cr/test-ledger-append.sh	25
 scripts/cr/test-live-gate-e2e.sh	0
 scripts/cr/test-orphan-check.sh	0
-scripts/cr/test-panel-first-pass.sh	15
+scripts/cr/test-panel-first-pass.sh	145
 scripts/cr/test-pr-check-collect.sh	1
 scripts/cr/test-pr-check-context.sh	101
 scripts/cr/test-pr-check-env.sh	1
@@ -571,7 +571,7 @@ scripts/handover/test-fleet-slice-exec.sh	10
 scripts/handover/test-flush.sh	2
 scripts/handover/test-friction-gate-docs.sh	0
 scripts/handover/test-generate-morning-briefing.sh	28
-scripts/handover/test-handover-root-dotenv.sh	13
+scripts/handover/test-handover-root-dotenv.sh	18
 scripts/handover/test-headed-arm-tabs.sh	28
 scripts/handover/test-headed-arm.sh	196
 scripts/handover/test-jira-dist-primary-4456.sh	4

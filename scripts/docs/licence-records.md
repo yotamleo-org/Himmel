@@ -341,6 +341,7 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | plugin:hermes-artifact-design | — | — | MIT | — |
 | plugin:anthropic-design-skills | — | — | Mixed: Apache-2.0 design skills; source-available docx/pdf/pptx/xlsx (per-skill LICENSE.txt) | — |
 | plugin:hallmark | — | — | MIT | — |
+| plugin:cook | https://github.com/Leonxlnx/cook | Leonxlnx | MIT | — |
 | plugin:unslop-ui | — | — | CC-BY-4.0 | — |
 | plugin:shadcn-mcp | https://github.com/shadcn-ui/ui | shadcn / yotamleo (wrapper) | — | [Runtime pin](../marketplace/plugins/shadcn-mcp/.mcp.json) |
 | plugin:graphify | https://github.com/Graphify-Labs/graphify | Graphify-Labs / yotamleo (wrapper) | — | [Package pin](../scripts/lib/graphify-bin.sh) |

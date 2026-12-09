@@ -408,7 +408,7 @@ go_trust_verdict() {
             carry=1
             continue
         fi
-        if ! route_result=$(go_check_verdict_route "$snap" "$anchor" "$sha" "$qid"); then
+        if ! route_result=$(go_check_verdict_route "$snap" "$anchor" "$sha" "$qid" "" "$checkout"); then
             printf '%s\n' "$route_result"
             return 2
         fi
@@ -584,7 +584,7 @@ go_legacy_native_claude_declared() {
 }
 
 go_check_verdict_route() {
-    local route header session vmodel vprovider veffort vbranch vpr
+    local route header session vmodel vprovider veffort vbranch vpr delta_j delta_why delta_out
     local -a vargs
     header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
     if grep -qE '^delta: no-op[[:space:]]*$' <<< "$1"; then
@@ -628,8 +628,132 @@ go_check_verdict_route() {
     [ -z "$veffort" ] || vargs+=(--effort "$veffort")
     [ -z "$vpr" ] || vargs+=(--pr "$vpr")
     [ "${5:-}" != cross-family ] || vargs+=(--require-cross-family true)
-    node "$2/scripts/lib/verify-judge-route.mjs" "${vargs[@]}" 2>&1 || return 2
+    delta_why=""
+    if [ -n "${6:-}" ]; then
+        if delta_j=$(go_delta_anchor_ok "$1" "$2" "$3" "$6" "${5:-}"); then
+            vargs+=(--delta-verified "$delta_j")
+        else
+            delta_why=$delta_j
+        fi
+    fi
+    if ! delta_out=$(node "$2/scripts/lib/verify-judge-route.mjs" "${vargs[@]}" 2>&1); then
+        [ -z "$delta_why" ] || printf 'finding anchor refused: %s\n' "$delta_why"
+        printf '%s\n' "$delta_out"
+        return 2
+    fi
+    [ -z "$delta_out" ] || printf '%s\n' "$delta_out"
 }
+
+go_trust_policy() (
+    local LC_ALL=C lib own own_main co_main own_list main pol
+    lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || return 1
+    # shellcheck source=scripts/lib/git-clean.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh" || { printf 'trust policy unreadable: cannot load the git scrub library\n'; return 1; }
+    own=$(cd "$lib/../.." && pwd -P) || return 1
+    if [ -z "${1:-}" ] || ! own_main=$(git_clean -C "$own" rev-parse --verify -q 'refs/remotes/origin/main^{commit}' 2>/dev/null); then
+        printf 'trust policy unreadable: no origin/main in the own checkout\n'
+        return 1
+    fi
+    if ! co_main=$(git_clean -C "$1" rev-parse --verify -q 'refs/remotes/origin/main^{commit}' 2>/dev/null) || [ "$co_main" != "$own_main" ]; then
+        printf 'origin/main differs from the own checkout\n'
+        return 1
+    fi
+    own_list=$(cat "$own/scripts/ci/ci-trust-paths.txt" 2>/dev/null) || own_list=""
+    main=$(git_clean -C "$own" show "$own_main:scripts/ci/ci-trust-paths.txt" 2>/dev/null) || main=""
+    own_list=$(grep -vE '^[[:space:]]*(#|$)' <<< "$own_list")
+    main=$(grep -vE '^[[:space:]]*(#|$)' <<< "$main")
+    if [ -z "$own_list" ] || [ -z "$main" ]; then
+        printf 'trust policy unreadable: a trust list source is unreadable or empty\n'
+        return 1
+    fi
+    pol=$(mktemp -t go-trust-policy.XXXXXX) || { printf 'trust policy unreadable: no temp file\n'; return 1; }
+    printf '%s\n%s\n' "$own_list" "$main" | sort -u > "$pol" || { rm -f "$pol"; printf 'trust policy unreadable: cannot write the policy file\n'; return 1; }
+    printf '%s\n' "$pol"
+)
+
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+go_delta_anchor_ok() (
+    local LC_ALL=C snap="$1" anchor="$2" ghead="$3" checkout="${4:-}" amode="${5:-}"
+    local lib own route ask j q pr origin_own origin_co root scope qdir pol="" f rsnap rname rl rword rhead rhdr rpr rroute rwhy dc depth ok=0 deep=0
+    local -a vfiles=()
+    local sdir="" nsnap=0
+    depth=${GO_DELTA_DEPTH:-0}
+    case "$depth" in ''|*[!0-9]*) depth=8 ;; esac
+    if [ "$depth" -ge 8 ]; then
+        printf 'anchor recursion past 8\n'
+        return 1
+    fi
+    lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || return 1
+    # shellcheck source=scripts/lib/git-clean.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh" || { printf 'cannot load the git scrub library\n'; return 1; }
+    own=$(cd "$lib/../.." && pwd -P) || return 1
+    origin_own=$(git_clean -C "$own" remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:)##; s#\.git/?$##' | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    origin_co=$(git_clean -C "$checkout" remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:)##; s#\.git/?$##' | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    if [ -z "$checkout" ] || [ -z "$origin_own" ] || [ "$origin_own" != "$origin_co" ]; then
+        printf 'the checkout has another origin than the own checkout\n'
+        return 1
+    fi
+    if ! route=$(go_verdict_route_id "$snap") || [ "$route" = none ]; then
+        printf 'the verdict carries no route id to anchor\n'
+        return 1
+    fi
+    if ! ask=$(node "$anchor/scripts/lib/verify-judge-route.mjs" --delta-ask "$route" "$ghead" 2>&1); then
+        printf '%s\n' "$ask"
+        return 1
+    fi
+    j=${ask%% *}; q=${ask#* }
+    case "$q" in go-pr-*|lane-pr*|dsk[0-9]*) printf 'no qualifying anchor record: reserved qid %s\n' "$q"; return 1 ;; esac
+    pol=$(go_trust_policy "$checkout") || { printf '%s\n' "$pol"; return 1; }
+    trap 'rm -rf "$pol" "$sdir"' EXIT
+    mkdir -m 700 "$pol.d" || { printf 'cannot create a private snapshot directory\n'; return 1; }
+    sdir="$pol.d"
+    if ! git_clean -C "$checkout" cat-file -e "$j^{commit}" 2>/dev/null || ! git_clean -C "$checkout" cat-file -e "$ghead^{commit}" 2>/dev/null \
+        || ! git_clean -C "$checkout" merge-base --is-ancestor "$j" "$ghead" 2>/dev/null; then
+        printf 'the anchor %s is not an ancestor of %s\n' "${j:0:8}" "${ghead:0:8}"
+        return 1
+    fi
+    pr=$(printf '%s' "$snap" | go_header_lines /dev/stdin | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)
+    if ! declare -F go_resolve_root >/dev/null 2>&1 || ! root=$(go_resolve_root "$anchor") || ! scope=$(go_verdict_scope "$anchor" ""); then
+        printf 'no qualifying anchor record: the verdict scope cannot be resolved\n'
+        return 1
+    fi
+    qdir="$root/$scope/verdicts/$q"
+    for f in "$qdir"/*.md; do
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        go_verdict_snapshot "$f" || continue
+        rsnap=$GO_VERDICT_SNAP
+        rname=${f##*/}; rname=${rname%.md}
+        rl=$(printf '%s' "$rsnap" | go_verdict_line /dev/stdin) || continue
+        rword=$(printf '%s\n' "$rl" | sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `[0-9a-f]{40}`\.?$/\1/p')
+        rhead=$(printf '%s\n' "$rl" | sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$/\2/p')
+        [ -n "$rword" ] && [ "$rhead" = "$j" ] || continue
+        go_verdict_mac_ok_text "$rsnap" "$scope" "$q" "$rname" || continue
+        grep -qE '^(delta: no-op|delta-(scope|from): |bound-from: )' <<< "${rsnap//$'\r'/}" && continue
+        rhdr=$(printf '%s' "$rsnap" | go_header_lines /dev/stdin) || continue
+        rpr=$(printf '%s\n' "$rhdr" | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)
+        [ -n "$pr" ] && [ "$rpr" = "$pr" ] || continue
+        rroute=$(go_verdict_route_id "$rsnap") && [ "$rroute" != none ] || continue
+        if ! rwhy=$(GO_DELTA_DEPTH=$((depth + 1)) go_check_verdict_route "$rsnap" "$anchor" "$j" "$q" "$amode" "$checkout" 2>&1); then
+            case "$rwhy" in *'anchor recursion past 8'*) deep=1 ;; esac
+            continue
+        fi
+        nsnap=$((nsnap + 1))
+        printf '%s' "$rsnap" > "$sdir/$nsnap.md" || { printf 'cannot copy a verified anchor snapshot\n'; return 1; }
+        vfiles+=(--verdict-file "$sdir/$nsnap.md")
+        ok=1
+    done
+    if [ "$ok" -ne 1 ]; then
+        [ "$deep" -ne 1 ] || printf 'anchor recursion past 8\n'
+        printf 'no qualifying anchor record under %s for the anchor %s%s\n' "verdicts/$q" "${j:0:8}" "${amode:+ (anchor not verified $amode)}"
+        [ -z "$amode" ] || printf 'anchor not verified %s\n' "$amode"
+        return 1
+    fi
+    dc=$(cd "$checkout" && bash "$lib/../handover/chief-kit/delta-class.sh" "${vfiles[@]}" --trust-file "$pol" "$j" "$ghead" 2>/dev/null) || dc=trust
+    case "$dc" in
+        finding|none) printf '%s\n' "$j" ;;
+        *) printf 'delta classifies %s, so the deep floor stays\n' "${dc:-trust}"; return 1 ;;
+    esac
+)
 
 go_record_sha256() {
     _go_sha256
@@ -918,7 +1042,7 @@ go_noop_carry() (
         printf 'the GO of %s at %s rests on %s, where %s holds no real (judged, not no-op) GO\n' "$2" "${5:0:8}" "${root:0:8}" "$2"
         return 1
     fi
-    if ! go_trust_verdict "$6" "$2" "$root" "$7" "$3" "${8:-}" >/dev/null; then
+    if ! go_trust_verdict "$6" "$2" "$root" "$7" "$3" "${8:-}" "$4" >/dev/null; then
         printf 'the GO of %s at %s rests on %s, where the verdicts of %s do not hold a valid GO\n' "$2" "${5:0:8}" "${root:0:8}" "$2"
         return 1
     fi
@@ -928,13 +1052,138 @@ go_noop_carry() (
             printf 'the derivative hop %s is not descended from its judged head\n' "$rf"
             return 1
         fi
-        dc=$(cd "$4" && bash "$lib/../handover/chief-kit/delta-class.sh" "${root_files[@]}" "$root" "$rf" 2>/dev/null) || dc=trust
+        dc=$(cd "$4" && bash "$lib/../handover/chief-kit/delta-class.sh" "${root_files[@]}" ${9:+--trust-file "$9"} "$root" "$rf" 2>/dev/null) || dc=trust
         if [ "$dc" != none ]; then
             printf 'the derivative delta from %s to %s classifies %s, not none\n' "$root" "$rf" "$dc"
             return 1
         fi
     done <<< "$chain"
     [ -z "$sup" ] || printf '%s' "$sup"
+)
+
+go_cf_manifest() {
+    local LC_ALL=C e name out="" sha
+    for e in "$1"/* "$1"/.[!.]*; do
+        [ -e "$e" ] || [ -L "$e" ] || continue
+        name=${e##*/}
+        if [ -L "$e" ] || [ ! -f "$e" ]; then
+            printf 'non-regular entry %s under the verdicts directory\n' "$name"
+            return 1
+        fi
+        case "$name" in *.md) ;; *) continue ;; esac
+        if ! go_verdict_snapshot "$e" || ! sha=$(printf '%s' "$GO_VERDICT_SNAP" | go_record_sha256); then
+            printf 'cannot read the verdict %s whole\n' "$name"
+            return 1
+        fi
+        out="$out${name%.md} $sha"$'\n'
+    done
+    printf '%s' "$out" | sort
+}
+
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+go_cf_noop_root() (
+    local LC_ALL=C root="$1" cf_qd="$2" pr="$3" cf_br="$4" checkout="$5" ghead="$6" anchor="$7"
+    local scope vdir qdir m0 m1 pol="" chain rhead nname nsha snap hdr rl line name sha cname csha why cout crc
+    local passes=0 pname="" psha="" reasons="" cand=0 sess route cbr cpr cj
+    case "$cf_qd" in go-pr-*|lane-pr*|dsk[0-9]*) printf 'a reserved qid cannot carry a no-op: %s\n' "$cf_qd"; return 1 ;; esac
+    if ! scope=$(go_verdict_scope "$anchor" ""); then
+        printf 'cannot resolve the verdict scope\n'
+        return 1
+    fi
+    vdir="$root/$scope/verdicts"
+    qdir="$vdir/$cf_qd"
+    [ -d "$qdir" ] || { printf 'no verdicts directory for %s\n' "$cf_qd"; return 1; }
+    if ! m0=$(go_cf_manifest "$qdir"); then
+        printf '%s\n' "$m0"
+        return 1
+    fi
+    nname="delta-noop-$ghead"
+    nsha=$(printf '%s\n' "$m0" | awk -v n="$nname" '$1 == n { print $2 }')
+    [ -n "$nsha" ] || { printf 'no-op name does not match head: %s holds no %s\n' "$cf_qd" "$nname"; return 1; }
+    if ! go_verdict_snapshot "$qdir/$nname.md" || [ "$(printf '%s' "$GO_VERDICT_SNAP" | go_record_sha256)" != "$nsha" ]; then
+        printf 'evidence changed during the proof\n'
+        return 1
+    fi
+    snap=$GO_VERDICT_SNAP
+    if ! go_verdict_mac_ok_text "$snap" "$scope" "$cf_qd" "$nname"; then
+        printf 'the no-op record carries no valid mac\n'
+        return 1
+    fi
+    hdr=$(printf '%s' "$snap" | go_header_lines /dev/stdin) || { printf 'the no-op record header cannot be read\n'; return 1; }
+    rl=$(printf '%s' "$snap" | go_verdict_line /dev/stdin) || { printf 'the no-op record verdict line cannot be read\n'; return 1; }
+    cj=$(printf '%s\n' "$hdr" | sed -nE 's/^delta-judged: ([0-9a-f]{40})$/\1/p')
+    if [ "$(sed -n '/^delta:/p' <<< "$hdr")" != 'delta: no-op' ] || [ -z "$cj" ] || [ "$cj" = "$ghead" ] \
+        || [ "$(sed -n '/^delta-class:/p' <<< "$hdr")" != 'delta-class: none' ] || [ "$(sed -n '/^pr:/p' <<< "$hdr")" != "pr: $pr" ] \
+        || grep -qE '^(branch|repo): ' <<< "$hdr"; then
+        printf 'non-canonical no-op: the record is not the writer'"'"'s canonical no-op schema\n'
+        return 1
+    fi
+    case "$rl" in '**GO** for head `'"$ghead"'`'|'**GO** for head `'"$ghead"'`.') ;; *) printf 'the no-op record is not GO for %s\n' "${ghead:0:8}"; return 1 ;; esac
+    if ! pol=$(go_trust_policy "$checkout"); then
+        printf '%s\n' "$pol"
+        return 1
+    fi
+    trap 'rm -f "$pol"' EXIT
+    if ! chain=$(go_noop_chain "$vdir" "$cf_qd" "$ghead"); then
+        printf '%s\n' "$chain"
+        return 1
+    fi
+    rhead=$(printf '%s\n' "$chain" | tail -n 1)
+    rhead=${rhead%% *}
+    while read -r cname csha; do
+        [ -n "$cname" ] && [ "$cname" != "$nname" ] || continue
+        go_verdict_snapshot "$qdir/$cname.md" || { printf 'evidence changed during the proof\n'; return 1; }
+        snap=$GO_VERDICT_SNAP
+        [ "$(printf '%s' "$snap" | go_record_sha256)" = "$csha" ] || { printf 'evidence changed during the proof\n'; return 1; }
+        rl=$(printf '%s' "$snap" | go_verdict_line /dev/stdin) || continue
+        case "$rl" in '**GO** for head `'"$rhead"'`'|'**GO** for head `'"$rhead"'`.') ;; *) continue ;; esac
+        grep -qE '^delta: no-op[[:space:]]*$' <<< "$snap" && continue
+        cand=$((cand + 1))
+        hdr=$(printf '%s' "$snap" | go_header_lines /dev/stdin) || hdr=""
+        sess=$(printf '%s' "$snap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17); exit }')
+        route=$(go_verdict_route_id "$snap") || route=none
+        cbr=$(printf '%s\n' "$hdr" | sed -n 's/^branch: //p' | head -n 1)
+        cpr=$(printf '%s\n' "$hdr" | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)
+        why=""
+        if grep -qE '^(delta-(scope|from)|bound-from): ' <<< "$snap"; then why='root is not a T3 writer record (a scope or bound record)'
+        elif [ "${sess#t3:}" = "$sess" ]; then why='root is not a T3 writer'
+        elif [ "$route" = none ]; then why='root carries no route id (none)'
+        elif [ -z "$cbr" ] || [ "$cbr" != "$cf_br" ]; then why='root is on another branch'
+        elif [ "$cpr" != "$pr" ]; then why='root names another PR'
+        elif ! go_verdict_mac_ok_text "$snap" "$scope" "$cf_qd" "$cname"; then why='root carries no valid mac'
+        else
+            if why=$(go_check_verdict_route "$snap" "$anchor" "$rhead" "$cf_qd" cross-family "$checkout"); then
+                why=""
+            else
+                why="root fails the cross-family check: ${why:-the route verifier refused without a reason}"
+            fi
+        fi
+        if [ -z "$why" ]; then
+            passes=$((passes + 1)); pname=$cname; psha=$csha
+        else
+            reasons="$reasons$why"$'\n'
+        fi
+    done <<< "$m0"
+    if [ "$passes" -gt 1 ]; then
+        printf 'ambiguous root: %s real GO records of %s at %s pass\n' "$passes" "$cf_qd" "${rhead:0:8}"
+        return 1
+    fi
+    if [ "$passes" -ne 1 ]; then
+        [ "$cand" -gt 0 ] || reasons="no real GO of $cf_qd at the chain root ${rhead:0:8}"$'\n'
+        printf '%s' "$reasons"
+        return 1
+    fi
+    crc=0
+    cout=$(go_noop_carry "$vdir" "$cf_qd" "$pr" "$checkout" "$ghead" "$root" "$anchor" "" "$pol") || crc=$?
+    if ! m1=$(go_cf_manifest "$qdir") || [ "$m1" != "$m0" ]; then
+        printf 'evidence changed during the proof\n'
+        return 1
+    fi
+    if [ "$crc" -ne 0 ]; then
+        printf '%s\n' "$cout"
+        return 1
+    fi
+    printf '%s %s %s %s %s %s\n' "$cf_qd" "$nsha" "$pname" "$psha" "$rhead" "$(printf '%s\n' "$m0" | go_record_sha256)"
 )
 
 trust_path_check() (

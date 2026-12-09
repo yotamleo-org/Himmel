@@ -5,7 +5,7 @@
     "design": {
       "fromProfiles": ["design", "design-imagegen", "design-diagram", "design-slides"],
       "excludePlugins": ["builder-visual@himmel", "plannotator-effective-html@himmel", "domain-modeling@himmel"],
-      "excludeSkills": ["banner-design", "brand", "slides"],
+      "excludeSkills": ["banner-design", "brand", "slides", "ui-styling"],
       "localSkills": [
         {
           "path": "scripts/t3/agy-skills/skills",
@@ -45,7 +45,7 @@
         "higgsfield-generate", "higgsfield-faceless-video", "higgsfield-video-explainer",
         "motion-lexicon", "motion-design", "emil-design-eng", "gsap-core", "gsap-timeline",
         "threejs-fundamentals", "threejs-react-three-fiber", "threejs-animation",
-        "diagram-design", "frontend-slides"
+        "diagram-design", "frontend-slides", "cook"
       ],
       "localSkills": [
         {

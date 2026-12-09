@@ -12,7 +12,7 @@ command -v jq >/dev/null 2>&1 || { echo "jq missing"; exit 2; }
 
 SKILLS_PER_PLUGIN_AT_2026_11_26='{
  "domain-modeling@himmel":1,"plannotator-effective-html@himmel":7,"frontend-design@claude-plugins-official":1,
- "ui-ux-pro-max@himmel":7,"impeccable@himmel":1,"taste-skill-core@himmel":1,"shadcn-mcp@himmel":1,
+ "ui-ux-pro-max@himmel":7,"cook@himmel":1,"impeccable@himmel":1,"taste-skill-core@himmel":1,"shadcn-mcp@himmel":1,
  "builder-visual@himmel":26,"unslop-ui@himmel":1,"context7@claude-plugins-official":0,
  "ai-image-prompts@himmel":1,"higgsfield-skills@himmel":8,
  "diagram-design@himmel":1,"frontend-slides@himmel":1}'
@@ -59,6 +59,11 @@ CREATIVE_PLUGINS="$(jq -r --slurpfile pp "$PLUGIN_PROFILES" '[.profiles.creative
 for id in emilkowalski-skills@himmel gsap-skills@himmel lottie-motion-design@himmel motion-lexicon@himmel threejs-skills@himmel; do
     if printf '%s\n' "$CREATIVE_PLUGINS" | grep -qx "$id"; then ok "creative draws on $id"; else bad "creative lost $id"; fi
 done
+MARKETPLACE="$HERE/../../marketplace/.claude-plugin/marketplace.json"
+expect_eq "design drops ui-styling to make room for cook (still <= the ceiling)" "$(jq -r '.profiles.design.excludeSkills | index("ui-styling") != null' "$REGISTRY")" true
+expect_eq "cook is pinned in the marketplace at the reviewed full sha" "$(jq -r '.plugins[] | select(.name == "cook") | .source.sha' "$MARKETPLACE")" "b23cac6fd9439dfddcab61b14808e7bf72549b46"
+expect_eq "design inherits cook from the plugin-profiles design core" "$(jq -r --slurpfile pp "$PLUGIN_PROFILES" '[.profiles.design.fromProfiles[] as $f | $pp[0].profiles[$f].enable[]] | index("cook@himmel") != null' "$REGISTRY")" true
+expect_eq "creative allows the cook skill" "$(jq -r '.profiles.creative.skillAllow | index("cook") != null' "$REGISTRY")" true
 expect_eq "creative pins the remotion skills at a full sha" "$(jq -r '[.profiles.creative.pinnedSkills[] | select(.repo | test("remotion-dev/skills")) | .commit | test("^[0-9a-f]{40}$")] | [length, all] | @csv' "$REGISTRY")" "1,true"
 expect_eq "creative does not pin ffmpeg-skill (its static scan said CRITICAL / DO_NOT_INSTALL, above the ticket's LOW bar)" "$(jq -r '[.profiles.creative.pinnedSkills[].repo | select(test("ffmpeg-skill"))] | length' "$REGISTRY")" 0
 expect_eq "creative does not pin watch (its static scan said DO_NOT_INSTALL: it uploads video and reads API keys)" "$(jq -r '[.profiles.creative.pinnedSkills[].repo | select(test("claude-video"))] | length' "$REGISTRY")" 0

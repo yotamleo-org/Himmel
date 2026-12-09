@@ -48,8 +48,8 @@ Optional registry fields per profile:
 
 | Profile | Instance | For | Skills |
 |---|---|---|---|
-| `design` | `antigravity_design` | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`; `banner-design`, `brand` and `slides` of `ui-ux-pro-max` are dropped to stay at 22 |
-| `creative` | `antigravity_creative` | art director: video, 3D, motion, slides, diagrams | a curated 21 (`skillAllow`): taste, impeccable, frontend-design, unslop; Higgsfield generate, faceless-video, video-explainer; motion-lexicon, motion-design, emil-design-eng, gsap-core, gsap-timeline; threejs fundamentals, react-three-fiber, animation; diagram-design, frontend-slides; pinned `gemini-frontend-design`, `remotion-create`, `remotion-render`; local `gemini-prompting` |
+| `design` | `antigravity_design` | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`, `cook` (Leonxlnx/cook, MIT, pinned `b23cac6fd943`, root-skill shape unproven); `banner-design`, `brand`, `slides` and `ui-styling` of `ui-ux-pro-max` are dropped to stay at 22 |
+| `creative` | `antigravity_creative` | art director: video, 3D, motion, slides, diagrams | a curated 22 (`skillAllow`): taste, impeccable, frontend-design, unslop; Higgsfield generate, faceless-video, video-explainer; motion-lexicon, motion-design, emil-design-eng, gsap-core, gsap-timeline; threejs fundamentals, react-three-fiber, animation; diagram-design, frontend-slides, cook; pinned `gemini-frontend-design`, `remotion-create`, `remotion-render`; local `gemini-prompting` |
 | `chief` | `antigravity_chief` | the workflow chief (Neon) on Gemini | `handover`, `pr-check`, `stuck-playbook`, `qmd`, `ticket-standard`, `effort-assess`, `minerva`, `release-manager` (the skill; the role stays denied); the `himmel-bus` MCP server |
 
 `gemini-prompting` is `scripts/t3/agy-skills/skills/gemini-prompting/SKILL.md` (`scripts/t3/agy-skills` is a minimal plugin so the unwired-file gate accepts it; it is not in the marketplace): how to prompt Gemini in an agy thread
@@ -57,13 +57,14 @@ Optional registry fields per profile:
 (`grok_video_v15` plays as H.264 in Linux Chromium; `seedance_2_5` is HEVC and needs
 `ffmpeg -c:v libx264 -pix_fmt yuv420p`).
 
-External pins on `creative`, each scanned with NVIDIA SkillSpector (static, `--no-llm`) before pinning:
+External pins on `design` and `creative`, each scanned with NVIDIA SkillSpector before pinning (`remotion-dev/skills` static, `--no-llm`; `cook` static plus Stage 2 LLM):
 
 | Pin | Commit | Scan |
 |---|---|---|
 | `remotion-dev/skills` (`remotion-create`, `remotion-render`) | `10b5cd07` | LOW (10 and 12). `remotion-best-practices` and `remotion-markup` scored CRITICAL on lines that tell the agent to "load" a reference file and on "Mapbox access token" wording; they are not pinned. The repo has no license file; Remotion itself needs a company license above its free tier. |
+| `Leonxlnx/cook` (`cook`) | `b23cac6fd943` | HIGH / DO_NOT_INSTALL, score 69 (2 HIGH, 4 MEDIUM, 4 LOW). Pinned under an operator exception, Decision 2018 (`cook ok`). Both HIGH rows are one finding (`AE1`, fingerprint `fc6f5eb506aa`) on `scripts/side-by-side.mjs:60`: the scanner's parse-limit check trips on a JS template literal; the 75-line script only stitches local images with `ffmpeg` through a `spawnSync` argv array and has no network, shell or secret access. Of the MEDIUM rows only `SQP-2` (`SKILL.md:10`) is LLM-confirmed: the intended long-running loop has no built-in hard cost cap. |
 
-The bar for a pin is nothing above LOW. Not pinned, both scanned CRITICAL / DO_NOT_INSTALL:
+The bar for a pin is nothing above LOW. The `cook` exception applies only to that skill at that commit; every other pin still has to meet the bar. Not pinned, both scanned CRITICAL / DO_NOT_INSTALL:
 
 - `watch@claude-video`: it runs scripts that read API keys and upload a video's frames and audio to a
   transcription API. A Gemini model reads video natively.

@@ -18,7 +18,12 @@ fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
 contains() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (no '$3' in '$2')" ;; esac; }
 lacks() { case "$2" in *"$3"*) fail "$1 ('$3' in '$2')" ;; *) pass "$1" ;; esac; }
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi; }
-want() { case " ${DUTY_ROWS:-$1} " in *" $1 "*) return 0 ;; esac; return 1; }
+case "${DUTY_PART:-a}" in a|b|all) ;; *) echo "DUTY_PART must be a, b or all (got '$DUTY_PART')" >&2; exit 2 ;; esac
+part_of() { case "$1" in HB*|TK*|RD*|PL*) echo b ;; *) echo a ;; esac; }
+want() {
+    if [ -n "${DUTY_ROWS:-}" ]; then case " $DUTY_ROWS " in *" $1 "*) return 0 ;; esac; return 1; fi
+    [ "${DUTY_PART:-a}" = all ] || [ "$(part_of "$1")" = "${DUTY_PART:-a}" ]
+}
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/chief-wait-duty-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
@@ -617,6 +622,13 @@ if want D41; then
         lacks 'D41 no pointer on the next wake' "$OUT" 'over the 2048-byte wake cap'
     fi
     unset CHIEF_WAIT_WAKE_CAP
+fi
+
+if want D42; then
+    R=D42
+    rc=0; out=$(DUTY_PART=z bash "$HERE/test-chief-wait-duty.sh" 2>&1) || rc=$?
+    check 'D42 an unknown DUTY_PART exits 2' 2 "$rc"
+    contains 'D42 the message names the allowed values' "$out" 'DUTY_PART must be a, b or all'
 fi
 
 HB_OLD='0985760999270180a28128fdadce8bf4cdebe88f'

@@ -261,6 +261,24 @@
       "homepage": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill"
     },
     {
+      "name": "cook",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/Leonxlnx/cook.git",
+        "sha": "b23cac6fd9439dfddcab61b14808e7bf72549b46"
+      },
+      "description": "[Leonxlnx/cook, MIT, vendor + attribution only, no carried delta] Cook Loop: long autonomous iteration of a visual build against reference images with a quality bar (single root SKILL.md, one local node script, no network). Operator-approved. Root-skill shape UNPROVEN. Explicit HTTPS git url, pinned to a full sha b23cac6fd943 per himmel supply-chain policy. Design kit, design profile.",
+      "strict": false,
+      "skills": [
+        "./"
+      ],
+      "author": {
+        "name": "Leonxlnx",
+        "url": "https://github.com/Leonxlnx"
+      },
+      "homepage": "https://github.com/Leonxlnx/cook"
+    },
+    {
       "name": "taste-skill-core",
       "source": {
         "source": "url",
