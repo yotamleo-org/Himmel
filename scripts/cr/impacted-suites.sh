@@ -2423,7 +2423,7 @@ fl_phase_rows() {
         fi
         safe=$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g')
         if [ "$state" = fail ] && [ "$rc" = 124 ] && [ -f "$p/fail-logs/$safe.log" ] && grep -Fxq "$s" "$p/capkills" &&
-           ! grep -E '^[[:space:]]*(not ok|FAIL|\[FAIL\])' "$p/fail-logs/$safe.log" | grep -Evq '^[[:space:]]*FAIL:[[:space:]]*0[[:space:]]*$'; then
+           ! awk '/^[ \t]*(not ok|FAIL|\[FAIL\])/ && !/^[ \t]*FAIL:[ \t]*0[ \t\r]*$/ {f=1} END{exit !f}' "$p/fail-logs/$safe.log"; then
             state=timeout detail=cap-kill
         fi
         case "$state" in
