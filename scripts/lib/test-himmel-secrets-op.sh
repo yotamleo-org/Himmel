@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Tests for himmel-secrets slot-name validation, opt-in op:// references and
-# the verify verb. A stub keyring and a stub `op` stand in for the real ones.
 # Promise: a traversal-shaped slot name reaches a backend, an op:// reference is read without opt-in, or verify prints a secret value.
 # shellcheck disable=SC2030,SC2031
 set -uo pipefail
@@ -25,6 +23,7 @@ OPSTUB="$TMP/op"
 cat >"$OPSTUB" <<'STUB'
 #!/usr/bin/env bash
 printf 'op %s\n' "$*" >>"$OPLOG"
+printf 'argc=%s\n' "$#" >>"$OPLOG.argc"
 [ "${OP_STUB_FAIL:-}" != 1 ] || { echo "op: leaky-diagnostic-$OP_STUB_PLAIN" >&2; exit 1; }
 case "$*" in *op://v/i/f*) printf '%s\n' "$OP_STUB_PLAIN" ;; *) exit 1 ;; esac
 STUB
@@ -46,7 +45,7 @@ for n in 'a/b' 'a\b' '..' 'a..b' '../x' '/etc/passwd'; do
     done
 done
 
-unset HIMMEL_SECRETS_OP OP_BIN OP_STUB_FAIL TEST_HS_OP TEST_HS_V TEST_HS_V2 TEST_HS_V3 TEST_HS_SP TEST_HS_X
+unset HIMMEL_SECRETS_OP OP_BIN OP_STUB_FAIL TEST_HS_OP TEST_HS_V TEST_HS_V2 TEST_HS_V3 TEST_HS_SP TEST_HS_X TEST_HS_MISSING
 kreset; rm -f "$OPLOG"
 put TEST_HS_OP 'op://v/i/f'
 got=$(cd "$REPO" && "$HS" get TEST_HS_OP 2>/dev/null)
@@ -84,10 +83,10 @@ assert_eq "V4 verify fails when op fails, and leaks nothing" "unresolved TEST_HS
 got=$(cd "$REPO" && TEST_HS_V3=envsecret "$HS" verify TEST_HS_V3 2>&1; echo "rc=$?")
 assert_eq "V5 verify passes for an env slot without printing it" "ok TEST_HS_V3 (env)|rc=0" "$(printf '%s' "$got" | flat)"
 
-kreset; rm -f "$OPLOG"
+kreset; rm -f "$OPLOG" "$OPLOG.argc"
 put TEST_HS_SP 'op://My Vault/My Item/f'
 got=$(cd "$REPO" && HIMMEL_SECRETS_OP=on OP_BIN="$OPSTUB" "$HS" verify TEST_HS_SP 2>&1; echo "rc=$?")
-assert_eq "S1 a reference with spaces reaches op, not served raw" "op read -n -- op://My Vault/My Item/f|unresolved TEST_HS_SP|rc=1" "$(cat "$OPLOG")|$(printf '%s' "$got" | flat)"
+assert_eq "S1 a reference with spaces reaches op as one argument, not served raw" "op read -n -- op://My Vault/My Item/f|argc=4|unresolved TEST_HS_SP|rc=1" "$(cat "$OPLOG")|$(cat "$OPLOG.argc")|$(printf '%s' "$got" | flat)"
 # shellcheck disable=SC2016
 got=$(cd "$REPO" && TEST_HS_X='op://v/i/nope' HIMMEL_SECRETS_OP=on OP_BIN="$OPSTUB" "$HS" exec --keys TEST_HS_X -- sh -c 'printf "[%s]" "${TEST_HS_X-unset}"' 2>&1)
 assert_eq "X1 exec drops an inherited reference that does not resolve" "[unset]" "$got"
