@@ -451,7 +451,7 @@ cat > "$tmp/bus-tip" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in
   unread) echo 1 ;;
-  tip) printf 'x\n' >> "$TIPC"; cat "$TIPV" ;;
+  tip) v="$(cat "$TIPV")"; printf 'x\n' >> "$TIPC"; printf '%s\n' "$v" ;;
 esac
 EOF
 chmod +x "$tmp/bus-tip"
@@ -477,7 +477,7 @@ w=0; while [ "$(tips)" -lt 2 ] && [ "$w" -lt 100 ]; do sleep 0.1; w=$((w + 1)); 
 printf '6\n' > "$TIPV"; printf '{"n":6}\n' >> "$BROOT/log/legX.jsonl"
 wait "$GPID"; RUN_RC=$?
 t="$(tips)"
-[ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 2 ] && [ "$t" -eq 5 ] && pass "capped, then a bus append: the moved stamp reads the tip, the new set wakes once and caps again, 5 tip calls in all" || fail "moved stamp: wakes $(sends), tip calls $t, wanted 2 wakes and 5 calls"
+[ "$RUN_RC" -eq 0 ] && [ "$(sends)" -eq 2 ] && [ "$t" -eq 5 ] && pass "capped, then a bus append: the moved stamp reads the tip, the new set wakes once and caps again, 5 tip calls in all" || fail "moved stamp: rc=$RUN_RC wakes $(sends), tip calls $t, wanted 2 wakes and 5 calls"
 
 printf '5\n' > "$TIPV"
 grun 12 fg "$tmp/no-such-bus-root"
