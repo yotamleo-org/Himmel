@@ -295,13 +295,13 @@ else
     fail "unknown or missing severity stays unscored while a known sug is still annotated (rc=$rc)"
 fi
 
-if python3 - "$SCORER" <<'PY'
+if python3 - "$SCORER" "$REPO_ROOT/docs/internals/colab-gpu-lane.md" <<'PY'
 import importlib.util, socket, sys
 spec = importlib.util.spec_from_file_location("prefilter_rerank", sys.argv[1])
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-doc = mod.block_outbound_network.__doc__
-assert "create_connection" in doc and "not a sandbox" in doc
+doc = open(sys.argv[2], encoding="utf-8").read()
+assert "socket.create_connection" in doc and "not a sandbox" in doc and "connect_ex" in doc
 original = socket.create_connection
 try:
     mod.block_outbound_network()
@@ -476,7 +476,6 @@ try:
         else:
             raise AssertionError("socket connect was not blocked")
     s.close()
-    assert "connect_ex" in mod.block_outbound_network.__doc__ and "not a sandbox" in mod.block_outbound_network.__doc__
 finally:
     socket.create_connection, socket.socket.connect, socket.socket.connect_ex = orig
 PY

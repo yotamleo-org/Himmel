@@ -43,12 +43,6 @@ PANEL_BULLET_RE = re.compile(
 
 
 def block_outbound_network():
-    """Make socket.create_connection, socket.socket.connect and connect_ex raise for this process.
-
-    Best effort, not a sandbox: datagram sendto, native extensions that open
-    their own sockets, and child processes are not covered.
-    """
-
     def _denied(*_args, **_kwargs):
         raise OSError("prefilter-rerank: outbound network access is forbidden at runtime")
 
@@ -354,7 +348,6 @@ FP_VERDICTS = frozenset(("disproved",))
 
 
 def file_sha256(path):
-    """Return the hex sha256 of a file, or None when it is absent."""
     if not path or not os.path.isfile(path):
         return None
     h = hashlib.sha256()
@@ -365,7 +358,6 @@ def file_sha256(path):
 
 
 def model_weights_path(model_dir, backend_status):
-    """Return the file whose bytes identify the scoring model, or None."""
     if backend_status == "active_onnx_int8_cpu":
         return os.path.join(model_dir, "model_int8.onnx")
     if backend_status == "active_stub":
@@ -374,14 +366,12 @@ def model_weights_path(model_dir, backend_status):
 
 
 def predicted_action(score, threshold):
-    """Map a raw score to the shadow prediction: keep, demote, or unscored."""
     if score is None or threshold is None:
         return "unscored"
     return "keep" if score >= threshold else "demote"
 
 
 def build_shadow_row(row, pr, head, model_sha, backend, score, sev, calibration, ts):
-    """Build one content-free shadow row: ids, score and decision only, never claim or code text."""
     threshold = backend.threshold if backend is not None else None
     return {
         "v": 1,
@@ -401,8 +391,7 @@ def build_shadow_row(row, pr, head, model_sha, backend, score, sev, calibration,
     }
 
 
-def append_shadow_rows(path, rows):
-    """Append rows to the shadow ledger; a write failure warns and never fails the review run."""
+def append_shadow_rows_or_warn(path, rows):
     if not rows:
         return
     try:
@@ -434,7 +423,6 @@ def _read_jsonl(path):
 
 
 def load_ledger_verdicts(ledger_path):
-    """Return {(head12, finding_id): {verdict, severity}} from CR ledger finding rows plus amends in ts order."""
     rows = _read_jsonl(ledger_path)
     found = {}
     for r in rows:
@@ -457,7 +445,6 @@ def _ratio(num, den, scale=1.0, digits=4):
 
 
 def eval_shadow(shadow_path, ledger_path):
-    """Join shadow predictions to eventual author verdicts; report live precision, recall and FP cut."""
     verdicts = load_ledger_verdicts(ledger_path)
     latest = {}
     c = collections.Counter()
@@ -691,7 +678,7 @@ def main(argv=None):
             )
 
     if args.shadow_log:
-        append_shadow_rows(args.shadow_log, shadow_rows)
+        append_shadow_rows_or_warn(args.shadow_log, shadow_rows)
 
     if args.output_jsonl == "-":
         for r in annotated:
