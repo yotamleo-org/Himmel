@@ -40,6 +40,10 @@ check "nocasematch caller: the option is restored on a missing file" "$(bash -c 
 check "a caller without nocasematch keeps it off" "$(bash -c '. "$1" && worker_tail_status "$2" >/dev/null; shopt -q nocasematch && echo on || echo off' _ "$HELPER" "$DOC")" off
 
 check "a directory prints nothing, rc 0" "$(bash -c '. "$1" && worker_tail_status "$2"; echo "rc=$?"' _ "$HELPER" "$W")" "rc=0"
+FIFO="$W/pipe.md"
+mkfifo "$FIFO"
+# shellcheck disable=SC2016
+check "a FIFO prints nothing, rc 0, and does not block" "$(timeout 5 bash -c '. "$1" && worker_tail_status "$2"; echo "rc=$?"' _ "$HELPER" "$FIFO")" "rc=0"
 NOREAD="$W/noread.md"
 printf -- '- 09:00 LIVE - go\n- 10:00 WRAPPED - x\n' > "$NOREAD"; chmod 000 "$NOREAD"
 if [ -r "$NOREAD" ]; then echo "skip - unreadable file (this user reads mode 000)"

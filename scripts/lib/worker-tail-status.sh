@@ -46,7 +46,7 @@ worker_tail_status() {
     local marker_re='^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)([^A-Za-z0-9_].*)?$'
     local wrap_re='(^|[^A-Za-z0-9_])WRAPPED([^A-Za-z0-9_]|$)'
     local line final='' final_marker='' marker='' nocase=0 rc=0
-    [ -r "$1" ] || return 0
+    [ -f "$1" ] && [ -r "$1" ] || return 0
     ! shopt -q nocasematch || nocase=1
     shopt -u nocasematch
     {
