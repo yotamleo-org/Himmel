@@ -1585,6 +1585,18 @@ owed_section() {
     done < <(printf '%s\n' "$rows" | awk -F'\t' -v OFS=$'\037' '{ $1 = $1; print }')
 }
 
+untracked_section() {
+    local manifest="${1%.md}.fleet.json" scan="${CHIEF_ORPHAN_SCAN:-$kit/orphan-scan.sh}" out lines rc=0
+    [ -f "$manifest" ] && [ -f "$scan" ] || return 0
+    out="$(timeout -k 2 "${CHIEF_ORPHAN_SCAN_TIMEOUT:-60}" bash "$scan" --fleet "$manifest" --self "$2" --repo "${project_dir:-$repo}" </dev/null 2>/dev/null)" || rc=$?  # swallow-ok: the rc is kept and a nonzero one is written into the section; gnu-ok: Linux-only kit
+    lines="$(printf '%s\n' "$out" | grep '^# orphan ')" || lines=""  # swallow-ok: no orphan line is grep's no-match rc
+    [ -n "$lines" ] || [ "$rc" -eq 0 ] || { printf '## Untracked sessions and PRs\n\nThe orphan scan did not complete (exit %s) and found nothing: run orphan-scan.sh --fleet %s yourself.\n' "$rc" "$manifest"; return 0; }
+    [ -n "$lines" ] || return 0
+    printf '## Untracked sessions and PRs\n\nWhat orphan-scan.sh found when this hand-over was written; the successor dispositions each BEFORE its first dispatch (adopt, relaunch, close or ignore).\n\n'
+    printf '%s\n' "$lines" | sed 's/^/- /'
+    [ "$rc" -eq 0 ] || printf '\nThe scan did not complete (exit %s): the list may be missing entries.\n' "$rc"
+}
+
 verbatim_rulings() {
     awk '
         $0 == "## Results" { f = 1; next }
@@ -3136,6 +3148,9 @@ cmd_next() {
         hf_owed="$(owed_section "$predecessor_dir")"
         hf_owed_bytes=0
         [ -z "$hf_owed" ] || hf_owed_bytes="$(printf '\n%s\n' "$hf_owed" | wc -c | tr -d ' ')"
+        local hf_untracked hf_untracked_bytes=0
+        hf_untracked="$(untracked_section "$predecessor_doc" "$predecessor_stem")"
+        [ -z "$hf_untracked" ] || hf_untracked_bytes="$(printf '\n%s\n' "$hf_untracked" | wc -c | tr -d ' ')"
         local hf_tpl="$predecessor_handoff.tpl"
         awk '/^<!-- digest-template:/ { exit } { print }' "$handoff_template" > "$hf_tpl" || { rm -f "$hf_tpl"; err "could not split $handoff_template"; exit 1; }
         while :; do
@@ -3157,7 +3172,7 @@ cmd_next() {
                 BUCKET "$bucket" \
                 KIT "$kit" \
                 LIVE_STATE "Live state: seeded into \`$successor_doc_ref\`${LS_HISTORY_REF:+; the closed workers, prior GOs and shift notes left out of that seed are kept verbatim in \`$LS_HISTORY_REF\`}"
-            [ "$hf_pass" -eq 1 ] && [ $(( $(wc -c < "$predecessor_handoff") + hf_wrapped_bytes + hf_inflight_bytes + hf_owed_bytes )) -gt "$hf_budget" ] || break
+            [ "$hf_pass" -eq 1 ] && [ $(( $(wc -c < "$predecessor_handoff") + hf_wrapped_bytes + hf_inflight_bytes + hf_owed_bytes + hf_untracked_bytes )) -gt "$hf_budget" ] || break
             hf_pass=2
             hf_summary="over the HANDOFF size budget — read the tail of $predecessor_doc ## Results"
             hf_lastgo="over the HANDOFF size budget — read \`last GO:\` in the Live state of \`$successor_doc_ref\`"
@@ -3166,6 +3181,7 @@ cmd_next() {
         [ -z "$hf_wrapped" ] || printf '%s\n' "$hf_wrapped" >> "$predecessor_handoff"
         [ -z "$hf_inflight" ] || printf '\n%s\n' "$hf_inflight" >> "$predecessor_handoff"
         [ -z "$hf_owed" ] || printf '\n%s\n' "$hf_owed" >> "$predecessor_handoff"
+        [ -z "$hf_untracked" ] || printf '\n%s\n' "$hf_untracked" >> "$predecessor_handoff"
         [ -z "$orphan_gate_note" ] || printf '\n> %s\n' "$orphan_gate_note" >> "$predecessor_handoff"
         hf_total="$(wc -c < "$predecessor_handoff" | tr -d ' ')"
         if [ "$hf_total" -gt "$hf_budget" ]; then
