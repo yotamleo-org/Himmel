@@ -113,9 +113,8 @@ example `/Himmel/setup/install.md` and `/Himmel/setup/settings-template.json`,
 and `/Himmel/adoption-trail.html` is unchanged.
 
 - **Source.** `site/` is the Starlight workspace and `docs/` is its content.
-  `.github/workflows/pages.yml` runs `npm ci` and `npm run build` in `site/`,
-  uploads `site/dist` and deploys it. It runs once a day (cron `17 3 * * *`,
-  03:17 UTC) and on demand with `gh workflow run pages.yml`; a push that
+  `.github/workflows/pages.yml` builds and deploys it once a day (03:17 UTC)
+  and on demand with `gh workflow run pages.yml`; a push that
   changes `docs/**` does not redeploy, so the change goes live at the next
   daily run or on the manual command. `site/allowlist.txt` lists the pages and
   `site/astro.config.mjs` holds the sidebar; a page in `docs/` that is on
@@ -132,12 +131,6 @@ and `/Himmel/adoption-trail.html` is unchanged.
 - **Check after.** Once the `Pages` run succeeds,
   `curl -s https://yotamleo-org.github.io/Himmel/adoption-trail.html | cmp - docs/adoption-trail.html`
   prints nothing when the live page matches your checkout.
-
-## Historical / working records (not a navigation target)
-
-`patches/` (dated point-fix logs) holds dated, single-purpose artifacts kept
-for provenance rather than day-to-day reference. Browse the directory rather
-than looking for an index here.
 
 ---
 
