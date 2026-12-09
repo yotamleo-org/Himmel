@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
-# test-tarball-vs-clone.sh -- prerequisite P4. Hermetic (no
-# network, no VM, no live HOME): drives the fresh-guest acceptance BODY
-# (tarball-vs-clone.sh + converge-check.sh) against a fixture repo whose
-# `himmelctl` is a STUB that wires a fake HOME deterministically.
-#
-# What this proves: the convergence assertion is real -- it passes when the two
-# installs end identically and FAILS when they differ, when a path leaks, when an
-# install fails, when the checksum control is neutered, and when the snapshot is
-# vacuous. What it does NOT prove: that the REAL `himmelctl install` converges on
-# a bare guest -- that is the guest run (scripts/test-tarball-install-vm.sh), green
-# at 0aacaa42.
+# test-tarball-vs-clone.sh -- prerequisite P4. Hermetic (no network, no VM, no live HOME): drives the fresh-guest
+# acceptance body (tarball-vs-clone.sh + converge-check.sh) against a fixture repo with a stub himmelctl.
+# Proves the convergence assertion is real; not that the real `himmelctl install` converges (that is the guest run).
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom (pass/fail echo, always rc 0)
 set -uo pipefail
 

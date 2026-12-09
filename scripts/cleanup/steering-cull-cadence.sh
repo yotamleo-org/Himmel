@@ -1,53 +1,6 @@
 #!/usr/bin/env bash
 # billed-opt-in: arming
 # steering-cull-cadence.sh — weekly read-only steering-file cull run.
-#
-# WHY: steering files grow with every agent mistake and nobody deletes lines;
-# without a recurring pass the savings erode within weeks. This runs
-# the vendored /writing-for-agents skill over himmel CLAUDE.md,
-# ~/.claude/CLAUDE.md, ~/.claude/RTK.md and the auto-memory MEMORY.md index,
-# writes a dated PROPOSAL doc, and tells the chief (chief) where
-# it is. It PROPOSES; it never edits a live file (claude runs with
-# --permission-mode plan and only the Read tool).
-#
-#   steering-cull-cadence.sh run  --proposal-dir <dir> [--chief <session>] [--repo <path>]
-#   steering-cull-cadence.sh arm  --proposal-dir <dir> [--chief <session>]
-#                                 [--day 0-6] [--time HH:MM] [--backend claude-api|claude-cli]
-#                                 [--api-account <letter>] [--force] [--dry-run]
-#   steering-cull-cadence.sh status
-#   steering-cull-cadence.sh disarm [--dry-run]
-#
-# The model emits one line per cut: `- [LOW|MEDIUM] <path>:<lines> — <why>`.
-# THIS script classifies, not the model: a cut counts as LOW only when the model
-# said LOW and <path> is repo-relative (not a live ~/.claude or memory file);
-# every other cut is ESCALATED. The chief inbox line
-# (`<bridge root>/consoles/<session>.md`, append-only, never created) carries
-# the proposal path and the two counts. --chief is an OVERRIDE; without it
-# the run resolves the live chief at RUN time: the newest held
-# `*-chief` queue lock from `queue-lock.sh status --sweep`, since chief
-# sessions are renamed on every succession and a general user has none. No live
-# chief, or no inbox for it, alerts via cadence-alert.sh instead.
-#
-#
-# OFF by default: only `arm` installs it; arming on a station is an operator
-# step after a VM proof. Unattended claude -p draws the same subscription
-# budget as interactive use, so a run first asks scripts/lib/usage-preflight.sh
-# and skips (rc 0) unless it prints PROCEED.
-#
-# Backend (STEERING_CULL_BACKEND, resolved by scripts/lib/llm-backend.sh): claude-cli
-# is the default, the bank-preflight path above; `arm` with no --backend
-# arms the cron runner on it. claude-api is the explicit opt-in: set
-# STEERING_CULL_BACKEND=claude-api, or `arm --backend claude-api --api-account <letter>` (auto is not accepted).
-# It sends the call through scripts/api-lane/claude-api.sh (API credit, Read tool only,
-# plan mode, a per-call budget STEERING_CULL_API_BUDGET_USD, default 0.50) and skips
-# bank-preflight here; it needs HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=<letter> (else the run
-# refuses, rc 1). A refused or failed call inside claude-api.sh alerts and re-runs once
-# on the subscription behind its own usage preflight (docs/internals/api-lane.md).
-#
-# Seams (tests): STEERING_CULL_CLAUDE, STEERING_CULL_API_LANE, STEERING_CULL_PREFLIGHT_CMD,
-# STEERING_CULL_STATE_DIR, STEERING_CULL_DATE, STEERING_CULL_CRONTAB,
-# STEERING_CULL_RUNNER_DIR, STEERING_CULL_SWEEP_CMD, BRIDGE_ROOT, plus cadence-alert.sh's CADENCE_ALERT_*.
-# Platform: cron (Linux/macOS). Windows development is parked.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-SteeringCull"

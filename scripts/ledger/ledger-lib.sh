@@ -2,16 +2,6 @@
 # shellcheck disable=SC2034  # LEDGER_* are set for the sourcing script
 # scripts/ledger/ledger-lib.sh - shared by ceiling-add.sh and ceiling-lookup.sh.
 # Sourced; defines functions only. Bash 3.2+.
-#
-# The ceilings ledger is <bucket>/specs/ledgers/ceilings.tsv, one per bucket,
-# where <bucket> is keyed on the repo under review (the cwd's checkout, or
-# --repo <owner/name>), never on where this script lives:
-#   HIMMEL_CEILINGS_LEDGER  the ledger file itself (tests point it at a fixture)
-#   HIMMEL_BUCKET_DIR       <bucket>, so the file is <bucket>/specs/ledgers/ceilings.tsv
-#   else                    go_resolve_root <this checkout> + go_verdict_scope <cwd's checkout> [<owner/name>]
-#
-# Rows: TSV, one header row, append-only, ten fields; a state change appends a
-# row with the same id and the newest row per id is that id's state.
 
 LEDGER_HEADER=$'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote'
 

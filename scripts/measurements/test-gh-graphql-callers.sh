@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/measurements/gh-graphql-callers.sh.
 # Hermetic: `gh` is a PATH stub; never talks to GitHub.
-#
-#   1. report: a fixture log attributes points per caller, sorted, points/hour
-#   2. RED control: a log with one caller line dropped does NOT match the
-#      expected table (the row fails if a caller line is not counted)
-#   3. report --top N prints N rows; the log is not modified (read-only)
-#   4. run: the shim attributes GraphQL calls to the calling script, skips REST
-#   5. run: remaining under the floor refuses (rc 2) and runs nothing
-#   6. watch: a live gh process is charged once to its calling script
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

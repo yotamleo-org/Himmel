@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # Test for scripts/statusline/usage-cache-producer.sh.
-#
-# The producer runs once per statusline render. It reads the Claude Code
-# statusline stdin JSON and maintains TWO single-writer files:
-#   A. consumer cache  (CLAUDE_USAGE_CACHE)  — himmel schema for cap-guards.
-#   B. hud snapshot    (HUD_USAGE_SNAPSHOT)  — claude-hud externalUsagePath.
-#
-# Self-contained: every case builds its own temp HOME + output paths via env,
-# so it NEVER touches the real ~/.claude or /tmp/claude cache. Cleans up on exit.
-# Usage: bash scripts/statusline/test-usage-cache-producer.sh
-# Exit 0 if all cases pass, 1 otherwise.
-#
 # shellcheck disable=SC2034  # PRODUCER/mtime used inside eval'd test body strings
 # shellcheck disable=SC2016  # single-quoted test body strings intentionally contain $
 # shellcheck disable=SC2317  # helper fns called indirectly via eval inside run_test

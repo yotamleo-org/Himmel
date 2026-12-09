@@ -1,33 +1,6 @@
 #!/usr/bin/env bash
 # scripts/statusline/hud-custom-lines.sh — the SPAWN-FREE composer for himmel's
 # custom statusline lines under claude-hud.
-#
-# This is the command claude-hud's forked `display.customLineCommand` runs each
-# render (see marketplace/plugins/claude-hud/src/custom-line-cmd.ts): hud pipes
-# the session stdin JSON in, runs us in the session CWD, bounds us at 3s, caps
-# output at 10 lines / 10KB, and STRIPS ANSI escapes from every line
-# (utils/sanitize.ts). So this composer emits PLAIN TEXT — colour is hud's job
-# on its native lines; our custom lines are colourless (an accepted cosmetic
-# delta from the legacy bar, like the 3.1 label deltas).
-#
-# It emits, multiline, the lines hud has NO native equivalent for
-# (§Decisions render-native-map — CUSTOM set):
-#   1. where-are-we  : ⎇ <KEY>[ 📋][ <ledger-status>][ · <EPIC> <done>/<total>]
-#   2. doctor        : himmel-doctor  <n> FAIL  <n> WARN  (only when non-zero)
-# It prints NO economics rows (session / all-sessions / total used), on any env:
-# the HUD is the same on every machine.
-# hud renders natively (so we do NOT emit): model/ctx/git/duration/effort,
-# 5h/7d usage, credits (balance_label), prompt-cache countdown, session cost.
-#
-# SPAWN-FREE (the whole point of the epic): reads pre-computed caches ONLY. The
-# one child it runs is the where-are-we segment, SYNCHRONOUSLY and timeout-bounded
-# (reaped, not detached) — no `& disown` / `( … & )` here (static-no-spawn gate).
-#
-# FAIL-OPEN everywhere: any error omits only its own line; never errors/hangs.
-#
-# Env knobs (relocated onto this composer from the legacy bar):
-#   HIMMEL_WHERE_ARE_WE            off (0|false|off|no) → suppress the WAW line.
-#   HIMMEL_WHERE_ARE_WE_SEG_TIMEOUT  seconds to bound the segment call (default 3).
 set -uo pipefail
 
 SD="$(cd "$(dirname "$0")" && pwd)"
