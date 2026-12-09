@@ -21,10 +21,10 @@
 # the context fill line, finished) would otherwise be re-woken every --rewake seconds
 # for hours at full context cost. At the cap the waker stops typing,
 # keeps polling, and says so once on stderr and in <state dir>/<name> as `capped`
-# (the chief tick reads it). A set ends when the unread count changes (an inbox line
-# raises it, a read lowers it), falls to 0, or, once capped, the newest bus record
-# number (`bus tip`) advances (a broken log reads 0 and never resets it), because `bus unread` is a 0/1 flag and cannot show a
-# second bus message: the count restarts and `capped` clears.
+# (the chief tick reads it). A set ends when the unread count changes or falls to 0, or, once capped, when
+# `bus tip` rises above its baseline (`bus unread` is a 0/1 flag and cannot show a second bus message): `capped`
+# clears. The baseline is read before the capping wake is typed; a tip of 0 or no number (a broken log reads 0) is
+# none. A `bus unread` with no number keeps the last count and types no wake on a stale bus count (inbox lines still wake).
 # Before every wake the screen (getAllDisplayedText) must show the idle input
 # box: a `❯` line between two `─` rules. A permission dialog or any menu
 # replaces that box, and Enter there would confirm its highlighted option, so
@@ -55,10 +55,10 @@
 # Seams: BUS_WAKER_QDBUS (default qdbus6), BUS_WAKER_BUS (default the himmel-bus CLI),
 # BUS_WAKER_PROC (default /proc; <pid>/cmdline and <pid>/task/*/children are read),
 # BUS_WAKER_BUS_ROOT (default ${XDG_STATE_HOME:-~/.local/state}/himmel/bus, the CLI's root).
-# Node starts per poll cost 0.15 CPU-s each, so `bus unread` runs only when a shell
-# stat (size, mtime, names) of the live log, the cursor, the read-by-hand marks (seen/<name>) and the closed segments differs from
-# the stamp of the last numeric answer; that answer is reused while the stamp holds. A
-# missing root or a failed stat means changed: node runs every poll, as before.
+# Node starts cost 0.15 CPU-s each, so `bus unread` runs only when a shell stat (size, mtime, names) of the log, cursor,
+# read-by-hand marks (seen/<name>) and closed segments differs from the stamp of the last numeric answer, and a capped
+# waker reads `bus tip` only on its first capped poll and when that stamp moved since its last good tip read. A missing
+# root or a failed stat means changed: node runs every poll.
 set -uo pipefail
 export LC_NUMERIC=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -422,7 +422,7 @@ compact_step_result() {
     printf '%s\n' "$step_rc"
 }
 
-since=0 last=0 polls=0 wakes=0 prev_n=-1 cap_tip="" compact_warning=""
+since=0 last=0 polls=0 wakes=0 prev_n=-1 cap_tip="" tip_stamp="" compact_warning=""
 while :; do
     polls=$((polls + 1))
     if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
@@ -460,11 +460,14 @@ while :; do
     if [ "${n:-0}" -gt 0 ]; then
         if [ "$n" != "$prev_n" ]; then wakes=0; clear_capped; fi
         prev_n="$n"
-        if [ "$wakes" -ge "$MAX_WAKES" ]; then
+        if [ "$wakes" -ge "$MAX_WAKES" ] && { [ -z "$BUS_STAMP" ] || [ "$BUS_STAMP" != "$tip_stamp" ]; }; then
             tip_now="$("$BUS" tip "$NAME" 2>/dev/null)" # swallow-ok: an unreadable tip keeps the set capped, never wakes on a guess
             if ! num "$tip_now" || [ "$tip_now" -eq 0 ]; then :
-            elif [ -z "$cap_tip" ]; then cap_tip="$tip_now"
-            elif [ "$tip_now" -gt "$cap_tip" ]; then wakes=0; clear_capped; fi
+            else
+                tip_stamp="$BUS_STAMP"
+                if [ -z "$cap_tip" ]; then cap_tip="$tip_now"
+                elif [ "$tip_now" -gt "$cap_tip" ]; then wakes=0; clear_capped; fi
+            fi
         fi
         [ "$since" = 0 ] && since="$now"
         waited="$(awk -v a="$now" -v b="$since" 'BEGIN{printf "%d", (a-b)*1000}')"
@@ -483,7 +486,7 @@ while :; do
                 last="$now"
                 wakes=$((wakes + 1))
                 if [ "$wakes" -ge "$MAX_WAKES" ]; then
-                    cap_tip="$tip_pre"
+                    cap_tip="$tip_pre" tip_stamp=""
                     echo "bus-idle-waker: rewake cap reached ($MAX_WAKES wakes for the same unread mail), no more wakes until a new message arrives or the unread count changes: $NAME" >&2
                     { mkdir -p "$STATE_DIR" && printf '%s\n' capped > "$STATE_DIR/$NAME"; } 2>/dev/null || true # swallow-ok: the state file is advisory, the stderr line above still reports
                 fi

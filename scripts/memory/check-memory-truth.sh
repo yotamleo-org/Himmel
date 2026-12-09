@@ -14,7 +14,7 @@
 # A body line starting "Incident YYYY-MM-DD:" (optionally after a list marker or "**")
 # records what once went wrong, not what to do, so it is not judged for a dead
 # path or a closed wait; nor is any line of its paragraph, up to the next blank
-# line or the next list item. The stale-model scan skips only that first line.
+# line or the next list item. The stale-model scan skips the same paragraph.
 # A quoted line (starting ">") is not judged for a stale model either.
 # A note whose file name marks it sensitive (secret, token, credential,
 # password, keyring, private, keys, env) is never opened, only counted; a
@@ -118,9 +118,12 @@ if [ "${#notes[@]}" -gt 0 ]; then
     git -C "$REPO" show "$REF:$reg" > "$TMP/reg/models.json" 2>/dev/null && [ -s "$TMP/reg/models.json" ] \
         || { printf 'memory-truth: cannot read the model registry %s at %s in %s\n' "$reg" "$REF" "$REPO" >&2; exit 2; }
     awk -v dir="$TMP/body" '
-    FNR == 1 { if (out != "") close(out); fm = ($0 == "---"); name = FILENAME; sub(/.*\//, "", name); out = dir "/" name }
+    FNR == 1 { if (out != "") close(out); fm = ($0 == "---"); inc = 0; name = FILENAME; sub(/.*\//, "", name); out = dir "/" name }
     fm { print "" > out; if (FNR > 1 && $0 == "---") fm = 0; next }
-    /^[[:space:]]*([-*][[:space:]]+)?(\*\*|_)?Incident [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ || /^[[:space:]]*>/ { print "" > out; next }
+    /^[[:space:]]*$/ { inc = 0 }
+    /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ { inc = 0 }
+    /^[[:space:]]*(([-*+]|[0-9]+[.)])[[:space:]]+)?(\*\*|_)?Incident [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]:/ { inc = 1 }
+    inc || /^[[:space:]]*>/ { print "" > out; next }
     { print > out }' "${notes[@]}" || { printf 'memory-truth: could not read every note in %s\n' "$MEMDIR" >&2; exit 2; }
     # shellcheck source=../lib/current-models.sh
     . "$HERE/../lib/current-models.sh" || exit 2
