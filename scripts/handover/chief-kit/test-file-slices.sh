@@ -54,6 +54,12 @@ switch (a[0]) {
     process.exit(Number(rd('spec.rc', '0').trim()));
     break;
   case 'create': {
+    if (a.includes('--check')) {
+      const c = bump('check.count');
+      if (failMode('check.fail', c)) { process.stderr.write('jira create refused, nothing was filed: the body fails a create check\n'); process.exit(1); }
+      console.log('jira create --check: would file');
+      break;
+    }
     const n = bump('create.count');
     const key = `HIMMEL-${9000 + n}`;
     const title = a[a.indexOf('--title') + 1];
@@ -104,9 +110,10 @@ row() {
 }
 epic() { printf ''"$KP"'-10314\tEpic\tTo Do\tSafety & enforcement: given scopes\n\nSector: Safety & enforcement\n' > "$R/get.txt"; }
 filed() { printf '%s\tTask\tTo Do\tSafety & enforcement: %s (%s)\n' "$1" "$3" "$2" >> "$R/list.txt"; }
-writes() { grep -cE '^\["(create|link|edit|transition)"' "$R/argv.log" 2>/dev/null; }
-calls() { grep -cE "^\[\"$1\"" "$R/argv.log" 2>/dev/null; }
-nth() { grep -E "^\[\"$1\"" "$R/argv.log" 2>/dev/null | sed -n "$2p"; }
+writes() { grep -E '^\["(create|link|edit|transition)"' "$R/argv.log" 2>/dev/null | grep -vc '"--check"'; }
+calls() { grep -E "^\[\"$1\"" "$R/argv.log" 2>/dev/null | grep -vc '"--check"'; }
+checks() { grep -E '^\["create"' "$R/argv.log" 2>/dev/null | grep -c '"--check"'; }
+nth() { grep -E "^\[\"$1\"" "$R/argv.log" 2>/dev/null | grep -v '"--check"' | sed -n "$2p"; }
 run() { OUT="$(bash "$SUT" "$@" --jira-cli "$R/stub.cjs" 2>&1)"; RC=$?; }
 body() { printf '%s\n' "$OUT" | awk -v id="$1" '$0 == "--- body " id " ---" {on=1; next} $0 == "--- end " id " ---" {on=0} on'; }
 
@@ -388,6 +395,22 @@ check "R18 no Goal exits 1" 1 "$RC"; has "R18 names it" "$OUT" 'REFUSED: no **Go
 row r18b; run "$F/no-revision.md" --parent "$P"
 check "R18 no revision still dry-runs" 0 "$RC"; has "R18 one revision NOTE" "$OUT" 'NOTE: plan has no revision'
 has "R18 the Why names no revision" "$(body S1)" "Slice of $P, signed plan no-revision.md. Plan dependency: none"
+
+row r19; run "$F/base.md" --parent "$P" --apply
+check "R19 control: a clean plan files all three" 3 "$(calls create)"
+check "R19 control: each new slice is checked once first" 3 "$(checks)"
+check "R19 control: the first three create calls are the checks" 3 "$(grep -E '^\["create"' "$R/argv.log" | sed -n 1,3p | grep -c '"--check"')"
+has "R19 the check carries the slice's own arguments" "$(grep -E '^\["create"' "$R/argv.log" | sed -n 1p)" '"--title","Safety & enforcement: the list (S1)"'
+row r19b; printf '2\n' > "$R/check.fail"; run "$F/base.md" --parent "$P" --apply
+check "R19b a plan whose second slice fails the check exits 1" 1 "$RC"
+has "R19b the refused slice is named" "$OUT" 'REFUSED S2: create --check: '
+check "R19b it files none of the slices" 0 "$(calls create)"
+check "R19b no write verb at all" 0 "$(writes)"
+check "R19b it stops at the first refusal" 2 "$(checks)"
+lacks "R19b no NEXT line" "$OUT" 'NEXT chief:'
+row r19c; printf '2\n' > "$R/check.fail"; run "$F/base.md" --parent "$P"
+check "R19c the dry run exits 0" 0 "$RC"
+check "R19c the dry run makes no check call" 0 "$(checks)"
 
 row u; run "$F/base.md"; check "no --parent is a usage error" 2 "$RC"
 run "$F/base.md" --parent "$P" --bogus; check "an unknown flag is a usage error" 2 "$RC"
