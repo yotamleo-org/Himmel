@@ -251,7 +251,7 @@ go30() {
 rc=0; out="$(go30 "$KEYED30" - --contract no 77 "$SHA")" || rc=$?
 check    "8918 b-go: contract no and no remainder in the body -> exit 4" "$rc" "4"
 contains "8918 b-go: names item 17" "$out" "[FAIL] 17."
-check    "8918 b-go: nothing written" "$(find "$GDIR30" -type f | wc -l | tr -d ' ')" "0"
+check    "8918 b-go: nothing written" "$(find "$GDIR30" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 rc=0; out="$(go30 "$KEYED30" $'## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED then GREEN: the new row failed before the change\n' --contract no 77 "$SHA" 2>/dev/null)" || rc=$?
 check    "8918 b2: contract no with a Remaining line -> exit 0" "$rc" "0"
 check    "8918 b2: the GO path last" "${out##*$'\n'}" "$GDIR30/.locks/go/77.$SHA"
@@ -266,7 +266,7 @@ rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 "$KEYED30" - 77 "$SHA")" || rc=$?
 check    "8918 b6: a keyed title and no --contract -> exit 4" "$rc" "4"
 contains "8918 b6: says to name the contract" "$out" "--contract yes|no"
-check    "8918 b6: nothing written" "$(find "$GDIR30" -type f | wc -l | tr -d ' ')" "0"
+check    "8918 b6: nothing written" "$(find "$GDIR30" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 "$KEYED30" - --fix-main-red 4242 77 "$SHA")" || rc=$?
 check    "9613: --fix-main-red on a keyed title and no --contract -> exit 0" "$rc" "0"

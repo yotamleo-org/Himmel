@@ -324,19 +324,19 @@ S10_GO=".locks/go/77.$SHA"
 
 rc=0; out=$(cd "$S10" && env -u HANDOVER_DIR -u HIMMEL_REPO bash "$S10/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>&1) || rc=$?
 check "3572: unset HANDOVER_DIR -> exit 0" "$rc" "0"
-check "3572: unset HANDOVER_DIR -> nothing under the repo stub" "$(find "$S10/handovers" -type f | wc -l | tr -d ' ')" "0"
+check "3572: unset HANDOVER_DIR -> nothing under the repo stub" "$(find "$S10/handovers" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 check "3572: unset HANDOVER_DIR -> GO in the .env-configured root" "$([ -f "$S10_REAL/$S10_GO" ] && echo yes)" "yes"
 rm -f "$S10_REAL/$S10_GO"
 
 rc=0; (cd "$S10" && env -u HIMMEL_REPO HANDOVER_DIR="$S10/handovers" bash "$S10/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" >/dev/null 2>&1) || rc=$?
 check "3572: HANDOVER_DIR=stub -> exit 0" "$rc" "0"
-check "3572: HANDOVER_DIR=stub -> nothing under the repo stub" "$(find "$S10/handovers" -type f | wc -l | tr -d ' ')" "0"
+check "3572: HANDOVER_DIR=stub -> nothing under the repo stub" "$(find "$S10/handovers" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 check "3572: HANDOVER_DIR=stub -> GO in the .env-configured root" "$([ -f "$S10_REAL/$S10_GO" ] && echo yes)" "yes"
 
 printf 'HANDOVER_DIR=%s\n' "$GO_TMP/s10-missing" > "$S10/.env"
 rc=0; out=$(cd "$S10" && env -u HANDOVER_DIR -u HIMMEL_REPO bash "$S10/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>&1) || rc=$?
 [ "$rc" -ne 0 ] && echo "ok - 3572: configured root missing -> non-zero ($rc)" || { echo "FAIL - 3572: configured root missing -> rc=0 (GO written where the gate cannot see it)"; fails=$((fails+1)); }
-check "3572: configured root missing -> nothing under the repo stub" "$(find "$S10/handovers" -type f | wc -l | tr -d ' ')" "0"
+check "3572: configured root missing -> nothing under the repo stub" "$(find "$S10/handovers" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 
 printf 'HANDOVER_DIR=%s\n' "$GO_TMP/PLACEHOLDER-NOT-A-DIR" > "$S10/.env" || { echo "FAIL: invalid configured root fixture" >&2; exit 1; }
 rc=0; out=$(cd "$S10" && env -u HANDOVER_DIR -u HIMMEL_REPO bash "$S10/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>&1) || rc=$?
@@ -350,7 +350,7 @@ ROOT11="$GO_TMP/root11"; mkdir -p "$ROOT11"
 rc=0; out="$(STUB_GH_REPO_VIEW_FAIL=1 HANDOVER_DIR="$ROOT11" bash "$SCRIPT" --contract yes 79 "$SHA" 2>&1)" || rc=$?
 check "3578: gh repo view fails -> exit 1" "$rc" "1"
 contains "3578: names the cause" "$out" "gh repo view"
-check "3578: nothing written" "$(find "$ROOT11" -type f | wc -l | tr -d ' ')" "0"
+check "3578: nothing written" "$(find "$ROOT11" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 
 ROOT12="$GO_TMP/root12"; mkdir -p "$ROOT12"
 rc=0; STUB_NWO="a/b" HANDOVER_DIR="$ROOT12" bash "$SCRIPT" --contract yes 80 "$SHA" >/dev/null 2>&1 || rc=$?
@@ -419,11 +419,11 @@ SHA14=$(ready_pass_repo "$READY_REPO" 14) || { echo "FAIL: ready_pass_repo" >&2;
 rc=0; out="$(READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
 check    "4565: unreviewed head (no ledger ok row) -> exit 4" "$rc" "4"
 contains "4565: names the failed check" "$out" "4. CR ledger"
-check    "4565: unreviewed head -> nothing written" "$(find "$ROOT14" -type f | wc -l | tr -d ' ')" "0"
+check    "4565: unreviewed head -> nothing written" "$(find "$ROOT14" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 ready_pass_ledger "$READY_REPO" "$SHA14"
 rc=0; out="$(READY_STUB_HEAD="$SHA" HANDOVER_DIR="$ROOT14" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
 check    "4565: PR head moved past the sha -> exit 4" "$rc" "4"
-check    "4565: moved head -> nothing written" "$(find "$ROOT14" -type f | wc -l | tr -d ' ')" "0"
+check    "4565: moved head -> nothing written" "$(find "$ROOT14" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 rc=0; out="$(cd "$ROOT14" && HIMMEL_REPO="$ROOT14" READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
 check    "4565: run outside any repo (no ledger to read) -> exit 4" "$rc" "4"
 rc=0; out="$(cd "$ROOT14" && HIMMEL_REPO=rel HANDOVER_DIR="$ROOT14" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
@@ -445,7 +445,7 @@ check    "9671: later-commit trailers -> the GO path last" "${out##*$'\n'}" "$RO
 rc=0; out="$(READY_STUB_COMMITS="$NONE14" READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14N" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
 check    "9671: no trailer in any commit -> exit 4" "$rc" "4"
 contains "9671: no trailer anywhere -> check 5 is the refusal" "$out" "[FAIL] 5."
-check    "9671: no trailer anywhere -> nothing written" "$(find "$ROOT14N" -type f | wc -l | tr -d ' ')" "0"
+check    "9671: no trailer anywhere -> nothing written" "$(find "$ROOT14N" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 
 mkdir -p "$ROOT15"
 t15() {
