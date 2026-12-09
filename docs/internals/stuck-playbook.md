@@ -32,7 +32,7 @@ renders and waits. Headless/auto it does **not** hang: an undocumented ~3 s stdi
 watchdog ("no stdin data received in 3s, proceeding without it") drops the
 session to non-interactive, and a prompt that cannot render resolves as a **DENY
 at rc=0** — the session continues (`subtype:success`, `is_error:false`) with the
-action silently not performed. 4/4 live probes (2026-08-22) denied
+action silently not performed. Live probes denied
 that way, across three shapes: `-p --permission-mode manual`, `-p
 --permission-mode auto`, and a bare `claude "<prompt>"` with no `-p` on a
 never-delivering stdin pipe (the arm-resume/schtasks shape). The silent no-op —
@@ -58,8 +58,7 @@ Every TDD RED control needs a way to restore a dirtied tracked file to HEAD
 before implementing, but `Bash(git checkout -- *)` is a `deny` entry in
 `.claude/settings.json` (a deny beats any allow, so an allow rule cannot fix
 this) and `git restore` matches no rule at all, so it falls to the classifier
-and resolves as a silent headless DENY. N158 and N159 each lost
-several turns to this on 2026-09-12.
+and resolves as a silent headless DENY.
 
 **What to do:** `bash scripts/git/restore-to-head.sh <path> [<path>...]` —
 one literal command, no `cd`/`$()`/compound operators. It refuses globs,
@@ -322,7 +321,7 @@ same way as every other main-branch guard: `touch <repo-root>/.single-writer`.
 `block-edit-on-main` walks UP from the edited path looking for a `.git` to
 determine the current branch; a stray `.git` anywhere in an **ancestor** of
 that path — not the file being edited — makes it treat that ancestor as a
-repo root. Incident 2026-09-07: a subagent's fixture work ran `git init`
+repo root. One cause: a subagent's fixture work ran `git init`
 relative to an inherited (unset/broken) cwd and it landed at `/tmp`, leaving
 an EMPTY `/tmp/.git` behind. Every session's scratchpad, commit-message file,
 and temp fixture on the station then failed closed with:
@@ -374,7 +373,7 @@ standing workaround to normalize.
 ## Symptom: every `git` call is refused — "runs rtk with a git command among its operands" — for the rest of one worker's session
 
 A worktree-pinned worker that has been running `git` normally can reach a state
-where its `git` Bash calls are refused. Observed 2026-09-20, worker N198.
+where its `git` Bash calls are refused. First recorded on a native worker.
 The text as recorded — both `...` are elisions in the record (the
 full message was not preserved), and the worktree path is the worker's own:
 
@@ -417,33 +416,32 @@ you added, it does not reshape the operation.
 **It is session-scoped — established by elimination, not by diagnosis.** Two
 controls, the second the strong one:
 
-- N197b ran a bare `git status --short` at rc=0 in a *different* worktree and
-  branch, and went on to commit, push and open PR #986. (N197 had committed
-  `4b27fcf73fe6f31654f596f8ee70488243f62f28` the same hour, same station,
-  same profile.)
-- N198b ran bare `git` (`status`, `log`, `merge-base`, `commit`, `push`) at rc=0
-  in the **same worktree, on the same branch, with the same uncommitted tree**
-  where N198 was refused everything, and shipped that tree to PR #987 without
-  touching the implementation.
+- Another worker ran a bare `git status --short` at rc=0 in a *different*
+  worktree and branch, and went on to commit, push and open a PR (a third
+  worker had committed in the same hour, on the same station and profile).
+- A fresh worker ran bare `git` (`status`, `log`, `merge-base`, `commit`,
+  `push`) at rc=0 in the **same worktree, on the same branch, with the same
+  uncommitted tree** where the first worker was refused everything, and shipped
+  that tree to a PR without touching the implementation.
 
 Holding worktree, branch, tree state, profile, station and launcher constant and
 varying only the session rules all of those out and leaves the session. It does
 **not** identify what in the session. One candidate — the auto-mode classifier
-reads the session narrative, and N198's had dwelt on launch-record directories
+reads the session narrative, and the refused session's had dwelt on launch-record directories
 and cache roots, the vocabulary the refusal cites ("from which directory or
 root") — leads only because the alternatives are gone; it has had no positive
 test. Do not act on it as if it were the cause.
 
-**It is rare.** On 2026-09-20 one session was refused against four other native
-workers running `git` unrefused (N197, N197b, N198b, N200) — a day's sample, not a
-rate. A worker that hits it has hit something uncommon, not a routine gate; the
-cause is not identified, so do not spend the session diagnosing your own conduct.
+**Not every pinned session hits it.** In the recorded case a session was refused
+while four other native workers ran `git` unrefused, and the measurement above
+refused 112 of 391 rewritten calls in pinned sessions. The cause is not
+identified, so do not spend the session diagnosing your own conduct.
 
 **What to do — the worker:**
 
 - Stop at the **first** refusal carrying this text. Unlike the entries above, do
-  not wait for a second: N198 tried three spellings and none cleared it, and
-  nothing shows a spelling can.
+  not wait for a second: the refused worker tried three spellings and none
+  cleared it, and nothing shows a spelling can.
 - This playbook's first-principle rule applies as-is: do NOT reshape the
   command, and do not hunt for a spelling, a wrapper or another tool that slips
   the same operation past the scan. That is not a recovery and must not become a
@@ -462,15 +460,14 @@ cause is not identified, so do not spend the session diagnosing your own conduct
 
 - **Never run the worker's refused git command on its behalf.** That is permission
   laundering, exactly as for `[Out-of-Place Publication]` above.
-- Write the worker's message to a **chief-owned** file in the state repo (the
-  N198 record, `<TICKET>-N198-BLOCKED-state-2026-09-20.md`, is the shape) so
-  the reasoning survives the worker's transcript.
+- Write the worker's message to a **chief-owned** file in the state repo (one file per blocked worker, named for the ticket and
+  worker) so the reasoning survives the worker's transcript.
 - Recover by **re-dispatching a fresh worker onto the identical worktree**: same
   path, branch and base, the state file in its brief. Release the stale lock
   with the worker's token first, and close the stuck worker's window (it still holds a
   fleet slot). The fresh worker faces the same guards, so this is a re-dispatch,
   not a dodge — a new session is the one thing that varied in the controls. It
-  has been exercised end to end: N198 → N198b → PR #987. Have the fresh worker
+  has been exercised end to end: refused worker → fresh worker → PR. Have the fresh worker
   re-run the verification it will attest to; the prior worker's greens are a report,
   not evidence in the new session.
 - **If a fresh worker on the same worktree is refused with the same text, the
@@ -501,10 +498,10 @@ screen, which reads only `EnterWorktree`-pinned sessions: the fence runs the
 the screen refuses it. The operator's `!` in that window is refused too. A worker
 whose diff touches `scripts/cr/` cannot fall back to the bare relative literal,
 because `guard-pr-check-literal` correctly refuses branch bytes. Before the fix,
-N376 and N386 each sat `BLOCKED` for 10-12 h on this (2026-09-23).
+two workers each sat `BLOCKED` for 10-12 h on this.
 
 A worker that `cd`s into its worktree without the pin runs the exact fence
-unrefused (measured in N418: rc=0, `anchor_lane=himmel`). The anchor still
+unrefused (measured: rc=0, `anchor_lane=himmel`). The anchor still
 decides whether to hand off to the branch's copy, so nothing about the anchor
 trust changes.
 
@@ -766,7 +763,7 @@ have not controlled for.
 `bash scripts/lanes/worker-burn.sh <session>` only READS the session's
 transcript JSONL to price its token usage for the PR body's `worker-burn:` line,
 but the auto-mode classifier can read "a script opening session transcripts"
-as tampering and deny it, twice in a row for the same worker (2026-09-24).
+as tampering and deny it, twice in a row for the same worker.
 
 **What to do:** do not reshape the command or read the JSONL another way.
 Report `BLOCKED` to the chief, which routes it to the operator, who runs
@@ -872,8 +869,4 @@ race is deterministic and will revert the same files again.
 Root `CLAUDE.md` is **state, not a prompt** — frame-shaping invariants only, paid
 for on every session. Operational/troubleshooting rules (the above) are
 prunable, per-user, and only relevant at the moment of the symptom, so they live
-load-on-trigger here instead (decision locked: memory
-`feedback_no_operational_rules_in_claudemd`; layer-selection and
-structural>instructional rules). The 9-author convergence behind "short
-CLAUDE.md beats long" is synthesized in the luna vault at
-`Clippings/synthesis/2026-05-26-concept-claude-md-patterns.md`.
+load-on-trigger here instead.
