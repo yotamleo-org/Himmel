@@ -250,7 +250,7 @@ eq "11: repeated watch alerts for the same (repo,PR,head) -> ONE chief line" 1 "
 eq "11: still no operator DM" 0 "$(count "$CASE/alerts.log")"
 run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "gh pr merge refused"
 eq "11: a later merge_block_alert for the same head is still delivered (separate sentinel from .watch)" 2 "$(count "$CASE/bridge/consoles/opsdesk.md")"
-eq "11: and it reaches the live chief, not the operator (no chief name set)" 0 "$(count "$CASE/alerts.log")"
+eq "11: and it reaches the live chief, not the operator (no console name set)" 0 "$(count "$CASE/alerts.log")"
 
 else
     echo "  SKIP: case 11 needs GNU timeout"
@@ -691,7 +691,7 @@ if command -v timeout >/dev/null 2>&1; then
     chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
     t3_owner "$CASE" ownerchief N11927 "$BR"
     MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
-    eq "T1: a T3 worker (no chief name) block lands in its owning chief's inbox" 1 "$(chief_lines "$CASE" ownerchief)"
+    eq "T1: a T3 worker (no console name) block lands in its owning chief's inbox" 1 "$(chief_lines "$CASE" ownerchief)"
     eq "T1: and not in the newer chief's" 0 "$(chief_lines "$CASE" opsdesk)"
     eq "T1: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
     eq "T1: .chief holds the owner" ownerchief "$(cat "$CASE/sentinels/octo_demo__42__$H.chief" 2>/dev/null)"
