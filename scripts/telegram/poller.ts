@@ -312,8 +312,6 @@ export type NotifyChatFn = (chatId: number, text: string) => Promise<void>;
 export type InboundRunFn = (session: string, modelOverride?: ModelOverride, explicit?: boolean) => Promise<void>;
 
 export type ChatRoutes = { reply: (msg: DeliveredMsg) => Promise<boolean>; noModel?: (msg: DeliveredMsg) => Promise<boolean> };
-const BRAKE_REPLY_KIND = "brake-reply";
-const ledgerText = (out: { kind?: unknown; text?: string }): string => (out.kind === BRAKE_REPLY_KIND ? "" : out.text ?? "");
 export function makeSerialBrakeRoute(run: (msg: BrakeMsg, claim: BrakeClaim, arrivedMs: number) => Promise<void>, now: () => number, log: (line: string) => void): BrakeHook["route"] {
   let tail: Promise<void> = Promise.resolve();
   return (msg, claim) => {
@@ -863,7 +861,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
             }
           } else if (out) {
             const messageId = await sendRerouted(root, meta.chat_id, out, send, sleep);
-            if (typeof messageId === "number") await rememberSent(root, meta.chat_id, messageId, { console: out.console, kind: typeof out.kind === "string" ? out.kind : undefined, text: ledgerText(out) });
+            if (typeof messageId === "number") await rememberSent(root, meta.chat_id, messageId, { console: out.console, kind: typeof out.kind === "string" ? out.kind : undefined, text: out.text ?? "" });
             await queueGroupFallback(root, out, messageId);
           }
           if (blocked) await atomicWrite(sentPath, sentHash);
@@ -1844,7 +1842,7 @@ export async function main(): Promise<void> {
   const replyDeps: ReplyChatDeps = { root, access: () => access, routes: readRoutes, gate: consoleGate, locked: () => lockedNow(root), log: logRedacted };
   const brakeHook: BrakeHook = {
     botUsername: () => botUsername ?? null,
-    route: makeSerialBrakeRoute((m, c, arrivedMs) => routeBrake(root, m, c, { access: () => access, botUsername: () => botUsername ?? null, spawn: defaultSpawn, nowMs: () => arrivedMs, reply: (chat, text) => replyViaOutbox(root, chat, text, undefined, undefined, undefined, undefined, undefined, undefined, undefined, BRAKE_REPLY_KIND), audit: appendAuditLine(root), repoRoot: REPO_ROOT }), Date.now, logRedacted),
+    route: makeSerialBrakeRoute((m, c, arrivedMs) => routeBrake(root, m, c, { access: () => access, botUsername: () => botUsername ?? null, spawn: defaultSpawn, nowMs: () => arrivedMs, reply: async (chat, text) => { await sendMessage(token, chat, text); }, audit: appendAuditLine(root), repoRoot: REPO_ROOT }), Date.now, logRedacted),
   };
   const chatRoutes: ChatRoutes = {
     reply: async (msg) => {

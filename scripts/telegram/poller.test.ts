@@ -4442,15 +4442,9 @@ test("PB13: a failing brake action is logged and does not stall the chain", asyn
   expect(logs[0]).toContain("boom");
 });
 
-test("PB14: a brake reply is sent but its text never reaches the sent ledger", async () => {
-  const r = root();
-  const s = "group_-50";
-  await ensureSession(r, s); await writeMeta(r, s, freshMeta(-50));
-  await appendLine(join(sessionDir(r, s), "outbox.jsonl"), JSON.stringify({ text: "send /kill confirm 0a1b2c3d within 60 s", kind: "brake-reply" }));
-  const sent: any[] = [];
-  await flushOutboxes(r, async (chat: number, text: string) => { sent.push([chat, text]); return 55; });
-  expect(sent.length).toBe(1);
-  const ledger = readFileSync(join(r, "sent-ledger.jsonl"), "utf8");
-  expect(ledger).toContain('"message_id":55');
-  expect(ledger).not.toContain("0a1b2c3d");
+test("PB14: brake replies go straight to the operator's chat, never through the shared outbox session or the sent ledger", () => {
+  const src = readFileSync(join(import.meta.dir, "poller.ts"), "utf8");
+  const hook = src.slice(src.indexOf("const brakeHook: BrakeHook"), src.indexOf("const chatRoutes: ChatRoutes"));
+  expect(hook).toContain("reply: async (chat, text) => { await sendMessage(token, chat, text); }");
+  expect(hook).not.toContain("replyViaOutbox");
 });
