@@ -154,6 +154,7 @@ each launcher's sha256 is appended to `<manifest stem>.launchers.sha256` beside
 the manifest (sha256sum format), which Telegram /launch-worker checks. The manifest must be a
 plain file in the bucket, for every worker: the fleet runtime refuses any other, so a manifest
 outside the bucket, or a symlink, is refused before anything is written.
+Without --manifest, a bucket that holds fleet-control.json uses `<bucket>/<--chief>.fleet.json` as the manifest, exactly as if it were passed, and refuses a missing one before anything is written.
 The manifest is also the live fleet. A missing manifest, one that is not JSON or not an object, rows (`workers`, else `legs`)
 that are not a list of objects, or a row with no doc or no label is refused naming the reason. Each row's key is the
 `[A-Z][A-Z0-9]*-[0-9]+` in its doc's basename; a doc whose last marker is WRAPPED is skipped, and holds.Judge.row_state
@@ -2486,7 +2487,8 @@ def live_workers(ctx):
         return None
 
     def bad(why, fix=''):
-        die('--manifest %s: %s, so the live fleet cannot be read%s' % (m, why, fix))
+        how = ' (no --manifest, so the chief manifest from --chief, because the bucket holds fleet-control.json; or pass --manifest)' if ctx.get('manifest_derived') else ''
+        die('--manifest %s%s: %s, so the live fleet cannot be read%s' % (m, how, why, fix))
     if not os.path.isfile(m):
         bad('missing', '; create it first: bash %s control init %s --target N' % (
             shlex.quote(ctx['kit'] + '/scripts/handover/chief-kit/fleet-manifest.sh'), shlex.quote(m)))
@@ -2915,6 +2917,10 @@ def main():
     a.bucket = resolve_bucket(a.bucket, a.handover_root, a.repo)
     ctx['bucket'] = a.bucket
     refuse_git_bucket(a.bucket, a.handover_root)
+    if not a.manifest and os.path.isfile(os.path.join(a.bucket, 'fleet-control.json')):
+        a.manifest = ctx['manifest'] = os.path.join(a.bucket, a.chief + '.fleet.json')
+        ctx['manifest_derived'] = True
+        live_workers(ctx)
     workers = ctx['workers'] = pre_brief_pass(workers, ctx)
     if any('series' in l and l.get('kind') != 'rm' for l in workers) and flag_on('stacked_series'):
         workers = ctx['workers'] = plan_series(workers)

@@ -51,6 +51,15 @@ it, as the rulings ledger holds it), rendered as `--ruling <id>`; ruling with no
 refused. Every rendered write line carries `--cause <ci|outside-code|authority|defect>` with the
 sentence saying when each applies.
 
+A branch spec (branch + head, no pr; pr and branch together are refused) is for a branch with no PR yet,
+e.g. a worker past the review-round cap whose PR cannot open until a judge GO clears its cr-pending marker.
+The head must be the branch's tip on origin (`git ls-remote`; GEN_JUDGE_BRIEF_REMOTE names another remote), a branch
+the remote lacks is refused. The judge's write line is `write-verdict.sh <qid> GO <head> --branch <branch>`
+(write-verdict.sh takes no NO-GO without a PR, so a NO-GO is the reply), its judge dir is `judge-dir.sh <first 8 hex
+of the head as a number>` (judge-dir.sh and its guard want a number), and no judge-pending marker is written (that
+gates PR heads in auto-go.sh). Effort follows the branch diff from its merge base like a PR's. A branch spec
+takes no delta_class finding, supersedes or ruling (each needs a pr).
+
 A spec with pr and head is refused when the head is not the PR's live head (`gh pr view <pr> --json
 headRefOid`, run in this checkout; GEN_JUDGE_BRIEF_GH names another gh; an unreadable answer is noted on stderr and
 not a refusal), and when the verdicts folder already holds a NO-GO for that PR at that head from another qid, unless
@@ -98,7 +107,7 @@ DELTA_MODEL = 'claude-sonnet-5-5'
 REQUIRED = ['qid', 'ticket', 'question', 'reason', 'prior', 'tier']
 KNOWN = set(REQUIRED) | {'pr', 'head', 'tickets', 'author_doc', 'attack', 'evidence', 'completion',
                          'description', 'model', 'do_not', 'delta_class', 'escalation_reason', 'supersedes',
-                         'rejudge_reason', 'ruling'}
+                         'rejudge_reason', 'ruling', 'branch'}
 BLIND = ('conclusion', 'verdict', 'disposition', 'recommendation', 'recommended', 'finding_status')
 AGENT_ALIASES = {'claude-opus-5-5': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
                  'claude-fable-5-2': 'fable', 'fable': 'fable'}
@@ -172,8 +181,16 @@ def validate(s):
         die('head must be a full 40-hex sha')
     if s.get('pr') is not None and not str(s['pr']).isdigit():
         die('pr must be a PR number')
-    if bool(s.get('pr')) != bool(s.get('head')):
-        die('pr and head go together (the judge reads the PR at that head)')
+    if s.get('branch') is not None:
+        b = s['branch']
+        if not isinstance(b, str) or not re.fullmatch(r'[A-Za-z0-9._/-]+', b) or '..' in b or b[0] in '/-' or b[-1] == '/':
+            die('branch %r is not a plain branch name ([A-Za-z0-9._/-], no .., as write-verdict.sh --branch reads it)' % (b,))
+        if s.get('pr'):
+            die('pr and branch are exclusive: a PR spec is judged by its PR, a branch spec is for a branch with no PR yet')
+        if not s.get('head'):
+            die('branch needs head: the judge reads the branch at that head')
+    elif bool(s.get('pr')) != bool(s.get('head')):
+        die('pr and head go together (the judge reads the PR at that head); a branch with no PR takes branch and head')
     if 'supersedes' in s:
         sup = s['supersedes']
         if not isinstance(sup, list) or not sup:
@@ -370,9 +387,32 @@ def nogo_at_head(vdir, pr, head, skip, unread):
     return found
 
 
+def branch_gate(s):
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}  # git-env-ok: every GIT_* name dropped
+    remote = os.environ.get('GEN_JUDGE_BRIEF_REMOTE') or 'origin'
+    try:
+        r = subprocess.run(['git', 'ls-remote', '--', remote, 'refs/heads/' + s['branch']], cwd=ANCHOR, env=env,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                           timeout=60)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        r = None
+    if r is None or r.returncode != 0:
+        print('gen-judge-brief: live head: branch %s could not be read from %s; the head is not checked'
+              % (s['branch'], remote), file=sys.stderr)
+        return
+    live = r.stdout.split('\t')[0].strip().lower()
+    if not live:
+        die('branch %s is not on %s: push it so the judge can read the head %s' % (s['branch'], remote, s['head']))
+    if live != s['head']:
+        die('head %s is not the live tip of branch %s: the tip is %s. A judge sent to a moved head repeats an '
+            'earlier verdict; judge the live tip' % (s['head'], s['branch'], live))
+
+
 def head_gate(s):
     """Refuse a PR head that is not the PR's live head, or one that another qid already ruled NO-GO
     (a rejudge_reason overrides only the second). An unreadable gh answer or verdicts folder is not a refusal."""
+    if s.get('branch'):
+        return branch_gate(s)
     if not (s.get('pr') and s.get('head')):
         return
     live = live_head(s['pr'])
@@ -547,9 +587,24 @@ CAUSE_TEXT = ('On a NO-GO, pass `--cause ci` when the only blocker is CI at this
               '`defect`.')
 
 
+def branch_persist_text(s):
+    return ('**Persist:** this branch has no PR, so its judge dir is keyed by the head: make your scratch dir with '
+            '`bash <primary checkout>/scripts/judge-dir.sh %d`, write your evidence to one file in it with the Write '
+            'tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the verdict line left '
+            'out. If you rule GO, run `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh %s GO %s '
+            '--branch %s --evidence-file <your evidence file> --model %s --effort %s` and put the path it prints in '
+            'your reply. If you rule NO-GO, write nothing (write-verdict.sh takes a NO-GO only with a PR): your '
+            'reply is the verdict, and your parent persists it. `<primary checkout>` is the directory holding the '
+            '`.git` that `git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported '
+            'in your reply under your GUARD RULE, never re-spelled.'
+            % (int(s['head'][:8], 16), s['qid'], s['head'], s['branch'], model_of(s), s['_effort']))
+
+
 def persist_text(s, no_persist):
     if no_persist:
         return NO_PERSIST
+    if s.get('branch'):
+        return branch_persist_text(s)
     if not (s.get('pr') and s.get('head')):
         return ('**Persist:** this question names no PR head, so no verdict file can record it: your verdict '
                 'is your reply, and your parent persists it.')
@@ -623,7 +678,7 @@ def dispatch_prompt(s, a, alias):
 def completion_of(s):
     default_completion = ('GO or NO-GO on head `%s`, one paragraph of reason citing at least one Evidence item by number; '
                           'a finding you cannot confirm is NO-GO, and each rejected reading gets one sentence of why not.'
-                          % (s.get('head') or '<the head under review>')) if s.get('pr') else None
+                          % (s.get('head') or '<the head under review>')) if s.get('pr') or s.get('branch') else None
     completion = s.get('completion') or default_completion
     if not completion:
         die('completion is required when the spec carries no PR')
@@ -695,7 +750,13 @@ def evidence_text(s):
              '`git show %s:<path>` or `git archive %s` for a tree; '
              'never FETCH_HEAD, which a parallel judge\'s fetch overwrites).'
              % (s['pr'], s['head'], s['pr'], s['head'], s['head'], s['head'], s['head']))
-    if s.get('pr') and s.get('head'):
+    if s.get('branch'):
+        item('Branch `%s` at head `%s` (it has no PR yet): the change under review. Read the diff at that head, not '
+             'main (check `git ls-remote origin refs/heads/%s` prints the head and `git cat-file -t %s` prints '
+             '`commit`, a bare `git fetch origin` if not, never a refspec fetch; then `git diff origin/main...%s`, '
+             '`git show %s:<path>` or `git archive %s` for a tree; never FETCH_HEAD, which a parallel judge\'s '
+             'fetch overwrites).' % (s['branch'], s['head'], s['branch'], s['head'], s['head'], s['head'], s['head']))
+    if s.get('head'):
         item('Recorded ceilings for the touched files, as `bash %s --range origin/main...%s` printed them when this '
              'brief was written (re-run it if the header says `not read`): context to verify, not a verdict. Check each '
              'one still matches the code; a ceiling never waives a defect the change introduces. Cite a row by its id '
@@ -745,7 +806,7 @@ def render(s, a, template):
         tier_line = '> **Tier:** sonnet — delta re-judge: delta-class.sh printed finding for this push, so it runs on Sonnet'
     else:
         tier_line = '> **Tier:** %s — %s: %s' % (tier_gate(model), s['tier']['category'], s['tier']['reason'])
-    verified_light = s.get('pr') and s.get('head') and s.get('delta_class') in (None, 'none') and not pr_touches_trust(s['head'])
+    verified_light = s.get('head') and s.get('delta_class') in (None, 'none') and not pr_touches_trust(s['head'])
     if s.get('delta_class') != 'finding' and not verified_light:
         tier_line += '\n> **Effort exception:** high — trust-path, hooks or unreadable-diff judge'
     sub_para(paras, '> **You are the judge for', judge_para)
@@ -834,7 +895,7 @@ def main():
         spec['_brief_nonce'] = secrets.token_hex(8)
         spec['_completion'] = completion_of(spec)
         spec['_effort'] = judge_effort()
-        if alias == 'opus' and spec.get('delta_class') in (None, 'none') and spec.get('pr') and not pr_touches_trust(spec['head']):
+        if alias == 'opus' and spec.get('delta_class') in (None, 'none') and spec.get('head') and not pr_touches_trust(spec['head']):
             spec['_effort'] = 'medium'
             spec['_route_line'] = 'ROUTE: judge first non-trust %s' % spec['head']
         desc = 'Judge %s on %s' % (spec['qid'], spec['ticket'])

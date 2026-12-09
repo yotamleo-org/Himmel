@@ -1569,6 +1569,173 @@ contains "23 write-set control: the item ran" "$out" "[FAIL] 23. core:"
 check "23 write-set control: no file written" "$(c23_tree)" "$c23_before"
 unset HIMMEL_JIRA_MIRROR
 
+(
+rn_f0=$fails
+
+rn_real="$(cd "$HERE/../../.." && pwd)"
+rn_bucket_dir="$(basename "$(dirname "$(git -C "$rn_real" rev-parse --path-format=absolute --git-common-dir)")")"
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$HERE/../../lib/himmel-tmp.sh" || exit 1
+rn_tmp="$(himmel_tmp_mkdir test-ready-check-rc)" || exit 1
+trap 'rm -rf "$rn_tmp"' EXIT
+rn_own="$rn_tmp/own/$rn_bucket_dir"; rn_repo="$rn_tmp/repo"
+mkdir -p "$rn_tmp/bin" "$rn_tmp/handover" "$rn_tmp/cache/launch-logs" "$rn_tmp/disktmp" "$rn_tmp/t3" "$rn_tmp/home/.config/himmel" "$rn_tmp/home/.claude/projects/nat" || exit 1
+printf '%s\n' "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" > "$rn_tmp/home/.config/himmel/go-hmac.key"
+chmod 600 "$rn_tmp/home/.config/himmel/go-hmac.key"
+rn_url="$(git -C "$rn_real" remote get-url origin)"
+rn_g() { git -c user.email=t@t.test -c user.name=t -c commit.gpgsign=false "$@"; }
+mkdir -p "$rn_own/scripts/lib" "$rn_own/scripts/cr" "$rn_own/scripts/handover/chief-kit" "$rn_own/scripts/ci" || exit 1
+for rn_sub in lib cr handover/chief-kit; do
+    for rn_f in "$rn_real/scripts/$rn_sub"/*; do ln -s "$rn_f" "$rn_own/scripts/$rn_sub/${rn_f##*/}"; done
+done
+for rn_f in "$rn_real/scripts/handover"/*; do [ "${rn_f##*/}" = chief-kit ] || ln -s "$rn_f" "$rn_own/scripts/handover/${rn_f##*/}"; done
+for rn_f in "$rn_real/scripts"/*; do [ -e "$rn_own/scripts/${rn_f##*/}" ] || [ -L "$rn_own/scripts/${rn_f##*/}" ] || ln -s "$rn_f" "$rn_own/scripts/${rn_f##*/}"; done
+for rn_f in lib/go-gate.sh lib/git-clean.sh lib/load-dotenv.sh lib/user-slug.sh lib/handover-path.sh lib/version-bump-only.sh cr/review-round.sh handover/chief-kit/delta-class.sh handover/chief-kit/ready-check.sh; do
+    rm -f "$rn_own/scripts/$rn_f"; cp "$rn_real/scripts/$rn_f" "$rn_own/scripts/$rn_f"
+done
+rn_g init -q -b main "$rn_own"
+printf '^trusted/\n' > "$rn_own/scripts/ci/ci-trust-paths.txt"
+printf 'base\n' > "$rn_own/a.txt"
+rn_g -C "$rn_own" add scripts/ci/ci-trust-paths.txt a.txt && rn_g -C "$rn_own" commit -q -m base || exit 1
+rn_base="$(rn_g -C "$rn_own" rev-parse HEAD)"
+rn_g -C "$rn_own" remote add origin "$rn_url"
+rn_g -C "$rn_own" update-ref refs/remotes/origin/main HEAD
+rn_g clone -q "$rn_own" "$rn_repo" && rn_g -C "$rn_repo" remote set-url origin "$rn_url" && rn_g -C "$rn_repo" checkout -q -b feat/cn-demo || exit 1
+rn_commit() {
+    mkdir -p "$rn_repo/$(dirname "$1")"
+    if [ "$2" = first ]; then { printf '%s\n' "$3"; tail -n +2 "$rn_repo/$1"; } > "$rn_repo/$1.new" && mv "$rn_repo/$1.new" "$rn_repo/$1"; else printf '%s\n' "$3" >> "$rn_repo/$1"; fi
+    rn_g -C "$rn_repo" add -A && rn_g -C "$rn_repo" commit -q -m "c $1 $3" && rn_g -C "$rn_repo" rev-parse HEAD
+}
+rn_J=$(rn_commit a.txt append j)
+rn_H1=$(rn_commit a.txt first base1)
+rn_g -C "$rn_repo" checkout -q -b cn-trust "$rn_J"; rn_HT=$(rn_commit trusted/x.txt append t)
+rn_g -C "$rn_repo" checkout -q feat/cn-demo
+rn_led="$rn_repo/.git/cr-critic-scores.jsonl"
+rn_x() {
+    ( cd "$rn_repo" && env PATH="$rn_tmp/bin:$PATH" HOME="$rn_tmp/home" HANDOVER_DIR="$rn_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$rn_tmp/disktmp" \
+        HIMMELCTL_CACHE_DIR="$rn_tmp/cache" HIMMEL_ROUTE_LEDGER="$rn_tmp/route-ledger.jsonl" T3_SEND_BIN="$rn_tmp/bin/t3" T3_FIXTURE_DIR="$rn_tmp/t3" \
+        CR_LEDGER="$rn_led" HIMMEL_REPO="$rn_repo" CF_PR_SHA="${RN_SHA:-}" CLAUDE_CODE_SESSION_ID="" "$@" )
+}
+cat > "$rn_tmp/bin/t3" <<'RNT3'
+#!/usr/bin/env bash
+if [ "${1:-}" = thread ] && [ "${2:-}" = show ]; then
+    case "${3:-}" in ""|*/*|*..*) exit 1 ;; esac
+    [ -f "$T3_FIXTURE_DIR/${3}.json" ] || exit 1
+    cat "$T3_FIXTURE_DIR/${3}.json"
+    exit 0
+fi
+exit 2
+RNT3
+cat > "$rn_tmp/bin/gh" <<'RNGH'
+#!/usr/bin/env bash
+if [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
+    printf '{"state":"OPEN","headRefName":"feat/cn-demo","headRefOid":"%s","url":"https://github.com/acme/himmel/pull/%s"}\n' "${CF_PR_SHA:-}" "${3:-77}"
+    exit 0
+fi
+if [ "${1:-}" = api ] && [ "${2:-}" = graphql ]; then printf '0 false null\n'; exit 0; fi
+exit 1
+RNGH
+chmod +x "$rn_tmp/bin/t3" "$rn_tmp/bin/gh"
+rn_x bash "$rn_real/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:cn-author" --actor launcher --worktree "$rn_repo" >/dev/null || { echo "FAIL - RC.N fixture: set-impl-family"; exit 1; }
+rn_prov="$(cat "$rn_led")"
+rn_setled() { { printf '%s\n' "$rn_prov"; [ "$#" -eq 0 ] || printf '%s\n' "$1"; } > "$rn_led"; }
+# shellcheck disable=SC2016  # the bash -c body is single-quoted on purpose; its own shell expands it
+rn_gg() { rn_x bash -c '. "$1"; . "${1%/*}/handover-path.sh"; shift; "$@"' _ "$rn_own/scripts/lib/go-gate.sh" "$@"; }
+rn_SC="$(rn_gg go_verdict_scope "$rn_own" "")"
+rn_HR="$(rn_gg go_resolve_root "$rn_own")"
+rn_ask() {
+    jq -nc --arg r "$1" --arg c "$2" --arg ph "$3" --arg dc "$4" --arg h "$5" \
+        '{v:1,event:"ask",kind:"ask",route_id:$r,rule:"J2",class:$c,asked:{kind:"judge",phase:$ph,delta_class:$dc,head:$h}}' >> "$rn_tmp/route-ledger.jsonl"
+}
+rn_n=0; rn_RID=; rn_newrid() { rn_n=$((rn_n + 1)); rn_RID="$(printf 'cd%010x' "$rn_n")"; }
+rn_t=0
+rn_t3v() {
+    local qid=$1 ans=$2 head=$3 route=$4 name=$5 tid jd ev
+    rn_t=$((rn_t + 1)); tid="rnt$rn_t"
+    printf '{"thread":{"threadId":"%s","providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"reasoningEffort","value":"high"}],"createdBy":"agent"},"error":null}\n' "$tid" > "$rn_tmp/t3/$tid.json"
+    rn_x bash "$rn_real/scripts/handover/launch-record.sh" "rnl-$tid" bare claude-t3 judge "t3:$tid" claude-opus-5-5 "$route" high --provider claudeAgent --head "$head" --branch feat/cn-demo --pr 77 >/dev/null || return 1
+    jd="$(rn_x bash "$rn_real/scripts/judge-dir.sh" --t3 "$tid")" || return 1
+    ev="$jd/ev-$rn_t.md"
+    if [ "$ans" = NO-GO ]; then printf 'class: other\nclass-reason: test veto\n\nchecked diff at %s\n' "$head" > "$ev"; else printf 'checked diff at %s\n' "$head" > "$ev"; fi
+    rn_x bash "$rn_real/scripts/handover/chief-kit/write-verdict.sh" "$qid" "$ans" "$head" --pr 77 --branch feat/cn-demo --evidence-file "$ev" \
+        --model claude-opus-5-5 --effort high --provider claudeAgent --thread-id "$tid" --route-id "$route" --judge "$name" >/dev/null || return 1
+}
+rn_resign() {
+    local dst="$rn_HR/$rn_SC/verdicts/$2/$3.md" mac
+    mkdir -p "${dst%/*}"
+    sed '$d' "$1" > "$rn_tmp/rs.tmp"
+    if [ -n "${4:-}" ]; then sed -E "$4" "$rn_tmp/rs.tmp" > "$rn_tmp/rs.tmp2" && mv "$rn_tmp/rs.tmp2" "$rn_tmp/rs.tmp"; fi
+    # shellcheck disable=SC2016  # the bash -c body is single-quoted on purpose; its own shell expands it
+    mac="$(rn_x bash -c '. "$1"; . "${1%/*}/handover-path.sh"; go_verdict_mac "$2" "$3" "$4"' _ "$rn_own/scripts/lib/go-gate.sh" "$rn_SC" "$2" "$3" < "$rn_tmp/rs.tmp")" || return 1
+    { cat "$rn_tmp/rs.tmp"; printf 'mac: %s\n' "$mac"; } > "$dst"
+}
+rn_noop() {
+    local jd; jd="$(rn_x bash "$rn_real/scripts/judge-dir.sh" 77 p)" || return 1
+    printf 'no-op over %s\n' "$3" > "$jd/ev.md"
+    rn_x bash "$rn_real/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$2" --pr 77 --delta-noop "$3" --evidence-file "$jd/ev.md" --model claude-opus-5-5 --effort high >/dev/null
+}
+rn_check4() {
+    local PR=77 SHA="$1" NWO=acme/himmel
+    RUN_CWD="$rn_repo" RUN_SCRIPT="$rn_own/scripts/handover/chief-kit/ready-check.sh" READY_CHECK_ANCHOR="$rn_own" RUN_HOME="$rn_tmp/home" \
+        RUN_HIMMEL_REPO="$rn_repo" RUN_LAUNCH_CACHE="$rn_tmp/cache" STUB_HEAD="$1" STUB_PR_BRANCH=feat/cn-demo \
+        GIT_ALLOW_PROTOCOL=file CR_LEDGER="$rn_led" HANDOVER_DIR="$rn_tmp/handover" USER_SLUG=tuser HIMMEL_ROUTE_LEDGER="$rn_tmp/route-ledger.jsonl" T3_SEND_BIN="$rn_tmp/bin/t3" T3_FIXTURE_DIR="$rn_tmp/t3" \
+        run 2>&1 | grep -E -A1 '^\[(PASS|FAIL)\] 4\.' || true
+    git -C "$rn_repo" update-ref refs/remotes/origin/main "$rn_base"
+}
+rn_row() {
+    jq -nc --arg h "$1" --arg s "$2" --arg d "$3" --arg rn "$4" --arg rd "$5" --arg rh "$6" \
+        '{kind:"judge-go",cross_family:true,ts:"2026-01-01T00:00:00Z",repo:"acme/himmel",pr:77,branch:"feat/cn-demo",head:$h,status:"ok",source:("judge:rn1/" + $s),source_sha256:$d,delta:"no-op",root_head:$rh,root_source:("judge:rn1/" + $rn),root_source_sha256:$rd,manifest_sha256:("0" * 64)}'
+}
+rn_newrid; rn_ask "$rn_RID" deep first trust "$rn_J"
+rn_t3v rn1 GO "$rn_J" "$rn_RID" root || { echo "FAIL - RC.N fixture: root"; exit 1; }
+rn_nq1="$rn_HR/$rn_SC/verdicts/rn1"
+rn_noop rn1 "$rn_H1" "$rn_J" || { echo "FAIL - RC.N fixture: no-op"; exit 1; }
+rn_nfile="$rn_nq1/delta-noop-$rn_H1.md"
+[ -f "$rn_nfile" ] || { echo "FAIL - RC.N fixture: the no-op record is missing"; exit 1; }
+rn_proof="$(rn_gg go_cf_noop_root "$rn_HR" rn1 77 feat/cn-demo "$rn_repo" "$rn_H1" "$rn_own")" || { echo "FAIL - RC.N fixture: proof"; exit 1; }
+read -r _ rn_p_n rn_p_rn rn_p_rs rn_p_rh _ <<< "$rn_proof"
+rn_good_row="$(rn_row "$rn_H1" "delta-noop-$rn_H1" "$rn_p_n" "$rn_p_rn" "$rn_p_rs" "$rn_p_rh")"
+
+rn_setled "$rn_good_row"
+rn_out="$(rn_check4 "$rn_H1")"
+contains "RC.N1 a valid no-op row passes check 4" "$rn_out" "[PASS] 4."
+
+cp "$rn_nfile" "$rn_tmp/noop.orig"
+rn_resign "$rn_nfile" rn1 "delta-noop-$rn_H1" 's/^written-at: .*/written-at: 2026-01-02T00:00:00Z/'
+rn_out="$(rn_check4 "$rn_H1")"
+contains "RC.N2 a no-op record changed after the row was written fails check 4" "$rn_out" "[FAIL] 4."
+contains "RC.N2 names the digest" "$rn_out" "no-op digest differs"
+cp "$rn_tmp/noop.orig" "$rn_nfile"
+
+rn_resign "$rn_nfile" rn1 "delta-noop-$rn_HT" "s/for head \`$rn_H1\`/for head \`$rn_HT\`/"
+rn_ht_digest="$(rn_gg go_record_sha256 < "$rn_nq1/delta-noop-$rn_HT.md")"
+rn_setled "$(rn_row "$rn_HT" "delta-noop-$rn_HT" "$rn_ht_digest" "$rn_p_rn" "$rn_p_rs" "$rn_p_rh")"
+rn_out="$(rn_check4 "$rn_HT")"
+contains "RC.N3 a trust file in root..H fails check 4" "$rn_out" "[FAIL] 4."
+contains "RC.N3 names the carry's trust reason" "$rn_out" "classifies trust"
+
+for rn_tamper in "name:other-root:$rn_p_rs:$rn_p_rh" "digest:$rn_p_rn:$(printf '0%.0s' $(seq 1 64)):$rn_p_rh" "head:$rn_p_rn:$rn_p_rs:$rn_H1"; do
+    IFS=: read -r rn_lbl rn_tn rn_td rn_th <<< "$rn_tamper"
+    rn_setled "$(rn_row "$rn_H1" "delta-noop-$rn_H1" "$rn_p_n" "$rn_tn" "$rn_td" "$rn_th")"
+    rn_out="$(rn_check4 "$rn_H1")"
+    contains "RC.N4 a differing root $rn_lbl fails check 4" "$rn_out" "[FAIL] 4."
+    contains "RC.N4 a differing root $rn_lbl names the binding" "$rn_out" "root binding differs"
+done
+
+rn_setled
+rn_rr_out="$(RN_SHA="$rn_H1" rn_x bash "$rn_own/scripts/cr/review-round.sh" judge-go --cross-family --pr 77 --branch feat/cn-demo --head "$rn_H1" --verdict "$rn_nfile" 2>&1)"; rn_rr_rc=$?
+check "RC.N5 the real review-round admits the no-op chain (rc 0: $rn_rr_out)" "$rn_rr_rc" "0"
+rn_out="$(rn_check4 "$rn_H1")"
+contains "RC.N5 the real ready-check consumes the row review-round wrote" "$rn_out" "[PASS] 4."
+
+rn_newrid; rn_ask "$rn_RID" deep first trust "$rn_H1"
+rn_t3v rn6 NO-GO "$rn_H1" "$rn_RID" veto || { echo "FAIL - RC.N fixture: NO-GO"; exit 1; }
+rn_out="$(rn_check4 "$rn_H1")"
+contains "RC.N6 a NO-GO written after the row fails check 4" "$rn_out" "[FAIL] 4."
+contains "RC.N6 names the NO-GO" "$rn_out" "NO-GO"
+[ "$fails" -eq "$rn_f0" ]
+) || fails=$((fails + 1))
+
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

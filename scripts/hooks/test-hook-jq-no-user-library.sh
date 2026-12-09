@@ -90,6 +90,7 @@ scripts/hooks/block-infra-destroy.sh	pending	-	-
 scripts/hooks/block-jira-compound-write.sh	pending	-	-
 scripts/hooks/block-lesson-enforcement-writes.sh	pending	-	-
 scripts/hooks/block-merged-pr-commit.sh	pending	-	-
+scripts/hooks/block-new-comment-edit.sh	pending	-	-
 scripts/hooks/block-pr-check-args.sh	pending	-	-
 scripts/hooks/block-read-secrets.sh	pending	-	-
 scripts/hooks/block-rogue-claude-schedule.sh	pending	-	-
