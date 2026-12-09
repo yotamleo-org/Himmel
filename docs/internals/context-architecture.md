@@ -153,11 +153,12 @@ answer is rarely the root file. When reference detail already exists in a
 ## Rule tags — enforced vs prose
 
 Every rule line (a column-0 `-`/`*` bullet) of `CLAUDE.md` (outside the
-upstream-owned `## graphify` section), `docs/handover/worker-preface.md` and
-`docs/handover/chief-template.md` ends with a tag on its last line:
-`[enforced: <name>]` when a hook or gate backs it, else `[prose]`. A `[prose]`
-rule is the escalation backlog: its second drift moves it to a hook, gate or
-classifier. For an enforced rule the file keeps a one-line pointer; the detail
+upstream-owned `## graphify` section), `docs/handover/worker-preface.md`,
+`docs/handover/worker-preface-native.md` and `docs/handover/chief-template.md`
+ends with a tag on its last line: `[enforced: <name>]` when a hook or gate backs
+it, else `[prose]`. A `[prose]` rule is the escalation backlog (see the layering
+model above). For an enforced rule the file keeps a one-line pointer; the detail
 lives in the hook's own header.
 
-- Tooling: `scripts/lint/list-enforced-rules.sh` prints the enforced-rule table and `scripts/lint/check-rule-tags.sh` (pre-commit `check-rule-tags`) checks the tags; see their headers.
+`scripts/lint/check-rule-tags.sh` (pre-commit `check-rule-tags`) checks the tags
+and `scripts/lint/list-enforced-rules.sh` prints the enforced-rule table.

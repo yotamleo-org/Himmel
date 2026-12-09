@@ -1,6 +1,6 @@
 # Environment & tool-delivery gotchas
 
-> **Platform tier:** Linux and macOS are the **Supported** tier, see the
+> **Platform tier:** Linux is **Supported** and macOS is **Beta**, see the
 > [README support matrix](../../README.md#support-matrix).
 
 Platform and harness-tool traps that bite when running himmel or when
@@ -466,14 +466,13 @@ Bounds are the backstop for everything the seam does not cover:
   measured slow suites) and `SUITE_RUN_BUDGET` (default 7200s) in
   `scripts/ci/run-shell-tests.sh` already cap each suite and the whole run; an
   expired suite is reported `rc=124` and counted under `TIMED OUT`.
-- The whole-run budget does **not** fit a full corpus on this workstation, and
-  saying so is the point: 397 suites are discovered, 381 run, and
-  the 2026-08-29 reference run spent all 7200s on real work while reaching 174
-  of them. A truncated run exits 1 rather than reporting green,
-  and `SUITE_ROTATE` (default on) leaves a cursor so the NEXT run resumes at the
-  suite the budget cut off and wraps — otherwise the sorted walk order drops the
-  identical 207-suite tail every time. Set `SUITE_ROTATE=0` to always start at
-  the top; `SUITE_ROTATE_STATE` overrides the cursor path.
+- The whole-run budget can run out before a full corpus has run on a slow or
+  loaded host, and a run it truncates is not reported green: it exits 1 and
+  names the suites that did not run. `SUITE_ROTATE` (default on) leaves a
+  cursor so the NEXT run resumes at the suite the budget cut off and wraps —
+  otherwise the sorted walk order drops the identical tail every time. Set
+  `SUITE_ROTATE=0` to always start at the top; `SUITE_ROTATE_STATE` overrides
+  the cursor path.
 
 Note GNU `timeout 0` DISABLES the limit rather than expiring instantly, so
 every **duration** knob above (`SUITE_TIMEOUT`, `SUITE_RUN_BUDGET`,
@@ -507,15 +506,8 @@ quarantine as a signal to inspect the skill's scripts/prose, then reword.
 **Hermes has no per-project allowlist for project skills** — rewording the
 flagged pattern is the only local lever; do not blanket-disable the scanner.
 
-Accepted policy (operator ruling 2026-08-22): the scanner stays
-ON; a quarantine is a signal to inspect, never a reason to disable the guard.
-False positives are tracked upstream: hermes-agent issue
-[#92021](https://github.com/NousResearch/hermes-agent/issues/92021) is the
-canonical dup (our [#92446](https://github.com/NousResearch/hermes-agent/issues/92446)
-closed as a dup of it; [#92478](https://github.com/NousResearch/hermes-agent/issues/92478)
-tracks the denylist-literal FP), and PR
-[#92249](https://github.com/NousResearch/hermes-agent/pull/92249) (tiered-v2
-scanner) is the fix to watch.
+Policy: the scanner stays ON; a quarantine is a signal to inspect, never a
+reason to disable the guard.
 
 Separately, himmel's `worktree` skill does NOT auto-register as `/worktree` in
 Hermes: core Hermes owns that command and skips colliding registrations. In a
