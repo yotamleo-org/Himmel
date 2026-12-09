@@ -62,6 +62,14 @@ bash "$SCRIPT" --kind credential --surface ctl-split --summary "token ghp_abcdef
 last=$(tail -n 1 "$F")
 lacks "secret split by a control byte removed" "$last" "ghp_abcdefghijkl"
 
+bash "$SCRIPT" --kind credential --surface tab-flag --summary "mysql$(printf '\t')-phunter2 failed" >/dev/null
+last=$(tail -n 1 "$F")
+lacks "tab-separated password flag removed" "$last" "hunter2"
+
+bash "$SCRIPT" --kind credential --surface lf-flag --summary "cli$(printf '\n')--password$(printf '\t')hunter2 failed" >/dev/null
+last=$(tail -n 1 "$F")
+lacks "newline and tab separated password flag removed" "$last" "hunter2"
+
 bash "$SCRIPT" --kind tool-silent --surface quoter --summary 'said "hi" \ there' >/dev/null
 last=$(tail -n 1 "$F")
 contains "quote escaped" "$last" 'said \"hi\" \\ there'
@@ -78,7 +86,7 @@ contains "after 60s writes" "$out" "reported credential gh-cli"
 export HIMMEL_FAULT_NOW=1800000300
 cnt=$(bash "$SCRIPT" --count)
 check "count env" "$(printf '%s\n' "$cnt" | grep -x 'env=[0-9]*')" "env=2"
-check "count credential" "$(printf '%s\n' "$cnt" | grep -x 'credential=[0-9]*')" "credential=4"
+check "count credential" "$(printf '%s\n' "$cnt" | grep -x 'credential=[0-9]*')" "credential=6"
 export HIMMEL_FAULT_NOW=1800200000
 cnt=$(bash "$SCRIPT" --count)
 contains "old rows age out" "$cnt" "env=0"

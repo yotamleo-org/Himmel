@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# test-guard-brief-framing-docs.sh — Promise: the guard-ticket block of the worker brief template opens with the
-# two-line defensive-test framing, so a guard worker reads that its rows test our own guard and build no bypass.
-# PLATFORM GUARD: Bash 3.2, grep only.
+# Promise: the guard-ticket block of the worker brief template opens with the defensive-test framing, so a guard worker reads that its rows test our own guard and build no bypass.
+# Platform guard: POSIX bash 3.2+, grep only.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
