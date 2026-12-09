@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # billed-opt-in: arming
 # steering-cull-cadence.sh — weekly read-only steering-file cull run; PROPOSES in a dated doc, never edits a live file. Usage: run|arm|status|disarm; `run`/`arm` need --proposal-dir <dir> (optional --chief <session> override, --repo <path>; `arm` also --day 0-6 --time HH:MM --backend claude-api|claude-cli --api-account <letter> --force --dry-run).
-# OFF by default: only `arm` installs it (an operator step after a VM proof); a run first asks scripts/lib/usage-preflight.sh and skips (rc 0) unless it prints PROCEED. The script, not the model, classifies a cut LOW (repo-relative path only); every other cut is ESCALATED.
+# OFF by default: only `arm` installs it (an operator step after a VM proof); a claude-cli run first asks scripts/lib/usage-preflight.sh and skips (rc 0) unless it prints PROCEED (claude-api skips that preflight). The script, not the model, classifies a cut: LOW only when the model said LOW and the path is repo-relative; every other cut is ESCALATED.
 # Backend STEERING_CULL_BACKEND: claude-cli (default); claude-api is the opt-in (`arm --backend claude-api --api-account <letter>`; needs HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=<letter> else rc 1; budget STEERING_CULL_API_BUDGET_USD, default 0.50). Cron: Linux/macOS.
 set -uo pipefail
 
