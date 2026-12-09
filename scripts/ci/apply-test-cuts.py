@@ -56,6 +56,7 @@ supported), and a JS/TS suite runs with node --test. A skipped test is not a pas
 """
 import argparse
 import ast
+import atexit
 import contextlib
 import hashlib
 import json
@@ -1103,8 +1104,32 @@ def run_suite(scratch, suite, timeout, rx):
 
 
 def scrubbed_env():
-    """The environment with every GIT_* variable removed, so a caller's GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE cannot point scratch git work at the live checkout."""
-    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    """The environment with every GIT_* variable removed, so a caller's GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE cannot point scratch git work at the live checkout.
+    TMPDIR is the verify run dir when there is one: a suite's own temp dir must sit where test-run-guard accepts a test's scratch, whatever TMPDIR the caller had."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    root = verify_tmp_root()
+    if root:
+        env["TMPDIR"] = root
+    return env
+
+
+_VERIFY_TMP = []
+
+
+def verify_tmp_root():
+    """The one disk-backed run dir under himmel_tmp that holds every scratch copy and suite temp dir of this run, or None when scripts/lib/himmel-tmp.sh cannot make one.
+    scripts/lib/test-run-guard refuses a test whose scratch is outside <home>/himmel_tmp/run.* (a bare TMPDIR is /tmp, RAM), so a suite that writes through it
+    fails in the copy while it is green in a run dir. Made once, removed at exit; None leaves the caller's TMPDIR as it was."""
+    if not _VERIFY_TMP:
+        lib = os.path.join(HERE, os.pardir, "lib", "himmel-tmp.sh")
+        d = None
+        if os.path.isfile(lib):
+            r = subprocess.run(["bash", "-c", '. "$1" && himmel_tmp_mkdir run', "_", lib], capture_output=True, text=True)
+            d = r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+        _VERIFY_TMP.append(d)
+        if d:
+            atexit.register(shutil.rmtree, d, ignore_errors=True)
+    return _VERIFY_TMP[0]
 
 
 def scratch_link_target_or_none(tree, src, d):
@@ -1117,7 +1142,7 @@ def scratch_link_target_or_none(tree, src, d):
 
 
 def scratch_copy(tree):
-    d = tempfile.mkdtemp(prefix="cut-tool-scratch-")
+    d = tempfile.mkdtemp(prefix="cut-tool-scratch-", dir=verify_tmp_root())
     for rel in tree.tracked():
         src = tree.abs(rel)
         dst = os.path.join(d, rel)
