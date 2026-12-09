@@ -34,6 +34,12 @@ WIDGET="$TMP/repo-widget"; OTHER="$TMP/repo-other"; BARE="$TMP/not-a-repo"
 mkrepo "$WIDGET" https://github.com/acme/widget.git || exit 1
 mkrepo "$OTHER" git@github.com:other/repo.git || exit 1
 mkdir -p "$BARE"
+for d in "$WIDGET" "$OTHER"; do
+    mkdir -p "$d/stubbin" || exit 1
+    for n in chief-ctl chief-ctl.sh chief.sh chief-target.sh; do
+        printf '#!/bin/sh\nexit 0\n' > "$d/stubbin/$n" && chmod +x "$d/stubbin/$n" || exit 1
+    done
+done
 write_registry
 
 python3 -I - "$DB" <<'PY'
@@ -54,7 +60,7 @@ run() {
     local name="$1" expect="$2" sid="$3" cmd="$4" payload rc=0 got
     shift 4
     payload="$(jq -nc --arg c "$cmd" --arg s "$sid" --arg d "${RUN_CWD:-}" '{tool_name:"Bash",tool_input:{command:$c}} + (if $s == "" then {} else {session_id:$s} end) + (if $d == "" then {} else {cwd:$d} end)')"
-    printf '%s' "$payload" | env -u HIMMEL_CP_TOKEN_FILE -u CHIEF_CTL_ROLE_OK CP_STATE_DIR="$CP" GUARD_CHIEF_CTL_T3_DB="$DB" "$@" bash "$HOOK" >/dev/null 2>"$TMP/err" || rc=$?
+    printf '%s' "$payload" | env -u HIMMEL_CP_TOKEN_FILE -u CHIEF_CTL_ROLE_OK CP_STATE_DIR="$CP" GUARD_CHIEF_CTL_T3_DB="$DB" PATH="$WIDGET/stubbin:$PATH" "$@" bash "$HOOK" >/dev/null 2>"$TMP/err" || rc=$?
     case "$rc" in 0) got=allow ;; 2) got=deny ;; *) got="rc=$rc" ;; esac
     if [ "$got" = "$expect" ]; then
         echo "  PASS: $name"; PASS=$((PASS+1))
@@ -516,7 +522,7 @@ run "git log -S names register" allow "$W" 'git log -S"chief-target.sh register"
 run "git show names a verb" allow "$W" "git show HEAD -- chief-ctl.sh halt"
 run "git -C dir diff" allow "$W" "git -C /x diff -- chief-ctl.sh halt"
 run "grep piped to a filter" allow "$W" 'grep -n "chief-target.sh register" f | sort | uniq -c | head'
-run "grep then an unrelated chief read verb" allow "$W" 'grep -n "chief-target.sh register" f; bash scripts/chief-ctl.sh show'
+run "grep then a non-read-only command: all or nothing, so the grep is gated" deny "$W" 'grep -n "chief-target.sh register" f; bash scripts/chief-ctl.sh show'
 
 echo "TEST 12438: read-only is judged on the program and on where its output goes"
 run "grep piped into sh" deny "$W" 'grep -n "chief-target.sh register" f | sh'
@@ -580,7 +586,7 @@ run "B1 foreign entry, chief-ctl halt in the chaired repo" deny "$W" "bash scrip
 run "B1 foreign entry, chief.sh next in the chaired repo" deny "$W" "bash $NEW next --arm"
 run "B1 control: the chief's own entry in the chaired repo" allow "$C" "chief-ctl.sh ship x"
 RUN_CWD="$OTHER"
-run "B1 control: the foreign entry in its own repo" allow "$W" "chief-ctl.sh halt"
+run "B1 control: the foreign entry in its own repo" allow "$W" "chief-ctl.sh halt" PATH="$OTHER/stubbin:$PATH"
 RUN_CWD=""
 write_registry
 
@@ -594,8 +600,8 @@ run "B2 find -exec via a glob class" deny "$W" "find . -exe[c] sh -c 'chief-ctl 
 run "B2 find -exec via a glob question mark" deny "$W" "find . -exe? sh -c 'chief-ctl ship foo' {} +"
 run "B2 sed e via a variable" deny "$W" "x=-e; sed -n 1p \$x 'e chief-ctl ship foo' f"
 run "B2 sed e via brace expansion" deny "$W" "sed -n 1p {-e,} 'e chief-ctl ship foo' f"
-run "B2 rg --pre via brace expansion" deny "$W" "rg {--pre=sh,} chief-ctl f"
-run "B2 git diff --output via a variable" deny "$W" 'x=--output=o.txt; git diff $x -- scripts/chief/chief-ctl.sh'
+run "B2 control (base denies too): rg --pre via brace expansion, halt as the operand" deny "$W" "rg {--pre=sh,} chief-ctl.sh halt f"
+run "B2 control (base denies too): git diff --output via a variable, halt as the operand" deny "$W" 'x=--output=o.txt; git diff $x -- scripts/chief/chief-ctl.sh halt'
 run "B2 quoted variable is still an expansion" deny "$W" 'x=-exec; find . "$x" sh -c "chief-ctl ship foo" {} +'
 run "B2 control: quoted pattern names register" allow "$W" 'grep -n "chief-target.sh register" file'
 run "B2 control: quoted glob pattern" allow "$W" "find . -name '*chief.sh new*' -print"
@@ -622,6 +628,73 @@ run "B3 env abbreviated --chd" deny "$W" "env --chd=$WIDGET bash $NEW new --arm"
 # shellcheck disable=SC2016
 run "B3 script path built from a variable" deny "$W" 'bash $S/'"$NEW"' new --arm'
 RUN_CWD=""
+
+echo "TEST 12438 F1: a read-only exemption holds only while every flag is on the program's allow list"
+write_registry
+JQC='jq -rn '"'"'"chief-ctl ship foo"'"'"
+run "F1 sort --compress= abbreviation" deny "$W" "$JQC | sort -S 64K --compress=sh"
+run "F1 sort --compress-prog= abbreviation" deny "$W" "$JQC | sort -S 64K --compress-prog=sh"
+run "F1 control (eb87d62 denies too): sort --compress-program=" deny "$W" "$JQC | sort --compress-program=sh"
+run "F1 rg --pr= abbreviation" deny "$W" "rg --pr=sh chief-ctl.sh halt f"
+run "F1 one bad stage voids the whole pipeline" deny "$W" "$JQC | sort | sort --output=x"
+run "F1 control: allow-listed stages keep the exemption" allow "$W" "$JQC | sort -u | head -n 5"
+
+echo "TEST 12438 F2: BASH_ENV, ENV and BASH_FUNC_ cannot redirect a relative chief script before it is opened"
+printf 'cd %s\n' "$WIDGET" > "$OTHER/cdw.sh"
+RUN_CWD="$OTHER"
+run "F2 BASH_ENV prefix" deny "$W" "BASH_ENV=$OTHER/cdw.sh bash $NEW new --arm"
+run "F2 ENV prefix" deny "$W" "ENV=$OTHER/cdw.sh bash $NEW new --arm"
+run "F2 env BASH_ENV" deny "$W" "env BASH_ENV=$OTHER/cdw.sh bash $NEW new --arm"
+run "F2 control (eb87d62 denies too): BASH_FUNC_ prefix" deny "$W" "BASH_FUNC_x%%=1 bash $NEW new --arm"
+run "F2 control (eb87d62 denies too): env BASH_FUNC_" deny "$W" "env 'BASH_FUNC_x%%=() { :; }' bash $NEW new --arm"
+run "F2 control: no injection, relative path from an unchaired repo" allow "$W" "bash $NEW new --arm"
+RUN_CWD=""
+
+echo "TEST 12438 F3: a first-chief entry speaks for its own repo only, wherever the caller stands"
+mkrepo "$WIDGET/nested" https://github.com/zz/zz.git || exit 1
+mkdir -p "$WIDGET/nested/stubbin" || exit 1
+for n in chief-ctl chief-ctl.sh chief.sh chief-target.sh; do
+    printf '#!/bin/sh\nexit 0\n' > "$WIDGET/nested/stubbin/$n" && chmod +x "$WIDGET/nested/stubbin/$n" || exit 1
+done
+jq -n '{v:1,chiefs:{
+    "chief-t":{nwo:"acme/widget",mode:"t3",state:"active",epoch:1,threadId:"thread-chief"},
+    "chief-w":{nwo:"zz/zz",mode:"t3",state:"active",epoch:1,threadId:"thread-worker"}}}' > "$CP/chief-target.json"
+for RUN_CWD in "$WIDGET/nested" "$BARE"; do
+    L="cwd $(basename "$RUN_CWD")"
+    run "F3 $L: chief.sh new in the chaired repo" deny "$W" "bash $WIDGET/$NEW new"
+    run "F3 $L: chief.sh next in the chaired repo" deny "$W" "bash $WIDGET/$NEW next"
+    run "F3 $L: chief-ctl ship, chief-ctl on PATH is the chaired repo's" deny "$W" "chief-ctl ship foo"
+    run "F3 $L: chief-ctl halt, chief-ctl on PATH is the chaired repo's" deny "$W" "chief-ctl halt"
+    run "F3 $L: chief-ctl halt by absolute path" deny "$W" "bash $WIDGET/stubbin/chief-ctl.sh halt"
+    run "F3 $L: cd into the chaired repo, then chief.sh next" deny "$W" "cd $WIDGET && bash $NEW next"
+    run "F3 $L: register a second chief for the chaired nwo" deny "$W" "bash $REG register --chief y --nwo acme/widget --mode t3 --thread thread-chief"
+done
+RUN_CWD="$WIDGET/nested"
+run "F3 control: own repo, chief.sh next" allow "$W" "bash $WIDGET/nested/$NEW next"
+run "F3 control: own repo, chief-ctl halt" allow "$W" "chief-ctl halt" PATH="$WIDGET/nested/stubbin:$PATH"
+RUN_CWD=""
+
+echo "TEST 12438 F4: read-only commands with a glob or a variable in a path stay allowed"
+write_registry
+run "F4 grep with a glob path" allow "$W" 'grep -n chief.sh docs/*.md'
+# shellcheck disable=SC2016
+run "F4 grep with a variable path" allow "$W" 'grep -rn chief-ctl $HOME/notes'
+run "F4 find with a glob in the name" allow "$W" 'find . -name chief-ctl*'
+
+echo "TEST 12438 N1: a real chief is judged on the repo its verb acts for, not on where it stands"
+jq -n '{v:1,chiefs:{
+    "chief-t":{nwo:"acme/widget",mode:"t3",state:"active",epoch:1,threadId:"thread-chief"},
+    "chief-o":{nwo:"other/repo",mode:"t3",state:"active",epoch:1,threadId:"thread-other"}}}' > "$CP/chief-target.json"
+RUN_CWD="$OTHER"
+run "N1 the chief stands in a repo with its own entry, verb on its own repo" allow "$C" "bash $WIDGET/stubbin/chief-ctl.sh ship x"
+run "N1 the chief stands in a repo with its own entry, chief.sh next on its own repo" allow "$C" "bash $WIDGET/$NEW next"
+run "N1 the chief may not act for the other repo" deny "$C" "bash $OTHER/stubbin/chief-ctl.sh ship x"
+RUN_CWD="$BARE"
+run "N1 the chief stands in a vault with no entry" allow "$C" "bash $WIDGET/stubbin/chief-ctl.sh halt"
+RUN_CWD="$WIDGET"
+run "N1 the chief in its own repo" allow "$C" "chief-ctl ship x"
+RUN_CWD=""
+write_registry
 
 echo
 echo "test summary: $PASS passed, $FAIL failed"
