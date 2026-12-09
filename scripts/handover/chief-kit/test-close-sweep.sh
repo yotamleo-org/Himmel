@@ -40,6 +40,7 @@ now() { date +%s; }
 g() { local d="$1"; shift; "$REAL_GIT" -C "$d" "$@"; }
 
 export HOME="$W/home"; mkdir -p "$HOME"
+unset CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 export HANDOVER_DIR="$W/handovers"; mkdir -p "$HANDOVER_DIR/u/p"
 PROJECTS="$W/projects"; mkdir -p "$PROJECTS/-x"
 
@@ -718,6 +719,26 @@ check "pid exits at 25 s: the reap applied" "$(lines "$REAP_LOG")" "2"
 check "pid exits at 25 s: prune=pruned" "$(rec_field "$S" N1 prune)" "pruned"
 export WORKER_SESSION_DIGEST_STEP_BIN="$W/stubs/digest.sh"
 unset WORKER_SESSION_DIGEST_BIN WORKER_SESSION_DIGEST_SETTLE_MAX WORKER_SESSION_DIGEST_SETTLE_QUIET
+
+echo "ROW: a worktree removed by hand after a failed close loses its plugin rows at the next drain"
+reset_logs
+export CLEAN_SH_BIN="$W/stubs/clean-fail.sh"
+build_world hand 2 0
+export HIMMEL_INSTALLED_PLUGINS_JSON="$W/installed_plugins-hand.json"
+HW="$R/.claude/worktrees/wm1"; KW="$R/.claude/worktrees/wm2"
+jq -n --arg a "$HW" --arg b "$KW" --arg live "$R" \
+    '{version:2,plugins:{"p@himmel":[{scope:"user",installPath:"/x"},{scope:"project",projectPath:$a},{scope:"local",projectPath:$a},{scope:"project",projectPath:$b},{scope:"project",projectPath:$live}]}}' \
+    > "$HIMMEL_INSTALLED_PLUGINS_JSON"
+run_sweep "$S"
+check "hand removal: both records failed while the folders existed" "$(njson "$S/failed")/$(njson "$S/pending")" "2/0"
+check "hand removal: before the removal the rows of the failed worktree stay" "$(jq -r --arg a "$HW" '[.plugins[][] | select(.projectPath == $a)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "2"
+rm -rf "$HW"
+run_sweep "$S"
+check "hand removal: the next drain, with nothing pending, drops the removed folder's rows" "$(jq -r --arg a "$HW" '[.plugins[][] | select(.projectPath == $a)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "0"
+check "hand removal: the row of a folder still on disk stays" "$(jq -r --arg b "$KW" '[.plugins[][] | select(.projectPath == $b)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "1"
+check "hand removal: the user row and the live path's row stay" "$(jq -r '[.plugins[][] | select(.scope == "user" or .projectPath == "'"$R"'")] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "2"
+unset HIMMEL_INSTALLED_PLUGINS_JSON
+reset_logs
 
 echo
 echo "test-close-sweep: $pass passed, $fails failed"

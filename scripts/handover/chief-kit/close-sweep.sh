@@ -442,5 +442,7 @@ while :; do
     [ -n "$(unseen)" ] || break
     flock -n 9 || exit 0 # prim-ok: retake after the release, see the lock above
 done
+PRUNE_GONE_BIN="${DEDUPE_PLUGIN_INSTALLS_BIN:-$HERE/../../setup/dedupe-plugin-installs.sh}"
+[ ! -f "$PRUNE_GONE_BIN" ] || bash "$PRUNE_GONE_BIN" --prune-gone --apply >/dev/null 2>&1 9>&- || log "WARN the gone-path plugin prune failed"
 now > "$STATE/last"
 exit 0
