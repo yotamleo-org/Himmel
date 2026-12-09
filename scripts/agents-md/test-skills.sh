@@ -366,6 +366,13 @@ printf -- '---\ndescription: Manual one\ndisable-model-invocation: "true"\n---\n
 g --write
 rc_is 0 "T6b a quoted true is read as manual-only"
 exists "$F/.agents/skills/manual/agents/openai.yaml" "T6b the quoted true still gets the policy file"
+printf -- '---\ndescription: Manual one\ndisable-model-invocation: "true'"'"'\n---\nDo the manual thing.\n' >"$F/.claude/commands/manual.md"
+g --write
+rc_is 2 "T6b mismatched quotes are refused"
+printf -- '---\ndescription: Manual one\ndisable-model-invocation: false\ndisable-model-invocation: true\n---\nDo the manual thing.\n' >"$F/.claude/commands/manual.md"
+g --write
+rc_is 2 "T6b a key declared twice is refused"
+err_has "declared 2 times" "T6b the refusal counts the declarations"
 
 printf '\nT7 nothing authored or sourced is written\n'
 fresh
@@ -604,10 +611,12 @@ printf -- '---\ndescription: %s\n---\nDo the plain thing.\n' "$LD" >"$F/.claude/
 g --write
 jedit "m.codexListMax=10"
 g --check
+rc_is 1 "T17b the budget check fails before the override"
 n1=$(sed -n 's/.*descriptions total \([0-9]*\) characters.*/\1/p' "$TMP/err" | head -1)
 jedit 'm.rows.find((r) => r.name === "plain").description = "s"'
 g --write
 g --check
+rc_is 1 "T17b the budget check still fails after the override"
 n2=$(sed -n 's/.*descriptions total \([0-9]*\) characters.*/\1/p' "$TMP/err" | head -1)
 if [ -n "$n1" ] && [ -n "$n2" ]; then same "$((n1 - n2))" 109 "T17b a 1-character override shrinks the total by 109"; else bad "T17b no total read (n1='$n1' n2='$n2')"; fi
 

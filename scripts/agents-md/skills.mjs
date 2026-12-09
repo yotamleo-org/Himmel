@@ -136,11 +136,12 @@ function frontMatter(buf) {
 
 function isManual(fm, path) {
   if (!fm) return false;
-  const line = fm.find((l) => l.startsWith("disable-model-invocation:"));
-  if (line === undefined) return false;
-  const value = line.slice("disable-model-invocation:".length).trim();
-  if (/^["']?true["']?$/.test(value)) return true;
-  if (/^["']?false["']?$/.test(value)) return false;
+  const lines = fm.filter((l) => l.startsWith("disable-model-invocation:"));
+  if (lines.length === 0) return false;
+  if (lines.length > 1) return cannot(`${path}: disable-model-invocation is declared ${lines.length} times`);
+  const value = lines[0].slice("disable-model-invocation:".length).trim();
+  if (/^(?:true|"true"|'true')$/.test(value)) return true;
+  if (/^(?:false|"false"|'false')$/.test(value)) return false;
   return cannot(`${path}: disable-model-invocation must be exactly true or false, found ${JSON.stringify(value)}`);
 }
 
