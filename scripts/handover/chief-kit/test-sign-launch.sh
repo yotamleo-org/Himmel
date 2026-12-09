@@ -11,7 +11,8 @@ if ! command -v flock >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
     echo "skip - test-sign-launch.sh: needs flock and jq (the chief kit is Linux-only)"
     exit 0
 fi
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/sign-launch-test.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
+. "$REPO/scripts/lib/prim.sh"
+tmp="$(tmpdir)" || { echo "FAIL: tmpdir" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 tmp="$(cd "$tmp" && pwd)"
 fails=0
