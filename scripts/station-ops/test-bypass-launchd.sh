@@ -2337,7 +2337,7 @@ reply 999 999 "go $CODE"; reply "$OPERATOR" "$OPERATOR" "go $CODE" true; sleep 1
 assert_eq "B6: a non-operator and a forwarded reply start nothing" 0 "$(t3_calls start)"
 reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$Q/b6.req.done"
 assert_eq "B6: the operator's go starts one thread" 1 "$(t3_calls start)"
-cp "$Q/b6.req.done" "$Q/b6r.req"; sleep 1.5
+grep -vE '^(granted_at|go|sha)=' "$Q/b6.req.done" >"$Q/b6r.req"; sleep 1.5
 assert_eq "B6: a reused code asks again and starts nothing without a new go" 1 "$(t3_calls start)"
 stop
 

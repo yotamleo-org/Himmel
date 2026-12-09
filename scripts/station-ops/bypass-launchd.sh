@@ -526,7 +526,8 @@ check_t3_maintainer_launch() {
     [ "$kt" = "$ticket" ] || { REASON="brief ticket does not match ticket="; return 1; }
     grep -Fxq -- "$RETASK_MARK" "$brief" || { REASON="brief has no RETASK (maintainer) marker line"; return 1; }
     t3_prep || return 1
-    [ -z "$(gitd for-each-ref "refs/heads/$branch" 2>/dev/null)" ] || { REASON="branch exists locally"; return 1; }
+    dflt=$(gitd for-each-ref "refs/heads/$branch" 2>/dev/null) || { REASON="cannot read local branches"; return 1; }
+    [ -z "$dflt" ] || { REASON="branch exists locally"; return 1; }
     grp_run lsremote 60 5 "" "${T3PFX[@]}" git --no-replace-objects -C "$REPO" ls-remote --heads origin "refs/heads/$branch" && [ -z "$GRP_TIMEOUT" ] ||
         { REASON="cannot read origin"; return 1; }
     [ -z "$GRP_OUT" ] || { REASON="branch exists on origin"; return 1; }
@@ -1188,7 +1189,7 @@ Expires 6 h"
             tags=""
             [ -z "$decision" ] || tags+=" · DECISION $decision"
             [ -z "${blocks:-}" ] || [ "$request_kind" != t3-maintainer-launch ] || tags+=" · Blocks PRs: $blocks"
-            mv "$req" "$req.pending"
+            mv "$req" "$req.pending" || { t3_cleanup "$base"; continue; }
             if [ "$request_kind" = t3-maintainer-launch ]; then
                 log "ASK $base kind=t3-maintainer-launch model=$model effort=$effort branch=$branch base=${bsha:0:12} chief=$chief sha=${sha:0:12}"
                 send bypass-ask "go $code → launch in T3 · no $code → refuse
