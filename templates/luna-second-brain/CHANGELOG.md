@@ -8,10 +8,10 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.141] — 2026-12-09
+## [0.4.142] — 2026-12-09
 
 ### Fixed
-- A forced push to `main` and a direct push to `main` are now refused in a vault set up with `setup.sh`. The two pre-push guards read git's push lines from stdin, but pre-commit gives pre-push hooks none and passes the pushed ref in `PRE_COMMIT_*` environment variables, so both guards reported Passed on every push. They now read those variables too, and refuse when pre-commit reports a push without naming the ref.
+- A forced push to `main` and a direct push to `main` are now refused in a vault set up with `setup.sh`. The two pre-push guards read git's push lines from stdin, but pre-commit gives pre-push hooks none and passes the pushed ref in `PRE_COMMIT_*` environment variables, so both guards reported Passed on every push. They now read those variables too, and refuse when pre-commit reports a push without naming the ref, or when the remote's tip of `main` cannot be read.
 
 ## [0.4.140] — 2026-12-08
 

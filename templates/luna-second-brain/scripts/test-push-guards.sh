@@ -62,6 +62,12 @@ rc=0; out=$(run_env "$NOFORCE" PRE_COMMIT=1) || rc=$?
 assert_eq "A3 rc=1" "1" "$rc"
 assert_has "A3 says why" "refusing" "$out"
 
+echo "TEST: A3b check-no-force-push, remote tip of main unreadable -> refused (fail closed)"
+rc=0; out=$(run_env "$NOFORCE" PRE_COMMIT=1 PRE_COMMIT_FROM_REF="$SHA_C2" PRE_COMMIT_TO_REF="$SHA_C3" \
+    PRE_COMMIT_REMOTE_BRANCH=refs/heads/main PRE_COMMIT_REMOTE_NAME=origin PRE_COMMIT_REMOTE_URL="$BOGUS_URL") || rc=$?
+assert_eq "A3b rc=1" "1" "$rc"
+assert_has "A3b says why" "could not read the remote tip" "$out"
+
 echo "TEST: A4 check-no-force-push, empty stdin and no pre-commit env (a no-op push) -> allowed"
 rc=0; out=$(run_env "$NOFORCE") || rc=$?
 assert_eq "A4 rc=0" "0" "$rc"
@@ -172,8 +178,10 @@ else
     assert_eq "B5 remote main moved under us" "$other_tip" "$(rhead main)"
     local_only=$(git -C "$VAULT" commit-tree "main^{tree}" -p "$base_main" -m "local only")
     git -C "$VAULT" update-ref refs/heads/main "$local_only"
+    touch "$VAULT/.single-writer"
     rc=0; out=$(push --force origin main) || rc=$?
     assert_ne "B5 rc is not 0" "0" "$rc"
+    assert_has "B5 refused by the force-push guard" "Force-push to 'main' is not allowed" "$out"
     assert_eq "B5 remote main unchanged" "$other_tip" "$(rhead main)"
 fi
 

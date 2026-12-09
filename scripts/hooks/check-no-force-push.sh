@@ -74,6 +74,7 @@ remote_tip() {
     else
         out=$(git ls-remote --exit-code -- "$remote" "$ref") || rc=$?
     fi
+    [ "$rc" -eq 2 ] && return 2
     [ "$rc" -eq 0 ] || return 1
     awk -v r="$ref" '$2 == r { print $1; exit }' <<<"$out"
 }
@@ -100,10 +101,22 @@ elif [ "${PRE_COMMIT:-}" = "1" ]; then
         exit 1
     fi
     judge_update "$pc_local_sha" "$pc_remote_ref" "${PRE_COMMIT_FROM_REF:-}"
-    pc_tip=$(remote_tip "${PRE_COMMIT_REMOTE_URL:-${PRE_COMMIT_REMOTE_NAME:-}}" "$pc_remote_ref") || pc_tip=""
-    if [ -n "$pc_tip" ]; then
-        judge_update "$pc_local_sha" "$pc_remote_ref" "$pc_tip"
-    fi
+    pc_tip=$(remote_tip "${PRE_COMMIT_REMOTE_URL:-${PRE_COMMIT_REMOTE_NAME:-}}" "$pc_remote_ref")
+    pc_tip_rc=$?
+    case "$pc_tip_rc" in
+        0)
+            if [ "$pc_tip" != "${PRE_COMMIT_FROM_REF:-}" ]; then
+                judge_update "$pc_local_sha" "$pc_remote_ref" "$pc_tip"
+            fi
+            ;;
+        2) ;;
+        *)
+            if is_main_ref "$pc_remote_ref" && [ "$saw_force_main" -eq 0 ]; then
+                echo "ERROR: no-force-push: could not read the remote tip of '$pc_remote_ref' — refusing the push (cannot tell whether it rewrites history)." >&2
+                exit 1
+            fi
+            ;;
+    esac
 fi
 
 if [ "$saw_force_main" -eq 1 ]; then

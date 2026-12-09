@@ -33,6 +33,10 @@ assert_rc() {
     local n="$1" want="$2" got="$3"
     if [ "$want" = "$got" ]; then pass "$n"; else fail "$n" "want=$want got=$got"; fi
 }
+assert_eq_text() {
+    local n="$1" want="$2" got="$3"
+    if [ "$want" = "$got" ]; then pass "$n"; else fail "$n" "want='$want' got='$got'"; fi
+}
 assert_contains() {
     local n="$1" needle="$2" haystack="$3"
     if grepq "$haystack" -F -- "$needle"; then pass "$n"; else fail "$n" "missing: $needle"; fi
@@ -124,11 +128,33 @@ out=$(run_env PRE_COMMIT=1 PRE_COMMIT_FROM_REF="$SHA_C3" PRE_COMMIT_TO_REF="$SHA
 assert_rc "env force-main rc=1" "1" "$rc"
 assert_contains "env stderr explains force-main" "Force-push to 'main' is not allowed" "$out"
 
-echo "TEST: pre-commit shape, fast-forward of main -> exit 0"
+BARE_FF="$TMP_ROOT/remote-ff.git"
+git init -q --bare --initial-branch=main "$BARE_FF"
+git -C "$REPO" push -q "$BARE_FF" "$SHA_C2:refs/heads/main"
+
+echo "TEST: pre-commit shape, fast-forward of main over the remote's tip -> exit 0"
+rc=0
+out=$(run_env PRE_COMMIT=1 PRE_COMMIT_FROM_REF="$SHA_C2" PRE_COMMIT_TO_REF="$SHA_C3" \
+    PRE_COMMIT_REMOTE_BRANCH=refs/heads/main PRE_COMMIT_REMOTE_NAME=origin PRE_COMMIT_REMOTE_URL="$BARE_FF") || rc=$?
+assert_rc "env ff-main rc=0" "0" "$rc"
+assert_eq_text "env ff-main prints no diagnostics" "" "$out"
+
+echo "TEST: pre-commit shape, remote tip of main unreadable -> fail CLOSED"
 rc=0
 out=$(run_env PRE_COMMIT=1 PRE_COMMIT_FROM_REF="$SHA_C2" PRE_COMMIT_TO_REF="$SHA_C3" \
     PRE_COMMIT_REMOTE_BRANCH=refs/heads/main PRE_COMMIT_REMOTE_NAME=origin PRE_COMMIT_REMOTE_URL="$NO_REMOTE") || rc=$?
-assert_rc "env ff-main rc=0" "0" "$rc"
+assert_rc "env unreadable-remote main rc=1" "1" "$rc"
+assert_contains "env unreadable-remote says why" "could not read the remote tip" "$out"
+
+echo "TEST: pre-commit shape, forced update of main against the remote's tip -> one diagnostic, exit 1"
+rc=0
+BARE_C3="$TMP_ROOT/remote-c3.git"
+git init -q --bare --initial-branch=main "$BARE_C3"
+git -C "$REPO" push -q "$BARE_C3" "$SHA_C3:refs/heads/main"
+out=$(run_env PRE_COMMIT=1 PRE_COMMIT_FROM_REF="$SHA_C3" PRE_COMMIT_TO_REF="$SHA_DIVERGENT" \
+    PRE_COMMIT_REMOTE_BRANCH=refs/heads/main PRE_COMMIT_REMOTE_NAME=origin PRE_COMMIT_REMOTE_URL="$BARE_C3") || rc=$?
+assert_rc "env force-main over real tip rc=1" "1" "$rc"
+assert_eq_text "env force-main diagnostic printed once" "1" "$(grep -c -F "Force-push to 'main' is not allowed" <<< "$out")"
 
 echo "TEST: pre-commit shape, fast-forward of a feature branch -> exit 0"
 rc=0
