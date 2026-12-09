@@ -178,7 +178,7 @@ for (const extra of [
   { HEADED_ARM_CONTEXT_PROFILE: 'design' },
   { HEADED_ARM_CONTEXT_PROFILE: 'design', HEADED_ARM_WORKER_PROFILES: join(ROOT, 'scripts/lanes/plugin-profiles.mjs') },
 ]) {
-  test(`direct console ignores ambient profile inputs ${JSON.stringify(extra)}`, (t) => {
+  test(`direct chief ignores ambient profile inputs ${JSON.stringify(extra)}`, (t) => {
     const f = fixture(t);
     f.env.KONSOLE_CMD = BASH_BIN;
     f.env.PGREP_CMD = BASH_BIN;
@@ -204,7 +204,7 @@ for (const extra of [
   });
 }
 
-test('headed console launcher validates the profile before rendering argv', (t) => {
+test('headed chief launcher validates the profile before rendering argv', (t) => {
   const r = registry(); r.profiles.chief.autocompact = '200000';
   const f = fixture(t, r);
   const result = spawnSync(BASH_BIN, [join(ROOT, 'scripts/handover/headed-arm.sh'), '--dry-run',
