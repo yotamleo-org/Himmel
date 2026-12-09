@@ -166,6 +166,9 @@ T3_LIVE="$TMPBASE/t3home/.t3/worktrees/himmel/t3-live"
 mkdir -p "$T3_LIVE"
 IPJ="$TMPBASE/ip-t3.json"
 jq -n --arg g "$T3_GONE" --arg l "$T3_LIVE" '{version:2,plugins:{"a@m":[{scope:"user",installPath:"/x"},{scope:"project",projectPath:$g,installPath:"/x"},{scope:"local",projectPath:$g,installPath:"/x"},{scope:"project",projectPath:$l,installPath:"/x"}]}}' > "$IPJ"
+run env FORGE=github GH_CMD="$GH_STUB" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" bash "$REPO/scripts/worktree.sh" prune --dry-run
+if [ "$rc" -eq 0 ] && [ "$(jq -r --arg g "$T3_GONE" '[.plugins[][] | select(.projectPath == $g)] | length' "$IPJ")" = 2 ]; then _pass "worktree.sh prune --dry-run keeps the plugin rows of a removed T3 worktree path"
+else _fail "worktree.sh prune --dry-run keeps the plugin rows of a removed T3 worktree path" "rc=$rc rows=$(cat "$IPJ") $(cat "$OUT" "$ERR")"; fi
 run env FORGE=github GH_CMD="$GH_STUB" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" bash "$REPO/scripts/worktree.sh" prune
 if [ "$rc" -eq 0 ] && [ "$(jq -r --arg g "$T3_GONE" '[.plugins[][] | select(.projectPath == $g)] | length' "$IPJ")" = 0 ]; then _pass "worktree.sh prune drops the plugin rows of a removed T3 worktree path"
 else _fail "worktree.sh prune drops the plugin rows of a removed T3 worktree path" "rc=$rc rows=$(cat "$IPJ") $(cat "$OUT" "$ERR")"; fi
