@@ -2806,6 +2806,24 @@ out="$(C127_SLEEP=30 C127_DEADLINE=1 c127_run)"
 if grepq "$out" -F 'FAIL C127-pin-check' && grepq "$out" -F '1s deadline'; then pass "C127 a pin-check past its deadline -> FAIL, bounded"; else fail "C127 deadline -> $(printf '%s' "$out" | head -4)"; fi
 rm -rf "$t"
 
+echo "== C128: the 24-hour agent fault count =="
+t="$(mktemp -d -t himmel-doctor-c128.XXXXXX)" || exit 1; mkdir -p "$t/home"
+c128_now=1800000000
+c128_row() { printf '{"ts":%s,"v":1,"kind":"%s","surface":"s","summary":"x"}\n' "$1" "$2"; }
+c128_run() { HIMMEL_AGENT_FAULTS_FILE="$t/faults.jsonl" HIMMEL_FAULT_NOW="$c128_now" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C128 --no-color 2>&1; }
+out="$(c128_run)"
+if grepq "$out" -F 'OK   C128-agent-faults' && grepq "$out" -F 'no agent faults'; then pass "C128 no fault file -> OK"; else fail "C128 no file -> $(printf '%s' "$out" | head -4)"; fi
+{ c128_row $((c128_now - 100)) env; c128_row $((c128_now - 200)) env; c128_row $((c128_now - 300)) credential; c128_row $((c128_now - 90000)) guard-fp; } > "$t/faults.jsonl"
+out="$(c128_run)"
+if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F '3 agent fault(s) in the last 24 hours (env=2, credential=1)' && ! grepq "$out" -F 'guard-fp'; then pass "C128 recent rows -> INFO naming the non-zero kinds, a row older than 24h left out"; else fail "C128 recent -> $(printf '%s' "$out" | head -4)"; fi
+c128_row $((c128_now - 90000)) env > "$t/faults.jsonl"
+out="$(c128_run)"
+if grepq "$out" -F 'OK   C128-agent-faults'; then pass "C128 only rows older than 24h -> OK"; else fail "C128 old rows -> $(printf '%s' "$out" | head -4)"; fi
+c128_row $((c128_now - 100)) env > "$t/faults.jsonl"; chmod 000 "$t/faults.jsonl"
+out="$(c128_run)"; chmod 600 "$t/faults.jsonl"
+if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F 'could not be read'; then pass "C128 an unreadable fault file -> INFO, never an all-clear"; else fail "C128 unreadable -> $(printf '%s' "$out" | head -4)"; fi
+rm -rf "$t"
+
 if [ "$(uname -s)" != Linux ] || ! find /dev/null -maxdepth 0 -printf '' >/dev/null 2>&1; then
     if [ "$(uname -s)" = Linux ]; then fail "11819 site 2: this Linux host's find has no -printf, which the C25 scan needs"; else echo "  SKIP  11819 site 2: the C25 cwd add-on reads procfs, which is Linux-only"; fi
     if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

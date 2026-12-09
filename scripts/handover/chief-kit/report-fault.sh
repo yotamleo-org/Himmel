@@ -57,6 +57,7 @@ done
 
 # shellcheck source=../../lib/redact.sh
 . "$HERE/../../lib/redact.sh" || die "cannot load redact.sh"
+summary=$(printf '%s' "$summary" | tr -cd '\040-\176') || die "redaction failed, nothing written"
 summary=$(redact "$summary") || die "redaction failed, nothing written"
 summary=$(printf '%s' "$summary" | tr -cd '\040-\176' | sed -E 's#[^[:space:]]*/[^[:space:]]*#[path]#g' | cut -c1-160) || die "redaction failed, nothing written"
 summary=$(printf '%s' "$summary" | sed -E 's/\\/\\\\/g; s/"/\\"/g') || die "redaction failed, nothing written"
