@@ -434,7 +434,6 @@ repos:
 
       - id: no-tmp-literal
         name: no literal /tmp, /var/tmp or /dev/shm path added under scripts/ (same gate as CI)
-        # Pre-push, not pre-commit: the gate judges commits against origin/main, as the CI step does.
         language: system
         entry: bash -c 'bash scripts/lint/check-no-tmp-literal.sh --range origin/main --tip "${PRE_COMMIT_TO_REF:-HEAD}"'
         pass_filenames: false

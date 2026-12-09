@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
 #
-# Usage:  check-no-tmp-literal.sh --range <base> [--tip <ref>]   # lines <tip> adds since its merge-base with <base>, tip defaults to HEAD
+# Usage:  check-no-tmp-literal.sh --range <base> [--tip <ref>]   # <base> against <tip>, tip defaults to HEAD
 # Findings print as `path:line: literal tmp path: <text>`.
 # Exit: 0 clean · 1 findings · 2 cannot evaluate (fail-closed): git or awk failed, the base
 # is unknown, the allow list is missing, or a changed path is quoted by git
