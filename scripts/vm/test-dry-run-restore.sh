@@ -181,6 +181,9 @@ else
     fail_case "T1b — pipe_rc=$t1b_pipe_rc (want 0, proving the loss) marker_present=$(grep -q '^DRY-RUN FAILED:' <<< "$t1b_piped_text" && echo yes || echo no)"
 fi
 
+foreign_pid=$(start_ssh_banner_listener 2283)
+sleep 0.3
+
 STATE_T2="$WORK/vbox-t2"
 seed_vm "$STATE_T2" himmel-ar-y 2283 "suite-ready-v3"
 listener_pid=$(start_ssh_banner_listener 2283)
@@ -192,6 +195,8 @@ t2_out=$(env VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" HIMMEL_VM_PYTHON="$PYTHON_BIN" \
 t2_rc=$?
 kill "$listener_pid" 2>/dev/null || true
 wait "$listener_pid" 2>/dev/null || true
+kill "$foreign_pid" 2>/dev/null || true
+wait "$foreign_pid" 2>/dev/null || true
 if [ "$t2_rc" -eq 0 ] && grep -q "^DRY-RUN OK:" <<< "$t2_out"; then
     pass "T2 positive control: a clean restore/boot/ssh cycle exits 0 with the DRY-RUN OK marker"
 else
