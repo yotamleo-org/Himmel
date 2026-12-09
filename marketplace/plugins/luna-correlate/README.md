@@ -21,16 +21,11 @@ globally — a global export re-enables the server in every child session.
 ## MCP tools
 
 The plugin ships a bun + TypeScript stdio MCP server (`server.ts`) wrapping the M0
-library. Mirrors the `telegram-himmel` packaging (`.mcp.json` →
-`bun run --cwd ${CLAUDE_PLUGIN_ROOT} ... start`).
-
-| Tool | Network | What it does |
-|---|---|---|
-| `factors.cache({factor, region?, dateRange?})` | **yes** (gated) | Bulk-fetch a public factor dataset into the local cache (the ONLY network path). `factor:"kp"` = the global, date-only GFZ Kp archive. `factor:"pressure"\|"pollen"\|"aq"` = a country-level GRID over `region` (`LUNA_REGION_BBOX`) for `dateRange` from Open-Meteo — no PHI, **no operator coordinates**. |
-| `series.load({name, dir?})` | no | Load a local health/status series by name as generic `(date,value)` points from `<dir or LUNA_SERIES_DIR>/<name>.csv` (explicit `dir` wins). |
-| `correlate({series, factor?, lag?, dir?, location?})` | no | Offline join of a named series against the cached factor at an optional day lag → a candidate `Signal`. For location factors, resolves the operator's local `date,lat,lon` (`location` / `LUNA_LOCATION_FILE`) to the nearest cached grid cell first. |
-| `signals.report({series, factor?, lag?, dir?, location?, outPath?})` | no | Run a correlation and render the candidate-signal vault note (markdown with caveats + never-diagnose disclaimer); writes to `outPath` when given. |
-| `signals.dashboard({seriesNames?, factors?, lagWindow?, minN?, fdrQ?, region?, location?, outDir?})` | no | **M3 dashboard.** Lag-swept (default −3..+3 days), best-lag-per-pair, Benjamini-Hochberg FDR (default q=0.1) analysis over device series × factors. Writes `dashboard.md` + `dashboard.json` to `outDir` (default: `LUNA_SIGNALS_DIR`, i.e. salus `60-Signals/`). Default series: `sleep_hours`, `rhr_bpm`, `hrv_ms`; default factors: `kp`, `lunar_phase`, `daylight`. Device series are era-split at the Fitbit→Galaxy boundary (`2025-01-01`). Banner discloses total comparisons; best-lag selection is caveated — survivors are candidates, not confirmations. |
+library, launched through `mcp-gate.sh` (see Opt-in MCP launch). It exposes five
+tools: `factors.cache`, `series.load`, `correlate`, `signals.report` and
+`signals.dashboard`. Only `factors.cache` touches the network (gated); the other
+four are offline. Each tool's parameters, defaults and description are in the
+`TOOLS` array in `server.ts`, which is what an MCP client's `tools/list` returns.
 
 Series live wherever `LUNA_SERIES_DIR` points (e.g. the salus `50-Vitals/` dir).
 `series.load`/`correlate`/`signals.report` accept any series name — `migraine`, `pain`,
@@ -62,9 +57,9 @@ The `signals.dashboard` tool runs a **lag-swept, multi-series, FDR-controlled** 
 
 1. **Lag sweep** — each series×factor pair is tested at lags −`lagWindow`..+`lagWindow`
    days (default ±3); the lag with the highest |r| (absolute Pearson correlation) among lags meeting min-n is selected as the best lag (its p-value is then computed and FDR-corrected).
-2. **Era split** — device series (`sleep_hours`, `rhr_bpm`, `hrv_ms`) are split at the
-   Fitbit→Galaxy boundary (`2025-01-01`) before correlation, so the era step-change in
-   sensor baselines does not contaminate results.
+2. **Era split** — `sleep_hours` and `rhr_bpm` are split at the Fitbit→Galaxy
+   boundary (`2025-01-01`) before correlation, so the era step-change in sensor
+   baselines does not contaminate results. The default `hrv_ms` series is not split.
 3. **Benjamini-Hochberg FDR** — all best-lag p-values are corrected together at
    q=`fdrQ` (default 0.1). The dashboard banner discloses the total number of
    comparisons.
@@ -151,31 +146,17 @@ retained for tests). The live fetcher (`fetchKp.ts` / `factors.cache`) routes th
 
 ### Via MCP
 
-```jsonc
-// Kp (global, date-only)
-factors.cache({ "factor": "kp" })                         // one-time, gated fetch
-correlate({ "series": "migraine", "lag": 1 })             // offline join (LUNA_SERIES_DIR/migraine.csv)
-signals.report({ "series": "pain", "lag": 0, "outPath": "…/signals.md" })
-
-// Location factor (barometric pressure) — country-grid fetch, offline proximity join
-factors.cache({ "factor": "pressure", "region": "47,5,55,15",
-                "dateRange": { "start": "2024-01-01", "end": "2024-12-31" } })
-correlate({ "series": "migraine", "factor": "pressure", "lag": 1,
-            "location": "…/places.csv" })                 // places.csv = local date,lat,lon (never egressed)
-```
+The Kp flow, the location-factor flow and the dashboard flow are written out in the
+`instructions` string in `server.ts`, which an MCP client receives when it connects.
+The `location` file those flows name is the operator's local `date,lat,lon` CSV; it is
+never sent anywhere.
 
 ### Manual CLI run
 
-```sh
-# 1. Fetch and cache the Kp archive (one-time, no PHI sent) — real GFZ format
-bun run src/fetchKp.ts
-
-# 2. Prepare your series CSV (date,value — synthetic/your own data, stays local)
-#    See tests/fixtures/migraine-fixture.csv for the expected format.
-
-# 3. Run the correlator (fully offline)
-bun run src/cli.ts correlate path/to/your-series.csv 1
-```
+`bun run src/fetchKp.ts` fetches and caches the Kp archive (one-time, no PHI sent).
+`bun run src/cli.ts correlate <seriesCsvPath> <lagDays>` then correlates a local
+`date,value` series CSV against it, fully offline, for Kp only; see
+`tests/fixtures/migraine-fixture.csv` for the series format.
 
 Output is JSON on stdout (or markdown from `signals.report`): a `Signal` with rates,
 correlation, caveats, and a `belowMinN` flag. **Candidate signals only — correlation
