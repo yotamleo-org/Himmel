@@ -570,8 +570,6 @@ if [ "$cmd" = "api" ]; then
             esac
             exit 0 ;;
     esac
-    # The resolved post-rollout thread gate's query: GH_STUB_RTHREADS holds the raw GraphQL
-    # answer, and the script's own --jq filter is applied to it, so the 2020/2099 cut is the real one.
     case "$*" in
         *"nodes{createdAt author{"*)
             _rq=""; _rp=""

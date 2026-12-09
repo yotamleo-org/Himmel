@@ -61,9 +61,8 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$PRS" ] || [ -n "$SINCE" ] || { echo "usage: cr-thread-recorder.sh <pr>... | --since <YYYY-MM-DD> [--until <YYYY-MM-DD>] [--repo owner/name] | --open --pr <n> | --parity-since" >&2; exit 1; }
 if [ "$OPEN" -eq 1 ]; then
-  # shellcheck disable=SC2086  # PRS is a space-separated list of numbers
-  set -- $PRS
-  [ -z "$SINCE$UNTIL" ] && [ "$#" -eq 1 ] || { echo "cr-thread-recorder: --open takes exactly one --pr <n> (no --since/--until)" >&2; exit 1; }
+  read -ra _open_prs <<<"$PRS"
+  [ -z "$SINCE$UNTIL" ] && [ "${#_open_prs[@]}" -eq 1 ] || { echo "cr-thread-recorder: --open takes exactly one --pr <n> (no --since/--until)" >&2; exit 1; }
 fi
 for _t in jq node; do command -v "$_t" >/dev/null 2>&1 || { echo "cr-thread-recorder: $_t not found" >&2; exit 2; }; done
 
