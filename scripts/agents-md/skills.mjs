@@ -27,7 +27,7 @@ const SOURCE_ROOTS = [
 const SHARES = ["generated", "authored", "claude-only"];
 const REASONS = ["claude-tool", "claude-session", "chief-role"];
 const PLUGIN_NOTE =
-  "Plugin skills reach Codex only through a plugin named in `scripts/codex/himmel-plugin-set.conf` and installed by `scripts/codex/install-himmel-codex.sh`, and reach Antigravity only through a T3 profile whose entry in `scripts/t3/antigravity-profiles.json` resolves the plugin. This table lists only the plugin skills its rows name.";
+  "Plugin skills this table does not list reach Codex only through a plugin named in `scripts/codex/himmel-plugin-set.conf` and installed by `scripts/codex/install-himmel-codex.sh`, and reach Antigravity only through a T3 profile whose entry in `scripts/t3/antigravity-profiles.json` resolves the plugin.";
 
 class Cannot extends Error {}
 
@@ -134,7 +134,15 @@ function frontMatter(buf) {
   return end < 0 ? null : lines.slice(1, end);
 }
 
-const isManual = (fm) => !!fm && fm.some((l) => /^disable-model-invocation:\s*true\s*$/.test(l));
+function isManual(fm, path) {
+  if (!fm) return false;
+  const line = fm.find((l) => l.startsWith("disable-model-invocation:"));
+  if (line === undefined) return false;
+  const value = line.slice("disable-model-invocation:".length).trim();
+  if (/^["']?true["']?$/.test(value)) return true;
+  if (/^["']?false["']?$/.test(value)) return false;
+  return cannot(`${path}: disable-model-invocation must be exactly true or false, found ${JSON.stringify(value)}`);
+}
 
 function parseSource(src, path, what) {
   const buf = src.read(path);
@@ -154,7 +162,7 @@ function parseSource(src, path, what) {
     descLine: fm[di],
     descValue: value,
     name: nameLine ? nameLine.slice(5).trim().replace(/^["']|["']$/g, "") : null,
-    manual: isManual(fm),
+    manual: isManual(fm, path),
   };
 }
 
@@ -303,7 +311,7 @@ function buildPlan(src) {
     } else {
       const buf = src.read(row.source);
       if (buf === null) cannot(`${row.source}: a claude-only row's source is missing`);
-      entry.manual = isManual(frontMatter(buf));
+      entry.manual = isManual(frontMatter(buf), row.source);
     }
   }
   const before = text.slice(0, text.indexOf(START) + START.length);
@@ -390,7 +398,9 @@ function compare(plan, src, onDisk) {
 
   let size = 0;
   for (const e of plan.entries) {
-    if (e.row.share !== "claude-only") size += e.row.name.length + e.parsed.descValue.length;
+    if (e.row.share === "claude-only") continue;
+    const shown = e.row.description === undefined ? e.parsed.descValue : e.row.description;
+    size += e.row.name.length + shown.length;
   }
   if (size > manifest.codexListMax) fail(MANIFEST, `copies' names and descriptions total ${size} characters, over codexListMax ${manifest.codexListMax}`);
 
