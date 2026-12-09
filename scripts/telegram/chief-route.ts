@@ -347,6 +347,11 @@ export const spawnT3Send = async (threadId: string, text: string, killMs = T3_SE
   } catch (e) { return { ok: false, detail: e instanceof Error ? e.message : String(e) }; }
 };
 
+async function bridgeQuote(root: string, msg: { chat_id: number; reply_to_message_id?: number; reply_to_text?: string }): Promise<string | undefined> {
+  if (!msg.reply_to_text || msg.reply_to_message_id == null) return undefined;
+  return await sentRecord(root, msg.chat_id, msg.reply_to_message_id) ? msg.reply_to_text : undefined;
+}
+
 export async function routeToConsole(
   root: string,
   msg: { from: number; chat_id: number; reply_to_message_id?: number; reply_to_text?: string },
@@ -369,7 +374,8 @@ export async function routeToConsole(
   const named = file && await stat(file).then(s => s.isFile(), () => false);
   const t3Thread = !named && name ? await readT3Chief(root, name) : null;
   if (t3Thread) {
-    const t3Tag = (msg.reply_to_message_id == null ? "" : ` reply_to=${msg.reply_to_message_id}`) + (msg.reply_to_text ? ` quote=${JSON.stringify(foldLine(msg.reply_to_text).replace(/\]/g, ")"))}` : "");
+    const quoteText = await bridgeQuote(root, msg);
+    const t3Tag = (msg.reply_to_message_id == null ? "" : ` reply_to=${msg.reply_to_message_id}`) + (quoteText ? ` quote=${JSON.stringify(foldLine(quoteText).replace(/\]/g, ")"))}` : "");
     const bound = await bindAsk(root, msg, [name]);
     const sent = await t3Send(t3Thread, `[telegram from=${msg.from} chat=${msg.chat_id}${t3Tag}${bound.tag}] ${foldLine(text)}`);
     if (!sent.ok) { await say(`⚠️ T3 chief "${name}" did not take the message (${sent.detail || "send failed"})${/WRITE_STATE: unknown/.test(sent.detail) ? " — it may have arrived, check the thread" : " — nothing was sent"}.`); return; }
@@ -424,7 +430,8 @@ export async function routeToConsole(
   name = path.at(-1)!;
   file = consoleInboxPath(root, name)!;
   await forwardAfterHandover(root, path);
-  const replyTag = (msg.reply_to_message_id == null ? "" : ` reply_to=${msg.reply_to_message_id}`) + (msg.reply_to_text ? ` quote=${JSON.stringify(foldLine(msg.reply_to_text).replace(/\]/g, ")"))}` : "");
+  const quoteText = await bridgeQuote(root, msg);
+  const replyTag = (msg.reply_to_message_id == null ? "" : ` reply_to=${msg.reply_to_message_id}`) + (quoteText ? ` quote=${JSON.stringify(foldLine(quoteText).replace(/\]/g, ")"))}` : "");
   const bound = await bindAsk(root, msg, path);
   const delivered = await appendIfExists(file, `- ${hhmm()} [telegram from=${msg.from} chat=${msg.chat_id}${replyTag}${bound.tag}] ${foldLine(text)}`);
   if (!delivered) { await say(`⚠️ no chief "${name}" is listening (it has not armed its inbox) — nothing was sent.`); return; }

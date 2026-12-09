@@ -64,6 +64,17 @@ function sourceIdentity(raw: string): { root: string; head: string; identity: st
   }
 }
 
+function ledgerVerifySign(spec: string, files: VerdictFile[]): void {
+  const route = join(checkoutRoot(), 'scripts', 'telegram', 'chief-route.ts');
+  for (const file of files) {
+    try {
+      execFileSync('bun', [route, 'ledger-verify', file.path, '--spec', spec, '--sign'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      throw new Error(`release operator spec: ${scriptOutput(e)}`);
+    }
+  }
+}
+
 export function lintSpec(spec: string, plan: string, verb = 'release operator spec', sourceRoot?: string): void {
   const refused = (name: string, why: string) => new Error(`${verb}: ${name} refused the spec:\n${why}`);
   try {
@@ -196,7 +207,7 @@ function matchResiduals(lines: string[], residuals: number, returns: GivenReturn
 export function checkResiduals(specText: string, residuals: number, returns: GivenReturn[]): void {
   matchResiduals(criticRounds(specText), residuals, returns, 'release operator spec', (done) =>
     `release operator spec: the verdicts carry ${residuals} residual findings and the spec's ## Critic rounds section has `
-      + `${done} dispositioned (one '- R<n>: fixed|ASSUMPTION|ceiling|deferred → HIMMEL-<n>' line each)`);
+      + `${done} dispositioned (one '- R<n>: fixed|ASSUMPTION|ceiling|deferred → <KEY>-<n>' line each)`);
 }
 
 export function checkRoundResiduals(specText: string, names: string[], residuals: number, verb: string, returns: GivenReturn[]): void {
@@ -211,7 +222,7 @@ export function checkRoundResiduals(specText: string, names: string[], residuals
   }
   matchResiduals(inBlocks, residuals, returns, verb, (done) =>
     `${verb}: the verdicts carry ${residuals} residual findings and their round blocks hold ${done} dispositioned `
-      + `(one '- R<n>: fixed|ASSUMPTION|ceiling|deferred → HIMMEL-<n>' line each, under the '- Round <n>: … <verdict file>' line)`);
+      + `(one '- R<n>: fixed|ASSUMPTION|ceiling|deferred → <KEY>-<n>' line each, under the '- Round <n>: … <verdict file>' line)`);
 }
 
 interface CappedInputs {
@@ -566,6 +577,7 @@ function specBytes(o: { keys: string[]; spec: string; plan?: string; verdicts: s
     }
   };
   lintSpec(spec, plan, undefined, source?.root);
+  ledgerVerifySign(spec, files);
   checkSource();
   const checkInputs = () => {
     if (fileSha(spec) !== specSha || verdicts.some((v) => fileSha(v.path) !== v.sha256)

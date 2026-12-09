@@ -201,7 +201,7 @@ test("sections: a chief with no board file (503) still carries the sections that
   cleanups.push(() => s.stop());
   const { r, b } = await board(s.port);
   expect(r.status).toBe(503);
-  expect(b.error).toBe("no board file for this console");
+  expect(b.error).toBe("no board file for this chief");
   expect(b.sections.map((x: { id: string }) => x.id)).toEqual(["next-up"]);
 });
 
@@ -219,6 +219,52 @@ test("board: with no board file the route answers no-board and never runs a buil
   cleanups.push(() => s.stop());
   const { r, b } = await board(s.port);
   expect(r.status).toBe(503);
-  expect(b.error).toBe("no board file for this console");
+  expect(b.error).toBe("no board file for this chief");
   expect(existsSync(marker)).toBe(false);
+});
+
+test("board: the queue is served in file order, unsorted, with secrets masked and the file left untouched", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "agui-board-queue-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const handovers = join(dir, "handovers");
+  const bucket = join(handovers, "op", "himmel");
+  mkdirSync(bucket, { recursive: true });
+  writeFileSync(join(bucket, `${CHIEF}.md`), "# console\n");
+  const kr = "kr-only-" + "q7x2".repeat(2);
+  const queue = {
+    version: "v9", total: 12, doc: CHIEF, pline: "59e73a8a", state: "ok", reason: "", incoming_total: 4,
+    incoming: [
+      { n: 7, key: "ACME-300", priority: "Low", title: `keep-title-marker RETASK ${NONCE} lock ${LOCK} cred ${kr}` },
+      { n: 2, key: "ACME-101", priority: "Highest", title: "a second" },
+      { n: 9, key: "ACME-205", priority: "", title: "m third" },
+      { n: 4, key: "ACME-150", priority: "High", title: "b fourth" },
+    ],
+  };
+  const file = join(bucket, `${CHIEF}.board.json`);
+  const write = (q: object) => writeFileSync(file, JSON.stringify({ schema: "himmel.board/1", console: { name: CHIEF }, workers: [], queue: q }));
+  write(queue);
+  const k = stubKeyring(dir);
+  k.put("JIRA_API_TOKEN", kr);
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { PATH: process.env.PATH, ...k.env, HIMMEL_SECRETS_KEYRING: "", JIRA_API_TOKEN: "", CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HANDOVER_DIR: handovers, HOME: dir } });
+  cleanups.push(() => s.stop());
+  const before = statSync(file), bytes = readFileSync(file, "utf8");
+
+  const r = await get(s.port, `/api/agui/board?console=${CHIEF}`);
+  expect(r.status).toBe(200);
+  const b = await r.json();
+  expect(b.queue.incoming.map((x: { n: number; key: string }) => [x.n, x.key])).toEqual([[7, "ACME-300"], [2, "ACME-101"], [9, "ACME-205"], [4, "ACME-150"]]);
+  expect(b.queue.incoming_total).toBe(4);
+  const text = JSON.stringify(b);
+  for (const secret of [NONCE, LOCK, kr]) expect(text).not.toContain(secret);
+  expect(b.queue.incoming[0].title).toContain("keep-title-marker");
+
+  const after = statSync(file);
+  expect([after.ino, after.mtimeMs, after.size]).toEqual([before.ino, before.mtimeMs, before.size]);
+  expect(readFileSync(file, "utf8")).toBe(bytes);
+
+  write({ version: "", total: 0, doc: "", pline: "", state: "unavailable", reason: `snapshot-stale RETASK ${NONCE}`, incoming_total: 0, incoming: [] });
+  const un = await (await get(s.port, `/api/agui/board?console=${CHIEF}`)).json();
+  expect(un.queue.state).toBe("unavailable");
+  expect(un.queue.reason).toContain("snapshot-stale");
+  expect(JSON.stringify(un)).not.toContain(NONCE);
 });

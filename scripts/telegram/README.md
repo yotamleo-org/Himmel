@@ -894,6 +894,51 @@ WHISPER_INTEGRATION_TEST=1 bun test scripts/telegram/transcribe-integration.test
 # Expected: "1 pass", transcript contains "ask" + "country"
 ```
 
+## Emergency brake: `/brake`, `/kill`, `/resume`
+
+Three commands drive the emergency brake from your private chat. They are routed
+before every other route, so a `/kill` sent as a reply, from a profile chat or
+under the lockdown flag still reaches the brake. Every state change runs through
+`scripts/mission-control/emergency-brake.py`; `brake-route.ts` writes no brake state.
+
+**Linux only.** The executor reads boot and uptime data from `/proc`. On a host without it the transaction verb
+reports `BRIDGE_STATE_UNCERTAIN` and the brake commands change nothing; use the station's brake workflow there.
+
+| You send | What happens |
+|---|---|
+| `/brake [text]` | Soft halt: holds merges and pauses launches now. Needs no code. |
+| `/kill [reason]` | Computes the blast and replies with a code: `send /kill confirm <code> within 60 s`. |
+| `/kill confirm <8 hex>` | Runs the hard kill freeze, bound to the blast you were shown (`--expect-digest`). A freeze-only executor (signals disabled) reports `digest not compared (signals disabled)` instead of checking it. |
+| `/resume <receipt-id>` | Replies with a code for that receipt. |
+| `/resume confirm <8 hex>` | Mints a one-spawn token, runs the five resume checks and relays them verbatim. |
+
+**Eligibility.** Your user id (the first `allowFrom` entry) in your own private chat, not forwarded,
+not captioned, no `model:` tag, and sent within the last 60 s (5 s of clock skew allowed).
+Anything else is audited and changes nothing. It replies only for a group chat
+(`private chat only`), a model tag (`no model tag on brake verbs`) and a malformed command (usage).
+A malformed confirm from you that is otherwise eligible consumes the pending code it would have confirmed.
+
+**Two steps, 60 s.** A code lives in `brake-pending/<update id>.json`, is single use and expires
+60 s of uptime after it was issued, or at a reboot. A wrong, expired or malformed confirm consumes it.
+The newest code issued below the confirming update id is the one a confirm checks; older codes are superseded.
+Codes never appear in the audit log, the transaction log or a bridge reply record. Your own `/kill confirm <code>`
+message is kept as you typed it by the inbound journal, so the code is only as secret as its single use and 60 s life.
+
+**At-most-once.** Each update id is claimed first (`brake-claims/`). If the bridge crashes after the claim
+and before the action, that command is lost and a redelivery is dropped as a replay: resend it as a new message.
+Every reply that carries a code says so.
+
+**Transaction log and tokens.** `claim`, `issue`, `confirm` and `retire` run inside the executor's `bridge-txn`
+verb, under `brake-route.lock`, written ahead to `$BRIDGE_ROOT/brake-txn.jsonl`. A resume token
+(`$CP/brake-auth/<receipt>.json`) is minted only by a valid confirm, serves one resume spawn and is retired when that
+spawn exits. A resume still running past its 60 s bound keeps its token (the executor consumes it, or it expires
+or is superseded by the next issue). A second confirm while a fresh token exists replies `resume in progress; retry after 60 s`.
+
+**Brake lock.** `lockedNow(root)` replaces `lockdownEnabled(root)` at every poller site: a hard or broken brake state locks
+Telegram agent dispatch like `/lockdown` does. A soft halt does not. The independent `$BRIDGE_ROOT/lockdown` flag, `/lockdown`
+and the station reset are unchanged; the brake never writes or removes them. At start the poller writes
+`$BRIDGE_ROOT/brake-aware.json` so the executor can report the lock as observed.
+
 ## Tests
 
 Run from the **repo root** (the suites resolve helper scripts relative to the
@@ -928,6 +973,7 @@ measured history of failing purely with ambient load.
 | `fixture-repo.ts` | real-git test fixtures + the registry-gated teardown the spawn suites use |
 | `afk-sudo-route.ts` | hands the operator's `approve`/`deny` lines to the root afk-sudo helper |
 | `config-restore-route.ts` | hands the operator's `/config backups`/`restore` lines to `config-restore.py`; runs the 60 s config watcher pass |
+| `brake-route.ts` | `/brake`, `/kill`, `/resume` route over the executor's `bridge-txn`; the derived brake state that locks the poller |
 | `config-restore.py` | TOTP-gated station config restore (`enroll` / `list` / `restore`) |
 
 Bot: `@<your-bot-username>`. Token: `~/.claude/channels/telegram/.env`

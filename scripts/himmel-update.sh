@@ -1548,8 +1548,15 @@ update_pull() {
     fi
     before=$(git rev-parse HEAD 2>/dev/null || echo "")
     [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ] && autostash="--autostash"
+    local cur remote mref tip
+    cur=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo "")
+    remote=$(git config "branch.$cur.remote" 2>/dev/null || echo "")
+    mref=$(git config "branch.$cur.merge" 2>/dev/null || echo "")
     # shellcheck disable=SC2086  # $autostash is a fixed literal or empty; intentional split
-    if ! git pull --ff-only $autostash; then
+    if [ -z "$remote" ] || [ -z "$mref" ] \
+        || ! git fetch -q "$remote" "$mref" \
+        || ! tip=$(git rev-parse --verify -q 'FETCH_HEAD^{commit}') \
+        || ! git merge --ff-only $autostash "$tip"; then
         STATUS_pull="failed"
         if [ -n "$autostash" ]; then
             DETAIL_pull="pull failed with autostash active — any local changes are preserved in 'git stash list'; see the git output above, resolve manually, then re-run"

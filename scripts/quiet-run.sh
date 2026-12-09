@@ -152,6 +152,7 @@ if [ "$LABEL" = "suite" ]; then
     [ "$SEM_RC" -eq 0 ] || exit "$SEM_RC"
     trap 'suite_sem_release; rm -rf "$QR_RUN_TMP"' EXIT
     export HIMMEL_SECRETS_KEYRING=off
+    export HEADED_ARM_CPUSLICE=off
     if [ -z "${HIMMEL_QUOTA_DIR:-}" ]; then
         QR_QUOTA_DIR=$(mktemp -d "${TMPDIR:-/tmp}/quiet-run-quota.XXXXXX") || { # prim-ok: named for its owner so a leftover dir is traceable; removed by the EXIT trap below
             echo "ERR quiet-run: cannot make a scratch HIMMEL_QUOTA_DIR" >&2

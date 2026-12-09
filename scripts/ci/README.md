@@ -199,6 +199,9 @@ helpers that look unused afterwards (listed only, never deleted).
   never overwritten, and an apply that cannot write every target writes none.
 - `--verify-suite` runs each trimmed suite on a scratch copy before and after: green both times,
   pass count down by exactly the rows cut, or nothing is written.
+- `--regret-manifest FILE --batch ID` writes the cuts file `standing-table.py regret --cuts` reads,
+  one row per cut suite with the files it names. The commit and date default to `PENDING`; fill them
+  after the merge (`regret` refuses a row still holding `PENDING`).
 
 Suite: `scripts/ci/test-apply-test-cuts.sh`.
 

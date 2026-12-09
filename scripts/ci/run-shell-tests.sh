@@ -2597,6 +2597,7 @@ _suite_attempts() {
     scrub_override_env
     scrub_session_env
     export HIMMEL_SECRETS_KEYRING=off
+    export HEADED_ARM_CPUSLICE=off
     _live_env "$suite"
     bash "$suite" >"$log" 2>&1 </dev/null; printf '%s\n' "$?" > "$rcfile"; } &
   suite_pid=$!

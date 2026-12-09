@@ -289,6 +289,10 @@ cannot be re-signed while it exists: a supersession is itself a fresh group sign
 record and releases no member. The check covers only the anchor's specs root; a member ledger under another specs root
 is not seen. No ledger is deleted to recover signability, and no automatic recovery is described or built.
 
+## Restart a hung bridge
+
+Run `bash scripts/handover/chief-kit/restart-telegram-bridge.sh` with no argument. It restarts `telegram-bridge.service` only, waits up to 10 s for `active` and prints one `OK` or `FAIL` line (exit 0 only when active). Any argument is refused with exit 2; never pass a unit name.
+
 ## Inbox routing
 
 Moved from ACTION ZERO step 11. `/chief` or `chief:<project>` reaches the newest chief, who owns it, asking older ones by bus. The bridge appends only to an existing inbox, so the waiter makes it first. A Stop hook stops the turn once when a Telegram line got no `reply`.

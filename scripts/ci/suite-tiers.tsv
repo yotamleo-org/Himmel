@@ -522,6 +522,7 @@ scripts/handover/test-cache-health-line.sh	local	behaviour suite, 0 catches in t
 scripts/handover/test-cap-reset-time.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-compound-distill.sh	local	behaviour suite, new
 scripts/handover/test-compound-extract.sh	local	behaviour suite, new
+scripts/handover/test-fleet-slice-exec.sh	local	new since the audit, behaviour suite
 scripts/handover/test-flush.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-friction-gate-docs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-generate-morning-briefing.sh	pr	flow-miss

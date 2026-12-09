@@ -26,6 +26,7 @@
 # HEADED_ARM_UNAME pins the platform read (default `uname -s`) that picks
 # konsole vs. the macOS shim, so the macOS branch is exercised here too.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 HERE="$(cd "$(dirname "$0")" && pwd)"; SCRIPT="$HERE/headed-arm.sh"
 unset HEADED_ARM_LAUNCHER HEADED_ARM_LAUNCHER_ENV HEADED_ARM_LAUNCHER_ENV_LINES HEADED_ARM_RECORDER 2>/dev/null || true
@@ -2749,5 +2750,186 @@ bf3="$tmp/bf3"; bf_lib "$bf3/lib"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "usage-preflight.sh: refusing" >&2' 'exit 96' > "$bf3/lib/usage-preflight.sh"
 bf_call "$bf3/lib" --
 check "BF3 (regression guard) a commit preflight exit 96 returns 10" "$bf_rc" 10
+
+CS_KIT="$(cd -P "$HERE" && pwd -P)"
+CS_BASH=""
+for _b in /usr/bin/bash /bin/bash; do [ -x "$_b" ] && { CS_BASH="$_b"; break; }; done
+cs_fixture() {
+  local d="$1" ctl="${2:-cpuset cpu io memory pids}"
+  mkdir -p "$d/cg/user.slice/user-$UID.slice/user@$UID.service"
+  printf '%s\n' "$ctl" > "$d/cg/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"
+  printf '#!%s\nexit 0\n' "$CS_BASH" > "$d/busctl"
+  # shellcheck disable=SC2016  # the stub's $ expands when the stub runs
+  printf '#!%s\nwhile [ "${1:-}" = -k ]; do shift 3; done\nexec "$@"\n' "$CS_BASH" > "$d/timeout"
+  chmod 755 "$d/busctl" "$d/timeout"
+  printf '# t\n\n## Results\n\n' > "$d/doc.md"
+}
+cs_run() {
+  local d="$1"; shift
+  local -a kv=()
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do kv+=("$1"); shift; done
+  shift
+  env -u HEADED_ARM_CPUSLICE -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES \
+    HEADED_ARM_BUSCTL="$d/busctl" HEADED_ARM_TIMEOUT="$d/timeout" HEADED_ARM_CGROUP_ROOT="$d/cg" \
+    KONSOLE_CMD="$d/konsole" PGREP_CMD="$d/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d/proc" HEADED_ARM_LOCK_DIR="$d/locks" \
+    ${kv[@]+"${kv[@]}"} "$@"
+}
+cs_tree() {
+  local t="$1" e b
+  mkdir -p "$t/scripts/handover"
+  for e in "$HERE/.."/* "$HERE/../.."/.[!.]*; do b="${e##*/}"; [ "$b" = scripts ] || [ -e "$t/$b" ] || ln -s "$e" "$t/$b"; done
+  for e in "$HERE/.."/*; do b="${e##*/}"; [ "$b" = handover ] || ln -s "$e" "$t/scripts/$b"; done
+  for e in "$HERE"/*; do b="${e##*/}"; case "$b" in headed-arm.sh|arm-resume.sh|fleet-slice-exec.sh) ;; *) ln -s "$e" "$t/scripts/handover/$b" ;; esac; done
+  cp "$HERE/headed-arm.sh" "$t/scripts/handover/headed-arm.sh"
+  [ -e "$HERE/arm-resume.sh" ] && cp "$HERE/arm-resume.sh" "$t/scripts/handover/arm-resume.sh"
+  if [ "${2:-}" = with-wrapper ] && [ -e "$HERE/fleet-slice-exec.sh" ]; then cp "$HERE/fleet-slice-exec.sh" "$t/scripts/handover/fleet-slice-exec.sh"; fi
+  return 0
+}
+
+d="$tmp/cs1"; mk_stub "$d" 1 alive HIMMEL-cs1; cs_fixture "$d"
+out=$(cs_run "$d" -- bash "$SCRIPT" --dry-run HIMMEL-cs1 "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" 2>&1) || true
+contains "cs1 dry-run prints cpuslice=on" "$out" "headed-arm: cpuslice=on"
+cs_run "$d" -- bash "$SCRIPT" HIMMEL-cs1 "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1; wait_record "$d" || true
+rec="$(cat "$d/record" 2>/dev/null)"
+contains "cs1 the konsole -e argv starts with the wrapper prefix" "$rec" "-e $CS_BASH -p $CS_KIT/fleet-slice-exec.sh $d/busctl $d/timeout $d/log -- env -u"
+
+d="$tmp/cs2"; mk_stub "$d" 1 alive HIMMEL-cs2; cs_fixture "$d"
+cs_run "$d" -- bash "$SCRIPT" --role chief HIMMEL-cs2 "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1; wait_record "$d" || true
+contains "cs2 a chief arm gets the wrapper prefix" "$(cat "$d/record" 2>/dev/null)" "-e $CS_BASH -p $CS_KIT/fleet-slice-exec.sh $d/busctl $d/timeout $d/log -- env -u"
+d="$tmp/cs2r"; mk_stub "$d" 1 alive HIMMEL-cs2r; cs_fixture "$d"
+cs_run "$d" HEADED_ARM_RECORDER=1 -- bash "$SCRIPT" HIMMEL-cs2r "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1; wait_record "$d" || true
+rec="$(cat "$d/record" 2>/dev/null)"
+contains "cs2 the recorder branch has the prefix ahead of env ... script" "$rec" "-e $CS_BASH -p $CS_KIT/fleet-slice-exec.sh $d/busctl $d/timeout $d/log -- env -u"
+contains "cs2 the recorder branch still runs script" "$rec" "script -q -a -f"
+
+cs_noted() {
+  local tag="$1" reason="$2" script="$3" dd; shift 3
+  dd="$tmp/cs4-$tag"; mk_stub "$dd" 1 alive "HIMMEL-cs4-$tag"; cs_fixture "$dd"
+  d="$dd"
+  local o rc=0 dr
+  dr=$(cs_run "$dd" "$@" -- bash "$script" --dry-run "HIMMEL-cs4-$tag" "$dd/doc.md" "$dd/signal-never" "$PAST" "$dd/log" 2>&1) || true
+  contains "cs4 $tag dry-run prints cpuslice=off:$reason" "$dr" "headed-arm: cpuslice=off:$reason"
+  o=$(cs_run "$dd" "$@" -- bash "$script" "HIMMEL-cs4-$tag" "$dd/doc.md" "$dd/signal-never" "$PAST" "$dd/log" 2>&1) || rc=$?
+  wait_record "$dd" || true
+  check "cs4 $tag exit 0" "$rc" 0
+  check "cs4 $tag konsole launched" "$([ -s "$dd/record" ] && echo yes || echo no)" yes
+  contains "cs4 $tag WARN on stdout" "$o" "headed-arm: WARN CPU slice NOT applied for HIMMEL-cs4-$tag ($reason) - launching unthrottled"
+  contains "cs4 $tag WARN in the log" "$(cat "$dd/log" 2>/dev/null)" "WARN CPU slice NOT applied for HIMMEL-cs4-$tag ($reason) - launching unthrottled"
+  check "cs4 $tag exactly one bullet" "$(grep -c "cpuslice=FAIL:$reason" "$dd/doc.md" 2>/dev/null)" 1
+  not_contains "cs4 $tag the argv has no prefix" "$(cat "$dd/record" 2>/dev/null)" "fleet-slice-exec.sh"
+}
+cs_noted nobusctl "no busctl" "$SCRIPT" HEADED_ARM_BUSCTL="$tmp/does-not-exist"
+cs_noted notimeout "no timeout" "$SCRIPT" HEADED_ARM_TIMEOUT="$tmp/does-not-exist"
+cs_tree "$tmp/cs4-tree"
+cs_noted nowrapper "no wrapper" "$tmp/cs4-tree/scripts/handover/headed-arm.sh"
+cs_noted nocpu "cpu not delegated" "$SCRIPT" HEADED_ARM_CGROUP_ROOT="$tmp/cs4-empty-cg"
+d="$tmp/cs4-dedup"; mk_stub "$d" 0 alive HIMMEL-cs4-dedup; cs_fixture "$d"
+o=$(cs_run "$d" HEADED_ARM_BUSCTL="$tmp/does-not-exist" -- bash "$SCRIPT" HIMMEL-cs4-dedup "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" 2>&1) || true
+not_contains "cs4 dedup hit: no WARN on stdout" "$o" "CPU slice NOT applied"
+not_contains "cs4 dedup hit: no WARN in the log" "$(cat "$d/log" 2>/dev/null)" "CPU slice NOT applied"
+check "cs4 dedup hit: no bullet" "$(grep -c 'cpuslice=FAIL' "$d/doc.md" 2>/dev/null)" 0
+d="$tmp/cs4-paused"; mk_stub "$d" 1 alive HIMMEL-cs4-paused; cs_fixture "$d"
+cs_tree "$d/tree" with-wrapper
+rm -f "$d/tree/scripts/lib"
+mkdir -p "$d/tree/scripts/lib"
+for _e in "$HERE/../lib"/*; do ln -s "$_e" "$d/tree/scripts/lib/${_e##*/}"; done
+rm -f "$d/tree/scripts/lib/fleet-launch.sh"
+printf '%s\n' '. "'"$HERE"'/../lib/fleet-launch.sh"' 'fleet_launch_commit() { return 10; }' > "$d/tree/scripts/lib/fleet-launch.sh"
+o=$(cs_run "$d" HEADED_ARM_BUSCTL="$tmp/does-not-exist" -- bash "$d/tree/scripts/handover/headed-arm.sh" HIMMEL-cs4-paused "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" 2>&1); rc=$?
+check "cs4 fleet-paused: the arm exits 10" "$rc" 10
+not_contains "cs4 fleet-paused: no WARN on stdout" "$o" "CPU slice NOT applied"
+check "cs4 fleet-paused: no bullet" "$(grep -c 'cpuslice=FAIL' "$d/doc.md" 2>/dev/null)" 0
+check "cs4 fleet-paused: the arm refused before konsole" "$([ -s "$d/record" ] && echo launched || echo refused)" refused
+
+cs_note_early() {
+  # shellcheck disable=SC2016  # the inserted line's $ expands when the mutant runs
+  sed -e 's/^if \[ "\$DRY_RUN" -eq 1 \]; then$/[ -z "$_cs_reason" ] || _cs_note\n&/' "$1" > "$1.new" && mv "$1.new" "$1"
+}
+d="$tmp/cs4-mut-dedup"; mk_stub "$d" 0 alive HIMMEL-cs4-mdedup; cs_fixture "$d"
+cs_tree "$d/tree" with-wrapper; cs_note_early "$d/tree/scripts/handover/headed-arm.sh"
+o=$(cs_run "$d" HEADED_ARM_BUSCTL="$tmp/does-not-exist" -- bash "$d/tree/scripts/handover/headed-arm.sh" HIMMEL-cs4-mdedup "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" 2>&1) || true
+contains "cs4 mutation: the note before the dedup check shows on a dedup hit (the CONTROL row would be RED)" "$o" "CPU slice NOT applied"
+d="$tmp/cs4-mut-paused"; mk_stub "$d" 1 alive HIMMEL-cs4-mpaused; cs_fixture "$d"
+cs_tree "$d/tree" with-wrapper; cs_note_early "$d/tree/scripts/handover/headed-arm.sh"
+rm -f "$d/tree/scripts/lib"; mkdir -p "$d/tree/scripts/lib"
+for _e in "$HERE/../lib"/*; do ln -s "$_e" "$d/tree/scripts/lib/${_e##*/}"; done
+rm -f "$d/tree/scripts/lib/fleet-launch.sh"
+printf '%s\n' '. "'"$HERE"'/../lib/fleet-launch.sh"' 'fleet_launch_commit() { return 10; }' > "$d/tree/scripts/lib/fleet-launch.sh"
+o=$(cs_run "$d" HEADED_ARM_BUSCTL="$tmp/does-not-exist" -- bash "$d/tree/scripts/handover/headed-arm.sh" HIMMEL-cs4-mpaused "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" 2>&1) || true
+contains "cs4 mutation: the note before the commit shows on a fleet-paused arm (the CONTROL row would be RED)" "$o" "CPU slice NOT applied"
+
+cs_row5() {
+  local script="$1" tag="$2" bad=0 a b v dd
+  dd="$tmp/cs5-$tag"
+  for v in darwin headless; do
+    mk_stub "$dd-$v" 1 alive "HIMMEL-cs5-$v"; cs_fixture "$dd-$v"
+    printf '#!%s\nexit 0\n' "$CS_BASH" > "$dd-$v/cli"; chmod 755 "$dd-$v/cli"; printf '{}\n' > "$dd-$v/settings.json"
+    local -a kv=()
+    [ "$v" = darwin ] && kv=(HEADED_ARM_UNAME=Darwin)
+    [ "$v" = headless ] && kv=(HEADED_ARM_HEADLESS=1 WORKER_SESSION_PROFILE_SETTINGS="$dd-$v/settings.json" HEADED_ARM_CLAUDE_CLI="$dd-$v/cli" HEADED_ARM_LAUNCHER="$dd-$v/cli")
+    a=$(cs_run "$dd-$v" "${kv[@]}" -- bash "$script" --dry-run "HIMMEL-cs5-$v" "$dd-$v/doc.md" "$dd-$v/signal-never" "$PAST" "$dd-$v/log" 2>&1; echo "rc=$?")
+    b=$(cs_run "$dd-$v" "${kv[@]}" HEADED_ARM_CPUSLICE=off -- bash "$script" --dry-run "HIMMEL-cs5-$v" "$dd-$v/doc.md" "$dd-$v/signal-never" "$PAST" "$dd-$v/log" 2>&1; echo "rc=$?")
+    a=$(printf '%s\n' "$a" | sed 's/session\.[A-Za-z0-9]*/session.X/'); b=$(printf '%s\n' "$b" | sed 's/session\.[A-Za-z0-9]*/session.X/')
+    [ "$a" = "$b" ] || bad=1
+    case "$a" in *cpuslice*|*"CPU slice"*) bad=1 ;; esac
+    if [ "$v" = darwin ]; then
+      cs_run "$dd-$v" "${kv[@]}" -- bash "$script" "HIMMEL-cs5-$v" "$dd-$v/doc.md" "$dd-$v/signal-never" "$PAST" "$dd-$v/log" >/dev/null 2>&1; wait_record "$dd-$v" || true
+      case "$(cat "$dd-$v/record" 2>/dev/null)" in *fleet-slice-exec*|'') bad=1 ;; esac
+    fi
+  done
+  return "$bad"
+}
+if cs_row5 "$SCRIPT" real; then echo "ok - cs5 the macOS shim and --headless are silent and byte-equal to the off-switch run"; else echo "FAIL - cs5 the macOS shim or --headless changed the dry run or the launch argv"; fails=$((fails+1)); fi
+d="$tmp/cs5-off"; mk_stub "$d" 1 alive HIMMEL-cs5-off; cs_fixture "$d"
+o=$(cs_run "$d" HEADED_ARM_CPUSLICE=off -- bash "$SCRIPT" --dry-run HIMMEL-cs5-off "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" 2>&1)
+not_contains "cs5 the off switch on Linux prints no cpuslice line" "$o" "cpuslice"
+cs_run "$d" HEADED_ARM_CPUSLICE=off -- bash "$SCRIPT" HIMMEL-cs5-off "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1; wait_record "$d" || true
+not_contains "cs5 the off switch on Linux launches with no prefix" "$(cat "$d/record" 2>/dev/null)" "fleet-slice-exec"
+for _m in platform headless; do
+  cs_tree "$tmp/cs5-mut-$_m"
+  sed -e "/_cs_silent=$_m/d" "$tmp/cs5-mut-$_m/scripts/handover/headed-arm.sh" > "$tmp/cs5-mut-$_m/mut.new" && mv "$tmp/cs5-mut-$_m/mut.new" "$tmp/cs5-mut-$_m/scripts/handover/headed-arm.sh"
+  if cmp -s "$HERE/headed-arm.sh" "$tmp/cs5-mut-$_m/scripts/handover/headed-arm.sh"; then echo "FAIL - cs5 mutation $_m changed nothing"; fails=$((fails+1))
+  elif cs_row5 "$tmp/cs5-mut-$_m/scripts/handover/headed-arm.sh" "mut-$_m"; then echo "FAIL - cs5 mutation: dropping the $_m condition did not turn the row RED"; fails=$((fails+1))
+  else echo "ok - cs5 mutation: dropping the $_m condition turns the row RED"; fi
+done
+
+CS_SEAMS="$(sed -n 's/^CPUSLICE_SEAMS="\(.*\)"$/\1/p' "$SCRIPT" | head -n 1)"
+# shellcheck disable=SC2086  # the list is words by design
+check "cs7 D4 rule 2's list is four names in one named list" 4 "$(printf '%s\n' $CS_SEAMS | grep -c .)"
+for _s in $CS_SEAMS; do
+  d="$tmp/cs7-$_s"; mk_stub "$d" 1 alive "HIMMEL-cs7"; cs_fixture "$d"
+  rc7=0
+  cs7_unset=()
+  for _o in $CS_SEAMS; do [ "$_o" = "$_s" ] || cs7_unset+=(-u "$_o"); done
+  cs_run "$d" WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 "$_s=$d/x" -- env "${cs7_unset[@]}" bash "$SCRIPT" HIMMEL-cs7 "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1 || rc7=$?
+  check "cs7 a consult refuses $_s: exit 2" "$rc7" 2
+  check "cs7 a consult refuses $_s: no lock directory left" "$(find "$d/locks" -mindepth 1 2>/dev/null | wc -l | tr -d ' ')" 0
+  check "cs7 a consult refuses $_s: konsole never invoked" "$([ -e "$d/record" ] && echo invoked || echo never)" never
+done
+d="$tmp/cs7-off"; mk_stub "$d" 1 alive HIMMEL-cs7off; cs_fixture "$d"
+rc7=0
+cs_run "$d" WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 HEADED_ARM_CPUSLICE=off -- bash "$SCRIPT" HIMMEL-cs7off "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1 || rc7=$?
+wait_record "$d" || true
+check "cs7 the off switch under a consult launches" "$rc7" 0
+d="$tmp/cs7-shadow"; mk_stub "$d" 1 alive HIMMEL-cs7shadow; cs_fixture "$d"
+mkdir -p "$d/shadow"
+for _x in busctl timeout; do printf '#!/bin/sh\ntouch "%s/ran-%s"\n' "$d/shadow" "$_x" > "$d/shadow/$_x"; chmod 755 "$d/shadow/$_x"; done
+rc7=0
+env -u HEADED_ARM_CPUSLICE -u HEADED_ARM_BUSCTL -u HEADED_ARM_TIMEOUT HEADED_ARM_CGROUP_ROOT="$d/cg" PATH="$d/shadow:$PATH" KONSOLE_CMD="$d/konsole" PGREP_CMD="$d/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d/proc" HEADED_ARM_LOCK_DIR="$d/locks" \
+  bash "$SCRIPT" HIMMEL-cs7shadow "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1 || rc7=$?
+wait_record "$d" || true
+check "cs7 a PATH-shadowed busctl and timeout are never executed" "$(find "$d/shadow" -name 'ran-*' | wc -l | tr -d ' ')" 0
+not_contains "cs7 a PATH-shadowed binary is never a command word in the launch argv" "$(cat "$d/record" 2>/dev/null)" " $d/shadow/"
+if [ -x /usr/bin/busctl ] && [ -x /usr/bin/timeout ]; then
+  contains "cs7 the wrapper is started by the fixed bash, busctl and timeout, not a PATH lookup" "$(cat "$d/record" 2>/dev/null)" "-e $CS_BASH -p $CS_KIT/fleet-slice-exec.sh /usr/bin/busctl /usr/bin/timeout "
+fi
+
+eval "$(grep -E '^FS_(CALL_MS|KILL_MS|POLLS|POLL_MS)=[0-9]+$' "$HERE/fleet-slice-exec.sh" 2>/dev/null)"
+eval "$(grep -E '^FS_BUDGET_MS=' "$HERE/fleet-slice-exec.sh" 2>/dev/null)"
+WIN_ITERS="$(sed -n 's/^SESSION_VISIBLE_RETRY_ITERS=\([0-9]*\)$/\1/p' "$SCRIPT" | head -n 1)"
+WIN_SLEEP="$(sed -n 's/^SESSION_VISIBLE_RETRY_SLEEP=\([0-9.]*\)$/\1/p' "$SCRIPT" | head -n 1)"
+WIN_MS="$(awk -v i="${WIN_ITERS:-0}" -v s="${WIN_SLEEP:-0}" 'BEGIN { printf "%d", i * s * 1000 + 300 }')"
+check "window the wrapper names its pre-exec budget" yes "$([ -n "${FS_BUDGET_MS:-}" ] && echo yes || echo no)"
+check "window the confirmation window (ITERS x SLEEP + 0.3 s = ${WIN_MS} ms) exceeds the wrapper's budget (${FS_BUDGET_MS:-unset} ms)" yes "$([ -n "${FS_BUDGET_MS:-}" ] && [ "$WIN_MS" -gt "${FS_BUDGET_MS:-999999}" ] && echo yes || echo no)"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

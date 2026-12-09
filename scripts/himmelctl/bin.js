@@ -130,6 +130,11 @@ commands:
                           <spec> is plugin@marketplace, or a bare name when
                           unambiguous; --dry-run prints the plugin-toggle
                           commands instead of running them
+  skill-scan [--stage2] [--report-dir <dir>] [<path>...]
+                          SkillSpector scan of every skill directory under each
+                          path (default: here). Stage 1 static + OSV by default;
+                          --stage2 adds the AI review via an API key only.
+                          exit 0 clean, 1 findings, 2 not scanned, 4 blocked
   status                  read-only severity diff of installed vs desired items;
                           run from the adopted project's root for project scope,
                           or from the himmel checkout for user scope
@@ -5494,6 +5499,9 @@ async function main() {
   }
   if (argv[0] === 'profile') {
     return cmdProfile(argv.slice(1));
+  }
+  if (argv[0] === 'skill-scan') {
+    return require('./lib/skill-scan.js').runSkillScan(argv.slice(1), { repoRoot: repoRoot() });
   }
   const args = parseArgs(argv);
   if (typeof process.exitCode === 'number') return undefined;

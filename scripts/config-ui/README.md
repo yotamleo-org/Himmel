@@ -59,7 +59,7 @@ kind decides). A row that judges one repo carries `repo`: the doctor's C33 and C
 `qmd-himmel-collection` are `project` rows with `repo: himmel`, and a feed saved under another project drops them,
 so they count only toward himmel. The `fix.by` is `configure` (a setting a Configure tile writes, `fix.tile` names it:
 **Open in Configure**), `operator` (only you can run it: **Copy command**) or `chief` (no button). A project's chief
-row reads **chief is on it** only while the Fleet read finds a live chief session of that project (a console session
+row reads **chief is on it** only while the Fleet read finds a live chief session of that project (a session
 named `<KEY>-…`, the key being the project's name uppercased), **for the chief · none running** when it finds none, and
 **for the chief** until the read lands or on another project's page. A shared row and a firing alert (`shared` tag)
 name the himmel chief the same way: **himmel chief is on it** only while a `HIMMEL-…` chief is live, **for the himmel

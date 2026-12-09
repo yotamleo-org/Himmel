@@ -48,6 +48,7 @@ import { readConfLayers } from "./conf-layers";
 import { envFileOf, readCap, writeCap } from "./fleet-cap";
 import { applyWrite, KEY_RE, parseWrite, projectKeyOf, type WriteResult } from "./jira-write";
 import { applyLocalWrite, parseLocalWrite, readLocalItems } from "./local-tracker";
+import { telegramGroupWrite } from "./telegram-groups";
 import { accountCreate, secretWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
 import { clearedCookie, createAuth, sessionCookie, writeLogin } from "./login";
 
@@ -812,13 +813,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const q = new URL(req.url).searchParams, board = path.endsWith("board");
         const name = q.get(board ? "console" : "worker");
-        if (!validName(name)) return new Response(board ? "bad console" : "bad worker", { status: 400 });
+        if (!validName(name)) return new Response(board ? "bad chief" : "bad worker", { status: 400 });
         const doc = await findDoc(env.HANDOVER_DIR || "", name);
         if (!doc) return new Response("no such doc", { status: 404 });
         if (!board) return new Response(String(scrub(readFileSync(doc, "utf8").slice(0, 200_000), (v) => redactOut(v))), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
         const [r, { sections, error: sections_error }] = await Promise.all([readBoardFile(doc), readSectionsFile(doc)]);
         const extra = { sections, ...(sections_error ? { sections_error } : {}) };
-        return r ? json(scrub({ ...(r.body as object), ...extra }, (v) => redactOut(v))) : json(scrub({ error: "no board file for this console", ...extra }, (v) => redactOut(v)), 503);
+        return r ? json(scrub({ ...(r.body as object), ...extra }, (v) => redactOut(v))) : json(scrub({ error: "no board file for this chief", ...extra }, (v) => redactOut(v)), 503);
       }
       if (path.startsWith("/api/agui/")) {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -849,7 +850,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
       if (path === "/api/graph-choices" && req.method === "GET") { const g = await readGraph(env); return json(redactOut(g.body), g.status); }
-      if (path !== "/api/board/drift-refresh" && path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/report-settings" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/graph-choices" && path !== "/api/fleet-cap" && path !== "/api/roadmap/write" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
+      if (path !== "/api/board/drift-refresh" && path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/report-settings" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/graph-choices" && path !== "/api/fleet-cap" && path !== "/api/roadmap/write" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
       if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
@@ -873,6 +874,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/vm") { const v = writeVm(b as Record<string, unknown>); return json(redactOut(v.body), v.status); }
       if (path === "/api/roadmap/write") return roadmapWriteRoute(b as Record<string, unknown>);
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
+      if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, serviceMode: !!opts.noIdle, session }));
       if (path === "/api/setup/account") return setupWriteRoute(() => accountCreate(b as Record<string, unknown>, accountOpts));
       if (path === "/api/setup/verify") return verifyRoute();
       if (path === "/api/board/drift-refresh") return driftRefreshRoute();
@@ -918,7 +920,13 @@ export function launchUrl(base: string, token: string, o: { landing: "fleet" | "
 export function rebuildAguiIfStale(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB): void {
   if (existsSync(join(dist, "index.html")) && !aguiStale(dist, web)) return;
   log("himmelctl: ui: rebuilding the AG-UI page");
-  buildAgui(web);
+  try {
+    buildAgui(web);
+  } catch {
+    log("himmelctl: ui: the AG-UI build failed; reinstalling its packages once and retrying");
+    execFileSync("bun", ["install", "--force", "--frozen-lockfile"], { cwd: web, stdio: ["ignore", 2, 2] });
+    execFileSync("bun", ["run", "build"], { cwd: web, stdio: ["ignore", 2, 2] });
+  }
 }
 
 function buildAgui(web: string): void {

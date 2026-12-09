@@ -2791,19 +2791,57 @@ test('with the station grant a judge, critic or eval chain of sub alone runs on 
   }
 });
 
-test('operator opt-in does not let a mixed chain reach sub on a local refusal', () => {
-  for (const missing of ['A', 'B']) {
+test('a local refusal of one chain account moves on to the next paid account and never reaches sub while one is left', () => {
+  for (const kind of ['judge', 'bulk']) {
+    for (const missing of ['A', 'B']) {
+      const f = fixture();
+      stationGrant(f.dir);
+      native(f, 10);
+      const env = keyFiles(f);
+      rmSync(join(f.dir, `key-${missing}.env`));
+      const r = launch(env, { HIMMEL_API_CHAIN: 'A,B,sub', HIMMEL_API_KIND: kind,
+        HIMMEL_API_FALLBACK: undefined, STUB_FB_OUT: FB_OK });
+      assert.equal(r.status, 0, `${kind} ${missing}: ${r.stderr}`);
+      assert.deepEqual(keysUsed(f), [missing === 'A' ? 'BBBB' : 'AAAA'], `${kind} ${missing}`);
+      assert.equal(fbCalls(f), 0, `${kind} ${missing}`);
+      assert.doesNotMatch(r.stdout, /from-sub/, `${kind} ${missing}`);
+    }
+  }
+});
+
+test('a provider refusal of the first account and a local refusal of the second still reach sub with the operator switch on', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  const env = keyFiles(f);
+  rmSync(join(f.dir, 'key-B.env'));
+  const r = launch(env, { HIMMEL_API_CHAIN: 'A,B,sub', HIMMEL_API_KIND: 'judge',
+    HIMMEL_API_FALLBACK: undefined, STUB_DEAD_TAILS: 'AAAA', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(keysUsed(f), ['AAAA']);
+  assert.equal(fbCalls(f), 1);
+  assert.match(r.stdout, /from-sub/);
+});
+
+test('when every paid account of the chain refuses locally, the operator switch lets the chain reach sub and without it the call is refused', () => {
+  for (const granted of [true, false]) {
     const f = fixture();
-    stationGrant(f.dir);
+    if (granted) stationGrant(f.dir);
     native(f, 10);
     const env = keyFiles(f);
-    rmSync(join(f.dir, `key-${missing}.env`));
-    const r = launch(env, { HIMMEL_API_CHAIN: 'A,B,sub', HIMMEL_API_KIND: 'judge',
-      HIMMEL_API_FALLBACK: undefined, STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
-    assert.equal(r.status, 2, r.stderr);
-    assert.match(r.stderr, /no key file for account/);
-    assert.deepEqual(keysUsed(f), missing === 'A' ? [] : ['AAAA']);
-    assert.equal(fbCalls(f), 0);
+    rmSync(join(f.dir, 'key-A.env'));
+    rmSync(join(f.dir, 'key-B.env'));
+    const r = launch(env, { HIMMEL_API_CHAIN: granted ? 'A,B,sub' : 'A,B', HIMMEL_API_KIND: 'judge',
+      HIMMEL_API_FALLBACK: undefined, STUB_FB_OUT: FB_OK });
+    assert.deepEqual(keysUsed(f), [], `granted ${granted}`);
+    if (granted) {
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(fbCalls(f), 1);
+      assert.match(r.stdout, /from-sub/);
+    } else {
+      assert.equal(r.status, 2, r.stderr);
+      assert.equal(fbCalls(f), 0);
+    }
   }
 });
 

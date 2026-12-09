@@ -647,6 +647,12 @@ run_hook Bash "for k in 1 2; do node \$J fix-version HIMMEL-\$k --add v1; done"
 run_hook Bash "cat keys | xargs -n1 node $JIRA get"
 [ "$RC" -eq 0 ] && pass "xargs over a read verb left alone" || fail "xargs read bounced (rc=$RC)"
 
+run_hook Bash "echo ACME-1 | xargs -I -h node $JIRA comment -h -h; node $JIRA versions | grep -v true | head"
+[ "$RC" -eq 2 ] && pass "xargs -I -h with trailing -h bounced" || fail "xargs -I -h write not bounced (rc=$RC)"
+
+run_hook Bash "echo --type=Task | xargs --replace=--help node $JIRA create --help; node $JIRA versions | grep -v true | head"
+[ "$RC" -eq 2 ] && pass "xargs --replace=--help create bounced" || fail "xargs --replace=--help write not bounced (rc=$RC)"
+
 run_hook Bash "echo 'for k in a b; do node $JIRA create --title x; done' > notes.md"
 [ "$RC" -eq 0 ] && pass "loop text inside quotes left alone" || fail "quoted loop text bounced (rc=$RC)"
 

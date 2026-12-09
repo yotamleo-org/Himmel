@@ -453,6 +453,31 @@ fi
 rm -rf "$sb30"
 fi
 
+echo "== Case 30b: a suite never launches a real CPU slice (HEADED_ARM_CPUSLICE=off, set after the env scrub) =="
+sb30b=$(mktemp -d -t himmel-suite-cpuslice.XXXXXX) || { fail "30b: mktemp failed"; sb30b=""; }
+if [ -n "$sb30b" ]; then
+mkdir -p "$sb30b/scripts"
+cat > "$sb30b/scripts/test-cpuslice.sh" <<'SHEOF'
+#!/usr/bin/env bash
+printf 'HEADED_ARM_CPUSLICE=%s\n' "${HEADED_ARM_CPUSLICE-unset}" > "$CPUSLICE_LOG"
+exit 0
+SHEOF
+chmod +x "$sb30b/scripts/test-cpuslice.sh"
+
+CPUSLICE_LOG="$sb30b/direct.log" env -u HEADED_ARM_CPUSLICE bash "$sb30b/scripts/test-cpuslice.sh"
+directrc30b=$?
+CPUSLICE_LOG="$sb30b/runner.log" env -u SUITE_TIER_MODE HEADED_ARM_CPUSLICE=on bash "$RUNNER" "$sb30b/scripts" >/dev/null 2>&1
+rc30b=$?
+direct30b=$(cat "$sb30b/direct.log" 2>/dev/null)
+runner30b=$(cat "$sb30b/runner.log" 2>/dev/null)
+if [ "$directrc30b" -eq 0 ] && [ "$direct30b" = "HEADED_ARM_CPUSLICE=unset" ] && [ "$rc30b" -eq 0 ] && [ "$runner30b" = "HEADED_ARM_CPUSLICE=off" ]; then
+  pass "30b: the runner exports HEADED_ARM_CPUSLICE=off to a suite after the scrub; plain bash leaves it unset"
+else
+  fail "30b: directrc=$directrc30b rc=$rc30b direct=[$direct30b] runner=[$runner30b] (want 0, HEADED_ARM_CPUSLICE=unset direct, HEADED_ARM_CPUSLICE=off via the runner)"
+fi
+rm -rf "$sb30b"
+fi
+
 echo "== Case 31: listing forks no tr per skip-list line per suite (129 before, a fixed few after) =="
 sb31=$(mktemp -d "${TMPDIR:-/tmp}/rst-case31.XXXXXX") || { fail "31: mktemp failed"; sb31=""; }
 if [ -n "$sb31" ]; then

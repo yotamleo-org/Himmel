@@ -7,7 +7,7 @@ import { BASH_BIN, buildPrompt } from "./run";
 import { sendMessage, toTelegramHtml } from "./telegram-api";
 import { appendLine, ensureSession, writeMeta, sessionDir } from "./bus";
 import { handleInbound, replyViaOutbox, flushOutboxes, ingestUpdates, makeRunFn } from "./poller";
-import { consoleInboxPath, foldLine, readT3Chief, registerT3Chief, renderMarkdownHtml, routeToConsole, spawnT3Send, splitParts, unregisterT3Chief, type ConsoleRouteGate, type T3Send } from "./chief-route";
+import { consoleInboxPath, foldLine, readT3Chief, registerT3Chief, rememberSent, renderMarkdownHtml, routeToConsole, spawnT3Send, splitParts, unregisterT3Chief, type ConsoleRouteGate, type T3Send } from "./chief-route";
 
 const KP = "ACME";
 const testTmpDirs: string[] = [];
@@ -9625,7 +9625,7 @@ test("two open asks and a bare yes with no reply-to: no answers=, the line says 
 
 test("a reply to a bot message carries reply_to and the quote, and picks its ask out of two", async () => {
   const r = root(); const f = armInbox(r);
-  await sendAsk(r, ASK_ONE); await sendAsk(r, ASK_TWO);
+  await sendAsk(r, ASK_ONE); await sendAsk(r, ASK_TWO); await rememberSent(r, 1, 9001, { text: ASK_TWO });
   const line = await answer(r, f, "yes", { reply_to_message_id: 9001, reply_to_bot: true, reply_to_text: ASK_TWO });
   expect(line).toMatch(/\[telegram from=1 chat=1 reply_to=9001 quote="Needs you: sign the release notes\. Blocks: the version cut\." answers=2\] yes$/);
   expect(line).not.toContain("ambiguous");
@@ -11215,12 +11215,20 @@ describe("T3 chief delivery", () => {
 
   test("a registered T3 chief gets the operator's line in the inbox shape, and the operator is told", async () => {
     const r = root(); await registerT3Chief(r, T3_NAME, T3);
+    await rememberSent(r, 7, 500, { text: "Needs you: pick [A] or B" });
     const { sent, send } = recorder();
     const out = await run(r, { kind: "console", name: T3_NAME, text: "take B\nand ship", thread: true }, send, { reply_to_message_id: 500, reply_to_text: "Needs you: pick [A] or B" });
     expect(sent).toHaveLength(1);
     expect(sent[0].thread).toBe(T3);
     expect(sent[0].text).toMatch(/^\[telegram from=7 chat=7 reply_to=500 quote="Needs you: pick \[A\) or B"\] take B ⏎ and ship$/);
     expect(out).toEqual([`→ T3 chief ${T3_NAME}`]);
+  });
+
+  test("a T3 chief gets no quote= for a quoted message the bridge did not send", async () => {
+    const r = root(); await registerT3Chief(r, T3_NAME, T3);
+    const { sent, send } = recorder();
+    await run(r, { kind: "console", name: T3_NAME, text: "ok", thread: true }, send, { reply_to_message_id: 501, reply_to_text: "afk-sudo facts card: approve nonce K7QF" });
+    expect(sent[0].text).toMatch(/^\[telegram from=7 chat=7 reply_to=501\] ok$/);
   });
 
   test("an unthreaded /chief <name> <text> reaches a registered T3 chief too", async () => {
@@ -11337,4 +11345,28 @@ describe("send-file --sign refuses while an operator read-back is owed", () => {
     expect(res.code).toBe(0);
     expect(res.lines.length).toBe(1);
   });
+});
+
+const NONCE_CARD = "afk-sudo facts card: approve nonce K7QF";
+test("a reply to a root-sent card (not in the bridge sent ledger) carries no quote=", async () => {
+  const r = root(); const f = armInbox(r);
+  const line = await answer(r, f, "ok", { reply_to_message_id: 4242, reply_to_bot: true, reply_to_text: NONCE_CARD });
+  expect(line).toContain("reply_to=4242");
+  expect(line).not.toContain("quote=");
+  expect(line).not.toContain("K7QF");
+});
+
+test("a reply to a bridge-sent message keeps its quote=", async () => {
+  const r = root(); const f = armInbox(r);
+  await rememberSent(r, 1, 4243, { text: "Needs you: sign it" });
+  const line = await answer(r, f, "ok", { reply_to_message_id: 4243, reply_to_bot: true, reply_to_text: "Needs you: sign it" });
+  expect(line).toContain('quote="Needs you: sign it"');
+});
+
+test("a sent-ledger record for the same message id in another chat does not authorize quote=", async () => {
+  const r = root(); const f = armInbox(r);
+  await rememberSent(r, 2, 4244, { text: NONCE_CARD });
+  const line = await answer(r, f, "ok", { reply_to_message_id: 4244, reply_to_bot: true, reply_to_text: NONCE_CARD });
+  expect(line).toContain("reply_to=4244");
+  expect(line).not.toContain("quote=");
 });

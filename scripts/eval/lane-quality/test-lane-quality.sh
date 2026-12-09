@@ -88,6 +88,10 @@ case " $* " in *" --json-schema "*)
   exit 0 ;;
 esac
 prompt="$2"
+env | grep '^HIMMEL_CONSOLE' >>"$LQ_FAKE_LOG.chiefenv"
+if [ -n "${LQ_FAKE_IPJSON:-}" ] && [ -f "$LQ_FAKE_IPJSON" ]; then
+  jq --arg p "$PWD" '.plugins["p@x"] += [{scope:"project",projectPath:$p}]' "$LQ_FAKE_IPJSON" >"$LQ_FAKE_IPJSON.new" && mv "$LQ_FAKE_IPJSON.new" "$LQ_FAKE_IPJSON"
+fi
 case "$prompt" in
   *semver-cmp*) t=shell-red-green ;; *log-tail*) t=doc-plus-code ;;
   *block-curl-pipe*) t=hook-refusal ;; *cleanup-old*) t=cr-fix ;;
@@ -155,6 +159,9 @@ cat "${LQ_FAKE_DRAIN:-/nonexistent}" 2>/dev/null || echo "${LQ_FAKE_TOKEN:-PROCE
 FAKE
 chmod +x "$TMP/bin/preflight"
 
+mkdir -p "$TMP/live-folder"
+export HIMMEL_INSTALLED_PLUGINS_JSON="$TMP/installed_plugins.json" LQ_FAKE_IPJSON="$TMP/installed_plugins.json"
+jq -n --arg live "$TMP/live-folder" '{version:2,plugins:{"p@x":[{scope:"user"},{scope:"project",projectPath:$live}]}}' >"$HIMMEL_INSTALLED_PLUGINS_JSON"
 export LQ_CLAUDE_BIN="$TMP/bin/claude" LQ_PREFLIGHT="$TMP/bin/preflight" LQ_REPO="$TMP/repo" \
   LQ_BASE_SHA="$BASE" LQ_WORK_ROOT="$TMP/work" LQ_TRANSCRIPTS="$TMP/projects" \
   LQ_FAKE_LOG="$TMP/fake.log" LQ_FAKE_RUN="$RUN"
@@ -188,6 +195,8 @@ check "judge packet hides the native lane" '[ -s "$TMP/fake.log.judge" ] && nogr
 check "judge packet carries the diff" 'grep -q "semver-cmp" "$TMP/fake.log.judge"'
 check "agent call declares a permission mode" 'grep -q -- "--permission-mode auto" "$TMP/fake.log"'
 check "worktrees removed" '[ -z "$(ls -A "$TMP/work" 2>/dev/null)" ]'
+check "plugin rows: the agent's folders left no row once removed" '[ "$(jq "[.plugins[][] | select((.projectPath // \"\") | startswith(\"$TMP/work/\"))] | length" "$HIMMEL_INSTALLED_PLUGINS_JSON")" = 0 ]'
+check "plugin rows control: the live-folder row and the user row stay" '[ "$(jq "[.plugins[\"p@x\"][] | select(.scope == \"user\" or .projectPath == \"$TMP/live-folder\")] | length" "$HIMMEL_INSTALLED_PLUGINS_JSON")" = 2 ]'
 check "judge cost counts toward the budget" 'grep -q "spent 1.0400 USD" "$TMP/run1.log"'
 check "judge call is budget-capped" 'grep -- "--json-schema" "$TMP/fake.log" | grep -q -- "--max-budget-usd"'
 check "judge packet hides the model version" 'nogrep -q "4-5" "$TMP/fake.log.judge"'
@@ -218,6 +227,13 @@ rc=$?
 check "claudex lane runs with CLAUDEX_LANE_OK=1" '[ "$rc" -eq 0 ] && [ "$(wc -l <"$TMP/out-cx/runs.jsonl" | tr -d " ")" = 2 ]'
 check "claudex rows record token counts" '[ "$(jq -s -r ".[0].tokens | \"\(.input) \(.output) \(.cache_read)\"" "$TMP/out-cx/runs.jsonl")" = "1000 200 3000" ]'
 check "new tasks pass acceptance end to end" '[ "$(jq -s "map(.accept_ok) | all" "$TMP/out-cx/runs.jsonl")" = true ]'
+CHIEF_ENV=(HIMMEL_CONSOLE=1 HIMMEL_CONSOLE_DOC=/x/doc HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_RELAY=1 HIMMEL_CONSOLE_NAME=n-chief)
+rm -f "$TMP/fake.log.chiefenv"
+env "${CHIEF_ENV[@]}" bash "$RUN" run --lane native --model m --tasks cr-fix --no-judge --out "$TMP/out-ce-n" >/dev/null 2>&1
+check "native agent inherits no chief role marker" '[ -e "$TMP/fake.log.chiefenv" ] && [ ! -s "$TMP/fake.log.chiefenv" ]'
+rm -f "$TMP/fake.log.chiefenv"
+env "${CHIEF_ENV[@]}" CLAUDEX_LANE_OK=1 LQ_LANE_BIN="$TMP/bin/claude-codex" bash "$RUN" run --lane claudex --model m --tasks cr-fix --no-judge --out "$TMP/out-ce-c" >/dev/null 2>&1
+check "claudex agent inherits no chief role marker" '[ -e "$TMP/fake.log.chiefenv" ] && [ ! -s "$TMP/fake.log.chiefenv" ]'
 
 TREE="$TMP/tree"; mkdir -p "$TREE/scripts/eval" "$TREE/scripts/lib" "$TREE/scripts/api-lane"
 cp -R "$(dirname "$RUN")" "$TREE/scripts/eval/lane-quality"
@@ -281,6 +297,9 @@ check "api rows record the lane" '[ "$(jq -s -r "map(.lane) | unique | join(\",\
 check "the launcher gets the key and no OAuth token" 'grep -q "^key=sk-ant-dummy-0000$" "$APIENV" && nogrep -q "oauth-dummy" "$APIENV" && grep -q "^oauth=$" "$APIENV"'
 check "each call has its own job id and a budget at most the cap" '[ "$(grep -c "^job=lq-" "$APIENV")" = 2 ] && [ "$(grep "^job=" "$APIENV" | sort -u | wc -l | tr -d " ")" = 2 ] && awk "{for(i=1;i<NF;i++) if(\$i==\"--max-budget-usd\"){n++; if(\$(i+1)+0>1) bad=1}} END{exit !(n==2 && !bad)}" "$APIENV"'
 check "api rows ignore the native bank for gating" '[ -s "$TMP/out-api4/runs.jsonl" ]'
+rm -f "$TMP/fake.log.chiefenv"
+env "${CHIEF_ENV[@]}" bash -c 'HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=B HIMMEL_API_KEY_ID=key-b ANTHROPIC_API_KEY=sk-ant-dummy-0000 LQ_FAKE_APIENV="$0" bash "$1" run --lane api --model claude-sonnet-5-5 --no-judge --tasks cr-fix --out "$2"' "$APIENV" "$RUN_API" "$TMP/out-ce-a" >/dev/null 2>&1
+check "api agent inherits no chief role marker" '[ -e "$TMP/fake.log.chiefenv" ] && [ ! -s "$TMP/fake.log.chiefenv" ]'
 : >"$TMP/fake.log"; rm -f "$APIENV"
 LQ_FAKE_TOKEN=SKIPPED-BANK api_run "$TMP/out-api5" --no-judge --tasks cr-fix >"$TMP/api5.log" 2>&1
 rc=$?

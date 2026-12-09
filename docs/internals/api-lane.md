@@ -213,8 +213,9 @@ letters, optionally ending in `sub`:
   `/usr/local/bin/node`, `/usr/bin/node`, or `/opt/homebrew/bin/node`, through `/usr/bin/env -i`.
   If none is available, the grant cannot be verified and the call uses the existing refusal.
   With the grant, `sub` alone works without an API account. A mixed chain reaches
-  `sub` only after every named account returns a provider credit or key refusal in order. A local refusal
-  such as a missing API key file ends that chain. An account skipped for budget can leave later API accounts available,
+  `sub` only after every named account has refused, whether with a provider credit or key refusal or locally
+  (a missing or unreadable key file, no roster key id, a key id that does not match). A local refusal moves the
+  call on to the next named account; it never ends the chain while a paid account is left. An account skipped for budget can leave later API accounts available,
   but a skipped account makes the subscription ineligible. The launch record identifies a subscription answer as
   `sub-fallback`. Other kinds may still end their chains in `sub`.
 - **The grant is the operator's switch, and it is off until set** (decision 1958, item 8). With

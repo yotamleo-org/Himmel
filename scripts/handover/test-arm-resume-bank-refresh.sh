@@ -19,6 +19,7 @@
 # Usage: bash scripts/handover/test-arm-resume-bank-refresh.sh
 # Exit:  0 = all pass, 1 = one or more failures.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ARM="$SCRIPT_DIR/arm-resume.sh"

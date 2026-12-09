@@ -70,11 +70,12 @@ for (const [model, input, output, read, w5, w1h] of LISTED) {
   });
 }
 
-test('every model the codex and Antigravity lanes name has a price row', () => {
+test('every model the codex and Antigravity lanes name has a price row, except the three unpriced Orchestrators', () => {
   const registry = JSON.parse(readFileSync(fileURLToPath(new URL('../lanes.json', import.meta.url)), 'utf8'));
   const named = registry.lanes.filter((l) => ['openai-codex', 'google-antigravity'].includes(l.provider)).flatMap((l) => (l.models ?? []).map((m) => m.id));
   assert.ok(named.length >= 15, `only ${named.length} models named`);
-  assert.deepEqual(named.filter((id) => !priceFor(id, rows)), []);
+  const noPublishedPrice = new Set(['gemini-pro-orchestrator', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator-argon']);
+  assert.deepEqual(named.filter((id) => !noPublishedPrice.has(id) && !priceFor(id, rows)), []);
 });
 
 test('(d) control: an Opus call still costs the Opus rate to the cent', () => {

@@ -13,6 +13,7 @@
 #   B. emission: at + crontab carry the helper for a registered name and are
 #      byte-identical otherwise; the WSL branch is untouched either way.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ARM="$HERE/arm-resume.sh"

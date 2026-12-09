@@ -378,6 +378,9 @@ own_test_catches() {
 
 drop_wt() {
   if [ "$1" -eq 1 ]; then rm -rf "$2" "$2.repo"; else git -C "$REPO" worktree remove --force "$2" >/dev/null 2>&1; fi
+  if [ -n "${HIMMEL_INSTALLED_PLUGINS_JSON:-}" ] || [ -z "${LQ_WORK_ROOT:-}" ]; then
+    bash "$HERE/../../setup/dedupe-plugin-installs.sh" --prune-gone --apply >/dev/null 2>&1 || true
+  fi
 }
 
 stem_of() {
@@ -424,6 +427,7 @@ run_task() {
   (
     cd "$wt" || exit 1
     export CLAUDE_END_SESSION_WIKI=0
+    for v in $(compgen -v HIMMEL_CONSOLE); do unset "$v"; done
     if [ "$LANE" = api ]; then
       unset CLAUDE_CODE_OAUTH_TOKEN
       export HIMMEL_API_JOB_ID="$call_id"

@@ -61,7 +61,7 @@ class Runtime(unittest.TestCase):
         if os.environ.get('FLEET_RUNTIME_EVIDENCE'):
             self.addCleanup(self.save_evidence)
         self.env = dict(os.environ, HOME=str(self.bucket), HIMMEL_FLEET_SLOTS=str(self.bucket / 'slots'),
-                        HIMMEL_POLICY_FOLLOWS_HOME='1')
+                        HIMMEL_POLICY_FOLLOWS_HOME='1', HEADED_ARM_CPUSLICE='off')
         self.doc = self.bucket / 'TEST-1-N1-worker.md'
         self.doc.write_text('---\ndescription: fixture brief\n---\n> **Prior art:** none found (offline fixture)\n\n# worker\n')
         self.m = self.bucket / 'chief.fleet.json'

@@ -5,6 +5,7 @@
 # fallback + discoverability warning). Uses --dry-run throughout so no
 # real scheduler jobs are created.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 

@@ -24,7 +24,7 @@ REAL_HOME="$HOME"
 case "$REAL_HOME" in
     "$TMP"|"$TMP"/*) echo "FAIL the operator's real \$HOME resolved under this suite's \$TMP — refusing to proceed"; exit 1 ;;
 esac
-unset HIMMEL_UNINSTALL_REAL_HOME HIMMEL_UNINSTALL_TEST_REAL_HOME \
+unset WET_CWD HIMMEL_UNINSTALL_REAL_HOME HIMMEL_UNINSTALL_TEST_REAL_HOME \
     TELEGRAM_CHANNEL_DIR BRIDGE_ROOT HIMMEL_USER_SETTINGS HIMMELCTL_CACHE_DIR \
     HIMMEL_PROVENANCE_DIR HIMMELCTL_SYSTEMD_USER_UNIT_DIR
 export HOME="$TMP/suitehome"
@@ -65,7 +65,8 @@ fake_intact() {
 }
 FAKE="$TMP/fakereal"
 PW_HOME=$(env HOME="$TMP/suitehome" PATH="$HBIN" bash -c '. "$1" --source-only && real_home_resolve' _ "$CLI" 2>/dev/null)
-case "$TMP" in "$PW_HOME"/*) B_CHK=c ;; *) B_CHK=b ;; esac
+PW_PHYS=$(cd "$PW_HOME" 2>/dev/null && pwd -P) || PW_PHYS=$PW_HOME
+case "$TMP" in "$PW_PHYS"/*) B_CHK=c ;; *) B_CHK=b ;; esac
 mk_fake "$FAKE"
 
 FLAGS=(--purge-state --yes --skip-tasks --skip-plugins --skip-hooks)
@@ -100,6 +101,20 @@ mkdir -p "$TMP/b/home"
 ln -s "$FAKE/.claude" "$TMP/b/home/.claude"
 HOME="$TMP/b/home" run_wet
 expect_refused "(b) nested .claude portal" "$B_CHK"
+
+XB=$(env -u TMPDIR mktemp -d -t uninstall-realhome-x.XXXXXX) || exit 1
+XROOT=$(mktemp -d "$XB/r.XXXXXX") || exit 1
+trap 'rm -rf "$TMP" "$XB"' EXIT
+case "$XROOT" in
+    "$PW_PHYS"/*) pass "(b3) skipped: system temp dir is inside the passwd home" ;;
+    *)
+        mk_fake "$XROOT/fake"
+        mkdir -p "$XROOT/home" "$XROOT/cwd"
+        ln -s "$XROOT/fake/.claude" "$XROOT/home/.claude"
+        WET_CWD="$XROOT/cwd" HOME="$XROOT/home" run_wet HIMMEL_UNINSTALL_TEST_REAL_HOME="$XROOT/fake"
+        expect_refused "(b3) nested .claude portal, scratch outside the passwd home" b "$XROOT/fake"
+        ;;
+esac
 
 mkdir -p "$TMP/c/home"
 HOME="$TMP/c/home" run_wet HIMMELCTL_CACHE_DIR="$FAKE/.claude/himmel"

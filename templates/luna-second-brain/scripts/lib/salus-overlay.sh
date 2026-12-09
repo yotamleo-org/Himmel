@@ -1,16 +1,7 @@
 #!/usr/bin/env bash
-# salus medical-vault overlay — apply the PHI-free overlay (_profiles/salus/)
-# onto a vault. Sourced by setup.sh (--medical) and the hermetic test.
-#
-# apply_salus_overlay <repo_root>
-#   - code/config assets (.claude/skills/medic, .claude/hooks/egress floor,
-#     .claude/settings.json) → always (re)installed (settings.json only if absent).
-#   - _-root scaffolds (_skin-photo-archive.md, _derm-visit-prep.template.md,
-#     _media/skin/) → scaffold-new ONLY; never overwrites operator content.
-#   - appends the medical posture block to _CLAUDE.md once (idempotent).
-#   - drops the .salus-profile marker (upgrade.sh gates on it) AND the .salus
-#     PHI guard marker — never overwrites an existing .salus.
-# Returns non-zero only on a missing overlay dir. bash 3.2-safe.
+# salus medical-vault overlay — apply_salus_overlay <repo_root> applies the PHI-free _profiles/salus/ overlay; sourced by setup.sh (--medical) and the hermetic test.
+# Always (re)installs the medic skill, egress floor and settings.json (only if absent); scaffolds never overwrite operator content.
+# Appends the posture block to _CLAUDE.md once, drops the .salus-profile and .salus markers (never overwriting .salus). bash 3.2-safe.
 apply_salus_overlay() {
   local repo_root="$1"
   local ov="$repo_root/_profiles/salus"

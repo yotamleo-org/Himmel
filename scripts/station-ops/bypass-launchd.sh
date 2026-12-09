@@ -70,7 +70,8 @@ if [ -n "$MANAGED" ]; then
     export PATH LC_ALL=C TZ=UTC
     unset POSIXLY_CORRECT TMOUT LOCPATH GCONV_PATH BYPASSD_LAUNCHER BYPASSD_SEND BYPASSD_POLL BYPASSD_SETTLE BYPASSD_TTL BYPASSD_CALL_TIMEOUT \
         BYPASSD_WATCHDOG_SECS BYPASSD_WATCHDOG_TICK BYPASSD_CHILD_PASS TELEGRAM_ACCESS_PATH BRIDGE_ROOT HANDOVER_DIR HIMMEL_CONFIG_DIR \
-        HIMMEL_ROUTE_GRANTS HIMMEL_TEST_FIXTURE
+        HIMMEL_ROUTE_GRANTS HIMMEL_TEST_FIXTURE BYPASSD_T3_BIN BYPASSD_T3_PROJECT BYPASSD_T3_SETTLE BYPASSD_T3_TIMEOUT T3M_DB T3CODE_HOME \
+        HIMMEL_PROFILE_SETTINGS_DIR
     set +o posix
     if [ "$(uname -s)" = Darwin ]; then unset XDG_RUNTIME_DIR; else XDG_RUNTIME_DIR="/run/user/$(id -u)"; export XDG_RUNTIME_DIR; fi
 fi
@@ -141,15 +142,17 @@ GG=$(jq -r '.telegram.chats["go-grants"] // empty | select(.state == "reply") | 
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 [ -z "$SERVICE" ] || unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_EXEC_PATH
 SELF_REL=scripts/station-ops/bypass-launchd.sh TIER_REL=scripts/station-ops/bypass-flag-tiers.tsv REG_REL=scripts/himmelctl/lib/bypass-flags.json
+LIB_REL=scripts/hooks/t3-maintainer-lib.sh
 gitd() { git --no-replace-objects -c core.fsmonitor=false -C "$REPO" "$@"; }
-for p in "$SELF_REL" "$TIER_REL" "$REG_REL"; do
+for p in "$SELF_REL" "$TIER_REL" "$REG_REL" "$LIB_REL"; do
     gitd diff --quiet --no-ext-diff --no-textconv HEAD -- "$p" || die "$p has uncommitted changes in $REPO: commit or restore it, then start again"
 done
 HEAD_SHA=$(gitd rev-parse HEAD 2>/dev/null) || die "cannot read HEAD of $REPO"
 L_SELF=$(gitd rev-parse --verify -q "$HEAD_SHA:$SELF_REL" 2>/dev/null) || die "cannot read $SELF_REL at HEAD"
 L_TIERS=$(gitd rev-parse --verify -q "$HEAD_SHA:$TIER_REL" 2>/dev/null) || die "cannot read $TIER_REL at HEAD"
 L_REG=$(gitd rev-parse --verify -q "$HEAD_SHA:$REG_REL" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
-LOADED="${L_SELF:0:12}/${L_TIERS:0:12}/${L_REG:0:12}"
+L_LIB=$(gitd rev-parse --verify -q "$HEAD_SHA:$LIB_REL" 2>/dev/null) || L_LIB=''
+LOADED="${L_SELF:0:12}/${L_TIERS:0:12}/${L_REG:0:12}/${L_LIB:0:12}"
 REG_JSON=$(gitd cat-file blob "$L_REG" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
 REG_NAMES=$(jq -r '.flags[].name' <<<"$REG_JSON" 2>/dev/null)
 [ -n "$REG_NAMES" ] || die "cannot read $REG_REL at HEAD: no flags"
@@ -227,7 +230,7 @@ req_load() {
     REQ_TEXT=$(cat "$1" 2>/dev/null && printf x) || return 1 # read-sink-ok: the queue loop names queue files; --check --request names the operator's own file and prints only accepted or a refusal reason
     REQ_TEXT=${REQ_TEXT%x}
 }
-refuse() { mv "$1" "$1.refused"; log "REFUSED $2 $1"; send bypass-result "bypass-launchd refused $(basename "$1"): $2"; }
+refuse() { mv "$1" "$1.refused"; log "REFUSED $2 $1"; send bypass-refusal "bypass-launchd refused $(basename "$1"): $2"; }
 live() { [ ! -e "$Q/stop" ] && [ "$(date +%s)" -lt "$EXPIRES" ]; }
 deadline() { if [ "$until" = forever ]; then echo $(( $(date +%s) + TTL )); else echo "$EXPIRES"; fi; }
 launch_env() {
@@ -405,6 +408,186 @@ check_peer_untaint() {
     return 1
 }
 
+T3BASE="$HOMEDIR/.t3"
+T3BIN="${BYPASSD_T3_BIN:-$HOMEDIR/.t3/bin/t3}"
+T3PROJ="${BYPASSD_T3_PROJECT:-}"
+if [ -z "$T3PROJ" ]; then
+    T3PROJ=$(gitd rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && T3PROJ=${T3PROJ%/.git}
+    [ -n "$T3PROJ" ] || T3PROJ=$REPO
+fi
+T3SETTLE="${BYPASSD_T3_SETTLE:-30}"; [[ "$T3SETTLE" =~ ^[0-9]+(\.[0-9]+)?$ ]] || T3SETTLE=30
+T3TIMEOUT="${BYPASSD_T3_TIMEOUT:-120}"; [[ "$T3TIMEOUT" =~ ^[0-9]+$ ]] || T3TIMEOUT=120
+T3INST=claudeAgent_maintainer-hooks
+RETASK_MARK='> RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread'
+LIBCOPY="$W/t3m-lib.${L_LIB:0:12}.sh"
+if [ -n "$SERVICE" ]; then T3PFX=(env -i "${CHILD_BASE[@]}"); else T3PFX=(env ${strip[@]+"${strip[@]}"}); fi
+if [ "$(uname -s)" != Darwin ] && command -v setsid >/dev/null 2>&1; then
+    # shellcheck disable=SC2016 # the script text expands in the child bash, by design
+    GRP_LEAD=(setsid -w bash -c 'echo $$ >"$1" || exit 126; shift; exec "$@"' _)
+else
+    GRP_LEAD=(perl -e 'setpgrp(0,0); open(F, ">", shift) or exit 126; print F $$; close F; exec @ARGV')
+fi
+
+GRP_OUT='' GRP_TIMEOUT='' GRP_ALIVE='' GRP_PGID=''
+grp_run() {
+    local step=$1 bound=$2 grace=$3 in=${4:-/dev/null} pf pid t0 g0 rc
+    shift 4
+    pf="$W/t3m-$base.$step.pgid"; rm -f "$pf"
+    GRP_OUT='' GRP_TIMEOUT='' GRP_ALIVE='' GRP_PGID=''
+    "${GRP_LEAD[@]}" "$pf" "$@" <"$in" >"$pf.out" 2>"$pf.err" &
+    pid=$!; t0=$(date +%s)
+    while kill -0 "$pid" 2>/dev/null; do
+        [ $(( $(date +%s) - t0 )) -lt "$bound" ] || { GRP_TIMEOUT=1; break; }
+        heartbeat; sleep 0.1
+    done
+    GRP_PGID=$(cat "$pf" 2>/dev/null); [[ "$GRP_PGID" =~ ^[0-9]+$ ]] || GRP_PGID=''
+    if [ -n "$GRP_TIMEOUT" ]; then
+        if [ -n "$GRP_PGID" ]; then kill -TERM -- "-$GRP_PGID" 2>/dev/null; else kill -TERM "$pid" 2>/dev/null; fi
+        g0=$(date +%s)
+        while [ $(( $(date +%s) - g0 )) -lt "$grace" ]; do
+            if [ -n "$GRP_PGID" ]; then kill -0 -- "-$GRP_PGID" 2>/dev/null || break; else kill -0 "$pid" 2>/dev/null || break; fi
+            heartbeat; sleep 0.1
+        done
+        if [ -n "$GRP_PGID" ] && kill -0 -- "-$GRP_PGID" 2>/dev/null; then
+            kill -KILL -- "-$GRP_PGID" 2>/dev/null
+            log "KILLED-GROUP pgid=$GRP_PGID: t3 AppImage mount may be left behind"
+        fi
+        kill -KILL "$pid" 2>/dev/null
+    fi
+    wait "$pid" 2>/dev/null; rc=$?
+    GRP_OUT=$(cat "$pf.out" 2>/dev/null)
+    if [ -n "$GRP_PGID" ] && kill -0 -- "-$GRP_PGID" 2>/dev/null; then GRP_ALIVE=1; fi
+    [ -n "$GRP_ALIVE" ] || rm -f "$pf"
+    [ -z "$GRP_TIMEOUT" ] || rc=124
+    return "$rc"
+}
+t3call() { local step=$1 bound=$2 grace=$3 in=$4; shift 4; grp_run "$step" "$bound" "$grace" "$in" "${T3PFX[@]}" "$T3BIN" "$@"; }
+# shellcheck disable=SC2016 # the script text expands in the child bash, by design
+t3m_lib() { local step=$1; shift; grp_run "$step" 10 2 "" bash -c '. "$1"; shift; "$@"' _ "$LIBCOPY" "$@"; }
+t3_prep() {
+    [ -n "$L_LIB" ] || { REASON="t3-maintainer-lib missing at HEAD"; return 1; }
+    (umask 077; mkdir -p "$W" && gitd cat-file blob "$L_LIB" >"$W/.t3m-lib.$$" && mv -f "$W/.t3m-lib.$$" "$LIBCOPY") 2>/dev/null ||
+        { REASON="cannot stage the maintainer lib"; return 1; }
+}
+t3_cleanup() { rm -f "$W/t3m-$1".* 2>/dev/null; }
+t3_bad_key() {
+    local line key seen=" "
+    while IFS= read -r line || [ -n "$line" ]; do
+        [ -n "$line" ] || continue
+        key=${line%%=*}
+        case $line in *=*) ;; *) key=line ;; esac
+        case $1 in *" $key "*) ;; *) printf '%s' "$key"; return 0 ;; esac
+        case $seen in *" $key "*) printf '%s' "$key"; return 0 ;; esac
+        seen+="$key "
+    done < <(printf '%s' "$REQ_TEXT")
+    return 1
+}
+t3_probe() {
+    if t3call "$1" 10 2 "" thread list --base-dir "$T3BASE" --project "$T3PROJ" --json && [ -z "$GRP_TIMEOUT" ]; then return 0; fi
+    REASON="t3 server not reachable: open T3 Code"; return 1
+}
+t3_in_bucket() {
+    local n=${1##*/}
+    [ -n "$1" ] && [ "$1" = "$BUCKET/$n" ] && [ ! -L "$1" ] && [ -f "$1" ]
+}
+t3_ticket_ok() { [[ "$ticket" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]]; }
+t3_recommend_word() {
+    [[ "$recommend" =~ ^(go|no)$ || "$recommend" =~ ^no:[[:print:]]{1,60}$ ]] || return 1
+    case $recommend in go) word="Chief: GO" ;; no) word="Chief: NO" ;; *) word="Chief: NO — ${recommend#no:}" ;; esac
+}
+
+check_t3_maintainer_launch() {
+    local bad why="" line mre act sz bn kt dflt
+    REASON=""
+    ticket=$(field ticket); brief=$(field brief); model=$(field model); effort=$(field effort); branch=$(field branch)
+    chief=$(field chief); recommend=$(field recommend); blocks=$(field blocks); decision=$(field decision)
+    base=${1##*/}; base=${base%.req}
+    if bad=$(t3_bad_key " kind ticket brief model effort branch chief recommend blocks decision "); then REASON="malformed: $bad"; return 1; fi
+    [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$ ]] || why+="${why:+, }request-id"
+    t3_ticket_ok || why+="${why:+, }ticket"
+    [[ "$model" =~ ^claude-(opus|sonnet|haiku)-5-5$ ]] || why+="${why:+, }model"
+    [[ "$effort" =~ ^(low|medium|high|xhigh)$ ]] || why+="${why:+, }effort"
+    [[ "$branch" =~ ^[a-z0-9][a-z0-9._/-]{0,80}$ ]] && gitd check-ref-format "refs/heads/$branch" 2>/dev/null || why+="${why:+, }branch"
+    [[ "$chief" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$ ]] || why+="${why:+, }chief"
+    t3_recommend_word || why+="${why:+, }recommend"
+    [[ -z "$blocks" || "$blocks" =~ ^#[0-9]+([ ]#[0-9]+)*$ ]] || why+="${why:+, }blocks"
+    [[ -z "$decision" || "$decision" =~ ^[0-9]+$ ]] || why+="${why:+, }decision"
+    t3_in_bucket "$brief" || why+="${why:+, }brief-path"
+    if [ -n "$why" ]; then REASON="malformed: $why"; return 1; fi
+    sz=$(wc -c <"$brief" 2>/dev/null | tr -d '[:space:]')
+    [[ "$sz" =~ ^[0-9]+$ ]] && [ "$sz" -le 100000 ] || { REASON="brief is missing or over 100000 bytes"; return 1; }
+    line=$(head -n 1 "$brief")
+    [[ "$line" =~ ^ROUTE:\ [A-Za-z0-9][A-Za-z0-9\ :._-]*$ ]] || { REASON="brief has no ROUTE: first line"; return 1; }
+    line=$(head -n 60 "$brief" | grep -E '^[>* -]*\*\*Maintainer:\*\*' | head -n 1)
+    mre='^[>* -]*\*\*Maintainer:\*\*[[:space:]]+([A-Za-z0-9][A-Za-z0-9-]*)[[:space:]]+—[[:space:]]+(.*[^[:space:]])[[:space:]]*$'
+    act=''; [[ $line =~ $mre ]] && act=${BASH_REMATCH[1]}
+    [ "$act" = hook-edit ] || { REASON="brief has no Maintainer: hook-edit line"; return 1; }
+    bn=${brief##*/}; kt=$(printf '%s' "$bn" | sed -n 's/^\([A-Z][A-Z0-9]*-[0-9][0-9]*\).*/\1/p')
+    [ "$kt" = "$ticket" ] || { REASON="brief ticket does not match ticket="; return 1; }
+    grep -Fxq -- "$RETASK_MARK" "$brief" || { REASON="brief has no RETASK (maintainer) marker line"; return 1; }
+    t3_prep || return 1
+    dflt=$(gitd for-each-ref "refs/heads/$branch" 2>/dev/null) || { REASON="cannot read local branches"; return 1; }
+    [ -z "$dflt" ] || { REASON="branch exists locally"; return 1; }
+    grp_run lsremote 60 5 "" "${T3PFX[@]}" git --no-replace-objects -C "$REPO" ls-remote --heads origin "refs/heads/$branch" && [ -z "$GRP_TIMEOUT" ] ||
+        { REASON="cannot read origin"; return 1; }
+    [ -z "$GRP_OUT" ] || { REASON="branch exists on origin"; return 1; }
+    t3m_lib instok t3m_instance_ok "$T3INST" || { REASON="instance not provisioned: run S0/S1"; return 1; }
+    if [ "${2:-}" != after ]; then
+        if ! grp_run preflight 120 5 "" "${T3PFX[@]}" bash "$REPO/scripts/t3/launch-preflight.sh" check "$brief" --model "$model" --effort "$effort" --instance "$T3INST" --profile maintainer-hooks; then
+            line=$(tail -n 1 "$W/t3m-$base.preflight.pgid.err" 2>/dev/null | LC_ALL=C tr -d '\000-\037' | cut -c1-200)
+            REASON="REFUSED-PREFLIGHT ${line:-refused}"; return 1
+        fi
+        title="$ticket hook-edit $branch"
+        dflt=$(gitd symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null); dflt=${dflt#origin/}; dflt=${dflt:-main}
+        grp_run fetch 60 5 "" "${T3PFX[@]}" git --no-replace-objects -C "$REPO" fetch -q origin "$dflt" && [ -z "$GRP_TIMEOUT" ] ||
+            { REASON="cannot fetch origin/$dflt"; return 1; }
+        bsha=$(gitd rev-parse --verify -q "refs/remotes/origin/$dflt^{commit}" 2>/dev/null) && [ -n "$bsha" ] || { REASON="cannot read origin/$dflt"; return 1; }
+        bdflt=$dflt
+    fi
+    t3_probe check7 || return 1
+    return 0
+}
+
+check_t3_maintainer_send() {
+    local bad why="" sz
+    REASON=""
+    ticket=$(field ticket); thread=$(field thread); message=$(field message); chief=$(field chief)
+    recommend=$(field recommend); decision=$(field decision)
+    base=${1##*/}; base=${base%.req}
+    if bad=$(t3_bad_key " kind ticket thread message chief recommend decision "); then REASON="malformed: $bad"; return 1; fi
+    [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$ ]] || why+="${why:+, }request-id"
+    t3_ticket_ok || why+="${why:+, }ticket"
+    [[ "$thread" =~ ^[A-Za-z0-9:%-]{1,512}$ ]] || why+="${why:+, }thread"
+    [[ "$chief" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$ ]] || why+="${why:+, }chief"
+    t3_recommend_word || why+="${why:+, }recommend"
+    [[ -z "$decision" || "$decision" =~ ^[0-9]+$ ]] || why+="${why:+, }decision"
+    t3_in_bucket "$message" || why+="${why:+, }message-path"
+    if [ -n "$why" ]; then REASON="malformed: $why"; return 1; fi
+    sz=$(wc -c <"$message" 2>/dev/null | tr -d '[:space:]')
+    [[ "$sz" =~ ^[0-9]+$ ]] && [ "$sz" -gt 0 ] && [ "$sz" -le 100000 ] || { REASON="message is empty or over 100000 bytes"; return 1; }
+    msize=$sz
+    t3_prep || return 1
+    t3m_lib tinst t3m_thread_instance "$thread"; case $? in
+        0) [ "$GRP_OUT" = "$T3INST" ] || { REASON="not a maintainer-hooks thread"; return 1; } ;;
+        3) REASON="thread unknown"; return 1 ;;
+        *) REASON="not a maintainer-hooks thread"; return 1 ;;
+    esac
+    t3m_lib instok t3m_instance_ok "$T3INST" || { REASON="instance not provisioned: run S0/S1"; return 1; }
+    t3m_lib fwt t3m_thread_field "$thread" '$.worktreePath' || { REASON="thread is not on a linked worktree"; return 1; }
+    s_wt=$GRP_OUT
+    t3m_lib fbr t3m_thread_field "$thread" '$.branch' || { REASON="thread has no branch"; return 1; }
+    s_branch=$GRP_OUT
+    if [ "${2:-}" = after ]; then
+        [ "$s_wt" = "$ask_wt" ] && [ "$s_branch" = "$ask_branch" ] || { REASON="the thread moved since the ask"; return 1; }
+    else
+        t3m_lib ftitle t3m_thread_field "$thread" '$.title' || GRP_OUT='?'
+        s_title=$(printf '%s' "$GRP_OUT" | LC_ALL=C tr -d '\000-\037')
+        [ "${#s_title}" -le 120 ] || { REASON="thread title is over 120 characters"; return 1; }
+    fi
+    t3_probe check7 || return 1
+    return 0
+}
+
 file_id() { stat -c '%i %s' "$1" 2>/dev/null || stat -f '%i %z' "$1" 2>/dev/null; }
 file_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
 real_dir_or_absent() { { [ ! -e "$1" ] && [ ! -L "$1" ]; } || { [ -d "$1" ] && [ ! -L "$1" ]; }; }
@@ -472,6 +655,9 @@ check_request() {
     request_kind=$(field kind)
     if [ "$request_kind" = route-step ]; then check_route_step "$1"; return; fi
     if [ "$request_kind" = peer-untaint ]; then check_peer_untaint "$1"; return; fi
+    if [ "$request_kind" = t3-maintainer-launch ]; then check_t3_maintainer_launch "$1" "${2:-}"; return; fi
+    if [ "$request_kind" = t3-maintainer-send ]; then check_t3_maintainer_send "$1" "${2:-}"; return; fi
+    if [ -n "$request_kind" ]; then REASON="unknown kind"; return 1; fi
     brief=$(field brief); model=$(field model); chief=$(field chief)
     flags=$(field flags); effort=$(field effort); decision=$(field decision)
     api_account=$(field api_account); blocks=$(field blocks); recommend=$(field recommend); brake=$(field brake)
@@ -531,16 +717,18 @@ check_request() {
 }
 
 stale_now() {
-    local h s t r c=""
+    local h s t r l c=""
     STALE_CAUSE="" CURRENT=unreadable
     if ! h=$(gitd rev-parse --verify -q HEAD 2>/dev/null) || ! s=$(gitd rev-parse --verify -q "$h:$SELF_REL" 2>/dev/null) \
         || ! t=$(gitd rev-parse --verify -q "$h:$TIER_REL" 2>/dev/null) || ! r=$(gitd rev-parse --verify -q "$h:$REG_REL" 2>/dev/null); then
         STALE_CAUSE="cannot read HEAD"; return 0
     fi
-    CURRENT="${s:0:12}/${t:0:12}/${r:0:12}"
+    l=$(gitd rev-parse --verify -q "$h:$LIB_REL" 2>/dev/null) || l=''
+    CURRENT="${s:0:12}/${t:0:12}/${r:0:12}/${l:0:12}"
     [ "$s" = "$L_SELF" ] || c+="${c:+, }bypass-launchd.sh"
     [ "$t" = "$L_TIERS" ] || c+="${c:+, }bypass-flag-tiers.tsv"
     [ "$r" = "$L_REG" ] || c+="${c:+, }bypass-flags.json"
+    [ "$l" = "$L_LIB" ] || c+="${c:+, }t3-maintainer-lib.sh"
     [ -n "$c" ] || return 1
     STALE_CAUSE="$c changed"
 }
@@ -625,7 +813,7 @@ if [ -n "$SERVICE" ]; then
     [ -z "${NOTIFY_SOCKET:-}" ] || systemd-notify --ready >/dev/null 2>&1 || true
     heartbeat
 fi
-log "start pid=$$ until=$until head=${HEAD_SHA:0:12} self=${L_SELF:0:12} registry=${L_REG:0:12} tiers=${L_TIERS:0:12} grantable=$grantable${SERVICE:+ access=$ACCESS bridge=${INBOUND%/inbound.jsonl} home=$HOMEDIR}"
+log "start pid=$$ until=$until head=${HEAD_SHA:0:12} self=${L_SELF:0:12} registry=${L_REG:0:12} tiers=${L_TIERS:0:12} grantable=$grantable lib=${L_LIB:0:12}${SERVICE:+ access=$ACCESS bridge=${INBOUND%/inbound.jsonl} home=$HOMEDIR}"
 if [ -n "$SERVICE" ] && { [ -z "${NOTIFY_SOCKET:-}" ] || [ "$(uname -s)" = Darwin ]; }; then
     wp=(); case $- in *p*) wp=(-p) ;; esac
     "$BASH" ${wp[@]+"${wp[@]}"} "$0" --watch "$$" "$Q/.heartbeat" "$WSECS" "$WTICK" >/dev/null 2>&1 &
@@ -657,8 +845,21 @@ for pend in "$Q"/*.req.pending; do
             *) log "REFUSED recovery ${req##*/} ($GRANT_ERROR)" ;;
         esac
     elif grep -q '^granted_at=' "$pend" 2>/dev/null; then
+        rb=${req##*/}; rb=${rb%.req}
+        if [ "$pkind" = t3-maintainer-launch ] || [ "$pkind" = t3-maintainer-send ]; then
+            for pgf in "$W/t3m-$rb".*.pgid; do
+                [ -f "$pgf" ] || continue
+                opg=$(cat "$pgf" 2>/dev/null)
+                [[ "$opg" =~ ^[1-9][0-9]*$ ]] && kill -KILL -- "-$opg" 2>/dev/null
+            done
+        fi
         mv "$pend" "$req.failed"
-        if [ "$pkind" = peer-untaint ]; then
+        if [ "$pkind" = t3-maintainer-launch ] || [ "$pkind" = t3-maintainer-send ]; then
+            rm -f "$W/t3m-$rb".* 2>/dev/null
+            what="T3 UI"; [ "$pkind" = t3-maintainer-send ] && what="T3 thread"
+            log "INTERRUPTED ${req##*/} (a go was granted before the restart and the $pkind call may have run; file a new request)"
+            send bypass-failed "bypass request ${req##*/}: the daemon restarted after your go; check the $what before filing again. It was not re-run." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
+        elif [ "$pkind" = peer-untaint ]; then
             log "INTERRUPTED ${req##*/} (a go was granted before the restart and the taint may be partly cleared; file a new request)"
             send bypass-failed "Peer taint request ${req##*/}: the daemon restarted after your go; the taint may be partly cleared; file a new request if the session is still restricted." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
         else
@@ -666,6 +867,7 @@ for pend in "$Q"/*.req.pending; do
             send bypass-failed "bypass request ${req##*/}: the daemon restarted after your go, the launch may have run. It was not re-run; check the fleet and file a new request if needed." # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         fi
     else
+        rb=${req##*/}; rm -f "$W/t3m-${rb%.req}".* 2>/dev/null
         mv "$pend" "$req"; log "REQUEUE ${req##*/} (an ask in flight does not survive a restart)"
     fi
 done
@@ -675,16 +877,16 @@ after_route_go() {
     local req=$1 code=$2 stamp grant_host
     if ! live; then
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base (stop or expiry)"
-        send bypass-result "Route step $base: refused after your go because the queue stopped."; return 0
+        send bypass-refusal "Route step $base: refused after your go because the queue stopped."; return 0
     fi
     if stale_now; then
         mv "$req.pending" "$req"; log "STALE after go $base: go not used, re-queued"
-        send bypass-result "Route step $base: your go was not used. The request waits for a restart."
+        send bypass-refusal "Route step $base: your go was not used. The request waits for a restart."
         hold; return 3
     fi
     if ! require_unused_route_grant "$base"; then
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base ($REASON)"
-        send bypass-result "Route step $base: $REASON."; return 0
+        send bypass-refusal "Route step $base: $REASON."; return 0
     fi
     if ! stamp=$(date -u +%FT%TZ) || ! grant_host=$(hostname) || ! [[ "$grant_host" =~ ^[A-Za-z0-9._-]+$ ]] ||
         ! (umask 077; mkdir -p "$(dirname "$ROUTE_GRANTS")" &&
@@ -752,16 +954,16 @@ after_untaint_go() {
     local req=$1 code=$2
     if ! live; then
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base (stop or expiry)"
-        send bypass-result "Peer taint of $ut_sid: refused after your go because the queue stopped. Nothing was cleared."; return 0
+        send bypass-refusal "Peer taint of $ut_sid: refused after your go because the queue stopped. Nothing was cleared."; return 0
     fi
     if stale_now; then
         mv "$req.pending" "$req"; log "STALE after go $base: go not used, re-queued"
-        send bypass-result "Peer taint of $ut_sid: your go was not used. The request waits for a restart."
+        send bypass-refusal "Peer taint of $ut_sid: your go was not used. The request waits for a restart."
         hold; return 3
     fi
     if ! untaint_snapshot "$ut_sid" || [ "$UT_DIGEST" != "$AK_DIGEST" ]; then
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base (the taint changed since the ask)"
-        send bypass-result "Peer taint of $ut_sid: REFUSED after go: the taint changed since the ask. Nothing was cleared; file a new request if it is still needed."
+        send bypass-refusal "Peer taint of $ut_sid: REFUSED after go: the taint changed since the ask. Nothing was cleared; file a new request if it is still needed."
         return 0
     fi
     ut_record_grant "$req" "$code" || return 0
@@ -774,15 +976,107 @@ after_untaint_go() {
     return 0
 }
 
+t3_after_refuse() {
+    mv "$1.pending" "$1.refused"; log "REFUSED after go $base ($2)"
+    send bypass-refusal "bypass $request_kind $base: REFUSED after go ($2). Nothing ran."
+    t3_cleanup "$base"
+}
+t3_go_prologue() {
+    local req=$1 sha=$2 rsha=$3 orig=$4 copy=$5
+    if ! live || [ -L "$orig" ] || [ "$(sha256_of "$orig")" != "$sha" ] || [ "$(sha256_of "$copy")" != "$sha" ]; then
+        t3_after_refuse "$req" "stop, expiry, or the file changed since the ask"; return 1
+    fi
+    if stale_now; then
+        mv "$req.pending" "$req"; log "STALE after go $base: go not used, re-queued"
+        send bypass-refusal "bypass $request_kind $base: your go was not used, bypass-launchd runs older code than its checkout ($STALE_CAUSE). Nothing ran; the request waits for a restart and will be asked again."
+        t3_cleanup "$base"; hold; return 3
+    fi
+    if ! req_load "$req.pending" || [ "$(sha256_text "$REQ_TEXT")" != "$rsha" ]; then
+        t3_after_refuse "$req" "the request changed since the ask"; return 1
+    fi
+    return 0
+}
+t3_record_grant() {
+    GRANTED_AT=$(date -u +%FT%TZ)
+    printf 'granted_at=%s\ngo=%s\nsha=%s\n' "$GRANTED_AT" "$2" "$3" >>"$1.pending" || {
+        mv "$1.pending" "$1.failed"; log "GRANT-NOT-RECORDED $base"
+        send bypass-failed "bypass $request_kind $base: your go was not recorded (the request file cannot be written), so nothing ran. File a new request."
+        t3_cleanup "$base"; return 1
+    }
+}
+
+after_t3_launch_go() {
+    local req=$1 code=$2 sha=$3 rsha=$4 prc rc tid="" n rows out_timeout alive
+    t3_go_prologue "$req" "$sha" "$rsha" "$brief" "$W/t3m-$base.brief"; prc=$?
+    [ "$prc" -eq 0 ] || { [ "$prc" -eq 3 ] && return 3; return 0; }
+    check_t3_maintainer_launch "$req" after || { t3_after_refuse "$req" "$REASON"; return 0; }
+    bsha=$ask_bsha
+    t3_record_grant "$req" "$code" "$sha" || return 0
+    log "GRANT-START $base kind=t3-maintainer-launch go=$code"
+    t3call start "$T3TIMEOUT" 5 "$W/t3m-$base.brief" thread start --base-dir "$T3BASE" --provider "$T3INST" --model "$model" \
+        --option "effort=$effort" --worktree "$bsha" --branch "$branch" --title "$title" --json "$T3PROJ" -
+    rc=$? out_timeout=$GRP_TIMEOUT alive=$GRP_ALIVE
+    tid=$(jq -r '.threadId // empty' <<<"$GRP_OUT" 2>/dev/null)
+    [[ "$tid" =~ ^[A-Za-z0-9:%-]{1,512}$ ]] || tid=""
+    if [ "$rc" -eq 0 ] && [ -n "$tid" ]; then
+        mv "$req.pending" "$req.done"
+        log "GRANT $base kind=t3-maintainer-launch instance=$T3INST thread=$tid branch=$branch base=$bsha go=$code"
+        send bypass-result "bypass T3 maintainer launch $base: launched thread $tid on $branch (approved by your go code)."
+        t3_cleanup "$base"; return 0
+    fi
+    sleep "$T3SETTLE"; heartbeat
+    if t3call list 10 2 "" thread list --base-dir "$T3BASE" --project "$T3PROJ" --json && [ -z "$GRP_TIMEOUT" ] &&
+        rows=$(jq -r --arg t "$title" --arg p "$T3INST" --arg g "$GRANTED_AT" '[.[] | select(.title == $t and .providerInstanceId == $p and ((.createdAt // "") | sub("\\.[0-9]+Z$"; "Z")) >= $g)] | .[].threadId' <<<"$GRP_OUT" 2>/dev/null); then
+        n=$(printf '%s' "$rows" | grep -c .)
+        if [ "$n" -eq 1 ]; then
+            if t3m_lib field t3m_thread_field "$rows" '$.branch' && [ "$GRP_OUT" = "$branch" ]; then
+                mv "$req.pending" "$req.done"; log "LAUNCHED (read back) thread=$rows $base"
+                send bypass-result "bypass T3 maintainer launch $base: launched thread $rows on $branch (read back after a slow call)."
+                t3_cleanup "$base"; return 0
+            fi
+        elif [ "$n" -eq 0 ] && [ "$rc" -ne 0 ] && [ -z "$out_timeout" ] && [ -z "$alive" ]; then
+            mv "$req.pending" "$req.failed"; log "LAUNCH-FAILED $base rc=$rc"
+            send bypass-failed "bypass T3 maintainer launch $base: the launch failed (rc $rc) and no thread appeared; check the T3 UI before filing again."
+            t3_cleanup "$base"; return 0
+        fi
+    fi
+    mv "$req.pending" "$req.failed"; log "LAUNCH-UNKNOWN $base rc=$rc${out_timeout:+ timeout}"
+    send bypass-failed "bypass T3 maintainer launch $base: the outcome is unknown; check the T3 UI before filing again."
+    t3_cleanup "$base"
+    return 0
+}
+
+after_t3_send_go() {
+    local req=$1 code=$2 sha=$3 rsha=$4 prc rc out_timeout alive
+    t3_go_prologue "$req" "$sha" "$rsha" "$message" "$W/t3m-$base.msg"; prc=$?
+    [ "$prc" -eq 0 ] || { [ "$prc" -eq 3 ] && return 3; return 0; }
+    check_t3_maintainer_send "$req" after || { t3_after_refuse "$req" "$REASON"; return 0; }
+    t3_record_grant "$req" "$code" "$sha" || return 0
+    t3call send "$T3TIMEOUT" 5 "$W/t3m-$base.msg" thread send --base-dir "$T3BASE" "$thread" -
+    rc=$? out_timeout=$GRP_TIMEOUT alive=$GRP_ALIVE
+    if [ "$rc" -eq 0 ]; then
+        mv "$req.pending" "$req.done"; log "SENT $base kind=t3-maintainer-send thread=$thread go=$code"
+        send bypass-result "bypass T3 maintainer send $base: message sent to thread $thread (approved by your go code)."
+    elif [ -n "$out_timeout" ] || [ -n "$alive" ]; then
+        mv "$req.pending" "$req.failed"; log "SEND-UNKNOWN $base rc=$rc${out_timeout:+ timeout}"
+        send bypass-failed "bypass T3 maintainer send $base: the outcome is unknown; check the T3 thread before filing again."
+    else
+        mv "$req.pending" "$req.failed"; log "SEND-FAILED $base rc=$rc"
+        send bypass-failed "bypass T3 maintainer send $base: the send failed (rc $rc); check the T3 thread before filing again."
+    fi
+    t3_cleanup "$base"
+    return 0
+}
+
 after_go() {
     local req=$1 code=$2 sha=$3 rsha=$4 asked=$5 fleet=() lp lrc
     if ! live || [ -L "$brief" ] || [ "$(sha256_of "$brief")" != "$sha" ]; then
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base (stop, expiry, or brief changed since the ask)"
-        send bypass-result "bypass launch $base: refused after your go, the brief changed or the queue stopped. Nothing ran."; return 0
+        send bypass-refusal "bypass launch $base: refused after your go, the brief changed or the queue stopped. Nothing ran."; return 0
     fi
     if stale_now; then
         mv "$req.pending" "$req"; log "STALE after go $base: go not used, re-queued"
-        send bypass-result "bypass launch $base: your go was not used, the daemon runs older code than its checkout ($STALE_CAUSE). Nothing ran; the request waits for a restart and will be asked again." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
+        send bypass-refusal "bypass launch $base: your go was not used, the daemon runs older code than its checkout ($STALE_CAUSE). Nothing ran; the request waits for a restart and will be asked again." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
         hold; return 3
     fi
     if ! preflight; then
@@ -840,18 +1134,18 @@ while :; do
         if [ -L "$req.pending" ] || [ ! -f "$req.pending" ]; then
             IFS=$US read -r _ _ _ _ name _ <<<"${HELD[$hi]}"; HELD[hi]=''; rm -f "$held"
             mv "$req.pending" "$req.refused"; log "REFUSED after go $name (the request changed since the ask)"
-            send bypass-result "bypass launch $name: refused after your go, the request changed since you were asked. Nothing ran."; continue
+            send bypass-refusal "bypass launch $name: refused after your go, the request changed since you were asked. Nothing ran."; continue
         fi
         [ "$req.pending" -nt "$held" ] || continue
         IFS=$US read -r _ code sha rsha name asked <<<"${HELD[$hi]}"; HELD[hi]=''; rm -f "$held"
         age=$(( $(date +%s) - asked ))
         if [ "$age" -lt 0 ] || [ "$age" -ge "$TTL" ]; then
             mv "$req.pending" "$req.expired"; log "REFUSED after go $name (the go expired)"
-            send bypass-result "bypass launch $name: your go expired after 6 h. Nothing ran."; continue
+            send bypass-refusal "bypass launch $name: your go expired after 6 h. Nothing ran."; continue
         fi
         if ! req_load "$req.pending" || [ "$(sha256_text "$REQ_TEXT")" != "$rsha" ]; then
             mv "$req.pending" "$req.refused"; log "REFUSED after go $name (the request changed since the ask)"
-            send bypass-result "bypass launch $name: refused after your go, the request changed since you were asked. Nothing ran."; continue
+            send bypass-refusal "bypass launch $name: refused after your go, the request changed since you were asked. Nothing ran."; continue
         fi
         check_request "$req" || { mv "$req.pending" "$req.refused"; log "REFUSED $REASON $req"; continue; }
         log "RETRY $base: the request was touched since its go was held"
@@ -864,7 +1158,7 @@ while :; do
         case ${req##*/} in *[[:cntrl:]]*) mv "$req" "$req.refused"; log "REFUSED request name has a control character"; continue ;; esac
         req_load "$req" || { refuse "$req" "request unreadable"; continue; }
         check_request "$req" || { refuse "$req" "$REASON"; continue; }
-        if [ "$request_kind" != route-step ] && [ "$request_kind" != peer-untaint ] && ! preflight; then
+        if [ -z "$request_kind" ] && ! preflight; then
             mv "$req" "$req.refused"; log "REFUSED-PREFLIGHT $base $PF_REASON"
             tell_chief "$chief" "REFUSED-PREFLIGHT $base $PF_REASON — the operator was not asked; fix the cause and file a new request"
             continue
@@ -886,6 +1180,34 @@ Expires 6 h"
             mv "$req" "$req.pending" || continue
             log "ASK $base peer-untaint session=$ut_sid class=$UT_CLASS files=${#UT_ENTRIES[@]} pairs=$UT_NPAIRS ticket=$ticket chief=$chief"
             send bypass-ask "$(untaint_ask_text)"
+        elif [ "$request_kind" = t3-maintainer-launch ] || [ "$request_kind" = t3-maintainer-send ]; then
+            rsha=$(sha256_text "$REQ_TEXT")
+            if [ "$request_kind" = t3-maintainer-launch ]; then src=$brief tcopy="$W/t3m-$base.brief"; ask_bsha=$bsha
+            else src=$message tcopy="$W/t3m-$base.msg"; ask_wt=$s_wt ask_branch=$s_branch; fi
+            (umask 077; mkdir -p "$W" && cp -- "$src" "$tcopy") 2>/dev/null || { refuse "$req" "cannot copy the file"; continue; }
+            sha=$(sha256_of "$tcopy")
+            { [ ${#sha} -eq 64 ] && [ "$(sha256_of "$src")" = "$sha" ]; } || { t3_cleanup "$base"; refuse "$req" "file unreadable"; continue; }
+            tags=""
+            [ -z "$decision" ] || tags+=" · DECISION $decision"
+            [ -z "${blocks:-}" ] || [ "$request_kind" != t3-maintainer-launch ] || tags+=" · Blocks PRs: $blocks"
+            mv "$req" "$req.pending" || { t3_cleanup "$base"; continue; }
+            if [ "$request_kind" = t3-maintainer-launch ]; then
+                log "ASK $base kind=t3-maintainer-launch model=$model effort=$effort branch=$branch base=${bsha:0:12} chief=$chief sha=${sha:0:12}"
+                send bypass-ask "go $code → launch in T3 · no $code → refuse
+$ticket hook-edit worker on ${model#claude-} $effort (T3 Code, own worktree)
+instance $T3INST (skips the hook-integrity pin and write-fence pin/anchor for its own worktree)
+branch $branch from origin/$bdflt ${bsha:0:12} · brief sha ${sha:0:12}
+$word$tags
+Expires 6 h"
+            else
+                log "ASK $base kind=t3-maintainer-send thread=${thread:0:40} chief=$chief sha=${sha:0:12}"
+                send bypass-ask "go $code → send in T3 · no $code → refuse
+$ticket message to hook-edit worker thread ${thread:0:24} \"$s_title\"
+instance $T3INST · branch $s_branch · worktree ${s_wt##*/}
+message sha ${sha:0:12} · $msize bytes
+$word$tags
+Expires 6 h"
+            fi
         else
             rsha=$(sha256_text "$REQ_TEXT")
             sha=$(sha256_of "$brief"); [ ${#sha} -eq 64 ] || { refuse "$req" "brief unreadable"; continue; }
@@ -914,6 +1236,8 @@ Expires 6 h · brief sha ${sha:0:12}"
                 send bypass-result "Route step $base: $verdict, no grant recorded."
             elif [ "$request_kind" = peer-untaint ]; then
                 send bypass-result "Peer taint of $ut_sid: $verdict, nothing cleared."
+            elif [ "$request_kind" = t3-maintainer-launch ] || [ "$request_kind" = t3-maintainer-send ]; then
+                t3_cleanup "$base"; send bypass-result "bypass $request_kind $base: $verdict, nothing ran."
             else
                 send bypass-result "bypass launch $base: $verdict, nothing ran."
             fi
@@ -923,6 +1247,10 @@ Expires 6 h · brief sha ${sha:0:12}"
             after_route_go "$req" "$code" || [ $? -ne 3 ] || break
         elif [ "$request_kind" = peer-untaint ]; then
             after_untaint_go "$req" "$code" || [ $? -ne 3 ] || break
+        elif [ "$request_kind" = t3-maintainer-launch ]; then
+            after_t3_launch_go "$req" "$code" "$sha" "$rsha" || [ $? -ne 3 ] || break
+        elif [ "$request_kind" = t3-maintainer-send ]; then
+            after_t3_send_go "$req" "$code" "$sha" "$rsha" || [ $? -ne 3 ] || break
         else
             after_go "$req" "$code" "$sha" "$rsha" "$t0" || [ $? -ne 3 ] || break
         fi
