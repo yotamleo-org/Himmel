@@ -41,9 +41,9 @@
 #      passthrough, and translates it into a trusted `-c
 #      model_reasoning_effort="<value>"` override appended to pin_args (the
 #      caller-supplied `-c`/`--config` flag itself stays refused above; only
-#      this wrapper-computed override is emitted). Does NOT change the
-#      model selection below; this flag only lets the default (or a
-#      caller-named model) run at a non-default reasoning effort.
+#      this wrapper-computed override is emitted). With no flag, the pinned
+#      codex row's critics.json effort is used (refused if unusable); an
+#      unreadable registry pins no effort. The flag wins over the row.
 #   8. Watchdog + ledger: the wait below
 #      used to be UNBOUNDED, so a wedged headless run was invisible - no
 #      timeout, no kill, and (unlike the other dispatchers) no flow-run-ledger
@@ -752,21 +752,28 @@ if [ "$have_model" -eq 1 ]; then
 else
     EFFECTIVE_MODEL="$FALLBACK_MODEL"
     if [ -r "$CRITICS_FILE" ]; then
-        if ! EFFECTIVE_MODEL="$(node -e '
+        if ! ROW_PIN="$(NEED_EFFORT="$([ -n "$reasoning_effort" ] && echo 0 || echo 1)" node -e '
 const fs = require("fs");
+const levels = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 try {
     const registry = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-    const model = registry.panel.find(row => row.slug === "codex").model;
+    const row = registry.panel.find(row => row.slug === "codex");
+    const model = row.model;
     // pin_args is word-split below: reject whitespace, glob and flag injection.
     if (typeof model !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(model)) throw new Error("invalid codex model");
-    process.stdout.write(model);
+    if (process.env.NEED_EFFORT === "1" && !levels.includes(row.effort)) {
+        throw new Error("the codex row has no usable effort (" + (row.effort === undefined ? "missing" : JSON.stringify(row.effort)) + "; one of " + levels.join("|") + ")");
+    }
+    process.stdout.write(model + " " + (levels.includes(row.effort) ? row.effort : ""));
 } catch (error) {
-    console.error("dispatch-codex-exec.sh: cannot read codex critic model: " + error.message);
+    console.error("dispatch-codex-exec.sh: cannot read codex critic row: " + error.message);
     process.exit(2);
 }
 ' "$CRITICS_FILE")"; then
             exit 2
         fi
+        EFFECTIVE_MODEL="${ROW_PIN%% *}"
+        [ -n "$reasoning_effort" ] || reasoning_effort="${ROW_PIN#* }"
     fi
     pin_args="--model $EFFECTIVE_MODEL"
 fi
