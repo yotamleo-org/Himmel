@@ -595,7 +595,7 @@ run "B2 find -exec via a glob question mark" deny "$W" "find . -exe? sh -c 'chie
 run "B2 sed e via a variable" deny "$W" "x=-e; sed -n 1p \$x 'e chief-ctl ship foo' f"
 run "B2 sed e via brace expansion" deny "$W" "sed -n 1p {-e,} 'e chief-ctl ship foo' f"
 run "B2 rg --pre via brace expansion" deny "$W" "rg {--pre=sh,} chief-ctl f"
-run "B2 git diff --output via a variable" deny "$W" 'x=--output=/tmp/o; git diff $x -- scripts/chief/chief-ctl.sh'
+run "B2 git diff --output via a variable" deny "$W" 'x=--output=o.txt; git diff $x -- scripts/chief/chief-ctl.sh'
 run "B2 quoted variable is still an expansion" deny "$W" 'x=-exec; find . "$x" sh -c "chief-ctl ship foo" {} +'
 run "B2 control: quoted pattern names register" allow "$W" 'grep -n "chief-target.sh register" file'
 run "B2 control: quoted glob pattern" allow "$W" "find . -name '*chief.sh new*' -print"
