@@ -46,7 +46,7 @@ PUB="$FX/scripts/evidence/publish.sh"
 fg() { git -C "$FX" -c user.name=t -c user.email=t@t.invalid "$@"; }
 TFILES="scripts/evidence/record.sh scripts/evidence/render.mjs scripts/evidence/secret-scan.mjs scripts/evidence/compose.mjs scripts/evidence/publish.sh
 scripts/handover/chief-kit/redact.mjs scripts/guardrails/leak-classes.sh
-scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh .gitleaks.toml"
+scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh scripts/lib/pr-poll-own-comment.sh scripts/lib/prim.sh scripts/hooks/lib/hook-jq.sh .gitleaks.toml"
 mkdir -p "$FX"
 git -C "$FX" init -q -b main
 for p in $TFILES; do
@@ -631,6 +631,8 @@ tgh
 refused "(k) a bundle whose driver.sh drifted refuses at verify" 1 "hash-mismatch driver.sh"
 clean "(k) refusals"
 
+LEDGER="$HOME/.himmel/state/pr-poll/own-comments.tsv"
+rm -rf "${HOME:?}/.himmel"
 reset; mkgh l1; mt_ok l1
 cat > "$GH/comments.json" <<JSON
 [{"id":1001,"body":"old\n<!-- himmel:evidence-aaaa -->","user":{"login":"station-user"},"author_association":"MEMBER","html_url":"u1"},
@@ -639,6 +641,7 @@ cat > "$GH/comments.json" <<JSON
 JSON
 tgh
 if [ "$RC" -eq 0 ] && [ "$(opcount comment_patch)" -eq 1 ] && [ "$(opcount comment_post)" -eq 0 ] && grep '"op":"comment_patch"' "$GH/calls.jsonl" | grep -q '"id":1005'; then pass "(l) the newest own-login evidence comment is PATCHed"; else bad "(l) patch (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+awk -F'\t' '$1=="1005" && $3=="evidence-publish" && $4 ~ /^[1-9][0-9]*$/ {ok=1} END {exit !ok}' "$LEDGER" 2>/dev/null && pass "(l-ledger) a PATCHed evidence comment id is recorded in the own-comment ledger" || bad "(l-ledger) patch id missing; ledger='$(cat "$LEDGER" 2>/dev/null)'"
 [ "$(fxj comment-body "$GH" 1002)" = $'theirs\n<!-- himmel:evidence-bbbb -->' ] && [ "$(fxj comment-body "$GH" 1001)" = $'old\n<!-- himmel:evidence-aaaa -->' ] && pass "(l) another login's comment and an older own comment are untouched" || bad "(l) other comments changed"
 reset; mkgh l2; mt_ok l2
 cat > "$GH/comments.json" <<JSON
@@ -649,6 +652,12 @@ tgh
 if grep '"op":"comment_post"' "$GH/calls.jsonl" | grep -q '"input":"comment.json"' && ! grep '"op":"comment_post"' "$GH/calls.jsonl" | grep -q 'MEMBER\|Evidence\|body'; then pass "(m) the comment goes in by --input file, never inline in argv"; else bad "(m) input file"; fi
 [ "$(fxj comment-body "$GH" 1003)" = "$(cat "$B/EVIDENCE.final.md")" ] && pass "(m) the posted body equals the installed EVIDENCE.final.md bytes" || bad "(m) body differs from EVIDENCE.final.md"
 [ -f "$B/gate.json" ] && [ -f "$B/published.json" ] && ! printf '%s\n' "$OUT" | grep -q stray && pass "(m) the sidecars are installed in the bundle" || bad "(m) sidecars"
+awk -F'\t' '$1=="1003" && $3=="evidence-publish" && $4 ~ /^[1-9][0-9]*$/ {ok=1} END {exit !ok}' "$LEDGER" 2>/dev/null && pass "(l-ledger) a POSTed evidence comment id is recorded in the own-comment ledger" || bad "(l-ledger) post id missing; ledger='$(cat "$LEDGER" 2>/dev/null)'"
+reset; mkgh l3; mt_ok l3
+rm -rf "${HOME:?}/.himmel"; mkdir -p "$SUITE/ledger-target" "$HOME/.himmel/state"; ln -s "$SUITE/ledger-target" "$HOME/.himmel/state/pr-poll"
+tgh
+[ "$RC" -eq 0 ] && [ "$(opcount comment_post)" -eq 1 ] && grep -q '^EVIDENCE-PUBLISHED ' <<<"$OUT" && [ ! -s "$SUITE/ledger-target/own-comments.tsv" ] && pass "(l-ledger) a ledger that cannot be written does not fail the publish" || bad "(l-ledger) best-effort (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"
+rm -rf "${HOME:?}/.himmel"
 
 reset; mkgh n1; mt_ok n1
 printf '{"readback":{"body":"no marker here"}}\n' > "$GH/faults.json"
