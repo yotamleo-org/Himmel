@@ -30,13 +30,14 @@ function lockedAsync<T>(ctx: Ctx, fn: (l: Loaded) => Promise<T>): Promise<T> {
   return withLockAsync(ctx.dir, () => fn(loadOrThrow(ctx)));
 }
 
-export function claim(ctx: Ctx): RequestRow[] {
+export function claim(ctx: Ctx, onlyKeys?: string[]): RequestRow[] {
   return locked(ctx, (l) => {
     const lease = rmFence(ctx, l);
     const latest = latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k));
     const mine = `claimed:${lease.epoch}`;
     const out: RequestRow[] = [];
     for (const r of latest.values()) {
+      if (onlyKeys && !onlyKeys.includes(r.key)) continue;
       const claimedEpoch = /^claimed:(\d+)$/.exec(r.state)?.[1];
       if (r.state === mine) out.push(r);
       else if (r.state === 'open' || (claimedEpoch !== undefined && Number(claimedEpoch) < lease.epoch)) {
