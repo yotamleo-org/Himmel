@@ -1456,6 +1456,40 @@ class TestBoundedInference(unittest.TestCase):
         self.assertEqual(report["response"], "STUB-REPLY")
         self.assertEqual(len(self._ledger_lines()), 1)
 
+    def test_evaluator_failure_refuses_without_any_colab_call(self):
+        self._station(switch=True)
+        with StubColabEndpoint() as stub:
+            with mock.patch.object(self.mod.subprocess, "run", side_effect=FileNotFoundError("node")):
+                with self.assertRaises(self.mod.ColabEgressRefused):
+                    self._infer(stub, "salus")
+            self.assertEqual(stub.calls, [])
+
+    def test_ledger_write_failure_refuses_without_any_colab_call(self):
+        self._station(switch=True)
+        with StubColabEndpoint() as stub:
+            with mock.patch.object(self.mod.os, "write", return_value=1):
+                with self.assertRaises(self.mod.ColabEgressRefused):
+                    self._infer(stub, "salus")
+            self.assertEqual(stub.calls, [])
+
+    def test_symlinked_state_dir_refuses_the_ledger(self):
+        target = tempfile.mkdtemp(dir=self._tmp.name)
+        os.symlink(target, os.path.join(self._tmp.name, ".himmel"))
+        with self.assertRaises(self.mod.ColabEgressRefused):
+            self.mod._append_egress_ledger(self._tmp.name, {"v": 1})
+        self.assertEqual(os.listdir(target), [])
+
+    def test_model_id_with_trailing_newline_is_refused(self):
+        with StubColabEndpoint() as stub:
+            client = self.mod.ColabMcpClient(
+                url=stub.url, quota_project="p", token_provider=lambda: "tok", allow_loopback_http=True
+            )
+            with self.assertRaises(self.mod.ColabMcpError):
+                self.mod.run_bounded_inference(
+                    client, self.PROMPT, corpus="himmel-code", purpose="inference", model="stub/model\n"
+                )
+            self.assertEqual(stub.calls, [])
+
     def test_files_that_survive_cleanup_are_reported(self):
         self._station(switch=True)
         with StubColabEndpoint(stuck_files=True) as stub, mock.patch("sys.stderr", io.StringIO()) as err:

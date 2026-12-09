@@ -1168,6 +1168,7 @@ def check_colab_egress(corpus, purpose, home):
             text=True,
             timeout=15,
             check=False,
+            env={"PATH": os.environ.get("PATH", os.defpath)},
         )
         if proc.returncode == 0:
             verdict = json.loads(proc.stdout).get("verdict")
@@ -1182,6 +1183,8 @@ def _append_egress_ledger(home, entry):
     line = (json.dumps(entry, separators=(",", ":")) + "\n").encode("utf-8")
     try:
         state_dir = os.path.join(home, ".himmel")
+        if os.path.islink(state_dir):
+            raise OSError("state dir is a symlink")
         os.makedirs(state_dir, mode=0o700, exist_ok=True)
         flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
         fd = os.open(os.path.join(state_dir, "colab-egress.jsonl"), flags, 0o600)
@@ -1189,7 +1192,8 @@ def _append_egress_ledger(home, entry):
             st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_uid != os.getuid():
                 raise OSError("ledger is not a private regular file")
-            os.write(fd, line)
+            if os.write(fd, line) != len(line):
+                raise OSError("short ledger write")
         finally:
             os.close(fd)
     except OSError:
@@ -1238,7 +1242,7 @@ def run_bounded_inference(
         raise ColabEgressRefused("egress: the bounded Colab sender only does purpose inference")
     if not isinstance(prompt, str) or not prompt:
         raise ColabMcpError("prompt must be a non-empty string")
-    if not isinstance(model, str) or not _MODEL_RE.match(model):
+    if not isinstance(model, str) or not _MODEL_RE.fullmatch(model):
         raise ColabMcpError("model must be a plain model id (letters, digits, . _ / -)")
     home = home or _station_home()
     data = prompt.encode("utf-8")
@@ -1274,12 +1278,14 @@ def run_bounded_inference(
     except Exception as exc:
         failure = exc
     finally:
-        report["files_undeleted"] = _delete_job_files(session, job_dir)
-        report["runtime_id"] = session.runtime_id
         try:
-            session.close()
-        except ColabMcpError as exc:
-            report["runtime_cleanup_error"] = redact_secrets(exc)
+            report["files_undeleted"] = _delete_job_files(session, job_dir)
+        finally:
+            report["runtime_id"] = session.runtime_id
+            try:
+                session.close()
+            except ColabMcpError as exc:
+                report["runtime_cleanup_error"] = redact_secrets(exc)
         if report["files_undeleted"] or report["runtime_cleanup_error"]:
             sys.stderr.write(
                 "colab-mcp-stdio: cleanup incomplete; check by hand: "
