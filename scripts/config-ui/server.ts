@@ -813,13 +813,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const q = new URL(req.url).searchParams, board = path.endsWith("board");
         const name = q.get(board ? "console" : "worker");
-        if (!validName(name)) return new Response(board ? "bad console" : "bad worker", { status: 400 });
+        if (!validName(name)) return new Response(board ? "bad chief" : "bad worker", { status: 400 });
         const doc = await findDoc(env.HANDOVER_DIR || "", name);
         if (!doc) return new Response("no such doc", { status: 404 });
         if (!board) return new Response(String(scrub(readFileSync(doc, "utf8").slice(0, 200_000), (v) => redactOut(v))), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
         const [r, { sections, error: sections_error }] = await Promise.all([readBoardFile(doc), readSectionsFile(doc)]);
         const extra = { sections, ...(sections_error ? { sections_error } : {}) };
-        return r ? json(scrub({ ...(r.body as object), ...extra }, (v) => redactOut(v))) : json(scrub({ error: "no board file for this console", ...extra }, (v) => redactOut(v)), 503);
+        return r ? json(scrub({ ...(r.body as object), ...extra }, (v) => redactOut(v))) : json(scrub({ error: "no board file for this chief", ...extra }, (v) => redactOut(v)), 503);
       }
       if (path.startsWith("/api/agui/")) {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
