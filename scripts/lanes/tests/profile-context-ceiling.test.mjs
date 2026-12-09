@@ -30,7 +30,7 @@ function fixture(t, reg = registry()) {
     PLUGIN_PROFILES_REGISTRY: join(dir, 'registry.json'), HANDOVER_DIR: join(dir, 'handovers'),
     WORKER_SESSION_REPO: dir, HEADED_ARM_REPO: dir, HIMMELCTL_CACHE_DIR: join(dir, 'cache'),
     HIMMEL_DENIAL_ACK_DIR: join(dir, 'acks'), XDG_RUNTIME_DIR: dir,
-    UNGUARDED_LAUNCH_OK: '1' } };
+    UNGUARDED_LAUNCH_OK: '1', HEADED_ARM_CPUSLICE: 'off' } };
 }
 function launch(f, profile, extra = {}) {
   return spawnSync(BASH_BIN, [join(ROOT, 'scripts/handover/chief-kit/headed-arm-worker.sh'),

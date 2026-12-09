@@ -124,7 +124,9 @@ anything is sent. Himmel's own agents use the CLI directly.
   comment, link or ledger row. `create` and `move` run every
   check (body against the final labels, title, sector, home, placement,
   version gates, INTAKE preflight) before the first write; `edit` checks the
-  edited result before its PUT.
+  edited result before its PUT. `create --check` runs those checks and the
+  read-only lookups they need, then exits 0 (would file) or 1 (would be refused)
+  with no write request and no ledger row.
 - **PARTIAL.** Jira holds the ticket, but a later step failed. The message
   names the key and the steps still owed
   (`PARTIAL: Created <KEY> but <step> failed ...; still owed: ...`). Finish

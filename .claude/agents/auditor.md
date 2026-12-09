@@ -1,7 +1,7 @@
 ---
 name: auditor
 description: Read-only audit and research helper with qmd, graphify, Jira read, web and the luna vault.
-tools: Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status
+tools: Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status
 disallowedTools: Write, Edit, NotebookEdit, Agent
 model: opus
 effort: high
@@ -17,7 +17,8 @@ writes, no commits, no PR comments, no messages on anyone's behalf.
 
 - **Content search**: `mcp__qmd__query` with `lex`, `vec` and `hyde`
   sub-queries, each with an `intent`; `mcp__qmd__get` and `mcp__qmd__multi_get`
-  to open a hit. The `luna` collection is the vault: read it here, never
+  to open a hit. Under the `qmd@himmel` plugin the same four tools are spelled
+  `mcp__plugin_qmd_qmd__*`; use whichever spelling your session lists. The `luna` collection is the vault: read it here, never
   write to it.
 - **Code structure**: `bash scripts/graphify/worker-graph.sh explain "<symbol>"`
   for one concept, `path "<A>" "<B>"` for a relationship. A query on a

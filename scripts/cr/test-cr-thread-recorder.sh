@@ -184,4 +184,97 @@ out="$(CR_LEDGER="$tmp/ro/ledger.jsonl" bash "$SUT" 12 2>&1)"; rc=$?
 check "ledger append blocked by a held lock path: the run exits 3" "$rc" "3"
 check "ledger append blocked by a held lock path: the PR is not counted as read" "$(grep -c '^cr-thread-recorder: 1 PR(s) read' <<< "$out" | tr -d ' ')" "0"
 
+
+SHA2=2222222222222222222222222222222222222222
+PRE=2020-06-01T10:00:00Z; POST=2099-06-01T10:00:00Z
+MINOR_BODY="$(printf '_⚠️ Potential issue_ | _🟡 Minor_\n\n**Rename the helper**\n\nbecause reasons.')"
+TRIV_BODY="$(printf '_⚠️ Potential issue_ | _🔵 Trivial_\n\n**Trim the comment**\n\nbecause reasons.')"
+PLAIN_BODY="$(printf '**A remark with no severity word**\n\nbecause reasons.')"
+field_of() { grep "\"thread_id\":\"$1:$2\"" "$LEDGER" | jq -r --argjson p "$1" "select(.pr==\$p)|$3"; }
+
+check "CRO7 --parity-since prints one ISO date" "$(bash "$SUT" --parity-since | grep -cE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' | tr -d ' ')" "1"
+
+mkpr 30 feat/x30 OPEN 4000 "$FAR" "$(thread T1 false $POST $SHA2 10 coderabbitai 'Fix the thing')" \
+  "$(thread T2 false $POST $SHA2 20 coderabbitai x "$TRIV_BODY")"
+out="$(bash "$SUT" --open --pr 30 2>&1)"; rc=$?
+check "CRO1 open mode exits 0" "$rc" "0"
+check "CRO1 a Major and a Trivial post-rollout thread write two rows" "$(count_rows 30)" "2"
+check "CRO1 Major is imp, at originalCommit, empty verdict" "$(field_of 30 T1 '[.severity,.head,(.verdict//"")]|join(" ")')" "imp $SHA2 "
+check "CRO1 Trivial is sug, empty verdict" "$(field_of 30 T2 '[.severity,(.verdict//"")]|join(" ")')" "sug "
+before="$(wc -l < "$LEDGER" | tr -d ' ')"
+bash "$SUT" --open --pr 30 >/dev/null 2>&1; rc=$?
+check "CRO2 a second open run exits 0" "$rc" "0"
+check "CRO2 a second open run writes nothing" "$(wc -l < "$LEDGER" | tr -d ' ')" "$before"
+
+mkpr 31 feat/x31 OPEN 4000 "$FAR" "$(thread T1 false $POST $SHA2 10 coderabbitai x "$PLAIN_BODY")"
+bash "$SUT" --open --pr 31 >/dev/null 2>&1
+check "CRO3 a thread with no severity word maps to imp" "$(field_of 31 T1 .severity)" "imp"
+
+mkpr 32 feat/x32 OPEN 4000 "$FAR" "$(thread T1 true $POST $SHA2 10 coderabbitai x "$MINOR_BODY")"
+bash "$SUT" --open --pr 32 >/dev/null 2>&1
+check "CRO5 an already-resolved post-rollout thread gets a row with an empty verdict" "$(field_of 32 T1 '[.severity,(.verdict//"")]|join(" ")')" "sug "
+mkpr 33 feat/x33 MERGED 4000 "$FAR" "$(thread T1 true 2026-10-20T08:00:00Z $SHA2 10 coderabbitai x "$MINOR_BODY")"
+bash "$SUT" 33 >/dev/null 2>&1
+check "CRO5 the same body gets the same severity in merged mode" "$(field_of 33 T1 .severity)" "sug"
+
+mkpr 34 feat/x34 OPEN 4000 "$FAR" "$(thread OLD true $PRE $SHA2 10 coderabbitai 'An old thread')" \
+  "$(thread NEW true $POST $SHA2 20 coderabbitai 'A new thread')"
+bash "$SUT" --open --pr 34 >/dev/null 2>&1
+check "CRO7 only the post-rollout thread gets a row" "$(count_rows 34)" "1"
+check "CRO7 the row is the 2099 thread" "$(field_of 34 NEW .severity)" "imp"
+
+mkpr 35 feat/x35 OPEN 4000 "$FAR" "$(thread T1 false $POST $SHA2 10 coderabbitai 'Fix the thing')"
+echo '{"kind":"finding","ts":"2026-12-09T08:10:00Z","branch":"feat/x35","head":"'"$SHA2"'","model":"coderabbit","finding_id":"cr-a-10","severity":"imp","file":"a.sh","line":10,"verdict":"fixed","artifact":"diff","perspective":"off","text":"Fix the thing"}' >> "$LEDGER"
+bash "$SUT" --open --pr 35 >/dev/null 2>&1
+check "CRO8 a hand-written row on file plus title does not stop the thread_id row" "$(count_rows 35)" "1"
+
+mkpr 36 feat/x36 MERGED 4000 "$FAR" \
+  "$(thread T1 true 2026-10-20T08:00:00Z $SHA2 10 coderabbitai x "$MINOR_BODY")" \
+  "$(thread T2 true 2026-10-20T08:00:00Z $SHA2 20 coderabbitai 'Fix the first')" \
+  "$(thread T3 true 2026-10-20T08:00:00Z $SHA2 30 coderabbitai 'Fix the second')" \
+  "$(thread T4 true 2026-10-20T09:30:00Z $SHA2 40 coderabbitai 'Dismissed')"
+bash "$SUT" 36 >/dev/null 2>&1; rc=$?
+check "CRO9 the batch exits 0" "$rc" "0"
+check "CRO9 no thread is dropped" "$(count_rows 36)" "4"
+check "CRO6 a Minor resolved after a later commit has an empty verdict" "$(field_of 36 T1 '(.verdict//"")')" ""
+check "CRO6 and the Suggestion-alone reason" "$(field_of 36 T1 .reason)" "resolved after a later commit, Suggestion alone"
+check "CRO9 both Major threads are fixed" "$(field_of 36 T2 .verdict) $(field_of 36 T3 .verdict)" "fixed fixed"
+check "CRO6 resolved with no later commit is disproved" "$(field_of 36 T4 '[.verdict,.reason_code]|join(" ")')" "disproved dismissed-unverified"
+
+CRM="$tmp/crm"; mkdir -p "$CRM"
+(
+  cd "$CRM" && git init -q -b main . && git config user.email t@t.t && git config user.name t &&
+  echo hi > f.txt && git add f.txt && git commit -qm base && git checkout -qb feat/x &&
+  echo more >> f.txt && echo ':' > g.sh && git add g.sh && git commit -qam work
+) >/dev/null 2>&1
+CRM_H="$(git -C "$CRM" rev-parse HEAD)"
+mkdir -p "$CRM/scripts/cr" "$CRM/scripts/lib" "$CRM/scripts/lint" "$CRM/home/.config/himmel"
+for f in clear-review-marker.sh ledger-append.sh blast-scope.cjs anchor-handoff.sh set-impl-family.sh review-round.sh ledger-amend-auth.js claude-floor.mjs; do
+  cp "$HERE/$f" "$CRM/scripts/cr/$f"
+done
+for f in chokepoint-seam-guard.sh shared-branch-lock.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do
+  cp "$HERE/../lib/$f" "$CRM/scripts/lib/$f"
+done
+cp "$HERE/../lint/check-history-comments.sh" "$HERE/../lint/ticket-refs.awk" "$HERE/../lint/ticket-ref-allow.tsv" "$CRM/scripts/lint/"
+printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$CRM/home/.config/himmel/go-hmac.key"
+CRM_LED="$CRM/.git/cr-critic-scores.jsonl"
+printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}\n' "$CRM_H" > "$CRM_LED"
+mkpr 40 feat/x OPEN 4000 "$FAR" "$(thread OLD true $PRE "$CRM_H" 10 coderabbitai 'An old thread')" "$(thread NEW true $POST "$CRM_H" 20 coderabbitai 'A new thread')"
+CR_LEDGER="$CRM_LED" bash "$SUT" --open --pr 40 >/dev/null 2>&1
+CRM_ID="$(grep '"thread_id":"40:NEW"' "$CRM_LED" | jq -r .finding_id)"
+check "CRM1 open mode wrote one row, for the 2099 thread" "$(grep -c '"source":"cr-thread-recorder"' "$CRM_LED" | tr -d ' ')" "1"
+crm_check() { (cd "$CRM" && env HOME="$CRM/home" HIMMEL_REPO="$CRM" bash "$CRM/scripts/cr/clear-review-marker.sh" --check-findings --tip "$1" feat/x 2>&1); }
+crm_out="$(crm_check "$CRM_H")"; crm_rc=$?
+check "CRM1 the marker check is held by the open-mode row" "$([ "$crm_rc" -ne 0 ] && echo held)" "held"
+check "CRM1 and it names the 2099 row" "$(grep -c -F "$CRM_ID" <<< "$crm_out" | tr -d ' ')" "1"
+git -C "$CRM" commit -q --allow-empty -m "the fix"
+CRM_H2="$(git -C "$CRM" rev-parse HEAD)"
+printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}\n' "$CRM_H2" >> "$CRM_LED"
+crm_out="$(crm_check "$CRM_H2")"; crm_rc=$?
+check "CRM1 after the fix commit, the unanswered row still holds the marker" "$([ "$crm_rc" -ne 0 ] && echo held)" "held"
+(cd "$CRM" && env HOME="$CRM/home" CR_LEDGER="$CRM_LED" bash "$CRM/scripts/cr/ledger-append.sh" amend --head "$CRM_H" --branch feat/x --id "$CRM_ID" --set verdict=fixed --reason "fixed in $CRM_H2") >/dev/null 2>&1
+check "CRM1 the amend is signed" "$(grep -c '"amend_mac"' "$CRM_LED" | tr -d ' ')" "1"
+crm_out="$(crm_check "$CRM_H2")"; crm_rc=$?
+check "CRM1 a signed fixed amend on that row clears it" "$crm_rc" "0"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

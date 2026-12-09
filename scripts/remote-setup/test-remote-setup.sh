@@ -1,20 +1,8 @@
 #!/usr/bin/env bash
 # test-remote-setup.sh: hermetic suite for scripts/remote-setup/.
-#
-# The SUT runs from a FIXTURE checkout (copies of lib.sh and remote-setup.sh, a stub
-# himmelctl, the real himmelctl lib dir by symlink), with a fixture HOME and PATH shims for
-# curl, systemctl, launchctl, sudo, sleep, date, uname, id and bun (scripts/remote-setup/tests/).
-# Nothing here touches the network, the real HOME, a real unit or a real token: tokens are
-# random canaries. The seam is this harness, never a flag in the SUT.
-#
-# run_sut [--inject VAR=VAL]... [--no-tty] [--as-root] [--no-contract] [--json]
-#         [--cwd DIR] [--without TOOL] <stdin-file> <args...>
-#   By default the SUT runs under `script` (a real tty) with CLAUDECODE and
-#   CLAUDE_CODE_SESSION_ID unset. --inject adds a guard variable back after the unset,
-#   --no-tty skips `script`, --as-root makes `id -u` answer 0. Every run is checked against
-#   the output contract (last line DONE+exit 0 or FIX+exit 3, exactly one such line) unless
-#   --no-contract (usage rows only); --json checks the JSON contract instead.
-#
+# The SUT runs from a FIXTURE checkout with a fixture HOME and PATH shims (scripts/remote-setup/tests/); nothing touches the network, the real HOME, a real unit or a real token.
+# run_sut [--inject VAR=VAL]... [--no-tty] [--as-root] [--no-contract] [--json] [--cwd DIR] [--without TOOL] <stdin-file> <args...>
+#   Runs under `script` (a real tty, unless --no-tty) with CLAUDECODE and CLAUDE_CODE_SESSION_ID unset, and checks the output contract (last line DONE+exit 0 or FIX+exit 3) unless --no-contract; --json checks the JSON contract instead.
 # Run it under bash 3.2 too: ~/.local/opt/bash-3.2.57/bash scripts/remote-setup/test-remote-setup.sh
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)

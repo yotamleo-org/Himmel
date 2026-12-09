@@ -2888,6 +2888,25 @@ check_c127_pin_check() {
     fi
 }
 
+check_c128_agent_faults() {
+    local rf="$REPO_ROOT/scripts/handover/chief-kit/report-fault.sh" out line k n summary="" total=0
+    [ -f "$rf" ] || return 0
+    out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash "$rf" --count 2>/dev/null)" || out=""  # swallow-ok: an unreadable count reads as INFO below
+    while IFS= read -r line; do
+        k="${line%%=*}"; n="${line#*=}"
+        case "$n" in ''|*[!0-9]*) continue ;; esac
+        [ "$n" -gt 0 ] || continue
+        total=$((total + n)); summary="$summary${summary:+, }$k=$n"
+    done <<< "$out"
+    if [ -z "$out" ]; then
+        emit INFO C128-agent-faults "the 24-hour agent fault count could not be read" "bash scripts/handover/chief-kit/report-fault.sh --count"
+    elif [ "$total" -gt 0 ]; then
+        emit INFO C128-agent-faults "$total agent fault(s) in the last 24 hours ($summary)" "bash scripts/handover/chief-kit/report-fault.sh --count"
+    else
+        emit OK C128-agent-faults "no agent faults reported in the last 24 hours"
+    fi
+}
+
 check_c72_design_mcp_auth() {
     local cred="$CLAUDE_DIR_R/.credentials.json" have missing="" s
     [ -f "$cred" ] || return 0
@@ -5616,6 +5635,7 @@ run_check C124 check_c124_vm_orphan
 run_check C125 check_c125_pr_poll
 run_check C126 check_c126_worktree_ceiling
 run_check C127 check_c127_pin_check
+run_check C128 check_c128_agent_faults
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

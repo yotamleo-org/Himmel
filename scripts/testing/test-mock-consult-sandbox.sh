@@ -25,6 +25,7 @@
 # Usage: bash scripts/testing/test-mock-consult-sandbox.sh
 # Exit: 0 all passed, 1 a case failed, 77 a prerequisite is missing (named).
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"

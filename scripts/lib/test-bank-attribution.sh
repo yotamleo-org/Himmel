@@ -20,7 +20,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPT="${BANK_ATTRIBUTION_SCRIPT:-$HERE/usage-attribution.sh}"
+SCRIPT="${USAGE_ATTRIBUTION_SCRIPT:-$HERE/usage-attribution.sh}"
 
 ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-bank-attribution.XXXXXX")"
 trap 'rm -rf "$ROOT"' EXIT

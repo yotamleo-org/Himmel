@@ -405,6 +405,11 @@ else
             exit 9
         fi
     fi
+    if [ -n "$PR" ] && [ "$(git config --local --bool --get himmel.coderabbit 2>/dev/null)" = true ]; then
+        cr_rec_rc=0
+        cr_rec_out=$(CR_LEDGER="$pf_ledger" bash "$HIMMEL_ROOT/scripts/cr/cr-thread-recorder.sh" --open --pr "$PR" 2>&1) || cr_rec_rc=$?
+        [ "$cr_rec_rc" -eq 0 ] || echo "NOTE: CodeRabbit threads not recorded (recorder exit $cr_rec_rc: $(printf '%s' "$cr_rec_out" | tail -n 1))" >&2
+    fi
     if [ -n "$PR" ]; then
         review_round="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" start --pr "$PR" --head "$HEAD_SHA")"
         round_rc=$?

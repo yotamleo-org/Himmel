@@ -1265,6 +1265,7 @@ try {
   for (const line of history.split("\n").filter(Boolean)) {
     const [head, , record] = line.split(" ");
     if (!record || !/^[0-9a-f]{40}$/.test(head)) throw Error("invalid consumed verdict history");
+    if (record.startsWith("round-grant/")) continue;
     if (head !== e.WANT) prior.push(...records(record.split("/")[0]).filter(r => r.nogo && r.head === head));
   }
   for (const r of candidateRecords) {
@@ -1603,6 +1604,55 @@ EOF_GS
     [ "$pr_want" != "-" ] || exit 8
     [ -n "$hits" ] || exit 1
     printf '%s\n' "$hits"
+)
+
+round_grant_record() (
+    rr_phase round-grant
+    g_from="$1" g_to="$2"
+    lib="$HIMMEL_ROOT/scripts/lib"
+    # shellcheck source=scripts/lib/handover-path.sh
+    # shellcheck disable=SC1091
+    . "$lib/handover-path.sh" 2>/dev/null || exit 1
+    # shellcheck source=/dev/null
+    # shellcheck disable=SC1091
+    . "$lib/go-gate.sh" 2>/dev/null || exit 1
+    g_root="$(go_resolve_root "$HIMMEL_ROOT")" && [ -n "$g_root" ] || exit 1
+    g_scope="$(go_verdict_scope "$HIMMEL_ROOT" "$(pr_repo_nwo)")" && [ -n "$g_scope" ] || exit 1
+    g_dir="$g_root/${g_scope%%/*}/${g_scope#*/}/round-grants"
+    [ -d "$g_dir" ] && [ ! -L "$g_dir" ] || exit 1
+    g_re_session='^writer-session: [A-Za-z0-9-]+$'
+    g_re_written='^written-at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+    g_re_pr='^pr: [1-9][0-9]*$'
+    g_re_reason='^reason: [^[:space:]]'
+    g_re_mac='^mac: [0-9a-f]{64}$'
+    for g_f in "$g_dir"/*-"${g_from:0:12}"-"${g_to:0:12}".md; do
+        [ -f "$g_f" ] && [ ! -L "$g_f" ] || continue
+        g_name="${g_f##*/}"; g_name="${g_name%.md}"
+        case "$g_name" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) continue ;; esac
+        go_verdict_snapshot "$g_f" || continue
+        g_snap=$GO_VERDICT_SNAP
+        g1="" g2="" g3="" g4="" g5="" g6="" g7="" g8="" g9=""
+        { IFS= read -r g1; IFS= read -r g2; IFS= read -r g3; IFS= read -r g4
+          IFS= read -r g5; IFS= read -r g6; IFS= read -r g7; IFS= read -r g8
+          IFS= read -r g9; } <<EOF_GRANT 2>/dev/null
+$g_snap
+EOF_GRANT
+        [ "$g1" = "# ROUND-GRANT $g_name" ] && [[ $g2 =~ $g_re_session ]] && [[ $g3 =~ $g_re_written ]] \
+            && [[ $g4 =~ $g_re_pr ]] && [ "$g5" = "branch: $branch" ] \
+            && [ "$g6" = "from: $g_from" ] && [ "$g7" = "to: $g_to" ] \
+            && [[ $g8 =~ $g_re_reason ]] && [[ $g9 =~ $g_re_mac ]] || continue
+        g_hash="$(printf '%s' "$g_snap" | sed '$d' | _go_sha256)" || continue
+        g_want="$(go_msg_mac himmel-round-grant-v1 "$g_scope|$g_name|$g_hash")" || continue
+        [ "${g9#mac: }" = "$g_want" ] || { echo "review-round: round grant $g_name has a bad signature - ignored" >&2; continue; }
+        if [ -e "$verdict_state" ] || [ -L "$verdict_state" ]; then
+            g_scan=0
+            grep -qsF " round-grant/$g_name" "$verdict_state" 2>/dev/null || g_scan=$?
+            [ "$g_scan" -eq 1 ] || continue
+        fi
+        printf 'round-grant/%s\n' "$g_name"
+        exit 0
+    done
+    exit 1
 )
 
 nogo_superseded_by_go() {
@@ -2064,6 +2114,11 @@ EOF
         delta_trigger="scope:${scope_hit%%/*}"
         return 0
     fi
+    if grant_hit="$(round_grant_record "$delta_from" "$delta_to")" && [ -n "$grant_hit" ]; then
+        delta_verdict="$grant_hit"
+        delta_trigger="grant:${grant_hit#round-grant/}"
+        return 0
+    fi
     delta_verdict=""
     if [ "$delta_used" != "unreadable" ] \
         && [ ! -e "$cired_state" ] && [ ! -L "$cired_state" ] \
@@ -2071,14 +2126,14 @@ EOF
         delta_trigger="postcap-ci-red"
         return 0
     fi
-    delta_refuse "review-round: new product work after three rounds: split the PR or narrow the change; or ask the chief for a judge NO-GO or a grant. $delta_to neither answers a round-3 finding nor only merges the base into $delta_from, and no judge NO-GO for $delta_from is recorded (chief-kit/write-verdict.sh) - $full_note; new work after the cap goes to the chief"
+    delta_refuse "review-round: new product work after three rounds: split the PR or narrow the change; or ask the chief for a judge NO-GO or a grant. $delta_to neither answers a round-3 finding nor only merges the base into $delta_from, and no judge NO-GO for $delta_from is recorded (chief-kit/write-verdict.sh) - $full_note; new work after the cap goes to the chief, who can grant one more round with chief-kit/grant-delta.sh <pr> $delta_from $delta_to --reason <why> (a signed grant, no verdict)"
     return 8
 }
 
 delta_refuse() {
     if [ -n "$delta_used" ]; then
         [ -z "$1" ] || echo "$1" >&2
-        echo "review-round: the one delta round was already used on $branch ($delta_used) - a second delta round is refused, and $full_note; only a judge NO-GO on the last reviewed head (chief-kit/write-verdict.sh) buys another; ask the chief" >&2
+        echo "review-round: the one delta round was already used on $branch ($delta_used) - a second delta round is refused, and $full_note; only a judge NO-GO on the last reviewed head (chief-kit/write-verdict.sh) or a chief grant (chief-kit/grant-delta.sh) buys another; ask the chief" >&2
     else
         echo "$1" >&2
     fi

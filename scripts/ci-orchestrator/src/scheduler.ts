@@ -1,17 +1,7 @@
 // scripts/ci-orchestrator/src/scheduler.ts
-// The scheduler supervisor loop (one scheduling pass = tick()).
-//
-// One pass: discover git work → planSubmission (doc-only skip + content-hash
-// dedup, P2.6) → submit the enqueue set → route each queued job (P2.3) → for a
-// DISPATCHED lane grantClaim (P2.2) + adapter.dispatch + append `dispatch`; for a
-// NATIVE lane append an observe-only `dispatch` (no real call) → poll running
-// jobs → append `verdict` on terminal → post required-check verdicts via the
-// reporter for DISPATCHED lanes ONLY (native lanes are already surfaced by the
-// native `on: pull_request` run — re-posting would duplicate), then
-// reporter.retryUnposted to drain any GitHub-was-down backlog.
-//
-// All I/O is injected (discover, adapters, clock, reporter, gh) so tick() is
-// unit-testable with zero real minutes / VM / GitHub.
+// The scheduler supervisor loop (one scheduling pass = tick()): discover work, planSubmission, submit, route, dispatch (grantClaim + adapter for a DISPATCHED lane,
+// an observe-only `dispatch` for a NATIVE lane), poll, append `verdict`, then post required-check verdicts for DISPATCHED lanes ONLY (native lanes are already surfaced) and retryUnposted.
+// All I/O is injected, so tick() is unit-testable with no real minutes, VM or GitHub.
 import { appendEvent, readState, type JobAttrs, type JobState } from "./ledger.js";
 import { grantClaim, holdsLiveClaim, renewLease } from "./lease.js";
 import { route, type LaneAvailability, type LaneName } from "./routing.js";
