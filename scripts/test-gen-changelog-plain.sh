@@ -24,7 +24,7 @@ TK=HIMM; TK="${TK}EL"
 _failures=0
 run_test() {
   local name="$1" body="$2" rc=0 errd errf
-  errd=$(fixture_mktemp_dir) || return 1
+  errd=$(fixture_mktemp_dir) || { printf '  FAIL  %s (no temp dir)\n' "$name"; _failures=$((_failures + 1)); return 0; }
   errf="$errd/err"
   ( eval "$body" ) 2>"$errf" || rc=$?
   if [ "$rc" -eq 0 ]; then
