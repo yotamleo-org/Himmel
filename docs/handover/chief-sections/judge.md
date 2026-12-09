@@ -193,7 +193,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
 - **Dispatch an in-process judge from the generator's object, never by hand**:
   `python3 scripts/handover/chief-kit/gen-judge-brief.py <spec.json> --chief <you> --dispatch-json`
   prints ONE Agent input object (`description`, `subagent_type: "judge-ro"`, `model`, `prompt`,
-  `run_in_background: false`; diagnostics on stderr). Pass that object unchanged as the Agent
+  `run_in_background: false`; diagnostics on stderr). A branch with no PR yet (past the review-round cap) takes
+  `branch` + `head` in the spec instead of `pr`: the judge's write line is a branch GO (`--branch`, no `--pr`).
+  Pass that object unchanged as the Agent
   call: do not rebuild the model or copy marker lines yourself. Its `model` is the alias
   `opus`, `sonnet` (finding delta) or `fable`; Fable needs an `escalation_reason` in the spec
   that passes `scripts/guardrails/agent-model-policy.json` and is rendered as the

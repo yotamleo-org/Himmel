@@ -762,6 +762,54 @@ else fail "marker G7 rc=$rc: $(cat "$WORK/g7.err")"; fi
 dj_out="$(python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --dispatch-json --letter abc 2>"$WORK/dj.err")"; dj_rc=$?
 [ "$dj_rc" = 1 ] && [ ! -e "$GPEND" ] && pass "marker G8: a dispatch refused after validate() writes no marker" || fail "marker G8 rc=$dj_rc: $(ls -A "$GPEND" 2>&1)"
 
+git -C "$DREPO" branch -qf brx "$NDOC" && git -C "$DREPO" branch -qf brt "$NCI" || fail "branch: cannot make the fixture branches"
+bspec() {
+    python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); del d["pr"]; d["branch"]=sys.argv[3]; d["head"]=sys.argv[4]; d["qid"]=sys.argv[5]
+json.dump(d,open(sys.argv[2],"w"))' "$WORK/spec.json" "$WORK/$1.json" "$2" "$3" "$4"
+}
+brun() { dj_out="$(cd "$DREPO" && denv GEN_JUDGE_BRIEF_REMOTE="$DREPO" python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --dispatch-json 2>"$WORK/dj.err")"; dj_rc=$?; }
+rm -rf "$GPEND"
+bspec b1 brx "$NDOC" jb1;  brun b1
+bp="$(jf prompt)"
+[ "$dj_rc" = 0 ] && pass "branch: a branch-only spec at the branch tip dispatches (rc 0)" || fail "branch b1 rc=$dj_rc: $(cat "$WORK/dj.err")"
+has "branch: the write line carries --branch" "$bp" "write-verdict.sh jb1 GO $NDOC --branch brx --evidence-file"
+lacks "branch: the write line carries no --pr" "$bp" "--pr "
+lacks "branch: a NO-GO is the reply, not a write line" "$bp" "NO-GO> $NDOC"
+has "branch: a NO-GO is the reply" "$bp" "If you rule NO-GO, write nothing"
+has "branch: the judge dir is keyed by the head" "$bp" "judge-dir.sh $((16#${NDOC:0:8}))"
+has "branch: the evidence item names the branch at its head" "$bp" "Branch \`brx\` at head \`$NDOC\`"
+[ ! -e "$GPEND" ] && pass "branch: no judge-pending marker is written (auto-go gates PR heads only)" || fail "branch marker: $(ls -A "$GPEND" 2>&1)"
+[ "$(jf effort)" = "medium" ] && has "branch: a docs-only branch runs at medium and the line names it" "$bp" "--effort medium" || fail "branch effort docs: $(jf effort)"
+bspec b2 brt "$NCI" jb2;  brun b2
+[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "null" ] && has "branch: a trust-path branch keeps high" "$(jf prompt)" "--effort high" || fail "branch effort trust rc=$dj_rc: $(jf effort) $(cat "$WORK/dj.err")"
+bspec b3 brx "$NCI" jb3;  brun b3
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'is not the live tip of branch brx' "$WORK/dj.err"; then pass "branch: a head that is not the branch's live tip is refused"
+else fail "branch stale rc=$dj_rc out=$dj_out err: $(cat "$WORK/dj.err")"; fi
+bspec b4 nosuch "$NDOC" jb4;  brun b4
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'branch nosuch is not on' "$WORK/dj.err"; then pass "branch: a branch the remote does not hold is refused"
+else fail "branch missing rc=$dj_rc out=$dj_out err: $(cat "$WORK/dj.err")"; fi
+mutate b5 'd["pr"]=2599; d["branch"]="brx"'
+dj b5
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'pr and branch are exclusive' "$WORK/dj.err"; then pass "branch: pr and branch together are refused"
+else fail "branch+pr rc=$dj_rc out=$dj_out err: $(cat "$WORK/dj.err")"; fi
+mutate b6 'del d["pr"]; d["branch"]="brx"; del d["head"]'
+dj b6
+if [ "$dj_rc" = 1 ] && grep -q 'branch needs head' "$WORK/dj.err"; then pass "branch: a branch with no head is refused"
+else fail "branch no head rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+mutate b7 'del d["pr"]; d["branch"]="a/../b"'
+dj b7
+if [ "$dj_rc" = 1 ] && grep -q 'not a plain branch name' "$WORK/dj.err"; then pass "branch: a branch name write-verdict.sh would refuse is refused"
+else fail "branch name rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+mutate b8 'del d["pr"]'
+dj b8
+if [ "$dj_rc" = 1 ] && grep -q 'pr and head go together' "$WORK/dj.err"; then pass "branch: a head with neither pr nor branch is still refused"
+else fail "head only rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+rm -rf "$GPEND"; printf '%s\n' "$HEAD40" > "$WORK/gh-live/2599"; dj spec
+bp="$(jf prompt)"
+[ "$dj_rc" = 0 ] && has "branch control: a pr spec still writes --pr" "$bp" "write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 " || fail "branch control rc=$dj_rc: $(cat "$WORK/dj.err")"
+lacks "branch control: a pr spec carries no --branch" "$bp" "--branch"
+[ -e "$GMARK" ] && pass "branch control: a pr spec still writes its pending marker" || fail "branch control: no marker"
+
 python3 "$SUT" >/dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && pass "no arguments is a usage error (rc 2)" || fail "usage rc=$rc"
 
