@@ -107,25 +107,18 @@ path, refuses a hook shape it does not recognise rather than destroying it, and
 writes atomically against a stale-snapshot check. See
 [`wire-trust-hooks.mjs`](wire-trust-hooks.mjs).
 
-**Known interaction.** `scripts/hooks/wire-hook-bash.mjs`, the
-other sanctioned writer of this file, freezes the hook inventory as a constant
-and hard-fails on any event key it does not expect. A trust-wired settings file
-therefore makes it refuse:
-
-```text
-hook inventory has unexpected event(s): PostToolUseFailure, PermissionDenied,
-PermissionRequest, Notification
-```
-
-Nothing invokes that script today (verified across five chain workers — only its
-own test references it), so the incompatibility is latent rather than blocking.
-If you do need it, `himmelctl trust off` restores the file. The real fix is
-own-only validation plus a lock shared by both writers, which is a planned follow-up.
+**Coexistence.** `scripts/hooks/wire-hook-bash.mjs`, the
+other sanctioned writer of this file, checks only the events and entries it owns
+(`OWNED_EVENTS`) and ignores the rest, so a trust-wired settings file does not
+make it refuse: its `--check` passes on a file with all seven entries wired.
+Both writers take the same settings lock (`scripts/lib/settings-lock.mjs`), and
+`himmelctl trust off` still restores the file byte for byte.
 
 ### By hand, if you would rather not run the command
 
-`Edit(**/.claude/settings.json)` is an explicit deny rule, so an agent cannot
-wire this itself. Add these **seven** entries by hand — three appended to
+The live `.claude/settings.json` of a primary checkout or of `$HOME` is
+write-protected for agents (`scripts/hooks/block-edit-live-settings.sh`), so an
+agent cannot wire this there itself. Add these **seven** entries by hand — three appended to
 existing arrays (`PreToolUse`, `PostToolUse`) or added as `Notification`, the
 three outcome/permission keys, and the `SessionStart`
 heartbeat. Nothing else changes, and each is a
@@ -268,7 +261,7 @@ and the whole claim of the ticket is that it is not one. Ten seconds is well
 above the bounded lock budget and well below anything an operator would sit
 through.
 
-**What `unresolved` still means.** With all six blocks wired it is a call with no
+**What `unresolved` still means.** With all seven entries wired it is a call with no
 terminal outcome observed — stranded or crashed. If the failure/denial keys are
 NOT pasted, denials and failures fall back into it. The report cannot tell a
 wired-and-quiet harness from an unwired one, so its wording keeps both readings.
@@ -314,13 +307,14 @@ measurement, not source.
 | field | meaning |
 |---|---|
 | `ts` | ISO timestamp |
-| `kind` | `request` (PreToolUse) · `outcome` (PostToolUse) · `notification` (Notification) · `permission_request` (PermissionRequest) · `heartbeat` (SessionStart) |
+| `kind` | `request` (PreToolUse) · `outcome` (PostToolUse, PostToolUseFailure, PermissionDenied) · `notification` (Notification) · `permission_request` (PermissionRequest) · `heartbeat` (SessionStart) |
 | `ref` | joins a request to its outcome — the harness's `tool_use_id`, or a `d:`-prefixed derived hash when absent |
 | `class` | verb × target-pattern, e.g. `bash:git push`, `write:.sh` |
 | `target` / `target_hash` | coarse handle + sha256 of the full request |
 | `requester_lane` / `lane_config_hash` | who asked, under which lane registry |
 | `shadow_verdict` | the blind verdict — `allow` · `deny` · `abstain` |
-| `actual_verdict` | `executed`, stamped by the later event |
+| `actual_verdict` | `null` on the `request` row, which is never rewritten; the later `outcome` row (same `ref`) carries `executed`, `executed_failed` or `denied_auto_classifier` |
+| `session_id` / `tool` / `permission_mode` / `source` | the session; the tool name (`request`, `permission_request`); the mode the request ran under (`request`, `permission_request`); the start source (`heartbeat`) |
 | `notification_type` | recorded verbatim; classified at report time, not here |
 | `hook_inventory` | heartbeat only — which ledger verbs were WIRED at session start; `null` when no settings file could be read |
 | `prev_hash` / `hash` | the chain |
