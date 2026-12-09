@@ -37,11 +37,20 @@ import { createHash } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { gitClean } from '../../lanes/git-clean.mjs';
 import { readToolHealth } from '../../eval/worker-digest/tool-health.mjs';
 import { redact, goalOf } from './redact.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+
+function handoverRoot() {
+    try {
+        return createRequire(import.meta.url)('../../himmelctl/lib/behaviour-config.js').envOrConf('HANDOVER_DIR');
+    } catch {
+        return process.env.HANDOVER_DIR || '';
+    }
+}
 
 const USAGE = 'usage: board.mjs --doc <chief doc> [--workers "<worker doc> ..."] [--repo <dir>] [--json <file>] [--changed]';
 const rawArgs = process.argv.slice(2);
@@ -408,8 +417,9 @@ const trend = { cost: null, exploration: null, failures: null };
 
 (() => {
     try {
+        const root = handoverRoot();
         const ledger = process.env.WORKER_SESSION_COST_LEDGER
-            || (process.env.HANDOVER_DIR ? join(process.env.HANDOVER_DIR, '.ledger', 'leg-cost.jsonl') : '');
+            || (root ? join(root, '.ledger', 'leg-cost.jsonl') : '');
         if (!ledger) return;
         const d = new Date();
         const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -547,7 +557,8 @@ const boardMirrorDir = () => {
         out.cadence[key + '_stale'] = days > CR_CADENCE_STALE_DAYS;
     };
     try {
-        const tune = process.env.CR_TUNE_DIR || (process.env.HANDOVER_DIR ? join(process.env.HANDOVER_DIR, 'cr-tune') : '');
+        const root = process.env.CR_TUNE_DIR ? '' : handoverRoot();
+        const tune = process.env.CR_TUNE_DIR || (root ? join(root, 'cr-tune') : '');
         let newest = null;
         for (const name of readdirSync(tune)) {
             const m = /^proposals-(\d{4}-\d{2}-\d{2})(-standards)?\.md$/.exec(name);

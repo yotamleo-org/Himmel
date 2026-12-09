@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
-# test-steering-cull-cadence.sh - steering-cull-cadence.sh: the
-# weekly read-only steering-file cull run, its proposal doc, the chief
-# escalation line and the cron arm/disarm.
-# Hermetic: HOME, state, crontab, runner dir, inbox, preflight and claude are
-# all stubs inside a mktemp dir. Never arms anything on the real station and
-# never calls a model.
-# Exit: 0 = all pass, 1 = a case failed.
+# test-steering-cull-cadence.sh - the weekly read-only steering-file cull run, its proposal doc,
+# the chief escalation line and the cron arm/disarm. Hermetic: every dependency is a stub.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
 set -uo pipefail
 

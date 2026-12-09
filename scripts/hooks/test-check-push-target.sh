@@ -228,6 +228,16 @@ git -C "$RT/clone" config --unset remote.split.pushurl
 expect_pass "split remote without pushurl, branch on the fetch address" \
     run_split only-fetch
 
+echo "TEST: pre-commit shape with the full PRE_COMMIT_* set, direct push to main -> BLOCKED"
+expect_blocked "full env, direct push to main" \
+    env PRE_COMMIT=1 PRE_COMMIT_FROM_REF="$SHA" PRE_COMMIT_TO_REF="$SHA" PRE_COMMIT_REMOTE_NAME=origin \
+        PRE_COMMIT_REMOTE_URL="$RT/remote.git" PRE_COMMIT_REMOTE_BRANCH=refs/heads/main bash "$HOOK" </dev/null
+
+echo "TEST: pre-commit shape with the full PRE_COMMIT_* set, fast-forward of a feature branch -> PASS"
+expect_pass "full env, feature branch fast-forward" \
+    env PRE_COMMIT=1 PRE_COMMIT_FROM_REF="$SHA" PRE_COMMIT_TO_REF="$SHA" PRE_COMMIT_REMOTE_NAME=origin \
+        PRE_COMMIT_REMOTE_URL="$RT/remote.git" PRE_COMMIT_REMOTE_BRANCH=refs/heads/legacy-stuff bash "$HOOK" </dev/null
+
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"

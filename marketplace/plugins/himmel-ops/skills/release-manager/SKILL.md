@@ -147,14 +147,17 @@ words or an `ack` changes.
 `release state <R> --json`. Write `release/<R>/status-<ISO date>-<HHMM>.md`
 under the state directory: each input and its freshness, the lease, the open
 and claimed requests, the leaks (unauthorized members and ruled-in
-non-members), the integrity lines, the burn-down and the trend. Send
-`STATUS <path>`. A state that is `UNKNOWN` is reported as UNKNOWN, never as a
-clean result.
+non-members), the decision drift (`decision_drift` in the state: operator
+placement decisions the mirror shows unmatched), the integrity lines, the
+burn-down and the trend. Send `STATUS <path>`. A state that is `UNKNOWN` is
+reported as UNKNOWN, never as a clean result; a `decision_drift` of `null` is
+UNKNOWN, never an empty list.
 
 ## BURN-DOWN
 
 From the same state: per version, baseline open of baseline, admitted open,
-emergency open and deferred out; then the open keys grouped by sector, with
+emergency open and deferred out, and the `decision_drift` rows of that
+version; then the open keys grouped by sector, with
 the next keys per lane you would dispatch from. Write
 `release/<R>/burndown.md` and send `BURN-DOWN <path>`. You advise; the
 chief dispatches.
@@ -176,7 +179,12 @@ Every row is PASS, FAIL or UNKNOWN, and UNKNOWN fails:
    frozen keys folded (`done-fold`), every promise sentence shown true with
    its proof (`promise-proof`), and no open owed step on a member
    (`owed-steps`);
-4. no leaks, no open or claimed requests for `v`, no integrity lines;
+4. no leaks, no decision drift for `v`, no open or claimed requests for `v`,
+   no integrity lines. The chief runs `jira release drift <R> --version <v>`
+   live as the last step before `version-ready` (again after any later
+   placement decision) and writes its output, the time and the exit code into
+   the READY file; that live result decides this row, and a nonzero exit fails
+   it. The state's `decision_drift` is the early view only;
 5. every required check succeeded on the candidate sha;
 6. the fold covers every Done key merged in the tag range;
 7. no open PR is linked to an `in` key of `v` without a deferral ruling.

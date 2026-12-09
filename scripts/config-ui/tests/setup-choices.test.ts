@@ -3,7 +3,7 @@
 // lanes, the plugin set and the auto-ship steps point to their Settings toggles.
 import { test, expect, afterEach } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
@@ -15,7 +15,7 @@ const TOKEN = "t".repeat(64);
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
-function boot(conf?: string, origin?: string) {
+function boot(conf?: string, origin?: string, extraEnv: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "setup-choices-"));
   const home = join(dir, "home"), root = join(dir, "root"), project = join(dir, "project"), state = join(dir, "state");
   for (const d of [home, root, project, state]) mkdirSync(d);
@@ -28,7 +28,7 @@ function boot(conf?: string, origin?: string) {
   writeFileSync(argvFile, "");
   const s = startServer({ onIdle: () => {},
     port: 0, token: TOKEN, root, projectRoot: project,
-    env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, STUB_ARGV: argvFile, STUB_STATE: state, HIMMEL_SECRETS_KEYRING: "off" },
+    env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, STUB_ARGV: argvFile, STUB_STATE: state, HIMMEL_SECRETS_KEYRING: "off", ...extraEnv },
   });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${s.port}`;
@@ -49,6 +49,39 @@ test("the current handover root and vault path come from himmel.conf, himmel.con
     { target: "handover-root", key: "HANDOVER_DIR", value: "/srv/state/handovers", fallback: expect.any(String) },
     { target: "luna-vault", key: "LUNA_VAULT_PATH", value: "/srv/luna-here", fallback: expect.any(String) },
   ]);
+});
+
+function scratchDir() {
+  const d = mkdtempSync(join(tmpdir(), "setup-choices-cd-"));
+  cleanups.push(() => rmSync(d, { recursive: true, force: true }));
+  return d;
+}
+
+test("HIMMEL_CONFIG_DIR holds the files the commit rules and the paths read, not ~/.himmel", async () => {
+  const cd = scratchDir();
+  writeFileSync(join(cd, "himmel.conf"), "TRACKER=jira\nTICKET_ID_REQUIRED=1\nHANDOVER_DIR=/srv/cd\nJIRA_TEST_PROJECT=HTEST\n");
+  const s = await boot("TRACKER=github\nHANDOVER_DIR=/srv/home\n", undefined, { HIMMEL_CONFIG_DIR: cd }).setup();
+  expect(s.commit.tracker).toBe("jira");
+  expect(s.commit.ticketIdRequired).toBe(true);
+  expect(s.choices.paths[0].value).toBe("/srv/cd");
+  expect(s.testProject).toBe("HTEST");
+});
+
+test("HIMMEL_PROFILE in the server env picks the station profile the commit rules and the paths read", async () => {
+  const cd = scratchDir(), cd2 = scratchDir();
+  mkdirSync(join(cd2, "profiles"));
+  writeFileSync(join(cd2, "default.conf"), "TRACKER=jira\n");
+  writeFileSync(join(cd2, "profiles", "st.conf"), "TRACKER=github\nHANDOVER_DIR=/srv/profile\nJIRA_TEST_PROJECT=HTEST\n");
+  symlinkSync(join(cd2, "default.conf"), join(cd, "himmel.conf"));
+  const s = await boot("TRACKER=local\nHANDOVER_DIR=/srv/home\n", undefined, { HIMMEL_CONFIG_DIR: cd, HIMMEL_PROFILE: "st" }).setup();
+  expect(s.commit.tracker).toBe("github");
+  expect(s.choices.paths[0].value).toBe("/srv/profile");
+  expect(s.testProject).toBe("HTEST");
+});
+
+test("a test project equal to a work project is still shown, as before the profile layer", async () => {
+  const s = await boot("JIRA_TEST_PROJECT=HTEST\nJIRA_PROJECTS=HTEST,OTHER\nJIRA_PROJECT_KEY=HTEST\n").setup();
+  expect(s.testProject).toBe("HTEST");
 });
 
 test("an unset path reads as null with its default named", async () => {

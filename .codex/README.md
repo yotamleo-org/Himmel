@@ -60,12 +60,13 @@ full compat matrix.
   ignores. Codex needs a writable sandbox (`workspace-write` or wider); `read-only` can suppress hook
   side effects.
 
-## Live-verified (codex-cli 0.141.0, Windows)
-Confirmed against a real `codex exec` run: `.codex/hooks.json` parses (no
+## History: first live check (codex-cli 0.141.0, run on Windows)
+This run was on Windows, which himmel no longer supports, and no Linux re-run
+is recorded here. Confirmed against a real `codex exec` run: `.codex/hooks.json` parses (no
 `deny_unknown_fields` rejection), the guardrails **fire and block** —
 `block-read-secrets` denies a secret read (`PreToolUse Blocked`), and a benign
 command is allowed. The exit-2→`deny` translation in `codex-hook-adapter.sh` is
-what makes the block land (codex-cli 0.141.0 ignored exit 2). Caveats observed live:
+what makes the block land (codex-cli 0.141.0 ignored exit 2). Caveats observed in that run:
 - Codex runs hooks **inside the tool sandbox**; a `read-only` sandbox suppresses
   their side effects, so the interactive default (`workspace-write`) or wider is
   needed for them to act.
@@ -81,7 +82,7 @@ Once the project hooks are **already trusted** (persisted from a prior
 interactive trust, or this checkout's hooks already hashed), plain
 `codex exec "<prompt>"` runs **without** `--dangerously-bypass-hook-trust` — the
 flag is only the first-run / still-untrusted non-interactive path. (The flag
-still exists in 0.142.0; this README's live-verified block above is 0.141.0.)
+still exists in 0.142.0; the first-check section above is 0.141.0.)
 Skill discovery: Codex reads **project-local `.agents/skills/<name>/SKILL.md`**
 from the run cwd — live-verified under 0.142.0 (himmel ships its
 driver skills there).

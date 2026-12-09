@@ -121,6 +121,7 @@ const SANCTIONED = [
   'bash scripts/handover/chief-kit/go.sh 1090 abc',
   'bash scripts/lanes/worker-burn.sh ACME-1-N1-x',
   'bash scripts/lanes/worker-pr-open.sh /t/title /t/body',
+  'bash scripts/handover/chief-kit/restart-telegram-bridge.sh',
   'bash scripts/lib/usage-preflight.sh',
   'bash scripts/git/restore-to-head.sh scripts/x.sh',
   'git push',
@@ -169,6 +170,7 @@ const PROJECT_EXACT_LITERALS = [
   'bash scripts/handover/chief-kit/vm-runner.sh status',
   'bash scripts/ci/gcp-runners.sh down',
   'bash scripts/ci/gcp-runners.sh status',
+  'bash scripts/handover/chief-kit/restart-telegram-bridge.sh',
 ];
 
 test('every path-naming Bash allow rule is a per-file literal, a step-0 literal or an enumerated quiet-run suite rule', () => {
@@ -190,6 +192,23 @@ test('vm-runner.sh is allowed by exactly its five literals and never a wildcard'
   const rules = ALLOW.filter((r) => r.includes('vm-runner.sh'));
   assert.deepEqual(rules.sort(), vm.map((l) => `Bash(${l})`).sort(), 'only the five literals may name vm-runner.sh');
   for (const r of rules) assert.ok(!/[*:]/.test(r.replace(/^Bash\(/, '')), `wildcard in vm-runner rule: ${r}`);
+});
+
+test('restart-telegram-bridge.sh is allowed by exactly one bare literal; no argument, systemctl or env-prefixed form matches', () => {
+  const wrapper = 'bash scripts/handover/chief-kit/restart-telegram-bridge.sh';
+  assert.deepEqual(ALLOW.filter((r) => r.includes('restart-telegram-bridge')), [`Bash(${wrapper})`], 'exactly one rule may name the wrapper, as a bare literal');
+  assert.deepEqual(matching(ALLOW, wrapper), [`Bash(${wrapper})`]);
+  for (const command of [
+    `${wrapper} telegram-bridge`,
+    `${wrapper} telegram-bridge.service`,
+    `${wrapper} --help`,
+    `${wrapper} -h`,
+    `FOO=1 ${wrapper}`,
+    `env FOO=1 ${wrapper}`,
+    `HIMMEL_X_OK=1 ${wrapper}`,
+    'systemctl --user restart telegram-bridge',
+    'systemctl --user restart telegram-bridge.service',
+  ]) assert.deepEqual(matching(ALLOW, command), [], `must not be allowed: ${command}`);
 });
 
 test('the project list carries every gateAllow quiet-run suite rule, so a chief runs suites as a worker does', () => {

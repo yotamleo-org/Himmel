@@ -2,17 +2,6 @@
 # test-harvest-ceilings.sh - tests for scripts/one-shot/harvest-ceilings.py
 # (harvest, strip, verify) on throwaway git repos. The marker token is built at
 # runtime ($TOK), so this file carries none. Bash 3.2-safe.
-#
-#   harvest  one row per form (#, //, JSDoc, docstring, JSON string, Markdown);
-#            a block stops before a directive line; a file-header block and a
-#            Markdown line get an anchor import --check accepts; a code or data
-#            hit is pre-set dropped; a bare back-reference is listed
-#   --carry  a triaged row keeps its state, a changed block resets to open, a
-#            new block is added open
-#   strip    deletes comment blocks and trailing comments, leaves a token in a
-#            quoted string or a heredoc body and lists it
-#   verify   passes on comment-only cuts; fails on a deleted code line, a deleted
-#            heredoc data line and a deleted directive line
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
