@@ -205,12 +205,12 @@ cmd_list() {
 }
 
 fill_template() {
-    local out="$1" c
+    local out="$1" c pat rep
     shift
     [ -r "$TEMPLATE" ] || { echo "sign-launch: template $TEMPLATE is not readable" >&2; return 1; }
     c="$(cat "$TEMPLATE"; printf x)"; c="${c%x}"
     shopt -u patsub_replacement 2>/dev/null
-    while [ "$#" -ge 2 ]; do c="${c//"{{$1}}"/"$2"}"; shift 2; done
+    while [ "$#" -ge 2 ]; do pat="{{$1}}"; rep="$2"; c="${c//"$pat"/$rep}"; shift 2; done
     printf '%s' "$c" > "$out" || { echo "sign-launch: cannot write $out" >&2; return 1; }
     if grep -q '{{[A-Z_]*}}' "$out"; then echo "sign-launch: the template has a placeholder this script does not fill" >&2; return 1; fi
 }
@@ -341,7 +341,9 @@ precheck() {
     out="$(jira "$k" get "$k" 2>/dev/null)" || out=""  # swallow-ok: a failed get reads as no release, which prints SKIP
     fv="$(sed -n 's/^Fix versions:[[:space:]]*//p' <<<"$out" | head -n 1)"
     rel=""
+    set -f
     for line in $(printf '%s' "$fv" | tr ',' ' '); do rel="$line"; n=$((n + 1)); done
+    set +f
     if [ "$n" -ne 1 ] || [ ! -f "${HIMMEL_RELEASE_STATE_DIR:-$BUCKET/release}/$rel/release.json" ]; then PC="SKIP $k release"; return 0; fi
     PC_REL="$rel"
     out="$(jira "$k" release sign-check --keys "$k" --spec "$(plain_field "$k" 3)" --plan "$(plain_field "$k" 4)" \
@@ -406,6 +408,7 @@ cmd_launch() {
     BUCKET="$(cd -P -- "$BUCKET" && pwd -P)" || exit 2
     CTAG="$(basename -- "$chief" .md)"
     ROOT="$(handover_root)" || ROOT="$(dirname -- "$(dirname -- "$BUCKET")")"
+    if [ "$DRY" = 1 ]; then launch_body "$keys" "$max"; fi
     with_lock "$BUCKET/.sign-launch.lock" launch_body "$keys" "$max"
     exit $?
 }

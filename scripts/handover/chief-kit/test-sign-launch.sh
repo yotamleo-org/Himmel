@@ -267,6 +267,10 @@ has 'T7 --dry-run prints WOULD-LAUNCH' "$out" 'WOULD-LAUNCH FIXT-221'
 check 'T7 --dry-run leaves the bucket and manifest unchanged' "$before" "$after"
 check 'T7 --dry-run arms nothing and writes no manifest row' 00 "$(cnt "$S/arm.calls" '')$(cnt "$S/fm.calls" '^add')"
 fresh
+wdoc FIXT-283
+lrun --dry-run >/dev/null
+check 'T7 --dry-run takes no lock file in the bucket' 0 "$([ -e "$B/.sign-launch.lock" ] && echo 1 || echo 0)"
+fresh
 wdoc FIXT-281
 out="$(lrun --max 08)"; rc=$?
 has 'T7 --max 08 reads as decimal and launches' "$out" 'LAUNCHED FIXT-281'
