@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Promise: the chief tick shows the 24-hour agent fault count per kind as one faults= field, non-zero kinds only, and nothing (exit 0) when empty, absent or unreadable; hermetic fixture file and clock. Platform guard: POSIX bash 3.2+.
+# Promise: the chief tick shows the 24-hour agent fault count per kind as one faults= field, non-zero kinds only, and nothing (exit 0) when empty, absent or unreadable.
+# Layer: tick behaviour suite. Nearest test: test-tick-vmspend.sh covers the vmspend= field, not this one. Platform guard: POSIX bash 3.2+.
+# Seen failing: against tick.sh without the faults= field. Deterministic: a fixture fault file under the temp root, a fixed fault clock, no network; an unreadable-file case is skipped when mode 000 still reads.
 # shellcheck disable=SC2154  # fails/W/SUT/HERE come from the sourced tick-test-fixture.sh
 set -uo pipefail
 
@@ -31,8 +33,12 @@ same 'tick: no fault file prints no faults=' "$(faults_of)" ''
 same 'tick: no fault file still completes (exit 0)' "$(tick_rc)" 0
 
 row 1799999900 env > "$FAULTS"; chmod 000 "$FAULTS"
-same 'tick: an unreadable fault file prints no faults=' "$(faults_of)" ''
-same 'tick: an unreadable fault file still completes (exit 0)' "$(tick_rc)" 0
+if [ -r "$FAULTS" ]; then
+    skip 'tick: an unreadable fault file (mode 000 still reads here, e.g. as root)'
+else
+    same 'tick: an unreadable fault file prints no faults=' "$(faults_of)" ''
+    same 'tick: an unreadable fault file still completes (exit 0)' "$(tick_rc)" 0
+fi
 chmod 600 "$FAULTS"
 
 [ "$fails" -eq 0 ] || { printf '%s failed\n' "$fails"; exit 1; }

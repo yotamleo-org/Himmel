@@ -2820,8 +2820,13 @@ c128_row $((c128_now - 90000)) env > "$t/faults.jsonl"
 out="$(c128_run)"
 if grepq "$out" -F 'OK   C128-agent-faults'; then pass "C128 only rows older than 24h -> OK"; else fail "C128 old rows -> $(printf '%s' "$out" | head -4)"; fi
 c128_row $((c128_now - 100)) env > "$t/faults.jsonl"; chmod 000 "$t/faults.jsonl"
-out="$(c128_run)"; chmod 600 "$t/faults.jsonl"
-if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F 'could not be read'; then pass "C128 an unreadable fault file -> INFO, never an all-clear"; else fail "C128 unreadable -> $(printf '%s' "$out" | head -4)"; fi
+if [ -r "$t/faults.jsonl" ]; then
+    echo "  SKIP  C128 an unreadable fault file: mode 000 still reads here (e.g. as root)"
+else
+    out="$(c128_run)"
+    if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F 'could not be read'; then pass "C128 an unreadable fault file -> INFO, never an all-clear"; else fail "C128 unreadable -> $(printf '%s' "$out" | head -4)"; fi
+fi
+chmod 600 "$t/faults.jsonl"
 rm -rf "$t"
 
 if [ "$(uname -s)" != Linux ] || ! find /dev/null -maxdepth 0 -printf '' >/dev/null 2>&1; then
