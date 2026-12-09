@@ -36,9 +36,11 @@ options; every verb except these two also names the endpoint it calls:
 - `repo view` is `GET /2.0/repositories/{ws}/{repo}` and prints `workspace`,
   `repo_slug`, `full_name` and `default_branch`.
 - `repo get` is the same GET plus the raw `README.md` of the default branch
-  (`.../src/<default branch>/README.md`; a missing README is `null`, with a
-  warning on stderr). It prints `name`, `description`, `language`,
-  `default_branch`, `url`, `updated_on`, `is_private` and `readme`.
+  (`.../src/<default branch>/README.md`). It prints `name`, `description`,
+  `language`, `default_branch`, `url`, `updated_on`, `is_private` and `readme`.
+  `readme` is `null` when the README is missing (a 404), when the repo has no
+  default branch, or when the fetch fails with another HTTP status or returns
+  JSON instead of the file; the last two also warn on stderr.
 
 Verbs print JSON on stdout, except
 `auth status` (one line, exit 0 = authenticated) and `user --slug` (the bare
