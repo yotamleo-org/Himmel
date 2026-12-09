@@ -212,11 +212,13 @@ case "$(cat "$TMP/codex.args")" in
 esac
 printf '%s\n' '{"panel":[{"slug":"codex","model":"fixture-next","effort":"xhigh"}]}' > "$TMP/critics.json"
 run_dispatch --worktree "$WT" --reasoning-effort low do-it
+assert_rc 0 "caller effort over a row effort exits 0" "caller effort over row rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
   'exec --model fixture-next --sandbox workspace-write -c model_reasoning_effort="low" -c model_context_window=272000 do-it') pass "caller effort wins over the row effort" ;;
   *) fail "caller effort over row argv: $(cat "$TMP/codex.args")" ;;
 esac
 run_dispatch --worktree "$WT" --model explicit-model do-it
+assert_rc 0 "caller model with a row effort exits 0" "caller model, row effort rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
   'exec --sandbox workspace-write -c model_context_window=272000 --model explicit-model do-it') pass "caller model gets no row effort" ;;
   *) fail "caller model, row effort argv: $(cat "$TMP/codex.args")" ;;
