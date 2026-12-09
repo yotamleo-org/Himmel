@@ -3099,7 +3099,8 @@ check_interaction() {
         _TIMEOUT_BIN=""
         # shellcheck source=../../lib/timeout-bin.sh
         . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary leaves the base read unbounded; the call library judges its own tool
-        base=$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 15} "$GH" pr view "$PR" --repo "$nwo" --json baseRefName --jq '.baseRefName' 2>/dev/null) || base=""  # swallow-ok: an unreadable base is passed empty and the call library answers target-unknown
+        base=""
+        [ -z "$_TIMEOUT_BIN" ] || base=$("$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json baseRefName --jq '.baseRefName' 2>/dev/null) || base=""  # swallow-ok: an unreadable base is passed empty and the call library answers target-unknown
         bound=$(s17_bound 15)
         HIMMEL_INTERACTION_ANCHOR="$anchor" interaction_call ready-check "$(date +%s).$$" call "$nwo" "$PR" "$SHA" "$base" "$bound" || true  # swallow-ok: the verdict is IC_RESULT, read below
         # shellcheck disable=SC2153  # the IC_ outputs are set by the sourced call library
