@@ -232,7 +232,7 @@ const canonical = (p) => {
   }
   return join(realpathSync(cur), rest);
 };
-const within = (root, p) => { if (!isAbsolute(p)) return false; const r = canonical(root); const x = canonical(p); return x === r || x.startsWith(r + '/'); };
+const within = (root, p) => { if (!isAbsolute(p) || p.split('/').some((s) => s === '.' || s === '..')) return false; const r = canonical(root); const x = canonical(p); return x === r || x.startsWith(r + '/'); };
 
 export function assertOperatorInputs({ home, configDir, anchor }) {
   const readJson = (f) => {

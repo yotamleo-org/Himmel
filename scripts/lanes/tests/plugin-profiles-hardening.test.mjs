@@ -132,6 +132,27 @@ test('input 3a: an in-store symlink whose target is outside the store is refused
   assert.equal(good.status, 0, good.stderr);
 });
 
+test('input 3a/3b: a raw "/link/../evil" path through an in-store symlink is refused', () => {
+  const outside = makeTmpDir('pp-harden-dd-');
+  const bad = runBare((home) => {
+    const store = join(home, '.claude', 'plugins');
+    mkdirSync(store, { recursive: true });
+    symlinkSync(join(outside, 'sub'), join(store, 'link'));
+    mkdirSync(join(outside, 'sub'), { recursive: true });
+    put(join(store, 'installed_plugins.json'), { version: 2, plugins: { 'a@m': [{ installPath: `${store}/link/../evil` }] } });
+  });
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /installPath/);
+  const badLoc = runBare((home) => {
+    const store = join(home, '.claude', 'plugins');
+    mkdirSync(store, { recursive: true });
+    symlinkSync(join(outside, 'sub'), join(store, 'link'));
+    put(join(store, 'known_marketplaces.json'), { m: { installLocation: `${store}/link/../evil` } });
+  });
+  assert.equal(badLoc.status, 2);
+  assert.match(badLoc.stderr, /installLocation/);
+});
+
 test('input 2: ".." is refused as an instance id', () => {
   const r = runBare((home) => put(join(home, '.himmel', 'config.json'), { t3: { relay_instances: ['..'] } }));
   assert.equal(r.status, 2);
