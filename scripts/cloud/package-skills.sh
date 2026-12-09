@@ -4,7 +4,7 @@
 #
 # Usage:
 #   package-skills.sh [--out <dir>]   write <dir>/<skill>.zip per listed skill
-#                                     (default: ${TMPDIR:-/tmp}/himmel-cloud-skills; never inside the repo)
+#                                     (default: $TMPDIR/himmel-cloud-skills; never inside the repo)
 #   package-skills.sh --list          print the skill names and their source dirs
 # Seams: HIMMEL_CLOUD_SKILLS_DIR (default marketplace/plugins/lean-skills/skills),
 # HIMMEL_CLOUD_SKILLS_LIST (space-separated; default below).
