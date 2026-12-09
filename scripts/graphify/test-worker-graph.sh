@@ -215,8 +215,11 @@ if [ "$rc" = 3 ] && [ "$(printf '%s\n' "$out" | head -1)" = "Ambiguous: 'tool' m
   pass "A2 a multi-file ambiguity is untouched"
 else fail "A2 rc=$rc out='$out' err='$(cat "$T/err")'"; fi
 
-# shellcheck disable=SC2016  # the stub's own $-expansions must stay literal
-printf '#!/bin/sh\n[ "$1" = --help ] && { echo "  --rationale"; exit 0; }\necho "STUB ARGS=$*"\n' > "$T/bin/graphify"
+cat > "$T/bin/graphify" <<'STUB'
+#!/bin/sh
+[ "$1" = --help ] && { echo "  --rationale"; exit 0; }
+echo "STUB ARGS=$*"
+STUB
 out="$(arun path --undirected "docs/a.md" "check.sh")"; rc=$?
 if [ "$rc" = 0 ] && [ "$out" = "STUB ARGS=path docs/a.md check.sh --undirected --budget 8000" ]; then
   pass "U1 path takes --undirected ahead of the two node names"
