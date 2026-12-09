@@ -11,8 +11,12 @@ import http.client
 import json
 import math
 import os
+import pathlib
+import pwd
 import re
 import signal
+import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1101,6 +1105,193 @@ def watch_job_progress(
     return current
 
 
+class ColabEgressRefused(ColabMcpError):
+    pass
+
+
+class ColabInferenceError(ColabMcpError):
+    """A bounded inference failed after teardown; `report` lists what was cleaned up."""
+
+    def __init__(self, message, report):
+        super().__init__(message)
+        self.report = report
+
+
+EGRESS_PROVIDER = "google-colab"
+_EGRESS_EVAL_URL = pathlib.Path(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "guardrails", "egress-matrix-eval.mjs")
+).resolve().as_uri()
+_EGRESS_PROBE_JS = (
+    "const [mod, corpus, purpose, home] = process.argv.slice(1);"
+    "import(mod).then((m) => {"
+    " const matrix = m.loadMatrix();"
+    " const known = Object.hasOwn(matrix.corpora, corpus);"
+    " const r = known ? m.evaluateOnStation(matrix, corpus, 'google-colab', purpose, home) : {verdict: 'deny'};"
+    " console.log(JSON.stringify({verdict: r.verdict}));"
+    "}).catch(() => process.exit(2));"
+)
+_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
+_INFER_CODE = """\
+import pathlib
+from transformers import pipeline
+d = pathlib.Path({job_dir!r})
+prompt = (d / "prompt.txt").read_text(encoding="utf-8")
+pipe = pipeline("text-generation", model={model!r}, device_map="auto")
+out = pipe(prompt, max_new_tokens={max_new_tokens}, return_full_text=False)[0]["generated_text"]
+(d / "response.txt").write_text(out, encoding="utf-8")
+print("HIMMEL_INFER_DONE")
+"""
+_CLEANUP_CODE = """\
+import json, pathlib, shutil
+d = pathlib.Path({job_dir!r})
+shutil.rmtree(d, ignore_errors=True)
+left = [str(p) for p in d.rglob("*")] + ([str(d)] if d.exists() else [])
+print("HIMMEL_CLEANUP:" + json.dumps(left))
+"""
+
+
+def _station_home():
+    return pwd.getpwuid(os.getuid()).pw_dir
+
+
+def check_colab_egress(corpus, purpose, home):
+    verdict = None
+    try:
+        proc = subprocess.run(
+            ["node", "-e", _EGRESS_PROBE_JS, _EGRESS_EVAL_URL, corpus, purpose, home],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+            env={"PATH": os.environ.get("PATH", os.defpath)},
+        )
+        if proc.returncode == 0:
+            verdict = json.loads(proc.stdout).get("verdict")
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        verdict = None
+    if verdict not in ("allow", "allow+log"):
+        raise ColabEgressRefused(f"egress denied: google-colab inference send is {verdict or 'unevaluable'}")
+    return verdict
+
+
+def _append_egress_ledger(home, entry):
+    line = (json.dumps(entry, separators=(",", ":")) + "\n").encode("utf-8")
+    try:
+        state_dir = os.path.join(home, ".himmel")
+        if os.path.islink(state_dir):
+            raise OSError("state dir is a symlink")
+        os.makedirs(state_dir, mode=0o700, exist_ok=True)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+        fd = os.open(os.path.join(state_dir, "colab-egress.jsonl"), flags, 0o600)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_uid != os.getuid():
+                raise OSError("ledger is not a private regular file")
+            if os.write(fd, line) != len(line):
+                raise OSError("short ledger write")
+        finally:
+            os.close(fd)
+    except OSError:
+        raise ColabEgressRefused("egress: cannot append the Colab egress ledger") from None
+
+
+def _delete_job_files(session, job_dir):
+    """Delete the job directory on the runtime; return what could not be verified gone."""
+    unverified = [f"{job_dir}/prompt.txt", f"{job_dir}/response.txt"]
+    try:
+        text = extract_text_content(session.execute_code(_CLEANUP_CODE.format(job_dir=job_dir)))
+    except ColabMcpError:
+        return unverified
+    for line in reversed(text.splitlines()):
+        if line.startswith("HIMMEL_CLEANUP:"):
+            try:
+                left = json.loads(line[len("HIMMEL_CLEANUP:"):])
+            except ValueError:
+                return unverified
+            return [str(p) for p in left] if isinstance(left, list) else unverified
+    return unverified
+
+
+def run_bounded_inference(
+    client,
+    prompt,
+    *,
+    corpus,
+    purpose,
+    model,
+    home=None,
+    state_file=None,
+    accelerators=None,
+    max_new_tokens=256,
+):
+    """Send one prompt to a model on a fresh Colab runtime, after the egress matrix opens the cell.
+
+    Order: validate, matrix check (station switch included), content-free ledger line, then the
+    runtime. The runtime, the uploaded prompt and the response are deleted at the end. Returns
+    {response, files_undeleted, runtime_id, runtime_cleanup_error}; a failed run raises
+    ColabInferenceError carrying the same cleanup report.
+    """
+    if not isinstance(corpus, str) or not corpus or not isinstance(purpose, str) or not purpose:
+        raise ColabEgressRefused("egress: corpus and purpose are required")
+    if purpose != "inference":
+        raise ColabEgressRefused("egress: the bounded Colab sender only does purpose inference")
+    if not isinstance(prompt, str) or not prompt:
+        raise ColabMcpError("prompt must be a non-empty string")
+    if not isinstance(model, str) or not _MODEL_RE.fullmatch(model):
+        raise ColabMcpError("model must be a plain model id (letters, digits, . _ / -)")
+    home = home or _station_home()
+    data = prompt.encode("utf-8")
+
+    verdict = check_colab_egress(corpus, purpose, home)
+    _append_egress_ledger(
+        home,
+        {
+            "v": 1,
+            "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "host": socket.gethostname(),
+            "source": "colab-inference-sender",
+            "kind": "attempt",
+            "corpus": corpus,
+            "provider": EGRESS_PROVIDER,
+            "purpose": purpose,
+            "verdict": verdict,
+            "bytes": len(data),
+        },
+    )
+
+    job_dir = f"himmel-infer/{uuid.uuid4().hex}"
+    session = ColabRuntimeSession(client, accelerators=accelerators, state_file=state_file)
+    session.__enter__()
+    failure = None
+    report = {"response": None, "files_undeleted": [], "runtime_id": None, "runtime_cleanup_error": None}
+    try:
+        session.upload_bytes(f"{job_dir}/prompt.txt", data)
+        session.execute_code(
+            _INFER_CODE.format(job_dir=job_dir, model=model, max_new_tokens=int(max_new_tokens))
+        )
+        report["response"] = session.download_bytes(f"{job_dir}/response.txt").decode("utf-8", errors="replace")
+    except Exception as exc:
+        failure = exc
+    finally:
+        try:
+            report["files_undeleted"] = _delete_job_files(session, job_dir)
+        finally:
+            report["runtime_id"] = session.runtime_id
+            try:
+                session.close()
+            except ColabMcpError as exc:
+                report["runtime_cleanup_error"] = redact_secrets(exc)
+        if report["files_undeleted"] or report["runtime_cleanup_error"]:
+            sys.stderr.write(
+                "colab-mcp-stdio: cleanup incomplete; check by hand: "
+                + json.dumps({k: v for k, v in report.items() if k != "response"})
+                + "\n"
+            )
+    if failure is not None:
+        raise ColabInferenceError(f"Colab inference failed: {redact_secrets(failure)}", report) from None
+    return report
+
+
 def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):
     """Bridge newline-delimited MCP JSON-RPC stdio traffic to Colab HTTP/SSE MCP."""
     in_stream = stdin if stdin is not None else sys.stdin
@@ -1205,6 +1396,14 @@ def main(argv=None):
         action="store_true",
         help="Delete every active Colab runtime and verify zero remain.",
     )
+    parser.add_argument(
+        "--infer",
+        action="store_true",
+        help="Send the stdin prompt through the bounded sender (needs --corpus, --purpose, --model).",
+    )
+    parser.add_argument("--corpus", default=None, help="Egress corpus of the prompt (with --infer).")
+    parser.add_argument("--purpose", default=None, help="Egress purpose; only inference (with --infer).")
+    parser.add_argument("--model", default=None, help="Model id to run on the runtime (with --infer).")
     args = parser.parse_args(argv)
 
     try:
@@ -1213,6 +1412,12 @@ def main(argv=None):
             quota_project=args.quota_project,
             timeout_s=args.timeout,
         )
+        if args.infer:
+            report = run_bounded_inference(
+                client, sys.stdin.read(), corpus=args.corpus, purpose=args.purpose, model=args.model
+            )
+            sys.stdout.write(report["response"])
+            return 1 if report["files_undeleted"] or report["runtime_cleanup_error"] else 0
         if args.list_tools:
             print(json.dumps(client.list_tools(), indent=2))
             return 0

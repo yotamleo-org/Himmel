@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for scripts/colab/colab-mcp-stdio.py."""
 
+import base64
 import fcntl
 import http.client
 import importlib.util
@@ -11,6 +12,7 @@ import signal
 import tempfile
 import threading
 import unittest
+import urllib.parse
 from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -1234,6 +1236,266 @@ class TestJobHeartbeat(unittest.TestCase):
         self.assertEqual(result, 500)
         self.assertGreater(self.clock.now, 300.0 * 50)
         self.assertTrue(warnings)
+
+
+class StubColabEndpoint:
+    def __init__(self, stuck_files=False):
+        self.calls = []
+        self.files = {}
+        self.deleted = []
+        self.received_prompts = []
+        self.stuck_files = stuck_files
+        self.on_first_call = None
+        self._lock = threading.Lock()
+        self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), self._make_handler())
+        self.port = self._httpd.server_address[1]
+        self.url = f"http://127.0.0.1:{self.port}/mcp"
+        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+
+    def _tool(self, name, args):
+        proxy = f"http://127.0.0.1:{self.port}/proxy"
+        if name == "create_runtime":
+            return {"name": "runtimes/stub-1", "connectionInfo": {"url": proxy, "token": "stub-proxy-token"}}
+        if name == "execute_code":
+            return self._execute(args.get("code", ""))
+        if name == "delete_runtime":
+            self.deleted.append(args.get("name"))
+            return {}
+        if name == "list_runtimes":
+            return {"runtimes": [] if self.deleted else [{"name": "runtimes/stub-1"}]}
+        return {}
+
+    def _execute(self, code):
+        if "HIMMEL_CLEANUP" in code:
+            if not self.stuck_files:
+                self.files.clear()
+            return {"text": "HIMMEL_CLEANUP:" + json.dumps(sorted(self.files))}
+        for rel in [k for k in self.files if k.endswith("/prompt.txt")]:
+            self.received_prompts.append(self.files[rel].decode("utf-8"))
+            self.files[rel[: -len("prompt.txt")] + "response.txt"] = b"STUB-REPLY"
+        return {"text": "HIMMEL_INFER_DONE"}
+
+    def _make_handler(self):
+        parent = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def _note(self, what):
+                with parent._lock:
+                    first = not parent.calls
+                    parent.calls.append(what)
+                if first and parent.on_first_call:
+                    parent.on_first_call()
+
+            def _reply(self, status, body=b"", ctype="application/json"):
+                self.send_response(status)
+                self.send_header("Content-Type", ctype)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                msg = json.loads(raw)
+                method = msg.get("method")
+                self._note(method)
+                if "id" not in msg:
+                    return self._reply(202)
+                result = {}
+                if method == "tools/list":
+                    props = {
+                        "create_runtime": {"runtime": {}},
+                        "delete_runtime": {"name": {}, "allowMissing": {}},
+                        "execute_code": {"code": {}, "runtime": {}},
+                    }
+                    result = {"tools": [{"name": n, "inputSchema": {"properties": p}} for n, p in props.items()]}
+                elif method == "tools/call":
+                    name = msg["params"]["name"]
+                    self._note(name)
+                    payload = parent._tool(name, msg["params"].get("arguments") or {})
+                    if "text" in payload:
+                        result = {"content": [{"type": "text", "text": payload["text"]}]}
+                    else:
+                        result = {"structuredContent": payload}
+                self._reply(200, json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}).encode())
+
+            def do_PUT(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                rel = urllib.parse.unquote(self.path.split("/api/contents/", 1)[1])
+                body = json.loads(raw)
+                self._note("PUT")
+                if body.get("type") == "file":
+                    parent.files[rel] = base64.b64decode(body["content"])
+                self._reply(200, b"{}")
+
+            def do_GET(self):
+                rel = urllib.parse.unquote(self.path.split("/files/", 1)[1])
+                self._note("GET")
+                self._reply(200, parent.files.get(rel, b""), "application/octet-stream")
+
+        return Handler
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self._httpd.shutdown()
+        self._httpd.server_close()
+        self._thread.join(timeout=5)
+
+
+class TestBoundedInference(unittest.TestCase):
+    PROMPT = "SYNTHETIC-PROMPT-7731 summarise the synthetic note"
+
+    def setUp(self):
+        _isolate_timeout_env(self)
+        self.mod = load_bridge_module()
+        self._tmp = tempfile.TemporaryDirectory(prefix="colab-infer-test.")
+        self.addCleanup(self._tmp.cleanup)
+        self.state_file = os.path.join(self._tmp.name, "active-runtimes.json")
+        self.ledger = os.path.join(self._tmp.name, ".himmel", "colab-egress.jsonl")
+
+    def _station(self, switch):
+        os.makedirs(os.path.join(self._tmp.name, ".himmel"), exist_ok=True)
+        if switch:
+            with open(os.path.join(self._tmp.name, ".himmel", "config.json"), "w", encoding="utf-8") as fh:
+                json.dump({"egress": {"google_private_corpora_ok": True}}, fh)
+
+    def _infer(self, stub, corpus, purpose="inference"):
+        client = self.mod.ColabMcpClient(
+            url=stub.url, quota_project="p", token_provider=lambda: "tok", allow_loopback_http=True
+        )
+        return self.mod.run_bounded_inference(
+            client,
+            self.PROMPT,
+            corpus=corpus,
+            purpose=purpose,
+            model="stub/model",
+            home=self._tmp.name,
+            state_file=self.state_file,
+        )
+
+    def _ledger_lines(self):
+        if not os.path.exists(self.ledger):
+            return []
+        with open(self.ledger, encoding="utf-8") as fh:
+            return fh.read().splitlines()
+
+    def test_salus_without_station_switch_is_refused_before_any_runtime(self):
+        self._station(switch=False)
+        with StubColabEndpoint() as stub:
+            with self.assertRaises(self.mod.ColabEgressRefused):
+                self._infer(stub, "salus")
+            self.assertEqual(stub.calls, [])
+        self.assertEqual(self._ledger_lines(), [])
+
+    def test_salus_with_station_switch_sends_once_ledgers_without_content_and_cleans_up(self):
+        self._station(switch=True)
+        with StubColabEndpoint() as stub:
+            seen = []
+            stub.on_first_call = lambda: seen.append(len(self._ledger_lines()))
+            report = self._infer(stub, "salus")
+            self.assertEqual(stub.received_prompts, [self.PROMPT])
+            self.assertEqual(seen, [1], "ledger line must exist before the first call to Colab")
+            self.assertEqual(stub.deleted, ["runtimes/stub-1"])
+            self.assertEqual(stub.files, {})
+        self.assertEqual(report["response"], "STUB-REPLY")
+        self.assertEqual(report["files_undeleted"], [])
+        self.assertIsNone(report["runtime_cleanup_error"])
+        lines = self._ledger_lines()
+        self.assertEqual(len(lines), 1)
+        entry = json.loads(lines[0])
+        self.assertEqual(
+            (entry["corpus"], entry["provider"], entry["purpose"], entry["verdict"]),
+            ("salus", "google-colab", "inference", "allow+log"),
+        )
+        self.assertEqual(entry["bytes"], len(self.PROMPT.encode("utf-8")))
+        self.assertNotIn("SYNTHETIC", lines[0])
+        self.assertNotIn("summarise", lines[0])
+
+    def test_cells_the_matrix_does_not_open_are_refused_in_both_switch_states(self):
+        cells = [
+            ("salus", "training"),
+            ("himmel-code", "fine-tuning"),
+            ("luna-personal", "inference"),
+            ("no-such-corpus", "inference"),
+        ]
+        for switch in (False, True):
+            self._station(switch=switch)
+            for corpus, purpose in cells:
+                with self.subTest(switch=switch, corpus=corpus, purpose=purpose):
+                    with StubColabEndpoint() as stub:
+                        with self.assertRaises(self.mod.ColabEgressRefused):
+                            self._infer(stub, corpus, purpose)
+                        self.assertEqual(stub.calls, [])
+            self.assertEqual(self._ledger_lines(), [])
+
+    def test_inference_only_even_where_the_matrix_opens_another_purpose(self):
+        self._station(switch=False)
+        with StubColabEndpoint() as stub:
+            with self.assertRaises(self.mod.ColabEgressRefused):
+                self._infer(stub, "himmel-code", "training")
+            self.assertEqual(stub.calls, [])
+
+    def test_corpus_and_purpose_are_required(self):
+        with StubColabEndpoint() as stub:
+            for corpus, purpose in (("", "inference"), ("salus", ""), (None, "inference")):
+                with self.assertRaises(self.mod.ColabEgressRefused):
+                    self._infer(stub, corpus, purpose)
+            self.assertEqual(stub.calls, [])
+
+    def test_public_corpus_needs_no_switch(self):
+        self._station(switch=False)
+        with StubColabEndpoint() as stub:
+            report = self._infer(stub, "himmel-code")
+            self.assertEqual(stub.received_prompts, [self.PROMPT])
+        self.assertEqual(report["response"], "STUB-REPLY")
+        self.assertEqual(len(self._ledger_lines()), 1)
+
+    def test_evaluator_failure_refuses_without_any_colab_call(self):
+        self._station(switch=True)
+        with StubColabEndpoint() as stub:
+            with mock.patch.object(self.mod.subprocess, "run", side_effect=FileNotFoundError("node")):
+                with self.assertRaises(self.mod.ColabEgressRefused):
+                    self._infer(stub, "salus")
+            self.assertEqual(stub.calls, [])
+
+    def test_ledger_write_failure_refuses_without_any_colab_call(self):
+        self._station(switch=True)
+        with StubColabEndpoint() as stub:
+            with mock.patch.object(self.mod.os, "write", return_value=1):
+                with self.assertRaises(self.mod.ColabEgressRefused):
+                    self._infer(stub, "salus")
+            self.assertEqual(stub.calls, [])
+
+    def test_symlinked_state_dir_refuses_the_ledger(self):
+        target = tempfile.mkdtemp(dir=self._tmp.name)
+        os.symlink(target, os.path.join(self._tmp.name, ".himmel"))
+        with self.assertRaises(self.mod.ColabEgressRefused):
+            self.mod._append_egress_ledger(self._tmp.name, {"v": 1})
+        self.assertEqual(os.listdir(target), [])
+
+    def test_model_id_with_trailing_newline_is_refused(self):
+        with StubColabEndpoint() as stub:
+            client = self.mod.ColabMcpClient(
+                url=stub.url, quota_project="p", token_provider=lambda: "tok", allow_loopback_http=True
+            )
+            with self.assertRaises(self.mod.ColabMcpError):
+                self.mod.run_bounded_inference(
+                    client, self.PROMPT, corpus="himmel-code", purpose="inference", model="stub/model\n"
+                )
+            self.assertEqual(stub.calls, [])
+
+    def test_files_that_survive_cleanup_are_reported(self):
+        self._station(switch=True)
+        with StubColabEndpoint(stuck_files=True) as stub, mock.patch("sys.stderr", io.StringIO()) as err:
+            report = self._infer(stub, "salus")
+            self.assertIn("cleanup incomplete", err.getvalue())
+            self.assertEqual(stub.deleted, ["runtimes/stub-1"])
+        self.assertEqual(len(report["files_undeleted"]), 2)
+        self.assertTrue(all(p.endswith(("prompt.txt", "response.txt")) for p in report["files_undeleted"]))
 
 
 if __name__ == "__main__":

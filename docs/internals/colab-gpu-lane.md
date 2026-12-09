@@ -54,6 +54,22 @@ python3 scripts/colab/colab-mcp-stdio.py --delete-all-runtimes
 - **Upload rule.** Upload `colab_export/` only beside a manifest whose `claim_scan.control` is `true` and whose `claim_scan.scanned - claim_scan.excluded` equals `remote_records`. Never upload the local splits, `claim-scan/`, `claim-scan-report.json` or `colab_export.uncertified/`; they hold claim text and stay local.
 - An empty dataset still produces an empty `colab_export/` and a manifest with `remote_records: 0`; it makes no matrix or git call.
 
+### Bounded inference sender
+
+The bridge is a generic transport, so a prompt sent through it carries no corpus check. `run_bounded_inference` in `scripts/colab/colab-mcp-stdio.py` is the one sender that checks the data kind first. Run it from the CLI with the prompt on stdin; the prompt never goes on the command line:
+
+```bash
+python3 scripts/colab/colab-mcp-stdio.py --infer --corpus himmel-code --purpose inference --model <model-id> < prompt.txt
+```
+
+- **Explicit corpus and purpose.** Both are required, and the purpose must be `inference`: the sender refuses `training`, `stt` and every other purpose even where the matrix opens it for another route. `model` must be a plain model id.
+- **Matrix and station switch.** It evaluates `corpus x google-colab x purpose` with `evaluateOnStation` from `scripts/guardrails/egress-matrix-eval.mjs`, in this checkout, against the passwd home. A corpus the matrix does not list, a `deny`, a missing `node`, a timeout or unparsable output refuses. The conditional `salus`, `gmail` and `voice-audio` cells need `egress.google_private_corpora_ok` set to `true` in `~/.himmel/config.json`; without it they are refused. There is no environment override. A refusal happens before any Colab call: no runtime is created, no token is requested, nothing is uploaded.
+- **Ledger before sending.** One line is appended to `~/.himmel/colab-egress.jsonl` (mode `0600`, no symlinks) before the runtime is created: `ts`, `host`, `corpus`, `provider`, `purpose`, `verdict` and the prompt's byte count. It holds no prompt, no response and no path. If the line cannot be written, the send is refused.
+- **What it leaves on the runtime.** The prompt is uploaded to `himmel-infer/<job>/prompt.txt` relative to the kernel working directory, a fixed script reads it and writes `response.txt` beside it, and the response is downloaded. The prompt text is never placed in the executed code. Model weights land in the runtime's own cache.
+- **Teardown.** Whatever happens, the sender deletes `himmel-infer/<job>/` on the runtime, then deletes the runtime through `ColabRuntimeSession`. The returned report has `files_undeleted` (paths it could not confirm gone) and `runtime_cleanup_error`; either one set prints a `cleanup incomplete` line on stderr and makes `--infer` exit `1`. Check such a runtime with `--list-runtimes`. A failed run raises `ColabInferenceError` carrying the same report.
+
+The tests run against a local stub Colab endpoint with synthetic text only: a `salus` prompt without the switch is refused with zero stub calls; with the switch it reaches the stub once, leaves one content-free ledger line written before the first Colab call, and leaves no files or runtime; unopened corpus and purpose cells are refused in both switch states.
+
 ```bash
 python3 scripts/cr/export-cr-training-data.py --out-dir "$TMPDIR/cr-training-export"
 ```
