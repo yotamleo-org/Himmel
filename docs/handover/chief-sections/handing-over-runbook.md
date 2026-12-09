@@ -96,9 +96,9 @@ Otherwise run `worker-token.sh reissue <doc>`: it records the next generation an
 (run it again and it prints the same one). A worker adopts a fresh token only from a relay that quotes
 the token it holds now (S1 in `worker-sections/succession.md`), so send direct messages that each quote
 one held token and the reissued token as the fresh one. A relay you sent that the worker never answered
-may not have been adopted, so you cannot tell which recorded token it holds: send one message per
-generation `worker-token.sh tokens <doc>` lists, as in the probe below (the worker acts only on the one
-that quotes its own). A worker's answer never carries a token: each message asks for a
+may not have been adopted, so you cannot tell which token it holds: send one message per token it
+could hold, each generation `worker-token.sh tokens <doc>` lists and any token you sent it by hand that
+the record lacks, as in the probe below (the worker acts only on the one that quotes its own). A worker's answer never carries a token: each message asks for a
 `LIVE — PROBE <g> ok` bullet (`PROBE <g>` in the message, `<g>` from `worker-token.sh gen <doc>`, which
 reads `pending=<g>:-`). When that bullet appears, run `worker-token.sh set <doc> <g>`;
 `worker-token.sh current <doc>` prints the reissued token from then on. A bullet or `sent` never
