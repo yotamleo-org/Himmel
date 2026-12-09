@@ -401,6 +401,17 @@ describe('steps 2 to 4 run, wait for the lease and report', () => {
     expect(got.lines).toEqual([line(`^UNAPPLIED ${o.id} K-1 .*judge is broken`)]);
   });
 
+  it('A5 a lease seen on an earlier attempt does not hide the error of a later attempt that took it', async () => {
+    const o = decide(['K-1'], 'add', null, 'v1');
+    vi.mocked(rmRunModule.rmRun)
+      .mockImplementationOnce(async () => { throw new Error('release lease: held by other-doc'); })
+      .mockImplementationOnce(async () => { throw new Error('judge exploded'); });
+    const got = await run(o.id, { leaseWaitMs: 2000, pollMs: 10 });
+    expect(vi.mocked(rmRunModule.rmRun)).toHaveBeenCalledTimes(2);
+    expect(got.lines[0]).not.toMatch(/lease held/);
+    expect(got.lines[0]).toMatch(/the run stopped: judge exploded/);
+  });
+
   it('A8 a key that already holds the version still gets its ruling, so it is a ruled member and not a leak', async () => {
     jira.fv.set('K-3', ['v1']);
     mirror();
@@ -512,10 +523,30 @@ describe('steps 2 to 4 run, wait for the lease and report', () => {
   it('A22 a Done key the run rules delivered-follows-merge is APPLIED naming that ruling and its authority', async () => {
     jira.fv.set('K-1', ['v2']);
     mirror({ 'K-1': 'Done' });
-    const o = operatorDecision({ ...at(), now: () => new Date(BASE - 3_600_000) }, { decision: '5', keys: ['K-1'], op: 'move', from_v: 'v2', to_v: 'v1', verbatim: 'x' });
+    const o = decide(['K-1'], 'move', 'v2', 'v1', '5');
     const got = await applyDecision(at({}, { deliveredPr: () => 5 }), o.id, doorJudge, { leaseWaitMs: 100, pollMs: 10 });
     expect(got.lines).toEqual([line(`^APPLIED ${o.id} K-1 R-R1-\\d+ \\(authority operator\\)$`)]);
     expect(jira.fv.get('K-1')).toEqual(['v1']);
+  });
+
+  it('A22 control: a newer decision the request does not cite still refuses the delivered ruling', async () => {
+    jira.fv.set('K-1', ['v2']);
+    mirror({ 'K-1': 'Done' });
+    decide(['K-1'], 'move', 'v2', 'v1', '5');
+    request(at(), { verb: 'INTAKE', key: 'K-1', from_v: 'v2', to_v: 'v1', why: 'w', evidence: {}, from: 'console' });
+    await realRmRun(at(rmEnv, { deliveredPr: () => 5 }), doorJudge, { session: 'ctl' });
+    expect(requestsOn('K-1').at(-1)?.reason).toMatch(/CONFLICT K-1: O-R1-0002 \(newer\) move v2→v1 governs K-1; its work merged/);
+    expect(jira.fv.get('K-1')).toEqual(['v2']);
+  });
+
+  it('A22 control: a cited decision of another placement still refuses the delivered ruling', async () => {
+    jira.fv.set('K-1', ['v2']);
+    mirror({ 'K-1': 'Done' });
+    const o = decide(['K-1'], 'remove', 'v2', null, '5');
+    request(at(), { verb: 'INTAKE', key: 'K-1', from_v: 'v2', to_v: 'v1', why: 'w', evidence: { operator_record: o.id }, from: 'console' });
+    await realRmRun(at(rmEnv, { deliveredPr: () => 5 }), doorJudge, { session: 'ctl' });
+    expect(requestsOn('K-1').at(-1)?.reason).toMatch(/CONFLICT K-1: O-R1-0002 \(newer\) remove v2→\S+ governs K-1; its work merged/);
+    expect(jira.fv.get('K-1')).toEqual(['v2']);
   });
 
   it('a run leaves a ruled ok event for the applied key', async () => {

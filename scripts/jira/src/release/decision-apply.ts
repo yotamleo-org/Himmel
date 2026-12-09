@@ -139,6 +139,7 @@ export async function applyDecision(ctx: Ctx, oId: string, judge: Judge, o: Appl
         const err = e as Error & Partial<RunRecord>;
         const heldBy = /^release lease: held by (\S+)/.exec(err.message);
         if (!heldBy && !err.message.startsWith('release lease: epoch is')) {
+          leaseReason = undefined;
           thrown = err.message;
           runLines = err.runLines ?? [];
           break;
