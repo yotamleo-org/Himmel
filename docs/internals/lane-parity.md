@@ -381,6 +381,7 @@ record never taints them.
 | `guard:block-jira-compound-write.sh` | has | gap-ticketed: .codex/hooks.json: add block-jira-compound-write.sh to the Bash chain | has |
 | `guard:block-lesson-enforcement-writes.sh` | has | has | has |
 | `guard:block-merged-pr-commit.sh` | has | has | has |
+| `guard:block-new-comment-edit.sh` | has | gap-ticketed: .codex/hooks.json: add block-new-comment-edit.sh to the Edit, Write and MultiEdit chain | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add block-new-comment-edit.sh to the edit_file and write_file arms |
 | `guard:block-read-secrets.sh` | has | has | has |
 | `guard:block-rogue-claude-schedule.sh` | has | has | has |
 | `guard:block-rogue-codex-exec.sh` | has | gap-ticketed: .codex/hooks.json: add block-rogue-codex-exec.sh to the Bash chain | has |

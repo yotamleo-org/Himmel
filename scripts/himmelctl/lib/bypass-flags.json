@@ -416,6 +416,14 @@
       "remedy": "MILESTONE_MESSAGE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
+      "name": "NEW_COMMENT_EDIT_OK",
+      "hooks": [
+        "scripts/hooks/block-new-comment-edit.sh"
+      ],
+      "bypasses": "Skips the \"block new comment edit\" check: an Edit, Write or MultiEdit that adds a code comment the pre-commit gate would refuse goes through (scripts/hooks/block-new-comment-edit.sh); the commit-time gate still judges it.",
+      "remedy": "NEW_COMMENT_EDIT_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
       "name": "ORCH_GUARD_DISABLE",
       "hooks": [
         "scripts/hooks/orchestrator-inline-guard.sh"
