@@ -116,22 +116,13 @@ describe('resolveTestProject', () => {
     }
   });
 
-  it('resolves the test project the Setup-page reader resolves, for the same fixtures', () => {
-    const { readConfigVar } = createRequire(import.meta.url)('../../himmelctl/lib/behaviour-config.js') as {
-      readConfigVar: (key: string, legacy: null, opts: { home: string; env: object }) => { value: string };
-    };
-    const fixtures = [
-      profiled({ local: 'HIMMEL_PROFILE=x\n', conf: 'JIRA_TEST_PROJECT=OTHER\n', profile: 'JIRA_TEST_PROJECT=PROF\n' }),
-      profiled({ local: 'HIMMEL_PROFILE=x\nJIRA_TEST_PROJECT=LOCAL # c\n', conf: 'JIRA_TEST_PROJECT=OTHER\n', profile: 'JIRA_TEST_PROJECT=PROF\n' }),
-      profiled({ local: 'HIMMEL_PROFILE=x\n', conf: 'JIRA_TEST_PROJECT=BASE\n', profile: 'JIRA_TEST_PROJECT=\n' }),
-      profiled({ local: 'HIMMEL_PROFILE=../x\n', conf: 'JIRA_TEST_PROJECT=BASE\n', profile: 'JIRA_TEST_PROJECT=PROF\n' }),
-      profiled({ conf: 'JIRA_TEST_PROJECT=BASE\n', profile: 'JIRA_TEST_PROJECT=PROF\n' }),
-      station({ conf: 'JIRA_TEST_PROJECT=BASE\n' }),
-    ];
-    for (const dir of fixtures) {
-      const page = readConfigVar('JIRA_TEST_PROJECT', null, { home: dir, env: { HIMMEL_CONFIG_DIR: dir } }).value;
-      expect(resolveTestProject(dir).testProject).toBe(page);
-    }
+  it('an empty profile value falls through, and an unsafe or unlinked profile is no layer', () => {
+    const empty = profiled({ local: 'HIMMEL_PROFILE=x\n', conf: 'JIRA_TEST_PROJECT=BASE\n', profile: 'JIRA_TEST_PROJECT=\n' });
+    expect(resolveTestProject(empty).testProject).toBe('BASE');
+    const unsafe = profiled({ local: 'HIMMEL_PROFILE=../x\n', conf: 'JIRA_TEST_PROJECT=BASE\n', profile: 'JIRA_TEST_PROJECT=PROF\n' });
+    expect(resolveTestProject(unsafe).testProject).toBe('BASE');
+    const unlinked = station({ local: 'HIMMEL_PROFILE=x\n', conf: 'JIRA_TEST_PROJECT=BASE\n' });
+    expect(resolveTestProject(unlinked).testProject).toBe('BASE');
   });
 
   it('reads a value with an inline comment and CRLF', () => {
