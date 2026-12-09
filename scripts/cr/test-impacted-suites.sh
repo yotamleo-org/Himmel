@@ -559,7 +559,9 @@ RS="$REPO_ROOT/scripts/handover/chief-kit/readiness-adapter-suite.sh"
 if readiness_manifest_wired "$RS" "$REPO_ROOT/.github/workflows/ci.yml"; then pass "J19 the adapter suite writes a node report and the node-suites (jira) manifest step reads it"; else fail "J19 readiness manifest wiring missing"; fi
 RN="$(fixture_mktemp_dir)" || exit 1
 sed 's/ --test-reporter-destination="\$report_dest"//' "$RS" > "$RN/suite.sh"
-if ! readiness_manifest_wired "$RN/suite.sh" "$REPO_ROOT/.github/workflows/ci.yml"; then pass "J20 negative control: dropping the reporter destination turns the wiring check red"; else fail "J20 control did not turn red"; fi
+if [ -s "$RN/suite.sh" ] && ! readiness_manifest_wired "$RN/suite.sh" "$REPO_ROOT/.github/workflows/ci.yml"; then pass "J20 negative control: dropping the reporter destination turns the wiring check red"; else fail "J20 control did not turn red"; fi
+printf '%s\n' 'run: node scripts/ci/js-suite-manifest.mjs --report node "$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl" .' 'run: bash scripts/handover/chief-kit/readiness-adapter-suite.sh --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl"' > "$RN/ci-late.yml"
+if [ -s "$RN/ci-late.yml" ] && ! readiness_manifest_wired "$RS" "$RN/ci-late.yml"; then pass "J21 negative control: the adapter step after the manifest writer turns the wiring check red"; else fail "J21 control did not turn red"; fi
 rm -rf "$RN"
 
 mkdir -p "$FX/pkg-npm"
