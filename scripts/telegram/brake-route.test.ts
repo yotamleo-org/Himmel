@@ -1,5 +1,5 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
-import { watch, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { watch, chmodSync, closeSync, copyFileSync, existsSync, openSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawn as nodeSpawn, spawnSync, type ChildProcess } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -17,14 +17,14 @@ afterAll(() => { NS?.proc.kill("SIGTERM"); for (const d of made) rmSync(d, { rec
 function hermeticNs(): { pid: number } | null {
   if (NS !== undefined) return NS;
   NS = null;
-  if (spawnSync("unshare", ["--user", "--map-root-user", "--pid", "--fork", "--mount-proc", "true"]).status !== 0) return null;
+  if (spawnSync("unshare", ["--user", "--map-root-user", "--pid", "--fork", "--mount-proc", "true"], { stdio: "ignore", timeout: 15_000, killSignal: "SIGKILL" }).status !== 0) return null;
   const proc = nodeSpawn("unshare", ["--user", "--map-root-user", "--pid", "--fork", "--mount-proc", "--kill-child", "sleep", "3600"], { stdio: "ignore" });
   let pid = 0;
   for (let i = 0; i < 50 && !pid; i++) {
     pid = Number(spawnSync("pgrep", ["-P", String(proc.pid)], { encoding: "utf8" }).stdout.trim().split("\n")[0]) || 0;
     if (!pid) Bun.sleepSync(100);
   }
-  if (!pid || spawnSync("nsenter", ["-t", String(pid), "-U", "-m", "-p", "--preserve-credentials", "--", "true"]).status !== 0) { proc.kill("SIGTERM"); return null; }
+  if (!pid || spawnSync("nsenter", ["-t", String(pid), "-U", "-m", "-p", "--preserve-credentials", "--", "true"], { stdio: "ignore", timeout: 15_000, killSignal: "SIGKILL" }).status !== 0) { proc.kill("SIGTERM"); return null; }
   NS = { pid, proc };
   return NS;
 }
@@ -35,7 +35,7 @@ const GIT_ENV = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", G
 const COPIES = ["scripts/mission-control/emergency-brake.py", "scripts/lib/brake-gate.sh", "scripts/lib/chokepoint-seam-guard.sh", "scripts/lib/forge.sh", "scripts/lib/prim.sh", "scripts/lib/redact.sh", "scripts/lib/timeout-bin.sh", "scripts/t3/t3-send.sh", "scripts/t3/thread-list.sh"];
 const MERGE_FILES = ["scripts/handover/merge-on-green.sh", "scripts/handover/chief-kit/go.sh", "scripts/handover/chief-kit/auto-go.sh", "scripts/handover/chief-kit/go-batch.sh", "scripts/handover/pr-merge.sh", "scripts/handover/merge-fork-pr.sh", "scripts/merge-public-on-green.sh", "scripts/cr/dependabot-go.sh"];
 
-export type Call = { argv: string[]; stdin?: string; timeoutMs: number };
+export type Call = { argv: string[]; stdin?: string; timeoutMs: number; maxOutBytes?: number };
 
 class Fx {
   root = mkdtempSync(join(tmpdir(), "brake-route-"));
@@ -72,7 +72,7 @@ class Fx {
 
   real: SpawnFn = (argv, opts) => makeSpawn(this.env)(nsArgv(argv), opts);
   spawn: SpawnFn = async (argv, opts) => {
-    this.calls.push({ argv, stdin: opts.stdin, timeoutMs: opts.timeoutMs });
+    this.calls.push({ argv, stdin: opts.stdin, timeoutMs: opts.timeoutMs, maxOutBytes: opts.maxOutBytes });
     const over = this.hook ? await this.hook(argv, opts) : undefined;
     return over ?? this.real(argv, opts);
   };
@@ -315,13 +315,18 @@ test("TK12: hard-kill carries --expect-digest from the pending file; a run past 
   const c2 = g.codeFrom(await g.say(10, "/kill a"));
   expect(await g.say(11, `/kill confirm ${c2}`)).toMatch(/running/);
   const marker = join(g.root, "still-ran");
+  let w: ReturnType<typeof watch> | undefined;
   const appeared = new Promise<void>((resolve) => {
-    const w = watch(g.root, () => { if (existsSync(marker)) { w.close(); resolve(); } });
+    w = watch(g.root, () => { if (existsSync(marker)) resolve(); });
   });
-  const r = await makeSpawn(process.env)(["sh", "-c", `sleep 1; echo done > ${marker}`], { timeoutMs: 50 });
-  expect(r.timedOut).toBe(true);
-  await appeared;
-  expect(existsSync(marker)).toBe(true);
+  try {
+    const r = await makeSpawn(process.env)(["sh", "-c", 'sleep 1; echo done > "$1"', "sh", marker], { timeoutMs: 50 });
+    expect(r.timedOut).toBe(true);
+    await appeared;
+    expect(existsSync(marker)).toBe(true);
+  } finally {
+    w?.close();
+  }
 });
 
 const readDir = (p: string): string[] => { try { return readdirSync(p).sort(); } catch { return []; } };
@@ -382,6 +387,41 @@ test("TK20: a malformed confirm whose transaction fails says so and does not cla
   const out = await f.say(10, "/kill confirm zz");
   expect(out).toContain("busy, retry");
   expect(out).toContain("a pending code may still be valid");
+});
+
+test("TK21: /kill reads the blast status before it issues the code, so the 60 s window starts after the slow reads", async () => {
+  const f = fx();
+  await f.say(10, "/kill");
+  const at = (pred: (c: Call) => boolean) => f.calls.findIndex(pred);
+  const status = at((c) => c.argv[3] === "status");
+  const issue = at((c) => c.argv[3] === "bridge-txn" && JSON.parse(c.stdin ?? "{}").op === "issue");
+  expect(status).toBeGreaterThanOrEqual(0);
+  expect(issue).toBeGreaterThan(status);
+});
+
+test("TK22: the snapshot read is not truncated at the default stdout cap", async () => {
+  const f = fx();
+  await f.say(10, "/kill");
+  expect(f.calls.find((c) => c.argv.includes("snapshot"))!.maxOutBytes).toBe(8 * 1024 * 1024);
+
+  const script = [process.execPath, "-e", "process.stdout.write(JSON.stringify({ pad: \"x\".repeat(200000), digest: \"d\" }))"];
+  const capped = await makeSpawn(process.env)(script, { timeoutMs: 10_000 });
+  const whole = await makeSpawn(process.env)(script, { timeoutMs: 10_000, maxOutBytes: 8 * 1024 * 1024 });
+  expect(() => JSON.parse(capped.stdout.trim())).toThrow();
+  expect(JSON.parse(whole.stdout.trim()).digest).toBe("d");
+});
+
+test("TK23: an oversized PAUSE sentinel is broken, not read whole; MERGE_FREEZE appearing late is still seen", () => {
+  const f = fx();
+  expect(f.eb("soft-halt", "--source", "telegram", "--actor", "telegram:1001").code).toBe(0);
+  expect(f.state()).toMatch(/^soft/);
+  const id = f.receiptId();
+  writeFileSync(join(f.cp, "PAUSE"), `${id}\n` + "p".repeat(1 << 20));
+  expect(f.state()).toBe("broken");
+  writeFileSync(join(f.cp, "PAUSE"), `${id}\n`);
+  expect(f.state()).toMatch(/^soft/);
+  writeFileSync(join(f.cp, "MERGE_FREEZE"), "x\n");
+  expect(f.state()).toBe("broken");
 });
 
 const CHILD = `
@@ -557,7 +597,7 @@ test("TK17: token lifecycle through the route: rejected then fresh, fresh in pro
 test("TK13: the TypeScript evaluator agrees with the shared corpus, including foreign-uid trees", () => {
   const dir = mkdtempSync(join(tmpdir(), "brake-corpus-"));
   made.push(dir);
-  const em = spawnSync("bash", [join(REPO, "scripts/lib/test-brake-gate.sh"), "--emit-corpus", dir], { encoding: "utf8" });
+  const em = spawnSync("bash", [join(REPO, "scripts/lib/test-brake-gate.sh"), "--emit-corpus", dir], { encoding: "utf8", timeout: 60_000, killSignal: "SIGKILL" });
   expect(em.status).toBe(0);
   const FOREIGN: Record<string, string> = { "foreign-halt": "HALT.json", "foreign-pause": "PAUSE", "foreign-hard-sentinel": "PAUSE", "foreign-hard-receipt-pause": "MERGE_FREEZE" };
   const names = readdirSync(dir).sort();
@@ -575,9 +615,13 @@ test("TK13: the TypeScript evaluator agrees with the shared corpus, including fo
 const cfg = JSON.parse(process.env.FOREIGN_CFG); const out = {};
 for (const [n, file] of Object.entries(cfg.trees)) { const home = join(cfg.dir, n, "home"); chownSync(join(home, ".himmel/state/cp", file), 1, 1); out[n] = brakeDerivedState({ HOME: home }); }
 console.log(JSON.stringify(out));`;
-  const r = spawnSync("unshare", ["--user", "--map-root-user", "--map-auto", "bun", "-e", code], { encoding: "utf8", env: { ...process.env, FOREIGN_CFG: JSON.stringify({ dir, trees: FOREIGN }) } });
-  if (r.status !== 0) { console.log(`SKIP foreign-uid-unavailable TK13 (omitted ${foreign.length})`); return; }
-  const got = JSON.parse(r.stdout.trim().split("\n").pop()!);
+  const outFile = join(dir, "foreign.out");
+  const fd = openSync(outFile, "w");
+  const r = spawnSync("unshare", ["--user", "--map-root-user", "--map-auto", process.execPath, "-e", code], { stdio: ["ignore", fd, "ignore"], timeout: 20_000, killSignal: "SIGKILL", env: { ...process.env, FOREIGN_CFG: JSON.stringify({ dir, trees: FOREIGN }) } });
+  closeSync(fd);
+  const line = readFileSync(outFile, "utf8").trim().split("\n").pop() ?? "";
+  if (r.status !== 0 || !line.startsWith("{")) { console.log(`SKIP foreign-uid-unavailable TK13 (omitted ${foreign.length})`); return; }
+  const got = JSON.parse(line);
   for (const n of foreign) expect(got[n], n).toBe(JSON.parse(readFileSync(join(dir, n, "expected.json"), "utf8")).state);
 });
 

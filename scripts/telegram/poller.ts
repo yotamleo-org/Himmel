@@ -312,6 +312,16 @@ export type NotifyChatFn = (chatId: number, text: string) => Promise<void>;
 export type InboundRunFn = (session: string, modelOverride?: ModelOverride, explicit?: boolean) => Promise<void>;
 
 export type ChatRoutes = { reply: (msg: DeliveredMsg) => Promise<boolean>; noModel?: (msg: DeliveredMsg) => Promise<boolean> };
+const BRAKE_REPLY_KIND = "brake-reply";
+const ledgerText = (out: { kind?: unknown; text?: string }): string => (out.kind === BRAKE_REPLY_KIND ? "" : out.text ?? "");
+export function makeSerialBrakeRoute(run: (msg: BrakeMsg, claim: BrakeClaim, arrivedMs: number) => Promise<void>, now: () => number, log: (line: string) => void): BrakeHook["route"] {
+  let tail: Promise<void> = Promise.resolve();
+  return (msg, claim) => {
+    const arrivedMs = now();
+    tail = tail.then(() => run(msg, claim, arrivedMs)).catch((e) => log(`[poller] brake route failed: ${e}`));
+    return Promise.resolve();
+  };
+}
 export type BrakeHook = { botUsername: () => string | null; route: (msg: BrakeMsg, claim: BrakeClaim) => Promise<void> };
 export async function routeInbound(msg: DeliveredMsg, chatRoutes: ChatRoutes, inbound: (msg: DeliveredMsg) => Promise<void>, brake?: BrakeHook): Promise<void> {
   const claim = brake ? brakeClaim(msg.text, brake.botUsername()) : null;
@@ -853,7 +863,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
             }
           } else if (out) {
             const messageId = await sendRerouted(root, meta.chat_id, out, send, sleep);
-            if (typeof messageId === "number") await rememberSent(root, meta.chat_id, messageId, { console: out.console, kind: typeof out.kind === "string" ? out.kind : undefined, text: out.text ?? "" });
+            if (typeof messageId === "number") await rememberSent(root, meta.chat_id, messageId, { console: out.console, kind: typeof out.kind === "string" ? out.kind : undefined, text: ledgerText(out) });
             await queueGroupFallback(root, out, messageId);
           }
           if (blocked) await atomicWrite(sentPath, sentHash);
@@ -1248,6 +1258,7 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
       const held = await profileRunGate(pr, profileRun);
       if (held) return held;
       const releaseWrite = chat !== null && chat === operatorChatId(access) && await pendingAllOperator(sd);
+      if (lockedNow(root)) { lockedAtSpawn = true; return { code: 0, capped: false, pid: 0, tail: "locked, reset at the station" }; }
       const bridgeSpawn: BridgeSpawn = { session, chat, routed: !!routedCwd, releaseWrite, legacy, profile: pr.profile ?? undefined };
       return withDeadline(runImpl(buildPrompt(session, paths, filingVault, !!routedCwd, parked?.chat_id, pr.ctx), sessionCwd, spawnMode, undefined, modelOverride, settings, undefined, { ...(extraEnv ?? {}), HIMMEL_BRIDGE_CHAT: String(chat ?? ""), ...(legacy ? { HIMMEL_BRIDGE_LEGACY: "1" } : {}) }, mcpConfig, bridgeSpawn), deadlineMs);
     }, undefined, retryAt);
@@ -1833,7 +1844,7 @@ export async function main(): Promise<void> {
   const replyDeps: ReplyChatDeps = { root, access: () => access, routes: readRoutes, gate: consoleGate, locked: () => lockedNow(root), log: logRedacted };
   const brakeHook: BrakeHook = {
     botUsername: () => botUsername ?? null,
-    route: (m, c) => routeBrake(root, m, c, { access: () => access, botUsername: () => botUsername ?? null, spawn: defaultSpawn, nowMs: Date.now, reply: (chat, text) => replyViaOutbox(root, chat, text), audit: appendAuditLine(root), repoRoot: REPO_ROOT }),
+    route: makeSerialBrakeRoute((m, c, arrivedMs) => routeBrake(root, m, c, { access: () => access, botUsername: () => botUsername ?? null, spawn: defaultSpawn, nowMs: () => arrivedMs, reply: (chat, text) => replyViaOutbox(root, chat, text, undefined, undefined, undefined, undefined, undefined, undefined, undefined, BRAKE_REPLY_KIND), audit: appendAuditLine(root), repoRoot: REPO_ROOT }), Date.now, logRedacted),
   };
   const chatRoutes: ChatRoutes = {
     reply: async (msg) => {

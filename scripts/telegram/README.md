@@ -901,11 +901,14 @@ before every other route, so a `/kill` sent as a reply, from a profile chat or
 under the lockdown flag still reaches the brake. Every state change runs through
 `scripts/mission-control/emergency-brake.py`; `brake-route.ts` writes no brake state.
 
+**Linux only.** The executor reads boot and uptime data from `/proc`. On a host without it the transaction verb
+reports `BRIDGE_STATE_UNCERTAIN` and the brake commands change nothing; use the station's brake workflow there.
+
 | You send | What happens |
 |---|---|
 | `/brake [text]` | Soft halt: holds merges and pauses launches now. Needs no code. |
 | `/kill [reason]` | Computes the blast and replies with a code: `send /kill confirm <code> within 60 s`. |
-| `/kill confirm <8 hex>` | Runs the hard kill freeze, bound to the blast you were shown (`--expect-digest`). |
+| `/kill confirm <8 hex>` | Runs the hard kill freeze, bound to the blast you were shown (`--expect-digest`). A freeze-only executor (signals disabled) reports `digest not compared (signals disabled)` instead of checking it. |
 | `/resume <receipt-id>` | Replies with a code for that receipt. |
 | `/resume confirm <8 hex>` | Mints a one-spawn token, runs the five resume checks and relays them verbatim. |
 
@@ -918,7 +921,8 @@ A malformed confirm from you that is otherwise eligible consumes the pending cod
 **Two steps, 60 s.** A code lives in `brake-pending/<update id>.json`, is single use and expires
 60 s of uptime after it was issued, or at a reboot. A wrong, expired or malformed confirm consumes it.
 The newest code issued below the confirming update id is the one a confirm checks; older codes are superseded.
-Codes never appear in the audit log, the transaction log or any log.
+Codes never appear in the audit log, the transaction log or a bridge reply record. Your own `/kill confirm <code>`
+message is kept as you typed it by the inbound journal, so the code is only as secret as its single use and 60 s life.
 
 **At-most-once.** Each update id is claimed first (`brake-claims/`). If the bridge crashes after the claim
 and before the action, that command is lost and a redelivery is dropped as a replay: resend it as a new message.

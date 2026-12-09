@@ -1,4 +1,4 @@
-import { accessSync, constants, lstatSync, readFileSync, statSync } from "node:fs";
+import { accessSync, closeSync, constants, lstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { spawn as nodeSpawn } from "node:child_process";
 import { join } from "node:path";
 import { operatorChatId, type Access } from "./gate";
@@ -6,7 +6,7 @@ import type { AuditFields } from "./auto-action";
 import type { BrakeClaim } from "./router";
 
 export type SpawnResult = { code: number | null; stdout: string; stderr: string; timedOut: boolean };
-export type SpawnFn = (argv: string[], opts: { stdin?: string; timeoutMs: number }) => Promise<SpawnResult>;
+export type SpawnFn = (argv: string[], opts: { stdin?: string; timeoutMs: number; maxOutBytes?: number }) => Promise<SpawnResult>;
 export type BrakeMsg = { from: number; chat_id: number; text: string; ts?: number; update_id?: number; forwarded?: boolean; caption?: boolean };
 export type BrakeDeps = {
   access: () => Access | null;
@@ -20,6 +20,7 @@ export type BrakeDeps = {
 
 const SOFT_HALT_BOUND_MS = 30_000;
 const SNAPSHOT_BOUND_MS = 10_000;
+const SNAPSHOT_MAX_BYTES = 8 * 1024 * 1024;
 const ACTION_BOUND_MS = 60_000;
 const TXN_BOUND_MS = 15_000;
 const MAX_REPLY = 3500;
@@ -32,8 +33,9 @@ export const makeSpawn = (env: NodeJS.ProcessEnv = process.env): SpawnFn => (arg
   let child;
   try { child = nodeSpawn(argv[0], argv.slice(1), { stdio: ["pipe", "pipe", "pipe"], env }); }
   catch (e) { finish({ code: null, stdout: "", stderr: String(e), timedOut: false }); return; }
-  child.stdout.on("data", (d) => { if (out.length < 65536) out += d; });
-  child.stderr.on("data", (d) => { if (err.length < 65536) err += d; });
+  const cap = opts.maxOutBytes ?? 65536;
+  child.stdout.on("data", (d) => { if (out.length < cap) out += String(d).slice(0, cap - out.length); });
+  child.stderr.on("data", (d) => { if (err.length < 65536) err += String(d).slice(0, 65536 - err.length); });
   child.on("error", (e) => finish({ code: null, stdout: out, stderr: err + String(e), timedOut: false }));
   child.on("close", (code) => finish({ code, stdout: out, stderr: err, timedOut: false }));
   child.stdin.on("error", () => {});
@@ -135,12 +137,12 @@ async function issueCode(c: Ctx, doc: Record<string, unknown>): Promise<string |
 }
 
 async function doKillIssue(c: Ctx, reason: string): Promise<void> {
-  const snap = await c.deps.spawn(py(c.deps.repoRoot, "snapshot", "--json"), { timeoutMs: SNAPSHOT_BOUND_MS });
+  const snap = await c.deps.spawn(py(c.deps.repoRoot, "snapshot", "--json"), { timeoutMs: SNAPSHOT_BOUND_MS, maxOutBytes: SNAPSHOT_MAX_BYTES });
   const sj = lastJson(snap.stdout);
   if (snap.code !== 0 || snap.timedOut || typeof sj?.digest !== "string") { await c.audit(3, "snapshot-failed"); await c.say("cannot compute blast; not issued"); return; }
+  const st = await c.deps.spawn(py(c.deps.repoRoot, "status", "--json"), { timeoutMs: SNAPSHOT_BOUND_MS });
   const code = await issueCode(c, { kind: "kill", digest: sj.digest, reason });
   if (code === null) return;
-  const st = await c.deps.spawn(py(c.deps.repoRoot, "status", "--json"), { timeoutMs: SNAPSHOT_BOUND_MS });
   await c.audit(0, "kill-issued");
   const ask = `\nsend /kill confirm ${code} within 60 s\n${AT_MOST_ONCE}`;
   await c.say(`${clip(blastText(sj, lastJson(st.stdout)), MAX_REPLY - ask.length)}${ask}`);
@@ -263,11 +265,26 @@ function validHalt(buf: Buffer): { tier: string; hold: boolean; pause: boolean; 
   return { tier: o.tier, hold: o.hold_merges, pause: o.pause_launches, id: o.id };
 }
 
+function closeQuietly(fd: number): void {
+  try { closeSync(fd); } catch { return; }
+}
+
+function readBounded(path: string, max: number): Buffer | null {
+  let fd: number;
+  try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW); } catch { return null; }
+  try {
+    const buf = Buffer.alloc(max + 1);
+    const n = readSync(fd, buf, 0, max + 1, 0);
+    return n > max ? null : buf.subarray(0, n);
+  } catch { return null; } finally { closeQuietly(fd); }
+}
+
 function observe(cp: string): string {
   const halt = join(cp, "HALT.json");
-  const mf = lst(join(cp, "MERGE_FREEZE")) !== null, pa = lst(join(cp, "PAUSE")) !== null;
+  const mfPath = join(cp, "MERGE_FREEZE");
+  const pa = lst(join(cp, "PAUSE")) !== null;
   const hs = lst(halt);
-  if (hs === null) return mf || pa ? "broken" : "none";
+  if (hs === null) return lst(mfPath) !== null || pa ? "broken" : "none";
   if (!hs.isFile() || hs.isSymbolicLink() || hs.uid !== process.getuid?.() || hs.size > 8192) return "broken";
   let c1: Buffer;
   try { c1 = readFileSync(halt); } catch { return "broken"; }
@@ -276,17 +293,16 @@ function observe(cp: string): string {
   if (!v) return "broken";
   const again = (): boolean => { try { return readFileSync(halt).equals(c1); } catch { return false; } };
   if (v.tier === "hard_kill") return again() ? "hard" : "retry";
-  if (mf) return "broken";
   let pausePresent = 0;
   if (pa) {
     const pp = join(cp, "PAUSE");
     if (!regularOwned(pp)) return "broken";
-    let pc: string;
-    try { pc = readFileSync(pp, "latin1"); } catch { return "broken"; }
-    if (pc !== v.id + "\n") return "broken";
+    const pc = readBounded(pp, 4096);
+    if (pc === null || pc.toString("latin1") !== v.id + "\n") return "broken";
     pausePresent = 1;
   }
   if (!again()) return "retry";
+  if (lst(mfPath) !== null) return "broken";
   return `soft:${v.hold ? 1 : 0}:${v.pause ? 1 : 0}:${pausePresent}`;
 }
 

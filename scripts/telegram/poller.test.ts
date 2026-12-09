@@ -16,7 +16,9 @@ const k = (n: number) => `ACME-${n}`;
 
 const madeDirs: string[] = [];
 const mk = (prefix: string) => { const d = mkdtempSync(join(tmpdir(), prefix)); madeDirs.push(d); return d; };
-afterAll(() => { removePluginProfilesTempDirs(); for (const d of madeDirs) rmSync(d, { recursive: true, force: true }); });
+const realHome = process.env.HOME;
+process.env.HOME = mk("poller-home-");
+afterAll(() => { if (realHome === undefined) delete process.env.HOME; else process.env.HOME = realHome; removePluginProfilesTempDirs(); for (const d of madeDirs) rmSync(d, { recursive: true, force: true }); });
 const root = () => mk("poller-");
 const allowAll = () => true;
 const spawnHighTriage = async (): Promise<TriageVerdict> => "spawn-high";
@@ -4344,7 +4346,7 @@ test("PB5: a model-tagged brake verb is claimed and refused", async () => {
   expect(r.inboundCalls).toEqual([]);
 });
 
-test("PB6: a hard or broken brake locks all 8 sites like the independent lockdown; soft and none do not", async () => {
+test("PB6: a hard or broken brake locks every lock site like the independent lockdown; soft and none do not", async () => {
   const r = root();
   const hardHome = brakeHome("hard-ish"), softHome = brakeHome("soft"), noneHome = brakeHome("none");
   const probe = async (home: string) => withHome(home, async () => {
@@ -4374,11 +4376,11 @@ test("PB6: a hard or broken brake locks all 8 sites like the independent lockdow
   await withHome(noneHome, async () => { expect(lockedNow(r)).toBe(true); });
 });
 
-test("PB7: poller.ts calls lockdownEnabled( only inside lockedNow, and locks at the 8 sites", () => {
+test("PB7: poller.ts calls lockdownEnabled( only inside lockedNow, and locks at every site", () => {
   const src = readFileSync(join(import.meta.dir, "poller.ts"), "utf8");
   expect(src.match(/lockdownEnabled\(/g)?.length).toBe(1);
   expect(src).toMatch(/export const lockedNow = \(root: string\): boolean => lockdownEnabled\(root\) \|\| brakeTelegramLocked\(\);/);
-  expect(src.match(/lockedNow\((?:d\.)?root\)/g)?.length).toBe(8);
+  expect(src.match(/lockedNow\((?:d\.)?root\)/g)?.length).toBe(9);
   expect(src).toContain("locked: () => lockedNow(root)");
   expect(src).toContain("writeBrakeAwareMarker(root)");
 });
@@ -4404,4 +4406,51 @@ test("PB10: a command for another bot keeps its base route, /lockdown still writ
   const gate = { authorize: () => true, reply: async () => {} } as any;
   await handleInbound(dir, { from: 7, chat_id: 7, text: "/lockdown", ts: Math.floor(Date.now() / 1000), update_id: 5, forwarded: false, caption: false } as any, async () => {}, undefined, undefined, () => true, undefined, undefined, "ourbot", gate);
   expect(readFileSync(join(dir, "lockdown"), "utf8")).toBe("locked\n");
+});
+
+test("PB12: the serial brake route returns at once, runs actions in order, and stamps each with its arrival time", async () => {
+  const { makeSerialBrakeRoute } = await import("./poller");
+  const order: string[] = [], arrived: number[] = [];
+  let finish!: () => void;
+  const lastDone = new Promise<void>((res) => { finish = res; });
+  let release!: () => void;
+  const gate = new Promise<void>((res) => { release = res; });
+  let clock = 1000;
+  const route = makeSerialBrakeRoute(async (_m, c, at) => { order.push(`start:${c.kind}`); arrived.push(at); if (c.kind === "resume") await gate; order.push(`end:${c.kind}`); if (c.kind === "brake") finish(); }, () => (clock += 10), () => {});
+  const msg = { from: BOP, chat_id: BOP, text: "x", ts: 0 } as any;
+  await route(msg, { kind: "resume", receipt: "r" } as any);
+  await route(msg, { kind: "brake", text: "" } as any);
+  expect(order).toEqual(["start:resume"]);
+  release();
+  await lastDone;
+  expect(order).toEqual(["start:resume", "end:resume", "start:brake", "end:brake"]);
+  expect(arrived).toEqual([1010, 1020]);
+});
+
+test("PB13: a failing brake action is logged and does not stall the chain", async () => {
+  const { makeSerialBrakeRoute } = await import("./poller");
+  const logs: string[] = [], ran: string[] = [];
+  let finish!: () => void;
+  const lastDone = new Promise<void>((res) => { finish = res; });
+  const route = makeSerialBrakeRoute(async (_m, c) => { ran.push(c.kind); if (c.kind === "kill") throw new Error("boom"); finish(); }, Date.now, (l) => logs.push(l));
+  const msg = { from: BOP, chat_id: BOP, text: "x", ts: 0 } as any;
+  await route(msg, { kind: "kill", reason: "" } as any);
+  await route(msg, { kind: "brake", text: "" } as any);
+  await lastDone;
+  expect(ran).toEqual(["kill", "brake"]);
+  expect(logs.length).toBe(1);
+  expect(logs[0]).toContain("boom");
+});
+
+test("PB14: a brake reply is sent but its text never reaches the sent ledger", async () => {
+  const r = root();
+  const s = "group_-50";
+  await ensureSession(r, s); await writeMeta(r, s, freshMeta(-50));
+  await appendLine(join(sessionDir(r, s), "outbox.jsonl"), JSON.stringify({ text: "send /kill confirm 0a1b2c3d within 60 s", kind: "brake-reply" }));
+  const sent: any[] = [];
+  await flushOutboxes(r, async (chat: number, text: string) => { sent.push([chat, text]); return 55; });
+  expect(sent.length).toBe(1);
+  const ledger = readFileSync(join(r, "sent-ledger.jsonl"), "utf8");
+  expect(ledger).toContain('"message_id":55');
+  expect(ledger).not.toContain("0a1b2c3d");
 });
