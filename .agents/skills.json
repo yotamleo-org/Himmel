@@ -1,5 +1,24 @@
 {
   "exclude": [
-    "pr-check"
+    "backlog-reconcile",
+    "check-ci",
+    "clip-relevance-weekly",
+    "cr-learnings-refresh",
+    "cr-tune",
+    "drift-fix",
+    "fork-resync",
+    "graph-publish",
+    "graph-refresh",
+    "guard-fp-eval",
+    "handover-resume",
+    "luna-backfill",
+    "morning-report",
+    "pipeline-cadence",
+    "pr-check",
+    "prose-audit",
+    "technical-writing",
+    "unslop-prose",
+    "upstream-file",
+    "writing-for-agents"
   ]
 }

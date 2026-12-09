@@ -7,7 +7,7 @@ differences), see [`docs/internals/harness-compat.md`](../internals/harness-comp
 This guide is the operational checklist; that doc is the reference.
 
 > **Status:** Codex is the primary non-Claude harness. The hook adapter,
-> AGENTS.md rule file, plugins, `.agents/skills` driver wrappers, and the two
+> AGENTS.md rule file, plugins, the `.agents/skills` pointer stubs, and the two
 > plugin-delivered security guards are all live-verified under **codex-cli
 > 0.142.0**. Grok Build/Copilot/Gemini are lower-priority; see harness-compat.md.
 > Grok Build's compatibility claims carry the 2026-06-21 audit under its former
@@ -71,13 +71,12 @@ auto-arm). The PreToolUse *block* decision fires in any sandbox mode.
 
 ## 5. Skills — `.agents/skills/`
 
-himmel's driver commands load natively under Codex as thin `.agents/skills/<name>/SKILL.md`
-wrappers that shell the same `scripts/` the Claude `.claude/commands/` use: `worktree`, `clean`, `clean-garden`, `shell-lint`,
-`pr-check`, the handover-flow cluster (`handover-commit`,
-`handover-flush`, `handover-arm-resume`, `context-hop`, `handover-link`,
-`handover-pr-open`, `handover-pr-merge`), and `cr-scores`, `retitle`, `quiet-run`,
-`pipeline-cadence`, `luna-backfill`, `skill-find`. Tier-A skills
-(minerva, handover, stuck-playbook, vm, himmel-update) load from the plugins.
+himmel's project commands and skills load under Codex as `.agents/skills/<name>/SKILL.md`
+pointer stubs. Each stub names the Claude file that holds the steps; Codex reads it and follows it.
+The folders are generated, and the agents-skills table in `docs/internals/harness-compat.md` lists
+which skills Codex gets. After a command or skill changes, run `node scripts/agents-md/skills.mjs --write`.
+Tier-A skills
+(minerva, handover, stuck-playbook, vm, himmel-update) also load from the plugins.
 minerva needs `HIMMEL_REPO` set to the absolute path of your himmel clone in the
 shell that starts codex (`export HIMMEL_REPO=<path>`); without it, it stops at its
 first step with that hint.

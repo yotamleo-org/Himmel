@@ -146,6 +146,13 @@ repos:
         always_run: true
         pass_filenames: false
 
+      - id: agents-skills-fresh
+        name: .agents/skills must be regenerated from the command and skill sources (himmel-dev only)
+        entry: bash scripts/agents-md/check-skills-fresh.sh
+        language: system
+        always_run: true
+        pass_filenames: false
+
       - id: lanes-inventory-guard
         name: lane inventory stays out of CLAUDE.md prose (himmel-dev only)
         entry: bash scripts/hooks/check-lanes-inventory.sh
@@ -596,7 +603,7 @@ repos:
       - id: skill-lint
         name: SKILL.md frontmatter hygiene (name/description present, name==dirname, no dup name)
         # v1 gate. Repo-owned SKILL.md corpus only — .agents/skills
-        # (generated Codex mirror) and bench-scorecard test fixtures are out of
+        # (generated Codex mirror, except the authored rows the manifest names) and bench-scorecard test fixtures are out of
         # scope by design. Description-LENGTH policy is skill-description-cap
         # above, not this hook.
         language: system
