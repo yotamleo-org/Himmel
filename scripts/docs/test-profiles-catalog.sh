@@ -113,6 +113,10 @@ cell_eq agent auditor 'auditor | agent | opus | high | Read, Bash, WebFetch, Web
 cell_eq launch auditor 'auditor | launch | - | - | enable: graphify@himmel; deny: Write, Edit, NotebookEdit | qmd | default'
 cell_eq route audit 'audit | route | deep | high | auditor | - | -'
 cell_eq route research 'research | route | standard | medium | auditor | - | -'
+cell_eq route critic-spec 'critic-spec | route | deep | high | - | - | -'
+cell_eq route chief-coordination 'chief-coordination | route | deep | medium | - | - | -'
+relay_row=$(grep -F '| chief-relay | launch |' "$PAGE")
+grep -qF -- '--strict-mcp-config' <<<"$relay_row" && ok "chief-relay (empty mcpServers) prints --strict-mcp-config" || bad "chief-relay (empty mcpServers) prints no --strict-mcp-config"
 grep -qF '<maintainer grant: no direct launch line' "$PAGE" && ok "maintainer-hooks carries the non-relaunch marker" || bad "no non-relaunch marker"
 grep -F '| maintainer-hooks | launch |' "$PAGE" | grep 'claude --settings' >/dev/null && bad "maintainer-hooks has a relaunch command" || ok "maintainer-hooks has no relaunch command"
 

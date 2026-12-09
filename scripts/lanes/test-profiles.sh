@@ -124,10 +124,12 @@ done
 [ "$n" -gt 0 ] || bad "no antigravity profiles found"
 
 for name in $(lines_of agent); do
-    case "$(bash "$PROFILES" show "$name" --kind agent | grep '^launch line')" in
-        *"claude --agent "*) ok "agent $name launch line is claude --agent" ;;
-        *) bad "agent $name launch line" ;;
-    esac
+    want=$(bash "$PROFILES" show "$name" --kind agent --json | python3 -I -c '
+import json, sys
+e = json.load(sys.stdin)[0]
+p = e["source"].split("/")
+print("claude --agent " + (p[2] + ":" if p[0] == "marketplace" else "") + e["name"])')
+    launch_eq agent "$name" "$want"
 done
 
 printf '%s passed, %s failed\n' "$pass" "$fail"

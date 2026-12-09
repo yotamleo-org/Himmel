@@ -92,13 +92,14 @@ for name, p in (launch.get("profiles") or {}).items():
     deny = list(p.get("disallowedTools", [])) + list(p.get("denyTools", []))
     tools = f"enable: {join(p.get('enable', []))}; deny: {join(deny)}"
     mcp = p.get("mcpServers") or []
+    declares_mcp = p.get("mcpServers") is not None
     perm = "gate-allow" if p.get("gateAllow") else "default"
     if grants.get(name) == "grant":
         line = MARKER.format(n=name)
         perm = "maintainer grant"
     elif grants.get(name) == "none":
         line = "<no settings overlay: profile-settings.sh writes no file for it; start claude without --settings>"
-    elif mcp:
+    elif declares_mcp:
         line = (f'{CLI} --settings "$(bash scripts/lanes/profile-settings.sh {name})" '
                 f'--mcp-config "$(bash scripts/lanes/profile-settings.sh {name} --mcp-config)" --strict-mcp-config')
     else:
@@ -142,11 +143,13 @@ for row in rt.get("rows", []):
         by_kind.setdefault(k, []).append(row)
 for kind in sorted(by_kind):
     rows = by_kind[kind]
-    props = [r.get("proposed", {}) for r in rows]
+    def field(r, key):
+        src = r.get("today", {}) if (r.get("pending") or {}).get(key) else r.get("proposed", {})
+        return src.get(key)
     def uniq(key):
         seen = []
-        for p in props:
-            v = p.get(key)
+        for r in rows:
+            v = field(r, key)
             if v is not None and str(v) not in seen:
                 seen.append(str(v))
         return seen

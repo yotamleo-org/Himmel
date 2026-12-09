@@ -23,7 +23,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | auditor | launch | - | - | enable: graphify@himmel; deny: Write, Edit, NotebookEdit | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh auditor)" --mcp-config "$(bash scripts/lanes/profile-settings.sh auditor --mcp-config)" --strict-mcp-config` |
 | bare | launch | - | - | enable: -; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh bare)"` |
 | chief | launch | - | - | enable: -; deny: ScheduleWakeup, ReportFindings, SendFeedback, NotebookEdit, DesignSync, RemoteTrigger | qmd, himmel-bus | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh chief)" --mcp-config "$(bash scripts/lanes/profile-settings.sh chief --mcp-config)" --strict-mcp-config` |
-| chief-relay | launch | - | - | enable: -; deny: - | - | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh chief-relay)"` |
+| chief-relay | launch | - | - | enable: -; deny: - | - | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh chief-relay)" --mcp-config "$(bash scripts/lanes/profile-settings.sh chief-relay --mcp-config)" --strict-mcp-config` |
 | code | launch | - | - | enable: typescript-lsp@claude-plugins-official, pyright-lsp@claude-plugins-official, code-simplifier@claude-plugins-official; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh code)"` |
 | code-ui | launch | - | - | enable: playwright@claude-plugins-official; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh code-ui)"` |
 | console-judge | launch | - | - | enable: -; deny: - | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh console-judge)" --mcp-config "$(bash scripts/lanes/profile-settings.sh console-judge --mcp-config)" --strict-mcp-config` |
@@ -41,9 +41,9 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | lane-review | launch | - | - | enable: -; deny: Write, Edit, NotebookEdit | - | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh lane-review)"` |
 | maintainer-hooks | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | maintainer grant | `<maintainer grant: no direct launch line; operator uses profile-settings.sh maintainer-hooks --allow-maintainer outside Claude or provider-instances.sh --maintainer-hooks>` |
 | operator | launch | - | - | enable: -; deny: - | - | default | `<no settings overlay: profile-settings.sh writes no file for it; start claude without --settings>` |
-| readiness | launch | - | - | enable: -; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh readiness)"` |
+| readiness | launch | - | - | enable: -; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh readiness)" --mcp-config "$(bash scripts/lanes/profile-settings.sh readiness --mcp-config)" --strict-mcp-config` |
 | release-manager | launch | - | - | enable: -; deny: - | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh release-manager)" --mcp-config "$(bash scripts/lanes/profile-settings.sh release-manager --mcp-config)" --strict-mcp-config` |
-| signer | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback, WebFetch, WebSearch | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh signer)"` |
+| signer | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback, WebFetch, WebSearch | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh signer)" --mcp-config "$(bash scripts/lanes/profile-settings.sh signer --mcp-config)" --strict-mcp-config` |
 | t3-relay | launch | - | - | enable: -; deny: Agent, Task | himmel-bus | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh t3-relay)" --mcp-config "$(bash scripts/lanes/profile-settings.sh t3-relay --mcp-config)" --strict-mcp-config` |
 | telegram | launch | - | - | enable: obsidian-triage@himmel, i-have-adhd@himmel; deny: - | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh telegram)" --mcp-config "$(bash scripts/lanes/profile-settings.sh telegram --mcp-config)" --strict-mcp-config` |
 | user | launch | - | - | enable: lean-skills@himmel, find-docs@himmel, graphify@himmel, pstack@himmel, himmel-guard@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh user)"` |
@@ -69,14 +69,14 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | browser-check | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind browser-check` |
 | build | route | standard | high, medium | - | - | - | `node scripts/lanes/route.mjs ask --kind build` |
 | chief | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind chief` |
-| chief-coordination | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind chief-coordination` |
+| chief-coordination | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind chief-coordination` |
 | chief-judgement | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind chief-judgement` |
 | chief-operator | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind chief-operator` |
 | closure-round | route | deep | high | - | - | - | `node scripts/lanes/route.mjs ask --kind closure-round` |
 | comment-review | route | leaf | medium | himmel-ops:comment-review | - | - | `node scripts/lanes/route.mjs ask --kind comment-review` |
 | consult | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind consult` |
 | critic-plan | route | standard | high | - | - | - | `node scripts/lanes/route.mjs ask --kind critic-plan` |
-| critic-spec | route | standard | high | - | - | - | `node scripts/lanes/route.mjs ask --kind critic-spec` |
+| critic-spec | route | deep | high | - | - | - | `node scripts/lanes/route.mjs ask --kind critic-spec` |
 | design | route | deep | high | - | - | - | `node scripts/lanes/route.mjs ask --kind design` |
 | docs | route | standard | high | - | - | - | `node scripts/lanes/route.mjs ask --kind docs` |
 | docs-leg | route | standard | high | - | - | - | `node scripts/lanes/route.mjs ask --kind docs-leg` |
