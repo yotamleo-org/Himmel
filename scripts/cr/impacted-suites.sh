@@ -2393,6 +2393,11 @@ fl_relative_paths() {
         sub(/^\.\//,"",s); print s}'
 }
 
+fl_retry_paths() {
+    awk -v tail="$1" '
+        index($0,"[RETRY] ")==1 {s=substr($0,9); if (match(s, " " tail "; re-running it once$")) print substr(s,1,RSTART-1)}' "$2"
+}
+
 fl_log_clean() {
     local r=0
     awk '/^\[LIVE-STATE\] / && !/^\[LIVE-STATE\] WARN / {f=1; next}
@@ -2408,6 +2413,8 @@ fl_phase_rows() {
     [ ! -L "$fl_dir" ] && [ ! -L "$fl_run_root" ] && [ ! -L "$fl_run_dir" ] && [ ! -L "$p" ] && [ -f "$p/list" ] && [ -r "$p/list" ] && [ ! -L "$p/list" ] || return 2
     fl_marker_paths CAP-ALERT "$p/canary.log" "$p/fail-logs/cap-alerts.txt" | fl_relative_paths > "$p/caps"
     fl_marker_paths '[CAP EXCEEDED]' "$p/canary.log" | fl_relative_paths > "$p/capkills"
+    fl_retry_paths '(exceeded its [0-9]+s cap|failed [(]rc=[0-9]+[)])' "$p/canary.log" | fl_relative_paths > "$p/retried"
+    fl_retry_paths 'exceeded its [0-9]+s cap' "$p/canary.log" | fl_relative_paths > "$p/retrycapped"
     {
         fl_marker_paths '[FLAKE]' "$p/canary.log"
         if [ -r "$p/fail-logs/flake-ledger.jsonl" ]; then jq -r '.suite // empty' "$p/fail-logs/flake-ledger.jsonl" 2>/dev/null || :; fi
@@ -2432,7 +2439,8 @@ fl_phase_rows() {
         fi
         safe=$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g')
         if [ "${p##*/}" = P1 ] && [ "$state" = fail ] && [ "$rc" = 124 ] && [ -f "$p/fail-logs/$safe.log" ] && grep -Fxq "$s" "$p/capkills" &&
-           fl_log_clean "$p/fail-logs/$safe.log" && { [ ! -e "$p/fail-logs/$safe.first.log" ] || fl_log_clean "$p/fail-logs/$safe.first.log"; }; then
+           fl_log_clean "$p/fail-logs/$safe.log" && { [ ! -e "$p/fail-logs/$safe.first.log" ] || fl_log_clean "$p/fail-logs/$safe.first.log"; } &&
+           { { [ ! -e "$p/fail-logs/$safe.first.log" ] && ! grep -Fxq "$s" "$p/retried"; } || grep -Fxq "$s" "$p/retrycapped"; }; then
             state=timeout detail=cap-kill
         fi
         case "$state" in
@@ -2479,7 +2487,7 @@ fl_run_phase() {
     [ ! -L "$fl_dir" ] && [ ! -L "$fl_run_root" ] && [ ! -L "$fl_run_dir" ] && [ ! -L "$p" ] && [ -f "$p/list" ] && [ -r "$p/list" ] && [ ! -L "$p/list" ] || return 2
     [ ! -L "$work" ] && [ -f "$list" ] && [ -r "$list" ] && [ ! -L "$list" ] && cmp -s "$list" "$p/list" || return 2
     local artifact
-    for artifact in header rows caps capkills flakes missing unreached; do
+    for artifact in header rows caps capkills retried retrycapped flakes missing unreached; do
         [ ! -e "$p/$artifact" ] && [ ! -L "$p/$artifact" ] || return 2
     done
     [ ! -L "$p/fail-logs" ] && [ -d "$p/fail-logs" ] && [ ! -L "$p/manifest" ] && [ ! -L "$p/canary.status" ] && [ ! -L "$p/canary.log" ] || return 2
