@@ -20,7 +20,7 @@ fi
 echo "1. class rows"
 cw --date 2026-10-19 --exclude B >"$TMP/a.out" 2>"$TMP/a.err"; rc=$?
 check "exits 0" '[ "$rc" = 0 ]'
-check "one chief, A" 'grep -qx "consoles=1 A" "$TMP/a.out"'
+check "one console, A" 'grep -qx "consoles=1 A" "$TMP/a.out"'
 check "operator: 1 wake, 1 request, 250" 'grep -qx "CLASS operator wakes=1 pct_wakes=20.0 reqs=1 eq=250 pct_eq=12.5" "$TMP/a.out"'
 check "machine-relay-only: 2 wakes, 2 requests, 500" 'grep -qx "CLASS machine-relay-only wakes=2 pct_wakes=40.0 reqs=2 eq=500 pct_eq=25.0" "$TMP/a.out"'
 check "machine-escalate: 2 wakes, 5 requests, 1250" 'grep -qx "CLASS machine-escalate wakes=2 pct_wakes=40.0 reqs=5 eq=1250 pct_eq=62.5" "$TMP/a.out"'
@@ -40,7 +40,7 @@ check "still exits 0 and reads waiter:tick" '[ "$rc" = 0 ] && grep -q "^KIND wai
 
 echo "3. chief selection"
 cw --date 2026-10-19 >"$TMP/b.out" 2>&1
-check "without --exclude both chiefs count (B adds a wake)" 'grep -qx "consoles=2 A,B" "$TMP/b.out" && grep -q "^CLASS ALL wakes=6 " "$TMP/b.out"'
+check "without --exclude both consoles count (B adds a wake)" 'grep -qx "consoles=2 A,B" "$TMP/b.out" && grep -q "^CLASS ALL wakes=6 " "$TMP/b.out"'
 cw --date 2026-10-20 >"$TMP/c.out" 2>"$TMP/c.err"; rc=$?
 check "no chief on the date exits 2 with a message" '[ "$rc" = 2 ] && grep -q "no chiefs" "$TMP/c.err"'
 mkdir "$TMP/empty" && printf '%s\n' '{"type":"custom-title","customTitle":"HIMMEL-nextleg-2026-10-19Z-roadmap-console"}' >"$TMP/empty/z.jsonl"

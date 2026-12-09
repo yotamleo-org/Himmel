@@ -46,7 +46,7 @@ QOUT="$(bash "$RPT" --days 36500 --root "$QS/claude/projects" 2>&1)"
 QRC=$?
 check "the qmd fixtures report exits 0 and prints a graph and a qmd table" '[ "$QRC" = 0 ] && grep -q "^== graph ==" <<<"$QOUT" && grep -q "^== qmd ==" <<<"$QOUT"'
 qcells() { s="$1"; r="$2"; k="$3"; shift 3; out=""; for c in "$@"; do out="$out/$(OUT="$QOUT" SEC=qmd ROLE="$r" cell "$s" claude "$k" "$c")"; done; echo "${out#/}"; }
-check "the chief journal (name ends in -chief): 4 calls, 1 shell search, 1 mcp search (plugin name), 1 shell status, 1 mcp get, 2 wrapper" '[ "$(qcells all console main calls search_shell search_mcp other_shell other_mcp wrapper)" = 4/1/1/1/1/2 ]'
+check "the console journal (name ends in -chief): 4 calls, 1 shell search, 1 mcp search (plugin name), 1 shell status, 1 mcp get, 2 wrapper" '[ "$(qcells all console main calls search_shell search_mcp other_shell other_mcp wrapper)" = 4/1/1/1/1/2 ]'
 check "the leg journal (HIMMEL-<key>-N<n>): a bare qmd query that failed and an env-prefixed sh qmd-bounded.sh search: 2 searches, 1 bare 1 failed, 1 wrapper" '[ "$(qcells all leg main search_shell bare bare_fail wrapper)" = 2/1/1/1 ]'
 check "cat, git log and ls naming qmd-bounded.sh are not calls: the leg row holds 2 calls, not 4" '[ "$(qcells all leg main calls)" = 2 ]'
 check "an unnamed journal is role other; an echo that quotes the wrapper is not a call, an update after cd is a call but not a search" '[ "$(qcells himmel other main journals calls other_shell with_search)" = 1/1/1/0 ]'
@@ -68,7 +68,7 @@ check "a bullet before the Results heading is not read: the leg doc that has one
 check "--handovers with a missing directory exits 2" 'bash "$RPT" --handovers "$FX/no-such-dir" >/dev/null 2>&1; [ $? = 2 ]'
 # shellcheck disable=SC2034
 MOUT="$(bash "$RPT" --days 36500 --min-tools 5 --root "$QS/claude/projects" 2>&1)"
-check "--min-tools 5 keeps the leg journal (5 tools) and drops the chief journal (4 tools)" '[ "$(OUT="$MOUT" SEC=qmd ROLE=leg cell all claude main journals)" = 1 ] && [ -z "$(OUT="$MOUT" SEC=qmd ROLE=console cell all claude main journals)" ]'
+check "--min-tools 5 keeps the leg journal (5 tools) and drops the console journal (4 tools)" '[ "$(OUT="$MOUT" SEC=qmd ROLE=leg cell all claude main journals)" = 1 ] && [ -z "$(OUT="$MOUT" SEC=qmd ROLE=console cell all claude main journals)" ]'
 check "--until-epoch in the past leaves out journals changed since: 0 journals, and says where the window ends" 'grep -q "window 36500d ending at epoch 1000000000, 0 journals" <<<"$(bash "$RPT" --days 36500 --until-epoch 1000000000 --root "$FX/claude/projects" 2>&1)"'
 check "--until-epoch in the year 2100 keeps them: 8 + 1 journals under the claude fixture root" 'grep -q "ending at epoch 4102444800, 9 journals in 1 roots" <<<"$(bash "$RPT" --days 36500 --until-epoch 4102444800 --root "$FX/claude/projects" 2>&1)"'
 check "--until-epoch needs a number" 'bash "$RPT" --until-epoch x >/dev/null 2>&1; [ $? = 2 ]'
