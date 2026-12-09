@@ -61,9 +61,8 @@ conventions below keep that working at any team size.
 5. **Open the PR**: `gh pr create --body-file <file>` (writing the body to
    a file avoids heredoc / shell-substitution surprises).
 
-6. **Merges are squash-only**, after CI is green, review threads are
-   resolved and the PR has an approving review. Repo settings forbid
-   merge-commits. The merge gates are listed in
+6. **Merges are squash-only**, after CI is green and review threads are
+   resolved. Repo settings forbid merge-commits. The merge gates are listed in
    [the daily loop](daily-loop.md#8-merge).
 
 ## Pre-commit / pre-push gates
