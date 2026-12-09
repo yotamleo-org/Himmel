@@ -673,7 +673,7 @@ go_trust_policy() (
 
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 go_delta_anchor_ok() (
-    local LC_ALL=C snap="$1" anchor="$2" head="$3" checkout="${4:-}" amode="${5:-}"
+    local LC_ALL=C snap="$1" anchor="$2" ghead="$3" checkout="${4:-}" amode="${5:-}"
     local lib own route ask j q pr origin_own origin_co root scope qdir pol="" f rsnap rname rl rword rhead rhdr rpr rroute rwhy dc depth ok=0 deep=0
     local -a vfiles=()
     local sdir="" nsnap=0
@@ -697,7 +697,7 @@ go_delta_anchor_ok() (
         printf 'the verdict carries no route id to anchor\n'
         return 1
     fi
-    if ! ask=$(node "$anchor/scripts/lib/verify-judge-route.mjs" --delta-ask "$route" "$head" 2>&1); then
+    if ! ask=$(node "$anchor/scripts/lib/verify-judge-route.mjs" --delta-ask "$route" "$ghead" 2>&1); then
         printf '%s\n' "$ask"
         return 1
     fi
@@ -707,9 +707,9 @@ go_delta_anchor_ok() (
     trap 'rm -rf "$pol" "$sdir"' EXIT
     mkdir -m 700 "$pol.d" || { printf 'cannot create a private snapshot directory\n'; return 1; }
     sdir="$pol.d"
-    if ! git_clean -C "$checkout" cat-file -e "$j^{commit}" 2>/dev/null || ! git_clean -C "$checkout" cat-file -e "$head^{commit}" 2>/dev/null \
-        || ! git_clean -C "$checkout" merge-base --is-ancestor "$j" "$head" 2>/dev/null; then
-        printf 'the anchor %s is not an ancestor of %s\n' "${j:0:8}" "${head:0:8}"
+    if ! git_clean -C "$checkout" cat-file -e "$j^{commit}" 2>/dev/null || ! git_clean -C "$checkout" cat-file -e "$ghead^{commit}" 2>/dev/null \
+        || ! git_clean -C "$checkout" merge-base --is-ancestor "$j" "$ghead" 2>/dev/null; then
+        printf 'the anchor %s is not an ancestor of %s\n' "${j:0:8}" "${ghead:0:8}"
         return 1
     fi
     pr=$(printf '%s' "$snap" | go_header_lines /dev/stdin | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)
@@ -748,7 +748,7 @@ go_delta_anchor_ok() (
         [ -z "$amode" ] || printf 'anchor not verified %s\n' "$amode"
         return 1
     fi
-    dc=$(cd "$checkout" && bash "$lib/../handover/chief-kit/delta-class.sh" "${vfiles[@]}" --trust-file "$pol" "$j" "$head" 2>/dev/null) || dc=trust
+    dc=$(cd "$checkout" && bash "$lib/../handover/chief-kit/delta-class.sh" "${vfiles[@]}" --trust-file "$pol" "$j" "$ghead" 2>/dev/null) || dc=trust
     case "$dc" in
         finding|none) printf '%s\n' "$j" ;;
         *) printf 'delta classifies %s, so the deep floor stays\n' "${dc:-trust}"; return 1 ;;
@@ -1082,7 +1082,7 @@ go_cf_manifest() {
 
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 go_cf_noop_root() (
-    local LC_ALL=C root="$1" cf_qd="$2" pr="$3" cf_br="$4" checkout="$5" head="$6" anchor="$7"
+    local LC_ALL=C root="$1" cf_qd="$2" pr="$3" cf_br="$4" checkout="$5" ghead="$6" anchor="$7"
     local scope vdir qdir m0 m1 pol="" chain rhead nname nsha snap hdr rl line name sha cname csha why cout crc
     local passes=0 pname="" psha="" reasons="" cand=0 sess route cbr cpr cj
     case "$cf_qd" in go-pr-*|lane-pr*|dsk[0-9]*) printf 'a reserved qid cannot carry a no-op: %s\n' "$cf_qd"; return 1 ;; esac
@@ -1097,7 +1097,7 @@ go_cf_noop_root() (
         printf '%s\n' "$m0"
         return 1
     fi
-    nname="delta-noop-$head"
+    nname="delta-noop-$ghead"
     nsha=$(printf '%s\n' "$m0" | awk -v n="$nname" '$1 == n { print $2 }')
     [ -n "$nsha" ] || { printf 'no-op name does not match head: %s holds no %s\n' "$cf_qd" "$nname"; return 1; }
     if ! go_verdict_snapshot "$qdir/$nname.md" || [ "$(printf '%s' "$GO_VERDICT_SNAP" | go_record_sha256)" != "$nsha" ]; then
@@ -1112,19 +1112,19 @@ go_cf_noop_root() (
     hdr=$(printf '%s' "$snap" | go_header_lines /dev/stdin) || { printf 'the no-op record header cannot be read\n'; return 1; }
     rl=$(printf '%s' "$snap" | go_verdict_line /dev/stdin) || { printf 'the no-op record verdict line cannot be read\n'; return 1; }
     cj=$(printf '%s\n' "$hdr" | sed -nE 's/^delta-judged: ([0-9a-f]{40})$/\1/p')
-    if [ "$(sed -n '/^delta:/p' <<< "$hdr")" != 'delta: no-op' ] || [ -z "$cj" ] || [ "$cj" = "$head" ] \
+    if [ "$(sed -n '/^delta:/p' <<< "$hdr")" != 'delta: no-op' ] || [ -z "$cj" ] || [ "$cj" = "$ghead" ] \
         || [ "$(sed -n '/^delta-class:/p' <<< "$hdr")" != 'delta-class: none' ] || [ "$(sed -n '/^pr:/p' <<< "$hdr")" != "pr: $pr" ] \
         || grep -qE '^(branch|repo): ' <<< "$hdr"; then
         printf 'non-canonical no-op: the record is not the writer'"'"'s canonical no-op schema\n'
         return 1
     fi
-    case "$rl" in '**GO** for head `'"$head"'`'|'**GO** for head `'"$head"'`.') ;; *) printf 'the no-op record is not GO for %s\n' "${head:0:8}"; return 1 ;; esac
+    case "$rl" in '**GO** for head `'"$ghead"'`'|'**GO** for head `'"$ghead"'`.') ;; *) printf 'the no-op record is not GO for %s\n' "${ghead:0:8}"; return 1 ;; esac
     if ! pol=$(go_trust_policy "$checkout"); then
         printf '%s\n' "$pol"
         return 1
     fi
     trap 'rm -f "$pol"' EXIT
-    if ! chain=$(go_noop_chain "$vdir" "$cf_qd" "$head"); then
+    if ! chain=$(go_noop_chain "$vdir" "$cf_qd" "$ghead"); then
         printf '%s\n' "$chain"
         return 1
     fi
@@ -1174,7 +1174,7 @@ go_cf_noop_root() (
         return 1
     fi
     crc=0
-    cout=$(go_noop_carry "$vdir" "$cf_qd" "$pr" "$checkout" "$head" "$root" "$anchor" "" "$pol") || crc=$?
+    cout=$(go_noop_carry "$vdir" "$cf_qd" "$pr" "$checkout" "$ghead" "$root" "$anchor" "" "$pol") || crc=$?
     if ! m1=$(go_cf_manifest "$qdir") || [ "$m1" != "$m0" ]; then
         printf 'evidence changed during the proof\n'
         return 1
