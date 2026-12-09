@@ -120,7 +120,7 @@ _cmg_gh_opt() {
     fi
     vflags=" ${!table:-} "
     local -a W=("$@")
-    local n=${#W[@]} i=0 endopt=0 w flag val has voff j c rest state=1 foff='' fval=''
+    local n=${#W[@]} i=0 endopt=0 w flag val has voff j c rest state=1 foff='' fval='' moff='' mval=''
     while [ "$i" -lt "$n" ]; do
         w=${W[i]}
         if [ "$endopt" = 1 ]; then
@@ -175,11 +175,19 @@ _cmg_gh_opt() {
                         elif [ "$key" = '*' ]; then
                             state=0; foff=$voff; fval=${val#*=}
                         else
-                            case "$val" in "$key="*) state=0; foff=$voff; fval=${val#*=} ;; esac
+                            case "$val" in
+                                "$key="*)
+                                    state=0; foff=$voff; fval=${val#*=}
+                                    case "$flag" in -F|--field) moff=$voff; mval=$fval ;; esac ;;
+                            esac
                         fi ;;
                 esac ;;
         esac
     done
-    if [ "$state" = 0 ]; then printf '%s\t%s\n' "$foff" "$fval"; return 0; fi
+    if [ "$state" = 0 ]; then
+        if [ -n "$moff" ]; then foff=$moff fval=$mval; fi
+        printf '%s\t%s\n' "$foff" "$fval"
+        return 0
+    fi
     return "$state"
 }

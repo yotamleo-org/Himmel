@@ -64,6 +64,8 @@ opt "field --raw-field=" "0${T}a" 0 -- --field title "$A" --raw-field=title=a
 opt "field --field=" "0${T}a" 0 -- --field title "$A" --field=title=a
 opt "field attached short" "0${T}a" 0 -- --field title "$A" -ftitle=a
 opt "field last wins across the family" "3${T}b" 0 -- --field title "$A" -f title=a -F title=b
+opt "field typed beats a later raw field" "1${T}a" 0 -- --field title "$A" -F title=a -f title=b
+opt "field last typed beats a later raw field" "3${T}b" 0 -- --field title "$A" -F title=a -F title=b -f title=c
 opt "field another key alone" "" 1 -- --field title "$A" -f body=x
 opt "field earlier title survives a later body" "1${T}a" 0 -- --field title "$A" -f title=a -f body=x
 opt "field star finds any field" "1${T}x" 0 -- --field '*' "$A" -f body=x

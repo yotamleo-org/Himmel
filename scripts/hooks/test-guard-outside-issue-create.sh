@@ -251,6 +251,8 @@ setstate none
 expect "I1 api --hostname github.com with an inherited GH_HOST still needs a record" "gh api --hostname github.com -X POST repos/pingdotgg/t3code/issues -f title='$TT'" 2 "$M1"
 setstate match
 unset GH_HOST
+expect "I3 api typed title is the one gh sends over a later raw title" "gh api -X POST repos/pingdotgg/t3code/issues -F title='$TT' -f title='zebra giraffe habitat'" 0
+expect "I1 api raw title a typed title overrides is not the one searched" "gh api -X POST repos/pingdotgg/t3code/issues -f title='$TT' -F title='zebra giraffe habitat'" 2 "$M1"
 expect "I4 api by repository id" "gh api -X POST repositories/1/issues -f title=t" 2 "repo not literal"
 expect "I4 repo from a variable" 'gh issue create -R "$REPO" -t x' 2 "repo not literal"
 expect "I4 title from a variable" 'gh issue create -R a/b -t "$T"' 2 "title not literal"
@@ -386,6 +388,7 @@ if [ -f "$REAL/.claude/settings.json" ] && [ -f "$REAL/.codex/hooks.json" ]; the
     has "I5 Codex chain denies with no record: M1" "$out" "no fresh duplicate search for pingdotgg/t3code"
     setstate match
     out=$(printf '%s' "$payload" | bash "$REAL/.codex/run-hook.sh" --sandbox "$codex_list" 2>/dev/null)
+    check "I5 Codex chain allows with a matching record: adapter exit" "$?" 0
     hasnt "I5 Codex chain allows with a matching record" "$out" '"permissionDecision":"deny"'
 
     PROJ="$tmp/proj"
