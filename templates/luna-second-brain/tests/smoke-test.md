@@ -84,10 +84,16 @@ the hook refuse a commit on main, move the marker aside first:
 git switch main &&
 mv .single-writer .git/single-writer.bak &&
 echo "test" >> README.md &&
-git add README.md
+git add README.md &&
 git commit -m "test: should fail"
 # Expected: "ERROR: Committing directly on 'main' is not allowed."
-git checkout HEAD -- README.md  # undo
+```
+
+Then undo, whatever the result. If the commit went through, the hook is not
+refusing: run `git reset --hard HEAD~1` first.
+
+```bash
+git checkout HEAD -- README.md
 mv .git/single-writer.bak .single-writer
 ```
 
