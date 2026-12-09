@@ -2310,6 +2310,7 @@ while IFS= read -r s; do
         compare:P1:*|compare:P2:*|compare:P3:test-fl-a.sh|compare:P3:test-fl-b.sh) fate='ran 1' ;;
         compare-brackets:P1:test-fl-a.sh|compare-brackets:P2:test-fl-a.sh|compare-brackets:P3:test-fl-a.sh|compare-duration:P1:test-fl-a.sh|compare-duration:P2:test-fl-a.sh|compare-duration:P3:test-fl-a.sh|missing-log:P1:test-fl-a.sh|missing-log:P2:test-fl-a.sh|missing-log:P3:test-fl-a.sh) fate='ran 1' ;;
         missing-base:P1:test-fl-a.sh|missing-base:P2:test-fl-a.sh) fate='ran 1' ;;
+        capkill:*:test-fl-a.sh|capkill-assert:P1:test-fl-a.sh|capkill-assert:P2:test-fl-a.sh) fate='ran 124' ;;
         flake:P1:test-fl-a.sh)
             printf '{"suite":"%s"}\n' "$s" > "$FAIL_LOG_DIR/flake-ledger.jsonl"
             printf '[FLAKE] %s (first run rc=1, passed on retry, 1s)\n' "$s" ;;
@@ -2343,6 +2344,13 @@ while IFS= read -r s; do
         else
             printf '%s pid=%s tmp.ABCDEF %s 4s\n' "$message" "$$" "$PWD" > "$FAIL_LOG_DIR/$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g').log"
         fi
+    fi
+    if [ "$fate" = 'ran 124' ]; then
+        rc=1
+        printf '[CAP EXCEEDED] %s (ran 4s, cap 2s) — killed by the runner'"'"'s watchdog at the cap, no exit status observed\n' "$s"
+        message='ok 1 still running'
+        [ "$scenario" != capkill-assert ] || message='FAIL expected 3 got 4'
+        printf '%s\n' "$message" > "$FAIL_LOG_DIR/$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g').log"
     fi
     printf '%s %s\n' "$fate" "$s" >> "$SUITE_MANIFEST"
     printf '%s %s\n' "$phase" "$s" >> "$FL_FIXTURE_RUNS.suites"
@@ -2428,6 +2436,8 @@ flr_case flake; flr_run; flr_row a 'flaky[[:space:]]+in-pool-retry' 'FL3b in-poo
 flr_case parallel; flr_run; flr_row a 'flaky[[:space:]]+parallel-only' 'FL3c isolated pass'
 flr_case cap; flr_run; flr_row a 'timeout[[:space:]]+cap-alert' 'FL3d double cap'
 flr_case cap-log; flr_run; flr_row a 'timeout[[:space:]]+cap-alert' 'FL3e cap alert line without file'
+flr_case capkill; flr_run; flr_row a 'timeout[[:space:]]+cap-kill' 'FLK1 a runner cap kill with no failing assertion is a timeout'
+flr_case capkill-assert; flr_run; flr_row a 'fail[[:space:]]+base-pass' 'FLK2 a cap kill that already printed a failing assertion stays a fail, base-checked'
 for scenario in read token witness; do
     flr_case "$scenario"; flr_run
     flr_header status invalid "FL3f invalid $scenario"

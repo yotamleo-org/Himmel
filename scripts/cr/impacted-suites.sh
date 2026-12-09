@@ -2398,6 +2398,7 @@ fl_phase_rows() {
     case "$p" in "$fl_run_dir/P1"|"$fl_run_dir/P2"|"$fl_run_dir/P3") ;; *) return 2 ;; esac
     [ ! -L "$fl_dir" ] && [ ! -L "$fl_run_root" ] && [ ! -L "$fl_run_dir" ] && [ ! -L "$p" ] && [ -f "$p/list" ] && [ -r "$p/list" ] && [ ! -L "$p/list" ] || return 2
     fl_marker_paths CAP-ALERT "$p/canary.log" "$p/fail-logs/cap-alerts.txt" | fl_relative_paths > "$p/caps"
+    fl_marker_paths '[CAP EXCEEDED]' "$p/canary.log" | fl_relative_paths > "$p/capkills"
     {
         fl_marker_paths '[FLAKE]' "$p/canary.log"
         if [ -r "$p/fail-logs/flake-ledger.jsonl" ]; then jq -r '.suite // empty' "$p/fail-logs/flake-ledger.jsonl" 2>/dev/null || :; fi
@@ -2421,10 +2422,14 @@ fl_phase_rows() {
             fi
         fi
         safe=$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g')
+        if [ "$state" = fail ] && [ "$rc" = 124 ] && [ -f "$p/fail-logs/$safe.log" ] && grep -Fxq "$s" "$p/capkills" &&
+           ! grep -E '^[[:space:]]*(not ok|FAIL|\[FAIL\])' "$p/fail-logs/$safe.log" | grep -Evq '^[[:space:]]*FAIL:[[:space:]]*0[[:space:]]*$'; then
+            state=timeout detail=cap-kill
+        fi
         case "$state" in
             fail) log="$p/fail-logs/$safe.log" ;;
             flaky) log="$p/fail-logs/$safe.flake.log" ;;
-            timeout) log="$p/fail-logs/$safe.cap-alert.log" ;;
+            timeout) if [ "$detail" = cap-kill ]; then log="$p/fail-logs/$safe.log"; else log="$p/fail-logs/$safe.cap-alert.log"; fi ;;
         esac
         if [ "$state" != unrun ] && [ "$state" != skip ]; then
             [ -f "$log" ] || log="$p/canary.log"
