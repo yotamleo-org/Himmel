@@ -33,9 +33,21 @@ import eval_runs  # noqa: E402
 
 HOME = os.path.expanduser('~')
 DEFAULT_PROJECTS = [HOME + '/.claude/projects', HOME + '/.claude-codex/projects']
-DEFAULT_DOCS = os.environ.get('HANDOVER_DIR', HOME + '/Documents/luna/handovers') + '/' + os.environ.get('USER_SLUG', 'yotamleo') + '/himmel'
 DEFAULT_REPORTS = os.environ.get('HIMMEL_USER_REPORTS') or HOME + '/.himmel/state/user-reports.jsonl'
 RECOVERY_CAP_S = 1800
+
+
+def station_key(key):
+    lib = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib')
+    if lib not in sys.path:
+        sys.path.append(lib)
+    from station_conf import station_value
+    return station_value(key)
+
+
+def default_docs():
+    root = station_key('HANDOVER_DIR') or HOME + '/Documents/luna/handovers'
+    return root + '/' + (station_key('USER_SLUG') or 'yotamleo') + '/himmel'
 
 GIT_INVOCATION = (r'(?:^|[;&|(`]|\b(?:then|do|else|if|while))\s*'
                   r'(?:(?:env|time|timeout|xargs|sudo|rtk|command|exec|nice)(?:\s+-{1,2}\w[\w-]*(?:[= ]\w+)?)*'
@@ -793,7 +805,7 @@ def main(argv=None):
     ap.add_argument('--days', type=int, default=7)
     ap.add_argument('--now', default=None)
     ap.add_argument('--projects', action='append')
-    ap.add_argument('--docs', default=DEFAULT_DOCS)
+    ap.add_argument('--docs', default=None)
     ap.add_argument('--reports', default=DEFAULT_REPORTS, help='user reports ledger written by /himmel-report')
     ap.add_argument('--repo', default=os.getcwd())
     ap.add_argument('--json')
@@ -807,6 +819,8 @@ def main(argv=None):
     if now.tzinfo is None:
         now = now.replace(tzinfo=dt.timezone.utc)
     since = now - dt.timedelta(days=a.days)
+    if a.docs is None:
+        a.docs = default_docs()
     names = known_names(a.repo)
     projects = a.projects or DEFAULT_PROJECTS
     unreadable = []

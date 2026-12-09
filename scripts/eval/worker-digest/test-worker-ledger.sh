@@ -223,6 +223,18 @@ check "HIMMEL_WORKER_SESSION_FAILURES_LEDGER sets the ledger path" '[ "$(HIMMEL_
 printf '# ACME-1-N9 worker (WORKER_SESSION_LANE=claudex)\n' >"$TMP/wlane.md"
 check "a doc title naming WORKER_SESSION_LANE gives the lane" '[ "$(python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import worker_ledger; print(worker_ledger.launch_lane({}, {\"doc\": sys.argv[2]}))" "$HERE" "$TMP/wlane.md")" = claudex ]'
 
+WCF="$TMP/wconf"; mkdir -p "$WCF/only" "$WCF/empty" "$WCF/conf-root/d" "$WCF/env-root/d" "$WCF/cwd"
+printf '# ACME-1-N9 worker (WORKER_SESSION_LANE=claudex)\n' >"$WCF/conf-root/d/doc.md"
+printf '# ACME-1-N9 worker (WORKER_SESSION_LANE=cloud)\n' >"$WCF/env-root/d/doc.md"
+printf 'HANDOVER_DIR=%s   # note\n' "$WCF/conf-root" >"$WCF/only/himmel.conf"
+wlane() {
+  ( cd "$WCF/cwd" && unset HANDOVER_DIR; [ -z "${WENV_ROOT:-}" ] || export HANDOVER_DIR="$WENV_ROOT"; export HIMMEL_CONFIG_DIR="$1"
+    python3 -I -c 'import sys; sys.path.append(sys.argv[1]); import worker_ledger; print(worker_ledger.launch_lane({}, {"doc": "d/doc.md"}))' "$HERE" )
+}
+check "launch_lane: a relative doc is read under the conf HANDOVER_DIR" '[ "$(wlane "$WCF/only")" = claudex ]'
+check "launch_lane: an env HANDOVER_DIR wins over the conf" '[ "$(WENV_ROOT="$WCF/env-root" wlane "$WCF/only")" = cloud ]'
+check "launch_lane: with neither set the doc stays relative to the cwd (unknown)" '[ "$(wlane "$WCF/empty")" = unknown ]'
+
 echo "11. the recorder stamps the launch profile on tool_health"
 LP=4670c1a5-0000-4000-8000-0000000000f1; LQ=4670c1a5-0000-4000-8000-0000000000f2; LR=4670c1a5-0000-4000-8000-0000000000f3
 LF="$TMP/lp-fail.jsonl"; LE="$TMP/lp-eval.jsonl"; LS="$TMP/lp-state"
