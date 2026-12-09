@@ -41,6 +41,17 @@ function station(files: { local?: string; conf?: string }): string {
   return dir;
 }
 
+/** A config dir whose himmel.conf links into a repo dir holding profiles/x.conf, as an installed station does. */
+function profiled(files: { local?: string; conf: string; profile: string }): string {
+  const dir = station({ local: files.local });
+  const repo = join(dir, 'repo');
+  mkdirSync(join(repo, 'profiles'), { recursive: true });
+  writeFileSync(join(repo, 'himmel.conf'), files.conf);
+  writeFileSync(join(repo, 'profiles', 'x.conf'), files.profile);
+  symlinkSync(join(repo, 'himmel.conf'), join(dir, 'himmel.conf'));
+  return dir;
+}
+
 interface FakeProc { pid: number; ppid: number; exe?: string; argv?: string[]; environ?: string[] | null; status?: string }
 function fakeProc(procs: FakeProc[]): string {
   const root = temp('ltg-proc-');
@@ -62,7 +73,7 @@ const bash = (pid: number, ppid: number, environ: string[] = []): FakeProc =>
 const self = (pid: number, ppid: number): FakeProc => ({ pid, ppid, exe: '/usr/bin/node', argv: ['node', 'dist/index.js'] });
 
 describe('resolveTestProject', () => {
-  it('I6 reads JIRA_TEST_PROJECT from himmel.conf.local over himmel.conf, ignoring process env, project .env and profiles', () => {
+  it('I6 reads JIRA_TEST_PROJECT from himmel.conf.local over himmel.conf, ignoring process env and project .env', () => {
     const dir = station({ local: 'JIRA_TEST_PROJECT=HTEST\n', conf: 'JIRA_TEST_PROJECT=OTHER\nHIMMEL_PROFILE=x\n' });
     mkdirSync(join(dir, 'profiles'));
     writeFileSync(join(dir, 'profiles', 'x.conf'), 'JIRA_TEST_PROJECT=X\n');
@@ -73,6 +84,53 @@ describe('resolveTestProject', () => {
       expect(resolveTestProject(dir)).toEqual({ testProject: 'HTEST', problem: null });
     } finally {
       if (prev === undefined) delete process.env.JIRA_TEST_PROJECT; else process.env.JIRA_TEST_PROJECT = prev;
+    }
+  });
+
+  it('reads the station profile between himmel.conf.local and himmel.conf, as the Setup page does', () => {
+    const dir = profiled({ local: 'HIMMEL_PROFILE=x\n', conf: 'JIRA_TEST_PROJECT=OTHER\n', profile: 'JIRA_TEST_PROJECT=PROF\n' });
+    expect(resolveTestProject(dir)).toEqual({ testProject: 'PROF', problem: null });
+    writeFileSync(join(dir, 'himmel.conf.local'), 'HIMMEL_PROFILE=x\nJIRA_TEST_PROJECT=LOCAL\n');
+    expect(resolveTestProject(dir)).toEqual({ testProject: 'LOCAL', problem: null });
+  });
+
+  it('a profile that sets nothing falls through to himmel.conf; no active profile reads the two files only', () => {
+    expect(resolveTestProject(profiled({ local: 'HIMMEL_PROFILE=x\n', conf: 'JIRA_TEST_PROJECT=BASE\n', profile: 'JIRA_PROJECTS=A\n' })).testProject).toBe('BASE');
+    const none = profiled({ conf: 'JIRA_TEST_PROJECT=BASE\n', profile: 'JIRA_TEST_PROJECT=PROF\n' });
+    expect(resolveTestProject(none).testProject).toBe('BASE');
+  });
+
+  it('the work-project check reads the profile layer too', () => {
+    const dir = profiled({ local: 'HIMMEL_PROFILE=x\n', conf: 'JIRA_TEST_PROJECT=HTEST\n', profile: 'JIRA_PROJECTS=HTEST\n' });
+    expect(resolveTestProject(dir)).toEqual({ testProject: null, problem: 'HTEST is a work project (JIRA_PROJECTS)' });
+  });
+
+  it('the profile name comes from himmel.conf.local, never the process env', () => {
+    const dir = profiled({ conf: 'JIRA_TEST_PROJECT=BASE\n', profile: 'JIRA_TEST_PROJECT=PROF\n' });
+    const prev = process.env.HIMMEL_PROFILE;
+    process.env.HIMMEL_PROFILE = 'x';
+    try {
+      expect(resolveTestProject(dir).testProject).toBe('BASE');
+    } finally {
+      if (prev === undefined) delete process.env.HIMMEL_PROFILE; else process.env.HIMMEL_PROFILE = prev;
+    }
+  });
+
+  it('resolves the test project the Setup-page reader resolves, for the same fixtures', () => {
+    const { readConfigVar } = createRequire(import.meta.url)('../../himmelctl/lib/behaviour-config.js') as {
+      readConfigVar: (key: string, legacy: null, opts: { home: string; env: object }) => { value: string };
+    };
+    const fixtures = [
+      profiled({ local: 'HIMMEL_PROFILE=x\n', conf: 'JIRA_TEST_PROJECT=OTHER\n', profile: 'JIRA_TEST_PROJECT=PROF\n' }),
+      profiled({ local: 'HIMMEL_PROFILE=x\nJIRA_TEST_PROJECT=LOCAL # c\n', conf: 'JIRA_TEST_PROJECT=OTHER\n', profile: 'JIRA_TEST_PROJECT=PROF\n' }),
+      profiled({ local: 'HIMMEL_PROFILE=x\n', conf: 'JIRA_TEST_PROJECT=BASE\n', profile: 'JIRA_TEST_PROJECT=\n' }),
+      profiled({ local: 'HIMMEL_PROFILE=../x\n', conf: 'JIRA_TEST_PROJECT=BASE\n', profile: 'JIRA_TEST_PROJECT=PROF\n' }),
+      profiled({ conf: 'JIRA_TEST_PROJECT=BASE\n', profile: 'JIRA_TEST_PROJECT=PROF\n' }),
+      station({ conf: 'JIRA_TEST_PROJECT=BASE\n' }),
+    ];
+    for (const dir of fixtures) {
+      const page = readConfigVar('JIRA_TEST_PROJECT', null, { home: dir, env: { HIMMEL_CONFIG_DIR: dir } }).value;
+      expect(resolveTestProject(dir).testProject).toBe(page);
     }
   });
 
