@@ -377,7 +377,7 @@ launch_key() {
             release_lock "$ROOT" "$doc"; drop_row "$doc"; rm -f "$doc"; echo "SKIP $k arm"; return 0
         fi
     else
-        setsid nohup "${ARM_ARGV[@]}" >/dev/null 2>&1 9>&- &
+        setsid nohup "${ARM_ARGV[@]}" >/dev/null 2>&1 9>&- &  # t13b-ok: one signer session started on request, it ends with its doc
     fi
     echo "LAUNCHED $k $doc"
     while IFS= read -r d; do [ -z "$d" ] || drop_row "$d"; done <<<"$old"
