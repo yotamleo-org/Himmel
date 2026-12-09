@@ -11,7 +11,7 @@ project must export a flat list, generate `requirements*.txt` with
 - `uv` is the canonical Python tool. See https://docs.astral.sh/uv/.
 - Every `pyproject.toml` must ship a committed sibling `uv.lock`.
 - A `requirements*.txt` package line without a `--hash=sha256:` pin is
-  rejected, and a hand edit drops the pins. Regenerate the file, do not patch it.
+  rejected. Regenerate the file, do not patch it by hand.
 
 ## Install command
 
