@@ -545,7 +545,7 @@ scripts/lanes/resolve.mjs scripts/lanes/check.mjs scripts/lanes/probe.mjs script
 scripts/observability/quota-sources.ts
 scripts/telegram/alibaba-probe-once.ts scripts/telegram/quota-gauge.ts scripts/telegram/quota-gauge-alibaba.ts
 scripts/telegram/chief-route.ts scripts/telegram/key-brief.ts scripts/telegram/bus.ts scripts/telegram/poller.ts
-scripts/telegram/lockdown.ts scripts/telegram/peer-notify-route.ts
+scripts/telegram/lockdown.ts scripts/telegram/peer-notify-route.ts scripts/telegram/brake-route.ts
 scripts/telegram/chief-heartbeat-watch.ts
 scripts/telegram/router.ts scripts/telegram/auto-action.ts scripts/telegram/telegram-api.ts scripts/telegram/session-status.ts
 scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts scripts/telegram/routes.ts scripts/telegram/reply-chat.ts scripts/telegram/profiles.ts scripts/telegram/profiles.json
@@ -588,7 +588,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/telegram/chief-route.ts' ':(top)scripts/telegram/key-brief.ts' ':(top)scripts/telegram/bus.ts'
     ':(top)scripts/telegram/chief-heartbeat-watch.ts'
     ':(top)scripts/telegram/poller.ts' ':(top)scripts/telegram/router.ts'
-    ':(top)scripts/telegram/lockdown.ts' ':(top)scripts/telegram/peer-notify-route.ts'
+    ':(top)scripts/telegram/lockdown.ts' ':(top)scripts/telegram/peer-notify-route.ts' ':(top)scripts/telegram/brake-route.ts'
     ':(top)scripts/telegram/auto-action.ts' ':(top)scripts/telegram/telegram-api.ts'
     ':(top)scripts/telegram/session-status.ts'
     ':(top)scripts/telegram/log-timestamp.ts' ':(top)scripts/telegram/gate.ts' ':(top)scripts/telegram/afk-sudo-route.ts'

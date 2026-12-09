@@ -168,7 +168,7 @@ scripts/handover/chief-kit/test-live-subagents.sh
 scripts/hooks/test-record-subagent-state.sh
 scripts/handover/chief-kit/test-close-wrapped-worker.sh
 scripts/handover/chief-kit/test-chief-kit-e2e.sh
-docs/handover/running-a-chief.md
+docs/handover/chief-sections/handing-over-runbook.md
 scripts/hooks/CLAUDE.md
 docs/handover/chief-sections/judge.md"
 naming="$(git -C "$REPO" grep -l -e 'state/subagent-state' -e HIMMEL_SUBAGENT_STATE_DIR 2>/dev/null | sort)"

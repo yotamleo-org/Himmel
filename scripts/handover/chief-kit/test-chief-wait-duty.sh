@@ -300,6 +300,15 @@ if want D13b; then
     contains 'D13b the old answer-owed wakes' "$OUT" 'WAKE chief-duty 1 new=answer-owed:N7'
 fi
 
+if want D13c; then
+    reset D13c
+    a='DUTY subchief-successor-owed subchief :: the sub-chief retired (handoff=h.md) and no running thread with a sub-chief title was created since :: next: x'
+    lists "$a" "$a"
+    seed subchief-successor-owed subchief - 5 1 0
+    woke 1 'a standing successor-owed'
+    contains 'D13c a retired sub-chief with no successor wakes the chief at once' "$OUT" 'WAKE chief-duty 1 new=subchief-successor-owed:subchief'
+fi
+
 if want D14; then
     reset D14
     d='DUTY dispatch-owed ACME-1 :: x :: next: x'

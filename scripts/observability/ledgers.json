@@ -108,6 +108,19 @@
       "grandfathered": true
     },
     {
+      "id": "agent-faults",
+      "default_path": "~/.himmel/state/agent-faults.jsonl",
+      "override_env": "HIMMEL_AGENT_FAULTS_FILE",
+      "writer": "scripts/handover/chief-kit/report-fault.sh",
+      "readers": ["scripts/handover/chief-kit/report-fault.sh"],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false
+    },
+    {
       "id": "guard-refusals",
       "default_path": "~/.himmel/state/guard-refusals.jsonl",
       "override_env": "HIMMEL_GUARD_REFUSALS_LOG",
@@ -507,6 +520,20 @@
       "envelope": ["v", "ts", "host", "source", "kind"],
       "grandfathered": false,
       "_note": "The captured output of the hourly disk temp reaper, replaced on every run; the status subcommand reads its last line. It is the cron redirect target, not an append stream."
+    },
+    {
+      "id": "cr-prefilter-shadow",
+      "default_path": "~/.himmel/state/cr-prefilter-shadow.jsonl",
+      "override_env": "HIMMEL_CR_PREFILTER_SHADOW_LOG",
+      "writer": "scripts/cr/prefilter-rerank.py",
+      "readers": ["scripts/cr/prefilter-rerank.py"],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false,
+      "_note": "Opt-in (--shadow-log or the override env). One content-free row per finding: head, finding_id, model_sha256, threshold, raw_score, predicted_action, severity, calibration_status. --eval-shadow joins it to the author verdicts in the CR ledger."
     }
   ]
 }

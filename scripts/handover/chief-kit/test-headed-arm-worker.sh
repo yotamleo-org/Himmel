@@ -2317,7 +2317,7 @@ contains "mcpServers=[]: WORKER_SESSION_PROFILE_MCP_CONFIG reaches the launched 
 full_launch_mcp b "PROJ-4442-leg" mcp-qmd "$mcphome"
 check "mcpServers=[qmd]: full launch exit 0" "$rc" "0"
 mcpout_b="$(cat "$tmp/c18b/PROJ-4442-leg.leg-mcp.json" 2>/dev/null || true)"
-contains "mcpServers=[qmd]: file carries qmd's definition byte-copied" "$mcpout_b" '"qmd":{"type":"http","url":"http://localhost:8181/mcp"}'
+contains "mcpServers=[qmd]: file carries the plugin manifest's qmd definition, which beats the home file's copy" "$mcpout_b" '"qmd":{"type":"http","url":"http://localhost:8181/mcp","headersHelper":'
 not_contains "mcpServers=[qmd]: graphify is NOT copied despite being in the source file" "$mcpout_b" "graphify"
 not_contains "mcpServers=[qmd]: context7 is NOT copied despite being in the source file" "$mcpout_b" "context7"
 
@@ -2940,7 +2940,7 @@ check "29h ... never writes the inherited LOG" "$([ -e "$lr_inh_log" ] && echo w
 check "29h ... never routes to the inherited CHIEF_NAME" "$(wc -c < "$lr_other_inbox" | tr -d ' ')" "0"
 not_contains "29h ... never names the inherited NAME" "$(cat "$lr_inbox")" "inherited-session"
 contains "29h ... names the scanned session to the scanned chief" "$(cat "$lr_inbox")" "LAUNCH-REFUSED PROJ-29-N8-inherit"
-lr_form="$(sed -n '/^setsid nohup bash scripts\/handover\/chief-kit\/headed-arm-worker.sh/,/&$/p' "$HERE/../../../docs/handover/running-a-chief.md")"
+lr_form="$(sed -n '/^setsid nohup bash scripts\/handover\/chief-kit\/headed-arm-worker.sh/,/&$/p' "$HERE/../../../docs/handover/chief-sections/dispatching-workers.md")"
 contains "29e the documented launch form passes --fleet" "$lr_form" "--fleet"
 not_contains "29e the documented launch form no longer sends stderr to /dev/null" "$lr_form" ">/dev/null 2>&1"
 contains "29e the documented launch form logs stderr" "$lr_form" "2>&1 &"

@@ -201,7 +201,7 @@ test("sections: a chief with no board file (503) still carries the sections that
   cleanups.push(() => s.stop());
   const { r, b } = await board(s.port);
   expect(r.status).toBe(503);
-  expect(b.error).toBe("no board file for this console");
+  expect(b.error).toBe("no board file for this chief");
   expect(b.sections.map((x: { id: string }) => x.id)).toEqual(["next-up"]);
 });
 
@@ -219,7 +219,7 @@ test("board: with no board file the route answers no-board and never runs a buil
   cleanups.push(() => s.stop());
   const { r, b } = await board(s.port);
   expect(r.status).toBe(503);
-  expect(b.error).toBe("no board file for this console");
+  expect(b.error).toBe("no board file for this chief");
   expect(existsSync(marker)).toBe(false);
 });
 

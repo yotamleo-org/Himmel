@@ -109,7 +109,7 @@ test('HOOK-BYPASS wins over trust path for scripts/hooks/lib', () => {
   assert.equal(v.class, 'HOOK-BYPASS');
 });
 
-test('a held file (open PR or console list) is an overlap, never BLOCKED: the reason names it', () => {
+test('a held file (open PR or chief list) is an overlap, never BLOCKED: the reason names it', () => {
   const v = classifyTicket(tk(), ctx({ held: [{ file: 'scripts/lanes/example.sh', why: 'PR 1' }] }));
   assert.notEqual(v.class, 'BLOCKED');
   assert.equal(v.class, 'CLOUD-OK');
@@ -628,7 +628,7 @@ const T4517 = {
 };
 const T4653 = {
   key: 'ACME-4653', type: 'Task', status: 'To Do', title: 'Controlled overnight end-to-end eval on a VM: seeded fixture ticket, chief-to-merge scorecard',
-  description: 'The fleet scorecard (scripts/lanes/bench/scorecard/) measures production.\nAsk. On a VM snapshot with a scratch repo: seed one or two frozen fixture tickets, arm a console and let it run unattended.\nEst. 3 worker-days plus heavy bank per run. VM-only (standing rule).',
+  description: 'The fleet scorecard (scripts/lanes/bench/scorecard/) measures production.\nAsk. On a VM snapshot with a scratch repo: seed one or two frozen fixture tickets, arm a chief and let it run unattended.\nEst. 3 worker-days plus heavy bank per run. VM-only (standing rule).',
 };
 
 test('a bare hook name in the title resolves to its path and routes HOOK-BYPASS (4503, 4517 shaped)', () => {

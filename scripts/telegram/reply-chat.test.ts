@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleInbound, routeInbound, replyViaOutbox, flushOutboxes, type ChatRoutes } from "./poller";
@@ -268,14 +269,22 @@ function t3Stub(r: string, fail: boolean | "send" = false): string {
   const dir = join(r, "t3stub");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "list.json"), JSON.stringify([{ threadId: T3_ID, title: "Chief Neon", status: "idle", settled: false, latestRunId: "run-1" }]));
+  mkdirSync(join(dir, "home", "userdata"), { recursive: true });
+  writeFileSync(join(dir, "home", "userdata", "settings.json"), JSON.stringify({ providerInstances: { "claudeAgent_chief": { driver: "claudeAgent", enabled: true, config: { launchArgs: "--settings /x/chief.json" } } } }));
+  rmSync(join(dir, "threads.sqlite"), { force: true });
+  const db = new Database(join(dir, "threads.sqlite"));
+  db.run("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, provider_instance_id TEXT, payload_json TEXT, active_provider_thread_id TEXT)");
+  db.run("INSERT INTO orchestration_v2_projection_threads VALUES (?, 'claudeAgent_chief', '{}', 'p1')", [T3_ID]);
+  db.close();
   writeFileSync(join(dir, "t3"), `#!/usr/bin/env bash\ncase "$1 $2" in\n  "thread list") ${fail === true ? "echo 'server unreachable' >&2; exit 1" : `cat "${dir}/list.json"`} ;;\n  "thread send") ${fail === "send" ? `cat >/dev/null; printf 'x%.0s' $(seq 1 400) >&2; echo >&2; exit 1` : `echo "$3" >> "${dir}/ids"; cat >> "${dir}/sent"`} ;;\nesac\n`, { mode: 0o755 });
   return dir;
 }
 async function withT3<T>(r: string, fail: boolean | "send", fn: () => Promise<T>): Promise<T> {
   const dir = t3Stub(r, fail);
-  const keys = ["T3_SEND_BIN", "T3_SEND_PROJECT", "T3_SEND_LEDGER", "T3_SEND_LOCKDIR", "T3_SEND_DB", "T3_SEND_TIMEOUT"] as const;
+  const keys = ["T3_SEND_BIN", "T3_SEND_PROJECT", "T3_SEND_LEDGER", "T3_SEND_LOCKDIR", "T3_SEND_DB", "T3_SEND_TIMEOUT", "T3CODE_HOME", "T3M_DB", "HIMMEL_PROFILE_SETTINGS_DIR"] as const;
   const saved = keys.map((k) => process.env[k]);
-  Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "none.sqlite"), T3_SEND_TIMEOUT: "20" });
+  delete process.env.T3M_DB; delete process.env.HIMMEL_PROFILE_SETTINGS_DIR;
+  Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "threads.sqlite"), T3_SEND_TIMEOUT: "20", T3CODE_HOME: join(dir, "home") });
   try { return await fn(); } finally { keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }); }
 }
 const t3Sent = (r: string) => { const f = join(r, "t3stub", "sent"); return existsSync(f) ? readFileSync(f, "utf8") : ""; };

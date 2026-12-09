@@ -2837,6 +2837,57 @@ check_c84_release_queue() {
     fi
 }
 
+check_c127_pin_check() {
+    local roots="" root hroot f rel keydir pk cli node_bin out rc ran=0 skip="" warn="" bad="" first
+    if [ -n "${HIMMEL_RELEASE_STATE_DIR:-}" ]; then
+        roots="$HIMMEL_RELEASE_STATE_DIR"
+    else
+        load_dotenv --root "$REPO_ROOT" HANDOVER_DIR USER_SLUG >/dev/null 2>&1 || true
+        hroot="$(doctor_handover_root)" || hroot=""
+        [ -z "$hroot" ] || roots="$(ls -d "$hroot"/*/himmel/release 2>/dev/null)"  # swallow-ok: no release dir means nothing to check
+    fi
+    keydir="${HIMMEL_RELEASE_KEY_DIR:-${HOME:-}/.config/himmel/release}"
+    load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1 || true
+    pk="${JIRA_PROJECT_KEY:-}"
+    cli="$REPO_ROOT/scripts/jira/dist/index.js"
+    [ -f "$cli" ] || cli="$STATION_ROOT/scripts/jira/dist/index.js"
+    node_bin="$(resolve_node 2>/dev/null)" || node_bin=""
+    while IFS= read -r root; do
+        [ -n "$root" ] || continue
+        for f in "$root"/*/release.json; do
+            [ -s "$f" ] || continue
+            rel="${f%/release.json}"; rel="${rel##*/}"
+            if [ ! -f "$keydir/$rel.key" ]; then skip="$skip${skip:+, }$rel (no release key)"; continue; fi
+            rc=0
+            if [ -n "${HIMMEL_DOCTOR_PIN_CHECK_PROBE:-}" ]; then
+                out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "${HIMMEL_DOCTOR_PIN_CHECK_DEADLINE:-20}"} bash "$HIMMEL_DOCTOR_PIN_CHECK_PROBE" "$rel" 2>&1)" || rc=$?  # swallow-ok: rc is read below
+            elif [ -z "$pk" ] || [ ! -f "$cli" ] || [ -z "$node_bin" ]; then
+                skip="$skip${skip:+, }$rel (needs JIRA_PROJECT_KEY, the built jira CLI and node)"; continue
+            else
+                out="$(JIRA_PROJECT_KEY="$pk" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "${HIMMEL_DOCTOR_PIN_CHECK_DEADLINE:-20}"} "$node_bin" "$cli" release operator pin-check "$rel" 2>&1)" || rc=$?  # swallow-ok: rc is read below
+            fi
+            ran=$((ran + 1))
+            first="$(printf '%s\n' "$out" | grep -v ' ok ' | head -n 2 | tr '\n' ' ')"
+            case "$rc" in
+                0) ;;
+                1) warn="$warn${warn:+; }$rel has unresolved pins (${first% })" ;;
+                3) warn="$warn${warn:+; }$rel ledger is unreadable (${first% })" ;;
+                124) bad="$bad${bad:+; }$rel pin-check hit its ${HIMMEL_DOCTOR_PIN_CHECK_DEADLINE:-20}s deadline" ;;
+                *) bad="$bad${bad:+; }$rel pin-check exited $rc (${first% })" ;;
+            esac
+        done
+    done <<< "$roots"
+    if [ -n "$bad" ]; then
+        emit FAIL C127-pin-check "pin-check did not run to a verdict: $bad" "node scripts/jira/dist/index.js release operator pin-check <release>"
+    elif [ -n "$warn" ]; then
+        emit WARN C127-pin-check "$warn" "node scripts/jira/dist/index.js release operator pin-check <release>   # then repin the drifted rows (release operator repin)"
+    elif [ "$ran" -gt 0 ]; then
+        emit OK C127-pin-check "every checked signed decision pin resolves to the bytes it was signed on${skip:+ (not checked, SKIP: $skip)}"
+    else
+        emit INFO C127-pin-check "SKIP: pin-check was not run for ${skip:-any release (none declared, so no release key)}"
+    fi
+}
+
 check_c72_design_mcp_auth() {
     local cred="$CLAUDE_DIR_R/.credentials.json" have missing="" s
     [ -f "$cred" ] || return 0
@@ -5564,6 +5615,7 @@ run_check C123 check_c123_harness_sources
 run_check C124 check_c124_vm_orphan
 run_check C125 check_c125_pr_poll
 run_check C126 check_c126_worktree_ceiling
+run_check C127 check_c127_pin_check
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

@@ -12,6 +12,7 @@ import { navLinks, parseLanding } from "../public/nav.js";
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 const agent = { id: "main", role: "agent", kind: null, model: "gpt-6.1-sol" };
+const isolated = (dir: string) => ({ ...process.env, HOME: dir, HIMMELCTL_CACHE_DIR: join(dir, "himmelctl-cache") });
 function seed() {
   const dir = mkdtempSync(join(tmpdir(), "tool-health-")); dirs.push(dir);
   const evals = join(dir, "eval.jsonl"), failures = join(dir, "fail.jsonl");
@@ -29,7 +30,7 @@ function seed() {
       tool_health: [{ agent, lane: s.lane, tool: "Bash", calls: s.bash, failures: s.errors + s.denied, errors: s.errors, denials: s.denied, classes: { ...(s.denied ? { "denied/read-clamp": s.denied } : {}), ...(s.errors ? { "error/Bash": s.errors } : {}) } }, { agent, lane: s.lane, tool: "Read", calls: s.read, failures: 0, errors: 0, denials: 0, classes: {} }],
       failures: [row("denied/read-clamp", s.denied, s.recovered), ...(s.errors ? [row("error/Bash", s.errors, null)] : [])] };
     const file = join(dir, `digest${i}.json`); writeFileSync(file, JSON.stringify(digest));
-    const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", file, "--lane", s.lane, "--worker", `N${i + 1}`, "--failures-ledger", failures, "--eval-ledger", evals, "--state-dir", join(dir, "state")]);
+    const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", file, "--lane", s.lane, "--worker", `N${i + 1}`, "--failures-ledger", failures, "--eval-ledger", evals, "--state-dir", join(dir, "state")], { env: isolated(dir) });
     expect(r.exitCode).toBe(0);
   }
   const config = join(dir, "claude-config"); mkdirSync(config);
@@ -74,7 +75,7 @@ test("recorded worker-doc lane overrides extractor provenance and stamps every p
   const env = seed(), dir = dirs[dirs.length - 1];
   const doc = join(dir, "worker.md"), file = join(dir, "digest0.json"), evals = join(dir, "doc-eval.jsonl"), state = join(dir, "doc-state");
   writeFileSync(doc, "> Sibling N2 uses native lane.\n# N1 (gpt-6.1-sol, cloud lane, headed)\n");
-  const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", file, "--doc", doc, "--worker", "N1", "--failures-ledger", join(dir, "doc-fail.jsonl"), "--eval-ledger", evals, "--state-dir", state]);
+  const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", file, "--doc", doc, "--worker", "N1", "--failures-ledger", join(dir, "doc-fail.jsonl"), "--eval-ledger", evals, "--state-dir", state], { env: isolated(dir) });
   expect(r.exitCode).toBe(0);
   const row = JSON.parse(readFileSync(evals, "utf8"));
   expect(row.lane).toBe("cloud");
@@ -83,6 +84,24 @@ test("recorded worker-doc lane overrides extractor provenance and stamps every p
   expect(saved.lane).toBe("cloud");
   expect(saved.tool_health.every((h: any) => h.lane === "cloud")).toBe(true);
   expect(read({ ...env, HIMMEL_EVAL_RUNS_LEDGER: evals }).daily[0].lane).toBe("cloud");
+});
+
+test("a native launch record in the caller's cache does not override the worker doc's cloud lane", () => {
+  const parent = mkdtempSync(join(tmpdir(), "tool-health-parent-")); dirs.push(parent);
+  mkdirSync(join(parent, "launch-logs"));
+  writeFileSync(join(parent, "launch-logs", "worker.log"), "headed-arm-worker: profile=user lane=native model=opus role=resume session=worker launched=2026-11-28T06:41:13Z\n");
+  const saved = { HOME: process.env.HOME, HIMMELCTL_CACHE_DIR: process.env.HIMMELCTL_CACHE_DIR };
+  process.env.HOME = parent; process.env.HIMMELCTL_CACHE_DIR = parent;
+  try {
+    seed(); const dir = dirs[dirs.length - 1];
+    const doc = join(dir, "worker.md"), evals = join(dir, "parent-eval.jsonl");
+    writeFileSync(doc, "# N1 (gpt-6.1-sol, cloud lane, headed)\n");
+    const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", join(dir, "digest0.json"), "--doc", doc, "--worker", "N1", "--failures-ledger", join(dir, "parent-fail.jsonl"), "--eval-ledger", evals, "--state-dir", join(dir, "parent-state")], { env: isolated(dir) });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(readFileSync(evals, "utf8")).lane).toBe("cloud");
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
 });
 
 test("a session with no tool_health is left out of the denominators and counted, so the window keeps its numbers", () => {
