@@ -83,7 +83,7 @@ EOS
   sed 's/state row/second state row/' "$fx/scripts/foo/test-state.sh" > "$fx/scripts/foo/test-state2.sh"
   cat > "$fx/scripts/foo/test-tmpdir.sh" <<'EOS'
 #!/usr/bin/env bash
-case "${TMPDIR:-/tmp}" in */himmel_tmp/run.*) ;; *) echo "FAIL: TMPDIR=${TMPDIR:-unset} is outside himmel_tmp/run.*"; exit 1 ;; esac
+case "${TMPDIR:-}" in */himmel_tmp/run.*) ;; *) echo "FAIL: TMPDIR=${TMPDIR:-unset} is outside himmel_tmp/run.*"; exit 1 ;; esac
 pass=0
 check() { if [ "$2" = "$3" ]; then echo "PASS: $1"; pass=$((pass + 1)); fi; }
 check "tmpdir row one" 1 1
@@ -532,7 +532,7 @@ if bash -c '. "$1" && himmel_tmp_root' _ "$SRC_ROOT/scripts/lib/himmel-tmp.sh" >
   tl="$(cuts 'scripts/foo/test-tmpdir.sh\ttmpdir row one\n')"
   OUT="$(env -u TMPDIR -u HIMMEL_TMP_ROOT python3 -I "$TOOL" --root "$fx" --cut-list "$tl" --verify-suite 2>&1)"; RC=$?
   if [ "$RC" -eq 0 ] && grep -qF 'verified green before and after' <<<"$OUT"; then pass "a suite that needs a disk run dir verifies green when the caller has no TMPDIR"; else fail "no TMPDIR rc=$RC: $OUT"; fi
-  OUT="$(env -u HIMMEL_TMP_ROOT TMPDIR=/tmp python3 -I "$TOOL" --root "$fx" --cut-list "$tl" --verify-suite 2>&1)"; RC=$?
+  OUT="$(env -u HIMMEL_TMP_ROOT TMPDIR="$HOME" python3 -I "$TOOL" --root "$fx" --cut-list "$tl" --verify-suite 2>&1)"; RC=$?
   if [ "$RC" -eq 0 ] && grep -qF 'verified green before and after' <<<"$OUT"; then pass "a suite that needs a disk run dir verifies green when the caller's TMPDIR is outside one"; else fail "outside TMPDIR rc=$RC: $OUT"; fi
 else
   skip "no disk temp root on this machine, so the run-dir rows are not run"

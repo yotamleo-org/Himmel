@@ -1118,7 +1118,7 @@ _VERIFY_TMP = []
 
 def verify_tmp_root():
     """The one disk-backed run dir under himmel_tmp that holds every scratch copy and suite temp dir of this run, or None when scripts/lib/himmel-tmp.sh cannot make one.
-    scripts/lib/test-run-guard refuses a test whose scratch is outside <home>/himmel_tmp/run.* (a bare TMPDIR is /tmp, RAM), so a suite that writes through it
+    scripts/lib/test-run-guard refuses a test whose scratch is outside <home>/himmel_tmp/run.* (an unset TMPDIR is a RAM-backed dir), so a suite that writes through it
     fails in the copy while it is green in a run dir. Made once, removed at exit; None leaves the caller's TMPDIR as it was."""
     if not _VERIFY_TMP:
         lib = os.path.join(HERE, os.pardir, "lib", "himmel-tmp.sh")
