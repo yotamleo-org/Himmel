@@ -197,7 +197,7 @@ skill_md_name() {
         { sub(/\r$/, "") }
         NR == 1 { if ($0 != "---") exit; next }
         $0 == "---" { exit }
-        /^name:/ { v = substr($0, 6); gsub(/^[ \t]+|[ \t]+$/, "", v); gsub(/^["\047]|["\047]$/, "", v); print v; exit }' "$1"
+        /^name:/ { v = substr($0, 6); sub(/[ \t]+#.*$/, "", v); gsub(/^[ \t]+|[ \t]+$/, "", v); gsub(/^["\047]|["\047]$/, "", v); print v; exit }' "$1"
 }
 
 valid_skill_name() {

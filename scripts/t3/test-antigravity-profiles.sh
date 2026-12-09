@@ -1038,8 +1038,8 @@ expect_eq "others-unchanged: the worker home is byte-identical with and without 
 write_installed
 
 rootskill() { mkdir -p "$1/references"; printf -- '---\nname: %s\ndescription: x\n---\n# skill\n' "$2" > "$1/SKILL.md"; printf 'ref\n' > "$1/references/r.md"; }
-rootskill "$T/plug/h/1796674a0e73" "root-skill-name"
-rootskill "$T/plug/h/2222222222ab" "root-skill-name"
+rootskill "$T/plug/h/1796674a0e73" "root-skill-name # shown in the skill list"
+rootskill "$T/plug/h/2222222222ab" "root-skill-name # shown in the skill list"
 rootskill "$T/plug/k/aaaaaaaaaaaa" "bad name!"
 rootskill "$T/plug/m/named" "named"
 jq '.plugins += [{"name":"h","skills":["./"]},{"name":"k","skills":["./"]},{"name":"m","skills":["./"]}]' "$T/mp/.claude-plugin/marketplace.json" > "$T/mp-roots.json" && mv "$T/mp-roots.json" "$T/mp/.claude-plugin/marketplace.json"
