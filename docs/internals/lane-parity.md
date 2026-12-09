@@ -3,10 +3,12 @@
 This page shows, for each worker lane (a runtime himmel can hand work to),
 which of himmel's guardrails reach that lane and which test proves it. It
 extends [`harness-compat.md`](harness-compat.md) lane by lane. The guard set
-comes from the hooks listed in [`enforcement.md`](enforcement.md). Two suites
+comes from the hooks listed in [`enforcement.md`](enforcement.md). Three suites
 read this page: `scripts/parity/test-guard-conformance.sh` parses the
-deny-guard x lane table, and `scripts/parity/test-ws5-invariants.sh` checks
-that the copilot / cursor rows stay `deferred`.
+deny-guard x lane table, `scripts/lanes/test-lane-parity-check.sh` checks the
+CLI lane parity table against the real hook wiring, and
+`scripts/parity/test-ws5-invariants.sh` checks that the copilot / cursor rows
+stay `deferred`.
 
 > **Note:** this index records compatibility/parity, not current routing —
 > dormancy status for impl lanes (claudex is live; hermes-oneshot and codex-exec are dormant; the GLM lane was removed) lives in `scripts/lanes/lanes.json` /
@@ -14,11 +16,12 @@ that the copilot / cursor rows stay `deferred`.
 
 ## Doctrine
 
-**Compatibility doctrine.** Every worker lane runs under the FULL himmel setup
--- the same deny-guard guardrails, the same vault/memory substrate, the same
-ship-flow -- so workers are interchangeable and their outputs land in
-compatible shapes. "Workers run the full setup" is asserted in prose today;
-this index makes it drift loudly instead of silently.
+**Compatibility doctrine.** Every worker lane is meant to run under the same
+himmel setup -- the same deny-guard guardrails, the same vault/memory substrate,
+the same ship-flow -- so workers are interchangeable and their outputs land in
+compatible shapes. The tables below record where a lane has a guard and where a
+gap is ticketed. A suite fails when the deny-guard table cites a test that does
+not exist and when the CLI table drifts from the hook wiring.
 
 Claude Code reads the root `CLAUDE.md`. Codex, Grok Build, Copilot and
 Antigravity use the independently authored `AGENTS.md`. Trusted Grok also
@@ -28,9 +31,9 @@ record which files the tested harnesses actually loaded.
 
 **The index shows the lane verdict; it is NOT the trust gate.** The lane
 verdict, which is not merge trust (the chief's GO is), is given by the lane gate in
-[`validation-gates.md`](validation-gates.md); the lane-verdict column is a view of it. This index only checks
-that the column exists for every non-native lane. "Row green" is a composite,
-not a trust ruling.
+[`validation-gates.md`](validation-gates.md); the lane-verdict column only names
+that gate (`gate-owned`) and no suite reads it. "Row green" is a composite, not
+a trust ruling.
 
 **GLM (removed).** The GLM lane was reachable by three paths, each proven
 separately: the two Claude Code paths (the backend swapped; the native
@@ -58,9 +61,9 @@ git-hook gates):
 - `block-rogue-claude-schedule`
 - `block-merged-pr-commit`
 - the pre-commit / pre-push git gates (harness-independent -- git runs them on
-  every lane that commits): `agents-md-fresh`, `check-platforms-tested`,
-  `check-security-reviewed`, `doc-guard`, `gitleaks`, and the rest of the
-  `.pre-commit-config.yaml` gate set.
+  every lane that commits): `agents-md-fresh`, `agents-skills-fresh`,
+  `platforms-tested`, `security-reviewed`, `doc-guard`, `gitleaks`, and the rest
+  of the `.pre-commit-config.yaml` gate set.
 
 **Non-deny hooks -- NOT mapped per-lane.** The four below are the ones most
 often mistaken for deny-guards:
@@ -90,7 +93,8 @@ dimension row so every write-fence cell sits in a real row (no home-less cell).
 ## Token vocabulary (machine-readable; defined once)
 
 Every index cell carries a token from this FIXED vocabulary.
-`test-guard-conformance.sh` parses these literals -- do not introduce synonyms.
+`test-guard-conformance.sh` parses the first three (and `n/a`) in the deny-guard
+table; do not introduce synonyms.
 
 - `tested:<relative/path>` -- a real proving test/script path (the two tested
   columns: rule projection, guardrail firing).
@@ -111,8 +115,8 @@ Every index cell carries a token from this FIXED vocabulary.
 Column status: **rule projection** + **guardrail firing** are the two TESTED
 columns (cells carry `tested:<path>` / `GAP` / `pending:`); **skills/cmds** +
 **vault/memory** = `asserted-only`; **lane verdict** = `gate-owned`. A row is
-`tested`-green only when every deny-guard cell in its row of the guard x lane
-sub-table below is `tested:<path>` -- no `GAP`, no `pending:`.
+`tested`-green only when every deny-guard cell in its lane's column of the
+guard x lane sub-table below is `tested:<path>` -- no `GAP`, no `pending:`.
 
 ## Lane-parity index
 
@@ -130,7 +134,7 @@ Notes on the guardrail-firing cells. codex-direct reaches the native block-* hoo
 guard x lane sub-table below. hermes-main's `parity_guard` fences both
 engines; its write-fence is in the write-authority row above
 (`tested:scripts/hermes/test-parity-guard.sh`), and the other deny-guards are
-in the hermes table at the end of this page.
+in the hermes table below ("What `parity_guard.py` enforces under hermes").
 
 **claudex (`scripts/claude-codex`).** Claude Code with its backend swapped to
 the Codex subscription through a self-hosted CLIProxyAPI that serves an
@@ -208,10 +212,10 @@ for the sessions its `peer_taint_scope` binds (docs/configuration.md).
 
 | Lane | Web read today | Note |
 |---|---|---|
-| main-claude (workers, chiefs, repo agents) | WebFetch and WebSearch; every repo agent file names both on its `tools:` line | the project allow rule and the `Agent(web-fetch)` deny are owed to B15 (settings.json) |
+| main-claude (workers, chiefs, repo agents) | WebFetch and WebSearch; every repo agent file names both on its `tools:` line | `.claude/settings.json` allows `WebFetch` for one domain (`code.claude.com`), has no `WebSearch` allow rule and no `Agent(web-fetch)` deny |
 | codex-direct | hosted `web_search`, cached, on by default | himmel sets nothing; live mode is the operator's `~/.codex/config.toml` choice |
-| antigravity-t3 | `search_web` only; none in a salus vault | the `read_url_content` adapter arm is OPEN: its URL argument key is unread without a live thread; the adapter denies an unlisted tool. In a salus vault `block-agy-salus-egress.sh` refuses `search_web` |
-| hermes-main | `web_search` and `web_extract` via the parity_guard allowlist | unchanged |
+| antigravity-t3 | `search_web` only; none in a salus vault | the adapter has no `read_url_content` arm yet (its URL argument key is unread without a live thread), so it denies that tool as unrecognized. In a salus vault `block-agy-salus-egress.sh` refuses `search_web` |
+| hermes-main | `web_search` and `web_extract`, both known tools in `parity_guard.py` | their non-prose args get the secret / PHI-path scan |
 | copilot / cursor | `deferred`: none by design (`--deny-url "*"`) | a guarded bulk lane |
 
 ## T3 preview browser: the `previewBrowser` profile option
@@ -235,13 +239,10 @@ profile turns the option on. **Default: off** -- no shipped profile sets it.
   chief and console profiles refuse it; the registry lint fails a non-boolean
   value, a profile that is not worker-shaped, or a registry with no tool list.
   Proved by `tested:scripts/lanes/tests/plugin-profiles.test.mjs`.
-- **Tool list.** `preview_act`, `preview_close`, `preview_dialog`,
-  `preview_evaluate`, `preview_list`, `preview_navigate`, `preview_open`,
-  `preview_recording_start`, `preview_recording_stop`, `preview_resize`,
-  `preview_set_appearance`, `preview_snapshot`, `preview_status`,
-  `preview_wait_for`. They were read from the T3 server's own tool listing in
-  its provider event log, not from a registration file, so a T3 release that
-  adds or renames a preview tool needs this list updated.
+- **Tool list.** The 14 names are `previewBrowserTools` in the registry. They
+  were read from the T3 server's own tool listing in its provider event log,
+  not from a registration file, so a T3 release that adds or renames a preview
+  tool needs that list updated.
 - **Example: an e2e check through the preview.** Set `"previewBrowser": true`
   on the worker profile the e2e session launches under (for example
   `worker-e2e`), start it from a T3 thread, and have it call `preview_open`
@@ -266,36 +267,35 @@ at. Tags: `present` (parity_guard enforces it), `n/a-for-runtime`
 | `block-edit-on-main` | `_edit_on_main_reason` refuses a `write_file` / `patch` / `delete_file` into a repo whose checked-out branch is the default branch (main/master), and a terminal `git commit` there. Branch read cheaply from `.git/HEAD` (worktree/submodule `gitdir:` indirection). Honors the `.single-writer` opt-out; a worker's own `type/slug` branch commits freely (carve-out). `check_write_path` still blocks the guard / profile `config.yaml` / `SOUL.md` / Claude's home. | `present` (main-branch edit/commit lock ported) |
 | `block-merged-pr-commit` | `_merged_pr_reason` queries the branch's merged-PR count via `gh` (GH_CMD-overridable) before a terminal `git commit` and refuses on >0. HYGIENE guard: fail-open on gh absent/errored/non-numeric; a fresh no-PR branch is allowed. | `present` (merged-PR-branch detection ported) |
 | `block-docker-privesc` | `TERMINAL_DESTRUCTIVE` covers recursive delete / disk / scheduler / process / registry / force-push / `curl\|sh`; the `DOCKER_PRIVESC` regex adds `docker`/`podman` privesc shapes -- `--privileged`, `--pid host`, `--volumes-from`, root-equivalent `--cap-add`, the docker socket, root `--user`, and secret-bearing host-root bind mounts (`/` `/etc` `/root`). | `present` (container privesc block ported; ro/rw + system-dir nuance not modelled -- over-block is fail-safe) |
-| `block-backend-tier` | `parity_guard`'s hook matcher (`wire_parity_guard.py MATCHER`, now `.*` -- it previously included `mcp__.*`) delivers every tool to the guard, and `main()` blanket-denies every `mcp__*` tool EXCEPT the read-only `qmd` KB carve-out (`mcp__plugin_qmd_qmd__*`) -- mirroring the deleted write-fence classifier tail of `block-worker-write-fence.sh`. MCP tool calls now invoke the guard and are fenced. | `present` (MCP fenced, qmd carve-out) |
-| dispatch coverage (matcher) | hermes `fullmatch`es the `pre_tool_call` matcher against the tool name and that is its ONLY blocking event, so every tool the pattern missed was never judged. The hand-listed pattern left `execute_code`, `delegate_task`, `browser_*`, `skill_manage`, `process_manage`, `cronjob_manage`, `send_message` and the rest of the registry outside every fence above, and carried four dead terms (`delete_file`/`remove_file`/`move_file`/`rename_file` are `skill_manage` action values, not tools). The matcher is now `.*`; `parity_guard.classify_tool` gives every registry tool a class -- `code` tools (`execute_code`, `browser_exec`, `browser_cdp`, `cronjob_manage`, `process_manage`) get the terminal deny-guards run over their command text (literal-text scan; obfuscation is not caught), `skill_manage` an action allow-list plus the write-fence on its (batch) paths, `text_to_speech`/`desktop_project` the write-fence on their path arg, and every other known tool a secret/PHI-path scan of its non-prose args. An unclassified tool is refused fail-closed. No known tool is blanket-denied. The outbound tools (`send_message`, `ha_call_service`, ...) are NOT engine-fenced (operator decision). `test-hook-inventory.sh` statically scans the installed hermes registry and fails when a tool is undelivered or unclassified. | `present` (dispatch coverage proved against the installed registry) |
+| `block-backend-tier` | `parity_guard`'s hook matcher (`wire_parity_guard.py MATCHER`, `.*`) delivers every tool to the guard, and `main()` blanket-denies every `mcp__*` tool EXCEPT the read-only `qmd` KB carve-out (`mcp__plugin_qmd_qmd__*`) -- mirroring the deleted write-fence classifier tail of `block-worker-write-fence.sh`. MCP tool calls invoke the guard and are fenced. | `present` (MCP fenced, qmd carve-out) |
+| dispatch coverage (matcher) | hermes `fullmatch`es the `pre_tool_call` matcher against the tool name and that is its ONLY blocking event, so a tool the pattern misses is never judged. The matcher is `.*`, and `parity_guard.classify_tool` gives every registry tool a class -- `code` tools (`execute_code`, `browser_exec`, `browser_cdp`, `cronjob_manage`, `process_manage`) get the terminal deny-guards run over their command text (literal-text scan; obfuscation is not caught), `skill_manage` an action allow-list plus the write-fence on its (batch) paths, `text_to_speech`/`desktop_project` the write-fence on their path arg, and every other known tool a secret/PHI-path scan of its non-prose args. An unclassified tool is refused fail-closed. No known tool is blanket-denied. The outbound tools (`send_message`, `ha_call_service`, ...) are NOT engine-fenced (operator decision). `test-hook-inventory.sh` statically scans the installed hermes registry and fails when a tool is undelivered or unclassified. | `present` (dispatch coverage proved against the installed registry) |
 
 **GLM-engine write-fence vs the retired GLM tail of `scripts/hooks/block-worker-write-fence.sh`.**
 The hermes runtime does not load that CC hook, so `parity_guard` is the sole
-external-write fence for every engine on the `himmel_agent` profile. Compared
-shape-by-shape against the deleted hook tail (the behavior spec): `git push` (plain),
-`git remote set-url` / `config ...url`, the `gh` carve-out (`issue *` + PR/run
-reads only), and the network-CLI set (`curl`/`wget`/`iwr`/`irm`) all match --
-the terminal / file external-write shapes are at PARITY (present). The MCP
-surface is fenced too: `wire_parity_guard.py`'s matcher is `.*` and
-`parity_guard.main()` blanket-denies every `mcp__*` tool except the read-only
-`qmd` KB carve-out (`mcp__plugin_qmd_qmd__*`), mirroring
+external-write fence for every engine on the `himmel_agent` profile. The
+write-authority and `block-edit-on-main` rows above cover the terminal and file
+shapes the deleted hook tail fenced, and the MCP surface is fenced the same way as the
+`block-backend-tier` row above: a blanket `mcp__*` deny except the read-only
+`qmd` KB carve-out, mirroring
 the retired GLM tail of `block-worker-write-fence.sh`. So an MCP tool call invokes the guard and is
 fenced on the default lane -- `block-backend-tier` is `present` above.
 
 **Beyond the deny-guard set:** the unconditional PHI / data-egress fence fires
 on EVERY engine on this cloud profile -- a `.salus`-marked path or a
 configured `phi-roots` / `egress-denylist` root is refused for read / search /
-write / delete (symlink/junction-safe via `realpath`, fail-closed on an
+write / delete (symlink-safe via `realpath`, fail-closed on an
 unreadable list). It is `present` and proved by `test-parity-guard.sh`; it is
 not one of the six deny-guards, so it is not a parity GAP, just an additional
 fence hermes carries.
 
 ## CLI lane parity: Claude Code, Codex CLI and Antigravity
 
-The three command-line lanes are equals (operator, 2026-11-24; decision 1306, one
-trust model). A session on any of them should allow or refuse the same call. This
-table lists every capability once, with one cell per lane, so a difference is a
-row that says why. `scripts/lanes/lane-parity-check.sh` reads it and fails when a
+The three command-line lanes share one trust model (decision 1306): a session on
+any of them should allow or refuse the same call. That is a guard-parity goal,
+not a support tier. The [README support matrix](../../README.md#support-matrix)
+names Claude Code as the built-for agent and Codex CLI as guarded through hooks
+and `AGENTS.md`; it does not list Antigravity. This table lists every capability
+once, with one cell per lane, so a difference is a row that says why. `scripts/lanes/lane-parity-check.sh` reads it and fails when a
 lane lacks a guard another lane has and the table records no reason; its suite is
 `scripts/lanes/test-lane-parity-check.sh`.
 
@@ -350,11 +350,11 @@ record never taints them.
 | tool: shell | has: Bash | has: Bash matcher | has: run_command, with a self-protect check over .agents, the gemini config and the T3 provider home |
 | tool: file read | has: Read and Grep | has: Read and Grep matcher | has: read_file |
 | tool: file write | has: Edit, Write, MultiEdit, NotebookEdit | has: Edit, Write, MultiEdit, NotebookEdit, apply_patch | has: edit_file and write_file, with a self-protect check on the path |
-| tool: subagent | has: the Agent tool behind the dispatch guards (haiku-worker disallows Agent and the three T3 launch tools; edit-runner, ticket-auditor and comment-review omit both in their tools allowlists; worker-claude-launcher.sh withdraws Agent via subagent-caps.sh) | has: an Agent and spawn_agent PreToolUse hook (guard-t3-route.sh leaf block) and an Agent PostToolUse hook (auto-arm-on-subagent-cap) | has: invoke_subagent behind guard-t3-route.sh and peer-taint-gate, with Workspace share, branch or inherit (absent, null or empty reads as the parent's folder; any other value is refused), TypeName research or image-generator in any Workspace, any other TypeName only with Workspace branch, and Workspace branch of any TypeName only when the session folder is a git checkout holding every workspace path, and Model optional (a missing Model inherits); manage_task behind peer-taint-gate for Action list, status and kill only (any other Action is refused); swarm, run_workflow, define_subagent and manage_subagents are denied |
+| tool: subagent | has: the Agent tool behind the dispatch guards (haiku-worker disallows Agent and the three T3 launch tools; edit-runner, ticket-auditor and comment-review omit both in their tools allowlists; worker-claude-launcher.sh withdraws Agent via subagent-caps.sh) | has: an Agent and spawn_agent PreToolUse hook (guard-t3-route.sh leaf block) and an Agent PostToolUse hook (auto-arm-on-subagent-cap) | has: invoke_subagent behind guard-t3-route.sh and peer-taint-gate, with Workspace share, branch or inherit (absent, null or empty reads as the parent's folder; any other value is refused), TypeName research or image-generator in any Workspace, any other TypeName only with Workspace branch, and Workspace branch of any TypeName only when the session folder is a git checkout holding every workspace path, and the target Model not inspected; manage_task behind peer-taint-gate for Action list, status and kill only (any other Action is refused); swarm, run_workflow, define_subagent and manage_subagents are denied |
 | mcp: allowlist | has: a per-profile mcpAllow, strict MCP config | has: servers in the user config behind the mcp__.* guard chain | has: the adapter admits the laneMcpServers of scripts/t3/antigravity-profiles.json on every thread, and a profile's declared servers on that profile's threads, a declared server's tool only when mcp-policy.json classes it read or write, by mcp_* name or call_mcp_tool; every other server is denied |
 | mcp: qmd | has: the qmd MCP server | has: the shared qmd daemon, added by the codex installer | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the MCP allowlist refuses qmd (it would be admitted through laneMcpServers in scripts/t3/antigravity-profiles.json); the run_command route scripts/lib/qmd-bounded.sh still works |
 | web: search | has: WebSearch | has: hosted web_search, cached by default | has: search_web |
-| web: fetch a URL | has: WebFetch | structural: the Codex CLI reads the web through hosted web_search only | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the read_url_content arm is open, its URL argument key is unread without a live thread |
+| web: fetch a URL | has: WebFetch | structural: the Codex CLI reads the web through hosted web_search only | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: there is no read_url_content arm yet, its URL argument key is unread without a live thread |
 | skills | has: .claude/skills and the himmel-ops plugin skills | has: the himmel-ops plugin skills and the .agents/skills stubs the agents-skills table in `docs/internals/harness-compat.md` lists | has: the .agents/skills subset the agents-skills table in `docs/internals/harness-compat.md` lists |
 | minerva (spec/plan + critic loop) | has: marketplace/plugins/himmel-ops/skills/minerva with inject-minerva-critic.sh, minerva-spec-gate.sh and minerva-trace-lint.sh | gap-ticketed: marketplace/plugins/himmel-ops/skills/minerva and scripts/codex/: activate Minerva multi-lane spec/plan/critic workflow and closure helpers on Codex | gap-ticketed: scripts/agents-md/ and .agents/skills/: mirror the minerva skill and activate native spec-gate, trace-lint and cross-family critic returns on Antigravity and registered T3 lanes |
 | `guard:allow-thread-resolve.sh` | has | structural: allow-only helper for Claude's permission prompt, it denies nothing | structural: allow-only helper for Claude's permission prompt, it denies nothing |
@@ -417,7 +417,7 @@ record never taints them.
 | `guard:guard-relay-writes.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
 | `guard:guard-retask-channel.sh` | has | gap-ticketed: .codex/hooks.json: add guard-retask-channel.sh to the T3 delegate chains (the follow-up ticket for the other dispatch paths) | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add guard-retask-channel.sh to the T3 delegate chains (the follow-up ticket for the other dispatch paths) |
 | `guard:guard-rm-writes.sh` | has | gap-ticketed: .codex/hooks.json: add guard-rm-writes.sh to the Bash chain | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add guard-rm-writes.sh to the run_command chain |
-| `guard:guard-subagent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the invoke_subagent arm blocks leaf-session callers (Hydrogen low, Hydrogen medium on an unstepped leaf ROUTE in transcriptPath, Haiku, Luna, or HIMMEL_SESSION_CLASS=leaf) and enforces a one-writer rule in its own code (a TypeName other than research or image-generator needs Workspace branch), while admitting an inherited target Model (the open Antigravity subagent-target ticket) |
+| `guard:guard-subagent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the invoke_subagent arm blocks leaf-session callers (Hydrogen low, Hydrogen medium on an unstepped leaf ROUTE in transcriptPath, Haiku, Luna, or HIMMEL_SESSION_CLASS=leaf) and enforces a one-writer rule in its own code (a TypeName other than research or image-generator needs Workspace branch), while not inspecting the target Model (the open Antigravity subagent-target ticket) |
 | `guard:guard-t3-route.sh` | has: enforces T3 launch routes and leaf non-delegation across Agent and T3 launch tools when caller identity is present | has: enforces T3 launch routes and leaf non-delegation on mcp__.* and Agent or spawn_agent from Codex pre-tool-use.command.input.model and turn_context | has: enforces T3 launch routes and leaf non-delegation from modelName and opening transcriptPath ROUTE |
 | `guard:guard-t3-thread-tools.sh` | has | has | has |
 | `guard:guard-worker-context-handoff.sh` | has | has | structural: keys on the headed-arm --autocompact ceiling, which an Antigravity T3 thread does not carry |
@@ -429,7 +429,7 @@ record never taints them.
 | `guard:peer-taint-gate.sh` | has | has | has |
 | `guard:read-clamp.sh` | has | has | has |
 | `guard:record-subagent-state.sh` | has | structural: a recorder, not a deny-guard; it records Claude Code subagents for the chief wrap check, which reads only Claude sessions | structural: a recorder, not a deny-guard; it records Claude Code subagents for the chief wrap check, which reads only Claude sessions |
-| `guard:redirect-webfetch-walled-hosts.sh` | has | structural: no URL-fetch tool: Codex reads the web through hosted web_search only | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the read_url_content arm is open, add the walled-host redirect when it lands |
+| `guard:redirect-webfetch-walled-hosts.sh` | has | structural: no URL-fetch tool: Codex reads the web through hosted web_search only | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: there is no read_url_content arm yet, add the walled-host redirect when it lands |
 | `guard:require-quiet-run.sh` | has | has | has |
 | `guard:steer-t3-tool-calls.sh` | has | gap-ticketed: .codex/hooks.json: add steer-t3-tool-calls.sh to the t3-code MCP chain for the thread-status steer check (the background-id check is Claude Code's own task ids and does not apply) | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add steer-t3-tool-calls.sh to the t3-code MCP chain for the thread-status steer check (the background-id check is Claude Code's own task ids and does not apply) |
 
@@ -437,17 +437,13 @@ record never taints them.
 
 Reading the gaps:
 
-- **Codex** lacks eight Bash-command guards that Claude Code and Antigravity both
-  carry (`block-chokepoint-env-prefix`, `block-graphify-egress`,
-  `block-jira-compound-write`, `block-rogue-codex-exec`, `block-tail-pipe-on-gates`,
-  `block-write-into-main-checkout`, `guard-bus-store`, `guard-merge-compound`), and
-  six that only Claude Code carries. The fix is one edit to the Bash chain in
-  `.codex/hooks.json`.
-- **Antigravity** wires `guard-t3-route.sh` on T3 launch tools and `invoke_subagent`. It blocks `gemini-4-hydrogen-low` / `-tiered-low` unconditionally and blocks `gemini-4-hydrogen` at `medium` only when `HIMMEL_SESSION_CLASS=leaf` or the session's opening `USER_INPUT` in `transcriptPath` carries an unstepped leaf `ROUTE:` (`extract`, `edit-list`, `comment-review`, `ticket-audit`, `relay`), leaving `standard` Hydrogen `medium` routes (`research`, `verify`, `browser-check`) and unrouted interactive chats open; `invoke_subagent` still admits an inherited target `Model` (`inherit`/`flash_lite`/`flash`/`pro`), and an unrouted Hydrogen `medium` thread without `HIMMEL_SESSION_CLASS=leaf` has no leaf marker.
-- **Leaf non-delegation and provider boundaries across Claude, Codex and Grok.** On Codex (`codex-cli 0.173.0`), `pre-tool-use.command.input` requires top-level `model` and `transcript_path` (`turn_context.payload.model`), so `mcp__.*` T3 launches from `gpt-6-luna` are blocked from authoritative caller identity; `.codex/hooks.json` also wires `Agent|spawn_agent`, though live `codex exec` `PreToolUse` delivery on native `spawn_agent` (`collab spawn`) remains unexercised in the local non-LLM probe (`harness-compat.md`). On Claude Code, leaf agent definitions (`haiku-worker`, `edit-runner`, `ticket-auditor`, `comment-review`) exclude `Agent` and the three T3 launch tools, `worker-claude-launcher.sh` withdraws `Agent` via `subagent-caps.sh`, and `.claude/settings.json` runs `guard-t3-route.sh` over `Agent` and T3 launch tools reading assistant `.message.model` from `transcript_path`; however, Claude Code `PreToolUse` stdin omits top-level caller `model` and T3's `claudeAgent` driver does not inject `subagent_caps_haiku_args` or `HIMMEL_SESSION_MODEL`, so a direct `claudeAgent` Haiku T3 thread calling `Agent` or a T3 launch tool before its first assistant `.message.model` row reaches `transcript_path` has no authoritative caller model and fails open. Grok (`scripts/harnesses/grok.json`, `complete: false`) has no repo-wired hook loop; at the T3 launch boundary from guarded harnesses, `guard-t3-route.sh` restricts Grok launches to `grok-*` models only and restricts `gemini-*` (including `gemini-4-carbon`) to Antigravity (`agy` / `antigravity*`) only.
-- **Both** lack `block-busy-loop`, `block-unresolved-cr-merge`,
-  `block-worker-write-fence`, `check-write-hold` and `guard-rm-writes`, which only
-  Claude Code wires today.
+- **Codex.** Most `gap-ticketed` Codex cells name the chain in `.codex/hooks.json`
+  to add the guard to; each is one edit. They are mostly Bash-command guards that
+  Claude Code and Antigravity both carry (for example `guard-merge-compound` and
+  `block-unresolved-cr-merge`). The exception is the salus egress floor, which
+  the Codex lane's salus work owns.
+- **Antigravity** wires `guard-t3-route.sh` on T3 launch tools and `invoke_subagent`. It blocks `gemini-4-hydrogen-low` / `-tiered-low` callers unconditionally and `gemini-4-hydrogen` at `medium` only when `HIMMEL_SESSION_CLASS=leaf` or the session's opening `USER_INPUT` in `transcriptPath` carries an unstepped leaf `ROUTE:` (the `leaf` rows of `scripts/lanes/routing-table.json`). A `standard` route (for example `research` or `browser-check`) and an unrouted interactive chat stay open at Hydrogen `medium`, and the adapter does not inspect the target `Model` of `invoke_subagent`.
+- **Leaf non-delegation and provider boundaries across Claude, Codex and Grok.** On Codex, `guard-t3-route.sh` reads the caller model from the hook payload or the `turn_context` rows of the transcript, so `mcp__.*` T3 launches from `gpt-6-luna` are blocked; `.codex/hooks.json` also wires `Agent|spawn_agent`. On Claude Code, leaf agent definitions (`haiku-worker`, `edit-runner`, `ticket-auditor`, `comment-review`) exclude `Agent` and the three T3 launch tools, `worker-claude-launcher.sh` withdraws `Agent` via `subagent-caps.sh`, and `.claude/settings.json` runs `guard-t3-route.sh` over `Agent` and T3 launch tools, reading the assistant `.message.model` from `transcript_path`. A direct `claudeAgent` Haiku T3 thread is not covered by the launcher's `subagent_caps_haiku_args`, so before its first assistant row reaches `transcript_path` the guard has no caller model and fails open. Grok (`scripts/harnesses/grok.json`, `complete: false`) has no repo-wired hook loop; at the T3 launch boundary from guarded harnesses, `guard-t3-route.sh` restricts Grok launches to `grok-*` models only and restricts `gemini-*` (including `gemini-4-carbon`) to Antigravity (`agy` / `antigravity*`) only.
 - The Claude-session role guards (chief, judge, readiness, orchestrator, in-process
   subagent) are `structural`: those roles do not run on the other lanes. A role
   that later runs on Codex or Antigravity turns its row into a `gap-ticketed` one.
