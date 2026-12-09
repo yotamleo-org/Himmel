@@ -388,8 +388,6 @@ def nogo_at_head(vdir, pr, head, skip, unread):
 
 
 def branch_gate(s):
-    """Refuse a branch head that is not the branch's tip on the remote (GEN_JUDGE_BRIEF_REMOTE, default origin),
-    and a branch the remote does not hold. An unreadable remote is noted, not a refusal, as for a PR."""
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}  # git-env-ok: every GIT_* name dropped
     remote = os.environ.get('GEN_JUDGE_BRIEF_REMOTE') or 'origin'
     try:
@@ -412,8 +410,7 @@ def branch_gate(s):
 
 def head_gate(s):
     """Refuse a PR head that is not the PR's live head, or one that another qid already ruled NO-GO
-    (a rejudge_reason overrides only the second). An unreadable gh answer or verdicts folder is not a refusal.
-    A branch spec takes the branch tip check instead."""
+    (a rejudge_reason overrides only the second). An unreadable gh answer or verdicts folder is not a refusal."""
     if s.get('branch'):
         return branch_gate(s)
     if not (s.get('pr') and s.get('head')):
