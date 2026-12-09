@@ -3294,6 +3294,17 @@ crp_prior "$DR_REPO" "$OD_BQ_BODY"
 assert_rc 0 "CRT12d2 the printed recovery clears it"
 
 dr_repo
+CRT12F_BR="feat/it's;x"
+la_in "$DR_REPO" "$DR_HOME" finding --head "$DR_P" --branch "$CRT12F_BR" --model coderabbit-outside --id "$OD_SUG_ID" \
+    --severity imp --file "$OD_SUG_FILE" --line "$OD_SUG_LINE" --text t --perspective on --verdict fixed --reason "fixed in $DR_F"
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+assert_rc 3 "CRT12f a mismatched row on a branch with a quote and a semicolon blocks"
+assert_err_has "--branch 'feat/it'\\''s;x'" "CRT12f the printed commands quote the row's branch"
+if crp_run_printed "$DR_REPO" all; then pass "CRT12f each printed amend runs with the quoted branch"; else fail "CRT12f each printed amend runs with the quoted branch"; fi
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+assert_rc 0 "CRT12f the printed recovery clears it"
+
+dr_repo
 crp_finding "$DR_REPO" sug off "" ""
 la_in "$DR_REPO" "$DR_HOME" amend --head "$DR_P" --branch feat/x --id "$OD_SUG_ID" --set severity=imp --reason "real fault" || fail "CRT12e the escalation amend is accepted"
 la_in "$DR_REPO" "$DR_HOME" amend --head "$DR_P" --branch feat/x --id "$OD_SUG_ID" --set verdict=fixed --set "reason=fixed in $DR_F" --reason r || fail "CRT12e the fixed amend is accepted"
@@ -3302,5 +3313,5 @@ assert_rc 0 "CRT12e an honest escalation (raised sug, signed amend to imp, then 
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 331 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 331"; exit 1; fi
+if [ "$COUNT" -ne 333 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 333"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1
