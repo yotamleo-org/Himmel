@@ -3478,6 +3478,16 @@ describe('create — placed by the four rules (S2)', () => {
     expect(requests()).toEqual([]);
   });
 
+  it('8420 A7 control: the create and move INTAKE for an unversioned key carries operator and no operator_record', async () => {
+    await setup();
+    decisionFile();
+    const { queueBacklogIntake } = await import('./create.js');
+    queueBacklogIntake('ACME-77', 'one more round', 'v1.1.3', true, {}, { decision: '9', words: WORDS });
+    const [row] = operatorRows();
+    expect(requests()).toEqual([expect.objectContaining({ verb: 'INTAKE', key: 'ACME-77', to_v: 'v1.1.3', evidence: expect.objectContaining({ operator: row['id'] }) })]);
+    expect(requests()[0]['evidence']).not.toHaveProperty('operator_record');
+  });
+
   it('R26: a Medium --residual-of is filed to the backlog: the label backlog, no version, no filed row', async () => {
     await setup();
     await file('Task', '--residual-of', 'ACME-3', '--fu-class', 'escape', '--class', 'routing');
