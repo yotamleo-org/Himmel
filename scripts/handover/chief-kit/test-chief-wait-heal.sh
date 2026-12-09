@@ -76,12 +76,14 @@ run_waiter() {
     done
     if kill -0 "$wp" 2>/dev/null; then
         kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
-        [ "$met" = 1 ] || fail "the waiter outran its ceiling of $2 x 0.1 s (target ${3:-its own exit}): $1"
+        [ "$met" = 1 ] || fail "the waiter outran its ceiling of $2 x 0.1 s (target ${3:-its own exit}): $1" >&2
         return 1
     fi
-    wait "$wp" 2>/dev/null
+    wait "$wp" 2>/dev/null; local rc=$?
+    [ -z "${3:-}" ] || [ "$(count "$STUB/tick.calls")" -ge "$3" ] || fail "the waiter exited on its own before $3 samples: $1" >&2
+    return "$rc"
 }
-count() { [ -f "$1" ] && grep -c . "$1" || echo 0; }
+count() { if [ -f "$1" ]; then grep -c . "$1" || true; else echo 0; fi; }
 owed_rows() { bash "$HERE/owe.sh" list --bucket "$WORK" 2>/dev/null | grep -c . || true; }
 
 reset
