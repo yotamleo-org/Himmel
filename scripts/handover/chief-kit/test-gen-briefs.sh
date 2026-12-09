@@ -3977,5 +3977,73 @@ l9run l10 "$(l9man "$L9/l10/b" "$(l9row "$D800" N800)")" "$(l9w N950 9500 script
 [ "$rc" = 0 ] && has "12249 L10: a sweep fault lists N800 as liveness unknown and refuses nothing" "$(l9others)" "N800 (liveness unknown)" || fail "12249 L10: rc=$rc $L9E"
 rm -f "$L9/fault"
 
+CH11766=HIMMEL-nextleg-2026-10-08BZ-roadmap-chief
+if command -v flock >/dev/null 2>&1; then
+M66="$(mf "$WORK/b11766/$CH11766.fleet.json")"
+python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief "$CH11766" --bucket "$WORK/b11766" --repo "$R7811" --handover-root "$WORK/h" --no-worktree --date 2026-10-08 --deadline 1791475000 --work-dir "$WORK/w66" >"$WORK/o66.out" 2>"$WORK/o66.err"
+d66="$(find "$WORK/b11766" -maxdepth 1 -name "$KP-9001-N901-plain-fix-*.md" 2>/dev/null | head -n1)"
+l66="$(cat "$WORK/b11766/launch-N901.sh" 2>/dev/null)"
+has "R11766-1: a launcher in a fleet bucket adds its worker to the chief manifest" "$l66" "fleet-manifest.sh add $M66 $d66 --lane native --pending || exit 1"
+has "R11766-1: and arms with --fleet on the chief manifest" "$l66" "headed-arm-worker.sh --fleet $M66 "
+PATH="$WORK/bin7811:$PATH" bash "$WORK/b11766/launch-N901.sh" >/dev/null 2>&1
+has "R11766-3: the fleet runtime resolves the worker after the launcher ran" "$(fr_resolve "$d66" '')" "ok"
+has "R11766-3: and resolves it with the manifest passed" "$(fr_resolve "$d66" "$M66")" "ok"
+
+M66p="$(mf "$WORK/b11766p/$CH11766.fleet.json")"
+python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief "$CH11766" --bucket "$WORK/b11766p" --repo "$R7811" --handover-root "$WORK/h" --no-worktree --date 2026-10-08 --deadline 1791475000 --work-dir "$WORK/w66" --manifest "$M66p" >"$WORK/o66p.out" 2>"$WORK/o66p.err"
+lp66="$(cat "$WORK/b11766p/launch-N901.sh" 2>/dev/null)"
+[ -n "$l66" ] && [ "$(printf '%s' "$l66" | sed "s#$WORK/b11766#$WORK/b11766p#g")" = "$lp66" ] && pass "R11766-6: the derived launcher equals the explicit --manifest launcher byte for byte" || fail "R11766-6: the derived launcher differs from the explicit one"
+sc66="$(cat "$WORK/b11766/$CH11766.fleet.launchers.sha256" 2>/dev/null)"
+has "R11766-6: the sidecar line for launch-N901.sh holds the launcher's sha256" "$sc66" "$(sha_of "$WORK/b11766/launch-N901.sh" 2>/dev/null)  $WORK/b11766/launch-N901.sh"
+so66="$(grep -v '^N90[12] ' "$WORK/o66.out" 2>/dev/null | sed "s#$WORK/b11766#$WORK/b11766p#g")"
+sp66="$(grep -v '^N90[12] ' "$WORK/o66p.out" 2>/dev/null)"
+[ -n "$so66" ] && [ "$so66" = "$sp66" ] && pass "R11766-6: stdout, without the nonce lines, equals the explicit run's" || fail "R11766-6: stdout differs from the explicit run's"
+lacks "R11766-6: the brief does not say the live fleet was not read" "$(cat "$d66" 2>/dev/null)" "live fleet not read (no --manifest)"
+fi
+
+mf "$WORK/b11766n/other.fleet.json" >/dev/null
+cp "$WORK/workers.json" "$WORK/w66n.json"; : > "$WT_LOG"
+o66n="$(python3 "$SUT" "$WORK/w66n.json" --base 4ccb59d --chief "$CH11766" --bucket "$WORK/b11766n" --repo "$REPO" --handover-root "$WORK/h" --work-dir "$WORK/w66n" --date 2026-10-08 --deadline 1791475000 2>&1)"; rc66n=$?
+[ "$rc66n" = 1 ] && pass "R11766-4: a fleet bucket without the chief manifest is refused (rc 1)" || fail "R11766-4: rc=$rc66n"
+[ -z "$(find "$WORK/b11766n" \( -name '*.md' -o -name 'launch-*' -o -name '*.sha256' \) -print -quit 2>/dev/null)" ] && [ ! -e "$WORK/w66n.json.out" ] && [ ! -s "$WT_LOG" ] && pass "R11766-4: nothing was written and no worktree was made" || fail "R11766-4: the refusal left files or a worktree call"
+case "$o66n" in *"$WORK/b11766n/$CH11766.fleet.json"*"control init"*) pass "R11766-4: the refusal names the derived manifest and the init remedy" ;; *) fail "R11766-4: the refusal does not name the derived manifest and control init: $o66n" ;; esac
+
+mf "$WORK/b11766c/$CH11766.fleet.json" >/dev/null; M66o="$(mf "$WORK/b11766c/other.fleet.json")"
+python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief "$CH11766" --bucket "$WORK/b11766c" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --date 2026-10-08 --deadline 1791475000 --work-dir "$WORK/w66" --manifest "$M66o" >/dev/null 2>&1
+lc66="$(cat "$WORK/b11766c/launch-N901.sh" 2>/dev/null)"
+has "C11766-2: an explicit --manifest wins over the derived one" "$lc66" "--fleet $M66o "
+lacks "C11766-2: and the launcher never names the chief manifest" "$lc66" "$CH11766.fleet.json"
+
+M66d="$(mf "$WORK/b11766d/other.fleet.json")"
+python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief "$CH11766" --bucket "$WORK/b11766d" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --date 2026-10-08 --deadline 1791475000 --work-dir "$WORK/w66" --manifest "$M66d" >/dev/null 2>&1; rc66d=$?
+[ "$rc66d" = 0 ] && pass "C11766-3: an explicit --manifest generates with the derived file missing" || fail "C11766-3: rc=$rc66d"
+has "C11766-3: and the launcher passes it" "$(cat "$WORK/b11766d/launch-N901.sh" 2>/dev/null)" "--fleet $M66d "
+
+M66pf="$(mf "$CG/b-pf11766/$CH11766.fleet.json")"
+pfmk pf11766 'pass'
+cgrun pf11766 >/dev/null
+lpf66="$(cat "$CG/b-pf11766/launch-N941.sh" 2>/dev/null)"
+has "R11766-2: a proof launcher adds its worker to the chief manifest" "$lpf66" "fleet-manifest.sh add $M66pf "
+has "R11766-2: and arms with --fleet on it" "$lpf66" "--fleet $M66pf "
+
+printf '[%s]\n' "$(l9w N950 9500 scripts/y/b.sh)" > "$L9/l66.json"
+l66run() {
+    local b="$L9/l66$1/b" m; m="$(mf "$b/$CH11766.fleet.json")"
+    python3 -I -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["workers"]=json.loads("["+sys.argv[2]+"]"); json.dump(d,open(p,"w"))' "$m" "$M1ROWS"
+    : > "$WT_LOG"; rc66l=0
+    L9Q="$L9" HOLDS_QUEUE_LOCK="$L9/ql.sh" python3 "$SUT" "$L9/l66.json" --base 4ccb59d --chief "$CH11766" --bucket "$b" --date 2026-12-02 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$b/w" --deadline 1791475000 ${2:+--manifest} ${2:+"$m"} >"$b.out" 2>"$b.err" || rc66l=$?
+}
+l66run d; rc66d7=$rc66l; wt66d="$(cat "$WT_LOG")"
+l66run e explicit
+e66d="$(cat "$L9/l66d/b.err")"; e66e="$(cat "$L9/l66e/b.err")"
+[ "$rc66d7" = 1 ] && [ ! -e "$L9/l66d/b/launch-N950.sh" ] && [ -z "$wt66d" ] && case "$e66d" in *N800*) true ;; *) false ;; esac && pass "R11766-7: a derived-manifest run refuses a Writes overlap naming N800, nothing written" || fail "R11766-7: rc=$rc66d7 wt=$wt66d err=$e66d"
+[ "$(printf '%s' "$e66d" | sed "s#$L9/l66d/#$L9/l66e/#g")" = "$e66e" ] && pass "R11766-7: the refusal equals the explicit run's" || fail "R11766-7: stderr differs from the explicit run's"
+
+M66r="$(mf "$WORK/rmb66/$CH11766.fleet.json")"
+python3 "$SUT" "$WORK/rm.json" --base 4ccb59d --chief "$CH11766" --bucket "$WORK/rmb66" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/hr" --work-dir "$WORK/w" --deadline 1791475000 >/dev/null 2>&1
+lrm66="$(cat "$WORK/rmb66/launch-N910.sh" 2>/dev/null)"
+has "R11766-5: an rm launcher adds its worker to the chief manifest" "$lrm66" "fleet-manifest.sh add $M66r "
+has "R11766-5: and arms with --fleet on it" "$lrm66" "headed-arm-worker.sh --fleet $M66r"
+
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
