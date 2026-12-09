@@ -49,14 +49,16 @@ function secretState(name: string, ctx: ReturnType<typeof ctxOf>) {
   return { status, stored: status === "set" };
 }
 
-function commitRules(home: string) {
-  const kv = readConfLayers({ HOME: home });
+const confOf = (o: SetupOpts) => readConfLayers({ HOME: o.home, HIMMEL_CONFIG_DIR: o.env?.HIMMEL_CONFIG_DIR, HIMMEL_PROFILE: o.env?.HIMMEL_PROFILE });
+
+function commitRules(o: SetupOpts) {
+  const kv = confOf(o);
   const teamMode = ["on", "1", "true"].includes((kv.HIMMEL_TRACKER_TEAM_MODE ?? "").trim().toLowerCase()) ? "on" : "off";
   return { tracker: kv.TRACKER ?? null, ticketIdRequired: kv.TICKET_ID_REQUIRED === "1" ? true : kv.TICKET_ID_REQUIRED === "0" ? false : null, teamMode };
 }
 
 function choices(o: SetupOpts) {
-  const kv = readConfLayers({ HOME: o.home });
+  const kv = confOf(o);
   const path = (target: string, key: string, fallback: string) => ({ target, key, value: kv[key] || null, fallback });
   let forge: { value: string | null; error: string | null };
   try { forge = { value: projectModeForge({ cwd: o.projectRoot, env: o.env, quiet: true }), error: null }; }
@@ -112,8 +114,8 @@ export async function setupState(o: SetupOpts & AccountOpts) {
   return {
     account: account(o),
     secrets: entries.map((e) => ({ name: e.name, feature: e.feature ?? "", required: e.required ?? "", collect: e.collect, example: EXAMPLES[e.name] ?? "", ...secretState(e.name, ctx) })),
-    commit: commitRules(o.home),
-    testProject: readConfLayers({ HOME: o.home }).JIRA_TEST_PROJECT?.trim() || null,
+    commit: commitRules(o),
+    testProject: confOf(o).JIRA_TEST_PROJECT?.trim() || null,
     choices: choices(o),
     coderabbit: await coderabbit(o),
     telegram: telegramGroups({ env: o.env, home: o.home }),

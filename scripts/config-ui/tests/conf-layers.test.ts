@@ -60,6 +60,16 @@ test("readConfLayers returns JIRA_TEST_PROJECT, so the Configure page lists the 
   expect(readConfLayers({ HOME: s.home })).toEqual({ JIRA_TEST_PROJECT: "HTEST" });
 });
 
+test("readConfLayers reads HIMMEL_CONFIG_DIR over ~/.himmel when both hold a himmel.conf", () => {
+  const s = scratch();
+  const cd = join(s.dir, "config-dir");
+  mkdirSync(cd);
+  writeFileSync(s.conf, "TRACKER=github\nUSER_SLUG=home\n");
+  writeFileSync(join(cd, "himmel.conf"), "TRACKER=jira\n");
+  expect(readConfLayers({ HOME: s.home, HIMMEL_CONFIG_DIR: cd })).toEqual({ TRACKER: "jira" });
+  expect(readConfLayers({ HOME: s.home })).toEqual({ TRACKER: "github", USER_SLUG: "home" });
+});
+
 test("trackerSources lists github when TRACKER=github is set only in himmel.conf", async () => {
   const s = scratch();
   const gh = join(s.dir, "gh");

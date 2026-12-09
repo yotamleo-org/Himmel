@@ -117,6 +117,15 @@ else
   fail "station-env.sh write: a symlinked local file exits 2 and leaves the link and its target as they were" "rc=$rc target=$(cat "$work/link-target.json")"
 fi
 
+PL="$work/parent-linked"; mkdir -p "$PL" "$work/elsewhere"
+ln -s "$work/elsewhere" "$PL/.claude" || die "symlink the parent folder"
+bash "$SE" write "$PL/.claude/settings.local.json" >/dev/null 2>&1; rc=$?
+if [ "$rc" = 2 ] && [ -L "$PL/.claude" ] && [ "$(readlink "$PL/.claude")" = "$work/elsewhere" ] && [ "$(find "$work/elsewhere" -mindepth 1 | wc -l)" -eq 0 ]; then
+  pass "station-env.sh write: a symlinked parent folder exits 2 and creates nothing in its target"
+else
+  fail "station-env.sh write: a symlinked parent folder exits 2 and creates nothing in its target" "rc=$rc target=$(find "$work/elsewhere" -mindepth 1)"
+fi
+
 if [ "$(id -u)" = 0 ]; then
   pass "station-env.sh write: an unreadable himmel.conf (skipped: root reads a mode-000 file)"
 else

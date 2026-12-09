@@ -1018,6 +1018,44 @@ jtxt="$(cat "$CL/board.json" 2>/dev/null)"
 contains 'cr-loop cadence: no proposals dir and no mirror never fail the render (rc 0)' "rc=$rc" 'rc=0'
 jcheck 'cr-loop cadence --json: nothing ever run is null days and stale' 'M.trends.cr_loop.cadence.proposals_days === null && M.trends.cr_loop.cadence.proposals_stale === true && M.trends.cr_loop.cadence.restructure_days === null && M.trends.cr_loop.cadence.restructure_stale === true'
 
+HB="$W/handover-conf"
+mkdir -p "$HB/conf" "$HB/empty-conf" "$HB/conf-root/.ledger" "$HB/conf-root/cr-tune" "$HB/env-root/.ledger" "$HB/env-root/cr-tune" "$HB/override-tune"
+printf 'HANDOVER_DIR=%s   # note\n' "$HB/conf-root" > "$HB/conf/himmel.conf"
+{ lcrow "$TODAY" shepherd 100000; lcrow "$TODAY" impl 200000; } > "$HB/conf-root/.ledger/leg-cost.jsonl"
+lcrow "$TODAY" shepherd 100000 > "$HB/env-root/.ledger/leg-cost.jsonl"
+{ lcrow "$TODAY" shepherd 1; lcrow "$TODAY" shepherd 2; lcrow "$TODAY" shepherd 3; } > "$HB/override-ledger.jsonl"
+: > "$HB/conf-root/cr-tune/proposals-$(ago 3 | cut -c1-10).md"
+: > "$HB/env-root/cr-tune/proposals-$(ago 4 | cut -c1-10).md"
+: > "$HB/override-tune/proposals-$(ago 5 | cut -c1-10).md"
+hrun() {
+    local cfg="$1"; shift
+    env -u HANDOVER_DIR -u CR_TUNE_DIR -u WORKER_SESSION_COST_LEDGER HIMMEL_CONFIG_DIR="$cfg" "$@" \
+        PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
+        BOARD_SESSIONS="$W/bin/sessions-empty.sh" CR_LEDGER="$CL/ledger.jsonl" BOARD_MIRROR="$CL/mirror/HIMMEL" \
+        GH_OPEN="$W/open.json" GH_MERGED="$CL/merged.json" GH_EPIC="$W/epic.json" GH_VIEW="$W/view" \
+        node "$SUT" --doc "$CL/chief-c.md" --repo "$W/repo" --json "$HB/board.json" 2>"$W/stderr.log"
+}
+hrun "$HB/conf" >/dev/null; rc=$?
+jtxt="$(cat "$HB/board.json" 2>/dev/null)"
+contains 'conf root: rc 0' "rc=$rc" 'rc=0'
+jcheck 'conf root: HANDOVER_DIR only in himmel.conf, the cost ledger is read under it' 'M.trends.cost !== null && M.trends.cost.sessions === 2'
+jcheck 'conf root: HANDOVER_DIR only in himmel.conf, cr-tune proposals are read under it' 'M.trends.cr_loop.cadence.proposals_days === 3'
+hrun "$HB/conf" HANDOVER_DIR="$HB/env-root" >/dev/null
+jtxt="$(cat "$HB/board.json" 2>/dev/null)"
+jcheck 'conf root: an env HANDOVER_DIR wins over himmel.conf for the cost ledger' 'M.trends.cost.sessions === 1'
+jcheck 'conf root: an env HANDOVER_DIR wins over himmel.conf for cr-tune' 'M.trends.cr_loop.cadence.proposals_days === 4'
+hrun "$HB/conf" HANDOVER_DIR="$HB/env-root" WORKER_SESSION_COST_LEDGER="$HB/override-ledger.jsonl" >/dev/null
+jtxt="$(cat "$HB/board.json" 2>/dev/null)"
+jcheck 'conf root: WORKER_SESSION_COST_LEDGER wins over the env root and the conf' 'M.trends.cost.sessions === 3'
+hrun "$HB/conf" HANDOVER_DIR="$HB/env-root" CR_TUNE_DIR="$HB/override-tune" >/dev/null
+jtxt="$(cat "$HB/board.json" 2>/dev/null)"
+jcheck 'conf root: CR_TUNE_DIR wins over the env root and the conf' 'M.trends.cr_loop.cadence.proposals_days === 5'
+hrun "$HB/empty-conf" >/dev/null; rc=$?
+jtxt="$(cat "$HB/board.json" 2>/dev/null)"
+contains 'conf root: neither set, rc 0' "rc=$rc" 'rc=0'
+jcheck 'conf root: neither set, the cost trend stays null' 'M.trends.cost === null'
+jcheck 'conf root: neither set, cr-tune proposals read as never run' 'M.trends.cr_loop.cadence.proposals_days === null'
+
 crchanged() {
     PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
         BOARD_SESSIONS="$W/bin/sessions-empty.sh" CR_LEDGER="$CL/ledger.jsonl" BOARD_MIRROR="$CL/mirror/HIMMEL" \
