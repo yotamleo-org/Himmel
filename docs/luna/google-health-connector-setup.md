@@ -202,27 +202,17 @@ FROM=2026-06-01 TO=2026-06-15 pull-cadence.sh
 
 ## Coverage
 
-The connector covers approximately 30 data streams, collapsed into the series below.
-Three rollup-only types (`calories-in-heart-rate-zone`, `floors`, `total-calories`) are
-scaffolded but gated: their API response shape is unverified and they are skipped at runtime
-with a logged notice.
-Categorical and bulky types (ECG waveforms, food database entries, activity-level enums,
-HR-zone config, nutrition-log multi-nutrient arrays) are excluded from the series.
+The connector writes daily series under `50-Vitals/` for heart vitals, body composition,
+activity, sleep and hydration. The series names, units and how each day is aggregated are
+`MAPPINGS` in [map/table.ts](../../scripts/luna-vitals/connectors/map/table.ts); the payload
+shapes behind them, and the authoritative emission rules (for example `sleep_hours` against
+`sleep_in_bed_hours`), are in [connectors/SCHEMA.md](../../scripts/luna-vitals/connectors/SCHEMA.md).
 
-| Group | Series written to 50-Vitals/ | Notes |
-|---|---|---|
-| **Heart vitals** | `rhr_bpm` (derived: 5th-pctile of raw HR samples per day) | Live Samsung HR feed; Fitbit native aggregate stopped 2024-09 |
-| | `daily_hrv_ms` (daily RMSSD aggregate), `hrv_ms` (sample mean) | Historical |
-| | `daily_spo2_pct` (daily avg), `spo2_pct` (sample mean) | Live (Samsung) |
-| | `respiratory_rate` | Historical |
-| | `sleep_temp_c` | Historical |
-| **Body composition** | `weight_kg`, `height_cm`, `body_fat_pct` | Point-in-time samples |
-| **Activity** | `steps`, `distance_km`, `active_energy_kcal`, `active_minutes` | Sub-daily intervals, summed per day |
-| | `active_zone_minutes`, `sedentary_minutes`, `altitude_gain_km` | Sub-daily intervals, summed per day |
-| | `swim_strokes`, `exercise_minutes` | Rare / device-dependent |
-| **Sleep** | `sleep_hours` (non-AWAKE stages, hours asleep), `sleep_in_bed_hours` (time in bed) | Longest session per date; `sleep_hours` emitted only when asleep hours round to > 0 (see [connectors/SCHEMA.md](../../scripts/luna-vitals/connectors/SCHEMA.md) for the authoritative emission semantics) |
-| **Nutrition** | `hydration_ml` | Log entries, summed per day |
-| **Scaffolded (gated)** | `calories_in_hr_zone_kcal`, `floors`, `total_calories_kcal` | Skipped at runtime; dailyRollUp shape unverified |
+Three rollup-only types (`calories-in-heart-rate-zone`, `floors`, `total-calories`) are
+in the table but gated: their API response shape is unverified, so they are skipped at
+runtime with a logged notice. Categorical, bulky and empty types (ECG waveforms, food
+definitions, heart-rate-zone configuration, nutrition-log arrays) are excluded from the
+series; `EXCLUDED` in the same file lists each with its reason.
 
 ---
 
