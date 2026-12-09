@@ -399,7 +399,7 @@ for bid, build in BLOCKS:
 
 if not problems:
     named = set()
-    for m in re.finditer(r"(?:(?<![\w./}$-])|(?<=\.\./))((?:\./)?scripts/[\w./-]+)([*?{<\[$]?)", page):
+    for m in re.finditer(r"(?:(?<![\w./}$-])|(?<=\.\./))((?:\./)?scripts/[\w./-]+)(\?(?=\.?[\w*/\[{-])|[*{<\[$])?", page):
         if not m.group(2):
             named.add(m.group(1).rstrip(".,"))
     for path in sorted(named):
