@@ -1482,7 +1482,7 @@ check_c30() {
     esac
     if [ "$mainpid" -eq 0 ] || ! kill -0 "$mainpid" 2>/dev/null; then
         emit WARN C30-bridge-liveness "$unit MainPID=$mainpid — armed but not running" \
-            "systemctl --user status $unit   # inspect; restarting it is an OPERATOR decision, this check never restarts it"
+            "systemctl --user status $unit   # inspect; to restart: bash scripts/handover/chief-kit/restart-telegram-bridge.sh (this check never restarts it)"
         return
     fi
     nrestarts="$("$systemctl_bin" --user show "$unit" -p NRestarts --value 2>/dev/null)"
@@ -5201,8 +5201,7 @@ _c119_key_closed() {
 }
 
 check_c119_unsigned_ready() {
-    local root buckets="" b doc stem bullets bl keys k pairs="" unsigned="" allkeys res rc line key got nokey=0 mirror
-    mirror="$(. "$SELF_DIR/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null)" || mirror=""
+    local root buckets="" b rows="" out rc pairs="" nokey=0 line stem k any=0 sl="$SELF_DIR/handover/chief-kit/sign-launch.sh"
     if [ -n "${HIMMEL_BUCKET_DIR:-}" ]; then
         buckets="$HIMMEL_BUCKET_DIR"
     else
@@ -5216,61 +5215,42 @@ check_c119_unsigned_ready() {
     fi
     while IFS= read -r b; do
         [ -d "$b" ] || continue
-        for doc in "$b"/*.md; do
-            [ -f "$doc" ] || continue
-            case "${doc##*/}" in *-chief.md | *.triage.md) continue ;; esac
-            bullets="$(awk '
-                /^ ? ? ?(```|~~~)/ {
-                    d = $0; sub(/^ +/, "", d); c = substr(d, 1, 1); n = 0
-                    while (substr(d, n + 1, 1) == c) n++
-                    if (fence == "") { if (c != "`" || index(substr(d, n + 1), "`") == 0) { fence = c; flen = n } }
-                    else if (c == fence && n >= flen && substr(d, n + 1) ~ /^[ \t]*$/) fence = ""
-                    next
-                }
-                fence != "" { next }
-                /^## / { r = ($0 ~ /^## Results([^A-Za-z0-9]|$)/); next }
-                r && /^- ([0-9][0-9]?:[0-9][0-9][ \t]+)?(\*\*)?(WRAPPED|HALTED)([^A-Za-z0-9]|$)/ { pend = "" }
-                r && /^- ([0-9][0-9]?:[0-9][0-9][ \t]+)?(\*\*)?(LIVE|WRAPPED|FINDING)(\*\*)?[ \t]+—[ \t]+(\*\*)?READY-TO-SIGN/ { pend = pend $0 "\n" }
-                END { printf "%s", pend }' "$doc" 2>/dev/null)"
-            [ -n "$bullets" ] || continue
-            stem="${doc##*/}"; stem="${stem%.md}"
-            while IFS= read -r bl; do
-                keys="$(sed -nE 's/.*(^|[[:space:]])keys=([^[:space:]]+).*/\2/p' <<< "$bl")"
-                if [ -z "$keys" ] && [[ $stem =~ ^([A-Z][A-Z0-9]*-[0-9]+)- ]]; then keys="${BASH_REMATCH[1]}"; fi
-                got=0
-                for k in $(printf '%s' "$keys" | tr ',' ' '); do
-                    [[ $k =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || continue
-                    got=1
-                    _c119_key_closed "$k" "$mirror" && continue
-                    pairs="$pairs$k"$'\t'"$stem"$'\n'
-                done
-                [ "$got" = 1 ] || nokey=$((nokey + 1))
-            done <<< "$bullets"
-        done
+        ! grep -qs 'READY-TO-SIGN' "$b"/*.md || any=1
+        out="$(bash "$sl" list --bucket "$b" 2>&1)"; rc=$?
+        if [ "$rc" -ne 0 ]; then
+            emit INFO C119-unsigned-ready "READY-TO-SIGN bullets found but not judged: ${out#*UNREAD }"
+            return 0
+        fi
+        [ -z "$out" ] || rows="$rows$out"$'\n'
     done <<< "$buckets"
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        case "$line" in
+            NOKEY\ *) nokey=$((nokey + 1)) ;;
+            STALE\ *) pairs="$pairs${line#STALE }"$'\t'"its sign record is stale"$'\n' ;;
+            REVIEW\ * | NOFILES\ *)
+                k="${line#* }"; stem="${k#* }"; stem="${stem##*/}"; stem="${stem%.md}"
+                pairs="$pairs${k%% *}"$'\t'"$stem"$'\n' ;;
+            MULTI\ *)
+                k="${line#* }"; stem="${k#* }"; stem="${stem##*/}"; stem="${stem%.md}"
+                for k in $(printf '%s' "${k%% *}" | tr ',' ' '); do pairs="$pairs$k"$'\t'"$stem"$'\n'; done ;;
+            *)
+                k="${line%%$'\t'*}"; stem="${line#*$'\t'}"; stem="${stem%%$'\t'*}"; stem="${stem##*/}"; stem="${stem%.md}"
+                pairs="$pairs$k"$'\t'"$stem"$'\n' ;;
+        esac
+    done <<< "$rows"
     pairs="$(printf '%s' "$pairs" | LC_ALL=C sort -u)"
     [ "$nokey" -eq 0 ] || emit INFO C119-unsigned-ready "$nokey READY-TO-SIGN bullet(s) name no valid ticket key (in a keys= field or the document name) -- not judged"
     if [ -z "$pairs" ]; then
-        [ "$nokey" -gt 0 ] || emit OK C119-unsigned-ready "no worker document holds a READY-TO-SIGN bullet"
+        [ "$nokey" -gt 0 ] && return 0
+        if [ "$any" = 1 ]; then
+            emit OK C119-unsigned-ready "every design marked READY-TO-SIGN has a sign record"
+        else
+            emit OK C119-unsigned-ready "no worker document holds a READY-TO-SIGN bullet"
+        fi
         return 0
     fi
-    allkeys="$(printf '%s\n' "$pairs" | cut -f1 | LC_ALL=C sort -u | tr '\n' ' ')"
-    # shellcheck disable=SC2086  # the keys are validated words
-    res="$(_c119_no_spec $allkeys)"; rc=$?
-    if [ "$rc" -ne 0 ]; then
-        emit INFO C119-unsigned-ready "READY-TO-SIGN bullets found but not judged: ${res#UNREAD }"
-        return 0
-    fi
-    while IFS= read -r key; do
-        [ -n "$key" ] || continue
-        while IFS= read -r line; do unsigned="$unsigned$line"$'\n'; done < <(printf '%s\n' "$pairs" | awk -F'\t' -v k="$key" '$1 == k')
-    done <<< "$res"
-    unsigned="${unsigned%$'\n'}"
-    if [ -z "$unsigned" ]; then
-        [ "$nokey" -gt 0 ] || emit OK C119-unsigned-ready "every design marked READY-TO-SIGN has a sign record"
-        return 0
-    fi
-    _c119_report C119-unsigned-ready "design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC)" "$unsigned" \
+    _c119_report C119-unsigned-ready "design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC)" "$pairs" \
         "route each key to the live signing chief with a SIGN-REQUEST (the main chief when none is live); bash scripts/himmel-doctor.sh --only C119 lists them again"
 }
 

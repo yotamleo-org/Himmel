@@ -1,56 +1,7 @@
 #!/usr/bin/env bash
-# audit-memory-capture.sh — decoupled audit of the auto-memory capture discipline.
-#
-# Runs OFF the compound cadence on purpose: compound now runs weeks-to-months
-# apart, so a detector riding it would grow its own latency in proportion to
-# the design working (D1). This script is the standalone detector for the
-# design's worst failure mode — silent fact loss — plus the index hygiene the
-# capture hook (scripts/hooks/guard-memory-capture.sh) enforces structurally.
-#
-# Reads the capture log the hook appends to MEMORY_CAPTURE_LOG (default
-# $MEMDIR/.capture-log.jsonl): one JSON object per line, fields
-# {ts,event,rule,hash,excerpt,target,lines_delta,lane}. 'deny' = a capture the
-# hook rejected; 'write' = an allowed MEMORY.md pointer-line delta.
-#
-# Usage: audit-memory-capture.sh                      plain audit (checks 1-5)
-#        audit-memory-capture.sh --structure          structure checks 2,4,6,7,8 (+9 WARN)
-#        audit-memory-capture.sh --lost-lines <dir>   print every line in snapshot <dir> now gone
-#        ... --lost-lines <dir> --explained <file>    drop the lines <file> explains, one
-#            `<exact lost line> :: <reason, where the fact now lives>` per entry; exit 0 when none is left
-#
-# Checks (Rev2-amended — base was PRE-Rev2, do NOT ship the plan's base as-is):
-#   1. ORPHANED DENIES (P2-13/P2-14) — a fact the model was denied and never
-#      re-landed in the substrate. Windowed to a trailing epoch window so a
-#      reworded/re-landed fact stops ringing once its deny ages out. If denies
-#      exist but the substrate is genuinely unresolvable, emits a WARN rather
-#      than silently reporting 'clean'.
-#   2. UNREACHABLE TOPIC FILES (Rev2 INVERTS the old '>2 topic files = drift'
-#      check — topic files ARE the design now, accumulation is expected) — a
-#      topic file not reachable from MEMORY.md by following ](x.md) and [[x]]
-#      links through any store file (a hub's sub-files are reachable).
-#   3. LINE-COUNT TRIPWIRE — net MEMORY.md pointer-line growth over the
-#      trailing window.
-#   4. INDEX BUDGET + over-length-line discipline (length in CHARACTERS via
-#      scripts/hooks/memory-line-check.sh).
-#   5. COLLECTION FRESHNESS (best-effort, Rev2 D8) — if the qmd CLI is on
-#      PATH, warn when the luna collection is absent; skip cleanly
-#      otherwise (never hard-fails on qmd absence).
-#   6. TOPIC CAP — a top-level *.md other than MEMORY.md over MEMORY_TOPIC_MAX
-#      (8192) bytes.
-#   7. DEAD LINK — a ](x.md) whose target is not in the store; a [[x]] with no
-#      x.md in the store and no vault note x. The wikilink half needs the vault:
-#      --structure exits 2 when it does not resolve, the plain audit WARNs.
-#   8. LOAD LIMIT — MEMORY.md over MEMORY_LOAD_LINES (200) lines, over
-#      MEMORY_BUDGET_BYTES, or over MEMORY_LINE_CEIL (60) pointer lines.
-#   9. STALE (WARN, never changes the exit code) — modified under metadata:
-#      older than 30 days, or none ("unknown").
-#
-# Counting rules (links, code stripping, reachability) are pinned to the
-# memory epic's P0 baseline link script; sizes are bytes, so invalid UTF-8 is
-# sized and scanned (LC_ALL=C).
-#
-# Exit: 0 clean, 1 findings, 2 cannot run (missing memory dir, --structure
-# without a resolvable vault). bash 3.2-safe; no `date -d` (Git-Bash-unreliable).
+# audit-memory-capture.sh — decoupled audit of the auto-memory capture discipline. Reads the hook's log (MEMORY_CAPTURE_LOG, default $MEMDIR/.capture-log.jsonl). Usage: no flag = plain audit (orphaned denies, index growth tripwire, index budget, over-length index lines, unreachable topic files, qmd collection freshness) | --structure (topic-file size cap, unreachable topic files, dead links, over-length index lines, index load limits) | --lost-lines <dir> [--explained <file>] (print every line in snapshot <dir> now gone, minus those `<exact lost line> :: <reason>` entries explain; exit 0 when none is left).
+# Limits: MEMORY_TOPIC_MAX (8192 bytes per topic file), MEMORY_LOAD_LINES (200), MEMORY_BUDGET_BYTES, MEMORY_LINE_CEIL (60 pointer lines); stale = modified under metadata: older than 30 days (WARN, never changes the exit code); the [[x]] dead-link half needs the vault (--structure exits 2 without it, the plain audit WARNs); sizes are bytes (LC_ALL=C).
+# Exit: 0 clean, 1 findings, 2 cannot run (missing memory dir, --structure without a resolvable vault). bash 3.2-safe; no `date -d`.
 set -uo pipefail
 export LC_ALL=C
 
@@ -73,6 +24,8 @@ done
 # shellcheck source=../lib/prim.sh
 . "$HERE/../lib/prim.sh" || exit 2
 . "$HERE/../lib/memory-slug.sh"
+# shellcheck source=../lib/git-clean.sh
+. "$HERE/../lib/git-clean.sh" || exit 2
 if [ -z "${MEMDIR:-}" ]; then
     MEMDIR="$(memory_resolve_memdir)" || exit 2
 fi
@@ -108,10 +61,22 @@ store_files() {
 }
 
 if [ "$MODE" = lost ]; then
-    [ -d "$SNAP" ] || { printf 'memory-capture audit: snapshot dir not found: %s\n' "$SNAP" >&2; exit 2; }
     [ -z "${EXPLAINED+x}" ] || [ -f "$EXPLAINED" ] || { printf 'memory-capture audit: explained-drops file not found: %s\n' "$EXPLAINED" >&2; exit 2; }
     TMP="$(tmpdir)" || exit 2
     trap 'rm -rf "$TMP"' EXIT
+    if [ ! -d "$SNAP" ]; then
+        top="$(git_clean -C "$MEMDIR" rev-parse --show-toplevel 2>/dev/null)" || top=""
+        { [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$(cd "$MEMDIR" && pwd -P)" ] \
+            && git_clean -C "$MEMDIR" rev-parse --verify --quiet "$SNAP^{commit}" >/dev/null 2>&1; } \
+            || { printf 'memory-capture audit: snapshot dir not found, and not a commit of the store'"'"'s own git repository: %s\n' "$SNAP" >&2; exit 2; }
+        mkdir -p "$TMP/base" || exit 2
+        git_clean -C "$MEMDIR" ls-tree -z --name-only "$SNAP" | while IFS= read -r -d '' n; do
+            t="$(git_clean -C "$MEMDIR" cat-file -t "$SNAP:$n")" || exit 1
+            [ "$t" = blob ] || continue
+            git_clean -C "$MEMDIR" show "$SNAP:$n" > "$TMP/base/$n" || exit 1
+        done || { printf 'memory-capture audit: cannot read commit %s\n' "$SNAP" >&2; exit 2; }
+        SNAP="$TMP/base"
+    fi
     body_lines() {
         local d="$1" n
         store_files "$d" | while IFS= read -r n; do

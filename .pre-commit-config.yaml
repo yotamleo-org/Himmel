@@ -146,6 +146,13 @@ repos:
         always_run: true
         pass_filenames: false
 
+      - id: agents-skills-fresh
+        name: .agents/skills must be regenerated from the command and skill sources (himmel-dev only)
+        entry: bash scripts/agents-md/check-skills-fresh.sh
+        language: system
+        always_run: true
+        pass_filenames: false
+
       - id: lanes-inventory-guard
         name: lane inventory stays out of CLAUDE.md prose (himmel-dev only)
         entry: bash scripts/hooks/check-lanes-inventory.sh

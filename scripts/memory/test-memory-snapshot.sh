@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/memory/memory-snapshot.sh (take | verify | restore --expect).
-#
-# Synthetic fixtures only, in a sandbox store; nothing here reads or writes a
-# real memory dir. Every run of the script under test sees a PATH WITHOUT
-# sha256sum plus a `shasum -a 256` shim (the stock-macOS shape), so the suite
-# also proves the hashing goes through scripts/lib/sha256-bin.sh.
-#
-# Roles in restore: B = the before-snapshot, C = the checkpoint (--expect),
-# L = the live store.
 set -uo pipefail
 
 SNAPSHOT="$(cd "$(dirname "$0")" && pwd)/memory-snapshot.sh"
@@ -157,6 +149,85 @@ ok "S13 nothing copied into the directory" test -z "$(ls -A "$MEM/b.md")"
 fresh; rm -f "$MEM"/*.md
 out="$(snap take "$SNAPS/E" 2>&1)"; rc=$?
 assert_rc "S14 empty store take" 0 "$rc"
+
+gitfresh() {
+    fresh; git -C "$MEM" init -q . && git -C "$MEM" config user.email t@example.invalid && git -C "$MEM" config user.name t
+    mkdir -p "$MEM/.git/info" && printf '.capture-log.jsonl\n' > "$MEM/.git/info/exclude"
+    git -C "$MEM" add -A && git -C "$MEM" commit -q -m seed
+}
+gitfresh; w a.md alpha-dirty; w new.md n; rm -f "$MEM/b.md"
+out="$(snap take "$SNAPS/A" --pre-pass slim 2>&1)"; rc=$?
+assert_rc "G1 take --pre-pass on a dirty store" 0 "$rc"
+ok "G1 HEAD subject is pre-pass <key>" test "$(git -C "$MEM" log -1 --format=%s)" = "pre-pass slim"
+ok "G1 the commit holds the dirty a.md" test "$(git -C "$MEM" show HEAD:a.md)" = alpha-dirty
+ok "G1 the commit holds the added file" test "$(git -C "$MEM" show HEAD:new.md)" = n
+ok "G1 the commit drops the deleted file" test -z "$(git -C "$MEM" ls-tree --name-only HEAD b.md)"
+ok "G1 the working tree is untouched" body a.md alpha-dirty
+ok "G1 the capture log is not committed" test -z "$(git -C "$MEM" ls-tree --name-only HEAD .capture-log.jsonl)"
+ok "G1 the snapshot dir is still written" test -f "$SNAPS/A/a.md"
+ok "G1 output names the commit" has "$out" "$(git -C "$MEM" rev-parse HEAD)"
+
+gitfresh
+n0="$(git -C "$MEM" rev-list --count HEAD)"
+snap take "$SNAPS/A" >/dev/null 2>&1; assert_rc "G2 plain take on a git store" 0 "$?"
+ok "G2 plain take adds no commit" test "$(git -C "$MEM" rev-list --count HEAD)" = "$n0"
+
+fresh
+out="$(snap take "$SNAPS/A" --pre-pass slim 2>&1)"; rc=$?
+assert_rc "G3 non-git store refuses" 2 "$rc"
+ok "G3 refusal names git" has "$out" "git"
+ok "G3 no snapshot dir written" test ! -e "$SNAPS/A"
+
+fresh; mkdir -p "$SB/outer" && git -C "$SB/outer" init -q . && rm -rf "$SB/outer/mem" && mv "$MEM" "$SB/outer/mem" && MEM="$SB/outer/mem"
+out="$(snap take "$SNAPS/A" --pre-pass slim 2>&1)"; rc=$?
+assert_rc "G4 store inside another repo refuses" 2 "$rc"
+ok "G4 the outer repo got no commit" test -z "$(git -C "$SB/outer" log --format=%s 2>/dev/null)"
+MEM="$SB/mem"
+
+gitfresh; printf '*.md\n' > "$MEM/.gitignore"; w ign.md ignored-body
+snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G6 take --pre-pass, topic files ignored by git" 0 "$?"
+ok "G6 an ignored topic file is in the commit" test "$(git -C "$MEM" show HEAD:ign.md)" = ignored-body
+gitfresh; printf '*.md\n*.tmp\n' > "$MEM/.gitignore"; mkdir "$MEM/sub"; printf 'deep\n' > "$MEM/sub/deep.md"; printf 'x\n' > "$MEM/ign.tmp"
+snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G8 take --pre-pass, ignored files below the top level" 0 "$?"
+ok "G8 an ignored file in a subdirectory is not forced in" test -z "$(git -C "$MEM" ls-tree -r --name-only HEAD sub)"
+ok "G8 an ignored top-level file is forced in, as the snapshot copies it" test "$(git -C "$MEM" show HEAD:ign.tmp)" = x
+
+gitfresh; mkdir -p "$SNAPS/A"; : > "$SNAPS/A/x"; n0="$(git -C "$MEM" rev-list --count HEAD)"; w a.md alpha-dirty
+snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G7 non-empty snapshot dir refuses" 2 "$?"
+ok "G7 no commit was made" test "$(git -C "$MEM" rev-list --count HEAD)" = "$n0"
+
+gitfresh; git -C "$MEM" config --unset user.email; w a.md alpha-dirty
+GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G9 take --pre-pass with no git identity configured" 0 "$?"
+ok "G9 the commit is authored by the fallback identity" test "$(git -C "$MEM" log -1 --format=%an)" = himmel-memory
+
+gitfresh; rm -f "$MEM/.git/info/exclude"; rmdir "$MEM/.git/info"; w a.md alpha-dirty
+snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G5 take --pre-pass, capture log not ignored" 0 "$?"
+ok "G5 the capture log still stays out of the commit" test -z "$(git -C "$MEM" ls-tree --name-only HEAD .capture-log.jsonl)"
+ok "G5 the dirty file is in the commit" test "$(git -C "$MEM" show HEAD:a.md)" = alpha-dirty
+
+OTHER="$SB/other"
+otherfresh() {
+    rm -rf "$OTHER"; mkdir -p "$OTHER"
+    git -C "$OTHER" init -q . && git -C "$OTHER" config user.email t@example.invalid && git -C "$OTHER" config user.name t
+    printf 'other\n' > "$OTHER/o.md"; git -C "$OTHER" add -A && git -C "$OTHER" commit -q -m other-seed
+}
+for gv in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; do
+    case "$gv" in
+        GIT_DIR) gval="$OTHER/.git" ;;
+        GIT_WORK_TREE) gval="$OTHER" ;;
+        GIT_INDEX_FILE) gval="$OTHER/.git/index" ;;
+    esac
+    gitfresh; otherfresh; w a.md alpha-dirty
+    n0="$(git -C "$MEM" rev-list --count HEAD)"; o0="$(git -C "$OTHER" rev-parse HEAD)"; oi0="$(git -C "$OTHER" ls-files --stage)"
+    env "$gv=$gval" PATH="$BIN" MEMDIR="$MEM" "$BASH" "$SNAPSHOT" take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; rc=$?
+    assert_rc "E1 take --pre-pass with $gv exported at another repo" 0 "$rc"
+    ok "E1 $gv: the store got the pre-pass commit" test "$(git -C "$MEM" log -1 --format=%s)" = "pre-pass slim"
+    ok "E1 $gv: the commit holds the dirty file" test "$(git -C "$MEM" show HEAD:a.md)" = alpha-dirty
+    ok "E1 $gv: the store gained exactly one commit" test "$(git -C "$MEM" rev-list --count HEAD)" = "$((n0 + 1))"
+    ok "E1 $gv: the other repo's HEAD is unmoved" test "$(git -C "$OTHER" rev-parse HEAD)" = "$o0"
+    ok "E1 $gv: the other repo's index is untouched" test "$(git -C "$OTHER" ls-files --stage)" = "$oi0"
+    ok "E1 $gv: the other repo's tree is clean" test "$(git -C "$OTHER" status --porcelain 2>&1; echo rc=$?)" = "rc=0"
+done
 
 ok "P1 sha256sum hidden from the script's PATH" test -z "$(PATH="$BIN"; command -v sha256sum)"
 ok "P1 the shasum shim was used" test -s "$SB/shasum.log"

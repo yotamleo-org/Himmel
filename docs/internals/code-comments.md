@@ -58,9 +58,9 @@ comment lines of a file before its first code line (a one-line purpose and a usa
 the fourth and later leading lines count like body comments, a blank line inside the
 block does not reset the budget, and a shebang, a kept line below or a `/** */` block
 does not use it up); a license or copyright line; a lint suppression directive (`shellcheck`, `eslint`,
-`oxlint`, `prettier-ignore`, `@ts-…`, `noqa`, `type: ignore`, `pylint`, the leak-gate
+`oxlint`, `prettier-ignore`, `biome-ignore`, `@ts-…`, `noqa`, `type: ignore`, `pylint`, `pragma: no cover`, the leak-gate
 markers `leak-allow`, `leak-pattern-allow` and `gitleaks:allow`, and the `<name>-ok:`,
-`old-term-ok`, `billed-exempt:`, `billed-opt-in:`, `billed-daemon:` and `promoted-ok` markers this repo's own lints read); a comment carrying an `http(s)` link; a `/** */`
+`old-term-ok`, `billed-exempt:`, `billed-opt-in:`, `billed-daemon:` and `promoted-ok` markers this repo's own lints read, a fixed list in the classifier); a comment carrying an `http(s)` link; a `/** */`
 doc block. There is no keep marker. A comment about behaviour forced by an external
 dependency, platform or protocol stays by carrying the link to that constraint.
 Detection is line-based, and a shell file's quoting is tracked across lines: a heredoc
@@ -190,9 +190,9 @@ limitation notes and review still sees them.
 - **Reading it in review.** `/pr-check` prints a `CEILINGS:` header on stderr with
   the open rows for the files a diff touches, and the judge agents and the API
   judge read the same lookup, `scripts/ledger/ceiling-lookup.sh --range
-  <base>...<head>`. Row text is shown only in a Claude session. A Codex build
-  worker gets each row's id, file, anchor and ticket, the `--ids` lines; any
-  other session sees `CEILINGS: withheld`. A verdict record carries row ids only.
+  <base>...<head>`. Row text is shown only in a Claude session. A verified Codex or
+  Antigravity session, or a verified non-Claude T3 provider session, gets each row's id, file, anchor and ticket, the `--ids` lines;
+  any other session sees `CEILINGS: withheld`. A verdict record carries row ids only.
 - **Citing a row.** A review finding that restates an open row at its anchor is
   answered with the row id. A ceiling never excuses a defect the change
   introduces, and a row that no longer matches the code is itself a finding.

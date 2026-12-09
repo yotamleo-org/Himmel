@@ -1,31 +1,6 @@
 #!/usr/bin/env bash
 # Contract test: usage-cache-producer.sh -> all FOUR shipped cap-guard
 # consumers.
-#
-# The producer writes the consumer cache; the consumers must read it
-# UNCHANGED. If any consumer chokes here, the fix goes in the PRODUCER
-# schema — never in the consumers.
-#
-# Consumers under contract (paths + read anchors verified in-tree):
-#   1. scripts/handover/cap-reset-time.sh   --cache <c> [--max-age 0]
-#      reads .<window>.resets_at (jq, line 119), emits HH:MM local.
-#   2. scripts/hooks/auto-arm-on-cap.sh     via AUTO_ARM_CACHE=<c>
-#      python evaluator requires a non-null, in-range numeric
-#      .five_hour/.seven_day.utilization (guard: null ->
-#      "utilization is null" stderr; all-unusable -> rc=4 MALFUNCTION).
-#   3. scripts/handover/resume-slot.sh      --cache <c> --max-age 0
-#      shape guard (~line 154): at least one of five_hour/seven_day must
-#      be a JSON object, else "schema mismatch" die.
-#   4. scripts/lib/usage-preflight.sh        via CADENCE_USAGE_CACHE=<c>
-#      reads numeric .five_hour/.seven_day.utilization plus the Branch-B
-#      primaries_refreshed_at provenance stamp.
-#
-# Hermetic: own temp dirs, env-overridden cache/state/handover/ledger
-# paths; never touches the real ~/.claude or /tmp/claude. Git-Bash-safe,
-# bash 3.2-safe.
-# Usage: bash scripts/statusline/test-usage-cache-contract.sh
-# Exit 0 if all cases pass, 1 otherwise.
-#
 # shellcheck disable=SC2034  # vars used inside eval'd test body strings
 # shellcheck disable=SC2016  # single-quoted test body strings intentionally contain $
 # shellcheck disable=SC2317  # helper fns called indirectly via eval inside run_test

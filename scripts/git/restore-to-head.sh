@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
-# restore-to-head.sh <path>... — the sanctioned shape for restoring one or
-# more tracked files to HEAD in a worker. `git checkout -- <path>`
-# is a `deny` entry in .claude/settings.json and `git restore` falls through
-# unmatched to the classifier, resolving as a silent headless DENY. This
-# script does the same restore but saves the outgoing content first, so the
-# discard is recoverable, and refuses globs, untracked paths, directories,
-# and paths outside the current worktree — everything bare checkout would
-# silently accept.
-#
-# Backups are PLAIN COPIES, not diffs: a per-file worktree copy (`cp -RPp`,
-# mode preserved) and, when the index differs from HEAD, the staged blob
-# (`git show`) plus its `git ls-files -s` mode line. A diff/patch-based
-# backup depends on git actually being able to reproduce and re-apply a
-# patch — a configured external-diff/textconv driver can make `git diff`
-# emit nonempty, non-applicable output, and a unified diff cannot carry an
-# index-only mode or type change at all. A plain copy has neither failure
-# mode: worktree recovery is `cp` back; staged recovery uses the saved mode
-# and blob ID with `git update-index --cacheinfo`.
-#
+# restore-to-head.sh <path>... — the sanctioned restore of tracked files to HEAD in a worker (raw `git checkout --` is denied); refuses globs, untracked paths, directories and paths outside the worktree.
+# Saves the outgoing content first as plain copies, not diffs: a per-file worktree copy (`cp -RPp`, mode kept; recover with `cp`) and, when the index differs from HEAD, the staged blob (`git show`) plus its `git ls-files -s` mode line (recover with `git update-index --cacheinfo`).
 # Platform guard: pure git + POSIX shell, bash 3.2+.
 set -uo pipefail
 

@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/statusline/check-hud-drift.sh.
-#
-# Builds throwaway git repos with a fixture vendored tree, exercises each rc
-# case, asserts exact rc (and offending-path output where the contract says so).
-# Usage: bash scripts/statusline/test-check-hud-drift.sh
-#
-# Exit 0 if all cases pass, 1 otherwise.
-#
 # shellcheck disable=SC2034  # SCRIPT/R used inside eval'd test body strings
 # shellcheck disable=SC2016  # single-quoted test body strings intentionally contain $
 # shellcheck disable=SC2317  # fixture fns called indirectly via eval inside run_test

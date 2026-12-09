@@ -1,39 +1,6 @@
 #!/usr/bin/env bash
-# scripts/usage/usage-compute.sh -- per-ticket usage records, computed once,
-# append-only. Joins two computations that used to live apart:
-#   1. per-session tokens   -- scripts/lib/usage-attribution.sh output
-#   2. CR rounds / verdicts -- the CR critic ledger (scripts/cr/ledger-append.sh)
-# Both read local files and fail closed. A third, opt-in join
-# adds PR/CI facts from gh when --repo is given; it fails closed too: any gh
-# failure aborts the WHOLE run before anything is appended, and a record never
-# stores null for an unknown fact.
-# into ONE record per ticket (schema: docs/internals/usage-records.md).
-#
-# Usage:
-#   usage-compute.sh [--projects <dir>] [--ledger <file>] [--store <dir>]
-#                    [--range KEY-a..KEY-b | --tickets K1,K2]
-#                    [--since <iso>] [--repo OWNER/NAME [--gh <executable>]]
-#                    [--budget-seconds <n>] [--max-windows <n>] [--print]
-#
-# It also appends `phase-cost` rows (one per day, session and phase, see
-# docs/internals/usage-records.md); those ignore --since and the ticket selectors.
-#
-# The build runs in windows: the sessions (a top-level transcript with its
-# subagents) whose files changed since the last run, grouped by the local day of
-# their newest file, newest day first. Each window appends its phase-cost rows, replaces
-# its transcripts' call states and emitted maps and moves <store>/build-checkpoint.json
-# in one commit (a .commit journal); the ticket records follow
-# when no window is left, so a reader never sees a ticket's partial total. A run
-# starts no new window once --budget-seconds (default 240, 0 = no bound) have
-# passed or --max-windows windows are done, and a run that is stopped or killed
-# resumes at the first window it did not commit. --print and --repo run one
-# window over everything that changed (--repo keeps its all-or-nothing join).
-#
-# Default appends changed records to <store>/records.jsonl; --print writes the
-# records to stdout and touches no store. A record carries ids and numbers
-# only -- never message text -- and no compute timestamp, so a rerun on the
-# same inputs is byte-identical and an unchanged record is not re-appended.
-#
+# scripts/usage/usage-compute.sh -- per-ticket usage records, computed once, append-only (schema: docs/internals/usage-records.md).
+# Joins per-session tokens with CR ledger rounds; --repo adds gh PR/CI facts. Fails closed: a gh failure aborts before any append. Usage: [--projects <dir>] [--ledger <file>] [--store <dir>] [--range KEY-a..KEY-b | --tickets K1,K2] [--since <iso>] [--repo OWNER/NAME [--gh <exe>]] [--budget-seconds <n> (default 240, 0 = no bound)] [--max-windows <n>] [--print]; appends changed records to <store>/records.jsonl (--print writes them to stdout and touches no store); also appends `phase-cost` rows, which ignore --since and the ticket selectors.
 # Platform guard: pure bash 3.2-safe + jq.
 set -euo pipefail
 
