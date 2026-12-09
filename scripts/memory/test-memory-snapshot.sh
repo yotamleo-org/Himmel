@@ -196,9 +196,9 @@ gitfresh; printf '*.md\n' > "$MEM/.gitignore"; w ign.md ignored-body
 snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G6 take --pre-pass, topic files ignored by git" 0 "$?"
 ok "G6 an ignored topic file is in the commit" test "$(git -C "$MEM" show HEAD:ign.md)" = ignored-body
 gitfresh; printf '*.md\n*.tmp\n' > "$MEM/.gitignore"; mkdir "$MEM/sub"; printf 'deep\n' > "$MEM/sub/deep.md"; printf 'x\n' > "$MEM/ign.tmp"
-snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G6 take --pre-pass, ignored files below the top level" 0 "$?"
-ok "G6 an ignored file in a subdirectory is not forced in" test -z "$(git -C "$MEM" ls-tree -r --name-only HEAD sub)"
-ok "G6 an ignored top-level file is forced in, as the snapshot copies it" test "$(git -C "$MEM" show HEAD:ign.tmp)" = x
+snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G8 take --pre-pass, ignored files below the top level" 0 "$?"
+ok "G8 an ignored file in a subdirectory is not forced in" test -z "$(git -C "$MEM" ls-tree -r --name-only HEAD sub)"
+ok "G8 an ignored top-level file is forced in, as the snapshot copies it" test "$(git -C "$MEM" show HEAD:ign.tmp)" = x
 
 gitfresh; mkdir -p "$SNAPS/A"; : > "$SNAPS/A/x"; n0="$(git -C "$MEM" rev-list --count HEAD)"; w a.md alpha-dirty
 snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G7 non-empty snapshot dir refuses" 2 "$?"

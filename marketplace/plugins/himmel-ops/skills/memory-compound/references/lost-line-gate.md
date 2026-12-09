@@ -45,7 +45,7 @@ git -C <memdir> add -A
 ```
 
 ```bash
-git -C <memdir> add -A -f -- '*.md'
+git -C <memdir> add -A -f -- ':(glob)*.md'
 ```
 
 ```bash
