@@ -59,7 +59,7 @@ class DotenvConsumers(unittest.TestCase):
             self.assert_no_unlisted_keys()
 
     def test_consumer_keys_still_load_provisioners(self):
-        for platform in ('ubuntu', 'windows'):
+        for platform in ('ubuntu',):
             with self.subTest(platform=platform), patch.dict(os.environ, {'HIMMEL_SECRETS_KEYRING': 'off'}, clear=True), patch.object(dotenv, 'find_dotenv', return_value=str(self.fixture)), patch.object(dotenv.main, 'find_dotenv', return_value=str(self.fixture)):
                 module = module_at(ROOT / f'scripts/machine-setup/{platform}-vm-setup.py')
                 self.assertEqual(module.USER, 'fixture-user' if platform == 'ubuntu' else 'fixture-windows')

@@ -24,6 +24,9 @@ check() {
 
 tmp="$(mktemp -d -t test-pr-check-env.XXXXXX)"; trap 'rm -rf "$tmp"' EXIT
 
+mkdir -p "$tmp/home/.himmel" "$tmp/himmel-config"
+export HOME="$tmp/home" HIMMEL_CONFIG_DIR="$tmp/himmel-config" HIMMEL_POLICY_FOLLOWS_HOME=1
+
 fixture="$tmp/fixture"
 mkdir -p "$fixture/scripts/cr" "$fixture/scripts/lib"
 cp "$SCRIPT" "$fixture/scripts/cr/pr-check-env.sh"

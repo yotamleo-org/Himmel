@@ -29,11 +29,20 @@ cat > "$BIN/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "gh $*" >> "$STUB/gh.log"
 case "$*" in
-  "api "*"/jobs"*)          cat "$STUB/jobs.tsv" 2>/dev/null ;;
+  "api "*"/jobs"*)
+    id="${2#*/runs/}"; id="${id%%/*}"
+    if [ -e "$STUB/jobs-$id.tsv" ]; then cat "$STUB/jobs-$id.tsv"; else cat "$STUB/jobs.tsv" 2>/dev/null; fi ;;
   "api "*"/check-runs/"*"/annotations"*)
     [ -e "$STUB/ann_fail" ] && exit 1
     id="${2#*/check-runs/}"; id="${id%%/*}"; cat "$STUB/ann-$id" 2>/dev/null ;;
   "api "*"/compare/"*)      cat "$STUB/range.txt" 2>/dev/null ;;
+  "api "*"/workflows/ci.yml/runs"*"status=completed"*)
+    [ -e "$STUB/newer_list_fail" ] && exit 1
+    if [ -e "$STUB/newer-runs.json" ]; then
+      f=""; prev=""
+      for a in "$@"; do [ "$prev" = "--jq" ] && f="$a"; prev="$a"; done
+      jq -r "$f" "$STUB/newer-runs.json"
+    fi ;;
   "api "*"/workflows/ci.yml/runs"*)
     if [ -e "$STUB/runs.json" ]; then
       # Apply the caller's real --jq filter to a canned runs list (the filter is the unit under test).
@@ -535,6 +544,74 @@ printf 'failure%sshell-unit (dispatch verify) (macos-latest)\n' "$tab" > "$STUB/
 sweep
 has "failed: shell-unit (macos-latest)" "$out" "the dispatch aggregate keeps its macos-latest OS"
 hasnt "dispatch verify" "$out" "the macos aggregate is reported without the dispatch suffix"
+
+if command -v jq >/dev/null 2>&1; then
+  NEWER='{"workflow_runs":[{"id":950,"event":"workflow_dispatch"},{"id":800,"event":"schedule"}]}'
+
+  newcase stale-red-newer-green
+  printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
+  printf '%s\n' "$NEWER" > "$STUB/newer-runs.json"
+  printf 'success%slint\nsuccess%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" > "$STUB/jobs-950.tsv"
+  sweep
+  if [ "$rc" -eq 0 ]; then ok "stale red exits 0"; else bad "stale red exit=$rc; out: $out"; fi
+  hasnt "gh issue \(create\|edit\|comment\|close\)" "$log" "an older red run with a newer all-green sweep and no open issue writes nothing"
+  has "newer sweep 950 passed every job" "$out" "the stale red names the superseding sweep"
+
+  newcase stale-red-newer-green-open
+  printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
+  printf '7\n' > "$STUB/open_issue"
+  printf 'old body\n<!-- main-red-failed: lint -->\n' > "$STUB/issue_body"
+  printf '%s\n' "$NEWER" > "$STUB/newer-runs.json"
+  printf 'success%slint\n' "$tab" > "$STUB/jobs-950.tsv"
+  sweep
+  hasnt "gh issue \(create\|edit\|comment\|close\)" "$log" "a stale red run does not refresh an open issue either"
+
+  newcase stale-red-newer-also-red
+  printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
+  printf '%s\n' "$NEWER" > "$STUB/newer-runs.json"
+  printf 'failure%slint\n' "$tab" > "$STUB/jobs-950.tsv"
+  sweep
+  has "gh issue create" "$log" "a newer sweep that also failed the job still opens the issue"
+
+  newcase stale-red-newer-partial
+  printf 'failure%slint\nfailure%ssecret-scan\n' "$tab" "$tab" > "$STUB/jobs.tsv"
+  printf '%s\n' "$NEWER" > "$STUB/newer-runs.json"
+  printf 'success%slint\n' "$tab" > "$STUB/jobs-950.tsv"
+  sweep
+  has "gh issue create" "$log" "a newer sweep that did not run every failed job still opens the issue"
+
+  newcase stale-red-newer-nightly
+  printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
+  printf '%s\n' "$NEWER" > "$STUB/newer-runs.json"
+  printf 'success%slint\nsuccess%sbun-suites (windows-latest)\n' "$tab" "$tab" > "$STUB/jobs-950.tsv"
+  sweep
+  has "gh issue create" "$log" "a newer green nightly does not supersede a red fast sweep"
+
+  newcase stale-red-newer-pr-run
+  printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
+  printf '%s\n' '{"workflow_runs":[{"id":950,"event":"pull_request"},{"id":800,"event":"schedule"}]}' > "$STUB/newer-runs.json"
+  printf 'success%slint\n' "$tab" > "$STUB/jobs-950.tsv"
+  sweep
+  has "gh issue create" "$log" "a newer green pull_request run does not supersede a red sweep"
+
+  newcase stale-red-only-older-green
+  printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
+  printf '%s\n' '{"workflow_runs":[{"id":800,"event":"schedule"},{"id":700,"event":"workflow_dispatch"}]}' > "$STUB/newer-runs.json"
+  printf 'success%slint\n' "$tab" > "$STUB/jobs-800.tsv"
+  printf 'success%slint\n' "$tab" > "$STUB/jobs-700.tsv"
+  sweep
+  has "gh issue create" "$log" "an older green sweep never supersedes a newer red run"
+
+  newcase stale-red-lookup-fails
+  printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
+  printf '%s\n' "$NEWER" > "$STUB/newer-runs.json"
+  printf 'success%slint\n' "$tab" > "$STUB/jobs-950.tsv"
+  : > "$STUB/newer_list_fail"
+  sweep
+  has "gh issue create" "$log" "a failed newer-run lookup still reports the red"
+else
+  ok "SKIP stale-red cases (jq not installed)"
+fi
 
 echo ""
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed."; exit 1; fi

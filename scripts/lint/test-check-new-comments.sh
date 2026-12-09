@@ -644,6 +644,55 @@ printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s four\n%s five\n%s six
 verbose_base
 printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s four\n\necho v\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/v.sh"; stage; want "a verbose header can shrink" 0
 
+echo "== 23. --code-re and --proposed =="
+mkrepo
+mkdir -p "$T/outside"
+OUT="$(cd "$T/outside" && bash "$R/scripts/lint/check-new-comments.sh" --code-re 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$OUT" = '\.(sh|bash|zsh|ps1|psm1|py|js|mjs|cjs|ts|tsx|mts|cts)$' ]; then pass "--code-re prints CODE_RE from a directory outside any repo"; else fail "--code-re outside a repo -> rc=$RC: $OUT"; fi
+OUT="$(cd "$R" && bash scripts/lint/check-new-comments.sh --code-re --staged 2>&1)"; RC=$?
+want "--code-re takes no other mode" 2
+propose() {
+    local path="$1" file="$T/proposed.$N"
+    cat > "$file"
+    OUT="$(cd "$R" && bash scripts/lint/check-new-comments.sh --proposed "$path" "$file" 2>&1)"; RC=$?
+}
+mkrepo
+{ cat "$R/src/a.sh"; printf '%s print it again\necho again\n' "$HASH"; } > "$T/in"; propose src/a.sh < "$T/in"
+if [ "$RC" -eq 1 ] && has "src/a.sh: 3 comment lines outside the keep list, the base's version of the file holds 2" && has "src/a.sh:6: $HASH print it again" && has "commit message" && has "code-comments.md"; then pass "--proposed refuses an added comment with the finding, the line and the remedy"; else fail "--proposed refuse -> rc=$RC: $OUT"; fi
+mkrepo
+{ cat "$R/src/a.sh"; printf 'echo again\n'; } > "$T/in"; propose src/a.sh < "$T/in"
+want "--proposed allows an edit that adds no comment" 0
+mkrepo
+{ cat "$R/src/a.sh"; printf '%s print it again\n' "$HASH"; } > "$T/in"; propose README.md < "$T/in"
+want "--proposed does not judge a path outside the code files" 0
+mkrepo
+printf 'echo x\n%s one\n' "$HASH" > "$T/in"; propose src/new.sh < "$T/in"
+if [ "$RC" -eq 1 ] && has "src/new.sh: 1 comment lines outside the keep list, the base's version of the file holds 0"; then pass "--proposed refuses a comment in a new file"; else fail "--proposed new file -> rc=$RC: $OUT"; fi
+mkrepo
+printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s four\n%s five\n%s six\n\necho v\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/v.sh"
+{ cat "$R/src/v.sh"; printf 'echo more\n'; } > "$T/in"; propose src/v.sh < "$T/in"
+want "--proposed passes a file already over its limit when the edit adds no comment" 0
+mkrepo
+{ cat "$R/src/a.sh"; printf '%s print it again\n' "$HASH"; } > "$R/src/a.sh.new"
+mv "$R/src/a.sh.new" "$R/src/a.sh"
+{ cat "$R/src/a.sh"; printf 'echo more\n'; } > "$T/in"; propose src/a.sh < "$T/in"
+want "--proposed passes when the working file already holds the comment" 0
+mkrepo
+{ cat "$R/src/a.sh"; printf '%s print it again\n' "$HASH"; } > "$R/src/a.sh.new"
+mv "$R/src/a.sh.new" "$R/src/a.sh"
+{ cat "$R/src/a.sh"; printf '%s and another\n' "$HASH"; } > "$T/in"; propose src/a.sh < "$T/in"
+want "--proposed refuses a further comment on a file already over its limit" 1
+mkrepo
+git -C "$R" rm -q --cached "$BL"
+rm -f "$R/$BL"
+git -C "$R" commit -q -m nobl
+{ cat "$R/src/a.sh"; printf '%s print it again\n' "$HASH"; } > "$T/in"; propose src/a.sh < "$T/in"
+want "--proposed with no baseline at HEAD or in the index cannot evaluate" 2
+mkrepo
+printf '%s print it again\necho again\n' "$HASH" >> "$R/src/a.sh"
+stage
+if [ "$RC" -eq 1 ] && has "commit message"; then pass "a --staged refusal carries the commit-message line"; else fail "--staged remedy -> rc=$RC: $OUT"; fi
+
 echo
 echo "test-check-new-comments: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

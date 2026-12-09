@@ -18,6 +18,9 @@ const fs = require('node:fs');
 
 const SENTINEL = String.fromCharCode(4);
 
+const outIndex = process.argv.indexOf('--out');
+const outPath = outIndex > -1 ? process.argv[outIndex + 1] : null;
+
 let raw = '';
 process.stdin.on('data', (d) => { raw += d; });
 process.stdin.on('end', () => {
@@ -30,17 +33,25 @@ process.stdin.on('end', () => {
     if (e.code !== 'ENOENT') process.exit(1);
   }
 
-  const edits = Array.isArray(input.edits) ? input.edits : [input];
-  for (const e of edits) {
-    const oldStr = e.old_string;
-    const newStr = e.new_string;
-    if (!content.includes(oldStr)) process.exit(3);
-    if (e.replace_all) {
-      content = content.split(oldStr).join(newStr);
-    } else {
-      const i = content.indexOf(oldStr);
-      content = content.slice(0, i) + newStr + content.slice(i + oldStr.length);
+  if (payload.tool_name === 'Write') {
+    content = String(input.content);
+  } else {
+    const edits = Array.isArray(input.edits) ? input.edits : [input];
+    for (const e of edits) {
+      const oldStr = e.old_string;
+      const newStr = e.new_string;
+      if (!content.includes(oldStr)) process.exit(3);
+      if (e.replace_all) {
+        content = content.split(oldStr).join(newStr);
+      } else {
+        const i = content.indexOf(oldStr);
+        content = content.slice(0, i) + newStr + content.slice(i + oldStr.length);
+      }
     }
+  }
+  if (outPath) {
+    fs.writeFileSync(outPath, content);
+    return;
   }
   process.stdout.write(content + SENTINEL);
 });

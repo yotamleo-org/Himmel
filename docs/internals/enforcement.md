@@ -1483,6 +1483,35 @@ an `if`/`while` condition. A gate inside a `bash -c`/`eval` payload is not
 covered yet.
 Spec: `scripts/hooks/test-block-tail-pipe-on-gates.sh`.
 
+### `block-new-comment-edit.sh` — edit-time new-comment check
+
+Fires on `Edit|Write|MultiEdit` (it sits in the `Edit|Write|MultiEdit|NotebookEdit` chain
+before `check-write-hold.sh`, so a refused edit leaves no hold row) and refuses an edit
+whose result adds a code comment outside the keep list. It builds the post-edit content
+with `simulate-memory-edit.js --out`, then runs the edited file's own repo copy of
+`scripts/lint/check-new-comments.sh --proposed <path> <content-file>` and denies on exit 1,
+so the pre-commit gate and the hook read one classifier, one keep list and one limit.
+The deny carries the gate's finding line, the added lines, the commit-message route and
+a note that a move is a delete first, or one MultiEdit. Policy and the move rule:
+[`code-comments.md`](code-comments.md#the-edit-time-check).
+
+- Scope: a path that `check-new-comments.sh --code-re` selects, judged by its physical
+  path (`canon_path_partial`); a `file_path` that is itself a symlink passes, and so does
+  a file whose repository is not the session's own (`CLAUDE_PROJECT_DIR`'s git common
+  directory), because the hook runs that repository's gate script.
+- Fails open and is never must-run: no `jq` or `node`, an unmatched `old_string`, a gate
+  copy without `--code-re`, or `--proposed` exiting 2 passes the call (the last prints one
+  stderr line); the pre-commit gate still judges the commit.
+- Bypass: `NEW_COMMENT_EDIT_OK=1 claude`, set in the launching shell.
+- Lanes: native Claude only. Codex (`apply_patch`) and Antigravity (`edit_file`) are
+  `gap-ticketed` in [`lane-parity.md`](lane-parity.md); the ceiling is recorded in the
+  ceilings ledger.
+- Cost: a non-code path exits after one `--code-re` call (about 15 to 30 ms); a code path
+  also runs the simulator and `--proposed` (about 70 to 120 ms on a loaded station).
+- Proof: each deny is a `members[]` entry with `outcome` `deny` in
+  `.claude/logs/hook-runs.jsonl`; tests are `test-block-new-comment-edit.sh`
+  (including the agreement rows against `--staged` and the chain rows through the real runner).
+
 ### `block-edit-on-main.sh` — pre-edit guard
 
 Fires on Edit/Write/MultiEdit/NotebookEdit. Refuses any edit targeting the
