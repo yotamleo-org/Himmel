@@ -78,7 +78,7 @@ Bash(rm -Fr *)
 Bash(rm --recursive *)
 ```
 
-`permissions.allow` has 186 entries; read them in `.claude/settings.json`.
+`permissions.allow` has 187 entries; read them in `.claude/settings.json`.
 <!-- END GENERATED permissions -->
 
 ---
