@@ -247,6 +247,9 @@ expect "I4 api hostname" "gh api --hostname ghe.example.com repos/a/b/issues -f 
 export GH_HOST=ghe.example.com
 expect "I3 api --hostname github.com beats an inherited GH_HOST" "gh api --hostname github.com -X POST repos/pingdotgg/t3code/issues -f title='$TT'" 0
 expect "I4 api inherited GH_HOST with no --hostname" "gh api -X POST repos/pingdotgg/t3code/issues -f title='$TT'" 2 "host is not github.com"
+setstate none
+expect "I1 api --hostname github.com with an inherited GH_HOST still needs a record" "gh api --hostname github.com -X POST repos/pingdotgg/t3code/issues -f title='$TT'" 2 "$M1"
+setstate match
 unset GH_HOST
 expect "I4 api by repository id" "gh api -X POST repositories/1/issues -f title=t" 2 "repo not literal"
 expect "I4 repo from a variable" 'gh issue create -R "$REPO" -t x' 2 "repo not literal"
