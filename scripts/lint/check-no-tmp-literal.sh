@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
 #
-# Usage:  check-no-tmp-literal.sh --range <base> [--tip <ref>]   # <base> against <tip>, tip defaults to HEAD
+# Usage:  check-no-tmp-literal.sh --range <base> [--tip <ref>]   # lines <tip> adds since its merge-base with <base>, tip defaults to HEAD
 # Findings print as `path:line: literal tmp path: <text>`.
 # Exit: 0 clean · 1 findings · 2 cannot evaluate (fail-closed): git or awk failed, the base
 # is unknown, the allow list is missing, or a changed path is quoted by git
@@ -33,6 +33,8 @@ top="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git work tre
 cd "$top" || die "cannot enter $top"
 git rev-parse -q --verify "$base^{commit}" >/dev/null || die "cannot read the base $base"
 git rev-parse -q --verify "$tip^{commit}" >/dev/null || die "cannot read the tip $tip"
+mb="$(git merge-base "$base" "$tip" 2>/dev/null)" || die "no common ancestor of $base and $tip"
+base="$mb"
 
 W="$(mktemp -d "${TMPDIR:-.}/check-no-tmp-literal.XXXXXX")" || die "mktemp failed"  # prim-ok: runs alone, without scripts/lib
 trap 'rm -rf "$W"' EXIT

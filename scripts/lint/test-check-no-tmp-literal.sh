@@ -152,6 +152,42 @@ if [ "$(id -u)" -ne 0 ]; then
     if [ "$RC" -eq 2 ] && has "allow list $T/unreadable/no-tmp-literal-allow.tsv cannot be read"; then pass "an unreadable allow list is rc 2 and names the file"; else fail "unreadable allow list -> rc=$RC: $OUT"; fi
 fi
 
+echo "== 8. a base that moved on does not turn its own fixes into this branch's additions =="
+mkrepo
+git -C "$R" checkout -q -b br
+printf 'plain too\n' >> "$R/scripts/x.test.mjs"; commit
+git -C "$R" checkout -q main
+printf 'first\nlast\n' > "$R/scripts/old.sh"; commit
+git -C "$R" checkout -q br
+gate --range main; want "a branch behind a main that removed an old /tmp line passes" 0
+mkrepo
+git -C "$R" checkout -q -b br
+printf 'd=/tmp/x\n' >> "$R/scripts/x.test.mjs"; commit
+git -C "$R" checkout -q main
+printf 'later\n' >> "$R/scripts/old.sh"; commit
+git -C "$R" checkout -q br
+gate --range main; want "a branch behind main still fails on its own /tmp line" 1
+printf 'plain\n' > "$R/scripts/x.test.mjs"; commit
+gate --range main; want "the net diff is judged: a later commit that repairs the line passes" 0
+gate --range main --tip HEAD~1; want "--tip at the repaired-away commit still fails (a different tip, a different verdict)" 1
+
+echo "== 9. the pre-push hook runs this gate against origin/main, so a /tmp path fails before the push =="
+CFG="$SELF_DIR/../../.pre-commit-config.yaml"
+ENTRY="$(awk '/- id: no-tmp-literal$/ { on = 1 } on && /entry: / { sub(/.*entry: /, ""); print; exit }' "$CFG")"
+case "$ENTRY" in
+    "bash scripts/lint/check-no-tmp-literal.sh --range origin/main") pass "no-tmp-literal hook registered with the origin/main range" ;;
+    *) fail "no-tmp-literal hook entry missing or changed in .pre-commit-config.yaml: '$ENTRY'" ;;
+esac
+if awk '/- id: no-tmp-literal$/ { on = 1 } on && /stages: \[pre-push\]/ { f = 1; exit } END { exit !f }' "$CFG"; then pass "no-tmp-literal hook runs at pre-push"; else fail "no-tmp-literal hook is not at stage pre-push"; fi
+mkrepo
+mkdir -p "$R/scripts/lint"; cp "$GATE" "$SELF_DIR/no-tmp-literal-allow.tsv" "$R/scripts/lint/"
+git -C "$R" add -A; git -C "$R" commit -q -m gate
+git -C "$R" update-ref refs/remotes/origin/main HEAD
+printf 'd=/tmp/x\n' > "$R/scripts/new.sh"; commit
+OUT="$(cd "$R" && bash -c "$ENTRY" 2>&1)"; RC=$?; want "the hook entry refuses a /tmp literal before the push" 1
+printf 'd="$TMPDIR/x"\n' > "$R/scripts/new.sh"; commit
+OUT="$(cd "$R" && bash -c "$ENTRY" 2>&1)"; RC=$?; want "the hook entry passes once the line is repaired" 0
+
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
