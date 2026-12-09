@@ -1,5 +1,3 @@
-// Grammar lives in router.ts (brakeClaim). Every state change goes through the executor's
-// `bridge-txn` verb as ONE JSON op on stdin; this file writes no brake state itself.
 import { accessSync, constants, lstatSync, readFileSync, statSync } from "node:fs";
 import { spawn as nodeSpawn } from "node:child_process";
 import { join } from "node:path";
