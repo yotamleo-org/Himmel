@@ -54,6 +54,7 @@ MEMORY_CAPTURE_OK	grant	registry	-
 MERGED_PR_COMMIT_OK	grant	registry	-
 MILESTONE_MESSAGE_OK	grant	registry	-
 ORCH_GUARD_DISABLE	grant	registry	-
+OUTSIDE_ISSUE_SEARCH_OK	grant	registry	-
 PLATFORMS_TESTED_OK	grant	registry	-
 PR_CHECK_ARGS_OK	grant	registry	-
 PUSH_FOREIGN_REF_OK	decision	registry	push past the CR-before-push gate onto another ref
