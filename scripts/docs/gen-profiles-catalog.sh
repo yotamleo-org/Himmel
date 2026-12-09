@@ -30,6 +30,7 @@ RESOLVER = "scripts/lanes/plugin-profiles.mjs"
 ROUTES = "scripts/lanes/routing-table.json"
 AGY = "scripts/t3/antigravity-profiles.json"
 KINDS = ["install", "launch", "agent", "route", "antigravity"]
+CLI = "claude"
 MARKER = ("<maintainer grant: no direct launch line; operator uses profile-settings.sh {n} "
           "--allow-maintainer outside Claude or provider-instances.sh --maintainer-hooks>")
 
@@ -98,10 +99,10 @@ for name, p in (launch.get("profiles") or {}).items():
     elif grants.get(name) == "none":
         line = "<no settings overlay: profile-settings.sh writes no file for it; start claude without --settings>"
     elif mcp:
-        line = (f'claude --settings "$(bash scripts/lanes/profile-settings.sh {name})" '
+        line = (f'{CLI} --settings "$(bash scripts/lanes/profile-settings.sh {name})" '
                 f'--mcp-config "$(bash scripts/lanes/profile-settings.sh {name} --mcp-config)" --strict-mcp-config')
     else:
-        line = f'claude --settings "$(bash scripts/lanes/profile-settings.sh {name})"'
+        line = f'{CLI} --settings "$(bash scripts/lanes/profile-settings.sh {name})"'
     entries.append(entry(name, "launch", tools=tools, mcp=join(mcp), perm=perm, launch=line, source=LAUNCH))
 
 def frontmatter(text):
