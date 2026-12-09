@@ -307,7 +307,7 @@ doc_sha() { sed -n "s/.*$2 sha is \`\\([^\`]*\\)\`.*/\\1/p" "$1" | head -n 1; }
 
 key_state() {
     local k="$1" d docs first sc_line="" tail signed=0 ds dp
-    KS=NONE; KD=""; KT=""; KORPH=0; KSIGNED=0
+    KS=NONE; KD=""; KT=""; KORPH=0; KSIGNED=0; KGONE=0
     docs="$(signer_docs "$k")"
     [ -n "$docs" ] || { KS=FRESH; return 0; }
     while IFS= read -r d; do
@@ -322,7 +322,7 @@ key_state() {
             if [ "$signed" = 1 ]; then KS=DONE
             else case "$sc_line" in "NO-SPEC "*) KS=WUNS ;; *) KS=NOACT ;; esac; fi ;;
         BLOCKED)
-            if [ "$signed" = 1 ] || [ -z "$(plain_field "$k" 1)" ]; then KS=DONE
+            if [ "$signed" = 1 ] || [ -z "$(plain_field "$k" 1)" ]; then KS=DONE; [ "$signed" = 1 ] || KGONE=1
             else
                 ds="$(doc_sha "$first" spec)"; dp="$(doc_sha "$first" plan)"
                 if [ "$ds" = "$(plain_field "$k" 7)" ] && [ "$dp" = "$(plain_field "$k" 8)" ] && [ "$RETRY" != "$k" ]; then
@@ -445,7 +445,7 @@ launch_body() {
             echo "ORPHAN $k $KD $KT"
             [ "$DRY" = 1 ] || release_lock "$ROOT" "$KD"
         fi
-        if [ "$KSIGNED" = 1 ]; then
+        if [ "$KSIGNED" = 1 ] || [ "$KGONE" = 1 ]; then
             for f in "$BUCKET/$k"-S*-sign-*.md; do [ ! -f "$f" ] || drop_row "$f"; done
         fi
         if [ "$KS" = FRESH ] && [ -n "$(plain_field "$k" 1)" ]; then
@@ -465,6 +465,11 @@ launch_body() {
             esac
             echo "SKIP $k $r"
         done
+    fi
+    if [ -z "$keys" ]; then
+        while IFS= read -r r; do
+            case "$r" in "CONFLICT "*) r="${r#CONFLICT }"; echo "SKIP ${r%% *} conflict" ;; esac
+        done <<<"$rows"
     fi
     slots=$((max - live)); [ "$slots" -ge 0 ] || slots=0
     for k in $cands; do

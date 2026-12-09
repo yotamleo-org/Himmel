@@ -375,6 +375,12 @@ printf '# T\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/other/spec.md 
 out="$(lrun --keys FIXT-271)"
 has 'T7 a key whose documents disagree prints SKIP <KEY> conflict' "$out" 'SKIP FIXT-271 conflict'
 check 'T7 a conflicted key arms nothing' 0 "$(cnt "$S/arm.calls" '')"
+out="$(lrun)"
+has 'T7 a launch without --keys prints SKIP <KEY> conflict' "$out" 'SKIP FIXT-271 conflict'
+fresh
+d="$(sdoc FIXT-272 77777777 'BLOCKED — NEEDS-OPERATOR x y:1' 30)"
+lrun >/dev/null
+has 'T7 a BLOCKED signer whose key left the unsigned list drops its row' "$(cat "$S/fm.calls")" "remove $MAN $d"
 
 echo "== render =="
 fresh
