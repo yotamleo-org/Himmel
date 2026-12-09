@@ -1,4 +1,4 @@
-// The settings API never emits a secret value and a partial save never clobbers a stored one.
+// Promise: the settings API never emits a secret value and a redacted placeholder never overwrites a stored one.
 // Every value here is a synthetic canary made at run time; no station secret or .env is read.
 import { test, expect, afterEach } from "bun:test";
 import { randomBytes } from "node:crypto";

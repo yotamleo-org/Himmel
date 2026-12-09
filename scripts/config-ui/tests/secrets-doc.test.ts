@@ -1,4 +1,4 @@
-// docs/internals/secrets.md carries the secret-handling contract an agent must follow.
+// Promise: docs/internals/secrets.md keeps the out-of-band intake and no-chat rules an agent must follow.
 import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
