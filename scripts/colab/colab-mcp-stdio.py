@@ -942,7 +942,7 @@ class ColabRuntimeSession:
             finally:
                 finished.set()
 
-        threading.Thread(target=run, daemon=True).start()
+        threading.Thread(target=run, daemon=True).start()  # t13b-ok: one worker per job, ends with the job
         watch_kw.setdefault("sleep", finished.wait)
         watch_job_progress(lambda: (finished.is_set(), output_events[0]), **watch_kw)
         if "error" in outcome:
