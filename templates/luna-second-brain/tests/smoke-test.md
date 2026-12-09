@@ -81,14 +81,14 @@ operates end-to-end.
 the hook refuse a commit on main, move the marker aside first:
 
 ```bash
-git switch main
-mv .single-writer ../single-writer.bak
-echo "test" >> README.md
+git switch main &&
+mv .single-writer .git/single-writer.bak &&
+echo "test" >> README.md &&
 git add README.md
 git commit -m "test: should fail"
 # Expected: "ERROR: Committing directly on 'main' is not allowed."
 git checkout HEAD -- README.md  # undo
-mv ../single-writer.bak .single-writer
+mv .git/single-writer.bak .single-writer
 ```
 
 ## Tested on
