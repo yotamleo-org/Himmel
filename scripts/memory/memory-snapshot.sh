@@ -49,7 +49,7 @@ MANIFEST=.snapshot-manifest
 
 die() { printf 'memory-snapshot: %s\n' "$1" >&2; exit 2; }
 usage() {
-    printf 'usage: memory-snapshot.sh take <dir> | verify <dir> | restore <before-dir> --expect <checkpoint-dir>\n' >&2
+    printf 'usage: memory-snapshot.sh take <dir> [--pre-pass <key>] | verify <dir> | restore <before-dir> --expect <checkpoint-dir>\n' >&2
     exit 2
 }
 
@@ -72,8 +72,27 @@ if [ -z "$MEMDIR" ]; then MEMDIR="$(memory_resolve_memdir)" || exit 2; fi
 
 case "$CMD" in
 take)
-    [ $# -eq 1 ] || usage
-    dir="$1"
+    dir=""; key=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --pre-pass) [ $# -ge 2 ] && [ -n "$2" ] || usage; key="$2"; shift 2 ;;
+            -*) usage ;;
+            *) [ -z "$dir" ] || usage; dir="$1"; shift ;;
+        esac
+    done
+    [ -n "$dir" ] || usage
+    if [ -n "$key" ]; then
+        top="$(git -C "$MEMDIR" rev-parse --show-toplevel 2>/dev/null)" || top=""
+        [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$(cd "$MEMDIR" && pwd -P)" ] \
+            || die "--pre-pass needs the memory store to be its own git repository: $MEMDIR"
+        git -C "$MEMDIR" add -A -- . || die "cannot stage the store"
+        git -C "$MEMDIR" reset -q -- .capture-log.jsonl || die "cannot stage the store"
+        ident=""
+        [ -n "$(git -C "$MEMDIR" config user.email)" ] || ident="-c user.name=himmel-memory -c user.email=memory@himmel.invalid"
+        # shellcheck disable=SC2086  # $ident is two fixed -c options, split on purpose
+        git -C "$MEMDIR" -c commit.gpgsign=false $ident commit -q --allow-empty --no-verify -m "pre-pass $key" || die "cannot commit the store"
+        printf 'pre-pass: %s\n' "$(git -C "$MEMDIR" rev-parse HEAD)"
+    fi
     if [ -e "$dir" ]; then
         [ -d "$dir" ] || die "not a directory: $dir"
         [ -z "$(find "$dir" -mindepth 1 -maxdepth 1 | head -1)" ] || die "snapshot dir is not empty: $dir"

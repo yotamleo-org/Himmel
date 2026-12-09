@@ -192,6 +192,11 @@ assert_rc "G4 store inside another repo refuses" 2 "$rc"
 ok "G4 the outer repo got no commit" test -z "$(git -C "$SB/outer" log --format=%s 2>/dev/null)"
 MEM="$SB/mem"
 
+gitfresh; : > "$MEM/.git/info/exclude"; w a.md alpha-dirty
+snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G5 take --pre-pass, capture log not ignored" 0 "$?"
+ok "G5 the capture log still stays out of the commit" test -z "$(git -C "$MEM" ls-tree --name-only HEAD .capture-log.jsonl)"
+ok "G5 the dirty file is in the commit" test "$(git -C "$MEM" show HEAD:a.md)" = alpha-dirty
+
 ok "P1 sha256sum hidden from the script's PATH" test -z "$(PATH="$BIN"; command -v sha256sum)"
 ok "P1 the shasum shim was used" test -s "$SB/shasum.log"
 cpw=c; cpw="${cpw}p"
