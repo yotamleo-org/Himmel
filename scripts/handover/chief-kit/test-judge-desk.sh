@@ -23,8 +23,11 @@ export TZ=UTC HIMMEL_TEST_FIXTURE=1
 unset JUDGE_DESK_GEN JUDGE_DESK_LIVE JUDGE_DESK_NOW JUDGE_DESK_PREFLIGHT DNOW DSESS
 NOW="$(python3 -I -c 'from datetime import datetime, timezone; print(int(datetime(2026, 11, 28, 12, 0, 0, tzinfo=timezone.utc).timestamp()))')"
 SINCE=2026-11-28T00:00:00+00:00
-# shellcheck disable=SC2016  # the stub's own $-expansions are written literally
-printf '#!/usr/bin/env bash\n[ "$1 $2 $4 $5" = "pr view --json headRefOid" ] && [ -f "%s/live-head.$3" ] && exec cat "%s/live-head.$3"\nexit 1\n' "$WORK" "$WORK" > "$WORK/gh-stub.sh"
+cat > "$WORK/gh-stub.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "$1 $2 $4 $5" = "pr view --json headRefOid" ] && [ -f "${0%/*}/live-head.$3" ] && exec cat "${0%/*}/live-head.$3"
+exit 1
+STUB
 chmod +x "$WORK/gh-stub.sh"
 export GEN_JUDGE_BRIEF_GH="$WORK/gh-stub.sh"
 S0=11111111-1111-4111-8111-111111111111
