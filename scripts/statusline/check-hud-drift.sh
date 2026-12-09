@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
 # hud-drift: fail when the vendored claude-hud tree diverges from its recorded
-# pin. himmel-contributor-only (gated by .himmel-dev).
-#
-# Default: verify — recompute the upstream-derived-subtree hash and compare to
-# `vendored_tree_hash` in VENDORED.md; on mismatch print offending paths + the
-# pin-bump command. `--write`: recompute and record (pin bump / first vendor).
-# rc: 0 pass | 1 drift | 2 cannot-evaluate (fail-closed).
-#
-# Hash scope: every git-tracked file under the vendored dir EXCEPT the
-# himmel-owned files (VENDORED.md, VENDORED.manifest, .gitignore, config/**) —
-# see VENDORED.md "Drift guard". Per-file `git hash-object` (content-addressed,
-# CRLF-filter-aware — platform-stable where raw sha256sum is not under
-# autocrlf), sorted by path into VENDORED.manifest; the aggregate sha256 of the
-# manifest body is `vendored_tree_hash`. bash 3.2-safe.
+# pin. himmel-contributor-only (gated by .himmel-dev). Default verify: recompute the upstream-derived-subtree hash and compare to `vendored_tree_hash` in VENDORED.md (drift prints the offending paths + the pin-bump command); `--write` recomputes and records it (pin bump / first vendor). rc: 0 pass | 1 drift | 2 cannot-evaluate (fail-closed). Hash scope: every git-tracked file under the vendored dir except the himmel-owned VENDORED.md, VENDORED.manifest, .gitignore, config/**; bash 3.2-safe.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

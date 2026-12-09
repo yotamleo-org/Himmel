@@ -1,22 +1,7 @@
 #!/usr/bin/env bash
 # delete-approved-branch.sh <branch> <approval-ref> - delete ONE remote branch
-# that an operator approval record names.
-#
-# WHY: settings.json denies raw `git push --delete`, so an approved stale-branch
-# delete waited for the operator at the station. This script is the one
-# sanctioned shape; the raw deny stays unchanged.
-#
-# REFUSES (exit 1, remote untouched):
-#   - main, master, and release/* (protected, approved or not)
-#   - a branch with an open PR, and any case where the PR lookup fails
-#   - a branch the approval record does not name under <approval-ref>
-#
-# APPROVAL RECORD: a TSV, one `<ref><TAB><branch>` per line, `#` lines ignored.
-#   HIMMEL_BRANCH_APPROVALS   file (default: $HOME/.himmel/branch-delete-approvals.tsv)
-#   HIMMEL_BRANCH_DELETE_LOG  append-only JSONL delete log (default: $HOME/.himmel/branch-deletes.log)
-#   HIMMEL_DELETE_REMOTE      remote to delete from (default: origin)
-#
-# EXIT: 0 deleted; 1 refused; 2 usage/environment error.
+# that an operator approval record names. REFUSES (exit 1, remote untouched): main, master, release/*; a branch with an open PR or a failed PR lookup; a branch the record does not name under <approval-ref>. EXIT: 0 deleted; 1 refused; 2 usage/environment error.
+# Approval record: TSV, one `<ref><TAB><branch>` per line, `#` lines ignored. Env: HIMMEL_BRANCH_APPROVALS (default $HOME/.himmel/branch-delete-approvals.tsv), HIMMEL_BRANCH_DELETE_LOG (append-only JSONL, default $HOME/.himmel/branch-deletes.log), HIMMEL_DELETE_REMOTE (default origin).
 set -uo pipefail
 
 APPROVALS="${HIMMEL_BRANCH_APPROVALS:-$HOME/.himmel/branch-delete-approvals.tsv}"

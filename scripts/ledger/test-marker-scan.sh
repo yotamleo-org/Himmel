@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# test-marker-scan.sh - tests for scripts/one-shot/no-markers.sh on a throwaway
-# repo. The marker token is built at runtime ($TOK), so this file carries none.
-#   the scan passes when only a fixture path carries a marker, fails naming each
-#   other file, and skips a path listed in scripts/ledger/held-paths.txt;
-#   --removed passes when the net count equals the draft rows and fails otherwise.
+# test-marker-scan.sh - tests for scripts/one-shot/no-markers.sh on a throwaway repo (the marker token is built at runtime).
+# The scan passes when only a fixture path carries a marker, fails naming each other file, skips held-paths.txt entries;
+# --removed passes when the net count equals the draft rows and fails otherwise.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 TOOL="$HERE/../one-shot/no-markers.sh"

@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# test-ensure-qmd-daemon-leak.sh - regression: an early failure
-# partway through test-ensure-qmd-daemon.sh (a forced assertion failure right
-# after it starts a fake-daemon.sh stub, modeling a kill mid-run) must not
-# leak that stub process.
-#
-# Matches on THIS run's own unique $work path (via QMD_TEST_WORK_MARKER),
-# never a bare `pgrep fake-daemon`: other workers/stations may run the same
-# suite concurrently.
+# test-ensure-qmd-daemon-leak.sh - regression: an early failure partway through test-ensure-qmd-daemon.sh
+# must not leak its fake-daemon.sh stub process (matched on this run's unique $work path, never a bare pgrep).
 set -u
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"

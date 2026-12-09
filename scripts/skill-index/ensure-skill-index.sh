@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# skill-index/ensure-skill-index — idempotently build the /skill-find index
-# and register it as the qmd 'skills' collection. Run by the
-# himmelctl qmd install flow, so install and `himmelctl ensure` (which the
-# update drift pass runs) both leave doctor C44-skill-index green.
-#
-# Registers or refreshes the collection; never runs `qmd embed` (no model download).
-# qmd absent, or an index dir with no items, is a clean skip (rc 0): /skill-find
-# is optional on a host without qmd.
+# skill-index/ensure-skill-index — idempotently build the /skill-find index and register it as the qmd 'skills' collection.
+# Never runs `qmd embed`; qmd absent or an empty index dir is a clean skip (rc 0).
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

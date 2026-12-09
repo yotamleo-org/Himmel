@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # Hermetic tests for delete-approved-branch.sh.
-#
-# WHY THIS EXISTS: settings.json denies raw `git push --delete`, so every
-# operator-approved stale-branch delete waited for the operator at the station.
-# delete-approved-branch.sh is the one sanctioned shape: it deletes a remote
-# branch only when an operator approval record names it, and refuses main,
-# release/*, and any branch with an open PR. Every refusal row asserts the
-# MOCKED REMOTE (a local bare repo) still holds the branch.
-#
 # Platform guard: pure git + POSIX shell, bash 3.2+.
 set -uo pipefail
 

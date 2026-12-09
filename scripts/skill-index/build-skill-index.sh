@@ -1,42 +1,7 @@
 #!/usr/bin/env bash
 # skill-index/build-skill-index — scan installed Claude Code skills,
 # commands, agents; emit one markdown file per item into a directory
-# that qmd can ingest as the `skills` collection.
-#
-# qmd backend: ships BM25 + vector search via embeddinggemma-300M.
-# Indexing a directory is a `qmd ingest <dir>` away — this script
-# produces that directory.
-#
-# Sources scanned (in order, dup-deduped by qualified name):
-#   1. ~/.claude/plugins/cache/**/commands/*.md
-#   2. ~/.claude/plugins/cache/**/agents/*.md
-#   3. ~/.claude/plugins/cache/**/skills/<skill>/SKILL.md
-#   4. <repo>/marketplace/plugins/**/skills/<skill>/SKILL.md
-#   5. <repo>/marketplace/plugins/**/commands/*.md
-#   6. <repo>/marketplace/plugins/**/agents/*.md
-#   7. <repo>/.claude/commands/*.md  (project-local)
-#   8. <repo>/.claude/agents/*.md
-#
-# Output layout: $OUT_DIR/<qualified-name>.md where qualified-name is
-# `plugin:component` for plugin items + `local:component` for project-
-# local ones. Each output file carries frontmatter the qmd indexer
-# treats as queryable metadata:
-#
-#   ---
-#   name: <qualified-name>
-#   kind: command | agent | skill
-#   plugin: <plugin-name> | local
-#   invocation: <example>
-#   ---
-#
-#   <description from the source's frontmatter `description:` field>
-#
-#   <body excerpt: first 40 lines of the source post-frontmatter>
-#
-# Exit codes:
-#   0  index dir written; print path + item count
-#   1  usage / input error
-#   2  required tool missing
+# that qmd can ingest as the `skills` collection: $OUT_DIR/<qualified-name>.md (`plugin:component`, or `local:component` for project-local), each with frontmatter name, kind (command|agent|skill), plugin (<name>|local), invocation, then the source description and the first 40 body lines. Exit: 0 index dir written (prints path + item count), 1 usage/input error, 2 required tool missing.
 set -uo pipefail
 
 OUT_DIR="${SKILL_INDEX_DIR:-$HOME/.claude/skill-index}"

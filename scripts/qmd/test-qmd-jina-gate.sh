@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# test-qmd-jina-gate.sh - a qmd index that holds a collection whose
-# corpus the egress matrix denies for Jina (salus first; any unmapped collection
-# too) must never run a remote Jina model. Covers the gate itself
-# (scripts/qmd/qmd-jina-gate.mjs) and the daemon launcher that calls it
-# (marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh).
-# Hermetic: temp HOME, mock qmd binary and mock curl; nothing leaves the box.
+# test-qmd-jina-gate.sh - an index holding a collection the egress matrix denies for Jina must never run a remote Jina model.
+# Covers qmd-jina-gate.mjs and the daemon launcher that calls it. Hermetic: temp HOME, mock qmd and curl.
 set -u
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
