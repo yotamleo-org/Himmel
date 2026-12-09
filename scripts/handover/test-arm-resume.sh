@@ -195,11 +195,11 @@ fleet_slots_shield "$TMP" || exit 1
 export ARM_RESUME_LOG_DIR="$TMP/arm-logs"
 export ARM_RUNNER_DIR="$TMP/arm-runners"
 export CADENCE_USAGE_CACHE="$TMP/bank-cache.json" CLAUDE_USAGE_CACHE="$TMP/bank-cache.json"
-BANK_PRODUCER_LOG="$TMP/bank-producer.log"
-: > "$BANK_PRODUCER_LOG"
+USAGE_PRODUCER_LOG="$TMP/bank-producer.log"
+: > "$USAGE_PRODUCER_LOG"
 export CADENCE_USAGE_PRODUCER="$TMP/bank-producer-stub.sh"
 # shellcheck disable=SC2016 # $CLAUDE_USAGE_CACHE must expand in the stub, not here
-printf '#!/bin/bash\nprintf "%%s\\n" "$CLAUDE_USAGE_CACHE" >> "%s"\n' "$BANK_PRODUCER_LOG" > "$CADENCE_USAGE_PRODUCER"
+printf '#!/bin/bash\nprintf "%%s\\n" "$CLAUDE_USAGE_CACHE" >> "%s"\n' "$USAGE_PRODUCER_LOG" > "$CADENCE_USAGE_PRODUCER"
 export ARM_COLLISION_CANDIDATES=""
 
 export CLAUDE_ACCOUNT_CONFIG="$TMP/claude-account.json"
@@ -906,11 +906,11 @@ else
     echo "PASS T23b failed create appends no telemetry"
 fi
 
-_refresh_before=$(wc -l < "$BANK_PRODUCER_LOG" 2>/dev/null || echo 0)
+_refresh_before=$(wc -l < "$USAGE_PRODUCER_LOG" 2>/dev/null || echo 0)
 HO=$(make_handover "$WORK_REPO")
 TMPDIR="$TMP" PATH="$CREATEFAIL_STUB:$PATH" SKILL_TELEMETRY_DIR="$TMP/telemetry-t23b-3911" \
     bash "$ARM" --time auto --handover "$HO" >/dev/null 2>&1 || true
-_refresh_after=$(wc -l < "$BANK_PRODUCER_LOG" 2>/dev/null || echo 0)
+_refresh_after=$(wc -l < "$USAGE_PRODUCER_LOG" 2>/dev/null || echo 0)
 assert_rc "T23b-3911 a non-dry auto arm reached the producer refresh" 1 "$([ "$_refresh_after" -gt "$_refresh_before" ] && echo 1 || echo 0)"
 fi
 
@@ -3990,12 +3990,12 @@ if [ -f "$_FT_STALE_FILE" ] || { [ -n "$_ft_last_value" ] && [ "$(date +%s)" -ge
     echo "WARN test-arm-resume.sh: the run outlived its own fixture window -- a future_time() target (last: $_ft_last_value) went PAST during the run, so any rc=9 above is suite shelf life (ACME-1579), not a code defect. Re-run on an idle box before believing this list."
 fi
 if [ -z "$ONLY_FILTERS" ]; then
-    if [ ! -s "$BANK_PRODUCER_LOG" ]; then
+    if [ ! -s "$USAGE_PRODUCER_LOG" ]; then
         echo "FAIL no non-dry-run arm reached the bank-preflight producer refresh -- the cache-redirect check below would be vacuous"
         FAILED=$((FAILED + 1))
-    elif grep -qvxF "$TMP/bank-cache.json" "$BANK_PRODUCER_LOG"; then
+    elif grep -qvxF "$TMP/bank-cache.json" "$USAGE_PRODUCER_LOG"; then
         echo "FAIL a bank-preflight refresh was aimed at a cache other than \$TMP/bank-cache.json -- a real arm may have rewritten the live usage cache (ACME-3846):"
-        grep -vxF "$TMP/bank-cache.json" "$BANK_PRODUCER_LOG"
+        grep -vxF "$TMP/bank-cache.json" "$USAGE_PRODUCER_LOG"
         FAILED=$((FAILED + 1))
     fi
 fi

@@ -813,7 +813,7 @@ doc49d="$tmp/PROJ-9604-N1-capped.md"; fx_brief '# PROJ-9604 capped' '> **Writes:
 d49d="$tmp/c49d"; mk_launch_stubs "$d49d" "PROJ-9604-N1-capped"; mkdir -p "$tmp/repo49d"
 rc=0; some_doc="$doc49d" RUN_WORKER_ARGS=--no-profile run_worker "$d49d" "$tmp/repo49d" "PROJ-9604-N1-capped" "claude-sonnet-5" "$SKIPPED_FLEET_PREFLIGHT" >/dev/null 2>&1 || rc=$?
 check "49l a fleet-cap refusal seeds nothing" "$([ "$rc" -ne 0 ] && echo refused)|$([ -e "$(hrow49 scripts/w49d.sh "$tmp/repo49d")" ] && echo row || echo none)" "refused|none"
-rc=0; some_doc="$doc49d" RUN_WORKER_ARGS=--no-profile run_worker "$d49d" "$tmp/repo49d" "PROJ-9604-N1-capped" "claude-sonnet-5" "$SKIPPED_BANK_PREFLIGHT" >/dev/null 2>&1 || rc=$?
+rc=0; some_doc="$doc49d" RUN_WORKER_ARGS=--no-profile run_worker "$d49d" "$tmp/repo49d" "PROJ-9604-N1-capped" "claude-sonnet-5" "$SKIPPED_USAGE_PREFLIGHT" >/dev/null 2>&1 || rc=$?
 check "49m a SKIPPED-BANK refusal (exit 11) seeds nothing" "$rc|$([ -e "$(hrow49 scripts/w49d.sh "$tmp/repo49d")" ] && echo row || echo none)" "11|none"
 
 out49j="$(HIMMEL_HOLD_KEY=PROJ-1 HIMMEL_HOLD_DOC=/x/y.md HIMMEL_HOLD_LABEL=N99 env -u IMPL_GUARD_OK -u INLINE_IMPL_OK bash "$SCRIPT" --dry-run --judge PROJ-9605-N1-j "$doc_tier_judge" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)"
@@ -1042,7 +1042,7 @@ b="$(lr_n)"; why51 PROJ-9625-N10-writer 'fleet-runtime: fleet-paused: writer loc
 check "P1b a check that failed for another reason is not recorded as a pause" "$(( $(lr_n) - b ))|$(lr_last .cause)" "1|fleet-admission"
 b="$(lr_n)"; why51 PROJ-9625-N11-pause 'fleet-runtime: fleet-paused: fleet-paused' 'bank-preflight: fleet-paused (managed control unavailable or paused)' >/dev/null
 check "P1c the runtime's own pause line is recorded as a pause" "$(( $(lr_n) - b ))|$(lr_last .cause)" "1|fleet-paused"
-b="$(lr_n)"; rc=0; t51 "$SKIPPED_BANK_PREFLIGHT" PROJ-9625-N4-bank "$doc9625_ok" >/dev/null 2>&1 || rc=$?
+b="$(lr_n)"; rc=0; t51 "$SKIPPED_USAGE_PREFLIGHT" PROJ-9625-N4-bank "$doc9625_ok" >/dev/null 2>&1 || rc=$?
 lr_expect bank-exhausted bank-exhausted 11 "$rc" "$b"
 rm -rf "${HIMMEL_FLEET_SLOTS:?}/PROJ-9625-N4-bank"
 rm -rf "$acks38"; page38 feat+worker-38 SHIP-STEP "$(( $(date +%s) - 30 ))"

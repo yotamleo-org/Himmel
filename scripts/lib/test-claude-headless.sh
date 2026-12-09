@@ -23,10 +23,10 @@ check() { if [ "$2" = "$3" ]; then PASS=$((PASS+1)); echo "ok - $1";
 check_ne() { if [ "$2" != "$3" ]; then PASS=$((PASS+1)); echo "ok - $1";
   else FAIL=$((FAIL+1)); echo "FAIL - $1: expected NOT '$2'"; fi; }
 
-BANK_CACHE="$W/bank-cache.json"
-mk_bank_cache() { printf '{"account":"%s","five_hour":{"utilization":10},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}\n' "$ACCT" "$(date +%s)" > "$BANK_CACHE"; }
+USAGE_CACHE="$W/bank-cache.json"
+mk_bank_cache() { printf '{"account":"%s","five_hour":{"utilization":10},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}\n' "$ACCT" "$(date +%s)" > "$USAGE_CACHE"; }
 mk_bank_cache
-export CADENCE_USAGE_CACHE="$BANK_CACHE"
+export CADENCE_USAGE_CACHE="$USAGE_CACHE"
 export CADENCE_USAGE_SKIP_REFRESH=1
 export CADENCE_USAGE_LEDGER="$W/bank-ledger.jsonl"
 FLEET_PS_STUB="$W/no-fleet-ps.sh"
@@ -140,7 +140,7 @@ RC6=$?
 check "terminal-state row does not block dispatch" "0" "$RC6"
 rm -f "$LIVE_DIR"/*.json
 
-printf '{"five_hour":{"utilization":95},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}\n' "$(date +%s)" > "$BANK_CACHE"
+printf '{"five_hour":{"utilization":95},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}\n' "$(date +%s)" > "$USAGE_CACHE"
 ART7="$W/artifact7.txt"
 FAKE_ARTIFACT="$ART7" HIMMEL_CLAUDE_BIN="$FAKE_OK" bash "$SUT" \
   --role test-role --model test-model --ticket ACME-2178 --worktree "$WORKTREE" --cwd "$WORKTREE" \

@@ -23,7 +23,7 @@ check() {
 mkdir -p "$W/bin" "$W/repo/scripts/lanes"
 cat > "$W/bin/bun" <<'STUB'
 #!/usr/bin/env bash
-cat "$BANK_STUB_ROW_FILE"
+cat "$USAGE_STUB_ROW_FILE"
 STUB
 chmod +x "$W/bin/bun"
 printf '%s\n' 'claudex funded measured 5h used=10% free=90%; weekly used=20% free=80%' > "$W/codex-row"
@@ -31,7 +31,7 @@ printf '%s\n' 'claudex funded measured 5h used=10% free=90%; weekly used=20% fre
 export PATH="$W/bin:$PATH"
 export USAGE_MONITOR_CACHE_FILE="$W/cache.json"
 export USAGE_MONITOR_STATE_FILE="$W/state"
-export BANK_STUB_ROW_FILE="$W/codex-row"
+export USAGE_STUB_ROW_FILE="$W/codex-row"
 export REPO="$W/repo"
 
 export HOME="$W/home"; mkdir -p "$HOME"
