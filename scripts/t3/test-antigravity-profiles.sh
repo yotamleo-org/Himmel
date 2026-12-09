@@ -302,6 +302,7 @@ PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
 MARK="$T/filter-ran-$N"
 printf '#!/bin/sh\ntouch "%s"\ncat\n' "$MARK" > "$T/filt-$N.sh"; chmod +x "$T/filt-$N.sh"
 git -C "$PINDIR" config filter.x.clean "$T/filt-$N.sh"
+mkdir -p "$PINDIR/.git/info"
 printf '* filter=x\n' > "$PINDIR/.git/info/attributes"
 touch -t 200101010000 "$PINDIR/skills/gemini-frontend-design/SKILL.md" || exit 1
 git -C "$PINDIR" status --porcelain >/dev/null 2>&1
@@ -317,6 +318,7 @@ expect_ok "P2 the planted filter never runs on --check" test ! -e "$MARK"
 fresh
 bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P3 the setup apply exits 0" "$?" 0
 PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+mkdir -p "$PINDIR/.git/info"
 printf '* text\n' > "$PINDIR/.git/info/attributes"
 bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
 expect_eq "P3 a non-empty info/attributes alone is refused" "$rc" 2
