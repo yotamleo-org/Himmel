@@ -137,6 +137,26 @@ while True:
     echo $!
 }
 
+start_silent_listener() {
+    local port="$1"
+    "$PYTHON_BIN" -c "
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(('127.0.0.1', $port))
+s.listen(5)
+held = []
+while True:
+    conn, _ = s.accept()
+    held.append(conn)
+" >/dev/null 2>&1 &
+    echo $!
+}
+
+port_is_held() {
+    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+}
+
 pick_free_port() {
     "$PYTHON_BIN" -c '
 import socket
@@ -202,8 +222,10 @@ else
     fail_case "T1b — pipe_rc=$t1b_pipe_rc (want 0, proving the loss) marker_present=$(grep -q '^DRY-RUN FAILED:' <<< "$t1b_piped_text" && echo yes || echo no)"
 fi
 
-foreign_pid=$(start_ssh_banner_listener 2283)
-sleep 0.3
+foreign_pid=$(start_silent_listener 2283)
+if ! listener_is_bound 2283 "$foreign_pid" && ! port_is_held 2283; then
+    fail_case "T2 setup — nothing holds 127.0.0.1:2283, so the foreign-listener control did not run"
+fi
 
 STATE_T2="$WORK/vbox-t2"
 t2_port=$(pick_free_port)
