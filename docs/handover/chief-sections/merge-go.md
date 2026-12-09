@@ -21,6 +21,10 @@ merged-docs list: `chief-sections/merges.md`.
 
 **An unlisted outside author's PR walks a staged path** (five steps; a new head restarts it): `chief-sections/merges.md`.
 
+**One more review round past the cap.** A PR that ran its three rounds and one delta round exits 8 on new work and asks the chief. Deciding that another round is worth it is yours (rule 17); writing a judge verdict for it is not. Run
+`bash scripts/handover/chief-kit/grant-delta.sh <pr> <last-reviewed-head> <new-head> --reason "<one line>"`
+(`<new-head>` must be the PR's live head). It writes a signed `round-grants/` record naming the PR, branch, both heads, your reason and your session, and **no verdict file**: the verdict ledger stays judge-only. The next `review-round.sh start` at exactly that `<from>..<to>` takes it as the delta-round unlock and marks it consumed, so one grant buys one round; a grant for another head pair buys nothing. A worker, judge, signer or relay session is refused (exit 3). Use a judge NO-GO (`write-verdict.sh`) when the head needs a ruling; use `grant-round.sh` when a signed judge record already exists.
+
 **19. suite evidence.** Every impacted suite of `origin/main..<head>` needs proof at the
 exact head: `local_pass` or a ruled SKIP in the head's `impacted` ledger row, or a `ran 0 <path>`
 line in the CI manifests (`docs/internals/validation-gates.md`). Read each ruled SKIP the
