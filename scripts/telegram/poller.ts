@@ -1944,7 +1944,7 @@ export async function writeBrakeAwareMarker(root: string, procRoot = "/proc"): P
     await mkdir(root, { recursive: true, mode: 0o700 });
     const dest = join(root, "brake-aware.json");
     const tmp = `${dest}.${randomBytes(6).toString("hex")}.tmp`;
-    const fh = await open(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600); // oxlint-disable-line oxc/bad-bitwise-operator -- integer open(2) flags
+    const fh = await open(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
     try {
       await fh.writeFile(JSON.stringify({ v: 1, pid: process.pid, start: `${boot}:${startTicks}`, boot_id: boot }) + "\n", "utf8");
       await fh.sync();
