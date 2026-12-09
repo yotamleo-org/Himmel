@@ -94,10 +94,12 @@ take)
             git -C "$MEMDIR" add -f -- ":(literal)$n" || exit 1
         done || die "cannot stage the store"
         git -C "$MEMDIR" reset -q -- .capture-log.jsonl || die "cannot stage the store"
-        ident=""
-        [ -n "$(git -C "$MEMDIR" config user.email)" ] || ident="-c user.name=himmel-memory -c user.email=memory@himmel.invalid"
-        # shellcheck disable=SC2086  # $ident is two fixed -c options, split on purpose
-        git -C "$MEMDIR" -c commit.gpgsign=false $ident commit -q --allow-empty --no-verify -m "pre-pass $key" || die "cannot commit the store"
+        pre_pass_commit() { git -C "$MEMDIR" -c commit.gpgsign=false "$@" commit -q --allow-empty --no-verify -m "pre-pass $key"; }
+        if [ -n "$(git -C "$MEMDIR" config user.email)" ]; then
+            pre_pass_commit || die "cannot commit the store"
+        else
+            pre_pass_commit -c user.name=himmel-memory -c user.email=memory@himmel.invalid || die "cannot commit the store"
+        fi
         printf 'pre-pass: %s\n' "$(git -C "$MEMDIR" rev-parse HEAD)"
     fi
     mkdir -p "$dir" || die "cannot create $dir"

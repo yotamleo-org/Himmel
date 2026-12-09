@@ -204,6 +204,10 @@ gitfresh; mkdir -p "$SNAPS/A"; : > "$SNAPS/A/x"; n0="$(git -C "$MEM" rev-list --
 snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G7 non-empty snapshot dir refuses" 2 "$?"
 ok "G7 no commit was made" test "$(git -C "$MEM" rev-list --count HEAD)" = "$n0"
 
+gitfresh; git -C "$MEM" config --unset user.email; w a.md alpha-dirty
+GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G9 take --pre-pass with no git identity configured" 0 "$?"
+ok "G9 the commit is authored by the fallback identity" test "$(git -C "$MEM" log -1 --format=%an)" = himmel-memory
+
 gitfresh; : >"$MEM/.git/info/exclude"; w a.md alpha-dirty
 snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G5 take --pre-pass, capture log not ignored" 0 "$?"
 ok "G5 the capture log still stays out of the commit" test -z "$(git -C "$MEM" ls-tree --name-only HEAD .capture-log.jsonl)"
