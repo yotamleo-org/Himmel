@@ -239,8 +239,8 @@ take_lock() {
 }
 
 release_lock() {
-    local root="$1" doc="$2" tok
-    tok="$(sed -n 's/^sign-lock-token:[[:space:]]*//p' "$doc" | head -n 1)"
+    local root="$1" doc="$2" tok="${3:-}"
+    [ -n "$tok" ] || tok="$(sed -n 's/^sign-lock-token:[[:space:]]*//p' "$doc" | head -n 1)"
     [ -z "$tok" ] || HANDOVER_DIR="$root" run_bash "$QLOCK" release "$doc" "$tok" >/dev/null 2>&1
 }
 
@@ -283,7 +283,7 @@ cmd_render() {
     doc="$NEW_DOC"
     tok="$(take_lock "$root" "$doc")" || { rm -f "$doc"; echo "sign-launch: cannot take the doc lock" >&2; return 1; }
     render_doc "$doc" "$key" "$release" "$spec" "$plan" "$sr" "$pr" "$(sha_of "$spec")" "$(sha_of "$plan")" "$tok" scratch "scratch-S${key##*-}-$NEW_HEX" "$root" "$probe" \
-        || { release_lock "$root" "$doc"; rm -f "$doc"; return 1; }
+        || { release_lock "$root" "$doc" "$tok"; rm -f "$doc"; return 1; }
     arm_line "$doc" "$NEW_HEX" "$key"
     printf 'doc: %s\narm: %s\n' "$doc" "${ARM_ARGV[*]}"
 }
@@ -366,15 +366,15 @@ launch_key() {
     tok="$(take_lock "$ROOT" "$doc")" || { rm -f "$doc"; echo "SKIP $k lock"; return 0; }
     if ! render_doc "$doc" "$k" "$PC_REL" "$(plain_field "$k" 3)" "$(plain_field "$k" 4)" "$(plain_field "$k" 5)" "$(plain_field "$k" 6)" \
         "$(plain_field "$k" 7)" "$(plain_field "$k" 8)" "$tok" "$CTAG" "$nonce" "$BUCKET" 0; then
-        release_lock "$ROOT" "$doc"; rm -f "$doc"; echo "SKIP $k template"; return 0
+        release_lock "$ROOT" "$doc" "$tok"; rm -f "$doc"; echo "SKIP $k template"; return 0
     fi
     if ! run_bash "$FLEET" add "$MANIFEST" "$doc" --lane native >/dev/null 2>&1; then
-        release_lock "$ROOT" "$doc"; rm -f "$doc"; echo "SKIP $k manifest"; return 0
+        release_lock "$ROOT" "$doc" "$tok"; rm -f "$doc"; echo "SKIP $k manifest"; return 0
     fi
     arm_line "$doc" "$hex" "$k"
     if [ -n "${SIGN_LAUNCH_ARM:-}" ]; then
         if ! "${ARM_ARGV[@]}" >/dev/null 2>&1 9>&-; then
-            release_lock "$ROOT" "$doc"; drop_row "$doc"; rm -f "$doc"; echo "SKIP $k arm"; return 0
+            release_lock "$ROOT" "$doc" "$tok"; drop_row "$doc"; rm -f "$doc"; echo "SKIP $k arm"; return 0
         fi
     else
         setsid nohup "${ARM_ARGV[@]}" >/dev/null 2>&1 9>&- &  # t13b-ok: one signer session started on request, it ends with its doc

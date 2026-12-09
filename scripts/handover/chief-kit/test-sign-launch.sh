@@ -406,7 +406,7 @@ printf 'sign-lock-token: {{LOCK_TOKEN}}\n{{BOGUS}}\n' > "$W/bad-template.md"
 SIGN_LAUNCH_TEMPLATE="$W/bad-template.md" bash "$SL" render --scratch-bucket "$SC" --key FIXT-306 --release R1 --spec /s/a --plan /s/b --spec-return /s/r1 --plan-return /s/r2 >/dev/null 2>&1; rc=$?
 check 'render fails on a template placeholder it does not fill' 1 "$([ "$rc" -ne 0 ] && echo 1 || echo 0)"
 check 'render leaves no doc after a failed fill' 0 "$(ls "$SC"/FIXT-306-* 2>/dev/null | wc -l | tr -d ' ')"
-check 'render releases the doc lock after a failed fill' 1 "$(grep -c ' release ' "$S/ql.calls")"
+check 'render releases the doc lock after a failed fill, with the token it took' 1 "$(grep -cE ' release .*FIXT-306-S[0-9a-f]+-sign-.*\.md tok[0-9]+$' "$S/ql.calls")"
 
 echo "== the name-list cross-check =="
 unset SIGN_LAUNCH_TEMPLATE
