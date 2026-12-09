@@ -1713,9 +1713,11 @@ cs9227_launch() {
   cs9227_rec="$(cat "$d/record" 2>/dev/null || true)"
   cs9227_out="$(cat "$d/stdout" 2>/dev/null || true) $(cat "$d/log" 2>/dev/null || true)"
 }
+cs9227_bash=""
+for _b in /usr/bin/bash /bin/bash; do [ -x "$_b" ] && { cs9227_bash="$_b"; break; }; done
 cs9227_launch on Linux ""
 check "cpuslice on: the worker launch exits 0" "$cs9227_rc" "0"
-contains "cpuslice on: the konsole -e argv starts with the wrapper prefix" "$cs9227_rec" "-e /usr/bin/bash -p $cs9227_wrap $cs9227/busctl $cs9227/timeout"
+contains "cpuslice on: the konsole -e argv starts with the wrapper prefix" "$cs9227_rec" "-e $cs9227_bash -p $cs9227_wrap $cs9227/busctl $cs9227/timeout"
 cs9227_launch darwin Darwin ""
 check "cpuslice, macOS shim: the worker launch exits 0" "$cs9227_rc" "0"
 not_contains "cpuslice, macOS shim: no prefix" "$cs9227_rec" "fleet-slice-exec"
