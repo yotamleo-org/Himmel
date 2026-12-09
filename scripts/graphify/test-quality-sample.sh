@@ -63,6 +63,8 @@ mkdir -p "$D/scripts/graphify" "$D/scripts/decoy"
 cp "$C/scripts/graphify/ast-update.sh" "$D/scripts/graphify/ast-update.sh"
 printf '#!/usr/bin/env bash\n_promote_lock_release() { :; }\n_promote_lock_release\n' > "$D/scripts/decoy/dup.sh"
 bash "$HERE/ast-update.sh" "$D" >"$WS/g3b.out" 2>&1 || fail "G3b decoy build failed: $(tail -3 "$WS/g3b.out")"
+DUPS=$(python3 -c 'import json,sys;print(sum(1 for n in json.load(open(sys.argv[1]))["nodes"] if n.get("label")=="_promote_lock_release()"))' "$D/graphify-out/graph.json")
+[ "$DUPS" = 2 ] && pass "G3b the decoy graph holds both _promote_lock_release() nodes" || fail "G3b the decoy graph holds $DUPS _promote_lock_release() nodes, not 2"
 GD=$(g3_query "$D")
 case "$GD" in *"Ambiguous"*) fail "G3b the qualified query is still ambiguous: $(printf '%s' "$GD" | head -3)" ;; *"src=scripts/graphify/ast-update.sh"*) pass "G3b qualified query hit ast-update.sh beside a duplicate in scripts/decoy/dup.sh" ;; *) fail "G3b no ast-update.sh in the answer: $(printf '%s' "$GD" | head -3)" ;; esac
 
