@@ -172,5 +172,20 @@
     "ABC-2"
   ],
   "unfinished_rulings": [],
-  "remainder_conflicts": []
+  "remainder_conflicts": [],
+  "decision_drift": [
+    {
+      "o": "O-R1-0003",
+      "key": "ABC-1",
+      "op": "add",
+      "from": null,
+      "to": "v1",
+      "terminal": false,
+      "jira": [],
+      "landed": false,
+      "request": null,
+      "last_request": null,
+      "ruling": null
+    }
+  ]
 }
