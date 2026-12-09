@@ -40,6 +40,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/prim.sh
 . "$HERE/../lib/prim.sh" || exit 2
+# shellcheck source=../lib/git-clean.sh
+. "$HERE/../lib/git-clean.sh" || exit 2
 # shellcheck source=../lib/sha256-bin.sh
 . "$HERE/../lib/sha256-bin.sh"
 # shellcheck source=../lib/memory-slug.sh
@@ -86,21 +88,21 @@ take)
         [ -z "$(find "$dir" -mindepth 1 -maxdepth 1 | head -1)" ] || die "snapshot dir is not empty: $dir"
     fi
     if [ -n "$key" ]; then
-        top="$(git -C "$MEMDIR" rev-parse --show-toplevel 2>/dev/null)" || top=""
+        top="$(git_clean -C "$MEMDIR" rev-parse --show-toplevel 2>/dev/null)" || top=""
         [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$(cd "$MEMDIR" && pwd -P)" ] \
             || die "--pre-pass needs the memory store to be its own git repository: $MEMDIR"
-        git -C "$MEMDIR" add -A -- . || die "cannot stage the store"
+        git_clean -C "$MEMDIR" add -A -- . || die "cannot stage the store"
         store_files "$MEMDIR" | while IFS= read -r n; do
-            git -C "$MEMDIR" add -f -- ":(literal)$n" || exit 1
+            git_clean -C "$MEMDIR" add -f -- ":(literal)$n" || exit 1
         done || die "cannot stage the store"
-        git -C "$MEMDIR" reset -q -- .capture-log.jsonl || die "cannot stage the store"
-        pre_pass_commit() { git -C "$MEMDIR" -c commit.gpgsign=false "$@" commit -q --allow-empty --no-verify -m "pre-pass $key"; }
-        if [ -n "$(git -C "$MEMDIR" config user.email)" ]; then
+        git_clean -C "$MEMDIR" reset -q -- .capture-log.jsonl || die "cannot stage the store"
+        pre_pass_commit() { git_clean -C "$MEMDIR" -c commit.gpgsign=false "$@" commit -q --allow-empty --no-verify -m "pre-pass $key"; }
+        if [ -n "$(git_clean -C "$MEMDIR" config user.email)" ]; then
             pre_pass_commit || die "cannot commit the store"
         else
             pre_pass_commit -c user.name=himmel-memory -c user.email=memory@himmel.invalid || die "cannot commit the store"
         fi
-        printf 'pre-pass: %s\n' "$(git -C "$MEMDIR" rev-parse HEAD)"
+        printf 'pre-pass: %s\n' "$(git_clean -C "$MEMDIR" rev-parse HEAD)"
     fi
     mkdir -p "$dir" || die "cannot create $dir"
     : > "$dir/$MANIFEST" || die "cannot write $dir/$MANIFEST"
