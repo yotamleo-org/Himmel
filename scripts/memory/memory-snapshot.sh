@@ -1,40 +1,7 @@
 #!/usr/bin/env bash
 # memory-snapshot.sh — conflict-aware snapshot and rollback of the auto-memory store.
-# The himmel-ops:memory-compound skill runs it around every compaction pass.
-#
-#   memory-snapshot.sh take    <dir>                       copy the store into <dir>
-#   memory-snapshot.sh verify  <dir>                       diff the live store against <dir>
-#   memory-snapshot.sh restore <before-dir> --expect <checkpoint-dir>
-#
-# The live store is $MEMDIR, else the derived per-project memory dir
-# (scripts/lib/memory-slug.sh). A snapshot is every top-level regular file of
-# the store plus .snapshot-manifest (tab-separated sha256 and name, hashed
-# through scripts/lib/sha256-bin.sh). .capture-log.jsonl is never copied,
-# compared, read or written: the capture hook appends to it concurrently.
-#
-# verify prints one line per file: "changed: f", "added: f", "deleted: f".
-# Exit 0 when equal, 1 otherwise.
-#
-# restore undoes a pass without clobbering anybody else. B = <before-dir>,
-# C = the --expect checkpoint (the store as the pass left it), L = live now:
-#   R1  B == C                          skipped, whatever L is
-#   R2  B != C and L == C               restored from B (a file the pass
-#                                       deleted is recreated)
-#   R3  in C, not in B, and L == C      the pass added it: MOVED, never deleted,
-#                                       to <before-dir>.removed-<UTC ts>/ and listed
-#   R4  any other difference            conflict: printed, left untouched; exit 1
-#                                       once the clean files are restored
-#   R5  in neither B nor C              never touched, listed as "added since
-#                                       the checkpoint"
-# --expect is required (exit 2 without it): it is what tells the pass's own
-# edits from another writer's.
-#
-# Exit codes: 0 ok, 1 differences or conflicts, 2 cannot run (usage, missing
-# store or snapshot, no hasher, a snapshot copy that no longer matches its
-# manifest). File names are taken to be plain names (no tab or newline).
-#
-#
-# bash 3.2-safe.
+# Usage: take <dir> | verify <dir> (prints `changed|added|deleted: f` per file; exit 0 when equal, 1 otherwise) | restore <before-dir> --expect <checkpoint-dir> (--expect required, exit 2 without it); the store is $MEMDIR, else the derived per-project dir; .capture-log.jsonl is never touched. Run by himmel-ops:memory-compound around every compaction pass.
+# restore (B = before, C = checkpoint, L = live): B==C skipped; B!=C and L==C restored from B; in C not B and L==C MOVED (never deleted) to <before-dir>.removed-<UTC ts>/; any other difference is a conflict, left untouched, exit 1 once the clean files are restored; a file in neither B nor C is never touched. Exit: 0 ok, 1 differences or conflicts, 2 cannot run (usage, missing store or snapshot, no hasher, a copy that no longer matches its manifest). bash 3.2-safe.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

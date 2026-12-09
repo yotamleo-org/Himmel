@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
 # Suite for scripts/cleanup/reap-mcp-orphans.sh.
-#
-# Drives the CLASSIFIER against a canned process table via REAP_ORPHANS_INPUT
-# (pid|ppid|command line), and the KILL path against two real throwaway
-# processes listed in a canned table (REAP_ORPHANS_TEST_KILL=1).
-#
-# Usage: bash scripts/cleanup/test-reap-mcp-orphans.sh
-# Exit: 0 all passed, 1 at least one failed.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass() cannot fail
 set -uo pipefail
 

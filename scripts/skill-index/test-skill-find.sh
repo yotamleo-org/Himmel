@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# scripts/skill-index/test-skill-find.sh
-# Verifies skill-find.sh fails loudly (rebuild commands, non-zero rc) when the
-# 'skills' qmd collection is missing or empty, and queries through when it's
-# present — a stub `qmd` on PATH (BUN_INSTALL pointed at nothing, so qmd_cmd's
-# bun-first branch always falls through to it), same shape as
-# scripts/lib/test-provenance-read.sh's S16 qmd stub.
+# scripts/skill-index/test-skill-find.sh — skill-find.sh fails loudly (rebuild commands, non-zero rc) when the
+# 'skills' qmd collection is missing or empty, and queries through when present. Stub qmd on PATH.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

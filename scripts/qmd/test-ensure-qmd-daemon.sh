@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
 # test-ensure-qmd-daemon.sh - hermetic smoke test for the qmd plugin's
 # ensure-qmd-daemon.sh (marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh).
-#
-# Never touches the real qmd daemon on 8181: HOME is pointed at an empty temp
-# dir (so the bun-bin fallback finds nothing), a MOCK qmd + MOCK curl stand in
-# on PATH / via QMD_CURL, and PATH is reduced to coreutil dirs plus the mock
-# bin so no real qmd leaks in.
-#
-# Covers: (a) alive short-circuit (qmd NOT invoked); (b) dead -> start daemon ->
-# comes alive (qmd invoked with `mcp --http --daemon`); (c) qmd missing ->
-# nonzero + install hint; (d) foreign listener -> nonzero + port-taken message;
-# (e) hung daemon start -> bounded by QMD_START_TIMEOUT, nonzero + clear message;
-# (f) start "succeeds" but probe never comes alive -> wait loop exhausts,
-# nonzero + "nothing came alive" + mcp.log + start-output passthrough;
-# (g) timeout(1) absent -> degrade branch still starts the daemon and exits 0;
-# (h) bun-global bin is preferred over a PATH qmd (resolution order);
-# (i) bun + the bun-global dist/cli/qmd.js is preferred over the bun bin shim
-#     AND a PATH qmd (the daemon child must inherit bun, never a
-#     node-shebang shim's node execPath).
 set -u
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
