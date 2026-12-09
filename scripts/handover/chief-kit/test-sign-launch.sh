@@ -202,6 +202,14 @@ if [ -n "${_TIMEOUT_BIN:-}" ]; then
 else
     echo "skip - T6 bounded spec-check: no timeout binary"
 fi
+fresh
+wdoc FIXT-151
+nb="$E/nonode"; mkdir -p "$nb" "$E/nd"
+for c in awk basename bash cat cut date dirname env grep head ls mkdir mktemp od rm sed sort tr touch; do ln -s "$(command -v "$c")" "$nb/$c"; done
+printf '#!/usr/bin/env bash\necho "NO-SPEC FIXT-151"\n' > "$E/nd/node"; chmod +x "$E/nd/node"
+: > "$W/cli.js"
+out="$(env -u SIGN_LAUNCH_JIRA PATH="$nb" OWE_JIRA_CLI="$W/cli.js" RESOLVE_NODE_PROBE_DIRS="$E/nd" "$BASH" "$SL" list --bucket "$B" 2>&1)"
+has 'T6 a node that is off PATH is found by the spec-check call' "$out" "$(printf 'FIXT-151\t')"
 
 echo "== T7: launch pre-check, release, cap =="
 fresh

@@ -447,10 +447,10 @@ retire_prs_load() {
 }
 
 retire_sessions() {
-    local p comm st kv
+    local p comm st kv proc="${FLEET_MANIFEST_PROC_ROOT:-/proc}"
     RETIRE_SESSIONS=$'\n'
-    [ -d /proc/self ] || { RETIRE_SESSIONS=unreadable; return 0; }
-    for p in /proc/[0-9]*; do
+    [ -d "$proc/self" ] || { RETIRE_SESSIONS=unreadable; return 0; }
+    for p in "$proc"/[0-9]*; do
         IFS= read -r comm 2>/dev/null < "$p/comm" || { [ -d "$p" ] && { RETIRE_SESSIONS=unreadable; return 0; }; continue; }
         [ "$comm" = claude ] || continue
         IFS= read -r st 2>/dev/null < "$p/stat" || { [ -d "$p" ] && { RETIRE_SESSIONS=unreadable; return 0; }; continue; }
