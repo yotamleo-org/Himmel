@@ -70,7 +70,7 @@ for (const [model, input, output, read, w5, w1h] of LISTED) {
   });
 }
 
-test('every model the codex and Antigravity lanes name has a price row', () => {
+test('every model the codex and Antigravity lanes name has a price row, except the three unpriced Orchestrators', () => {
   const registry = JSON.parse(readFileSync(fileURLToPath(new URL('../lanes.json', import.meta.url)), 'utf8'));
   const named = registry.lanes.filter((l) => ['openai-codex', 'google-antigravity'].includes(l.provider)).flatMap((l) => (l.models ?? []).map((m) => m.id));
   assert.ok(named.length >= 15, `only ${named.length} models named`);
