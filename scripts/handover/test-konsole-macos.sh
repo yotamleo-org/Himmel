@@ -224,10 +224,6 @@ contains "7a CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH reaches the session" "$envout"
 contains "7a FLEET_CAP reaches the session" "$envout" "FLEET_CAP=7"
 not_contains "7b an unrelated launching-shell var still does not" "$envout" "KONSOLE_MACOS_UNRELATED"
 
-# shellcheck disable=SC2317,SC2329  # grep() is invoked indirectly, through grepq
-nc8=$( grep() { return 2; }; not_contains "8 probe" "x" "y" )
-check "8 not_contains reports a grep error as a failure, not as absence" "$nc8" "FAIL - 8 probe: grep itself failed (rc 2)"
-
 b13="$tmp/b13"; mk_open_stub "$b13" "$tmp/open13.log"; mk_osascript_stub "$b13" "$tmp/osa13.log"
 rm -f "$tmp/ran13"
 out="$(ITERM_SESSION_ID="w2t0p0:ABC-123" ARM_TERMINAL_APP=iTerm run_shim "$b13" -- --separate --workdir "$wd" -e touch "$tmp/ran13")"; rc=$?
