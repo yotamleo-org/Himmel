@@ -40,7 +40,7 @@ now() { date +%s; }
 g() { local d="$1"; shift; "$REAL_GIT" -C "$d" "$@"; }
 
 export HOME="$W/home"; mkdir -p "$HOME"
-unset CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
+unset CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON DEDUPE_PLUGIN_INSTALLS_BIN
 export HANDOVER_DIR="$W/handovers"; mkdir -p "$HANDOVER_DIR/u/p"
 PROJECTS="$W/projects"; mkdir -p "$PROJECTS/-x"
 
@@ -736,7 +736,7 @@ rm -rf "$HW"
 run_sweep "$S"
 check "hand removal: the next drain, with nothing pending, drops the removed folder's rows" "$(jq -r --arg a "$HW" '[.plugins[][] | select(.projectPath == $a)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "0"
 check "hand removal: the row of a folder still on disk stays" "$(jq -r --arg b "$KW" '[.plugins[][] | select(.projectPath == $b)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "1"
-check "hand removal: the user row and the live path's row stay" "$(jq -r '[.plugins[][] | select(.scope == "user" or .projectPath == "'"$R"'")] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "2"
+check "hand removal: the user row and the live path's row stay" "$(jq -r --arg live "$R" '[.plugins[][] | select(.scope == "user" or .projectPath == $live)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "2"
 unset HIMMEL_INSTALLED_PLUGINS_JSON
 reset_logs
 
