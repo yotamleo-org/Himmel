@@ -16,6 +16,7 @@ unset HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME
 unset HIMMEL_REPO
 export JIRA_PROJECT_KEY=ACME
 export MERGE_STATIC_RECHECK=0
+export MERGE_ON_GREEN_FULL_OUTPUT=1
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -141,6 +142,7 @@ d=$(dirname "$0")
 : > "$d/check-ci.ran"
 [ -z "${STUB_CI_COMMIT:-}" ] || git commit -q --allow-empty -m "made during the CI watch"
 printf "%s" "${MERGE_WATCH_POST_GO:-}" > "$d/check-ci.postgo"
+[ -z "${STUB_CI_OUT:-}" ] || printf '%s\n' "$STUB_CI_OUT" >&2
 printf "%s\n" "${CHECK_CI_DISTINCT_DEADLINE:-}" >> "$d/check-ci.distinct"
 n=$(( $(cat "$d/check-ci.count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$d/check-ci.count"
@@ -794,7 +796,7 @@ run_mog() {
           HIMMEL_REPO="$himmel_repo_dir" \
           ${MOG_WRAP-} env ${MOG_UNSET_HIMMEL_REPO:+-u HIMMEL_REPO} ${MOG_SETUP_SHA:+STUB_SHA=$MOG_SETUP_SHA} \
           bash -c 'cd "$1" || exit 1; shift; exec bash "$@"' _ "${MOG_CWD:-$tmp}" \
-          "$tmp/scripts/handover/merge-on-green.sh" "$@" >/dev/null 2>"$tmp/err"
+          "$tmp/scripts/handover/merge-on-green.sh" "$@" >"${MOG_STDOUT:-/dev/null}" 2>"$tmp/err"
     rc=$?
     err=$(cat "$tmp/err" 2>/dev/null)
 
