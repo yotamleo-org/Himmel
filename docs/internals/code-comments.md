@@ -105,6 +105,33 @@ it does not leave out the whole-file rows of `scripts/lint/ticket-ref-allow.tsv`
 git ls-files -z --format='./%(path)' '*.sh' '*.bash' '*.zsh' '*.py' '*.js' '*.mjs' '*.cjs' '*.ts' '*.tsx' '*.mts' '*.cts' | xargs -0 awk -f scripts/lint/comment-count.awk -v mode=tree | sort -t "$(printf '\t')" -k2,2nr
 ```
 
+### The edit-time check
+
+`scripts/hooks/block-new-comment-edit.sh` runs the same gate before an Edit, Write or
+MultiEdit lands, so an added comment is refused when it is typed, not at the commit.
+It builds the post-edit content of the file, then runs
+`bash scripts/lint/check-new-comments.sh --proposed <path> <content-file>` in the edited
+file's own repo and denies on exit 1. The hook counts nothing itself, so it cannot
+disagree with the pre-commit gate: both read the same classifier, the same keep list and
+the same limit (the lower of the baseline row and the base's count).
+
+- A file already over its limit passes an edit that adds no comment.
+- To move a comment, delete it first, or make the move one MultiEdit; an insert before
+  the delete is refused.
+- It judges only the paths `--code-re` selects, a path through a symlinked directory by
+  its physical path, and never a `file_path` that is itself a symlink.
+- It runs a repository's own gate script only for a file in the session's own repository
+  (a work tree listed by `git worktree list` in `CLAUDE_PROJECT_DIR`), so an edit in a repository the
+  session did not start in never executes that repository's code.
+- It fails open: no `jq` or `node`, an edit whose `old_string` does not match, a gate copy
+  without `--code-re`, or `--proposed` exiting 2 passes the call, and the pre-commit gate
+  still judges the commit.
+- Bypass: `NEW_COMMENT_EDIT_OK=1 claude`, set in the launching shell.
+
+It runs on the native Claude lane. Codex and Antigravity edit through `apply_patch` and
+`edit_file`, which the hook does not read yet; their lane-parity cells are
+`gap-ticketed`, and the pre-commit gate is their check.
+
 ### The history-comment gate
 
 `scripts/lint/check-history-comments.sh` enforces this at pre-commit (`--staged`)

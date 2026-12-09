@@ -543,4 +543,26 @@ grep -qF "\${MEMORY_TOPIC_MAX:-8192}" "$BASHCHK"; assert_rc "pin MEMORY_TOPIC_MA
 for f in "$STATE_HOOK" "$AUDIT"; do grep -qF "\${MEMORY_BUDGET_BYTES:-24400}" "$f"; assert_rc "pin MEMORY_BUDGET_BYTES default 24400 in $(basename "$f")" 0 "$?"; done
 grep -qF "\${MEMORY_LOAD_LINES:-200}" "$STATE_HOOK"; assert_rc "pin MEMORY_LOAD_LINES default 200 in the notice" 0 "$?"
 
+SIM="$(cd "$(dirname "$0")" && pwd)/simulate-memory-edit.js"
+SIMF="$SB/sim"; mkdir -p "$SIMF"
+printf 'alpha\nbeta\n' > "$SIMF/target.txt"
+jq -nc --arg f "$SIMF/target.txt" '{tool_name:"Write",tool_input:{file_path:$f,content:"one\ntwo\n\n\n"}}' > "$SIMF/write.json"
+node "$SIM" --out "$SIMF/write.out" < "$SIMF/write.json"; rc=$?
+assert_rc "S1 a Write payload with --out exits 0" 0 "$rc"
+printf 'one\ntwo\n\n\n' > "$SIMF/write.want"
+cmp -s "$SIMF/write.out" "$SIMF/write.want"; assert_rc "S2 --out holds the Write content byte-exact" 0 "$?"
+jq -nc --arg f "$SIMF/target.txt" '{tool_name:"Edit",tool_input:{file_path:$f,old_string:"beta",new_string:"gamma"}}' > "$SIMF/edit.json"
+node "$SIM" < "$SIMF/edit.json" > "$SIMF/edit.stdout"
+node "$SIM" --out "$SIMF/edit.out" < "$SIMF/edit.json"; rc=$?
+assert_rc "S3 an Edit payload with --out exits 0" 0 "$rc"
+printf 'alpha\ngamma\n' > "$SIMF/edit.want"
+cmp -s "$SIMF/edit.out" "$SIMF/edit.want"; assert_rc "S4 an Edit --out file is the edited content" 0 "$?"
+s5=1
+if [ "$(wc -c < "$SIMF/edit.stdout" | tr -d ' ')" = "$(( $(wc -c < "$SIMF/edit.out" | tr -d ' ') + 1 ))" ]; then s5=0; fi
+assert_rc "S5 the stdout form is the --out content plus one sentinel byte" 0 "$s5"
+jq -nc --arg f "$SIMF/target.txt" '{tool_name:"Edit",tool_input:{file_path:$f,old_string:"absent",new_string:"x"}}' > "$SIMF/miss.json"
+node "$SIM" --out "$SIMF/miss.out" < "$SIMF/miss.json"; rc=$?
+assert_rc "S6 an unmatched old_string with --out exits 3" 3 "$rc"
+[ "$(tail -c 1 "$SIMF/edit.stdout" | od -An -tu1 | tr -d ' ')" = 4 ]; assert_rc "S7 without --out the sentinel is unchanged" 0 "$?"
+
 exit "$FAILED"

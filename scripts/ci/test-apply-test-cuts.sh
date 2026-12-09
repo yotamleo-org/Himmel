@@ -81,6 +81,15 @@ echo "$pass passed"
 [ "${fail:-0}" -eq 0 ]
 EOS
   sed 's/state row/second state row/' "$fx/scripts/foo/test-state.sh" > "$fx/scripts/foo/test-state2.sh"
+  cat > "$fx/scripts/foo/test-tmpdir.sh" <<'EOS'
+#!/usr/bin/env bash
+case "${TMPDIR:-}" in */himmel_tmp/run.*) ;; *) echo "FAIL: TMPDIR=${TMPDIR:-unset} is outside himmel_tmp/run.*"; exit 1 ;; esac
+pass=0
+check() { if [ "$2" = "$3" ]; then echo "PASS: $1"; pass=$((pass + 1)); fi; }
+check "tmpdir row one" 1 1
+check "tmpdir row two" 2 2
+echo "$pass passed"
+EOS
   printf 'mystery() { echo "PASS: $1"; pass=$((pass + 1)); }\n' > "$fx/scripts/foo/lib.sh"
   cat > "$fx/scripts/foo/test-rows.sh" <<'EOS'
 #!/usr/bin/env bash
@@ -519,6 +528,15 @@ if [ "$RC" -eq 1 ] && grep -qF 'fell by 0' <<<"$OUT" && clean "$fx"; then pass "
 newfx ct8b; fx="$FX"
 tool "$fx" "$(cuts 'scripts/foo/test-state.sh\tstate row one\nscripts/foo/test-state2.sh\tsecond state row one\n')" --verify-suite
 if [ "$RC" -eq 0 ] && [ "$(grep -cF 'verified green before and after' <<<"$OUT")" = 2 ]; then pass "two suites that leave the same state behind both verify, each run on its own scratch copy"; else fail "state suite rc=$RC: $OUT"; fi
+if bash -c '. "$1" && himmel_tmp_root' _ "$SRC_ROOT/scripts/lib/himmel-tmp.sh" >/dev/null 2>&1; then
+  tl="$(cuts 'scripts/foo/test-tmpdir.sh\ttmpdir row one\n')"
+  OUT="$(env -u TMPDIR -u HIMMEL_TMP_ROOT python3 -I "$TOOL" --root "$fx" --cut-list "$tl" --verify-suite 2>&1)"; RC=$?
+  if [ "$RC" -eq 0 ] && grep -qF 'verified green before and after' <<<"$OUT"; then pass "a suite that needs a disk run dir verifies green when the caller has no TMPDIR"; else fail "no TMPDIR rc=$RC: $OUT"; fi
+  OUT="$(env -u HIMMEL_TMP_ROOT TMPDIR="$HOME" python3 -I "$TOOL" --root "$fx" --cut-list "$tl" --verify-suite 2>&1)"; RC=$?
+  if [ "$RC" -eq 0 ] && grep -qF 'verified green before and after' <<<"$OUT"; then pass "a suite that needs a disk run dir verifies green when the caller's TMPDIR is outside one"; else fail "outside TMPDIR rc=$RC: $OUT"; fi
+else
+  skip "no disk temp root on this machine, so the run-dir rows are not run"
+fi
 CUT_TOOL_MAX_SCAN_BYTES=10 tool "$fx" "$(cuts 'scripts/foo/test-lone.sh\tWHOLE-FILE\n')"
 if [ "$RC" -eq 1 ] && grep -qF 'could not read' <<<"$OUT"; then pass "a file the reference scan cannot read refuses the deletion"; else fail "unscannable rc=$RC: $OUT"; fi
 rm -f "$fx/scripts/ci/suite-tiers.tsv"
