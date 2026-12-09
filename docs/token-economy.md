@@ -31,14 +31,17 @@ can still draw on extra usage if your plan has it turned on.
   `HIMMEL_FLEET_CAP` sessions are already running; other scheduled runs check
   only usage. When it cannot read fresh figures it lets the run go ahead and
   says so.
-- **Before it hands out implementation work.** A session that dispatches a
-  `general-purpose`, `claude`, `Plan`, `brief-drafter` or `edit-runner` subagent on sonnet, opus or fable, or
-  with no model named, is refused at 80 % of the 5-hour window or 85 % of the
-  weekly one (`IMPL_GUARD_HARD`, `IMPL_GUARD_WEEKLY_HARD`). Other subagent types
-  and haiku are exempt. When it cannot see when the window resets, it only warns.
-- **A usage lift you set** lets runs spend the weekly window up to 100 %; a
-  standing lift does the same for the 5-hour window unless you set
-  `CADENCE_USAGE_MAX_PCT`. Even then a run does not start on a full window.
+- **Before it hands out implementation work.** A session that dispatches an
+  implementation-shaped task to a `general-purpose`, `claude`, `Plan`,
+  `brief-drafter`, `edit-runner`, `closure-writer` or `closure-critic` subagent
+  on sonnet, opus or fable, or with no model named, is refused at 80 % of the
+  5-hour window or 85 % of the weekly one (`IMPL_GUARD_HARD`,
+  `IMPL_GUARD_WEEKLY_HARD`). Other subagent types and haiku are not refused.
+  When it cannot see when the window resets, it only warns.
+- **A usage lift you set** raises both ceilings above: the weekly window to
+  100 % (the 85 % implementation ceiling included), and, for a standing lift,
+  the 5-hour window to `CADENCE_USAGE_MAX_PCT` if you set it, else 100 %. Even
+  then a run does not start on a full window.
 
 Run `bash scripts/lib/usage-preflight.sh` yourself to see both figures and the
 usage verdict a run would get now. A manual run reports how many sessions are
