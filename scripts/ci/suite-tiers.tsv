@@ -1127,6 +1127,7 @@ scripts/test-doctor-cadence.sh	local	behaviour suite, 0 catches in the 400-PR au
 scripts/test-e2e-provenance-settings.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-e2e-symmetry-isolation.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-e2e-symmetry.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/test-gen-changelog-plain.sh	local	behaviour suite for the plain-English changelog format
 scripts/test-handover-link.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-himmel-doctor-b.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-himmel-doctor-c.sh	local	behaviour suite, 0 catches in the 400-PR audit window
