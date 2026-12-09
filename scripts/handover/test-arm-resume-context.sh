@@ -233,6 +233,8 @@ assert_contains "a3: ERR names the non-option-value rule" 'ERR arm-resume: --con
 HO_A4=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_A4" --context=bogus --dry-run 2>&1)
 rc=$?
+assert_rc "a4: --context=bogus refused" 2 "$rc"
+assert_contains "a4: ERR line names the bad value" 'ERR arm-resume: --context must be 1m or standard, got: bogus' "$out"
 
 HO_B=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_B" --context standard --dry-run 2>&1)

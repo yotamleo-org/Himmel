@@ -128,6 +128,7 @@ run_engine() {
 }
 
 out=$(run_engine --help 2>&1); rc=$?
+assert_eq "T-help exit 0" "0" "$rc"
 case "$out" in *"sweep"*) pass "T-help contains sweep usage" ;; *) fail "T-help contains sweep usage" "got: $out" ;; esac
 
 out=$(run_engine unknown-subcommand --template-dir /nonexistent 2>&1); rc=$?
