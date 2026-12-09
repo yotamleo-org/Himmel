@@ -8,6 +8,12 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.143] — 2026-12-09
+
+### Fixed
+- The README no longer says conventional commits are enforced or that the ticket prefix is validated: no hook checks either, as `docs/contributing.md` already said. It now lists what the hooks do refuse: a commit on `main`, a direct push to `main` and a force-push to a protected ref.
+- `docs/note-templates.md` no longer refers to a "contradiction pass", which does not exist in the template.
+
 ## [0.4.142] — 2026-12-09
 
 ### Fixed
