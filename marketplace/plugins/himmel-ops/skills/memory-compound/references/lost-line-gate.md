@@ -24,6 +24,8 @@ An entry with no reason after the last ` :: ` explains nothing, and a line with
 no ` :: ` is ignored. A pass that rewrote, trimmed or deleted no line records no entry and runs
 the gate without `--explained`; a file named by `--explained` must exist (exit 2).
 
+**Base.** `<snap>` may be the `pre-pass <key>` commit `memory-snapshot.sh take --pre-pass` printed: `--lost-lines <commit>` reads that commit of the store's own repository as the old store.
+
 **Reading the gate.** With `--explained <snap>-explained.txt`, `--lost-lines`
 prints only the lines no entry explains and exits 0 when none is left (stderr
 counts lost, explained and unexplained lines). A line it prints left the store
@@ -31,3 +33,24 @@ without a reason: either it is status dropped on purpose or content now findable
 elsewhere (step 4) — add its entry and re-run — or it is a real loss: restore
 it. A clean `--structure` and a `--lost-lines` exit 0 are both required; an
 entry never stands in for a line that is findable nowhere.
+
+**The final commit (step 7).** The first take
+(`memory-snapshot.sh take <snap> --pre-pass <key>`) commits the store as
+`pre-pass <key>` and prints that commit. The last step commits the pass on top
+of it, after both gates are clean, or with what it did when the pass stops
+early, so the store never holds an uncommitted pass. One command per tool call:
+
+```bash
+git -C <memdir> add -A
+```
+
+```bash
+git -C <memdir> reset -q -- .capture-log.jsonl
+```
+
+```bash
+git -C <memdir> commit -m "memory-compound <key>"
+```
+
+The reset keeps the capture log, which the hook appends to concurrently, out of
+the commit. To undo a bad pass, restore from the `pre-pass <key>` commit.
