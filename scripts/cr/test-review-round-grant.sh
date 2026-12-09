@@ -38,11 +38,11 @@ RR="$fx/scripts/cr/review-round.sh"
 LA="$fx/scripts/cr/ledger-append.sh"
 GD="$fx/scripts/handover/chief-kit/grant-delta.sh"
 
-vroot="$tmp/hroot"
-mkdir -p "$vroot" "$tmp/home/.config/himmel"
+hdir="$tmp/hroot"
+mkdir -p "$hdir" "$tmp/home/.config/himmel"
 printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n' > "$tmp/home/.config/himmel/go-hmac.key"
 chmod 600 "$tmp/home/.config/himmel/go-hmac.key"
-export HOME="$tmp/home" HANDOVER_DIR="$vroot" USER_SLUG=tuser
+export HOME="$tmp/home" HANDOVER_DIR="$hdir" USER_SLUG=tuser
 
 sb="$tmp/stub-bin"
 mkdir -p "$sb"
@@ -128,8 +128,8 @@ grant() {
             GG_BRANCH="$gc" GG_HEAD="${GG_HEAD_OVERRIDE:-$gc_h4}" "$@" 2>&1
     )
 }
-grants_dir() { find "$vroot" -type d -name round-grants 2>/dev/null | head -n 1; }
-verdict_files() { find "$vroot" -path '*/verdicts/*' -type f 2>/dev/null | wc -l | tr -d ' '; }
+grants_dir() { find "$hdir" -type d -name round-grants 2>/dev/null | head -n 1; }
+verdict_files() { find "$hdir" -path '*/verdicts/*' -type f 2>/dev/null | wc -l | tr -d ' '; }
 
 capped t1
 
