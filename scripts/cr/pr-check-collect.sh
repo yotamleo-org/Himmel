@@ -40,7 +40,8 @@ cr="$himmel_dir/scripts/cr"
 
 live_head=$(git rev-parse HEAD) || die 2 "not a git work tree"
 [ "$live_head" = "$head" ] || die 7 "HEAD $live_head is not the context head $head"
-[ -z "$(git status --porcelain)" ] || die 5 "worktree is dirty; commit or discard before the review"
+porcelain=$(git status --porcelain) || die 2 "git status failed; cannot show the worktree is clean"
+[ -z "$porcelain" ] || die 5 "worktree is dirty; commit or discard before the review"
 remote_head=$(git ls-remote origin "refs/heads/$branch" | cut -f1 | head -n 1)
 [ "$remote_head" = "$head" ] || die 6 "head $head is not pushed to origin/$branch (origin has '${remote_head:-nothing}'); push first"
 

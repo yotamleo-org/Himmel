@@ -104,6 +104,12 @@ assert_eq "dirty: exit 5" 5 "$RC"
 assert_lacks "dirty: no panel call" "$(cat "$LOG")" "panel-first-pass"
 
 new_repo
+printf 'not an index' > "$TMP/work/.git/index"
+run_collect
+assert_eq "unreadable index: exit 2, not read as clean" 2 "$RC"
+assert_lacks "unreadable index: no panel call" "$(cat "$LOG")" "panel-first-pass"
+
+new_repo
 echo b > "$TMP/work/b.txt"
 git -C "$TMP/work" add b.txt
 git -C "$TMP/work" commit -q -m local

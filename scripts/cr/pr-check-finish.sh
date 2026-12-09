@@ -59,7 +59,8 @@ cr="$himmel_dir/scripts/cr"
 [ -d "$cr" ] || die 2 "no scripts/cr under himmel_dir=$himmel_dir"
 
 [ "$head" = "$head_arg" ] || die 7 "--head $head_arg is not the live head $head: re-run the collect on the new head"
-[ -z "$(git status --porcelain)" ] || die 5 "worktree is dirty; the verdicts judge the committed head"
+porcelain=$(git status --porcelain) || die 2 "git status failed; cannot show the worktree is clean"
+[ -z "$porcelain" ] || die 5 "worktree is dirty; the verdicts judge the committed head"
 remote_head=$(git ls-remote origin "refs/heads/$branch" | cut -f1 | head -n 1)
 [ "$remote_head" = "$head" ] || die 6 "head $head is not pushed to origin/$branch"
 
@@ -115,9 +116,11 @@ if [ "$blockers" -ne 0 ]; then
 fi
 
 if [ -n "$defer_to" ]; then
+    rm -f "$errf"
     exec bash "$cr/review-round.sh" defer --head "$head" --branch "$branch" --defer-to "$defer_to"
 fi
 if [ "$defer" -eq 1 ]; then
+    rm -f "$errf"
     exec bash "$cr/review-round.sh" defer --head "$head" --branch "$branch"
 fi
 clear_rc=0
