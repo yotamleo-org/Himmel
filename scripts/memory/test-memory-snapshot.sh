@@ -158,6 +158,40 @@ fresh; rm -f "$MEM"/*.md
 out="$(snap take "$SNAPS/E" 2>&1)"; rc=$?
 assert_rc "S14 empty store take" 0 "$rc"
 
+gitfresh() {
+    fresh; git -C "$MEM" init -q . && git -C "$MEM" config user.email t@example.invalid && git -C "$MEM" config user.name t
+    printf '.capture-log.jsonl\n' > "$MEM/.git/info/exclude"
+    git -C "$MEM" add -A && git -C "$MEM" commit -q -m seed
+}
+gitfresh; w a.md alpha-dirty; w new.md n; rm -f "$MEM/b.md"
+out="$(snap take "$SNAPS/A" --pre-pass slim 2>&1)"; rc=$?
+assert_rc "G1 take --pre-pass on a dirty store" 0 "$rc"
+ok "G1 HEAD subject is pre-pass <key>" test "$(git -C "$MEM" log -1 --format=%s)" = "pre-pass slim"
+ok "G1 the commit holds the dirty a.md" test "$(git -C "$MEM" show HEAD:a.md)" = alpha-dirty
+ok "G1 the commit holds the added file" test "$(git -C "$MEM" show HEAD:new.md)" = n
+ok "G1 the commit drops the deleted file" test -z "$(git -C "$MEM" ls-tree --name-only HEAD b.md)"
+ok "G1 the working tree is untouched" body a.md alpha-dirty
+ok "G1 the capture log is not committed" test -z "$(git -C "$MEM" ls-tree --name-only HEAD .capture-log.jsonl)"
+ok "G1 the snapshot dir is still written" test -f "$SNAPS/A/a.md"
+ok "G1 output names the commit" has "$out" "$(git -C "$MEM" rev-parse HEAD)"
+
+gitfresh
+n0="$(git -C "$MEM" rev-list --count HEAD)"
+snap take "$SNAPS/A" >/dev/null 2>&1; assert_rc "G2 plain take on a git store" 0 "$?"
+ok "G2 plain take adds no commit" test "$(git -C "$MEM" rev-list --count HEAD)" = "$n0"
+
+fresh
+out="$(snap take "$SNAPS/A" --pre-pass slim 2>&1)"; rc=$?
+assert_rc "G3 non-git store refuses" 2 "$rc"
+ok "G3 refusal names git" has "$out" "git"
+ok "G3 no snapshot dir written" test ! -e "$SNAPS/A"
+
+fresh; mkdir -p "$SB/outer" && git -C "$SB/outer" init -q . && rm -rf "$SB/outer/mem" && mv "$MEM" "$SB/outer/mem" && MEM="$SB/outer/mem"
+out="$(snap take "$SNAPS/A" --pre-pass slim 2>&1)"; rc=$?
+assert_rc "G4 store inside another repo refuses" 2 "$rc"
+ok "G4 the outer repo got no commit" test -z "$(git -C "$SB/outer" log --format=%s 2>/dev/null)"
+MEM="$SB/mem"
+
 ok "P1 sha256sum hidden from the script's PATH" test -z "$(PATH="$BIN"; command -v sha256sum)"
 ok "P1 the shasum shim was used" test -s "$SB/shasum.log"
 cpw=c; cpw="${cpw}p"
