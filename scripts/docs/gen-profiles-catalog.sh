@@ -119,7 +119,7 @@ agent_files = sorted(glob.glob(os.path.join(root, ".claude/agents/*.md")))
 agent_files += sorted(glob.glob(os.path.join(root, "marketplace/plugins/*/agents/*.md")))
 agent_tools = {}
 for path in agent_files:
-    rel = os.path.relpath(path, root)
+    rel = os.path.relpath(path, root).replace(os.sep, "/")
     with open(path, encoding="utf-8") as fh:
         fm = frontmatter(fh.read())
     name = fm.get("name") or os.path.basename(path)[:-3]
