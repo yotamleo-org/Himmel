@@ -1029,6 +1029,7 @@ lcrow "$TODAY" shepherd 100000 > "$HB/env-root/.ledger/leg-cost.jsonl"
 : > "$HB/override-tune/proposals-$(ago 5 | cut -c1-10).md"
 hrun() {
     local cfg="$1"; shift
+    rm -f "$HB/board.json"
     env -u HANDOVER_DIR -u CR_TUNE_DIR -u WORKER_SESSION_COST_LEDGER HIMMEL_CONFIG_DIR="$cfg" "$@" \
         PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
         BOARD_SESSIONS="$W/bin/sessions-empty.sh" CR_LEDGER="$CL/ledger.jsonl" BOARD_MIRROR="$CL/mirror/HIMMEL" \
@@ -1040,15 +1041,18 @@ jtxt="$(cat "$HB/board.json" 2>/dev/null)"
 contains 'conf root: rc 0' "rc=$rc" 'rc=0'
 jcheck 'conf root: HANDOVER_DIR only in himmel.conf, the cost ledger is read under it' 'M.trends.cost !== null && M.trends.cost.sessions === 2'
 jcheck 'conf root: HANDOVER_DIR only in himmel.conf, cr-tune proposals are read under it' 'M.trends.cr_loop.cadence.proposals_days === 3'
-hrun "$HB/conf" HANDOVER_DIR="$HB/env-root" >/dev/null
+hrun "$HB/conf" HANDOVER_DIR="$HB/env-root" >/dev/null; rc=$?
 jtxt="$(cat "$HB/board.json" 2>/dev/null)"
+contains 'conf root: env root, rc 0' "rc=$rc" 'rc=0'
 jcheck 'conf root: an env HANDOVER_DIR wins over himmel.conf for the cost ledger' 'M.trends.cost.sessions === 1'
 jcheck 'conf root: an env HANDOVER_DIR wins over himmel.conf for cr-tune' 'M.trends.cr_loop.cadence.proposals_days === 4'
-hrun "$HB/conf" HANDOVER_DIR="$HB/env-root" WORKER_SESSION_COST_LEDGER="$HB/override-ledger.jsonl" >/dev/null
+hrun "$HB/conf" HANDOVER_DIR="$HB/env-root" WORKER_SESSION_COST_LEDGER="$HB/override-ledger.jsonl" >/dev/null; rc=$?
 jtxt="$(cat "$HB/board.json" 2>/dev/null)"
+contains 'conf root: ledger override, rc 0' "rc=$rc" 'rc=0'
 jcheck 'conf root: WORKER_SESSION_COST_LEDGER wins over the env root and the conf' 'M.trends.cost.sessions === 3'
-hrun "$HB/conf" HANDOVER_DIR="$HB/env-root" CR_TUNE_DIR="$HB/override-tune" >/dev/null
+hrun "$HB/conf" HANDOVER_DIR="$HB/env-root" CR_TUNE_DIR="$HB/override-tune" >/dev/null; rc=$?
 jtxt="$(cat "$HB/board.json" 2>/dev/null)"
+contains 'conf root: cr-tune override, rc 0' "rc=$rc" 'rc=0'
 jcheck 'conf root: CR_TUNE_DIR wins over the env root and the conf' 'M.trends.cr_loop.cadence.proposals_days === 5'
 hrun "$HB/empty-conf" >/dev/null; rc=$?
 jtxt="$(cat "$HB/board.json" 2>/dev/null)"

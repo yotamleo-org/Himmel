@@ -10,6 +10,7 @@ import { LOGIN_EXISTS, readLogin, writeLogin } from "./login";
 import { runChild } from "./lock";
 import * as store from "../himmelctl/lib/secret-store.js";
 import { readConfLayers } from "./conf-layers";
+import { resolveTestProject } from "../jira/src/live-test-guard";
 import { telegramGroups } from "./telegram-groups";
 import { projectModeForge } from "../lib/project-mode.mjs";
 import manifest from "../himmelctl/lib/secrets-manifest.json";
@@ -115,7 +116,7 @@ export async function setupState(o: SetupOpts & AccountOpts) {
     account: account(o),
     secrets: entries.map((e) => ({ name: e.name, feature: e.feature ?? "", required: e.required ?? "", collect: e.collect, example: EXAMPLES[e.name] ?? "", ...secretState(e.name, ctx) })),
     commit: commitRules(o),
-    testProject: confOf(o).JIRA_TEST_PROJECT?.trim() || null,
+    testProject: resolveTestProject(o.env?.HIMMEL_CONFIG_DIR || join(o.home, ".himmel")).testProject,
     choices: choices(o),
     coderabbit: await coderabbit(o),
     telegram: telegramGroups({ env: o.env, home: o.home }),

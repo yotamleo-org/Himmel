@@ -59,22 +59,24 @@ function scratchDir() {
 
 test("HIMMEL_CONFIG_DIR holds the files the commit rules and the paths read, not ~/.himmel", async () => {
   const cd = scratchDir();
-  writeFileSync(join(cd, "himmel.conf"), "TRACKER=jira\nTICKET_ID_REQUIRED=1\nHANDOVER_DIR=/srv/cd\n");
+  writeFileSync(join(cd, "himmel.conf"), "TRACKER=jira\nTICKET_ID_REQUIRED=1\nHANDOVER_DIR=/srv/cd\nJIRA_TEST_PROJECT=HTEST\n");
   const s = await boot("TRACKER=github\nHANDOVER_DIR=/srv/home\n", undefined, { HIMMEL_CONFIG_DIR: cd }).setup();
   expect(s.commit.tracker).toBe("jira");
   expect(s.commit.ticketIdRequired).toBe(true);
   expect(s.choices.paths[0].value).toBe("/srv/cd");
+  expect(s.testProject).toBe("HTEST");
 });
 
 test("HIMMEL_PROFILE in the server env picks the station profile the commit rules and the paths read", async () => {
   const cd = scratchDir(), cd2 = scratchDir();
   mkdirSync(join(cd2, "profiles"));
   writeFileSync(join(cd2, "default.conf"), "TRACKER=jira\n");
-  writeFileSync(join(cd2, "profiles", "st.conf"), "TRACKER=github\nHANDOVER_DIR=/srv/profile\n");
+  writeFileSync(join(cd2, "profiles", "st.conf"), "TRACKER=github\nHANDOVER_DIR=/srv/profile\nJIRA_TEST_PROJECT=HTEST\n");
   symlinkSync(join(cd2, "default.conf"), join(cd, "himmel.conf"));
   const s = await boot("TRACKER=local\nHANDOVER_DIR=/srv/home\n", undefined, { HIMMEL_CONFIG_DIR: cd, HIMMEL_PROFILE: "st" }).setup();
   expect(s.commit.tracker).toBe("github");
   expect(s.choices.paths[0].value).toBe("/srv/profile");
+  expect(s.testProject).toBeNull();
 });
 
 test("an unset path reads as null with its default named", async () => {

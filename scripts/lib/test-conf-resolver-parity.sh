@@ -242,5 +242,12 @@ js_only "row 16: a UI write goes to himmel.conf.local, which wins over the profi
   "$h/.himmel/himmel.conf.local"$'\n'w
 differ "row 16: the shell reads the written value too" "$h" 'USER_SLUG=w' 'USER_SLUG=w'
 
+mkhome r17
+printf 'HANDOVER_DIR =/old\n' > "$h/.himmel/himmel.conf.local"
+js_only "row 17: a UI write replaces a padded key and reads back" "$h" \
+  'const b = require(process.argv[1]); b.upsertConfEntries(process.env.HOME + "/.himmel/himmel.conf.local", [["HANDOVER_DIR", "/new"]]); console.log(b.readConfigVar("HANDOVER_DIR", null, { home: process.env.HOME, env: process.env }).value)' \
+  '/new'
+differ "row 17: the shell reads the replaced value too" "$h" 'HANDOVER_DIR=/new' 'HANDOVER_DIR=/new'
+
 echo
 [ "$fails" -eq 0 ] && echo "all ok" || { echo "$fails check(s) failed"; exit 1; }

@@ -139,7 +139,10 @@ function writeTarget(key) {
 
 function upsertConfEntries(link, entries, dropKeys) {
   const file = linkTarget(link);
-  const isKey = (l, k) => l.trimStart().startsWith(`${k}=`);
+  const isKey = (l, k) => {
+    const eq = l.indexOf('=');
+    return eq !== -1 && l.slice(0, eq).replace(BLANKS, '') === k;
+  };
   let lines = [];
   try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
