@@ -7,9 +7,9 @@ case "${BASH_SOURCE[0]}" in
 esac
 HELPER="$GUARD_DIR/../lib/outside-issue-search.sh"
 
-if ! { [ -r "$GUARD_DIR/lib/hook-jq.sh" ] && . "$GUARD_DIR/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-outside-issue-create.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-outside-issue-create.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 # shellcheck source=../lib/git-clean.sh
-{ [ -r "$GUARD_DIR/../lib/git-clean.sh" ] && . "$GUARD_DIR/../lib/git-clean.sh"; } 2>/dev/null && git_env_scrub
+{ [ -r "${BASH_SOURCE[0]%/*}/../lib/git-clean.sh" ] && . "${BASH_SOURCE[0]%/*}/../lib/git-clean.sh"; } 2>/dev/null && git_env_scrub
 
 payload=""
 IFS= read -r -d '' payload 2>/dev/null || true # swallow-ok: read -d '' returns 1 at EOF
@@ -34,7 +34,7 @@ if [ -n "$cwd" ]; then
     export OIC_CWD OIC_GH_ENV_SEEN
 fi
 
-if ! { [ -r "$GUARD_DIR/lib/guard-unwrap.sh" ] && . "$GUARD_DIR/lib/guard-unwrap.sh"; } 2>/dev/null; then
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh"; } 2>/dev/null; then
     echo "guard-outside-issue-create: cannot load $GUARD_DIR/lib/guard-unwrap.sh - failing closed" >&2
     exit 2
 fi
@@ -73,7 +73,7 @@ if [ "${GU_TOKENIZED:-0}" != 1 ]; then
     exit 0
 fi
 
-if ! { [ -r "$GUARD_DIR/../lib/nwo.sh" ] && . "$GUARD_DIR/../lib/nwo.sh"; } 2>/dev/null; then
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../lib/nwo.sh" ] && . "${BASH_SOURCE[0]%/*}/../lib/nwo.sh"; } 2>/dev/null; then
     echo "guard-outside-issue-create: cannot load $GUARD_DIR/../lib/nwo.sh - failing closed" >&2
     exit 2
 fi
