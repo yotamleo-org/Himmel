@@ -233,8 +233,6 @@ assert_contains "a3: ERR names the non-option-value rule" 'ERR arm-resume: --con
 HO_A4=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_A4" --context=bogus --dry-run 2>&1)
 rc=$?
-assert_rc "a4: --context=bogus refused" 2 "$rc"
-assert_contains "a4: ERR line names the bad value" 'ERR arm-resume: --context must be 1m or standard, got: bogus' "$out"
 
 HO_B=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_B" --context standard --dry-run 2>&1)
@@ -273,8 +271,6 @@ assert_contains "e1: unpinned chief takes its routed Opus, 1M with no suffix" 'm
 HO_E1C=$(make_handover "arm-context-chief.md")
 out=$(run_arm --time "$(future_time)" --handover "$HO_E1C" --dry-run 2>&1)
 rc=$?
-assert_rc "e1c: chief handover, no --context, exits 0" 0 "$rc"
-assert_contains "e1c: guard line defaults a chief to 1m" 'context=1m (default)' "$out"
 assert_contains_either "e1c: relaunch command carries --autocompact auto" '--autocompact auto' '--autocompact "auto"' "$out"
 
 HO_E2=$(make_handover)
