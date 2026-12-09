@@ -209,7 +209,7 @@ step (`actual_status`, old and new digests) and leaves the validation open.
 
 Partial merge `owed → proof by YYYY-MM-DD` steps preserve the actual proof actor
 and due date, list as executable proof rows, and leave the ticket To Do. Chief
-steps use the closed list `sign the spec`, `sign the GO`, `sign the release`,
+steps use the closed list `sign the spec` (or run `sign-launch.sh launch --keys <KEY>`), `sign the GO`, `sign the release`,
 `signature`, `chief signature`, `release operator step`, or `station step a worker
 is refused`. Code remains `Remaining:` work. Operator staging stays operator-owned.
 
