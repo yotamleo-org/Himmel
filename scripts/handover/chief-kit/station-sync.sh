@@ -114,6 +114,7 @@ if [ -n "$HEAL" ]; then
         case "$comp" in
             plugins) step=marketplace ;;
             jira_cli|qmd_fork) step="$comp" ;;
+            usage_stale) step=usage_compute ;;
             bypass_daemon-*) step=bypass_daemon ;; # t13b-ok: maps the marker to himmel-update's own step; nothing is started here
             *) continue ;;
         esac
@@ -285,7 +286,7 @@ if [ -n "$behind" ]; then val="BEHIND:$behind"; echo "STATION=BEHIND:$behind"
 else val="ok"; echo "STATION=OK"
 fi
 mkdir -p "$(dirname "$STATE")" 2>/dev/null && printf '%s\n' "$val" > "$STATE" 2>/dev/null
-[ -z "$HEAL" ] || exit 0
+case " $heal_want " in *" usage_compute "*) ;; *) [ -z "$HEAL" ] || exit 0 ;; esac
 
 release_sync_lock() { exec 9>&-; }
 USAGE_TERM_TIMEOUT_SECONDS=180
@@ -299,5 +300,12 @@ elif [ -d "$USAGE_STORE/.lock" ]; then echo "SKIP usage_compute store-locked"
 else
     (cd "$PRIMARY" && "$TO" "$USAGE_TERM_TIMEOUT_SECONDS" "${USAGE[@]}" --budget-seconds "$USAGE_BUDGET_SECONDS" >/dev/null 2>&1); rc=$?
     echo "STEP usage_compute rc=$rc"
+    [ "$rc" -eq 0 ] || echo "WARN usage_compute rc=$rc"
+fi
+last_window="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("last_window") or "")' "$USAGE_STORE/build-checkpoint.json" 2>/dev/null)" || last_window="" # swallow-ok: no readable checkpoint gives no staleness verdict, as on a fresh install
+if [ -n "$last_window" ] && [[ "$last_window" < "$(date -u -d '1 day ago' +%F)" ]]; then
+    echo "WARN usage_compute stale last_window=$last_window"
+    case "$val" in ok) val="BEHIND:usage_stale" ;; *) val="$val,usage_stale" ;; esac
+    printf '%s\n' "$val" > "$STATE" 2>/dev/null
 fi
 exit 0
