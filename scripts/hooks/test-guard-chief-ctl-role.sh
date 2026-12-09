@@ -413,6 +413,7 @@ write_other_nwo_registry() {
 REG_OWN="bash $REG register --chief w --nwo acme/widget --mode t3 --thread thread-worker"
 
 echo "TEST 12438(a): an empty registry lets a T3 session register its OWN thread"
+RUN_CWD="$WIDGET"
 write_empty_registry
 run "empty registry, own thread" allow "$W" "$REG_OWN"
 run "empty registry, own thread, --primary" allow "$W" "$REG_OWN --primary"
@@ -557,6 +558,70 @@ run "backslash spelling after a grep" deny "$W" 'grep x f; bash chief-tar\get.sh
 run "grep, then a gated call in the same command" deny "$W" 'grep -n x f; chief-ctl.sh halt'
 run "read-only tool names a script in a nested shell" deny "$W" "bash -c 'grep -n chief-target.sh register f; chief-ctl.sh halt'"
 write_registry
+
+echo "TEST 12438 B1: --nwo is the repo the caller stands in; a first-chief entry speaks for that repo only"
+RUN_CWD="$WIDGET"
+run "B1 chaired repo, register a foreign nwo" deny "$W" "bash $REG register --chief z --nwo other/repo --mode t3 --thread thread-worker"
+run "B1 chaired repo, register an invented nwo" deny "$W" "bash $REG register --chief z --nwo zz/zz --mode t3 --thread thread-worker"
+write_empty_registry
+run "B1 empty registry, foreign nwo" deny "$W" "bash $REG register --chief z --nwo other/repo --mode t3 --thread thread-worker"
+run "B1 empty registry, own nwo still registers" allow "$W" "$REG_OWN"
+RUN_CWD="$BARE"
+run "B1 empty registry, cwd repo unknown" deny "$W" "$REG_OWN"
+RUN_CWD="$WIDGET"
+run "B1 register after a literal cd" deny "$W" "cd $WIDGET; $REG_OWN"
+# shellcheck disable=SC2016
+run "B1 register after a cd spelled by expansion" deny "$W" 'x=cd; $x '"$WIDGET"'; '"$REG_OWN"
+jq -n '{v:1,chiefs:{
+    "chief-t":{nwo:"acme/widget",mode:"t3",state:"active",epoch:1,threadId:"thread-chief"},
+    "chief-z":{nwo:"other/repo",mode:"t3",state:"active",epoch:1,threadId:"thread-worker"}}}' > "$CP/chief-target.json"
+run "B1 foreign entry, chief-ctl ship in the chaired repo" deny "$W" "chief-ctl.sh ship x"
+run "B1 foreign entry, chief-ctl halt in the chaired repo" deny "$W" "bash scripts/chief-ctl.sh halt"
+run "B1 foreign entry, chief.sh next in the chaired repo" deny "$W" "bash $NEW next --arm"
+run "B1 control: the chief's own entry in the chaired repo" allow "$C" "chief-ctl.sh ship x"
+RUN_CWD="$OTHER"
+run "B1 control: the foreign entry in its own repo" allow "$W" "chief-ctl.sh halt"
+RUN_CWD=""
+write_registry
+
+echo "TEST 12438 B2: an expansion inside a read-only segment keeps the gate"
+write_registry
+# shellcheck disable=SC2016
+{
+run "B2 find -exec via a variable" deny "$W" "x=-exec; find . \$x sh -c 'chief-ctl ship foo' {} +"
+run "B2 find -exec via brace expansion" deny "$W" "find . {-exec,} sh -c 'chief-ctl ship foo' {} +"
+run "B2 find -exec via a glob class" deny "$W" "find . -exe[c] sh -c 'chief-ctl ship foo' {} +"
+run "B2 find -exec via a glob question mark" deny "$W" "find . -exe? sh -c 'chief-ctl ship foo' {} +"
+run "B2 sed e via a variable" deny "$W" "x=-e; sed -n 1p \$x 'e chief-ctl ship foo' f"
+run "B2 sed e via brace expansion" deny "$W" "sed -n 1p {-e,} 'e chief-ctl ship foo' f"
+run "B2 rg --pre via brace expansion" deny "$W" "rg {--pre=sh,} chief-ctl f"
+run "B2 git diff --output via a variable" deny "$W" 'x=--output=/tmp/o; git diff $x -- scripts/chief/chief-ctl.sh'
+run "B2 quoted variable is still an expansion" deny "$W" 'x=-exec; find . "$x" sh -c "chief-ctl ship foo" {} +'
+run "B2 control: quoted pattern names register" allow "$W" 'grep -n "chief-target.sh register" file'
+run "B2 control: quoted glob pattern" allow "$W" "find . -name '*chief.sh new*' -print"
+run "B2 control: single-quoted dollar" allow "$W" "grep -n 'chief-ctl.sh halt \$x' f"
+}
+
+echo "TEST 12438 B3: chief.sh new is judged on the repo chief.sh acts for"
+write_registry
+RUN_CWD="$OTHER"
+run "B3 control: relative path from an unchaired repo" allow "$W" "bash $NEW new --arm"
+run "B3 control: absolute path inside the cwd repo" allow "$W" "bash $OTHER/$NEW new --arm"
+run "B3 absolute path into a chaired repo, cwd unchaired" deny "$W" "bash $WIDGET/$NEW new --arm"
+run "B3 relative path out of the cwd repo" deny "$W" "bash ../repo-widget/$NEW new --arm"
+run "B3 absolute path in no repo" deny "$W" "bash $BARE/$NEW new --arm"
+# shellcheck disable=SC2016
+run "B3 cd spelled by a variable" deny "$W" 'x=cd; $x '"$WIDGET"'; bash '"$NEW"' new --arm'
+# shellcheck disable=SC2016
+run "B3 cd spelled by a command substitution" deny "$W" '$(echo cd) '"$WIDGET"'; bash '"$NEW"' new --arm'
+# shellcheck disable=SC2016
+run "B3 cd spelled by a backtick" deny "$W" '`echo cd` '"$WIDGET"'; bash '"$NEW"' new --arm'
+run "B3 env --chdir" deny "$W" "env --chdir=$WIDGET bash $NEW new --arm"
+run "B3 env -C" deny "$W" "env -C $WIDGET bash $NEW new --arm"
+run "B3 env abbreviated --chd" deny "$W" "env --chd=$WIDGET bash $NEW new --arm"
+# shellcheck disable=SC2016
+run "B3 script path from a variable" deny "$W" 'bash $S new --arm'
+RUN_CWD=""
 
 echo
 echo "test summary: $PASS passed, $FAIL failed"
