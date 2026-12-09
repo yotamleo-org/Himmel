@@ -2114,7 +2114,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
   };
   const OTHER = 'f'.repeat(64);
 
-  const CHIEF_DOCS = ['docs/handover/chief-sections/telegram-files.md', 'docs/handover/running-a-chief.md'] as const;
+  const CHIEF_DOCS = ['docs/handover/chief-sections/telegram-files.md', 'docs/handover/chief-sections/capped-carry.md'] as const;
   const SIGNING_MARKER = '<!-- signing-hash-check -->';
   const chiefDoc = (rel: string) => readFileSync(join(candidateRoot, rel), 'utf8');
   const occurrences = (text: string, needle: string) => text.split(needle).length - 1;
