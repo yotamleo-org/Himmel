@@ -5192,16 +5192,8 @@ _c119_report() {
     emit WARN "$id" "$n $what: $list" "$remedy"
 }
 
-_c119_key_closed() {
-    local st
-    [ -n "$2" ] && [ -r "$2/$1.md" ] || return 1
-    st="$(sed -n '2,/^---[[:space:]]*$/p' "$2/$1.md" | sed -n 's/^status:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' | head -n 1)"
-    case "$st" in Done | Closed | "wont do" | "Won't Do") return 0 ;; esac
-    return 1
-}
-
 check_c119_unsigned_ready() {
-    local root buckets="" b rows="" out rc pairs="" nokey=0 line stem k any=0 sl="$SELF_DIR/handover/chief-kit/sign-launch.sh"
+    local root buckets="" b rows="" out rc pairs="" nokey=0 unread=0 line stem k any=0 f sl="$SELF_DIR/handover/chief-kit/sign-launch.sh"
     if [ -n "${HIMMEL_BUCKET_DIR:-}" ]; then
         buckets="$HIMMEL_BUCKET_DIR"
     else
@@ -5215,7 +5207,10 @@ check_c119_unsigned_ready() {
     fi
     while IFS= read -r b; do
         [ -d "$b" ] || continue
-        ! grep -qs 'READY-TO-SIGN' "$b"/*.md || any=1
+        for f in "$b"/*.md; do
+            case "${f##*/}" in *-chief.md | *.triage.md) continue ;; esac
+            ! grep -qs 'READY-TO-SIGN' "$f" || any=1
+        done
         out="$(bash "$sl" list --bucket "$b" 2>&1)"; rc=$?
         if [ "$rc" -ne 0 ]; then
             emit INFO C119-unsigned-ready "READY-TO-SIGN bullets found but not judged: ${out#*UNREAD }"
@@ -5227,6 +5222,10 @@ check_c119_unsigned_ready() {
         [ -n "$line" ] || continue
         case "$line" in
             NOKEY\ *) nokey=$((nokey + 1)) ;;
+            UNREAD\ *) unread=$((unread + 1)) ;;
+            CONFLICT\ *)
+                k="${line#* }"; stem="${k#* }"; stem="${stem%% *}"; stem="${stem##*/}"; stem="${stem%.md}"
+                pairs="$pairs${k%% *}"$'\t'"its documents disagree ($stem and another)"$'\n' ;;
             STALE\ *) pairs="$pairs${line#STALE }"$'\t'"its sign record is stale"$'\n' ;;
             REVIEW\ * | NOFILES\ *)
                 k="${line#* }"; stem="${k#* }"; stem="${stem##*/}"; stem="${stem%.md}"
@@ -5241,8 +5240,9 @@ check_c119_unsigned_ready() {
     done <<< "$rows"
     pairs="$(printf '%s' "$pairs" | LC_ALL=C sort -u)"
     [ "$nokey" -eq 0 ] || emit INFO C119-unsigned-ready "$nokey READY-TO-SIGN bullet(s) name no valid ticket key (in a keys= field or the document name) -- not judged"
+    [ "$unread" -eq 0 ] || emit INFO C119-unsigned-ready "$unread worker document(s) could not be read -- not judged"
     if [ -z "$pairs" ]; then
-        [ "$nokey" -gt 0 ] && return 0
+        [ "$nokey" -gt 0 ] || [ "$unread" -gt 0 ] && return 0
         if [ "$any" = 1 ]; then
             emit OK C119-unsigned-ready "every design marked READY-TO-SIGN has a sign record"
         else
@@ -5251,7 +5251,7 @@ check_c119_unsigned_ready() {
         return 0
     fi
     _c119_report C119-unsigned-ready "design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC)" "$pairs" \
-        "route each key to the live signing chief with a SIGN-REQUEST (the main chief when none is live); bash scripts/himmel-doctor.sh --only C119 lists them again"
+        "run bash scripts/handover/chief-kit/sign-launch.sh launch --chief <doc> --manifest <file>; bash scripts/himmel-doctor.sh --only C119 lists them again"
 }
 
 check_c120_build_unsigned() {
