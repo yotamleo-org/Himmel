@@ -772,7 +772,9 @@ class ColabRuntimeSession:
                 listing_empty = not self.list_runtimes()
             except ColabMcpError:
                 listing_empty = False
-            scoped = [e for e in idless if e.get("endpoint") or e.get("quota_project")]
+            scoped = [
+                e for e in idless if scope[0] and scope[1] and (e.get("endpoint"), e.get("quota_project")) == scope
+            ]
             if listing_empty:
                 reaped.extend(scoped)
             for entry in idless:
@@ -780,7 +782,7 @@ class ColabRuntimeSession:
                     sys.stderr.write(
                         "colab-mcp-stdio: dead journal entry "
                         f"request_id={entry.get('request_id')!r} pid={entry.get('pid')!r} has no runtime id; "
-                        "not reaped (listing not empty or failed, or no recorded endpoint and account); check the Colab account by hand\n"
+                        "not reaped (listing not empty or failed, or its recorded endpoint and account are not both this session's); check the Colab account by hand\n"
                     )
 
         if reaped:
@@ -931,6 +933,9 @@ class ColabRuntimeSession:
         stall window, or runs past hard_cap_s, raises ColabJobStalledError; the caller still owns
         teardown, so delete_runtime runs as for any other failure.
         """
+        allowed = {"warn_after_s", "stall_abort_s", "poll_s", "clock", "sleep", "warn", "hard_cap_s"}
+        if set(watch_kw) - allowed:
+            raise TypeError(f"unknown progress option(s): {sorted(set(watch_kw) - allowed)}")
         _check_windows(**{k: v for k, v in watch_kw.items() if k in ("warn_after_s", "stall_abort_s", "hard_cap_s")})
         outcome = {}
         output_events = [0]

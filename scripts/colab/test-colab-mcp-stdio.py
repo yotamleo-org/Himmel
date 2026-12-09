@@ -1678,7 +1678,8 @@ class TestStaleJournalReap(JournalCase):
             self._entry(rid="runtimes/rt-p"), request_id="r3", endpoint=client.url, quota_project="proj-b"
         )
         mine = dict(self._entry(rid="runtimes/rt-m"), request_id="r4", endpoint=client.url, quota_project="proj-a")
-        legacy = dict(self._entry(rid="runtimes/rt-l"), request_id="r5")
+        legacy = {k: v for k, v in self._entry(rid="runtimes/rt-l").items() if k not in ("endpoint", "quota_project")}
+        legacy["request_id"] = "r5"
         reclaimed = self._reconcile(client, [other_url, other_acct, mine, legacy])
         self.assertEqual(sorted(reclaimed), ["runtimes/rt-l", "runtimes/rt-m"])
         self.assertEqual(sorted(client.deleted), ["runtimes/rt-l", "runtimes/rt-m"])
@@ -2015,8 +2016,10 @@ class TestRoundOneFindings(JournalCase):
                 self.n += 1
                 return f"tok{self.n}"
 
+            invalidated = 0
+
             def invalidate(self):
-                pass
+                Tokens.invalidated += 1
 
         def fake_open(req, timeout=None):
             msg = json.loads(req.data)
@@ -2042,6 +2045,26 @@ class TestRoundOneFindings(JournalCase):
         client.session_id, client._initialized = "old", True
         with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open", side_effect=fake_open):
             self.assertEqual(client.call_tool("list_runtimes", {}), {"ok": 1})
+        self.assertEqual(Tokens.invalidated, 1)
+
+    def test_a_half_scoped_entry_without_a_runtime_id_is_not_reaped(self):
+        client = ScriptedClient(inventory=[])
+        half = {"pid": 99999999, "request_id": "r1", "runtime_name": "", "status": "creating",
+                "endpoint": client.url, "quota_project": ""}
+        self.write_journal([half])
+        with mock.patch.object(self.mod.sys, "stderr", io.StringIO()):
+            self.session(client).reconcile_orphaned_runtimes()
+        self.assertEqual(len(self.journal()), 1)
+
+    def test_an_unknown_progress_option_starts_no_job(self):
+        started = []
+        sess = self.mod.ColabRuntimeSession(ScriptedClient(), state_file="", reconcile_on_enter=False)
+        sess.runtime_id = "runtimes/rt-1"
+        sess.execute_code = lambda *a, **k: started.append(1)
+        with self.assertRaises(TypeError):
+            sess.execute_code_watched("job", stall_abort_sec=5)
+        time.sleep(0.05)
+        self.assertEqual(started, [])
 
     def test_invalid_progress_options_start_no_job(self):
         started = []
