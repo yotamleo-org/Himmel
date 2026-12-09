@@ -31,11 +31,19 @@ BUSLOG33="$D33/bus.log"; BODY33="$D33/bus.body"; export BUSLOG33 BODY33
 CENSUS33_DEF=$(printf '4242\t%s' "$STEM33")
 cat > "$D33/bin/bus" <<'STUB'
 #!/usr/bin/env bash
+if [ "$1" = register ]; then
+    printf 'register %s\n' "$*" >> "$BUSLOG33"
+    [ "${BUS33_REG:-ok}" = ok ] || { echo "bus: name already registered: $2" >&2; exit 1; }
+    : > "$BUSLOG33.reg"; exit 0
+fi
 [ "$1" = send ] || exit 64
 printf 'send %s\n' "$2" >> "$BUSLOG33"
+if [ "${BUS33_MODE:-ok}" = noedge ] && [ ! -e "$BUSLOG33.reg" ]; then
+    echo "bus: no edge to $2; your edges: (none)" >&2; exit 1
+fi
 cp "$3" "$BODY33"
 case "${BUS33_MODE:-ok}" in
-    ok) echo "sent #7 to $2" ;;
+    ok|noedge) echo "sent #7 to $2" ;;
     fail) printf 'bus: rejected token %s: %s\n' "$BUS33_TOK" "$(tr '\n' ' ' < "$3")" >&2; exit 1 ;;
     straddle) printf '%0145d%s tail\n' 0 "$BUS33_TOK" >&2; exit 1 ;;
     noref) printf 'bus: rejected token %s\n' "$BUS33_TOK"; exit 0 ;;
@@ -125,6 +133,15 @@ if command -v timeout >/dev/null 2>&1; then
 else
   echo "ok - GD4b: skipped, no timeout binary"
 fi
+
+rm -f "$BUSLOG33.reg"; fx33; BUS33_MODE=noedge BUS_NAME33=chief-33 go33 --doc "$C33" --contract yes 42 "$SHA"
+check "GD4f: an inherited worker with no edge is registered under this chief, then sent: SENT, no NOT-SENT" "$(line33 1)|$(grep -c NOT-SENT <<< "$out33")" "SENT 42 $H833 to N1 bus=#7|0"
+check "GD4f: send, the launch's register call (--role worker --chief <this chief>), then the send again" "$(tr '\n' '|' < "$BUSLOG33")" "send $STEM33|register register $STEM33 --role worker --chief chief-33|send $STEM33|"
+rm -f "$BUSLOG33.reg"; fx33; BUS33_MODE=noedge BUS33_REG=refuse BUS_NAME33=chief-33 go33 --doc "$C33" --contract yes 42 "$SHA"
+check "GD4g: a refused register keeps the NOT-SENT no edge line and the SENDMESSAGE fallback, exit 0" "$(line33 1 | grep -c 'reason=bus-failed bus send exit 1: bus: no edge to')|$(line33 2 | grep -c '^SENDMESSAGE to=')|$rc33|$(nrec33)" "1|1|0|2"
+rm -f "$BUSLOG33.reg"; fx33; BUS33_MODE=fail BUS33_TOK="$TOK33" BUS_NAME33=chief-33 go33 --doc "$C33" --contract yes 42 "$SHA"
+check "GD4h: a send refused for another reason registers nothing" "$(tr '\n' '|' < "$BUSLOG33")" "send $STEM33|"
+rm -f "$BUSLOG33.reg"
 
 fx33; mkdir -p "$GDIR33/$VSCOPE"; cp "$C33" "$GDIR33/$VSCOPE/chief-33.md"; cp "${C33%.md}.fleet.json" "$GDIR33/$VSCOPE/chief-33.fleet.json"
 BUS_NAME33=chief-33 go33 --contract yes 42 "$SHA"
