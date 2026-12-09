@@ -538,7 +538,7 @@ def simple_shell(cmd):
     return q is None
 
 
-ANCHORED_VAR = re.compile(r"\$(?:([A-Z][A-Z0-9_]*)|\{([A-Z][A-Z0-9_]*)\})/")
+ANCHORED_VAR = re.compile(r"\$(?:(HOME|PWD|TMPDIR|XDG_CONFIG_HOME|XDG_DATA_HOME|XDG_CACHE_HOME)|\{(HOME|PWD|TMPDIR|XDG_CONFIG_HOME|XDG_DATA_HOME|XDG_CACHE_HOME)\})/")
 
 
 def unsafe_text(text):
