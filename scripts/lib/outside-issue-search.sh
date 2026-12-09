@@ -43,6 +43,10 @@ if [ "$check" -eq 1 ]; then
     made=$(jq -r '.created_epoch // empty' "$record" 2>/dev/null)
     case "$made" in "" | *[!0-9]*) echo "outside-issue-search: unreadable record $record" >&2; exit 1 ;; esac
     age=$(( $(date +%s) - made ))
+    if [ "$age" -lt 0 ]; then
+        echo "outside-issue-search: record for $repo / $ticket is dated in the future" >&2
+        exit 1
+    fi
     if [ "$age" -gt "$max_age" ]; then
         echo "outside-issue-search: record for $repo / $ticket is ${age}s old (max ${max_age}s)" >&2
         exit 1
