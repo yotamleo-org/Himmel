@@ -64,7 +64,8 @@ EOF
 fresh() {
     rm -rf "$E"; mkdir -p "$B" "$S" "$B/specs"
     write_stubs
-    export STUB_STATE="$S" SHA_S SHA_P STUB_JIRA="$W/jira" SIGN_LAUNCH_JIRA="$W/jira"
+    mkdir -p "$E/mirror"
+    export STUB_STATE="$S" SHA_S SHA_P STUB_JIRA="$W/jira" SIGN_LAUNCH_JIRA="$W/jira" HIMMEL_JIRA_MIRROR="$E/mirror"
     unset HIMMEL_DOCTOR_SPEC_CHECK_PROBE SIGN_LAUNCH_SPEC_CHECK HIMMEL_BUCKET_DIR
 }
 
@@ -98,6 +99,22 @@ check 'T6 REVIEW, NOFILES, MULTI and STALE rows are not plain' 0 "$(printf '%s\n
 echo 3 > "$S/sc-rc"; bash "$SL" list --bucket "$B" >/dev/null 2>&1; rc=$?
 check 'T6 list returns rc 1 when spec-check cannot be read' 1 "$rc"
 rm -f "$S/sc-rc"
+bash "$SL" list --bucket "$E/no-such-bucket" >/dev/null 2>&1; rc=$?
+check 'T6 list returns rc 2 for a bucket that does not exist' 2 "$rc"
+fresh
+printf '# T\n\n## Results\n\n- 09:00 LIVE — READY-TO-SIGN spec=/s/a plan=/s/b spec-return=/s/r1 plan-return=/s/r2 keys=FIXT-121,FIXT-122 spec-sha=%s plan-sha=%s\n' "$SHA_S" "$SHA_P" > "$B/FIXT-121-N1-design-2026-12-08.md"
+touch -d '2 days ago' "$B/FIXT-121-N1-design-2026-12-08.md"
+wdoc FIXT-121
+printf '# T\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/s/c plan=/s/d spec-return=/s/r1 plan-return=/s/r2 keys=NOKEY-123 spec-sha=%s plan-sha=%s\n' "$SHA_S" "$SHA_P" > "$B/NOKEY-123-N1-design-2026-12-09.md"
+printf '# T\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/s/a\n' > "$B/scratch-note.md"
+out="$(bash "$SL" list --bucket "$B" 2>&1)"
+has 'T6 a multi-key row names only the keys its bullet still owns' "$out" "MULTI FIXT-122 $B/FIXT-121-N1-design-2026-12-08.md"
+hasnt 'T6 a key a newer bullet took over is not in the older multi-key row' "$out" 'MULTI FIXT-121'
+has 'T6 a real ticket key that starts with NOKEY is a plain row' "$out" "$(printf 'NOKEY-123\t%s/NOKEY-123-N1-design-2026-12-09.md' "$B")"
+has 'T6 a bullet that names no key prints NOKEY' "$out" "NOKEY $B/scratch-note.md"
+chmod 000 "$B/scratch-note.md"; bash "$SL" list --bucket "$B" >/dev/null 2>&1; rc=$?
+chmod 644 "$B/scratch-note.md"
+check 'T6 list returns rc 1 for a worker document it cannot read' 1 "$rc"
 
 
 echo "== T8: doctor C119 parity =="
@@ -118,6 +135,9 @@ for stem in FIXT-401-N1-design-2026-12-09 FIXT-404-N1-design-2026-12-09 FIXT-405
 has 'T8 the remedy keeps its text' "$doc" 'route each key to the live signing chief with a SIGN-REQUEST'
 
 check 'T8 list rows are non-empty (control)' 1 "$([ -n "$rows" ] && echo 1 || echo 0)"
+list_keys="$(printf '%s\n' "$rows" | grep -oE 'FIXT-[0-9]+' | sort -u | tr '\n' ' ')"
+doc_keys="$(printf '%s\n' "$doc" | grep -oE 'FIXT-[0-9]+' | sort -u | tr '\n' ' ')"
+check 'T8 the doctor reports exactly the keys list reports' "$list_keys" "$doc_keys"
 if [ "$fails" -eq 0 ]; then echo "PASS - test-sign-launch.sh"; exit 0; fi
 echo "FAIL - test-sign-launch.sh ($fails failure(s))"
 exit 1

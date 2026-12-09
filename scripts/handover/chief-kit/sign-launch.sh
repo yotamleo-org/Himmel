@@ -76,6 +76,7 @@ scan_bucket() {
     : > "$out"
     while IFS= read -r doc; do
         case "${doc##*/}" in *-chief.md | *.triage.md) continue ;; esac
+        [ -r "$doc" ] || { echo "sign-launch: UNREAD $doc cannot be read" >&2; return 1; }
         stem="${doc##*/}"; stem="${stem%.md}"
         while IFS= read -r bl; do
             [ -n "$bl" ] || continue
@@ -94,12 +95,13 @@ scan_bucket() {
 }
 
 list_bucket() {
-    local b="$1" w mirror="" k doc keys bl spec plan sr pr ss ps line n multi_seen=" " sub nokey
+    local b="$1" w mirror="" k doc keys bl spec plan sr pr ss ps line n multi_seen=" " sub nokey owned open_rows
     local unread=""
+    [ -d "$b" ] || { echo "sign-launch: no bucket $b" >&2; return 2; }
     w="$(tmpdir)" || return 1
     mirror="$(mirror_dir)"
-    scan_bucket "$b" "$w/all"
-    grep -v '^NOKEY' "$w/all" | awk -F'\t' '{ last[$1] = NR; row[NR] = $0 } END { for (i = 1; i <= NR; i++) { split(row[i], f, "\t"); if (last[f[1]] == i) print row[i] } }' \
+    scan_bucket "$b" "$w/all" || { rm -rf "$w"; return 1; }
+    awk -F'\t' '$1 != "NOKEY"' "$w/all" | awk -F'\t' '{ last[$1] = NR; row[NR] = $0 } END { for (i = 1; i <= NR; i++) { split(row[i], f, "\t"); if (last[f[1]] == i) print row[i] } }' \
         | LC_ALL=C sort -s -t "$(printf '\t')" -k1,1 > "$w/kept"
     : > "$w/open"
     while IFS="$(printf '\t')" read -r k doc keys bl; do
@@ -114,7 +116,8 @@ list_bucket() {
         done < <(cut -f1 "$w/open" | LC_ALL=C sort -u)
         if [ -n "$unread" ]; then echo "sign-launch: UNREAD $unread" >&2; rm -rf "$w"; return 1; fi
     fi
-    while IFS="$(printf '\t')" read -r k doc keys bl; do
+    open_rows="$(cat "$w/open")"
+    while [ -n "$open_rows" ] && IFS="$(printf '\t')" read -r k doc keys bl; do
         line="$(grep -E "^$SPEC_LINE_RE $k( |\$)" "$w/sc" | head -n 1)"
         case "$line" in
             "SPEC-STALE "*) printf 'STALE %s\n' "$k"; continue ;;
@@ -126,8 +129,9 @@ list_bucket() {
                 case "$multi_seen" in *" $doc|$bl "*) continue ;; esac
                 multi_seen="$multi_seen$doc|$bl "
                 sub=""
+                owned="$(awk -F'\t' -v d="$doc" -v b="$bl" '$2 == d && $4 == b { print $1 }' <<<"$open_rows")"
                 for n in $(printf '%s' "$keys" | tr ',' ' '); do
-                    grep -qE "^NO-SPEC $n( |\$)" "$w/sc" && sub="${sub:+$sub,}$n"
+                    if grep -qxF "$n" <<<"$owned" && grep -qE "^NO-SPEC $n( |\$)" "$w/sc"; then sub="${sub:+$sub,}$n"; fi
                 done
                 printf 'MULTI %s %s\n' "$sub" "$doc"
                 continue ;;
@@ -139,8 +143,8 @@ list_bucket() {
             printf 'NOFILES %s %s\n' "$k" "$doc"; continue
         fi
         printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\tspec\n' "$k" "$doc" "$spec" "$plan" "$sr" "$pr" "$ss" "$ps"
-    done < "$w/open"
-    nokey="$(grep '^NOKEY' "$w/all" | cut -f2 | LC_ALL=C sort -u)"
+    done <<<"$open_rows"
+    nokey="$(awk -F'\t' '$1 == "NOKEY" { print $2 }' "$w/all" | LC_ALL=C sort -u)"
     [ -z "$nokey" ] || while IFS= read -r doc; do printf 'NOKEY %s\n' "$doc"; done <<<"$nokey"
     rm -rf "$w"
 }
