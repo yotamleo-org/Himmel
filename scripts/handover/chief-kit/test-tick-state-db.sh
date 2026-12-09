@@ -233,9 +233,9 @@ setTimeout(() => {}, 25000);' &
 fi
 
 if want_row TK8; then
-    echo "# TK8 tick.sh differs from the pinned base by exactly the witness line and the hook block"
+    echo "# TK8 tick.sh differs from the pinned base by exactly the witness line and the hook block, plus pure-addition fault-count hunks"
     if [ "$HAVE_BASE" = 1 ]; then
-        d="$(diff -U0 "$BASE_SUT" "$SUT" | awk 'function flush() { if (h != "" && h !~ /faults/) print h; h = "" } /^@@/ { flush(); h = $0; next } h != "" { h = h ORS $0 } END { flush() }')"
+        d="$(diff -U0 "$BASE_SUT" "$SUT" | awk 'function flush() { if (h != "" && (h !~ /faults/ || h ~ /\n-/)) print h; h = "" } /^@@/ { flush(); h = $0; next } h != "" { h = h ORS $0 } END { flush() }')"
         same 'TK8 exactly two hunks' "$(grep -c '^@@' <<<"$d")" 2
         base_last="$(wc -l < "$BASE_SUT")"
         first="$(grep '^@@' <<<"$d" | sed -n 1p)"; second="$(grep '^@@' <<<"$d" | sed -n 2p)"
