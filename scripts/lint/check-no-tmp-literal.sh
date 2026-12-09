@@ -33,6 +33,8 @@ top="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git work tre
 cd "$top" || die "cannot enter $top"
 git rev-parse -q --verify "$base^{commit}" >/dev/null || die "cannot read the base $base"
 git rev-parse -q --verify "$tip^{commit}" >/dev/null || die "cannot read the tip $tip"
+mb="$(git merge-base "$base" "$tip" 2>/dev/null)" || die "no common ancestor of $base and $tip"
+base="$mb"
 
 W="$(mktemp -d "${TMPDIR:-.}/check-no-tmp-literal.XXXXXX")" || die "mktemp failed"  # prim-ok: runs alone, without scripts/lib
 trap 'rm -rf "$W"' EXIT
