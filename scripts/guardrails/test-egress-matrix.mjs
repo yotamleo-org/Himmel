@@ -762,8 +762,8 @@ for (const p of providers) {
 }
 {
   assert(evaluate("gmail", "xai-grokbot", "luna-mcp-read").rule?.verdict === "allow+log", "gmail x xai-grokbot x luna-mcp-read must be allow+log (a ledger line per call)");
-  assert(evaluate("gmail", "anthropic", "inference").effective === "deny", "gmail x anthropic x inference must deny: only Grokbot reads the mail");
-  assert(evaluate("gmail", "openai-chatgpt", "luna-mcp-read").effective === "deny", "gmail x openai-chatgpt x luna-mcp-read must deny: only Grokbot reads the mail");
+  assert(evaluate("gmail", "anthropic", "inference").effective === "deny", "gmail x anthropic x inference must deny: only xai-grokbot reads the mail");
+  assert(evaluate("gmail", "openai-chatgpt", "luna-mcp-read").effective === "deny", "gmail x openai-chatgpt x luna-mcp-read must deny: only xai-grokbot reads the mail");
   const wild = m.rules.findIndex(r => r.corpus === "gmail" && r.provider === "*" && r.purpose === "*");
   const firstStar = m.rules.findIndex(r => r.corpus === "*" && r.provider !== "google-gemini");
   assert(wild >= 0 && m.rules[wild].verdict === "deny", "the gmail wildcard row must be a deny");
@@ -1276,8 +1276,12 @@ for (const p of providers) {
       `the shell evaluator must deny ${c} x openai-api x inference`);
   }
   const note = m.providers[openai]?.note ?? "";
-  for (const want of ["OPEN_AI_API_ACCOUNT_A", "100 USD", "27th", "inference", "named account"]) {
+  for (const want of ["OPEN_AI_API_ACCOUNT_", "reset_day", "HIMMEL_OPENAI_ACCOUNT", "inference", "named account"]) {
     assert(note.includes(want), `the openai-api provider note must state "${want}"`);
+  }
+  const rawMatrix = readFileSync(new URL("./egress-matrix.json", import.meta.url), "utf8");
+  for (const leaked of ["27th", "100 USD", "OPEN_AI_API_ACCOUNT_A", "station-ops", "ggs-local", "Dots"]) {
+    assert(!rawMatrix.includes(leaked), `egress-matrix.json must stay generic: found station-specific "${leaked}"`);
   }
 }
 
