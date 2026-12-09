@@ -1,13 +1,6 @@
 // scripts/ci-orchestrator/src/quota.ts
-// Private-minute headroom predicate (corrected — B1).
-//
-// PURE headroom test over GitHub billing-API usage. The usage numbers come from
-// the GitHub billing API (/users/{user}/settings/billing/actions — the same
-// source as P0's measure.sh), fetched by an INJECTED fetchUsage() so the function
-// stays hermetic. It does NOT read quota-gauge.jsonl — that ledger holds LLM-
-// provider quota only and has no GHA-minutes signal (B1). Writing CI *spend* into
-// the cross-lane gauge for Mission-Control visibility is a DEFERRED fold-in (it
-// needs a real Lane-union extension; do NOT shim it via lane:"claude").
+// Private-minute headroom predicate (B1): a PURE test over GitHub billing-API usage fetched by an INJECTED fetchUsage().
+// It does NOT read quota-gauge.jsonl (LLM-provider quota only, no GHA-minutes signal); do NOT shim CI spend into it via lane:"claude".
 export type MinutesUsage = { includedMinutesUsed: number; includedMinutes: number };
 
 export const HEADROOM_TARGET = 0.7;

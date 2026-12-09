@@ -762,8 +762,8 @@ for (const p of providers) {
 }
 {
   assert(evaluate("gmail", "xai-grokbot", "luna-mcp-read").rule?.verdict === "allow+log", "gmail x xai-grokbot x luna-mcp-read must be allow+log (a ledger line per call)");
-  assert(evaluate("gmail", "anthropic", "inference").effective === "deny", "gmail x anthropic x inference must deny: only Grokbot reads the mail");
-  assert(evaluate("gmail", "openai-chatgpt", "luna-mcp-read").effective === "deny", "gmail x openai-chatgpt x luna-mcp-read must deny: only Grokbot reads the mail");
+  assert(evaluate("gmail", "anthropic", "inference").effective === "deny", "gmail x anthropic x inference must deny: only xai-grokbot reads the mail");
+  assert(evaluate("gmail", "openai-chatgpt", "luna-mcp-read").effective === "deny", "gmail x openai-chatgpt x luna-mcp-read must deny: only xai-grokbot reads the mail");
   const wild = m.rules.findIndex(r => r.corpus === "gmail" && r.provider === "*" && r.purpose === "*");
   const firstStar = m.rules.findIndex(r => r.corpus === "*" && r.provider !== "google-gemini");
   assert(wild >= 0 && m.rules[wild].verdict === "deny", "the gmail wildcard row must be a deny");
@@ -1158,7 +1158,7 @@ for (const p of providers) {
       encoding: "utf8",
     });
     const codeHits = (grepRes.stdout || "").split("\n").map(s => s.trim()).filter(s => /\.(mjs|js|ts|sh|py)$/.test(s)).sort();
-    assert(JSON.stringify(codeHits) === JSON.stringify(["scripts/guardrails/egress-matrix-eval.mjs", "scripts/guardrails/test-egress-matrix.mjs", "scripts/lib/google-private-egress.mjs"]),
+    assert(JSON.stringify(codeHits) === JSON.stringify(["scripts/colab/colab-mcp-stdio.py", "scripts/guardrails/egress-matrix-eval.mjs", "scripts/guardrails/test-egress-matrix.mjs", "scripts/lib/google-private-egress.mjs"]),
       `file list: unexpected evaluateOnStation references: ${JSON.stringify(codeHits)}`);
   } finally {
     for (const p of modeRestore) {
@@ -1259,6 +1259,29 @@ for (const p of providers) {
       `D1945-d: CLI must exit 0 and print allow first, got status=${cli.status} out=${JSON.stringify(cli.stdout)}`);
   } finally {
     rmSync(dWs, { recursive: true, force: true });
+  }
+}
+
+{
+  const openai = "openai-api";
+  const reach = (c, u) => evaluate(c, openai, u).effective;
+  assert(reach("himmel-code", "inference") === "allow", "himmel-code x openai-api x inference must pass");
+  for (const c of corpora.filter((x) => x !== "himmel-code")) {
+    for (const u of [...purposes, "batch", "unknown-purpose"]) {
+      assert(reach(c, u) === "deny", `${c} x openai-api x ${u} must be denied`);
+    }
+  }
+  for (const c of ["salus", "gmail", "voice-audio"]) {
+    assert(evaluatePolicy(m, c, openai, "inference").verdict === "deny",
+      `the shell evaluator must deny ${c} x openai-api x inference`);
+  }
+  const note = m.providers[openai]?.note ?? "";
+  for (const want of ["OPEN_AI_API_ACCOUNT_", "reset_day", "HIMMEL_OPENAI_ACCOUNT", "inference", "named account"]) {
+    assert(note.includes(want), `the openai-api provider note must state "${want}"`);
+  }
+  const rawMatrix = readFileSync(new URL("./egress-matrix.json", import.meta.url), "utf8");
+  for (const leaked of ["27th", "100 USD", "OPEN_AI_API_ACCOUNT_A", "station-ops", "ggs-local", "Dots"]) {
+    assert(!rawMatrix.includes(leaked), `egress-matrix.json must stay generic: found station-specific "${leaked}"`);
   }
 }
 

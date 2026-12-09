@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-01",
+  "updated": "2026-12-08",
   "family_defaults": {
     "haiku": "claude-haiku-5-5",
     "sonnet": "claude-sonnet-5-5",
@@ -8,7 +8,9 @@
     "fable": "claude-fable-5-2",
     "gpt": "gpt-6.2-sol",
     "gemini": "gemini-4-neon",
-    "deepseek": "deepseek-flash"
+    "deepseek": "deepseek-flash",
+    "grok": "grok-4.7",
+    "copilot": "auto"
   },
   "models": [
     {
@@ -62,6 +64,12 @@
     { "id": "gemini-4-carbon",   "family": "gemini", "line": "gemini:carbon",   "version": "4",   "status": "current" },
     { "id": "gemini-4-hydrogen", "family": "gemini", "line": "gemini:hydrogen", "version": "4",   "status": "current" },
     { "id": "gemini-3.8-flash",  "family": "gemini", "line": "gemini:flash",    "version": "3.8", "status": "current" },
-    { "id": "deepseek-flash",    "family": "deepseek", "line": "deepseek:flash", "version": null, "status": "current", "priced": false }
+    { "id": "gemini-pro-orchestrator-neon",  "family": "gemini", "line": "gemini:orchestrator-neon",   "version": null, "status": "selectable", "lanes": ["antigravity-t3"], "priced": false },
+    { "id": "gemini-pro-orchestrator",       "family": "gemini", "line": "gemini:orchestrator-carbon", "version": null, "status": "selectable", "lanes": ["antigravity-t3"], "priced": false },
+    { "id": "gemini-pro-orchestrator-argon", "family": "gemini", "line": "gemini:orchestrator-argon",  "version": null, "status": "selectable", "lanes": ["antigravity-t3"], "priced": false },
+    { "id": "deepseek-flash",   "family": "deepseek", "line": "deepseek:flash", "version": null, "status": "current", "priced": false },
+    { "id": "grok-4.7",            "family": "grok", "line": "grok:flagship", "version": "4.7", "status": "current", "priced": false },
+    { "id": "grok-4.7-build-fast", "family": "grok", "line": "grok:fast",     "version": "4.7", "status": "current", "priced": false },
+    { "id": "auto",                "family": "copilot", "line": "copilot:auto", "version": null,  "status": "current", "priced": false }
   ]
 }

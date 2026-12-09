@@ -1,10 +1,5 @@
 // scripts/ci-orchestrator/src/adapters/local-exec.ts
-// The local-exec adapter (dispatched, work-profile-gated).
-//
-// Runs a job directly on the local host (last resort, load-gated). available()
-// consults resolveProfile (P2.4): the lane is only "up" when the host is
-// shared/drain AND load is below threshold — protect-local in `focus`. `exec`
-// (a direct `npm test` / job runner) is injected for hermetic tests.
+// The local-exec adapter (dispatched, last resort): available() is "up" only when resolveProfile says shared/drain AND load is below threshold; `exec` is injected for hermetic tests.
 import { type JobAttrs } from "../ledger.js";
 import { type LaneAdapter, type ExecFn, type PollStatus } from "./types.js";
 import { resolveProfile, type LoadSample } from "../workprofile.js";

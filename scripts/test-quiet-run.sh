@@ -475,6 +475,17 @@ assert_rc "non-suite label run of the keyring fixture succeeds" 0 "$KEYRING_RC"
 assert_eq "negative control: a non-suite label leaves it unset" "keyring=unset" "$OUT"
 
 # shellcheck disable=SC2016  # the fixture expands the variable, not this printf
+printf '#!/usr/bin/env bash\necho "keyring=cpuslice=${HEADED_ARM_CPUSLICE-unset}"\n' > "$KEYRING_ABS"
+rm -f "$SCRATCH"/quiet-run-*.log
+(cd "$REPO_ROOT" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
+OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
+assert_eq "suite label exports HEADED_ARM_CPUSLICE=off to the suite" "keyring=cpuslice=off" "$OUT"
+rm -f "$SCRATCH"/quiet-run-*.log
+(cd "$REPO_ROOT" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" other -- bash "$KEYRING_REL" >/dev/null 2>&1)
+OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-other-*.log)
+assert_eq "negative control: a non-suite label leaves HEADED_ARM_CPUSLICE unset" "keyring=cpuslice=unset" "$OUT"
+
+# shellcheck disable=SC2016  # the fixture expands the variable, not this printf
 printf '#!/usr/bin/env bash\necho "keyring=quota=${HIMMEL_QUOTA_DIR-unset} dir=$([ -d "${HIMMEL_QUOTA_DIR:-/nonexistent}" ] && echo yes)"\n' > "$KEYRING_ABS"
 rm -f "$SCRATCH"/quiet-run-suite-*.log
 (cd "$REPO_ROOT" && env -u HIMMEL_QUOTA_DIR TMPDIR="$SCRATCH" HIMMEL_TMP_ROOT="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)

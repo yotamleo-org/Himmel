@@ -16,7 +16,7 @@ import { CODEX_USAGE_PROBE_REMEDY, formatMeasured, readCodexBankCache } from '..
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
 const PROBE = join(TEST_DIR, '..', 'codex-usage-probe.ts');
-const BANK_STATUS = join(TEST_DIR, '..', 'usage-status.ts');
+const USAGE_STATUS = join(TEST_DIR, '..', 'usage-status.ts');
 const STUB = join(TEST_DIR, 'fixtures', 'codex-appserver-stub.mjs');
 
 const BUN_SKIP = (() => {
@@ -224,13 +224,13 @@ test('bank-status CLI: fresh cache measured, missing/stale cache unmeasurable â€
     planType: 'prolite',
     capturedAt: new Date().toISOString(),
   }));
-  const fresh = execFileSync('bun', [BANK_STATUS], {
+  const fresh = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: cache },
   });
   assert.match(fresh, /^claudex funded measured weekly used=20% free=80% resets=\S+Z$/m);
 
-  const missing = execFileSync('bun', [BANK_STATUS], {
+  const missing = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: join(dir, 'absent.json') },
   });
@@ -241,7 +241,7 @@ test('bank-status CLI: fresh cache measured, missing/stale cache unmeasurable â€
     limits: [{ limitId: 'primary', usedPercent: 20, windowDurationMins: 10080, resetsAt: Math.floor(Date.now() / 1000) + 86400 }],
     capturedAt: new Date(Date.now() - 3600_000).toISOString(),
   }));
-  const stale = execFileSync('bun', [BANK_STATUS], {
+  const stale = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: cache, CODEX_USAGE_CACHE_TTL_SECONDS: '1' },
   });
@@ -268,7 +268,7 @@ test('bank-status CLI and probe read the CODEX_USAGE_* names and ignore the reti
     limits: [{ limitId: 'primary', usedPercent: 20, windowDurationMins: 10080, resetsAt: Math.floor(Date.now() / 1000) + 86400 }],
     capturedAt: new Date(Date.now() - 3600_000).toISOString(),
   }));
-  const stale = execFileSync('bun', [BANK_STATUS], {
+  const stale = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: cache, CODEX_BANK_CACHE: join(dir, 'absent.json'),
       CODEX_USAGE_CACHE_TTL_SECONDS: '1', CODEX_BANK_CACHE_TTL_SECONDS: '999999' },

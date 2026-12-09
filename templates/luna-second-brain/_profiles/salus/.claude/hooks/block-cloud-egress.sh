@@ -1,20 +1,7 @@
 #!/usr/bin/env bash
-# salus posture-A EGRESS FLOOR (PreToolUse, all tools).
-#
-# This repo holds medical PHI. The trusted in-session processors of operator
-# decision 1259 (Claude, Codex, Google Antigravity) may read the content; nothing
-# may carry it off the machine. This hook is the STRUCTURAL floor for Claude
-# sessions: it hard-DENIES (exit 2) any tool call that could move PHI to a web or
-# cloud service, plus any network/push/remote command. Antigravity sessions get
-# the same floor from himmel's block-agy-salus-egress.sh through the user-scope
-# backstop; _CLAUDE.salus-floors.md says which floor loads for which harness.
-#
-# Posture: default-ALLOW with a specific DENYLIST (failing closed on every tool
-# would break the local pipeline). On its own parse error it allows — but the
-# denylist patterns are literal substrings of well-known tool names, so a real
-# egress call cannot be missed by a parse slip.
-#
-# Exit: 0 allow · 2 BLOCK (stderr shown to the model).
+# salus posture-A egress floor (PreToolUse, all tools): hard-DENY (exit 2) any call that could move PHI to a web, cloud or network service.
+# Default-allow with a denylist of literal tool names; a parse error allows. Antigravity gets the same floor from himmel's block-agy-salus-egress.sh.
+# Exit: 0 allow, 2 block (stderr shown to the model).
 set -euo pipefail
 
 payload="$(cat 2>/dev/null || true)"

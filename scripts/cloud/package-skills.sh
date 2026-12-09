@@ -1,17 +1,10 @@
 #!/usr/bin/env bash
-# scripts/cloud/package-skills.sh — build the claude.ai upload bundle of the
-# plugin skills a cloud brief actually uses.
-#
-# Cloud sessions do not load plugins, but they load skills enabled on claude.ai.
-# The operator uploads each <skill>.zip at claude.ai (Settings, Skills). Skills
-# kept here are skill-only and self-contained: no hooks, no plugin paths. A
-# skill the repo already ships under .claude/skills (test-audit, unslop) loads
-# from the clone and is deliberately NOT bundled.
+# scripts/cloud/package-skills.sh — build the claude.ai upload bundle of the plugin skills a cloud brief uses.
+# Skills already under .claude/skills load from the clone and are NOT bundled.
 #
 # Usage:
 #   package-skills.sh [--out <dir>]   write <dir>/<skill>.zip per listed skill
-#                                     (default: ${TMPDIR:-/tmp}/himmel-cloud-skills;
-#                                     never inside the repo, so no artifact is committed)
+#                                     (default: $TMPDIR/himmel-cloud-skills; never inside the repo)
 #   package-skills.sh --list          print the skill names and their source dirs
 # Seams: HIMMEL_CLOUD_SKILLS_DIR (default marketplace/plugins/lean-skills/skills),
 # HIMMEL_CLOUD_SKILLS_LIST (space-separated; default below).

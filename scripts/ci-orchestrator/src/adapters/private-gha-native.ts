@@ -1,11 +1,6 @@
 // scripts/ci-orchestrator/src/adapters/private-gha-native.ts
-// The self-hosted-runner adapter (OBSERVE-ONLY, native).
-//
-// The VM registered as a GitHub self-hosted runner runs native `on: pull_request`
-// jobs — GitHub SCHEDULES them, we do not dispatch (I2). So dispatch() is a no-op:
-// the adapter only OBSERVES. available() reports runner status from
-// `gh api .../actions/runners`; poll() reads a native run's status via
-// `gh run view`. `exec` (a `gh` shell-out) is injected for hermetic tests.
+// The self-hosted-runner adapter (OBSERVE-ONLY, native): GitHub SCHEDULES native `on: pull_request` jobs (I2), so dispatch() is a no-op.
+// available() reads `gh api .../actions/runners` and poll() reads `gh run view`; `exec` is injected for hermetic tests.
 import { type JobAttrs } from "../ledger.js";
 import { type LaneAdapter, type ExecFn, type PollStatus } from "./types.js";
 

@@ -165,6 +165,18 @@ marketplace manifest, else `./skills`. A path that is itself a skill (has `SKILL
 skill; a directory is scanned one level for children with `SKILL.md`. A plugin that is not
 installed is skipped with a warning; one with no skills adds nothing.
 
+agy names a skill by its directory, so a `SKILL.md` at the plugin's install root (a version
+directory such as `.../ai-image-prompts/1796674a0e73`) would be listed under that version hash. For
+such a root skill the generator names it by the `name:` in the `SKILL.md` frontmatter (the plugin
+name when that is absent or not made of letters, digits, `.`, `_`, `-`) and `--apply` links
+`${HIMMEL_AGY_SKILL_CACHE:-$HOME/.himmel/cache/agy-skills}/plugin-roots/<plugin id>/<name>` to the
+install directory; the entry is that `plugin-roots/<plugin id>` directory with `include_only:
+["<name>"]`. A plugin update repoints the link on the next `--apply`; `--dry-run` prints `would
+link` and `--check` exits 1 while a link is missing or stale. A root directory already named like
+its skill keeps the plain entry. A real directory at the link path is refused (rc 2). Whether agy
+follows a symlinked skill directory is not verified here; `--smoke`'s `skills` line (a `SKILL.md`
+under every entry) is the check on a station.
+
 Pinned skills are fetched at the exact commit into
 `${HIMMEL_AGY_SKILL_CACHE:-$HOME/.himmel/cache/agy-skills}/<repo>@<commit>` and the checkout's
 `HEAD` must equal the commit, or the run stops (rc 2).

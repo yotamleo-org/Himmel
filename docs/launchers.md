@@ -8,8 +8,11 @@ or a low balance. Launchers live in `scripts/`; the delegation registry that
 decides which lane a task goes to is `scripts/lanes/lanes.json` (inspect it with
 `/lanes`).
 
-Egress is governed by one policy file, `scripts/guardrails/egress-matrix.json`.
-No launcher has a `--force` bypass around it.
+Egress is governed by one policy file, `scripts/guardrails/egress-matrix.json`,
+which `claude-openrouter` and `claude-deepseek` consult with no override.
+`claude-codex` guards the workspace instead: a PHI-marked workspace has no
+override, and `--force` (here and on `claude-openrouter`) overrides only the
+workspace egress denylist.
 
 ## Status at a glance
 
@@ -30,8 +33,8 @@ The launchers share a convention:
 | Exit | Meaning |
 |---|---|
 | 2 | Missing API key, or `claude` / a required dependency not on `PATH` |
-| 3 | Egress or PHI-guard refusal (also: `node` missing, so the matrix cannot be consulted) |
-| 4 | Config-directory seed failed |
+| 3 | Egress, PHI-marker or workspace-guard refusal (also: `node` missing, so the matrix cannot be consulted; for `claude-codex`, a refused flag or setting such as `--bare`, a backend `env` override, or a proxy URL that is not loopback) |
+| 4 | Config-directory seed failed (`claude-codex` also: `~/.claude/settings.json` is missing) |
 | 5 | Remaining credit or balance below the floor, or unknown (OpenRouter, DeepSeek) |
 
 Every launcher is `bash` 3.2-safe. Keys come from the process environment
@@ -102,12 +105,17 @@ consecutive verified passes exist in the flow-runs ledger. Lane routing,
 effort, the readiness gate and the `CLAUDEX_LANE_OK` marker:
 [internals/lane-calibration.md](internals/lane-calibration.md#claudex-worker--implementor-default-operating-model).
 
-| Variable | Default | Effect |
-|---|---|---|
-| `CODEX_MODEL` | `gpt-6.2-sol` | Main model slug |
-| `CLAUDE_CODE_EFFORT_LEVEL` | `xhigh` | Effort sent to the Codex model; a per-dispatch export or `spawn-claudex --effort` overrides it |
-| `CODEX_HAIKU`, `CODEX_SUBAGENT_MODEL` | `CODEX_MODEL` | Small-model and subagent slugs |
-| `CODEX_CONTEXT_WINDOW` | `272000` | Compaction window. The launcher notes OpenAI’s API pricing threshold above 272k input and warns above about 372k based on earlier proxy measurements. `spawn-claudex --context-tier 272k\|353k\|900k` sets it per dispatch and always overrides an ambient value (unstated = 272k, the cheapest); `dispatch-codex-exec.sh` takes the same flag with the same rule, and `/lanes` shows the default and the enum on each of those lanes; the tier used is recorded as `context_tier` in the session `meta.json` |
+The model, proxy URL and context-window defaults are in the env table of the
+[catalog section](tooling-catalog.md#claude-codex). Two settings are described only here:
+
+- `CLAUDE_CODE_EFFORT_LEVEL` defaults to `xhigh`, the effort sent to the Codex
+  model; a per-dispatch export or `spawn-claudex --effort` overrides it.
+- `spawn-claudex --context-tier 272k|353k|900k` sets the compaction window
+  (`CODEX_CONTEXT_WINDOW`) per dispatch and always overrides an ambient value;
+  unstated means 272k, the cheapest. `dispatch-codex-exec.sh` takes the same
+  flag with the same rule, `/lanes` shows the default and the enum on each of
+  those lanes, and the tier used is recorded as `context_tier` in the session
+  `meta.json`.
 
 Select Astra for a direct launch with
 `CODEX_MODEL=gpt-6.2-astra bash scripts/claude-codex`. Set `CODEX_MODEL`

@@ -1,13 +1,7 @@
 // scripts/ci-orchestrator/src/dedup.ts
-// Submit-time reductions (resolves B5).
-//
-// The two trivially-safe reductions the spec §Guard explicitly allows. These are
-// ROUTING, not skips: a reduced job is either not-enqueued (its check reuses a
-// prior verdict) or replaced by the doc-check subset — never dropped silently.
+// Submit-time reductions (resolves B5). These are ROUTING, not skips: a reduced job is not-enqueued (reuses a prior verdict) or replaced by the doc-check subset, never dropped silently.
 //   (1) doc-only diff → keep only the doc-safe light gate, drop the code matrix.
-//   (2) content-hash dedup: a `deterministic` job whose treeHash matches a prior
-//       success verdict is reused, not re-run. `deterministic:false` is ALWAYS
-//       enqueued (never reused).
+//   (2) content-hash dedup: a `deterministic` job whose treeHash matches a prior success verdict is reused; `deterministic:false` is ALWAYS enqueued.
 import { type JobAttrs, type JobState } from "./ledger.js";
 
 export const DOC_SAFE_JOBS = new Set<string>(["ci-quick", "lint"]);

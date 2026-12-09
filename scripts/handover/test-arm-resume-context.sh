@@ -32,6 +32,7 @@
 # assertions therefore go through assert_contains_either and accept either
 # rendering.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 ARM="$(cd "$(dirname "$0")" && pwd)/arm-resume.sh"
 [ -x "$ARM" ] || chmod +x "$ARM"
@@ -362,7 +363,7 @@ arm_j() {
     local cache="$1" ho="$2"; shift 2
     env HIMMELCTL_CACHE_DIR="$cache" FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 "$@" \
         SCHTASKS_CMD="$REAL_SCHED/schtasks" PATH="$REAL_SCHED:$PATH" \
-        bash "$ARM" --time "$(future_time)" --handover "$ho" 2>&1
+        bash "$ARM" --time "$(future_time)" --handover "$ho" --no-automerge 2>&1
 }
 
 case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
@@ -377,6 +378,7 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         rc=$?
         assert_rc "j1: chief arm exits 0" 0 "$rc"
         assert_contains "j1: success is post-verify earned" 'RESUME ARMED for' "$out"
+        assert_contains "j1: the arm is not automerge, whatever the station policy config says" 'automerge=0' "$out"
         TITLE_J1=$(job_title "$REAL_SCHED/job.body")
         assert_contains "j1: precondition, the launch command names the session" 'arm-context-chief' "$TITLE_J1"
         assert_contains "j1: the reason line spells the source like headed-arm.sh" 'context=1m (default)' "$out"
@@ -403,7 +405,7 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         HO_J3=$(make_handover "arm-context-explicit-chief.md")
         rm -f "$REAL_SCHED/job.body"
         out=$(FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 HIMMELCTL_CACHE_DIR="$CACHE_J" SCHTASKS_CMD="$REAL_SCHED/schtasks" PATH="$REAL_SCHED:$PATH" \
-            bash "$ARM" --time "$(future_time)" --handover "$HO_J3" --context standard 2>&1)
+            bash "$ARM" --time "$(future_time)" --handover "$HO_J3" --context standard --no-automerge 2>&1)
         TITLE_J3=$(job_title "$REAL_SCHED/job.body")
         assert_contains "j3: explicit --context spells (explicit)" 'context=standard (explicit)' "$out"
         assert_contains "j3: the row carries source=explicit" "session=$TITLE_J3 context=standard source=explicit " "$(cat "$CACHE_J/launch-logs/$TITLE_J3.log" 2>/dev/null)"

@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
-# Pre-push hook: refuse force-push to protected refs.
-#
-# Stdin contract (per git): "local_ref local_sha remote_ref remote_sha" per
-# line, where:
-# - remote_sha = 0000... if the remote ref does not exist (new branch).
-# - Otherwise: a force-push is detected when remote_sha is NOT reachable
-#   from local_sha (i.e., the push would overwrite history on the remote).
-#
-# Behavior:
-# - Force-push to main / refs/heads/main → hard refuse (exit 1).
-# - Force-push to any other ref → warn (rc=0). Defense-in-depth.
-#
-# Bypass: SKIP_FORCE_PUSH_GATE=1 git push --force-with-lease ...
-#         (only honored for non-main refs).
+# Pre-push hook: refuse a rewrite of protected refs. Reads git's "local_ref local_sha remote_ref remote_sha" lines;
+# a rewrite is a remote_sha not reachable from local_sha. On main → exit 1; on any other ref → warn, rc=0.
+# Bypass for non-main refs only: SKIP_FORCE_PUSH_GATE=1 on the push command.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

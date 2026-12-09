@@ -555,7 +555,7 @@
       "summary": "Operator decisions, bank lift, trust-path policy. The chief never asks a blocking question.",
       "sources": [
         {
-          "file": "docs/handover/running-a-chief.md",
+          "file": "docs/handover/chief-sections/rulings.md",
           "anchor": "A worker that hits something it cannot decide reports to the chief"
         }
       ],
@@ -1983,7 +1983,7 @@
       "condition": "the PR's fault; every push needs its own review round",
       "sources": [
         {
-          "file": "docs/handover/running-a-chief.md",
+          "file": "docs/handover/chief-sections/merges-and-fork-prs.md",
           "anchor": "The automated review ledger is keyed by head sha, so **every push needs its own review"
         }
       ],

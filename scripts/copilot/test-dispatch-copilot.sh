@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# Hermetic tests for dispatch-copilot.sh.
-# No real copilot install: COPILOT_BIN injects a stub that records its argv
-# and cwd. Asserts the lane invariants: physical-path worktree containment,
-# the allow-list (banned flags refused by name, unknown dash flags refused by
-# the catch-all), the composed permission grants, the auto-model pin, the
-# COPILOT_ALLOW_ALL_FALLBACK opt-in, and the per-lane ledger.
+# Hermetic tests for dispatch-copilot.sh: COPILOT_BIN injects a stub that records argv and cwd (no real copilot install).
+# Asserts physical-path worktree containment, the flag allow-list, the composed grants, the auto-model pin, the COPILOT_ALLOW_ALL_FALLBACK opt-in and the ledger.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

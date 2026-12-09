@@ -25,7 +25,7 @@ import { readAdmissions, underTmp } from './admissions-ledger.js';
 import { parseFrozen } from './version-freeze.js';
 import { coreCheckBatch, coreGroupLines, loadCoreInputs } from './core-check.js';
 import {
-  ack, apply, bucketCheck, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
+  ack, apply, bucketCheck, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
   type ApprovalAlert, type Ctx, type FoldItem, type JiraPort, type Judge, type RunRecord, type StateOut,
 } from '../release/engine.js';
 import { signCheck, signerCheck, specSigner, type SignerAlert } from '../release/spec-sign.js';
@@ -865,6 +865,31 @@ export function registerRelease(program: Command): void {
           : { verbatim: readBodyFile(o.verbatimFile as string, '--verbatim-file').trim() }),
       });
       console.log(`${r.id} recorded; cite it as --authority operator --ref ${r.id}`);
+    });
+  operator.command('repin <release>')
+    .description('Record that a pinned decision file drifted; appends a row, never replaces the original pin')
+    .requiredOption('--row <id>', 'The operator row whose pin drifted')
+    .requiredOption('--class <class>', 'header | framing | superseding (superseding is flagged for chief review)')
+    .requiredOption('--reason <text>', 'Why the file drifted')
+    .option('--prior-bytes <path>', 'The bytes the row was signed on (mandatory)')
+    .action((release: string, o: { row: string; class: string; reason: string; priorBytes?: string }) => {
+      const r = repin(ctxFor(release), { row: o.row, cls: o.class, reason: o.reason, priorBytes: o.priorBytes });
+      console.log(`${r.id} repin of ${o.row} (${o.class})${o.class === 'superseding' ? '; flagged for chief review' : ''}`);
+    });
+  operator.command('repin-review <release>')
+    .description('Record the chief\'s review of a superseding repin row; until then pin-check fails closed on PIN REVIEW')
+    .requiredOption('--row <id>', 'The superseding repin row (from `repin`)')
+    .requiredOption('--note <text>', 'What the chief reviewed')
+    .action((release: string, o: { row: string; note: string }) => {
+      const r = repinReview(ctxFor(release), { row: o.row, note: o.note });
+      console.log(`${r.id} review of ${o.row}`);
+    });
+  operator.command('pin-check <release>')
+    .description('Check every decision-file pin resolves to the bytes it was signed on; exit 1 on drift')
+    .action((release: string) => {
+      const r = pinCheck(ctxFor(release));
+      for (const l of r.lines) console.log(l);
+      if (!r.ok) process.exitCode = 1;
     });
   operator.command('go-answer')
     .description('Record the operator\'s Telegram answer to a go-code ask (the bypass service only; refused in any Claude session)')

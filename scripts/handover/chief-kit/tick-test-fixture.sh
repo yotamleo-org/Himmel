@@ -164,7 +164,7 @@ STUB
 printf '%s\n' '    1     0 40-00:00:01 /sbin/init' > "$W/ps-none.txt"
 cat > "$W/bin/bun" <<'STUB'
 #!/usr/bin/env bash
-printf '%s\n' "${STUB_BANK_ROW-claudex funded measured 5h used=12% free=88%; weekly used=34% free=66%}"
+printf '%s\n' "${STUB_USAGE_ROW-claudex funded measured 5h used=12% free=88%; weekly used=34% free=66%}"
 STUB
 cp "$HERE/../../lanes/ceiling-conformance.sh" "$W/repo/scripts/lanes/ceiling-conformance.sh"
 cp "$HERE/../../lanes/lib/claude-sessions.sh" "$W/repo/scripts/lanes/lib/claude-sessions.sh"

@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
-# Generate CHANGELOG.md from conventional-commit history (newest first), grouped
-# by version tag: `## [Unreleased]` for commits after the newest version tag,
-# then one `## [<tag>] - <date>` section per release, newest release first.
-# With NO version tags (the pre-first-release state) the output is a single
-# `## [Unreleased]` over all history — byte-identical to the pre-version-tag
-# generator, so a tagless repo sees no churn.
-# Non-conventional/merge/revert → ### Other.
-# Ticket keys (any case) and a trailing `(#n)` are stripped from every subject.
-# A tag whose docs/release/<tag>-notes.md passes gen-release-notes.sh --check
-# renders that file (the tag's own copy) as its section; while VERSION names no
-# tag yet, the working tree's notes file is read the same way and a failing
-# file, or one with no release date, exits 1.
-# Fully generated; do not hand-edit. Idempotent on immediate re-run.
-#
-# Usage:
-#   gen-changelog.sh            regenerate CHANGELOG.md in place
-#   gen-changelog.sh --check    write nothing; exit 1 if the committed file is
-#                               stale (prints the missing-entry count). This is
-#                               the staleness primitive the morning report and
-#                               the release step read.
+# Generate CHANGELOG.md in plain English from the commit history, newest release first.
+# Usage: bash scripts/gen-changelog.sh [--check]   (--check prints OK or STALE and writes nothing)
 set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 OUT="$ROOT/CHANGELOG.md"
@@ -42,23 +24,141 @@ trap 'exit 143' TERM
 VERSION_TAG_GLOB='v[0-9]*'
 VERSION_TAG_RE='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
 
+# shellcheck disable=SC2016
+CL_CLASSIFY_AWK='
+function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+function cap(s) { return toupper(substr(s, 1, 1)) substr(s, 2) }
+function jargon(t, skipid,   l) {
+    l = tolower(t)
+    if (l ~ /scripts\/|docs\/|\.github|node_modules/) return 1
+    if (l ~ /\.(sh|mjs|cjs|js|ts|py|json|jsonl|tsv|yml|yaml|toml|md|html|lock)([^a-z0-9]|$)/) return 1
+    if (l ~ /(^|[^a-z0-9-])--[a-z]/) return 1
+    if (l ~ /(^|[^a-z0-9])(feat|fix|chore|docs|test|refactor|perf|ci|build|style)(\([^)]*\))?:/) return 1
+    if (l ~ /#[0-9]+/ || (!skipid && l ~ /[a-z]+-[0-9]+/)) return 1
+    if (l ~ /(^|[^a-z0-9])(guard|block|require|wire|enforce|deny|chief|worker)-[a-z]/) return 1
+    if (l ~ /[a-z]+-[a-z]+-[a-z]+/) return 1
+    if (l ~ /(pre|post)-(commit|push|merge|tool)|session-(start|end)|(pre|post)tooluse|session(start|end)/) return 1
+    if (l ~ /(^|[^a-z0-9])(hooks?|guards?|chiefs?|workers?|critics?|subagents?|retask|nonce|allowlist|denylist|sentinel|shards?|lint|linter|linters|fixtures?|ledger|mcp|stdin|stdout|stderr|pid|symlinks?|regex|argv|bash|awk|sed|bus|pr|prs|ci|cr|operator|bank|banks|ruling|ruled|specs?|escalations?|dispatch|dispatched|legs?|daem(on)|bridge|probe|preflight|profiles?|bypass|claudex|sandbox|srt|agy|slice|wave|usd)([^a-z0-9]|$)/) return 1
+    if (l ~ /(^|[^a-z0-9])[a-z][0-9]+[a-z]?([^a-z0-9]|$)/ || l ~ /\$[0-9]/) return 1
+    if (l ~ /[a-z]+_[a-z]+/ || t ~ /[A-Z][A-Z0-9]*_[A-Z0-9_]+/) return 1
+    if (l ~ /\/[a-z0-9_.-]+\/[a-z]/) return 1
+    if (l ~ /[a-z][a-z]+\.[a-z][a-z][a-z]+/) return 1
+    return 0
+}
+function sentence(s) {
+    if (match(s, /[.!?]( |$)/)) return substr(s, 1, RSTART)
+    return s
+}
+function summary(body,   n, ln, i, started, out, s1, rest, s2, both) {
+    n = split(body, ln, "\n"); started = 0; out = ""
+    for (i = 1; i <= n; i++) {
+        if (!started) { if (ln[i] ~ /^## User summary[ \t]*$/) started = 1; continue }
+        if (ln[i] ~ /^##/) break
+        if (ln[i] ~ /^[ \t]*$/) { if (out != "") break; continue }
+        out = out (out == "" ? "" : " ") trim(ln[i])
+    }
+    if (out == "" || out ~ /^([-*|`]|[0-9]+[.)] )/) return ""
+    s1 = sentence(out)
+    rest = trim(substr(out, length(s1) + 1))
+    both = s1
+    if (rest != "") { s2 = sentence(rest); both = s1 " " s2 }
+    if (length(both) <= 300 && !jargon(both)) return both
+    if (length(s1) <= 200 && !jargon(s1)) return s1
+    return ""
+}
+BEGIN {
+    RS = "\036"
+    n = split("config-ui:Config UI|jira:Jira|telegram:Telegram|graphify:Graphify|lanes:Model lanes|api-lane:API lane|qmd:Search|himmelctl:himmelctl|update:Updates|doctor:Doctor|obsidian-triage:Obsidian triage|release:Releases|setup:Setup|t3:T3 Code|codex:Codex|ci:CI", pair, "|")
+    for (i = 1; i <= n; i++) { split(pair[i], kv, ":"); area[kv[1]] = kv[2] }
+    n = split("config-ui jira telegram graphify qmd himmelctl update doctor obsidian-triage release setup codex", uf, " ")
+    for (i = 1; i <= n; i++) user[uf[i]] = 1
+}
+{
+    rec = $0; sub(/^\n+/, "", rec)
+    if (rec == "") next
+    nl = index(rec, "\n")
+    if (nl == 0) { subj = rec; body = "" }
+    else {
+        subj = substr(rec, 1, nl - 1)
+        rest = substr(rec, nl + 1); k = index(rest, "\037")
+        body = k ? substr(rest, k + 2) : ""
+    }
+    TAB = "\t"
+    if (match(subj, /^[a-z]+\([^)]*\)!?:+ /)) {
+        type = substr(subj, 1, index(subj, "(") - 1)
+        scope = substr(subj, index(subj, "(") + 1, index(subj, ")") - index(subj, "(") - 1)
+        text = trim(substr(subj, RLENGTH + 1))
+        lab = (scope in area) ? area[scope] : cap(scope)
+        head = text; sub(/\.+$/, "", head); head = cap(head)
+        sm = summary(body)
+        if (jargon(head) && sm != "") {
+            head = sentence(sm); sm = trim(substr(sm, length(head) + 1))
+            sub(/\.+$/, "", head)
+        }
+        if ((type == "feat" || type == "fix") && (scope in user) && head != "" && length(head) <= 160 && !jargon(head)) {
+            print (type == "feat" ? 1 : 2) TAB lab TAB "- **" head "**" (sm == "" ? "" : " — " sm)
+        } else print 5 TAB lab TAB 1
+        next
+    }
+    if (subj ~ /^feat[:(]/) { rank = 1; legacy = 1 }
+    else if (subj ~ /^fix[:(]/) { rank = 2; legacy = 1 }
+    else if (subj ~ /^chore[:(]/) { rank = 3; legacy = 0 }
+    else if (match(subj, /^(refactor|docs|test|ci|build|perf|style)[:(]/)) { ty = substr(subj, 1, RLENGTH - 1); print 5 TAB ((ty in area) ? area[ty] : cap(ty)) TAB 1; next }
+    else { rank = 4; legacy = 0 }
+    t = subj
+    if (legacy) { i = index(subj, ": "); if (i) t = substr(subj, i + 2) }
+    if ((legacy || rank == 4) && jargon(t, 1)) { print 5 TAB "Other" TAB 1; next }
+    print rank TAB "" TAB "- " t
+}
+'
+
+# shellcheck disable=SC2016
+CL_FORMAT_AWK='
+function flush_hood() {
+    if (hood_area == "") return
+    if (hood_n >= 20) printf "- %s: %d change%s\n", hood_area, hood_n, (hood_n == 1 ? "" : "s")
+    else { rest_n += hood_n; rest_areas++ }
+    hood_area = ""; hood_n = 0
+}
+BEGIN { FS = "\t"; rank = 0 }
+{
+    if ($1 != rank) {
+        flush_hood()
+        rank = $1; cur = ""
+        print ""
+        if (rank == 1) print "### Added"
+        else if (rank == 2) print "### Fixed"
+        else if (rank == 3) print "### Changed"
+        else if (rank == 4) print "### Other"
+        else {
+            print "### Under the hood"; print ""
+            print "Internal work and changes too technical to describe here; the git log has the per-commit record."
+            print ""
+        }
+    }
+    if (rank == 5) {
+        if ($2 != hood_area) { flush_hood(); hood_area = $2 }
+        hood_n++
+        next
+    }
+    if ($2 != "" && $2 != cur) { print ""; print "#### " $2; cur = $2 }
+    print $3
+}
+END {
+    flush_hood()
+    if (rest_n > 0) printf "- Everything else: %d change%s across %d area%s\n", rest_n, (rest_n == 1 ? "" : "s"), rest_areas, (rest_areas == 1 ? "" : "s")
+}
+'
+
 render() {
     local heading="$1" range="${2:-}"
-    local added="" fixed="" changed="" other="" subj
-    while IFS= read -r subj; do
-        case "$(cc_classify "$subj")" in
-            feat)    added="${added}- ${subj#*: }"$'\n';;
-            fix)     fixed="${fixed}- ${subj#*: }"$'\n';;
-            changed) changed="${changed}- ${subj}"$'\n';;
-            *)       other="${other}- ${subj}"$'\n';;
-        esac
-    done < <(git log --no-merges --format='%s' ${range:+"$range"} | cc_strip_keys)
     echo
     echo "$heading"
-    [ -n "$added" ]   && { echo; echo "### Added";   printf '%s' "$added"; }
-    [ -n "$fixed" ]   && { echo; echo "### Fixed";   printf '%s' "$fixed"; }
-    [ -n "$changed" ] && { echo; echo "### Changed"; printf '%s' "$changed"; }
-    [ -n "$other" ]   && { echo; echo "### Other";   printf '%s' "$other"; }
+    git log --no-merges --format='%s%n%x1f%n%b%x1e' ${range:+"$range"} \
+        | cc_strip_keys \
+        | LC_ALL=C awk "$CL_CLASSIFY_AWK" \
+        | LC_ALL=C sort -s -t $'\t' -k1,1n -k2,2 \
+        | LC_ALL=C awk "$CL_FORMAT_AWK"
     return 0
 }
 

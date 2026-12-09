@@ -1,15 +1,6 @@
 // scripts/ci-orchestrator/src/ledger.ts
-// The CI queue event ledger.
-//
-// A single-writer, append-only JSONL event log, reduced to current state. Mirrors
-// the quota-gauge.jsonl model the codebase already ships and hardened on Windows
-// (atomic single-line O_APPEND). Leases are events in the SAME log (claim /
-// lease-renew / lease-expire / complete) — no lockfile, no sqlite.
-//
-// The single writer is the VM daemon (OQ1 B2/B3): the local daemon never appends
-// directly; all mutations go through the VM's HTTP API (P3.3), whose single Node
-// event loop serializes them. The path resolver has a byte-identical bash twin at
-// scripts/lib/ci-queue-ledger-path.sh (parity-tested).
+// The CI queue event ledger: a single-writer (the VM daemon), append-only JSONL log reduced to current state; leases are events in the same log (no lockfile, no sqlite).
+// The path resolver has a byte-identical bash twin at scripts/lib/ci-queue-ledger-path.sh (parity-tested).
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";

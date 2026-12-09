@@ -66,13 +66,15 @@ test('T3 thread lanes resolve without headless dispatch recipes', () => {
   for (const id of ['gemini-4-argon', 'gemini-3.8-flash']) {
     assert.equal(models[id], undefined, `${id} is retired from consumer Antigravity/T3`);
   }
-  const geminiIds = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen'];
+  const orchestratorIds = ['gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'gemini-pro-orchestrator-argon'];
+  const geminiIds = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen', ...orchestratorIds];
   const claudeIds = ['claude-opus-5-5', 'claude-sonnet-5-5'];
   for (const id of [...geminiIds, ...claudeIds]) assert.ok(models[id], `${id} is on the antigravity-t3 lane`);
   for (const id of [...geminiIds, ...claudeIds]) {
     if (!['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen'].includes(id)) assert.equal(models[id].model_class, 'none', `${id} tier stays unmeasured`);
     assert.deepEqual(models[id].quota.accessPaths, [{ kind: 'subscription', windows: ['5h', 'weekly'] }], `${id} names its measured windows`);
   }
+  for (const id of orchestratorIds) assert.equal(models[id].efforts, undefined, `${id} has a fixed effort: no efforts list`);
   const bankOf = (id) => models[id].quota.bank;
   assert.equal(new Set(geminiIds.map(bankOf)).size, 1, 'every Gemini model draws the one Gemini group');
   assert.equal(new Set(claudeIds.map(bankOf)).size, 1, 'both Claude models draw the one Claude and GPT group');

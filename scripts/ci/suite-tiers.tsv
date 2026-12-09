@@ -253,8 +253,10 @@ scripts/cr/test-live-gate-e2e.sh	pr	trust-path
 scripts/cr/test-mark-deferred-escape.sh	local	behaviour suite, backfilled
 scripts/cr/test-orphan-check.sh	pr	trust-path
 scripts/cr/test-panel-first-pass.sh	pr	trust-path
+scripts/cr/test-pr-check-collect.sh	pr	trust-path
 scripts/cr/test-pr-check-context.sh	pr	trust-path
 scripts/cr/test-pr-check-env.sh	pr	trust-path
+scripts/cr/test-pr-check-finish.sh	pr	trust-path
 scripts/cr/test-pr-check-outside.sh	pr	trust-path
 scripts/cr/test-pr-check-pair.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cr/test-pr-check-rounds-b.sh	local	part b of test-pr-check-rounds.sh, same behaviour suite
@@ -522,6 +524,7 @@ scripts/handover/test-cache-health-line.sh	local	behaviour suite, 0 catches in t
 scripts/handover/test-cap-reset-time.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-compound-distill.sh	local	behaviour suite, new
 scripts/handover/test-compound-extract.sh	local	behaviour suite, new
+scripts/handover/test-fleet-slice-exec.sh	local	new since the audit, behaviour suite
 scripts/handover/test-flush.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-friction-gate-docs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-generate-morning-briefing.sh	pr	flow-miss
@@ -1127,6 +1130,7 @@ scripts/test-doctor-cadence.sh	local	behaviour suite, 0 catches in the 400-PR au
 scripts/test-e2e-provenance-settings.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-e2e-symmetry-isolation.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-e2e-symmetry.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/test-gen-changelog-plain.sh	local	behaviour suite for the plain-English changelog format
 scripts/test-handover-link.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-himmel-doctor-b.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-himmel-doctor-c.sh	local	behaviour suite, 0 catches in the 400-PR audit window

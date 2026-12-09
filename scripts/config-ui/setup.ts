@@ -13,6 +13,7 @@ import { readConfLayers } from "./conf-layers";
 import { telegramGroups } from "./telegram-groups";
 import { projectModeForge } from "../lib/project-mode.mjs";
 import manifest from "../himmelctl/lib/secrets-manifest.json";
+import { REDACTED } from "../himmelctl/lib/redact.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -35,11 +36,18 @@ const EXAMPLES: Record<string, string> = {
   JIRA_PROJECT_KEY: "ABC",
 };
 
+const isRedactedSentinel = (v: string): boolean => v === REDACTED || /^[*•●·]+$/.test(v) || /^\[?stored\]?$/i.test(v);
+
 const gitCheckIgnore = (file: string): boolean => {
   try { execFileSync("git", ["check-ignore", "-q", file], { cwd: dirname(file), stdio: "ignore", timeout: 10_000 }); return true; }
   catch { return false; }
 };
 const ctxOf = (o: SetupOpts) => ({ home: o.home, himmelRoot: o.himmelRoot, projectRoot: o.projectRoot, env: o.env, gitCheckIgnore });
+
+function secretState(name: string, ctx: ReturnType<typeof ctxOf>) {
+  const status = store.detect(name, ctx).status;
+  return { status, stored: status === "set" };
+}
 
 function commitRules(home: string) {
   const kv = readConfLayers({ HOME: home });
@@ -103,7 +111,7 @@ export async function setupState(o: SetupOpts & AccountOpts) {
   const ctx = ctxOf(o);
   return {
     account: account(o),
-    secrets: entries.map((e) => ({ name: e.name, feature: e.feature ?? "", required: e.required ?? "", collect: e.collect, example: EXAMPLES[e.name] ?? "", status: store.detect(e.name, ctx).status })),
+    secrets: entries.map((e) => ({ name: e.name, feature: e.feature ?? "", required: e.required ?? "", collect: e.collect, example: EXAMPLES[e.name] ?? "", ...secretState(e.name, ctx) })),
     commit: commitRules(o.home),
     testProject: readConfLayers({ HOME: o.home }).JIRA_TEST_PROJECT?.trim() || null,
     choices: choices(o),
@@ -164,6 +172,7 @@ export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { service
   if (b.op !== "set" && b.op !== "remove") return fail(400, "op must be set or remove");
   const set = b.op === "set";
   if (set && typeof b.value !== "string") return fail(400, "value required");
+  if (set && isRedactedSentinel(b.value as string)) return fail(400, "value required: a redacted placeholder is not a new value, so the stored one is kept");
   if (!set && b.value !== undefined) return fail(400, "remove takes no value");
   if (o.serviceMode && !o.session) return fail(403, "service mode: log in at /login to save a secret, or run `himmelctl ui` for a window that can");
   const action = set ? "secret.set" : "secret.remove";

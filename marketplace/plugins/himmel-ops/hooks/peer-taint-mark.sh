@@ -44,6 +44,8 @@ if ! sid=$(jq -r '.session_id // "" | if type == "string" then . else error("typ
     exit 2
 fi
 [ -n "$sid" ] || exit 0
+tool=$(jq -r '.tool_name // "" | if type == "string" then . else "" end' <<<"$input" 2>/dev/null) || tool="" # swallow-ok: an unreadable tool_name stays on the verify path
+case "$tool" in mcp__t3-code__t3_thread_read|mcp__t3-code__t3_thread_list|mcp__t3-code__t3_thread_search|mcp__t3-code__t3_thread_wait) exit 0 ;; esac
 case "$sid" in *[!A-Za-z0-9-]*) echo "peer-taint-mark: invalid session_id" >&2; exit 2 ;; esac
 [ "${#sid}" -le 64 ] || { echo "peer-taint-mark: invalid session_id" >&2; exit 2; }
 

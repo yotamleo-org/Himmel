@@ -1,18 +1,7 @@
 // scripts/ci-orchestrator/src/act-matrix.ts
-// The type + data surface the routing core depends on.
-//
-// The `act` compatibility matrix classifies every job in .github/workflows/ci.yml
-// by whether nektos/act can run it faithfully in Docker, its OS set, and whether
-// it's a heavy worker. Consumed by routing.ts (act-exec eligibility) and dedup.ts.
-//
-// SCOPE (this P2 slice): the TYPES, the committed `act-matrix.json` (authored
-// from static analysis of ci.yml), and `loadMatrix()` (reads the committed JSON,
-// zero-dep). The empirical fidelity classification (run each job under `act` on
-// the VM — plan P1.1 Step 4) and the YAML `jobsInWorkflows()` discovery helper
-// are the P1 infra chunk (they need the live VM / a YAML parser) and are NOT in
-// this slice. The `fidelity` values below are STATIC best-effort, pending that
-// live verification — loadMatrix + the shape test validate structure, not the
-// fidelity verdict.
+// The type + data surface the routing core depends on: the `act` compatibility matrix classifies each ci.yml job
+// by whether nektos/act runs it faithfully in Docker, its OS set and heavy-worker status; consumed by routing.ts and dedup.ts.
+// The `fidelity` values are STATIC best-effort pending live VM verification; loadMatrix and the shape test validate structure, not the verdict.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";

@@ -1,16 +1,7 @@
 // scripts/ci-orchestrator/src/server.ts
-// The VM-owned queue HTTP API (resolves OQ1 transport).
-//
-// The VM daemon is the SINGLE writer (OQ1 B2/B3). Its one Node event loop
-// SERIALIZES /submit and /claim, so claim exclusivity is a property of
-// server-side sequential handling — not a distributed CAS over a shared file. The
-// /claim handler parses the body (async), then runs its read→pick→grantClaim
-// section FULLY SYNCHRONOUSLY (no await in between): Node runs each callback to
-// completion, so two concurrent /claim requests can never both see the same job
-// free. That guarantee is proven by the P3.3 Promise.all race test.
-//
-// Auth = a shared bearer token (HIMMEL_CI_QUEUE_TOKEN, env only, never committed).
-// Bind localhost/LAN; the local daemon reaches it at the vmsdk-resolved address.
+// The VM-owned queue HTTP API (resolves OQ1 transport); the VM daemon is the SINGLE writer and its one event loop serializes /submit and /claim.
+// INVARIANT: the /claim handler runs its read→pick→grantClaim section FULLY SYNCHRONOUSLY (no await after the body parse), so two concurrent claims never see the same job free.
+// Auth = a shared bearer token (HIMMEL_CI_QUEUE_TOKEN, env only, never committed); bind localhost/LAN.
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { appendEvent, readState, type JobAttrs, type JobState } from "./ledger.js";
 import { grantClaim, holdsLiveClaim, renewLease } from "./lease.js";

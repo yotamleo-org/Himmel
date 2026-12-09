@@ -9,6 +9,7 @@
 # pgrep, so they run on Linux and macOS alike (HEADED_ARM_UNAME=Linux).
 # shellcheck disable=SC2016  # single-quoted fixture scripts and source text, expanded later or never
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"

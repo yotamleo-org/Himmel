@@ -9,6 +9,7 @@
 SCRIPT="$HERE/headed-arm-worker.sh"
 TRIM_DENY="$(jq -c '.profiles["worker-impl"].denyTools' "$HERE/../../lanes/plugin-profiles.json")"
 HEADED_ARM="$HERE/../headed-arm.sh"
+export HEADED_ARM_CPUSLICE=off
 export HEADED_ARM_WORKER_PROFILES="$HERE/../../lanes/plugin-profiles.mjs"
 export PLUGIN_PROFILES_ADAPTERS="$HERE/../../guardrails/himmel-adapters.json"
 unset HIMMEL_CONSOLE_DOC 2>/dev/null || true
@@ -134,14 +135,14 @@ chmod 755 "$PROCEED_PREFLIGHT"
 SKIPPED_FLEET_PREFLIGHT="$tmp/skipped-fleet-preflight.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo SKIPPED-FLEET' > "$SKIPPED_FLEET_PREFLIGHT"
 chmod 755 "$SKIPPED_FLEET_PREFLIGHT"
-SKIPPED_BANK_PREFLIGHT="$tmp/skipped-bank-preflight.sh"
+SKIPPED_USAGE_PREFLIGHT="$tmp/skipped-bank-preflight.sh"
 # shellcheck disable=SC2016  # deliberately unexpanded: written literally, evaluated when the stub runs.
 printf '%s\n' '#!/usr/bin/env bash' \
   'slots="${HIMMEL_FLEET_SLOTS:-${XDG_RUNTIME_DIR:-/tmp}/himmel-fleet-$(id -u)}"' \
   'mkdir -p "$slots/$CADENCE_USAGE_WORKER" 2>/dev/null' \
   'printf "%s\n" "$CADENCE_USAGE_CALLER_PID" > "$slots/$CADENCE_USAGE_WORKER/pid" 2>/dev/null' \
-  'echo SKIPPED-BANK' > "$SKIPPED_BANK_PREFLIGHT"
-chmod 755 "$SKIPPED_BANK_PREFLIGHT"
+  'echo SKIPPED-BANK' > "$SKIPPED_USAGE_PREFLIGHT"
+chmod 755 "$SKIPPED_USAGE_PREFLIGHT"
 
 mk_launcher_tree() {
   local dst="$1" root e b

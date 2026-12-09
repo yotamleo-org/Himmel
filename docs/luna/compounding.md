@@ -71,22 +71,16 @@ Fully-chained clips (harvested + processed + in-synthesis) are graduated to
 
 ## Recommended cadence
 
-Use `/pipeline-cadence` to arm the OS scheduler for the standard
-cadence:
+Use `/pipeline-cadence` to arm the OS scheduler for the standard cadence. It
+registers one cron job per stage group: a no-LLM fetch probe of the clip
+sources, harvest + triage, synthesize + archive, and a vault-lint health run.
+Each of the three Claude jobs launches with an explicit cheap `--model` pin, so the cadence never
+inherits your saved default tier; the cheap pins are what make the nightly
+synthesize run affordable.
 
-| Frequency | Stages | Command |
-|-----------|--------|---------|
-| Daily (02:00) | Harvest + Triage | `/harvest-clips` → `/triage-clips` |
-| Daily (03:00) | Synthesize + Archive | `/synthesize-clips` → `/archive-clips` |
-| Weekly (Sun 04:00) | Vault lint | `obsidian-triage:vault-lint` |
-
-Each job launches with an explicit cheap `--model` pin
-(harvest/synth = `claude-sonnet-5-5`, health = `haiku`) so the cadence
-never inherits the operator's saved default tier; the cheap pins are what
-make the daily synthesize frequency affordable.
-
-Run `/pipeline-cadence status` to see current scheduler state, or
-`/pipeline-cadence arm` to set it up.
+Run `/pipeline-cadence status` to see each job's schedule, pinned model and last
+run, or `/pipeline-cadence arm --dry-run` to see what arming would register
+before it does. `/pipeline-cadence arm` sets it up.
 
 ## Seed your vault with historical sessions
 

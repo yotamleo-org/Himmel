@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
-# Replace the pipeline-owned "## Pipeline Digest" section of <vault>/hot.md.
-#
-# usage: hot-digest.sh <vault-dir> <digest-body-file> [YYYY-MM-DD]
-#
-# hot.md has two owners. Agents own "## Active Context" and anything else
-# outside the digest; the clip pipeline (/triage-clips, /archive-clips,
-# /synthesize-clips) owns only the "## Pipeline Digest" section: the heading
-# line through the line before the next "## " heading (or EOF). Every byte
-# outside that range stays as it was, apart from the frontmatter `updated:`
-# line when a date is given. A hot.md without the digest heading gets the
-# section appended. No hot.md: nothing is created (exit 0).
+# Replace the pipeline-owned "## Pipeline Digest" section of <vault>/hot.md. usage: hot-digest.sh <vault-dir> <digest-body-file> [YYYY-MM-DD]
+# Bytes outside the section stay as they were, apart from the frontmatter `updated:` line when a date is given.
+# A hot.md without the heading gets the section appended; no hot.md → nothing is created (exit 0).
 set -uo pipefail
 
 vault="${1:-}"; body="${2:-}"; today="${3:-}"

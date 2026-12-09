@@ -1609,12 +1609,12 @@ test('chief profile opts in to himmel-bus so chief.sh registers the console on l
   assert.deepEqual(validateRegistry(REG), []);
 });
 
-test('collectMcpServerDefs: the mcpCatalog tier loses to home/repo/manifest and still refuses an unknown name', () => {
+test('collectMcpServerDefs: the mcpCatalog tier beats home/repo and still refuses an unknown name', () => {
   const dir = makeTmpDir('pp-cat-');
   const home = join(dir, 'home.json');
   writeFileSync(home, JSON.stringify({ mcpServers: { x: { command: 'home-x' } } }));
   const opts = { homeConfigPath: home, repoMcpPath: join(dir, '.mcp.json'), marketplaceDir: join(dir, 'm'), mcpCatalog: { x: { command: 'cat-x' }, y: { command: 'cat-y' } } };
-  assert.deepEqual(collectMcpServerDefs(['x', 'y'], opts).mcpServers, { x: { command: 'home-x' }, y: { command: 'cat-y' } });
+  assert.deepEqual(collectMcpServerDefs(['x', 'y'], opts).mcpServers, { x: { command: 'cat-x' }, y: { command: 'cat-y' } });
   assert.throws(() => collectMcpServerDefs(['z'], opts), /not defined/);
 });
 

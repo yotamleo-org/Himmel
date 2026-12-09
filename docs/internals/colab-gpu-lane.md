@@ -8,7 +8,7 @@ The lane separates offline GPU model training from zero-VRAM local CPU inference
 
 1. **Colab MCP Stdio Bridge (`scripts/colab/colab-mcp-stdio.py`)** — Speaks Streamable HTTP JSON-RPC (`application/json` and `text/event-stream` SSE) to `https://colaboratory.googleapis.com/mcp`, resolves short-lived OAuth tokens strictly in memory via `gcloud auth application-default print-access-token`, reconciles orphaned runtimes across interrupted processes, reattaches kernel executions across transient HTTP `502`/`503`/`504` or `DEADLINE_EXCEEDED` stream cuts, and guarantees `delete_runtime` teardown for work wrapped in `ColabRuntimeSession`. The plain `--stdio` loop only forwards requests: it provisions and tears down nothing. The endpoint must be `https` (`--url` and `COLAB_MCP_URL` refuse anything else), transport failures while reading a response become JSON-RPC errors, and Jupyter contents paths are percent-encoded per segment.
 2. **Context-Aware CR Dataset Exporter (`scripts/cr/export-cr-training-data.py`)** — Reconstructs the reviewed diff hunk and surrounding file prologue/function context strictly at the reviewed commit `head` (never post-review fix commits), separates rationale-backed labels (`real_defect`, `nit_concession`, `disproved_with_reason`) from boilerplate dispositions, groups records by whole PR, branch ticket chain, and critic-agnostic claim fingerprint before splitting chronologically (`train` / `val` / `test_pr`), excludes all commits and hunks overlapping the frozen `scripts/eval/review-panel/` benchmark (the export fails closed when the benchmark key is missing, malformed or carries no exclusion signal, and fixture lines are matched against both the diff hunk and the surrounding context), reads git objects with replace refs disabled, and writes enriched local splits. Claim and reason prose is scrubbed of credential-shaped tokens, home paths, email addresses and references to private trees before it is written. Splits are assigned in time order by cluster, and `val` is filled whenever there are three or more clusters. A nonempty remote bundle is written only when the four gates under "Corpus and Egress Rules" pass (Decision 1945); any failure exits `2` and keeps the local splits.
-3. **Post-Critic Shadow Annotator (`scripts/cr/prefilter-rerank.py`)** — Runs quantized INT8 ONNX cross-encoder inference locally on CPU (`CUDA_VISIBLE_DEVICES=""`) after a critic produces findings and before author triage. Blocking findings (`crit`, `imp`) and escape-tagged findings (`escape_class`, `fu_class`) are structurally protected (`keep_blocking` / `keep_protected`); a finding whose severity is missing or unrecognized is never scored (`keep_unscored`, `protected_reason: "unknown_severity"`); only suggestion-tier (`sug`) findings can receive `shadow_demote_sug` or `shadow_suppress_reraise` annotations. The runtime network guard replaces `socket.create_connection` with a function that raises. It is best effort and not a sandbox: other socket paths, native extensions and child processes are not covered. `CUDA_VISIBLE_DEVICES=""` keeps inference off the GPU.
+3. **Post-Critic Shadow Annotator (`scripts/cr/prefilter-rerank.py`)** — Runs quantized INT8 ONNX cross-encoder inference locally on CPU (`CUDA_VISIBLE_DEVICES=""`) after a critic produces findings and before author triage. Blocking findings (`crit`, `imp`) and escape-tagged findings (`escape_class`, `fu_class`) are structurally protected (`keep_blocking` / `keep_protected`); a finding whose severity is missing or unrecognized is never scored (`keep_unscored`, `protected_reason: "unknown_severity"`); only suggestion-tier (`sug`) findings can receive `shadow_demote_sug` or `shadow_suppress_reraise` annotations. The runtime network guard replaces `socket.create_connection`, `socket.socket.connect` and `connect_ex` with functions that raise. It is best effort and not a sandbox: datagram `sendto`, native extensions that open their own sockets and child processes are not covered. `CUDA_VISIBLE_DEVICES=""` keeps inference off the GPU.
 
 ## Authentication and Quota Hygiene
 
@@ -54,6 +54,22 @@ python3 scripts/colab/colab-mcp-stdio.py --delete-all-runtimes
 - **Upload rule.** Upload `colab_export/` only beside a manifest whose `claim_scan.control` is `true` and whose `claim_scan.scanned - claim_scan.excluded` equals `remote_records`. Never upload the local splits, `claim-scan/`, `claim-scan-report.json` or `colab_export.uncertified/`; they hold claim text and stay local.
 - An empty dataset still produces an empty `colab_export/` and a manifest with `remote_records: 0`; it makes no matrix or git call.
 
+### Bounded inference sender
+
+The bridge is a generic transport, so a prompt sent through it carries no corpus check. `run_bounded_inference` in `scripts/colab/colab-mcp-stdio.py` is the one sender that checks the data kind first. Run it from the CLI with the prompt on stdin; the prompt never goes on the command line:
+
+```bash
+python3 scripts/colab/colab-mcp-stdio.py --infer --corpus himmel-code --purpose inference --model <model-id> < prompt.txt
+```
+
+- **Explicit corpus and purpose.** Both are required, and the purpose must be `inference`: the sender refuses `training`, `stt` and every other purpose even where the matrix opens it for another route. `model` must be a plain model id.
+- **Matrix and station switch.** It evaluates `corpus x google-colab x purpose` with `evaluateOnStation` from `scripts/guardrails/egress-matrix-eval.mjs`, in this checkout, against the passwd home. A corpus the matrix does not list, a `deny`, a missing `node`, a timeout or unparsable output refuses. The conditional `salus`, `gmail` and `voice-audio` cells need `egress.google_private_corpora_ok` set to `true` in `~/.himmel/config.json`; without it they are refused. There is no environment override. A refusal happens before any Colab call: no runtime is created, no token is requested, nothing is uploaded.
+- **Ledger before sending.** One line is appended to `~/.himmel/colab-egress.jsonl` (mode `0600`, no symlinks) before the runtime is created: `ts`, `host`, `corpus`, `provider`, `purpose`, `verdict` and the prompt's byte count. It holds no prompt, no response and no path. If the line cannot be written, the send is refused.
+- **What it leaves on the runtime.** The prompt is uploaded to `himmel-infer/<job>/prompt.txt` relative to the kernel working directory, a fixed script reads it and writes `response.txt` beside it, and the response is downloaded. The prompt text is never placed in the executed code. Model weights land in the runtime's own cache.
+- **Teardown.** Whatever happens, the sender deletes `himmel-infer/<job>/` on the runtime, then deletes the runtime through `ColabRuntimeSession`. The returned report has `files_undeleted` (paths it could not confirm gone) and `runtime_cleanup_error`; either one set prints a `cleanup incomplete` line on stderr and makes `--infer` exit `1`. Check such a runtime with `--list-runtimes`. A failed run raises `ColabInferenceError` carrying the same report.
+
+The tests run against a local stub Colab endpoint with synthetic text only: a `salus` prompt without the switch is refused with zero stub calls; with the switch it reaches the stub once, leaves one content-free ledger line written before the first Colab call, and leaves no files or runtime; unopened corpus and purpose cells are refused in both switch states.
+
 ```bash
 python3 scripts/cr/export-cr-training-data.py --out-dir "$TMPDIR/cr-training-export"
 ```
@@ -88,6 +104,18 @@ python3 scripts/cr/prefilter-rerank.py \
   --panel-markdown panel-output.md \
   --output-jsonl annotated-panel.jsonl
 ```
+
+#### Shadow log and live verdict eval (Phase 3)
+
+Add `--shadow-log <path>` (or set `HIMMEL_CR_PREFILTER_SHADOW_LOG`; conventional path `~/.himmel/state/cr-prefilter-shadow.jsonl`) and `--pr <n>` to append one content-free row per finding: `ts`, `pr`, `head`, `finding_id`, `model_sha256`, `threshold`, `raw_score`, `predicted_action` (`keep` at or above the threshold, `demote` below it, `unscored` when there is no backend score or the severity is unknown), `severity` and `calibration_status`. No claim text, path or code is written. `predicted_action` is the model's own call: it ignores the crit/imp/escape protection, so critical-defect recall is measurable. A missing `calibration.json` marks the rows `uncalibrated`, and the eval ignores them.
+
+```bash
+python3 scripts/cr/prefilter-rerank.py \
+  --eval-shadow ~/.himmel/state/cr-prefilter-shadow.jsonl \
+  --ledger "$(git rev-parse --git-common-dir)/cr-critic-scores.jsonl"
+```
+
+The report joins on `(head, finding_id)` and applies ledger `amend` rows in time order. `agreed`, `fixed` and `deferred` count as real, `disproved` as a false positive; other verdicts are unresolved. It prints `precision`, `recall`, `fp_cut_pct` (disproved findings the model would have demoted) and `critical_defect_recall`, plus the counts behind them.
 
 Run the hermetic test suites:
 

@@ -1,19 +1,7 @@
 // scripts/ci-orchestrator/src/client.ts
 // The local claiming client + degrade-to-direct fallback.
-//
-// The local daemon is a claiming CLIENT of the VM queue authority — it never
-// appends to the ledger directly (OQ1 B2/B3). It claims work through the VM's
-// HTTP API; on connection failure it DEGRADES to direct-dispatch: it dispatches
-// the required light gate itself and defers heavy jobs (spec §Architecture "VM
-// down"). On VM return, the VM re-derives outstanding work from git — no
-// client-side durable queue is needed.
-//
-// WORK-PROFILE OWNERSHIP: the VM (queue authority) can't see the LOCAL machine's
-// live load, so `local-exec` routing is decided by the local daemon ITSELF —
-// before claiming it resolves its own workProfile/load and runs route()
-// client-side; the VM never routes to local-exec. The local daemon also PUBLISHES
-// its profile to the VM on each /claim (a `workProfile` field) so /state — and
-// the future C&C board — can display it.
+// It never appends to the ledger; it claims via the VM's HTTP API and, when the VM is down, dispatches the required light gate itself and defers heavy jobs.
+// WORK-PROFILE OWNERSHIP: the local daemon decides `local-exec` routing itself (the VM never routes to local-exec) and PUBLISHES its workProfile on each /claim.
 import { type JobAttrs } from "./ledger.js";
 import { route, type LaneAvailability } from "./routing.js";
 import { type WorkProfile } from "./workprofile.js";

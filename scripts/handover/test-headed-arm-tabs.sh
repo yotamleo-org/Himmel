@@ -17,6 +17,7 @@
 #
 # Platform guard: POSIX bash 3.2+, same as headed-arm.sh.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 HERE="$(cd "$(dirname "$0")" && pwd)"; SCRIPT="$HERE/headed-arm.sh"
 unset HEADED_ARM_LAUNCHER HEADED_ARM_LAUNCHER_ENV HEADED_ARM_LAUNCHER_ENV_LINES HEADED_ARM_RECORDER HIMMEL_WORKER_SESSION_TABS HIMMEL_CONSOLE_NAME 2>/dev/null || true
@@ -211,6 +212,27 @@ check "1p key off in himmel.conf: qdbus never called" "$([ -e "$d1o/qdbus-record
 check "1p key off in himmel.conf: the launch opens one window of its own" "$(konsole_count "$d1o")" 1
 lacks "1p key off in himmel.conf: no host window opens" "$(cat "$d1o/konsole-record")" "tabtitle=HIMMEL-tabs-"
 check "RED 12284 1i key off: qdbus never called" "$([ -e "$d1f/qdbus-record" ] && echo called || echo none)" none
+
+d1s="$tmp/c1s"; mk_env "$d1s"
+mkdir -p "$d1s/conf"; printf 'worker_tabs = off\n' > "$d1s/conf/himmel.conf.local"
+arm "$d1s" PROJ-1S-N1-a HIMMEL_CONFIG_DIR="$d1s/conf" HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A; rc1s=$?
+check "1s spaced key: launch exit 0" "$rc1s" 0
+check "RED 12291 1s spaced key (worker_tabs = off): qdbus never called, even with the switch at 1" "$([ -e "$d1s/qdbus-record" ] && echo called || echo none)" none
+lacks "RED 12291 1s spaced key: no host window opens" "$(cat "$d1s/konsole-record")" "tabtitle=HIMMEL-tabs-"
+d1t="$tmp/c1t"; mk_env "$d1t"
+mkdir -p "$d1t/conf"; printf 'worker_tabs=off\r\n' > "$d1t/conf/himmel.conf"
+arm "$d1t" PROJ-1T-N1-a HIMMEL_CONFIG_DIR="$d1t/conf" HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A; rc1t=$?
+check "1t CRLF key: launch exit 0" "$rc1t" 0
+check "RED 12291 1t CRLF key: qdbus never called, even with the switch at 1" "$([ -e "$d1t/qdbus-record" ] && echo called || echo none)" none
+lacks "RED 12291 1t CRLF key: no host window opens" "$(cat "$d1t/konsole-record")" "tabtitle=HIMMEL-tabs-"
+d1u="$tmp/c1u"; mk_env "$d1u"
+mkdir -p "$d1u/conf" "$d1u/vault/.himmel/profiles"
+: > "$d1u/vault/.himmel/himmel.conf"; printf 'worker_tabs=off\n' > "$d1u/vault/.himmel/profiles/p1.conf"
+ln -s "$d1u/vault/.himmel/himmel.conf" "$d1u/conf/himmel.conf"
+arm "$d1u" PROJ-1U-N1-a HIMMEL_CONFIG_DIR="$d1u/conf" HIMMEL_PROFILE=p1 HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A; rc1u=$?
+check "1u profile key: launch exit 0" "$rc1u" 0
+check "RED 12291 1u key in the profile conf layer: qdbus never called, even with the switch at 1" "$([ -e "$d1u/qdbus-record" ] && echo called || echo none)" none
+lacks "RED 12291 1u key in the profile conf layer: no host window opens" "$(cat "$d1u/konsole-record")" "tabtitle=HIMMEL-tabs-"
 
 if [ "$HAVE_PROC" = 1 ]; then
 d1j="$tmp/c1j"; mk_env "$d1j"
@@ -605,6 +627,24 @@ contains "T15c claim taken over: logged" "$(cat "$dT15/log")" "WARN: tab host cl
 unset HEADED_ARM_TAB_HOST_HOLD HEADED_ARM_TAB_HOST_POLLS HEADED_ARM_TAB_HOST_POLL_SLEEP HEADED_ARM_TAB_HOST_WAIT
 else
   echo "  SKIP T1-T14 host windows: no /proc/<pid>/comm on this host (konsole windows are Linux-only)"
+fi
+
+if [ "$HAVE_PROC" = 1 ]; then
+dS="$tmp/c9227"; mk_env "$dS"
+mkdir -p "$dS/cg/user.slice/user-$UID.slice/user@$UID.service"
+printf '%s\n' "cpuset cpu io memory pids" > "$dS/cg/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"
+printf '#!%s\nprintf "%%s\\n" "$*" >> "%s/busctl-calls"\nexit 0\n' "$BASH" "$dS" > "$dS/busctl"
+# shellcheck disable=SC2016  # the stub's $ expands when the stub runs
+printf '#!%s\nwhile [ "${1:-}" = -k ]; do shift 3; done\nexec "$@"\n' "$BASH" > "$dS/timeout"
+chmod 755 "$dS/busctl" "$dS/timeout"
+arm "$dS" PROJ-9227-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-S HEADED_ARM_CPUSLICE= HEADED_ARM_BUSCTL="$dS/busctl" HEADED_ARM_TIMEOUT="$dS/timeout" HEADED_ARM_CGROUP_ROOT="$dS/cg"; rcS=$?
+check "3-slice tab launch exit 0" "$rcS" 0
+pS="$(pid_of "$dS" PROJ-9227-N1-a)"
+contains "3-slice the tab script's wrapper ran with the stub busctl (not the system one)" "$(cat "$dS/busctl-calls" 2>/dev/null)" "StartTransientUnit"
+contains "3-slice the wrapper moved the pid that became claude (one exec, one pid)" "$(cat "$dS/busctl-calls" 2>/dev/null)" " PIDs au 1 ${pS:-none} "
+contains "3-slice the tab's claude still got the worker argv through the wrapper" "$(cat "$dS/env.PROJ-9227-N1-a" 2>/dev/null)" "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
+else
+  echo "  SKIP 3-slice tab wrapper: no /proc/<pid>/comm on this host (konsole windows are Linux-only)"
 fi
 
 check "every stub window fixture came up" "$(cat "$tmp/fixture-failed" 2>/dev/null)" ""

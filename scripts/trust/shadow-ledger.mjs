@@ -1,66 +1,10 @@
 #!/usr/bin/env node
 // shadow-ledger.mjs — R0: blind decision recording, zero behaviour change.
-//
-// WHAT THIS IS
-// An append-only, hash-chained decision record written from Claude Code hooks.
-// For every approval-shaped decision point it records the request (class,
-// target, requester lane, lane-config hash) and this harness's OWN blind
-// verdict, then DEFERS — it emits no permissionDecision, so nothing about the
-// prompt flow moves. Removing it changes no behaviour; adding it changes no
-// behaviour. It only records.
-//
-// WHY "BLIND" IS THE WHOLE POINT
-// The shadow verdict is computed, hash-chained and flushed to disk BEFORE this
-// process exits and the request continues to the permission layer. Ordering is
-// mechanical, not conventional. If the operator could see the harness's guess
-// while deciding, any agreement rate would measure anchoring rather than
-// competence — and the evidence would be worthless in a way that is invisible
-// when it is worthless. Do not "optimise" the write to happen after the
-// decision, and do not surface shadow_verdict in any operator-facing string.
-//
-// WHAT THE SHADOW VERDICT IS — AND IS NOT (read before trusting a number)
-// It is a small, deterministic rule engine (see shadowVerdict below). It is NOT
-// a model judgement — a hook cannot call a model, and must not try. It answers
-// a narrow question: "is this request provably safe / provably refused under
-// the harness's own current rules, or is it contested?" Contested requests get
-// `abstain`, and abstain is the honest answer for exactly the cases a trust
-// ladder would have to adjudicate.
-//
-// Consequence, stated plainly so nobody over-reads the output: the PRIMARY
-// product of this ledger is the INTERRUPT COUNT — approval-interrupts per week,
-// the number this ledger exists to produce and which nobody currently knows.
-// Agreement rate between shadow and actual is a SECONDARY output and is
-// dominated by the abstain class; `report` prints it with that caveat attached.
-//
-// WHO SIGNS
-// The hook process, on behalf of the dispatch identity — never the agent. A
-// model cannot hold a key: its context is readable and exfiltratable. In R0
-// "signing" is the hash chain only; keyed signatures and chain-verification
-// tooling are deliberately deferred (the threat model here is model drift and
-// confusion, not an adversary with filesystem access).
-//
-// FAIL-OPEN, ALWAYS
-// This hook must never block, deny, delay or ASK. A hook that returns `ask`
-// reintroduces the permission dialog that `defaultMode: auto` exists to remove,
-// and in an armed session that dialog is unanswerable and unbounded (measured:
-// 902.5s, still blocked when killed). Every failure path here exits 0 with
-// empty stdout. There is no code path in this file that prints a
-// permissionDecision.
-//
-// PRIVACY
-// Commands and file contents are NOT stored. `target` keeps a coarse handle
-// (verb + subverb, or a repo-relative path) and `target_hash` a sha256 of the
-// full request, so identical requests correlate without the ledger becoming a
-// transcript lake. Records point at sessions; they do not embed them.
-//
-// USAGE (hooks wire these; see scripts/trust/README.md)
-//   node shadow-ledger.mjs pre      < PreToolUse payload
-//   node shadow-ledger.mjs post     < PostToolUse payload
-//   node shadow-ledger.mjs postfail < PostToolUseFailure payload
-//   node shadow-ledger.mjs denied   < PermissionDenied payload
-//   node shadow-ledger.mjs permreq  < PermissionRequest payload
-//   node shadow-ledger.mjs notify   < Notification payload
-//   node shadow-ledger.mjs heartbeat < SessionStart payload
+// Append-only hash-chained record of each approval-shaped decision plus this harness's own blind verdict; it defers, emits no permissionDecision.
+// BLIND: write and flush the verdict BEFORE exit, never after the operator decides, and never show shadow_verdict in operator-facing text.
+// The verdict is a deterministic rule engine (no model call); contested requests get `abstain`. The primary product is the interrupt count.
+// FAIL-OPEN: never block, deny, delay or ASK; every failure path exits 0 with empty stdout. Stores no commands or contents: a coarse `target` handle and a sha256 `target_hash`.
+// Usage (hooks wire these; see scripts/trust/README.md): node shadow-ledger.mjs pre|post|postfail|denied|permreq|notify|heartbeat < payload;
 //   node shadow-ledger.mjs report [--days N] [--json]
 
 import { createHash } from 'node:crypto';

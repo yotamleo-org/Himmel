@@ -707,6 +707,8 @@ def read_cuts(path, repo_dir):
         f = l.rstrip("\n").split("\t")
         if len(f) < 4:
             die("cuts file: a row needs batch, suite, cut_commit, cut_date: " + l.strip())
+        if "PENDING" in f[2:4]:
+            die("cuts file: a row still holds PENDING; fill the cut commit and date after the merge: " + l.strip())
         pf = [x for x in (f[4].split(",") if len(f) > 4 else []) if x]
         if not pf:
             if not repo_dir:
