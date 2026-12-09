@@ -2062,6 +2062,190 @@ assert_eq "$cf_rc" 8 "CF.10 --cross-family still vetoes on unsuperseded defect N
 assert_has "$cf_out" "vetoed by judge NO-GO" "CF.10 refusal names judge NO-GO veto"
 rm -rf "$cf_tmp"
 
+cn_real="$(cd "$HERE/../.." && pwd)"
+cn_bucket_dir="$(basename "$(dirname "$(git -C "$cn_real" rev-parse --path-format=absolute --git-common-dir)")")"
+cn_tmp="$tmp/rr-cn"; cn_own="$cn_tmp/own/$cn_bucket_dir"; cn_repo="$cn_tmp/repo"
+mkdir -p "$cn_tmp/bin" "$cn_tmp/handover" "$cn_tmp/cache/launch-logs" "$cn_tmp/disktmp" "$cn_tmp/t3" "$cn_tmp/home/.config/himmel" "$cn_tmp/home/.claude/projects/nat"
+printf '%s\n' "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" > "$cn_tmp/home/.config/himmel/go-hmac.key"
+chmod 600 "$cn_tmp/home/.config/himmel/go-hmac.key"
+cn_url="$(git -C "$cn_real" remote get-url origin)"
+cn_g() { git -c user.email=t@t.test -c user.name=t -c commit.gpgsign=false "$@"; }
+mkdir -p "$cn_own/scripts/lib" "$cn_own/scripts/cr" "$cn_own/scripts/handover/chief-kit" "$cn_own/scripts/ci"
+for cn_sub in lib cr handover/chief-kit; do
+    for cn_f in "$cn_real/scripts/$cn_sub"/*; do ln -s "$cn_f" "$cn_own/scripts/$cn_sub/${cn_f##*/}"; done
+done
+for cn_f in "$cn_real/scripts/handover"/*; do [ "${cn_f##*/}" = chief-kit ] || ln -s "$cn_f" "$cn_own/scripts/handover/${cn_f##*/}"; done
+for cn_f in "$cn_real/scripts"/*; do [ -e "$cn_own/scripts/${cn_f##*/}" ] || [ -L "$cn_own/scripts/${cn_f##*/}" ] || ln -s "$cn_f" "$cn_own/scripts/${cn_f##*/}"; done
+for cn_f in lib/go-gate.sh lib/git-clean.sh lib/load-dotenv.sh lib/user-slug.sh lib/handover-path.sh lib/version-bump-only.sh cr/review-round.sh handover/chief-kit/delta-class.sh; do
+    rm -f "$cn_own/scripts/$cn_f"; cp "$cn_real/scripts/$cn_f" "$cn_own/scripts/$cn_f"
+done
+cn_g init -q -b main "$cn_own"
+printf '^trusted/\n' > "$cn_own/scripts/ci/ci-trust-paths.txt"
+printf 'base\n' > "$cn_own/a.txt"
+cn_g -C "$cn_own" add scripts/ci/ci-trust-paths.txt a.txt && cn_g -C "$cn_own" commit -q -m base
+cn_g -C "$cn_own" remote add origin "$cn_url"
+cn_g -C "$cn_own" update-ref refs/remotes/origin/main HEAD
+cn_g clone -q "$cn_own" "$cn_repo" && cn_g -C "$cn_repo" remote set-url origin "$cn_url" && cn_g -C "$cn_repo" checkout -q -b feat/cn-demo
+cn_commit() {
+    mkdir -p "$cn_repo/$(dirname "$1")"
+    if [ "$2" = first ]; then { printf '%s\n' "$3"; tail -n +2 "$cn_repo/$1"; } > "$cn_repo/$1.new" && mv "$cn_repo/$1.new" "$cn_repo/$1"; else printf '%s\n' "$3" >> "$cn_repo/$1"; fi
+    cn_g -C "$cn_repo" add -A && cn_g -C "$cn_repo" commit -q -m "c $1 $3" && cn_g -C "$cn_repo" rev-parse HEAD
+}
+cn_J=$(cn_commit a.txt append j)
+cn_H1=$(cn_commit a.txt first base1)
+cn_H2=$(cn_commit a.txt first base2)
+cn_g -C "$cn_repo" checkout -q -b cn-trust "$cn_J"; cn_HT=$(cn_commit trusted/x.txt append t)
+cn_g -C "$cn_repo" checkout -q -b cn-side "$cn_J"; cn_H6=$(cn_commit a.txt first side)
+cn_g -C "$cn_repo" checkout -q feat/cn-demo
+cn_led="$cn_repo/.git/cr-critic-scores.jsonl"
+cn_x() {
+    ( cd "$cn_repo" && env PATH="$cn_tmp/bin:$fixture_path" HOME="$cn_tmp/home" HANDOVER_DIR="$cn_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cn_tmp/disktmp" \
+        HIMMELCTL_CACHE_DIR="$cn_tmp/cache" HIMMEL_ROUTE_LEDGER="$cn_tmp/route-ledger.jsonl" T3_SEND_BIN="$cn_tmp/bin/t3" T3_FIXTURE_DIR="$cn_tmp/t3" \
+        CR_LEDGER="$cn_led" HIMMEL_REPO="$cn_repo" CF_PR_SHA="${CN_SHA:-}" CLAUDE_CODE_SESSION_ID="${CN_SESSION:-}" "$@" )
+}
+cat > "$cn_tmp/bin/t3" <<'CNT3'
+#!/usr/bin/env bash
+if [ "${1:-}" = thread ] && [ "${2:-}" = show ]; then
+    case "${3:-}" in ""|*/*|*..*) exit 1 ;; esac
+    [ -f "$T3_FIXTURE_DIR/${3}.json" ] || exit 1
+    cat "$T3_FIXTURE_DIR/${3}.json"
+    exit 0
+fi
+exit 2
+CNT3
+cat > "$cn_tmp/bin/gh" <<'CNGH'
+#!/usr/bin/env bash
+if [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
+    printf '{"state":"OPEN","headRefName":"feat/cn-demo","headRefOid":"%s","url":"https://github.com/acme/himmel/pull/%s"}\n' "${CF_PR_SHA:-}" "${3:-777}"
+    exit 0
+fi
+if [ "${1:-}" = api ] && [ "${2:-}" = graphql ]; then
+    if [ "${CF_TH_OPEN:-0}" = 1 ]; then printf '1 false null\n  a.txt:1 by rev at 2026-01-01T00:00:00Z\n'; else printf '0 false null\n'; fi
+    exit 0
+fi
+exit 1
+CNGH
+chmod +x "$cn_tmp/bin/t3" "$cn_tmp/bin/gh"
+cn_x bash "$cn_real/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:cn-author" --actor launcher --worktree "$cn_repo" >/dev/null || fail "CF.N fixture: set-impl-family"
+# shellcheck disable=SC2016  # the bash -c body is single-quoted on purpose; its own shell expands it
+cn_gg() { cn_x bash -c '. "$1"; . "${1%/*}/handover-path.sh"; shift; "$@"' _ "$cn_own/scripts/lib/go-gate.sh" "$@"; }
+cn_SC="$(cn_gg go_verdict_scope "$cn_own" "")"
+cn_HR="$(cn_gg go_resolve_root "$cn_own")"
+cn_ask() {
+    jq -nc --arg r "$1" --arg c "$2" --arg ph "$3" --arg dc "$4" --arg h "$5" --arg j "${6:-}" --arg q "${7:-}" \
+        '{v:1,event:"ask",kind:"ask",route_id:$r,rule:"J2",class:$c,asked:({kind:"judge",phase:$ph,delta_class:$dc,head:$h}
+          + (if $j != "" then {judged_head:$j} else {} end) + (if $q != "" then {prior_qid:$q} else {} end))}' >> "$cn_tmp/route-ledger.jsonl"
+}
+cn_n=0; cn_RID=; cn_newrid() { cn_n=$((cn_n + 1)); cn_RID="$(printf 'cc%010x' "$cn_n")"; }
+cn_t=0
+cn_t3v() {
+    local qid=$1 ans=$2 head=$3 route=$4 prov=$5 model=$6 eff=$7 lane=$8 name=$9 tid jd ev
+    cn_t=$((cn_t + 1)); tid="cnt$cn_t"
+    printf '{"thread":{"threadId":"%s","providerInstanceId":"%s","model":"%s","options":[{"id":"reasoningEffort","value":"%s"}],"createdBy":"agent"},"error":null}\n' \
+        "$tid" "$prov" "$model" "$eff" > "$cn_tmp/t3/$tid.json"
+    cn_x bash "$cn_real/scripts/handover/launch-record.sh" "cnl-$tid" bare "$lane" judge "t3:$tid" "$model" "$route" "$eff" --provider "$prov" --head "$head" --branch feat/cn-demo --pr 777 >/dev/null || return 1
+    jd="$(cn_x bash "$cn_real/scripts/judge-dir.sh" --t3 "$tid")" || return 1
+    ev="$jd/ev-$cn_t.md"
+    if [ "$ans" = NO-GO ]; then printf 'class: other\nclass-reason: test veto\n\nchecked diff at %s\n' "$head" > "$ev"; else printf 'checked diff at %s\n' "$head" > "$ev"; fi
+    cn_x bash "$cn_real/scripts/handover/chief-kit/write-verdict.sh" "$qid" "$ans" "$head" --pr 777 --branch feat/cn-demo --evidence-file "$ev" \
+        --model "$model" --effort "$eff" --provider "$prov" --thread-id "$tid" --route-id "$route" --judge "$name" >/dev/null || return 1
+}
+cn_vpath() { find "$cn_tmp/handover" -path "*/verdicts/$1/$2.md" | head -n 1; }
+cn_resign() {
+    local dst="$cn_HR/$cn_SC/verdicts/$2/$3.md" mac
+    mkdir -p "${dst%/*}"
+    sed '$d' "$1" > "$cn_tmp/rs.tmp"
+    if [ -n "${4:-}" ]; then sed -E "$4" "$cn_tmp/rs.tmp" > "$cn_tmp/rs.tmp2" && mv "$cn_tmp/rs.tmp2" "$cn_tmp/rs.tmp"; fi
+    # shellcheck disable=SC2016  # the bash -c body is single-quoted on purpose; its own shell expands it
+    mac="$(cn_x bash -c '. "$1"; . "${1%/*}/handover-path.sh"; go_verdict_mac "$2" "$3" "$4"' _ "$cn_own/scripts/lib/go-gate.sh" "$cn_SC" "$2" "$3" < "$cn_tmp/rs.tmp")" || return 1
+    { cat "$cn_tmp/rs.tmp"; printf 'mac: %s\n' "$mac"; } > "$dst"
+}
+cn_rr() {
+    CN_SHA="$1" cn_x bash "$cn_own/scripts/cr/review-round.sh" judge-go --cross-family --pr 777 --branch feat/cn-demo --head "$1" --verdict "$2" 2>&1
+}
+cn_noop() {
+    local jd; jd="$(cn_x bash "$cn_real/scripts/judge-dir.sh" 777 p)" || return 1
+    printf 'no-op over %s\n' "$4" > "$jd/ev.md"
+    cn_x bash "$cn_real/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$2" --pr 777 --delta-noop "$3" --evidence-file "$jd/ev.md" --model claude-opus-5-5 --effort high >/dev/null
+}
+cn_cpq() {
+    cn_resign "$cn_nq1/root.md" "$1" root "${2:-}"
+    cn_resign "$cn_nq1/delta-noop-$cn_H1.md" "$1" "delta-noop-$cn_H1" "${3:-}"
+}
+cn_cf_ok() {
+    cn_out="$(cn_rr "$2" "$3")"; cn_rc=$?
+    assert_eq "$cn_rc" 8 "$1 refused (rc 8)"
+    [ -z "${4:-}" ] || assert_has "$cn_out" "$4" "$1 names its reason"
+}
+cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_J"
+cn_t3v cn1 GO "$cn_J" "$cn_RID" claudeAgent claude-opus-5-5 high claude-t3 root || fail "CF.N fixture: root"
+cn_nq1="$cn_HR/$cn_SC/verdicts/cn1"
+cn_noop cn1 "$cn_H1" "$cn_J" "$cn_J" || fail "CF.N fixture: no-op"
+cn_nfile="$cn_nq1/delta-noop-$cn_H1.md"
+[ -f "$cn_nfile" ] || fail "CF.N fixture: the no-op record is missing"
+
+cn_out="$(CF_TH_OPEN=1 cn_rr "$cn_H1" "$cn_nfile")"; cn_rc=$?
+assert_eq "$cn_rc" 8 "CF.N2 an open thread refuses before the no-op fork (rc 8)"
+assert_has "$cn_out" "unresolved review thread" "CF.N2 names the thread reason"
+cn_out="$(CN_SHA="$cn_H2" cn_x bash "$cn_own/scripts/cr/review-round.sh" judge-go --cross-family --pr 777 --branch feat/cn-demo --head "$cn_H1" --verdict "$cn_nfile" 2>&1)"; cn_rc=$?
+assert_eq "$cn_rc" 8 "CF.N3 a moved head refuses before the no-op fork (rc 8)"
+assert_has "$cn_out" "does not match open PR" "CF.N3 names the head reason"
+cn_out="$(cn_rr "$cn_H1" "$cn_nfile")"; cn_rc=$?
+assert_eq "$cn_rc" 0 "CF.N1 a valid writer-produced no-op is admitted (rc 0: $cn_out)"
+cn_proof="$(cn_gg go_cf_noop_root "$cn_HR" cn1 777 feat/cn-demo "$cn_repo" "$cn_H1" "$cn_own")"
+read -r _ cn_p_n cn_p_rn cn_p_rs cn_p_rh cn_p_m <<< "$cn_proof"
+cn_row="$(jq -c 'select(.delta == "no-op")' "$cn_led" | tail -n 1)"
+assert_eq "$(printf '%s' "$cn_row" | jq -r '"\(.status) \(.repo) \(.pr) \(.branch) \(.head) \(.delta) \(.root_head) \(.root_source) \(.root_source_sha256) \(.manifest_sha256) \(.source) \(.source_sha256)"')" \
+    "ok acme/himmel 777 feat/cn-demo $cn_H1 no-op $cn_p_rh judge:cn1/$cn_p_rn $cn_p_rs $cn_p_m judge:cn1/delta-noop-$cn_H1 $cn_p_n" "CF.N1 the ledger row carries the envelope and the proof fields"
+assert_eq "$(printf '%s' "$cn_row" | jq -r '.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")')" true "CF.N1 the row carries a timestamp"
+
+cn_resign "$cn_nfile" cn1 "delta-noop-$cn_HT" "s/for head \`$cn_H1\`/for head \`$cn_HT\`/"
+cn_out="$(cn_rr "$cn_HT" "$cn_nq1/delta-noop-$cn_HT.md")"; cn_rc=$?
+assert_eq "$cn_rc" 8 "CF.N4 a trust file in root..H refuses (rc 8)"
+assert_has "$cn_out" "classifies trust" "CF.N4 names the carry's trust reason"
+printf '{"kind":"finding","head":"%s","file":"a.txt","line":1}\n' "$cn_J" >> "$cn_led"
+cn_out="$(cn_rr "$cn_H1" "$cn_nfile")"; cn_rc=$?
+assert_eq "$cn_rc" 8 "CF.N5 a finding-line overlap refuses (rc 8)"
+assert_has "$cn_out" "classifies finding" "CF.N5 names the carry's finding reason"
+grep -v '"kind":"finding"' "$cn_led" > "$cn_tmp/led.tmp" && mv "$cn_tmp/led.tmp" "$cn_led"
+cn_resign "$cn_nfile" cn1 "delta-noop-$cn_H6" "s/for head \`$cn_H1\`/for head \`$cn_H6\`/"
+cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_H6"
+cn_t3v cn6 NO-GO "$cn_H6" "$cn_RID" claudeAgent claude-opus-5-5 high claude-t3 veto || fail "CF.N fixture: NO-GO at H2"
+cn_out="$(cn_rr "$cn_H6" "$cn_nq1/delta-noop-$cn_H6.md")"; cn_rc=$?
+assert_eq "$cn_rc" 8 "CF.N6 a NO-GO at H refuses (rc 8)"
+assert_has "$cn_out" "NO-GO" "CF.N6 names the NO-GO"
+cn_cpq cn7 's/^writer-session: t3:.*/writer-session: 11111111-2222-3333-4444-555555555555/'
+cn_cf_ok "CF.N7 a native root" "$cn_H1" "$cn_HR/$cn_SC/verdicts/cn7/delta-noop-$cn_H1.md" "root is not a T3 writer"
+cn_cpq cn8 '' "s/for head \`$cn_H1\`/for head \`$cn_H2\`/"
+cn_cf_ok "CF.N8 a no-op named for another head" "$cn_H2" "$cn_HR/$cn_SC/verdicts/cn8/delta-noop-$cn_H1.md" "no-op name does not match head"
+cn_cpq cn9 '' 's/^(pr: [0-9]+)$/\1\nbranch: feat\/cn-demo/'
+cn_cf_ok "CF.N9 a no-op carrying a branch line" "$cn_H1" "$cn_HR/$cn_SC/verdicts/cn9/delta-noop-$cn_H1.md" "non-canonical no-op"
+
+cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_J"
+cn_t3v cnq1 NO-GO "$cn_J" "$cn_RID" claudeAgent claude-opus-5-5 high claude-t3 anchor || fail "CF.F fixture: anchor"
+cn_newrid; cn_ask "$cn_RID" standard re-judge finding "$cn_H1" "$cn_J" cnq1
+cn_t3v cnf1 GO "$cn_H1" "$cn_RID" claudeAgent claude-sonnet-5-5 high claude-t3 h || fail "CF.F fixture: finding GO"
+cn_out="$(cn_rr "$cn_H1" "$(cn_vpath cnf1 h)")"; cn_rc=$?
+assert_eq "$cn_rc" 0 "CF.F1 a standard-class T3 finding GO with a valid anchor in PWD is admitted (rc 0: $cn_out)"
+cn_newrid; cn_ask "$cn_RID" standard re-judge finding "$cn_HT" "$cn_J" cnq1
+cn_t3v cnf2 GO "$cn_HT" "$cn_RID" claudeAgent claude-sonnet-5-5 high claude-t3 h || fail "CF.F fixture: trust-delta GO"
+cn_out="$(cn_rr "$cn_HT" "$(cn_vpath cnf2 h)")"; cn_rc=$?
+assert_eq "$cn_rc" 8 "CF.F2 the same with a trust delta refuses (rc 8)"
+assert_has "$cn_out" "below the required deep" "CF.F2 names the route-class reason"
+cn_nsid="66666666-6666-4666-8666-666666666666"
+printf '{"type":"assistant","message":{"model":"claude-opus-5-5"}}\n' > "$cn_tmp/home/.claude/projects/nat/$cn_nsid.jsonl"
+cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_J"; cn_rjn=$cn_RID
+cn_x bash "$cn_real/scripts/handover/launch-record.sh" cnl-nat bare native judge "$cn_nsid" opus "$cn_rjn" high >/dev/null || fail "CF.F fixture: native launch"
+cn_njd="$(cn_x bash "$cn_real/scripts/judge-dir.sh" 777 n)"; printf 'native checked %s\n' "$cn_J" > "$cn_njd/ev.md"
+CN_SESSION="$cn_nsid" cn_x bash "$cn_real/scripts/handover/chief-kit/write-verdict.sh" cnqn GO "$cn_J" --pr 777 --branch feat/cn-demo --evidence-file "$cn_njd/ev.md" \
+    --model claude-opus-5-5 --effort high --route-id "$cn_rjn" --judge anchor >/dev/null || fail "CF.F fixture: native anchor"
+cn_newrid; cn_ask "$cn_RID" standard re-judge finding "$cn_H1" "$cn_J" cnqn
+cn_t3v cnf3 GO "$cn_H1" "$cn_RID" claudeAgent claude-sonnet-5-5 high claude-t3 h || fail "CF.F fixture: native-anchored GO"
+cn_out="$(cn_rr "$cn_H1" "$(cn_vpath cnf3 h)")"; cn_rc=$?
+assert_eq "$cn_rc" 8 "CF.F3 a same-family native anchor under a cross-family admission refuses (rc 8)"
+assert_has "$cn_out" "anchor not verified cross-family" "CF.F3 names the cross-family anchor reason"
+rm -rf "$cn_tmp"
+
 vb_repo="$tmp/vbrepo"
 mkdir -p "$vb_repo"
 vb_res="$(

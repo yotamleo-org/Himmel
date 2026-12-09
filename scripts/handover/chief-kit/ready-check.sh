@@ -992,15 +992,16 @@ else
                 and (.pr | type) == "number" and (.pr | tostring) == $p
                 and ((.repo // "") | ascii_downcase) == $r
                 and (.source | type) == "string" and .source != ""
-                and (.source_sha256 | type) == "string" and (.source_sha256 | test("^[0-9a-f]{64}$"))) |
-            [.source, .source_sha256] | @tsv' "$ledger" 2>/dev/null)
+                and (.source_sha256 | type) == "string" and (.source_sha256 | test("^[0-9a-f]{64}$"))
+                and ((.delta // "") == "" or .delta == "no-op")) |
+            [.source, .source_sha256, (.delta // "-"), (.root_head // "-"), (.root_source // "-"), (.root_source_sha256 // "-")] | @tsv' "$ledger" 2>/dev/null)
         n_cf=0
         if [ -n "$cf_sources" ]; then
             n_cf=$(printf '%s\n' "$cf_sources" | wc -l | tr -d ' ')
         fi
         if [ "${n_cf:-0}" -ge 1 ] && [ "${n_plain:-0}" -lt 1 ]; then
             cf_nogo_rc=0
-            (
+            cf_notes=$(
                 # shellcheck source=/dev/null
                 . "$SELF_DIR/../../lib/handover-path.sh" 2>/dev/null || exit 1  # swallow-ok: missing handover-path fails closed
                 # shellcheck source=/dev/null
@@ -1012,10 +1013,32 @@ else
                 cf_sc=$(go_verdict_scope "$cf_anc" "" 2>/dev/null) || exit 1  # swallow-ok: unresolvable scope fails closed
                 cf_vdir="$cf_rt/$cf_sc/verdicts"
                 cf_ok=0
-                while IFS=$'\t' read -r cf_src cf_digest; do
+                while IFS=$'\t' read -r cf_src cf_digest cf_delta cf_rhead cf_rsrc cf_rdigest; do
                     [ -n "$cf_src" ] || continue
                     cf_sup="" cf_valid=0
                     case "$cf_src" in
+                        judge:*/delta-noop-*)
+                            [ "$cf_delta" = "no-op" ] || continue
+                            cf_ref=${cf_src#judge:}
+                            cf_qid=${cf_ref%%/*}
+                            case "$cf_qid" in
+                                ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|go-pr-*|dsk[0-9]*|lane-pr*) continue ;;
+                            esac
+                            [ "${cf_ref#*/}" = "delta-noop-$SHA" ] || continue
+                            if ! cf_proof=$(go_cf_noop_root "$cf_rt" "$cf_qid" "$PR" "$ledger_branch" "$PWD" "$SHA" "$cf_anc" 2>&1); then
+                                printf '%s\n' "$cf_proof"
+                                continue
+                            fi
+                            read -r _ cf_p_noop cf_p_rname cf_p_rsha cf_p_rhead _ <<< "$cf_proof"
+                            if [ "$cf_p_noop" != "$cf_digest" ]; then
+                                echo "no-op digest differs from the ledger row"
+                                continue
+                            fi
+                            if [ "judge:$cf_qid/$cf_p_rname" != "$cf_rsrc" ] || [ "$cf_p_rsha" != "$cf_rdigest" ] || [ "$cf_p_rhead" != "$cf_rhead" ]; then
+                                echo "root binding differs from the ledger row"
+                                continue
+                            fi
+                            cf_valid=1 ;;
                         judge:*/*)
                             cf_ref=${cf_src#judge:}
                             cf_qid=${cf_ref%%/*}
@@ -1061,10 +1084,11 @@ else
                             fi ;;
                     esac
                     [ "$cf_valid" -eq 1 ] || continue
-                    if go_nogo_after "$cf_vdir" "$PR" "$PWD" "$SHA" "$cf_sup" "$cf_sc" >/dev/null 2>&1; then
+                    if cf_why=$(go_nogo_after "$cf_vdir" "$PR" "$PWD" "$SHA" "$cf_sup" "$cf_sc" 2>&1); then
                         cf_ok=1
                         break
                     fi
+                    printf '%s\n' "$cf_why"
                 done <<< "$cf_sources"
                 [ "$cf_ok" -eq 1 ]
             ) || cf_nogo_rc=$?
@@ -1085,6 +1109,7 @@ else
             echo "[PASS] 4. CR ledger: $n row(s) for $SHA with status=ok"
         else
             echo "[FAIL] 4. CR ledger: no critic avail or branch-bound evidence/judge-go row for $SHA with status=ok ($ledger)"
+            [ -z "${cf_notes:-}" ] || printf '       %s\n' "${cf_notes//$'\n'/; }"
             mark_fail
         fi
     fi
