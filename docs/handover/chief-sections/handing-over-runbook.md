@@ -84,6 +84,8 @@ The quote-backs are the successor's to tally; you do not wait for them.
 **Before any hand relay, run `worker-token.sh gen <doc>`.** With a rotation pending to the
 successor, relay by SendMessage or inbox quoting `current` and the pending token
 (`worker-token.sh rotate <doc> --to <successor>` prints it again), never by bus record.
+Take the current token from `worker-token.sh current <doc>`, never from the span (the
+span only when `current` exits 1: no usable record).
 Once you have sent that pending token, run `worker-token.sh sent <doc> --to <successor>`: until
 you do, the rotation stays pending even after the worker's `SUCCESSION accepted` bullet names the successor.
 
@@ -91,13 +93,14 @@ you do, the rotation stays pending even after the worker's `SUCCESSION accepted`
 list, or a bullet already names the successor and `rotate --to <successor>` refuses), never make a
 token by hand. If the worker holds the pending fresh token, run `worker-token.sh sent <doc> --to <successor>`.
 Otherwise run `worker-token.sh reissue <doc>`: it records the next generation and prints its token
-(run it again and it prints the same one). Send that token to the worker by direct message. When
-the worker's answer quotes it back, run `worker-token.sh gen <doc>` (it reads `pending=<g>:-`) and
-then `worker-token.sh set <doc> <g>`; `worker-token.sh current <doc>` prints the reissued token
-from then on. A bullet or `sent` never confirms a reissued generation, because the bullet was
-already in the doc before the token existed.
-Take the current token from `worker-token.sh current <doc>`, never from the span (the
-span only when `current` exits 1: no usable record).
+(run it again and it prints the same one). A worker adopts a fresh token only from a relay that quotes
+the token it holds now (S1 in `worker-sections/succession.md`), so send one direct message quoting that
+held token (`worker-token.sh tokens <doc>` lists the recorded ones; use the one your last relay sent)
+and the reissued token as the fresh one. A worker's answer never carries a token: the message asks for
+a `LIVE — PROBE <g> ok` bullet (`PROBE <g>` in the message, `<g>` from `worker-token.sh gen <doc>`, which
+reads `pending=<g>:-`). When that bullet appears, run `worker-token.sh set <doc> <g>`;
+`worker-token.sh current <doc>` prints the reissued token from then on. A bullet or `sent` never
+confirms a reissued generation, because the bullet was already in the doc before the token existed.
 
 **A refused quote.** The chief learns of it from the worker's silence after a quoted
 message; for a GO that is `WAKE silent-go` with its `SILENT-WORKER-MERGE`,

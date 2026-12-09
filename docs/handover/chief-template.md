@@ -44,8 +44,7 @@ Run these, in order, and write the result as the first bullet under
 9. **Re-brief every inherited worker BEFORE you announce yourself**: each worker's brief
    names the predecessor (the one it last accepted). Ask the predecessor to re-brief each
    **from its own socket**, naming your session name (`--fresh <label>` adds a token; rotation is not a precondition); gone: `worker-token.sh current <doc>` plus
-   `rotate <doc> --to <itself>`, then `worker-token.sh sent <doc> --to <itself>` once both tokens are sent
-   (no record: mint by hand; a worker whose quote-back shows a token the record lacks: `worker-token.sh reissue <doc>`, never by hand).
+   `rotate <doc> --to <itself>`, then `sent <doc> --to <itself>` (no record: mint by hand; a bad relay: `reissue`, see `handing-over-runbook.md`).
    A worker's quote-back is its `SUCCESSION accepted` Results bullet. **Arm step 10's
    waiter with `--succession {{SESSION_NAME}}` BEFORE you wait**; the predecessor wraps right after its
    `RELAYED <n> of <m>`: send it no LIVE. The wakes, the token chain and closing its window:

@@ -285,7 +285,7 @@ current only through the worker's own `SUCCESSION accepted` bullet naming its ch
 row (the proof the fresh token was handed over, written by `relay-batch.sh` or `worker-token.sh sent`),
 or the chief's `set` after a quote-back it saw. After a mismatched relay `worker-token.sh reissue`
 records the next generation, pending to nobody: no bullet or `sent` confirms it (the bullet was in
-the doc before the token), only `set` does, after the worker quotes it back. `relay-batch.sh`, `go-batch.sh` and `auto-go.sh` ask
+the doc before the token), only `set` does, after the worker's `PROBE` bullet answers a relay that quotes the token it holds and the reissued one as the fresh token. `relay-batch.sh`, `go-batch.sh` and `auto-go.sh` ask
 `worker-token.sh current` first and fall back to the `## Live state` span and the brief only when the
 worker has no usable record. For a live worker with a usable record, `chief.sh next` writes `@record`
 (no token) in place of a missing span or a well-formed `NONCE-UNKNOWN` span. `worker-token.sh`
