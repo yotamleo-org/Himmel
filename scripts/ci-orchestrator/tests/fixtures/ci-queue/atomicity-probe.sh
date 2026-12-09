@@ -1,17 +1,8 @@
 #!/usr/bin/env bash
 # tests/fixtures/ci-queue/atomicity-probe.sh
-# O_APPEND atomicity probe (mirrors the quota-gauge probe).
-#
-# The ci-queue ledger design (P2.1) rests on atomic single-line O_APPEND: POSIX
-# guarantees a single write < PIPE_BUF (4096) is atomic; Windows Git Bash — the
-# platform the VM/worker tooling runs on — is verified by this probe. It drives W
-# concurrent writers, each appending R ~150-byte JSON lines to ONE file, then
-# asserts every line landed whole: no loss, no merge, no interleave. This guards
-# the INHERITED O_APPEND property; it is NOT the claim-race test (that is P3.3 at
-# the HTTP layer — in-process JS appends under the single-writer model never race).
-#
-# Output: "PASS" (rc 0) or "FAIL: <reason>" (rc 1). Interleave is probabilistic.
-# bash 3.2-safe (no associative arrays, no mapfile).
+# O_APPEND atomicity probe: W concurrent writers each append R ~150-byte JSON lines to ONE file, then every line must land whole.
+# Guards the inherited single-line O_APPEND property the ledger rests on (not the P3.3 claim-race test).
+# Output: "PASS" (rc 0) or "FAIL: <reason>" (rc 1). Interleave is probabilistic. bash 3.2-safe (no associative arrays, no mapfile).
 set -euo pipefail
 
 W=8 R=500

@@ -1,19 +1,7 @@
 // scripts/ci-orchestrator/src/lease.ts
-// VM-internal claim/lease grant.
-//
-// grantClaim runs ONLY inside the VM daemon, called by the HTTP /claim handler
-// (P3.3). Because the VM's single Node event loop handles /claim SEQUENTIALLY,
-// grantClaim sees a consistent state and appends at most one winning `claim` per
-// pass — there is no second writer and no shared-file CAS (OQ1 B2/B3). The real
-// two-clients-racing guarantee is tested at the HTTP layer (P3.3); here we unit-
-// test the sequential grant logic + deterministic tiebreak.
-//
-// LOAD-BEARING INVARIANT: readState + appendEvent (P2.1) are SYNCHRONOUS, so
-// grantClaim's read→check→append is one synchronous critical section the single
-// event loop cannot interleave. grantClaim MUST stay fully synchronous (no await
-// between read-state and append) — an async readState would open an interleaving
-// hole where two /claim handlers both see the job free. The P3.3 Promise.all race
-// test is what would catch a regression here.
+// VM-internal claim/lease grant: grantClaim runs only in the VM daemon's /claim handler and appends at most one winning `claim` per pass.
+// LOAD-BEARING INVARIANT: readState + appendEvent are SYNCHRONOUS, so grantClaim's read→check→append is one critical section;
+// it MUST stay fully synchronous (no await between read-state and append) or two /claim handlers could both see the job free.
 import { appendEvent, readState, type JobState } from "./ledger.js";
 
 export type ClaimResult =

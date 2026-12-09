@@ -2,45 +2,14 @@
 # scripts/copilot/dispatch-copilot.sh - the copilot-cli lane's dispatch
 # chokepoint (mirrors the codex chokepoint).
 #
-# WHY: copilot-cli has permission flags only - no PreToolUse hook surface
-# like Claude Code, no hooks.json adapter like codex. Per the
-# enforcement doctrine (structural > instructional) it cannot
-# route ANY work until a wrapper supplies the missing structure. This script
-# IS that structure: the ONLY sanctioned entry point for the copilot-cli free
-# lane (lanes.json names it). It:
-#   1. Refuses dispatch outside a physical .claude/worktrees/<wt> path
-#      (pwd -P, the same containment rule as the codex/GLM chokepoints - a
-#      symlink/junction can satisfy a string check while its physical target
-#      lives elsewhere).
-#   2. ALLOW-LISTS the caller's dash-flags (task-shaping only: -p/--prompt,
-#      --model/-m, --print-timeout/--timeout) - deny-listing a CLI's flag
-#      surface was proven unwinnable on the codex lane (8 adversarial-CR
-#      rounds, #1001); everything else dash-prefixed is refused.
-#   3. Composes the permission grants itself (the caller never passes
-#      --allow-tool/--deny-*/--add-dir/-c - those are refused by name): a
-#      scoped default (--allow-tool 'shell(git:*)' --allow-tool 'write',
-#      --deny-url '*', --add-dir <worktree>), with a guarded --allow-all-tools
-#      fallback (COPILOT_ALLOW_ALL_FALLBACK=1, off by default) for the case
-#      where copilot's headless mode refuses the granular grants (design
-#      open question - verify in a live smoke, not here).
-#   4. Pins --model auto unless the caller names one (free-bank chores; the
-#      full model catalog likely burns the same 2,000-completion bank faster
-#      and duplicates paid lanes we already have).
-#   6. Appends a JSONL line per dispatch to a per-lane ledger (quota
-#      visibility - the free banks are the whole point; an invisible bank is
-#      an exhausted bank. A failed append WARNs, it is not a security gate).
+# It is the ONLY sanctioned entry point for the copilot-cli lane: refuses dispatch outside a physical
+# .claude/worktrees/<wt> path (pwd -P), allow-lists task-shaping flags (-p/--prompt, --model/-m,
+# --print-timeout/--timeout), composes the permission grants itself, pins --model auto unless the caller names one, and appends a
+# JSONL line per dispatch to a ledger (a failed append WARNs, it is not a gate).
 #
-# Usage:
-#   dispatch-copilot.sh --worktree <path> [copilot task args...]
-#
-# Environment:
-#   COPILOT_BIN                 Override the copilot CLI (tests inject a stub).
-#   COPILOT_LEDGER               Override the ledger path (tests; default
-#                                 $HOME/.claude/copilot-dispatch.jsonl).
-#   COPILOT_ALLOW_ALL_FALLBACK   1 = swap the granular grants for
-#                                 --allow-all-tools (still --add-dir only, no
-#                                 --allow-all-paths). Off by default.
-#
+# Usage: dispatch-copilot.sh --worktree <path> [copilot task args...]
+# Environment: COPILOT_BIN (override CLI), COPILOT_LEDGER (default $HOME/.claude/copilot-dispatch.jsonl),
+#   COPILOT_ALLOW_ALL_FALLBACK=1 swaps the granular grants for --allow-all-tools (still --add-dir only, never --allow-all-paths; off by default).
 # Bash 3.2 safe (macOS / Git Bash on Windows).
 set -uo pipefail
 

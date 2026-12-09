@@ -1,10 +1,6 @@
 // scripts/ci-orchestrator/src/routing.ts
-// The pure routing decision function (the heart of the system).
-//
-// PURE: no I/O. Given a job, live lane availability, host work-profile, private-
-// minute headroom, the act matrix, and github reachability, it returns the chosen
-// lane or `defer`. There is NO "skip" return — the never-skip constraint is
-// enforced at the type level (a job is only ever routed or deferred).
+// The pure routing decision function (no I/O): returns the chosen lane or `defer` from job, lane availability, work-profile, minute headroom, act matrix and github reachability.
+// There is NO "skip" return; the never-skip constraint is enforced at the type level.
 import { type JobAttrs } from "./ledger.js";
 import { type ActMatrix } from "./act-matrix.js";
 

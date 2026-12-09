@@ -1,49 +1,9 @@
 #!/usr/bin/env node
-// wire-trust-hooks.mjs — install/remove the shadow
-// ledger's hook entries in `.claude/settings.json`.
-//
-// WHY THIS EXISTS
-// The recorder shipped behind a manual paste of six JSON blocks, and three
-// consecutive chain workers measured `requests recorded 0` as a result. A
-// capability that ships behind a manual paste is a capability that does not
-// ship. This makes the wiring reviewable in a PR, versioned, idempotent, and
-// reversible.
-//
-// WHY A SCRIPT IS ALLOWED TO WRITE A DENY-LISTED FILE
-// `Edit(**/.claude/settings.json)` is deny-listed so nothing edits it ad hoc.
-// The precedent is scripts/hooks/wire-hook-bash.mjs, which writes
-// the same file: a reviewed script with a narrow, asserted mutation is the
-// sanctioned path; an agent's free-form Edit is not. That distinction only
-// holds while the assertions below hold, so they are unconditional.
-//
-// REVERSIBILITY IS A CORRECTNESS PROPERTY, NOT A CONVENIENCE
-// The ledger's whole claim is that adding the recorder changes no behaviour
-// and removing it changes no behaviour. `--off` therefore has to restore the
-// file byte-for-byte, and the test suite asserts exactly that. If it could not,
-// the claim would be untestable.
-//
-// ⚠ KNOWN INTERACTION — scripts/hooks/wire-hook-bash.mjs
-// That script freezes the hook inventory as constants (EXPECTED_COUNTS
-// { PreToolUse: 11, PostToolUse: 2, SessionStart: 3 }, EXPECTED_TOTAL 16) and
-// hard-fails on ANY unexpected event key. Wiring the ledger adds entries to two
-// of those and introduces four new keys, so once this script has run,
-// wire-hook-bash.mjs REFUSES until its constants are reconciled.
-//
-// Verified across five chain workers that nothing invokes it today (only its own
-// test references it), so this blocks nobody right now — and bumping its
-// constants is NOT the fix, because the counts differ depending on whether the
-// ledger is on or off, which a frozen constant cannot express. That is the
-// point: an inventory frozen as a constant is a good gate for the file it owns
-// and a trap for everything added later. The gate's job is to prove IT did not
-// corrupt the file, not to forbid the file from growing. Left open
-// deliberately, because it is a change to a SECURITY gate and deserves its own
-// review.
-//
-// USAGE
-//   node wire-trust-hooks.mjs            # install (idempotent)
-//   node wire-trust-hooks.mjs --off      # remove (idempotent)
-//   node wire-trust-hooks.mjs --check    # report state, write nothing
-//   node wire-trust-hooks.mjs [--...] <settings-path>
+// wire-trust-hooks.mjs — install/remove the shadow ledger's hook entries in `.claude/settings.json`.
+// A reviewed script with a narrow, asserted mutation is the sanctioned writer of that deny-listed file (as scripts/hooks/wire-hook-bash.mjs); keep the assertions unconditional.
+// `--off` must restore the file byte-for-byte; the suite asserts it.
+// Known interaction: wire-hook-bash.mjs freezes the hook inventory and refuses once this has run; left open deliberately, as a change to a security gate.
+// Usage: node wire-trust-hooks.mjs [--off | --check] [<settings-path>]   (install and remove are idempotent; --check writes nothing)
 
 import { spawnSync } from 'node:child_process';
 import {

@@ -1,11 +1,6 @@
 // scripts/ci-orchestrator/src/workprofile.ts
-// Host work-profile resolver (resolves OQ4).
-//
-// Decides whether the local host will lend CI capacity: `focus` (protect local —
-// never run local CI), `shared` (spare cycles), `drain` (idle window, run freely).
-// FAIL TO `focus` when the signal is unknown — protect the operator's machine by
-// default. Idle-detect is an optional advisory enhancer, off by default, and is
-// NEVER the sole basis for opening `drain`.
+// Host work-profile resolver (resolves OQ4): `focus` (never run local CI), `shared` (spare cycles) or `drain` (idle window).
+// FAIL TO `focus` when the signal is unknown; idle-detect is advisory, off by default, and NEVER the sole basis for opening `drain`.
 export type WorkProfile = "focus" | "shared" | "drain";
 export type LoadSample = { procCount: number; load1: number };
 
