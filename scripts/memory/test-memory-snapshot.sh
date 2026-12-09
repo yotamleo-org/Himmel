@@ -160,7 +160,7 @@ assert_rc "S14 empty store take" 0 "$rc"
 
 gitfresh() {
     fresh; git -C "$MEM" init -q . && git -C "$MEM" config user.email t@example.invalid && git -C "$MEM" config user.name t
-    printf '.capture-log.jsonl\n' > "$MEM/.git/info/exclude"
+    mkdir -p "$MEM/.git/info" && printf '.capture-log.jsonl\n' > "$MEM/.git/info/exclude"
     git -C "$MEM" add -A && git -C "$MEM" commit -q -m seed
 }
 gitfresh; w a.md alpha-dirty; w new.md n; rm -f "$MEM/b.md"
@@ -208,7 +208,7 @@ gitfresh; git -C "$MEM" config --unset user.email; w a.md alpha-dirty
 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G9 take --pre-pass with no git identity configured" 0 "$?"
 ok "G9 the commit is authored by the fallback identity" test "$(git -C "$MEM" log -1 --format=%an)" = himmel-memory
 
-gitfresh; : >"$MEM/.git/info/exclude"; w a.md alpha-dirty
+gitfresh; rm -f "$MEM/.git/info/exclude"; rmdir "$MEM/.git/info"; w a.md alpha-dirty
 snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G5 take --pre-pass, capture log not ignored" 0 "$?"
 ok "G5 the capture log still stays out of the commit" test -z "$(git -C "$MEM" ls-tree --name-only HEAD .capture-log.jsonl)"
 ok "G5 the dirty file is in the commit" test "$(git -C "$MEM" show HEAD:a.md)" = alpha-dirty
