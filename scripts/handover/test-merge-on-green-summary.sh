@@ -54,7 +54,7 @@ MERGE_ON_GREEN_FULL_OUTPUT=1 STUB_SHA="feedface99" STUB_NWO="acme/private-repo" 
 assert_err_has "summary: MERGE_ON_GREEN_FULL_OUTPUT=1 keeps the transcript on the terminal" "watch: tick 39"
 if grep -q 'merge-on-green: full log:' "$SM_OUT"; then fail "summary: full-output run still printed a summary"; else pass; fi
 
-SM_MUT=$(mktemp "${TMPDIR:-/tmp}/mog-summary-mutant.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+SM_MUT=$(mktemp "${MOG_SUITE_TMP:?}/mog-summary-mutant.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
 sed 's/^_mog_wrap=1$/_mog_wrap=0/' "$MOG" > "$SM_MUT"
 if cmp -s "$MOG" "$SM_MUT"; then
     fail "summary RED setup: the mutant is identical to the script (the wrapper's '_mog_wrap=1' line moved)"
