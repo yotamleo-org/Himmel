@@ -17,7 +17,7 @@ new_repo() {
 }
 
 commit() {
-  git -C "$R" commit -q --allow-empty -m "$1"
+  git -C "$R" commit -q --allow-empty -m "$1" || exit 1
 }
 
 TK=HIMM; TK="${TK}EL"
@@ -169,6 +169,16 @@ run_test "a hook event or hook file name in a headline moves to Under the hood" 
   bash "$GEN" || exit 1
   ! grep -qiE "pre-commit|pretooluse|sessionstart" CHANGELOG.md &&
   grep -qF "A fresh install says what to do next" CHANGELOG.md
+'
+
+run_test "a breaking-change subject with a bang keeps its scope: an internal scope goes under the hood, a user scope stays" '
+  new_repo && cd "$R" || exit 1
+  commit "feat(ci)!: change runner defaults"
+  commit "feat(jira)!: create asks for a Sector"
+  bash "$GEN" || exit 1
+  ! grep -q "runner defaults" CHANGELOG.md &&
+  grep -qxF -- "- **Create asks for a Sector**" CHANGELOG.md &&
+  grep -qxF -- "#### Jira" CHANGELOG.md
 '
 
 run_test "an unscoped subject naming a PR number mid-text never reaches a user section" '

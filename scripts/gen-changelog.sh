@@ -84,7 +84,7 @@ BEGIN {
         body = k ? substr(rest, k + 2) : ""
     }
     TAB = "\t"
-    if (match(subj, /^[a-z]+\([^)]*\):+ /)) {
+    if (match(subj, /^[a-z]+\([^)]*\)!?:+ /)) {
         type = substr(subj, 1, index(subj, "(") - 1)
         scope = substr(subj, index(subj, "(") + 1, index(subj, ")") - index(subj, "(") - 1)
         text = trim(substr(subj, RLENGTH + 1))
