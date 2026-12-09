@@ -206,17 +206,17 @@ mut=$'  lint:\n    steps:\n      - run: true\n        env:\n          LANG: C.UT
 if k6_locale_ok "$mut"; then bad "K6 a step-level LANG passes for the job env"
 else ok "K6 a step-level LANG is not the job env"; fi
 
-k8_digests() { grep -hoE 'ghcr\.io/yotamleo-org/himmel-ci@sha256:[0-9a-f]{64}' "$1"/*.yml | sort -u; } # env-literal-ok: the CI image's own GHCR path, pinned by digest
-k8_agree() { [ "$(k8_digests "$1" | grep -c .)" -eq 1 ]; }
-if k8_agree "$WF_DIR"; then ok "K8 every workflow pins the same himmel-ci digest"
-else bad "K8 workflows pin different himmel-ci digests: $(k8_digests "$WF_DIR" | tr '\n' ' ')"; fi
-k8_tmp="$(mktemp -d "${TMPDIR:-/tmp}/k8.XXXXXX")" || exit 1
-cp "$WF_DIR"/*.yml "$k8_tmp"/
-k8_pin="$(grep -lE 'himmel-ci@sha256:[0-9a-f]{64}' "$k8_tmp"/*.yml | head -n 1)"
-sed 's#\(himmel-ci@sha256:\)[0-9a-f]\{64\}#\1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#' "$k8_pin" > "$k8_tmp/zz-other-digest.yml"
-if k8_agree "$k8_tmp"; then bad "K8 a workflow pinning another digest passes"
-else ok "K8 a workflow pinning another digest is caught"; fi
-rm -rf "$k8_tmp"
+k9_digests() { grep -hoE 'ghcr\.io/yotamleo-org/himmel-ci@sha256:[0-9a-f]{64}' "$1"/*.yml | sort -u; } # env-literal-ok: the CI image's own GHCR path, pinned by digest
+k9_agree() { [ "$(k9_digests "$1" | grep -c .)" -eq 1 ]; }
+if k9_agree "$WF_DIR"; then ok "K9 every workflow pins the same himmel-ci digest"
+else bad "K9 workflows pin different himmel-ci digests: $(k9_digests "$WF_DIR" | tr '\n' ' ')"; fi
+k9_tmp="$(mktemp -d "${TMPDIR:-/tmp}/k9.XXXXXX")" || exit 1
+cp "$WF_DIR"/*.yml "$k9_tmp"/
+k9_pin="$(grep -lE 'himmel-ci@sha256:[0-9a-f]{64}' "$k9_tmp"/*.yml | head -n 1)"
+sed 's#\(himmel-ci@sha256:\)[0-9a-f]\{64\}#\1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#' "$k9_pin" > "$k9_tmp/zz-other-digest.yml"
+if k9_agree "$k9_tmp"; then bad "K9 a workflow pinning another digest passes"
+else ok "K9 a workflow pinning another digest is caught"; fi
+rm -rf "$k9_tmp"
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2
