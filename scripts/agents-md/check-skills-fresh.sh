@@ -11,8 +11,8 @@ rc=0; is_himmel_dev_repo || rc=$?
 [ "$rc" -eq 2 ] && { echo "→ agents-skills-fresh: cannot resolve repo root — fail-closed" >&2; exit 2; }
 [ "$rc" -eq 1 ] && { echo "→ agents-skills-fresh: skipped (not a himmel-dev checkout)" >&2; exit 0; }
 
-staged=$(git diff --cached --name-only -z) || exit 2
-inputs=$(printf '%s' "$staged" | tr '\0' '\n' | grep -E '^(\.claude/(commands|skills)/|marketplace/plugins/[^/]+/skills/|plugins/[^/]+/skills/|\.agents/|scripts/agents-md/|docs/internals/harness-compat\.md$|scripts/t3/test-antigravity-design-manifest\.sh$)' || true)
+staged=$(git diff --cached --name-only -z | tr '\0' '\n') || exit 2
+inputs=$(printf '%s\n' "$staged" | grep -E '^(\.claude/(commands|skills)/|marketplace/plugins/[^/]+/skills/|plugins/[^/]+/skills/|\.agents/|scripts/agents-md/|docs/internals/harness-compat\.md$|scripts/t3/test-antigravity-design-manifest\.sh$)' || true)
 [ -n "$inputs" ] || exit 0
 
 exec node scripts/agents-md/skills.mjs --check --index
