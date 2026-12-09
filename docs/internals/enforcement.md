@@ -1138,7 +1138,9 @@ question, so the guard reads no record itself. The guard reads the command throu
 and the `st_tokenize` arrays (so `rtk`, `env`, `bash -c` and quote splitting are seen), rebuilds each
 command across `$(…)`, backtick and `<(…)` substitutions, and recognises three creates:
 `gh issue create|new`, `gh api repos/<o>/<r>/issues` with a POST (gh's own method rule), and an
-api create by repository id, which it can never resolve. The option walk is
+api create by repository id, which it can never resolve. It walks gh's options before the subcommand
+(`gh -R <repo> issue create`, `gh -X POST api …`; an option it does not know there is refused as an
+unresolved create) and drops a `?query` or `#fragment` and doubled slashes from the api endpoint. The option walk is
 `_cmg_gh_opt` in `scripts/lib/nwo.sh`. The owner of the himmel checkout's `origin` is ours and
 passes with no record; every other target needs a literal title and a fresh matching record.
 
@@ -1149,7 +1151,7 @@ fails) is refused. In the Claude chain a crash or timeout denies every Bash call
 the adapter lets a crash through. A command the tokenizer cannot read that holds `gh` and `issue` is
 refused as an unresolved create.
 
-**Bypass.** `OUTSIDE_ISSUE_SEARCH_OK=1`, set in the launching shell (tier `grant`). It is tested before
+**Bypass.** `OUTSIDE_ISSUE_SEARCH_OK=1`, set in the launching shell (tier `floor`). It is tested before
 `guard_unwrap`, so it also escapes a broken guard.
 
 **Messages.** Each fills in the repo and the absolute helper path.

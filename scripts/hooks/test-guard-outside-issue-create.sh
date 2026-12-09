@@ -149,6 +149,50 @@ expect "I3 api header flag before the endpoint" "gh api -H 'Accept: application/
 setstate none
 expect "I1 api header flag, no record" "gh api -H 'Accept: application/vnd.github+json' repos/pingdotgg/t3code/issues -f title='$TT'" 2 "$M1"
 
+B1FORMS=(
+    "gh -R pingdotgg/t3code issue create -t '$TT'"
+    "gh --repo pingdotgg/t3code issue create -t '$TT'"
+    "gh --repo=pingdotgg/t3code issue create -t '$TT'"
+    "gh -R pingdotgg/t3code issue new -t '$TT'"
+    "rtk gh -R pingdotgg/t3code issue create -t '$TT'"
+    "rtk proxy gh -R pingdotgg/t3code issue create -t '$TT'"
+    "gh -Rpingdotgg/t3code issue create -t '$TT'"
+    "gh -X POST api repos/pingdotgg/t3code/issues -f title='$TT'"
+    "gh -f title='$TT' api repos/pingdotgg/t3code/issues"
+    "gh -H 'Accept: x' -R pingdotgg/t3code issue create -t '$TT'"
+)
+B2FORMS=(
+    "gh api 'repos/pingdotgg/t3code/issues?x=1' -f title='$TT'"
+    "gh api 'repos/pingdotgg/t3code/issues#x' -f title='$TT'"
+    "gh api 'https://api.github.com/repos/pingdotgg/t3code/issues?a=b' -f title='$TT'"
+    "gh api 'repos/pingdotgg/t3code/issues?x=1#y' -f title='$TT'"
+    "gh api 'repos/pingdotgg/t3code/issues//' -f title='$TT'"
+    "gh api 'repos//pingdotgg/t3code/issues' -f title='$TT'"
+)
+for form in "${B1FORMS[@]}" "${B2FORMS[@]}"; do
+    setstate none
+    expect "I1 no record: $form" "$form" 2 "$M1"
+    setstate link
+    expect "I1 link record: $form" "$form" 2 "$M2"
+    setstate match
+    expect "I3 fresh matching record allows: $form" "$form" 0
+done
+setstate none
+expect "I4 unresolved id endpoint with a query" "gh api 'repositories/1/issues?x=1' -X POST -f title='$TT'" 2 "repo not literal"
+expect "I4 unresolved id endpoint with a fragment" "gh api 'repositories/1/issues#x' -f title='$TT'" 2 "repo not literal"
+expect "I4 unresolved dot-segment repo" "gh api 'repos/$OWN/x/../../pingdotgg/t3code/issues' -f title='$TT'" 2 "repo not literal"
+expect "I4 unknown option before the subcommand" "gh --bogus x -R pingdotgg/t3code issue create -t '$TT'" 2 "unrecognised option before the gh subcommand"
+expect "I4 unknown short option before the subcommand" "gh -Z x issue create -R pingdotgg/t3code -t '$TT'" 2 "unrecognised option before the gh subcommand"
+expect "I4 substitution before the subcommand" "gh \$(echo -R pingdotgg/t3code) issue create -t '$TT'" 2 "unrecognised option before the gh subcommand"
+expect "I4 repo from a variable before the subcommand" 'gh -R "$REPO" issue create -t x' 2 "repo not literal"
+expect "I4 repo flag with no value before the subcommand" "gh -R" 0
+for f in --attach --blocked-by --blocking --parent --type; do
+    setstate none
+    expect "I1 N1 $f consumes a repo-looking value" "gh issue create -R pingdotgg/t3code $f --repo=$OWN/x -t '$TT'" 2 "$M1"
+    setstate match
+    expect "I3 N1 $f with a matching record allows" "gh issue create -R pingdotgg/t3code $f --repo=$OWN/x -t '$TT'" 0
+done
+
 setstate none
 OUTSIDE="gh issue create -R pingdotgg/t3code -t '$TT'"
 OWNC="gh issue create -R $OWN/x -t t"
@@ -220,6 +264,24 @@ allow2 "gh issue comment" "gh issue comment 1 -R pingdotgg/t3code"
 allow2 "api GET" "gh api repos/pingdotgg/t3code/issues"
 allow2 "api explicit GET with a field" "gh api -X GET repos/pingdotgg/t3code/issues -f state=open"
 allow2 "api comments path" "gh api repos/pingdotgg/t3code/issues/1/comments -f body=x"
+allow2 "own repo flag before the subcommand" "gh -R $OWN/x issue create -t t"
+allow2 "own repo long flag before the subcommand" "gh --repo $OWN/x issue create -t t"
+allow2 "own repo equals flag before the subcommand" "gh --repo=$OWN/x issue new -t t"
+allow2 "own repo flag before the subcommand through rtk" "rtk gh -R $OWN/x issue create -t t"
+allow2 "own api method flag before the subcommand" "gh -X POST api repos/$OWN/x/issues -f title=t"
+allow2 "own api field flag before the subcommand" "gh -f title=t api repos/$OWN/x/issues"
+allow2 "own api endpoint with a query" "gh api 'repos/$OWN/x/issues?x=1' -f title=t"
+allow2 "own api endpoint with a fragment" "gh api 'repos/$OWN/x/issues#x' -f title=t"
+allow2 "own api endpoint with a full url and a query" "gh api 'https://api.github.com/repos/$OWN/x/issues?a=b' -f title=t"
+allow2 "own api endpoint with a doubled slash" "gh api 'repos/$OWN/x/issues//' -f title=t"
+allow2 "outside issue list with a repo flag before the subcommand" "gh -R pingdotgg/t3code issue list"
+allow2 "outside issue list with a long repo flag before the subcommand" "gh --repo pingdotgg/t3code issue list"
+allow2 "outside api GET with a query" "gh api 'repos/pingdotgg/t3code/issues?per_page=1'"
+allow2 "outside api explicit GET with a query and a field" "gh api -X GET 'repos/pingdotgg/t3code/issues?per_page=1' -f state=open"
+allow2 "outside api GET before the subcommand" "gh -X GET api repos/pingdotgg/t3code/issues"
+allow2 "outside api comments path with a query" "gh api 'repos/pingdotgg/t3code/issues/1/comments?x=1' -f body=x"
+allow2 "outside pr create with a repo flag before the subcommand" "gh -R pingdotgg/t3code pr create -t t"
+allow2 "help before the subcommand" "gh --help issue"
 allow2 "echoed text" 'echo "gh issue create -R a/b"'
 allow2 "no issue text" "ls -la"
 allow2 "unreadable text with through and issue" 'echo through issue "unterminated'

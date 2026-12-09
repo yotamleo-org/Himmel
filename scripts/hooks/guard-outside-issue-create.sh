@@ -168,38 +168,81 @@ oic_skip() {
 oic_check() {
     local core=$1 unq=$2 n=${#T[@]} sub verb b kind="" rest_from p out rc off val a ep mid post m endpoint_lit
     local cand="" have_repo=0 repo_lit=1 title="" tlit tr_ rest_n host_gh=0
-    local -a R=()
+    local pre_unk=0 pre_known=" $_CMG_GH_ISSUE_CREATE_VFLAGS $_CMG_GH_API_VFLAGS " cur step fl x
+    local -a R=() RL=() Rp=() PL=()
     [ "$core" -lt "$n" ] || return 0
     oic_skip "$core" "$n" || return 0
     b=${OIC_W##*/}
     case "$b" in
-        gh) oic_skip $((OIC_I + 1)) "$n" || return 0 ;;
+        gh) ;;
         rtk)
             oic_skip $((OIC_I + 1)) "$n" || return 0
             if [ "$OIC_W" = proxy ]; then oic_skip $((OIC_I + 1)) "$n" || return 0; fi
-            [ "${OIC_W##*/}" = gh ] || return 0
-            oic_skip $((OIC_I + 1)) "$n" || return 0 ;;
+            [ "${OIC_W##*/}" = gh ] || return 0 ;;
         *) return 0 ;;
     esac
+    oic_skip $((OIC_I + 1)) "$n" || return 0
+    while :; do
+        cur=$OIC_I
+        case "$OIC_W" in
+            --) pre_unk=1; step=1 ;;
+            -h | --help | --version | -w | --web | -e | --editor | -i | --include | --paginate | --silent | --slurp | --verbose) step=1 ;;
+            --*=*)
+                fl=${OIC_W%%=*}
+                case "$pre_known" in *" $fl "*) ;; *) pre_unk=1 ;; esac
+                step=1 ;;
+            --*)
+                case "$pre_known" in *" $OIC_W "*) ;; *) pre_unk=1 ;; esac
+                step=2 ;;
+            -?)
+                case "$pre_known" in *" $OIC_W "*) ;; *) pre_unk=1 ;; esac
+                step=2 ;;
+            -?*)
+                fl=${OIC_W:0:2}
+                case "$pre_known" in *" $fl "*) ;; *) pre_unk=1 ;; esac
+                step=1 ;;
+            '$'*) pre_unk=1; step=1 ;;
+            *) break ;;
+        esac
+        [ $((cur + step)) -le "$n" ] || return 0
+        x=$cur
+        while [ "$x" -lt $((cur + step)) ]; do
+            R[${#R[@]}]=${T[x]}
+            RL[${#RL[@]}]=${L[x]}
+            x=$((x + 1))
+        done
+        oic_skip $((cur + step)) "$n" || return 0
+    done
     sub=$OIC_I
     verb=$OIC_W
     rest_from=$((sub + 1))
-    R=("${T[@]:rest_from}")
-    rest_n=${#R[@]}
+    Rp=("${T[@]:rest_from}")
+    PL=("${L[@]:rest_from}")
+    R=("${R[@]}" "${Rp[@]}")
+    RL=("${RL[@]}" "${PL[@]}")
+    rest_n=${#Rp[@]}
     OIC_REPO=""
     case "$verb" in
         issue)
             [ "$rest_n" -gt 0 ] || return 0
-            out=$(_cmg_gh_opt _CMG_GH_ISSUE_CREATE_VFLAGS - - "${R[@]}") || return 0
+            out=$(_cmg_gh_opt _CMG_GH_ISSUE_CREATE_VFLAGS - - "${Rp[@]}") || return 0
             p=${out#*$'\t'}
             case "$p" in create | new) kind=C1 ;; *) return 0 ;; esac ;;
         api)
             [ "$rest_n" -gt 0 ] || return 0
-            out=$(_cmg_gh_opt _CMG_GH_API_VFLAGS - - "${R[@]}") || return 0
+            out=$(_cmg_gh_opt _CMG_GH_API_VFLAGS - - "${Rp[@]}") || return 0
             off=${out%%$'\t'*}
             ep=${out#*$'\t'}
-            endpoint_lit=${L[rest_from+off]}
+            endpoint_lit=${PL[off]}
+            ep=${ep%%#*}
+            ep=${ep%%\?*}
             ep=${ep#https://api.github.com/}
+            while :; do
+                case "$ep" in
+                    *//*) ep=${ep//\/\//\/} ;;
+                    *) break ;;
+                esac
+            done
             ep=${ep#/}
             ep=${ep%/}
             case "$ep" in
@@ -218,7 +261,7 @@ oic_check() {
             if out=$(_cmg_gh_opt _CMG_GH_API_VFLAGS -X --method "${R[@]}"); then
                 val=${out#*$'\t'}
                 a=${out%%$'\t'*}
-                if [ "${L[rest_from+a]}" != 1 ]; then
+                if [ "${RL[a]}" != 1 ]; then
                     post=1
                 else
                     case "$val" in [Pp][Oo][Ss][Tt]) post=1 ;; esac
@@ -240,7 +283,7 @@ oic_check() {
             if out=$(_cmg_gh_opt _CMG_GH_API_VFLAGS - --hostname "${R[@]}"); then
                 val=${out#*$'\t'}
                 a=${out%%$'\t'*}
-                if [ "${L[rest_from+a]}" != 1 ]; then oic_m3 "host is not github.com"; fi
+                if [ "${RL[a]}" != 1 ]; then oic_m3 "host is not github.com"; fi
                 _cmg_nwo_eq "$val" github.com || oic_m3 "host is not github.com"
                 host_gh=1
             elif [ "$?" = 2 ]; then
@@ -248,6 +291,8 @@ oic_check() {
             fi ;;
         *) return 0 ;;
     esac
+
+    if [ "$pre_unk" = 1 ]; then oic_m3 "unrecognised option before the gh subcommand"; fi
 
     if [ "$unq" = 1 ]; then oic_m3 "unquoted substitution"; fi
 
@@ -258,7 +303,7 @@ oic_check() {
             cand=${out#*$'\t'}
             a=${out%%$'\t'*}
             have_repo=1
-            repo_lit=${L[rest_from+a]}
+            repo_lit=${RL[a]}
         else
             rc=$?
             if [ "$rc" = 2 ]; then oic_m3 "repo not literal"; fi
@@ -313,7 +358,7 @@ oic_check() {
         if out=$(_cmg_gh_opt _CMG_GH_ISSUE_CREATE_VFLAGS -t --title "${R[@]}"); then
             title=${out#*$'\t'}
             a=${out%%$'\t'*}
-            tlit=${L[rest_from+a]}
+            tlit=${RL[a]}
         fi
     else
         _cmg_gh_opt _CMG_GH_API_VFLAGS - --input "${R[@]}" >/dev/null
@@ -321,7 +366,7 @@ oic_check() {
         if [ "$rc" = 1 ] && out=$(_cmg_gh_opt --field title _CMG_GH_API_VFLAGS "${R[@]}"); then
             title=${out#*$'\t'}
             a=${out%%$'\t'*}
-            tlit=${L[rest_from+a]}
+            tlit=${RL[a]}
             case "$title" in @*) tlit=0 ;; esac
         fi
     fi

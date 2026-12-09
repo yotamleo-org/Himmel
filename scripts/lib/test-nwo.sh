@@ -44,6 +44,10 @@ opt "another flag value is skipped" "3${T}a/b" 0 -- "$C" -R --repo -t x -R a/b
 opt "a header value that looks like a flag is skipped" "3${T}POST" 0 -- "$A" -X --method -H -X -X POST
 opt "a value that looks like a flag is a value" "1${T}-R" 0 -- "$C" -t --title -t -R
 opt "recover consumes its value" "3${T}a/b" 0 -- "$C" -R --repo --recover x -R a/b
+for f in --attach --blocked-by --blocking --parent --type; do
+    opt "N1 $f consumes a repo-looking value" "1${T}a/b" 0 -- "$C" -R --repo -R a/b "$f" --repo=x/y
+    opt "N1 $f attached value is one word" "1${T}a/b" 0 -- "$C" -R --repo -R a/b "$f=--repo=x/y"
+done
 opt "bool flag takes no value" "2${T}a/b" 0 -- "$C" -R --repo --web -R a/b
 opt "clustered short flags" "1${T}a/b" 0 -- "$C" -R --repo -wR a/b
 opt "method short" "1${T}POST" 0 -- "$A" -X --method -X POST

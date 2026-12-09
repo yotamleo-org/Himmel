@@ -107,7 +107,7 @@ _cmg_url_nwo() {
     esac
 }
 
-_CMG_GH_ISSUE_CREATE_VFLAGS='-R --repo -t --title -b --body -F --body-file -a --assignee -l --label -m --milestone -p --project -T --template --recover'
+_CMG_GH_ISSUE_CREATE_VFLAGS='-R --repo -t --title -b --body -F --body-file -a --assignee -l --label -m --milestone -p --project -T --template --recover --attach --blocked-by --blocking --parent --type'
 _CMG_GH_API_VFLAGS='-X --method -H --header -f --raw-field -F --field --input -q --jq -t --template --cache -p --preview --hostname'
 
 _cmg_gh_opt() {
