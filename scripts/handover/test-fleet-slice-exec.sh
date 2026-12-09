@@ -12,7 +12,7 @@ BASH_ABS="$(command -v bash)"
 TIMEOUT_ABS=""
 for _t in /usr/bin/timeout /bin/timeout; do [ -x "$_t" ] && { TIMEOUT_ABS="$_t"; break; }; done
 if [ -z "$TIMEOUT_ABS" ]; then echo "SKIP - no /usr/bin/timeout"; exit 0; fi
-T="$(mktemp -d "${TMPDIR:-/tmp}/fleet-slice-exec-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+T="$(mktemp -d "${TMPDIR:-.}/fleet-slice-exec-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 
 fails=0
