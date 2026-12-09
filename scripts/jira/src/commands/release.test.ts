@@ -2281,6 +2281,7 @@ describe('8420 a placement decision applies its Jira change in the step that rec
   describe.skipIf(process.platform !== 'linux')('A12 with the test-run guard armed', () => {
     it('operator decision, request --decision --words and decision-apply are refused before any O-row or Jira post', async () => {
       vi.stubEnv('JIRA_BASE_URL', '');
+      vi.stubEnv('HIMMEL_REAL_STATE_ASSUME_STATION', '1');
       decisionFile();
       const before = operatorCount();
       vi.mocked(request).mockClear();
