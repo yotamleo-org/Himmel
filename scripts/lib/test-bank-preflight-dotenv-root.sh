@@ -39,20 +39,22 @@ mkdir -p "$foreign/nested/bucket"
 ( cd "$foreign" && git init -q )
 
 p0="$W/ps0"; mkdir -p "$p0/proc"
-printf '%s\n' '#!/usr/bin/env bash' 'true' > "$p0/ps"; chmod +x "$p0/ps"
+printf '%s\n' '#!/usr/bin/env bash' "echo called >> '$W/ps-called'" > "$p0/ps"; chmod +x "$p0/ps"
 NOW="$(date +%s)"
 printf '{"five_hour":{"utilization":10},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}' "$NOW" > "$W/c.json"
 
 mkdir -p "$W/home/.himmel" "$W/himmel-config"
 
 out="$W/out"; err="$W/err.log"
-( cd "$foreign/nested/bucket" && env HOME="$W/home" HIMMEL_CONFIG_DIR="$W/himmel-config" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_CAP=FLEET_PS_CMD="$p0/ps" FLEET_PROC="$p0/proc" \
+( cd "$foreign/nested/bucket" && env HOME="$W/home" HIMMEL_CONFIG_DIR="$W/himmel-config" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_CAP= FLEET_PS_CMD="$p0/ps" FLEET_PROC="$p0/proc" \
     HIMMEL_FLEET_SLOTS="$W/slots" CADENCE_USAGE_CACHE="$W/c.json" CADENCE_USAGE_SKIP_REFRESH=1 \
     CADENCE_USAGE_LEDGER="$W/ledger.jsonl" bash "$SUT" </dev/null > "$out" 2>"$err" )
 
 fleet_line="$(grep -o 'FLEET .*total=[0-9]*/[0-9]*' "$err" || true)"
 cap="${fleet_line##*/}"
 check "cap resolves from the SUT's own checkout's .env (15), not the foreign CWD repo's default (4) -- fleet line: $fleet_line" "15" "$cap"
+
+check "the stub ps is the process census the SUT ran, not the station's real ps" "yes" "$([ -s "$W/ps-called" ] && echo yes || echo no)"
 
 echo "=== $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]
