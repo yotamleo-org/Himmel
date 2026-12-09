@@ -59,12 +59,13 @@ bash "$PROFILES" frobnicate >/dev/null 2>&1; rc=$?
 launch_eq() {
     local got
     got=$(bash "$PROFILES" show "$2" --kind "$1" --json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0]["launch_line"])')
-    [ "$got" = "$3" ] && ok "launch line $1 $2" || bad "launch line $1 $2" "got:  $got | want: $3"
+    [ -n "$3" ] && [ "$got" = "$3" ] && ok "launch line $1 $2" || bad "launch line $1 $2" "got:  $got | want: $3"
 }
 launch_eq agent auditor 'claude --agent auditor'
 launch_eq agent comment-review 'claude --agent himmel-ops:comment-review'
 launch_eq launch auditor 'claude --settings "$(bash scripts/lanes/profile-settings.sh auditor)" --mcp-config "$(bash scripts/lanes/profile-settings.sh auditor --mcp-config)" --strict-mcp-config'
 launch_eq launch worker-impl 'claude --settings "$(bash scripts/lanes/profile-settings.sh worker-impl)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-impl --mcp-config)" --strict-mcp-config'
+launch_eq launch chief-relay 'claude --settings "$(bash scripts/lanes/profile-settings.sh chief-relay)" --mcp-config "$(bash scripts/lanes/profile-settings.sh chief-relay --mcp-config)" --strict-mcp-config'
 launch_eq launch bare 'claude --settings "$(bash scripts/lanes/profile-settings.sh bare)"'
 launch_eq launch operator '<no settings overlay: profile-settings.sh writes no file for it; start claude without --settings>'
 launch_eq launch maintainer-hooks '<maintainer grant: no direct launch line; operator uses profile-settings.sh maintainer-hooks --allow-maintainer outside Claude or provider-instances.sh --maintainer-hooks>'
@@ -90,6 +91,8 @@ done
 [ "$n" -gt 0 ] || bad "no launch profiles found"
 bash "$HERE/profile-settings.sh" auditor --mcp-config >/dev/null 2>&1; rc=$?
 [ "$rc" = 0 ] && ok "profile-settings.sh auditor --mcp-config rc 0" || bad "profile-settings.sh auditor --mcp-config rc=$rc"
+bash "$HERE/profile-settings.sh" chief-relay --mcp-config >/dev/null 2>&1; rc=$?
+[ "$rc" = 0 ] && ok "profile-settings.sh chief-relay --mcp-config rc 0 (empty server list)" || bad "profile-settings.sh chief-relay --mcp-config rc=$rc"
 
 n=0
 for name in $(lines_of route); do
