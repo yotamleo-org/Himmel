@@ -3273,10 +3273,22 @@ so the operator can make an instance that carries a himmel off switch and pick
 it in the T3 UI. The T3 tools also let an agent pick the instance of a new or
 existing thread, and a T3 thread title ending in `-chief` or `-console` is the
 name `scripts/lib/session-name.sh` trusts as a chief. T3 also gives every
-session its own pull-request tools, which skip himmel's shell-route gates. Four
+session its own pull-request tools, which skip himmel's shell-route gates. Five
 rules, each a deny (exit 2): instances (with its own-settings, harness-registry
-and narrowing parts), chief titles, `non-fresh-bound-interval` and
-`t3-pr-route`:
+and narrowing parts), chief titles, `non-fresh-bound-interval`, `t3-pr-route`
+and `bad-tool-call`:
+
+- **Antigravity `tool_call` wrapper (`bad-tool-call`).** Antigravity calls a
+  deferred T3 tool as `<prefix>tool_call` with `tool_input` `{"name": "<tool>",
+  "arguments": {...}}`. The guard reads the real tool from `tool_input.name` and
+  judges it with `tool_input.arguments` exactly as a direct call to that tool, so
+  the read-only exemptions, the verified chief's `t3_thread_send` allow and the
+  instance, title and `t3-pr-route` rules all apply to a wrapped call as to a
+  direct one. A wrapper key other than `name` and `arguments` is judged too, as
+  part of the input. A `tool_call` whose `name` is missing, not a string, not a
+  known T3 tool (the list in the hook; `tool_call` itself is not in it) or not
+  made of `[a-z0-9_]`, or whose `arguments` is present (an absent or `null` one counts as `{}`) and not a plain object (one holding a `_wrapper` key included), denies
+  under `bad-tool-call`. Denies, never allows, on anything it cannot read.
 
 - **Instances.** Every value under a key named `instanceId` or
   `providerInstanceId` (case and `_` ignored) anywhere in `tool_input` is judged,
@@ -3398,6 +3410,13 @@ one process classed `agy` or `claude` (the chief's own, so an unmarked `claude`
 or `agy` started below it is refused), who is not a chief worker or judge, and
 who is not a maintainer session. No env var, file, title or instance name makes a
 chief; the registered-chief proof of Decision 2006 arrives in a later slice.
+The operator sets `HIMMEL_HOOK_INTEGRITY_BYPASS_OK` (and may set
+`HIMMEL_MAINTAINER_ACTION`) in that instance's environment so a launched worker's
+hooks inherit the bypass. For the chief's allowed launch those two names, spelled
+exactly, are not counted as a bypass flag on `claudeAgent_maintainer-hooks`; any
+other flag, a malformed environment entry or a permission-skip launch argument on
+it still denies under `bypass-instance`. For any other caller the instance is
+denied as before, flag or no flag.
 Still denied for the chief: `claudeAgent_maintainer-billed`, any `_relay` id,
 renamed maintainer-file and bypass-flag instances, `create_threads`,
 `t3_thread_configure`, every other write-shaped tool on a maintainer thread,

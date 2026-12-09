@@ -2932,4 +2932,27 @@ WIN_MS="$(awk -v i="${WIN_ITERS:-0}" -v s="${WIN_SLEEP:-0}" 'BEGIN { printf "%d"
 check "window the wrapper names its pre-exec budget" yes "$([ -n "${FS_BUDGET_MS:-}" ] && echo yes || echo no)"
 check "window the confirmation window (ITERS x SLEEP + 0.3 s = ${WIN_MS} ms) exceeds the wrapper's budget (${FS_BUDGET_MS:-unset} ms)" yes "$([ -n "${FS_BUDGET_MS:-}" ] && [ "$WIN_MS" -gt "${FS_BUDGET_MS:-999999}" ] && echo yes || echo no)"
 
+rl_refusing_tree() {
+  local t="$1" _e
+  cs_tree "$t"
+  rm -f "$t/scripts/lib"; mkdir -p "$t/scripts/lib"
+  for _e in "$HERE/../lib"/*; do ln -s "$_e" "$t/scripts/lib/${_e##*/}"; done
+  rm -f "$t/scripts/lib/fleet-launch.sh"
+  printf '%s\n' '. "'"$HERE"'/../lib/fleet-launch.sh"' 'fleet_launch_commit() { return 10; }' > "$t/scripts/lib/fleet-launch.sh"
+}
+for rl_name in HIMMEL-rl1 PROJ-9002-N1; do
+  d="$tmp/rl-$rl_name"; mk_stub "$d" 1 alive "$rl_name"; cs_fixture "$d"; rl_refusing_tree "$d/tree"
+  rl_rc=0; cs_run "$d" -- bash "$d/tree/scripts/handover/headed-arm.sh" "$rl_name" "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1 || rl_rc=$?
+  check "rl $rl_name: a launch refused at preflight exits 10" "$rl_rc" 10
+  check "rl $rl_name: the refused launch leaves no name claim" "$([ -e "$d/locks/$rl_name.lock" ] && echo held || echo released)" released
+  rl_rc=0; cs_run "$d" -- bash "$SCRIPT" "$rl_name" "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1 || rl_rc=$?
+  check "rl $rl_name: the next normal launch of the same name succeeds, not rc 6" "$rl_rc" 0
+  check "rl $rl_name: the next launch reached konsole" "$([ -s "$d/record" ] && echo yes || echo no)" yes
+done
+d="$tmp/rl-held"; mk_stub "$d" 1 alive HIMMEL-rlheld; cs_fixture "$d"; rl_refusing_tree "$d/tree"
+mkdir -p "$d/locks/HIMMEL-rlheld.lock"; date +%s > "$d/locks/HIMMEL-rlheld.lock/acquired"; echo 1 > "$d/locks/HIMMEL-rlheld.lock/owner"
+rl_rc=0; cs_run "$d" -- bash "$d/tree/scripts/handover/headed-arm.sh" HIMMEL-rlheld "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1 || rl_rc=$?
+check "rl control: a second launch while another launch holds a fresh claim is still refused (rc 6)" "$rl_rc" 6
+check "rl control: the refused second launch leaves the other launch's claim in place" "$([ -d "$d/locks/HIMMEL-rlheld.lock" ] && echo held || echo released)" held
+
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

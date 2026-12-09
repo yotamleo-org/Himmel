@@ -856,6 +856,9 @@ _ha_exit() {
         fi
     fi
     [ -z "${TICKET_LOCK:-}" ] || rm -rf "$TICKET_LOCK" 2>/dev/null
+    if [ -n "${LOCK:-}" ] && [ "$(cat "$LOCK/owner" 2>/dev/null)" = "$$" ]; then  # swallow-ok: no readable marker means the claim is not ours to remove
+        rm -rf "$LOCK" 2>/dev/null
+    fi
 }
 trap _ha_exit EXIT
 fleet_launch_prepare "$DOC" "$NAME" "${FLEET_LAUNCH_MANIFEST:-}" "${FLEET_LAUNCH_ATTEMPT:-}" || exit 10
@@ -1219,6 +1222,7 @@ if [ "$claimed" -ne 1 ]; then
     echo "$(date +%F_%T) UNRESOLVED: a launch for $NAME is still claimed after waiting, and no running session was ever confirmed - the armed successor may be lost" >> "$LOG"
     exit 6
 fi
+printf '%s\n' "$$" > "$LOCK/owner" 2>/dev/null  # swallow-ok: without the marker the claim is only freed by the stale-lock steal, as before
 
 session_confirmed "[c]laude .*-n $NAME_ERE( |\$)"; sc_rc=$?
 if [ "$sc_rc" -eq 0 ]; then
