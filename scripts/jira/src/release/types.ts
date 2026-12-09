@@ -61,7 +61,7 @@ export interface RulingRow {
   mac?: string;
 }
 
-export type OperatorKind = 'declare' | 'freeze' | 'decision' | 'takeover' | 'emergency' | 'blocker-pull' | 'delivered-follows-merge' | 'spec' | 'spec-review' | 'core-bypass' | 'core-snapshot' | 'out-of-version' | 'spec-signer' | 'repin';
+export type OperatorKind = 'declare' | 'freeze' | 'decision' | 'takeover' | 'emergency' | 'blocker-pull' | 'delivered-follows-merge' | 'spec' | 'spec-review' | 'core-bypass' | 'core-snapshot' | 'out-of-version' | 'spec-signer' | 'repin' | 'repin-review';
 
 export type { CappedFoldProof, CappedLedgerProof } from './pinned.js';
 import type { CappedFoldProof, CappedLedgerProof } from './pinned.js';
@@ -96,6 +96,9 @@ export interface OperatorRow {
   repin_class?: string;
   reason?: string;
   review?: 'chief';
+  reviews?: string;
+  reviewed_by?: 'chief';
+  note?: string;
   file?: string;
   sha?: string;
   epoch?: number;
