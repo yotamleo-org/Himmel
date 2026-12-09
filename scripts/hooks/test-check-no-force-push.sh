@@ -108,6 +108,79 @@ rc=0
 out=$(SKIP_FORCE_PUSH_GATE=1 run "refs/heads/main $SHA_DIVERGENT refs/heads/main $SHA_C3") || rc=$?
 assert_rc "skip-main still refused rc=1" "1" "$rc"
 
+run_env() {
+    (
+        cd "$REPO" || exit 99
+        env -u PRE_COMMIT -u PRE_COMMIT_FROM_REF -u PRE_COMMIT_TO_REF -u PRE_COMMIT_REMOTE_BRANCH \
+            -u PRE_COMMIT_LOCAL_BRANCH -u PRE_COMMIT_REMOTE_NAME -u PRE_COMMIT_REMOTE_URL "$@" bash "$HOOK" </dev/null 2>&1
+    )
+}
+NO_REMOTE="$TMP_ROOT/no-such-remote.git"
+
+echo "TEST: pre-commit shape (empty stdin + PRE_COMMIT_*), forced update of main -> exit 1"
+rc=0
+out=$(run_env PRE_COMMIT=1 PRE_COMMIT_FROM_REF="$SHA_C3" PRE_COMMIT_TO_REF="$SHA_DIVERGENT" \
+    PRE_COMMIT_REMOTE_BRANCH=refs/heads/main PRE_COMMIT_REMOTE_NAME=origin PRE_COMMIT_REMOTE_URL="$NO_REMOTE") || rc=$?
+assert_rc "env force-main rc=1" "1" "$rc"
+assert_contains "env stderr explains force-main" "Force-push to 'main' is not allowed" "$out"
+
+echo "TEST: pre-commit shape, fast-forward of main -> exit 0"
+rc=0
+out=$(run_env PRE_COMMIT=1 PRE_COMMIT_FROM_REF="$SHA_C2" PRE_COMMIT_TO_REF="$SHA_C3" \
+    PRE_COMMIT_REMOTE_BRANCH=refs/heads/main PRE_COMMIT_REMOTE_NAME=origin PRE_COMMIT_REMOTE_URL="$NO_REMOTE") || rc=$?
+assert_rc "env ff-main rc=0" "0" "$rc"
+
+echo "TEST: pre-commit shape, fast-forward of a feature branch -> exit 0"
+rc=0
+out=$(run_env PRE_COMMIT=1 PRE_COMMIT_FROM_REF="$SHA_C2" PRE_COMMIT_TO_REF="$SHA_C3" \
+    PRE_COMMIT_REMOTE_BRANCH=refs/heads/feat/x PRE_COMMIT_REMOTE_NAME=origin PRE_COMMIT_REMOTE_URL="$NO_REMOTE") || rc=$?
+assert_rc "env ff-feature rc=0" "0" "$rc"
+
+echo "TEST: pre-commit shape, force-push to non-main -> warn + exit 0"
+rc=0
+out=$(run_env PRE_COMMIT=1 PRE_COMMIT_FROM_REF="$SHA_C3" PRE_COMMIT_TO_REF="$SHA_DIVERGENT" \
+    PRE_COMMIT_REMOTE_BRANCH=refs/heads/feat/y PRE_COMMIT_REMOTE_NAME=origin PRE_COMMIT_REMOTE_URL="$NO_REMOTE") || rc=$?
+assert_rc "env force-other rc=0" "0" "$rc"
+assert_contains "env warns about force" "force-push detected" "$out"
+
+echo "TEST: PRE_COMMIT=1 but no pushed ref -> fail CLOSED"
+rc=0
+out=$(run_env PRE_COMMIT=1) || rc=$?
+assert_rc "env no-ref rc=1" "1" "$rc"
+assert_contains "env no-ref says refusing" "refusing" "$out"
+rc=0
+out=$(run_env PRE_COMMIT=1 PRE_COMMIT_REMOTE_BRANCH=refs/heads/main) || rc=$?
+assert_rc "env no-local-sha rc=1" "1" "$rc"
+
+echo "TEST: empty stdin, no pre-commit env (no-op push) -> exit 0"
+rc=0
+out=$(run_env) || rc=$?
+assert_rc "no-env no-op rc=0" "0" "$rc"
+
+echo "TEST: pre-commit's from-ref is a stand-in (remote tip unknown locally) -> remote consulted, exit 1"
+BARE="$TMP_ROOT/remote.git"
+git init -q --bare --initial-branch=main "$BARE"
+git -C "$REPO" push -q "$BARE" "$SHA_C3:refs/heads/main"
+OTHER="$TMP_ROOT/other"
+git clone -q "$BARE" "$OTHER"
+SHA_REMOTE_ONLY=$(git -C "$OTHER" -c user.email=t@test.com -c user.name=test commit-tree "main^{tree}" -p "$SHA_C3" -m "someone else")
+git -C "$OTHER" push -q origin "$SHA_REMOTE_ONLY:refs/heads/main"
+SHA_LOCAL_ONLY=$(git -C "$REPO" -c user.email=t@test.com -c user.name=test commit-tree "$SHA_C3^{tree}" -p "$SHA_C3" -m "local only")
+rc=0
+out=$(run_env PRE_COMMIT=1 PRE_COMMIT_FROM_REF="$SHA_C3" PRE_COMMIT_TO_REF="$SHA_LOCAL_ONLY" \
+    PRE_COMMIT_REMOTE_BRANCH=refs/heads/main PRE_COMMIT_REMOTE_NAME=origin PRE_COMMIT_REMOTE_URL="$BARE") || rc=$?
+assert_rc "stand-in from-ref rc=1" "1" "$rc"
+
+echo "TEST: whole-tree push (no from/to ref) over a diverged remote main -> exit 1; new remote branch -> exit 0"
+rc=0
+out=$(run_env PRE_COMMIT=1 PRE_COMMIT_LOCAL_BRANCH="$SHA_LOCAL_ONLY" \
+    PRE_COMMIT_REMOTE_BRANCH=refs/heads/main PRE_COMMIT_REMOTE_NAME=origin PRE_COMMIT_REMOTE_URL="$BARE") || rc=$?
+assert_rc "whole-tree over diverged main rc=1" "1" "$rc"
+rc=0
+out=$(run_env PRE_COMMIT=1 PRE_COMMIT_LOCAL_BRANCH="$SHA_LOCAL_ONLY" \
+    PRE_COMMIT_REMOTE_BRANCH=refs/heads/feat/new PRE_COMMIT_REMOTE_NAME=origin PRE_COMMIT_REMOTE_URL="$BARE") || rc=$?
+assert_rc "whole-tree new branch rc=0" "0" "$rc"
+
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"

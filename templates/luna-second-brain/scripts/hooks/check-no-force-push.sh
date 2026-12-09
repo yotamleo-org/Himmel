@@ -14,15 +14,16 @@ saw_force_main=0
 saw_force_other=0
 warn_lines=""
 
-while read -r _local_ref local_sha remote_ref remote_sha; do
+judge_update() {
+    local local_sha="$1" remote_ref="$2" remote_sha="$3"
     if [ "$remote_sha" = "$z40" ] || [ -z "$remote_sha" ]; then
-        continue
+        return 0
     fi
     if [ "$local_sha" = "$z40" ] || [ -z "$local_sha" ]; then
-        continue
+        return 0
     fi
     if git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
-        continue
+        return 0
     fi
     if is_main_ref "$remote_ref"; then
         cat >&2 <<EOF
@@ -38,7 +39,47 @@ EOF
 "
         saw_force_other=1
     fi
-done
+}
+
+remote_tip() {
+    local remote="$1" ref="$2" out="" rc=0
+    [ -n "$remote" ] || return 1
+    if command -v timeout >/dev/null 2>&1; then
+        out=$(timeout 20 git ls-remote --exit-code -- "$remote" "$ref") || rc=$?
+    else
+        out=$(git ls-remote --exit-code -- "$remote" "$ref") || rc=$?
+    fi
+    [ "$rc" -eq 0 ] || return 1
+    awk -v r="$ref" '$2 == r { print $1; exit }' <<<"$out"
+}
+
+push_lines=""
+if [ ! -t 0 ]; then
+    push_lines=$(cat)
+fi
+
+if [ -n "$push_lines" ]; then
+    while read -r _local_ref local_sha remote_ref remote_sha; do
+        judge_update "$local_sha" "$remote_ref" "$remote_sha"
+    done <<PUSH_LINES
+$push_lines
+PUSH_LINES
+elif [ "${PRE_COMMIT:-}" = "1" ]; then
+    pc_remote_ref="${PRE_COMMIT_REMOTE_BRANCH:-}"
+    pc_local_sha="${PRE_COMMIT_TO_REF:-}"
+    if [ -z "$pc_local_sha" ] && [ -n "${PRE_COMMIT_LOCAL_BRANCH:-}" ]; then
+        pc_local_sha=$(git rev-parse --verify --quiet "${PRE_COMMIT_LOCAL_BRANCH}^{commit}") || pc_local_sha=""
+    fi
+    if [ -z "$pc_remote_ref" ] || [ -z "$pc_local_sha" ]; then
+        echo "ERROR: no-force-push: pre-commit reports a pre-push hook run (PRE_COMMIT=1) but gave no pushed ref (PRE_COMMIT_REMOTE_BRANCH / PRE_COMMIT_TO_REF) — refusing the push (cannot tell whether it rewrites history)." >&2
+        exit 1
+    fi
+    judge_update "$pc_local_sha" "$pc_remote_ref" "${PRE_COMMIT_FROM_REF:-}"
+    pc_tip=$(remote_tip "${PRE_COMMIT_REMOTE_URL:-${PRE_COMMIT_REMOTE_NAME:-}}" "$pc_remote_ref") || pc_tip=""
+    if [ -n "$pc_tip" ]; then
+        judge_update "$pc_local_sha" "$pc_remote_ref" "$pc_tip"
+    fi
+fi
 
 if [ "$saw_force_main" -eq 1 ]; then
     exit 1
