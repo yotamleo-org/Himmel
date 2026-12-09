@@ -38,7 +38,7 @@ function jargon(t, skipid,   l) {
     if (l ~ /(^|[^a-z0-9])(guard|block|require|wire|enforce|deny|chief|worker)-[a-z]/) return 1
     if (l ~ /[a-z]+-[a-z]+-[a-z]+/) return 1
     if (l ~ /(pre|post)-(commit|push|merge|tool)|session-(start|end)|(pre|post)tooluse|session(start|end)/) return 1
-    if (l ~ /(^|[^a-z0-9])(hooks?|guards?|chiefs?|workers?|critics?|subagents?|retask|nonce|allowlist|denylist|sentinel|shards?|lint|linter|linters|fixtures?|ledger|mcp|stdin|stdout|stderr|pid|symlinks?|regex|argv|bash|awk|sed|bus|pr|prs|ci|cr|operator|bank|banks|ruling|ruled|specs?|escalations?|dispatch|dispatched|legs?|daemon|bridge|probe|preflight|profiles?|bypass|claudex|sandbox|srt|agy|slice|wave|usd)([^a-z0-9]|$)/) return 1
+    if (l ~ /(^|[^a-z0-9])(hooks?|guards?|chiefs?|workers?|critics?|subagents?|retask|nonce|allowlist|denylist|sentinel|shards?|lint|linter|linters|fixtures?|ledger|mcp|stdin|stdout|stderr|pid|symlinks?|regex|argv|bash|awk|sed|bus|pr|prs|ci|cr|operator|bank|banks|ruling|ruled|specs?|escalations?|dispatch|dispatched|legs?|daem(on)|bridge|probe|preflight|profiles?|bypass|claudex|sandbox|srt|agy|slice|wave|usd)([^a-z0-9]|$)/) return 1
     if (l ~ /(^|[^a-z0-9])[a-z][0-9]+[a-z]?([^a-z0-9]|$)/ || l ~ /\$[0-9]/) return 1
     if (l ~ /[a-z]+_[a-z]+/ || t ~ /[A-Z][A-Z0-9]*_[A-Z0-9_]+/) return 1
     if (l ~ /\/[a-z0-9_.-]+\/[a-z]/) return 1
