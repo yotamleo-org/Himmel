@@ -215,5 +215,22 @@ if [ "$rc" = 3 ] && [ "$(printf '%s\n' "$out" | head -1)" = "Ambiguous: 'tool' m
   pass "A2 a multi-file ambiguity is untouched"
 else fail "A2 rc=$rc out='$out' err='$(cat "$T/err")'"; fi
 
+# shellcheck disable=SC2016  # the stub's own $-expansions must stay literal
+printf '#!/bin/sh\n[ "$1" = --help ] && { echo "  --rationale"; exit 0; }\necho "STUB ARGS=$*"\n' > "$T/bin/graphify"
+out="$(arun path --undirected "docs/a.md" "check.sh")"; rc=$?
+if [ "$rc" = 0 ] && [ "$out" = "STUB ARGS=path docs/a.md check.sh --undirected --budget 8000" ]; then
+  pass "U1 path takes --undirected ahead of the two node names"
+else fail "U1 rc=$rc out='$out'"; fi
+
+out="$(arun path "docs/a.md" "check.sh" --undirected)"; rc=$?
+if [ "$rc" = 0 ] && [ "$out" = "STUB ARGS=path docs/a.md check.sh --undirected --budget 8000" ]; then
+  pass "U2 path takes --undirected after the node names"
+else fail "U2 rc=$rc out='$out'"; fi
+
+out="$(arun path --graph "$P/graphify-out/graph.json" --undirected --budget 500 "docs/a.md" "check.sh")"; rc=$?
+if [ "$rc" = 0 ] && [ "$out" = "STUB ARGS=path docs/a.md check.sh --graph $P/graphify-out/graph.json --undirected --budget 500" ]; then
+  pass "U3 flag values stay with their flags when path flags lead"
+else fail "U3 rc=$rc out='$out'"; fi
+
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
 echo "ALL PASS"
