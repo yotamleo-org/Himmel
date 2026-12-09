@@ -844,11 +844,6 @@ jobs:
         name: .env.example's generated secrets block matches secrets-manifest.json
         if: ${{ !cancelled() }}
         run: node scripts/lib/gen-secrets-doc.mjs check
-      # docs/tooling-catalog.md's generated blocks are rendered from the
-      # plugin manifests, hook configs and script list; this refuses a
-      # divergent hand-edit or a source change that left the page stale.
-      # Reads the tracked files directly, so it stays ABOVE the destructive
-      # orphan checkout below, same as the two checks just above it.
       - id: doc-invariants__tooling-catalog
         name: tooling-catalog.md generated blocks match their sources
         if: ${{ !cancelled() }}

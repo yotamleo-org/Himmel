@@ -195,7 +195,7 @@ else
 fi
 
 if d=$(fixture qglob); then
-    printf '\nGlob form scripts/test-?.sh is not a path.\n' >>"$d/docs/tooling-catalog.md"
+    printf '\nGlob form scripts/test-?.sh and scripts/test-??.sh is not a path.\n' >>"$d/docs/tooling-catalog.md"
     if bash "$GEN" --check --root "$d" >/dev/null 2>&1; then
         ok "existence: a ? glob is not read as a missing path"
     else
