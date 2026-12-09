@@ -112,12 +112,3 @@ regenerate command above and commit.
 
 The directory's schema validity (not staleness) is a separate CI check
 owned by the schema-validation CI job — this suite does not duplicate it.
-
-## Profile catalog
-
-`docs/profiles-catalog.md` lists every install profile, launch profile, agent
-definition, route kind and Antigravity profile with its launch line, plus the
-near-duplicates (recorded, never pruned). It is generated: run
-`bash scripts/docs/gen-profiles-catalog.sh` after changing a source; `--check`
-(the `profiles-catalog-drift` pre-commit hook) fails when it is stale. Look a
-profile up with `bash scripts/lanes/profiles.sh list` or `... show <name>`.
