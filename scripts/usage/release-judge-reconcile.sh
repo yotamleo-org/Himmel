@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # release-judge-reconcile.sh [--launches <launches.jsonl>] [--launch-logs <dir>] [--projects <dir>]
 #   [--since <UTC ISO>] [--until <UTC ISO>] [--tolerance <pct>]
-# Read-only. Matches each headless release-judge transcript to its launch row (by session_id; a zero-cost or session-less row by cost and run end) and prints the counts and class totals. An unreadable transcript is skipped with a WARN and the report says INCOMPLETE (exit 1) instead of a tolerance verdict; exit 2 = bad argument or unreadable launches file; --since/--until bound both sides; --tolerance <pct> adds a verdict on |ledger - transcripts| / transcripts.
+# Read-only. Matches each headless release-judge transcript to its launch row (by session_id; a row with no session id by cost and run end) and prints the counts and class totals. An unreadable transcript is skipped with a WARN and the report says INCOMPLETE (exit 1) instead of a tolerance verdict; exit 2 = bad argument or unreadable launches file; --since/--until bound both sides; --tolerance <pct> adds a verdict on |ledger - transcripts| / transcripts.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 # shellcheck source=../lib/prim.sh
