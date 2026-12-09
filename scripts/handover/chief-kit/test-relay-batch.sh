@@ -348,6 +348,7 @@ quoted() { sm "$1" | grep -o '`[^`]*`' | tr -d '`' | tr '\n' ' ' | sed 's/ $//';
 pending_check() {
     check "$1: offered rotation is already recorded" "current=$2 pending=$3:$SUCC state=ok" "$(bash "$WT" gen "$RLEG" 2>/dev/null)"
 }
+nsent() { jq -c 'select(.event == "sent")' "$RDIR"/*.jsonl 2>/dev/null | wc -l | tr -d ' '; }
 otherkey() { cp "$HOME/.config/himmel/go-hmac.key" "$WORK/key.keep"; printf 'f%.0s' $(seq 1 64) > "$HOME/.config/himmel/go-hmac.key"; }
 samekey() { cp "$WORK/key.keep" "$HOME/.config/himmel/go-hmac.key"; }
 
@@ -400,6 +401,7 @@ check "RB2: a worker owed a fresh token is sent no bus record" "" "$(cat "$WORK/
 printf -- '- 10:05 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
 o="$(rbrun "")"
 check "RB2: after the quote-back the next relay quotes gen 2 alone" "$t2" "$(quoted "$o")"
+check "RB6: the SendMessage relay of a fresh token writes the delivery proof once" "1" "$(nsent)"
 o="$(rbrun "" --fresh N1=tok-x)"; rcf=$?
 check "RB2c: the old --fresh <label>=<token> form is a usage error" "2" "$rcf"
 check "RB2c: naming the new form" "1" "$(cnt "$o" '\-\-fresh <label>')"
@@ -415,12 +417,29 @@ pending_check 'Claudex --fresh' 1 2
 t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
 check "--fresh: the claudex offer has a nonempty fresh token" yes "$([ -n "$t2" ] && echo yes)"
 check "--fresh: the claudex inbox relay quotes the current and the fresh token" "1" "$(grep -- "--token $t1 " "$WORK/send.log" | grep -cF "Your fresh token \`$t2\`:")"
+check "RB6: the claudex inbox relay of a fresh token writes the delivery proof" "1" "$(nsent)"
 check "--fresh: no bus record carries a token" "0" "$(grep -c 'A-N1-' "$WORK/bus.body")"
 check "--fresh: the claudex bus notice says the inbox relay carries a fresh token to read first" "1" "$(grep -c 'fresh token: read it before you write your quote-back' "$WORK/bus.body")"
 rbfix claudex tok-stale; recmint >/dev/null
 o="$(rbrun "$RBC")"
 check "--fresh: the plain claudex notice was delivered" "1" "$(grep -c '^SUCCESSION bus record from ' "$WORK/bus.body")"
 check "--fresh: a claudex notice with no fresh token says nothing about one" "0" "$(grep -c 'fresh token' "$WORK/bus.body")"
+rbfix claudex tok-stale; recmint >/dev/null
+cp "$SEND" "$WORK/send.keep"; printf '#!/usr/bin/env bash\nexit 1\n' > "$SEND"
+o="$(rbrun "$RBC" --fresh N1)"
+cp "$WORK/send.keep" "$SEND"
+check "RB6c: a failed inbox relay is reported" "1" "$(cnt "$o" '^FAILED-INBOX N1')"
+check "RB6c: and writes no delivery proof" "0" "$(nsent)"
+rbfix native NONCE-UNKNOWN; recmint >/dev/null
+o="$(rbrun "")"
+check "RB6d: a relay with no fresh token writes no delivery proof" "0" "$(nsent)"
+rbfix native tok-span; recmint >/dev/null
+bash "$WT" rotate "$RLEG" --to "$SUCC" >/dev/null 2>&1
+printf -- '- 10:05 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
+o="$(rbrun "")"
+check "RB6e: a refused fresh offer is reported" "1" "$(cnt "$o" '^FRESH-REFUSED N1')"
+check "RB6e: and the relay writes no delivery proof for a token it did not send" "0" "$(nsent)"
+check "RB6e: so the rotation stays pending" "current=1 pending=2:$SUCC state=ok" "$(bash "$WT" gen "$RLEG" 2>/dev/null)"
 rbfix native tok-span; t1="$(recmint)"
 printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
 o="$(rbrun "$RBC" --fresh N1)"
@@ -451,7 +470,7 @@ exec bash "$RACE_WT" "$@"
 EOS
 export RACE_WT="$WT"
 rbfix native tok-span; recmint >/dev/null
-tmid="$(bash "$WT" rotate "$RLEG" --to DEMO-mid-chief 2>/dev/null)"
+tmid="$(bash "$WT" rotate "$RLEG" --to DEMO-mid-chief 2>/dev/null)"; bash "$WT" sent "$RLEG" --to DEMO-mid-chief
 o="$(RACE_BULLET="- 10:06 SUCCESSION accepted: DEMO-mid-chief replaces $RBC" HIMMEL_BUS_NAME="" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" --fresh N1 2>&1)"
 pending_check RB6 2 3
 tnew="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
@@ -561,7 +580,7 @@ rbfix native tok-span; t1="$(recmint)"; brief_doc "$t1"
 o="$(rbrun "")"
 check "RB10d: a brief token the record minted is quoted alone, nothing rotated" "$t1|current=1 pending=-:- state=ok" "$(quoted "$o")|$(bash "$WT" gen "$RLEG" 2>/dev/null)"
 rbfix native tok-span; recmint >/dev/null; brief_doc "$HELD"
-t2="$(bash "$WT" rotate "$RLEG" --to "$RBC" 2>/dev/null)"
+t2="$(bash "$WT" rotate "$RLEG" --to "$RBC" 2>/dev/null)"; bash "$WT" sent "$RLEG" --to "$RBC"
 printf -- '- 10:05 SUCCESSION accepted: %s replaces %s\n' "$RBC" DEMO-nextleg-2026-11-27Z-chief >> "$RLEG"
 o="$(rbrun "")"
 check "RB10e: a worker that adopted a rotation (current 2) is quoted the record token alone, nothing rotated" "$t2|current=2 pending=-:- state=ok" "$(quoted "$o")|$(bash "$WT" gen "$RLEG" 2>/dev/null)"
@@ -818,6 +837,7 @@ for console11 in "$ROOT11" "$OTHER11"; do
     rbfix native @record; recmint >/dev/null
     v1row11 1 dispatch - > "$(find "$RDIR" -name '*.jsonl')"
     v1row11 2 rotate previous-chief >> "$(find "$RDIR" -name '*.jsonl')"
+    bash "$WT" sent "$RLEG" --to previous-chief
     h11="$(go_msg_mac himmel-retask-v1 "${RDIR#"$ROOT11"/}/$RSTEM|2")"; held11="A-N1-${h11:0:8}"
     brief_doc "$held11"
     printf -- '- 10:00 SUCCESSION accepted: previous-chief replaces X\n' >> "$RLEG"

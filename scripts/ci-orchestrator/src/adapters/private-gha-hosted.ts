@@ -1,11 +1,6 @@
 // scripts/ci-orchestrator/src/adapters/private-gha-hosted.ts
-// The private-gha-hosted adapter (dispatched, sparing).
-//
-// The only PRE-MERGE win/mac path (act/VM are Linux-only) — used sparingly under
-// the private-minute cap. dispatch() first checks for an EXISTING native
-// `on: pull_request` run for (headSha, job): if present it OBSERVES that run
-// (no new spend); else it issues a `workflow_dispatch`. `exec` (a `gh` shell-out)
-// is injected for hermetic tests.
+// The private-gha-hosted adapter (dispatched, sparing): the only PRE-MERGE win/mac path, used under the private-minute cap.
+// dispatch() OBSERVES an EXISTING native run for (headSha, job) (no new spend), else issues a `workflow_dispatch`; `exec` is injected.
 import { type JobAttrs } from "../ledger.js";
 import { type LaneAdapter, type ExecFn, type PollStatus } from "./types.js";
 import { parseGhRunStatus } from "./private-gha-native.js";

@@ -359,6 +359,58 @@ fi
 chokepoint_seam_guard scripts/handover/merge-on-green.sh || exit 96
 unset _GHR_LOAD_DOTENV GH_READ_REFUSED_FILE GH_READ_OFF GH_READ_TIMEOUT GH_READ_NO_MAIN_FALLBACK GH_READ_QUIET
 
+_mog_wrap=1
+{ [ -z "${MERGE_ON_GREEN_FULL_OUTPUT:-}" ] && [ -z "${_MOG_CHILD:-}" ]; } || _mog_wrap=0
+for _mog_a in "$@"; do case "$_mog_a" in -h|--help) _mog_wrap=0 ;; esac; done
+if [ "$_mog_wrap" = 1 ]; then
+    _mog_sink="${MERGE_ON_GREEN_LOG:-}"
+    if [ -z "$_mog_sink" ]; then
+        _mog_gd=$(git rev-parse --git-dir 2>/dev/null || true)  # swallow-ok: no git dir only means no run log, and the gate then prints its whole transcript
+        [ -z "$_mog_gd" ] || _mog_sink="$_mog_gd/merge-on-green.log"
+    fi
+    case "$_mog_sink" in
+        '') _mog_rundir="" ;;
+        */*) _mog_rundir="${_mog_sink%/*}/merge-on-green-runs" ;;
+        *) _mog_rundir="merge-on-green-runs" ;;
+    esac
+    _mog_runlog="$_mog_rundir/run-$(date -u +%Y%m%dT%H%M%SZ)-$$.log"
+    if [ -n "$_mog_rundir" ] && mkdir -p "$_mog_rundir" 2>/dev/null && : >"$_mog_runlog" 2>/dev/null; then
+        _MOG_CHILD=1 "$BASH" "${BASH_SOURCE[0]}" "$@" >"$_mog_runlog" 2>&1 &
+        _mog_pid=$!
+        trap 'kill -TERM "$_mog_pid" 2>/dev/null' TERM INT HUP
+        wait "$_mog_pid"
+        _mog_rc=$?
+        if kill -0 "$_mog_pid" 2>/dev/null; then
+            wait "$_mog_pid"
+            _mog_rc=$?
+        fi
+        trap - TERM INT HUP
+        if [ "$_mog_rc" -eq 0 ]; then
+            _mog_pat='merged PR #|GO evidence:|already merged|MAIN-RED advisory|^LEAK|DRYRUN|dry-run|nothing to merge|no PR'
+            _mog_max=9
+        else
+            _mog_pat='^merge-on-green: |^check-ci: |MERGE-BLOCKED|REFUSED|INDETERMINATE|FAILED|failing'
+            _mog_max=6
+        fi
+        _mog_names='FAILED|failed job|failing'
+        _mog_summary() {
+            local lines names
+            printf 'merge-on-green: exit %s\n' "$_mog_rc"
+            names=""
+            [ "$_mog_rc" -eq 0 ] || names=$(grep -E "$_mog_names" "$_mog_runlog" | cut -c1-300 | head -n 6)
+            [ -z "$names" ] || printf '%s\n' "$names"
+            [ "$_mog_rc" -eq 0 ] && _mog_names='^$'
+            lines=$(grep -E "$_mog_pat" "$_mog_runlog" | grep -v -E "$_mog_names" | cut -c1-300 | tail -n "$_mog_max")
+            [ -n "$lines" ] || lines=$(tail -n 3 "$_mog_runlog" | cut -c1-300)
+            [ -z "$lines" ] || printf '%s\n' "$lines"
+            printf 'merge-on-green: full log: %s\n' "$_mog_runlog"
+        }
+        if [ "$_mog_rc" -eq 0 ]; then _mog_summary; else _mog_summary >&2; fi
+        exit "$_mog_rc"
+    fi
+fi
+unset _mog_wrap _mog_a _mog_sink _mog_gd _mog_rundir _mog_runlog
+
 
 GH="gh"
 GH_READ_BIN="$_csg_dir/../lib/gh-read.sh"

@@ -15,6 +15,7 @@
 # Usage: bash scripts/handover/test-arm-resume-at-pty.sh
 # Exit:  0 = all pass, 1 = one or more failures.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ARM="$SCRIPT_DIR/arm-resume.sh"
@@ -83,6 +84,7 @@ cat > "$STUB_BIN/claude" <<'EOF'
 exit 3
 EOF
 chmod +x "$STUB_BIN/claude"
+cp "$STUB_BIN/claude" "$TMP/claude-stub-orig"
 
 at_body() {
     env PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu bash "$ARM" --time "$(future_time)" \
@@ -225,6 +227,70 @@ EOF
     assert_contains "Q3 no script(1): says the worker is un-messageable" "WITHOUT a pty" "$(cat "$TMP/fb.err")"
 else
     echo "FAIL Q0 scripts/lib/pty-run.sh missing"; FAILED=$((FAILED + 1))
+fi
+
+CS_BASH=""
+for _b in /usr/bin/bash /bin/bash; do [ -x "$_b" ] && { CS_BASH="$_b"; break; }; done
+CS="$TMP/cs"
+mkdir -p "$CS/cg/user.slice/user-$UID.slice/user@$UID.service"
+printf '%s\n' "cpuset cpu io memory pids" > "$CS/cg/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"
+printf '#!%s\nprintf "%%s\\n" "$*" >> "%s/busctl-calls"\nexit 0\n' "$CS_BASH" "$CS" > "$CS/busctl"
+# shellcheck disable=SC2016  # the stub's $ expands when the stub runs
+printf '#!%s\nprintf "x\\n" >> "%s/timeout-calls"\nwhile [ "${1:-}" = -k ]; do shift 3; done\nexec "$@"\n' "$CS_BASH" "$CS" > "$CS/timeout"
+chmod 755 "$CS/busctl" "$CS/timeout"
+CS_SD="$(cd -P "$(dirname "$ARM")" && pwd -P)"
+CS_WRAP="$CS_SD/fleet-slice-exec.sh"
+cs_tree() {
+    local t="$1" e b
+    mkdir -p "$t/scripts/handover"
+    for e in "$CS_SD/../.."/* "$CS_SD/../.."/.[!.]*; do b="${e##*/}"; [ "$b" = scripts ] || [ -e "$t/$b" ] || ln -s "$e" "$t/$b"; done
+    for e in "$CS_SD/.."/*; do b="${e##*/}"; [ "$b" = handover ] || ln -s "$e" "$t/scripts/$b"; done
+    for e in "$CS_SD"/*; do
+        b="${e##*/}"
+        case "$b" in arm-resume.sh|headed-arm.sh|fleet-slice-exec.sh) ;; *) ln -s "$e" "$t/scripts/handover/$b" ;; esac
+    done
+    cp "$CS_SD/arm-resume.sh" "$CS_SD/headed-arm.sh" "$t/scripts/handover/"
+    [ "${2:-}" = nowrapper ] || [ ! -e "$CS_WRAP" ] || cp "$CS_WRAP" "$t/scripts/handover/"
+    return 0
+}
+
+cs_at() {
+    local arm="$1"; shift
+    env -u HEADED_ARM_CPUSLICE HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" \
+        PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu bash "$arm" --time "$(future_time)" --handover "$(make_handover)" --dry-run "$@" 2>&1 \
+      | awk '/^DRY arm-resume: would at -t/{on=1; next} /^    CMD$/{on=0} on{sub(/^    /,""); print}'
+}
+BODY_CS=$(cs_at "$ARM")
+assert_contains "CS1 the at prelude defines claude() through the wrapper inside _himmel_pty_run" "claude() { _himmel_pty_run $CS_BASH -p $CS_WRAP $CS/busctl $CS/timeout $ARM_RESUME_LOG_DIR/HIMMEL-Resume-" "$BODY_CS"
+assert_contains "CS1 the wrapper is behind a readable test" "if [ -r $CS_WRAP ]; then" "$BODY_CS"
+assert_contains "CS1 the launch lines are untouched: claude still gets the worker argv" "--autocompact" "$BODY_CS"
+assert_contains "CS1 the pty-less branch keeps the wrapper too" "claude() { $CS_BASH -p $CS_WRAP" "$BODY_CS"
+
+if [ "$HAVE_PTY" -eq 1 ]; then
+    cp "$TMP/claude-stub-orig" "$STUB_BIN/claude"
+    BODY_CS_AM=$(cs_at "$ARM" --automerge)
+    rm -f "$CS/busctl-calls"
+    REC="$TMP/rec-cs1"; rm -f "$REC"; run_body sh "$BODY_CS_AM" "$REC"
+    R=$(cat "$REC" 2>/dev/null)
+    assert_contains "CS2 under /bin/sh the stub claude is reached with a tty" "tty0=yes" "$R"
+    assert_contains "CS2 the env prefix (ARMAUTOMERGE=1) reaches the stub claude through the wrapper" "armauto=1" "$R"
+    assert_contains "CS2 the stub busctl, not the system one, was called by the wrapper" "StartTransientUnit" "$(cat "$CS/busctl-calls" 2>/dev/null)"
+
+    cs_tree "$TMP/cs-tree"
+    BODY_DEL=$(cs_at "$TMP/cs-tree/scripts/handover/arm-resume.sh")
+    rm -f "$TMP/cs-tree/scripts/handover/fleet-slice-exec.sh"
+    REC="$TMP/rec-cs3"; rm -f "$REC"; run_body sh "$BODY_DEL" "$REC"
+    assert_contains "CS3 the wrapper deleted after the arm: the stub claude still runs" "argc=" "$(cat "$REC" 2>/dev/null)"
+    cs_tree "$TMP/cs-mut"
+    # shellcheck disable=SC2016  # the pattern is literal text
+    sed 's/if \[ -r \$q_cs_wrap \]; then/if true; then/g' "$TMP/cs-mut/scripts/handover/arm-resume.sh" > "$TMP/cs-mut/mut.new" && mv "$TMP/cs-mut/mut.new" "$TMP/cs-mut/scripts/handover/arm-resume.sh"
+    if cmp -s "$ARM" "$TMP/cs-mut/scripts/handover/arm-resume.sh"; then echo "FAIL CS3 mutation (ii) changed nothing"; FAILED=$((FAILED + 1)); fi
+    BODY_MUT=$(cs_at "$TMP/cs-mut/scripts/handover/arm-resume.sh")
+    rm -f "$TMP/cs-mut/scripts/handover/fleet-slice-exec.sh"
+    REC="$TMP/rec-cs3m"; rm -f "$REC"; run_body sh "$BODY_MUT" "$REC"
+    assert_eq "CS3 mutation (ii): without the [ -r ] guard the deleted-wrapper row goes RED (claude never runs)" "none" "$([ -e "$REC" ] && echo ran || echo none)"
+else
+    echo "SKIP CS2-CS3: script(1) cannot allocate a pty on this host"
 fi
 
 echo "---"

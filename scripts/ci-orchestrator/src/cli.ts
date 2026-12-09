@@ -1,12 +1,6 @@
 // scripts/ci-orchestrator/src/cli.ts
-// The CLI command surface (state | tick | daemon | measure).
-//
-// runCli is pure over an injected IO object (out/err/env) so it is hermetically
-// testable — `state` on an empty ledger prints `{}`. `tick` and `daemon` require
-// the production lane + git-discovery wiring (assembled from the operator's
-// environment); until that wiring is configured they report the boundary rather
-// than firing fake work. `measure` belongs to P0 (the baseline-measurement shell
-// harness) and is not built yet — it reports the same boundary, not a stub path.
+// The CLI command surface (state | tick | daemon | measure); runCli is pure over an injected IO object, so `state` on an empty ledger prints `{}`.
+// `tick`, `daemon` and `measure` report the unconfigured-wiring boundary rather than firing fake work (`measure` belongs to the unbuilt P0 harness).
 import { readState, type JobState } from "./ledger.js";
 
 export type CliIo = {

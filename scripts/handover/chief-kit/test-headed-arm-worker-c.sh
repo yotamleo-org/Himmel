@@ -813,7 +813,7 @@ doc49d="$tmp/PROJ-9604-N1-capped.md"; fx_brief '# PROJ-9604 capped' '> **Writes:
 d49d="$tmp/c49d"; mk_launch_stubs "$d49d" "PROJ-9604-N1-capped"; mkdir -p "$tmp/repo49d"
 rc=0; some_doc="$doc49d" RUN_WORKER_ARGS=--no-profile run_worker "$d49d" "$tmp/repo49d" "PROJ-9604-N1-capped" "claude-sonnet-5" "$SKIPPED_FLEET_PREFLIGHT" >/dev/null 2>&1 || rc=$?
 check "49l a fleet-cap refusal seeds nothing" "$([ "$rc" -ne 0 ] && echo refused)|$([ -e "$(hrow49 scripts/w49d.sh "$tmp/repo49d")" ] && echo row || echo none)" "refused|none"
-rc=0; some_doc="$doc49d" RUN_WORKER_ARGS=--no-profile run_worker "$d49d" "$tmp/repo49d" "PROJ-9604-N1-capped" "claude-sonnet-5" "$SKIPPED_BANK_PREFLIGHT" >/dev/null 2>&1 || rc=$?
+rc=0; some_doc="$doc49d" RUN_WORKER_ARGS=--no-profile run_worker "$d49d" "$tmp/repo49d" "PROJ-9604-N1-capped" "claude-sonnet-5" "$SKIPPED_USAGE_PREFLIGHT" >/dev/null 2>&1 || rc=$?
 check "49m a SKIPPED-BANK refusal (exit 11) seeds nothing" "$rc|$([ -e "$(hrow49 scripts/w49d.sh "$tmp/repo49d")" ] && echo row || echo none)" "11|none"
 
 out49j="$(HIMMEL_HOLD_KEY=PROJ-1 HIMMEL_HOLD_DOC=/x/y.md HIMMEL_HOLD_LABEL=N99 env -u IMPL_GUARD_OK -u INLINE_IMPL_OK bash "$SCRIPT" --dry-run --judge PROJ-9605-N1-j "$doc_tier_judge" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)"
@@ -1042,7 +1042,7 @@ b="$(lr_n)"; why51 PROJ-9625-N10-writer 'fleet-runtime: fleet-paused: writer loc
 check "P1b a check that failed for another reason is not recorded as a pause" "$(( $(lr_n) - b ))|$(lr_last .cause)" "1|fleet-admission"
 b="$(lr_n)"; why51 PROJ-9625-N11-pause 'fleet-runtime: fleet-paused: fleet-paused' 'bank-preflight: fleet-paused (managed control unavailable or paused)' >/dev/null
 check "P1c the runtime's own pause line is recorded as a pause" "$(( $(lr_n) - b ))|$(lr_last .cause)" "1|fleet-paused"
-b="$(lr_n)"; rc=0; t51 "$SKIPPED_BANK_PREFLIGHT" PROJ-9625-N4-bank "$doc9625_ok" >/dev/null 2>&1 || rc=$?
+b="$(lr_n)"; rc=0; t51 "$SKIPPED_USAGE_PREFLIGHT" PROJ-9625-N4-bank "$doc9625_ok" >/dev/null 2>&1 || rc=$?
 lr_expect bank-exhausted bank-exhausted 11 "$rc" "$b"
 rm -rf "${HIMMEL_FLEET_SLOTS:?}/PROJ-9625-N4-bank"
 rm -rf "$acks38"; page38 feat+worker-38 SHIP-STEP "$(( $(date +%s) - 30 ))"
@@ -1692,6 +1692,40 @@ env -i PATH="$RL/bin:$PATH" HOME="$RL/home" WORKER_SESSION_PROFILE_READINESS=1 \
   bash "$SHIM" "${rl_caller_default[@]}" >/dev/null 2>&1 || true
 check "readiness exec with a PATH claude: the same array reaches the binary" "$(cat "$rl_rec" 2>/dev/null || true)" "$rl_pre$rl_tail_default"
 
+
+cs9227="$tmp/cs9227"; mkdir -p "$cs9227/cg/user.slice/user-$UID.slice/user@$UID.service"
+printf '%s\n' "cpuset cpu io memory pids" > "$cs9227/cg/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"
+printf '#!%s\nexit 0\n' "$(command -v bash)" > "$cs9227/busctl"
+# shellcheck disable=SC2016  # the stub's $ expands when the stub runs
+printf '#!%s\nwhile [ "${1:-}" = -k ]; do shift 3; done\nexec "$@"\n' "$(command -v bash)" > "$cs9227/timeout"
+chmod 755 "$cs9227/busctl" "$cs9227/timeout"
+cs9227_wrap="$(cd -P "$HERE/.." && pwd -P)/fleet-slice-exec.sh"
+cs9227_launch() {
+  local tag="$1" un="$2" sw="$3" d
+  d="$tmp/c9227-$tag"
+  mk_launch_stubs "$d" "PROJ-9227-$tag"; mkdir -p "$tmp/repo9227-$tag"
+  (
+    if [ -n "$sw" ]; then export HEADED_ARM_CPUSLICE="$sw"; else unset HEADED_ARM_CPUSLICE; fi
+    export HEADED_ARM_UNAME="$un" HEADED_ARM_BUSCTL="$cs9227/busctl" HEADED_ARM_TIMEOUT="$cs9227/timeout" HEADED_ARM_CGROUP_ROOT="$cs9227/cg"
+    RUN_WORKER_ARGS=--no-profile run_worker "$d" "$tmp/repo9227-$tag" "PROJ-9227-$tag" "claude-sonnet-5" >"$d/stdout" 2>&1
+  ); cs9227_rc=$?
+  wait_record "$d" || true
+  cs9227_rec="$(cat "$d/record" 2>/dev/null || true)"
+  cs9227_out="$(cat "$d/stdout" 2>/dev/null || true) $(cat "$d/log" 2>/dev/null || true)"
+}
+cs9227_bash=""
+for _b in /usr/bin/bash /bin/bash; do [ -x "$_b" ] && { cs9227_bash="$_b"; break; }; done
+cs9227_launch on Linux ""
+check "cpuslice on: the worker launch exits 0" "$cs9227_rc" "0"
+contains "cpuslice on: the konsole -e argv starts with the wrapper prefix" "$cs9227_rec" "-e $cs9227_bash -p $cs9227_wrap $cs9227/busctl $cs9227/timeout"
+cs9227_launch darwin Darwin ""
+check "cpuslice, macOS shim: the worker launch exits 0" "$cs9227_rc" "0"
+not_contains "cpuslice, macOS shim: no prefix" "$cs9227_rec" "fleet-slice-exec"
+not_contains "cpuslice, macOS shim: no cpuslice line, WARN or bullet text" "$cs9227_out" "CPU slice"
+cs9227_launch off Linux off
+check "cpuslice off switch: the worker launch exits 0" "$cs9227_rc" "0"
+not_contains "cpuslice off switch: no prefix" "$cs9227_rec" "fleet-slice-exec"
+not_contains "cpuslice off switch: no WARN" "$cs9227_out" "CPU slice"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

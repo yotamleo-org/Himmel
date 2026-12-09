@@ -1,12 +1,6 @@
 // scripts/ci-orchestrator/src/adapters/dry-run.ts
-// The dry-run adapter (the integration test seam).
-//
-// Wraps a real adapter and RECORDS its dispatch calls to an in-memory array
-// instead of firing them, so the whole scheduler loop is testable with no real
-// minutes / VM / GitHub. It reuses the wrapped adapter's valid `name` rather than
-// inventing a "dry-run" LaneName (which wouldn't type-check). available() +
-// poll() delegate to the wrapped adapter so routing sees real up/cap; only
-// dispatch() is intercepted.
+// The dry-run adapter (the integration test seam): wraps a real adapter and RECORDS dispatch calls in memory instead of firing them.
+// It reuses the wrapped adapter's valid `name`; available() and poll() delegate, only dispatch() is intercepted.
 import { type JobAttrs } from "../ledger.js";
 import { type LaneAdapter, type PollStatus } from "./types.js";
 import { type LaneName } from "../routing.js";

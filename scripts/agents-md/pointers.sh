@@ -1,17 +1,8 @@
 #!/usr/bin/env bash
-# Keep a one-line AGENTS.md pointer next to every non-root
-# CLAUDE.md (or _CLAUDE.md, the luna template's manual), so CLAUDE.md stays the
-# one source per directory and agents that read only AGENTS.md are sent to it.
-# Both root instruction files are maintained directly.
-#
-# Modes:  --write  create/refresh the pointers  |  --check  fail on a missing,
-#         stale or hand-edited pointer
-# Exit:   0 fresh/written · 1 stale, missing or unwritable · 2 bad argument or
-#         git ls-files failed
-# Env:    POINTERS_ROOT  repo to scan (default: this repo's root)
-#
-# Excluded: vendored upstream trees, where an added file would be himmel delta
-# on every re-vendor (marketplace/plugins/claude-hud).
+# Keep a one-line AGENTS.md pointer next to every non-root CLAUDE.md (or _CLAUDE.md), so CLAUDE.md stays the one source per directory.
+# Modes:  --write  create/refresh the pointers  |  --check  fail on a missing, stale or hand-edited pointer
+# Exit:   0 fresh/written · 1 stale, missing or unwritable · 2 bad argument or git ls-files failed
+# Env:    POINTERS_ROOT  repo to scan (default: this repo's root). Excluded: vendored upstream trees (marketplace/plugins/claude-hud).
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${POINTERS_ROOT:-$(cd "$SCRIPT_DIR/../.." && pwd)}"

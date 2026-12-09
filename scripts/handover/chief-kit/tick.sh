@@ -561,6 +561,11 @@ VM cost ledger by `vm-cost.sh --today` (a local file read, no network). The ? ma
 out a row whose cost could not be read. Absent when no ledger row is from today or the ledger cannot be
 read. Sits right after usage=; verbose prints it as `vm spend today:`. Not part of chief-wait's wake key.
 
+faults=<kind>:<n>[,...] is the last 24 hours of agent fault reports per kind, read by
+`report-fault.sh --count` (a local file read, bounded). Only kinds with a non-zero count appear; absent
+when there are none or the count cannot be read. Sits right after vmspend=; verbose prints it as
+`agent faults 24h:`. Not part of chief-wait's wake key.
+
 versionless-done=<n|unknown> counts Done tickets with no fixVersion,
 from one bounded versionless-done.sh read; shown only when non-zero (skip = no Jira
 mirror on this machine). `versionless-done.sh --backfill` lists the fix; it never auto-writes.
@@ -4160,6 +4165,11 @@ bank="5h${fh}/wk${wk}/codex=${codex}"
 
 vmspend="$(bash "$HERE/../../vm/vm-cost.sh" --today 2>/dev/null)" || vmspend=""
 
+faults=""
+if [ -f "$HERE/report-fault.sh" ]; then
+    faults="$(timeout -k 2 "$(tick_bound 10)" bash "$HERE/report-fault.sh" --count 2>/dev/null | awk -F= '$2 ~ /^[0-9]+$/ && $2 > 0 { printf "%s%s:%s", s, $1, $2; s = "," }')" || faults=""  # gnu-ok: chief kit is Linux-only; swallow-ok: an unreadable count shows no faults= field
+fi
+
 spare_min="${TICK_SPARE_MIN:-10}"
 spare_hours="${TICK_SPARE_HOURS:-24}"
 case "$spare_min" in ''|*[!0-9]*) spare_min=10 ;; esac
@@ -5093,6 +5103,7 @@ if [ "$verbose" -eq 1 ]; then
     [ "$dispatch_summary" = none ] || printf 'dispatch: %s\n' "$dispatch_summary"
     printf 'subscription usage budget: %s\n' "$bank"
     [ -z "$vmspend" ] || printf 'vm spend today: %s\n' "$vmspend"
+    [ -z "$faults" ] || printf 'agent faults 24h: %s\n' "$faults"
     printf 'fill: %s\n' "$fill"
     printf 'worker-session tails: %s\n' "$tails_summary"
     [ -z "$descs_summary" ] || printf 'worker-session descriptions: %s\n' "$descs_summary"
@@ -5228,6 +5239,7 @@ else
     compact_field review "$review_summary"
     compact_field usage "$bank"
     compact_field vmspend "$vmspend"
+    compact_field faults "$faults"
     compact_field fill "$fill"
     compact_field tails "$tails_summary"
     compact_field cachettl "$cachettl_summary"

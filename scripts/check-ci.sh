@@ -1413,7 +1413,7 @@ _cr_prior_outside_gate() {
 
 _cr_outside_gate() {
     local gate_head="$1" expected="$2" defer="${3:-}"
-    local rows rc id sev file line title n_ok=0 n_all=0 c=0 i=0 s=0 msg="" q qf extra use_head0=0 dispositioned
+    local rows rc id sev file line title n_ok=0 n_all=0 c=0 i=0 s=0 msg="" q qf extra use_head0=0 dispositioned recipe_printed=0
     rows=$(cr_body_outside_findings "$owner" "$repo" "$num" "$gate_head")
     rc=$?
     case "$rc" in
@@ -1445,6 +1445,12 @@ _cr_outside_gate() {
     while IFS=$'\t' read -r id sev file line title; do
         [ -n "$id" ] || continue
         n_all=$((n_all + 1))
+        if _cr_od_severity_blocks "$gate_head" "$id" "$sev" "$file" "$line"; then
+            msg="$msg
+  - $id [$sev] $file:$line — $title
+$_cos_text"
+            continue
+        fi
         dispositioned=1
         if [ "$use_head0" -eq 1 ]; then
             cr_ledger_outside_dispositioned "$gate_head" "$id" "$file" "$line" "$head0" && dispositioned=0
@@ -1457,11 +1463,20 @@ _cr_outside_gate() {
         else
             q=${title//\'/\'\\\'\'}
             qf=${file//\'/\'\\\'\'}
-            msg="$msg
+            recipe_printed=1
+            if [ "$sev" = sug ]; then
+                msg="$msg
   - $id [$sev] $file:$line — $title
-      bash scripts/cr/ledger-append.sh finding --head $gate_head --branch <pr-branch> --model coderabbit-outside --id $id --severity $sev --file '$qf' --line '$line' --text '$q' --verdict deferred --deferred-to <TICKET> --fu-class <escape|hardening|polish> [--fu-why <unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --reason \"<why>\"   (or: --verdict disproved --reason \"<why>\")$extra"
+      bash scripts/cr/ledger-append.sh finding --head $gate_head --branch <pr-branch> --model coderabbit-outside --id $id --severity $sev --file '$qf' --line '$line' --text '$q' --verdict deferred --deferred-to <TICKET> --fu-class polish --reason-code polish --reason \"<why>\"   (or: --verdict disproved --reason-code <code> --reason \"<why>\")"
+            else
+                msg="$msg
+  - $id [$sev] $file:$line — $title
+      bash scripts/cr/ledger-append.sh finding --head $gate_head --branch <pr-branch> --model coderabbit-outside --id $id --severity $sev --file '$qf' --line '$line' --text '$q' --verdict deferred --deferred-to <TICKET> --fu-class <escape|hardening|polish> [--fu-why <unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --reason-code <code> --reason \"<why>\"   (or: --verdict disproved --reason-code <code> --reason \"<why>\")$extra"
+            fi
         fi
     done <<<"$rows"
+    [ "$recipe_printed" -eq 0 ] || msg="$msg
+  --reason-code <code>: a deferral takes scope-creep|pre-existing|duplicate|polish|post-cap, a disproof takes scope-creep|by-design|pre-existing|wrong|duplicate. A Suggestion is never recorded fixed alone: defer it, or escalate it with a signed amend --set severity=imp --reason <why> when it is a real fault."
     if [ -n "$expected" ] && [ "$n_all" -ne "$expected" ]; then
         echo "check-ci: ${ctx}CodeRabbit's review body on head $gate_head of PR #$num counts $expected outside-diff finding(s) but $n_all parsed out (format drift) — cannot evaluate the gate; check the PR body manually" >&2
         exit 2
@@ -1476,6 +1491,222 @@ _cr_outside_gate() {
         exit 3
     fi
     body_outside_note=" (outside-diff dispositioned=$n_ok (crit=$c imp=$i sug=$s))"
+}
+
+_cr_shq() {
+    case "$1" in
+        *[!A-Za-z0-9._/@:+-]*) printf "'%s'" "${1//\'/\'\\\'\'}" ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
+_cr_od_severity_blocks() {
+    local gate_head="$1" id="$2" body_sev="$3" file="$4" line="$5" git_dir ledger out rc
+    local kind rsev rhead rart rper rbr rverdict br cmd1 cmd2
+    _cos_text=""
+    git_dir=$(git rev-parse --git-common-dir 2>/dev/null) || return 1
+    ledger="$git_dir/cr-critic-scores.jsonl"
+    [ -f "$ledger" ] || return 1
+    out=$(LEDGER="$ledger" FULL_SHA="$gate_head" OD_ID="$id" OD_FILE="$file" OD_LINE="$line" BODY_SEV="$body_sev" AMEND_AUTH="$_CR_LEDGER_AMEND_AUTH" node -e '
+const fs = require("fs"), cp = require("child_process"), e = process.env;
+const auth = require(e.AMEND_AUTH);
+const lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean);
+const HEX = "0123456789abcdef";
+const isHex = (s) => s.length >= 7 && s.length <= 40 && s.split("").every((c) => HEX.indexOf(c) >= 0);
+const resolve = (h) => {
+  try {
+    return cp.execFileSync("git", ["rev-parse", "--verify", "--quiet", h + "^{commit}"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+  } catch (_) { return null; }
+};
+const atHead = (h) => {
+  h = String(h || "");
+  if (e.FULL_SHA === h) return true;
+  if (!isHex(h) || !e.FULL_SHA.startsWith(h)) return false;
+  return resolve(h) === e.FULL_SHA;
+};
+const SEP = String.fromCharCode(31);
+const norm = (s) => { s = String(s == null ? "" : s).trim().toLowerCase();
+  return s === "critical" ? "crit" : s === "important" ? "imp" : s === "suggestion" ? "sug" : s; };
+const amends = new Map();
+for (const l of auth.filterLines(lines)) {
+  let a; try { a = JSON.parse(l); } catch (_) { continue; }
+  if (a.kind !== "amend" || !a.set || typeof a.set !== "object") continue;
+  const k = [a.target_head, a.finding_id, a.artifact || "diff", a.perspective || "off"].join(SEP);
+  const set = Object.assign({}, a.set);
+  const isRekey = set.rekey === true;
+  delete set.head;
+  if (!isRekey) { delete set.file; delete set.line; }
+  amends.set(k, Object.assign({}, amends.get(k) || {}, set));
+}
+const rank = { mismatch: 3, defer: 2, agree: 1 };
+let best = null;
+for (const l of lines) {
+  let o; try { o = JSON.parse(l); } catch (_) { continue; }
+  if (o.kind !== "finding" || o.finding_id !== e.OD_ID) continue;
+  const k = [o.head, o.finding_id, o.artifact || "diff", o.perspective || "off"].join(SEP);
+  const tokenMatches = (r) => String(r.file) === e.OD_FILE && String(r.line) === e.OD_LINE;
+  const originalMatches = tokenMatches(o);
+  const eff = amends.has(k) ? Object.assign({}, o, amends.get(k)) : o;
+  if (!atHead(eff.head)) continue;
+  if (!originalMatches && !tokenMatches(eff)) continue;
+  const raised = norm(o.severity), effSev = norm(eff.severity), verdict = String(eff.verdict || "");
+  let kind;
+  if (raised === e.BODY_SEV) kind = "agree";
+  else if (effSev === e.BODY_SEV) kind = e.BODY_SEV === "sug" && verdict === "fixed" ? "defer" : "agree";
+  else kind = "mismatch";
+  if (!best || rank[kind] > rank[best.kind]) {
+    best = { kind, effSev, head: o.head, art: o.artifact || "diff", per: o.perspective || "off", br: o.branch || "", verdict };
+  }
+}
+process.stdout.write(best ? [best.kind, best.effSev, best.head, best.art, best.per, best.br, best.verdict].join("\u001f") : "none");
+' 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "check-ci: ${ctx}cannot read the CR ledger or its amend key to check the severity of outside-diff finding $id on PR #$num — cannot evaluate the gate: $out" >&2
+        exit 2
+    fi
+    IFS=$'\037' read -r kind rsev rhead rart rper rbr rverdict <<<"$out"
+    case "$kind" in mismatch | defer) ;; *) return 1 ;; esac
+    br="$rbr"
+    [ -n "$br" ] || br=$(pr_view --json headRefName --jq .headRefName 2>/dev/null) || br=""
+    if [ -n "$br" ]; then br=$(_cr_shq "$br"); else br="<pr-branch>"; fi
+    cmd1="bash scripts/cr/ledger-append.sh amend --head $rhead --branch $br --id $id --artifact $rart --perspective $rper --set severity=$body_sev --reason \"misrecorded: CodeRabbit's body says $body_sev\""
+    cmd2="bash scripts/cr/ledger-append.sh amend --head $rhead --branch $br --id $id --artifact $rart --perspective $rper --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=polish --set reason_code=polish --set class=unattributed --set 'reason=<why>' --reason \"Suggestion: deferred, not fixed\""
+    if [ "$kind" = defer ]; then
+        _cos_text="      SUGGESTION-DEFER $id: CodeRabbit's body says sug and the row is recorded fixed. A Suggestion is not recorded fixed alone - defer it:
+      $cmd2"
+    else
+        _cos_text="      severity mismatch: $id is recorded $rsev, CodeRabbit's body says $body_sev. Correct it in place:
+      $cmd1"
+        if [ "$body_sev" = sug ] && [ "$rverdict" = fixed ]; then
+            _cos_text="$_cos_text
+      $cmd2"
+        fi
+    fi
+    return 0
+}
+
+cr_parity_gate() {
+    [ "$CR_ARMED" -eq 1 ] || return 0
+    local since pages=0 cursor="" sent page first has_next rest line threads="" n_threads=0 filter
+    local git_dir ledger out rc blocked=0 kind tid fid head br art per sev_t
+    since=$(bash "$(cd "$(dirname "$0")" && pwd)/cr/cr-thread-recorder.sh" --parity-since 2>/dev/null) || since=""
+    case "$since" in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+        *)
+            echo "check-ci: ${ctx}cannot read CR_PARITY_SINCE (cr-thread-recorder.sh --parity-since failed) — cannot evaluate the gate" >&2
+            exit 2 ;;
+    esac
+    # shellcheck disable=SC2016  # $c is a jq variable — literal on purpose
+    filter='.data.repository.pullRequest.reviewThreads | "PAGE \(.pageInfo.hasNextPage) \(.pageInfo.endCursor)", (.nodes[] | select(.isResolved) | select(.comments.nodes[0] != null) | .comments.nodes[0] as $c | select($c.author.__typename == "Bot" and $c.author.databaseId == 136622811 and $c.createdAt >= "'"$since"'") | "T \(.id)")'
+    while :; do
+        pages=$((pages + 1))
+        if [ "$pages" -gt 50 ]; then
+            echo "check-ci: ${ctx}the resolved-thread query did not terminate within 50 pages (cursor cycle?) — check threads manually on PR #$num" >&2
+            exit 2
+        fi
+        sent="$cursor"
+        set -- -f o="$owner" -f r="$repo" -F n="$num"
+        [ -n "$cursor" ] && set -- "$@" -f c="$cursor"
+        # shellcheck disable=SC2016  # $o/$r/$n/$c are GraphQL variables — literal on purpose
+        page=$(gh_read api graphql \
+            -f query='query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{id isResolved comments(first:1){nodes{createdAt author{__typename ... on Bot{databaseId}}}}}}}}}' \
+            "$@" --jq "$filter" 2>/dev/null) || page=""
+        first=${page%%$'\n'*}
+        case "$first" in
+            "PAGE true "* | "PAGE false "*) ;;
+            *)
+                if _rl_recover; then pages=$((pages - 1)); cursor="$sent"; continue; fi
+                echo "check-ci: ${ctx}the resolved-thread query failed — re-run, or check threads manually on PR #$num" >&2
+                exit 2 ;;
+        esac
+        rest=${first#PAGE }
+        has_next=${rest%% *}
+        cursor=${rest#* }
+        while IFS= read -r line; do
+            case "$line" in "T "?*) threads="$threads${line#T }"$'\n'; n_threads=$((n_threads + 1)) ;; esac
+        done <<<"$page"
+        [ "$has_next" = true ] || break
+        if [ -z "$cursor" ] || [ "$cursor" = null ] || [ "$cursor" = "$sent" ]; then
+            echo "check-ci: ${ctx}the resolved-thread query returned a malformed page (cursor did not advance) — check threads manually on PR #$num" >&2
+            exit 2
+        fi
+    done
+    [ "$n_threads" -gt 0 ] || return 0
+    git_dir=$(git rev-parse --git-common-dir 2>/dev/null) || git_dir=""
+    ledger="$git_dir/cr-critic-scores.jsonl"
+    if [ -z "$git_dir" ] || [ ! -e "$ledger" ]; then
+        echo "check-ci: NOTE — $n_threads resolved CodeRabbit thread(s) on PR #$num are newer than the parity date $since, but this checkout has no CR ledger ($ledger) to hold their dispositions; not gating" >&2
+        return 0
+    fi
+    out=$(LEDGER="$ledger" THREADS="$threads" AMEND_AUTH="$_CR_LEDGER_AMEND_AUTH" node -e '
+const fs = require("fs"), e = process.env;
+const auth = require(e.AMEND_AUTH);
+const want = e.THREADS.split("\n").filter(Boolean);
+const lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean);
+const parsed = lines.map((l) => { try { return JSON.parse(l); } catch (_) { return null; } });
+parsed.forEach((o, i) => {
+  if (o !== null) return;
+  for (const t of want) if (lines[i].includes(t)) { process.stderr.write("an unparseable ledger row names thread " + t + "\n"); process.exit(2); }
+});
+const kept = [];
+for (const l of auth.filterLines(lines)) { try { kept.push(JSON.parse(l)); } catch (_) {} }
+const SEP = String.fromCharCode(31);
+const HANDLED = ["fixed", "disproved", "deferred"];
+const out = [];
+for (const t of want) {
+  const rows = parsed.filter((o) => o && o.kind === "finding" && o.thread_id === t);
+  if (!rows.length) { out.push(["UNREC", t].join(SEP)); continue; }
+  let bad = null;
+  for (const r of rows) {
+    let v = "";
+    for (const a of kept) {
+      if (a.kind !== "amend" || !a.set || typeof a.set !== "object" || typeof a.set.verdict !== "string") continue;
+      if (a.target_head !== r.head || a.finding_id !== r.finding_id) continue;
+      if ((a.artifact || "diff") !== (r.artifact || "diff") || (a.perspective || "off") !== (r.perspective || "off")) continue;
+      if (a.branch && a.branch !== r.branch) continue;
+      v = a.set.verdict;
+    }
+    if (!HANDLED.includes(v)) { bad = r; break; }
+  }
+  if (bad) out.push(["UNDISP", t, bad.finding_id, bad.head, bad.branch || "", bad.artifact || "diff", bad.perspective || "off", String(bad.severity || "")].join(SEP));
+}
+process.stdout.write(out.join("\n"));
+' 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "check-ci: ${ctx}cannot read the CR ledger or its amend key to check CodeRabbit thread dispositions on PR #$num — cannot evaluate the gate: $out" >&2
+        exit 2
+    fi
+    while IFS=$'\037' read -r kind tid fid head br art per sev_t; do
+        [ -n "$kind" ] || continue
+        case "$kind" in
+            UNREC)
+                if [ "$CODERABBIT_ADVISORY" = 1 ]; then
+                    echo "check-ci: NOTE — unrecorded CodeRabbit thread $tid on PR #$num (advisory mode: not blocking)" >&2
+                else
+                    echo "check-ci: ${ctx}unrecorded CodeRabbit thread $tid - run cr-thread-recorder.sh --open --pr $num" >&2
+                    blocked=1
+                fi ;;
+            UNDISP)
+                if [ "$CODERABBIT_ADVISORY" = 1 ]; then
+                    echo "check-ci: NOTE — undispositioned CodeRabbit thread $tid on PR #$num (advisory mode: not blocking)" >&2
+                    continue
+                fi
+                [ -n "$br" ] || br=$(pr_view --json headRefName --jq .headRefName 2>/dev/null) || br=""
+                if [ -n "$br" ]; then br=$(_cr_shq "$br"); else br="<pr-branch>"; fi
+                echo "check-ci: ${ctx}undispositioned CodeRabbit thread $tid on PR #$num - a resolved thread counts only once a signed amend on its ledger row sets the verdict. Record it, then re-run:" >&2
+                if [ "$sev_t" != sug ]; then
+                    echo "  bash scripts/cr/ledger-append.sh amend --head $head --branch $br --id $fid --artifact $art --perspective $per --set verdict=fixed --reason \"<why>\"" >&2
+                fi
+                echo "  bash scripts/cr/ledger-append.sh amend --head $head --branch $br --id $fid --artifact $art --perspective $per --set verdict=disproved --set reason_code=<by-design|wrong|pre-existing|duplicate|scope-creep> --reason \"<why>\"" >&2
+                echo "  bash scripts/cr/ledger-append.sh amend --head $head --branch $br --id $fid --artifact $art --perspective $per --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> --set reason_code=<polish|scope-creep|pre-existing|duplicate|post-cap> --set class=unattributed --reason \"<why>\"" >&2
+                blocked=1 ;;
+        esac
+    done <<<"$out"
+    [ "$blocked" -eq 0 ] || exit 3
+    return 0
 }
 
 _cr_drift_body() {
@@ -1591,6 +1822,8 @@ if [ "$THREADS_ONLY" -eq 1 ]; then
 
         review_state_gate
 
+        cr_parity_gate
+
         cr_body_gate
 
         head1=$(pr_view --json headRefOid --jq .headRefOid 2>/dev/null)
@@ -1624,6 +1857,8 @@ required_gate 0
 cr_signal_gate
 
 review_state_gate
+
+cr_parity_gate
 
 cr_body_gate
 

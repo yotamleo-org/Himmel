@@ -1,11 +1,5 @@
-// the suite is the spec for the R0 shadow ledger.
-//
-// The three properties that matter, in order:
-//   1. it NEVER emits a permission decision (and above all never `ask`);
-//   2. the blind verdict is on disk BEFORE the process exits toward the
-//      permission layer;
-//   3. it never blocks — every malformed input still exits 0.
-// Everything else is bookkeeping.
+// the suite is the spec for the R0 shadow ledger. The properties that matter, in order:
+// (1) it NEVER emits a permission decision (above all never `ask`); (2) the blind verdict is on disk BEFORE the process exits; (3) every malformed input still exits 0.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

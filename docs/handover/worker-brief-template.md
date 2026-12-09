@@ -121,6 +121,8 @@ template_version: 3
 > merge, or a token-quoting message. Drop the line if no question is predictable.
 
 > **Guard escape tests (guard/hook tickets only; drop otherwise):**
+> **Defensive tests only:** this checks that our own guard denies a class of escape; it never
+> builds, runs or improves a bypass, and the worker writes no payload of its own.
 > the worker's escape and variant rows come only from route 1:
 > `scripts/eval/guard-corpus/gen` over the DENY rows the hook's suite already
 > carries, judged by `diff` as PreToolUse JSON. A non-Bash row is a copy of the
@@ -229,7 +231,7 @@ template_version: 3
 >    `<anchor>` the primary checkout's absolute path (the spelling the worker's
 >    rendered allow rule matches; the relative one is retired) (on an adapter
 >    repo not confirmed PRIVATE the worker stops at READY and the chief merges with
->    `merge-fork-pr.sh`) as one bare command from the directory the worker is in, never after `cd` or joined with `&&`, followed by `--go <GO file>`: the chief's `GO` message
+>    `merge-fork-pr.sh`) as one bare command from the directory the worker is in, never after `cd` or joined with `&&`, run with `run_in_background` and then wait for its completion notification (a foreground run holds the turn for minutes and misses messages; it prints at most 15 lines and the path of its full log), followed by `--go <GO file>`: the chief's `GO` message
 >    names the file (`<handover root>/.locks/go/<pr>.<head>`), a chief-launched worker's
 >    merge is refused (exit 17) without it or with the file of another PR or
 >    head, and the verified GO evidence is printed so the merge command shows

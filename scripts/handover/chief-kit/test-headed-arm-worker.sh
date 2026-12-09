@@ -977,7 +977,7 @@ contains "SKIPPED-FLEET: log names the fleet cap and the bypass" \
 
 d13b="$tmp/c13b"; mk_launch_stubs "$d13b" "PROJ-5555-worker"; mkdir -p "$tmp/repo13b"
 rc=0
-HIMMEL_FLEET_SLOTS="$d13b/fleet-slots" run_worker "$d13b" "$tmp/repo13b" "PROJ-5555-worker" "claude-sonnet-5" "$SKIPPED_BANK_PREFLIGHT" >/dev/null 2>&1 || rc=$?
+HIMMEL_FLEET_SLOTS="$d13b/fleet-slots" run_worker "$d13b" "$tmp/repo13b" "PROJ-5555-worker" "claude-sonnet-5" "$SKIPPED_USAGE_PREFLIGHT" >/dev/null 2>&1 || rc=$?
 n=0; while [ "$n" -lt 10 ]; do sleep 0.05; n=$((n+1)); done
 if [ "$rc" -ne 0 ]; then
   echo "ok - SKIPPED-BANK: refuses the launch (exit $rc <> 0)"
@@ -2501,7 +2501,7 @@ slots25a="$tmp/slots25a"; mkdir -p "$slots25a/PROJ-3333-release"
 printf '%s\n' "$(( $(date +%s) + 1800 ))" > "$slots25a/PROJ-3333-release/expires"
 d25a="$tmp/c25a"; mk_launch_stubs "$d25a" "PROJ-3333-release"; mkdir -p "$tmp/repo25a"
 rc=0
-HIMMEL_FLEET_SLOTS="$slots25a" run_worker "$d25a" "$tmp/repo25a" "PROJ-3333-release" "claude-sonnet-5" "$SKIPPED_BANK_PREFLIGHT" >/dev/null 2>&1 || rc=$?
+HIMMEL_FLEET_SLOTS="$slots25a" run_worker "$d25a" "$tmp/repo25a" "PROJ-3333-release" "claude-sonnet-5" "$SKIPPED_USAGE_PREFLIGHT" >/dev/null 2>&1 || rc=$?
 n=0; while [ "$n" -lt 10 ]; do sleep 0.05; n=$((n+1)); done
 if [ -d "$slots25a/PROJ-3333-release" ]; then
   echo "FAIL - SKIPPED-BANK: reservation not released after refusal"

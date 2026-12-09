@@ -315,8 +315,10 @@ scripts/cr/test-ledger-append.sh	25
 scripts/cr/test-live-gate-e2e.sh	0
 scripts/cr/test-orphan-check.sh	0
 scripts/cr/test-panel-first-pass.sh	15
+scripts/cr/test-pr-check-collect.sh	1
 scripts/cr/test-pr-check-context.sh	101
 scripts/cr/test-pr-check-env.sh	1
+scripts/cr/test-pr-check-finish.sh	1
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
 scripts/cr/test-pr-check-rounds-b.sh	666
@@ -565,6 +567,7 @@ scripts/handover/test-cache-health-line.sh	0
 scripts/handover/test-cap-reset-time.sh	3
 scripts/handover/test-compound-distill.sh	5
 scripts/handover/test-compound-extract.sh	1
+scripts/handover/test-fleet-slice-exec.sh	10
 scripts/handover/test-flush.sh	2
 scripts/handover/test-friction-gate-docs.sh	0
 scripts/handover/test-generate-morning-briefing.sh	28
@@ -983,7 +986,7 @@ scripts/lib/test-session-note.sh	0
 scripts/lib/test-setup-wire.sh	3
 scripts/lib/test-sha256-bin.sh	0
 scripts/lib/test-shared-branch-lock.sh	1
-scripts/lib/test-suite-semaphore.sh	11
+scripts/lib/test-suite-semaphore.sh	60
 scripts/lib/test-telemetry.sh	0
 scripts/lib/test-ticket-id-internal.sh	0
 scripts/lib/test-ticket-status.sh	42
@@ -1155,6 +1158,7 @@ scripts/test-doctor-cadence.sh	16
 scripts/test-e2e-provenance-settings.sh	14
 scripts/test-e2e-symmetry-isolation.sh	17
 scripts/test-e2e-symmetry.sh	10
+scripts/test-gen-changelog-plain.sh	5
 scripts/test-handover-link.sh	0
 scripts/test-himmel-doctor-b.sh	686
 scripts/test-himmel-doctor-c.sh	830
