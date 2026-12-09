@@ -551,7 +551,8 @@ out="$(bash "$IS" --runner scripts/handover/chief-kit/readiness-tools.test.mjs 2
 if [ "$rc" -eq 0 ] && [ "$out" = 'bash scripts/handover/chief-kit/readiness-adapter-suite.sh' ]; then pass "J18 --runner maps readiness-tools.test.mjs to its adapter suite (RED at base: no CI-runner mapping)"; else fail "J18 --runner readiness-tools: rc=$rc out=$out"; fi
 readiness_manifest_wired() {
     grep -q -- '--test-reporter=.*node-suite-reporter.mjs.* --test-reporter-destination="\$report_dest"' "$1" &&
-        grep -q -- 'js-suite-manifest.mjs.*node-readiness-adapter.jsonl' "$2"
+        grep -q -- 'js-suite-manifest.mjs.*node-readiness-adapter.jsonl' "$2" &&
+        grep -q -- 'readiness-adapter-suite.sh --test-reporter-destination=.*node-readiness-adapter.jsonl' "$2"
 }
 RS="$REPO_ROOT/scripts/handover/chief-kit/readiness-adapter-suite.sh"
 if readiness_manifest_wired "$RS" "$REPO_ROOT/.github/workflows/ci.yml"; then pass "J19 the adapter suite writes a node report and the node-suites (jira) manifest step reads it"; else fail "J19 readiness manifest wiring missing"; fi
