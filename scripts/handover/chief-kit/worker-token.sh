@@ -20,7 +20,7 @@
 #
 # Every subcommand but mint first confirms a pending (or superseded, still newer than
 # current) rotation whose chief a strict handshake bullet in the doc names
-# (lib/succession-bullet.sh succession_names) and a `sent` row (the bullet has no token). One flock covers each read and append.
+# (lib/succession-bullet.sh succession_names) and a `sent` row. One flock covers each read and append.
 # State: ok, none (no rows), keymismatch (minted under another key, or no key; only
 # mint ever creates one), bad (the record, the key, the worker doc or the tools cannot
 # be read, a generation has mixed mint versions, or a confirm has no mint;
