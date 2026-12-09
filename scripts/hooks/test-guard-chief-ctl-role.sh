@@ -735,6 +735,31 @@ run "J1 control: find -name glob" allow "$W" 'find . -name chief-ctl*'
 }
 RUN_CWD=""
 
+echo "TEST 12438 K1: only a closed list of directory variables is a path anchor"
+write_registry
+RUN_CWD="$WIDGET"
+# shellcheck disable=SC2016
+{
+run "K1 \$BASH_COMMAND/ carries -exec chief-ctl ship" deny "$W" "find . \$BASH_COMMAND/ -maxdepth 0 -name ' -o -exec chief-ctl ship foo ; -o -name '"
+run "K1 \$BASH_COMMAND/ carries -exec chief-ctl halt" deny "$W" "find . \$BASH_COMMAND/ -maxdepth 0 -name ' -o -exec chief-ctl halt foo ; -o -name '"
+run "K1 \$BASH_COMMAND/ carries -exec chief.sh next" deny "$W" "find . \$BASH_COMMAND/ -maxdepth 0 -name ' -o -exec bash scripts/handover/chief/chief.sh next ; -o -name '"
+run "K1 \$BASH_COMMAND/ carries -exec chief-target.sh retire" deny "$W" "find . \$BASH_COMMAND/ -maxdepth 0 -name ' -o -exec chief-target.sh retire --chief chief-a ; -o -name '"
+run "K1 \${BASH_COMMAND}/" deny "$W" "find . \${BASH_COMMAND}/ -maxdepth 0 -name ' -o -exec chief-ctl ship foo ; -o -name '"
+run "K1 \$BASH_EXECUTION_STRING/" deny "$W" "find . \$BASH_EXECUTION_STRING/ -maxdepth 0 -name ' -o -exec chief-ctl ship foo ; -o -name '"
+run "K1 \$BASH_ARGV/" deny "$W" "find . \$BASH_ARGV/ -maxdepth 0 -name ' -o -exec chief-ctl ship foo ; -o -name '"
+run "K1 \$OLDPWD/" deny "$W" "find . \$OLDPWD/ -maxdepth 0 -name ' -o -exec chief-ctl ship foo ; -o -name '"
+run "K1 \$REPLY/" deny "$W" "find . \$REPLY/ -maxdepth 0 -name ' -o -exec chief-ctl ship foo ; -o -name '"
+run "K1 arbitrary \$FOO/" deny "$W" "find . \$FOO/ -maxdepth 0 -name ' -o -exec chief-ctl ship foo ; -o -name '"
+run "K1 control: \$HOME/path" allow "$W" 'grep -rn chief-ctl $HOME/notes'
+run "K1 control: \${HOME}/path" allow "$W" 'grep -rn chief-ctl ${HOME}/notes'
+run "K1 control: \$PWD/path" allow "$W" 'grep -rn chief-ctl $PWD/notes'
+run "K1 control: \$TMPDIR/path" allow "$W" 'grep -rn chief-ctl $TMPDIR/foo'
+run "K1 control: \$XDG_CONFIG_HOME/path" allow "$W" 'grep -rn chief-ctl $XDG_CONFIG_HOME/foo'
+run "K1 control: glob path" allow "$W" 'grep -n chief.sh docs/*.md'
+run "K1 control: find -name glob" allow "$W" 'find . -name chief-ctl*'
+}
+RUN_CWD=""
+
 echo
 echo "test summary: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
