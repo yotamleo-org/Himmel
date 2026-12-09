@@ -56,13 +56,16 @@ complete (the worker keeps its own): native and claudex workers are not rotated 
 bus succession, and `WAKE relay-on-live` passes no `--fresh`. A successor that wants fresh
 tokens before any batch ran has the outgoing chief run `relay-batch.sh <this doc> --successor <it>`
 once with one `--fresh <label>` per worker (that run disarms the waiter). A fresh token comes
-only from `--fresh` or from a chain through `worker-token.sh rotate`; never mint one by hand for
-a worker the record covers.
+only from `--fresh`, from a chain through `worker-token.sh rotate`, or from `worker-token.sh reissue`
+(below); never make one by hand for a worker the record covers.
 Each token the run quotes is the record's current one (`worker-token.sh current <doc>`), the
 `## Live state` span only when the record has none; `UNRESOLVED <label> (token record
 unreadable)` or `(no usable token)` sent nothing. `--fresh` rotates that worker's record at
 the send, and a rotation already pending to the successor is offered again without the flag;
-`FRESH-REFUSED <label> (<reason>)` relays the worker as with no `--fresh`. With a fresh
+`FRESH-REFUSED <label> (<reason>)` relays the worker as with no `--fresh`. After it hands a
+fresh token over, the run records the delivery (`worker-token.sh sent <doc> --to <successor>`); if that
+record fails it prints `SENT-UNMARKED <label> (<reason>)`, the worker still has the token, and the
+rotation stays pending until you run that `sent` line yourself. With a fresh
 token, the `SENDMESSAGE` line and the claudex inbox
 relay quote the current token and the fresh one, and a native worker owed a fresh token gets
 that `SENDMESSAGE` rather than a bus record (a bus record is token-free). A claudex worker's
@@ -81,6 +84,18 @@ The quote-backs are the successor's to tally; you do not wait for them.
 **Before any hand relay, run `worker-token.sh gen <doc>`.** With a rotation pending to the
 successor, relay by SendMessage or inbox quoting `current` and the pending token
 (`worker-token.sh rotate <doc> --to <successor>` prints it again), never by bus record.
+Once you have sent that pending token, run `worker-token.sh sent <doc> --to <successor>`: until
+you do, the rotation stays pending even after the worker's `SUCCESSION accepted` bullet names the successor.
+
+**After a relay went wrong** (the worker's quote-back shows it holds a token the record does not
+list, or a bullet already names the successor and `rotate --to <successor>` refuses), never make a
+token by hand. If the worker holds the pending fresh token, run `worker-token.sh sent <doc> --to <successor>`.
+Otherwise run `worker-token.sh reissue <doc>`: it records the next generation and prints its token
+(run it again and it prints the same one). Send that token to the worker by direct message. When
+the worker's answer quotes it back, run `worker-token.sh gen <doc>` (it reads `pending=<g>:-`) and
+then `worker-token.sh set <doc> <g>`; `worker-token.sh current <doc>` prints the reissued token
+from then on. A bullet or `sent` never confirms a reissued generation, because the bullet was
+already in the doc before the token existed.
 Take the current token from `worker-token.sh current <doc>`, never from the span (the
 span only when `current` exits 1: no usable record).
 
@@ -95,7 +110,8 @@ for a fresh `FINDING` bullet after the probe bullet, so the probe does not hide 
 
 A successor that arrives after you have left can prove itself only with the
 two-token chain form (the current token from `worker-token.sh current <doc>`, the fresh
-one from `worker-token.sh rotate <doc> --to <itself>`). A worker with no record
+one from `worker-token.sh rotate <doc> --to <itself>`; send the fresh token, then run
+`worker-token.sh sent <doc> --to <itself>`). A worker with no record
 (`worker-token.sh gen <doc>` reads `state=none`) is outside it: take the current token from
 its span or brief and mint the fresh one by hand. `state=keymismatch` (the GO key changed
 or is missing: check it first) is chained the same way, but the span or brief can be stale for a rotated worker. A worker
