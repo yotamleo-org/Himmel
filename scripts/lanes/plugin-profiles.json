@@ -163,6 +163,7 @@
     "Bash(bash scripts/handover/chief-kit/vm-runner.sh on --vms 2)": "infra",
     "Bash(bash scripts/handover/chief-kit/vm-runner.sh off)": "infra",
     "Bash(bash scripts/handover/chief-kit/vm-runner.sh status)": "infra",
+    "Bash(bash scripts/handover/chief-kit/restart-telegram-bridge.sh)": "fleet",
     "Bash(bash scripts/context-fill.sh:*)": "housekeeping",
     "Bash(bash scripts/clean-garden.sh:*)": "housekeeping",
     "Bash(bash scripts/clean.sh:*)": "housekeeping",

@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/memory/audit-memory-capture.sh.
-#
-# Timestamps are generated at runtime — a hardcoded 2026-07-16/17 record falls
-# outside the trailing window within a week and the tripwire/window cases then
-# fail forever. MEMORY_AUDIT_SKIP_QMD=1 in run() keeps these cases hermetic
-# (otherwise check 5 would query the real qmd index and go machine-dependent).
 set -uo pipefail
 
 AUDIT="$(cd "$(dirname "$0")" && pwd)/audit-memory-capture.sh"

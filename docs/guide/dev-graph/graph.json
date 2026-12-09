@@ -291,7 +291,7 @@
       "id": "p.design",
       "source": {
         "file": "scripts/lanes/plugin-profiles.json",
-        "line": 318,
+        "line": 319,
         "text": "\"design\": {"
       },
       "lane": "leg",

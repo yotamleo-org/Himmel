@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Test for scripts/statusline/hud-custom-lines.sh — the spawn-free hud composer
-# Hermetic: seeded transcript + seeded economics caches +
-# seeded rollup/handover; no git/jira/network beyond the local worktree branch.
+# Test for scripts/statusline/hud-custom-lines.sh — the spawn-free hud composer. Hermetic: seeded transcript,
+# economics caches and rollup/handover; no git/jira/network beyond the local worktree branch.
 # Exit: 0 = all pass, 1 = at least one failed.
 set -uo pipefail
 
