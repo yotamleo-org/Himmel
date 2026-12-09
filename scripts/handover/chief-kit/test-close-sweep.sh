@@ -740,6 +740,16 @@ check "hand removal: the user row and the live path's row stay" "$(jq -r --arg l
 unset HIMMEL_INSTALLED_PLUGINS_JSON
 reset_logs
 
+echo "ROW: a failing gone-path prune warns and the drain still finishes"
+reset_logs
+printf '#!/usr/bin/env bash\nexit 1\n' > "$W/stubs/prune-fail.sh"
+S="$W/state-prunefail"; mkdir -p "$S"
+rc=0; DEDUPE_PLUGIN_INSTALLS_BIN="$W/stubs/prune-fail.sh" run_sweep "$S" || rc=$?
+check "failing prune: the drain returns 0" "$rc" "0"
+contains "failing prune: the warning is logged" "$(sweep_out)" "WARN the gone-path plugin prune failed"
+exists "failing prune: the last-drain marker is still written" "$S/last"
+reset_logs
+
 echo
 echo "test-close-sweep: $pass passed, $fails failed"
 [ "$fails" -eq 0 ]
