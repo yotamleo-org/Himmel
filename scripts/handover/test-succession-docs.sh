@@ -483,22 +483,22 @@ contains 'running-a-chief: a keymismatch warns that the span or brief can be sta
 contains 'chief-template step 9: a worker with no record keeps the hand-minted chain' "$s9" 'no record: mint by hand'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'successor-start: a worker with no record keeps the hand-minted chain' "$succ_start" 'a worker with no record (`gen` reads `state=none`, or `keymismatch` after a key change)'
-recovery_pages="$DOCS/handover/chief-sections/handing-over-runbook.md $DOCS/handover/chief-sections/successor-start.md $CHIEF $RETASK"
+recovery_pages=("$DOCS/handover/chief-sections/handing-over-runbook.md" "$DOCS/handover/chief-sections/successor-start.md" "$CHIEF" "$RETASK")
 no_reissue=''
-for p in $recovery_pages; do
+for p in "${recovery_pages[@]}"; do
     grep -qF -- 'reissue' "$p" || no_reissue="$no_reissue ${p#"$DOCS"/}"
 done
 if [ -z "$no_reissue" ]; then pass 'recovery pages: each names the reissue step'; else fail "recovery pages: each names the reissue step (missing in:$no_reissue)"; fi
 handmint=''
-for p in $recovery_pages; do
+for p in "${recovery_pages[@]}"; do
     bad="$(tr '\n' ' ' < "$p" | tr -s ' ' | awk '
         {
-            text = $0; off = 0
+            orig = $0; text = tolower($0); off = 0
             while (match(substr(text, off + 1), /(mint|mak(e|ing)|made)[^.]{0,40}by hand|by hand[^.]{0,20}mint/)) {
                 at = off + RSTART
                 from = at - 160; if (from < 1) from = 1
-                ctx = tolower(substr(text, from, at - from + RLENGTH))
-                if (ctx !~ /never|no record|state=none|keymismatch/) print substr(text, at, RLENGTH)
+                ctx = substr(text, from, at - from + RLENGTH)
+                if (ctx !~ /never|no record|state=none|keymismatch/) print substr(orig, at, RLENGTH)
                 off = at + RLENGTH - 1
             }
         }')"
