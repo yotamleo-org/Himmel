@@ -432,9 +432,10 @@ and cache roots, the vocabulary the refusal cites ("from which directory or
 root") — leads only because the alternatives are gone; it has had no positive
 test. Do not act on it as if it were the cause.
 
-**It is rare.** In the recorded case a session was refused while four other
-native workers ran `git` unrefused — a small sample, not a rate. A worker that hits it has hit something uncommon, not a routine gate; the
-cause is not identified, so do not spend the session diagnosing your own conduct.
+**Not every pinned session hits it.** In the recorded case a session was refused
+while four other native workers ran `git` unrefused, and the measurement above
+refused 112 of 391 rewritten calls in pinned sessions. The cause is not
+identified, so do not spend the session diagnosing your own conduct.
 
 **What to do — the worker:**
 
