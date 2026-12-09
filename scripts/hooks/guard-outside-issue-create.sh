@@ -129,30 +129,65 @@ oic_cwd_origin() {
     OIC_ORIGIN=$first
 }
 
+oic_norm() {
+    local s=$1 re_b='\$\{[^}]*\}' re_n='\$[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?(:[A-Za-z&])?'
+    OIC_V=0
+    while [[ $s =~ $re_n ]]; do
+        s=${s/"${BASH_REMATCH[0]}"/}
+        OIC_V=1
+    done
+    while [[ $s =~ $re_b ]]; do
+        s=${s/"${BASH_REMATCH[0]}"/}
+        OIC_V=1
+    done
+    OIC_N=$s
+}
+
+oic_skip() {
+    OIC_I=$1
+    while [ "$OIC_I" -lt "$2" ]; do
+        OIC_W=${T[OIC_I]}
+        if [ "${L[OIC_I]}" = 0 ]; then
+            case "$OIC_W" in
+                *\$*)
+                    oic_norm "$OIC_W"
+                    if [ "$OIC_V" = 1 ]; then
+                        OIC_W=$OIC_N
+                        if [ -z "$OIC_W" ]; then
+                            OIC_I=$((OIC_I + 1))
+                            continue
+                        fi
+                    fi ;;
+            esac
+        fi
+        return 0
+    done
+    return 1
+}
+
 oic_check() {
-    local core=$1 unq=$2 n=${#T[@]} sub b kind="" rest_from p out rc off val a ep mid post m endpoint_lit
+    local core=$1 unq=$2 n=${#T[@]} sub verb b kind="" rest_from p out rc off val a ep mid post m endpoint_lit
     local cand="" have_repo=0 repo_lit=1 title="" tlit tr_ rest_n
     local -a R=()
     [ "$core" -lt "$n" ] || return 0
-    b=${T[core]##*/}
+    oic_skip "$core" "$n" || return 0
+    b=${OIC_W##*/}
     case "$b" in
-        gh) sub=$((core + 1)) ;;
+        gh) oic_skip $((OIC_I + 1)) "$n" || return 0 ;;
         rtk)
-            if [ $((core + 1)) -lt "$n" ] && [ "${T[core+1]##*/}" = gh ]; then
-                sub=$((core + 2))
-            elif [ $((core + 2)) -lt "$n" ] && [ "${T[core+1]}" = proxy ] && [ "${T[core+2]##*/}" = gh ]; then
-                sub=$((core + 3))
-            else
-                return 0
-            fi ;;
+            oic_skip $((OIC_I + 1)) "$n" || return 0
+            if [ "$OIC_W" = proxy ]; then oic_skip $((OIC_I + 1)) "$n" || return 0; fi
+            [ "${OIC_W##*/}" = gh ] || return 0
+            oic_skip $((OIC_I + 1)) "$n" || return 0 ;;
         *) return 0 ;;
     esac
-    [ "$sub" -lt "$n" ] || return 0
+    sub=$OIC_I
+    verb=$OIC_W
     rest_from=$((sub + 1))
     R=("${T[@]:rest_from}")
     rest_n=${#R[@]}
     OIC_REPO=""
-    case "${T[sub]}" in
+    case "$verb" in
         issue)
             [ "$rest_n" -gt 0 ] || return 0
             out=$(_cmg_gh_opt _CMG_GH_ISSUE_CREATE_VFLAGS - - "${R[@]}") || return 0

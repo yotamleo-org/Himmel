@@ -169,6 +169,9 @@ expect "I1 two body substitutions and a label" "gh issue create --body \"\$(cat 
 expect "I1 nested body substitution" "gh issue create --body \"\$(cat \"\$(echo f)\")\" -R pingdotgg/t3code -t '$TT'" 2 "$M1"
 
 setstate none
+expect "I1 empty expansion before the gh word" "\${V:-}gh issue create -R pingdotgg/t3code -t '$TT'" 2 "$M1"
+expect "I1 an unset name as its own word before gh" "\$V gh issue create -R pingdotgg/t3code -t '$TT'" 2 "$M1"
+expect "I1 empty expansion between gh and issue" "gh \${V:-} issue create -R pingdotgg/t3code -t '$TT'" 2 "$M1"
 expect "review: web form outside" "gh issue create -R pingdotgg/t3code --web" 2 "title not literal"
 expect "review: url form repo" "gh issue create -R https://github.com/pingdotgg/t3code -t '$TT'" 2 "repo not literal"
 expect "review: piped create" "printf x | gh issue create -R pingdotgg/t3code -t '$TT'" 2 "$M1"
@@ -344,6 +347,55 @@ check "I5 git status: exit" "$?" 0
 check "I5 git status: one guard entry" "$(wc -l <"$ENTRY_LOG" | tr -d ' ')" 1
 check "I5 git status: no helper call" "$(wc -l <"$HELPER_STUB_LOG" | tr -d ' ')" 0
 check "I5 git status: no gh call" "$(wc -l <"$GH_STUB_LOG" | tr -d ' ')" 0
+
+if [ -f "$REAL/.claude/settings.json" ] && [ -f "$REAL/.codex/hooks.json" ]; then
+    payload=$(jq -cn --arg c "$OUTSIDE" --arg d "$CWD" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}')
+    line=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains("guard-outside-issue-create.sh"))' "$REAL/.claude/settings.json")
+    check "I5 settings.json names the guard in one Bash chain" "$(printf '%s\n' "$line" | grep -c .)" 1
+    branch1=${line%%; else *}
+    branch2=${line#*; else }
+    n=0
+    for branch in "$branch1" "$branch2"; do
+        n=$((n + 1))
+        members=()
+        while IFS= read -r m; do
+            members[${#members[@]}]="$REAL/${m#\$CLAUDE_PROJECT_DIR/}"
+        done < <(printf '%s\n' "$branch" | grep -o '\$CLAUDE_PROJECT_DIR/scripts/hooks/[A-Za-z0-9._-]*\.sh')
+        check "I5 branch $n lists the guard" "$(printf '%s\n' "${members[@]}" | grep -c 'guard-outside-issue-create.sh')" 1
+        setstate none
+        ERR=$(printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$REAL" node "$REAL/scripts/hooks/run-hook-with-bash.js" --chain --entry-timeout-s=180 "${members[@]}" 2>&1 >/dev/null)
+        check "I5 Claude chain branch $n denies with no record: exit" "$?" 2
+        has "I5 Claude chain branch $n denies with no record: M1" "$ERR" "no fresh duplicate search for pingdotgg/t3code"
+        setstate match
+        printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$REAL" node "$REAL/scripts/hooks/run-hook-with-bash.js" --chain --entry-timeout-s=180 "${members[@]}" >/dev/null 2>&1
+        check "I5 Claude chain branch $n allows with a matching record" "$?" 0
+    done
+    codex_cmd=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains("guard-outside-issue-create.sh"))' "$REAL/.codex/hooks.json")
+    check "I5 hooks.json names the guard in one Bash chain" "$(printf '%s\n' "$codex_cmd" | grep -c .)" 1
+    codex_list=${codex_cmd##*--sandbox }
+    setstate none
+    out=$(printf '%s' "$payload" | bash "$REAL/.codex/run-hook.sh" --sandbox "$codex_list" 2>/dev/null)
+    has "I5 Codex chain denies with no record" "$out" '"permissionDecision":"deny"'
+    has "I5 Codex chain denies with no record: M1" "$out" "no fresh duplicate search for pingdotgg/t3code"
+    setstate match
+    out=$(printf '%s' "$payload" | bash "$REAL/.codex/run-hook.sh" --sandbox "$codex_list" 2>/dev/null)
+    hasnt "I5 Codex chain allows with a matching record" "$out" '"permissionDecision":"deny"'
+
+    PROJ="$tmp/proj"
+    mkdir -p "$PROJ/.codex" "$PROJ/scripts/hooks"
+    cp "$REAL/.codex/run-hook.sh" "$REAL/.codex/codex-hook-adapter.sh" "$PROJ/.codex/"
+    printf '#!/usr/bin/env bash\necho entry >>"$ENTRY_LOG"\nexit 3\n' >"$PROJ/scripts/hooks/guard-outside-issue-create.sh"
+    chmod +x "$PROJ/scripts/hooks/guard-outside-issue-create.sh"
+    : >"$ENTRY_LOG"
+    printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$PROJ" node "$REAL/scripts/hooks/run-hook-with-bash.js" --chain --entry-timeout-s=180 "$PROJ/scripts/hooks/guard-outside-issue-create.sh" >/dev/null 2>&1
+    check "I5 a crashing guard denies through the Claude chain: exit" "$?" 2
+    check "I5 a crashing guard denies through the Claude chain: one entry" "$(wc -l <"$ENTRY_LOG" | tr -d ' ')" 1
+    : >"$ENTRY_LOG"
+    out=$(printf '%s' "$payload" | bash "$PROJ/.codex/run-hook.sh" --sandbox guard-outside-issue-create.sh 2>/dev/null)
+    check "I5 a crashing guard allows through the Codex adapter: exit" "$?" 0
+    hasnt "I5 a crashing guard allows through the Codex adapter: no deny" "$out" '"permissionDecision":"deny"'
+    check "I5 a crashing guard allows through the Codex adapter: one entry" "$(wc -l <"$ENTRY_LOG" | tr -d ' ')" 1
+fi
 
 [ "$fails" -eq 0 ] || { echo "$fails failure(s)"; exit 1; }
 echo "all passed"
