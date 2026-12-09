@@ -34,9 +34,9 @@ check "that doc's tail with the lock held is not finished" "$(term "$tail_marker
 
 LOW="$W/lower.md"
 printf '# t\n\n- 09:00 live - go\n- 10:00 wrapped - done\n' > "$LOW"
-check "nocasematch caller: lower-case markers are not markers" "$(bash -c 'shopt -s nocasematch; . "$1" && worker_tail_status "$2"' _ "$HELPER" "$LOW")" ""
-check "nocasematch caller: the option is restored after a read" "$(bash -c 'shopt -s nocasematch; . "$1" && worker_tail_status "$2" >/dev/null; shopt -q nocasematch && echo on || echo off' _ "$HELPER" "$DOC")" on
-check "nocasematch caller: the option is restored on a missing file" "$(bash -c 'shopt -s nocasematch; . "$1" && worker_tail_status "$2" >/dev/null; shopt -q nocasematch && echo on || echo off' _ "$HELPER" "$W/none.md")" on
+check "nocasematch caller: lower-case markers are not markers" "$(bash -c 'shopt -s nocasematch; . "$1" && worker_tail_status "$2"' _ "$HELPER" "$LOW")" "" # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+check "nocasematch caller: the option is restored after a read" "$(bash -c 'shopt -s nocasematch; . "$1" && worker_tail_status "$2" >/dev/null; shopt -q nocasematch && echo on || echo off' _ "$HELPER" "$DOC")" on # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+check "nocasematch caller: the option is restored on a missing file" "$(bash -c 'shopt -s nocasematch; . "$1" && worker_tail_status "$2" >/dev/null; shopt -q nocasematch && echo on || echo off' _ "$HELPER" "$W/none.md")" on # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
 check "a caller without nocasematch keeps it off" "$(bash -c '. "$1" && worker_tail_status "$2" >/dev/null; shopt -q nocasematch && echo on || echo off' _ "$HELPER" "$DOC")" off
 
 check "a directory prints nothing, rc 0" "$(bash -c '. "$1" && worker_tail_status "$2"; echo "rc=$?"' _ "$HELPER" "$W")" "rc=0"
