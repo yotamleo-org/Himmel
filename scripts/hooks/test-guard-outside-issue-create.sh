@@ -244,6 +244,10 @@ setstate match
 expect "I4 repo flag with no value" "gh issue create -t t -R" 2 "repo not literal"
 expect "I4 empty repo value" "gh issue create --repo= -t t" 2 "repo not literal"
 expect "I4 api hostname" "gh api --hostname ghe.example.com repos/a/b/issues -f title=t" 2 "host is not github.com"
+export GH_HOST=ghe.example.com
+expect "I3 api --hostname github.com beats an inherited GH_HOST" "gh api --hostname github.com -X POST repos/pingdotgg/t3code/issues -f title='$TT'" 0
+expect "I4 api inherited GH_HOST with no --hostname" "gh api -X POST repos/pingdotgg/t3code/issues -f title='$TT'" 2 "host is not github.com"
+unset GH_HOST
 expect "I4 api by repository id" "gh api -X POST repositories/1/issues -f title=t" 2 "repo not literal"
 expect "I4 repo from a variable" 'gh issue create -R "$REPO" -t x' 2 "repo not literal"
 expect "I4 title from a variable" 'gh issue create -R a/b -t "$T"' 2 "title not literal"

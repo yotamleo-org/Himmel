@@ -167,7 +167,7 @@ oic_skip() {
 
 oic_check() {
     local core=$1 unq=$2 n=${#T[@]} sub verb b kind="" rest_from p out rc off val a ep mid post m endpoint_lit
-    local cand="" have_repo=0 repo_lit=1 title="" tlit tr_ rest_n
+    local cand="" have_repo=0 repo_lit=1 title="" tlit tr_ rest_n host_gh=0
     local -a R=()
     [ "$core" -lt "$n" ] || return 0
     oic_skip "$core" "$n" || return 0
@@ -242,6 +242,7 @@ oic_check() {
                 a=${out%%$'\t'*}
                 if [ "${L[rest_from+a]}" != 1 ]; then oic_m3 "host is not github.com"; fi
                 _cmg_nwo_eq "$val" github.com || oic_m3 "host is not github.com"
+                host_gh=1
             elif [ "$?" = 2 ]; then
                 oic_m3 "host is not github.com"
             fi ;;
@@ -294,7 +295,7 @@ oic_check() {
     case "$cand" in
         */*/*) _cmg_canon_nwo "$cand" || oic_m3 "repo not literal" ;;
         *)
-            if [ -n "${GH_HOST:-}" ]; then
+            if [ -n "${GH_HOST:-}" ] && [ "$host_gh" != 1 ]; then
                 _cmg_canon_nwo "$GH_HOST/$cand" || oic_m3 "repo not literal"
             else
                 _cmg_canon_nwo "$cand" || oic_m3 "repo not literal"
