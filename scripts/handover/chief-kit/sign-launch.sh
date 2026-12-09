@@ -211,8 +211,8 @@ fill_template() {
     c="$(cat "$TEMPLATE"; printf x)"; c="${c%x}"
     shopt -u patsub_replacement 2>/dev/null
     while [ "$#" -ge 2 ]; do c="${c//"{{$1}}"/"$2"}"; shift 2; done
-    printf '%s' "$c" > "$out"
-    if grep -q '{{[A-Z_]*}}' "$out"; then echo "sign-launch: the template has a placeholder this script does not fill" >&2; rm -f "$out"; return 1; fi
+    printf '%s' "$c" > "$out" || { echo "sign-launch: cannot write $out" >&2; return 1; }
+    if grep -q '{{[A-Z_]*}}' "$out"; then echo "sign-launch: the template has a placeholder this script does not fill" >&2; return 1; fi
 }
 
 sha_of() { if [ -r "$1" ]; then sha256sum "$1" | cut -d' ' -f1; else echo none; fi; }
