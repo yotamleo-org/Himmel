@@ -175,10 +175,10 @@ echo "== 9. the pre-push hook runs this gate against origin/main, so a /tmp path
 CFG="$SELF_DIR/../../.pre-commit-config.yaml"
 ENTRY="$(awk '/- id: no-tmp-literal$/ { on = 1 } on && /entry: / { sub(/.*entry: /, ""); print; exit }' "$CFG")"
 case "$ENTRY" in
-    "bash scripts/lint/check-no-tmp-literal.sh --range origin/main") pass "no-tmp-literal hook registered with the origin/main range" ;;
+    "bash -c 'bash scripts/lint/check-no-tmp-literal.sh --range origin/main --tip \"\${PRE_COMMIT_TO_REF:-HEAD}\"'") pass "no-tmp-literal hook registered with the origin/main range" ;;
     *) fail "no-tmp-literal hook entry missing or changed in .pre-commit-config.yaml: '$ENTRY'" ;;
 esac
-if awk '/- id: no-tmp-literal$/ { on = 1 } on && /stages: \[pre-push\]/ { f = 1; exit } END { exit !f }' "$CFG"; then pass "no-tmp-literal hook runs at pre-push"; else fail "no-tmp-literal hook is not at stage pre-push"; fi
+if awk '/- id: no-tmp-literal$/ { on = 1; next } on && /- id: / { exit } on && /stages: \[pre-push\]/ { f = 1; exit } END { exit !f }' "$CFG"; then pass "no-tmp-literal hook runs at pre-push"; else fail "no-tmp-literal hook is not at stage pre-push"; fi
 mkrepo
 mkdir -p "$R/scripts/lint"; cp "$GATE" "$SELF_DIR/no-tmp-literal-allow.tsv" "$R/scripts/lint/"
 git -C "$R" add -A; git -C "$R" commit -q -m gate
@@ -187,6 +187,10 @@ printf 'd=/tmp/x\n' > "$R/scripts/new.sh"; commit
 OUT="$(cd "$R" && bash -c "$ENTRY" 2>&1)"; RC=$?; want "the hook entry refuses a /tmp literal before the push" 1
 printf 'd="$TMPDIR/x"\n' > "$R/scripts/new.sh"; commit
 OUT="$(cd "$R" && bash -c "$ENTRY" 2>&1)"; RC=$?; want "the hook entry passes once the line is repaired" 0
+git -C "$R" checkout -q -b other
+printf 'd=/tmp/y\n' > "$R/scripts/other.sh"; commit
+git -C "$R" checkout -q -
+OUT="$(cd "$R" && PRE_COMMIT_TO_REF=other bash -c "$ENTRY" 2>&1)"; RC=$?; want "a push of another ref judges that ref, not the checked-out HEAD" 1
 
 echo
 echo "Results: $PASS passed, $FAIL failed"
