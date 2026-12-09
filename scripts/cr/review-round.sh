@@ -371,6 +371,7 @@ _version_lib() {
 trivial_descendant() {
     [ "$1" != "$2" ] || return 1
     git merge-base --is-ancestor "$1" "$2" 2>/dev/null || return 1
+    git diff --quiet "$1" "$2" 2>/dev/null && return 0
     tests_only_paths "$1" "$2" && return 0
     [ "${_td_tests_only:-0}" -eq 0 ] || return 1
     comment_only_diff "$1" "$2"

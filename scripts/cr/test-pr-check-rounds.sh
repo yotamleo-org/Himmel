@@ -1403,6 +1403,29 @@ evidc_head="$(git -C "$repo" rev-parse evidc)"
 (cd "$repo" && bash "$RR" evidence --branch evidc --head "$evidc_head" >/dev/null 2>&1); evidc_rc=$?
 assert_eq "$evidc_rc" "8" "5233 evidence refuses a comment-prefixed line in a non-test file"
 assert_lacks "$(cat "$evid_ledger")" "$evidc_head\",\"status\":\"ok\",\"source\":\"evidence" "5233 a comment-line head gets no evidence row"
+three_rounds evide clean
+evide_rev="$(git -C "$repo" rev-parse evide)"
+git -C "$repo" commit -q --allow-empty -m "evide empty"
+evide_head="$(git -C "$repo" rev-parse evide)"
+(cd "$repo" && bash "$RR" trivial-descendant --tests-only "$evide_rev" "$evide_head" >/dev/null 2>&1); evide_rc=$?
+assert_eq "$evide_rc" "0" "12483 an empty descendant is trivial with --tests-only"
+(cd "$repo" && bash "$RR" trivial-descendant "$evide_rev" "$evide_head" >/dev/null 2>&1); evide_rc=$?
+assert_eq "$evide_rc" "0" "12483 an empty descendant is trivial without --tests-only"
+(cd "$repo" && bash "$RR" evidence --branch evide --head "$evide_head" >/dev/null 2>&1); evide_rc=$?
+assert_eq "$evide_rc" "0" "12483 evidence accepts an empty descendant of a reviewed head"
+assert_has "$(cat "$evid_ledger")" "\"branch\":\"evide\",\"head\":\"$evide_head\",\"status\":\"ok\",\"source\":\"evidence" "12483 an empty descendant gets its evidence row"
+(cd "$repo" && bash "$RR" trivial-descendant --tests-only "$evide_rev" "$evide_rev" >/dev/null 2>&1); evide_rc=$?
+assert_eq "$evide_rc" "1" "12483 the same sha is still refused with --tests-only"
+(cd "$repo" && bash "$RR" trivial-descendant "$evide_rev" "$evide_rev" >/dev/null 2>&1); evide_rc=$?
+assert_eq "$evide_rc" "1" "12483 the same sha is still refused without --tests-only"
+printf 'code\n' >> "$repo/evide.txt"
+git -C "$repo" commit -q -am "evide code"
+evide_code_head="$(git -C "$repo" rev-parse evide)"
+(cd "$repo" && bash "$RR" trivial-descendant --tests-only "$evide_rev" "$evide_code_head" >/dev/null 2>&1); evide_rc=$?
+assert_eq "$evide_rc" "1" "12483 an empty child followed by a code change is refused"
+(cd "$repo" && bash "$RR" evidence --branch evide --head "$evide_code_head" >/dev/null 2>&1); evide_rc=$?
+assert_eq "$evide_rc" "8" "12483 evidence refuses an empty child followed by a code change"
+assert_lacks "$(cat "$evid_ledger")" "$evide_code_head\",\"status\":\"ok\",\"source\":\"evidence" "12483 the code-change head gets no evidence row"
 three_rounds evidh clean
 printf 'echo t\n' > "$repo/test-evidh.sh"
 git -C "$repo" add test-evidh.sh
