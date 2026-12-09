@@ -674,14 +674,22 @@ printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$US_ARGS"' '[ -n "$US_FAIL" ] && { echo
     'exit 0' > "$us11812/doctor"
 chmod +x "$us11812/doctor"
 us_tick11812() { US_ARGS="$us11812/args" TICK_UNSIGNED_CMD="$us11812/doctor" bash "$SUT" 2>/dev/null; }
+unset US_FAIL US_SIGNED
 us_out11812="$(us_tick11812)"
+us_answered11812() { grep -c '^TICK ' || true; }
 contains 'an unsigned READY-TO-SIGN design prints one ACTION line naming key and document' "$us_out11812" 'ACTION unsigned-design DEMO-901 (DEMO-901-design-leg): marked READY-TO-SIGN with no sign record'
 contains 'a second unsigned design prints its own line' "$us_out11812" 'ACTION unsigned-design DEMO-902 (DEMO-902-other-leg)'
 contains 'an unsigned phase:build core ticket prints its line' "$us_out11812" 'ACTION unsigned-build DEMO-903 (phase:build, core)'
 same 'the tick asks the doctor for C119 and C120 only' "$(cat "$us11812/args")" '--only C119,C120 --json --no-color'
-same 'control: signed designs (OK and INFO rows) print no unsigned line' "$(US_SIGNED=1 us_tick11812 | grep -c '^ACTION unsigned-')" '0'
-same 'a crashing doctor prints no unsigned line and the tick still answers' "$(US_FAIL=1 us_tick11812 | grep -c '^ACTION unsigned-')" '0'
-same 'a missing doctor script prints no unsigned line' "$(TICK_UNSIGNED_CMD="$us11812/none" bash "$SUT" 2>/dev/null | grep -c '^ACTION unsigned-')" '0'
+us_signed11812="$(US_SIGNED=1 us_tick11812)"
+same 'control: signed designs (OK and INFO rows) print no unsigned line' "$(printf '%s\n' "$us_signed11812" | grep -c '^ACTION unsigned-')" '0'
+same 'control: the signed-designs tick still answers' "$(printf '%s\n' "$us_signed11812" | us_answered11812)" '1'
+us_crash11812="$(US_FAIL=1 us_tick11812)"
+same 'a crashing doctor prints no unsigned line' "$(printf '%s\n' "$us_crash11812" | grep -c '^ACTION unsigned-')" '0'
+same 'a crashing doctor leaves the tick answering' "$(printf '%s\n' "$us_crash11812" | us_answered11812)" '1'
+us_none11812="$(TICK_UNSIGNED_CMD="$us11812/none" bash "$SUT" 2>/dev/null)"
+same 'a missing doctor script prints no unsigned line' "$(printf '%s\n' "$us_none11812" | grep -c '^ACTION unsigned-')" '0'
+same 'a missing doctor script leaves the tick answering' "$(printf '%s\n' "$us_none11812" | us_answered11812)" '1'
 
 cpu9342() {
     local out="$1" t; shift

@@ -473,8 +473,8 @@ a tick waits up to TICK_DOCTOR_WAIT_SEC (default 3) for it, else answers from th
 next tick folds the finished run in. chief-wait.sh wakes once per id new to its marker and keeps its
 saved set on ?.
 
-`ACTION unsigned-design <KEY> (<document>): ...` is one line per WARN row of the doctor's C119
-check (a design marked READY-TO-SIGN with no sign record); `ACTION unsigned-build <KEY> (...)` is
+`ACTION unsigned-design <KEY> (<document>): ...` is one line per design a WARN row of the doctor's
+C119 check names (a design marked READY-TO-SIGN with no sign record); `ACTION unsigned-build <KEY> (...)` is
 the same for C120 (an open core ticket in phase:build with no sign record). Route each to the live
 signing chief, else the main chief. The tick runs `himmel-doctor.sh --only C119,C120 --json` (the
 script TICK_UNSIGNED_CMD, default the doctor above) each wake, bounded by tick_bound 20 s;
