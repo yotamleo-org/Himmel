@@ -208,6 +208,7 @@ out=$(arm_policy_row)
 assert_contains "z4: CR_REQUIRE_CROSS_MODEL=1 planted alone makes the arm warn" "CR_REQUIRE_CROSS_MODEL is on and CR_FLOOR_FALLBACK is not set" "$out"
 plant_policy '{"CR_REQUIRE_CROSS_MODEL":"1","CR_FLOOR_FALLBACK":"claude-only"}'
 out=$(arm_policy_row)
+assert_contains "z5: the planted claude-only fallback arm runs to the end of the dry-run" "arm-resume: dry-run complete" "$out"
 assert_not_contains "z5: the planted claude-only fallback silences that warning" "CR_REQUIRE_CROSS_MODEL is on and CR_FLOOR_FALLBACK is not set" "$out"
 rm -f "$POLICY_HOME/.himmel/config.json"
 
