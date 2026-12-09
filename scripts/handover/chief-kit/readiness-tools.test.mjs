@@ -1059,7 +1059,7 @@ function generatedWorld({ catalog = true, port = 'copy', extraEnv = {}, allowRef
   const launchEnv = {
     PATH: `${join(rs, 'bin')}:${process.env.PATH}`, HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude'), XDG_RUNTIME_DIR: xdg, HANDOVER_DIR: join(rs, 'hdir'),
     TMPDIR: state('tmp'), LANG: 'C.UTF-8', TERM: 'dumb', USER: 'nobody',
-    HEADED_ARM_UNAME: 'Linux', UNGUARDED_LAUNCH_OK: '1', HIMMEL_FLEET_SLOTS: state('slots'), HIMMELCTL_CACHE_DIR: state('cache'), HIMMEL_CONFIG_DIR: state('config'),
+    HEADED_ARM_UNAME: 'Linux', HEADED_ARM_CPUSLICE: 'off', UNGUARDED_LAUNCH_OK: '1', HIMMEL_FLEET_SLOTS: state('slots'), HIMMELCTL_CACHE_DIR: state('cache'), HIMMEL_CONFIG_DIR: state('config'),
     HIMMEL_POLICY_FOLLOWS_HOME: '1', HIMMEL_DENIAL_ACK_DIR: state('acks'), WORKER_SESSION_PRETRUST_HOME: state('pretrust'),
     HEADED_ARM_WORKER_PROFILES: PROFILES_MJS, PLUGIN_PROFILES_ADAPTERS: ADAPTERS_JSON,
     CLAUDE_CODE_SESSION_ID: 'launcher-scope-1', HEADED_ARM_WORKER_CLAUDE_BIN: join(rs, 'bin', 'claude'), HEADED_ARM_WORKER_TARGET: join(rs, 'target.sh'), HEADED_ARM_WORKER_PREFLIGHT: join(rs, 'preflight.sh'),

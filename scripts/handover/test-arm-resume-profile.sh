@@ -7,6 +7,7 @@
 # profile, and the --settings arg in the at / crontab launch body.
 # Usage: bash scripts/handover/test-arm-resume-profile.sh   (bash 3.2-safe)
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ARM="$SCRIPT_DIR/arm-resume.sh"

@@ -1487,6 +1487,32 @@ case "${OSTYPE:-$(uname -s 2>/dev/null || echo unknown)}" in
         ;;
 esac
 
+_cs_on=0; _cs_reason=""; _cs_bash=""; _cs_busctl=""; _cs_timeout=""; _cs_wrapper=""
+if [ "${HEADED_ARM_CPUSLICE:-}" != off ] && [ "$PLATFORM" = linux ]; then
+    _cs_find() {
+        local c
+        if [ -n "$2" ]; then
+            [ -f "$2" ] && [ -x "$2" ] && { printf -v "$1" '%s' "$2"; return 0; }
+            return 1
+        fi
+        for c in "/usr/bin/$3" "/bin/$3"; do
+            [ -f "$c" ] && [ -x "$c" ] && { printf -v "$1" '%s' "$c"; return 0; }
+        done
+        return 1
+    }
+    _cs_find _cs_busctl "${HEADED_ARM_BUSCTL:-}" busctl || _cs_reason="no busctl"
+    [ -n "$_cs_reason" ] || _cs_find _cs_timeout "${HEADED_ARM_TIMEOUT:-}" timeout || _cs_reason="no timeout"
+    [ -n "$_cs_reason" ] || _cs_find _cs_bash "" bash || _cs_reason="no bash"
+    _cs_wrapper="$(cd -P -- "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)/fleet-slice-exec.sh" || _cs_wrapper=""  # swallow-ok: an unresolvable directory is the no-wrapper off below
+    [ -n "$_cs_reason" ] || [ -r "$_cs_wrapper" ] || _cs_reason="no wrapper"
+    if [ -z "$_cs_reason" ]; then
+        _cs_ctl=""
+        read -r _cs_ctl < "${HEADED_ARM_CGROUP_ROOT:-/sys/fs/cgroup}/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers" 2>/dev/null || :  # swallow-ok: an unreadable file is the not-delegated off below
+        case " $_cs_ctl " in *" cpu "*) ;; *) _cs_reason="cpu not delegated" ;; esac
+    fi
+    [ -n "$_cs_reason" ] || _cs_on=1
+fi
+
 HEADROOM_PROXY_ACTIVE=0
 if [ -n "${HIMMEL_HEADROOM_PROXY+x}" ]; then
     [ "$HIMMEL_HEADROOM_PROXY" = "1" ] && HEADROOM_PROXY_ACTIVE=1
@@ -2071,6 +2097,7 @@ fi
 SESSION_NAME=$(_compose_arm_name "$_ho_ticket" "$HANDOVER_PATH" title)
 FLOW_RUN_NOTE=$(_infer_slug "$HANDOVER_PATH")
 unset _path_suffix _name_seg _ho_ident _path_hash _path_readable _path_suffix_legacy _name_seg_legacy
+[ -z "$_cs_reason" ] || echo "arm-resume: WARN CPU slice NOT applied for ${SESSION_NAME:-$TASK_NAME} ($_cs_reason) - launching unthrottled" >&2
 
 if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY arm-resume: would pre-trust workspace '$RESUME_CWD' in ~/.claude.json"
@@ -2974,16 +3001,25 @@ fi"
             q_automerge="ARMAUTOMERGE=1 "
         fi
     fi
+    local q_fleet="" q_fleet_def=""
+    if [ "$_cs_on" -eq 1 ]; then
+        local q_cs_wrap q_cs_pre
+        q_cs_wrap=$(printf '%q' "$_cs_wrapper")
+        q_cs_pre="$(printf '%q' "$_cs_bash") -p $q_cs_wrap $(printf '%q' "$_cs_busctl") $(printf '%q' "$_cs_timeout") $(printf '%q' "${ARM_RESUME_LOG_DIR:-$HOME/.himmel/arm-resume}/$TASK_NAME.log") --"
+        q_fleet="_himmel_fleet "
+        q_fleet_def="_himmel_fleet() { if [ -r $q_cs_wrap ]; then $q_cs_pre \"\$@\"; else \"\$@\"; fi; }; "
+    fi
     # launch-profile-ok: q_autocompact above carries --settings (_arm_profile_settings_flag)
-    local tail="unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED PROMPT_TARGET_OK && ${q_subagent_caps:+$q_subagent_caps && }export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1 && ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact"
+    local tail="unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED PROMPT_TARGET_OK && ${q_subagent_caps:+$q_subagent_caps && }export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1 && ${q_automerge}${q_fleet}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact"
     if [ "$HEADROOM_PROXY_ACTIVE" -eq 1 ]; then
         local q_hb q_log q_curl
         q_hb=$(printf '%q' "$HEADROOM_BIN")
         q_log=$(printf '%q' "$HOME/.headroom-proxy.log")
         q_curl=$(printf '%q' "$HEADROOM_CURL")
-        tail="{ unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED PROMPT_TARGET_OK; ${q_subagent_caps:+$q_subagent_caps; }export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1; $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1 || { $q_hb proxy --port $HEADROOM_PROXY_PORT >> $q_log 2>&1 & sleep 3; }; if $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1; then echo \"\$(date) arm=$TASK_NAME mode=proxied\" >> $q_log; ANTHROPIC_BASE_URL=http://127.0.0.1:$HEADROOM_PROXY_PORT HEADROOM_OFFLINE=1 ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact; else echo \"\$(date) arm=$TASK_NAME mode=bare-fallback\" >> $q_log; ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact; fi; }"
+        tail="{ unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED PROMPT_TARGET_OK; ${q_subagent_caps:+$q_subagent_caps; }export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1; $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1 || { $q_hb proxy --port $HEADROOM_PROXY_PORT >> $q_log 2>&1 & sleep 3; }; if $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1; then echo \"\$(date) arm=$TASK_NAME mode=proxied\" >> $q_log; ANTHROPIC_BASE_URL=http://127.0.0.1:$HEADROOM_PROXY_PORT HEADROOM_OFFLINE=1 ${q_automerge}${q_fleet}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact; else echo \"\$(date) arm=$TASK_NAME mode=bare-fallback\" >> $q_log; ${q_automerge}${q_fleet}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact; fi; }"
     fi
     _arm_require_worker_autocompact_argv "$tail"
+    [ -z "$q_fleet_def" ] || tail="$q_fleet_def$tail"
     tail=$(_arm_runtime_body "$tail")
     local q_flow_lib q_task q_note
     q_flow_lib=$(printf '%q' "$SCRIPT_DIR/../lib/flow-run-ledger.sh")
@@ -3244,6 +3280,19 @@ else
     echo \"WARN arm-resume: $q_pty_lib missing -- claude launches WITHOUT a pty\" >&2
 fi
 "
+                if [ "$_cs_on" -eq 1 ]; then
+                    local q_cs_wrap q_cs_pre
+                    q_cs_wrap=$(printf '%q' "$_cs_wrapper")
+                    q_cs_pre="$(printf '%q' "$_cs_bash") -p $q_cs_wrap $(printf '%q' "$_cs_busctl") $(printf '%q' "$_cs_timeout") $(printf '%q' "${ARM_RESUME_LOG_DIR:-$HOME/.himmel/arm-resume}/$TASK_NAME.log") --"
+                    at_pty_prelude="if [ -r $q_pty_lib ]; then
+    . $q_pty_lib
+    if [ -r $q_cs_wrap ]; then claude() { _himmel_pty_run $q_cs_pre claude \"\$@\"; }; else claude() { _himmel_pty_run claude \"\$@\"; }; fi
+else
+    echo \"WARN arm-resume: $q_pty_lib missing -- claude launches WITHOUT a pty\" >&2
+    if [ -r $q_cs_wrap ]; then claude() { $q_cs_pre claude \"\$@\"; }; fi
+fi
+"
+                fi
                 launch_lines=$(_arm_runtime_body "$launch_lines" "$at_pty_prelude")
                 local at_bus_line
                 at_bus_line=$(_bus_rebind_line "${ARM_RESUME_LOG_DIR:-$HOME/.himmel/arm-resume}/$TASK_NAME.log")
