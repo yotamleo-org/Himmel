@@ -389,6 +389,116 @@ describe('jira release leaks', () => {
   });
 });
 
+describe('jira release drift', () => {
+  const vf = () => join(root, 'verbatim.txt');
+  const decide = (decision: string, keys: string, op: string, from: string, to: string) =>
+    run('operator', 'decision', 'R1', '--decision', decision, '--keys', keys, '--op', op, '--from', from, '--to', to, '--verbatim-file', vf());
+  const live = (held: Record<string, string[] | 'hang' | 'throw'>) => {
+    vi.mocked(request).mockImplementation((async (_m: string, path: string) => {
+      const key = /\/issue\/([A-Z]+-\d+)\?fields=fixVersions/.exec(path)?.[1];
+      if (key === undefined) return undefined;
+      const v = held[key];
+      if (v === 'hang') return new Promise(() => undefined);
+      if (v === undefined || v === 'throw') throw new Error(`404 ${key}`);
+      return { fields: { fixVersions: v.map((name) => ({ name })) } };
+    }) as never);
+  };
+  const reads = () => vi.mocked(request).mock.calls.map((c) => String(c[1])).filter((p) => p.includes('fields=fixVersions'));
+  const drift = (...a: string[]) => run('drift', 'R1', '--mirror-root', join(root, 'mirror'), ...a);
+
+  beforeEach(async () => {
+    vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
+    vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
+    await run('operator', 'declare', 'R1', '--versions', 'v1,v2', '--decision', '106', '--verbatim-file', vf());
+    out.length = 0;
+  });
+  afterEach(() => {
+    process.exitCode = undefined;
+    vi.useRealTimers();
+  });
+
+  it('D7: a key landed in the mirror but not live prints a row; --keys prints OK, NONE and TERMINAL; --version drops the other rows', async () => {
+    await decide('1', 'K-1,K-2', 'add', 'backlog', 'v1');
+    await decide('2', 'K-3', 'add', 'backlog', 'v2');
+    await decide('3', 'K-5', 'add', 'backlog', 'v1');
+    writeMirror({ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [] }, { key: 'K-3', fixVersions: [] }, { key: 'K-5', fixVersions: [], status: 'Done' });
+    live({ 'K-1': [], 'K-2': ['v1'], 'K-3': ['v1'] });
+    out.length = 0;
+    await drift('--keys', 'K-1,K-2,K-5,K-9');
+    expect(out).toEqual([
+      expect.stringMatching(/^DRIFT O-R1-\d+ K-1 add backlog→v1 jira=none unfiled$/),
+      expect.stringMatching(/^DRIFT O-R1-\d+ K-3 add backlog→v2 jira=v1 unfiled$/),
+      expect.stringMatching(/^OK O-R1-\d+ K-2$/),
+      'TERMINAL K-5',
+      'NONE K-9',
+      'DRIFT R1: 2 rows',
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(reads().some((p) => p.includes('K-5'))).toBe(false);
+
+    out.length = 0;
+    await drift('--version', 'v2');
+    expect(out).toEqual([expect.stringMatching(/ K-3 add /), 'DRIFT R1 v2: 1 rows']);
+  });
+
+  it('exits 0 with the count line when nothing drifts', async () => {
+    await decide('1', 'K-1', 'add', 'backlog', 'v1');
+    writeMirror({ key: 'K-1', fixVersions: [] });
+    live({ 'K-1': ['v1'] });
+    out.length = 0;
+    await drift();
+    expect(out).toEqual(['DRIFT R1: 0 rows']);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('D5: a key missing live, a read that throws and one that never answers are jira=unknown; the others are still read', async () => {
+    await decide('1', 'K-1,K-2,K-3,K-4', 'add', 'backlog', 'v1');
+    writeMirror(...['K-1', 'K-2', 'K-3', 'K-4'].map((key) => ({ key, fixVersions: [] })));
+    live({ 'K-1': 'throw', 'K-2': 'hang', 'K-4': ['v1'] });
+    out.length = 0;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const done = drift();
+    await vi.advanceTimersByTimeAsync(engineMod.LIVE_LOOKUP_MS + 1);
+    await done;
+    expect(out.filter((l) => l.startsWith('DRIFT O-')).map((l) => l.replace(/^.* (K-\d+) .* jira=(\S+) .*$/, '$1 jira=$2')))
+      .toEqual(['K-1 jira=unknown', 'K-2 jira=unknown', 'K-3 jira=unknown']);
+    expect(out.at(-1)).toBe('DRIFT R1: 3 rows');
+    expect(reads().some((p) => p.includes('K-4'))).toBe(true);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('an unreadable mirror prints UNKNOWN mirror and exits 1', async () => {
+    await decide('1', 'K-1', 'add', 'backlog', 'v1');
+    out.length = 0;
+    await run('drift', 'R1', '--mirror-root', join(root, 'no-mirror'));
+    expect(out).toEqual(['UNKNOWN mirror']);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('D8: a tampered operator.jsonl exits 1 naming the chain fault and reads nothing live', async () => {
+    await decide('1', 'K-1', 'add', 'backlog', 'v1');
+    writeMirror({ key: 'K-1', fixVersions: [] });
+    const file = join(ctxFor('R1').dir, 'operator.jsonl');
+    const text = readFileSync(file, 'utf8');
+    const at = text.lastIndexOf('R = v1 + v2');
+    writeFileSync(file, `${text.slice(0, at)}R = v1 + v3${text.slice(at + 'R = v1 + v2'.length)}`);
+    vi.mocked(request).mockClear();
+    out.length = 0;
+    await drift();
+    expect(out).toEqual([expect.stringMatching(/^UNKNOWN the operator chain of R1 could not be verified/)]);
+    expect(process.exitCode).toBe(1);
+    expect(reads()).toEqual([]);
+  });
+
+  it('is read-only: it runs under the test-run guard without a posting refusal', async () => {
+    await decide('1', 'K-1', 'add', 'backlog', 'v1');
+    writeMirror({ key: 'K-1', fixVersions: ['v1'] });
+    live({ 'K-1': ['v1'] });
+    await expect(drift()).resolves.toBeUndefined();
+    expect(vi.mocked(request).mock.calls.every((c) => c[0] === 'GET')).toBe(true);
+  });
+});
+
 describe('jira release state admissions budget', () => {
   const stateOut = (n: number) => ({
     release: 'R1', status: 'OK', mode: 'observe', inputs: {}, burndown: {}, admissions_today: { v1: n },

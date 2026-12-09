@@ -143,7 +143,7 @@ function partition(inp: ReduceInput, integrity: string[]): Partition {
   };
 }
 
-const changesMembership = (e: EventRow): boolean => e.kind !== 'ack' && e.kind !== 'reviewed';
+export const changesMembership = (e: EventRow): boolean => e.kind !== 'ack' && e.kind !== 'reviewed';
 
 function mirrorOf(inp: ReduceInput): { mirror: InputState; staleKeys: Set<string> } {
   const staleKeys = new Set<string>();

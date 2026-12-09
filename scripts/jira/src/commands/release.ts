@@ -25,13 +25,15 @@ import { readAdmissions, underTmp } from './admissions-ledger.js';
 import { parseFrozen } from './version-freeze.js';
 import { coreCheckBatch, coreGroupLines, loadCoreInputs } from './core-check.js';
 import {
-  ack, apply, bucketCheck, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
+  ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
   type ApprovalAlert, type Ctx, type FoldItem, type JiraPort, type Judge, type RunRecord, type StateOut,
 } from '../release/engine.js';
 import { signCheck, signerCheck, specSigner, type SignerAlert } from '../release/spec-sign.js';
 import { admissionBudget, commentLeaks, leakDiff, leakLine } from '../release/leaks.js';
 import { releaseDir, releaseKeyPath, releaseRoot } from '../release/paths.js';
 import { terminalOf } from '../release/reducer.js';
+import { decisionDrift, decisionStatus, type StatusRow } from '../release/decision-drift.js';
+import { loadOrThrow, vName } from '../release/engine-core.js';
 import type { VersionLines } from '../release/lines.js';
 import { mergedPrOf } from '../release/close-placement.js';
 import { isSerious, type TicketFacts } from '../release/operator-work.js';
@@ -392,7 +394,7 @@ async function admissionBudgets(versions: string[]): Promise<Record<string, numb
   return out;
 }
 
-const READ_ONLY_VERBS = new Set(['state', 'leaks', 'spec-check', 'signer-check', 'sign-check', 'core-check', 'core-check-batch', 'bucket-check']);
+const READ_ONLY_VERBS = new Set(['state', 'drift', 'leaks', 'spec-check', 'signer-check', 'sign-check', 'core-check', 'core-check-batch', 'bucket-check']);
 
 /** Each repair read carries its own deadline: the fetch has none, so a hung read must end the run, not hang it. */
 export const REPAIR_READ_DEADLINE_MS = 5000;
@@ -449,6 +451,65 @@ export function refuseTestKeyMint(release: string): void {
 /** The release verbs that write to Jira: apply sets fix versions and posts the receipt; rm-run applies. */
 const JIRA_POSTING_VERBS = new Set(['apply', 'rm-run']);
 
+const driftLine = (r: StatusRow): string =>
+  `DRIFT ${r.o} ${r.key} ${r.op} ${vName(r.from)}→${vName(r.to)} jira=${r.jira === 'unknown' ? 'unknown' : r.jira.join(',') || 'none'} `
+  + (r.request ?? (r.ruling ? `${r.ruling.id} ${r.ruling.phase}` : 'unfiled'));
+
+async function liveVersions(ctx: Ctx, keys: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const queue = [...keys];
+  const read = async (key: string): Promise<void> => {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const got = await Promise.race([
+        ctx.jira.fixVersions(key),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), LIVE_LOOKUP_MS); }),
+      ]);
+      out.set(key, got);
+    } catch {
+      out.delete(key);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const worker = async (): Promise<void> => {
+    for (let key = queue.shift(); key !== undefined; key = queue.shift()) await read(key);
+  };
+  await Promise.all(Array.from({ length: Math.min(LIVE_READS, queue.length) }, worker));
+  return out;
+}
+
+async function driftOf(release: string, o: { version?: string; keys?: string; mirrorRoot?: string }): Promise<void> {
+  const ctx = ctxFor(release, o.mirrorRoot);
+  const fault = chainFault(ctx);
+  if (fault !== undefined) {
+    console.log(`UNKNOWN ${fault}`);
+    process.exitCode = 1;
+    return;
+  }
+  const l = loadOrThrow(ctx);
+  const issues = readMirror(ctx.mirrorRoot).issues;
+  if (issues === null) {
+    console.log('UNKNOWN mirror');
+    process.exitCode = 1;
+    return;
+  }
+  const terminal = (k: string): string | null => terminalOf(issues.get(k));
+  const open = decisionStatus(l, () => undefined, terminal).filter((r) => !r.terminal).map((r) => r.key);
+  const held = await liveVersions(ctx, open);
+  const rows = decisionStatus(l, (k) => held.get(k), terminal);
+  const drift = decisionDrift(rows, o.version);
+  for (const r of drift) console.log(driftLine(r));
+  for (const key of list(o.keys)) {
+    const r = rows.find((x) => x.key === key);
+    if (!r) console.log(`NONE ${key}`);
+    else if (r.terminal) console.log(`TERMINAL ${key}`);
+    else if (r.landed === true) console.log(`OK ${r.o} ${key}`);
+  }
+  console.log(`DRIFT ${release}${o.version ? ` ${o.version}` : ''}: ${drift.length} rows`);
+  if (drift.length) process.exitCode = 1;
+}
+
 export function registerRelease(program: Command): void {
   const rel = program.command('release').description('Release ledger: placement rulings, lease and burn-down state');
   rel.hook('preAction', (_release, action) => {
@@ -470,6 +531,13 @@ export function registerRelease(program: Command): void {
       console.log(o.json ? JSON.stringify({ ...s, admission_budget: budgets }, null, 2) : renderState(s, budgets));
       if (s.status !== 'OK') process.exitCode = 3;
     });
+
+  rel.command('drift <release>')
+    .description('Placement decisions Jira does not match, read live: DRIFT lines then a count; exit 1 on any row, a chain fault or an unreadable mirror. Read-only')
+    .option('--version <v>', 'Only rows that move into or out of this version')
+    .option('--keys <list>', 'Comma-separated keys; each also prints OK, NONE or TERMINAL')
+    .option('--mirror-root <dir>', 'Jira mirror directory (default: the JIRA_PROJECT_KEY mirror)')
+    .action((release: string, o: { version?: string; keys?: string; mirrorRoot?: string }) => driftOf(release, o));
 
   rel.command('leaks <version>')
     .description('Open tickets in a frozen version that are in neither its frozen set nor the admissions ledger')
