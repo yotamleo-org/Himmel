@@ -140,21 +140,7 @@ write them in the session scratchpad, not in the repo. The context-fill probe
 (`scripts/context-fill.sh --percent`) **fails inside a Monitor** — run it in an
 ordinary Bash call.
 
-**Handover budget.** `<kit>/chief-budget.sh --title <your session name>` prints
-`budget turns=<n> cache_read=<M>M [fill=<n>%] verdict=OK|HANDOVER` (exit 3 on HANDOVER,
-2 when the transcript is unreadable). Hand over at `HANDOVER`: 400 turns or 120M
-cumulative cache-read (`CHIEF_TURN_BUDGET`, `CHIEF_CACHE_READ_BUDGET_M`), or a context
-fill of 45 % (`CHIEF_FILL_HANDOVER_PCT`; read from `context-fill.sh --percent`, so a
-stale, unknown or estimated fill adds no `fill=` and trips nothing; the `~NN% (est)` of
-`context-fill.sh` exit 5 is deliberately not counted: it is derived from one transcript turn
-over an assumed window, so it can read high after a cache-heavy turn and would fire a handover
-wake on a number nobody measured, and an OK without `fill=` leaves the repeat marker alone), the same duty as the
-90k input trigger. The waiter reads it first in every tick pass, before any other wake
-check (with `--doc`, also with `--workers-from`), and raises `WAKE handover-budget` ahead
-of any other wake; the TICK line's `fill=` field shows the budget's measured fill. While the verdict stays `HANDOVER` it
-repeats as `WAKE handover-budget repeat ...` every `CHIEF_WAIT_BUDGET_REPEAT_MIN` minutes
-(default 30), so a wake absorbed mid-turn is not lost. When the doc's title resolves to no
-transcript the waiter says so once on stderr. Run it by hand in an ordinary Bash call.
+**Handover budget.** `<kit>/chief-budget.sh --title <your session name>` prints one `budget ... verdict=OK|HANDOVER` line (the turn, cache-read and context-fill thresholds, their env names, the exit codes and why an estimated fill is not counted are in its header). Hand over at `HANDOVER`, the same duty as the 90k input trigger. The waiter reads it first in every tick pass and raises `WAKE handover-budget` ahead of any other wake, repeating it while the verdict holds (`chief-wait.sh` header), so a wake absorbed mid-turn is not lost. Run it by hand in an ordinary Bash call.
 
 **Worker cost budget.** `<kit>/worker-budget.sh [--title <worker name>]` prints one `worker-budget calls=<n> cost-eq=<k>k soft=<k>k hard=<k>k verdict=OK|SOFT|HARD` line from the worker's own transcript (exit codes, the 2000/4700 defaults of operator decision 470 and the `WORKER_COST_SOFT_K`/`WORKER_COST_HARD_K` overrides are in its header). A worker at `SOFT` sends the
 chief a `FINDING` quoting the line; at `HARD` it `WRAP`s with a resume brief. On the chief
@@ -166,25 +152,14 @@ request: ask the worker to hand off.
 
 **Stuck tickets.** The tick's `orphans-wip=` field counts In Progress / In Review
 tickets nobody holds. To see every stuck In Progress / In Review / IN CI ticket with
-its age, run `<kit>/stuck-scan.sh [--version vX]` by hand: `STUCK <key> <status> <age>`
-for work no live worker or open PR holds, `BLOCKED-BY <key> <ref>` while the blocker named
-by the ticket's latest `DISPOSITION` comment is still open (it prints `STUCK` again once
-that PR merges or closes). Give each one a disposition:
+its age, run `<kit>/stuck-scan.sh [--version vX]` by hand (its `STUCK` and `BLOCKED-BY` rows are in
+its header). Give each one a disposition:
 `<kit>/stuck-scan.sh dispose <KEY> RESUME <worker> | BLOCKED-BY <ref> | OPERATOR <ask> | PARKED <reason>`.
-`next-dispatchable.sh` lists a RESUME row that shares a file with a worker, an open PR or another
-listed row and prints `# overlap <key> <file> with <holder>` beside it: a shared file is information, never a hold.
-The tick also re-reads the Live-state `pool-disposition:` lines: `pool-stale=<n>:<KEY>,...`
-lists the ones whose named blocker is now Done or merged (`?` = an unreadable target, never
-stale) and `WAKE pool-stale` fires once per newly stale key; `residual-unversioned=<n>:<KEY>,...`
-counts open residuals of an open focus-version ticket that carry no fixVersion and whose
-latest `[release-ruling ...]` comment is not a `BACKLOG` ruling (or a `MOVE` to the backlog) of
-that same ticket: a To Do ticket of priority below High that the release manager ruled into the
-backlog is placed there, not unversioned. A ticket in progress, or of priority High or above, stays
-counted whatever its last ruling says, because work or urgency came after it. The comment is only a
-mirror copy of the ruling; the release ledger is the record.
-`residual-unversioned` hides at `0` or `skip`; `pool-stale` hides only at `skip` (no doc, or a
-failed read), so `pool-stale=0` on the tick line is the all-clear that lets the waiter wake again for
-a key that goes stale a second time. Both read only the Jira mirror plus one batched `gh pr list`.
+A RESUME row that shares a file with a worker, an open PR or another listed row is information,
+never a hold (`next-dispatchable.sh` header, "Overlaps"). The tick also re-reads the Live-state
+`pool-disposition:` lines: `pool-stale=<n>:<KEY>,...` and `residual-unversioned=<n>:<KEY>,...` are
+defined in the `tick.sh` header, and the waiter wakes once per newly stale key. The release ledger is
+the record of a release ruling; the ruling comment the tick reads is only a mirror copy.
 
 **Label what the operator asks for.** A ticket you file because the operator
 asked for it gets the Jira label `operator-directed`, and its Results bullet reads
