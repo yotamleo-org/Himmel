@@ -7,7 +7,7 @@ MOG_LIB_ONLY=1
 # shellcheck source=scripts/handover/test-merge-on-green.sh
 . "$(dirname "${BASH_SOURCE[0]}")/test-merge-on-green.sh"
 export ARMAUTOMERGE=1
-unset MERGE_ON_GREEN_FULL_OUTPUT
+unset MERGE_ON_GREEN_FULL_OUTPUT _MOG_CHILD
 
 SM_OUT="$MOG_SUITE_TMP/summary.out"
 SM_NOISE=$(i=0; while [ "$i" -lt 40 ]; do printf '  watch: tick %s\n' "$i"; i=$((i + 1)); done)
@@ -39,6 +39,14 @@ assert_err_has "summary: refusal keeps its reason" "check-ci"
 runlog=$(sm_log_err)
 if [ -n "$runlog" ] && [ -s "$runlog" ]; then pass; else fail "summary: refused run names no readable run log ('$runlog')"; fi
 if grep -q 'watch: tick' <<< "$LAST_ERR"; then fail "summary: refused run leaked the gate noise to the terminal"; else pass; fi
+
+SM_JOBS=$(i=1; while [ "$i" -le 20 ]; do printf "check-ci: failed job 'job-%s'\n" "$i"; i=$((i + 1)); done)
+: > "$SM_OUT"
+STUB_CI_RC=1 STUB_CI_OUT="$SM_JOBS" MOG_STDOUT="$SM_OUT" run_mog 14 "summary: refused run, many failing jobs"
+n=$(sm_lines)
+if [ "$n" -le 15 ]; then pass; else fail "summary: many-failures run printed $n lines, bound is 15"; fi
+assert_err_has "summary: the first failing job name survives the line cap" "failed job 'job-1'"
+assert_err_has "summary: the refusal reason survives the line cap" "merge-on-green: exit 14"
 
 : > "$SM_OUT"
 MERGE_ON_GREEN_FULL_OUTPUT=1 STUB_SHA="feedface99" STUB_NWO="acme/private-repo" STUB_CI_OUT="$SM_NOISE" MOG_STDOUT="$SM_OUT" \

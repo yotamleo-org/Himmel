@@ -386,16 +386,21 @@ if [ "$_mog_wrap" = 1 ]; then
         fi
         trap - TERM INT HUP
         if [ "$_mog_rc" -eq 0 ]; then
-            _mog_pat='merged PR #|already merged|MAIN-RED advisory|^LEAK|DRYRUN|dry-run|nothing to merge|no PR'
+            _mog_pat='merged PR #|GO evidence:|already merged|MAIN-RED advisory|^LEAK|DRYRUN|dry-run|nothing to merge|no PR'
             _mog_max=9
         else
             _mog_pat='^merge-on-green: |^check-ci: |MERGE-BLOCKED|REFUSED|INDETERMINATE|FAILED|failing'
-            _mog_max=12
+            _mog_max=6
         fi
+        _mog_names='FAILED|failed job|failing'
         _mog_summary() {
-            local lines
+            local lines names
             printf 'merge-on-green: exit %s\n' "$_mog_rc"
-            lines=$(grep -E "$_mog_pat" "$_mog_runlog" | cut -c1-300 | tail -n "$_mog_max")
+            names=""
+            [ "$_mog_rc" -eq 0 ] || names=$(grep -E "$_mog_names" "$_mog_runlog" | cut -c1-300 | head -n 6)
+            [ -z "$names" ] || printf '%s\n' "$names"
+            [ "$_mog_rc" -eq 0 ] && _mog_names='^$'
+            lines=$(grep -E "$_mog_pat" "$_mog_runlog" | grep -v -E "$_mog_names" | cut -c1-300 | tail -n "$_mog_max")
             [ -n "$lines" ] || lines=$(tail -n 3 "$_mog_runlog" | cut -c1-300)
             [ -z "$lines" ] || printf '%s\n' "$lines"
             printf 'merge-on-green: full log: %s\n' "$_mog_runlog"
