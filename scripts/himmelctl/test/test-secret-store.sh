@@ -111,6 +111,33 @@ row('a4 Jira URL writes replace the effective station layer and removal clears i
   ok(fs.lstatSync(path.join(conf, 'himmel.conf')).isSymbolicLink(), 'station link retained');
 });
 
+row('a5 a Jira URL removal that fails mid-way leaves every layer as it was', () => {
+  const ctx = mk();
+  const conf = path.join(ctx.home, 'custom-conf');
+  const station = path.join(ctx.home, 'station');
+  fs.mkdirSync(conf);
+  fs.mkdirSync(path.join(station, 'profiles'), { recursive: true });
+  const files = {
+    local: path.join(conf, 'himmel.conf.local'),
+    profile: path.join(station, 'profiles/lab.conf'),
+    shared: path.join(station, 'himmel.conf'),
+    legacy: path.join(ctx.himmelRoot, '.env'),
+  };
+  fs.writeFileSync(files.local, 'JIRA_BASE_URL=https://local.atlassian.net\nKEEP=1\n');
+  fs.writeFileSync(files.profile, 'JIRA_BASE_URL=https://profile.atlassian.net\nKEEP=2\n');
+  fs.writeFileSync(files.shared, 'JIRA_BASE_URL=https://default.atlassian.net\nKEEP=3\n');
+  fs.writeFileSync(files.legacy, 'JIRA_BASE_URL=https://legacy.atlassian.net\nJIRA_API_TOKEN=fixture-token\n');
+  fs.symlinkSync(files.shared, path.join(conf, 'himmel.conf'));
+  ctx.env = { HIMMEL_CONFIG_DIR: conf, HIMMEL_PROFILE: 'lab' };
+  const before = Object.fromEntries(Object.entries(files).map(([k, f]) => [k, fs.readFileSync(f, 'utf8')]));
+  fs.mkdirSync(files.legacy + '.' + process.pid + '.tmp');
+  let threw = false;
+  try { store.remove('JIRA_BASE_URL', ctx); } catch (e) { threw = true; }
+  ok(threw, 'the failing removal reports the failure');
+  for (const [k, f] of Object.entries(files)) eq(fs.readFileSync(f, 'utf8'), before[k], k + ' layer unchanged');
+  eq(store.detect('JIRA_BASE_URL', ctx).status, 'set', 'URL still configured');
+});
+
 row('b write: 0600 under a permissive umask, other lines byte-for-byte, no temp/.bak left', () => {
   const ctx = mk(); const v = fake();
   const f = path.join(ctx.himmelRoot, '.env');

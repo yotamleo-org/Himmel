@@ -158,7 +158,17 @@ function fileWrite(name, value, ctx) {
   if (name === 'JIRA_BASE_URL') {
     const target = behaviourConfig.readConfigVar(name, undefined, ctx).file;
     const files = value === null ? behaviourConfig.layersSetting(name, file, ctx) : [target];
-    for (const config of files) behaviourConfig.upsertConfEntries(config, value === null ? [] : [[name, value]], [name]);
+    const saved = [];
+    try {
+      for (const config of files) {
+        const bytes = fs.readFileSync(config);
+        behaviourConfig.upsertConfEntries(config, value === null ? [] : [[name, value]], [name]);
+        saved.push([config, bytes]);
+      }
+    } catch (err) {
+      for (const [config, bytes] of saved) fs.writeFileSync(fs.realpathSync(config), bytes);
+      throw err;
+    }
     return { ok: true, path: target, tightened: false, ...(value === null ? { removed: files.length > 0 } : {}) };
   }
   const dir = path.dirname(file);
