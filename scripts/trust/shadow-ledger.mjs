@@ -3,7 +3,7 @@
 // Append-only hash-chained record of each approval-shaped decision plus this harness's own blind verdict; it defers, emits no permissionDecision.
 // BLIND: write and flush the verdict BEFORE exit, never after the operator decides, and never show shadow_verdict in operator-facing text.
 // The verdict is a deterministic rule engine (no model call); contested requests get `abstain`. The primary product is the interrupt count.
-// FAIL-OPEN: never block, deny, delay or ASK; every failure path exits 0 with empty stdout. Stores no commands or contents, only target_hash.
+// FAIL-OPEN: never block, deny, delay or ASK; every failure path exits 0 with empty stdout. Stores no commands or contents: a coarse `target` handle and a sha256 `target_hash`.
 // Usage (hooks wire these; see scripts/trust/README.md): node shadow-ledger.mjs pre|post|postfail|denied|permreq|notify|heartbeat < payload;
 //   node shadow-ledger.mjs report [--days N] [--json]
 

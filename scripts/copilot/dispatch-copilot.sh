@@ -4,12 +4,12 @@
 #
 # It is the ONLY sanctioned entry point for the copilot-cli lane: refuses dispatch outside a physical
 # .claude/worktrees/<wt> path (pwd -P), allow-lists task-shaping flags (-p/--prompt, --model/-m,
-# --print-timeout/--timeout), composes the permission grants itself, pins --model auto, and appends a
+# --print-timeout/--timeout), composes the permission grants itself, pins --model auto unless the caller names one, and appends a
 # JSONL line per dispatch to a ledger (a failed append WARNs, it is not a gate).
 #
 # Usage: dispatch-copilot.sh --worktree <path> [copilot task args...]
 # Environment: COPILOT_BIN (override CLI), COPILOT_LEDGER (default $HOME/.claude/copilot-dispatch.jsonl),
-#   COPILOT_ALLOW_ALL_FALLBACK=1 swaps the granular grants for --allow-all-tools (off by default).
+#   COPILOT_ALLOW_ALL_FALLBACK=1 swaps the granular grants for --allow-all-tools (still --add-dir only, never --allow-all-paths; off by default).
 # Bash 3.2 safe (macOS / Git Bash on Windows).
 set -uo pipefail
 

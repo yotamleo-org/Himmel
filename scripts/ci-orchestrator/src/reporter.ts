@@ -2,7 +2,7 @@
 // The required-check reporter (resolves OQ3).
 // Writes a job's verdict to the GitHub Checks / commit-status API at `job.headSha`, ALWAYS the PR head, NEVER `runSha`,
 // so a public-fork verdict cannot masquerade as a private required check. A throwing status writer keeps the verdict `verdict-known, status-unposted` for a later pass.
-// classifyGhError dead-letters PERMANENT (4xx) errors at once; TRANSIENT ones retry with bounded backoff, then dead-letter after `maxAttempts`.
+// classifyGhError dead-letters PERMANENT (4xx except 429) errors at once; TRANSIENT (5xx, network, 429, unknown) ones retry with bounded backoff, then dead-letter after `maxAttempts`.
 // INVARIANT: attempt/backoff state is in-memory in the reporter closure, so the caller MUST construct the reporter ONCE and reuse it across passes.
 import { type JobAttrs, type JobState } from "./ledger.js";
 

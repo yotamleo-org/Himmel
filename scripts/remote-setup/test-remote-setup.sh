@@ -2,7 +2,7 @@
 # test-remote-setup.sh: hermetic suite for scripts/remote-setup/.
 # The SUT runs from a FIXTURE checkout with a fixture HOME and PATH shims (scripts/remote-setup/tests/); nothing touches the network, the real HOME, a real unit or a real token.
 # run_sut [--inject VAR=VAL]... [--no-tty] [--as-root] [--no-contract] [--json] [--cwd DIR] [--without TOOL] <stdin-file> <args...>
-#   Runs under `script` (a real tty) with CLAUDECODE and CLAUDE_CODE_SESSION_ID unset, and checks the output contract (last line DONE+exit 0 or FIX+exit 3) unless --no-contract.
+#   Runs under `script` (a real tty, unless --no-tty) with CLAUDECODE and CLAUDE_CODE_SESSION_ID unset, and checks the output contract (last line DONE+exit 0 or FIX+exit 3) unless --no-contract; --json checks the JSON contract instead.
 # Run it under bash 3.2 too: ~/.local/opt/bash-3.2.57/bash scripts/remote-setup/test-remote-setup.sh
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
