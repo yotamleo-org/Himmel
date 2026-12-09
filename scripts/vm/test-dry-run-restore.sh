@@ -153,8 +153,20 @@ while True:
     echo $!
 }
 
-port_is_held() {
-    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+port_is_held_silently() {
+    "$PYTHON_BIN" -c '
+import socket, sys
+try:
+    s = socket.create_connection(("127.0.0.1", int(sys.argv[1])), 2)
+    s.settimeout(1.5)
+    try:
+        banner = s.recv(16)
+    except socket.timeout:
+        banner = b""
+except OSError:
+    sys.exit(1)
+sys.exit(1 if banner.startswith(b"SSH-") else 0)
+' "$1" >/dev/null 2>&1
 }
 
 pick_free_port() {
@@ -223,8 +235,9 @@ else
 fi
 
 foreign_pid=$(start_silent_listener 2283)
-if ! listener_is_bound 2283 "$foreign_pid" && ! port_is_held 2283; then
-    fail_case "T2 setup — nothing holds 127.0.0.1:2283, so the foreign-listener control did not run"
+listener_is_bound 2283 "$foreign_pid" || true
+if ! port_is_held_silently 2283; then
+    fail_case "T2 setup — nothing silent holds 127.0.0.1:2283 (free, or held by an ssh banner), so the foreign-listener control did not run"
 fi
 
 STATE_T2="$WORK/vbox-t2"
