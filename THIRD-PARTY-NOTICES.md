@@ -1,36 +1,30 @@
 # Third-Party Notices
 
 himmel is licensed under the [MIT License](LICENSE). This file attributes the
-third-party code it depends on or vendors. The full dependency-license audit
-covered the combined shipping tree — every npm package plus the
-folded `templates/luna-second-brain/` second-brain template — and found a clean,
-fully permissive posture: no GPL/AGPL/LGPL/SSPL or unknown licenses. MIT is clean
-to apply as the root license.
+third-party code it depends on or vendors.
 
 ## npm dependencies
 
-himmel's Node packages (`scripts/jira`, `scripts/himmel-run`,
-`marketplace/plugins/obsidian-triage/tools`, `marketplace/plugins/telegram-himmel`,
-`plugins/himmel-gh`, `plugins/himmel-jira`) declare their dependencies in
+himmel's Node packages (every committed `package.json` under `scripts/`,
+`plugins/`, `marketplace/plugins/` and `site/`) declare their dependencies in
 `package.json`; the dependencies themselves are **not redistributed in this
-repository** — they are fetched by `npm install` and each carries its own license.
+repository** — they are fetched by the package manager and each carries its own
+license.
 
-Every production dependency resolves to a permissive, MIT-compatible license. The
-pre-push gate `scripts/hooks/check-npm-licenses.sh` enforces this allowlist on
-every push:
+The pre-push gate `scripts/hooks/check-npm-licenses.sh` fails the push when a
+production dependency of an npm-managed package carries a license outside this
+allowlist. A package managed with Bun (a `bun.lock` and no `package-lock.json`)
+is skipped by that gate:
 
 ```
 MIT  ISC  BSD-2-Clause  BSD-3-Clause  Apache-2.0  CC0-1.0  Unlicense  0BSD  Python-2.0  PSF-2.0
 ```
 
-As of that audit, the production dependency tree resolved almost
-entirely to MIT and ISC, with a small permissive remainder: Apache-2.0
-(`playwright`, `playwright-core`), BSD-2-Clause, and BSD-3-Clause. Two tags worth
-a note, both permissive:
+Two allowlist tags worth a note, both permissive:
 
-- **`Python-2.0`** — `argparse` (a transitive dependency of `js-yaml`). The
-  package is dual-licensed MIT / Python-2.0; the PSF License is permissive and
-  GPL-compatible.
+- **`PSF-2.0`** — `argparse` (a transitive dependency of `js-yaml` in
+  `marketplace/plugins/obsidian-triage/tools`). The PSF License is permissive
+  and GPL-compatible.
 - **`Unlicense`** — a public-domain dedication (see the vendored Obsidian plugin
   below), imposing no conditions.
 

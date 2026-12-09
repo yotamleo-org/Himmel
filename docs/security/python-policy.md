@@ -1,6 +1,6 @@
 # Python dependency policy
 
-Status: enforced via pre-commit (epic #8, task #30).
+Status: enforced via pre-commit.
 
 ## Pinning policy
 
@@ -10,8 +10,8 @@ project must export a flat list, generate `requirements*.txt` with
 
 - `uv` is the canonical Python tool. See https://docs.astral.sh/uv/.
 - Every `pyproject.toml` must ship a committed sibling `uv.lock`.
-- Hand-edited `requirements.txt` files are rejected — they bypass tamper
-  detection. Regenerate them, do not patch them.
+- A `requirements*.txt` package line without a `--hash=sha256:` pin is
+  rejected, and a hand edit drops the pins. Regenerate the file, do not patch it.
 
 ## Install command
 
@@ -45,8 +45,3 @@ uv pip compile pyproject.toml -o requirements.txt --generate-hashes
 # or
 pip-compile --generate-hashes pyproject.toml -o requirements.txt
 ```
-
-## Reference
-
-- Task brief: python-uv-lock-verify (tracked in the operator's private handover repo)
-- Epic plan: security-tooling (tracked in the operator's private handover repo)
