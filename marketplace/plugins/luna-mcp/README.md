@@ -11,22 +11,15 @@ names one is refused.
 
 ## What it serves
 
-| Route | Purpose |
-|---|---|
-| `GET /luna/health` | No key needed. Reports `{"status":"ok","qmd":"up"}` or `{"status":"degraded","qmd":"down"}`. |
-| `POST /luna/mcp` | Streamable-HTTP MCP, built on `createMcpHandler` from `@modelcontextprotocol/server` (v2). |
-| `POST /luna/v1/ops/<op>` | The same operations as plain JSON. |
+Three routes: `GET /luna/health` needs no key and reports `ok` or `degraded` by whether
+QMD answers; `POST /luna/mcp` is the streamable-HTTP MCP surface, built on
+`createMcpHandler` from `@modelcontextprotocol/server` (v2); `POST /luna/v1/ops/<op>`
+serves the same operations as plain JSON.
 
-Operations (one table feeds both surfaces):
-
-| Operation | Alias | Notes |
-|---|---|---|
-| `list_collections` | | The key's own collections only. |
-| `qmd_search` | `luna_search` | Typed `lex` / `vec` / `hyde` sub-queries, optional `collections`, `limit` up to 25. |
-| `read_doc` | `luna_read_note` | `{collection?, path}`; returns content, sha256, size, mtime. 512 KiB cap. |
-| `multi_read` | | Up to 10 entries, 1 MiB in total. Each entry succeeds or fails alone. |
-| `list_dir` | | Paginated; follow `nextCursor`. |
-| `recent_docs` | | Newest markdown notes, at most 50. |
+The operations are `list_collections`, `qmd_search` (alias `luna_search`), `read_doc`
+(alias `luna_read_note`), `multi_read`, `list_dir` and `recent_docs`. One table in
+`src/core/operations.ts` feeds both surfaces; it holds each operation's description,
+input schema, limits and caps.
 
 ## How a request is judged
 
@@ -188,16 +181,14 @@ npm run --silent keys -- revoke <keyId>
   is stale and tells you to delete that file yourself. The write itself is a temp file and a rename,
   mode 0600.
 
-Each record in the file has `keyId`, `hash`, `principal`, `egressProvider` (`xai-grokbot` or
-`openai-chatgpt`), `resource`, `roles`, `allowedCollections`, `createdAt`, `expiresAt` and `revoked`.
+The record shape is `KeyRecord` in `src/auth.ts`; `luna-mcp-keys list --json` shows every field but the hash.
 A record that does not parse is ignored, so a bad row can never widen access. A key file that is
 missing, unreadable, malformed or group or world readable makes every request fail with 500.
 
 ## Audit log
 
-One JSON line per call, allowed or denied, with `ts`, `reqId`, `principal`, `keyId`, `role`,
-`collection`, `corpus`, `provider`, `purpose`, `path`, `tool`, `verdict` and `reason`. It never holds a
-key, a hash, a query or a document body. If a line cannot be written, the call is refused.
+One JSON line per call, allowed or denied; the fields are `AuditEntry` in `src/audit.ts`. It never
+holds a key, a hash, a query or a document body. If a line cannot be written, the call is refused.
 
 ```bash
 npm run --silent audit -- --tail 20

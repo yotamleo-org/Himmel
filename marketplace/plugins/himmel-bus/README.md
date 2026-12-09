@@ -68,7 +68,8 @@ when the installed runtime deps differ from the lockfile (`ensure-deps.mjs`), th
 `bin/bus register|bind|rebind|adopt|succeed|status|peers` (spec §8). Identity is
 `(name, pid, start time)`, written by the launcher under `peers/<name>.json`;
 `lib/identity.mjs` stamps a caller by its **nearest** claude ancestor whose bound
-`{pid, start}` matches (comm `claude`, `/proc` root injectable). A nested or
+`{pid, start}` matches (comm `claude`, `/proc` root injectable); an Antigravity
+chief is stamped by its own `agy` process instead (`agy-chief`, below). A nested or
 pid-reused claude is `identity unbound`. Names are single-use once bound (re-registering a never-bound name with the same role, chief, pair and predecessor is adopted, so a re-armed launch is not burned); `bind` is once;
 `rebind` only when the bound pid is gone; `adopt <new chief>` (run as the worker)
 only when the old chief stamped the new one as its successor (`succeed`, below), is `gone`, or its own record names the new one;
@@ -81,5 +82,6 @@ only when the old chief stamped the new one as its successor (`succeed`, below),
 
 ## Tests
 
-`npm test` runs `tests/test-store.mjs` and `tests/test-identity.mjs`. The existing `node-suites` GitHub Actions
-matrix includes `himmel-bus` with Node 24; other matrix packages keep Node 22.
+`npm test` runs the suites named in `scripts.test` of `package.json`, then the
+no-network-code lint `tests/test-lint.sh`. CI runs it as the `himmel-bus` entry
+of the `node-suites` matrix in `.github/workflows/ci.yml`.
