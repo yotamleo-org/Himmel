@@ -2317,7 +2317,7 @@ contains "mcpServers=[]: WORKER_SESSION_PROFILE_MCP_CONFIG reaches the launched 
 full_launch_mcp b "PROJ-4442-leg" mcp-qmd "$mcphome"
 check "mcpServers=[qmd]: full launch exit 0" "$rc" "0"
 mcpout_b="$(cat "$tmp/c18b/PROJ-4442-leg.leg-mcp.json" 2>/dev/null || true)"
-contains "mcpServers=[qmd]: file carries qmd's definition byte-copied" "$mcpout_b" '"qmd":{"type":"http","url":"http://localhost:8181/mcp"}'
+contains "mcpServers=[qmd]: file carries the plugin manifest's qmd definition, which beats the home file's copy" "$mcpout_b" '"qmd":{"type":"http","url":"http://localhost:8181/mcp","headersHelper":'
 not_contains "mcpServers=[qmd]: graphify is NOT copied despite being in the source file" "$mcpout_b" "graphify"
 not_contains "mcpServers=[qmd]: context7 is NOT copied despite being in the source file" "$mcpout_b" "context7"
 
