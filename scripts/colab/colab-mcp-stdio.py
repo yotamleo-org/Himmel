@@ -1106,7 +1106,7 @@ def watch_job_progress(
 
 
 class ColabEgressRefused(ColabMcpError):
-    """The egress matrix (or the sender's own bounds) did not open this send."""
+    pass
 
 
 class ColabInferenceError(ColabMcpError):
@@ -1155,11 +1155,6 @@ def _station_home():
 
 
 def check_colab_egress(corpus, purpose, home):
-    """Return the matrix verdict for corpus x google-colab x purpose, or raise ColabEgressRefused.
-
-    The matrix and evaluator come from this checkout, never from the environment. Any evaluator
-    failure (no node, timeout, nonzero exit, unparsable output) refuses.
-    """
     verdict = None
     try:
         proc = subprocess.run(

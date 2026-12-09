@@ -1239,8 +1239,6 @@ class TestJobHeartbeat(unittest.TestCase):
 
 
 class StubColabEndpoint:
-    """Stub Colab: MCP JSON-RPC at /mcp plus the runtime proxy (/api/contents, /files)."""
-
     def __init__(self, stuck_files=False):
         self.calls = []
         self.files = {}
