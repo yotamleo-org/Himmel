@@ -31,6 +31,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/gen-briefs-test.XXXXXX")" || exit 1
 WORK="$(cd "$WORK" && pwd -P)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HOME="$WORK/home-top"; mkdir -p "$HOME" "$WORK/handovers" "$WORK/h" "$WORK/hr"
+{ . "$HERE/../../lib/testlib-config-isolation.sh" && isolate_himmel_config "$WORK"; } || { echo "FAIL - config isolation unavailable" >&2; exit 1; }
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY
 mf() {
     [ -e "$1" ] || [ -L "$1" ] || { mkdir -p "$(dirname "$1")" && bash "$HERE/fleet-manifest.sh" control init "$1" --target 4 >/dev/null 2>&1; }
