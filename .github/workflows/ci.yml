@@ -1610,6 +1610,10 @@ jobs:
         if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/luna-mcp-shell -- bash tests/test-luna-mcp.sh
         working-directory: ${{ matrix.dir }}
+      # readiness-adapter-suite.sh runs the whole readiness-tools.test.mjs file, whose credential and port groups drive the built jira CLI
+      # the same way; a missing build fails it by name (PREREQUISITE-ABSENT), and the shell-unit shards, which lack the build, never run it.
+      - if: ${{ matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/readiness-adapter -- bash scripts/handover/chief-kit/readiness-adapter-suite.sh --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl"
       - name: JS suite manifest
         if: ${{ !cancelled() && matrix.pkg != 'himmel-bus' && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-${{ matrix.pkg }}.txt --report vitest "$RUNNER_TEMP/js-suite-report/vitest.json" .${{ matrix.pkg == 'jira' && ' --report node "$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl" .' || '' }} || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
@@ -1637,10 +1641,6 @@ jobs:
       # step's pretest tsc leaves here) against loopback fixtures; the shell-unit shards lack that build.
       - if: ${{ matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/proof-transition -- python3 scripts/handover/chief-kit/test-proof-transition.py
-      # readiness-adapter-suite.sh runs the whole readiness-tools.test.mjs file, whose credential and port groups drive the built jira CLI
-      # the same way; a missing build fails it by name (PREREQUISITE-ABSENT), and the shell-unit shards, which lack the build, never run it.
-      - if: ${{ matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/readiness-adapter -- bash scripts/handover/chief-kit/readiness-adapter-suite.sh --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl"
       - if: ${{ matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/core-check-batch -- bash scripts/handover/chief-kit/core-check-batch-cases/suite.sh
 
