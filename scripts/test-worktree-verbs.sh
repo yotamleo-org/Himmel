@@ -160,6 +160,18 @@ run env FORGE=github GH_CMD="$GH_STUB" HIMMEL_INSTALLED_PLUGINS_JSON="$TMPBASE/i
 if [ "$rc" -eq 0 ] && [ ! -d "$(wt_dir fix/verb-dedupe2)" ] && [ "$(cat "$DEDUPE_LOG")" = "--prune-gone --apply" ]; then _pass "worktree.sh prune that removes a worktree runs the plugin dedupe --prune-gone --apply"
 else _fail "worktree.sh prune that removes a worktree runs the plugin dedupe --prune-gone --apply" "rc=$rc log=[$(cat "$DEDUPE_LOG")] $(cat "$OUT" "$ERR")"; fi
 
+cp "$SCRIPT_DIR/setup/dedupe-plugin-installs.sh" "$DEDUPE"
+T3_GONE="$TMPBASE/t3home/.t3/worktrees/himmel/t3-gone"
+T3_LIVE="$TMPBASE/t3home/.t3/worktrees/himmel/t3-live"
+mkdir -p "$T3_LIVE"
+IPJ="$TMPBASE/ip-t3.json"
+jq -n --arg g "$T3_GONE" --arg l "$T3_LIVE" '{version:2,plugins:{"a@m":[{scope:"user",installPath:"/x"},{scope:"project",projectPath:$g,installPath:"/x"},{scope:"local",projectPath:$g,installPath:"/x"},{scope:"project",projectPath:$l,installPath:"/x"}]}}' > "$IPJ"
+run env FORGE=github GH_CMD="$GH_STUB" HIMMEL_INSTALLED_PLUGINS_JSON="$IPJ" bash "$REPO/scripts/worktree.sh" prune
+if [ "$rc" -eq 0 ] && [ "$(jq -r --arg g "$T3_GONE" '[.plugins[][] | select(.projectPath == $g)] | length' "$IPJ")" = 0 ]; then _pass "worktree.sh prune drops the plugin rows of a removed T3 worktree path"
+else _fail "worktree.sh prune drops the plugin rows of a removed T3 worktree path" "rc=$rc rows=$(cat "$IPJ") $(cat "$OUT" "$ERR")"; fi
+if [ "$(jq -r --arg l "$T3_LIVE" '[.plugins[][] | select(.projectPath == $l)] | length' "$IPJ")" = 1 ] && [ "$(jq -r '[.plugins[][] | select(.scope == "user")] | length' "$IPJ")" = 1 ]; then _pass "worktree.sh prune keeps the plugin rows of a live T3 worktree path and the user row"
+else _fail "worktree.sh prune keeps the plugin rows of a live T3 worktree path and the user row" "rows=$(cat "$IPJ")"; fi
+
 for noverb in --no-install --dry-run --verbose ''; do
     run bash "$WT" "$noverb"
     if [ "$rc" -eq 2 ] && ! grep -q 'clean-garden:' "$OUT" "$ERR"; then _pass "worktree.sh '$noverb' (no verb, no branch) exits 2 without pruning"
