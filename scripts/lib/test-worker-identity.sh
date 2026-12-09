@@ -191,5 +191,12 @@ d_real5="$(mkdoc ACME-3059-N467-s6-aur-mode-2026-09-24-RESUME.md '---' 'resume_c
 check_eq 'resolve: a real "KEY - <scope> - leg N826 (lane), <date>" H1 strips both ends' "$(worker_description "$d_real4")" 'drop atlassian from every enable path'
 check_eq 'resolve: a real "KEY S6 — <scope> — leg N467 (lane), <date>" H1 still drops the leg suffix' "$(worker_description "$d_real5")" 'ACME-3059 S6 — provenance round trip'
 
+for loc in C de_DE.utf8; do
+    got="$(LC_ALL=$loc bash -c '. "$1"; _worker_undate o "ACME-1-N1-2026-09-0٣"; printf "%s" "$o"' _ "$HERE/worker-identity.sh")"
+    if [ "$got" = 'ACME-1-N1-2026-09-0٣' ]; then ok "undate: a non-ASCII digit is no date suffix under $loc"; else bad "undate under $loc: got [$got]"; fi
+done
+got="$(LC_ALL=de_DE.utf8 bash -c '. "$1"; _worker_undate o "ACME-1-N1-2026-09-07"; printf "%s %s" "$o" "$LC_ALL"' _ "$HERE/worker-identity.sh")"
+if [ "$got" = 'ACME-1-N1 de_DE.utf8' ]; then ok 'undate: strips the date and leaves the caller LC_ALL alone'; else bad "undate LC_ALL leak: got [$got]"; fi
+
 printf '%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -39,7 +39,7 @@ WORKER_SESSION_LABEL_CLASS='A-Za-z0-9_.-'
 
 # shellcheck disable=SC2295
 _worker_undate() {
-    local line result='' date_suffix='-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    local LC_ALL=C line result='' date_suffix='-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
     case "$2" in
         *$'\n'*)
             while IFS= read -r line; do

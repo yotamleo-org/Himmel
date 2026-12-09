@@ -45,8 +45,10 @@
 worker_tail_status() {
     local marker_re='^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)([^A-Za-z0-9_].*)?$'
     local wrap_re='(^|[^A-Za-z0-9_])WRAPPED([^A-Za-z0-9_]|$)'
-    local line final='' final_marker='' marker=''
-    [ -f "$1" ] && [ -r "$1" ] || return 0
+    local line final='' final_marker='' marker='' nocase=0 rc=0
+    [ -r "$1" ] || return 0
+    ! shopt -q nocasematch || nocase=1
+    shopt -u nocasematch
     {
         while IFS= read -r line || [ -n "$line" ]; do
             case "$line" in '- '*) ;; *) continue ;; esac
@@ -57,10 +59,12 @@ worker_tail_status() {
                 marker="$final_marker"
             fi
         done
-    } 2>/dev/null < "$1" || return 0  # read-sink-ok: caller-supplied worker document, read-only
-    if [ -z "$final_marker" ] && [[ $final =~ $wrap_re ]]; then
+    } 2>/dev/null < "$1" || rc=1  # read-sink-ok: caller-supplied worker document, read-only
+    if [ "$rc" = 0 ] && [ -z "$final_marker" ] && [[ $final =~ $wrap_re ]]; then
         marker=WRAPPED
     fi
+    [ "$nocase" = 0 ] || shopt -s nocasematch
+    [ "$rc" = 0 ] || return 0
     printf '%s' "$marker"
 }
 
