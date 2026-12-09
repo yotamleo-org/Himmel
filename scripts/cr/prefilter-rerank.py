@@ -56,7 +56,10 @@ def load_calibration(model_dir):
     if not os.path.isfile(cal_path):
         return {}, "uncalibrated"
     with open(cal_path, encoding="utf-8") as fh:
-        return json.load(fh), "calibrated"
+        cal = json.load(fh)
+    threshold = cal.get("threshold") if isinstance(cal, dict) else None
+    valid = isinstance(threshold, (int, float)) and not isinstance(threshold, bool) and math.isfinite(threshold)
+    return cal, "calibrated" if valid else "uncalibrated"
 
 
 def default_model_dir():
@@ -201,7 +204,9 @@ class StubBackend:
             with open(cfg_path, encoding="utf-8") as fh:
                 cfg = json.load(fh)
         self.model_id = cfg.get("model_id", "linear_stub")
-        self.calibration_status = "calibrated" if "threshold" in cfg else "uncalibrated"
+        self.calibration_status = (
+            "calibrated" if "threshold" in cfg and threshold_override is None else "uncalibrated"
+        )
         self.threshold = (
             float(threshold_override)
             if threshold_override is not None
@@ -253,6 +258,8 @@ class OnnxCrossEncoderBackend:
 
         self._np = np
         cal, self.calibration_status = load_calibration(model_dir)
+        if threshold_override is not None:
+            self.calibration_status = "uncalibrated"
 
         self.model_id = cal.get("model_id", "local-int8-onnx")
         self.max_length = int(cal.get("max_length", 768))
@@ -316,12 +323,13 @@ def is_escape_protected(row):
             return True
         if isinstance(val, str) and val.strip():
             return True
-    tags = row.get("tags") or row.get("labels") or []
-    if isinstance(tags, list):
-        for t in tags:
-            s = str(t).lower()
-            if "escape" in s or s.startswith("class-"):
-                return True
+    for key in ("tags", "labels"):
+        tags = row.get(key)
+        if isinstance(tags, list):
+            for t in tags:
+                s = str(t).lower()
+                if "escape" in s or s.startswith("class-"):
+                    return True
     return False
 
 
