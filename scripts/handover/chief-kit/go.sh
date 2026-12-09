@@ -769,6 +769,10 @@ if [ "$FIX_SET" -eq 0 ]; then
     [ -z "${GO_EVD:-}" ] || rm -rf "$GO_EVD"
 fi
 
+_go_register_worker() {
+    ${_GD_TIMEOUT:+"$_GD_TIMEOUT" -k 2 15} "$1" register "$2" --role worker --chief "$3" >/dev/null 2>&1 < /dev/null
+}
+
 _go_deliver() {
     local h8="${SHA:0:8}" f cdoc scope manifest row label wdoc lane tok msg census cls
     unset -f gd_token_usable gd_live_token gd_brief_token gd_worker_token gd_worker_map gd_pr_worker \
@@ -801,7 +805,10 @@ _go_deliver() {
     if [ "$GD_HITS" -ne 1 ]; then
         echo "NOT-SENT $PR $h8 reason=no-session $label ($GD_HITS live matches)"
         GD_SESSION=""; cls=no-session
-    elif gd_send "$GD_SESSION" "$msg" "${GO_DELIVER_BUS:-$ANCHOR/marketplace/plugins/himmel-bus/bin/bus}" "$tok"; then
+    elif gd_send "$GD_SESSION" "$msg" "${GO_DELIVER_BUS:-$ANCHOR/marketplace/plugins/himmel-bus/bin/bus}" "$tok" \
+        || { [[ $GD_ERR == *"no edge to"* ]] \
+            && _go_register_worker "${GO_DELIVER_BUS:-$ANCHOR/marketplace/plugins/himmel-bus/bin/bus}" "$GD_SESSION" "${HIMMEL_BUS_NAME:-$(basename "$cdoc" .md)}" \
+            && gd_send "$GD_SESSION" "$msg" "${GO_DELIVER_BUS:-$ANCHOR/marketplace/plugins/himmel-bus/bin/bus}" "$tok"; }; then
         echo "SENT $PR $h8 to $label bus=$GD_REF"
         return 0
     else
