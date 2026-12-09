@@ -1440,3 +1440,78 @@ test('QK4 reserve without keep_usd near the cap is unchanged', () => {
   assert.equal(f.call('reserve', ['--id', 'job', '--usd', '1']).verdict, 'PROCEED');
   assert.equal(f.call('reserve', ['--id', 'next', '--usd', '0.000001']).verdict, 'SKIPPED-BANK');
 });
+
+const at = (iso) => Math.floor(Date.parse(iso) / 1000);
+function monthly(extra = {}) {
+  const f = fixture();
+  f.config.accounts = { A: { organization_id: 'org-openai-a', cycle_id: '2026-12', cap_usd: '100.000000', reset_day: 27, ...extra } };
+  f.save();
+  rmSync(f.paths.snapshot, { force: true });
+  f.env.HIMMEL_API_SNAPSHOT_OPTIONAL = '1';
+  return f;
+}
+
+test('monthly credit: a 100 USD month refuses past the cap and renews on the 27th (fixed clock)', async (t) => {
+  const f = monthly();
+  const { creditState } = await import('./api-credit-state.mjs');
+  let clock = at('2026-12-10T12:00:00Z');
+  t.mock.method(Date, 'now', () => clock * 1000);
+  const run = (command, options) => creditState(command, options, f.env);
+  assert.equal(run('status').available_est_usd, '100.000000');
+  for (const [id, usd] of [['one', '60.000000'], ['two', '40.000000']]) {
+    assert.equal(run('reserve', { id, usd }).verdict, 'PROCEED');
+    assert.equal(run('settle', { id, usd, completion: 'verified' }).verdict, 'PROCEED');
+  }
+  const spent = run('status');
+  assert.equal(spent.available_est_usd, '0.000000');
+  assert.equal(spent.spent_est_usd, '100.000000');
+  const over = run('reserve', { id: 'three', usd: '0.01' });
+  assert.equal(over.over_estimate, true, 'a reservation past the 100 USD month is over the estimate and the launcher refuses it');
+  assert.equal(run('settle', { id: 'three', usd: '0', completion: 'verified' }).verdict, 'PROCEED');
+  clock = at('2026-12-26T23:59:59Z');
+  assert.equal(run('status').available_est_usd, '0.000000', 'one second before the 27th the month is still spent');
+  clock = at('2026-12-27T00:00:00Z');
+  const renewed = run('status');
+  assert.equal(renewed.available_est_usd, '100.000000', 'on the 27th the 100 USD renews');
+  assert.equal(renewed.spent_est_usd, '0.000000');
+  assert.equal(renewed.expires_at, at('2027-01-27T00:00:00Z'));
+  const fresh = run('reserve', { id: 'four', usd: '99.000000' });
+  assert.equal(fresh.verdict, 'PROCEED');
+  assert.equal(fresh.over_estimate, undefined);
+  assert.equal(run('settle', { id: 'four', usd: '99.000000', completion: 'verified' }).verdict, 'PROCEED');
+  clock = at('2027-01-26T23:59:59Z');
+  assert.equal(run('status').available_est_usd, '1.000000', 'the new month carries only its own spend and reservation');
+});
+
+test('monthly credit: the monthly reset crosses a year boundary', async (t) => {
+  const f = monthly();
+  const { creditState } = await import('./api-credit-state.mjs');
+  let clock = at('2027-01-05T00:00:00Z');
+  t.mock.method(Date, 'now', () => clock * 1000);
+  const run = (command, options) => creditState(command, options, f.env);
+  assert.equal(run('reserve', { id: 'jan', usd: '30' }).verdict, 'PROCEED');
+  assert.equal(run('settle', { id: 'jan', usd: '30', completion: 'verified' }).verdict, 'PROCEED');
+  clock = at('2027-01-26T00:00:00Z');
+  assert.equal(run('status').available_est_usd, '70.000000');
+  assert.equal(run('status').expires_at, at('2027-01-27T00:00:00Z'));
+  clock = at('2027-01-27T00:00:00Z');
+  assert.equal(run('status').available_est_usd, '100.000000');
+  assert.equal(run('status').expires_at, at('2027-02-27T00:00:00Z'));
+});
+
+test('monthly credit: reset_day must be a whole day from 1 to 28', () => {
+  for (const bad of [0, 29, 27.5, '27', null]) {
+    const f = monthly({ reset_day: bad });
+    const r = spawnSync(process.execPath, f.args('status'), { env: f.env, encoding: 'utf8' });
+    assert.equal(JSON.parse(r.stdout).reason, 'invalid-config', String(bad));
+  }
+});
+
+test('monthly credit: the accounts listing shows the monthly balance and the reset date', async (t) => {
+  const f = monthly();
+  t.mock.method(Date, 'now', () => at('2026-12-10T12:00:00Z') * 1000);
+  const { accountTags } = await import('./api-credit-state.mjs');
+  const row = accountTags(f.env).find((x) => x.account === 'A');
+  assert.equal(row.available_est_usd, '100.000000');
+  assert.equal(row.resets_at, '2026-12-27T00:00:00Z');
+});
