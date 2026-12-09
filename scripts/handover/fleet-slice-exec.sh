@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-#
 # usage: fleet-slice-exec.sh <busctl> <timeout> <log> -- <command...>
 
 # shellcheck disable=SC2034,SC2153  # FS_BUDGET_MS is read by the suites; FS_CALL_S, FS_KILL_S and FS_POLL_S are set by fs_secs

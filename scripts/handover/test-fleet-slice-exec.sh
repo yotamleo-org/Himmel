@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # A && B || C is intentional in the row helpers
-# moves its own pid into a himmel-fleet.slice scope and then exec's the command.
 # Promise: the wrapper runs the command exactly once, as the same pid, whatever the D-Bus calls do, and the suites never open a real scope.
 set -uo pipefail
 export HEADED_ARM_CPUSLICE=off
