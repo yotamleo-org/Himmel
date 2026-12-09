@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Plain-English release-note tests for scripts/gen-changelog.sh: grouping,
-# format and the jargon filter on the user-facing bullets.
-# Usage: bash scripts/test-gen-changelog-plain.sh
 # shellcheck disable=SC2034  # GEN/R used inside eval'd test body strings
 # shellcheck disable=SC2016  # single-quoted test bodies intentionally contain $
 # shellcheck disable=SC2317,SC2329  # fixture fns called via eval inside run_test
