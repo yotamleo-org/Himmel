@@ -10,7 +10,7 @@ const CONF_KEYS = new Set(
 );
 
 export function readConfLayers(env: Env): Record<string, string> {
-  const opts = { home: env.HOME || homedir(), env: { ...env, HIMMEL_CONFIG_DIR: undefined } };
+  const opts = { home: env.HOME || homedir(), env };
   const out: Record<string, string> = {};
   for (const k of CONF_KEYS) {
     let value = "";
