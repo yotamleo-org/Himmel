@@ -97,15 +97,7 @@ Per harness (files loaded, files not loaded, whether a SessionStart hook can ret
 
 ## T3 harness configuration paths
 
-A T3 profile decides what a thread loads. The [path registry](../../scripts/t3/harness-homes.json) lists the configuration locations.
-
-| Harness | Home | Skills paths | MCP config paths |
-|---|---|---|---|
-| Claude | `~/.claude` | `~/.claude/skills`, `.claude/skills`, `.claude/commands` | `~/.claude.json`, `<plugin>/.mcp.json` |
-| Codex | `~/.codex` | `~/.agents/skills`, `~/.codex/skills`, `.agents/skills` | `~/.codex/config.toml` |
-| Grok Build (Cursor SDK) | `~/.cursor` | `~/.cursor` | `~/.cursor/mcp.json` |
-| Grok provider | `~/.grok` | `~/.agents/skills`, `.agents/skills`, `.claude/skills`, `~/.grok/bundled/skills`, `~/.grok/managed-skills` | — |
-| Antigravity | `${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>` | `config/skills` and `antigravity-cli/skills` in the instance home, `~/.agents/skills`, `.agents/skills` | `config/mcp_config.json` in the instance home |
+A T3 profile decides what a thread loads. The [path registry](../../scripts/t3/harness-homes.json) lists each harness's home, skills paths and MCP config paths.
 
 ## Hook-chain smoke demo — run after any hook/runner change
 
