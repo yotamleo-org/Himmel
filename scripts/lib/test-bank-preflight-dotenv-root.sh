@@ -43,8 +43,10 @@ printf '%s\n' '#!/usr/bin/env bash' 'true' > "$p0/ps"; chmod +x "$p0/ps"
 NOW="$(date +%s)"
 printf '{"five_hour":{"utilization":10},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}' "$NOW" > "$W/c.json"
 
+mkdir -p "$W/home/.himmel" "$W/himmel-config"
+
 out="$W/out"; err="$W/err.log"
-( cd "$foreign/nested/bucket" && env HIMMEL_FLEET_CAP= FLEET_PS_CMD="$p0/ps" FLEET_PROC="$p0/proc" \
+( cd "$foreign/nested/bucket" && env HOME="$W/home" HIMMEL_CONFIG_DIR="$W/himmel-config" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_CAP=FLEET_PS_CMD="$p0/ps" FLEET_PROC="$p0/proc" \
     HIMMEL_FLEET_SLOTS="$W/slots" CADENCE_USAGE_CACHE="$W/c.json" CADENCE_USAGE_SKIP_REFRESH=1 \
     CADENCE_USAGE_LEDGER="$W/ledger.jsonl" bash "$SUT" </dev/null > "$out" 2>"$err" )
 
