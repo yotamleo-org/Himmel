@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: a stale, missing or hand-edited .agents/skills stub, a bad manifest row or a wrong freshness gate fails here.
 # shellcheck disable=SC2016
 set -uo pipefail
 
