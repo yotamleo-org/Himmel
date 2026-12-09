@@ -7,7 +7,7 @@
 # rc 0 sent (prints "sent <id> (<title>)") or already sent (prints "ALREADY_SENT <id> (<title>)");
 # rc 1 the t3 CLI failed (its stderr passes through) or the send timed out;
 # rc 2 usage / unreadable msg file (not a regular file, or stdin cannot be read); rc 3 title matches more than one thread
-# (every match is printed, nothing sent); rc 4 no thread has that title.
+# (every match is printed, nothing sent); rc 4 no thread has that title; rc 5 maintainer-instance, unknown-instance or no-lib target; rc 96 seam guard.
 # One send per thread runs at a time (a per-thread lock held across check, send and verify).
 # Dedupe, so a retried send does not double-post: --idempotency-key <key> skips the send when the
 # same key was sent to the thread in the last 10 minutes; without a key the send is skipped when
@@ -31,6 +31,15 @@
 # Platform: POSIX bash 3.2+, jq, sqlite3 (only to verify a failed send), sha256sum or shasum.
 # shellcheck disable=SC2329  # the helpers run inside with_lock's subshell, which shellcheck cannot follow
 set -u
+case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
+_csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
+# shellcheck source=scripts/lib/chokepoint-seam-guard.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then
+    echo "t3-send.sh: cannot load $_csg_lib - refusing" >&2
+    exit 96
+fi
+chokepoint_seam_guard scripts/t3/t3-send.sh || exit 96
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 if [ -n "${T3_SEND_BIN:-}" ]; then
     BIN="$T3_SEND_BIN"; T3CMD=("$BIN")
@@ -101,6 +110,24 @@ else
     fi
     ID="$(cut -f1 "$TMP/matches")"
     TITLE="$(cut -f3 "$TMP/matches")"
+fi
+
+_t3m_lib="$HERE/../hooks/t3-maintainer-lib.sh"
+# shellcheck source=../hooks/t3-maintainer-lib.sh
+# shellcheck disable=SC1091
+{ [ -r "$_t3m_lib" ] && . "$_t3m_lib"; } 2>/dev/null || die 5 "t3-maintainer-lib missing"
+# shellcheck disable=SC2034 # read by the sourced lib
+T3M_DB="$DB"
+if inst="$(t3m_thread_instance "$ID")"; then
+    t3m_instance_is_maintainer "$inst"
+    case $? in
+        0) die 5 "target thread runs on a maintainer instance" ;;
+        1) ;;
+        *) die 5 "target thread instance unknown" ;;
+    esac
+else
+    t3m_any_maintainer
+    [ $? -eq 1 ] || die 5 "target thread instance unknown"
 fi
 
 MSGSHA="$(printf '%s' "$(cat "$TMP/msg")" | sha256_stdin)"

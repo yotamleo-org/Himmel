@@ -95,7 +95,7 @@ out=$(svc_run render --bucket "$B"); rc=$?
 assert_eq "render of the systemd unit exits 0" 0 "$rc"
 for want in "Restart=on-failure" "WatchdogSec=" "Type=notify" "NotifyAccess=all" "KillMode=process" "Environment=BYPASSD_SERVICE=1" \
     "--until forever" "--bucket $B" "$R/$OPS/bypass-launchd.sh" "WantedBy=default.target" "RestartPreventExitStatus=3" \
-    "UnsetEnvironment=" "BYPASSD_SEND" "BYPASSD_LAUNCHER" "BYPASSD_CHILD_PASS" "BASH_ENV" "Environment=HOME=%h" "Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus" "Environment=TELEGRAM_ACCESS_PATH=%h/.claude/channels/telegram/access.json" \
+    "UnsetEnvironment=" "BYPASSD_SEND" "BYPASSD_LAUNCHER" "BYPASSD_CHILD_PASS" "BYPASSD_T3_BIN" "BYPASSD_T3_PROJECT" "BYPASSD_T3_SETTLE" "BYPASSD_T3_TIMEOUT" "T3M_DB" "T3CODE_HOME" "HIMMEL_PROFILE_SETTINGS_DIR" "BASH_ENV" "Environment=HOME=%h" "Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus" "Environment=TELEGRAM_ACCESS_PATH=%h/.claude/channels/telegram/access.json" \
     "Environment=BRIDGE_ROOT=%h/.claude/handover/bridge" \
     "ExecStart=/bin/bash -p " "Environment=PATH=/usr/local/bin:/usr/bin:/bin" "Environment=LC_ALL=C" "Environment=TZ=UTC" \
     "SHELLOPTS" "BASHOPTS" "PS4" "POSIXLY_CORRECT" "LOCPATH" "GCONV_PATH"; do

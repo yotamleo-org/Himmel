@@ -69,5 +69,8 @@
   },
   "scripts/t3/harness-links.sh": {
     "seam_env_vars": ["T3_HL_REGISTRY", "T3_HL_MANIFEST", "T3_HL_APPROVED_SCOPE", "HIMMEL_PRIMARY_ROOT"]
+  },
+  "scripts/t3/t3-send.sh": {
+    "seam_env_vars": ["T3_SEND_DB", "T3M_DB", "T3CODE_HOME", "HIMMEL_PROFILE_SETTINGS_DIR", "T3_SEND_BIN", "T3_ACP_MCP_NODE", "T3_ACP_MCP_ENTRYPOINT", "T3_SEND_PROJECT"]
   }
 }
