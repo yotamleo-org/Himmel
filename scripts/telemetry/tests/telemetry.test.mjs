@@ -78,6 +78,8 @@ test('orphan project, eligible run counts, old-event correction, equal-count ver
   assert.equal(ingest().skipped, true);
   assert.match(db.prepare('EXPLAIN QUERY PLAN SELECT thread_id FROM orchestration_v2_projection_threads WHERE project_id=? AND updated_at>=?').get('orphan-project', NOW).detail,
     /SEARCH .*orchestration_v2_projection_threads_project_updated_idx/);
+  assert.match(db.prepare('EXPLAIN QUERY PLAN SELECT turn_item_id FROM orchestration_v2_projection_turn_items WHERE thread_id=? AND ordinal>=?').get('thread', 1).detail,
+    /SEARCH .*orchestration_v2_projection_turn_items_thread_ordinal_idx.*ordinal>/);
   assert.equal(scalar('SELECT count(*) FROM t3_open_turn_items'), 1);
   assert.equal(verifyThreadArchived(tele, reader, 'thread').ok, false, 'running item is not settled evidence');
   db.exec("UPDATE orchestration_v2_projection_turn_items SET status='completed' WHERE turn_item_id='orphan-item'; INSERT INTO orchestration_v2_projection_runs VALUES('missing-run','thread','completed'); UPDATE orchestration_v2_projection_thread_item_counts SET item_count=2");
@@ -110,6 +112,7 @@ test('orphan project, eligible run counts, old-event correction, equal-count ver
   ingest();
   assert.equal(scalar('SELECT count(*) FROM t3_turn_item_facts'), 2);
   assert.equal(scalar('SELECT count(*) FROM t3_archived_threads'), 1);
+  assert.equal(scalar('SELECT superseded_at FROM t3_archived_threads'), null);
 });
 
 test('missing/incorrect count refuses watermark; missing row remains in history after periodic sweep', t => {
@@ -144,6 +147,32 @@ test('deletion captures final facts, then physical purge hides live counts witho
   event(); ingest();
   assert.equal(tele.prepare('SELECT count(*) AS n FROM t3_turn_item_facts').get().n, 2);
   assert.equal(tele.prepare('SELECT count(*) AS n FROM t3_archived_threads').get().n, 1);
+  assert.ok(tele.prepare('SELECT superseded_at FROM t3_archived_threads').get().superseded_at);
   assert.equal(tele.prepare('SELECT sum(live_n) AS n FROM t3_thread_tool_rollups').get().n, 0);
   assert.equal(tele.prepare('SELECT sum(n) AS n FROM t3_thread_tool_rollups').get().n, 2);
+});
+
+test('frozen provider content corrections cannot advance the cursor or overwrite retained facts', t => {
+  const { env, db, ingest, event } = fixture(t);
+  ingest();
+  db.exec("UPDATE orchestration_v2_projection_threads SET deleted_at=updated_at");
+  event(); ingest();
+  db.exec(`UPDATE orchestration_v2_projection_provider_turns SET payload_json='{"turnTokenUsage":{"inputTokens":99}}'`);
+  event();
+  assert.throws(ingest, /frozen provider/);
+  const tele = openTelemetryWriter(env); t.after(() => tele.close());
+  assert.equal(tele.prepare('SELECT last_sequence FROM ingest_cursors').get().last_sequence, 2);
+  assert.equal(tele.prepare("SELECT input_tokens FROM t3_provider_turn_facts WHERE provider_turn_id='turn'").get().input_tokens, null);
+});
+
+test('frozen membership rollups exclude workspace preparation from live tool counts', t => {
+  const { env, db, ingest, event } = fixture(t);
+  db.exec(`INSERT INTO orchestration_v2_projection_turn_items SELECT 'workspace-preparation:1',thread_id,run_id,provider_thread_id,3,type,status,updated_at,payload_json FROM orchestration_v2_projection_turn_items WHERE turn_item_id='item';
+    UPDATE orchestration_v2_projection_thread_item_counts SET item_count=2`);
+  ingest();
+  db.exec("UPDATE orchestration_v2_projection_threads SET deleted_at=updated_at");
+  event(); ingest();
+  event(); ingest();
+  const tele = openTelemetryWriter(env); t.after(() => tele.close());
+  assert.equal(tele.prepare('SELECT sum(live_n) AS n FROM t3_thread_tool_rollups').get().n, 2);
 });

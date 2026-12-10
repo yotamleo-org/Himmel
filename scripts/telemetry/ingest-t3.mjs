@@ -40,17 +40,27 @@ function eligibleCount(db, thread) {
   return get(db, `SELECT item_count FROM ${P}thread_item_counts WHERE thread_id=?`, thread)?.item_count ?? 0;
 }
 
-function readThread(db, thread, itemFilter = '', args = []) {
+function readThread(db, thread, incremental = null) {
   const id = thread.thread_id;
   const providers = rows(db, `SELECT * FROM ${P}provider_turns WHERE thread_id=? ORDER BY provider_turn_id`, id);
   const runs = rows(db, `SELECT * FROM ${P}runs WHERE thread_id=? ORDER BY run_id`, id);
   const sessions = new Map(rows(db, `SELECT * FROM ${P}provider_threads WHERE thread_id=? ORDER BY provider_thread_id`, id).map(r => [r.provider_thread_id, r]));
-  const model = text(JSON.parse(thread.payload_json).modelSelection?.model);
+  const threadPayload = JSON.parse(thread.payload_json);
+  const model = text(threadPayload.modelSelection?.model);
   const instance = thread.provider_instance_id ?? null;
-  const settled = JSON.parse(thread.payload_json).settledAt ?? null;
-  const items = rows(db, `SELECT i.*, ${HEAD} AS _head, ${MISSING} AS _missing, ${HOOK_TOOL} AS _hook_tool,
+  const settled = threadPayload.settledAt ?? null;
+  const threadContent = { ...thread, payload_json: { ...threadPayload } };
+  delete threadContent.deleted_at; delete threadContent.updated_at;
+  delete threadContent.payload_json.deletedAt; delete threadContent.payload_json.updatedAt;
+  const itemSelect = `SELECT i.*, ${HEAD} AS _head, ${MISSING} AS _missing, ${HOOK_TOOL} AS _hook_tool,
       CASE WHEN coalesce(run_id,'')='' OR EXISTS (SELECT 1 FROM ${P}runs r WHERE r.run_id=i.run_id) THEN 1 ELSE 0 END AS _eligible
-      FROM ${P}turn_items i WHERE thread_id=? ${itemFilter} ORDER BY ordinal,turn_item_id`, id, ...args);
+      FROM ${P}turn_items i WHERE `;
+  const items = incremental
+    ? [...new Map([
+      ...rows(db, itemSelect + 'thread_id=? AND ordinal>=? ORDER BY ordinal,turn_item_id', id, incremental.ordinal),
+      ...incremental.open.map(key => get(db, itemSelect + 'turn_item_id=? AND thread_id=?', key, id)).filter(Boolean),
+    ].map(item => [item.turn_item_id, item])).values()]
+    : rows(db, itemSelect + 'thread_id=? ORDER BY ordinal,turn_item_id', id);
   const facts = items.map(({ _head, _missing, _hook_tool, _eligible, ...item }) => {
     const payload = JSON.parse(item.payload_json);
     if (!ITEM_STATUSES.has(item.status) || !Number.isSafeInteger(item.ordinal)) throw new Error('unsupported T3 item status/ordinal');
@@ -81,7 +91,7 @@ function readThread(db, thread, itemFilter = '', args = []) {
     deleted_at: thread.deleted_at, frozen: 0, item_count: eligibleCount(db, id),
     max_ordinal: facts.reduce((max, f) => Math.max(max, f.ordinal), -1),
     digest: sha([thread, runs, providers, [...sessions.values()].filter(Boolean).sort((a,b) => byId(a.provider_thread_id, b.provider_thread_id))]),
-    instance, model } };
+    thread_content_digest: sha(threadContent), runs_digest: sha(runs), instance, model } };
 }
 
 function upsert(db, table, key, row) {
@@ -104,16 +114,23 @@ function writeThread(db, snapshot, full) {
   const { attr, facts, providerFacts } = snapshot, id = attr.thread_id;
   const existing = get(db, 'SELECT * FROM t3_thread_attrs WHERE thread_id=?', id);
   if (existing?.frozen && existing.deleted_at) return;
+  const archive = attr.deleted_at && get(db, 'SELECT * FROM t3_archived_threads WHERE thread_id=? AND superseded_at IS NULL', id);
+  let superseded = Boolean(archive && existing &&
+    (existing.thread_content_digest !== attr.thread_content_digest || existing.runs_digest !== attr.runs_digest));
+  const verifiedItems = archive && new Set(rows(db, 'SELECT turn_item_id FROM t3_turn_item_facts WHERE thread_id=? AND present=1', id).map(r => r.turn_item_id));
+  const verifiedTurns = archive && new Set(rows(db, 'SELECT provider_turn_id FROM t3_provider_turn_facts WHERE thread_id=? AND present=1', id).map(r => r.provider_turn_id));
   if (full) run(db, 'UPDATE t3_turn_item_facts SET present=0 WHERE thread_id=?', id);
   run(db, 'UPDATE t3_provider_turn_facts SET present=0 WHERE thread_id=?', id);
   for (const f of facts) {
-    const prior = get(db, 'SELECT thread_id FROM t3_turn_item_facts WHERE turn_item_id=?', f.turn_item_id);
+    const prior = get(db, 'SELECT * FROM t3_turn_item_facts WHERE turn_item_id=?', f.turn_item_id);
     if (prior && prior.thread_id !== id) throw new Error('T3 item identity collision');
+    if (archive && (!verifiedItems.has(f.turn_item_id) || !prior || !same({ ...prior, present: 1 }, f))) superseded = true;
     upsert(db, 't3_turn_item_facts', 'turn_item_id', f);
   }
   for (const f of providerFacts) {
-    const prior = get(db, 'SELECT thread_id FROM t3_provider_turn_facts WHERE provider_turn_id=?', f.provider_turn_id);
+    const prior = get(db, 'SELECT * FROM t3_provider_turn_facts WHERE provider_turn_id=?', f.provider_turn_id);
     if (prior && prior.thread_id !== id) throw new Error('T3 provider turn identity collision');
+    if (archive && (!verifiedTurns.has(f.provider_turn_id) || !prior || !same({ ...prior, present: 1 }, f))) superseded = true;
     upsert(db, 't3_provider_turn_facts', 'provider_turn_id', f);
   }
   const all = rows(db, 'SELECT * FROM t3_turn_item_facts WHERE thread_id=? ORDER BY turn_item_id', id);
@@ -126,6 +143,7 @@ function writeThread(db, snapshot, full) {
   run(db, 'DELETE FROM t3_thread_tool_rollups WHERE thread=?', id);
   for (const r of expectedRollups(all, attr)) run(db, 'INSERT INTO t3_thread_tool_rollups VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', ...Object.values(r));
   if (!attr.deleted_at) run(db, 'DELETE FROM t3_archived_threads WHERE thread_id=?', id);
+  else if (superseded) run(db, 'UPDATE t3_archived_threads SET superseded_at=? WHERE thread_id=?', attr.deleted_at, id);
 }
 
 function collectCandidates(source, tele, cursor, snapshot, now, reset, sweep) {
@@ -165,12 +183,16 @@ function captureThread(source, tele, id, full) {
     }) || (live.facts.length && (live.attr.model !== prior.model || live.attr.instance !== prior.instance))) {
       throw new Error('T3 frozen source items changed; preserved history cannot certify current view');
     }
+    if (live.providerFacts.some(f => {
+      const archived = get(tele, 'SELECT * FROM t3_provider_turn_facts WHERE provider_turn_id=? AND thread_id=?', f.provider_turn_id, id);
+      return !archived || !same({ ...archived, present: 1 }, f);
+    })) throw new Error('T3 frozen provider turn data changed; preserved history cannot certify current view');
     return { id, frozenItems: live.facts.map(f => f.turn_item_id), frozenTurns: live.providerFacts.map(f => f.provider_turn_id) };
   }
   const reconcile = full || !prior || prior.frozen || thread.deleted_at !== null || prior.item_count !== eligibleCount(source, id);
   if (reconcile) return { data: readThread(source, thread), full: true };
   const open = rows(tele, 'SELECT turn_item_id FROM t3_open_turn_items WHERE thread_id=?', id).map(r => r.turn_item_id);
-  const data = readThread(source, thread, 'AND (ordinal>=? OR turn_item_id IN (SELECT value FROM json_each(?)))', [prior.max_ordinal, JSON.stringify(open)]);
+  const data = readThread(source, thread, { ordinal: prior.max_ordinal, open });
   if (data.attr.digest !== prior.digest || open.some(id => !data.facts.some(f => f.turn_item_id === id))) {
     return { data: readThread(source, thread), full: true };
   }
@@ -190,7 +212,7 @@ function applyCapture(tele, captured) {
       run(tele, `UPDATE ${table} SET present=CASE WHEN ${key} IN (SELECT value FROM json_each(?)) THEN 1 ELSE 0 END WHERE thread_id=?`, JSON.stringify(ids), captured.id);
       if (get(tele, `SELECT count(*) AS n FROM ${table} WHERE thread_id=? AND present=1`, captured.id).n !== ids.length) throw new Error('T3 frozen thread contains unrecorded facts');
     }
-    run(tele, `WITH counts AS (SELECT group_key,count(*) AS n FROM t3_turn_item_facts WHERE thread_id=? AND present=1 GROUP BY group_key)
+    run(tele, `WITH counts AS (SELECT group_key,count(*) AS n FROM t3_turn_item_facts WHERE thread_id=? AND present=1 AND tool_name IS NOT NULL GROUP BY group_key)
       UPDATE t3_thread_tool_rollups SET live_n=coalesce((SELECT n FROM counts WHERE counts.group_key=t3_thread_tool_rollups.group_key),0) WHERE thread=?`, captured.id, captured.id);
   } else {
     writeThread(tele, captured.data, captured.full);
@@ -270,7 +292,7 @@ export function verifyThreadArchived(telemetryDb, t3Db, threadId) {
             !same(rollups, expectedRollups(storedHistory, attr))) return fail('thread history differs from live projection');
         const manifest = { thread_id: threadId, archived_at: new Date().toISOString(), item_count: facts.length,
           items_sha256: sha(items), provider_turns_count: providerFacts.length, settled_at: attr.settled_at,
-          snapshot_sequence: snapshot.last_sequence, identity: snapshot.identity, snapshot_sha256: sha([attr, items, providerFacts]) };
+          snapshot_sequence: snapshot.last_sequence, identity: snapshot.identity, snapshot_sha256: sha([attr, items, providerFacts]), superseded_at: null };
         upsert(telemetryDb, 't3_archived_threads', 'thread_id', manifest);
         return { ok: true, ...manifest };
       });

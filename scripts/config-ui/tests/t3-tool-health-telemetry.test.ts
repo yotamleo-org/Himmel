@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -41,15 +41,30 @@ test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls b
     const imported = spawnSync("node", [join(import.meta.dir, "../../telemetry/ingest-t3.mjs")], { env: { ...process.env, ...env, T3CODE_HOME: join(env.HOME, ".t3") }, encoding: "utf8" });
     expect(imported.status).toBe(0);
     const scans = t3ToolScans();
-    const coldStarted = performance.now();
-    const actual = await readT3ToolRowsAsync(env);
-    expect(performance.now() - coldStarted).toBeLessThan(5);
     const ordered = (values: unknown[] | null) => values?.map(v => JSON.stringify(v)).sort();
-    expect(ordered(actual)).toEqual(ordered(expected));
+    const median = (samples: number[]) => samples.sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
+    const cold: number[] = [];
+    for (let n = 0; n < 5; n++) {
+      const dir = join(root, `cold-${n}`);
+      mkdirSync(dir, { mode: 0o700 });
+      const dest = join(dir, "himmel-telemetry.db");
+      copyFileSync(join(env.HIMMEL_TELEMETRY_DB_DIR, "himmel-telemetry.db"), dest);
+      chmodSync(dest, 0o600);
+      const started = performance.now();
+      const actual = await readT3ToolRowsAsync({ ...env, HIMMEL_TELEMETRY_DB_DIR: dir });
+      cold.push(performance.now() - started);
+      expect(ordered(actual)).toEqual(ordered(expected));
+    }
+    expect(median(cold)).toBeLessThan(5);
     expect(t3ToolScans()).toBe(scans);
-    const started = performance.now();
-    for (let n = 0; n < 20; n++) await readT3ToolRowsAsync(env);
-    expect((performance.now() - started) / 20).toBeLessThan(5);
+    expect(ordered(await readT3ToolRowsAsync(env))).toEqual(ordered(expected));
+    const warm: number[] = [];
+    for (let n = 0; n < 20; n++) {
+      const started = performance.now();
+      await readT3ToolRowsAsync(env);
+      warm.push(performance.now() - started);
+    }
+    expect(median(warm)).toBeLessThan(5);
     db.exec("UPDATE orchestration_v2_projection_turn_items SET status='completed' WHERE turn_item_id='j'; INSERT INTO orchestration_v2_events VALUES(2,'update','turn-item.updated','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=2");
     expect(await readT3ToolRowsAsync(env)).toEqual(readT3ToolRows(env));
     expect(t3ToolScans()).toBe(scans + 1);

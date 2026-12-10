@@ -12,7 +12,7 @@ CREATE TABLE t3_thread_attrs (
   thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, updated_at TEXT NOT NULL,
   settled_at TEXT, deleted_at TEXT, frozen INTEGER NOT NULL DEFAULT 0,
   item_count INTEGER NOT NULL, max_ordinal INTEGER NOT NULL,
-  digest TEXT NOT NULL, instance TEXT, model TEXT
+  digest TEXT NOT NULL, thread_content_digest TEXT NOT NULL, runs_digest TEXT NOT NULL, instance TEXT, model TEXT
 );
 
 -- History retains last observed facts even when the source drops a row.
@@ -40,6 +40,6 @@ CREATE INDEX rollups_thread_idx ON t3_thread_tool_rollups(thread);
 CREATE TABLE t3_archived_threads (
   thread_id TEXT PRIMARY KEY, archived_at TEXT NOT NULL, item_count INTEGER NOT NULL,
   items_sha256 TEXT NOT NULL, provider_turns_count INTEGER NOT NULL, settled_at TEXT NOT NULL,
-  snapshot_sequence INTEGER NOT NULL, identity TEXT NOT NULL, snapshot_sha256 TEXT NOT NULL
+  snapshot_sequence INTEGER NOT NULL, identity TEXT NOT NULL, snapshot_sha256 TEXT NOT NULL, superseded_at TEXT
 );
 PRAGMA user_version = 1;
