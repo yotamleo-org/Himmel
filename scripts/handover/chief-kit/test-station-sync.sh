@@ -678,7 +678,7 @@ check "45 a heal that finds the store current clears it" "$(cat "$SS_STATE")" "o
 rm -rf "$HIMMEL_USAGE_STORE"
 unset SS_STORES
 
-REAL_STORES="$HERE/../../lib/periodic-stores.tsv"
+REAL_STORES="$HERE/../../usage/periodic-stores.tsv"
 check "46 the shipped list names the usage store at one hour" "$(awk -F'\t' '$1=="usage" && $2 ~ /usage\/build-checkpoint.json$/ && $3==3600' "$REAL_STORES" | wc -l | tr -d ' ')" 1
 check "46 every shipped row has three fields and a numeric limit" "$(awk -F'\t' 'NF!=3 || $3 !~ /^[0-9]+$/' "$REAL_STORES" | wc -l | tr -d ' ')" 0
 

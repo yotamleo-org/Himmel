@@ -312,5 +312,5 @@ while IFS=$'\t' read -r s_name s_path s_max; do
     echo "WARN $s_name stale age=${s_age}s max=${s_max}s"
     case "$val" in ok) val="BEHIND:${s_name}_stale" ;; *) val="$val,${s_name}_stale" ;; esac
     printf '%s\n' "$val" > "$STATE" 2>/dev/null
-done < "${SS_STORES:-$HERE/../../lib/periodic-stores.tsv}"
+done < "${SS_STORES:-$HERE/../../usage/periodic-stores.tsv}"
 exit 0
