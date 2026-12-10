@@ -147,7 +147,7 @@ live, t3_db, active_minutes, bucket = sys.argv[13] == "1", sys.argv[14], int(sys
 SEPARATOR_CHARS = ";&|(){}"
 MILESTONES = ("LIVE", "FINDING", "RESOLVED", "READY", "BLOCKED", "HALTED", "WRAPPED", "PARKED-USAGE",
               "RESUMED", "CHECKPOINT", "MAIN-RED", "ORPHAN", "CONSULT")
-REFUSED = re.compile(r"^\s*(?:READY|MERGED|WRAPPED|LIVE|RESOLVED|CHECKPOINT)(?![A-Za-z0-9_-])")
+REFUSED = re.compile(r"^[\s\-\u2014:]*(?:\d\d:\d\d[\s\-\u2014:]+)?(?:READY|MERGED|WRAPPED|LIVE|RESOLVED|CHECKPOINT)(?![A-Za-z0-9_-])")
 MILESTONE = re.compile(r"^[\s\-\u2014:]*(?:\d\d:\d\d[\s\-\u2014:]+)?(?:%s)\b" % "|".join(MILESTONES))
 PREFIX = r"^(?:[ \t]*\d+[:\t])?[ \t]*"
 WAKE_LINE = re.compile(PREFIX + r"(WAKE ([A-Za-z][\w-]*)\b(.*))$", re.M)

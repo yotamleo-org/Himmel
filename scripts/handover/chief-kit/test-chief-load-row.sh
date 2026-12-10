@@ -446,6 +446,27 @@ fi
 rc=0; bash "$W" --bucket "$LB" --live-checkpoint --shift S-X >/dev/null 2>&1 || rc=$?
 check "--live-checkpoint with a shift argument is a usage error" "$rc" "2"
 
+NP="$tmp/bucket-prefix"; mkdir -p "$NP"
+n=15
+while IFS='|' read -r label body want; do
+    sidp2="11754aaa-0000-4000-8000-0000000000$(printf '%02x' "$n")"; n=$((n+1)); sid=$sidp2
+    {
+        printf '{"type":"custom-title","customTitle":"S-%s","sessionId":"%s"}\n' "$label" "$sid"
+        asst 00:00:00 p1 Bash '{"command":"bash /k/chief-wait.sh"}'
+        peer 00:01:00 "$body"
+    } > "$N/projects/p/$sidp2.jsonl"
+    nw "$sidp2" --bucket "$NP" --shift "S-$label" --next-shift "S-$label-next" --workers-end 1 --rulings 0 --spans-unknown 0
+    check "refused_milestone_msgs of the message [$body] is $want" "$(jq -r --arg s "S-$label" 'select(.shift == $s) | .refused_milestone_msgs' "$NP/chief-load.jsonl")" "$want"
+done <<'ROWS'
+TS|12:30 READY 7188|1
+DASH|- MERGED 7187|1
+EMD|— WRAPPED pr 7|1
+COLON|: CHECKPOINT at 10|1
+TSFIND|12:30 FINDING x|0
+DASHBLK|- BLOCKED y|0
+TSREADYX|12:30 READYX z|0
+ROWS
+
 check "every live writer call of the new fixtures exits 0" "${bad_writes# }" ""
 writers="$(git -C "$REPO_REAL" grep -l -F 'chief-load.jsonl' -- scripts marketplace ':!*.md' ':!*/test-*.sh' | sort | tr '\n' ' ')"
 check "no script but the writer and its reader names the record (one writer)" "$writers" \
