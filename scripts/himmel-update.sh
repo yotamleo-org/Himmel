@@ -3452,10 +3452,10 @@ _rs_stale_config_ui() {
     [ "$built" != "$tree" ]
 }
 
-_rs_stale_bypass_daemon() { # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
-    STATUS_bypass_daemon=""; DETAIL_bypass_daemon="" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
-    update_bypass_daemon check >/dev/null 2>&1 || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
-    case "$DETAIL_bypass_daemon" in "check mode — would restart"*) return 0 ;; esac # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+_rs_stale_bypass_daemon() { # t13b-ok: function name only; it asks the existing update_bypass_daemon whether its script changed, starts nothing
+    STATUS_bypass_daemon=""; DETAIL_bypass_daemon="" # t13b-ok: clears the status variables before the check, starts nothing
+    update_bypass_daemon check >/dev/null 2>&1 || true # t13b-ok: runs the existing update step in check mode, which only reports and restarts nothing
+    case "$DETAIL_bypass_daemon" in "check mode — would restart"*) return 0 ;; esac # t13b-ok: reads the check-mode answer to mark the component stale, starts nothing
     return 1
 }
 
@@ -3516,7 +3516,7 @@ rebuild_stale() {
     fi
     _rs_step config_ui update_config_ui
     _rs_step jira_cli update_jira_cli
-    _rs_step bypass_daemon update_bypass_daemon # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    _rs_step bypass_daemon update_bypass_daemon # t13b-ok: calls the existing update_bypass_daemon step, which restarts the unit through the service manager only when its script changed
     _rs_step marketplace update_marketplace
     return "$RS_RC"
 }

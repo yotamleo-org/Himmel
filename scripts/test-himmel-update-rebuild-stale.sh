@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Hermetic cases for himmel-update.sh --rebuild-stale: stub tools on PATH, a sandboxed HOME, a throwaway checkout.
 # Usage: bash scripts/test-himmel-update-rebuild-stale.sh
+# Promise: --rebuild-stale rebuilds only stale components, never pulls, and never stamps a build from a revision it did not start on.
 set -uo pipefail
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/himmel-update.sh"

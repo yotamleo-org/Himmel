@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Hermetic cases for himmel-update-cadence.sh: stub systemctl, launchctl and crontab, a sandboxed HOME, a fixture primary checkout.
 # Usage: bash scripts/test-himmel-update-cadence.sh
+# Promise: arm/disarm/status/run leave the scheduler and files consistent on every platform failure, and refuse bad platform input.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -67,7 +68,8 @@ cat > "$W/bin/crontab" <<'SH'
 #!/bin/sh
 if [ "${1:-}" = "-l" ]; then [ -z "${STUB_CRON_READ_FAIL:-}" ] || { echo "crontab: permission denied" >&2; exit 1; }; cat "$FAKE_CRON" 2>/dev/null || { echo "no crontab for test" >&2; exit 1; }; exit 0; fi
 [ -z "${STUB_CRON_WRITE_FAIL:-}" ] || { echo "crontab: cannot write" >&2; exit 1; }
-cat "$1" > "$FAKE_CRON"
+[ "${1:-}" = "-" ] || { echo "crontab: the stub installs from stdin only" >&2; exit 1; }
+cat > "$FAKE_CRON"
 SH
 chmod +x "$W/bin"/*
 
