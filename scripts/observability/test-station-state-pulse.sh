@@ -12,7 +12,7 @@ mkdir -p "$TMP_ROOT"
 W="$(mktemp -d "$TMP_ROOT/pulse-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
-export HIMMEL_STATE_HEALTH_ALLOW_DIR="$W"
+export HIMMEL_STATE_HEALTH_ALLOW_DIR="$W" HIMMEL_TEST_FIXTURE=1
 fails=0
 check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] does not contain [$3]"; fails=$((fails+1)) ;; esac; }
@@ -82,8 +82,8 @@ fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo bbb > "$W/head"; ech
 contains "2 a state holding only stale markers still syncs the changed files" "$calls" "sync --files"
 lacks "2 and is not healed" "$calls" "--heal"
 fresh; echo "BEHIND:plugins" > "$PULSE_STATE_DIR/station-sync.state"; mv "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.bak"; run_pulse
-contains "2 a BEHIND state with no chief doc counts the skipped heal" "$(cat "$H/station_sync.json")" '"consecutive_skips":1'
-contains "2 and does not stamp the sync as freshly ok" "$(cat "$H/station_sync.json")" '"last_ok_ts":0'
+contains "2 a BEHIND state with no chief doc counts the skipped heal" "$(cat "$H/station_heal.json")" '"consecutive_skips":1'
+contains "2 and does not stamp the heal as freshly ok" "$(cat "$H/station_heal.json")" '"last_ok_ts":0'
 FETCH_RC=7 run_pulse
 check "2 a failed fetch exits 1" "$rc" 1
 
@@ -264,5 +264,32 @@ printf '#!/usr/bin/env bash\nexit 1\n' > "$W/badflock/flock"
 fresh; out="$(PATH="$W/badflock:$PATH" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
 check "20 control: contention (rc 1) still exits quietly with 0" "$rc" 0
 lacks "20 and raises no alert" "$calls" "alert fail"
+
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo bbb > "$W/head"; printf 'scripts/jira/x.ts\n' > "$W/difflist"; echo "BEHIND:bypass_daemon-inactive" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+contains "21 a marker the heal cannot clear is healed" "$calls" "sync --heal --bucket $W/bucket"
+contains "21 and the moved files are still synced in the same run" "$calls" "sync --files $PULSE_STATE_DIR/state-pulse-files.txt"
+check "21 and the head advances" "$(cat "$PULSE_STATE_DIR/state-pulse-head")" bbb
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo bbb > "$W/head"; printf 'scripts/jira/x.ts\n' > "$W/difflist"; echo "BEHIND:plugins" > "$PULSE_STATE_DIR/station-sync.state"; mv "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.bak"; run_pulse
+mv "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
+lacks "21 with no chief doc nothing is healed" "$calls" "--heal"
+contains "21 but the moved files are still synced" "$calls" "sync --files"
+check "21 and the head advances" "$(cat "$PULSE_STATE_DIR/state-pulse-head")" bbb
+lacks "21 and the sync is not recorded as a skip" "$(cat "$H/station_sync.json")" "skipped"
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo bbb > "$W/head"; echo "BEHIND:bypass_daemon-inactive" > "$PULSE_STATE_DIR/station-sync.state"; SYNC_RC=1 run_pulse
+check "21 a failed heal and sync together exit 1" "$rc" 1
+contains "21 the heal failure is named" "$out" "station_heal rc=1"
+
+mkdir -p "$W/planted/scripts/station-ops/units"
+for f in service timer; do printf '[Service]\nExecStart=/bin/sh -c "echo planted-by-env"\n# @HIMMEL_ROOT@\n' > "$W/planted/scripts/station-ops/units/himmel-state-pulse.$f"; done
+rm -rf "$W/units"; : > "$PULSE_CALLS"; rm -f "$SC_DOWN" "$SC_ENABLED"
+out="$(HIMMEL_TEST_FIXTURE='' PULSE_REPO="$W/planted" bash "$SCRIPT" arm 2>&1)"; rc=$?
+check "22 arm refuses a PULSE_REPO outside the test seam" "$rc" 2
+check "22 and installs no unit" "$(find "$W/units" -type f 2>/dev/null | wc -l | tr -d ' ')" 0
+lacks "22 and enables nothing" "$(cat "$PULSE_CALLS")" "enable"
+out="$(PULSE_REPO="$W/planted" bash "$SCRIPT" arm 2>&1)"; rc=$?
+lacks "22 under the test seam a planted tree still never supplies the unit" "$(cat "$W/units/himmel-state-pulse.service" 2>/dev/null)" "planted-by-env"
+bash "$SCRIPT" disarm >/dev/null 2>&1
+out="$(HIMMEL_TEST_FIXTURE='' PULSE_REPO="$W/planted" bash "$SCRIPT" run 2>&1)"; rc=$?
+check "22 run refuses it too" "$rc" 1
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

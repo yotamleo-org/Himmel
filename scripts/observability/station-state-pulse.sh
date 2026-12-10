@@ -14,18 +14,25 @@ CRONTAB_BIN="${PULSE_CRONTAB:-crontab}"
 TO="${PULSE_TIMEOUT:-timeout}"
 ALERT="${PULSE_ALERT:-$HERE/../luna/cadence-alert.sh}"
 LOG="$STATE_DIR/state-pulse.log"
-STEPS="station_sync owe_spool usage chief_load focus_state board_json"
+STEPS="station_sync station_heal owe_spool usage chief_load focus_state board_json"
 PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 
 # shellcheck source=../lib/state-health.sh
 . "$HERE/../lib/state-health.sh" || exit 2
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$HERE/../lib/crontab-locked-rmw.sh" || exit 2
+# shellcheck source=../lib/canon-path.sh
+. "$HERE/../lib/canon-path.sh" || exit 2
+
+SELF_ROOT="$(canon_path "$HERE/../..")" || exit 2
 
 resolve_primary() {
     local common
-    if [ -n "${PULSE_REPO:-}" ]; then printf '%s' "$PULSE_REPO"; return 0; fi
-    common="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+    if [ -n "${PULSE_REPO:-}" ]; then
+        [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] || { echo "station-state-pulse: PULSE_REPO is honoured only under HIMMEL_TEST_FIXTURE=1" >&2; return 1; }
+        printf '%s' "$PULSE_REPO"; return 0
+    fi
+    common="$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
     [ -n "$common" ] || return 1
     (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
@@ -68,14 +75,18 @@ step_station() {
     "$TO" 120 "${PULSE_GIT:-git}" -C "$repo" fetch -q origin main </dev/null >>"$LOG" 2>&1; rc=$?
     if [ "$rc" -ne 0 ]; then step_done station_sync "$rc" "git fetch origin main failed"; return 0; fi
     head="$("${PULSE_GIT:-git}" -C "$repo" rev-parse origin/main 2>/dev/null)" || { step_done station_sync 1 "origin/main not readable"; return 0; }
-    rec="$(cat "$STATE_DIR/state-pulse-head" 2>/dev/null)"; cur="$(cat "$statefile" 2>/dev/null)"
+    cur="$(cat "$statefile" 2>/dev/null)"
     behind=0
     case "$cur" in BEHIND:*) behind="$(printf '%s\n' "${cur#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork|bypass_daemon-.*)$')" ;; esac # t13b-ok: bypass_daemon is a component name matched as text, nothing is started
     if [ "$behind" -gt 0 ]; then
-        if [ -z "$bucket" ]; then state_health_skip "$HEALTH_DIR" station_sync || FAILED="${FAILED:+$FAILED; }station_sync skip-unwritable"; return 0; fi
-        step_run station_sync 900 "${sync[@]}" --heal --bucket "$bucket" --chief "$stem"
-        return 0
+        if [ -z "$bucket" ]; then
+            state_health_skip "$HEALTH_DIR" station_heal || FAILED="${FAILED:+$FAILED; }station_heal skip-unwritable"
+        else
+            step_run station_heal 900 "${sync[@]}" --heal --bucket "$bucket" --chief "$stem"
+        fi
+        cur="$(cat "$statefile" 2>/dev/null)"
     fi
+    rec="$(cat "$STATE_DIR/state-pulse-head" 2>/dev/null)"
     if [ -z "$rec" ]; then
         printf '%s\n' "$head" | atomic_write "$STATE_DIR/state-pulse-head"
         step_skip station_sync "baseline"
@@ -192,9 +203,14 @@ unit_active() { command -v "$SC" >/dev/null 2>&1 && "$SC" --user show-environmen
 timer_enabled() { unit_active && "$SC" --user is-enabled "$UNIT_BASE.timer" >/dev/null 2>&1; }
 
 render_unit() {
-    local src="$1" root="$2" line out=""
-    # read-sink-ok: both callers pass a fixed unit template under the git-resolved checkout, never an argv or env path
-    while IFS= read -r line || [ -n "$line" ]; do out+="${line//@HIMMEL_ROOT@/${root//%/%%}}"$'\n'; done < "$src"
+    local src="$1" root="$2" line out="" real
+    real="$(canon_path "$(dirname "$src")")/$(basename "$src")" || { echo "ERR station-state-pulse: cannot resolve the unit template $src" >&2; return 1; }
+    [ ! -L "$src" ] || { echo "ERR station-state-pulse: the unit template $src is a symlink" >&2; return 1; }
+    case "$real" in
+        "$SELF_ROOT/scripts/station-ops/units/$UNIT_BASE.service"|"$SELF_ROOT/scripts/station-ops/units/$UNIT_BASE.timer") ;;
+        *) echo "ERR station-state-pulse: the unit template $real is not one of this checkout's own units" >&2; return 1 ;;
+    esac
+    while IFS= read -r line || [ -n "$line" ]; do out+="${line//@HIMMEL_ROOT@/${root//%/%%}}"$'\n'; done < "$real"
     printf '%s' "$out"
 }
 
@@ -221,13 +237,13 @@ cmd_arm() {
     root="$(resolve_primary)" || { echo "ERR station-state-pulse: cannot resolve the primary checkout" >&2; return 2; }
     [[ "$root" =~ $PATH_RE ]] || { echo "ERR station-state-pulse: the checkout path '$root' holds a character a unit cannot carry" >&2; return 2; }
     for f in "$UNIT_BASE.service" "$UNIT_BASE.timer"; do
-        [ -f "$root/scripts/station-ops/units/$f" ] || { echo "ERR station-state-pulse: no unit template $f" >&2; return 2; }
+        [ -f "$SELF_ROOT/scripts/station-ops/units/$f" ] || { echo "ERR station-state-pulse: no unit template $f" >&2; return 2; }
     done
     if unit_active; then
         if [ "$dry" -eq 1 ]; then echo "DRY station-state-pulse: would install $UNIT_BASE.service and .timer in $UNIT_DIR and enable the timer"; return 0; fi
         mkdir -p "$UNIT_DIR" || return 4
-        render_unit "$root/scripts/station-ops/units/$UNIT_BASE.service" "$root" | atomic_write "$UNIT_DIR/$UNIT_BASE.service" || return 4
-        render_unit "$root/scripts/station-ops/units/$UNIT_BASE.timer" "$root" | atomic_write "$UNIT_DIR/$UNIT_BASE.timer" || return 4
+        render_unit "$SELF_ROOT/scripts/station-ops/units/$UNIT_BASE.service" "$root" | atomic_write "$UNIT_DIR/$UNIT_BASE.service" || return 4
+        render_unit "$SELF_ROOT/scripts/station-ops/units/$UNIT_BASE.timer" "$root" | atomic_write "$UNIT_DIR/$UNIT_BASE.timer" || return 4
         "$SC" --user daemon-reload || { echo "ERR station-state-pulse: systemctl --user daemon-reload failed" >&2; return 4; } # t13b-ok: operator-run arm reloads the user manager once, starts no process of its own
         "$SC" --user enable --now "$UNIT_BASE.timer" || { echo "ERR station-state-pulse: enabling the timer failed" >&2; return 4; }
         cron_read || return 4
