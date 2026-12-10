@@ -28,12 +28,16 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-accounting.XXXXXX")
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
+# shellcheck source=scripts/lib/testlib-fixture-root-guard.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 CANON_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed for the fixture root" >&2; exit 1; }
 TMP_ROOT="$CANON_ROOT"
 TMP_ROOT_UNIX="$TMP_ROOT"
 if command -v cygpath >/dev/null 2>&1; then
     TMP_ROOT=$(cygpath -m "$TMP_ROOT")
 fi
+cd "$TMP_ROOT_UNIX" || exit 1
 REPO="$TMP_ROOT/repo"
 git init -q --initial-branch=main "$REPO" 2>/dev/null || {
     git init -q "$REPO"
@@ -142,6 +146,7 @@ run_clean() {
         # shellcheck disable=SC2030,SC2031
         export PATH="${STUB_DIR}:${PATH}"
         export GH_ROWS_ORIGIN GH_CALLS GH_PULLS_JSON
+        frg_check "$TMP_ROOT" "$REPO" || exit 1
         cd "$REPO" || exit 1
         bash "$CLEAN_GARDEN" prune "$@" 2>&1
     )
@@ -231,6 +236,7 @@ run_clean_ttl() {
         export PATH="${STUB_DIR}:${PATH}"
         export GH_ROWS_ORIGIN GH_CALLS
         if [ -n "$ttl" ]; then export CHECKPOINT_TTL_DAYS="$ttl"; else unset CHECKPOINT_TTL_DAYS; fi
+        frg_check "$TMP_ROOT" "$REPO" || exit 1
         cd "$REPO" || exit 1
         bash "$CLEAN_GARDEN" prune 2>&1
     )
@@ -319,6 +325,7 @@ run_clean_race() {
         export PATH="${RACE_STUB_DIR}:${STUB_DIR}:${PATH}"
         export GH_ROWS_ORIGIN GH_CALLS
         export RACE_REAL_GIT RACE_WT RACE_FRESH_OID
+        frg_check "$TMP_ROOT" "$REPO" || exit 1
         cd "$REPO" || exit 1
         bash "$CLEAN_GARDEN" prune 2>&1
     )
@@ -740,6 +747,7 @@ run_clean_g() {
         # shellcheck disable=SC2030  # subshell modification intentional in this test harness
         export GH_ROWS_ORIGIN="$G_ROWS" GH_CALLS
         export FORGE=github
+        frg_check "$TMP_ROOT" "$G_REPO" || exit 1
         cd "$G_REPO" || exit 1
         bash "$CLEAN_GARDEN" prune "$@" 2>&1
     )

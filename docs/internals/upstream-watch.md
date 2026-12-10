@@ -87,8 +87,34 @@ outside the list: read the hits, and search the repo by hand when the list looks
 it records `new`. With a hit it asks for `--action`: `comment` or `link` instead of a new issue is
 the intent, `new` is allowed when the hits are a different problem. The record lands at
 `${HIMMEL_STATE_DIR:-$HOME/.himmel/state}/outside-issue-search/<KEY>/<owner>__<repo>.json`
-(repo, ticket, query, hits, action, timestamp). `--check --repo <r> --ticket <K> [--max-age <s>]`
-exits 0 on a record no older than `--max-age` (default 86400 s).
+(repo, ticket, query, hits, action, timestamp); the file name is lowercase. A search deletes the
+earlier record for its repo and ticket first, so a failed search leaves no stale `new`.
+`--check --repo <r> [--ticket <K>] [--max-age <s>] [--need-action <a> [--title <text>]]` exits 0 on
+a record no older than `--max-age` (default 86400 s). With `--need-action` it also needs that
+action, and with `--title` a query that shares a keyword with the title (a keyword is a lowercase
+run of three or more letters, digits or underscores that is not a stop word). It exits 4 when the
+fresh records hold no such action, 5 when none shares a keyword, 6 when the title has no keyword.
 
-A guard that refuses an outside-repo create with no fresh record is coming and is not live yet:
-until it lands, the search record is owed by hand.
+The guard `scripts/hooks/guard-outside-issue-create.sh` runs before every Bash call in a himmel
+checkout, in Claude and Codex sessions, and refuses an outside create that has no fresh search
+record that chose `new` and shares a keyword with the literal title. It reads three forms:
+`gh issue create` (or `new`), `gh api repos/<o>/<r>/issues` with a POST, and an api create by
+repository id, also through `rtk`, `env`, `bash -c` and quote splitting. Our own owner (the owner
+of the himmel checkout's `origin`) passes with no record. Any other owner needs a literal
+`--repo <owner>/<repo>` on github.com and a literal `--title` (or `-f title=`) with a real keyword.
+It refuses with one of four messages:
+
+- no fresh record that chose `new` and matches this title: search first (the message prints the
+  helper command);
+- the fresh record chose `comment` or `link`: comment on or link the matching report, or record
+  `--action new` when the hits are a different problem;
+- the guard cannot check the create, with a reason: `repo not literal`, `title not literal`,
+  `title has no keyword`, `host is not github.com`, `unquoted substitution`,
+  `no --repo in a multi-remote or moved checkout`, `GH_REPO or GH_HOST in the command` (name the
+  repo as `github.com/<owner>/<repo>`) or `helper failed`;
+- the command mentions `gh` and `issue` but cannot be read: retry with the text in single quotes,
+  or pass the body from a file.
+
+The bypass is `OUTSIDE_ISSUE_SEARCH_OK=1`, set in the launching shell (an operator grant). Forms a
+text guard cannot see are not covered: a command word built at run time, `gh` inside a script, a
+GraphQL create and another HTTP client.
