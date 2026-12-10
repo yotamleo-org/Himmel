@@ -82,7 +82,8 @@ fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo bbb > "$W/head"; ech
 contains "2 a state holding only stale markers still syncs the changed files" "$calls" "sync --files"
 lacks "2 and is not healed" "$calls" "--heal"
 fresh; echo "BEHIND:plugins" > "$PULSE_STATE_DIR/station-sync.state"; mv "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.bak"; run_pulse
-contains "2 a BEHIND state with no chief doc records the skipped heal" "$(cat "$H/station_sync.json")" "heal-no-chief-doc"
+contains "2 a BEHIND state with no chief doc counts the skipped heal" "$(cat "$H/station_sync.json")" '"consecutive_skips":1'
+contains "2 and does not stamp the sync as freshly ok" "$(cat "$H/station_sync.json")" '"last_ok_ts":0'
 FETCH_RC=7 run_pulse
 check "2 a failed fetch exits 1" "$rc" 1
 
@@ -252,5 +253,16 @@ check "19 a missing flock fails the run" "$rc" 1
 contains "19 and says so" "$out" "the file-lock tool is not installed"
 contains "19 and raises the CRITICAL alert" "$calls" "alert fail station-pulse the file-lock tool is not installed"
 lacks "19 and runs no step unguarded" "$calls" "sync"
+
+mkdir -p "$W/badflock"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$W/badflock/flock"; chmod +x "$W/badflock/flock"
+fresh; out="$(PATH="$W/badflock:$PATH" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
+check "20 a lock that cannot be taken (not contention) fails the run" "$rc" 1
+contains "20 and says so" "$out" "the lock could not be taken"
+contains "20 and raises the CRITICAL alert" "$calls" "alert fail station-pulse the lock could not be taken rc=2"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$W/badflock/flock"
+fresh; out="$(PATH="$W/badflock:$PATH" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
+check "20 control: contention (rc 1) still exits quietly with 0" "$rc" 0
+lacks "20 and raises no alert" "$calls" "alert fail"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

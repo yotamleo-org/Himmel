@@ -72,7 +72,7 @@ step_station() {
     behind=0
     case "$cur" in BEHIND:*) behind="$(printf '%s\n' "${cur#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork|bypass_daemon-.*)$')" ;; esac # t13b-ok: bypass_daemon is a component name matched as text, nothing is started
     if [ "$behind" -gt 0 ]; then
-        if [ -z "$bucket" ]; then step_skip station_sync "heal-no-chief-doc"; return 0; fi
+        if [ -z "$bucket" ]; then state_health_skip "$HEALTH_DIR" station_sync || FAILED="${FAILED:+$FAILED; }station_sync skip-unwritable"; return 0; fi
         step_run station_sync 900 "${sync[@]}" --heal --bucket "$bucket" --chief "$stem"
         return 0
     fi
@@ -149,7 +149,7 @@ step_focus_board() {
 }
 
 cmd_run() {
-    local repo doc="" bucket="" stem=""
+    local repo doc="" bucket="" stem="" lock_rc
     mkdir -p "$STATE_DIR" "$HEALTH_DIR" || return 1
     if ! command -v flock >/dev/null 2>&1; then
         echo "station-state-pulse: FAILED the file-lock tool is not installed, so no run can be guarded" >&2
@@ -159,7 +159,16 @@ cmd_run() {
     # prim-ok: one non-blocking lock held on fd 8 for the whole run, so the timer and the cron line never overlap
     exec 8>"$STATE_DIR/state-pulse.lock"
     # prim-ok: a run in flight owns the pulse; a second one exits quietly
-    flock -n 8 || return 0
+    flock -n 8; lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) return 0 ;;
+        *)
+            echo "station-state-pulse: FAILED the lock could not be taken (rc=$lock_rc)" >&2
+            CADENCE_ALERT_SEVERITY=CRITICAL bash "$ALERT" fail station-pulse "the lock could not be taken rc=$lock_rc" "$LOG" || true
+            return 1
+            ;;
+    esac
     [ ! -f "$LOG" ] || [ "$(wc -c < "$LOG")" -lt 1000000 ] || mv -f "$LOG" "$LOG.prev"
     repo="$(resolve_primary)" || { echo "station-state-pulse: cannot resolve the primary checkout" >&2; return 1; }
     if [ -e "$CHIEF_TARGET" ] && ! jq -e . "$CHIEF_TARGET" >/dev/null 2>&1; then FAILED="chief-target unreadable"; fi
