@@ -653,9 +653,9 @@ verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "$D1BOTH" judge e "$T2_14" "s
 T16_KEY=$FUKEY PATH="$tmp/t16bin:$PATH" chk 93 "$SHA" --trust-path yes
 check    "14 R16 (a): J's GO naming K's authority NO-GO and a ledger-held ruling counts (the PR 6474 shape) -> exit 0" "$rc" "0"
 contains "14 R16 (a): t14-imp is cleared by JVJ" "$out" "[OK] imp t14-imp@$FHEAD: follow-up:${KP}-6352 (verdict:JVJ)"
-t14_reset; ka14 defect; rule14 1797
+t14_reset; ka14 defect; rule14 1797 ", \"tickets\": [\"$FUKEY\"]"
 verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "$D1BOTH" judge e "$T2_14" "supersedes: JVK/judge:$KS14"$'\n'"ruling: 1797"
-chk 93 "$SHA" --trust-path yes
+T16_KEY=$FUKEY PATH="$tmp/t16bin:$PATH" chk 93 "$SHA" --trust-path yes
 check    "14 R16 (b): a defect NO-GO is not superseded at the same head, ruling or not -> exit 1" "$rc" "1"
 contains "14 R16 (b): the reason names K's NO-GO" "$out" "judge JVK holds a NO-GO for PR 93 at or after $SHA"
 t14_reset; ka14 authority; rule14 1797
