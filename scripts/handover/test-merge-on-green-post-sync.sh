@@ -91,7 +91,7 @@ starts() { grep -c '^start ' "$SLOG"; }
 new_case
 run_merge 0
 assert_eq "1 himmel repo: exactly one station start" "$(wait_starts 1)" "1"
-if grep -qE '^start --pr 77$' "$SLOG"; then pass; else fail "1 start carries --pr <n> (log: $(cat "$SLOG"))"; fi
+if grep -qE '^start --pr 77$' "$SLOG"; then pass; else fail "1 start carries --pr 77 (log: $(cat "$SLOG"))"; fi
 audit_has "1 MERGED audit says station=pending" "station=pending"
 sleep 0.3
 assert_eq "1 still one start after settle" "$(starts)" "1"
