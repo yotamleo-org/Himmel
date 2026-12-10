@@ -495,12 +495,30 @@ _npm_latest() {
     _cli_bare_version "$out"
 }
 
+_codex_is_shim() {
+    local r
+    r="$(_cli_realpath "$1" 2>/dev/null || echo "$1")"
+    [ "${r##*/}" = codex-exec-shim.sh ]
+}
+
+_codex_real_on_path() {
+    local d dirs
+    IFS=: read -ra dirs <<< "${PATH:-}"
+    for d in ${dirs[@]+"${dirs[@]}"}; do
+        case "$d" in /*) ;; *) continue ;; esac
+        [ -f "$d/codex" ] && [ -x "$d/codex" ] || continue
+        _codex_is_shim "$d/codex" && continue
+        printf '%s\n' "$d/codex"; return 0
+    done
+    return 1
+}
+
 _sync_codex_cli() {
     local mode="$1" bin inst latest path owner cmd rc=0 out after gate_rc
-    if [ -n "${CODEX_BIN:-}" ]; then
+    if [ -n "${CODEX_BIN:-}" ] && ! _codex_is_shim "$CODEX_BIN"; then
         bin="$CODEX_BIN"; [ -x "$bin" ] || bin=""
     else
-        bin="$(command -v codex 2>/dev/null || true)"
+        bin="$(_codex_real_on_path || true)"
     fi
     if [ -z "$bin" ]; then
         echo "    codex: not on PATH — nothing to update."
