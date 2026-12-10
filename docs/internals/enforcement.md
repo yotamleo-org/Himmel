@@ -4545,6 +4545,56 @@ unparseable payload.
 **Delivery:** himmel-ops plugin `hooks.json` (matcher `Bash`), the same lane as
 `guard-chief-dispatch.sh`. Spec: `scripts/hooks/test-guard-chief-foreground.sh`.
 
+### `guard-chief-kill.sh` — a chief never ends a session it cannot see
+
+A bare `kill <konsole pid>` ended 20 workers at once: the window was the
+parent of every later worker tab. This guard fires on `Bash`, only when
+`HIMMEL_CONSOLE_DOC` is set and the session's own `-n` name ends in `-chief` or
+`-console`; a name it cannot resolve is held to the chief rule (a fence fails closed), which
+never refuses a kill of a pid with no live claude in it. A worker session and an unset
+`HIMMEL_CONSOLE_DOC` change nothing.
+
+The text decides only whether a command is understood; the deny about a pid rests on
+`/proc`. The command is read through `guard_unwrap` (quotes removed, wrappers dropped,
+`bash -c` and `eval` bodies, to the lib's depth cap), and every rendering is checked for a
+kill word: `kill`, `pkill`, `killall`, `snice`, `fuser`, a word starting `kill-` or
+`terminate-`, alone or as the last part of a path. A text with a kill word passes only when
+every occurrence is the command word of a plain `kill` (`kill`, `/bin/kill`, `builtin kill`,
+behind `env`, `sudo`, `timeout`) whose arguments pass: `-l`, `-L` and signal `0` are probes,
+`%n` is a job, the session's own pid passes (`$CLAUDE_PID` only while the name `CLAUDE_PID`
+appears nowhere else in the text, or the decimal equal to it), and a decimal pid passes when
+neither it nor any live descendant is a claude (`proc_descendants_live` and `claude_sessions`
+over `${CLAUDE_SESSIONS_PROC:-/proc}`). Targets `0`, `1`, negatives, `$VAR`, `$(...)`,
+backticks, a `kill` with no target, an `xargs`-reached `kill`, any text the tokenizer did not
+read and any other kill word are refused. `skill` is not a kill word: the binary is absent on the
+station and the word is ordinary in himmel (claude skills).
+
+The refusal is `permissionDecision: deny` plus exit 2. It names each live claude
+(`claude pid=<n> session=<name>`) or the reason the command was not understood, and points to
+`close-wrapped-worker.sh <doc>`, `close-wrapped-worker.sh --reap-window <pid>` and
+`stop-worker-processes.sh <scratchpad dir> --live`. It fails closed in a chief session: no `jq`,
+an unparseable payload, an unreadable process table or a `claude_sessions` return other than 0
+is a deny that says which.
+
+**False-refusal cost.** A command that only mentions a kill word is refused (`git grep kill`,
+a Jira or PR text, a `chief-route.ts reply` that quotes `Ran: kill 4242`); the chief writes
+`[k]ill`, passes the text by file, or says the action in words. Measured on the last 3000
+commit messages (subject and body) on `origin/main` (2026-12-10, read-only `git log`), 176 of 3000 hold a
+kill word of the final list as a case-sensitive word (5.9%), and 7 of the subjects; adding `skill`
+would have made it 316, so `skill` is dropped. `fuser` has 0 hits.
+
+**Ceiling.** A signal
+whose command name never appears as a word (a name built at run time, a language runtime, a
+script file) and the non-signal window routes (`systemctl --user stop` of a konsole scope, a
+D-Bus close, a window-manager close) are not read.
+Ceiling row C-1389: on a `hidepid` mount where `/proc/<pid>` itself is unreadable the kill is
+allowed (the station has no `hidepid`).
+
+**Bypass:** `CHIEF_KILL_OK=1` in the LAUNCHING shell, session-sticky.
+
+**Delivery:** himmel-ops plugin `hooks.json` (matcher `Bash`, `--optional --fail-closed-when
+"HIMMEL_CONSOLE=1"`), Claude Code only. Spec: `scripts/hooks/test-guard-chief-kill.sh`.
+
 ### Lane capability grants
 
 `scripts/hooks/block-terminal-write-fence.sh` (the Codex Bash chain and the
