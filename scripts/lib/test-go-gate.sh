@@ -1620,6 +1620,46 @@ ncq sym ''; ln -s "$NQ1/root.md" "$HR/$SC/verdicts/nq-sym/link.md"; nc_refuse sy
 exit "$DAF"
 ) || FAIL=1
 
+(
+. "$HERE/himmel-tmp.sh" || exit 1
+RH="$(himmel_tmp_mkdir test-go-gate-rh)" || exit 1
+trap 'rm -rf "$RH"' EXIT
+mkdir -p "$RH/bin"
+cat > "$RH/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+    "pr view 93 --json title --jq .title") printf 'fix(x): [TKT-9300] the PR under judgement\n'; exit 0 ;;
+esac
+exit 91
+STUB
+chmod +x "$RH/bin/gh"
+RL="$RH/ledger.jsonl"
+rh_row() { printf '{"id": %s, "date": "2026-11-30", "line": "Operator: ruled", "status": "%s", "path": "specs/decisions/verbatim-decision-%s-x.txt"%s}\n' "$1" "$2" "$1" "$3"; }
+rh() { GH="$RH/bin/gh" bash -c '. "$1"; shift; go_ruling_held "$@"' _ "$GO_GATE_SRC" "$@" >/dev/null 2>&1; }  # read-sink-ok: sources this suite's own go-gate.sh
+rh_want() {
+    local lbl=$1 want=$2 rows=$3; shift 3
+    printf '%s' "$rows" > "$RL"
+    local rc=0; rh "$RL" "$@" || rc=$?
+    [ "$rc" -eq "$want" ] || fail "RH $lbl: go_ruling_held rc $rc, want $want"
+}
+DISP=', "kind": "disposition", "tickets": ["TKT-9300"]'
+DISP_OTHER=', "kind": "disposition", "tickets": ["TKT-1"]'
+TK_OTHER=', "tickets": ["TKT-9999"]'
+TK_OWN=', "tickets": ["TKT-9300"]'
+rh_want "an in-force ruling with no ticket field still counts (the legacy row)" 0 "$(rh_row 1797 in-force '')" 1797 93 "$RH"
+rh_want "an in-force disposition naming the PR's ticket counts (positive control)" 0 "$(rh_row 1797 in-force "$DISP")" 1797 93 "$RH"
+rh_want "a superseded ruling does not count" 1 "$(rh_row 1797 'superseded-by 1800' '')" 1797 93 "$RH"
+rh_want "a done ruling does not count" 1 "$(rh_row 1797 'done' '')" 1797 93 "$RH"
+rh_want "an in-force disposition naming another ticket does not count" 1 "$(rh_row 1797 in-force "$DISP_OTHER")" 1797 93 "$RH"
+rh_want "a non-disposition ruling naming another ticket does not count" 1 "$(rh_row 1797 in-force "$TK_OTHER")" 1797 93 "$RH"
+rh_want "a non-disposition ruling naming the PR's ticket counts" 0 "$(rh_row 1797 in-force "$TK_OWN")" 1797 93 "$RH"
+rh_want "a disposition does not count when the PR's ticket cannot be read" 1 "$(rh_row 1797 in-force "$DISP")" 1797 94 "$RH"
+rh_want "a ruling retired by an in-force ruling's replaces field does not count" 1 "$(rh_row 1797 in-force ''; rh_row 1800 in-force ', "replaces": [1797]')" 1797 93 "$RH"
+rh_want "a ruling whose replacer is itself superseded still counts" 0 "$(rh_row 1797 in-force ''; rh_row 1800 in-force ', "replaces": [1797]'; rh_row 1800 'superseded-by 1801' ', "replaces": [1797]')" 1797 93 "$RH"
+rh_want "the newest row of the id decides: a later superseded row wins" 1 "$(rh_row 1797 in-force ''; rh_row 1797 'superseded-by 1800' '')" 1797 93 "$RH"
+exit "$FAIL"
+) || FAIL=1
+
 if [ "$FAIL" -eq 0 ]; then
     echo "PASS: test-go-gate.sh"
     exit 0
