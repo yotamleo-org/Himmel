@@ -35,7 +35,7 @@ run_waiter() {
     bash "$WAIT" "$inbox" --doc "$chief" > "$1" 2>/dev/null &
     local wp=$! n=0
     while [ "$n" -lt "$2" ] && kill -0 "$wp" 2>/dev/null; do sleep 0.1; n=$((n+1)); done
-    if kill -0 "$wp" 2>/dev/null; then kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null; return 1; fi
+    if kill "$wp" 2>/dev/null; then wait "$wp" 2>/dev/null; return 1; fi
     wait "$wp" 2>/dev/null || return 2
 }
 woke() { run_waiter "$1" "$2"; }
@@ -69,10 +69,8 @@ contains 'the wake names the orphan ask key' "$(cat "$WORK/c2.out")" 'WAKE waiti
 
 reset
 add_operator_row o1 'pick the release day'
-woke "$WORK/m1.out" 60 >/dev/null
-if [ -e "$inbox.wait.askdrift" ]; then pass 'the first drift wake leaves the marker'; else fail 'the first drift wake left no marker'; fi
+if woke "$WORK/m1.out" 60 && [ -e "$inbox.wait.askdrift" ]; then pass 'the first drift wake leaves the marker'; else fail 'the first drift wake failed or left no marker'; fi
 printf '%s\n' '- 10:00 OWED o1 pick the release day' '- 10:01 DELIVERED o1 msg=7 chat=1' >> "$chief"
-stayed_quiet "$WORK/m2.out" 30 >/dev/null
-if [ -e "$inbox.wait.askdrift" ]; then fail 'agreeing sets left the marker in place'; else pass 'agreeing sets clear the marker'; fi
+if stayed_quiet "$WORK/m2.out" 30 && [ ! -e "$inbox.wait.askdrift" ]; then pass 'agreeing sets clear the marker'; else fail 'agreeing sets left the marker in place or the waiter crashed'; fi
 
 if [ "$fails" -eq 0 ]; then echo 'ALL PASS'; else echo "$fails FAILED"; exit 1; fi
