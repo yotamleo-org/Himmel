@@ -7,6 +7,9 @@ SUT="$REPO/scripts/luna/luna-index-hygiene.sh"
 PASS=0; FAIL=0; SKIP=0
 W="$(mktemp -d -t luna-index-hygiene.XXXXXX)" || exit 1; trap 'rm -rf "$W"' EXIT
 
+export HOME="$W/home" XDG_CACHE_HOME="$W/home/.cache" XDG_CONFIG_HOME="$W/home/.config"
+mkdir -p "$HOME"
+unset INDEX_PATH QMD_MAINTENANCE_MARKER
 touch "$W/maintenance.marker"
 hygiene() { QMD_MAINTENANCE_MARKER="$W/maintenance.marker" bash "$SUT" "$@"; }
 
@@ -48,6 +51,11 @@ cp "$CFG" "$W/c1.orig"
 QMD_MAINTENANCE_MARKER="$W/absent-marker" bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
 check "apply without a fence refuses" 2 "$?"
 check "unfenced apply leaves config untouched" 0 "$(cmp -s "$CFG" "$W/c1.orig" && echo 0 || echo 1)"
+mkdir -p "$W/other-store"; touch "$W/other-store/.maintenance.marker"
+QMD_MAINTENANCE_MARKER="$W/absent-marker" INDEX_PATH="$W/other-store/index.sqlite" bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+check "an unrelated adjacent marker is not a family fence" 2 "$?"
+check "unrelated marker leaves config unchanged" 0 "$(cmp -s "$CFG" "$W/c1.orig" && echo 0 || echo 1)"
+
 
 hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" >/dev/null 2>&1
 check "dry-run exits 0" 0 "$?"

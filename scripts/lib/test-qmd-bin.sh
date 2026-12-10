@@ -115,9 +115,11 @@ chmod +x "$tmpdir/bridge" "$tmpdir/v3"
 ln -s "$tmpdir/cache/qmd" "$tmpdir/db-link"
 printf '{"default":"%s/v3","salus":"%s/bridge","%s/cache/qmd/gmail.sqlite":"%s/bridge","broken":"%s/missing"}\n' \
   "$tmpdir" "$tmpdir" "$tmpdir" "$tmpdir" "$tmpdir" >"$tmpdir/map.json"
+mkdir -p "$tmpdir/.config/qmd"
+printf 'collections:\n  gmail:\n    path: %s\nmodels:\n  embed: hf:local/model.gguf\n' "$tmpdir" >"$tmpdir/.config/qmd/gmail.yml"
 route() {
   # shellcheck disable=SC2016 # the child shell expands its own positional parameters
-  env HOME="$tmpdir" PATH="$tmpdir/bin:$PATH" QMD_INDEX_BINARIES_FILE="$tmpdir/map.json" \
+  env HOME="$tmpdir" PATH="$tmpdir/bin:$PATH" QMD_INDEX_BINARIES_FILE="$tmpdir/map.json" QMD_CONFIG_DIR="${QMD_CONFIG_DIR:-$tmpdir/.config/qmd}" \
     bash -c '. "$1"; shift; qmd_cmd "$@"' _ "$SCRIPT_DIR/qmd-bin.sh" "$@"
 }
 assert "default routes to v3" grep -q '^V3 ' <<<"$(route status)"
@@ -142,7 +144,7 @@ assert "late named pinned invocation uses bridge" grep -q '^BRIDGE ' <<<"$(HOME=
 path_pinned="$(env HOME="$tmpdir" QMD_INDEX_BINARIES_FILE="$tmpdir/map.json" bash -c '. "$1"; shift; qmd_pinned_invocation "$@"' _ "$SCRIPT_DIR/qmd-bin.sh" --index "$tmpdir/db-link/gmail.sqlite")"
 path_exe="$(sed -n '1p' <<<"$path_pinned")"
 path_script="$(sed -n '2p' <<<"$path_pinned")"
-assert "explicit path pin keeps the real DB selection" grep -qF "DB=$tmpdir/db-link/gmail.sqlite" <<<"$(HOME="$tmpdir" QMD_INDEX_BINARIES_FILE="$tmpdir/map.json" "$path_exe" "$path_script" --index "$tmpdir/db-link/gmail.sqlite" status)"
+assert "explicit path pin keeps the real DB selection" grep -qF "DB=$tmpdir/db-link/gmail.sqlite" <<<"$(HOME="$tmpdir" QMD_CONFIG_DIR="$tmpdir/.config/qmd" QMD_INDEX_BINARIES_FILE="$tmpdir/map.json" "$path_exe" "$path_script" --index "$tmpdir/db-link/gmail.sqlite" status)"
 mkdir -p "$tmpdir/route-cfg" "$tmpdir/route-glm"
 cat >"$tmpdir/route-cfg/gmail.yml" <<EOF
 collections:
@@ -155,6 +157,12 @@ EOF
 rc=0; output="$(QMD_CONFIG_DIR="$tmpdir/route-cfg" CLAUDE_GLM_CONFIG_DIR="$tmpdir/route-glm" QMD_OPENAI_API_KEY=k route --index "$tmpdir/db-link/gmail.sqlite" status 2>&1)" || rc=$?
 assert "path-form route respects the actual named config egress refusal" test "$rc" -eq 10
 assert "path-form egress refusal never starts the selected binary" test "$(grep -c '^BRIDGE ' <<<"$output")" -eq 0
+mkdir -p "$tmpdir/path-project/.qmd" "$tmpdir/empty-route-cfg"
+cp "$tmpdir/route-cfg/gmail.yml" "$tmpdir/path-project/.qmd/index.yml"
+rc=0
+output="$(cd "$tmpdir/path-project" && QMD_CONFIG_DIR="$tmpdir/empty-route-cfg" CLAUDE_GLM_CONFIG_DIR="$tmpdir/route-glm" QMD_OPENAI_API_KEY=k route --index "$tmpdir/db-link/gmail.sqlite" status 2>&1)" || rc=$?
+assert "path route with missing named config and project-local fallback refuses" test "$rc" -eq 10
+assert "fallback refusal never starts the mapped binary" test "$(grep -c '^BRIDGE ' <<<"$output")" -eq 0
 touch "$tmpdir/cache/qmd/.maintenance.marker"
 rc=0; output="$(INDEX_PATH="$tmpdir/cache/qmd/gmail.sqlite" route status 2>&1)" || rc=$?
 assert "marker blocks mapped local opener" test "$rc" -eq 10

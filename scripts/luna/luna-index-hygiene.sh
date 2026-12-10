@@ -16,7 +16,7 @@
 #
 # Usage: luna-index-hygiene.sh --vault DIR --qmd-config FILE [--collection luna]
 #                              [--handover-slug owner/repo] [--offload-root DIR] [--apply]
-# Exit: 0 ok, 1 write/offload failed, 2 usage, 3 missing collection,
+# Exit: 0 ok, 1 write/offload failed, 2 usage or missing family fence, 3 missing collection,
 # 4 unsupported config shape or conflicting existing curated metadata.
 set -uo pipefail
 
@@ -39,14 +39,10 @@ done
 [ -d "$VAULT" ] || { echo "luna-index-hygiene: --vault must be an existing directory" >&2; exit 2; }
 [ -f "$CFG" ] || { echo "luna-index-hygiene: --qmd-config must be an existing file" >&2; exit 2; }
 [ -n "$COLLECTION" ] || { echo "luna-index-hygiene: --collection must not be empty" >&2; exit 2; }
-if [ "$APPLY" -eq 1 ] && [ "$COLLECTION" = luna ]; then
-  marker="${QMD_MAINTENANCE_MARKER:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/.maintenance.lock.marker}"
-  db="${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}"
-  adjacent="$(dirname "$db")/.maintenance.marker"
-  if [ ! -e "$marker" ] && [ ! -L "$marker" ] && [ ! -e "$adjacent" ] && [ ! -L "$adjacent" ]; then
-    echo "luna-index-hygiene: refuse curated activation outside a maintenance fence; stage a compatible QMD fork and enter maintenance first" >&2
-    exit 2
-  fi
+marker="${QMD_MAINTENANCE_MARKER:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/.maintenance.lock.marker}"
+if [ "$APPLY" -eq 1 ] && [ "$COLLECTION" = luna ] && [ ! -f "$marker" ]; then
+  echo "luna-index-hygiene: refuse curated activation outside the QMD family maintenance fence; stage a compatible QMD fork and enter maintenance first" >&2
+  exit 2
 fi
 if [ -n "$OFFLOAD_ROOT" ]; then
   nested="$(python3 -I -c '
@@ -80,11 +76,11 @@ fi
 mode=$([ "$APPLY" -eq 1 ] && echo apply || echo dry-run)
 echo "luna-index-hygiene: $mode vault=$VAULT collection=$COLLECTION"
 
-python3 -I - "$CFG" "$COLLECTION" "$APPLY" "$HANDOVER_SLUG" "${QMD_IGNORE[@]}" <<'PY'
+python3 -I - "$CFG" "$COLLECTION" "$APPLY" "$HANDOVER_SLUG" "$marker" "${QMD_IGNORE[@]}" <<'PY'
 import os, sys
 cfg, coll, apply = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
-slug = sys.argv[4]
-want = sys.argv[5:]
+slug, marker = sys.argv[4:6]
+want = sys.argv[6:]
 lines = open(cfg).read().split("\n")
 
 def indent(s):
@@ -176,10 +172,17 @@ if block == lines[start + 1:end]:
 else:
     print("luna-index-hygiene: qmd collection hygiene updated")
     if apply:
+        if coll == "luna" and not os.path.isfile(marker):
+            print("luna-index-hygiene: family maintenance marker disappeared before config write", file=sys.stderr)
+            sys.exit(2)
         lines[start + 1:end] = block
         tmp = cfg + ".hygiene.tmp"
         with open(tmp, "w") as fh:
             fh.write("\n".join(lines))
+        if coll == "luna" and not os.path.isfile(marker):
+            os.unlink(tmp)
+            print("luna-index-hygiene: family maintenance marker disappeared before config replacement", file=sys.stderr)
+            sys.exit(2)
         os.replace(tmp, cfg)
 PY
 rc=$?

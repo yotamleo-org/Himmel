@@ -639,7 +639,11 @@ _qmd_egress_ok() {
   cfg="$gcfg"
   idx="$gidx"
   case "$index_arg" in
-    */*.sqlite) : ;;
+    */*.sqlite)
+      if [ ! -f "$gcfg" ] || [ ! -r "$gcfg" ]; then
+        echo "qmd-bin: path-form --index requires its readable named config $gcfg - qmd not started." >&2
+        return 10
+      fi ;;
     *) if [ "$explicit" -eq 1 ] && [ ! -f "$gcfg" ] && _qmd_local_cfg >/dev/null; then explicit=0; fi ;;
   esac
   if [ "$explicit" -eq 0 ] && local_cfg="$(_qmd_local_cfg)"; then
