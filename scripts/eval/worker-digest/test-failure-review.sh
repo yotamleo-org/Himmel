@@ -11,6 +11,7 @@ CAD="$HERE/failure-review-cadence.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/failure-review-test.XXXXXX")" || { echo "test-failure-review: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 export TZ=UTC
+export HOME="$TMP/home"; mkdir -p "$HOME"
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$TMP/never-ledger.jsonl"
 export HIMMEL_FAILURE_ROUTES_LOG="$TMP/never-log.jsonl"
 export HIMMEL_FAILURE_ROUTES_STATE="$TMP/never-state.json"
@@ -21,6 +22,7 @@ export HIMMEL_EVAL_CHANGES_LEDGER="$TMP/never-changes.jsonl"
 export FAILURE_REVIEW_NOTIFY_CMD="$TMP/stub/notify"
 export FAILURE_REVIEW_FRICTION_CMD=""
 export JIRA_PROJECT_KEY=HIMMEL
+export CADENCE_ALERT_STREAK_DIR="$TMP/skip-streak"
 export CADENCE_ALERT_FILE="$TMP/cadence-alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$TMP/stub/notify" CADENCE_ALERT_SEND_FAILED_MARK="$TMP/alert-send-failed"
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
@@ -336,6 +338,37 @@ printf '#!/usr/bin/env bash\necho SKIPPED-BANK\n' >"$STUB/preflight-skip"; chmod
 : >"$BFLOG"
 FAILURE_REVIEW_BACKFILL="$STUB/backfill" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight-skip" timeout "$BOUND" bash "$CAD" run >/dev/null 2>&1
 check "a SKIPPED-BANK night digests nothing either" '[ ! -s "$BFLOG" ]'
+echo "8s. a skipped night writes an alert row"
+C8s="$TMP/c8s"; mkdir -p "$C8s"
+fr_run() {
+  printf '#!/usr/bin/env bash\necho "%s"\n' "$1" >"$STUB/preflight-v"; chmod +x "$STUB/preflight-v"
+  rm -rf "$C8s/out"
+  FAILURE_REVIEW_BACKFILL="$STUB/backfill" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight-v" HIMMEL_FAILURE_REVIEW_DIR="$C8s/out" \
+    HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" HIMMEL_FAILURE_ROUTES_STATE="$C8s/state.json" timeout "$BOUND" bash "$CAD" run >"$C8s/run.out" 2>&1
+}
+fr_skip_rows() { local n; n="$(grep -c "failure-review-skip" "$TMP/cadence-alerts.log" 2>/dev/null)"; echo "${n:-0}"; }
+fr_reset() { rm -f "$TMP/cadence-alerts.log" "$STUB/notify.log"; rm -rf "$TMP/skip-streak" "$TMP/alert-sent"; }
+fr_reset; fr_run SKIPPED-BANK; rc=$?
+check "SKIPPED-BANK: rc 0, no run, and one alert row naming failure-review-skip and the verdict" \
+  '[ "$rc" = 0 ] && [ ! -d "$C8s/out" ] && [ "$(fr_skip_rows)" = 1 ] && grep -q "failure-review-skip skipped:SKIPPED-BANK" "$TMP/cadence-alerts.log"'
+check "one skip sends nothing to the chief" '[ "$(sends)" = 0 ]'
+fr_run SKIPPED-BANK
+check "a second skip in a row adds a row and reaches the chief once" '[ "$(fr_skip_rows)" = 2 ] && [ "$(sends)" = 1 ]'
+fr_run SKIPPED-BANK
+check "a third skip adds a row and does not send again" '[ "$(fr_skip_rows)" = 3 ] && [ "$(sends)" = 1 ]'
+check "the chief message is CRITICAL" 'grep -q "^\[CRITICAL\] failure-review-skip: skipped-in-a-row" "$STUB/notify.log"'
+for v in PROCEED BANK-STALE BANK-UNKNOWN; do
+  fr_reset; fr_run "$v"; rc=$?
+  check "verdict '$v' runs the review: rc 0, digest written, no skip row" \
+    '[ "$rc" = 0 ] && ls "$C8s/out"/failure-review-*.md >/dev/null 2>&1 && [ "$(fr_skip_rows)" = 0 ] && [ "$(sends)" = 0 ]'
+done
+for v in SKIPPED-BANK SKIPPED-FLEET ""; do
+  fr_reset; fr_run "$v"; rc=$?
+  check "verdict '${v:-<empty>}' skips: rc 0, no digest, one skip row" \
+    '[ "$rc" = 0 ] && [ ! -d "$C8s/out" ] && [ "$(fr_skip_rows)" = 1 ] && [ "$(sends)" = 0 ]'
+done
+fr_reset; fr_run SKIPPED-BANK; fr_run PROCEED; fr_run SKIPPED-BANK
+check "a run between two skips resets the streak: no send" '[ "$(fr_skip_rows)" = 2 ] && [ "$(sends)" = 0 ]'
 C8n="$TMP/c8n"; mkdir -p "$C8n"; row "$C8n/ledger.jsonl" N900 error/Notify 0 "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" FAILURE_REVIEW_NOTIFY_CMD="$STUB/notify-fail" HIMMEL_FAILURE_REVIEW_DIR="$C8n/out" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C8n/ledger.jsonl" \
   HIMMEL_FAILURE_ROUTES_STATE="$C8n/state.json" timeout "$BOUND" bash "$CAD" run >"$C8n/run.out" 2>&1; rc=$?
@@ -501,6 +534,8 @@ check "the window is the digest header window and spans 24 hours" \
 check "the totals match the markdown failures line" \
   '[ "$(jq -r "[.totals.rows, .totals.classes, .totals.workers] | @csv" "$J92" 2>/dev/null)" = "18,12,18" ] && digest "$C92" | grep -q "^- failures: 18 rows, 12 classes, 18 workers$"'
 check "no worker name beyond the sample reaches the JSON" '[ -f "$J92" ] && ! grep -q "N107" "$J92"'
+
+check "no skip-streak state lands under the home directory" '[ -z "$(find "$HOME/.himmel" -type f 2>/dev/null)" ]'
 
 echo
 echo "test-failure-review:$PASS passed, $FAIL failed"
