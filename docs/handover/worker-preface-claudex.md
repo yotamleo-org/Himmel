@@ -94,7 +94,7 @@ ruling lets work resume, stop the Monitor; on HALT/WRAP stop it and all other
 tasks, then run the subtree check.
 
 Keep the hold's start time and Monitor ID in Results so compaction can recover
-them. Re-arm 30-minute windows until a resolving ruling arrives, with no cap:
+them. Restart 30-minute windows until a resolving ruling arrives, with no cap:
 while your hold stands, the chief's waiter wakes the chief again every 30
 minutes. A new resolved-and-later-blocked step may start a new hold; unrelated
 messages do not resolve the current one.

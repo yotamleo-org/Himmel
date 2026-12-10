@@ -152,7 +152,7 @@ flowchart TD
 
     subgraph C["continuity across sessions"]
         QL["scripts/handover/queue-lock.sh<br/>ONE writer per queue.<br/>Lock is a DIRECTORY (atomic mkdir);<br/>release needs the printed release-token"]
-        AR["scripts/handover/arm-resume.sh<br/>a scheduled launch (arming) through at / crontab;<br/>dedupes per handover, self-deletes its own slot"]
+        AR["scripts/handover/arm-resume.sh<br/>a scheduled launch through at / crontab;<br/>dedupes per handover, self-deletes its own slot"]
         RES["/handover-resume · /handover-resume-armed<br/>scripts/handover/resume*.sh"]
         NEXT["next session — reads the same markdown,<br/>resumes at the recorded stop point"]
         QL --> AR --> NEXT

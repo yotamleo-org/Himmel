@@ -13,7 +13,7 @@ The VM itself is set up as described in [vms.md](../setup/vms.md) and
 |---|---|
 | install | adds or rewires files, hooks, plugins or tools: `setup.sh`, adopt, a plugin or tool install |
 | update | moves a pinned tool or the harness to a new version: `himmel-update.sh`, a dependency bump, a channel switch |
-| arming | starts a long-lived unit or session: a service, a daemon, a waiter, a desk |
+| launch | starts a long-lived unit or session: a service, a daemon, a waiter, a desk |
 | migration | moves existing station state into a new shape: config off `.env`, scopes from user to project |
 | settings | rewrites a settings, hook, token, allowlist or guard-config file |
 
@@ -23,7 +23,7 @@ A change to the VM tooling itself also needs a VM, though it changes no station.
 
 Read the ticket's DoD and Proof, not its Impact.
 
-- **VM**: the proof makes an install, update, arming, migration or settings
+- **VM**: the proof makes an install, update, launch, migration or settings
   change. Name the class on the ticket. If a throwaway sandbox or a temporary
   HOME would hold the change just as well, use that and rule the proof CI.
 - **Live spend**: the proof needs a model or paid API call that fleet work
