@@ -1403,6 +1403,52 @@ evidc_head="$(git -C "$repo" rev-parse evidc)"
 (cd "$repo" && bash "$RR" evidence --branch evidc --head "$evidc_head" >/dev/null 2>&1); evidc_rc=$?
 assert_eq "$evidc_rc" "8" "5233 evidence refuses a comment-prefixed line in a non-test file"
 assert_lacks "$(cat "$evid_ledger")" "$evidc_head\",\"status\":\"ok\",\"source\":\"evidence" "5233 a comment-line head gets no evidence row"
+three_rounds evide clean
+evide_rev="$(git -C "$repo" rev-parse evide)"
+git -C "$repo" commit -q --allow-empty -m "evide empty"
+evide_head="$(git -C "$repo" rev-parse evide)"
+(cd "$repo" && bash "$RR" trivial-descendant --tests-only "$evide_rev" "$evide_head" >/dev/null 2>&1); evide_rc=$?
+assert_eq "$evide_rc" "0" "12483 an empty descendant is trivial with --tests-only"
+(cd "$repo" && bash "$RR" trivial-descendant "$evide_rev" "$evide_head" >/dev/null 2>&1); evide_rc=$?
+assert_eq "$evide_rc" "0" "12483 an empty descendant is trivial without --tests-only"
+(cd "$repo" && bash "$RR" evidence --branch evide --head "$evide_head" >/dev/null 2>&1); evide_rc=$?
+assert_eq "$evide_rc" "0" "12483 evidence accepts an empty descendant of a reviewed head"
+assert_has "$(cat "$evid_ledger")" "\"branch\":\"evide\",\"head\":\"$evide_head\",\"status\":\"ok\",\"source\":\"evidence" "12483 an empty descendant gets its evidence row"
+(cd "$repo" && bash "$RR" trivial-descendant --tests-only "$evide_rev" "$evide_rev" >/dev/null 2>&1); evide_rc=$?
+assert_eq "$evide_rc" "1" "12483 the same sha is still refused with --tests-only"
+(cd "$repo" && bash "$RR" trivial-descendant "$evide_rev" "$evide_rev" >/dev/null 2>&1); evide_rc=$?
+assert_eq "$evide_rc" "1" "12483 the same sha is still refused without --tests-only"
+printf 'code\n' >> "$repo/evide.txt"
+git -C "$repo" commit -q -am "evide code"
+evide_code_head="$(git -C "$repo" rev-parse evide)"
+(cd "$repo" && bash "$RR" trivial-descendant --tests-only "$evide_rev" "$evide_code_head" >/dev/null 2>&1); evide_rc=$?
+assert_eq "$evide_rc" "1" "12483 an empty child followed by a code change is refused"
+(cd "$repo" && bash "$RR" evidence --branch evide --head "$evide_code_head" >/dev/null 2>&1); evide_rc=$?
+assert_eq "$evide_rc" "8" "12483 evidence refuses an empty child followed by a code change"
+assert_lacks "$(cat "$evid_ledger")" "$evide_code_head\",\"status\":\"ok\",\"source\":\"evidence" "12483 the code-change head gets no evidence row"
+three_rounds evidm clean
+evidm_rev="$(git -C "$repo" rev-parse evidm)"
+git -C "$repo" checkout -q -b evidm-side main
+git -C "$repo" checkout -q evidm -- evidm.txt
+git -C "$repo" commit -q -m "evidm side"
+git -C "$repo" checkout -q evidm
+git -C "$repo" merge -q --no-ff -m "evidm merge" evidm-side || fail "evidm fixture: merge"
+evidm_head="$(git -C "$repo" rev-parse evidm)"
+[ "$evidm_head" != "$evidm_rev" ] || fail "evidm fixture: the merge did not move the head"
+assert_eq "$(git -C "$repo" rev-parse "$evidm_rev^{tree}")" "$(git -C "$repo" rev-parse "$evidm_head^{tree}")" "12483 the merge fixture has the reviewed tree"
+(cd "$repo" && bash "$RR" trivial-descendant --tests-only "$evidm_rev" "$evidm_head" >/dev/null 2>&1); evidm_rc=$?
+assert_eq "$evidm_rc" "1" "12483 a tree-equal merge is left to clean-merge-forward, not an empty descendant"
+(cd "$repo" && bash "$RR" trivial-descendant "$evidm_rev" "$evidm_head" >/dev/null 2>&1); evidm_rc=$?
+assert_eq "$evidm_rc" "1" "12483 a tree-equal merge is not an empty descendant without --tests-only either"
+three_rounds evids clean
+evids_rev="$(git -C "$repo" rev-parse evids)"
+git -C "$repo" update-index --add --cacheinfo "160000,$evids_rev,sub"
+git -C "$repo" commit -q -m "evids gitlink"
+evids_head="$(git -C "$repo" rev-parse evids)"
+(cd "$repo" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.ignoreSubmodules GIT_CONFIG_VALUE_0=all bash "$RR" trivial-descendant --tests-only "$evids_rev" "$evids_head" >/dev/null 2>&1); evids_rc=$?
+assert_eq "$evids_rc" "1" "12483 a gitlink change is not an empty descendant under diff.ignoreSubmodules=all"
+(cd "$repo" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.ignoreSubmodules GIT_CONFIG_VALUE_0=all bash "$RR" evidence --branch evids --head "$evids_head" >/dev/null 2>&1); evids_rc=$?
+assert_eq "$evids_rc" "8" "12483 evidence refuses a gitlink change under diff.ignoreSubmodules=all"
 three_rounds evidh clean
 printf 'echo t\n' > "$repo/test-evidh.sh"
 git -C "$repo" add test-evidh.sh

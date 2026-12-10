@@ -309,7 +309,7 @@ shell): `EDIT_LIVE_SETTINGS_OK` (a live settings edit outlives the launch),
 `SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE` (a subagent could write an
 operator-chain row), `MAIN_REF_TRANSACTION_OK` (a commit on local main),
 `DOCKER_PRIVESC_OK` (root-equivalent), `READ_SECRETS_OK`, `ROGUE_SCHEDULE_OK`
-(arms a scheduler entry whose launch outlives this one), `HOOKSPATH_OK` (a wrong
+(adds a scheduler entry whose launch outlives this one), `HOOKSPATH_OK` (a wrong
 `core.hooksPath` silently skips every git hook), `EDIT_ON_MAIN_OK` (edits the
 primary checkout, which holds the daemon and the live hooks) and
 `UNEXPANDED_FILE_PATH_OK` (it turns off the raw-path check every file guard behind

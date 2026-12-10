@@ -356,13 +356,21 @@ def _metrics(digest):
     return out
 
 
+def station_key(key):
+    lib = os.path.join(HERE, "..", "..", "lib")
+    if lib not in sys.path:
+        sys.path.append(lib)
+    from station_conf import station_value
+    return station_value(key)
+
+
 def launch_lane(digest, who):
     """Only explicit launch provenance, never the model or the recorder's lane."""
     lanes = ("native", "claudex", "openrouter", "cloud", "unknown")
     raw = who.get("lane") or record_lane(who)
     doc = who.get("doc")
     if not raw and doc:
-        path = doc if os.path.isabs(doc) else os.path.join(os.environ.get("HANDOVER_DIR", ""), doc)
+        path = doc if os.path.isabs(doc) else os.path.join(station_key("HANDOVER_DIR"), doc)
         try:
             with open(path, encoding="utf-8") as fh:
                 text = fh.read(65536)

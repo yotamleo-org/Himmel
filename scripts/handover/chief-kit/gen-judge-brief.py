@@ -897,6 +897,14 @@ def render(s, a, template):
     return text + '\n'
 
 
+def station_key(key):
+    lib = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib')
+    if lib not in sys.path:
+        sys.path.append(lib)
+    from station_conf import station_value
+    return station_value(key)
+
+
 def main():
     ap = argparse.ArgumentParser(add_help=True)
     ap.add_argument('spec')
@@ -922,6 +930,8 @@ def main():
         ap.error('the following arguments are required: --bucket (or --dispatch-json)')
     if not re.fullmatch(r'\d{4}-\d\d-\d\d', a.date):
         die('--date must be YYYY-MM-DD', 2)
+    if not a.handover_root and not a.dispatch_json:
+        a.handover_root = station_key('HANDOVER_DIR')
     if not a.handover_root and not a.dispatch_json:
         die('--handover-root (or HANDOVER_DIR) is required', 2)
     try:
