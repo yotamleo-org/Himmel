@@ -34,7 +34,7 @@ that `next --arm` printed and hand your live workers over by name.
 worker's brief names *you* as its chief, and a successor is a different session
 on a different socket: the successor names itself to you during its ACTION ZERO,
 you relay each worker to it from your own session, never by hand: `next` leaves every chief a `WAKE relay-on-live` unless it passed `--no-relay-on-live`; with no such wake, run `chief-kit/relay-batch.sh <this doc>
---successor <it>` once. Either run disarms the marker, so the waiter never runs the batch a
+--successor <it>` once. Either run removes the marker, so the waiter never runs the batch a
 second time. That run starts no model call. It sends each native worker one himmel-bus relay record naming
 the successor (the bus proves you sent it, so the record carries no token), and each claudex
 worker its inbox relay plus the bus record its `bus adopt` needs. A native record that
@@ -55,7 +55,7 @@ relay: never re-run it (a retry resends the claudex inbox relays). Unless you pa
 complete (the worker keeps its own): native and claudex workers are not rotated on a
 bus succession, and `WAKE relay-on-live` passes no `--fresh`. A successor that wants fresh
 tokens before any batch ran has the outgoing chief run `relay-batch.sh <this doc> --successor <it>`
-once with one `--fresh <label>` per worker (that run disarms the waiter). A fresh token comes
+once with one `--fresh <label>` per worker (that run removes the waiter's marker). A fresh token comes
 only from `--fresh`, from a chain through `worker-token.sh rotate`, or from `worker-token.sh reissue`
 (below); never make one by hand for a worker the record covers.
 Each token the run quotes is the record's current one (`worker-token.sh current <doc>`), the
