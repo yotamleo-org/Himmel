@@ -257,14 +257,14 @@ standalone_verdict() {
   decl=$(show "$p" | sed -n '2,8p' | grep -E '^#[[:space:]]*standalone-cli:[[:space:]]*(operator|chief)[[:space:]]+(—|–|-+)[[:space:]]*[^[:space:]]') || return 0
   [ -n "$decl" ] || return 0
   case "$b" in
-    check-*|guard-*|block-*|*-gate.*|*-policy.*|*-drift.*|*-budget.*)
+    check-*|guard-*|block-*|gate-*|policy-*|drift-*|budget-*|*-check.*|*-guard.*|*-block.*|*-gate.*|*-policy.*|*-drift.*|*-budget.*)
       echo "refused:a standalone-cli declaration is refused on check/guard/block/gate/policy/drift/budget scripts ($b): give it a live caller"; return 0 ;;
   esac
   case "$p" in
     scripts/ci/*|scripts/hooks/*|scripts/lint/*)
       echo "refused:a standalone-cli declaration is refused under scripts/ci, scripts/hooks and scripts/lint ($p): give it a live caller"; return 0 ;;
   esac
-  rem=$(printf '%s\n' "${ADDED_UNWIRED_PR_BODY:-}" | awk 'tolower($0) ~ /^[[:space:]>*-]*remaining:/ {f=1} f && /^[[:space:]]*$/ {f=0} f' | tr '[:upper:]' '[:lower:]')
+  rem=$(printf '%s\n' "${ADDED_UNWIRED_PR_BODY:-}" | awk 'tolower($0) ~ /^[[:space:]>*#-]*remaining:/ {f=1} f && /^[[:space:]]*$/ {f=0} f' | tr '[:upper:]' '[:lower:]')
   if grep -qE '(^|[^a-z0-9])(accumulat[a-z]*|shadow[- ]?(log|eval|rows?|runs?|scor[a-z]*)|collect[a-z]* (rows|samples|data|telemetry)|telemetry rows|cutover once|after .* rows)([^a-z0-9]|$)' <<<"$rem"; then
     echo "refused:a standalone-cli declaration is refused when the PR's Remaining: line promises runtime accumulation ($p): wire a caller so rows can accumulate"; return 0
   fi

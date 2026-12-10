@@ -27,7 +27,11 @@ printf 'x\tscripts/tools/mdonly.sh\n' > "$R/scripts/lib/reg.tsv"
 printf '{"a":"scripts/tools/mdonly.sh","b":"scripts/tools/ledgeronly.py"}\n' > "$R/scripts/observability/ledgers.json"
 printf '#!/usr/bin/env bash\nbash scripts/tools/testonly.sh\n' > "$R/scripts/handover/test-wired.sh"
 printf '#!/usr/bin/env bash\nbash scripts/tools/islandB.sh\n' > "$R/scripts/tools/islandA.sh"
-printf '```bash\nbash scripts/tools/skillfence.sh\n```\n\nThe `scripts/tools/skillprose.sh` helper is described here and scripts/tools/skillbare.sh too.\nRun `bash scripts/tools/skillinline.sh` first.\n' > "$R/marketplace/plugins/p/skills/s/SKILL.md"
+printf '```bash\nbash scripts/tools/skillfence.sh\necho ok # bash scripts/tools/skilltrail.sh\n```\n\nThe `scripts/tools/skillprose.sh` helper is described here and scripts/tools/skillbare.sh too.\nRun `bash scripts/tools/skillinline.sh` first.\n' > "$R/marketplace/plugins/p/skills/s/SKILL.md"
+mkdir -p "$R/.agents/skills/s" "$R/marketplace/plugins/p/skills/s/fixtures/x" "$R/.github/scripts"
+printf '```bash\nbash scripts/tools/agentsfence.sh\n```\n' > "$R/.agents/skills/s/SKILL.md"
+printf '```bash\nbash scripts/tools/fixskill.sh\n```\n' > "$R/marketplace/plugins/p/skills/s/fixtures/x/SKILL.md"
+printf '#!/usr/bin/env bash\nbash scripts/tools/ghhelper.sh\n' > "$R/.github/scripts/helper.sh"
 printf 'name: ci\non: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: bash scripts/tools/wfrun.sh\n      # - run: bash scripts/tools/wfcomment.sh\n' > "$R/.github/workflows/ci.yml"
 printf '{"scripts":{"build":"bash scripts/tools/pkgbuild.sh","test":"bash scripts/tools/pkgtest.sh"}}\n' > "$R/package.json"
 printf '{"jobs":[{"script": "scripts/tools/cad.sh"}]}\n' > "$R/scripts/himmelctl/lib/cadence-registry.json"
@@ -35,7 +39,7 @@ git init -q -b main "$R" || exit 1
 git -C "$R" config user.email t@t || exit 1
 git -C "$R" config user.name t || exit 1
 git -C "$R" add -A && git -C "$R" commit -q -m "chore: base" || exit 1
-for n in big cmt real libreal trail mdonly testonly skillfence skillprose skillbare skillinline wfrun wfcomment pkgbuild pkgtest cad chain islandB lonely; do
+for n in skilltrail agentsfence fixskill ghhelper big cmt real libreal trail mdonly testonly skillfence skillprose skillbare skillinline wfrun wfcomment pkgbuild pkgtest cad chain islandB lonely; do
   printf '#!/usr/bin/env bash\n:\n' > "$R/scripts/tools/$n.sh"
 done
 for n in jscmt jsblock jsreal; do printf 'export {}\n' > "$R/scripts/tools/$n.mjs"; done
@@ -72,6 +76,8 @@ live 1 "U6 only a /* */ block comment in a wired .mjs names it" scripts/tools/js
 live 1 "U7 only a test-*.sh names it" scripts/tools/testonly.sh
 live 1 "U8 a SKILL.md prose mention (backticked path, no runner) does not count" scripts/tools/skillprose.sh
 live 1 "U9 a SKILL.md bare prose mention does not count" scripts/tools/skillbare.sh
+live 1 "U15 a trailing # comment inside a SKILL.md fenced block does not count" scripts/tools/skilltrail.sh
+live 1 "U16 a SKILL.md under a fixtures/ path does not count" scripts/tools/fixskill.sh
 live 1 "U10 a commented-out workflow step does not count" scripts/tools/wfcomment.sh
 live 1 "U11 a package.json test script does not count" scripts/tools/pkgtest.sh
 live 1 "U12 a script nothing names" scripts/tools/lonely.sh

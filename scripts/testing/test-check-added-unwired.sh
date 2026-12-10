@@ -225,7 +225,7 @@ cp "$CHECK" "$R/scripts/testing/check-added-unwired.sh"
 cp "$HERE/check-live-caller.sh" "$R/scripts/testing/check-live-caller.sh"
 cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
 printf 'bash scripts/handover/wired.sh\nnode scripts/handover/wired.mjs\nbash scripts/cr/panel-first-pass.sh\n' > "$R/scripts/ci/run-shell-tests.sh"
-printf '#!/usr/bin/env bash\n# bash scripts/tools/cmt.sh\nbash "$dir/real.sh"\n. scripts/tools/libreal.sh\nbash scripts/ci/check-foo.sh\nbash scripts/tools/lonely-gate.sh\n' > "$R/scripts/handover/wired.sh"
+printf '#!/usr/bin/env bash\n# bash scripts/tools/cmt.sh\nbash "$dir/real.sh"\n. scripts/tools/libreal.sh\nbash scripts/ci/check-foo.sh\nbash scripts/tools/lonely-gate.sh\nbash scripts/tools/gate-x.sh\n' > "$R/scripts/handover/wired.sh"
 printf '// scripts/tools/jscmt.mjs\nexport {}\n' > "$R/scripts/handover/wired.mjs"
 printf '#!/usr/bin/env bash\npython3 scripts/cr/prefilter-rerank.py\n' > "$R/scripts/cr/panel-first-pass.sh"
 printf '#!/usr/bin/env bash\nbash scripts/tools/testonly.sh\n' > "$R/scripts/handover/test-wired.sh"
@@ -244,6 +244,7 @@ done
 printf '#!/usr/bin/env bash\n# standalone-cli: operator — run by hand when rotating keys\n:\n' > "$R/scripts/tools/opcli.sh"
 printf '#!/usr/bin/env bash\n# standalone-cli: operator — run by hand when rotating keys\n:\n' > "$R/scripts/tools/opcli2.sh"
 printf '#!/usr/bin/env bash\n# standalone-cli: chief — run by hand\n:\n' > "$R/scripts/tools/lonely-gate.sh"
+printf '#!/usr/bin/env bash\n# standalone-cli: chief — run by hand\n:\n' > "$R/scripts/tools/gate-x.sh"
 printf '#!/usr/bin/env bash\n# standalone-cli: operator — run by hand\n:\n' > "$R/scripts/ci/check-foo.sh"
 printf '#!/usr/bin/env bash\nbash scripts/tools/islandB.sh\n' > "$R/scripts/tools/islandA.sh"
 printf 'export {}\n' > "$R/scripts/tools/mdonly.mjs"
@@ -273,6 +274,7 @@ added 0 "C12 GREEN: a sourced line in a wired script" scripts/tools/libreal.sh
 added 0 "C13 GREEN: a SKILL.md fenced shell block" scripts/tools/skillfence.sh
 added 0 "C14 GREEN: a standalone-cli: operator declaration on an ordinary name" scripts/tools/opcli.sh
 added 1 "C15 RED: standalone-cli on scripts/ci/check-foo.sh is refused" scripts/ci/check-foo.sh
+added 1 "C16b RED: standalone-cli on a gate- prefixed name is refused" scripts/tools/gate-x.sh
 added 1 "C16 RED: standalone-cli on a *-gate.sh name is refused" scripts/tools/lonely-gate.sh
 rc=0; out=$(cd "$R" && ADDED_UNWIRED_PR_BODY=$'## Summary\nx\n\nRemaining: the shadow rows accumulate after merge\n' bash scripts/testing/check-added-unwired.sh HEAD scripts/tools/opcli2.sh 2>&1) || rc=$?
 { [ "$rc" -eq 1 ] && grep -q 'accumulation' <<<"$out"; } \

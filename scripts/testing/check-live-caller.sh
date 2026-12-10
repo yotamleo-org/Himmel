@@ -113,14 +113,15 @@ lc_names() {
 
 lc_skill_entry() {
   case "$1" in
-    marketplace/plugins/*/skills/*/SKILL.md|.claude/skills/*/SKILL.md|marketplace/plugins/*/commands/*.md) ;;
+    marketplace/plugins/*/skills/*/SKILL.md|.claude/skills/*/SKILL.md|.agents/skills/*/SKILL.md|marketplace/plugins/*/commands/*.md) ;;
     *) return 1 ;;
   esac
-  lc_show "$1" | lc_strip_md_exec | grep -cE -- "$2" >/dev/null
+  grep -qE "$ALLOW_PATH_RE" <<<"$1" && return 1
+  lc_show "$1" | lc_strip_md_exec | lc_strip_hash | grep -cE -- "$2" >/dev/null
 }
 
 lc_code_file() {
-  case "$1" in scripts/*|marketplace/*) ;; *) return 1 ;; esac
+  case "$1" in scripts/*|marketplace/*|.github/scripts/*) ;; *) return 1 ;; esac
   case "$1" in *.sh|*.bash|*.py|*.js|*.mjs|*.cjs|*.ts|*.tsx) return 0 ;; esac
   [[ $(git ls-tree "$ref" -- "$1") == 100755* ]]
 }
