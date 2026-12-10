@@ -149,6 +149,8 @@ STUB_BODY="$COV" pw_run full
 notcontains "7b a PR owing no proof prints nothing" "$out" "] 7b."
 STUB_BODY="$COV| a table cell | owed -> proof on an unwired script | FAIL |\n" pw_run full
 notcontains "7b prose that only mentions owed -> proof is not an owed ask" "$out" "] 7b."
+STUB_BODY="$COV\n11061 live proof: owed → proof by 2026-12-05\n" pw_run full
+notcontains "7b the PR 5894 owed line without a bar is not judged as an owed ask" "$out" "] 7b."
 STUB_BODY="$COV$OWED$PROOF_OK" pw_run full
 contains "7b a complete bar with a wired command passes" "$out" "[PASS] 7b. proof bar"
 STUB_BODY="$COV$OWED" pw_run full
