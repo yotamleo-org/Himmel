@@ -379,18 +379,19 @@ case "$CMD" in
         fi
         row="$(printf '%s' "$METADATA" | jq -c --arg ref "$ID" --argjson e "$NOW" --arg chief "${CHIEF:-}" --arg key "$KEY" \
             '{op: "close", ref: $ref, ts: ($e | todate), epoch: $e, chief: $chief, key: $key} + .')" || exit 4
-        printf '%s\n' "$row" >> "$F" || exit 4
         if [ "$PROOF_RESULT" = FAIL ]; then
             fticket="${TICKET:-$pkey}"
             if [ -n "$fticket" ] && [ "$(mirror_status "$fticket")" = Done ]; then
                 n=$(( $(jq -s '[.[] | select(.op == "add")] | length' "$F") + 1 ))
-                jq -nc --arg id "o$n" --argjson e "$NOW" --arg chief "${CHIEF:-}" --arg key "$fticket" --arg src "$ID" \
+                guard_row="$(jq -nc --arg id "o$n" --argjson e "$NOW" --arg chief "${CHIEF:-}" --arg key "$fticket" --arg src "$ID" \
                     '{op: "add", id: $id, ts: ($e | todate), epoch: $e, chief: $chief, kind: "step", key: $key,
                       text: ("proof " + $src + " FAILED on " + $key + " while it is Done: reopen the ticket or file a fix ticket; a proof row of it is not rewoken without a newer fix commit"),
                       actor: "chief", action: "proof-failed-on-done", source_id: $src, capability: "reopen or fix ticket",
-                      wake: "ticket reopened or fix ticket filed", due: ($e | todate | .[0:10])}' >> "$F" || exit 4
+                      wake: "ticket reopened or fix ticket filed", due: ($e | todate | .[0:10])}')" || exit 4
+                row="$row"$'\n'"$guard_row"
             fi
         fi
+        printf '%s\n' "$row" >> "$F" || exit 4
         persist
         ;;
     rewake)

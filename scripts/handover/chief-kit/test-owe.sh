@@ -764,7 +764,9 @@ check "12495-rewake-after-pass (control): rewake passes" "$rc" "0"
 newb; proofstep >/dev/null
 bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9102 --text 'another ticket' --metadata '{"actor":"proof","due":"2026-12-05","action":"next-step","source_pr":9002}' >/dev/null
 mirror ACME-9101 Done
-failclose o1 ACME-9101 >/dev/null 2>&1
+failclose o1 ACME-9101 >/dev/null 2>&1; rc=$?
+check "12495-rewake-other-key (control): the FAIL close itself succeeded" "$rc" "0"
+check "12495-rewake-other-key (control): the failed key has its guard row" "$(pfod ACME-9101)" "1"
 out="$(rewake --id o2 --wake now --reason r)"; rc=$?
 check "12495-rewake-other-key (control): a FAIL on one key does not block another key" "$rc" "0"
 
