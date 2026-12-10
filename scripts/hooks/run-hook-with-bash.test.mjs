@@ -4951,7 +4951,8 @@ const SCOPE_PLUGIN_GUARD = join(HERE, '../../marketplace/plugins/himmel-ops/scri
 const SCOPE_GIT_ID = ['-c', 'user.email=scope@example.invalid', '-c', 'user.name=scope', '-c', 'commit.gpgsign=false'];
 
 function scopeGit(cwd, ...args) {
-  const run = spawnSync('git', ['-C', cwd, ...SCOPE_GIT_ID, ...args], { encoding: 'utf8' });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  const run = spawnSync('git', ['-C', cwd, ...SCOPE_GIT_ID, ...args], { encoding: 'utf8', env });
   assert.equal(run.status, 0, run.stderr);
   return run.stdout.trim();
 }
@@ -5138,6 +5139,19 @@ test('scope C5: the Codex shape classifies by the payload cwd even when it is ou
       env: { HIMMEL_REPO: plain },
       procCwd: fx.foreign,
     });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope C6: a git lookup that finds the common dir but cannot find a work tree keeps fail-closed', () => {
+  const fx = scopeFixture();
+  try {
+    const bare = join(fx.root, 'bare.git');
+    scopeGit(fx.root, 'init', '-q', '--bare', bare);
+    const run = scopeRun(fx, { cwd: bare, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh' });
     assert.equal(run.status, 2, run.stderr);
     assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
   } finally {

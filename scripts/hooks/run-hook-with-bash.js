@@ -1372,7 +1372,8 @@ function pluginLocalCopy(base) {
 }
 
 function isUnderDir(dir, root) {
-  return dir === root || dir.startsWith(root.endsWith('/') ? root : `${root}/`);
+  const rel = path.relative(root, dir);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 function inHimmelScope(dir) {
