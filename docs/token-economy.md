@@ -24,10 +24,10 @@ can still draw on extra usage if your plan has it turned on.
 
 ## What a run checks before heavy work
 
-- **Before it launches.** Every scheduled or armed run, and every worker the
+- **Before it launches.** Every scheduled run, every scheduled launch, and every worker the
   chief starts, first runs `scripts/lib/usage-preflight.sh`. It refuses to start
   when either window is at or over the ceiling (`CADENCE_USAGE_MAX_PCT`, 100 % by
-  default). Armed runs and workers the chief starts are also refused when
+  default). Scheduled launches and workers the chief starts are also refused when
   `HIMMEL_FLEET_CAP` sessions are already running; other scheduled runs check
   only usage. When it cannot read fresh figures it lets the run go ahead and
   says so.
@@ -45,7 +45,7 @@ can still draw on extra usage if your plan has it turned on.
 
 Run `bash scripts/lib/usage-preflight.sh` yourself to see both figures and the
 usage verdict a run would get now. A manual run reports how many sessions are
-running but is never refused at `HIMMEL_FLEET_CAP`; only an armed run or a
+running but is never refused at `HIMMEL_FLEET_CAP`; only a scheduled launch or a
 worker launch is, so compare that count with the cap yourself.
 
 ## For maintainers
