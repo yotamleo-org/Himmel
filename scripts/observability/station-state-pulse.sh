@@ -47,8 +47,9 @@ FAILED=""
 
 step_done() {
     local id="$1" rc="$2" note="$3"
-    state_health_record "$HEALTH_DIR" "$id" "$rc" "$note" || { FAILED="${FAILED:+$FAILED; }$id health-record-unwritable"; return 0; }
     [ "$rc" -eq 0 ] || FAILED="${FAILED:+$FAILED; }$id rc=$rc"
+    state_health_record "$HEALTH_DIR" "$id" "$rc" "$note" || FAILED="${FAILED:+$FAILED; }$id health-record-unwritable"
+    return 0
 }
 
 step_run() {
@@ -82,10 +83,20 @@ step_station() {
         step_skip station_sync "baseline"
         return 0
     fi
-    if [ "$rec" = "$head" ]; then step_skip station_sync "origin-main-unchanged"; return 0; fi
+    filelist="$STATE_DIR/state-pulse-files.txt"
+    if [ "$rec" = "$head" ]; then
+        case "$cur" in
+            *_stale*)
+                : > "$filelist" || { step_done station_sync 1 "cannot write $filelist"; return 0; }
+                step_run station_sync 900 "${sync[@]}" --files "$filelist"
+                rm -f "$filelist"
+                ;;
+            *) step_skip station_sync "origin-main-unchanged" ;;
+        esac
+        return 0
+    fi
     out="$("${PULSE_GIT:-git}" -C "$repo" diff --name-only "$rec..$head" 2>&1)"; rc=$?
     if [ "$rc" -ne 0 ]; then step_done station_sync "$rc" "git diff $rec..$head failed: $out"; return 0; fi
-    filelist="$STATE_DIR/state-pulse-files.txt"
     printf '%s\n' "$out" > "$filelist" || { step_done station_sync 1 "cannot write $filelist"; return 0; }
     step_run station_sync 900 "${sync[@]}" --files "$filelist"
     rm -f "$filelist"
@@ -148,6 +159,7 @@ cmd_run() {
     flock -n 8 || return 0
     [ ! -f "$LOG" ] || [ "$(wc -c < "$LOG")" -lt 1000000 ] || mv -f "$LOG" "$LOG.prev"
     repo="$(resolve_primary)" || { echo "station-state-pulse: cannot resolve the primary checkout" >&2; return 1; }
+    if [ -e "$CHIEF_TARGET" ] && ! jq -e . "$CHIEF_TARGET" >/dev/null 2>&1; then FAILED="chief-target unreadable"; fi
     doc="$(newest_chief_doc)"
     if [ -n "$doc" ]; then bucket="$(dirname "$doc")"; stem="$(basename "$doc" .md)"; fi
     step_station "$repo" "$bucket" "$stem"
@@ -214,6 +226,7 @@ cmd_arm() {
     bash_bin="$(command -v bash)"
     CRON_ENTRY="*/15 * * * * \"$bash_bin\" \"${root//%/\\%}/scripts/observability/station-state-pulse.sh\" run >> \"${LOG//%/\\%}\" 2>&1 # $TASK_NAME"
     if [ "$dry" -eq 1 ]; then echo "DRY station-state-pulse: would install: $CRON_ENTRY"; return 0; fi
+    mkdir -p "$STATE_DIR" || { echo "ERR station-state-pulse: cannot create $STATE_DIR for the cron log" >&2; return 4; }
     crontab_locked_rmw "$CRONTAB_BIN" cron_add_edit || { echo "ERR station-state-pulse: crontab install failed" >&2; return 4; }
     echo "station-state-pulse ARMED: cron (status: bash scripts/observability/station-state-pulse.sh status)"
 }
@@ -255,9 +268,9 @@ cmd_disarm() {
     [ -z "$(cron_line)" ] || had=1
     if [ "$had" -eq 0 ]; then echo "station-state-pulse: nothing armed, disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY station-state-pulse: would disable the timer, remove its units and the $TASK_NAME crontab line"; return 0; fi
-    if unit_active; then "$SC" --user disable --now "$UNIT_BASE.timer" >/dev/null 2>&1 || true; fi
-    rm -f "$UNIT_DIR/$UNIT_BASE.service" "$UNIT_DIR/$UNIT_BASE.timer"
-    if unit_active; then "$SC" --user daemon-reload >/dev/null 2>&1 || true; fi # t13b-ok: operator-run disarm reloads the user manager, starts nothing
+    if timer_enabled; then "$SC" --user disable --now "$UNIT_BASE.timer" >/dev/null 2>&1 || { echo "ERR station-state-pulse: disabling the timer failed, nothing was removed" >&2; return 4; }; fi
+    rm -f "$UNIT_DIR/$UNIT_BASE.service" "$UNIT_DIR/$UNIT_BASE.timer" || { echo "ERR station-state-pulse: cannot remove the unit files in $UNIT_DIR" >&2; return 4; }
+    if unit_active; then "$SC" --user daemon-reload >/dev/null 2>&1 || { echo "ERR station-state-pulse: systemctl --user daemon-reload failed" >&2; return 4; }; fi # t13b-ok: operator-run disarm reloads the user manager, starts nothing
     if [ -n "$(cron_line)" ]; then crontab_locked_rmw "$CRONTAB_BIN" cron_drop_edit || return 4; fi
     echo "station-state-pulse: disarmed"
 }

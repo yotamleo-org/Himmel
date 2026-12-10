@@ -119,6 +119,27 @@ check "6 a run while one is in flight exits 0" "$rc" 0
 check "6 and calls nothing" "$calls" ""
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo aaa > "$W/head"; echo "BEHIND:usage_stale" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+contains "11 stale markers on an unchanged origin/main are re-judged through a sync" "$calls" "sync --files"
+lacks "11 and are not healed" "$calls" "--heal"
+
+cp "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.good"; printf 'not json' > "$PULSE_STATE_DIR/cp/chief-target.json"
+fresh; run_pulse
+check "12 an unreadable chief registry fails the run" "$rc" 1
+contains "12 and names the registry" "$out" "chief-target"
+contains "12 and raises the alert instead of clearing it" "$calls" "alert fail station-pulse"
+cp "$W/ct.good" "$PULSE_STATE_DIR/cp/chief-target.json"
+
+if [ "$(id -u)" -ne 0 ]; then
+    mkdir -p "$W/hro"; chmod 555 "$W/hro"
+    fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo bbb > "$W/head"; SYNC_RC=1 PULSE_HEALTH_DIR="$W/hro" run_pulse
+    check "13 a failed sync exits 1 even when its health record cannot be written" "$rc" 1
+    check "13 and keeps the old head so the next run retries" "$(cat "$PULSE_STATE_DIR/state-pulse-head")" aaa
+    chmod 755 "$W/hro"
+else
+    echo "ok - 13 skipped: root writes a read-only directory"
+fi
+
 cat > "$W/systemctl" <<'EOF'
 #!/usr/bin/env bash
 echo "systemctl $*" >> "$PULSE_CALLS"
@@ -126,7 +147,7 @@ case "$*" in
     "--user show-environment") [ ! -e "$SC_DOWN" ] ;;
     "--user is-enabled himmel-state-pulse.timer") [ -e "$SC_ENABLED" ] ;;
     "--user enable --now himmel-state-pulse.timer") : > "$SC_ENABLED" ;;
-    "--user disable --now himmel-state-pulse.timer") rm -f "$SC_ENABLED" ;;
+    "--user disable --now himmel-state-pulse.timer") [ ! -e "$SC_FAIL_DISABLE" ] && rm -f "$SC_ENABLED" ;;
     *) exit 0 ;;
 esac
 EOF
@@ -140,7 +161,7 @@ elif [ "$1" = "-" ]; then
 fi
 EOF
 chmod +x "$W/systemctl" "$W/crontab"
-export PULSE_SYSTEMCTL="$W/systemctl" PULSE_CRONTAB="$W/crontab" SC_DOWN="$W/sc-down" SC_ENABLED="$W/sc-enabled" CRON_FILE="$W/cron.txt"
+export PULSE_SYSTEMCTL="$W/systemctl" PULSE_CRONTAB="$W/crontab" SC_DOWN="$W/sc-down" SC_ENABLED="$W/sc-enabled" SC_FAIL_DISABLE="$W/sc-fail-disable" CRON_FILE="$W/cron.txt"
 rm -f "$SC_DOWN" "$SC_ENABLED" "$CRON_FILE"; : > "$PULSE_CALLS"
 
 check "7 status of an unarmed pulse says not armed" "$(bash "$SCRIPT" status | head -n 1)" "not armed  HIMMEL-StatePulse"
@@ -195,5 +216,19 @@ bash "$SCRIPT" arm >/dev/null 2>&1
 check "9 arming the timer drops a leftover cron line, so the two never double-run" "$(grep -c HIMMEL-StatePulse "$CRON_FILE")" 0
 bash "$SCRIPT" disarm >/dev/null 2>&1
 bash "$SCRIPT" bogus >/dev/null 2>&1; check "10 an unknown subcommand exits 64" "$?" 64
+
+: > "$SC_DOWN"; rm -rf "$W/newstate"
+PULSE_STATE_DIR="$W/newstate" bash "$SCRIPT" arm >/dev/null 2>&1
+check "14 arming into a station with no state dir creates it, so the cron log can open" "$([ -d "$W/newstate" ] && echo yes || echo no)" yes
+PULSE_STATE_DIR="$W/newstate" bash "$SCRIPT" disarm >/dev/null 2>&1
+
+contains "15 the service timeout covers the summed step budgets" "$(cat "$REPO_ROOT/scripts/station-ops/units/himmel-state-pulse.service")" "TimeoutStartSec=2100"
+
+rm -f "$SC_DOWN" "$SC_ENABLED"; bash "$SCRIPT" arm >/dev/null 2>&1; : > "$SC_FAIL_DISABLE"
+out="$(bash "$SCRIPT" disarm 2>&1)"; rc=$?
+check "16 a disarm whose timer cannot be disabled exits 4" "$rc" 4
+contains "16 and says so" "$out" "ERR"
+check "16 and keeps the unit files, since the timer is still enabled" "$(find "$W/units" -type f | wc -l | tr -d ' ')" 2
+rm -f "$SC_FAIL_DISABLE"; bash "$SCRIPT" disarm >/dev/null 2>&1
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

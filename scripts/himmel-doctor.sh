@@ -2941,7 +2941,11 @@ check_c129_state_health() {
     }
     if [ "$DO_FIX" = 1 ]; then
         c129_heal "$reg" "$out"
-        out="$(state_health_eval "$reg" "$dir")" || out=""
+        out="$(state_health_eval "$reg" "$dir")" || {
+            emit FAIL C129-state-health "the state-health registry could not be read after the heal, so no store was judged: $reg" \
+                "make the registry readable, or unset HIMMEL_STATE_HEALTH_REGISTRY"
+            return 0
+        }
     fi
     while IFS= read -r line; do
         case "$line" in
