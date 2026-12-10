@@ -35,7 +35,7 @@ describe('init-cli --discover project resolution (portability)', () => {
 });
 
 const KEYRING_STUB = resolve(__dirname, '..', '..', '..', 'scripts', 'lib', 'fixtures', 'keyring-stub.sh');
-function stubbedRun(args, items = {}, locked = false, conf = '') {
+function stubbedRun(args, items = {}, locked = false, conf = '', opts = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'himmel-initcli-kr-'));
   if (conf) { mkdirSync(join(dir, 'conf')); writeFileSync(join(dir, 'conf', 'himmel.conf'), conf); }
   expect(spawnSync('bash', ['-c', 'TMP="$1"; . "$2"', '_', dir, KEYRING_STUB], { encoding: 'utf8' }).status).toBe(0);
@@ -45,8 +45,18 @@ function stubbedRun(args, items = {}, locked = false, conf = '') {
   const env = { ...process.env, PATH: `${join(dir, 'kbin')}:${process.env.PATH}`, KSTUB_STORE: store, KSTUB_LOG: join(dir, 'keyring.log'),
     KSTUB_LOCKED: String(locked), DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(dir, 'stub-bus')}`, HIMMEL_CONFIG_DIR: join(dir, 'conf') };
   for (const k of ['JIRA_EMAIL', 'JIRA_API_TOKEN', 'JIRA_BASE_URL', 'JIRA_PROJECT_KEY', 'JIRA_PROJECTS', 'CREDENTIALS_DIRECTORY', 'HIMMEL_SECRETS_KEYRING']) delete env[k];
-  const r = spawnSync(process.execPath, [initCli, ...args, '--env-path', envFile], { encoding: 'utf8', env });
-  return { r, store, envFile };
+  const spy = join(dir, 'spy.log');
+  if (opts.spy) {
+    const sbin = join(dir, 'sbin');
+    mkdirSync(sbin);
+    const needle = join(dir, 'needle');
+    writeFileSync(needle, opts.spy);
+    writeFileSync(join(sbin, 'secret-tool'),
+      `#!/usr/bin/env bash\n{ printf 'ARGV %s\\n' "$*"; if env | grep -qF -f ${JSON.stringify(needle)}; then echo ENV-LEAK; else echo ENV-CLEAN; fi; } >>${JSON.stringify(spy)}\nexec ${JSON.stringify(join(dir, 'kbin', 'secret-tool'))} "$@"\n`, { mode: 0o755 });
+    env.PATH = `${sbin}:${env.PATH}`;
+  }
+  const r = spawnSync(process.execPath, [initCli, ...args, '--env-path', envFile], { encoding: 'utf8', env, input: opts.input });
+  return { r, store, envFile, spy, log: join(dir, 'keyring.log') };
 }
 
 describe('init-cli with credentials in the keyring', () => {
@@ -93,5 +103,55 @@ describe('init-cli with credentials in the keyring', () => {
     expect(r.stdout.trim()).toBe('env-written');
     expect(readFileSync(envFile, 'utf8')).toBe('JIRA_EMAIL=new@example.invalid\nJIRA_API_TOKEN=new-fixture-token\n');
     expect(readFileSync(store, 'utf8')).toBe('');
+  });
+
+  const TOK = 'stdin-fixture-token-9f3a';
+  const base = ['--write-env', '--email', 'new@example.invalid', '--base-url', 'https://fixture.invalid'];
+
+  it('--token-stdin stores the token from stdin in the keyring; it is in no argv, env, stdout or stderr', () => {
+    const { r, store, envFile, spy, log } = stubbedRun([...base, '--token-stdin'], {}, false, '', { input: `${TOK}\n`, spy: TOK });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(store, 'utf8')).toContain(`service=himmel key=JIRA_API_TOKEN scope=user\t${TOK}`);
+    expect(readFileSync(envFile, 'utf8')).not.toContain(TOK);
+    expect(r.stdout + r.stderr).not.toContain(TOK);
+    expect(r.stderr).not.toContain('--token-stdin is preferred');
+    expect(readFileSync(log, 'utf8')).not.toContain(TOK);
+    const seen = readFileSync(spy, 'utf8');
+    expect(seen).toContain('ARGV store');
+    expect(seen).not.toContain(TOK);
+    expect(seen).toContain('ENV-CLEAN');
+    expect(seen).not.toContain('ENV-LEAK');
+  });
+
+  it.each([['LF', '\n'], ['CRLF', '\r\n'], ['no newline', '']])('--token-stdin stores the bare token when stdin ends with %s', (_name, tail) => {
+    const { r, store } = stubbedRun([...base, '--token-stdin'], {}, false, '', { input: `${TOK}${tail}` });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(store, 'utf8')).toContain(`JIRA_API_TOKEN scope=user\t${TOK}\n`);
+  });
+
+  it('--token together with --token-stdin exits 2 and echoes neither value', () => {
+    const { r, store } = stubbedRun([...base, '--token', 'argv-fixture-token', '--token-stdin'], {}, false, '', { input: `${TOK}\n` });
+    expect(r.status).toBe(2);
+    expect(r.stdout + r.stderr).not.toContain('argv-fixture-token');
+    expect(r.stdout + r.stderr).not.toContain(TOK);
+    expect(readFileSync(store, 'utf8')).toBe('');
+  });
+
+  it('--token-stdin with empty stdin is refused with a non-zero exit naming the problem', () => {
+    const { r, store } = stubbedRun([...base, '--token-stdin'], {}, false, '', { input: '\n' });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('--token-stdin');
+    expect(r.stderr).toContain('empty');
+    expect(readFileSync(store, 'utf8')).toBe('');
+  });
+
+  it('--token still works but prints a one-line stderr notice that never echoes the token', () => {
+    const { r, store } = stubbedRun([...base, '--token', 'argv-fixture-token']);
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(store, 'utf8')).toContain('argv-fixture-token');
+    expect(r.stderr.trim().split('\n')).toHaveLength(1);
+    expect(r.stderr).toContain('--token-stdin is preferred');
+    expect(r.stderr).not.toContain('argv-fixture-token');
+    expect(r.stdout).not.toContain('argv-fixture-token');
   });
 });
