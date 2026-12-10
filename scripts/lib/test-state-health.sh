@@ -50,6 +50,8 @@ state_health_eval "$W/none.tsv" "$W/health" >/dev/null; check "6 an unreadable r
 HIMMEL_STATE_HEALTH_ALLOW_DIR="$W/other" state_health_eval "$W/reg.tsv" "$W/health" >/dev/null; check "7 a registry outside the allowed directory is refused" "$?" 2
 HIMMEL_STATE_HEALTH_ALLOW_DIR="$W/other" state_health_eval "$W/other/../reg.tsv" "$W/health" >/dev/null; check "7 and a .. path out of it is refused too" "$?" 2
 HIMMEL_STATE_HEALTH_ALLOW_DIR="" state_health_eval "$W/reg.tsv" "$W/health" >/dev/null; check "7 with no allowed directory only the repo registry is read" "$?" 2
+state_health_skip "$W/health" gone
+case "$(state_health_eval "$W/reg.tsv" "$W/health")" in *"CRITICAL gone"*) echo "FAIL - 8 a skip before any build of a store that was never written stays quiet"; fails=$((fails+1)) ;; *) echo "ok - 8 a skip before any build of a store that was never written stays quiet" ;; esac
 state_health_record "$W/health" fresh 124 "boom"
 state_health_skip "$W/health" fresh; state_health_skip "$W/health" fresh
 contains "8 two skips in a row count" "$(cat "$W/health/fresh.json")" '"consecutive_skips":2'

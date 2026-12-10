@@ -2926,7 +2926,7 @@ check_c129_state_health() {
     done <<< "$out"
     if [ -n "$crit" ]; then
         emit FAIL C129-state-health "a periodic state store is stale or its writer failed: $crit" \
-            "run bash scripts/handover/chief-kit/station-sync.sh: it runs the usage build and records its result, which clears a failed-writer finding; a direct bash scripts/usage/usage-compute.sh --budget-seconds 90 only refreshes the data, so check what is meant to call it"
+            "run the writer the registry $reg names for each id above; for usage that is bash scripts/handover/chief-kit/station-sync.sh, which runs the build and records its result (a direct bash scripts/usage/usage-compute.sh --budget-seconds 90 refreshes the data but does not clear a failed-writer finding); for another id, its scheduled cadence is what failed"
     elif [ -n "$warn" ]; then
         emit WARN C129-state-health "a periodic state writer is skipping: $warn" "read its ~/.himmel/state/health record"
     else
