@@ -1,3 +1,4 @@
+// Promise: a claudex lane row or routing entry reappearing in lanes.json or routing-table.json fails this test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
