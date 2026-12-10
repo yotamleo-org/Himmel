@@ -293,6 +293,7 @@ has "quota low: the report is complete" "$O" "| jobs | 50 |"
 has "quota low: it said it was waiting for the reset" "$O" "waiting"
 eq "quota low: the wait is the earliest reset (about 600 s)" "$(awk 'NR == 1 && $1 >= 590 && $1 <= 610 { print "ok" }' "$TMP/slept")" "ok"
 
+now=$(date +%s)
 printf 'read\tgraphql\t0\t5000\t%s\t%s\tok\n' "$((now + 300))" "$now" > "$TMP/quota/quota.tsv"
 rm -f "$TMP/slept"
 O=$(PATH="$TMP/nosleep:$TMP/pbin:$PATH" CI_METRICS_SLEEP="$TMP/qsleep.sh" GH_LOG="$TMP/gh-pool.log" GH_RUNS="$LIVE/runs-page.json" GH_GQL="$LIVE/graphql.json" GH_REST_JOBS="$LIVE/rest-jobs.json" \

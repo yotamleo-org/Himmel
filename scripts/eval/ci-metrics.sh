@@ -16,16 +16,14 @@ die() { echo "ci-metrics: $2" >&2; exit "$1"; }
 . "$(cd "$(dirname "$SELF")" && pwd)/../lib/gh-quota.sh"
 
 pool_wait() {
-  local now t b r best="" secs=60
+  local b="$1" now t r best="" secs=60
   now=$(date +%s)
   for t in main read read2; do
-    for b in core graphql; do
-      ghq_read "$t" "$b" || continue
-      [ "$GHQ_STATE" = refused ] || { [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "${GHQ_SCAN_FLOOR:-500}" ]; } || continue
-      r="$GHQ_RESET"
-      ghb_reset_sane "$r" && [ "$r" -gt "$now" ] || continue
-      if [ -z "$best" ] || [ "$r" -lt "$best" ]; then best="$r"; fi
-    done
+    ghq_read "$t" "$b" || continue
+    [ "$GHQ_STATE" = refused ] || { [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "${GHQ_SCAN_FLOOR:-500}" ]; } || continue
+    r="$GHQ_RESET"
+    ghb_reset_sane "$r" && [ "$r" -gt "$now" ] || continue
+    if [ -z "$best" ] || [ "$r" -lt "$best" ]; then best="$r"; fi
   done
   [ -z "$best" ] || secs=$((best - now + 2))
   echo "ci-metrics: GitHub read quota exhausted; waiting ${secs}s for the reset" >&2
@@ -38,7 +36,7 @@ gh_pool() {
     gh_read "$@"; rc=$?
     [ "$rc" -eq 75 ] && [ "$waits" -lt 3 ] || return "$rc"
     waits=$((waits + 1))
-    pool_wait
+    pool_wait core
   done
 }
 
@@ -65,7 +63,7 @@ if [ "${1:-}" = "--runjobs" ]; then
       if [ -n "${CI_METRICS_CACHE:-}" ]; then cp "$out.ndjson" "$CI_METRICS_CACHE/rj.$rid.ndjson"; fi
       sleep "$PACE"; exit 0
     fi
-    if grep -qiE 'rate limit|HTTP 403|HTTP 429' "$out.err" "$out.raw" 2>/dev/null; then pool_wait; else sleep 10; fi
+    if grep -qiE 'rate limit|HTTP 403|HTTP 429' "$out.err" "$out.raw" 2>/dev/null; then pool_wait core; else sleep 10; fi
   done
   echo "ci-metrics: WARN run jobs fetch failed for run $rid ($(head -c 100 "$out.err")); its cancelled jobs are judged by started_at alone" >&2
   : > "$out.ndjson"; exit 0
@@ -95,7 +93,7 @@ if [ "${1:-}" = "--prs" ]; then
           && jq -c "$f" "$out.raw" > "$out.page"; then
           got=1; break
         fi
-        if grep -qiE 'rate limit|HTTP 403|HTTP 429' "$out.err" "$out.raw" 2>/dev/null; then pool_wait; else sleep 10; fi
+        if grep -qiE 'rate limit|HTTP 403|HTTP 429' "$out.err" "$out.raw" 2>/dev/null; then pool_wait graphql; else sleep 10; fi
       done
       [ "$got" -eq 1 ] || { echo "ci-metrics: merged PRs fetch failed: $(head -c 300 "$out.err") $(head -c 300 "$out.raw")" >&2; exit 1; }
       if [ -n "${CI_METRICS_CACHE:-}" ]; then cp "$out.page" "$CI_METRICS_CACHE/$key.json"; fi
@@ -133,7 +131,7 @@ if [ "${1:-}" = "--gql" ]; then
       if [ -n "${CI_METRICS_CACHE:-}" ]; then cp "$out.ndjson" "$CI_METRICS_CACHE/$key.ndjson"; fi
       sleep "$PACE"; exit 0
     fi
-    if grep -qiE 'rate limit|HTTP 403|HTTP 429' "$out.err" "$out.raw" 2>/dev/null; then pool_wait; else sleep 10; fi
+    if grep -qiE 'rate limit|HTTP 403|HTTP 429' "$out.err" "$out.raw" 2>/dev/null; then pool_wait graphql; else sleep 10; fi
   done
   echo "ci-metrics: graphql $mode fetch failed for $idsf: $(head -c 300 "$out.err") $(head -c 300 "$out.raw")" >&2; exit 1
 fi
