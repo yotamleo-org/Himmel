@@ -4976,17 +4976,18 @@ function scopeFixture() {
   return { root, himmel, sibling, foreign, adopted, plugin };
 }
 
-function scopeRun(fx, { cwd, flag, name, env = {}, project = cwd, script, tool = 'Bash', procCwd }) {
+function scopeRun(fx, { cwd, flag, name, env = {}, project = cwd, script, tool = 'Bash', procCwd, command }) {
   const display = `${flag}=1`;
   const hookScript = script === undefined ? join(project, 'scripts', 'hooks', name) : script;
   const childEnv = { PATH: process.env.PATH, HIMMEL_REPO: fx.himmel, ...env };
+  if (childEnv.HIMMEL_REPO === null) delete childEnv.HIMMEL_REPO;
   if (project !== null) childEnv.CLAUDE_PROJECT_DIR = project;
   childEnv[flag] = '1';
   return spawnSync(process.execPath, [LAUNCHER, '--optional', '--fail-closed-when', display, hookScript], {
     encoding: 'utf8',
     env: childEnv,
     ...(procCwd ? { cwd: procCwd } : {}),
-    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: {}, cwd }),
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: command === undefined ? {} : { command }, cwd }),
   });
 }
 
@@ -5194,6 +5195,52 @@ test('scope D4: the chief kill guard protects the station, so it is never skippe
     const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-kill.sh' });
     assert.equal(run.status, 2, run.stderr);
     assert.equal(run.stderr, SCOPE_MISSING('guard-chief-kill', 'HIMMEL_CONSOLE=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+const SCOPE_REAL_REPO = join(HERE, '..', '..');
+const SCOPE_CHIEF_ENV = {
+  HIMMEL_CONSOLE_DOC: '/x/N-chief.md',
+  CHIEF_KILL_OK: '',
+  CLAUDE_PID: '999999',
+  SESSION_NAME_CMDLINE_FILE: '/nonexistent/scope-cmdline',
+  SESSION_NAME_REGISTRY_FILE: '/nonexistent/scope-registry.json',
+};
+
+test('scope E1: the chief kill guard runs from the himmel checkout in a foreign repo and allows a benign call', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-kill.sh', env: { HIMMEL_REPO: SCOPE_REAL_REPO, ...SCOPE_CHIEF_ENV }, command: 'echo ok' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stderr, '');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope E2: the himmel checkout copy of the chief kill guard really enforces in a foreign repo', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-kill.sh', env: { HIMMEL_REPO: SCOPE_REAL_REPO, ...SCOPE_CHIEF_ENV }, command: 'pkill -f anything' });
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /guard-chief-kill: DENIED/);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope E3: an unset, non-himmel or unreadable HIMMEL_REPO keeps the chief kill guard failing closed', () => {
+  const fx = scopeFixture();
+  try {
+    mkdirSync(join(fx.himmel, 'scripts', 'hooks'), { recursive: true });
+    writeFileSync(join(fx.himmel, 'scripts', 'hooks', 'guard-chief-kill.sh'), '#!/usr/bin/env bash\nexit 0\n');
+    for (const repo of [null, fx.himmel, join(fx.root, 'absent')]) {
+      const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-kill.sh', env: { HIMMEL_REPO: repo }, command: 'echo ok' });
+      assert.equal(run.status, 2, `${repo}: ${run.stderr}`);
+      assert.equal(run.stderr, SCOPE_MISSING('guard-chief-kill', 'HIMMEL_CONSOLE=1'));
+    }
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
   }

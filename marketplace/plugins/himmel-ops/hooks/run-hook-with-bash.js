@@ -1417,6 +1417,21 @@ function inHimmelScope(dir) {
   }
 }
 
+function himmelRepoCopy(base) {
+  try {
+    const repoEnv = process.env.HIMMEL_REPO;
+    if (!repoEnv || !path.isAbsolute(repoEnv)) return null;
+    const repo = fs.realpathSync.native(repoEnv);
+    if (!fs.readFileSync(path.join(repo, '.claude', 'settings.json'), 'utf8').includes('run-hook-with-bash.js')) return null;
+    const candidate = path.join(repo, 'scripts', 'hooks', base);
+    if (!fs.statSync(candidate).isFile()) return null;
+    fs.accessSync(candidate, fs.constants.R_OK);
+    return candidate;
+  } catch (_e) {
+    return null;
+  }
+}
+
 function resolveMissingGuard(hookScript, failClosedWhen, failClosedActive) {
   if (!failClosedActive) process.exit(0);
   const input = readAllStdin();
@@ -1432,6 +1447,8 @@ function resolveMissingGuard(hookScript, failClosedWhen, failClosedActive) {
     process.stderr.write(`${hookName}: not a himmel project (${projectDir}) - ${failClosedWhen.display} guard skipped\n`);
     process.exit(0);
   }
+  const repoCopy = NEVER_SKIP_OUTSIDE_HIMMEL.has(path.basename(hookScript)) ? himmelRepoCopy(path.basename(hookScript)) : null;
+  if (repoCopy && !inHimmelScope(projectDir) && !inHimmelScope(payloadCwd)) return { script: repoCopy, input };
   process.stderr.write(`${hookName}: hook script missing while ${failClosedWhen.display} (stale checkout?) - failing closed\n`);
   process.exit(2);
 }
