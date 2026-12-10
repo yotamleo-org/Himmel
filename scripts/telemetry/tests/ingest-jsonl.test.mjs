@@ -39,6 +39,7 @@ function world(t) {
     compact: id => compactLedger({ registry, id, writer: WRITERS[id], env, cwd: root, keep: KEEP[id] }) };
 }
 
+const childEnv = w => ({ PATH: process.env.PATH, HOME: w.env.HOME, HIMMEL_TMP_ROOT: w.env.HIMMEL_TMP_ROOT, HIMMEL_TELEMETRY_DB_DIR: w.env.HIMMEL_TELEMETRY_DB_DIR });
 const usage = n => Array.from({ length: n }, (_, i) => [
   { kind: 'phase-cost', day: `2026-12-0${1 + (i % 3)}`, session: `s${i % 3}`, parent: null, lane: 'impl', class: 'leg', model: 'm', phase: `p${i % 2}`,
     phase_rule: 'r', calls: i + 1, in: 10 * i, out: i, cache_read: 3, cc_5m: 0, cc_1h: 0, usd: i % 4 === 3 ? null : 0.01 * i, mark: 'counted' },
@@ -76,7 +77,7 @@ const count = (w, id) => {
 
 test('identical bytes at different offsets stay two occurrences', t => {
   const w = world(t);
-  const same = { v: 1, ts: '2026-12-01T00:00:00Z', kind: 'eval-run', eval: 'e', status: 'ok', confighash: 'c', metrics: { score: 1 } };
+  const same = { v: 1, ts: '2026-12-01T00:00:00Z', kind: 'eval-run', eval: 'e', status: 'ok', confighash: 'c', metrics: { score: 1 }, config: { secret: 'never-stored' } };
   w.append('eval-runs', [same, same]);
   w.ingest({ ledgers: ['eval-runs'] });
   assert.equal(count(w, 'eval-runs'), 2);
@@ -124,7 +125,7 @@ test('SIGKILL before commit leaves nothing; after commit the retry adds nothing'
       import { ingestJsonl } from ${JSON.stringify(new URL('../ingest-jsonl.mjs', import.meta.url).href)};
       const [registry, env, cwd, phase] = process.argv.slice(1);
       ingestJsonl(JSON.parse(env), { registry: JSON.parse(registry), cwd, onPhase: at => { if (at === phase) process.kill(process.pid, 'SIGKILL'); } });
-    `, JSON.stringify(w.registry), JSON.stringify(w.env), w.root, phase], { encoding: 'utf8' });
+    `, JSON.stringify(w.registry), JSON.stringify(childEnv(w)), w.root, phase], { encoding: 'utf8' });
     assert.equal(run.signal, 'SIGKILL');
     const before = new DatabaseSync(w.db, { readOnly: true });
     try { assert.equal(before.prepare('SELECT count(*) c FROM jsonl_occurrence_facts').get().c > 0, phase === 'after-commit'); } finally { before.close(); }
@@ -215,7 +216,7 @@ test('a concurrent fenced appender loses no rows', async t => {
       try { appendFileSync(path, JSON.stringify(row) + '\\n'); } finally { lock.release(); }
       break;
     }
-  `, JSON.stringify(w.registry), JSON.stringify(w.env), w.root, w.paths['usage-records'], JSON.stringify(rows)], { stdio: ['ignore', 'ignore', 'pipe'] });
+  `, JSON.stringify(w.registry), JSON.stringify(childEnv(w)), w.root, w.paths['usage-records'], JSON.stringify(rows)], { stdio: ['ignore', 'ignore', 'pipe'] });
   let stderr = '';
   child.stderr.on('data', d => { stderr += d; });
   const done = once(child, 'exit');

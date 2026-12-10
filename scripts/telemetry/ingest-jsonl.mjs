@@ -3,9 +3,9 @@
 # standalone-cli: chief — lossless JSONL ledger telemetry ingester
 */
 import { createHash } from 'node:crypto';
-import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { acquireIngestLock, openTelemetryWriter } from './db.mjs';
-import { readLogicalLedger, registeredLedger } from '../observability/ledger-archive.mjs';
+import { readLogicalLedger, registeredLedger, registryPath } from '../observability/ledger-archive.mjs';
 
 export const LEDGER_IDS = ['usage-records', 'eval-runs', 'hook-runs'];
 const sha256 = value => createHash('sha256').update(value).digest('hex');
@@ -29,7 +29,7 @@ export function normalize(ledgerId, record) {
   }
   if (ledgerId === 'eval-runs') {
     const metrics = Object.fromEntries(Object.entries(record.metrics && typeof record.metrics === 'object' ? record.metrics : {})
-      .filter(([, v]) => v === null || num(v) !== null).sort(([a], [b]) => (a < b ? -1 : 1)));
+      .filter(([k, v]) => k.length <= 100 && (v === null || num(v) !== null)).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, 50));
     return { day: day(record.ts), kind: 'eval-run', data: { eval: str(record.eval), confighash: str(record.confighash) ?? '', status: str(record.status) ?? '',
       ts: str(record.ts), metrics } };
   }
@@ -47,7 +47,7 @@ function rebuild(db, ledgerId) {
   if (ledgerId === 'usage-records') {
     const phases = new Map(), tickets = new Map();
     for (const f of facts) {
-      if (f.kind === 'phase-cost' && f.data.session !== null && f.data.phase !== null && f.day) phases.set(`${f.day}|${f.data.session}|${f.data.phase}`, f);
+      if (f.kind === 'phase-cost' && f.data.session !== null && f.data.phase !== null && f.day) phases.set(JSON.stringify([f.day, f.data.session, f.data.phase]), f);
       else if (f.kind === 'ticket') tickets.set(f.data.ticket, f);
     }
     for (const t of ['usage_phase_rollups', 'usage_daily_rollups', 'usage_ticket_rollups']) db.exec(`DELETE FROM ${t}`);
@@ -56,12 +56,12 @@ function rebuild(db, ledgerId) {
     for (const key of [...phases.keys()].sort()) {
       const { data: d, day: dd, ordinal } = phases.get(key);
       phase.run(dd, d.session, d.phase, d.parent, d.lane, d.class, d.model, d.phase_rule, d.calls, d.in, d.out, d.cache_read, d.cc_5m, d.cc_1h, d.usd, d.mark, ordinal);
-      bump(daily, `${dd}|${d.model ?? ''}|${d.lane ?? ''}`, () => ({ phases: 0, unpriced: 0, calls: 0, tin: 0, tout: 0, cache: 0, usd: 0 }), r => {
+      bump(daily, JSON.stringify([dd, d.model ?? '', d.lane ?? '']), () => ({ phases: 0, unpriced: 0, calls: 0, tin: 0, tout: 0, cache: 0, usd: 0 }), r => {
         r.phases++; r.unpriced += d.usd === null ? 1 : 0; r.calls += d.calls ?? 0; r.tin += d.in ?? 0; r.tout += d.out ?? 0; r.cache += d.cache_read ?? 0; r.usd += d.usd ?? 0;
       });
     }
     for (const [key, r] of daily) {
-      const [dd, model, lane] = key.split('|');
+      const [dd, model, lane] = JSON.parse(key);
       db.prepare('INSERT INTO usage_daily_rollups VALUES (?,?,?,?,?,?,?,?,?,?)').run(dd, model, lane, r.phases, r.unpriced, r.calls, r.tin, r.tout, r.cache, r.usd);
     }
     for (const t of [...tickets.keys()].sort()) {
@@ -72,7 +72,7 @@ function rebuild(db, ledgerId) {
     const groups = new Map();
     for (const f of facts) {
       if (!f.day || f.data.eval === null) continue;
-      bump(groups, `${f.data.eval}|${f.data.confighash}|${f.day}|${f.data.status}`, () => ({ runs: 0 }), r => {
+      bump(groups, JSON.stringify([f.data.eval, f.data.confighash, f.day, f.data.status]), () => ({ runs: 0 }), r => {
         r.runs++; r.f = f;
       });
     }
@@ -85,21 +85,21 @@ function rebuild(db, ledgerId) {
     const daily = new Map(), incidents = new Map();
     for (const f of facts) {
       if (!f.day) continue;
-      bump(daily, `${f.day}|${f.data.event}`, () => ({ chains: 0, nonzero: 0, elapsed: 0 }), r => {
+      bump(daily, JSON.stringify([f.day, f.data.event]), () => ({ chains: 0, nonzero: 0, elapsed: 0 }), r => {
         r.chains++; r.nonzero += f.data.exit ? 1 : 0; r.elapsed += f.data.elapsed ?? 0;
       });
       for (const m of f.data.members) {
         if (m.outcome === 'allow') continue;
-        bump(incidents, `${f.day}|${m.member}|${m.outcome}`, () => ({ n: 0, ts: null }), r => { r.n++; r.ts = f.data.ts; });
+        bump(incidents, JSON.stringify([f.day, m.member, m.outcome]), () => ({ n: 0, ts: null }), r => { r.n++; r.ts = f.data.ts; });
       }
     }
     db.exec('DELETE FROM hook_daily_rollups; DELETE FROM hook_incident_rollups');
     for (const key of [...daily.keys()].sort()) {
-      const [dd, event] = key.split('|'), r = daily.get(key);
+      const [dd, event] = JSON.parse(key), r = daily.get(key);
       db.prepare('INSERT INTO hook_daily_rollups VALUES (?,?,?,?,?)').run(dd, event, r.chains, r.nonzero, r.elapsed);
     }
     for (const key of [...incidents.keys()].sort()) {
-      const [dd, member, outcome] = key.split('|'), r = incidents.get(key);
+      const [dd, member, outcome] = JSON.parse(key), r = incidents.get(key);
       db.prepare('INSERT INTO hook_incident_rollups VALUES (?,?,?,?,?)').run(dd, member, outcome, r.n, r.ts);
     }
   }
@@ -124,8 +124,13 @@ function capture(ledgerId, { registry, env, cwd }) {
   if (!row) throw new Error(`unregistered ledger: ${ledgerId}`);
   const options = { registry, id: ledgerId, writer: row.writer, env, cwd };
   const { path } = registeredLedger(options);
+  const manifestFile = path + '.manifest.json';
+  const before = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, 'utf8')) : null;
   const occurrences = [...readLogicalLedger(options)];
-  const manifest = JSON.parse(readFileSync(path + '.manifest.json', 'utf8'));
+  const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+  if (before && (before.ledger_uuid !== manifest.ledger_uuid || before.generation !== manifest.generation)) {
+    throw new Error(`ledger ${ledgerId} rotated during ingest; retry`);
+  }
   const hot = statSync(path);
   return { ledgerId, path, manifest, hot, occurrences };
 }
@@ -140,7 +145,8 @@ export function ingestJsonl(env = process.env, { now = new Date(), registry = de
     for (const id of explicit ? ledgers : LEDGER_IDS) {
       try { captured.push(capture(id, { registry, env, cwd })); }
       catch (error) {
-        if (!explicit && error.code === 'ENOENT') skipped.push(id); else throw error;
+        const row = registry.ledgers.find(r => r.id === id);
+        if (!explicit && error.code === 'ENOENT' && row && !existsSync(registryPath(row, env, cwd))) skipped.push(id); else throw error;
       }
     }
     db = openTelemetryWriter(env, { schema: 2 });
