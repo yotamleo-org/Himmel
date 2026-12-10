@@ -27,7 +27,7 @@ cd "$TMPBASE" || exit 1
 # shellcheck source=scripts/lib/testlib-fixture-root-guard.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
-FRG_CHECK_HOME=1
+export FRG_CHECK_HOME=1
 export XDG_CONFIG_HOME="$HOME/.config"
 export GIT_CONFIG_NOSYSTEM=1
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM
@@ -255,6 +255,27 @@ if [ "$LIVE_AFTER" -eq "$CEIL" ] && { [ "$rcA" -eq 0 ] || [ "$rcB" -eq 0 ]; } &&
 else
     _fail "$NAME" "rcA=$rcA rcB=$rcB live_after=$LIVE_AFTER ceiling=$CEIL errA=[$(cat "$TMPBASE/errA")] errB=[$(cat "$TMPBASE/errB")]"
 fi
+fi
+
+NAME="11433i --room prints the room and the ceiling, exits 0 and creates nothing"
+ROOM_LIVE_EXPECT=$(git -C "$REPO" worktree list --porcelain | grep -c '^worktree .*/\.claude/worktrees/' || true)
+ROOM_LIST_BEFORE=$(git -C "$REPO" worktree list --porcelain)
+frg_check "$TMPBASE" "$REPO" || exit 1
+rc=0; ( cd "$REPO" && HIMMEL_WORKTREE_CEILING=3 bash "$NEW_WT" --room ) >"$TMPBASE/out" 2>"$TMPBASE/err" || rc=$?
+if [ "$rc" -eq 0 ] && [ "$(cat "$TMPBASE/out")" = "ROOM live=$ROOM_LIVE_EXPECT ceiling=3" ] \
+    && [ "$ROOM_LIST_BEFORE" = "$(git -C "$REPO" worktree list --porcelain)" ]; then
+    _pass "$NAME"
+else
+    _fail "$NAME" "rc=$rc out=[$(cat "$TMPBASE/out")] err=[$(cat "$TMPBASE/err")]"
+fi
+
+NAME="11433i --room with an unreadable worktree list exits 1"
+frg_check "$TMPBASE" "$REPO" || exit 1
+rc=0; ( cd "$REPO" && GIT_SHIM_FAIL_LIST=1 PATH="$SHIMDIR:$PATH" bash "$NEW_WT" --room ) >"$TMPBASE/out" 2>"$TMPBASE/err" || rc=$?
+if [ "$rc" -eq 1 ] && ! grep -q '^ROOM' "$TMPBASE/out"; then
+    _pass "$NAME"
+else
+    _fail "$NAME" "rc=$rc out=[$(cat "$TMPBASE/out")] err=[$(cat "$TMPBASE/err")]"
 fi
 
 echo ""
