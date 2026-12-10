@@ -214,7 +214,7 @@ sr_log_lacks() { if sr_fetch_log | grep -qF -- "$2"; then fail "$1 (git fetch lo
 sr_no_refs() { if [ -z "$(git -C "$LAST_TMP" for-each-ref refs/himmel-mog-static/)" ]; then pass; else fail "$1 (a refs/himmel-mog-static/ ref was left)"; fi; }
 
 MOG_GIT_FETCH_LOG=1 SR_BRANCH=other sr_run 0 "R12d: pull ref at the certified head, branch elsewhere → merged on the pull ref"
-sr_pv_d=$(grep -c '^pr view ' "$LAST_GH_LOG"); sr_gh_d=$(wc -l < "$LAST_GH_LOG")
+sr_pv_d=$(grep -c '^pr view ' "$LAST_GH_LOG"); sr_gh_d=$(grep -c '' "$LAST_GH_LOG")
 assert_audit_has "R12d: audited head_ref=pull" "head_ref=pull"
 assert_audit_lacks "R12d: no pull= on the pull path" "pull="
 sr_log_has "R12d: the pull ref was fetched (the shim is live)" "+refs/pull/77/head:refs/himmel-mog-static/77/head"
@@ -227,7 +227,7 @@ sr_log_has "R12a: the branch was fetched" "+refs/heads/feat/stub-head:refs/himme
 assert_merge_has "R12a: the merge pins the certified head" "--match-head-commit $MOG_SETUP_SHA"
 sr_no_refs "R12a: no static ref left"
 if [ "$(grep -c '^pr view ' "$LAST_GH_LOG")" -eq "$sr_pv_d" ]; then pass; else fail "R12a: a pr view call was added"; fi
-if [ "$(wc -l < "$LAST_GH_LOG")" -eq "$sr_gh_d" ]; then pass; else fail "R12a: the gh call count differs from the pull path"; fi
+if [ "$(grep -c '' "$LAST_GH_LOG")" -eq "$sr_gh_d" ]; then pass; else fail "R12a: the gh call count differs from the pull path"; fi
 
 SR_STALE=1 SR_BRANCH=other sr_run 24 "R12b: stale pull ref, branch elsewhere → exit 24"
 assert_audit_has "R12b: audited as a branch mismatch" "fallback=branch-mismatch"
