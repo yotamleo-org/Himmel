@@ -70,7 +70,7 @@ step_station() {
     head="$("${PULSE_GIT:-git}" -C "$repo" rev-parse origin/main 2>/dev/null)" || { step_done station_sync 1 "origin/main not readable"; return 0; }
     rec="$(cat "$STATE_DIR/state-pulse-head" 2>/dev/null)"; cur="$(cat "$statefile" 2>/dev/null)"
     behind=0
-    case "$cur" in BEHIND:*) behind="$(printf '%s\n' "${cur#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork|bypass_daemon-.*)$')" ;; esac
+    case "$cur" in BEHIND:*) behind="$(printf '%s\n' "${cur#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork|bypass_daemon-.*)$')" ;; esac # t13b-ok: bypass_daemon is a component name matched as text, nothing is started
     if [ "$behind" -gt 0 ]; then
         if [ -z "$bucket" ]; then step_skip station_sync "heal-no-chief-doc"; return 0; fi
         step_run station_sync 900 "${sync[@]}" --heal --bucket "$bucket" --chief "$stem"
