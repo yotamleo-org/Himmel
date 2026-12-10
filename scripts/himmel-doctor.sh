@@ -4625,9 +4625,9 @@ c129_built_stale() {
     shift
     [ -d "$dist" ] || return 1
     built="$(c129_newest_file "$dist")"
-    [ -n "$built" ] || return 1
+    if [ -z "$built" ]; then C129_WHY="is empty (a failed build)"; return 0; fi
     newer="$(find "$@" -type f ! -path '*/node_modules/*' ! -name '*.test.*' -newer "$built" 2>/dev/null | head -n 1)"
-    [ -n "$newer" ] && C129_NEWER="${newer#"$REPO_ROOT"/}"
+    [ -n "$newer" ] && C129_WHY="is older than ${newer#"$REPO_ROOT"/}"
 }
 
 c129_unit_script_mtime() {
@@ -4657,13 +4657,12 @@ check_c129_component_freshness() {
         dist="$REPO_ROOT/${pair%%:*}"
         [ -d "$dist" ] || continue
         checked=$((checked + 1))
-        src=""
-        for f in ${pair#*:}; do [ -e "$REPO_ROOT/$f" ] && src="$src $REPO_ROOT/$f"; done
-        [ -n "$src" ] || continue
-        C129_NEWER=""
-        # shellcheck disable=SC2086
-        if c129_built_stale "$dist" $src; then
-            stale="$stale${stale:+; }${pair%%:*} is older than ${C129_NEWER}"
+        src=()
+        for f in ${pair#*:}; do if [ -e "$REPO_ROOT/$f" ]; then src+=("$REPO_ROOT/$f"); fi; done
+        [ "${#src[@]}" -gt 0 ] || continue
+        C129_WHY=""
+        if c129_built_stale "$dist" "${src[@]}"; then
+            stale="$stale${stale:+; }${pair%%:*} $C129_WHY"
         fi
     done
     if [ -n "$stale" ]; then
@@ -4709,6 +4708,7 @@ check_c129_component_freshness() {
 
     local state="${SS_STATE:-${HOME:-}/.himmel/state/station-sync.state}" max="${HIMMEL_DOCTOR_STATION_SYNC_MAX_AGE:-172800}" now age
     case "$max" in ''|*[!0-9]*) max=172800 ;; esac
+    max=$((10#$max))
     if [ -f "$state" ]; then
         checked=$((checked + 1))
         mt="$(c129_mtime "$state")" || mt=""

@@ -2899,7 +2899,7 @@ rm -rf "$t"
 echo "== C129: built trees, user services, himmelctl launcher, station-sync.state =="
 t="$(mktemp -d -t c129.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
 mkdir -p "$t/root/scripts/jira/src" "$t/root/scripts/jira/dist" "$t/home/.config/systemd/user" "$t/bin" "$t/claude" "$t/ctl"
-c129_run() { env HIMMEL_DOCTOR_FRESHNESS_SKIP=0 CLAUDE_DIR="$t/claude" HOME="$t/home" XDG_CONFIG_HOME="$t/home/.config" HIMMEL_DOCTOR_SYSTEMCTL="$t/bin/systemctl" HIMMELCTL_BIN_DIR="$t/ctl" SS_STATE="$t/home/ss.state" "$@" bash "$DOC" --root "$t/root" --only C129 --no-color 2>&1; }
+c129_run() { env HIMMEL_DOCTOR_FRESHNESS_SKIP=0 HIMMEL_DOCTOR_STATION_SYNC_MAX_AGE=172800 CLAUDE_DIR="$t/claude" HOME="$t/home" XDG_CONFIG_HOME="$t/home/.config" HIMMEL_DOCTOR_SYSTEMCTL="$t/bin/systemctl" HIMMELCTL_BIN_DIR="$t/ctl" SS_STATE="$t/home/ss.state" "$@" bash "$DOC" --root "$t/root" --only C129 --no-color 2>&1; }
 printf '%s\n' '#!/bin/sh' 'exit 3' > "$t/bin/systemctl"; chmod +x "$t/bin/systemctl"
 rm -rf "$t/root/scripts/jira"
 out="$(c129_run)"
@@ -2912,6 +2912,15 @@ if grepq "$out" 'WARN C129-dist: built output' && grepq "$out" -F 'scripts/jira/
 touch -d '2026-03-01' "$t/root/scripts/jira/dist/index.js"
 out="$(c129_run)"
 if grepq "$out" 'OK   C129-freshness: [0-9]* installed component' && ! grepq "$out" 'WARN C129'; then pass "C129 rebuilt dist -> OK"; else fail "C129 fresh dist -> $(printf '%s' "$out" | grep C129)"; fi
+mv "$t/root/scripts/jira/dist/index.js" "$t/idx.js"
+out="$(c129_run)"
+if grepq "$out" -F 'scripts/jira/dist is empty (a failed build)'; then pass "C129 an empty dist left by a failed build -> WARN, not OK"; else fail "C129 empty dist -> $out"; fi
+mv "$t/idx.js" "$t/root/scripts/jira/dist/index.js"
+mkdir -p "$t/sp ace/scripts/jira/src" "$t/sp ace/scripts/jira/dist"
+echo x > "$t/sp ace/scripts/jira/src/a.ts"; echo y > "$t/sp ace/scripts/jira/dist/index.js"
+touch -d '2026-01-01' "$t/sp ace/scripts/jira/dist/index.js"; touch -d '2026-02-01' "$t/sp ace/scripts/jira/src/a.ts"
+out="$(env HIMMEL_DOCTOR_FRESHNESS_SKIP=0 CLAUDE_DIR="$t/claude" HOME="$t/home" XDG_CONFIG_HOME="$t/home/.config" HIMMEL_DOCTOR_SYSTEMCTL="$t/bin/systemctl" HIMMELCTL_BIN_DIR="$t/ctl" SS_STATE="$t/home/ss.state" bash "$DOC" --root "$t/sp ace" --only C129 --no-color 2>&1)"
+if grepq "$out" 'WARN C129-dist' && grepq "$out" -F 'older than scripts/jira/src/a.ts'; then pass "C129 a checkout path with a space still finds the stale dist"; else fail "C129 spaced root -> $out"; fi
 mkdir -p "$t/root/scripts/config-ui/agui-web/src" "$t/root/scripts/config-ui/agui-web/dist"
 echo a > "$t/root/scripts/config-ui/agui-web/src/m.tsx"; echo b > "$t/root/scripts/config-ui/agui-web/dist/app.js"
 touch -d '2026-01-01' "$t/root/scripts/config-ui/agui-web/dist/app.js"; touch -d '2026-02-01' "$t/root/scripts/config-ui/agui-web/src/m.tsx"
