@@ -232,10 +232,63 @@ setTimeout(() => {}, 25000);' &
     set_observe real
 fi
 
+tk8_blocks() {
+    cat > "$SCR/tk8-blk1" <<'BLK1'
+untracked=<n>[?] is the count of `# orphan session|pr|finished <...>` lines of orphan-scan.sh (a live
+session or open PR the fleet manifest does not list, or a live worker whose PR merged), printed one per
+line beside the ACTION lines. When TICK_ORPHAN_CMD names orphan-scan.sh (chief-wait.sh sets it; unset means off)
+the tick runs `$TICK_ORPHAN_CMD --fleet $WORKERS_FROM --self $HIMMEL_CONSOLE_NAME` each wake, bounded by
+tick_bound 30 s, only with --workers-from and only while TICK_DOCTOR_TTL_MIN is above 0. `?` after the count means the scan was incomplete (exit 3 or a timeout): the
+lines shown are what could be read. `untracked=!` means the scan refused (exit 2, a usage or config fault) and printed nothing. Absent when the scan is off or found nothing. chief-wait.sh wakes once
+per new line, clears its saved set when the field is absent and keeps it on `?` and on `!`.
+BLK1
+    cat > "$SCR/tk8-blk2" <<'BLK2'
+untracked_summary=""
+untracked_lines=""
+untracked_cmd="${TICK_ORPHAN_CMD:-}"
+if [ "$doctor_ttl" -gt 0 ] && [ -n "$untracked_cmd" ] && [ -n "$WORKERS_FROM" ] && [ -r "$WORKERS_FROM" ] && [ -f "$untracked_cmd" ] && command -v jq >/dev/null 2>&1; then
+    untracked_rc=0
+    # swallow-ok: the rc is kept; 0 is a complete scan, 2 a usage refusal that prints nothing, any other rc a partial one
+    untracked_out="$(timeout -k 2 "$(tick_bound 30)" bash "$untracked_cmd" --fleet "$WORKERS_FROM" ${HIMMEL_CONSOLE_NAME:+--self "$HIMMEL_CONSOLE_NAME"} --repo "$REPO" </dev/null 2>/dev/null)" || untracked_rc=$?  # gnu-ok: console kit is Linux-only
+    if [ "$untracked_rc" -eq 2 ]; then
+        untracked_summary="!"
+    else
+        untracked_lines="$(printf '%s\n' "$untracked_out" | grep '^# orphan ')" || untracked_lines=""  # swallow-ok: no orphan line is grep's no-match rc
+        untracked_n=0
+        [ -z "$untracked_lines" ] || untracked_n="$(printf '%s\n' "$untracked_lines" | wc -l | tr -d ' ')"
+        [ "$untracked_n" -eq 0 ] || untracked_summary="$untracked_n"
+        [ "$untracked_rc" -eq 0 ] || untracked_summary="$untracked_n?"
+    fi
+fi
+BLK2
+}
+tk8_diff() {
+    diff -U0 "$1" "$2" | awk -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v r1=9 -v r2=22 '
+        function load(f, k,   l, s) { s = ""; while ((getline l < f) > 0) { s = s "\n+" l; if (l ~ /untracked/) seen["+" l] = 1 } close(f); blk[k] = s "\n" }
+        function flush(   body, k, i, n, a, rem, bad, hit, left) {
+            if (h == "") return
+            body = h; sub(/^[^\n]*\n/, "", body)
+            bad = (h ~ /\n-/); rem = "\n" body "\n"; hit = 0
+            for (k = 1; k <= 2; k++) if ((i = index(rem, blk[k])) > 0) { rem = substr(rem, 1, i - 1) substr(rem, i + length(blk[k]) - 1); hit = k }
+            n = split(rem, a, "\n"); left = 0
+            for (i = 2; i < n; i++) { left++; if (a[i] in seen) bad = 1 }
+            if (hit == 1 && left != r1) bad = 1
+            if (hit == 2 && left != r2) bad = 1
+            if (left > 0 && h !~ /faults|unsigned_lines|ACTION unsigned-design/ && body != "+    compact_field untracked \"$untracked_summary\"") bad = 1
+            if (bad) print h
+            h = ""
+        }
+        BEGIN { load(b1, 1); load(b2, 2) }
+        /^@@/ { flush(); h = $0; next }
+        h != "" { h = h ORS $0 }
+        END { flush() }'
+}
+
 if want_row TK8; then
-    echo "# TK8 tick.sh differs from the pinned base by exactly the witness line and the hook block, plus pure-addition fault-count and unsigned-design hunks"
+    echo "# TK8 tick.sh differs from the pinned base by exactly the witness line and the hook block, plus pure-addition fault-count, unsigned-design and the one untracked= field line hunks"
     if [ "$HAVE_BASE" = 1 ]; then
-        d="$(diff -U0 "$BASE_SUT" "$SUT" | awk 'function flush() { if (h != "" && (h !~ /faults|unsigned_lines|ACTION unsigned-design/ || h ~ /\n-/)) print h; h = "" } /^@@/ { flush(); h = $0; next } h != "" { h = h ORS $0 } END { flush() }')"
+        tk8_blocks
+        d="$(tk8_diff "$BASE_SUT" "$SUT")"
         same 'TK8 exactly two hunks' "$(grep -c '^@@' <<<"$d")" 2
         base_last="$(wc -l < "$BASE_SUT")"
         first="$(grep '^@@' <<<"$d" | sed -n 1p)"; second="$(grep '^@@' <<<"$d" | sed -n 2p)"
@@ -243,6 +296,14 @@ if want_row TK8; then
         same "TK8 hunk 2 starts after the base file's last line" "${second%% +*}" "@@ -$base_last,0"
         same 'TK8 the witness line is spec D5 byte for byte' "$(grep -c -F -x '+{ read -r himmel_state_mono0 _ </proc/uptime; } 2>/dev/null || himmel_state_mono0=' <<<"$d")" 1
         same 'TK8 no base line is removed' "$(grep -c '^-[^-]' <<<"$d")" 0
+        sed 's/^    untracked_rc=0$/    untracked_rc=1/' "$SUT" > "$SCR/tk8-mut-in.sh"
+        same 'TK8 an edit inside the untracked scan block is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-in.sh" | grep -c '^@@')" 3
+        sed '/^untracked_summary=""$/i\
+    : adjacent unsigned edit' "$SUT" > "$SCR/tk8-mut-adj.sh"
+        same 'TK8 an added line next to the untracked scan block is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-adj.sh" | grep -c '^@@')" 3
+        sed '/^per new line, clears its saved set/i\
+adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
+        same 'TK8 an added line next to the untracked doc header is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-doc.sh" | grep -c '^@@')" 3
     else
         skip "TK8 base commit $BASE_SHA is absent from this clone"
     fi

@@ -30,13 +30,14 @@ function lockedAsync<T>(ctx: Ctx, fn: (l: Loaded) => Promise<T>): Promise<T> {
   return withLockAsync(ctx.dir, () => fn(loadOrThrow(ctx)));
 }
 
-export function claim(ctx: Ctx): RequestRow[] {
+export function claim(ctx: Ctx, onlyKeys?: string[]): RequestRow[] {
   return locked(ctx, (l) => {
     const lease = rmFence(ctx, l);
     const latest = latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k));
     const mine = `claimed:${lease.epoch}`;
     const out: RequestRow[] = [];
     for (const r of latest.values()) {
+      if (onlyKeys && !onlyKeys.includes(r.key)) continue;
       const claimedEpoch = /^claimed:(\d+)$/.exec(r.state)?.[1];
       if (r.state === mine) out.push(r);
       else if (r.state === 'open' || (claimedEpoch !== undefined && Number(claimedEpoch) < lease.epoch)) {
@@ -123,7 +124,9 @@ function checkDelivered(ctx: Ctx, p: {
     throw new Error(`release rule: delivered-follows-merge: ${p.key} has no verifiable merge evidence (${p.authority.delivered ?? 'none'})`);
   }
   const g = p.governing;
-  if (g && Date.parse(g.ts) > Date.parse(standingRow.ts)) {
+  const asked = g !== undefined && (p.req.evidence as { operator_record?: unknown } | undefined)?.operator_record === g.id
+    && g.op === p.op.kind && (g.from_v ?? null) === p.op.from_v && (g.to_v ?? null) === p.op.to_v;
+  if (g && !asked && Date.parse(g.ts) > Date.parse(standingRow.ts)) {
     throw new Error(`release rule: CONFLICT ${p.key}: ${g.id} (newer) ${g.op} ${vName(g.from_v ?? null)}→${vName(g.to_v ?? null)} governs ${p.key}; its work merged`);
   }
   return true;

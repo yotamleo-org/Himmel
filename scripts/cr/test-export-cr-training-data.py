@@ -1460,6 +1460,26 @@ class TestExportCrTrainingData(unittest.TestCase):
             local = {r["finding_id"]: r for r in self._local_rows(out)}
             self.assertIn("LEGACY_UNPUBLISHED_FLAG", local["codex-0"]["diff_hunk"])
 
+    def test_a_later_round_scope_row_does_not_change_an_earlier_findings_base(self):
+        tip = self.commits[5][0]
+        run_git(self.repo, "checkout", "-q", "-b", "side", self.base_sha)
+        side = self._commit_lines(lambda lines: lines + ["LATER_ROUND_BASE = 1"], "side commit")
+        run_git(self.repo, "checkout", "-q", "main")
+        head = self.commits[0][0]
+        scope = {"kind": "round-scope", "branch": "feat/PROJ-100-alpha", "head": head}
+        rows = [
+            dict(scope, round=1, **{"from": self.base_sha, "ts": "2026-10-01T09:00:00Z"}),
+            self._finding("codex-0", "Claim 0: the operator role widens the strict check in check_access.",
+                          head=head, ts="2026-10-01T10:00:00Z",
+                          reason="confirmed the operator role passes the strict gate"),
+            dict(scope, round=2, **{"from": side, "ts": "2026-10-02T09:00:00Z"}),
+        ]
+        ledger = self._write_ledger("later-scope.jsonl", rows)
+        self._publish(tip)
+        manifest = self._export(ledger, self._out("later-scope"))
+        self.assertEqual(manifest["remote_records"], 1)
+        self.assertEqual(manifest["remote_excluded_unpublished_base"], 0)
+
     def test_flagged_or_unavailable_claim_scan_refuses_remote_bundle(self):
         ledger = self._claims_ledger(heads=(0, 3))
         self._publish(self.commits[5][0])
@@ -1746,6 +1766,36 @@ class TestExportCrTrainingData(unittest.TestCase):
                 self.assertFalse(os.path.exists(os.path.join(out, "manifest.json")))
                 for name in os.listdir(out):
                     self.assertIn(name, local_names)
+
+
+class TestContextBudget(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_exporter()
+
+    def test_round_scope_pick_uses_the_greatest_eligible_timestamp_not_file_order(self):
+        scopes = [
+            {"ts": "2026-10-03T00:00:00Z", "from": "newer"},
+            {"ts": "2026-10-01T00:00:00Z", "from": "older"},
+        ]
+        self.assertEqual(self.mod.pick_round_scope(scopes, "2026-10-04T00:00:00Z")["from"], "newer")
+        self.assertEqual(self.mod.pick_round_scope(scopes, "2026-10-02T00:00:00Z")["from"], "older")
+
+    def test_the_reviewed_line_stays_inside_the_context_budget(self):
+        text = "\n".join(f"x{i} " + "y" * 120 for i in range(1, 80))
+        for target in (3, 40, 79):
+            with self.subTest(target=target):
+                ctx = self.mod.extract_surrounding_context(text, target)
+                self.assertLessEqual(len(ctx), 4200)
+                self.assertIn(f"\n{target}: x{target} ", "\n" + ctx)
+
+    def test_a_single_overlong_reviewed_line_is_cut_not_dropped(self):
+        ctx = self.mod.extract_surrounding_context("a\n" + "z" * 9000 + "\nc", 2)
+        self.assertLessEqual(len(ctx), 4200)
+        self.assertIn("2: zzz", ctx)
+
+    def test_a_short_file_is_unchanged(self):
+        ctx = self.mod.extract_surrounding_context("a\nb\nc", 2)
+        self.assertEqual(ctx, "1: a\n2: b\n3: c")
 
 
 if __name__ == "__main__":

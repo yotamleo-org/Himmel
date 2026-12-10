@@ -52,6 +52,7 @@ if [ -f "$STUB/tick.churn" ]; then
     sed "s/prs=[^ ]*/prs=#$n/" "$STUB/tick.line"; exit 0
 fi
 cat "$STUB/tick.line"
+[ ! -f "$STUB/tick.orphans" ] || cat "$STUB/tick.orphans"
 EOF
 cat > "$STUB/bank.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -84,7 +85,7 @@ tick_line() {
     printf 'TICK 03:00 hb=%s legs=%s livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=%s bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=%s denials=none or=%s fails=%s\n' \
         "${3:-1m}" "$1" "${4:-#10}" "$2" "${5:-skip}" "${6:-none}" > "$STUB/tick.line"
 }
-reset_stub() { rm -f "$STUB/tick.rc" "$STUB/tick.blip" "$STUB/tick.churn" "$STUB/tick.sleep" "$STUB/tick.failafter" "$STUB/tick.ignoreterm"; tick_line "N1:FRESH" "ok"; printf 'PROCEED\n' > "$STUB/bank"; }
+reset_stub() { rm -f "$STUB/tick.rc" "$STUB/tick.blip" "$STUB/tick.churn" "$STUB/tick.sleep" "$STUB/tick.failafter" "$STUB/tick.ignoreterm" "$STUB/tick.orphans"; tick_line "N1:FRESH" "ok"; printf 'PROCEED\n' > "$STUB/bank"; }
 
 wait_hb() {
     n=0
@@ -647,6 +648,70 @@ doctor_line ""
 n=0
 while [ "$n" -lt 50 ] && [ -e "$I.wait.doctor" ]; do sleep 0.1; n=$((n + 1)); done
 check "(7849-6) a tick line with no doctor= clears the marker" "" "$([ -e "$I.wait.doctor" ] && echo present)"
+stop_waiter "$WPID"
+
+untracked_set() {
+    local field="$1"; shift
+    sed -e 's/ untracked=[^ ]*//' ${field:+-e "s/\$/ untracked=$field/"} "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"
+    if [ "$#" -gt 0 ]; then printf '%s\n' "$@" > "$STUB/tick.orphans"; else rm -f "$STUB/tick.orphans"; fi
+}
+OR_S="# orphan session DEMO-9-N9-stray-2026-01-01 not in the fleet list"
+OR_P="# orphan pr 77 no listed worker holds DEMO-9"
+OR_F="# orphan finished DEMO-1-N1-x pr=5 merged=0123456789abcdef0123456789abcdef01234567"
+reset_stub
+untracked_set 1 "$OR_S"
+I="$(new_inbox u11087)"
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/u1.out" --workers "N1.md"
+wait_exit "$WPID"
+check "(11087-1) a new orphan line wakes on first sight" "0" "$rc"
+check "(11087-1) the wake names the count" "WAKE untracked 1 new" "$(head -n1 "$WORK/u1.out")"
+check "(11087-1) and carries the line" "$OR_S" "$(sed -n 2p "$WORK/u1.out")"
+
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/u2.out" --workers "N1.md"
+wait_hb "$I" || fail "(11087-2) no baseline heartbeat"
+wait_exit "$WPID"
+check "(11087-2) the second cycle on the same line wakes nobody" "running" "$rc"
+check "(11087-2) the second cycle's output holds no WAKE" "0" "$(grep -c '^WAKE' "$WORK/u2.out")"
+untracked_set 2 "$OR_S" "$OR_P"
+wait_exit "$WPID"
+check "(11087-3) a second line wakes naming only the new one" "WAKE untracked 1 new" "$(head -n1 "$WORK/u2.out")"
+check "(11087-3) and carries only the new line" "$OR_P" "$(sed -n 2p "$WORK/u2.out")"
+
+untracked_set '1?' "$OR_S"
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/u3.out" --workers "N1.md"
+wait_hb "$I" || fail "(11087-4) no baseline heartbeat"
+wait_exit "$WPID"
+check "(11087-4) a partial scan showing fewer lines wakes nothing" "running" "$rc"
+check "(11087-4) and keeps the saved set" "2" "$(wc -l < "$I.wait.untracked" | tr -d ' ')"
+untracked_set '2?' "$OR_S" "$OR_P"
+wait_exit "$WPID"
+check "(11087-5) a line that left in a partial scan and returns does not wake again" "running" "$rc"
+untracked_set '2?' "$OR_S" "$OR_F"
+wait_exit "$WPID"
+check "(11087-6) a partial scan still wakes for a genuinely new line" "$OR_F" "$(sed -n 2p "$WORK/u3.out")"
+untracked_set '!'
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/u6.out" --workers "N1.md"
+wait_hb "$I" || fail "(12492-1) no baseline heartbeat"
+wait_exit "$WPID"
+check "(12492-1) a refused scan (untracked=!) wakes nobody" "running" "$rc"
+check "(12492-1) and keeps the saved set" "3" "$(wc -l < "$I.wait.untracked" | tr -d ' ')"
+untracked_set '2?' "$OR_S" "$OR_F"
+wait_exit "$WPID"
+check "(12492-2) the next valid scan after a refused one does not re-wake" "running" "$rc"
+untracked_set ""
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/u5.out" --workers "N1.md"
+n=0
+while [ "$n" -lt 50 ] && [ -e "$I.wait.untracked" ]; do sleep 0.1; n=$((n + 1)); done
+check "(11087-7) a complete scan with no orphan clears the saved set" "" "$([ -e "$I.wait.untracked" ] && echo present)"
+stop_waiter "$WPID"
+
+reset_stub
+untracked_set ""
+I="$(new_inbox u11087b)"
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/u4.out" --workers "N1.md"
+wait_hb "$I" || fail "(11087-8) no baseline heartbeat"
+wait_exit "$WPID"
+check "(11087-8) a tick without untracked= wakes nobody" "running" "$rc"
 stop_waiter "$WPID"
 
 mkdir -p "$WORK/kopt"

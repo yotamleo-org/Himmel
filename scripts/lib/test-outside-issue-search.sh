@@ -91,5 +91,55 @@ rm -rf "$tmp/state"
 check "gh failure: exit 1" "$(GH_STUB_FAIL=1 bash "$SUT" --repo o/r --ticket TICKET_A --query q >/dev/null 2>&1; echo $?)" 1
 check "gh failure: no record" "$([ -e "$REC" ] && echo yes || echo no)" no
 
+mk() { bash "$SUT" --repo "${4:-o/r}" --ticket "$1" --query "$2" --action "$3" >/dev/null 2>&1; }
+chk() { bash "$SUT" --check --repo o/r "$@" >"$tmp/chk.out" 2>"$tmp/chk.err"; echo $?; }
+rm -rf "$tmp/state"
+mk TICKET_A "alpha browse crash" new
+mk TICKET_B "unrelated thing" link
+check "check without --ticket sees every ticket dir" "$(chk --need-action new)" 0
+check "check without --ticket: prints the matching record" "$(grep -c 'TICKET_A/o__r.json' "$tmp/chk.out")" 1
+check "title shares a keyword: exit 0" "$(chk --need-action new --title 'Browse URL rejected')" 0
+check "title shares no keyword: exit 5" "$(chk --need-action new --title 'zebra giraffe')" 5
+check "newer link record for ticket B does not hide ticket A new" "$(chk --need-action new --title 'alpha crash')" 0
+check "no --need-action: first fresh record, exit 0" "$(chk)" 0
+check "need link with no title: exit 0" "$(chk --need-action link)" 0
+rm -rf "$tmp/state"
+mk TICKET_B "unrelated thing" link
+check "exit 4 when no record has the action" "$(chk --need-action new --title 'unrelated thing')" 4
+check "exit 4 names the action on stderr" "$(grep -c '^action=link$' "$tmp/chk.err")" 1
+check "exit 1 for a repo with no record" "$(bash "$SUT" --check --repo o/none --need-action new >/dev/null 2>&1; echo $?)" 1
+check "title of stop words: exit 6 with a record" "$(chk --need-action link --title 'the and for')" 6
+rm -rf "$tmp/state"
+check "title of stop words: exit 6 with no record" "$(chk --need-action new --title 'the and for')" 6
+check "title with no ascii keyword: exit 6" "$(chk --need-action new --title 'ошибка ссылка')" 6
+check "--title without --need-action: exit 2" "$(chk --title 'alpha crash')" 2
+check "--need-action without --check: exit 2" "$(bash "$SUT" --repo o/r --ticket TICKET_A --query q --need-action new >/dev/null 2>&1; echo $?)" 2
+check "bad --need-action: exit 2" "$(chk --need-action maybe)" 2
+mk TICKET_A "alpha browse crash" new
+check "order 6 over 0" "$(chk --need-action new --title 'the and')" 6
+mk TICKET_C "zebra giraffe" new
+check "order 0 over 5 (one matching, one not)" "$(chk --need-action new --title 'zebra herd')" 0
+rm -rf "$tmp/state"
+mk TICKET_A "alpha browse crash" new
+mk TICKET_B "unrelated thing" link
+check "order 5 over 4 (non-matching new and a link record)" "$(chk --need-action new --title 'zebra giraffe')" 5
+rm -rf "$tmp/state"
+mk TICKET_B "unrelated thing" link
+check "order 4 over 1 (only a link record)" "$(chk --need-action new --title 'unrelated thing')" 4
+check "order 1 (nothing for the repo)" "$(bash "$SUT" --check --repo o/zzz --need-action new --title 'unrelated thing' >/dev/null 2>&1; echo $?)" 1
+rm -rf "$tmp/state"
+mk TICKET_A "alpha browse crash" new Pingdotgg/T3Code
+check "mixed-case write: lowercase record name" "$([ -f "$tmp/state/outside-issue-search/TICKET_A/pingdotgg__t3code.json" ] && echo yes || echo no)" yes
+check "mixed-case write found by a lowercase check" "$(bash "$SUT" --check --repo pingdotgg/t3code --need-action new >/dev/null 2>&1; echo $?)" 0
+check "mixed-case check finds the lowercase record" "$(bash "$SUT" --check --repo PingDotGG/T3code --need-action new >/dev/null 2>&1; echo $?)" 0
+rm -rf "$tmp/state"
+mk TICKET_A "alpha browse crash" new
+GH_STUB_FAIL=1 bash "$SUT" --repo o/r --ticket TICKET_A --query "alpha browse crash" >/dev/null 2>&1
+check "failed search after a new record: exit 1" "$?" 1
+check "failed search after a new record: no record file" "$([ -e "$REC" ] && echo yes || echo no)" no
+: >"$tmp/gh.log"
+bash "$SUT" --repo o/r --ticket TICKET_A --query "the alpha and beta" --action new >/dev/null 2>&1
+check "pair builder skips stop words" "$(grep -c -E -- '-- alpha beta$' "$tmp/gh.log")" 2
+
 [ "$fails" -eq 0 ] || { echo "$fails failure(s)"; exit 1; }
 echo "all passed"

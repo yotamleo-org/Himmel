@@ -71,14 +71,16 @@ fi
 WEAK_BUDGET=2000
 rationale=0
 GRAPHIFY_NO_AUTO_REFRESH=1 bounded "$PROBE_SECS" graphify --help 2>&1 | grep -q -- '--rationale' && rationale=1
-has_budget=0 budget=8000 has_seed=0 question="" want="" rest=() args=() graph="$out/graph.json" lowconf="" conf="" score="" file=""
+has_budget=0 budget=8000 has_seed=0 question="" want="" rest=() args=() posa=() flga=() graph="$out/graph.json" lowconf="" conf="" score="" file=""
 for a in "${@:2}"; do
   args+=("$a")
   if [ -n "$want" ]; then
+    flga+=("$a")
     if [ "$want" = budget ]; then budget="$a"; else rest+=("$a"); fi
     [ "$want" = graph ] && graph="$a"
     want=""; continue
   fi
+  case "$a" in -*) flga+=("$a") ;; *) posa+=("$a") ;; esac
   case "$a" in
     --budget) has_budget=1; want=budget; continue ;;
     --budget=*) has_budget=1; budget="${a#--budget=}"; continue ;;
@@ -95,6 +97,7 @@ for a in "${@:2}"; do
   esac
   rest+=("$a")
 done
+[ "$sub" != path ] || args=(${posa[@]+"${posa[@]}"} ${flga[@]+"${flga[@]}"})
 set -- "$sub" "${args[@]}"
 
 seeds=()
