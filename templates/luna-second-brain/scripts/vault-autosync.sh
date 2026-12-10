@@ -70,14 +70,18 @@ EOF
 }
 
 _is_lane() { [[ "$1" =~ $lane ]] && ! [[ "$1" =~ $churn ]]; }
-_unstage_pr_lane() {
-  local hook="$REPO_ROOT/scripts/hooks/check-pr-lane-staged.sh" lane churn list st p q names="" rc=0
-  local -a held=()
-  [ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] || return 0
-  [ -f "$hook" ] && grep -q 'id: pr-lane-isolation' "$REPO_ROOT/.pre-commit-config.yaml" 2>/dev/null || return 0
+_lane_load() {
+  local hook="$REPO_ROOT/scripts/hooks/check-pr-lane-staged.sh"
+  [ -f "$hook" ] && grep -q 'id: pr-lane-isolation' "$REPO_ROOT/.pre-commit-config.yaml" 2>/dev/null || return 1
   lane="$(sed -n "s/^lane='\(.*\)'\$/\1/p" "$hook")"
   churn="$(sed -n "s/^churn='\(.*\)'\$/\1/p" "$hook")"
-  [ -n "$lane" ] && [ -n "$churn" ] || return 0
+  [ -n "$lane" ] && [ -n "$churn" ]
+}
+_unstage_pr_lane() {
+  local lane churn list st p q names="" rc=0
+  local -a held=()
+  [ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] || return 0
+  _lane_load || return 0
   list="$(mktemp "${TMPDIR:-/tmp}/vault-lane.XXXXXX")" || return 1
   git diff --cached --name-status -M -z >"$list" || { rm -f "$list"; return 1; }
   while IFS= read -r -d '' st && IFS= read -r -d '' p; do
@@ -194,11 +198,49 @@ EOF
   return 0
 }
 
+_sync_remote() {
+  local remote="$1" branch="$2" up="refs/remotes/$1/$2" lane churn p blob mb restored=1
+  local -a dropped=()
+  [ "$(git symbolic-ref -q HEAD)" = "refs/heads/$branch" ] || return 0
+  git fetch -q "$remote" || {
+    log "fetch from $remote failed." >&2
+    return 1
+  }
+  git rev-parse -q --verify "$up^{commit}" >/dev/null || return 0
+  ! git merge-base --is-ancestor "$up" HEAD || return 0
+  if [ "$branch" = main ] && _lane_load && mb="$(git merge-base HEAD "$up")"; then
+    while IFS= read -r -d '' p; do
+      _is_lane "$p" && [ -f "$p" ] && [ ! -L "$p" ] || continue
+      blob="$(git rev-parse -q --verify "$up:$p" 2>/dev/null)" || continue
+      [ "$blob" = "$(git hash-object --no-filters -- "$p")" ] || continue
+      [ "$blob" != "$(git rev-parse -q --verify "$mb:$p" 2>/dev/null)" ] || continue
+      if git cat-file -e "HEAD:$p" 2>/dev/null; then
+        git --literal-pathspecs checkout -q HEAD -- "$p" || continue
+      else
+        rm -f -- "$p" || continue
+      fi
+      dropped+=("$p")
+    done < <(git diff HEAD --name-only -z; git ls-files -o --exclude-standard -z)
+  fi
+  git merge -q --no-edit "$up" && return 0
+  ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 || git merge --abort >/dev/null 2>&1 || restored=0
+  for p in ${dropped[@]+"${dropped[@]}"}; do
+    [ ! -e "$p" ] || [ "$(git hash-object -- "$p")" = "$(git rev-parse -q --verify "HEAD:$p" 2>/dev/null)" ] || continue
+    git cat-file blob "$up:$p" >"$p" || restored=0
+  done
+  if [ "$restored" = 1 ]; then
+    log "merge of $up failed - aborted, the working tree is as it was." >&2
+  else
+    log "merge of $up failed and the working tree could not be fully restored - check git status." >&2
+  fi
+  return 1
+}
+
 _push() {
   local remote branch="${1:-}"
   remote="$(git remote | head -n1)"
   [ -n "$branch" ] || branch="$(git rev-parse --abbrev-ref HEAD)"
-  if git push "$remote" "$branch"; then
+  if _sync_remote "$remote" "$branch" && git push "$remote" "$branch"; then
     [ ! -f "$_push_file" ] || _push_record "$branch"
     log "pushed to $remote/$branch."
     return 0
