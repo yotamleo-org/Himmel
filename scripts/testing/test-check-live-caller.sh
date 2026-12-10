@@ -75,7 +75,7 @@ live 1 "U9 a SKILL.md bare prose mention does not count" scripts/tools/skillbare
 live 1 "U10 a commented-out workflow step does not count" scripts/tools/wfcomment.sh
 live 1 "U11 a package.json test script does not count" scripts/tools/pkgtest.sh
 live 1 "U12 a script nothing names" scripts/tools/lonely.sh
-live 1 "U13 the dead island A -> B: B's only caller is unwired A" scripts/tools/islandB.sh
+live 0 "U13a an existing code file in the tree is a caller (reachability is judged over the PR's added set)" scripts/tools/islandB.sh
 live 1 "U14 one unwired among wired fails the call" scripts/tools/real.sh scripts/tools/lonely.sh
 
 echo "== E usage and errors =="
@@ -90,6 +90,9 @@ rc=0; out=$(cd "$R" && bash scripts/testing/check-live-caller.sh HEAD scripts/to
 printf 'scripts/handover/wired.sh\n' > "$T/pending"
 rc=0; out=$(cd "$R" && LIVE_CALLER_PENDING="$T/pending" bash scripts/testing/check-live-caller.sh HEAD scripts/tools/real.sh 2>&1) || rc=$?
 [ "$rc" -eq 1 ] && ok "E5 a pending caller never counts" || no "E5 (rc=$rc): $out"
+printf 'scripts/tools/islandA.sh\n' > "$T/pending"
+rc=0; out=$(cd "$R" && LIVE_CALLER_PENDING="$T/pending" bash scripts/testing/check-live-caller.sh HEAD scripts/tools/islandB.sh 2>&1) || rc=$?
+[ "$rc" -eq 1 ] && ok "U13b the dead island A -> B: B's only caller is A, still pending" || no "U13b (rc=$rc): $out"
 
 echo
 echo "pass=$pass fail=$fail"

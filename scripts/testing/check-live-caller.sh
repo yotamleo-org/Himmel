@@ -157,13 +157,8 @@ lc_root_surface() {
   esac
 }
 
-lc_stack=""
 lc_live() {
-  local t="$1" depth="${2:-0}" b="${1##*/}" pat generic_pat="" imp r re saved ok=1
-  case "$lc_stack" in *$'\n'"$t"$'\n'*) return 1 ;; esac
-  [ "$depth" -le 8 ] || return 1
-  grep -qxF -- "$t" "$tmp/live-yes" 2>/dev/null && return 0
-  saved="$lc_stack"; lc_stack="$lc_stack"$'\n'"$t"$'\n'
+  local t="$1" b="${1##*/}" pat generic_pat="" imp r re ok=1
   pat="$(lc_bn_re "$b")"
   case "$b" in
     *.ts|*.tsx|*.js|*.mjs)
@@ -182,7 +177,7 @@ lc_live() {
         g="${g#"$ref":}"; [ "${g%/*}" = "${t%/*}" ] && printf '%s:%s\n' "$ref" "$g"
       done
     fi
-  } | sed "s#^$ref:##" | grep -vxF "$t" | sort -u > "$tmp/refs.$depth"
+  } | sed "s#^$ref:##" | grep -vxF "$t" | sort -u > "$tmp/refs"
   while IFS= read -r r; do
     [ -n "$r" ] || continue
     lc_is_pending "$r" && continue
@@ -193,12 +188,9 @@ lc_live() {
     lc_names "$r" "$re" || continue
     if grep -qxF -- "$r" "$tmp/wired" 2>/dev/null || lc_root_surface "$r" "$re"; then ok=0; break; fi
     if lc_test_file "$r"; then ok=0; break; fi
-    if lc_code_file "$r" && lc_live "$r" $((depth + 1)); then ok=0; break; fi
-  done < "$tmp/refs.$depth"
-  lc_stack="$saved"
-  [ "$ok" -eq 0 ] || return 1
-  printf '%s\n' "$t" >> "$tmp/live-yes"
-  return 0
+    if lc_code_file "$r"; then ok=0; break; fi
+  done < "$tmp/refs"
+  [ "$ok" -eq 0 ]
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
