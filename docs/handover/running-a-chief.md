@@ -228,7 +228,7 @@ and writes its own `LIVE` bullet (the predecessor is sent no LIVE).
 
 It also opens a **Telegram inbox**: it creates
 `<bridge root>/consoles/<session>.md` and watches it with its one event waiter,
-`chief-kit/chief-wait.sh`, run with Bash `run_in_background` (no `Monitor` relaunch loop, so an idle chief takes no turns; a persisted read
+`chief-kit/chief-wait.sh`, run with Bash `run_in_background` (no `Monitor` restart loop, so an idle chief takes no turns; a persisted read
 cursor means a line appended while no waiter ran is delivered on the next
 start; at-least-once, so a waiter killed mid-emit can repeat one line), so
 the operator's `/chief <session> <text>` from

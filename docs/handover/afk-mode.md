@@ -397,7 +397,7 @@ touched it carries its after-report SUMMARY.**
 `scripts/chief/base-status.sh <fence-path>...` lists the merged PRs on a
 fence that are still PENDING (no after-report comment yet) or RED (a red
 one); `arm-resume.sh` reads the handover's own `fence:` frontmatter key and
-calls it before launching, refusing (rc=21) on a non-clean fence, or when the
+calls it before scheduling the launch, refusing (rc=21) on a non-clean fence, or when the
 certification itself fails (missing script, `gh` query error, truncated
 merged-PR list), because "cannot verify" refuses exactly like "verified
 dirty", unless `--provisional-base-ok` is passed, which WARNS loudly and
@@ -507,8 +507,8 @@ gate does this, and only this:
 | 1 | Cross-model floor exhaustion: `CR_REQUIRE_CROSS_MODEL` set, every non-Claude critic down | `CR_FLOOR_FALLBACK=claude-only` (opt-in) when the exhaustion is VERIFIED quota/rate-limit; otherwise **park** the branch and continue |
 | 2 | Plugin-tool permission wall | Operator allow-rules close it; **park** the blocked item if hit |
 | 3 | CodeRabbit rate-limit vs. stale review | Neither blocks: CodeRabbit is best effort, so a rate-limited, absent or stale review is a NOTE from `check-ci.sh`, never a park. The gate that remains is CI green + zero unresolved threads + the panel; an unresolved CodeRabbit thread still blocks like any other reviewer's |
-| 4 | Live-worker rc=10 at launch | Wrap discipline (finish/reconcile the worker before launching) closes it in-worker; **park** if it cannot be resolved before the worker ends |
-| 5 | `ARMAUTOMERGE` unset | Pre-launch WARN only (`arm-resume.sh`); the run still deliberately stops at every green PR instead of merging; not itself a park |
+| 4 | Live-worker rc=10 at scheduling | Wrap discipline (finish/reconcile the worker before scheduling the launch) closes it in-worker; **park** if it cannot be resolved before the worker ends |
+| 5 | `ARMAUTOMERGE` unset | Pre-scheduling WARN only (`arm-resume.sh`); the run still deliberately stops at every green PR instead of merging; not itself a park |
 
 ## Telegram relaunch — always PLAIN, never `--channels`
 
