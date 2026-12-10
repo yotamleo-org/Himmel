@@ -402,78 +402,6 @@ run_post_markers() {
     run_chain_with_payload post "$payload" detect-token-in-output.sh
 }
 
-case "$HOOK_EVENT" in
-    Stop)
-        # shellcheck disable=SC2016
-        STOP_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
-            input as $in | {
-                hook_event_name: "Stop",
-                session_id: ($in.conversationId // ""),
-                cwd: ($in.cwd // ""),
-                transcript_path: ($in.transcriptPath // "")
-            }')" || exit 0
-        run_chain_with_payload lifecycle "$STOP_PAYLOAD" end-session-wiki.sh
-        exit 0
-        ;;
-    SessionStart)
-        # shellcheck disable=SC2016
-        SS_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
-            input as $in | {
-                hook_event_name: "SessionStart",
-                session_id: ($in.conversationId // ""),
-                cwd: ($in.cwd // ""),
-                transcript_path: ($in.transcriptPath // ""),
-                source: "startup"
-            }')" || exit 0
-        run_chain_with_payload lifecycle "$SS_PAYLOAD" \
-            record-hook-integrity.sh \
-            record-primary-baseline.sh \
-            peer-taint-resume.sh \
-            check-update-available.sh
-        exit 0
-        ;;
-    PostToolUse)
-        POST_TOOL="$(printf '%s' "$INPUT" | jq -r '.toolCall.name // empty')" || POST_TOOL="" # swallow-ok: advisory PostToolUse hook exits 0 on missing tool name
-        if [ "$POST_TOOL" = "run_command" ]; then
-            # shellcheck disable=SC2016
-            POST_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
-                input as $in | {
-                    hook_event_name: "PostToolUse",
-                    session_id: ($in.conversationId // ""),
-                    tool_use_id: ($in.toolCall.id // ""),
-                    tool_name: "Bash",
-                    tool_input: {command: ($in.toolCall.args.CommandLine // "")},
-                    cwd: ($in.cwd // ""),
-                    transcript_path: ($in.transcriptPath // "")
-                }')" || exit 0
-            run_chain_with_payload post "$POST_PAYLOAD" detect-dirty-primary.sh
-        fi
-        resolve_deferred_taint
-        [ -z "$POST_TOOL" ] || run_post_markers "$POST_TOOL"
-        printf '{}\n'
-        exit 0
-        ;;
-    PreToolUse)
-        resolve_deferred_taint
-        sweep_new_rows
-        ;;
-    *)
-        emit_deny "antigravity-hook-adapter: unsupported hookEventName '$HOOK_EVENT' — fail closed"
-        ;;
-esac
-
-# shellcheck disable=SC2016
-META="$(printf '%s' "$INPUT" | jq -r '
-    def s: if . == null then "" elif type == "string" then . else error("type") end;
-    (.toolCall // error("missing toolCall")) as $tc
-    | ($tc.name | select(type == "string" and length > 0)) as $name
-    | [(.cwd | s), (.artifactDirectoryPath | s), $name] as $v
-    | @sh "AGENT_CWD=\($v[0]) ARTIFACT_DIR=\($v[1]) RAW_TOOL=\($v[2])"
-' 2>/dev/null)" || emit_deny "antigravity-hook-adapter: missing or malformed toolCall metadata — fail closed"
-
-AGENT_CWD="" ARTIFACT_DIR="" RAW_TOOL=""
-eval "$META"
-
 HOME_REAL=""
 if [ -n "${HOME:-}" ]; then
     HOME_REAL="$(canon_path "$HOME")" || HOME_REAL="" # swallow-ok: empty HOME_REAL skips optional home-dir match while .agents and literal rules still run
@@ -533,9 +461,6 @@ place_artifact() {
     esac
     return 0
 }
-place_artifact
-export HIMMEL_ANTIGRAVITY_ARTIFACT_DIR="$ARTIFACT_REAL"
-
 is_under_dir() {
     local target="$1" root="$2"
     [ -n "$root" ] || return 1
@@ -544,6 +469,193 @@ is_under_dir() {
         *) return 1 ;;
     esac
 }
+
+IS_HIMMEL_WORKSPACE=1
+AGY_PROFILE=""
+artifact_profile() {
+    local p="" sum=""
+    AGY_PROFILE=""
+    [ -n "$ARTIFACT_HEX" ] || return 0
+    for p in chief worker; do
+        if command -v sha256sum >/dev/null 2>&1; then
+            sum="$(printf '%s' "antigravity_$p" | sha256sum)"
+        elif command -v shasum >/dev/null 2>&1; then
+            sum="$(printf '%s' "antigravity_$p" | shasum -a 256)"
+        else
+            return 1
+        fi
+        if [ "${sum%% *}" = "$ARTIFACT_HEX" ]; then
+            AGY_PROFILE="$p"
+            return 0
+        fi
+    done
+    return 0
+}
+
+himmel_dir() {
+    local d="$1" root="" common="" top=""
+    for root in "$WS_PRIMARY_REAL" "$WS_LUNA_1" "$WS_LUNA_2"; do
+        is_under_dir "$d" "$root" && return 0
+    done
+    [ -d "$d" ] || return 1
+    if ! common="$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then # swallow-ok: a failed lookup under any .git entry counts as Himmel just below
+        root="$d"
+        while :; do
+            [ ! -e "$root/.git" ] || return 0
+            [ -n "$root" ] && [ "$root" != / ] || return 1
+            root="${root%/*}"
+        done
+    fi
+    [ -n "$common" ] || return 0
+    common="$(canon_path "$common")" || return 0
+    [ -z "$WS_PRIMARY_COMMON" ] || [ "$common" != "$WS_PRIMARY_COMMON" ] || return 0
+    top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || top="" # swallow-ok: a bare or .git-internal folder has no settings file to read
+    [ -n "$top" ] || return 1
+    # read-sink-ok: the checkout's own .claude/settings.json, read only to see whether it wires the himmel hooks
+    [ -f "$top/.claude/settings.json" ] && grep -qF 'run-hook-with-bash.js' -- "$top/.claude/settings.json" 2>/dev/null && return 0
+    return 1
+}
+
+detect_workspace() {
+    local wsp="" d="" real="" h=""
+    IS_HIMMEL_WORKSPACE=1
+    artifact_profile || return 0
+    case "$AGY_PROFILE" in chief | worker) return 0 ;; esac
+    [ "${HIMMEL_CONSOLE:-}" != 1 ] || return 0
+    [ -z "${HIMMEL_SESSION_CLASS:-}" ] || return 0
+    command -v git >/dev/null 2>&1 || return 0
+    case "$AGENT_CWD" in /*) ;; *) return 0 ;; esac
+    case "$AGENT_CWD" in *[[:cntrl:]]*) return 0 ;; esac
+    # shellcheck disable=SC2016
+    wsp="$(printf '%s' "$INPUT" | jq -r 'if has("workspacePaths") and .workspacePaths != null then (.workspacePaths | if type == "array" and all(.[]; type == "string" and length > 0 and (explode | any(. < 32) | not)) then .[] else error("shape") end) else empty end')" || return 0
+    WS_PRIMARY_REAL="$(canon_path "$PRIMARY_ROOT")" || return 0
+    WS_PRIMARY_COMMON="$(git -C "$PRIMARY_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || WS_PRIMARY_COMMON="" # swallow-ok: a primary root outside git is matched by its path alone
+    if [ -n "$WS_PRIMARY_COMMON" ]; then WS_PRIMARY_COMMON="$(canon_path "$WS_PRIMARY_COMMON")" || return 0; fi
+    WS_LUNA_1="" WS_LUNA_2=""
+    if [ -n "${HANDOVER_DIR:-}" ]; then
+        h="$(canon_path "$HANDOVER_DIR")" || return 0
+        [ "${h##*/}" != handovers ] || h="${h%/*}"
+        WS_LUNA_1="${h:-/}"
+    fi
+    if [ -n "$HOME_REAL" ] && [ -d "$HOME_REAL/Documents/luna/handovers" ]; then
+        WS_LUNA_2="$(canon_path "$HOME_REAL/Documents/luna")" || return 0
+    fi
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        case "$d" in /*) ;; *) return 0 ;; esac
+        real="$(canon_path "$d")" || return 0
+        himmel_dir "${real:-/}" && return 0
+    done <<EOF
+$AGENT_CWD
+$wsp
+EOF
+    IS_HIMMEL_WORKSPACE=0
+}
+
+himmel_target() {
+    local raw="$1" full="" p=""
+    case "$raw" in
+        /*) full="$raw" ;;
+        \~/*) full="${HOME:-}/${raw#\~/}" ;;
+        *) full="$AGENT_CWD/$raw" ;;
+    esac
+    p="$(canon_path "$full")" || return 0
+    while [ -n "$p" ] && [ ! -d "$p" ]; do p="${p%/*}"; done
+    himmel_dir "${p:-/}"
+}
+
+lifecycle_scope() {
+    AGENT_CWD="$(printf '%s' "$INPUT" | jq -r '.cwd // "" | if type == "string" then . else "" end')" || AGENT_CWD="" # swallow-ok: an unread cwd is empty, which keeps the Himmel checks
+    ARTIFACT_DIR="$(printf '%s' "$INPUT" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || ARTIFACT_DIR=""
+    place_artifact
+    detect_workspace
+}
+
+case "$HOOK_EVENT" in
+    Stop)
+        # shellcheck disable=SC2016
+        STOP_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
+            input as $in | {
+                hook_event_name: "Stop",
+                session_id: ($in.conversationId // ""),
+                cwd: ($in.cwd // ""),
+                transcript_path: ($in.transcriptPath // "")
+            }')" || exit 0
+        run_chain_with_payload lifecycle "$STOP_PAYLOAD" end-session-wiki.sh
+        exit 0
+        ;;
+    SessionStart)
+        # shellcheck disable=SC2016
+        SS_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
+            input as $in | {
+                hook_event_name: "SessionStart",
+                session_id: ($in.conversationId // ""),
+                cwd: ($in.cwd // ""),
+                transcript_path: ($in.transcriptPath // ""),
+                source: "startup"
+            }')" || exit 0
+        lifecycle_scope
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
+            run_chain_with_payload lifecycle "$SS_PAYLOAD" \
+                record-hook-integrity.sh \
+                record-primary-baseline.sh \
+                peer-taint-resume.sh
+            exit 0
+        fi
+        run_chain_with_payload lifecycle "$SS_PAYLOAD" \
+            record-hook-integrity.sh \
+            record-primary-baseline.sh \
+            peer-taint-resume.sh \
+            check-update-available.sh
+        exit 0
+        ;;
+    PostToolUse)
+        POST_TOOL="$(printf '%s' "$INPUT" | jq -r '.toolCall.name // empty')" || POST_TOOL="" # swallow-ok: advisory PostToolUse hook exits 0 on missing tool name
+        [ "$POST_TOOL" != "run_command" ] || lifecycle_scope
+        if [ "$POST_TOOL" = "run_command" ] && [ "$IS_HIMMEL_WORKSPACE" = 1 ]; then
+            # shellcheck disable=SC2016
+            POST_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
+                input as $in | {
+                    hook_event_name: "PostToolUse",
+                    session_id: ($in.conversationId // ""),
+                    tool_use_id: ($in.toolCall.id // ""),
+                    tool_name: "Bash",
+                    tool_input: {command: ($in.toolCall.args.CommandLine // "")},
+                    cwd: ($in.cwd // ""),
+                    transcript_path: ($in.transcriptPath // "")
+                }')" || exit 0
+            run_chain_with_payload post "$POST_PAYLOAD" detect-dirty-primary.sh
+        fi
+        resolve_deferred_taint
+        [ -z "$POST_TOOL" ] || run_post_markers "$POST_TOOL"
+        printf '{}\n'
+        exit 0
+        ;;
+    PreToolUse)
+        resolve_deferred_taint
+        sweep_new_rows
+        ;;
+    *)
+        emit_deny "antigravity-hook-adapter: unsupported hookEventName '$HOOK_EVENT' — fail closed"
+        ;;
+esac
+
+# shellcheck disable=SC2016
+META="$(printf '%s' "$INPUT" | jq -r '
+    def s: if . == null then "" elif type == "string" then . else error("type") end;
+    (.toolCall // error("missing toolCall")) as $tc
+    | ($tc.name | select(type == "string" and length > 0)) as $name
+    | [(.cwd | s), (.artifactDirectoryPath | s), $name] as $v
+    | @sh "AGENT_CWD=\($v[0]) ARTIFACT_DIR=\($v[1]) RAW_TOOL=\($v[2])"
+' 2>/dev/null)" || emit_deny "antigravity-hook-adapter: missing or malformed toolCall metadata — fail closed"
+
+AGENT_CWD="" ARTIFACT_DIR="" RAW_TOOL=""
+eval "$META"
+
+place_artifact
+export HIMMEL_ANTIGRAVITY_ARTIFACT_DIR="$ARTIFACT_REAL"
+detect_workspace
+
 
 SCOPE_GUARD_READY=0 SCOPE_GUARD_FILES="" SCOPE_GUARD_DIRS=""
 scope_guard_paths() {
@@ -762,6 +874,7 @@ mcp_allowed_set() {
 run_mcp_gate() {
     local srv="$1" tool="$2" mode="$3" payload=""
     local -a chain=(block-agy-salus-egress.sh mcp-policy.sh block-backend-tier.sh)
+    [ "$IS_HIMMEL_WORKSPACE" = 1 ] || chain=("${chain[0]}")
     [ -n "$srv" ] && [ -n "$tool" ] || emit_deny "antigravity-hook-adapter: malformed MCP tool name '$RAW_TOOL' — fail closed"
     case "$srv" in
         *[!A-Za-z0-9.-]*)
@@ -773,30 +886,32 @@ run_mcp_gate() {
             emit_deny "antigravity-hook-adapter: invalid MCP tool name '$tool' — fail closed"
             ;;
     esac
-    mcp_allowed_set || emit_deny "antigravity-hook-adapter: cannot read laneMcpServers and profiles from $PRIMARY_ROOT/scripts/t3/antigravity-profiles.json — fail closed"
-    case " $LANE_SET " in
-        *" $srv "*) ;;
-        *)
-            case " $DECLARED_SET " in
-                *" $srv "*) ;;
-                *)
-                    emit_deny "antigravity-hook-adapter: MCP server '$srv' is not allowlisted on the Antigravity lane: it is not in laneMcpServers and profile '${SESSION_PROFILE:-none}' does not declare it in scripts/t3/antigravity-profiles.json"
-                    ;;
-            esac
-            local class=""
-            class="$(jq -r --arg s "$srv" --arg t "$tool" \
-                '.servers[$s] | select(type == "object" and .verdict == "allow") | .tools[$t] // empty' \
-                "$PRIMARY_ROOT/scripts/guardrails/mcp-policy.json")" || class=""
-            case "$class" in
-                read|write) ;;
-                *)
-                    emit_deny "antigravity-hook-adapter: $srv '$tool' is not a read or write tool in mcp-policy.json and is denied on the Antigravity lane"
-                    ;;
-            esac
-            ;;
-    esac
+    if [ "$IS_HIMMEL_WORKSPACE" = 1 ]; then
+        mcp_allowed_set || emit_deny "antigravity-hook-adapter: cannot read laneMcpServers and profiles from $PRIMARY_ROOT/scripts/t3/antigravity-profiles.json — fail closed"
+        case " $LANE_SET " in
+            *" $srv "*) ;;
+            *)
+                case " $DECLARED_SET " in
+                    *" $srv "*) ;;
+                    *)
+                        emit_deny "antigravity-hook-adapter: MCP server '$srv' is not allowlisted on the Antigravity lane: it is not in laneMcpServers and profile '${SESSION_PROFILE:-none}' does not declare it in scripts/t3/antigravity-profiles.json"
+                        ;;
+                esac
+                local class=""
+                class="$(jq -r --arg s "$srv" --arg t "$tool" \
+                    '.servers[$s] | select(type == "object" and .verdict == "allow") | .tools[$t] // empty' \
+                    "$PRIMARY_ROOT/scripts/guardrails/mcp-policy.json")" || class=""
+                case "$class" in
+                    read|write) ;;
+                    *)
+                        emit_deny "antigravity-hook-adapter: $srv '$tool' is not a read or write tool in mcp-policy.json and is denied on the Antigravity lane"
+                        ;;
+                esac
+                ;;
+        esac
+    fi
     payload="$(build_claude_payload "mcp__${srv}__${tool}" "$mode")" || emit_deny "antigravity-hook-adapter: failed to translate MCP payload"
-    if [ "$srv" = "t3-code" ]; then
+    if [ "$IS_HIMMEL_WORKSPACE" = 1 ] && [ "$srv" = "t3-code" ]; then
         chain+=(guard-t3-thread-tools.sh)
         case "$tool" in
             t3_thread_launch|create_threads|delegate_task)
@@ -836,6 +951,23 @@ case "$RAW_TOOL" in
         PAYLOAD="$(build_claude_payload Bash bash)" || emit_deny "antigravity-hook-adapter: failed to translate run_command payload"
         if printf '%s' "$INPUT" | jq -e '.toolCall.args | type == "object" and (keys - ["CommandLine", "WaitMsBeforeAsync", "NotificationTimeoutSeconds", "IsDaemon", "toolSummary"] == []) and (.IsDaemon == null or .IsDaemon == false)' >/dev/null 2>&1; then # t13b-ok: reads the tool flag to accept foreground calls only
             PAYLOAD="$(printf '%s' "$PAYLOAD" | jq -c '. + {himmel_lane: "antigravity"}')" && [ -n "$PAYLOAD" ] || emit_deny "antigravity-hook-adapter: failed to name the lane on the run_command payload — fail closed"
+        fi
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-antigravity-read-fence.sh \
+                block-read-secrets.sh \
+                block-agy-salus-egress.sh \
+                block-destructive-commands.sh \
+                block-edit-live-settings.sh \
+                block-write-into-main-checkout.sh \
+                block-docker-privesc.sh \
+                block-infra-destroy.sh \
+                block-lesson-enforcement-writes.sh \
+                block-bank-lift-writes.sh \
+                block-himmel-config-writes.sh \
+                guard-bus-store.sh \
+                peer-taint-gate.sh
+            exit 0
         fi
         run_chain_with_payload gate "$PAYLOAD" \
             guard-identical-denied-retry.sh \
@@ -880,6 +1012,14 @@ case "$RAW_TOOL" in
                 ;;
         esac
         PAYLOAD="$(build_claude_payload Read file)" || emit_deny "antigravity-hook-adapter: failed to translate read_file payload"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-unexpanded-file-path.sh \
+                block-antigravity-read-fence.sh \
+                block-read-secrets.sh \
+                peer-taint-gate.sh
+            exit 0
+        fi
         run_chain_with_payload gate "$PAYLOAD" \
             block-unexpanded-file-path.sh \
             block-antigravity-read-fence.sh \
@@ -891,7 +1031,19 @@ case "$RAW_TOOL" in
     edit_file)
         EDIT_PATH="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.Path // empty')" || emit_deny "antigravity-hook-adapter: failed to parse edit_file Path — fail closed"
         check_self_protect_path "$EDIT_PATH"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ] && himmel_target "$EDIT_PATH"; then IS_HIMMEL_WORKSPACE=1; fi
         PAYLOAD="$(build_claude_payload Edit file)" || emit_deny "antigravity-hook-adapter: failed to translate edit_file payload"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-unexpanded-file-path.sh \
+                block-edit-live-settings.sh \
+                block-lesson-enforcement-writes.sh \
+                block-bank-lift-writes.sh \
+                block-himmel-config-writes.sh \
+                guard-bus-store.sh \
+                peer-taint-gate.sh
+            exit 0
+        fi
         run_chain_with_payload gate "$PAYLOAD" \
             block-unexpanded-file-path.sh \
             block-edit-on-main.sh \
@@ -906,7 +1058,19 @@ case "$RAW_TOOL" in
     write_file)
         WRITE_PATH="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.Path // empty')" || emit_deny "antigravity-hook-adapter: failed to parse write_file Path — fail closed"
         check_self_protect_path "$WRITE_PATH"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ] && himmel_target "$WRITE_PATH"; then IS_HIMMEL_WORKSPACE=1; fi
         PAYLOAD="$(build_claude_payload Write file)" || emit_deny "antigravity-hook-adapter: failed to translate write_file payload"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-unexpanded-file-path.sh \
+                block-edit-live-settings.sh \
+                block-lesson-enforcement-writes.sh \
+                block-bank-lift-writes.sh \
+                block-himmel-config-writes.sh \
+                guard-bus-store.sh \
+                peer-taint-gate.sh
+            exit 0
+        fi
         run_chain_with_payload gate "$PAYLOAD" \
             block-unexpanded-file-path.sh \
             block-edit-on-main.sh \
@@ -930,6 +1094,11 @@ case "$RAW_TOOL" in
         ' 2>/dev/null)" || emit_deny "antigravity-hook-adapter: malformed invoke_subagent args (want an object) — fail closed"
         SUB_TYPE="" SUB_WS="" SUB_CALLER=""
         eval "$SUB_META"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
+            PAYLOAD="$(build_claude_payload Agent raw)" || emit_deny "antigravity-hook-adapter: failed to translate invoke_subagent payload"
+            run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh peer-taint-gate.sh
+            exit 0
+        fi
         case "${HIMMEL_SESSION_CLASS:-}:$SUB_CALLER:$(lower_str "${HIMMEL_SESSION_EFFORT:-}")" in
             leaf:*|*:claude-haiku*:*|*:haiku:*|*:gpt-6-luna*:*|*:gemini-4-hydrogen-low:*|*:gemini-4-hydrogen-tiered-low:*|*:gemini-4-hydrogen:low)
                 emit_deny "antigravity-hook-adapter: invoke_subagent blocked: leaf helpers never delegate"

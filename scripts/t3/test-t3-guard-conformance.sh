@@ -109,10 +109,11 @@ run_antigravity() {
         bad "antigravity: $label ($AGY_HOOKS_REL PreToolUse * does not invoke $AGY_ADAPTER_REL --event PreToolUse)"
         return
     fi
-    payload="$(jq -cn --arg t "$raw_tool" --argjson a "$args" --arg cwd "$TMP" '{
+    payload="$(jq -cn --arg t "$raw_tool" --argjson a "$args" --arg cwd "$TMP" --arg ws "$REPO" '{
         hookEventName:"PreToolUse",
         conversationId:"conf-1",
         cwd:$cwd,
+        workspacePaths:[$ws],
         toolCall:{id:"call_conf",name:$t,args:$a}
     }' | jq -c "$extra")"
     out="$(printf '%s' "$payload" | bash "$REPO/$AGY_ADAPTER_REL" --event PreToolUse 2>"$TMP/agy.err")"; rc=$?

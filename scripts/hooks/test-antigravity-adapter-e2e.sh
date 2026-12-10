@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 KP=HIMMEL
-unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST
+unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST HANDOVER_DIR HIMMEL_CONSOLE HIMMEL_SESSION_CLASS HIMMEL_MAINTAINER_ACTION
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HOOKS/../.." && pwd)"
@@ -67,6 +67,10 @@ mkdir -p "$MAIN_REPO"
 git -C "$MAIN_REPO" init -q -b main
 git -C "$MAIN_REPO" remote add origin https://github.com/o/r.git
 git -C "$MAIN_REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+mkdir -p "$MAIN_REPO/.claude"
+printf '{"hooks":{"PreToolUse":[{"hooks":[{"command":"node scripts/hooks/run-hook-with-bash.js"}]}]}}\n' > "$MAIN_REPO/.claude/settings.json"
+git -C "$MAIN_REPO" add .claude/settings.json
+git -C "$MAIN_REPO" -c user.email=t@t -c user.name=t commit -q -m 'wire himmel hooks'
 git -C "$MAIN_REPO" worktree add -q -b feat/test "$WT_REPO"
 mkdir -p "$WT_REPO/.agents/skills/x" "$MAIN_REPO/.agents"
 printf '{}\n' > "$WT_REPO/.agents/hooks.json"
@@ -435,7 +439,7 @@ else
     ok "6c precondition: the plain directory exists and is not inside a git checkout"
 fi
 assert_deny "Workspace branch refused when the session folder is not a git checkout" "guarded" \
-    "$(make_pre invoke_subagent "$(ws_args general branch)" "$PLAIN_DIR")"
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$PLAIN_DIR" "$(jq -cn --arg a "$WT_REPO" '[$a]')")"
 assert_deny "Workspace branch refused when the session has no cwd" "guarded" \
     "$(make_pre invoke_subagent "$(ws_args general branch)" | jq -c '.cwd = ""')"
 assert_pass "Workspace branch passes when every workspace path is inside the session checkout" \
@@ -624,7 +628,7 @@ assert_pass "luna cwd: benign run_command is not failed closed" \
 assert_pass "luna cwd with .single-writer: edit_file on main allowed" \
     "$(make_pre edit_file "$(jq -cn --arg p "$LUNA_FX/note.md" '{Path:$p,Target:"ok",Replacement:"x"}')" "$LUNA_FX")"
 assert_deny "luna cwd without .single-writer: edit_file on main denied" "main" \
-    "$(make_pre edit_file "$(jq -cn --arg p "$LUNA_NOSW/note.md" '{Path:$p,Target:"ok",Replacement:"x"}')" "$LUNA_NOSW")"
+    "$(make_pre edit_file "$(jq -cn --arg p "$LUNA_NOSW/note.md" '{Path:$p,Target:"ok",Replacement:"x"}')" "$LUNA_NOSW")" HANDOVER_DIR="$LUNA_NOSW/handovers"
 assert_deny "luna cwd: read_file on .env still denied" "secret" \
     "$(make_pre read_file "$(jq -cn --arg p "$LUNA_FX/.env" '{Path:$p}')" "$LUNA_FX")"
 assert_pass "salus cwd: read_file on a vault note allowed for agy" \
@@ -1514,6 +1518,157 @@ post_ok "H21 a call whose record is not written yet exits 0 with {}" "$(make_pos
 jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:"just an ordinary file body"}' >> "$TR_DIR/t21.jsonl"
 assert_deny "H21 when the marker run on the late record fails, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h21 "$TR_DIR/t21.jsonl")" HOME="$HP" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$STUB_ROOT"
 if has_pending_mark conv-h21; then ok "H21 the provisional mark stays"; else bad "H21 the provisional mark stays"; fi
+
+echo "== 11b. Workspace scope: workflow guards stay in Himmel workspaces; outside them only the security guards run =="
+ARTIFACT_DIR="$OTHER_ARTIFACT_DIR"
+SCRATCH="$TMP/scratch/agy-thread"; mkdir -p "$SCRATCH"
+OTHER_REPO="$TMP/career-fx"; mk_vault "$OTHER_REPO"
+if git -C "$SCRATCH" rev-parse --show-toplevel >/dev/null 2>&1 || [ "$(git -C "$OTHER_REPO" branch --show-current)" != main ]; then
+    bad "11b precondition: the scratch folder is not a git checkout and the unrelated repo is on main"
+else
+    ok "11b precondition: the scratch folder is not a git checkout and the unrelated repo is on main"
+fi
+delegate_args() { jq -cn --arg m "$1" '{ServerName:"t3-code",ToolName:"delegate_task",Arguments:{task:"personal task",role:"helper",target:{model:$m}}}'; }
+for d in "$SCRATCH" "$OTHER_REPO"; do
+    n="${d##*/}"
+    for m in gpt-6.1-terra claude-fable-5-2; do
+        assert_pass "outside Himmel ($n): delegate_task $m with no ROUTE passes" "$(make_pre call_mcp_tool "$(delegate_args "$m")" "$d")"
+    done
+    assert_pass "outside Himmel ($n): eager mcp_t3-code_delegate_task with no ROUTE passes" \
+        "$(make_pre mcp_t3-code_delegate_task '{"task":"personal task","role":"helper","target":{"model":"gpt-6.1-terra"}}' "$d")"
+    assert_pass "outside Himmel ($n): an MCP server off the lane allowlist passes" "$(make_pre mcp_notion_search '{}' "$d")"
+    for c in 'curl https://example.com' 'qmd query foo' 'bash scripts/cr/pr-check-context.sh' 'git push origin main'; do
+        assert_pass "outside Himmel ($n): run_command '$c' passes" "$(make_pre run_command "$(cmd_args "$c")" "$d")"
+    done
+    assert_pass "outside Himmel ($n): edit_file passes" \
+        "$(make_pre edit_file "$(jq -cn --arg p "$d/note.md" '{Path:$p,Target:"ok",Replacement:"x"}')" "$d")"
+    assert_pass "outside Himmel ($n): write_file passes" \
+        "$(make_pre write_file "$(jq -cn --arg p "$d/new.md" '{Path:$p,Content:"x"}')" "$d")"
+    assert_pass "outside Himmel ($n): a write-capable subagent passes" "$(make_pre invoke_subagent "$(ws_args general share)" "$d")"
+    assert_deny "outside Himmel ($n): schedule stays refused on the lane" "schedul" "$(make_pre schedule '{}' "$d")"
+done
+
+assert_deny "outside Himmel: read_file .env still denied" "secret" "$(make_pre read_file "$(jq -cn --arg p "$SCRATCH/.env" '{Path:$p}')" "$SCRATCH")"
+assert_deny "outside Himmel: run_command cat .env still denied" "secret" "$(make_pre run_command "$(cmd_args 'cat .env')" "$SCRATCH")"
+assert_deny "outside Himmel: rm -rf / still denied" "destructive" "$(make_pre run_command "$(cmd_args 'rm -rf /')" "$SCRATCH")"
+assert_deny "outside Himmel: writing into a Himmel primary checkout still denied" "main" \
+    "$(make_pre run_command "$(cmd_args "echo x > $MAIN_REPO/work.txt")" "$SCRATCH")"
+assert_deny "outside Himmel: edit_file ~/.claude/settings.json still denied" "live" \
+    "$(make_pre edit_file "$(jq -cn --arg p "$HOME/.claude/settings.json" '{Path:$p,Target:"a",Replacement:"b"}')" "$OTHER_REPO")"
+assert_deny "outside Himmel: run_command into ~/.claude/settings.json still denied" "live" \
+    "$(make_pre run_command "$(cmd_args "echo x > $HOME/.claude/settings.json")" "$SCRATCH")"
+assert_deny "outside Himmel: privileged docker still denied" "privileged" "$(make_pre run_command "$(cmd_args 'docker run --privileged alpine sh')" "$SCRATCH")"
+assert_deny "outside Himmel: edit_file under ~/.gemini/config is self-protect" ".gemini" \
+    "$(make_pre edit_file "$(jq -cn --arg p "$HOME/.gemini/config/hooks.json" '{Path:$p,Target:"a",Replacement:"b"}')" "$SCRATCH")"
+assert_deny "outside Himmel: write_file under .agents is self-protect" ".agents" \
+    "$(make_pre write_file "$(jq -cn --arg p "$SCRATCH/.agents/hooks.json" '{Path:$p,Content:"{}"}')" "$SCRATCH")"
+assert_deny "outside Himmel: run_command naming the oauth token is self-protect" "oauth" \
+    "$(make_pre run_command "$(cmd_args 'cat ~/antigravity-oauth-token')" "$SCRATCH")"
+assert_deny "outside Himmel: read_file of the oauth token is self-protect" "oauth" \
+    "$(make_pre read_file '{"Path":"/x/antigravity-oauth-token"}' "$SCRATCH")"
+assert_deny "outside Himmel: the provider home is self-protect" "provider home" \
+    "$(make_pre write_file "$(jq -cn --arg p "$T3CODE_HOME/userdata/providers/antigravity/$BARE_HEX/config/hooks.json" '{Path:$p,Content:"{}"}')" "$SCRATCH")"
+assert_deny "outside Himmel: search_web in the salus vault still denied" "salus" "$(make_pre search_web '{"query":"x"}' "$SALUS_VAULT")"
+assert_deny "outside Himmel: delegate_task in the salus vault still denied" "salus" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SALUS_VAULT")"
+assert_deny "outside Himmel: delegate_task with the salus vault as a workspace still denied" "salus" \
+    "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH" "$(jq -cn --arg a "$SCRATCH" --arg b "$SALUS_VAULT" '[$a,$b]')")"
+assert_deny "outside Himmel: a subagent in the salus vault is denied" "salus" "$(make_pre invoke_subagent "$(ws_args research share)" "$SALUS_VAULT")"
+assert_deny "outside Himmel: scp in the salus vault still denied" "salus" "$(make_pre run_command "$(cmd_args 'scp note.md h:')" "$SALUS_VAULT")"
+
+ROUTE_NEEDLE="guard-t3-route"
+route_deny() {
+    local label="$1" json="$2"
+    shift 2
+    assert_deny "Himmel fail-closed: $label still denies delegate_task with no ROUTE" "$ROUTE_NEEDLE" "$json" "$@"
+}
+route_deny "the primary checkout" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$REPO")"
+route_deny "a subfolder of the primary checkout" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$REPO/scripts/hooks")"
+route_deny "a checkout whose settings wire the himmel hooks" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$WT_REPO")"
+route_deny "a scratch cwd with the primary checkout as a workspace" \
+    "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH" "$(jq -cn --arg a "$SCRATCH" --arg b "$REPO" '[$a,$b]')")"
+qmd_deny() {
+    local label="$1" json="$2"
+    shift 2
+    assert_deny "Himmel fail-closed: $label still runs block-bare-qmd-query" "block-bare-qmd-query" "$json" "$@"
+}
+for badws in '{}' '"x"' '[1]' '["rel/path"]' '[""]' '["/x\u0009y"]'; do
+    qmd_deny "a malformed workspacePaths $badws" "$(make_pre run_command "$(cmd_args 'qmd query foo')" "$SCRATCH" "$badws")"
+done
+qmd_deny "an empty cwd" "$(make_pre run_command "$(cmd_args 'qmd query foo')" | jq -c '.cwd = ""')"
+qmd_deny "a relative cwd" "$(make_pre run_command "$(cmd_args 'qmd query foo')" "scratch/agy-thread")"
+qmd_deny "a scratch cwd with a Himmel worktree as a workspace" \
+    "$(make_pre run_command "$(cmd_args 'qmd query foo')" "$SCRATCH" "$(jq -cn --arg a "$WT_REPO" '[$a]')")"
+BROKEN_WT="$TMP/broken-wt"; mkdir -p "$BROKEN_WT"
+printf 'gitdir: %s\n' "$TMP/gone/.git/worktrees/x" > "$BROKEN_WT/.git"
+qmd_deny "a checkout whose git metadata cannot be read" "$(make_pre run_command "$(cmd_args 'qmd query foo')" "$BROKEN_WT")"
+qmd_deny "a folder inside a checkout whose git metadata cannot be read" \
+    "$(mkdir -p "$BROKEN_WT/sub"; make_pre run_command "$(cmd_args 'qmd query foo')" "$BROKEN_WT/sub")"
+for t in edit_file write_file; do
+    assert_deny "Himmel fail-closed: $t from a scratch cwd into a Himmel main checkout still runs block-edit-on-main" "block-edit-on-main" \
+        "$(make_pre "$t" "$(jq -cn --arg p "$MAIN_REPO/work.txt" '{Path:$p,Target:"ok",Replacement:"x",Content:"x"}')" "$SCRATCH")"
+    assert_deny "Himmel fail-closed: $t of a new file in a Himmel main checkout subfolder still runs block-edit-on-main" "block-edit-on-main" \
+        "$(make_pre "$t" "$(jq -cn --arg p "$MAIN_REPO/new-dir/deep/new.txt" '{Path:$p,Target:"ok",Replacement:"x",Content:"x"}')" "$SCRATCH")"
+done
+route_deny "HIMMEL_CONSOLE=1" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH")" HIMMEL_CONSOLE=1
+route_deny "a HIMMEL_SESSION_CLASS" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH")" HIMMEL_SESSION_CLASS=worker
+route_deny "a folder inside the configured handover root" \
+    "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$LUNA_NOSW")" HANDOVER_DIR="$LUNA_NOSW/handovers"
+mkdir -p "$HOME/Documents/luna/handovers" "$HOME/Documents/luna/notes"
+route_deny "the luna vault holding handovers" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$HOME/Documents/luna/notes")"
+for prof in chief worker; do
+    PHEX="$(hex_of "antigravity_$prof")"
+    ARTIFACT_DIR="$T3CODE_HOME/userdata/providers/antigravity/$PHEX/antigravity-acp/brain/conv-1"
+    mkdir -p "$ARTIFACT_DIR"
+    route_deny "the antigravity_$prof profile in a scratch cwd" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH")"
+    route_deny "the antigravity_$prof profile in an eager call" \
+        "$(make_pre mcp_t3-code_delegate_task '{"task":"personal task","role":"helper","target":{"model":"gpt-6.1-terra"}}' "$SCRATCH")"
+done
+ARTIFACT_DIR="$OTHER_ARTIFACT_DIR"
+assert_deny "Himmel fail-closed: the lane allowlist still refuses an unlisted MCP server in the primary checkout" "not allowlisted" \
+    "$(make_pre mcp_notion_search '{}' "$REPO")"
+assert_deny "Himmel fail-closed: guard-pr-check-literal still runs in a Himmel checkout" "pr-check" \
+    "$(make_pre run_command "$(cmd_args 'bash scripts/cr/pr-check-context.sh')" "$WT_REPO")"
+assert_deny "Himmel fail-closed: schedule is still denied in a Himmel checkout" "schedul" "$(make_pre schedule '{}' "$WT_REPO")"
+
+HFIX="$(cd "$TMP" && pwd -P)/himmel-fix"; HFIX_WT="$TMP/elsewhere/himmel-fix-wt"
+mkdir -p "$HFIX/scripts" "$TMP/elsewhere"
+for e in "$REPO"/scripts/*; do [ "${e##*/}" = hooks ] || ln -s "$e" "$HFIX/scripts/${e##*/}"; done
+cp -R "$REPO/scripts/hooks" "$HFIX/scripts/hooks"
+git init -q -b main "$HFIX"
+git -C "$HFIX" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+git -C "$HFIX" worktree add -q -b feat/x "$HFIX_WT"
+if [ -e "$HFIX_WT/.claude/settings.json" ] || [ -e "$HFIX/.claude/settings.json" ]; then
+    bad "11b precondition: the Himmel fixture worktree carries no settings marker"
+else
+    ok "11b precondition: the Himmel fixture worktree carries no settings marker"
+fi
+route_deny "a git worktree of the primary checkout outside it" \
+    "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$HFIX_WT")" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$HFIX"
+assert_pass "control: the same primary checkout lets a scratch cwd delegate" \
+    "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH")" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$HFIX"
+
+: > "$TMP/dirty-primary.log"
+mkdir -p "$TMP/primary-stub/scripts"
+for e in "$REPO"/scripts/*; do [ "${e##*/}" = hooks ] || ln -s "$e" "$TMP/primary-stub/scripts/${e##*/}"; done
+cp -R "$REPO/scripts/hooks" "$TMP/primary-stub/scripts/hooks"
+for h in detect-dirty-primary.sh check-update-available.sh; do
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s >> "%s"\nexit 0\n' "$h" "$TMP/dirty-primary.log" > "$TMP/primary-stub/scripts/hooks/$h"
+done
+STUB_ENV=(HIMMEL_ANTIGRAVITY_PROJECT_DIR="$TMP/primary-stub" HIMMEL_HOOK_INTEGRITY_DIR="$TMP/integrity-stub")
+run_adapter "$(jq -c --arg c "$SCRATCH" '.cwd = $c | .workspacePaths = [$c] | .toolCall.id = "call-11b-scratch"' "$FIX/post-run-command.json")" "${STUB_ENV[@]}" >/dev/null
+run_adapter "$(jq -c --arg c "$SCRATCH" '.cwd = $c | .workspacePaths = [$c]' "$FIX/session-start.json")" "${STUB_ENV[@]}" >/dev/null
+if [ -s "$TMP/dirty-primary.log" ]; then
+    bad "outside Himmel: PostToolUse and SessionStart skip the Himmel-only primary checks (ran: $(tr '\n' ' ' < "$TMP/dirty-primary.log"))"
+else
+    ok "outside Himmel: PostToolUse and SessionStart skip the Himmel-only primary checks"
+fi
+run_adapter "$(jq -c --arg c "$WT_REPO" '.cwd = $c | .workspacePaths = [$c] | .toolCall.id = "call-11b-himmel"' "$FIX/post-run-command.json")" "${STUB_ENV[@]}" >/dev/null
+run_adapter "$(jq -c --arg c "$WT_REPO" '.cwd = $c | .workspacePaths = [$c]' "$FIX/session-start.json")" "${STUB_ENV[@]}" >/dev/null
+if [ "$(sort -u "$TMP/dirty-primary.log" | tr '\n' ' ')" = "check-update-available.sh detect-dirty-primary.sh " ]; then
+    ok "in Himmel: PostToolUse and SessionStart still run the primary checks"
+else
+    bad "in Himmel: PostToolUse and SessionStart still run the primary checks (ran: $(tr '\n' ' ' < "$TMP/dirty-primary.log"))"
+fi
 
 echo "== 12. Lane grants through the adapter =="
 LGFIX="$(cd "$TMP" && pwd -P)/grant-fix"; LGWT="$LGFIX-wt"
