@@ -2152,7 +2152,7 @@ async function sealedBlock(b: { id: string; severity: string; verdict_path: stri
 const CLOSURE_LINE_BUDGET = 40;
 type ClosureHashes = Record<string, string>;
 type ClosureScope = { key: string; round: number; epoch?: number; opened_seq?: number; editable: string[]; verdicts: string[]; preimage: ClosureHashes; counted: ClosureHashes | null };
-const closureSourceDirs = (specs: string) => [join(specs, "designs"), join(specs, "plans")];
+const closureSourceDirs = (specs: string, key: string) => [join(specs, "designs"), join(specs, "plans"), join(specs, key)];
 const closureScopePath = (specs: string, key: string) => join(ledgerDirOf(specs), key, "closure-scope.json");
 const closureSnapshot = (specs: string, key: string, sum: string) => join(ledgerDirOf(specs), key, sum);
 
@@ -2166,10 +2166,10 @@ function closureRound(key: string, rows: Rows, kind: Kind): number {
 
 async function closureFiles(specs: string, key: string, restoring = false, tracked: ClosureHashes = {}): Promise<string[]> {
   const files: string[] = [];
-  for (const dir of closureSourceDirs(specs)) {
+  for (const dir of closureSourceDirs(specs, key)) {
     const names = await listDir(dir);
     if (names.length && await realpath(dir) !== dir) throw new Error(`closure-pack: ${dir} is not canonical`);
-    for (const name of names.filter(n => n === key || keyOf(n) === key)) {
+    for (const name of names.filter(n => dir === join(specs, key) || n === key || keyOf(n) === key)) {
       const path = join(dir, name);
       const info = await lstat(path);
       if (info.isDirectory() && !Object.hasOwn(tracked, path)) continue;
@@ -2189,9 +2189,9 @@ async function readClosureScope(specs: string, key: string): Promise<ClosureScop
   if (text === null) return null;
   if (await realpath(path) !== path) throw new Error(`closure-pack: ${path} is not canonical`);
   const scope = JSON.parse(text);
-  const dirs = closureSourceDirs(specs);
+  const dirs = closureSourceDirs(specs, key);
   const ownPath = (p: unknown): p is string => typeof p === "string" && resolve(p) === p &&
-    dirs.includes(dirname(p)) && (basename(p) === key || keyOf(p) === key);
+    dirs.includes(dirname(p)) && (dirname(p) === join(specs, key) || basename(p) === key || keyOf(p) === key);
   const paths = (value: unknown) => Array.isArray(value) && value.every(ownPath);
   const hashes = (value: unknown) => !!value && typeof value === "object" && !Array.isArray(value) &&
     Object.entries(value).every(([p, sum]) => ownPath(p) && typeof sum === "string" && /^[a-f0-9]{64}$/.test(sum));
@@ -2220,8 +2220,8 @@ function closureSourcePaths(files: string[], sealed: SealedFile[]): string[] {
   return [...new Set(sealed.map(s => s.read_path).filter(p => files.includes(p) && p.endsWith(".md") && !basename(p).includes(".critic-")))];
 }
 
-function closureWriterPaths(specs: string, files: string[], rows: Rows, kinds: Kind[], round: number): Pick<ClosureScope, "editable" | "verdicts"> {
-  const dirs = closureSourceDirs(specs);
+function closureWriterPaths(specs: string, key: string, files: string[], rows: Rows, kinds: Kind[], round: number): Pick<ClosureScope, "editable" | "verdicts"> {
+  const dirs = closureSourceDirs(specs, key);
   const sealed = kinds.flatMap(k => roundBefore(rows, k, round).sealed);
   const editable = closureSourcePaths(files, sealed);
   if (!editable.length) {
@@ -2230,6 +2230,8 @@ function closureWriterPaths(specs: string, files: string[], rows: Rows, kinds: K
   const estimates = files.filter(p => dirname(p) === dirs[0] && p.endsWith(".estimate.json"));
   const estimateSources = new Set(editable.map(p => basename(p).replace(/(?:-plan)?\.md$/, ".estimate.json")));
   editable.push(...estimates.filter(p => estimates.length === 1 || estimateSources.has(basename(p))));
+  const keyEstimate = join(specs, key, "estimate.json");
+  if (editable.some(p => dirname(p) === dirname(keyEstimate)) && files.includes(keyEstimate)) editable.push(keyEstimate);
   const verdicts = new Set<string>();
   for (const kind of kinds) for (const { verdict_path: verdict } of latestReturns(rows, kind)) {
     const name = basename(verdict);
@@ -2278,7 +2280,7 @@ async function closureWriter(specs: string, key: string, kind: Kind): Promise<st
   const files = await closureFiles(specs, key);
   const sealed = distinctFiles(sameRound.flatMap(k => roundBefore(rows, k, round).sealed));
   await closureBaseline(specs, key, sealed);
-  const { editable, verdicts } = closureWriterPaths(specs, files, rows, kinds, round);
+  const { editable, verdicts } = closureWriterPaths(specs, key, files, rows, kinds, round);
   const block = await closureWriterBlock(key, kind, rows, kinds, round, editable);
   const preimage: ClosureHashes = {};
   for (const path of files) {
@@ -2378,7 +2380,7 @@ async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): P
   }
   for (const row of rounds) {
     const path = String(row.verdict_path);
-    if (!closureSourceDirs(specs).includes(dirname(path)) || keyOf(path) !== scope.key || Object.hasOwn(scope.preimage, path) || kept.has(path)) continue;
+    if (!closureSourceDirs(specs, scope.key).includes(dirname(path)) || keyOf(path) !== scope.key || Object.hasOwn(scope.preimage, path) || kept.has(path)) continue;
     throw new Error(`closure-pack: ${path} does not match its ledger row (${row.critic} round ${row.round} epoch ${Number(row.epoch) || 0}, return sha ${row.return_sha}) and has no pre-image; chief ruling required`);
   }
   const originals = new Map<string, Uint8Array>();
