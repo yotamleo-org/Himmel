@@ -82,6 +82,25 @@
       "unrecorded": {
         "open": [],
         "closed": []
+      },
+      "jira": {
+        "synced": "2026-10-21T09:00:00.000Z",
+        "open": 1,
+        "closed": 0
+      },
+      "apart": {
+        "left_member": {
+          "open": [],
+          "closed": []
+        },
+        "counted_not_member": {
+          "open": [],
+          "closed": []
+        },
+        "admitted": {
+          "open": [],
+          "closed": []
+        }
       }
     },
     "v2": {
@@ -95,6 +114,25 @@
       "unrecorded": {
         "open": [],
         "closed": []
+      },
+      "jira": {
+        "synced": "2026-10-21T09:00:00.000Z",
+        "open": 0,
+        "closed": 0
+      },
+      "apart": {
+        "left_member": {
+          "open": [],
+          "closed": []
+        },
+        "counted_not_member": {
+          "open": [],
+          "closed": []
+        },
+        "admitted": {
+          "open": [],
+          "closed": []
+        }
       }
     }
   },
