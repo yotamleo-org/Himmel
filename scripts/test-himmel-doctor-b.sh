@@ -1825,14 +1825,14 @@ else
 fi
 rm -rf "$c79_t"
 
-echo "== C79: a cache at an older version than the checkout is not this check's finding =="
+echo "== C79: a cache at an older version than the checkout is a version-behind WARN =="
 c79_setup "$c79_cache"
 printf '{"name":"p1","version":"1.0.1"}\n' > "$c79_t/repo/marketplace/plugins/p1/.claude-plugin/plugin.json"
 out="$(CLAUDE_DIR="$c79_t/claude" HOME="$c79_t/home" bash "$DOC" --only C79 --no-color --root "$c79_t/repo" 2>&1)"
 printf '{"name":"p1","version":"1.0.0"}\n' > "$c79_t/repo/marketplace/plugins/p1/.claude-plugin/plugin.json"
 out_same="$(CLAUDE_DIR="$c79_t/claude" HOME="$c79_t/home" bash "$DOC" --only C79 --no-color --root "$c79_t/repo" 2>&1)"
-if ! grepq "$out" 'C79-plugin-cache-drift' && grepq "$out_same" 'WARN C79-plugin-cache-drift'; then
-    pass "C79 version lag -> no drift finding (the same fixture at equal versions WARNs)"
+if grepq "$out" -F 'WARN C79-plugin-cache-drift' && grepq "$out" -F 'p1@himmel 1.0.0 (checkout 1.0.1, user)' && grepq "$out_same" 'WARN C79-plugin-cache-drift'; then
+    pass "C79 version lag -> WARN naming both versions (the same fixture at equal versions WARNs on drift)"
 else
     fail "C79 version lag -> $(printf '%s' "$out" | grep -A1 C79) / equal: $(printf '%s' "$out_same" | grep -A1 C79)"
 fi
