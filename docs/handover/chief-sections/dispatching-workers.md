@@ -77,7 +77,7 @@ with a `LAUNCH-UNCONFIRMED` line on stderr, in the log and in your inbox. Never
 report a worker as running until it confirms.
 
 A launch whose brief's `Writes:` paths overlap a live hold is refused before
-anything is armed: `headed-arm.sh` exits 2, writes the holder line and the grant
+anything is launched: `headed-arm.sh` exits 2, writes the holder line and the grant
 text to the worker log, and appends a `BLOCKED launch ... refused, not armed`
 bullet to the brief, which `tick.sh` surfaces. The generated launcher keeps
 stderr in `<stem>.launch.out`.
@@ -450,7 +450,7 @@ Four pre-launch checks that each cost a chief a dead worker when skipped:
   `agent-native-dispatch`), the server needs auth and a worker cannot answer the
   prompt, which looks like a hung worker. Tool arguments go to Builder.io servers:
   never use it on salus/PHI work. `block-agent-native-egress.sh`
-  refuses the call from a salus session or when the payload names salus. `context7` needs no login. Do not arm a
+  refuses the call from a salus session or when the payload names salus. `context7` needs no login. Do not launch a
   design-profile worker unattended (`--arm`, at-jobs, overnight) until a fresh
   session has been checked to keep the token.
 <!-- mem:c5cd55be07ae -->
@@ -498,9 +498,9 @@ pasted into the brief. Detail:
   ([`lane-calibration.md`](../../internals/lane-calibration.md)).
 - On a launch that takes a Sonnet ceiling (native lane, a model in the Sonnet
   5.0 to 5.9 range, `worker-impl` or `worker-eval`), `ab_arm` is refused by the
-  wrapper and up front by `gen-briefs`, so run the arm on a profile without
+  wrapper and up front by `gen-briefs`, so run the launch on a profile without
   one, for example `worker-docs`. The wrapper also refuses it on a 1m context. On
-  an Opus 5.5 launch the arm skips the Opus fields and runs at its own ceiling.
+  an Opus 5.5 launch the worker skips the Opus fields and runs at its own ceiling.
 
 **Repo map (off by default).** Set `WORKER_SESSION_REPO_MAP=1` in the launching shell and
 a profiled worker's system prompt starts with a repo map: the files of
@@ -561,7 +561,7 @@ failed check. Launch a resume worker for it on the next WAKE; triaging the red i
 resumed worker's job. A pending or green orphan keeps its plain `#<pr>:<age>m` entry.
 
 **Reading worker locks and the tick.** `tick.sh --workers` takes **absolute**
-handover-doc paths; the tick compares that arm with the `## Live state` worker
+handover-doc paths; the tick compares that launch with the `## Live state` worker
 line (its field name: [`chief-sections/live-state.md`](live-state.md)).
 A relative path drops the bucket prefix out of the lock key and the worker reads
 `free` while it is live. The
@@ -653,7 +653,7 @@ environment; the switch passes to successor chiefs through the environment.
   up`), when another launch holds the host claim past the wait
   (`WARN: tab host for <chief> busy`), when D-Bus cannot open its tab
   (`WARN: tab launch`), on
-  macOS, for chief arms, and when `HIMMEL_CONSOLE_NAME` is unset.
+  macOS, for chief launches, and when `HIMMEL_CONSOLE_NAME` is unset.
 - A bypass-granted launch from the bypass launch service (or its hand-started
   daemon) joins an existing host window as a tab, with the granted
   flags only in that tab's command (`HIMMEL_WORKER_SESSION_TABS=join`). It never

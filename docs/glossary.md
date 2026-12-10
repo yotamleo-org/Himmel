@@ -147,6 +147,8 @@ Names that stay as they are, and why. A rename slice and the old-term lint skip 
 | The initiative chain `workers.sh` / `resolve_workers` | The auto-ship step sense, not the fleet sense. |
 | The hook chain (`RUN_HOOK_CHAIN_*`, `--chain`) and `/himmel-ops:himmel-update`'s "dependency chain" | Other senses of chain. |
 | Lane-worker files (`stop-worker.sh`, `reconcile-workers.sh`) | Other sense of worker. |
+| The `arm-*` ids: `arm-resume.sh`, `headed-arm.sh`, `headed-arm-worker.sh`, `auto-arm-on-cap.sh`, `auto-arm-on-subagent-cap.sh`, `HEADED_ARM_*`, `ARMAUTOMERGE` (decision 1969, ARM-PROSE) | The verb is correct English for what the scripts do, and the ids have a large blast radius: `arm-resume` alone touches about 190 files, `HEADED_ARM_*` about 117, with session names, systemd units and live allow rules on top. Only the prose changes: "arming" becomes "scheduled launch" and "auto-arm hooks" becomes "auto-relaunch hooks". Eval arms and `arm64` are other senses. |
+| The `/chief new --arm` command flag (decision 1969, ARM-PROSE) | Same ruling as the `arm-*` ids above: the flag keeps its name, and the prose around it says "scheduled launch". |
 
 ## Who holds what
 

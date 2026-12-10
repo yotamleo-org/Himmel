@@ -41,7 +41,7 @@ keys can become a write root or widen the network. Their hooks, deny and ask
 rules and env (minus `CLAUDE_*` keys) are carried into your own settings
 instead; nothing else of them is, so their allow rules, status line and plugin
 marketplaces are absent. A managed scope still loads and outranks your settings,
-so arming refuses a managed scope that carries an Edit/Write/NotebookEdit allow
+so launching refuses a managed scope that carries an Edit/Write/NotebookEdit allow
 rule, a non-empty permissions.additionalDirectories, or any sandbox key outside a
 small safe set (an unknown key refuses). `smoke-consult-sandbox.sh` proves this
 live, with a RED control.
@@ -49,7 +49,7 @@ The consult's own settings pin `permissions.defaultMode` to `auto` (the
 classifier-gated mode this preface describes; never `bypassPermissions` or
 `acceptEdits`) and `env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` to `0` (scrub mode adds
 broad sandbox write roots), so a user, project or local value of either cannot
-reach it. A managed scope outranks those pins, so arming refuses a managed scope
+reach it. A managed scope outranks those pins, so launching refuses a managed scope
 that turns scrub on, sets `bypassPermissions` or `acceptEdits`, or carries a
 `policyHelper`/`policyHelpers`; it also refuses a truthy scrub in `~/.claude.json`.
 Reads stay open, and every Bash call is still gated by the auto-mode classifier and
