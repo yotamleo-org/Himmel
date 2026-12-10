@@ -428,29 +428,29 @@ def append_row(rec_path, row_shift, build):
         if e.errno in (errno.ELOOP, errno.ENXIO, errno.EISDIR):
             return refuse(rec_path)
         raise
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return refuse(rec_path)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        with os.fdopen(os.dup(fd), "rb") as reader:
+            content = reader.read()
+        previous = []
+        for line in content.decode("utf-8", "replace").splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(r, dict):
+                previous.append(r)
+        if any(r.get("shift") == row_shift for r in previous):
+            print("chief-load-row: %s already has its row in %s, nothing appended" % (row_shift, rec_path), file=sys.stderr)
+            return 0
+        data = (json.dumps(build(previous), separators=(",", ":")) + "\n").encode()
+        if content and not content.endswith(b"\n"):
+            data = b"\n" + data
+        written = os.write(fd, data)
+    finally:
         os.close(fd)
-        return refuse(rec_path)
-    fcntl.flock(fd, fcntl.LOCK_EX)
-    with os.fdopen(os.dup(fd), "rb") as reader:
-        content = reader.read()
-    previous = []
-    for line in content.decode("utf-8", "replace").splitlines():
-        try:
-            r = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(r, dict):
-            previous.append(r)
-    if any(r.get("shift") == row_shift for r in previous):
-        os.close(fd)
-        print("chief-load-row: %s already has its row in %s, nothing appended" % (row_shift, rec_path), file=sys.stderr)
-        return 0
-    data = (json.dumps(build(previous), separators=(",", ":")) + "\n").encode()
-    if content and not content.endswith(b"\n"):
-        data = b"\n" + data
-    written = os.write(fd, data)
-    os.close(fd)
     if written != len(data):
         print("chief-load-row: wrote %d of %d bytes of the row to %s" % (written, len(data), rec_path), file=sys.stderr)
         return 1
@@ -633,12 +633,7 @@ def live_checkpoint():
     for s in before:
         if s.get("source") != "t3" or (s["source"], s.get("id")) in now_keys or not sources["t3"]["available"]:
             continue
-        hours = None
-        try:
-            hours = round((ts(s["last_active_at"]) - ts(s["started_at"])).total_seconds() / 3600, 3)
-        except (KeyError, TypeError, ValueError):
-            pass
-        row_m = dict(started_at=s.get("started_at"), ended_at=s.get("last_active_at"), hours=hours)
+        row_m = dict(started_at=s.get("started_at"), ended_at=s.get("last_active_at"))
         row_shift = "t3:%s@%s" % (s.get("id"), s.get("last_active_at"))
         try:
             rc = append_row(record_path, row_shift, lambda previous: build_row(previous, row_shift, row_m, True, "unavailable"))
