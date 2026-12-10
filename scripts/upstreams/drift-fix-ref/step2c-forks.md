@@ -59,7 +59,7 @@ reachable. If the check or the push fails, report that fork's failure with the g
 as `/fork-resync` step 6 describes (the SHA or tag in the entry's `fork.pin_file`,
 and `synced_base`); the fork's default branch moves on the operator's word. The same PR sets the fork row's `pin_branch`
 in `scripts/guardrails/himmel-adapters.json` to `himmel-main-upstream-<target>`; once the fork's himmel
-branch contains the pin commit, the next resync leg drops it. After a pin PR that sets or changes
+branch contains the pin commit, the next resync run drops it. After a pin PR that sets or changes
 `pin_branch` merges, `protect-forks.sh --apply --only <fork>` under the chief's
 `HIMMEL_FORK_PROTECT_RULING` is owed, and the report names it as owed to the chief.
 
