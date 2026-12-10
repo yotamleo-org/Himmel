@@ -53,10 +53,15 @@ function validate(db) {
   const schema = new DatabaseSync(':memory:');
   try {
     schema.exec(readFileSync(new URL('./schema/001-v1.sql', import.meta.url), 'utf8'));
-    for (const table of tables(schema)) {
-      const info = connection => JSON.stringify(connection.prepare(`PRAGMA table_info(${quote(table)})`).all());
-      if (info(schema) !== info(db)) throw new Error(`invalid telemetry table: ${table}`);
+    const definitions = connection => connection.prepare(
+      "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE type IN ('table','index','trigger','view') ORDER BY type,name"
+    ).all();
+    const actual = new Map(definitions(db).map(row => [row.name, row]));
+    for (const expected of definitions(schema)) {
+      if (JSON.stringify(actual.get(expected.name)) !== JSON.stringify(expected)) throw new Error(`invalid telemetry schema object: ${expected.name}`);
+      actual.delete(expected.name);
     }
+    if ([...actual.values()].some(row => row.type === 'trigger' || row.type === 'view')) throw new Error('unexpected telemetry trigger or view');
   } finally { schema.close(); }
 }
 function verifiedDigests(path) {
@@ -70,13 +75,6 @@ function verifiedDigests(path) {
     return Object.fromEntries(tables(db).map(table => [table, digest(db, table)]));
   } finally { db.close(); }
 }
-function noPending(dir) {
-  if (checkPath(join(dir, JOURNAL), false, 0o600)) throw new Error('pending restore; run recover-restore under maintenance');
-}
-export function assertNoPendingRestore(env = process.env) {
-  noPending(dirname(telemetryPath(env)));
-}
-
 function publishBackup(env, dir, date, temp) {
   const names = readdirSync(dir).filter(name => BACKUP_NAME.test(name));
   const generation = Math.max(0, ...names.map(name => Number(BACKUP_NAME.exec(name)[2] || 0))) + 1;
@@ -99,7 +97,10 @@ function publishBackup(env, dir, date, temp) {
 function prune(dir) {
   const verified = [];
   const warnings = [];
-  for (const name of readdirSync(dir).filter(name => BACKUP_NAME.test(name)).sort().reverse()) {
+  const order = name => Number(BACKUP_NAME.exec(name)[2] || 0);
+  const names = readdirSync(dir).filter(name => BACKUP_NAME.test(name));
+  names.sort((a, b) => order(b) - order(a) || b.localeCompare(a));
+  for (const name of names) {
     const path = join(dir, name);
     try { verifiedDigests(path); verified.push(path); }
     catch (error) { warnings.push(`${name}: ${error.message}`); }
@@ -115,7 +116,6 @@ export function runDailyTelemetryBackup(env = process.env, { now = new Date() } 
   let temp;
   try {
     const file = telemetryPath(env), root = dirname(file);
-    noPending(root);
     if (!checkPath(file, false, 0o600)) throw new Error('missing telemetry database');
     const date = new Date(now).toISOString().slice(0, 10);
     const dir = join(root, 'backup');
@@ -209,7 +209,6 @@ export function restoreTelemetryBackup(env = process.env, { backupPath, maintena
   let stage, preimagePath, pending = false, journalTemp;
   try {
     const file = telemetryPath(env), dir = dirname(file);
-    noPending(dir);
     if (typeof backupPath !== 'string' || !isAbsolute(backupPath) || realpathSync(backupPath) !== resolve(backupPath) ||
         resolve(backupPath) === file) throw new Error('backup must be a separate canonical absolute file');
     verifiedDigests(backupPath);
@@ -248,7 +247,7 @@ export function restoreTelemetryBackup(env = process.env, { backupPath, maintena
 }
 export function recoverTelemetryRestore(env = process.env, { maintenance } = {}) {
   requireMaintenance(maintenance);
-  const lock = acquireIngestLock(env);
+  const lock = acquireIngestLock(env, { allowPendingRestore: true });
   try {
     const file = telemetryPath(env);
     return completeRestore(file, readJournal(dirname(file)));

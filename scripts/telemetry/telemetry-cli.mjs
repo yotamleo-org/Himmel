@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* # standalone-cli: chief — telemetry backup, maintenance restore, and single-pass ingest CLI */
 import { parseArgs } from 'node:util';
-import { assertNoPendingRestore, recoverTelemetryRestore, restoreTelemetryBackup, runDailyTelemetryBackup } from './backup.mjs';
+import { recoverTelemetryRestore, restoreTelemetryBackup, runDailyTelemetryBackup } from './backup.mjs';
 import { ingestT3 } from './ingest-t3.mjs';
 
 function main([command, ...args]) {
@@ -17,9 +17,7 @@ function main([command, ...args]) {
     case 'backup': return runDailyTelemetryBackup(process.env, { now: values.now });
     case 'restore': return restoreTelemetryBackup(process.env, { backupPath: values.from, maintenance: values.maintenance });
     case 'recover-restore': return recoverTelemetryRestore(process.env, values);
-    case 'ingest-once':
-      assertNoPendingRestore();
-      return ingestT3();
+    case 'ingest-once': return ingestT3();
   }
 }
 try { console.log(JSON.stringify({ ok: true, ...main(process.argv.slice(2)) })); }

@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { acquireIngestLock, openTelemetryWriter } from '../db.mjs';
+import { acquireIngestLock, backupTelemetryHistory, openTelemetryWriter } from '../db.mjs';
+import { ingestT3 } from '../ingest-t3.mjs';
 
 const cli = fileURLToPath(new URL('../telemetry-cli.mjs', import.meta.url));
 const schedule = fileURLToPath(new URL('../install-schedule.sh', import.meta.url));
@@ -63,6 +64,9 @@ test('eight UTC dates, same-day rerun, exact table parity, and failed backup ret
   const { backupPath } = success(env, 'backup', '--now', '2026-12-08T13:00:00Z');
   assert.equal(names().length, 7);
   assert.ok(!old.has(backupPath.split('/').at(-1)));
+  const backdated = success(env, 'backup', '--now', '2026-11-01T00:00:00Z').backupPath;
+  assert.ok(fs.existsSync(backdated), 'newly published generation survives a clock rollback');
+  assert.equal(names().length, 7);
   const before = names().map(name => [name, fs.readFileSync(join(backupDir, name))]);
   const { runDailyTelemetryBackup } = await import('../backup.mjs');
   const mock = t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); });
@@ -105,6 +109,12 @@ test('scratch restore preserves historical facts and a recoverable preimage; ref
   fs.chmodSync(backupPath, 0o644);
   assert.notEqual(command(env, 'restore', '--from', backupPath, '--maintenance').status, 0);
   fs.chmodSync(backupPath, 0o600);
+  const malformed = join(root, 'malformed.db');
+  fs.copyFileSync(backupPath, malformed);
+  const invalidSchema = new DatabaseSync(malformed);
+  invalidSchema.exec('DROP INDEX facts_thread_ordinal_idx');
+  invalidSchema.close();
+  assert.notEqual(command(env, 'restore', '--from', malformed, '--maintenance').status, 0);
   assert.deepEqual(snapshot(file), preimage);
   const restored = success(env, 'restore', '--from', backupPath, '--maintenance');
   const history = snapshot(file);
@@ -166,8 +176,17 @@ test(`interrupted restore ${boundary} is recovered by journal`, async t => {
   } finally { mock.mock.restore(); syncBuiltinESMExports(); }
   if (boundary === 'before-swap') assert.deepEqual(snapshot(file), before);
   else assert.equal(snapshot(file).t3_turn_item_facts.length, 1);
-  assert.notEqual(command(env, 'backup').status, 0);
-  assert.notEqual(command(env, 'ingest-once').status, 0);
+  assert.throws(() => {
+    const lock = acquireIngestLock(env);
+    lock.release();
+  }, /pending restore/);
+  assert.throws(() => ingestT3(env), /pending restore/);
+  assert.throws(() => backupTelemetryHistory(env), /pending restore/);
+  for (const name of ['backup', 'ingest-once']) {
+    const refused = command(env, name);
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /pending restore/);
+  }
   assert.equal(fs.statSync(join(dir, 'restore-journal.json')).mode & 0o777, 0o600);
   const restored = success(env, 'recover-restore', '--maintenance');
   assert.equal(snapshot(file).t3_turn_item_facts.length, 1);
@@ -175,6 +194,24 @@ test(`interrupted restore ${boundary} is recovered by journal`, async t => {
   assert.equal(fs.existsSync(join(dir, 'restore-journal.json')), false);
 });
 }
+test('unexpected journal entries fail closed and refusal releases the kernel lock', t => {
+  const { env, dir, root } = fixture(t);
+  const journal = join(dir, 'restore-journal.json');
+  fs.symlinkSync(join(root, 'missing-journal'), journal);
+  assert.throws(() => {
+    const lock = acquireIngestLock(env);
+    lock.release();
+  }, /pending restore/);
+  fs.unlinkSync(journal);
+  fs.writeFileSync(journal, '{}', { mode: 0o644 });
+  assert.throws(() => {
+    const lock = acquireIngestLock(env);
+    lock.release();
+  }, /pending restore/);
+  fs.unlinkSync(journal);
+  const lock = acquireIngestLock(env);
+  lock.release();
+});
 test('opt-in Linux and Darwin schedule generation and missing runtime refusal', t => {
   const { root, env } = fixture(t);
   const run = (...args) => spawnSync('bash', [schedule, ...args], { env, encoding: 'utf8' });
