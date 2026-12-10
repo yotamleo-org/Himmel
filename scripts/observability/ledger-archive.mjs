@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  closeSync, constants, existsSync, fchmodSync, fsyncSync, linkSync, lstatSync,
+  closeSync, constants, existsSync, fchmodSync, fchownSync, fstatSync, fsyncSync, linkSync, lstatSync,
   mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync,
   realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
@@ -102,14 +102,17 @@ function mkdirLock(path) {
   return { release: () => rmdirSync(path) };
 }
 
-/** Acquire the shared writer fence. Call release exactly once; all participants must use the same backend. */
-export function ledgerLock(path, { usageStore = false } = {}) {
-  const canonical = canonicalFile(path);
-  const store = usageStore ? mkdirLock(join(dirname(canonical), '.lock')) : null;
+function acquireFence(path, usageStore) {
+  const store = usageStore ? mkdirLock(join(dirname(path), '.lock')) : null;
   try {
+    if (usageStore) {
+      for (const name of ['.commit', '.commit.new']) {
+        assert(!existsSync(join(dirname(path), name)), 'usage commit journal pending; operation refused');
+      }
+    }
     const lock = findBin(['flock', 'perl', 'python3'])
-      ? collectionLock(canonical, undefined, { busy: 'ledger lock busy' })
-      : mkdirLock(canonical + '.collect.lock.d');
+      ? collectionLock(path, undefined, { busy: 'ledger lock busy' })
+      : mkdirLock(path + '.collect.lock.d');
     return { release() { try { lock.release(); } finally { store?.release(); } } };
   } catch (error) {
     store?.release();
@@ -117,16 +120,36 @@ export function ledgerLock(path, { usageStore = false } = {}) {
   }
 }
 
-function locked(path, id, fn) {
-  const lock = ledgerLock(path, { usageStore: id === 'usage-records' });
+/**
+ * Acquire a writer fence. Registered writers validate/recover before appending.
+ * Raw lock-only callers refuse whenever a prepared journal exists.
+ * Directory locks fail closed on owner death; never remove a stale lock
+ * without externally verified producer quiescence.
+ */
+export function ledgerLock(path, options = {}) {
+  refuseAuthority(options.id, path);
+  const registered = options.registry ? registeredLedger({ ...options, path }) : null;
+  const canonical = registered?.path ?? canonicalFile(path);
+  refuseAuthority(options.id, canonical);
+  const lock = acquireFence(canonical, registered?.row.id === 'usage-records' || options.usageStore);
   try {
-    if (id === 'usage-records') {
-      for (const name of ['.commit', '.commit.new']) {
-        assert(!existsSync(join(dirname(path), name)), 'usage commit journal pending; rotation refused');
-      }
+    if (registered) {
+      const manifest = recover(canonical);
+      validateHot(canonical, manifest, history(canonical, manifest));
+      cleanupStaging(canonical);
+    } else {
+      assert(!existsSync(journalPath(canonical)), 'prepared journal requires registered recovery before append');
     }
-    return fn();
-  } finally { lock.release(); }
+    return lock;
+  } catch (error) {
+    lock.release();
+    throw error;
+  }
+}
+
+function locked(path, id, fn) {
+  const lock = acquireFence(path, id === 'usage-records');
+  try { return fn(); } finally { lock.release(); }
 }
 
 function fsyncPath(path) {
@@ -228,6 +251,24 @@ const manifestPath = path => path + '.manifest.json';
 const journalPath = path => path + '.journal.json';
 const archivePath = (path, generation) => path + '.' + generation + '.jsonl.zst';
 const stagedHot = (path, generation) => path + '.' + generation + '.hot.tmp';
+
+function cleanupStaging(path, except) {
+  const prefix = basename(path);
+  const dir = dirname(path);
+  let removed = false;
+  for (const name of readdirSync(dir)) {
+    if (!name.startsWith(prefix + '.')) continue;
+    const suffix = name.slice(prefix.length);
+    if (!/^\.g\d{8}-[0-9a-f-]{36}\.(hot|jsonl\.zst)\.tmp$/.test(suffix) &&
+        !/^\.(manifest|journal)\.json\.tmp-[0-9a-f-]{36}$/.test(suffix)) continue;
+    const candidate = join(dir, name);
+    if (candidate === except || !lstatSync(candidate).isFile()) continue;
+    unlinkSync(candidate);
+    removed = true;
+  }
+  if (removed) fsyncPath(dir);
+}
+
 
 function loadManifest(path) {
   if (existsSync(manifestPath(path))) return readMetadata(manifestPath(path));
@@ -385,6 +426,7 @@ export function recoverLedger(options) {
   return locked(path, row.id, () => {
     const manifest = recover(path);
     validateHot(path, manifest, history(path, manifest));
+    cleanupStaging(path);
     return manifest;
   });
 }
@@ -400,7 +442,9 @@ function stageHot(path, stage, manifest, state, keep) {
         retained.push(line.item);
       }
     }
-    fchmodSync(fd, statSync(path).mode & 0o777);
+    const source = statSync(path), staged = fstatSync(fd);
+    if (source.uid !== staged.uid || source.gid !== staged.gid) fchownSync(fd, source.uid, source.gid);
+    fchmodSync(fd, source.mode & 0o7777);
     fsyncSync(fd);
   } finally { closeSync(fd); }
   return { mapping, retained };
@@ -416,6 +460,7 @@ function publish(path, manifest, keep, onPhase) {
   let prepared = false;
   try {
     const { mapping, retained } = stageHot(path, stage, manifest, state, keep);
+    cleanupStaging(path, stage);
     onPhase('before-archive');
     zstd(['-c'], path, tempArchive);
     const archive = {
@@ -465,14 +510,13 @@ function result(manifest, item, record, archived) {
 
 /** Yield each occurrence once in append order; holds the shared writer fence until exhausted or closed. */
 export function* readLogicalLedger(options) {
-  refuseAuthority(options.id, options.path);
-  const path = canonicalFile(options.path);
-  refuseAuthority(options.id, path);
-  const lock = ledgerLock(path, { usageStore: options.id === 'usage-records' });
+  const { path, row } = registeredLedger(options);
+  const lock = acquireFence(path, row.id === 'usage-records');
   try {
     const recovered = recover(path);
     const state = history(path, recovered);
     const manifest = observeHot(path, recovered, state);
+    cleanupStaging(path);
     const hotOrdinals = new Set(manifest.hot.mapping.map(item => item.ordinal));
     let prior = [];
     for (const archive of manifest.archives) {

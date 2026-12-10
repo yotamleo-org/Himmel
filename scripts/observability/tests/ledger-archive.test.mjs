@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +22,7 @@ function fixture(t, name = 'fixture.jsonl') {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, name);
   writeFileSync(path, jsonl(rows), { mode: 0o640 });
+  chmodSync(path, 0o640);
   const writer = 'scripts/usage/usage-compute.sh';
   const row = { id: 'fixture', default_path: path, writer, format: 'jsonl', rotation: 'key-latest-plus-window-zst' };
   return { dir, path, id: row.id, writer, registry: { ledgers: [row] } };
@@ -36,8 +37,11 @@ test('two rotations preserve duplicates and stable origin identities in append o
   const first = records(f);
   assert.deepEqual(first.map(r => r.record), rows);
   assert.equal(new Set(ids(first)).size, rows.length);
+  const oldStat = statSync(f.path);
   compactLedger({ ...f, keep });
   assert.equal(readFileSync(f.path, 'utf8'), jsonl(rows.slice(2)));
+  assert.equal(statSync(f.path).uid, oldStat.uid);
+  assert.equal(statSync(f.path).gid, oldStat.gid);
   assert.equal(statSync(f.path).mode & 0o777, 0o640);
   const [old] = archives(f);
   assert.equal(statSync(old).mode & 0o777, 0o600);
@@ -66,6 +70,7 @@ for (const phase of ['before-archive', 'after-archive', 'after-journal', 'after-
     `, JSON.stringify(f), phase);
     assert.equal(result.signal, 'SIGKILL', result.stderr);
     recoverLedger(f);
+    assert.equal(readdirSync(f.dir).filter(n => n.endsWith('.tmp')).length, 0);
     const recovered = records(f);
     assert.deepEqual(recovered.map(r => r.record), rows);
     assert.deepEqual(ids(recovered), ids(expected));
@@ -216,6 +221,7 @@ test('usage store lock and pending commit prevent compaction', t => {
   writeFileSync(commit, 'pending');
   const before = readFileSync(f.path);
   assert.throws(() => compactLedger({ ...f, keep }), /commit journal/i);
+  assert.throws(() => records(f), /commit journal/i);
   assert.equal(readFileSync(commit, 'utf8'), 'pending');
   assert.deepEqual(readFileSync(f.path), before);
   assert.deepEqual(archives(f), []);
@@ -291,4 +297,50 @@ test('an empty hot generation can be appended and rotated without changing histo
   assert.deepEqual(next.map(r => r.record), [...rows, { n: 1 }]);
   compactLedger({ ...f, keep: () => false });
   assert.deepEqual(ids(records(f)), ids(next));
+});
+
+
+for (const phase of ['after-journal', 'after-hot']) {
+  test(`appender acquires only after recovery of ${phase}`, t => {
+    const f = fixture(t);
+    const initial = records(f);
+    const crash = child(`
+      import {compactLedger} from ${JSON.stringify(moduleUrl)};
+      compactLedger({...JSON.parse(process.argv[1]), keep: row => row.n >= 2,
+        onPhase: at => { if (at === process.argv[2]) process.kill(process.pid, 'SIGKILL'); }});
+    `, JSON.stringify(f), phase);
+    assert.equal(crash.signal, 'SIGKILL', crash.stderr);
+    assert.throws(() => ledgerLock(f.path), /journal|recover/i);
+    const lock = ledgerLock(f.path, f);
+    try { appendFileSync(f.path, jsonl([{ n: 5 }])); }
+    finally { lock.release(); }
+    const result = records(f);
+    assert.deepEqual(result.map(r => r.record), [...rows, { n: 5 }]);
+    assert.deepEqual(ids(result.slice(0, rows.length)), ids(initial));
+  });
+}
+
+test('unregistered logical reads cannot publish a manifest or recover a journal', t => {
+  const f = fixture(t);
+  assert.throws(() => records({ ...f, id: 'unknown' }), /unregistered/i);
+  assert.deepEqual(readdirSync(f.dir), ['fixture.jsonl']);
+});
+
+test('killed mkdir lock owner leaves a fail-closed fence for operator quiescence verification', t => {
+  const f = fixture(t);
+  const result = child(`
+    import {ledgerLock} from ${JSON.stringify(moduleUrl)};
+    process.env.PATH = process.argv[2];
+    ledgerLock(process.argv[1]);
+    process.kill(process.pid, 'SIGKILL');
+  `, f.path, f.dir);
+  assert.equal(result.signal, 'SIGKILL');
+  const retry = child(`
+    import {ledgerLock} from ${JSON.stringify(moduleUrl)};
+    process.env.PATH = process.argv[2];
+    ledgerLock(process.argv[1]);
+  `, f.path, f.dir);
+  assert.notEqual(retry.status, 0);
+  assert.match(retry.stderr, /lock busy/);
+  assert.deepEqual(readFileSync(f.path, 'utf8'), jsonl(rows));
 });
