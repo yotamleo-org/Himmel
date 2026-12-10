@@ -6,8 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const proj = vi.hoisted(() => ({ key: 'ACME' }));
+const mockUpload = vi.hoisted(() => vi.fn(async () => ({})));
+/** The arrival request every placement files (12509) is not the INTAKE these cases assert is absent. */
+const notArrival = (r: object): boolean => (r as { from?: string }).from !== 'arrive';
 vi.mock('../client.js', () => ({
   request: vi.fn(async () => ({ key: 'ACME-1' })),
+  uploadAttachment: mockUpload,
   projectKey: () => proj.key,
 }));
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
@@ -35,7 +39,8 @@ vi.mock('../release/fence-ancestry.js', async (orig) => {
 });
 
 import { resolveTitle, registerCreate, agentDetailOf, agentDetailOfAdf, pathsIn, bridgePointer, topicTerms, topicOverlap } from './create.js';
-import { registerRelease } from './release.js';
+import { ctxFor, registerRelease } from './release.js';
+import { declare } from '../release/engine.js';
 import { request } from '../client.js';
 import { PLAIN_BLOCK_TEMPLATE } from '../plain-block.js';
 import { SECTORS, resetSectorCache } from './sector.js';
@@ -1003,6 +1008,26 @@ describe('create --residual-of in a version holding many open residuals', () => 
     expect(writerOf('POST', '/issue')).toBe('create-residual');
   });
 
+  it('12509-C4: a residual filed into v1.1.3 files one create-residual arrival request in the same command', async () => {
+    residents = [];
+    const state = join(dir, 'state');
+    vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', state);
+    vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(dir, 'keys'));
+    try {
+      declare(ctxFor('R1'), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '214', verbatim: 'R1 = v1.1.3', mode: 'observe' });
+      await file('--fu-class', 'escape');
+      expect(created().fixVersions).toEqual([{ name: 'v1.1.3' }]);
+      const rows = readFileSync(join(state, 'R1', 'requests.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+      expect(rows).toEqual([expect.objectContaining({
+        verb: 'INTAKE', key: 'ACME-77', to_v: 'v1.1.3', from: 'arrive', state: 'open',
+        evidence: expect.objectContaining({ rule: 'placement', mechanism: 'create-residual' }),
+      })]);
+    } finally {
+      vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(baseRoot, 'state'));
+      vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(baseRoot, 'keys'));
+    }
+  });
+
   it.each(['--blocks', '--split-from'])('refuses, writing nothing, when %s names a target in another version than the blocker', async (relation) => {
     const other = residual('OTHER-1');
     other.fields.project.key = 'OTHER';
@@ -1179,7 +1204,7 @@ describe('create — unplaced follow-up', () => {
       parentIs({});
       await file('--follow-up-of', 'ACME-5', '--remainder');
       expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
-      expect(queued()).toEqual([]);
+      expect(queued().filter(notArrival)).toEqual([]);
     });
 
     it('--follow-up-of --remainder stamps remainder, not residual', async () => {
@@ -1224,7 +1249,7 @@ describe('create — unplaced follow-up', () => {
       await file('--follow-up-of', 'ACME-5', '--remainder');
       expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
       expect(issueBody().fields['priority']).toEqual({ name: 'High' });
-      expect(queued()).toEqual([]);
+      expect(queued().filter(notArrival)).toEqual([]);
       expect(mockRequest.mock.calls.find((x) => x[0] === 'POST' && x[1] === '/issue')![3]).toBe('create-followup');
       expect(mockRequest.mock.calls.some((x) => x[0] === 'POST' && String(x[1]).includes('issueLink'))).toBe(true);
     });
@@ -1311,7 +1336,7 @@ describe('create — unplaced follow-up', () => {
       parentIs({});
       await file('--follow-up-of', 'ACME-5', '--remainder', relation, 'ACME-6');
       expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
-      expect(queued()).toEqual([]);
+      expect(queued().filter(notArrival)).toEqual([]);
       expect(parentRead()).toBe(false);
     });
 
@@ -1334,7 +1359,7 @@ describe('create — unplaced follow-up', () => {
       parentIs({});
       await file('--follow-up-of', 'ACME-5', '--labels', 'operator-directed');
       expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
-      expect(queued()).toEqual([]);
+      expect(queued().filter(notArrival)).toEqual([]);
       mkdirSync(join(baseRoot, 'specs', 'decisions'), { recursive: true });
       writeFileSync(join(baseRoot, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), 'Operator:\n\n"Approved one more round"\n');
       await file('--follow-up-of', 'ACME-5', '--labels', 'operator-directed', '--decision', '9', '--words', 'Approved one more round');
@@ -2530,7 +2555,7 @@ describe('create --operator-update: the bridge names the operator\'s update (T4,
       kind: 'filed', key: 'ACME-77', version: 'v1.1.3', ground: 'rules:operator-ask:pointer',
       evidence: { operator_update: 900000001, filed_by: 'bridge', bridge_chat: 111 },
     })]);
-    expect(requests()).toEqual([]);
+    expect(requests().filter(notArrival)).toEqual([]);
   });
 
   it('R17: a pointer on a hand placement (--gate receipt) is refused before the POST, since no filed row would carry it', async () => {
@@ -2658,7 +2683,7 @@ describe('create --residual-of is placed by the door', () => {
   it('a High residual of a parent in v1.1.3 is filed into current by rule H, with a filed row and no INTAKE', async () => {
     await file('ACME-50', '--priority', 'High');
     expect(lands()).toEqual(['v1.1.3']);
-    expect(queued()).toEqual([]);
+    expect(queued().filter(notArrival)).toEqual([]);
     expect(readFileSync(join(baseRoot, 'adm.jsonl'), 'utf8')).toMatch(/"kind":"filed".*"ground":"rules:serious:High"/);
   });
 
@@ -3295,7 +3320,7 @@ describe('create — placed by the four rules (S2)', () => {
     expect(issue().fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(issue().labels).not.toContain('proposed-v1.1.3');
     expect(filed()).toEqual([expect.objectContaining({ version: 'v1.1.3', key: 'ACME-77', ground: 'rules:operator-ask:label' })]);
-    expect(requests()).toEqual([]);
+    expect(requests().filter(notArrival)).toEqual([]);
     expect(errs.join('\n')).toMatch(/jira: placed ACME-77 in v1\.1\.3 by rules:operator-ask:label/);
   });
 
@@ -3304,7 +3329,7 @@ describe('create — placed by the four rules (S2)', () => {
     await file('Task', '--priority', 'Highest');
     expect(issue().fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(filed()).toEqual([expect.objectContaining({ version: 'v1.1.3', ground: 'rules:serious:Highest' })]);
-    expect(requests()).toEqual([]);
+    expect(requests().filter(notArrival)).toEqual([]);
   });
 
   it('R3: a Medium Task with no flag goes to the backlog: the label backlog only, no version, no INTAKE', async () => {
@@ -3321,7 +3346,7 @@ describe('create — placed by the four rules (S2)', () => {
     await file('Task', '--labels', 'operator-directed', '--proposed-version', 'v1.1.4');
     expect(issue().fixVersions).toEqual([{ name: 'v1.1.4' }]);
     expect(filed()).toEqual([expect.objectContaining({ version: 'v1.1.4', ground: 'rules:operator-named:v1.1.4' })]);
-    expect(requests()).toEqual([]);
+    expect(requests().filter(notArrival)).toEqual([]);
   });
 
   it.each([
@@ -3354,7 +3379,7 @@ describe('create — placed by the four rules (S2)', () => {
     await file('Task', '--priority', 'Low', ...args);
     expect(issue().fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(filed()).toEqual([expect.objectContaining({ version: 'v1.1.3', ground })]);
-    expect(requests()).toEqual([]);
+    expect(requests().filter(notArrival)).toEqual([]);
   });
 
   it('R7: a Medium Bug labelled user-facing is filed into current when it is unfrozen', async () => {
@@ -3415,7 +3440,7 @@ describe('create — placed by the four rules (S2)', () => {
     const rows = operatorRows();
     expect(rows).toEqual([expect.objectContaining({ keys: ['ACME-77'], op: 'add', to_v: 'v1.1.3', verbatim: WORDS, words: 1 })]);
     expect(filed()).toEqual([expect.objectContaining({ version: 'v1.1.3', ground: 'rules:operator-ask:words', ruling: rows[0]!['id'] })]);
-    expect(requests()).toEqual([]);
+    expect(requests().filter(notArrival)).toEqual([]);
   });
 
   it('R13 (guard): --gate must:<ref> keeps today\'s path: current, and an admissions row with no kind', async () => {
@@ -3465,7 +3490,7 @@ describe('create — placed by the four rules (S2)', () => {
     await file('Task', '--follow-up-of', 'ACME-5', '--remainder');
     expect(issue().fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(filed()).toEqual([expect.objectContaining({ version: 'v1.1.3', ground: 'rules:remainder-of:ACME-5' })]);
-    expect(requests()).toEqual([]);
+    expect(requests().filter(notArrival)).toEqual([]);
   });
 
   it('R24: valid words with --backlog on an operator ask file the backlog label, no version, and an operator record with op none', async () => {
@@ -3574,6 +3599,51 @@ describe('create — placed by the four rules (S2)', () => {
       mockRequest.mockImplementation(async (method: string, path: string) => (method === 'GET' && path.endsWith('/versions') ? [{ name: 'v1.1.2', released: true }] : method === 'GET' ? { issues: [] } : { key: 'ACME-77' }));
       await refuses(file('Task', '--priority', 'Highest'), /no unreleased version/);
       expect(posts()).toEqual([]);
+    });
+  });
+
+  describe('12509: every placement files its arrival request in the same command', () => {
+    const arrivals = () => requests().filter((r) => r['from'] === 'arrive');
+    const expectArrival = (mechanism: string, version = 'v1.1.3') => {
+      expect(arrivals()).toEqual([expect.objectContaining({
+        verb: 'INTAKE', key: 'ACME-77', from_v: null, to_v: version, state: 'open',
+        evidence: expect.objectContaining({ rule: 'placement', mechanism }),
+      })]);
+      expect(errs.join('\n')).toMatch(new RegExp(`ARRIVAL-QUEUED ACME-77 ${version.replace(/\./g, '\\.')} Q-R1-`));
+    };
+
+    it('12509-C1: a Highest Bug placed by rule H files a create-rules arrival', async () => {
+      await setup({ ledgerFrozen: false, jiraFrozen: false });
+      await file('Bug', '--priority', 'Highest');
+      expect(issue().fixVersions).toEqual([{ name: 'v1.1.3' }]);
+      expectArrival('create-rules');
+    });
+
+    it('12509-C2: --fix-version v1.1.3 files a hand arrival', async () => {
+      await setup({ ledgerFrozen: false, jiraFrozen: false });
+      await file('Task', '--fix-version', 'v1.1.3');
+      expectArrival('hand');
+    });
+
+    it('12509-C3: a Bug with no version, placed by the Bug default, files a create-bug-default arrival', async () => {
+      await setup();
+      await file('Bug', '--gate', 'receipt');
+      expect(issue().fixVersions).toEqual([{ name: 'v1.1.3' }]);
+      expectArrival('create-bug-default');
+    });
+
+    it('12509-C5: with filing made to throw, the Blocks link and the attachment still land, ARRIVAL-UNFILED is on stderr, and create exits 0', async () => {
+      await setup({ ledgerFrozen: false, jiraFrozen: false });
+      vi.stubEnv('HIMMEL_RELEASE_MANAGER', '1');
+      const attach = join(root, 'a.txt');
+      writeFileSync(attach, 'x');
+      await file('Task', '--fix-version', 'v1.1.3', '--blocks', 'ACME-2', '--attach', attach);
+      expect(mockRequest.mock.calls.some((c) => c[0] === 'POST' && c[1] === '/issueLink' && JSON.stringify(c[2]).includes('Blocks'))).toBe(true);
+      expect(mockUpload).toHaveBeenCalledTimes(1);
+      expect(errs.join('\n')).toMatch(/ARRIVAL-UNFILED ACME-77 v1\.1\.3: .*re-run: jira fix-version ACME-77 --add v1\.1\.3/);
+      expect(errs.join('\n')).not.toMatch(/PARTIAL/);
+      expect(process.exitCode).toBeUndefined();
+      expect(arrivals()).toEqual([]);
     });
   });
 });
