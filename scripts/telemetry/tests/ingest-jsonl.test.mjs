@@ -89,6 +89,27 @@ test('identical bytes at different offsets stay two occurrences', t => {
   } finally { db.close(); }
 });
 
+test('long session keys stay distinct, nested ticket totals survive, mixed-price phases count as unpriced, unknown ledgers are refused', t => {
+  const w = world(t);
+  const stem = 'x'.repeat(300);
+  const phase = (session, usd, mark) => ({ kind: 'phase-cost', day: '2026-12-01', session, parent: null, lane: 'impl', class: 'leg', model: 'm', phase: 'p',
+    phase_rule: 'v1', calls: 2, in: 1, out: 1, cache_read: 0, cc_5m: 0, cc_1h: 0, usd, mark });
+  const ticket = { schema: 1, ticket: ['HIMMEL', 9].join('-'), legs: [{ name: 'secret-leg' }], totals: { leg: { calls: 3, in: 7 }, console: { calls: 1 }, judge: {} },
+    cr: { rounds: 2, findings: { open: 1 }, est_tokens: 40 }, digest: 'd' };
+  w.append('usage-records', [phase(stem + 'a', 1, 'counted'), phase(stem + 'b', 2, 'counted'), phase('mixed', 0.5, 'unpriced'), ticket]);
+  w.ingest({ ledgers: ['usage-records'] });
+  const db = new DatabaseSync(w.db, { readOnly: true });
+  try {
+    assert.equal(db.prepare('SELECT count(*) c FROM usage_phase_rollups WHERE length(session) > 300').get().c, 2);
+    assert.deepEqual(db.prepare('SELECT unpriced, usd FROM usage_daily_rollups').get(), { __proto__: null, unpriced: 1, usd: 3.5 });
+    const row = db.prepare('SELECT totals_json, cr_json FROM usage_ticket_rollups').get();
+    assert.deepEqual(JSON.parse(row.totals_json), { console: { calls: 1 }, leg: { calls: 3, in: 7 } });
+    assert.deepEqual(JSON.parse(row.cr_json), { est_tokens: 40, rounds: 2 });
+    assert.ok(!JSON.stringify(db.prepare('SELECT data_json FROM jsonl_occurrence_facts').all()).includes('secret-leg'));
+  } finally { db.close(); }
+  assert.throws(() => w.ingest({ ledgers: ['flow-runs'] }), /unsupported telemetry ledger: flow-runs/);
+});
+
 test('metric limits and pipe characters in grouping fields keep rollups distinct', t => {
   const metrics = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`m${String(i).padStart(2, '0')}`, i]));
   metrics['x'.repeat(101)] = 1;

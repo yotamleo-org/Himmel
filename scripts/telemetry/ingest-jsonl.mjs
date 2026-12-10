@@ -11,6 +11,9 @@ export const LEDGER_IDS = ['usage-records', 'eval-runs', 'hook-runs'];
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = v => (typeof v === 'string' ? v.slice(0, 200) : null);
+const key = v => (typeof v === 'string' ? v.slice(0, 4096) : null);
+const tree = (v, depth = 0) => (num(v) !== null ? v : v && typeof v === 'object' && !Array.isArray(v) && depth < 3
+  ? Object.fromEntries(Object.entries(v).slice(0, 50).map(([k, x]) => [k.slice(0, 100), tree(x, depth + 1)]).filter(([, x]) => x !== null && (typeof x !== 'object' || Object.keys(x).length)).sort(([a], [b]) => (a < b ? -1 : 1))) : null);
 const day = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
 const pick = (record, spec) => Object.fromEntries(Object.entries(spec).map(([key, f]) => [key, f(record[key])]));
 
@@ -18,19 +21,20 @@ const pick = (record, spec) => Object.fromEntries(Object.entries(spec).map(([key
 export function normalize(ledgerId, record) {
   if (ledgerId === 'usage-records') {
     if (record.kind === 'phase-cost') {
-      return { day: day(record.day), kind: 'phase-cost', data: pick(record, { session: str, parent: str, lane: str, class: str, model: str,
-        phase: str, phase_rule: str, calls: num, in: num, out: num, cache_read: num, cc_5m: num, cc_1h: num, usd: num, mark: str }) };
+      return { day: day(record.day), kind: 'phase-cost', data: pick(record, { session: key, parent: key, lane: str, class: str, model: str,
+        phase: key, phase_rule: str, calls: num, in: num, out: num, cache_read: num, cc_5m: num, cc_1h: num, usd: num, mark: str }) };
     }
     if (typeof record.ticket === 'string') {
-      return { day: day(record.day) ?? day(record.ts), kind: 'ticket', data: { ticket: str(record.ticket), kind: str(record.kind),
-        usd: num(record.usd) ?? num(record.cost_usd), tokens: num(record.tokens) ?? num(record.est_total_tokens) } };
+      return { day: day(record.day) ?? day(record.ts), kind: 'ticket', data: { ticket: key(record.ticket), kind: str(record.kind),
+        usd: num(record.usd) ?? num(record.cost_usd), tokens: num(record.tokens) ?? num(record.est_total_tokens),
+        totals: tree(record.totals) ?? {}, cr: tree({ rounds: record.cr?.rounds, est_tokens: record.cr?.est_tokens }) ?? {} } };
     }
     return { day: day(record.day) ?? day(record.ts), kind: str(record.kind) ?? 'other', data: {} };
   }
   if (ledgerId === 'eval-runs') {
     const metrics = Object.fromEntries(Object.entries(record.metrics && typeof record.metrics === 'object' ? record.metrics : {})
       .filter(([k, v]) => k.length <= 100 && (v === null || num(v) !== null)).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, 50));
-    return { day: day(record.ts), kind: 'eval-run', data: { eval: str(record.eval), confighash: str(record.confighash) ?? '', status: str(record.status) ?? '',
+    return { day: day(record.ts), kind: 'eval-run', data: { eval: key(record.eval), confighash: key(record.confighash) ?? '', status: str(record.status) ?? '',
       ts: str(record.ts), metrics } };
   }
   const members = (Array.isArray(record.members) ? record.members : []).map(m => ({ member: str(m?.member) ?? '', outcome: str(m?.outcome) ?? '',
@@ -57,7 +61,7 @@ function rebuild(db, ledgerId) {
       const { data: d, day: dd, ordinal } = phases.get(key);
       phase.run(dd, d.session, d.phase, d.parent, d.lane, d.class, d.model, d.phase_rule, d.calls, d.in, d.out, d.cache_read, d.cc_5m, d.cc_1h, d.usd, d.mark, ordinal);
       bump(daily, JSON.stringify([dd, d.model ?? '', d.lane ?? '']), () => ({ phases: 0, unpriced: 0, calls: 0, tin: 0, tout: 0, cache: 0, usd: 0 }), r => {
-        r.phases++; r.unpriced += d.usd === null ? 1 : 0; r.calls += d.calls ?? 0; r.tin += d.in ?? 0; r.tout += d.out ?? 0; r.cache += d.cache_read ?? 0; r.usd += d.usd ?? 0;
+        r.phases++; r.unpriced += d.usd === null || d.mark === 'unpriced' ? 1 : 0; r.calls += d.calls ?? 0; r.tin += d.in ?? 0; r.tout += d.out ?? 0; r.cache += d.cache_read ?? 0; r.usd += d.usd ?? 0;
       });
     }
     for (const [key, r] of daily) {
@@ -66,7 +70,7 @@ function rebuild(db, ledgerId) {
     }
     for (const t of [...tickets.keys()].sort()) {
       const f = tickets.get(t);
-      db.prepare('INSERT INTO usage_ticket_rollups VALUES (?,?,?,?,?,?,?)').run(t, f.day, f.data.kind, f.data.usd, f.data.tokens, f.ordinal, f.line_sha256);
+      db.prepare('INSERT INTO usage_ticket_rollups VALUES (?,?,?,?,?,?,?,?,?)').run(t, f.day, f.data.kind, f.data.usd, f.data.tokens, JSON.stringify(f.data.totals ?? {}), JSON.stringify(f.data.cr ?? {}), f.ordinal, f.line_sha256);
     }
   } else if (ledgerId === 'eval-runs') {
     const groups = new Map();
@@ -120,6 +124,7 @@ function prefixHash(path, bytes) {
 
 /** Drain one logical ledger; the source fence is released before this returns. */
 function capture(ledgerId, { registry, env, cwd }) {
+  if (!LEDGER_IDS.includes(ledgerId)) throw new Error(`unsupported telemetry ledger: ${ledgerId}`);
   const row = registry.ledgers.find(r => r.id === ledgerId);
   if (!row) throw new Error(`unregistered ledger: ${ledgerId}`);
   const options = { registry, id: ledgerId, writer: row.writer, env, cwd };

@@ -24,7 +24,7 @@ CREATE TABLE usage_daily_rollups (
   usd REAL NOT NULL, PRIMARY KEY (day, model, lane)
 );
 CREATE TABLE usage_ticket_rollups (
-  ticket TEXT PRIMARY KEY, day TEXT, kind TEXT, usd REAL, tokens INTEGER, ordinal INTEGER NOT NULL, line_sha256 TEXT NOT NULL
+  ticket TEXT PRIMARY KEY, day TEXT, kind TEXT, usd REAL, tokens INTEGER, totals_json TEXT NOT NULL, cr_json TEXT NOT NULL, ordinal INTEGER NOT NULL, line_sha256 TEXT NOT NULL
 );
 CREATE TABLE eval_run_rollups (
   eval TEXT NOT NULL, confighash TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL, runs INTEGER NOT NULL,
