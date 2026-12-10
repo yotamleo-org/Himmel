@@ -103,6 +103,42 @@ grepq "$CFG_OUT" -F 'initiative.pr: on' \
   || fail "caseA4: a set under a himmel.conf.local override must take effect (got: $CFG_OUT)"
 echo "ok: caseA4 a set writes the himmel.conf.local layer that overrides himmel.conf"
 
+fxA6="$work/fixtureA6"; build_fixture "$fxA6"
+CFG_HOME="$work/homeA6"
+station="$work/stationA6"
+mkdir -p "$CFG_HOME/.himmel" "$station/profiles"
+printf 'HIMMEL_INITIATIVE=execute,pr\nOTHER=keep\n' > "$station/profiles/lab.conf"
+: > "$station/himmel.conf"
+ln -s "$station/himmel.conf" "$CFG_HOME/.himmel/himmel.conf"
+printf 'HIMMEL_PROFILE=lab\n' > "$CFG_HOME/.himmel/himmel.conf.local"
+profile_before=$(cksum < "$station/profiles/lab.conf")
+shared_before=$(cksum < "$station/himmel.conf")
+shell_workers() {
+  HOME="$CFG_HOME" bash -c '. "$1/scripts/lib/load-dotenv.sh" && . "$1/scripts/lib/initiative-workers.sh" && unset HIMMEL_CONFIG_DIR && load_dotenv --no-env --root "$2" HIMMEL_INITIATIVE && resolve_workers_env' _ "$repo_root" "$fxA6"
+}
+eff=$(shell_workers) || fail "caseA6: the shell resolver failed before the clear"
+[ "$eff" = "execute pr" ] || fail "caseA6: the shell resolver must see the profile workers before the clear (got: $eff)"
+run_cfg "$fxA6" set initiative.execute off
+[ "$CFG_RC" -eq 0 ] || fail "caseA6: set initiative.execute off should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+run_cfg "$fxA6" set initiative.pr off
+[ "$CFG_RC" -eq 0 ] || fail "caseA6: set initiative.pr off should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+[ "$(cksum < "$station/profiles/lab.conf")" = "$profile_before" ] \
+  || fail "caseA6: clearing the last worker rewrote the shared profile (got: $(cat "$station/profiles/lab.conf"))"
+[ "$(cksum < "$station/himmel.conf")" = "$shared_before" ] \
+  || fail "caseA6: clearing the last worker rewrote the shared himmel.conf"
+run_cfg "$fxA6" get initiative
+grepq "$CFG_OUT" -F 'active workers: (none)' \
+  || fail "caseA6: the cleared initiative must read as no workers (got: $CFG_OUT)"
+eff=$(shell_workers) || fail "caseA6: the shell resolver failed after the clear"
+[ -z "$eff" ] || fail "caseA6: the shell resolver still sees workers after the clear (got: $eff)"
+run_cfg "$fxA6" set initiative.ticket on
+[ "$CFG_RC" -eq 0 ] || fail "caseA6: set initiative.ticket on should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+grepq "$(cat "$CFG_HOME/.himmel/himmel.conf.local")" -Fx 'HIMMEL_INITIATIVE=ticket' \
+  || fail "caseA6: turning a worker back on must replace the mask (got: $(cat "$CFG_HOME/.himmel/himmel.conf.local"))"
+[ "$(cksum < "$station/profiles/lab.conf")" = "$profile_before" ] \
+  || fail "caseA6: turning a worker back on rewrote the shared profile"
+echo "ok: caseA6 clearing the last worker masks the shared profile in himmel.conf.local and leaves it byte-identical"
+
 fxA5="$work/fixtureA5"; build_fixture "$fxA5"
 CFG_HOME="$work/homeA5"
 mkdir -p "$CFG_HOME/.himmel"
