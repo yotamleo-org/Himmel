@@ -8,7 +8,7 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.144] — 2026-12-10
+## [0.4.147] — 2026-12-10
 
 ### Removed
 - The bundled Obsidian desktop plugins (Calendar, Dataview, Banners, Local REST API, qmd-as-md) and `.obsidian/community-plugins.json` are gone, as are the setup and README steps that installed the obsidian-skills and obsidian-second-brain packs. The vault stays plain Markdown. The opt-in GitHub Sync plugin and the Markdown clipping templates are unchanged.

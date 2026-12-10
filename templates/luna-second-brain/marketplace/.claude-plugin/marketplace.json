@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "luna-brain — OSS Obsidian vault skeleton for Claude Code workflows. This marketplace ships NO plugins. metadata.version below is the template version read by scripts/upgrade.sh.",
-    "version": "0.4.144"
+    "version": "0.4.147"
   },
   "plugins": []
 }
