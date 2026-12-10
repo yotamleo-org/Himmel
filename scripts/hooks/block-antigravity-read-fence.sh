@@ -124,6 +124,71 @@ if [ -n "$ARTIFACT_REAL" ]; then
     unset _acp _conv _home _t3h _prov
 fi
 
+OWN_WT_REAL=""
+_envart="${HIMMEL_ANTIGRAVITY_ARTIFACT_DIR:-}"
+if [ -n "$OWN_MCP_REAL" ] && [ "${_envart%/}" = "$ARTIFACT_REAL" ]; then
+    _hex="${OWN_MCP_REAL%/antigravity-acp/mcp}"
+    _hex="${_hex##*/}"
+    case "$_hex" in
+        *[!0-9a-f]*) ;;
+        *) [ "${#_hex}" -ne 64 ] || OWN_WT_REAL="${OWN_MCP_REAL%/mcp}/worktrees" ;;
+    esac
+    unset _hex
+fi
+unset _envart
+
+is_wt_cid() {
+    local re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    [[ "$1" =~ $re ]]
+}
+
+in_own_worktree() {
+    local real_lc="$1" raw="${2:-}" own_lc="" cid=""
+    [ -n "$OWN_WT_REAL" ] || return 1
+    case "$raw/" in */../*) return 1 ;; esac
+    own_lc="$(lower_str "$OWN_WT_REAL")"
+    case "$real_lc" in
+        "$own_lc"/*) ;;
+        *) return 1 ;;
+    esac
+    cid="${real_lc#"$own_lc"/}"
+    cid="${cid%%/*}"
+    is_wt_cid "$cid"
+}
+
+STRIPPED=""
+strip_own_worktrees() {
+    local rest="$1" out="" pfx="" cid="" nxt="" tok=""
+    STRIPPED="$rest"
+    [ -n "$OWN_WT_REAL" ] || return 0
+    pfx="$(lower_str "$OWN_WT_REAL")/"
+    while :; do
+        case "$rest" in *"$pfx"*) ;; *) break ;; esac
+        out="$out${rest%%"$pfx"*}"
+        rest="${rest#*"$pfx"}"
+        cid="${rest:0:36}"
+        nxt="${rest:36:1}"
+        if is_wt_cid "$cid"; then
+            tok="${rest:36}"
+            tok="${tok%%[[:space:];|&<>()]*}"
+            case "$tok/" in
+                */../*) ;;
+                *)
+                    case "$nxt" in
+                        ''|/|' '|$'\t'|';'|'|'|'&'|'<'|'>'|'('|')')
+                            out="${out}__own_worktree__"
+                            rest="${rest:36}"
+                            continue
+                            ;;
+                    esac
+                    ;;
+            esac
+        fi
+        out="$out$pfx"
+    done
+    STRIPPED="$out$rest"
+}
+
 deny_own_mcp_symlink() {
     [ -n "$OWN_MCP_REAL" ] || return 0
     local rest="$1" cur="" part="" parent="" inside=0
@@ -202,6 +267,7 @@ check_forbidden_homes() {
             if [ -n "$art_lc" ] && is_under_dir "$real_lc" "$art_lc"; then
                 return 0
             fi
+            in_own_worktree "$real_lc" "$raw" && return 0
             deny "denies reading T3 Antigravity provider home outside artifactDirectoryPath ($real)"
         fi
     done
@@ -211,6 +277,7 @@ check_forbidden_homes() {
             if [ -n "$art_lc" ] && is_under_dir "$real_lc" "$art_lc"; then
                 return 0
             fi
+            in_own_worktree "$real_lc" "$raw" && return 0
             deny "denies reading T3 Antigravity provider home outside artifactDirectoryPath ($real)"
             ;;
     esac
@@ -254,6 +321,7 @@ check_read_path() {
     if [ -n "$ARTIFACT_REAL" ] && is_under_dir "$real_lc" "$(lower_str "$ARTIFACT_REAL")"; then
         return 0
     fi
+    in_own_worktree "$real_lc" "$full" && return 0
 
     [ -f "$CLASSIFY" ] || deny "graphify-classify.sh missing at $CLASSIFY — fail closed"
     local cls="" crc=0
@@ -269,6 +337,32 @@ check_read_path() {
             deny "corpus '$cls' is not allowlisted for Antigravity reads ($real)"
             ;;
     esac
+}
+
+check_own_worktree_cmd_tokens() {
+    local cwd_real="$1" toks="" tk="" full="" real=""
+    in_own_worktree "$(lower_str "$cwd_real")" "" || return 0
+    toks="${CMD_LINE//[;&|<>=()]/ }"
+    toks="${toks//\`/ }"
+    set -f
+    for tk in $toks; do
+        tk="${tk//[\"\']/}"
+        case "$tk" in
+            '') continue ;;
+            \~/*) full="${HOME:-}/${tk#\~/}" ;;
+            \$HOME/*) full="${HOME:-}/${tk#\$HOME/}" ;;
+            \$\{HOME\}/*) full="${HOME:-}/${tk#\$\{HOME\}/}" ;;
+            /*) full="$tk" ;;
+            *) full="$cwd_real/$tk" ;;
+        esac
+        if ! real="$(canon_path "$full")"; then
+            set +f
+            deny "cannot canonicalize a command token '$tk' — fail closed"
+        fi
+        check_forbidden_homes "$real" "$full"
+    done
+    set +f
+    return 0
 }
 
 NORM_TEXT=""
@@ -323,6 +417,8 @@ check_read_text_one() {
                 case "$rest" in
                     *"$art_lc") rest="${rest%"$art_lc"}__artifact_dir__" ;;
                 esac
+                strip_own_worktrees "$rest"
+                rest="$STRIPPED"
                 case "$rest" in
                     *providers/antigravity*)
                         deny "denies accessing T3 Antigravity provider home outside artifactDirectoryPath"
@@ -357,6 +453,7 @@ case "$TOOL_NAME" in
         if [ -n "$AGENT_CWD" ]; then
             if _cwd_real="$(canon_path "$AGENT_CWD")"; then
                 check_forbidden_homes "$_cwd_real"
+                check_own_worktree_cmd_tokens "$_cwd_real"
             fi
             unset _cwd_real
         fi

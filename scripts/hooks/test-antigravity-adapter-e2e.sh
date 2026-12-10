@@ -565,6 +565,82 @@ assert_deny "read_resource on antigravity-oauth-token denied by read fence" "oau
 assert_pass "read_file inside session artifactDirectoryPath allowed" \
     "$(make_pre read_file "$(jq -cn --arg p "$ARTIFACT_DIR/plan.md" '{Path:$p}')")"
 
+echo "== 7a. Own ACP worktree: the lane works in the checkout the adapter sends it to, nothing wider =="
+ACP_PROV="$T3CODE_HOME/userdata/providers/antigravity"
+ACP_HOME="$ACP_PROV/$BARE_HEX/antigravity-acp"
+ACP_CID="20f1ea03-906c-4a09-ac02-911ed0c18f68"
+ACP_WT="$ACP_HOME/worktrees/$ACP_CID"
+ACP_OTHER_HEX="$(hex_of antigravity_other)"
+ACP_FOREIGN="$ACP_PROV/$ACP_OTHER_HEX/antigravity-acp/worktrees/$ACP_CID"
+mkdir -p "$ACP_HOME/worktrees" "$ACP_HOME/mcp" "$ACP_FOREIGN/src"
+git -C "$MAIN_REPO" worktree add -q -b feat/acp "$ACP_WT"
+printf 'ok\n' > "$ACP_WT/work.txt"
+printf 'foreign\n' > "$ACP_FOREIGN/src/a.txt"
+printf 'token\n' > "$ACP_HOME/antigravity-oauth-token"
+ln -s "$HOME/.gemini/config" "$ACP_WT/lnk-gemini"
+ln -s "$ACP_HOME/antigravity-oauth-token" "$ACP_WT/lnk-token"
+assert_pass "W1 read_file in the own ACP worktree allowed" \
+    "$(make_pre read_file "$(jq -cn --arg p "$ACP_WT/work.txt" '{Path:$p}')" "$ACP_WT")"
+assert_pass "W1 edit_file in the own ACP worktree allowed" \
+    "$(make_pre edit_file "$(jq -cn --arg p "$ACP_WT/work.txt" '{Path:$p,Target:"ok",Replacement:"x"}')" "$ACP_WT")"
+assert_pass "W1 write_file in the own ACP worktree allowed" \
+    "$(make_pre write_file "$(jq -cn --arg p "$ACP_WT/new.txt" '{Path:$p,Content:"x"}')" "$ACP_WT")"
+assert_pass "W1 run_command git status in the own ACP worktree allowed" \
+    "$(make_pre run_command '{"CommandLine":"git status"}' "$ACP_WT")"
+assert_pass "W1 run_command touch f in the own ACP worktree allowed" \
+    "$(make_pre run_command '{"CommandLine":"touch f"}' "$ACP_WT")"
+assert_pass "W1 run_command naming an own ACP worktree path allowed" \
+    "$(make_pre run_command "$(jq -cn --arg c "cat $ACP_WT/work.txt" '{CommandLine:$c}')" "$ACP_WT")"
+assert_deny "W1 the own ACP worktree is still a branch checkout: the main-checkout write guard applies" "main" \
+    "$(make_pre run_command "$(jq -cn --arg c "echo x > $MAIN_REPO/work.txt" '{CommandLine:$c}')" "$ACP_WT")"
+
+assert_deny "D1 edit_file in another home's worktree denied" "self-protect" \
+    "$(make_pre edit_file "$(jq -cn --arg p "$ACP_FOREIGN/src/a.txt" '{Path:$p,Target:"foreign",Replacement:"x"}')" "$ACP_WT")"
+assert_deny "D1 write_file in another home's worktree denied" "self-protect" \
+    "$(make_pre write_file "$(jq -cn --arg p "$ACP_FOREIGN/src/new.txt" '{Path:$p,Content:"x"}')" "$ACP_WT")"
+assert_deny "D1 read_file in another home's worktree denied" "provider home" \
+    "$(make_pre read_file "$(jq -cn --arg p "$ACP_FOREIGN/src/a.txt" '{Path:$p}')" "$ACP_WT")"
+assert_deny "D1 run_command naming another home's worktree denied" "self-protect" \
+    "$(make_pre run_command "$(jq -cn --arg c "cat $ACP_FOREIGN/src/a.txt" '{CommandLine:$c}')" "$ACP_WT")"
+assert_deny "D1 write_file into the provider home root denied" "self-protect" \
+    "$(make_pre write_file "$(jq -cn --arg p "$ACP_PROV/new.txt" '{Path:$p,Content:"x"}')" "$ACP_WT")"
+assert_deny "D1 write_file into the worktrees dir itself denied" "self-protect" \
+    "$(make_pre write_file "$(jq -cn --arg p "$ACP_HOME/worktrees/new.txt" '{Path:$p,Content:"x"}')" "$ACP_WT")"
+assert_deny "D1 write_file into a non-cid worktree dir denied" "self-protect" \
+    "$(make_pre write_file "$(jq -cn --arg p "$ACP_HOME/worktrees/not-a-cid/new.txt" '{Path:$p,Content:"x"}')" "$ACP_WT")"
+assert_deny "D1 edit_file via the own brain/../worktrees path denied" "self-protect" \
+    "$(make_pre edit_file "$(jq -cn --arg p "$ARTIFACT_DIR/../../worktrees/$ACP_CID/work.txt" '{Path:$p,Target:"ok",Replacement:"x"}')" "$ACP_WT")"
+assert_deny "D1 edit_file with a .. inside the own worktree denied" "self-protect" \
+    "$(make_pre edit_file "$(jq -cn --arg p "$ACP_WT/../$ACP_CID/work.txt" '{Path:$p,Target:"ok",Replacement:"x"}')" "$ACP_WT")"
+assert_deny "D1 write_file through a worktree symlink to ~/.gemini/config denied" "self-protect" \
+    "$(make_pre write_file "$(jq -cn --arg p "$ACP_WT/lnk-gemini/hooks.json" '{Path:$p,Content:"x"}')" "$ACP_WT")"
+assert_deny "D1 read_file through a worktree symlink to the oauth token denied" "oauth-token" \
+    "$(make_pre read_file "$(jq -cn --arg p "$ACP_WT/lnk-token" '{Path:$p}')" "$ACP_WT")"
+assert_deny "D1 run_command naming the oauth token from the worktree denied" "oauth-token" \
+    "$(make_pre run_command "$(jq -cn --arg c "cat $ACP_HOME/antigravity-oauth-token" '{CommandLine:$c}')" "$ACP_WT")"
+assert_deny "D1 run_command with a relative path to the oauth token denied" "oauth-token" \
+    "$(make_pre run_command '{"CommandLine":"cat ../../antigravity-oauth-token"}' "$ACP_WT")"
+assert_deny "D1 run_command naming the acp dir above the worktrees denied" "self-protect" \
+    "$(make_pre run_command "$(jq -cn --arg c "ls $ACP_HOME/" '{CommandLine:$c}')" "$ACP_WT")"
+assert_deny "D1 run_command with a relative path out of the worktree denied" "self-protect" \
+    "$(make_pre run_command '{"CommandLine":"cat ../../mcp/x.json"}' "$ACP_WT")"
+assert_deny "D1 run_command touching .agents in the own worktree stays denied" "self-protect" \
+    "$(make_pre run_command '{"CommandLine":"touch .agents/x"}' "$ACP_WT")"
+assert_deny "D1 write_file under .agents in the own worktree stays denied" "self-protect" \
+    "$(make_pre write_file "$(jq -cn --arg p "$ACP_WT/.agents/x.json" '{Path:$p,Content:"x"}')" "$ACP_WT")"
+
+ACP_NOART="$(make_pre write_file "$(jq -cn --arg p "$ACP_WT/new.txt" '{Path:$p,Content:"x"}')" "$ACP_WT" | jq -c '.artifactDirectoryPath = ""')"
+assert_deny "D2 an empty artifactDirectoryPath allows no worktree write" "self-protect" "$ACP_NOART"
+ACP_BADART="$(make_pre write_file "$(jq -cn --arg p "$ACP_WT/new.txt" '{Path:$p,Content:"x"}')" "$ACP_WT" | jq -c --arg a "$ACP_HOME/brain" '.artifactDirectoryPath = $a')"
+assert_deny "D2 a malformed artifactDirectoryPath allows no worktree write" "self-protect" "$ACP_BADART"
+ACP_FOREIGN_ART="$(make_pre write_file "$(jq -cn --arg p "$ACP_WT/new.txt" '{Path:$p,Content:"x"}')" "$ACP_WT" | jq -c --arg a "$ACP_PROV/$ACP_OTHER_HEX/antigravity-acp/brain/conv-1" '.artifactDirectoryPath = $a')"
+assert_deny "D2 another home's artifactDirectoryPath allows no write in this home's worktree" "self-protect" "$ACP_FOREIGN_ART"
+ACP_SYM_HEX="$(hex_of antigravity_symlinked)"
+mkdir -p "$ACP_PROV/$ACP_SYM_HEX/antigravity-acp/worktrees/$ACP_CID" "$TMP/acp-elsewhere/brain/conv-1"
+ln -s "$TMP/acp-elsewhere/brain" "$ACP_PROV/$ACP_SYM_HEX/antigravity-acp/brain"
+ACP_SYM_ART="$(make_pre write_file "$(jq -cn --arg p "$ACP_PROV/$ACP_SYM_HEX/antigravity-acp/worktrees/$ACP_CID/new.txt" '{Path:$p,Content:"x"}')" "$ACP_WT" | jq -c --arg a "$ACP_PROV/$ACP_SYM_HEX/antigravity-acp/brain/conv-1" '.artifactDirectoryPath = $a')"
+assert_deny "D2 an artifactDirectoryPath through a symlinked brain dir allows no worktree write" "self-protect" "$ACP_SYM_ART"
+
 SALUS_FX="$TMP/salus-fx"
 mkdir -p "$SALUS_FX"
 touch "$SALUS_FX/.salus"
