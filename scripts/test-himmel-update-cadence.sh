@@ -12,7 +12,8 @@ check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2', got '$3'
 has() { if grep -qF -- "$2" "$3" 2>/dev/null; then pass "$1"; else fail "$1 (no '$2' in $3)"; fi; }
 lacks() { if grep -qF -- "$2" "$3" 2>/dev/null; then fail "$1 ('$2' found in $3)"; else pass "$1"; fi; }
 
-W="$(mktemp -d "${TMPDIR:-/tmp}/himmel-update-cadence.XXXXXX")" || exit 1
+# shellcheck source=lib/himmel-tmp.sh
+W="$(. "$(dirname "$0")/lib/himmel-tmp.sh" && himmel_tmp_mkdir himmel-update-cadence)" || exit 1
 W="$(cd "$W" && pwd -P)" || exit 1
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # himmel-update-cadence.sh — hourly himmel-update.sh --rebuild-stale: rebuild and restart the built parts a moved checkout left behind.
 # Usage: himmel-update-cadence.sh run | arm [--minute M] [--platform systemd|launchd|cron] [--force] [--dry-run] | status | disarm [--dry-run]
+# standalone-cli: operator — armed/disarmed by the operator via its arm/disarm subcommands; cadence-registry wiring lands in Slice 2
 set -uo pipefail
 
 TASK_NAME="HIMMEL-Update"

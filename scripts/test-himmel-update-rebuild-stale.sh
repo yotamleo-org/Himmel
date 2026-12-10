@@ -6,7 +6,8 @@ set -uo pipefail
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/himmel-update.sh"
 [ -f "$SCRIPT" ] || { echo "FAIL: $SCRIPT not found" >&2; exit 1; }
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-update-rebuild-stale.XXXXXX")" || exit 1
+# shellcheck source=lib/himmel-tmp.sh
+TMP="$(. "$(dirname "$0")/lib/himmel-tmp.sh" && himmel_tmp_mkdir himmel-update-rebuild-stale)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 unset CLAUDE_CONFIG_DIR CODEX_HOME HERMES_HOME HIMMEL_HOME HIMMEL_CONFIG_DIR XDG_CONFIG_HOME XDG_STATE_HOME \
