@@ -83,7 +83,7 @@
 #   dispatch-codex-exec.sh --worktree <path> [--shared-branch <branch>] [--stdin-brief] [--reasoning-effort <none|low|medium|high|xhigh|max>] [--context-tier <272k|353k|900k>] [codex exec args...]
 #
 # Exit: codex rc, or stdout-relay rc if codex succeeded; watchdog timeout wins.
-# Wrapper codes: 2 usage/refusal | 4 lock held | 124 watchdog timeout | 127 no codex
+# Wrapper codes: 2 usage/refusal/failed review sandbox probe | 4 lock held | 124 watchdog timeout or probe left too little of it | 127 no codex
 #
 # Environment:
 #   CODEX_BIN            Override the codex CLI (tests inject a stub).
@@ -920,7 +920,7 @@ if [ -n "$REVIEW_SCRATCH" ]; then
     [ ! -e "$REVIEW_AUTH" ] || ln -s "$REVIEW_AUTH" "$REVIEW_HOME/auth.json"
     export CODEX_HOME="$REVIEW_HOME"
 
-    PROBE_ORIG_TIMEOUT="$EXEC_TIMEOUT"
+    PROBE_ORIG_TIMEOUT=$((10#$EXEC_TIMEOUT))
     PROBE_NEED=$((PROBE_ORIG_TIMEOUT / 2))
     [ "$PROBE_NEED" -le 20 ] || PROBE_NEED=20
     [ "$PROBE_NEED" -ge 1 ] || PROBE_NEED=1
