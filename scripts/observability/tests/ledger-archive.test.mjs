@@ -372,3 +372,14 @@ test('rotation preserves a hot file with a different supplementary group', t => 
   assert.equal(statSync(f.path).gid, group);
   assert.equal(statSync(f.path).uid, old.uid);
 });
+
+test('registered append refuses a torn hot tail without changing bytes or creating a manifest', t => {
+  const f = fixture(t);
+  appendFileSync(f.path, '{"n":');
+  const before = readFileSync(f.path);
+  assert.throws(() => ledgerLock(f.path, f), /torn|incomplete/i);
+  assert.deepEqual(readFileSync(f.path), before);
+  assert.equal(readdirSync(f.dir).some(n => n.endsWith('.manifest.json')), false);
+  truncateSync(f.path, 0);
+  ledgerLock(f.path, f).release();
+});

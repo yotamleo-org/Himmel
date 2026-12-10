@@ -120,6 +120,17 @@ function acquireFence(path, usageStore) {
   }
 }
 
+function assertCompleteTail(path) {
+  const fd = openSync(path, 'r');
+  try {
+    const { size } = fstatSync(fd);
+    if (size === 0) return;
+    const last = Buffer.alloc(1);
+    assert(readSync(fd, last, 0, 1, size - 1) === 1 && last[0] === 10,
+      'torn or incomplete JSONL tail; append refused');
+  } finally { closeSync(fd); }
+}
+
 /**
  * Acquire a writer fence. Every participant must use the same lock backend.
  * Open the hot file only after acquisition: registered recovery may replace its inode.
@@ -140,6 +151,7 @@ export function ledgerLock(path, options = {}) {
       recover(canonical);
       cleanupStaging(canonical);
     }
+    assertCompleteTail(canonical);
     return lock;
   } catch (error) {
     lock.release();
