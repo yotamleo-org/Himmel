@@ -81,7 +81,7 @@ const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string =>
 function readFilters(): ViewFilters {
   try {
     const v = JSON.parse(localStorage.getItem(FILTER_KEY) ?? "null");
-    if (v && typeof v === "object") return { lanes: strings(v.lanes), states: strings(v.states), text: typeof v.text === "string" ? v.text : "", finished: v.finished === true };
+    if (v && typeof v === "object") return { lanes: strings(v.lanes).filter((l) => l !== "claudex"), states: strings(v.states), text: typeof v.text === "string" ? v.text : "", finished: v.finished === true };
   } catch { }
   return EMPTY_FILTERS;
 }
