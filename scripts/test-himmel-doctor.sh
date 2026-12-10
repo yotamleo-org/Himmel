@@ -2879,6 +2879,7 @@ t="$(mktemp -d -t himmel-doctor-c129.XXXXXX)" || exit 1; mkdir -p "$t/home/st" "
 echo '{}' > "$t/home/st/fresh.json"; echo '{}' > "$t/home/st/old.json"; touch -d '2 hours ago' "$t/home/st/old.json"
 printf 'fresh\tactive\t600\t3600\t~/st/fresh.json\tfresh\tw\t-\to\n' > "$t/fresh.tsv"
 printf 'fresh\tactive\t600\t3600\t~/st/fresh.json\tfresh\tw\t-\to\nold\tactive\t600\t3600\t~/st/old.json\told\tw\t-\to\n' > "$t/both.tsv"
+export HIMMEL_STATE_HEALTH_ALLOW_DIR="$t"
 c129_run() { HIMMEL_STATE_HEALTH_REGISTRY="$1" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --no-color 2>&1; }
 out="$(c129_run "$t/fresh.tsv")"
 if grepq "$out" -F 'OK   C129-state-health' && ! grepq "$out" -F 'FAIL C129'; then pass "C129 a fresh store -> OK, quiet"; else fail "C129 fresh -> $(printf '%s' "$out" | head -4)"; fi

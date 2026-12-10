@@ -5,6 +5,17 @@
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/prim.sh" || return 1
 
+_SH_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+
+_sh_registry_rows() {
+    local d p allow=""
+    d="$(cd "$(dirname "${1:-}")" 2>/dev/null && pwd -P)" || return 2
+    p="$d/$(basename "$1")"
+    [ -z "${HIMMEL_STATE_HEALTH_ALLOW_DIR:-}" ] || allow="$(cd "$HIMMEL_STATE_HEALTH_ALLOW_DIR" 2>/dev/null && pwd -P)"
+    case "$p" in "$_SH_ROOT"/*) ;; "${allow:-$_SH_ROOT}"/*) ;; *) return 2 ;; esac
+    cat "$p"
+}
+
 _sh_num() {
     sed -n "s/.*\"$2\":\\(-\\{0,1\\}[0-9]\\{1,\\}\\).*/\\1/p" "$1" 2>/dev/null | head -n 1
 }
@@ -14,8 +25,9 @@ _sh_mtime() {
 }
 
 state_health_eval() {
-    local reg="${1:-}" hdir="${2:-}" now="${3:-}" id class cadence max art hid wcmd heal owner file hj mt rc ok skips ref age
+    local reg="${1:-}" hdir="${2:-}" now="${3:-}" id class cadence max art hid wcmd heal owner file hj mt rc ok skips ref age rows
     [ -r "$reg" ] || return 2
+    rows="$(_sh_registry_rows "$reg")" || return 2
     [ -n "$now" ] || now="$(date +%s)"
     # shellcheck disable=SC2034
     while IFS=$'\t' read -r id class cadence max art hid wcmd heal owner; do
@@ -34,7 +46,9 @@ state_health_eval() {
         age=$((now - ref))
         if [ "$age" -gt "$max" ]; then echo "CRITICAL $id stale $((age / 60))m over the limit of $((max / 60))m"; fi
         if [ "${skips:-0}" -ge 2 ]; then echo "WARN $id skipped_x$skips"; fi
-    done < "$reg"
+    done <<EOF
+$rows
+EOF
 }
 
 state_health_record() {

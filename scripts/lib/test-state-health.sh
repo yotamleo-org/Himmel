@@ -6,7 +6,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 W="$(mktemp -d -t state-health-test.XXXXXX)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
-export HOME="$W/home"; mkdir -p "$HOME/st" "$W/health"
+export HOME="$W/home"; mkdir -p "$HOME/st" "$W/health" "$W/other"
+export HIMMEL_STATE_HEALTH_ALLOW_DIR="$W"
 . "$HERE/state-health.sh" || exit 1
 fails=0
 check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
@@ -44,5 +45,10 @@ out="$(state_health_eval "$W/reg.tsv" "$W/health")"
 contains "5 two skips in a row warn" "$out" "WARN gone skipped_x2"
 
 state_health_eval "$W/none.tsv" "$W/health" >/dev/null; check "6 an unreadable registry is rc 2" "$?" 2
+
+HIMMEL_STATE_HEALTH_ALLOW_DIR="$W/other" state_health_eval "$W/reg.tsv" "$W/health" >/dev/null; check "7 a registry outside the allowed directory is refused" "$?" 2
+HIMMEL_STATE_HEALTH_ALLOW_DIR="$W/other" state_health_eval "$W/other/../reg.tsv" "$W/health" >/dev/null; check "7 and a .. path out of it is refused too" "$?" 2
+HIMMEL_STATE_HEALTH_ALLOW_DIR="" state_health_eval "$W/reg.tsv" "$W/health" >/dev/null; check "7 with no allowed directory only the repo registry is read" "$?" 2
+state_health_eval "$REG" "$W/health" >/dev/null; check "7 control: the shipped registry is read" "$?" 0
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
