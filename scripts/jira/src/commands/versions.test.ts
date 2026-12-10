@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Command } from 'commander';
@@ -320,6 +320,107 @@ describe('fix-version --remove and the leave check', () => {
     await cli('fix-version', 'ACME-374', '--remove', 'v1.0.0', '--by', o.id);
     expect(t.puts()).toBe(1);
     expect(t.held()).toEqual([]);
+  });
+});
+
+describe('12509-V1: fix-version --add files its arrival request', () => {
+  let dir: string;
+  const releaseCtx = (): Ctx => ({ release: 'R1', dir: join(dir, 'release', 'R1'), keyPath: join(dir, 'keys', 'R1.key'), env: {},
+    now: () => new Date('2026-11-23T10:00:00.000Z'), jira: {} as JiraPort, mirrorRoot: null });
+  const requests = () => {
+    try {
+      return readFileSync(join(dir, 'release', 'R1', 'requests.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw e;
+    }
+  };
+  let errs: string[];
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'versions-arrive-'));
+    errs = [];
+    vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(dir, 'release'));
+    vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(dir, 'keys'));
+    vi.stubEnv('HIMMEL_VERSION_WRITES', '');
+    vi.stubEnv('HIMMEL_VERSION_WRITER', '');
+    vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
+    vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(dir, 'adm.jsonl'));
+    vi.stubEnv('HOME', join(dir, 'home'));
+    mkdirSync(join(dir, 'home', '.himmel', 'state', 'jira-mirror'), { recursive: true });
+    writeFileSync(join(dir, 'home', '.himmel', 'state', 'jira-mirror', 'ACME.versions.tsv'), 'v1.0.0\tfalse\t\tfalse\nv1.0.1\tfalse\t\tfalse\n');
+    declare(releaseCtx(), { project: 'ACME', versions: ['v1.0.0', 'v1.0.1'], decision: '1', verbatim: 'R1 = v1.0.0 + v1.0.1', mode: 'observe' });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation((s: unknown) => { errs.push(String(s)); });
+    vi.spyOn(process, 'exit').mockImplementation(((c?: number) => { throw new Error(`exit ${c}`); }) as never);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function wire(start: string[]): { held: () => string[] } {
+    let held = [...start];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: { method?: string; body?: string } = {}) => {
+      if ((init.method ?? 'GET') === 'PUT') {
+        for (const op of (JSON.parse(String(init.body)) as { update: { fixVersions: Array<{ add?: { name: string } }> } }).update.fixVersions) {
+          if (op.add) held = [...new Set([...held, op.add.name])];
+        }
+        return { ok: true, status: 204, text: async () => '' };
+      }
+      if (url.includes('/versions')) return { ok: true, status: 200, text: async () => JSON.stringify([{ id: '1', name: 'v1.0.0', released: false }, { id: '2', name: 'v1.0.1', released: false }]) };
+      return { ok: true, status: 200, text: async () => JSON.stringify({ fields: { fixVersions: held.map((name) => ({ name })) } }) };
+    }));
+    return { held: () => held };
+  }
+
+  async function cli(...args: string[]): Promise<void> {
+    const p = new Command();
+    p.exitOverride();
+    registerVersions(p);
+    await p.parseAsync(['node', 'jira', ...args]);
+  }
+
+  it('fix-version ACME-1 --add v1.0.0 files one open INTAKE from arrive and prints ARRIVAL-QUEUED', async () => {
+    wire([]);
+    await cli('fix-version', 'ACME-1', '--add', 'v1.0.0');
+    expect(requests()).toEqual([expect.objectContaining({
+      verb: 'INTAKE', key: 'ACME-1', from_v: null, to_v: 'v1.0.0', from: 'arrive', state: 'open',
+      evidence: expect.objectContaining({ rule: 'placement', mechanism: 'hand' }),
+    })]);
+    expect(errs.join('\n')).toMatch(/ARRIVAL-QUEUED ACME-1 v1\.0\.0 Q-R1-/);
+  });
+
+  it('the same command on a key whose read-back already held the version files too: the re-run the ARRIVAL-UNFILED line prints', async () => {
+    wire(['v1.0.0']);
+    await cli('fix-version', 'ACME-1', '--add', 'v1.0.0');
+    expect(requests()).toEqual([expect.objectContaining({ key: 'ACME-1', to_v: 'v1.0.0', from: 'arrive', state: 'open' })]);
+  });
+
+  it('a machine writer names its mechanism', async () => {
+    vi.stubEnv('HIMMEL_VERSION_WRITER', 'sync-versions');
+    wire([]);
+    await cli('fix-version', 'ACME-1', '--add', 'v1.0.0');
+    expect(requests()[0]).toMatchObject({ evidence: expect.objectContaining({ mechanism: 'sync-versions' }) });
+  });
+
+  it('with filing made to throw it prints ARRIVAL-UNFILED on stderr, names the re-run, and exits 0', async () => {
+    const t = wire([]);
+    vi.stubEnv('HIMMEL_RELEASE_MANAGER', '1');
+    await cli('fix-version', 'ACME-1', '--add', 'v1.0.0');
+    expect(t.held()).toEqual(['v1.0.0']);
+    expect(errs.join('\n')).toMatch(/ARRIVAL-UNFILED ACME-1 v1\.0\.0: .*re-run: jira fix-version ACME-1 --add v1\.0\.0/);
+    expect(vi.mocked(process.exit)).not.toHaveBeenCalled();
+    expect(requests()).toEqual([]);
+  });
+
+  it('--remove files nothing', async () => {
+    wire(['v1.0.0']);
+    vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
+    const o = operatorDecision(releaseCtx(), { decision: '2', keys: ['ACME-1'], op: 'remove', from_v: 'v1.0.0', to_v: null, verbatim: 'x' });
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, init: { method?: string } = {}) => ({ ok: true, status: (init.method ?? 'GET') === 'PUT' ? 204 : 200, text: async () => (init.method === 'PUT' ? '' : JSON.stringify({ fields: { fixVersions: [] } })) })));
+    await cli('fix-version', 'ACME-1', '--remove', 'v1.0.0', '--by', o.id);
+    expect(requests()).toEqual([]);
   });
 });
 

@@ -476,6 +476,83 @@ describe('rm-run: the on-demand release manager', () => {
     expect(existsSync(join(ctx().dir, 'rulings.jsonl'))).toBe(false);
   });
 
+  describe('12509-H1: a held placement request goes back to open', () => {
+    const place = (k: string) => request(ctx(), {
+      verb: 'INTAKE', key: k, from_v: null, to_v: 'v1', why: 'hand put K-2 in v1; the door records it',
+      evidence: { rule: 'placement', mechanism: 'hand', filed_at: '2026-10-21T09:59:00.000Z' }, from: 'arrive',
+    });
+    const liveV1 = () => jira.live.set('K-2', { key: 'K-2', status: 'To Do', type: 'Task', priority: 'Medium', fixVersions: ['v1'], resolution: null, sector: 'Ship loop' });
+    const rows = () => readFileSync(join(ctx().dir, 'requests.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as RequestRow);
+    const held = (rs: RequestRow[]) => rs.map((r) => /^placement-held (\d+):/.exec(r.reason ?? '')?.[1]).filter((n): n is string => n !== undefined)
+      .filter((n, i, all) => all.indexOf(n) === i);
+    const setup = () => {
+      declared();
+      mirror([{ key: 'K-2', fixVersions: [] }]);
+      place('K-2');
+      jira.fv.set('K-2', ['v1']);
+    };
+
+    it('a live read that fails holds the request, opens it again, and the next run with a live read rules it door:placed:hand', async () => {
+      setup();
+      jira.issue = async () => { throw new Error('jira down'); };
+      const first = await rmRun(ctx(), doorJudge);
+      expect(first).toEqual([expect.stringMatching(/^HELD Q-R1-0001: .*; open again$/)]);
+      expect(rows().at(-1)).toMatchObject({ state: 'open', reason: expect.stringMatching(/^placement-held 1:/) });
+      expect(state(ctx()).requests.open).toEqual(['Q-R1-0001']);
+      expect(existsSync(join(ctx().dir, 'rulings.jsonl'))).toBe(false);
+
+      jira.issue = async (k: string) => jira.live.get(k) ?? null;
+      liveV1();
+      const second = await rmRun(ctx(), doorJudge);
+      expect(second.join('\n')).toMatch(/RULING R-R1-0001 Q-R1-0001 INTAKE K-2 add backlog→v1 ADMIT .* — door:placed:hand:/);
+      expect(state(ctx()).requests.open).toEqual([]);
+    });
+
+    it('a live read that returns null is held too, not ruled door:placed-absent on the mirror copy', async () => {
+      setup();
+      jira.issue = async () => null;
+      const lines = await rmRun(ctx(), doorJudge);
+      expect(lines).toEqual([expect.stringMatching(/^HELD Q-R1-0001: .*; open again$/)]);
+      expect(existsSync(join(ctx().dir, 'rulings.jsonl'))).toBe(false);
+      expect(rows().at(-1)).toMatchObject({ state: 'open' });
+    });
+
+    it('a port with no issue method holds the request too', async () => {
+      setup();
+      (jira as { issue?: unknown }).issue = undefined;
+      const lines = await rmRun(ctx(), doorJudge);
+      expect(lines).toEqual([expect.stringMatching(/^HELD Q-R1-0001: .*; open again$/)]);
+    });
+
+    it('the park: each hold counts once, a returned claim between two holds adds none, and the sixth hold parks the request', async () => {
+      setup();
+      jira.issue = async () => { throw new Error('jira down'); };
+      const lines: string[] = [];
+      for (let i = 1; i <= 5; i++) {
+        lines.push(...await rmRun(ctx(), doorJudge));
+        if (i === 2) {
+          await expect(rmRun(ctx(), async () => { throw new Error('judge down'); })).rejects.toThrow(/judge down/);
+          expect(state(ctx()).requests.open).toEqual(['Q-R1-0001']);
+        }
+      }
+      expect(lines.filter((l) => /; open again$/.test(l))).toHaveLength(5);
+      expect(held(rows())).toEqual(['1', '2', '3', '4', '5']);
+      lines.length = 0;
+      lines.push(...await rmRun(ctx(), doorJudge));
+      expect(lines).toEqual([expect.stringMatching(/^HELD-PARKED Q-R1-0001: /)]);
+      expect(rows().at(-1)).toMatchObject({ state: 'held' });
+      expect(state(ctx()).requests.open).toEqual([]);
+    });
+
+    it('a non-placement console request that is held stays claimed (the existing behaviour)', async () => {
+      declared();
+      ask('K-2');
+      const lines = await rmRun(ctx(), async (input) => input.requests.map((q) => ({ req: q.req, outcome: 'HOLD' as const, reason: 'no sector' })));
+      expect(lines).toEqual(['HELD Q-R1-0001: no sector']);
+      expect(state(ctx()).requests.claimed).toEqual(['Q-R1-0001']);
+    });
+  });
+
   it('offers the judge the live Jira snapshot of a claimed key the mirror lacks', async () => {
     declared();
     mirror([{ key: 'K-9', fixVersions: [] }]);
