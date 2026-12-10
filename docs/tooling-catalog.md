@@ -685,7 +685,8 @@ single-writer luna vault, C4 Bitbucket-remote-where-`gh`-fails, C5 repo not in t
 handover registry, C6 PATH-fragile bare-interpreter MCP servers (uvx/bun — same
 GUI-launch failure class as the node hook), C7 lingering merged-PR worktrees, C8
 stale pipeline-cadence runners, C9 auto-arm scheduler backend (reads
-`scripts/lib/scheduler-backend.sh`; never sudos),
+`scripts/lib/scheduler-backend.sh`; never sudos), C129 periodic state-store freshness
+(`scripts/lib/state-health-registry.tsv`: FAIL when a store is past its limit or its writer's last run failed),
 
 **Cadence runner format twins are platform-specific:**
 `cadence_runner_stamp` (`scripts/lib/cadence-format.sh`, shared by C8 above and
@@ -871,7 +872,7 @@ dynamically discovered marketplace in the drift report, so they need no
 **lean** plugin set while the operator's own `~/.claude` stays full. A lane worker
 resolves its plugin surface from the operator's config — the claudex lane runs
 against a seeded `$HOME/.claude-codex` **mirror** of `~/.claude`
-(the retired claudex lane) — so it would otherwise
+([claude-codex](#claude-codex) below) — so it would otherwise
 inherit the operator's entire (full) plugin catalog: duplicated plugin context +
 duplicate MCP invocations on every worker, without live-mutating the
 operator's primary config. The fix is **lever-b**: resolve a profile to an
@@ -947,6 +948,310 @@ worker, per session, so it multiplies across a fan-out.
 **Acceptance:** `node --test scripts/lanes/tests/plugin-profiles.test.mjs`
 (resolver invariants: floor always on, complete map, overlay, operator→null,
 registry validation) + the `--settings` cases in the spawn/launcher suites.
+
+---
+
+<a id="claude-codex"></a>
+
+## claude-codex (`scripts/claude-codex`)
+
+**What:** Thin launcher that runs Claude Code as the harness over the codex
+subscription through a self-hosted CLIProxyAPI Anthropic-compatible proxy: the
+claudex pattern from the theo/t3.gg recipe. It keeps himmel's full Claude Code
+harness (skills, hooks, guardrails, worktrees) while spending the codex weekly
+subscription usage budget, and opens mixed subagent lanes that the plain codex CLI harness does not.
+
+**Env table:**
+
+| Var | Value |
+|---|---|
+| `CODEX_PROXY_BASE_URL` | `http://127.0.0.1:8317` by default |
+| `CODEX_MODEL` | `gpt-6.2-sol` by default |
+| `CODEX_HAIKU` | `$CODEX_MODEL` by default |
+| `CODEX_SUBAGENT_MODEL` | `$CODEX_MODEL` by default |
+| `CODEX_CONTEXT_WINDOW` | `272000` by default → `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. This sets the compaction window explicitly for Codex models outside Claude Code’s catalog. For larger windows, verify the model and proxy limits before overriding it. |
+| `CLIPROXY_API_KEY` | Must match an `api-keys` entry in `~/.cli-proxy-api/config.yaml` |
+| `CLAUDE_CONFIG_DIR` | `$HOME/.claude-codex` |
+
+**Sonnet classifier (default).** The auto-mode
+classifier's Sonnet alias (`ANTHROPIC_DEFAULT_SONNET_MODEL`) now defaults to
+`claude-sonnet-5` when the proxy serves it (cli-proxy-api's claude provider, OAuth
+login `-claude-login`; never OpenRouter). When the default is not served the
+launcher prints one `WARNING` line naming the fallback and continues on the
+gateway classifier (`$CODEX_MODEL`); it never runs with no classifier
+(`CLAUDE_CODE_AUTO_MODE_SERVER=0` stays). `CLAUDEX_CLASSIFIER_MODEL=gateway` (or
+`--classifier-model gateway`) opts out
+explicitly and silently. `--classifier-model <alias>` /
+`CLAUDEX_CLASSIFIER_MODEL=<alias>` pick another alias the proxy serves
+(`claude-sonnet-5-5` is refused: the client logs that it cannot serve as the
+classifier and substitutes `claude-sonnet-5`). The main, Haiku, Opus and subagent
+models and the seeded claudex `permissions.deny` rules are unchanged. An
+explicit alias refuses to start (exit 2) when it is not in the proxy's
+`/v1/models`. Side effect: `/model sonnet` and a subagent asking for "sonnet"
+also hit the Claude alias. VM sweep (cli-proxy-api 7.3.15, claude 2.1.263): the
+classifier really evaluates (`classifier_request_started … stage=xml_s1/xml_s2`,
+no fail-closed "could not evaluate"); 4 of 4 classifier-judged destructive
+commands denied; 18 of 20 benign allowed (about 10% over-block on script
+execution, flaky); deny latency 3-9 s for s1, up to 28 s for s2; about USD 0.086
+per classifier call when billed by API.
+
+The deny rules, not the classifier, are what stop destructive git: in the probe the classifier alone allowed a force push to main, and the seeded rules are injected only when the user settings file exists.
+
+**Guard files:** the lane uses `~/.config/claude-codex/phi-roots` and
+`~/.config/claude-codex/egress-denylist`, plus the launch-cwd `.salus` marker.
+A PHI-marked workspace is refused with no override; denylisted workspaces require
+`--force` and warn that content will be sent to OpenAI via the local
+proxy.
+
+**Seeding:** an isolated
+`$HOME/.claude-codex` config dir is seeded from `~/.claude`, sanitized to strip
+model and `env.ANTHROPIC_*`, refreshed by the shared `CLAUDE_LANE_*` reseed and
+lock knobs, and never copies credentials or history.
+
+**Prerequisite:** the CLIProxyAPI binary is **not on PATH** — it's installed to
+`~/.cli-proxy-api/cli-proxy-api`
+and driven through the per-host bring-up script, never invoked bare.
+`bash scripts/setup/cli-proxy-lane.sh --install` (downloads the pinned release,
+writes `~/.cli-proxy-api/config.yaml` with `host: "127.0.0.1"` — the default
+empty host binds ALL interfaces, which would LAN-expose the OAuth-wrapped
+endpoint — and `port: 8317`), then `--login` (device-code OAuth, no local browser
+needed) and `--register` (a `systemctl --user` unit, starts it now).
+An `api-keys` entry in `config.yaml` must match `CLIPROXY_API_KEY`.
+Full per-host checksheet + re-login recovery (device-flow re-auth when the
+codex token invalidates): [`docs/setup/cli-proxy-lane.md`](setup/cli-proxy-lane.md).
+This is subscription OAuth re-exposure; the ToS-risk posture is
+operator-accepted.
+
+**Coexistence:** plain `claude` (Anthropic subscription, `~/.claude`, native
+OAuth) and `claude-codex` run side by side, even concurrently, because the lane's
+env applies only to its own invocation and its config dir (`~/.claude-codex`),
+guard dir, and seed lock are fully per-lane. Nothing in the codex lane touches
+the stock Claude Code install.
+
+**Effort mapping (verified 2026-07-14).** The launcher pins
+`CLAUDE_CODE_ALWAYS_ENABLE_EFFORT=1`; Claude Code emits the effort as top-level
+`output_config.effort` in the `/v1/messages` body, and CLIProxyAPI forwards it
+**verbatim** as the codex thinking level — no clamping, no proxy-side default
+override, so a per-dispatch effort **downgrade does reach `gpt-6.1-sol`** (proxy
+`apply.go` debug lines: `original config from request` == `processed config to
+apply`, `mode=level level=<X>`).
+
+| `CLAUDE_CODE_EFFORT_LEVEL` | Level sent to `gpt-6.2-sol` |
+|---|---|
+| _(unset — the lane default)_ | **`xhigh`** (the launcher pins `CLAUDE_CODE_EFFORT_LEVEL=xhigh` when unset; a truly bare invocation that bypasses the launcher lands on Claude Code's own implicit `xhigh` too) |
+| `low` / `medium` / `high` / `xhigh` | `low` / `medium` / `high` / `xhigh` |
+| `max` | `max` (accepted upstream — see caveat) |
+| `ultra`, or any unrecognized value | **`xhigh`** — silently falls back to Claude Code's own implicit default |
+
+- **`ultra` is unreachable from the Claude Code side.** The effort enum tops out
+  at `max`; the literal `ultra` is never forwarded — Claude Code ignores any
+  unrecognized value and falls back to its own implicit default (`xhigh`), not
+  the launcher's `xhigh` pin (which only fires when the var is fully unset). No
+  `CLAUDE_CODE_EFFORT_LEVEL` value produces `level=ultra` to codex, so **no
+  launcher guard against `ultra` is needed** (Claude Code itself refuses it).
+- **`max` is the real ultra-risk vector.** It IS reachable and forwarded
+  verbatim; codex returns `200`, but what juice codex resolves `max` to is *not*
+  observable in the proxy log (which shows only what is sent, not codex's
+  internal resolution). Because OpenAI's documented `reasoning_effort` ceiling is
+  `xhigh` and theo's post-mortem warns the top juice ("ultra") is buggy, treat
+  `max` as unverified/avoid — the operating ladder caps explicit
+  effort at `xhigh`.
+- **The implicit default is `xhigh`** (theo's "rare" tier) — higher than his
+  recommended medium/high default; himmel keeps `xhigh` as the claudex
+  default for `gpt-6.2-sol` and the launcher pins it explicitly.
+
+_Method: one bounded `claude -p` turn per tier through the live proxy with
+`debug: true` + `logging-to-file: true` added to `~/.cli-proxy-api/config.yaml`
+(hot-reloaded via the proxy's config watcher, reverted immediately after);
+levels read from the proxy `main.log` `apply.go` lines. Feeds the
+per-lane effort/tier calibration._
+
+**Operating rules (from theo's codex token-burn post-mortem).** The lane
+spends the codex weekly subscription usage budget, so those token-burn mechanics apply. These are
+encoded where the lane runs (the launcher default + `lanes.json`), not just as
+vault prose; the full mechanics live in luna
+`30-Resources/Tech/CLIProxyAPI.md`.
+
+- **Effort ladder — default `xhigh`, `low` first for mechanical
+  chunks, never `ultra`/`max`.** The launcher pins `CLAUDE_CODE_EFFORT_LEVEL=xhigh`
+  when unset (it was `medium` while implementation was offloaded to the codex lanes
+  to spare the Claude weekly bank, until claudex became a live lane, `high` before
+  that, and before the operating rules an implicit `xhigh`); override per
+  dispatch for a cheaper task (calibration: `docs/internals/lane-calibration.md`,
+  "Effort calibration"). `ultra` is unreachable (see Effort mapping above); `max` is
+  reachable but its codex juice is undocumented — avoid it.
+- **Lane's declared window raised to 900k (2026-08-17) — the launcher's
+  own `CODEX_CONTEXT_WINDOW` default stays 272000, unchanged.** The lane
+  declares 900k (matching
+  hermes-oneshot's fresh measurement, see below), accepting that it doubles
+  billing past the old ~272k cliff on any dispatch that opts up to it via
+  `CODEX_CONTEXT_WINDOW=900000` — but the launcher's own code still WARNS past
+  its ~372k backend-window ceiling for THIS path (CLIProxyAPI), so the
+  272000 default was left as-is rather than moved to a figure the launcher's
+  own evidence says this backend may reject (Codex briefly exposed 372k →
+  silent 2× before reverting).
+- **Subagent fan-out multiplies codex spend — linearly, not by parent-context
+  copy.** Claude Code gives each subagent a FRESH context (see the codex-CLI
+  contrast below), so the claudex lane avoids theo's worst multiplier (the v2
+  full-history copy); still, every subagent turn is a separate `gpt-6.1-sol`
+  consumer on the codex subscription usage budget, so fan out deliberately and chunk big plans.
+
+Two of theo's rules are **codex-CLI-specific, not claudex levers** — they belong
+to the raw `codex-exec` / hermes gpt lanes (item 3, deferred), not
+this Claude Code harness: the **v2 subagent layer that copies the entire parent
+history** (a Codex-harness mechanism; the claudex lane uses Claude Code's own
+subagent context management) and **fast mode** (~2.5× per message; a Codex CLI
+toggle with no Claude Code equivalent).
+
+### claudex declared at 900k — CLIProxyAPI path itself unmeasured
+
+The 272k `CODEX_CONTEXT_WINDOW` default was a deliberate 2× billing-cliff
+choice, not a hard ceiling — the real backend window for gpt-5.6-sol was
+~350-372k, corroborated from TWO independent sources: this doc's own citation
+([openai/codex#32486](https://github.com/openai/codex/issues/32486), ~372k,
+~353k effective) and hermes' independently live-verified 350000 (hermes-agent
+commit 522997543, 2026-08-16 — ~371k input completes OK, ~382k+ rejected with
+`context_length_exceeded`). Two unrelated sources landing on the same number
+is why 272000 was trusted rather than folklore.
+
+The operator has since upgraded hermes and measured ~900K as what was
+actually attainable there (hermes v0.20.2, 2026.8.16, upstream commit
+`bab7be3c`, 2026-08-17 — see `lanes.json`'s `$context-note`). Shown that
+raising claudex to match doubles billing past the old 272k cliff, the
+LANE's declared window was raised anyway (2026-08-17): `lanes.json`'s `context.windowTokens` for `claudex` now reads
+900000. This is a choice, not a fresh measurement — the 900K figure is
+hermes' own, measured inside hermes itself; the CLIProxyAPI path this lane
+actually dispatches through remains UNMEASURED at 900K, an open, named gap.
+The launcher's own `CODEX_CONTEXT_WINDOW` default is deliberately left at
+272000 rather than moved to match — its own code already WARNS above the
+~372k backend-window ceiling it has evidence for on this path, so 900000
+would trigger that warning on every default invocation, not confirm the
+lane is safe there. `CODEX_CONTEXT_WINDOW` stays a genuine
+per-invocation-overridable lever (see the env table above) for a caller who
+wants to opt UP toward the declared 900k figure and accept the risk, or stay at
+the evidence-backed 272000/353000 range.
+
+Two OTHER levers existed for verifying the CLIProxyAPI path on its own
+evidence (as distinct from the declared-window override above) — one is now
+APPLIED, one remains UNTESTED, not refuted:
+
+<!-- mem:d6fed4174c67 -->
+1. **`CLAUDE_CODE_MAX_CONTEXT_TOKENS`** — an official, documented,
+   name-independent Claude Code env var for declaring an unrecognized model's
+   context window. Distinct from `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (which only
+   sets the compaction *threshold*, not the declared window). **APPLIED:** the launcher now exports it, tied to
+   `CODEX_CONTEXT_WINDOW`. Evidence: Claude Code resolves the effective
+   compact window as `min(modelWindow, configured)`, and for a model absent
+   from its catalog (such as `gpt-6.2-sol`) the modelWindow falls back to a hardcoded
+   `200000` — so `CODEX_CONTEXT_WINDOW` was inert, silently clamped to 200k,
+   until this export declared the window. Both env vars get the SAME value so
+   the clamp is structurally unreachable; guarded by
+   `scripts/parity/test-launcher-context-env-parity.sh`.
+2. **The `[1m]` model-name suffix** — the convention the removed GLM lane
+   used for its 1M window. Status: **untested through the real
+   path, not refuted.** A direct probe of CLIProxyAPI with the suffix already
+   attached returned `HTTP 400 unknown provider for model gpt-5.6-sol[1m]`
+   (2026-08-17) — but Claude Code's own documented behavior is to STRIP the
+   `[1m]` suffix before the provider ever sees it, so that probe tested a
+   request shape Claude Code never actually sends and settles nothing about
+   the real path. Recorded here specifically so nobody re-probes the wrong
+   layer and mistakes a proxy-level rejection for an answer about Claude
+   Code's actual behavior.
+
+### spawn-claudex dispatch path (`scripts/telegram/spawn-claudex.ts`)
+
+**What:** lets a parent Claude session hand a scoped implementation chunk to an inline
+codex-lane worker (`gpt-6.2-sol` by default) running the FULL himmel harness (skills/hooks/guardrails/
+worktree) on the **codex weekly subscription usage budget**; the parent owns
+review and merge. `spawn-claudex.ts` dispatches THROUGH `claude-codex` itself
+(`bash <primary-repo>/scripts/claude-codex --permission-mode <mode>
+<pointer-prompt>`, cwd = the minted worker worktree) rather than
+re-implementing any of its trust-boundary guarding — it sets NO `ANTHROPIC_*`
+var and builds no env block of its own; the launcher owns the entire PHI/
+egress/env-sweep/proxy chain (the invocation is by the PRIMARY checkout's
+absolute path, since a worktree lacks the gitignored `.env` the launcher
+resolves its key from). Own-branch mode mints `claudex/<slug>`
+(`.claude/worktrees/claudex+<slug>`); `--branch <existing>` selects
+shared-branch mode (reuses `scripts/lib/shared-branch-lock.sh` under the
+`"codex"` lane name, serializing writers onto an existing PR branch for
+iterative review-fix rounds). Sessions live
+under `~/.himmel/bridge/claudex-sessions/` (mode 0700, outside any `.claude`
+directory because Claude Code denies a worker's Write there), or under
+`<BRIDGE_ROOT>/claudex-sessions/` when `BRIDGE_ROOT` is set; readers resolve it
+through `scripts/lanes/claudex-session-root.mjs` and still look in the old
+`~/.claude/handover/bridge/claudex-sessions/` for one release.
+`meta.json` records `lane: "codex"`.
+
+```
+bun scripts/telegram/spawn-claudex.ts "<prompt>" [--cwd <dir>] [--name <slug>] [--branch <existing>] [--timeout-mins <n>] [--permission-mode <mode>] [--effort low|medium|high|xhigh] [--model <id>] [--force]
+```
+
+**Codex weekly subscription usage budget preflight:** reads the LAST
+`"secondary":{"used_percent":<N>` occurrence from a bounded tail read of
+`~/.codex/logs_2.sqlite` (the rollout log; `secondary` = weekly, `primary` =
+5h) — fail-**OPEN** on any read error (a cold/absent log never bricks a
+dispatch). WARNs to stderr at `CLAUDEX_USAGE_WARN_PCT` (default `80`);
+**REFUSES (exit 2) BEFORE any worktree side-effect** at `CLAUDEX_USAGE_REFUSE_PCT`
+(default `90`; the same shared threshold `usage-status` uses via `LANE_FUNDED_MAX_PCT`, which takes precedence) unless overridden (`CLAUDEX_USAGE_OK=1` or `--force`) — a
+capped worker dies mid-run, so the tree survives but the work is lost.
+
+**Effort:** `--effort` is optional; unset lets the launcher's
+own `${CLAUDE_CODE_EFFORT_LEVEL:-xhigh}` default apply. `spawn-claudex.ts`
+REFUSES `--effort max` (undocumented codex juice) and `--effort ultra`
+(unreachable — Claude Code silently falls back to `xhigh`) at parse time,
+pointing back at this section.
+
+**Model selection.** Pass `--model` to set `CODEX_MODEL` for one dispatch.
+Without it, the launcher uses its normal `${CODEX_MODEL:-gpt-6.2-sol}`
+resolution. The selector accepts these IDs, subject to proxy availability.
+
+`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`,
+`gpt-6-sol`, `gpt-6-astra`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`,
+and `gpt-5.6-luna`. An unlisted ID exits with status 2.
+
+The allowlist is deliberately scoped to **this flag**, not to the launcher.
+`scripts/claude-codex`'s own `CODEX_MODEL` knob stays unvalidated because its
+documented contract is "all overridable per task" against whatever the local
+CLIProxyAPI `/v1/models` serves, which includes models beyond the three
+tiers above. Hardcoding the triple at the launcher would break every
+one of those direct `CODEX_MODEL=… cc-codex` uses; a NEW interface can be
+strict without breaking an existing contract. Launcher-side validation against
+the proxy's *live* model list stays open as a follow-up.
+
+Verifying a tier actually took effect: the worker transcript's `model` field is
+**not** sufficient — `claude-codex` exports `ANTHROPIC_MODEL="$CODEX_MODEL"`
+and Claude Code records the model it *sent*, so that field only proves the env
+var propagated. Corroborate against CLIProxyAPI's own request log, or probe with
+`CODEX_MODEL=<tier> scripts/claude-codex --preflight-only`, which issues a real
+`/v1/messages` call carrying the model. (A `/v1/models` listing proves even
+less — the registry GET stays 200 during an OAuth refresh gap.)
+
+Dispatch this lane through `scripts/telegram/dispatch-lane.sh`, invoked with
+the Bash tool's `run_in_background: true`. The registry maps the generic brief,
+cwd, name, branch and model options onto `spawn-claudex.ts`; it maps no log or
+timeout flag for this lane — the dispatcher enforces the timeout around the
+worker process itself, independently of the lane command.
+The dispatcher waits once and returns final `meta.json` status, worker branch,
+diffstat, outbox tail, and failure log; the parent owns review + merge. Claudex
+is the one live dispatch lane: the readiness gate accepts it once the
+flow-runs ledger holds 5 consecutive verified passes on `claudex/` branches
+(`readiness.passesRequired`). `CLAUDEX_LANE_OK=1` is not a dispatch opt-in
+([lane-calibration](internals/lane-calibration.md#claudex-worker--implementor-default-operating-model)).
+
+**v1 scope — deferred to a follow-up:** cap-guard /
+arm-on-cap resume scheduling (cap-window classification +
+`arm-resume.sh` scheduling — a generic sentinel only marks a capped run
+`capped` in `meta.json`; no resume is armed), a quota-gauge ledger row for
+this lane, and an `await-claudex-worker.sh` waiter (until then, poll `meta.json` directly — see the agent
+def).
+
+**Acceptance:** `scripts/telegram/spawn-claudex.test.ts` (plan-function
+refusal branches for both modes, usage-preflight parsing incl. warn/refuse/
+override/fail-open, `--effort` refusal branches, dispatch-command
+construction against `claude-codex` with no `ANTHROPIC_*` var, shared-branch
+lock lifecycle against a real temp repo + the real lock script).
+
+**Bash convenience shims:** `scripts/shell/himmel-offload-shims.sh` installs an idempotent `cc-codex` function into `~/.bashrc`.
 
 ---
 
@@ -1825,6 +2130,7 @@ _Generated from the header comment of each script named in the table by `scripts
 | `scripts/ci/run-shell-tests.sh` | Discover + run himmel's hermetic shell suites. |
 | `scripts/ci/tmp-sweep.sh` | Sweep himmel's own leftover fixture trees out of %TEMP%. |
 | `scripts/ci/orphan-census.sh` | READ-ONLY census of orphaned himmel suite/probe processes. |
+| `scripts/claude-codex` | Claude Code on the codex-subscription lane via a local CLIProxyAPI proxy (bash 3.2-safe). |
 | `scripts/codex/dispatch-codex-exec.sh` | The codex-exec lane's dispatch chokepoint. |
 | `scripts/handover/librarian-cadence.sh` | The cron schedule around scripts/handover/librarian.sh. |
 | `scripts/handover/librarian.sh` | Keep the handover bucket's top level short. |

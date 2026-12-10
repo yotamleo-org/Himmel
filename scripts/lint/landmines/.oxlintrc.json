@@ -57,6 +57,7 @@
           "scripts/telegram/config-restore-route.test.ts": 1,
           "scripts/telegram/fixture-repo.test.ts": 3,
           "scripts/telegram/huge-diff-guard.test.ts": 24,
+          "scripts/telegram/spawn-claudex.test.ts": 23,
           "scripts/telegram/spawn-dispatch-state.test.ts": 11,
           "scripts/telegram/transcribe.test.ts": 1,
           "scripts/where-are-we/tests/append.concurrency.test.mjs": 1

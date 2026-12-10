@@ -17,19 +17,9 @@ test('no routing-table chain names claudex', () => {
   assert.doesNotMatch(read('scripts/lanes/routing-table.json'), /claudex/);
 });
 
-test('no upstream pin or secrets entry names the local CLI proxy', () => {
-  assert.doesNotMatch(read('scripts/upstreams.json'), /cli-proxy-api|8317/);
-  assert.doesNotMatch(read('scripts/upstreams/pin-holds.json'), /cli-proxy-api/);
-  assert.doesNotMatch(read('scripts/himmelctl/lib/secrets-manifest.json'), /CLIPROXY|cliproxy/i);
-});
-
-test('the claudex launcher, spawner and proxy installer are gone', () => {
+test('the claudex probe and guest scripts are gone', () => {
   for (const p of [
-    'scripts/claude-codex',
-    'scripts/telegram/spawn-claudex.ts',
     'scripts/claudex/probe-chunk.sh',
-    'scripts/lanes/claudex-session-root.mjs',
-    'scripts/setup/cli-proxy-lane.sh',
-    'docs/setup/cli-proxy-lane.md',
+    'scripts/vm/claudex-guest.sh',
   ]) assert.ok(!existsSync(join(REPO, p)), `${p} must not exist`);
 });

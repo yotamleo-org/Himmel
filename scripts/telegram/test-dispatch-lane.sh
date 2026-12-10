@@ -188,28 +188,6 @@ if [ "$DORMANT_EXERCISED" -eq 0 ]; then
 fi
 if [ "$DORMANT_COUNT" -eq 3 ] && [ -z "$DORMANT_FAILURES" ]; then ok "all registry-declared dormant lanes require their own opt-in (probe-unavailable here:${DORMANT_SKIPPED:- none})"; else bad "dormant refusals (count=$DORMANT_COUNT failures=$DORMANT_FAILURES)"; fi
 
-CLAUDEX_REG="$TMP/claudex-lane.json"
-jq --arg stub "$STUB" '{lanes: [.lanes[] | select(.id == "claudex") | .probe = {kind:"always"} |
-    .dispatch = {kind:"oneshot",command:["bash",$stub],flags:{},briefDelivery:"stdin",workspaceOwner:"dispatcher",timeoutSeconds:5}]}' \
-  "$REAL_REG" > "$CLAUDEX_REG"
-CLAUDEX_LEDGER="$TMP/claudex-ledger.jsonl"
-for n in 1 2 3 4 5; do
-  printf '{"v":1,"ev":"end","flow":"verify-return","note":"PASS ACME-1 claudex/w%s"}\n' "$n" >> "$CLAUDEX_LEDGER"
-done
-run_registry env -u CLAUDEX_LANE_OK LANES_REGISTRY="$CLAUDEX_REG" HIMMEL_FLOW_RUNS_LEDGER="$CLAUDEX_LEDGER" \
-  bash "$DISPATCH" --lane claudex --brief-file "$BRIEF" --name claudex-live --cwd "$REPO"
-if [ "$RC" -eq 0 ] && contains "$OUT" "lane: claudex" && contains "$OUT" "final status: clean" && ! contains "$OUT" "DORMANT"; then
-  ok "claudex dispatches without CLAUDEX_LANE_OK once its readiness gate is met"
-else
-  bad "claudex live dispatch (rc=$RC out=$OUT)"
-fi
-run_registry env -u CLAUDEX_LANE_OK LANES_REGISTRY="$CLAUDEX_REG" HIMMEL_FLOW_RUNS_LEDGER="$TMP/claudex-empty-ledger.jsonl" \
-  bash "$DISPATCH" --lane claudex --brief-file "$BRIEF" --name claudex-unready --cwd "$REPO"
-if [ "$RC" -eq 2 ] && contains "$OUT" "readiness gate is unmet" && ! contains "$OUT" "DORMANT"; then
-  ok "claudex with no verified passes is refused by its readiness gate, not by dormancy"
-else
-  bad "claudex readiness refusal (rc=$RC out=$OUT)"
-fi
 
 run_registry env -u HIMMEL_IMPL_LANE LANES_REGISTRY="$REAL_REG" bash "$DISPATCH" --brief-file "$BRIEF" --name unqualified --cwd "$REPO"
 if [ "$RC" -eq 2 ] && contains "$OUT" "no unambiguous available default impl lane" && contains "$OUT" "Agent tool" \

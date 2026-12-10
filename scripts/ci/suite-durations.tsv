@@ -1079,6 +1079,7 @@ scripts/afk/test-self-heal.sh	16
 scripts/afk/test-stop-marker.sh	2
 scripts/afk/test-suggest-allowlist.sh	0
 scripts/parity/test-guard-conformance.sh	0
+scripts/parity/test-launcher-context-env-parity.sh	0
 scripts/parity/test-t12-no-bloat-lib.sh	0
 scripts/parity/test-t13a-allowlist.sh	0
 scripts/parity/test-t13b-daemon-prose.sh	12
@@ -1102,6 +1103,7 @@ scripts/security/test-socket-scan.sh	2
 scripts/setup/test-check-jira-key.sh	0
 scripts/setup/test-check-user-slug.sh	1
 scripts/setup/test-choose-mode.sh	0
+scripts/setup/test-cli-proxy-lane.sh	2
 scripts/setup/test-ensure-tools.sh	1
 scripts/setup/test-fill-env.sh	1
 scripts/setup/test-migrate-env-config.sh	1
@@ -1140,6 +1142,8 @@ scripts/test-check-ci-run.sh	22
 scripts/test-check-marketplace-source-hermetic.sh	2
 scripts/test-check-plugin-drift.sh	77
 scripts/test-check-tooling-catalog.sh	1
+scripts/test-claude-codex-srt.sh	4
+scripts/test-claude-codex.sh	23
 scripts/test-claude-deepseek-vault-marker.sh	3
 scripts/test-claude-deepseek.sh	6
 scripts/test-claude-openrouter.sh	21
@@ -1165,7 +1169,8 @@ scripts/test-himmel-update-check.sh	21
 scripts/test-himmel-update-clis.sh	10
 scripts/test-himmel-update-drift.sh	3
 scripts/test-himmel-update-migrations.sh	14
-scripts/test-himmel-update-plugin-update.sh	11
+scripts/test-himmel-update-plugin-refresh.sh	6
+scripts/test-himmel-update-plugin-update.sh	5
 scripts/test-himmel-update-toolchain.sh	0
 scripts/test-himmel-update-tools.sh	3
 scripts/test-himmel-update-versions.sh	11

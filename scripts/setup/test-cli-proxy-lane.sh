@@ -1,0 +1,497 @@
+#!/usr/bin/env bash
+# Smoke test for scripts/setup/cli-proxy-lane.sh.
+#
+# Usage: bash scripts/setup/test-cli-proxy-lane.sh
+#
+# Scope: every real system call is shadowed via a per-test PATH-prepended
+# stub dir; HOME is redirected per test so nothing touches the real
+# ~/.cli-proxy-api. Covers exactly the following, no more:
+#   1. --install writes config with the loopback host + port
+#   2. CLIPROXY_API_KEY is sourced from env only (unset + no .env -> refuses)
+#   3. --register's unit-file shape (grepped; the unit is never really loaded)
+#   4. --status parses a stubbed /v1/models (green path)
+#   5. --verify on a stubbed-down proxy (RED control: proves the harness
+#      catches a failing probe, not just the 200 happy path)
+#   6/7. bounce-safety refuses --stop / --restart when ss reports an
+#        ESTABLISHED connection on the proxy port
+#   8. --stop is a no-op (rc=0) when nothing is running
+#
+# Exit codes: 0 all passed, 1 at least one failed.
+#
+# shellcheck disable=SC2016  # every make_stub body below is single-quoted on
+# purpose: it must expand at STUB-RUNTIME (when the stubbed command actually
+# runs inside cli-proxy-lane.sh), never at write-time here.
+set -uo pipefail
+
+grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT="$SCRIPT_DIR/cli-proxy-lane.sh"
+STUB_SHA256="$(sed -n 's/^ASSET_SHA256="\(.*\)"$/\1/p' "$SCRIPT")"
+
+PASS=0
+FAIL=0
+
+pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
+fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
+assert_rc() {
+    local name="$1" expected="$2" actual="$3"
+    if [ "$actual" = "$expected" ]; then pass "$name (rc=$actual)"; else fail "$name" "expected rc=$expected, got rc=$actual"; fi
+}
+assert_contains() {
+    local name="$1" needle="$2" haystack="$3"
+    if grepq "$haystack" -F -- "$needle"; then pass "$name"; else fail "$name" "missing: $needle"; fi
+}
+TMPROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-cli-proxy-lane.XXXXXX")" || { echo "FATAL: mktemp failed" >&2; exit 1; }
+trap 'rm -rf "$TMPROOT"' EXIT
+
+STUBBIN="$TMPROOT/stubbin"
+mkdir -p "$STUBBIN"
+
+make_stub() {
+    local name="$1" body="$2"
+    printf '#!/usr/bin/env bash\n%s\n' "$body" > "$STUBBIN/$name"
+    chmod +x "$STUBBIN/$name"
+}
+
+make_stub curl '
+for a in "$@"; do [ "$a" = "%{http_code}" ] && { printf "%s" "${STUB_HTTP_CODE:-000}"; exit 0; }; done
+out="" prev=""
+for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done
+[ -n "$out" ] && [ "$out" != "/dev/null" ] && printf "stub-asset" > "$out"
+exit 0
+'
+
+make_stub sha256sum 'printf "%s  %s\n" "${STUB_SHA256:?}" "${1:-stub}"'
+
+make_stub tar '
+dir="." prev=""
+for a in "$@"; do [ "$prev" = "-C" ] && dir="$a"; prev="$a"; done
+printf "#!/bin/sh\n" > "$dir/cli-proxy-api"
+chmod +x "$dir/cli-proxy-api"
+'
+
+make_stub systemctl '
+[ -n "${STUB_SYSTEMCTL_LOG:-}" ] && printf "%s\n" "$*" >> "$STUB_SYSTEMCTL_LOG"
+if [ -n "${STUB_SYSTEMCTL_STOPFILE:-}" ]; then
+  case " $* " in
+    *" stop "*) : > "$STUB_SYSTEMCTL_STOPFILE" ;;
+    *" start "*) rm -f "$STUB_SYSTEMCTL_STOPFILE" ;;
+  esac
+fi
+STOPPED=0
+[ -n "${STUB_SYSTEMCTL_STOPFILE:-}" ] && [ -f "$STUB_SYSTEMCTL_STOPFILE" ] && STOPPED=1
+case " $* " in
+  *" is-active "*)
+    if [ "$STOPPED" = "1" ]; then printf "inactive\n"; exit 3; fi
+    printf "%s\n" "${STUB_SYSTEMCTL_STATE:-inactive}"; exit "${STUB_SYSTEMCTL_ACTIVE:-1}" ;;
+  *" is-enabled "*) exit "${STUB_SYSTEMCTL_ENABLED:-1}" ;;
+  *" show "*"--property=MainPID"*)
+    if [ "$STOPPED" = "1" ]; then printf "0\n"; exit 0; fi
+    printf "%s\n" "${STUB_SYSTEMCTL_MAINPID:-}"; exit 0 ;;
+  *) exit 0 ;;
+esac
+'
+
+make_stub loginctl 'exit 0'
+
+make_stub uname '[ "${1:-}" = "-m" ] && { printf "%s\n" "${STUB_UNAME_M:-x86_64}"; exit 0; }; exit 1'
+
+make_stub ss '
+case " $* " in
+  *" state "*)
+    [ "${STUB_SS_ESTABLISHED:-0}" = "1" ] && echo "ESTAB 0 0 127.0.0.1:8317 127.0.0.1:9"
+    exit 0
+    ;;
+  *)
+    if [ -n "${STUB_SS_LISTEN_PID:-}" ]; then
+      printf "LISTEN 0 128 127.0.0.1:8317 0.0.0.0:%s users:((\"cli-proxy-api\",pid=%s,fd=3))\n" "*" "$STUB_SS_LISTEN_PID"
+    fi
+    exit 0
+    ;;
+esac
+'
+
+make_stub pgrep '[ -n "${STUB_PGREP_LOG:-}" ] && printf "%s\n" "$*" >> "$STUB_PGREP_LOG"; [ -n "${STUB_PGREP_PID:-}" ] && { echo "$STUB_PGREP_PID"; exit 0; }; exit 1'
+
+EMPTY_ENV_ROOT="$TMPROOT/no-dotenv-here"
+mkdir -p "$EMPTY_ENV_ROOT"
+
+OUT=""
+RC=0
+run() { RC=0; OUT=$(CLI_PROXY_LANE_DOTENV_ROOT="$EMPTY_ENV_ROOT" PATH="$STUBBIN:$PATH" bash "$SCRIPT" "$@" 2>&1) || RC=$?; }
+
+fixture() {
+    local dir="$TMPROOT/$1"
+    mkdir -p "$dir/.cli-proxy-api"
+    shift
+    for opt in "$@"; do
+        case "$opt" in
+            --with-exe-config)
+                printf '#!/bin/sh\n' > "$dir/.cli-proxy-api/cli-proxy-api"
+                chmod +x "$dir/.cli-proxy-api/cli-proxy-api"
+                printf 'host: "127.0.0.1"\nport: 8317\n' > "$dir/.cli-proxy-api/config.yaml"
+                ;;
+            --with-oauth)
+                printf '{}' > "$dir/.cli-proxy-api/codex-stub@example.com.json"
+                ;;
+        esac
+    done
+    printf '%s' "$dir"
+}
+
+echo "TEST 1: --install writes config with the loopback host + port"
+F1="$(fixture install)"
+HOME="$F1" CLIPROXY_API_KEY="stub-key-1" STUB_SHA256="$STUB_SHA256" run --install
+assert_rc "install exit code" 0 "$RC"
+CFG1="$F1/.cli-proxy-api/config.yaml"
+if [ -f "$CFG1" ]; then
+    CFG1_BODY="$(cat "$CFG1")"
+    assert_contains "config pins loopback host" 'host: "127.0.0.1"' "$CFG1_BODY"
+    assert_contains "config pins the port" "port: 8317" "$CFG1_BODY"
+    assert_contains "config carries the env key" '- "stub-key-1"' "$CFG1_BODY"
+    # shellcheck source=../lib/host-caps.sh
+    . "$SCRIPT_DIR/../lib/host-caps.sh"
+    MODE1="$(host_mode_of "$CFG1")"
+    if host_modes_stick; then
+        assert_rc "config mode is 0600" "600" "$MODE1"
+    else
+        host_skip "config mode is 0600: chmod does not stick on this host (read back $MODE1)"
+    fi
+else
+    fail "config.yaml was written" "not found at $CFG1"
+fi
+if [ -x "$F1/.cli-proxy-api/cli-proxy-api" ]; then pass "binary installed executable"; else fail "binary installed executable"; fi
+
+echo "TEST 2: CLIPROXY_API_KEY is sourced from env only -> unset + no .env refuses --install"
+F2="$(fixture install2)"
+RC=0
+OUT=$(HOME="$F2" CLI_PROXY_LANE_DOTENV_ROOT="$EMPTY_ENV_ROOT" PATH="$STUBBIN:$PATH" \
+    env -u CLIPROXY_API_KEY bash "$SCRIPT" --install 2>&1) || RC=$?
+assert_rc "unset-key install exit code" 1 "$RC"
+assert_contains "unset-key error names the var" "CLIPROXY_API_KEY is not set" "$OUT"
+if [ ! -f "$F2/.cli-proxy-api/config.yaml" ]; then pass "no config written without a key"; else fail "no config written without a key"; fi
+
+echo "TEST 3: --register's unit-file shape (grepped only; systemd is stubbed)"
+F3="$(fixture register --with-exe-config)"
+SVC_LOG="$TMPROOT/systemctl-3.log"
+HOME="$F3" STUB_SYSTEMCTL_LOG="$SVC_LOG" STUB_HTTP_CODE="200" STUB_SYSTEMCTL_STATE="active" STUB_SYSTEMCTL_ACTIVE="0" STUB_SYSTEMCTL_MAINPID="1234" STUB_SS_LISTEN_PID="1234" run --register
+assert_rc "register exit code" 0 "$RC"
+UNIT3="$F3/.config/systemd/user/cli-proxy-api.service"
+if [ -f "$UNIT3" ]; then
+    UNIT3_BODY="$(cat "$UNIT3")"
+    assert_contains "unit ExecStart names the exe + config" "ExecStart=\"$F3/.cli-proxy-api/cli-proxy-api\" -config \"$F3/.cli-proxy-api/config.yaml\"" "$UNIT3_BODY"
+    assert_contains "unit restarts on failure" "Restart=on-failure" "$UNIT3_BODY"
+    assert_contains "unit installs at default.target" "WantedBy=default.target" "$UNIT3_BODY"
+else
+    fail "unit file was written" "not found at $UNIT3"
+fi
+SVC3_BODY="$([ -f "$SVC_LOG" ] && cat "$SVC_LOG" || echo '')"
+assert_contains "register reloads the daemon" "daemon-reload" "$SVC3_BODY"
+assert_contains "register enables + starts the unit (never a raw systemd load)" "enable --now cli-proxy-api.service" "$SVC3_BODY"
+assert_contains "register confirms readiness before reporting started" "registered + started" "$OUT"
+
+echo "TEST 4: --status parses a stubbed healthy /v1/models"
+F4="$(fixture status --with-exe-config --with-oauth)"
+printf '8.1.16\n' > "$F4/.cli-proxy-api/cli-proxy-api.version"
+HOME="$F4" STUB_HTTP_CODE="200" STUB_SYSTEMCTL_ENABLED="0" run --status
+assert_rc "status exit code (all green)" 0 "$RC"
+assert_contains "status reports the proxy running" "running:     OK" "$OUT"
+assert_contains "status reports codex auth present" "codex auth:  OK" "$OUT"
+
+echo "TEST 5 (RED control): --verify on a stubbed-down proxy is caught, not masked"
+F5="$(fixture verify)"
+HOME="$F5" STUB_HTTP_CODE="000" run --verify
+assert_rc "verify exit code on a down proxy" 1 "$RC"
+assert_contains "verify prints the observed code" "-> HTTP 000" "$OUT"
+
+echo "TEST 6: bounce-safety refuses --stop when ss reports an ESTABLISHED client"
+F6="$(fixture stop --with-exe-config)"
+HOME="$F6" STUB_SS_ESTABLISHED="1" run --stop
+assert_rc "stop refusal exit code" 1 "$RC"
+assert_contains "stop refusal names the reason" "refusing proxy bounce" "$OUT"
+assert_contains "stop refusal names an active client" "actively connected" "$OUT"
+
+echo "TEST 7: bounce-safety refuses --restart when ss reports an ESTABLISHED client"
+F7="$(fixture restart --with-exe-config)"
+HOME="$F7" STUB_SS_ESTABLISHED="1" run --restart
+assert_rc "restart refusal exit code" 1 "$RC"
+assert_contains "restart refusal names the reason" "refusing proxy bounce" "$OUT"
+
+echo "TEST 8: --stop is a no-op when nothing is running"
+F8="$(fixture stop-idle --with-exe-config)"
+HOME="$F8" STUB_SS_ESTABLISHED="0" STUB_SYSTEMCTL_ACTIVE="1" run --stop
+assert_rc "idle stop exit code" 0 "$RC"
+assert_contains "idle stop says nothing to stop" "nothing to stop" "$OUT"
+
+echo "TEST 9: --stop reaches a unit stuck in 'activating' (auto-restart armed, no process yet)"
+F9="$(fixture stop-activating --with-exe-config)"
+SVC_LOG9="$TMPROOT/systemctl-9.log"
+HOME="$F9" STUB_SYSTEMCTL_LOG="$SVC_LOG9" STUB_SS_ESTABLISHED="0" STUB_SYSTEMCTL_STATE="activating" STUB_SYSTEMCTL_ACTIVE="3" run --stop
+assert_rc "activating stop exit code" 0 "$RC"
+assert_contains "activating stop actually stops (not 'nothing to stop')" "stopped." "$OUT"
+SVC9_BODY="$([ -f "$SVC_LOG9" ] && cat "$SVC_LOG9" || echo '')"
+assert_contains "activating stop issues systemctl stop" "stop cli-proxy-api.service" "$SVC9_BODY"
+
+echo "TEST 10: --status flags a reachable-but-unauthenticated proxy (HTTP 401) as not fully OK"
+F10="$(fixture status-401 --with-exe-config --with-oauth)"
+printf '8.1.16\n' > "$F10/.cli-proxy-api/cli-proxy-api.version"
+HOME="$F10" STUB_HTTP_CODE="401" STUB_SYSTEMCTL_ENABLED="0" run --status
+assert_rc "401 status exit code (not fully OK)" 1 "$RC"
+assert_contains "401 status names the mismatch" "UNAUTHENTICATED" "$OUT"
+
+echo "TEST 11: --install refuses an unsupported architecture (only linux_amd64 is pinned+verified)"
+F11="$(fixture install-arm64)"
+HOME="$F11" CLIPROXY_API_KEY="stub-key-11" STUB_SHA256="$STUB_SHA256" STUB_UNAME_M="aarch64" run --install
+assert_rc "arm64 install exit code" 1 "$RC"
+assert_contains "arm64 install names the unsupported arch" "unsupported architecture 'aarch64'" "$OUT"
+if [ ! -f "$F11/.cli-proxy-api/config.yaml" ]; then pass "no config written on unsupported arch"; else fail "no config written on unsupported arch"; fi
+
+echo "TEST 12 (RED control): --register refuses to claim success when something else answers the port"
+F12="$(fixture register-mismatch --with-exe-config)"
+HOME="$F12" STUB_HTTP_CODE="200" STUB_SYSTEMCTL_STATE="active" STUB_SYSTEMCTL_ACTIVE="0" STUB_SYSTEMCTL_MAINPID="1234" STUB_SS_LISTEN_PID="9999" run --register
+assert_rc "port-mismatch register exit code" 1 "$RC"
+assert_contains "port-mismatch register names the ownership mismatch" "isn't the one listening there" "$OUT"
+
+echo "TEST 13 (RED control): --restart refuses to claim success when something else answers the port"
+F13="$(fixture restart-mismatch --with-exe-config)"
+HOME="$F13" STUB_HTTP_CODE="200" STUB_SYSTEMCTL_ENABLED="0" STUB_SYSTEMCTL_STATE="active" STUB_SYSTEMCTL_ACTIVE="0" STUB_SYSTEMCTL_MAINPID="1234" STUB_SS_LISTEN_PID="9999" run --restart
+assert_rc "port-mismatch restart exit code" 1 "$RC"
+assert_contains "port-mismatch restart names the ownership mismatch" "isn't the one listening there" "$OUT"
+
+echo "TEST 14 (RED control): detached --restart (no registered unit) refuses to claim success when something else answers the port"
+F14="$(fixture restart-detached-mismatch --with-exe-config)"
+HOME="$F14" STUB_HTTP_CODE="200" STUB_SS_LISTEN_PID="424242" run --restart
+assert_rc "detached port-mismatch restart exit code" 1 "$RC"
+assert_contains "detached port-mismatch restart names the launched pid" "process this --restart just launched" "$OUT"
+
+echo "TEST 15: --stop also kills a leftover standalone process even when the unit itself was already stopped"
+F15="$(fixture stop-standalone --with-exe-config)"
+sleep 60 &
+LEFTOVER_PID=$!
+HOME="$F15" STUB_PGREP_PID="$LEFTOVER_PID" STUB_SYSTEMCTL_STATE="active" STUB_SYSTEMCTL_ACTIVE="0" run --stop
+assert_rc "standalone-leftover stop exit code" 0 "$RC"
+if kill -0 "$LEFTOVER_PID" 2>/dev/null; then
+    fail "leftover standalone process was killed too"
+    kill "$LEFTOVER_PID" 2>/dev/null
+else
+    pass "leftover standalone process was killed too"
+fi
+
+echo "TEST 16 (RED control): --install refuses a CLIPROXY_API_KEY containing a newline"
+F16="$(fixture install-newline-key)"
+HOME="$F16" CLIPROXY_API_KEY="$(printf 'bad\nkey')" STUB_SHA256="$STUB_SHA256" run --install
+assert_rc "newline-key install exit code" 1 "$RC"
+assert_contains "newline-key error names the reason" "newline or carriage-return" "$OUT"
+if [ ! -f "$F16/.cli-proxy-api/config.yaml" ]; then pass "no config written with a newline key"; else fail "no config written with a newline key"; fi
+
+echo "TEST 17: proxy_pid's pgrep pattern matches the server command line but not an in-progress --login"
+F17="$(fixture stop-login-safe --with-exe-config)"
+PGREP_LOG="$TMPROOT/pgrep-17.log"
+HOME="$F17" STUB_PGREP_LOG="$PGREP_LOG" STUB_SYSTEMCTL_STATE="inactive" STUB_SYSTEMCTL_ACTIVE="1" run --stop
+assert_rc "stop-login-safe exit code" 0 "$RC"
+PGREP_PATTERN="$(tail -n1 "$PGREP_LOG" 2>/dev/null | sed -n 's/^-f //p')"
+if [ -z "$PGREP_PATTERN" ]; then
+    fail "captured a pgrep -f pattern" "pgrep was not invoked"
+else
+    SERVER_LINE="$F17/.cli-proxy-api/cli-proxy-api -config $F17/.cli-proxy-api/config.yaml"
+    LOGIN_LINE="$SERVER_LINE -codex-device-login"
+    if grepq "$SERVER_LINE" -E "$PGREP_PATTERN"; then
+        pass "pattern matches the server's own command line"
+    else
+        fail "pattern matches the server's own command line" "no match against: $SERVER_LINE"
+    fi
+    if grepq "$LOGIN_LINE" -E "$PGREP_PATTERN"; then
+        fail "pattern does not match an in-progress --login" "matched: $LOGIN_LINE"
+    else
+        pass "pattern does not match an in-progress --login"
+    fi
+fi
+
+echo "TEST 18: --restart with a stale version stamp warns and names --roll"
+F18="$(fixture restart-stale --with-exe-config)"
+printf '7.2.158\n' > "$F18/.cli-proxy-api/cli-proxy-api.version"
+HOME="$F18" STUB_HTTP_CODE="200" STUB_SYSTEMCTL_ENABLED="0" STUB_SYSTEMCTL_MAINPID="4321" STUB_SS_LISTEN_PID="4321" run --restart
+assert_rc "stale-stamp restart exit code (advisory warning, not a failure)" 0 "$RC"
+assert_contains "stale-stamp restart warns" "WARNING" "$OUT"
+assert_contains "stale-stamp restart names --roll" "--roll" "$OUT"
+if grepq "$OUT" -F "proxy back up"; then
+    fail "stale-stamp restart suppresses the clean back-up message" "still printed: proxy back up"
+else
+    pass "stale-stamp restart suppresses the clean back-up message"
+fi
+
+echo "TEST 19: --roll against a running unit ends at the pinned version"
+F19="$(fixture roll-running --with-exe-config)"
+STOPFILE19="$TMPROOT/stopfile-19"
+HOME="$F19" STUB_SHA256="$STUB_SHA256" STUB_SYSTEMCTL_STOPFILE="$STOPFILE19" STUB_SYSTEMCTL_STATE="active" STUB_SYSTEMCTL_ACTIVE="0" STUB_SYSTEMCTL_ENABLED="0" STUB_SYSTEMCTL_MAINPID="5555" STUB_SS_LISTEN_PID="5555" STUB_HTTP_CODE="200" run --roll
+assert_rc "roll-against-running-unit exit code" 0 "$RC"
+assert_contains "roll ends at the pinned version" "rolled to v8.1.16" "$OUT"
+STAMP19="$(cat "$F19/.cli-proxy-api/cli-proxy-api.version" 2>/dev/null)"
+if [ "$STAMP19" = "8.1.16" ]; then pass "version stamp converged to the pin"; else fail "version stamp converged to the pin" "got: '$STAMP19'"; fi
+
+echo "TEST 20 (RED control): --roll refuses a live bounce without --force"
+F20="$(fixture roll-live-bounce --with-exe-config)"
+printf '7.2.158\n' > "$F20/.cli-proxy-api/cli-proxy-api.version"
+HOME="$F20" STUB_SS_ESTABLISHED="1" run --roll
+assert_rc "roll live-bounce refusal exit code" 1 "$RC"
+assert_contains "roll live-bounce refusal names the reason" "refusing proxy bounce" "$OUT"
+STAMP20="$(cat "$F20/.cli-proxy-api/cli-proxy-api.version" 2>/dev/null)"
+if [ "$STAMP20" = "7.2.158" ]; then pass "roll live-bounce refusal left the old stamp untouched"; else fail "roll live-bounce refusal left the old stamp untouched" "got: '$STAMP20'"; fi
+
+echo "TEST 21: --roll is a no-op when already at the pin"
+F21="$(fixture roll-noop --with-exe-config)"
+printf '8.1.16\n' > "$F21/.cli-proxy-api/cli-proxy-api.version"
+SYSTEMCTL_LOG21="$TMPROOT/systemctl-21.log"
+HOME="$F21" STUB_SYSTEMCTL_LOG="$SYSTEMCTL_LOG21" run --roll
+assert_rc "roll no-op exit code" 0 "$RC"
+assert_contains "roll no-op message names the pin" "already at pinned v8.1.16" "$OUT"
+assert_contains "roll no-op names itself" "--roll is a no-op" "$OUT"
+if [ -f "$SYSTEMCTL_LOG21" ]; then fail "roll no-op never touches systemctl" "log: $(cat "$SYSTEMCTL_LOG21")"; else pass "roll no-op never touches systemctl"; fi
+
+echo "TEST 22 (RED control): a failed --roll restores the previous binary+stamp (CR finding)"
+F22="$(fixture roll-recover --with-exe-config)"
+printf '7.2.158\n' > "$F22/.cli-proxy-api/cli-proxy-api.version"
+HOME="$F22" STUB_SHA256="$STUB_SHA256" STUB_HTTP_CODE="200" STUB_SYSTEMCTL_ENABLED="0" STUB_SS_LISTEN_PID="9999" run --roll
+assert_rc "roll-recover exit code (ownership mismatch after install)" 1 "$RC"
+assert_contains "roll-recover names the ownership mismatch" "isn't the one listening there" "$OUT"
+STAMP22="$(cat "$F22/.cli-proxy-api/cli-proxy-api.version" 2>/dev/null)"
+if [ "$STAMP22" = "7.2.158" ]; then pass "roll-recover restored the previous version stamp"; else fail "roll-recover restored the previous version stamp" "got: '$STAMP22'"; fi
+if [ -f "$F22/.cli-proxy-api/cli-proxy-api.version.prev" ] || [ -f "$F22/.cli-proxy-api/cli-proxy-api.prev" ]; then
+    fail "roll-recover cleans up its backup files" "leftover .prev file(s) remain"
+else
+    pass "roll-recover cleans up its backup files"
+fi
+
+echo "TEST 23 (RED control): --status reports staleness independently of an HTTP 401 auth failure (CR finding)"
+F23="$(fixture status-401-stale --with-exe-config --with-oauth)"
+printf '7.2.158\n' > "$F23/.cli-proxy-api/cli-proxy-api.version"
+HOME="$F23" STUB_HTTP_CODE="401" STUB_SYSTEMCTL_ENABLED="0" run --status
+assert_rc "401-and-stale status exit code (not fully OK)" 1 "$RC"
+assert_contains "401-and-stale status still names the stale version" "WARNING" "$OUT"
+assert_contains "401-and-stale status still names --roll" "--roll" "$OUT"
+
+V8_SHA="744000a1a4f9ce19f5964774f853d029797b87ef53796d054389258c66cb1224"
+ZERO_SHA="0000000000000000000000000000000000000000000000000000000000000000"
+
+echo "TEST 24 (RED first): CLIPROXY_API_VERSION + CLIPROXY_API_SHA256 override the pin for --install"
+F24="$(fixture override)"
+HOME="$F24" CLIPROXY_API_KEY="stub-key-24" CLIPROXY_API_VERSION="8.0.23" CLIPROXY_API_SHA256="$V8_SHA" STUB_SHA256="$V8_SHA" run --install
+assert_rc "override install exit code" 0 "$RC"
+assert_contains "override install names the overridden version" "v8.0.23" "$OUT"
+STAMP24="$(cat "$F24/.cli-proxy-api/cli-proxy-api.version" 2>/dev/null || echo none)"
+assert_rc "override writes the overridden version stamp" "8.0.23" "$STAMP24"
+
+echo "TEST 25: a version override without a sha256 refuses (a version never rides on the old pin's checksum)"
+F25="$(fixture override-nosha)"
+HOME="$F25" CLIPROXY_API_KEY="stub-key-25" CLIPROXY_API_VERSION="8.0.23" STUB_SHA256="$V8_SHA" run --install
+assert_rc "version-without-sha exit code" 1 "$RC"
+assert_contains "refusal names the missing sha var" "CLIPROXY_API_SHA256" "$OUT"
+if [ ! -e "$F25/.cli-proxy-api/cli-proxy-api" ]; then pass "nothing installed on a refused override"; else fail "nothing installed on a refused override"; fi
+
+echo "TEST 26 (RED control): a deliberately bad pin (sha does not match the download) fails the install"
+F26="$(fixture override-badsha)"
+HOME="$F26" CLIPROXY_API_KEY="stub-key-26" CLIPROXY_API_VERSION="8.0.23" CLIPROXY_API_SHA256="$V8_SHA" STUB_SHA256="$ZERO_SHA" run --install
+assert_rc "bad-pin install exit code" 1 "$RC"
+assert_contains "bad pin is a checksum mismatch" "checksum mismatch" "$OUT"
+
+echo "TEST 27: a malformed override (version or sha shape) refuses before any download"
+F27="$(fixture override-malformed)"
+HOME="$F27" CLIPROXY_API_KEY="stub-key-27" CLIPROXY_API_VERSION="8.0.23/../x" CLIPROXY_API_SHA256="$V8_SHA" STUB_SHA256="$V8_SHA" run --install
+assert_rc "malformed-version exit code" 1 "$RC"
+HOME="$F27" CLIPROXY_API_KEY="stub-key-27" CLIPROXY_API_VERSION="8.0.23" CLIPROXY_API_SHA256="not-a-sha" STUB_SHA256="$V8_SHA" run --install
+assert_rc "malformed-sha exit code" 1 "$RC"
+HOME="$F27" CLIPROXY_API_KEY="stub-key-27" CLIPROXY_API_VERSION=$'8.0.23\nevil' CLIPROXY_API_SHA256="$V8_SHA" STUB_SHA256="$V8_SHA" run --install
+assert_rc "multiline-version exit code" 1 "$RC"
+
+RETRY_FIXTURE='host: "127.0.0.1"
+port: 8317
+auth-dir: "~/.cli-proxy-api"
+api-keys:
+  - "stub-key-28"'
+
+echo "TEST 28: fresh --install writes the bounded request retry"
+F28="$(fixture retry-fresh)"
+rm -f "$F28/.cli-proxy-api/config.yaml"
+HOME="$F28" CLIPROXY_API_KEY="stub-key-28" STUB_SHA256="$STUB_SHA256" run --install
+assert_rc "fresh install exit code" 0 "$RC"
+CFG28="$(cat "$F28/.cli-proxy-api/config.yaml")"
+assert_contains "fresh config sets request-retry" "request-retry: 3" "$CFG28"
+assert_contains "fresh config bounds max-retry-interval" "max-retry-interval: 30" "$CFG28"
+
+echo "TEST 29: --install adds the retry keys to an existing config, keeping the rest"
+F29="$(fixture retry-existing)"
+printf '%s' "$RETRY_FIXTURE" > "$F29/.cli-proxy-api/config.yaml"
+chmod 600 "$F29/.cli-proxy-api/config.yaml"
+HOME="$F29" CLIPROXY_API_KEY="stub-key-28" STUB_SHA256="$STUB_SHA256" run --install
+assert_rc "existing-config install exit code" 0 "$RC"
+CFG29="$(cat "$F29/.cli-proxy-api/config.yaml")"
+assert_contains "existing config gains request-retry" "request-retry: 3" "$CFG29"
+assert_contains "existing config gains max-retry-interval" "max-retry-interval: 30" "$CFG29"
+assert_contains "existing config keeps its api key" '  - "stub-key-28"' "$CFG29"
+assert_contains "existing config keeps its host" 'host: "127.0.0.1"' "$CFG29"
+if host_modes_stick; then
+    assert_rc "existing config stays 0600" "600" "$(host_mode_of "$F29/.cli-proxy-api/config.yaml")"
+fi
+
+echo "TEST 30: an operator-set retry value is kept and a re-run is idempotent"
+F30="$(fixture retry-operator)"
+printf '%s\nrequest-retry: 5\nmax-retry-interval: 10\n' "$RETRY_FIXTURE" > "$F30/.cli-proxy-api/config.yaml"
+HOME="$F30" CLIPROXY_API_KEY="stub-key-28" STUB_SHA256="$STUB_SHA256" run --install
+assert_rc "operator-config install exit code" 0 "$RC"
+CFG30="$(cat "$F30/.cli-proxy-api/config.yaml")"
+assert_contains "operator request-retry kept" "request-retry: 5" "$CFG30"
+assert_contains "operator max-retry-interval kept" "max-retry-interval: 10" "$CFG30"
+if grepq "$CFG30" -F "request-retry: 3"; then fail "operator request-retry not overwritten" "default 3 found"; else pass "operator request-retry not overwritten"; fi
+CFG30_BEFORE="$(cat "$F30/.cli-proxy-api/config.yaml")"
+HOME="$F30" CLIPROXY_API_KEY="stub-key-28" STUB_SHA256="$STUB_SHA256" run --install
+if [ "$(cat "$F30/.cli-proxy-api/config.yaml")" = "$CFG30_BEFORE" ]; then pass "re-run leaves operator config byte-identical"; else fail "re-run leaves operator config byte-identical"; fi
+HOME="$F29" CLIPROXY_API_KEY="stub-key-28" STUB_SHA256="$STUB_SHA256" run --install
+if [ "$(grep -c '^request-retry:' "$F29/.cli-proxy-api/config.yaml")" = "1" ] \
+    && [ "$(grep -c '^max-retry-interval:' "$F29/.cli-proxy-api/config.yaml")" = "1" ]; then
+    pass "re-run does not duplicate the retry keys"
+else
+    fail "re-run does not duplicate the retry keys"
+fi
+
+echo "TEST 31: a retry key written as 'key : value' is recognised, not duplicated"
+F31="$(fixture retry-spaced-colon)"
+printf '%s\nrequest-retry : 5\nmax-retry-interval  : 10\n' "$RETRY_FIXTURE" > "$F31/.cli-proxy-api/config.yaml"
+HOME="$F31" CLIPROXY_API_KEY="stub-key-28" STUB_SHA256="$STUB_SHA256" run --install
+assert_rc "spaced-colon install exit code" 0 "$RC"
+CFG31="$(cat "$F31/.cli-proxy-api/config.yaml")"
+if [ "$(grep -c '^request-retry' "$F31/.cli-proxy-api/config.yaml")" = "1" ] \
+    && [ "$(grep -c '^max-retry-interval' "$F31/.cli-proxy-api/config.yaml")" = "1" ]; then
+    pass "spaced-colon keys are not duplicated"
+else
+    fail "spaced-colon keys are not duplicated" "$CFG31"
+fi
+
+echo "TEST 32: the unit pins UMask=0077 so a token the server refreshes is born owner-only"
+if [ -f "$UNIT3" ]; then
+    assert_contains "unit sets UMask=0077" "UMask=0077" "$(cat "$UNIT3")"
+else
+    fail "unit sets UMask=0077" "no unit at $UNIT3"
+fi
+
+echo "TEST 33: --login runs the exe under umask 077 -> the OAuth file it writes is 0600 even from umask 022"
+F33="$(fixture login-umask --with-exe-config)"
+printf '#!/bin/sh\n: > "$HOME/.cli-proxy-api/codex-stub@example.com.json"\n' > "$F33/.cli-proxy-api/cli-proxy-api"
+(umask 022; HOME="$F33" run --login; exit "$RC") || RC=$?
+assert_rc "login exit code" 0 "$RC"
+# shellcheck source=../lib/host-caps.sh
+. "$SCRIPT_DIR/../lib/host-caps.sh"
+TOK33="$F33/.cli-proxy-api/codex-stub@example.com.json"
+if [ ! -f "$TOK33" ]; then
+    fail "login wrote the stub OAuth file" "not found at $TOK33"
+elif host_modes_stick; then
+    assert_rc "login-created OAuth file mode is 0600" "600" "$(host_mode_of "$TOK33")"
+else
+    host_skip "login-created OAuth file mode: chmod does not stick on this host"
+fi
+
+echo
+echo "===================================="
+echo "test summary: $PASS passed, $FAIL failed"
+echo "===================================="
+[ "$FAIL" -gt 0 ] && exit 1 || exit 0

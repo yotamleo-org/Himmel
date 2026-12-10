@@ -75,6 +75,12 @@ case "$OUT" in *"rc=1"*) pass "tier flag refused when the caller does not opt in
 OUT="$(TIER_OK=0 run_filter --context-tier=353k hi)"
 case "$OUT" in *"rc=1"*) pass "equals-form tier refused without opt-in";; *) fail "equals tier accepted without opt-in: $OUT";; esac
 
+echo "test: shell tier map agrees with spawn-claudex.ts"
+TS_MAP="$(grep -o 'CODEX_CONTEXT_TIER_WINDOW: Record<CodexContextTier, string> = {[^}]*}' "$SCRIPT_DIR/../telegram/spawn-claudex.ts" | grep -o '"[0-9]*k": "[0-9]*"' | tr -d '" ' | tr '\n' ' ')"
+# shellcheck disable=SC1090
+SH_MAP="$( . "$LIB"; for t in $CAF_CONTEXT_TIERS; do printf '%s:%s ' "$t" "$(caf_context_window "$t")"; done )"
+if [ "$TS_MAP" = "$SH_MAP" ]; then pass "tier map matches ($SH_MAP)"; else fail "tier map drift: ts=[$TS_MAP] sh=[$SH_MAP]"; fi
+
 echo "test: --reasoning-effort validated + stripped"
 OUT="$(run_filter --reasoning-effort xhigh "do" it)"
 case "$OUT" in *"effort=xhigh"*) pass "effort captured";; *) fail "effort not captured: $OUT";; esac
