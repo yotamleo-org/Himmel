@@ -157,6 +157,7 @@ census_darwin_raw() {
         [ "$APPLY" = 1 ] && exit 2
         return 0
     fi
+    printf '%s\n' "$psout" | sed 's/^/@@ps /'
     printf '%s\n' "$psout" | tr ' ' '\n'
     printf '%s\n' "$lsout" | sed -n 's/^n//p' | while IFS= read -r p; do
         printf '%s\n' "$p"
@@ -208,6 +209,7 @@ census_finish() {
     other="$(printf '%s\n' "$raw" | grep -c '^@@unread other$')"
     det="$(printf '%s\n' "$raw" | grep -c '^@@unread detached$')"
     OPEN_PATHS="$(printf '%s\n' "$raw" | grep -v '^@@' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"} | sort -u)"
+    PS_TEXT="$(printf '%s\n' "$raw" | sed -n 's/^@@ps //p')"
     ENV_ROOTS="$(printf '%s\n' "$raw" | sed -n 's/^@@env //p' | sed 's#/*$##' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"} | sort -u)"
     if [ "$other" -gt 0 ] && [ "$CENSUS_WARNED" = 0 ]; then
         echo "WARN tmp-reap: $other other-uid /proc entries unreadable (expected on a multi-user host; not checked)" >&2
@@ -240,6 +242,7 @@ EOF
 in_use() {
     local p
     env_named "$1" && return 0
+    [ -z "$PS_TEXT" ] || case "$PS_TEXT" in *"$1"*) return 0 ;; esac
     [ -n "$OPEN_PATHS" ] || return 1
     while IFS= read -r p; do
         case "$p" in "$1"|"$1"/*) return 0 ;; esac
