@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { pageHref } from "../../public/nav.js";
 import { FLEET_URL } from "./stream";
 import { FleetFilterBar } from "./FleetMenu";
-import { activeBoardName, boardChiefOf, chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, NO_FILTERS, rowHref, runHash, shortName, t3Board, t3Visible, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Group, type T3Node, type T3Roll, type T3Thread, type T3Tree } from "./fleet-model";
+import { activeBoardName, boardChiefOf, chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, NO_FILTERS, savedFilters, rowHref, runHash, shortName, t3Board, t3Visible, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Group, type T3Node, type T3Roll, type T3Thread, type T3Tree } from "./fleet-model";
 import { BoardContext, cardOf, DrawerView, IncomingQueue, Legend, SectionsStrip, StageDots, StateChip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
 import { joinBoard, needsShown, openAt, parseView, viewHash, type Drawer, type Stage } from "./board-model";
 export { rowHref, orphanReason, visibleRows, consoleGroups, type Row } from "./fleet-model";
@@ -77,11 +77,10 @@ export function useOpen(key: string, initial: boolean): [boolean, (open: boolean
 export type ViewFilters = Filters & { finished: boolean };
 export const EMPTY_FILTERS: ViewFilters = { ...NO_FILTERS, finished: false };
 const FILTER_KEY = "fleet-filters", FILTER_EVENT = "fleet-filters";
-const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : []);
-export function readFilters(): ViewFilters {
+function readFilters(): ViewFilters {
   try {
-    const v = JSON.parse(localStorage.getItem(FILTER_KEY) ?? "null");
-    if (v && typeof v === "object") return { lanes: strings(v.lanes).filter((l) => l !== "claudex"), states: strings(v.states), text: typeof v.text === "string" ? v.text : "", finished: v.finished === true };
+    const v = savedFilters(JSON.parse(localStorage.getItem(FILTER_KEY) ?? "null"));
+    if (v) return v;
   } catch { }
   return EMPTY_FILTERS;
 }

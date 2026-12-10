@@ -133,6 +133,11 @@ export function boardChiefOf(rows: Row[], active: string | null, selected: strin
 }
 export type Filters = { lanes: string[]; states: string[]; text: string };
 export const NO_FILTERS: Filters = { lanes: [], states: [], text: "" };
+const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : []);
+export function savedFilters(v: any): (Filters & { finished: boolean }) | null {
+  if (!v || typeof v !== "object") return null;
+  return { lanes: strings(v.lanes).filter((l) => l !== "claudex"), states: strings(v.states), text: typeof v.text === "string" ? v.text : "", finished: v.finished === true };
+}
 export type FleetSections = {
   attention: Record<AttentionOwner, Attention[]>; orphans: Attention[]; processOrphans: ProcessOrphan[]; waits: ProcessOrphan[];
   running: { console: Row | null; showConsole: boolean; rows: Row[] }[]; pastChiefs: { console: Row | null; showConsole: boolean; rows: Row[] }[]; cadences: Row[];

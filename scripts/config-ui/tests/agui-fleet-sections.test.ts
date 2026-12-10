@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import * as nav from "../public/nav.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { chainKey, chiefCounts, chiefOf, cloudPhase, consoleGroups, filterCount, fleetSections, laneOf, NO_FILTERS, orphanReason, shortName, siblingOrder } from "../agui-web/src/fleet-model";
+import { chainKey, chiefCounts, chiefOf, cloudPhase, consoleGroups, filterCount, fleetSections, laneOf, NO_FILTERS, orphanReason, savedFilters, shortName, siblingOrder } from "../agui-web/src/fleet-model";
 
 const row = (name: string, role: string, console: string | null, extra: any = {}) => ({
   name, role, console, parent: console, live: true, lock: "unknown", lane: "native",
@@ -306,19 +306,10 @@ test("the Running heading count is the number of running session rows, the same 
   expect(heading).toBe(s.counts.running);
 });
 
-test("a saved fleet filter naming the retired claudex lane is dropped on load, a valid lane is kept", async () => {
-  const { readFilters } = await import("../agui-web/src/Fleet");
-  const g = globalThis as any;
-  const real = g.localStorage;
-  const load = (saved: unknown) => {
-    g.localStorage = { getItem: () => JSON.stringify(saved) };
-    return readFilters();
-  };
-  try {
-    expect(load({ lanes: ["claudex"], states: [], text: "", finished: false }).lanes).toEqual([]);
-    expect(load({ lanes: ["claudex", "native"], states: [], text: "", finished: false }).lanes).toEqual(["native"]);
-    expect(load({ lanes: ["native"], states: [], text: "", finished: false }).lanes).toEqual(["native"]);
-  } finally {
-    g.localStorage = real;
-  }
+test("a saved fleet filter naming the retired claudex lane is dropped on load, a valid lane is kept", () => {
+  const load = (lanes: string[]) => savedFilters({ lanes, states: [], text: "", finished: false })!.lanes;
+  expect(load(["claudex"])).toEqual([]);
+  expect(load(["claudex", "native"])).toEqual(["native"]);
+  expect(load(["native"])).toEqual(["native"]);
+  expect(savedFilters(null)).toBeNull();
 });
