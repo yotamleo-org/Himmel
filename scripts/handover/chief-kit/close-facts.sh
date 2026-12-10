@@ -257,7 +257,7 @@ cf_ticket_status() {
 }
 
 close_target_guard() {
-    local key="$1" status="$2" ledger="$3" mirror="$4" rehome="" waive="" have_waive=0 f src sstatus found=0 suffix="" rows=""
+    local key="$1" status="$2" ledger="$3" mirror="$4" rehome="" waive="" have_waive=0 f src sstatus found=0 suffix="" rows="" hits=""
     shift 4
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -291,18 +291,20 @@ close_target_guard() {
             found=1
         fi
     fi
-    for f in "$mirror"/*.md; do
-        [ -f "$f" ] || continue
+    hits=""
+    if [ -d "$mirror" ]; then
+        hits="$(grep -rlsEi --include='*.md' "deferred[[:space:]]*(->|→)[^A-Za-z0-9]*${key}([^A-Za-z0-9]|\$)" "$mirror" | sort)"
+    fi
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
         src="$(basename "$f" .md)"
         [ "$src" != "$key" ] || continue
         sstatus="$(cf_ticket_status "$f")"
         case "$(printf '%s' "$sstatus" | tr '[:upper:]' '[:lower:]')" in done|resolved|"in public") continue ;; esac
         ! cf_unfulfilled_close "$sstatus" || continue
-        if grep -Eiq "deferred[[:space:]]*(->|→)[^A-Za-z0-9]*${key}[^A-Za-z0-9]*\$" "$f"; then
-            printf 'LOST-DEFERRAL %s -> %s (%s)%s\n' "$src" "$key" "$status" "$suffix"
-            found=1
-        fi
-    done
+        printf 'LOST-DEFERRAL %s -> %s (%s)%s\n' "$src" "$key" "$status" "$suffix"
+        found=1
+    done <<< "$hits"
     if [ "$found" -eq 1 ] && [ -z "$suffix" ]; then return 1; fi
     return 0
 }

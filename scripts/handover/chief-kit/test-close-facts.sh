@@ -309,6 +309,8 @@ gticket ACME-52 "Done" "PR #8 merged. deferred -> ACME-50"
 gticket ACME-53 "In Progress" "deferred -> ACME-99"
 gticket ACME-54 "In Progress" "deferred -> ACME-500 and ACME-5 untouched"
 gticket ACME-60 "In Progress" "no deferrals point here"
+gticket ACME-55 "In Progress" "Remaining: ask one: deferred → ACME-50; ask two: deferred → ACME-99; ask three: deferred → ACME-98"
+gticket ACME-56 "In Progress" "Remaining: ask one: deferred → ACME-99; ask two: deferred → ACME-50; ask three: deferred → ACME-98"
 {
     printf '%s\n' '{"op":"add","id":"o1","epoch":1,"chief":"Z","kind":"proof","text":"live proof","key":"ACME-50"}'
     printf '%s\n' '{"op":"add","id":"o2","epoch":1,"chief":"Z","kind":"step","text":"proof step","key":"ACME-50","actor":"proof","action":"next-step"}'
@@ -322,7 +324,9 @@ check "close_target_guard: a wont-do close of a deferral target is refused (1)" 
 contains "close_target_guard: names the open proof row" "$out" "LOST-DEFERRAL o1 -> ACME-50 (wont do)"
 contains "close_target_guard: names the open proof step" "$out" "LOST-DEFERRAL o2 -> ACME-50 (wont do)"
 contains "close_target_guard: names the open partial-merge ticket that defers to it" "$out" "LOST-DEFERRAL ACME-51 -> ACME-50 (wont do)"
-check "close_target_guard: nothing else is named (no closed row, no chief step, no Done source, no other key)" "$(printf '%s\n' "$out" | grep -c LOST-DEFERRAL)" "3"
+contains "close_target_guard: names a ticket whose joined remainder hands this key first" "$out" "LOST-DEFERRAL ACME-55 -> ACME-50 (wont do)"
+contains "close_target_guard: names a ticket whose joined remainder hands this key in the middle" "$out" "LOST-DEFERRAL ACME-56 -> ACME-50 (wont do)"
+check "close_target_guard: nothing else is named (no closed row, no chief step, no Done source, no other key)" "$(printf '%s\n' "$out" | grep -c LOST-DEFERRAL)" "5"
 out="$(close_target_guard ACME-50 Closed "$GL" "$GM")"; rc=$?
 check "close_target_guard: a Closed close is refused too" "$rc" "1"
 out="$(close_target_guard ACME-50 "wont fix" "$GL" "$GM")"; rc=$?
@@ -361,6 +365,16 @@ out="$(close_target_guard ACME-60 "wont do" "$W/corrupt-owed.jsonl" "$GM" --oper
 check "close_target_guard (control): an unreadable ledger is waivable" "$rc" "0"
 close_target_guard ACME-50 "wont do" "$GL" "$W/absent-mirror" >/dev/null 2>&1; rc=$?
 check "close_target_guard: a missing mirror still finds the open proof rows (1)" "$rc" "1"
+GM2="$W/guard-mirror-joined"
+mkdir -p "$GM2"
+printf -- '---\nkey: "ACME-81"\nstatus: "In Progress"\n---\n\n## Comments\nRemaining: one: deferred → ACME-50; two: deferred → ACME-500; three: deferred -> ACME-9\n' > "$GM2/ACME-81.md"
+printf -- '---\nkey: "ACME-82"\nstatus: "In Progress"\n---\n\n## Comments\nRemaining: one: deferred → ACME-50; two: deferred → ACME-5; three: deferred -> ACME-9\n' > "$GM2/ACME-82.md"
+out="$(close_target_guard ACME-5 "wont do" "$W/absent.jsonl" "$GM2")"; rc=$?
+check "close_target_guard: a joined line hands ACME-5 only where ACME-5 is the whole key (1)" "$rc" "1"
+check "close_target_guard: ACME-50 and ACME-500 in a joined line are not a deferral to ACME-5" "$out" "LOST-DEFERRAL ACME-82 -> ACME-5 (wont do)"
+out="$(close_target_guard ACME-500 "wont do" "$W/absent.jsonl" "$GM2")"; rc=$?
+check "close_target_guard: a joined line hands ACME-500 in the middle (1)" "$rc" "1"
+check "close_target_guard: and names only the ticket that hands it" "$out" "LOST-DEFERRAL ACME-81 -> ACME-500 (wont do)"
 
 echo
 echo "test-close-facts: $pass passed, $fails failed"
