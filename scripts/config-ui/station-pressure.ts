@@ -1,6 +1,3 @@
-// station-pressure.ts — one read-only snapshot of how hard the station is pushed.
-// Linux reads /proc and cgroup v2 files directly: no subprocess, no smaps, no listing of ~/himmel_tmp.
-// macOS asks vm_stat and sysctl once per TTL through an injectable seam. Every field degrades alone.
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, realpathSync, statSync, statfsSync } from "node:fs";
 import { homedir } from "node:os";
