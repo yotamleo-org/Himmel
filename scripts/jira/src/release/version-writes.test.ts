@@ -67,6 +67,7 @@ describe('repair fixtures', () => {
 const READ_ONLY = [
   'scripts/hooks/block-backend-tier.sh',
   'scripts/jira/src/commands/move.ts',
+  'scripts/jira/src/release/arrive.ts',
   'scripts/jira/src/release/decision-apply.ts',
   'scripts/jira/src/release/door.ts',
   'scripts/jira/src/release/lines.ts',
@@ -223,6 +224,15 @@ describe('writer table', () => {
     expect(versionWriteSites(tokenLines(text).join('\n'))).toEqual([]);
     expect(unclassified({ [file]: text })).toEqual([]);
     expect(unclassified({ [file]: `${text}\nawait put(p, { fields: { fixVersions: wanted } });` })).toEqual([file]);
+  });
+
+  it('arrive.ts files a placement request only: its one write-shaped site is the re-run command it prints', () => {
+    const file = 'scripts/jira/src/release/arrive.ts';
+    const text = readFileSync(join(repoRoot(), file), 'utf8');
+    const rerun = 'let line = `jira fix-version ${key} --add ${v}`;';
+    expect(READ_ONLY).toContain(file);
+    expect(tokenLines(text)).toEqual([rerun]);
+    expect(versionWriteSites(text)).toEqual([rerun]);
   });
 
   it('finds a write by what it does: a renamed writer call, a held key, a flag', () => {

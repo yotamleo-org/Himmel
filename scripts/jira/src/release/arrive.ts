@@ -14,13 +14,11 @@ export interface ArrivalOptions {
 }
 
 const NO_RELEASE = /^no release is declared/;
-/** The CLI verb the re-run line names. Spelled in two parts so the writer-file scan reads this file as no writer. */
-const VERSION_VERB = ['fix', 'version'].join('-');
 const pendingState = (state: string): boolean => state === 'open' || state.startsWith('claimed:');
 
 function rerunLine(key: string, v: string, o: ArrivalOptions): string {
   const override = o.evidence?.['chief_override'];
-  let line = `jira ${VERSION_VERB} ${key} --add ${v}`;
+  let line = `jira fix-version ${key} --add ${v}`;
   if (o.gate) line += ` --gate ${o.gate}`;
   if (typeof override === 'string') line += ` --chief-override ${JSON.stringify(override)}`;
   if (!o.gate && typeof override !== 'string') line += ` (add --gate <critical|regression|receipt|must:<ref>> if ${v} is frozen)`;
@@ -76,6 +74,7 @@ export const ARRIVAL_SITES: readonly string[] = [
 
 /** Every other Fix Version writer file, with the reason it files nothing itself. */
 export const NO_ARRIVAL: Readonly<Record<string, string>> = {
+  'scripts/jira/src/release/arrive.ts': 'files a placement request only; it never writes a version, and its one write-shaped line is the re-run command it prints',
   'scripts/jira/src/commands/release.ts': 'rm-apply writes the ruling, which is the arrival; filing there would file a request for each ruling',
   'scripts/jira/src/commands/create.ts': 'create reaches the POST in operations/create.ts, whose last after-create step files the arrival',
   'scripts/jira/src/commands/version-freeze.ts': 'version-defer adds through the gated add in versions.ts, which files; the removal half files nothing (a follow-up owns removals)',
