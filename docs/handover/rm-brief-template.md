@@ -1,11 +1,11 @@
 # Release-manager brief template
 
-The document the chief writes to arm an **on-demand release-manager (RM)
+The document the chief writes to launch an **on-demand release-manager (RM)
 session** for one release, only to run STATUS, BURN-DOWN or READY. Requests
 are never ruled by a session: `jira release rm-run <R>` rules them in one
 batch (`chief-sections/release-manager.md`). The session does
-the verb it was armed for, reports, releases the lease and wraps; it never
-holds for a `REQ`. Arm the RM with
+the verb it was launched for, reports, releases the lease and wraps; it never
+holds for a `REQ`. Launch the RM with
 `headed-arm-worker.sh --profile release-manager --rm-release <R>` (native lane
 only); the launcher exports `HIMMEL_RELEASE_MANAGER=1` into the session, and
 `release lease acquire` refuses without it. File it in
@@ -26,7 +26,7 @@ specific to one RM session.
   when you write the brief.
 - **A dead RM** (no hand-off, the lease still held): record the takeover first,
   `jira release operator takeover <R> --epoch <n> --doc <successor doc>`, from
-  the chief, then arm the successor with the same `<n>`.
+  the chief, then launch the successor with the same `<n>`.
 
 ```markdown
 ---
@@ -53,7 +53,7 @@ template_version: 1
 
 > **Start:** load the `himmel-ops:release-manager` skill; `release lease
 > acquire`; apply every older-epoch intent the state lists; send the chief
-> `LIVE <doc>`; then run the verb the chief armed you for (STATUS,
+> `LIVE <doc>`; then run the verb the chief launched you for (STATUS,
 > BURN-DOWN or READY) and send its line. Requests are ruled by `jira release
 > rm-run`, never by you: `release claim` and `release rule` are parked and
 > refuse. Then hand off and wrap: there is no standby hold.

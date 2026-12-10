@@ -16,11 +16,11 @@ while the operator is away; every claudex brief must say so and give the worker
 the chief's exact session name.
 
 Inbox delivery is **tool-call-gated**. Before ending a turn at BLOCKED,
-READY or FINDING, the worker arms ONE bounded
+READY or FINDING, the worker starts ONE bounded
 Monitor on `bash scripts/handover/chief-kit/inbox-follow.sh --wake
 <handover-root>/inbox/<session>.md`, with `timeout_ms: 1800000`. Resolve the
 root through `handover_root()` and use only the worker's own exact session name.
-The supported API has no persistent flag. The worker re-arms on expiry until a
+The supported API has no persistent flag. The worker restarts on expiry until a
 resolving ruling arrives; the chief's waiter re-nudges the chief every 30
 minutes while the hold stands. Full lifecycle, failure recovery and wrap rules:
 [`worker-preface-claudex.md`](../worker-preface-claudex.md).
@@ -28,7 +28,7 @@ minutes while the hold stands. Full lifecycle, failure recovery and wrap rules:
 The fixed wake envelope is data only: the worker makes a benign tool call to
 receive the authoritative inbox hook delivery before acting. The follower's
 `.md.cursor` never steals the hook's `.cursor/<session>` delivery cursor;
-restart drains lines appended during a re-arm gap without normal replay.
+restart drains lines appended during a restart gap without normal replay.
 Suppression can lose a wake, so expiry must trigger hook delivery too. The
 short claudex idle-wake probe (n=1) is not a four-hour soak or a
 cross-lane persistence claim. No registry or hook authority changes here.

@@ -20,7 +20,7 @@ Every proof row your merge owns ends in one of three ways, and `WRAPPED` is refu
   The kind is one of `date:YYYY-MM-DD`, `merged:<KEY>` (that ticket's commit lands on main), `merges:<n>` (n more PRs merge),
   `run:<workflow file>` (that workflow completes on main) or `load:<n>` (the 1-minute load average reaches n). The wake expires 14 days
   after the first one, the reason is required, and `--since-ts` is the PR's `mergedAt`. When the event happens, the launcher
-  (`proof-launch.sh`, started by the chief's waiter) arms a read-only proof worker for the row on its own; the chief does nothing. A wake
+  (`proof-launch.sh`, started by the chief's waiter) launches a read-only proof worker for the row on its own; the chief does nothing. A wake
   of kind `now` is no pass. A wake is not a place to park a proof that can run now.
 - **Staged.** The row's own text names an outside actor's step: a test VM, a Mac run or station, or an operator
   step (`proof_staging.py`). The chief gets a notice for it; nothing else to do.
