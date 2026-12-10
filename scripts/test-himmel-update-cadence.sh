@@ -59,11 +59,12 @@ SH
 cat > "$W/bin/launchctl" <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" >> "$STUB_LAUNCHCTL_LOG"
+for f in ${STUB_LAUNCHCTL_FAIL:-}; do case "$*" in *"$f"*) exit 1 ;; esac; done
 exit 0
 SH
 cat > "$W/bin/crontab" <<'SH'
 #!/bin/sh
-if [ "${1:-}" = "-l" ]; then cat "$FAKE_CRON" 2>/dev/null || { echo "no crontab for test" >&2; exit 1; }; exit 0; fi
+if [ "${1:-}" = "-l" ]; then [ -z "${STUB_CRON_READ_FAIL:-}" ] || { echo "crontab: permission denied" >&2; exit 1; }; cat "$FAKE_CRON" 2>/dev/null || { echo "no crontab for test" >&2; exit 1; }; exit 0; fi
 cat "$1" > "$FAKE_CRON"
 SH
 chmod +x "$W/bin"/*
@@ -188,6 +189,64 @@ case "$(uname -s)" in
         AUTOUPD_PROC_VERSION="$W/proc-plain" AUTOUPD_SYSTEMCTL="$W/bin/no-such-systemctl" cad status
         has "Linux without systemctl falls back to cron" "(cron)" <(printf '%s\n' "$out") ;;
 esac
+
+echo "== status and disarm honour --platform"
+rm -f "$FAKE_CRON"
+cad arm --platform cron
+check "arm on cron exits 0" 0 "$rc"
+cad status --platform cron
+has "status --platform cron sees the cron entry" "ARMED      HIMMEL-Update (cron)" <(printf '%s\n' "$out")
+cad disarm --platform cron --dry-run
+has "disarm --platform cron --dry-run names cron" "would disarm the cron schedule" <(printf '%s\n' "$out")
+cad disarm --platform cron
+check "disarm --platform cron exits 0" 0 "$rc"
+lacks "disarm --platform cron removes the line" "HIMMEL-Update" "$FAKE_CRON"
+cad status --platform
+check "status --platform without a value exits 1" 1 "$rc"
+cad disarm --nope
+check "disarm with an unknown option exits 1" 1 "$rc"
+
+echo "== a failed arm leaves nothing armed"
+rm -f "$W/units"/* "$RUNNER"
+STUB_SYSTEMCTL_FAIL="enable" cad arm --platform systemd
+check "systemd: a failed enable exits 4" 4 "$rc"
+check "systemd: no timer unit is left" no "$([ -f "$W/units/himmel-update-cadence.timer" ] && echo yes || echo no)"
+check "systemd: no service unit is left" no "$([ -f "$W/units/himmel-update-cadence.service" ] && echo yes || echo no)"
+check "systemd: no runner is left" no "$([ -f "$RUNNER" ] && echo yes || echo no)"
+cad status --platform systemd
+has "systemd: status says not armed" "not armed" <(printf '%s\n' "$out")
+cad arm --platform systemd
+check "systemd: a retry needs no --force" 0 "$rc"
+cad disarm --platform systemd
+rm -f "$PL"
+STUB_LAUNCHCTL_FAIL="bootstrap" cad arm --platform launchd
+check "launchd: a failed bootstrap exits 4" 4 "$rc"
+check "launchd: no plist is left" no "$([ -f "$PL" ] && echo yes || echo no)"
+check "launchd: no runner is left" no "$([ -f "$RUNNER" ] && echo yes || echo no)"
+
+echo "== a failed disarm says so"
+cad arm --platform systemd
+STUB_SYSTEMCTL_FAIL="disable" cad disarm --platform systemd
+check "systemd: a failed disable exits 4" 4 "$rc"
+has "systemd: the failure says the timer is still armed" "still armed" <(printf '%s\n' "$out")
+lacks "systemd: no disarmed message" "disarmed (" <(printf '%s\n' "$out")
+check "systemd: the timer unit is kept" yes "$([ -f "$W/units/himmel-update-cadence.timer" ] && echo yes || echo no)"
+cad disarm --platform systemd
+check "systemd: the retry disarms" 0 "$rc"
+cad arm --platform launchd
+STUB_LAUNCHCTL_FAIL="bootout" cad disarm --platform launchd
+check "launchd: a failed bootout of a loaded agent exits 4" 4 "$rc"
+check "launchd: the plist is kept" yes "$([ -f "$PL" ] && echo yes || echo no)"
+STUB_LAUNCHCTL_FAIL="bootout print" cad disarm --platform launchd
+check "launchd: bootout failing on an agent that is not loaded still disarms" 0 "$rc"
+check "launchd: the plist is gone" no "$([ -f "$PL" ] && echo yes || echo no)"
+cad arm --platform cron
+STUB_CRON_READ_FAIL=1 cad disarm --platform cron
+check "cron: an unreadable crontab makes disarm exit 1" 1 "$rc"
+has "cron: the failure names the crontab" "cannot read the crontab" <(printf '%s\n' "$out")
+has "cron: the entry is left alone" "HIMMEL-Update" "$FAKE_CRON"
+cad disarm --platform cron
+rm -f "$RUNNER"
 
 echo "== test guard"
 : > "$STUB_SYSTEMCTL_LOG"

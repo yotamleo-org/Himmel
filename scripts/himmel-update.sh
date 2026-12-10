@@ -1596,7 +1596,8 @@ update_marketplace() {
         STATUS_marketplace="skipped"; DETAIL_marketplace="check mode — re-sync deferred to apply"
         return 0
     fi
-    local update_rc=0
+    local update_rc=0 rs_pre
+    rs_pre=$(_rs_source_stamp marketplace 2>/dev/null) || rs_pre=""
     "$claude_bin" plugin marketplace update himmel || update_rc=$?
 
     local cache="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache"
@@ -1615,7 +1616,7 @@ update_marketplace() {
     fi
 
     if [ "$update_rc" -eq 0 ]; then
-        _rs_stamp_built marketplace
+        _rs_stamp_built marketplace "$rs_pre"
         STATUS_marketplace="updated"; DETAIL_marketplace="re-synced from local dir$sweep_detail"
         return 0
     fi
@@ -1647,15 +1648,17 @@ update_jira_cli() {
         STATUS_jira_cli="skipped"; DETAIL_jira_cli="check mode — rebuild deferred to apply"
         return 0
     fi
+    local rs_pre
+    rs_pre=$(_rs_source_stamp jira_cli 2>/dev/null) || rs_pre=""
     if [ "$pm" = "npm" ]; then
         if ( cd "$jira_dir" && npm install --silent && npm run build --silent ); then
-            _rs_stamp_built jira_cli
+            _rs_stamp_built jira_cli "$rs_pre"
             STATUS_jira_cli="updated"; DETAIL_jira_cli="rebuilt via npm"
             return 0
         fi
     else
         if ( cd "$jira_dir" && bun install && bun run build ); then
-            _rs_stamp_built jira_cli
+            _rs_stamp_built jira_cli "$rs_pre"
             STATUS_jira_cli="updated"; DETAIL_jira_cli="rebuilt via bun"
             return 0
         fi
@@ -3414,9 +3417,10 @@ _rs_dirty() {
 }
 
 _rs_stamp_built() {
-    local id="$1" stamp
+    local id="$1" pre="${2:-}" stamp
     [ -z "$(_rs_dirty "$id")" ] || return 0
     stamp=$(_rs_source_stamp "$id") || return 0
+    [ "$stamp" = "$pre" ] || return 0
     mkdir -p "$(_rs_state_dir)" 2>/dev/null && printf '%s\n' "$stamp" > "$(_rs_state_dir)/$id-built-tree" 2>/dev/null || true
 }
 

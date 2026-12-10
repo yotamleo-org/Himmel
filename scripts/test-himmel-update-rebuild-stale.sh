@@ -24,6 +24,10 @@ cat > "$RS_BIN/logged-tool" <<'STUB'
 #!/bin/sh
 printf '%s|%s|%s\n' "$(basename "$0")" "$(pwd)" "$*" >> "$RS_CALLS"
 [ "$(basename "$0")" != bun ] || { [ "$1 $2" = "run build" ] && [ "${RS_BUN_FAIL:-}" = "1" ] && { echo "error: build exploded" >&2; exit 1; }; }
+[ -z "${RS_MOVE_HEAD:-}" ] || [ "$(basename "$0") $1 $2" != "npm run build" ] || {
+    printf 'jira v3\n' > "$RS_MOVE_HEAD/scripts/jira/src/index.ts"
+    git -C "$RS_MOVE_HEAD" add -f scripts/jira/src/index.ts && git -C "$RS_MOVE_HEAD" commit -q -m three
+}
 [ "$(basename "$0")" != systemctl ] || case "$*" in *is-active*) echo active ;; esac
 exit 0
 STUB
@@ -213,6 +217,17 @@ assert_eq "normal chain stamped marketplace" "$(git -C "$CHECKOUT_DIR" rev-parse
 echo "Test 10: --help documents the mode"
 help_out=$(bash "$SCRIPT" --help 2>&1) || true
 assert_contains "--help lists --rebuild-stale" "  --rebuild-stale  " "$help_out"
+
+echo "Test 11: HEAD moves while a component builds — the build is not stamped as current, the next run redoes it"
+make_rs_repo
+run_rs RS_MOVE_HEAD="$CHECKOUT_DIR"
+assert_eq "moved-HEAD run: rc 0" "0" "$rs_rc"
+assert_eq "jira stamp is not written for a build that started before the move" "1" "$(grep -c '^old$' "$RS_HOME/.himmel/state/jira_cli-built-tree" || true)"
+run_rs
+assert_contains "next run rebuilds jira" "npm|.*scripts/jira|run build" "$rs_log"
+assert_eq "next run stamps the new tree" "0" "$(grep -c '^old$' "$RS_HOME/.himmel/state/jira_cli-built-tree" || true)"
+run_rs
+assert_eq "the run after that has nothing to do" "" "$rs_log"
 
 echo
 echo "RESULTS: ${pass:-0} passed, ${fail:-0} failed"
