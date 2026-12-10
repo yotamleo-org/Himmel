@@ -4608,9 +4608,9 @@ EOF_PLUGINS
     emit OK C79-plugin-cache-drift "$n installed @himmel plugin cache(s) match the checkout at the same version"
 }
 
-c129_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+c130_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
 
-c129_newest_file() {
+c130_newest_file() {
     local f best=""
     while IFS= read -r f; do
         if [ -z "$best" ] || [ "$f" -nt "$best" ]; then best="$f"; fi
@@ -4620,17 +4620,17 @@ EOF_FILES
     printf '%s' "$best"
 }
 
-c129_built_stale() {
+c130_built_stale() {
     local dist="$1" built newer
     shift
     [ -d "$dist" ] || return 1
-    built="$(c129_newest_file "$dist")"
-    if [ -z "$built" ]; then C129_WHY="is empty (a failed build)"; return 0; fi
+    built="$(c130_newest_file "$dist")"
+    if [ -z "$built" ]; then C130_WHY="is empty (a failed build)"; return 0; fi
     newer="$(find "$@" -type f ! -path '*/node_modules/*' ! -name '*.test.*' -newer "$built" 2>/dev/null | head -n 1)"
-    [ -n "$newer" ] && C129_WHY="is older than ${newer#"$REPO_ROOT"/}"
+    [ -n "$newer" ] && C130_WHY="is older than ${newer#"$REPO_ROOT"/}"
 }
 
-c129_unit_script_mtime() {
+c130_unit_script_mtime() {
     local file="$1" line tok best=0 m
     while IFS= read -r line; do
         for tok in ${line#ExecStart=}; do
@@ -4638,7 +4638,7 @@ c129_unit_script_mtime() {
             case "$tok" in
                 /*.py|/*.js|/*.ts|/*.mjs|/*.sh)
                     [ -f "$tok" ] || continue
-                    m="$(c129_mtime "$tok")" || continue
+                    m="$(c130_mtime "$tok")" || continue
                     [ "$m" -le "$best" ] || best="$m"
                     ;;
             esac
@@ -4649,7 +4649,7 @@ EOF_EXEC
     printf '%s' "$best"
 }
 
-check_c129_component_freshness() {
+check_c130_component_freshness() {
     [ "${HIMMEL_DOCTOR_FRESHNESS_SKIP:-0}" = 1 ] && return 0
     local stale="" checked=0 pair dist src f w0="$n_warn"
     for pair in "scripts/config-ui/agui-web/dist:scripts/config-ui/agui-web/src scripts/config-ui/agui-web/index.html scripts/config-ui/agui-web/package.json" \
@@ -4660,13 +4660,13 @@ check_c129_component_freshness() {
         src=()
         for f in ${pair#*:}; do if [ -e "$REPO_ROOT/$f" ]; then src+=("$REPO_ROOT/$f"); fi; done
         [ "${#src[@]}" -gt 0 ] || continue
-        C129_WHY=""
-        if c129_built_stale "$dist" "${src[@]}"; then
-            stale="$stale${stale:+; }${pair%%:*} $C129_WHY"
+        C130_WHY=""
+        if c130_built_stale "$dist" "${src[@]}"; then
+            stale="$stale${stale:+; }${pair%%:*} $C130_WHY"
         fi
     done
     if [ -n "$stale" ]; then
-        emit WARN C129-dist "built output is older than its sources, so the running build is not the merged code — $stale" \
+        emit WARN C130-dist "built output is older than its sources, so the running build is not the merged code — $stale" \
             "rebuild it (bun run build in the component dir, or bash scripts/himmel-update.sh), then restart its service"
     fi
 
@@ -4680,13 +4680,13 @@ check_c129_component_freshness() {
             checked=$((checked + 1))
             pid="$("$systemctl_bin" --user show -p MainPID --value "$unit.service" 2>/dev/null)"
             case "$pid" in ''|0|*[!0-9]*) continue ;; esac
-            start="$(c129_mtime "${HIMMEL_DOCTOR_PROC:-/proc}/$pid")" || continue
-            mt="$(c129_unit_script_mtime "$file")"
+            start="$(c130_mtime "${HIMMEL_DOCTOR_PROC:-/proc}/$pid")" || continue
+            mt="$(c130_unit_script_mtime "$file")"
             if [ "${mt:-0}" -gt "$start" ]; then lag="$lag${lag:+; }$unit"; fi
         done
     fi
     if [ -n "$lag" ]; then
-        emit WARN C129-service "user service(s) started before their script changed, so they still run the old code — $lag" \
+        emit WARN C130-service "user service(s) started before their script changed, so they still run the old code — $lag" \
             "systemctl --user restart <unit> for each (units live in ${ucfg})"
     fi
 
@@ -4697,11 +4697,11 @@ check_c129_component_freshness() {
         target="$(sed -n 's/^const t = "\(.*\)";$/\1/p' "$launcher" | head -n 1)"
         fallback="$(sed -n 's/^const f = "\(.*\)";$/\1/p' "$launcher" | head -n 1)"
         if [ -n "$target" ] && [ ! -f "$target" ]; then
-            emit WARN C129-himmelctl "the himmelctl launcher points at $target, which is gone, so it runs the standalone fallback" \
+            emit WARN C130-himmelctl "the himmelctl launcher points at $target, which is gone, so it runs the standalone fallback" \
                 "node scripts/himmelctl/bin.js install (rewrites the launcher)"
         elif [ -n "$fallback" ] && [ -f "$fallback" ] && [ -f "$REPO_ROOT/scripts/himmelctl/standalone.js" ] \
             && [ "$REPO_ROOT/scripts/himmelctl/standalone.js" -nt "$fallback" ]; then
-            emit WARN C129-himmelctl "the installed himmelctl standalone bundle $fallback is older than scripts/himmelctl/standalone.js" \
+            emit WARN C130-himmelctl "the installed himmelctl standalone bundle $fallback is older than scripts/himmelctl/standalone.js" \
                 "node scripts/himmelctl/bin.js install (refreshes the bundle)"
         fi
     fi
@@ -4711,17 +4711,17 @@ check_c129_component_freshness() {
     max=$((10#$max))
     if [ -f "$state" ]; then
         checked=$((checked + 1))
-        mt="$(c129_mtime "$state")" || mt=""
+        mt="$(c130_mtime "$state")" || mt=""
         now="$(date +%s)"
         if [ -n "$mt" ] && [ $((now - mt)) -gt "$max" ]; then
             age=$(((now - mt) / 3600))
-            emit WARN C129-station-sync "station-sync.state has not been written for ${age}h (bound $((max / 3600))h) — the sync tick is stuck or its timer is off" \
+            emit WARN C130-station-sync "station-sync.state has not been written for ${age}h (bound $((max / 3600))h) — the sync tick is stuck or its timer is off" \
                 "bash scripts/handover/chief-kit/station-sync.sh, then check its timer"
         fi
     fi
 
     if [ "$checked" -gt 0 ] && [ "$w0" = "$n_warn" ]; then
-        emit OK C129-freshness "$checked installed component(s) are not older than their sources"
+        emit OK C130-freshness "$checked installed component(s) are not older than their sources"
     fi
 }
 
@@ -5748,7 +5748,7 @@ run_check C125 check_c125_pr_poll
 run_check C126 check_c126_worktree_ceiling
 run_check C127 check_c127_pin_check
 run_check C128 check_c128_agent_faults
-run_check C129 check_c129_component_freshness
+run_check C130 check_c130_component_freshness
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
