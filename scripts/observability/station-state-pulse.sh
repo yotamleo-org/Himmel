@@ -268,7 +268,7 @@ cmd_disarm() {
     [ -z "$(cron_line)" ] || had=1
     if [ "$had" -eq 0 ]; then echo "station-state-pulse: nothing armed, disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY station-state-pulse: would disable the timer, remove its units and the $TASK_NAME crontab line"; return 0; fi
-    if timer_enabled; then "$SC" --user disable --now "$UNIT_BASE.timer" >/dev/null 2>&1 || { echo "ERR station-state-pulse: disabling the timer failed, nothing was removed" >&2; return 4; }; fi
+    if unit_active && { [ -f "$UNIT_DIR/$UNIT_BASE.timer" ] || timer_enabled; }; then "$SC" --user disable --now "$UNIT_BASE.timer" >/dev/null 2>&1 || { echo "ERR station-state-pulse: disabling the timer failed, nothing was removed" >&2; return 4; }; fi
     rm -f "$UNIT_DIR/$UNIT_BASE.service" "$UNIT_DIR/$UNIT_BASE.timer" || { echo "ERR station-state-pulse: cannot remove the unit files in $UNIT_DIR" >&2; return 4; }
     if unit_active; then "$SC" --user daemon-reload >/dev/null 2>&1 || { echo "ERR station-state-pulse: systemctl --user daemon-reload failed" >&2; return 4; }; fi # t13b-ok: operator-run disarm reloads the user manager, starts nothing
     if [ -n "$(cron_line)" ]; then crontab_locked_rmw "$CRONTAB_BIN" cron_drop_edit || return 4; fi
