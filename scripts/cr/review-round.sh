@@ -139,7 +139,7 @@ if [ -f "$HIMMEL_ROOT/scripts/lib/gh-read.sh" ]; then _RR_GH=(bash "$HIMMEL_ROOT
 usage() {
     echo "usage: review-round.sh start --branch <name> [--head <sha> [--base-sha <sha>]] [--full]   (prints <round>, <round> increment <L>, <round> delta <L> or <round> carried <R>; --full reviews the whole PR and is never classified)" >&2
     echo "       review-round.sh defer --branch <name> --head <sha> [--defer-to <ticket>] [--fu-why <code>] [--fu-override <id>]   (includes earlier polish, exits 4 for unresolved earlier findings when no eligible work remains, and propagates clearance after writing)" >&2
-    echo "       review-round.sh promote [--check] --branch <name> --head <sha>   (--check: the same verdict, read only, nothing written)" >&2
+    echo "       review-round.sh promote [--check] --branch <name> --head <sha> [--review-head <sha>]   (a writing run exits 4 unless the review head, default --head, has a usable critic row and no open Critical or Important; --check: the same per-finding verdict, read only, nothing written)" >&2
     echo "       review-round.sh judge-go --branch <name> --head <sha> [--open-threads-ok <reason>]   (after the cap: a signed judge GO at <sha> stands in for the review; refused while the PR has an unresolved review thread unless the chief names the override)" >&2
     echo "       review-round.sh judge-go --cross-family --pr <n> --branch <name> --head <sha> --verdict <path>   (a validated independent signed T3 judge GO for the exact open PR; zero unresolved review threads required)" >&2
     echo "       review-round.sh evidence --branch <name> --head <sha>   (ledger ok row for a tests-only head after a reviewed head; spends no round)" >&2
@@ -669,6 +669,7 @@ evidence_args=()
 apply_arg=0
 cross_family=0
 verdict_arg=""
+review_head_arg=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --check) check_only=1; shift ;;
@@ -682,6 +683,7 @@ while [ $# -gt 0 ]; do
         --branch) [ $# -ge 2 ] || usage; branch="$2"; shift 2 ;;
         --pr) [ $# -ge 2 ] || usage; pr="$2"; shift 2 ;;
         --head) [ $# -ge 2 ] || usage; head_sha="$2"; shift 2 ;;
+        --review-head) [ $# -ge 2 ] && [ -n "$2" ] || usage; review_head_arg="$2"; shift 2 ;;
         --base-sha) [ $# -ge 2 ] || usage; base_sha="$2"; shift 2 ;;
         --defer-to) [ $# -ge 2 ] || usage; defer_to="$2"; shift 2 ;;
         --fu-why) [ $# -ge 2 ] || usage; fu_why_arg="$2"; shift 2 ;;
@@ -709,6 +711,7 @@ elif [ -n "$pr" ]; then
 fi
 [ -n "$branch" ] || usage
 [ "$check_only" -eq 0 ] || [ "$verb" = "promote" ] || usage
+[ -z "$review_head_arg" ] || [ "$verb" = "promote" ] || usage
 [ -z "$threads_ok" ] || [ "$verb" = "judge-go" ] || usage
 [ "$full_arg" -eq 0 ] || { [ "$verb" = "start" ] && [ -z "$pr" ]; } || usage
 case "$verb" in
@@ -3247,13 +3250,24 @@ if [ "$verb" = "promote" ]; then
         echo "review-round: --head $head_sha does not resolve to a commit" >&2
         exit 2
     fi
+    full_review="$full_head"
+    if [ -n "$review_head_arg" ]; then
+        if ! full_review="$(git rev-parse --verify --quiet "$review_head_arg^{commit}" 2>/dev/null)" || [ -z "$full_review" ]; then
+            echo "review-round: --review-head $review_head_arg does not resolve to a commit" >&2
+            exit 2
+        fi
+        if [ "$full_review" != "$full_head" ] && ! git merge-base --is-ancestor "$full_review" "$full_head" 2>/dev/null; then
+            echo "review-round: --review-head $review_head_arg is not --head or an ancestor of it" >&2
+            exit 2
+        fi
+    fi
     ledger="$git_dir/cr-critic-scores.jsonl"
     if [ ! -f "$ledger" ]; then
         echo "review-round: CR ledger is missing at $ledger" >&2
         exit 5
     fi
     decisions_tmp="$(mktemp -t cr-promote-decisions.XXXXXX)" || { echo "review-round: cannot create scratch state" >&2; exit 1; }
-    analysis="$(FULL_HEAD="$full_head" LEDGER="$ledger" BRANCH="$branch" DECISIONS_FILE="$decisions_tmp" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e "$ledger_reader_js"'
+    analysis="$(FULL_HEAD="$full_head" REVIEW_HEAD="$full_review" CHECK_ONLY="$check_only" LEDGER="$ledger" BRANCH="$branch" DECISIONS_FILE="$decisions_tmp" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e "$ledger_reader_js"'
 const atHead = findingRows.filter((o) => resolvesToHead(o.head));
 // Only a LIVE occurrence at --head is a genuine re-raise: a matching finding at --head that is itself already
 // fixed/disproved is a DISPOSITIONED instance, not an open one, and must not
@@ -3336,7 +3350,30 @@ for (let ri = 0; ri < findingRows.length; ri++) {
   }));
 }
 fs.writeFileSync(e.DECISIONS_FILE, outLines.length ? outLines.join("\n") + "\n" : "");
-process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", ")}));
+let refuse = "", blockers = [];
+if (e.CHECK_ONLY !== "1") {
+  const criticModels = new Set();
+  let certifyRefused = false;
+  for (const o of rows) {
+    if (o.kind !== "avail" || resolveCommit(o.head) !== e.REVIEW_HEAD) continue;
+    const model = String(o.model || "").trim().toLowerCase();
+    const reason = String(o.reason || "").trim().toLowerCase();
+    if (o.status === "ok") criticModels.add(model);
+    else if (o.status === "unavailable" && reason === "record-failed") criticModels.delete(model);
+    else if (o.status === "unavailable" && reason === "certify-refused") certifyRefused = true;
+  }
+  const criticOk = !certifyRefused && criticModels.size > 0;
+  const blockingVerdicts = new Set(["", "agreed", "conflict", "unaddressed"]);
+  for (const row of findingRows) {
+    const eff = effectiveFinding(row);
+    if (resolveCommit(eff.head) !== e.REVIEW_HEAD) continue;
+    if (eff.severity !== "crit" && eff.severity !== "imp") continue;
+    if (!blockingVerdicts.has(String(eff.verdict || "").trim())) continue;
+    blockers.push(String(row.finding_id || "(no id)").trim());
+  }
+  refuse = criticOk ? (blockers.length ? "blockers" : "") : "critic";
+}
+process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "), refuse, count: blockers.length, blockers: blockers.join(", ")}));
 ' 2>/dev/null)"
     node_rc=$?
     malformed="$(printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).malformed)))' 2>/dev/null)" || malformed=""
@@ -3349,6 +3386,23 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
         rm -f "$decisions_tmp"
         echo "review-round: malformed CR ledger row(s) — refusing automatic promotion" >&2
         exit 1
+    fi
+    if ! refusal="$(printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const a=JSON.parse(s);process.stdout.write([a.refuse||"",a.count||0,a.blockers||""].join("|"))})')"; then
+        rm -f "$decisions_tmp"
+        echo "review-round: could not evaluate the ledger for promotion" >&2
+        exit 1
+    fi
+    IFS="|" read -r refuse_kind refuse_count refuse_ids <<<"$refusal"
+    review8="$(printf '%s' "$full_review" | cut -c1-8)"
+    if [ "$refuse_kind" = "critic" ]; then
+        rm -f "$decisions_tmp"
+        echo "review-round: promote refused: no critic row at $review8 - the ledger has no usable availability-ok row at $full_review (a record-failed row cancels its model, a certify-refused row cancels all); run the review round at this head first. Nothing was promoted." >&2
+        exit 4
+    fi
+    if [ "$refuse_kind" = "blockers" ]; then
+        rm -f "$decisions_tmp"
+        echo "review-round: promote refused: $refuse_count open blocker(s) at $review8: $refuse_ids - fix, defer or disprove each, then re-run. Nothing was promoted." >&2
+        exit 4
     fi
     if ! blank_refused="$(printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).blank||"")))')"; then
         rm -f "$decisions_tmp"

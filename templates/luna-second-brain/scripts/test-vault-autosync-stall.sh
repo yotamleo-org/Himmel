@@ -279,6 +279,7 @@ remote_moves() {
   git -C "$OTHER" commit -q -m "$1" --no-verify
   git -C "$OTHER" push -q origin main
 }
+git -C "$V" config merge.ff only
 base="$(alert_count)"
 remote_moves other-one
 printf 'mine\n' >"$V/mine-one.md"
@@ -293,7 +294,7 @@ assert_has "S14e alert dates the episode, so a later one is not the same finding
 run_sync
 assert_eq "S14f third refused push: no second alert" "$((base + 1))" "$(alert_count)"
 
-git -C "$V" pull -q --no-rebase --no-edit origin main
+git -C "$V" pull -q --no-rebase --ff --no-edit origin main
 run_sync
 assert_eq "S15 the pending commits reach the remote" "$(git -C "$V" rev-parse HEAD)" "$(git -C "$BARE" rev-parse main)"
 assert_eq "S15b push-stall state cleared" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
@@ -306,7 +307,7 @@ SINK_OVERRIDE="$TMP/failing-sink.sh" run_sync
 assert_eq "S16 failing sink: nothing delivered" "$((base + 1))" "$(alert_count)"
 run_sync
 assert_eq "S16b the next run delivers the new episode's alert" "$((base + 2))" "$(alert_count)"
-git -C "$V" pull -q --no-rebase --no-edit origin main
+git -C "$V" pull -q --no-rebase --ff --no-edit origin main
 run_sync
 assert_eq "S16c recovery clears the state again" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
 
@@ -325,7 +326,7 @@ run_sync
 assert_eq "S17c a commit on the other branch pushes as before" "yes" "$(on_remote side)"
 assert_eq "S17d and leaves the stalled branch's episode open" "yes" "$([ -e "$PSTATE" ] && echo yes || echo no)"
 git -C "$V" checkout -q main
-git -C "$V" pull -q --no-rebase --no-edit origin main
+git -C "$V" pull -q --no-rebase --ff --no-edit origin main
 run_sync
 assert_eq "S17e the stalled branch then pushes and clears" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
 
@@ -345,7 +346,7 @@ printf 'mine\n' >"$V/mine-five.md"
 run_sync
 run_sync
 assert_eq "S18 another branch's open stall does not hide a stall on main" "$((before_main + 1))" "$(main_alerts)"
-git -C "$V" pull -q --no-rebase --no-edit origin main
+git -C "$V" pull -q --no-rebase --ff --no-edit origin main
 run_sync
 assert_eq "S18b main recovers and the other branch's stall stays" "gone" "$(cut -d' ' -f1 "$PSTATE" 2>/dev/null)"
 git -C "$V" branch -q -D gone
@@ -368,7 +369,7 @@ else
   run_sync
   chmod 644 "$PSTATE"
   assert_eq "S20 an unreadable record file is left as it was" "other 2026-01-03T00:00:00Z 1" "$(cat "$PSTATE" 2>/dev/null)"
-  git -C "$V" pull -q --no-rebase --no-edit origin main
+  git -C "$V" pull -q --no-rebase --ff --no-edit origin main
 fi
 rm -f "$PSTATE"
 git -C "$V" branch -q -D 01
@@ -381,6 +382,116 @@ run_sync
 assert_eq "S21 the alert's pull command works where pull.ff is only" "0" "$(git -C "$V" pull -q --no-rebase --ff --no-edit origin main >/dev/null 2>&1; echo $?)"
 git -C "$V" config --unset pull.ff
 run_sync
+
+FX_OUT="$TMP/fx-out.log"
+mkfix() {
+  FV="$TMP/$1/vault"
+  FB="$TMP/$1/bare.git"
+  FO="$TMP/$1/other"
+  mkdir -p "$TMP/$1"
+  git init -q -b main "$FV"
+  git init -q --bare -b main "$FB"
+  git -C "$FV" remote add origin "$FB"
+  mkdir -p "$FV/scripts/hooks" "$FV/docs"
+  cp "$HERE/hooks/check-pr-lane-staged.sh" "$FV/scripts/hooks/"
+  printf 'repos:\n  - repo: local\n    hooks:\n      - id: pr-lane-isolation\n' >"$FV/.pre-commit-config.yaml"
+  printf 'v1\n' >"$FV/docs/guide.md"
+  printf 'base\n' >"$FV/notes.md"
+  git -C "$FV" add -A
+  git -C "$FV" commit -q -m seed --no-verify
+  git -C "$FV" push -q origin main
+  git clone -q "$FB" "$FO"
+}
+fx_remote() {
+  mkdir -p "$(dirname "$FO/$1")"
+  printf '%s\n' "$2" >"$FO/$1"
+  git -C "$FO" add -A
+  git -C "$FO" commit -q -m "remote $1" --no-verify
+  git -C "$FO" push -q origin main
+}
+fx_sync() { (cd "$FV" && LUNA_VAULT_AUTOSYNC=1 LUNA_VAULT_ALERT_CMD="$SINK" LUNA_VAULT_STALL_THRESHOLD_MIN=30 bash "$SCRIPT") >"$FX_OUT" 2>&1; }
+fx_synced() { [ "$(git -C "$FV" rev-parse HEAD)" = "$(git -C "$FB" rev-parse main)" ] && echo yes || echo no; }
+fx_has_remote() { git -C "$FV" merge-base --is-ancestor "$1" HEAD && echo yes || echo no; }
+fx_merge_open() { git -C "$FV" rev-parse -q --verify MERGE_HEAD >/dev/null && echo yes || echo no; }
+
+mkfix s22
+fx_remote docs/guide.md v2
+printf 'v2\n' >"$FV/docs/guide.md"
+printf 'mine\n' >"$FV/mine.md"
+before="$(alert_count)"
+remote_tip="$(git -C "$FB" rev-parse main)"
+fx_sync
+assert_eq "S22 remote ahead, identical dirty PR-lane copy: the push succeeds" "yes" "$(fx_synced)"
+assert_eq "S22b the local branch holds the remote commit" "yes" "$(fx_has_remote "$remote_tip")"
+assert_eq "S22c no alert" "$before" "$(alert_count)"
+assert_eq "S22d the lane file is the merged blob and the tree is clean" "" "$(git -C "$FV" status --porcelain)"
+assert_eq "S22e no merge left open" "no" "$(fx_merge_open)"
+
+mkfix s22n
+fx_remote docs/new.md fresh
+printf 'fresh\n' >"$FV/docs/new.md"
+printf 'mine\n' >"$FV/mine.md"
+fx_sync
+assert_eq "S22f an untracked PR-lane copy identical to the remote blob: the push succeeds" "yes" "$(fx_synced)"
+assert_eq "S22g and the file holds the merged bytes" "fresh" "$(cat "$FV/docs/new.md")"
+
+mkfix s23
+fx_remote docs/guide.md v2
+printf 'my own edit\n' >"$FV/docs/guide.md"
+printf 'mine\n' >"$FV/mine.md"
+before="$(alert_count)"
+fx_sync
+fx_sync
+assert_eq "S23 a dirty PR-lane file that differs from the remote blob is never touched" "my own edit" "$(cat "$FV/docs/guide.md")"
+assert_eq "S23b the push does not happen" "no" "$(fx_synced)"
+assert_eq "S23c the stall alert fires as for a refused push" "$((before + 1))" "$(alert_count)"
+assert_has "S23d and says the push failed" "push to origin/main failed" "$(tail -n 1 "$ALERTS")"
+assert_eq "S23e no merge left open" "no" "$(fx_merge_open)"
+
+mkfix s24
+fx_remote notes.md theirs
+fx_remote docs/guide.md v2
+printf 'v2\n' >"$FV/docs/guide.md"
+printf 'ours\n' >"$FV/notes.md"
+before="$(alert_count)"
+fx_sync
+fx_sync
+assert_eq "S24 a conflicting merge is aborted: no merge left open" "no" "$(fx_merge_open)"
+assert_eq "S24b my committed bytes are as they were" "ours" "$(cat "$FV/notes.md")"
+assert_eq "S24c the identical PR-lane copy is back as it was" "v2" "$(cat "$FV/docs/guide.md")"
+assert_eq "S24d only the lane file is dirty" " M docs/guide.md" "$(git -C "$FV" status --porcelain)"
+assert_eq "S24e the push does not happen" "no" "$(fx_synced)"
+assert_eq "S24f the stall alert fires" "$((before + 1))" "$(alert_count)"
+
+mkfix s24x
+git -C "$FV" config core.autocrlf true
+fx_remote notes.md theirs
+fx_remote docs/guide.md v2
+printf 'v2\n' >"$FV/docs/guide.md"
+printf 'ours\n' >"$FV/notes.md"
+fx_sync
+assert_eq "S24g a conflicting merge on a CRLF checkout: the dropped copy is back as it was" "v2" "$(tr -d '\r' <"$FV/docs/guide.md")"
+assert_eq "S24h and holds no CRLF it was never given" "0" "$(grep -c "$(printf '\r')" "$FV/docs/guide.md")"
+
+mkfix s25
+printf 'local-committed\n' >"$FV/docs/guide.md"
+git -C "$FV" commit -q -am "lane edit committed locally" --no-verify
+fx_remote notes.md theirs
+printf 'v1\n' >"$FV/docs/guide.md"
+fx_sync
+assert_eq "S25 a dirty PR-lane copy the remote never changed is not dropped" "v1" "$(cat "$FV/docs/guide.md")"
+assert_eq "S25b the sync still merges and pushes" "yes" "$(fx_synced)"
+
+mkfix s26
+git -C "$FV" remote set-url origin "$TMP/s26/nowhere.git"
+git -C "$FV" remote set-url --push origin "$FB"
+printf 'mine\n' >"$FV/mine.md"
+before="$(alert_count)"
+fx_sync
+assert_has "S26 a failed fetch is logged" "fetch from origin failed" "$(cat "$FX_OUT")"
+assert_eq "S26b and nothing is pushed" "no" "$(fx_synced)"
+fx_sync
+assert_eq "S26c the stall alert fires on the second run" "$((before + 1))" "$(alert_count)"
 
 G="$TMP/gi"
 git init -q -b main "$G"
