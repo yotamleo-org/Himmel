@@ -264,6 +264,7 @@ const NOT_RECORDED = ["design and docs routes with kind drift"];
 export type RouteCallRow = {
   kind: "route-call"; day: string; session: string; tool_use_id: string; call: "session" | "helper"; agent_type?: string; ask_source: string; route_id: string;
   rule?: string; asked_model?: string; asked_effort?: string; effective_model: string; effective_effort: string; drift: string;
+  pin_tier?: string; pin_drift?: "over" | "under" | "none" | null;
   calls?: number; calls_over_100k?: number;
 };
 export const OVER_STEP_FLAG = 0.2;
@@ -273,16 +274,16 @@ export type LedgerRow = {
 };
 export type T3OpusLine = { kind: string; session: string; threads: number };
 export type RouteLine = {
-  id: string; name: string; baseline: boolean; launches: number; asked: string; effective: string; drift: number; unknown: number;
+  id: string; name: string; baseline: boolean; launches: number; asked: string; effective: string; drift: number; callDrift: number; pinDrift: number; pinned: number; pinUnknown: number; unknown: number;
   calls: number; over: number; share: number | null; haikuShare: number | null; flag: boolean;
 };
 export type RouteStep = { authority: string; steps: number; chiefs: number };
 export type HaikuMiss = { asks: number; stepped: number; rate: number | null };
 export type RouteSection = {
-  state: "ok" | "nodata" | "nostore"; day: string | null; launches: number; noRoute: number; drift: number; unknown: number; unranked: number;
+  state: "ok" | "nodata" | "nostore"; day: string | null; launches: number; noRoute: number; drift: number; callDrift: number; pinDrift: number; unknown: number; unranked: number;
   lines: RouteLine[]; steps: RouteStep[]; haikuMiss: HaikuMiss; buildsNoEstimate: number; t3Opus: T3OpusLine[]; t3NoRoute: number; notRecorded: string[]; basis: string;
 };
-const ROUTE_EMPTY = { launches: 0, noRoute: 0, drift: 0, unknown: 0, unranked: 0, lines: [], steps: [], haikuMiss: { asks: 0, stepped: 0, rate: null }, buildsNoEstimate: 0, t3Opus: [], t3NoRoute: 0, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS };
+const ROUTE_EMPTY = { launches: 0, noRoute: 0, drift: 0, callDrift: 0, pinDrift: 0, unknown: 0, unranked: 0, lines: [], steps: [], haikuMiss: { asks: 0, stepped: 0, rate: null }, buildsNoEstimate: 0, t3Opus: [], t3NoRoute: 0, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS };
 
 function t3Counts(rows: LedgerRow[]): { t3Opus: T3OpusLine[]; t3NoRoute: number } {
   const started = rows.filter((l) => l.event === "t3-launch" && l.outcome !== "refused");
@@ -346,13 +347,16 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
     const id = routed ? `rule:${ruleOf.get(r.route_id)}` : `${baseline ? "baseline" : "none"}:${who}`;
     const name = routed ? `Rule ${ruleOf.get(r.route_id)}` : baseline ? `Before the ledger: ${who}` : `No route: ${who}`;
     let g = groups.get(id);
-    if (!g) { g = { line: { id, name, baseline, launches: 0, asked: "", effective: "", drift: 0, unknown: 0, calls: 0, over: 0, share: null, haikuShare: null, flag: false }, asked: [], effective: [], haikuCalls: 0, haikuOver: 0 }; groups.set(id, g); }
+    if (!g) { g = { line: { id, name, baseline, launches: 0, asked: "", effective: "", drift: 0, callDrift: 0, pinDrift: 0, pinned: 0, pinUnknown: 0, unknown: 0, calls: 0, over: 0, share: null, haikuShare: null, flag: false }, asked: [], effective: [], haikuCalls: 0, haikuOver: 0 }; groups.set(id, g); }
     g.line.launches++;
     const calls = count(r.calls), over = Math.min(count(r.calls_over_100k), calls);
     g.line.calls += calls;
     g.line.over += over;
     if (/haiku/i.test(r.effective_model)) { g.haikuCalls += calls; g.haikuOver += over; }
-    if (["model", "effort", "both"].includes(r.drift)) g.line.drift++;
+    if (["model", "effort", "both"].includes(r.drift)) { g.line.drift++; g.line.callDrift++; }
+    if (r.pin_drift === "over" || r.pin_drift === "under") g.line.pinDrift++;
+    if (r.pin_drift === "over" || r.pin_drift === "under" || r.pin_drift === "none") g.line.pinned++;
+    else if (r.pin_tier) g.line.pinUnknown++;
     if (r.drift === "unknown") g.line.unknown++;
     if (r.asked_model || r.asked_effort) g.asked.push(`${plain(r.asked_model ?? "") || "-"}/${r.asked_effort ?? "-"}`);
     g.effective.push(`${plain(r.effective_model) || "unknown"}/${r.effective_effort || "unknown"}`);
@@ -379,7 +383,8 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
   const haikuMiss = { asks: leafAskRows.length, stepped: missed, rate: leafAskRows.length > 0 ? missed / leafAskRows.length : null };
   const buildsNoEstimate = ledger.filter((l) => l.event === "ask" && dayOf(l) === picked && l.asked?.kind === "build" && !l.asked.estimate).length;
   return {
-    state: "ok", day: picked, launches: mine.length, noRoute, drift: lines.reduce((a, l) => a + l.drift, 0), unknown: lines.reduce((a, l) => a + l.unknown, 0),
+    state: "ok", day: picked, launches: mine.length, noRoute, drift: lines.reduce((a, l) => a + l.drift, 0),
+    callDrift: lines.reduce((a, l) => a + l.callDrift, 0), pinDrift: lines.reduce((a, l) => a + l.pinDrift, 0), unknown: lines.reduce((a, l) => a + l.unknown, 0),
     unranked: mine.filter((r) => unrankedRoutes.has(r.route_id)).length, lines, steps, haikuMiss, buildsNoEstimate,
     ...t3Counts(ledger.filter((l) => dayOf(l) === picked)), notRecorded: NOT_RECORDED, basis: ROUTE_BASIS,
   };
