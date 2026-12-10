@@ -4975,7 +4975,7 @@ function scopeFixture() {
   return { root, himmel, sibling, foreign, adopted, plugin };
 }
 
-function scopeRun(fx, { cwd, flag, name, env = {}, project = cwd, script, tool = 'Bash' }) {
+function scopeRun(fx, { cwd, flag, name, env = {}, project = cwd, script, tool = 'Bash', procCwd }) {
   const display = `${flag}=1`;
   const hookScript = script === undefined ? join(project, 'scripts', 'hooks', name) : script;
   const childEnv = { PATH: process.env.PATH, HIMMEL_REPO: fx.himmel, ...env };
@@ -4984,6 +4984,7 @@ function scopeRun(fx, { cwd, flag, name, env = {}, project = cwd, script, tool =
   return spawnSync(process.execPath, [LAUNCHER, '--optional', '--fail-closed-when', display, hookScript], {
     encoding: 'utf8',
     env: childEnv,
+    ...(procCwd ? { cwd: procCwd } : {}),
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: {}, cwd }),
   });
 }
@@ -5112,11 +5113,43 @@ test('scope C2: when the predicate cannot tell it fails closed', () => {
   }
 });
 
+test('scope C4: the readiness guard is never skipped, even in a non-himmel repo with no copy anywhere', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_READINESS', name: READINESS_GUARD, env: { CLAUDE_PLUGIN_ROOT: fx.plugin } });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-readiness-tools', 'HIMMEL_READINESS=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope C5: the Codex shape classifies by the payload cwd even when it is outside git', () => {
+  const fx = scopeFixture();
+  try {
+    const plain = join(fx.root, 'plain-himmel');
+    mkdirSync(join(plain, 'sub'), { recursive: true });
+    const run = scopeRun(fx, {
+      cwd: join(plain, 'sub'),
+      flag: 'HIMMEL_CONSOLE',
+      name: 'guard-chief-foreground.sh',
+      project: null,
+      script: '/scripts/hooks/guard-chief-foreground.sh',
+      env: { HIMMEL_REPO: plain },
+      procCwd: fx.foreign,
+    });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
 test('scope C3: without the skip step N1 and N2 fail, so the rows can fail', () => {
   const fx = scopeFixture();
   try {
     const source = readFileSync(LAUNCHER, 'utf8');
-    const mutated = source.replace(/if \(!inHimmelScope\(projectDir\)\)/, 'if (false)');
+    const mutated = source.replace(' && !inHimmelScope(projectDir))', ' && false)');
     assert.notEqual(mutated, source, 'the skip step is present to remove');
     const dir = join(fx.root, 'mutant');
     mkdirSync(dir);

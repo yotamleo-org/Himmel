@@ -1356,7 +1356,7 @@ function resolveProjectDir(hookInput) {
   const cwd = hookInput && typeof hookInput.cwd === 'string' ? hookInput.cwd : '';
   if (path.isAbsolute(cwd)) {
     const top = gitOut(cwd, ['rev-parse', '--show-toplevel']);
-    if (top.ok && top.out) return top.out;
+    return top.ok && top.out ? top.out : cwd;
   }
   return process.cwd();
 }
@@ -1406,7 +1406,7 @@ function inHimmelScope(dir) {
     if (repoCommon.unknown || !repoCommon.ok || !repoCommon.out) return true;
     if (fs.realpathSync.native(common.out) === fs.realpathSync.native(repoCommon.out)) return true;
     const top = gitOut(real, ['rev-parse', '--show-toplevel']);
-    if (!top.ok || !top.out) return false;
+    if (top.unknown || !top.ok || !top.out) return true;
     const settings = path.join(top.out, '.claude', 'settings.json');
     return fs.existsSync(settings) && fs.readFileSync(settings, 'utf8').includes('run-hook-with-bash.js');
   } catch (_e) {
@@ -1444,7 +1444,7 @@ function main() {
       const local = pluginLocalCopy(path.basename(hookScript));
       if (local) {
         hookScript = local;
-      } else if (!inHimmelScope(projectDir)) {
+      } else if (path.basename(hookScript) !== READINESS_GUARD && !inHimmelScope(projectDir)) {
         process.stderr.write(`${hookName}: not a himmel project (${projectDir}) - ${failClosedWhen.display} guard skipped\n`);
         process.exit(0);
       } else {
