@@ -101,6 +101,33 @@ def has_unmet_rows(text):
     return False
 
 
+# git-env-ok: GIT_CHILD_ENV drops the repository-redirecting GIT_* variables for the git child
+GIT_SCRUB = ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+             'GIT_PREFIX', 'GIT_IMPLICIT_WORK_TREE', 'GIT_GRAFT_FILE', 'GIT_REPLACE_REF_BASE', 'GIT_SHALLOW_FILE', 'GIT_CONFIG',
+             'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT')
+GIT_CHILD_ENV = {k: v for k, v in os.environ.items() if k not in GIT_SCRUB}
+SUBSTANTIVE_FAIL = re.compile(r'\b(?:FAIL(?:ED|S|URE)?|NOT\s+MET)\b', re.I)
+SAMPLE_WAIT = re.compile(r'INSUFFICIENT-\w+', re.I)
+
+
+def substantive_fail(texts):
+    for text in texts:
+        kept = '\n'.join(line for line in text.splitlines() if not SAMPLE_WAIT.search(line))
+        if SUBSTANTIVE_FAIL.search(kept) and has_unmet_rows(kept):
+            return True
+    return False
+
+
+def fix_commit_after(key, epoch):
+    repo = os.environ.get('PROOF_MAIN_REPO') or str(HERE)
+    ref = os.environ.get('PROOF_MAIN_REF') or 'origin/main'
+    result = subprocess.run(['git', '-C', repo, 'log', ref, '--fixed-strings', '--grep', '[' + key + ']', '--format=%ct'],
+                            capture_output=True, text=True, env=GIT_CHILD_ENV)
+    if result.returncode:
+        raise ValueError('cannot read the commits of %s to tell whether %s has new code: %s' % (ref, key, result.stderr.strip()))
+    return any(int(stamp) > epoch for stamp in result.stdout.split())
+
+
 PR_REPO = 'yotamleo-org/Himmel'  # env-literal-ok: the canonical slug, read the way next-dispatchable.sh reads it
 
 
@@ -417,6 +444,8 @@ def decision(opt):
         datetime.date.fromisoformat(nxt.get('due', ''))
         if nxt.get('actor') not in ('proof', 'worker', 'chief', 'operator') or any(not isinstance(nxt.get(f), str) or not nxt[f].strip() or '\n' in nxt[f] for f in ('text', 'capability', 'wake')):
             raise ValueError('KEEP needs exact action, capable actor, due and wake')
+        if nxt['actor'] == 'proof' and substantive_fail(evidence) and not fix_commit_after(row['key'], int(row['epoch'])):
+            raise ValueError('the proof failed and no commit citing [%s] has landed on main since: KEEP needs actor worker or chief (a code fix, or a reopen), not another proof run' % row['key'])
     if opt.check:
         print(json.dumps({'id': row['id'], 'identity': row['identity'], 'decision_hash': decision_hash,
                           'requirements_digest': current_digest, 'verdict': verdict['verdict'], 'semantic_coverage': 'chief-owned'}))
