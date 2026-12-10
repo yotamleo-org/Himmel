@@ -5,6 +5,7 @@ KP=HIMMEL
 set -uo pipefail
 # shellcheck source=tests/testlib-himmel-doctor.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-himmel-doctor.sh"
+export HIMMEL_DOCTOR_FRESHNESS_SKIP=1
 trap 'rm -rf "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY" "${DOCTOR_HERMES_HOME_EMPTY%/*}"' EXIT
 
 echo "== clean settings (node resolvable) -> exit 0 =="
@@ -2898,7 +2899,7 @@ rm -rf "$t"
 echo "== C129: built trees, user services, himmelctl launcher, station-sync.state =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/c129.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
 mkdir -p "$t/root/scripts/jira/src" "$t/root/scripts/jira/dist" "$t/home/.config/systemd/user" "$t/bin" "$t/claude" "$t/ctl"
-c129_run() { env CLAUDE_DIR="$t/claude" HOME="$t/home" XDG_CONFIG_HOME="$t/home/.config" HIMMEL_DOCTOR_SYSTEMCTL="$t/bin/systemctl" HIMMELCTL_BIN_DIR="$t/ctl" SS_STATE="$t/home/ss.state" "$@" bash "$DOC" --root "$t/root" --only C129 --no-color 2>&1; }
+c129_run() { env HIMMEL_DOCTOR_FRESHNESS_SKIP=0 CLAUDE_DIR="$t/claude" HOME="$t/home" XDG_CONFIG_HOME="$t/home/.config" HIMMEL_DOCTOR_SYSTEMCTL="$t/bin/systemctl" HIMMELCTL_BIN_DIR="$t/ctl" SS_STATE="$t/home/ss.state" "$@" bash "$DOC" --root "$t/root" --only C129 --no-color 2>&1; }
 printf '%s\n' '#!/bin/sh' 'exit 3' > "$t/bin/systemctl"; chmod +x "$t/bin/systemctl"
 rm -rf "$t/root/scripts/jira"
 out="$(c129_run)"

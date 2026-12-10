@@ -4650,6 +4650,7 @@ EOF_EXEC
 }
 
 check_c129_component_freshness() {
+    [ "${HIMMEL_DOCTOR_FRESHNESS_SKIP:-0}" = 1 ] && return 0
     local stale="" checked=0 pair dist src f w0="$n_warn"
     for pair in "scripts/config-ui/agui-web/dist:scripts/config-ui/agui-web/src scripts/config-ui/agui-web/index.html scripts/config-ui/agui-web/package.json" \
                 "scripts/jira/dist:scripts/jira/src scripts/jira/package.json"; do
