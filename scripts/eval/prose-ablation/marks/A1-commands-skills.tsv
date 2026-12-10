@@ -90,7 +90,7 @@
 .claude/commands/cr-tune.md	5. Weekly standards cadence (run it once a week, before spen	   It writes `<handover-root>/cr-tune/proposals-YYYY-MM-DD.m	5	751	42dabc4ee956	scripts/cr/standards-cadence.sh
 .claude/commands/drift-fix.md			1	1	da39a3ee5e6b	scripts/upstreams/apply-tool-upgrade.sh
 .claude/commands/drift-fix.md	## 2. Read the drift		102	5379	d74c20ea654f	scripts/check-plugin-drift.sh, scripts/upstreams.json, scripts/upstreams/apply-tool-upgrade.sh
-.claude/commands/drift-fix.md	**Publishing a rebased fork** (outcomes 2 and 3), only after	- `OWED to the operator` — only the default-branch fast-forw	30	2184	4a701163582f	scripts/upstreams/resync-fork.sh, protect-forks.sh
+.claude/commands/drift-fix.md	**Publishing a rebased fork** (outcomes 2 and 3), only after	- `OWED to the operator` — only the default-branch fast-forw	30	2187	fe50166da00d	scripts/upstreams/resync-fork.sh, protect-forks.sh
 .claude/commands/drift-fix.md	## 4. Bump		27	1768	47bb86c2dcb1	scripts/upstreams/apply-drift-bump.sh
 .claude/commands/drift-fix.md	## 6. Ticket	that this was applied by the nightly cadence.	24	1493	614cf043e819	scripts/jira/dist/index.js create validations
 .claude/commands/drift-fix.md	## 8. Review gate		6	198	b0732d25f131	CR-marker hook blocks gh pr create
@@ -101,7 +101,7 @@
 .claude/commands/fork-resync.md	operator runs it, by hand. The drift fix's step 2C and the a	himmel pin move, never a PR into the fork.	4	261	7c17345e1d68	scripts/upstreams/resync-fork.sh --sync, scripts/guardrails/himmel-adapters.json
 .claude/commands/fork-resync.md	## 3. Rebase and audit	| 4 | rebase CONFLICTED, the delta is NOT additive, OR a pin	16	915	9c7cb06c6762	scripts/upstreams/resync-fork.sh
 .claude/commands/fork-resync.md	## 4. Publish the rebased fork	Record the new fork SHA (`git -C <clone> rev-parse HEAD`); i	36	1969	0f40fc31deb1	scripts/upstreams/resync-fork.sh
-.claude/commands/fork-resync.md	## 6. Move the pin — both halves	must now read **CURRENT**. If it does not, the pin and the p	18	1109	9a23aac39dc0	scripts/upstreams.json, scripts/lib/qmd-bin.sh
+.claude/commands/fork-resync.md	## 6. Move the pin — both halves	must now read **CURRENT**. If it does not, the pin and the p	18	1115	0d1d0a9fb55d	scripts/upstreams.json, scripts/lib/qmd-bin.sh
 .claude/commands/graph-publish.md	Publishes this station's live graph to the **graph-data** br	exits 0 without running it.	14	915	d8b2d1f6273a	scripts/graphify/graph-cadence.sh, publish-graph-channel.sh
 .claude/commands/graph-publish.md	Run:	On the tracked-graph path `--dry-run` implies `--no-fetch` (	32	2077	f5751f0f32f2	scripts/graphify/graph-publish.sh header
 .claude/commands/graph-refresh.md	Operator one-shot graphify refresh for the **luna** and/or *		8	462	ddd4c0b651e8	scripts/graphify/graph-refresh.sh, refresh-graph-map.sh, graphmap-cadence.sh

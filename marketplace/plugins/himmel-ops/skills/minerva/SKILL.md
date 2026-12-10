@@ -293,7 +293,7 @@ one closure check. Rounds 1 to 5 read the whole file.
 
 **Rounds are counted per ticket, in the round ledger.** Each seal through
 `critic-seal.sh` records the return in `specs/ledgers/spec-rounds/<KEY>.jsonl`,
-and every surface reads the count from there, so a new leg, a renamed spec, a new
+and every surface reads the count from there, so a new worker, a renamed spec, a new
 file name or a deleted critic file does not lower it. Spec and plan rounds are
 counted apart; the writer round is the higher of the two. See where a ticket
 stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --specs <bucket>/specs`,
@@ -667,7 +667,7 @@ dispositions are written, re-run the gate on the spec too: `bash
 "$S/minerva-spec-gate.sh" <spec-file>`, so a residual line the signer cannot
 read is fixed before the signing.
 
-**Sign check before READY-TO-SIGN.** A design leg that hands its files to the
+**Sign check before READY-TO-SIGN.** A design worker that hands its files to the
 chief for signing runs the signer's byte checks after the last round, on the files
 it will name (`JIRA_PROJECT_KEY` set; add `--route spec-review` when that verb
 records it): `node <himmel>/scripts/jira/dist/index.js release sign-check --keys

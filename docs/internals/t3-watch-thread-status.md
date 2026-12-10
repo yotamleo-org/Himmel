@@ -2,7 +2,7 @@
 
 `watch_pull_request` tells the thread to end its turn. T3 then watches the PR itself. Between that turn-end and the
 moment the checks finish, the thread reads as finished (idle, no running work) even though a required check can
-still fail. A red CI leg found in that window reaches the thread only if T3 wakes it; nothing in the thread itself
+still fail. A red CI check found in that window reaches the thread only if T3 wakes it; nothing in the thread itself
 shows it is still owed a result.
 
 What this means for himmel sessions:
