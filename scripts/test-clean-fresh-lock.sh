@@ -303,5 +303,5 @@ else
 fi
 
 echo
-echo "test-clean-fresh-lock:$PASS passed, $FAIL failed"
+echo "test-clean-fresh-lock: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

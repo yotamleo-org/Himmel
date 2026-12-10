@@ -499,28 +499,29 @@ pr_cache_refuse() {
 }
 
 load_pr_cache_file() {
-    local f="$PR_CACHE_FILE" hdr origin scope last n m rows bad
+    local f="$PR_CACHE_FILE" snap hdr origin scope last n m rows bad
     { [ -f "$f" ] && [ -r "$f" ]; } || pr_cache_refuse "cannot read $f"
-    hdr=$(awk '/^# nwo=/ && !d { sub(/^# nwo=/, ""); print; d = 1 }' "$f") || pr_cache_refuse "cannot read $f"
+    snap=$(cat "$f") || pr_cache_refuse "cannot read $f"
+    hdr=$(awk '/^# nwo=/ && !d { sub(/^# nwo=/, ""); print; d = 1 }' <<<"$snap")
     [ -n "$hdr" ] || pr_cache_refuse "no nwo header"
     origin=$(origin_url_nwo origin) || pr_cache_refuse "origin is not a GitHub remote"
     if [ "$(printf '%s' "$hdr" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$origin" | tr '[:upper:]' '[:lower:]')" ]; then
         pr_cache_refuse "nwo $hdr is not origin $origin"
     fi
-    rows=$(grep -v -e '^#' -e '^$' "$f" || true)
-    bad=$(H="$hdr" awk -F'\t' '/^#/ || !NF { next } !d && $1 != ENVIRON["H"] { print $1; d = 1 }' "$f")
+    rows=$(grep -v -e '^#' -e '^$' <<<"$snap" || true)
+    bad=$(H="$hdr" awk -F'\t' '/^#/ || !NF { next } !d && $1 != ENVIRON["H"] { print $1; d = 1 }' <<<"$snap")
     [ -z "$bad" ] || pr_cache_refuse "row repo $bad is not header $hdr"
-    bad=$(awk -F'\t' '/^#/ || !NF { next } !d && (NF != 4 || ($3 != "open" && $3 != "merged" && $3 != "closed") || length($4) != 40 || $4 ~ /[^0-9a-f]/) { print; d = 1 }' "$f")
+    bad=$(awk -F'\t' '/^#/ || !NF { next } !d && (NF != 4 || ($3 != "open" && $3 != "merged" && $3 != "closed") || length($4) != 40 || $4 ~ /[^0-9a-f]/) { print; d = 1 }' <<<"$snap")
     [ -z "$bad" ] || pr_cache_refuse "malformed row: $bad"
-    last=$(awk 'NF { l = $0 } END { print l }' "$f")
+    last=$(awk 'NF { l = $0 } END { print l }' <<<"$snap")
     case "$last" in
         "# complete rows="*) n="${last#\# complete rows=}" ;;
         *) pr_cache_refuse "no complete trailer" ;;
     esac
     pr_cache_count_unusable "$n" && pr_cache_refuse "no complete trailer"
-    m=$(grep -v -e '^#' -e '^$' "$f" | grep -c . || true)
+    m=$(grep -c . <<<"$rows" || true)
     [ "$((10#$n))" -eq "$m" ] || pr_cache_refuse "trailer rows=$n but $m rows"
-    scope=$(awk '/^# scope=/ && !d { sub(/^# scope=/, ""); print; d = 1 }' "$f")
+    scope=$(awk '/^# scope=/ && !d { sub(/^# scope=/, ""); print; d = 1 }' <<<"$snap")
     case "$scope" in
         all) ;;
         "branch "?*)
@@ -1591,6 +1592,11 @@ reclaim_parked() {
     RESUME_HOLD_LOADED=0
     FRESH_LOCK_DOCS_LOADED=0
     FRESH_LOCK_DOCS_FAILED=0
+    if [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ]; then
+        echo "WARN clean-garden: parked $br moved during prune — kept ($wt)" >&2
+        note_stuck "$wt" "parked, and its branch moved during the prune"
+        SKIPPED=$((SKIPPED+1)); return 0
+    fi
     if worktree_held "$wt" 0 0 || branch_in_fresh_lock_doc "$br"; then
         keep_class "$wt" live
         echo "WARN clean-garden: parked $br gained a hold during prune (${WORKTREE_HOLD:-named by a live worker doc}) — kept ($wt)" >&2
@@ -1914,6 +1920,16 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ] && ! checkpoint_reclaim "$wt" "$br pr=$PR_STATE" "$br_tip"; then
             note_stuck "$wt" "unmerged, and its reclaim checkpoint could not be written"
             SKIPPED=$((SKIPPED+1)); continue
+        fi
+
+        if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ]; then
+            if worktree_fresh_locked "$wt" || worktree_in_use "$wt" \
+                || [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ]; then
+                keep_class "$wt" live
+                echo "WARN clean-garden: $br gained a hold or moved during prune — kept ($wt)" >&2
+                note_stuck "$wt" "unmerged, and a hold appeared during the prune"
+                SKIPPED=$((SKIPPED+1)); continue
+            fi
         fi
 
         if git -C "$PRIMARY_WORKTREE" worktree remove ${remove_args[@]+"${remove_args[@]}"} "$wt" >/dev/null 2>&1; then
