@@ -2684,7 +2684,7 @@ C17B_FLAGS_AWK="$C17B_PARSER_AWK"'
         k = split(t[2], names, ",")
         for (i = 1; i <= k; i++) { sub(/:+$/, "", names[i]); if (names[i] ~ /^[a-z][a-z0-9-]+$/) print c "--" names[i] }
     }
-    isp = parser(l) || (pend[c] && l ~ /^[[:space:]]*[^[:alnum:][:space:]]?--[a-z]/)
+    isp = parser(l) || (pend[c] && l ~ /^[[:space:]]*[^[:alnum:][:space:]]?-/)
     pend[c] = l ~ /(add_argument|\.option)\([[:space:]]*$/
     if (!isp) next
     if (arm(l)) { match(l, /^[[:space:]]*[-A-Za-z0-9=*|"[:space:]]+\)/); l = substr(l, RSTART, RLENGTH) }
@@ -2693,7 +2693,7 @@ C17B_FLAGS_AWK="$C17B_PARSER_AWK"'
 # shellcheck disable=SC2016  # awk program text
 C17B_SELFUSE_AWK="$C17B_PARSER_AWK"'
 /^[[:space:]]*(#|\/\/)/ { next }
-{ isp = parser($0) || (pend && $0 ~ /^[[:space:]]*[^[:alnum:][:space:]]?--[a-z]/); pend = $0 ~ /(add_argument|\.option)\([[:space:]]*$/ }
+{ isp = parser($0) || (pend && $0 ~ /^[[:space:]]*[^[:alnum:][:space:]]?-/); pend = $0 ~ /(add_argument|\.option)\([[:space:]]*$/ }
 isp { next }
 /echo|printf|print\(|help=|usage/ { next }
 has_flag($0, f) { found = 1 }
