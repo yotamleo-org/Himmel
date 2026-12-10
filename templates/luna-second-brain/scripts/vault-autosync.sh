@@ -225,7 +225,7 @@ _sync_remote() {
   git merge -q --no-edit "$up" && return 0
   ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 || git merge --abort >/dev/null 2>&1 || restored=0
   for p in ${dropped[@]+"${dropped[@]}"}; do
-    [ ! -e "$p" ] || [ "$(git hash-object --no-filters -- "$p")" = "$(git rev-parse -q --verify "HEAD:$p" 2>/dev/null)" ] || continue
+    [ ! -e "$p" ] || [ "$(git hash-object -- "$p")" = "$(git rev-parse -q --verify "HEAD:$p" 2>/dev/null)" ] || continue
     git cat-file blob "$up:$p" >"$p" || restored=0
   done
   if [ "$restored" = 1 ]; then

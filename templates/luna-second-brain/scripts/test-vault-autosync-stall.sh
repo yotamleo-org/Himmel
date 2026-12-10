@@ -463,6 +463,16 @@ assert_eq "S24d only the lane file is dirty" " M docs/guide.md" "$(git -C "$FV" 
 assert_eq "S24e the push does not happen" "no" "$(fx_synced)"
 assert_eq "S24f the stall alert fires" "$((before + 1))" "$(alert_count)"
 
+mkfix s24x
+git -C "$FV" config core.autocrlf true
+fx_remote notes.md theirs
+fx_remote docs/guide.md v2
+printf 'v2\n' >"$FV/docs/guide.md"
+printf 'ours\n' >"$FV/notes.md"
+fx_sync
+assert_eq "S24g a conflicting merge on a CRLF checkout: the dropped copy is back as it was" "v2" "$(tr -d '\r' <"$FV/docs/guide.md")"
+assert_eq "S24h and holds no CRLF it was never given" "0" "$(grep -c "$(printf '\r')" "$FV/docs/guide.md")"
+
 mkfix s25
 printf 'local-committed\n' >"$FV/docs/guide.md"
 git -C "$FV" commit -q -am "lane edit committed locally" --no-verify
