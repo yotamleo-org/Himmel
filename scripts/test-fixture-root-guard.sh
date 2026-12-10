@@ -66,6 +66,16 @@ printf '#!/bin/sh\ncase "$*" in *init*) exit 1;; esac\nexec %s "$@"\n' "$(comman
 chmod +x "$SHIM/git"
 if PATH="$SHIM:$PATH" frg_make_repo "$ROOT" repo-fail >/dev/null 2>&1; then fail "failed git init refused"; else pass "failed git init refused"; fi
 
+echo "ROW: a fixture is refused before git init when its root or path is wrong"
+mkdir -p "$ROOT/exists-dir"
+if frg_make_repo "" repo-noroot >/dev/null 2>&1; then fail "empty root refused"; else pass "empty root refused"; fi
+if [ -e /repo-noroot ]; then fail "empty root created nothing at /"; else pass "empty root created nothing at /"; fi
+if frg_make_repo "$OUTSIDE/missing-parent" repo-x >/dev/null 2>&1; then fail "missing root refused"; else pass "missing root refused"; fi
+for bad in "" "rel/path" "$ROOT/../escape" "$ROOT/exists-dir" "$OUTSIDE/new"; do
+    if frg_check_new "$ROOT" "$bad" 2>/dev/null; then fail "frg_check_new refuses [$bad]"; else pass "frg_check_new refuses [$bad]"; fi
+done
+if frg_check_new "$ROOT" "$ROOT/fresh-name" 2>/dev/null; then pass "frg_check_new accepts a new name under the root"; else fail "frg_check_new accepts a new name under the root"; fi
+
 echo "ROW: a git common dir outside the root is refused"
 if ! { git init -q "$OUTSIDE/real" && git -C "$OUTSIDE/real" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base \
     && git -C "$OUTSIDE/real" worktree add -q "$ROOT/linked" -b linked; }; then echo "setup: outside repo fixture failed" >&2; exit 1; fi
@@ -189,7 +199,7 @@ fx param "run() {
 fx nobash "$PRE
 run() { ( cd \"\$R\" && \"\$CLEAN_GARDEN\" prune ); }"
 fx envprefix "$PRE
-run() { ( cd \"\$R\" && FORGE=github timeout 60 env X=1 bash \"\$CLEAN_GARDEN\" prune ); }"
+run() { ( cd \"\$R\" && FORGE=github nohup env X=1 bash \"\$CLEAN_GARDEN\" prune ); }"
 # shellcheck disable=SC2016
 fx sweep 'SWEEP="$HERE/close-sweep.sh"
 run_sweep() { CLOSE_SWEEP_STATE_DIR="$1" bash "$SWEEP" --drain; }'
