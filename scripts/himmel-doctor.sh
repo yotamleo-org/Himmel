@@ -2920,6 +2920,7 @@ c129_heal() {
         case " $ran " in *" $heal "*) continue ;; esac
         read -r -a argv <<< "$heal"
         case "${argv[0]}:${argv[1]:-}" in bash:scripts/*) ;; *) echo "  C129 --fix: refusing the heal for $id, it is not a 'bash scripts/...' command: $heal"; continue ;; esac
+        case "${argv[1]}" in *..*) echo "  C129 --fix: refusing the heal for $id, its script path climbs out of scripts/: $heal"; continue ;; esac
         ran="$ran $heal"
         echo "  C129 --fix: healing $id with: $heal"
         (cd "$root" && "${argv[@]}" >/dev/null 2>&1) || echo "  C129 --fix: the heal for $id exited non-zero"

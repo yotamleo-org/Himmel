@@ -237,4 +237,20 @@ check "17 that disarm succeeds" "$rc" 0
 check "17 and removes the unit files" "$(find "$W/units" -type f | wc -l | tr -d ' ')" 0
 contains "17 a timer that runs but is not enabled is still stopped by disarm" "$(cat "$PULSE_CALLS")" "disable --now himmel-state-pulse.timer"
 
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo aaa > "$W/head"; echo "BEHIND:pending" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+contains "18 a state left at pending by a killed sync is synced again, head unchanged" "$calls" "sync --files"
+lacks "18 and is not sent to a heal that has nothing to heal" "$calls" "--heal"
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo bbb > "$W/head"; echo "BEHIND:unverified" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+contains "18 the same with a moved origin/main and an unverified marker" "$calls" "sync --files"
+lacks "18 and again no heal" "$calls" "--heal"
+check "18 and the new head is recorded" "$(cat "$PULSE_STATE_DIR/state-pulse-head")" bbb
+
+mkdir -p "$W/noflock"
+for f in /usr/bin/*; do [ "${f##*/}" = flock ] || ln -sf "$f" "$W/noflock/${f##*/}"; done
+fresh; out="$(PATH="$W/noflock" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
+check "19 a missing flock fails the run" "$rc" 1
+contains "19 and says so" "$out" "the file-lock tool is not installed"
+contains "19 and raises the CRITICAL alert" "$calls" "alert fail station-pulse the file-lock tool is not installed"
+lacks "19 and runs no step unguarded" "$calls" "sync"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

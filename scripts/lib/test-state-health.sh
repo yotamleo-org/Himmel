@@ -105,4 +105,7 @@ rm -f "$W/health/race.json"; state_health_record "$W/health" race 3 boom 1000
 i=0; while [ "$i" -lt 10 ]; do state_health_skip "$W/health" race 1001 & i=$((i+1)); done; state_health_record "$W/health" race 0 built 1002 & wait
 contains "14 a build racing ten skips is never lost: its ok time survives" "$(cat "$W/health/race.json")" '"last_ok_ts":1002'
 
+printf '{"id":"zz","last_rc":0,"last_ts":1,"last_ok_ts":12345678901234567,"consecutive_skips":0,"note":""}\n' > "$W/health/zz.json"
+contains "16 a seventeen-digit last_ok_ts is CRITICAL, not skipped" "$(state_health_eval "$W/zz.tsv" "$W/health" 1000000 2>&1)" "CRITICAL zz malformed last_ok_ts"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

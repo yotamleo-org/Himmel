@@ -70,7 +70,7 @@ step_station() {
     head="$("${PULSE_GIT:-git}" -C "$repo" rev-parse origin/main 2>/dev/null)" || { step_done station_sync 1 "origin/main not readable"; return 0; }
     rec="$(cat "$STATE_DIR/state-pulse-head" 2>/dev/null)"; cur="$(cat "$statefile" 2>/dev/null)"
     behind=0
-    case "$cur" in BEHIND:*) behind="$(printf '%s\n' "${cur#BEHIND:}" | tr ',' '\n' | grep -vc '_stale$')" ;; esac
+    case "$cur" in BEHIND:*) behind="$(printf '%s\n' "${cur#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork|bypass_daemon-.*)$')" ;; esac
     if [ "$behind" -gt 0 ]; then
         if [ -z "$bucket" ]; then step_skip station_sync "heal-no-chief-doc"; return 0; fi
         step_run station_sync 900 "${sync[@]}" --heal --bucket "$bucket" --chief "$stem"
@@ -84,7 +84,7 @@ step_station() {
     filelist="$STATE_DIR/state-pulse-files.txt"
     if [ "$rec" = "$head" ]; then
         case "$cur" in
-            *_stale*)
+            BEHIND:*)
                 : > "$filelist" || { step_done station_sync 1 "cannot write $filelist"; return 0; }
                 step_run station_sync 900 "${sync[@]}" --files "$filelist"
                 rm -f "$filelist"
@@ -151,6 +151,11 @@ step_focus_board() {
 cmd_run() {
     local repo doc="" bucket="" stem=""
     mkdir -p "$STATE_DIR" "$HEALTH_DIR" || return 1
+    if ! command -v flock >/dev/null 2>&1; then
+        echo "station-state-pulse: FAILED the file-lock tool is not installed, so no run can be guarded" >&2
+        CADENCE_ALERT_SEVERITY=CRITICAL bash "$ALERT" fail station-pulse "the file-lock tool is not installed" "$LOG" || true
+        return 1
+    fi
     # prim-ok: one non-blocking lock held on fd 8 for the whole run, so the timer and the cron line never overlap
     exec 8>"$STATE_DIR/state-pulse.lock"
     # prim-ok: a run in flight owns the pulse; a second one exits quietly

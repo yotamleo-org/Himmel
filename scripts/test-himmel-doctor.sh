@@ -2881,6 +2881,10 @@ out="$(c129_fix "$t/noheal.tsv")"
 if grepq "$out" -F 'FAIL C129-state-health'; then pass "C129 --fix whose heal changes nothing -> still FAIL"; else fail "C129 --fix no effect -> $(printf '%s' "$out" | head -5)"; fi
 out="$(c129_fix "$t/badheal.tsv")"
 if grepq "$out" -F 'refusing the heal for old' && grepq "$out" -F 'FAIL C129-state-health' && [ -e "$t/healroot/scripts/heal-old.sh" ]; then pass "C129 --fix refuses a heal that is not a 'bash scripts/' command"; else fail "C129 --fix bad heal -> $(printf '%s' "$out" | head -5)"; fi
+printf '#!/usr/bin/env bash\n: > "%s/escaped"\n' "$t" > "$t/healroot/escape.sh"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/../escape.sh\to\n' > "$t/dotdot.tsv"
+out="$(c129_fix "$t/dotdot.tsv")"
+if grepq "$out" -F 'refusing the heal for old' && [ ! -e "$t/escaped" ]; then pass "C129 --fix refuses a heal script path that climbs out of scripts/"; else fail "C129 --fix dotdot heal -> $(printf '%s' "$out" | head -5)"; fi
 if [ "$(id -u)" -ne 0 ]; then
     printf '#!/usr/bin/env bash\nchmod 000 "%s/lockme.tsv"\n' "$t" > "$t/healroot/scripts/heal-lock.sh"
     printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/heal-lock.sh\to\n' > "$t/lockme.tsv"

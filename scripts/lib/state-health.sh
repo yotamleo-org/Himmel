@@ -50,6 +50,7 @@ EOF
         hj="$hdir/$hid.json"
         rc=""; ok=""; skips=""
         if [ -r "$hj" ]; then rc="$(_sh_num "$hj" last_rc)"; ok="$(_sh_num "$hj" last_ok_ts)"; skips="$(_sh_num "$hj" consecutive_skips)"; fi
+        if [ -r "$hj" ] && grep -Eq '"last_ok_ts":[0-9]{16,}' "$hj"; then echo "CRITICAL $id malformed last_ok_ts"; fi
         mt=""
         if [ -e "$file" ]; then mt="$(_sh_mtime "$file")"; fi
         if [ "${skips:-0}" -ge 2 ]; then echo "WARN $id skipped_x$skips"; fi
