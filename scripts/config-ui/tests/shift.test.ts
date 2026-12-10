@@ -1,5 +1,5 @@
 // shift.ts — the shift helper: the cut rule, shifts.jsonl under one writer, the span-and-attribution function.
-import { test, expect, afterEach } from "bun:test";
+import { test, expect, afterEach, setSystemTime } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -900,11 +900,12 @@ test("12527: a PR merged seconds after the registration goes to the active chief
   expect(Object.fromEntries(Object.entries(a.perChief).filter(([, v]) => v.length))).toEqual({ "chief-a": [1] });
 });
 
-const LEGACY_DAY = (() => { const d = new Date(Date.now() - 86_400_000), p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })();
+const LEGACY_OPENED_MIN_AGO = 50;
 const legacyChief = (root: string) => {
-  const name = `${KP}-nextleg-${LEGACY_DAY}IS-recovery-chief`, dir = join(root, "yotamleo", "himmel");
+  const at = new Date(Date.now() - LEGACY_OPENED_MIN_AGO * MIN_MS), p2 = (n: number) => String(n).padStart(2, "0");
+  const name = `${KP}-nextleg-${at.getFullYear()}-${p2(at.getMonth() + 1)}-${p2(at.getDate())}IS-recovery-chief`, dir = join(root, "yotamleo", "himmel");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `${name}.md`), doc("x", ["- 12:00 LIVE — up"]));
+  writeFileSync(join(dir, `${name}.md`), doc("x", [`- ${p2(at.getHours())}:${p2(at.getMinutes())} LIVE — up`]));
   const lock = join(root, ".locks", "queue", `yotamleo__himmel__${name}.lock`);
   mkdirSync(lock, { recursive: true });
   writeFileSync(join(lock, "owner.json"), JSON.stringify({ session: "s", handover: join(dir, `${name}.md`), heartbeat: new Date().toISOString() }));
@@ -913,7 +914,7 @@ const legacyChief = (root: string) => {
 const minutesAgo = (m: number) => new Date(Date.now() - m * MIN_MS).toISOString();
 const chiefsByName = (v: View) => Object.fromEntries(v.chiefs.map((c) => [c.name, c.prs]));
 
-test("12527: GET /api/shift credits PRs merged after the registered chief's registration to it, and a retired chief that never wrapped keeps only the earlier ones", async () => {
+const creditsScenario = async () => {
   const prs = [{ number: 11, title: "a", mergedAt: minutesAgo(30), headRefName: "a" }, { number: 12, title: "b", mergedAt: minutesAgo(2), headRefName: "b" }];
   const cp = cpRegistry({ "chief-neon": { ...neon, registered_at: minutesAgo(10) } });
   const wired = boot({ prs, cp });
@@ -925,6 +926,14 @@ test("12527: GET /api/shift credits PRs merged after the registered chief's regi
   const bare = boot({ prs, cp: join(tmp(), "no-registry") });
   const bareLegacy = legacyChief(bare.root);
   expect(chiefsByName(await (await getShift(bare.s.port)).json())).toEqual({ [bareLegacy]: [11, 12] });
+};
+
+test("12527: GET /api/shift credits PRs merged after the registered chief's registration to it, and a retired chief that never wrapped keeps only the earlier ones", creditsScenario);
+
+test("12527: the attribution holds with the clock frozen just after a 20:00 cut", async () => {
+  const t = new Date(); t.setHours(20, 15, 0, 0);
+  setSystemTime(t);
+  try { await creditsScenario(); } finally { setSystemTime(); }
 });
 
 test("12527: the CLI poll writes the closed shift's attribution from the registered chief, not the retired chief's open span", async () => {
