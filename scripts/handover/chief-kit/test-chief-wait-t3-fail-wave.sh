@@ -33,6 +33,7 @@ EOF
 cat > "$STUB/tf.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB/tf.calls"
+[ -z "${T3F_STUB_DELAY:-}" ] || sleep "$T3F_STUB_DELAY"
 [ ! -f "$STUB/tf.out" ] || cat "$STUB/tf.out"
 exit "$(cat "$STUB/tf.rc" 2>/dev/null || echo 0)"
 EOF
@@ -90,6 +91,7 @@ reset_case() { rm -f "$STUB"/tf.out "$STUB"/tf.rc "$STUB"/tf.calls; set_now "$T0
 calls() { [ -f "$STUB/tf.calls" ] || { echo 0; return; }; wc -l < "$STUB/tf.calls" | tr -d '[:space:]'; }
 have_state() { [ -s "$I.wait.t3fail.state" ]; }
 have_calls() { [ "$(calls)" -ge "$1" ]; }
+have_rep() { [ -s "$I.wait.t3fail.rep" ]; }
 wakes() { grep '^WAKE ' "$1" | paste -sd'|' -; }
 nwakes() { grep -c '^WAKE ' "$1" || true; }
 row() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$KP-$1" "$2" "$3" "$4" "$5" "${6:--}"; }
@@ -189,6 +191,7 @@ set_now $((T0 + 100))
 row 901 ta run:ta:2 rate_limit 429 > "$STUB/tf.out"
 start "$I" "$WORK/s6b.out" --doc "$FD"
 wait_cond have_calls 3 || fail "the helper did not run 3 times (line $LINENO)"
+wait_cond have_rep || fail "(S6) the suppressed repeat was never counted"
 check "(S6) a new run, same thread and same class and code, wakes nothing" "running|0|none" "$(still_running "$WPID")|$(nwakes "$WORK/s6b.out")|$(ls "$I.wait.t3fail.state" 2>/dev/null || echo none)"
 check "(S6) the suppressed repeat is counted" "1" "$(cat "$I.wait.t3fail.rep")"
 stop_waiter "$WPID"
@@ -361,12 +364,9 @@ CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY K
 INSERT INTO orchestration_v2_projection_turn_items VALUES ('i', 'run:td:4', 'error', '{"failure":{"class":"rate_limit","code":"429","message":"x"}}', '2026-12-02');
 SQL
 export T3_CTX_DB="$DB" T3_SEND_PROJECT="$PROJ"
-(
-    unset CHIEF_WAIT_T3_FAIL
-    start "$I" "$WORK/s14.out" --doc "$FD"
-    echo "$WPID" > "$WORK/s14.pid"
-)
-WPID="$(cat "$WORK/s14.pid")"
+unset CHIEF_WAIT_T3_FAIL
+start "$I" "$WORK/s14.out" --doc "$FD"
+export CHIEF_WAIT_T3_FAIL="$STUB/tf.sh"
 wait_cond have_state || fail "(S14) the default projection recorded no failure"
 set_now $((T0 + 21))
 wait_exit "$WPID"
@@ -378,12 +378,9 @@ reset_case
 plain s15
 FD="$PROJ/chief.md"
 rm -f "$STUB/tf.default.calls"
-(
-    export CHIEF_WAIT_T3_FAIL=""
-    start "$I" "$WORK/s15.out" --doc "$FD"
-    echo "$WPID" > "$WORK/s15.pid"
-)
-WPID="$(cat "$WORK/s15.pid")"
+export CHIEF_WAIT_T3_FAIL=""
+start "$I" "$WORK/s15.out" --doc "$FD"
+export CHIEF_WAIT_T3_FAIL="$STUB/tf.sh"
 sleep 1.5
 check "(S15) an empty CHIEF_WAIT_T3_FAIL disables the failure read even with a failing run in the database" "none|0" "$(have_state && echo recorded || echo none)|$(nwakes "$WORK/s15.out")"
 stop_waiter "$WPID"
