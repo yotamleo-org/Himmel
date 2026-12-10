@@ -44,7 +44,7 @@ cd "$W" || exit 1
 # shellcheck source=scripts/lib/testlib-fixture-root-guard.sh
 # shellcheck disable=SC1091
 . "$ROOT/scripts/lib/testlib-fixture-root-guard.sh"
-FRG_CHECK_HOME=1
+export FRG_CHECK_HOME=1
 unset CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON DEDUPE_PLUGIN_INSTALLS_BIN
 export HANDOVER_DIR="$W/handovers"; mkdir -p "$HANDOVER_DIR/u/p"
 PROJECTS="$W/projects"; mkdir -p "$PROJECTS/-x"
@@ -151,18 +151,28 @@ export CLOSE_SWEEP_PID_WAIT=0
 
 reset_logs() { rm -f "$GH_LOG" "$GIT_LOG" "$ORDER_LOG" "$DIGEST_LOG" "$REAP_LOG" "$CAPTURE_LOG" "$PRCACHE_LOG" "$CLEAN_LOG" "$FAKE_REMOTE_HEADS" "$W"/prcache/*.rows; unset DIGEST_KILL_AT DIGEST_SLEEP FETCH_HOOK FETCH_FAIL REAL_FETCH PRCACHE_FAIL PRCACHE_NWO GIT_REFUSE CLEAN_SH_BIN; }
 
+sweep_under() {
+    local p="${1-}" c rw
+    case "$p/" in */../*|*/./*) return 1 ;; esac
+    case "$p" in "$W"/*) ;; *) return 1 ;; esac
+    [ -e "$p" ] || return 0
+    c=$(canon_path "$p" 2>/dev/null) || c=$(canon_path "$(dirname "$p")" 2>/dev/null) || return 1
+    rw=$(canon_path "$W") || return 1
+    case "$c/" in "$rw"/*) ;; *) return 1 ;; esac
+}
 sweep_guard() {
-    local state="${1-}" f repo wt
-    case "$state" in "$W"/*) ;; *) echo "FAIL: sweep state dir [$state] is outside $W" >&2; return 1 ;; esac
-    case "$HOME" in "$W"/*) ;; *) echo "FAIL: HOME [$HOME] is outside $W" >&2; return 1 ;; esac
+    local state="${1-}" f repo wt wts
+    sweep_under "$state" || { echo "FAIL: sweep state dir [$state] is outside $W" >&2; return 1; }
+    sweep_under "$HOME" || { echo "FAIL: HOME [$HOME] is outside $W" >&2; return 1; }
     for f in "$state"/pending/*.json "$state"/failed/*.json; do
         [ -f "$f" ] || continue
         repo=$(jq -r '.repo // ""' "$f") || return 1
         [ -z "$repo" ] || frg_check "$W" "$repo" || return 1
+        wts=$(jq -r '.worktrees // ""' "$f") || return 1
         while IFS= read -r wt; do
             [ -z "$wt" ] && continue
-            case "$wt" in "$W"/*) ;; *) echo "FAIL: record worktree [$wt] is outside $W" >&2; return 1 ;; esac
-        done < <(jq -r '.worktrees // ""' "$f")
+            sweep_under "$wt" || { echo "FAIL: record worktree [$wt] is outside $W" >&2; return 1; }
+        done <<< "$wts"
     done
 }
 mk_repo() {

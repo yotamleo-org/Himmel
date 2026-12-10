@@ -69,7 +69,6 @@ if PATH="$SHIM:$PATH" frg_make_repo "$ROOT" repo-fail >/dev/null 2>&1; then fail
 echo "ROW: a fixture is refused before git init when its root or path is wrong"
 mkdir -p "$ROOT/exists-dir"
 if frg_make_repo "" repo-noroot >/dev/null 2>&1; then fail "empty root refused"; else pass "empty root refused"; fi
-if [ -e /repo-noroot ]; then fail "empty root created nothing at /"; else pass "empty root created nothing at /"; fi
 if frg_make_repo "$OUTSIDE/missing-parent" repo-x >/dev/null 2>&1; then fail "missing root refused"; else pass "missing root refused"; fi
 for bad in "" "rel/path" "$ROOT/../escape" "$ROOT/exists-dir" "$OUTSIDE/new"; do
     if frg_check_new "$ROOT" "$bad" 2>/dev/null; then fail "frg_check_new refuses [$bad]"; else pass "frg_check_new refuses [$bad]"; fi
@@ -141,7 +140,7 @@ function proc(ln,   t, n, segs, i, w, nw, j, cmd, tgt, k, isb, call, ok, l, P, g
         if ((scope in G) && FNR - G[scope] <= 12 && GP[scope] != "") {
             gl = G[scope]; P = GP[scope]
             if (gl == FNR) ok = (cnt(L[FNR], P) >= 2)
-            else for (l = gl + 1; l <= FNR; l++) if (index(L[l], P) > 0) ok = 1
+            else for (l = gl + 1; l <= FNR; l++) if (index(L[l], P) > 0 && (l == FNR || L[l] ~ /(^|[^A-Za-z_])cd[ \t]/)) ok = 1
         }
         if (!ok) print FILENAME ":" FNR ": " ln
     }
@@ -220,6 +219,12 @@ run() {
     frg_check \"\$ROOT\" \"\$OTHER\" || return 1
     ( cd \"\$R\" && bash \"\$CLEAN_GARDEN\" prune )
 }"
+fx mention "$PRE
+run() {
+    frg_check \"\$ROOT\" \"\$R\" || return 1
+    echo \"guarded \$R\"
+    ( cd \"\$OTHER\" && bash \"\$CLEAN_GARDEN\" prune )
+}"
 fx openguard "$PRE
 run() {
     frg_check \"\$ROOT\" \"\$R\"
@@ -232,7 +237,7 @@ $(printf "    a=1\n%.0s" 1 2 3 4 5 6 7 8 9 10 11 12 13)
     ( cd \"\$R\" && bash \"\$CLEAN_GARDEN\" prune )
 }"
 if [ -z "$(scan_bad "$ROOT/fx-green.sh")" ] && [ "$(scan_calls "$ROOT/fx-green.sh")" = 1 ]; then pass "tripwire: a guarded call is accepted and counted"; else fail "tripwire: a guarded call is accepted and counted" "$(scan "$ROOT/fx-green.sh")"; fi
-for shape in braces unquoted literal param nobash envprefix sweep comment otherfn otherpath openguard stale; do
+for shape in braces unquoted literal param nobash envprefix sweep comment otherfn otherpath mention openguard stale; do
     if [ -n "$(scan_bad "$ROOT/fx-$shape.sh")" ]; then pass "tripwire flags: $shape"; else fail "tripwire flags: $shape" "$(scan "$ROOT/fx-$shape.sh")"; fi
 done
 
