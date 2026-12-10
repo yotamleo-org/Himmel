@@ -60,6 +60,7 @@ STUBS="$TMP_ROOT/bin"
 mkdir -p "$STUBS"
 for t in nice ionice taskpolicy; do printf '#!/bin/sh\nexit 0\n' >"$STUBS/$t"; chmod +x "$STUBS/$t"; done
 export PATH="$STUBS:$PATH"
+export TMP_REAP_CADENCE_UNAME=Linux
 
 run() { OUT="$(bash "$SCRIPT" "$@" 2>&1)"; RC=$?; }
 rows() { local n; n="$(grep -c "# HIMMEL-TmpReap$" "$CSTATE/crontab" 2>/dev/null)"; echo "${n:-0}"; }
@@ -163,6 +164,7 @@ else
     pass "(no flock on this host: the flock path is skipped, the mkdir fallback below covers it)"
 fi
 export TMP_REAP_CADENCE_NO_FLOCK=1
+BASE_RAN="$(wc -l <"$RAN" | tr -d ' ')"
 LOCKD="$TMP_REAP_CADENCE_LOCK.d"
 mkdir -p "$LOCKD"
 sleep 20 &
@@ -171,12 +173,12 @@ printf '%s\n' "$LIVE_PID" >"$LOCKD/pid"
 run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
 assert_rc "no flock: a live holder skips the run, rc 0" 0 "$RC"
 assert_contains "no flock: the skip names the holder" "pid $LIVE_PID" "$OUT"
-[ "$(wc -l <"$RAN" | tr -d ' ')" = 2 ] && pass "no flock: the skipped run did not execute" || fail "no flock: the skipped run did not execute" "$(cat "$RAN")"
+[ "$(wc -l <"$RAN" | tr -d ' ')" = "$BASE_RAN" ] && pass "no flock: the skipped run did not execute" || fail "no flock: the skipped run did not execute" "$(cat "$RAN")"
 kill "$LIVE_PID" 2>/dev/null
 wait "$LIVE_PID" 2>/dev/null
 run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
 assert_rc "no flock: a dead holder's lock is taken over" 0 "$RC"
-[ "$(wc -l <"$RAN" | tr -d ' ')" = 3 ] && pass "no flock: the stale lock did not block the run" || fail "no flock: the stale lock did not block the run" "$(cat "$RAN")"
+[ "$(wc -l <"$RAN" | tr -d ' ')" = "$((BASE_RAN + 1))" ] && pass "no flock: the stale lock did not block the run" || fail "no flock: the stale lock did not block the run" "$(cat "$RAN")"
 [ ! -e "$LOCKD" ] && pass "no flock: the lock dir is released on exit" || fail "no flock: the lock dir is released on exit"
 mkdir -p "$LOCKD"
 run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"

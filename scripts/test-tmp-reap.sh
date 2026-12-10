@@ -586,6 +586,15 @@ exists "19. a dir a process's ps eww env names is kept" "$DK/run.macenv"
 exists "19. a dir a process's argv names is kept" "$DK/run.macargv"
 exists "19. a dir lsof lists as open is kept" "$DK/run.maclsof"
 absent "19. an unreferenced old dir is reaped" "$DK/run.macfree"
+mkdir -p "$ROOT/mog-run.priv"; printf 'x\n' > "$ROOT/mog-run.priv/f"; old "$ROOT/mog-run.priv/f" "$ROOT/mog-run.priv"
+printf '#!/bin/sh\necho p1\necho n/private%s/mog-run.priv/f\n' "$ROOT" > "$DST/lsof"
+out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin dreap --apply)"
+exists "19. an lsof path through /private (macOS /tmp -> /private/tmp) keeps the dir" "$ROOT/mog-run.priv"
+printf '#!/bin/sh\necho "sleep 120 HOME=/x"\nexit 1\n' > "$DST/ps"
+fresh_disk run.macfree
+out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin dreap --apply)"; rc=$?
+check "19. a failing ps with partial output refuses --apply (rc 2)" "$rc" 2
+exists "19. ... and reaps nothing" "$DK/run.macfree"
 printf '#!/bin/sh\nexit 0\n' > "$DST/ps"
 fresh_disk run.macfree
 out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin dreap --apply)"; rc=$?
@@ -616,6 +625,9 @@ mkdir -p "$DJ/t3-open-$(t3h thread-open)"; printf '999999 5\n' > "$DJ/t3-open-$(
 printf '#!/bin/sh\nexit 1\n' > "$F3"
 out="$(TMP_REAP_T3_BIN="$F3" dreap --apply)"
 exists "20. an unreadable thread list keeps every t3-* dir (never guess)" "$DJ/t3-open-$(t3h thread-open)"
+printf '#!/bin/sh\necho "[{\\"settled\\":false}]"\n' > "$F3"
+out="$(TMP_REAP_T3_BIN="$F3" dreap --apply)"
+exists "20. a thread entry with no string threadId makes the list unreadable (kept)" "$DJ/t3-open-$(t3h thread-open)"
 out="$(dreap --apply)"
 absent "20. no t3 binary: the holder alone decides (reaped)" "$DJ/t3-open-$(t3h thread-open)"
 
@@ -677,6 +689,8 @@ out="$(reap --apply --session "$DEAD")"
 absent "23. a scoped apply does not write the status file" "$TMP_REAP_STATUS_FILE"
 out="$(reap --max-reap x)"; rc=$?
 check "23. non-numeric --max-reap rc 2" "$rc" 2
+out="$(reap --max-reap 99999999999999999999)"; rc=$?
+check "23. an oversized --max-reap rc 2" "$rc" 2
 out="$(reap --max-reap 08)"; rc=$?
 check "23. a zero-led --max-reap is decimal, not octal (rc 0)" "$rc" 0
 

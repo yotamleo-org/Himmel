@@ -34,6 +34,7 @@ while [ "$#" -gt 0 ]; do
         --apply) APPLY=1 ;;
         --max-reap) shift; MAX_REAP="${1:-}"
                    case "$MAX_REAP" in ''|*[!0-9]*) usage >&2; exit 2 ;; esac
+                   [ "${#MAX_REAP}" -le 9 ] || { usage >&2; exit 2; }
                    MAX_REAP=$((10#$MAX_REAP)) ;;
         -h|--help) usage; exit 0 ;;
         --judge)   shift; SCOPE_JUDGE="${1:-}"
@@ -148,16 +149,19 @@ detached() {
 }
 ENV_GREP='^(TMPDIR|HIMMEL_[A-Z0-9_]*_DIR)='
 census_darwin_raw() {
-    local me="${TMP_REAP_UID:-$(id -u)}" psout lsout
-    psout="$(ps eww -ax -o command= 2>/dev/null)"
+    local me="${TMP_REAP_UID:-$(id -u)}" psout lsout p
+    psout="$(ps eww -ax -o command= 2>/dev/null)" || psout=""
     lsout="$(lsof -n -P -u "$me" -Fn 2>/dev/null)"
     if [ -z "$psout" ] || [ -z "$lsout" ]; then
-        echo "tmp-reap: ps eww / lsof read no process; refusing --apply" >&2
+        echo "tmp-reap: ps eww / lsof read no process (or ps failed); refusing --apply" >&2
         [ "$APPLY" = 1 ] && exit 2
         return 0
     fi
     printf '%s\n' "$psout" | tr ' ' '\n'
-    printf '%s\n' "$lsout" | sed -n 's/^n//p'
+    printf '%s\n' "$lsout" | sed -n 's/^n//p' | while IFS= read -r p; do
+        printf '%s\n' "$p"
+        case "$p" in /private/*) printf '%s\n' "${p#/private}" ;; esac
+    done
     printf '%s\n' "$psout" | tr ' ' '\n' | grep -E "$ENV_GREP" | sed 's/^[^=]*=/@@env /'
 }
 census() {
@@ -252,7 +256,7 @@ t3_read() {
     [ -x "$T3_BIN" ] || return 0
     T3_STATE=unknown
     list="$("$T3_BIN" thread list --json --project "$REPO" 2>/dev/null)" || return 0
-    printf '%s' "$list" | jq -e 'type == "array"' >/dev/null 2>&1 || return 0
+    printf '%s' "$list" | jq -e 'type == "array" and all(.[]; (.threadId | type) == "string")' >/dev/null 2>&1 || return 0
     ids="$(printf '%s' "$list" | jq -r '.[] | select(.settled != true) | .threadId' 2>/dev/null)" || return 0
     while IFS= read -r id; do
         [ -n "$id" ] || continue
@@ -560,7 +564,7 @@ write_status() {
     local prev="" drained="" now_iso
     now_iso="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     [ -f "$STATUS_FILE" ] && drained="$(jq -r '.last_drained_at // empty' "$STATUS_FILE" 2>/dev/null)"
-    [ "$REMAINING" -ne 0 ] || drained="$now_iso"
+    [ "$REMAINING" -ne 0 ] || [ "$failed" -ne 0 ] || drained="$now_iso"
     prev="$(jq -cn --arg at "$now_iso" --argjson epoch "$NOW" --arg drained "$drained" --arg max "$MAX_REAP" \
         --argjson reaped "$reaped" --argjson failed "$failed" --argjson kept "$KEPT" --argjson remaining "$REMAINING" \
         '{last_run_at:$at, last_run_epoch:$epoch, last_drained_at:(if $drained == "" then null else $drained end),

@@ -34,7 +34,7 @@ else
     esac
   done
 fi
-case "$SUBCMD" in arm | status | disarm | lock) ;; *) echo "usage: tmp-reap-cadence.sh arm|status|disarm [--dry-run]" >&2; exit 1 ;; esac
+case "$SUBCMD" in arm | status | disarm | lock) ;; *) echo "usage: tmp-reap-cadence.sh arm|status|disarm [--dry-run] | lock -- <command> [args]" >&2; exit 1 ;; esac
 
 cmd_lock() {
   local rc=0 owner
@@ -58,8 +58,8 @@ cmd_lock() {
     stale_tried=1
     rm -rf "$LOCK.d"
   done
-  printf '%s\n' "$$" >"$LOCK.d/pid"
   trap 'rm -rf "$LOCK.d"' EXIT
+  printf '%s\n' "$$" >"$LOCK.d/pid" || { echo "tmp-reap-cadence: cannot record the lock owner in $LOCK.d; skipping this run"; exit 0; }
   "$@" || rc=$?
   exit "$rc"
 }
