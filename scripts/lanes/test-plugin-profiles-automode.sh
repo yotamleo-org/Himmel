@@ -55,8 +55,7 @@ TOOLING=$(jq -r '((.autoMode.environment // []) + (.autoMode.allow // []))[] | s
 GOT_PATHS=$(grep -oE '[A-Za-z0-9._/-]*/[A-Za-z0-9._/-]*' <<<"$TOOLING" | sed 's/\.$//' | sort -u)
 WANT_PATHS=$(printf '%s\n' /tmp "$ANCHOR/.claude/worktrees/" "$ANCHOR/marketplace/plugins/himmel-bus/bin/bus" \
     "$ANCHOR/scripts/check-ci.sh" "$ANCHOR/scripts/handover/chief-kit/append-results.sh" "$ANCHOR/scripts/lib/vmsdk.py" \
-    "$ANCHOR/scripts/quiet-run.sh" "$ANCHOR/scripts/vm/guest-exec.sh" "$ANCHOR/scripts/vm/vm-lock.sh" \
-    "$ANCHOR/scripts/vm/claudex-guest.sh" | sort -u)
+    "$ANCHOR/scripts/quiet-run.sh" "$ANCHOR/scripts/vm/guest-exec.sh" "$ANCHOR/scripts/vm/vm-lock.sh" | sort -u)
 [ -n "$GOT_PATHS" ] && [ "$GOT_PATHS" = "$WANT_PATHS" ] && ok "T2 the trust text names exactly the expected anchor-absolute paths" \
     || bad "T2 named paths drifted: got [$(printf '%s' "$GOT_PATHS" | tr '\n' ' ')]"
 jq -e '[.autoMode.environment[] | select(startswith("Trusted repo tooling:"))] | length == 1 and all(test("Not covered:.*GO, verdict and merge scripts.*push wrappers.*settings writers.*secrets helpers.*worktree.*branch changed"))' "$TMP/impl.json" >/dev/null 2>&1 \
