@@ -395,7 +395,7 @@ case " $CADENCE_RUNNER_BASENAMES " in
 esac
 
 echo "[test-drift-fix-cadence] the drift-fix runbook brings every fork current"
-runbook=$(cat "$SCRIPT_DIR/../../.claude/commands/drift-fix.md")
+runbook=$(cat "$SCRIPT_DIR/../../.claude/commands/drift-fix.md" "$SCRIPT_DIR"/drift-fix-ref/*.md)
 assert_has "$runbook" "fork-rebase step" "runbook has a fork-rebase step"
 assert_has "$runbook" "REBASED in this fix" "runbook reports a fork as CURRENT, REBASED in this fix or HELD"
 assert_has "$runbook" "operator hold" "runbook leaves a fork behind only for an operator hold"

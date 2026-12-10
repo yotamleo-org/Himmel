@@ -16,8 +16,6 @@ marketplace/plugins/obsidian-triage/skills/luna-ingest/SKILL.md	split tracked by
 marketplace/plugins/obsidian-triage/commands/archive-clips.md	over the 20,000 cap, no split ticket yet
 marketplace/plugins/obsidian-triage/commands/harvest-clips.md	over the 20,000 cap, no split ticket yet
 marketplace/plugins/obsidian-triage/commands/triage-clips.md	over the 20,000 cap, no split ticket yet
-.claude/commands/drift-fix.md	over the 20,000 cap, no split ticket yet
-.claude/commands/upstream-file.md	over the 20,000 cap, no split ticket yet
 marketplace/plugins/lean-skills/skills/brainstorming/visual-companion.md	upstream-owned fork (superpowers), see marketplace/plugins/lean-skills/VENDORED.md
 marketplace/plugins/lean-skills/skills/requesting-code-review/code-reviewer.md	upstream-owned fork (superpowers), see marketplace/plugins/lean-skills/VENDORED.md
 marketplace/plugins/lean-skills/skills/subagent-driven-development/implementer-prompt.md	upstream-owned fork (superpowers), see marketplace/plugins/lean-skills/VENDORED.md
