@@ -4,8 +4,33 @@ import { browseLine } from '../browse-line.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import type { JiraTransition } from '../types.js';
 import { CreatePartial, runCreate, type CreateOptions } from '../operations/create.js';
-import { findTransition, TransitionNotFound, transitionIssue } from './transition.js';
+import { closeTargetGuard, findTransition, isUnfulfilled, TransitionNotFound, transitionIssue, unfulfilledStatus } from './transition.js';
 import { DROP_ONLY, isDropClose, keepCheck, KeepRecordRefused, KeepUsage, openOnly } from './keep-gate.js';
+
+const MOVE_HINT = 'A move files a new key and these pointers do not follow it: re-point them first, or have the operator waive them with --operator-waive "<reason>". Nothing was written.';
+
+function checkCloseGuard(srcKey: string, closing: JiraTransition | undefined, operatorWaive: string | undefined): void {
+  if (!closing || !isUnfulfilled(closing)) {
+    if (closing && operatorWaive !== undefined) {
+      console.error('--operator-waive applies only to a wont do, wont fix, Closed, cancelled, duplicate or rejected --target-status');
+      process.exit(2);
+    }
+    return;
+  }
+  try {
+    for (const line of closeTargetGuard(srcKey, unfulfilledStatus(closing), { operatorWaive }, MOVE_HINT)) console.log(line);
+  } catch (e) {
+    if (e instanceof KeepRecordRefused) {
+      console.error(`jira move: nothing was written:\n${e.message}`);
+      process.exit(4);
+    }
+    if (e instanceof KeepUsage) {
+      console.error(e.message);
+      process.exit(2);
+    }
+    throw e;
+  }
+}
 
 export interface AdfNode {
   type: string;
@@ -132,6 +157,7 @@ export function registerMove(program: Command): void {
       'Done',
     )
     .option('--ruling <ref>', 'The operator disposition ref that lets a wont do, wont fix or Closed --target-status through on a kept source')
+    .option('--operator-waive <reason>', 'The operator-given reason to close the source as wont do, wont fix, Closed, cancelled, duplicate or rejected while deferrals or proofs still point at it')
     .option('--parent <key>', "The target's parent epic, in the target project (the source's epic is never copied)")
     .option('--labels <labels>', "The target's labels, comma-separated; `standalone` marks a target with no parent epic")
     .option('--sector <s>', "The target's Sector, when the target project uses sectors")
@@ -153,6 +179,7 @@ export function registerMove(program: Command): void {
           targetStatus: string;
           dryRun: boolean;
           ruling?: string;
+          operatorWaive?: string;
         } & Pick<CreateOptions, 'parent' | 'labels' | 'sector' | 'fixVersion' | 'priority' | 'backlog' | 'proposedVersion' | 'why' | 'decision' | 'words' | 'gate'>,
       ) => {
         let stepLabel = 'pre-flight';
@@ -248,6 +275,8 @@ export function registerMove(program: Command): void {
             }
           }
 
+          checkCloseGuard(srcKey, closing, options.operatorWaive);
+
           if (options.dryRun) {
             console.log(`DRY-RUN jira move: ${srcKey} → ${options.toProject}`);
             console.log(`  create: type=${srcType} summary="${targetSummary}" (checks passed)`);
@@ -300,7 +329,7 @@ export function registerMove(program: Command): void {
           stepLabel = 'POST source transition';
           let closed: string;
           try {
-            const result = await transitionIssue(srcKey, options.targetStatus, { version: false, ruling: options.ruling });
+            const result = await transitionIssue(srcKey, options.targetStatus, { version: false, ruling: options.ruling, guarded: true });
             if (result.cleared) console.log(result.cleared);
             closed = result.name;
           } catch (e) {
