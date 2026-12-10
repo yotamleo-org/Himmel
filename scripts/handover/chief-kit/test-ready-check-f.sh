@@ -1344,7 +1344,7 @@ export STUB_REAL_GH19="$tmp/bin/gh" STUB_RC19_LOG="$RC19_CALLS"
 rc19_run() {
     reset_stubs
     RC=0
-    OUT="$(READY_CHECK_ANCHOR="$1" GH_CMD="$tmp/bin/gh19" HANDOVER_DIR="$RC19_H" RUN_FLAGS="${RC19_FLAGS-}" run 2>/dev/null)" || RC=$?
+    OUT="$(READY_CHECK_ANCHOR="$1" GH_CMD="$tmp/bin/gh19" HANDOVER_DIR="${RC19_HD-$RC19_H}" RUN_FLAGS="${RC19_FLAGS-}" run 2>/dev/null)" || RC=$?
 }
 RC19_ENF=$(rc19_anchor enf enforce)
 RC19_SHD=$(rc19_anchor shd shadow)
@@ -1359,10 +1359,12 @@ done
 rc19_a=$(rc19_anchor nolib-nonharness enforce); rm -f "$rc19_a/scripts/lib/interaction-call.sh" "$rc19_a/scripts/handover/chief-kit/go.sh"
 rc19_run "$rc19_a"
 notcontains "RC19-1n: a non-harness anchor without the library prints no item-19 line" "$OUT" "19. interaction"
+contains "RC19-1n: and ready-check still reaches its verdict" "$OUT" "READY-CHECK "
 rc19_a=$(rc19_anchor nolib-other enforce); rm -f "$rc19_a/scripts/lib/interaction-call.sh"
 git -C "$rc19_a" remote set-url origin https://github.com/other/thing.git
 rc19_run "$rc19_a"
 notcontains "RC19-1o: a PR on another repo than the anchor's prints no item-19 line" "$OUT" "19. interaction"
+contains "RC19-1o: and ready-check still reaches its verdict" "$OUT" "READY-CHECK "
 
 rc19_a=$(rc19_anchor notool-enf enforce); printf '_TIMEOUT_BIN=""\n' > "$rc19_a/scripts/lib/timeout-bin.sh"
 rc19_run "$rc19_a"
@@ -1384,6 +1386,7 @@ contains "RC19-5: an abnormal gate answer fails item 19, naming it" "$OUT" "[FAI
 
 STUB_BASE19=release rc19_run "$RC19_ENF"
 notcontains "RC19-6: a non-target PR prints no item-19 line" "$OUT" "19. interaction"
+contains "RC19-6: and ready-check still reaches its verdict" "$OUT" "READY-CHECK "
 
 STUB_RC19=needs-proof rc19_run "$RC19_ENF"
 contains "RC19-7 enforce: the refusal prints the prove command" "$OUT" "       INTERACTION-NEXT: bash scripts/handover/chief-kit/current-base-interaction.sh prove $PR $SHA"
@@ -1403,6 +1406,11 @@ rc19_run "$RC19_ENF"
 contains "RC19-9: a pass prints the audit without its prefix" "$OUT" "[PASS] 19. interaction: ok class=DISJOINT live="
 notcontains "RC19-9: the prefix is gone" "$OUT" "interaction: INTERACTION"
 check "RC19-9: the gate log has a ready-check line" "$([ "$(grep -c 'ready-check' "$RC19_GLOG" 2>/dev/null)" -ge 1 ] && echo yes)" "yes"
+
+rm -f "$RC19_GLOG"
+RC19_HD="$tmp/rc19-no-such-root" rc19_run "$RC19_ENF"
+contains "RC19-11: an unresolvable handover root fails item 19" "$OUT" "[FAIL] 19. interaction: blocked-retry:root-unresolved"
+check "RC19-11: and the call writes no gate log under the inline root" "$([ -e "$RC19_GLOG" ] && echo present || echo absent)" "absent"
 
 rm -f "$RC19_GLOG"; : > "$RC19_CALLS"
 RUN_MODE=only7 rc19_run "$RC19_ENF"

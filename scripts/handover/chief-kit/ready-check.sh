@@ -3090,7 +3090,7 @@ ic_other_repo() {
     [ "$(printf '%s' "$url" | LC_ALL=C tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]
 }
 check_interaction() {
-    local anchor lib base bound ic_result ic_reason ic_next ic_audit
+    local anchor lib base bound root ic_result ic_reason ic_next ic_audit
     [ "$ONLY7" -eq 0 ] || return 0
     anchor="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}"
     lib="$anchor/scripts/lib/interaction-call.sh"
@@ -3102,9 +3102,13 @@ check_interaction() {
         base=""
         [ -z "$_TIMEOUT_BIN" ] || base=$("$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json baseRefName --jq '.baseRefName' 2>/dev/null) || base=""  # swallow-ok: an unreadable base is passed empty and the call library answers target-unknown
         bound=$(s17_bound 15)
-        HIMMEL_INTERACTION_ANCHOR="$anchor" interaction_call ready-check "$(date +%s).$$" call "$nwo" "$PR" "$SHA" "$base" "$bound" || true  # swallow-ok: the verdict is IC_RESULT, read below
-        # shellcheck disable=SC2153  # the IC_ outputs are set by the sourced call library
-        ic_result="$IC_RESULT" ic_reason="$IC_REASON" ic_next="$IC_NEXT" ic_audit="$IC_AUDIT"
+        if root=$( { . "$SELF_DIR/../../lib/handover-path.sh" && . "$SELF_DIR/../../lib/go-gate.sh" && go_resolve_root "$anchor"; } 2>/dev/null ); then  # swallow-ok: an unresolved root refuses item 19 just below
+            HANDOVER_DIR="$root" HIMMEL_INTERACTION_ANCHOR="$anchor" interaction_call ready-check "$(date +%s).$$" call "$nwo" "$PR" "$SHA" "$base" "$bound" || true  # swallow-ok: the verdict is IC_RESULT, read below
+            # shellcheck disable=SC2153  # the IC_ outputs are set by the sourced call library
+            ic_result="$IC_RESULT" ic_reason="$IC_REASON" ic_next="$IC_NEXT" ic_audit="$IC_AUDIT"
+        else
+            ic_result=refuse ic_reason="blocked-retry:root-unresolved" ic_next="" ic_audit=""
+        fi
         case "$ic_result" in
             skip) return 0 ;;
             pass) echo "[PASS] 19. interaction: ${ic_audit#INTERACTION }"; return 0 ;;
