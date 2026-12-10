@@ -400,7 +400,7 @@ df_refs="step2a-vendor-clis step2b-marketplaces step2c-forks step6-ticket"
 runbook=$(cat "$df_core")
 for r in $df_refs; do
   assert_has "$runbook" "Read \`scripts/upstreams/drift-fix-ref/$r.md\`" "drift-fix core points at drift-fix-ref/$r.md"
-  if [ -f "$SCRIPT_DIR/drift-fix-ref/$r.md" ]; then pass "drift-fix-ref/$r.md exists"; else fail "drift-fix-ref/$r.md missing"; fi
+  if [ -f "$SCRIPT_DIR/drift-fix-ref/$r.md" ] && [ -r "$SCRIPT_DIR/drift-fix-ref/$r.md" ]; then pass "drift-fix-ref/$r.md exists and is readable"; else fail "drift-fix-ref/$r.md missing or unreadable"; fi
 done
 df_count=$(find "$SCRIPT_DIR/drift-fix-ref" -name '*.md' | wc -l | tr -d ' ')
 if [ "$df_count" = 4 ]; then pass "drift-fix-ref holds exactly the 4 named files"; else fail "drift-fix-ref holds $df_count files, expected 4"; fi
