@@ -31,7 +31,7 @@ jobs into one result.
 
 | Job | What it runs |
 |-----|-------------|
-| `secret-scan` | `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation appears in `.github/workflows/`. Enforces the secret-free rail (see below). Also `scripts/ci/check-actions-pinned.sh` — every non-local `uses:` must be pinned to a full 40-hex commit SHA (a trailing `# vX.Y.Z` comment is the convention Dependabot maintains; the check enforces only the SHA). |
+| `secret-scan` | `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation appears in `.github/workflows/` beyond the two lines it allows (`snyk-weekly.yml`, `socket-scan.yml`). Enforces the secret-free rail (see below). Also `scripts/ci/check-actions-pinned.sh` — every non-local `uses:` must be pinned to a full 40-hex commit SHA (a trailing `# vX.Y.Z` comment is the convention Dependabot maintains; the check enforces only the SHA). |
 | `secret-scan` (feature flags) | The same step group also runs `scripts/ci/check-flags.sh`: every row of `scripts/lib/flags.tsv` is well formed, has a reader, and is inside its 14-day expiry (an expired flag turns main red too). |
 | `lint` | The pre-commit `shellcheck` hook itself (pinned `shellcheck-py`, default severity, `.shellcheckrc`, the hook's own excludes): over the PR range on a pull request, over every tracked file otherwise (`scripts/ci/shellcheck-pr-range.sh`), so CI refuses what the local gate refuses. |
 | `node-suites` | Matrix of package suites, each installed with `npm ci --ignore-scripts`: `scripts/{jira,bitbucket,himmel-run,ci-orchestrator}`, `plugins/himmel-{gh,jira}`, the `himmel-bus` and `luna-mcp` plugins, and a Node 22 floor run of `scripts/jira`. |
@@ -50,8 +50,8 @@ The jobs run with **zero `${{ secrets.* }}` interpolation** in `ci.yml`.
 No credentials, no `.env`, no API keys. The `secret-scan` check enforces this
 over `.github/workflows/` (two named lines in `snyk-weekly.yml` and
 `socket-scan.yml` are allowed) — its step group runs inside `ci-quick`, and the
-`secret-scan` job reports that result and fails the run if any secrets
-interpolation appears.
+`secret-scan` job reports that result and fails the run if any
+interpolation beyond those two appears.
 
 The `shell-unit` job reflects this constraint: suites that need a live agent,
 hermes runtime, or network credentials are excluded via the SKIP_LIST.
