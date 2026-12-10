@@ -71,7 +71,7 @@ Fully-chained clips (harvested + processed + in-synthesis) are graduated to
 
 ## Recommended cadence
 
-Use `/pipeline-cadence` to arm the OS scheduler for the standard cadence. It
+Use `/pipeline-cadence` to schedule the standard cadence with the OS scheduler. It
 registers one cron job per stage group: a no-LLM fetch probe of the clip
 sources, harvest + triage, synthesize + archive, and a vault-lint health run.
 Each of the three Claude jobs launches with an explicit cheap `--model` pin, so the cadence never
@@ -79,7 +79,7 @@ inherits your saved default tier; the cheap pins are what make the nightly
 synthesize run affordable.
 
 Run `/pipeline-cadence status` to see each job's schedule, pinned model and last
-run, or `/pipeline-cadence arm --dry-run` to see what arming would register
+run, or `/pipeline-cadence arm --dry-run` to see what scheduling would register
 before it does. `/pipeline-cadence arm` sets it up.
 
 ## Seed your vault with historical sessions

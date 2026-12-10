@@ -42,8 +42,12 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-fresh-lock.XXXXXX")
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
+# shellcheck source=scripts/lib/testlib-fixture-root-guard.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 CANON_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
 TMP_ROOT="$CANON_ROOT"
+cd "$TMP_ROOT" || exit 1
 
 REPO="$TMP_ROOT/repo"
 git init -q --initial-branch=main "$REPO" 2>/dev/null || {
@@ -181,6 +185,7 @@ lock_stale() {
 }
 
 run_clean() {
+    frg_check "$TMP_ROOT" "$REPO" || return 1
     (
         export PATH="${STUB_DIR}:${PATH}"
         export HANDOVER_DIR="$HANDOVER_ROOT"
@@ -265,6 +270,37 @@ expect "4b control: the released worktree prunes with the same cache file" "$out
 run_clean --prune-only >/dev/null
 out=$(run_clean --health)
 expect "6: --health rc=0 (no alarms) once every FRESH-lock skip resolves" "$out" rc_is "$out" 0
+
+echo "CASE 7: --dry-run never lists a held merged tree as would-prune"
+WT_R4=$(mk_wt wt-r4 feat/r4) || exit 1
+DOC_R4=$(mk_doc doc-r4.md "$WT_R4")
+lock_fresh "$DOC_R4"
+out=$(run_clean --dry-run --prune-only)
+expect "11433d R4: the FRESH-locked tree is not planned for prune" "$out" test "$(grep -c -F "would prune feat/r4" <<<"$out")" = 0
+expect "11433d R4: it is counted as skipped" "$out" grepq "$out" -F "0 pruned, 0 partial, 1 skipped, 0 failed"
+expect "11433d R4: the dry run names the FRESH lock" "$out" grepq "$out" "FRESH queue lock"
+expect "11433d R4: the tree is untouched" "$out" is_dir "$WT_R4"
+tok_r4=$(HANDOVER_DIR="$HANDOVER_ROOT" bash "$QUEUE_LOCK" status "$DOC_R4" 2>/dev/null | sed -n 's/.*"session":"\([^"]*\)".*/\1/p')
+HANDOVER_DIR="$HANDOVER_ROOT" bash "$QUEUE_LOCK" release "$DOC_R4" "$tok_r4" >/dev/null 2>&1
+out=$(run_clean --dry-run --prune-only)
+expect "11433d R4 control: once released, the dry run plans it" "$out" grepq "$out" -F "would prune feat/r4"
+run_clean --prune-only >/dev/null
+
+if [ -d /proc/self ]; then
+    WT_R4B=$(mk_wt wt-r4b feat/r4b) || exit 1
+    ( cd "$WT_R4B" && exec sleep 60 ) &
+    R4B_PID=$!
+    sleep 0.3
+    out=$(run_clean --dry-run --prune-only)
+    expect "11433d2 R4b: a tree with a live process is not planned for prune" "$out" test "$(grep -c -F "would prune feat/r4b" <<<"$out")" = 0
+    expect "11433d2 R4b: it is counted as skipped" "$out" grepq "$out" -F "0 pruned, 0 partial, 1 skipped, 0 failed"
+    kill "$R4B_PID" 2>/dev/null || true
+    wait "$R4B_PID" 2>/dev/null || true
+    out=$(run_clean --dry-run --prune-only)
+    expect "11433d2 R4b control: with no process the dry run plans it" "$out" grepq "$out" -F "would prune feat/r4b"
+else
+    echo "  SKIP: 11433d2 R4b: no /proc on this platform"
+fi
 
 echo
 echo "test-clean-fresh-lock: $PASS passed, $FAIL failed"

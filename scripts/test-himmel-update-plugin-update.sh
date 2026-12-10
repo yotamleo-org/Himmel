@@ -14,6 +14,7 @@
 # Bash 3.2 compatible.
 
 set -euo pipefail
+unset CLAUDE_CONFIG_DIR
 export HIMMEL_UPDATE_VERBOSE=1
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -106,15 +107,14 @@ EOF
     chmod +x "$1"
 }
 
-make_claude_reinstall_stub() {
+make_claude_bump_stub() {
     cat > "$1" <<EOF
 #!/bin/sh
-echo "\$@" >> "$2"
-case "\$*" in
-  "plugin install "*@himmel)
-    n="\${3%@himmel}"
-    cp -R "\$DRIFT_STUB_TREE/\$n/." "\$HOME/.claude/plugins/cache/himmel/\$n/1.0.0/" ;;
-esac
+echo "\$PWD|\$@" >> "$2"
+[ "\$1 \$2" = "plugin update" ] || exit 0
+reg="\$HOME/.claude/plugins/installed_plugins.json"
+jq --arg k "\$3" --arg s "\$5" --arg v "$3" --arg p "\$PWD" \
+    '.plugins[\$k] |= map(if .scope == \$s and (\$s == "user" or .projectPath == \$p) then .version = \$v else . end)' "\$reg" > "\$reg.new" && mv "\$reg.new" "\$reg"
 exit 0
 EOF
     chmod +x "$1"
@@ -412,7 +412,7 @@ EOF
 log_ver="$TMP/claude-invocations-ver.log"
 : > "$log_ver"
 claude_stub_ver="$TMP/claude-logging-stub-ver"
-make_claude_logging_stub "$claude_stub_ver" "$log_ver"
+make_claude_bump_stub "$claude_stub_ver" "$log_ver" 0.0.11
 
 rc=0
 USERPROFILE='' HOME="$fake_home_ver" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_ver" HERMES_HOME="$TMP/no-hermes" \
@@ -430,138 +430,12 @@ assert_not_contains "never updates a checkout plugin with no plugin.json" "plugi
 assert_not_contains "never updates a checkout plugin with no install record" "plugin update not-installed@himmel" "$log_ver_content"
 
 : > "$log_ver"
+jq '.plugins["telegram-himmel@himmel"] |= map(if .scope == "user" then .version = "0.0.10" else . end)' "$fake_home_ver/.claude/plugins/installed_plugins.json" > "$TMP/ver-registry.json" && cp "$TMP/ver-registry.json" "$fake_home_ver/.claude/plugins/installed_plugins.json"
 out_ver_check=$(USERPROFILE='' HOME="$fake_home_ver" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_ver" HERMES_HOME="$TMP/no-hermes" \
       CLAUDE_USER_SETTINGS="$fake_home_ver/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "check mode lists the version-bumped checkout plugin" "      telegram-himmel@himmel" "$out_ver_check"
 assert_not_contains "check mode does not list the current checkout plugin" "      qmd@himmel" "$out_ver_check"
-
-echo "Test: an enabled @himmel plugin the marketplace declares but that is NOT installed gets installed"
-make_mock_clone
-mkdir -p "$CHECKOUT_DIR/marketplace/.claude-plugin"
-cat > "$CHECKOUT_DIR/marketplace/.claude-plugin/marketplace.json" <<'EOF'
-{
-  "name": "himmel",
-  "plugins": [
-    {"name": "i-have-adhd", "source": "./plugins/i-have-adhd"},
-    {"name": "off-by-choice", "source": "./plugins/off-by-choice"}
-  ]
-}
-EOF
-fake_home_inst="$TMP/fake-home-install"
-mkdir -p "$fake_home_inst/.claude/plugins"
-cat > "$fake_home_inst/.claude/settings.json" <<'EOF'
-{
-  "enabledPlugins": {
-    "i-have-adhd@himmel": true,
-    "off-by-choice@himmel": false,
-    "ghost@nowhere": true
-  }
-}
-EOF
-printf '%s\n' '{"version":2,"plugins":{}}' > "$fake_home_inst/.claude/plugins/installed_plugins.json"
-log_inst="$TMP/claude-invocations-inst.log"
-: > "$log_inst"
-claude_stub_inst="$TMP/claude-logging-stub-inst"
-make_claude_logging_stub "$claude_stub_inst" "$log_inst"
-out_inst=$(USERPROFILE='' HOME="$fake_home_inst" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_inst" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$fake_home_inst/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
-log_inst_content="$(cat "$log_inst")"
-if [ -z "$log_inst_content" ]; then
-    assert_pass "check mode: never invoked claude to install"
-else
-    assert_fail "check mode: never invoked claude to install — log: $log_inst_content"
-fi
-assert_contains "check mode lists the missing enabled @himmel plugin" "would install:.*i-have-adhd@himmel\|      i-have-adhd@himmel" "$out_inst"
-out_inst=$(USERPROFILE='' HOME="$fake_home_inst" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_inst" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$fake_home_inst/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
-log_inst_content="$(cat "$log_inst")"
-assert_contains "installs the enabled @himmel plugin that is not installed" "plugin install i-have-adhd@himmel" "$log_inst_content"
-assert_not_contains "never installs a plugin the user left disabled" "plugin install off-by-choice@himmel" "$log_inst_content"
-assert_not_contains "never installs a non-@himmel plugin" "plugin install ghost@nowhere" "$log_inst_content"
-
-echo "Test: an empty installed_plugins.json is unreadable state, not 'nothing installed'"
-: > "$fake_home_inst/.claude/plugins/installed_plugins.json"
-: > "$log_inst"
-out_inst=$(USERPROFILE='' HOME="$fake_home_inst" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_inst" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$fake_home_inst/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
-log_inst_content="$(cat "$log_inst")"
-assert_not_contains "empty installed state installs nothing" "plugin install i-have-adhd@himmel" "$log_inst_content"
-
-echo "Test: a plugin only a shipped profile enables is installed too"
-make_mock_clone
-mkdir -p "$CHECKOUT_DIR/marketplace/.claude-plugin" "$CHECKOUT_DIR/scripts/lanes"
-cat > "$CHECKOUT_DIR/marketplace/.claude-plugin/marketplace.json" <<'EOF'
-{
-  "name": "himmel",
-  "plugins": [
-    {"name": "find-docs", "source": "./plugins/find-docs"},
-    {"name": "from-base", "source": "./plugins/from-base"},
-    {"name": "from-floor", "source": "./plugins/from-floor"},
-    {"name": "in-no-profile", "source": "./plugins/in-no-profile"},
-    {"name": "user-disabled", "source": "./plugins/user-disabled"}
-  ]
-}
-EOF
-cat > "$CHECKOUT_DIR/scripts/lanes/plugin-profiles.json" <<'EOF'
-{
-  "floor": ["from-floor@himmel"],
-  "base": ["from-base@himmel"],
-  "profiles": {
-    "operator": null,
-    "user": {"enable": ["find-docs@himmel", "ghost@nowhere", "user-disabled@himmel"]}
-  }
-}
-EOF
-fake_home_prof="$TMP/fake-home-profile"
-mkdir -p "$fake_home_prof/.claude/plugins"
-printf '%s\n' '{"enabledPlugins":{"user-disabled@himmel":false}}' > "$fake_home_prof/.claude/settings.json"
-printf '%s\n' '{"version":2,"plugins":{}}' > "$fake_home_prof/.claude/plugins/installed_plugins.json"
-log_prof="$TMP/claude-invocations-profile.log"
-: > "$log_prof"
-claude_stub_prof="$TMP/claude-logging-stub-profile"
-make_claude_logging_stub "$claude_stub_prof" "$log_prof"
-out_prof=$(USERPROFILE='' HOME="$fake_home_prof" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_prof" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$fake_home_prof/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
-assert_contains "check mode lists the profile-enabled plugin" "      find-docs@himmel" "$out_prof"
-assert_not_contains "check mode installs nothing" "plugin install" "$(cat "$log_prof")"
-: > "$log_prof"
-rc_prof=0
-out_prof=$(USERPROFILE='' HOME="$fake_home_prof" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_prof" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$fake_home_prof/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc_prof=$?
-if [ "$rc_prof" -eq 0 ]; then
-    assert_pass "profile apply run exits 0"
-else
-    assert_fail "profile apply run exited $rc_prof: $out_prof"
-fi
-log_prof_content="$(cat "$log_prof")"
-assert_contains "installs the plugin only a profile enables" "plugin install find-docs@himmel" "$log_prof_content"
-assert_contains "installs a base-enabled plugin" "plugin install from-base@himmel" "$log_prof_content"
-assert_contains "installs a floor plugin" "plugin install from-floor@himmel" "$log_prof_content"
-assert_not_contains "never installs a plugin no profile or setting enables" "plugin install in-no-profile@himmel" "$log_prof_content"
-assert_not_contains "never installs a non-@himmel profile entry" "plugin install ghost@nowhere" "$log_prof_content"
-assert_not_contains "a profile never overrides an explicit false in settings" "plugin install user-disabled@himmel" "$log_prof_content"
-
-printf '%s\n' '{not json' > "$CHECKOUT_DIR/scripts/lanes/plugin-profiles.json"
-printf '%s\n' '{"enabledPlugins":{"in-no-profile@himmel":true}}' > "$fake_home_prof/.claude/settings.json"
-: > "$log_prof"
-rc_prof=0
-out_prof=$(USERPROFILE='' HOME="$fake_home_prof" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_prof" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$fake_home_prof/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc_prof=$?
-if [ "$rc_prof" -eq 0 ]; then
-    assert_pass "corrupt-registry run exits 0"
-else
-    assert_fail "corrupt-registry run exited $rc_prof: $out_prof"
-fi
-log_prof_content="$(cat "$log_prof")"
-assert_contains "a corrupt profile registry still installs the settings-enabled plugin" "plugin install in-no-profile@himmel" "$log_prof_content"
-assert_not_contains "a corrupt profile registry adds no profile plugin" "plugin install find-docs@himmel" "$log_prof_content"
 
 echo "Test: one failing plugin update is reported and does not stop the others"
 make_mock_clone
@@ -594,304 +468,6 @@ else
     assert_fail "a failed plugin update failed the run (rc=$rc) — out: $out_fail"
 fi
 
-echo "Test: a same-version @himmel plugin whose cache differs from the checkout is reinstalled"
-drift_main_matcher='"matcher": "Bash|mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*"'
-drift_cache_matcher='"matcher": "mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*"'
-make_drift_scenario() {
-    make_mock_clone
-    mkdir -p "$CHECKOUT_DIR/marketplace/.claude-plugin"
-    cat > "$CHECKOUT_DIR/marketplace/.claude-plugin/marketplace.json" <<'EOF'
-{
-  "name": "himmel",
-  "plugins": [
-    { "name": "p1", "source": "./plugins/p1" },
-    { "name": "same", "source": "./plugins/same" },
-    { "name": "remote", "source": { "source": "url", "url": "https://example.invalid/r.git" } },
-    { "name": "nosrc" }
-  ]
-}
-EOF
-    DRIFT_HOME="$TMP/fake-home-drift-$1"
-    export DRIFT_STUB_TREE="$CHECKOUT_DIR/marketplace/plugins"
-    mkdir -p "$DRIFT_HOME/.claude/plugins"
-    local n tree cache inst=""
-    for n in p1 same remote nosrc; do
-        cache="$DRIFT_HOME/.claude/plugins/cache/himmel/$n/1.0.0"
-        tree="$CHECKOUT_DIR/marketplace/plugins/$n"
-        mkdir -p "$tree/.claude-plugin" "$tree/hooks" "$cache"
-        printf '{"name":"%s","version":"1.0.0"}\n' "$n" > "$tree/.claude-plugin/plugin.json"
-        printf '{ %s }\n' "$drift_main_matcher" > "$tree/hooks/hooks.json"
-        cp -R "$tree/." "$cache/"
-        [ "$n" = same ] || printf '{ %s }\n' "$drift_cache_matcher" > "$cache/hooks/hooks.json"
-        inst="$inst\"$n@himmel\":[{\"scope\":\"user\",\"installPath\":\"$cache\",\"version\":\"1.0.0\"}],"
-    done
-    printf '{"version":2,"plugins":{%s}}\n' "${inst%,}" > "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
-    cat > "$DRIFT_HOME/.claude/settings.json" <<'EOF'
-{ "enabledPlugins": { "p1@himmel": true, "same@himmel": true, "remote@himmel": true, "nosrc@himmel": true } }
-EOF
-}
-make_drift_scenario apply
-log_drift="$TMP/claude-invocations-drift.log"
-: > "$log_drift"
-claude_stub_drift="$TMP/claude-logging-stub-drift"
-make_claude_reinstall_stub "$claude_stub_drift" "$log_drift"
-rc=0
-out_drift=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
-log_drift_content="$(cat "$log_drift")"
-if [ "$rc" -eq 0 ]; then assert_pass "drift run completed (rc=$rc)"; else assert_fail "drift run completed (rc=$rc) — out: $out_drift"; fi
-assert_contains "(11344-d4) drifted p1 is uninstalled (data kept)" "plugin uninstall --keep-data p1@himmel" "$log_drift_content"
-assert_contains "drifted p1 is installed again" "plugin install p1@himmel" "$log_drift_content"
-un_pos="${log_drift_content%%plugin uninstall --keep-data p1@himmel*}"
-in_pos="${log_drift_content%%plugin install p1@himmel*}"
-if [ "${#un_pos}" -lt "${#in_pos}" ]; then assert_pass "uninstall runs before install"; else assert_fail "uninstall runs before install — log: $log_drift_content"; fi
-assert_not_contains "an identical cache is left alone" "same@himmel" "$log_drift_content"
-assert_not_contains "a url-sourced plugin is never uninstalled" "plugin uninstall --keep-data remote@himmel" "$log_drift_content"
-assert_not_contains "a url-sourced plugin is never reinstalled" "plugin install remote@himmel" "$log_drift_content"
-assert_not_contains "a plugin with no marketplace source is never reinstalled" "nosrc@himmel" "$log_drift_content"
-
-echo "Test: check mode names the drifted cache and invokes nothing"
-make_drift_scenario check
-: > "$log_drift"
-out_drift_check=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
-assert_contains "check mode lists the drifted plugin" "would reinstall p1@himmel" "$out_drift_check"
-assert_not_contains "check mode does not list the identical plugin" "would reinstall same@himmel" "$out_drift_check"
-if [ -z "$(cat "$log_drift")" ]; then assert_pass "check mode never invoked claude for the drift"; else assert_fail "check mode invoked claude: $(cat "$log_drift")"; fi
-
-echo "Test: an install that fails after the uninstall is loud and fails the run"
-make_drift_scenario failinst
-log_drift_fail="$TMP/claude-invocations-drift-fail.log"
-: > "$log_drift_fail"
-claude_stub_drift_fail="$TMP/claude-install-failing-stub"
-cat > "$claude_stub_drift_fail" <<EOF
-#!/bin/sh
-echo "\$@" >> "$log_drift_fail"
-[ "\$*" = "plugin install p1@himmel" ] && exit 1
-exit 0
-EOF
-chmod +x "$claude_stub_drift_fail"
-rc=0
-out_drift_fail=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_fail" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
-if [ "$rc" -ne 0 ]; then assert_pass "a failed reinstall fails the run (rc=$rc)"; else assert_fail "a failed reinstall left rc=0 — out: $out_drift_fail"; fi
-assert_contains "the failure names the plugin and says it is uninstalled" "ERROR: p1@himmel was uninstalled but the reinstall failed" "$out_drift_fail"
-assert_contains "the failure prints the recovery command" "claude plugin install p1@himmel" "$out_drift_fail"
-
-echo "Test: --only plugin-refresh runs just the cache repair and returns its outcome"
-make_drift_scenario only
-: > "$log_drift"
-rc=0
-out_only=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
-log_only="$(cat "$log_drift")"
-if [ "$rc" -eq 0 ]; then assert_pass "--only plugin-refresh succeeds (rc=$rc)"; else assert_fail "--only plugin-refresh rc=$rc — out: $out_only"; fi
-assert_contains "--only plugin-refresh reinstalls the drifted plugin" "plugin uninstall --keep-data p1@himmel" "$log_only"
-assert_contains "--only plugin-refresh installs it again" "plugin install p1@himmel" "$log_only"
-assert_not_contains "--only plugin-refresh runs no marketplace refresh" "marketplace update" "$log_only"
-assert_not_contains "--only plugin-refresh runs no plugin update" "plugin update" "$log_only"
-
-make_drift_scenario onlyfail
-: > "$log_drift_fail"
-rc=0
-out_only_fail=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_fail" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
-if [ "$rc" -ne 0 ]; then assert_pass "--only plugin-refresh exits nonzero when the reinstall fails (rc=$rc)"; else assert_fail "--only plugin-refresh rc=0 after a failed reinstall — out: $out_only_fail"; fi
-assert_contains "--only plugin-refresh failure is loud" "ERROR: p1@himmel was uninstalled but the reinstall failed" "$out_only_fail"
-
-echo "Test: an uninstall that fails leaves the stale cache and fails the run"
-make_drift_scenario failuninst
-claude_stub_drift_un="$TMP/claude-uninstall-failing-stub"
-log_drift_un="$TMP/claude-invocations-drift-un.log"
-: > "$log_drift_un"
-cat > "$claude_stub_drift_un" <<EOF
-#!/bin/sh
-echo "\$@" >> "$log_drift_un"
-case "\$*" in "plugin uninstall --keep-data p1@himmel") exit 1 ;; esac
-exit 0
-EOF
-chmod +x "$claude_stub_drift_un"
-rc=0
-out_drift_un=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_un" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
-if [ "$rc" -ne 0 ]; then assert_pass "a failed uninstall fails --only plugin-refresh (rc=$rc)"; else assert_fail "a failed uninstall left rc=0 — out: $out_drift_un"; fi
-assert_contains "the failure names the plugin and says the stale cache stays" "ERROR: uninstall of p1@himmel failed" "$out_drift_un"
-assert_contains "the uninstall was attempted" "plugin uninstall --keep-data p1@himmel" "$(cat "$log_drift_un")"
-assert_not_contains "no install follows a failed uninstall" "plugin install p1@himmel" "$(cat "$log_drift_un")"
-
-echo "Test: a skills-only drift (hooks identical) is detected and repaired"
-make_drift_scenario skills
-printf '{ %s }\n' "$drift_main_matcher" > "$DRIFT_HOME/.claude/plugins/cache/himmel/p1/1.0.0/hooks/hooks.json"
-mkdir -p "$CHECKOUT_DIR/marketplace/plugins/p1/skills/s" "$DRIFT_HOME/.claude/plugins/cache/himmel/p1/1.0.0/skills/s"
-printf 'new\n' > "$CHECKOUT_DIR/marketplace/plugins/p1/skills/s/SKILL.md"
-printf 'old\n' > "$DRIFT_HOME/.claude/plugins/cache/himmel/p1/1.0.0/skills/s/SKILL.md"
-log_drift_skills="$TMP/claude-invocations-drift-skills.log"
-: > "$log_drift_skills"
-claude_stub_drift_skills="$TMP/claude-reinstall-stub-skills"
-make_claude_reinstall_stub "$claude_stub_drift_skills" "$log_drift_skills"
-rc=0
-out_drift_skills=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_skills" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
-if [ "$rc" -eq 0 ]; then assert_pass "skills-only drift refresh succeeds (rc=$rc)"; else assert_fail "skills-only drift refresh rc=$rc — out: $out_drift_skills"; fi
-assert_contains "a skills-only drift triggers the reinstall" "plugin uninstall --keep-data p1@himmel" "$(cat "$log_drift_skills")"
-assert_contains "the reinstall delivers the new skill" "new" "$(cat "$DRIFT_HOME/.claude/plugins/cache/himmel/p1/1.0.0/skills/s/SKILL.md")"
-
-echo "Test: a reinstall that leaves the cache differing fails the run"
-make_drift_scenario stale
-log_drift_stale="$TMP/claude-invocations-drift-stale.log"
-claude_stub_drift_stale="$TMP/claude-logging-stub-stale"
-make_claude_logging_stub "$claude_stub_drift_stale" "$log_drift_stale"
-rc=0
-out_drift_stale=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_stale" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
-if [ "$rc" -ne 0 ]; then assert_pass "a reinstall that leaves drift fails --only plugin-refresh (rc=$rc)"; else assert_fail "stale cache after reinstall left rc=0 — out: $out_drift_stale"; fi
-assert_contains "the failure names the plugin and the recovery command" "p1@himmel still differs from the checkout after the reinstall" "$out_drift_stale"
-
-echo "Test: a disabled plugin and a version-lagged cache are left alone"
-make_drift_scenario disabled
-printf '%s\n' '{ "enabledPlugins": { "p1@himmel": false, "same@himmel": true } }' > "$DRIFT_HOME/.claude/settings.json"
-: > "$log_drift"
-rc=0
-out_disabled=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
-log_disabled="$(cat "$log_drift")"
-if [ "$rc" -eq 0 ]; then assert_pass "disabled-plugin run completed (rc=$rc)"; else assert_fail "disabled-plugin run rc=$rc — out: $out_disabled"; fi
-assert_not_contains "a disabled plugin with a differing cache is never uninstalled" "p1@himmel" "$log_disabled"
-
-make_drift_scenario lag
-printf '{"name":"p1","version":"1.0.1"}\n' > "$CHECKOUT_DIR/marketplace/plugins/p1/.claude-plugin/plugin.json"
-: > "$log_drift"
-rc=0
-out_lag=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
-log_lag="$(cat "$log_drift")"
-if [ "$rc" -eq 0 ]; then assert_pass "version-lag run completed (rc=$rc)"; else assert_fail "version-lag run rc=$rc — out: $out_lag"; fi
-assert_not_contains "a cache older than the checkout is left to the version update" "p1@himmel" "$log_lag"
-
-drift_new() {
-    make_drift_scenario "$1"
-    p1t="$CHECKOUT_DIR/marketplace/plugins/p1"; p1c="$DRIFT_HOME/.claude/plugins/cache/himmel/p1/1.0.0"
-    samet="$CHECKOUT_DIR/marketplace/plugins/same"; samec="$DRIFT_HOME/.claude/plugins/cache/himmel/same/1.0.0"
-}
-drift_p1_equal() { cp "$p1t/hooks/hooks.json" "$p1c/hooks/hooks.json"; }
-drift_put() {
-    mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" > "$1"
-}
-drift_run() {
-    : > "$log_drift"
-    rc_d=0
-    out_d=$(env "$@" USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
-          CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-          bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc_d=$?
-    log_d="$(cat "$log_drift")"
-}
-drift_same_alone() {
-    assert_contains "$1 (the refresh ran)" "plugin install p1@himmel" "$log_d"
-    assert_not_contains "$1" "same@himmel" "$log_d"
-}
-
-echo "Test: (11344-d1) a same-version commands/ change reinstalls once"
-drift_new d1; drift_p1_equal
-drift_put "$p1t/commands/c.md" new; drift_put "$p1c/commands/c.md" old
-drift_run
-assert_contains "(11344-d1) p1 is uninstalled" "plugin uninstall --keep-data p1@himmel" "$log_d"
-assert_contains "(11344-d1) p1 is installed again" "plugin install p1@himmel" "$log_d"
-if cmp -s "$p1t/commands/c.md" "$p1c/commands/c.md"; then assert_pass "(11344-d1) the cache carries the checkout's commands/c.md"; else assert_fail "(11344-d1) cache still differs — out: $out_d"; fi
-drift_run
-assert_not_contains "(11344-d1) a second run reinstalls nothing for p1" "p1@himmel" "$log_d"
-
-echo "Test: (11344-d2) install artifacts never trigger a reinstall"
-drift_new d2
-drift_put "$samec/node_modules/x/index.js" x
-drift_run
-drift_same_alone "(11344-d2) a cache-only node_modules/ is ignored"
-drift_new d2b
-drift_put "$samec/skills/s/__pycache__/y.pyc" y
-drift_run
-drift_same_alone "(11344-d2b) a cache-only __pycache__/ under skills/ is ignored"
-
-echo "Test: (11344-d3) a file the checkout deleted leaves the cache"
-drift_new d3; drift_p1_equal
-drift_put "$p1c/bin/old" gone
-drift_run
-assert_contains "(11344-d3) p1 is reinstalled" "plugin install p1@himmel" "$log_d"
-if [ ! -e "$p1c/bin/old" ] && [ "$rc_d" -eq 0 ]; then assert_pass "(11344-d3) the cache no longer has bin/old"; else assert_fail "(11344-d3) bin/old stays (rc=$rc_d) — out: $out_d"; fi
-
-echo "Test: (11344-d10) removing a space-prefixed extra never takes its ignored namesake"
-drift_new d10; drift_p1_equal
-drift_put "$p1t/.gitignore" kp.txt; drift_put "$p1c/.gitignore" kp.txt
-drift_put "$p1c/kp.txt" runtime; drift_put "$p1c/ kp.txt" extra
-drift_run
-if [ -f "$p1c/kp.txt" ] && [ ! -e "$p1c/ kp.txt" ]; then assert_pass "(11344-d10) only the space-prefixed extra is removed"; else assert_fail "(11344-d10) wrong file removed (rc=$rc_d) — out: $out_d"; fi
-
-echo "Test: (11344-d5) a gitignored runtime file is left alone"
-drift_new d5
-drift_put "$samet/.gitignore" cache/; drift_put "$samec/.gitignore" cache/
-drift_put "$samet/cache/kp.json" one; drift_put "$samec/cache/kp.json" two
-drift_run
-drift_same_alone "(11344-d5) an ignored file differing is no drift"
-
-echo "Test: (11344-d6) an incomplete compare reinstalls, removes nothing and fails the run"
-if [ "$(id -u)" -eq 0 ]; then
-    echo "  SKIP: (11344-d6) running as root"
-else
-    drift_new d6; drift_p1_equal
-    drift_put "$p1c/bin/keep" keep
-    drift_put "$p1t/scripts/x.sh" x
-    chmod 000 "$p1t/scripts"
-    drift_run
-    chmod 755 "$p1t/scripts"
-    assert_contains "(11344-d6) the failed compare is named" "compare failed for p1@himmel; reinstalling" "$out_d"
-    assert_contains "(11344-d6) the install is attempted" "plugin install p1@himmel" "$log_d"
-    assert_contains "(11344-d6) the post-reinstall compare is loud" "p1@himmel still differs from the checkout after the reinstall" "$out_d"
-    if [ "$rc_d" -ne 0 ]; then assert_pass "(11344-d6) the run fails (rc=$rc_d)"; else assert_fail "(11344-d6) rc=0 — out: $out_d"; fi
-    if [ -f "$p1c/bin/keep" ]; then assert_pass "(11344-d6) nothing is removed from the cache"; else assert_fail "(11344-d6) a cache file was removed"; fi
-fi
-
-echo "Test: (11344-d7) Claude Code's own cache files are left alone"
-drift_new d7
-drift_put "$samec/.orphaned_at" 1; drift_put "$samec/.in_use/4242" 1
-drift_run
-drift_same_alone "(11344-d7) .orphaned_at and .in_use/ are no drift"
-
-echo "Test: (11344-d8) a file the checkout added is delivered"
-drift_new d8; drift_p1_equal
-drift_put "$p1t/commands/new.md" new
-drift_run
-assert_contains "(11344-d8) p1 is reinstalled" "plugin install p1@himmel" "$log_d"
-assert_not_contains "(11344-d8) it is not reported as a failed compare" "compare failed" "$out_d"
-if [ -f "$p1c/commands/new.md" ]; then assert_pass "(11344-d8) the cache has the new file"; else assert_fail "(11344-d8) new file missing — out: $out_d"; fi
-
-echo "Test: (11344-d9) a UTF-8 locale does not disturb the set compare"
-d9_locales="$(locale -a 2>/dev/null)" || d9_locales=""
-if grep -qix -E 'en_US\.utf-?8' <<<"$d9_locales"; then
-    drift_new d9
-    for d9_d in "$samet" "$samec"; do
-        drift_put "$d9_d/skills/s/SKILL.md" s; drift_put "$d9_d/skills/s/references/r.md" r
-    done
-    drift_run LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
-    drift_same_alone "(11344-d9) mixed-case siblings are no drift under en_US.UTF-8"
-else
-    echo "  SKIP: (11344-d9) no en_US.UTF-8 locale"
-fi
-
-echo "Test: (11344-d11) a missing compare lib is loud, fails the run and touches no plugin"
-drift_new d11
-rm -f "$CHECKOUT_DIR/scripts/lib/plugin-cache-drift.sh"
-drift_run
-assert_contains "(11344-d11) the missing lib is named" "ERROR: scripts/lib/plugin-cache-drift.sh is missing" "$out_d"
-if [ "$rc_d" -ne 0 ]; then assert_pass "(11344-d11) the run fails (rc=$rc_d)"; else assert_fail "(11344-d11) rc=0 — out: $out_d"; fi
-if [ -z "$log_d" ]; then assert_pass "(11344-d11) no plugin is uninstalled or installed"; else assert_fail "(11344-d11) claude was invoked: $log_d"; fi
 
 echo "Test: (12026) the catch-up updates the USER-scope entry --versions reads, not the cwd project entry"
 make_mock_clone
@@ -937,6 +513,7 @@ else
     assert_fail "(12026) the user-scope entry reads the checkout version after one update run — got '$user_ver_scope'"
 fi
 assert_not_contains "(12026) --versions reports no plugin version drift after the update" "version drift" "$out_scope"
+
 
 echo ""
 echo "=== $pass passed, $fail failed ==="

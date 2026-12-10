@@ -71,6 +71,19 @@ row('control: a secret assignment with a session-name-shaped value masks', () =>
   eq(redact('API_TOKEN=ACME-9152-N4748-hud-no-economics-lines-2026-11-04'), 'API_TOKEN=' + REDACTED);
 });
 
+const MCP_NAMES = ['mcp__t3-code__t3_thread_organize', 'mcp__t3-code__watch_pull_request', 'mcp__t3-code__pull_request_checks', 'mcp__t3-code__t3_background_wait'];
+for (const name of MCP_NAMES) {
+  row('an MCP tool name stays readable: ' + name, () => eq(redact(name), name));
+  row('an MCP tool name stays readable inside prose: ' + name, () => eq(redact('denied ' + name + ' twice'), 'denied ' + name + ' twice'));
+}
+row('redactDeep keeps an MCP tool name in a nested value', () => eq(redactDeep({ tool: { name: MCP_NAMES[0] } }).tool.name, MCP_NAMES[0]));
+row('an MCP tool name stays readable beside a masked secret', () => eq(redact(MCP_NAMES[1] + ' ' + RAND40), MCP_NAMES[1] + ' ' + REDACTED));
+row('near miss: an mcp__ prefix on a random run with no server/tool split masks', () => eq(redact('mcp__' + RAND40), REDACTED));
+row('near miss: an mcp__ name with a random 40-char tool segment masks', () => eq(redact('mcp__srv__' + RAND40), REDACTED));
+row('near miss: an mcp__ name with a random 40-char server segment masks', () => eq(redact('mcp__' + RAND40 + '__tool'), REDACTED));
+row('near miss: an MCP name with a trailing random suffix masks', () => eq(redact('mcp__t3-code__t3_thread_organize-' + RAND40), REDACTED));
+row('control: an .env literal inside an MCP tool name still masks', () => eq(redact('mcp__t3-code__watch_pull_request', { literals: ['watch_pull'] }), 'mcp__t3-code__' + REDACTED + '_request'));
+
 console.log(fails ? fails + ' failure(s)' : 'all rows passed');
 process.exit(fails ? 1 : 0);
 NODE

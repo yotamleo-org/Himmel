@@ -116,7 +116,7 @@ Distinct from the output content-filter above: when a safeguards refusal fires
 the session to a fallback model — and the fallback map picks the **bare** model
 id, never the `[1m]` long-context variant. A session running a `[1m]` model
 drops to the fallback's plain 200k window; a context already past 200k then
-overflows the new window → `<synthetic>` API errors → an unattended/armed
+overflows the new window → `<synthetic>` API errors → an unattended/scheduled
 session stalls mid-queue, with no unattended automatic recovery path if
 auto-compact is off.
 
@@ -131,7 +131,7 @@ Mitigations:
   subagent whose distilled summary the parent consumes. A model drop then
   costs a disposable child, never the parent loop's accumulated context.
 - After any unattended-session stall, grep the transcript for
-  `model_refusal_fallback` before blaming the arm environment — refusal flags
+  `model_refusal_fallback` before blaming the launch environment — refusal flags
   on routine harness code are typically false positives.
 
 Preserved-thinking cost (read matrix reported by the ticket from
@@ -268,7 +268,7 @@ before acting on it; a silent wrong-branch review is the failure mode.
 A Read/Grep/Glob whose target resolves outside the session's cwd and
 `permissions.additionalDirectories` always prompts interactively — even in
 `auto` mode, since the classifier doesn't cover this tool-call class (public
-docs confirm: no `auto`-mode carve-out is documented for it). An armed/
+docs confirm: no `auto`-mode carve-out is documented for it). A scheduled/
 overnight session has nobody to answer that prompt (a worker once hung
 on `Allow reads outside the working directories?` until the operator
 happened to be at the terminal). Fix: pre-list the known-safe outside paths
@@ -898,7 +898,7 @@ tree.
 refusal path can target the session. Prefer running it detached/backgrounded
 so a stray kill can't take the launching session with it. After any
 unexpected session restart, check for an orphaned runner still holding a
-suite's lock before re-arming.
+suite's lock before relaunching.
 
 <!-- mem:42c19cedf5fd -->
 ## `git branch -d` DOES delete a squash-merged branch
@@ -1092,7 +1092,7 @@ start or return from the detached parent. The lost work is classified:
 | `telegram-session-end.sh` | best-effort | one Telegram end message |
 | `session-lifecycle-hook.mjs` (openai-codex plugin, not ours) | best-effort | the Codex broker and job state are not torn down; nothing himmel reads (no ledger, no HUD, no `HimmelSessionDead` input). `bump-codex-sessionend-timeout.sh` cannot raise it, because plugin timeouts do not raise the budget |
 
-Guaranteed regardless of a cancel: the armed-resume launcher's own end path
+Guaranteed regardless of a cancel: the resume launcher's own end path
 (flow-run ledger `--classify` / `--append-end`, `scripts/handover/arm-resume.sh`)
 runs from the launcher, not a hook, so the flow ledger is intact. Not guaranteed:
 the session-runs end row (`session-run-hook.ts`, enqueued through

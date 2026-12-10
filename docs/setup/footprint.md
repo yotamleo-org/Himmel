@@ -72,7 +72,7 @@ launcher back.
 ## Only when you turn it on
 
 A starter install leaves these off. Each appears once you set up the Telegram
-bridge, arm a scheduled job, declare a personal or medical vault in setup, or
+bridge, schedule a job, declare a personal or medical vault in setup, or
 let setup save your commit rules and other answers.
 
 | What | Path | Where | Owner | Uninstall | Row |
@@ -82,7 +82,7 @@ let setup save your commit rules and other answers.
 | Your Telegram pairing: the bot token and the access list | `~/.claude/channels/telegram/` | user | you | Kept; `--purge-state` removes it, never while the bridge is running | `telegram-channel` |
 | The bridge's sessions, inbox and outbox | `~/.claude/handover/bridge/` | user | you | Kept; `--purge-state` removes it, never while the bridge is running | `telegram-bridge` |
 | `HIMMEL-Resume-*` jobs that resume a session later | your cron and `at` queue | user | himmel | Removed | `scheduled-jobs` |
-| The scheduled jobs you armed | your crontab | user | himmel | Removed, by the exact names the install record holds | `cadence-jobs` |
+| The scheduled jobs you added | your crontab | user | himmel | Removed, by the exact names the install record holds | `cadence-jobs` |
 | The pipeline job's runner scripts | `~/.claude/pipeline-cadence/` | user | himmel | Removed | `cadence-pipeline-dir` |
 | The qmd refresh job's runner scripts | `~/.claude/qmd-cadence/` | user | himmel | Removed | `cadence-qmd-dir` |
 | The graph-map job's runner scripts | `~/.claude/graphmap-cadence/` | user | himmel | Removed | `cadence-graphmap-dir` |
