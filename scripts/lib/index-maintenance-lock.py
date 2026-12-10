@@ -3,7 +3,9 @@
 
 Normal launchers may wrap a command with 'lock --shared'; maintenance uses
 'run' for a continuous exclusive lifetime. Manual recovery steps each lock
-exclusively and retain the marker between invocations.
+exclusively and retain the marker between invocations. Scheduler resume hooks
+must be idempotent: recovery can repeat a hook if the owner dies before recording
+completion.
 """
 import argparse
 import contextlib
@@ -431,8 +433,8 @@ def main():
     parser.add_argument("--allow-v3-migrate", action="store_true")
     parser.add_argument("--force-after-verify", action="store_true")
     parser.add_argument("--quiesce-cmd")
-    parser.add_argument("--resume-cmd")
-    parser.add_argument("--scheduler-hook", help="executable invoked with quiesce or resume")
+    parser.add_argument("--resume-cmd", help="idempotent command to restore saved scheduler state")
+    parser.add_argument("--scheduler-hook", help="executable invoked with quiesce or idempotent resume")
     argv = sys.argv[1:]
     child = []
     if "--" in argv:
@@ -464,7 +466,11 @@ def main():
             rc, resume = maintenance.execute(fd)
             if maintenance.data and maintenance.data["phase"] == "resume_pending":
                 if resume:
-                    fcntl.flock(fd, fcntl.LOCK_SH)
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        refuse(3, "scheduler resume deferred: family lock reacquired by another owner")
+                    maintenance.clear_required()
                     maintenance.hook(resume)
                 maintenance.save("left")
         return rc

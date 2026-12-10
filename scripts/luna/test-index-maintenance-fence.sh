@@ -52,7 +52,10 @@ class Fence(unittest.TestCase):
     def tearDown(self):
         for proc in self.procs:
             if proc.poll() is None:
-                proc.kill()
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
             proc.wait()
 
     def digest(self):
@@ -171,6 +174,32 @@ class Fence(unittest.TestCase):
         flag.touch()
         self.expect(0, self.command("recover"))
         self.assertEqual("resumed", state.read_text())
+
+    def test_resume_rechecks_markers_after_lock_downgrade(self):
+        entered = self.work / "competing-marker"
+        resume = self.work / "resume-ran"
+        hook = self.work / "race.py"
+        hook.write_text(
+            "import fcntl,importlib.util,pathlib,sys\n"
+            "helper,marker=sys.argv[1:3]\n"
+            "spec=importlib.util.spec_from_file_location('maintenance',helper)\n"
+            "module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)\n"
+            "real=fcntl.flock\n"
+            "def flock(fd,operation):\n"
+            "    real(fd,operation)\n"
+            "    if operation == (fcntl.LOCK_SH | fcntl.LOCK_NB): pathlib.Path(marker).touch()\n"
+            "fcntl.flock=flock\n"
+            "sys.argv=[helper]+sys.argv[3:]\n"
+            "sys.exit(module.main())\n")
+        env = {**self.env, "QMD_MAINTENANCE_MARKER": str(entered)}
+        result = subprocess.run([python, "-I", "-B", str(hook),
+                                 str(scripts / "lib/index-maintenance-lock.py"), str(entered),
+                                 "run", *self.args, "--approval", "fixture",
+                                 "--resume-cmd", f"touch '{resume}'", "--", "true"],
+                                env=env, capture_output=True, text=True, timeout=20)
+        self.expect(3, result)
+        self.assertTrue(entered.exists())
+        self.assertFalse(resume.exists())
 
     def test_shared_filesystem_budget(self):
         self.expect(5, self.command("preflight", env={**self.env,
