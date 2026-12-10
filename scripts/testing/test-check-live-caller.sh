@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for check-live-caller.sh: which references make an added script wired.
 # Usage: bash scripts/testing/test-check-live-caller.sh
+# Promise: a prose, comment, test-only or dead-island mention counts as a live caller, or a pending file outside the temp dir and repo is read
 # shellcheck disable=SC2015,SC2016  # ok/no never fail; the printf bodies are literal fixture text
 set -uo pipefail
 
@@ -98,6 +99,9 @@ rc=0; out=$(cd "$R" && bash scripts/testing/check-live-caller.sh HEAD scripts/to
 printf 'scripts/handover/wired.sh\n' > "$T/pending"
 rc=0; out=$(cd "$R" && LIVE_CALLER_PENDING="$T/pending" bash scripts/testing/check-live-caller.sh HEAD scripts/tools/real.sh 2>&1) || rc=$?
 [ "$rc" -eq 1 ] && ok "E5 a pending caller never counts" || no "E5 (rc=$rc): $out"
+ln -s /etc/passwd "$T/escape"
+rc=0; out=$(cd "$R" && LIVE_CALLER_PENDING="$T/escape" bash scripts/testing/check-live-caller.sh HEAD scripts/tools/real.sh 2>&1) || rc=$?
+{ [ "$rc" -eq 2 ] && grep -q 'must be a plain file under' <<<"$out"; } && ok "E6 a pending symlink that points outside the temp dir and repo is refused" || no "E6 (rc=$rc): $out"
 printf 'scripts/tools/islandA.sh\n' > "$T/pending"
 rc=0; out=$(cd "$R" && LIVE_CALLER_PENDING="$T/pending" bash scripts/testing/check-live-caller.sh HEAD scripts/tools/islandB.sh 2>&1) || rc=$?
 [ "$rc" -eq 1 ] && ok "U13b the dead island A -> B: B's only caller is A, still pending" || no "U13b (rc=$rc): $out"

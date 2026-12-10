@@ -210,7 +210,10 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   trap 'rm -rf "$tmp"' EXIT
   : > "$tmp/wired"; : > "$tmp/pending"
   if [ -n "${LIVE_CALLER_PENDING:-}" ] && [ -r "${LIVE_CALLER_PENDING}" ]; then
-    while IFS= read -r lc_p; do [ -n "$lc_p" ] && printf 'x|%s\n' "$lc_p" >> "$tmp/pending"; done < "$LIVE_CALLER_PENDING"
+    lc_pf=$(cd -P -- "$(dirname -- "$LIVE_CALLER_PENDING")" && pwd -P)/$(basename -- "$LIVE_CALLER_PENDING") || exit 2
+    lc_tr=$(cd -P -- "$(dirname -- "$tmp")" && pwd -P); lc_gr=$(cd -P -- "$(git rev-parse --show-toplevel)" && pwd -P)
+    { [ ! -L "$LIVE_CALLER_PENDING" ] && { [ "${lc_pf#"$lc_tr"/}" != "$lc_pf" ] || [ "${lc_pf#"$lc_gr"/}" != "$lc_pf" ]; }; } || { echo "check-live-caller: LIVE_CALLER_PENDING must be a plain file under the temp dir or the repo" >&2; exit 2; }
+    while IFS= read -r lc_p; do [ -n "$lc_p" ] && printf 'x|%s\n' "$lc_p" >> "$tmp/pending"; done < "$lc_pf"
   fi
   rc=0
   for lc_s in "$@"; do
