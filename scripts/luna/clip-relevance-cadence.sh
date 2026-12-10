@@ -205,7 +205,10 @@ write_runner() {
         printf 'echo "[fired $(date "+%%F %%T")]"\n'
         printf 'verdict="$(bash %q 2>/dev/null | tail -n 1)"\n' "$pf"
         printf 'echo "clip-relevance-cadence: bank preflight ${verdict:-<none>}"\n'
-        printf '[ "$verdict" = PROCEED ] || { echo "clip-relevance-cadence: skipped, no run this week"; exit 0; }\n'
+        printf 'case "$verdict" in PROCEED|BANK-STALE|BANK-UNKNOWN) ;; *)\n'
+        printf '    echo "clip-relevance-cadence: skipped, no run this week"\n'
+        printf '    bash %q skip clip-relevance-skip "${verdict:-<none>}" "$log"\n    exit 0 ;;\nesac\n' "$root/scripts/luna/cadence-alert.sh"
+        printf 'bash %q clear clip-relevance-skip\n' "$root/scripts/luna/cadence-alert.sh"
         printf 'root=%q\ncd "$root" || exit 1\n' "$root"
         printf 'out=%q\n' "$RUNNER_DIR/last-run.json"
         printf 'note="$(bash %q note-path 2>/dev/null)"\n' "$root/scripts/luna/clip-relevance-cadence.sh"
