@@ -6,7 +6,7 @@ never invokes claude. (`node` is used for exactly one thing — the handover-reg
 lookup that resolves the report bucket — and is guarded with `command -v` like
 the others, so a missing interpreter refuses with its own message instead of
 misreporting as an unmatched registry entry. A planned follow-up replaces it
-with jq, restoring the pure bash+gh+jq contract.) Armed via `scripts/upstreams/upstream-watch-cadence.sh` (one
+with jq, restoring the pure bash+gh+jq contract.) Scheduled via `scripts/upstreams/upstream-watch-cadence.sh` (one
 daily scheduled task, default 06:00 local).
 
 ## Report location

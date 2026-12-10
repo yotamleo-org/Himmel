@@ -31,6 +31,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/gen-briefs-test.XXXXXX")" || exit 1
 WORK="$(cd "$WORK" && pwd -P)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HOME="$WORK/home-top"; mkdir -p "$HOME" "$WORK/handovers" "$WORK/h" "$WORK/hr"
+{ . "$HERE/../../lib/testlib-config-isolation.sh" && isolate_himmel_config "$WORK"; } || { echo "FAIL - config isolation unavailable" >&2; exit 1; }
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY
 mf() {
     [ -e "$1" ] || [ -L "$1" ] || { mkdir -p "$(dirname "$1")" && bash "$HERE/fleet-manifest.sh" control init "$1" --target 4 >/dev/null 2>&1; }
@@ -4044,6 +4045,38 @@ python3 "$SUT" "$WORK/rm.json" --base 4ccb59d --chief "$CH11766" --bucket "$WORK
 lrm66="$(cat "$WORK/rmb66/launch-N910.sh" 2>/dev/null)"
 has "R11766-5: an rm launcher adds its worker to the chief manifest" "$lrm66" "fleet-manifest.sh add $M66r "
 has "R11766-5: and arms with --fleet on it" "$lrm66" "headed-arm-worker.sh --fleet $M66r"
+
+GBC="$WORK/gbc-conf"; mkdir -p "$GBC/only" "$GBC/both" "$GBC/empty" "$WORK/gbc-root" "$WORK/gbc-env" "$WORK/gbc-arg"
+printf 'HANDOVER_DIR=%s   # note\n' "$WORK/gbc-root" > "$GBC/only/himmel.conf"
+printf 'HANDOVER_DIR=%s   # note\nUSER_SLUG=confslug   # note\n' "$WORK/gbc-root" > "$GBC/both/himmel.conf"
+gbc() {
+    local cdir="$1" bk="$2" mfp; shift 2
+    mfp="${GBC_MF:-$bk/fleet.json}"; mf "$mfp" >/dev/null
+    mkdir -p "$WORK/gitcwd"
+    ( cd "$WORK/gitcwd" && unset HANDOVER_DIR USER_SLUG
+      [ -z "${GBC_ENV_ROOT:-}" ] || export HANDOVER_DIR="$GBC_ENV_ROOT"
+      [ -z "${GBC_ENV_SLUG:-}" ] || export USER_SLUG="$GBC_ENV_SLUG"
+      export HIMMEL_CONFIG_DIR="$cdir"
+      python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$bk" --date 2026-10-08 --repo "$REPO" --no-worktree --manifest "$mfp" "$@" ) >"$WORK/gbc.out" 2>"$WORK/gbc.err"
+    gbc_rc=$?
+}
+gbc "$GBC/only" "$WORK/gbc-b1"
+gb="$(tr '\n' ' ' < "$WORK/gbc-b1/$KP-9001-N901-plain-fix-2026-10-08.md" 2>/dev/null | tr -s ' ')"
+[ "$gbc_rc" = 0 ] && pass "GBC1: no flag and no env, the conf root, rc 0" || fail "GBC1 rc=$gbc_rc: $(cat "$WORK/gbc.err")"
+has "GBC1: the brief holds the conf root, the note cut" "$gb" "handover root \`$WORK/gbc-root\`"
+GBC_ENV_ROOT="$WORK/gbc-env" gbc "$GBC/only" "$WORK/gbc-b2"
+gb="$(tr '\n' ' ' < "$WORK/gbc-b2/$KP-9001-N901-plain-fix-2026-10-08.md" 2>/dev/null | tr -s ' ')"
+has "GBC2: env wins over the conf" "$gb" "handover root \`$WORK/gbc-env\`"
+GBC_ENV_ROOT="$WORK/gbc-env" gbc "$GBC/only" "$WORK/gbc-b3" --handover-root "$WORK/gbc-arg"
+gb="$(tr '\n' ' ' < "$WORK/gbc-b3/$KP-9001-N901-plain-fix-2026-10-08.md" 2>/dev/null | tr -s ' ')"
+has "GBC3: an explicit --handover-root wins over the env and the conf" "$gb" "handover root \`$WORK/gbc-arg\`"
+gbc "$GBC/empty" "$WORK/gbc-b4"
+if [ "$gbc_rc" = 2 ] && grep -q 'is required' "$WORK/gbc.err"; then pass "GBC4: neither set, the 'required' exit 2 is unchanged"
+else fail "GBC4 rc=$gbc_rc err: $(cat "$WORK/gbc.err")"; fi
+GBC_MF="$WORK/gbc-root/confslug/himmel/fb.json" gbc "$GBC/both" himmel
+[ "$gbc_rc" = 0 ] && [ -f "$WORK/gbc-root/confslug/himmel/launch-N901.sh" ] && pass "GBC5: a bare --bucket takes the conf USER_SLUG under the conf root" || fail "GBC5 rc=$gbc_rc: $(cat "$WORK/gbc.err")"
+GBC_ENV_SLUG=envslug GBC_MF="$WORK/gbc-root/envslug/himmel/fb.json" gbc "$GBC/both" himmel
+[ "$gbc_rc" = 0 ] && [ -f "$WORK/gbc-root/envslug/himmel/launch-N901.sh" ] && pass "GBC6: an env USER_SLUG wins over the conf slug" || fail "GBC6 rc=$gbc_rc: $(cat "$WORK/gbc.err")"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

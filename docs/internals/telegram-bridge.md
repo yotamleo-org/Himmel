@@ -8,7 +8,7 @@ does one turn, replies, and exits (Max quota, no `-p`). A file bus carries
 per-session inbox / outbox / context so work survives across runs, caps, and
 crashes.
 
-> [!important] Armed/overnight relaunches do NOT use `--channels`.
+> [!important] Scheduled/overnight relaunches do NOT use `--channels`.
 > Telegram reachability comes from the always-on bun bridge, **not** from a
 > `claude` session holding `--channels`. A `--channels` Telegram relaunch
 > alongside the live bridge is a 2nd `getUpdates` consumer (→ 409 Conflict)
@@ -154,7 +154,7 @@ interactive runs (no dev-channel load, no prompt to hang on).
   `--timeout`/`ONBOARD_TIMEOUT_SEC` to override) that helps an adopter
   discover the `chat.id`/`chat.type`/`from.id` values to hand-author into
   `access.json`. Deliberately not a poller flag: it refuses to start while
-  the bridge is armed (a live pidfile pid, a detected `supervisor.ts`/
+  the bridge is running (a live pidfile pid, a detected `supervisor.ts`/
   `poller.ts` process, or the token-scoped launcher lock present) rather than
   becoming a second `getUpdates` consumer. It prints a one-time nonce, waits
   for a matching message, and reports the ids it arrived on — it never
@@ -184,7 +184,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `chief-reply` | escalate | `docs/handover/running-a-chief.md` | A chief's reply to the operator, sent through chief-route.ts; ticket keys and PR numbers carry their plain words; a key whose title cannot be read stays bare (see title-unresolved). |
 | `chief-ask` | escalate | `scripts/handover/chief-kit/ask-mirror.sh` | A `Needs you:` ask the Stop hook posts from a chief's reply, or an owed operator notice `owed-service.py` sends. It is an owed send, so its group row decides the chat: the needs-you chat (else `TELEGRAM_STATUS_CHAT_ID`), else the DM; a request already queued to the DM stays there on retry, and a group that has not taken it after three sends is replaced by one send to the DM with the prefix `(the <group> group did not take this)`. The receipt, the `DELIVERED` line and the ask record (`asks.ndjson`, with the group id) follow that chat, and an answer typed in the group or in the DM binds to the ask. |
 | `hold-ask-chief` | silent | `scripts/handover/chief-kit/chief-wait.sh` | A worker wants scripts/cr/critic-panel.sh, held by another ticket. Blocks: that worker. Do: in a real terminal, run: bash scripts/handover/chief-kit/go.sh grant the-ticket |
-| `api-lane-call-failed` | silent | `scripts/api-lane/claude-api.sh` | An API call failed for a reason the chief can handle (a per-call budget cap, a timeout, an error exit); the launcher appends one line to the chief's bridge inbox and sends nothing to any chat. With no armed chief inbox it pages the operator as before. A rejected account (credit gone, key invalid) is not this kind: it still pages the operator. |
+| `api-lane-call-failed` | silent | `scripts/api-lane/claude-api.sh` | An API call failed for a reason the chief can handle (a per-call budget cap, a timeout, an error exit); the launcher appends one line to the chief's bridge inbox and sends nothing to any chat. With no live chief inbox it pages the operator as before. A rejected account (credit gone, key invalid) is not this kind: it still pages the operator. |
 | `denial-page` | silent | `scripts/handover/chief-kit/chief-wait.sh` | A session was parked by classifier denials; chief-wait handles it, so nothing is sent to any chat. A page still parked after 30 minutes wakes the chief, and `denial-stuck` escalates to the operator 30 minutes after that wake, or at once if the waiter cannot record the wake. |
 | `title-unresolved` | monitor | `scripts/telegram/chief-route.ts` | A line sent through chief-route.ts named a ticket key whose title could not be read on the station. The line keeps the bare key. One report per line names such keys, ten at most, and counts the rest. A report that names a salus key goes to the operator chat instead. |
 | `worker-silent` | silent | `scripts/handover/chief-kit/chief-wait.sh` | A worker went silent; the chief handles it, so nothing is sent to any chat. |
@@ -317,7 +317,7 @@ The full section, every chat key filled in, is [`docs/setup/telegram.example.jso
 
 A chat is a reply chat when its `telegram.chats` entry says `"state": "reply"` and access.json lists it with `"mode": "reply"`. The poller hands every message there to `reply-chat.ts` before any other route (`routeInbound`), so `/go`, `/push`, `/halt`, `/chief`, chief routes and bounded runs never fire in one; a slash command gets "a command does not run in a reply group". Only the operator's own typed message counts: never another member, an anonymous admin, a post sent as the chat, a forward, a caption or a voice transcript.
 
-- A reply to a line a chief sent goes to that chief's inbox word for word, with no model. Any other line goes to `default_chief`: a `chief:<project>` alias resolves within that lineage, a plain name must be an armed inbox or a registered T3 chief ([guide](../telegram-bridge.md#a-chief-that-runs-in-a-t3-code-thread)). It never goes to "the newest chief".
+- A reply to a line a chief sent goes to that chief's inbox word for word, with no model. Any other line goes to `default_chief`: a `chief:<project>` alias resolves within that lineage, a plain name must be a live inbox or a registered T3 chief ([guide](../telegram-bridge.md#a-chief-that-runs-in-a-t3-code-thread)). It never goes to "the newest chief".
 - An afk-sudo line, `/afk-lockdown`, `/op`, or a text that is only a code (or only a nonce and a code) is held whole and never reaches a chief. A six-digit word, or a nonce and a code, inside a longer message is replaced with `[number held]` and the rest is delivered, with a notice that names it by its last two digits. Inside a longer message, a run after the whole word `pid`, `PR` or `decision` plus at most one space, or directly after `#`, is a number and passes; a message of only a code stays held. The bridge cannot tell a live code from a number, so any other bare run is redacted (a run attached by a hyphen, as in a ticket key, is not a code).
 - `approve <PR> <sha>` answers an outside-approve request in a reply chat as in the DM.
 - `go-grants` forwards nothing: `bypass-launchd.sh` reads `go CODE` / `no CODE` from the inbound journal, from the DM or the go-grants chat, sender = operator, not forwarded, not sent as the chat.

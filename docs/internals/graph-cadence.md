@@ -1,6 +1,6 @@
 # Graph publish cadence — reference
 
-> The `HIMMEL-GraphPublish-Himmel` scheduler task, armed via
+> The `HIMMEL-GraphPublish-Himmel` scheduler task, scheduled via
 > `scripts/luna/graphmap-cadence.sh` alongside its four sibling tasks
 > ([`docs/tooling-catalog.md`](../tooling-catalog.md) covers those). This page
 > is the fuller reference for the fifth: `scripts/graphify/graph-cadence.sh`,
@@ -46,20 +46,20 @@ hands to `merge-on-green.sh` as an explicit selector — never the default
 branch after `graph-publish.sh`'s `restore_branch` puts it back) matches
 what `graph-publish.sh` actually creates.
 
-## Arm / inspect / remove
+## Schedule / inspect / remove
 
-Arm, inspect and remove go through the shared `scripts/luna/graphmap-cadence.sh` (there is no separate arm command for this step); its `--help` usage text lists `arm`, `status`, `disarm` and `post-merge` with every flag.
+Scheduling, inspecting and removing go through the shared `scripts/luna/graphmap-cadence.sh` (there is no separate scheduling command for this step); its `--help` usage text lists `arm`, `status`, `disarm` and `post-merge` with every flag.
 
 The Luna graph tasks (`HIMMEL-GraphMap-Luna`, `HIMMEL-GraphMapAst-Luna`,
 `HIMMEL-GraphSemantic-Luna`) are off by default: a bare `arm`
 neither adds nor replaces them, a fresh install registers none (so doctor C24
 expects none), and `himmel-update`'s `arm --rewrite-armed` only rewrites runners
-that already exist, so it can never re-arm a disarmed Luna task.
+that already exist, so it can never reschedule a removed Luna task.
 
 The publish task is opt-in: `arm` registers `HIMMEL-GraphPublish-Himmel`
 only with `--with-publish`. It is grouped with the free structural (AST) pair for
 `--ast-only` purposes: it needs no backend credential, so
-`--ast-only` arms/replaces it too, alongside the himmel AST task, while leaving the
+`--ast-only` schedules/replaces it too, alongside the himmel AST task, while leaving the
 himmel semantic task untouched. Default schedule: **every 6 hours**,
 anchored at `:35` past (`35 */6 * * *`) — 20 minutes clear of `HIMMEL-GraphMapAst-Himmel`'s
 own `:15`-past hourly fire, wider than the AST pair's own 10-minute mutual
@@ -95,7 +95,7 @@ PR merged on green — never a direct push to `main` (asserted in
 
 ## The post-merge tick
 
-`scripts/luna/post-merge-refresh.sh` is a separate five-minute tick that refreshes the code graph (and, in `both` mode, the himmel keyword index plus an embed of every pending collection) after merges settle. The graph half makes no paid call; the embed uses the machine's configured embed model (on the station a remote one, under the egress gate), and costs about the same as the daily 05:00 run: each chunk is embedded once whenever it lands (a document edited again between two merges adds one embed per version). Nothing arms it on its own; an operator arms it:
+`scripts/luna/post-merge-refresh.sh` is a separate five-minute tick that refreshes the code graph (and, in `both` mode, the himmel keyword index plus an embed of every pending collection) after merges settle. The graph half makes no paid call; the embed uses the machine's configured embed model (on the station a remote one, under the egress gate), and costs about the same as the daily 05:00 run: each chunk is embedded once whenever it lands (a document edited again between two merges adds one embed per version). Nothing schedules it on its own; an operator schedules it:
 
 ```bash
 bash scripts/luna/graphmap-cadence.sh post-merge graph   # code graph only
@@ -104,7 +104,7 @@ bash scripts/luna/graphmap-cadence.sh post-merge off     # row, runner and regis
 ```
 
 - **A bare runner.** `~/.claude/graphmap-cadence/post-merge-refresh.sh` appends to `post-merge-refresh.log` beside it (checked before each fire and moved to `.prev` once it passes 1 MB, so the live log can pass 1 MB by one fire's output), writes no flow rows and never clears an alert (the tick clears `post-merge-tick` itself on a clean pass). When the tick exits non-zero it raises `post-merge-tick` through `cadence-alert.sh`.
-- **What cron does not carry.** The runner pins at arm time the `PATH` directories of `graphify`, `bun`, `qmd` and `node`, so the tick finds them, and runs from its own directory: qmd walks up from the working directory for a project-local `.qmd/index.yml`, and the tick sets none. Arming refuses when `graphify` is not an absolute executable on `PATH`.
+- **What cron does not carry.** The runner pins at scheduling time the `PATH` directories of `graphify`, `bun`, `qmd` and `node`, so the tick finds them, and runs from its own directory: qmd walks up from the working directory for a project-local `.qmd/index.yml`, and the tick sets none. Scheduling refuses when `graphify` is not an absolute executable on `PATH`.
 - **Registration.** The task `HIMMEL-PostMergeRefresh` and the flows `post-merge-graph` (and `post-merge-keyword` in `both`) are registered with `cadence_seconds` 604800 and `stall_deadline_seconds` 3600. A stall deadline an operator already set on a flow is kept.
 - **Lock alerts name the holder.** The 30-minute lock alert gives the pid of the live holder, since lock liveness is by pid alone.
 
@@ -171,8 +171,8 @@ This is a starting point, not a measured optimum. Retune it by editing
 `bash graph-cadence.sh --corpus-root <path>`, with **no `--threshold` baked
 in**, so it always falls through to the script's own current default. A
 default change therefore takes effect on the **very next scheduled fire**,
-with no re-arm needed. (`--threshold <N>` still exists for an ad-hoc manual
-run against a different value — it just isn't what the armed cadence uses.)
+with no rescheduling needed. (`--threshold <N>` still exists for an ad-hoc manual
+run against a different value — it just isn't what the scheduled cadence uses.)
 
 ## The `--semantic` step: which exit codes alert
 
@@ -226,7 +226,7 @@ explicit `GRAPHIFY_MAX_CONCURRENCY` wins, and an ollama-cloud model keeps 6.
 
 ## Where failures show up
 
-- **The armed task's own run log** — `graphmap-cadence.sh status` surfaces
+- **The scheduled task's own run log** — `graphmap-cadence.sh status` surfaces
   it: `~/.claude/graphmap-cadence/graphmap-publish-himmel.log` (rotated to
   `.log.prev` each fire by the cron wrapper `graphmap-cadence.sh`
   itself emits). This captures `graph-cadence.sh`'s **complete** stdout +
@@ -249,7 +249,7 @@ explicit `GRAPHIFY_MAX_CONCURRENCY` wins, and an ollama-cloud model keeps 6.
   the ID may have been renumbered again by the time you read this — check
   that function's own header) reads the ledger's last row and WARNs (never
   FAILs — an unpublished graph degrades query quality, it never breaks the
-  harness) when the last run is older than 3× the armed interval, the last
+  harness) when the last run is older than 3× the scheduled interval, the last
   recorded action is `failed`, or the row's action is unrecognized/
   undetermined (a missing `jq`, or an unparseable row — "cannot tell" must
   never render as "healthy").
@@ -292,12 +292,12 @@ publisher, so it never fetches.
   `config.json`, a non-file, a mode this user cannot read, not JSON, empty, a
   `graphify` key that is not an object, or, on a station with a publisher
   footprint, a missing file or a `semantic_api_ok` that is no longer `true`) or
-  `adopter` (everything else). The footprint is an armed
+  `adopter` (everything else). The footprint is a scheduled
   `graphmap-publish-himmel.sh` runner that holds `HIMMEL_API_LANE=on`, or
   config-audit's last healthy read, which held the key `true`. Only the
   publisher renders the API lane, skips the fetch above and runs its own
   semantic pass on himmel.
-- `lane-runners` prints each armed `graphmap-*.sh` runner that holds
+- `lane-runners` prints each scheduled `graphmap-*.sh` runner that holds
   `HIMMEL_API_LANE=on`, with the account it pins (`auto` or one letter).
 - `route --state` prints the graph choice state: `default` (no
   `graphify.choices.primary`), `none`, `set`, `invalid` or `unreadable`.
@@ -330,7 +330,7 @@ semantic step of the publish and Luna semantic runners, which keep their baked l
 `himmel-update.sh` pulls nothing over the station's graph
 (a symlinked config pulls only when no publisher footprint exists and the linked file
 does not hold `semantic_api_ok` true), and a routine `arm --rewrite-armed` or
-`arm --force` leaves every armed lane runner as it is. The fire raises the
+`arm --force` leaves every scheduled lane runner as it is. The fire raises the
 `graph-config-unreadable` alert and the doctor warns under its own id,
 `C94-graph-config`; the next fire that reads the file again clears the alert. A publish
 fire that the `semantic-update.sh` gate refuses stops before it publishes the structure
@@ -382,7 +382,7 @@ The docstring of `graph-lag-report.py` defines what it reads, the figures it pri
 ### The daily graph pass
 
 `HIMMEL-GraphChoices` fires `scripts/graphify/graph-choices-pass.sh` once a day. Storing a graph choice spends
-nothing; arming the row is the opt-in:
+nothing; scheduling the row is the opt-in:
 
 ```sh
 bash scripts/graphify/graph-choices-cadence.sh arm --time 04:40
@@ -416,7 +416,7 @@ its markdown only gets LLM extraction from a separate job:
 (account B, C or D also works; the flag is required and `auto` is refused) adds `HIMMEL-GraphSemantic-Luna` (cron, `50 */2`), which runs `semantic-update.sh
 --name luna --corpus-class luna-personal --backend claude-api` against the same
 external out dir the AST job writes (an absolute `GRAPHIFY_OUT`), capped at 20
-changed files and 2 USD per fire. It arms PAUSED (`semantic-luna.paused` beside
+changed files and 2 USD per fire. It is scheduled PAUSED (`semantic-luna.paused` beside
 the runner; `rm` it to resume) and needs a `semantic-manifest.json` baseline
 (`semantic-update.sh --seed-manifest`) first, or the whole vault counts as
 changed. Check freshness in `<out>/semantic-runs.jsonl`: a luna graph with no
@@ -446,6 +446,6 @@ up) and its own scheduler task name (following the
 ## Explicitly out of scope
 
 graphify version bumps; the known refresh-lock bugs (this step reuses
-`ast-update.sh`'s promote lock unmodified and does not fix them); luna's graph corpus (not wired in v1); arming the real
+`ast-update.sh`'s promote lock unmodified and does not fix them); luna's graph corpus (not wired in v1); scheduling in the real
 crontab (an operator action after review); the chief's own
 `tick.sh`.
