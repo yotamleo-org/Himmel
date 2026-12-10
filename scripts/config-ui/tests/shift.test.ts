@@ -294,7 +294,7 @@ test("a closed shift draws the pager and Carried to the next shift", () => {
 const TOKEN = "t".repeat(64);
 const MIN_MS = 60_000;
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
-function boot(opts: { rows?: Row[]; chief?: boolean; prs?: unknown[]; ghFails?: boolean; board?: unknown; boardScript?: string }) {
+function boot(opts: { rows?: Row[]; chief?: boolean; prs?: unknown[]; ghFails?: boolean; board?: unknown; boardScript?: string; cp?: string }) {
   const dir = tmp();
   let name = "";
   const root = join(dir, "root"), home = join(dir, "home");
@@ -314,7 +314,7 @@ function boot(opts: { rows?: Row[]; chief?: boolean; prs?: unknown[]; ghFails?: 
   writeFileSync(join(dir, "prs.json"), JSON.stringify(opts.prs ?? []));
   const gh = join(dir, "gh.sh");
   writeFileSync(gh, opts.ghFails ? "#!/bin/sh\nexit 1\n" : "#!/bin/sh\necho x >> " + join(dir, "gh-calls") + "\ncat " + join(dir, "prs.json") + "\n", { mode: 0o755 });
-  const serverOpts = { onIdle: () => {}, port: 0, token: TOKEN, boardScript: opts.boardScript, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, HANDOVER_DIR: root, SHIFTS_FILE: file, GH_CMD: gh } };
+  const serverOpts = { onIdle: () => {}, port: 0, token: TOKEN, boardScript: opts.boardScript, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, HANDOVER_DIR: root, SHIFTS_FILE: file, GH_CMD: gh, ...(opts.cp ? { CP_STATE_DIR: opts.cp } : {}) } };
   const s = startServer(serverOpts);
   cleanups.push(() => s.stop());
   return { s, file, dir, root, name };
@@ -838,4 +838,46 @@ test("12527: without a registered chief, or when the chief's own doc names the s
   expect(apply([open], null)).toEqual([open]);
   const own = { id: "chief-a", threadId: null, doc: open.name, registeredAt: T("2026-12-09T09:00+01:00") };
   expect(apply([open], own)).toEqual([open]);
+});
+
+const LEGACY_DAY = (() => { const d = new Date(Date.now() - 86_400_000), p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })();
+const legacyChief = (root: string) => {
+  const name = `${KP}-nextleg-${LEGACY_DAY}IS-recovery-chief`, dir = join(root, "yotamleo", "himmel");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${name}.md`), doc("x", ["- 12:00 LIVE — up"]));
+  const lock = join(root, ".locks", "queue", `yotamleo__himmel__${name}.lock`);
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "owner.json"), JSON.stringify({ session: "s", handover: join(dir, `${name}.md`), heartbeat: new Date().toISOString() }));
+  return name;
+};
+const minutesAgo = (m: number) => new Date(Date.now() - m * MIN_MS).toISOString();
+const chiefsByName = (v: View) => Object.fromEntries(v.chiefs.map((c) => [c.name, c.prs]));
+
+test("12527: GET /api/shift credits PRs merged after the registered chief's registration to it, and a retired chief that never wrapped keeps only the earlier ones", async () => {
+  const prs = [{ number: 11, title: "a", mergedAt: minutesAgo(30), headRefName: "a" }, { number: 12, title: "b", mergedAt: minutesAgo(2), headRefName: "b" }];
+  const cp = cpRegistry({ "chief-neon": { ...neon, registered_at: minutesAgo(10) } });
+  const wired = boot({ prs, cp });
+  const legacy = legacyChief(wired.root);
+  const v = await (await getShift(wired.s.port)).json();
+  expect(v.state).toBe("open");
+  expect(chiefsByName(v)).toEqual({ [legacy]: [11], "chief-neon": [12] });
+  expect(v.shipped.map((p: { number: number; chief: string }) => [p.number, p.chief])).toEqual([[12, "chief-neon"], [11, legacy]]);
+  const bare = boot({ prs, cp: join(tmp(), "no-registry") });
+  const bareLegacy = legacyChief(bare.root);
+  expect(chiefsByName(await (await getShift(bare.s.port)).json())).toEqual({ [bareLegacy]: [11, 12] });
+});
+
+test("12527: the CLI poll writes the closed shift's attribution from the registered chief, not the retired chief's open span", async () => {
+  const d = tmp(), root = join(d, "root"), cp = cpRegistry({ "chief-neon": { ...neon, registered_at: "2026-10-27T14:00:00Z" } });
+  const dir = join(root, "yotamleo", "himmel"), name = `${KP}-nextleg-2026-10-27A-roadmap-chief`;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${name}.md`), doc("x", ["- 12:00 LIVE — up", "- 20:00 PARKED — idle"]));
+  const gh = join(d, "gh.sh"), file = join(d, "shifts.jsonl");
+  writeFileSync(join(d, "prs.json"), JSON.stringify([{ number: 21, title: "a", mergedAt: "2026-10-27T13:00:00Z", headRefName: "a" }, { number: 22, title: "b", mergedAt: "2026-10-27T15:00:00Z", headRefName: "b" }]));
+  writeFileSync(gh, `#!/bin/sh\ncat ${join(d, "prs.json")}\n`, { mode: 0o755 });
+  writeFileSync(`${file}.state.json`, JSON.stringify({ open: { opened: T("2026-10-27T08:00:00Z"), lastHeld: T("2026-10-27T16:00:00Z"), buckets: ["himmel"], offsetMin: 0 }, closedAt: null }));
+  const p = Bun.spawn([process.execPath, join(import.meta.dir, "..", "shift-cli.ts")], { env: { PATH: process.env.PATH, HOME: d, TZ: "UTC", HANDOVER_DIR: root, SHIFTS_FILE: file, GH_CMD: gh, CP_STATE_DIR: cp }, stdout: "pipe", stderr: "pipe" });
+  expect(await p.exited).toBe(0);
+  const [closed] = readShifts(file);
+  expect(Object.fromEntries(closed.chiefs.map((c) => [c.name, c.prs]))).toEqual({ [name]: [21], "chief-neon": [22] });
 });
