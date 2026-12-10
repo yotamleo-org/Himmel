@@ -75,7 +75,7 @@
 set -u
 
 KNOWN_MIN=2.1.295
-KNOWN_MAX=2.1.332
+KNOWN_MAX=2.1.341
 SID="${CLAUDE_CODE_SESSION_ID:-}"
 PROJECTS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 while [ "$#" -gt 0 ]; do
