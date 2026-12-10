@@ -3006,7 +3006,8 @@ _update_behind_plugin() {
     fi
     now="$(_plugin_registry_version "$installed" "$spec" "$scope" "$dir")"
     if [ "$now" != "$want" ]; then
-        echo "    warn: $spec ($where) is still at '${now:-?}', not $want — the marketplace clone may be older; run: claude plugin marketplace update himmel, then re-run this step" >&2
+        echo "    ERROR: $spec ($where) is still at '${now:-?}', not $want — the marketplace clone may be older; run: claude plugin marketplace update himmel, then re-run this step" >&2
+        chain_rc=1
     fi
     return 0
 }
@@ -3032,12 +3033,12 @@ EOF
     tmp="$installed.himmel-prune.$$"
     if jq --argjson d "$dead_json" '.plugins |= with_entries(
             if (.key | endswith("@himmel")) then .value |= map(select(.scope == "user" or ((.projectPath // "") as $pp | ($d | index($pp)) == null))) else . end
-            | select((.value | length) > 0))' "$installed" > "$tmp" 2>/dev/null; then
-        mv -f "$tmp" "$installed" # prim-ok: the himmel-update suites run a copy of this script in a clone with no prim.sh
-    else
-        rm -f "$tmp"
-        echo "    warn: could not prune dead project entries from $installed" >&2
+            | select((.value | length) > 0))' "$installed" > "$tmp" 2>/dev/null && mv -f "$tmp" "$installed"; then # prim-ok: the himmel-update suites run a copy of this script in a clone with no prim.sh
+        return 0
     fi
+    rm -f "$tmp"
+    echo "    ERROR: could not prune dead project entries from $installed" >&2
+    chain_rc=1
 }
 
 refresh_drifted_plugin_caches() {
