@@ -54,16 +54,15 @@ knowledge.
 
 - **Access paths in use:** read the vault with grep, qmd and the graphify
   CLI (see Retrieval Routing above); write notes as plain files. No vault
-  MCP server or claude-obsidian skill is loaded in a default session, so do
-  not assume one is there. obsidian-second-brain is no longer part of himmel.
+  MCP server or Obsidian skill is loaded in a default session, so do
+  not assume one is there.
 - **Session capture:** a himmel `SessionEnd` hook writes eligible session
   notes under `sessions/YYYY/MM/` in the target vault. Opt out by setting
   `CLAUDE_END_SESSION_WIKI=0`, or `"enabled": false` in
   `.claude/end-session-wiki.json`. Targeting, schema and every option:
   `docs/luna/end-session-wiki.md` in the himmel repo.
-- **Where the structure came from:** a custom PARA tree, the
-  obsidian-second-brain manual pattern, and the claude-obsidian hot cache
-  (`hot.md`).
+- **Where the structure came from:** a custom PARA tree, a
+  manual capture pattern, and a hot cache (`hot.md`).
 
 ## Vault Identity
 

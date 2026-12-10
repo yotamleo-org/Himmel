@@ -1255,7 +1255,7 @@ test("cold runFn: resolves the telegram profile settings + mcp allowlist for eve
   expect(capturedSettings).toBeDefined();
   const enabled = JSON.parse(capturedSettings!).enabledPlugins;
   expect(enabled["obsidian-triage@himmel"]).toBe(true);
-  expect(enabled["claude-obsidian@himmel"]).toBe(false);
+  expect(enabled).not.toHaveProperty("claude-obsidian@himmel");
   expect(enabled["telegram-himmel@himmel"]).toBe(false);
   expect(enabled["luna-correlate@himmel"]).toBe(false);
   expect(capturedMcpConfig).toBeDefined();
