@@ -3102,13 +3102,10 @@ check_interaction() {
         base=""
         [ -z "$_TIMEOUT_BIN" ] || base=$("$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json baseRefName --jq '.baseRefName' 2>/dev/null) || base=""  # swallow-ok: an unreadable base is passed empty and the call library answers target-unknown
         bound=$(s17_bound 15)
-        if root=$( { . "$SELF_DIR/../../lib/handover-path.sh" && . "$SELF_DIR/../../lib/go-gate.sh" && go_resolve_root "$anchor"; } 2>/dev/null ); then  # swallow-ok: an unresolved root refuses item 19 just below
-            HANDOVER_DIR="$root" HIMMEL_INTERACTION_ANCHOR="$anchor" interaction_call ready-check "$(date +%s).$$" call "$nwo" "$PR" "$SHA" "$base" "$bound" || true  # swallow-ok: the verdict is IC_RESULT, read below
-            # shellcheck disable=SC2153  # the IC_ outputs are set by the sourced call library
-            ic_result="$IC_RESULT" ic_reason="$IC_REASON" ic_next="$IC_NEXT" ic_audit="$IC_AUDIT"
-        else
-            ic_result=refuse ic_reason="blocked-retry:root-unresolved" ic_next="" ic_audit=""
-        fi
+        root=$( { . "$SELF_DIR/../../lib/handover-path.sh" && . "$SELF_DIR/../../lib/go-gate.sh" && go_resolve_root "$anchor"; } 2>/dev/null ) || root="$anchor/.no-handover-root"  # swallow-ok: an unresolved root is a path no directory sits at, so the call library refuses a target PR itself and still skips a non-target one
+        HANDOVER_DIR="$root" HIMMEL_INTERACTION_ANCHOR="$anchor" interaction_call ready-check "$(date +%s).$$" call "$nwo" "$PR" "$SHA" "$base" "$bound" || true  # swallow-ok: the verdict is IC_RESULT, read below
+        # shellcheck disable=SC2153  # the IC_ outputs are set by the sourced call library
+        ic_result="$IC_RESULT" ic_reason="$IC_REASON" ic_next="$IC_NEXT" ic_audit="$IC_AUDIT"
         case "$ic_result" in
             skip) return 0 ;;
             pass) echo "[PASS] 19. interaction: ${ic_audit#INTERACTION }"; return 0 ;;

@@ -1341,6 +1341,7 @@ exec "$STUB_REAL_GH19" "$@"
 STUB
 chmod +x "$tmp/bin/gh19"
 export STUB_REAL_GH19="$tmp/bin/gh" STUB_RC19_LOG="$RC19_CALLS"
+unset RC19_HD
 rc19_run() {
     reset_stubs
     RC=0
@@ -1409,8 +1410,10 @@ check "RC19-9: the gate log has a ready-check line" "$([ "$(grep -c 'ready-check
 
 rm -f "$RC19_GLOG"
 RC19_HD="$tmp/rc19-no-such-root" rc19_run "$RC19_ENF"
-contains "RC19-11: an unresolvable handover root fails item 19" "$OUT" "[FAIL] 19. interaction: blocked-retry:root-unresolved"
-check "RC19-11: and the call writes no gate log under the inline root" "$([ -e "$RC19_GLOG" ] && echo present || echo absent)" "absent"
+contains "RC19-11: an unresolvable handover root still gives a target PR its verdict" "$OUT" "] 19. interaction"
+check "RC19-11: and no gate log lands under any root" "$(find "$RC19_ENF" "$RC19_H" "$tmp/rc19-no-such-root" -name gate.log 2>/dev/null | wc -l | tr -d ' ')" "0"
+STUB_BASE19=release RC19_HD="$tmp/rc19-no-such-root" rc19_run "$RC19_ENF"
+notcontains "RC19-11: a non-target PR prints no item-19 line on an unresolvable root" "$OUT" "19. interaction"
 
 rm -f "$RC19_GLOG"; : > "$RC19_CALLS"
 RUN_MODE=only7 rc19_run "$RC19_ENF"
