@@ -1275,6 +1275,77 @@ not_contains '11532-proof-dated-field: hidden at 0/0' "$(TOKEN='' bash "$SUT" --
 same '11532-spool-path-via-ts-state-dir: the inline default path is gone from the owed block' "$(sed -n '/^owed_state=/,/^owed_spool=/p' "$SUT" | grep -c 'TICKET_STATUS_STATE_DIR')" 0
 same '11532-spool-path-via-ts-state-dir: the owed block asks ts_state_dir' "$(sed -n '/^owed_state=/p' "$SUT" | grep -c ts_state_dir)" 1
 
+
+ct_root="$W/ct12495"; ct_m="$ct_root/mirror/HIMMEL"; ct_b="$ct_root/bucket"; ct_git="$ct_root/main"
+mkdir -p "$ct_m" "$ct_b"
+printf '%s\n' '# chief' > "$ct_b/chief.md"
+ct_mk() {
+    printf -- '---\nkey: "HIMMEL-%s"\ntype: "%s"\nstatus: "%s"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.1.3"]\nparent: null\n---\n\n# HIMMEL-%s: fixture\n' \
+        "$1" "${3:-Task}" "$2" "$1" > "$ct_m/HIMMEL-$1.md"
+}
+ct_git() { git -C "$ct_git" -c user.name=t -c user.email=t@e.x -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+git init -q -b main "$ct_git" && ct_git commit -q --allow-empty -m init \
+    || { fail "the ct12495 fixture repo could not be created"; exit 1; }
+for ct_n in 12001 12002 12004 12005 12006 12007 12008; do ct_git commit -q --allow-empty -m "feat(chief-kit): [HIMMEL-$ct_n] merged work (#$ct_n)"; done
+ct_mk 12001 "In Progress"
+ct_mk 12002 "In Progress"
+ct_mk 12003 "In Progress"
+ct_mk 12004 "In Progress" Epic
+ct_mk 12005 "In Progress"
+ct_mk 12006 "To Do"
+ct_mk 12007 "Done"
+ct_mk 12008 "In Progress"
+printf 'cloud\t%s-12005\tx\n' "$KP" >"$ct_b/cloud-sessions.tsv"
+ct_tick() { STUB_PR_ROWS="$ct_pr" NEXT_DISPATCH_MIRROR="$ct_m" NEXT_DISPATCH_GIT_DIR="$ct_git" NEXT_DISPATCH_MAIN_REF="${CT_REF:-main}" TICK_LEAKS_PROBE="$W/lk-probe-0.sh" TOKEN='' bash "$SUT" --doc "$ct_b/chief.md" 2>/dev/null; }
+ct_f() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p"; }
+ct_owe() { bash "$HERE/owe.sh" "$@" --bucket "$ct_b"; }
+ct_owe add --chief chief --kind proof --key "$KP-12010" --text 'overdue live check' --metadata '{"due":"2020-01-01"}' > /dev/null
+ct_owe add --chief chief --kind proof --key "$KP-12011" --text 'another overdue check' --metadata '{"due":"2020-02-02"}' > /dev/null
+ct_owe add --chief chief --kind proof --key "$KP-12012" --text 'not due yet' --metadata '{"due":"2099-01-01"}' > /dev/null
+ct_owe add --chief chief --kind ticket --key "$KP-12013" --text 'not a proof row' > /dev/null
+ct_gone="$(ct_owe add --chief chief --kind proof --key "$KP-12014" --text 'overdue but replaced' --metadata '{"due":"2020-03-03"}')"
+ct_new="$(ct_owe add --chief chief --kind proof --key "$KP-12014" --text 'replacement, not due yet' --metadata '{"due":"2099-01-01"}')"
+ct_owe close --id "$ct_gone" --superseded-by "$ct_new" > /dev/null
+ct_pr="3101\\tfeat/$kp-12002-x\\tfalse\\tme\\tfalse\\t2026-12-10T00:00:00Z\\n"
+ct_log="$ct_root/calls.log"; mkdir -p "$ct_root/bin"
+for ct_tool in gh node jira; do
+    printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "%s" "$*" >> "%s"\n' "$ct_tool" "$ct_log" > "$ct_root/bin/$ct_tool"
+    [ "$ct_tool" != gh ] || printf 'exec "%s/gh" "$@"\n' "$W/bin" >> "$ct_root/bin/gh"
+    chmod +x "$ct_root/bin/$ct_tool"
+done
+ct_out="$(PATH="$ct_root/bin:$PATH" ct_tick)"
+same 'close-tracks= counts the In Progress tickets with a merged commit on main and no owner (open PR, cloud session, Epic, To Do, Done and unmerged left out)' "$(ct_f "$ct_out" close-tracks)" 2
+same 'overdue-proofs= counts the open proof rows whose due date has passed (a future due, a ticket row and a closed row left out)' "$(ct_f "$ct_out" overdue-proofs)" 2
+ct_bad_calls() {
+    [ -n "$(ct_f "$ct_out" close-tracks)" ] || { echo field-missing; return 0; }
+    grep -c -E '^(gh .*(merged|search| view )|jira |node .*jira)' "$ct_log" || true
+}
+same 'the new fields are computed with no gh merged, search or view call and no jira call' "$(ct_bad_calls)" 0
+ct_block="$(sed -n '/^close_summary=""$/,/^rm_queue=skip$/p' "$SUT")"
+same 'the new fields come from a tick block that names no gh, jira, node or curl call' "$(printf '%s\n' "$ct_block" | grep -c -E '(^|[^A-Za-z_-])(gh|jira|curl|node|GH_READ_BIN)([^A-Za-z_-]|$)' || true)/$(printf '%s\n' "$ct_block" | grep -c 'owe\.sh" list' || true)" '0/1'
+contains 'the new fields sit beside open= on the line' "$ct_out" ' close-tracks=2 overdue-proofs=2'
+ct_out_ref="$(CT_REF=no-such-ref ct_tick)"
+same 'an unreadable main branch makes close-tracks= ?, never 0' "$(ct_f "$ct_out_ref" close-tracks)" '?'
+same 'an unreadable main branch leaves overdue-proofs= alone' "$(ct_f "$ct_out_ref" overdue-proofs)" 2
+ct_out_pr="$(STUB_PR_FAIL=1 ct_tick)"
+same 'an unread PR list makes close-tracks= ?, never 0' "$(ct_f "$ct_out_pr" close-tracks)" '?'
+chmod 000 "$ct_m/$KP-12008.md"
+ct_out_m="$(ct_tick)"
+chmod 644 "$ct_m/$KP-12008.md"
+same 'an unreadable mirror ticket makes close-tracks= ?, never a short count' "$(ct_f "$ct_out_m" close-tracks)" '?'
+printf 'not json\n' >> "$ct_b/owed.jsonl"
+ct_out_l="$(ct_tick)"
+same 'an unreadable owed ledger makes overdue-proofs= ?, never 0' "$(ct_f "$ct_out_l" overdue-proofs)" '?'
+same 'an unreadable owed ledger leaves close-tracks= alone' "$(ct_f "$ct_out_l" close-tracks)" 2
+sed '$d' "$ct_b/owed.jsonl" > "$ct_b/owed.cut" && mv "$ct_b/owed.cut" "$ct_b/owed.jsonl"
+ct_out_nm="$(NEXT_DISPATCH_MIRROR="$W/no-such-mirror" TICK_LEAKS_PROBE="$W/lk-probe-0.sh" TOKEN='' bash "$SUT" --doc "$ct_b/chief.md" 2>/dev/null)"
+same 'no mirror leaves close-tracks= off the line' "$(ct_f "$ct_out_nm" close-tracks)" ''
+same 'no mirror still counts the overdue proofs' "$(ct_f "$ct_out_nm" overdue-proofs)" 2
+rm -f "$ct_m"/"$KP"-1200[1-9].md "$ct_b/owed.jsonl"
+ct_out_0="$(ct_tick)"
+same 'zero stalled tracks reads close-tracks=0' "$(ct_f "$ct_out_0" close-tracks)" 0
+same 'a doc with no ledger reads overdue-proofs=0' "$(ct_f "$ct_out_0" overdue-proofs)" 0
+
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick-fields.sh'
     exit 0

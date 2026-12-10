@@ -3240,6 +3240,38 @@ print(fmt([(v, n) for v, n in opened.items() if v not in released]))
     esac
 fi
 
+close_summary=""
+overdue_summary=""
+if [ -d "$nd_mirror" ] && command -v python3 >/dev/null 2>&1; then
+    close_rc=0
+    close_summary="$(printf '%s\n' "$pr_out" | CT_MIRROR="$nd_mirror" CT_OWNERS="$owner_keys" CT_GIT="${NEXT_DISPATCH_GIT_DIR:-$REPO}" CT_REF="${NEXT_DISPATCH_MAIN_REF:-origin/main}" timeout -k 2 "$(tick_bound 30)" python3 -I -c '
+import json, os, re, subprocess, sys
+owners = set(os.environ["CT_OWNERS"].split())
+for row in sys.stdin:
+    cols = row.split("\t")
+    if len(cols) > 1:
+        owners.update(k.upper() for k in re.findall(r"[A-Za-z][A-Za-z0-9]*-[0-9]+", cols[1]))
+log = subprocess.run(["git", "-C", os.environ["CT_GIT"], "log", os.environ["CT_REF"], "--format=%s"], capture_output=True, text=True, errors="replace", check=True)
+stalled = 0
+for key in set(re.findall(r"\[([A-Z][A-Z0-9]*-[0-9]+)\]", log.stdout)) - owners:
+    try:
+        head = open(os.path.join(os.environ["CT_MIRROR"], key + ".md"), encoding="utf-8").read(512)
+    except FileNotFoundError:
+        continue
+    field = {k: json.loads(v) for k, v in re.findall(r"^(type|status): (.*)$", head, re.M)}
+    if str(field.get("status", "")).strip().lower() == "in progress" and field.get("type") not in ("Epic", "Sub-task"):
+        stalled += 1
+print(stalled)
+' 2>/dev/null)" || close_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in close_rc and read below
+    if [ -n "${pr_read_failed:-}" ] || [ "$close_rc" -ne 0 ]; then close_summary='?'; fi
+fi
+if [ -n "$console_doc" ] && command -v jq >/dev/null 2>&1; then
+    if ! overdue_rows="$(bash "$HERE/owe.sh" list --bucket "${console_doc%/*}" --json 2>/dev/null)" ||  # swallow-ok: a failed ledger read sets overdue_summary to ? below
+        ! overdue_summary="$(printf '%s\n' "$overdue_rows" | jq -e --arg today "$(date -u +%F)" '[.[] | select(.kind == "proof" and (.due | type == "string") and .due < $today)] | length' 2>/dev/null)"; then  # swallow-ok: a failed count sets overdue_summary to ?
+        overdue_summary='?'
+    fi
+fi
+
 rm_queue=skip
 rm_rel=""
 # shellcheck source=../../lib/git-clean.sh
@@ -5364,6 +5396,8 @@ else
     compact_field vmismatch "$vmismatch_summary"
     compact_field residual-cap "$cap_summary"
     compact_field open "$open_summary"
+    compact_field close-tracks "$close_summary"
+    compact_field overdue-proofs "$overdue_summary"
     compact_field leaks "$leaks_summary"
     compact_field rm-queue "$rm_queue"
     compact_field rm-refused "$rm_refused"
