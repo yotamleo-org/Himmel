@@ -307,7 +307,7 @@ FAILURE_REVIEW_BACKFILL="$STUB/backfill" FAILURE_REVIEW_PREFLIGHT="$STUB/preflig
   HIMMEL_FAILURE_ROUTES_STATE="$C8d/state.json" timeout "$BOUND" bash "$CAD" run >"$C8d/run.out" 2>&1; rc=$?
 hung "$rc" "cadence run (session digest)"
 SINCE="$(date -u -d '7 days ago' +%F 2>/dev/null || date -u -v-7d +%F)"
-check "a run digests the last seven days of sessions before the review, past a resumed session's idle window" '[ "$rc" = 0 ] && grep -qxF "backfill --since $SINCE --live-minutes 360" "$BFLOG" && ls "$C8d/out"/failure-review-*.md >/dev/null 2>&1'
+check "a run digests the last seven days of sessions before the review, past a resumed session's idle window" '[ "$rc" = 0 ] && grep -qxF "backfill --since $SINCE --live-minutes 360 --budget-seconds 1710" "$BFLOG" && ls "$C8d/out"/failure-review-*.md >/dev/null 2>&1'
 check "the ledger's default state dir is WORKER_SESSION_DIGEST_STATE_DIR when set" '[ "$(WORKER_SESSION_DIGEST_STATE_DIR="$TMP/envstate" python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import worker_ledger as w; print(w.default_state_dir())" "$HERE")" = "$TMP/envstate" ]'
 printf '#!/usr/bin/env bash\nexit 5\n' >"$STUB/backfill-fail"; chmod +x "$STUB/backfill-fail"
 C8e="$TMP/c8e"; mkdir -p "$C8e"
@@ -322,6 +322,12 @@ FAILURE_REVIEW_DIGEST_BOUND=1 FAILURE_REVIEW_BACKFILL="$STUB/backfill-hung" FAIL
   HIMMEL_FAILURE_ROUTES_STATE="$C8h/state.json" timeout "$BOUND" bash "$CAD" run >"$C8h/run.out" 2>&1; rc=$?
 hung "$rc" "cadence run (session digest hangs)"
 check "a hung session digest is cut at the bound, logged as rc 124, alerted, and the review still runs" '[ "$rc" = 0 ] && grep -q "session digest failed (exit 124)" "$C8h/run.out" && grep -q "failure-review-digest the daily session digest failed (exit 124)" "$CADENCE_ALERT_FILE" && ls "$C8h/out"/failure-review-*.md >/dev/null 2>&1'
+printf '#!/usr/bin/env bash\nprintf "bound-args:%%s\\n" "$*"\n' >"$STUB/backfill-args"; chmod +x "$STUB/backfill-args"
+C8b="$TMP/c8b"; mkdir -p "$C8b"
+FAILURE_REVIEW_DIGEST_BOUND=5m FAILURE_REVIEW_BACKFILL="$STUB/backfill-args" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8b/out" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" \
+  HIMMEL_FAILURE_ROUTES_STATE="$C8b/state.json" timeout "$BOUND" bash "$CAD" run >"$C8b/run.out" 2>&1; rc=$?
+hung "$rc" "cadence run (non-numeric digest bound)"
+check "a non-numeric digest bound falls back to 1800 and the digest still runs with its budget" '[ "$rc" = 0 ] && grep -q "bound-args:backfill .*--budget-seconds 1710" "$C8b/run.out" && ! grep -q "session digest failed" "$C8b/run.out"'
 C8s="$TMP/c8s"; mkdir -p "$C8s/home"
 env -u FAILURE_REVIEW_BACKFILL HOME="$C8s/home" WORKER_SESSION_DIGEST_STATE_DIR="$C8s/state" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8s/out" \
   HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" HIMMEL_FAILURE_ROUTES_STATE="$C8s/state.json" timeout "$BOUND" bash "$CAD" run >"$C8s/run.out" 2>&1; rc=$?
@@ -536,6 +542,30 @@ check "the totals match the markdown failures line" \
 check "no worker name beyond the sample reaches the JSON" '[ -f "$J92" ] && ! grep -q "N107" "$J92"'
 
 check "no skip-streak state lands under the home directory" '[ -z "$(find "$HOME/.himmel" -type f 2>/dev/null)" ]'
+
+echo "10. the chief notice reaches a T3 chief that has no kit inbox"
+NT="$HERE/failure-route-notify.sh"; N3="$TMP/n3"; mkdir -p "$N3/consoles"
+T3ID=4842b4c3-6ad4-4f7f-b9b4-009772e580c8
+printf '{"thread":"%s"}' "$T3ID" >"$N3/consoles/chief-neon.t3.json"
+: >"$N3/sweep"
+printf '#!/usr/bin/env bash\ncat "%s/sweep"\n' "$N3" >"$N3/sweep.sh"
+printf '#!/usr/bin/env bash\necho "no inbox for $1" >&2\nexit 1\n' >"$N3/inbox-fail.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$1" "$(cat)" >>"%s/t3.log"\n' "$N3" >"$N3/t3stub.sh"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$N3/t3-fail.sh"
+chmod +x "$N3"/*.sh
+export CADENCE_ALERT_FILE="$N3/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$N3/alert-sent" CADENCE_ALERT_SEND_FAILED_MARK="$N3/send-failed"
+FAILURE_ROUTE_SWEEP_CMD="$N3/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N3/inbox-fail.sh" FAILURE_ROUTE_CONSOLES_DIR="$N3/consoles" FAILURE_ROUTE_T3_SEND="$N3/t3stub.sh" \
+  bash "$NT" chief "failure-router: filed ACME-9 (denied/z)" >"$N3/out" 2>&1; rc=$?
+check "with no kit inbox and no live lock, the line goes to the registered T3 chief thread and exits 0" '[ "$rc" = 0 ] && [ "$(cat "$N3/t3.log")" = "$T3ID|failure-router: filed ACME-9 (denied/z)" ] && [ ! -s "$N3/alerts.log" ]'
+: >"$N3/t3.log"
+FAILURE_ROUTE_SWEEP_CMD="$N3/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N3/inbox-fail.sh" FAILURE_ROUTE_CONSOLES_DIR="$N3/none" FAILURE_ROUTE_T3_SEND="$N3/t3stub.sh" \
+  bash "$NT" chief "failure-router: filed ACME-10 (denied/z)" >"$N3/out2" 2>&1; rc=$?
+check "with no T3 chief registered and no inbox, it still exits 1 and alerts" '[ "$rc" = 1 ] && [ ! -s "$N3/t3.log" ] && grep -q "failure-review-route .*ACME-10" "$N3/alerts.log"'
+printf 'slug=u__himmel__kit-chief session=s3 host=h age=30s status=OK\n' >"$N3/sweep"
+printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$1" "$2" >>"%s/inbox.log"\n' "$N3" >"$N3/inbox-ok.sh"; chmod +x "$N3/inbox-ok.sh"
+FAILURE_ROUTE_SWEEP_CMD="$N3/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N3/inbox-ok.sh" FAILURE_ROUTE_CONSOLES_DIR="$N3/consoles" FAILURE_ROUTE_T3_SEND="$N3/t3-fail.sh" \
+  bash "$NT" chief "failure-router: filed ACME-11 (denied/z)" >"$N3/out3" 2>&1; rc=$?
+check "a T3 send that fails falls back to the kit inbox of a live chief" '[ "$rc" = 0 ] && [ "$(cat "$N3/inbox.log")" = "kit-chief|failure-router: filed ACME-11 (denied/z)" ]'
 
 echo
 echo "test-failure-review:$PASS passed, $FAIL failed"

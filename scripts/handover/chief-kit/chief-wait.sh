@@ -2379,6 +2379,19 @@ owed_wake() {
     [ -n "$out" ] || return 1
     printf '%s\n' "$out"
 }
+askdrift_file="$inbox.wait.askdrift"
+askdrift_wake() {
+    local out rc=0 ids
+    [ -n "$console_doc" ] && [ -r "$console_doc" ] || return 1
+    [ -e "${console_doc%/*}/owed.jsonl" ] || return 1
+    out="$(timeout -k 2 "${CHIEF_WAIT_ASKDRIFT_TIMEOUT:-20}" bash "$HERE/waiting-ask-drift.sh" --doc "$console_doc" </dev/null 2>/dev/null 9>&-)" || rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the rc is kept and read below
+    if [ "$rc" -eq 0 ]; then rm -f "$askdrift_file"; return 1; fi
+    [ "$rc" -eq 1 ] || return 1
+    ids="$(printf '%s\n' "$out" | awk -F'\t' 'NF >= 2 && !seen[$2]++ { print $2 }')"
+    [ -n "$ids" ] || return 1
+    set_wake "$ids" "$askdrift_file" "${CHIEF_WAIT_ASKDRIFT_REWAKE_MIN:-60}" || return 1
+    printf '%s\n' "$ids" | paste -sd, -
+}
 rmlease_file="$inbox.wait.rmlease"
 rmlease_at_file="$inbox.wait.rmlease.at"
 rmlease_wake() {
@@ -4734,6 +4747,10 @@ while :; do
             if owed_new="$(owed_wake)"; then
                 printf 'WAKE owed-undelivered %s\n%s\n' "$owed_new" "$(tick_emit)"
                 exit_reason='wake-owed-undelivered'; exit 0
+            fi
+            if askdrift_new="$(askdrift_wake)"; then
+                printf 'WAKE waiting-ask-drift %s\n%s\n' "$askdrift_new" "$(tick_emit)"
+                exit_reason='wake-waiting-ask-drift'; exit 0
             fi
             if table_wake="$(table_wake_loop)"; then
                 printf '%s\n%s\n' "$table_wake" "$(tick_emit)"
