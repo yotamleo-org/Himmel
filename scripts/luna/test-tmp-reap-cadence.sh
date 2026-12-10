@@ -164,16 +164,14 @@ else
     pass "(no flock on this host: the flock path is skipped, the perl fallback below covers it)"
 fi
 export TMP_REAP_CADENCE_NO_FLOCK=1
-BASE_RAN="$(wc -l <"$RAN" | tr -d ' ')"
-bash "$SCRIPT" lock -- sleep 20 &
+READY="$TMP_ROOT/holder-ready"
+rm -f "$READY"
+bash "$SCRIPT" lock -- sh -c 'echo up >"$1"; exec sleep 20' _ "$READY" &
 LIVE_PID=$!
 i=0
-while [ "$i" -lt 50 ]; do
-    run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
-    case "$OUT" in *skipping*) break ;; esac
-    sleep 0.1; i=$((i+1))
-done
+while [ "$i" -lt 50 ] && [ ! -e "$READY" ]; do sleep 0.1; i=$((i+1)); done
 BASE_RAN="$(wc -l <"$RAN" | tr -d ' ')"
+run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
 assert_rc "no flock: a live holder skips the run, rc 0" 0 "$RC"
 assert_contains "no flock: the skip is reported" "skipping this run" "$OUT"
 run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
