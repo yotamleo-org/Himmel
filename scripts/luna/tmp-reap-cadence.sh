@@ -37,7 +37,7 @@ fi
 case "$SUBCMD" in arm | status | disarm | lock) ;; *) echo "usage: tmp-reap-cadence.sh arm|status|disarm [--dry-run] | lock -- <command> [args]" >&2; exit 1 ;; esac
 
 cmd_lock() {
-  local rc=0 owner
+  local rc=0 owner claimed tries=0
   mkdir -p "$(dirname "$LOCK")" || exit 1
   if [ -z "${TMP_REAP_CADENCE_NO_FLOCK:-}" ] && command -v flock >/dev/null 2>&1; then
     exec 9>"$LOCK" || exit 1
@@ -47,25 +47,25 @@ cmd_lock() {
     exit $?
   fi
   # prim-ok: portable try-lock for hosts without flock (macOS); with_lock would queue every hourly run behind a long one
-  until mkdir "$LOCK.d" 2>/dev/null; do
-    owner="$(cat "$LOCK.d/pid" 2>/dev/null)" || owner=""
+  until ln -s "$$" "$LOCK.l" 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -le 3 ] || { echo "tmp-reap-cadence: cannot take $LOCK.l; skipping this run"; exit 0; }
+    owner="$(readlink "$LOCK.l" 2>/dev/null)" || owner=""
+    [ -n "$owner" ] || continue
     case "$owner" in
-      '' | *[!0-9]*)
-        [ -n "$(find "$LOCK.d" -prune -mmin +10 2>/dev/null)" ] || { echo "tmp-reap-cadence: $LOCK.d is being taken; skipping this run"; exit 0; } ;;
-      *) if kill -0 "$owner" 2>/dev/null; then echo "tmp-reap-cadence: a previous run (pid $owner) holds $LOCK.d; skipping this run"; exit 0; fi ;;
+      *[!0-9]*) ;;
+      *) if kill -0 "$owner" 2>/dev/null; then echo "tmp-reap-cadence: a previous run (pid $owner) holds $LOCK.l; skipping this run"; exit 0; fi ;;
     esac
-    [ "${stale_tried:-0}" -eq 0 ] || { echo "tmp-reap-cadence: cannot take $LOCK.d; skipping this run"; exit 0; }
-    stale_tried=1
-    if mkdir "$LOCK.d.rec" 2>/dev/null; then # prim-ok: try-mutex around stale-lock recovery on hosts without flock; a loser skips its tick, with_lock would wait
-      [ "$(cat "$LOCK.d/pid" 2>/dev/null)" != "$owner" ] || rm -rf "$LOCK.d"
-      rmdir "$LOCK.d.rec"
-    else
-      [ -z "$(find "$LOCK.d.rec" -prune -mmin +10 2>/dev/null)" ] || rm -rf "$LOCK.d.rec"
-      echo "tmp-reap-cadence: another run is recovering $LOCK.d; skipping this run"; exit 0
+    claimed="$LOCK.l.$$"
+    mv "$LOCK.l" "$claimed" 2>/dev/null || continue
+    if [ "$(readlink "$claimed" 2>/dev/null)" != "$owner" ]; then
+      ln -s "$(readlink "$claimed" 2>/dev/null)" "$LOCK.l" 2>/dev/null
+      rm -f "$claimed"
+      echo "tmp-reap-cadence: another run just took $LOCK.l; skipping this run"; exit 0
     fi
+    rm -f "$claimed"
   done
-  trap 'rm -rf "$LOCK.d"' EXIT
-  printf '%s\n' "$$" >"$LOCK.d/pid" || { echo "tmp-reap-cadence: cannot record the lock owner in $LOCK.d; skipping this run"; exit 0; }
+  trap 'rm -f "$LOCK.l"' EXIT
   "$@" || rc=$?
   exit "$rc"
 }

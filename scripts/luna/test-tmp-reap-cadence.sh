@@ -165,11 +165,10 @@ else
 fi
 export TMP_REAP_CADENCE_NO_FLOCK=1
 BASE_RAN="$(wc -l <"$RAN" | tr -d ' ')"
-LOCKD="$TMP_REAP_CADENCE_LOCK.d"
-mkdir -p "$LOCKD"
+LOCKL="$TMP_REAP_CADENCE_LOCK.l"
 sleep 20 &
 LIVE_PID=$!
-printf '%s\n' "$LIVE_PID" >"$LOCKD/pid"
+ln -s "$LIVE_PID" "$LOCKL"
 run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
 assert_rc "no flock: a live holder skips the run, rc 0" 0 "$RC"
 assert_contains "no flock: the skip names the holder" "pid $LIVE_PID" "$OUT"
@@ -179,18 +178,12 @@ wait "$LIVE_PID" 2>/dev/null
 run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
 assert_rc "no flock: a dead holder's lock is taken over" 0 "$RC"
 [ "$(wc -l <"$RAN" | tr -d ' ')" = "$((BASE_RAN + 1))" ] && pass "no flock: the stale lock did not block the run" || fail "no flock: the stale lock did not block the run" "$(cat "$RAN")"
-[ ! -e "$LOCKD" ] && pass "no flock: the lock dir is released on exit" || fail "no flock: the lock dir is released on exit"
-mkdir -p "$LOCKD"
+[ ! -L "$LOCKL" ] && pass "no flock: the lock is released on exit" || fail "no flock: the lock is released on exit"
+ln -s junk "$LOCKL"
 run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
-assert_contains "no flock: a fresh lock dir with no pid yet is not stolen" "skipping this run" "$OUT"
-rm -rf "$LOCKD"
-mkdir -p "$LOCKD" "$LOCKD.rec"
-printf '999999\n' >"$LOCKD/pid"
-BASE_RAN="$(wc -l <"$RAN" | tr -d ' ')"
-run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
-assert_contains "no flock: a stale lock another run is recovering is left alone" "is recovering" "$OUT"
-[ "$(wc -l <"$RAN" | tr -d ' ')" = "$BASE_RAN" ] && pass "no flock: the contended recovery did not execute" || fail "no flock: the contended recovery did not execute" "$(cat "$RAN")"
-rm -rf "$LOCKD" "$LOCKD.rec"
+assert_rc "no flock: an unreadable owner's lock is taken over" 0 "$RC"
+[ "$(wc -l <"$RAN" | tr -d ' ')" = "$((BASE_RAN + 2))" ] && pass "no flock: the unreadable-owner lock did not block the run" || fail "no flock: the unreadable-owner lock did not block the run" "$(cat "$RAN")"
+[ ! -L "$LOCKL" ] && [ -z "$(ls "$LOCKL".* 2>/dev/null)" ] && pass "no flock: no claim link is left behind" || fail "no flock: no claim link is left behind"
 unset TMP_REAP_CADENCE_NO_FLOCK
 
 echo "== failure paths =="
