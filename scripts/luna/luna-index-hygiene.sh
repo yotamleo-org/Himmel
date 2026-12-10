@@ -3,8 +3,8 @@
 # collection and out of the graphify AST corpus.
 #
 # Idempotent steps, dry-run by default, --apply to write:
-#   1. qmd: persist luna-curated membership and generated-output ignores.
-#      Existing archive registrations are left for fenced retirement.
+#   1. qmd: persist luna-curated membership and ignores. Marker checks are not atomic with config replacement.
+#      The exclusive fence owner must hold the lock through apply; existing archive registrations stay for fenced retirement.
 #   2. graphify: add the same trees to <vault>/.graphifyignore, which
 #      `graphify update` reads at the corpus root, so the hourly AST run stops
 #      ingesting graphify's own Obsidian export and the archive.
