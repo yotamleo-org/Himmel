@@ -1,3 +1,4 @@
+// Promise: streaming where-are-we ledger reads and compact writes handle >512 MiB files without V8 ERR_STRING_TOO_LONG or UTF-8 boundary corruption.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { constants } from 'node:buffer';
