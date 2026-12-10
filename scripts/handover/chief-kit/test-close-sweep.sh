@@ -151,24 +151,42 @@ export CLOSE_SWEEP_PID_WAIT=0
 
 reset_logs() { rm -f "$GH_LOG" "$GIT_LOG" "$ORDER_LOG" "$DIGEST_LOG" "$REAP_LOG" "$CAPTURE_LOG" "$PRCACHE_LOG" "$CLEAN_LOG" "$FAKE_REMOTE_HEADS" "$W"/prcache/*.rows; unset DIGEST_KILL_AT DIGEST_SLEEP FETCH_HOOK FETCH_FAIL REAL_FETCH PRCACHE_FAIL PRCACHE_NWO GIT_REFUSE CLEAN_SH_BIN; }
 
+sweep_guard() {
+    local state="${1-}" f repo wt
+    case "$state" in "$W"/*) ;; *) echo "FAIL: sweep state dir [$state] is outside $W" >&2; return 1 ;; esac
+    case "$HOME" in "$W"/*) ;; *) echo "FAIL: HOME [$HOME] is outside $W" >&2; return 1 ;; esac
+    for f in "$state"/pending/*.json "$state"/failed/*.json; do
+        [ -f "$f" ] || continue
+        repo=$(jq -r '.repo // ""' "$f") || return 1
+        [ -z "$repo" ] || frg_check "$W" "$repo" || return 1
+        while IFS= read -r wt; do
+            [ -z "$wt" ] && continue
+            case "$wt" in "$W"/*) ;; *) echo "FAIL: record worktree [$wt] is outside $W" >&2; return 1 ;; esac
+        done < <(jq -r '.worktrees // ""' "$f")
+    done
+}
 mk_repo() {
-    "$REAL_GIT" init -q -b main "$1" >/dev/null || { echo "FAIL: git init $1 failed" >&2; exit 1; }
-    frg_check "$W" "$1" || exit 1
-    g "$1" config user.email t@test.com
-    g "$1" config user.name t
-    g "$1" config commit.gpgsign false
-    g "$1" config core.hooksPath /dev/null
-    g "$1" config maintenance.auto false
-    g "$1" remote add origin "https://github.com/$2.git"
-    seq 1 30 | sed 's/^/l/' > "$1/a.txt"
-    echo b > "$1/b.txt"
-    g "$1" add -A
-    g "$1" commit -q -m base
-    BASE=$(g "$1" rev-parse HEAD)
-    g "$1" update-ref refs/remotes/origin/main "$BASE"
-    mkdir -p "$1/.claude/worktrees"
-    mkdir -p "$1/.git/info" || { echo "FAIL: mkdir .git/info failed" >&2; exit 1; }
-    echo ".claude/" >> "$1/.git/info/exclude"
+    local repo="${1-}"
+    frg_check_new "$W" "$repo" || exit 1
+    if ! { "$REAL_GIT" init -q -b main "$repo" >/dev/null \
+        && frg_check "$W" "$repo" \
+        && g "$repo" config user.email t@test.com \
+        && g "$repo" config user.name t \
+        && g "$repo" config commit.gpgsign false \
+        && g "$repo" config core.hooksPath /dev/null \
+        && g "$repo" config maintenance.auto false \
+        && g "$repo" remote add origin "https://github.com/$2.git" \
+        && seq 1 30 | sed 's/^/l/' > "$repo/a.txt" \
+        && echo b > "$repo/b.txt" \
+        && g "$repo" add -A \
+        && g "$repo" commit -q -m base \
+        && BASE=$(g "$repo" rev-parse HEAD) \
+        && g "$repo" update-ref refs/remotes/origin/main "$BASE" \
+        && mkdir -p "$repo/.claude/worktrees" "$repo/.git/info" \
+        && echo ".claude/" >> "$repo/.git/info/exclude"; }; then
+        echo "FAIL: mk_repo $repo failed" >&2
+        exit 1
+    fi
 }
 mk_wt() {
     g "$1" worktree add -q "$1/.claude/worktrees/$2" -b "$3" "$BASE" >/dev/null 2>&1
@@ -212,7 +230,7 @@ proc_start_of() { sed -E 's/^.*\) //' "/proc/$1/stat" | awk '{print $20}'; }
 rec_file() { local f; for f in "$1"/done/*-"$2".json "$1"/failed/*-"$2".json "$1"/pending/*-"$2".json; do [ -f "$f" ] && { printf '%s\n' "$f"; return; }; done; }
 rec_field() { jq -r --arg f "$3" '.[$f] // ""' "$(rec_file "$1" "$2")" 2>/dev/null; }
 rec_where() { local f; f=$(rec_file "$1" "$2"); if [ -n "$f" ]; then basename "$(dirname "$f")"; else echo none; fi; }
-run_sweep() { CLOSE_SWEEP_STATE_DIR="$1" bash "$SWEEP" --drain > "$W/sweep.out" 2>&1; }
+run_sweep() { sweep_guard "$1" || exit 1; CLOSE_SWEEP_STATE_DIR="$1" bash "$SWEEP" --drain > "$W/sweep.out" 2>&1; }
 sweep_out() { cat "$W/sweep.out" 2>/dev/null; }
 
 build_world() {
@@ -484,11 +502,13 @@ echo "ROW: --status"
 S="$W/state-st"; mkdir -p "$S/pending" "$S/failed" "$S/done"
 echo '{}' > "$S/pending/1-N1.json"; echo '{}' > "$S/pending/2-N2.json"; echo '{}' > "$S/failed/3-N3.json"; echo '{}' > "$S/done/4-N4.json"; echo 1700000000 > "$S/last"
 snap_before=$(cd "$S" && find . -type f -o -type d | sort | tr '\n' ' '; cksum "$S"/pending/* "$S/last")
+sweep_guard "$S" || exit 1
 out=$(CLOSE_SWEEP_STATE_DIR="$S" bash "$SWEEP" --status 2>&1); rc=$?
 check "--status prints pending, failed and last" "$out" "close-sweep: pending=2 failed=1 last=1700000000"
 check "--status exits 0" "$rc" "0"
 snap_after=$(cd "$S" && find . -type f -o -type d | sort | tr '\n' ' '; cksum "$S"/pending/* "$S/last")
 check "--status writes nothing" "$snap_after" "$snap_before"
+sweep_guard "$W/no-such-state" || exit 1
 check "--status on a missing state dir" "$(CLOSE_SWEEP_STATE_DIR="$W/no-such-state" bash "$SWEEP" --status 2>&1)" "close-sweep: pending=0 failed=0 last=0"
 absent "--status creates no state dir" "$W/no-such-state"
 
@@ -626,6 +646,7 @@ reset_logs
 S="$W/state-alive"; DD="$W/docs-alive"
 sleep 300 & LP=$!; PIDS="$PIDS $LP"; ps=$(proc_start_of "$LP")
 mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$LP" "$ps"
+sweep_guard "$S" || exit 1
 rc=0; timeout 60 env CLOSE_SWEEP_STATE_DIR="$S" bash "$SWEEP" --drain > "$W/sweep.out" 2>&1 || rc=$? # gnu-ok: Linux-only suite
 check "pid alive: the first drain returns" "$rc" "0"
 check "pid alive: left in pending/ with sweeps_seen=1" "$(rec_where "$S" N1)/$(rec_field "$S" N1 sweeps_seen)" "pending/1"
@@ -691,6 +712,7 @@ sleep 300 & LP=$!; PIDS="$PIDS $LP"; ps=$(proc_start_of "$LP")
 mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$LP" "$ps"
 mkdir -p "$S/run.$GONE_PID" "$S/run.$$"
 PAUSE="$W/pause"; : > "$PAUSE"
+sweep_guard "$S" || exit 1
 CLOSE_SWEEP_STATE_DIR="$S" CLOSE_SWEEP_TEST_PAUSE_FILE="$PAUSE" bash "$SWEEP" --drain > "$W/sweep.out" 2>&1 & DR=$!
 i=0; while [ ! -e "$PAUSE.blocked" ] && [ "$i" -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
 check "drain race: the drain blocks on the pause file between its last scan and its release" "$([ -e "$PAUSE.blocked" ] && echo blocked)" "blocked"
