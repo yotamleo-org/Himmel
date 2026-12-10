@@ -103,6 +103,21 @@ test("linux: a cgroup path that resolves outside the cgroup root is refused", ()
   expect(s.cgroups.t3Agents).not.toBeNull();
 });
 
+test("linux: a group whose memory.events vanished reports null OOM counters, not zero", () => {
+  const files = { ...LINUX_FILES };
+  delete (files as Record<string, string>)[`${UROOT}/session.slice/plasma-kwin_wayland.service/memory.events`];
+  const { probes } = fakeLinux(files, LINUX_DIRS);
+  const s = readStationPressure({}, probes) as any;
+  expect(s.cgroups.kwin).toMatchObject({ currentBytes: 300, oomKill: null, oomGroupKill: null });
+});
+
+test("darwin: failed vm probes keep the disk snapshot instead of going absent", () => {
+  const probes = { ...fakeMac({ t: 30_000_000 }, []), cacheKey: "t4", run: () => null, statFs: (p: string) => (p === "/" ? { totalBytes: 10, freeBytes: 5 } : null) };
+  const s = readStationPressure({}, probes) as any;
+  expect(s.state).toBe("ok");
+  expect(s.disk.root).toEqual({ totalBytes: 10, freeBytes: 5 });
+});
+
 test("files: stat sizes, statfs and the tmp-reap record are read through fixed paths", () => {
   const seen: string[] = [];
   const { probes } = fakeLinux({ ...LINUX_FILES, "/home/u/.himmel/state/tmp-reap-last.json": JSON.stringify({ reaped: 3, note: "ok", nested: { a: 1 } }) }, LINUX_DIRS, {

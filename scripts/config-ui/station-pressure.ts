@@ -90,20 +90,21 @@ const kv = (text: string | null): Record<string, number> => {
   return out;
 };
 
-type Group = { members: number; currentBytes: number; peakBytes: number | null; swapBytes: number | null; oomKill: number; oomGroupKill: number };
+type Group = { members: number; currentBytes: number; peakBytes: number | null; swapBytes: number | null; oomKill: number | null; oomGroupKill: number | null };
 
 function readGroup(p: Probes, dir: string): Omit<Group, "members"> | null {
   const real = p.realPath(dir);
   if (!real || (real !== CGROUP_ROOT && !real.startsWith(`${CGROUP_ROOT}/`))) return null;
   const current = num(p.readText(`${dir}/memory.current`)?.trim());
   if (current === null) return null;
-  const events = kv(p.readText(`${dir}/memory.events`));
+  const eventsText = p.readText(`${dir}/memory.events`);
+  const events = kv(eventsText);
   return {
     currentBytes: current,
     peakBytes: num(p.readText(`${dir}/memory.peak`)?.trim()),
     swapBytes: num(p.readText(`${dir}/memory.swap.current`)?.trim()),
-    oomKill: events.oom_kill ?? 0,
-    oomGroupKill: events.oom_group_kill ?? 0,
+    oomKill: eventsText === null ? null : events.oom_kill ?? 0,
+    oomGroupKill: eventsText === null ? null : events.oom_group_kill ?? 0,
   };
 }
 
@@ -111,8 +112,8 @@ function sumGroups(p: Probes, dirs: string[]): Group | null {
   const parts = dirs.map((d) => readGroup(p, d)).filter((g): g is Omit<Group, "members"> => g !== null);
   if (!parts.length) return null;
   const add = (a: number | null, b: number | null) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
-  return parts.reduce<Group>((acc, g) => ({ members: acc.members + 1, currentBytes: acc.currentBytes + g.currentBytes, peakBytes: add(acc.peakBytes, g.peakBytes), swapBytes: add(acc.swapBytes, g.swapBytes), oomKill: acc.oomKill + g.oomKill, oomGroupKill: acc.oomGroupKill + g.oomGroupKill }),
-    { members: 0, currentBytes: 0, peakBytes: null, swapBytes: null, oomKill: 0, oomGroupKill: 0 });
+  return parts.reduce<Group>((acc, g) => ({ members: acc.members + 1, currentBytes: acc.currentBytes + g.currentBytes, peakBytes: add(acc.peakBytes, g.peakBytes), swapBytes: add(acc.swapBytes, g.swapBytes), oomKill: add(acc.oomKill, g.oomKill), oomGroupKill: add(acc.oomGroupKill, g.oomGroupKill) }),
+    { members: 0, currentBytes: 0, peakBytes: null, swapBytes: null, oomKill: null, oomGroupKill: null });
 }
 
 function userServiceRoot(p: Probes): string {
@@ -139,8 +140,8 @@ function fixedFiles(p: Probes) {
   if (st) {
     tmpReap = { ageS: age(st.mtimeMs), data: null };
     const real = p.realPath(reapPath);
-    const text = real && real.startsWith(`${p.home}/`) ? p.readText(reapPath) : null;
-    if (text !== null && text.length <= TMP_REAP_MAX_BYTES) {
+    const text = real && real.startsWith(`${p.home}/`) && st.size <= TMP_REAP_MAX_BYTES ? p.readText(reapPath) : null;
+    if (text !== null) {
       try {
         const j = JSON.parse(text) as Record<string, unknown>;
         if (j && typeof j === "object" && !Array.isArray(j)) {
@@ -210,7 +211,8 @@ export function readStationPressure(_env: Env = process.env, override: Partial<P
   if (p.platform === "darwin") {
     const mac = darwinMemory(p);
     const rest = fixedFiles(p);
-    if (!mac.pressureLevel && !mac.vm && !mac.swap && mac.memTotalBytes === null) return { state: "absent", reason: "vm_stat and sysctl gave no answer" };
+    const macAny = mac.pressureLevel || mac.vm || mac.swap || mac.memTotalBytes !== null;
+    if (!macAny && !rest.tmpReap && !rest.files.ledger && !rest.files.t3Db && !rest.disk.root && !rest.disk.home) return { state: "absent", reason: "vm_stat and sysctl gave no answer" };
     return { state: "ok", platform: "darwin", ts, mac, ...rest };
   }
   return { state: "absent", reason: `no pressure source on ${p.platform}` };
