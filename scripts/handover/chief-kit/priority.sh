@@ -7,7 +7,7 @@
 #   priority.sh apply --from CANDIDATE.json --confirm HEX --words-file F --yes-file F --decision N [--doc CHIEF_DOC] [--by SESSION]
 #
 # `path` is the only code that builds the record's path: <handover root>/<user slug>/himmel/specs/priority/fill-order.jsonl,
-# HIMMEL_FILL_ORDER overriding it. Every reader takes the path from a chief doc's `fill-order:` line or from a flag.
+# HIMMEL_FILL_ORDER overriding it. A reader takes the path from a chief doc's `fill-order:` line, a flag, or this `path`.
 # fill_order.py is the only parser: `propose` prints the read-back and a 12-hex code, writes nothing; `apply` appends the
 # revision with the operator's words, his yes and a decision number, then commits the record in its state repo.
 # Exit: 0 ok; 1 invalid candidate; 2 usage; 3 the code does not match; 4 the line landed but the commit or doc step failed;

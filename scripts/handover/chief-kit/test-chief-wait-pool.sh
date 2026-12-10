@@ -31,6 +31,9 @@ check() {
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/chief-wait-pool-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
 export HIMMEL_VMLEASE_PROBE="$WORK/no-vmlease-probe"
+mkdir -p "$WORK/ho"
+export HANDOVER_DIR="$WORK/ho" USER_SLUG=tester
+unset HIMMEL_FILL_ORDER
 
 STUB="$WORK/stub"
 mkdir -p "$STUB"
