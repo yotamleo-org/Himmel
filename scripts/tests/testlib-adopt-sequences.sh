@@ -32,7 +32,6 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 # shellcheck source=../lib/hermetic-path.sh
 . "$R/scripts/lib/hermetic-path.sh"
 
-ORIG_PATH="$PATH"
 REALNODE="$(command -v node || true)"
 [ -n "$REALNODE" ] || fail "node is required (himmelctl status runs under it)"
 if [ -n "$KEEP" ]; then TMP="$KEEP"; mkdir -p "$TMP"; else TMP="$(mktemp -d "${TMPDIR:-/tmp}/adopt-sequences.XXXXXX")" || exit 1; TMP="$(cd "$TMP" && pwd -P)" || exit 1; fi
@@ -217,17 +216,24 @@ filter_selftest() {
 
 check_green() {
   local scope="$1" label="$2" cwd="$R" out rc
-  mkdir -p "$HOME/.claude/himmel"
+  mkdir -p "$HOME/.claude/himmel" "$X/probe-bin"
+  ln -sf "$REALNODE" "$X/probe-bin/node"
+  cat > "$X/probe-bin/crontab" <<'CRON_EOF'
+#!/bin/sh
+[ "$1" = -l ] && { echo "no crontab for fixture" >&2; exit 1; }
+exit 0
+CRON_EOF
+  chmod 755 "$X/probe-bin/crontab"
   printf '{"role":"adopter","tier":"standard","scope":"%s","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}\n' \
     "$scope" > "$HOME/.claude/himmel/install-profile.json"
   [ "$scope" = project ] && cwd="$X/home/proj"
   out="$X/status.out"
-  ( cd "$cwd" && env PATH="$X/bin:$ORIG_PATH" HIMMELCTL_REPO_ROOT="$R" HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" "$REALNODE" "$R/scripts/himmelctl/bin.js" status ) > "$out" 2>&1
+  ( cd "$cwd" && env PATH="$X/probe-bin:$X/bin" HIMMELCTL_REPO_ROOT="$R" HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" "$REALNODE" "$R/scripts/himmelctl/bin.js" status ) > "$out" 2>&1
   rc=$?
   if [ "$rc" -eq 0 ] && [ -z "$(status_unexpected_red "$out")" ]; then row ok "$label: status green"  # vacuous-path-ok: grep is linked into the fixture bin dir
   else row bad "$label: status not green (rc=$rc): $(status_unexpected_red "$out" | cut -c1-200 | head -5 | tr '\n' ';')"; fi
   out="$X/doctor.out"
-  ( cd "$cwd" && env PATH="$X/bin:$ORIG_PATH" HIMMELCTL_REPO_ROOT="$R" HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" bash "$R/scripts/himmel-doctor.sh" --no-color --only C1,C6,C13,C15,C16 ) > "$out" 2>&1
+  ( cd "$cwd" && env PATH="$X/probe-bin:$X/bin" HIMMELCTL_REPO_ROOT="$R" HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" bash "$R/scripts/himmel-doctor.sh" --no-color --only C1,C6,C13,C15,C16 ) > "$out" 2>&1
   if grep -q 'Summary: 0 FAIL' "$out" && [ -z "$(doctor_unexpected_item "$out")" ]; then row ok "$label: doctor green"  # vacuous-path-ok: grep is linked into the fixture bin dir
   else row bad "$label: doctor not green: $(grep -E 'FAIL' "$out" | head -2 | tr '\n' ';')$(doctor_unexpected_item "$out" | cut -c1-200 | head -5 | tr '\n' ';')"; fi
 }
