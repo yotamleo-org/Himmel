@@ -1,9 +1,9 @@
 # Cadences reference
 
-A **cadence** is a recurring job himmel can arm on your machine: a crontab entry
+A **cadence** is a recurring job himmel can schedule on your machine: a crontab entry
 (Linux, macOS) that fires a runner on a schedule.
-Every cadence is **off until you arm it**: the install wizard only offers the
-ones whose precondition holds, and nothing arms itself except `morning-report`, which `himmel-update` arms once.
+Every cadence is **off until you schedule it**: the install wizard only offers the
+ones whose precondition holds, and nothing schedules itself except `morning-report`, which `himmel-update` schedules once.
 
 The wizard menu is not a hand-written list. It reads
 `scripts/himmelctl/lib/cadence-registry.json`, one row per cadence, and a
@@ -21,9 +21,9 @@ bash <script> status
 bash <script> disarm [--dry-run]
 ```
 
-- `arm` installs the schedule. It refuses to double-arm (`already armed`);
+- `arm` installs the schedule. It refuses to schedule a job twice (`already armed`);
   `--force` replaces the existing entry. `--dry-run` prints what it would register and registers nothing.
-- `status` reports whether the job is armed, its schedule and its last run.
+- `status` reports whether the job is scheduled, its schedule and its last run.
 - `disarm` removes exactly what `arm` added.
 - `reconcile-cadence.sh` is the exception: its `arm` replaces its own entry
   and takes only `--interval-min`, and its `disarm` takes no flag.
@@ -41,7 +41,7 @@ task silently vanishes.
 |---|---|---|---|
 | `pipeline` | `scripts/luna/pipeline-cadence.sh` | a vault exists | Daily fetch-health, harvest and synthesize, plus weekly health runs against the vault. The one wizard-recommended cadence. `arm --vault <path>` |
 | `qmd` | `scripts/luna/qmd-cadence.sh` | a vault exists | Daily qmd update, embed and completeness assert over every configured collection, so the index never goes silently stale |
-| `graphmap` | `scripts/luna/graphmap-cadence.sh` | a vault exists | Hourly free structural (AST) refresh and daily semantic refresh of himmel's graphify graph, plus an opt-in 6-hourly refresh, publish and auto-merge PR for himmel's own graph. The vault's graph tasks are off by default; `arm --luna-only` opts them in. Arming it commits to the hourly job. `arm --vault <path>` |
+| `graphmap` | `scripts/luna/graphmap-cadence.sh` | a vault exists | Hourly free structural (AST) refresh and daily semantic refresh of himmel's graphify graph, plus an opt-in 6-hourly refresh, publish and auto-merge PR for himmel's own graph. The vault's graph tasks are off by default; `arm --luna-only` opts them in. Scheduling it commits to the hourly job. `arm --vault <path>` |
 | `vault-stall` | `scripts/luna/vault-stall-cadence.sh` | a vault exists | Every 15 minutes: detect a stalled vault auto-commit, remediate only the known-benign pre-commit refusals (and tell the live chief what it repaired), alert on everything else without echoing the secret. Works alongside the vault sweeper (`vault-sweep-cadence.sh`), which is the vault's committer. `arm --vault <path>` |
 | `drift-fix` | `scripts/upstreams/drift-fix-cadence.sh` | always | Nightly `/drift-fix` (bump auto-bumpable pins, open an ordinary PR) and `/fork-resync` (rebase carried forks, audit only). Stops at the PR or audit; never merges. Extra flag `--resync-time` |
 | `upstream-watch` | `scripts/upstreams/upstream-watch-cadence.sh` | always | Daily scan of himmel's open upstream PRs and issues for a delta. No Claude session; Telegram-notified only when something changed |
@@ -53,14 +53,14 @@ task silently vanishes.
 `morning-report` (`scripts/handover/morning-report-cadence.sh`) is not in the
 registry, so the install wizard does not offer it. It runs daily at 07:10 local
 and writes `morning-report-<date>.md` into the handover root, with no Claude
-session (0 tokens). `himmel-update` arms it once (`arm --auto`) and never
-re-arms one you disarmed. `himmel-doctor` C86 warns when the newest report is
+session (0 tokens). `himmel-update` schedules it once (`arm --auto`) and never
+reschedules one you disarmed. `himmel-doctor` C86 warns when the newest report is
 over 36 h old.
 
 ## Weekly security findings audit
 
 `security-audit` reads **existing findings**, never starts a scan, calls a model,
-upgrades a subscription or spends a Snyk test. It stays off until armed:
+upgrades a subscription or spends a Snyk test. It stays off until scheduled:
 
 ```bash
 bash scripts/security/security-audit-cadence.sh run
@@ -73,7 +73,7 @@ The default is Monday 07:00, local cron time (Linux/macOS). Remove `--dry-run`
 only when you intend to change the schedule. `arm --force` replaces its own
 entry; other cron entries are preserved. `run --repo owner/name` or
 `run --repo /checkout/path` overrides the primary checkout's GitHub origin.
-The wizard row and script expose the same arm/status/disarm interface.
+The wizard row and script expose the same `arm`/`status`/`disarm` interface.
 
 | Source | Probe / free-plan behavior |
 |---|---|
@@ -116,13 +116,13 @@ remain separate rather than guessing equivalence. Upgrade path: explicit
 reviewed identifier mappings. The highest observed severity and every reporting
 source survive an exact match. No absent source is treated as proof of closure.
 
-`arm` captures only the non-secret configuration above and the arming PATH and
-handover directory; it never arms the separate Snyk scanner. Runs need Python 3.9+
+`arm` captures only the non-secret configuration above and the PATH and
+handover directory at scheduling time; it never schedules the separate Snyk scanner. Runs need Python 3.9+
 and Bash, with optional `gh` for GitHub reads.
 
-## Cadences armed by hand (not in the wizard)
+## Cadences scheduled by hand (not in the wizard)
 
-These have no wizard row; arm them directly with the same three verbs.
+These have no wizard row; schedule them directly with the same three verbs.
 
 | Script | What it does | Notes |
 |---|---|---|
@@ -133,16 +133,16 @@ These have no wizard row; arm them directly with the same three verbs.
 | `scripts/luna/clip-relevance-cadence.sh` | Weekly clip-relevance pass: `clip-relevance-collect.py` (no model) gathers the week's evidence clips by `triaged_at`, a sum of the failure-review digests and of the review-critic ledger, minus a seen-ledger; one headless `claude -p` run (pinned Sonnet 5.5, `--permission-mode dontAsk`, behind `usage-preflight.sh`) follows `.claude/commands/clip-relevance-weekly.md`: at most five himmel changes, each searched in the repo and Jira and marked new, already-done, already-tracked or unchecked (a search that could not run; never rated new). Every candidate comes from an unread clip, so a week with none ends at once with "nothing new" and no search. The run always ends with a note. Writes one note to the state repo under `specs/audits/clip-relevance/` and sends one Telegram message. Files no ticket: Jira is read with `list` and `get` only. Writes reach the note folder and the seen-ledger only (`CLIP_RELEVANCE_SEEN`, else `~/.himmel/state/clip-relevance/seen.tsv`; the ledger path is not a command-line flag). A failed run, an invalid note or an unsent message raises the shared `cadence-alert.sh` alert. About $2 to $4 a run | `arm [--day 0-6] [--time HH:MM] [--note-dir DIR] [--force] [--dry-run]` (default Monday 08:15; needs `JIRA_PROJECT_KEY`), `status`, `disarm`. One crontab entry tagged `HIMMEL-ClipRelevance`. `check <note>` lints a note and prints the message it would send, `note-path` takes the day's note name (an empty file, so two same-day runs never share one). `arm` also fails, naming the tool, when a tool the runner calls does not resolve on its shortened PATH |
 | `scripts/security/snyk-scan-cadence.sh` | Weekly station run of `snyk-scan.sh`: Snyk Open Source (`snyk test --all-projects`) and Snyk Code over the primary checkout, JSON plus a short summary written to the state repo under `specs/security/snyk/`. A High or Critical finding, or a failed scan (snyk missing, not authenticated, monthly quota reached), raises the shared `cadence-alert.sh` alert; a clean run clears it. On the station a monthly test-count ledger refuses a run that would pass the cap; the GitHub workflow starts every run with an empty ledger, so it is bounded only by its cadence times its count. `snyk-scan.sh --forks` (on demand, and on the first Monday of the month in the `snyk-weekly` GitHub workflow with `--no-upstream`, and on any dispatch; not in this station cadence) scans the forks himmel pins (qmd, graphify, claude-hud, claude-obsidian) at their pinned refs, one report section per fork under `specs/security/snyk/<date>.forks.*`. A station run also scans each tracking fork'"'"'s upstream HEAD and marks each finding fixed upstream or not, but skips any third-party tree (a pinned fork or an upstream HEAD) that holds a gradlew, mvnw, build.gradle*, pom.xml, build.sbt, Package.swift or mix.exs (snyk would run that build tool) and reports the skip. The workflow costs about 16 Open Source tests every Monday for the main scan plus about 48 for the forks on the first Monday, so 112 to 128 of the free 400 in a month; Snyk cannot read `uv.lock`, so those are exported with `uv export` and looked up on osv.dev. Never runs per PR | `arm [--day 0-6] [--time HH:MM] [--force] [--dry-run]` (default Monday 06:30), `status`, `disarm`. Cron only (Linux) |
 | `scripts/eval/cache-health-cadence.sh` | Hourly scripted prompt-cache health check (no model, no `claude -p`): `cache-health.py` computes per-role hit rate, write share and compactions from session transcripts, writes `~/.himmel/state/cache-health/metrics.json` ([schema](internals/cache-health.md)), and sends ONE Telegram DM plus one line to the live chief's bridge inbox only when a threshold is crossed (role hit rate more than 3 points under its 7-day baseline, a 1M-token session under 90 %, workers averaging over 4 compactions). One alert per crossing, one recovery message, no repeats. The chief is resolved at run time like the steering cull; a failed run raises the shared `cadence-alert.sh` alert | `arm [--minute 0-59] [--every-hours 1|2|3|4|6|8|12]` (default minute 7, hourly; the interval must divide 24 so cron keeps an even spacing). One crontab entry tagged `HIMMEL-CacheHealth`; `run --dry-run` prints the metrics and the would-send text without sending |
-| `scripts/eval/stability-scorecard.sh` | Daily stability scorecard row (no model): measures the last 24 h from `ci-metrics.sh` (CI queue wait p50/p90, failed-job rate, cancelled runner-minute share), failed `CI` runs on main, classifier denials, tickets created on the current version (residuals) and `deferred-escape` tickets (labelled by `scripts/cr/mark-deferred-escape.sh`; the note cell splits them per `class-<id>` and priority), and appends one row per UTC day to `specs/research/stability-scorecard.tsv` in the state repo. A date already recorded is skipped, a failed source reads `unknown` and the run exits 1. `stuck_playbook_hits` is `n/a` (no ledger) | `arm [--hour 0-23] [--minute 0-59]` (default 06:20 daily). One crontab entry tagged `HIMMEL-StabilityScorecard`; the runner exports `HANDOVER_DIR` from the arming shell |
+| `scripts/eval/stability-scorecard.sh` | Daily stability scorecard row (no model): measures the last 24 h from `ci-metrics.sh` (CI queue wait p50/p90, failed-job rate, cancelled runner-minute share), failed `CI` runs on main, classifier denials, tickets created on the current version (residuals) and `deferred-escape` tickets (labelled by `scripts/cr/mark-deferred-escape.sh`; the note cell splits them per `class-<id>` and priority), and appends one row per UTC day to `specs/research/stability-scorecard.tsv` in the state repo. A date already recorded is skipped, a failed source reads `unknown` and the run exits 1. `stuck_playbook_hits` is `n/a` (no ledger) | `arm [--hour 0-23] [--minute 0-59]` (default 06:20 daily). One crontab entry tagged `HIMMEL-StabilityScorecard`; the runner exports `HANDOVER_DIR` from the shell that scheduled it |
 | `scripts/eval/judge-accuracy/judge-accuracy-cadence.sh` | Weekly judge-accuracy run (no model call, no budget draw): reads PR and main-run state with `gh` from the primary checkout, runs `judge_accuracy.py` (one eval-runs row; new adjudication candidates are queued for a judge-ro call to rule), appends the five-question answer row with `decision-158-answers.py`, and renders the reviewer page with `review-page.py` to `~/.himmel/state/review-page/review-page.md` (`REVIEW_PAGE_FILE` overrides), which the config-ui serves at `GET /api/reviewers`. A failed run raises the shared `cadence-alert.sh` alert; a clean run clears it | `arm --verdicts <dir> [--day 0-6] [--time HH:MM] [--force] [--dry-run]` (default Monday 07:30), `status`, `disarm`. One crontab entry tagged `HIMMEL-JudgeAccuracy` |
 | `scripts/eval/guard-fp-cadence.sh` | Weekly guard false-positive eval (no model call, no budget draw): `guard-fp-eval.mjs` reads the hook-chain run logs and the Claude Code transcripts for the last 7 days and applies the Tool health verdict (`GUARD_FP_VERDICT`: refusals, joined refusals, reached-anyway share, and for write guards the no-write-verb share). Per flagged guard it comments on the open ticket naming it, else files one tuning Task (under the epic given to `arm --epic`, else standalone) with the numbers and the 5 most refused command shapes (first command word only, no arguments). Reads logs and writes Jira only; it never edits or relaxes a guard. A failed run raises the shared `cadence-alert.sh` alert; a clean run clears it | `arm [--epic KEY] [--day 0-6] [--time HH:MM] [--force] [--dry-run]` (default Monday 08:00; `arm` needs `JIRA_PROJECT_KEY` set and keeps it in the runner, and a live run without it exits 2 before any Jira call), `status`, `disarm`; `run [--dry-run]` is one pass by hand. One crontab entry tagged `HIMMEL-GuardFpEval`. The skill is `guard-fp-eval` |
 | `scripts/eval/qmd-quality/qmd-quality-cadence.sh` | Weekly qmd retrieval-quality eval; appends metrics and alerts when MRR drops | `arm --golden <file> [--index <file>] [--day 0-6]`. The index snapshot is deleted after every run |
 | `scripts/luna/graphmap-cadence.sh post-merge` | Every 5 minutes, after merges settle, refreshes himmel's code graph (`graph`) or the code graph, the himmel keyword index and an embed of every pending collection (`both`) with no Claude session (the embed uses the configured embed model, at about the cost of the daily reindex). A bare runner: it moves its log aside once it passes 1 MB (checked before each fire), writes no flow rows and raises `post-merge-tick` when the tick exits non-zero. Details: [graph-cadence.md](internals/graph-cadence.md#the-post-merge-tick) | `post-merge graph\|both\|off [--dry-run]`. One crontab entry tagged `HIMMEL-PostMergeRefresh`, outside the `graphmap` family: `arm` and `arm --force` leave it alone, a full `disarm` removes it, `disarm --luna-only` keeps it |
-| `scripts/handover/librarian-cadence.sh` | Every-15-minutes run of `librarian.sh`, which moves every unpinned top-level handover file group, old session notes and one-shot auto-arm-status notes into `archive/YYYY-MM/` by `git mv` or rename (never deletes). A failed run raises the shared `cadence-alert.sh` alert; a completed one clears it | `arm [--every-days N] [--apply] [--force] [--dry-run]` (default every 15 minutes, `8,23,38,53 * * * *`; `--every-days N` runs daily at 04:23 every N days), `status`, `disarm`. **Dry run unless armed with `--apply`**. One crontab entry tagged `HIMMEL-Librarian` |
-| `scripts/graphify/graph-choices-cadence.sh` | Daily fire of `graph-choices-pass.sh`, the graph pass over the repos and accounts you chose. Storing a choice spends nothing; this row is what fires the pass. `himmelctl install`'s graph question can arm it for you | `arm [--time HH:MM] [--force] [--dry-run]` (default 04:40), `status`, `disarm`. One crontab entry tagged `HIMMEL-GraphChoices` |
+| `scripts/handover/librarian-cadence.sh` | Every-15-minutes run of `librarian.sh`, which moves every unpinned top-level handover file group, old session notes and one-shot auto-arm-status notes into `archive/YYYY-MM/` by `git mv` or rename (never deletes). A failed run raises the shared `cadence-alert.sh` alert; a completed one clears it | `arm [--every-days N] [--apply] [--force] [--dry-run]` (default every 15 minutes, `8,23,38,53 * * * *`; `--every-days N` runs daily at 04:23 every N days), `status`, `disarm`. **Dry run unless scheduled with `--apply`**. One crontab entry tagged `HIMMEL-Librarian` |
+| `scripts/graphify/graph-choices-cadence.sh` | Daily fire of `graph-choices-pass.sh`, the graph pass over the repos and accounts you chose. Storing a choice spends nothing; this row is what fires the pass. `himmelctl install`'s graph question can schedule it for you | `arm [--time HH:MM] [--force] [--dry-run]` (default 04:40), `status`, `disarm`. One crontab entry tagged `HIMMEL-GraphChoices` |
 | `scripts/vm/vm-maintain-cadence.sh` | Weekly VM maintenance pass: keeps every test VM current, then the station. Linux only (VirtualBox and cron) | `arm [--day 0-6] [--time HH:MM] [--force] [--dry-run]` (default Sunday 03:30), `status`, `disarm`; `run [--vms a,b]` is one pass by hand. One crontab entry tagged `HIMMEL-VmMaintain` |
 | `scripts/handover/chief-kit/ci-cadence.sh` | Daily station run of `scripts/ci/ledger-drift.sh`, reporting a failure through `cadence-alert.sh`. Its other verbs (`last`, `field`, `review`, `cause`) are the chief tick's reads of the scheduled CI workflows | `arm [--time HH:MM] [--force] [--dry-run]` (default 09:20), `status`, `disarm`. One crontab entry tagged `HIMMEL-LedgerDrift`. Linux only |
-| `scripts/cleanup/reap-mcp-orphans.sh` | Finds MCP and LSP children (context7-mcp, graphify-mcp, tsserver and similar) whose ancestor chain holds no live owner and logs them to `~/.cache/himmel/reap-mcp-orphans.log`. Report-only by default; `--kill` arms it | Manual and report-only until the SessionEnd hook and the daily sweep are wired after a one-week soak (deferred slices of the orphan-reaper work). Run `bash scripts/cleanup/reap-mcp-orphans.sh` by hand; add `--kill` only after the soak |
+| `scripts/cleanup/reap-mcp-orphans.sh` | Finds MCP and LSP children (context7-mcp, graphify-mcp, tsserver and similar) whose ancestor chain holds no live owner and logs them to `~/.cache/himmel/reap-mcp-orphans.log`. Report-only by default; `--kill` makes it kill the orphans | Manual and report-only until the SessionEnd hook and the daily sweep are wired after a one-week soak (deferred slices of the orphan-reaper work). Run `bash scripts/cleanup/reap-mcp-orphans.sh` by hand; add `--kill` only after the soak |
 
 ## Choosing
 
@@ -151,8 +151,8 @@ These have no wizard row; arm them directly with the same three verbs.
 - Add the vault trio (`pipeline`, `qmd`, `vault-stall`) only if you run a
   companion vault.
 - `graphmap` and `drift-fix` run Claude sessions or open PRs; read their
-  headers before arming.
+  headers before scheduling.
 
-See also: [setup/updating.md](setup/updating.md) (what `ensure` re-arms),
+See also: [setup/updating.md](setup/updating.md) (what `ensure` schedules again),
 [configuration.md](configuration.md) (off-switches), and `/pipeline-cadence`
 in [commands-catalog.md](commands-catalog.md).
