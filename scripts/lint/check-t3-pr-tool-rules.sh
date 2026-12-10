@@ -38,7 +38,9 @@ else
 fi
 
 hits="$(git -C "$ROOT" grep -n -I -E 'pull_request_(get|checks|status)([^a-z0-9_]|$)' -- \
-    docs 'marketplace/plugins/*/skills/*' '.agents/skills/*' '.claude/skills/*' CLAUDE.md AGENTS.md GEMINI.md 2>/dev/null)"
+    docs 'marketplace/plugins/*/skills/*' '.agents/skills/*' '.claude/skills/*' \
+    'marketplace/plugins/*/agents/*' 'marketplace/plugins/*/commands/*' '.claude/agents/*' '.claude/commands/*' \
+    CLAUDE.md AGENTS.md GEMINI.md 2>/dev/null)"
 rc=$?
 [ "$rc" -le 1 ] || { echo "check-t3-pr-tool-rules: git grep failed ($rc)" >&2; exit 2; }
 exempt_used=0
