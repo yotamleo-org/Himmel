@@ -22,18 +22,20 @@ fi
 root="$(cd "$root" 2>/dev/null && pwd)" || { echo "check-state-db-writes: no such root" >&2; exit 2; }
 
 NAME_RE='himmel-state\.db|HIMMEL_STATE_DB_DIR'
+TELEMETRY_RE='himmel-telemetry\.db|HIMMEL_TELEMETRY_DB_DIR'
+GATE_RE="$TELEMETRY_RE|scripts/telemetry/|[.][.]/telemetry/"
 
 scope() {
     local f="${1#./}" rel
     case "$f" in /*) ;; *) [ -e "$f" ] || f="$root/$f" ;; esac
     rel="${f#"$root"/}"
     case "$rel" in
-        scripts/state/*|scripts/lint/check-state-db-writes.sh|scripts/lint/test-check-state-db-writes.sh) return ;;
+        scripts/lint/check-state-db-writes.sh|scripts/lint/test-check-state-db-writes.sh) return ;;
         scripts/*|marketplace/*) ;;
         *) return ;;
     esac
     case "$rel" in
-        *.sh|*.bash|*.mjs|*.js|*.ts|*.mts|*.py) ;;
+        *.sh|*.bash|*.mjs|*.js|*.cjs|*.ts|*.tsx|*.mts|*.py) ;;
         *) return ;;
     esac
     [ -f "$root/$rel" ] && printf '%s\n' "$rel"
@@ -48,7 +50,7 @@ list() {
         for d in scripts marketplace; do
             [ -d "$root/$d" ] || continue
             find "$root/$d" -type f \( -name '*.sh' -o -name '*.bash' -o -name '*.mjs' -o -name '*.js' \
-                -o -name '*.ts' -o -name '*.mts' -o -name '*.py' \) -not -path '*/node_modules/*' -print |
+                -o -name '*.cjs' -o -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.py' \) -not -path '*/node_modules/*' -print |
                 while IFS= read -r p; do scope "$p"; done
         done
     fi
@@ -60,7 +62,7 @@ rc=0
 if [ "$names" -eq 1 ]; then
     while IFS= read -r rel; do
         [ -n "$rel" ] || continue
-        case "$rel" in scripts/*/test-*|scripts/test-*) continue ;; esac
+        case "$rel" in scripts/state/*|scripts/*/test-*|scripts/test-*) continue ;; esac
         [ -r "$root/$rel" ] || { echo "check-state-db-writes: cannot read $rel" >&2; exit 2; }
         grep -qE "$NAME_RE" "$root/$rel" && printf '%s\n' "$rel"
     done <<EOF
@@ -69,11 +71,100 @@ EOF
     exit 0
 fi
 
+telemetry_opens() {
+    python3 - "$root/$1" "$1" <<'PYTHON'
+import re
+import sys
+
+file, rel = sys.argv[1:]
+source = open(file, encoding="utf-8").read()
+name = re.compile(r"himmel-telemetry\.db|HIMMEL_TELEMETRY_DB_DIR")
+# Direct bindings and alias chains cover the usual split path / open pattern.
+bindings = set()
+assignments = re.findall(r"(?m)(?:^|[;\n])\s*(?:export\s+)?(?:const\s+|let\s+|var\s+)?(\w+)\s*(?::[^=\n]+)?=([^;\n]*(?:\n[ \t]+[^;\n]*)*)", source)
+def mentions(value):
+    return name.search(value) or any(re.search(r"(?<![\w])" + re.escape(b) + r"(?![\w]|\s*[.\[])", value) for b in bindings)
+
+while True:
+    added = {key for key, value in assignments if mentions(value)} - bindings
+    if not added:
+        break
+    bindings.update(added)
+
+forms = {"DatabaseSync": "DatabaseSync", "Database": "Database", "sqlite3.connect": "sqlite3.connect"}
+for original, alias in re.findall(r"\b(DatabaseSync|Database)\s*(?:as|:)\s*(\w+)", source):
+    forms[alias] = original
+for alias in re.findall(r"(?m)^\s*import\s+sqlite3\s+as\s+(\w+)", source):
+    forms[alias + ".connect"] = "sqlite3.connect"
+
+def expression(start):
+    # Parentheses inside string literals do not terminate the call.
+    depth = 1
+    quote = None
+    escape = False
+    for end in range(start, len(source)):
+        c = source[end]
+        if quote:
+            if escape:
+                escape = False
+            elif c == "\\":
+                escape = True
+            elif c == quote:
+                quote = None
+        elif c in ("'", '"', "`"):
+            quote = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return source[start:end]
+    return source[start:]
+
+def report(offset, form):
+    print(f"TELEMETRY-DB-WRITE {rel}:{source.count(chr(10), 0, offset)+1} {form}")
+
+for spelling, driver in forms.items():
+    for call in re.finditer(r"(?<![\w.])" + re.escape(spelling) + r"\s*\(", source):
+        expr = expression(call.end())
+        if not mentions(expr):
+            continue
+        readonly = (re.findall(r"\breadOnly\s*:\s*(\w+)", expr) == ["true"] if driver == "DatabaseSync"
+                    else re.findall(r"\breadonly\s*:\s*(\w+)", expr) == ["true"] if driver == "Database"
+                    else re.search(r"mode=ro(?:[&'\" ]|$)", expr) and re.search(r"\buri\s*=\s*True\b", expr))
+        if not readonly:
+            report(call.start(), driver)
+
+# Shell/CLI continuation lines belong to one invocation.
+for line in re.finditer(r"(?m)^(?:[^\n]*\\\n)*[^\n]*", source):
+    expr = line[0].replace("\\\n", " ")
+    if re.search(r"\bsqlite3\s+", expr) and mentions(expr) and not re.search(r"(?<!\S)-readonly(?!\S)", expr):
+        report(line.start(), "sqlite3")
+PYTHON
+}
+
 has_re() { grep -qE -- "$1" <<<"$text"; }
 
 while IFS= read -r rel; do
     [ -n "$rel" ] || continue
     [ -r "$root/$rel" ] || { echo "check-state-db-writes: cannot read $rel" >&2; exit 2; }
+    case "${rel##*/}" in
+        ready-check.sh|go.sh|go-gate.sh|merge-on-green.sh)
+            if grep -nE "$GATE_RE" "$root/$rel" >/dev/null; then
+                echo "TELEMETRY-GATE-ISOLATION $rel:$(grep -nE "$GATE_RE" "$root/$rel" | head -1 | cut -d: -f1)"
+                rc=1
+            fi ;;
+    esac
+    case "$rel" in
+        scripts/telemetry/*) ;;
+        *)
+            if grep -qE "$TELEMETRY_RE" "$root/$rel"; then
+                if ! hits="$(telemetry_opens "$rel")"; then
+                    echo "TELEMETRY-DB-WRITE scan failed: $rel" >&2; rc=1
+                elif [ -n "$hits" ]; then printf '%s\n' "$hits"; rc=1; fi
+            fi ;;
+    esac
+    case "$rel" in scripts/state/*) continue ;; esac
     while IFS= read -r hit; do
         n="${hit%%:*}"; text="${hit#*:}"
         form=""

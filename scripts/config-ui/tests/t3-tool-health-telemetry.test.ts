@@ -1,0 +1,57 @@
+import { test, expect } from "bun:test";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { Database } from "bun:sqlite";
+import { readT3ToolRows, readT3ToolRowsAsync, t3ToolScans } from "../t3-tool-health";
+
+test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls back on source change", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "t3-telemetry-ui-")));
+  const env = { HOME: join(root, "home"), HIMMEL_TMP_ROOT: root, HIMMEL_TELEMETRY_DB_DIR: join(root, "telemetry") };
+  const now = new Date().toISOString();
+  const path = join(env.HOME, ".t3", "userdata");
+  mkdirSync(path, { recursive: true });
+  const file = join(path, "statev2.sqlite");
+  const db = new Database(file);
+  try {
+    db.exec(`
+      CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY);
+      CREATE TABLE orchestration_v2_events(sequence INTEGER PRIMARY KEY,event_id TEXT,event_type TEXT,thread_id TEXT);
+      CREATE TABLE orchestration_v2_projection_metadata(projection_name TEXT PRIMARY KEY,schema_version INTEGER,last_sequence INTEGER,updated_at TEXT);
+      CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY,project_id TEXT,updated_at TEXT,deleted_at TEXT,provider_instance_id TEXT,payload_json TEXT);
+      CREATE INDEX orchestration_v2_projection_threads_project_updated_idx ON orchestration_v2_projection_threads(project_id,updated_at);
+      CREATE TABLE orchestration_v2_projection_turn_items(turn_item_id TEXT PRIMARY KEY,thread_id TEXT,run_id TEXT,provider_thread_id TEXT,ordinal INTEGER,type TEXT,status TEXT,updated_at TEXT,payload_json TEXT);
+      CREATE INDEX orchestration_v2_projection_turn_items_thread_ordinal_idx ON orchestration_v2_projection_turn_items(thread_id,ordinal,turn_item_id);
+      CREATE TABLE orchestration_v2_projection_runs(run_id TEXT PRIMARY KEY,thread_id TEXT,status TEXT);
+      CREATE TABLE orchestration_v2_projection_provider_turns(provider_turn_id TEXT PRIMARY KEY,thread_id TEXT,status TEXT,payload_json TEXT);
+      CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id TEXT PRIMARY KEY,thread_id TEXT,payload_json TEXT);
+      CREATE TABLE orchestration_v2_projection_thread_item_counts(thread_id TEXT PRIMARY KEY,item_count INTEGER);
+      INSERT INTO orchestration_v2_events VALUES(1,'create','thread.created','t');
+      INSERT INTO orchestration_v2_projection_metadata VALUES('thread-projections',2,1,'${now}');
+      INSERT INTO orchestration_v2_projection_threads VALUES('t','p','${now}',NULL,'codex','{"modelSelection":{"model":"test"}}');
+      INSERT INTO orchestration_v2_projection_provider_threads VALUES('pt','t','{"nativeThreadRef":{"nativeId":"session"}}');
+      INSERT INTO orchestration_v2_projection_turn_items VALUES('i','t',NULL,'pt',1,'command_execution','completed','${now}','{}');
+      INSERT INTO orchestration_v2_projection_turn_items VALUES('j','t',NULL,'pt',2,'dynamic_tool','failed','${now}','{"toolName":"t3-code.example","output":"Error: No such tool available: example"}');
+      INSERT INTO orchestration_v2_projection_thread_item_counts VALUES('t',2);
+    `);
+    const expected = readT3ToolRows(env);
+    expect(expected?.length).toBe(2);
+    const imported = spawnSync("node", [join(import.meta.dir, "../../telemetry/ingest-t3.mjs")], { env: { ...process.env, ...env, T3CODE_HOME: join(env.HOME, ".t3") }, encoding: "utf8" });
+    expect(imported.status).toBe(0);
+    const scans = t3ToolScans();
+    const actual = await readT3ToolRowsAsync(env);
+    const ordered = (values: unknown[] | null) => values?.map(v => JSON.stringify(v)).sort();
+    expect(ordered(actual)).toEqual(ordered(expected));
+    expect(t3ToolScans()).toBe(scans);
+    const started = performance.now();
+    for (let n = 0; n < 20; n++) await readT3ToolRowsAsync(env);
+    expect((performance.now() - started) / 20).toBeLessThan(5);
+    db.exec("UPDATE orchestration_v2_projection_turn_items SET status='completed' WHERE turn_item_id='j'; INSERT INTO orchestration_v2_events VALUES(2,'update','turn-item.updated','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=2");
+    expect(await readT3ToolRowsAsync(env)).toEqual(readT3ToolRows(env));
+    expect(t3ToolScans()).toBe(scans + 1);
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
