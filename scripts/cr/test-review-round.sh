@@ -95,6 +95,18 @@ blank_row() {
     printf '{"kind":"finding","ts":"2026-11-02T17:20:47Z","branch":"%s","head":"%s","model":"%s","finding_id":"%s","severity":"%s","file":"%s","line":"","verdict":"%s","artifact":"%s","perspective":"%s"%s}\n' \
         "$1" "$BL_HEAD" "$BL_MODEL" "$2" "$BL_SEV" "$BL_FILE" "$3" "$BL_ART" "${4:-off}" "$extra" >> "$ledger"
 }
+mint() { git -C "$repo" commit-tree "$2^{tree}" -p "$2" -m "7835 $1"; }
+ok_row() { CR_LEDGER="$ledger" bash "$LA" avail --branch "$1" --head "$2" --model "${3:-stub}" --status "${4:-ok}" ${5:+--reason "$5"} ${6:+--detail "$6"} || fail "fixture avail failed: $1"; }
+promote_at() {
+    local b="$1"; shift
+    git -C "$repo" branch -f "$b" "$head_b" >/dev/null 2>&1
+    git -C "$repo" checkout -q "$b"
+    before="$(cksum < "$ledger")"
+    out="$(cd "$repo" && bash "$RR" promote --branch "$b" "$@" 2>"$tmp/err")"; rc=$?
+    err="$(cat "$tmp/err")"; after="$(cksum < "$ledger")"
+}
+agreed_at_a() { real_row "$1" "$head_a" "$2" "" "tidy the $2 fixture"; CR_LEDGER="$ledger" bash "$LA" amend --branch "$1" --head "$head_a" --id "$2" --set verdict=agreed --reason "agreed in the fixture" 2>/dev/null || fail "fixture amend failed: $2"; }
+blocker_at() { TW_SEV=imp; real_row "$1" "$2" "$3" ""; shapes; }
 promote() {
     git -C "$repo" branch -f "$1" "$head_b" >/dev/null 2>&1
     git -C "$repo" checkout -q "$1"
@@ -276,6 +288,84 @@ assert_eq "$rc" "3" "18b control: the real promote exits 3 on the same fixture"
 assert_eq "$check_out" "$out" "18b one verdict: --check prints what the real promote prints"
 bad_rc=0; (cd "$repo" && bash "$RR" from --check --branch rr-chk2 >/dev/null 2>&1) || bad_rc=$?
 assert_eq "$bad_rc" "2" "18c --check on another verb is a usage error"
+
+git -C "$repo" checkout -q main 2>/dev/null
+h=$(mint r1 "$head_b"); agreed_at_a rr-7835-r1 n1
+promote_at rr-7835-r1 --head "$h"
+assert_eq "$rc" "4" "7835 no critic row: a writing promote exits 4 and writes nothing"
+assert_has "$err" "no critic row at ${h:0:8}" "7835 R1 refusal text"
+assert_eq "$before" "$after" "7835 R1 ledger unchanged"
+h=$(mint r9 "$head_b"); agreed_at_a rr-7835-r9 n9
+promote_at rr-7835-r9 --check --head "$h"
+assert_eq "$rc" "0" "7835 check mode: --check at the no-critic head keeps its base exit 0"
+assert_has "$out" "would-promote n9@" "7835 R9 names the finding"
+assert_eq "$before" "$after" "7835 R9 ledger unchanged"
+h=$(mint r2 "$head_b"); agreed_at_a rr-7835-r2 n2; ok_row rr-7835-r2 "$h"; blocker_at rr-7835-r2 "$h" b2
+promote_at rr-7835-r2 --head "$h"
+assert_eq "$rc" "4" "7835 open blocker: a writing promote exits 4 and writes nothing"
+assert_has "$err" "1 open blocker(s) at ${h:0:8}: b2" "7835 R2 refusal text"
+assert_eq "$before" "$after" "7835 R2 ledger unchanged"
+h=$(mint r16 "$head_b"); agreed_at_a rr-7835-r16 n16; ok_row rr-7835-r16 "$h"; blocker_at rr-7835-r16 "$h" b16
+promote_at rr-7835-r16 --check --head "$h"
+assert_eq "$rc" "3" "7835 check mode with a blocker: --check keeps its base exit 3"
+assert_has "$out" "would-promote n16@" "7835 R16 names the finding"
+assert_lacks "$err" "refused" "7835 R16 no refusal text"
+assert_eq "$before" "$after" "7835 R16 ledger unchanged"
+h=$(mint r3 "$head_b"); agreed_at_a rr-7835-r3 n3; ok_row rr-7835-r3 "$h"; ok_row rr-7835-r3 "$h" stub unavailable record-failed
+promote_at rr-7835-r3 --head "$h"
+assert_eq "$rc" "4" "7835 voided row: record-failed cancels the ok row"
+assert_has "$err" "no critic row at" "7835 R3 refusal text"
+h=$(mint r4 "$head_b"); agreed_at_a rr-7835-r4 n4; ok_row rr-7835-other "$h"
+promote_at rr-7835-r4 --head "$h"
+assert_eq "$rc" "0" "7835 other branch: an ok row recorded under another branch counts"
+assert_has "$out" "promoted n4@" "7835 R4 promoted"
+h=$(mint r5 "$head_b"); agreed_at_a rr-7835-r5 n5; ok_row rr-7835-r5 "$h"
+promote_at rr-7835-r5 --head "$h"
+assert_eq "$rc" "0" "7835 clean head: promote still promotes"
+assert_has "$out" "promoted n5@" "7835 R5 promoted"
+if [ "$before" != "$after" ]; then pass "7835 R5 ledger changed"; else fail "7835 R5 must write"; fi
+h=$(mint r6 "$head_b"); agreed_at_a rr-7835-r6 n6
+ok_row rr-7835-r6 "$h" claude ok "" "trivial-descendant of reviewed head $head_b (carried by clear-cr-marker)"
+promote_at rr-7835-r6 --head "$h"
+assert_eq "$rc" "0" "7835 carry row: a model claude carry-shaped ok row counts"
+assert_has "$out" "promoted n6@" "7835 R6 promoted"
+h=$(mint r7h "$head_b"); r=$(mint r7r "$h"); t=$(mint r7t "$r"); agreed_at_a rr-7835-r7 n7; ok_row rr-7835-r7 "$r"
+promote_at rr-7835-r7 --head "$t" --review-head "$r"
+assert_eq "$rc" "0" "7835 review head: an ancestor clean round promotes at a tip with no rows"
+assert_has "$out" "promoted n7@" "7835 R7 promoted"
+h=$(mint r14h "$head_b"); r=$(mint r14r "$h"); t=$(mint r14t "$r"); agreed_at_a rr-7835-r14 n14; ok_row rr-7835-r14 "$r"; blocker_at rr-7835-r14 "$r" b14
+promote_at rr-7835-r14 --head "$t" --review-head "$r"
+assert_eq "$rc" "4" "7835 review-head blocker: an open Important at the review head refuses"
+assert_has "$err" "1 open blocker(s) at ${r:0:8}: b14" "7835 R14 refusal text"
+assert_eq "$before" "$after" "7835 R14 ledger unchanged"
+h=$(mint r8h "$head_b"); d=$(mint r8d "$head_a")
+promote_at rr-7835-r8 --head "$h" --review-head "$d"
+assert_eq "$rc" "2" "7835 bad review head: a non-ancestor exits 2 and writes nothing"
+assert_has "$err" "is not --head or an ancestor of it" "7835 R8 text"
+assert_eq "$before" "$after" "7835 R8 ledger unchanged"
+promote_at rr-7835-r8 --check --head "$h" --review-head "$d"
+assert_eq "$rc" "2" "7835 bad review head in check mode: a non-ancestor exits 2"
+assert_has "$err" "is not --head or an ancestor of it" "7835 R15 text"
+h=$(mint r10 "$head_b"); g=$(mint r10g "$head_b"); agreed_at_a rr-7835-r10 n10; ok_row rr-7835-r10 "$h"; blocker_at rr-7835-r10 "$h" b10
+CR_LEDGER="$ledger" bash "$LA" amend --branch rr-7835-r10 --head "$h" --id b10 --set head="$g" --reason "re-keyed in the fixture" || fail "fixture re-key failed: b10"
+promote_at rr-7835-r10 --head "$h"
+assert_eq "$rc" "3" "7835 re-key off: a blocker amended off the review head no longer blocks"
+assert_has "$out" "promoted n10@" "7835 R10 promoted"
+assert_lacks "$err" "open blocker" "7835 R10 no refusal"
+h=$(mint r11 "$head_b"); g=$(mint r11g "$head_b"); agreed_at_a rr-7835-r11 n11; ok_row rr-7835-r11 "$h"; blocker_at rr-7835-r11 "$g" b11
+CR_LEDGER="$ledger" bash "$LA" amend --branch rr-7835-r11 --head "$g" --id b11 --set head="$h" --reason "re-keyed in the fixture" || fail "fixture re-key failed: b11"
+promote_at rr-7835-r11 --head "$h"
+assert_eq "$rc" "4" "7835 re-key onto: a blocker amended onto the review head blocks"
+assert_has "$err" "1 open blocker(s) at ${h:0:8}: b11" "7835 R11 refusal text"
+assert_eq "$before" "$after" "7835 R11 ledger unchanged"
+h=$(mint r12 "$head_b"); agreed_at_a rr-7835-r12 n12; ok_row rr-7835-r12 "$h"; ok_row rr-7835-r12 "$h" other unavailable certify-refused
+promote_at rr-7835-r12 --head "$h"
+assert_eq "$rc" "4" "7835 certify-refused: a certify-refused row cancels every ok row"
+assert_has "$err" "no critic row at" "7835 R12 refusal text"
+h=$(mint r13 "$head_b"); agreed_at_a rr-7835-r13 n13; ok_row rr-7835-r13 "$h"; ok_row rr-7835-r13 "$h" stub unavailable record-failed; ok_row rr-7835-r13 "$h"
+promote_at rr-7835-r13 --head "$h"
+assert_eq "$rc" "0" "7835 ok after record-failed: a later ok row counts again"
+assert_has "$out" "promoted n13@" "7835 R13 promoted"
 
 git -C "$repo" checkout -q main 2>/dev/null
 
