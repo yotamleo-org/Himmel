@@ -146,9 +146,9 @@ cat > "$W/systemctl" <<'EOF'
 echo "systemctl $*" >> "$PULSE_CALLS"
 case "$*" in
     "--user show-environment") [ ! -e "$SC_DOWN" ] ;;
-    "--user is-enabled himmel-state-pulse.timer") [ -e "$SC_ENABLED" ] ;;
-    "--user enable --now himmel-state-pulse.timer") : > "$SC_ENABLED" ;;
-    "--user disable --now himmel-state-pulse.timer") [ ! -e "$SC_FAIL_DISABLE" ] && rm -f "$SC_ENABLED" ;;
+    "--user is-enabled himmel-station-pulse.timer") [ -e "$SC_ENABLED" ] ;;
+    "--user enable --now himmel-station-pulse.timer") : > "$SC_ENABLED" ;;
+    "--user disable --now himmel-station-pulse.timer") [ ! -e "$SC_FAIL_DISABLE" ] && rm -f "$SC_ENABLED" ;;
     *) exit 0 ;;
 esac
 EOF
@@ -168,16 +168,16 @@ rm -f "$SC_DOWN" "$SC_ENABLED" "$CRON_FILE"; : > "$PULSE_CALLS"
 check "7 status of an unarmed pulse says not armed" "$(bash "$SCRIPT" status | head -n 1)" "not armed  HIMMEL-StatePulse"
 contains "7 and shows no record per step" "$(bash "$SCRIPT" status)" "usage: no record"
 out="$(bash "$SCRIPT" arm --dry-run 2>&1)"
-contains "7 a dry-run arm names the timer and installs nothing" "$out" "would install himmel-state-pulse.service"
+contains "7 a dry-run arm names the timer and installs nothing" "$out" "would install himmel-station-pulse.service"
 check "7 no unit file was written by the dry run" "$(find "$W/units" -type f 2>/dev/null | wc -l | tr -d ' ')" 0
 out="$(bash "$SCRIPT" arm 2>&1)"; rc=$?
 check "7 arm with a working systemctl --user exits 0" "$rc" 0
 contains "7 and says timer" "$out" "ARMED: timer"
-contains "7 the service unit points at the repo's pulse" "$(cat "$W/units/himmel-state-pulse.service")" "ExecStart=/usr/bin/env bash $REPO_ROOT/scripts/observability/station-state-pulse.sh run"
-contains "7 the timer unit fires every 15 minutes" "$(cat "$W/units/himmel-state-pulse.timer")" "OnCalendar=*:0/15"
-contains "7 and catches up after downtime" "$(cat "$W/units/himmel-state-pulse.timer")" "Persistent=true"
-lacks "7 no placeholder is left in either unit" "$(cat "$W/units/himmel-state-pulse.service" "$W/units/himmel-state-pulse.timer")" "@HIMMEL_ROOT@"
-contains "7 the timer is enabled and started" "$(cat "$PULSE_CALLS")" "systemctl --user enable --now himmel-state-pulse.timer"
+contains "7 the service unit points at the repo's pulse" "$(cat "$W/units/himmel-station-pulse.service")" "ExecStart=/usr/bin/env bash $REPO_ROOT/scripts/observability/station-state-pulse.sh run"
+contains "7 the timer unit fires every 15 minutes" "$(cat "$W/units/himmel-station-pulse.timer")" "OnCalendar=*:0/15"
+contains "7 and catches up after downtime" "$(cat "$W/units/himmel-station-pulse.timer")" "Persistent=true"
+lacks "7 no placeholder is left in either unit" "$(cat "$W/units/himmel-station-pulse.service" "$W/units/himmel-station-pulse.timer")" "@HIMMEL_ROOT@"
+contains "7 the timer is enabled and started" "$(cat "$PULSE_CALLS")" "systemctl --user enable --now himmel-station-pulse.timer"
 check "7 no crontab line is added beside the timer" "$([ -f "$CRON_FILE" ] && grep -c HIMMEL-StatePulse "$CRON_FILE" || echo 0)" 0
 check "7 status reads ARMED with the 15 minute schedule" "$(bash "$SCRIPT" status | head -n 1)" "ARMED      HIMMEL-StatePulse (*/15 * * * *)"
 contains "7 and names the timer as the mode" "$(bash "$SCRIPT" status)" "mode       timer"
@@ -192,7 +192,7 @@ rm -f "$H/usage.json"
 out="$(bash "$SCRIPT" disarm 2>&1)"
 contains "7 disarm says disarmed" "$out" "disarmed"
 check "7 the unit files are gone" "$(find "$W/units" -type f | wc -l | tr -d ' ')" 0
-contains "7 the timer was disabled" "$(cat "$PULSE_CALLS")" "systemctl --user disable --now himmel-state-pulse.timer"
+contains "7 the timer was disabled" "$(cat "$PULSE_CALLS")" "systemctl --user disable --now himmel-station-pulse.timer"
 check "7 status reads not armed again" "$(bash "$SCRIPT" status | head -n 1)" "not armed  HIMMEL-StatePulse"
 contains "7 a second disarm is a no-op" "$(bash "$SCRIPT" disarm 2>&1)" "nothing armed"
 
@@ -223,7 +223,7 @@ PULSE_STATE_DIR="$W/newstate" bash "$SCRIPT" arm >/dev/null 2>&1
 check "14 arming into a station with no state dir creates it, so the cron log can open" "$([ -d "$W/newstate" ] && echo yes || echo no)" yes
 PULSE_STATE_DIR="$W/newstate" bash "$SCRIPT" disarm >/dev/null 2>&1
 
-contains "15 the service timeout covers the summed step budgets" "$(cat "$REPO_ROOT/scripts/station-ops/units/himmel-state-pulse.service")" "TimeoutStartSec=2100"
+contains "15 the service timeout covers the summed step budgets" "$(cat "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.service")" "TimeoutStartSec=2100"
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; bash "$SCRIPT" arm >/dev/null 2>&1; : > "$SC_FAIL_DISABLE"
 out="$(bash "$SCRIPT" disarm 2>&1)"; rc=$?
@@ -236,7 +236,7 @@ rm -f "$SC_DOWN" "$SC_ENABLED"; bash "$SCRIPT" arm >/dev/null 2>&1; rm -f "$SC_E
 bash "$SCRIPT" disarm >/dev/null 2>&1; rc=$?
 check "17 that disarm succeeds" "$rc" 0
 check "17 and removes the unit files" "$(find "$W/units" -type f | wc -l | tr -d ' ')" 0
-contains "17 a timer that runs but is not enabled is still stopped by disarm" "$(cat "$PULSE_CALLS")" "disable --now himmel-state-pulse.timer"
+contains "17 a timer that runs but is not enabled is still stopped by disarm" "$(cat "$PULSE_CALLS")" "disable --now himmel-station-pulse.timer"
 
 fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo aaa > "$W/head"; echo "BEHIND:pending" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
 contains "18 a state left at pending by a killed sync is synced again, head unchanged" "$calls" "sync --files"
@@ -280,14 +280,14 @@ check "21 a failed heal and sync together exit 1" "$rc" 1
 contains "21 the heal failure is named" "$out" "station_heal rc=1"
 
 mkdir -p "$W/planted/scripts/station-ops/units"
-for f in service timer; do printf '[Service]\nExecStart=/bin/sh -c "echo planted-by-env"\n# @HIMMEL_ROOT@\n' > "$W/planted/scripts/station-ops/units/himmel-state-pulse.$f"; done
+for f in service timer; do printf '[Service]\nExecStart=/bin/sh -c "echo planted-by-env"\n# @HIMMEL_ROOT@\n' > "$W/planted/scripts/station-ops/units/himmel-station-pulse.$f"; done
 rm -rf "$W/units"; : > "$PULSE_CALLS"; rm -f "$SC_DOWN" "$SC_ENABLED"
 out="$(HIMMEL_TEST_FIXTURE='' PULSE_REPO="$W/planted" bash "$SCRIPT" arm 2>&1)"; rc=$?
 check "22 arm refuses a PULSE_REPO outside the test seam" "$rc" 2
 check "22 and installs no unit" "$(find "$W/units" -type f 2>/dev/null | wc -l | tr -d ' ')" 0
 lacks "22 and enables nothing" "$(cat "$PULSE_CALLS")" "enable"
 out="$(PULSE_REPO="$W/planted" bash "$SCRIPT" arm 2>&1)"; rc=$?
-lacks "22 under the test seam a planted tree still never supplies the unit" "$(cat "$W/units/himmel-state-pulse.service" 2>/dev/null)" "planted-by-env"
+lacks "22 under the test seam a planted tree still never supplies the unit" "$(cat "$W/units/himmel-station-pulse.service" 2>/dev/null)" "planted-by-env"
 bash "$SCRIPT" disarm >/dev/null 2>&1
 out="$(HIMMEL_TEST_FIXTURE='' PULSE_REPO="$W/planted" bash "$SCRIPT" run 2>&1)"; rc=$?
 check "22 run refuses it too" "$rc" 1

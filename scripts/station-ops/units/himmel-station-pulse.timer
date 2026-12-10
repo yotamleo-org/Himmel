@@ -5,7 +5,7 @@ Description=himmel station state pulse, every 15 minutes
 OnCalendar=*:0/15
 Persistent=true
 AccuracySec=30s
-Unit=himmel-state-pulse.service
+Unit=himmel-station-pulse.service
 
 [Install]
 WantedBy=timers.target

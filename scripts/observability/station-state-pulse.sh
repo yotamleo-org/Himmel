@@ -3,7 +3,7 @@
 set -uo pipefail
 
 TASK_NAME="HIMMEL-StatePulse"
-UNIT_BASE="himmel-state-pulse"
+UNIT_BASE="himmel-station-pulse"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="${PULSE_STATE_DIR:-${HOME:-}/.himmel/state}"
 HEALTH_DIR="${PULSE_HEALTH_DIR:-$STATE_DIR/health}"
