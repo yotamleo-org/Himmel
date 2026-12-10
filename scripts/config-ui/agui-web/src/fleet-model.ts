@@ -132,7 +132,8 @@ export function boardChiefOf(rows: Row[], active: string | null, selected: strin
   return selected ?? active ?? rows.filter((r) => r.role === "console" && isLive(r)).sort((a, b) => (b.runtime?.startedAt ?? 0) - (a.runtime?.startedAt ?? 0))[0]?.name ?? null;
 }
 export type Filters = { lanes: string[]; states: string[]; text: string };
-export const NO_FILTERS: Filters = { lanes: [], states: [], text: "" };export type FleetSections = {
+export const NO_FILTERS: Filters = { lanes: [], states: [], text: "" };
+export type FleetSections = {
   attention: Record<AttentionOwner, Attention[]>; orphans: Attention[]; processOrphans: ProcessOrphan[]; waits: ProcessOrphan[];
   running: { console: Row | null; showConsole: boolean; rows: Row[] }[]; pastChiefs: { console: Row | null; showConsole: boolean; rows: Row[] }[]; cadences: Row[];
   finished: { row: Row; hops: Row[] }[]; hops: Record<string, Row[]>;
