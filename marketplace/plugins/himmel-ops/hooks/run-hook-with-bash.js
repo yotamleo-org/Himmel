@@ -322,6 +322,7 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   'check-cr-marker-on-pr-create.sh',
   'guard-pr-check-literal.sh',
   'guard-chief-ctl-role.sh',
+  'guard-outside-issue-create.sh',
   'block-edit-live-settings.sh',
   'block-write-into-main-checkout.sh',
   'guard-relay-writes.sh',
