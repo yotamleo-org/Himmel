@@ -54,6 +54,7 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-wt-orphans.XXXXXX") || exit 1
 TMP_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
 cd "$TMP_ROOT" || exit 1
 export HOME="$TMP_ROOT/home"
+export FRG_CHECK_HOME=1
 mkdir -p "$HOME"
 unset T3CODE_HOME
 case "$(canon_path "$HOME")" in "$TMP_ROOT"/*) ;; *) echo "setup: HOME is not under the fixture root" >&2; exit 1 ;; esac
