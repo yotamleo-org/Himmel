@@ -16,6 +16,7 @@ unset HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME
 unset HIMMEL_REPO
 export JIRA_PROJECT_KEY=ACME
 export MERGE_STATIC_RECHECK=0
+export MOG_STATION=true
 export MERGE_ON_GREEN_FULL_OUTPUT=1
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
