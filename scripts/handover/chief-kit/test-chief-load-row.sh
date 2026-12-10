@@ -381,12 +381,44 @@ db.commit()
 PYT3
 touch -d '2 days ago' "$LC/projects/p/$sidl.jsonl"
 rc=0; live >/dev/null 2>&1 || rc=$?
-check "a thread archived and a transcript gone quiet since the last checkpoint each get a shift row (exit 0, two rows)" "$rc $(wc -l < "$LB/chief-load.jsonl" | tr -d ' ')" "0 2"
-check "the T3 close row is keyed t3:<thread id>, its transcript fields null, never 0" "$(jq -c 'select(.shift=="t3:t-alpha") | [.transcript, .ctx_end, .workers_end, .refused_milestone_msgs, .milestone_msgs]' "$LB/chief-load.jsonl")" '["unavailable",null,null,null,null]'
-check "the Claude close row carries the transcript's counts" "$(jq -c 'select(.shift=="chief-live") | [.transcript, .refused_milestone_msgs, .milestone_msgs]' "$LB/chief-load.jsonl")" '["read",1,2]'
-check "the closed sessions are no longer listed" "$(jq -r '[.sessions[] | .title] | join("|")' "$LB/chief-load-live.json")" "Zeta lane (chief-zeta)"
+check "a thread archived since the last checkpoint gets a shift row, a Claude chief gone quiet gets none (chief.sh next owns its row) (exit 0, one row)" "$rc $(wc -l < "$LB/chief-load.jsonl" | tr -d ' ')" "0 1"
+check "the T3 close row is keyed t3:<thread id>@<its last activity>, its transcript fields null, never 0" "$(jq -c 'select(.shift | startswith("t3:t-alpha@")) | [.transcript, .ctx_end, .workers_end, .refused_milestone_msgs, .milestone_msgs]' "$LB/chief-load.jsonl")" '["unavailable",null,null,null,null]'
+check "the closed or quiet sessions are no longer listed" "$(jq -r '[.sessions[] | .title] | join("|")' "$LB/chief-load-live.json")" "Zeta lane (chief-zeta)"
 rc=0; live >/dev/null 2>&1 || rc=$?
-check "a further checkpoint appends nothing (exit 0, still two rows)" "$rc $(wc -l < "$LB/chief-load.jsonl" | tr -d ' ')" "0 2"
+check "a further checkpoint appends nothing (exit 0, still one row)" "$rc $(wc -l < "$LB/chief-load.jsonl" | tr -d ' ')" "0 1"
+python3 -I - "$T3DB" <<'PYT3'
+import datetime, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+back = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+db.execute("UPDATE orchestration_v2_projection_threads SET archived_at=NULL, updated_at=? WHERE thread_id='t-alpha'", (back,))
+db.commit()
+PYT3
+live >/dev/null 2>&1
+python3 -I - "$T3DB" <<'PYT3'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("UPDATE orchestration_v2_projection_threads SET archived_at='2026-12-09T00:00:00.000Z' WHERE thread_id='t-alpha'")
+db.commit()
+PYT3
+rc=0; live >/dev/null 2>&1 || rc=$?
+check "a thread that resumed and closed again gets a second row of its own, not the first one's stale hours (exit 0, two rows)" "$rc $(jq -r 'select(.shift | startswith("t3:t-alpha@")) | .shift' "$LB/chief-load.jsonl" | sort -u | wc -l | tr -d ' ')" "0 2"
+LF="$tmp/bucket-fail"; mkdir -p "$LF"; : > "$LF/chief-zeta.md"
+livef() { CLAUDE_CONFIG_DIR="$LC" bash "$W" --bucket "$LF" --live-checkpoint --t3-db "$T3DB"; }
+livef >/dev/null 2>&1
+python3 -I - "$T3DB" <<'PYT3'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("UPDATE orchestration_v2_projection_threads SET archived_at='2026-12-09T00:00:00.000Z' WHERE thread_id='t-zeta'")
+db.commit()
+PYT3
+: > "$tmp/elsewhere2"; ln -s "$tmp/elsewhere2" "$LF/chief-load.jsonl"
+rc=0; livef >/dev/null 2>&1 || rc=$?
+check "a close row that cannot be written exits 1, appends nothing and keeps the session listed" "$rc $(wc -c < "$tmp/elsewhere2" | tr -d ' ') $(jq -r '[.sessions[] | .title] | join("|")' "$LF/chief-load-live.json")" "1 0 Zeta lane (chief-zeta)"
+rm "$LF/chief-load.jsonl"
+rc=0; livef >/dev/null 2>&1 || rc=$?
+check "the next checkpoint writes that close row once and drops the session (exit 0)" "$rc $(wc -l < "$LF/chief-load.jsonl" | tr -d ' ') $(jq -c '.sessions | length' "$LF/chief-load-live.json")" "0 1 0"
+rc=0; livef >/dev/null 2>&1 || rc=$?
+check "and one more checkpoint adds no second one" "$rc $(wc -l < "$LF/chief-load.jsonl" | tr -d ' ')" "0 1"
 rc=0; bash "$W" --bucket "$LB" --live-checkpoint --shift S-X >/dev/null 2>&1 || rc=$?
 check "--live-checkpoint with a shift argument is a usage error" "$rc" "2"
 

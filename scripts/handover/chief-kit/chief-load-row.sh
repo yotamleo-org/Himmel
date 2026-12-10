@@ -71,7 +71,7 @@
 # already in the backfill file appends nothing. A reader keys both files by shift; for a shift in both
 # it takes the live row and fills only its null fields from the backfill row (chief-load-report.py).
 #
-# Exit: 0 row appended, or the shift already has its row (nothing appended; --live-checkpoint: the live file written, every close row in); 1 the row was not written whole (--live-checkpoint: a close row failed and its session stays listed, 3 included); 2 usage; 3 the record is not a regular
+# Exit: 0 row appended, or the shift already has its row (nothing appended; --live-checkpoint: the live file written, every close row in); 1 the row was not written whole (--live-checkpoint: a T3 close row failed, a refusal 3 included, and its session stays listed, or the live file could not be written); 2 usage; 3 the record is not a regular
 # file (a symlink, FIFO or other), refused.
 set -uo pipefail
 
@@ -137,7 +137,7 @@ fi
 exec python3 -I - "$record" "$transcript" "$shift_name" "$next_shift" \
     "$workers_end" "$rulings" "$spans_unknown" "$reason" "$fill_percent" "$window" "$backfill" \
     "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$live" "$t3_db" "$active_minutes" "$bucket" <<'PY'
-import collections, datetime, errno, glob, json, os, re, shlex, sqlite3, stat, statistics, sys, urllib.parse
+import collections, datetime, errno, fcntl, glob, json, os, re, shlex, sqlite3, stat, statistics, sys, urllib.parse
 
 path, transcript, shift, next_shift = sys.argv[1:5]
 workers_end, rulings, spans_unknown = (int(x) for x in sys.argv[5:8])
@@ -431,6 +431,7 @@ def append_row(rec_path, row_shift, build):
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
         return refuse(rec_path)
+    fcntl.flock(fd, fcntl.LOCK_EX)
     with os.fdopen(os.dup(fd), "rb") as reader:
         content = reader.read()
     previous = []
@@ -630,26 +631,17 @@ def live_checkpoint():
     now_keys = {(s["source"], s["id"]) for s in sessions}
     failed = 0
     for s in before:
-        if (s.get("source"), s.get("id")) in now_keys or not sources.get(s.get("source"), {}).get("available"):
+        if s.get("source") != "t3" or (s["source"], s.get("id")) in now_keys or not sources["t3"]["available"]:
             continue
-        if s["source"] == "claude":
-            try:
-                mm = measure(s["transcript"], None)
-            except Exception:
-                mm = None
-            row_m = dict(started_at=s.get("started_at"), ended_at=s.get("last_active_at"))
-            row_m.update(mm or {})
-            row_shift, state = s["title"], "read" if mm else "unavailable"
-        else:
-            hours = None
-            try:
-                hours = round((ts(s["last_active_at"]) - ts(s["started_at"])).total_seconds() / 3600, 3)
-            except (KeyError, TypeError, ValueError):
-                pass
-            row_m = dict(started_at=s.get("started_at"), ended_at=s.get("last_active_at"), hours=hours)
-            row_shift, state = "t3:%s" % s["id"], "unavailable"
+        hours = None
         try:
-            rc = append_row(record_path, row_shift, lambda previous: build_row(previous, row_shift, row_m, True, state))
+            hours = round((ts(s["last_active_at"]) - ts(s["started_at"])).total_seconds() / 3600, 3)
+        except (KeyError, TypeError, ValueError):
+            pass
+        row_m = dict(started_at=s.get("started_at"), ended_at=s.get("last_active_at"), hours=hours)
+        row_shift = "t3:%s@%s" % (s.get("id"), s.get("last_active_at"))
+        try:
+            rc = append_row(record_path, row_shift, lambda previous: build_row(previous, row_shift, row_m, True, "unavailable"))
         except Exception as e:
             print("chief-load-row: closing %s failed: %s" % (row_shift, type(e).__name__), file=sys.stderr)
             rc = 1
