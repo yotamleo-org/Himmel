@@ -270,6 +270,43 @@ fresh
 wdoc FIXT-283
 lrun --dry-run >/dev/null
 check 'T7 --dry-run takes no lock file in the bucket' 0 "$([ -e "$B/.sign-launch.lock" ] && echo 1 || echo 0)"
+
+echo "== T7: an unreadable worker document stops every launch =="
+unread_fixture() {
+    fresh
+    wdoc FIXT-601; wdoc FIXT-602
+    printf '# T\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/s/c plan=/s/d spec-return=/s/r1 plan-return=/s/r2 keys=FIXT-601 spec-sha=%s plan-sha=%s\n' "$SHA_S" "$SHA_P" > "$B/FIXT-601-N2-design-2026-12-10.md"
+    chmod 000 "$B/FIXT-601-N2-design-2026-12-10.md"
+}
+unread_fixture
+out="$(lrun)"; rc=$?
+chmod 644 "$B/FIXT-601-N2-design-2026-12-10.md"
+check 'T7 launch beside an unreadable worker document returns rc 0, like the other SKIP rows' 0 "$rc"
+has 'T7 launch prints UNREAD for the document it cannot read' "$out" "UNREAD $B/FIXT-601-N2-design-2026-12-10.md"
+has 'T7 the key the unreadable document may share prints SKIP <KEY> unread' "$out" 'SKIP FIXT-601 unread'
+has 'T7 an unrelated candidate key prints SKIP <KEY> unread too' "$out" 'SKIP FIXT-602 unread'
+hasnt 'T7 nothing is LAUNCHED while a worker document is unreadable' "$out" 'LAUNCHED'
+check 'T7 an unreadable worker document arms nothing, takes no doc lock and adds no manifest row' 000 "$(cnt "$S/arm.calls" '')$(cnt "$S/ql.calls" '')$(cnt "$S/fm.calls" '^add')"
+check 'T7 an unreadable worker document leaves no signer doc' 0 "$(ls "$B"/*-S*-sign-*.md 2>/dev/null | wc -l | tr -d ' ')"
+unread_fixture
+before="$(find "$B" -type f | sort | xargs md5sum | md5sum)"
+out="$(lrun --dry-run)"; rc=$?
+after="$(find "$B" -type f | sort | xargs md5sum | md5sum)"
+chmod 644 "$B/FIXT-601-N2-design-2026-12-10.md"
+check 'T7 --dry-run beside an unreadable worker document returns rc 0' 0 "$rc"
+has 'T7 --dry-run prints UNREAD' "$out" "UNREAD $B/FIXT-601-N2-design-2026-12-10.md"
+has 'T7 --dry-run prints SKIP <KEY> unread for the shared key' "$out" 'SKIP FIXT-601 unread'
+has 'T7 --dry-run prints SKIP <KEY> unread for the unrelated key' "$out" 'SKIP FIXT-602 unread'
+hasnt 'T7 --dry-run prints no WOULD-LAUNCH while a worker document is unreadable' "$out" 'WOULD-LAUNCH'
+check 'T7 --dry-run beside an unreadable document leaves the bucket unchanged' "$before" "$after"
+check 'T7 --dry-run beside an unreadable document takes no lock file' 0 "$([ -e "$B/.sign-launch.lock" ] && echo 1 || echo 0)"
+fresh
+wdoc FIXT-611; wdoc FIXT-612
+out="$(lrun)"
+has 'T7 control: every document readable still launches the first key' "$out" 'LAUNCHED FIXT-611'
+has 'T7 control: every document readable still launches the second key' "$out" 'LAUNCHED FIXT-612'
+hasnt 'T7 control: no UNREAD row when every document is readable' "$out" 'UNREAD'
+hasnt 'T7 control: no unread SKIP when every document is readable' "$out" 'unread'
 fresh
 wdoc FIXT-281
 out="$(lrun --max 08)"; rc=$?

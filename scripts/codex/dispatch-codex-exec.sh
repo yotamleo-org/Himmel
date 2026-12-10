@@ -752,21 +752,28 @@ if [ "$have_model" -eq 1 ]; then
 else
     EFFECTIVE_MODEL="$FALLBACK_MODEL"
     if [ -r "$CRITICS_FILE" ]; then
-        if ! EFFECTIVE_MODEL="$(node -e '
+        if ! ROW_PIN="$(NEED_EFFORT="$([ -n "$reasoning_effort" ] && echo 0 || echo 1)" node -e '
 const fs = require("fs");
+const levels = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 try {
     const registry = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-    const model = registry.panel.find(row => row.slug === "codex").model;
+    const row = registry.panel.find(row => row.slug === "codex");
+    const model = row.model;
     // pin_args is word-split below: reject whitespace, glob and flag injection.
     if (typeof model !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(model)) throw new Error("invalid codex model");
-    process.stdout.write(model);
+    if (process.env.NEED_EFFORT === "1" && !levels.includes(row.effort)) {
+        throw new Error("the codex row has no usable effort (" + (row.effort === undefined ? "missing" : JSON.stringify(row.effort)) + "; one of " + levels.join("|") + ")");
+    }
+    process.stdout.write(model + " " + (levels.includes(row.effort) ? row.effort : ""));
 } catch (error) {
-    console.error("dispatch-codex-exec.sh: cannot read codex critic model: " + error.message);
+    console.error("dispatch-codex-exec.sh: cannot read codex critic row: " + error.message);
     process.exit(2);
 }
 ' "$CRITICS_FILE")"; then
             exit 2
         fi
+        EFFECTIVE_MODEL="${ROW_PIN%% *}"
+        [ -n "$reasoning_effort" ] || reasoning_effort="${ROW_PIN#* }"
     fi
     pin_args="--model $EFFECTIVE_MODEL"
 fi

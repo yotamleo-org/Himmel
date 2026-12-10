@@ -20,8 +20,8 @@
 #                 token (stale epoch) no longer matches; a staged succession keeps the predecessor token until
 #                 the successor confirms.
 #   T3 chief:     the hook input session_id equals json_extract(payload_json, '$.nativeThreadRef.nativeId') of a
-#                 provider-thread row whose thread is the threadId of an active mode=t3 entry. provider_session_id
-#                 is never consulted.
+#                 provider-thread row of an active mode=t3 entry whose nwo is the repo the verb acts for (its
+#                 script's repo; --nwo for register). provider_session_id is never consulted.
 # A missing or unreadable chief-target.json, an unreadable T3 database or an empty session_id means no proof.
 #
 # Bypass (operator, set in the LAUNCHING shell; a per-call prefix does not reach the hook):
@@ -53,7 +53,7 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 read -r -d '' PY <<'PYEOF' || true  # swallow-ok: read -d '' returns 1 at the heredoc end
-import hashlib, json, os, re, shlex, sqlite3, sys
+import hashlib, json, os, re, shlex, shutil, sqlite3, subprocess, sys
 
 AUTH_VERBS = {"ship", "rule", "priority", "halt", "answer"}
 WRAPPERS = {"env", "exec", "command", "nohup", "time", "sudo", "builtin"}
@@ -62,6 +62,11 @@ NAMES = re.compile(r"chief-ctl|chief-target|chief\.sh")
 OVERRIDE = re.compile(r"(^|[\s;&|(`'\"{])(HIMMEL_CP_TOKEN_FILE|CHIEF_CTL_ROLE_OK)\+?=")
 DYNAMIC = re.compile(r"[$`]")
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
+CD_WORD = re.compile(r"(?:^|[\s;&|(`{])(?:cd|pushd|popd)(?:\s|$)")
+CMD_EXPAND = re.compile(r"(?:^|[;&|\n({`])\s*(?:[A-Za-z_][A-Za-z0-9_]*\+?=\S*\s+)*[$`]")
+ENV_INJECT = re.compile(r"(?:^|[\s;&|(`{])(?:BASH_ENV|ENV|BASH_FUNC_[^\s=]*)\+?=")
+PATH_SET = re.compile(r"(?:^|[\s;&|(`{])PATH\+?=")
+ENV_CHDIR = re.compile(r"chdir|(?:^|[\s'\"S])--c(?:h(?:d(?:ir?)?)?)?(?:[=\s]|$)|(?:^|\s)-[A-Za-z]*C")
 
 
 def ansi_body(body):
@@ -297,7 +302,7 @@ def gated_canon(word):
 
 
 def scan_quote_stripped(text, found):
-    classified = {what for _, what in found}
+    classified = {item[1] for item in found}
     texts = [text]
     plain = marks_stripped(text)
     env_split = bool(ENV_WORD.search(plain) and ENV_SPLIT_OPT.search(plain))
@@ -339,8 +344,10 @@ def classify(cmd, found, depth=0):
         if not toks:
             continue
         prog = os.path.basename(toks[0])
+        full_rest = None
         if prog in SHELLS:
             rest = toks[1:]
+            full_rest = rest
             for i, t in enumerate(rest[:-1]):
                 if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", t):
                     classify_both(rest[i + 1], found, depth + 1)
@@ -352,6 +359,9 @@ def classify(cmd, found, depth=0):
                 continue
             prog = os.path.basename(toks[0])
         args = toks[1:]
+        argv = args
+        if full_rest is not None and toks[0] in full_rest:
+            argv = full_rest[full_rest.index(toks[0]) + 1:]
         if prog == "eval":
             classify_both(" ".join(args), found, depth + 1)
         elif prog.startswith("chief-ctl"):
@@ -359,22 +369,25 @@ def classify(cmd, found, depth=0):
             if DYNAMIC.search(verb):
                 found.append(("unparsed", ""))
             elif verb in AUTH_VERBS:
-                found.append(("proof", "chief-ctl " + verb))
+                found.append(("proof", "chief-ctl " + verb, run_info("ctl", toks[0], full_rest)))
         elif prog == "chief-target.sh":
             verb = next((a for a in args if not a.startswith("-")), "")
             if DYNAMIC.search(verb):
                 found.append(("unparsed", ""))
             elif verb == "register":
-                found.append(("proof", "chief-target.sh register"))
+                found.append(("proof", "chief-target.sh register", register_args(argv)))
             elif verb == "retire":
-                found.append(("retire", "chief-target.sh retire"))
+                found.append(("retire", "chief-target.sh retire", None))
         elif prog == "chief.sh":
             verb = next((a for a in args if a in ("new", "next", "wrap", "overflow")), "")
             first = next((a for a in args if not a.startswith("-")), "")
             if DYNAMIC.search(first) or (not verb and any(DYNAMIC.search(a) for a in args)):
                 found.append(("unparsed", ""))
             elif verb in ("new", "next"):
-                found.append(("proof", "chief.sh " + verb))
+                info = run_info(verb, toks[0], full_rest)
+                if verb == "new":
+                    info.update(new_args(argv))
+                found.append(("proof", "chief.sh " + verb, info))
         elif any(NAMES.search(t) for t in seg):
             named = next(i for i, t in enumerate(seg) if NAMES.search(t))
             if any(a in ("new", "next", "register", "retire") or a in AUTH_VERBS for a in seg[named + 1:]):
@@ -388,18 +401,383 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def proof(payload, cp_dir):
+RO_UNWRAP = {"command", "nohup", "time"}
+SED_SCRIPT = re.compile(r"(?:\d+|\$|/[^/\\]*/)?(?:,(?:\d+|\$|/[^/\\]*/))?!?p")
+GIT_EXEC = ("--output", "--ext-diff", "--textconv")
+FIND_FLAGS = frozenset(
+    "-name -iname -path -ipath -wholename -iwholename -lname -ilname -regex -iregex -type -maxdepth -mindepth "
+    "-print -print0 -newer -newermt -size -mtime -atime -ctime -mmin -amin -cmin -perm -user -group -empty "
+    "-readable -writable -executable -not -and -or -a -o -prune -follow -xdev -mount -depth -true -false "
+    "-links -inum -samefile -nouser -nogroup -L -H -P".split())
+
+
+def spec(shorts, valued, longs):
+    return (shorts, valued, frozenset(longs.split()))
+
+
+GREP = spec("abcEFGHhIiLlnoPqRrsTUuvwxyz0123456789", "efmABCdD",
+            "--ignore-case --no-ignore-case --invert-match --word-regexp --line-regexp --count --files-with-matches "
+            "--files-without-match --max-count --only-matching --quiet --silent --no-messages --with-filename "
+            "--no-filename --line-number --recursive --dereference-recursive --include --exclude --exclude-dir "
+            "--regexp --file --extended-regexp --fixed-strings --basic-regexp --perl-regexp --after-context "
+            "--before-context --context --text --color --colour --null --initial-tab --byte-offset --label "
+            "--directories --devices --binary-files --group-separator --no-group-separator")
+RO_SPECS = {
+    "grep": GREP, "egrep": GREP, "fgrep": GREP,
+    "rg": spec("iInlLvwxsSuUcoqFHhaNpP", "efgmtTABCMrjdE",
+               "--ignore-case --smart-case --case-sensitive --line-number --no-line-number --with-filename "
+               "--no-filename --files-with-matches --files-without-match --count --count-matches --fixed-strings "
+               "--word-regexp --line-regexp --invert-match --only-matching --quiet --hidden --no-ignore --glob "
+               "--iglob --type --type-not --max-count --regexp --context --after-context --before-context "
+               "--max-depth --follow --heading --no-heading --column --json --files --type-list --no-messages "
+               "--multiline --color --sort --sortr --null --text --unrestricted --max-filesize --replace "
+               "--no-config --engine --trim --vimgrep --stats --colors --pretty"),
+    "sort": spec("bdfghiMnrsuVzcCm", "ktS",
+                 "--ignore-leading-blanks --dictionary-order --ignore-case --general-numeric-sort "
+                 "--human-numeric-sort --ignore-nonprinting --month-sort --numeric-sort --reverse --version-sort "
+                 "--stable --unique --zero-terminated --key --field-separator --buffer-size --check --merge "
+                 "--parallel"),
+    "head": spec("qvz0123456789", "nc", "--lines --bytes --quiet --silent --verbose --zero-terminated"),
+    "tail": spec("qvz0123456789", "nc", "--lines --bytes --quiet --silent --verbose --zero-terminated"),
+    "cat": spec("AbEnsTvet", "", "--show-all --number-nonblank --show-ends --number --squeeze-blank --show-tabs "
+                                  "--show-nonprinting"),
+    "wc": spec("lwcmL", "", "--lines --words --bytes --chars --max-line-length"),
+    "ls": spec("aAlhdRtrSFp1isnLUcuXvgGoQbBkmxCfq", "",
+               "--all --almost-all --human-readable --recursive --reverse --size --directory --inode --classify "
+               "--color --numeric-uid-gid --dereference"),
+    "jq": spec("rnceCMSsRajJ", "", "--raw-output --null-input --compact-output --exit-status --slurp --raw-input "
+                                   "--sort-keys --color-output --monochrome-output --ascii-output --join-output "
+                                   "--tab --indent --arg --argjson --args --jsonargs --raw-output0 --seq --stream"),
+    "uniq": spec("cdDiuz", "fsw", "--count --repeated --ignore-case --unique --skip-fields --skip-chars "
+                                  "--check-chars --zero-terminated"),
+    "cut": spec("nsz", "bcdf", "--bytes --characters --delimiter --fields --complement --only-delimited "
+                               "--output-delimiter --zero-terminated"),
+    "tr": spec("cdst", "", "--complement --delete --squeeze-repeats --truncate-set1"),
+    "nl": spec("", "bdfhilnpsvw", ""),
+    "column": spec("tx", "sco", ""),
+    "fold": spec("bs", "w", "--bytes --spaces --width"),
+    "rev": spec("", "", ""),
+}
+
+
+def ro_word(prog):
+    if "/" not in prog:
+        return prog
+    head, _, tail = prog.rpartition("/")
+    return tail if head in ("/usr/bin", "/bin") else ""
+
+
+def flags_ok(args, sp):
+    shorts, valued, longs = sp
+    for a in args:
+        if a == "--":
+            return True
+        if a.startswith("--"):
+            if a.split("=", 1)[0] not in longs:
+                return False
+        elif a.startswith("-") and len(a) > 1:
+            for ch in a[1:]:
+                if ch in valued:
+                    break
+                if ch not in shorts:
+                    return False
+    return True
+
+
+def git_ok(args):
+    i = 0
+    while i < len(args) and args[i] in ("-C", "--no-pager"):
+        i += 2 if args[i] == "-C" else 1
+    if i >= len(args) or args[i] not in ("show", "log", "diff"):
+        return False
+    for a in args[i + 1:]:
+        n = a.split("=", 1)[0]
+        if a.startswith("--") and any(k.startswith(n) and len(n) > 2 or n.startswith(k) for k in GIT_EXEC):
+            return False
+    return True
+
+
+def sed_ok(args):
+    opts = [a for a in args if a.startswith("-")]
+    rest = [a for a in args if not a.startswith("-")]
+    return bool(opts and all(o in ("-n", "-E", "-r", "--quiet", "--silent", "--regexp-extended") for o in opts)
+                and any(o in ("-n", "--quiet", "--silent") for o in opts)
+                and rest and SED_SCRIPT.fullmatch(rest[0]))
+
+
+def ro_ok(toks):
+    toks = list(toks)
+    while toks and toks[0] in RO_UNWRAP:
+        toks.pop(0)
+    if not toks:
+        return False
+    name, args = ro_word(toks[0]), toks[1:]
+    if name == "find":
+        return all(a in FIND_FLAGS or re.fullmatch(r"-[0-9]+[A-Za-z]?", a) or not a.startswith("-") for a in args)
+    if name == "sed":
+        return sed_ok(args)
+    if name == "git":
+        return git_ok(args)
+    sp = RO_SPECS.get(name)
+    return bool(sp) and flags_ok(args, sp) and not (name == "jq" and any("input_filename" in a for a in args))
+
+
+def simple_shell(cmd):
+    if re.search(r"[\\`]|\$\(|\$'|\$\"|<<|<\(|>\(", cmd):
+        return False
+    q, prev = None, " "
+    for c in cmd:
+        if q:
+            if c == q:
+                q = None
+        elif c in "'\"":
+            q = c
+        elif c == "#" and prev in " \t\n;&|()":
+            return False
+        prev = c
+    return q is None
+
+
+ANCHORED_VAR = re.compile(r"\$(?:(HOME|PWD|TMPDIR|XDG_CONFIG_HOME|XDG_DATA_HOME|XDG_CACHE_HOME)|\{(HOME|PWD|TMPDIR|XDG_CONFIG_HOME|XDG_DATA_HOME|XDG_CACHE_HOME)\})/")
+
+
+def unsafe_text(text):
+    q, prev, skip = None, " ", 0
+    for i, c in enumerate(text):
+        if i < skip:
+            prev = c
+            continue
+        if c == "$" and q != "'" and text[i + 1:i + 2] not in ("", " ", "\t", "\n", "'", '"', ";", "|", "&", ")"):
+            m = ANCHORED_VAR.match(text, i)
+            if not m or (m.group(1) or m.group(2)) == "IFS":
+                return True
+            skip = m.end()
+        elif q == "'":
+            if c == "'":
+                q = None
+        elif q == '"':
+            if c == '"':
+                q = None
+        elif c in "'\"":
+            q = c
+        elif c in "{}":
+            return True
+        elif c in "*?[" and prev in " \t":
+            return True
+        elif c == ">" and not re.match(r">?\s*/dev/null\b|&[0-9-]", text[i + 1:]):
+            return True
+        prev = c
+    return False
+
+
+def top_pieces(cmd):
+    pieces, start, q, i, n = [], 0, None, 0, len(cmd)
+    while i < n:
+        c = cmd[i]
+        if q:
+            if c == q:
+                q = None
+        elif c in "'\"":
+            q = c
+        elif c in "()":
+            return None
+        elif c in ";\n":
+            pieces.append((cmd[start:i], ";"))
+            start = i + 1
+        elif c == "|":
+            j = i + 1
+            if j < n and cmd[j] in "|&":
+                j += 1
+            pieces.append((cmd[start:i], cmd[i:j]))
+            start, i = j, j - 1
+        elif c == "&" and (i == 0 or cmd[i - 1] not in "<>") and not (i + 1 < n and cmd[i + 1] == ">"):
+            j = i + 2 if i + 1 < n and cmd[i + 1] == "&" else i + 1
+            pieces.append((cmd[start:i], cmd[i:j]))
+            start, i = j, j - 1
+        i += 1
+    pieces.append((cmd[start:], ""))
+    return pieces
+
+
+def strip_readonly(cmd):
+    if not simple_shell(cmd):
+        return None
+    pieces = top_pieces(cmd)
+    if pieces is None:
+        return None
+    keep = []
+    for text, _ in pieces:
+        if not text.strip():
+            continue
+        try:
+            toks = drop_redirections(shlex.split(text, posix=True))
+        except ValueError:
+            return None
+        if unsafe_text(text) or not ro_ok(toks):
+            return None
+        keep.append((text, bool(NAMES.search(text))))
+    if not any(named for _, named in keep):
+        return None
+    return "\n".join(text for text, named in keep if not named)
+
+
+def flag_values(argv, flags):
+    seen = {f: [] for f in flags}
+    bad = False
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in seen:
+            if i + 1 >= len(argv):
+                bad = True
+            else:
+                seen[a].append(argv[i + 1])
+            i += 2
+            continue
+        if any(a.startswith(f + "=") for f in flags):
+            bad = True
+        i += 1
+    return seen, bad
+
+
+def register_args(argv):
+    seen, bad = flag_values(argv, ("--mode", "--thread", "--nwo"))
+    out = {"kind": "register", "bad": bad}
+    for flag, key in (("--mode", "mode"), ("--thread", "thread"), ("--nwo", "nwo")):
+        vals = seen[flag]
+        if len(vals) > 1 or any(DYNAMIC.search(v) for v in vals):
+            out["bad"] = True
+        out[key] = vals[0] if len(vals) == 1 else ""
+    return out
+
+
+def run_info(kind, script, full_rest):
+    return {"kind": kind, "bad": False, "script": script, "shell": full_rest is not None}
+
+
+def new_args(argv):
+    seen, bad = flag_values(argv, ("--project",))
+    vals = seen["--project"]
+    if len(vals) > 1 or any(DYNAMIC.search(v) or v.startswith("~") for v in vals):
+        bad = True
+    return {"bad": bad, "project": vals[0] if len(vals) == 1 else ""}
+
+
+def repo_nwo(directory):
+    if not isinstance(directory, str) or not directory or not os.path.isdir(directory):
+        return ""
+    try:
+        out = subprocess.run(["git", "-C", directory, "remote", "get-url", "origin"], capture_output=True,
+                             text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.search(r"[:/]([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$", out)
+    return (m.group(1) + "/" + m.group(2)).lower() if m else ""
+
+
+def script_nwo(info, payload):
+    word = info["script"]
+    if not word or DYNAMIC.search(word) or word.startswith("~"):
+        return ""
+    cwd = payload.get("cwd") or os.getcwd()
+    moved = payload.get("_cd")
+    if "/" in word:
+        if moved and not os.path.isabs(word):
+            return ""
+        path = os.path.join(cwd, word)
+    else:
+        path = os.path.join(cwd, word) if info["shell"] and not moved and os.path.isfile(os.path.join(cwd, word)) else ""
+        if not path and not payload.get("_path_set"):
+            dirs = os.environ.get("PATH", "").split(os.pathsep)
+            if all(os.path.isabs(d) for d in dirs):
+                path = shutil.which(word, path=os.pathsep.join(dirs)) or ""
+        if not path:
+            return ""
+    d = os.path.dirname(os.path.realpath(path))
+    while d and not os.path.isdir(d) and d != os.path.dirname(d):
+        d = os.path.dirname(d)
+    return repo_nwo(d)
+
+
+def target_nwo(info, payload):
+    if info["bad"] or payload.get("_inject"):
+        return ""
+    if info["kind"] == "register":
+        return info["nwo"].lower()
+    nwo = script_nwo(info, payload)
+    project = info.get("project")
+    if info["kind"] == "new" and project:
+        if not os.path.isabs(project) and payload.get("_cd"):
+            return ""
+        if repo_nwo(os.path.join(payload.get("cwd") or os.getcwd(), project)) != nwo:
+            return ""
+    return nwo
+
+
+def has_active_chief(entries, nwo):
+    for e in entries:
+        if e.get("state") == "retired":
+            continue
+        n = e.get("nwo")
+        if not isinstance(n, str) or n.lower() == nwo:
+            return True
+    return False
+
+
+def first_chief(extra, payload, entries, threads):
+    if extra["kind"] not in ("register", "new"):
+        return "this command is not a first-chief registration"
+    if extra["bad"]:
+        return "the command's arguments cannot be read unambiguously"
+    cwd = payload.get("cwd") or os.getcwd()
+    if payload.get("_cd"):
+        return "the command changes directory, so the repo it runs in cannot be proven"
+    if payload.get("_inject"):
+        return "the command sets BASH_ENV, ENV or BASH_FUNC_, which can run code before the script is opened"
+    if extra["kind"] == "register":
+        if extra["mode"] != "t3":
+            return "only --mode t3 may register itself"
+        if not extra["thread"] or extra["thread"] not in threads:
+            return "--thread is not this session's own T3 thread"
+        nwo = extra["nwo"].lower()
+        if nwo != repo_nwo(cwd):
+            return "--nwo is not the repo the caller stands in"
+    else:
+        if not threads:
+            return "this session has no T3 thread"
+        base = extra["project"]
+        if base and not os.path.isabs(base):
+            base = os.path.join(cwd, base)
+        nwo = repo_nwo(base or cwd)
+        if nwo != script_nwo(extra, payload):
+            return "chief.sh is not in the repo chief.sh new would act for"
+    if not re.fullmatch(r"[a-z0-9._-]+/[a-z0-9._-]+", nwo):
+        return "the repo's owner/name cannot be determined"
+    if has_active_chief(entries, nwo):
+        return nwo + " already has an active chief"
+    return None
+
+
+def proof(payload, cp_dir, info):
     if os.environ.get("CHIEF_CTL_ROLE_OK") == "1":
         return None
+    missing = False
     try:
         with open(os.path.join(cp_dir, "chief-target.json")) as fh:
             doc = json.load(fh)
         chiefs = doc["chiefs"]
         if not isinstance(chiefs, dict):
             raise ValueError("chiefs")
+    except FileNotFoundError:
+        chiefs, missing = {}, True
     except (OSError, ValueError, KeyError, TypeError):
         return "chief-target.json is missing or unreadable, so no chief is registered"
     entries = [e for e in chiefs.values() if isinstance(e, dict)]
+    first = info["kind"] in ("register", "new")
+    if first and len(entries) != len(chiefs):
+        info = dict(info, bad=True)
+    if missing and not first:
+        return "chief-target.json is missing or unreadable, so no chief is registered"
     tok = os.environ.get("HIMMEL_CP_TOKEN_FILE", "")
     reason = "no role token and no matching T3 thread"
     if tok:
@@ -433,10 +811,17 @@ def proof(payload, cp_dir):
     except sqlite3.Error:
         return reason + "; the T3 thread database is unreadable"
     threads = {r[0] for r in rows}
+    target = target_nwo(info, payload)
     for e in entries:
-        if e.get("mode") == "t3" and e.get("state") == "active" and e.get("threadId") in threads:
+        n = e.get("nwo")
+        if (target and e.get("mode") == "t3" and e.get("state") == "active" and e.get("threadId") in threads
+                and isinstance(n, str) and n.lower() == target):
             return None
-    return reason + "; this session is not the registered chief's thread"
+    why = first_chief(info, payload, entries, threads)
+    if first and why is None:
+        return None
+    return (reason + "; this session is not the thread of a chief registered for the repo this command acts for"
+            + ("; " + why if first else ""))
 
 
 def main():
@@ -459,6 +844,12 @@ def main():
         deny("--succeed-token-file is passed only by chief.sh itself, never typed in a command")
     if any(OVERRIDE.search(t) for t in texts + tuple(plains)):
         deny("a command may not set HIMMEL_CP_TOKEN_FILE or CHIEF_CTL_ROLE_OK; they come from the launching shell")
+    payload["_inject"] = any(ENV_INJECT.search(p) for p in texts + tuple(plains))
+    payload["_path_set"] = any(PATH_SET.search(p) for p in plains)
+    rest = strip_readonly(cmd)
+    if rest is not None:
+        texts = (rest, normalize(rest))
+        plains = [re.sub(r"['\"\\]", "", t) for t in texts]
     found = []
     unreadable = False
     for t in texts:
@@ -470,17 +861,19 @@ def main():
         scan_quote_stripped(t, found)
     if unreadable and any(NAMES.search(p) for p in plains):
         deny("a segment naming chief-ctl, chief-target.sh or chief.sh cannot be parsed (fail closed)")
-    if any(k == "unparsed" for k, _ in found):
+    if any(item[0] == "unparsed" for item in found):
         deny("a segment naming chief-ctl, chief-target.sh or chief.sh cannot be parsed (fail closed)")
-    for kind, what in found:
-        if kind == "retire" and os.environ.get("CHIEF_CTL_ROLE_OK") != "1":
-            deny(what + " is operator-only; run it from the station shell, not from a hooked session")
+    for item in found:
+        if item[0] == "retire" and os.environ.get("CHIEF_CTL_ROLE_OK") != "1":
+            deny(item[1] + " is operator-only; run it from the station shell, not from a hooked session")
     cp_dir = os.environ.get("CP_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".himmel", "state", "cp")
-    for kind, what in found:
-        if kind == "proof":
-            why = proof(payload, cp_dir)
+    payload["_cd"] = any(CD_WORD.search(p) or CMD_EXPAND.search(p) or (ENV_WORD.search(p) and ENV_CHDIR.search(p))
+                         for p in plains)
+    for item in found:
+        if item[0] == "proof":
+            why = proof(payload, cp_dir, item[2])
             if why:
-                deny(what + " needs the registered chief: " + why)
+                deny(item[1] + " needs the registered chief: " + why)
 
 
 main()
