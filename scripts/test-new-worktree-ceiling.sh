@@ -251,6 +251,25 @@ else
 fi
 fi
 
+NAME="11433i --room prints the room and the ceiling, exits 0 and creates nothing"
+ROOM_LIVE_EXPECT=$(git -C "$REPO" worktree list --porcelain | grep -c '^worktree .*/\.claude/worktrees/' || true)
+ROOM_LIST_BEFORE=$(git -C "$REPO" worktree list --porcelain)
+rc=0; ( cd "$REPO" && HIMMEL_WORKTREE_CEILING=3 bash "$NEW_WT" --room ) >"$TMPBASE/out" 2>"$TMPBASE/err" || rc=$?
+if [ "$rc" -eq 0 ] && [ "$(cat "$TMPBASE/out")" = "ROOM live=$ROOM_LIVE_EXPECT ceiling=3" ] \
+    && [ "$ROOM_LIST_BEFORE" = "$(git -C "$REPO" worktree list --porcelain)" ]; then
+    _pass "$NAME"
+else
+    _fail "$NAME" "rc=$rc out=[$(cat "$TMPBASE/out")] err=[$(cat "$TMPBASE/err")]"
+fi
+
+NAME="11433i --room with an unreadable worktree list exits 1"
+rc=0; ( cd "$REPO" && GIT_SHIM_FAIL_LIST=1 PATH="$SHIMDIR:$PATH" bash "$NEW_WT" --room ) >"$TMPBASE/out" 2>"$TMPBASE/err" || rc=$?
+if [ "$rc" -eq 1 ] && ! grep -q '^ROOM' "$TMPBASE/out"; then
+    _pass "$NAME"
+else
+    _fail "$NAME" "rc=$rc out=[$(cat "$TMPBASE/out")] err=[$(cat "$TMPBASE/err")]"
+fi
+
 echo ""
 printf 'Results: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

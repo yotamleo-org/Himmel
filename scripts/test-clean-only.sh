@@ -42,6 +42,7 @@ is_gone() { [ ! -d "$1" ]; }
 rc_is() { [ "$(rc_of "$1")" = "$2" ]; }
 rc_nonzero() { [ "$(rc_of "$1")" != "0" ]; }
 has_branch() { git -C "$REPO" rev-parse --verify -q "refs/heads/$1" >/dev/null; }
+has_branch_in3() { git -C "$REPO3" rev-parse --verify -q "refs/heads/$1" >/dev/null; }
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-only.XXXXXX")
 # shellcheck source=scripts/lib/canon-path.sh
@@ -673,6 +674,82 @@ out=$(PATH="$SHIM_DIR:$PATH" run_clean "$CLEAN_GARDEN" prune --only "$WT_S_LATE"
 git -C "$REPO" config --unset status.showUntrackedFiles
 expect "12h: a file written just before the remove keeps the worktree under status.showUntrackedFiles=no" "$out" rc_nonzero "$out"
 expect "12h: the late file is still there" "$out" test -f "$WT_S_LATE/late.txt"
+
+echo "CASE 13: a wrapped worker's tree is reclaimed on a big PR list, checkpoint first"
+big_cache() {
+    local f="$1" rows="$2" n
+    n=$(grep -c -v -e '^#' -e '^$' "$f")
+    grep -v '^# complete rows=' "$f" > "$f.t"
+    awk -v r="$rows" 'BEGIN { for (i = 0; i < r; i++) printf "owner/repo\tpad/b%d\tmerged\t%040d\n", i, i }' >> "$f.t"
+    printf '# complete rows=%d\n' "$((n + rows))" >> "$f.t"
+    mv "$f.t" "$f"
+}
+R1_HEADS="$TMP_ROOT_UNIX/r1-heads"
+: > "$R1_HEADS"
+REAL_GIT_R1=$(command -v git)
+SHIM_R1="$TMP_ROOT_UNIX/bin-r1"
+mkdir -p "$SHIM_R1"
+cat > "$SHIM_R1/git" <<SHIM
+#!/usr/bin/env bash
+case " \$* " in
+    *" ls-remote "*)
+        for last in "\$@"; do :; done
+        b="\${last#refs/heads/}"
+        while read -r hb hsha; do
+            [ "\$hb" != "\$b" ] || printf '%s\trefs/heads/%s\n' "\$hsha" "\$hb"
+        done < "$R1_HEADS"
+        exit 0 ;;
+esac
+if [ -n "\${RACE_REF:-}" ] && [ ! -e "\$RACE_DONE" ] && [[ " \$* " == *" update-ref \$RACE_REF "* ]]; then
+    : > "\$RACE_DONE"
+    "$REAL_GIT_R1" update-ref "\$RACE_REF" "\$RACE_TARGET" >/dev/null 2>&1
+fi
+exec "$REAL_GIT_R1" "\$@"
+SHIM
+chmod +x "$SHIM_R1/git"
+R1_MAIN=$(git -C "$REPO3" rev-parse main)
+mk_r1() {
+    local name="$1" branch="$2" wt
+    wt=$(mk_wt3 "$name" "$branch")
+    printf 'work\n' > "$wt/work.txt"
+    git -C "$wt" add work.txt
+    git -C "$wt" commit -q -m "wrapped worker's last commit"
+    printf '%s\n' "$wt"
+}
+r1_cache() {
+    printf '# nwo=owner/repo\n# scope=all\nowner/repo\t%s\tclosed\t%s\n# complete rows=1\n' "$1" "$2" > "$PCF/r1.txt"
+    big_cache "$PCF/r1.txt" 3000
+}
+run_r1() { PATH="$SHIM_R1:$PATH" run_pc "$@"; }
+
+WT_R1=$(mk_r1 wt-r1 fix/r1)
+R1_TIP=$(git -C "$WT_R1" rev-parse HEAD)
+printf '%s %s\n' fix/r1 "$R1_TIP" >> "$R1_HEADS"
+mkdir -p "$WT_R1/.claude/logs"; printf 'x\n' > "$WT_R1/.claude/logs/x"
+printf '.claude/logs/\n' >> "$(git -C "$REPO3" rev-parse --absolute-git-dir)/info/exclude"
+r1_cache fix/r1 "$R1_TIP"
+out=$(run_r1 prune --only "$WT_R1" --only-allow-unmerged --pr-cache "$PCF/r1.txt")
+expect "11433a R1: a closed-PR pushed tree on a 3000-row cache: rc 0" "$out" rc_is "$out" 0
+expect "11433a R1: the tree is gone" "$out" is_gone "$WT_R1"
+expect "11433a R1: the -reclaim checkpoint's first parent is the tip" "$out" eq "$(git -C "$REPO3" rev-parse --verify -q refs/checkpoints/wt-r1-reclaim^1)" "$R1_TIP"
+
+WT_R14=$(mk_r1 wt-r14 fix/r14)
+R14_TIP=$(git -C "$WT_R14" rev-parse HEAD)
+printf '%s %s\n' fix/r14 "$R14_TIP" >> "$R1_HEADS"
+r1_cache fix/r14 "$R14_TIP"
+out=$(RACE_REF=refs/checkpoints/wt-r14-reclaim RACE_TARGET="$R1_MAIN" RACE_DONE="$TMP_ROOT_UNIX/r14-done" run_r1 prune --only "$WT_R14" --only-allow-unmerged --pr-cache "$PCF/r1.txt")
+expect "11433o2 R14b: the race fired" "$out" test -e "$TMP_ROOT_UNIX/r14-done"
+expect "11433o2 R14b: a checkpoint write that loses the race: exit 1" "$out" rc_is "$out" 1
+expect "11433o2 R14b: the tree is kept" "$out" is_dir "$WT_R14"
+expect "11433o2 R14b: the branch is not deleted" "$out" has_branch_in3 fix/r14
+
+WT_C6=$(mk_r1 wt-c6 fix/c6)
+C6_TIP=$(git -C "$WT_C6" rev-parse HEAD)
+r1_cache fix/c6 "$C6_TIP"
+out=$(run_r1 prune --only "$WT_C6" --only-allow-unmerged --pr-cache "$PCF/r1.txt")
+expect "C6: a head not on origin with commits beyond main is refused" "$out" rc_nonzero "$out"
+expect "C6: the tree is kept" "$out" is_dir "$WT_C6"
+expect_not "C6: no -reclaim checkpoint was written" "$out" git -C "$REPO3" rev-parse --verify -q refs/checkpoints/wt-c6-reclaim
 
 echo "CONTROL: plain --prune-only"
 out=$(run_clean "$CLEAN_GARDEN" prune --prune-only)

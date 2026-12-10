@@ -750,6 +750,35 @@ contains "failing prune: the warning is logged" "$(sweep_out)" "WARN the gone-pa
 exists "failing prune: the last-drain marker is still written" "$S/last"
 reset_logs
 
+echo "ROW: 11433a2 a residue record on a big PR list is pruned, with a checkpoint"
+reset_logs
+R="$W/repo-big"; S="$W/state-big"; DD="$W/docs-big"; mk_repo "$R" owner/repo
+wt=$(mk_wt "$R" wbig fix/big-closed); tip=$(wt_commit "$wt" big.txt "closed PR work"); push_ref "$R" fix/big-closed "$tip"
+list_row owner/repo owner/repo fix/big-closed closed "$tip"
+i=0; while [ "$i" -lt 3000 ]; do list_row owner/repo owner/repo "other/b$i" merged "$tip"; i=$((i + 1)); done
+mkdir -p "$wt/.claude/logs"; echo x > "$wt/.claude/logs/x"
+mk_doc "$DD/ACME-9-N1-big-2026-11-10.md" "$wt"; mk_rec "$S" 1 "$DD/ACME-9-N1-big-2026-11-10.md" "$wt" "$R"
+rc=0; run_sweep "$S" || rc=$?
+check "11433a2: the drain returns 0" "$rc" "0"
+check "11433a2: prune=pruned on a PR list over 64 KB" "$(rec_field "$S" N1 prune)" "pruned"
+absent "11433a2: the tree is gone" "$wt"
+check "11433a2: the -reclaim checkpoint parents the tip" "$(g "$R" rev-parse --verify -q "refs/checkpoints/wbig-reclaim^1" 2>/dev/null)" "$tip"
+reset_logs
+
+echo "ROW: 11433b3 a T3 tree named by a residue record is kept, never failed"
+reset_logs
+R="$W/repo-t3"; S="$W/state-t3"; DD="$W/docs-t3"; mk_repo "$R" owner/repo
+T3WT="$HOME/.t3/worktrees/proj/t3x"; mkdir -p "$HOME/.t3/worktrees/proj"
+g "$R" worktree add -q "$T3WT" -b fix/t3x "$BASE" >/dev/null 2>&1
+tip=$(wt_commit "$T3WT" t3.txt "t3 work"); push_ref "$R" fix/t3x "$tip"
+list_row owner/repo owner/repo fix/t3x closed "$tip"
+mk_doc "$DD/ACME-9-N1-t3-2026-11-10.md" "$T3WT"; mk_rec "$S" 1 "$DD/ACME-9-N1-t3-2026-11-10.md" "$T3WT" "$R"
+rc=0; run_sweep "$S" || rc=$?
+check "11433b3: the drain returns 0" "$rc" "0"
+check "11433b3: prune=kept" "$(rec_field "$S" N1 prune)" "kept"
+exists "11433b3: the T3 tree is still there" "$T3WT"
+reset_logs
+
 echo
 echo "test-close-sweep: $pass passed, $fails failed"
 [ "$fails" -eq 0 ]
