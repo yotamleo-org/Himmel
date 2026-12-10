@@ -18,7 +18,7 @@ function fixture(t) {
   const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'telemetry-backup-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const dir = join(root, 'telemetry');
-  const env = { ...process.env, HOME: join(root, 'home'), HIMMEL_TMP_ROOT: root, HIMMEL_TELEMETRY_DB_DIR: dir };
+  const env = { ...process.env, HOME: join(root, 'home'), T3CODE_HOME: join(root, 't3'), HIMMEL_TMP_ROOT: root, HIMMEL_TELEMETRY_DB_DIR: dir };
   fs.mkdirSync(env.HOME);
   const db = openTelemetryWriter(env);
   db.exec(`
@@ -89,7 +89,7 @@ test('backup refuses a competing kernel lock', t => {
 test('scratch restore preserves historical facts and a recoverable preimage; refusal leaves target unchanged', t => {
   const { env, file, root } = fixture(t);
   const initial = snapshot(file);
-  assert.equal(fs.existsSync(join(env.HOME, '.t3', 'userdata', 'statev2.sqlite')), false);
+  assert.equal(fs.existsSync(join(env.T3CODE_HOME, 'userdata', 'statev2.sqlite')), false);
   const { backupPath } = success(env, 'backup');
   const db = openTelemetryWriter(env);
   db.exec('DELETE FROM t3_turn_item_facts; DELETE FROM t3_provider_turn_facts; DELETE FROM t3_thread_tool_rollups; UPDATE ingest_cursors SET last_sequence=43');
@@ -119,6 +119,31 @@ test('scratch restore preserves historical facts and a recoverable preimage; ref
   assert.deepEqual(snapshot(restored.preimagePath), preimage);
   assert.match(restored.backup_sha256, /^[a-f0-9]{64}$/);
   assert.ok(restored.restored_at);
+  const sourceDir = join(env.T3CODE_HOME, 'userdata');
+  fs.mkdirSync(sourceDir, { recursive: true });
+  const emptySource = new DatabaseSync(join(sourceDir, 'statev2.sqlite'));
+  emptySource.exec(`
+    CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY);
+    CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, project_id TEXT, updated_at TEXT);
+    CREATE TABLE orchestration_v2_events(sequence INTEGER PRIMARY KEY, event_id TEXT, event_type TEXT);
+    CREATE TABLE orchestration_v2_projection_metadata(projection_name TEXT PRIMARY KEY, schema_version INTEGER, last_sequence INTEGER, updated_at TEXT);
+    INSERT INTO orchestration_v2_projection_metadata VALUES('thread-projections',1,0,'2026-12-01T12:00:00Z');
+  `);
+  emptySource.close();
+  const reconciled = success(env, 'ingest-once');
+  assert.equal(reconciled.skipped, false);
+  const after = snapshot(file);
+  assert.equal(after.t3_turn_item_facts.length, 1);
+  assert.equal(after.t3_turn_item_facts[0].present, 0);
+  assert.equal(after.t3_provider_turn_facts.length, 1);
+  assert.equal(after.t3_thread_tool_rollups[0].n, 1);
+  assert.equal(after.t3_thread_tool_rollups[0].live_n, 0);
+  assert.ok(after.t3_archived_threads[0].superseded_at);
+  for (const args of [['backup','--now','bad-date'], ['recover-restore','--maintenance'], ['bad-command'], ['backup','--unknown']]) {
+    const refused = command(env, ...args);
+    assert.notEqual(refused.status, 0);
+    assert.equal(JSON.parse(refused.stderr.trim().split('\n').find(line => line.startsWith('{'))).ok, false);
+  }
 });
 for (const boundary of ['before-swap', 'after-swap']) {
 test(`interrupted restore ${boundary} is recovered by journal`, async t => {
@@ -171,5 +196,11 @@ test('opt-in Linux and Darwin schedule generation and missing runtime refusal', 
       assert.match(content, /<key>LowPriorityIO<\/key>\s*<true\/>/);
     }
   }
+  const printed = run('--platform', 'linux', '--print');
+  assert.equal(printed.status, 0, printed.stderr);
+  assert.match(printed.stdout, /himmel-telemetry-backup.timer/);
+  assert.match(printed.stdout, /OnCalendar=daily UTC/);
   assert.notEqual(run('--platform', 'linux', '--print', '--node', join(root, 'missing')).status, 0);
+  assert.notEqual(run('--platform', 'unknown', '--print').status, 0);
+  assert.notEqual(run('--platform', 'linux', '--print', '--dest-dir', join(root, 'unused')).status, 0);
 });
