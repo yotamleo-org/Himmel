@@ -48,12 +48,12 @@ function ledgerPath(): string {
   }
 }
 
-function unfulfilledGuard(key: string, match: JiraTransition, already: boolean, o: { rehomeTo?: string; operatorWaive?: string }): string[] {
+function unfulfilledGuard(key: string, match: TargetedTransition, already: boolean, o: { rehomeTo?: string; operatorWaive?: string }): string[] {
   if (!isUnfulfilled(match)) {
     if (o.rehomeTo !== undefined || o.operatorWaive !== undefined) throw new KeepUsage('--rehome-to and --operator-waive apply only to a wont do, wont fix, Closed, cancelled, duplicate or rejected close');
     return [];
   }
-  return already ? [] : closeTargetGuard(key, match.name, o);
+  return already ? [] : closeTargetGuard(key, match.to?.name ?? match.name, o);
 }
 
 function closeTargetGuard(key: string, status: string, o: { rehomeTo?: string; operatorWaive?: string }): string[] {

@@ -257,7 +257,7 @@ cf_ticket_status() {
 }
 
 close_target_guard() {
-    local key="$1" status="$2" ledger="$3" mirror="$4" rehome="" waive="" have_waive=0 f src sstatus found=0 suffix=""
+    local key="$1" status="$2" ledger="$3" mirror="$4" rehome="" waive="" have_waive=0 f src sstatus found=0 suffix="" rows=""
     shift 4
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -277,13 +277,18 @@ close_target_guard() {
     fi
     cf_unfulfilled_close "$status" || return 0
     if [ -s "$ledger" ]; then
-        while IFS= read -r src; do
-            [ -n "$src" ] || continue
-            printf 'LOST-DEFERRAL %s -> %s (%s)%s\n' "$src" "$key" "$status" "$suffix"
-            found=1
-        done < <(jq -rs --arg key "$key" '([.[] | select(.op == "close") | .ref]) as $closed
+        if rows="$(jq -rs --arg key "$key" '([.[] | select(.op == "close") | .ref]) as $closed
             | .[] | select(.op == "add" and (.key // "") == $key and (.id as $i | $closed | index($i) | not)
-                and ((.kind == "proof" and ((.action // "") == "")) or (.kind == "step" and .actor == "proof"))) | .id' "$ledger" 2>/dev/null)  # swallow-ok: an unreadable ledger names no rows; the ticket scan still runs
+                and ((.kind == "proof" and ((.action // "") == "")) or (.kind == "step" and .actor == "proof"))) | .id' "$ledger" 2>/dev/null)"; then
+            while IFS= read -r src; do
+                [ -n "$src" ] || continue
+                printf 'LOST-DEFERRAL %s -> %s (%s)%s\n' "$src" "$key" "$status" "$suffix"
+                found=1
+            done <<< "$rows"
+        else
+            printf 'LOST-DEFERRAL owed-ledger -> %s (%s)%s the owed ledger is unreadable, so open proof rows cannot be ruled out\n' "$key" "$status" "$suffix"
+            found=1
+        fi
     fi
     for f in "$mirror"/*.md; do
         [ -f "$f" ] || continue

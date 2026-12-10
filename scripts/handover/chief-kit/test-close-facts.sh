@@ -349,6 +349,12 @@ close_target_guard ACME-50 "wont do" "$GL" "$GM" --operator-waive "" >/dev/null 
 check "close_target_guard: an empty --operator-waive reason is refused (2)" "$rc" "2"
 close_target_guard ACME-50 "wont do" "$W/absent.jsonl" "$GM" >/dev/null 2>&1; rc=$?
 check "close_target_guard: a missing ledger still finds the ticket deferrals (1)" "$rc" "1"
+printf '%s\n' '{"op":"add","id":"o1"' 'not json' > "$W/corrupt-owed.jsonl"
+out="$(close_target_guard ACME-60 "wont do" "$W/corrupt-owed.jsonl" "$GM")"; rc=$?
+check "close_target_guard: an unreadable ledger refuses the close (1)" "$rc" "1"
+contains "close_target_guard: and says the ledger is unreadable" "$out" "the owed ledger is unreadable"
+out="$(close_target_guard ACME-60 "wont do" "$W/corrupt-owed.jsonl" "$GM" --operator-waive "ledger repaired by hand")"; rc=$?
+check "close_target_guard (control): an unreadable ledger is waivable" "$rc" "0"
 close_target_guard ACME-50 "wont do" "$GL" "$W/absent-mirror" >/dev/null 2>&1; rc=$?
 check "close_target_guard: a missing mirror still finds the open proof rows (1)" "$rc" "1"
 

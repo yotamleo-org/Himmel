@@ -1429,6 +1429,19 @@ describe('I15: an unfulfilled close refuses while a deferral or proof still poin
     expect(r.posts).toBe(0);
   });
 
+  it('G11: a transition named Cancel that lands in Cancelled is guarded by its target status', async () => {
+    deferredTo('ACME-1');
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
+      if (method === 'GET' && path.endsWith('/transitions')) return { transitions: [{ id: '9', name: 'Cancel', to: { name: 'Cancelled' } }] };
+      return base(method, path, body);
+    });
+    await run('ACME-1', 'Cancel');
+    expect(process.exitCode).toBe(4);
+    expect(errs.join('\n')).toContain('LOST-DEFERRAL ACME-51 -> ACME-1 (Cancelled)');
+    expect(posts()).toHaveLength(0);
+  });
+
   it('G10: --rehome-to on a close that is not unfulfilled is a usage error', async () => {
     const r = await close('Done', '--rehome-to', 'ACME-70');
     expect(r.code).toBe(2);
