@@ -4139,13 +4139,18 @@ nightly-only gates key on `github.event.schedule`, not `event_name`), and by
 
 Runs on the SAME `gh pr merge` path as the CodeRabbit gate above, one step
 after it: blocks the merge while the target PR's **head SHA is not green** —
-any **non-CodeRabbit** check-run with a red conclusion (`failure`,
-`timed_out`, `cancelled`, `action_required`, `startup_failure`, `stale`) or
-still pending (`status != completed`), or a **non-CodeRabbit** commit **status**
-(newest per context) of `failure`/`error`/`pending`. It also **fail-CLOSED-blocks**
-when the head has **>100 check-runs** (more than the single API page can
-certify — a failing/pending run may sit on an unread page 2; same page-limit
-stance as `cr-merge-gate`). This repo has **no branch
+the **latest** run of any **non-CodeRabbit** check is red (completed with any
+conclusion other than `success`, `neutral` or `skipped`) or still pending
+(`status != completed`), or the latest **non-CodeRabbit** commit **status** of a
+context is anything but `success`. It reads every page of the head's check-runs
+(`filter=all`) and statuses, 100 per page, at most 5 pages each. The latest run
+of a check is the one with the largest id among runs with the same name, app,
+event, workflow and head repository (read from the head's workflow runs; a run
+whose workflow is unknown is judged within its own check suite, and a run with
+no numeric id, app id or suite id on its own). A `skipped` latest run never
+clears an earlier red: the newest non-skipped run of the check decides. The
+latest status is the largest id per context. So a re-run that went green clears
+the earlier red, and a newer red, queued or running run blocks. This repo has **no branch
 protection**, so GitHub will not otherwise block a merge over red/pending
 CI — this gate is the structural "ready to merge ⇒ green" enforcement
 (operator rule 2026-07-15; structural > instructional; the
@@ -4181,16 +4186,21 @@ pinned value is the abbreviated hash `pr get` returns, not a 40-hex SHA. Reading
 Pipelines runs themselves and a live Bitbucket end-to-end proof are not built yet.
 
 **Fail-OPEN posture:** deny ONLY on positive red/pending evidence. `gh`/`jq`
-missing, API/parse error, and a genuinely **checkless PR** (zero check-runs AND
+missing, an API/parse error on a list's first page, and a genuinely **checkless PR** (zero check-runs AND
 zero commit statuses) all exit **0**, and an unresolvable selector (`gh pr view`
 failure) exits **3** — allow, but re-anchorable, so the PreToolUse hook retries
 once with the cwd branch rather than letting a mis-tokenized selector dodge the
 gate (coderabbit-4; top-level consumers treat any non-2 rc as allow). Every
 fail-open path emits a ``ci-green-gate: degraded (<why>) - failing open`` stderr
 note — never a false block on a repo/branch with no CI.
-**Exception:** the page limits are NOT fail-open — >100 check-runs
-or ≥100 commit statuses on the head **block** (rc 2), because a red one may sit
-on an unread page and a merge gate must not certify green from a partial view.
+**Exception:** an incomplete read is NOT fail-open — an API or parse error on
+any page after a list's first, a 5th full page, fewer check-runs read than
+GitHub's `total_count`, or (when the statuses span more than one page) fewer
+status contexts read than the combined `/status` count **block** (rc 2,
+`CI read incomplete`), because a red one may sit on the unread part and a merge
+gate must not certify green from a partial view. A head whose workflow runs
+cannot be read is judged per check suite (a `note:` line, never a `degraded`
+one), which can only block more.
 
 **Bypass:** `CI_MERGE_GATE_OK=1` in the LAUNCHING shell (independent of the
 CR gate's `CR_MERGE_GATE_OK`; NOT coupled to `CR_PROFILE`).
