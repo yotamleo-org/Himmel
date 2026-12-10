@@ -44,14 +44,14 @@ Run these, in order, and write the result as the first bullet under
 9. **Re-brief every inherited worker BEFORE you announce yourself**: each worker's brief
    names the predecessor (the one it last accepted). Ask the predecessor to re-brief each
    **from its own socket**, naming yourself (`--fresh <label>` adds a token; rotation is not a precondition); gone: `worker-token.sh current <doc>`, `rotate <doc> --to <itself>`, `sent` on delivery (no record: mint by hand; bad relay: `reissue`).
-   A worker's quote-back is its `SUCCESSION accepted` Results bullet. **Arm step 10's
+   A worker's quote-back is its `SUCCESSION accepted` Results bullet. **Start step 10's
    waiter with `--succession {{SESSION_NAME}}` BEFORE you wait**; the predecessor wraps right after its
    `RELAYED <n> of <m>`: send it no LIVE. The wakes, the token chain and closing its window:
    `chief-sections/successor-start.md`.
 10. **Start the approved waiter mode now.** Stream mode (Monitor, `timeout_ms: 1800000`) stays paused until the
     parent accepts the native Claude Monitor proof:
     `bash scripts/handover/chief-kit/chief-wait.sh "{{INBOX}}" --stream --since prev-arm --doc "<this file>" --token <your token> --workers-from "{{FLEET_MANIFEST}}" [--succession {{SESSION_NAME}}]`
-    Until then the one-shot Bash arm (`run_in_background: true`, `timeout: 7200000`), re-armed per wake: the line minus `--stream --since prev-arm`.
+    Until then the one-shot Bash start (`run_in_background: true`, `timeout: 7200000`), restarted per wake: the line minus `--stream --since prev-arm`.
     A WAKE may add an `absorbed since last wake:` line; `cat "<inbox>.wait"` is the heartbeat, and its task id goes in your first bullet.
     Modes, `REARM`, `STOPPED`, `worker-silent`: `chief-sections/waiter.md`. **Your manifest:** `{{FLEET_MANIFEST}}` — {{FLEET_MANIFEST_NOTE}}.
 11. **Open your Telegram inbox.** Operator writes `/chief {{SESSION_NAME}} <text>`; the waiter makes the
