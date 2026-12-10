@@ -16,14 +16,16 @@ die() { echo "ci-metrics: $2" >&2; exit "$1"; }
 . "$(cd "$(dirname "$SELF")" && pwd)/../lib/gh-quota.sh"
 
 pool_wait() {
-  local now t r best="" secs=60
+  local now t b r best="" secs=60
   now=$(date +%s)
   for t in main read read2; do
-    ghq_read "$t" core || continue
-    [ "$GHQ_STATE" = refused ] || { [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "${GHQ_SCAN_FLOOR:-500}" ]; } || continue
-    r="$GHQ_RESET"
-    ghb_reset_sane "$r" && [ "$r" -gt "$now" ] || continue
-    if [ -z "$best" ] || [ "$r" -lt "$best" ]; then best="$r"; fi
+    for b in core graphql; do
+      ghq_read "$t" "$b" || continue
+      [ "$GHQ_STATE" = refused ] || { [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "${GHQ_SCAN_FLOOR:-500}" ]; } || continue
+      r="$GHQ_RESET"
+      ghb_reset_sane "$r" && [ "$r" -gt "$now" ] || continue
+      if [ -z "$best" ] || [ "$r" -lt "$best" ]; then best="$r"; fi
+    done
   done
   [ -z "$best" ] || secs=$((best - now + 2))
   echo "ci-metrics: GitHub read quota exhausted; waiting ${secs}s for the reset" >&2

@@ -268,7 +268,8 @@ done
 printf '. %q\n_ghr_fetch() { printf "fixture_read\\nfixture_read2\\nend"; }\n' "$HERE/../lib/gh-read.sh" > "$FX/scripts/lib/gh-read.sh"
 cat > "$TMP/pbin/gh" <<GH
 #!/usr/bin/env bash
-if [ "\${GH_TOKEN:-}" = fixture_main ] || [ -f "\$HIMMEL_QUOTA_DIR/quota.tsv" ]; then echo "gh: API rate limit exceeded for user ID 1." >&2; exit 1; fi
+bucket=core; case "\$*" in "api graphql"*) bucket=graphql ;; esac
+if [ "\${GH_TOKEN:-}" = fixture_main ] || grep -q "\$bucket" "\$HIMMEL_QUOTA_DIR/quota.tsv" 2>/dev/null; then echo "gh: API rate limit exceeded for user ID 1." >&2; exit 1; fi
 exec "$TMP/bin/gh" "\$@"
 GH
 chmod +x "$TMP/pbin/gh"
@@ -291,6 +292,13 @@ eq "quota low: the run waits and completes, not dying" "$RC" "0"
 has "quota low: the report is complete" "$O" "| jobs | 50 |"
 has "quota low: it said it was waiting for the reset" "$O" "waiting"
 eq "quota low: the wait is the earliest reset (about 600 s)" "$(awk 'NR == 1 && $1 >= 590 && $1 <= 610 { print "ok" }' "$TMP/slept")" "ok"
+
+printf 'read\tgraphql\t0\t5000\t%s\t%s\tok\n' "$((now + 300))" "$now" > "$TMP/quota/quota.tsv"
+rm -f "$TMP/slept"
+O=$(PATH="$TMP/nosleep:$TMP/pbin:$PATH" CI_METRICS_SLEEP="$TMP/qsleep.sh" GH_LOG="$TMP/gh-pool.log" GH_RUNS="$LIVE/runs-page.json" GH_GQL="$LIVE/graphql.json" GH_REST_JOBS="$LIVE/rest-jobs.json" \
+  bash "$FX/scripts/eval/ci-metrics.sh" --days 0.04 --now 2026-10-20T05:45:00Z 2>&1); RC=$?
+eq "graphql quota low: the run completes" "$RC" "0"
+eq "graphql quota low: the wait is the GraphQL reset (about 300 s)" "$(awk 'NR == 1 && $1 >= 290 && $1 <= 310 { print "ok" }' "$TMP/slept")" "ok"
 
 echo "ci-metrics: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
