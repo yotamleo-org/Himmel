@@ -73,9 +73,7 @@ export function laneStates(lanesJson, ledgerText) {
     });
 }
 
-export const REMEDY_HINTS = {
-  claudex: 'bash scripts/setup/cli-proxy-lane.sh --status',
-};
+export const REMEDY_HINTS = {};
 
 export function remedyFor(laneId) {
   return REMEDY_HINTS[laneId];

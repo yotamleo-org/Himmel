@@ -52,6 +52,7 @@ MODES="lex,vec,hybrid,hybrid-rerank"
 SCOPE="all"
 CAND=40
 SNAPSHOT=1
+ORIGINAL_ARGS=("$@")
 
 usage() {
   sed -n '5,9p' "$0" | sed 's/^# //' >&2
@@ -70,6 +71,7 @@ while [ "$#" -gt 0 ]; do
     --modes) MODES="$2"; shift 2 ;;
     --scope) SCOPE="$2"; shift 2 ;;
     --candidate-limit) CAND="$2"; shift 2 ;;
+    --snapshot) SNAPSHOT=1; shift ;;
     --no-snapshot) SNAPSHOT=0; shift ;;
     -h | --help) usage ;;
     *) echo "qmd-quality: unknown argument '$1'" >&2; usage ;;
@@ -99,6 +101,33 @@ if [ "$SNAPSHOT" -eq 1 ] && [ "$INDEX" -ef "$OUT/index.sqlite" ]; then
   echo "qmd-quality: --index is the snapshot target $OUT/index.sqlite; pick another --out" >&2
   exit 64
 fi
+
+maintenance_clear() {
+  python3 -I - "$1" <<'PY_MAINTENANCE' || exit 10
+import os
+import sys
+
+db = sys.argv[1]
+cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+markers = (os.environ.get("QMD_MAINTENANCE_MARKER") or os.path.join(cache, "qmd", ".maintenance.lock.marker"),
+           os.path.join(os.path.dirname(os.path.abspath(db)), ".maintenance.marker"),
+           os.path.join(os.path.dirname(os.path.realpath(db)), ".maintenance.marker"))
+for marker in markers:
+    try:
+        os.lstat(marker)
+    except FileNotFoundError:
+        continue
+    except OSError as err:
+        sys.exit("qmd-quality: cannot verify maintenance marker: " + str(err))
+    sys.exit("qmd-quality: maintenance active (" + marker + "); retry after maintenance completes")
+PY_MAINTENANCE
+}
+maintenance_clear "$INDEX"
+LOCK_HELPER="$HERE/../../lib/index-maintenance-lock.py"
+if [ -z "${INDEX_MAINTENANCE_LOCK_FD:-}" ]; then
+  exec python3 -I "$LOCK_HELPER" lock --shared --refusal-code 10 --family qmd --db "$INDEX" -- bash "$0" "${ORIGINAL_ARGS[@]}"
+fi
+python3 -I "$LOCK_HELPER" check-lock --family qmd --db "$INDEX" || exit 10
 
 model_file() {
   local uri="$1" rest user file
@@ -166,6 +195,7 @@ esac
 command -v bun >/dev/null 2>&1 || { echo "qmd-quality: bun not on PATH" >&2; exit 2; }
 mkdir -p "$OUT" || exit 2
 
+maintenance_clear "$INDEX"
 if [ "$SNAPSHOT" -eq 1 ]; then
   command -v sqlite3 >/dev/null 2>&1 || { echo "qmd-quality: sqlite3 not on PATH (needed for the snapshot)" >&2; exit 2; }
   rm -f "$OUT/index.sqlite"
@@ -180,6 +210,7 @@ fi
 . "$HERE/../../lib/qmd-bounded.sh"
 : >"$OUT/runs.jsonl"
 for mode in $(printf '%s\n' "$MODES" | tr ',' ' '); do
+  maintenance_clear "$EVAL_INDEX"
   qmd_bounded "${QMD_EVAL_TIMEOUT_SECS:-1800}" bun "$HERE/run-eval.ts" --index "$EVAL_INDEX" --golden "$GOLDEN" --out "$OUT/runs-$mode.jsonl" \
     --modes "$mode" --scope "$SCOPE" --candidate-limit "$CAND"
   rc=$?

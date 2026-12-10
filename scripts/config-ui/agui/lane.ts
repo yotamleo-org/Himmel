@@ -1,19 +1,18 @@
 // lane.ts — a session's lane, what it is priced against, and how it scored.
 //
 // The lane comes from the launch record (WORKER_SESSION_LANE, the launcher's HIMMEL_SESSION_LANE, the config dir, the worker doc),
-// never guessed from the model string. A claudex session is priced from the codex weekly bank (the used% delta across
-// the worker's window), never at Claude worker-burn weights; the eval row is the per-lane quality measure (CR rounds, judge
+// never guessed from the model string. The eval row is the per-lane quality measure (CR rounds, judge
 // NO-GO rate, red-before-green, LIVE→READY, denials). Read-only: nothing here writes.
 import type { View } from "../agui-web/src/reducer.ts";
 import { readCodexBankCache } from "../../lanes/bank-status-core.mjs";
 import { cacheReadWeight, DEFAULT_CACHE_READ } from "../../lib/burn-weights.mjs";
 import { SUITE } from "./journal-mapper.ts";
 
-export type Lane = "native" | "claudex" | "openrouter" | "cloud";
-export const LANES: readonly Lane[] = ["native", "claudex", "openrouter", "cloud"];
+export type Lane = "native" | "openrouter" | "cloud";
+export const LANES: readonly Lane[] = ["native", "openrouter", "cloud"];
 export type LaneFrom = "WORKER_SESSION_LANE" | "launcher" | "config-dir" | "doc" | "default";
 
-const REAL = ["native", "claudex", "openrouter"] as const;
+const REAL = ["native", "openrouter"] as const;
 const real = (s: string | undefined): Lane | null => ((REAL as readonly string[]).includes(s ?? "") ? (s as Lane) : null);
 
 export function laneOf(launch: Record<string, string>, doc: string): { lane: Lane; laneFrom: LaneFrom } {
@@ -22,7 +21,6 @@ export function laneOf(launch: Record<string, string>, doc: string): { lane: Lan
   const launcher = real(launch.HIMMEL_SESSION_LANE);
   if (launcher) return { lane: launcher, laneFrom: "launcher" };
   const dir = (launch.CLAUDE_CONFIG_DIR ?? "").replace(/\/+$/, "").split("/").pop();
-  if (dir === ".claude-codex") return { lane: "claudex", laneFrom: "config-dir" };
   if (dir === ".claude-openrouter") return { lane: "openrouter", laneFrom: "config-dir" };
   const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(doc)?.[1];
   const fromDoc = real(front ? /^lane:\s*(\S+)\s*$/m.exec(front)?.[1] : undefined) ?? real(/--lane[ =](\w+)/.exec(doc)?.[1]);
@@ -34,7 +32,7 @@ export function backendModelOf(lane: Lane, launch: Record<string, string>, model
 }
 
 export const laneOfJournal = (path: string): Lane =>
-  path.includes("/.claude-codex/") ? "claudex" : path.includes("/.claude-openrouter/") ? "openrouter" : "native";
+  path.includes("/.claude-openrouter/") ? "openrouter" : "native";
 
 export type CodexBank = { weeklyPct: number; capturedAt: number; resetsAt: number | null };
 export function readCodexBank(text: string, now: number, ttlSeconds = 6 * 3600): CodexBank | null {
@@ -61,7 +59,7 @@ export type CostRow = Ids & {
   calls: number; input: number; output: number; cache_read: number; cache_create: number; cost_eq: number | null;
   codex_used_pct_start: number | null; codex_used_pct_end: number | null; codex_used_pct_delta: number | null;
 };
-const BANK = { native: "claude", cloud: "claude", claudex: "codex", openrouter: "openrouter" } as const;
+const BANK = { native: "claude", cloud: "claude", openrouter: "openrouter" } as const;
 
 export function costRowOf(a: Ids & { lane: Lane; tally: Tally; codexStart: { pct: number; at: number } | null; codexNow: CodexBank | null }): CostRow {
   const { session, worker, ticket, model, lane, tally: t, codexStart: s, codexNow: n } = a;

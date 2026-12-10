@@ -4946,3 +4946,323 @@ test('real members: under bypassPermissions guard-pr-check-literal still refuses
   const walk = runRealChain(fx, claudeCall(fx, 'find / -iname x', { permission_mode: 'bypassPermissions' }));
   assert.deepEqual(walk.denied, ['auto-approve-safe-bash.sh'], walk.stderr);
 });
+
+const SCOPE_PLUGIN_GUARD = join(HERE, '../../marketplace/plugins/himmel-ops/scripts', 'guard-readiness-tools.sh');
+const SCOPE_GIT_ID = ['-c', 'user.email=scope@example.invalid', '-c', 'user.name=scope', '-c', 'commit.gpgsign=false'];
+
+function scopeGit(cwd, ...args) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  const run = spawnSync('git', ['-C', cwd, ...SCOPE_GIT_ID, ...args], { encoding: 'utf8', env });
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout.trim();
+}
+
+function scopeFixture() {
+  const root = makeTmpDir('hook-bash-scope-');
+  const himmel = join(root, 'himmel');
+  const sibling = join(root, 'himmel-sibling');
+  const foreign = join(root, 'foreign');
+  const adopted = join(root, 'adopted');
+  const plugin = join(root, 'plugin');
+  for (const dir of [himmel, foreign, adopted]) {
+    mkdirSync(dir);
+    scopeGit(dir, 'init', '-q');
+    scopeGit(dir, 'commit', '-q', '--allow-empty', '-m', 'init');
+  }
+  scopeGit(himmel, 'worktree', 'add', '-q', '-b', 'sibling', sibling);
+  mkdirSync(join(adopted, '.claude'));
+  writeFileSync(join(adopted, '.claude', 'settings.json'), '{"hooks":{"x":"node scripts/hooks/run-hook-with-bash.js"}}\n');
+  mkdirSync(join(plugin, 'scripts'), { recursive: true });
+  return { root, himmel, sibling, foreign, adopted, plugin };
+}
+
+function scopeRun(fx, { cwd, flag, name, env = {}, project = cwd, script, tool = 'Bash', procCwd, command }) {
+  const display = `${flag}=1`;
+  const hookScript = script === undefined ? join(project, 'scripts', 'hooks', name) : script;
+  const childEnv = { PATH: process.env.PATH, HIMMEL_REPO: fx.himmel, ...env };
+  if (childEnv.HIMMEL_REPO === null) delete childEnv.HIMMEL_REPO;
+  if (project !== null) childEnv.CLAUDE_PROJECT_DIR = project;
+  childEnv[flag] = '1';
+  return spawnSync(process.execPath, [LAUNCHER, '--optional', '--fail-closed-when', display, hookScript], {
+    encoding: 'utf8',
+    env: childEnv,
+    ...(procCwd ? { cwd: procCwd } : {}),
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: command === undefined ? {} : { command }, cwd }),
+  });
+}
+
+const SCOPE_MISSING = (name, display) => `${name}: hook script missing while ${display} (stale checkout?) - failing closed\n`;
+
+test('scope N1: a missing chief guard in a non-himmel repo is skipped with one stderr line', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stderr, `guard-chief-foreground: not a himmel project (${fx.foreign}) - HIMMEL_CONSOLE=1 guard skipped\n`);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope N2: the worker and lesson-loop guards are skipped the same way', () => {
+  const fx = scopeFixture();
+  try {
+    for (const [flag, name] of [['HIMMEL_WORKER', 'block-worker-write-fence.sh'], ['HIMMEL_LESSON_LOOP', 'block-lesson-enforcement-writes.sh']]) {
+      const run = scopeRun(fx, { cwd: fx.foreign, flag, name });
+      assert.equal(run.status, 0, `${flag}: ${run.stderr}`);
+      assert.match(run.stderr, new RegExp(`^${name.replace('.sh', '')}: not a himmel project \\(.+\\) - ${flag}=1 guard skipped\\n$`));
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope N3: a missing readiness guard runs the plugin-local copy outside himmel', (t) => {
+  if (!(process.env.PATH || '').split(':').some((d) => existsSync(join(d, 'jq')))) {
+    t.skip('jq unavailable: real readiness guard fixture not run');
+    return;
+  }
+  const fx = scopeFixture();
+  try {
+    writeFileSync(join(fx.plugin, 'scripts', READINESS_GUARD), readFileSync(SCOPE_PLUGIN_GUARD));
+    const opts = { cwd: fx.foreign, flag: 'HIMMEL_READINESS', name: READINESS_GUARD, env: { CLAUDE_PLUGIN_ROOT: fx.plugin } };
+    const allow = scopeRun(fx, { ...opts, tool: 'mcp__readiness__inspect' });
+    assert.equal(allow.status, 0, allow.stderr);
+    assert.doesNotMatch(allow.stderr, /script missing|not a himmel project/);
+    const deny = scopeRun(fx, { ...opts, tool: 'Bash' });
+    assert.equal(deny.status, 2, deny.stderr);
+    assert.doesNotMatch(deny.stderr, /script missing/);
+    assert.match(`${deny.stdout}${deny.stderr}`, /readiness tool-deny/);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope N3b: the plugin hooks/ directory is looked at after scripts/', () => {
+  const fx = scopeFixture();
+  try {
+    mkdirSync(join(fx.plugin, 'hooks'));
+    writeFileSync(join(fx.plugin, 'hooks', 'guard-chief-foreground.sh'), '#!/usr/bin/env bash\ncat >/dev/null\nprintf "plugin-hooks-copy\\n" >&2\nexit 0\n', { mode: 0o755 });
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', env: { CLAUDE_PLUGIN_ROOT: fx.plugin } });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stderr, /plugin-hooks-copy/);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope N4: an adopted repo counts as himmel and a missing guard still fails closed', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.adopted, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh' });
+    assert.equal(run.status, 2);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope N5: the Codex shape (no CLAUDE_PROJECT_DIR) runs the project guard found from the payload cwd', () => {
+  const fx = scopeFixture();
+  try {
+    mkdirSync(join(fx.sibling, 'scripts', 'hooks'), { recursive: true });
+    mkdirSync(join(fx.sibling, 'sub'));
+    writeFileSync(join(fx.sibling, 'scripts', 'hooks', 'guard-chief-foreground.sh'), '#!/usr/bin/env bash\ncat >/dev/null\nprintf "project-guard-ran\\n" >&2\nexit 0\n', { mode: 0o755 });
+    const run = scopeRun(fx, {
+      cwd: join(fx.sibling, 'sub'),
+      flag: 'HIMMEL_CONSOLE',
+      name: 'guard-chief-foreground.sh',
+      project: null,
+      script: '/scripts/hooks/guard-chief-foreground.sh',
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stderr, /project-guard-ran/);
+    assert.doesNotMatch(run.stderr, /script missing/);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope C1: a himmel-like repo sharing the common dir keeps today\'s fail-closed message', () => {
+  const fx = scopeFixture();
+  try {
+    for (const cwd of [fx.himmel, fx.sibling]) {
+      const run = scopeRun(fx, { cwd, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh' });
+      assert.equal(run.status, 2, run.stderr);
+      assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope C2: when the predicate cannot tell it fails closed', () => {
+  const fx = scopeFixture();
+  try {
+    const expected = SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1');
+    const noRepo = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', env: { HIMMEL_REPO: '' } });
+    assert.equal(noRepo.status, 2, noRepo.stderr);
+    assert.equal(noRepo.stderr, expected);
+    const badRepo = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', env: { HIMMEL_REPO: join(fx.root, 'absent') } });
+    assert.equal(badRepo.status, 2, badRepo.stderr);
+    const noGit = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', env: { PATH: join(fx.root, 'no-such-bin') } });
+    assert.equal(noGit.status, 2, noGit.stderr);
+    assert.equal(noGit.stderr, expected);
+    const relative = scopeRun(fx, { cwd: 'relative/dir', flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', project: 'relative/dir', script: 'relative/dir/scripts/hooks/guard-chief-foreground.sh' });
+    assert.equal(relative.status, 2, relative.stderr);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope C4: the readiness guard is never skipped, even in a non-himmel repo with no copy anywhere', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_READINESS', name: READINESS_GUARD, env: { CLAUDE_PLUGIN_ROOT: fx.plugin } });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-readiness-tools', 'HIMMEL_READINESS=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope C5: the Codex shape classifies by the payload cwd even when it is outside git', () => {
+  const fx = scopeFixture();
+  try {
+    const plain = join(fx.root, 'plain-himmel');
+    mkdirSync(join(plain, 'sub'), { recursive: true });
+    const run = scopeRun(fx, {
+      cwd: join(plain, 'sub'),
+      flag: 'HIMMEL_CONSOLE',
+      name: 'guard-chief-foreground.sh',
+      project: null,
+      script: '/scripts/hooks/guard-chief-foreground.sh',
+      env: { HIMMEL_REPO: plain },
+      procCwd: fx.foreign,
+    });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope C6: a git lookup that finds the common dir but cannot find a work tree keeps fail-closed', () => {
+  const fx = scopeFixture();
+  try {
+    const bare = join(fx.root, 'bare.git');
+    scopeGit(fx.root, 'init', '-q', '--bare', bare);
+    const run = scopeRun(fx, { cwd: bare, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh' });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope D1 and D2: a foreign project dir with the payload cwd inside himmel never skips', () => {
+  const fx = scopeFixture();
+  try {
+    for (const cwd of [fx.himmel, fx.sibling]) {
+      const run = scopeRun(fx, { cwd, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', project: fx.foreign });
+      assert.equal(run.status, 2, `${cwd}: ${run.stderr}`);
+      assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope D3: a foreign project dir with a missing or relative payload cwd fails closed', () => {
+  const fx = scopeFixture();
+  try {
+    const relative = scopeRun(fx, { cwd: 'relative/dir', flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', project: fx.foreign });
+    assert.equal(relative.status, 2, relative.stderr);
+    const missing = spawnSync(process.execPath, [LAUNCHER, '--optional', '--fail-closed-when', 'HIMMEL_CONSOLE=1', join(fx.foreign, 'scripts', 'hooks', 'guard-chief-foreground.sh')], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, HIMMEL_REPO: fx.himmel, CLAUDE_PROJECT_DIR: fx.foreign, HIMMEL_CONSOLE: '1' },
+      input: '{}',
+    });
+    assert.equal(missing.status, 2, missing.stderr);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope D4: the chief kill guard protects the station, so it is never skipped outside himmel', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-kill.sh' });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-kill', 'HIMMEL_CONSOLE=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+const SCOPE_REAL_REPO = join(HERE, '..', '..');
+const SCOPE_CHIEF_ENV = {
+  HIMMEL_CONSOLE_DOC: '/x/N-chief.md',
+  CHIEF_KILL_OK: '',
+  CLAUDE_PID: '999999',
+  SESSION_NAME_CMDLINE_FILE: '/nonexistent/scope-cmdline',
+  SESSION_NAME_REGISTRY_FILE: '/nonexistent/scope-registry.json',
+};
+
+test('scope E1: the chief kill guard runs from the himmel checkout in a foreign repo and allows a benign call', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-kill.sh', env: { HIMMEL_REPO: SCOPE_REAL_REPO, ...SCOPE_CHIEF_ENV }, command: 'echo ok' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stderr, '');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope E2: the himmel checkout copy of the chief kill guard really enforces in a foreign repo', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-kill.sh', env: { HIMMEL_REPO: SCOPE_REAL_REPO, ...SCOPE_CHIEF_ENV }, command: 'pkill -f anything' });
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /guard-chief-kill: DENIED/);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope E3: an unset, non-himmel or unreadable HIMMEL_REPO keeps the chief kill guard failing closed', () => {
+  const fx = scopeFixture();
+  try {
+    mkdirSync(join(fx.himmel, 'scripts', 'hooks'), { recursive: true });
+    writeFileSync(join(fx.himmel, 'scripts', 'hooks', 'guard-chief-kill.sh'), '#!/usr/bin/env bash\nexit 0\n');
+    for (const repo of [null, fx.himmel, join(fx.root, 'absent')]) {
+      const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-kill.sh', env: { HIMMEL_REPO: repo }, command: 'echo ok' });
+      assert.equal(run.status, 2, `${repo}: ${run.stderr}`);
+      assert.equal(run.stderr, SCOPE_MISSING('guard-chief-kill', 'HIMMEL_CONSOLE=1'));
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope C3: without the skip step N1 and N2 fail, so the rows can fail', () => {
+  const fx = scopeFixture();
+  try {
+    const source = readFileSync(LAUNCHER, 'utf8');
+    const mutated = source.replace(' && !inHimmelScope(projectDir) && !inHimmelScope(payloadCwd))', ' && false)');
+    assert.notEqual(mutated, source, 'the skip step is present to remove');
+    const dir = join(fx.root, 'mutant');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'run-hook-with-bash.js'), mutated);
+    writeFileSync(join(dir, 'hook-integrity.js'), readFileSync(join(HERE, 'hook-integrity.js')));
+    const run = spawnSync(process.execPath, [join(dir, 'run-hook-with-bash.js'), '--optional', '--fail-closed-when', 'HIMMEL_CONSOLE=1', join(fx.foreign, 'scripts', 'hooks', 'guard-chief-foreground.sh')], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, HIMMEL_REPO: fx.himmel, CLAUDE_PROJECT_DIR: fx.foreign, HIMMEL_CONSOLE: '1' },
+      input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {}, cwd: fx.foreign }),
+    });
+    assert.equal(run.status, 2, 'the mutant fails closed where N1 expects a skip');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});

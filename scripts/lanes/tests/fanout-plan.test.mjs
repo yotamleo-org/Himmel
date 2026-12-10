@@ -5,14 +5,13 @@ import { readFileSync } from 'node:fs';
 import { buildFanoutPlan } from '../fanout-plan.mjs';
 
 const REG = JSON.parse(readFileSync(new URL('../lanes.json', import.meta.url), 'utf8'));
-const CLAUDEX = REG.lanes.find((l) => l.id === 'claudex');
 
 const LIVE = [
   { id: 'haiku', label: 'Haiku', class: 'claude-tier' },
   { id: 'sonnet', label: 'Sonnet 5', class: 'claude-tier' },
   { id: 'opus', label: 'Opus 4.8', class: 'claude-tier' },
   { id: 'fable', label: 'Fable 5', class: 'claude-tier' },
-  { id: CLAUDEX.id, label: CLAUDEX.label, class: CLAUDEX.class, ...(CLAUDEX.dormant ? { dormant: CLAUDEX.dormant } : {}) },
+  { id: 'impl-fixture', label: 'fixture impl lane', class: 'impl' },
   { id: 'hermes-oneshot', label: 'hermes one-shot', class: 'impl', dormant: { reason: 'impl routes to native Claude subagents only (operator ruling 2026-08-19); opt in per-dispatch', optInEnv: 'HERMES_ONESHOT_LANE_OK' } },
   { id: 'hermes-critics', label: 'hermes critics', class: 'critic' },
   { id: 'hypothetical-impl', label: 'hypothetical impl lane', class: 'impl' },
@@ -120,9 +119,9 @@ test('a dormant lane is refused even though it is present in the live roster', (
   assert.match(errors[0], /is dormant/);
 });
 
-test('the live claudex lane is refused as an impl-class lane, not as a dormant one', () => {
+test('a live impl lane is refused as an impl-class lane, not as a dormant one', () => {
   const { plan, errors } = buildFanoutPlan(
-    [{ id: 'x', type: 'implementation', lane: 'claudex' }],
+    [{ id: 'x', type: 'implementation', lane: 'impl-fixture' }],
     LIVE,
   );
   assert.deepEqual(plan, []);
