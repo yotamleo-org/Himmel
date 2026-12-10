@@ -19,6 +19,10 @@ import argparse, json, os, re, sqlite3, sys
 SKIP_TABLES = re.compile(r"^(llm_cache|vectors_by_collection.*|documents_fts_(data|idx|docsize|config)|sqlite_.*)$")
 
 
+class CoverageError(Exception):
+    pass
+
+
 def norm(s):
     return " ".join(str(s).lower().split())
 
@@ -43,17 +47,39 @@ def texts_from_exports(exports):
 def texts_from_index(db):
     c = sqlite3.connect("file:%s?mode=ro" % db, uri=True)
     try:
-        for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
-            if SKIP_TABLES.match(t):
+        tables = {t for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        version = c.execute("PRAGMA user_version").fetchone()[0]
+        canonical = {"documents": {"path", "title"}, "content": {"doc"}}
+        if not canonical.keys() <= tables:
+            raise CoverageError("missing canonical tables")
+        if version == 3 and "fts_write_input" not in tables:
+            raise CoverageError("missing FTS staging table")
+        for t in sorted(tables):
+            if SKIP_TABLES.match(t) or (version == 3 and t == "documents_fts"):
                 continue
             try:
-                cur = c.execute('SELECT * FROM "%s"' % t)
+                cur = c.execute('SELECT * FROM "%s"' % t.replace('"', '""'))
             except sqlite3.Error:
+                if t in canonical or t in {"fts_write_input", "documents_fts_content"}:
+                    raise CoverageError("unreadable corpus text table") from None
                 continue
+            if t in canonical and not canonical[t] <= {d[0] for d in cur.description}:
+                raise CoverageError("missing canonical text columns")
+            covered = 0
             for row in cur:
+                if t == "fts_write_input":
+                    raise CoverageError("committed FTS staging rows")
+                if t in canonical:
+                    columns = dict(zip((d[0] for d in cur.description), row))
+                    if any(not isinstance(columns[col], str) for col in canonical[t]):
+                        raise CoverageError("unreadable canonical text")
+                    if any(columns[col].strip() for col in canonical[t]):
+                        covered += 1
                 vals = [v for v in row if isinstance(v, str)]
                 if vals:
                     yield "index", "%s:%s" % (os.path.basename(db), t), "\n".join(vals)
+            if t in canonical and not covered:
+                raise CoverageError("no canonical text coverage")
     finally:
         c.close()
 
@@ -119,7 +145,11 @@ def main(argv):
     privs = list(a.private) + [os.path.abspath(a.bank)]
     if a.run_root:
         privs += [os.path.join(os.path.abspath(a.run_root), d) for d in ("private", "retained")]
-    found, seen, where, per_input = scan(bank, exports, a.index, privs)
+    try:
+        found, seen, where, per_input = scan(bank, exports, a.index, privs)
+    except (CoverageError, sqlite3.Error, UnicodeError):
+        print("leak-scan: refused: index text coverage incomplete or staging rows committed", file=sys.stderr)
+        return 3
     n = sum(per_input)
     if n == 0:
         print("leak-scan: refused: nothing was scanned (no export or index text): no clean verdict", file=sys.stderr)

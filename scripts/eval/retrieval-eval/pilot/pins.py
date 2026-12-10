@@ -19,6 +19,7 @@ Exit 0 ok, 2 usage, 3 refusal (with a one-line reason on stderr).
 import argparse, hashlib, json, os, re, shlex, shutil, sqlite3, subprocess, sys, tempfile, time
 
 DIGEST_SCHEMA = "qmd-corpus-digest/1"
+CONTENTLESS_DIGEST_SCHEMA = "qmd-corpus-digest/2"
 CACHE_TABLES = {"llm_cache"}
 CORPUS_TABLES = {
     "content", "content_vectors", "documents", "document_metadata", "document_metadata_values",
@@ -28,6 +29,8 @@ CORPUS_TABLES = {
     "vectors_by_collection_chunks", "vectors_by_collection_info", "vectors_by_collection_rowids",
     "processor_specs", "processor_modes", "processor_sources", "processor_outputs",
 }
+CONTENTLESS_TABLES = (CORPUS_TABLES - {"documents_fts_content"}) | {"fts_write_input"}
+CONTENTLESS_SHADOWS = {"documents_fts_" + suffix for suffix in ("config", "data", "docsize", "idx")}
 VIRTUAL_TABLES = {"documents_fts", "vectors_by_collection"}
 VEC_CHUNK_RE = re.compile(r"^vectors_by_collection_vector_chunks\d\d$")
 CONFIG_TOP = {"collections", "global_context", "models"}
@@ -64,26 +67,42 @@ def connect_ro(path):
     return sqlite3.connect("file:%s?mode=ro" % path, uri=True)
 
 
-def digest(path):
+def digest_and_schema(path):
     """Canonical logical digest: schema SQL, user_version and every corpus table's rows."""
     if not os.path.isfile(path):
         raise Refuse("no such index: %s" % path)
     c = connect_ro(path)
     try:
         objs = c.execute("SELECT type, name, tbl_name, sql FROM sqlite_master").fetchall()
+        version = c.execute("PRAGMA user_version").fetchone()[0]
+        if version > 3:
+            raise Refuse("unsupported user_version %d" % version)
+        schema = CONTENTLESS_DIGEST_SCHEMA if version == 3 else DIGEST_SCHEMA
+        corpus = CONTENTLESS_TABLES if version == 3 else CORPUS_TABLES
+        if version == 3:
+            all_tables = {name for typ, name, _, _ in objs if typ == "table"}
+            fts_sql = next((sql for typ, name, _, sql in objs if typ == "table" and name == "documents_fts"), "")
+            shadows = {name for name in all_tables if name.startswith("documents_fts_")}
+            if (shadows != CONTENTLESS_SHADOWS
+                    or not re.search(r"\bcontent\s*=\s*''", fts_sql, re.I)
+                    or not re.search(r"\bcontentless_delete\s*=\s*1\b", fts_sql, re.I)
+                    or "fts_write_input" not in all_tables):
+                raise Refuse("unexpected v3 contentless FTS schema")
+            if c.execute("SELECT 1 FROM fts_write_input LIMIT 1").fetchone():
+                raise Refuse("committed FTS staging rows")
         tables = set()
         for typ, name, _tbl, _sql in objs:
             if typ != "table":
                 continue
-            if name in CACHE_TABLES or name in CORPUS_TABLES or name in VIRTUAL_TABLES or VEC_CHUNK_RE.match(name):
+            if name in CACHE_TABLES or name in corpus or name in VIRTUAL_TABLES or VEC_CHUNK_RE.match(name):
                 tables.add(name)
-            elif name.startswith("sqlite_stat"):
+            elif name in {"sqlite_stat1", "sqlite_stat2", "sqlite_stat3", "sqlite_stat4"} or (version < 3 and name.startswith("sqlite_stat")):
                 continue
             else:
-                raise Refuse("unrecognized schema: table %s is not in %s" % (name, DIGEST_SCHEMA))
+                raise Refuse("unrecognized schema: table %s is not in %s" % (name, schema))
         h = hashlib.sha256()
-        h.update((DIGEST_SCHEMA + "\n").encode())
-        h.update(("user_version=%d\n" % c.execute("PRAGMA user_version").fetchone()[0]).encode())
+        h.update((schema + "\n").encode())
+        h.update(("user_version=%d\n" % version).encode())
         for typ, name, tbl, sql in sorted(objs, key=lambda o: (o[0], o[1])):
             if sql is None:
                 continue
@@ -98,9 +117,13 @@ def digest(path):
             for r in rows:
                 th.update(r.encode("utf-8", "surrogatepass") + b"\x1e")
             h.update(("table %s %s %d %s\n" % (name, ",".join(cols), len(rows), th.hexdigest())).encode())
-        return h.hexdigest()
+        return h.hexdigest(), schema
     finally:
         c.close()
+
+
+def digest(path):
+    return digest_and_schema(path)[0]
 
 
 def snapshot(src, dest):
@@ -149,13 +172,13 @@ def qmd_root(qmd, need_vec0=False, check_schema=False):
     if need_vec0 and not os.path.isfile(os.path.join(root, "node_modules", "sqlite-vec-linux-x64", "vec0.so")):
         raise Refuse("pinned qmd has no sqlite-vec-linux-x64/vec0.so under %s" % root)
     if check_schema:
-        known = CORPUS_TABLES | CACHE_TABLES | VIRTUAL_TABLES
+        known = CORPUS_TABLES | CONTENTLESS_TABLES | CACHE_TABLES | VIRTUAL_TABLES
         unknown = set()
         for dp, _, fs in os.walk(os.path.join(root, "dist")):
             for fn in fs:
                 if fn.endswith(".js"):
                     with open(os.path.join(dp, fn), "r", errors="replace") as f:
-                        unknown |= set(re.findall(r"CREATE TABLE IF NOT EXISTS\s+[\"'`]?(\w+)", f.read(), re.I)) - known
+                        unknown |= set(re.findall(r"CREATE (?:VIRTUAL )?TABLE\s+(?:IF NOT EXISTS\s+)?[\"'`]?(\w+)[\"'`]?\s*(?:\(|USING\b)", f.read(), re.I)) - known
         if unknown:
             raise Refuse("pinned qmd creates table %s unknown to %s (the install's schema is newer than the digest schema)"
                          % (", ".join(sorted(unknown)), DIGEST_SCHEMA))
@@ -260,9 +283,9 @@ def finalize(db, qmd, config_dir, expect, seal_path):
         user_version = c.execute("PRAGMA user_version").fetchone()[0]
     finally:
         c.close()
-    d = digest(db)
+    d, schema = digest_and_schema(db)
     os.chmod(db, 0o444)
-    seal = {"digest_schema": DIGEST_SCHEMA, "digest": d, "config_hash": cfg_hash, "config_sha256": cfg_bytes,
+    seal = {"digest_schema": schema, "digest": d, "config_hash": cfg_hash, "config_sha256": cfg_bytes,
             "user_version": user_version, "collections": sorted(want), "file_sha256": sha256_file(db),
             "qmd": qmd, "sealed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     with open(seal_path, "w") as f:
@@ -274,14 +297,16 @@ def finalize(db, qmd, config_dir, expect, seal_path):
 def load_seal(path):
     with open(path) as f:
         s = json.load(f)
-    if s.get("digest_schema") != DIGEST_SCHEMA:
-        raise Refuse("seal digest schema %s != %s" % (s.get("digest_schema"), DIGEST_SCHEMA))
+    if s.get("digest_schema") not in {DIGEST_SCHEMA, CONTENTLESS_DIGEST_SCHEMA}:
+        raise Refuse("unsupported seal digest schema")
     return s
 
 
 def verify(db, seal_path):
     s = load_seal(seal_path)
-    d = digest(db)
+    d, schema = digest_and_schema(db)
+    if s["digest_schema"] != schema:
+        raise Refuse("seal digest schema does not match index schema")
     if d != s["digest"]:
         raise Refuse("corpus digest %s != sealed %s" % (d, s["digest"]))
     return d
