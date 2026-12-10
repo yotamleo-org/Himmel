@@ -37,6 +37,7 @@ cleanup() { [ -n "$HOLD_PID" ] && kill "$HOLD_PID" 2>/dev/null; for p in $D_PIDS
 trap cleanup EXIT
 T="$(cd "$T" && pwd -P)"
 export HIMMEL_TMP_ROOT="$T/disk"
+export TMP_REAP_STATUS_FILE="$T/state/tmp-reap-last.json" TMP_REAP_T3_BIN="$T/no-such-t3" TMP_REAP_REPO="$T/no-such-repo"
 D_PIDS=""
 fails=0
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
@@ -535,6 +536,171 @@ absent "17. dead-holder t3-* judge dir is reaped" "$DJ/t3-dead-0000000000000001"
 exists "17. live-holder t3-* judge dir without release marker is kept" "$DJ/t3-live-0000000000000002"
 absent "17. live-holder t3-* judge dir with .verdict-written is reaped" "$DJ/t3-rel-0000000000000003"
 for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
+
+envproc() {
+    local want="$1" pid i=0
+    shift
+    ( cd / && exec env "$@" sleep 120 ) &
+    pid=$!; D_PIDS="$D_PIDS $pid"
+    while [ "$i" -lt 50 ]; do
+        case "$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null)" in *"$want"*) break ;; esac
+        sleep 0.1; i=$((i+1))
+    done
+}
+fresh_disk() {
+    DK="$HIMMEL_TMP_ROOT"; rm -rf "$DK" "$ROOT" "$TMP_REAP_STATUS_FILE"; mkdir -p "$ROOT" "$DK"
+    local d
+    for d in "$@"; do mkdir -p "$DK/$d"; printf 'x\n' > "$DK/$d/f"; done
+    find "$DK" -mindepth 1 -exec touch -t "$OLD" {} +
+}
+dreap() { TMP_REAP_CRONTAB="$T/none" TMP_REAP_ATQ="$T/none" TMP_REAP_AT="$T/none" reap "$@"; }
+
+echo "== 18. a live process's TMPDIR= / HIMMEL_*_DIR= keeps the dir it names =="
+fresh_disk run.envkeep run.dirkeep run.envlink run.free session.envkeep session.envkeep/child
+ln -sfn "$DK" "$T/disklink"
+envproc "$DK/run.envkeep/tmp" TMPDIR="$DK/run.envkeep/tmp"
+envproc "$DK/run.dirkeep" HIMMEL_FIXTURE_DIR="$DK/run.dirkeep"
+envproc "$T/disklink/run.envlink" TMPDIR="$T/disklink/run.envlink"
+envproc "$DK/session.envkeep" HIMMEL_STATE_DIR="$DK/session.envkeep"
+envproc "TMPDIR=$DK" TMPDIR="$DK"
+aout="$(HIMMEL_TMP_ROOT="$T/disklink" dreap)"
+contains "18. a dir named by TMPDIR= through the root alias is kept" "$aout" "KEEP temp-root $DK/run.envlink"
+out="$(dreap --apply)"; rc=$?
+check "18. apply rc 0" "$rc" 0
+exists "18. TMPDIR= below a dir keeps it" "$DK/run.envkeep"
+exists "18. HIMMEL_*_DIR= keeps its dir" "$DK/run.dirkeep"
+exists "18. an idle session dir named by HIMMEL_*_DIR= is kept whole" "$DK/session.envkeep"
+exists "18. ... and so is its entry" "$DK/session.envkeep/child"
+absent "18. a process with TMPDIR= the root itself does not freeze every dir (control)" "$DK/run.free"
+for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
+
+echo "== 19. macOS: ps eww + lsof replace /proc =="
+fresh_disk run.macenv run.macargv run.maclsof run.macfree
+DST="$T/darwin-bin"; mkdir -p "$DST"
+printf '#!/bin/sh\necho "sleep 120 TMPDIR=%s/run.macenv HOME=/x"\necho "bash tool %s/run.macargv"\n' "$DK" "$DK" > "$DST/ps"
+printf '#!/bin/sh\necho p1\necho n%s/run.maclsof/f\necho n/usr/lib/x\n' "$DK" > "$DST/lsof"
+chmod +x "$DST/ps" "$DST/lsof"
+out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin dreap --apply)"; rc=$?
+check "19. darwin apply rc 0" "$rc" 0
+exists "19. a dir a process's ps eww env names is kept" "$DK/run.macenv"
+exists "19. a dir a process's argv names is kept" "$DK/run.macargv"
+exists "19. a dir lsof lists as open is kept" "$DK/run.maclsof"
+absent "19. an unreferenced old dir is reaped" "$DK/run.macfree"
+fresh_disk run.macglue run.macfree2
+printf '#!/bin/sh\necho "tool --dir=%s/run.macglue --label=a b"\n' "$DK" > "$DST/ps"
+out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin dreap --apply)"
+exists "19. a dir named inside a ps argument (glued to a flag, spaces around) is kept" "$DK/run.macglue"
+absent "19. ... while an unnamed old dir is reaped (control)" "$DK/run.macfree2"
+mkdir -p "$ROOT/mog-run.priv" "$ROOT/mog-run.free"; printf 'x\n' > "$ROOT/mog-run.priv/f"; printf 'x\n' > "$ROOT/mog-run.free/f"; old "$ROOT/mog-run.priv/f" "$ROOT/mog-run.priv"; old "$ROOT/mog-run.free/f" "$ROOT/mog-run.free"
+printf '#!/bin/sh\necho p1\necho n/private%s/mog-run.priv/f\n' "$ROOT" > "$DST/lsof"
+out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin dreap --apply)"; rc=$?
+check "19. the /private-path apply exits 0" "$rc" 0
+exists "19. an lsof path through /private (macOS /tmp -> /private/tmp) keeps the dir" "$ROOT/mog-run.priv"
+absent "19. ... while an unreferenced old dir is reaped (control)" "$ROOT/mog-run.free"
+printf '#!/bin/sh\necho "sleep 120 HOME=/x"\nexit 1\n' > "$DST/ps"
+fresh_disk run.macfree
+out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin dreap --apply)"; rc=$?
+check "19. a failing ps with partial output refuses --apply (rc 2)" "$rc" 2
+exists "19. ... and reaps nothing" "$DK/run.macfree"
+printf '#!/bin/sh\nexit 0\n' > "$DST/ps"
+fresh_disk run.macfree
+out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin dreap --apply)"; rc=$?
+check "19. ps reading nothing refuses --apply (rc 2)" "$rc" 2
+exists "19. ... and reaps nothing" "$DK/run.macfree"
+out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin dreap)"; rc=$?
+check "19. the same dry-run exits 0" "$rc" 0
+
+echo "== 20. a t3-* judge dir is kept while its T3 thread is unsettled =="
+t3h() { printf '%s' "$1" | sha256sum | cut -c1-16; }
+fresh_disk
+DJ="$DK/claude-$(id -u)"; mkdir -p "$DJ"
+t3dir() { echo "$DJ/t3-$1-$(t3h "thread-$1")"; }
+for n in open gone other rel; do
+    d3="$(t3dir "$n")"; mkdir -p "$d3"; : > "$d3/ev.md"; printf '999999 5\n' > "$d3/.holder"
+done
+: > "$(t3dir rel)/.verdict-written"
+F3="$T/fake-t3"; printf '#!/bin/sh\n[ "$1 $2 $3" = "thread list --json" ] || exit 64\ncat <<J\n[{"threadId":"thread-open","settled":false},{"threadId":"thread-rel","settled":false},{"threadId":"thread-gone","settled":true}]\nJ\n' > "$F3"
+chmod +x "$F3"
+out="$(TMP_REAP_T3_BIN="$F3" dreap --apply)"; rc=$?
+check "20. apply rc 0" "$rc" 0
+exists "20. dead holder + unsettled thread: kept" "$DJ/t3-open-$(t3h thread-open)"
+contains "20. ... with the unsettled-thread reason" "$out" "unsettled T3 thread"
+absent "20. dead holder + settled thread: reaped" "$DJ/t3-gone-$(t3h thread-gone)"
+absent "20. dead holder + thread not listed: reaped" "$DJ/t3-other-$(t3h thread-other)"
+absent "20. a verdict marker releases an unsettled thread's dir" "$DJ/t3-rel-$(t3h thread-rel)"
+mkdir -p "$DJ/t3-open-$(t3h thread-open)"; printf '999999 5\n' > "$DJ/t3-open-$(t3h thread-open)/.holder"
+printf '#!/bin/sh\nexit 1\n' > "$F3"
+out="$(TMP_REAP_T3_BIN="$F3" dreap --apply)"
+exists "20. an unreadable thread list keeps every t3-* dir (never guess)" "$DJ/t3-open-$(t3h thread-open)"
+printf '#!/bin/sh\necho "[{\\"settled\\":false}]"\n' > "$F3"
+out="$(TMP_REAP_T3_BIN="$F3" dreap --apply)"; rc=$?
+check "20. the malformed-list apply exits 0" "$rc" 0
+exists "20. a thread entry with no string threadId makes the list unreadable (kept)" "$DJ/t3-open-$(t3h thread-open)"
+out="$(dreap --apply)"
+absent "20. no t3 binary: the holder alone decides (reaped)" "$DJ/t3-open-$(t3h thread-open)"
+
+echo "== 21. extended disk families, git worktrees =="
+HM=HIMMEL
+WR="$T/wtrepo"; rm -rf "$WR"; mkdir -p "$WR"
+git -C "$WR" init -q && git -C "$WR" -c user.email=t@t -c user.name=t commit -q --allow-empty -m x || { echo "FATAL: cannot build the worktree fixture repo"; exit 1; }
+fresh_disk chief-route.a chief-route-b poller.c poller-d codex-shim.e trace-lint.f $HM-9002 $HM-9003 other-keep
+mkdir -p "$DK/$HM-9001"
+git -C "$WR" worktree add -q "$DK/$HM-9001/wt" 2>/dev/null || { echo "FATAL: cannot add the fixture worktree"; exit 1; }
+find "$DK" -mindepth 1 -exec touch -t "$OLD" {} + 2>/dev/null
+out="$(TMP_REAP_REPO="$WR" dreap)"
+contains "21. dry-run lists an old chief-route.* dir" "$out" "REAP temp-root $DK/chief-route.a ("
+contains "21. dry-run keeps a HIMMEL-* dir holding a registered worktree" "$out" "KEEP temp-root $DK/$HM-9001 (registered git worktree"
+out="$(TMP_REAP_REPO="$WR" dreap --apply)"; rc=$?
+check "21. apply rc 0" "$rc" 0
+for n in chief-route.a chief-route-b poller.c poller-d codex-shim.e trace-lint.f $HM-9002 $HM-9003; do absent "21. old $n reaped" "$DK/$n"; done
+exists "21. a HIMMEL-* dir holding a registered worktree kept" "$DK/$HM-9001/wt"
+exists "21. a family himmel did not make kept" "$DK/other-keep"
+fresh_disk $HM-9004 chief-route.g
+out="$(TMP_REAP_REPO="$T/no-such-repo" dreap --apply)"
+exists "21. an unreadable worktree list keeps the extended families" "$DK/$HM-9004"
+exists "21. ... chief-route.* included" "$DK/chief-route.g"
+
+echo "== 22. kept rows are not sized =="
+build_tree
+mkdir -p "$T/du-bin"; printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/du.log"\nexec %s "$@"\n' "$T" "$(command -v du)" > "$T/du-bin/du"; chmod +x "$T/du-bin/du"
+: > "$T/du.log"
+out="$(PATH="$T/du-bin:$PATH" reap)"
+contains "22. the dead session dir is sized" "$(cat "$T/du.log")" "$CL/$DEAD"
+case "$(cat "$T/du.log")" in *"$CL/$LIVE"*|*"j9001"*) echo "FAIL - 22. du ran on a kept row"; fails=$((fails+1)) ;; *) echo "ok - 22. du never ran on a live or young row" ;; esac
+
+echo "== 23. --max-reap and the status file =="
+fresh_disk run.1 run.2 run.3 run.4 run.5 run.6 run.7 run.8
+out="$(dreap --max-reap 3)"
+check "23. dry-run lists exactly 3 REAP rows" "$(printf '%s\n' "$out" | grep -c '^REAP temp-root')" 3
+absent "23. dry-run writes no status file" "$TMP_REAP_STATUS_FILE"
+out="$(dreap --apply --max-reap 3)"; rc=$?
+check "23. capped apply rc 0" "$rc" 0
+check "23. exactly 3 dirs reaped" "$(ls "$DK" | grep -c '^run\.')" 5
+contains "23. the summary says 5 remaining" "$out" "5 remaining"
+exists "23. the status file is written" "$TMP_REAP_STATUS_FILE"
+check "23. status reaped" "$(jq -r .reaped "$TMP_REAP_STATUS_FILE")" 3
+check "23. status remaining" "$(jq -r .remaining "$TMP_REAP_STATUS_FILE")" 5
+check "23. status max_reap" "$(jq -r .max_reap "$TMP_REAP_STATUS_FILE")" 3
+check "23. status last_run_at is a UTC timestamp" "$(jq -r .last_run_at "$TMP_REAP_STATUS_FILE" | grep -cE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$')" 1
+check "23. status last_drained_at is null while work remains" "$(jq -r .last_drained_at "$TMP_REAP_STATUS_FILE")" null
+check "23. the status write leaves no temp file" "$(ls -A "${TMP_REAP_STATUS_FILE%/*}" | grep -c prim-write)" 0
+out="$(dreap --apply --max-reap 100)"
+check "23. an uncapped-enough run drains" "$(ls "$DK" | grep -c '^run\.')" 0
+check "23. status remaining 0" "$(jq -r .remaining "$TMP_REAP_STATUS_FILE")" 0
+check "23. status last_drained_at set once drained" "$(jq -r '.last_drained_at | type' "$TMP_REAP_STATUS_FILE")" string
+fresh_disk run.1; rm -rf "$T/state"
+out="$(dreap --apply --max-reap 0)"; rc=$?
+check "23. --max-reap 0 reaps nothing, rc 0" "$rc:$(ls "$DK" | grep -c '^run\.')" "0:1"
+check "23. --max-reap 0 counts it remaining" "$(jq -r .remaining "$TMP_REAP_STATUS_FILE")" 1
+rm -f "$TMP_REAP_STATUS_FILE"
+out="$(reap --apply --session "$DEAD")"
+absent "23. a scoped apply does not write the status file" "$TMP_REAP_STATUS_FILE"
+out="$(reap --max-reap x)"; rc=$?
+check "23. non-numeric --max-reap rc 2" "$rc" 2
+out="$(reap --max-reap 99999999999999999999)"; rc=$?
+check "23. an oversized --max-reap rc 2" "$rc" 2
+out="$(reap --max-reap 08)"; rc=$?
+check "23. a zero-led --max-reap is decimal, not octal (rc 0)" "$rc" 0
 
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }

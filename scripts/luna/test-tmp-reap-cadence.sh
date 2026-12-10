@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2012
+# shellcheck disable=SC2015,SC2012,SC2016
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -55,6 +55,12 @@ chmod +x "$FAKE_CRONTAB"
 
 export TMP_REAP_CADENCE_CRONTAB="$FAKE_CRONTAB"
 export TMP_REAP_CADENCE_LOG="$HOME/.himmel/tmp-reap.log"
+export TMP_REAP_CADENCE_LOCK="$TMP_ROOT/locks/tmp-reap-cadence.lock"
+STUBS="$TMP_ROOT/bin"
+mkdir -p "$STUBS"
+for t in nice ionice taskpolicy; do printf '#!/bin/sh\nexit 0\n' >"$STUBS/$t"; chmod +x "$STUBS/$t"; done
+export PATH="$STUBS:$PATH"
+export TMP_REAP_CADENCE_UNAME=Linux
 
 run() { OUT="$(bash "$SCRIPT" "$@" 2>&1)"; RC=$?; }
 rows() { local n; n="$(grep -c "# HIMMEL-TmpReap$" "$CSTATE/crontab" 2>/dev/null)"; echo "${n:-0}"; }
@@ -69,6 +75,12 @@ ROW="$(grep '# HIMMEL-TmpReap$' "$CSTATE/crontab")"
 assert_contains "row is hourly" "17 * * * * " "$ROW"
 assert_contains "row runs tmp-reap.sh --apply" "$HIMMEL_ROOT/scripts/tmp-reap.sh --apply" "$ROW"
 assert_contains "row writes its output to the log" ">$TMP_REAP_CADENCE_LOG 2>&1" "$ROW"
+assert_contains "row caps each run at 5000 dirs" "tmp-reap.sh --apply --max-reap 5000 >" "$ROW"
+assert_contains "row takes the non-blocking lock through this script" "tmp-reap-cadence.sh lock -- " "$ROW"
+assert_contains "row runs at idle I/O and lowest CPU priority on Linux" "$STUBS/ionice -c3 $STUBS/nice -n 19 " "$ROW"
+TMP_REAP_CADENCE_UNAME=Darwin run arm --dry-run
+assert_contains "the macOS row uses taskpolicy -b" "$STUBS/taskpolicy -b $STUBS/nice -n 19 " "$OUT"
+case "$OUT" in *ionice*) fail "the macOS row has no ionice" "$OUT" ;; *) pass "the macOS row has no ionice" ;; esac
 assert_contains "other cron rows survive" "# HIMMEL-Other" "$(cat "$CSTATE/crontab")"
 [ -d "$HOME/.himmel" ] && pass "the log directory exists" || fail "the log directory exists"
 if grep -q HIMMEL-TmpReap "$HOME/.himmel"/*.jsonl 2>/dev/null || grep -rq HIMMEL-TmpReap "$HOME/.himmel" 2>/dev/null; then
@@ -123,6 +135,57 @@ assert_rc "the arm into an empty crontab exits 0" 0 "$RC"
 run disarm
 assert_rc "disarm of a crontab holding only its row exits 0" 0 "$RC"
 [ "$(rows)" = 0 ] && pass "the sole row is removed" || fail "the sole row is removed"
+
+echo "== lock: one run at a time, a busy lock skips the tick =="
+RAN="$TMP_ROOT/ran"
+: >"$RAN"
+run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
+assert_rc "an uncontended lock runs the command, rc 0" 0 "$RC"
+[ "$(wc -l <"$RAN" | tr -d ' ')" = 1 ] && pass "the command ran once" || fail "the command ran once" "$(cat "$RAN")"
+run lock -- sh -c 'exit 7'
+assert_rc "the command's exit code passes through" 7 "$RC"
+run lock
+assert_rc "lock without a command exits 1" 1 "$RC"
+if command -v flock >/dev/null 2>&1; then
+    flock -x "$TMP_REAP_CADENCE_LOCK" sleep 20 &
+    HOLDER=$!
+    i=0
+    while [ "$i" -lt 50 ] && flock -n "$TMP_REAP_CADENCE_LOCK" true 2>/dev/null; do sleep 0.1; i=$((i+1)); done
+    run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
+    assert_rc "a held lock skips the run, rc 0" 0 "$RC"
+    assert_contains "the skip is reported" "skipping this run" "$OUT"
+    [ "$(wc -l <"$RAN" | tr -d ' ')" = 1 ] && pass "the skipped run did not execute the command" || fail "the skipped run did not execute the command" "$(cat "$RAN")"
+    pkill -P "$HOLDER" 2>/dev/null
+    kill "$HOLDER" 2>/dev/null
+    wait "$HOLDER" 2>/dev/null
+    run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
+    [ "$(wc -l <"$RAN" | tr -d ' ')" = 2 ] && pass "the lock frees when its holder ends" || fail "the lock frees when its holder ends" "$(cat "$RAN")"
+else
+    pass "(no flock on this host: the flock path is skipped, the perl fallback below covers it)"
+fi
+export TMP_REAP_CADENCE_NO_FLOCK=1
+READY="$TMP_ROOT/holder-ready"
+rm -f "$READY"
+bash "$SCRIPT" lock -- sh -c 'echo up >"$1"; exec sleep 20' _ "$READY" &
+LIVE_PID=$!
+i=0
+while [ "$i" -lt 50 ] && [ ! -e "$READY" ]; do sleep 0.1; i=$((i+1)); done
+BASE_RAN="$(wc -l <"$RAN" | tr -d ' ')"
+run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
+assert_rc "no flock: a live holder skips the run, rc 0" 0 "$RC"
+assert_contains "no flock: the skip is reported" "skipping this run" "$OUT"
+run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
+[ "$(wc -l <"$RAN" | tr -d ' ')" = "$BASE_RAN" ] && pass "no flock: the skipped run did not execute" || fail "no flock: the skipped run did not execute" "$(cat "$RAN")"
+kill "$LIVE_PID" 2>/dev/null
+wait "$LIVE_PID" 2>/dev/null
+run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
+assert_rc "no flock: the lock frees when its holder ends" 0 "$RC"
+[ "$(wc -l <"$RAN" | tr -d ' ')" = "$((BASE_RAN + 1))" ] && pass "no flock: the freed lock ran the command" || fail "no flock: the freed lock ran the command" "$(cat "$RAN")"
+run lock -- sh -c 'exit 7'
+assert_rc "no flock: the command's exit code passes through" 7 "$RC"
+run lock -- /nonexistent/tmp-reap-cmd
+assert_rc "no flock: a command that cannot start exits 126" 126 "$RC"
+unset TMP_REAP_CADENCE_NO_FLOCK
 
 echo "== failure paths =="
 touch "$CSTATE/fail-list"

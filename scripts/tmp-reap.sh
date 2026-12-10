@@ -2,37 +2,40 @@
 # scripts/tmp-reap.sh - preserve-then-reap for the /tmp tmpfs.
 #
 #   tmp-reap.sh            dry-run (default): print the KEEP / REAP list with sizes
-#   tmp-reap.sh --apply    archive what is worth keeping, then reap
+#   tmp-reap.sh --apply [--max-reap N]   archive what is worth keeping, then reap at most N dirs (rest = remaining)
 #
 # Scanned (TMP_REAP_TMP_ROOT, default /tmp; judge dirs also under the disk temp root below):
 #   <root>/claude-<uid>/<project>/<session-uuid>   per-session scratch
 #   <root>/claude-<uid>/j<NNNN>[a-z]               judge dirs
 #   <root>/<fixture family>.*                      leaked test fixtures
 # and the disk temp root (HIMMEL_TMP_ROOT, default ~/himmel_tmp; scripts/lib/himmel-tmp.sh):
-#   run.*, quiet-run-*.log, session.*/<entry>     unused for 2 h
+#   run.*, quiet-run-*.log, chief-route.*|-*, poller.*|-*, codex-shim.*, trace-lint.*, HIMMEL-* (no git worktree), session.*/<entry>   unused for 2 h
 #   session.*                                      whole, idle 14 d and named by no at/cron job
-# Overrides (tests use them and never touch the real paths):
-#   HIMMEL_TMP_ROOT, TMP_REAP_CRONTAB / TMP_REAP_ATQ / TMP_REAP_AT (default crontab, atq, at),
-#   TMP_REAP_TMP_ROOT, TMP_REAP_ARCHIVE_ROOT (default ~/.himmel/eval/archive),
-#   TMP_REAP_SESSIONS_DIR (default ~/.claude/sessions),
-#   TMP_REAP_PROC (default /proc, the census walk root),
-#   TMP_REAP_UID (default $(id -u), the uid census compares /proc owners against).
+# Overrides (tests use them and never touch the real paths): HIMMEL_TMP_ROOT, TMP_REAP_TMP_ROOT, TMP_REAP_ARCHIVE_ROOT
+#   (default ~/.himmel/eval/archive), TMP_REAP_SESSIONS_DIR (~/.claude/sessions), TMP_REAP_PROC (/proc), TMP_REAP_UID, TMP_REAP_CRONTAB /
+#   TMP_REAP_ATQ / TMP_REAP_AT, TMP_REAP_STATUS_FILE (~/.himmel/state/tmp-reap-last.json), TMP_REAP_T3_BIN (~/.t3/bin/t3),
+#   TMP_REAP_REPO (git repo whose worktrees are kept), TMP_REAP_PLATFORM (uname -s; Darwin reads ps eww + lsof, not /proc).
 #
 # Preserve first: a whitelist copy (self-eval corpora and per-PR verdicts, under
 # 5 MB, never a checkout dir) into <archive>/<YYYY-MM>/<kind>/<id>/ plus one
 # MANIFEST.jsonl row per file. A session/judge dir whose preserve pass wrote no
-# manifest row is never reaped. Never guess: when unsure, keep.
-# Delete order: fixtures, then judge dirs, then dead-session scratch by size.
+# manifest row is never reaped. Never guess: when unsure, keep. Delete order: fixtures, judge dirs, dead-session scratch by size.
+# A live process's TMPDIR= / HIMMEL_*_DIR= keeps the dir it names; a t3-* judge dir is kept while its T3 thread is unsettled.
+# An unscoped --apply writes the status file atomically: reaped / kept / remaining counts and the last run times.
 #
 # shellcheck disable=SC2086  # word-splitting a /proc line and a jq row into positionals is the point
 set -u
 
-usage() { echo "usage: tmp-reap.sh [--dry-run|--apply] [--judge <pr-number>] [--session <uuid>]" ; }
-APPLY=0; SCOPE_JUDGE=""; SCOPE_SESSION=""
+usage() { echo "usage: tmp-reap.sh [--dry-run|--apply] [--max-reap <N>] [--judge <pr-number>] [--session <uuid>]" ; }
+APPLY=0; SCOPE_JUDGE=""; SCOPE_SESSION=""; MAX_REAP=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --dry-run) ;;
         --apply) APPLY=1 ;;
+        --max-reap) shift; MAX_REAP="${1:-}"
+                   case "$MAX_REAP" in ''|*[!0-9]*) usage >&2; exit 2 ;; esac
+                   [ "${#MAX_REAP}" -le 9 ] || { usage >&2; exit 2; }
+                   MAX_REAP=$((10#$MAX_REAP)) ;;
         -h|--help) usage; exit 0 ;;
         --judge)   shift; SCOPE_JUDGE="${1:-}"
                    case "$SCOPE_JUDGE" in ''|*[!0-9]*) usage >&2; exit 2 ;; esac ;;
@@ -44,7 +47,8 @@ while [ "$#" -gt 0 ]; do
 done
 SCOPED=0; [ -n "$SCOPE_JUDGE$SCOPE_SESSION" ] && SCOPED=1
 command -v jq >/dev/null 2>&1 || { echo "tmp-reap: jq is required" >&2; exit 2; }
-if [ "$APPLY" = 1 ] && [ ! -r /proc/self/stat ]; then echo "tmp-reap: /proc is unreadable, refusing --apply" >&2; exit 2; fi
+DARWIN=0; case "${TMP_REAP_PLATFORM:-$(uname -s 2>/dev/null)}" in Darwin|darwin) DARWIN=1 ;; esac
+if [ "$APPLY" = 1 ] && [ "$DARWIN" = 0 ] && [ ! -r /proc/self/stat ]; then echo "tmp-reap: /proc is unreadable, refusing --apply" >&2; exit 2; fi
 
 TMP_ROOT="${TMP_REAP_TMP_ROOT:-/tmp}"
 CLAUDE_ROOT="$TMP_ROOT/claude-$(id -u)"
@@ -54,6 +58,7 @@ DISK_ROOT=""; DISK_ALIAS=""
 if . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/himmel-tmp.sh" 2>/dev/null; then
     DISK_ROOT="$(himmel_tmp_root)" || DISK_ROOT=""
 fi
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/prim.sh" 2>/dev/null || { echo "tmp-reap: scripts/lib/prim.sh is required" >&2; exit 2; }
 DISK_ALIAS="$DISK_ROOT"
 if [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ]; then DISK_ROOT="$(cd "$DISK_ROOT" && pwd -P)" || DISK_ROOT=""; fi
 [ "$DISK_ROOT" != "$TMP_ROOT" ] || DISK_ROOT=""
@@ -70,6 +75,12 @@ FAMILIES="mog-run.* mog-home.* himmel-git-empty-template.* himmel-fixture.* himm
 DISK_AGE_MIN=120
 DISK_SESSION_IDLE_MIN=20160
 if [ "$SCOPED" = 1 ]; then FAMILIES=""; SESSION_AGE=0; fi
+HERE_REAP="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+REPO="${TMP_REAP_REPO:-$HERE_REAP/..}"
+STATUS_FILE="${TMP_REAP_STATUS_FILE:-$HOME/.himmel/state/tmp-reap-last.json}"
+T3_BIN="${TMP_REAP_T3_BIN:-$HOME/.t3/bin/t3}"
+USED=0; REMAINING=0; KEPT=0
+budget() { [ -z "$MAX_REAP" ] || [ "$USED" -lt "$MAX_REAP" ]; }
 
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo "$NOW"; }
 sha() {
@@ -97,7 +108,7 @@ if [ -d "$SESSIONS" ]; then
         row="$(jq -r '[.sessionId // "", (.pid // "" | tostring), (.procStart // "" | tostring)] | join(" ")' "$f" 2>/dev/null)" || continue
         set -f; set -- $row; set +f
         [ "$#" -eq 3 ] || continue
-        if [ -d "/proc/$2" ] && [ "$(proc_start "$2")" = "$3" ]; then
+        if { [ "$DARWIN" = 1 ] && kill -0 "$2" 2>/dev/null; } || { [ "$DARWIN" = 0 ] && [ -d "/proc/$2" ] && [ "$(proc_start "$2")" = "$3" ]; }; then
             LIVE_IDS="$LIVE_IDS
 $1"; LIVE_PIDS="$LIVE_PIDS $2"; continue
         fi
@@ -136,8 +147,31 @@ detached() {
     done
     return 1
 }
+ENV_GREP='^(TMPDIR|HIMMEL_[A-Z0-9_]*_DIR)='
+census_darwin_raw() {
+    local me="${TMP_REAP_UID:-$(id -u)}" psout lsout p
+    psout="$(ps eww -ax -o command= 2>/dev/null)" || psout=""
+    lsout="$(lsof -n -P -u "$me" -Fn 2>/dev/null)"
+    if [ -z "$psout" ] || [ -z "$lsout" ]; then
+        echo "tmp-reap: ps eww / lsof read no process (or ps failed); refusing --apply" >&2
+        [ "$APPLY" = 1 ] && exit 2
+        return 0
+    fi
+    printf '%s\n' "$psout" | sed 's/^/@@ps /'
+    printf '%s\n' "$psout" | tr ' ' '\n'
+    printf '%s\n' "$lsout" | sed -n 's/^n//p' | while IFS= read -r p; do
+        printf '%s\n' "$p"
+        case "$p" in /private/*) printf '%s\n' "${p#/private}" ;; esac
+    done
+    printf '%s\n' "$psout" | tr ' ' '\n' | grep -E "$ENV_GREP" | sed 's/^[^=]*=/@@env /'
+}
 census() {
     local proc="${TMP_REAP_PROC:-/proc}" me="${TMP_REAP_UID:-$(id -u)}" raw same other det o st
+    if [ "$DARWIN" = 1 ]; then
+        raw="$(census_darwin_raw)" || exit 2
+        census_finish "$raw"
+        return 0
+    fi
     if [ ! -d "$proc" ]; then
         echo "tmp-reap: census root $proc is not a directory; refusing" >&2
         [ "$APPLY" = 1 ] && exit 2
@@ -163,11 +197,20 @@ census() {
             for fd in "$p"/fd/*; do [ -e "$fd" ] && readlink "$fd" 2>/dev/null; done
         done
         cat "$proc"/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n'
+        for p in "$proc"/[0-9]*; do
+            [ -r "$p/environ" ] && { tr '\0' '\n' < "$p/environ"; } 2>/dev/null | grep -E "$ENV_GREP" | sed 's/^[^=]*=/@@env /'
+        done
     )"
+    census_finish "$raw"
+}
+census_finish() {
+    local raw="$1" same other det
     same="$(printf '%s\n' "$raw" | grep -c '^@@unread same$')"
     other="$(printf '%s\n' "$raw" | grep -c '^@@unread other$')"
     det="$(printf '%s\n' "$raw" | grep -c '^@@unread detached$')"
-    OPEN_PATHS="$(printf '%s\n' "$raw" | grep -v '^@@unread ' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"} | sort -u)"
+    OPEN_PATHS="$(printf '%s\n' "$raw" | grep -v '^@@' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"} | sort -u)"
+    PS_TEXT="$(printf '%s\n' "$raw" | sed -n 's/^@@ps //p')"
+    ENV_ROOTS="$(printf '%s\n' "$raw" | sed -n 's/^@@env //p' | sed 's#/*$##' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"} | sort -u)"
     if [ "$other" -gt 0 ] && [ "$CENSUS_WARNED" = 0 ]; then
         echo "WARN tmp-reap: $other other-uid /proc entries unreadable (expected on a multi-user host; not checked)" >&2
     fi
@@ -184,13 +227,83 @@ census() {
     CENSUS_WARNED=1
 }
 census
+env_named() {
+    local r
+    [ -n "$ENV_ROOTS" ] || return 1
+    while IFS= read -r r; do
+        case "$r" in "$TMP_ROOT"|"$DISK_ROOT"|"$DISK_ALIAS"|"$CLAUDE_ROOT") continue ;; esac
+        case "$r" in "$1"|"$1"/*) return 0 ;; esac
+        case "$1" in "$r"/*) return 0 ;; esac
+    done <<EOF
+$ENV_ROOTS
+EOF
+    return 1
+}
 in_use() {
     local p
+    env_named "$1" && return 0
+    [ -z "$PS_TEXT" ] || case "$PS_TEXT" in *"$1"*) return 0 ;; esac
     [ -n "$OPEN_PATHS" ] || return 1
     while IFS= read -r p; do
         case "$p" in "$1"|"$1"/*) return 0 ;; esac
     done <<EOF
 $OPEN_PATHS
+EOF
+    return 1
+}
+
+T3_READ=0; T3_STATE=absent; T3_HASHES=""
+t3_read() {
+    local list ids id h
+    T3_READ=1
+    [ -x "$T3_BIN" ] || return 0
+    T3_STATE=unknown
+    list="$("$T3_BIN" thread list --json --project "$REPO" 2>/dev/null)" || return 0
+    printf '%s' "$list" | jq -e 'type == "array" and all(.[]; (.threadId | type) == "string")' >/dev/null 2>&1 || return 0
+    ids="$(printf '%s' "$list" | jq -r '.[] | select(.settled != true) | .threadId' 2>/dev/null)" || return 0
+    while IFS= read -r id; do
+        [ -n "$id" ] || continue
+        h="$(printf '%s' "$id" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -c1-16)"
+        [ "${#h}" -eq 16 ] || return 0
+        T3_HASHES="$T3_HASHES
+$h"
+    done <<EOF
+$ids
+EOF
+    T3_STATE=ok
+}
+t3_unsettled() {
+    [ "$T3_READ" = 1 ] || t3_read
+    case "$T3_STATE" in
+        absent) return 1 ;;
+        ok) case "$T3_HASHES
+" in *"
+${1##*-}
+"*) return 0 ;; esac; return 1 ;;
+    esac
+    return 0
+}
+
+WT_READ=0; WT_PATHS=""; WT_UNKNOWN=0
+wt_protected() {
+    local out w c
+    if [ "$WT_READ" = 0 ]; then
+        WT_READ=1
+        if out="$(git -C "$REPO" worktree list --porcelain 2>/dev/null)"; then
+            WT_PATHS="$(printf '%s\n' "$out" | sed -n 's/^worktree //p')"
+        else
+            WT_UNKNOWN=1
+        fi
+    fi
+    [ "$WT_UNKNOWN" = 0 ] || return 0
+    [ -n "$WT_PATHS" ] || return 1
+    c="$(cd "$1" 2>/dev/null && pwd -P)" || c="$1"
+    while IFS= read -r w; do
+        case "$w" in "$1"|"$1"/*|"$c"|"$c"/*) return 0 ;; esac
+        case "$1" in "$w"/*) return 0 ;; esac
+        case "$c" in "$w"/*) return 0 ;; esac
+    done <<EOF
+$WT_PATHS
 EOF
     return 1
 }
@@ -249,21 +362,21 @@ EOF
 }
 
 CANDS=""
-note_keep() { printf 'KEEP %-8s %8sK %s (%s)\n' "$1" "$2" "$3" "$4"; }
+note_keep() { KEPT=$((KEPT+1)); printf 'KEEP %-8s %9s %s (%s)\n' "$1" "-" "$2" "$3"; }
 add_reap() { CANDS="$CANDS
 $1 $2 $3 $4 $5"; }
 consider() {
-    local tier="$1" kind="$2" id="$3" path="$4" min_age="$5" live="$6" kb age
+    local tier="$1" kind="$2" id="$3" path="$4" min_age="$5" live="$6" age
     [ -d "$path" ] && [ ! -L "$path" ] || return 0
-    kb="$(size_kb "$path")"
     if [ "$live" = 1 ]; then
-        if [ "$kind" = judge ]; then note_keep "$kind" "$kb" "$path" "live judge holder"; else note_keep "$kind" "$kb" "$path" "live session"; fi
+        if [ "$kind" = judge ]; then note_keep "$kind" "$path" "live judge holder"; else note_keep "$kind" "$path" "live session"; fi
         return 0
     fi
-    if in_use "$path"; then note_keep "$kind" "$kb" "$path" "process cwd/fd under it"; return 0; fi
+    if [ "$live" = 2 ]; then note_keep "$kind" "$path" "unsettled T3 thread"; return 0; fi
+    if in_use "$path"; then note_keep "$kind" "$path" "process cwd/fd under it"; return 0; fi
     age=$((NOW - $(mtime "$path")))
-    if [ "$age" -lt "$min_age" ]; then note_keep "$kind" "$kb" "$path" "younger than ${min_age}s"; return 0; fi
-    add_reap "$tier" "$kb" "$kind" "$id" "$path"
+    if [ "$age" -lt "$min_age" ]; then note_keep "$kind" "$path" "younger than ${min_age}s"; return 0; fi
+    add_reap "$tier" "$(size_kb "$path")" "$kind" "$id" "$path"
 }
 
 if [ -d "$CLAUDE_ROOT" ]; then
@@ -285,8 +398,10 @@ for JROOT in "$CLAUDE_ROOT" ${DISK_ROOT:+"$DISK_ROOT/claude-$(id -u)"}; do
     elif [ -n "$SCOPE_JUDGE" ]; then set -- "$JROOT/j$SCOPE_JUDGE" "$JROOT/j$SCOPE_JUDGE"[a-z]
     else set --; fi
     for d in "$@"; do
+        [ -d "$d" ] || continue
         jlive=0; jage="$JUDGE_AGE"
         case "$(judge_holder "$d")" in live) jlive=1 ;; dead) jage=0 ;; esac
+        case "${d##*/}" in t3-*) [ "$jlive" = 1 ] || ! t3_unsettled "$d" || jlive=2 ;; esac
         if [ -f "$d/.verdict-written" ] && [ ! -L "$d/.verdict-written" ]; then jlive=0; jage=0; fi
         consider 2 judge "${d##*/}" "$d" "$jage" "$jlive"
     done
@@ -305,10 +420,18 @@ for fam in $FAMILIES; do
     done
     all="$(find "$TMP_ROOT" -maxdepth 1 -type d -name "$fam" -user "$(id -un)" 2>/dev/null | wc -l | tr -d ' ')"
     kept=$((all - n))
+    if [ -n "$MAX_REAP" ] && [ "$n" -gt $((MAX_REAP - USED)) ]; then
+        room=$((MAX_REAP - USED)); REMAINING=$((REMAINING + n - room))
+        list="$(printf '%s' "$list" | head -n "$room")"; [ "$room" -eq 0 ] || list="$list
+"
+        n=$room
+    fi
+    KEPT=$((KEPT + kept))
     if [ "$n" -eq 0 ]; then
         [ "$kept" -eq 0 ] || printf 'KEEP fixture  %s: %d kept (young or in use)\n' "$fam" "$kept"
         continue
     fi
+    USED=$((USED + n))
     kb="$(printf '%s' "$list" | tr '\n' '\0' | LC_ALL=C xargs -0 du -sck 2>/dev/null | awk -F'\t' '$2 == "total" { s += $1 } END { print s + 0 }')"
     fix_total=$((fix_total + ${kb:-0}))
     if [ "$APPLY" = 1 ]; then
@@ -359,18 +482,27 @@ disk_named() {
 disk_alias() { printf '%s\n' "$DISK_ALIAS${1#"$DISK_ROOT"}"; }
 disk_in_use() { in_use "$1" || in_use "$(disk_alias "$1")"; }
 disk_reap() {
+    if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
+    USED=$((USED+1))
     if [ "$APPLY" = 0 ]; then printf 'REAP temp-root %s (%s, dry-run)\n' "$1" "$2"; return 0; fi
     if rm -rf -- "$1"; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
     else printf 'SKIP temp-root %s (rm failed)\n' "$1"; failed=$((failed+1)); fi
 }
 disk_entry() {
-    if disk_in_use "$1"; then printf 'KEEP temp-root %s (process cwd/fd/argv under it)\n' "$1"; return 0; fi
-    if young "$1" "$DISK_AGE_MIN"; then printf 'KEEP temp-root %s (changed in the last %d min)\n' "$1" "$DISK_AGE_MIN"; return 0; fi
+    if disk_in_use "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (process cwd/fd/argv under it)\n' "$1"; return 0; fi
+    if young "$1" "$DISK_AGE_MIN"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (changed in the last %d min)\n' "$1" "$DISK_AGE_MIN"; return 0; fi
     disk_reap "$1" "unused ${DISK_AGE_MIN} min"
 }
-if [ "$SCOPED" = 0 ] && [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ]; then
+disk_family_entry() {
+    if wt_protected "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (registered git worktree, or the worktree list is unreadable)\n' "$1"; return 0; fi
+    disk_entry "$1"
+}
+disk_sweep() {
+    [ "$SCOPED" = 0 ] && [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ] || return 0
     me_uid="$(id -u)"
-    for e in "$DISK_ROOT"/run.* "$DISK_ROOT"/quiet-run-*.log "$DISK_ROOT"/session.*; do
+    for e in "$DISK_ROOT"/run.* "$DISK_ROOT"/quiet-run-*.log "$DISK_ROOT"/session.* \
+             "$DISK_ROOT"/chief-route.* "$DISK_ROOT"/chief-route-* "$DISK_ROOT"/poller.* "$DISK_ROOT"/poller-* \
+             "$DISK_ROOT"/codex-shim.* "$DISK_ROOT"/trace-lint.* "$DISK_ROOT"/HIMMEL-*; do
         [ -e "$e" ] || [ -L "$e" ] || continue
         [ "$(owner "$e")" = "$me_uid" ] || continue
         case "${e##*/}" in
@@ -384,13 +516,16 @@ if [ "$SCOPED" = 0 ] && [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ]; then
                     disk_entry "$k"
                 done
                 ;;
-            *) disk_entry "$e" ;;
+            run.*|quiet-run-*) disk_entry "$e" ;;
+            *) disk_family_entry "$e" ;;
         esac
     done
-fi
+}
 
 while read -r tier kb kind id path; do
     [ -n "$path" ] || continue
+    if ! budget; then REMAINING=$((REMAINING+1)); continue; fi
+    USED=$((USED+1))
     total=$((total + kb))
     if [ "$APPLY" = 0 ]; then
         printf 'REAP %-8s %8sK %s (dry-run)\n' "$kind" "$kb" "$path"
@@ -412,6 +547,7 @@ while read -r tier kb kind id path; do
 done <<EOF
 $SORTED
 EOF
+disk_sweep
 
 if [ "$APPLY" = 1 ] && [ "$SCOPED" = 0 ] && [ -d "$CLAUDE_ROOT" ]; then
     for f in "$CLAUDE_ROOT"/cache-break-state-*.json; do
@@ -427,9 +563,23 @@ if [ "$APPLY" = 1 ] && [ "$SCOPED" = 0 ] && [ -d "$CLAUDE_ROOT" ]; then
     done
 fi
 
+write_status() {
+    local prev="" drained="" now_iso
+    now_iso="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    [ -f "$STATUS_FILE" ] && drained="$(jq -r '.last_drained_at // empty' "$STATUS_FILE" 2>/dev/null)"
+    [ "$REMAINING" -ne 0 ] || [ "$failed" -ne 0 ] || drained="$now_iso"
+    prev="$(jq -cn --arg at "$now_iso" --argjson epoch "$NOW" --arg drained "$drained" --arg max "$MAX_REAP" \
+        --argjson reaped "$reaped" --argjson failed "$failed" --argjson kept "$KEPT" --argjson remaining "$REMAINING" \
+        '{last_run_at:$at, last_run_epoch:$epoch, last_drained_at:(if $drained == "" then null else $drained end),
+          max_reap:(if $max == "" then null else ($max | tonumber) end), reaped:$reaped, failed:$failed, kept:$kept, remaining:$remaining}')" || return 1
+    mkdir -p "${STATUS_FILE%/*}" && printf '%s\n' "$prev" | atomic_write "$STATUS_FILE"
+}
 if [ "$APPLY" = 1 ]; then
-    printf 'tmp-reap: reaped %d dir(s), %d skipped, %dK considered\n' "$reaped" "$failed" "$total"
+    printf 'tmp-reap: reaped %d dir(s), %d skipped, %dK considered, %d kept, %d remaining\n' "$reaped" "$failed" "$total" "$KEPT" "$REMAINING"
+    if [ "$SCOPED" = 0 ] && ! write_status; then
+        echo "WARN tmp-reap: could not write $STATUS_FILE" >&2
+    fi
     [ "$failed" -eq 0 ]
 else
-    printf 'tmp-reap: dry-run, %dK reapable (re-run with --apply to archive then reap)\n' "$total"
+    printf 'tmp-reap: dry-run, %dK reapable, %d kept, %d beyond --max-reap (re-run with --apply to archive then reap)\n' "$total" "$KEPT" "$REMAINING"
 fi
