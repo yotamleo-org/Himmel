@@ -33,7 +33,8 @@ while [ "$#" -gt 0 ]; do
         --dry-run) ;;
         --apply) APPLY=1 ;;
         --max-reap) shift; MAX_REAP="${1:-}"
-                   case "$MAX_REAP" in ''|*[!0-9]*) usage >&2; exit 2 ;; esac ;;
+                   case "$MAX_REAP" in ''|*[!0-9]*) usage >&2; exit 2 ;; esac
+                   MAX_REAP=$((10#$MAX_REAP)) ;;
         -h|--help) usage; exit 0 ;;
         --judge)   shift; SCOPE_JUDGE="${1:-}"
                    case "$SCOPE_JUDGE" in ''|*[!0-9]*) usage >&2; exit 2 ;; esac ;;

@@ -677,6 +677,8 @@ out="$(reap --apply --session "$DEAD")"
 absent "23. a scoped apply does not write the status file" "$TMP_REAP_STATUS_FILE"
 out="$(reap --max-reap x)"; rc=$?
 check "23. non-numeric --max-reap rc 2" "$rc" 2
+out="$(reap --max-reap 08)"; rc=$?
+check "23. a zero-led --max-reap is decimal, not octal (rc 0)" "$rc" 0
 
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }

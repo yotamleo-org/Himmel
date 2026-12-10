@@ -51,7 +51,7 @@ cmd_lock() {
     owner="$(cat "$LOCK.d/pid" 2>/dev/null)" || owner=""
     case "$owner" in
       '' | *[!0-9]*)
-        [ -n "$(find "$LOCK.d" -maxdepth 0 -mmin +10 2>/dev/null)" ] || { echo "tmp-reap-cadence: $LOCK.d is being taken; skipping this run"; exit 0; } ;;
+        [ -n "$(find "$LOCK.d" -prune -mmin +10 2>/dev/null)" ] || { echo "tmp-reap-cadence: $LOCK.d is being taken; skipping this run"; exit 0; } ;;
       *) if kill -0 "$owner" 2>/dev/null; then echo "tmp-reap-cadence: a previous run (pid $owner) holds $LOCK.d; skipping this run"; exit 0; fi ;;
     esac
     [ "${stale_tried:-0}" -eq 0 ] || { echo "tmp-reap-cadence: cannot take $LOCK.d; skipping this run"; exit 0; }
