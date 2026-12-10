@@ -124,7 +124,7 @@ writes() { grep -E '^\["(create|link|edit|transition)"' "$R/argv.log" 2>/dev/nul
 calls() { grep -E "^\[\"$1\"" "$R/argv.log" 2>/dev/null | grep -vc '"--check"'; }
 checks() { grep -E '^\["create"' "$R/argv.log" 2>/dev/null | grep -c '"--check"'; }
 nth() { grep -E "^\[\"$1\"" "$R/argv.log" 2>/dev/null | grep -v '"--check"' | sed -n "$2p"; }
-run() { OUT="$(bash "$SUT" "$@" --jira-cli "$R/stub.cjs" 2>&1)"; RC=$?; }
+run() { local p="$1"; shift; OUT="$(bash "$SUT" --plan "$p" "$@" --jira-cli "$R/stub.cjs" 2>&1)"; RC=$?; }
 run_raw() { OUT="$(bash "$SUT" "$@" --jira-cli "$R/stub.cjs" 2>&1)"; RC=$?; }
 sha_of() { python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
 stub_plan_re() {

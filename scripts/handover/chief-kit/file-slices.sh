@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # file-slices.sh: files a signed plan's `## S<id>:` sections as seven-section slice tickets under a parent.
-# A dry run by default (it only reads Jira); --apply files the NEW slices once, in dependency order.
+# A dry run by default (reads Jira only); --apply files NEW slices once, in dependency order. --plan is the signed plan path spec-check's PLAN line prints, never a copy.
 #
-# USAGE  file-slices.sh <plan.md> --parent KEY [--skip ID,...] [--proposed-version V] [--apply] [--jira-cli PATH]
+# USAGE  file-slices.sh --plan <plan.md> --parent KEY [--skip ID,...] [--proposed-version V] [--apply] [--jira-cli PATH]
 #   --parent KEY          an Epic gets the slices as children (--parent); any other type as --follow-up-of
 #   --skip ID,...         slice ids that get no ticket (shipped or dispatched under the parent)
 #   --proposed-version V  placement for every NEW slice; an Epic parent without it is refused
@@ -26,7 +26,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 git_env_scrub
 
 python3 -I - "$HERE" "$@" <<'PY'
-import atexit, json, os, re, shutil, subprocess, sys, tempfile
+import atexit, hashlib, json, os, re, shutil, subprocess, sys, tempfile
 
 sys.stdout.reconfigure(encoding='utf-8')
 HERE = sys.argv[1]
@@ -35,8 +35,9 @@ POLICY = os.path.join(REPO, 'marketplace', 'plugins', 'himmel-ops', 'scripts', '
 sys.path.insert(0, HERE)
 import holds
 
-USAGE = 'usage: file-slices.sh <plan.md> --parent KEY [--skip ID,...] [--proposed-version V] [--apply] [--jira-cli PATH]'
+USAGE = 'usage: file-slices.sh --plan <plan.md> --parent KEY [--skip ID,...] [--proposed-version V] [--apply] [--jira-cli PATH]'
 KEY_RE = r'[A-Z][A-Z0-9]*-\d+'
+PLAN_RE = r'^PLAN (?P<key>\S+) (?P<path>.+) (?P<sha>[0-9a-f]{64}) (?P<id>\S+)$'
 
 
 def usage(msg=''):
@@ -53,12 +54,14 @@ apply = False
 i = 0
 while i < len(args):
     a = args[i]
-    if a in ('--parent', '--skip', '--proposed-version', '--jira-cli'):
+    if a in ('--plan', '--parent', '--skip', '--proposed-version', '--jira-cli'):
         if i + 1 >= len(args):
             usage(a + ' needs a value')
         v = args[i + 1]
         i += 2
-        if a == '--parent':
+        if a == '--plan':
+            plan = v
+        elif a == '--parent':
             parent = v
         elif a == '--skip':
             skip = [s.strip() for s in v.split(',') if s.strip()]
@@ -71,12 +74,11 @@ while i < len(args):
         i += 1
     elif a.startswith('-'):
         usage('unknown flag ' + a)
-    elif plan is None:
-        plan = a
-        i += 1
     else:
-        usage('one plan only')
-if not plan or not parent:
+        usage('the plan goes in --plan PATH, not as an argument: ' + a)
+if not plan:
+    usage('--plan PATH is required')
+if not parent:
     usage()
 if not re.fullmatch(KEY_RE, parent):
     usage('--parent takes a ticket key, not ' + parent)
@@ -86,9 +88,11 @@ if cli is None:
         usage('no default Jira CLI (%s): pass --jira-cli' % g.stderr.strip())
     cli = os.path.join(os.path.dirname(g.stdout.strip()), 'scripts', 'jira', 'dist', 'index.js')
 try:
-    text = open(plan, encoding='utf-8').read()
-except OSError as e:
+    raw = open(plan, 'rb').read()
+    text = raw.decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
+except (OSError, UnicodeDecodeError) as e:
     usage('cannot read the plan: %s' % e)
+plan_sha = hashlib.sha256(raw).hexdigest()
 plan_abs = os.path.abspath(plan)
 plan_file = os.path.basename(plan)
 
@@ -282,12 +286,27 @@ rows = [x.split('\t') for x in r.stdout.splitlines() if re.match(KEY_RE + '\t', 
 if len(rows) >= 500:
     refuse_run('the search returned %d rows; the list may be cut' % len(rows))
 
-r = jira('release', 'spec-check', parent)
+r = jira('release', 'spec-check', parent, '--plan', plan_abs)
 sig_line = r.stdout.strip().splitlines()[0] if r.stdout.strip() else '(no line, exit %d)' % r.returncode
 sig = re.match(r'^SPEC ok (\S+) (\S+)(?: (\S+))?', sig_line) if r.returncode == 0 else None
 spec_path = sig.group(2) if sig else ''
 oid = (sig.group(3) or '') if sig else ''
 signed = bool(sig and sig.group(1) == parent and spec_line and os.path.basename(spec_path) in spec_line)
+pl = None
+for w in r.stderr.splitlines():
+    m = re.fullmatch(PLAN_RE, w)
+    if m and m.group('key') == parent:
+        pl = m
+        break
+if not sig or sig.group(1) != parent:
+    first = r.stdout.strip().splitlines()[0] if r.stdout.strip() else '(no line)'
+    bind_why = 'spec-check --plan did not answer SPEC ok for %s with exit 0 (exit %d: %s); its stderr is above' % (parent, r.returncode, first)
+elif not pl:
+    bind_why = 'spec-check printed no PLAN line for %s' % parent
+elif pl.group('sha') != plan_sha:
+    bind_why = 'the plan bytes parsed here have sha256 %s, not the checked %s; the plan changed while it was checked' % (plan_sha, pl.group('sha'))
+else:
+    bind_why = None
 
 print('file-slices: plan %s parent %s (%s, Sector "%s")%s signed: %s' % (
     plan, parent, ptype, sector, ' proposed-version %s' % version if version else '', sig_line))
@@ -296,6 +315,8 @@ for w in r.stderr.splitlines():
         print(w)
 if revision is None:
     print('NOTE: plan has no revision')
+if bind_why:
+    refuse_run('binding: ' + bind_why)
 
 filed = {}
 bad = []
