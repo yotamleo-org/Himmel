@@ -72,6 +72,8 @@ echo "usage-compute $*" >> "$SS_UCALLS"
 flock -n "$SS_STATE.lock" true; echo "lock-probe rc=$?" >> "$SS_UCALLS"
 [ -z "${SS_T_UOUT:-}" ] || echo "$SS_T_UOUT"
 [ -z "${SS_T_USTATE:-}" ] || echo "state-during-compute: $(cat "$SS_STATE" 2>/dev/null)" >> "$SS_UCALLS"
+[ -z "${SS_T_UERR:-}" ] || echo "$SS_T_UERR" >&2
+[ -z "${SS_T_URACE:-}" ] || echo "BEHIND:pending" > "$SS_STATE"
 exit "${SS_T_URC:-0}"
 EOF2
 cat > "$W/timeout" <<'EOF2'
@@ -463,7 +465,8 @@ SS_T_URC=3 run "$W/ver-current" docs/x.md
 check "31 sync rc" "$rc" 0
 contains "31 failed compute reported" "$out" "STEP usage_compute rc=3"
 contains "31 station still ok" "$out" "STATION=OK"
-check "31 state still ok" "$(cat "$SS_STATE")" "ok"
+check "31 a failed compute leaves the station value but marks the state" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
+contains "31 and prints the health line" "$out" "HEALTH CRITICAL usage last_rc=3"
 SS_T_URC=124 run "$W/ver-current" docs/x.md
 contains "31 timed-out compute reported" "$out" "STEP usage_compute rc=124"
 contains "31 station still ok after a timeout" "$out" "STATION=OK"
@@ -644,42 +647,53 @@ heal "BEHIND:jira_cli" "$W/ver-heal-behind"
 contains "R2d control: the heal ran" "$calls" "update --only jira_cli"
 lacks "R2d control: no marker, no bypass step" "$calls" "bypass_daemon"
 
+. "$HERE/../../lib/state-health.sh" || exit 1
+
 STORE_FILE="$HIMMEL_USAGE_STORE/build-checkpoint.json"
-printf 'usage\t%s\t3600\ncache_health\t%s\t5400\n' "$STORE_FILE" "$W/no-such-cache-history" > "$W/stores.tsv"
-export SS_STORES="$W/stores.tsv"
+printf 'usage\tactive\t1800\t3600\t%s\tusage\tw\t-\to\ncache_health\tscheduled\t3600\t5400\t%s\tcache_health\tw\t-\to\n' "$STORE_FILE" "$W/no-such-cache-history" > "$W/hreg.tsv"
+export SS_STATE_HEALTH_REGISTRY="$W/hreg.tsv"
 age_store() { mkdir -p "$HIMMEL_USAGE_STORE"; echo '{}' > "$STORE_FILE"; touch -d "$1 seconds ago" "$STORE_FILE"; }
-rm -rf "$HIMMEL_USAGE_STORE"; age_store 7200
+rm -rf "$HIMMEL_USAGE_STORE" "$W/health"; age_store 7200
+mkdir -p "$HIMMEL_USAGE_STORE/.lock"
 run "$W/ver-current" docs/x.md
-contains "43 a store two hours old past a one hour limit warns with its age" "$out" "WARN usage stale age=72"
+contains "43 a store two hours old past a one hour limit is a CRITICAL health line" "$out" "HEALTH CRITICAL usage stale 12"
 contains "43 and the state names it, so the tick shows it" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
 check "43 the sync still exits 0" "$rc" 0
 lacks "43 an entry whose file does not exist is quiet" "$out" "cache_health"
-: > "$SS_UCALLS"; mkdir -p "$HIMMEL_USAGE_STORE/.lock"
-run "$W/ver-current" docs/x.md
-contains "43 a locked store is still checked" "$out" "WARN usage stale"
-rm -rf "$HIMMEL_USAGE_STORE/.lock"
 run "$W/ver-behind" docs/x.md
 contains "43 a behind component keeps its name beside the stale store" "$(cat "$SS_STATE")" "BEHIND:luna_template,codex,usage_stale"
-age_store 600
+rm -rf "$HIMMEL_USAGE_STORE/.lock" "$W/health"; age_store 600
 run "$W/ver-current" docs/x.md
-lacks "43 control: a store ten minutes old does not warn" "$out" "WARN"
+lacks "43 control: a store ten minutes old and a clean build print no health line" "$out" "HEALTH"
 check "43 control: and the state reads ok" "$(cat "$SS_STATE")" "ok"
-SS_T_URC=124 run "$W/ver-current" docs/x.md
-contains "44 a non-zero compute rc is a WARN line" "$out" "WARN usage_compute rc=124"
-check "44 a fresh store keeps the state ok" "$(cat "$SS_STATE")" "ok"
+check "43 control: a clean build records rc 0" "$(grep -c '"last_rc":0' "$W/health/usage.json")" 1
 
-rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"; age_store 7200
-heal "BEHIND:usage_stale" "$W/ver-current"
-check "45 a heal of a stale store runs the usage build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 1
-contains "45 and stays behind while the store is stale" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
-rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"; age_store 600
-heal "BEHIND:usage_stale" "$W/ver-current"
-check "45 a heal that finds the store current clears it" "$(cat "$SS_STATE")" "ok"
+SS_T_URC=124 SS_T_UERR="jq: out of memory" run "$W/ver-current" docs/x.md
+contains "44 a non-zero compute rc is a CRITICAL health line" "$out" "HEALTH CRITICAL usage last_rc=124"
+contains "44 and marks the state" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
+contains "44 the stderr tail is kept in the health record" "$(cat "$W/health/usage.json")" "jq: out of memory"
+lacks "44 and is not echoed" "$out" "out of memory"
+
+: > "$SS_UCALLS"
+SS_T_URC=124 SS_T_URACE=1 run "$W/ver-current" docs/x.md
+check "45 a newer sync's state is not overwritten after the build" "$(cat "$SS_STATE")" "BEHIND:pending"
+
+rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"
+heal "ok" "$W/ver-current"
+check "46 a heal of an ok state with a CRITICAL usage record runs the build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 1
+check "46 and a clean build clears the state" "$(cat "$SS_STATE")" "ok"
+rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"
+SS_T_URC=124 heal "BEHIND:usage_stale" "$W/ver-current"
+check "46 a heal whose build fails stays behind" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
+rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"
+state_health_record "$W/health" usage 0 built
+heal "ok" "$W/ver-current"
+contains "46 a heal of a healthy ok station stays out" "$out" "SKIP heal not-behind"
+check "46 and runs no build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
 rm -rf "$HIMMEL_USAGE_STORE"
-unset SS_STORES
+unset SS_STATE_HEALTH_REGISTRY
 
-REAL_STORES="$HERE/../../usage/periodic-stores.tsv"
-check "46 the shipped list names the usage store at one hour" "$(awk -F'\t' '$1=="usage" && $2 ~ /usage\/build-checkpoint.json$/ && $3==3600' "$REAL_STORES" | wc -l | tr -d ' ')" 1
-check "46 every shipped row has three fields and a numeric limit" "$(awk -F'\t' 'NF!=3 || $3 !~ /^[0-9]+$/' "$REAL_STORES" | wc -l | tr -d ' ')" 0
+REAL_REG="$HERE/../../lib/state-health-registry.tsv"
+check "47 the shipped registry names the usage store" "$(awk -F'\t' '$1=="usage" && $2=="active" && $5 ~ /usage\/build-checkpoint.json$/' "$REAL_REG" | wc -l | tr -d ' ')" 1
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

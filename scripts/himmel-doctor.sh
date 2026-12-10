@@ -35,6 +35,9 @@ TELEGRAM_OLD_KEYS="TELEGRAM_GROUP_CHAT_ID TELEGRAM_ALERTS_CHAT_ID TELEGRAM_STATU
 # shellcheck source=lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/cadence-format.sh"
+# shellcheck source=lib/state-health.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/state-health.sh"
 # shellcheck source=lib/runtime-preflight.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/runtime-preflight.sh"
@@ -1048,24 +1051,7 @@ _c24_dead_cron_paths() {
     done <<< "$cron"
 }
 
-_c24_stale_stores() {
-    local list="${HIMMEL_DOCTOR_STORES:-$SELF_DIR/usage/periodic-stores.tsv}" name path max file mt now stale=""
-    [ -r "$list" ] || return 0
-    now="$(date +%s)"
-    while IFS=$'\t' read -r name path max; do
-        case "$name" in ''|'#'*) continue ;; esac
-        file="${path/#\~/$HOME}"
-        [ -e "$file" ] || continue
-        mt="$(stat -c %Y "$file" 2>/dev/null || stat -f %m "$file" 2>/dev/null)" || continue  # gnu-ok: the BSD stat -f is the fallback
-        [ $((now - mt)) -gt "$max" ] || continue
-        stale="$stale${stale:+; }$name is $(( (now - mt) / 60 )) min old (limit $((max / 60)) min, $path)"
-    done < "$list"
-    [ -z "$stale" ] || emit WARN C24-cadence-registry "a periodic state writer has stopped: $stale" \
-        "run the writer by hand (usage: bash scripts/usage/usage-compute.sh --budget-seconds 120) and check its caller or cron entry; the list is scripts/usage/periodic-stores.tsv"
-}
-
 check_c24() {
-    _c24_stale_stores
     local dead; dead="$(_c24_dead_cron_paths | sort -u)"
     if [ -n "$dead" ]; then
         emit FAIL C24-cadence-registry "an installed cron runner calls a path that does not exist: $(printf '%s' "$dead" | tr '\n' ';' | sed 's/;$//; s/;/; /g')" \
@@ -2921,6 +2907,26 @@ check_c128_agent_faults() {
         emit INFO C128-agent-faults "$total agent fault(s) in the last 24 hours ($summary)" "bash scripts/handover/chief-kit/report-fault.sh --count"
     else
         emit OK C128-agent-faults "no agent faults reported in the last 24 hours"
+    fi
+}
+
+check_c129_state_health() {
+    local reg="${HIMMEL_STATE_HEALTH_REGISTRY:-$SELF_DIR/lib/state-health-registry.tsv}" dir="${HIMMEL_STATE_HEALTH_DIR:-${HOME:-}/.himmel/state/health}" out line crit="" warn=""
+    [ -r "$reg" ] || { emit INFO C129-state-health "no state-health registry at $reg"; return 0; }
+    out="$(state_health_eval "$reg" "$dir")" || out=""
+    while IFS= read -r line; do
+        case "$line" in
+            "CRITICAL "*) crit="$crit${crit:+; }${line#CRITICAL }" ;;
+            "WARN "*) warn="$warn${warn:+; }${line#WARN }" ;;
+        esac
+    done <<< "$out"
+    if [ -n "$crit" ]; then
+        emit FAIL C129-state-health "a periodic state store is stale or its writer failed: $crit" \
+            "run the writer named in $reg by hand (usage: bash scripts/usage/usage-compute.sh --budget-seconds 90) and check what is meant to call it"
+    elif [ -n "$warn" ]; then
+        emit WARN C129-state-health "a periodic state writer is skipping: $warn" "read its ~/.himmel/state/health record"
+    else
+        emit OK C129-state-health "every registered periodic state store is within its limit"
     fi
 }
 
@@ -5633,6 +5639,7 @@ run_check C125 check_c125_pr_poll
 run_check C126 check_c126_worktree_ceiling
 run_check C127 check_c127_pin_check
 run_check C128 check_c128_agent_faults
+run_check C129 check_c129_state_health
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

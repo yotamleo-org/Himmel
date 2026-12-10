@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# scripts/lib/test-state-health.sh - suite for state-health.sh and state-health-registry.tsv.
+# Promise: a periodic store past its limit, or whose writer last exited non-zero, is reported; a fresh one is quiet.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+W="$(mktemp -d "${TMPDIR:-/tmp}/state-health-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+trap 'rm -rf "$W"' EXIT
+export HOME="$W/home"; mkdir -p "$HOME/st" "$W/health"
+. "$HERE/state-health.sh" || exit 1
+fails=0
+check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
+contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] does not contain [$3]"; fails=$((fails+1)) ;; esac; }
+
+REG="$HERE/state-health-registry.tsv"
+check "1 every shipped row has nine columns" "$(awk -F'\t' 'NF!=9' "$REG" | wc -l | tr -d ' ')" 0
+check "1 every class is active or scheduled" "$(awk -F'\t' '$2!="active" && $2!="scheduled"' "$REG" | wc -l | tr -d ' ')" 0
+check "1 an active row never exceeds one hour" "$(awk -F'\t' '$2=="active" && $4+0>3600' "$REG" | wc -l | tr -d ' ')" 0
+check "1 the usage store is an active row" "$(awk -F'\t' '$1=="usage" && $2=="active"' "$REG" | wc -l | tr -d ' ')" 1
+
+printf 'fresh\tactive\t600\t3600\t~/st/fresh.json\tfresh\tw\t-\to\nold\tactive\t600\t3600\t~/st/old.json\told\tw\t-\to\ngone\tactive\t600\t3600\t~/st/none.json\tgone\tw\t-\to\nhealed\tactive\t600\t3600\t~/st/healed.json\thealed\tw\t-\to\n' > "$W/reg.tsv"
+echo '{}' > "$HOME/st/fresh.json"; echo '{}' > "$HOME/st/old.json"; echo '{}' > "$HOME/st/healed.json"
+touch -d '2 hours ago' "$HOME/st/old.json" "$HOME/st/healed.json"
+out="$(state_health_eval "$W/reg.tsv" "$W/health")"
+contains "2 a store two hours old past a one hour limit fails" "$out" "CRITICAL old stale 12"
+case "$out" in *"fresh"*|*"gone"*) echo "FAIL - 2 a fresh or never-written store stays quiet: [$out]"; fails=$((fails+1)) ;; *) echo "ok - 2 a fresh or never-written store stays quiet" ;; esac
+
+state_health_record "$W/health" healed 0 "built"
+check "3 a record writes one json file" "$(find "$W/health" -type f | wc -l | tr -d " ")" 1
+case "$(state_health_eval "$W/reg.tsv" "$W/health")" in *healed*) echo "FAIL - 3 a recent last_ok_ts clears an old artifact"; fails=$((fails+1)) ;; *) echo "ok - 3 a recent last_ok_ts clears an old artifact" ;; esac
+
+state_health_record "$W/health" fresh 124 "timed out: line one
+line two"
+out="$(state_health_eval "$W/reg.tsv" "$W/health")"
+contains "4 a non-zero last_rc fails even on a fresh store" "$out" "CRITICAL fresh last_rc=124"
+contains "4 the note keeps no newline" "$(cat "$W/health/fresh.json")" '"note":"timed out: line one line two"'
+state_health_record "$W/health" healed 3 "boom"
+contains "4 a failed record stores its rc" "$(cat "$W/health/healed.json")" '"last_rc":3'
+case "$(cat "$W/health/healed.json")" in *'"last_ok_ts":0,'*) echo "FAIL - 4 a failed record keeps the earlier last_ok_ts"; fails=$((fails+1)) ;; *) echo "ok - 4 a failed record keeps the earlier last_ok_ts" ;; esac
+check "4 an id with a slash is refused" "$(state_health_record "$W/health" ../x 0 n; echo $?)" 2
+
+printf '{"id":"gone","last_rc":0,"last_ts":1,"last_ok_ts":1,"consecutive_skips":2,"note":""}\n' > "$W/health/gone.json"
+out="$(state_health_eval "$W/reg.tsv" "$W/health")"
+contains "5 two skips in a row warn" "$out" "WARN gone skipped_x2"
+
+state_health_eval "$W/none.tsv" "$W/health" >/dev/null; check "6 an unreadable registry is rc 2" "$?" 2
+
+if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

@@ -685,7 +685,8 @@ single-writer luna vault, C4 Bitbucket-remote-where-`gh`-fails, C5 repo not in t
 handover registry, C6 PATH-fragile bare-interpreter MCP servers (uvx/bun — same
 GUI-launch failure class as the node hook), C7 lingering merged-PR worktrees, C8
 stale pipeline-cadence runners, C9 auto-arm scheduler backend (reads
-`scripts/lib/scheduler-backend.sh`; never sudos),
+`scripts/lib/scheduler-backend.sh`; never sudos), C129 periodic state-store freshness
+(`scripts/lib/state-health-registry.tsv`: FAIL when a store is past its limit or its writer's last run failed),
 
 **Cadence runner format twins are platform-specific:**
 `cadence_runner_stamp` (`scripts/lib/cadence-format.sh`, shared by C8 above and

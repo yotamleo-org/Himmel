@@ -1,0 +1,2 @@
+usage	active	1800	3600	~/.himmel/state/usage/build-checkpoint.json	usage	bash scripts/usage/usage-compute.sh --budget-seconds 90	-	station-sync
+cache_health	scheduled	3600	5400	~/.himmel/state/cache-health/history.jsonl	cache_health	cache-health-cadence (cron :07)	-	cache-health-cadence
