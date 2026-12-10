@@ -122,7 +122,7 @@ lc_skill_entry() {
 lc_code_file() {
   case "$1" in scripts/*|marketplace/*) ;; *) return 1 ;; esac
   case "$1" in *.sh|*.bash|*.py|*.js|*.mjs|*.cjs|*.ts|*.tsx) return 0 ;; esac
-  git ls-tree "$ref" -- "$1" | grep -q '^100755'
+  [[ $(git ls-tree "$ref" -- "$1") == 100755* ]]
 }
 
 lc_test_file() {
@@ -136,8 +136,8 @@ lc_never_caller() {
   local r="$1" t="$2"
   case "$r" in *.md|*.txt|*.rst|*.adoc|*.tsv|*.csv|docs/*|handovers/*|scripts/eval/prose-ablation/*|scripts/observability/ledgers.json) return 0 ;; esac
   case "$r" in scripts/eval/*/grade.py|scripts/eval/grade.py) case "$t" in scripts/eval/*) ;; *) return 0 ;; esac ;; esac
-  printf '%s\n' "$r" | grep -qE "$ALLOW_PATH_RE" && return 0
-  if lc_test_file "$r"; then printf '%s\n' "$t" | grep -qE "$TEST_HELPER_RE" || return 0; fi
+  grep -qE "$ALLOW_PATH_RE" <<<"$r" && return 0
+  if lc_test_file "$r"; then grep -qE "$TEST_HELPER_RE" <<<"$t" || return 0; fi
   return 1
 }
 
