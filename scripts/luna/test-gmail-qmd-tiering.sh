@@ -62,7 +62,7 @@ write_cfg() {
 reset() { : >"$CALLS"; rm -f "$NET" "$MODE"; rm -f "$CACHE"/gmail.* "$CACHE"/salus.* "$CACHE"/.maintenance.* "$CACHE"/refresh-stamp "$CACHE"/reindex-state; }
 calls() { cat "$CALLS" 2>/dev/null || true; }
 net() { cat "$NET" 2>/dev/null || true; }  # read-sink-ok: scratch file under this harness's own mktemp root
-files() { find "$CACHE" -mindepth 1 -maxdepth 1 2>/dev/null | tr '\n' ' '; }
+files() { local f; for f in "$CACHE"/* "$CACHE"/.[!.]*; do [ ! -e "$f" ] || printf '%s ' "$f"; done; }
 
 write_cfg gmail "$LOCAL_E" "$LOCAL_R" "$LOCAL_G"
 write_cfg salus "$LOCAL_E" "$LOCAL_R" "$LOCAL_G"
