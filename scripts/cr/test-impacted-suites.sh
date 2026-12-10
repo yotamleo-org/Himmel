@@ -2293,6 +2293,7 @@ if [ "$scenario" = race ] && [ "$phase" = P1 ]; then
 fi
 case "$scenario" in
     runner2|runner6|runner124) echo 'live-witness: on, 0 suites watched, 0 hard, 0 warn'; exit "${scenario#runner}" ;;
+    slots5) exit 5 ;;
     slots75) exit 75 ;;
     slots75-token) cat "$HOME/.env"; exit 75 ;;
     slots75-read) touch -a "$HOME/.env"; exit 75 ;;
@@ -2484,10 +2485,13 @@ flr_case slots75; flr_run
 flr_header status partial 'FL3r runner rc 75 without a witness line is partial'
 flr_header P1_runner_rc 75 'FL3r runner rc 75'
 fl_expect 'FL3r slots busy line' 'suite slots busy, retry'
-for scenario in slots75-token slots75-read; do
-    flr_case "$scenario"; flr_run
-    flr_header status invalid "FL3r $scenario keeps the canary failure"
-    fl_expect "FL3r $scenario labels the canary" '^FAST-LOCAL RECORD invalid canary:'
+flr_case slots5; flr_run
+flr_header status partial 'FL3r runner rc 5 without a witness line is partial'
+flr_header P1_runner_rc 5 'FL3r runner rc 5'
+for scenario in slots75-token:token_in_output slots75-read:env_read; do
+    flr_case "${scenario%%:*}"; flr_run
+    flr_header status invalid "FL3r ${scenario%%:*} keeps the canary failure"
+    fl_expect "FL3r ${scenario%%:*} labels the canary" "^FAST-LOCAL RECORD invalid canary:${scenario##*:}\$"
 done
 mkdir -p "$FLH/acct-home"
 flr_case slots75-acct; flr_run LIVE_WITNESS_ACCOUNT_HOME="$FLH/acct-home"
