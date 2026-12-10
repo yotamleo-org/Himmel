@@ -48,6 +48,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'block-station-load-test.sh',
   'guard-pr-check-literal.sh',
   'guard-chief-ctl-role.sh',
+  'guard-outside-issue-create.sh',
   'allow-thread-resolve.sh',
   'approval-grant-check.sh',
   'block-read-secrets.sh',

@@ -82,11 +82,9 @@
 # (exit 3 without one); a NO-GO without one is written unsigned: it still vetoes,
 # it buys no delta round.
 #
-# After a --pr write without --delta-noop, --lane or --repo it removes the judge's
-# pending marker for this PR, head and qid (go-gate.sh's go_judge_pending_file,
-# written by gen-judge-brief.py --dispatch-json) when the record answers it (the
-# marker's dispatched-at is not after the record's written-at, so a later
-# re-dispatch's marker stays); a failed removal only warns.
+# It never touches judge-pending/: a judge's pending marker (go-gate.sh's
+# go_judge_pending_file) stops holding the automatic GO once a record of its qid
+# at its head is written in a later second than the marker's dispatched-at.
 #
 # the `pr:` line sits at a fixed place, two lines after the verdict
 # line, where go.sh --trust-reviewed reads it and refuses a verdict naming
@@ -603,8 +601,7 @@ if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/d
         || ! declare -F go_verdict_mac >/dev/null 2>&1 || ! declare -F go_key_file >/dev/null 2>&1 \
         || ! declare -F go_nogo_records >/dev/null 2>&1 || ! declare -F go_nogo_cause >/dev/null 2>&1 \
         || ! declare -F go_record_sha256 >/dev/null 2>&1 || ! declare -F go_supersede_entry_ok >/dev/null 2>&1 \
-        || ! declare -F go_verdict_snapshot >/dev/null 2>&1 || ! declare -F go_ruling_held >/dev/null 2>&1 \
-        || ! declare -F go_judge_pending_file >/dev/null 2>&1 || ! declare -F go_written_at >/dev/null 2>&1; then
+        || ! declare -F go_verdict_snapshot >/dev/null 2>&1 || ! declare -F go_ruling_held >/dev/null 2>&1; then
     echo "write-verdict: cannot load scripts/lib/go-gate.sh - refusing" >&2
     exit 3
 fi
@@ -1024,16 +1021,6 @@ if [ -n "$THREAD_ID" ] && [ -n "$EVIDENCE_ORIG" ]; then
     [ -n "$t3_rpre" ] || t3_rpre=thread
     if [ "${#t3_rhash}" -eq 16 ] && [ "$jd_seg" = "t3-${t3_rpre}-${t3_rhash}" ]; then
         { [ -L "$SCRATCH/$jd_seg/.verdict-written" ] || : > "$SCRATCH/$jd_seg/.verdict-written"; } 2>/dev/null || true
-    fi
-fi
-if [ -n "$PR" ] && [ -z "$DNOOP" ] && [ "$LANE" -eq 0 ] && [ -z "$VREPO" ]; then
-    jp_file=$(go_judge_pending_file "$ROOT/$SCOPE" "$PR" "$HEAD" "$QID")
-    jp_at=""
-    if [ -f "$jp_file" ] && [ -r "$jp_file" ]; then jp_at=$(sed -n 's/^dispatched-at: //p' "$jp_file"); fi
-    jp_wa=$(go_written_at "$TARGET") || jp_wa=""
-    if { [ -e "$jp_file" ] || [ -L "$jp_file" ]; } && [ ! -L "${jp_file%/*}" ] && [ -n "$jp_wa" ] \
-            && [[ $jp_at =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && ! [[ $jp_at > $jp_wa ]]; then
-        rm -f "$jp_file" 2>/dev/null || echo "write-verdict: warning - could not remove the judge-pending marker $jp_file" >&2
     fi
 fi
 if [ -n "$RESIDUAL_OF" ]; then

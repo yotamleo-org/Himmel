@@ -1128,6 +1128,42 @@ once a marker is present for the resolved branch, an unreadable HEAD fails
 CLOSED — a hook that cannot read HEAD must not let a pending-CR PR through.
 Spec: `scripts/hooks/test-check-cr-marker-on-pr-create.sh`.
 
+### `guard-outside-issue-create.sh` — an outside issue create needs a recorded duplicate search
+
+Fires on Bash, in the Claude chain (a must-run member) and the Codex chain. Purpose: an issue is
+not filed on a github.com repo outside our own owner unless a fresh search record chose `new` and its
+query shares a keyword with the literal title. The search and the record come from
+`scripts/lib/outside-issue-search.sh`; `--check --need-action new --title <title>` answers the record
+question, so the guard reads no record itself. The guard reads the command through `guard_unwrap`
+and the `st_tokenize` arrays (so `rtk`, `env`, `bash -c` and quote splitting are seen), rebuilds each
+command across `$(…)`, backtick and `<(…)` substitutions, and recognises three creates:
+`gh issue create|new`, `gh api repos/<o>/<r>/issues` with a POST (gh's own method rule), and an
+api create by repository id, which it can never resolve. It walks gh's options before the subcommand
+(`gh -R <repo> issue create`, `gh -X POST api …`; an option it does not know there is refused as an
+unresolved create) and drops a `?query` or `#fragment` and doubled slashes from the api endpoint. The option walk is
+`_cmg_gh_opt` in `scripts/lib/nwo.sh`. The owner of the himmel checkout's `origin` is ours and
+passes with no record; every other target needs a literal title and a fresh matching record.
+
+**Fail mode.** A payload that cannot be read, or no `jq`, exits 0 with a warning. A recognised
+create the guard cannot resolve (a repo or title that is not literal, another host, `GH_REPO` or
+`GH_HOST` in the command, a multi-remote or moved checkout, an unquoted substitution, a helper that
+fails) is refused. In the Claude chain a crash or timeout denies every Bash call; in the Codex chain
+the adapter lets a crash through. A command the tokenizer cannot read that holds `gh` and `issue` is
+refused as an unresolved create.
+
+**Bypass.** `OUTSIDE_ISSUE_SEARCH_OK=1`, set in the launching shell (tier `floor`). It is tested before
+`guard_unwrap`, so it also escapes a broken guard.
+
+**Messages.** Each fills in the repo and the absolute helper path.
+- M1: `guard-outside-issue-create: no fresh duplicate search for <owner>/<repo> that chose a new issue and matches this title.` Search first with the title's keywords.
+- M2: `guard-outside-issue-create: the fresh search for <owner>/<repo> chose <action>: comment on or link the matching report instead of filing.` Record `--action new` when the hits are a different problem.
+- M3: `guard-outside-issue-create: cannot check this issue create (<reason>).` Name the repo literally on github.com and give a literal title with real keywords.
+- M4: `guard-outside-issue-create: this command mentions gh and issue but cannot be read, so it is treated as an issue create.` Retry with the text in single quotes, or pass the body from a file.
+
+Not covered: a command word built at run time, `gh` inside a script, another HTTP client, a GraphQL
+create, a session whose project is not a himmel checkout, and the Antigravity lane. Spec:
+`scripts/hooks/test-guard-outside-issue-create.sh`.
+
 ### CR gate outside the himmel checkout (adopters + upstream PRs)
 
 A branch in **any** git repo an operator works in from a himmel session gets the
@@ -4139,13 +4175,18 @@ nightly-only gates key on `github.event.schedule`, not `event_name`), and by
 
 Runs on the SAME `gh pr merge` path as the CodeRabbit gate above, one step
 after it: blocks the merge while the target PR's **head SHA is not green** —
-any **non-CodeRabbit** check-run with a red conclusion (`failure`,
-`timed_out`, `cancelled`, `action_required`, `startup_failure`, `stale`) or
-still pending (`status != completed`), or a **non-CodeRabbit** commit **status**
-(newest per context) of `failure`/`error`/`pending`. It also **fail-CLOSED-blocks**
-when the head has **>100 check-runs** (more than the single API page can
-certify — a failing/pending run may sit on an unread page 2; same page-limit
-stance as `cr-merge-gate`). This repo has **no branch
+the **latest** run of any **non-CodeRabbit** check is red (completed with any
+conclusion other than `success`, `neutral` or `skipped`) or still pending
+(`status != completed`), or the latest **non-CodeRabbit** commit **status** of a
+context is anything but `success`. It reads every page of the head's check-runs
+(`filter=all`) and statuses, 100 per page, at most 5 pages each. The latest run
+of a check is the one with the largest id among runs with the same name, app,
+event, workflow and head repository (read from the head's workflow runs; a run
+whose workflow is unknown is judged within its own check suite, and a run with
+no numeric id, app id or suite id on its own). A `skipped` latest run never
+clears an earlier red: the newest non-skipped run of the check decides. The
+latest status is the largest id per context. So a re-run that went green clears
+the earlier red, and a newer red, queued or running run blocks. This repo has **no branch
 protection**, so GitHub will not otherwise block a merge over red/pending
 CI — this gate is the structural "ready to merge ⇒ green" enforcement
 (operator rule 2026-07-15; structural > instructional; the
@@ -4181,16 +4222,21 @@ pinned value is the abbreviated hash `pr get` returns, not a 40-hex SHA. Reading
 Pipelines runs themselves and a live Bitbucket end-to-end proof are not built yet.
 
 **Fail-OPEN posture:** deny ONLY on positive red/pending evidence. `gh`/`jq`
-missing, API/parse error, and a genuinely **checkless PR** (zero check-runs AND
+missing, an API/parse error on a list's first page, and a genuinely **checkless PR** (zero check-runs AND
 zero commit statuses) all exit **0**, and an unresolvable selector (`gh pr view`
 failure) exits **3** — allow, but re-anchorable, so the PreToolUse hook retries
 once with the cwd branch rather than letting a mis-tokenized selector dodge the
 gate (coderabbit-4; top-level consumers treat any non-2 rc as allow). Every
 fail-open path emits a ``ci-green-gate: degraded (<why>) - failing open`` stderr
 note — never a false block on a repo/branch with no CI.
-**Exception:** the page limits are NOT fail-open — >100 check-runs
-or ≥100 commit statuses on the head **block** (rc 2), because a red one may sit
-on an unread page and a merge gate must not certify green from a partial view.
+**Exception:** an incomplete read is NOT fail-open — an API or parse error on
+any page after a list's first, a 5th full page, fewer check-runs read than
+GitHub's `total_count`, or (when the statuses span more than one page) fewer
+status contexts read than the combined `/status` count **block** (rc 2,
+`CI read incomplete`), because a red one may sit on the unread part and a merge
+gate must not certify green from a partial view. A head whose workflow runs
+cannot be read is judged per check suite (a `note:` line, never a `degraded`
+one), which can only block more.
 
 **Bypass:** `CI_MERGE_GATE_OK=1` in the LAUNCHING shell (independent of the
 CR gate's `CR_MERGE_GATE_OK`; NOT coupled to `CR_PROFILE`).

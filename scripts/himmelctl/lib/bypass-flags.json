@@ -432,6 +432,14 @@
       "remedy": "ORCH_GUARD_DISABLE=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
+      "name": "OUTSIDE_ISSUE_SEARCH_OK",
+      "hooks": [
+        "scripts/hooks/guard-outside-issue-create.sh"
+      ],
+      "bypasses": "Skips the outside issue create guard (scripts/hooks/guard-outside-issue-create.sh), which refuses an issue create on an outside github.com repo without a fresh duplicate search.",
+      "remedy": "OUTSIDE_ISSUE_SEARCH_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
       "name": "PLATFORMS_TESTED_OK",
       "hooks": [
         "scripts/hooks/check-hookspath.sh",

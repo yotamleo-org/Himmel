@@ -600,6 +600,50 @@ else
     fail "--eval-shadow without --ledger exits 2 (rc=$rc)"
 fi
 
+if python3 - "$SCORER" "$WORK" <<'PY'
+import importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location("prefilter_rerank", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+assert mod.is_escape_protected({"tags": ["style"], "labels": ["class-fail-open"]}), "labels ignored when tags is non-empty"
+assert mod.is_escape_protected({"tags": [], "labels": ["escape"]})
+assert mod.is_escape_protected({"tags": ["escape-hatch"]})
+assert not mod.is_escape_protected({"tags": ["style"], "labels": ["nit"]})
+work = sys.argv[2]
+for name, body, want in (
+    ("no-threshold", {"model_id": "m"}, "uncalibrated"),
+    ("bad-threshold", {"threshold": "high"}, "uncalibrated"),
+    ("good-threshold", {"threshold": 0.4}, "calibrated"),
+):
+    d = os.path.join(work, "cal-" + name)
+    os.makedirs(d)
+    with open(os.path.join(d, "calibration.json"), "w", encoding="utf-8") as fh:
+        json.dump(body, fh)
+    got = mod.load_calibration(d)[1]
+    assert got == want, (name, got)
+d = os.path.join(work, "cal-stub")
+os.makedirs(d)
+with open(os.path.join(d, "stub_weights.json"), "w", encoding="utf-8") as fh:
+    json.dump({"threshold": 0.4}, fh)
+assert mod.StubBackend(d).calibration_status == "calibrated"
+assert mod.StubBackend(d, threshold_override=0.9).calibration_status == "uncalibrated"
+d = os.path.join(work, "cal-array")
+os.makedirs(d)
+with open(os.path.join(d, "calibration.json"), "w", encoding="utf-8") as fh:
+    fh.write("[]")
+assert mod.load_calibration(d) == ({}, "uncalibrated")
+d = os.path.join(work, "cal-stub-bool")
+os.makedirs(d)
+with open(os.path.join(d, "stub_weights.json"), "w", encoding="utf-8") as fh:
+    json.dump({"threshold": True}, fh)
+assert mod.StubBackend(d).calibration_status == "uncalibrated"
+PY
+then
+    ok "escape protection reads tags and labels; calibration status needs a valid threshold and no override"
+else
+    fail "escape protection reads tags and labels; calibration status needs a valid threshold and no override"
+fi
+
 if (cd "$REPO_ROOT" && python3 -m unittest scripts/colab/test-colab-mcp-stdio.py >/dev/null 2>&1); then
     ok "companion suite scripts/colab/test-colab-mcp-stdio.py passes"
 else

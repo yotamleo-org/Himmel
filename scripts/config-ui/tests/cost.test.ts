@@ -598,6 +598,29 @@ test("cost route: launches older than the ledger are baseline and show the pin a
   expect(buildRouteSection(runs, [], old).lines[0]).toMatchObject({ id: "baseline:brief-drafter", baseline: true });
 });
 
+test("cost route pin drift: the pin drift is counted apart from the call drift, and a row with no pin counts as neither", () => {
+  const old = "2026-11-03";
+  const run = (agent: string, o: Partial<RouteCallRow>) => call({ day: old, tool_use_id: `toolu_${agent}`, agent_type: agent, ask_source: "call", route_id: "none", rule: undefined, ...o });
+  const s = buildRouteSection([
+    run("differ", { asked_model: "opus", effective_model: "claude-opus-5-5", drift: "none", pin_tier: "sonnet", pin_drift: "over" }),
+    run("both", { asked_model: "sonnet", effective_model: "claude-opus-5-5", drift: "model", pin_tier: "sonnet", pin_drift: "over" }),
+    run("neither", { asked_model: "sonnet", effective_model: "claude-sonnet-5-5", drift: "none", pin_tier: "sonnet", pin_drift: "none" }),
+    run("under", { asked_model: "sonnet", effective_model: "claude-sonnet-5-5", drift: "none", pin_tier: "opus", pin_drift: "under" }),
+    run("nopin", { asked_model: "opus", effective_model: "claude-opus-5-5", drift: "none", pin_drift: null }),
+    run("unjoined", { asked_model: "opus", effective_model: "unknown", effective_effort: "unknown", drift: "unknown", pin_tier: "sonnet", pin_drift: null }),
+    run("oldrow", { asked_model: "opus", effective_model: "claude-opus-5-5", drift: "none" }),
+  ], LEDGER, old);
+  const by = (id: string) => s.lines.find((l) => l.id === `baseline:${id}`)!;
+  expect(by("differ")).toMatchObject({ drift: 0, callDrift: 0, pinDrift: 1, pinned: 1 });
+  expect(by("both")).toMatchObject({ drift: 1, callDrift: 1, pinDrift: 1, pinned: 1 });
+  expect(by("neither")).toMatchObject({ drift: 0, callDrift: 0, pinDrift: 0, pinned: 1 });
+  expect(by("under")).toMatchObject({ pinDrift: 1, pinned: 1 });
+  expect(by("nopin")).toMatchObject({ pinDrift: 0, pinned: 0, pinUnknown: 0 });
+  expect(by("unjoined")).toMatchObject({ pinDrift: 0, pinned: 0, pinUnknown: 1 });
+  expect(by("oldrow")).toMatchObject({ pinDrift: 0, pinned: 0 });
+  expect(s).toMatchObject({ drift: 1, callDrift: 1, pinDrift: 3 });
+});
+
 test("cost route: Opus T3 threads are counted per stated kind and per launching session, and a T3 launch with no route is counted (N4)", () => {
   const t3 = (o: Partial<LedgerRow>): LedgerRow => lrow({
     event: "t3-launch", route_id: undefined, rule: undefined, session: "chief-a", outcome: "allowed", asked: { kind: "design", model: "claude-opus-5-5", effort: "high" }, ...o,

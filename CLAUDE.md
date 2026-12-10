@@ -74,6 +74,6 @@ For a gate denial, use `himmel-ops:stuck-playbook`. See
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
 
 Rules:
-- For codebase structure, run `bash scripts/graphify/worker-graph.sh explain|path "<symbol>"`: `explain` for a focused concept, `path "<A>" "<B>"` for a relationship. A query on a sentence is noise, and the bare graphify form fails in a worktree. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- For codebase structure, before the first grep or read, run `bash scripts/graphify/worker-graph.sh explain|path "<symbol>"`: `explain X` for a concept, who sources X or what X sources; `path "<A>" "<B>"` only when every hop is in the graph. A query on a sentence is noise, and the bare graphify form fails in a worktree. These return a scoped subgraph, far smaller than GRAPH_REPORT.md or raw grep output.
 - If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
 - Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when explain/path do not surface enough context.
