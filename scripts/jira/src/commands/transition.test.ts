@@ -43,6 +43,7 @@ beforeEach(() => {
   emptyLedgerRoot = mkdtempSync(join(tmpdir(), 'transition-isolation-'));
   vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(emptyLedgerRoot, 'release'));
   vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(emptyLedgerRoot, 'keys'));
+  vi.stubEnv('TICK_TRACKER_MIRROR_DIR', join(emptyLedgerRoot, 'mirror'));
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -1298,5 +1299,139 @@ describe('a Done close refuses while an open proof row is owed on the ticket', (
       return {};
     }) as typeof request;
     await expect(transitionIssue('ACME-1', 'Done', { version: false }, req)).rejects.toThrow(/open proof/);
+  });
+});
+
+describe('I15: an unfulfilled close refuses while a deferral or proof still points at the ticket', () => {
+  const OWE = fileURLToPath(new URL('../../../handover/chief-kit/owe.sh', import.meta.url));
+  const CATEGORY: Record<string, string> = { 'To Do': 'new', 'In Progress': 'indeterminate' };
+  let errs: string[];
+  let out: string[];
+  let status: string;
+
+  const mirrorTicket = (key: string, st: string, comment: string) => {
+    const dir = join(emptyLedgerRoot, 'mirror');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${key}.md`), `---\nkey: "${key}"\nstatus: "${st}"\n---\n\n## Comments\n${comment}\n`);
+  };
+  const deferredTo = (key: string) => mirrorTicket('ACME-51', 'In Progress', `PR #9 merged, partial. deferred -> ${key}`);
+  const posts = () => mockRequest.mock.calls.filter((c) => c[0] === 'POST');
+  const nonReads = () => mockRequest.mock.calls.filter((c) => c[0] !== 'GET');
+
+  async function close(...args: string[]) {
+    mockRequest.mockClear();
+    errs.length = 0;
+    out.length = 0;
+    process.exitCode = undefined;
+    status = 'To Do';
+    await run('ACME-1', ...args);
+    return { code: process.exitCode ?? 0, err: errs.join('\n'), out: [...out], posts: posts().length };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.exitCode = undefined;
+    out = [];
+    errs = [];
+    status = 'To Do';
+    vi.spyOn(console, 'log').mockImplementation((s: unknown) => { out.push(String(s)); });
+    vi.spyOn(console, 'error').mockImplementation((s: unknown) => { errs.push(String(s)); });
+    mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
+      if (method === 'POST' && path.endsWith('/transitions')) {
+        status = LIVE.find((t) => t.id === (body as { transition: { id: string } }).transition.id)!.name;
+        return {};
+      }
+      if (method === 'GET' && path.endsWith('/transitions')) return { transitions: LIVE };
+      if (method === 'GET' && path.includes('/comment?')) return { comments: [], total: 0 };
+      if (method === 'GET' && path.endsWith('/versions')) return VERSIONS;
+      if (method === 'GET' && path.includes('/issue/')) return { fields: { fixVersions: [{ name: 'v1.1.3' }], labels: [], status: { name: status, statusCategory: { key: CATEGORY[status] ?? 'done' } } } };
+      return {};
+    });
+  });
+  afterEach(() => {
+    process.exitCode = undefined;
+    vi.restoreAllMocks();
+  });
+
+  it('G1: a wont do close is refused and not sent when a ticket is deferred to it', async () => {
+    deferredTo('ACME-1');
+    const r = await close('wont do');
+    expect(r.code).toBe(4);
+    expect(r.posts).toBe(0);
+    expect(r.err).toContain('LOST-DEFERRAL ACME-51 -> ACME-1 (wont do)');
+    expect(r.err).toContain('REFUSED ACME-1 → wont do');
+  });
+
+  it('G2: a wont fix and a Closed close are refused too', async () => {
+    deferredTo('ACME-1');
+    for (const name of ['wont fix', 'Closed']) {
+      const r = await close(name);
+      expect(r.code).toBe(4);
+      expect(r.posts).toBe(0);
+    }
+  });
+
+  it('G3: an open proof row owed on the ticket refuses the close', async () => {
+    const add = spawnSync('bash', [OWE, 'add', '--bucket', emptyLedgerRoot, '--chief', 'neon', '--kind', 'proof', '--text', 'live proof', '--key', 'ACME-1', '--metadata', '{"due":"2099-01-01"}'], { encoding: 'utf8' });
+    expect(add.status).toBe(0);
+    const r = await close('wont do');
+    expect(r.code).toBe(4);
+    expect(r.posts).toBe(0);
+    expect(r.err).toContain('LOST-DEFERRAL');
+  });
+
+  it('G4: --rehome-to lets the close through and names where the deferral went', async () => {
+    deferredTo('ACME-1');
+    const r = await close('wont do', '--rehome-to', 'ACME-70');
+    expect(r).toMatchObject({ code: 0, posts: 1 });
+    expect(r.out).toContain('LOST-DEFERRAL ACME-51 -> ACME-1 (wont do) rehomed to ACME-70');
+  });
+
+  it('G5: --operator-waive lets the close through and records the reason', async () => {
+    deferredTo('ACME-1');
+    const r = await close('wont do', '--operator-waive', 'scope dropped; "quoted" $(not run)');
+    expect(r).toMatchObject({ code: 0, posts: 1 });
+    expect(r.out).toContain('LOST-DEFERRAL ACME-51 -> ACME-1 (wont do) waived: scope dropped; "quoted" $(not run)');
+  });
+
+  it('G6: a close with nothing pointing at the ticket is not guarded', async () => {
+    mirrorTicket('ACME-51', 'In Progress', 'deferred -> ACME-99');
+    expect(await close('wont do')).toMatchObject({ code: 0, posts: 1, err: '' });
+  });
+
+  it('G7: a Done close is never guarded', async () => {
+    deferredTo('ACME-1');
+    const r = await close('Done', '--no-version');
+    expect(r).toMatchObject({ code: 0, posts: 1 });
+    expect(r.out.join('\n')).not.toContain('LOST-DEFERRAL');
+  });
+
+  it('G8: --dry-run shows the refusal and sends nothing', async () => {
+    deferredTo('ACME-1');
+    const refused = await close('wont do', '--dry-run');
+    expect(refused.code).toBe(4);
+    expect(refused.err).toContain('LOST-DEFERRAL ACME-51 -> ACME-1 (wont do)');
+    expect(nonReads()).toEqual([]);
+    const rehomed = await close('wont do', '--dry-run', '--rehome-to', 'ACME-70');
+    expect(rehomed.code).toBe(0);
+    expect(rehomed.out).toContain('DRY-RUN ACME-1 → wont do: would transition');
+    expect(nonReads()).toEqual([]);
+  });
+
+  it.each([
+    ['--rehome-to', 'ACME-1'],
+    ['--rehome-to', 'not a key'],
+    ['--operator-waive', ''],
+  ])('G9: bad %s %j is a usage error (exit 2) and nothing is sent', async (flag, value) => {
+    deferredTo('ACME-1');
+    const r = await close('wont do', flag, value);
+    expect(r.code).toBe(2);
+    expect(r.posts).toBe(0);
+  });
+
+  it('G10: --rehome-to on a close that is not unfulfilled is a usage error', async () => {
+    const r = await close('Done', '--rehome-to', 'ACME-70');
+    expect(r.code).toBe(2);
+    expect(r.posts).toBe(0);
   });
 });

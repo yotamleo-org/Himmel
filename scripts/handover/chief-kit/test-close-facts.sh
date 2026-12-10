@@ -299,6 +299,59 @@ is_pr_subject "feat: x (#41)" 41; check "is_pr_subject: ends (#41)" "$?" "0"
 is_pr_subject "feat: x (#41) more" 41; check "is_pr_subject: not at the end" "$?" "1"
 is_pr_subject "feat: x (#141)" 41; check "is_pr_subject: another PR number" "$?" "1"
 
+echo "ROW: 12495-close-target-guard"
+GM="$W/guard-mirror"; GL="$W/guard-owed.jsonl"
+mkdir -p "$GM"
+gticket() { printf -- '---\nkey: "%s"\nstatus: "%s"\n---\n\n## Comments\n%s\n' "$1" "$2" "$3" > "$GM/$1.md"; }
+gticket ACME-50 "In Progress" "the target"
+gticket ACME-51 "In Progress" "PR #9 merged, partial. deferred -> ACME-50"
+gticket ACME-52 "Done" "PR #8 merged. deferred -> ACME-50"
+gticket ACME-53 "In Progress" "deferred -> ACME-99"
+gticket ACME-54 "In Progress" "deferred -> ACME-500 and ACME-5 untouched"
+gticket ACME-60 "In Progress" "no deferrals point here"
+{
+    printf '%s\n' '{"op":"add","id":"o1","epoch":1,"chief":"Z","kind":"proof","text":"live proof","key":"ACME-50"}'
+    printf '%s\n' '{"op":"add","id":"o2","epoch":1,"chief":"Z","kind":"step","text":"proof step","key":"ACME-50","actor":"proof","action":"next-step"}'
+    printf '%s\n' '{"op":"add","id":"o3","epoch":1,"chief":"Z","kind":"proof","text":"settled proof","key":"ACME-50"}'
+    printf '%s\n' '{"op":"close","ref":"o3","epoch":2,"chief":"Z","key":"ACME-50"}'
+    printf '%s\n' '{"op":"add","id":"o4","epoch":1,"chief":"Z","kind":"step","text":"a chief step","key":"ACME-50","actor":"chief","action":"next-step"}'
+    printf '%s\n' '{"op":"add","id":"o5","epoch":1,"chief":"Z","kind":"proof","text":"other ticket","key":"ACME-61"}'
+} > "$GL"
+out="$(close_target_guard ACME-50 "wont do" "$GL" "$GM")"; rc=$?
+check "close_target_guard: a wont-do close of a deferral target is refused (1)" "$rc" "1"
+contains "close_target_guard: names the open proof row" "$out" "LOST-DEFERRAL o1 -> ACME-50 (wont do)"
+contains "close_target_guard: names the open proof step" "$out" "LOST-DEFERRAL o2 -> ACME-50 (wont do)"
+contains "close_target_guard: names the open partial-merge ticket that defers to it" "$out" "LOST-DEFERRAL ACME-51 -> ACME-50 (wont do)"
+check "close_target_guard: nothing else is named (no closed row, no chief step, no Done source, no other key)" "$(printf '%s\n' "$out" | grep -c LOST-DEFERRAL)" "3"
+out="$(close_target_guard ACME-50 Closed "$GL" "$GM")"; rc=$?
+check "close_target_guard: a Closed close is refused too" "$rc" "1"
+out="$(close_target_guard ACME-50 "wont fix" "$GL" "$GM")"; rc=$?
+check "close_target_guard: a wont fix close is refused too" "$rc" "1"
+out="$(close_target_guard ACME-50 Done "$GL" "$GM")"; rc=$?
+check "close_target_guard (control): a Done close is allowed" "$rc" "0"
+check "close_target_guard (control): a Done close prints nothing" "$out" ""
+out="$(close_target_guard ACME-60 "wont do" "$GL" "$GM")"; rc=$?
+check "close_target_guard (control): a wont-do close with nothing pointing at it is allowed" "$rc" "0"
+check "close_target_guard (control): and prints nothing" "$out" ""
+out="$(close_target_guard ACME-5 "wont do" "$GL" "$GM")"; rc=$?
+check "close_target_guard (control): a longer key that starts with the target is not a deferral to it" "$rc" "0"
+out="$(close_target_guard ACME-50 "wont do" "$GL" "$GM" --rehome-to ACME-70)"; rc=$?
+check "close_target_guard (control): --rehome-to allows the close" "$rc" "0"
+contains "close_target_guard: --rehome-to still surfaces the deferral and names where it went" "$out" "LOST-DEFERRAL ACME-51 -> ACME-50 (wont do) rehomed to ACME-70"
+out="$(close_target_guard ACME-50 "wont do" "$GL" "$GM" --operator-waive "scope dropped by the operator")"; rc=$?
+check "close_target_guard (control): --operator-waive allows the close" "$rc" "0"
+contains "close_target_guard: --operator-waive still surfaces the deferral and the reason" "$out" "waived: scope dropped by the operator"
+close_target_guard ACME-50 "wont do" "$GL" "$GM" --rehome-to ACME-50 >/dev/null 2>&1; rc=$?
+check "close_target_guard: --rehome-to the ticket itself is refused (2)" "$rc" "2"
+close_target_guard ACME-50 "wont do" "$GL" "$GM" --rehome-to "not a key" >/dev/null 2>&1; rc=$?
+check "close_target_guard: --rehome-to a non-key is refused (2)" "$rc" "2"
+close_target_guard ACME-50 "wont do" "$GL" "$GM" --operator-waive "" >/dev/null 2>&1; rc=$?
+check "close_target_guard: an empty --operator-waive reason is refused (2)" "$rc" "2"
+close_target_guard ACME-50 "wont do" "$W/absent.jsonl" "$GM" >/dev/null 2>&1; rc=$?
+check "close_target_guard: a missing ledger still finds the ticket deferrals (1)" "$rc" "1"
+close_target_guard ACME-50 "wont do" "$GL" "$W/absent-mirror" >/dev/null 2>&1; rc=$?
+check "close_target_guard: a missing mirror still finds the open proof rows (1)" "$rc" "1"
+
 echo
 echo "test-close-facts: $pass passed, $fails failed"
 [ "$fails" -eq 0 ]

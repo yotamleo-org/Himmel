@@ -244,3 +244,59 @@ successor_live() {
     local doc="$1" predecessor="$2" named="$3"
     { [ "$predecessor" = "1" ] && ! bash "$_CF_HERE/../queue-lock.sh" status "$named" >/dev/null 2>&1; } || later_successor_live "$doc"
 }
+
+cf_unfulfilled_close() {
+    case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+        "wont do"|"won't do"|"wont fix"|"won't fix"|closed|cancelled|duplicate|rejected) return 0 ;;
+    esac
+    return 1
+}
+
+cf_ticket_status() {
+    sed -n 's/^status: "\(.*\)"$/\1/p' "$1" 2>/dev/null | head -n 1  # swallow-ok: an unreadable ticket has no status, so it counts as open
+}
+
+close_target_guard() {
+    local key="$1" status="$2" ledger="$3" mirror="$4" rehome="" waive="" have_waive=0 f src sstatus found=0 suffix=""
+    shift 4
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --rehome-to) [ "$#" -ge 2 ] || return 2; rehome="$2"; shift 2 ;;
+            --operator-waive) [ "$#" -ge 2 ] || return 2; waive="$2"; have_waive=1; shift 2 ;;
+            *) return 2 ;;
+        esac
+    done
+    [[ $key =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]] || return 2
+    if [ -n "$rehome" ]; then
+        [[ $rehome =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]] && [ "$rehome" != "$key" ] || return 2
+        suffix=" rehomed to $rehome"
+    fi
+    if [ "$have_waive" -eq 1 ]; then
+        [ -n "$waive" ] || return 2
+        suffix=" waived: $waive"
+    fi
+    cf_unfulfilled_close "$status" || return 0
+    if [ -s "$ledger" ]; then
+        while IFS= read -r src; do
+            [ -n "$src" ] || continue
+            printf 'LOST-DEFERRAL %s -> %s (%s)%s\n' "$src" "$key" "$status" "$suffix"
+            found=1
+        done < <(jq -rs --arg key "$key" '([.[] | select(.op == "close") | .ref]) as $closed
+            | .[] | select(.op == "add" and (.key // "") == $key and (.id as $i | $closed | index($i) | not)
+                and ((.kind == "proof" and ((.action // "") == "")) or (.kind == "step" and .actor == "proof"))) | .id' "$ledger" 2>/dev/null)  # swallow-ok: an unreadable ledger names no rows; the ticket scan still runs
+    fi
+    for f in "$mirror"/*.md; do
+        [ -f "$f" ] || continue
+        src="$(basename "$f" .md)"
+        [ "$src" != "$key" ] || continue
+        sstatus="$(cf_ticket_status "$f")"
+        case "$(printf '%s' "$sstatus" | tr '[:upper:]' '[:lower:]')" in done|resolved|"in public") continue ;; esac
+        ! cf_unfulfilled_close "$sstatus" || continue
+        if grep -Eiq "deferred[[:space:]]*(->|→)[^A-Za-z0-9]*${key}[^A-Za-z0-9]*\$" "$f"; then
+            printf 'LOST-DEFERRAL %s -> %s (%s)%s\n' "$src" "$key" "$status" "$suffix"
+            found=1
+        fi
+    done
+    if [ "$found" -eq 1 ] && [ -z "$suffix" ]; then return 1; fi
+    return 0
+}
