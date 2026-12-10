@@ -75,6 +75,7 @@ flock -n "$SS_STATE.lock" true; echo "lock-probe rc=$?" >> "$SS_UCALLS"
 [ -z "${SS_T_USTATE:-}" ] || echo "state-during-compute: $(cat "$SS_STATE" 2>/dev/null)" >> "$SS_UCALLS"
 [ -z "${SS_T_UERR:-}" ] || echo "$SS_T_UERR" >&2
 [ -z "${SS_T_URACE:-}" ] || echo "BEHIND:pending" > "$SS_STATE"
+[ -z "${SS_T_UFALSE:-}" ] || echo "BEHIND:usage_stale" > "$SS_STATE"
 [ -z "${SS_T_UHOLD:-}" ] || { ( exec 8>"$SS_STATE.lock"; flock 8; while [ ! -e "$SS_T_UHOLD" ]; do sleep 0.05; done ) >/dev/null 2>&1 & until ! flock -n "$SS_STATE.lock" true; do sleep 0.05; done; } # prim-ok: the test holds the state lock until the release file appears
 exit "${SS_T_URC:-0}"
 EOF2
@@ -720,6 +721,13 @@ state_health_record "$W/health" usage 0 built; age_store 600
 : > "$W/release"
 wait "$bgpid"
 check "50 a newer sync's clean record is honoured under the lock, not overwritten with a stale marker" "$(cat "$SS_STATE")" "ok"
+rm -rf "$W/health"; age_store 600
+SS_T_UFALSE=1 run "$W/ver-current" docs/x.md
+check "51 a false stale marker a late sync left is cleared by the sync that finishes after a clean build" "$(cat "$SS_STATE")" "ok"
+rm -rf "$W/health"; age_store 7200; mkdir -p "$HIMMEL_USAGE_STORE/.lock"
+SS_T_UFALSE=1 run "$W/ver-current" docs/x.md
+contains "51 control: a store that really is stale keeps its marker" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
+rmdir "$HIMMEL_USAGE_STORE/.lock"
 rm -rf "$HIMMEL_USAGE_STORE"
 unset SS_STATE_HEALTH_REGISTRY
 

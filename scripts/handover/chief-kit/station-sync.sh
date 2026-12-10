@@ -341,18 +341,26 @@ while IFS=' ' read -r h_sev h_id h_why; do
 done <<EOF
 $health
 EOF
-final="$(stale_final "$val" "$health")"
-if [ "$final" != "$val" ]; then
-    # prim-ok: one bounded lock for a compare-and-set of the state file; a newer sync keeps what it wrote
-    exec 9>"$STATE.lock"
-    # prim-ok: the compare-and-set below runs only once this bounded lock is held
-    if flock -w 10 9; then
-        cur_state=""; [ ! -f "$STATE" ] || cur_state="$(cat "$STATE")"
-        if [ "$cur_state" = "$val" ]; then
-            health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || health="" # swallow-ok: an unreadable registry leaves the state as the sync wrote it
-            final="$(stale_final "$val" "$health")"
-            [ "$final" = "$val" ] || printf '%s\n' "$final" | atomic_write "$STATE"
-        fi
+strip_stale() {
+    local s="$1" rest t out=""
+    case "$s" in BEHIND:*) rest="${s#BEHIND:}" ;; *) printf '%s\n' "$s"; return ;; esac
+    while [ -n "$rest" ]; do
+        t="${rest%%,*}"
+        case "$rest" in *,*) rest="${rest#*,}" ;; *) rest="" ;; esac
+        case "$t" in *_stale) ;; *) out="${out:+$out,}$t" ;; esac
+    done
+    if [ -n "$out" ]; then printf 'BEHIND:%s\n' "$out"; else printf 'ok\n'; fi
+}
+base="$(strip_stale "$val")"
+# prim-ok: one bounded lock for a compare-and-set of the state file; a newer sync keeps what it wrote
+exec 9>"$STATE.lock"
+# prim-ok: the compare-and-set below runs only once this bounded lock is held
+if flock -w 10 9; then
+    cur_state=""; [ ! -f "$STATE" ] || cur_state="$(cat "$STATE")"
+    if [ "$(strip_stale "$cur_state")" = "$base" ]; then
+        health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || health="" # swallow-ok: an unreadable registry leaves the state as the sync wrote it
+        final="$(stale_final "$base" "$health")"
+        [ "$final" = "$cur_state" ] || printf '%s\n' "$final" | atomic_write "$STATE"
     fi
 fi
 exit 0
