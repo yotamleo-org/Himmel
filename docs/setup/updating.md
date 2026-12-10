@@ -822,7 +822,7 @@ unconditional rather than drift-driven:
   update`; npm `npm install -g @anthropic-ai/claude-code@latest`; brew/pacman
   installs print the needs-you command, never run), then re-checked; still
   below the floor fails the step. `--check` only reports. Below the floor,
-  `console`/`headed-arm`/`arm-resume` launches refuse naming `claude
+  armed `console`/`headed-arm`/`arm-resume` launches refuse naming `claude
   update` (print-only and `--dry-run` warn), and `himmel-doctor` check **C63**
   WARNs.
 - **node/npm/bun toolchain:** reports node against the pinned
