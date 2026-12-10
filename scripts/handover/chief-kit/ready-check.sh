@@ -1707,11 +1707,12 @@ check_proof_bar() {
     fi
     anchor="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}"
     out=$(printf '%s' "$cov_body" | python3 -I -c "$C7B_READER" "$anchor/scripts/lib" "$h7b" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc FAILs item 7b below
-    if [ "$rc" -ne 0 ] || ! printf '%s' "$out" | jq -e '.applies' >/dev/null 2>&1; then
+    if [ "$rc" -ne 0 ] || ! printf '%s' "$out" | jq -e 'has("applies")' >/dev/null 2>&1; then
         echo "[FAIL] 7b. proof bar not checked (the anchor's scripts/lib/pr_remainder.py gave no proof bar)"
         mark_fail
         return 0
     fi
+    printf '%s' "$out" | jq -e '.applies' >/dev/null 2>&1 || return 0
     probs=$(printf '%s' "$out" | jq -r '.problems[]')
     lint_out=$(printf '%s' "$out" | jq -c '{proofs: .proofs}' | python3 -I "$SELF_DIR/proof-bar-lint.py" 2>/dev/null) || lint_rc=$?  # swallow-ok: rc 1 is the problems, a higher rc FAILs below
     if [ "$lint_rc" -gt 1 ] || { [ "$lint_rc" -eq 1 ] && [ -z "$lint_out" ]; }; then

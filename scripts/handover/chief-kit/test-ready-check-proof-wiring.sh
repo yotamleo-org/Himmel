@@ -147,6 +147,8 @@ contains "17b a double-quoted case arm flag is seen" "$out" "scripts/cr/panel-fi
 pw_plain; pw_pr
 STUB_BODY="$COV" pw_run full
 notcontains "7b a PR owing no proof prints nothing" "$out" "] 7b."
+STUB_BODY="$COV| a table cell | owed -> proof on an unwired script | FAIL |\n" pw_run full
+notcontains "7b prose that only mentions owed -> proof is not an owed ask" "$out" "] 7b."
 STUB_BODY="$COV$OWED$PROOF_OK" pw_run full
 contains "7b a complete bar with a wired command passes" "$out" "[PASS] 7b. proof bar"
 STUB_BODY="$COV$OWED" pw_run full
