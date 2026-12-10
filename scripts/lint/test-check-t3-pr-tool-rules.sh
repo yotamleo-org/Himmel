@@ -61,6 +61,17 @@ printf 'pull_request_get\n' > "$T/w/.agents/skills/a/SKILL.md"
 run
 if [ "$RC" -eq 1 ] && has ".agents/skills/a/SKILL.md:1"; then pass "retired name under .agents/skills -> 1"; else fail ".agents exit $RC: $OUT"; fi
 
+for loc in marketplace/plugins/p/agents/a.md marketplace/plugins/p/commands/c.md .claude/agents/a.md .claude/commands/c.md; do
+    fresh
+    mkdir -p "$T/w/$(dirname "$loc")"
+    printf 'Read a PR with pull_request_read.\n' > "$T/w/$loc"
+    run
+    if [ "$RC" -eq 0 ]; then pass "clean prompt at $loc -> 0"; else fail "clean $loc exit $RC: $OUT"; fi
+    printf 'Call pull_request_status.\n' >> "$T/w/$loc"
+    run
+    if [ "$RC" -eq 1 ] && has "$loc:2"; then pass "retired name at $loc -> 1 with file:line"; else fail "$loc exit $RC: $OUT"; fi
+done
+
 fresh
 awk -v h="$HEADING" '{print} $0 == h {print ""; print "Also try `pull_request_foo`."}' "$REPO/$DOC" > "$T/w/$DOC"
 run
