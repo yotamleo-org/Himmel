@@ -2296,6 +2296,7 @@ case "$scenario" in
     slots75) exit 75 ;;
     slots75-token) cat "$HOME/.env"; exit 75 ;;
     slots75-read) touch -a "$HOME/.env"; exit 75 ;;
+    slots75-acct) mkdir -p "$LIVE_WITNESS_ACCOUNT_HOME/.himmel"; exit 75 ;;
     token) cat "$HOME/.env" ;;
     read) touch -a "$HOME/.env" ;;
     dirty) printf 'changed\n' >> scenario ;;
@@ -2488,6 +2489,10 @@ for scenario in slots75-token slots75-read; do
     flr_header status invalid "FL3r $scenario keeps the canary failure"
     fl_expect "FL3r $scenario labels the canary" '^FAST-LOCAL RECORD invalid canary:'
 done
+mkdir -p "$FLH/acct-home"
+flr_case slots75-acct; flr_run LIVE_WITNESS_ACCOUNT_HOME="$FLH/acct-home"
+flr_header status invalid 'FL3r slots75-acct keeps the canary failure'
+fl_expect 'FL3r slots75-acct labels the canary' '^FAST-LOCAL RECORD invalid canary:account_home'
 flr_case budget; flr_run
 flr_header status partial 'FL3h partial budget'
 flr_row b 'unrun[[:space:]]+budget-exhausted' 'FL3h unreached suite'
