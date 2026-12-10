@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# station-state-pulse.sh - the 15 minute pulse that keeps the station state stores fresh.
 # Usage: station-state-pulse.sh run | arm [--dry-run] | status | disarm [--dry-run]
-# Platform guard: Linux bash 3.2+.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-StatePulse"

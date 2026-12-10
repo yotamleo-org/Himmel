@@ -232,7 +232,9 @@ check "16 and keeps the unit files, since the timer is still enabled" "$(find "$
 rm -f "$SC_FAIL_DISABLE"; bash "$SCRIPT" disarm >/dev/null 2>&1
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; bash "$SCRIPT" arm >/dev/null 2>&1; rm -f "$SC_ENABLED"; : > "$PULSE_CALLS"
-bash "$SCRIPT" disarm >/dev/null 2>&1
+bash "$SCRIPT" disarm >/dev/null 2>&1; rc=$?
+check "17 that disarm succeeds" "$rc" 0
+check "17 and removes the unit files" "$(find "$W/units" -type f | wc -l | tr -d ' ')" 0
 contains "17 a timer that runs but is not enabled is still stopped by disarm" "$(cat "$PULSE_CALLS")" "disable --now himmel-state-pulse.timer"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

@@ -1,4 +1,3 @@
-// The Health page's periodic state-store section: the registry rows and the library's CRITICAL and WARN findings.
 import { test, expect } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
