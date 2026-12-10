@@ -224,17 +224,17 @@ Consumed by `scripts/handover/auto-commit.sh`,
 `docs/handover/afk-mode.md` Phase 1 (plans-root resolution).
 
 `arm-resume.sh --automerge` opt-in wires `ARMAUTOMERGE=1` and
-`CR_MERGE_GATE_OK=1` into the relaunched session's environment, so an armed
+`CR_MERGE_GATE_OK=1` into the relaunched session's environment, so a scheduled
 chain's `merge` auto-ship step can actually reach `merge-on-green.sh`; omitted (both
 vars absent) by default.
 
 <!-- mem:242a7f8d6a74 -->
 **The live-worker guard is scoped to the bridge root, not the caller**
 (#1551).
-Before arming, `arm-resume.sh` census-checks for live lane workers and
-refuses to arm (`rc=10`) while any are running or unprobeable — but that
+Before scheduling the launch, `arm-resume.sh` census-checks for live lane workers and
+refuses to schedule the launch (`rc=10`) while any are running or unprobeable — but that
 census reads a SHARED bridge root with no per-session scoping, so a second,
-unrelated concurrent dependency chain's workers can block an arm that has nothing to
+unrelated concurrent dependency chain's workers can block a scheduled launch that has nothing to
 do with them. `ARM_WITH_LIVE_WORKERS=1` bypasses the refusal (and the
 worker-reconciliation/list failure cases that hit the same code path) —
 trace the blocking pid up to its root process before reaching for the
@@ -250,9 +250,9 @@ misconfiguration).
 
 ## Durable resume breadcrumb + resolver (C3)
 
-`scripts/handover/breadcrumb.sh` makes an interrupted/armed resume
-failure-survivable. Twice an armed overnight resume found "no captured
-stop-point" and silently grounded in raw repo state, losing the armed work.
+`scripts/handover/breadcrumb.sh` makes an interrupted/scheduled resume
+failure-survivable. Twice a scheduled overnight resume found "no captured
+stop-point" and silently grounded in raw repo state, losing that run's work.
 C3 closes that: the loop drops a versioned breadcrumb after each pipeline
 stage, and the resolver REFUSES to silently degrade.
 
@@ -322,14 +322,14 @@ for a fresh cold-start. Test: `bash scripts/handover/test-worker-resume-brief.sh
 
 ## Periodic seat-liveness reconcile
 
-`scripts/handover/reconcile-workers.sh` used to run only when a dispatch or an
-arm triggered it, so an idle fleet never noticed a dead worker seat.
+`scripts/handover/reconcile-workers.sh` used to run only when a dispatch or a
+scheduled launch triggered it, so an idle fleet never noticed a dead worker seat.
 `scripts/handover/reconcile-cadence.sh arm [--interval-min N]` (cron) runs
 `reconcile-workers.sh --report` every N minutes (default 10; N must divide 60,
-and arm requires `timeout` so a hung tick cannot overlap the next), appending to
-`~/.claude/handover/reconcile-cadence.log`; arming twice replaces the one
-tagged job, and `disarm`/`status` manage it. Arm from the primary checkout:
-the job runs the script path it was armed from. Every running seat gets one
+and scheduling requires `timeout` so a hung tick cannot overlap the next), appending to
+`~/.claude/handover/reconcile-cadence.log`; scheduling twice replaces the one
+tagged job, and `disarm`/`status` manage it. Schedule it from the primary checkout:
+the job runs the script path it was scheduled from. Every running seat gets one
 `SEAT` line in one of three states. **DIED**: the recorded pid is confirmed
 dead and `meta.json` is older than `RECONCILE_GRACE_SECS`, so the row is
 orphaned and a dead holder's shared lock released (`detail=confirmed-dead`);

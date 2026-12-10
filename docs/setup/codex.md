@@ -67,7 +67,7 @@ own auto-mode classifier unless explicitly authorized).
 
 **Sandbox.** Hook *side effects* are suppressed under `-s read-only`; the
 interactive default `workspace-write` is needed for guards that write (e.g.
-auto-arm). The PreToolUse *block* decision fires in any sandbox mode.
+auto-relaunch). The PreToolUse *block* decision fires in any sandbox mode.
 
 ## 5. Skills — `.agents/skills/`
 
@@ -111,7 +111,7 @@ aren't trusted/loaded. Re-check §3/§4.
   refresh, the Jira nudge and `end-session-wiki` capture are wired under
   `Stop` in `.codex/hooks.json`; Codex's own `SessionEnd` key carries only
   the Telegram session-end notice.
-- **Live runtime probes** for some lifecycle events (auto-arm PostToolUse,
+- **Live runtime probes** for some lifecycle events (auto-relaunch PostToolUse,
   `Stop` on `codex exec`) remain follow-ups; the security guards in §6 *are*
   live-verified.
 
