@@ -259,10 +259,11 @@ def _collect_lock(path, wait_s=10.0):
     fd = os.open(canonical + ".collect.lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
     deadline = time.monotonic() + wait_s
     try:
-        while True:
+        held = False
+        while not held:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
+                held = True
             except BlockingIOError:
                 if time.monotonic() >= deadline:
                     raise OSError("ledger lock busy: %s.collect.lock" % canonical)
