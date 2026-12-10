@@ -847,8 +847,10 @@ has "owed -> proof: the gate is a checkbox" "$b" "- [ ] "
 has "owed -> proof: the gate names the passing fixture" "$b" "1 synthetic passing fixture"
 has "owed -> proof: the gate names the failing fixture" "$b" "1 synthetic failing fixture"
 has "owed -> proof: the same metric value is NO-GO" "$b" "MUST be NO-GO"
-has "owed -> proof: the gate covers each distinct Proof-command" "$b" "For each distinct \`Proof-command\`"
-has "owed -> proof: the gate keeps the judge inside its scratch dir" "$b" "writes outside your scratch dir, reaches the network or reads a secret is not run"
+has "owed -> proof: the gate covers each owed -> proof unit" "$b" "For each owed -> proof unit of the PR"
+has "owed -> proof: a command shared by two units is run once per unit" "$b" "a command shared by two units is run once per unit"
+has "owed -> proof: the gate keeps the judge inside its scratch dir" "$b" "writes outside your scratch dir, reaches the network or reads a secret is not run as given"
+has "owed -> proof: a safe metric extractor stays permitted" "$b" "run its metric extractor on the fixtures instead when that is safe"
 has "owed -> proof: the attack list still carries the spec's own lines" "$b" "a bullet with trailing prose after the replaces clause"
 lacks "owed -> proof: a valid proof bar surfaces no problem" "$b" "Proof-bar problems"
 bash "$HERE/brief-lint.sh" "$DOC" 2>"$WORK/lint.err"; rc=$?
@@ -861,6 +863,10 @@ has "owed -> proof: the problems are quoted as data in a fenced block" "$b" "dat
 
 \`\`\`text
 - run the live proof: missing Proof-command"
+pbbody 'run ``` the proof' ""
+pbrun
+has "owed -> proof: a triple backtick in a PR-derived problem cannot close the fence" "$b" "- run ''' the proof: missing Proof-command"
+lacks "owed -> proof: the triple backtick itself never reaches the brief" "$b" 'run ``` the proof'
 pbbody "check subagent-pin drift is zero" "Proof-command: bash scripts/handover/chief-kit/proof-bar-lint.py
 Proof-pass: .drift == 0
 Proof-fail: .drift > 0"

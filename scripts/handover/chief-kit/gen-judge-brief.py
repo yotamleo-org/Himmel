@@ -711,10 +711,13 @@ PROOF_ATTACK = ('A-proof-bar (Proof-Bar Discriminability): an owed -> proof unit
                 'fail. Read `Proof-command`, `Proof-pass` and `Proof-fail`, find the metric extractor behind them, and '
                 'ask whether its value differs between a passing and a failing run; a field that reads the same on '
                 'both (none, zero or empty whatever happened) proves nothing.')
-PROOF_GATE = ('## Completion Gate\n\n- [ ] For each distinct `Proof-command` of the PR, ran it, or its metric extractor, '
-              'in your scratch dir against 1 synthetic passing fixture and 1 synthetic failing fixture, and pasted both '
-              'outputs. If both give the same metric value, the verdict MUST be NO-GO. A command that writes outside '
-              'your scratch dir, reaches the network or reads a secret is not run: say so and return NO-GO.')
+PROOF_GATE = ('## Completion Gate\n\n- [ ] For each owed -> proof unit of the PR (its own `Proof-command`, `Proof-pass` '
+              'and `Proof-fail`; a command shared by two units is run once per unit against that unit\'s own metric), '
+              'ran the command, or its metric extractor, in your scratch dir against 1 synthetic passing fixture and 1 '
+              'synthetic failing fixture, and pasted both outputs. If both give the same metric value, the verdict MUST '
+              'be NO-GO. A command that writes outside your scratch dir, reaches the network or reads a secret is not '
+              'run as given: run its metric extractor on the fixtures instead when that is safe, else say so and return '
+              'NO-GO.')
 
 
 def proof_bar_of(s):
