@@ -669,8 +669,6 @@ prefilter_shadow() {
     else return 0
     fi
     command -v python3 >/dev/null 2>&1 || return 0
-    # shellcheck source=scripts/lib/timeout-bin.sh
-    # shellcheck disable=SC1091
     . "$HIMMEL_ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
     [ -n "${_TIMEOUT_BIN:-}" ] || return 0
     ps_limit="${HIMMEL_CR_PREFILTER_TIMEOUT:-60}"
