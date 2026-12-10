@@ -305,3 +305,20 @@ test("the Running heading count is the number of running session rows, the same 
   expect(s.counts.running).toBe(2);
   expect(heading).toBe(s.counts.running);
 });
+
+test("a saved fleet filter naming the retired claudex lane is dropped on load, a valid lane is kept", async () => {
+  const { readFilters } = await import("../agui-web/src/Fleet");
+  const g = globalThis as any;
+  const real = g.localStorage;
+  const load = (saved: unknown) => {
+    g.localStorage = { getItem: () => JSON.stringify(saved) };
+    return readFilters();
+  };
+  try {
+    expect(load({ lanes: ["claudex"], states: [], text: "", finished: false }).lanes).toEqual([]);
+    expect(load({ lanes: ["claudex", "native"], states: [], text: "", finished: false }).lanes).toEqual(["native"]);
+    expect(load({ lanes: ["native"], states: [], text: "", finished: false }).lanes).toEqual(["native"]);
+  } finally {
+    g.localStorage = real;
+  }
+});
