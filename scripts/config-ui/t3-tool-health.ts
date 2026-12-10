@@ -60,10 +60,10 @@ const inWorker = (env: Env) => new Promise<T3ToolRow[] | null>((done, fail) => {
   } catch (e) { fail(e); }
 });
 export async function readT3ToolRowsAsync(env: Env, { stale = false }: { stale?: boolean } = {}): Promise<T3ToolRow[] | null> {
-  const telemetry = readFreshToolRows(env, Database) as T3ToolRow[] | null;
-  if (telemetry !== null) return telemetry;
   const file = t3File(env);
   if (!file) return null;
+  const telemetry = readFreshToolRows(env, Database) as T3ToolRow[] | null;
+  if (telemetry !== null) return telemetry;
   const [main, wal] = await Promise.all([stampKey(file), stampKey(`${file}-wal`)]);
   if (!main) return null;
   const key = `${file}|${main}|${wal}`;

@@ -85,7 +85,7 @@ assignments = re.findall(r"(?m)(?:^|[;\n])\s*(?:export\s+)?(?:const\s+|let\s+|va
 def mentions(value):
     return name.search(value) or any(re.search(r"(?<![\w])" + re.escape(b) + r"(?![\w]|\s*[.\[])", value) for b in bindings)
 
-while True:
+for _ in range(len(assignments)):
     added = {key for key, value in assignments if mentions(value)} - bindings
     if not added:
         break
