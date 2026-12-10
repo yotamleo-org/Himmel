@@ -199,7 +199,7 @@ EOF
 }
 
 _sync_remote() {
-  local remote="$1" branch="$2" up="refs/remotes/$1/$2" lane churn p blob
+  local remote="$1" branch="$2" up="refs/remotes/$1/$2" lane churn p blob mb restored=1
   local -a dropped=()
   [ "$(git symbolic-ref -q HEAD)" = "refs/heads/$branch" ] || return 0
   git fetch -q "$remote" || {
@@ -208,11 +208,12 @@ _sync_remote() {
   }
   git rev-parse -q --verify "$up^{commit}" >/dev/null || return 0
   ! git merge-base --is-ancestor "$up" HEAD || return 0
-  if [ "$branch" = main ] && _lane_load; then
+  if [ "$branch" = main ] && _lane_load && mb="$(git merge-base HEAD "$up")"; then
     while IFS= read -r -d '' p; do
       _is_lane "$p" && [ -f "$p" ] && [ ! -L "$p" ] || continue
       blob="$(git rev-parse -q --verify "$up:$p" 2>/dev/null)" || continue
       [ "$blob" = "$(git hash-object --no-filters -- "$p")" ] || continue
+      [ "$blob" != "$(git rev-parse -q --verify "$mb:$p" 2>/dev/null)" ] || continue
       if git cat-file -e "HEAD:$p" 2>/dev/null; then
         git --literal-pathspecs checkout -q HEAD -- "$p" || continue
       else
@@ -222,11 +223,16 @@ _sync_remote() {
     done < <(git diff HEAD --name-only -z; git ls-files -o --exclude-standard -z)
   fi
   git merge -q --no-edit "$up" && return 0
-  ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 || git merge --abort >/dev/null 2>&1
+  ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 || git merge --abort >/dev/null 2>&1 || restored=0
   for p in ${dropped[@]+"${dropped[@]}"}; do
-    git cat-file blob "$up:$p" >"$p"
+    [ ! -e "$p" ] || [ "$(git hash-object --no-filters -- "$p")" = "$(git rev-parse -q --verify "HEAD:$p" 2>/dev/null)" ] || continue
+    git cat-file blob "$up:$p" >"$p" || restored=0
   done
-  log "merge of $up failed - aborted, the working tree is as it was." >&2
+  if [ "$restored" = 1 ]; then
+    log "merge of $up failed - aborted, the working tree is as it was." >&2
+  else
+    log "merge of $up failed and the working tree could not be fully restored - check git status." >&2
+  fi
   return 1
 }
 

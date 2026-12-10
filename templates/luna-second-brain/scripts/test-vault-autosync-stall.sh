@@ -411,7 +411,7 @@ fx_remote() {
 }
 fx_sync() { (cd "$FV" && LUNA_VAULT_AUTOSYNC=1 LUNA_VAULT_ALERT_CMD="$SINK" LUNA_VAULT_STALL_THRESHOLD_MIN=30 bash "$SCRIPT") >"$FX_OUT" 2>&1; }
 fx_synced() { [ "$(git -C "$FV" rev-parse HEAD)" = "$(git -C "$FB" rev-parse main)" ] && echo yes || echo no; }
-fx_has_remote() { git -C "$FV" merge-base --is-ancestor "$(git -C "$FB" rev-parse main)" HEAD && echo yes || echo no; }
+fx_has_remote() { git -C "$FV" merge-base --is-ancestor "$1" HEAD && echo yes || echo no; }
 fx_merge_open() { git -C "$FV" rev-parse -q --verify MERGE_HEAD >/dev/null && echo yes || echo no; }
 
 mkfix s22
@@ -419,9 +419,10 @@ fx_remote docs/guide.md v2
 printf 'v2\n' >"$FV/docs/guide.md"
 printf 'mine\n' >"$FV/mine.md"
 before="$(alert_count)"
+remote_tip="$(git -C "$FB" rev-parse main)"
 fx_sync
 assert_eq "S22 remote ahead, identical dirty PR-lane copy: the push succeeds" "yes" "$(fx_synced)"
-assert_eq "S22b the local branch holds the remote commit" "yes" "$(fx_has_remote)"
+assert_eq "S22b the local branch holds the remote commit" "yes" "$(fx_has_remote "$remote_tip")"
 assert_eq "S22c no alert" "$before" "$(alert_count)"
 assert_eq "S22d the lane file is the merged blob and the tree is clean" "" "$(git -C "$FV" status --porcelain)"
 assert_eq "S22e no merge left open" "no" "$(fx_merge_open)"
@@ -461,6 +462,15 @@ assert_eq "S24c the identical PR-lane copy is back as it was" "v2" "$(cat "$FV/d
 assert_eq "S24d only the lane file is dirty" " M docs/guide.md" "$(git -C "$FV" status --porcelain)"
 assert_eq "S24e the push does not happen" "no" "$(fx_synced)"
 assert_eq "S24f the stall alert fires" "$((before + 1))" "$(alert_count)"
+
+mkfix s25
+printf 'local-committed\n' >"$FV/docs/guide.md"
+git -C "$FV" commit -q -am "lane edit committed locally" --no-verify
+fx_remote notes.md theirs
+printf 'v1\n' >"$FV/docs/guide.md"
+fx_sync
+assert_eq "S25 a dirty PR-lane copy the remote never changed is not dropped" "v1" "$(cat "$FV/docs/guide.md")"
+assert_eq "S25b the sync still merges and pushes" "yes" "$(fx_synced)"
 
 mkfix s26
 git -C "$FV" remote set-url origin "$TMP/s26/nowhere.git"
