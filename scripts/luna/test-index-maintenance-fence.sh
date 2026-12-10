@@ -51,7 +51,7 @@ class Fence(unittest.TestCase):
 
     def tearDown(self):
         for proc in self.procs:
-            if proc.poll() is None:
+            if proc.returncode is None:
                 try:
                     os.killpg(proc.pid, signal.SIGKILL)
                 except ProcessLookupError:
@@ -139,7 +139,13 @@ class Fence(unittest.TestCase):
         golden.write_text("{}\n")
         env = {**self.env, "PATH": str(stub) + os.pathsep + self.env["PATH"],
                "QMD_QUALITY_MIN_QUERIES": "1"}
-        proc = subprocess.Popen(["bash", str(scripts / "eval/qmd-quality/qmd-quality.sh"),
+        status = self.work / "quality-status"
+        proc = subprocess.Popen([python, "-c",
+                                 "import pathlib,subprocess,sys,time; "
+                                 "p=pathlib.Path(sys.argv[1]); tmp=p.with_suffix('.tmp'); "
+                                 "tmp.write_text(str(subprocess.run(sys.argv[2:]).returncode)); tmp.rename(p); "
+                                 "time.sleep(60)",
+                                 str(status), "bash", str(scripts / "eval/qmd-quality/qmd-quality.sh"),
                                  "--index", str(self.db), "--out", str(self.work / "eval"),
                                  "--golden", str(golden), "--modes", "vec"],
                                 env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -150,7 +156,8 @@ class Fence(unittest.TestCase):
             self.expect(3, self.command("preflight"))
         finally:
             go.touch()
-        self.assertEqual(3, proc.wait(timeout=10))
+        self.wait_path(status)
+        self.assertEqual(3, int(status.read_text()))
 
     def test_deleted_db_rollback(self):
         self.expect(1, self.command("run", "--approval", "fixture", "--",
@@ -175,31 +182,45 @@ class Fence(unittest.TestCase):
         self.expect(0, self.command("recover"))
         self.assertEqual("resumed", state.read_text())
 
-    def test_resume_rechecks_markers_after_lock_downgrade(self):
+    def simulate_downgrade(self, mode):
         entered = self.work / "competing-marker"
         resume = self.work / "resume-ran"
         hook = self.work / "race.py"
         hook.write_text(
             "import fcntl,importlib.util,pathlib,sys\n"
-            "helper,marker=sys.argv[1:3]\n"
+            "helper,marker,mode=sys.argv[1:4]\n"
             "spec=importlib.util.spec_from_file_location('maintenance',helper)\n"
             "module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)\n"
             "real=fcntl.flock\n"
             "def flock(fd,operation):\n"
+            "    downgrade=operation == (fcntl.LOCK_SH | fcntl.LOCK_NB)\n"
+            "    if downgrade and mode == 'busy': raise BlockingIOError()\n"
             "    real(fd,operation)\n"
-            "    if operation == (fcntl.LOCK_SH | fcntl.LOCK_NB): pathlib.Path(marker).touch()\n"
+            "    if downgrade: pathlib.Path(marker).touch()\n"
             "fcntl.flock=flock\n"
-            "sys.argv=[helper]+sys.argv[3:]\n"
+            "sys.argv=[helper]+sys.argv[4:]\n"
             "sys.exit(module.main())\n")
         env = {**self.env, "QMD_MAINTENANCE_MARKER": str(entered)}
         result = subprocess.run([python, "-I", "-B", str(hook),
-                                 str(scripts / "lib/index-maintenance-lock.py"), str(entered),
+                                 str(scripts / "lib/index-maintenance-lock.py"), str(entered), mode,
                                  "run", *self.args, "--approval", "fixture",
                                  "--resume-cmd", f"touch '{resume}'", "--", "true"],
                                 env=env, capture_output=True, text=True, timeout=20)
         self.expect(3, result)
-        self.assertTrue(entered.exists())
         self.assertFalse(resume.exists())
+        return entered, resume, env
+
+    def test_resume_rechecks_markers_after_lock_downgrade(self):
+        entered, _, _ = self.simulate_downgrade("marker")
+        self.assertTrue(entered.exists())
+
+    def test_busy_downgrade_recovery(self):
+        entered, resume, env = self.simulate_downgrade("busy")
+        self.assertFalse(entered.exists())
+        self.assertEqual("resume_pending", json.loads(self.manifest.read_text())["phase"])
+        self.expect(0, self.command("recover", env=env))
+        self.assertTrue(resume.exists())
+        self.assertEqual("left", json.loads(self.manifest.read_text())["phase"])
 
     def test_shared_filesystem_budget(self):
         self.expect(5, self.command("preflight", env={**self.env,
