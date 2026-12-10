@@ -47,6 +47,21 @@ LEGACY = {"flow-runs", "quota-gauge", "ci-queue", "session-runs", "tool-call-cen
           "hermes-egress", "classifier-denials", "cadence-bank", "cadence-alerts",
           "hook-chain-skips"}
 
+# These pre-existing domains do not share the registry's new envelope.
+# Usage has disjoint ticket / phase-cost / route-call shapes (no shared key);
+# CR lineage rows are signed without ts. Do not exempt future ledgers.
+LEGACY_ENVELOPE_SCHEMA = {
+    "usage-records": set(),
+    "cr-critic-scores": {"kind"},
+    "hook-runs": {"v", "ts", "host", "origin", "event", "session", "callId", "tool", "invocation", "exit", "elapsed", "fast", "members"},
+    "hook-integrity-bypass": {"ts", "session", "session_id", "cwd", "worktree", "hook_paths", "via"},
+    "where-are-we": {"ts", "source", "key", "kind"},
+    "ticket-status-events": {"ts"},
+}
+ROTATION_POLICIES = {"none", "fold-compact-zst", "key-latest-plus-window-zst",
+                     "baseline-preserving-zst", "active-branch-closure-zst",
+                     "incident-window-zst", "audit-preserving-zst"}
+
 rows = doc.get("ledgers")
 if not isinstance(rows, list) or not rows:
     print("FAIL: ledgers.json has no non-empty 'ledgers' array")
@@ -85,7 +100,23 @@ for i, r in enumerate(rows):
     # A reader may also resolve the path from this registry by id
     # (flow-exporter.ts registryLedgerPath("<id>", ...)).
     registry_lookup = 'registryLedgerPath("' + r["id"] + '"'
-    for role, rel in [("writer", r["writer"])] + [("reader", x) for x in r["readers"]]:
+    additional = r.get("additional_writers", [])
+    if not isinstance(additional, list) or any(not isinstance(x, str) for x in additional):
+        fails.append(f"{tag}: additional_writers must be an array of paths")
+        continue
+    if len(set(additional)) != len(additional) or r["writer"] in additional:
+        fails.append(f"{tag}: duplicate writer")
+    policy = r.get("rotation_policy")
+    if "rotation_policy" in r and (not isinstance(policy, str) or policy not in ROTATION_POLICIES):
+        fails.append(f"{tag}: invalid rotation_policy enum")
+    if policy is not None and policy != r["rotation"]:
+        fails.append(f"{tag}: rotation_policy must agree with rotation")
+    # where-are-we passes an explicit --ledger path into its IO functions.
+    if tag == "where-are-we":
+        needles += ["ledgerPath", "./lib/ledger.mjs", "./ledger.mjs"]
+    for role, rel in ([("writer", r["writer"])] +
+                      [("additional writer", x) for x in additional] +
+                      [("reader", x) for x in r["readers"]]):
         hit = mentions(rel, needles + ([writer_import, registry_lookup] if role == "reader" else []))
         if hit is None:
             fails.append(f"{tag}: {role} {rel} does not exist")
@@ -93,10 +124,21 @@ for i, r in enumerate(rows):
             fails.append(f"{tag}: {role} {rel} references neither {needles[0]} nor {needles[1]}")
     if r["grandfathered"] and r["id"] not in LEGACY:
         fails.append(f"{tag}: only the pre-registry ledgers may be grandfathered")
-    if not r["grandfathered"]:
+    if tag in LEGACY_ENVELOPE_SCHEMA:
+        if set(r["envelope"]) != LEGACY_ENVELOPE_SCHEMA[tag]:
+            fails.append(f"{tag}: legacy envelope does not match domain schema")
+        if r["rotation"] != "none":
+            fails.append(f"{tag}: rotation must stay disabled until writer/reader contract activation")
+    elif not r["grandfathered"]:
         lacking = MIN_ENVELOPE - set(r["envelope"])
         if lacking:
             fails.append(f"{tag}: new (non-grandfathered) ledger lacks envelope field(s) {sorted(lacking)}")
+
+for missing in sorted(LEGACY_ENVELOPE_SCHEMA.keys() - ids):
+    fails.append(f"{missing}: required B1 ledger is not registered")
+status = next((r for r in rows if r.get("id") == "ticket-status-events"), {})
+if status.get("authoritative") is not True or status.get("rotation") != "none":
+    fails.append("ticket-status-events: authoritative lifecycle ledger must never rotate")
 
 # Completeness: every ~/.himmel ledger literal in tracked non-test scripts is registered.
 registered = {p.split(".himmel/", 1)[1] for p in paths if ".himmel/" in p}
