@@ -1598,6 +1598,17 @@ qmd_deny "an empty cwd" "$(make_pre run_command "$(cmd_args 'qmd query foo')" | 
 qmd_deny "a relative cwd" "$(make_pre run_command "$(cmd_args 'qmd query foo')" "scratch/agy-thread")"
 qmd_deny "a scratch cwd with a Himmel worktree as a workspace" \
     "$(make_pre run_command "$(cmd_args 'qmd query foo')" "$SCRATCH" "$(jq -cn --arg a "$WT_REPO" '[$a]')")"
+BROKEN_WT="$TMP/broken-wt"; mkdir -p "$BROKEN_WT"
+printf 'gitdir: %s\n' "$TMP/gone/.git/worktrees/x" > "$BROKEN_WT/.git"
+qmd_deny "a checkout whose git metadata cannot be read" "$(make_pre run_command "$(cmd_args 'qmd query foo')" "$BROKEN_WT")"
+qmd_deny "a folder inside a checkout whose git metadata cannot be read" \
+    "$(mkdir -p "$BROKEN_WT/sub"; make_pre run_command "$(cmd_args 'qmd query foo')" "$BROKEN_WT/sub")"
+for t in edit_file write_file; do
+    assert_deny "Himmel fail-closed: $t from a scratch cwd into a Himmel main checkout still runs block-edit-on-main" "block-edit-on-main" \
+        "$(make_pre "$t" "$(jq -cn --arg p "$MAIN_REPO/work.txt" '{Path:$p,Target:"ok",Replacement:"x",Content:"x"}')" "$SCRATCH")"
+    assert_deny "Himmel fail-closed: $t of a new file in a Himmel main checkout subfolder still runs block-edit-on-main" "block-edit-on-main" \
+        "$(make_pre "$t" "$(jq -cn --arg p "$MAIN_REPO/new-dir/deep/new.txt" '{Path:$p,Target:"ok",Replacement:"x",Content:"x"}')" "$SCRATCH")"
+done
 route_deny "HIMMEL_CONSOLE=1" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH")" HIMMEL_CONSOLE=1
 route_deny "a HIMMEL_SESSION_CLASS" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH")" HIMMEL_SESSION_CLASS=worker
 route_deny "a folder inside the configured handover root" \

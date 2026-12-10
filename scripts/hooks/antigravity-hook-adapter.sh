@@ -498,7 +498,14 @@ himmel_dir() {
         is_under_dir "$d" "$root" && return 0
     done
     [ -d "$d" ] || return 1
-    common="$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1 # swallow-ok: a folder outside any git checkout is judged by the path rules above
+    if ! common="$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then # swallow-ok: a failed lookup under any .git entry counts as Himmel just below
+        root="$d"
+        while :; do
+            [ ! -e "$root/.git" ] || return 0
+            [ -n "$root" ] && [ "$root" != / ] || return 1
+            root="${root%/*}"
+        done
+    fi
     [ -n "$common" ] || return 0
     common="$(canon_path "$common")" || return 0
     [ -z "$WS_PRIMARY_COMMON" ] || [ "$common" != "$WS_PRIMARY_COMMON" ] || return 0
@@ -543,6 +550,18 @@ $AGENT_CWD
 $wsp
 EOF
     IS_HIMMEL_WORKSPACE=0
+}
+
+himmel_target() {
+    local raw="$1" full="" p=""
+    case "$raw" in
+        /*) full="$raw" ;;
+        \~/*) full="${HOME:-}/${raw#\~/}" ;;
+        *) full="$AGENT_CWD/$raw" ;;
+    esac
+    p="$(canon_path "$full")" || return 0
+    while [ -n "$p" ] && [ ! -d "$p" ]; do p="${p%/*}"; done
+    himmel_dir "${p:-/}"
 }
 
 lifecycle_scope() {
@@ -1012,6 +1031,7 @@ case "$RAW_TOOL" in
     edit_file)
         EDIT_PATH="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.Path // empty')" || emit_deny "antigravity-hook-adapter: failed to parse edit_file Path — fail closed"
         check_self_protect_path "$EDIT_PATH"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ] && himmel_target "$EDIT_PATH"; then IS_HIMMEL_WORKSPACE=1; fi
         PAYLOAD="$(build_claude_payload Edit file)" || emit_deny "antigravity-hook-adapter: failed to translate edit_file payload"
         if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
             run_chain_with_payload gate "$PAYLOAD" \
@@ -1038,6 +1058,7 @@ case "$RAW_TOOL" in
     write_file)
         WRITE_PATH="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.Path // empty')" || emit_deny "antigravity-hook-adapter: failed to parse write_file Path — fail closed"
         check_self_protect_path "$WRITE_PATH"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ] && himmel_target "$WRITE_PATH"; then IS_HIMMEL_WORKSPACE=1; fi
         PAYLOAD="$(build_claude_payload Write file)" || emit_deny "antigravity-hook-adapter: failed to translate write_file payload"
         if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
             run_chain_with_payload gate "$PAYLOAD" \
