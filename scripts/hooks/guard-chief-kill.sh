@@ -15,7 +15,7 @@ HOOK_SELF="${BASH_SOURCE[0]}"
 HERE="${HOOK_SELF%/*}"
 [ "$HERE" != "$HOOK_SELF" ] || HERE=.
 
-if ! { [ -r "$HERE/lib/hook-jq.sh" ] && . "$HERE/lib/hook-jq.sh"; } 2>/dev/null; then
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then
     echo "guard-chief-kill.sh: lib/hook-jq.sh missing; jq loads the user library" >&2
 fi
 
@@ -43,8 +43,7 @@ emit_deny() {
 }
 
 sname=""
-session_lib="$HERE/../lib/session-name.sh"
-if { [ -r "$session_lib" ] && . "$session_lib"; } 2>/dev/null; then
+if { [ -r "${BASH_SOURCE[0]%/*}/../lib/session-name.sh" ] && . "${BASH_SOURCE[0]%/*}/../lib/session-name.sh"; } 2>/dev/null; then
     sname=$(current_session_name 2>/dev/null) || sname="" # swallow-ok: an unresolvable name is held to the chief rule
 fi
 case "$sname" in
@@ -69,10 +68,12 @@ case "$result" in *$'\n'*) cmd="${result#*$'\n'}" ;; esac
 [ "$tool" = Bash ] || exit 0
 [ -n "$cmd" ] || exit 0
 
-for lib in "$HERE/lib/guard-unwrap.sh" "$HERE/../lanes/lib/claude-sessions.sh" "$HERE/../lib/proc-descendants.sh"; do
-    { [ -r "$lib" ] && . "$lib"; } 2>/dev/null || emit_deny "guard-chief-kill: DENIED - cannot load $lib, so this chief command cannot be read.
+{ [ -r "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh"; } 2>/dev/null || emit_deny "guard-chief-kill: DENIED - cannot load $HERE/lib/guard-unwrap.sh, so this chief command cannot be read.
 $ROUTES"
-done
+{ [ -r "${BASH_SOURCE[0]%/*}/../lanes/lib/claude-sessions.sh" ] && . "${BASH_SOURCE[0]%/*}/../lanes/lib/claude-sessions.sh"; } 2>/dev/null || emit_deny "guard-chief-kill: DENIED - cannot load $HERE/../lanes/lib/claude-sessions.sh, so this chief command cannot be read.
+$ROUTES"
+{ [ -r "${BASH_SOURCE[0]%/*}/../lib/proc-descendants.sh" ] && . "${BASH_SOURCE[0]%/*}/../lib/proc-descendants.sh"; } 2>/dev/null || emit_deny "guard-chief-kill: DENIED - cannot load $HERE/../lib/proc-descendants.sh, so this chief command cannot be read.
+$ROUTES"
 
 if ! guard_unwrap "$HOOK_SELF" "$cmd"; then
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"guard-chief-kill: a form of this command that the shell would run was refused; the reason is on stderr"}}\n'
@@ -221,6 +222,7 @@ check_kill_args() {
                     [ "${w#-}" = 0 ] || allzero=0
                     j=$((j + 1))
                     ;;
+                -*) allzero=0; break ;;
                 *) break ;;
             esac
         done

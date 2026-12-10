@@ -714,7 +714,7 @@ function walkIdentities(candidate, resolvedProject, spelledProject) {
   return ids();
 }
 
-const PIN_DIRS = ['scripts/hooks', 'scripts/guardrails', 'scripts/lib', 'scripts/handover', 'marketplace/plugins/himmel-ops/hooks'];
+const PIN_DIRS = ['scripts/hooks', 'scripts/guardrails', 'scripts/lib', 'scripts/handover', 'scripts/lanes/lib', 'marketplace/plugins/himmel-ops/hooks'];
 const SOURCED_DENY = 'sourced-lib: ';
 const MAX_CLOSURE_FILES = 256;
 const VAR_NAME = '[A-Za-z_][A-Za-z0-9_]*';

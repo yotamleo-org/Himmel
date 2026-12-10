@@ -4587,7 +4587,7 @@ would have made it 316, so `skill` is dropped. `fuser` has 0 hits.
 whose command name never appears as a word (a name built at run time, a language runtime, a
 script file) and the non-signal window routes (`systemctl --user stop` of a konsole scope, a
 D-Bus close, a window-manager close) are not read.
-Ceiling row C-1389: on a `hidepid` mount where `/proc/<pid>` itself is unreadable the kill is
+Platform note: on a `hidepid` mount where `/proc/<pid>` itself is unreadable the kill is
 allowed (the station has no `hidepid`).
 
 **Bypass:** `CHIEF_KILL_OK=1` in the LAUNCHING shell, session-sticky.
