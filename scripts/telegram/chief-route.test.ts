@@ -4204,6 +4204,61 @@ test("J11676 a missing counted pack names restore, which keeps the sealed return
   expect(existsSync(s2Scope(t))).toBe(false);
 });
 
+const keyFolderTree = async (spec5: string[], plan5: string[]) => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const dir = join(t.specs, CAP_KEY); mkdirSync(dir, { recursive: true });
+  const [spec, plan, html, estimate] = ["spec.md", "plan.md", "spec.html", "estimate.json"].map((n) => join(dir, n));
+  writeFileSync(spec, front(CAP_KEY, "# A\n")); writeFileSync(plan, "# A plan\n"); writeFileSync(html, "<h1>A</h1>\n"); writeFileSync(estimate, "{}\n");
+  for (const n of [1, 2, 3, 4, 5]) {
+    const s = n === 5 ? spec5 : []; const p = n === 5 ? plan5 : [];
+    expect((await sealOn(`${spec}.critic-spec-r${n}.md`, [spec, html], verdictFor("SPEC", s), ...s)).err).toBe("");
+    expect((await sealOn(`${plan}.critic-plan-r${n}.md`, [plan], verdictFor("PLAN", p), ...p)).err).toBe("");
+  }
+  return { ...t, dir, spec, plan, html, estimate };
+};
+const keyScope = (t: { specs: string }) => JSON.parse(readFileSync(s2Scope(t), "utf8"));
+
+test("S1-12545 closure-pack opens a scope for a specs/<KEY>/ design, and --after-check closes it", async () => {
+  const t = await keyFolderTree(MAJOR, MAJOR);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const scope = keyScope(t);
+  expect([...scope.editable].sort()).toEqual([t.spec, t.plan, t.estimate].sort());
+  expect([...scope.verdicts].sort()).toEqual([`${t.spec}.critic-spec-r6.md`, `${t.plan}.critic-plan-r6.md`].sort());
+  s2Append(t.spec, 1);
+  const pack = await s2Pack(t);
+  expect(pack.err).toBe("");
+  expect(pack.out).toContain("+added");
+  expect((await s2Pack(t, "--after-check")).err).toBe("");
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test("S1-12545 control: a file in another key's folder, and a stray file in this key's folder, stay out of the editable scope", async () => {
+  const t = await keyFolderTree(MAJOR, MAJOR);
+  const other = join(t.specs, "ACME-5"); mkdirSync(other);
+  for (const n of ["spec.md", "plan.md", "estimate.json"]) writeFileSync(join(other, n), "# other\n");
+  const stray = join(t.dir, "notes.md"); writeFileSync(stray, "# stray\n");
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const scope = keyScope(t);
+  expect(scope.editable).not.toContain(stray);
+  expect(scope.editable).not.toContain(t.html);
+  for (const p of [...scope.editable, ...scope.verdicts, ...Object.keys(scope.preimage)]) expect(p.startsWith(other)).toBe(false);
+  s2Append(join(other, "spec.md"), 1);
+  expect((await s2Pack(t)).err).toBe("");
+  s2Append(stray, 1);
+  expect((await s2Pack(t)).err).toContain(`${stray}: 1 changed lines; outside closure scope or budget`);
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(readFileSync(stray, "utf8")).toBe("# stray\n");
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test("S1-12545 control: a scope record naming another key's folder is invalid", async () => {
+  const t = await keyFolderTree(MAJOR, MAJOR);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const scope = keyScope(t); const foreign = join(t.specs, "ACME-5", "spec.md");
+  writeFileSync(s2Scope(t), `${JSON.stringify({ ...scope, editable: [...scope.editable, foreign] })}\n`);
+  expect((await s2Pack(t, "--after-check")).err).toContain(`closure-pack: invalid scope record ${s2Scope(t)}`);
+});
+
 const s2LaggingPlan = async () => {
   const t = await roundTree(MAJOR, []);
   expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
