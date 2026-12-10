@@ -53,7 +53,8 @@ function unfulfilledGuard(key: string, match: TargetedTransition, already: boole
     if (o.rehomeTo !== undefined || o.operatorWaive !== undefined) throw new KeepUsage('--rehome-to and --operator-waive apply only to a wont do, wont fix, Closed, cancelled, duplicate or rejected close');
     return [];
   }
-  return already ? [] : closeTargetGuard(key, match.to?.name ?? match.name, o);
+  const status = UNFULFILLED.has(match.name.toLowerCase()) ? match.name : match.to?.name ?? match.name;
+  return already ? [] : closeTargetGuard(key, status, o);
 }
 
 function closeTargetGuard(key: string, status: string, o: { rehomeTo?: string; operatorWaive?: string }): string[] {

@@ -343,6 +343,10 @@ check "close_target_guard (control): --operator-waive allows the close" "$rc" "0
 contains "close_target_guard: --operator-waive still surfaces the deferral and the reason" "$out" "waived: scope dropped by the operator"
 close_target_guard ACME-50 "wont do" "$GL" "$GM" --rehome-to ACME-50 >/dev/null 2>&1; rc=$?
 check "close_target_guard: --rehome-to the ticket itself is refused (2)" "$rc" "2"
+close_target_guard ACME-50 "wont do" "$GL" "$GM" --rehome-to acme-50 >/dev/null 2>&1; rc=$?
+check "close_target_guard: --rehome-to the ticket itself in another case is refused (2)" "$rc" "2"
+close_target_guard ACME-50 "wont do" "$GL" "$GM" --rehome-to ACME-70 --operator-waive "both" >/dev/null 2>&1; rc=$?
+check "close_target_guard: --rehome-to and --operator-waive together are refused (2)" "$rc" "2"
 close_target_guard ACME-50 "wont do" "$GL" "$GM" --rehome-to "not a key" >/dev/null 2>&1; rc=$?
 check "close_target_guard: --rehome-to a non-key is refused (2)" "$rc" "2"
 close_target_guard ACME-50 "wont do" "$GL" "$GM" --operator-waive "" >/dev/null 2>&1; rc=$?

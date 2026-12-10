@@ -267,8 +267,9 @@ close_target_guard() {
         esac
     done
     [[ $key =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]] || return 2
+    if [ -n "$rehome" ] && [ "$have_waive" -eq 1 ]; then return 2; fi
     if [ -n "$rehome" ]; then
-        [[ $rehome =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]] && [ "$rehome" != "$key" ] || return 2
+        [[ $rehome =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]] && [ "$(printf '%s' "$rehome" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')" ] || return 2
         suffix=" rehomed to $rehome"
     fi
     if [ "$have_waive" -eq 1 ]; then
