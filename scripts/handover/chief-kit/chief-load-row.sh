@@ -421,7 +421,6 @@ def refuse(rec_path):
 
 
 def append_row(rec_path, row_shift, build):
-    """Append build(previous rows) to rec_path unless row_shift already has its row; return the exit code."""
     try:
         fd = os.open(rec_path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     except OSError as e:
@@ -458,11 +457,10 @@ def append_row(rec_path, row_shift, build):
     return 0
 
 
-def build_row(previous, row_shift, mm, nulls, transcript_state, backfill_tag=False):
-    """One row. nulls: null for what a transcript cannot give (backfill and live close rows)."""
+def build_row(previous, row_shift, mm, partial, transcript_state, backfill_tag=False):
     workers_start = None
     prev_tail_calls = None
-    if not nulls:
+    if not partial:
         prev_shift = None
         for r in previous:
             if r.get("next_shift") == row_shift:
@@ -486,15 +484,15 @@ def build_row(previous, row_shift, mm, nulls, transcript_state, backfill_tag=Fal
     row = {
         "schema": 2,
         "shift": row_shift,
-        "next_shift": None if nulls else next_shift,
+        "next_shift": None if partial else next_shift,
         "started_at": mm.get("started_at"),
-        "ended_at": mm.get("ended_at") if nulls else datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "ended_at": mm.get("ended_at") if partial else datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "hours": mm.get("hours"),
         "workers_start": workers_start,
-        "workers_end": None if nulls else workers_end,
-        "workers_mean": None if nulls else sum(ends) / len(ends),
-        "workers_peak": None if nulls else max(ends),
-        "ctx_window": None if nulls else window,
+        "workers_end": None if partial else workers_end,
+        "workers_mean": None if partial else sum(ends) / len(ends),
+        "workers_peak": None if partial else max(ends),
+        "ctx_window": None if partial else window,
         "ctx_start": mm.get("ctx_start"),
         "ctx_end": ctx_end,
         "wakes_waiter": mm.get("waiter"),
@@ -506,11 +504,11 @@ def build_row(previous, row_shift, mm, nulls, transcript_state, backfill_tag=Fal
         "judge_requests": mm.get("judge_requests"),
         "judge_dispatches": mm.get("judge_dispatches"),
         "judge_wait_min": mm.get("judge_wait_min"),
-        "rulings": None if nulls else rulings,
-        "spans_unknown": None if nulls else spans_unknown,
+        "rulings": None if partial else rulings,
+        "spans_unknown": None if partial else spans_unknown,
         "hook_timeouts": mm.get("hook_timeouts"),
-        "host_load": None if nulls else load,
-        "reason": None if nulls else row_reason,
+        "host_load": None if partial else load,
+        "reason": None if partial else row_reason,
         "transcript": transcript_state,
         "wakes_by_kind": mm.get("wakes_by_kind"),
         "wakes_read": mm.get("wakes_read"),
@@ -582,7 +580,6 @@ def claude_sessions(cutoff):
 
 
 def t3_sessions(cutoff):
-    """Open chief threads of the T3 state database, read-only; counts and titles only."""
     if not os.path.isfile(t3_db):
         raise OSError("no database")
     con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(t3_db)), uri=True, timeout=5)

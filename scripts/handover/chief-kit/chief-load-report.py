@@ -12,8 +12,6 @@ holds comes first, in file order, then the live rows.
 
 Prints one line per shift of the last N (default 7): workers mean, hours, start-up context (at the
 first waiter arm), end context, the shift's tokens per live worker-hour and the handover reason.
-Then one line for refused_milestone_msgs, summed over the rows that carry the key; a row without it is
-null, never 0 ("refused milestone messages: <n> over <k> shifts that carry the field, <j> shifts null").
 Then, over the rows that carry hours, workers and both contexts:
   g      tokens per live worker-hour = sum(ctx_end - ctx_start) / sum(workers_mean x hours)
   C_boot start-up context, the median ctx_start
