@@ -5,8 +5,14 @@ checkout. This first slice carries one guard family, the destructive-command
 guard (`hooks/block-destructive-commands.sh`), which denies `rm -rf`, force
 pushes, hard resets and similar before the Bash call runs.
 
+The plugin runs with no himmel checkout, but registering the marketplace needs
+one clone of the repo (`git clone https://github.com/yotamleo-org/Himmel`).
+Claude Code reads a marketplace from a directory that holds
+`.claude-plugin/marketplace.json`, and in this repo that is `marketplace/`, not
+the repo root: the bare GitHub name fails with "Marketplace file not found".
+
 ```text
-/plugin marketplace add yotamleo/himmel
+/plugin marketplace add /path/to/Himmel/marketplace
 /plugin install himmel-guard@himmel
 ```
 
