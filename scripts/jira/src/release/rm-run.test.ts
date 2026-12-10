@@ -187,6 +187,33 @@ describe('rm-run: the on-demand release manager', () => {
     expect(s.requests).toEqual({ open: [], claimed: [], oldest_open: null, pending_keys: [] });
   });
 
+  it('8420 C2 a run without onlyKeys claims and rules every pending request', async () => {
+    declared();
+    ask('K-9');
+    ask('K-1');
+    await rmRun(ctx(), admitAll);
+    expect(jira.fv.get('K-1')).toEqual(['v1']);
+    expect(jira.fv.get('K-9')).toEqual(['v1']);
+    expect(state(ctx()).requests.open).toEqual([]);
+  });
+
+  it('8420 an onlyKeys run rules only those keys and leaves the oldest open request as it was', async () => {
+    declared();
+    const older = ask('K-9');
+    ask('K-1');
+    const before = state(ctx()).requests;
+    expect(before.oldest_open).not.toBeNull();
+    const lines = await rmRun(ctx(), admitAll, { onlyKeys: ['K-1'] });
+    expect(lines.filter((x) => x.startsWith('RULING '))).toHaveLength(1);
+    expect(jira.fv.get('K-1')).toEqual(['v1']);
+    expect(jira.fv.get('K-9')).toBeUndefined();
+    const after = state(ctx()).requests;
+    expect(after.open).toEqual([older.req]);
+    expect(after.oldest_open).toEqual(before.oldest_open);
+    const rows = readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified;
+    expect(rows.filter((r) => r.key === 'K-9').map((r) => r.state)).toEqual(['open']);
+  });
+
   it('one ruling is one row per phase and a replay adds none', async () => {
     declared();
     ask('K-2');
