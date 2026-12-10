@@ -121,8 +121,10 @@ function acquireFence(path, usageStore) {
 }
 
 /**
- * Acquire a writer fence. Registered writers validate/recover before appending.
- * Raw lock-only callers refuse whenever a prepared journal exists.
+ * Acquire a writer fence. Every participant must use the same lock backend.
+ * Open the hot file only after acquisition: registered recovery may replace its inode.
+ * A prepared journal must be recovered before append; without one, acquisition
+ * does not scan history. Raw lock-only callers refuse a prepared journal.
  * Directory locks fail closed on owner death; never remove a stale lock
  * without externally verified producer quiescence.
  */
@@ -133,12 +135,10 @@ export function ledgerLock(path, options = {}) {
   refuseAuthority(options.id, canonical);
   const lock = acquireFence(canonical, registered?.row.id === 'usage-records' || options.usageStore);
   try {
-    if (registered) {
-      const manifest = recover(canonical);
-      validateHot(canonical, manifest, history(canonical, manifest));
+    if (existsSync(journalPath(canonical))) {
+      assert(registered, 'prepared journal requires registered recovery before append');
+      recover(canonical);
       cleanupStaging(canonical);
-    } else {
-      assert(!existsSync(journalPath(canonical)), 'prepared journal requires registered recovery before append');
     }
     return lock;
   } catch (error) {

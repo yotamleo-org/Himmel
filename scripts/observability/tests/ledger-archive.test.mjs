@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, chownSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -343,4 +343,32 @@ test('killed mkdir lock owner leaves a fail-closed fence for operator quiescence
   assert.notEqual(retry.status, 0);
   assert.match(retry.stderr, /lock busy/);
   assert.deepEqual(readFileSync(f.path, 'utf8'), jsonl(rows));
+});
+
+
+test('ordinary registered append does not require an archive decompressor when no recovery is pending', t => {
+  const f = fixture(t);
+  compactLedger({ ...f, keep });
+  const bin = join(f.dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'zstd'), '#!/bin/sh\nexit 99\n', { mode: 0o700 });
+  const oldPath = process.env.PATH;
+  process.env.PATH = bin + ':' + oldPath;
+  try {
+    const lock = ledgerLock(f.path, f);
+    try { appendFileSync(f.path, jsonl([{ n: 7 }])); }
+    finally { lock.release(); }
+  } finally { process.env.PATH = oldPath; }
+  assert.deepEqual(records(f).map(r => r.record), [...rows, { n: 7 }]);
+});
+
+test('rotation preserves a hot file with a different supplementary group', t => {
+  const f = fixture(t);
+  const old = statSync(f.path);
+  const group = process.getgroups?.().find(gid => gid !== old.gid);
+  if (group === undefined) { t.skip('no alternate supplementary group'); return; }
+  chownSync(f.path, old.uid, group);
+  compactLedger({ ...f, keep });
+  assert.equal(statSync(f.path).gid, group);
+  assert.equal(statSync(f.path).uid, old.uid);
 });
