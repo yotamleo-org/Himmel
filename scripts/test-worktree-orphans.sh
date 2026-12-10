@@ -74,7 +74,7 @@ git -C "$REPO" remote add origin "$TMP_ROOT/origin.git"
 git init -q --bare "$TMP_ROOT/origin.git"
 WT_HOME="$REPO/.claude/worktrees"
 mkdir -p "$WT_HOME"
-printf '.claude/logs/\n__pycache__/\n.env\n' >> "$REPO/.git/info/exclude"
+mkdir -p "$REPO/.git/info" && printf '.claude/logs/\n__pycache__/\n.env\n' >> "$REPO/.git/info/exclude"
 push_branch() { git -C "$REPO" push -q origin "$1" >/dev/null 2>&1 || { echo "setup: push $1 failed" >&2; exit 1; }; }
 HANDOVER_ROOT="$TMP_ROOT/handover-root"
 mkdir -p "$HANDOVER_ROOT"
@@ -484,7 +484,7 @@ mk_fix_repo() {
     git init -q --bare "$TMP_ROOT/$name-origin.git" || return 1
     git -C "$r" remote add origin "$TMP_ROOT/$name-origin.git" || return 1
     git -C "$r" push -q origin main || return 1
-    printf '.claude/logs/\n__pycache__/\n.env\n' >> "$r/.git/info/exclude" || return 1
+    mkdir -p "$r/.git/info" && printf '.claude/logs/\n__pycache__/\n.env\n' >> "$r/.git/info/exclude" || return 1
     mkdir -p "$r/.claude/worktrees"
     printf '%s\n' "$r"
 }

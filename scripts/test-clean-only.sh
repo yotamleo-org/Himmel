@@ -732,7 +732,7 @@ WT_R1=$(mk_r1 wt-r1 fix/r1)
 R1_TIP=$(git -C "$WT_R1" rev-parse HEAD)
 printf '%s %s\n' fix/r1 "$R1_TIP" >> "$R1_HEADS"
 mkdir -p "$WT_R1/.claude/logs"; printf 'x\n' > "$WT_R1/.claude/logs/x"
-printf '.claude/logs/\n' >> "$(git -C "$REPO3" rev-parse --absolute-git-dir)/info/exclude"
+mkdir -p "$(git -C "$REPO3" rev-parse --absolute-git-dir)/info" && printf '.claude/logs/\n' >> "$(git -C "$REPO3" rev-parse --absolute-git-dir)/info/exclude"
 r1_cache fix/r1 "$R1_TIP"
 out=$(run_r1 prune --only "$WT_R1" --only-allow-unmerged --pr-cache "$PCF/r1.txt")
 expect "11433a R1: a closed-PR pushed tree on a 3000-row cache: rc 0" "$out" rc_is "$out" 0
