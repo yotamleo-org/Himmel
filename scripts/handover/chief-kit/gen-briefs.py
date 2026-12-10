@@ -419,7 +419,6 @@ def tier_gate(model):
 
 
 def station_key(key):
-    """Station value for key, from scripts/lib/station_conf.py (the shell's rules)"""
     lib = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib')
     if lib not in sys.path:
         sys.path.append(lib)
@@ -2871,7 +2870,7 @@ def main():
     ap.add_argument('--date', default=_date.today().isoformat())
     ap.add_argument('--repo', default=os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..')))
     ap.add_argument('--letter', default=None)
-    ap.add_argument('--handover-root', default=os.environ.get('HANDOVER_DIR', ''))
+    ap.add_argument('--handover-root', default=os.environ.get('HANDOVER_DIR', ''), help='default: HANDOVER_DIR from the environment, else from the station settings (scripts/lib/station_conf.py)')
     ap.add_argument('--work-dir', default=None)
     ap.add_argument('--deadline', default=None)
     ap.add_argument('--manifest', default=None)
