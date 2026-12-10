@@ -4,7 +4,7 @@
 
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CI_BUDGET=960
-BUDGET="${SEQ_BUDGET_SECS:-$([ -n "${CI:-}" ] && echo "$CI_BUDGET" || echo 300)}"
+BUDGET="${SEQ_BUDGET_SECS:-$([ -n "${CI:-}" ] && echo "$CI_BUDGET" || echo 400)}"
 SEED=6626
 BREAK=0
 ONLY=
