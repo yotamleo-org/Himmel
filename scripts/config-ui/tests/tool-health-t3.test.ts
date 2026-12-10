@@ -247,3 +247,37 @@ test("guardOf reads a JSON deny reason and strips a bracketed hook prefix", () =
   expect(guardOf('{"not json')).toBe("other");
   expect(guardOf('[command -p sh "/a/run-node.sh" "/a/steer-t3-tool-calls.sh"]: BLOCKED: steer-t3-tool-calls: x')).toBe("steer-t3-tool-calls");
 });
+
+test("guardOf accepts an underscore guard name and maps the known prose shapes to their guard", () => {
+  expect(guardOf("BLOCKED: unwatch_pull_request refused - PR o/r#1 is still open")).toBe("block-t3code-unwatch-open-pr");
+  expect(guardOf("BLOCKED: some_guard_name: refused")).toBe("some_guard_name");
+  expect(guardOf("⛔ other_guard refusing a command")).toBe("other_guard");
+  expect(guardOf("You are a subagent (worker) — a Bash call with run_in_background:true is DENIED")).toBe("block-subagent-park");
+  expect(guardOf("Refusing a repeat: this exact command was already denied 2 times")).toBe("guard-identical-denied-retry");
+  expect(guardOf("Automated review pending for fix/x. Run /pr-check first.")).toBe("check-cr-marker-on-pr-create");
+});
+
+test("negative: plain prose words and unknown prose are not taken for a guard name", () => {
+  expect(guardOf("You are a human reading this")).toBe("other");
+  expect(guardOf("Tool_not_found in prose")).toBe("other");
+  expect(guardOf("BLOCKED: Some prose with a capital")).toBe("other");
+  expect(guardOf("_leading_underscore: no")).toBe("other");
+  expect(guardOf("trailing_: no")).toBe("other");
+  expect(guardOf("something nobody claims")).toBe("other");
+  expect(guardOf("refusing a command that reads a secret")).toBe("other");
+  expect(guardOf("")).toBe("other");
+});
+
+test("an unwatch refusal and a worker park refusal land under their guards, not denied/other", () => {
+  const t = "thread-u", p = "pt-u", f = (o: Omit<Item, "thread" | "pthread">) => item({ thread: t, pthread: p, ...o });
+  const home = t3Home([
+    f({ type: "dynamic_tool", status: "failed", name: "t3-code.unwatch_pull_request", output: `Error: PreToolUse:mcp__t3-code__unwatch_pull_request hook error: ${CHAIN}BLOCKED: unwatch_pull_request refused - PR o/r#1 is still open (state=OPEN).` }),
+    f({ type: "dynamic_tool", status: "failed", name: "t3-code.unwatch_pull_request", output: `Error: PreToolUse:mcp__t3-code__unwatch_pull_request hook error: ${CHAIN}BLOCKED: unwatch_pull_request refused - PR o/r#2 is still open (state=OPEN).` }),
+    f({ type: "command_execution", status: "failed", output: `Error: PreToolUse:Bash hook error: ${CHAIN}You are a subagent (worker) — a Bash call with run_in_background:true is DENIED here.` }),
+    f({ type: "command_execution", status: "failed", output: `Error: PreToolUse:Bash hook error: ${CHAIN}something nobody claims` }),
+  ], { [t]: { instance: "claudeAgent_worker-impl", model: "claude-sonnet-5-5" } }, { [p]: CLAUDE_SESSION });
+  const d = read(journal([]), readT3ToolRows({ HOME: home })!);
+  expect(d.class_counts["denied/block-t3code-unwatch-open-pr"]).toBe(2);
+  expect(d.class_counts["denied/block-subagent-park"]).toBe(1);
+  expect(d.class_counts["denied/other"]).toBe(1);
+});
