@@ -1,0 +1,205 @@
+// Promise: the fleet board stalls the station with two shell readers per poll, and offers "close: kill <pid>" for live Codex, ACP and re-parented T3 workers
+import { afterEach, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { closeT3Stores, ownedPids, procRootOf, readFleet, realFs, t3StoreStats, type FsLike, type OwnedDeps } from "../agui/fleet";
+import { baseWorld, CHIEF, writeHost, type Host, type World } from "./fixtures/fleet-owned/world";
+
+const cleanups: (() => void)[] = [];
+afterEach(() => { closeT3Stores(); while (cleanups.length) cleanups.pop()!(); });
+
+const scratch = () => {
+  const d = mkdtempSync(join(tmpdir(), "fleet-owned-"));
+  cleanups.push(() => rmSync(d, { recursive: true, force: true }));
+  return d;
+};
+const host = (mutate?: (w: World) => void): Host & { w: World } => {
+  const w = baseWorld();
+  mutate?.(w);
+  return { w, ...writeHost(scratch(), w) };
+};
+const deps = (h: Host, over: Partial<OwnedDeps> = {}): OwnedDeps => ({ platform: "linux", fs: realFs, run: async () => null, proc: h.proc, userdata: h.userdata, appSlice: h.appSlice, ...over });
+const live = (w: World) => w.threads.filter((t) => !t.settled).map((t) => ({ id: t.id, worktree: t.worktree ?? null }));
+const pairs = (r: { pid: number; thread: string | null }[]) => r.map((o) => [o.pid, o.thread]).sort((a, b) => (a[0] as number) - (b[0] as number));
+const BASE_OWNED = [[200, "thr-a"], [201, "thr-a"], [300, "thr-b"], [301, "thr-b"], [400, CHIEF], [401, CHIEF], [500, "thr-a"]];
+const statLine = (pid: number, ppid: number, start: number) => `${pid} (comm) S ${ppid} ${"0 ".repeat(17)}${start} 0 0\n`;
+const REAL = (p: string) => join(import.meta.dir, "../..", p);
+
+function reader(h: Host, orphans: string[] = [], extra: Record<string, string | undefined> = {}) {
+  const ui = join(h.dir, "ui"), marks = join(h.dir, "spawned.log");
+  mkdirSync(ui);
+  mkdirSync(join(h.dir, "lanes"));
+  symlinkSync(REAL("lanes/plugin-profiles.json"), join(h.dir, "lanes", "plugin-profiles.json"));
+  const stub = (name: string, body: string) => { const f = join(h.dir, name); writeFileSync(f, `#!/bin/sh\n${body}\n`); chmodSync(f, 0o755); return f; };
+  writeFileSync(join(ui, "fleet.sh"), `#!/bin/sh\necho '{"census":"ok","sessions":[]}'\n`);
+  const env = {
+    PATH: process.env.PATH, ...h.env, HIMMEL_FLEET_T3_DB_TTL_MS: "0", CLAUDE_SESSIONS_PROC: h.proc,
+    CONFIG_UI_T3_THREADS: stub("t3-threads.sh", `echo threads >> "${marks}"\necho '{"threads":[{"threadId":"shell-1","title":"from the shell","state":"running"}],"owned":[]}'`),
+    CONFIG_UI_T3_COUNTS: stub("t3-counts.sh", `echo counts >> "${marks}"\nexit 2`),
+    CONFIG_UI_ORPHAN_LOOPS: stub("orphans.sh", orphans.map((l) => `echo '${l}'`).join("\n") || "true"),
+    ...extra,
+  };
+  return {
+    spawned: () => (existsSync(marks) ? readFileSync(marks, "utf8").split("\n").filter(Boolean) : []),
+    read: (seams: Record<string, unknown> = {}) => readFleet({ script: join(ui, "fleet.sh"), env, home: h.dir, now: Date.now(), redact: (s) => s, ...seams }),
+  };
+}
+
+test("12586: with a readable store a poll spawns neither thread reader; threads, counts and owned pids come from the store", async () => {
+  const h = host();
+  const r = reader(h, ["pid=201 owner=ghost age=12m", "pid=9999 owner=ghost age=3m"]);
+  const f = await r.read();
+  expect(r.spawned()).toEqual([]);
+  expect(f.t3Tree!.nodes.map((n) => n.threadId).sort()).toEqual(["thr-a", "thr-b", CHIEF].sort());
+  expect(f.t3Counts).toEqual({ total: 3, byProvider: { claudeAgent: 3 }, byRole: { claude_worker: 2, chief: 1 }, byProviderRole: { claudeAgent: { claude_worker: 2, chief: 1 } } });
+  expect(Object.fromEntries(f.t3Threads!.map((t) => [t.threadId, [...t.pids].sort()]))).toEqual({ "thr-a": [200, 201, 500], "thr-b": [300, 301], [CHIEF]: [400, 401] });
+  expect(f.processOrphans).toMatchObject([{ pid: 201, kind: "t3", thread: "thr-a" }, { pid: 9999, kind: "orphan" }]);
+});
+
+test("12586: the shell readers run only when the database cannot be read", async () => {
+  const h = host();
+  writeFileSync(h.db, "this is not a database");
+  const r = reader(h);
+  const f = await r.read();
+  expect(r.spawned().sort()).toEqual(["counts", "threads"]);
+  expect(f.t3Tree).toBeNull();
+  expect(f.t3Threads!.map((t) => t.threadId)).toEqual(["shell-1"]);
+});
+
+test("12586: a re-parented process and an ACP scope process are owned, never an orphan with a kill hint", async () => {
+  const h = host((w) => {
+    w.procs.push({ pid: 310, ppid: 1, start: 5210, cwd: "/work/wt-b" }, { pid: 311, ppid: 1, start: 5211, cwd: "/nowhere" }, { pid: 510, ppid: 1, start: 5410, cwd: "/work/else" });
+    w.scopes["t3code-claude-bbbb.scope"].push(310, 311);
+    w.scopes["t3code-acp-eeee.scope"] = [510];
+  });
+  const f = await reader(h, ["pid=310 owner=ghost age=40m", "pid=510 owner=ghost age=40m", "pid=600 owner=ghost age=40m"]).read();
+  expect(f.processOrphans!.map((o) => [o.pid, o.kind])).toEqual([[310, "t3"], [510, "t3"], [600, "orphan"]]);
+  expect(pairs(await ownedPids(deps(h), live(h.w)))).toEqual([...BASE_OWNED, [310, "thr-b"], [311, "thr-b"], [510, null]].sort((a, b) => (a[0] as number) - (b[0] as number)));
+});
+
+test("12586: a registry root outside every scope brings its descendants, found through the process table", async () => {
+  const h = host((w) => {
+    w.procs.push({ pid: 520, ppid: 100, start: 5420, cwd: "/work/wt-b" }, { pid: 521, ppid: 520, start: 5421, cwd: "/work/wt-b" });
+    w.registry["live.json"].processes.push({ pid: 520, startTime: `${w.boot}:5420` });
+  });
+  expect(pairs(await ownedPids(deps(h), live(h.w)))).toEqual([...BASE_OWNED, [520, "thr-b"], [521, "thr-b"]].sort((a, b) => (a[0] as number) - (b[0] as number)));
+});
+
+test("12586: a pid reused since the registry wrote it is not owned, and a registry file whose owner died is skipped", async () => {
+  const h = host();
+  const owned = async () => (await ownedPids(deps(h), live(h.w))).map((o) => o.pid);
+  expect(await owned()).not.toContain(700);
+  expect(await owned()).not.toContain(800);
+  writeFileSync(join(h.proc, "700", "stat"), statLine(700, 1, 7777));
+  expect(await owned()).toContain(700);
+  mkdirSync(join(h.proc, "999"));
+  writeFileSync(join(h.proc, "999", "stat"), statLine(999, 1, 1));
+  expect(await owned()).toContain(800);
+  writeFileSync(join(h.proc, "sys/kernel/random/boot_id"), "rebooted\n");
+  expect(await owned()).not.toContain(800);
+});
+
+const hasJq = Bun.which("jq") !== null;
+test.skipIf(!hasJq)("12586: the TypeScript owned set equals thread-list.sh's owned set on one snapshot", async () => {
+  const h = host();
+  const sh = Bun.spawnSync(["bash", REAL("t3/thread-list.sh")], { env: { PATH: process.env.PATH!, ...h.env }, stdout: "pipe", stderr: "pipe" });
+  expect(sh.exitCode, sh.stderr.toString()).toBe(0);
+  const bash = JSON.parse(sh.stdout.toString()).owned as { pid: number; thread: string | null }[];
+  const ts = await ownedPids(deps(h), live(h.w));
+  expect(pairs(bash)).toEqual(BASE_OWNED);
+  expect(pairs(ts)).toEqual(pairs(bash));
+});
+
+const PS = ["1 0 /sbin/launchd", "100 1 t3-server", "200 100 claude", "201 200 node helper", "300 100 claude", "301 300 node helper", "400 100 claude --session-id=sess-chief-1", "401 400 node helper", "500 100 acp-agent", "600 1 other"].join("\n");
+const LSOF = ["p200", "n/work/wt-a", "p201", "n/work/wt-a", "p300", "n/work/wt-b", "p301", "n/work/wt-b", "p400", "n/work/main", "p401", "n/work/main", "p500", "n/work/wt-a"].join("\n");
+const mac = async (cmd: string) => (cmd === "ps" ? PS : cmd === "lsof" ? LSOF : null);
+const recording = (): FsLike & { seen: string[] } => {
+  const seen: string[] = [];
+  const guard = (p: string) => { seen.push(p); if (p.startsWith("/proc") || p.startsWith("/sys/fs/cgroup")) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }); };
+  return {
+    seen,
+    read: async (p) => { guard(p); return realFs.read(p); }, list: async (p) => { guard(p); return realFs.list(p); },
+    link: async (p) => { guard(p); return realFs.link(p); }, mtime: async (p) => { guard(p); return realFs.mtime(p); },
+  };
+};
+const sysPaths = (seen: string[]) => seen.filter((p) => p.startsWith("/proc") || p.startsWith("/sys/fs/cgroup"));
+
+test("12586: on darwin owned pids come from the registry with ps and lsof, and no /proc or cgroup path is read", async () => {
+  const h = host();
+  const fs = recording();
+  const calls: string[] = [];
+  const got = await ownedPids(deps(h, { platform: "darwin", fs, proc: "/proc", appSlice: "/sys/fs/cgroup/user.slice/app.slice", run: async (c, a) => { calls.push(c); return mac(c); } }), live(h.w));
+  expect(pairs(got)).toEqual(BASE_OWNED);
+  expect(sysPaths(fs.seen)).toEqual([]);
+  expect(calls.sort()).toEqual(["lsof", "ps"]);
+  const control = recording();
+  await ownedPids(deps(h, { fs: control, proc: "/proc", appSlice: "/sys/fs/cgroup/user.slice/app.slice" }), live(h.w));
+  expect(sysPaths(control.seen).length).toBeGreaterThan(0);
+});
+
+test("12586: a darwin fleet poll classifies owned pids from the registry and never builds a /proc or cgroup path", async () => {
+  const h = host();
+  const fs = recording();
+  const r = reader(h, ["pid=201 owner=ghost age=12m"], { T3_PROC: undefined, T3_CGROUP_APP_SLICE: undefined, CLAUDE_SESSIONS_PROC: undefined });
+  const f = await r.read({ platform: "darwin", fsx: fs, run: mac });
+  expect(r.spawned()).toEqual([]);
+  expect(sysPaths(fs.seen)).toEqual([]);
+  expect(f.processOrphans).toMatchObject([{ pid: 201, kind: "t3", thread: "thr-a" }]);
+  expect(Object.fromEntries(f.t3Threads!.map((t) => [t.threadId, [...t.pids].sort()]))["thr-a"]).toEqual([200, 201, 500]);
+});
+
+test("12586: the process root is /proc on Linux, none on darwin, and an explicit seam wins on both", () => {
+  expect(procRootOf({}, "linux")).toBe("/proc");
+  expect(procRootOf({}, "darwin")).toBeNull();
+  expect(procRootOf({ CLAUDE_SESSIONS_PROC: "/fake" }, "darwin")).toBe("/fake");
+});
+
+test("12586: the read transaction closes, the version gate skips unchanged reads, and the WAL shrinks after a checkpoint", async () => {
+  const h = host();
+  const writer = new Database(h.db);
+  writer.exec("PRAGMA journal_mode = WAL");
+  writer.exec("PRAGMA wal_autocheckpoint = 0");
+  writer.exec("PRAGMA busy_timeout = 0");
+  const r = reader(h);
+  const add = (n: number) => {
+    for (let i = 0; i < n; i++) {
+      writer.query("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?)")
+        .run(`bulk-${Date.now()}-${i}`, "proj-1", "x".repeat(2000), "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", null, null, "{}", "claudeAgent", null);
+    }
+  };
+  await r.read();
+  expect(t3StoreStats(h.db)).toMatchObject({ inTransaction: false, reads: 1 });
+  await r.read();
+  expect(t3StoreStats(h.db)).toMatchObject({ inTransaction: false, reads: 1 });
+  add(40);
+  expect(statSync(`${h.db}-wal`).size).toBeGreaterThan(0);
+  const f = await r.read();
+  expect(f.t3Tree!.nodes.length).toBe(43);
+  expect(t3StoreStats(h.db)).toMatchObject({ inTransaction: false, reads: 2 });
+
+  const pinned = new Database(h.db, { readonly: true });
+  pinned.exec("BEGIN");
+  pinned.query("SELECT count(*) FROM orchestration_v2_projection_threads").get();
+  add(1);
+  expect((writer.query("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy: number }).busy).toBe(1);
+  pinned.exec("COMMIT");
+  pinned.close();
+
+  expect((writer.query("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy: number }).busy).toBe(0);
+  expect(statSync(`${h.db}-wal`).size).toBe(0);
+  writer.close();
+});
+
+const hasCounts = Bun.which("sqlite3") !== null && Bun.which("python3") !== null;
+test.skipIf(!hasCounts)("12586: the store's counts equal thread-context-table.sh --counts on the same database", async () => {
+  const h = host();
+  const sh = Bun.spawnSync(["bash", REAL("t3/thread-context-table.sh"), "--counts"], {
+    env: { PATH: process.env.PATH!, HOME: h.env.HOME, T3CODE_HOME: h.home, T3_CTX_DB: h.db, T3_SEND_PROJECT: h.w.project, XDG_STATE_HOME: join(h.dir, "state"), T3_CTX_CACHE: join(h.dir, "ctx-cache.json") },
+    stdout: "pipe", stderr: "pipe",
+  });
+  expect(sh.exitCode, sh.stderr.toString()).toBe(0);
+  const f = await reader(h).read();
+  expect(f.t3Counts).toEqual(JSON.parse(sh.stdout.toString()));
+});
