@@ -836,15 +836,12 @@ go_ruling_held() {
         mrow=$(grep -F -e "{\"id\": $m," "$1" 2>/dev/null | grep -E -e "^\{\"id\": $m," | tail -n 1)
         case "$mrow" in *', "status": "in-force", '*) return 1 ;; esac
     done <<< "$(grep -E -e "\"replaces\": \[([0-9]+, )*$2(, [0-9]+)*\]" "$1" 2>/dev/null | sed -n 's/^{"id": \([0-9][0-9]*\),.*/\1/p' | sort -u)"
-    case "$row" in
-        *', "kind": "disposition"'*|*'"tickets": ['*)
-            tk=${row#*'"tickets": ['}
-            [ "$tk" != "$row" ] || return 1
-            tk=${tk%%]*}
-            key=$(go_pr_ticket "${3:-}" "${4:-}" "${5:-}") || return 1
-            case ", $tk, " in *", \"$key\", "*) ;; *) return 1 ;; esac ;;
-    esac
-    return 0
+    tk=${row#*'"tickets": ['}
+    [ "$tk" != "$row" ] || return 1
+    tk=${tk%%]*}
+    key=$(go_pr_ticket "${3:-}" "${4:-}" "${5:-}") || return 1
+    case ", $tk, " in *", \"$key\", "*) return 0 ;; esac
+    return 1
 }
 
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text

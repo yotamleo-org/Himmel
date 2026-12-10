@@ -1646,17 +1646,32 @@ DISP=', "kind": "disposition", "tickets": ["TKT-9300"]'
 DISP_OTHER=', "kind": "disposition", "tickets": ["TKT-1"]'
 TK_OTHER=', "tickets": ["TKT-9999"]'
 TK_OWN=', "tickets": ["TKT-9300"]'
-rh_want "an in-force ruling with no ticket field still counts (the legacy row)" 0 "$(rh_row 1797 in-force '')" 1797 93 "$RH"
+rh_want "an in-force ruling with no ticket field does not count" 1 "$(rh_row 1797 in-force '')" 1797 93 "$RH"
 rh_want "an in-force disposition naming the PR's ticket counts (positive control)" 0 "$(rh_row 1797 in-force "$DISP")" 1797 93 "$RH"
-rh_want "a superseded ruling does not count" 1 "$(rh_row 1797 'superseded-by 1800' '')" 1797 93 "$RH"
-rh_want "a done ruling does not count" 1 "$(rh_row 1797 'done' '')" 1797 93 "$RH"
+rh_want "a superseded ruling does not count" 1 "$(rh_row 1797 'superseded-by 1800' "$DISP")" 1797 93 "$RH"
+rh_want "a done ruling does not count" 1 "$(rh_row 1797 'done' "$DISP")" 1797 93 "$RH"
 rh_want "an in-force disposition naming another ticket does not count" 1 "$(rh_row 1797 in-force "$DISP_OTHER")" 1797 93 "$RH"
 rh_want "a non-disposition ruling naming another ticket does not count" 1 "$(rh_row 1797 in-force "$TK_OTHER")" 1797 93 "$RH"
 rh_want "a non-disposition ruling naming the PR's ticket counts" 0 "$(rh_row 1797 in-force "$TK_OWN")" 1797 93 "$RH"
 rh_want "a disposition does not count when the PR's ticket cannot be read" 1 "$(rh_row 1797 in-force "$DISP")" 1797 94 "$RH"
-rh_want "a ruling retired by an in-force ruling's replaces field does not count" 1 "$(rh_row 1797 in-force ''; rh_row 1800 in-force ', "replaces": [1797]')" 1797 93 "$RH"
-rh_want "a ruling whose replacer is itself superseded still counts" 0 "$(rh_row 1797 in-force ''; rh_row 1800 in-force ', "replaces": [1797]'; rh_row 1800 'superseded-by 1801' ', "replaces": [1797]')" 1797 93 "$RH"
-rh_want "the newest row of the id decides: a later superseded row wins" 1 "$(rh_row 1797 in-force ''; rh_row 1797 'superseded-by 1800' '')" 1797 93 "$RH"
+rh_want "a ruling retired by an in-force ruling's replaces field does not count" 1 "$(rh_row 1797 in-force "$TK_OWN"; rh_row 1800 in-force ', "replaces": [1797]')" 1797 93 "$RH"
+rh_want "a ruling whose replacer is itself superseded still counts" 0 "$(rh_row 1797 in-force "$TK_OWN"; rh_row 1800 in-force ', "replaces": [1797]'; rh_row 1800 'superseded-by 1801' ', "replaces": [1797]')" 1797 93 "$RH"
+rh_want "the newest row of the id decides: a later superseded row wins" 1 "$(rh_row 1797 in-force "$TK_OWN"; rh_row 1797 'superseded-by 1800' "$TK_OWN")" 1797 93 "$RH"
+rh_nogo() {
+    local lbl=$1 want=$2 rows=$3 d s
+    d=$(ks12 "rh-$lbl" "$A12" "$T1" "nogo-cause: authority")
+    mkdir -p "${d%/*}/specs/decisions"
+    printf '%s' "$rows" > "${d%/*}/specs/decisions/rulings-in-force.jsonl"
+    s=$(sha12 "$d/K/judge.md")
+    got=$(GH="$RH/bin/gh" HOME="$PINHOME" gg12 go_nogo_after "$d" 93 "$NG" "$A12" "$T2"$'\n'"K judge $s"$'\n'"ruling 1797" s)
+    [ "${got%%|*}" = "$want" ] || fail "RH go_nogo_after ($lbl): rc wants $want: $got"
+}
+rh_nogo own-ticket 0 "$(rh_row 1797 in-force "$DISP")"
+[ "$got" = "0|superseded K judge $A12 $T2" ] || fail "RH go_nogo_after (own-ticket): the NO-GO is skipped: $got"
+rh_nogo own-ticket-plain 0 "$(rh_row 1797 in-force "$TK_OWN")"
+rh_nogo superseded 1 "$(rh_row 1797 'superseded-by 1800' "$DISP")"
+rh_nogo other-ticket 1 "$(rh_row 1797 in-force "$DISP_OTHER")"
+rh_nogo ticketless 1 "$(rh_row 1797 in-force '')"
 exit "$FAIL"
 ) || FAIL=1
 
