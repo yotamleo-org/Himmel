@@ -17,7 +17,13 @@ const TOKEN_SHAPES = [
 const SECRET_ASSIGN = /\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|COOKIE|CREDENTIAL)[A-Za-z0-9_]*)(\s*[=:]\s*)(?!‹)(["']?)[^\s"',;)]{4,}\3/gi;
 const LONG_RUN = /(?<![A-Za-z0-9/_.-])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9/_.-])/g;
 
-const WORD_SEGMENT = /^(?:[A-Za-z][a-z]*|[A-Z]+|[0-9]+)$/;
+const MCP_TOOL = /^mcp__([A-Za-z0-9_-]+)__([A-Za-z0-9_-]+)$/;
+function isMcpToolName(run) {
+  const m = MCP_TOOL.exec(run);
+  return !!m && m[1].length < 32 && m[2].length < 32;
+}
+
+const WORD_SEGMENT =/^(?:[A-Za-z][a-z]*|[A-Z]+|[0-9]+)$/;
 const SHORT_ID = /^[A-Za-z0-9]{1,5}$/;
 const UUID_SHAPE = /(?:^|-)[A-Za-z0-9]{8}(?:-[A-Za-z0-9]{4}){3}-[A-Za-z0-9]{12}(?:-|$)/;
 const HEX_NONCE = /^[0-9a-f]{6,}$/;
@@ -106,7 +112,7 @@ function redact(input, opts) {
   for (const re of TOKEN_SHAPES) s = s.replace(re, REDACTED);
   if (opts && opts.idKey) return s;
   s = s.replace(SECRET_ASSIGN, (_m, name, sep) => `${name}${sep}${REDACTED}`);
-  s = s.replace(LONG_RUN, (m) => (/^[0-9a-f]+$/i.test(m) || !(/[A-Za-z]/.test(m) && /[0-9]/.test(m)) || isSessionName(m) ? m : REDACTED));
+  s = s.replace(LONG_RUN, (m) => (/^[0-9a-f]+$/i.test(m) || !(/[A-Za-z]/.test(m) && /[0-9]/.test(m)) || isSessionName(m) || isMcpToolName(m) ? m : REDACTED));
   return s;
 }
 
