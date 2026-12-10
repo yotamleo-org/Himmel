@@ -226,10 +226,15 @@ else
     # shellcheck disable=SC2012  # HIMMEL-Resume-*.sh/.command names are ours (alnum); ls-over-glob is fine here
     echo "FAIL a: --dry-run wrote into $ARM_RUNNER_DIR: $(ls -A "$ARM_RUNNER_DIR" | tr '\n' ' ')"; FAILED=$((FAILED + 1))
 fi
-printf '{"policy":{"ARMAUTOMERGE":"1"}}\n' > "$HOME/.himmel/config.json"
-out_leak=$(mac_env bash "$ARM" --time "$(future_time)" --handover "$HO_A" --dry-run 2>&1)
-assert_contains "a: RED CONTROL — a policy granting ARMAUTOMERGE reaches the armed line (shield is the only source)" "HIMMEL_ARMED_RELAUNCH=1 && ARMAUTOMERGE=1 $EXPECTED_CLAUDE_Q " "$out_leak"
-rm -f "$HOME/.himmel/config.json"
+POLICY_SEED="$TMP/policy-home/.himmel/config.json"
+if [ "$HOME" != "$TMP/policy-home" ]; then
+    echo "FAIL a: RED CONTROL needs HOME=$TMP/policy-home, got HOME=$HOME; refusing to touch it"; FAILED=$((FAILED + 1))
+else
+    printf '{"policy":{"ARMAUTOMERGE":"1"}}\n' > "$POLICY_SEED"
+    out_leak=$(mac_env bash "$ARM" --time "$(future_time)" --handover "$HO_A" --dry-run 2>&1)
+    assert_contains "a: RED CONTROL — a policy granting ARMAUTOMERGE in the shielded policy home reaches the armed line" "HIMMEL_ARMED_RELAUNCH=1 && ARMAUTOMERGE=1 $EXPECTED_CLAUDE_Q " "$out_leak"
+    rm -f "$POLICY_SEED"
+fi
 
 HO_A2=$(make_handover)
 out=$(env PATH="$MACBIN:$PATH" OSTYPE="darwin23" ARM_TERMINAL_APP=Terminal bash "$ARM" --time "$(future_time)" --handover "$HO_A2" --dry-run 2>&1)
