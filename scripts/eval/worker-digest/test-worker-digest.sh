@@ -28,7 +28,7 @@ check "a name that is not a scripts/hooks basename is denied/other" '[ "$(row de
 check "the permission prompt is denied/permission-prompt" '[ "$(row denied/permission-prompt | jq .count)" = 1 ]'
 check "an allow-listed tool error is keyed by its tool" '[ "$(row error/Edit | jq .count)" = 1 ]'
 check "an mcp tool error is error/mcp" '[ "$(row error/mcp | jq .count)" = 1 ]'
-check "an unknown tool error is error/other" '[ "$(row error/other | jq .count)" = 1 ]'
+check "an unknown tool error keeps its real name: error/WeirdTool" '[ "$(row error/WeirdTool | jq .count)" = 1 ] && [ -z "$(row error/other)" ]'
 check "a BLOCKED report is blocked/-" '[ "$(row blocked/- | jq .count)" = 1 ]'
 check "an API error with a listed code is run_error/<code>" '[ "$(row run_error/server_error | jq .count)" = 1 ]'
 check "a subagent refusal is its own row under its agent id, role subagent" '[ "$(row denied/check-push-target sub01 | jq -c "[.count, .agent.role, .agent.model]")" = "[1,\"subagent\",\"claude-sonnet-5-5\"]" ]'
@@ -389,6 +389,51 @@ sys.stdout.write("".join(json.dumps(r) + "\n" for r in out))' "$SCAP" >"$TMP/cap
 digest "$TMP/cap/$SCAP.jsonl" >"$TMP/cap/out.json" 2>"$TMP/cap/err" || bad "the capped digest exits 0: $(head -c 300 "$TMP/cap/err")"
 check "the 64 KiB cap bounds the encoded tuples" 'jq -e "[.tool_health[] | select(.tool == \"Bash\")][0] | (.denied_calls | tojson | length) <= 65536 and .denied_calls_captured < 1200" "$TMP/cap/out.json" >/dev/null'
 check "captured plus omitted is every refused call" 'jq -e "[.tool_health[] | select(.tool == \"Bash\")][0] | .denied_calls_captured + .denied_calls_omitted == 1200 and .denied_calls_omitted > 0" "$TMP/cap/out.json" >/dev/null'
+
+echo "missing tools are their own class, real tool names are kept"
+S11=9a33c1a5-0000-4000-8000-000000000001
+mkdir -p "$TMP/mt"
+{
+  pair mt1 Grep '{"pattern":"x"}' "<tool_use_error>Error: No such tool available: Grep. Grep is disabled for this session.</tool_use_error>"
+  pair mt2 Grep '{"pattern":"y"}' "Error: No such tool available: Grep"
+  pair mt3 Grep '{"pattern":"z"}' "ripgrep failed: the pattern is not a regex"
+  pair mt4 Glob '{"pattern":"*.sh"}' "Tool 'Glob' not found"
+  pair mt5 mcp__t3-code__pull_request_get '{"url":"u"}' "calling \"tools/call\": Tool 'pull_request_get' not found"
+  pair mt6 Bash '{"command":"grep x y"}' $'Exit code 1\ngrep: No such tool available: x'
+  pair mt7 Monitor '{"command":"tail -f x"}' "Monitor crashed: the runner is gone"
+  pair mt8 snake_tool '{}' "snake_tool exploded"
+  pair mt9 'bad name!' '{}' "no good"
+} >"$TMP/mt/$S11.jsonl"
+digest "$TMP/mt/$S11.jsonl" >"$TMP/mt/out.json" 2>"$TMP/mt/err" || bad "the missing-tool digest exits 0: $(head -c 300 "$TMP/mt/err")"
+mrow() { jq -r --arg t "$1" '[.tool_health[] | select(.tool == $t)] | .[0] | "\(.calls) \(.failures) \(.errors) \(.denials)"' "$TMP/mt/out.json"; }
+check "a missing Grep call counts as a call, not a failure; the genuine Grep error stays one" '[ "$(mrow Grep)" = "3 1 1 0" ]'
+check "a missing Grep call lands in unavailable/Grep beside error/Grep" 'jq -e "[.tool_health[] | select(.tool == \"Grep\")][0].classes == {\"unavailable/Grep\":2,\"error/Grep\":1}" "$TMP/mt/out.json" >/dev/null'
+check "a Tool not found result for Glob is unavailable/Glob and no failure" '[ "$(mrow Glob)" = "1 0 0 0" ] && jq -e "[.tool_health[] | select(.tool == \"Glob\")][0].classes == {\"unavailable/Glob\":1}" "$TMP/mt/out.json" >/dev/null'
+check "a missing mcp tool is unavailable under its full name, no failure" '[ "$(mrow mcp__t3-code__pull_request_get)" = "1 0 0 0" ] && jq -e "[.tool_health[] | select(.tool == \"mcp__t3-code__pull_request_get\")][0].classes == {\"unavailable/mcp__t3-code__pull_request_get\":1}" "$TMP/mt/out.json" >/dev/null'
+check "a missing-tool call is an unknown outcome, never an error" 'jq -e "[.tool_health[] | select(.tool == \"Grep\")][0].outcomes | .unknown == 2 and .error == 1" "$TMP/mt/out.json" >/dev/null'
+check "missing tools raise neither the session failure counts nor the per-tool failure tally" 'jq -e ".metrics.fail_error == 5 and .metrics.tool_failures_by_tool.Grep == 1 and (.metrics.tool_failures_by_tool.Glob == null)" "$TMP/mt/out.json" >/dev/null'
+check "no failures-ledger row carries the unavailable class (the ledger knows only failure kinds)" 'jq -e "[.failures[].class | select(startswith(\"unavailable\"))] | length == 0" "$TMP/mt/out.json" >/dev/null'
+check "control: a Bash result that merely mentions the phrase mid-output stays error/Bash" '[ "$(mrow Bash)" = "1 1 1 0" ] && jq -e "[.failures[] | select(.class == \"error/Bash\")] | length == 1" "$TMP/mt/out.json" >/dev/null'
+check "a tool outside the allow-list keeps its name on its tool row and its error class" '[ "$(mrow Monitor)" = "1 1 1 0" ] && jq -e "[.failures[] | select(.class == \"error/Monitor\")] | length == 1" "$TMP/mt/out.json" >/dev/null'
+check "an underscore tool name keeps its name; its error class swaps _ for - (the ledger forbids _)" '[ "$(mrow snake_tool)" = "1 1 1 0" ] && jq -e "[.failures[] | select(.class == \"error/snake-tool\")] | length == 1" "$TMP/mt/out.json" >/dev/null'
+check "control: a name that is no tool name stays other" '[ "$(mrow other)" = "1 1 1 0" ] && jq -e "[.failures[] | select(.class == \"error/other\")] | length == 1" "$TMP/mt/out.json" >/dev/null'
+check "the per-tool calls still sum to the session total" 'jq -e "([.metrics.tool_calls_by_tool[]] | add) == .metrics.tool_calls and .metrics.tool_calls_by_tool.Monitor == 1" "$TMP/mt/out.json" >/dev/null'
+check "the digest still records through the ledger writer (no closed-list violation)" 'python3 -I "$HERE/worker_ledger.py" record --digest "$TMP/mt/out.json" --worker N1373 --ticket ACME-4670 --chief demo-chief --lane native --failures-ledger "$TMP/mt/f.jsonl" --eval-ledger "$TMP/mt/e.jsonl" --state-dir "$TMP/mt/st" >/dev/null 2>"$TMP/mt/rec.err" || { head -c 300 "$TMP/mt/rec.err" >&2; false; }'
+
+echo "a BLOCKED-led or new-comment-edit refusal is keyed by its hook; prose is not taken for a guard name"
+S11=9a44c1a5-0000-4000-8000-000000000001
+mkdir -p "$TMP/bl"
+{
+  pair bl1 Agent '{"prompt":"x"}' "$PRE/guard-retask-channel.sh]: BLOCKED: guard-retask-channel: the brief has no RETASK block."
+  pair bl2 Edit '{"file_path":"a.sh"}' "PreToolUse:Edit hook error: [bash \$CLAUDE_PROJECT_DIR/scripts/hooks/block-new-comment-edit.sh]: new-comment-edit: this edit adds a code comment outside the keep list."
+  pair bl3 Bash '{"command":"a"}' "$PRE/read-clamp.sh]: BLOCKED: not-a-real-hook: nothing vouches for it"
+  pair bl4 Bash '{"command":"b"}' "$PRE/read-clamp.sh]: BLOCKED: plain prose words with no guard name"
+} >"$TMP/bl/$S11.jsonl"
+digest "$TMP/bl/$S11.jsonl" >"$TMP/bl/out.json" 2>"$TMP/bl/err" || bad "the BLOCKED digest exits 0: $(head -c 300 "$TMP/bl/err")"
+brow() { jq -c --arg k "$1" '[.failures[] | select(.class == $k)] | .[0] // empty' "$TMP/bl/out.json"; }
+check "BLOCKED: <hook>: is denied/<hook>" '[ "$(brow denied/guard-retask-channel | jq .count)" = 1 ]'
+check "new-comment-edit: is denied/block-new-comment-edit" '[ "$(brow denied/block-new-comment-edit | jq .count)" = 1 ]'
+check "negative: BLOCKED: with a name that is no hook, or with plain prose words, stays denied/other" '[ "$(brow denied/other | jq .count)" = 2 ]'
 
 echo "test-worker-digest: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -48,7 +48,7 @@ its subagent children too.
   chief-role thread holding any linked PR, open or merged (report only, never
   woken).
   Run it by hand or from a chief duty; the retired `keepalive.sh` ran it with `--wake`
-  every 15 polls (about 5 minutes) while it was armed.
+  every 15 polls (about 5 minutes) while it was running.
 
 ### A T3 worker's context wake: compact in place, or hand over
 

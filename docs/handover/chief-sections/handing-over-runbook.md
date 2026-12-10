@@ -21,7 +21,7 @@ on. The rendered chief doc carries the exact command with all four already
 filled in.
 
 `next` writes the successor stub (letter bumped, pointed at this chief and
-its HANDOFF) and the predecessor's `-HANDOFF.md` skeleton, and arms the
+its HANDOFF) and the predecessor's `-HANDOFF.md` skeleton, and launches the
 successor on a signal file. The letter rolls past Z in bijective base-26 (Z →
 AA → AB → … → ZZ, then refuses) instead of ever refusing at Z; pass `--date
 <YYYY-MM-DD>` to pre-mint tomorrow's first chief (`A`) immediately, near
@@ -132,7 +132,7 @@ Relay cost eval (`scripts/eval/relay-cost/`, a partial proof on synthetic fixtur
 line is the whole tail: send each `SENDMESSAGE` line, then `RELAYED` to the successor
 (naming the workers you could not relay, and why: ACTION ZERO step 9), then run
 `chief.sh wrap`. The relay wake fires only once the successor's lock is held fresh, so
-the arm has fired. You wait for no LIVE and relay nothing by hand after `RELAYED`: the
+the launch has fired. You wait for no LIVE and relay nothing by hand after `RELAYED`: the
 successor sends a worker you named as not relayed the token-chain form itself, and the
 himmel-bus redirect delivers a late record to the live successor. A relay delivered is enough: a worker
 drains it at its next tool round whether you are live or gone (S1), so you wrap
