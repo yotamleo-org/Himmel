@@ -2925,7 +2925,7 @@ printf '%s\n' '[Service]' "ExecStart=\"/bin/sh\" \"$t/svc.sh\" --service" > "$t/
 echo 'echo hi' > "$t/svc.sh"; touch -d '2026-02-01' "$t/svc.sh"
 touch -d '2026-01-01' "$t/proc/4242"
 out="$(c129_run HIMMEL_DOCTOR_PROC="$t/proc")"
-if grepq "$out" 'WARN C129-daemon: user service' && grepq "$out" 'himmel-ui'; then pass "C129 a service started before its script changed -> WARN naming it"; else fail "C129 stale daemon -> $(printf '%s' "$out" | grep C129)"; fi
+if grepq "$out" 'WARN C129-service: user service' && grepq "$out" 'himmel-ui'; then pass "C129 a service started before its script changed -> WARN naming it"; else fail "C129 stale daemon -> $(printf '%s' "$out" | grep C129)"; fi
 touch -d '2026-03-01' "$t/proc/4242"
 out="$(c129_run HIMMEL_DOCTOR_PROC="$t/proc")"
 if grepq "$out" 'OK   C129-freshness: [0-9]* installed component' && ! grepq "$out" 'WARN C129'; then pass "C129 a service started after its script changed -> OK"; else fail "C129 fresh daemon -> $(printf '%s' "$out" | grep C129)"; fi

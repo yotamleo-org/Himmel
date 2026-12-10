@@ -4687,7 +4687,7 @@ check_c129_component_freshness() {
         done
     fi
     if [ -n "$lag" ]; then
-        emit WARN C129-daemon "user service(s) started before their script changed, so they still run the old code — $lag" \
+        emit WARN C129-service "user service(s) started before their script changed, so they still run the old code — $lag" \
             "systemctl --user restart <unit> for each (units live in ${ucfg})"
     fi
 
