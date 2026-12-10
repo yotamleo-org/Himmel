@@ -5,7 +5,10 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/station-state-pulse.sh"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
-TMP_ROOT="${TMPDIR:-/tmp}"
+# shellcheck source=../lib/himmel-tmp.sh
+. "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
+TMP_ROOT="$(himmel_tmp_root)" || exit 1
+mkdir -p "$TMP_ROOT"
 W="$(mktemp -d "$TMP_ROOT/pulse-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
