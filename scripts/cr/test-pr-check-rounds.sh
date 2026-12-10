@@ -1426,6 +1426,17 @@ assert_eq "$evide_rc" "1" "12483 an empty child followed by a code change is ref
 (cd "$repo" && bash "$RR" evidence --branch evide --head "$evide_code_head" >/dev/null 2>&1); evide_rc=$?
 assert_eq "$evide_rc" "8" "12483 evidence refuses an empty child followed by a code change"
 assert_lacks "$(cat "$evid_ledger")" "$evide_code_head\",\"status\":\"ok\",\"source\":\"evidence" "12483 the code-change head gets no evidence row"
+three_rounds evidm clean
+evidm_rev="$(git -C "$repo" rev-parse evidm)"
+git -C "$repo" checkout -q -b evidm-side main
+git -C "$repo" checkout -q evidm -- evidm.txt
+git -C "$repo" commit -q -m "evidm side"
+git -C "$repo" checkout -q evidm
+git -C "$repo" merge -q --no-ff -m "evidm merge" evidm-side
+evidm_head="$(git -C "$repo" rev-parse evidm)"
+assert_eq "$(git -C "$repo" rev-parse "$evidm_rev^{tree}")" "$(git -C "$repo" rev-parse "$evidm_head^{tree}")" "12483 the merge fixture has the reviewed tree"
+(cd "$repo" && bash "$RR" trivial-descendant --tests-only "$evidm_rev" "$evidm_head" >/dev/null 2>&1); evidm_rc=$?
+assert_eq "$evidm_rc" "1" "12483 a tree-equal merge is left to clean-merge-forward, not an empty descendant"
 three_rounds evids clean
 evids_rev="$(git -C "$repo" rev-parse evids)"
 git -C "$repo" update-index --add --cacheinfo "160000,$evids_rev,sub"

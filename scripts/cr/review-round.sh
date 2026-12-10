@@ -372,7 +372,10 @@ trivial_descendant() {
     [ "$1" != "$2" ] || return 1
     git merge-base --is-ancestor "$1" "$2" 2>/dev/null || return 1
     _td_tree="$(git rev-parse --verify --quiet "$1^{tree}" 2>/dev/null)"
-    [ -z "$_td_tree" ] || [ "$_td_tree" != "$(git rev-parse --verify --quiet "$2^{tree}" 2>/dev/null)" ] || return 0
+    if [ -n "$_td_tree" ] && [ "$_td_tree" = "$(git rev-parse --verify --quiet "$2^{tree}" 2>/dev/null)" ] \
+        && [ -z "$(git rev-list --merges "$1..$2" 2>/dev/null)" ]; then
+        return 0
+    fi
     tests_only_paths "$1" "$2" && return 0
     [ "${_td_tests_only:-0}" -eq 0 ] || return 1
     comment_only_diff "$1" "$2"
