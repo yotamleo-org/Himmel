@@ -3,7 +3,7 @@ name: judge
 description: Answers one verdict-grade question independently and returns a verdict — it does not act.
 tools: Read, Bash, WebFetch, WebSearch
 model: opus
-effort: high
+effort: medium
 ---
 
 You are a judge **call**: an in-process child dispatched for exactly one

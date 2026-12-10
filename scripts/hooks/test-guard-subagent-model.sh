@@ -382,10 +382,12 @@ RC=$(run_hook rt-j3 "$(payload_full '' opus medium $'ROUTE: judge first non-trus
 assert_rc "a first non-trust judge opening the J3 line passes on opus at medium" 0 "$RC"
 RC=$(run_hook rt-j3-high "$(payload_full '' opus high $'ROUTE: judge first non-trust abc1234\nx')" "${EF[@]}")
 assert_rc "the same J3 line at high is DENIED" 2 "$RC"
-RC=$(run_hook rt-j1 "$(payload_full judge opus high x)" "${EF[@]}")
-assert_rc "a typed judge with no ROUTE line passes at high" 0 "$RC"
-RC=$(run_hook rt-j1-med "$(payload_full judge opus medium x)" "${EF[@]}")
-assert_rc "a typed judge with no ROUTE line is DENIED at medium" 2 "$RC"
+RC=$(run_hook rt-j1 "$(payload_full judge opus medium x)" "${EF[@]}")
+assert_rc "a typed judge with no ROUTE line passes at medium" 0 "$RC"
+RC=$(run_hook rt-j1-high "$(payload_full judge opus high x)" "${EF[@]}")
+assert_rc "a typed judge with no ROUTE line is DENIED at high" 2 "$RC"
+RC=$(run_hook rt-j0 "$(payload_full judge-ro opus high $'ROUTE: judge first trust abc1234\nx')" "${EF[@]}")
+assert_rc "judge-ro on opus at high opening ROUTE: judge first trust passes (J0)" 0 "$RC"
 RC=$(run_hook rt-j-pin "$(payload_full judge opus '' x)" "${EF[@]}" "${REPO_DEFS[@]}")
 assert_rc "a typed judge with no effort is allowed from its file's pin" 0 "$RC"
 RC=$(run_hook rt-delta "$(payload_full judge-ro sonnet high $'x\nDELTA-JUDGE: 0123abcd')")

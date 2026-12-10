@@ -412,7 +412,7 @@ function grantFixture() {
 }
 
 const GRANT_ENVELOPE = ' v=1 ts=2026-12-01T22:40:29Z host=fixture.local source=bypass-service kind=step-grant';
-const WORKER_GRANT = 'STEP-GRANT worker ticket=PROJ-77 leg=N2 rule=W5 rung=top:medium go=ABC234';
+const WORKER_GRANT = 'STEP-GRANT worker ticket=PROJ-77 leg=N2 rule=W5 rung=deep:high go=ABC234';
 
 for (const [label, line] of [
   ['without an envelope', WORKER_GRANT],
@@ -460,14 +460,14 @@ test('a brief can key the route before its parent directory exists', () => {
   assert.equal(checked.status, 0, checked.stdout);
 });
 
-test('operator grant steps W5 past its top rung and binds both spellings of a brief to one key', () => {
+test('operator grant steps W5 one rung and binds both spellings of a brief to one key', () => {
   const { dir, grants, ledger, run, ask } = grantFixture();
   const path = join(dir, 'brief.md');
   const alias = join(dir, 'alias');
   writeFileSync(grants, `${WORKER_GRANT}${GRANT_ENVELOPE}\n`);
   const asked = ask(relative(REPO, path));
   assert.equal(asked.status, 0, asked.stdout);
-  assert.deepEqual(out(asked).step, { from: 'deep:high', to: 'top:medium', authority: 'operator', pointer: 'worker' });
+  assert.deepEqual(out(asked).step, { from: 'deep:medium', to: 'deep:high', authority: 'operator', pointer: 'worker' });
   writeFileSync(path, 'Route-step: +1 operator:worker\n');
   symlinkSync(dir, alias, 'junction');
   const checked = run(['verify', '--brief', join(alias, 'brief.md'), '--kind', 'design', '--ticket', 'PROJ-77', '--leg', 'N2']);
@@ -488,7 +488,7 @@ test('a step preview ignores mismatched fields, absent grants, bucket logs and c
   assert.equal(out(ask(path)).refusal, undefined);
   for (const [field, from, to] of [
     ['ticket', 'PROJ-77', 'PROJ-78'], ['leg', 'N2', 'N3'], ['rule', 'W5', 'W6'],
-    ['rung', 'top:medium', 'top:high'],
+    ['rung', 'deep:high', 'top:medium'],
   ]) {
     writeFileSync(grants, line.replace(from, to));
     const refused = out(ask(path));
@@ -595,18 +595,18 @@ const route = (ask, o) => decide(REAL, rsnap(o), ask);
 
 const STANDING = [
   ['a judge with delta class finding routes to Sonnet at high', { kind: 'judge', phase: 're-judge', delta_class: 'finding' }, ['J2', 'sonnet', 'high']],
-  ['the first judge verdict routes to Opus at high', { kind: 'judge', phase: 'first' }, ['J1', 'opus', 'high']],
-  ['a re-judge of trust class routes to Opus at high', { kind: 'judge', phase: 're-judge', delta_class: 'trust' }, ['J1', 'opus', 'high']],
+  ['the first judge verdict with no class routes to Opus at medium', { kind: 'judge', phase: 'first' }, ['J1', 'opus', 'medium']],
+  ['a re-judge of trust class routes to Opus at high', { kind: 'judge', phase: 're-judge', delta_class: 'trust' }, ['J0', 'opus', 'high']],
   ['research routes to Sonnet at medium', { kind: 'research' }, ['H3', 'sonnet', 'medium']],
   ['draft routes to Sonnet at medium', { kind: 'draft' }, ['H4', 'sonnet', 'medium']],
-  ['audit routes to Opus at high', { kind: 'audit' }, ['H5', 'opus', 'high']],
+  ['audit routes to Opus at medium', { kind: 'audit' }, ['H5', 'opus', 'medium']],
   ['critic-plan routes to Sonnet at high', { kind: 'critic-plan' }, ['H8', 'sonnet', 'high']],
   ['edit-list routes to Haiku at medium', { kind: 'edit-list' }, ['H2', 'haiku', 'medium']],
   ['comment-review routes to Haiku at medium', { kind: 'comment-review' }, ['H10', 'haiku', 'medium']],
   ['ticket-audit routes to Haiku at medium', { kind: 'ticket-audit' }, ['H11', 'haiku', 'medium']],
-  ['a spec routes to Opus at high', { kind: 'spec' }, ['W5', 'opus', 'high']],
-  ['a design routes to Opus at high', { kind: 'design' }, ['W5', 'opus', 'high']],
-  ['release-manager routes to Opus at high', { kind: 'release-manager' }, ['W8', 'opus', 'high']],
+  ['a spec routes to Opus at medium', { kind: 'spec' }, ['W5', 'opus', 'medium']],
+  ['a design routes to Opus at medium', { kind: 'design' }, ['W5', 'opus', 'medium']],
+  ['release-manager routes to Opus at medium', { kind: 'release-manager' }, ['W8', 'opus', 'medium']],
   ['consult routes to Sonnet at medium', { kind: 'consult' }, ['W10', 'sonnet', 'medium']],
   ['a whole chief session routes to Opus at medium', { kind: 'chief' }, ['C1', 'opus', 'medium']],
 ];
@@ -618,14 +618,14 @@ for (const [name, ask, [rule, alias, effort]] of STANDING) {
 }
 
 const LIVE = [
-  ['H6: docs helper on Sonnet at high with one Opus review pass', { kind: 'docs' }, ['H6', 'sonnet', 'high', 'opus-pass']],
-  ['W11: a docs leg on Sonnet at high with one Opus review pass', { kind: 'docs-leg' }, ['W11', 'sonnet', 'high', 'opus-pass']],
+  ['H6: docs helper on Sonnet at medium with one Opus review pass', { kind: 'docs' }, ['H6', 'sonnet', 'medium', 'opus-pass']],
+  ['W11: a docs leg on Sonnet at medium with one Opus review pass', { kind: 'docs-leg' }, ['W11', 'sonnet', 'medium', 'opus-pass']],
   ['W6: plan-writing on Sonnet at medium', { kind: 'plan-writing' }, ['W6', 'sonnet', 'medium', false]],
   ['W6: a ship-only resume on Sonnet at medium', { kind: 'ship-only-resume' }, ['W6', 'sonnet', 'medium', false]],
   ['W6: a proof run on Sonnet at medium', { kind: 'proof-run' }, ['W6', 'sonnet', 'medium', false]],
   ['W1: a small bounded build on Sonnet at medium', { kind: 'build', estimate: est(['XS', 'S']) }, ['W1', 'sonnet', 'medium', false]],
-  ['W2: a mid-size build on Sonnet at high', { kind: 'build', estimate: est(['S', 'M']) }, ['W2', 'sonnet', 'high', false]],
-  ['W2: a build with no estimate record on Sonnet at high', { kind: 'build' }, ['W2', 'sonnet', 'high', false]],
+  ['W2: a mid-size build on Sonnet at medium', { kind: 'build', estimate: est(['S', 'M']) }, ['W2', 'sonnet', 'medium', false]],
+  ['W2: a build with no estimate record on Sonnet at medium', { kind: 'build' }, ['W2', 'sonnet', 'medium', false]],
   ['W3: a large build on Sonnet at high plus independent review', { kind: 'build', estimate: est(['M', 'L']) }, ['W3', 'sonnet', 'high', 'independent']],
   ['W3: a guard build on Sonnet at high plus independent review', { kind: 'build', estimate: est(['XS', 'S'], { g1: 'yes' }) }, ['W3', 'sonnet', 'high', 'independent']],
 ];
@@ -656,9 +656,9 @@ test('P1: a build whose estimate is refused by its own pass mark is plan first',
 const PENDING = [
   ['H7 critic-spec returns Opus at high with its class waiting on the critic eval', { kind: 'critic-spec' }, ['H7', 'opus', 'high'], { class: 'ticket 11866' }],
   ['W1 waits on the eval for its class', { kind: 'build', estimate: est(['XS', 'S']) }, ['W1', 'sonnet', 'medium'], { class: 'ticket 11710 (Ask 1)' }],
-  ['W2 waits on the eval for its class', { kind: 'build' }, ['W2', 'sonnet', 'high'], { class: 'ticket 11710 (Ask 1)' }],
+  ['W2 waits on the eval for its class', { kind: 'build' }, ['W2', 'sonnet', 'medium'], { class: 'ticket 11710 (Ask 1)' }],
   ['W3 waits on the eval for its class and on Ask 1 for its review', { kind: 'build', estimate: est(['M', 'L']) }, ['W3', 'sonnet', 'high'], { class: 'ticket 11710 (Ask 1)', review: 'Ask 1' }],
-  ['W7 closure round returns Opus at high until the closure design rules', { kind: 'closure-round' }, ['W7', 'opus', 'high'], { class: 'ticket 11643', effort: 'ticket 11643' }],
+  ['W7 closure round returns Opus at medium until the closure design rules', { kind: 'closure-round' }, ['W7', 'opus', 'medium'], { class: 'ticket 11643', effort: 'ticket 11643' }],
   ['C2 chief coordination stays on Opus until the chief split', { kind: 'chief-coordination' }, ['C2', 'opus', 'medium'], { class: 'ticket 11258', top_rung: 'ticket 11258' }],
   ['C3 chief judgement stays on Opus until the chief split', { kind: 'chief-judgement' }, ['C3', 'opus', 'medium'], { class: 'ticket 11258' }],
   ['C3 chief operator stays on Opus until the chief split', { kind: 'chief-operator' }, ['C3', 'opus', 'medium'], { class: 'ticket 11258' }],
@@ -718,6 +718,7 @@ function factsOf(row) {
     W1: { ask: { estimate: est(['XS', 'S']) } },
     J1: { ask: { phase: 'first' } },
     J3: { ask: { phase: 'first', delta_class: 'non-trust' } },
+    J0: { ask: { phase: 'first', delta_class: 'trust' } },
     J2: { ask: { phase: 're-judge', delta_class: 'finding' } },
     H9: { ask: { step: { authority: 'tier-line', pointer: 'design: the one hard call' } } },
   }[row.id] ?? {};
@@ -1240,12 +1241,65 @@ test('critic-spec routes by the caller model while its class waits on ticket 118
 test('J3: a first judge with no trust path routes Opus at medium; trust or no class routes J1; a finding re-judge stays J2', () => {
   const j3 = route({ kind: 'judge', phase: 'first', delta_class: 'non-trust' });
   assert.deepEqual([j3.rule, j3.alias, j3.effort, j3.top_rung], ['J3', 'opus', 'medium', 'top:xhigh']);
-  for (const delta_class of ['trust', undefined, 'garbage']) {
+  const trust = route({ kind: 'judge', phase: 'first', delta_class: 'trust' });
+  assert.deepEqual([trust.rule, trust.alias, trust.effort], ['J0', 'opus', 'high']);
+  for (const delta_class of [undefined, 'garbage']) {
     const r = route({ kind: 'judge', phase: 'first', delta_class });
-    assert.deepEqual([r.rule, r.alias, r.effort], ['J1', 'opus', 'high'], String(delta_class));
+    assert.deepEqual([r.rule, r.alias, r.effort], ['J1', 'opus', 'medium'], String(delta_class));
   }
   assert.equal(route({ kind: 'judge', phase: 're-judge', delta_class: 'finding' }).rule, 'J2');
-  assert.equal(route({ kind: 'judge', phase: 're-judge', delta_class: 'non-trust' }).rule, 'J1');
+  const rejudge = route({ kind: 'judge', phase: 're-judge', delta_class: 'non-trust' });
+  assert.deepEqual([rejudge.rule, rejudge.effort], ['J1', 'medium']);
+});
+
+test('R3: a trust first judge or re-judge routes J0 Opus at high; no class or garbage routes J1 at medium; non-trust stays J3', () => {
+  for (const phase of ['first', 're-judge']) {
+    const r = route({ kind: 'judge', phase, delta_class: 'trust' });
+    assert.deepEqual([r.rule, r.alias, r.effort, r.top_rung], ['J0', 'opus', 'high', 'top:xhigh'], phase);
+  }
+  for (const delta_class of [undefined, 'garbage']) {
+    const r = route({ kind: 'judge', phase: 'first', delta_class });
+    assert.deepEqual([r.rule, r.alias, r.effort], ['J1', 'opus', 'medium'], String(delta_class));
+  }
+  assert.deepEqual([route({ kind: 'judge', phase: 'first', delta_class: 'non-trust' }).rule, route({ kind: 'judge', phase: 'first', delta_class: 'non-trust' }).effort], ['J3', 'medium']);
+  assert.deepEqual([route({ kind: 'judge', phase: 're-judge', delta_class: 'finding' }).rule], ['J2']);
+});
+
+test('R3: J0 sits between J2 and J3 and takes api_ok, its effort ruling 1606 and the judge_trust fact only', () => {
+  const ids = REAL.rows.filter((r) => r.kinds.includes('judge')).map((r) => r.id);
+  assert.deepEqual(ids, ['J2', 'J0', 'J3', 'J1']);
+  const j0 = REAL.rows.find((r) => r.id === 'J0');
+  assert.deepEqual(j0?.when, { judge_trust: true });
+  assert.equal(j0?.api_ok, true);
+  assert.equal(j0?.ruling?.effort, '1606');
+  const viaTrustSnapshot = route({ kind: 'judge', phase: 'first' }, { trust: 'yes', session_trust: 'yes' });
+  assert.equal(viaTrustSnapshot.rule, 'J1', 'the snapshot trust never routes J0; only the route line class does');
+});
+
+test('R3b (I5): over the real table the effective deep effort is high, xhigh or max only on J0 (ruling 1606) and H7 (class pending on ticket 11866)', () => {
+  const eff = (row, f) => (row.pending?.[f] ? row.today?.[f] : row.proposed?.[f]);
+  const hit = REAL.rows.filter((r) => eff(r, 'class') === 'deep' && ['high', 'xhigh', 'max'].includes(eff(r, 'effort')));
+  assert.deepEqual(hit.map((r) => r.id).sort(), ['H7', 'J0']);
+  assert.equal(REAL.rows.find((r) => r.id === 'J0').ruling.effort, '1606');
+  assert.equal(REAL.rows.find((r) => r.id === 'H7').pending.class, 'ticket 11866');
+});
+
+test('R3b: every row whose effective effort fell to medium cites 1777 item 2', () => {
+  for (const id of ['H5', 'H6', 'W2', 'W5', 'W7', 'W8', 'W11', 'J1']) {
+    assert.equal(REAL.rows.find((r) => r.id === id).ruling.effort, '1777 item 2', id);
+  }
+});
+
+test('R3f: one evidence step from H6 reaches Sonnet at high and from H5 reaches Opus at high; an operator step from H6 reaches Sonnet at high only', () => {
+  const openings = { 'evidence:/leg': { open: true } };
+  const step = { rung: '+1', authority: 'evidence', pointer: '/leg' };
+  const docs = route({ kind: 'docs', step }, { openings });
+  assert.deepEqual([docs.rule, docs.alias, docs.effort], ['H6', 'sonnet', 'high']);
+  const audit = route({ kind: 'audit', step }, { openings });
+  assert.deepEqual([audit.rule, audit.alias, audit.effort], ['H5', 'opus', 'high']);
+  const grant = { 'operator:helper': { open: true, session: 's1', rule: 'H6', rung: 'standard:high' } };
+  const op = route({ kind: 'docs', session: 's1', step: { rung: '+1', authority: 'operator', pointer: 'helper' } }, { openings: grant });
+  assert.deepEqual([op.rule, op.alias, op.effort], ['H6', 'sonnet', 'high']);
 });
 
 test('implement routes H12 to Sonnet at medium, review routes H13 to Sonnet at high', () => {
@@ -1381,7 +1435,7 @@ test('facts prints trust yes for a file on the real trust-path list and no for a
 
 test('with --need-effort a typed pin counts as named, and an untyped call with no effort is refused no-effort naming the route effort', () => {
   const need = (args, env) => helperCli([...args, '--need-effort'], env);
-  assert.equal(need(['--agent-type', 'judge', '--model', 'opus']).status, 0, 'judge.md pins high');
+  assert.equal(need(['--agent-type', 'judge', '--model', 'opus']).status, 0, 'judge.md pins medium');
   assert.equal(need(['--agent-type', 'himmel-ops:comment-review', '--model', 'haiku']).status, 0, 'the plugin file pins medium');
   const bare = need(['--route-line', 'ROUTE: draft', '--model', 'sonnet']);
   assert.equal(bare.status, 1);
