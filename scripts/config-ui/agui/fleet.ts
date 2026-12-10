@@ -802,7 +802,7 @@ const RECORDED_LOCK = [/^- .*\b(?:lock|release-token)\b.*`[^`]+`/m, /release tok
 const roleOf = (name: string, doc: string): FleetRow["role"] =>
   /-(console|chief)$/.test(name) ? "console" : /(^|-)consult(-|$)/i.test(name) ? "consult" : /(^|-)judge(-|$)|(^|-)J\d+(-|$)/i.test(name) ? "judge" : doc ? "worker" : "interactive";
 
-export const CADENCE_IDS = ["pipeline", "qmd", "graphmap", "drift-fix", "upstream-watch", "security-audit", "doctor", "pull-cadence", "vault-stall", "rollup", "luna-fb"];
+export const CADENCE_IDS = ["pipeline", "qmd", "graphmap", "drift-fix", "upstream-watch", "security-audit", "doctor", "pull-cadence", "vault-stall", "rollup", "state-pulse", "luna-fb"];
 const CADENCE_NAME = new RegExp("^(" + CADENCE_IDS.join("|") + ")(?:-cadence|-[a-z]+)?$");
 export function cadenceOf(name: string, argv: string[]): string | null {
   const id = CADENCE_NAME.exec(name)?.[1];

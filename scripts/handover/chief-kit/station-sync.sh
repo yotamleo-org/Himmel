@@ -110,6 +110,42 @@ mkdir -p "$(dirname "$STATE")" 2>/dev/null
 exec 9>"$STATE.lock"
 # prim-ok: a heal only tries the lock; a sync in flight owns the state, so the heal skips
 if [ -z "$HEAL" ]; then flock 9; elif ! flock -n 9; then echo "SKIP heal sync-running"; exit 0; fi
+found=""; [ ! -f "$STATE" ] || found="$(cat "$STATE")"
+stale_final() {
+    local f="$1" s i
+    while IFS=' ' read -r s i _; do
+        [ "$s" = CRITICAL ] || continue
+        case ",$f," in *",${i}_stale,"*) continue ;; esac
+        case "$f" in ok) f="BEHIND:${i}_stale" ;; *) f="$f,${i}_stale" ;; esac
+    done <<EOF
+$2
+EOF
+    printf '%s\n' "$f"
+}
+strip_stale() {
+    local s="$1" rest t out=""
+    case "$s" in BEHIND:*) rest="${s#BEHIND:}" ;; *) printf '%s\n' "$s"; return ;; esac
+    while [ -n "$rest" ]; do
+        t="${rest%%,*}"
+        case "$rest" in *,*) rest="${rest#*,}" ;; *) rest="" ;; esac
+        case "$t" in *_stale) ;; *) out="${out:+$out,}$t" ;; esac
+    done
+    if [ -n "$out" ]; then printf 'BEHIND:%s\n' "$out"; else printf 'ok\n'; fi
+}
+publish_state() {
+    local v="$1" h rest t
+    if h="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)"; then # swallow-ok: a failed evaluation carries the markers the state was found with
+        v="$(stale_final "$v" "$h")"
+    else
+        case "$found" in BEHIND:*) rest="${found#BEHIND:}" ;; *) rest="" ;; esac
+        while [ -n "$rest" ]; do
+            t="${rest%%,*}"
+            case "$rest" in *,*) rest="${rest#*,}" ;; *) rest="" ;; esac
+            case "$t" in *_stale) case ",$v," in *",$t,"*) ;; *) case "$v" in ok) v="BEHIND:$t" ;; *) v="$v,$t" ;; esac ;; esac ;; esac
+        done
+    fi
+    mkdir -p "$(dirname "$STATE")" 2>/dev/null && printf '%s\n' "$v" | atomic_write "$STATE"
+}
 heal_want=""
 if [ -n "$HEAL" ]; then
     cur=""; [ ! -f "$STATE" ] || cur="$(cat "$STATE")"
@@ -293,21 +329,10 @@ fi
 if [ -n "$behind" ]; then val="BEHIND:$behind"; echo "STATION=BEHIND:$behind"
 else val="ok"; echo "STATION=OK"
 fi
-mkdir -p "$(dirname "$STATE")" 2>/dev/null && printf '%s\n' "$val" > "$STATE" 2>/dev/null
+publish_state "$val"
 case " $heal_want " in
     *" usage_compute "*) ;;
-    *) if [ -n "$HEAL" ]; then
-           kept="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || kept="" # swallow-ok: an unreadable registry keeps the state as the heal wrote it
-           while IFS=' ' read -r k_sev k_id _; do
-               [ "$k_sev" = CRITICAL ] || continue
-               case ",$val," in *",${k_id}_stale,"*) continue ;; esac
-               case "$val" in ok) val="BEHIND:${k_id}_stale" ;; *) val="$val,${k_id}_stale" ;; esac
-           done <<EOF
-$kept
-EOF
-           printf '%s\n' "$val" | atomic_write "$STATE"
-           exit 0
-       fi ;;
+    *) if [ -n "$HEAL" ]; then exit 0; fi ;;
 esac
 
 release_sync_lock() { exec 9>&-; }
@@ -324,33 +349,12 @@ else
     echo "STEP usage_compute rc=$rc"
     state_health_record "$HEALTH_DIR" usage "$rc" "$usage_err" || echo "WARN usage_compute health record not written"
 fi
-stale_final() {
-    local f="$1" s i
-    while IFS=' ' read -r s i _; do
-        [ "$s" = CRITICAL ] || continue
-        case ",$f," in *",${i}_stale,"*) continue ;; esac
-        case "$f" in ok) f="BEHIND:${i}_stale" ;; *) f="$f,${i}_stale" ;; esac
-    done <<EOF
-$2
-EOF
-    printf '%s\n' "$f"
-}
 health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || health="" # swallow-ok: an unreadable registry leaves the state as the sync wrote it
 while IFS=' ' read -r h_sev h_id h_why; do
     case "$h_sev" in CRITICAL|WARN) echo "HEALTH $h_sev $h_id $h_why" ;; esac
 done <<EOF
 $health
 EOF
-strip_stale() {
-    local s="$1" rest t out=""
-    case "$s" in BEHIND:*) rest="${s#BEHIND:}" ;; *) printf '%s\n' "$s"; return ;; esac
-    while [ -n "$rest" ]; do
-        t="${rest%%,*}"
-        case "$rest" in *,*) rest="${rest#*,}" ;; *) rest="" ;; esac
-        case "$t" in *_stale) ;; *) out="${out:+$out,}$t" ;; esac
-    done
-    if [ -n "$out" ]; then printf 'BEHIND:%s\n' "$out"; else printf 'ok\n'; fi
-}
 base="$(strip_stale "$val")"
 # prim-ok: one bounded lock for a compare-and-set of the state file; a newer sync keeps what it wrote
 exec 9>"$STATE.lock"

@@ -1,6 +1,6 @@
 // GET /api/health — bank / workers / monitoring, each degrading alone.
 import { test, expect, afterEach } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
@@ -33,6 +33,21 @@ test("I4: no token is 401 and POST is 405", async () => {
   expect((await health(port, {})).status).toBe(401);
   expect((await fetch(`http://127.0.0.1:${port}/api/health`, { method: "POST", headers: { "X-Himmel-Token": TOKEN } })).status).toBe(405);
   expect((await health(port)).status).toBe(200);
+});
+
+test("stateHealth: the registry rows and a stale store's CRITICAL finding are served beside bank", async () => {
+  const s = boot();
+  const w = join(s.dir, "sh"), store = join(w, "old.json");
+  mkdirSync(join(w, "health"), { recursive: true });
+  writeFileSync(store, "{}");
+  const old = new Date(Date.now() - 7200_000); utimesSync(store, old, old);
+  const reg = join(w, "reg.tsv");
+  writeFileSync(reg, `old\tactive\t600\t3600\t${store}\told\tw\t-\to\n`);
+  const t = boot({ HIMMEL_REPO: join(import.meta.dir, "..", "..", ".."), HIMMEL_STATE_HEALTH_ALLOW_DIR: w, HIMMEL_STATE_HEALTH_REGISTRY: reg, HIMMEL_STATE_HEALTH_DIR: join(w, "health") });
+  const j = await body(t.port);
+  expect(j.stateHealth).toMatchObject({ state: "ok", rows: [{ id: "old", class: "active" }] });
+  expect(j.stateHealth.findings).toEqual([{ severity: "CRITICAL", id: "old", reason: expect.stringContaining("stale") }]);
+  expect(j.bank.state).toBe("absent");
 });
 
 test("bank: absent without a ledger, ok with the newest row that carries bank numbers", async () => {

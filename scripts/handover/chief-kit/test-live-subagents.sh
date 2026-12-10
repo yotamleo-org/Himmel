@@ -30,7 +30,7 @@ mkdir -p "$XDG_RUNTIME_DIR"
 STATE="$HIMMEL_SUBAGENT_STATE_DIR"
 POISON="$STATE.poison"
 KMAX="$(sed -n 's/^KNOWN_MAX=\([0-9.]*\)$/\1/p' "$LS")"
-KMAX="${KMAX:-2.1.332}"
+KMAX="${KMAX:-2.1.341}"
 
 SID="11111111-2222-3333-4444-555555555555"
 PROJ="$W/cfg/projects/-fake-project"

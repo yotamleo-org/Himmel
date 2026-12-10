@@ -642,7 +642,7 @@ for reason in off expired moved-head wrong-branch foreign-session dirty hidden-u
             touch "$compact_repo/untracked" ;;
         boundary) printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr" ;;
         malformed) printf 'invalid\n' > "$compact_dir/request.json" ;;
-        unknown) printf '%s\n' '{"type":"user","version":"2.1.333"}' > "$compact_tr" ;;
+        unknown) printf '%s\n' '{"type":"user","version":"2.1.999"}' > "$compact_tr" ;;
         subagent)
             mkdir -p "${compact_tr%.jsonl}/subagents"
             printf '%s\n' '{"toolUseId":"toolu_1","requestShape":"background","agentType":"general-purpose"}' > "${compact_tr%.jsonl}/subagents/agent-1.meta.json" ;;
