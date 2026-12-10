@@ -109,18 +109,22 @@ test('scratch restore preserves historical facts and a recoverable preimage; ref
   fs.chmodSync(backupPath, 0o644);
   assert.notEqual(command(env, 'restore', '--from', backupPath, '--maintenance').status, 0);
   fs.chmodSync(backupPath, 0o600);
-  for (const [name, ddl] of [
-    ['missing-index', 'DROP INDEX facts_thread_ordinal_idx'],
-    ['unexpected-index', 'CREATE UNIQUE INDEX unexpected_unique ON t3_turn_item_facts (thread_id)'],
-    ['unexpected-trigger', 'CREATE TRIGGER unexpected_trigger AFTER UPDATE ON t3_archived_threads BEGIN DELETE FROM t3_turn_item_facts; END'],
-    ['unexpected-view', 'CREATE VIEW unexpected_view AS SELECT * FROM t3_archived_threads']
+  for (const [name, ddl, diagnostic] of [
+    ['missing-index', 'DROP INDEX facts_thread_ordinal_idx', 'invalid telemetry schema object: facts_thread_ordinal_idx'],
+    ['unexpected-index', 'CREATE UNIQUE INDEX unexpected_unique ON t3_turn_item_facts (thread_id)', 'unexpected telemetry schema object: unexpected_unique'],
+    ['unexpected-trigger', 'CREATE TRIGGER unexpected_trigger AFTER UPDATE ON t3_archived_threads BEGIN DELETE FROM t3_turn_item_facts; END', 'unexpected telemetry schema object: unexpected_trigger'],
+    ['unexpected-view', 'CREATE VIEW unexpected_view AS SELECT * FROM t3_archived_threads', 'unexpected telemetry schema object: unexpected_view'],
+    ['unexpected-table', 'CREATE TABLE unexpected_table (data TEXT)', 'unexpected telemetry schema object: unexpected_table'],
+    ['malformed-provenance', 'CREATE TABLE telemetry_restore_provenance (restored_at TEXT)', 'invalid telemetry schema object: telemetry_restore_provenance']
   ]) {
     const malformed = join(root, name + '.db');
     fs.copyFileSync(backupPath, malformed);
     const invalidSchema = new DatabaseSync(malformed);
     invalidSchema.exec(ddl);
     invalidSchema.close();
-    assert.notEqual(command(env, 'restore', '--from', malformed, '--maintenance').status, 0, name);
+    const refused = command(env, 'restore', '--from', malformed, '--maintenance');
+    assert.notEqual(refused.status, 0, name);
+    assert.ok(refused.stderr.includes(diagnostic), refused.stderr);
     assert.deepEqual(snapshot(file), preimage);
   }
   assert.deepEqual(snapshot(file), preimage);
