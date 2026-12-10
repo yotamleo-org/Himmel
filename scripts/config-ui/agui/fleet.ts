@@ -431,8 +431,8 @@ export type OwnedDeps = {
 };
 export type OwnedThread = { id: string; worktree: string | null };
 export type OwnedPid = { pid: number; thread: string | null };
-const runCmd = (cmd: string, args: string[]) => new Promise<string | null>((ok) => {
-  execFile(cmd, args, { timeout: 5_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => ok(stdout || (err ? null : "")));
+export const runCmd = (cmd: string, args: string[]) => new Promise<string | null>((ok) => {
+  execFile(cmd, args, { timeout: 5_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => ok(err && (err.killed || err.signal || typeof err.code === "string") ? null : stdout || (err ? null : "")));
 });
 function ownedDepsOf(env: Record<string, string | undefined>): OwnedDeps {
   const uid = process.getuid?.() ?? 0, store = t3StoreFile(env);

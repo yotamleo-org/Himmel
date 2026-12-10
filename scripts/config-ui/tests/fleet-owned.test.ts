@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeT3Stores, ownedPids, procRootOf, readFleet, realFs, t3StoreStats, type FsLike, type OwnedDeps } from "../agui/fleet";
+import { closeT3Stores, ownedPids, runCmd, procRootOf, readFleet, realFs, t3StoreStats, type FsLike, type OwnedDeps } from "../agui/fleet";
 import { baseWorld, CHIEF, writeHost, writeStore, type Host, type World } from "./fixtures/fleet-owned/world";
 
 const cleanups: (() => void)[] = [];
@@ -222,4 +222,11 @@ test.skipIf(!hasCounts)("12586: the store's counts equal thread-context-table.sh
   expect(sh.exitCode, sh.stderr.toString()).toBe(0);
   const f = await reader(h).read();
   expect(f.t3Counts).toEqual(JSON.parse(sh.stdout.toString()));
+});
+
+test("12586: a command killed at its output limit is a failure, not a partial table", async () => {
+  expect(await runCmd("head", ["-c", "9000000", "/dev/zero"])).toBeNull();
+  expect(await runCmd("printf", ["a b"])).toBe("a b");
+  expect(await runCmd("sh", ["-c", "printf x; exit 1"])).toBe("x");
+  expect(await runCmd("sh", ["-c", "printf x; kill -TERM $$"])).toBeNull();
 });
