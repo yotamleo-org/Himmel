@@ -226,7 +226,7 @@ function linesText(v: string, l: VersionLines): string[] {
     const from = l.days.length > 7 ? l.days[l.days.length - 8] : null;
     const rise = (f: 'came_in' | 'done') => last[f] - (from ? from[f] : 0);
     const notOperator = l.left.filter((x) => x.authority !== 'operator').length;
-    out.push(`${v} as of ${l.as_of}: came in ${last.came_in} (+${rise('came_in')} in ${n} days), done ${last.done} (+${rise('done')}; ${last.closed_undelivered} closed without delivery), left ${last.left} (${notOperator} not by the operator), open ${last.open} (came in, not done, not left)`);
+    out.push(`${v} as of ${l.as_of}: came in ${last.came_in} (+${rise('came_in')} in ${n} days), done ${last.done} (+${rise('done')}; ${last.closed_undelivered} closed without delivery), left ${last.left} (${notOperator} not by the operator), open ${last.open} (came in, not done, not left), Jira open ${l.jira.open}`);
     const arrived: Record<string, number> = {};
     let serious = 0;
     for (const d of l.days.slice(-n)) {
@@ -236,16 +236,15 @@ function linesText(v: string, l: VersionLines): string[] {
     const reasons = Object.entries(arrived).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([why, k]) => `${why} ${k}`);
     out.push(`${v} arrived in ${n} days: ${reasons.join(', ') || 'none'}`, `${v} arrived serious in ${n} days: ${serious}`);
   } else {
-    out.push(`${v} as of ${l.as_of}: came in 0, done 0, left 0, open 0 (came in, not done, not left)`);
+    out.push(`${v} as of ${l.as_of}: came in 0, done 0, left 0, open 0 (came in, not done, not left), Jira open ${l.jira.open}`);
   }
   const named = [...PRIORITY_ORDER, ...Object.keys(l.open_by_priority).filter((p) => !PRIORITY_ORDER.includes(p) && p !== 'none').sort(), 'none'];
   const byPriority = named.filter((p) => l.open_by_priority[p]).map((p) => `${p} ${l.open_by_priority[p]}`);
   out.push(`${v} open by priority: ${byPriority.join(', ') || 'none'}`);
   const o = l.oldest_untouched;
   out.push(o ? `${v} oldest untouched: ${o.key}, waiting ${o.days} days since ${o.since}` : `${v} oldest untouched: none`);
-  if (l.unrecorded.open.length || l.unrecorded.closed.length) {
-    out.push(`${v} in Jira with no ledger record: ${l.unrecorded.open.length} open, ${l.unrecorded.closed.length} closed (keys in --json)`);
-  }
+  const a = l.apart;
+  out.push(`${v} against Jira (mirror ${l.jira.synced}): open ${l.jira.open} = ${last?.open ?? 0} counted + ${l.unrecorded.open.length} with no ledger record (${a.admitted.open.length} with a counted admissions row) + ${a.left_member.open.length} left (by a ruling or a re-freeze), still in Jira - ${a.counted_not_member.open.length} counted, no longer in Jira; closed ${l.jira.closed} = ${last?.done ?? 0} + ${l.unrecorded.closed.length} (${a.admitted.closed.length}) + ${a.left_member.closed.length} - ${a.counted_not_member.closed.length}`);
   if (l.done_undated) out.push(`${v} done with no date: ${l.done_undated}`);
   return out;
 }
