@@ -58,7 +58,7 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   a notice), drops staged rows and rows an open `validate-proof` row names, and for each key with no live worker claims its rows
   (`<state>/proof-launch/<KEY>-<row set>-<attempt>.json`, created exclusively), has `gen-briefs.py` write one read-only `kind: proof`
   brief carrying a `proof-rows: <ids>` line, runs the launcher it wrote and `launch-confirm.sh`, and records `launched`, `refused`
-  or `lost`. A run that dies leaves a claim; an old claim is settled from the launch receipts, never re-armed on a guess. A refused or
+  or `lost`. A run that dies leaves a claim; an old claim is settled from the launch receipts, never relaunched on a guess. A refused or
   lost launch is retried up to three attempts, then one `proof-launch-failed` notice. A launched worker that ended with no
   `validate-proof` row binding its rows is refired. At most 2 launches a run and 6 an hour (`PROOF_LAUNCH_MAX`, `PROOF_LAUNCH_PER_HOUR`;
   an archived claim counts, a refused one does not). `chief-wait.sh` starts it detached after a sweep that printed a
@@ -254,7 +254,7 @@ names those source rows themselves, so never close one of them as a delivery
 acknowledgement: it is the debt. The waiter prints `WAKE owed-actions` for them; its
 `<inbox>.wait.notify` file is the only re-wake clock (a new id wakes at once, an
 unchanged list again after `CHIEF_WAIT_NOTIFY_REWAKE_MIN`, default 60 minutes). A
-woken proof row is launched by code, not by a brief in a pending list: `proof-launch.sh` (below) arms its worker. The
+woken proof row is launched by code, not by a brief in a pending list: `proof-launch.sh` (below) launches its worker. The
 stream service reads ledger rows, not this line: a stream chief learns of a past-due
 step when the `ACTION owed-stale` count rises (`WAKE tick changed=owed`), and gets no
 wake yet for a step with a missing or invalid date or for a `kind: proof` row reaching
