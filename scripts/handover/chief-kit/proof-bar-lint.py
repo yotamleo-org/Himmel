@@ -4,35 +4,48 @@
 Reads {"proofs": [{"ask", "command", "pass", "fail"}]} (the proofs of pr_remainder.pr_proof_bar) on stdin, prints one
 problem per line and exits 1 when there is one, 0 when there is none, 2 on unreadable input. Run it as
 `python3 -I proof-bar-lint.py`; gen-judge-brief.py calls it for every owed -> proof PR it briefs.
-
-Each TABLE row is (topic, cited, required, message): a proof whose text matches topic and cites a field matching cited
-without one matching required is tautological, because that field is true whether or not the thing asked about holds.
-topic is searched in the ask and the metric text; cited and required only in the command, pass and fail, so naming the
-right field in the ask alone never excuses a predicate on the wrong one.
 """
 import json
 import re
 import sys
+from typing import NamedTuple
+
+
+class Tautology(NamedTuple):
+    topic: re.Pattern
+    cited_field: re.Pattern
+    required_field: re.Pattern
+    message: str
+
 
 TABLE = (
-    (re.compile(r'pin[-_ ]*drift|subagent[-_ ]*pin|pin[^.\n]{0,40}drift', re.I),
-     re.compile(r'\.drift\b'), re.compile(r'\.pin_drift\b'),
-     'cites .drift for subagent-pin drift: it reads none whether or not a pin drifted; cite .pin_drift'),
-    (re.compile(r'refused[-_ ]*(?:only[^.\n]{0,40})?milestone|milestone[^.\n]{0,40}refused', re.I),
-     re.compile(r'\.milestone_msgs\b'), re.compile(r'\.refused_milestone_msgs\b'),
-     'cites .milestone_msgs for a refused-only milestone check: it counts every milestone message; cite '
-     '.refused_milestone_msgs'),
+    Tautology(
+        topic=re.compile(r'pin[-_ ]*drift|subagent[-_ ]*pin|pin[^.\n]{0,40}drift', re.I),
+        cited_field=re.compile(r'\.drift\b'),
+        required_field=re.compile(r'\.pin_drift\b'),
+        message='cites .drift for subagent-pin drift: it reads none whether or not a pin drifted; cite .pin_drift'),
+    Tautology(
+        topic=re.compile(r'refused[-_ ]*(?:only[^.\n]{0,40})?milestone|milestone[^.\n]{0,40}refused', re.I),
+        cited_field=re.compile(r'\.milestone_msgs\b'),
+        required_field=re.compile(r'\.refused_milestone_msgs\b'),
+        message='cites .milestone_msgs for a refused-only milestone check: it counts every milestone message; cite '
+                '.refused_milestone_msgs'),
 )
+
+
+def joined(proof, keys):
+    return ' '.join(str(proof.get(k) or '') for k in keys)
 
 
 def lint(proofs):
     problems = []
     for proof in proofs:
-        text = ' '.join(str(proof.get(k) or '') for k in ('ask', 'command', 'pass', 'fail'))
-        metric = ' '.join(str(proof.get(k) or '') for k in ('command', 'pass', 'fail'))
-        for topic, cited, required, message in TABLE:
-            if topic.search(text) and cited.search(metric) and not required.search(metric):
-                problems.append('%s: %s' % (proof.get('ask') or '(no ask)', message))
+        ask_and_metric = joined(proof, ('ask', 'command', 'pass', 'fail'))
+        metric = joined(proof, ('command', 'pass', 'fail'))
+        for row in TABLE:
+            if row.topic.search(ask_and_metric) and row.cited_field.search(metric) \
+                    and not row.required_field.search(metric):
+                problems.append('%s: %s' % (proof.get('ask') or '(no ask)', row.message))
     return problems
 
 

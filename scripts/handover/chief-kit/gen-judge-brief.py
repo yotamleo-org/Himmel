@@ -721,7 +721,6 @@ PROOF_GATE = ('## Completion Gate\n\n- [ ] For each owed -> proof unit of the PR
 
 
 def proof_bar_of(s):
-    """For a spec with pr and head whose PR body carries an owed -> proof unit: its pr_proof_bar and lint problems, else None."""
     if not (s.get('pr') and s.get('head')):
         return None
     try:
