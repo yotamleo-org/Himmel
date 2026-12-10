@@ -2981,13 +2981,76 @@ _remove_cache_extras() {
     done <<<"$3"
 }
 
+_plugin_registry_version() {
+    jq -r --arg k "$2" --arg s "$3" --arg p "${4:-}" \
+        '[.plugins[$k][]? | select(.scope == $s and ($s == "user" or .projectPath == $p)) | .version][0] // ""' "$1" 2>/dev/null || true
+}
+
+_update_behind_plugin() {
+    local mode="$1" claude_bin="$2" installed="$3" spec="$4" have="$5" want="$6" scope="$7" dir="${8:-}"
+    local where="$scope scope${dir:+ at $dir}" rc=0 now
+    if [ "$mode" = "check" ]; then
+        echo "    would update $spec ($where: $have -> $want)"
+        return 0
+    fi
+    echo "    ==> claude plugin update $spec --scope $scope ($where: $have -> $want)"
+    if [ -n "$dir" ]; then
+        (cd "$dir" && "$claude_bin" plugin update "$spec" --scope "$scope" </dev/null) || rc=1
+    else
+        "$claude_bin" plugin update "$spec" --scope "$scope" </dev/null || rc=1
+    fi
+    if [ "$rc" -ne 0 ]; then
+        echo "    ERROR: update of $spec ($where) failed — run \`claude plugin update $spec --scope $scope\`${dir:+ from $dir} yourself." >&2
+        chain_rc=1
+        return 0
+    fi
+    now="$(_plugin_registry_version "$installed" "$spec" "$scope" "$dir")"
+    if [ "$now" != "$want" ] && [ "$(_node_vs_pin "$now" "$want")" != ahead ]; then
+        echo "    ERROR: $spec ($where) is still at '${now:-?}', not $want — the marketplace clone may be older; run: claude plugin marketplace update himmel, then re-run this step" >&2
+        chain_rc=1
+    fi
+    return 0
+}
+
+_prune_dead_project_entries() {
+    local mode="$1" installed="$2" paths p dead="" dead_json tmp
+    paths="$(jq -r '.plugins | to_entries[] | select(.key | endswith("@himmel")) | .value[]? | select(.scope != "user") | .projectPath // empty' "$installed" 2>/dev/null | sort -u)" || return 0
+    while IFS= read -r p; do
+        case "$p" in /*) [ -e "$p" ] || dead="$dead$p
+" ;; esac
+    done <<EOF
+$paths
+EOF
+    [ -n "$dead" ] || return 0
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        if [ "$mode" = "check" ]; then echo "    would prune @himmel plugin entries for missing path $p"; else echo "    prune @himmel plugin entries for missing path $p"; fi
+    done <<EOF
+$dead
+EOF
+    [ "$mode" = "check" ] && return 0
+    dead_json="$(printf '%s' "$dead" | jq -Rn '[inputs | select(length > 0)]')" || return 0
+    tmp="$installed.himmel-prune.$$"
+    if cp -p "$installed" "$tmp" 2>/dev/null && jq --argjson d "$dead_json" '.plugins |= with_entries(
+            if (.key | endswith("@himmel")) then
+                (.value | length) as $n
+                | .value |= map(select(.scope == "user" or ((.projectPath // "") as $pp | ($d | index($pp)) == null)))
+                | select($n == 0 or (.value | length) > 0)
+            else . end)' "$installed" > "$tmp" 2>/dev/null && mv -f "$tmp" "$installed"; then # prim-ok: the himmel-update suites run a copy of this script in a clone with no prim.sh
+        return 0
+    fi
+    rm -f "$tmp"
+    echo "    ERROR: could not prune dead project entries from $installed" >&2
+    chain_rc=1
+}
+
 refresh_drifted_plugin_caches() {
     local mode="${1:-apply}"
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
     local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
     local manifest="$ROOT/marketplace/.claude-plugin/marketplace.json"
     local installed="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
-    echo "==> same-version plugin cache refresh"
+    echo "==> @himmel plugin version + cache refresh"
     if ! command -v "$claude_bin" >/dev/null 2>&1; then
         echo "    skip: claude CLI not on PATH."
         return 0
@@ -3009,13 +3072,22 @@ refresh_drifted_plugin_caches() {
     # shellcheck disable=SC1091
     . "$ROOT/scripts/lib/plugin-cache-drift.sh"
     local name src row have path want tree drift failed after n=0
+    _prune_dead_project_entries "$mode" "$installed"
     while IFS=' ' read -r name src; do
         [ -n "$name" ] || continue
         row="$(jq -r --arg k "$name@himmel" '[.plugins[$k][]? | select(.scope == "user")][0] | "\(.version // "") \(.installPath // "")"' "$installed" 2>/dev/null)" || row=""
         have="${row%% *}"; path="${row#* }"
-        [ -n "$have" ] && [ -n "$path" ] && [ -d "$path" ] || continue
+        [ -n "$have" ] || continue
         want="$(jq -r '.version // empty' "$ROOT/marketplace/$src/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
-        [ -n "$want" ] && [ "$want" = "$have" ] || continue
+        [ -n "$want" ] || continue
+        if [ "$want" != "$have" ]; then
+            if [ "$(_node_vs_pin "$have" "$want")" != ahead ]; then
+                n=$((n + 1))
+                _update_behind_plugin "$mode" "$claude_bin" "$installed" "$name@himmel" "$have" "$want" user
+            fi
+            continue
+        fi
+        [ -n "$path" ] && [ -d "$path" ] || continue
         tree="$ROOT/marketplace/$src"
         failed=0
         drift="$(plugin_cache_drift "$tree" "$path")" || failed=1
@@ -3059,7 +3131,25 @@ refresh_drifted_plugin_caches() {
 $(jq -r --slurpfile s "$settings" '.plugins[]? | select(.source | type == "string") | .name as $n
     | select(($s[0].enabledPlugins // {})[$n + "@himmel"] == true) | "\($n) \(.source)"' "$manifest" 2>/dev/null)
 EOF
-    [ "$n" -gt 0 ] || echo "    every same-version plugin cache matches the checkout."
+    local scope ppath prow
+    while IFS=' ' read -r name src; do
+        [ -n "$name" ] || continue
+        want="$(jq -r '.version // empty' "$ROOT/marketplace/$src/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
+        [ -n "$want" ] || continue
+        prow="$(jq -r --arg k "$name@himmel" '.plugins[$k][]? | select(.scope != "user") | "\(.version // "")|\(.scope)|\(.projectPath // "")"' "$installed" 2>/dev/null)" || prow=""
+        while IFS='|' read -r have scope ppath; do
+            [ -n "$have" ] && [ "$have" != "$want" ] || continue
+            case "$ppath" in /*) [ -d "$ppath" ] || continue ;; *) continue ;; esac
+            [ "$(_node_vs_pin "$have" "$want")" != ahead ] || continue
+            n=$((n + 1))
+            _update_behind_plugin "$mode" "$claude_bin" "$installed" "$name@himmel" "$have" "$want" "$scope" "$ppath"
+        done <<EOF
+$prow
+EOF
+    done <<EOF
+$(jq -r '.plugins[]? | select(.source | type == "string") | "\(.name) \(.source)"' "$manifest" 2>/dev/null)
+EOF
+    [ "$n" -gt 0 ] || echo "    every @himmel plugin is current and its cache matches the checkout."
     return 0
 }
 
@@ -3314,8 +3404,10 @@ USAGE
     cat <<'USAGE'
                       luna_template graphify graph cli_proxy marketplaces toolchain tools
                       drift drift-check (installer-drift pass; -check is read-only)
-                      plugin-refresh (reinstall a same-version plugin cache that
-                      differs from the checkout; exit 1 if a reinstall fails)
+                      plugin-refresh (update version-behind @himmel plugins in
+                      user and project scopes, prune entries for deleted
+                      worktrees, reinstall a same-version plugin cache that
+                      differs from the checkout; exit 1 if one fails)
                       t3_providers (one T3 Code provider instance per launch
                       profile in T3's settings file; skipped without T3)
                       agy_profiles (Antigravity profile homes before that sync,

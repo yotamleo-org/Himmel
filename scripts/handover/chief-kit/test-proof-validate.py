@@ -18,6 +18,11 @@ KP = 'ACME'
 
 HERE = Path(__file__).resolve().parent
 HANG_GUARD_SECS = 60
+# git-env-ok: GIT_CHILD_ENV drops the repository-redirecting GIT_* variables for the fixture git children
+GIT_SCRUB = ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+             'GIT_PREFIX', 'GIT_IMPLICIT_WORK_TREE', 'GIT_GRAFT_FILE', 'GIT_REPLACE_REF_BASE', 'GIT_SHALLOW_FILE', 'GIT_CONFIG',
+             'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT')
+GIT_CHILD_ENV = {k: v for k, v in os.environ.items() if k not in GIT_SCRUB}
 
 
 class ProofRecord(unittest.TestCase):
@@ -537,6 +542,75 @@ class ProofRecord(unittest.TestCase):
         self.doc.write_text(self.doc.read_text() + '- 11:00 LIVE ordinary implementation\n')
         self.run_record()
         self.assertFalse((self.b / 'owed.jsonl').exists())
+
+
+class FailedProofKeep(unittest.TestCase):
+    FAIL_ROWS = '| row | Result | Sha | Evidence |\n|---|---|---|---|\n| control | FAIL | main=' + 'a' * 40 + ' | wrong output |\nVERDICT CLOSE\n'
+    WAIT_ROWS = '| row | Result | Sha | Evidence |\n|---|---|---|---|\n| control | INSUFFICIENT-3 | main=' + 'a' * 40 + ' | 2 of 5 runs seen |\nVERDICT CLOSE\n'
+    PASS_ROWS = '| row | Result | Sha | Evidence |\n|---|---|---|---|\n| control | MET | main=' + 'a' * 40 + ' | PASS yes |\nVERDICT CLOSE\n'
+    write = ProofRecord.write
+    module = ProofRecord.module
+    run_record = ProofRecord.run_record
+    rows = ProofRecord.rows
+
+    def setUp(self):
+        ProofRecord.setUp(self)
+        self.repo = self.b / 'mainrepo'
+        self.repo.mkdir()
+        self.git('init', '-q', '-b', 'main')
+        self.git('config', 'user.email', 't@example.invalid')
+        self.git('config', 'user.name', 't')
+        self.git('config', 'commit.gpgsign', 'false')
+        self.env = {'PROOF_MAIN_REPO': str(self.repo), 'PROOF_MAIN_REF': 'main'}
+
+    def git(self, *args, date=None):
+        env = {**GIT_CHILD_ENV, **({'GIT_AUTHOR_DATE': date, 'GIT_COMMITTER_DATE': date} if date else {})}
+        return subprocess.run(['git', '-C', str(self.repo), *args], check=True, capture_output=True, text=True, env=env).stdout.strip()
+
+    def commit(self, subject, date):
+        self.git('commit', '-q', '--allow-empty', '-m', subject, date=date)
+
+    def keep(self, evidence, actor, status='In Progress'):
+        (self.b / 'owed.jsonl').unlink(missing_ok=True)
+        stamp = self.module().requirements(self.mirror / (KP + '-9848.md'))
+        self.write(evidence=evidence, stamp=stamp)
+        self.run_record(env=self.env)
+        row = self.rows()[0]
+        decision = self.b / 'decision.json'
+        decision.write_text(json.dumps({'identity': row['identity'], 'verdict': 'KEEP', 'rationale': 'the proof must run again',
+            'next': {'actor': actor, 'due': '2026-12-20', 'text': 'run the proof again', 'capability': 'proof run', 'wake': 'a fix landed'}}))
+        data = {'key': KP + '-9848', 'description': self.requirements + '\n', 'status': status, 'category': 'done' if status == 'Done' else 'new'}
+        return subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--check', row['id'], '--decision', str(decision), '--current-stdin'],
+                              input=json.dumps(data), text=True, capture_output=True, timeout=HANG_GUARD_SECS, env={**os.environ, **self.env})
+
+    def test_keep_proof_after_substantive_fail_without_a_new_commit_is_refused(self):
+        self.commit('older work [' + KP + '-9848]', '2020-01-01T00:00:00Z')
+        for evidence in (self.FAIL_ROWS, self.FAIL_ROWS.replace('FAIL', 'NOT MET')):
+            with self.subTest(evidence=evidence[-60:]):
+                result = self.keep(evidence, 'proof', status='Done')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('actor worker or chief', result.stderr)
+
+    def test_keep_proof_after_a_commit_citing_another_key_is_refused(self):
+        self.commit('other work [' + KP + '-1]', '2099-01-01T00:00:00Z')
+        self.assertNotEqual(self.keep(self.FAIL_ROWS, 'proof').returncode, 0)
+
+    def test_keep_proof_after_a_newer_commit_citing_the_key_passes(self):
+        self.commit('fix [' + KP + '-9848]', '2099-01-01T00:00:00Z')
+        result = self.keep(self.FAIL_ROWS, 'proof')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_keep_worker_or_chief_after_substantive_fail_passes(self):
+        for actor in ('worker', 'chief'):
+            with self.subTest(actor=actor):
+                result = self.keep(self.FAIL_ROWS, actor)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_keep_proof_after_insufficient_n_or_a_pass_still_passes(self):
+        for evidence in (self.WAIT_ROWS, self.PASS_ROWS):
+            with self.subTest(evidence=evidence[-60:]):
+                result = self.keep(evidence, 'proof')
+                self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == '__main__':
