@@ -13,7 +13,7 @@ trap 'rm -rf "$TMP"' EXIT
 unset CLAUDE_CONFIG_DIR CODEX_HOME HERMES_HOME HIMMEL_HOME HIMMEL_CONFIG_DIR XDG_CONFIG_HOME XDG_STATE_HOME \
     HIMMEL_UPDATE_CHANNEL HIMMEL_UPDATE_AUTOSTASH HIMMEL_UPDATE_LOG_DIR HIMMEL_UPDATE_VERBOSE HIMMEL_UPDATE_NO_SUDO \
     HIMMELCTL_CACHE_DIR HIMMELCTL_SYSTEMD_USER_UNIT_DIR HIMMEL_MARKETPLACE_JSON HIMMEL_INSTALLED_PLUGINS_JSON \
-    HIMMEL_UPDATE_LIB HIMMEL_UPDATE_LOGGING CLAUDECODE NO_COLOR FORCE_COLOR
+    HIMMEL_UPDATE_LIB HIMMEL_UPDATE_LOGGING CLAUDECODE NO_COLOR FORCE_COLOR RS_MOVE_HEAD RS_BUN_FAIL PS_ROWS
 export USERPROFILE=''
 
 # shellcheck source=lib/himmel-update-fixtures.sh
@@ -26,7 +26,7 @@ printf '%s|%s|%s\n' "$(basename "$0")" "$(pwd)" "$*" >> "$RS_CALLS"
 [ "$(basename "$0")" != bun ] || { [ "$1 $2" = "run build" ] && [ "${RS_BUN_FAIL:-}" = "1" ] && { echo "error: build exploded" >&2; exit 1; }; }
 [ -z "${RS_MOVE_HEAD:-}" ] || [ "$(basename "$0") $1 $2" != "npm run build" ] || {
     printf 'jira v3\n' > "$RS_MOVE_HEAD/scripts/jira/src/index.ts"
-    git -C "$RS_MOVE_HEAD" add -f scripts/jira/src/index.ts && git -C "$RS_MOVE_HEAD" commit -q -m three
+    git -C "$RS_MOVE_HEAD" add -f scripts/jira/src/index.ts && git -C "$RS_MOVE_HEAD" commit -q -m three || exit 1
 }
 [ "$(basename "$0")" != systemctl ] || case "$*" in *is-active*) echo active ;; esac
 exit 0

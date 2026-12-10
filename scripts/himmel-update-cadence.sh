@@ -91,7 +91,14 @@ cron_arm_edit() {
 }
 cron_disarm_edit() { { printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" || true; }; }
 
-armed_cron() { cron_read || return 1; [ -n "$(cron_entry)" ]; }
+armed_cron() { [ -n "$(cron_entry)" ]; }
+load_state() { [ "$1" != cron ] || cron_read; }
+check_platform_arg() {
+    case "${AUTOUPD_PLATFORM:-}" in
+        ''|systemd|launchd|cron) return 0 ;;
+        *) echo "ERR himmel-update-cadence: unknown platform '$AUTOUPD_PLATFORM' (systemd, launchd or cron)" >&2; return 2 ;;
+    esac
+}
 armed_systemd() { [ -f "$SYSTEMD_DIR/$UNIT_NAME.timer" ]; }
 armed_launchd() { [ -f "$PLIST" ]; }
 
@@ -109,10 +116,26 @@ arm_systemd() {
         printf '[Timer]\nOnCalendar=*-*-* *:%02d:00\nPersistent=true\nRandomizedDelaySec=120\nUnit=%s.service\n\n' "$((10#$minute))" "$UNIT_NAME"
         printf '[Install]\nWantedBy=timers.target\n'
     } > "$SYSTEMD_DIR/$UNIT_NAME.timer" || return 4
-    "$SYSTEMCTL_BIN" --user daemon-reload || { echo "ERR himmel-update-cadence: systemctl --user daemon-reload failed" >&2; remove_systemd_units; return 4; } # t13b-ok: reloads the user's own opt-in auto-update units, the cadence's whole purpose
-    "$SYSTEMCTL_BIN" --user enable --now "$UNIT_NAME.timer" || { echo "ERR himmel-update-cadence: systemctl --user enable --now $UNIT_NAME.timer failed" >&2; remove_systemd_units; return 4; } # t13b-ok: arms the user's own opt-in auto-update timer, the cadence's whole purpose
+    "$SYSTEMCTL_BIN" --user daemon-reload || { echo "ERR himmel-update-cadence: systemctl --user daemon-reload failed" >&2; rollback_systemd; return 4; } # t13b-ok: reloads the user's own opt-in auto-update units, the cadence's whole purpose
+    "$SYSTEMCTL_BIN" --user enable --now "$UNIT_NAME.timer" || { echo "ERR himmel-update-cadence: systemctl --user enable --now $UNIT_NAME.timer failed" >&2; rollback_systemd; return 4; } # t13b-ok: arms the user's own opt-in auto-update timer, the cadence's whole purpose
+    "$SYSTEMCTL_BIN" --user restart "$UNIT_NAME.timer" || { echo "ERR himmel-update-cadence: systemctl --user restart $UNIT_NAME.timer failed" >&2; rollback_systemd; return 4; }
 }
 remove_systemd_units() { rm -f "$SYSTEMD_DIR/$UNIT_NAME.timer" "$SYSTEMD_DIR/$UNIT_NAME.service"; }
+rollback_systemd() {
+    "$SYSTEMCTL_BIN" --user disable --now "$UNIT_NAME.timer" >/dev/null 2>&1 || true
+    remove_systemd_units
+    "$SYSTEMCTL_BIN" --user daemon-reload >/dev/null 2>&1 || true # t13b-ok: reloads the user's units after rolling back a failed opt-in arm
+}
+rollback_launchd() {
+    local target
+    target="gui/$(id -u)/$LAUNCHD_LABEL"
+    "$LAUNCHCTL_BIN" bootout "$target" >/dev/null 2>&1 || true
+    if "$LAUNCHCTL_BIN" print "$target" >/dev/null 2>&1; then
+        echo "ERR himmel-update-cadence: an earlier agent is still loaded and is left armed; run disarm to remove it" >&2
+        return 0
+    fi
+    rm -f "$PLIST"
+}
 
 arm_launchd() {
     local minute="$1" uid
@@ -130,7 +153,7 @@ arm_launchd() {
         printf '</dict>\n</plist>\n'
     } > "$PLIST" || return 4
     "$LAUNCHCTL_BIN" bootout "gui/$uid/$LAUNCHD_LABEL" >/dev/null 2>&1 || true
-    "$LAUNCHCTL_BIN" bootstrap "gui/$uid" "$PLIST" || { echo "ERR himmel-update-cadence: launchctl bootstrap gui/$uid $PLIST failed" >&2; rm -f "$PLIST"; return 4; } # t13b-ok: loads the user's own opt-in auto-update LaunchAgent, the cadence's whole purpose
+    "$LAUNCHCTL_BIN" bootstrap "gui/$uid" "$PLIST" || { echo "ERR himmel-update-cadence: launchctl bootstrap gui/$uid $PLIST failed" >&2; rollback_launchd; return 4; } # t13b-ok: loads the user's own opt-in auto-update LaunchAgent, the cadence's whole purpose
 }
 
 arm_cron() {
@@ -157,7 +180,7 @@ disarm_launchd() {
 disarm_cron() { crontab_locked_rmw "$CRONTAB_BIN" cron_disarm_edit; }
 
 write_runner() {
-    local root="$1" bash_bin
+    local root="$1" bash_bin new="$RUNNER.new.$$"
     bash_bin="$(command -v bash)"
     mkdir -p "$RUNNER_DIR" || return 4
     # shellcheck disable=SC2016  # the runner's own $log must stay literal
@@ -168,8 +191,8 @@ write_runner() {
         printf '[ -f "$log" ] && mv -f "$log" "$log.prev"\n'
         printf '%q %q run >> "$log" 2>&1\n' "$bash_bin" "$root/scripts/himmel-update-cadence.sh"
         printf '_rc=$?\necho "[exit rc=$_rc]" >> "$log"\nexit "$_rc"\n'
-    } > "$RUNNER" || return 4
-    chmod +x "$RUNNER" || return 4
+    } > "$new" || { rm -f "$new"; return 4; }
+    { chmod +x "$new" && mv -f "$new" "$RUNNER"; } || { rm -f "$new"; return 4; }
 }
 
 cmd_arm() {
@@ -186,8 +209,10 @@ cmd_arm() {
         esac
     done
     [[ "$minute" =~ ^[0-9]{1,2}$ ]] && [ "$((10#$minute))" -le 59 ] || { echo "ERR himmel-update-cadence: --minute must be 0-59, got: $minute" >&2; return 1; }
+    check_platform_arg || return 2
     platform="$(pick_platform)" || { echo "ERR himmel-update-cadence: no supported scheduler here (systemd user timer, launchd or cron; --platform picks one)" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR himmel-update-cadence: cannot resolve the primary checkout" >&2; return 2; }
+    load_state "$platform" || return 1
     if armed_"$platform" && [ "$force" -eq 0 ]; then
         echo "ERR himmel-update-cadence: already armed ($platform): use --force to replace" >&2
         return 3
@@ -201,7 +226,7 @@ cmd_arm() {
     [ "$guard_rc" -ne 77 ] || return 77
     write_runner "$root" || { echo "ERR himmel-update-cadence: cannot write the runner $RUNNER" >&2; return 4; }
     "arm_$platform" "$minute" || rc=$?
-    [ "$rc" -eq 0 ] || { rm -f "$RUNNER"; return "$rc"; }
+    [ "$rc" -eq 0 ] || { armed_"$platform" || rm -f "$RUNNER"; return "$rc"; }
     echo "himmel-update-cadence ARMED ($platform): hourly at :$(printf '%02d' "$((10#$minute))") — $RUNNER (status: bash scripts/himmel-update-cadence.sh status)"
 }
 
@@ -214,7 +239,9 @@ cmd_status() {
             *) echo "ERR himmel-update-cadence: unknown arg: $1" >&2; return 1 ;;
         esac
     done
+    check_platform_arg || return 2
     platform="$(pick_platform)" || { echo "not armed  $TASK_NAME (no supported scheduler here)"; return 0; }
+    load_state "$platform" || return 1
     if armed_"$platform"; then
         echo "ARMED      $TASK_NAME ($platform)"
         if [ "$platform" = systemd ]; then
@@ -241,8 +268,9 @@ cmd_disarm() {
             *) echo "ERR himmel-update-cadence: unknown arg: $1" >&2; return 1 ;;
         esac
     done
+    check_platform_arg || return 2
     platform="$(pick_platform)" || { echo "himmel-update-cadence: no supported scheduler here — nothing to disarm"; return 0; }
-    if [ "$platform" = cron ]; then cron_read || return 1; fi
+    load_state "$platform" || return 1
     if ! armed_"$platform"; then echo "himmel-update-cadence: nothing armed — disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY himmel-update-cadence: would disarm the $platform schedule"; return 0; fi
     case "$platform" in systemd) tool="$SYSTEMCTL_BIN" ;; launchd) tool="$LAUNCHCTL_BIN" ;; *) tool="$CRONTAB_BIN" ;; esac

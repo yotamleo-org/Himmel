@@ -18,7 +18,8 @@ W="$(cd "$W" && pwd -P)" || exit 1
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
 unset CLAUDE_CONFIG_DIR XDG_CONFIG_HOME XDG_STATE_HOME HIMMEL_UPDATE_CADENCE_STATE_DIR HIMMELCTL_SYSTEMD_USER_UNIT_DIR \
-    AUTOUPD_PLATFORM AUTOUPD_PROC_VERSION AUTOUPD_RUNNER_DIR CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR CADENCE_ALERT_SEND_CMD
+    AUTOUPD_PLATFORM AUTOUPD_PROC_VERSION AUTOUPD_RUNNER_DIR CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR CADENCE_ALERT_SEND_CMD \
+    STUB_SYSTEMCTL_FAIL STUB_LAUNCHCTL_FAIL STUB_CRON_READ_FAIL STUB_CRON_WRITE_FAIL STUB_GUARD_RC STUB_UPD_RC STUB_GATE
 
 P="$W/primary"; WT="$W/wt"
 mkdir -p "$P/scripts/luna" "$P/scripts/lib"
@@ -65,6 +66,7 @@ SH
 cat > "$W/bin/crontab" <<'SH'
 #!/bin/sh
 if [ "${1:-}" = "-l" ]; then [ -z "${STUB_CRON_READ_FAIL:-}" ] || { echo "crontab: permission denied" >&2; exit 1; }; cat "$FAKE_CRON" 2>/dev/null || { echo "no crontab for test" >&2; exit 1; }; exit 0; fi
+[ -z "${STUB_CRON_WRITE_FAIL:-}" ] || { echo "crontab: cannot write" >&2; exit 1; }
 cat "$1" > "$FAKE_CRON"
 SH
 chmod +x "$W/bin"/*
@@ -219,10 +221,56 @@ cad arm --platform systemd
 check "systemd: a retry needs no --force" 0 "$rc"
 cad disarm --platform systemd
 rm -f "$PL"
-STUB_LAUNCHCTL_FAIL="bootstrap" cad arm --platform launchd
+STUB_LAUNCHCTL_FAIL="bootstrap print" cad arm --platform launchd
 check "launchd: a failed bootstrap exits 4" 4 "$rc"
 check "launchd: no plist is left" no "$([ -f "$PL" ] && echo yes || echo no)"
 check "launchd: no runner is left" no "$([ -f "$RUNNER" ] && echo yes || echo no)"
+cad arm --platform launchd
+STUB_LAUNCHCTL_FAIL="bootout bootstrap" cad arm --platform launchd --force --minute 5
+check "launchd: a failed forced re-arm exits 4" 4 "$rc"
+has "launchd: it says the earlier agent is still armed" "still loaded" <(printf '%s\n' "$out")
+check "launchd: the plist of the still-loaded agent is kept" yes "$([ -f "$PL" ] && echo yes || echo no)"
+check "launchd: the runner of the still-loaded agent is kept" yes "$([ -f "$RUNNER" ] && echo yes || echo no)"
+cad disarm --platform launchd
+check "launchd: disarm still reaches the kept agent" 0 "$rc"
+check "launchd: and removes the plist" no "$([ -f "$PL" ] && echo yes || echo no)"
+echo "== an enabled-but-not-started timer is rolled back"
+: > "$STUB_SYSTEMCTL_LOG"
+STUB_SYSTEMCTL_FAIL="restart" cad arm --platform systemd
+check "systemd: a failed restart exits 4" 4 "$rc"
+has "systemd: the timer is disabled again" "--user disable --now himmel-update-cadence.timer" "$STUB_SYSTEMCTL_LOG"
+check "systemd: no timer unit is left after a failed restart" no "$([ -f "$W/units/himmel-update-cadence.timer" ] && echo yes || echo no)"
+: > "$STUB_SYSTEMCTL_LOG"
+STUB_SYSTEMCTL_FAIL="enable" cad arm --platform systemd
+has "systemd: a failed enable also disables whatever got linked" "--user disable --now himmel-update-cadence.timer" "$STUB_SYSTEMCTL_LOG"
+cad arm --platform systemd
+: > "$STUB_SYSTEMCTL_LOG"
+cad arm --platform systemd --force --minute 40
+has "systemd: a forced re-arm restarts the timer so the new minute takes effect" "--user restart himmel-update-cadence.timer" "$STUB_SYSTEMCTL_LOG"
+cad disarm --platform systemd
+echo "== a failed cron re-arm keeps the working schedule and its runner"
+rm -f "$FAKE_CRON"
+cad arm --platform cron
+STUB_CRON_WRITE_FAIL=1 cad arm --platform cron --force --minute 40
+check "cron: a failed forced re-arm exits non-zero" yes "$([ "$rc" -ne 0 ] && echo yes || echo no)"
+check "cron: the runner the old line points at is kept" yes "$([ -f "$RUNNER" ] && echo yes || echo no)"
+has "cron: the old line is still there" "17 * * * * " "$FAKE_CRON"
+STUB_CRON_READ_FAIL=1 cad arm --platform cron --force
+check "cron: arm with an unreadable crontab exits 1" 1 "$rc"
+STUB_CRON_READ_FAIL=1 cad status --platform cron
+check "cron: status with an unreadable crontab exits 1" 1 "$rc"
+cad disarm --platform cron
+echo "== an explicit bad platform fails everywhere"
+cad arm --platform cron
+for sub in status disarm "arm --force"; do
+    # shellcheck disable=SC2086
+    cad $sub --platform crno
+    check "$sub --platform crno exits 2" 2 "$rc"
+done
+has "the cron line survives a mistyped disarm" "HIMMEL-Update" "$FAKE_CRON"
+AUTOUPD_PLATFORM=crno cad disarm
+check "an invalid AUTOUPD_PLATFORM makes disarm exit 2" 2 "$rc"
+cad disarm --platform cron
 
 echo "== a failed disarm says so"
 cad arm --platform systemd
