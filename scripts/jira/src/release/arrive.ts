@@ -16,11 +16,13 @@ export interface ArrivalOptions {
 const NO_RELEASE = /^no release is declared/;
 const pendingState = (state: string): boolean => state === 'open' || state.startsWith('claimed:');
 
+const quoteReason = (s: string): string => (/^[\w .,:;/@#%+=-]*$/.test(s) ? JSON.stringify(s) : `'${s.replace(/'/g, `'\\''`)}'`);
+
 function rerunLine(key: string, v: string, o: ArrivalOptions): string {
   const override = o.evidence?.['chief_override'];
   let line = `jira fix-version ${key} --add ${v}`;
   if (o.gate) line += ` --gate ${o.gate}`;
-  if (typeof override === 'string') line += ` --chief-override ${JSON.stringify(override)}`;
+  if (typeof override === 'string') line += ` --chief-override ${quoteReason(override)}`;
   if (!o.gate && typeof override !== 'string') line += ` (add --gate <critical|regression|receipt|must:<ref>> if ${v} is frozen)`;
   return line;
 }

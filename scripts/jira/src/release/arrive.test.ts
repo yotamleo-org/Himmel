@@ -150,6 +150,11 @@ describe('12509-A1: fileArrival files one placement INTAKE', () => {
       const [line] = fileArrival('ACME-77', [V], { mechanism: 'hand', evidence: { chief_override: 'the release needs it' } });
       expect(line).toMatch(/re-run: jira fix-version ACME-77 --add v1\.1\.3 --chief-override "the release needs it"$/);
     });
+
+    it('a reason with shell metacharacters is single-quoted, so pasting the command expands nothing', () => {
+      const [line] = fileArrival('ACME-77', [V], { mechanism: 'hand', evidence: { chief_override: "it's $(id) `id` \"x\"" } });
+      expect(line).toMatch(/--chief-override 'it'\\''s \$\(id\) `id` "x"'$/);
+    });
   });
 
   describe('a re-file after a BACKLOG no-change ruling', () => {
