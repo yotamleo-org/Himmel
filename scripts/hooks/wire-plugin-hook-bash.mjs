@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EXPECTED_COUNTS = Object.freeze({
-  PreToolUse: 24,
+  PreToolUse: 25,
   SessionStart: 7,
   SessionEnd: 4,
   Notification: 1,
@@ -31,6 +31,7 @@ const EXPECTED_HOOKS = Object.freeze([
   { event: 'PreToolUse', script: 'guard-subagent-model.sh' },
   { event: 'PreToolUse', script: 'guard-retask-channel.sh' },
   { event: 'PreToolUse', script: 'guard-chief-foreground.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' },
+  { event: 'PreToolUse', script: 'guard-chief-kill.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' },
   { event: 'PreToolUse', script: 'block-agent-native-egress.sh', source: 'plugin' },
   { event: 'PreToolUse', script: 'guard-judge-writes.sh', source: 'plugin' },
   { event: 'PreToolUse', script: 'guard-rm-writes.sh', source: 'plugin' },
