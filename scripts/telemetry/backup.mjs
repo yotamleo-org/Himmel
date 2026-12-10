@@ -50,10 +50,13 @@ function digest(db, table) {
 function validate(db) {
   const integrity = db.prepare('PRAGMA integrity_check').all();
   if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok' ||
-      db.prepare('PRAGMA user_version').get().user_version !== 1) throw new Error('invalid telemetry backup integrity or version');
+      ![1, 2].includes(db.prepare('PRAGMA user_version').get().user_version)) throw new Error('invalid telemetry backup integrity or version');
   const schema = new DatabaseSync(':memory:');
   try {
     schema.exec(readFileSync(new URL('./schema/001-v1.sql', import.meta.url), 'utf8'));
+    if (db.prepare('PRAGMA user_version').get().user_version === 2) {
+      schema.exec(readFileSync(new URL('./schema/002-v2-jsonl.sql', import.meta.url), 'utf8'));
+    }
     const definitions = connection => connection.prepare(
       "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE type IN ('table','index','trigger','view') ORDER BY type,name"
     ).all();
@@ -161,6 +164,7 @@ function prepareStage(stage, restoredAt, backupHash) {
     db.exec('PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
     db.prepare('UPDATE t3_archived_threads SET superseded_at=? WHERE superseded_at IS NULL').run(restoredAt);
     db.exec("UPDATE ingest_cursors SET swept_at='1970-01-01T00:00:00.000Z' WHERE source='t3'");
+    if (db.prepare('PRAGMA user_version').get().user_version === 2) db.exec('UPDATE jsonl_ingest_cursors SET complete=0');
     db.exec(PROVENANCE_SCHEMA);
     db.prepare('INSERT INTO telemetry_restore_provenance VALUES (?,?)').run(restoredAt, backupHash);
     db.exec('COMMIT');
