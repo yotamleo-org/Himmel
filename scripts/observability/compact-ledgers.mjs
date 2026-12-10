@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-/* # standalone-cli: chief — crash-safe JSONL ledger archive and compaction runner */
+/*
+# standalone-cli: chief — crash-safe JSONL ledger archive and compaction runner
+*/
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
