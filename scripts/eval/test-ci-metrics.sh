@@ -9,6 +9,8 @@ FIX="$HERE/fixtures/ci-metrics"
 NOW="2026-10-14T12:00:00Z"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/ci-metrics-test.XXXXXX")" || { echo "test-ci-metrics: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/noenv" "$TMP/quota"
+export GH_READ_ENV_ROOT="$TMP/noenv" GH_READ_QUIET=1 HIMMEL_QUOTA_DIR="$TMP/quota"
 
 PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "PASS $1"; }
@@ -255,6 +257,40 @@ O=$(PATH="$TMP/bin:$PATH" GH_LOG="$TMP/gh-capcheck.log" GH_RUNS="$LIVE/runs-page
   bash "$SCRIPT" --days 0.04 --now 2026-10-20T05:45:00Z --cap-check 2>&1)
 has "cap check: the run reaches its verdict" "$O" "Verdict:"
 eq "cap check: no merged-PR search is made" "$(grep -c 'is:pr is:merged' "$TMP/gh-capcheck.log")" "0"
+
+FX="$TMP/fx"; mkdir -p "$FX/scripts/eval" "$FX/scripts/lib" "$TMP/pbin"
+git -C "$FX" init -q
+cp "$SCRIPT" "$FX/scripts/eval/ci-metrics.sh"
+for lib in "$HERE"/../lib/*.sh; do
+  [ "${lib##*/}" != gh-read.sh ] || continue
+  ln -s "$lib" "$FX/scripts/lib/${lib##*/}"
+done
+printf '. %q\n_ghr_fetch() { printf "fixture_read\\nfixture_read2\\nend"; }\n' "$HERE/../lib/gh-read.sh" > "$FX/scripts/lib/gh-read.sh"
+cat > "$TMP/pbin/gh" <<GH
+#!/usr/bin/env bash
+if [ "\${GH_TOKEN:-}" = fixture_main ] || [ -f "\$HIMMEL_QUOTA_DIR/quota.tsv" ]; then echo "gh: API rate limit exceeded for user ID 1." >&2; exit 1; fi
+exec "$TMP/bin/gh" "\$@"
+GH
+chmod +x "$TMP/pbin/gh"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$1" >> "%s/slept"\nrm -f "%s/quota/quota.tsv"\n' "$TMP" "$TMP" > "$TMP/qsleep.sh"; chmod +x "$TMP/qsleep.sh"
+now=$(date +%s)
+
+: > "$TMP/gh-pool.log"
+O=$(PATH="$TMP/nosleep:$TMP/pbin:$PATH" GH_TOKEN=fixture_main GH_LOG="$TMP/gh-pool.log" GH_RUNS="$LIVE/runs-page.json" GH_GQL="$LIVE/graphql.json" GH_REST_JOBS="$LIVE/rest-jobs.json" \
+  bash "$FX/scripts/eval/ci-metrics.sh" --days 0.04 --now 2026-10-20T05:45:00Z 2>&1); RC=$?
+eq "pool: a refused main token still completes the run" "$RC" "0"
+has "pool: the report is complete" "$O" "| jobs | 50 |"
+
+printf 'main\tcore\t0\t5000\t%s\t%s\tok\nread\tcore\t0\t5000\t%s\t%s\tok\nread2\tcore\t0\t5000\t%s\t%s\tok\n' \
+  "$((now + 600))" "$now" "$((now + 700))" "$now" "$((now + 800))" "$now" > "$TMP/quota/quota.tsv"
+rm -f "$TMP/slept"
+O=$(PATH="$TMP/nosleep:$TMP/pbin:$PATH" CI_METRICS_SLEEP="$TMP/qsleep.sh" GH_LOG="$TMP/gh-pool.log" GH_RUNS="$LIVE/runs-page.json" GH_GQL="$LIVE/graphql.json" GH_REST_JOBS="$LIVE/rest-jobs.json" \
+  bash "$FX/scripts/eval/ci-metrics.sh" --days 0.04 --now 2026-10-20T05:45:00Z 2>&1); RC=$?
+eq "quota low: the run waits and completes, not dying" "$RC" "0"
+has "quota low: the report is complete" "$O" "| jobs | 50 |"
+has "quota low: it said it was waiting for the reset" "$O" "waiting"
+eq "quota low: the wait is the earliest reset (about 600 s)" "$(awk 'NR == 1 && $1 >= 590 && $1 <= 610 { print "ok" }' "$TMP/slept")" "ok"
 
 echo "ci-metrics: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
