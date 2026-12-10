@@ -2,7 +2,7 @@
 # Promise: contentless pilot compatibility fails closed on missing postings or text coverage.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-W="$(mktemp -d "${TMPDIR:-/tmp}/pilot-contentless.XXXXXX")" || exit 1
+W="$(mktemp -d -t pilot-contentless.XXXXXX)" || exit 1
 trap 'chmod -R u+w "$W"; rm -rf "$W"' EXIT
 if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --require-vec0 ]; }; then
   printf 'usage: %s [--require-vec0]\n' "$0" >&2
@@ -173,6 +173,8 @@ for name, sql in [
     ("wrong-layout", "ALTER TABLE content RENAME COLUMN doc TO other"),
     ("nontext-body", "UPDATE content SET doc=zeroblob(5)"),
     ("missing-staging", "DROP TABLE fts_write_input"),
+    ("missing-docsize", "DROP TABLE documents_fts_docsize"),
+    ("unexpected-text-shadow", "CREATE TABLE documents_fts_content(x)"),
     ("orphan-posting", "INSERT INTO documents_fts(rowid,filepath,title,body) VALUES (99,'x','x','x')"),
     ("dangling-hash", "UPDATE documents SET hash='missing' WHERE id=3"),
     ("staged", "INSERT INTO fts_write_input VALUES ('x','x','x','x','x','x','x')"),
