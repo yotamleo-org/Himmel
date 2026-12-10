@@ -1281,6 +1281,7 @@ scripts/ci/test-ci-quick.sh	11
 scripts/ci/test-rerun-head.sh	3
 scripts/ci/test-suite-tiers.sh	36
 scripts/ci/test-tier-replay.sh	98
+scripts/claudex/test-probe-chunk.sh	4
 scripts/cr/test-class-recurrence.sh	4
 scripts/cr/test-critic-first-pass-claude.sh	49
 scripts/cr/test-escape-classes.sh	0
@@ -1316,6 +1317,7 @@ scripts/eval/routing/test-score.sh	24
 scripts/test-himmel-doctor-mcp-sources.sh	1
 scripts/handover/test-windows-arms-dropped.sh	0
 scripts/handover/chief-kit/test-intake-backfill.sh	1
+scripts/vm/test-claudex-guest.sh	12
 scripts/handover/chief-kit/test-enable-remote-control.sh	1
 scripts/eval/test-chief-wake-classes.sh	1
 marketplace/plugins/obsidian-triage/tests/test-validate-ai-first.sh	0
