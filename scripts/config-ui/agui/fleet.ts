@@ -287,6 +287,10 @@ export function readT3Tree(env: Record<string, string | undefined>, now: number,
     const parentOf = new Map(rows.map((r) => [r.id, r.parent && ids.has(r.parent) && r.parent !== r.id ? r.parent : null]));
     const parents = new Set([...parentOf.values()].filter((p): p is string => p !== null));
     const depthOf = (id: string) => { let d = 0; for (let p = parentOf.get(id), n = 0; p && n < 16; p = parentOf.get(p), n++) d++; return d; };
+    const chief = readActiveChief(env);
+    const chiefThread = chief?.threadId && ids.has(chief.threadId) ? chief.threadId : null;
+    const within = (id: string) => { for (let p: string | null | undefined = id, n = 0; p && n < 16; p = parentOf.get(p), n++) if (p === chiefThread) return true; return false; };
+    const roleDepth = (id: string) => chiefThread && within(id) ? depthOf(id) - depthOf(chiefThread) : depthOf(id);
     const minutes = (iso: string | null) => { const at = iso ? Date.parse(iso) : NaN; return Number.isFinite(at) ? Math.max(0, Math.floor((now - at) / 60_000)) : 0; };
     const nodes = rows.map((r): T3Node => {
       let prs: T3Node["prs"] = [];
@@ -297,12 +301,11 @@ export function readT3Tree(env: Record<string, string | undefined>, now: number,
       const title = redact(String(r.title ?? "")).slice(0, 120), instance = r.instance ?? "";
       return {
         threadId: r.id, parent: parentOf.get(r.id) ?? null, title, instance: r.instance, model: typeof r.model === "string" && r.model ? r.model : null,
-        role: t3RoleOf({ title, instance, depth: depthOf(r.id), kids: parents.has(r.id) }),
+        role: t3RoleOf({ title, instance, depth: roleDepth(r.id), kids: parents.has(r.id) }),
         state: RUNNING_RUN.has(r.run ?? "") ? "running" : BLOCKED_RUN.has(r.run ?? "") ? "blocked" : "waiting",
         ageMin: minutes(r.createdAt), idleMin: minutes(r.updatedAt), ticket: /\b([A-Z][A-Z0-9]+-\d+)\b/.exec(title)?.[1] ?? null, prs,
       };
     });
-    const chief = readActiveChief(env);
     return { chief: chief ? { id: chief.id, threadId: chief.threadId, doc: chief.doc } : null, nodes };
   } catch { return null; } finally { db?.close(); }
 }

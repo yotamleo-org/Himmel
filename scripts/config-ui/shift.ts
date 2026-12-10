@@ -146,11 +146,13 @@ export function applyActiveChief(spans: Span[], chief: ActiveChief | null): Span
   const own = (s: Span) => s.name === chief.id || s.name === chief.doc;
   const clamped = spans
     .filter((s) => own(s) || s.start < at)
-    .map((s) => (own(s) || (s.end !== null && s.end <= at) ? s : { ...s, end: at, exact: true }));
+    .map((s) => (own(s) || (s.end !== null && s.end + MIN <= at) ? s : { ...s, end: at, exact: true }));
   const mine = clamped.filter(own);
-  if (!mine.length) return [...clamped, { name: chief.id, bucket: "t3", start: at, end: null, approx: false }].sort((a, b) => a.start - b.start);
+  const synthetic = (): Span[] => [...clamped, { name: chief.id, bucket: "t3", start: at, end: null, approx: false }].sort((a, b) => a.start - b.start);
+  if (!mine.length) return synthetic();
   const latest = mine.reduce((a, b) => (b.start > a.start ? b : a));
-  return clamped.map((s) => (s === latest && s.end !== null ? { ...s, end: null } : s));
+  if (latest.end !== null && latest.end < at) return synthetic();
+  return clamped.map((s) => (s === latest ? { ...s, start: Math.min(s.start, at), end: null } : s));
 }
 
 export function attribute(spans: Span[], prs: Pr[], now: number): { perChief: Record<string, number[]>; gap: Gap[]; total: number } {

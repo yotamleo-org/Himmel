@@ -95,6 +95,19 @@ test("12527: the active chief carries its registered document name, and a thread
   expect(b.t3Tree.nodes.map((n: any) => n.threadId).sort()).toEqual(UNSETTLED);
 });
 
+test("12527: a registered chief that is itself a child thread is the chief and its own sub-chiefs keep the sub-chief role", async () => {
+  const { port, dir } = boot({}, [...SEEDS,
+    { id: "nest-chief", title: "Nested chief", instance: "claudeAgent_claude_chief", parent: "root-thread", runs: ["running"] },
+    { id: "nest-sub", title: "Nested sub", instance: "claudeAgent_claude_chief", parent: "nest-chief", runs: ["completed"] },
+    { id: "nest-leaf", title: "ACME-904 build", instance: "claudeAgent_worker-impl", parent: "nest-sub", runs: ["completed"] }]);
+  const cp = join(dir, "cp", "chief-target.json");
+  const reg = JSON.parse(readFileSync(cp, "utf8"));
+  reg.chiefs["chief-neon"].threadId = "nest-chief";
+  writeFileSync(cp, JSON.stringify(reg));
+  const by = Object.fromEntries((await fleet(port)).t3Tree.nodes.map((n: any) => [n.threadId, n.role]));
+  expect([by["nest-chief"], by["nest-sub"], by["nest-leaf"]]).toEqual(["chief", "sub-chief", "builder"]);
+});
+
 test("12527: t3Threads is the store's list, so delegated tasks appear and an unreadable `t3 thread list` no longer nulls it", async () => {
   const { port } = boot({ CONFIG_UI_T3_THREADS: reader(scratch(), "exit 2") });
   const b = await fleet(port);
@@ -181,6 +194,13 @@ test("12527: a worker under a Past chief keeps its earlier hop beside it instead
   const s = (fleetSections as any)(rows, null, NO_FILTERS, [], "chief-neon");
   expect(s.pastChiefs.map((g: any) => g.console.name)).toEqual(["08A"]);
   expect((s.hops["ACME-901-N1-impl"] ?? []).map((r: Row) => r.name)).toEqual(["ACME-901-N1a-impl"]);
+});
+
+test("12527: when an active and a past worker share a chain key, the earlier hop attaches to the active worker", () => {
+  const prev = { ...wk("ACME-905-N1a-impl", "chief-neon"), live: false } as Row;
+  const rows = [con("chief-neon"), con("08A"), wk("ACME-905-N1-active", "chief-neon"), wk("ACME-905-N1-past", "08A"), prev];
+  const s = (fleetSections as any)(rows, null, NO_FILTERS, [], "chief-neon");
+  expect(Object.keys(s.hops)).toEqual(["ACME-905-N1-active"]);
 });
 
 test("12527: a registered chief that still has a parent is the active group, and its subtree is not repeated under Past chiefs", () => {

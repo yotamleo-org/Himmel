@@ -195,7 +195,7 @@ export function fleetSections(all: Row[], selected: string | null = null, filter
 
   const done = rows.filter((r) => finished(r) && shown(r)).sort(finishedOrder);
   const hops: Record<string, Row[]> = {};
-  const liveHop = new Map([...groups, ...pastChiefs].flatMap((g) => g.rows).flatMap((r) => { const k = chainKey(r.name); return k ? [[k, r.name] as const] : []; }));
+  const liveHop = new Map([...pastChiefs, ...groups].flatMap((g) => g.rows).flatMap((r) => { const k = chainKey(r.name); return k ? [[k, r.name] as const] : []; }));
   const chiefs = new Set(done.filter((r) => r.role === "console").map((r) => r.name));
   const rootOf = (r: Row) => {
     let n = r.name;
