@@ -1164,6 +1164,7 @@ _KEY = r"([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee
        r"[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Aa][Ss][Ss]|[Pp][Ww][Dd])"
 _SP = r"[ \t\r\f\v]"
 _SEP = r"([\\\"']?" + _SP + r"*[:=]" + _SP + r"*"
+_FLAG = r"(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)(" + _SP + r"+|=)"
 REDACT = [(re.compile(a), b) for a, b in (
     (r"gh[pousr]_[A-Za-z0-9]{20,}", "[REDACTED]"),
     (r"github_pat_[A-Za-z0-9_]{20,}", "[REDACTED]"),
@@ -1172,10 +1173,14 @@ REDACT = [(re.compile(a), b) for a, b in (
     (r"xox[baprs]-[A-Za-z0-9-]{10,}", "[REDACTED]"),
     (r"[0-9]{8,10}:[A-Za-z0-9_-]{35}", "[REDACTED]"),
     (r"([Bb]earer) [A-Za-z0-9._-]{20,}", r"\1 [REDACTED]"),
+    (_FLAG + r'"(?:\\.|[^"\\])*"', r'\1\3"[REDACTED]"'),
+    (_FLAG + r"'[^']*'", r"\1\3'[REDACTED]'"),
+    (_FLAG + r'"(?:\\.|[^"\\])*\\?$', r'\1\3"[REDACTED]"'),
+    (_FLAG + r"'[^']*$", r"\1\3'[REDACTED]'"),
     (_KEY + _SEP + r")\"[^\\\"]*\"", r'\1\2"[REDACTED]"'),
     (_KEY + _SEP + r")'[^']*'", r"\1\2'[REDACTED]'"),
     (_KEY + _SEP + r"[\\\"']?)[^ \t\r\f\v\\\"']+", r"\1\2[REDACTED]"),
-    (r"(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)" + _SP + r"+[^ \t\r\f\v-][^ \t\r\f\v]*", r"\1 [REDACTED]"),
+    (r"(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)" + _SP + r"+[^ \t\r\f\v\"'-][^ \t\r\f\v]*", r"\1 [REDACTED]"),
     (r"(^|" + _SP + r")-p[^ \t\r\f\v-][^ \t\r\f\v]*", r"\1-p[REDACTED]"))]
 PEM_BEGIN = re.compile(r"-----BEGIN[A-Z ]*PRIVATE KEY-----")
 PEM_END = re.compile(r"-----END[A-Z ]*PRIVATE KEY-----")

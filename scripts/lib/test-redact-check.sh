@@ -30,8 +30,8 @@ echo "== clean prose =="
 check "clean prose exits 0" 0 "" < <(printf 'The build passed and the PR is ready for review.\n')
 
 echo "== one fixture per shape, in index order =="
-names=(gh github_pat sk_ant akia xox bot_token bearer pass_dq pass_sq pass_bare flag_secret dash_p pem)
-precs=(high high high high high high high low low low low low high)
+names=(gh github_pat sk_ant akia xox bot_token bearer flag_dq flag_sq flag_dq_open flag_sq_open pass_dq pass_sq pass_bare flag_secret dash_p pem)
+precs=(high high high high high high high low low low low low low low low low high)
 fx=("ghp_$(rep b 36)"
     "github_pat_$(rep C 30)"
     "sk-ant-api03-$(rep d 30)"
@@ -39,6 +39,10 @@ fx=("ghp_$(rep b 36)"
     "xoxb-$(rep 1 12)-abc"
     "12345678:$(rep Z 35)"
     "Bearer $(rep f 24)"
+    '--password "alpha bravo"'
+    "--token 'alpha bravo'"
+    '--password "alpha bravo'
+    "--token 'alpha bravo"
     'password="hunter2"'
     "password='hunter2'"
     "password=hunter2"
@@ -56,10 +60,10 @@ echo "== a 300 kB stdin with one token at the end =="
 check "the token at the end of 300 kB matches" 10 "shape=gh precision=high" < "$tmp/big.txt"
 
 echo "== a multi-line PEM block =="
-check "a multi-line PEM block matches pem" 22 "shape=pem precision=high" < <(printf 'header\n-----BEGIN OPENSSH PRIVATE'' KEY-----\nAAAAB3Nza\n-----END OPENSSH PRIVATE'' KEY-----\n')
+check "a multi-line PEM block matches pem" 26 "shape=pem precision=high" < <(printf 'header\n-----BEGIN OPENSSH PRIVATE'' KEY-----\nAAAAB3Nza\n-----END OPENSSH PRIVATE'' KEY-----\n')
 
 echo "== a low-precision shape in test output =="
-check "test output matches pass_bare at low precision" 19 "shape=pass_bare precision=low" < <(printf 'Tests pass: 12 fail: 0\n')
+check "test output matches pass_bare at low precision" 23 "shape=pass_bare precision=low" < <(printf 'Tests pass: 12 fail: 0\n')
 
 echo "== the documented spawn form from a cwd outside the repo =="
 out=$(cd "$tmp" && printf 'xoxb-%s-abc\n' "$(rep 2 12)" | bash -c ". $LIB && redact_check")

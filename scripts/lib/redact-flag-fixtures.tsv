@@ -1,0 +1,28 @@
+# redact-flag-fixtures.tsv: input<TAB>expected output of redact() (scripts/lib/redact.sh) AND redact() (scripts/lib/afk-sudo/afk_sudo.py).
+# One row per line; '#' lines and blank lines are skipped. All values are fake words.
+# Run by scripts/lib/test-afk-sudo.sh (both redactors, byte-identical) and scripts/lib/test-redact-check.sh (redact_check flags each secret row).
+# row 1: double-quoted multi-word value
+run --password "alpha bravo charlie"	run --password "[REDACTED]"
+# row 2: single-quoted multi-word value
+run --token 'alpha bravo charlie'	run --token '[REDACTED]'
+# row 3: =-joined
+run --password="alpha bravo charlie"	run --password="[REDACTED]"
+run --api-key='alpha bravo'	run --api-key='[REDACTED]'
+# row 4: the flag after the closing quote stays in clear
+run --password "alpha bravo" --user alice	run --password "[REDACTED]" --user alice
+run --token 'alpha bravo' --user alice	run --token '[REDACTED]' --user alice
+run --password="alpha bravo" --user alice	run --password="[REDACTED]" --user alice
+run --password "alpha bravo" --token 'charlie delta' --user alice	run --password "[REDACTED]" --token '[REDACTED]' --user alice
+# row 5: escaped quotes inside a double-quoted value
+run --password "alpha \"bravo\" charlie"	run --password "[REDACTED]"
+run --password "alpha \"bravo\" charlie" --user alice	run --password "[REDACTED]" --user alice
+run --password="alpha \"bravo\" charlie" --user alice	run --password="[REDACTED]" --user alice
+# row 6: unterminated quote redacts to the end of the line
+run --password "alpha bravo	run --password "[REDACTED]"
+run --token 'alpha bravo	run --token '[REDACTED]'
+run --password="alpha bravo	run --password="[REDACTED]"
+run --password "alpha \"bravo\" charlie	run --password "[REDACTED]"
+# row 7: negative controls
+run --password hunter2 --user alice	run --password [REDACTED] --user alice
+run --message "hello there"	run --message "hello there"
+run --user alice --message 'hello there'	run --user alice --message 'hello there'

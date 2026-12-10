@@ -30,6 +30,7 @@
 #
 # Bash 3.2-compatible.
 _redact_kw='([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Aa][Ss][Ss]|[Pp][Ww][Dd])'
+_redact_flag='(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)([[:space:]]+|=)'
 REDACT_SHAPE_RE=(
     'gh[pousr]_[A-Za-z0-9]{20,}'
     'github_pat_[A-Za-z0-9_]{20,}'
@@ -38,10 +39,14 @@ REDACT_SHAPE_RE=(
     'xox[baprs]-[A-Za-z0-9-]{10,}'
     '[0-9]{8,10}:[A-Za-z0-9_-]{35}'
     '([Bb]earer) [A-Za-z0-9._-]{20,}'
+    "$_redact_flag"'"(\\.|[^"\\])*"'
+    "$_redact_flag""'[^']*'"
+    "$_redact_flag"'"(\\.|[^"\\])*\\?$'
+    "$_redact_flag""'[^']*\$"
     "$_redact_kw"'([\"'"'"']?[[:space:]]*[:=][[:space:]]*)\"[^\"]*\"'
     "$_redact_kw"'([\"'"'"']?[[:space:]]*[:=][[:space:]]*)'"'"'[^'"'"']*'"'"
     "$_redact_kw"'([\"'"'"']?[[:space:]]*[:=][[:space:]]*[\"'"'"']?)[^[:space:]\"'"'"']+'
-    '(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)[[:space:]]+[^[:space:]-][^[:space:]]*'
+    '(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)[[:space:]]+[^[:space:]"'"'"'-][^[:space:]]*'
     '(^|[[:space:]])-p[^[:space:]-][^[:space:]]*'
 )
 REDACT_SHAPE_REPL=(
@@ -52,14 +57,18 @@ REDACT_SHAPE_REPL=(
     '[REDACTED]'
     '[REDACTED]'
     '\1 [REDACTED]'
+    '\1\3\"[REDACTED]\"'
+    '\1\3'"'"'[REDACTED]'"'"
+    '\1\3\"[REDACTED]\"'
+    '\1\3'"'"'[REDACTED]'"'"
     '\1\2\"[REDACTED]\"'
     '\1\2'"'"'[REDACTED]'"'"
     '\1\2[REDACTED]'
     '\1 [REDACTED]'
     '\1-p[REDACTED]'
 )
-REDACT_SHAPE_NAMES=(gh github_pat sk_ant akia xox bot_token bearer pass_dq pass_sq pass_bare flag_secret dash_p pem)
-REDACT_SHAPE_PRECISION=(high high high high high high high low low low low low high)
+REDACT_SHAPE_NAMES=(gh github_pat sk_ant akia xox bot_token bearer flag_dq flag_sq flag_dq_open flag_sq_open pass_dq pass_sq pass_bare flag_secret dash_p pem)
+REDACT_SHAPE_PRECISION=(high high high high high high high low low low low low low low low low high)
 
 redact() {
     local _i=0 _args=()
