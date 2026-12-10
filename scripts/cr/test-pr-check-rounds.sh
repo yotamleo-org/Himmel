@@ -1432,11 +1432,14 @@ git -C "$repo" checkout -q -b evidm-side main
 git -C "$repo" checkout -q evidm -- evidm.txt
 git -C "$repo" commit -q -m "evidm side"
 git -C "$repo" checkout -q evidm
-git -C "$repo" merge -q --no-ff -m "evidm merge" evidm-side
+git -C "$repo" merge -q --no-ff -m "evidm merge" evidm-side || fail "evidm fixture: merge"
 evidm_head="$(git -C "$repo" rev-parse evidm)"
+[ "$evidm_head" != "$evidm_rev" ] || fail "evidm fixture: the merge did not move the head"
 assert_eq "$(git -C "$repo" rev-parse "$evidm_rev^{tree}")" "$(git -C "$repo" rev-parse "$evidm_head^{tree}")" "12483 the merge fixture has the reviewed tree"
 (cd "$repo" && bash "$RR" trivial-descendant --tests-only "$evidm_rev" "$evidm_head" >/dev/null 2>&1); evidm_rc=$?
 assert_eq "$evidm_rc" "1" "12483 a tree-equal merge is left to clean-merge-forward, not an empty descendant"
+(cd "$repo" && bash "$RR" trivial-descendant "$evidm_rev" "$evidm_head" >/dev/null 2>&1); evidm_rc=$?
+assert_eq "$evidm_rc" "1" "12483 a tree-equal merge is not an empty descendant without --tests-only either"
 three_rounds evids clean
 evids_rev="$(git -C "$repo" rev-parse evids)"
 git -C "$repo" update-index --add --cacheinfo "160000,$evids_rev,sub"
