@@ -4,7 +4,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-W="$(mktemp -d "${TMPDIR:-/tmp}/state-health-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+W="$(mktemp -d -t state-health-test.XXXXXX)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME/st" "$W/health"
 . "$HERE/state-health.sh" || exit 1
