@@ -1601,14 +1601,24 @@ EOF
 }
 PROBED_FLEET="$UNPROBED_BUCKET/probed.fleet.json"
 jq -n --arg d "$DOC" '{schema:1,workers:[{doc:$d,label:"N1"}]}' > "$PROBED_FLEET"
+rm -f "$LSA_SUB/agent-aj1.meta.json" "$LSA_SUB/agent-aj1.jsonl"
 for probed in 2.1.333 2.1.341; do
     synth_finished_child "$probed"
+    mkdoc "- 10:00 WRAPPED - done"
     reset_calls
     rc=0; out=$(lsa_run --fleet "$PROBED_FLEET" "$DOC" 2>&1) || rc=$?
     check "probed $probed: a worker whose child finished closes -> rc 0" "$rc" "0"
     exact_count "probed $probed: close sends TERM" "$(cat "$CALLS")" "kill -TERM 240" "1"
     not_contains "probed $probed: no unprobed-version refusal" "$out" "unprobed-version"
 done
+synth_finished_child 2.1.341
+sed -i '$d' "$LSA_PROJ/-fake/$LSA_SID.jsonl"
+mkdoc "- 10:00 WRAPPED - done"
+reset_calls
+rc=0; out=$(lsa_run --fleet "$PROBED_FLEET" "$DOC" 2>&1) || rc=$?
+check "probed 2.1.341: a worker whose child is still running is refused -> rc 7" "$rc" "7"
+contains "probed 2.1.341: the refusal names the running child" "$out" "LIVE-SUBAGENT agentSYN001 brief-drafter"
+not_contains "probed 2.1.341: a running child is never signalled" "$(cat "$CALLS")" "kill"
 
 for unprobed in 2.1.999 3.0.0; do
     synth_finished_child "$unprobed"
