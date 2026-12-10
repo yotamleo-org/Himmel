@@ -248,6 +248,8 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
 
     **`WAKE rm-intake INTAKE=<n> since=<h>h capacity=UNDERFILLED:<m>`**: the tick's `INTAKE=<n>` (versionless work outside the pool) stood above 0 for more than 6 h while the fleet is UNDERFILLED (`chief-wait.sh` header). The next line names the `rm-run` command: file each INTAKE key, then run the pass; the waiter launches nothing.
 
+    **`WAKE untracked <n> new`**, then the new `# orphan session|pr|finished <...>` lines: the tick runs `orphan-scan.sh` each wake (`chief-wait.sh` sets `TICK_ORPHAN_CMD`) and carries `untracked=<n>[?]`. It wakes once per line not seen before (`<inbox>.wait.untracked`), so a second cycle on the same lines wakes nobody; a `?` (incomplete scan) keeps the saved set. Adopt a stray session or PR into the fleet manifest, relaunch it, or close it (`close-wrapped-worker.sh --finished` for a `finished` line). `chief.sh next` copies the current lines into the HANDOFF.
+
     **`WAKE rm-refused <KEY>@<ruling> — fix: <reason>`** and **`WAKE rm-refused-digest <n> new: <KEY>@<ruling>,...`**:
     with `--doc` and the tick's `rm-refused=` field on the line, the waiter reads the tick's
     `rm-refused-<doc stem>.tsv` (KEY, ruling, reason, asks_operator) from `$TICK_STATE_DIR`. Each new

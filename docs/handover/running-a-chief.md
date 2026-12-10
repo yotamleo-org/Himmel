@@ -286,6 +286,20 @@ original text moved verbatim, and every standing rule in it still binds (standin
 | A ledger-bound capped carry or proof v2 comes up | [`chief-sections/capped-carry.md`](chief-sections/capped-carry.md) |
 | The chief or a worker runs in a T3 thread (context wake, relay, author stamp, cheap-model ops, coordinator) | [`chief-sections/t3-threads.md`](chief-sections/t3-threads.md) |
 
+## Signing designs in parallel
+
+`bash scripts/handover/chief-kit/sign-launch.sh list` shows the READY-TO-SIGN designs that have no sign record, and
+`launch --chief <doc> --manifest <file>` starts up to four signer sessions for them (`--max` goes to 8, `--keys K,K`
+picks keys). Each key is checked by code first (sign-check, signer-check, the release from its fixVersion); a refusal prints
+`SKIP <KEY> <reason>`, an operator-signed spec prints `OPERATOR <KEY>`, and neither costs a session. A key whose worker
+documents hold different bullets prints `CONFLICT` and is never launched until one document is wrapped. While any worker
+document cannot be read, `launch` prints `UNREAD <doc>` and `SKIP <KEY> unread` for every candidate and launches nothing,
+because the unreadable document's keys, and so any conflict, cannot be known (`list` still judges the other documents). A key whose signer
+doc is still live prints `LIVE`; one that ended `BLOCKED` prints `BLOCKED-HELD` with the bullet's text until its files change
+or you pass `--retry <KEY>`; one that ended `WRAPPED` without a signature prints `WRAPPED-UNSIGNED` and stays with you.
+Each signer's row leaves the fleet manifest once its end state is reported. Run `launch` again on each signer's WRAPPED
+wake to fill the freed seat. What the signer fence does not hold is recorded in one ceilings row and its residual ticket.
+
 ## Helper subagents
 
 The chief's own helper subagents (`Agent` dispatches inside the chief session)
