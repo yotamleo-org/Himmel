@@ -1,11 +1,11 @@
 // Promise: the fleet board stalls the station with two shell readers per poll, and offers "close: kill <pid>" for live Codex, ACP and re-parented T3 workers
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeT3Stores, ownedPids, procRootOf, readFleet, realFs, t3StoreStats, type FsLike, type OwnedDeps } from "../agui/fleet";
-import { baseWorld, CHIEF, writeHost, type Host, type World } from "./fixtures/fleet-owned/world";
+import { baseWorld, CHIEF, writeHost, writeStore, type Host, type World } from "./fixtures/fleet-owned/world";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { closeT3Stores(); while (cleanups.length) cleanups.pop()!(); });
@@ -148,6 +148,26 @@ test("12586: a darwin fleet poll classifies owned pids from the registry and nev
   expect(sysPaths(fs.seen)).toEqual([]);
   expect(f.processOrphans).toMatchObject([{ pid: 201, kind: "t3", thread: "thr-a" }]);
   expect(Object.fromEntries(f.t3Threads!.map((t) => [t.threadId, [...t.pids].sort()]))["thr-a"]).toEqual([200, 201, 500]);
+});
+
+test("12586: a failed ps on darwin keeps the last known owned pids instead of showing live workers as orphans", async () => {
+  const h = host();
+  const r = reader(h, ["pid=201 owner=ghost age=12m"], { T3_PROC: undefined, T3_CGROUP_APP_SLICE: undefined, CLAUDE_SESSIONS_PROC: undefined });
+  const first = await r.read({ platform: "darwin", fsx: realFs, run: mac });
+  expect(first.processOrphans).toMatchObject([{ pid: 201, kind: "t3" }]);
+  const second = await r.read({ platform: "darwin", fsx: realFs, run: async () => null });
+  expect(second.processOrphans).toMatchObject([{ pid: 201, kind: "t3", thread: "thr-a" }]);
+});
+
+test("12586: a statev2.sqlite replaced under the same path is reopened, not read from the old inode", async () => {
+  const h = host();
+  const r = reader(h);
+  expect((await r.read()).t3Tree!.nodes.length).toBe(3);
+  const w = baseWorld();
+  w.threads.push({ id: "thr-new", title: "ACME-3 new", worktree: "/work/wt-new", instance: "claudeAgent_worker-impl", driver: "claudeAgent" });
+  writeStore(`${h.db}.next`, w).close();
+  renameSync(`${h.db}.next`, h.db);
+  expect((await r.read()).t3Tree!.nodes.map((n) => n.threadId)).toContain("thr-new");
 });
 
 test("12586: the process root is /proc on Linux, none on darwin, and an explicit seam wins on both", () => {

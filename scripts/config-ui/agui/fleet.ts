@@ -330,7 +330,7 @@ function countsOf(db: Database, scope: string | null, env: Record<string, string
 
 const STORE_TTL_MS = 4_000, STORE_BUSY_MS = 3_000, STORE_KEEP = 4;
 type StoreRead = { rows: LineageRow[]; counts: T3Counts | null };
-type Store = { db: Database; at: number; version: number | null; read: StoreRead | null; reads: number };
+type Store = { db: Database; ino: number; at: number; version: number | null; read: StoreRead | null; reads: number };
 const stores = new Map<string, Store>();
 function dropStore(file: string) {
   try { stores.get(file)?.db.close(); } catch { }
@@ -353,14 +353,16 @@ function projectScope(db: Database, project: string): string | null {
 function t3StoreOf(opts: { script: string; env: Record<string, string | undefined> }): StoreRead | null {
   const file = t3StoreFile(opts.env);
   if (!file) return null;
-  if (!existsSync(file)) { dropStore(file); return null; }
+  let ino = 0;
+  try { ino = statSync(file).ino; } catch { dropStore(file); return null; }
   const ttl = opts.env.HIMMEL_FLEET_T3_DB_TTL_MS === undefined ? STORE_TTL_MS : Number(opts.env.HIMMEL_FLEET_T3_DB_TTL_MS) || 0;
   let s = stores.get(file);
+  if (s && s.ino !== ino) { dropStore(file); s = undefined; }
   try {
     if (!s) {
       const db = new Database(file, { readonly: true });
       db.exec(`PRAGMA busy_timeout = ${STORE_BUSY_MS}`);
-      s = { db, at: 0, version: null, read: null, reads: 0 };
+      s = { db, ino, at: 0, version: null, read: null, reads: 0 };
       stores.set(file, s);
       while (stores.size > STORE_KEEP) dropStore(stores.keys().next().value!);
     }
@@ -515,7 +517,9 @@ export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[]): Promis
   let boot = "";
   if (linux) boot = (await deps.fs.read(join(deps.proc, "sys/kernel/random/boot_id")).catch(() => "")).trim();
   else {
-    for (const l of (await deps.run("ps", ["-axo", "pid=,ppid=,command="]) ?? "").split("\n")) {
+    const listing = await deps.run("ps", ["-axo", "pid=,ppid=,command="]);
+    if (listing === null) throw new Error("ps unavailable");
+    for (const l of listing.split("\n")) {
       const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l);
       if (m) table.set(Number(m[1]), { ppid: Number(m[2]), start: "", cmd: m[3].split(/\s+/) });
     }
@@ -616,7 +620,7 @@ async function ownedOf(opts: { env: Record<string, string | undefined> } & Owned
   const ttl = opts.env.HIMMEL_FLEET_T3_DB_TTL_MS === undefined ? OWNED_TTL_MS : Number(opts.env.HIMMEL_FLEET_T3_DB_TTL_MS) || 0;
   const key = `${deps.userdata}\0${deps.platform}\0${deps.proc}\0${deps.appSlice}`, hit = ownedCache.get(key);
   if (hit && hit.rows === store && Date.now() - hit.at < ttl) return { threads: [], owned: hit.value };
-  let value: OwnedPid[] = [];
+  let value: OwnedPid[] = hit?.value ?? [];
   try { value = await ownedPids(deps, store.rows.map((r) => ({ id: r.id, worktree: r.worktree || null }))); } catch { }
   ownedCache.set(key, { at: Date.now(), rows: store, value });
   return { threads: [], owned: value };
