@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/hooks/guard-chief-kill.sh: rows K1-K8 and the chief-route reply rows, over a fixture process table.
+# Promise: a kill aimed at a live claude (or a window holding one) is denied, including a -0 probe followed by a lethal signal flag.
 # Usage: bash scripts/quiet-run.sh suite -- bash scripts/hooks/test-guard-chief-kill.sh
 # shellcheck disable=SC2016
 set -uo pipefail
@@ -154,6 +155,12 @@ if [ "$RC" = 2 ] && [[ $OUT == *'permissionDecision'* ]] && [[ $OUT == *'jq'* ]]
 allow 'K6 kill 7100' 'kill 7100'
 allow 'K6 kill -0 7000 (probe)' 'kill -0 7000'
 allow 'K6 kill -s 0 7000 (probe)' 'kill -s 0 7000'
+allow 'K6 kill -s 0 -s 0 7000 (every signal is 0: probe)' 'kill -s 0 -s 0 7000'
+deny 'K6 kill -0 -s TERM 7000 (a later lethal signal)' 'kill -0 -s TERM 7000' 'claude pid=7001'
+deny 'K6 kill -s 0 -s TERM 7000 (a later lethal signal)' 'kill -s 0 -s TERM 7000' 'claude pid=7001'
+deny 'K6 kill -n 0 -n 15 7000 (a later lethal signal)' 'kill -n 0 -n 15 7000' 'claude pid=7001'
+deny 'K6 /bin/kill -0 -s KILL 7000 (a later lethal signal)' '/bin/kill -0 -s KILL 7000' 'claude pid=7001'
+deny 'K6 env kill -0 -s TERM 7000 (a later lethal signal)' 'env kill -0 -s TERM 7000' 'claude pid=7001'
 allow 'K6 kill -l' 'kill -l'
 allow 'K6 kill %1 (job)' 'kill %1'
 allow 'K6 kill -TERM "$CLAUDE_PID"' 'kill -TERM "$CLAUDE_PID"'

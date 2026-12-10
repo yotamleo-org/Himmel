@@ -4579,14 +4579,16 @@ is a deny that says which.
 **False-refusal cost.** A command that only mentions a kill word is refused (`git grep kill`,
 a Jira or PR text, a `chief-route.ts reply` that quotes `Ran: kill 4242`); the chief writes
 `[k]ill`, passes the text by file, or says the action in words. Measured on the last 3000
-commit messages (subject and body) on `origin/main` (2026-12-10, read-only `git log`), 239 hold a
-kill word of the final list as a word (8.0%), and 7 of the subjects; adding `skill` would have
-made it 499, so `skill` is dropped. `fuser` has no hit.
+commit messages (subject and body) on `origin/main` (2026-12-10, read-only `git log`), 176 of 3000 hold a
+kill word of the final list as a case-sensitive word (5.9%), and 7 of the subjects; adding `skill`
+would have made it 316, so `skill` is dropped. `fuser` has 0 hits.
 
 **Ceiling.** A signal
 whose command name never appears as a word (a name built at run time, a language runtime, a
 script file) and the non-signal window routes (`systemctl --user stop` of a konsole scope, a
 D-Bus close, a window-manager close) are not read.
+Ceiling row C-1389: on a `hidepid` mount where `/proc/<pid>` itself is unreadable the kill is
+allowed (the station has no `hidepid`).
 
 **Bypass:** `CHIEF_KILL_OK=1` in the LAUNCHING shell, session-sticky.
 

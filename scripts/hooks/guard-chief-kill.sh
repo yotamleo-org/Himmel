@@ -204,7 +204,28 @@ check_kill_args() {
             i=1
             ;;
     esac
-    [ "$sig" != 0 ] || return 0
+    if [ "$sig" = 0 ]; then
+        local j=$i allzero=1 v
+        while [ "$j" -lt "$n" ]; do
+            w=${ST_W[a[j]]}
+            if [ "${ST_X[a[j]]}" = 1 ]; then allzero=0; break; fi
+            case "$w" in
+                --) break ;;
+                -s|-n)
+                    if [ $((j + 1)) -ge "$n" ] || [ "${ST_X[a[j + 1]]}" = 1 ]; then allzero=0; break; fi
+                    v=${ST_W[a[j + 1]]}
+                    [ "$v" = 0 ] || allzero=0
+                    j=$((j + 2))
+                    ;;
+                -[A-Za-z0-9]*)
+                    [ "${w#-}" = 0 ] || allzero=0
+                    j=$((j + 1))
+                    ;;
+                *) break ;;
+            esac
+        done
+        if [ "$allzero" = 1 ]; then return 0; fi
+    fi
     if [ "$i" -lt "$n" ] && [ "${ST_W[a[i]]}" = -- ] && [ "${ST_X[a[i]]}" = 0 ]; then i=$((i + 1)); fi
     if [ "$i" -ge "$n" ]; then
         refuse "a kill with no target (its targets come from somewhere this guard does not see)"
