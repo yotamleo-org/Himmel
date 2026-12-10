@@ -28,7 +28,10 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/dispatch-codex-exec.XXXXXX")" || exit 1
 F3_STUB_PIDS=""
 _suite_cleanup() {
   local _p
-  for _p in $F3_STUB_PIDS; do kill -KILL "$_p" 2>/dev/null || true; done
+  for _p in $F3_STUB_PIDS; do
+    [ "$(ps -o comm= -p "$_p" 2>/dev/null)" = "sleep" ] || continue
+    kill -KILL "$_p" 2>/dev/null || true
+  done
   rm -rf "$TMP"
 }
 trap _suite_cleanup EXIT
@@ -1838,6 +1841,14 @@ assert_eq "21c case 4: exactly 3 sandbox calls" "3" "$(grep -c '^sandbox ' "$F3_
 if grep -q -- '--version' "$F3_LOG.sandbox" 2>/dev/null; then fail "21c case 4: a --version call ran"; else pass "21c case 4: no --version call"; fi
 if [ "$EL" -lt 18000 ]; then pass "21c case 4: refused within 18 s (${EL} ms)"; else fail "21c case 4: took ${EL} ms"; fi
 if f3_exec_called; then fail "21c case 4: codex exec ran"; else pass "21c case 4: codex exec never ran"; fi
+
+f3_new
+T0="$(now_ms)"
+f3_run F3_PROBE_SLEEP=9 CODEX_EXEC_TIMEOUT=2 -- --review-scratch "$SCR" --stdin-brief
+EL=$(( $(now_ms) - T0 ))
+assert_rc 124 "21c case 5: a hung probe call under a 2 s budget exits 124" "rc=$RC out=$OUT"
+if [ "$EL" -lt 6000 ]; then pass "21c case 5: the call is ended inside the budget (${EL} ms)"; else fail "21c case 5: took ${EL} ms"; fi
+if f3_exec_called; then fail "21c case 5: codex exec ran"; else pass "21c case 5: codex exec never ran"; fi
 
 if [ "${#F3_DENY_HOST[@]}" -eq 0 ]; then
   echo "  SKIP: 21d no deny path on this host"

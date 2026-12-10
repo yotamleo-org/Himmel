@@ -856,19 +856,22 @@ _probe_budget_refuse() {
 }
 
 _probe_call() {
-    local step="$1" s0
+    local step="$1" s0 cap=6 rem
     shift
-    [ $((SECONDS - PROBE_T0)) -le $((PROBE_ORIG_TIMEOUT - PROBE_NEED)) ] || _probe_budget_refuse
+    rem=$((PROBE_ORIG_TIMEOUT - PROBE_NEED - (SECONDS - PROBE_T0)))
+    [ "$rem" -ge 0 ] || _probe_budget_refuse
+    [ "$rem" -ge "$cap" ] || cap=$rem
     s0=$SECONDS
     set -m
     "$@" < /dev/null > "$REVIEW_HOME/probe.out" 2> "$REVIEW_HOME/probe.err" &
     PROBE_PID=$!
     set +m
     while kill -0 "$PROBE_PID" 2>/dev/null; do
-        if [ $((SECONDS - s0)) -gt 6 ]; then
+        if [ $((SECONDS - s0)) -gt "$cap" ]; then
             proc_tree_terminate "$PROBE_PID" 1 >&2
             wait "$PROBE_PID" 2>/dev/null
             PROBE_PID=""
+            [ "$cap" -ge 6 ] || _probe_budget_refuse
             _probe_fail "$step"
         fi
         sleep 0.02
