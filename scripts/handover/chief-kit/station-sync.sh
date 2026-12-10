@@ -358,9 +358,10 @@ exec 9>"$STATE.lock"
 if flock -w 10 9; then
     cur_state=""; [ ! -f "$STATE" ] || cur_state="$(cat "$STATE")"
     if [ "$(strip_stale "$cur_state")" = "$base" ]; then
-        health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || health="" # swallow-ok: an unreadable registry leaves the state as the sync wrote it
-        final="$(stale_final "$base" "$health")"
-        [ "$final" = "$cur_state" ] || printf '%s\n' "$final" | atomic_write "$STATE"
+        if health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)"; then # swallow-ok: a failed evaluation publishes nothing and leaves the state as found
+            final="$(stale_final "$base" "$health")"
+            [ "$final" = "$cur_state" ] || printf '%s\n' "$final" | atomic_write "$STATE"
+        fi
     fi
 fi
 exit 0
