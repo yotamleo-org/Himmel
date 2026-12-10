@@ -11,13 +11,14 @@ too long: say less, or send the detail as a file.
 
 **A report of an action says the action.** A reply that reports something you ran says it in plain
 words first, then `Ran:` and the command as plain text, cut at 120 characters, with no secret, no
-backtick and no `$`. Example: `Stopped the stale waiter (pid 4242). Ran: kill 4242`. The command's
+backtick and no `$`. Example: `Stopped the stale waiter (pid 4242). Ran: stopped pid 4242 with TERM`. The command's
 words raise the chance the classifier refuses the reply; the approval card then shows a `Does:` line
 that reads the reply, so the operator can tell what it only sends; that line fits the whole reading, its routing words included, to 100
 escaped characters and ends `…` when it is cut, while the 120-character cut above is the reported command's. A command a PreToolUse guard
-refuses is written in words after `Ran:` (a forced kill by signal number reads `kill with signal
+refuses is written in words after `Ran:` (a forced kill by signal number reads `stop with signal
 KILL on 4242`): a reply that holds such a shape is denied by the destructive-command guard before
-the classifier runs, makes no card, and is rewritten in words and sent again.
+the classifier runs, makes no card, and is rewritten in words and sent again. `guard-chief-kill.sh` refuses the
+word `kill` anywhere in a chief's Bash command, a reply argument included, so write the action in words without it.
 
 **A mixed answer is read back before you act on it.** When an operator reply opens with yes or no but
 then argues the other way ("Yes we should verify as part of completion of the work", meant as no), or
