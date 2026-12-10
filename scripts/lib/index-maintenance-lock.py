@@ -101,17 +101,17 @@ def sidecars(db):
     return [Path(str(db) + suffix) for suffix in ("-wal", "-shm")]
 
 
-def check_holders(db):
+def check_holders(db, allow_missing=False):
     """The injected inspector must exit 0 with whitespace-delimited PIDs."""
     injected = os.environ.get("INDEX_MAINTENANCE_HOLDER_CMD")
     for path in [db, *sidecars(db)]:
-        if not present(path):
-            if path == db:
-                refuse(4, f"DB disappeared during holder inspection: {path}")
-            continue
-        if not stat.S_ISREG(path.lstat().st_mode):
-            refuse(4, f"not a regular DB or sidecar: {path}")
         try:
+            if not present(path):
+                if path == db and not allow_missing:
+                    refuse(4, f"DB disappeared during holder inspection: {path}")
+                continue
+            if not stat.S_ISREG(path.lstat().st_mode):
+                refuse(4, f"not a regular DB or sidecar: {path}")
             if injected:
                 cmd = [*shlex.split(injected), str(path)]
             elif sys.platform == "darwin":
@@ -138,15 +138,20 @@ def check_holders(db):
 
 def check_disk(db, backup, temp):
     total = sum(p.stat().st_size for p in [db, *sidecars(db)] if present(p))
-    for path, numerator, denominator in ((db.parent, 5, 2), (backup, 6, 5), (temp, 5, 2)):
+    budgets = {}
+    for path, work, copy in ((db.parent, 25, 0), (temp, 25, 0), (backup, 0, 12)):
         try:
             info = os.statvfs(path)
             free = info.f_bavail * info.f_frsize
             if "INDEX_MAINTENANCE_FREE_BYTES" in os.environ:
                 free = min(free, int(os.environ["INDEX_MAINTENANCE_FREE_BYTES"]))
+            device = path.stat().st_dev
         except (OSError, ValueError) as err:
             refuse(5, f"cannot measure disk budget at {path}: {err}")
-        if free * denominator < total * numerator:
+        old_free, old_work, old_copy, _ = budgets.get(device, (free, 0, 0, path))
+        budgets[device] = (min(free, old_free), max(work, old_work), copy + old_copy, path)
+    for free, work, copy, path in budgets.values():
+        if free * 10 < total * (work + copy):
             refuse(5, f"insufficient disk at {path}: {free} free for {total} DB bytes")
 
 
@@ -176,8 +181,12 @@ class Maintenance:
     def __init__(self, args):
         self.args = args
         original = Path(os.path.abspath(args.db))
-        if not stat.S_ISREG(original.lstat().st_mode):
-            refuse(2, "DB must be a non-symlink regular file")
+        if present(original):
+            mode = original.stat().st_mode if args.action in ("lock", "check-lock") else original.lstat().st_mode
+            if not stat.S_ISREG(mode):
+                refuse(2, "DB must be a regular file (non-symlink for maintenance)")
+        elif args.action != "rollback":
+            refuse(2, "DB must exist")
         self.db = canonical(original)
         self.backup_dir = canonical(args.backup_dir) if args.backup_dir else None
         manifest = Path(args.manifest) if args.manifest else None
@@ -249,7 +258,7 @@ class Maintenance:
             refuse(6, "manifest does not match this maintenance context")
         for marker in self.markers:
             if not present(marker) and self.args.action in ("leave", "recover") and (
-                    self.args.force_after_verify or self.data["phase"] == "leaving"):
+                    self.args.force_after_verify or self.data["phase"] in ("leaving", "resume_pending")):
                 continue
             meta = read_json(marker)
             for key in ("family", "db", "manifest", "started_at"):
@@ -306,7 +315,7 @@ class Maintenance:
 
     def rollback(self):
         artifact = self.verified_backup()
-        check_holders(self.db)
+        check_holders(self.db, allow_missing=True)
         fd, name = tempfile.mkstemp(prefix=".restore-", dir=self.db.parent)
         try:
             with os.fdopen(fd, "wb") as dest, artifact.open("rb") as source:
@@ -316,7 +325,7 @@ class Maintenance:
             if digest(Path(name)) != self.data["sha256"]:
                 refuse(6, "restore digest mismatch")
             integrity(Path(name), immutable=True)
-            check_holders(self.db)
+            check_holders(self.db, allow_missing=True)
             for path in sidecars(self.db):
                 if present(path):
                     path.unlink()
@@ -331,6 +340,9 @@ class Maintenance:
                 os.unlink(name)
 
     def leave(self):
+        if self.data["phase"] == "resume_pending":
+            self.clear_required()
+            return self.data.get("resume_cmd")
         phase = self.data.get("verified_phase") if self.data["phase"] == "leaving" else self.data["phase"]
         if phase == "left":
             refuse(6, "maintenance manifest has already been closed")
@@ -347,14 +359,26 @@ class Maintenance:
         resume = self.data.get("resume_cmd")
         self.save("leaving", verified_phase=phase)
         self.finish_markers()
-        self.save("left")
+        self.save("resume_pending")
         return resume
+
+    def validate_shared(self):
+        self.clear_required()
+        fd = int(os.environ["INDEX_MAINTENANCE_LOCK_FD"])
+        if fd < 3 or not os.path.samestat(os.fstat(fd), self.lock.lstat()):
+            refuse(3, "inherited maintenance lock does not match the family")
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
 
     def execute(self, fd):
         a = self.args
         if a.action == "lock":
             self.clear_required()
-            return subprocess.run(a.child, pass_fds=(fd,)).returncode, None
+            env = dict(os.environ)
+            env.pop("INDEX_MAINTENANCE_LOCK_FD", None)
+            if a.shared:
+                env["INDEX_MAINTENANCE_LOCK_FD"] = str(fd)
+            rc = subprocess.run(a.child, env=env, pass_fds=(fd,)).returncode
+            return (rc if rc >= 0 else 128 - rc), None
         if a.action == "preflight":
             self.clear_required()
             self.preflight()
@@ -395,7 +419,7 @@ class Maintenance:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("preflight", "run", "enter", "backup", "verify",
-                        "rollback", "leave", "recover", "check-holders", "check-disk", "lock"))
+                        "rollback", "leave", "recover", "check-holders", "check-disk", "lock", "check-lock"))
     parser.add_argument("--family", choices=("qmd", "hermes"), required=True)
     parser.add_argument("--db", required=True)
     parser.add_argument("--backup-dir")
@@ -403,6 +427,7 @@ def main():
     parser.add_argument("--approval")
     parser.add_argument("--timeout-secs", type=float, default=0)
     parser.add_argument("--shared", action="store_true")
+    parser.add_argument("--refusal-code", type=int, default=3, choices=(3, 10))
     parser.add_argument("--allow-v3-migrate", action="store_true")
     parser.add_argument("--force-after-verify", action="store_true")
     parser.add_argument("--quiesce-cmd")
@@ -426,19 +451,26 @@ def main():
         parser.error("run/lock requires -- <child command>")
     if args.action in ("preflight", "run", "backup", "check-disk") and not args.backup_dir:
         parser.error("--backup-dir required")
-    if args.action not in ("preflight", "lock", "check-holders", "check-disk") and not args.manifest:
+    if args.action not in ("preflight", "lock", "check-lock", "check-holders", "check-disk") and not args.manifest:
         parser.error("--manifest required")
     if not 0 <= args.timeout_secs <= 3600:
         parser.error("--timeout-secs must be between 0 and 3600")
     try:
         maintenance = Maintenance(args)
+        if args.action == "check-lock":
+            maintenance.validate_shared()
+            return 0
         with family_lock(maintenance.lock, args.action == "lock" and args.shared, args.timeout_secs) as fd:
             rc, resume = maintenance.execute(fd)
-        maintenance.hook(resume)
+            if maintenance.data and maintenance.data["phase"] == "resume_pending":
+                if resume:
+                    fcntl.flock(fd, fcntl.LOCK_SH)
+                    maintenance.hook(resume)
+                maintenance.save("left")
         return rc
     except Refusal as err:
         print(f"index-maintenance: {err}", file=sys.stderr)
-        return err.code
+        return args.refusal_code if err.code == 3 and args.action == "lock" else err.code
     except (OSError, ValueError, KeyError, sqlite3.Error) as err:
         print(f"index-maintenance: {err}", file=sys.stderr)
         return 6

@@ -52,6 +52,7 @@ MODES="lex,vec,hybrid,hybrid-rerank"
 SCOPE="all"
 CAND=40
 SNAPSHOT=1
+ORIGINAL_ARGS=("$@")
 
 usage() {
   sed -n '5,9p' "$0" | sed 's/^# //' >&2
@@ -122,6 +123,11 @@ for marker in markers:
 PY_MAINTENANCE
 }
 maintenance_clear "$INDEX"
+LOCK_HELPER="$HERE/../../lib/index-maintenance-lock.py"
+if [ -z "${INDEX_MAINTENANCE_LOCK_FD:-}" ]; then
+  exec python3 -I "$LOCK_HELPER" lock --shared --refusal-code 10 --family qmd --db "$INDEX" -- bash "$0" "${ORIGINAL_ARGS[@]}"
+fi
+python3 -I "$LOCK_HELPER" check-lock --family qmd --db "$INDEX" || exit 10
 
 model_file() {
   local uri="$1" rest user file

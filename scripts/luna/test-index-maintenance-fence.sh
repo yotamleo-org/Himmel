@@ -122,6 +122,64 @@ class Fence(unittest.TestCase):
         finally:
             reader.close()
 
+    def test_quality_shared_lifetime(self):
+        ready = self.work / "sqlite-ready"
+        go = self.work / "go"
+        stub = self.work / "bin"
+        stub.mkdir()
+        sqlite = stub / "sqlite3"
+        sqlite.write_text(f"#!{python}\nimport pathlib,time\n"
+                          f"pathlib.Path({str(ready)!r}).touch()\n"
+                          f"while not pathlib.Path({str(go)!r}).exists(): time.sleep(.05)\n")
+        sqlite.chmod(0o700)
+        golden = self.work / "golden.jsonl"
+        golden.write_text("{}\n")
+        env = {**self.env, "PATH": str(stub) + os.pathsep + self.env["PATH"],
+               "QMD_QUALITY_MIN_QUERIES": "1"}
+        proc = subprocess.Popen(["bash", str(scripts / "eval/qmd-quality/qmd-quality.sh"),
+                                 "--index", str(self.db), "--out", str(self.work / "eval"),
+                                 "--golden", str(golden), "--modes", "vec"],
+                                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
+        self.procs.append(proc)
+        try:
+            self.wait_path(ready)
+            self.expect(3, self.command("preflight"))
+        finally:
+            go.touch()
+        self.assertEqual(3, proc.wait(timeout=10))
+
+    def test_deleted_db_rollback(self):
+        self.expect(1, self.command("run", "--approval", "fixture", "--",
+                    python, "-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).unlink(); sys.exit(1)",
+                    str(self.db)))
+        self.assertFalse(self.db.exists())
+        self.assertTrue(self.marker.exists())
+        self.expect(0, self.command("rollback"))
+        self.assertEqual(self.original, self.digest())
+        self.expect(0, self.command("leave"))
+        self.assertFalse(self.marker.exists())
+
+    def test_scheduler_resume_recovery(self):
+        flag = self.work / "allow-resume"
+        state = self.work / "scheduler"
+        self.expect(6, self.command("run", "--approval", "fixture",
+                    "--quiesce-cmd", f"printf stopped > '{state}'",
+                    "--resume-cmd", f"test -f '{flag}' && printf resumed > '{state}'",
+                    "--", "true"))
+        self.assertEqual("stopped", state.read_text())
+        flag.touch()
+        self.expect(0, self.command("recover"))
+        self.assertEqual("resumed", state.read_text())
+
+    def test_shared_filesystem_budget(self):
+        self.expect(5, self.command("preflight", env={**self.env,
+                    "INDEX_MAINTENANCE_FREE_BYTES": str(self.db.stat().st_size * 3)}))
+
+    def test_shared_signal_status(self):
+        self.expect(143, self.command("lock", "--shared", "--", python, "-c",
+                    "import os,signal; os.kill(os.getpid(), signal.SIGTERM)"))
+
     def test_failed_inspection(self):
         self.expect(4, self.command("preflight", env={**self.env,
                     "INDEX_MAINTENANCE_HOLDER_CMD": "false"}))
@@ -133,6 +191,8 @@ class Fence(unittest.TestCase):
         self.assertEqual(self.original, self.digest())
 
     def readers(self):
+        sidecars = [Path(str(self.db) + suffix) for suffix in ("-wal", "-shm")]
+        initial = [p.exists() for p in sidecars]
         cfg = self.work / "config.yml"
         cfg.write_text("collections: {}\n")
         golden = self.work / "golden.jsonl"
@@ -148,13 +208,15 @@ class Fence(unittest.TestCase):
             (10, ["bash", str(scripts / "eval/qmd-quality/qmd-quality.sh"),
                   "--index", str(self.db), "--out", str(self.work / "eval"),
                   "--golden", str(golden), "--snapshot"]),
+            (10, ["bash", str(scripts / "eval/qmd-quality/qmd-quality.sh"),
+                  "--index", str(self.db), "--out", str(self.work / "eval"),
+                  "--golden", str(golden), "--no-snapshot"]),
         ]
         for rc, cmd in commands:
             result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=10)
             self.expect(rc, result)
             self.assertIn("maintenance", result.stderr)
-            self.assertFalse(Path(str(self.db) + "-wal").exists())
-            self.assertFalse(Path(str(self.db) + "-shm").exists())
+            self.assertEqual(initial, [p.exists() for p in sidecars])
 
     def test_crash_and_rollback(self):
         ready = self.work / "ready"
@@ -192,6 +254,7 @@ class Fence(unittest.TestCase):
         self.assertNotEqual(self.original, self.digest())
         wal, shm = [Path(str(self.db) + suffix) for suffix in ("-wal", "-shm")]
         self.assertTrue(wal.exists() and shm.exists())
+        self.readers()
         # The same guard refuses during recovery even with stale sidecars.
         self.expect(0, self.command("rollback"))
         self.assertFalse(wal.exists() or shm.exists())
