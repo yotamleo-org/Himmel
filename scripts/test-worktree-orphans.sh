@@ -48,7 +48,11 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-wt-orphans.XXXXXX") || exit 1
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
+# shellcheck source=scripts/lib/testlib-fixture-root-guard.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 TMP_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
+cd "$TMP_ROOT" || exit 1
 
 REPO="$TMP_ROOT/repo"
 git init -q --initial-branch=main "$REPO" 2>/dev/null || {
@@ -111,6 +115,7 @@ mk_detached() {
 }
 
 run_wt() {
+    frg_check "$TMP_ROOT" "${RUN_REPO:-$REPO}" || return 1
     (
         export PATH="${RACE_PATH:+$RACE_PATH:}$STUB_DIR:$PATH"
         export FORGE=github
