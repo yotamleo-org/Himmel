@@ -27,6 +27,8 @@ digest_sessions() {
     # shellcheck disable=SC1091
     . "$ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null
     local bound="${FAILURE_REVIEW_DIGEST_BOUND:-1800}"
+    case "$bound" in '' | *[!0-9]*) bound=1800 ;; esac
+    bound=$((10#$bound))
     ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 10 "$bound"} "${bf[@]}" backfill --since "$since" --live-minutes 360 --budget-seconds "$((bound > 120 ? bound - 90 : bound / 2))" || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "failure-review-cadence: session digest failed (exit $rc), the review goes on"

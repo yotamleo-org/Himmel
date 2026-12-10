@@ -322,6 +322,12 @@ FAILURE_REVIEW_DIGEST_BOUND=1 FAILURE_REVIEW_BACKFILL="$STUB/backfill-hung" FAIL
   HIMMEL_FAILURE_ROUTES_STATE="$C8h/state.json" timeout "$BOUND" bash "$CAD" run >"$C8h/run.out" 2>&1; rc=$?
 hung "$rc" "cadence run (session digest hangs)"
 check "a hung session digest is cut at the bound, logged as rc 124, alerted, and the review still runs" '[ "$rc" = 0 ] && grep -q "session digest failed (exit 124)" "$C8h/run.out" && grep -q "failure-review-digest the daily session digest failed (exit 124)" "$CADENCE_ALERT_FILE" && ls "$C8h/out"/failure-review-*.md >/dev/null 2>&1'
+printf '#!/usr/bin/env bash\nprintf "bound-args:%%s\\n" "$*"\n' >"$STUB/backfill-args"; chmod +x "$STUB/backfill-args"
+C8b="$TMP/c8b"; mkdir -p "$C8b"
+FAILURE_REVIEW_DIGEST_BOUND=5m FAILURE_REVIEW_BACKFILL="$STUB/backfill-args" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8b/out" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" \
+  HIMMEL_FAILURE_ROUTES_STATE="$C8b/state.json" timeout "$BOUND" bash "$CAD" run >"$C8b/run.out" 2>&1; rc=$?
+hung "$rc" "cadence run (non-numeric digest bound)"
+check "a non-numeric digest bound falls back to 1800 and the digest still runs with its budget" '[ "$rc" = 0 ] && grep -q "bound-args:backfill .*--budget-seconds 1710" "$C8b/run.out" && ! grep -q "session digest failed" "$C8b/run.out"'
 C8s="$TMP/c8s"; mkdir -p "$C8s/home"
 env -u FAILURE_REVIEW_BACKFILL HOME="$C8s/home" WORKER_SESSION_DIGEST_STATE_DIR="$C8s/state" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8s/out" \
   HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" HIMMEL_FAILURE_ROUTES_STATE="$C8s/state.json" timeout "$BOUND" bash "$CAD" run >"$C8s/run.out" 2>&1; rc=$?
