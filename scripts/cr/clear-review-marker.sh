@@ -1247,7 +1247,7 @@ if [ -n "$F_family_error" ]; then
 fi
 }
 gate_4c_promote() {
-    local _promote_out _promote_rc _stillopen_count _pline _needs_decision
+    local _promote_out _promote_rc _stillopen_count _pline _needs_decision _rh_arg
     local mode=$1
     if [ "$pre_push" -eq 1 ]; then mode=--check; fi
     if [ -n "$1" ] && ! git cat-file -e "$tip^{commit}" 2>/dev/null; then
@@ -1255,7 +1255,9 @@ gate_4c_promote() {
     fi
     _promote_out="$(mktemp 2>/dev/null || true)"
     if [ -n "$_promote_out" ]; then
-        bash "$SCRIPT_DIR/review-round.sh" promote ${mode:+"$mode"} --branch "$branch" --head "$tip" >"$_promote_out" 2>&1
+        _rh_arg=""
+        if [ "$review_head" != "$tip" ] && git merge-base --is-ancestor "$review_head" "$tip" 2>/dev/null; then _rh_arg="$review_head"; fi
+        bash "$SCRIPT_DIR/review-round.sh" promote ${mode:+"$mode"} --branch "$branch" --head "$tip" ${_rh_arg:+--review-head "$_rh_arg"} >"$_promote_out" 2>&1
         _promote_rc=$?
     else
         _promote_rc=1
@@ -1288,7 +1290,7 @@ gate_4c_promote() {
         audit "REFUSED reason=unadjudicated-earlier-round branch=$branch sha=$tip count=$_stillopen_count"
         exit 14
     elif [ "$_promote_rc" -ne 0 ]; then
-        echo "clear-cr-marker: review-round.sh promote exited $_promote_rc (malformed ledger, bad head, or missing ledger) for $branch@${tip_short:-$tip} — refusing closed rather than clearing on a broken ledger." >&2
+        echo "clear-cr-marker: review-round.sh promote exited $_promote_rc (malformed ledger, bad head, missing ledger, or an unclean round) for $branch@${tip_short:-$tip} — refusing closed rather than clearing on a broken ledger." >&2
         if [ -n "$_promote_out" ] && [ -f "$_promote_out" ]; then
             cat "$_promote_out" >&2
         fi
