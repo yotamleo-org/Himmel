@@ -4,7 +4,8 @@
 # adopter repo runs its suites from CI, not from scripts/ci/run-shell-tests.sh).
 #
 # Usage: bash scripts/testing/test-check-added-unwired.sh
-# shellcheck disable=SC2015,SC2016  # ok/no never fail, so A && ok || no is a safe if/else here
+# shellcheck disable=SC2015  # ok/no never fail, so A && ok || no is a safe if/else here
+# shellcheck disable=SC2016  # the printf bodies are literal fixture text, not expansions
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -232,7 +233,7 @@ printf '#!/usr/bin/env bash\nbash scripts/tools/testonly.sh\n' > "$R/scripts/han
 printf 'scripts/tools/mdonly.sh scripts/tools/mdonly.mjs scripts/cr/prefilter-rerank2.py\n' > "$R/docs/runbook.md"
 printf 'x\tscripts/tools/mdonly.sh\n' > "$R/docs/reg.tsv"
 printf '{"a":"scripts/tools/mdonly.mjs","b":"scripts/cr/prefilter-rerank2.py"}\n' > "$R/scripts/observability/ledgers.json"
-printf '```bash\nbash scripts/tools/skillfence.sh\n```\nThe `scripts/tools/skillprose.sh` helper and scripts/tools/skillbare.sh.\n' > "$R/marketplace/plugins/p/skills/s/SKILL.md"
+printf '```bash\nbash scripts/tools/skillfence.sh\n```\nThe `scripts/tools/skillprose.sh` helper and scripts/tools/skillbare.sh here.\n' > "$R/marketplace/plugins/p/skills/s/SKILL.md"
 git init -q -b main "$R" || exit 1
 git -C "$R" config user.email t@t || exit 1
 git -C "$R" config user.name t || exit 1
@@ -264,10 +265,10 @@ added 1 "C2 RED: an added .mjs named only by an existing .md and ledgers.json is
 added 1 "C3 RED: the prefilter-rerank2.py shape (named only by ledgers.json) is UNWIRED" scripts/cr/prefilter-rerank2.py
 added 1 "C4 RED: a mention only in a # comment of a wired .sh is UNWIRED" scripts/tools/cmt.sh
 added 1 "C5 RED: a mention only in a // comment of a wired .mjs is UNWIRED" scripts/tools/jscmt.mjs
-added 1 "C6 RED: a caller found only in a test-*.sh is UNWIRED" scripts/tools/testonly.sh
+added 1 "C6 GUARD (passes on main too): a caller found only in a test-*.sh is UNWIRED" scripts/tools/testonly.sh
 added 1 "C7 RED: a SKILL.md prose mention is UNWIRED" scripts/tools/skillprose.sh
 added 1 "C8 RED: a SKILL.md bare mention is UNWIRED" scripts/tools/skillbare.sh
-added 1 "C9 RED: a dead island A -> B fails both" scripts/tools/islandA.sh scripts/tools/islandB.sh
+added 1 "C9 GUARD (passes on main too): a dead island A -> B fails both" scripts/tools/islandA.sh scripts/tools/islandB.sh
 added 0 "C10 GREEN: panel-first-pass.sh -> prefilter-rerank.py is wired" scripts/cr/prefilter-rerank.py
 added 0 "C11 GREEN: a real invocation line in a wired script" scripts/tools/real.sh
 added 0 "C12 GREEN: a sourced line in a wired script" scripts/tools/libreal.sh

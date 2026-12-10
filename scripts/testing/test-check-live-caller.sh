@@ -28,7 +28,7 @@ printf 'x\tscripts/tools/mdonly.sh\n' > "$R/scripts/lib/reg.tsv"
 printf '{"a":"scripts/tools/mdonly.sh","b":"scripts/tools/ledgeronly.py"}\n' > "$R/scripts/observability/ledgers.json"
 printf '#!/usr/bin/env bash\nbash scripts/tools/testonly.sh\n' > "$R/scripts/handover/test-wired.sh"
 printf '#!/usr/bin/env bash\nbash scripts/tools/islandB.sh\n' > "$R/scripts/tools/islandA.sh"
-printf '```bash\nbash scripts/tools/skillfence.sh\necho ok # bash scripts/tools/skilltrail.sh\n```\n\nThe `scripts/tools/skillprose.sh` helper is described here and scripts/tools/skillbare.sh too.\nRun `bash scripts/tools/skillinline.sh` first.\n' > "$R/marketplace/plugins/p/skills/s/SKILL.md"
+printf '```bash\nbash scripts/tools/skillfence.sh\necho ok # bash scripts/tools/skilltrail.sh\n```\n\nThe `scripts/tools/skillprose.sh` helper is described here and scripts/tools/skillbare.sh too.\nRun `bash scripts/tools/skillinline.sh` first, or `scripts/tools/skillargs.sh --dry-run`.\n' > "$R/marketplace/plugins/p/skills/s/SKILL.md"
 mkdir -p "$R/.agents/skills/s" "$R/marketplace/plugins/p/skills/s/fixtures/x" "$R/.github/scripts"
 printf '```bash\nbash scripts/tools/agentsfence.sh\n```\n' > "$R/.agents/skills/s/SKILL.md"
 printf '```bash\nbash scripts/tools/fixskill.sh\n```\n' > "$R/marketplace/plugins/p/skills/s/fixtures/x/SKILL.md"
@@ -40,7 +40,7 @@ git init -q -b main "$R" || exit 1
 git -C "$R" config user.email t@t || exit 1
 git -C "$R" config user.name t || exit 1
 git -C "$R" add -A && git -C "$R" commit -q -m "chore: base" || exit 1
-for n in skilltrail agentsfence fixskill ghhelper big cmt real libreal trail mdonly testonly skillfence skillprose skillbare skillinline wfrun wfcomment pkgbuild pkgtest cad chain islandB lonely; do
+for n in skilltrail agentsfence fixskill ghhelper big cmt real libreal trail mdonly testonly skillfence skillprose skillbare skillinline skillargs wfrun wfcomment pkgbuild pkgtest cad chain islandB lonely; do
   printf '#!/usr/bin/env bash\n:\n' > "$R/scripts/tools/$n.sh"
 done
 for n in jscmt jsblock jsreal; do printf 'export {}\n' > "$R/scripts/tools/$n.mjs"; done
@@ -63,7 +63,8 @@ live 0 "L5 a cadence-registry script field" scripts/tools/cad.sh
 live 0 "L6 a JS string path in a wired .mjs" scripts/tools/jsreal.mjs
 live 0 "L7 a script a wired script calls through a chain" scripts/tools/chain.sh
 live 0 "L8 a SKILL.md fenced shell block" scripts/tools/skillfence.sh
-live 0 "L9 a SKILL.md inline backticked bash command" scripts/tools/skillinline.sh
+live 1 "U17 a SKILL.md inline backticked runner command is not a caller (fenced blocks only)" scripts/tools/skillinline.sh
+live 1 "U18 a SKILL.md inline path with arguments is not a caller" scripts/tools/skillargs.sh
 live 0 "L11 a name early in a file larger than a pipe buffer (pipefail, early grep exit)" scripts/tools/big.sh
 live 0 "L12 a .agents/skills SKILL.md fenced block" scripts/tools/agentsfence.sh
 live 0 "L13 a .github/scripts helper that invokes it" scripts/tools/ghhelper.sh
@@ -76,7 +77,7 @@ live 1 "U3 only a # comment line in a wired script names it" scripts/tools/cmt.s
 live 1 "U4 only a trailing # comment names it" scripts/tools/trail.sh
 live 1 "U5 only a // comment in a wired .mjs names it" scripts/tools/jscmt.mjs
 live 1 "U6 only a /* */ block comment in a wired .mjs names it" scripts/tools/jsblock.mjs
-live 1 "U7 only a test-*.sh names it" scripts/tools/testonly.sh
+live 1 "U7 GUARD: only a test-*.sh names it" scripts/tools/testonly.sh
 live 1 "U8 a SKILL.md prose mention (backticked path, no runner) does not count" scripts/tools/skillprose.sh
 live 1 "U9 a SKILL.md bare prose mention does not count" scripts/tools/skillbare.sh
 live 1 "U15 a trailing # comment inside a SKILL.md fenced block does not count" scripts/tools/skilltrail.sh
@@ -102,6 +103,9 @@ rc=0; out=$(cd "$R" && LIVE_CALLER_PENDING="$T/pending" bash scripts/testing/che
 ln -s /etc/passwd "$T/escape"
 rc=0; out=$(cd "$R" && LIVE_CALLER_PENDING="$T/escape" bash scripts/testing/check-live-caller.sh HEAD scripts/tools/real.sh 2>&1) || rc=$?
 { [ "$rc" -eq 2 ] && grep -q 'must be a plain file under' <<<"$out"; } && ok "E6 a pending symlink that points outside the temp dir and repo is refused" || no "E6 (rc=$rc): $out"
+mkdir "$T/sub"; printf 'scripts/handover/wired.sh\n' > "$T/plainout"
+rc=0; out=$(cd "$R" && TMPDIR="$T/sub" LIVE_CALLER_PENDING="$T/plainout" bash scripts/testing/check-live-caller.sh HEAD scripts/tools/real.sh 2>&1) || rc=$?
+{ [ "$rc" -eq 2 ] && grep -q 'must be a plain file under' <<<"$out"; } && ok "E7 a plain pending file outside the temp dir and the repo is refused" || no "E7 (rc=$rc): $out"
 printf 'scripts/tools/islandA.sh\n' > "$T/pending"
 rc=0; out=$(cd "$R" && LIVE_CALLER_PENDING="$T/pending" bash scripts/testing/check-live-caller.sh HEAD scripts/tools/islandB.sh 2>&1) || rc=$?
 [ "$rc" -eq 1 ] && ok "U13b the dead island A -> B: B's only caller is A, still pending" || no "U13b (rc=$rc): $out"

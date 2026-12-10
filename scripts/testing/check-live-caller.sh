@@ -88,15 +88,7 @@ lc_strip_md_exec() {
       else { inf = 0; sh = 0 }
       next
     }
-    inf { if (sh && $0 !~ /^[[:space:]]*#/) print; next }
-    {
-      line = $0
-      while (match(line, /`[^`]+`/)) {
-        span = substr(line, RSTART + 1, RLENGTH - 2); line = substr(line, RSTART + RLENGTH)
-        t = span; sub(/^[[:space:]]+/, "", t); split(t, a, /[[:space:]]+/)
-        if (t ~ /^([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]+[[:space:]]+)*(bash|sh|node|python3?|bun|npx|tsx)[[:space:]]/ || (a[1] ~ /\// && (a[2] != "" || a[1] ~ /^["\047]?(\.\/|\/|\$)/))) print span
-      }
-    }'
+    inf { if (sh && $0 !~ /^[[:space:]]*#/) print }'
 }
 
 lc_code_text() {
