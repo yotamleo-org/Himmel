@@ -1682,6 +1682,7 @@ for proof in bar["proofs"]:
         if not rel.startswith("..") and rel not in paths:
             paths.append(rel)
 print(json.dumps({"applies": bar["applies"], "problems": bar["problems"], "proofs": bar["proofs"], "paths": paths}))'
+c7b_applies=0
 check_proof_bar() {
     local h7b anchor out rc=0 probs="" lint_out lint_rc=0 p live_rc
     if ! printf '%s\n' "${cov_body:-}" | grep -qiE 'owed[[:space:]]*(→|->)[[:space:]]*proof'; then
@@ -1713,6 +1714,7 @@ check_proof_bar() {
         return 0
     fi
     printf '%s' "$out" | jq -e '.applies' >/dev/null 2>&1 || return 0
+    c7b_applies=1
     probs=$(printf '%s' "$out" | jq -r '.problems[]')
     lint_out=$(printf '%s' "$out" | jq -c '{proofs: .proofs}' | python3 -I "$SELF_DIR/proof-bar-lint.py" 2>/dev/null) || lint_rc=$?  # swallow-ok: rc 1 is the problems, a higher rc FAILs below
     if [ "$lint_rc" -gt 1 ] || { [ "$lint_rc" -eq 1 ] && [ -z "$lint_out" ]; }; then
@@ -2680,8 +2682,11 @@ C17B_FLAGS_AWK="$C17B_PARSER_AWK"'
     c = substr($0, 1, 1)
     if (c != "+" && c != "-") next
     l = substr($0, 2)
-    if (match(l, /--long[= ]+[^ ]+/)) {
-        n = split(substr(l, RSTART, RLENGTH), t, /[= ]+/)
+    if (l ~ /getopt/ && match(l, /(--long(options)?|[[:space:]]-l)[= ]+[^ ]+/)) {
+        s = substr(l, RSTART, RLENGTH)
+        sub(/^[[:space:]]+/, "", s)
+        n = split(s, t, /[= ]+/)
+        gsub(/["\047]/, "", t[2])
         k = split(t[2], names, ",")
         for (i = 1; i <= k; i++) { sub(/:+$/, "", names[i]); if (names[i] ~ /^[a-z][a-z0-9-]+$/) print c "--" names[i] }
     }
@@ -2689,7 +2694,11 @@ C17B_FLAGS_AWK="$C17B_PARSER_AWK"'
     pend[c] = l ~ /(add_argument|\.option)\([[:space:]]*$/
     if (!isp) next
     if (arm(l)) { match(l, /^[[:space:]]*[-A-Za-z0-9=*|"[:space:]]+\)/); l = substr(l, RSTART, RLENGTH) }
-    while (match(l, /--[a-z][a-z0-9-]+/)) { print c substr(l, RSTART, RLENGTH); l = substr(l, RSTART + RLENGTH) }
+    while (match(l, /--[a-z][a-z0-9-]+/)) {
+        tok = substr(l, RSTART, RLENGTH)
+        if (tok != "--long" && tok != "--longoptions") print c tok
+        l = substr(l, RSTART + RLENGTH)
+    }
 }'
 # shellcheck disable=SC2016  # awk program text
 C17B_SELFUSE_AWK="$C17B_PARSER_AWK"'
@@ -2746,7 +2755,7 @@ EOF
     ann=$(printf '%s\n' "$cov_body" | awk "$C17B_REMAINING_AWK")
     rem_acc=$(printf '%s\n' "$ann" | tr '[:upper:]' '[:lower:]' | grep -E "$C17B_ACCUM_RE" || true)  # swallow-ok: no accumulation line is grep rc 1, which is the answer
     proof_cmds=$(printf '%s\n' "$cov_body" | grep -iE '^[[:space:]]*([-*+]|[0-9]+[.)])?[[:space:]]*Proof-command:' || true)  # swallow-ok: no proof command is grep rc 1, which is the answer
-    printf '%s\n' "$cov_body" | grep -qiE 'owed[[:space:]]*(→|->)[[:space:]]*proof' && t1=1
+    [ "$c7b_applies" -eq 1 ] && t1=1
     [ "$CONTRACT" = no ] && [ -n "$rem_acc" ] && t2=1
     while IFS=$'\t' read -r p old; do
         [ -n "$p" ] || continue
