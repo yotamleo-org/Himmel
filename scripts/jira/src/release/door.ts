@@ -238,7 +238,6 @@ function repair(b: Base): DoorResult {
 
 const isHold = (d: Decision): d is HoldDecision => d.outcome === 'HOLD';
 
-/** A placement request records a CLI act: it rules ADMIT only for a version a live read shows Jira holds, and never moves a key. */
 function placed(b: Base): Decision {
   const { q, input, snap } = b;
   if (!snap || input.mirror_facts?.includes(q.key)) return { req: q.req, outcome: 'HOLD', reason: `${q.key} has no live read; the next run rules it` };

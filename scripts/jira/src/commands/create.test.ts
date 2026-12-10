@@ -7,7 +7,6 @@ import { join } from 'node:path';
 
 const proj = vi.hoisted(() => ({ key: 'ACME' }));
 const mockUpload = vi.hoisted(() => vi.fn(async () => ({})));
-/** The arrival request every placement files (12509) is not the INTAKE these cases assert is absent. */
 const notArrival = (r: object): boolean => (r as { from?: string }).from !== 'arrive';
 vi.mock('../client.js', () => ({
   request: vi.fn(async () => ({ key: 'ACME-1' })),

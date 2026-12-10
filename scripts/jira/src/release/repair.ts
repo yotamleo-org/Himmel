@@ -47,7 +47,6 @@ const last = <T>(xs: T[]): T | undefined => xs[xs.length - 1];
 const evidenceOf = (r: RequestRow): { rule?: unknown; entry?: unknown } =>
   r.evidence !== null && typeof r.evidence === 'object' ? (r.evidence as { rule?: unknown; entry?: unknown }) : {};
 const isRepair = (r: RequestRow): boolean => evidenceOf(r).rule === 'version-repair';
-/** A placement request records a CLI act and never asks the release manager to settle a key's leak. */
 const isPlacement = (r: RequestRow): boolean => r.from === 'arrive' && evidenceOf(r).rule === 'placement';
 const entryOf = (r: RequestRow): string | null => {
   const e = evidenceOf(r).entry;

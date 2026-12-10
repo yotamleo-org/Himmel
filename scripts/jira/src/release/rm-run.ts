@@ -116,7 +116,6 @@ export interface JudgeInput {
   required_parent?: Record<string, string>;
   /** True when current is frozen (a verified freeze row holds it); a caller that leaves it out is read as frozen. */
   frozen?: boolean;
-  /** Every judged key whose snapshot is the mirror copy, not a live read (a failed, timed out or null read, or a port with no `issue`). */
   mirror_facts?: string[];
 }
 
@@ -220,10 +219,6 @@ export const PLACEMENT_HOLDS = 6;
 const isPlacement = (q: RequestRow): boolean =>
   q.from === 'arrive' && !!q.evidence && typeof q.evidence === 'object' && (q.evidence as { rule?: unknown }).rule === 'placement';
 
-/**
- * Put a held placement request back to open with its hold counted. The count is read from the latest row's reason, which the claim,
- * unclaim and return paths copy unchanged, so one hold raises it by one. Returns the count; at the sixth the request is not reopened.
- */
 function reopenHeld(ctx: Ctx, req: string, reason: string): number {
   return locked(ctx, (l) => {
     const lease = rmFence(ctx, l);
