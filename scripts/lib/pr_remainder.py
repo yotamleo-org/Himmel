@@ -203,7 +203,7 @@ def pr_proof_bar(body, tree=None):
     return {'applies': True, 'proofs': proofs, 'problems': problems}
 
 
-DONE_ITEM_RE =re.compile(r':[ \t]*done[ \t.]*$', re.I)
+DONE_ITEM_RE = re.compile(r':[ \t]*done[ \t.]*$', re.I)
 
 
 def _blocks(body):

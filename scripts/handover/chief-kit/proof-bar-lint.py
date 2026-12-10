@@ -7,6 +7,8 @@ problem per line and exits 1 when there is one, 0 when there is none, 2 on unrea
 
 Each TABLE row is (topic, cited, required, message): a proof whose text matches topic and cites a field matching cited
 without one matching required is tautological, because that field is true whether or not the thing asked about holds.
+topic is searched in the ask and the metric text; cited and required only in the command, pass and fail, so naming the
+right field in the ask alone never excuses a predicate on the wrong one.
 """
 import json
 import re
@@ -27,8 +29,9 @@ def lint(proofs):
     problems = []
     for proof in proofs:
         text = ' '.join(str(proof.get(k) or '') for k in ('ask', 'command', 'pass', 'fail'))
+        metric = ' '.join(str(proof.get(k) or '') for k in ('command', 'pass', 'fail'))
         for topic, cited, required, message in TABLE:
-            if topic.search(text) and cited.search(text) and not required.search(text):
+            if topic.search(text) and cited.search(metric) and not required.search(metric):
                 problems.append('%s: %s' % (proof.get('ask') or '(no ask)', message))
     return problems
 
