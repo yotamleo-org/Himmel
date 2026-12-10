@@ -557,7 +557,7 @@ go_judge_pending() {
             [[ $vl =~ $re ]] || continue
             wa=$(printf '%s' "$GO_VERDICT_SNAP" | go_written_at /dev/stdin) || continue
             [ -n "$wa" ] || continue
-            [[ $wa < $mat ]] && continue
+            [[ $wa > $mat ]] || continue
             answered=1
             break
         done

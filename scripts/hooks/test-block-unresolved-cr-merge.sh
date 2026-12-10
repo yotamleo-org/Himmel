@@ -96,6 +96,10 @@ case "$1 $2" in
       ci-hang)  sleep 30; exit 1 ;;
       ci-red)   echo '{"check_runs":[{"name":"tests","status":"completed","conclusion":"failure"}]}' ;;
       ci-green) echo '{"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}' ;;
+      ci-many-green|ci-page2-fail)
+        page=$(printf '%s' "$2" | sed -n 's/.*[?&]page=\([0-9][0-9]*\).*/\1/p'); page=${page:-1}
+        [ "$GH_STUB_MODE" = ci-page2-fail ] && [ "$page" != 1 ] && exit 1
+        jq -nc --argjson p "$page" '[range(137) | {id: (100000 - .), name: "job-\(.)", status: "completed", conclusion: "success", app: {id: 15368}, check_suite: {id: 1}}] | {total_count: length, check_runs: .[(($p - 1) * 100):($p * 100)]}' ;;
       *)        echo '{"check_runs":[]}' ;;
     esac ;;
   # CodeRabbit's real signal: a commit STATUS with creator identity. Glob the
@@ -552,6 +556,10 @@ GH_STUB_MODE=clean GH_STUB_FRESHNESS=stale t freshness-stale-no-longer-blocks 0 
 grep -qi "reviews(last:" "$TMP/calls-freshness-stale-no-longer-blocks.log" && { echo "FAIL freshness-stale-no-longer-blocks still queries the removed freshness endpoint"; fail=$((fail+1)); }
 GH_STUB_MODE=ci-red   t merge-over-red-ci-blocks    2 Bash "gh pr merge 42 --squash"
 GH_STUB_MODE=ci-green t merge-over-green-ci-allows  0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+GH_STUB_MODE=ci-many-green t merge-over-100-green-checks-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "check-runs?filter=all&per_page=100&page=2" "$TMP/calls-merge-over-100-green-checks-allows.log" || { echo "FAIL merge-over-100-green-checks-allows never read page 2"; fail=$((fail+1)); }
+GH_STUB_MODE=ci-page2-fail t merge-check-runs-page-2-fail-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "block-red-ci-merge: BLOCK.*read incomplete" "$TMP/err-merge-check-runs-page-2-fail-blocks" || { echo "FAIL merge-check-runs-page-2-fail-blocks stderr lacks the incomplete-read block"; fail=$((fail+1)); }
 CR_MERGE_GATE_OK=1 GH_STUB_MODE=ci-red t cr-bypass-still-ci-blocks      2 Bash "gh pr merge 42 --squash"
 CR_PROFILE=none    GH_STUB_MODE=ci-red t cr-profile-none-still-ci-blocks 2 Bash "gh pr merge 42 --squash"
 GH_STUB_MODE=unresolved t non-merge-passthrough          0 Bash "gh pr view 42"

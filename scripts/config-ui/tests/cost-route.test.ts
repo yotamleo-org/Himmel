@@ -152,6 +152,22 @@ test("cost route table: a launch with no ask is drawn as not asked, never as no 
   expect(row).not.toContain("no drift");
 });
 
+test("cost route table: a pin drift column counts what ran off the pin, and says no pin where none is known", () => {
+  const html = renderCost(routeModel({ lines: [
+    line({ id: "rule:P1", name: "Rule P1", drift: 0, callDrift: 0, pinDrift: 4, pinned: 4 }),
+    line({ id: "rule:P2", name: "Rule P2", drift: 0, callDrift: 0, pinDrift: 0, pinned: 2 }),
+    line({ id: "rule:P3", name: "Rule P3", drift: 0, callDrift: 0, pinDrift: 0, pinned: 0 }),
+    line({ id: "rule:P4", name: "Rule P4", drift: 0, callDrift: 0, pinDrift: 0, pinned: 0, pinUnknown: 2 }),
+  ] }), {});
+  expect(html.match(/<tr[^>]*>(?:(?!<\/tr>).)*Rule P4(?:(?!<\/tr>).)*<\/tr>/s)![0]).toContain('<td class="n unk">unknown</td><td class="n">0</td></tr>');
+  expect(html).toContain("pin drift</th>");
+  const rowOf = (name: string) => html.match(new RegExp(`<tr[^>]*>(?:(?!</tr>).)*${name}(?:(?!</tr>).)*</tr>`, "s"))![0];
+  expect(rowOf("Rule P1")).toContain('<td class="n">4</td><td class="n">0</td></tr>');
+  expect(rowOf("Rule P2")).toContain('<td class="n mute">no pin drift</td>');
+  expect(rowOf("Rule P3")).toContain('<td class="n mute">no pin</td>');
+  expect(rowOf("Rule P3")).not.toContain("no pin drift");
+});
+
 test("cost route table: steps by authority, launches with no route and the baseline label", () => {
   const html = renderCost(routeModel({
     noRoute: 4, steps: [{ authority: "tier-line", steps: 7, chiefs: 2 }],

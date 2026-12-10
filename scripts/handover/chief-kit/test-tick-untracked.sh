@@ -78,6 +78,11 @@ contains 'a partial scan (gh pr list failed) still prints the session line' "$ou
 same 'a partial scan prints no PR line' "$(printf '%s\n' "$out_part" | grep -c '^# orphan pr ')" '0'
 same 'a partial scan marks the field with ?' "$(field untracked "$(printf '%s\n' "$out_part" | grep '^TICK ')")" '1?'
 
+printf '#!/usr/bin/env bash\nexit 2\n' > "$W/refuse-scan.sh"
+out_refuse="$(TICK_ORPHAN_CMD="$W/refuse-scan.sh" ut_tick)"
+same 'a refused scan (exit 2) marks the field with !, not absent' "$(field untracked "$(printf '%s\n' "$out_refuse" | grep '^TICK ')")" '!'
+same 'a refused scan prints no orphan line' "$(orphans_of "$out_refuse")" '0'
+
 printf '[{"number":11,"headRefName":"feat/%s-1-alpha","isCrossRepository":false,"author":{"login":"yotamleo"}}]\n' "$kp" > "$UT_PRS"
 mkcmdline 302 claude -n "$LISTED-r2" work
 out_clean="$(ut_tick)"
