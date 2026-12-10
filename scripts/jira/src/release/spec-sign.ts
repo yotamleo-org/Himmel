@@ -739,7 +739,7 @@ export function planBinding(r: ReleaseRecord, key: string, plan: string): { path
   return { path: given, sha256: got.sha256 };
 }
 
-export const SPEC_CHECK_VERBS =['SPEC ok', 'SPEC-STALE', 'NO-SPEC', 'SPEC-NEEDS-OPERATOR', 'SPEC-SIGNER-UNKNOWN'] as const;
+export const SPEC_CHECK_VERBS = ['SPEC ok', 'SPEC-STALE', 'NO-SPEC', 'SPEC-NEEDS-OPERATOR', 'SPEC-SIGNER-UNKNOWN'] as const;
 
 export function headerTickets(specText: string): string[] {
   const lines = specText.split('\n');
