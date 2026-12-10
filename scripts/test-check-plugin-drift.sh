@@ -33,7 +33,7 @@ for p in m.get("plugins", []):
         print(p["name"])
 PY
 )"
-if grepq "$pins" -x "claude-obsidian"; then ok "parser finds claude-obsidian pin"; else bad "parser missing claude-obsidian"; fi
+if grepq "$pins" -x "claude-obsidian"; then bad "claude-obsidian pin still present — retired by Decision 2033"; else ok "claude-obsidian pin absent — retired"; fi
 if grepq "$pins" -x "obsidian"; then bad "obsidian pin still present — should have been dropped"; else ok "obsidian (kepano) pin absent — dropped as expected"; fi
 if grepq "$pins" -x "plannotator-effective-html"; then ok "parser finds plannotator-effective-html SHA-only pin"; else bad "parser missing plannotator-effective-html (SHA-only pin)"; fi
 
@@ -53,34 +53,9 @@ if [ -f "$UPS" ]; then
   else
     bad "plugin-upstreams.json is not valid JSON"
   fi
-  line="$(python3 - "$MJSON" "$UPS" <<'PY' 2>/dev/null | tr -d '\r' | grep '^claude-obsidian|'
-import json, os, sys
-m = json.load(open(sys.argv[1]))
-ups = json.load(open(sys.argv[2])) if os.path.exists(sys.argv[2]) else {}
-def repo_of(s):
-    if s.get("source") == "github":
-        return s.get("repo", "")
-    u = s.get("url", "")
-    if "github.com/" in u:
-        r = u.split("github.com/", 1)[1].rstrip("/")
-        return r[:-4] if r.endswith(".git") else r
-    return ""
-for p in m.get("plugins", []):
-    s = p.get("source")
-    if isinstance(s, dict) and s.get("source") in ("github", "url") and (s.get("ref") or s.get("sha")):
-        o = ups.get(p["name"]) or {}
-        print("|".join([p["name"], repo_of(s), s.get("ref") or s.get("sha"),
-                        o.get("upstream_repo", ""), o.get("track", ""), o.get("synced_base", "")]))
-PY
-)"
-  up_repo_field="$(printf '%s' "$line" | cut -d'|' -f4)"
-  up_track_field="$(printf '%s' "$line" | cut -d'|' -f5)"
-  up_base_field="$(printf '%s' "$line" | cut -d'|' -f6)"
-  if [ "$up_repo_field" = "AgriciDaniel/claude-obsidian" ]; then ok "override routes claude-obsidian to true upstream"; else bad "claude-obsidian override upstream_repo wrong: '$up_repo_field'"; fi
-  if [ "$up_track_field" = "release" ]; then ok "claude-obsidian override track=release"; else bad "claude-obsidian track wrong: '$up_track_field'"; fi
-  if [ -n "$up_base_field" ]; then ok "claude-obsidian override has synced_base ($up_base_field)"; else bad "claude-obsidian override missing synced_base"; fi
+  if python3 -c "import json,sys; sys.exit(1 if 'claude-obsidian' in json.load(open(sys.argv[1])) else 0)" "$UPS"; then ok "plugin-upstreams.json carries no claude-obsidian override"; else bad "plugin-upstreams.json still carries a claude-obsidian override"; fi
 else
-  bad "plugin-upstreams.json missing — claude-obsidian (a fork) would be checked against itself"
+  bad "plugin-upstreams.json missing"
 fi
 
 TAG_RE='^v?[0-9]+\.[0-9]+(\.[0-9]+)?$'
@@ -110,10 +85,7 @@ reg = json.load(open(sys.argv[2], encoding='utf-8'))
 ups = json.load(open(sys.argv[3], encoding='utf-8'))
 entries = {e['name']: e for e in reg.get('entries', [])}
 
-co = entries['claude-obsidian']
-assert co['tracked_repo'] == 'AgriciDaniel/claude-obsidian'
-assert co['synced_base'] == ups['claude-obsidian']['synced_base']
-assert 'fork' not in co
+assert 'claude-obsidian' not in ups
 
 holds = {f['fork_repo']: f.get('hold-reason', '').strip() for f in reg.get('forks', [])}
 for retired in ('yotamleo/claude-obsidian', 'yotamleo/claude-squad'):
@@ -148,28 +120,13 @@ excluded = {f['fork_repo'] for f in reg.get('forks', []) if f.get('exclude') is 
 for ha in ('yotamleo-org/core', 'yotamleo-org/home-assistant.io'):
     assert ha in excluded, ha + ' needs an exclude row in upstreams.json forks'
 
-plugin_root = root / 'templates/luna-second-brain/.obsidian/plugins'
-community = json.load(open(root / 'templates/luna-second-brain/.obsidian/community-plugins.json', encoding='utf-8'))
-expected = {
-    'calendar': ('luna-calendar', 'liamcain/obsidian-calendar-plugin'),
-    'dataview': ('luna-dataview', 'blacksmithgu/obsidian-dataview'),
-    'obsidian-banners': ('luna-obsidian-banners', 'noatpad/obsidian-banners'),
-    'obsidian-local-rest-api': ('luna-obsidian-local-rest-api', 'coddingtonbear/obsidian-local-rest-api'),
-    'qmd-as-md-obsidian': ('luna-qmd-as-md-obsidian', 'danieltomasz/qmd-as-md-obsidian'),
-}
-assert set(community) == set(expected), (community, sorted(expected))
-for plugin_id, (entry_name, repo) in expected.items():
-    manifest = json.load(open(plugin_root / plugin_id / 'manifest.json', encoding='utf-8'))
-    entry = entries[entry_name]
-    assert entry['tracked_repo'] == repo, (entry_name, entry['tracked_repo'], repo)
-    assert entry['kind'] == 'tag_release' and entry['mode'] == 'base'
-    assert entry['synced_base'].lstrip('v') == manifest['version'].lstrip('v'), (entry_name, entry['synced_base'], manifest['version'])
-    assert 'version_pin' not in entry
+assert not (root / 'templates/luna-second-brain/.obsidian/plugins').exists()
+assert not (root / 'templates/luna-second-brain/.obsidian/community-plugins.json').exists()
+assert (root / 'templates/luna-second-brain/.obsidian/app.json').is_file()
 
 # github-sync: opt-in, out of community-plugins.json, vendored
 # under optional/plugins/ instead of .obsidian/plugins/ — checked separately
 # since it is no longer one of the always-installed community entries above.
-assert 'github-sync' not in community
 gs_manifest = json.load(open(root / 'templates/luna-second-brain/optional/plugins/github-sync/manifest.json', encoding='utf-8'))
 gs_entry = entries['luna-github-sync']
 assert gs_entry['tracked_repo'] == 'kevinmkchin/Obsidian-GitHub-Sync'
@@ -189,7 +146,7 @@ PY
 )"
 audit_rc=$?
 if [ "$audit_rc" -eq 0 ]; then
-  ok "zero-gap inventory covers claude-obsidian (plain pin), qmd (carried fork), the five default-installed luna plugins + the opt-in github-sync, scripts/lib pins, codex dynamic discovery, and explicit skips"
+  ok "zero-gap inventory covers qmd (carried fork), no bundled desktop plugins or claude-obsidian, the opt-in github-sync, scripts/lib pins, codex dynamic discovery, and explicit skips"
 else
   bad "zero-gap inventory invalid: $audit_out"
 fi
@@ -686,11 +643,7 @@ esac
 if ! grepq "$out" "fail-open"; then
   if grepq "$out" "pinned remotes"; then ok "output has pinned-remotes section"; else bad "no pinned-remotes section"; fi
   if grepq "$out" "vendored forks"; then ok "output has vendored-forks section"; else bad "no vendored-forks section"; fi
-  if grepq "$(printf '%s' "$out" | grep "claude-obsidian")" "AgriciDaniel/claude-obsidian"; then
-    ok "claude-obsidian drift tracks true upstream (AgriciDaniel), not the fork"
-  else
-    bad "claude-obsidian line does not reference true upstream AgriciDaniel; output: $(printf '%s' "$out" | grep claude-obsidian)"
-  fi
+  if printf '%s' "$out" | grep -q "claude-obsidian"; then bad "claude-obsidian still reported by the drift run"; else ok "retired claude-obsidian not reported by the drift run"; fi
 else
   ok "gh unavailable — fail-open path taken (sections skipped, expected)"
 fi
@@ -821,8 +774,8 @@ if ! grepq "$out" "fail-open"; then
 JSON
   cat >"$fix_u" <<'JSON'
 {
- "fix-missing-base":{"upstream_repo":"AgriciDaniel/claude-obsidian","track":"release"},
- "fix-bad-track":{"upstream_repo":"AgriciDaniel/claude-obsidian","track":"bogus"}
+ "fix-missing-base":{"upstream_repo":"example/fixture-upstream","track":"release"},
+ "fix-bad-track":{"upstream_repo":"example/fixture-upstream","track":"bogus"}
 }
 JSON
   fx_out="$(DRIFT_MJSON="$fix_m" DRIFT_UPSTREAMS="$fix_u" DRIFT_REGISTRY=/dev/null DRIFT_KNOWN_MARKETPLACES=/dev/null bash "$SCRIPT" 2>&1)"; fx_rc=$?
