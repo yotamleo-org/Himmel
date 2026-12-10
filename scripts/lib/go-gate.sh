@@ -815,14 +815,33 @@ go_nogo_cause() {
     esac
 }
 
+go_pr_ticket() {
+    local t
+    case "$1" in ''|0*|*[!0-9]*) return 1 ;; esac
+    t=$(cd "${2:-.}" 2>/dev/null && "${GH:-gh}" pr view "$1" ${3:+--repo "$3"} --json title --jq .title 2>/dev/null </dev/null) || return 1
+    [[ $t =~ \[([A-Z][A-Z0-9]*-[0-9]+)\] ]] || return 1
+    printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
 go_ruling_held() {
-    local LC_ALL=C row
+    local LC_ALL=C row m mrow tk key
     case "$2" in ''|0*|*[!0-9]*) return 1 ;; esac
     [ -f "$1" ] && [ -r "$1" ] || return 1
     row=$(grep -F -e "{\"id\": $2," "$1" 2>/dev/null | grep -E -e "^\{\"id\": $2," | tail -n 1) || return 1
     [ -n "$row" ] || return 1
     case "$row" in *'"reserved": true'*) return 1 ;; esac
-    return 0
+    case "$row" in *', "status": "in-force", '*) ;; *) return 1 ;; esac
+    while IFS= read -r m; do
+        [ -n "$m" ] || continue
+        mrow=$(grep -F -e "{\"id\": $m," "$1" 2>/dev/null | grep -E -e "^\{\"id\": $m," | tail -n 1)
+        case "$mrow" in *', "status": "in-force", '*) return 1 ;; esac
+    done <<< "$(grep -E -e "\"replaces\": \[([0-9]+, )*$2(, [0-9]+)*\]" "$1" 2>/dev/null | sed -n 's/^{"id": \([0-9][0-9]*\),.*/\1/p' | sort -u)"
+    tk=${row#*'"tickets": ['}
+    [ "$tk" != "$row" ] || return 1
+    tk=${tk%%]*}
+    key=$(go_pr_ticket "${3:-}" "${4:-}" "${5:-}") || return 1
+    case ", $tk, " in *", \"$key\", "*) return 0 ;; esac
+    return 1
 }
 
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
@@ -943,7 +962,7 @@ go_nogo_after() {
                             kc=defect
                             while IFS= read -r kr; do
                                 [ -n "$kr" ] || continue
-                                if go_ruling_held "${1%/*}/specs/decisions/rulings-in-force.jsonl" "$kr"; then kc=authority; break; fi
+                                if go_ruling_held "${1%/*}/specs/decisions/rulings-in-force.jsonl" "$kr" "$2" "$3"; then kc=authority; break; fi
                             done <<< "$(printf '%s\n' "$5" | awk 'NR > 1 && NF == 2 && $1 == "ruling" { print $2 }')"
                         fi
                         case "$kc" in
