@@ -599,7 +599,7 @@ function reviewBytes(o: { keys: string[]; spec: string; plan?: string; verdicts:
   if (plan === spec) throw new Error(`${verb}: --plan is the spec; give the plan file`);
   const specPin = pinRead(spec, 'spec', verb);
   const planPin = pinRead(plan, 'plan', verb);
-  if (realpathSync(plan) === realpathSync(spec)) throw new Error(`${verb}: --plan is the spec; give the plan file`);
+  if (planIsSpec(plan, spec)) throw new Error(`${verb}: --plan is the spec; give the plan file`);
   const { verdicts, residuals, files } = readVerdicts(o.verdicts, verb, { required: ['SPEC'], allowed: ['PLAN'] },
     `${verb}: give exactly one SPEC verdict and at most one PLAN verdict`);
   const specVerdict = files.find((x) => x.kind === 'SPEC') as VerdictFile;
@@ -659,7 +659,7 @@ function liveOf(rows: ReleaseRecord[]): { live: ReleaseRecord[]; newest: (k: str
   const superseded = new Set(rows.flatMap((r) => r.supersedes ?? []));
   const live = rows.map((r, i) => ({ r, i })).filter(({ r }) => !superseded.has(r.id))
     .sort((a, b) => a.r.ts.localeCompare(b.r.ts) || a.i - b.i).map(({ r }) => r);
-  return { live, newest: (k: string) => live.filter((r) => r.keys?.includes(k)).at(-1) };
+  return { live, newest: (k: string) => live.filter((r) => ownsKey(r, k)).at(-1) };
 }
 
 function coveredBy(r: OperatorRow): string[] | null {
@@ -669,7 +669,7 @@ function coveredBy(r: OperatorRow): string[] | null {
 }
 
 function operatorSignedFor(r: OperatorRow, v: string, newest: ((k: string) => ReleaseRecord | undefined) | undefined): boolean {
-  if (r.keys?.includes(v) || !newest) return false;
+  if (ownsKey(r, v) || !newest) return false;
   const own = newest(v);
   return !!own && own.kind === 'spec' && staleReason(own) === null && signerOf(own, v) === 'operator' && own.spec_sha256 === r.spec_sha256;
 }
@@ -703,6 +703,42 @@ function staleReason(r: ReleaseRecord): string | null {
   return null;
 }
 
+export function ownsKey(r: Pick<OperatorRow, 'keys'>, k: string): boolean {
+  return r.keys?.includes(k) === true;
+}
+
+export function boundPlan(r: ReleaseRecord): { path: string; sha256: string } | null {
+  return typeof r.plan_sha256 === 'string' && r.plan_path ? { path: r.plan_path, sha256: r.plan_sha256 } : null;
+}
+
+export function planIsSpec(plan: string, spec: string): boolean {
+  return plan === spec || realpathSync(plan) === realpathSync(spec);
+}
+
+export function planBinding(r: ReleaseRecord, key: string, plan: string): { path: string; sha256: string } | { refused: string } {
+  if (!ownsKey(r, key)) return { refused: `the record ${r.id} is not ${key}'s own (it was reached through ${key}'s parent); sign ${key}'s own spec row, or give the parent key` };
+  const bp = boundPlan(r);
+  if (!bp) return { refused: `the record ${r.id} binds no plan hash; re-sign ${key} with --plan and --supersedes ${r.id}` };
+  let bound: string;
+  try {
+    if (planIsSpec(bp.path, r.spec_path ?? '')) return { refused: `the record ${r.id} binds the spec as its plan` };
+    bound = realpathSync(bp.path);
+  } catch (e) {
+    return { refused: `the bound plan ${bp.path} cannot be resolved: ${(e as Error).message}` };
+  }
+  let given: string;
+  try {
+    given = realpathSync(resolve(plan));
+  } catch (e) {
+    return { refused: `cannot resolve ${plan}: ${(e as Error).message}` };
+  }
+  if (given !== bound) return { refused: `${plan} resolves to ${given}, not the bound plan ${bound}` };
+  const got = pinnedSha(given);
+  if (!('sha256' in got)) return { refused: `cannot read ${given}` };
+  if (got.sha256 !== bp.sha256) return { refused: `${given} has sha256 ${got.sha256}, not the bound ${bp.sha256}` };
+  return { path: given, sha256: got.sha256 };
+}
+
 export const SPEC_CHECK_VERBS = ['SPEC ok', 'SPEC-STALE', 'NO-SPEC', 'SPEC-NEEDS-OPERATOR', 'SPEC-SIGNER-UNKNOWN'] as const;
 
 export function headerTickets(specText: string): string[] {
@@ -726,18 +762,20 @@ export function headerTickets(specText: string): string[] {
 }
 
 export function specCheck(env: Record<string, string | undefined>, keys: string[], mirrorRoot: string | null, opts: {
-  kinds?: OperatorKind[]; issues?: Map<string, IssueSnap> | null; records?: ReleaseRecord[]; signer?: SignerState; inheritParent?: boolean;
-} = {}): { lines: string[]; ok: boolean; warnings: string[]; answer: Map<string, SpecAnswer> } {
+  kinds?: OperatorKind[]; issues?: Map<string, IssueSnap> | null; records?: ReleaseRecord[]; signer?: SignerState; inheritParent?: boolean; plan?: string;
+} = {}): { lines: string[]; ok: boolean; warnings: string[]; answer: Map<string, SpecAnswer>; notes: string[] } {
   const kinds = opts.kinds ?? ['spec'];
   const records = (opts.records ?? readOperatorRecords(kinds, env)).filter((r) => kinds.includes(r.kind));
   const newestOf = kinds.map((kind) => liveOf(records.filter((r) => r.kind === kind)).newest);
   const issues = opts.issues !== undefined ? opts.issues : (mirrorRoot ? readMirror(mirrorRoot).issues : null);
   const warnings: string[] = [];
+  const notes: string[] = [];
+  let planOk = true;
   const answer = new Map<string, SpecAnswer>();
   let signerState = opts.signer;
   const specNewest = newestOf[kinds.indexOf('spec')];
   const signerRefusal = (k: string, r: ReleaseRecord, parent: string | null): { line: string; missing: string } | null => {
-    const signingKey = r.keys?.includes(k) || !parent ? k : parent;
+    const signingKey = ownsKey(r, k) || !parent ? k : parent;
     if (signerOf(r, signingKey) === 'operator') return null;
     const s = (signerState ??= readSignerState(env, mirrorRoot));
     if (!s.records.length && !s.unreadable) return null;
@@ -782,6 +820,15 @@ export function specCheck(env: Record<string, string | undefined>, keys: string[
           answer.set(k, { missing: refused.missing });
           return refused.line;
         }
+        const bp = boundPlan(fresh.r);
+        if (bp) notes.push(`PLAN ${k} ${bp.path} ${bp.sha256} ${fresh.r.id}`);
+        if (opts.plan !== undefined) {
+          const b = planBinding(fresh.r, k, opts.plan);
+          if ('refused' in b) {
+            notes.push(`PLAN-UNBOUND ${k} ${fresh.r.id} ${b.refused}`);
+            planOk = false;
+          }
+        }
         answer.set(k, { ok: true });
         return `SPEC ok ${k} ${fresh.r.spec_path} ${fresh.r.id}`;
       }
@@ -793,7 +840,7 @@ export function specCheck(env: Record<string, string | undefined>, keys: string[
       return `SPEC-STALE ${k}`;
     }
   });
-  return { lines, ok: lines.every((l) => l.startsWith('SPEC ok ')), warnings, answer };
+  return { lines, ok: planOk && lines.every((l) => l.startsWith('SPEC ok ')), warnings, answer, notes };
 }
 
 /**
