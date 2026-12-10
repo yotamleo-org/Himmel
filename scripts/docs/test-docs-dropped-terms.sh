@@ -336,9 +336,6 @@ docs/tooling-catalog.md	| Codex T3 thread (`codex-t3`) | T3 Code thread with the
 docs/tooling-catalog.md	  full-history copy); still, every subagent turn is a separate `gpt-6.1-sol`
 docs/tooling-catalog.md	`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`,
 docs/tooling-catalog.md	override, so a per-dispatch effort **downgrade does reach `gpt-6.1-sol`** (proxy
-docs/internals/lane-calibration.md	| claudex | gpt-6.1-sol | ticket 4940 |
-docs/internals/lane-calibration.md	| claudex | gpt-6-astra | ticket 4940 |
-docs/internals/lane-calibration.md	| claudex | gpt-6-sol | ticket 4940 |
 docs/internals/lane-calibration.md	| codex-t3 | gpt-6.1-sol | ticket 4940 |
 docs/internals/lane-calibration.md	| codex-t3 | gpt-6-astra | ticket 4940 |
 docs/internals/lane-calibration.md	| codex-t3 | gpt-6-sol | ticket 4940 |

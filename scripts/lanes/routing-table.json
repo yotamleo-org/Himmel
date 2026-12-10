@@ -13,10 +13,10 @@
   "efforts": ["low", "medium", "high", "xhigh"],
   "ladder": ["leaf:low", "leaf:medium", "standard:medium", "standard:high", "deep:medium", "deep:high", "top:medium", "top:high", "top:xhigh"],
   "chains": {
-    "impl": { "lanes": ["native", "antigravity-t3", "codex-t3", "grok-t3", "cursor-t3", "claudex"], "named_only": ["claudex"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "grok-t3": "native-spent", "cursor-t3": "native-spent", "claudex": "explicit-only" } },
-    "think": { "lanes": ["native", "antigravity-t3", "codex-t3", "grok-t3", "claudex"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "grok-t3": "native-spent", "claudex": "explicit-only" } },
-    "chief": { "lanes": ["native", "antigravity-t3", "codex-t3", "grok-t3", "claudex"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "grok-t3": "native-spent", "claudex": "explicit-only" } },
-    "helper": { "lanes": ["parent", "antigravity-t3", "codex-t3", "grok-t3", "cursor-t3", "claudex", "copilot-cli"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "grok-t3": "native-spent", "cursor-t3": "native-spent", "claudex": "explicit-only", "copilot-cli": "explicit-only" } },
+    "impl": { "lanes": ["native", "antigravity-t3", "codex-t3", "grok-t3", "cursor-t3"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "grok-t3": "native-spent", "cursor-t3": "native-spent" } },
+    "think": { "lanes": ["native", "antigravity-t3", "codex-t3", "grok-t3"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "grok-t3": "native-spent" } },
+    "chief": { "lanes": ["native", "antigravity-t3", "codex-t3", "grok-t3"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "grok-t3": "native-spent" } },
+    "helper": { "lanes": ["parent", "antigravity-t3", "codex-t3", "grok-t3", "cursor-t3", "copilot-cli"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "grok-t3": "native-spent", "cursor-t3": "native-spent", "copilot-cli": "explicit-only" } },
     "api": { "lanes": ["api"], "ends": "refusal" }
   },
   "resilience": {

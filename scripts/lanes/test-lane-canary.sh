@@ -68,18 +68,19 @@ if [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -q "launcher exit 3"; then ok "T
 out="$(run ok 10 --lanes openrouter)"; rc=$?
 if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q "openrouter *SKIP.*not configured" && [ ! -e "$T/launched.log" ]; then ok "T5 unconfigured lane SKIPs without launching"; else bad "T5 rc=$rc out=$out"; fi
 
-printf 'x\n' > "$T/claude-codex"; mkdir -p "$T/scripts"; : > "$T/scripts/claude-codex"
-run ok 10 --lanes native,claudex >/dev/null
-if grep -q "claude-haiku-5-5" "$T/launched.log" && [ "$(grep -c -- '--lane claudex' "$T/launched.log")" -eq 1 ] && ! grep -- '--lane claudex' "$T/launched.log" | grep -q haiku; then ok "T6 cheapest model per lane"; else bad "T6 launches: $(cat "$T/launched.log")"; fi
+export DEEPSEEK_API_KEY=canary-test
+run ok 10 --lanes native,deepseek >/dev/null
+ds_lines="$(grep -- '--lane deepseek' "$T/launched.log")"
+if grep -q "claude-haiku-5-5" "$T/launched.log" && [ "$(grep -c -- '--lane deepseek' "$T/launched.log")" -eq 1 ] && ! grep -q haiku <<<"$ds_lines"; then ok "T6 cheapest model per lane"; else bad "T6 launches: $(cat "$T/launched.log")"; fi
 
-run liveonly 2 --lanes claudex >/dev/null
-doc="$(ls "$T/root"/lane-canary-claudex-*.md 2>/dev/null | head -1)"
+run liveonly 2 --lanes deepseek >/dev/null
+doc="$(ls "$T/root"/lane-canary-deepseek-*.md 2>/dev/null | head -1)"
 if [ -n "$doc" ] && bash "$REPO/scripts/handover/chief-kit/brief-lint.sh" "$doc" 2>/dev/null && ! grep -q '@[A-Z]*@' "$doc" && grep -q "^resume_cwd: $T$" "$doc"; then ok "T7 rendered brief lints and has no placeholders"; else bad "T7 doc=$doc"; fi
 parsed="$(python3 -I -c 'import sys,yaml
 t=open(sys.argv[1],encoding="utf-8").read().split("\n---\n")[0].lstrip("-\n")
 try: print(yaml.safe_load(t)["description"],end="")
 except Exception: print("PARSE-ERROR",end="")' "$doc" 2>/dev/null)"
-case "$parsed" in "Lane canary (claudex): a no-op worker"*) ok "T7b the rendered front matter parses as YAML" ;; *) bad "T7b front matter parsed as: $parsed" ;; esac
+case "$parsed" in "Lane canary (deepseek): a no-op worker"*) ok "T7b the rendered front matter parses as YAML" ;; *) bad "T7b front matter parsed as: $parsed" ;; esac
 
 if [ -s "$T/cwd.log" ] && [ "$(sort -u "$T/cwd.log")" = "$(cd "$T" && pwd -P)" ]; then ok "T8 launched from the primary repo"; else bad "T8 cwd: $(cat "$T/cwd.log" 2>/dev/null)"; fi
 

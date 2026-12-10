@@ -388,10 +388,10 @@ test("a wrapper waiting on a pgrep -f pattern its own command spells is STUCK, l
   expect(b.processOrphans.map((p: any) => [p.pid, p.kind])).toEqual([[4245, "stuck"], [4246, "stuck"], [4247, "wait"], [4248, "orphan"], [4249, "orphan"], [4250, "stuck"], [4251, "orphan"], [4252, "orphan"], [4253, "orphan"], [4254, "stuck"], [4255, "stuck"], [4256, "stuck"], [4257, "stuck"], [4258, "stuck"]]);
 });
 
-test("a console whose operating contract names --lane claudex still reads lane native", async () => {
+test("a console whose operating contract names --lane openrouter still reads lane native", async () => {
   const s = boot();
   const file = join(s.dir, "handover", "yotam", "himmel", `${FLEET.console.name}.md`);
-  writeFileSync(file, `${ACTION_ZERO_DOC}\ndispatch the impl lane (headed-arm-worker.sh --lane claudex) for codex work\n`);
+  writeFileSync(file, `${ACTION_ZERO_DOC}\ndispatch the impl lane (headed-arm-worker.sh --lane openrouter) for free-model work\n`);
   const row = (await (await fleet(s.port)).json()).sessions.find((r: any) => r.name === FLEET.console.name);
   expect(row).toMatchObject({ lane: "native", laneFrom: "default" });
 });
@@ -416,14 +416,14 @@ test("a corrupt held lock directory is unknown, never proof the console released
   expect(b.sessions.find((r: any) => r.name === FLEET.console.name).lock).toBe("unknown");
 });
 
-test("claudex sessions retain their run, journal usage, console edge and bank lane", async () => {
+test("sessions under the legacy .claude-codex root retain their run, journal usage and console edge, and read lane native", async () => {
   const s = boot();
   renameSync(join(s.home, ".claude"), join(s.home, ".claude-codex"));
   mkdirSync(join(s.home, ".claude", "sessions"), { recursive: true });
   writeFileSync(join(s.home, ".claude", "sessions", `${FLEET.worker.pid}.json`), JSON.stringify({ sessionId: FLEET.idle.run, startedAt: "2000-01-01T00:00:00Z" }));
   writeFileSync(join(s.dir, "proc", String(FLEET.worker.pid), "environ"), `CLAUDE_CONFIG_DIR=${s.home}/.claude-codex\0`);
   const b = await (await fleet(s.port)).json();
-  expect(b.sessions.find((r: any) => r.pid === FLEET.worker.pid)).toMatchObject({ run: FLEET.worker.run, lane: "claudex", console: FLEET.console.name, usage: { calls: 3 } });
+  expect(b.sessions.find((r: any) => r.pid === FLEET.worker.pid)).toMatchObject({ run: FLEET.worker.run, lane: "native", console: FLEET.console.name, usage: { calls: 3 } });
   const response = await fetch(`http://127.0.0.1:${s.port}/api/agui/${FLEET.worker.run}`, { headers: { "X-Himmel-Token": TOKEN } });
   expect(response.status).toBe(200);
   await response.body?.cancel();
@@ -547,18 +547,18 @@ test("the codex bank row reads CODEX_USAGE_CACHE", async () => {
   expect((await (await fleet(s.port)).json()).banks.codex).toMatchObject({ weeklyPct: 47 });
 });
 
-test("a claudex worker renders lane, backend model, codex-bank cost row and eval row", async () => {
+test("an openrouter worker renders lane, backend model, unpriced cost row and eval row", async () => {
   const now = Date.now();
   const bankDir = mkdtempSync(join(tmpdir(), "agui-bank-")), bank = join(bankDir, "codex-bank.json");
   cleanups.push(() => rmSync(bankDir, { recursive: true, force: true }));
   const s = boot({ CODEX_USAGE_CACHE: bank });
   writeFileSync(bank, JSON.stringify({ capturedAt: new Date(now).toISOString(), limits: [{ limitId: "codex/primary", usedPercent: 46, windowDurationMins: 10080, resetsAt: now / 1000 + 86400 }] }));
-  writeFileSync(join(s.dir, "proc", String(FLEET.worker.pid), "environ"), `WORKER_SESSION_LANE=claudex\0HIMMEL_SESSION_MODEL=gpt-6.1-sol\0HIMMEL_CODEX_BANK_START=40@${now - 3600_000}\0`);
+  writeFileSync(join(s.dir, "proc", String(FLEET.worker.pid), "environ"), `WORKER_SESSION_LANE=openrouter\0HIMMEL_SESSION_MODEL=gpt-6.1-sol\0`);
   const b = await (await fleet(s.port)).json();
   const worker = b.sessions.find((r: any) => r.pid === FLEET.worker.pid);
-  expect(worker).toMatchObject({ lane: "claudex", laneFrom: "WORKER_SESSION_LANE", backendModel: "gpt-6.1-sol", usage: { costEq: null, calls: 3 } });
-  expect(worker.cost).toMatchObject({ lane: "claudex", bank: "codex", priced_by: "codex-bank", cost_eq: null, calls: 3, codex_used_pct_delta: 6 });
-  expect(worker.eval).toMatchObject({ lane: "claudex", denials: 1, denials_recovered: 0 });
+  expect(worker).toMatchObject({ lane: "openrouter", laneFrom: "WORKER_SESSION_LANE", backendModel: "gpt-6.1-sol", usage: { costEq: null, calls: 3 } });
+  expect(worker.cost).toMatchObject({ lane: "openrouter", bank: "openrouter", priced_by: "unpriced", cost_eq: null, calls: 3, codex_used_pct_delta: null });
+  expect(worker.eval).toMatchObject({ lane: "openrouter", denials: 1, denials_recovered: 0 });
   expect(b.banks.codex).toMatchObject({ weeklyPct: 46 });
   expect(b.sessions.find((r: any) => r.pid === FLEET.console.pid)).toMatchObject({ lane: "native", laneFrom: "default", cost: { priced_by: "claude-weights" } });
 });

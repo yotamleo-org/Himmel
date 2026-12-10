@@ -71,7 +71,6 @@ test("composeClaudexWorkerPrompt embeds minted session paths + the no-push/no-PR
   expect(p).toMatch(/never open a PR/i);
   expect(p).toMatch(/NEVER MUTATE THE STASH/);
   expect(p).toContain("refs/checkpoints/<slug>");
-  expect(p).toContain("Your backend model is gpt-6.2-sol");
   expect(p).toContain("slug-recognition artifact");
   expect(p).toContain("NOT an Anthropic model");
   expect(p).toContain("Summarize X");
@@ -900,87 +899,6 @@ test("parseClaudexArgs: --effort refuses max and ultra with a docs pointer, ever
     expect((ok as any).args.effort).toBe(v);
   }
 });
-
-test("parseClaudexArgs: --model accepts every allowed codex tier and refuses everything else", () => {
-  const prevOk = process.env.SUPPORTED_MODEL_OK;
-  const prevFile = process.env.SUPPORTED_MODELS_FILE;
-  delete process.env.SUPPORTED_MODEL_OK;
-  delete process.env.SUPPORTED_MODELS_FILE;
-  try {
-    for (const v of [
-      "gpt-6.2-sol", "gpt-6.2-astra",
-      "gpt-6.1-sol", "gpt-6.1-terra",
-      "gpt-6-sol", "gpt-6-astra", "gpt-6-luna",
-    ] as const) {
-      const ok = parseClaudexArgs(["p", "--model", v]);
-      expect(ok.ok).toBe(true);
-      expect((ok as any).args.model).toBe(v);
-    }
-
-    const prefixed = parseClaudexArgs(["p", "--model", "other-provider/gpt-6.2-sol"]);
-    expect(prefixed.ok).toBe(true);
-    expect((prefixed as any).args.model).toBe("gpt-6.2-sol");
-
-    const launcher = readFileSync(join(import.meta.dir, "../claude-codex"), "utf8");
-    const launcherModel = launcher.match(/^CODEX_MODEL="\$\{CODEX_MODEL:-([^}]+)\}"$/m)?.[1];
-    expect(launcherModel).toBeTruthy();
-    const current = parseClaudexArgs(["p", "--model", launcherModel!]);
-    expect(current.ok).toBe(true);
-    expect(composeClaudexWorkerPrompt("do X", join(tmpdir(), "cs", "test"), "claudex/test")).toContain(`Your backend model is ${launcherModel}`);
-
-    const retired = parseClaudexArgs(["p", "--model", "gpt-5.6-sol"]);
-    expect(retired.ok).toBe(false);
-    expect((retired as any).error).toContain("gpt-5.6-sol is not a supported model");
-    expect((retired as any).error).toContain("Nearest supported model: gpt-6.2-sol.");
-    expect((retired as any).error).toContain("SUPPORTED_MODEL_OK=1");
-
-    const unlisted = parseClaudexArgs(["p", "--model", "gpt-4o"]);
-    expect(unlisted.ok).toBe(false);
-    expect((unlisted as any).error).toContain("gpt-4o is not a supported model");
-    expect((unlisted as any).error).toContain("Nearest supported model: gpt-6.2-sol.");
-    expect((unlisted as any).error).toContain("SUPPORTED_MODEL_OK=1");
-
-    const nonCodex = parseClaudexArgs(["p", "--model", "claude-opus-5-5"]);
-    expect(nonCodex.ok).toBe(false);
-    expect((nonCodex as any).error).toContain("Nearest supported model: gpt-6.2-sol.");
-    expect((nonCodex as any).error).toContain("SUPPORTED_MODEL_OK=1");
-
-    const emptyLanes = checkClaudexModel("claude-opus-5-5", { env: {}, lanesPath: "/nonexistent/lanes.json" });
-    expect(emptyLanes.ok).toBe(false);
-    expect((emptyLanes as any).error).toContain("cannot verify claude-opus-5-5");
-    expect((emptyLanes as any).error).toContain("SUPPORTED_MODEL_OK=1");
-
-    const missingRefused = checkClaudexModel("gpt-6.2-sol", { env: {}, readerPath: "/nonexistent/supported-models.cjs" });
-    expect(missingRefused.ok).toBe(false);
-    expect((missingRefused as any).error).toContain("cannot verify gpt-6.2-sol");
-    expect((missingRefused as any).error).toContain("SUPPORTED_MODEL_OK=1");
-
-    const brokenReader = checkClaudexModel("gpt-6.2-sol", { env: {}, reader: {} as any });
-    expect(brokenReader.ok).toBe(false);
-    expect((brokenReader as any).error).toContain("cannot verify gpt-6.2-sol");
-
-    const bypassStderr: string[] = [];
-    const missingBypassed = checkClaudexModel("gpt-5.6-sol", {
-      env: { SUPPORTED_MODEL_OK: "1" },
-      reader: null,
-      writeStderr: (m) => bypassStderr.push(m),
-    });
-    expect(missingBypassed.ok).toBe(true);
-    expect(bypassStderr.join("\n")).toContain("supported-models: off (SUPPORTED_MODEL_OK=1): gpt-5.6-sol bypassed");
-
-    const trailing = parseClaudexArgs(["p", "--model"]);
-    expect(trailing.ok).toBe(false);
-    expect((trailing as any).error).toMatch(/--model requires a value/);
-
-    const noModel = parseClaudexArgs(["p"]);
-    expect(noModel.ok).toBe(true);
-    expect((noModel as any).args.model).toBeUndefined();
-  } finally {
-    if (prevOk !== undefined) process.env.SUPPORTED_MODEL_OK = prevOk;
-    if (prevFile !== undefined) process.env.SUPPORTED_MODELS_FILE = prevFile;
-  }
-});
-
 const NOW = Date.UTC(2026, 7, 17, 12, 0, 0);
 function bankCacheText(usedPct: number, extra: Record<string, unknown> = {}) {
   return JSON.stringify({
@@ -2087,12 +2005,6 @@ test("claudex session root: default is outside any .claude dir (a worker cannot 
     expect(out(["primary"])).toBe("/x/env/claudex-sessions");
     expect(out(["primary", "--no-env"])).toBe(claudexSessionRoots().primary);
   } finally { if (prev !== undefined) process.env.BRIDGE_ROOT = prev; }
-});
-
-test("the claudex model list is the model list of the claudex lane in the lane list", () => {
-  const lanes = JSON.parse(readFileSync(join(import.meta.dir, "..", "lanes", "lanes.json"), "utf8")).lanes;
-  const held = lanes.find((l: { id: string }) => l.id === "claudex").models.map((m: { id: string }) => m.id);
-  expect([...CODEX_MODELS]).toEqual(held);
 });
 
 test("seedWorktreeLocal: after the worktree step the local file carries the primary's trio and enabledPlugins", () => {

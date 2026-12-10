@@ -706,9 +706,9 @@ function seedStore(rows: object[]) {
   return { store, env: { HIMMEL_USAGE_STORE: store, PATH: process.env.PATH, HOME: join(dir, "h") } };
 }
 
-test("the cost page shows one unranked claudex launch", () => {
+test("the cost page shows one unranked codex launch", () => {
   const launch = call({
-    session: "claudex-fixture", call: "session", tool_use_id: "",
+    session: "codex-fixture", call: "session", tool_use_id: "",
     asked_model: "gpt-6.2-sol", effective_model: "gpt-6.2-sol",
     asked_effort: "medium", effective_effort: "unknown", drift: "unknown",
   });
