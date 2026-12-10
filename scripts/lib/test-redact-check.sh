@@ -66,7 +66,7 @@ else
         printf '%s\n' "$fin" | bash -c '. "$1" && redact_check' _ "$LIB" >/dev/null 2>&1
         rc=$?
         if [ "$fin" = "$fwant" ]; then want_flag=no; else want_flag=yes; fi
-        case "$rc" in 0) got_flag=no ;; 2|1|126|127) got_flag="error rc=$rc" ;; *) got_flag=yes ;; esac
+        case "$rc" in 0) got_flag=no ;; 1[0-9]|2[0-6]) got_flag=yes ;; *) got_flag="error rc=$rc" ;; esac
         if [ "$got_flag" = "$want_flag" ]; then pass "redact_check on fixture: $fin"; else fail "redact_check on fixture: $fin" "rc=$rc want flagged=$want_flag"; fi
     done < "$FIXTURES"
 fi

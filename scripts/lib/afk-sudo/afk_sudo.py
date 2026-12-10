@@ -1165,7 +1165,7 @@ _KEY = r"([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee
 _SP = r"[ \t\r\f\v]"
 _SEP = r"([\\\"']?" + _SP + r"*[:=]" + _SP + r"*"
 _FLAG = r"(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)(" + _SP + r"+|=)"
-_TAIL = r"""(?:[^ \t\r\f\v"']|"(?:\\.|[^"\\])*(?:"|\\?$)|'[^']*(?:'|$))*"""
+_TAIL = r"""(?:[^ \t\r\f\v"'\\]|\\.|"(?:\\.|[^"\\])*(?:"|\\?$)|'[^']*(?:'|$))*"""
 REDACT = [(re.compile(a), b) for a, b in (
     (r"gh[pousr]_[A-Za-z0-9]{20,}", "[REDACTED]"),
     (r"github_pat_[A-Za-z0-9_]{20,}", "[REDACTED]"),

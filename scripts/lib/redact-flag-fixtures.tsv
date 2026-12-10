@@ -20,6 +20,7 @@ run --password "alpha bravo"charlie"delta echo" --user alice	run --password "[RE
 run --token 'alpha bravo''charlie delta'x --user alice	run --token '[REDACTED]' --user alice
 run --password "alpha bravo"'charlie delta' --user alice	run --password "[REDACTED]" --user alice
 run --password "alpha bravo"charlie"delta echo	run --password "[REDACTED]"
+run --password "alpha bravo"\"charlie --user alice	run --password "[REDACTED]" --user alice
 # row 5: escaped quotes inside a double-quoted value
 run --password "alpha \"bravo\" charlie"	run --password "[REDACTED]"
 run --password "alpha \"bravo\" charlie" --user alice	run --password "[REDACTED]" --user alice
