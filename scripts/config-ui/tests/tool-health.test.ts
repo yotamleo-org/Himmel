@@ -48,6 +48,32 @@ test("three digests use weighted calls, not the mean of session percentages", ()
   expect(data.tools.find((r: any) => r.tool === "Bash").trend).toHaveLength(7);
 });
 
+test("a Claude journal's missing-tool calls and real tool names survive the digest, the ledger and the rollup", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tool-health-missing-")); dirs.push(dir);
+  const session = "48160000-0000-4000-8000-0000000000aa", lines: string[] = [];
+  const pair = (id: string, name: string, text: string) => {
+    lines.push(JSON.stringify({ type: "assistant", uuid: `a-${id}`, message: { model: "claude-sonnet-5-5", id: `msg_${id}`, role: "assistant", content: [{ type: "tool_use", id, name, input: {} }] }, sessionId: session, timestamp: "2026-10-07T12:00:01.000Z", isSidechain: false }));
+    lines.push(JSON.stringify({ type: "user", uuid: `u-${id}`, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: text, is_error: true }] }, sessionId: session, timestamp: "2026-10-07T12:00:02.000Z", isSidechain: false }));
+  };
+  pair("t1", "Grep", "<tool_use_error>Error: No such tool available: Grep. Grep is disabled for this session.</tool_use_error>");
+  pair("t2", "Grep", "Error: No such tool available: Grep");
+  pair("t3", "Glob", "Tool 'Glob' not found");
+  pair("t4", "Monitor", "Monitor crashed: the runner is gone");
+  const journalFile = join(dir, `${session}.jsonl`); writeFileSync(journalFile, lines.join("\n") + "\n");
+  const dig = Bun.spawnSync(["bun", resolve(import.meta.dir, "../../eval/worker-digest/worker-digest.ts"), "--transcript", journalFile], { env: isolated(dir) });
+  expect(dig.exitCode).toBe(0);
+  const file = join(dir, "digest.json"); writeFileSync(file, dig.stdout.toString());
+  const evals = join(dir, "eval.jsonl"), failures = join(dir, "fail.jsonl");
+  const rec = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", file, "--lane", "native", "--worker", "N9", "--failures-ledger", failures, "--eval-ledger", evals, "--state-dir", join(dir, "state")], { env: isolated(dir) });
+  expect(rec.exitCode).toBe(0);
+  const data = read({ HOME: dir, HIMMEL_EVAL_RUNS_LEDGER: evals, HIMMEL_WORKER_SESSION_FAILURES_LEDGER: failures, CLAUDE_CONFIG_DIR: join(dir, "claude-config") });
+  const tool = (n: string) => data.tools.find((r: any) => r.tool === n);
+  expect(tool("Grep")).toMatchObject({ calls: 2, failures: 0, errors: 0, rate: 0, error_rate: 0 });
+  expect(tool("Glob")).toMatchObject({ calls: 1, failures: 0, errors: 0, rate: 0 });
+  expect(tool("Monitor")).toMatchObject({ calls: 1, failures: 1, errors: 1, rate: 1 });
+  expect(tool("other")).toBeUndefined();
+});
+
 test("lane filters and comparisons use per-lane call totals; recovery excludes unknown rows", () => {
   const env = seed(), data = read(env, new URLSearchParams({ lane: "native", days: "30" }));
   expect(data.tools.find((r: any) => r.tool === "Bash")).toMatchObject({ calls: 20, failures: 4, rate: 0.2, recovery_rate: 1 });
