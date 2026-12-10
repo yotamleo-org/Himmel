@@ -19,6 +19,10 @@ bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '
 
 SCRIPT_LIST=$(sed -n '/^SCRIPTS = \[/,/^\]/p' "$GEN" | grep -o '"scripts/[^"]*"' | tr -d '"')
 
+named_script_paths() {
+    grep -oE '(^|[^[:alnum:]_./}$-]|\.\./)(\./)?scripts/[A-Za-z0-9_./-]+' | sed -E 's/^\.\.\///; s/^[^s.]//; s/^\.\///'
+}
+
 mkfix() {
     local d="$TMP/$1" files
     mkdir -p "$d/docs" "$d/marketplace/.claude-plugin" "$d/scripts/lanes" "$d/.claude" || return 1
@@ -34,7 +38,7 @@ mkfix() {
         p="${p%%[.,]}"
         [ -e "$ROOT/$p" ] && [ ! -e "$d/$p" ] || continue
         if [ -d "$ROOT/$p" ]; then mkdir -p "$d/$p"; else mkdir -p "$(dirname "$d/$p")" && : >"$d/$p"; fi
-    done < <(grep -oE '(^|[^[:alnum:]_./}$-])(\./)?scripts/[A-Za-z0-9_./-]+' "$ROOT/docs/tooling-catalog.md" | sed -E 's/^[^s.]//; s/^\.\///')
+    done < <(named_script_paths <"$ROOT/docs/tooling-catalog.md")
     echo "$d"
 }
 
@@ -174,9 +178,29 @@ else
     bad "rel-link: fixture" "could not build the fixture"
 fi
 
+# shellcheck disable=SC2016
+got=$(printf 'See [x](../scripts/lib/rel-only.sh) and `scripts/a/b.sh`, ./scripts/c.sh ok\n' | named_script_paths | tr '\n' ' ')
+if [ "$got" = "scripts/lib/rel-only.sh scripts/a/b.sh scripts/c.sh " ]; then
+    ok "fixture: a ../scripts relative link is extracted as a path to stub"
+else
+    bad "fixture: a ../scripts relative link is extracted as a path to stub" "got: $got"
+fi
+
+if d=$(fixture qprose); then
+    if printf '\nIs it scripts/ghost-prose.sh? Or (scripts/ghost-prose2.sh?) too.\n' >>"$d/docs/tooling-catalog.md"; then
+        expect_fail "existence: a missing script followed by a prose ? still fails" "$d" "names scripts/ghost-prose.sh, which does not exist"
+        expect_fail "existence: a missing script followed by ?) still fails" "$d" "names scripts/ghost-prose2.sh, which does not exist"
+    else
+        bad "qprose: fixture" "could not append to the fixture page"
+    fi
+else
+    bad "qprose: fixture" "could not build the fixture"
+fi
+
 if d=$(fixture qglob); then
-    printf '\nGlob form scripts/test-?.sh is not a path.\n' >>"$d/docs/tooling-catalog.md"
-    if bash "$GEN" --check --root "$d" >/dev/null 2>&1; then
+    if ! printf '\nGlob form scripts/test-?.sh and scripts/test-??.sh is not a path.\n' >>"$d/docs/tooling-catalog.md"; then
+        bad "qglob: fixture" "could not append to the fixture page"
+    elif bash "$GEN" --check --root "$d" >/dev/null 2>&1; then
         ok "existence: a ? glob is not read as a missing path"
     else
         bad "existence: a ? glob is not read as a missing path"

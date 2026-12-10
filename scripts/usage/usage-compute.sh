@@ -1,39 +1,6 @@
 #!/usr/bin/env bash
-# scripts/usage/usage-compute.sh -- per-ticket usage records, computed once,
-# append-only. Joins two computations that used to live apart:
-#   1. per-session tokens   -- scripts/lib/usage-attribution.sh output
-#   2. CR rounds / verdicts -- the CR critic ledger (scripts/cr/ledger-append.sh)
-# Both read local files and fail closed. A third, opt-in join
-# adds PR/CI facts from gh when --repo is given; it fails closed too: any gh
-# failure aborts the WHOLE run before anything is appended, and a record never
-# stores null for an unknown fact.
-# into ONE record per ticket (schema: docs/internals/usage-records.md).
-#
-# Usage:
-#   usage-compute.sh [--projects <dir>] [--ledger <file>] [--store <dir>]
-#                    [--range KEY-a..KEY-b | --tickets K1,K2]
-#                    [--since <iso>] [--repo OWNER/NAME [--gh <executable>]]
-#                    [--budget-seconds <n>] [--max-windows <n>] [--print]
-#
-# It also appends `phase-cost` rows (one per day, session and phase, see
-# docs/internals/usage-records.md); those ignore --since and the ticket selectors.
-#
-# The build runs in windows: the sessions (a top-level transcript with its
-# subagents) whose files changed since the last run, grouped by the local day of
-# their newest file, newest day first. Each window appends its phase-cost rows, replaces
-# its transcripts' call states and emitted maps and moves <store>/build-checkpoint.json
-# in one commit (a .commit journal); the ticket records follow
-# when no window is left, so a reader never sees a ticket's partial total. A run
-# starts no new window once --budget-seconds (default 240, 0 = no bound) have
-# passed or --max-windows windows are done, and a run that is stopped or killed
-# resumes at the first window it did not commit. --print and --repo run one
-# window over everything that changed (--repo keeps its all-or-nothing join).
-#
-# Default appends changed records to <store>/records.jsonl; --print writes the
-# records to stdout and touches no store. A record carries ids and numbers
-# only -- never message text -- and no compute timestamp, so a rerun on the
-# same inputs is byte-identical and an unchanged record is not re-appended.
-#
+# scripts/usage/usage-compute.sh -- per-ticket usage records, computed once, append-only (schema: docs/internals/usage-records.md).
+# Joins per-session tokens with CR ledger rounds; --repo adds gh PR/CI facts. Fails closed: a gh failure aborts before any append. Usage: [--projects <dir>] [--ledger <file>] [--store <dir>] [--range KEY-a..KEY-b | --tickets K1,K2] [--since <iso>] [--repo OWNER/NAME [--gh <exe>]] [--budget-seconds <n> (default 240, 0 = no bound)] [--max-windows <n>] [--max-units-per-commit <n> (default 40, 0 = one commit per day)] [--print]; appends changed records to <store>/records.jsonl (--print writes them to stdout and touches no store); also appends `phase-cost` rows, which ignore --since and the ticket selectors.
 # Platform guard: pure bash 3.2-safe + jq.
 set -euo pipefail
 
@@ -57,6 +24,7 @@ REPO=""
 GH=""
 BUDGET=240
 MAXWIN=0
+MAXUNITS=40
 
 need_val() { [ -n "${2:-}" ] || die "$1 needs a non-empty value"; }
 
@@ -72,12 +40,14 @@ while [ $# -gt 0 ]; do
     --gh)       need_val "$@"; GH="$2"; shift 2 ;;
     --budget-seconds) need_val "$@"; BUDGET="$2"; shift 2 ;;
     --max-windows)    need_val "$@"; MAXWIN="$2"; shift 2 ;;
+    --max-units-per-commit) need_val "$@"; MAXUNITS="$2"; shift 2 ;;
     --print)    PRINT=1; shift ;;
     *) die "unknown argument: $1" ;;
   esac
 done
 [[ "$BUDGET" =~ ^[0-9]+$ ]] || die "--budget-seconds must be a whole number of seconds (0 = no bound): $BUDGET"
 [[ "$MAXWIN" =~ ^[0-9]+$ ]] || die "--max-windows must be a whole number (0 = no limit): $MAXWIN"
+[[ "$MAXUNITS" =~ ^[0-9]+$ ]] || die "--max-units-per-commit must be a whole number (0 = one commit per day): $MAXUNITS"
 
 if [ -n "$GH" ] && [ -z "$REPO" ]; then die "--gh needs --repo"; fi
 if [ -n "$REPO" ]; then
@@ -367,7 +337,7 @@ if [ "${#TFILES[@]}" -gt 0 ]; then
   printf '%s\0' "${TFILES[@]}" | xargs -0 stat "${SFMT[@]}" > "$WORK/inv.txt" || die "cannot read the transcripts' sizes"
 fi
 # shellcheck disable=SC2016  # jq's own $vars
-jq -nRc --slurpfile ck "$WORK/ck-in.json" --arg root "$PROJECTS" --argjson single "$([ "$PRINT" = 1 ] || [ -n "$REPO" ] && echo true || echo false)" '
+jq -nRc --slurpfile ck "$WORK/ck-in.json" --arg root "$PROJECTS" --argjson cap "$MAXUNITS" --argjson single "$([ "$PRINT" = 1 ] || [ -n "$REPO" ] && echo true || echo false)" '
 def ukey: if test("^[A-Za-z0-9.-][A-Za-z0-9._-]{0,99}$") then . else null end;
 [ inputs | capture("^(?<s>[0-9]+) (?<m>[0-9]+) (?<p>.*)$")
   | (.p | ltrimstr($root + "/")) as $rel | ($rel | split("/")) as $c
@@ -382,7 +352,10 @@ def ukey: if test("^[A-Za-z0-9.-][A-Za-z0-9._-]{0,99}$") then . else null end;
 | [ $units[] | select($done[.unit].fp != .fp) ] as $dirty
 | (($done | keys) - ($units | map(.unit))) as $gone
 | ( if $single then [ { day: "all", units: ($dirty | sort_by(.unit)) } | select((.units | length) > 0) ]
-    else ($dirty | group_by(.day) | reverse | map({ day: .[0].day, units: sort_by(.unit) })) end ) as $wins
+    else ($dirty | group_by(.day) | reverse
+          | map({ day: .[0].day, units: sort_by(.unit) }
+                | if $cap > 0 then . as $w | [ range(0; ($w.units | length); $cap) as $i | { day: $w.day, units: $w.units[$i:$i + $cap] } ] else [.] end)
+          | add // []) end ) as $wins
 | ( if ($wins | length) == 0 and ($gone | length) > 0 then [ { day: "removed", units: [] } ] else $wins end )
 | to_entries[] | .value + { gone: (if .key == 0 then $gone else [] end) }' "$WORK/inv.txt" > "$WORK/windows.jsonl" \
   || die "cannot plan the windows"
@@ -417,7 +390,8 @@ jq -Rn '[inputs | split("\t") | { key: .[0], value: { m: (if .[1] == "" then nul
   "$WORK/pins.tsv" > "$WORK/rj-pins.json" || die "cannot read the agent definitions in $RAGENTS"
 if [ "$PRINT" != 1 ] && [ -f "$FILE" ]; then
   # shellcheck disable=SC2016  # jq's own $vars
-  jq -n 'reduce (inputs | select(.kind == "route-call")) as $r ({}; .[$r.session + "|" + $r.tool_use_id] = ($r | tojson))' "$FILE" > "$WORK/rlast.json" \
+  { LC_ALL=C grep -a '"kind":"route-call"' "$FILE" || [ $? -eq 1 ]; } \
+    | jq -n 'reduce (inputs | select(.kind == "route-call")) as $r ({}; .[$r.session + "|" + $r.tool_use_id] = ($r | tojson))' > "$WORK/rlast.json" \
     || die "cannot read the stored route-call rows in $FILE"
 else echo '{}' > "$WORK/rlast.json"; fi
 
@@ -439,29 +413,37 @@ def drift($am; $ae; $em; $ee):
   else (($am != null) and (($em | lc | contains($am | lc)) | not)) as $md
     | (($ae != null) and ($ee != $ae)) as $ed
     | if $md and $ed then "both" elif $md then "model" elif $ed then "effort" else "none" end end;
-def mk($day; $tu; $call; $at; $src; $rid; $rule; $am; $ae; $eff):
+def tier: lc | if contains("haiku") then "haiku" elif contains("sonnet") then "sonnet" elif contains("opus") then "opus" elif contains("fable") then "fable" else null end;
+def rank: { haiku: 1, sonnet: 2, opus: 3, fable: 4 }[.];
+def pin_drift($pt; $em):
+  ($em | if . == "unknown" then null else tier end) as $et
+  | if $pt == null or $et == null then null elif ($et | rank) > ($pt | rank) then "over" elif ($et | rank) < ($pt | rank) then "under" else "none" end;
+def mk($day; $tu; $call; $at; $src; $rid; $rule; $am; $ae; $pm; $eff):
   ($eff.m // "unknown") as $em | ($eff.e // "unknown") as $ee
+  | ($pm | if . == null then null else tier end) as $pt
   | { kind: "route-call", day: $day, session: $session, tool_use_id: $tu, call: $call }
     + (if $at then { agent_type: $at } else {} end)
     + { ask_source: $src, route_id: $rid }
     + (if $rule then { rule: $rule } else {} end)
     + (if $am then { asked_model: $am } else {} end) + (if $ae then { asked_effort: $ae } else {} end)
-    + { effective_model: $em, effective_effort: $ee, drift: drift($am; $ae; $em; $ee) };
+    + { effective_model: $em, effective_effort: $ee, drift: drift($am; $ae; $em; $ee) }
+    + (if $pt then { pin_tier: $pt } else {} end)
+    + { pin_drift: pin_drift($pt; $em) };
 ( $launch[$session] ) as $l
 | ( if $l != null and $l.launched != null then $l.launched[0:10] else ((if $first == "" then null else $first end) // $top.ts // "")[0:10] end ) as $sday
 | ( if $l == null or $l.model == null or $l.model == "default" then null else $l.model end ) as $lm
 | ( if $l != null and $l.route_id != "none" then $led.by_route[$l.route_id] else null end ) as $lr
-| ( if $lr != null then mk($sday; ""; "session"; null; "ledger"; $l.route_id; $lr.rule; $lr.model; $lr.effort; $top)
-    else mk($sday; ""; "session"; null; (if $l then "launch" else "none" end); ($l.route_id // "none"); null; $lm; ($l.asked_effort // null); $top) end ),
+| ( if $lr != null then mk($sday; ""; "session"; null; "ledger"; $l.route_id; $lr.rule; $lr.model; $lr.effort; null; $top)
+    else mk($sday; ""; "session"; null; (if $l then "launch" else "none" end); ($l.route_id // "none"); null; $lm; ($l.asked_effort // null); null; $top) end ),
   ( $calls[] as $c
     | ( $led.by_tool[$c.id // ""] ) as $r
     | ( $pins[($c.st // $c.meta_type // "")] ) as $pin
     | ( $c.st // (if $c.meta_type == "" then null else $c.meta_type end) ) as $at
     | (if $c.n != null then { calls: $c.n, calls_over_100k: $c.o } else {} end) as $cnt
-    | ( if $r != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "ledger"; $r.route_id; $r.rule; $r.model; $r.effort; $c.eff)
-        elif $c.model != null or $c.effort != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "call"; "none"; null; $c.model; $c.effort; $c.eff)
-        elif $pin != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "pin"; "none"; null; $pin.m; $pin.e; $c.eff)
-        else mk($c.ts[0:10]; $c.id; "helper"; $at; "none"; "none"; null; null; null; $c.eff) end ) + $cnt )'
+    | ( if $r != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "ledger"; $r.route_id; $r.rule; $r.model; $r.effort; $pin.m; $c.eff)
+        elif $c.model != null or $c.effort != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "call"; "none"; null; $c.model; $c.effort; $pin.m; $c.eff)
+        elif $pin != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "pin"; "none"; null; $pin.m; $pin.e; $pin.m; $c.eff)
+        else mk($c.ts[0:10]; $c.id; "helper"; $at; "none"; "none"; null; null; null; null; $c.eff) end ) + $cnt )'
 
 helper_counts() {
   { grep -a '"type":"assistant"' "$1" || true; } | jq -Rsc '[split("\n")[] | fromjson? | select((.message | type) == "object" and .message.id != null and .message.model != "<synthetic>")]
@@ -664,7 +646,8 @@ build_window() {
       cp "$WORK/records.jsonl" "$WORK/tappend.jsonl"
     else
       if [ -f "$FILE" ]; then
-        jq -n 'reduce (inputs | select(.ticket != null and .digest != null)) as $r ({}; .[$r.ticket] = $r.digest)' "$FILE" > "$WORK/last.json" \
+        { LC_ALL=C grep -a '"digest"' "$FILE" || [ $? -eq 1 ]; } \
+          | jq -n 'reduce (inputs | select(.ticket != null and .digest != null)) as $r ({}; .[$r.ticket] = $r.digest)' > "$WORK/last.json" \
           || die "cannot read the stored digests in $FILE"
       else echo '{}' > "$WORK/last.json"; fi
       jq -c --slurpfile last "$WORK/last.json" 'select($last[0][.ticket] != .digest)' "$WORK/records.jsonl" > "$WORK/tappend.jsonl"

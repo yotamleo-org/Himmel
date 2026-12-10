@@ -473,6 +473,22 @@ a tick waits up to TICK_DOCTOR_WAIT_SEC (default 3) for it, else answers from th
 next tick folds the finished run in. chief-wait.sh wakes once per id new to its marker and keeps its
 saved set on ?.
 
+`ACTION unsigned-design <KEY> (<document>): ...` is one line per design a WARN row of the doctor's
+C119 check names (a design marked READY-TO-SIGN with no sign record); `ACTION unsigned-build <KEY> (...)` is
+the same for C120 (an open core ticket in phase:build with no sign record). Route each to the live
+signing chief, else the main chief. The tick runs `himmel-doctor.sh --only C119,C120 --json` (the
+script TICK_UNSIGNED_CMD, default the doctor above) each wake, bounded by tick_bound 20 s, and
+only while TICK_DOCTOR_TTL_MIN is above 0; a doctor overflow item `+N more` prints as one line, `ACTION unsigned-design: +N more (...)`;
+a doctor that errors, times out or is missing prints nothing. OK and INFO rows print nothing.
+
+untracked=<n>[?] is the count of `# orphan session|pr|finished <...>` lines of orphan-scan.sh (a live
+session or open PR the fleet manifest does not list, or a live worker whose PR merged), printed one per
+line beside the ACTION lines. When TICK_ORPHAN_CMD names orphan-scan.sh (chief-wait.sh sets it; unset means off)
+the tick runs `$TICK_ORPHAN_CMD --fleet $WORKERS_FROM --self $HIMMEL_CONSOLE_NAME` each wake, bounded by
+tick_bound 30 s, only with --workers-from and only while TICK_DOCTOR_TTL_MIN is above 0. `?` after the count means the scan was incomplete (exit 3 or a timeout): the
+lines shown are what could be read. `untracked=!` means the scan refused (exit 2, a usage or config fault) and printed nothing. Absent when the scan is off or found nothing. chief-wait.sh wakes once
+per new line, clears its saved set when the field is absent and keeps it on `?` and on `!`.
+
 crfirst=#<pr>:<reason>:<age>[,...] is the non-fork PR heads whose heavy-CI `ci:go`
 label the reviewer gate has not released, with the hold reason, plus `#<pr>:manual-release` for
 a head labelled by hand. The tick calls scripts/lib/cr-first-release.sh once per unreleased head
@@ -4538,6 +4554,45 @@ if [ "$doctor_ttl" -gt 0 ] && [ -f "$doctor_cmd" ] && command -v jq >/dev/null 2
     fi
     case "$doctor_val" in ""|*[!0-9A-Za-z_,?.-]*) ;; *) doctor_tail=" doctor=$doctor_val" ;; esac
 fi
+unsigned_lines=""
+unsigned_cmd="${TICK_UNSIGNED_CMD:-$doctor_cmd}"
+if [ "$doctor_ttl" -gt 0 ] && [ -f "$unsigned_cmd" ] && command -v jq >/dev/null 2>&1; then
+    # swallow-ok: a doctor that errors, times out or prints no rows reads as nothing to say
+    unsigned_rows="$(timeout -k 2 "$(tick_bound 20)" bash "$unsigned_cmd" --only C119,C120 --json --no-color </dev/null 2>/dev/null | sed -n '/^{/p')" || unsigned_rows=""  # gnu-ok: console kit is Linux-only
+    # swallow-ok: unparsable rows read as nothing to say
+    unsigned_msgs="$(printf '%s\n' "$unsigned_rows" | jq -r 'select(type == "object" and .sev == "WARN" and (.id == "C119-unsigned-ready" or .id == "C120-build-unsigned")) | "\(.id)\t\(.msg)"' 2>/dev/null)" || unsigned_msgs=""
+    while IFS=$'\t' read -r unsigned_id unsigned_msg; do
+        [ -n "$unsigned_id" ] || continue
+        unsigned_list="$(printf '%s\n' "$unsigned_msg" | sed -e 's/^.*(spec-check NO-SPEC)[^:]*: //' -e 's/; /\n/g')"
+        while IFS= read -r unsigned_item; do
+            [ -n "$unsigned_item" ] || continue
+            case "$unsigned_item" in
+                '+'[0-9]*' more') unsigned_lines+="ACTION unsigned-design: $unsigned_item (bash $unsigned_cmd --only C119,C120 lists them)"$'\n'; continue ;;
+            esac
+            case "$unsigned_id" in
+                C119*) unsigned_lines+="ACTION unsigned-design $unsigned_item: marked READY-TO-SIGN with no sign record: route a SIGN-REQUEST to the live signing chief, else the main chief"$'\n' ;;
+                *) unsigned_lines+="ACTION unsigned-build $unsigned_item: open core ticket in phase:build with no sign record: route a SIGN-REQUEST to the live signing chief, else the main chief"$'\n' ;;
+            esac
+        done <<< "$unsigned_list"
+    done <<< "$unsigned_msgs"
+fi
+untracked_summary=""
+untracked_lines=""
+untracked_cmd="${TICK_ORPHAN_CMD:-}"
+if [ "$doctor_ttl" -gt 0 ] && [ -n "$untracked_cmd" ] && [ -n "$WORKERS_FROM" ] && [ -r "$WORKERS_FROM" ] && [ -f "$untracked_cmd" ] && command -v jq >/dev/null 2>&1; then
+    untracked_rc=0
+    # swallow-ok: the rc is kept; 0 is a complete scan, 2 a usage refusal that prints nothing, any other rc a partial one
+    untracked_out="$(timeout -k 2 "$(tick_bound 30)" bash "$untracked_cmd" --fleet "$WORKERS_FROM" ${HIMMEL_CONSOLE_NAME:+--self "$HIMMEL_CONSOLE_NAME"} --repo "$REPO" </dev/null 2>/dev/null)" || untracked_rc=$?  # gnu-ok: console kit is Linux-only
+    if [ "$untracked_rc" -eq 2 ]; then
+        untracked_summary="!"
+    else
+        untracked_lines="$(printf '%s\n' "$untracked_out" | grep '^# orphan ')" || untracked_lines=""  # swallow-ok: no orphan line is grep's no-match rc
+        untracked_n=0
+        [ -z "$untracked_lines" ] || untracked_n="$(printf '%s\n' "$untracked_lines" | wc -l | tr -d ' ')"
+        [ "$untracked_n" -eq 0 ] || untracked_summary="$untracked_n"
+        [ "$untracked_rc" -eq 0 ] || untracked_summary="$untracked_n?"
+    fi
+fi
 crfirst_tail=""
 crfirst_alerts=""
 if [ -n "$crfirst_rows" ] && [ -z "${pr_read_failed:-}" ] && [ "$pr_repo" = "$REPO" ] && [ -f "$HERE/../../lib/cr-first-release.sh" ]; then
@@ -5266,6 +5321,7 @@ else
     compact_field tracker "$tracker_summary"
     compact_field vault "$vault_summary"
     compact_field cloud "$cloud_summary"
+    compact_field untracked "$untracked_summary"
     compact_field orphans-wip "$orphans_wip"
     compact_field orphans-wip-age "$orphans_wip_age"
     compact_field pool "$pool_summary"
@@ -5352,6 +5408,8 @@ else
         printf 'ACTION holdout=%s: an idle worker holds on an outside event; have it WRAP with what it owes written down, then bash %q watch %q add <pr> --head <sha> --comments <n> --reviews <n> and close-wrapped-worker.sh --fleet %q <doc> (chief-wait wakes you as WAKE pr-watch)\n' \
             "$holdout_summary" "$HERE/fleet-manifest.sh" "${WORKERS_FROM:-<manifest>}" "${WORKERS_FROM:-<manifest>}"
     fi
+    [ -z "$unsigned_lines" ] || printf '%s' "$unsigned_lines"
+    [ -z "$untracked_lines" ] || printf '%s\n' "$untracked_lines"
     while IFS= read -r crfirst_line; do
         [ -n "$crfirst_line" ] || continue
         printf 'ACTION cr-first %s\n' "$crfirst_line"

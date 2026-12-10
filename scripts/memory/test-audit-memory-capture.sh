@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/memory/audit-memory-capture.sh.
-#
-# Timestamps are generated at runtime — a hardcoded 2026-07-16/17 record falls
-# outside the trailing window within a week and the tripwire/window cases then
-# fail forever. MEMORY_AUDIT_SKIP_QMD=1 in run() keeps these cases hermetic
-# (otherwise check 5 would query the real qmd index and go machine-dependent).
 set -uo pipefail
 
 AUDIT="$(cd "$(dirname "$0")" && pwd)/audit-memory-capture.sh"
@@ -298,5 +293,21 @@ ll "$PP" "no-such-commit"
 assert_rc "P4 an unknown base exits 2" 2 "$LL_RC"
 ll "$LV" "$PPC"
 assert_rc "P5 a commit that is not in the store's repo exits 2" 2 "$LL_RC"
+
+OTHER="$SB/other-repo"; mkdir -p "$OTHER"
+git -C "$OTHER" init -q . && git -C "$OTHER" config user.email t@example.invalid && git -C "$OTHER" config user.name t
+printf 'other\n' > "$OTHER/o.md"; git -C "$OTHER" add -A && git -C "$OTHER" commit -q -m other-seed
+printf 'hub body\n' > "$PP/hub.md"
+for gv in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; do
+    case "$gv" in
+        GIT_DIR) gval="$OTHER/.git" ;;
+        GIT_WORK_TREE) gval="$OTHER" ;;
+        GIT_INDEX_FILE) gval="$OTHER/.git/index" ;;
+    esac
+    printf -- '- [Hub](hub.md) — keep\n' > "$PP/MEMORY.md"
+    LL_OUT="$(env "$gv=$gval" MEMDIR="$PP" LUNA_VAULT_PATH="$VAULT" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" --lost-lines "$PPC" 2>/dev/null)"; LL_RC=$?
+    assert_rc "G1 --lost-lines with $gv exported at another repo exits 1" 1 "$LL_RC"
+    assert_rc "G1 $gv: prints the dropped line from the store's commit" 0 "$([ "$LL_OUT" = "- old fact line" ] && echo 0 || echo 1)"
+done
 
 exit "$FAILED"

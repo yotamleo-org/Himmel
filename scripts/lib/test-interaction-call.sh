@@ -609,6 +609,15 @@ check "IC8i no helper ran" "$(nlines "$STUB_CALLS")" 0
 le "IC8i returns by T_end" "$EL" 17
 contains "IC8i log write skipped with one warning" "$ERR" "gate log not written"
 check "IC8i dir gone" "$(percall_gone && echo yes)" yes
+printf '#!/bin/sh\nif [ "${1:-}" = +%%s ]; then c=$(cat "%s" 2>/dev/null || echo 0); c=$((c + 1)); echo $c > "%s"; r=$("%s" +%%s); if [ "$c" -ge 4 ]; then echo $((r + 40)); else echo $r; fi; exit 0; fi\nexec "%s" "$@"\n' "$TOP/date.cnt" "$TOP/date.cnt" "$(command -v date)" "$(command -v date)" > "$SHIM/date"; chmod +x "$SHIM/date"
+: > "$STUB_CALLS"; rm -f "$TOP/date.cnt"
+cl8 2
+rm -f "$SHIM/date"
+check "IC8k child skipped" "$IC_REASON" blocked-retry:gate-timeout
+check "IC8k no helper ran" "$(nlines "$STUB_CALLS")" 0
+le "IC8k returns by T_end" "$EL" 17
+check "IC8k dir gone with the budget spent" "$(percall_gone && echo yes)" yes
+lacks "IC8k no directory-left warning" "$ERR" "per-call directory left"
 if [ -x "${BASH32:-/nonexistent}" ] && [ "$("$BASH32" -c 'echo ${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}')" = 32 ]; then
   set_gate enforce 'sleep 30'
   OUT32=$("$BASH32" -c ". \"$A/scripts/lib/interaction-call.sh\"; interaction_call merge-on-green $RUN call acme/repo 7 $H40 main 2; echo \"\$IC_REASON\"" 2> /dev/null)

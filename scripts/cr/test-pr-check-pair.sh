@@ -648,6 +648,52 @@ for f in "$CLAUDE_RUNBOOK" "$CODEX_SKILL"; do
     fi
 done
 
+for rel in .claude/commands/pr-check.md .agents/skills/pr-check/SKILL.md marketplace/plugins/himmel-ops/skills/pr-check/SKILL.md; do
+    f="$ROOT/$rel"
+    if grep -qF 'no_marker_review=yes' "$f" && grep -qF 'origin/<base>' "$f"; then
+        pass "$rel: (xiii) names no_marker_review=yes and origin/<base>"
+    else
+        fail "$rel: (xiii) does not name both no_marker_review=yes and origin/<base> -- a repo with no review marker gets a different answer here than in the other two texts"
+    fi
+    need_otherwise=1
+    case "$rel" in marketplace/*) need_otherwise=0 ;; esac
+    xiii_bad=$(awk -v need="$need_otherwise" '
+        function flush(   rest, off, t, before, n, seg) {
+            if (para == "") return
+            off = 0; rest = para
+            while ((t = index(rest, "nothing to do")) > 0) {
+                before = substr(para, 1, off + t - 1)
+                n = index(before, "no_marker_review")
+                if (n == 0) { print "a paragraph says nothing to do without naming no_marker_review earlier"; }
+                else if (need == 1) {
+                    seg = substr(before, n)
+                    if (index(seg, "Otherwise") == 0) print "a paragraph says nothing to do with no Otherwise after no_marker_review"
+                }
+                off += t + 12
+                rest = substr(para, off + 1)
+            }
+            para = ""
+        }
+        /^[[:space:]]*$/ { flush(); next }
+        { para = (para == "" ? $0 : para "\n" $0) }
+        END { flush() }
+    ' "$f")
+    if [ -z "$xiii_bad" ]; then
+        pass "$rel: (xiii) every nothing-to-do paragraph names no_marker_review first"
+    else
+        fail "$rel: (xiii) $(printf '%s' "$xiii_bad" | sort -u | tr '\n' ';')"
+    fi
+done
+xiii_sect=$(awk '/^## 5\./ { on = 1; next } on && /^## / { exit } on { print }' "$CODEX_SKILL")
+xiii_donot=$(printf '%s\n' "$xiii_sect" | grep -n 'do not invoke' | head -1 | cut -d: -f1)
+xiii_nomk=$(printf '%s\n' "$xiii_sect" | grep -n 'no marker to clear' | head -1 | cut -d: -f1)
+xiii_clear=$(printf '%s\n' "$xiii_sect" | grep -n '^[[:space:]]*bash "<himmel_dir>/scripts/cr/clear-review-marker.sh"' | head -1 | cut -d: -f1)
+if [ -n "$xiii_donot" ] && [ -n "$xiii_nomk" ] && [ -n "$xiii_clear" ] && [ "$xiii_donot" -lt "$xiii_clear" ] && [ "$xiii_nomk" -lt "$xiii_clear" ]; then
+    pass ".agents/skills/pr-check/SKILL.md: (xiii) step 5 says do not invoke and no marker to clear before the clear-review-marker.sh command"
+else
+    fail ".agents/skills/pr-check/SKILL.md: (xiii) step 5 lacks 'do not invoke' or 'no marker to clear' before the clear-review-marker.sh command line (do-not-invoke=${xiii_donot:-none} no-marker=${xiii_nomk:-none} clear=${xiii_clear:-none})"
+fi
+
 if driver_out="$(bash "$ROOT/scripts/ci/check-doc-byte-budgets.sh" .claude/commands/pr-check.md 2>&1)"; then
     printf '%s\n' "$driver_out"
     pass "pr-check.md driver is within its byte budget"

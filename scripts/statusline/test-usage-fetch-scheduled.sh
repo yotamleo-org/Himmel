@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# test-usage-fetch-scheduled.sh — GATE: prove the OAuth usage
-# fetch reaches the network and finds a credential from the UNATTENDED
-# scheduler context, not merely an operator shell (spec A5).
-# NETWORK + CREDENTIAL required -> SKIP_LIST on bare CI.
+# test-usage-fetch-scheduled.sh — GATE: prove the OAuth usage fetch reaches the network and finds a credential
+# from the UNATTENDED scheduler context (spec A5). NETWORK + CREDENTIAL required -> SKIP_LIST on bare CI.
 set -uo pipefail
 if ! command -v jq >/dev/null 2>&1; then
   echo "FAIL: jq is required to validate the unattended usage fetch" >&2

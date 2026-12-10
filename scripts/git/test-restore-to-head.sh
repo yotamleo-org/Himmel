@@ -1,20 +1,5 @@
 #!/usr/bin/env bash
 # Hermetic tests for restore-to-head.sh.
-#
-# WHY THIS EXISTS: `git checkout -- <path>` is a settings.json `deny` entry
-# (.claude/settings.json:108) and `git restore` falls through unmatched to
-# the classifier, resolving as a silent headless DENY. Neither
-# is a sanctioned way for a worker to run the RED half of a TDD control (restore
-# a tracked file to HEAD, run the suite, expect the predicted failure).
-# restore-to-head.sh is the sanctioned shape: it does the same restore but
-# saves the outgoing content first (a plain copy, not a diff), so the discard is
-# recoverable, and it refuses everything
-# bare checkout would silently accept (globs, untracked paths, paths outside
-# the current worktree).
-#
-# Runs in a throwaway PRIMARY repo plus a linked WORKTREE built under
-# mktemp -d, never the real repo, so it never touches real history.
-#
 # Platform guard: pure git + POSIX shell, bash 3.2+.
 set -uo pipefail
 

@@ -1149,7 +1149,7 @@ for v in "**GO** for head \`$A12\`." "**GO** for head \`$A12\`" "**NO-GO** for h
     got=$(jp15); [ "$got" = "0|" ] || fail "15 P3: '$v' written after the dispatch answers the marker: $got"
 done
 rm -rf "$S15/verdicts"; rec12h "$S15/verdicts" qp judge "**GO** for head \`$A12\`." "$AT15" "" e
-got=$(jp15); [ "$got" = "0|" ] || fail "15 P3: a GO written in the dispatch's own second answers the marker: $got"
+got=$(jp15); [ "$got" = "$OPEN15" ] || fail "15 P3: a GO written in the dispatch's own second does not answer the marker: $got"
 p4_15() {
     rm -rf "$S15/verdicts"; rec12h "$S15/verdicts" qp judge "**GO** for head \`$5\`." "$2" "$3" e "$4"
     got=$(jp15); [ "$got" = "$OPEN15" ] || fail "15 P4: $1 does not answer the marker: $got"

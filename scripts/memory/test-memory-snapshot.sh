@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/memory/memory-snapshot.sh (take | verify | restore --expect).
-#
-# Synthetic fixtures only, in a sandbox store; nothing here reads or writes a
-# real memory dir. Every run of the script under test sees a PATH WITHOUT
-# sha256sum plus a `shasum -a 256` shim (the stock-macOS shape), so the suite
-# also proves the hashing goes through scripts/lib/sha256-bin.sh.
-#
-# Roles in restore: B = the before-snapshot, C = the checkpoint (--expect),
-# L = the live store.
 set -uo pipefail
 
 SNAPSHOT="$(cd "$(dirname "$0")" && pwd)/memory-snapshot.sh"
@@ -212,6 +204,30 @@ gitfresh; rm -f "$MEM/.git/info/exclude"; rmdir "$MEM/.git/info"; w a.md alpha-d
 snap take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; assert_rc "G5 take --pre-pass, capture log not ignored" 0 "$?"
 ok "G5 the capture log still stays out of the commit" test -z "$(git -C "$MEM" ls-tree --name-only HEAD .capture-log.jsonl)"
 ok "G5 the dirty file is in the commit" test "$(git -C "$MEM" show HEAD:a.md)" = alpha-dirty
+
+OTHER="$SB/other"
+otherfresh() {
+    rm -rf "$OTHER"; mkdir -p "$OTHER"
+    git -C "$OTHER" init -q . && git -C "$OTHER" config user.email t@example.invalid && git -C "$OTHER" config user.name t
+    printf 'other\n' > "$OTHER/o.md"; git -C "$OTHER" add -A && git -C "$OTHER" commit -q -m other-seed
+}
+for gv in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; do
+    case "$gv" in
+        GIT_DIR) gval="$OTHER/.git" ;;
+        GIT_WORK_TREE) gval="$OTHER" ;;
+        GIT_INDEX_FILE) gval="$OTHER/.git/index" ;;
+    esac
+    gitfresh; otherfresh; w a.md alpha-dirty
+    n0="$(git -C "$MEM" rev-list --count HEAD)"; o0="$(git -C "$OTHER" rev-parse HEAD)"; oi0="$(git -C "$OTHER" ls-files --stage)"
+    env "$gv=$gval" PATH="$BIN" MEMDIR="$MEM" "$BASH" "$SNAPSHOT" take "$SNAPS/A" --pre-pass slim >/dev/null 2>&1; rc=$?
+    assert_rc "E1 take --pre-pass with $gv exported at another repo" 0 "$rc"
+    ok "E1 $gv: the store got the pre-pass commit" test "$(git -C "$MEM" log -1 --format=%s)" = "pre-pass slim"
+    ok "E1 $gv: the commit holds the dirty file" test "$(git -C "$MEM" show HEAD:a.md)" = alpha-dirty
+    ok "E1 $gv: the store gained exactly one commit" test "$(git -C "$MEM" rev-list --count HEAD)" = "$((n0 + 1))"
+    ok "E1 $gv: the other repo's HEAD is unmoved" test "$(git -C "$OTHER" rev-parse HEAD)" = "$o0"
+    ok "E1 $gv: the other repo's index is untouched" test "$(git -C "$OTHER" ls-files --stage)" = "$oi0"
+    ok "E1 $gv: the other repo's tree is clean" test "$(git -C "$OTHER" status --porcelain 2>&1; echo rc=$?)" = "rc=0"
+done
 
 ok "P1 sha256sum hidden from the script's PATH" test -z "$(PATH="$BIN"; command -v sha256sum)"
 ok "P1 the shasum shim was used" test -s "$SB/shasum.log"

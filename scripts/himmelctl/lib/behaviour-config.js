@@ -14,13 +14,66 @@ function confLocalPath(options) {
   return `${confPath(options)}.local`;
 }
 
+const BLANKS = /^[ \t\r\n\v\f]+|[ \t\r\n\v\f]+$/g;
+const CONF_CLASS_KEYS = new Set(
+  require('./config-keys.json').keys.filter((k) => k.class === 'config' && !k.envOnly).map((k) => k.name),
+);
+
+function stripComment(v) {
+  let quote = '';
+  let started = false;
+  let escaped = false;
+  for (let i = 0; i < v.length; i += 1) {
+    const c = v[i];
+    if (!started) {
+      if (c === ' ' || c === '\t') continue;
+      started = true;
+      if (c === '"' || c === "'") { quote = c; continue; }
+    }
+    if (quote) {
+      if (quote === '"' && escaped) { escaped = false; continue; }
+      if (quote === '"' && c === '\\') { escaped = true; continue; }
+      if (c === quote) quote = '';
+      continue;
+    }
+    if (c === '#' && i > 0 && (v[i - 1] === ' ' || v[i - 1] === '\t')) return v.slice(0, i);
+  }
+  return v;
+}
+
+function parseConf(text, { raw = false } = {}) {
+  const out = Object.create(null);
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    if (line === '' || line[0] === '#') continue;
+    const eq = line.indexOf('=');
+    if (eq === -1) continue;
+    const key = line.slice(0, eq).replace(BLANKS, '');
+    if (key in out) continue;
+    let value = stripComment(line.slice(eq + 1)).replace(BLANKS, '');
+    if (!raw && value.length >= 2 && (value[0] === '"' || value[0] === "'") && value[value.length - 1] === value[0]) {
+      value = value.slice(1, -1);
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+function readConf(file, opts) {
+  try {
+    return parseConf(fs.readFileSync(file, 'utf8'), opts);
+  } catch (e) {
+    return null;
+  }
+}
+
 function configFiles(options = {}, key) {
   const conf = confPath(options);
   const local = confLocalPath(options);
   const env = options.env || process.env;
-  const name = env.HIMMEL_PROFILE || (readParsed(local) || {}).HIMMEL_PROFILE;
+  const name = env.HIMMEL_PROFILE || (readConf(local, { raw: true }) || {}).HIMMEL_PROFILE;
   let profile;
-  if (key === 'JIRA_BASE_URL' && name && !name.startsWith('.') && /^[A-Za-z0-9._-]+$/.test(name)) {
+  if (CONF_CLASS_KEYS.has(key) && name && !name.startsWith('.') && /^[A-Za-z0-9._-]+$/.test(name)) {
     try {
       const target = path.resolve(path.dirname(conf), fs.readlinkSync(conf));
       profile = path.join(path.dirname(target), 'profiles', `${name}.conf`);
@@ -40,20 +93,30 @@ function readParsed(file) {
   return probesLib.parseDotEnv(raw);
 }
 
+function layers(options, key, legacyEnvFile) {
+  const out = configFiles(options, key).map((file) => ({ file, read: () => readConf(file) }));
+  if (legacyEnvFile) out.push({ file: legacyEnvFile, read: () => readParsed(legacyEnvFile) });
+  return out;
+}
+
 function readConfigVar(key, legacyEnvFile, options) {
-  for (const file of [...configFiles(options, key), legacyEnvFile]) {
-    if (!file) continue;
-    const parsed = readParsed(file);
+  for (const { file, read } of layers(options, key, legacyEnvFile)) {
+    const parsed = read();
     if (parsed && parsed[key]) return { value: parsed[key], file };
   }
   return { value: '', file: confPath(options) };
 }
 
+function envOrConf(key, options = {}) {
+  const env = options.env || process.env;
+  if (env[key]) return env[key];
+  try { return readConfigVar(key, null, options).value; } catch (e) { return ''; }
+}
+
 function layersSetting(key, legacyEnvFile, options) {
   const files = [];
-  for (const file of [...configFiles(options, key), legacyEnvFile]) {
-    if (!file) continue;
-    const parsed = readParsed(file);
+  for (const { file, read } of layers(options, key, legacyEnvFile)) {
+    const parsed = read();
     if (parsed && parsed[key]) files.push(file);
   }
   return files;
@@ -61,13 +124,25 @@ function layersSetting(key, legacyEnvFile, options) {
 
 function writeTarget(key) {
   const local = confLocalPath();
-  const parsed = readParsed(local);
-  return parsed && parsed[key] ? local : confPath();
+  const parsed = readConf(local);
+  if (parsed === null) {
+    let exists = true;
+    try { fs.statSync(local); } catch (e) { exists = false; }
+    if (exists) return local;
+  } else if (parsed[key]) {
+    return local;
+  }
+  const profile = configFiles({}, key).find((f) => f !== local && f !== confPath());
+  const profileParsed = profile ? readConf(profile) : null;
+  return profileParsed && profileParsed[key] ? local : confPath();
 }
 
 function upsertConfEntries(link, entries, dropKeys) {
   const file = linkTarget(link);
-  const isKey = (l, k) => l.trimStart().startsWith(`${k}=`);
+  const isKey = (l, k) => {
+    const eq = l.indexOf('=');
+    return eq !== -1 && l.slice(0, eq).replace(BLANKS, '') === k;
+  };
   let lines = [];
   try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
@@ -116,4 +191,4 @@ function confPathOk(v) {
     && v === v.trim() && path.posix.normalize(v) === v;
 }
 
-module.exports = { confPath, confLocalPath, readConfigVar, layersSetting, writeTarget, upsertConfEntries, confPathOk };
+module.exports = { confPath, confLocalPath, readConfigVar, envOrConf, layersSetting, writeTarget, upsertConfEntries, confPathOk };

@@ -555,7 +555,7 @@ Companion plugins — read the **Install method** column carefully (different so
 | Plugin | Repo (pinned) | Install method | Why |
 |--------|--------------|----------------|-----|
 | `obsidian` (kepano) | [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills) — NOT in himmel marketplace | `/plugin install obsidian@obsidian-skills` (kepano's own marketplace) | Provides `obsidian-markdown` skill that `/triage-clips` can use for OFM syntax. **Recommended, not required** — conservative-subset fallback is documented in the command body. *(Not himmel-pinned: a bare-SHA pin isn't installable and kepano publishes no tags.)* |
-| `claude-obsidian` (AgriciDaniel) | [AgriciDaniel/claude-obsidian](https://github.com/AgriciDaniel/claude-obsidian) @ tag `v3.0.1` in himmel marketplace.json | `/plugin install claude-obsidian` from himmel marketplace | `wiki-query` optionally powers richer Phase 4 Related Notes traversal. Optional. *(The vendor fork was retired at v2.2.0 once upstream absorbed its delta; the pin now points directly at upstream.)* |
+| `claude-obsidian` (AgriciDaniel) | [AgriciDaniel/claude-obsidian](https://github.com/AgriciDaniel/claude-obsidian) @ tag `v3.1.0` in himmel marketplace.json | `/plugin install claude-obsidian` from himmel marketplace | `wiki-query` optionally powers richer Phase 4 Related Notes traversal. Optional. *(The vendor fork was retired at v2.2.0 once upstream absorbed its delta; the pin now points directly at upstream.)* |
 
 ## Usage
 

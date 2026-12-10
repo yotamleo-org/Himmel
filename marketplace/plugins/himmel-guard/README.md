@@ -35,11 +35,13 @@ runtime; himmel's reconcile reads it as an override input and copies the
 
 ## Layout
 
-The hook and its libraries are copies of `scripts/hooks/` and
+The hook and its libraries are snapshot copies of files in `scripts/hooks/` and
 `scripts/guardrails/` in the harness, placing the guardrails library under hooks/guardrails/ so the
-hook resolves it from its own directory. Only ticket references in
-comments were removed from the two `hooks/lib/` files; the code is identical. Every path in `hooks/hooks.json`
-is rooted at `${CLAUDE_PLUGIN_ROOT}`; nothing reaches `$CLAUDE_PROJECT_DIR`.
+hook resolves it from its own directory. Nothing keeps the copies in step, so they can lag the harness
+files. `hooks/translate-tool-call.sh` exists only in this plugin: it runs the guard on a payload in
+Claude's shape. Every path in `hooks/hooks.json` is rooted at `${CLAUDE_PLUGIN_ROOT}`; the one read of
+`$CLAUDE_PROJECT_DIR` is the check of the project's `.claude/settings.json`, and when that file already wires
+`block-destructive-commands.sh` the plugin hook exits 0 without running, so the guard fires once.
 The harness keeps its own wiring: this plugin copies the hook, it does not move it.
 
 ## Test

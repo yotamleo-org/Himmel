@@ -150,6 +150,7 @@ cat > "$tmp/bus" <<'STUB'
 #!/usr/bin/env bash
 [ "${STUB_BUS_FAIL:-0}" = 1 ] && { echo "bus: no such peer" >&2; exit 1; }
 [ "$1" = send ] || exit 2
+[ -z "${STUB_BUS_LAND_FROM:-}" ] || { mkdir -p "$STUB_BUS_LAND_TO" && cp -R "$STUB_BUS_LAND_FROM"/. "$STUB_BUS_LAND_TO"/; } || exit 1
 if [ "${STUB_BUS_TOKFAIL:-0}" = 1 ]; then
     echo send >> "$STUB_BUS_DIR/sends"
     case "$3" in "${TMPDIR:-/tmp}"/*) ;; *) exit 2 ;; esac
@@ -162,6 +163,7 @@ echo "sent #7 to $2"
 STUB
 cat > "$tmp/census" <<'STUB'
 #!/usr/bin/env bash
+[ -z "${STUB_CENSUS_LAND_FROM:-}" ] || { mkdir -p "$STUB_CENSUS_LAND_TO" && cp -R "$STUB_CENSUS_LAND_FROM"/. "$STUB_CENSUS_LAND_TO"/; } || exit 1
 [ -z "${STUB_SESSION-x}" ] || printf '4242\t%s\tclaude-sonnet-5-5\t\n' "${STUB_SESSION:-@@KP@@-1-N1-feature-2026-10-31}"
 STUB
 sed -i.kpbak "s/@@KP@@/$KP/g" "$tmp/census"; rm -f "$tmp/census".kpbak  # prim-ok: test fixture placeholder fill
@@ -1084,7 +1086,8 @@ mkdir -p "$AGT/scripts/handover/chief-kit"
 for e in "$REALTREE"/scripts/*; do [ "${e##*/}" = handover ] || ln -s "$e" "$AGT/scripts/${e##*/}"; done
 for e in "$REALTREE"/scripts/handover/*; do [ "${e##*/}" = chief-kit ] || ln -s "$e" "$AGT/scripts/handover/${e##*/}"; done
 for e in "$REALTREE"/scripts/handover/chief-kit/*; do [ "${e##*/}" = go.sh ] || ln -s "$e" "$AGT/scripts/handover/chief-kit/${e##*/}"; done
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nexec bash "%s" "$@"\n' "$tmp/ag-argv.log" "$REALTREE/scripts/handover/chief-kit/go.sh" > "$AGT/scripts/handover/chief-kit/go.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n[ -z "${STUB_GOLAND_FROM:-}" ] || { mkdir -p "$STUB_GOLAND_TO" && cp -R "$STUB_GOLAND_FROM"/. "$STUB_GOLAND_TO"/; } || exit 1\nexec bash "%s" "$@"\n' "$tmp/ag-argv.log" "$REALTREE/scripts/handover/chief-kit/go.sh" > "$AGT/scripts/handover/chief-kit/go.sh"
+check "AG1 the wrapper parses" "$(bash -n "$AGT/scripts/handover/chief-kit/go.sh" && echo ok)" "ok"
 gofresh; rm -f "$tmp/ag-argv.log"
 OUT=$(bash "$AGT/scripts/handover/chief-kit/auto-go.sh" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
 check    "AG1 the GO act: exit 0" "$RC" "0"
@@ -1255,15 +1258,101 @@ E1SCR="$(. "$HERE/../../lib/himmel-tmp.sh" && himmel_judge_scratch_root)" || { e
 [ -d "$E1SCR" ] || (umask 077; mkdir -p "$E1SCR") || { echo "FAIL: cannot create $E1SCR" >&2; exit 1; }
 E1EV="$(mktemp -d "$E1SCR/auto-go-e1.XXXXXX")" || { echo "FAIL: mktemp -d in $E1SCR failed" >&2; exit 1; }
 printf 'the E1 judge read the PR\n' > "$E1EV/evidence.md"
+sleep 1
 bash "$HERE/write-verdict.sh" je77a GO "$SHA" --pr 77 --evidence-file "$E1EV/evidence.md" --model m --effort e >/dev/null 2>"$tmp/e1wv.err"; E1RC=$?
 rm -rf "$E1EV"
 check    "11785-E1 the real writer records the GO" "$E1RC" "0"
-check    "11785-E1 the writer removed the marker" "$([ -e "$PDIR/77.$SHA.je77a" ] && echo kept || echo removed)" "removed"
+check    "11785-E1 the writer keeps the marker" "$([ -e "$PDIR/77.$SHA.je77a" ] && echo kept || echo removed)" "kept"
 run 77 "$SHA"
 sent     "11785-E1 auto-go sends the GO once the verdict landed" "$SHA" none
 cp "$tmp/e1marker" "$PDIR/77.$SHA.je77a"
 run --dry-run 77 "$SHA"
 would    "11785-E1 a leftover marker the real record answers holds nothing" "$SHA"
+
+wrun() { OUT=$(bash "$AGT/scripts/handover/chief-kit/auto-go.sh" --doc "$CHIEF" --fleet "$FLEET" --worker N1 "$@" 2>&1); RC=$?; }
+mkdir -p "$tmp/rmshim"; REAL_RM="$(command -v rm)"
+printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" != "%s" ] || exit 1; done\nexec %s "$@"\n' "$GOF" "$REAL_RM" > "$tmp/rmshim/rm"
+chmod +x "$tmp/rmshim/rm"
+W4LINE="ESCALATE auto-go 9 GO file $GOF stands unsent after a failed withdraw: delete it now, silent-go-merge.sh may merge on it after 45 min (judge qw marked for head ${SHA:0:8})"
+
+gofresh; rm -rf "$tmp/goland"; pending qw "$SHA" "$((PNOW - 60))" "$tmp/goland"
+STUB_GOLAND_FROM="$tmp/goland" STUB_GOLAND_TO="$PDIR" wrun 77 "$SHA"
+esc      "12288-R1 a marker landing while go.sh writes the GO" 5
+contains "12288-R1 the third read withdraws" "$OUT" "ESCALATE auto-go 5 judge-pending: GO withdrawn, nothing sent: judge qw was marked for head ${SHA:0:8} while the GO was being written"
+check    "12288-R1 no GO file is left" "$(gofile)" "no"
+check    "12288-R1 nothing sent on the bus" "$(bust)" "none"
+check    "12288-R1 the audit row is an escalate" "$(q '.outcome')" "escalate"
+check    "12288-R1 the audit row names no GO file" "$(q '.go_file // "null"')" "null"
+
+gofresh; pending qs "$SHA" "$((PNOW - 60))"; vat qs "**GO** for head \`$SHA\`." "$(PAT "$((PNOW - 60))")"; run 77 "$SHA"
+esc      "12288-R2 a verdict in the dispatch's own second does not answer" 5
+contains "12288-R2 the refusal is judge-pending" "$OUT" "ESCALATE auto-go 5 judge-pending: judge qs"
+
+gofresh; rm -rf "$tmp/goland"; pending qm "$SHA" "$((PNOW - 60))" "$tmp/goland"
+grep -v '^spec: ' "$tmp/goland/77.$SHA.qm" > "$tmp/cut"; mv "$tmp/cut" "$tmp/goland/77.$SHA.qm"
+STUB_GOLAND_FROM="$tmp/goland" STUB_GOLAND_TO="$PDIR" wrun 77 "$SHA"
+esc      "12288-R3 an unreadable marker at the third read" 5
+contains "12288-R3 the GO is withdrawn" "$OUT" "ESCALATE auto-go 5 cannot read the judge-pending markers (GO withdrawn, nothing sent): "
+check    "12288-R3 no GO file is left" "$(gofile)" "no"
+check    "12288-R3 nothing sent on the bus" "$(bust)" "none"
+
+gofresh; rm -rf "$tmp/goland"; pending qw "$SHA" "$((PNOW - 60))" "$tmp/goland"
+PATH="$tmp/rmshim:$PATH" STUB_GOLAND_FROM="$tmp/goland" STUB_GOLAND_TO="$PDIR" wrun 77 "$SHA"
+check    "12288-R4 a GO file that cannot be deleted: exit 10" "$RC" "10"
+check    "12288-R4 the whole check-9 line, action before cause" "$(grep -c -xF -e "$W4LINE" <<< "$OUT")" "1"
+check    "12288-R4 the audit row is an escalate at 9" "$(last_row | jq -r '[.checks[] | select(.result == "fail")][0].n')" "9"
+check    "12288-R4 the GO file stands" "$(gofile)" "yes"
+check    "12288-R4 nothing sent on the bus" "$(bust)" "none"
+check    "12288-R4 the audit row names the standing file" "$(q '.go_file')" "$GOF"
+
+run 77 "$SHA"
+check    "12288-R11 after a failed withdraw, an open marker: exit 10" "$RC" "10"
+contains "12288-R11 the first read refuses" "$OUT" "ESCALATE auto-go 5 judge-pending: judge qw was dispatched for head ${SHA:0:8}"
+check    "12288-R11 nothing sent while the marker is open" "$(bust)" "none"
+vat qw "**GO** for head \`$SHA\`." "$(PAT "$((PNOW - 30))")"; run 77 "$SHA"
+check    "12288-R11 after the verdict: exit 10" "$RC" "10"
+contains "12288-R11 the reconcile refuses the standing file" "$OUT" "ESCALATE auto-go 9 GO already exists at $GOF"
+check    "12288-R11 nothing sent after the verdict" "$(bust)" "none"
+
+gofresh; verdict qj "**GO** for head \`$JUDGED\`."; rm -rf "$tmp/goland"; pending qw "$NDOC" "$((PNOW - 60))" "$tmp/goland"
+STUB_CENSUS_LAND_FROM="$tmp/goland" STUB_CENSUS_LAND_TO="$PDIR" STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC"
+esc      "12288-R5 a carried GO is withdrawn too" 5
+contains "12288-R5 the third read refuses" "$OUT" "GO withdrawn, nothing sent: judge qw was marked for head ${NDOC:0:8} while the GO was being written"
+check    "12288-R5 no GO file is left" "$(gofile "$HANDOVER_DIR/.locks/go/77.$NDOC")" "no"
+check    "12288-R5 nothing sent on the bus" "$(bust)" "none"
+
+gofresh; wrun 77 "$SHA"
+sent     "12288-R6 no marker: the wrapper path still sends" "$SHA" none
+check    "12288-R6 the re-read is logged" "$(q '.checks[] | select(.n == 9) | .reason')" "judge-pending re-read after the GO write: none open"
+
+gofresh; STUB_BUS_TOKFAIL=1 run 77 "$SHA"
+check    "12288-R6b bus failed: exit 11" "$RC" "11"
+contains "12288-R6b the check-9 reason starts with the re-read" "$(q '.checks[] | select(.n == 9) | .reason')" "judge-pending re-read after the GO write: none open; GO written; bus: "
+
+gofresh; rm -rf "$tmp/goland"; pending qw "$SHA" "$((PNOW - 60))" "$tmp/goland"
+STUB_GOLAND_FROM="$tmp/goland" STUB_GOLAND_TO="$PDIR" wrun 77 "$SHA"
+check    "12288-R7 setup: withdrawn" "$(gofile)" "no"
+vat qw "**GO** for head \`$SHA\`." "$(PAT "$((PNOW - 30))")"; run 77 "$SHA"
+sent     "12288-R7 a re-run after the verdict lands sends the GO" "$SHA" none
+
+gofresh; rm -rf "$tmp/goland"; pending qw "$SHA" "$((PNOW - 60))" "$tmp/goland"
+STUB_SESSION='' STUB_GOLAND_FROM="$tmp/goland" STUB_GOLAND_TO="$PDIR" wrun 77 "$SHA"
+esc      "12288-R8 no live session: the GO is still withdrawn" 5
+lacks    "12288-R8 no GO-WRITTEN line" "$OUT" "GO-WRITTEN "
+lacks    "12288-R8 no SENDMESSAGE line" "$OUT" "SENDMESSAGE to="
+check    "12288-R8 no GO file is left" "$(gofile)" "no"
+
+gofresh; rm -rf "$tmp/goland"; pending qw "$SHA" "$((PNOW - 60))" "$tmp/goland"
+STUB_CENSUS_LAND_FROM="$tmp/goland" STUB_CENSUS_LAND_TO="$PDIR" run 77 "$SHA"
+esc      "12288-R9 a marker landing during the session lookup" 5
+contains "12288-R9 the third read withdraws" "$OUT" "ESCALATE auto-go 5 judge-pending: GO withdrawn, nothing sent: judge qw was marked for head ${SHA:0:8}"
+check    "12288-R9 no GO file is left" "$(gofile)" "no"
+check    "12288-R9 nothing sent on the bus" "$(bust)" "none"
+
+gofresh; rm -rf "$tmp/goland"; pending qw "$SHA" "$((PNOW - 60))" "$tmp/goland"
+STUB_BUS_LAND_FROM="$tmp/goland" STUB_BUS_LAND_TO="$PDIR" run 77 "$SHA"
+sent     "12288-R10 a marker landing during the bus send does not stop the GO (D6 residual)" "$SHA" none
+check    "12288-R10 the marker did land" "$([ -e "$PDIR/77.$SHA.qw" ] && echo yes || echo no)" "yes"
 
 if [ "$fails" -eq 0 ]; then echo "test-auto-go.sh: all rows passed"; exit 0; fi
 echo "test-auto-go.sh: $fails row(s) failed: $failrows" >&2

@@ -1,6 +1,7 @@
 import { appendChain, type Chain } from './ledger.js';
 import { type Admission } from '../commands/admissions-ledger.js';
 import { terminalOf, unknownState, type ReleaseState } from './reducer.js';
+import { decisionDrift, decisionStatus, type StatusRow } from './decision-drift.js';
 import { asksOperator } from './operator-work.js';
 import type { EventRow, IssueSnap, Lease, OperatorRow, RequestRow, RulingRow } from './types.js';
 import { factsOf, latestOrEmpty, ownerGone, type RefusedAsk, refusedAsks } from './request-queue.js';
@@ -27,6 +28,8 @@ export interface StateOut extends ReleaseState {
   unfinished_rulings: UnfinishedRuling[];
   /** Required-remainder children (request evidence `remainder: true`) of an open current-version parent that are open outside the version. A read of existing evidence: it admits nothing. */
   remainder_conflicts: RemainderConflict[];
+  /** Placement decisions the mirror shows unmatched; null when the mirror or a ledger cannot be read. A mirror read, not live: `jira release drift` reads Jira. */
+  decision_drift: StatusRow[] | null;
 }
 
 export interface PriorityReview { key: string; ruling: string; ground: string }
@@ -150,11 +153,12 @@ export function state(ctx: Ctx): StateOut {
   const empty = {
     admissions_today: {}, lease: null, requests: { open: [], claimed: [], oldest_open: null, pending_keys: [] }, current: null,
     heads: { rulings: '', operator: '', events: '', requests: '', mirror: null }, priority_review: [], chief_placements: [], asks_apart: [],
-    refused_asks: [], words_records: [], asks_operator_keys: [], unfinished_rulings: [], remainder_conflicts: [],
+    refused_asks: [], words_records: [], asks_operator_keys: [], unfinished_rulings: [], remainder_conflicts: [], decision_drift: null,
   };
   if ('unknown' in l) return { ...unknownState(ctx.release, l.unknown), ...empty };
   const mirror = readMirror(ctx.mirrorRoot);
   const s = reduceLoaded(l, mirror);
+  const issues = mirror.issues;
   let lease: Lease | null = null;
   try {
     lease = readLease(ctx, l.k);
@@ -193,6 +197,8 @@ export function state(ctx: Ctx): StateOut {
     asks_operator_keys: asksOperatorKeys(mirror.issues),
     unfinished_rulings: unfinished,
     remainder_conflicts: remainderConflicts(l, mirror.issues, ctx.release, unfinished),
+    decision_drift: issues === null || s.status === 'UNKNOWN' ? null
+      : decisionDrift(decisionStatus(l, (k) => issues.get(k)?.fixVersions, (k) => terminalOf(issues.get(k)))),
   };
 }
 

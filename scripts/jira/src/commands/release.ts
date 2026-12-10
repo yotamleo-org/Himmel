@@ -25,13 +25,16 @@ import { readAdmissions, underTmp } from './admissions-ledger.js';
 import { parseFrozen } from './version-freeze.js';
 import { coreCheckBatch, coreGroupLines, loadCoreInputs } from './core-check.js';
 import {
-  ack, apply, bucketCheck, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
+  ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
   type ApprovalAlert, type Ctx, type FoldItem, type JiraPort, type Judge, type RunRecord, type StateOut,
 } from '../release/engine.js';
 import { signCheck, signerCheck, specSigner, type SignerAlert } from '../release/spec-sign.js';
 import { admissionBudget, commentLeaks, leakDiff, leakLine } from '../release/leaks.js';
 import { releaseDir, releaseKeyPath, releaseRoot } from '../release/paths.js';
 import { terminalOf } from '../release/reducer.js';
+import { decisionDrift, decisionStatus, type StatusRow } from '../release/decision-drift.js';
+import { applyDecision, type ApplyOptions } from '../release/decision-apply.js';
+import { loadOrThrow, vName } from '../release/engine-core.js';
 import type { VersionLines } from '../release/lines.js';
 import { mergedPrOf } from '../release/close-placement.js';
 import { isSerious, type TicketFacts } from '../release/operator-work.js';
@@ -392,7 +395,7 @@ async function admissionBudgets(versions: string[]): Promise<Record<string, numb
   return out;
 }
 
-const READ_ONLY_VERBS = new Set(['state', 'leaks', 'spec-check', 'signer-check', 'sign-check', 'core-check', 'core-check-batch', 'bucket-check']);
+const READ_ONLY_VERBS = new Set(['state', 'drift', 'leaks', 'spec-check', 'signer-check', 'sign-check', 'core-check', 'core-check-batch', 'bucket-check']);
 
 /** Each repair read carries its own deadline: the fetch has none, so a hung read must end the run, not hang it. */
 export const REPAIR_READ_DEADLINE_MS = 5000;
@@ -447,7 +450,75 @@ export function refuseTestKeyMint(release: string): void {
 }
 
 /** The release verbs that write to Jira: apply sets fix versions and posts the receipt; rm-run applies. */
-const JIRA_POSTING_VERBS = new Set(['apply', 'rm-run']);
+const JIRA_POSTING_VERBS = new Set(['apply', 'rm-run', 'decision-apply']);
+
+async function applyAndReport(ctx: Ctx, oId: string, o: ApplyOptions): Promise<void> {
+  const got = await applyDecision(ctx, oId, judgeFor(ctx), o);
+  for (const l of got.lines) (l.startsWith('UNAPPLIED ') ? console.error : console.log)(l);
+  for (const h of got.hints) console.error(`hint: ${h}`);
+  if (got.unapplied.length) process.exitCode = 2;
+}
+
+const PLACEMENT_OPS = new Set(['add', 'remove', 'move']);
+
+const driftLine = (r: StatusRow): string =>
+  `DRIFT ${r.o} ${r.key} ${r.op} ${vName(r.from)}→${vName(r.to)} jira=${r.jira === 'unknown' ? 'unknown' : r.jira.join(',') || 'none'} `
+  + (r.request ?? (r.ruling ? `${r.ruling.id} ${r.ruling.phase}` : 'unfiled'));
+
+async function liveVersions(ctx: Ctx, keys: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const queue = [...keys];
+  const read = async (key: string): Promise<void> => {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const got = await Promise.race([
+        ctx.jira.fixVersions(key),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), LIVE_LOOKUP_MS); }),
+      ]);
+      out.set(key, got);
+    } catch {
+      out.delete(key);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const worker = async (): Promise<void> => {
+    for (let key = queue.shift(); key !== undefined; key = queue.shift()) await read(key);
+  };
+  await Promise.all(Array.from({ length: Math.min(LIVE_READS, queue.length) }, worker));
+  return out;
+}
+
+async function driftOf(release: string, o: { version?: string; keys?: string; mirrorRoot?: string }): Promise<void> {
+  const ctx = ctxFor(release, o.mirrorRoot);
+  const fault = chainFault(ctx);
+  if (fault !== undefined) {
+    console.log(`UNKNOWN ${fault}`);
+    process.exitCode = 1;
+    return;
+  }
+  const l = loadOrThrow(ctx);
+  const issues = readMirror(ctx.mirrorRoot).issues;
+  if (issues === null) {
+    console.log('UNKNOWN mirror');
+    process.exitCode = 1;
+    return;
+  }
+  const terminal = (k: string): string | null => terminalOf(issues.get(k));
+  const open = decisionStatus(l, () => undefined, terminal).filter((r) => !r.terminal).map((r) => r.key);
+  const held = await liveVersions(ctx, open);
+  const rows = decisionStatus(l, (k) => held.get(k), terminal);
+  const drift = decisionDrift(rows, o.version);
+  for (const r of drift) console.log(driftLine(r));
+  for (const key of list(o.keys)) {
+    const r = rows.find((x) => x.key === key);
+    if (!r) console.log(`NONE ${key}`);
+    else if (r.terminal) console.log(`TERMINAL ${key}`);
+    else if (r.landed === true) console.log(`OK ${r.o} ${key}`);
+  }
+  console.log(`DRIFT ${release}${o.version ? ` ${o.version}` : ''}: ${drift.length} rows`);
+  if (drift.length) process.exitCode = 1;
+}
 
 export function registerRelease(program: Command): void {
   const rel = program.command('release').description('Release ledger: placement rulings, lease and burn-down state');
@@ -470,6 +541,13 @@ export function registerRelease(program: Command): void {
       console.log(o.json ? JSON.stringify({ ...s, admission_budget: budgets }, null, 2) : renderState(s, budgets));
       if (s.status !== 'OK') process.exitCode = 3;
     });
+
+  rel.command('drift <release>')
+    .description('Placement decisions Jira does not match, read live: DRIFT lines then a count; exit 1 on any row, a chain fault or an unreadable mirror. Read-only')
+    .option('--version <v>', 'Only rows that move into or out of this version')
+    .option('--keys <list>', 'Comma-separated keys; each also prints OK, NONE or TERMINAL')
+    .option('--mirror-root <dir>', 'Jira mirror directory (default: the JIRA_PROJECT_KEY mirror)')
+    .action((release: string, o: { version?: string; keys?: string; mirrorRoot?: string }) => driftOf(release, o));
 
   rel.command('leaks <version>')
     .description('Open tickets in a frozen version that are in neither its frozen set nor the admissions ledger')
@@ -649,10 +727,13 @@ export function registerRelease(program: Command): void {
       const row = { verb: o.verb as Verb, key: o.key, from_v: ver(o.from), to_v: ver(o.to), why: o.why };
       refuseRequest(ctx, { ...row, evidence: evidence as Record<string, unknown>, origin: 'cli' });
       if (o.decision !== undefined && o.words !== undefined) {
-        const got = requestWithWords(ctx, { ...row, evidence: evidence as Record<string, unknown>, from: 'console' }, { decision: o.decision, words: o.words });
+        const applies = o.verb === 'INTAKE' || o.verb === 'REVERSION';
+        if (applies) refuseTestJiraPost('release request');
+        const got = requestWithWords(ctx, { ...row, evidence: evidence as Record<string, unknown>, from: 'console' }, { decision: o.decision, words: o.words, pointer: applies });
         console.log(`OPERATOR ${got.operator.id} (decision ${o.decision}, the operator's words)`);
         if (got.withdrawn) console.log(`WITHDRAWN ${got.withdrawn.req} (${got.withdrawn.state})`);
         console.log(`REQ ${got.request.req}`);
+        if (applies) await applyAndReport(ctx, got.operator.id, { justRecorded: true });
         return;
       }
       const r = releaseRequest(ctx, { ...row, evidence: evidence as Record<string, unknown>, from: 'console' });
@@ -660,6 +741,15 @@ export function registerRelease(program: Command): void {
       if (r.state !== 'open' && !r.state.startsWith('claimed:')) {
         console.error(`release request: ${r.req} is already ${r.state} and nothing in this ask is new, so none was queued; \`jira release state ${release} --json\` lists its refused_asks remedy (new facts or evidence, the operator's words, or an ack)`);
       }
+    });
+
+  rel.command('decision-apply <release> <oid>')
+    .description('Apply a recorded placement decision to Jira now: the same step as `operator decision`, for a row that is still unapplied (the chief)')
+    .option('--mirror-root <dir>', 'Jira mirror directory (default: the JIRA_PROJECT_KEY mirror)')
+    .action(async (release: string, oid: string, o: { mirrorRoot?: string }) => {
+      const ctx = ctxFor(release, o.mirrorRoot);
+      operatorFence(ctx);
+      await applyAndReport(ctx, oid, { onWill: (line) => console.log(line) });
     });
 
   rel.command('pull <release>')
@@ -853,11 +943,13 @@ export function registerRelease(program: Command): void {
     .option('--to <version>', 'Target version, or backlog', 'backlog')
     .option('--words <text>', 'The operator\'s exact words, checked against the --decision verbatim file; the row is a words record')
     .option('--verbatim-file <path>', 'Legacy form: the operator\'s words, verbatim, unchecked (never a words record)')
-    .action((release: string, o: { decision: string; keys: string; op: string; from: string; to: string; words?: string; verbatimFile?: string }) => {
+    .action(async (release: string, o: { decision: string; keys: string; op: string; from: string; to: string; words?: string; verbatimFile?: string }) => {
       if ((o.words === undefined) === (o.verbatimFile === undefined)) {
         throw new Error('release operator decision: give --words or --verbatim-file, exactly one');
       }
       const ctx = ctxFor(release);
+      const applies = PLACEMENT_OPS.has(op(o.op, o.from, o.to).kind);
+      if (applies) refuseTestJiraPost('release operator decision');
       const r = operatorDecision(ctx, {
         decision: o.decision, keys: list(o.keys), op: op(o.op, o.from, o.to).kind, from_v: ver(o.from), to_v: ver(o.to),
         ...(o.words !== undefined
@@ -865,6 +957,7 @@ export function registerRelease(program: Command): void {
           : { verbatim: readBodyFile(o.verbatimFile as string, '--verbatim-file').trim() }),
       });
       console.log(`${r.id} recorded; cite it as --authority operator --ref ${r.id}`);
+      if (applies) await applyAndReport(ctx, r.id, { justRecorded: true });
     });
   operator.command('repin <release>')
     .description('Record that a pinned decision file drifted; appends a row, never replaces the original pin')

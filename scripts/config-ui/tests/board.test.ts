@@ -445,13 +445,12 @@ test("GET /api/board: a bare launch finds the handover root in himmel.conf or th
   slugWithDrift(viaConf, "someone", 1);
   slugWithDrift(viaDotenv, "someone", 2);
   slugWithDrift(viaEnv, "someone", 3);
-  mkdirSync(join(s.home, ".himmel"), { recursive: true });
-  writeFileSync(join(s.home, ".himmel", "himmel.conf"), `HANDOVER_DIR=${viaConf}\n`);
+  writeFileSync(join(s.conf, "himmel.conf"), `HANDOVER_DIR=${viaConf}\n`);
   expect((await get(serve({}, s))).drift.counts.real).toBe(1);
-  writeFileSync(join(s.home, ".himmel", "himmel.conf"), "");
+  writeFileSync(join(s.conf, "himmel.conf"), "");
   writeFileSync(join(s.d, ".env"), `HANDOVER_DIR=${viaDotenv}\n`);
   expect((await get(serve({}, s))).drift.counts.real).toBe(2);
-  writeFileSync(join(s.home, ".himmel", "himmel.conf"), `HANDOVER_DIR=${viaConf}\n`);
+  writeFileSync(join(s.conf, "himmel.conf"), `HANDOVER_DIR=${viaConf}\n`);
   expect((await get(serve({ HANDOVER_DIR: viaEnv }, s))).drift.counts.real).toBe(3);
 });
 
@@ -516,7 +515,7 @@ test("GET /api/board and /api/roadmap read the same Jira mirror when only himmel
   const s = scratch();
   otherMirror(join(s.home, ".himmel", "state", "jira-mirror", "CONFKEY"), "from the conf project");
   writeFileSync(join(s.home, ".himmel", "state", "jira-mirror", "CONFKEY", "CONFKEY-1.md"), mirrorIssue(1, "To Do", "To Do", [], "First card from the conf project").replaceAll(`${KP}-1`, "CONFKEY-1"));
-  writeFileSync(join(s.home, ".himmel", "himmel.conf"), "JIRA_PROJECT_KEY=CONFKEY\n");
+  writeFileSync(join(s.conf, "himmel.conf"), "JIRA_PROJECT_KEY=CONFKEY\n");
   const url = serve({ HIMMEL_JIRA_MIRROR: "", HIMMEL_CHAIN_REGISTRY: s.registry }, s);
   expect((await get(url)).chains.tickets[`${KP}-1`].title).toBe("First card from the conf project");
   expect(JSON.stringify(await get(url.replace("/api/board", "/api/roadmap")))).toContain("First card from the conf project");

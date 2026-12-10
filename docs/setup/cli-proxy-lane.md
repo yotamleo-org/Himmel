@@ -24,21 +24,17 @@ with no flag for a status report that names the next command:
 bash scripts/setup/cli-proxy-lane.sh
 ```
 
-| Flag | Does |
-|---|---|
-| `--install` | download the pinned CLIProxyAPI binary + write `~/.cli-proxy-api/config.yaml` (loopback-bound) if missing |
-| `--login` | one-time codex OAuth via **device-code** flow (no local browser needed — works over SSH) |
-| `--start` | start the proxy in the **foreground** (Ctrl-C to stop) — for debugging |
-| `--register` | register a `systemctl --user` unit (`cli-proxy-api.service`, `Restart=on-failure`) + `loginctl enable-linger`, **and start it now** — so the proxy is up immediately and restarts at each boot/login |
-| `--stop` / `--restart` | bounce-safe: refuses while a client is actively connected on port 8317 (`ss` ESTABLISHED check) unless `--force` |
-| `--verify` / `--status` | one-line / multi-line reachability + readiness report |
+The script's own usage header lists every flag (`--install`, `--login`,
+`--register`, `--start`, `--stop`, `--restart`, `--roll`, `--verify`, `--status`,
+`--force`). `--stop` and `--restart` refuse while a client is connected to the
+proxy unless you pass `--force`.
 
 **What to run, per host** (assumes `CLIPROXY_API_KEY` is set in `.env`):
 
 ```shell
 bash scripts/setup/cli-proxy-lane.sh --install
-bash scripts/setup/cli-proxy-lane.sh --login      # device-code OAuth, one time
-bash scripts/setup/cli-proxy-lane.sh --register   # starts it now + persists across reboots
+bash scripts/setup/cli-proxy-lane.sh --login      # device-code OAuth, one time, works over SSH
+bash scripts/setup/cli-proxy-lane.sh --register   # systemd user unit: starts it now, restarts at login
 bash scripts/setup/cli-proxy-lane.sh --verify
 ```
 
@@ -93,7 +89,7 @@ credential. `--install` (and `--roll`) write two keys to
 `config.yaml`, and only when they are missing, so an operator-set value is
 kept and a re-run changes nothing:
 
-| Key | Written | Meaning (CLIProxyAPI `config.example.yaml`, v7.3.15) |
+| Key | Written | Meaning (CLIProxyAPI `config.example.yaml`) |
 |---|---|---|
 | `request-retry` | `3` | extra credential retry rounds on 403/408/429/500/502/503/504 |
 | `max-retry-interval` | `30` | longest wait, in seconds, for a cooldown between rounds |
@@ -113,7 +109,8 @@ does not add one. Two accounts mean two subscriptions' usage on one proxy.
 - `config.yaml` pins `host: "127.0.0.1"` on purpose: the CLIProxyAPI default
   (empty host) binds **all interfaces**, LAN-exposing the OAuth-wrapped
   subscription endpoint. Always start via the script / `-config`.
-- `CLIPROXY_API_KEY` in `.env` must match the `api-keys` entry
-  (`himmel-local-claudex`).
+- `--install` writes `CLIPROXY_API_KEY` as the `api-keys` entry when it creates
+  `config.yaml`; it never rewrites an existing file, so after changing the key
+  edit the `api-keys` entry by hand.
 - This re-exposes a subscription via OAuth; the ToS posture is operator-accepted.
 - The lane script is Linux-only; macOS has no lane script yet.

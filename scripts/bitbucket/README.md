@@ -24,30 +24,36 @@ has no `dist/` — same constraint as the Jira CLI).
 Reads `BITBUCKET_EMAIL` + `BITBUCKET_API_TOKEN` from the repo-root `.env`
 (auto-loaded, CRLF-safe). The token must be an Atlassian API token created
 **"with scopes"** with the **Bitbucket** app selected — the Jira token does NOT
-work for Bitbucket (verified 401; scoped tokens are per-app).
+work for Bitbucket (scoped tokens are per app).
 
 ## Verbs
 
-| Verb | Endpoint |
-|---|---|
-| `auth status` | `GET /2.0/user` (exit 0 = authenticated) |
-| `user [--slug]` | `GET /2.0/user` (`--slug` = nickname → account_id → uuid) |
-| `repo view` | `GET /2.0/repositories/{ws}/{repo}` → workspace, repo_slug, full_name, default_branch |
-| `repo get [--repo ws/repo]` | `GET .../{ws}/{repo}` + README (luna-ingest source fetch) → name, description, language, default_branch, url, updated_on, is_private, readme |
-| `pr create` | `POST .../pullrequests` |
-| `pr edit <id>` | `PUT .../pullrequests/{id}` (API requires `--title`) |
-| `pr merge <id>` | `POST .../{id}/merge` (squash with `--squash`, else merge_commit; **exit 2 on 400 conflict**) |
-| `pr list` | `GET .../pullrequests?q=state="..."` (paginated) |
-| `pr get <id> [--repo ws/repo]` | `GET .../pullrequests/{id}` (luna-ingest PR detail) → title, state, description, author, source/destination branch |
-| `pr comments <id>` | `GET .../{id}/comments` (paginated) → `{ threads, truncated, pages }`; `threads` = top-level inline comments, `truncated` flags a page-cap hit |
-| `pr reply <id> <parentId>` | `POST .../{id}/comments` with `parent.id` (`--body` / `--body-file`) |
-| `pr resolve <id> <commentId>` | `POST .../{id}/comments/{cid}/resolve` |
-| `issue create` | `POST .../issues` (issue tracker disabled → **exit 3**) |
-| `issue get <id> [--repo ws/repo]` | `GET .../issues/{id}` (luna-ingest issue detail; tracker disabled / gone → **exit 3**) |
+`auth status`, `user`, `repo view`, `repo get`, `pr create`, `pr edit`,
+`pr merge`, `pr list`, `pr get`, `pr statuses`, `pr comments`, `pr reply`,
+`pr resolve`, `issue create`, `issue get`. Run any verb with `--help` for its
+options; every verb except these two also names the endpoint it calls:
+
+- `repo view` is `GET /2.0/repositories/{ws}/{repo}` and prints `workspace`,
+  `repo_slug`, `full_name` and `default_branch`.
+- `repo get` is the same GET plus the raw `README.md` of the default branch
+  (`.../src/<default branch>/README.md`). It prints `name`, `description`,
+  `language`, `default_branch`, `url`, `updated_on`, `is_private` and `readme`.
+  `readme` is `null` when the README is missing (a 404), when the repo has no
+  default branch, or when the fetch fails with another HTTP status or returns
+  JSON instead of the file; the last two also warn on stderr.
+
+Verbs print JSON on stdout, except
+`auth status` (one line, exit 0 = authenticated) and `user --slug` (the bare
+slug). `pr comments` and `pr statuses` print `{ threads | statuses, truncated, pages }`:
+`truncated` is true when the page cap stopped the listing, so the result may be
+incomplete. `pr comments` lists only top-level, non-deleted inline comments
+(no replies, no general comments). `pr merge` makes a merge commit unless you
+pass `--squash`. Exit codes beyond 0 and 1: `pr merge` exits 2 on a 400 conflict, and
+`issue create` and `issue get` exit 3 on a 404 (tracker disabled, or issue gone).
 
 Workspace/repo are derived from the `origin` remote (override with
 `BITBUCKET_WORKSPACE` + `BITBUCKET_REPO_SLUG`); the read verbs (`repo get` /
 `pr get` / `issue get`) also accept `--repo <ws>/<repo>` to target an
 arbitrary URL-named repo (the luna-ingest ingestion path). himmel never lists
-workspaces (CHANGE-2770). A live smoke test lives in `tests/live-smoke.sh`
+workspaces. A live smoke test lives in `tests/live-smoke.sh`
 (creds-gated, manual, not CI).

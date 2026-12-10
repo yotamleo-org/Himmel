@@ -254,10 +254,10 @@ past the end. Test: `scripts/claudex/test-probe-chunk.sh`.
 Enabling `himmel-ops` makes its **hooks** fire under Codex (e.g.
 `inject-minerva-critic` via `${CLAUDE_PLUGIN_ROOT}` — fail-open, exit-0-only).
 Whether an enabled plugin's **skills** auto-load under Codex vs only via
-project-local `.agents/skills/<name>/` wrappers is delivery-dependent; the
-**verified** skill-discovery path is `.agents/skills/`. Guaranteed
-wrappers for the minerva/stuck-playbook/vm cluster are a planned
-follow-up. See `docs/internals/harness-compat.md` §4.
+project-local `.agents/skills/<name>/` stubs is delivery-dependent; the
+**verified** skill-discovery path is `.agents/skills/`, generated as the agents-skills
+table in `docs/internals/harness-compat.md` lists. Guaranteed stubs for the minerva
+and vm skills are a planned follow-up (`stuck-playbook` has one). See `docs/internals/harness-compat.md` §4.
 
 ## Scope
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -183,6 +183,61 @@ describe('release state admissions_today', () => {
 
   it('is empty for a release that does not verify', () => {
     expect(state(ctx()).admissions_today).toEqual({});
+  });
+});
+
+describe('release state decision_drift', () => {
+  const keys = ['K-10', 'K-11', 'K-12', 'K-13', 'K-14', 'K-15', 'K-16', 'K-17'];
+  let tick = 0;
+  const at = (): Ctx => {
+    tick += 60_000;
+    const d = new Date(Date.parse('2026-10-21T10:00:00.000Z') + tick);
+    return { ...ctx(), now: () => d };
+  };
+  beforeEach(() => { tick = 0; });
+  const decide = (decision: string, ks: string[], op: string, from_v: string | null, to_v: string | null) =>
+    operatorDecision(at(), { decision, keys: ks, op, from_v, to_v, verbatim: 'x' });
+  const eight = () => {
+    decide('1', keys.slice(0, 3), 'add', null, 'v1');
+    decide('2', keys.slice(3, 4), 'move', 'v2', 'v1');
+    decide('3', keys.slice(4), 'add', null, 'v1');
+    mirror([{ key: 'K-1', fixVersions: ['v1'] }, ...keys.map((key, i) => ({ key, fixVersions: i % 2 ? ['v2'] : [] }))]);
+  };
+
+  it('D6: the D1 fixture carries the eight rows the classifier gives over the mirror', async () => {
+    await setup();
+    eight();
+    const rows = state(ctx()).decision_drift;
+    expect(rows?.map((r) => r.key)).toEqual(keys);
+    expect(rows?.every((r) => r.landed === false && r.request === null && r.ruling === null)).toBe(true);
+    expect(rows?.[1]).toMatchObject({ jira: ['v2'], from: null, to: 'v1' });
+  });
+
+  it('D6: the unknown state, a ledger with an unparseable line and an unreadable mirror give null, never an empty list', async () => {
+    expect(state(ctx()).decision_drift).toBeNull();
+    await setup();
+    eight();
+    writeFileSync(join(root, 'mirror', '.cursor.json'), JSON.stringify({ lastSync: '2026-10-21T09:00:00.000Z', complete: false }));
+    expect(state(ctx()).decision_drift).toBeNull();
+    mirror([{ key: 'K-1', fixVersions: ['v1'] }]);
+    expect(state(ctx()).decision_drift).toHaveLength(8);
+    appendFileSync(join(root, 'release', 'R1', 'operator.jsonl'), 'not json\n');
+    const s = state(ctx());
+    expect(s.status).toBe('UNKNOWN');
+    expect(s.decision_drift).toBeNull();
+  });
+
+  it('C1 (control): keep, discharge and none decisions leave leaks, integrity, status and requests as a no-decision control and list no drift', async () => {
+    await setup();
+    mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-10', fixVersions: [] }, { key: 'K-11', fixVersions: ['v1'] }, { key: 'K-12', fixVersions: [] }]);
+    const before = state(ctx());
+    decide('1', ['K-10'], 'keep', 'v1', 'v1');
+    decide('2', ['K-11'], 'discharge', 'v1', 'v1');
+    decide('3', ['K-12'], 'none', null, null);
+    const after = state(ctx());
+    expect({ leaks: after.leaks, integrity: after.integrity, status: after.status, requests: after.requests })
+      .toEqual({ leaks: before.leaks, integrity: before.integrity, status: before.status, requests: before.requests });
+    expect(after.decision_drift ?? []).toEqual([]);
   });
 });
 

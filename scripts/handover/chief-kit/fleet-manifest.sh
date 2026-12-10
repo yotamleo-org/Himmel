@@ -164,6 +164,7 @@ usage: fleet-manifest.sh add    <manifest> <worker doc>... --lane <lane> [--pend
        fleet-manifest.sh t3 set    <manifest> <worker doc> [--thread <threadId|pending>] [--kind ask|task] [--notice pending:0..3|sent|failed]
        fleet-manifest.sh t3 unbind <manifest> <threadId> [--reason <word>]
        fleet-manifest.sh retire <manifest> [--apply]
+       fleet-manifest.sh census <doc>
 --lane is any lowercase word: native, claudex, openrouter, deepseek, t3 (a thread bound by scripts/t3/relay-bind.sh), ...
 add writes a pending row for a doc no session ever ran on (no marker bullet, free lock, no claude on it), with or without --pending
 USAGE
@@ -446,17 +447,20 @@ retire_prs_load() {
 }
 
 retire_sessions() {
-    local p comm st kv
+    local p comm st kv proc="${FLEET_MANIFEST_PROC_ROOT:-/proc}"
     RETIRE_SESSIONS=$'\n'
-    [ -d /proc/self ] || { RETIRE_SESSIONS=unreadable; return 0; }
-    for p in /proc/[0-9]*; do
+    [ -d "$proc/self" ] || { RETIRE_SESSIONS=unreadable; return 0; }
+    for p in "$proc"/[0-9]*; do
         IFS= read -r comm 2>/dev/null < "$p/comm" || { [ -d "$p" ] && { RETIRE_SESSIONS=unreadable; return 0; }; continue; }
         [ "$comm" = claude ] || continue
         IFS= read -r st 2>/dev/null < "$p/stat" || { [ -d "$p" ] && { RETIRE_SESSIONS=unreadable; return 0; }; continue; }
         st=${st##*) }
         case "${st%% *}" in Z|X) continue ;; esac
         { while IFS= read -r -d '' kv; do
-            case "$kv" in WORKER_SESSION_DOC=*) RETIRE_SESSIONS="$RETIRE_SESSIONS${kv#WORKER_SESSION_DOC=}"$'\n' ;; esac
+            case "$kv" in
+                WORKER_SESSION_DOC=*) RETIRE_SESSIONS="$RETIRE_SESSIONS${kv#WORKER_SESSION_DOC=}"$'\n' ;;
+                HIMMEL_SIGNER_DOC=*) RETIRE_SESSIONS="$RETIRE_SESSIONS${kv#HIMMEL_SIGNER_DOC=}"$'\n' ;;
+            esac
         done; } 2>/dev/null < "$p/environ" && continue
         IFS= read -r st 2>/dev/null < "$p/stat" || { [ -d "$p" ] || continue; RETIRE_SESSIONS=unreadable; return 0; }
         st=${st##*) }
@@ -573,6 +577,16 @@ fleet_retire() (
 case "${1:-}" in control|attempt) fleet_metadata "$@"; exit $? ;; esac
 case "${1:-}" in t3) fleet_t3 "$@"; exit $? ;; esac
 case "${1:-}" in retire) fleet_retire "$@"; exit $? ;; esac
+if [ "${1:-}" = census ]; then
+    [ "$#" -eq 2 ] || { usage >&2; exit 2; }
+    retire_sessions
+    case "$RETIRE_SESSIONS" in
+        unreadable) echo unreadable ;;
+        *$'\n'"$2"$'\n'*) echo live ;;
+        *) echo dead ;;
+    esac
+    exit 0
+fi
 
 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
 verb="$1"; manifest="$2"; shift 2

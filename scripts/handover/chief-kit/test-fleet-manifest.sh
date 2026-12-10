@@ -718,6 +718,24 @@ bash "$SCRIPT" t3 unbind "$m17" "$id129" >/dev/null 2>&1; rc=$?
 check '17. t3 unbind refuses a 129 character thread id (rc 2)' "2 2" "$rc $(jq '.t3_tombstones | length' "$m17")"
 PATH="$real_path"; export PATH
 
+mkdir -p "$tmp/m18"
+sdoc="$tmp/m18/ACME-1-S0a1b2c3d-sign-2026-12-09.md"; odoc="$tmp/m18/ACME-2-S0a1b2c3d-sign-2026-12-09.md"
+check '18. census on a doc no session carries is dead' dead "$(bash "$SCRIPT" census "$sdoc" 2>/dev/null)"
+HIMMEL_SIGNER_DOC="$sdoc" python3 -c 'import ctypes,time; ctypes.CDLL(None).prctl(15,b"claude",0,0,0); time.sleep(30)' & live18=$!
+sleep .2
+check '18. census on a doc a claude session carries as HIMMEL_SIGNER_DOC is live' live "$(bash "$SCRIPT" census "$sdoc" 2>/dev/null)"
+check '18. census on another doc stays dead beside it' dead "$(bash "$SCRIPT" census "$odoc" 2>/dev/null)"
+bash "$SCRIPT" census "$sdoc" >/dev/null 2>&1; rc=$?
+check '18. census returns rc 0' 0 "$rc"
+kill "$live18" 2>/dev/null; wait "$live18" 2>/dev/null
+bash "$SCRIPT" census >/dev/null 2>&1; rc=$?
+check '18. census with no doc is a usage error (rc 2)' 2 "$rc"
+px="$tmp/m18/proc"; mkdir -p "$px/self" "$px/4242"
+printf 'claude\n' > "$px/4242/comm"; printf '4242 (claude) S 1 1 1 0 0\n' > "$px/4242/stat"
+check '18. census with a claude process whose environment cannot be read is unreadable' unreadable "$(FLEET_MANIFEST_PROC_ROOT="$px" bash "$SCRIPT" census "$sdoc" 2>/dev/null)"
+printf '%s\0' "HIMMEL_SIGNER_DOC=$sdoc" > "$px/4242/environ"
+check '18. census on a fixture proc root reads the signer doc from its environment' live "$(FLEET_MANIFEST_PROC_ROOT="$px" bash "$SCRIPT" census "$sdoc" 2>/dev/null)"
+
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-fleet-manifest.sh"
     exit 0
