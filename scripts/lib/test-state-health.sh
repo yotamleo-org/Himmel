@@ -50,6 +50,7 @@ state_health_eval "$W/none.tsv" "$W/health" >/dev/null; check "6 an unreadable r
 HIMMEL_STATE_HEALTH_ALLOW_DIR="$W/other" state_health_eval "$W/reg.tsv" "$W/health" >/dev/null; check "7 a registry outside the allowed directory is refused" "$?" 2
 HIMMEL_STATE_HEALTH_ALLOW_DIR="$W/other" state_health_eval "$W/other/../reg.tsv" "$W/health" >/dev/null; check "7 and a .. path out of it is refused too" "$?" 2
 HIMMEL_STATE_HEALTH_ALLOW_DIR="" state_health_eval "$W/reg.tsv" "$W/health" >/dev/null; check "7 with no allowed directory only the repo registry is read" "$?" 2
+rm -f "$W/health/gone.json"
 state_health_skip "$W/health" gone
 case "$(state_health_eval "$W/reg.tsv" "$W/health")" in *"CRITICAL gone"*) echo "FAIL - 8 a skip before any build of a store that was never written stays quiet"; fails=$((fails+1)) ;; *) echo "ok - 8 a skip before any build of a store that was never written stays quiet" ;; esac
 state_health_record "$W/health" fresh 124 "boom"
@@ -58,6 +59,8 @@ contains "8 two skips in a row count" "$(cat "$W/health/fresh.json")" '"consecut
 contains "8 a skip keeps the failed rc" "$(cat "$W/health/fresh.json")" '"last_rc":124'
 state_health_record "$W/health" fresh 0 "built"
 contains "8 a build resets the skip count" "$(cat "$W/health/fresh.json")" '"consecutive_skips":0'
+state_health_record "$W/health" gone 0 "built" "$(($(date +%s) - 7200))"
+contains "9 a store deleted after a successful build still goes stale" "$(state_health_eval "$W/reg.tsv" "$W/health")" "CRITICAL gone stale"
 ln -s "$W/other/../reg.tsv" "$W/link.tsv"; state_health_eval "$W/link.tsv" "$W/health" >/dev/null; check "7 a symlink to a registry is refused even inside the allowed directory" "$?" 2
 state_health_eval "$REG" "$W/health" >/dev/null; check "7 control: the shipped registry is read" "$?" 0
 

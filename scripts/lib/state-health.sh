@@ -41,7 +41,7 @@ state_health_eval() {
         mt=""
         if [ -e "$file" ]; then mt="$(_sh_mtime "$file")"; fi
         if [ "${skips:-0}" -ge 2 ]; then echo "WARN $id skipped_x$skips"; fi
-        [ -n "$mt" ] || { [ -n "$rc" ] && [ "$rc" != 0 ]; } || continue
+        [ -n "$mt" ] || [ "${ok:-0}" -gt 0 ] || { [ -n "$rc" ] && [ "$rc" != 0 ]; } || continue
         ref="${mt:-0}"
         if [ -n "$ok" ] && [ "$ok" -gt "$ref" ]; then ref="$ok"; fi
         if [ -n "$rc" ] && [ "$rc" != 0 ]; then echo "CRITICAL $id last_rc=$rc"; fi
