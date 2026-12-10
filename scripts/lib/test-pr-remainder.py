@@ -286,5 +286,77 @@ class Remainders(unittest.TestCase):
                 self.assertFalse(coverage_done(left + head + tail, 'ACME-5'))
 
 
+class ProofBar(unittest.TestCase):
+    ROOT = str(HERE.parents[1])
+    HEAD = '## Ticket coverage\n- run the live proof: owed -> proof by 2026-12-20\n'
+    OK = ('Proof-command: bash scripts/lib/pr_remainder.py --units ACME-1\n'
+          'Proof-pass: the first field of the output is owed\n'
+          'Proof-fail: the first field of the output is none\n')
+
+    def bar(self, body, tree=None):
+        import pr_remainder
+        return pr_remainder.pr_proof_bar(body, self.ROOT if tree is None else tree)
+
+    def has(self, result, text):
+        self.assertTrue(any(text in p for p in result['problems']), (text, result['problems']))
+
+    def test_body_without_an_owed_proof_unit_is_unaffected(self):
+        for body in ('', 'Remaining: S2 more code\n', '## Ticket coverage\n- sign the spec: owed -> chief by 2026-12-20\n',
+                     '## Ticket coverage\n- x: owed -> operator by 2026-12-20\n' + self.OK):
+            with self.subTest(body=body):
+                self.assertEqual(self.bar(body), {'applies': False, 'proofs': [], 'problems': []})
+
+    def test_missing_or_empty_fields_are_problems(self):
+        r = self.bar(self.HEAD)
+        self.assertTrue(r['applies'])
+        for f in ('Proof-command', 'Proof-pass', 'Proof-fail'):
+            self.has(r, 'missing ' + f)
+        r = self.bar(self.HEAD + 'Proof-command: bash scripts/lib/pr_remainder.py\nProof-pass:\nProof-fail: it is none\n')
+        self.has(r, 'missing Proof-pass')
+        self.assertFalse(any('Proof-command' in p or 'Proof-fail' in p for p in r['problems']), r['problems'])
+
+    def test_pass_equal_to_fail_is_a_problem(self):
+        r = self.bar(self.HEAD + 'Proof-command: bash scripts/lib/pr_remainder.py\nProof-pass: It  Is none\nProof-fail: it is NONE\n')
+        self.has(r, 'Proof-pass equals Proof-fail')
+
+    def test_command_path_must_exist_at_the_tree(self):
+        body = self.HEAD + 'Proof-command: `bash scripts/lib/no-such-script.sh --x`\nProof-pass: a\nProof-fail: b\n'
+        self.has(self.bar(body), 'scripts/lib/no-such-script.sh does not exist')
+        self.assertEqual(self.bar(self.HEAD + self.OK)['problems'], [])
+        self.assertEqual(self.bar(body, lambda path: True)['problems'], [])
+
+    def test_valid_global_fields(self):
+        r = self.bar(self.HEAD + self.OK)
+        self.assertEqual(r['problems'], [])
+        self.assertEqual(r['proofs'], [{'due': '2026-12-20', 'ask': 'run the live proof',
+                                        'command': 'bash scripts/lib/pr_remainder.py --units ACME-1',
+                                        'pass': 'the first field of the output is owed',
+                                        'fail': 'the first field of the output is none'}])
+
+    def test_valid_per_proof_fields_override_the_global_ones(self):
+        body = ('## Ticket coverage\n'
+                '- first proof: owed -> proof by 2026-12-20\n'
+                '  Proof-command: bash scripts/lib/pr_remainder.py one\n'
+                '  Proof-pass: pass one\n'
+                '  Proof-fail: fail one\n'
+                '- second proof: owed -> proof by 2026-12-21\n'
+                '  Proof-pass: pass two\n' + self.OK)
+        r = self.bar(body)
+        self.assertEqual(r['problems'], [])
+        self.assertEqual([(x['ask'], x['command'], x['pass'], x['fail']) for x in r['proofs']],
+                         [('first proof', 'bash scripts/lib/pr_remainder.py one', 'pass one', 'fail one'),
+                          ('second proof', 'bash scripts/lib/pr_remainder.py --units ACME-1', 'pass two',
+                           'the first field of the output is none')])
+
+    def test_a_field_line_with_a_long_space_run_parses_in_bounded_time(self):
+        import time
+        line = 'Proof-command: bash scripts/lib/pr_remainder.py' + ' ' * 64000 + 'x\n'
+        started = time.monotonic()
+        r = self.bar(self.HEAD + line + 'Proof-pass: a\nProof-fail: b   \t\n')
+        self.assertLess(time.monotonic() - started, 0.5)
+        self.assertEqual(r['proofs'][0]['command'], 'bash scripts/lib/pr_remainder.py' + ' ' * 64000 + 'x')
+        self.assertEqual((r['proofs'][0]['pass'], r['proofs'][0]['fail']), ('a', 'b'))
+
+
 if __name__ == '__main__':
     unittest.main()
