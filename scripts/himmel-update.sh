@@ -3402,7 +3402,7 @@ _rs_paths() {
         jira_cli) echo "scripts/jira/src scripts/jira/package.json scripts/jira/package-lock.json" ;;
         marketplace) echo "marketplace" ;;
         config_ui) echo "scripts/config-ui" ;;
-        bypass_daemon) echo "scripts/station-ops" ;;
+        bypass_daemon) echo "scripts/station-ops" ;; # t13b-ok: names the bypass daemon's source path for the dirty check, starts nothing
     esac
 }
 
@@ -3536,7 +3536,7 @@ Modes:
                       3 none behind but some could not be determined
   --rebuild-stale     no pull, no stash: rebuild and restart only the components
                       whose committed HEAD moved past what they were built from
-                      (config UI + himmel-ui.service, jira CLI, bypass daemon,
+                      (config UI + himmel-ui.service, jira CLI, bypass launcher,
                       marketplace). A component with uncommitted edits is left
                       alone; a running review panel or Config UI action defers
                       the whole run. What the auto-update cadence runs.
