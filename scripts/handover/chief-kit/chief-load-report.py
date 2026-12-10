@@ -12,6 +12,8 @@ holds comes first, in file order, then the live rows.
 
 Prints one line per shift of the last N (default 7): workers mean, hours, start-up context (at the
 first waiter arm), end context, the shift's tokens per live worker-hour and the handover reason.
+Then one line for refused_milestone_msgs, summed over the rows that carry the key; a row without it is
+null, never 0 ("refused milestone messages: <n> over <k> shifts that carry the field, <j> shifts null").
 Then, over the rows that carry hours, workers and both contexts:
   g      tokens per live worker-hour = sum(ctx_end - ctx_start) / sum(workers_mean x hours)
   C_boot start-up context, the median ctx_start
@@ -98,6 +100,13 @@ def main(argv=None):
         print("shift %s workers %s hours %s start %s end %s per-worker-hour %s reason %s" % (
             r.get("shift", "-"), fmt(r.get("workers_mean"), "%.1f"), fmt(r.get("hours"), "%.2f"),
             fmt(r.get("ctx_start")), fmt(r.get("ctx_end")), fmt(per), r.get("reason") or "-"))
+    counted = [r["refused_milestone_msgs"] for r in rows
+               if isinstance(r.get("refused_milestone_msgs"), int) and not isinstance(r.get("refused_milestone_msgs"), bool)]
+    if counted:
+        print("refused milestone messages: %d over %d shifts that carry the field, %d shifts null (no field)" % (
+            sum(counted), len(counted), len(rows) - len(counted)))
+    else:
+        print("refused milestone messages: null (no shift carries the field)")
     if not full:
         print("chief-load-report: no row of the last %d carries hours, workers and both contexts" % len(rows), file=sys.stderr)
         return 3
