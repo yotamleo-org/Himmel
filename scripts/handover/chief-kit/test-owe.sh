@@ -702,5 +702,73 @@ check "12245 a row with another actor cannot supersede it" "$rc" "2"
 bash "$OWE" close --bucket "$SA" --id o2 --superseded-by o3 >/dev/null 2>&1; rc=$?
 check "12245 a row with another action and the same actor cannot supersede it" "$rc" "2"
 
+MR="$WORK/mainrepo"; mkdir -p "$MR"
+git -C "$MR" init -q -b main
+git -C "$MR" config user.email t@example.invalid
+git -C "$MR" config user.name t
+git -C "$MR" config commit.gpgsign false
+OLD_TS=$((NOW2 - 86400)); NEW_TS=$((NOW2 + 86400))
+GIT_AUTHOR_DATE="@$OLD_TS" GIT_COMMITTER_DATE="@$OLD_TS" git -C "$MR" commit -q --allow-empty -m 'older than the FAIL'
+OLD_SHA="$(git -C "$MR" rev-parse HEAD)"
+GIT_AUTHOR_DATE="@$NEW_TS" GIT_COMMITTER_DATE="@$NEW_TS" git -C "$MR" commit -q --allow-empty -m 'fix [ACME-9101] after the FAIL'
+FIX_SHA="$(git -C "$MR" rev-parse HEAD)"
+git -C "$MR" checkout -q -b offmain "$OLD_SHA"
+GIT_AUTHOR_DATE="@$NEW_TS" GIT_COMMITTER_DATE="@$NEW_TS" git -C "$MR" commit -q --allow-empty -m 'newer but not on main'
+OFFMAIN_SHA="$(git -C "$MR" rev-parse HEAD)"
+git -C "$MR" checkout -q main
+MIR="$WORK/mirror"; mkdir -p "$MIR"
+mirror() { printf -- '---\nkey: "%s"\nstatus: "%s"\n---\n' "$1" "$2" > "$MIR/$1.md"; }
+export OWE_JIRA_MIRROR="$MIR" OWE_MAIN_REPO="$MR" OWE_MAIN_REF=main OWE_JIRA_CLI="$J2" STUB_DIR="$WORK" OWE_NOW_EPOCH=$NOW2
+failclose() { bash "$OWE" close --bucket "$NB2" --chief Z --id "$1" --key "$2" --proof-result "${3:-FAIL}" --proof-artifact doc:1 --ticket "$2"; }
+pfod() { jq -rs --arg k "$1" '[.[] | select(.op == "add" and .actor == "chief" and .action == "proof-failed-on-done" and .key == $k)] | length' "$F2"; }
+
+mirror ACME-9101 Done
+newb; proofstep >/dev/null; proofstep >/dev/null
+failclose o1 ACME-9101 >/dev/null 2>&1; rc=$?
+check "12495-fail-close-done: exit 0" "$rc" "0"
+check "12495-fail-close-done: one proof-failed-on-done chief row for the key" "$(pfod ACME-9101)" "1"
+check "12495-fail-close-done: the row names the failed row and says reopen" "$(jq -rs '[.[] | select(.action == "proof-failed-on-done")] | .[0] | .source_id + "|" + (.text | test("reopen") | tostring)' "$F2")" "o1|true"
+check "12495-fail-close-done: the row is a chief step, not a proof row" "$(jq -rs '[.[] | select(.action == "proof-failed-on-done")] | .[0] | .actor + "|" + .kind' "$F2")" "chief|step"
+before="$(cat "$F2")"
+rewake --id o2 --wake now --reason r >"$WORK/rw.out" 2>&1; rc=$?
+check "12495-rewake-no-fix: a sibling rewake after FAIL on Done exits 2" "$rc" "2"
+contains "12495-rewake-no-fix: names --fix-sha" "$(cat "$WORK/rw.out")" "--fix-sha"
+check "12495-rewake-no-fix: nothing written" "$(cat "$F2")" "$before"
+rewake --id o2 --wake now --reason r --fix-sha "$OLD_SHA" >"$WORK/rw.out" 2>&1; rc=$?
+check "12495-rewake-old-fix: a commit older than the FAIL exits 2" "$rc" "2"
+rewake --id o2 --wake now --reason r --fix-sha "$OFFMAIN_SHA" >"$WORK/rw.out" 2>&1; rc=$?
+check "12495-rewake-off-main: a newer commit not on main exits 2" "$rc" "2"
+rewake --id o2 --wake now --reason r --fix-sha 0123456789abcdef0123456789abcdef01234567 >"$WORK/rw.out" 2>&1; rc=$?
+check "12495-rewake-no-commit: an unknown sha exits 2" "$rc" "2"
+check "12495-rewake-refusals: nothing written" "$(cat "$F2")" "$before"
+out="$(rewake --id o2 --wake now --reason r --fix-sha "$FIX_SHA" 2>"$WORK/rw.err")"; rc=$?
+check "12495-rewake-new-fix (control): a newer commit on main passes" "$rc" "0"
+check "12495-rewake-new-fix (control): prints the successor" "$out" "o4"
+
+mirror ACME-9101 "In Progress"
+newb; proofstep >/dev/null; proofstep >/dev/null
+failclose o1 ACME-9101 >/dev/null 2>&1; rc=$?
+check "12495-fail-close-open (control): exit 0" "$rc" "0"
+check "12495-fail-close-open (control): no proof-failed-on-done row" "$(pfod ACME-9101)" "0"
+out="$(rewake --id o2 --wake now --reason r)"; rc=$?
+check "12495-rewake-open-ticket (control): rewake with no fix-sha passes" "$rc" "0"
+
+mirror ACME-9101 Done
+newb; proofstep >/dev/null; proofstep >/dev/null
+failclose o1 ACME-9101 PASS >/dev/null 2>&1; rc=$?
+check "12495-pass-close-done (control): exit 0" "$rc" "0"
+check "12495-pass-close-done (control): no proof-failed-on-done row" "$(pfod ACME-9101)" "0"
+out="$(rewake --id o2 --wake now --reason r)"; rc=$?
+check "12495-rewake-after-pass (control): rewake passes" "$rc" "0"
+
+newb; proofstep >/dev/null
+bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9102 --text 'another ticket' --metadata '{"actor":"proof","due":"2026-12-05","action":"next-step","source_pr":9002}' >/dev/null
+mirror ACME-9101 Done
+failclose o1 ACME-9101 >/dev/null 2>&1; rc=$?
+check "12495-rewake-other-key (control): the FAIL close itself succeeded" "$rc" "0"
+check "12495-rewake-other-key (control): the failed key has its guard row" "$(pfod ACME-9101)" "1"
+out="$(rewake --id o2 --wake now --reason r)"; rc=$?
+check "12495-rewake-other-key (control): a FAIL on one key does not block another key" "$rc" "0"
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "test-owe: all checks passed"
