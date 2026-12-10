@@ -663,5 +663,17 @@ cp "$D/s/$K1.json" "$D/m.before"
 ckr "$D" >"$D/out" 2>&1 || bad "refresh over a salus-rooted journal exits 0: $(head -c 300 "$D/out")"
 check "a salus-rooted session is skipped before any digest: backfill refuses it, so the refresh neither reads nor rewrites its rows (the salus skip wins, nothing is carried or recorded)" 'grep -q "salus=1" "$D/out" && grep -q "refreshed=0" "$D/out" && cmp -s "$D/f.jsonl" "$D/f.before" && cmp -s "$D/s/$K1.json" "$D/m.before"'
 
+echo "19. backfill reads the eval ledger once and stops at its budget"
+VOL="$HERE/fixtures/backfill-volume.py"
+D="$TMP/vol1"; mkdir -p "$D"
+timeout 120 python3 -I "$VOL" "$HERE" "$D" "$TMP/digest.json" 300 >"$D/out" 2>&1 || bad "a 300-session backfill exits 0: $(head -c 300 "$D/out")"
+check "300 sessions are all recorded and the eval ledger is never rescanned per session" 'grep -q "^rc=0 scans=[01] marks=300 " "$D/out" && [ "$(lines "$D/e.jsonl")" = 300 ]'
+check "the run finishes inside a one-minute budget" 'awk -F"seconds=" "/seconds=/{exit !(\$2 < 60)}" "$D/out"'
+D="$TMP/vol2"; mkdir -p "$D"
+timeout 120 python3 -I "$VOL" "$HERE" "$D" "$TMP/digest.json" 20 1 0.3 >"$D/out1" 2>&1 || bad "a budgeted backfill exits 0: $(head -c 300 "$D/out1")"
+check "a spent budget defers the rest and still exits 0" 'grep -q "^rc=0 " "$D/out1" && grep -q "deferred=[1-9]" "$D/out1" && ! grep -q "marks=20 " "$D/out1"'
+timeout 120 python3 -I "$VOL" "$HERE" "$D" "$TMP/digest.json" 20 >"$D/out2" 2>&1 || bad "the resumed backfill exits 0: $(head -c 300 "$D/out2")"
+check "the next run resumes from the markers and finishes the rest without a duplicate row" 'grep -q "^rc=0 .*marks=20 " "$D/out2" && [ "$(lines "$D/e.jsonl")" = 20 ]'
+
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

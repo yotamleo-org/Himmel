@@ -96,6 +96,7 @@ import re
 import socket
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -309,8 +310,42 @@ def failure_keys(path, session):
     return keys
 
 
+_ROWS_CACHE = None
+
+
+def _eval_rows(path):
+    """The eval ledger's valid rows. Inside backfill the file is read once, then only the part
+    appended since, so a long ledger is not rescanned for every session."""
+    if _ROWS_CACHE is None:
+        return eval_runs.scan_rows(path)[0]
+    key = eval_runs.ledger_path(path)
+    size, rows = _ROWS_CACHE.get(key, (0, []))
+    try:
+        end = os.path.getsize(key)
+    except OSError:
+        return []
+    if end < size:
+        size, rows = 0, []
+    if end > size:
+        with open(key, "rb") as fh:
+            fh.seek(size)
+            tail = fh.read(end - size)
+        tail = tail[:tail.rfind(b"\n") + 1]
+        rows = list(rows)
+        for line in tail.splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if not eval_runs.validate(r):
+                rows.append(r)
+        size += len(tail)
+    _ROWS_CACHE[key] = (size, rows)
+    return rows
+
+
 def eval_statuses(path, session):
-    rows, _, _ = eval_runs.scan_rows(path)
+    rows = _eval_rows(path)
     return [r["status"] for r in rows if r["eval"] == EVAL_ID and r["run_id"] == session]
 
 
@@ -522,7 +557,7 @@ def digest_id(digest, lane, meta):
 
 
 def _original_ok_ts(eval_ledger, session):
-    rows, _, _ = eval_runs.scan_rows(eval_ledger)
+    rows = _eval_rows(eval_ledger)
     ok = [r for r in rows if r["eval"] == EVAL_ID and r["run_id"] == session and r["status"] == "ok"]
     ts = ok[0].get("ts") if ok else None
     return ts if isinstance(ts, str) and UTC_TS.match(ts) else None
@@ -597,7 +632,7 @@ def _write_marker(marker, digest, erow):
 
 def _launch_gained(eval_ledger, erow):
     """True when the session's newest ok row has an unknown lane (or no profile) that this row now names."""
-    rows, _, _ = eval_runs.scan_rows(eval_ledger)
+    rows = _eval_rows(eval_ledger)
     old = [r for r in rows if r["eval"] == EVAL_ID and r["run_id"] == erow["run_id"] and r["status"] == "ok"]
     if not old:
         return False
@@ -842,12 +877,24 @@ def session_kind(title):
 
 
 def backfill(a):
+    global _ROWS_CACHE
+    _ROWS_CACHE = {}
+    try:
+        return _backfill(a)
+    finally:
+        _ROWS_CACHE = None
+
+
+def _backfill(a):
     since = datetime.strptime(a.since, "%Y-%m-%d").replace(tzinfo=timezone.utc)
     roots = _roots("phi-roots") + _roots("egress-denylist")
     live_cut = datetime.now(timezone.utc).timestamp() - a.live_minutes * 60
     n = workers = others = salus = done = live = fa = ea = restamped = 0
     words = {"refreshed": 0, "unchanged": 0, "refused": 0, "inconclusive": 0}
     index = _OkIndex(a.eval_ledger) if getattr(a, "refresh", False) else None
+    budget = getattr(a, "budget_seconds", None)
+    stop_at = time.monotonic() + budget if budget else None
+    deferred = 0
     for j in sorted(glob.glob(os.path.join(a.projects, "*", "*.jsonl"))):
         session = os.path.basename(j)[:-len(".jsonl")]
         if not UUID.match(session) or os.path.getmtime(j) < since.timestamp():
@@ -875,6 +922,9 @@ def backfill(a):
         except (OSError, ValueError):
             pass
         done_ok = isinstance(saved, dict) and saved.get("status") == "ok"
+        if stop_at is not None and not done_ok and time.monotonic() > stop_at:
+            deferred += 1
+            continue
         health = saved.get("tool_health") if done_ok else None
         no_profile = isinstance(health, list) and bool(health) and not any(isinstance(r, dict) and r.get("profile") not in (None, "unknown") for r in health)
         if done_ok and getattr(a, "refresh", False):
@@ -912,6 +962,7 @@ def backfill(a):
         ea += e
     print("backfill: journals=%d workers=%d others=%d salus=%d already=%d failures+=%d eval+=%d live=%d restamped=%d"
           % (n, workers, others, salus, done, fa, ea, live, restamped)
+          + ("" if not deferred else " deferred=%d (budget %ds spent; the next run resumes)" % (deferred, budget))
           + ("" if not getattr(a, "refresh", False) else " refreshed=%d unchanged=%d refused=%d inconclusive=%d"
              % (words["refreshed"], words["unchanged"], words["refused"], words["inconclusive"])))
     return 0
@@ -938,6 +989,7 @@ def main(argv=None):
     b.add_argument("--projects", default=os.path.join(os.path.expanduser("~"), ".claude", "projects"))
     b.add_argument("--denials-ledger")
     b.add_argument("--live-minutes", type=int, default=LIVE_MINUTES)
+    b.add_argument("--budget-seconds", type=int, help="stop digesting new sessions after N seconds; the next run resumes")
     b.add_argument("--refresh", action="store_true",
                    help="re-digest sessions already recorded ok, keeping their original times (see REFRESH)")
     v = sub.add_parser("validate")
