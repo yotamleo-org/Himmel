@@ -143,6 +143,23 @@ echo "3. firing the runner"
 printf 'SKIPPED-BANK\n' >"$TMP/verdict"
 bash "$RUNNER" >"$TMP/fire-skip.out" 2>&1; rc=$?
 check "SKIPPED-BANK skips: rc 0, claude never called" '[ "$rc" = 0 ] && [ ! -f "$TMP/claude.calls" ] && grep -q "skipped" "$TMP/runner/clip-relevance-cadence.log"'
+echo "3a. a skipped run writes an alert row"
+export CADENCE_ALERT_STREAK_DIR="$TMP/skip-streak"
+skip_rows() { local n; n="$(grep -c "clip-relevance-skip" "$TMP/alerts.log" 2>/dev/null)"; echo "${n:-0}"; }
+skip_sends() { local n; n="$(grep -c "clip-relevance-skip" "$TMP/send.log" 2>/dev/null)"; echo "${n:-0}"; }
+skip_fire() { printf '%s\n' "$1" >"$TMP/verdict"; rm -f "$TMP/claude.calls"; bash "$RUNNER" >"$TMP/fire-skip.out" 2>&1; }
+for v in PROCEED BANK-STALE BANK-UNKNOWN; do
+    reset_run; rm -rf "$TMP/skip-streak"; skip_fire "$v"
+    check "verdict '$v' runs claude and writes no skip alert row" '[ -f "$TMP/claude.calls" ] && [ "$(skip_rows)" = 0 ]'
+done
+for v in SKIPPED-BANK SKIPPED-FLEET ""; do
+    reset_run; rm -rf "$TMP/skip-streak"; skip_fire "$v"; rc=$?
+    check "verdict '${v:-<empty>}': rc 0, claude never called, one skip alert row, nothing sent to the chief" \
+        '[ "$rc" = 0 ] && [ ! -f "$TMP/claude.calls" ] && [ "$(skip_rows)" = 1 ] && [ "$(skip_sends)" = 0 ] && grep -q "skipped, no run this week" "$TMP/runner/clip-relevance-cadence.log"'
+done
+reset_run; rm -rf "$TMP/skip-streak"; skip_fire SKIPPED-BANK; skip_fire SKIPPED-BANK
+check "two skips in a row write two rows and reach the chief once, at CRITICAL" '[ "$(skip_rows)" = 2 ] && [ "$(skip_sends)" = 1 ] && grep -q "^cadence:clip-relevance-skip|\[CRITICAL\] clip-relevance-skip" "$TMP/send.log"'
+reset_run; rm -rf "$TMP/skip-streak"
 cat >"$TMP/note.fixture" <<'EOF'
 # Clip relevance, week ending 2026-11-20
 
@@ -173,6 +190,12 @@ export ANTHROPIC_API_KEY=sk-test-sentinel ANTHROPIC_AUTH_TOKEN=tok-test-sentinel
 bash "$RUNNER" >"$TMP/fire-ok.out" 2>&1; rc=$?
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
 check "PROCEED runs claude once, rc 0" '[ "$rc" = 0 ] && [ "$(wc -l <"$TMP/claude.calls")" = 1 ]'
+check "PROCEED writes no skip alert row" '[ "$(skip_rows)" = 0 ]'
+cp "$TMP/runner/clip-relevance-cadence.log" "$TMP/fire-ok.log.keep"
+printf 'SKIPPED-BANK\n' >"$TMP/verdict"; bash "$RUNNER" >/dev/null 2>&1
+cp "$TMP/fire-ok.log.keep" "$TMP/runner/clip-relevance-cadence.log"
+check "a run between skips resets the streak: the next single skip sends nothing to the chief" '[ "$(skip_rows)" = 1 ] && [ "$(skip_sends)" = 0 ]'
+printf 'PROCEED\n' >"$TMP/verdict"; rm -f "$TMP/alerts.log"; rm -rf "$TMP/skip-streak"
 check "claude never sees an exported ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN (env -u): both read unset" '[ "$(cat "$TMP/claude.env")" = "unset|unset" ]'
 check "claude is handed exactly the expected --allowedTools set and --tools list" \
     '[ "$(allowed_in_argv "$TMP/claude.argv")" = "$ALLOWED_EXPECT" ] && [ "$(sed -n "/^--tools\$/{n;p;}" "$TMP/claude.argv")" = "Read,Grep,Write,Bash" ]'

@@ -336,6 +336,38 @@ printf '#!/usr/bin/env bash\necho SKIPPED-BANK\n' >"$STUB/preflight-skip"; chmod
 : >"$BFLOG"
 FAILURE_REVIEW_BACKFILL="$STUB/backfill" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight-skip" timeout "$BOUND" bash "$CAD" run >/dev/null 2>&1
 check "a SKIPPED-BANK night digests nothing either" '[ ! -s "$BFLOG" ]'
+echo "8s. a skipped night writes an alert row"
+export CADENCE_ALERT_STREAK_DIR="$TMP/skip-streak"
+C8s="$TMP/c8s"; mkdir -p "$C8s"
+fr_run() {
+  printf '#!/usr/bin/env bash\necho "%s"\n' "$1" >"$STUB/preflight-v"; chmod +x "$STUB/preflight-v"
+  rm -rf "$C8s/out"
+  FAILURE_REVIEW_BACKFILL="$STUB/backfill" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight-v" HIMMEL_FAILURE_REVIEW_DIR="$C8s/out" \
+    HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" HIMMEL_FAILURE_ROUTES_STATE="$C8s/state.json" timeout "$BOUND" bash "$CAD" run >"$C8s/run.out" 2>&1
+}
+fr_skip_rows() { local n; n="$(grep -c "failure-review-skip" "$TMP/cadence-alerts.log" 2>/dev/null)"; echo "${n:-0}"; }
+fr_reset() { rm -f "$TMP/cadence-alerts.log" "$STUB/notify.log"; rm -rf "$TMP/skip-streak" "$TMP/alert-sent"; }
+fr_reset; fr_run SKIPPED-BANK; rc=$?
+check "SKIPPED-BANK: rc 0, no run, and one alert row naming failure-review-skip and the verdict" \
+  '[ "$rc" = 0 ] && [ ! -d "$C8s/out" ] && [ "$(fr_skip_rows)" = 1 ] && grep -q "failure-review-skip skipped:SKIPPED-BANK" "$TMP/cadence-alerts.log"'
+check "one skip sends nothing to the chief" '[ "$(sends)" = 0 ]'
+fr_run SKIPPED-BANK
+check "a second skip in a row adds a row and reaches the chief once" '[ "$(fr_skip_rows)" = 2 ] && [ "$(sends)" = 1 ]'
+fr_run SKIPPED-BANK
+check "a third skip adds a row and does not send again" '[ "$(fr_skip_rows)" = 3 ] && [ "$(sends)" = 1 ]'
+check "the chief message is CRITICAL" 'grep -q "^\[CRITICAL\] failure-review-skip: skipped-in-a-row" "$STUB/notify.log"'
+for v in PROCEED BANK-STALE BANK-UNKNOWN; do
+  fr_reset; fr_run "$v"; rc=$?
+  check "verdict '$v' runs the review: rc 0, digest written, no skip row" \
+    '[ "$rc" = 0 ] && ls "$C8s/out"/failure-review-*.md >/dev/null 2>&1 && [ "$(fr_skip_rows)" = 0 ] && [ "$(sends)" = 0 ]'
+done
+for v in SKIPPED-BANK SKIPPED-FLEET ""; do
+  fr_reset; fr_run "$v"; rc=$?
+  check "verdict '${v:-<empty>}' skips: rc 0, no digest, one skip row" \
+    '[ "$rc" = 0 ] && [ ! -d "$C8s/out" ] && [ "$(fr_skip_rows)" = 1 ] && [ "$(sends)" = 0 ]'
+done
+fr_reset; fr_run SKIPPED-BANK; fr_run PROCEED; fr_run SKIPPED-BANK
+check "a run between two skips resets the streak: no send" '[ "$(fr_skip_rows)" = 2 ] && [ "$(sends)" = 0 ]'
 C8n="$TMP/c8n"; mkdir -p "$C8n"; row "$C8n/ledger.jsonl" N900 error/Notify 0 "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" FAILURE_REVIEW_NOTIFY_CMD="$STUB/notify-fail" HIMMEL_FAILURE_REVIEW_DIR="$C8n/out" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C8n/ledger.jsonl" \
   HIMMEL_FAILURE_ROUTES_STATE="$C8n/state.json" timeout "$BOUND" bash "$CAD" run >"$C8n/run.out" 2>&1; rc=$?
