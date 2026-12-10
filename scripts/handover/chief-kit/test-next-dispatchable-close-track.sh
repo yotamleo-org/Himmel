@@ -238,11 +238,15 @@ out3="$(run --top 20)"
 has "I16 with no owed row the proof-only partial ticket is the one overdue row, by its merged PR" "$out3" "# overdue-proof total=1 listed=1 cut=0"
 has "I16 its row names the PR" "$out3" "# overdue-proof${TAB}${KP}-40${TAB}2020-02-01${TAB}pr:#101${TAB}"
 check "I23 with no flag and no line the absent default record is named by the last line" "# fill-order absent $FO_PATH" "$(printf '%s\n' "$out3" | tail -n 1)"
-case "$FO_PATH" in "$HANDOVER_DIR"/tester/*) pass "I23 the path comes from priority.sh path under the fixture handover root and slug" ;; *) fail "I23 the path comes from priority.sh path under the fixture handover root and slug (got $FO_PATH)" ;; esac
-mkdir -p "$(dirname "$FO_PATH")" && printf 'not json\n' > "$FO_PATH"
-out4="$(run --top 20)"
-has "I23 an existing but unreadable record at that path is read: the header says unreadable" "$(printf '%s\n' "$out4" | tail -n 1)" "# fill-order unreadable $FO_PATH "
-rm -f "$FO_PATH"
+case "$FO_PATH" in
+    "$HANDOVER_DIR"/tester/*)
+        pass "I23 the path comes from priority.sh path under the fixture handover root and slug"
+        mkdir -p "$(dirname "$FO_PATH")" && printf 'not json\n' > "$FO_PATH"
+        out4="$(run --top 20)"
+        has "I23 an existing but unreadable record at that path is read: the header says unreadable" "$(printf '%s\n' "$out4" | tail -n 1)" "# fill-order unreadable $FO_PATH "
+        rm -f "$FO_PATH" ;;
+    *) fail "I23 the path comes from priority.sh path under the fixture handover root and slug (got $FO_PATH); nothing written there" ;;
+esac
 out5="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" HANDOVER_DIR="$WORK/no-such-root" USER_SLUG='' GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null bash "$SUT" --owners ${KP}-999 --top 20 2>/dev/null)"
 check "I23 with no path that resolves the last line says absent none" "# fill-order absent none" "$(printf '%s\n' "$out5" | tail -n 1)"
 

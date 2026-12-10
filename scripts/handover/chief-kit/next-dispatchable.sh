@@ -1357,7 +1357,9 @@ for gk, gst in git_main_citations().items():
         partials[gk] = gprs
         for p in gst['partial']:
             if p['pr']:
-                git_answers[(p['pr'], gk)] = _reader.pr_remainder_units(p['body'], [gk])
+                g_ans = _reader.pr_remainder_units(p['body'], [gk])
+                if g_ans['kind'] != 'none':
+                    git_answers[(p['pr'], gk)] = g_ans
 
 def read_fill_order_line(path):
     if not path:
