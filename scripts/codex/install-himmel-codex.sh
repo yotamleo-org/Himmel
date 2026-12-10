@@ -9,9 +9,8 @@
 #
 # It drives the `codex` CLI (codex plugin marketplace add / codex plugin add) —
 # never hand-edits config.toml — so Codex owns all config writes (trust hashes,
-# MCP secrets, long-path marketplace sources). NON-DESTRUCTIVE + idempotent: it
-# only registers the himmel marketplace when absent and enables the himmel plugin
-# set, re-adds one whose cached version lags the repo, and drops one the marketplace no longer lists. The
+# MCP secrets, long-path marketplace sources). Idempotent: it only registers
+# the himmel marketplace when absent and enables the himmel plugin set. The
 # removals are upstream's qmd@qmd plugin + marketplace, replaced by an MCP entry for
 # the shared qmd daemon (token via $QMD_HTTP_TOKEN, never in config), and the
 # claude-obsidian-marketplace entry once no Codex plugin still comes from it.
