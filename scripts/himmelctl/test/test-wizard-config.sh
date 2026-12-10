@@ -113,6 +113,11 @@ ln -s "$station/himmel.conf" "$CFG_HOME/.himmel/himmel.conf"
 printf 'HIMMEL_PROFILE=lab\n' > "$CFG_HOME/.himmel/himmel.conf.local"
 profile_before=$(cksum < "$station/profiles/lab.conf")
 shared_before=$(cksum < "$station/himmel.conf")
+shell_workers() {
+  HOME="$CFG_HOME" bash -c '. "$1/scripts/lib/load-dotenv.sh"; . "$1/scripts/lib/initiative-workers.sh"; unset HIMMEL_CONFIG_DIR; load_dotenv --no-env --root "$2" HIMMEL_INITIATIVE; resolve_workers_env' _ "$repo_root" "$fxA6"
+}
+eff=$(shell_workers) || fail "caseA6: the shell resolver failed before the clear"
+[ "$eff" = "execute pr" ] || fail "caseA6: the shell resolver must see the profile workers before the clear (got: $eff)"
 run_cfg "$fxA6" set initiative.execute off
 [ "$CFG_RC" -eq 0 ] || fail "caseA6: set initiative.execute off should exit 0 (got rc=$CFG_RC): $CFG_OUT"
 run_cfg "$fxA6" set initiative.pr off
@@ -124,7 +129,7 @@ run_cfg "$fxA6" set initiative.pr off
 run_cfg "$fxA6" get initiative
 grepq "$CFG_OUT" -F 'active workers: (none)' \
   || fail "caseA6: the cleared initiative must read as no workers (got: $CFG_OUT)"
-eff=$(HOME="$CFG_HOME" bash -c '. "$1/scripts/lib/load-dotenv.sh"; . "$1/scripts/lib/initiative-workers.sh"; unset HIMMEL_CONFIG_DIR; load_dotenv --no-env --root "$2" HIMMEL_INITIATIVE; resolve_workers_env' _ "$repo_root" "$fxA6")
+eff=$(shell_workers) || fail "caseA6: the shell resolver failed after the clear"
 [ -z "$eff" ] || fail "caseA6: the shell resolver still sees workers after the clear (got: $eff)"
 run_cfg "$fxA6" set initiative.ticket on
 [ "$CFG_RC" -eq 0 ] || fail "caseA6: set initiative.ticket on should exit 0 (got rc=$CFG_RC): $CFG_OUT"

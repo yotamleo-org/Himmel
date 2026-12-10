@@ -161,12 +161,14 @@ function fileWrite(name, value, ctx) {
     const saved = [];
     try {
       for (const config of files) {
-        const bytes = fs.readFileSync(config);
+        const bytes = value === null ? fs.readFileSync(config) : null;
         behaviourConfig.upsertConfEntries(config, value === null ? [] : [[name, value]], [name]);
-        saved.push([config, bytes]);
+        if (bytes) saved.push([config, bytes]);
       }
     } catch (err) {
-      for (const [config, bytes] of saved) fs.writeFileSync(fs.realpathSync(config), bytes);
+      for (const [config, bytes] of saved) {
+        try { fs.writeFileSync(fs.realpathSync(config), bytes); } catch { }
+      }
       throw err;
     }
     return { ok: true, path: target, tightened: false, ...(value === null ? { removed: files.length > 0 } : {}) };

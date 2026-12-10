@@ -138,6 +138,16 @@ row('a5 a Jira URL removal that fails mid-way leaves every layer as it was', () 
   eq(store.detect('JIRA_BASE_URL', ctx).status, 'set', 'URL still configured');
 });
 
+row('a6 a first Jira URL write creates the config file', () => {
+  const ctx = mk();
+  const conf = path.join(ctx.home, 'custom-conf');
+  fs.mkdirSync(conf);
+  ctx.env = { HIMMEL_CONFIG_DIR: conf };
+  const value = 'https://first.atlassian.net';
+  store.write('JIRA_BASE_URL', value, ctx);
+  eq(fs.readFileSync(path.join(conf, 'himmel.conf'), 'utf8'), 'JIRA_BASE_URL=' + value + '\n', 'config created');
+});
+
 row('b write: 0600 under a permissive umask, other lines byte-for-byte, no temp/.bak left', () => {
   const ctx = mk(); const v = fake();
   const f = path.join(ctx.himmelRoot, '.env');
