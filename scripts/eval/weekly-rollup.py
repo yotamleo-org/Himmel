@@ -210,18 +210,23 @@ def load_usage(path):
     """Latest valid record per ticket from the per-ticket usage store (usage-compute.sh).
     A malformed line is skipped and never replaces an earlier valid record."""
     path = Path(path)
-    archived = any(path.parent.glob(path.name + ".*.jsonl.zst")) or any(
-        (path.parent / (path.name + s)).exists() for s in (".manifest.json", ".journal.json"))
+    canonical = Path(os.path.realpath(path))
+
+    def archived():
+        return any(canonical.parent.glob(canonical.name + ".*.jsonl.zst")) or any(
+            (canonical.parent / (canonical.name + s)).exists() for s in (".manifest.json", ".journal.json"))
+
     try:
-        if archived:
-            out = subprocess.run([str(ROOT / "scripts/usage/usage-read.sh"), "--store", str(path.parent), "--all"],
+        hot = None if archived() else path.read_text().splitlines()
+        if hot is None or archived():
+            out = subprocess.run([str(ROOT / "scripts/usage/usage-read.sh"), "--store", str(canonical.parent), "--all"],
                                  capture_output=True, text=True, check=False)
             if out.returncode != 0:
                 print("weekly-rollup: archived usage store unreadable: %s" % out.stderr.strip(), file=sys.stderr)
                 sys.exit(2)
-            lines = out.stdout.splitlines()
+            lines = out.stdout.split("\n")
         else:
-            lines = path.read_text().splitlines()
+            lines = hot
     except OSError:
         return None
     recs = {}

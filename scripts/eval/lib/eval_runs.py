@@ -236,7 +236,7 @@ def append_row(row, path=None):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     line = (json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
     with _collect_lock(path):
-        if os.path.exists(path + ".journal.json"):
+        if os.path.exists(os.path.realpath(path) + ".journal.json"):
             raise OSError("%s has an interrupted compaction journal; recover it before appending" % path)
         fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o644)
         try:
@@ -285,7 +285,8 @@ def append_safe(row, path=None, who="eval-runs"):
 
 
 def _has_archives(path):
-    d, name = os.path.split(os.path.abspath(path))
+    path = os.path.realpath(path)
+    d, name = os.path.split(path)
     return any(os.path.exists(path + s) for s in (".manifest.json", ".journal.json")) or any(
         f.startswith(name + ".") and f.endswith(".jsonl.zst") for f in (os.listdir(d) if os.path.isdir(d) else ()))
 
@@ -303,7 +304,7 @@ def _logical_lines(path):
         out = subprocess.run([node, cli, "--registry", registry, "--id", "eval-runs", "--read"],
                              capture_output=True, text=True, encoding="utf-8", env=env)
         if out.returncode == 0:
-            return out.stdout.splitlines()
+            return out.stdout.split("\n")
         if "ledger lock busy" not in out.stderr:
             break
         time.sleep(0.25)
@@ -326,7 +327,10 @@ def scan_rows(path=None, include_archives=True):
     except FileNotFoundError:
         return rows, lines, bad
     with fh:
-        return _scan(enumerate(fh, 1), rows, lines, bad)
+        hot = _scan(enumerate(fh, 1), rows, lines, bad)
+    if include_archives and _has_archives(path):
+        return _scan(enumerate(_logical_lines(path), 1), [], [], [])
+    return hot
 
 
 def _scan(source, rows, lines, bad):

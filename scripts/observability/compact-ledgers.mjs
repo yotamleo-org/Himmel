@@ -35,7 +35,8 @@ function evalKeepers(rows, now) {
     if (!(stamp(r.ts) < cutoff) || r.meta?.baseline === true) keep.add(i);
     if (r.status === 'ok') {
       const key = JSON.stringify([r.eval, r.confighash]);
-      groups.set(key, [...(groups.get(key) ?? []), i]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(i);
     }
   });
   groups.forEach(list => list.slice(-10).forEach(i => keep.add(i)));

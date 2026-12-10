@@ -1265,7 +1265,8 @@ arwr() {
   printf '{"v":1,"ticket":"%s","day":"%s","digest":"d%s%s","totals":{"console":{"input":%s},"leg":{"input":%s},"judge":{}}}\n' "$t" "$d" "$t" "$c" "$c" "$c"
 }
 AS="$AR/store"; mkdir -p "$AS"
-arcompute "$AS" >/dev/null 2>&1 || true
+ar_rc=0; arcompute "$AS" >/dev/null 2>&1 || ar_rc=$?
+check "archive: the fixture usage-compute fills the store" "0" "$ar_rc"
 {
   arwr ACME-OLD 2026-01-01 1; arwr ACME-OLD 2026-02-01 2; arwr ACME-OLD 2026-03-01 3; arwr ACME-TWO 2026-02-02 7
   printf '{"v":1,"kind":"phase-cost","day":"2026-01-02","session":"s-old","phase":"build","calls":1}\n'
@@ -1290,7 +1291,7 @@ check "archive: usage-read --phase-cost --day returns the same JSONL after compa
 check "archive: usage-read (latest per ticket) returns the same JSONL after compaction" "$(bread)" "$(arread "$AS" 2>&1)"
 check "archive: weekly-rollup usage columns are identical after compaction" "$(cat "$AR/before.rollup")" \
   "$(HIMMEL_LEDGER_REGISTRY="$ARREG" python3 "$ROLL" "$HERE/../eval/weekly-rollup.py" "$AS" 2>&1)"
-ar_rc=0; bash "$READ" --store "$AS" --all >/dev/null 2>&1 || ar_rc=$?
+ar_rc=0; env -u HIMMEL_LEDGER_REGISTRY bash "$READ" --store "$AS" --all >/dev/null 2>&1 || ar_rc=$?
 check "archive: a reader whose registry does not rotate this ledger refuses rather than return the hot rows alone" "yes" "$([ "$ar_rc" -ne 0 ] && echo yes || echo no)"
 
 ar_hot="$(cksum < "$AS/records.jsonl")"; ar_all="$(arread "$AS" --all 2>&1 | cksum)"

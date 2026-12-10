@@ -5,6 +5,7 @@
 set -euo pipefail
 
 STORE="${HIMMEL_USAGE_STORE:-${HOME}/.himmel/state/usage}"
+ARGS=("$@")
 TICKET=""
 ALL=0
 PC=0
@@ -63,6 +64,10 @@ else
   done
   trap 'rmdir "$LOCK" 2>/dev/null' EXIT
   trap 'exit 130' INT TERM HUP
+  if archived; then
+    rmdir "$LOCK"; trap - EXIT
+    exec bash "${BASH_SOURCE[0]}" ${ARGS[@]+"${ARGS[@]}"}
+  fi
 fi
 
 # shellcheck disable=SC2016  # jq's own $vars

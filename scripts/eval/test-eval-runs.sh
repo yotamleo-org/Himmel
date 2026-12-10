@@ -432,7 +432,7 @@ while IFS= read -r v; do
   { echo "== $v"; HIMMEL_EVAL_RUNS_LEDGER="$E" snap $v; } >> "$TMP/snap-before.txt"
 done < <(declare_variants)
 before_total="$(grep -c . "$E")"
-if grep -q 'no run\|no baseline\|not found' "$TMP/snap-before.txt"; then fail "archive: the pre-compaction compares found their baselines"; else pass "archive: the pre-compaction compares found their baselines"; fi
+if grep -q "no run\|no baseline\|not found\|^rc=[23]" "$TMP/snap-before.txt"; then fail "archive: the pre-compaction compares found their baselines"; else pass "archive: the pre-compaction compares found their baselines"; fi
 out="$(HIMMEL_EVAL_RUNS_LEDGER="$E" node "$CLI" --registry "$AREG" --id eval-runs --apply --now "$NOW" 2>&1)"; rc=$?
 eq "archive: eval-runs compaction with a rotating registry succeeds" "$rc" "0"
 eq "archive: the hot file holds the 90 day rows, the newest ten ok rows of the group and the explicit baseline (2 + 7 + 1)" "$(grep -c . "$E")" "10"
@@ -459,8 +459,10 @@ if command -v flock >/dev/null 2>&1; then
   sleep 0.5
   HIMMEL_EVAL_RUNS_LEDGER="$E" node "$CLI" --registry "$AREG" --id eval-runs --apply --now "$NOW" >/dev/null 2>"$TMP/busy.err"; rc=$?
   if [ "$rc" -ne 0 ] && [ "$(cksum < "$E")" = "$hot_ck" ]; then pass "archive: a compaction against a held collect lock refuses with the rows untouched"; else fail "archive: compaction under a held lock rc=$rc"; fi
+  t0=$(date +%s)
   python3 "$LIB" append --ledger "$E" --eval qmd-quality --source s --config-json "$ACFG" --metrics-json '{"hybrid.mrr":0.8}' >/dev/null 2>&1; rc=$?
   eq "archive: an append waits for the held collect lock and then lands" "$rc/$(grep -c . "$E")" "0/12"
+  if [ "$(( $(date +%s) - t0 ))" -ge 1 ]; then pass "archive: that append blocked until the lock was released"; else fail "archive: the append did not wait for the lock"; fi
   wait
 fi
 
