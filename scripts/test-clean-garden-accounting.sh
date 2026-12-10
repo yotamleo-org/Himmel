@@ -28,9 +28,9 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-accounting.XXXXXX")
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
-# shellcheck source=scripts/lib/fixture-root-guard.sh
+# shellcheck source=scripts/lib/testlib-fixture-root-guard.sh
 # shellcheck disable=SC1091
-. "$SCRIPT_DIR/lib/fixture-root-guard.sh"
+. "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 CANON_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed for the fixture root" >&2; exit 1; }
 TMP_ROOT="$CANON_ROOT"
 TMP_ROOT_UNIX="$TMP_ROOT"

@@ -3,17 +3,20 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=lib/fixture-root-guard.sh
+# shellcheck source=lib/testlib-fixture-root-guard.sh
 # shellcheck disable=SC1091
-. "$SCRIPT_DIR/lib/fixture-root-guard.sh"
+. "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 
 PASS=0
 FAIL=0
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; [ $# -lt 2 ] || printf '    %s\n' "$2"; FAIL=$((FAIL+1)); }
 
-ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-frg.XXXXXX") || exit 1
-OUTSIDE=$(mktemp -d "${TMPDIR:-/tmp}/himmel-frg-out.XXXXXX") || exit 1
+# shellcheck source=lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/lib/himmel-tmp.sh" || exit 1
+ROOT=$(himmel_tmp_mkdir frg) || exit 1
+OUTSIDE=$(himmel_tmp_mkdir frg-out) || exit 1
 ROOT=$(realpath "$ROOT")
 OUTSIDE=$(realpath "$OUTSIDE")
 trap 'rm -rf "$ROOT" "$OUTSIDE"' EXIT
@@ -89,7 +92,7 @@ echo "ROW: no worktree.sh call in the guarded suites bypasses the guard"
 for s in test-clean-stray-sweep test-worktree-orphans test-clean-only test-clean-fresh-lock \
          test-clean-garden-accounting test-new-worktree-ceiling handover/chief-kit/test-close-sweep; do
     f="$SCRIPT_DIR/$s.sh"
-    if ! grep -q 'fixture-root-guard.sh' "$f"; then fail "$s sources the guard"; continue; fi
+    if ! grep -q 'testlib-fixture-root-guard.sh' "$f"; then fail "$s sources the guard"; continue; fi
     bad=$(awk '/frg_check/ { seen = NR } /bash "\$(CLEAN_GARDEN|WORKTREE_SH|NEW_WT)"/ { if (!seen) print FILENAME ":" NR } { if (seen && NR - seen > 12) seen = 0 }' "$f")
     if [ -z "$bad" ]; then pass "$s: every worktree.sh call follows frg_check"; else fail "$s: unguarded call" "$bad"; fi
 done

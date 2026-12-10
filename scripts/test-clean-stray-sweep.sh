@@ -8,9 +8,9 @@ CLEAN_GARDEN="$SCRIPT_DIR/worktree.sh"
 # shellcheck source=lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
-# shellcheck source=lib/fixture-root-guard.sh
+# shellcheck source=lib/testlib-fixture-root-guard.sh
 # shellcheck disable=SC1091
-. "$SCRIPT_DIR/lib/fixture-root-guard.sh"
+. "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 
 PASS=0
 FAIL=0

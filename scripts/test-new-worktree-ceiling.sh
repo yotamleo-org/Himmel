@@ -24,9 +24,9 @@ trap 'rm -rf "$TMPBASE"' EXIT
 export HOME="$TMPBASE/home"
 mkdir -p "$HOME"
 cd "$TMPBASE" || exit 1
-# shellcheck source=scripts/lib/fixture-root-guard.sh
+# shellcheck source=scripts/lib/testlib-fixture-root-guard.sh
 # shellcheck disable=SC1091
-. "$SCRIPT_DIR/lib/fixture-root-guard.sh"
+. "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 FRG_CHECK_HOME=1
 export XDG_CONFIG_HOME="$HOME/.config"
 export GIT_CONFIG_NOSYSTEM=1
