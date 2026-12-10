@@ -120,8 +120,11 @@ describe('resolveTestProject', () => {
     const empty = profiled({ local: 'HIMMEL_PROFILE=x\n', conf: 'JIRA_TEST_PROJECT=BASE\n', profile: 'JIRA_TEST_PROJECT=\n' });
     expect(resolveTestProject(empty).testProject).toBe('BASE');
     const unsafe = profiled({ local: 'HIMMEL_PROFILE=../x\n', conf: 'JIRA_TEST_PROJECT=BASE\n', profile: 'JIRA_TEST_PROJECT=PROF\n' });
+    writeFileSync(join(unsafe, 'repo', 'x.conf'), 'JIRA_TEST_PROJECT=PROF\n');
     expect(resolveTestProject(unsafe).testProject).toBe('BASE');
     const unlinked = station({ local: 'HIMMEL_PROFILE=x\n', conf: 'JIRA_TEST_PROJECT=BASE\n' });
+    mkdirSync(join(unlinked, 'profiles'));
+    writeFileSync(join(unlinked, 'profiles', 'x.conf'), 'JIRA_TEST_PROJECT=PROF\n');
     expect(resolveTestProject(unlinked).testProject).toBe('BASE');
   });
 
