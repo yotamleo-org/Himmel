@@ -500,6 +500,8 @@ describe('the core bypass reads who signs', () => {
       ['K-6', snap('K-6', { parent: 'E-1' })],
       ['K-7', snap('K-7')],
       ['K-1', snap('K-1', { type: 'Bug', parent: 'E-1' })],
+      ['K-2', snap('K-2', { type: 'Bug', priority: 'Highest' })],
+      ['K-9', snap('K-9', { labels: ['regression'] })],
     ]);
     const ctx = (records: OperatorRow[], signer: SignerState, specFor: (k: string) => { ok: true } | { missing: string }) =>
       ({ patterns: [`^${MOG}$`], issues: kids, records, signer, specFor });
@@ -520,9 +522,24 @@ describe('the core bypass reads who signs', () => {
       expect(coreMatch([MOG], ['K-5'], ctx(records, stateOf([], 'unreadable'), noSpec))).toEqual([`CORE K-5 ${MOG}`]);
     });
 
-    it('waiveSpec never lifts a Bug into a waived bypass', () => {
+    it('waiveSpec lifts a non-emergency Bug into a waived bypass', () => {
       expect(coreMatch([MOG], ['K-1'], ctx([waived('O-1', T0, 'K-1')], none, noSpec))).toEqual([
-        'BYPASS-NEEDS-SPEC K-1 bug no spec-review record (bypass: issue type Bug)',
+        'BYPASS K-1 operator-waive-spec O-1 decision 412',
+      ]);
+    });
+
+    it('a plain core-bypass, a plain record newer than a waived one, and a voided waived record leave a Bug needing a spec', () => {
+      const needs = ['BYPASS-NEEDS-SPEC K-1 bug no spec-review record (bypass: issue type Bug)'];
+      expect(coreMatch([MOG], ['K-1'], ctx([bypass('O-1', T0, 'K-1')], none, noSpec))).toEqual(needs);
+      expect(coreMatch([MOG], ['K-1'], ctx([waived('O-1', T0, 'K-1'), bypass('O-2', T1, 'K-1')], none, noSpec))).toEqual(needs);
+      expect(coreMatch([MOG], ['K-1'], ctx([waived('O-1', T0, 'K-1')], stateOf([signerRec('M-1', T2, 'operator', ['K-1'])]), noSpec))).toEqual(needs);
+      expect(coreMatch([MOG], ['K-1'], ctx([waived('O-1', T0, 'K-1')], stateOf([], 'unreadable'), noSpec))).toEqual(needs);
+    });
+
+    it('a waived record never displaces an emergency', () => {
+      const records = [waived('O-1', T0, 'K-2'), waived('O-2', T0, 'K-9')];
+      expect(coreMatch([MOG], ['K-2', 'K-9'], ctx(records, none, noSpec))).toEqual([
+        'BYPASS K-2 emergency Bug at Highest', 'BYPASS K-9 emergency label regression',
       ]);
     });
   });

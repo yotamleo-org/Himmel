@@ -3,15 +3,25 @@ const DRIVER_PROFILE = { claudeagent: 'claude', codex: 'codex', antigravity: 'an
 const GUARD = /^(?:⛔\s*|BLOCKED:\s*)?([a-z][a-z0-9-]*[a-z0-9])(?=[:\s]|$)/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-export const toolName = (type, name) => {
+const GENERIC_TOOL = new Set(['tool', 'other', 'unknown']);
+const HOOK_TOOL = /^[A-Za-z0-9_.-]+$/;
+
+export const toolName = (type, name, hookTool) => {
   if (type !== 'dynamic_tool') return TOOL_OF_TYPE[type] ?? null;
   if (typeof name !== 'string' || !name) return null;
-  const m = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(name);
-  return m ? `mcp__${m[1]}__${m[2]}` : name;
+  const real = GENERIC_TOOL.has(name) && typeof hookTool === 'string' && HOOK_TOOL.test(hookTool) ? hookTool : name;
+  const m = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(real);
+  return m ? `mcp__${m[1]}__${m[2]}` : real;
+};
+
+const REASON = /"permissionDecisionReason"\s*:\s*"/;
+const denyReason = (text) => {
+  const m = text.startsWith('{') ? REASON.exec(text) : null;
+  return m ? text.slice(m.index + m[0].length) : text;
 };
 
 export const guardOf = (head) => {
-  const m = GUARD.exec(String(head ?? '').trim());
+  const m = GUARD.exec(denyReason(String(head ?? '').trim()).replace(/^\[[^\]]*\]:\s+/, ''));
   return m ? m[1] : 'other';
 };
 
@@ -38,13 +48,15 @@ export function t3Evals(rows, skip = new Set()) {
     const g = groups.get(key) ?? { thread: r.thread, session, instance: r.instance, model: r.model, tools: new Map(), fails: new Map() };
     const t = g.tools.get(`${r.day}\0${r.tool}`) ?? { tool: r.tool, day: r.day, calls: 0, errors: 0, denials: 0, classes: {}, outcomes: { ok: 0, ok_blocked: 0, error: 0, denied: 0, no_verdict: 0, interrupted: 0, unknown: 0 } };
     const denied = typeof r.head === 'string';
-    const outcome = OUTCOME(r.status, denied);
+    const missing = r.missing === true && r.status === 'failed' && !denied;
+    const outcome = missing ? 'unknown' : OUTCOME(r.status, denied);
     t.calls += r.n; t.outcomes[outcome] += r.n; calls += r.n;
-    if (outcome === 'denied' || outcome === 'error') {
-      const guard = outcome === 'denied' ? guardOf(r.head) : null;
-      const cls = outcome === 'denied' ? `denied/${guard}` : `error/${r.tool}`;
-      t[outcome === 'denied' ? 'denials' : 'errors'] += r.n; t.classes[cls] = (t.classes[cls] ?? 0) + r.n;
-      const f = g.fails.get(cls) ?? { class: cls, failure: outcome, count: 0, first: r.day, last: r.day };
+    const kind = missing ? 'unavailable' : outcome;
+    if (kind === 'denied' || kind === 'error' || kind === 'unavailable') {
+      const cls = kind === 'denied' ? `denied/${guardOf(r.head)}` : `${kind === 'error' ? 'error' : 'unavailable'}/${r.tool}`;
+      if (kind !== 'unavailable') t[kind === 'denied' ? 'denials' : 'errors'] += r.n;
+      t.classes[cls] = (t.classes[cls] ?? 0) + r.n;
+      const f = g.fails.get(cls) ?? { class: cls, failure: kind, count: 0, first: r.day, last: r.day };
       f.count += r.n; if (r.day < f.first) f.first = r.day; if (r.day > f.last) f.last = r.day;
       g.fails.set(cls, f);
     }

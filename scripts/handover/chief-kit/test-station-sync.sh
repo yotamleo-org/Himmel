@@ -23,6 +23,7 @@ SCRIPT="$HERE/station-sync.sh"
 W="$(mktemp -d "${TMPDIR:-/tmp}/ss-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
+export HIMMEL_STATE_HEALTH_ALLOW_DIR="$W"
 fails=0
 check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] does not contain [$3]"; fails=$((fails+1)) ;; esac; }
@@ -72,6 +73,11 @@ echo "usage-compute $*" >> "$SS_UCALLS"
 flock -n "$SS_STATE.lock" true; echo "lock-probe rc=$?" >> "$SS_UCALLS"
 [ -z "${SS_T_UOUT:-}" ] || echo "$SS_T_UOUT"
 [ -z "${SS_T_USTATE:-}" ] || echo "state-during-compute: $(cat "$SS_STATE" 2>/dev/null)" >> "$SS_UCALLS"
+[ -z "${SS_T_UERR:-}" ] || echo "$SS_T_UERR" >&2
+[ -z "${SS_T_URACE:-}" ] || echo "BEHIND:pending" > "$SS_STATE"
+[ -z "${SS_T_UFALSE:-}" ] || echo "BEHIND:usage_stale" > "$SS_STATE"
+[ -z "${SS_T_UREG:-}" ] || rm -f "$SS_STATE_HEALTH_REGISTRY"
+[ -z "${SS_T_UHOLD:-}" ] || { ( exec 8>"$SS_STATE.lock"; flock 8; while [ ! -e "$SS_T_UHOLD" ]; do sleep 0.05; done ) >/dev/null 2>&1 & until ! flock -n "$SS_STATE.lock" true; do sleep 0.05; done; } # prim-ok: the test holds the state lock until the release file appears
 exit "${SS_T_URC:-0}"
 EOF2
 cat > "$W/timeout" <<'EOF2'
@@ -463,7 +469,8 @@ SS_T_URC=3 run "$W/ver-current" docs/x.md
 check "31 sync rc" "$rc" 0
 contains "31 failed compute reported" "$out" "STEP usage_compute rc=3"
 contains "31 station still ok" "$out" "STATION=OK"
-check "31 state still ok" "$(cat "$SS_STATE")" "ok"
+check "31 a failed compute leaves the station value but marks the state" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
+contains "31 and prints the health line" "$out" "HEALTH CRITICAL usage last_rc=3"
 SS_T_URC=124 run "$W/ver-current" docs/x.md
 contains "31 timed-out compute reported" "$out" "STEP usage_compute rc=124"
 contains "31 station still ok after a timeout" "$out" "STATION=OK"
@@ -643,5 +650,92 @@ rm -f "$HEAL_STAMP"
 heal "BEHIND:jira_cli" "$W/ver-heal-behind"
 contains "R2d control: the heal ran" "$calls" "update --only jira_cli"
 lacks "R2d control: no marker, no bypass step" "$calls" "bypass_daemon"
+
+. "$HERE/../../lib/state-health.sh" || exit 1
+
+STORE_FILE="$HIMMEL_USAGE_STORE/build-checkpoint.json"
+printf 'usage\tactive\t1800\t3600\t%s\tusage\tw\t-\to\ncache_health\tscheduled\t3600\t5400\t%s\tcache_health\tw\t-\to\n' "$STORE_FILE" "$W/no-such-cache-history" > "$W/hreg.tsv"
+export SS_STATE_HEALTH_REGISTRY="$W/hreg.tsv"
+stamp_ago() { date -d "@$(($(date +%s) - $1))" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$(($(date +%s) - $1))" +%Y%m%d%H%M.%S; } # gnu-ok: BSD date -r is the fallback
+age_store() { mkdir -p "$HIMMEL_USAGE_STORE"; echo '{}' > "$STORE_FILE"; touch -t "$(stamp_ago "$1")" "$STORE_FILE"; }
+rm -rf "$HIMMEL_USAGE_STORE" "$W/health"; age_store 7200
+mkdir -p "$HIMMEL_USAGE_STORE/.lock"
+run "$W/ver-current" docs/x.md
+contains "43 a store two hours old past a one hour limit is a CRITICAL health line" "$out" "HEALTH CRITICAL usage stale 12"
+contains "43 and the state names it, so the tick shows it" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
+check "43 the sync still exits 0" "$rc" 0
+lacks "43 an entry whose file does not exist is quiet" "$out" "cache_health"
+run "$W/ver-behind" docs/x.md
+contains "43 a behind component keeps its name beside the stale store" "$(cat "$SS_STATE")" "BEHIND:luna_template,codex,usage_stale"
+rm -rf "$HIMMEL_USAGE_STORE/.lock" "$W/health"; age_store 600
+run "$W/ver-current" docs/x.md
+lacks "43 control: a store ten minutes old and a clean build print no health line" "$out" "HEALTH"
+check "43 control: and the state reads ok" "$(cat "$SS_STATE")" "ok"
+check "43 control: a clean build records rc 0" "$(grep -c '"last_rc":0' "$W/health/usage.json")" 1
+
+SS_T_URC=124 SS_T_UERR="jq: out of memory" run "$W/ver-current" docs/x.md
+contains "44 a non-zero compute rc is a CRITICAL health line" "$out" "HEALTH CRITICAL usage last_rc=124"
+contains "44 and marks the state" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
+contains "44 the stderr tail is kept in the health record" "$(cat "$W/health/usage.json")" "jq: out of memory"
+lacks "44 and is not echoed" "$out" "out of memory"
+
+: > "$SS_UCALLS"
+SS_T_URC=124 SS_T_URACE=1 run "$W/ver-current" docs/x.md
+check "45 a newer sync's state is not overwritten after the build" "$(cat "$SS_STATE")" "BEHIND:pending"
+
+rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"
+heal "ok" "$W/ver-current"
+check "46 a heal of an ok state with a CRITICAL usage record runs the build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 1
+check "46 and a clean build clears the state" "$(cat "$SS_STATE")" "ok"
+rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"
+SS_T_URC=124 heal "BEHIND:usage_stale" "$W/ver-current"
+check "46 a heal whose build fails stays behind" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
+rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"
+state_health_record "$W/health" usage 0 built
+heal "ok" "$W/ver-current"
+contains "46 a heal of a healthy ok station stays out" "$out" "SKIP heal not-behind"
+check "46 and runs no build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
+age_store 600; : > "$W/no-such-cache-history"; touch -t "$(stamp_ago 7200)" "$W/no-such-cache-history"
+rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"
+heal "BEHIND:cache_health_stale,jira_cli" "$W/ver-heal-behind"
+contains "48 a heal of a non-usage step runs it" "$calls" "update --only jira_cli"
+contains "48 and keeps the stale cache_health marker in the state" "$(cat "$SS_STATE")" "cache_health_stale"
+check "48 and runs no usage build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
+rm -f "$W/no-such-cache-history"
+
+rm -rf "$W/health"; age_store 600; mkdir -p "$HIMMEL_USAGE_STORE/.lock"
+run "$W/ver-current" docs/x.md
+lacks "49 one skipped build prints no health line" "$out" "HEALTH"
+run "$W/ver-current" docs/x.md
+contains "49 two skipped builds in a row warn" "$out" "HEALTH WARN usage skipped_x2"
+check "49 and the state stays ok, a skip is no CRITICAL" "$(cat "$SS_STATE")" "ok"
+rmdir "$HIMMEL_USAGE_STORE/.lock"
+run "$W/ver-current" docs/x.md
+contains "49 a build resets the count" "$(cat "$W/health/usage.json")" '"consecutive_skips":0'
+rm -rf "$W/health" "$W/release"; age_store 600; : > "$SS_CALLS"; : > "$SS_UCALLS"
+export SS_T_VERSIONS="$W/ver-current"; printf '%s\n' docs/x.md > "$W/files"; rm -f "$SS_STATE"
+SS_T_UHOLD="$W/release" SS_T_URC=124 bash "$SCRIPT" --files "$W/files" > "$W/bg.out" 2>&1 &
+bgpid=$!
+i=0; until grep -q 'HEALTH CRITICAL usage' "$W/bg.out" 2>/dev/null || [ "$i" -ge 100 ]; do sleep 0.1; i=$((i+1)); done
+contains "50 the first judgement saw the failed build" "$(cat "$W/bg.out")" "HEALTH CRITICAL usage last_rc=124"
+state_health_record "$W/health" usage 0 built; age_store 600
+: > "$W/release"
+wait "$bgpid"
+check "50 a newer sync's clean record is honoured under the lock, not overwritten with a stale marker" "$(cat "$SS_STATE")" "ok"
+rm -rf "$W/health"; age_store 600
+SS_T_UFALSE=1 run "$W/ver-current" docs/x.md
+check "51 a false stale marker a late sync left is cleared by the sync that finishes after a clean build" "$(cat "$SS_STATE")" "ok"
+rm -rf "$W/health"; age_store 600
+SS_T_UFALSE=1 SS_T_URC=124 run "$W/ver-current" docs/x.md
+contains "51 control: a marker beside a build that really failed survives the reconciliation" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
+cp "$W/hreg.tsv" "$W/hreg.bak"; rm -rf "$W/health"; age_store 600
+SS_T_UFALSE=1 SS_T_UREG=1 run "$W/ver-current" docs/x.md
+check "52 an unreadable registry leaves an existing stale marker as found" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
+cp "$W/hreg.bak" "$W/hreg.tsv"
+rm -rf "$HIMMEL_USAGE_STORE"
+unset SS_STATE_HEALTH_REGISTRY
+
+REAL_REG="$HERE/../../lib/state-health-registry.tsv"
+check "47 the shipped registry names the usage store" "$(awk -F'\t' '$1=="usage" && $2=="active" && $5 ~ /usage\/build-checkpoint.json$/' "$REAL_REG" | wc -l | tr -d ' ')" 1
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
