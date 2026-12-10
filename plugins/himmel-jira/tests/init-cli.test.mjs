@@ -49,8 +49,10 @@ function stubbedRun(args, items = {}, locked = false, conf = '', opts = {}) {
   if (opts.spy) {
     const sbin = join(dir, 'sbin');
     mkdirSync(sbin);
+    const needle = join(dir, 'needle');
+    writeFileSync(needle, opts.spy);
     writeFileSync(join(sbin, 'secret-tool'),
-      `#!/usr/bin/env bash\n{ printf 'ARGV %s\\n' "$*"; env; } >>${JSON.stringify(spy)}\nexec ${JSON.stringify(join(dir, 'kbin', 'secret-tool'))} "$@"\n`, { mode: 0o755 });
+      `#!/usr/bin/env bash\n{ printf 'ARGV %s\\n' "$*"; if env | grep -qF -f ${JSON.stringify(needle)}; then echo ENV-LEAK; else echo ENV-CLEAN; fi; } >>${JSON.stringify(spy)}\nexec ${JSON.stringify(join(dir, 'kbin', 'secret-tool'))} "$@"\n`, { mode: 0o755 });
     env.PATH = `${sbin}:${env.PATH}`;
   }
   const r = spawnSync(process.execPath, [initCli, ...args, '--env-path', envFile], { encoding: 'utf8', env, input: opts.input });
@@ -107,7 +109,7 @@ describe('init-cli with credentials in the keyring', () => {
   const base = ['--write-env', '--email', 'new@example.invalid', '--base-url', 'https://fixture.invalid'];
 
   it('--token-stdin stores the token from stdin in the keyring; it is in no argv, env, stdout or stderr', () => {
-    const { r, store, envFile, spy, log } = stubbedRun([...base, '--token-stdin'], {}, false, '', { input: `${TOK}\n`, spy: true });
+    const { r, store, envFile, spy, log } = stubbedRun([...base, '--token-stdin'], {}, false, '', { input: `${TOK}\n`, spy: TOK });
     expect(r.status, r.stderr).toBe(0);
     expect(readFileSync(store, 'utf8')).toContain(`service=himmel key=JIRA_API_TOKEN scope=user\t${TOK}`);
     expect(readFileSync(envFile, 'utf8')).not.toContain(TOK);
@@ -117,10 +119,12 @@ describe('init-cli with credentials in the keyring', () => {
     const seen = readFileSync(spy, 'utf8');
     expect(seen).toContain('ARGV store');
     expect(seen).not.toContain(TOK);
+    expect(seen).toContain('ENV-CLEAN');
+    expect(seen).not.toContain('ENV-LEAK');
   });
 
-  it('--token-stdin trims exactly one trailing newline', () => {
-    const { r, store } = stubbedRun([...base, '--token-stdin'], {}, false, '', { input: `${TOK}\n` });
+  it.each([['LF', '\n'], ['CRLF', '\r\n'], ['no newline', '']])('--token-stdin stores the bare token when stdin ends with %s', (_name, tail) => {
+    const { r, store } = stubbedRun([...base, '--token-stdin'], {}, false, '', { input: `${TOK}${tail}` });
     expect(r.status, r.stderr).toBe(0);
     expect(readFileSync(store, 'utf8')).toContain(`JIRA_API_TOKEN scope=user\t${TOK}\n`);
   });
