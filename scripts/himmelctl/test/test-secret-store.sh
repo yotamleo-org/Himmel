@@ -138,8 +138,9 @@ row('a5 a Jira URL removal that fails mid-way leaves every layer as it was', () 
   eq(store.detect('JIRA_BASE_URL', ctx).status, 'set', 'URL still configured');
 });
 
-row('a5b a rollback that cannot restore a layer says which one', () => {
-  if (process.getuid && process.getuid() === 0) return;
+const asRoot = process.getuid && process.getuid() === 0;
+if (asRoot) console.log('SKIP - a5b a rollback that cannot restore a layer says which one: running as root, a read-only file does not refuse the write');
+else row('a5b a rollback that cannot restore a layer says which one', () => {
   const ctx = mk();
   const conf = path.join(ctx.home, 'custom-conf');
   fs.mkdirSync(conf);
