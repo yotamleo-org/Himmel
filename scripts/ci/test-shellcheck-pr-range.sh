@@ -717,6 +717,194 @@ order=$(printf '%s\n' "$drv" | grep -o -E "\\<sweep_(plan|pack|verify|lint|dedup
 [ "$order" = "sweep_plan sweep_pack sweep_verify sweep_lint sweep_dedup " ] && ok "sweep_stages: the driver calls the stages in order" || bad "sweep_stages: driver order was: $order"
 [ "$(printf '%s\n' "$drv" | grep -c .)" -le 30 ] && ok "sweep_stages: the driver is short" || bad "sweep_stages: the driver holds $(printf '%s\n' "$drv" | grep -c .) lines"
 
+cat > "$T/bin/pre-commit" <<'STUB'
+#!/usr/bin/env bash
+if [ "$*" = "run shellcheck --all-files --show-diff-on-failure" ]; then echo "STUB serial"; exit 0; fi
+shift 3
+[ "${1:-}" = "--files" ] && shift
+printf '%s\n' "$*" >> "$STUB_LOG"
+echo "STUB shard: $#"
+for f in "$@"; do grep -qs FAILME -- "$f" && exit 1; done
+exit 0
+STUB
+chmod +x "$T/bin/pre-commit"
+CACHE="$T/cache"
+unset SHELLCHECK_OPTS SKIP
+csweep() {
+  git ls-files > "$T/clist"; : > "$T/stub.log"
+  STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_RESULT_CACHE="$CACHE" bash "${CSPR:-$SPR}" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"
+}
+linted() { grep -Fxq -- "$1" < <(tr ' ' '\n' < "$T/stub.log"); }
+cache_fixture() {
+  rm -rf "$CACHE"; reset
+  w .pre-commit-config.yaml 'repos:
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+'
+  w .shellcheckrc 'external-sources=true
+'
+  w scripts/zzc/a.sh '#!/usr/bin/env bash
+echo a
+'
+  w scripts/zzc/b.sh '#!/usr/bin/env bash
+echo b
+'
+  w scripts/zzc/lib/l.sh '#!/usr/bin/env bash
+L=1
+'
+  w scripts/zzc/c.sh '#!/usr/bin/env bash
+. "$ROOT/lib/l.sh"
+echo "$L"
+'
+  commit_case cache_fixture
+}
+want_linted() { local n=$1 f; shift; for f in "$@"; do linted "$f" || { bad "$n: $f was not linted"; return; }; done; ok "$n: linted $*"; }
+want_skipped() { local n=$1 f; shift; for f in "$@"; do ! linted "$f" || { bad "$n: $f was linted despite a cache hit"; return; }; done; ok "$n: skipped $*"; }
+ALLSH=(scripts/zzc/a.sh scripts/zzc/b.sh scripts/zzc/c.sh scripts/zzc/lib/l.sh)
+
+cache_fixture; csweep; rc=$?
+[ "$rc" -eq 0 ] && ok "cache_cold: rc 0" || bad "cache_cold: want rc 0, got $rc"
+want_linted cache_cold "${ALLSH[@]}"
+NSH=$(git ls-files '*.sh' | wc -l | tr -d ' ')
+[ -f "$CACHE/clean.keys" ] && [ "$(grep -c -E '^[0-9a-f]{64}$' "$CACHE/clean.keys")" -eq "$NSH" ] \
+  && ok "cache_cold: every shell root's clean key is recorded" || bad "cache_cold: cache is: $(cat "$CACHE/clean.keys" 2>&1 | head -3 | tr '\n' '|')"
+csweep; rc=$?
+[ "$rc" -eq 0 ] && ok "cache_warm: rc 0" || bad "cache_warm: want rc 0, got $rc"
+want_skipped cache_warm "${ALLSH[@]}"
+grep -q "skipped $NSH of $NSH shell roots" "$T/sweep.err" && ok "cache_warm: the skip is reported" || bad "cache_warm: no skip report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
+cp "$CACHE/clean.keys" "$T/clean.keys.good"
+
+w scripts/zzc/a.sh '#!/usr/bin/env bash
+echo a2
+'; csweep; rc=$?
+[ "$rc" -eq 0 ] && ok "cache_edit_root: rc 0" || bad "cache_edit_root: want rc 0, got $rc"
+want_linted cache_edit_root scripts/zzc/a.sh
+want_skipped cache_edit_root scripts/zzc/b.sh scripts/zzc/c.sh scripts/zzc/lib/l.sh
+
+cache_fixture; csweep
+w scripts/zzc/lib/l.sh '#!/usr/bin/env bash
+L=2
+'; csweep; rc=$?
+[ "$rc" -eq 0 ] && ok "cache_edit_closure: rc 0" || bad "cache_edit_closure: want rc 0, got $rc"
+want_linted cache_edit_closure scripts/zzc/c.sh scripts/zzc/lib/l.sh
+want_skipped cache_edit_closure scripts/zzc/a.sh scripts/zzc/b.sh
+
+cache_fixture; csweep
+w .pre-commit-config.yaml 'repos:
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.2
+    hooks:
+      - id: shellcheck
+'; csweep
+want_linted cache_version "${ALLSH[@]}"
+
+cache_fixture; csweep
+w .pre-commit-config.yaml 'repos:
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+        args: [--severity=style]
+'; csweep
+want_linted cache_hook_args "${ALLSH[@]}"
+
+cache_fixture; csweep
+w .shellcheckrc 'external-sources=true
+disable=SC2034
+'; csweep
+want_linted cache_rcfile "${ALLSH[@]}"
+
+cache_fixture; csweep
+: > "$T/stub.log"
+STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_OPTS=--severity=style SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"
+want_linted cache_env_flags "${ALLSH[@]}"
+
+cache_fixture
+: > "$T/stub.log"
+STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SKIP=shellcheck SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"
+want_linted cache_skip_env "${ALLSH[@]}"
+grep -q 'SKIP is set' "$T/sweep.err" && ok "cache_skip_env: a set SKIP turns the cache off" || bad "cache_skip_env: no SKIP report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
+[ ! -e "$CACHE/clean.keys" ] && ok "cache_skip_env: a skipped hook records no clean key" || bad "cache_skip_env: a skipped run wrote the cache"
+csweep; rc=$?
+[ "$rc" -eq 0 ] && ok "cache_skip_env: the next plain run is still fine" || bad "cache_skip_env: want rc 0, got $rc"
+want_linted cache_skip_env_plain "${ALLSH[@]}"
+
+cache_fixture; csweep
+w .pre-commit-config.yaml 'repos:
+    - repo: https://github.com/shellcheck-py/shellcheck-py
+      rev: v0.11.0.1
+      hooks:
+        - id: shellcheck
+'; csweep
+want_linted cache_indented_config "${ALLSH[@]}"
+grep -q 'no shellcheck-py hook block' "$T/sweep.err" && ok "cache_indented_config: an unreadable hook block turns the cache off" || bad "cache_indented_config: no report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
+
+cache_fixture; csweep
+cp "$SPR" "$T/spr-copy.sh"; printf 'true\n' >> "$T/spr-copy.sh"
+CSPR="$T/spr-copy.sh" csweep
+want_linted cache_script_edit "${ALLSH[@]}"
+
+cache_fixture; w scripts/zzc/f.sh '#!/usr/bin/env bash
+echo FAILME
+'; commit_case cache_failing; csweep; rc=$?
+[ "$rc" -ne 0 ] && ok "cache_failed: the failing root fails the sweep" || bad "cache_failed: failing root passed (rc 0)"
+csweep; rc=$?
+[ "$rc" -ne 0 ] && ok "cache_failed_again: still failing on the second run" || bad "cache_failed_again: failing root passed from the cache (rc 0)"
+want_linted cache_failed_again scripts/zzc/f.sh
+fkey=$(grep -c -E '^[0-9a-f]{64}$' "$CACHE/clean.keys")
+NSF=$(git ls-files '*.sh' | wc -l | tr -d ' ')
+[ "$fkey" -lt "$NSF" ] && ok "cache_failed: the failing root is not recorded" || bad "cache_failed: $fkey keys recorded, the failing root is cached"
+w scripts/zzc/f.sh '#!/usr/bin/env bash
+echo fixed
+'; csweep; rc=$?
+[ "$rc" -eq 0 ] && ok "cache_fixed: rc 0 once the file is fixed" || bad "cache_fixed: want rc 0, got $rc"
+want_linted cache_fixed scripts/zzc/f.sh
+csweep
+want_skipped cache_fixed_warm scripts/zzc/f.sh scripts/zzc/a.sh
+
+corrupt_case() {
+  local name=$1
+  cache_fixture; csweep
+  cp "$CACHE/clean.keys" "$T/clean.keys.good"
+  corrupt_apply "$2"
+  csweep; rc=$?
+  [ "$rc" -eq 0 ] && ok "$name: rc 0" || bad "$name: want rc 0, got $rc"
+  want_linted "$name" "${ALLSH[@]}"
+  grep -q 'malformed' "$T/sweep.err" && ok "$name: the corrupt cache is reported" || bad "$name: no corrupt-cache report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
+}
+corrupt_apply() {
+  case "$1" in
+    junk) printf 'not a cache\n\001\002junk\n' > "$CACHE/clean.keys" ;;
+    tail) printf 'zz\n' >> "$CACHE/clean.keys" ;;
+    short) head -c 60 "$T/clean.keys.good" > "$CACHE/clean.keys" ;;
+    nul) printf 'shellcheck-result-cache v1\n\000\000\000\n' > "$CACHE/clean.keys" ;;
+    nohdr) sed 1d "$T/clean.keys.good" > "$CACHE/clean.keys" ;;
+    dir) rm -f "$CACHE/clean.keys"; mkdir "$CACHE/clean.keys" ;;
+  esac
+}
+for c in junk tail short nul nohdr dir; do corrupt_case "cache_corrupt_$c" "$c"; done
+cache_fixture; csweep; corrupt_apply junk; csweep; rc1=$?; csweep; rc2=$?
+[ "$rc1" -eq 0 ] && [ "$rc2" -eq 0 ] && ok "cache_selfheal: both sweeps exit 0" || bad "cache_selfheal: rc $rc1 then $rc2"
+want_skipped cache_selfheal "${ALLSH[@]}"
+
+cache_fixture; csweep
+git ls-files '*.sh' > "$T/clist"; : > "$T/stub.log"
+STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"; rc=$?
+[ "$rc" -eq 0 ] && [ ! -s "$T/stub.log" ] && ok "cache_all_hit: nothing is linted when every root hits" || bad "cache_all_hit: rc $rc, stub got: $(head -c 200 "$T/stub.log")"
+grep -q 'nothing to lint' "$T/sweep.err" && ok "cache_all_hit: says nothing to lint" || bad "cache_all_hit: no report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
+[ "$(grep -c -E '^[0-9a-f]{64}$' "$CACHE/clean.keys")" -eq "$NSH" ] && ok "cache_all_hit: the cache keeps its keys" || bad "cache_all_hit: cache is: $(cat "$CACHE/clean.keys" | head -3 | tr '\n' '|')"
+
+cache_fixture
+: > "$T/stub.log"
+STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" bash "$SPR" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"; rc=$?
+[ ! -e "$CACHE" ] && ok "cache_off: no cache directory unless SHELLCHECK_RESULT_CACHE is set" || bad "cache_off: a cache was written without the variable"
+git ls-files > "$T/clist"
+STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" "$BASE" > "$T/sweep.out" 2> "$T/sweep.err"
+[ ! -e "$CACHE" ] && ok "cache_pr_path: the PR-range path never reads or writes the cache" || bad "cache_pr_path: the PR path wrote a cache"
+grep -q 'SHELLCHECK_RESULT_CACHE=' "$ROOT/scripts/ci/shellcheck-sweep-parity.sh" && ok "cache_parity: the parity sweep runs with the cache off" || bad "cache_parity: the parity script does not pin the cache off"
+
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2
 exit 1

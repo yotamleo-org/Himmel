@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2015
+# Promise: a ticket a commit on main cites is classified, never a fresh build row; the all-version `# overdue-proof` and `# close-track` comments, the default fill-order record and the ND_STALE=1 pass stay inert and local.
+# Fixture only (mirror, git main, logging gh stub); NEXT_DISPATCH overrides the script under test. bash 3.2-safe.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SUT="${NEXT_DISPATCH:-$HERE/next-dispatchable.sh}"
+
+fails=0
+pass() { printf 'PASS: %s\n' "$1"; }
+fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
+has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (missing '$3' in: $2)" ;; esac; }
+lacks() { case "$2" in *"$3"*) fail "$1 (found '$3' in: $2)" ;; *) pass "$1" ;; esac; }
+check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi; }
+KP=HIMMEL
+TAB="$(printf '\t')"
+
+TMP_ROOT="$(. "$HERE/../../lib/himmel-tmp.sh" && himmel_tmp_root)" && mkdir -p "$TMP_ROOT" || exit 1
+WORK="$(mktemp -d "$TMP_ROOT/next-dispatch-close-track.XXXXXX")" || exit 1
+trap 'rm -rf "$WORK"' EXIT
+export HOME="$WORK/home" HANDOVER_DIR="$WORK/ho" USER_SLUG=tester
+mkdir -p "$HOME" "$HANDOVER_DIR" "$WORK/b"
+export TICKET_STATUS_STATE_DIR="$WORK/ts-none" HIMMEL_ADMISSIONS_LEDGER="$WORK/ledger-none.jsonl"
+export NEXT_DISPATCH_BODY_CACHE=off HIMMEL_CORE_CHECK_BATCH=off NEXT_DISPATCH_NOW=1796000000
+
+mkdir -p "$WORK/notcore-stub"
+cat > "$WORK/notcore-stub/index.js" <<'NCEOF'
+const a = process.argv.slice(2);
+if (a[0] === 'release' && a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
+else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
+NCEOF
+export NEXT_DISPATCH_JIRA_CLI="$WORK/notcore-stub/index.js"
+
+GR="$WORK/git-main"; mkdir -p "$GR"
+gc() { git -C "$GR" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+git -C "$GR" init -q -b main && gc commit -q --allow-empty -m "init" || { echo "FAIL: could not build the fixture main"; exit 1; }
+commit() { printf '%s\n' "$2" > "$WORK/msg.txt"; gc commit -q --allow-empty -F "$WORK/msg.txt" || fail "could not commit: $1"; }
+export NEXT_DISPATCH_GIT_DIR="$GR" NEXT_DISPATCH_MAIN_REF=main
+
+commit whole "fix(x): [${KP}-30] shipped whole (#100)
+
+## Ticket coverage
+
+- ${KP}-30 shipped: done
+- ${KP}-32 shipped as well: done
+
+completes-ticket: yes"
+commit replay "feat(t3): [${KP}-11400] [${KP}-12089] slim worker and harden provider overrides (#6758)
+
+## Scope
+
+- Add the checked worker profile.
+
+## Ticket coverage
+
+- worker profile and override hardening: done
+- Codex manifest/role generation after ${KP}-12096: deferred →
+${KP}-12096
+- VM role launch and live effective context measurement: owed →
+proof by 2026-12-12
+
+Remaining: Codex manifest/role generation after ${KP}-12096; live VM role launch proof.
+
+completes-ticket: no"
+commit proofslice "feat(x): [${KP}-40] proof slice (#101)
+
+## Ticket coverage
+
+- the slice: done
+- the replay: owed → proof by 2020-02-01
+
+Completes ticket: no"
+commit lostpart "feat(x): [${KP}-50] part one (#102)
+
+## Ticket coverage
+
+- part one: done
+- the rest: deferred → ${KP}-51
+
+Completes ticket: no"
+commit handedopen "feat(x): [${KP}-52] part one (#103)
+
+## Ticket coverage
+
+- part one: done
+- the rest: deferred → ${KP}-53
+
+Completes ticket: no"
+commit handedful "feat(x): [${KP}-54] part one (#104)
+
+## Ticket coverage
+
+- part one: done
+- the rest: deferred → ${KP}-55
+
+Completes ticket: no"
+commit fulfils "fix(x): [${KP}-55] did the deferred part anyway (#105)
+
+completes-ticket: yes"
+commit codeslice "feat(x): [${KP}-60] code slice (#106)
+
+Remaining: edit scripts/lib/rest60.sh
+
+completes-ticket: no"
+
+M="$WORK/jira-mirror/HIMMEL"; mkdir -p "$M"
+printf 'v1.0.1\tfalse\t\n' > "$WORK/jira-mirror/HIMMEL.versions.tsv"
+mk() {
+    printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# %s: %s\n\n## Description\n\n%s\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n' \
+        "$1" "$2" "$1" "$3" "$4" > "$M/$1.md"
+}
+mk ${KP}-30 "To Do" "shipped whole, ticket still open" "Edit scripts/lib/s30.sh."
+mk ${KP}-31 "To Do" "never built" "Edit scripts/lib/s31.sh."
+mk ${KP}-32 "To Do" "cited by a coverage line only" "Edit scripts/lib/s32.sh."
+mk ${KP}-40 "To Do" "merged slice, proof owed" "Edit scripts/lib/s40.sh."
+mk ${KP}-50 "In Progress" "remainder handed to a wont-do ticket" "Edit scripts/lib/s50.sh."
+mk ${KP}-51 "Won't Do" "the closed target" "Edit scripts/lib/s51.sh."
+mk ${KP}-52 "In Progress" "remainder handed to an open ticket" "Edit scripts/lib/s52.sh."
+mk ${KP}-53 "To Do" "the open target" "Edit scripts/lib/s53.sh."
+mk ${KP}-54 "In Progress" "remainder handed to a ticket a commit fulfils" "Edit scripts/lib/s54.sh."
+mk ${KP}-55 "Won't Do" "closed, but a commit on main did the work" "Edit scripts/lib/s55.sh."
+mk ${KP}-60 "To Do" "merged code slice, code remains" "Edit scripts/lib/s60.sh."
+mk ${KP}-12089 "In Progress" "the PR 6758 replay" "Edit scripts/lib/s12089.sh."
+
+export GH_LOG="$WORK/gh.log"; : > "$GH_LOG"
+cat > "$WORK/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GH_LOG"
+case "$1 $2" in
+    "pr list") exit 0 ;;
+    "pr view") exit 1 ;;
+esac
+exit 64
+EOF
+cat > "$WORK/gh-fail" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GH_LOG"
+case "$*" in
+    *rateLimit* | "api -i user"*) printf 'HTTP/2.0 200 OK\r\nX-Ratelimit-Remaining: 4000\r\nX-Ratelimit-Reset: %s\r\n\r\n{}\n' "$(($(date +%s) + 1800))"; exit 0 ;;
+esac
+echo 'GraphQL: API rate limit already exceeded for user ID 1.' >&2
+exit 1
+EOF
+export CLASSIFY_LOG="$WORK/classify.log"; : > "$CLASSIFY_LOG"
+cat > "$WORK/classify" <<'EOF'
+#!/usr/bin/env bash
+for k in "$@"; do printf '%s\tLOCAL-NATIVE\tstub\n' "$k"; done
+EOF
+cat > "$WORK/classify-fail" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$CLASSIFY_LOG"
+exit 1
+EOF
+chmod +x "$WORK/gh" "$WORK/gh-fail" "$WORK/classify" "$WORK/classify-fail"
+printf '{"schema":1,"workers":[]}\n' > "$WORK/b/fleet.json"
+
+run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --workers-from "$WORK/b/fleet.json" --owners "${KP}-999" "$@" 2>/dev/null; }
+rows() { printf '%s\n' "$1" | grep -v '^#' || true; }
+first_row_line() { printf '%s\n' "$1" | grep -n -m1 -v '^#' | cut -d: -f1; }
+
+out="$(run --top 20)"
+lacks "I14 PR 6758 replay: the partial ticket is no pool-done-candidate" "$out" "# pool-done-candidate ${KP}-12089"
+has "I14 PR 6758 replay: the partial ticket is a RESUME row with its remainder" "$out" "RESUME${TAB}${KP}-12089${TAB}"
+has "I14 PR 6758 replay: the row names the merged slice" "$out" "partial=PR #6758 merged"
+has "I14 PR 6758 replay: the close-track line counts it as in progress" "$out" "${TAB}IN-PROGRESS${TAB}${KP}-12089${TAB}partial PR #6758: "
+lacks "I14 a To Do ticket with a merged partial slice is never a fresh row" "$(rows "$out")" "LOCAL${TAB}${KP}-60${TAB}"
+lacks "I14 and is not a done candidate" "$out" "# pool-done-candidate ${KP}-60"
+has "I14 it is a RESUME row" "$out" "RESUME${TAB}${KP}-60${TAB}"
+has "I14 and a PARTIAL-TODO close-track line" "$out" "${TAB}PARTIAL-TODO${TAB}${KP}-60${TAB}partial PR #106: edit scripts/lib/rest60.sh"
+has "I14 a complete commit citing a To Do key by its coverage line is read from the body" "$out" "# pool-done-candidate ${KP}-32 a merged PR on main cites [${KP}-32] in its ticket coverage"
+has "I25 a To Do ticket cited on main is a done candidate, not a build row" "$out" "# pool-done-candidate ${KP}-30 a merged PR on main cites [${KP}-30] in its subject"
+lacks "I25 and never a LOCAL row" "$(rows "$out")" "${KP}-30${TAB}"
+has "I25 MERGED-NOT-CLOSED close-track line for the complete merge" "$out" "# close-track${TAB}MERGED-NOT-CLOSED${TAB}${KP}-30${TAB}merged on main "
+has "I25 a To Do ticket with no merged PR is UNBUILT: the unchanged fresh row" "$out" "LOCAL${TAB}${KP}-31${TAB}"
+check "I25 the UNBUILT row keeps its layout (first field LOCAL, no new token)" "LOCAL" "$(printf '%s\n' "$out" | awk -F'\t' -v k="${KP}-31" '$2 == k { print $1 }')"
+has "I25 proof-only: a MERGED-PROOF-OWED close-track line" "$out" "# close-track${TAB}MERGED-PROOF-OWED${TAB}${KP}-40${TAB}merged PR #101, proof due 2020-02-01"
+lacks "I25 the proof-only ticket is no fresh build row" "$(rows "$out")" "LOCAL${TAB}${KP}-40${TAB}"
+
+has "I15 a remainder handed to a Won't Do target is LOST-DEFERRAL" "$out" "# close-track${TAB}LOST-DEFERRAL${TAB}${KP}-50${TAB}${KP}-50 -> ${KP}-51 (Won't Do)"
+lacks "I15 and is never HANDED-OFF" "$out" "HANDED-OFF ${KP}-50"
+has "I15 a remainder handed to an open ticket stays HANDED-OFF" "$out" "HANDED-OFF ${KP}-52: remainder on ${KP}-53"
+has "I15 a target closed but fulfilled by a commit on main stays HANDED-OFF" "$out" "HANDED-OFF ${KP}-54: remainder on ${KP}-55"
+lacks "I15 and prints no LOST-DEFERRAL for it" "$out" "${TAB}${KP}-54${TAB}${KP}-54 -> "
+why50="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$SUT" --why-ticket ${KP}-50 --mirror "$M" 2>/dev/null)"
+has "I15 --why-ticket names the lost-deferral gate" "$why50" "lost-deferral: remainder on ${KP}-51 closed unfulfilled (Won't Do)"
+why52="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$SUT" --why-ticket ${KP}-52 --mirror "$M" 2>/dev/null)"
+has "I15 --why-ticket keeps the plain hand-off gate for an open target" "$why52" "drop: remainder on ${KP}-53"
+
+OWEB="$WORK/b"
+n=1
+while [ "$n" -le 17 ]; do
+    d="$(printf '2020-01-%02d' "$n")"
+    case "$n" in
+        3) bash "$HERE/owe.sh" add --bucket "$OWEB" --chief fx --kind proof --text "key null: check ${KP}-9003 later" --metadata "{\"due\":\"$d\"}" > /dev/null ;;
+        *) bash "$HERE/owe.sh" add --bucket "$OWEB" --chief fx --kind proof --key "${KP}-90$(printf '%02d' "$n")" --text "run the replay $n" --metadata "{\"due\":\"$d\"}" > /dev/null ;;
+    esac
+    n=$((n + 1))
+done
+bash "$HERE/owe.sh" add --bucket "$OWEB" --chief fx --kind proof --key ${KP}-9099 --text "not due yet" --metadata '{"due":"2099-01-01"}' > /dev/null
+out2="$(run --top 20)"
+has "I16 the overdue header carries an uncapped total, the listed count and the cut" "$out2" "# overdue-proof total=18 listed=15 cut=3"
+check "I16 exactly 15 overdue rows follow it" "15" "$(printf '%s\n' "$out2" | grep -c "^# overdue-proof${TAB}")"
+has "I16 a key-null row takes the first key in its text" "$out2" "# overdue-proof${TAB}${KP}-9003${TAB}2020-01-03${TAB}owed:o3${TAB}key null: check ${KP}-9003 later"
+check "I16 the oldest due is listed first" "2020-01-01" "$(printf '%s\n' "$out2" | grep "^# overdue-proof${TAB}" | head -n 1 | cut -f3)"
+lacks "I16 a proof not yet due is no overdue row" "$out2" "${KP}-9099"
+check "I16 the header has the exact layout" "1" "$(printf '%s\n' "$out2" | grep -c '^# overdue-proof total=[0-9]* listed=[0-9]* cut=[0-9]*$')"
+has "I16 the close-track header names all six subs" "$out2" " lost-deferral=1 proof-failed-on-done=0 merged-proof-owed=1 merged-not-closed=2 in-progress=1 partial-todo=1"
+n_over="$(first_row_line "$out2")"
+n_last_section="$(printf '%s\n' "$out2" | grep -n -E "^# (overdue-proof|close-track)" | tail -n 1 | cut -d: -f1)"
+[ -n "$n_over" ] && [ -n "$n_last_section" ] && [ "$n_last_section" -lt "$n_over" ] && pass "I16 both sections print ahead of the first dispatchable row" || fail "I16 both sections print ahead of the first dispatchable row (last section line $n_last_section, first row line $n_over)"
+awk_first="$(printf '%s\n' "$out2" | awk '/^# (overdue-proof|close-track)/ { print $2 }' | sort -u | tr '\n' ' ')"
+check "I16 every new line's second whitespace field is a lowercase word, so pool_sig takes no key from it" "close-track overdue-proof " "$awk_first"
+only="$(run --top 20 --priority-pool-only)"
+has "I16 --priority-pool-only does not filter the overdue section by tier" "$only" "# overdue-proof total=18"
+lacks "I16 a resume-only run prints neither section" "$(run --resume-only)" "# overdue-proof"
+
+disp="$(run --top 20 --dispositions)"
+base="$(printf '%s\n' "$disp" | grep -v -E "^# (overdue-proof|close-track)")"
+with_row="$(printf '%s\nSTACKABLE %s-990 scripts/lib/x990.sh\n' "$disp" "$KP")"
+without_row="$(printf '%s\nSTACKABLE %s-990 scripts/lib/x990.sh\n' "$base" "$KP")"
+tick() { printf '%s\n' "$1" | bash "$HERE/tick.sh" --pool-dispositions 2>/dev/null; }
+t_with="$(tick "$with_row")"; t_without="$(tick "$without_row")"
+has "I16 the pool fixture carries a disposition row, so # pool-counts prints real counts" "$t_with" "# pool-counts "
+lacks "I16 and not the ? placeholder" "$t_with" "# pool-counts ?"
+check "I16 # pool-counts is byte-equal with and without the new sections" "$(printf '%s\n' "$t_without" | grep '^# pool-counts')" "$(printf '%s\n' "$t_with" | grep '^# pool-counts')"
+check "I16 # pool-dispatchable is byte-equal with and without the new sections" "$(printf '%s\n' "$t_without" | grep '^# pool-dispatchable')" "$(printf '%s\n' "$t_with" | grep '^# pool-dispatchable')"
+has "I16 the fixture holds a STACKABLE row, so the pool-keys compare is never vacuous" "$t_with" "STACKABLE ${KP}-990"
+strip_keys() { printf '%s\n' "$1" | grep '^# pool-keys ' | sed -E 's/^# pool-keys [0-9]+ /# pool-keys /' | sort; }
+check "I16 # pool-keys is equal as line-number-stripped kind-and-key sets" "$(strip_keys "$t_without")" "$(strip_keys "$t_with")"
+inserted="$(( $(printf '%s\n' "$with_row" | wc -l) - $(printf '%s\n' "$without_row" | wc -l) ))"
+raw_with="$(printf '%s\n' "$t_with" | grep '^# pool-keys ' | grep STACKABLE | awk '{ print $3 }')"
+raw_without="$(printf '%s\n' "$t_without" | grep '^# pool-keys ' | grep STACKABLE | awk '{ print $3 }')"
+check "I16 the raw numbered line moved by the inserted line count" "$inserted" "$((raw_with - raw_without))"
+
+rm -f "$OWEB/owed.jsonl" "$OWEB/owed.jsonl.lock"
+FO_PATH="$(bash "$HERE/priority.sh" path)"
+out3="$(run --top 20)"
+has "I16 with no owed row the proof-only partial ticket is the one overdue row, by its merged PR" "$out3" "# overdue-proof total=1 listed=1 cut=0"
+has "I16 its row names the PR" "$out3" "# overdue-proof${TAB}${KP}-40${TAB}2020-02-01${TAB}pr:#101${TAB}"
+check "I23 with no flag and no line the absent default record is named by the last line" "# fill-order absent $FO_PATH" "$(printf '%s\n' "$out3" | tail -n 1)"
+case "$FO_PATH" in
+    "$HANDOVER_DIR"/tester/*)
+        pass "I23 the path comes from priority.sh path under the fixture handover root and slug"
+        mkdir -p "$(dirname "$FO_PATH")" && printf 'not json\n' > "$FO_PATH"
+        out4="$(run --top 20)"
+        has "I23 an existing but unreadable record at that path is read: the header says unreadable" "$(printf '%s\n' "$out4" | tail -n 1)" "# fill-order unreadable $FO_PATH "
+        rm -f "$FO_PATH" ;;
+    *) fail "I23 the path comes from priority.sh path under the fixture handover root and slug (got $FO_PATH); nothing written there" ;;
+esac
+out5="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" HANDOVER_DIR="$WORK/no-such-root" USER_SLUG='' GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null bash "$SUT" --owners ${KP}-999 --top 20 2>/dev/null)"
+check "I23 with no path that resolves the last line says absent none" "# fill-order absent none" "$(printf '%s\n' "$out5" | tail -n 1)"
+
+: > "$GH_LOG"
+out6="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" USER_SLUG='' bash "$SUT" --owners ${KP}-999 --top 20 2>/dev/null)"
+check "I23 with USER_SLUG unset the prelude makes no forge lookup" "0" "$(grep -c -e '^api user' -e 'api user -q' "$GH_LOG")"
+has "I23 the run still names a default record or none" "$(printf '%s\n' "$out6" | tail -n 1)" "# fill-order absent "
+
+: > "$GH_LOG"; : > "$CLASSIFY_LOG"
+start_s="$(date +%s)"
+stale="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh-fail" GH_CMD="$WORK/gh-fail" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-fail" GHQ_PROBE_TIMEOUT=2 bash "$SUT" --workers-from "$WORK/b/fleet.json" --owners ${KP}-999 --top 20 2>/dev/null)"
+elapsed=$(( $(date +%s) - start_s ))
+has "I24 the failing gh pauses the run and the stale pass answers on line 2" "$(printf '%s\n' "$stale" | sed -n 2p)" "# stale-gh rows="
+[ "$elapsed" -le 5 ] && pass "I24 the whole paused run, stale pass included, ends within 5 s (${elapsed}s)" || fail "I24 the whole paused run ends within 5 s (${elapsed}s)"
+check "I24 the only non-probe gh call is the one read that tripped the pause: no user-slug lookup, no read in the stale pass" "pr list" "$(grep -v -e rateLimit -e '^api -i user' "$GH_LOG" | cut -c1-7)"
+check "I24 the classifier is never called" "0" "$(grep -c . "$CLASSIFY_LOG")"
+for w in '# overdue-proof' '# close-track' LOST-DEFERRAL MERGED-PROOF-OWED PROOF-FAILED-ON-DONE UNBUILT; do
+    lacks "I24 the stale pass prints no $w" "$stale" "$w"
+done
+lacks "I24 the stale pass prints no fill-order line" "$stale" "# fill-order"
+lacks "I25 the stale pass withholds a To Do key cited on main" "$(rows "$stale")" "${KP}-30${TAB}"
+has "I25 the stale pass still offers the unbuilt ticket as a hint-only stale-gh row" "$(printf '%s\n' "$stale" | grep "${TAB}${KP}-31${TAB}")" "${TAB}stale-gh"
+
+printf '\n%d failure(s)\n' "$fails"
+[ "$fails" -eq 0 ]

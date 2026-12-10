@@ -1296,6 +1296,131 @@ check "OR7: each gate call reaches the stub once" "$(wc -l < "$STUB_OR_DIR/gate-
 check "OR7: every gate call carries the read token" "$(grep -c '^GH_TOKEN=or7dummytok ' "$STUB_OR_DIR/gate-calls.log")" "2"
 or_reset
 
+RC19_H="$tmp/rc19-handover"; mkdir -p "$RC19_H"
+RC19_GLOG="$RC19_H/.locks/interaction/gate.log"
+RC19_CALLS="$tmp/rc19-calls.log"
+RC19_BASE="$tmp/rc19-base"
+git init -q --bare "$tmp/rc19-origin.git"
+git init -q "$RC19_BASE"
+mkdir -p "$RC19_BASE/scripts/lib" "$RC19_BASE/scripts/handover/chief-kit"
+cp "$HERE/../../lib/interaction-call.sh" "$HERE/../../lib/timeout-bin.sh" "$HERE/../../lib/himmel-tmp.sh" "$HERE/../../lib/handover-path.sh" "$RC19_BASE/scripts/lib/"
+: > "$RC19_BASE/scripts/handover/chief-kit/go.sh"
+cat > "$RC19_BASE/scripts/handover/chief-kit/current-base-interaction.sh" <<'IHELPER'
+#!/usr/bin/env bash
+[ -z "${STUB_RC19_LOG:-}" ] || printf '%s\n' "$*" >> "$STUB_RC19_LOG"
+tip=$(git -C "$(dirname "$0")/../../.." ls-remote origin refs/heads/main | cut -f1)
+case "${STUB_RC19:-ok}" in
+    ok) printf 'INTERACTION base=%s class=DISJOINT proof=-\n' "$tip"; exit 0 ;;
+    weird) printf 'INTERACTION base=%s class=WEIRD proof=-\n' "$tip"; exit 0 ;;
+    hang) sleep 60; exit 0 ;;
+    *) printf 'INTERACTION-REFUSED reason=needs-proof\nNEXT: bash scripts/handover/chief-kit/current-base-interaction.sh prove %s %s\n' "$2" "$3"; exit 1 ;;
+esac
+IHELPER
+git -C "$RC19_BASE" add -A
+git -C "$RC19_BASE" -c user.name=t -c user.email=t@t commit -q -m init
+git -C "$RC19_BASE" remote add origin https://github.com/acme/repo.git
+git -C "$RC19_BASE" config "url.$tmp/rc19-origin.git.insteadOf" https://github.com/acme/repo.git
+git -C "$RC19_BASE" push -q origin HEAD:refs/heads/main 2>/dev/null
+git -C "$tmp/rc19-origin.git" symbolic-ref HEAD refs/heads/main
+git -C "$RC19_BASE" fetch -q origin
+git -C "$RC19_BASE" remote set-head origin main > /dev/null
+rc19_anchor() {
+    local d="$tmp/rc19-$1"
+    cp -R "$RC19_BASE" "$d"
+    sed "s/^INTERACTION_GATE=.*/INTERACTION_GATE=$2/" "$HERE/../../lib/interaction-gate.sh" > "$d/scripts/lib/interaction-gate.sh"
+    printf '%s' "$d"
+}
+cat > "$tmp/bin/gh19" <<'STUB'
+#!/usr/bin/env bash
+case " $* " in
+    *" --json baseRefName "*)
+        [ "${STUB_BASE19:-main}" != fail ] || exit 1
+        printf '%s\n' "${STUB_BASE19:-main}"; exit 0 ;;
+esac
+exec "$STUB_REAL_GH19" "$@"
+STUB
+chmod +x "$tmp/bin/gh19"
+export STUB_REAL_GH19="$tmp/bin/gh" STUB_RC19_LOG="$RC19_CALLS"
+unset RC19_HD
+rc19_run() {
+    reset_stubs
+    RC=0
+    OUT="$(READY_CHECK_ANCHOR="$1" GH_CMD="$tmp/bin/gh19" HANDOVER_DIR="${RC19_HD-$RC19_H}" RUN_FLAGS="${RC19_FLAGS-}" run 2>/dev/null)" || RC=$?
+}
+RC19_ENF=$(rc19_anchor enf enforce)
+RC19_SHD=$(rc19_anchor shd shadow)
+check "RC19 fixture: the enforce anchor's phase line is explicit" "$(grep -c '^INTERACTION_GATE=enforce$' "$RC19_ENF/scripts/lib/interaction-gate.sh")" "1"
+check "RC19 fixture: the shadow anchor's phase line is explicit" "$(grep -c '^INTERACTION_GATE=shadow$' "$RC19_SHD/scripts/lib/interaction-gate.sh")" "1"
+
+for rc19_p in enforce shadow; do
+    rc19_a=$(rc19_anchor "nolib-$rc19_p" "$rc19_p"); rm -f "$rc19_a/scripts/lib/interaction-call.sh"
+    rc19_run "$rc19_a"
+    contains "RC19-1 $rc19_p: an unreadable call library fails item 19" "$OUT" "[FAIL] 19. interaction: gate-unavailable"
+done
+rc19_a=$(rc19_anchor nolib-nonharness enforce); rm -f "$rc19_a/scripts/lib/interaction-call.sh" "$rc19_a/scripts/handover/chief-kit/go.sh"
+rc19_run "$rc19_a"
+notcontains "RC19-1n: a non-harness anchor without the library prints no item-19 line" "$OUT" "19. interaction"
+contains "RC19-1n: and ready-check still reaches its verdict" "$OUT" "READY-CHECK "
+rc19_a=$(rc19_anchor nolib-other enforce); rm -f "$rc19_a/scripts/lib/interaction-call.sh"
+git -C "$rc19_a" remote set-url origin https://github.com/other/thing.git
+rc19_run "$rc19_a"
+notcontains "RC19-1o: a PR on another repo than the anchor's prints no item-19 line" "$OUT" "19. interaction"
+contains "RC19-1o: and ready-check still reaches its verdict" "$OUT" "READY-CHECK "
+
+rc19_a=$(rc19_anchor notool-enf enforce); printf '_TIMEOUT_BIN=""\n' > "$rc19_a/scripts/lib/timeout-bin.sh"
+rc19_run "$rc19_a"
+contains "RC19-2 enforce: a missing timeout tool fails item 19" "$OUT" "[FAIL] 19. interaction: blocked-retry:timeout-tool-missing"
+rc19_a=$(rc19_anchor notool-shd shadow); printf '_TIMEOUT_BIN=""\n' > "$rc19_a/scripts/lib/timeout-bin.sh"
+rc19_run "$rc19_a"
+contains "RC19-2 shadow: a missing timeout tool only warns" "$OUT" "[WARN] 19. interaction (shadow): blocked-retry:timeout-tool-missing"
+
+STUB_BASE19=fail rc19_run "$RC19_ENF"
+contains "RC19-3 enforce: an unreadable base fails item 19" "$OUT" "[FAIL] 19. interaction: blocked-retry:target-unknown"
+STUB_BASE19=fail rc19_run "$RC19_SHD"
+contains "RC19-3 shadow: an unreadable base only warns" "$OUT" "[WARN] 19. interaction (shadow): blocked-retry:target-unknown"
+
+STUB_RC19=hang READY_CHECK_ITEM19_BOUND=1 rc19_run "$RC19_ENF"
+contains "RC19-4: an outer timeout fails item 19" "$OUT" "[FAIL] 19. interaction: blocked-retry:gate-timeout"
+
+STUB_RC19=weird rc19_run "$RC19_ENF"
+contains "RC19-5: an abnormal gate answer fails item 19, naming it" "$OUT" "[FAIL] 19. interaction: blocked-retry:gate-abnormal:class"
+
+STUB_BASE19=release rc19_run "$RC19_ENF"
+notcontains "RC19-6: a non-target PR prints no item-19 line" "$OUT" "19. interaction"
+contains "RC19-6: and ready-check still reaches its verdict" "$OUT" "READY-CHECK "
+
+STUB_RC19=needs-proof rc19_run "$RC19_ENF"
+contains "RC19-7 enforce: the refusal prints the prove command" "$OUT" "       INTERACTION-NEXT: bash scripts/handover/chief-kit/current-base-interaction.sh prove $PR $SHA"
+STUB_RC19=needs-proof rc19_run "$RC19_SHD"
+contains "RC19-7 shadow: the would-refuse prints the prove command" "$OUT" "       INTERACTION-NEXT: bash scripts/handover/chief-kit/current-base-interaction.sh prove $PR $SHA"
+contains "RC19-7 shadow: the line is a shadow warning" "$OUT" "[WARN] 19. interaction (shadow): needs-proof"
+
+RC19_FLAGS=--observe rc19_run "$RC19_ENF"
+rc19_base_rc=$RC
+RC19_FLAGS=--observe STUB_RC19=needs-proof rc19_run "$RC19_ENF"
+contains "RC19-8: under --observe an enforce refusal is a warning" "$OUT" "[WARN] 19. interaction (observe): needs-proof"
+notcontains "RC19-8: and not a failure" "$OUT" "[FAIL] 19. interaction"
+check "RC19-8: and the READY exit equals the passing run's" "$RC" "$rc19_base_rc"
+
+rm -f "$RC19_GLOG"
+rc19_run "$RC19_ENF"
+contains "RC19-9: a pass prints the audit without its prefix" "$OUT" "[PASS] 19. interaction: ok class=DISJOINT live="
+notcontains "RC19-9: the prefix is gone" "$OUT" "interaction: INTERACTION"
+check "RC19-9: the gate log has a ready-check line" "$([ "$(grep -c 'ready-check' "$RC19_GLOG" 2>/dev/null)" -ge 1 ] && echo yes)" "yes"
+
+rm -f "$RC19_GLOG"
+RC19_HD="$tmp/rc19-no-such-root" rc19_run "$RC19_ENF"
+contains "RC19-11: an unresolvable handover root still gives a target PR its verdict" "$OUT" "] 19. interaction"
+check "RC19-11: and no gate log lands under any root" "$(find "$RC19_ENF" "$RC19_H" "$tmp/rc19-no-such-root" -name gate.log 2>/dev/null | wc -l | tr -d ' ')" "0"
+STUB_BASE19=release RC19_HD="$tmp/rc19-no-such-root" rc19_run "$RC19_ENF"
+notcontains "RC19-11: a non-target PR prints no item-19 line on an unresolvable root" "$OUT" "19. interaction"
+
+rm -f "$RC19_GLOG"; : > "$RC19_CALLS"
+RUN_MODE=only7 rc19_run "$RC19_ENF"
+notcontains "RC19-10: an --only 7 run prints no item-19 line" "$OUT" "19. interaction"
+check "RC19-10: and makes no helper call" "$(wc -l < "$RC19_CALLS" | tr -d ' ')" "0"
+check "RC19-10: and writes no gate-log line" "$([ -e "$RC19_GLOG" ] && echo present || echo absent)" "absent"
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
     echo "ALL PASS"
