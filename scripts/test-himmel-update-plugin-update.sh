@@ -14,6 +14,7 @@
 # Bash 3.2 compatible.
 
 set -euo pipefail
+unset CLAUDE_CONFIG_DIR
 export HIMMEL_UPDATE_VERBOSE=1
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -115,6 +116,19 @@ case "\$*" in
     n="\${3%@himmel}"
     cp -R "\$DRIFT_STUB_TREE/\$n/." "\$HOME/.claude/plugins/cache/himmel/\$n/1.0.0/" ;;
 esac
+exit 0
+EOF
+    chmod +x "$1"
+}
+
+make_claude_bump_stub() {
+    cat > "$1" <<EOF
+#!/bin/sh
+echo "\$PWD|\$@" >> "$2"
+[ "\$1 \$2" = "plugin update" ] || exit 0
+reg="\$HOME/.claude/plugins/installed_plugins.json"
+jq --arg k "\$3" --arg s "\$5" --arg v "$3" --arg p "\$PWD" \
+    '.plugins[\$k] |= map(if .scope == \$s and (\$s == "user" or .projectPath == \$p) then .version = \$v else . end)' "\$reg" > "\$reg.new" && mv "\$reg.new" "\$reg"
 exit 0
 EOF
     chmod +x "$1"
@@ -412,7 +426,7 @@ EOF
 log_ver="$TMP/claude-invocations-ver.log"
 : > "$log_ver"
 claude_stub_ver="$TMP/claude-logging-stub-ver"
-make_claude_logging_stub "$claude_stub_ver" "$log_ver"
+make_claude_bump_stub "$claude_stub_ver" "$log_ver" 0.0.11
 
 rc=0
 USERPROFILE='' HOME="$fake_home_ver" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_ver" HERMES_HOME="$TMP/no-hermes" \
@@ -430,6 +444,7 @@ assert_not_contains "never updates a checkout plugin with no plugin.json" "plugi
 assert_not_contains "never updates a checkout plugin with no install record" "plugin update not-installed@himmel" "$log_ver_content"
 
 : > "$log_ver"
+jq '.plugins["telegram-himmel@himmel"] |= map(if .scope == "user" then .version = "0.0.10" else . end)' "$fake_home_ver/.claude/plugins/installed_plugins.json" > "$TMP/ver-registry.json" && cp "$TMP/ver-registry.json" "$fake_home_ver/.claude/plugins/installed_plugins.json"
 out_ver_check=$(USERPROFILE='' HOME="$fake_home_ver" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_ver" HERMES_HOME="$TMP/no-hermes" \
       CLAUDE_USER_SETTINGS="$fake_home_ver/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
@@ -630,6 +645,19 @@ EOF
 { "enabledPlugins": { "p1@himmel": true, "same@himmel": true, "remote@himmel": true, "nosrc@himmel": true } }
 EOF
 }
+if [ -n "${PRUNE_GUARD_CHILD:-}" ]; then
+    make_drift_scenario guard
+    guard_cache="$DRIFT_HOME/.claude/plugins/cache/himmel/p1/1.0.0"
+    jq -n --arg c "$guard_cache" --arg dead "$TMP/wt-gone" '{version:2,plugins:{"p1@himmel":[
+        {scope:"user",installPath:$c,version:"1.0.0"},
+        {scope:"project",projectPath:$dead,installPath:$c,version:"1.0.0"}]}}' > "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+    make_claude_logging_stub "$TMP/claude-guard-stub" "$TMP/claude-guard.log"
+    USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/claude-guard-stub" HERMES_HOME="$TMP/no-hermes" \
+        CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
+        bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh >/dev/null 2>&1 || true
+    echo "child-fake-home-entries=$(jq -r '[.plugins["p1@himmel"][]] | length' "$DRIFT_HOME/.claude/plugins/installed_plugins.json")"
+    exit 0
+fi
 make_drift_scenario apply
 log_drift="$TMP/claude-invocations-drift.log"
 : > "$log_drift"
@@ -769,14 +797,142 @@ assert_not_contains "a disabled plugin with a differing cache is never uninstall
 
 make_drift_scenario lag
 printf '{"name":"p1","version":"1.0.1"}\n' > "$CHECKOUT_DIR/marketplace/plugins/p1/.claude-plugin/plugin.json"
-: > "$log_drift"
+log_lag_file="$TMP/claude-invocations-lag.log"
+: > "$log_lag_file"
+claude_stub_lag="$TMP/claude-bump-stub-lag"
+make_claude_bump_stub "$claude_stub_lag" "$log_lag_file" 1.0.1
 rc=0
-out_lag=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
+out_lag=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_lag" HERMES_HOME="$TMP/no-hermes" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
-log_lag="$(cat "$log_drift")"
+log_lag="$(cat "$log_lag_file")"
 if [ "$rc" -eq 0 ]; then assert_pass "version-lag run completed (rc=$rc)"; else assert_fail "version-lag run rc=$rc — out: $out_lag"; fi
-assert_not_contains "a cache older than the checkout is left to the version update" "p1@himmel" "$log_lag"
+assert_contains "(12519) the registry reads the checkout version after the update" "1.0.1" "$(jq -r '.plugins["p1@himmel"][0].version' "$DRIFT_HOME/.claude/plugins/installed_plugins.json")"
+
+make_drift_scenario lagnoop
+printf '{"name":"p1","version":"1.0.1"}\n' > "$CHECKOUT_DIR/marketplace/plugins/p1/.claude-plugin/plugin.json"
+: > "$log_drift"
+rc=0
+out_lagnoop=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
+if [ "$rc" -ne 0 ]; then assert_pass "(12519) an update that leaves the version behind fails the run (rc=$rc)"; else assert_fail "(12519) a no-op update left rc=0 — out: $out_lagnoop"; fi
+assert_contains "(12519) the stale marketplace clone is named" "ERROR: p1@himmel (user scope) is still at '1.0.0', not 1.0.1" "$out_lagnoop"
+
+make_drift_scenario lagnewer
+printf '{"name":"p1","version":"1.0.1"}\n' > "$CHECKOUT_DIR/marketplace/plugins/p1/.claude-plugin/plugin.json"
+claude_stub_newer="$TMP/claude-bump-stub-newer"
+make_claude_bump_stub "$claude_stub_newer" "$TMP/claude-invocations-newer.log" 1.0.2
+rc=0
+out_newer=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_newer" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
+if [ "$rc" -eq 0 ]; then assert_pass "(12519) an update that lands a version newer than the checkout succeeds (rc=$rc)"; else assert_fail "(12519) a newer-than-checkout update failed the run (rc=$rc) — out: $out_newer"; fi
+assert_contains "(12519) a version-behind plugin is updated at user scope, not skipped" "plugin update p1@himmel --scope user" "$log_lag"
+assert_not_contains "(12519) a version-behind plugin is updated, never uninstalled" "plugin uninstall" "$log_lag"
+assert_not_contains "(12519) an up-to-date plugin is left alone beside it" "same@himmel" "$log_lag"
+
+echo "Test: (12519) version-behind project scopes update in their own checkout, dead worktree entries are pruned"
+make_drift_scenario proj
+printf '{"name":"p1","version":"1.0.1"}\n' > "$CHECKOUT_DIR/marketplace/plugins/p1/.claude-plugin/plugin.json"
+wt_live="$TMP/wt-live"; wt_current="$TMP/wt-current"; wt_ahead="$TMP/wt-ahead"; wt_dead="$TMP/wt-gone"
+mkdir -p "$wt_live" "$wt_current" "$wt_ahead"
+p1_cache="$DRIFT_HOME/.claude/plugins/cache/himmel/p1/1.0.0"
+jq -n --arg c "$p1_cache" --arg live "$wt_live" --arg cur "$wt_current" --arg ahead "$wt_ahead" --arg dead "$wt_dead" '{version:2,plugins:{
+  "p1@himmel":[
+    {scope:"user",installPath:$c,version:"1.0.0"},
+    {scope:"project",projectPath:$live,installPath:$c,version:"1.0.0"},
+    {scope:"project",projectPath:$cur,installPath:$c,version:"1.0.1"},
+    {scope:"project",projectPath:$ahead,installPath:$c,version:"1.0.2"},
+    {scope:"project",projectPath:$dead,installPath:$c,version:"1.0.0"}],
+  "other@elsewhere":[{scope:"project",projectPath:$dead,installPath:$c,version:"1.0.0"}]}}' \
+    > "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+cp "$DRIFT_HOME/.claude/plugins/installed_plugins.json" "$TMP/proj-registry-before.json"
+log_proj="$TMP/claude-invocations-proj.log"
+: > "$log_proj"
+claude_stub_proj="$TMP/claude-pwd-stub"
+make_claude_bump_stub "$claude_stub_proj" "$log_proj" 1.0.1
+rc_check=0
+out_proj_check=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_proj" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || rc_check=$?
+if [ "$rc_check" -eq 0 ]; then assert_pass "(12519) check mode succeeds (rc=$rc_check)"; else assert_fail "(12519) check mode rc=$rc_check — out: $out_proj_check"; fi
+if [ -z "$(cat "$log_proj")" ]; then assert_pass "(12519) check mode invoked no claude command"; else assert_fail "(12519) check mode invoked claude: $(cat "$log_proj")"; fi
+if cmp -s "$TMP/proj-registry-before.json" "$DRIFT_HOME/.claude/plugins/installed_plugins.json"; then assert_pass "(12519) check mode leaves the registry untouched"; else assert_fail "(12519) check mode edited the registry"; fi
+rc=0
+out_proj=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_proj" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
+log_proj_content="$(cat "$log_proj")"
+if [ "$rc" -eq 0 ]; then assert_pass "(12519) project-scope run completed (rc=$rc)"; else assert_fail "(12519) project-scope run rc=$rc — out: $out_proj"; fi
+assert_contains "(12519) the user entry is updated" "|plugin update p1@himmel --scope user" "$log_proj_content"
+assert_contains "(12519) a behind project entry is updated from its own checkout" "$wt_live|plugin update p1@himmel --scope project" "$log_proj_content"
+assert_not_contains "(12519) a current project entry is left alone" "$wt_current|" "$log_proj_content"
+assert_not_contains "(12519) a project entry ahead of the checkout is never downgraded" "$wt_ahead|" "$log_proj_content"
+assert_not_contains "(12519) a deleted worktree is never entered" "$wt_dead|" "$log_proj_content"
+if [ "$(jq -r --arg d "$wt_dead" '[.plugins["p1@himmel"][] | select(.projectPath == $d)] | length' "$DRIFT_HOME/.claude/plugins/installed_plugins.json")" = 0 ]; then assert_pass "(12519) the deleted worktree's @himmel entry is pruned"; else assert_fail "(12519) the deleted worktree's @himmel entry is still registered"; fi
+if [ "$(jq -r '[.plugins["p1@himmel"][]] | length' "$DRIFT_HOME/.claude/plugins/installed_plugins.json")" = 4 ]; then assert_pass "(12519) the user entry and the three live project entries survive the prune"; else assert_fail "(12519) the prune dropped a live entry"; fi
+if [ "$(jq -r --arg d "$wt_dead" '[.plugins["other@elsewhere"][] | select(.projectPath == $d)] | length' "$DRIFT_HOME/.claude/plugins/installed_plugins.json")" = 1 ]; then assert_pass "(12519) another marketplace's entry for the same dead path is left alone"; else assert_fail "(12519) the prune touched a non-@himmel entry"; fi
+assert_contains "(12519) the prune is announced" "missing path $wt_dead" "$out_proj"
+assert_contains "(12519) check mode reports the user update" "would update p1@himmel (user scope: 1.0.0 -> 1.0.1)" "$out_proj_check"
+assert_contains "(12519) check mode reports the project update" "would update p1@himmel (project scope at $wt_live: 1.0.0 -> 1.0.1)" "$out_proj_check"
+assert_contains "(12519) check mode reports the prune" "would prune @himmel plugin entries for missing path $wt_dead" "$out_proj_check"
+
+echo "Test: (12519) a failed update is loud, fails the run and the others still run"
+make_drift_scenario projfail
+printf '{"name":"p1","version":"1.0.1"}\n' > "$CHECKOUT_DIR/marketplace/plugins/p1/.claude-plugin/plugin.json"
+jq -n --arg c "$p1_cache" --arg live "$wt_live" '{version:2,plugins:{"p1@himmel":[
+    {scope:"user",installPath:$c,version:"1.0.0"},
+    {scope:"project",projectPath:$live,installPath:$c,version:"1.0.0"}]}}' > "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+: > "$log_proj"
+claude_stub_projfail="$TMP/claude-update-failing-stub"
+cat > "$claude_stub_projfail" <<EOF
+#!/bin/sh
+echo "\$PWD|\$@" >> "$log_proj"
+case "\$*" in *"--scope user"*) exit 1 ;; esac
+exit 0
+EOF
+chmod +x "$claude_stub_projfail"
+rc=0
+out_projfail=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_projfail" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
+if [ "$rc" -ne 0 ]; then assert_pass "(12519) a failed update fails --only plugin-refresh (rc=$rc)"; else assert_fail "(12519) a failed update left rc=0 — out: $out_projfail"; fi
+assert_contains "(12519) the failure names the plugin and scope" "ERROR: update of p1@himmel (user scope) failed" "$out_projfail"
+assert_contains "(12519) the project scope is still updated" "$wt_live|plugin update p1@himmel --scope project" "$(cat "$log_proj")"
+
+echo "Test: (12519) a prune that cannot write the registry is loud and fails the run"
+make_drift_scenario prunefail
+jq -n --arg c "$p1_cache" --arg dead "$wt_dead" '{version:2,plugins:{"p1@himmel":[
+    {scope:"user",installPath:$c,version:"1.0.0"},
+    {scope:"project",projectPath:$dead,installPath:$c,version:"1.0.0"}],"junk@himmel":"not-a-list"}}' > "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+rc=0
+out_prunefail=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
+if [ "$rc" -ne 0 ]; then assert_pass "(12519) a failed prune fails --only plugin-refresh (rc=$rc)"; else assert_fail "(12519) a failed prune left rc=0 — out: $out_prunefail"; fi
+assert_contains "(12519) the failed prune is named" "ERROR: could not prune dead project entries" "$out_prunefail"
+
+echo "Test: (12519) the prune keeps other marketplaces exactly as they were and the registry file mode"
+make_drift_scenario prunekeep
+jq -n --arg c "$DRIFT_HOME/.claude/plugins/cache/himmel/same/1.0.0" --arg dead "$wt_dead" '{version:2,plugins:{
+    "same@himmel":[{scope:"user",installPath:$c,version:"1.0.0"},{scope:"project",projectPath:$dead,installPath:$c,version:"1.0.0"}],
+    "lone@himmel":[{scope:"project",projectPath:$dead,installPath:$c,version:"1.0.0"}],
+    "empty@himmel":[],
+    "other@elsewhere":[]}}' > "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+chmod 600 "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+rc=0
+out_prunekeep=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
+reg_keep="$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+if [ "$rc" -eq 0 ]; then assert_pass "(12519) the keep-others prune run completed (rc=$rc)"; else assert_fail "(12519) the keep-others prune run rc=$rc — out: $out_prunekeep"; fi
+assert_contains "(12519) another marketplace's empty list is kept as it was" '^\[\]$' "$(jq -c '.plugins["other@elsewhere"]' "$reg_keep")"
+assert_contains "(12519) an @himmel key that was already empty is kept as it was" '^\[\]$' "$(jq -c '.plugins["empty@himmel"]' "$reg_keep")"
+assert_contains "(12519) an @himmel key the prune emptied is dropped" "false" "$(jq -r 'has("plugins") and (.plugins | has("lone@himmel"))' "$reg_keep")"
+assert_contains "(12519) the live user entry survives" "1" "$(jq -r '[.plugins["same@himmel"][]] | length' "$reg_keep")"
+reg_mode="$(stat -c %a "$reg_keep" 2>/dev/null || stat -f %Lp "$reg_keep")"
+if [ "$reg_mode" = 600 ]; then assert_pass "(12519) the registry keeps its file mode across the rewrite"; else assert_fail "(12519) the registry mode changed to $reg_mode"; fi
 
 drift_new() {
     make_drift_scenario "$1"
@@ -937,6 +1093,20 @@ else
     assert_fail "(12026) the user-scope entry reads the checkout version after one update run — got '$user_ver_scope'"
 fi
 assert_not_contains "(12026) --versions reports no plugin version drift after the update" "version drift" "$out_scope"
+
+echo "Test: (12519) a CLAUDE_CONFIG_DIR in the launching environment never reaches the suite's runs"
+sentinel="$TMP/outside-config"
+mkdir -p "$sentinel/plugins"
+jq -n --arg dead "$TMP/wt-gone" '{version:2,plugins:{"p1@himmel":[
+    {scope:"user",installPath:"/x/1.0.0",version:"1.0.0"},
+    {scope:"project",projectPath:$dead,installPath:"/x/1.0.0",version:"1.0.0"}]}}' > "$sentinel/plugins/installed_plugins.json"
+cp "$sentinel/plugins/installed_plugins.json" "$TMP/sentinel-before.json"
+suite_self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+rc=0
+out_guard=$(CLAUDE_CONFIG_DIR="$sentinel" PRUNE_GUARD_CHILD=1 bash "$suite_self" 2>&1) || rc=$?
+if [ "$rc" -eq 0 ]; then assert_pass "(12519) the guarded child run completed (rc=$rc)"; else assert_fail "(12519) the guarded child run rc=$rc — out: $out_guard"; fi
+assert_contains "(12519) the child pruned its own fake-home registry" "child-fake-home-entries=1" "$out_guard"
+if cmp -s "$TMP/sentinel-before.json" "$sentinel/plugins/installed_plugins.json"; then assert_pass "(12519) the registry under the outside CLAUDE_CONFIG_DIR is byte-identical"; else assert_fail "(12519) the run rewrote the registry under the outside CLAUDE_CONFIG_DIR"; fi
 
 echo ""
 echo "=== $pass passed, $fail failed ==="
