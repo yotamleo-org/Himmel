@@ -226,7 +226,7 @@ checkpoint lists it in `pending_legacy` and counts it in `pending_legacy_files`.
 chief launcher's shape, `<KEY>-nextleg-<date><letters>-<name>-chief` or `<KEY>-<n>-chief`), makes it `chief`; else a
 leading `HIMMEL-<n>` makes it `worker`; anything else, free text with "Chief" in it included, is
 `other`. The per-ticket `kind` in `usage-compute.sh` (`console`, `judge` or `leg`) tests the worker id
-first for `console`, so a `...-chief-duty-sweep` worker is a leg of its ticket, not `totals.console`
+first for `console`, so a `...-chief-duty-sweep` worker gets the stored `leg` kind and counts under its ticket's worker total, not `totals.console` <!-- old-term-ok: `totals.console` is the stored field name -->
 (a title that also holds `judge` is still `judge`, as before).
 
 **A store written under `legacy-v1`.** The earlier rule classed any title holding

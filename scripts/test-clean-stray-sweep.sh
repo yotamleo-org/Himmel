@@ -8,6 +8,9 @@ CLEAN_GARDEN="$SCRIPT_DIR/worktree.sh"
 # shellcheck source=lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
+# shellcheck source=lib/testlib-fixture-root-guard.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 
 PASS=0
 FAIL=0
@@ -31,23 +34,9 @@ TMP_ROOT_UNIX="$TMP_ROOT"
 if command -v cygpath >/dev/null 2>&1; then
     TMP_ROOT=$(cygpath -m "$TMP_ROOT")
 fi
+cd "$TMP_ROOT_UNIX" || exit 1
 
-make_repo() {
-    local name="$1" repo
-    repo="$TMP_ROOT/$name"
-    git init -q --initial-branch=main "$repo" 2>/dev/null || {
-        git init -q "$repo"
-        git -C "$repo" symbolic-ref HEAD refs/heads/main || true
-    }
-    git -C "$repo" config user.email t@test.com
-    git -C "$repo" config user.name t
-    git -C "$repo" config maintenance.auto false
-    printf 'base\n' > "$repo/README"
-    git -C "$repo" add README
-    git -C "$repo" commit -q -m "base"
-    git -C "$repo" branch -m main 2>/dev/null || true
-    printf '%s\n' "$repo"
-}
+make_repo() { frg_make_repo "$TMP_ROOT" "$1"; }
 
 touch_old() {
     find "$1" -exec touch -d '2 days ago' {} + 2>/dev/null \
@@ -56,6 +45,7 @@ touch_old() {
 
 run_clean() {
     local repo="$1"; shift
+    frg_check "$TMP_ROOT" "$repo" || return 1
     (
         cd "$repo" || exit 1
         bash "$CLEAN_GARDEN" prune "$@" 2>&1
@@ -154,6 +144,19 @@ if [ -d "$HUSK_F" ]; then
     pass "old-dir/fresh-content husk kept"
 else
     fail "old-dir/fresh-content husk was swept (freshness gate not recursive)" "$out_f"
+fi
+
+echo "RUN 11433m: a husk with over 64 KB of fresh file names is skipped as fresh"
+REPO_MANY=$(make_repo repo-many)
+HUSK_M="$REPO_MANY/.claude/worktrees/feat+many-fresh"
+mkdir -p "$HUSK_M"
+seq 1 3000 | sed 's#^#fresh-file-with-a-long-padding-name-#' | (cd "$HUSK_M" && xargs touch)
+touch -d '2 days ago' "$HUSK_M" 2>/dev/null || touch -t 202001010000 "$HUSK_M"
+out_many=$(run_clean "$REPO_MANY") || fail "run_clean exited nonzero (repo-many)" "$out_many"
+if [ -d "$HUSK_M" ]; then
+    pass "11433m: the many-fresh-files husk is kept"
+else
+    fail "11433m: the many-fresh-files husk was swept (the freshness probe died on a closed pipe)" "$out_many"
 fi
 
 echo "RUN G: real dead worktree with uncommitted work is refused, not swept"

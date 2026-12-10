@@ -3,7 +3,7 @@
 Your channel is `SendMessage`: confirm the chief's session name in `ListAgents`
 before your first message.
 
-- Wait with **one `run_in_background` wait** (≤ 50 min, re-armed each wake);
+- Wait with **one `run_in_background` wait** (≤ 50 min, restarted each wake);
   WRAP if open-ended: `worker-sections/cache-keepalive.md`. [prose]
 - **S1 relay** (`from` is your named chief, quoting your current token, by
   SendMessage, not inbox): accept, no `ListAgents`, no `succession.md` read, no

@@ -414,6 +414,30 @@ gathering, per the rule below.>
 
 ---
 
+## Proof-bar discriminability (added by `gen-judge-brief.py`)
+
+A PR whose body carries an `owed -> proof` unit promises a later check. That check is only worth anything if its metric
+can fail, so the generator adds three things to the brief of such a PR (it reads the PR body at the spec's `pr`; any
+other PR's brief is unchanged):
+
+- **Attack `A-proof-bar (Proof-Bar Discriminability)`**, in the attack list: read the PR's `Proof-command:`,
+  `Proof-pass:` and `Proof-fail:` fields, find the metric extractor behind them, and ask whether its value differs
+  between a passing and a failing run.
+- **A `## Completion Gate` checkbox** after the completion condition: the judge runs `Proof-command`, or its metric
+  extractor, against 1 synthetic passing fixture and 1 synthetic failing fixture and pastes both outputs. If both give the
+  same metric value the verdict MUST be NO-GO.
+- **A `Proof-bar problems` list**, when the machine finds one: a field missing or empty, `Proof-pass` equal to
+  `Proof-fail`, a `Proof-command` repo path that does not exist at the head, or a field and ask pair that
+  `proof-bar-lint.py` knows to be tautological (a field that reads the same whether or not the thing asked about holds).
+
+The PR writes the fields as lines in its body, once for all its proofs or indented under one owed line:
+
+```text
+Proof-command: <executable repo script or query, not prose>
+Proof-pass: <concrete predicate on its output that means the ask holds>
+Proof-fail: <concrete predicate on its output that means it does not>
+```
+
 ## Why each part is load-bearing
 
 | Part | What goes wrong without it |
@@ -423,6 +447,7 @@ gathering, per the rule below.>
 | Prior art line (required) | Chief, judge and consult sessions made 0 qmd calls in the 7 days to 2026-10-06, so a judge ruled on a question whose related tickets and prior fixes nobody had looked up. The chief retrieves once at dispatch; as pointers only, so blindness is kept. `brief-lint.sh` fails a missing, empty, placeholder or bare `none` line (`none found (<query>)` passes) and `headed-arm-worker.sh --judge` refuses the launch unless `--no-prior-art-check` is passed. |
 | `## Evidence` as a real, numbered section | A judge whose evidence is scattered through prose cannot cite it by number in its verdict's `## Evidence checked`, breaking the verdict template's contract. |
 | Tier line | The tier gate in `headed-arm-worker.sh` refuses to launch an Opus or Fable session without an exact-lowercase category tag and non-blank free text after it — every judge dispatch launches at one tier or the other (Opus by default), so this line is never optional. |
+| Proof-bar attack and Completion Gate | A judge that reads a deferred proof's metric on the PR's word cannot see that it reads the same on a passing and a failing run; running it on one fixture of each is the only check that shows the metric can fail. |
 | Completion condition | Without a stated shape for "done", a judge can return a verdict too vague to act on, or keep gathering evidence past the point the question needed — and a condition that only admits one answer produces a judge that cannot say no. |
 | RETASK block | The same asymmetry as a worker's: a narrowing needs no token, an EXPANSION does, and no revision from anyone widens what the judge may act with — which for a judge is nothing to begin with. |
 | Lifecycle rule | A judge that does not end its turn after writing its verdict holds a fleet slot the chief cannot reclaim without killing the window itself. |

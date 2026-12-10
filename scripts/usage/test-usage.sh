@@ -1198,4 +1198,57 @@ check "synthetic filter: the model that ran is the last real model, never <synth
 check "unpriced: a model with no price row is marked unpriced with usd null, never another model's rate" "unpriced/null" \
   "$(m1rows "$CL/store" | jq -rs --arg s $CUN '.[] | select(.session == $s) | "\(.mark)/\(.usd)"')"
 
+check "pin drift: a helper whose agent pin is sonnet and that was asked and ran opus has drift both and pin_drift over, the existing drift kept" \
+  "both/sonnet/over" "$(rjrows | jq -r 'select(.tool_use_id == "toolu_rj1") | "\(.drift)/\(.pin_tier)/\(.pin_drift)"')"
+check "pin drift: a helper with no agent definition has no pin_tier and a null pin_drift, never none" "none/null/null" \
+  "$(rjrows | jq -r 'select(.tool_use_id == "toolu_rj2") | "\(.drift)/\(.pin_tier // "null")/\(.pin_drift)"')"
+check "pin drift: a session row carries a null pin_drift" "null" "$(rjrows | jq -r 'select(.tool_use_id == "" and .session == "'$RJW'") | .pin_drift')"
+
+PD="$M1/pd"; mkdir -p "$PD/projects/slug" "$PD/cache/launch-logs" "$PD/agents"
+PDS=aaaaaaaa-9999-4999-8999-00000000000a; PDD="$PD/projects/slug/$PDS"; mkdir -p "$PDD/subagents"
+printf -- '---\nname: brief-drafter\nmodel: sonnet\n---\n' > "$PD/agents/brief-drafter.md"
+printf -- '---\nname: judge\nmodel: opus\n---\n' > "$PD/agents/judge.md"
+printf -- '---\nname: inheritor\nmodel: inherit\n---\n' > "$PD/agents/inheritor.md"
+{ jq -nc --arg s "$PDS" '{type:"assistant",sessionId:$s,timestamp:"2026-11-04T10:00:00.000Z",requestId:"req_pd",message:{id:"msg_pd",model:"claude-opus-5-5",
+    content:[ {type:"tool_use",id:"toolu_pd1",name:"Agent",input:{subagent_type:"brief-drafter",model:"opus"}},
+              {type:"tool_use",id:"toolu_pd2",name:"Agent",input:{subagent_type:"brief-drafter",model:"sonnet"}},
+              {type:"tool_use",id:"toolu_pd3",name:"Agent",input:{subagent_type:"judge",model:"sonnet"}},
+              {type:"tool_use",id:"toolu_pd4",name:"Agent",input:{subagent_type:"inheritor",model:"opus"}} ],usage:{input_tokens:1,output_tokens:1}}}'
+  for n in 1 2 3 4; do jq -nc --arg s "$PDS" --arg n "$n" '{type:"user",sessionId:$s,timestamp:"2026-11-04T10:00:20.000Z",message:{content:[{type:"tool_result",tool_use_id:("toolu_pd"+$n),content:"done"}]},toolUseResult:{agentId:("p"+$n),status:"completed"}}'; done
+} > "$PD/projects/slug/$PDS.jsonl"
+n=0
+for spec in brief-drafter:claude-opus-5-5 brief-drafter:claude-sonnet-5-5 judge:claude-sonnet-5-5 inheritor:claude-opus-5-5; do
+  n=$((n + 1))
+  echo '{"agentType":"'"${spec%%:*}"'","toolUseId":"toolu_pd'$n'"}' > "$PDD/subagents/agent-p$n.meta.json"
+  arow $PDS 2026-11-04T10:00:05.000Z "pd$n" "${spec##*:}" 1 1 0 0 0 > "$PDD/subagents/agent-p$n.jsonl"
+done
+HOME="$RJH" TZ=UTC HIMMELCTL_CACHE_DIR="$PD/cache" HIMMEL_ROUTE_LEDGER="$PD/none.jsonl" HIMMEL_AGENTS_DIR="$PD/agents" \
+  bash "$COMPUTE" --projects "$PD/projects" --ledger "$LEDGER" --store "$PD/store" >/dev/null 2>&1 || true
+pdshow() { jq -r --arg t "$1" 'select(.kind == "route-call" and .tool_use_id == $t) | "\(.drift)/\(.pin_tier // "null")/\(.pin_drift)"' "$PD/store/records.jsonl"; }
+check "pin drift: asked opus and ran opus on a sonnet pin is drift none and pin_drift over (the two differ)" "none/sonnet/over" "$(pdshow toolu_pd1)"
+check "pin drift: asked sonnet and ran sonnet on a sonnet pin is drift none and pin_drift none (neither set)" "none/sonnet/none" "$(pdshow toolu_pd2)"
+check "pin drift: an opus pin that ran sonnet is pin_drift under" "none/opus/under" "$(pdshow toolu_pd3)"
+check "pin drift: a pin of inherit has no tier, so pin_drift is null and drift stays what was asked against what ran" "none/null/null" "$(pdshow toolu_pd4)"
+
+CH="$M1/ch"; mkdir -p "$CH"
+rjrun --store "$CH/one" --max-units-per-commit 1 >/dev/null 2>"$CH.one.err" || true
+rjrun --store "$CH/all" --max-units-per-commit 0 >/dev/null 2>"$CH.all.err" || true
+check "chunking: --max-units-per-commit 1 plans one window per unit (3), 0 plans one per day (1)" "3/1" \
+  "$(sed -n 's/^usage-compute: \([0-9]*\) window(s) to build$/\1/p' "$CH.one.err")/$(sed -n 's/^usage-compute: \([0-9]*\) window(s) to build$/\1/p' "$CH.all.err")"
+check "chunking: the chunked run stores the same rows as the one-window run, and stores some" "$(sort "$CH/all/records.jsonl" | cksum)/yes" \
+  "$(sort "$CH/one/records.jsonl" | cksum)/$([ "$(wc -l < "$CH/one/records.jsonl" | tr -d ' ')" -gt 0 ] && echo yes || echo no)"
+check "chunking: --max-units-per-commit rejects a non-number" "1" "$(rjrun --store "$CH/bad" --max-units-per-commit x >/dev/null 2>&1; echo $?)"
+
+LK="$M1/lk"; mkdir -p "$LK/bad"; echo 'not json' > "$LK/bad/build-checkpoint.json"
+lk_rc=0; rjrun --store "$LK/bad" >/dev/null 2>&1 || lk_rc=$?
+check "lock: a run that dies after taking the lock (unreadable checkpoint) exits non-zero and leaves no lock" "yes/no" \
+  "$([ "$lk_rc" -ne 0 ] && echo yes || echo no)/$([ -d "$LK/bad/.lock" ] && echo yes || echo no)"
+rjrun --store "$LK/rd" >/dev/null 2>&1 || true
+chmod 000 "$LK/rd/records.jsonl"
+lk_rc=0; rjrun --store "$LK/rd" >/dev/null 2>&1 || lk_rc=$?
+chmod 600 "$LK/rd/records.jsonl"
+check "store read: a records.jsonl that cannot be read stops the run (non-zero), never an empty index that appends duplicates" "yes" \
+  "$([ "$lk_rc" -ne 0 ] || [ "$(id -u)" = 0 ] && echo yes || echo no)"
+check "lock: a clean run leaves no lock" "0/no" "$(rjrun --store "$LK/ok" >/dev/null 2>&1; echo $?)/$([ -d "$LK/ok/.lock" ] && echo yes || echo no)"
+
 if [ "$FAIL" -eq 0 ]; then echo "PASS"; else echo "FAILED" >&2; exit 1; fi

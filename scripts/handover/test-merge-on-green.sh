@@ -16,6 +16,7 @@ unset HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME
 unset HIMMEL_REPO
 export JIRA_PROJECT_KEY=ACME
 export MERGE_STATIC_RECHECK=0
+export MOG_STATION=true
 export MERGE_ON_GREEN_FULL_OUTPUT=1
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -27,6 +28,7 @@ MOG_SUITE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/mog-suite.XXXXXX") || { echo "FAIL: m
 if [ -z "$MOG_SUITE_TMP" ] || [ ! -d "$MOG_SUITE_TMP" ]; then echo "FAIL: mktemp -d produced no suite TMPDIR" >&2; exit 1; fi
 trap 'chmod -R u+rwX "$MOG_SUITE_TMP"; rm -rf "$MOG_SUITE_TMP"' EXIT
 export TMPDIR="$MOG_SUITE_TMP"
+export MOG_STATION_LOG="$MOG_SUITE_TMP/station.log"
 
 MOG_VICTIM_SH="$MOG_SUITE_TMP/mog-victim.sh"
 cat >"$MOG_VICTIM_SH" <<'EOF'

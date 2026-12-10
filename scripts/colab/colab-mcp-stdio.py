@@ -30,6 +30,7 @@ import uuid
 DEFAULT_COLAB_MCP_URL = "https://colaboratory.googleapis.com/mcp"
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
 TOKEN_TTL_SECONDS = 2400
+MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 
 _OAUTH_TOKEN_RE = re.compile(r"ya29\.[A-Za-z0-9._-]+")
 _BEARER_HEADER_RE = re.compile(r"(Authorization\s*:\s*Bearer\s+)\S+", re.IGNORECASE)
@@ -138,6 +139,8 @@ def _load_state_entries(state_file):
     if not state_file:
         return []
     try:
+        if not stat.S_ISREG(os.stat(state_file).st_mode):
+            raise ColabMcpError(f"Colab runtime journal {state_file} is not a regular file")
         with open(state_file, encoding="utf-8") as fh:
             doc = json.load(fh)
     except FileNotFoundError:
@@ -148,7 +151,7 @@ def _load_state_entries(state_file):
         doc = None
     entries = doc.get("entries", []) if isinstance(doc, dict) else None
     if not isinstance(entries, list):
-        aside = f"{state_file}.corrupt-{time.time_ns()}-{os.getpid()}"
+        aside = f"{state_file}.corrupt-{time.time_ns()}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         try:
             os.replace(state_file, aside)
         except OSError as exc:
@@ -296,12 +299,18 @@ def parse_sse_messages(raw_text):
     return messages
 
 
-def stream_sse_messages(byte_stream, on_message=None):
-    """Read an HTTP response byte stream line-by-line as SSE events."""
+def stream_sse_messages(byte_stream, on_message=None, until_id=None):
+    """Read an HTTP response byte stream as SSE events, bounded by MAX_RESPONSE_BYTES per event.
+
+    Stops at the response whose id is until_id, without waiting for the server to close the stream.
+    """
     messages = []
     data_lines = []
+    event_bytes = 0
+    terminal = False
 
     def flush_event():
+        nonlocal terminal
         if not data_lines:
             return
         joined = "\n".join(data_lines).strip()
@@ -314,11 +323,25 @@ def stream_sse_messages(byte_stream, on_message=None):
             messages.append(item)
             if on_message is not None:
                 on_message(item)
+            if (
+                until_id is not None
+                and isinstance(item, dict)
+                and item.get("id") == until_id
+                and ("result" in item or "error" in item)
+            ):
+                terminal = True
 
-    for raw_line in iter(byte_stream.readline, b""):
+    while not terminal:
+        raw_line = byte_stream.readline(MAX_RESPONSE_BYTES + 1)
+        if not raw_line:
+            break
+        event_bytes += len(raw_line)
+        if event_bytes > MAX_RESPONSE_BYTES:
+            raise ColabMcpError(f"Colab MCP response event exceeds {MAX_RESPONSE_BYTES} bytes")
         line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
         if line == "":
             flush_event()
+            event_bytes = 0
             continue
         if line.startswith(":"):
             continue
@@ -367,7 +390,8 @@ class ColabMcpClient:
     def send_raw_payload(self, payload_obj, on_message=None):
         """POST one JSON-RPC object and return a list of decoded JSON-RPC response objects."""
         encoded = json.dumps(payload_obj, separators=(",", ":")).encode("utf-8")
-        for attempt in range(2):
+        token_refreshed = session_reinitialized = False
+        for _attempt in range(3):
             token = self._token_provider()
             headers = {
                 "Authorization": f"Bearer {token}",
@@ -385,8 +409,15 @@ class ColabMcpClient:
                         self.session_id = sid.strip()
                     ctype = (resp.headers.get("Content-Type") or "").lower()
                     if "text/event-stream" in ctype:
-                        return stream_sse_messages(resp, on_message=on_message)
-                    raw_body = resp.read().decode("utf-8", errors="replace").strip()
+                        return stream_sse_messages(
+                            resp,
+                            on_message=on_message,
+                            until_id=payload_obj.get("id") if isinstance(payload_obj, dict) else None,
+                        )
+                    raw_bytes = resp.read(MAX_RESPONSE_BYTES + 1)
+                    if len(raw_bytes) > MAX_RESPONSE_BYTES:
+                        raise ColabMcpError(f"Colab MCP response body exceeds {MAX_RESPONSE_BYTES} bytes")
+                    raw_body = raw_bytes.decode("utf-8", errors="replace").strip()
                     if not raw_body:
                         return []
                     parsed = json.loads(raw_body)
@@ -406,8 +437,21 @@ class ColabMcpClient:
                         exc.close()
                     except OSError:
                         pass
-                if exc.code == 401 and attempt == 0 and hasattr(self._token_provider, "invalidate"):
+                if exc.code == 401 and not token_refreshed and hasattr(self._token_provider, "invalidate"):
+                    token_refreshed = True
                     self._token_provider.invalidate()
+                    continue
+                if (
+                    exc.code == 404
+                    and self.session_id
+                    and not session_reinitialized
+                    and isinstance(payload_obj, dict)
+                    and payload_obj.get("method") not in ("initialize", "notifications/initialized")
+                ):
+                    session_reinitialized = True
+                    self.session_id = None
+                    self._initialized = False
+                    self.ensure_initialized()
                     continue
                 safe_detail = redact_secrets(err_body or exc.reason, token=token)
                 raise ColabMcpHttpError(exc.code, safe_detail) from None
@@ -647,6 +691,7 @@ class ColabRuntimeSession:
         else:
             args = {"requestId": req_id, "accelerator": accel}
         args.update(self.extra_create_args)
+        args["requestId"] = req_id
         return args
 
     def _build_delete_arguments(self, runtime_id):
@@ -663,7 +708,15 @@ class ColabRuntimeSession:
                 return {candidate: runtime_id}
         return {"name": _normalize_runtime_resource_name(runtime_id), "allowMissing": True}
 
+    def _scope(self):
+        return (
+            str(getattr(self.client, "url", "") or ""),
+            str(getattr(self.client, "quota_project", "") or ""),
+        )
+
     def _record_state(self, status, runtime_name=None):
+        endpoint, quota_project = self._scope()
+
         def mutate(entries):
             entries = [e for e in entries if e.get("request_id") != self.request_id]
             if status != "deleted":
@@ -671,6 +724,8 @@ class ColabRuntimeSession:
                     {
                         "pid": os.getpid(),
                         "request_id": self.request_id,
+                        "endpoint": endpoint,
+                        "quota_project": quota_project,
                         "runtime_name": runtime_name or self.runtime_id or "",
                         "accelerator": self.accelerator,
                         "status": status,
@@ -683,24 +738,27 @@ class ColabRuntimeSession:
 
     def reconcile_orphaned_runtimes(self):
         """Delete runtimes left behind by crashed or interrupted prior runs."""
-        if not self.state_file or not os.path.isfile(self.state_file):
+        if not self.state_file:
             return []
         with _journal_lock(self.state_file):
             entries = _load_state_entries(self.state_file)
-        dead_entries = [e for e in entries if not _pid_is_alive(e.get("pid"))]
+        scope = self._scope()
+        dead_entries = [
+            e
+            for e in entries
+            if not _pid_is_alive(e.get("pid"))
+            and all(not mine or str(e.get(key) or "") in ("", mine) for key, mine in zip(("endpoint", "quota_project"), scope))
+        ]
         if not dead_entries:
             return []
 
         reclaimed = []
         reaped = []
+        idless = []
         for entry in dead_entries:
             rname = entry.get("runtime_name")
             if not rname:
-                sys.stderr.write(
-                    "colab-mcp-stdio: dead journal entry "
-                    f"request_id={entry.get('request_id')!r} pid={entry.get('pid')!r} has no runtime id; "
-                    "not reaped, check the Colab account by hand\n"
-                )
+                idless.append(entry)
                 continue
             try:
                 self.client.call_tool("delete_runtime", self._build_delete_arguments(rname))
@@ -708,6 +766,24 @@ class ColabRuntimeSession:
                 continue
             reclaimed.append(rname)
             reaped.append(entry)
+
+        if idless:
+            try:
+                listing_empty = not self.list_runtimes()
+            except ColabMcpError:
+                listing_empty = False
+            scoped = [
+                e for e in idless if scope[0] and scope[1] and (e.get("endpoint"), e.get("quota_project")) == scope
+            ]
+            if listing_empty:
+                reaped.extend(scoped)
+            for entry in idless:
+                if not (listing_empty and entry in scoped):
+                    sys.stderr.write(
+                        "colab-mcp-stdio: dead journal entry "
+                        f"request_id={entry.get('request_id')!r} pid={entry.get('pid')!r} has no runtime id; "
+                        "not reaped (listing not empty or failed, or its recorded endpoint and account are not both this session's); check the Colab account by hand\n"
+                    )
 
         if reaped:
             _update_state_entries(
@@ -755,6 +831,8 @@ class ColabRuntimeSession:
                 if idx > 0:
                     self.request_id = spec_req_id
                 self._record_state("creating")
+                self._create_unresolved = True
+                ambiguous = False
                 create_args = self._build_create_arguments(accel, spec_req_id)
                 for attempt in range(self.create_retries):
                     try:
@@ -767,7 +845,7 @@ class ColabRuntimeSession:
                             if recs:
                                 rid = extract_runtime_identifier(recs[0])
                         if not rid:
-                            self._create_unresolved = True
+                            ambiguous = True
                             self._record_state("create-unresolved")
                             raise ColabMcpError("create_runtime returned no runtime identifier")
                         self._create_unresolved = False
@@ -778,10 +856,12 @@ class ColabRuntimeSession:
                         last_err = exc
                         err_s = str(exc)
                         if "FAILED_PRECONDITION" in err_s or "Precondition check failed" in err_s:
-                            self._create_unresolved = False
+                            if not ambiguous:
+                                self._create_unresolved = False
+                                self._record_state("deleted")
                             break
-                        if not self._create_unresolved:
-                            self._create_unresolved = True
+                        if not ambiguous:
+                            ambiguous = True
                             self._record_state("create-unresolved")
                         if attempt + 1 < self.create_retries:
                             time.sleep(self.retry_delay_s)
@@ -846,6 +926,39 @@ class ColabRuntimeSession:
                 raise
         raise ColabMcpError("execute_code retries exhausted")
 
+    def execute_code_watched(self, code, **watch_kw):
+        """Run execute_code on a worker thread while watch_job_progress watches its streamed output.
+
+        Each notification the runtime streams counts as progress. A job that stays silent past the
+        stall window, or runs past hard_cap_s, raises ColabJobStalledError; the caller still owns
+        teardown, so delete_runtime runs as for any other failure.
+        """
+        allowed = {"warn_after_s", "stall_abort_s", "poll_s", "clock", "sleep", "warn", "hard_cap_s"}
+        if set(watch_kw) - allowed:
+            raise TypeError(f"unknown progress option(s): {sorted(set(watch_kw) - allowed)}")
+        _check_windows(**{k: v for k, v in watch_kw.items() if k in ("warn_after_s", "stall_abort_s", "hard_cap_s")})
+        outcome = {}
+        output_events = [0]
+        finished = threading.Event()
+
+        def count_output(_message):
+            output_events[0] += 1
+
+        def run():
+            try:
+                outcome["result"] = self.execute_code(code, on_notification=count_output)
+            except BaseException as exc:
+                outcome["error"] = exc
+            finally:
+                finished.set()
+
+        threading.Thread(target=run, daemon=True).start()  # t13b-ok: one worker per job, ends with the job
+        watch_kw.setdefault("sleep", finished.wait)
+        watch_job_progress(lambda: (finished.is_set(), output_events[0]), **watch_kw)
+        if "error" in outcome:
+            raise outcome["error"]
+        return outcome["result"]
+
     def refresh_connection_info(self):
         """Fetch fresh runtime connectionInfo (proxy URL and token) in memory."""
         if not self.runtime_id:
@@ -865,8 +978,23 @@ class ColabRuntimeSession:
             raise ColabMcpError("Runtime connectionInfo missing url or proxy token")
         return cinfo["url"].rstrip("/"), cinfo["token"]
 
+    def _proxy_call(self, op):
+        try:
+            return op()
+        except ColabMcpHttpError as exc:
+            if exc.status not in (401, 403):
+                raise
+            stale = ((self.runtime_info or {}).get("connectionInfo") or {}).get("token")
+            fresh = self.refresh_connection_info().get("token")
+            if not fresh or fresh == stale:
+                raise
+        return op()
+
     def upload_bytes(self, remote_rel_path, data_bytes, timeout_s=300):
         """Upload bytes to /<remote_rel_path> on the Colab runtime via Jupyter Contents REST API."""
+        return self._proxy_call(lambda: self._upload_bytes_once(remote_rel_path, data_bytes, timeout_s))
+
+    def _upload_bytes_once(self, remote_rel_path, data_bytes, timeout_s):
         rel = _quote_jupyter_path(remote_rel_path.lstrip("/"))
         base_url, proxy_tok = self._get_proxy_connection()
         parts = rel.split("/")
@@ -959,6 +1087,9 @@ class ColabRuntimeSession:
 
     def download_bytes(self, remote_rel_path, timeout_s=600):
         """Download raw bytes from /<remote_rel_path> on the Colab runtime."""
+        return self._proxy_call(lambda: self._download_bytes_once(remote_rel_path, timeout_s))
+
+    def _download_bytes_once(self, remote_rel_path, timeout_s):
         rel = _quote_jupyter_path(remote_rel_path.lstrip("/"))
         base_url, proxy_tok = self._get_proxy_connection()
         req = urllib.request.Request(
@@ -998,48 +1129,54 @@ class ColabRuntimeSession:
         return records
 
     def close(self):
-        """Idempotently delete the active runtime, reconcile state, and verify zero runtimes remain."""
+        """Delete the active runtime, reconcile state and verify zero runtimes remain; a failed close can be retried."""
         if self._closed:
             return
         self._closed = True
-        teardown_err = None
         try:
-            targets = [self.runtime_id] if self.runtime_id else []
-
-            for rid in targets:
-                del_args = self._build_delete_arguments(rid)
-                for attempt in range(2):
-                    try:
-                        self.client.call_tool("delete_runtime", del_args)
-                        break
-                    except ColabMcpError as exc:
-                        if attempt == 1:
-                            teardown_err = exc
-                        else:
-                            time.sleep(max(0.01, min(1.0, self.retry_delay_s)))
-
-            foreign_err = None
-            if targets:
-                remaining = self.list_runtimes()
-                remaining_ids = [x for x in (extract_runtime_identifier(r) for r in remaining) if x]
-                own_name = _normalize_runtime_resource_name(self.runtime_id)
-                if any(_normalize_runtime_resource_name(x) == own_name for x in remaining_ids):
-                    raise ColabRuntimeLeakError(
-                        f"Colab runtime {self.runtime_id} still active after delete_runtime"
-                    )
-                if self.verify_zero_active and remaining_ids:
-                    foreign_err = ColabRuntimeLeakError(
-                        "Colab runtimes this lane did not create remain active and were NOT deleted: "
-                        + ", ".join(remaining_ids)
-                    )
-            if not self._create_unresolved:
-                self._record_state("deleted")
-            if foreign_err is not None:
-                raise foreign_err
-            if teardown_err is not None:
-                raise teardown_err
+            self._teardown()
+        except BaseException:
+            self._closed = False
+            raise
         finally:
             self._restore_signal_handlers()
+
+    def _teardown(self):
+        teardown_err = None
+        targets = [self.runtime_id] if self.runtime_id else []
+
+        for rid in targets:
+            del_args = self._build_delete_arguments(rid)
+            for attempt in range(2):
+                try:
+                    self.client.call_tool("delete_runtime", del_args)
+                    break
+                except ColabMcpError as exc:
+                    if attempt == 1:
+                        teardown_err = exc
+                    else:
+                        time.sleep(max(0.01, min(1.0, self.retry_delay_s)))
+
+        foreign_err = None
+        if targets:
+            remaining = self.list_runtimes()
+            remaining_ids = [x for x in (extract_runtime_identifier(r) for r in remaining) if x]
+            own_name = _normalize_runtime_resource_name(self.runtime_id)
+            if any(_normalize_runtime_resource_name(x) == own_name for x in remaining_ids):
+                raise ColabRuntimeLeakError(
+                    f"Colab runtime {self.runtime_id} still active after delete_runtime"
+                )
+            if self.verify_zero_active and remaining_ids:
+                foreign_err = ColabRuntimeLeakError(
+                    "Colab runtimes this lane did not create remain active and were NOT deleted: "
+                    + ", ".join(remaining_ids)
+                )
+        if not self._create_unresolved:
+            self._record_state("deleted")
+        if foreign_err is not None:
+            raise foreign_err
+        if teardown_err is not None:
+            raise teardown_err
 
     def __exit__(self, exc_type, exc, tb):
         try:
@@ -1057,6 +1194,14 @@ class ColabJobStalledError(ColabMcpError):
     pass
 
 
+def _check_windows(**windows):
+    for name, value in windows.items():
+        if value is None and name == "hard_cap_s":
+            continue
+        if isinstance(value, bool) or not math.isfinite(value):
+            raise ValueError(f"{name} must be a finite number, got {value!r}")
+
+
 def watch_job_progress(
     probe,
     warn_after_s=1800.0,
@@ -1065,14 +1210,15 @@ def watch_job_progress(
     clock=time.monotonic,
     sleep=time.sleep,
     warn=None,
+    hard_cap_s=None,
 ):
     """Wait on probe() -> (done, marker); a changed marker is progress.
 
-    Warns every warn_after_s; aborts only after stall_abort_s without progress.
+    A probe error counts as no progress. Warns every warn_after_s; raises ColabJobStalledError after
+    stall_abort_s without progress, or at hard_cap_s of total run time when that is set. Returns the
+    final marker once probe reports done.
     """
-    for name, value in (("warn_after_s", warn_after_s), ("stall_abort_s", stall_abort_s)):
-        if isinstance(value, bool) or not math.isfinite(value):
-            raise ValueError(f"{name} must be a finite number, got {value!r}")
+    _check_windows(warn_after_s=warn_after_s, stall_abort_s=stall_abort_s, hard_cap_s=hard_cap_s)
     warn = warn or (lambda msg: sys.stderr.write(f"colab-mcp-stdio: {msg}\n"))
     start = last_progress = clock()
     marker = None
@@ -1093,6 +1239,8 @@ def watch_job_progress(
             last_progress = now
             marker = current
         idle = now - last_progress
+        if hard_cap_s is not None and now - start >= hard_cap_s:
+            raise ColabJobStalledError(f"Colab job hit the hard cap of {int(hard_cap_s)}s")
         if idle >= stall_abort_s:
             raise ColabJobStalledError(
                 f"Colab job made no progress for {int(idle)}s (stall window {int(stall_abort_s)}s)"
@@ -1223,6 +1371,7 @@ def run_bounded_inference(
     state_file=None,
     accelerators=None,
     max_new_tokens=256,
+    progress_opts=None,
 ):
     """Send one prompt to a model on a fresh Colab runtime, after the egress matrix opens the cell.
 
@@ -1263,18 +1412,24 @@ def run_bounded_inference(
     session = ColabRuntimeSession(client, accelerators=accelerators, state_file=state_file)
     session.__enter__()
     failure = None
+    interrupted = False
     report = {"response": None, "files_undeleted": [], "runtime_id": None, "runtime_cleanup_error": None}
     try:
         session.upload_bytes(f"{job_dir}/prompt.txt", data)
-        session.execute_code(
-            _INFER_CODE.format(job_dir=job_dir, model=model, max_new_tokens=int(max_new_tokens))
+        session.execute_code_watched(
+            _INFER_CODE.format(job_dir=job_dir, model=model, max_new_tokens=int(max_new_tokens)),
+            **(progress_opts or {}),
         )
         report["response"] = session.download_bytes(f"{job_dir}/response.txt").decode("utf-8", errors="replace")
     except Exception as exc:
         failure = exc
+    except BaseException:
+        interrupted = True
+        raise
     finally:
         try:
-            report["files_undeleted"] = _delete_job_files(session, job_dir)
+            if not (interrupted or isinstance(failure, ColabJobStalledError)):
+                report["files_undeleted"] = _delete_job_files(session, job_dir)
         finally:
             report["runtime_id"] = session.runtime_id
             try:

@@ -119,7 +119,7 @@ commands: VM only): `worker-sections/shell-and-tests.md`.
 - **Attestation trailers go in the FIRST commit** (`Platforms tested: <os>`;
   `Security reviewed: <token>`, tokens listed in `check-security-reviewed.sh`).
   Never `git commit --amend` (blocked): use the stuck playbook. [enforced: security-reviewed]
-- **Order: commit → `/pr-check` → push → open the PR** with `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`. **One push per review round** with all fixes and coverage edits in one commit. See [shipping gates](worker-sections/ship-gates.md) and `JUDGE-REQUEST` routing in `worker-sections/judge-request.md`. Arm `scripts/check-ci.sh <pr> --max-wait 3000`. Its exit code decides whether to post READY. [prose]
+- **Order: commit → `/pr-check` → push → open the PR** with `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`. **One push per review round** with all fixes and coverage edits in one commit. See [shipping gates](worker-sections/ship-gates.md) and `JUDGE-REQUEST` routing in `worker-sections/judge-request.md`. Start `scripts/check-ci.sh <pr> --max-wait 3000`. Its exit code decides whether to post READY. [prose]
 - **Lint `## Ticket coverage` before `READY`:**
   `bash scripts/handover/chief-kit/ready-check.sh --only 7 <pr>` until it prints
   `COVERAGE-LINT PASS` (`- <ask>: done` / `- <ask>: deferred → HIMMEL-<n>`, marker last). It also

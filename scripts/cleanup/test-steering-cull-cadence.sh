@@ -54,6 +54,7 @@ export STEERING_CULL_BACKEND=claude-cli
 export STEERING_CULL_STATE_DIR="$W/state"
 export CADENCE_ALERT_FILE="$W/alerts.log"
 export CADENCE_ALERT_DEDUPE_DIR="$W/alert-sent"
+export CADENCE_ALERT_STREAK_DIR="$W/skip-streak"
 export CADENCE_ALERT_SEND_CMD="$W/send.sh"
 printf '#!/bin/sh\nexit 0\n' > "$W/send.sh"; chmod +x "$W/send.sh"
 
@@ -91,6 +92,32 @@ check "held preflight exits 0" 0 $?
 [ ! -e "$W/argv" ] && pass "held preflight never calls claude" || fail "claude called despite HOLD"
 [ ! -e "$DOC" ] && pass "held preflight writes no doc" || fail "doc written despite HOLD"
 rm -f "$W/preflight"
+
+echo "skip alerts"
+printf '%s\n' '#!/bin/sh' "echo \"\$1\" >> \"$W/skip-send.log\"" > "$W/skip-send.sh"; chmod +x "$W/skip-send.sh"
+SK_SEND_PREV="$CADENCE_ALERT_SEND_CMD"; export CADENCE_ALERT_SEND_CMD="$W/skip-send.sh"
+skip_rows() { local n; n="$(grep -c "steering-cull-skip" "$W/alerts.log" 2>/dev/null)"; echo "${n:-0}"; }
+skip_sends() { local n; n="$(grep -c . "$W/skip-send.log" 2>/dev/null)"; echo "${n:-0}"; }
+skip_reset() { rm -f "$W/argv" "$DOC" "$W/skip-send.log" "$W/preflight"; : > "$W/alerts.log"; rm -rf "$W/skip-streak" "$W/alert-sent"; }
+skip_run() { printf '%s\n' "$1" > "$W/preflight"; rm -f "$W/argv" "$DOC"; bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief test-chief >"$W/skip-run.out" 2>&1; }
+for v in PROCEED BANK-STALE BANK-UNKNOWN; do
+    skip_reset; skip_run "$v"
+    [ -e "$W/argv" ] && pass "verdict '$v' runs claude" || fail "verdict '$v' did not run claude"
+    check "verdict '$v' writes no skip alert row" 0 "$(skip_rows)"
+done
+for v in SKIPPED-BANK SKIPPED-FLEET ""; do
+    skip_reset; skip_run "$v"; src=$?
+    check "verdict '${v:-<empty>}' skips with rc 0" 0 "$src"
+    [ ! -e "$W/argv" ] && pass "verdict '${v:-<empty>}' never calls claude" || fail "claude called on '${v:-<empty>}'"
+    check "verdict '${v:-<empty>}' writes one skip alert row" 1 "$(skip_rows)"
+    check "verdict '${v:-<empty>}': one skip sends nothing to the chief" 0 "$(skip_sends)"
+done
+skip_reset; skip_run SKIPPED-BANK; skip_run SKIPPED-BANK
+check "two skips in a row write two rows" 2 "$(skip_rows)"
+check "two skips in a row reach the chief once, at CRITICAL" "1:1" "$(skip_sends):$(grep -c '^\[CRITICAL\] steering-cull-skip' "$W/skip-send.log" 2>/dev/null)"
+skip_reset; skip_run SKIPPED-BANK; skip_run PROCEED; skip_run SKIPPED-BANK
+check "a run between two skips resets the streak: two rows, no chief send" "2:0" "$(skip_rows):$(skip_sends)"
+export CADENCE_ALERT_SEND_CMD="$SK_SEND_PREV"; skip_reset
 
 printf '{"type":"result","is_error":true,"result":"boom"}\n' > "$W/claude.json"
 : > "$W/alerts.log"
@@ -314,6 +341,8 @@ bash "$CAD" arm --force --chief test-chief --proposal-dir "$PROP" --backend clau
 check "re-arming with the token file in place exits 0" 0 $?
 hasnt "the runner file never holds the token value" "$TOK" "$W/runner/steering-cull-cadence.sh"
 bash "$CAD" disarm >/dev/null 2>&1
+
+[ ! -e "$HOME/.himmel/state/cadence-skip-streak" ] && pass "no skip-streak state lands under the home directory" || fail "skip-streak state landed under the home directory"
 
 echo "steering-cull-cadence: $PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

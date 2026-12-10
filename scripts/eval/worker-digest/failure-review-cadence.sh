@@ -26,7 +26,10 @@ digest_sessions() {
     # shellcheck source=../../lib/timeout-bin.sh
     # shellcheck disable=SC1091
     . "$ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null
-    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 10 "${FAILURE_REVIEW_DIGEST_BOUND:-1800}"} "${bf[@]}" backfill --since "$since" --live-minutes 360 || rc=$?
+    local bound="${FAILURE_REVIEW_DIGEST_BOUND:-1800}"
+    case "$bound" in '' | *[!0-9]*) bound=1800 ;; esac
+    bound=$((10#$bound))
+    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 10 "$bound"} "${bf[@]}" backfill --since "$since" --live-minutes 360 --budget-seconds "$((bound > 120 ? bound - 90 : bound / 2))" || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "failure-review-cadence: session digest failed (exit $rc), the review goes on"
         bash "$ROOT/scripts/luna/cadence-alert.sh" fail failure-review-digest "the daily session digest failed (exit $rc)" "$RUNNER_DIR/failure-review-cadence.log" \
@@ -40,10 +43,13 @@ cmd_run() {
     local verdict rc
     verdict="$(bash "${FAILURE_REVIEW_PREFLIGHT:-$ROOT/scripts/lib/usage-preflight.sh}" 2>/dev/null | tail -n 1)"
     echo "failure-review-cadence: bank preflight ${verdict:-<none>}"
-    if [ "$verdict" = "SKIPPED-BANK" ]; then
-        echo "failure-review-cadence: SKIPPED-BANK, no run tonight"
-        return 0
-    fi
+    case "$verdict" in
+        PROCEED|BANK-STALE|BANK-UNKNOWN) bash "$ROOT/scripts/luna/cadence-alert.sh" clear failure-review-skip ;;
+        *)
+            echo "failure-review-cadence: ${verdict:-<none>}, no run tonight"
+            bash "$ROOT/scripts/luna/cadence-alert.sh" skip failure-review-skip "${verdict:-<none>}" "$RUNNER_DIR/failure-review-cadence.log"
+            return 0 ;;
+    esac
     digest_sessions
     python3 "$SCRIPT_DIR/failure_review.py" "$@"; rc=$?
     if [ "$rc" -eq 3 ]; then

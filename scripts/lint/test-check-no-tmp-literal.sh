@@ -192,6 +192,28 @@ printf 'd=/tmp/y\n' > "$R/scripts/other.sh"; commit
 git -C "$R" checkout -q -
 OUT="$(cd "$R" && PRE_COMMIT_TO_REF=other bash -c "$ENTRY" 2>&1)"; RC=$?; want "a push of another ref judges that ref, not the checked-out HEAD" 1
 
+echo "== 10. a tip with no shared history is scanned in full, not skipped =="
+orphan() {
+    git -C "$R" checkout -q --orphan "$1" || fail "cannot make the orphan $1"
+    git -C "$R" rm -rq -f . || fail "cannot empty the orphan $1"
+    mkdir -p "$R/data"; printf '{}\n' > "$R/data/graph.json"
+}
+orphan_commit() { git -C "$R" add -A; git -C "$R" commit -q -m orphan; git -C "$R" checkout -q main; }
+mkrepo
+orphan graph-data; orphan_commit
+gate --range main --tip graph-data
+if [ "$RC" -eq 0 ] && has "shares no history with the base, scanned in full"; then pass "an orphan tip with no scripts/ passes and says it was scanned in full"; else fail "orphan tip without scripts -> rc=$RC: $OUT"; fi
+mkrepo
+orphan graph-data; mkdir -p "$R/scripts"; printf 'd="$TMPDIR/x"\n' > "$R/scripts/clean.sh"; orphan_commit
+gate --range main --tip graph-data; want "an orphan tip with a clean scripts/ file passes" 0
+mkrepo
+orphan graph-data; mkdir -p "$R/scripts"; printf 'd=/tmp/x\n' > "$R/scripts/bad.sh"; orphan_commit
+gate --range main --tip graph-data
+if [ "$RC" -eq 1 ] && has "scripts/bad.sh:1: literal tmp path: d=/tmp/x"; then pass "an orphan tip that adds a /tmp literal under scripts/ is refused (no bypass)"; else fail "orphan tip with a literal -> rc=$RC: $OUT"; fi
+mkrepo
+orphan graph-data; mkdir -p "$R/scripts/lib"; printf 'root=/tmp/guard\n' > "$R/scripts/lib/himmel-tmp.sh"; orphan_commit
+gate --range main --tip graph-data; want "an orphan tip keeps the allow list: an allow-listed file passes" 0
+
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
