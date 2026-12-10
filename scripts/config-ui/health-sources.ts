@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { readToolHealth as readToolHealthRollup } from "../eval/worker-digest/tool-health.mjs";
 import { readChainLogs } from "../eval/worker-digest/chain-incidents.mjs";
 import { rtkHistory } from "./rtk-history";
+import { readStationPressure } from "./station-pressure";
 export const readToolHealth = (env: Env = process.env, query?: URLSearchParams, now?: number, { rtk, eligible, repoRoot, t3 }: { rtk?: unknown; eligible?: Record<string, string[]> | null; repoRoot?: string | null; t3?: unknown[] | null } = {}) =>
   readToolHealthRollup(env, query, now, { estimateListing: true, rtk: rtk ?? rtkHistory(env), eligible, chain: readChainLogs(env, repoRoot ?? null), t3 });
 // @ts-ignore plain ES module, no types
@@ -45,6 +46,8 @@ export function readBank(env: Env): Section {
   }
   return { state: "absent", reason: "no usage-preflight ledger row with usage figures" };
 }
+
+export const readPressure = (env: Env): Section => readStationPressure(env);
 
 export function readMode(cwd: string, env: Env): Section {
   const o = { cwd, env };
