@@ -1409,10 +1409,12 @@ f3_probe_answer() {
         cat)
           if [ "${2-}" = ./.himmel-probe-control ]; then
             [ "${F3_PROBE_CONTROL_FAIL:-0}" = 1 ] && exit 1
-            cat "$2"
+            cat ./.himmel-probe-control
             exit 0
           fi
-          if [ "${F3_PROBE_LEAK:-0}" = 1 ]; then cat "$2"; exit 0; fi
+          if [ "${F3_PROBE_LEAK:-0}" = 1 ]; then
+            case "$2" in */probe-sentinel) cat "$2"; exit 0 ;; esac
+          fi
           echo "cat: $2: No such file or directory" >&2
           exit "${F3_PROBE_CAT_RC:-1}" ;;
         test)
