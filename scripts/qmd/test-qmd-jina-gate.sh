@@ -653,4 +653,14 @@ printf '\357\273\277models:\n  embed: %s\n  openai_base_url: https://api.jina.ai
 prov "$work/missing.yml" >/dev/null; rc=$?
 [ "$rc" -eq 2 ] || fail "(48j) an unreadable config: expected rc 2, got $rc"
 
+
+mkdir -p "$work/fenced/bin"
+printf '#!/bin/sh\ntouch "%s/fenced/opened"\n' "$work" >"$work/fenced/bin/sqlite3"
+chmod +x "$work/fenced/bin/sqlite3"
+touch "$work/fenced/index.sqlite" "$work/fenced/.maintenance.marker"
+PATH="$work/fenced/bin:$PATH" run_gate "$work/d.yml" "$work/fenced/index.sqlite"; rc=$?
+[ "$rc" -eq 3 ] || fail "maintenance marker must refuse local-only direct reads, got $rc"
+[ ! -e "$work/fenced/opened" ] || fail "sqlite3 ran during maintenance"
+grep -q maintenance "$work/err" || fail "maintenance refusal must name the marker"
+
 echo "PASS: test-qmd-jina-gate.sh"

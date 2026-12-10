@@ -1,4 +1,4 @@
-import { closeSync, constants, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, unlinkSync } from 'node:fs';
+import { closeSync, constants, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -30,7 +30,7 @@ export function openTelemetryWriter(env = process.env) {
 }
 
 /** Acquire the kernel flock until release; no PID-file or stale unlink. */
-export function acquireIngestLock(env = process.env) {
+export function acquireIngestLock(env = process.env, { allowPendingRestore = false } = {}) {
   const file = join(dirname(ensureDir(env)), 'ingest.lock');
   const flock = findBin(['flock']), perl = findBin(['perl']), python = findBin(['python3']);
   const invocation = flock ? [flock, ['-n', '-E', '75', '3']]
@@ -43,6 +43,14 @@ export function acquireIngestLock(env = process.env) {
   if (result.status !== 0) {
     closeSync(fd);
     throw new Error(result.status === 75 ? 'telemetry ingester already running' : 'telemetry lock unavailable');
+  }
+  if (allowPendingRestore !== true) {
+    try {
+      lstatSync(join(dirname(file), 'restore-journal.json'));
+      throw new Error('pending restore; run recover-restore under maintenance');
+    } catch (error) {
+      if (error.code !== 'ENOENT') { closeSync(fd); throw error; }
+    }
   }
   return { release: () => closeSync(fd) };
 }
