@@ -243,7 +243,7 @@ test('Claude bank spent and a Gemini bank open moves a design thread to the Anti
   assert.equal(s.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
   const r = decide(loadTable(), s, { kind: 'design', role: 't3' });
   assert.equal(r.lane, 'antigravity-t3');
-  assert.equal(r.model, 'gemini-4-neon');
+  assert.equal(r.model, 'gemini-4-carbon', 'W5 deep at medium: carbon is the calibrated (deep, medium) model, neon ranks deep only at high or xhigh (decision 1328)');
   assert.equal(r.class, 'deep', 'the fallback keeps the class');
 });
 
@@ -493,7 +493,7 @@ test('a step preview ignores mismatched fields, absent grants, bucket logs and c
     writeFileSync(grants, line.replace(from, to));
     const refused = out(ask(path));
     assert.equal(refused.refusal, undefined);
-    assert.equal(refused.step.to, 'top:medium', field);
+    assert.equal(refused.step.to, 'deep:high', field);
   }
   writeFileSync(grants, line);
   assert.equal(out(ask(path, 'chief-ruling:worker')).refusal, undefined);
@@ -1349,7 +1349,7 @@ test('I1: verify --helper refuses no-route for no type and for general-purpose, 
 });
 
 test('a typed ticket-auditor with ROUTE: audit is self-declared', () => {
-  const r = helperCli(['--agent-type', 'ticket-auditor', '--route-line', 'ROUTE: audit', '--model', 'opus', '--effort', 'high']);
+  const r = helperCli(['--agent-type', 'ticket-auditor', '--route-line', 'ROUTE: audit', '--model', 'opus', '--effort', 'medium']);
   assert.equal(r.status, 0);
   assert.ok(out(r).warnings.includes('self-declared'));
 });
@@ -1370,14 +1370,14 @@ test('the auditor type can also declare another kind', () => {
   assert.equal(research.status, 0, research.stdout + research.stderr);
   assert.equal(out(research).route.rule, 'H3');
   assert.equal(out(research).route.agent_type, 'auditor');
-  const audit = helperCli(['--agent-type', 'auditor', '--route-line', 'ROUTE: audit', '--model', 'opus', '--effort', 'high', '--session-trust', 'yes']);
+  const audit = helperCli(['--agent-type', 'auditor', '--route-line', 'ROUTE: audit', '--model', 'opus', '--effort', 'medium', '--session-trust', 'yes']);
   assert.equal(audit.status, 0, audit.stdout + audit.stderr);
   assert.equal(out(audit).route.rule, 'H5');
   assert.equal(out(audit).route.agent_type, 'auditor');
   const draft = helperCli(['--agent-type', 'auditor', '--route-line', 'ROUTE: draft', '--model', 'sonnet', '--effort', 'medium']);
   assert.equal(draft.status, 0);
   assert.ok(out(draft).warnings.includes('self-declared'));
-  const bare = helperCli(['--agent-type', 'auditor', '--model', 'opus', '--effort', 'high', '--session-trust', 'yes']);
+  const bare = helperCli(['--agent-type', 'auditor', '--model', 'opus', '--effort', 'medium', '--session-trust', 'yes']);
   assert.equal(out(bare).route.rule, 'H5', 'a bare auditor call routes as audit');
 });
 
@@ -1552,14 +1552,15 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Hydrogen k
   assert.equal(target.effort_sent, 'high');
   assert.match(target.evidence, /gpt-62-sol-and-astra/);
 
-  assert.equal(v('ROUTE: build', 'gpt-6.2-sol', 'medium', ['--instance', 'codex']).status, 1);
+  assert.equal(v('ROUTE: build', 'gpt-6.2-sol', 'medium', ['--instance', 'codex']).status, 0, 'W2 is medium and sol serves standard at medium');
+  assert.equal(v('ROUTE: build', 'gpt-6.2-sol', 'low', ['--instance', 'codex']).status, 1, 'sol has no standard low');
   assert.equal(v('ROUTE: build', 'gpt-6.2-astra', 'high', ['--instance', 'codex']).status, 1);
   assert.equal(v('ROUTE: build', 'gpt-6.1-terra', 'high', ['--instance', 'codex']).status, 1);
   assert.equal(v('ROUTE: ui-implement', 'gpt-6.1-terra', 'medium', ['--instance', 'codex']).status, 0);
   assert.equal(v('ROUTE: browser-check', 'gpt-6.1-terra', 'medium', ['--instance', 'codex']).status, 0);
 
   assert.equal(v('ROUTE: design', 'gemini-4-carbon', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 0);
-  assert.equal(v('ROUTE: design', 'gemini-4-carbon', 'medium', ['--instance', 'antigravity', '--role', 't3']).status, 1);
+  assert.equal(v('ROUTE: design', 'gemini-4-carbon', 'medium', ['--instance', 'antigravity', '--role', 't3']).status, 0, 'carbon is the calibrated deep medium model (decision 1328)');
   assert.equal(v('ROUTE: design', 'gemini-4-neon', 'high', ['--instance', 'antigravity_design', '--role', 't3']).status, 0);
   assert.equal(v('ROUTE: design', 'gemini-4-neon', 'medium', ['--instance', 'antigravity_creative', '--role', 't3']).status, 1);
   assert.equal(v('ROUTE: implement', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity']).status, 0);
@@ -1659,7 +1660,7 @@ test('chief verification uses the active floor, admits top escalation and return
 
 test('explicit instance profiles verify against their driver catalog', () => {
   const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-profile-')) };
-  const verify = (instance, model) => out(helperCli(['--route-line', 'ROUTE: design', '--model', model, '--effort', 'high', '--instance', instance], env));
+  const verify = (instance, model, effort = 'medium') => out(helperCli(['--route-line', 'ROUTE: design', '--model', model, '--effort', effort, '--instance', instance], env));
   for (const instance of ['CODEX_relay', 'claudex', 'antigravity_worker', 'grok', 'xai', 'cursor', 'unmapped']) {
     assert.equal(verify(instance, 'claude-opus-5-5').ok, false, instance);
   }
@@ -1669,7 +1670,7 @@ test('explicit instance profiles verify against their driver catalog', () => {
     const carbon = verify(instance, 'gemini-4-carbon');
     assert.deepEqual([carbon.ok, carbon.route.lane], [true, 'antigravity-t3'], instance);
   }
-  assert.equal(verify('openai-codex', 'gpt-6.2-sol').route.lane, 'codex-t3');
+  assert.equal(verify('openai-codex', 'gpt-6.2-sol', 'high').route.lane, 'codex-t3');
   assert.equal(verify('anthropic', 'claude-opus-5-5').ok, true);
   assert.equal(verify('claude_worker', 'claude-opus-5-5').ok, true);
   assert.equal(verify('anthropic', 'gemini-4-carbon').ok, false);
@@ -1944,14 +1945,14 @@ function spareFixture({ reading = 'yes', status = OPEN_STATUS, env = {} } = {}) 
 
 const spareSnap = (t, { trust = 'no', spent = [], ...over } = {}, value = 'yes') => ({ ...fullSnapshot(t, trust, spent), spare: { value, account: ACCT, used: 0 }, lane: 'native', ...over });
 const DESIGN = { kind: 'design', ticket: 'PROJ-5', leg: 'N2' };
-const FIRST_TRUST = { kind: 'judge', phase: 'first' };
+const FIRST_TRUST = { kind: 'judge', phase: 'first', delta_class: 'trust' };
 const LEG_DOC = { 'evidence:/p': { open: true, evidence: 'leg-doc' } };
 const HARD = { kind: 'hard-call', step: { authority: 'evidence', pointer: '/p' } };
 const design = ['ask', '--kind', 'design', '--ticket', 'PROJ-5', '--leg', 'N2'];
 const hardAsk = (doc) => ['ask', '--kind', 'hard-call', '--ticket', 'PROJ-5', '--leg', 'N2', '--authority', `evidence:${doc}`];
 const hardVerify = (doc, ...more) => ['verify', '--helper', '--route-line', `ROUTE: hard-call evidence:${doc}`, '--model', 'fable', '--effort', 'high', '--ticket', 'PROJ-5', '--leg', 'N2', ...more];
 const picked = (r) => { const a = out(r); return [a.class, a.alias]; };
-const workerVerify = (p, model) => ['verify', '--brief', p, '--kind', 'design', '--model', model, '--effort', 'high'];
+const workerVerify = (p, model, effort = model === 'fable' ? 'high' : 'medium') => ['verify', '--brief', p, '--kind', 'design', '--model', model, '--effort', effort];
 
 test('collect turns a failed spare read into unknown', () => {
   const failed = [
@@ -1994,7 +1995,7 @@ test('a Route-spare: no brief on the default route passes verify with a fresh ye
 
 test('a Route-spare: no brief whose model is the spare route is a mismatch', () => {
   const f = spareFixture();
-  const r = f.run(workerVerify(f.brief('b.md', '> **Route-spare:** no'), 'fable'));
+  const r = f.run(workerVerify(f.brief('b.md', '> **Route-spare:** no'), 'fable', 'medium'));
   assert.equal(r.status, 1, r.stdout);
   assert.deepEqual(out(r).differences.map((d) => d.field), ['model']);
 });
@@ -2039,9 +2040,9 @@ test('a plan-writing leg, a closure round and a design thread on the think chain
   }
 });
 
-test('with the reading yes, every real row except W5, H9 and J1 returns the same answer as with it no', () => {
+test('with the reading yes, every real row except W5, H9 and J0 returns the same answer as with it no', () => {
   const t = cleared();
-  for (const row of routable(t).filter((r) => !['W5', 'H9', 'J1'].includes(r.id))) {
+  for (const row of routable(t).filter((r) => !['W5', 'H9', 'J0'].includes(r.id))) {
     const { ask, trust } = factsOf(row);
     assert.deepEqual(decide(t, spareSnap(t, { trust }), ask), decide(t, spareSnap(t, { trust }, 'no'), ask), row.id);
   }
@@ -2077,7 +2078,7 @@ test('with every pending mark set, the reading yes changes nothing', () => {
 test('a first judge of a trust-path PR routes to class top with the reading yes', () => {
   const t = cleared();
   const r = decide(t, spareSnap(t, { trust: 'yes' }), FIRST_TRUST);
-  assert.deepEqual([r.rule, r.class, r.effort, r.alias], ['J1', 'top', 'high', 'fable']);
+  assert.deepEqual([r.rule, r.class, r.effort, r.alias], ['J0', 'top', 'high', 'fable']);
 });
 
 test('a non-trust first judge and a later-push judge (J2) stay on their default', () => {
@@ -2096,8 +2097,8 @@ test('a first judge of a trust-path PR with the reading no, and with it unknown,
   for (const value of ['no', 'unknown']) assert.equal(decide(t, spareSnap(t, { trust: 'yes' }, value), FIRST_TRUST).alias, 'opus', value);
 });
 
-test('J1 with its mark set does not move', () => {
-  assert.equal(REAL.rows.find((r) => r.id === 'J1').pending.when_spare, 'ticket 10505, decision 1121');
+test('J0 with its mark set does not move', () => {
+  assert.equal(REAL.rows.find((r) => r.id === 'J0').pending.when_spare, 'ticket 10505, decision 1121');
   assert.equal(decide(REAL, spareSnap(REAL, { trust: 'yes' }), FIRST_TRUST).alias, 'opus');
 });
 
@@ -2257,7 +2258,7 @@ test('with the cap at 2, a third spare ask for the same login in 6 hours gets th
 test('a verify of a spare route with another key over the cap differs', () => {
   const f = spareFixture();
   for (const n of ['a.md', 'b.md']) f.run(briefAsk(f.brief(n)));
-  const r = f.run(workerVerify(f.brief('c.md'), 'fable'));
+  const r = f.run(workerVerify(f.brief('c.md'), 'fable', 'medium'));
   assert.equal(r.status, 1, r.stdout);
   assert.deepEqual(out(r).differences.map((d) => d.field), ['model']);
 });

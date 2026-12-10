@@ -70,11 +70,11 @@ test('an extract resolves to Haiku on the helper chain, and the relay row sits o
   assert.deepEqual(rankedModels(REG, 'native', 'leaf', 'think'), []);
 });
 
-test('a deep think route that falls to Antigravity gets the first listed deep model at its thought level', () => {
+test('a deep think route that falls to Antigravity gets the model calibrated for its class and effort (decision 1328, deep at medium)', () => {
   const snap = snapshotOf(REG, { bank: { opus: 'spent', sonnet: 'spent' } });
   const r = decide(REAL, snap, { kind: 'spec', role: 't3', phase: 'first' }, REG);
   assert.equal(r.class, 'deep');
-  assert.deepEqual([r.lane, r.model, r.provider, r.ranked], ['antigravity-t3', 'gemini-4-neon', 'google-antigravity', true]);
+  assert.deepEqual([r.lane, r.model, r.provider, r.ranked], ['antigravity-t3', 'gemini-4-carbon', 'google-antigravity', true]);
   assert.equal(r.evidence, 'decision 1328');
   assert.equal(r.effort_sent, r.effort);
 });
