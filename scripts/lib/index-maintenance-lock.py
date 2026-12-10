@@ -166,7 +166,7 @@ def family_lock(path, shared, timeout):
         if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid():
             refuse(4, f"not a private regular lock file: {path}")
         deadline = time.monotonic() + timeout
-        while True:
+        while True:  # t13b-ok: bounded monotonic deadline lock retry
             try:
                 fcntl.flock(fd, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
                 break
