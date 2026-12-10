@@ -3,8 +3,8 @@
 """Second opinion for a clip the harvester flagged injection-suspect.
 
 Two independent reviewers read the SAME clip text as untrusted data:
-  1. codex, run through the codex-exec chokepoint in review mode (read-only,
-     an isolated CODEX_HOME with no MCP servers, plugins or hooks, an empty
+  1. codex, run through the codex-exec chokepoint in review mode (the confined
+     himmel-review profile, an isolated CODEX_HOME with no MCP servers, plugins or hooks, an empty
      scratch directory, a fixed prompt, the clip only as quoted data,
      time-bounded with a process-tree kill), returns benign|suspect|malicious;
   2. the Hermes skills_guard scanner, returns safe|caution|dangerous.
@@ -80,7 +80,7 @@ def dispatch_path():
 
 
 def codex_argv(scratch):
-    """The chokepoint call: review mode fixes the sandbox to read-only, gives
+    """The chokepoint call: review mode fixes the sandbox to the himmel-review profile, gives
     codex an isolated CODEX_HOME (no MCP servers, plugins or hooks) and the
     empty scratch dir as its only workspace; the prompt arrives on stdin."""
     path = dispatch_path()

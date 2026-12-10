@@ -285,6 +285,35 @@ describe('jira move into a version, for operator work', () => {
     expect(operatorDecisions()).toEqual([]);
   });
 
+  it('12509-M1: a move into a declared version files its arrival request; when filing throws the move still completes', async () => {
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation((async (method: string, path: string, body?: unknown) => (
+      method === 'GET' && path.startsWith('/issue/ACME-2/comment')
+        ? { comments: [{ id: '1', author: { displayName: 'Ann' }, created: '2026-11-01T00:00:00.000Z', body: { type: 'doc', version: 1, content: [] } }] }
+        : (base as (...a: unknown[]) => unknown)(method, path, body)
+    )) as never);
+    const posts = (path: string) => mockRequest.mock.calls.filter((c) => c[0] === 'POST' && c[1] === path);
+    const requestsFile = join(root, 'state', 'R1', 'requests.jsonl');
+    const stderr = () => vi.mocked(console.error).mock.calls.map((c) => String(c[0])).join('\n');
+
+    await move();
+    expect(JSON.parse(readFileSync(requestsFile, 'utf8').trim().split('\n').at(-1)!)).toMatchObject({ from: 'arrive', key: 'ACME-78', to_v: 'v1.1.3', verb: 'INTAKE', state: 'open' });
+    expect(stderr()).toMatch(/ARRIVAL-QUEUED ACME-78 v1\.1\.3 Q-R1-/);
+
+    rmSync(requestsFile);
+    vi.stubEnv('HIMMEL_RELEASE_MANAGER', '1');
+    mockRequest.mockClear();
+    vi.mocked(console.error).mockClear();
+    await move();
+    expect(posts('/issue/ACME-78/comment')).toHaveLength(1);
+    expect(posts('/issue/ACME-2/comment')).toHaveLength(1);
+    expect(posts('/issue/ACME-2/transitions')).toHaveLength(1);
+    expect(stderr()).toMatch(/ARRIVAL-UNFILED ACME-78 v1\.1\.3: .*re-run: jira fix-version ACME-78 --add v1\.1\.3/);
+    expect(vi.mocked(process.exit)).not.toHaveBeenCalled();
+    expect(process.exitCode).toBeUndefined();
+    expect(() => readFileSync(requestsFile, 'utf8')).toThrow(/ENOENT/);
+  });
+
   it('10944 R7 a move whose target the dispatcher reads no scope from still succeeds', async () => {
     const conf = join(root, 'conf');
     mkdirSync(conf, { recursive: true });

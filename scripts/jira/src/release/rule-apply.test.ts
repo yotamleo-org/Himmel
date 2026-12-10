@@ -154,6 +154,21 @@ afterEach(() => {
   else process.env.HIMMEL_ADMISSIONS_LEDGER = savedLedger;
 });
 
+describe('12509: rm-apply files no request for its own ruling', () => {
+  it('applying an ADMIT adds no request row, from arrive or any other source', async () => {
+    await setup();
+    const q = request(ctx(), { verb: 'INTAKE', key: 'K-9', from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
+    claim(ctx(rmEnv));
+    const rows = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified;
+    const reqs = () => [...new Set(rows().map((x) => x.req))];
+    const before = reqs();
+    const r = admit(q.req);
+    expect((await apply(ctx(rmEnv), r.id)).phase).toBe('receipted');
+    expect(reqs()).toEqual(before);
+    expect(rows().some((x) => x.from === 'arrive')).toBe(false);
+  });
+});
+
 describe('version-repair entry check and held state', () => {
   const rulings = () => readChain<RulingRow>(join(ctx().dir, 'rulings.jsonl'), loadKey(ctx().keyPath)).verified;
   const requests = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified;

@@ -81,10 +81,9 @@
 #
 # Usage:
 #   dispatch-codex-exec.sh --worktree <path> [--shared-branch <branch>] [--stdin-brief] [--reasoning-effort <none|low|medium|high|xhigh|max>] [--context-tier <272k|353k|900k>] [codex exec args...]
-#   dispatch-codex-exec.sh --review-scratch <empty-dir> [--stdin-brief] [codex exec args...]   (read-only review: own CODEX_HOME, no MCP servers, no plugins, no hooks)
 #
 # Exit: codex rc, or stdout-relay rc if codex succeeded; watchdog timeout wins.
-# Wrapper codes: 2 usage/refusal | 4 lock held | 124 watchdog timeout | 127 no codex
+# Wrapper codes: 2 usage/refusal/failed review sandbox probe | 4 lock held | 124 watchdog timeout or probe left too little of it | 127 no codex
 #
 # Environment:
 #   CODEX_BIN            Override the codex CLI (tests inject a stub).
@@ -162,6 +161,9 @@ OUTPUT_PID=""
 STDIN_BRIEF=0
 REVIEW_SCRATCH=""
 REVIEW_HOME=""
+REVIEW_CONTROL=""
+PROBE_PID=""
+END_NOTE=""
 
 _emit_end_row() {
     local rc="$1" outcome="${2:-}"
@@ -169,7 +171,7 @@ _emit_end_row() {
         outcome="complete"
         [ "$rc" -eq 0 ] 2>/dev/null || outcome="error"
     fi
-    flow_run_append "$(flow_run_row_end "codex-exec" "$RUN_ID" "" "$rc" "$outcome" 1 "")"
+    flow_run_append "$(flow_run_row_end "codex-exec" "$RUN_ID" "" "$rc" "$outcome" 1 "$END_NOTE")"
     LEDGER_STARTED=""
 }
 
@@ -184,9 +186,19 @@ _preserve_job_file() {
 
 # shellcheck disable=SC2329,SC2317 # invoked indirectly via `trap ... EXIT`
 _dispatch_cleanup() {
+    trap '' TERM INT HUP
+    if [ -n "$PROBE_PID" ]; then
+        proc_tree_terminate "$PROBE_PID" 0 >&2
+        PROBE_PID=""
+    fi
+    [ -n "$REVIEW_CONTROL" ] && rm -f "$REVIEW_CONTROL" 2>/dev/null
     if [ -n "$WATCH_PID" ]; then
         kill -TERM -"$WATCH_PID" 2>/dev/null || kill -TERM "$WATCH_PID" 2>/dev/null
         wait "$WATCH_PID" 2>/dev/null
+    fi
+    if [ -z "$CODEX_RC" ] && [ -n "$CODEX_CHILD_PID" ]; then
+        proc_tree_terminate "$CODEX_CHILD_PID" 1 >&2
+        _preserve_job_file
     fi
     if [ -n "$SHARED_BRANCH" ] && [ -n "$LOCK_ACQUIRED" ]; then
         bash "$LOCK_HELPER" release "$WORKTREE" "$SHARED_BRANCH"
@@ -195,7 +207,11 @@ _dispatch_cleanup() {
         _emit_end_row "${CODEX_RC:-1}"
     fi
     if [ -n "$OUTPUT_PID" ]; then
-        proc_tree_terminate "$OUTPUT_PID" >&2
+        if [ -z "$CODEX_RC" ]; then
+            proc_tree_terminate "$OUTPUT_PID" 0 >&2
+        else
+            proc_tree_terminate "$OUTPUT_PID" >&2
+        fi
         wait "$OUTPUT_PID" 2>/dev/null
     fi
     [ -n "$TIMEOUT_FLAG" ] && rm -f "$TIMEOUT_FLAG" 2>/dev/null
@@ -208,6 +224,9 @@ _dispatch_cleanup() {
     return 0
 }
 trap _dispatch_cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
 
 case "$EXEC_TIMEOUT" in
     ''|*[!0-9]*|0) echo "dispatch-codex-exec.sh: CODEX_EXEC_TIMEOUT must be a positive integer number of seconds, got '$EXEC_TIMEOUT'" >&2; exit 2 ;;
@@ -278,7 +297,7 @@ fi
 have_model="$CAF_HAVE_MODEL"
 have_sandbox="$CAF_HAVE_SANDBOX"
 if [ -n "$REVIEW_SCRATCH" ] && [ "$have_sandbox" -eq 1 ]; then
-    echo "dispatch-codex-exec.sh: --review-scratch fixes the sandbox to read-only - a caller-named sandbox is refused" >&2
+    echo "dispatch-codex-exec.sh: --review-scratch fixes the sandbox to the himmel-review profile - a caller-named sandbox is refused" >&2
     exit 2
 fi
 reasoning_effort="$CAF_REASONING_EFFORT"
@@ -778,7 +797,7 @@ try {
     pin_args="--model $EFFECTIVE_MODEL"
 fi
 if [ -n "$REVIEW_SCRATCH" ]; then
-    pin_args="$pin_args --sandbox read-only --skip-git-repo-check"
+    pin_args="$pin_args --skip-git-repo-check"
 elif [ "$have_sandbox" -eq 0 ]; then
     pin_args="$pin_args --sandbox workspace-write"
 fi
@@ -796,7 +815,77 @@ for _final_arg in $pin_args "$@"; do
     esac
 done
 
+_resolve_native_dir() {
+    local p="$CODEX_RESOLVED" hops=0 t d f m pkg found="" count=0
+    [ -n "$p" ] || return 1
+    while [ -L "$p" ]; do
+        hops=$((hops + 1))
+        [ "$hops" -le 40 ] || return 1
+        t="$(readlink "$p")" || return 1
+        case "$t" in
+            /*) p="$t" ;;
+            *) p="$(dirname "$p")/$t" ;;
+        esac
+    done
+    d="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)" || return 1
+    f="$d/$(basename "$p")"
+    [ -f "$f" ] || return 1
+    if [ "$(basename "$f")" = "codex.js" ]; then
+        pkg="$(dirname "$d")"
+        for m in "$pkg"/node_modules/@openai/codex-*/vendor/*/bin/codex; do
+            [ -f "$m" ] || continue
+            count=$((count + 1))
+            found="${m%/bin/codex}"
+        done
+        [ "$count" -eq 1 ] || return 1
+        printf '%s\n' "$found"
+    else
+        [ -x "$f" ] || return 1
+        printf '%s\n' "$d"
+    fi
+}
+
+_probe_fail() {
+    echo "dispatch-codex-exec.sh: the review sandbox probe failed ($1) - refusing" >&2
+    exit 2
+}
+
+_probe_budget_refuse() {
+    echo "dispatch-codex-exec.sh: the review sandbox probe left too little of CODEX_EXEC_TIMEOUT - refusing" >&2
+    exit 124
+}
+
+_probe_call() {
+    local step="$1" s0 cap=6 rem
+    shift
+    rem=$((PROBE_ORIG_TIMEOUT - PROBE_NEED - (SECONDS - PROBE_T0)))
+    [ "$rem" -ge 0 ] || _probe_budget_refuse
+    [ "$rem" -ge "$cap" ] || cap=$rem
+    s0=$SECONDS
+    set -m
+    "$@" < /dev/null > "$REVIEW_HOME/probe.out" 2> "$REVIEW_HOME/probe.err" &
+    PROBE_PID=$!
+    set +m
+    while kill -0 "$PROBE_PID" 2>/dev/null; do
+        if [ $((SECONDS - s0)) -gt "$cap" ]; then
+            proc_tree_terminate "$PROBE_PID" 1 >&2
+            wait "$PROBE_PID" 2>/dev/null
+            PROBE_PID=""
+            [ "$cap" -ge 6 ] || _probe_budget_refuse
+            _probe_fail "$step"
+        fi
+        sleep 0.02
+    done
+    wait "$PROBE_PID" 2>/dev/null
+    PROBE_RC=$?
+    PROBE_PID=""
+}
+
 if [ -n "$REVIEW_SCRATCH" ]; then
+    if ! REVIEW_NATIVE_DIR="$(_resolve_native_dir)" || [ -z "$REVIEW_NATIVE_DIR" ]; then
+        echo "dispatch-codex-exec.sh: cannot locate the codex native binary to confine the review sandbox - refusing" >&2
+        exit 2
+    fi
     REVIEW_AUTH="${CODEX_HOME:-$HOME/.codex}/auth.json"
     if ! REVIEW_HOME="$(tmpdir 2>/dev/null)" || [ -z "$REVIEW_HOME" ]; then
         REVIEW_HOME=""
@@ -804,9 +893,76 @@ if [ -n "$REVIEW_SCRATCH" ]; then
         exit 2
     fi
     chmod 700 "$REVIEW_HOME"
-    : > "$REVIEW_HOME/config.toml"
+    REVIEW_DENY=()
+    for _deny in /etc/himmel /etc/himmel-voice /etc/trusted-key.key; do
+        [ ! -e "$_deny" ] || REVIEW_DENY[${#REVIEW_DENY[@]}]="$_deny"
+    done
+    {
+        printf '%s\n' 'web_search = "disabled"'
+        printf '%s\n' 'default_permissions = "himmel-review"'
+        printf '\n%s\n' '[permissions.himmel-review.filesystem]'
+        printf '%s\n' '":minimal" = "read"'
+        for _deny in ${REVIEW_DENY[@]+"${REVIEW_DENY[@]}"}; do
+            printf '"%s" = "none"\n' "$(_json_escape "$_deny")"
+        done
+        printf '"%s" = "read"\n' "$(_json_escape "$REVIEW_NATIVE_DIR")"
+        printf '\n%s\n' '[permissions.himmel-review.filesystem.":workspace_roots"]'
+        printf '%s\n' '"." = "read"'
+        printf '\n%s\n' '[permissions.himmel-review.network]'
+        printf '%s\n' 'enabled = false'
+        printf '\n%s\n' '[shell_environment_policy]'
+        printf '%s\n' 'inherit = "none"'
+        printf '\n%s\n' '[features]'
+        for _feat in view_image shell_tool apps browser_use browser_use_external browser_use_full_cdp_access \
+            browser_annotation_api in_app_browser in_app_local_automation computer_use image_generation \
+            multi_agent plugins remote_plugin plugin_sharing hooks tool_suggest code_mode_host \
+            skill_mcp_dependency_install workspace_dependencies; do
+            printf '%s = false\n' "$_feat"
+        done
+    } > "$REVIEW_HOME/config.toml"
     [ ! -e "$REVIEW_AUTH" ] || ln -s "$REVIEW_AUTH" "$REVIEW_HOME/auth.json"
     export CODEX_HOME="$REVIEW_HOME"
+
+    PROBE_ORIG_TIMEOUT=$((10#$EXEC_TIMEOUT))
+    PROBE_NEED=$((PROBE_ORIG_TIMEOUT / 2))
+    [ "$PROBE_NEED" -le 20 ] || PROBE_NEED=20
+    [ "$PROBE_NEED" -ge 1 ] || PROBE_NEED=1
+    PROBE_T0=$SECONDS
+    PROBE_RC=1
+    PROBE_TOK_S="$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
+    PROBE_TOK_C="$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
+    if [ -z "$PROBE_TOK_S" ] || [ -z "$PROBE_TOK_C" ] || [ "$PROBE_TOK_S" = "$PROBE_TOK_C" ]; then
+        _probe_fail run
+    fi
+    printf '%s\n' "$PROBE_TOK_S" > "$REVIEW_HOME/probe-sentinel"
+    REVIEW_CONTROL="$WORKTREE/.himmel-probe-control"
+    printf '%s\n' "$PROBE_TOK_C" > "$REVIEW_CONTROL"
+    _probe_call run "$CODEX" sandbox -- true
+    [ "$PROBE_RC" -eq 0 ] || _probe_fail run
+    _probe_call control "$CODEX" sandbox -- cat ./.himmel-probe-control
+    if [ "$PROBE_RC" -ne 0 ] || [ "$(cat "$REVIEW_HOME/probe.out" 2>/dev/null)" != "$PROBE_TOK_C" ]; then
+        _probe_fail control
+    fi
+    _probe_call sentinel "$CODEX" sandbox -- cat "$REVIEW_HOME/probe-sentinel"
+    if [ "$PROBE_RC" -ne 1 ] || grep -qF -- "$PROBE_TOK_S" "$REVIEW_HOME/probe.out" "$REVIEW_HOME/probe.err" 2>/dev/null; then
+        _probe_fail sentinel
+    fi
+    for _deny in ${REVIEW_DENY[@]+"${REVIEW_DENY[@]}"}; do
+        _probe_call deny "$CODEX" sandbox -- test -r "$_deny"
+        [ "$PROBE_RC" -eq 1 ] || _probe_fail deny
+    done
+    _probe_call version "$CODEX" --version
+    PROBE_VERSION="$(head -n 1 "$REVIEW_HOME/probe.out" 2>/dev/null)"
+    if [ "$PROBE_RC" -ne 0 ] || [ -z "$PROBE_VERSION" ]; then
+        _probe_fail version
+    fi
+    rm -f "$REVIEW_CONTROL"
+    REVIEW_CONTROL=""
+    END_NOTE="codex_version=$PROBE_VERSION"
+    PROBE_LEFT=$((PROBE_ORIG_TIMEOUT - (SECONDS - PROBE_T0)))
+    [ "$PROBE_LEFT" -ge "$PROBE_NEED" ] || _probe_budget_refuse
+    EXEC_TIMEOUT="$PROBE_LEFT"
+    echo "dispatch-codex-exec.sh: review sandbox probe ok" >&2
 fi
 STARTED_AT="$(date +%s)"
 RUN_ID="codex-exec-$STARTED_AT-$$"

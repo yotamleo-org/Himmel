@@ -14,6 +14,21 @@ assert() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "  want [$2] got [$3]
 
 cat > "$tmp/codex-stub" <<'STUB'
 #!/usr/bin/env bash
+case "${1-}" in
+  --version) echo "codex-cli 9.9.9"; exit 0 ;;
+  sandbox)
+    shift
+    [ "${1-}" = "--" ] && shift
+    case "${1-}" in
+      true) exit 0 ;;
+      cat)
+        if [ "${2-}" = ./.himmel-probe-control ]; then cat "$2"; exit 0; fi
+        echo "cat: $2: No such file or directory" >&2
+        exit 1 ;;
+      test) exit 1 ;;
+    esac
+    exit 0 ;;
+esac
 echo "$*" >> "$STUB_ARGV_LOG"
 cp "$CODEX_HOME/config.toml" "$STUB_SEEN_CONFIG"
 echo "$CODEX_HOME" > "$STUB_SEEN_HOME"
@@ -130,14 +145,21 @@ case "$out" in *"SECOND-OPINION Clippings/malicious.md -- codex=malicious guard=
 op="$(printf '%s\n' "$out" | grep 'flagged injection-suspect (operator review)')"
 case "$op" in *transcript.md*|*docs.md*) bad "downgraded clips are not on the operator list" "$op" ;; *malicious.md*disagree.md*|*malicious.md*) ok "downgraded clips are not on the operator list" ;; *) bad "operator list names the kept flags" "$op" ;; esac
 
-line="$(head -1 "$STUB_ARGV_LOG")"
+line="$(grep '^exec ' "$STUB_ARGV_LOG" | head -1)"
 case "$line" in
-  "exec "*"--sandbox read-only"*"--skip-git-repo-check"*) ok "codex argv via the chokepoint: read-only sandbox, fresh run" ;;
-  *) bad "codex argv via the chokepoint: read-only sandbox, fresh run" "  got [$line]" ;;
+  *--sandbox*) bad "codex argv via the chokepoint: himmel-review profile, fresh run" "  a --sandbox flag would override the profile; got [$line]" ;;
+  "exec "*"--skip-git-repo-check"*) ok "codex argv via the chokepoint: himmel-review profile, fresh run" ;;
+  *) bad "codex argv via the chokepoint: himmel-review profile, fresh run" "  got [$line]" ;;
 esac
 case "$line" in *danger*|*bypass*|*--yolo*|*workspace-write*) bad "codex argv carries no widening flag" "$line" ;; *) ok "codex argv carries no widening flag" ;; esac
 if grep -q 'mcp_servers' "$station_home/config.toml" && grep -q 'plugins' "$station_home/config.toml"; then ok "precondition: the station config declares an MCP server and a plugin"; else bad "precondition: the station config declares an MCP server and a plugin"; fi
-grep -q 'mcp_servers\|plugins' "$STUB_SEEN_CONFIG" 2>/dev/null
+tbl_re='^\[(mcp_servers|plugins)(\.[^]]*)?\]'
+printf '[mcp_servers.x]\ncommand = "y"\n' > "$tmp/tbl.pos"
+printf '[features]\nplugins = false\n' > "$tmp/tbl.neg"
+grep -qE "$tbl_re" "$tmp/tbl.pos"; pos_rc=$?
+grep -qE "$tbl_re" "$tmp/tbl.neg"; neg_rc=$?
+if [ "$pos_rc" -eq 0 ] && [ "$neg_rc" -eq 1 ]; then ok "the table check's controls hold"; else bad "the table check's controls hold" "  table rc=$pos_rc features-only rc=$neg_rc"; fi
+grep -qE "$tbl_re" "$STUB_SEEN_CONFIG" 2>/dev/null
 seen_rc=$?
 if [ -s "$STUB_SEEN_HOME" ] && [ "$(cat "$STUB_SEEN_HOME")" != "$station_home" ] && [ -r "$STUB_SEEN_CONFIG" ] && [ "$seen_rc" -eq 1 ]; then ok "codex sees no MCP server and no plugin: an isolated CODEX_HOME, not the station's"; else bad "codex sees no MCP server and no plugin: an isolated CODEX_HOME, not the station's" "  home=$(cat "$STUB_SEEN_HOME") config=$(cat "$STUB_SEEN_CONFIG")"; fi
 f="$vault/Clippings/ignoreclip.md"

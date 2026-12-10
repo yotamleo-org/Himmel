@@ -47,6 +47,7 @@ const last = <T>(xs: T[]): T | undefined => xs[xs.length - 1];
 const evidenceOf = (r: RequestRow): { rule?: unknown; entry?: unknown } =>
   r.evidence !== null && typeof r.evidence === 'object' ? (r.evidence as { rule?: unknown; entry?: unknown }) : {};
 const isRepair = (r: RequestRow): boolean => evidenceOf(r).rule === 'version-repair';
+const isPlacement = (r: RequestRow): boolean => r.from === 'arrive' && evidenceOf(r).rule === 'placement';
 const entryOf = (r: RequestRow): string | null => {
   const e = evidenceOf(r).entry;
   return isRepair(r) && typeof e === 'string' ? e : null;
@@ -168,7 +169,7 @@ const askedLane: LaneFn = ({ ctx }) => {
   const entryId = ctx.entry?.id ?? ctx.row?.entry;
   const nlCount = entryId === undefined ? 0 : ctx.reqs.filter((r) => neverLanded(r) && entryOf(r) === entryId).length;
   const asked = ctx.reqs.some((r) => {
-    if (answered(ctx, r) || entryLess(r) || movedOn(r, entryId)) return false;
+    if (answered(ctx, r) || entryLess(r) || movedOn(r, entryId) || isPlacement(r)) return false;
     if (entryId !== undefined && entryOf(r) === entryId) return !neverLanded(r) || nlCount > REFILE_CAP;
     return !neverLanded(r) && ctx.row !== undefined && newer(r.ts, ctx.row.ts);
   });

@@ -377,6 +377,16 @@
       }
     },
     {
+      "kind": "cadence:station-pulse",
+      "class": "monitor",
+      "sender": "scripts/observability/station-state-pulse.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
+      }
+    },
+    {
       "kind": "cadence:vault-stall",
       "class": "monitor",
       "sender": "scripts/luna/vault-stall-cadence.sh",
