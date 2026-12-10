@@ -301,7 +301,7 @@ export function readT3Tree(env: Record<string, string | undefined>, now: number,
       const title = redact(String(r.title ?? "")).slice(0, 120), instance = r.instance ?? "";
       return {
         threadId: r.id, parent: parentOf.get(r.id) ?? null, title, instance: r.instance, model: typeof r.model === "string" && r.model ? r.model : null,
-        role: t3RoleOf({ title, instance, depth: roleDepth(r.id), kids: parents.has(r.id) }),
+        role: r.id === chiefThread ? "chief" : t3RoleOf({ title, instance, depth: roleDepth(r.id), kids: parents.has(r.id) }),
         state: RUNNING_RUN.has(r.run ?? "") ? "running" : BLOCKED_RUN.has(r.run ?? "") ? "blocked" : "waiting",
         ageMin: minutes(r.createdAt), idleMin: minutes(r.updatedAt), ticket: /\b([A-Z][A-Z0-9]+-\d+)\b/.exec(title)?.[1] ?? null, prs,
       };

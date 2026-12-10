@@ -858,6 +858,15 @@ test("12527: a registered chief's document that closed before registration does 
   expect(Object.fromEntries(Object.entries(a.perChief).filter(([, v]) => v.length))).toEqual({ "other-doc": [1], "chief-a": [2] });
 });
 
+test("12527: a registered chief's document that closed within a minute before registration is not credited twice for a PR in that minute", () => {
+  const apply = (shiftMod as any).applyActiveChief as (s: Span[], c: unknown) => Span[];
+  const own: Span = { name: "chief-doc", bucket: "himmel", start: T("2026-12-09T07:00+01:00"), end: T("2026-12-09T08:59:10+01:00"), approx: false };
+  const chief = { id: "chief-a", threadId: null, doc: "chief-doc", registeredAt: T("2026-12-09T08:59:30+01:00") };
+  const prs = [{ number: 1, mergedAt: "2026-12-09T08:59:20+01:00" }, { number: 2, mergedAt: "2026-12-09T08:59:45+01:00" }];
+  const a = attribute(apply([own], chief), prs, T("2026-12-09T20:00+01:00"));
+  expect(Object.fromEntries(Object.entries(a.perChief).filter(([, v]) => v.length))).toEqual({ "chief-doc": [1], "chief-a": [2] });
+});
+
 test("12527: a retired span that ended within a minute before registration does not share a PR merged after it", () => {
   const apply = (shiftMod as any).applyActiveChief as (s: Span[], c: unknown) => Span[];
   const retired: Span = { name: "retired-doc", bucket: "himmel", start: T("2026-12-09T07:00+01:00"), end: T("2026-12-09T08:59+01:00"), approx: false };

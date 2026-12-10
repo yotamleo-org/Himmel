@@ -148,10 +148,9 @@ export function applyActiveChief(spans: Span[], chief: ActiveChief | null): Span
     .filter((s) => own(s) || s.start < at)
     .map((s) => (own(s) || (s.end !== null && s.end + MIN <= at) ? s : { ...s, end: at, exact: true }));
   const mine = clamped.filter(own);
-  const synthetic = (): Span[] => [...clamped, { name: chief.id, bucket: "t3", start: at, end: null, approx: false }].sort((a, b) => a.start - b.start);
-  if (!mine.length) return synthetic();
-  const latest = mine.reduce((a, b) => (b.start > a.start ? b : a));
-  if (latest.end !== null && latest.end < at) return synthetic();
+  const latest = mine.length ? mine.reduce((a, b) => (b.start > a.start ? b : a)) : null;
+  const synthetic = (): Span[] => [...clamped.map((s) => (s === latest && s.end !== null && s.end + MIN > at ? { ...s, end: at, exact: true } : s)), { name: chief.id, bucket: "t3", start: at, end: null, approx: false }].sort((a, b) => a.start - b.start);
+  if (!latest || (latest.end !== null && latest.end < at)) return synthetic();
   return clamped.map((s) => (s === latest ? { ...s, start: Math.min(s.start, at), end: null } : s));
 }
 

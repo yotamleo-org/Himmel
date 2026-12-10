@@ -108,6 +108,16 @@ test("12527: a registered chief that is itself a child thread is the chief and i
   expect([by["nest-chief"], by["nest-sub"], by["nest-leaf"]]).toEqual(["chief", "sub-chief", "builder"]);
 });
 
+test("12527: the registered thread is the chief even when it has no children and no chief instance", async () => {
+  const { port, dir } = boot({}, [...SEEDS, { id: "solo", title: "Solo registered", instance: "claudeAgent_worker-impl", runs: ["running"] }]);
+  const cp = join(dir, "cp", "chief-target.json");
+  const reg = JSON.parse(readFileSync(cp, "utf8"));
+  reg.chiefs["chief-neon"].threadId = "solo";
+  writeFileSync(cp, JSON.stringify(reg));
+  const by = Object.fromEntries((await fleet(port)).t3Tree.nodes.map((n: any) => [n.threadId, n.role]));
+  expect(by["solo"]).toBe("chief");
+});
+
 test("12527: t3Threads is the store's list, so delegated tasks appear and an unreadable `t3 thread list` no longer nulls it", async () => {
   const { port } = boot({ CONFIG_UI_T3_THREADS: reader(scratch(), "exit 2") });
   const b = await fleet(port);
