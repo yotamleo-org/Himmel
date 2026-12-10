@@ -28,11 +28,9 @@
 #     --apply          actually run the uninstall/install/marketplace-remove
 #     --target <name>  destination marketplace name (default: himmel)
 #
-# Example (migrating claude-obsidian off BOTH stale sources — the fork
-# marketplace and the luna vault's bundled luna-brain marketplace — onto @himmel):
+# Example (migrating a plugin off BOTH stale sources onto @himmel):
 #   migrate-plugin-to-himmel.sh --apply \
-#     claude-obsidian@claude-obsidian-marketplace claude-obsidian@luna-brain \
-#     obsidian@obsidian-skills
+#     example@old-fork-marketplace example@old-bundled-marketplace
 set -euo pipefail
 
 # shellcheck source=../lib/prim.sh
