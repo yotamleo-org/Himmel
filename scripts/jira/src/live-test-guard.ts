@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readEnvFile, sameJiraBase, stationJiraBaseUrl, underTest } from './env-file.js';
 
@@ -19,9 +19,21 @@ export function parseOwnKeys(value: string): string[] | null {
   return OWN_KEYS.test(value) ? value.split(',') : null;
 }
 
+/** The layers himmelctl/lib/behaviour-config.js reads for the Setup page: local, station profile, conf; the profile name never from the process env. */
 function stationFiles(configDir: string, keys: string[]): NodeJS.ProcessEnv {
+  const wanted = new Set(keys);
   const env: NodeJS.ProcessEnv = {};
-  for (const file of ['himmel.conf.local', 'himmel.conf']) readEnvFile(join(configDir, file), new Set(keys), env);
+  const local = join(configDir, 'himmel.conf.local');
+  const conf = join(configDir, 'himmel.conf');
+  readEnvFile(local, wanted, env);
+  const name: NodeJS.ProcessEnv = {};
+  readEnvFile(local, new Set(['HIMMEL_PROFILE']), name);
+  const profile = name.HIMMEL_PROFILE;
+  if (profile && !profile.startsWith('.') && /^[A-Za-z0-9._-]+$/.test(profile)) {
+    const link = readLink(conf);
+    if (link) readEnvFile(join(dirname(resolve(configDir, link)), 'profiles', `${profile}.conf`), wanted, env);
+  }
+  readEnvFile(conf, wanted, env);
   return env;
 }
 

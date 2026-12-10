@@ -1809,6 +1809,69 @@ else
     pass "TI10 SKIP: 247549974 / 608952484 are not reachable in this clone"
 fi
 
+
+TG="$(fixture_mktemp_dir)" || exit 1
+trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$CX" "$CY" "$CJ" "$CL" "$TV" "$TC" "$TG"' EXIT
+(
+    fixture_enter_git_init_dir "$TG" || exit 1
+    git init -q
+    git config user.email t@e
+    git config user.name t
+)
+tg_mk() { mkdir -p "$TG/$(dirname "$1")"; printf '%s\n' "${2:-# $1}" > "$TG/$1"; }
+TG_SUITES="scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh"
+for tg_s in $TG_SUITES; do tg_mk "$tg_s" '# fixture: names no hook'; done
+tg_mk scripts/hooks/old-guard.sh
+tg_mk scripts/unrelated/foo.sh
+mkdir -p "$TG/scripts/ci"
+[ ! -f "$TI_MANIFEST" ] || cp "$TI_MANIFEST" "$TG/scripts/ci/tree-invariant-suites.txt"
+git -C "$TG" add -A
+git -C "$TG" commit -q -m "chore: base"
+tg_commit() {
+    git -C "$TG" add -A || return 1
+    git -C "$TG" commit -q -m "fix: $1" || return 1
+    tg_range="$(git -C "$TG" rev-parse HEAD~1)..$(git -C "$TG" rev-parse HEAD)"
+}
+tg_is() { ( cd "$TG" && bash "$IS" "$@" 2>/dev/null ); }
+tg_all() { for tg_s in $TG_SUITES; do grepq "$1" -Fx "$tg_s" || return 1; done; }
+tg_none() { for tg_s in $TG_SUITES; do ! grepq "$1" -Fx "$tg_s" || return 1; done; }
+
+tg_mk scripts/hooks/new-guard.sh
+tg_commit "add a hook"
+out="$(tg_is "$tg_range")"
+if tg_all "$out"; then pass "TG1 adding a file under scripts/hooks/ selects bench-hook-stack and hook-jq"; else fail "TG1 add: $out"; fi
+out="$(tg_is "$tg_range" --shell)"
+if grepq "$out" -Fx scripts/hooks/test-hook-jq-no-user-library.sh && ! grepq "$out" -F bench-hook-stack.test.mjs; then pass "TG1b --shell keeps hook-jq and drops the mjs bench"; else fail "TG1b --shell: $out"; fi
+printf '%s\n' scripts/hooks/another-new.sh scripts/unrelated/new.sh > "$TG/tg-paths.txt"
+out="$( cd "$TG" && bash "$IS" --paths-file "$TG/tg-paths.txt" "$tg_range" 2>/dev/null )"
+if grepq "$out" -Fx "scripts/hooks/another-new.sh	scripts/hooks/test-hook-jq-no-user-library.sh" && grepq "$out" -Fx "scripts/hooks/another-new.sh	scripts/hooks/bench-hook-stack.test.mjs" && ! grepq "$out" -F "scripts/unrelated/new.sh	scripts/"; then pass "TG1c --paths-file treats an absent scripts/hooks/ path as an add probe and selects the glob suites"; else fail "TG1c paths-file: $out"; fi
+printf '# changed\n' >> "$TG/scripts/hooks/old-guard.sh"
+tg_commit "modify a hook"
+out="$(tg_is "$tg_range")"; tg_rc=$?
+if [ "$tg_rc" -eq 0 ] && tg_none "$out"; then pass "TG2 only modifying an existing hook newly selects neither bench-hook-stack nor hook-jq (no widening past add/rename)"; else fail "TG2 modify: $out"; fi
+git -C "$TG" mv scripts/hooks/old-guard.sh scripts/hooks/renamed-guard.sh
+tg_commit "rename a hook"
+out="$(tg_is "$tg_range")"
+if tg_all "$out"; then pass "TG3 renaming a file under scripts/hooks/ selects bench-hook-stack and hook-jq"; else fail "TG3 rename: $out"; fi
+tg_mk scripts/unrelated/new.sh
+tg_commit "add outside hooks"
+out="$(tg_is "$tg_range")"; tg_rc=$?
+if [ "$tg_rc" -eq 0 ] && tg_none "$out"; then pass "TG4 adding a file outside scripts/hooks/ newly selects neither bench-hook-stack nor hook-jq"; else fail "TG4 outside add: $out"; fi
+tg_mk scripts/hooks/sub/nested.sh
+tg_commit "add a nested file"
+out="$(tg_is "$tg_range")"; tg_rc=$?
+if [ "$tg_rc" -eq 0 ] && tg_none "$out"; then pass "TG5 a file in a scripts/hooks/ subdirectory is not a hook and newly selects neither bench-hook-stack nor hook-jq"; else fail "TG5 nested add: $out"; fi
+tg_mk scripts/test-tg-two.sh '# fixture: names nothing'
+tg_mk scripts/test-tg-bad.sh '# fixture: names nothing'
+printf 'scripts/test-tg-two.sh\t^scripts/unrelated/foo\\.sh$\n' >> "$TG/scripts/ci/tree-invariant-suites.txt"
+printf 'scripts/test-tg-bad.sh\t^scripts/unrelated/foo\\.sh$\tsometimes\n' >> "$TG/scripts/ci/tree-invariant-suites.txt"
+git -C "$TG" add -A
+git -C "$TG" commit -q -m "chore: add a two-column row and a bad-mode row"
+printf '# changed\n' >> "$TG/scripts/unrelated/foo.sh"
+tg_commit "modify an unrelated file"
+out="$(tg_is "$tg_range")"
+err="$( cd "$TG" && bash "$IS" "$tg_range" 2>&1 >/dev/null )"
+if grepq "$out" -Fx scripts/test-tg-two.sh && ! grepq "$out" -Fx scripts/test-tg-bad.sh && [ "$(grep -c -i 'malformed' <<< "$err")" -eq 1 ]; then pass "TG6 a two-column row still matches a modify, and an unknown third column is one malformed warning that selects nothing"; else fail "TG6 two-column/bad row: out=$out err=$err"; fi
 LX="$(fixture_mktemp_dir)" || exit 1
 LT="$(fixture_mktemp_dir)" || exit 1
 LS="$(fixture_mktemp_dir)" || exit 1
@@ -2293,6 +2356,11 @@ if [ "$scenario" = race ] && [ "$phase" = P1 ]; then
 fi
 case "$scenario" in
     runner2|runner6|runner124) echo 'live-witness: on, 0 suites watched, 0 hard, 0 warn'; exit "${scenario#runner}" ;;
+    slots5) exit 5 ;;
+    slots75) exit 75 ;;
+    slots75-token) cat "$HOME/.env"; exit 75 ;;
+    slots75-read) touch -a "$HOME/.env"; exit 75 ;;
+    slots75-acct) mkdir -p "$LIVE_WITNESS_ACCOUNT_HOME/.himmel"; exit 75 ;;
     token) cat "$HOME/.env" ;;
     read) touch -a "$HOME/.env" ;;
     dirty) printf 'changed\n' >> scenario ;;
@@ -2476,6 +2544,24 @@ for n in 2 6 124; do
     flr_header status invalid "FL3g invalid runner $n"
     flr_header P1_runner_rc "$n" "FL3g runner rc $n"
 done
+flr_case slots75; flr_run
+flr_header status invalid 'FL3r runner rc 75 without a witness line is a refused busy record'
+flr_header reason slots-busy 'FL3r runner rc 75 reason is slots-busy'
+flr_header P1_runner_rc 75 'FL3r runner rc 75'
+fl_expect 'FL3r slots busy line' 'suite slots busy, retry'
+flr_case slots5; flr_run
+flr_header status invalid 'FL3r runner rc 5 without a witness line is a refused busy record'
+flr_header reason slots-busy 'FL3r runner rc 5 reason is slots-busy'
+flr_header P1_runner_rc 5 'FL3r runner rc 5'
+for scenario in slots75-token:token_in_output slots75-read:env_read; do
+    flr_case "${scenario%%:*}"; flr_run
+    flr_header status invalid "FL3r ${scenario%%:*} keeps the canary failure"
+    fl_expect "FL3r ${scenario%%:*} labels the canary" "^FAST-LOCAL RECORD invalid canary:${scenario##*:}\$"
+done
+mkdir -p "$FLH/acct-home"
+flr_case slots75-acct; flr_run LIVE_WITNESS_ACCOUNT_HOME="$FLH/acct-home"
+flr_header status invalid 'FL3r slots75-acct keeps the canary failure'
+fl_expect 'FL3r slots75-acct labels the canary' '^FAST-LOCAL RECORD invalid canary:account_home'
 flr_case budget; flr_run
 flr_header status partial 'FL3h partial budget'
 flr_row b 'unrun[[:space:]]+budget-exhausted' 'FL3h unreached suite'
@@ -2791,6 +2877,10 @@ for phase in shadow enforce; do
     fl_expect "FL6b-c $phase first RED" '^RED scripts/test-fl-a.sh '
     fl_expect "FL6b-c $phase second RED" '^RED scripts/test-fl-b.sh '
     fl_expect "FL6b-c $phase exact command" '^command bash .*--fast-local'
+    flr_case slots75; flr_run
+    flr_gate anchor
+    flr_gate_expect "$phase" invalid "FL6b-e $phase busy runner record refuses the push"
+    fl_expect "FL6b-e $phase busy message" 'suite slots busy, retry'
 done
 flr_phase enforce
 flr_case gate-stale; flr_run

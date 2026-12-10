@@ -26,7 +26,10 @@ digest_sessions() {
     # shellcheck source=../../lib/timeout-bin.sh
     # shellcheck disable=SC1091
     . "$ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null
-    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 10 "${FAILURE_REVIEW_DIGEST_BOUND:-1800}"} "${bf[@]}" backfill --since "$since" --live-minutes 360 || rc=$?
+    local bound="${FAILURE_REVIEW_DIGEST_BOUND:-1800}"
+    case "$bound" in '' | *[!0-9]*) bound=1800 ;; esac
+    bound=$((10#$bound))
+    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 10 "$bound"} "${bf[@]}" backfill --since "$since" --live-minutes 360 --budget-seconds "$((bound > 120 ? bound - 90 : bound / 2))" || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "failure-review-cadence: session digest failed (exit $rc), the review goes on"
         bash "$ROOT/scripts/luna/cadence-alert.sh" fail failure-review-digest "the daily session digest failed (exit $rc)" "$RUNNER_DIR/failure-review-cadence.log" \

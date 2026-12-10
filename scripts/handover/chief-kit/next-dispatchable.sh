@@ -17,8 +17,8 @@
 # `# pool-gated <KEY> held by fill-order r<N>: bucket <id> (<wake>)`, a To Do one (design, stackable and series
 # sub-task rows too) is dropped with the same reason, `--dispositions` prints that reason, and --why-ticket names the gate
 # `fill-order-parked`. A normal listing ends with `# fill-order r<N> <path> overlay=<kind|none>` (or `absent`, `stale r<N>`,
-# `unreadable`); the stale pass, a pause and a stall print none. With neither flag nor line, no record is read and the
-# output is byte for byte what it was.
+# `unreadable`); the stale pass, a pause and a stall print none. With neither flag nor line, the record at `priority.sh path`
+# is read (resolved once in the prelude, with no forge call; `# fill-order absent none` when no path resolves).
 #
 # --why-ticket KEY [--body-file FILE] judges one ticket without GitHub or fleet
 # outside reads. It prints all GATE KEY name: detail lines (exit 1), READY KEY
@@ -311,6 +311,15 @@ if [ -z "$ledger" ] && . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then lo
 if [ -z "$ledger" ] && . "$REPO/scripts/lib/handover-path.sh" 2>/dev/null; then
     root="$(handover_root 2>/dev/null)" && ledger="$root/admissions-ledger.jsonl"  # swallow-ok: no handover root means no ledger, so no residual is admitted by it
 fi
+nd_fo_default=""; nd_fo_none=0
+if [ -z "$fill_order" ]; then
+    # shellcheck source=scripts/lib/load-dotenv.sh
+    # shellcheck disable=SC1091
+    if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv USER_SLUG 2>/dev/null || true; fi  # swallow-ok: no .env means the live USER_SLUG or the git user name answers
+    nd_fo_default="$(GH_CMD=false BITBUCKET_CMD=false bash "$HERE/priority.sh" path 2>/dev/null)" || nd_fo_default=""  # swallow-ok: no path prints `# fill-order absent none`
+    [ -n "$nd_fo_default" ] || nd_fo_none=1
+fi
+export ND_FO_DEFAULT="$nd_fo_default" ND_FO_NONE="$nd_fo_none"
 
 stacked=0
 # shellcheck source=scripts/lib/flags.sh
@@ -1265,20 +1274,6 @@ def cited_on_main(key, subject_only=False):
     except (OSError, subprocess.SubprocessError):
         return None
 
-cited_subject_keys = []
-
-def cited_subjects_on_main():
-    if not cited_subject_keys:
-        keys = set()
-        try:
-            out = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--format=%s'],
-                                 capture_output=True, text=True, errors='replace', timeout=60, check=True).stdout
-            keys = set(re.findall(r'\[([A-Z][A-Z0-9]*-\d+)\]', out))
-        except (OSError, subprocess.SubprocessError):
-            keys = set()
-        cited_subject_keys.append(keys)
-    return cited_subject_keys[0]
-
 def merged_on_main(key):
     # Unknown fails closed in THIS direction: it counts as merged, so a To Do ticket is withheld, never dispatched on a guess.
     return cited_on_main(key) is not False
@@ -1300,6 +1295,72 @@ def done_key(k):
     i = issues.get(k)
     return bool(i) and (i['cat'].strip().lower() == 'done' or DONE_RE.fullmatch(i['status'].strip()))
 
+def status_word(k):
+    return issues[k]['status'].strip().lower().replace('’', "'") if k in issues else ''
+
+FULFILLED_STATUSES = ('done', 'resolved', 'in public')
+UNFULFILLED_STATUSES = ('wont do', "won't do", 'closed', 'cancelled', 'duplicate', 'rejected')
+
+def fulfilled_key(k):
+    return status_word(k) in FULFILLED_STATUSES
+
+def unfulfilled_closed_key(k):
+    return status_word(k) in UNFULFILLED_STATUSES
+
+COMPLETES_RE = re.compile(r'^[ \t>*_-]*completes[ -]ticket[*_]*[ \t]*:[*_ \t]*(yes|no)\b', re.I | re.M)
+CITED_KEY_RE = re.compile(r'(?<![\w-])([A-Z][A-Z0-9]*-\d+)(?![\w-])')
+SUBJECT_KEY_RE = re.compile(r'\[([A-Z][A-Z0-9]*-\d+)\]')
+SUBJECT_PR_RE = re.compile(r'\(#(\d+)\)\s*$')
+git_citations_memo = []
+git_answers = {}
+
+def git_main_citations():
+    if not git_citations_memo:
+        cites = {}
+        try:
+            out = '' if os.environ.get('ND_RESUME_ONLY') == '1' else subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--reverse', '--format=%H%x00%ct%x00%s%x00%b%x1e'],
+                                                                                     capture_output=True, text=True, errors='replace', timeout=60, check=True).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ''
+        for rec in out.split('\x1e'):
+            fields = rec.lstrip('\n').split('\x00', 3)
+            if len(fields) < 4:
+                continue
+            sha, ct, subject, body = fields
+            subject_keys = set(SUBJECT_KEY_RE.findall(subject))
+            for k in (subject_keys | set(CITED_KEY_RE.findall(body))) & issues.keys():
+                done_cov = _reader.coverage_done(body, k)
+                if k not in subject_keys and not done_cov:
+                    continue
+                completes = (COMPLETES_RE.findall(body) or ['yes'])[-1].lower()
+                partial = not done_cov and (completes == 'no' or _reader.pr_remainder_units(body, [k])['kind'] != 'none')
+                st = cites.setdefault(k, {'partial': [], 'complete': False, 'any_complete': False, 'subject': False, 'sha': ''})
+                st['sha'], st['subject'] = sha, k in subject_keys
+                if partial:
+                    pr = SUBJECT_PR_RE.search(subject)
+                    st['partial'].append({'pr': pr.group(1) if pr else None, 'body': body})
+                    st['complete'] = False
+                else:
+                    st['partial'], st['complete'], st['any_complete'] = [], True, True
+        git_citations_memo.append(cites)
+    return git_citations_memo[0]
+
+def fulfilling_commit(k):
+    return git_main_citations().get(k, {}).get('any_complete', False)
+
+def lost_targets(handed):
+    return [(t, issues[t]['status'].strip()) for t in dict.fromkeys(handed) if unfulfilled_closed_key(t) and not fulfilling_commit(t)]
+
+for gk, gst in git_main_citations().items():
+    gprs = [p['pr'] for p in gst['partial'] if p['pr']]
+    if gprs and gk not in done_pending and gk not in partials and not done_key(gk):
+        partials[gk] = gprs
+        for p in gst['partial']:
+            if p['pr']:
+                g_ans = _reader.pr_remainder_units(p['body'], [gk])
+                if g_ans['kind'] != 'none':
+                    git_answers[(p['pr'], gk)] = g_ans
+
 def read_fill_order_line(path):
     if not path:
         return ''
@@ -1316,7 +1377,8 @@ def read_fill_order_line(path):
             return m.group(1)
     return ''
 
-fo_path = os.environ.get('ND_FILL_ORDER', '') or read_fill_order_line(os.environ.get('ND_DOC', ''))
+fo_path = os.environ.get('ND_FILL_ORDER', '') or read_fill_order_line(os.environ.get('ND_DOC', '')) or os.environ.get('ND_FO_DEFAULT', '')
+fo_none = not fo_path and os.environ.get('ND_FO_NONE') == '1'
 fo, fo_rank, fo_parked = None, {}, {}
 if fo_path:
     fo_spec = importlib.util.spec_from_file_location('fill_order', os.path.join(repo, 'scripts', 'handover', 'chief-kit', 'fill_order.py'))
@@ -1335,7 +1397,11 @@ def fo_reason(key):
 
 def fill_order_header():
     # the last line of a normal listing, never of the stale pass: no positional reader sees it
-    if fo is None or gh_stale:
+    if gh_stale:
+        return
+    if fo is None:
+        if fo_none:
+            print('# fill-order absent none')
         return
     if fo.state == 'absent':
         print('# fill-order absent %s' % fo_path)
@@ -1449,8 +1515,6 @@ def refusals(i, role, first=False):
             if platform_dropped(i):
                 hit('platform', 'platform (dropped-platform title)')
                 if first: return out
-            if residual_out(i):
-                hit('residual', 'residual-depth %d (no residual-must line, no admissions-ledger row)' % residual_depth(i))
         return out
     if i['type'] in ('Epic', 'Sub-task'):
         hit('type', 'type ' + i['type'])
@@ -1496,9 +1560,11 @@ for i in issues.values():
         if tag == 'status-unreadable': withheld_unreadable.append(i['key'])
         drop(i, reason)
         continue
-    if os.environ.get('ND_RESUME_ONLY') != '1' and i['key'] not in done_pending and i['key'] in cited_subjects_on_main():  # a merged PR names the ticket: it needs a check or a proof, never a build
-        drop(i, 'a merged PR on main cites [%s] in its subject' % i['key'])
-        pool_named.append((i, ('pool-done-candidate', 'a merged PR on main cites [%s] in its subject and the ticket is still To Do: the chief closes it, or a proof or RESUME leg checks what remains' % i['key'])))
+    cite = git_main_citations().get(i['key'])
+    if os.environ.get('ND_RESUME_ONLY') != '1' and i['key'] not in done_pending and cite:  # a merged PR names the ticket: it needs a check or a proof, never a build
+        where = 'subject' if cite['subject'] else 'ticket coverage'
+        drop(i, 'a merged PR on main cites [%s] in its %s' % (i['key'], where))
+        pool_named.append((i, ('pool-done-candidate', 'a merged PR on main cites [%s] in its %s and the ticket is still To Do: the chief closes it, or a proof or RESUME leg checks what remains' % (i['key'], where))))
         continue
     cands.append(i)
 if withheld_unreadable:
@@ -2067,6 +2133,8 @@ def store_remainder(pr, key, ans):
         pass  # swallow-ok: a cache that cannot be written costs the next run one more read
 
 def remainder_of(pr, key):
+    if (pr, key) in git_answers:
+        remainder_cache[(pr, key)] = git_answers[(pr, key)]
     if (pr, key) not in remainder_cache:
         ans = dict(kind='none', handed=[], text='', nowrite=False, chief_owed=[])
         hit = cached_full(pr, key)
@@ -2206,6 +2274,9 @@ def read_owed_actions():
 def predicate_remainder(i):
     answers, problems = [], []
     for pr in partials.get(i['key'], []):
+        if (pr, i['key']) in git_answers:
+            answers.append(dict(git_answers[(pr, i['key'])], pr=pr))
+            continue
         answer = cached_remainder(pr, i['key'])
         if answer is not None:
             answers.append(dict(answer, pr=pr))
@@ -2323,7 +2394,11 @@ def why_ticket(i):
                 first_due = min(owed, key=lambda p: p['handed'][1])
                 gates['drop'].append('merged PR #%s owes %s by %s' % (first_due['pr'], first_due['handed'][0], first_due['handed'][1]))
             if parts and all(p['kind'] == 'handed-off' for p in parts):
-                gates['drop'].append('remainder on ' + ', '.join(k for p in parts for k in p['handed']))
+                lost = lost_targets([k for p in parts for k in p['handed']])
+                if lost:
+                    gates['drop'].extend('lost-deferral: remainder on %s closed unfulfilled (%s)' % t for t in lost)
+                else:
+                    gates['drop'].append('remainder on ' + ', '.join(k for p in parts for k in p['handed']))
         for part in parts:
             if part['kind'] == 'none':
                 gates['no-remainder'].append('merged PR #%s records no remainder' % part['pr'])
@@ -2750,7 +2825,7 @@ def delivered_elsewhere(i, parts):
     if k in disposition_slices:
         return None
     clauses = []
-    hit = delivered.comment_delivery('\n## Comments' + i['comments'], [k], done_key)
+    hit = delivered.comment_delivery('\n## Comments' + i['comments'], [k], fulfilled_key)
     if hit:
         clauses.append('comment %s says "%s" and %s is Done' % (hit[1], hit[2], hit[0]))
     else:
@@ -2829,7 +2904,8 @@ for i in () if gh_stale else issues.values():
         owed_rows.append((i['key'], first_due['pr'], first_due['handed'][0], first_due['handed'][1]))
         continue
     if parts and all(p['kind'] == 'handed-off' for p in parts):  # nothing left on this ticket: the chief closes it or keeps it as an umbrella
-        handed_off.append((i['key'], [k for p in parts for k in p['handed']]))
+        if not lost_targets([k for p in parts for k in p['handed']]):
+            handed_off.append((i['key'], [k for p in parts for k in p['handed']]))
         continue
     pool_kind = pool_class(i, parts)
     if pool_kind:
@@ -2930,6 +3006,79 @@ if rate_limited:
     print('# WARN: GitHub rate limit: gh answered "%s"; the reads it refused are unknown, not empty, so rows may be missing' % rate_limited[0])
 for line in unknown_notes:
     print(line)
+
+OVERDUE_LISTED = 15
+OPEN_WORK = ('To Do', 'In Progress', 'In Review', 'IN CI')
+TRACK_SUBS = ('LOST-DEFERRAL', 'PROOF-FAILED-ON-DONE', 'MERGED-PROOF-OWED', 'MERGED-NOT-CLOSED', 'IN-PROGRESS', 'PARTIAL-TODO')
+
+def tidy(text, width):
+    return printable(' '.join(str(text).split())[:width])
+
+def key_order(k):
+    prefix, _, num = k.partition('-')
+    return (prefix, int(num) if num.isdigit() else 0)
+
+def dispatch_truth():
+    today = datetime.datetime.fromtimestamp(now_s, datetime.timezone.utc).strftime('%Y-%m-%d')
+    overdue, track = [], []
+    for a in owed_actions:
+        if a.get('closed'):
+            continue
+        key = str(a.get('key') or (re.search(r'[A-Z][A-Z0-9]*-\d+', str(a.get('text', ''))) or [''])[0] or '-')
+        if a.get('kind') == 'proof' and isinstance(a.get('due'), str) and a['due'] < today:
+            overdue.append((a['due'], key, 'owed:%s' % a.get('id', '?'), tidy(a.get('text', ''), 120)))
+        if 'proof-failed-on-done' in (a.get('kind'), a.get('action')):
+            track.append(('PROOF-FAILED-ON-DONE', key, tidy(a.get('text', ''), 120)))
+    if not (pr_unknown or owners_unknown or rate_limited or timed_out):
+        wanted = [(pr, k) for k, prs in partials.items() if k in issues and issues[k]['status'] in OPEN_WORK and not done_key(k) for pr in prs
+                  if (pr, k) not in remainder_cache and (pr, k) not in git_answers]
+        if wanted:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=min(8, len(wanted))) as pool:
+                list(pool.map(lambda t: remainder_of(*t), wanted))
+        for k in sorted(partials, key=key_order):
+            i = issues.get(k)
+            if not i or done_key(k) or i['status'] not in OPEN_WORK or i['type'] in ('Epic', 'Sub-task') or k in done_pending or k in worker_keys or k in pr_keys:
+                continue
+            if any(pr in unread_prs for pr in partials[k]):
+                continue
+            parts = i['parts'] if 'parts' in i else live_answers([dict(remainder_of(pr, k), pr=pr) for pr in partials[k]])
+            if i.get('owed_next') or not parts or any(p['kind'] == 'none' for p in parts):
+                continue
+            hold = bool(i.get('owed_wait')) or k in disposition_gates or k in readiness_gates()
+            proofs = [(p['handed'][1], p['pr']) for p in parts if p['kind'] == 'owed' and p['handed'][0] == 'proof']
+            if all(p['kind'] == 'handed-off' for p in parts):
+                for t, st in lost_targets([t for p in parts for t in p['handed']]):
+                    track.append(('LOST-DEFERRAL', k, '%s -> %s (%s)' % (k, t, tidy(st, 40))))
+            elif any(p['kind'] == 'remaining' for p in parts):
+                text = next(p['text'] for p in parts if p['kind'] == 'remaining')
+                pr = next(p['pr'] for p in parts if p['kind'] == 'remaining')
+                track.append(('PARTIAL-TODO' if i['status'] == 'To Do' else 'IN-PROGRESS', k, 'partial PR #%s: %s' % (pr, tidy(text, 80))))
+            elif proofs:
+                due, pr = min(proofs)
+                track.append(('MERGED-PROOF-OWED', k, 'merged PR #%s, proof due %s' % (pr, due)))
+                if due < today and not hold and not any(r[1] == k for r in overdue):
+                    overdue.append((due, k, 'pr:#%s' % pr, tidy(next((p['text'] for p in parts if p['pr'] == pr), ''), 120)))
+        cites = git_main_citations()
+        for k in sorted(cites, key=key_order):
+            i = issues[k]
+            if cites[k]['complete'] and k not in partials and k not in done_pending and i['status'] in OPEN_WORK and not done_key(k) \
+                    and i['type'] not in ('Epic', 'Sub-task') and k not in worker_keys and k not in pr_keys:
+                track.append(('MERGED-NOT-CLOSED', k, 'merged on main %s' % cites[k]['sha'][:7]))
+    overdue.sort()
+    if overdue:
+        print('# overdue-proof total=%d listed=%d cut=%d' % (len(overdue), min(len(overdue), OVERDUE_LISTED), max(0, len(overdue) - OVERDUE_LISTED)))
+        for due, key, src, text in overdue[:OVERDUE_LISTED]:
+            print('# overdue-proof\t%s\t%s\t%s\t%s' % (key, due, src, text))
+    if track:
+        track.sort(key=lambda t: (TRACK_SUBS.index(t[0]), key_order(t[1]) if t[1] != '-' else ('', 0)))
+        counts = {s: sum(1 for t in track if t[0] == s) for s in TRACK_SUBS}
+        print('# close-track total=%d %s' % (len(track), ' '.join('%s=%d' % (s.lower(), counts[s]) for s in TRACK_SUBS)))
+        for sub, key, detail in track:
+            print('# close-track\t%s\t%s\t%s' % (sub, key, detail))
+
+if not gh_stale and not resume_only:
+    dispatch_truth()
 for k, prs in needs_note:
     unread = any(p in unread_prs for p in prs)
     print('NEEDS-CHIEF-NOTE %s: merged PR %s %s, needs a chief note before it is dispatched%s' % (k, ', '.join('#' + p for p in prs),

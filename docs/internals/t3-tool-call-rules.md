@@ -136,6 +136,21 @@ this is a recorded ceiling, and the structural fix is to keep the credential out
 the pull-request tools for agent sessions on T3's side. The rule also reaches only sessions that run himmel's
 project hooks: a repo with the plugin-lane merge gate and no project hooks has the gap too, also a recorded ceiling.
 
+## PR reads, watches and CI logs
+
+T3's host prompt says to prefer its `pull_request_*` tools, and a session that takes that as a wildcard calls names
+that do not exist. These are the real names and inputs:
+
+There is no `pull_request_get`, `pull_request_checks` or `pull_request_status` tool: read a PR with `pull_request_read`, list with `pull_request_list`, or use `gh pr view` and `gh pr checks`.
+
+| Tool | Input | Fails when |
+|---|---|---|
+| `watch_pull_request`, `unwatch_pull_request` | `url`, or `repository` and `number` | `number` is passed alone, or the URL is passed as `pullRequestUrl` |
+| `ci_logs` | `number` (default: the branch's PR) or `repository` and `number`; `check`, the exact name the PR's check list shows (`gh pr checks`); `tailLines` from 1 to 2000 | `url`, `jobId` or `failedOnly` is passed, `tailLines` is over 2000, or `check` is a shortened or matrix-group name |
+
+`scripts/lint/check-t3-pr-tool-rules.sh` fails when this section is missing, names a PR tool outside the list of
+live T3 tools, or when the three missing names appear anywhere else in the docs or skills.
+
 ## The steer hook
 
 `marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh` (PreToolUse, plugin lane, suite

@@ -70,6 +70,8 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 # shellcheck source=scripts/lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh"
+# shellcheck source=scripts/lib/state-health.sh
+. "$HERE/../../lib/state-health.sh"
 git_env_scrub
 usage() { echo "usage: station-sync.sh --pr <n> | --files <file | -> | --heal --bucket <dir> --chief <name>" >&2; exit 2; }
 
@@ -98,6 +100,8 @@ fi
 [ -n "$PRIMARY" ] || { echo "station-sync: cannot resolve the primary checkout" >&2; exit 2; }
 if [ -n "${SS_UPDATE:-}" ]; then UPDATE=("$SS_UPDATE"); else UPDATE=(bash "$PRIMARY/scripts/himmel-update.sh"); fi
 STATE="${SS_STATE:-$HOME/.himmel/state/station-sync.state}"
+HEALTH_DIR="${SS_HEALTH_DIR:-$(dirname "$STATE")/health}"
+HEALTH_REG="${SS_STATE_HEALTH_REGISTRY:-$HERE/../../lib/state-health-registry.tsv}"
 TEMPLATE="$PRIMARY/templates/luna-second-brain"
 if [ -n "${SS_UPGRADE:-}" ]; then UPGRADE=("$SS_UPGRADE"); else UPGRADE=(bash "$TEMPLATE/scripts/upgrade.sh"); fi
 
@@ -109,11 +113,16 @@ if [ -z "$HEAL" ]; then flock 9; elif ! flock -n 9; then echo "SKIP heal sync-ru
 heal_want=""
 if [ -n "$HEAL" ]; then
     cur=""; [ ! -f "$STATE" ] || cur="$(cat "$STATE")"
+    heal_health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || heal_health="" # swallow-ok: an unreadable registry promotes nothing, the state decides alone
+    case "$heal_health" in
+        *"CRITICAL usage "*) case "$cur" in BEHIND:*usage_stale*) ;; BEHIND:*) cur="$cur,usage_stale" ;; *) cur="BEHIND:usage_stale" ;; esac ;;
+    esac
     case "$cur" in BEHIND:*) ;; *) echo "SKIP heal not-behind"; exit 0 ;; esac
     for comp in $(printf '%s' "${cur#BEHIND:}" | tr , ' '); do
         case "$comp" in
             plugins) step=marketplace ;;
             jira_cli|qmd_fork) step="$comp" ;;
+            usage_stale) step=usage_compute ;;
             bypass_daemon-*) step=bypass_daemon ;; # t13b-ok: maps the marker to himmel-update's own step; nothing is started here
             *) continue ;;
         esac
@@ -285,7 +294,21 @@ if [ -n "$behind" ]; then val="BEHIND:$behind"; echo "STATION=BEHIND:$behind"
 else val="ok"; echo "STATION=OK"
 fi
 mkdir -p "$(dirname "$STATE")" 2>/dev/null && printf '%s\n' "$val" > "$STATE" 2>/dev/null
-[ -z "$HEAL" ] || exit 0
+case " $heal_want " in
+    *" usage_compute "*) ;;
+    *) if [ -n "$HEAL" ]; then
+           kept="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || kept="" # swallow-ok: an unreadable registry keeps the state as the heal wrote it
+           while IFS=' ' read -r k_sev k_id _; do
+               [ "$k_sev" = CRITICAL ] || continue
+               case ",$val," in *",${k_id}_stale,"*) continue ;; esac
+               case "$val" in ok) val="BEHIND:${k_id}_stale" ;; *) val="$val,${k_id}_stale" ;; esac
+           done <<EOF
+$kept
+EOF
+           printf '%s\n' "$val" | atomic_write "$STATE"
+           exit 0
+       fi ;;
+esac
 
 release_sync_lock() { exec 9>&-; }
 USAGE_TERM_TIMEOUT_SECONDS=180
@@ -294,10 +317,51 @@ release_sync_lock
 USAGE_STORE="${HIMMEL_USAGE_STORE:-$HOME/.himmel/state/usage}"
 if [ -n "${SS_USAGE_COMPUTE:-}" ]; then USAGE=("$SS_USAGE_COMPUTE"); else USAGE=(bash "$PRIMARY/scripts/usage/usage-compute.sh"); fi
 TO="${SS_TIMEOUT:-timeout}"
-if ! command -v "$TO" >/dev/null 2>&1; then echo "SKIP usage_compute no-timeout"
-elif [ -d "$USAGE_STORE/.lock" ]; then echo "SKIP usage_compute store-locked"
+if ! command -v "$TO" >/dev/null 2>&1; then echo "SKIP usage_compute no-timeout"; state_health_skip "$HEALTH_DIR" usage || echo "WARN usage_compute skip not recorded"
+elif [ -d "$USAGE_STORE/.lock" ]; then echo "SKIP usage_compute store-locked"; state_health_skip "$HEALTH_DIR" usage || echo "WARN usage_compute skip not recorded"
 else
-    (cd "$PRIMARY" && "$TO" "$USAGE_TERM_TIMEOUT_SECONDS" "${USAGE[@]}" --budget-seconds "$USAGE_BUDGET_SECONDS" >/dev/null 2>&1); rc=$?
+    usage_err="$( (cd "$PRIMARY" && "$TO" "$USAGE_TERM_TIMEOUT_SECONDS" "${USAGE[@]}" --budget-seconds "$USAGE_BUDGET_SECONDS" >/dev/null) 2>&1 )"; rc=$?
     echo "STEP usage_compute rc=$rc"
+    state_health_record "$HEALTH_DIR" usage "$rc" "$usage_err" || echo "WARN usage_compute health record not written"
+fi
+stale_final() {
+    local f="$1" s i
+    while IFS=' ' read -r s i _; do
+        [ "$s" = CRITICAL ] || continue
+        case ",$f," in *",${i}_stale,"*) continue ;; esac
+        case "$f" in ok) f="BEHIND:${i}_stale" ;; *) f="$f,${i}_stale" ;; esac
+    done <<EOF
+$2
+EOF
+    printf '%s\n' "$f"
+}
+health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || health="" # swallow-ok: an unreadable registry leaves the state as the sync wrote it
+while IFS=' ' read -r h_sev h_id h_why; do
+    case "$h_sev" in CRITICAL|WARN) echo "HEALTH $h_sev $h_id $h_why" ;; esac
+done <<EOF
+$health
+EOF
+strip_stale() {
+    local s="$1" rest t out=""
+    case "$s" in BEHIND:*) rest="${s#BEHIND:}" ;; *) printf '%s\n' "$s"; return ;; esac
+    while [ -n "$rest" ]; do
+        t="${rest%%,*}"
+        case "$rest" in *,*) rest="${rest#*,}" ;; *) rest="" ;; esac
+        case "$t" in *_stale) ;; *) out="${out:+$out,}$t" ;; esac
+    done
+    if [ -n "$out" ]; then printf 'BEHIND:%s\n' "$out"; else printf 'ok\n'; fi
+}
+base="$(strip_stale "$val")"
+# prim-ok: one bounded lock for a compare-and-set of the state file; a newer sync keeps what it wrote
+exec 9>"$STATE.lock"
+# prim-ok: the compare-and-set below runs only once this bounded lock is held
+if flock -w 10 9; then
+    cur_state=""; [ ! -f "$STATE" ] || cur_state="$(cat "$STATE")"
+    if [ "$(strip_stale "$cur_state")" = "$base" ]; then
+        if health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)"; then # swallow-ok: a failed evaluation publishes nothing and leaves the state as found
+            final="$(stale_final "$base" "$health")"
+            [ "$final" = "$cur_state" ] || printf '%s\n' "$final" | atomic_write "$STATE"
+        fi
+    fi
 fi
 exit 0
