@@ -419,7 +419,7 @@ def tier_gate(model):
 
 
 def station_key(key):
-    """The station value for key, read through scripts/lib/station_conf.py."""
+    """Station value for key, from scripts/lib/station_conf.py (the shell's rules)"""
     lib =os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib')
     if lib not in sys.path:
         sys.path.append(lib)
