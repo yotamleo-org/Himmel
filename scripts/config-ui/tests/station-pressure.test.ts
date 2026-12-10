@@ -111,6 +111,24 @@ test("linux: a group whose memory.events vanished reports null OOM counters, not
   expect(s.cgroups.kwin).toMatchObject({ currentBytes: 300, oomKill: null, oomGroupKill: null });
 });
 
+test("linux: one member without memory.events makes the group OOM counters unknown, not partial", () => {
+  const files = { ...LINUX_FILES };
+  delete (files as Record<string, string>)[`${UROOT}/app.slice/app-google\\x2dchrome@abc.service/memory.events`];
+  const { probes } = fakeLinux(files, LINUX_DIRS);
+  const s = readStationPressure({}, probes) as any;
+  expect(s.cgroups.chrome).toMatchObject({ members: 2, currentBytes: 150, oomKill: null, oomGroupKill: null });
+});
+
+test("files: an oversized tmp-reap record is never read", () => {
+  const reads: string[] = [];
+  const { probes } = fakeLinux({ ...LINUX_FILES, "/home/u/.himmel/state/tmp-reap-last.json": "{}" }, LINUX_DIRS, {
+    statFile: (p) => (p.endsWith("tmp-reap-last.json") ? { size: 10_000_000, mtimeMs: 999_000 } : null),
+    readText: (p) => { reads.push(p); return null; },
+  });
+  expect((readStationPressure({}, probes) as any).tmpReap).toEqual({ ageS: 1, data: null });
+  expect(reads.some((p) => p.endsWith("tmp-reap-last.json"))).toBe(false);
+});
+
 test("darwin: failed vm probes keep the disk snapshot instead of going absent", () => {
   const probes = { ...fakeMac({ t: 30_000_000 }, []), cacheKey: "t4", run: () => null, statFs: (p: string) => (p === "/" ? { totalBytes: 10, freeBytes: 5 } : null) };
   const s = readStationPressure({}, probes) as any;

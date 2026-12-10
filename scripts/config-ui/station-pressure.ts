@@ -111,9 +111,9 @@ function readGroup(p: Probes, dir: string): Omit<Group, "members"> | null {
 function sumGroups(p: Probes, dirs: string[]): Group | null {
   const parts = dirs.map((d) => readGroup(p, d)).filter((g): g is Omit<Group, "members"> => g !== null);
   if (!parts.length) return null;
-  const add = (a: number | null, b: number | null) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
+  const add = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
   return parts.reduce<Group>((acc, g) => ({ members: acc.members + 1, currentBytes: acc.currentBytes + g.currentBytes, peakBytes: add(acc.peakBytes, g.peakBytes), swapBytes: add(acc.swapBytes, g.swapBytes), oomKill: add(acc.oomKill, g.oomKill), oomGroupKill: add(acc.oomGroupKill, g.oomGroupKill) }),
-    { members: 0, currentBytes: 0, peakBytes: null, swapBytes: null, oomKill: null, oomGroupKill: null });
+    { members: 0, currentBytes: 0, peakBytes: 0, swapBytes: 0, oomKill: 0, oomGroupKill: 0 });
 }
 
 function userServiceRoot(p: Probes): string {
@@ -141,7 +141,7 @@ function fixedFiles(p: Probes) {
     tmpReap = { ageS: age(st.mtimeMs), data: null };
     const real = p.realPath(reapPath);
     const text = real && real.startsWith(`${p.home}/`) && st.size <= TMP_REAP_MAX_BYTES ? p.readText(reapPath) : null;
-    if (text !== null) {
+    if (text !== null && text.length <= TMP_REAP_MAX_BYTES) {
       try {
         const j = JSON.parse(text) as Record<string, unknown>;
         if (j && typeof j === "object" && !Array.isArray(j)) {
@@ -212,7 +212,7 @@ export function readStationPressure(_env: Env = process.env, override: Partial<P
     const mac = darwinMemory(p);
     const rest = fixedFiles(p);
     const macAny = mac.pressureLevel || mac.vm || mac.swap || mac.memTotalBytes !== null;
-    if (!macAny && !rest.tmpReap && !rest.files.ledger && !rest.files.t3Db && !rest.disk.root && !rest.disk.home) return { state: "absent", reason: "vm_stat and sysctl gave no answer" };
+    if (!macAny && !rest.tmpReap && !rest.files.ledger && !rest.files.t3Db && !rest.disk.root && !rest.disk.home && !rest.disk.himmelTmp) return { state: "absent", reason: "vm_stat and sysctl gave no answer" };
     return { state: "ok", platform: "darwin", ts, mac, ...rest };
   }
   return { state: "absent", reason: `no pressure source on ${p.platform}` };
