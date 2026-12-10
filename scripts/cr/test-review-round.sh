@@ -110,6 +110,7 @@ blocker_at() { TW_SEV=imp; real_row "$1" "$2" "$3" ""; shapes; }
 promote() {
     git -C "$repo" branch -f "$1" "$head_b" >/dev/null 2>&1
     git -C "$repo" checkout -q "$1"
+    ok_row "$1" "$head_b" claude
     before="$(cksum < "$ledger")"
     out="$(cd "$repo" && bash "$RR" promote --branch "$1" --head "$head_b" 2>"$tmp/err")"; rc=$?
     err="$(cat "$tmp/err")"

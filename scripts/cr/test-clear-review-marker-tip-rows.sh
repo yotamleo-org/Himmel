@@ -449,6 +449,26 @@ jg_clear 14 "8e two open PRs -> exit 14"
 jg_audit_has "8e the audit reason names the PR lookup" "reason=review-round: cannot resolve the one open PR"
 rm -rf "$tmp"
 
+jg_rebased_case() {
+    local x
+    jg_case
+    x=$(git -C "$tmp" commit-tree "$sha^{tree}" -p "$sha" -m "rebased head") || { fail "C: commit-tree failed"; return 1; }
+    printf '%s\n' "$sha" > "$tmp/.git/cr-review-rounds/feat/x.head.prev"
+    printf '%s\n' "$x" > "$tmp/.git/cr-review-rounds/feat/x.head"
+    printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"claude","status":"ok"}\n' "$x" >> "$tmp/.git/cr-critic-scores.jsonl"
+}
+
+jg_rebased_case
+jg_clear 0 "C1 7835 rebased: --check-findings --assume-go with a non-ancestor recorded head keeps its base exit" --check-findings --tip "$B" --assume-go feat/x
+rm -rf "$tmp"
+
+jg_rebased_case
+jg_clear 14 "C2 7835 rebased full clear: a non-ancestor recorded head fails closed" feat/x
+jg_out_has "C2 the refusal is a promote error" "reason=promote-error"
+jg_out_has "C2 the lead-in names an unclean round" "or an unclean round"
+jg_out_has "C2 promote names the missing critic row" "no critic row at"
+rm -rf "$tmp"
+
 jg_case
 mkdir -p "$jg_bucket/a0"; : > "$jg_bucket/a0/judge.md"
 jg_clear 14 "8f an empty record in the bucket -> exit 14"

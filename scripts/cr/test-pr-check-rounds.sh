@@ -2295,6 +2295,7 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --severity sug --file promote.txt --line 9 --verdict "" \
     --text "tidy up the promote fixture mu"
 
+CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" avail --branch promote --head "$promote_head_b" --model claude --status ok || fail "fixture avail failed"
 promote_out1="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" promote --branch promote --head "$promote_head_b")"; promote_rc1=$?
 assert_eq "$promote_rc1" "3" "promote exits 3 while a re-raised finding is still open"
 assert_has "$promote_out1" "promoted find-a@" "promote (a) not-re-raised agreed finding is promoted"
@@ -2382,6 +2383,8 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch authq --head "$promote_head_b" --model stub --id find-q2 \
     --severity imp --file promote.txt --line 13 --verdict "" \
     --text "tidy up the promote fixture rho"
+CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend --branch authq --head "$promote_head_b" --id find-q2 --set verdict=deferred --set deferred_to=ACME-9012 --set fu_class=hardening --set fu_why=no-check --set class=new:promote-fixture --reason "tracked in ACME-9012" || fail "fixture amend failed: find-q2"
+assert_has "$(cat "$promote_ledger")" '"deferred_to":"ACME-9012"' "find-q2 deferral recorded"
 printf '{"kind":"amend","ts":"2020-01-01T00:00:00Z","branch":"authq","target_head":"%s","finding_id":"find-q","artifact":"diff","perspective":"off","set":{"verdict":"disproved"},"reason":"hand-written"}\n' "$promote_head_a" >> "$promote_ledger"
 git -C "$repo" checkout -q authq
 authq_out="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" promote --branch authq --head "$promote_head_b")"
