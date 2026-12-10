@@ -393,6 +393,9 @@ run "$F/base.md" --parent "$P"; lf_out="$OUT"
 run "$R/crlf/base.md" --parent "$P"; crlf_out="$OUT"
 has "11634-F9 the logged call carries --plan" "$(cat "$R/argv.log")" '"--plan","'"$R"'/crlf/base.md"'
 check "11634-F9 the dry run equals the LF copy's apart from the plan path and the PLAN line" "$(norm "$lf_out" "$F/base.md")" "$(norm "$crlf_out" "$R/crlf/base.md")"
+mkdir -p "$R/cr"; tr '\n' '\r' < "$F/base.md" > "$R/cr/base.md"
+run "$R/cr/base.md" --parent "$P"; cr_out="$OUT"
+check "11634-F9 a CR-only copy dry-runs like the LF copy" "$(norm "$lf_out" "$F/base.md")" "$(norm "$cr_out" "$R/cr/base.md")"
 run "$R/crlf/base.md" --parent "$P" --apply
 check "11634-F9 --apply files three" 3 "$(calls create)"
 check "11634-F9 no create argument holds a carriage return" 0 "$(grep -E '^\["create"' "$R/argv.log" | grep -cF '\r')"
