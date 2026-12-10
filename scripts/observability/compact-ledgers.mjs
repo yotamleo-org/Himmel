@@ -53,7 +53,7 @@ function retention(policy, hotPath, now) {
   let keep, i = 0;
   return () => {
     if (!keep) {
-      const text = readFileSync(hotPath, 'utf8'); // read-sink-ok: retention snapshot of the registered ledger, taken under its writer fence
+      const text = readFileSync(hotPath, 'utf8');
       keep = policy.keepers(text.split('\n').filter(Boolean).map(line => JSON.parse(line)), now);
     }
     return keep.has(i++);

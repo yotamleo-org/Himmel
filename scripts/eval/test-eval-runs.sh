@@ -428,8 +428,7 @@ declare_variants() { printf '%s\n' "" "--baseline r01" "--best-of 5" "--include-
 cp "$E" "$TMP/archive-before.jsonl"
 : > "$TMP/snap-before.txt"
 while IFS= read -r v; do
-  # shellcheck disable=SC2086  # the variant is a literal word list
-  { echo "== $v"; HIMMEL_EVAL_RUNS_LEDGER="$E" snap $v; } >> "$TMP/snap-before.txt"
+  read -ra arr <<< "$v"; { echo "== $v"; HIMMEL_EVAL_RUNS_LEDGER="$E" snap ${arr[@]+"${arr[@]}"}; } >> "$TMP/snap-before.txt"
 done < <(declare_variants)
 before_total="$(grep -c . "$E")"
 if grep -q "no run\|no baseline\|not found\|^rc=[23]" "$TMP/snap-before.txt"; then fail "archive: the pre-compaction compares found their baselines"; else pass "archive: the pre-compaction compares found their baselines"; fi
@@ -442,8 +441,7 @@ eq "archive: an old partial row left the hot file" "$(jq -r 'select(.run_id == "
 eq "archive: the logical stream still holds every row" "$(HIMMEL_EVAL_RUNS_LEDGER="$E" node "$CLI" --registry "$AREG" --id eval-runs --read | wc -l | tr -d ' ')" "$before_total"
 : > "$TMP/snap-after.txt"
 while IFS= read -r v; do
-  # shellcheck disable=SC2086  # the variant is a literal word list
-  { echo "== $v"; HIMMEL_EVAL_RUNS_LEDGER="$E" snap $v; } >> "$TMP/snap-after.txt"
+  read -ra arr <<< "$v"; { echo "== $v"; HIMMEL_EVAL_RUNS_LEDGER="$E" snap ${arr[@]+"${arr[@]}"}; } >> "$TMP/snap-after.txt"
 done < <(declare_variants)
 eq "archive: eval-compare (default, --baseline, --best-of, --include-archives, paired cases) prints the same output and exit codes after compaction" \
   "$(cksum < "$TMP/snap-after.txt")" "$(cksum < "$TMP/snap-before.txt")"
