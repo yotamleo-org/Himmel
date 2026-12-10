@@ -1500,3 +1500,4 @@ scripts/test-himmel-update-t3-providers.sh	2
 scripts/test-new-worktree-jira-reuse.sh	1
 scripts/test-worktree-resume.sh	64
 scripts/handover/chief-kit/test-file-slices.sh	12
+scripts/test-fixture-root-guard.sh	3
