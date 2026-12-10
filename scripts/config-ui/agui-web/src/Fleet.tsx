@@ -213,7 +213,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
           {s.running.map((g) => <ConsoleGroup key={g.console?.name ?? "-"} group={g} all={all} hops={s.hops} token={token} now={now}
             counts={g.console ? chiefCounts(all, g.console.name, fleet.processOrphans ?? []) : null} selected={selected} />)}
         </Section>}
-        {fleet && !unavailable && (s.pastChiefs.length > 0 || (t3Visible(filters) && t3b.past.length > 0)) && <Section id="past-chiefs" title="Past chiefs" count={s.pastChiefs.length + (t3Visible(filters) ? t3b.past.length : 0)} initial={false} className="fleet-past">
+        {fleet && (s.pastChiefs.length > 0 || (t3Visible(filters) && t3b.past.length > 0)) && <Section id="past-chiefs" title="Past chiefs" count={s.pastChiefs.length + (t3Visible(filters) ? t3b.past.length : 0)} initial={false} className="fleet-past">
           {s.pastChiefs.map((g) => <ConsoleGroup key={g.console?.name ?? "-"} group={g} all={all} hops={s.hops} token={token} now={now}
             counts={g.console ? chiefCounts(all, g.console.name, fleet.processOrphans ?? []) : null} selected={selected} />)}
           {t3Visible(filters) && t3b.past.map((g) => <T3Chief key={g.node.threadId} group={g} name={g.node.title} initial={false} rows={all} token={token} />)}
