@@ -653,7 +653,8 @@ lacks "R2d control: no marker, no bypass step" "$calls" "bypass_daemon"
 STORE_FILE="$HIMMEL_USAGE_STORE/build-checkpoint.json"
 printf 'usage\tactive\t1800\t3600\t%s\tusage\tw\t-\to\ncache_health\tscheduled\t3600\t5400\t%s\tcache_health\tw\t-\to\n' "$STORE_FILE" "$W/no-such-cache-history" > "$W/hreg.tsv"
 export SS_STATE_HEALTH_REGISTRY="$W/hreg.tsv"
-age_store() { mkdir -p "$HIMMEL_USAGE_STORE"; echo '{}' > "$STORE_FILE"; touch -d "$1 seconds ago" "$STORE_FILE"; }
+stamp_ago() { date -d "@$(($(date +%s) - $1))" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$(($(date +%s) - $1))" +%Y%m%d%H%M.%S; } # gnu-ok: BSD date -r is the fallback
+age_store() { mkdir -p "$HIMMEL_USAGE_STORE"; echo '{}' > "$STORE_FILE"; touch -t "$(stamp_ago "$1")" "$STORE_FILE"; }
 rm -rf "$HIMMEL_USAGE_STORE" "$W/health"; age_store 7200
 mkdir -p "$HIMMEL_USAGE_STORE/.lock"
 run "$W/ver-current" docs/x.md
@@ -691,13 +692,23 @@ state_health_record "$W/health" usage 0 built
 heal "ok" "$W/ver-current"
 contains "46 a heal of a healthy ok station stays out" "$out" "SKIP heal not-behind"
 check "46 and runs no build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
-age_store 600; : > "$W/no-such-cache-history"; touch -d "7200 seconds ago" "$W/no-such-cache-history"
+age_store 600; : > "$W/no-such-cache-history"; touch -t "$(stamp_ago 7200)" "$W/no-such-cache-history"
 rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"
 heal "BEHIND:cache_health_stale,jira_cli" "$W/ver-heal-behind"
 contains "48 a heal of a non-usage step runs it" "$calls" "update --only jira_cli"
 contains "48 and keeps the stale cache_health marker in the state" "$(cat "$SS_STATE")" "cache_health_stale"
 check "48 and runs no usage build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
 rm -f "$W/no-such-cache-history"
+
+rm -rf "$W/health"; age_store 600; mkdir -p "$HIMMEL_USAGE_STORE/.lock"
+run "$W/ver-current" docs/x.md
+lacks "49 one skipped build prints no health line" "$out" "HEALTH"
+run "$W/ver-current" docs/x.md
+contains "49 two skipped builds in a row warn" "$out" "HEALTH WARN usage skipped_x2"
+check "49 and the state stays ok, a skip is no CRITICAL" "$(cat "$SS_STATE")" "ok"
+rmdir "$HIMMEL_USAGE_STORE/.lock"
+run "$W/ver-current" docs/x.md
+contains "49 a build resets the count" "$(cat "$W/health/usage.json")" '"consecutive_skips":0'
 rm -rf "$HIMMEL_USAGE_STORE"
 unset SS_STATE_HEALTH_REGISTRY
 

@@ -2883,6 +2883,8 @@ export HIMMEL_STATE_HEALTH_ALLOW_DIR="$t"
 c129_run() { HIMMEL_STATE_HEALTH_REGISTRY="$1" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --no-color 2>&1; }
 out="$(c129_run "$t/fresh.tsv")"
 if grepq "$out" -F 'OK   C129-state-health' && ! grepq "$out" -F 'FAIL C129'; then pass "C129 a fresh store -> OK, quiet"; else fail "C129 fresh -> $(printf '%s' "$out" | head -4)"; fi
+out="$(HIMMEL_STATE_HEALTH_REGISTRY="$t/both.tsv" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --json --no-color 2>&1)"
+if [ "$(printf '%s\n' "$out" | grep '^{' | jq -r 'select(.id | startswith("C129-")) | .scope' 2>/dev/null)" = shared ]; then pass "C129 is a shared check"; else fail "C129 --json scope -> $(printf '%s' "$out" | head -3)"; fi
 mkdir -p "$t/elsewhere"
 out="$(HIMMEL_STATE_HEALTH_ALLOW_DIR="$t/elsewhere" c129_run "$t/both.tsv")"
 if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'registry could not be read'; then pass "C129 a registry the library refuses -> FAIL, never a quiet OK"; else fail "C129 refused registry -> $(printf '%s' "$out" | head -4)"; fi

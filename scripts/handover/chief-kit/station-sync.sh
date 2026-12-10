@@ -317,8 +317,8 @@ release_sync_lock
 USAGE_STORE="${HIMMEL_USAGE_STORE:-$HOME/.himmel/state/usage}"
 if [ -n "${SS_USAGE_COMPUTE:-}" ]; then USAGE=("$SS_USAGE_COMPUTE"); else USAGE=(bash "$PRIMARY/scripts/usage/usage-compute.sh"); fi
 TO="${SS_TIMEOUT:-timeout}"
-if ! command -v "$TO" >/dev/null 2>&1; then echo "SKIP usage_compute no-timeout"
-elif [ -d "$USAGE_STORE/.lock" ]; then echo "SKIP usage_compute store-locked"
+if ! command -v "$TO" >/dev/null 2>&1; then echo "SKIP usage_compute no-timeout"; state_health_skip "$HEALTH_DIR" usage || echo "WARN usage_compute skip not recorded"
+elif [ -d "$USAGE_STORE/.lock" ]; then echo "SKIP usage_compute store-locked"; state_health_skip "$HEALTH_DIR" usage || echo "WARN usage_compute skip not recorded"
 else
     usage_err="$( (cd "$PRIMARY" && "$TO" "$USAGE_TERM_TIMEOUT_SECONDS" "${USAGE[@]}" --budget-seconds "$USAGE_BUDGET_SECONDS" >/dev/null) 2>&1 )"; rc=$?
     echo "STEP usage_compute rc=$rc"

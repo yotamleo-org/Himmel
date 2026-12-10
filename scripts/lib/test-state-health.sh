@@ -21,7 +21,8 @@ check "1 the usage store is an active row" "$(awk -F'\t' '$1=="usage" && $2=="ac
 
 printf 'fresh\tactive\t600\t3600\t~/st/fresh.json\tfresh\tw\t-\to\nold\tactive\t600\t3600\t~/st/old.json\told\tw\t-\to\ngone\tactive\t600\t3600\t~/st/none.json\tgone\tw\t-\to\nhealed\tactive\t600\t3600\t~/st/healed.json\thealed\tw\t-\to\n' > "$W/reg.tsv"
 echo '{}' > "$HOME/st/fresh.json"; echo '{}' > "$HOME/st/old.json"; echo '{}' > "$HOME/st/healed.json"
-touch -d '2 hours ago' "$HOME/st/old.json" "$HOME/st/healed.json"
+old_stamp="$(date -d "@$(($(date +%s) - 7200))" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$(($(date +%s) - 7200))" +%Y%m%d%H%M.%S)" # gnu-ok: BSD date -r is the fallback
+touch -t "$old_stamp" "$HOME/st/old.json" "$HOME/st/healed.json"
 out="$(state_health_eval "$W/reg.tsv" "$W/health")"
 contains "2 a store two hours old past a one hour limit fails" "$out" "CRITICAL old stale 12"
 case "$out" in *"fresh"*|*"gone"*) echo "FAIL - 2 a fresh or never-written store stays quiet: [$out]"; fails=$((fails+1)) ;; *) echo "ok - 2 a fresh or never-written store stays quiet" ;; esac
@@ -49,6 +50,12 @@ state_health_eval "$W/none.tsv" "$W/health" >/dev/null; check "6 an unreadable r
 HIMMEL_STATE_HEALTH_ALLOW_DIR="$W/other" state_health_eval "$W/reg.tsv" "$W/health" >/dev/null; check "7 a registry outside the allowed directory is refused" "$?" 2
 HIMMEL_STATE_HEALTH_ALLOW_DIR="$W/other" state_health_eval "$W/other/../reg.tsv" "$W/health" >/dev/null; check "7 and a .. path out of it is refused too" "$?" 2
 HIMMEL_STATE_HEALTH_ALLOW_DIR="" state_health_eval "$W/reg.tsv" "$W/health" >/dev/null; check "7 with no allowed directory only the repo registry is read" "$?" 2
+state_health_record "$W/health" fresh 124 "boom"
+state_health_skip "$W/health" fresh; state_health_skip "$W/health" fresh
+contains "8 two skips in a row count" "$(cat "$W/health/fresh.json")" '"consecutive_skips":2'
+contains "8 a skip keeps the failed rc" "$(cat "$W/health/fresh.json")" '"last_rc":124'
+state_health_record "$W/health" fresh 0 "built"
+contains "8 a build resets the skip count" "$(cat "$W/health/fresh.json")" '"consecutive_skips":0'
 ln -s "$W/other/../reg.tsv" "$W/link.tsv"; state_health_eval "$W/link.tsv" "$W/health" >/dev/null; check "7 a symlink to a registry is refused even inside the allowed directory" "$?" 2
 state_health_eval "$REG" "$W/health" >/dev/null; check "7 control: the shipped registry is read" "$?" 0
 

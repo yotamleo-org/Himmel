@@ -52,6 +52,16 @@ $rows
 EOF
 }
 
+state_health_skip() {
+    local hdir="${1:-}" id="${2:-}" now="${3:-}" f rc="" ok="" skips=""
+    case "$id" in ''|*[!A-Za-z0-9_]*) return 2 ;; esac
+    [ -n "$now" ] || now="$(date +%s)"
+    mkdir -p "$hdir" || return 1
+    f="$hdir/$id.json"
+    if [ -r "$f" ]; then rc="$(_sh_num "$f" last_rc)"; ok="$(_sh_num "$f" last_ok_ts)"; skips="$(_sh_num "$f" consecutive_skips)"; fi
+    printf '{"id":"%s","last_rc":%s,"last_ts":%s,"last_ok_ts":%s,"consecutive_skips":%s,"note":"skipped"}\n' "$id" "${rc:-0}" "$now" "${ok:-0}" "$((${skips:-0} + 1))" | atomic_write "$f"
+}
+
 state_health_record() {
     local hdir="${1:-}" id="${2:-}" rc="${3:-}" note="${4:-}" now="${5:-}" ok
     case "$id" in ''|*[!A-Za-z0-9_]*) return 2 ;; esac

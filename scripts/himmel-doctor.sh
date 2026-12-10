@@ -113,7 +113,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -2926,7 +2926,7 @@ check_c129_state_health() {
     done <<< "$out"
     if [ -n "$crit" ]; then
         emit FAIL C129-state-health "a periodic state store is stale or its writer failed: $crit" \
-            "run the writer named in $reg by hand (usage: bash scripts/usage/usage-compute.sh --budget-seconds 90) and check what is meant to call it"
+            "run bash scripts/handover/chief-kit/station-sync.sh: it runs the usage build and records its result, which clears a failed-writer finding; a direct bash scripts/usage/usage-compute.sh --budget-seconds 90 only refreshes the data, so check what is meant to call it"
     elif [ -n "$warn" ]; then
         emit WARN C129-state-health "a periodic state writer is skipping: $warn" "read its ~/.himmel/state/health record"
     else
