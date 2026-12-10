@@ -176,3 +176,74 @@ test("names: MCP tools, guards and profiles are normalised", () => {
   expect(profileOf("codex")).toBe("codex");
   expect(profileOf(null)).toBe("unknown");
 });
+
+const STEER = `Error: PreToolUse:mcp__t3-code__t3_background_wait hook error: [command -p sh "/h/marketplace/plugins/himmel-ops/hooks/run-node.sh" "/h/marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js" "/h/marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh"]: BLOCKED: steer-t3-tool-calls: t3_background_wait takes the id of a running background command`;
+const JSON_DENY = (reason: string, cut = false) => {
+  const json = JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
+  return `tool call denied by pre-tool hook: ${cut ? json.slice(0, -3) : json}`;
+};
+function namesFixture() {
+  const t = "thread-n", p = "pt-n", f = (o: Omit<Item, "thread" | "pthread">) => item({ thread: t, pthread: p, ...o });
+  const GREP = "Error: No such tool available: Grep. Grep is not available in this session — search file contents with `grep` via the Bash tool instead.";
+  return t3Home([
+    f({ type: "dynamic_tool", status: "failed", name: "Grep", output: GREP }),
+    f({ type: "dynamic_tool", status: "failed", name: "Grep", output: GREP }),
+    f({ type: "dynamic_tool", status: "failed", name: "t3_background_wait_placeholder", output: "Error: No such tool available: t3_background_wait_placeholder" }),
+    f({ type: "dynamic_tool", status: "failed", name: "t3-code.pull_request_get", output: "Tool 'pull_request_get' not found" }),
+    f({ type: "dynamic_tool", status: "failed", name: "t3-code.pull_request_get", output: "calling \"tools/call\": Tool 'pull_request_get' not found" }),
+    f({ type: "command_execution", status: "failed", output: "Error: No such tool available: bash. Tool names are case-sensitive: call Bash instead." }),
+    f({ type: "dynamic_tool", status: "failed", name: "t3-code.pull_request_read", output: "Error: boom, a genuine tool error" }),
+    f({ type: "command_execution", status: "failed", output: "Error: Exit code 1\ngrep: No such tool available: x" }),
+    f({ type: "dynamic_tool", status: "failed", name: "tool", output: "Error: PreToolUse:Agent hook error: BLOCKED: guard-retask-channel: the brief has no RETASK block." }),
+    f({ type: "dynamic_tool", status: "failed", name: "tool", output: "Error: PreToolUse:Agent hook error: agent-model-deny: a judge model override 'sonnet'" }),
+    f({ type: "dynamic_tool", status: "failed", name: "t3-code.delegate_task", output: JSON_DENY("guard-t3-route: T3 launch DENIED (mcp__t3-code__delegate_task):\n- thread 1 is off its route", true) }),
+    f({ type: "command_execution", status: "failed", output: JSON_DENY("block-chokepoint-env-prefix: refusing a command that drops the environment") }),
+    f({ type: "dynamic_tool", status: "failed", name: "mcp__t3-code__t3_background_wait", output: STEER }),
+  ], { [t]: { instance: "claudeAgent_worker-impl", model: "claude-sonnet-5-5" } }, { [p]: CLAUDE_SESSION });
+}
+const tool = (d: any, name: string) => d.tools.find((r: any) => r.tool === name);
+const cls = (t: any, c: string) => t?.classes.find((x: any) => x.class === c)?.count;
+
+test("a missing-tool call lands in its own unavailable class and is no failure, error or rate", () => {
+  const d = read(journal([]), readT3ToolRows({ HOME: namesFixture() })!);
+  expect(tool(d, "Grep")).toMatchObject({ calls: 2, failures: 0, errors: 0, denials: 0, rate: 0, error_rate: 0 });
+  expect(cls(tool(d, "Grep"), "unavailable/Grep")).toBe(2);
+  expect(tool(d, "t3_background_wait_placeholder")).toMatchObject({ calls: 1, failures: 0, errors: 0 });
+  expect(tool(d, "mcp__t3-code__pull_request_get")).toMatchObject({ calls: 2, failures: 0, errors: 0 });
+  expect(cls(tool(d, "mcp__t3-code__pull_request_get"), "unavailable/mcp__t3-code__pull_request_get")).toBe(2);
+  expect(d.class_counts["unavailable/Grep"]).toBe(2);
+  expect(d.class_counts["unavailable/Bash"]).toBe(1);
+  expect(d.outcomes.error).toBe(2);
+});
+
+test("a genuine tool error and a Bash failure that merely mentions the phrase still count as failures", () => {
+  const d = read(journal([]), readT3ToolRows({ HOME: namesFixture() })!);
+  expect(tool(d, "mcp__t3-code__pull_request_read")).toMatchObject({ calls: 1, failures: 1, errors: 1, rate: 1 });
+  expect(bash(d)).toMatchObject({ failures: 2, errors: 1, denials: 1 });
+  expect(cls(bash(d), "error/Bash")).toBe(1);
+  expect(cls(bash(d), "unavailable/Bash")).toBe(1);
+});
+
+test("a guard-denied call keeps its real tool name, not the generic tool placeholder", () => {
+  const d = read(journal([]), readT3ToolRows({ HOME: namesFixture() })!);
+  expect(tool(d, "tool")).toBeUndefined();
+  expect(tool(d, "Agent")).toMatchObject({ calls: 2, failures: 2, denials: 2 });
+  expect(cls(tool(d, "Agent"), "denied/guard-retask-channel")).toBe(1);
+  expect(cls(tool(d, "Agent"), "denied/agent-model-deny")).toBe(1);
+});
+
+test("guard names come from a JSON hookSpecificOutput reason and from a plugin hook prefix", () => {
+  const d = read(journal([]), readT3ToolRows({ HOME: namesFixture() })!);
+  expect(cls(tool(d, "mcp__t3-code__delegate_task"), "denied/guard-t3-route")).toBe(1);
+  expect(cls(bash(d), "denied/block-chokepoint-env-prefix")).toBe(1);
+  expect(cls(tool(d, "mcp__t3-code__t3_background_wait"), "denied/steer-t3-tool-calls")).toBe(1);
+  expect(d.class_counts["denied/other"]).toBeUndefined();
+});
+
+test("guardOf reads a JSON deny reason and strips a bracketed hook prefix", () => {
+  expect(guardOf(JSON_DENY("guard-t3-route: launch DENIED").slice(35))).toBe("guard-t3-route");
+  expect(guardOf('{"hookSpecificOutput":{"permissionDecisionReason":"⛔ block-read-secrets: no"}}')).toBe("block-read-secrets");
+  expect(guardOf(JSON_DENY("guard-t3-route: launch DENIED", true).slice(35))).toBe("guard-t3-route");
+  expect(guardOf('{"not json')).toBe("other");
+  expect(guardOf('[command -p sh "/a/run-node.sh" "/a/steer-t3-tool-calls.sh"]: BLOCKED: steer-t3-tool-calls: x')).toBe("steer-t3-tool-calls");
+});
