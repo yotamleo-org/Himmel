@@ -419,6 +419,8 @@ crow rbase 0.80 "" '{"baseline":true}'
 crow r15 0.80
 crow r16 0.79
 jq -c --slurp 'to_entries[] | .key as $i | .value | .ts = (if $i < 14 then "2025-01-\(10 + $i)T00:00:00Z" elif $i == 14 then "2025-02-01T00:00:00Z" elif $i == 15 then "2025-01-03T00:00:00Z" else "2026-12-0\($i - 15)T00:00:00Z" end)' "$E" > "$E.dated" && mv "$E.dated" "$E"
+for ev in retrieval-eval answer-ab; do python3 "$LIB" append --ledger "$E" --eval "$ev" --run-id "old-$ev" --source s --config-json "$ACFG" --metrics-json '{"m":1}' --status partial >/dev/null 2>&1 || fail "archive fixture row old-$ev not written"; done
+jq -c 'if .eval == "retrieval-eval" or .eval == "answer-ab" then .ts = "2025-01-01T00:00:00Z" else . end' "$E" > "$E.dated" && mv "$E.dated" "$E"
 snap() {
   local out rc
   out="$(python3 "$CMP" qmd-quality --ledger "$E" --thresholds "$TH" "$@" 2>&1)"; rc=$?
@@ -434,10 +436,11 @@ before_total="$(grep -c . "$E")"
 if grep -q "no run\|no baseline\|not found\|^rc=[23]" "$TMP/snap-before.txt"; then fail "archive: the pre-compaction compares found their baselines"; else pass "archive: the pre-compaction compares found their baselines"; fi
 out="$(HIMMEL_EVAL_RUNS_LEDGER="$E" node "$CLI" --registry "$AREG" --id eval-runs --apply --now "$NOW" 2>&1)"; rc=$?
 eq "archive: eval-runs compaction with a rotating registry succeeds" "$rc" "0"
-eq "archive: the hot file holds the 90 day rows, the newest ten ok rows of the group and the explicit baseline (2 + 7 + 1)" "$(grep -c . "$E")" "10"
+eq "archive: the hot file holds the 90 day rows, the newest ten ok rows of the group and the explicit baseline (2 + 7 + 1) plus the two never-aged evals" "$(grep -c . "$E")" "12"
 eq "archive: the newest ten ok rows per (eval, confighash) stay hot whatever their age" "$(jq -r 'select(.status == "ok") | .run_id' "$E" | wc -l | tr -d ' ')" "10"
 eq "archive: an explicit baseline row stays hot" "$(jq -r 'select(.meta.baseline == true) | .run_id' "$E")" "rbase"
 eq "archive: an old partial row left the hot file" "$(jq -r 'select(.run_id == "rpartial") | .run_id' "$E" | wc -l | tr -d ' ')" "0"
+eq "archive: old retrieval-eval and answer-ab rows stay hot whatever their age and status" "$(jq -r 'select(.eval == "retrieval-eval" or .eval == "answer-ab") | .run_id' "$E" | sort | tr "\n" " ")" "old-answer-ab old-retrieval-eval "
 eq "archive: the logical stream still holds every row" "$(HIMMEL_EVAL_RUNS_LEDGER="$E" node "$CLI" --registry "$AREG" --id eval-runs --read | wc -l | tr -d ' ')" "$before_total"
 : > "$TMP/snap-after.txt"
 while IFS= read -r v; do
@@ -448,7 +451,7 @@ eq "archive: eval-compare (default, --baseline, --best-of, --include-archives, p
 out="$(python3 "$CMP" qmd-quality --ledger "$E" --thresholds "$TH" --baseline r01 --no-include-archives 2>&1)"; rc=$?
 if [ "$rc" -ne 0 ]; then pass "archive: --no-include-archives cannot find an archived baseline"; else fail "archive: --no-include-archives found an archived baseline"; fi
 out="$(HIMMEL_EVAL_RUNS_LEDGER="$E" python3 "$LIB" append --eval qmd-quality --source s --config-json "$ACFG" --metrics-json '{"hybrid.mrr":0.8}' 2>&1)"; rc=$?
-eq "archive: an append to a compacted ledger goes to the hot file" "$rc/$(grep -c . "$E")" "0/11"
+eq "archive: an append to a compacted ledger goes to the hot file" "$rc/$(grep -c . "$E")" "0/13"
 eq "archive: the logical stream gains that row once" "$(HIMMEL_EVAL_RUNS_LEDGER="$E" node "$CLI" --registry "$AREG" --id eval-runs --read | wc -l | tr -d ' ')" "$((before_total + 1))"
 
 if command -v flock >/dev/null 2>&1; then
@@ -459,7 +462,7 @@ if command -v flock >/dev/null 2>&1; then
   if [ "$rc" -ne 0 ] && [ "$(cksum < "$E")" = "$hot_ck" ]; then pass "archive: a compaction against a held collect lock refuses with the rows untouched"; else fail "archive: compaction under a held lock rc=$rc"; fi
   t0=$(date +%s)
   python3 "$LIB" append --ledger "$E" --eval qmd-quality --source s --config-json "$ACFG" --metrics-json '{"hybrid.mrr":0.8}' >/dev/null 2>&1; rc=$?
-  eq "archive: an append waits for the held collect lock and then lands" "$rc/$(grep -c . "$E")" "0/12"
+  eq "archive: an append waits for the held collect lock and then lands" "$rc/$(grep -c . "$E")" "0/14"
   if [ "$(( $(date +%s) - t0 ))" -ge 1 ]; then pass "archive: that append blocked until the lock was released"; else fail "archive: the append did not wait for the lock"; fi
   wait
 fi

@@ -23,7 +23,7 @@ function usageKeepers(rows, now) {
   const undated = r => typeof r.day !== 'string' && Number.isNaN(stamp(r.ts));
   keepLatest(rows, keep, r => r.ticket, r => typeof r.ticket === 'string');
   keepLatest(rows, keep, r => JSON.stringify([r.day, r.session, r.phase]),
-    r => r.kind === 'phase-cost' && typeof r.day === 'string' && r.day >= cutoffDay);
+    r => r.kind === 'phase-cost' && typeof r.day === 'string');
   keepLatest(rows, keep, r => JSON.stringify([r.session, r.tool_use_id]), r => r.kind === 'route-call');
   rows.forEach((r, i) => { if (recent(r) || undated(r)) keep.add(i); });
   return keep;
@@ -32,7 +32,7 @@ function usageKeepers(rows, now) {
 function evalKeepers(rows, now) {
   const cutoff = now - 90 * DAY_MS, keep = new Set(), groups = new Map();
   rows.forEach((r, i) => {
-    if (!(stamp(r.ts) < cutoff) || r.meta?.baseline === true) keep.add(i);
+    if (!(stamp(r.ts) < cutoff) || r.meta?.baseline === true || r.eval === 'retrieval-eval' || r.eval === 'answer-ab') keep.add(i);
     if (r.status === 'ok') {
       const key = JSON.stringify([r.eval, r.confighash]);
       if (!groups.has(key)) groups.set(key, []);

@@ -1283,6 +1283,8 @@ check "archive: compaction of the usage store with a rotating registry succeeds"
 check "archive: compaction moved rows out of the hot file but kept the latest per ticket" "yes/2" \
   "$([ "$(wc -l < "$AS/records.jsonl" | tr -d ' ')" -lt "$ar_hot_before" ] && echo yes || echo no)/$(jq -c 'select(.ticket == "ACME-OLD" or .ticket == "ACME-TWO")' "$AS/records.jsonl" | wc -l | tr -d ' ')"
 check "archive: the latest route-call per (session, tool_use_id) stays hot regardless of age" "7" "$(jq -c 'select(.kind == "route-call")' "$AS/records.jsonl" | wc -l | tr -d ' ')"
+check "archive: the latest phase-cost per (day, session, phase) older than 30 days stays hot while its superseded version moves to the archive" "2/2" \
+  "$(jq -r 'select(.session == "s-old") | .calls' "$AS/records.jsonl" | tr "\n" "/" | sed "s/\/$//")/$(arread "$AS" --phase-cost --all | jq -s '[.[] | select(.session == "s-old")] | length')"
 check "archive: usage-read --all returns the same JSONL after compaction" "$(bread --all)" "$(arread "$AS" --all 2>&1)"
 check "archive: usage-read --ticket returns the same JSONL after compaction" "$(bread --ticket ACME-OLD)" "$(arread "$AS" --ticket ACME-OLD 2>&1)"
 check "archive: usage-read --phase-cost returns the same JSONL after compaction" "$(bread --phase-cost)" "$(arread "$AS" --phase-cost 2>&1)"
