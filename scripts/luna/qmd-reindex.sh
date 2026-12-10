@@ -170,6 +170,7 @@ QMD_REFRESH_STAMP="${QMD_REFRESH_STAMP:-$(dirname "$QMD_INDEX_PATH")/refresh-sta
 QMD_REINDEX_STATE="${QMD_REINDEX_STATE:-$(dirname "$QMD_INDEX_PATH")/reindex-state}"
 
 QMD_SENTINEL_COMPLETE='All content hashes already have embeddings'
+QMD_SENTINEL_COMPLETE_TIERED='(All eligible content hashes already have embeddings|(^|[^0-9])0 eligible hashes need vectors)'
 QMD_SENTINEL_DID_WORK='Embedded [0-9]+ chunks?'
 QMD_SENTINEL_VERIFIED_AGAINST='qmd 2.6.3'
 
@@ -207,6 +208,7 @@ Exit: 0 ok | 1 usage | 2 qmd unusable | 3 update failed | 4 embed failed
       6 completeness assert could not read its verifier (qmd output reworded)
       7 model mismatch (index vectors from another embed model; nothing run)
       8 qmd cleanup failed (vectors complete; orphaned chunks remain)
+     10 maintenance marker active or unreadable, or egress refused (nothing touched)
       9 embed BUSY (another process holds the lock after one retry)
      75 index BUSY (another qmd writer held the index past the update wait)
 EOF
@@ -222,6 +224,10 @@ run_qmd() {
     else
         qmd_bounded "$secs" "$QMD_BIN" "$@"
     fi
+}
+
+embed_is_complete() {
+    grep -qF -- "$QMD_SENTINEL_COMPLETE" <<<"$1" || grep -qE -- "$QMD_SENTINEL_COMPLETE_TIERED" <<<"$1"
 }
 
 relabel_hash_count() {
@@ -527,6 +533,25 @@ fi
 
 echo "qmd-reindex: start $(stamp) (qmd: $(qmd_bin_desc)$IDX_DESC)"
 
+maintenance_refuse() {
+    python3 -I -c '
+import os, sys
+db, lock = sys.argv[1:]
+canon = os.path.realpath(db)
+for marker in (lock, os.path.join(os.path.dirname(db) or ".", ".maintenance.marker"), os.path.join(os.path.dirname(canon), ".maintenance.marker")):
+    try:
+        os.lstat(marker)
+        print("ERR qmd-reindex: maintenance active (%s); index NOT refreshed, the next run retries." % marker, file=sys.stderr)
+        sys.exit(10)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        print("ERR qmd-reindex: cannot verify maintenance marker %s; index NOT refreshed." % marker, file=sys.stderr)
+        sys.exit(10)
+' "$QMD_INDEX_PATH" "${QMD_MAINTENANCE_MARKER:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/.maintenance.lock.marker}"
+}
+maintenance_refuse || exit 10
+
 if [ -z "$UPDATE_COLLECTION" ]; then
     rm -f "$QMD_REFRESH_STAMP" 2>/dev/null || true
     rm -f "$QMD_REINDEX_STATE" 2>/dev/null || true
@@ -545,8 +570,8 @@ esac
 
 QMD_CFG_FILE="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/${INDEX_NAME:-index}.yml"
 remote_model=0
-case "${QMD_EMBED_MODEL:-}${QMD_RERANK_MODEL:-}${QMD_GENERATE_MODEL:-}" in *openai:*) remote_model=1 ;; esac
-if [ "$remote_model" -eq 0 ] && grep -Eqs '^[^#]*(openai:|\\)' "$QMD_CFG_FILE"; then remote_model=1; fi
+case "${QMD_EMBED_MODEL:-}${QMD_RERANK_MODEL:-}${QMD_GENERATE_MODEL:-}" in *[Oo][Pp][Ee][Nn][Aa][Ii]:*) remote_model=1 ;; esac
+if [ "$remote_model" -eq 0 ] && grep -Eiqs '^[^#]*(openai:|\\)' "$QMD_CFG_FILE"; then remote_model=1; fi
 if [ "$remote_model" -eq 1 ]; then
     GATE_JS="$(dirname "${BASH_SOURCE[0]}")/../qmd/qmd-jina-gate.mjs"
     if [ ! -f "$GATE_JS" ] || ! command -v node >/dev/null 2>&1; then
@@ -715,7 +740,7 @@ while :; do
         fi
         exit 4
     fi
-    if grep -qF -- "$QMD_SENTINEL_COMPLETE" <<<"$SESSION_OUT"; then
+    if embed_is_complete "$SESSION_OUT"; then
         [ "$SESSION" -ge 2 ] && break
         continue
     elif grep -qE -- "$QMD_SENTINEL_DID_WORK" <<<"$SESSION_OUT"; then
@@ -723,6 +748,8 @@ while :; do
         CHUNKS=${CHUNKS%%$'\n'*}
         CHUNKS_TOTAL=$((CHUNKS_TOTAL + ${CHUNKS:-0}))
         if [ "${CHUNKS:-0}" -gt 0 ]; then STALLS=0; else STALLS=$((STALLS + 1)); fi
+    elif grep -qE -- '(^|[^0-9])[1-9][0-9]* eligible hashes need vectors' <<<"$SESSION_OUT"; then
+        fail_incomplete "eligible hashes still need vectors"
     else
         break
     fi
@@ -738,7 +765,7 @@ while :; do
 done
 EMBED_CAP_SECS=""
 VERIFY_OUT="$SESSION_OUT"
-if grep -qF -- "$QMD_SENTINEL_COMPLETE" <<<"$VERIFY_OUT"; then
+if embed_is_complete "$VERIFY_OUT"; then
     :
 else
     {
@@ -746,6 +773,7 @@ else
         echo "    This is NOT 'the index is stale' — it is 'this script can no longer read qmd'."
         echo "    Neither known sentinel matched:"
         echo "        complete : $QMD_SENTINEL_COMPLETE"
+        echo "        complete (tiered): $QMD_SENTINEL_COMPLETE_TIERED   (regex)"
         echo "        did-work : $QMD_SENTINEL_DID_WORK   (regex)"
         echo "    Most likely cause: a qmd release reworded 'qmd embed' output. Verify by hand"
         echo "    (${QMD_SENTINEL_VERIFIED_AGAINST} is the version these were checked against):"
