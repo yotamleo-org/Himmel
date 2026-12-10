@@ -55,6 +55,7 @@ MERGED_PR_COMMIT_OK	grant	registry	-
 MILESTONE_MESSAGE_OK	grant	registry	-
 NEW_COMMENT_EDIT_OK	floor	registry	operator-only bypass for the edit-time new-comment refusal
 ORCH_GUARD_DISABLE	grant	registry	-
+OUTSIDE_ISSUE_SEARCH_OK	floor	registry	drops the duplicate-search gate on an outside issue create; operator ruling needed for a go code (standing rule 18)
 PLATFORMS_TESTED_OK	grant	registry	-
 PR_CHECK_ARGS_OK	grant	registry	-
 PUSH_FOREIGN_REF_OK	decision	registry	push past the CR-before-push gate onto another ref

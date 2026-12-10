@@ -331,6 +331,11 @@ template_version: 3
 >    `scripts/handover/chief-kit/billed-bypass-req.sh` and the operator answers one go code
 >    (`docs/internals/bypass-launch-route.md`). A refused API-lane call without that flag may already
 >    have a phone card pending: tell your chief and file no second ask.
+>    **Nothing is filed on a repo we do not own before a duplicate search.** Run
+>    `bash scripts/lib/outside-issue-search.sh --repo <owner/repo> --ticket <KEY> --query "<title keywords>"`,
+>    read the hits and record the chosen action (`new`, `comment` or `link`) with `--action`; a match gets a
+>    comment or a link, not a new issue. The guard `guard-outside-issue-create.sh` refuses an outside create
+>    unless a fresh record chose `new` and its query shares a keyword with the literal title.
 >    <Anything else unusual: a PR body that must carry other
 >    specific numbers, a public-CI wait, a second ticket to comment on but
 >    leave open.>
