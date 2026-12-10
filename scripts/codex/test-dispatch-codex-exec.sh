@@ -28,7 +28,7 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/dispatch-codex-exec.XXXXXX")" || exit 1
 F3_STUB_PIDS=""
 _suite_cleanup() {
   local _p
-  for _p in $F3_STUB_PIDS; do kill -KILL "$_p" 2>/dev/null; done
+  for _p in $F3_STUB_PIDS; do kill -KILL "$_p" 2>/dev/null || true; done
   rm -rf "$TMP"
 }
 trap _suite_cleanup EXIT
