@@ -14,7 +14,9 @@ PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "  PASS: $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1"; }
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/t3-pr-tool-rules.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$REPO/scripts/lib/himmel-tmp.sh" || { echo "cannot load himmel-tmp.sh" >&2; exit 1; }
+T="$(himmel_tmp_mkdir t3-pr-tool-rules)" || { echo "cannot make a scratch dir" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 
 has() { case "$OUT" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
