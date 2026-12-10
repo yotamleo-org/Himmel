@@ -184,6 +184,13 @@ mkdir -p "$LOCKD"
 run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
 assert_contains "no flock: a fresh lock dir with no pid yet is not stolen" "skipping this run" "$OUT"
 rm -rf "$LOCKD"
+mkdir -p "$LOCKD" "$LOCKD.rec"
+printf '999999\n' >"$LOCKD/pid"
+BASE_RAN="$(wc -l <"$RAN" | tr -d ' ')"
+run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
+assert_contains "no flock: a stale lock another run is recovering is left alone" "is recovering" "$OUT"
+[ "$(wc -l <"$RAN" | tr -d ' ')" = "$BASE_RAN" ] && pass "no flock: the contended recovery did not execute" || fail "no flock: the contended recovery did not execute" "$(cat "$RAN")"
+rm -rf "$LOCKD" "$LOCKD.rec"
 unset TMP_REAP_CADENCE_NO_FLOCK
 
 echo "== failure paths =="

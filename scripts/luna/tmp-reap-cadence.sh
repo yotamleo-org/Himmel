@@ -56,7 +56,13 @@ cmd_lock() {
     esac
     [ "${stale_tried:-0}" -eq 0 ] || { echo "tmp-reap-cadence: cannot take $LOCK.d; skipping this run"; exit 0; }
     stale_tried=1
-    rm -rf "$LOCK.d"
+    if mkdir "$LOCK.d.rec" 2>/dev/null; then # prim-ok: try-mutex around stale-lock recovery on hosts without flock; a loser skips its tick, with_lock would wait
+      [ "$(cat "$LOCK.d/pid" 2>/dev/null)" != "$owner" ] || rm -rf "$LOCK.d"
+      rmdir "$LOCK.d.rec"
+    else
+      [ -z "$(find "$LOCK.d.rec" -prune -mmin +10 2>/dev/null)" ] || rm -rf "$LOCK.d.rec"
+      echo "tmp-reap-cadence: another run is recovering $LOCK.d; skipping this run"; exit 0
+    fi
   done
   trap 'rm -rf "$LOCK.d"' EXIT
   printf '%s\n' "$$" >"$LOCK.d/pid" || { echo "tmp-reap-cadence: cannot record the lock owner in $LOCK.d; skipping this run"; exit 0; }
