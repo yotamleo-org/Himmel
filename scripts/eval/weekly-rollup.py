@@ -217,7 +217,7 @@ def load_usage(path):
             (canonical.parent / (canonical.name + s)).exists() for s in (".manifest.json", ".journal.json"))
 
     try:
-        hot = None if archived() else path.read_text().splitlines()
+        hot = None if archived() else path.read_text().split("\n")
         if hot is None or archived():
             out = subprocess.run([str(ROOT / "scripts/usage/usage-read.sh"), "--store", str(canonical.parent), "--all"],
                                  capture_output=True, text=True, check=False)

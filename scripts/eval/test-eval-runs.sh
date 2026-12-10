@@ -455,7 +455,7 @@ eq "archive: the logical stream gains that row once" "$(HIMMEL_EVAL_RUNS_LEDGER=
 
 if command -v flock >/dev/null 2>&1; then
   hot_ck="$(cksum < "$E")"
-  flock -x "$E.collect.lock" sleep 2 &
+  flock -x "$E.collect.lock" sleep 4 &
   sleep 0.5
   HIMMEL_EVAL_RUNS_LEDGER="$E" node "$CLI" --registry "$AREG" --id eval-runs --apply --now "$NOW" >/dev/null 2>"$TMP/busy.err"; rc=$?
   if [ "$rc" -ne 0 ] && [ "$(cksum < "$E")" = "$hot_ck" ]; then pass "archive: a compaction against a held collect lock refuses with the rows untouched"; else fail "archive: compaction under a held lock rc=$rc"; fi
