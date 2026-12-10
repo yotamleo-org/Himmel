@@ -33,7 +33,7 @@ CREATE TABLE t3_provider_turn_facts (
 CREATE INDEX provider_facts_thread_idx ON t3_provider_turn_facts(thread_id);
 CREATE TABLE t3_thread_tool_rollups (
   thread TEXT NOT NULL, session TEXT, day TEXT NOT NULL, tool TEXT NOT NULL,
-  status TEXT NOT NULL, head TEXT, missing INTEGER NOT NULL, n INTEGER NOT NULL,
+  status TEXT NOT NULL, head TEXT, missing INTEGER NOT NULL, n INTEGER NOT NULL, live_n INTEGER NOT NULL,
   instance TEXT, model TEXT, group_key TEXT NOT NULL
 );
 CREATE INDEX rollups_thread_idx ON t3_thread_tool_rollups(thread);

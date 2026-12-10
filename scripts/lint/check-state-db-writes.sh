@@ -23,6 +23,7 @@ root="$(cd "$root" 2>/dev/null && pwd)" || { echo "check-state-db-writes: no suc
 
 NAME_RE='himmel-state\.db|HIMMEL_STATE_DB_DIR'
 TELEMETRY_RE='himmel-telemetry\.db|HIMMEL_TELEMETRY_DB_DIR'
+TELEMETRY_API_RE='openTelemetryWriter|backupTelemetryHistory'
 GATE_RE="$TELEMETRY_RE|scripts/telemetry/|[.][.]/telemetry/"
 
 scope() {
@@ -124,14 +125,21 @@ def expression(start):
 def report(offset, form):
     print(f"TELEMETRY-DB-WRITE {rel}:{source.count(chr(10), 0, offset)+1} {form}")
 
+for call in re.finditer(r"\b(?:openTelemetryWriter|backupTelemetryHistory)\b", source):
+    if re.search(r"telemetry/(?:db|ingest-t3)(?:\.mjs)?", source):
+        report(call.start(), "telemetry writer API")
+
 for spelling, driver in forms.items():
     for call in re.finditer(r"(?<![\w.])" + re.escape(spelling) + r"\s*\(", source):
         expr = expression(call.end())
         if not mentions(expr):
             continue
-        readonly = (re.findall(r"\breadOnly\s*:\s*(\w+)", expr) == ["true"] if driver == "DatabaseSync"
-                    else re.findall(r"\breadonly\s*:\s*(\w+)", expr) == ["true"] if driver == "Database"
-                    else re.search(r"mode=ro(?:[&'\" ]|$)", expr) and re.search(r"\buri\s*=\s*True\b", expr))
+        masked = re.sub(r"""(?s)"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|/\*.*?\*/|//[^\n]*""", " ", expr)
+        options = re.search(r",\s*\{([^{}]*)\}\s*$", masked)
+        property_name = "readOnly" if driver == "DatabaseSync" else "readonly"
+        readonly = (options and re.findall(r"\b" + property_name + r"\s*:\s*(\w+)", options[1]) == ["true"]
+                    if driver != "sqlite3.connect"
+                    else re.search(r"mode=ro(?:[&'\" ]|$)", expr) and re.search(r",\s*uri\s*=\s*True\b", masked))
         if not readonly:
             report(call.start(), driver)
 
@@ -158,7 +166,7 @@ while IFS= read -r rel; do
     case "$rel" in
         scripts/telemetry/*) ;;
         *)
-            if grep -qE "$TELEMETRY_RE" "$root/$rel"; then
+            if grep -qE "$TELEMETRY_RE|$TELEMETRY_API_RE" "$root/$rel"; then
                 if ! hits="$(telemetry_opens "$rel")"; then
                     echo "TELEMETRY-DB-WRITE scan failed: $rel" >&2; rc=1
                 elif [ -n "$hits" ]; then printf '%s\n' "$hits"; rc=1; fi

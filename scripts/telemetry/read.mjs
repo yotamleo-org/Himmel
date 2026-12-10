@@ -128,7 +128,7 @@ export function readFreshToolRows(env, BunDatabase) {
     const snapshot = sourceSnapshot(source);
     if (snapshot.identity !== cursor.identity || snapshot.last_sequence !== cursor.last_sequence || snapshot.anchor !== cursor.anchor) return null;
     source.exec('COMMIT');
-    const result = rows(tele, 'SELECT thread,session,day,tool,status,head,missing,n,instance,model FROM t3_thread_tool_rollups');
+    const result = rows(tele, 'SELECT thread,session,day,tool,status,head,missing,live_n AS n,instance,model FROM t3_thread_tool_rollups WHERE live_n>0');
     tele.exec('COMMIT');
     const mapped = result.map(r => ({ ...r, missing: r.missing === 1 }));
     if (key === JSON.stringify([...storeStamp(path), ...storeStamp(sourcePath)])) {

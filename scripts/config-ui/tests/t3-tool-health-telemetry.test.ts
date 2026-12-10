@@ -15,6 +15,7 @@ test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls b
   const file = join(path, "statev2.sqlite");
   const db = new Database(file);
   try {
+    db.exec("PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL");
     db.exec(`
       CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY);
       CREATE TABLE orchestration_v2_events(sequence INTEGER PRIMARY KEY,event_id TEXT,event_type TEXT,thread_id TEXT);
@@ -40,7 +41,9 @@ test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls b
     const imported = spawnSync("node", [join(import.meta.dir, "../../telemetry/ingest-t3.mjs")], { env: { ...process.env, ...env, T3CODE_HOME: join(env.HOME, ".t3") }, encoding: "utf8" });
     expect(imported.status).toBe(0);
     const scans = t3ToolScans();
+    const coldStarted = performance.now();
     const actual = await readT3ToolRowsAsync(env);
+    expect(performance.now() - coldStarted).toBeLessThan(5);
     const ordered = (values: unknown[] | null) => values?.map(v => JSON.stringify(v)).sort();
     expect(ordered(actual)).toEqual(ordered(expected));
     expect(t3ToolScans()).toBe(scans);
@@ -48,6 +51,11 @@ test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls b
     for (let n = 0; n < 20; n++) await readT3ToolRowsAsync(env);
     expect((performance.now() - started) / 20).toBeLessThan(5);
     db.exec("UPDATE orchestration_v2_projection_turn_items SET status='completed' WHERE turn_item_id='j'; INSERT INTO orchestration_v2_events VALUES(2,'update','turn-item.updated','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=2");
+    expect(await readT3ToolRowsAsync(env)).toEqual(readT3ToolRows(env));
+    expect(t3ToolScans()).toBe(scans + 1);
+    db.exec("DELETE FROM orchestration_v2_projection_turn_items; DELETE FROM orchestration_v2_projection_thread_item_counts; DELETE FROM orchestration_v2_projection_threads; INSERT INTO orchestration_v2_events VALUES(3,'purge','thread.deleted','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=3");
+    const recaptured = spawnSync("node", [join(import.meta.dir, "../../telemetry/ingest-t3.mjs")], { env: { ...process.env, ...env, T3CODE_HOME: join(env.HOME, ".t3") }, encoding: "utf8" });
+    expect(recaptured.status).toBe(0);
     expect(await readT3ToolRowsAsync(env)).toEqual(readT3ToolRows(env));
     expect(t3ToolScans()).toBe(scans + 1);
   } finally {

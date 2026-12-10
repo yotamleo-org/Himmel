@@ -10,7 +10,7 @@ import { guardOf, toolName } from '../eval/worker-digest/t3-tool-health.mjs';
 
 const P = 'orchestration_v2_projection_';
 const E = 'orchestration_v2_events';
-const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'interrupted', 'rolled_back']);
+const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
 const ITEM_TYPES = new Set(['secret_request', 'link_request', 'handoff_request', 'feedback_request', 'notification', 'user_message',
   'assistant_message', 'reasoning', 'proposed_plan', 'todo_list', 'user_input_request', 'file_change', 'command_execution', 'file_search',
   'web_search', 'approval_request', 'checkpoint', 'run_interrupt_request', 'run_interrupt_result', 'system_notice', 'error', 'compaction',
@@ -93,10 +93,10 @@ function upsert(db, table, key, row) {
 function expectedRollups(facts, attr) {
   const groups = new Map();
   for (const f of facts) {
-    if (!f.present || !f.tool_name) continue;
+    if (!f.tool_name) continue;
     const r = groups.get(f.group_key) ?? { thread: attr.thread_id, session: f.session, day: f.updated_at.slice(0,10), tool: f.tool_name,
-      status: f.status, head: f.head, missing: f.missing, n: 0, instance: attr.instance, model: attr.model, group_key: f.group_key };
-    r.n++; groups.set(f.group_key, r);
+      status: f.status, head: f.head, missing: f.missing, n: 0, live_n: 0, instance: attr.instance, model: attr.model, group_key: f.group_key };
+    r.n++; r.live_n += f.present; groups.set(f.group_key, r);
   }
   return [...groups.values()].sort((a,b) => a.group_key.localeCompare(b.group_key));
 }
@@ -116,15 +116,16 @@ function writeThread(db, snapshot, full) {
     if (prior && prior.thread_id !== id) throw new Error('T3 provider turn identity collision');
     upsert(db, 't3_provider_turn_facts', 'provider_turn_id', f);
   }
-  const all = rows(db, 'SELECT * FROM t3_turn_item_facts WHERE thread_id=? AND present=1 ORDER BY turn_item_id', id);
-  if (all.filter(f => f.eligible).length !== attr.item_count) throw new Error(`T3 eligible item count mismatch for ${id}`);
-  attr.max_ordinal = all.reduce((max, f) => Math.max(max, f.ordinal), -1);
+  const all = rows(db, 'SELECT * FROM t3_turn_item_facts WHERE thread_id=? ORDER BY turn_item_id', id);
+  const current = all.filter(f => f.present);
+  if (current.filter(f => f.eligible).length !== attr.item_count) throw new Error(`T3 eligible item count mismatch for ${id}`);
+  attr.max_ordinal = current.reduce((max, f) => Math.max(max, f.ordinal), -1);
   upsert(db, 't3_thread_attrs', 'thread_id', attr);
   run(db, 'DELETE FROM t3_open_turn_items WHERE thread_id=?', id);
-  for (const f of all) if (!TERMINAL.has(f.status)) run(db, 'INSERT INTO t3_open_turn_items VALUES (?,?)', f.turn_item_id, id);
+  for (const f of current) if (!attr.deleted_at && !TERMINAL.has(f.status)) run(db, 'INSERT INTO t3_open_turn_items VALUES (?,?)', f.turn_item_id, id);
   run(db, 'DELETE FROM t3_thread_tool_rollups WHERE thread=?', id);
-  for (const r of expectedRollups(all, attr)) run(db, 'INSERT INTO t3_thread_tool_rollups VALUES (?,?,?,?,?,?,?,?,?,?,?)', ...Object.values(r));
-  run(db, 'DELETE FROM t3_archived_threads WHERE thread_id=?', id);
+  for (const r of expectedRollups(all, attr)) run(db, 'INSERT INTO t3_thread_tool_rollups VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', ...Object.values(r));
+  if (!attr.deleted_at) run(db, 'DELETE FROM t3_archived_threads WHERE thread_id=?', id);
 }
 
 function collectCandidates(source, tele, cursor, snapshot, now, reset, sweep) {
@@ -138,7 +139,7 @@ function collectCandidates(source, tele, cursor, snapshot, now, reset, sweep) {
     const coverage = get(source, `SELECT count(*) AS n FROM ${E} WHERE sequence>? AND sequence<=?`, cursor.last_sequence, snapshot.last_sequence);
     if (coverage.n !== snapshot.last_sequence - cursor.last_sequence) {
       for (const { thread_id } of rows(source, `SELECT thread_id FROM ${P}threads`)) add(thread_id, true);
-      for (const { thread_id } of rows(tele, 'SELECT thread_id FROM t3_thread_attrs WHERE frozen=0')) add(thread_id, true);
+      for (const { thread_id } of rows(tele, 'SELECT thread_id FROM t3_thread_attrs')) add(thread_id, true);
     } else {
       for (const { thread_id } of rows(source, `SELECT DISTINCT thread_id FROM ${E} WHERE sequence>? AND sequence<=?`, cursor.last_sequence, snapshot.last_sequence)) add(thread_id, true);
     }
@@ -146,7 +147,7 @@ function collectCandidates(source, tele, cursor, snapshot, now, reset, sweep) {
     for (const { thread_id } of rows(tele, 'SELECT thread_id FROM t3_thread_attrs WHERE frozen=0 AND (settled_at IS NULL OR updated_at>=?)', recent)) add(thread_id, sweep);
   }
   if (reset || sweep) {
-    for (const { thread_id } of rows(tele, 'SELECT thread_id FROM t3_thread_attrs WHERE frozen=0')) add(thread_id, true);
+    for (const { thread_id } of rows(tele, 'SELECT thread_id FROM t3_thread_attrs')) add(thread_id, true);
   }
   return [...candidates];
 }
@@ -157,10 +158,16 @@ function captureThread(source, tele, id, full) {
   if (!thread) return { id, missing: true };
   if (prior?.frozen && prior.deleted_at) {
     if (!thread.deleted_at) throw new Error('T3 reset reused a frozen thread identity');
-    return null;
+    const live = readThread(source, thread);
+    if (live.facts.some(f => {
+      const archived = get(tele, 'SELECT * FROM t3_turn_item_facts WHERE turn_item_id=? AND thread_id=?', f.turn_item_id, id);
+      return !archived || !same({ ...archived, present: 1, eligible: f.eligible }, f);
+    }) || (live.facts.length && (live.attr.model !== prior.model || live.attr.instance !== prior.instance))) {
+      throw new Error('T3 frozen source items changed; preserved history cannot certify current view');
+    }
+    return { id, frozenItems: live.facts.map(f => f.turn_item_id), frozenTurns: live.providerFacts.map(f => f.provider_turn_id) };
   }
-  if (thread.deleted_at && prior) return { id, deletedAt: thread.deleted_at };
-  const reconcile = full || !prior || prior.frozen || prior.item_count !== eligibleCount(source, id);
+  const reconcile = full || !prior || prior.frozen || thread.deleted_at !== null || prior.item_count !== eligibleCount(source, id);
   if (reconcile) return { data: readThread(source, thread), full: true };
   const open = rows(tele, 'SELECT turn_item_id FROM t3_open_turn_items WHERE thread_id=?', id).map(r => r.turn_item_id);
   const data = readThread(source, thread, 'AND (ordinal>=? OR turn_item_id IN (SELECT value FROM json_each(?)))', [prior.max_ordinal, JSON.stringify(open)]);
@@ -177,10 +184,14 @@ function applyCapture(tele, captured) {
     run(tele, 'UPDATE t3_turn_item_facts SET present=0 WHERE thread_id=?', captured.id);
     run(tele, 'UPDATE t3_provider_turn_facts SET present=0 WHERE thread_id=?', captured.id);
     run(tele, 'DELETE FROM t3_open_turn_items WHERE thread_id=?', captured.id);
-    run(tele, 'DELETE FROM t3_archived_threads WHERE thread_id=?', captured.id);
-  } else if (captured.deletedAt) {
-    run(tele, 'UPDATE t3_thread_attrs SET frozen=1,deleted_at=? WHERE thread_id=?', captured.deletedAt, captured.id);
-    run(tele, 'DELETE FROM t3_open_turn_items WHERE thread_id=?', captured.id);
+    run(tele, 'UPDATE t3_thread_tool_rollups SET live_n=0 WHERE thread=?', captured.id);
+  } else if (captured.frozenItems) {
+    for (const [table, key, ids] of [['t3_turn_item_facts', 'turn_item_id', captured.frozenItems], ['t3_provider_turn_facts', 'provider_turn_id', captured.frozenTurns]]) {
+      run(tele, `UPDATE ${table} SET present=CASE WHEN ${key} IN (SELECT value FROM json_each(?)) THEN 1 ELSE 0 END WHERE thread_id=?`, JSON.stringify(ids), captured.id);
+      if (get(tele, `SELECT count(*) AS n FROM ${table} WHERE thread_id=? AND present=1`, captured.id).n !== ids.length) throw new Error('T3 frozen thread contains unrecorded facts');
+    }
+    run(tele, `WITH counts AS (SELECT group_key,count(*) AS n FROM t3_turn_item_facts WHERE thread_id=? AND present=1 GROUP BY group_key)
+      UPDATE t3_thread_tool_rollups SET live_n=coalesce((SELECT n FROM counts WHERE counts.group_key=t3_thread_tool_rollups.group_key),0) WHERE thread=?`, captured.id, captured.id);
   } else {
     writeThread(tele, captured.data, captured.full);
     if (captured.data.attr.deleted_at) run(tele, 'UPDATE t3_thread_attrs SET frozen=1 WHERE thread_id=?', captured.data.attr.thread_id);
@@ -233,7 +244,7 @@ export function verifyThreadArchived(telemetryDb, t3Db, threadId) {
   try {
     return transaction(telemetryDb, 'BEGIN IMMEDIATE', () => {
       const fail = reason => {
-        run(telemetryDb, 'DELETE FROM t3_archived_threads WHERE thread_id=? AND NOT EXISTS (SELECT 1 FROM t3_thread_attrs a WHERE a.thread_id=t3_archived_threads.thread_id AND a.frozen=1 AND a.deleted_at IS NOT NULL)', threadId);
+        run(telemetryDb, 'DELETE FROM t3_archived_threads WHERE thread_id=? AND NOT EXISTS (SELECT 1 FROM t3_thread_attrs a WHERE a.thread_id=t3_archived_threads.thread_id AND a.frozen=1)', threadId);
         return { ok: false, reason };
       };
       return transaction(t3Db, 'BEGIN', () => {
@@ -247,15 +258,16 @@ export function verifyThreadArchived(telemetryDb, t3Db, threadId) {
         const { attr, facts, providerFacts, runs } = data;
         if (facts.some(f => !ITEM_TYPES.has(f.item_type))) return fail('unsupported T3 item type');
         if (!attr.settled_at || !Number.isFinite(Date.parse(attr.settled_at)) ||
-            [...facts, ...providerFacts, ...runs].some(r => !TERMINAL.has(r.status))) return fail('thread is not settled and terminal');
+            [...facts, ...providerFacts].some(r => !TERMINAL.has(r.status)) || runs.some(r => r.status !== 'rolled_back' && !TERMINAL.has(r.status))) return fail('thread is not settled and terminal');
         if (facts.filter(f => f.eligible).length !== attr.item_count) return fail('eligible item count mismatch');
         const stored = get(telemetryDb, 'SELECT * FROM t3_thread_attrs WHERE thread_id=?', threadId);
-        const storedItems = rows(telemetryDb, 'SELECT * FROM t3_turn_item_facts WHERE thread_id=? AND present=1 ORDER BY turn_item_id', threadId);
+        const storedHistory = rows(telemetryDb, 'SELECT * FROM t3_turn_item_facts WHERE thread_id=? ORDER BY turn_item_id', threadId);
+        const storedItems = storedHistory.filter(f => f.present);
         const storedTurns = rows(telemetryDb, 'SELECT * FROM t3_provider_turn_facts WHERE thread_id=? AND present=1 ORDER BY provider_turn_id', threadId);
         const rollups = rows(telemetryDb, 'SELECT * FROM t3_thread_tool_rollups WHERE thread=? ORDER BY group_key', threadId);
         const items = [...facts].sort((a,b) => byId(a.turn_item_id, b.turn_item_id));
         if (!stored || !same(stored, attr) || !same(storedItems, items) || !same(storedTurns, providerFacts) ||
-            !same(rollups, expectedRollups(facts, attr))) return fail('thread history differs from live projection');
+            !same(rollups, expectedRollups(storedHistory, attr))) return fail('thread history differs from live projection');
         const manifest = { thread_id: threadId, archived_at: new Date().toISOString(), item_count: facts.length,
           items_sha256: sha(items), provider_turns_count: providerFacts.length, settled_at: attr.settled_at,
           snapshot_sequence: snapshot.last_sequence, identity: snapshot.identity, snapshot_sha256: sha([attr, items, providerFacts]) };
@@ -264,7 +276,7 @@ export function verifyThreadArchived(telemetryDb, t3Db, threadId) {
       });
     });
   } catch (e) {
-    try { run(telemetryDb, 'DELETE FROM t3_archived_threads WHERE thread_id=? AND NOT EXISTS (SELECT 1 FROM t3_thread_attrs a WHERE a.thread_id=t3_archived_threads.thread_id AND a.frozen=1 AND a.deleted_at IS NOT NULL)', threadId); } catch { return { ok: false, reason: 'archive verification failed and manifest could not be invalidated' }; }
+    try { run(telemetryDb, 'DELETE FROM t3_archived_threads WHERE thread_id=? AND NOT EXISTS (SELECT 1 FROM t3_thread_attrs a WHERE a.thread_id=t3_archived_threads.thread_id AND a.frozen=1)', threadId); } catch { return { ok: false, reason: 'archive verification failed and manifest could not be invalidated' }; }
     return { ok: false, reason: String(e.message ?? e) };
   }
 }

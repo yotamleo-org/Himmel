@@ -144,6 +144,9 @@ put scripts/other/alias.mjs 'import { DatabaseSync as D } from "node:sqlite";
 const file = join(process.env.HIMMEL_TELEMETRY_DB_DIR, "himmel-telemetry.db");
 const db = new D(file, { readonly: true });
 const reader = new D(file, { readOnly: true });'
+put scripts/other/api.mjs 'import { openTelemetryWriter as writer } from "../telemetry/db.mjs";
+const db = writer();'
+put scripts/other/options.mjs 'const db = new Database("himmel-telemetry.db", { metadata: { readonly: true } });'
 put scripts/other/w.py 'db = sqlite3.connect(
   "himmel-telemetry.db"
 )'
@@ -152,7 +155,7 @@ put scripts/other/w.sh 'sqlite3 \
 put scripts/other/go.sh 'source scripts/telemetry/read.mjs'
 lint
 want "telemetry writable opens and gate references refused" 1
-for f in scripts/state/w.cjs scripts/other/w.tsx scripts/other/w.py scripts/other/w.sh scripts/other/alias.mjs; do
+for f in scripts/state/w.cjs scripts/other/w.tsx scripts/other/w.py scripts/other/w.sh scripts/other/alias.mjs scripts/other/api.mjs scripts/other/options.mjs; do
     if has "TELEMETRY-DB-WRITE $f:"; then pass "telemetry $f found"; else fail "telemetry $f missing: $OUT"; fi
 done
 if has "TELEMETRY-GATE-ISOLATION scripts/other/go.sh:"; then pass "gate isolated"; else fail "gate not isolated: $OUT"; fi

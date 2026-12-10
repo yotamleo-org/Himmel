@@ -128,3 +128,22 @@ test('missing/incorrect count refuses watermark; missing row remains in history 
   ingestT3(env, { now: new Date(Date.parse(NOW) + 16 * 60_000) });
   assert.equal(tele.prepare("SELECT status FROM t3_turn_item_facts WHERE turn_item_id='orphan-item'").get().status, 'completed');
 });
+
+test('deletion captures final facts, then physical purge hides live counts without erasing verified history', t => {
+  const { env, db, reader, ingest, event } = fixture(t);
+  ingest();
+  const tele = openTelemetryWriter(env); t.after(() => tele.close());
+  db.exec("UPDATE orchestration_v2_projection_turn_items SET status='completed' WHERE turn_item_id='orphan-item'");
+  event(); ingest();
+  assert.equal(verifyThreadArchived(tele, reader, 'thread').ok, true);
+  db.exec(`UPDATE orchestration_v2_projection_turn_items SET status='failed' WHERE turn_item_id='item'; UPDATE orchestration_v2_projection_provider_turns SET payload_json='{"turnTokenUsage":{"inputTokens":42}}'; UPDATE orchestration_v2_projection_threads SET deleted_at=updated_at`);
+  event(); ingest();
+  assert.equal(tele.prepare("SELECT status FROM t3_turn_item_facts WHERE turn_item_id='item'").get().status, 'failed');
+  assert.equal(tele.prepare("SELECT input_tokens FROM t3_provider_turn_facts WHERE provider_turn_id='turn'").get().input_tokens, 42);
+  db.exec('DELETE FROM orchestration_v2_projection_turn_items; DELETE FROM orchestration_v2_projection_provider_turns; DELETE FROM orchestration_v2_projection_thread_item_counts; DELETE FROM orchestration_v2_projection_threads');
+  event(); ingest();
+  assert.equal(tele.prepare('SELECT count(*) AS n FROM t3_turn_item_facts').get().n, 2);
+  assert.equal(tele.prepare('SELECT count(*) AS n FROM t3_archived_threads').get().n, 1);
+  assert.equal(tele.prepare('SELECT sum(live_n) AS n FROM t3_thread_tool_rollups').get().n, 0);
+  assert.equal(tele.prepare('SELECT sum(n) AS n FROM t3_thread_tool_rollups').get().n, 2);
+});
