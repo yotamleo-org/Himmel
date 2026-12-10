@@ -8,7 +8,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOK="$SCRIPT_DIR/guard-chief-kill.sh"
 BASH_BIN="$(command -v bash)"
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-chief-kill.XXXXXX")" || exit 1
+# shellcheck source=../lib/himmel-tmp.sh
+. "$SCRIPT_DIR/../lib/himmel-tmp.sh"
+TMP="$(mktemp -d "$(himmel_tmp_root)/himmel-chief-kill.XXXXXX")" || exit 1
 trap 'chmod -R u+rwx "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 
 pass=0
