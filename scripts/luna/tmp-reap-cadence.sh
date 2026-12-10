@@ -37,7 +37,6 @@ fi
 case "$SUBCMD" in arm | status | disarm | lock) ;; *) echo "usage: tmp-reap-cadence.sh arm|status|disarm [--dry-run] | lock -- <command> [args]" >&2; exit 1 ;; esac
 
 cmd_lock() {
-  local rc=0 owner claimed tries=0
   mkdir -p "$(dirname "$LOCK")" || exit 1
   if [ -z "${TMP_REAP_CADENCE_NO_FLOCK:-}" ] && command -v flock >/dev/null 2>&1; then
     exec 9>"$LOCK" || exit 1
@@ -46,28 +45,9 @@ cmd_lock() {
     "$@" 9>&-
     exit $?
   fi
-  # prim-ok: portable try-lock for hosts without flock (macOS); with_lock would queue every hourly run behind a long one
-  until ln -s "$$" "$LOCK.l" 2>/dev/null; do
-    tries=$((tries + 1))
-    [ "$tries" -le 3 ] || { echo "tmp-reap-cadence: cannot take $LOCK.l; skipping this run"; exit 0; }
-    owner="$(readlink "$LOCK.l" 2>/dev/null)" || owner=""
-    [ -n "$owner" ] || continue
-    case "$owner" in
-      *[!0-9]*) ;;
-      *) if kill -0 "$owner" 2>/dev/null; then echo "tmp-reap-cadence: a previous run (pid $owner) holds $LOCK.l; skipping this run"; exit 0; fi ;;
-    esac
-    claimed="$LOCK.l.$$"
-    mv "$LOCK.l" "$claimed" 2>/dev/null || continue
-    if [ "$(readlink "$claimed" 2>/dev/null)" != "$owner" ]; then
-      ln -s "$(readlink "$claimed" 2>/dev/null)" "$LOCK.l" 2>/dev/null
-      rm -f "$claimed"
-      echo "tmp-reap-cadence: another run just took $LOCK.l; skipping this run"; exit 0
-    fi
-    rm -f "$claimed"
-  done
-  trap 'rm -f "$LOCK.l"' EXIT
-  "$@" || rc=$?
-  exit "$rc"
+  # prim-ok: a kernel try-lock through perl for hosts without flock (macOS), freed when the run dies; with_lock would queue every hourly run behind a long one
+  command -v perl >/dev/null 2>&1 || { echo "ERR tmp-reap-cadence: neither flock nor perl is on PATH; refusing to run unlocked" >&2; exit 1; }
+  exec perl -e 'use Fcntl qw(:flock); $^F = 255; open(my $fh, ">>", shift) or exit 1; flock($fh, LOCK_EX | LOCK_NB) or do { print "tmp-reap-cadence: a previous run holds the lock; skipping this run\n"; exit 0 }; exec { $ARGV[0] } @ARGV or exit 126' "$LOCK" "$@"
 }
 
 priority_prefix() {

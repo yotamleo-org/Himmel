@@ -161,29 +161,32 @@ if command -v flock >/dev/null 2>&1; then
     run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
     [ "$(wc -l <"$RAN" | tr -d ' ')" = 2 ] && pass "the lock frees when its holder ends" || fail "the lock frees when its holder ends" "$(cat "$RAN")"
 else
-    pass "(no flock on this host: the flock path is skipped, the mkdir fallback below covers it)"
+    pass "(no flock on this host: the flock path is skipped, the perl fallback below covers it)"
 fi
 export TMP_REAP_CADENCE_NO_FLOCK=1
 BASE_RAN="$(wc -l <"$RAN" | tr -d ' ')"
-LOCKL="$TMP_REAP_CADENCE_LOCK.l"
-sleep 20 &
+bash "$SCRIPT" lock -- sleep 20 &
 LIVE_PID=$!
-ln -s "$LIVE_PID" "$LOCKL"
-run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
+i=0
+while [ "$i" -lt 50 ]; do
+    run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
+    case "$OUT" in *skipping*) break ;; esac
+    sleep 0.1; i=$((i+1))
+done
+BASE_RAN="$(wc -l <"$RAN" | tr -d ' ')"
 assert_rc "no flock: a live holder skips the run, rc 0" 0 "$RC"
-assert_contains "no flock: the skip names the holder" "pid $LIVE_PID" "$OUT"
+assert_contains "no flock: the skip is reported" "skipping this run" "$OUT"
+run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
 [ "$(wc -l <"$RAN" | tr -d ' ')" = "$BASE_RAN" ] && pass "no flock: the skipped run did not execute" || fail "no flock: the skipped run did not execute" "$(cat "$RAN")"
 kill "$LIVE_PID" 2>/dev/null
 wait "$LIVE_PID" 2>/dev/null
 run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
-assert_rc "no flock: a dead holder's lock is taken over" 0 "$RC"
-[ "$(wc -l <"$RAN" | tr -d ' ')" = "$((BASE_RAN + 1))" ] && pass "no flock: the stale lock did not block the run" || fail "no flock: the stale lock did not block the run" "$(cat "$RAN")"
-[ ! -L "$LOCKL" ] && pass "no flock: the lock is released on exit" || fail "no flock: the lock is released on exit"
-ln -s junk "$LOCKL"
-run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
-assert_rc "no flock: an unreadable owner's lock is taken over" 0 "$RC"
-[ "$(wc -l <"$RAN" | tr -d ' ')" = "$((BASE_RAN + 2))" ] && pass "no flock: the unreadable-owner lock did not block the run" || fail "no flock: the unreadable-owner lock did not block the run" "$(cat "$RAN")"
-[ ! -L "$LOCKL" ] && [ -z "$(ls "$LOCKL".* 2>/dev/null)" ] && pass "no flock: no claim link is left behind" || fail "no flock: no claim link is left behind"
+assert_rc "no flock: the lock frees when its holder ends" 0 "$RC"
+[ "$(wc -l <"$RAN" | tr -d ' ')" = "$((BASE_RAN + 1))" ] && pass "no flock: the freed lock ran the command" || fail "no flock: the freed lock ran the command" "$(cat "$RAN")"
+run lock -- sh -c 'exit 7'
+assert_rc "no flock: the command's exit code passes through" 7 "$RC"
+run lock -- /nonexistent/tmp-reap-cmd
+assert_rc "no flock: a command that cannot start exits 126" 126 "$RC"
 unset TMP_REAP_CADENCE_NO_FLOCK
 
 echo "== failure paths =="
