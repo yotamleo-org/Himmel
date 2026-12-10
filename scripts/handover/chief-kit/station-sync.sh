@@ -294,7 +294,21 @@ if [ -n "$behind" ]; then val="BEHIND:$behind"; echo "STATION=BEHIND:$behind"
 else val="ok"; echo "STATION=OK"
 fi
 mkdir -p "$(dirname "$STATE")" 2>/dev/null && printf '%s\n' "$val" > "$STATE" 2>/dev/null
-case " $heal_want " in *" usage_compute "*) ;; *) [ -z "$HEAL" ] || exit 0 ;; esac
+case " $heal_want " in
+    *" usage_compute "*) ;;
+    *) if [ -n "$HEAL" ]; then
+           kept="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || kept="" # swallow-ok: an unreadable registry keeps the state as the heal wrote it
+           while IFS=' ' read -r k_sev k_id _; do
+               [ "$k_sev" = CRITICAL ] || continue
+               case ",$val," in *",${k_id}_stale,"*) continue ;; esac
+               case "$val" in ok) val="BEHIND:${k_id}_stale" ;; *) val="$val,${k_id}_stale" ;; esac
+           done <<EOF
+$kept
+EOF
+           printf '%s\n' "$val" | atomic_write "$STATE"
+           exit 0
+       fi ;;
+esac
 
 release_sync_lock() { exec 9>&-; }
 USAGE_TERM_TIMEOUT_SECONDS=180

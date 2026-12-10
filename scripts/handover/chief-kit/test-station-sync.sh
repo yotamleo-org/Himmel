@@ -690,6 +690,13 @@ state_health_record "$W/health" usage 0 built
 heal "ok" "$W/ver-current"
 contains "46 a heal of a healthy ok station stays out" "$out" "SKIP heal not-behind"
 check "46 and runs no build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
+age_store 600; : > "$W/no-such-cache-history"; touch -d "7200 seconds ago" "$W/no-such-cache-history"
+rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"
+heal "BEHIND:cache_health_stale,jira_cli" "$W/ver-heal-behind"
+contains "48 a heal of a non-usage step runs it" "$calls" "update --only jira_cli"
+contains "48 and keeps the stale cache_health marker in the state" "$(cat "$SS_STATE")" "cache_health_stale"
+check "48 and runs no usage build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
+rm -f "$W/no-such-cache-history"
 rm -rf "$HIMMEL_USAGE_STORE"
 unset SS_STATE_HEALTH_REGISTRY
 
