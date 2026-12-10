@@ -3258,7 +3258,7 @@ for key in set(re.findall(r"\[([A-Z][A-Z0-9]*-[0-9]+)\]", log.stdout)) - owners:
         head = open(os.path.join(os.environ["CT_MIRROR"], key + ".md"), encoding="utf-8").read(512)
     except FileNotFoundError:
         continue
-    field = {k: json.loads(v) for k, v in re.findall(r"^(type|status): (.*)$", head, re.M)}
+    field = {k: json.loads(v) for k, v in re.findall(r"^(type|status): (.*)$", head.split("\n---")[0], re.M)}
     if str(field.get("status", "")).strip().lower() == "in progress" and field.get("type") not in ("Epic", "Sub-task"):
         stalled += 1
 print(stalled)

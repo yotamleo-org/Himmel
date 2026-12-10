@@ -1295,6 +1295,7 @@ ct_mk 12005 "In Progress"
 ct_mk 12006 "To Do"
 ct_mk 12007 "Done"
 ct_mk 12008 "In Progress"
+printf 'status: "Done"\ntype: not json\n' >> "$ct_m/$KP-12008.md"
 printf 'cloud\t%s-12005\tx\n' "$KP" >"$ct_b/cloud-sessions.tsv"
 ct_tick() { STUB_PR_ROWS="$ct_pr" NEXT_DISPATCH_MIRROR="$ct_m" NEXT_DISPATCH_GIT_DIR="$ct_git" NEXT_DISPATCH_MAIN_REF="${CT_REF:-main}" TICK_LEAKS_PROBE="$W/lk-probe-0.sh" TOKEN='' bash "$SUT" --doc "$ct_b/chief.md" 2>/dev/null; }
 ct_f() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p"; }
