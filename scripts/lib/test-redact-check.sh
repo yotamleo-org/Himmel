@@ -55,6 +55,17 @@ while [ "$i" -lt "${#names[@]}" ]; do
     i=$((i+1))
 done
 
+echo "== every shared fixture row: redact_check flags a row that redact() changes and passes one it keeps =="
+TAB=$(printf '\t')
+while IFS="$TAB" read -r fin fwant; do
+    case "$fin" in ''|'#'*) continue ;; esac
+    printf '%s\n' "$fin" | bash -c '. "$1" && redact_check' _ "$LIB" >/dev/null 2>&1
+    rc=$?
+    if [ "$fin" = "$fwant" ]; then want_flag=no; else want_flag=yes; fi
+    got_flag=no; [ "$rc" -ge 10 ] && got_flag=yes
+    if [ "$got_flag" = "$want_flag" ]; then pass "redact_check on fixture: $fin"; else fail "redact_check on fixture: $fin" "rc=$rc want flagged=$want_flag"; fi
+done < "$REPO_ROOT/scripts/lib/redact-flag-fixtures.tsv"
+
 echo "== a 300 kB stdin with one token at the end =="
 { i=0; while [ "$i" -lt 3000 ]; do printf '%0100d\n' 0; i=$((i+1)); done; printf 'ghp_%s\n' "$(rep q 36)"; } > "$tmp/big.txt"
 check "the token at the end of 300 kB matches" 10 "shape=gh precision=high" < "$tmp/big.txt"

@@ -39,8 +39,8 @@ REDACT_SHAPE_RE=(
     'xox[baprs]-[A-Za-z0-9-]{10,}'
     '[0-9]{8,10}:[A-Za-z0-9_-]{35}'
     '([Bb]earer) [A-Za-z0-9._-]{20,}'
-    "$_redact_flag"'"(\\.|[^"\\])*"'
-    "$_redact_flag""'[^']*'"
+    "$_redact_flag"'"(\\.|[^"\\])*"[^[:space:]]*'
+    "$_redact_flag""'[^']*'[^[:space:]]*"
     "$_redact_flag"'"(\\.|[^"\\])*\\?$'
     "$_redact_flag""'[^']*\$"
     "$_redact_kw"'([\"'"'"']?[[:space:]]*[:=][[:space:]]*)\"[^\"]*\"'
