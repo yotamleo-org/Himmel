@@ -762,19 +762,17 @@ echo "$L"
 }
 want_linted() { local n=$1 f; shift; for f in "$@"; do linted "$f" || { bad "$n: $f was not linted"; return; }; done; ok "$n: linted $*"; }
 want_skipped() { local n=$1 f; shift; for f in "$@"; do ! linted "$f" || { bad "$n: $f was linted despite a cache hit"; return; }; done; ok "$n: skipped $*"; }
-ALLSH="scripts/zzc/a.sh scripts/zzc/b.sh scripts/zzc/c.sh scripts/zzc/lib/l.sh"
+ALLSH=(scripts/zzc/a.sh scripts/zzc/b.sh scripts/zzc/c.sh scripts/zzc/lib/l.sh)
 
 cache_fixture; csweep; rc=$?
 [ "$rc" -eq 0 ] && ok "cache_cold: rc 0" || bad "cache_cold: want rc 0, got $rc"
-# shellcheck disable=SC2086
-want_linted cache_cold $ALLSH
+want_linted cache_cold "${ALLSH[@]}"
 NSH=$(git ls-files '*.sh' | wc -l | tr -d ' ')
 [ -f "$CACHE/clean.keys" ] && [ "$(grep -c -E '^[0-9a-f]{64}$' "$CACHE/clean.keys")" -eq "$NSH" ] \
   && ok "cache_cold: every shell root's clean key is recorded" || bad "cache_cold: cache is: $(cat "$CACHE/clean.keys" 2>&1 | head -3 | tr '\n' '|')"
 csweep; rc=$?
 [ "$rc" -eq 0 ] && ok "cache_warm: rc 0" || bad "cache_warm: want rc 0, got $rc"
-# shellcheck disable=SC2086
-want_skipped cache_warm $ALLSH
+want_skipped cache_warm "${ALLSH[@]}"
 grep -q "skipped $NSH of $NSH shell roots" "$T/sweep.err" && ok "cache_warm: the skip is reported" || bad "cache_warm: no skip report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
 cp "$CACHE/clean.keys" "$T/clean.keys.good"
 
@@ -800,8 +798,7 @@ w .pre-commit-config.yaml 'repos:
     hooks:
       - id: shellcheck
 '; csweep
-# shellcheck disable=SC2086
-want_linted cache_version $ALLSH
+want_linted cache_version "${ALLSH[@]}"
 
 cache_fixture; csweep
 w .pre-commit-config.yaml 'repos:
@@ -811,33 +808,28 @@ w .pre-commit-config.yaml 'repos:
       - id: shellcheck
         args: [--severity=style]
 '; csweep
-# shellcheck disable=SC2086
-want_linted cache_hook_args $ALLSH
+want_linted cache_hook_args "${ALLSH[@]}"
 
 cache_fixture; csweep
 w .shellcheckrc 'external-sources=true
 disable=SC2034
 '; csweep
-# shellcheck disable=SC2086
-want_linted cache_rcfile $ALLSH
+want_linted cache_rcfile "${ALLSH[@]}"
 
 cache_fixture; csweep
 : > "$T/stub.log"
 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_OPTS=--severity=style SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"
-# shellcheck disable=SC2086
-want_linted cache_env_flags $ALLSH
+want_linted cache_env_flags "${ALLSH[@]}"
 
 cache_fixture
 : > "$T/stub.log"
 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SKIP=shellcheck SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"
-# shellcheck disable=SC2086
-want_linted cache_skip_env $ALLSH
+want_linted cache_skip_env "${ALLSH[@]}"
 grep -q 'SKIP is set' "$T/sweep.err" && ok "cache_skip_env: a set SKIP turns the cache off" || bad "cache_skip_env: no SKIP report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
 [ ! -e "$CACHE/clean.keys" ] && ok "cache_skip_env: a skipped hook records no clean key" || bad "cache_skip_env: a skipped run wrote the cache"
 csweep; rc=$?
 [ "$rc" -eq 0 ] && ok "cache_skip_env: the next plain run is still fine" || bad "cache_skip_env: want rc 0, got $rc"
-# shellcheck disable=SC2086
-want_linted cache_skip_env_plain $ALLSH
+want_linted cache_skip_env_plain "${ALLSH[@]}"
 
 cache_fixture; csweep
 w .pre-commit-config.yaml 'repos:
@@ -846,15 +838,13 @@ w .pre-commit-config.yaml 'repos:
       hooks:
         - id: shellcheck
 '; csweep
-# shellcheck disable=SC2086
-want_linted cache_indented_config $ALLSH
+want_linted cache_indented_config "${ALLSH[@]}"
 grep -q 'no shellcheck-py hook block' "$T/sweep.err" && ok "cache_indented_config: an unreadable hook block turns the cache off" || bad "cache_indented_config: no report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
 
 cache_fixture; csweep
 cp "$SPR" "$T/spr-copy.sh"; printf 'true\n' >> "$T/spr-copy.sh"
 CSPR="$T/spr-copy.sh" csweep
-# shellcheck disable=SC2086
-want_linted cache_script_edit $ALLSH
+want_linted cache_script_edit "${ALLSH[@]}"
 
 cache_fixture; w scripts/zzc/f.sh '#!/usr/bin/env bash
 echo FAILME
@@ -881,8 +871,7 @@ corrupt_case() {
   corrupt_apply "$2"
   csweep; rc=$?
   [ "$rc" -eq 0 ] && ok "$name: rc 0" || bad "$name: want rc 0, got $rc"
-  # shellcheck disable=SC2086
-  want_linted "$name" $ALLSH
+  want_linted "$name" "${ALLSH[@]}"
   grep -q 'malformed' "$T/sweep.err" && ok "$name: the corrupt cache is reported" || bad "$name: no corrupt-cache report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
 }
 corrupt_apply() {
@@ -898,8 +887,7 @@ corrupt_apply() {
 for c in junk tail short nul nohdr dir; do corrupt_case "cache_corrupt_$c" "$c"; done
 cache_fixture; csweep; corrupt_apply junk; csweep; rc1=$?; csweep; rc2=$?
 [ "$rc1" -eq 0 ] && [ "$rc2" -eq 0 ] && ok "cache_selfheal: both sweeps exit 0" || bad "cache_selfheal: rc $rc1 then $rc2"
-# shellcheck disable=SC2086
-want_skipped cache_selfheal $ALLSH
+want_skipped cache_selfheal "${ALLSH[@]}"
 
 cache_fixture; csweep
 git ls-files '*.sh' > "$T/clist"; : > "$T/stub.log"
