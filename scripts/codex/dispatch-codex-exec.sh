@@ -186,6 +186,7 @@ _preserve_job_file() {
 
 # shellcheck disable=SC2329,SC2317 # invoked indirectly via `trap ... EXIT`
 _dispatch_cleanup() {
+    trap '' TERM INT HUP
     if [ -n "$PROBE_PID" ]; then
         proc_tree_terminate "$PROBE_PID" 0 >&2
         PROBE_PID=""
