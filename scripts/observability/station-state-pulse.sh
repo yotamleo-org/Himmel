@@ -179,6 +179,7 @@ timer_enabled() { unit_active && "$SC" --user is-enabled "$UNIT_BASE.timer" >/de
 
 render_unit() {
     local src="$1" root="$2" line out=""
+    # read-sink-ok: both callers pass a fixed unit template under the git-resolved checkout, never an argv or env path
     while IFS= read -r line || [ -n "$line" ]; do out+="${line//@HIMMEL_ROOT@/${root//%/%%}}"$'\n'; done < "$src"
     printf '%s' "$out"
 }

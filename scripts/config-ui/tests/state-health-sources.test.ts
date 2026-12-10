@@ -1,3 +1,4 @@
+// Promise: the health page reads the periodic state-store rows from the registry, and a stale, failing or unreadable store shows as a CRITICAL or WARN finding instead of reading healthy.
 import { test, expect } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
