@@ -358,14 +358,21 @@ The himmel *plugins* depend on **how the marketplace was registered**:
   has nothing to fetch over the network; `autoUpdate` only **re-syncs plugins
   from the on-disk dir**, which changes only when you `git pull`. So with the
   default setup, **everything is pull-gated**, plugins included.
-- **Direct-install path** (`claude plugin marketplace add yotamleo-org/Himmel`) uses a
-  **github** source. There `autoUpdate` pulls a separate Claude-managed clone from
-  GitHub, so *plugin* updates arrive without pulling your working checkout, but
-  the core hooks and commands still run from your checkout and **still need a
-  pull**. Every PR that changes a plugin bumps that plugin's version,
-  and Claude Code replaces its cached copy only when the version
-  differs, so a plugin change on `main` reaches this install as soon as it
-  merges. Pin the marketplace source to a release tag to get exactly a release.
+- **Direct-install path** (`claude plugin marketplace add /path/to/Himmel/marketplace`,
+  run once from inside a session as `/plugin marketplace add ...`) registers the
+  `marketplace/` directory of a clone, so it is also a local **`directory`**
+  source and **pull-gated** the same way. The manifest lives under `marketplace/`,
+  not the repo root, so registering the bare GitHub name
+  (`claude plugin marketplace add yotamleo-org/Himmel`) fails with "Marketplace
+  file not found". Every PR that changes a plugin bumps that plugin's version,
+  and Claude Code replaces its cached copy only when the version differs, so a
+  plugin change reaches this install after you `git pull` the clone.
+- **GitHub source with a `path`**: declare the marketplace in
+  `extraKnownMarketplaces` with the entry `"himmel": { "source": { "source": "github",
+  "repo": "yotamleo-org/Himmel", "path": "marketplace/.claude-plugin/marketplace.json" } }`
+  instead of adding a local path ([field shape](https://code.claude.com/docs/en/plugins/marketplace-reference.md#fields-by-type);
+  not run live by himmel). That source is fetched from GitHub, so it is not
+  pull-gated the way the local-path forms are.
 
 Either way: **a `git pull` is required for the full update; `autoUpdate` never
 covers the core hooks.**

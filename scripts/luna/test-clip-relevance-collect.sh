@@ -115,5 +115,24 @@ check "no digest dir, no ledger and no seen file still collects" '[ "$rc" = 0 ] 
 python3 -I "$COL" collect --vault "$TMP/no-vault" --failure-dir "$FR" --cr-ledger "$LEDGER" --today "$TODAY" >"$TMP/out5" 2>&1; rc=$?
 check "a vault with no evidence folder is an error (rc 2)" '[ "$rc" = 2 ] && grep -q "no evidence folder" "$TMP/out5"'
 
+echo "8. the vault comes from the station conf when no flag and no env name it"
+CCF="$TMP/cconf"; mkdir -p "$CCF/only" "$CCF/empty" "$CCF/home" "$CCF/other-vault/Clippings/_evidence"
+printf 'LUNA_VAULT_PATH=%s   # note\n' "$V" >"$CCF/only/himmel.conf"
+printf -- '---\ntitle: Synthetic env clip\nsource: https://example.invalid/e\ntype: tweet\ntriaged_at: 2026-11-19\n---\n\nenv body\n' >"$CCF/other-vault/Clippings/_evidence/clip-env.md"
+cvault() {
+    ( cd "$CCF" && unset LUNA_VAULT_PATH; [ -z "${C_ENV_VAULT:-}" ] || export LUNA_VAULT_PATH="$C_ENV_VAULT"
+      export HOME="$CCF/home" HIMMEL_CONFIG_DIR="$1"; shift
+      python3 -I "$COL" collect --failure-dir "$FR" --cr-ledger "$LEDGER" --today "$TODAY" "$@" ) 2>&1
+}
+cvault "$CCF/empty" --vault "$V" >"$TMP/c-ref" 2>&1
+cvault "$CCF/only" >"$TMP/c-conf" 2>&1; rc=$?
+check "conf only: collect without --vault reads the conf vault, the note cut" '[ "$rc" = 0 ] && [ -s "$TMP/c-ref" ] && cmp -s "$TMP/c-conf" "$TMP/c-ref" && grep -q "^path: Clippings/_evidence/clip-hostile.md$" "$TMP/c-conf"'
+C_ENV_VAULT="$CCF/other-vault" cvault "$CCF/only" >"$TMP/c-env" 2>&1
+check "env wins over the conf" 'grep -q "^path: Clippings/_evidence/clip-env.md$" "$TMP/c-env" && ! grep -q "clip-hostile.md" "$TMP/c-env"'
+C_ENV_VAULT="$CCF/other-vault" cvault "$CCF/only" --vault "$V" >"$TMP/c-arg" 2>&1
+check "an explicit --vault wins over the env and the conf" 'cmp -s "$TMP/c-arg" "$TMP/c-ref"'
+cvault "$CCF/empty" >"$TMP/c-none" 2>&1; rc=$?
+check "neither set reads <HOME>/Documents/luna (rc 2, no evidence folder there)" '[ "$rc" = 2 ] && grep -q "no evidence folder: $CCF/home/Documents/luna/Clippings/_evidence" "$TMP/c-none"'
+
 echo "test-clip-relevance-collect: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
