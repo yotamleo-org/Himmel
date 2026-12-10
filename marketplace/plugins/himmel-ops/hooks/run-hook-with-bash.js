@@ -1344,6 +1344,8 @@ function scrubbedGitEnv() {
   return env;
 }
 
+const NEVER_SKIP_OUTSIDE_HIMMEL = new Set([READINESS_GUARD, 'guard-chief-kill.sh']);
+
 function gitOut(dir, args) {
   const run = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], env: scrubbedGitEnv() }); // git-env-ok: env from scrubbedGitEnv() drops every GIT_* redirect var
   if (run.error) return { unknown: true };
@@ -1415,6 +1417,25 @@ function inHimmelScope(dir) {
   }
 }
 
+function resolveMissingGuard(hookScript, failClosedWhen, failClosedActive) {
+  if (!failClosedActive) process.exit(0);
+  const input = readAllStdin();
+  const missingInput = parseJsonObject(input);
+  const projectDir = resolveProjectDir(missingInput);
+  const payloadCwd = missingInput && typeof missingInput.cwd === 'string' ? missingInput.cwd : '';
+  const emptyPrefix = !process.env.CLAUDE_PROJECT_DIR && hookScript.startsWith('/scripts/hooks/');
+  if (emptyPrefix && fs.existsSync(path.join(projectDir, hookScript))) return { script: path.join(projectDir, hookScript), input };
+  const hookName = path.basename(hookScript, path.extname(hookScript));
+  const local = pluginLocalCopy(path.basename(hookScript));
+  if (local) return { script: local, input };
+  if (!NEVER_SKIP_OUTSIDE_HIMMEL.has(path.basename(hookScript)) && !inHimmelScope(projectDir) && !inHimmelScope(payloadCwd)) {
+    process.stderr.write(`${hookName}: not a himmel project (${projectDir}) - ${failClosedWhen.display} guard skipped\n`);
+    process.exit(0);
+  }
+  process.stderr.write(`${hookName}: hook script missing while ${failClosedWhen.display} (stale checkout?) - failing closed\n`);
+  process.exit(2);
+}
+
 function main() {
   let parsed;
   try {
@@ -1434,25 +1455,9 @@ function main() {
   const failClosedActive = Boolean(failClosedWhen) && process.env[failClosedWhen.name] === failClosedWhen.value;
   let input = null;
   if (optional && !fs.existsSync(hookScript)) {
-    const emptyPrefix = !process.env.CLAUDE_PROJECT_DIR && hookScript.startsWith('/scripts/hooks/');
-    if (!failClosedActive && !emptyPrefix) process.exit(0);
-    input = readAllStdin();
-    const projectDir = resolveProjectDir(parseJsonObject(input));
-    if (emptyPrefix && fs.existsSync(path.join(projectDir, hookScript))) hookScript = path.join(projectDir, hookScript);
-    if (!fs.existsSync(hookScript)) {
-      if (!failClosedActive) process.exit(0);
-      const hookName = path.basename(hookScript, path.extname(hookScript));
-      const local = pluginLocalCopy(path.basename(hookScript));
-      if (local) {
-        hookScript = local;
-      } else if (path.basename(hookScript) !== READINESS_GUARD && !inHimmelScope(projectDir)) {
-        process.stderr.write(`${hookName}: not a himmel project (${projectDir}) - ${failClosedWhen.display} guard skipped\n`);
-        process.exit(0);
-      } else {
-        process.stderr.write(`${hookName}: hook script missing while ${failClosedWhen.display} (stale checkout?) - failing closed\n`);
-        process.exit(2);
-      }
-    }
+    const resolved = resolveMissingGuard(hookScript, failClosedWhen, failClosedActive);
+    hookScript = resolved.script;
+    input = resolved.input;
   }
 
   hookArgs[0] = hookScript;

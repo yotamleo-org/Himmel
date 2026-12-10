@@ -5159,11 +5159,51 @@ test('scope C6: a git lookup that finds the common dir but cannot find a work tr
   }
 });
 
+test('scope D1 and D2: a foreign project dir with the payload cwd inside himmel never skips', () => {
+  const fx = scopeFixture();
+  try {
+    for (const cwd of [fx.himmel, fx.sibling]) {
+      const run = scopeRun(fx, { cwd, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', project: fx.foreign });
+      assert.equal(run.status, 2, `${cwd}: ${run.stderr}`);
+      assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope D3: a foreign project dir with a missing or relative payload cwd fails closed', () => {
+  const fx = scopeFixture();
+  try {
+    const relative = scopeRun(fx, { cwd: 'relative/dir', flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', project: fx.foreign });
+    assert.equal(relative.status, 2, relative.stderr);
+    const missing = spawnSync(process.execPath, [LAUNCHER, '--optional', '--fail-closed-when', 'HIMMEL_CONSOLE=1', join(fx.foreign, 'scripts', 'hooks', 'guard-chief-foreground.sh')], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, HIMMEL_REPO: fx.himmel, CLAUDE_PROJECT_DIR: fx.foreign, HIMMEL_CONSOLE: '1' },
+      input: '{}',
+    });
+    assert.equal(missing.status, 2, missing.stderr);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope D4: the chief kill guard protects the station, so it is never skipped outside himmel', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-kill.sh' });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-kill', 'HIMMEL_CONSOLE=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
 test('scope C3: without the skip step N1 and N2 fail, so the rows can fail', () => {
   const fx = scopeFixture();
   try {
     const source = readFileSync(LAUNCHER, 'utf8');
-    const mutated = source.replace(' && !inHimmelScope(projectDir))', ' && false)');
+    const mutated = source.replace(' && !inHimmelScope(projectDir) && !inHimmelScope(payloadCwd))', ' && false)');
     assert.notEqual(mutated, source, 'the skip step is present to remove');
     const dir = join(fx.root, 'mutant');
     mkdirSync(dir);
