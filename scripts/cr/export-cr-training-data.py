@@ -414,9 +414,15 @@ def extract_surrounding_context(file_text, target_line, max_chars=4200):
         blocks.append("\n".join(merged_fmt))
 
     joined = scrub_text("\n".join(blocks))
-    if len(joined) > max_chars:
-        return joined[:max_chars]
-    return joined
+    if len(joined) <= max_chars:
+        return joined
+    kept = list(range(func_start, window_end + 1))
+    while len(kept) > 1:
+        kept.remove(max(kept, key=lambda i: (abs(i - line_no), i)))
+        joined = scrub_text("\n".join(f"{i}: {lines[i - 1]}" for i in kept))
+        if len(joined) <= max_chars:
+            return joined
+    return scrub_text(f"{line_no}: {lines[line_no - 1]}")[:max_chars]
 
 
 def extract_diff_hunk(base_text, head_text, rel_path, target_line, max_chars=3600):
@@ -894,6 +900,14 @@ def read_authorised_ledger(ledger_path):
         raise ExportError("amend authorisation filter unavailable; ledger amends cannot be trusted") from None
 
 
+def pick_round_scope(scopes, finding_ts):
+    """Return the latest round-scope row recorded at or before the finding, else the latest row."""
+    if not scopes:
+        return None
+    earlier = [s for s in scopes if str(s.get("ts") or "") and str(s["ts"]) <= finding_ts]
+    return max(reversed(earlier), key=lambda s: str(s["ts"])) if finding_ts and earlier else scopes[-1]
+
+
 def in_increment_flag(value):
     """Map a stamped increment value to True (in), False (outside-delta, pre-existing) or None."""
     if value == "in":
@@ -965,7 +979,7 @@ def export_dataset(
                 r["responding_model"]
             )
         elif kind == "round-scope" and r.get("head"):
-            round_scopes[(r.get("branch") or "", r["head"])] = r
+            round_scopes.setdefault((r.get("branch") or "", r["head"]), []).append(r)
 
     candidate_refs = set()
     for r in raw_rows:
@@ -1033,8 +1047,10 @@ def export_dataset(
                 stats["excluded_duplicate"] += 1
                 continue
 
-            rscope = round_scopes.get((r.get("branch") or "", raw_head)) or round_scopes.get(
-                (r.get("branch") or "", head_sha)
+            rscope = pick_round_scope(
+                round_scopes.get((r.get("branch") or "", raw_head))
+                or round_scopes.get((r.get("branch") or "", head_sha)),
+                str(r.get("ts") or ""),
             )
             base_sha = None
             round_num = int(eff.get("round") or 0)
