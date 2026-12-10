@@ -255,6 +255,7 @@ test("guardOf accepts an underscore guard name and maps the known prose shapes t
   expect(guardOf("You are a subagent (worker) — a Bash call with run_in_background:true is DENIED")).toBe("block-subagent-park");
   expect(guardOf("Refusing a repeat: this exact command was already denied 2 times")).toBe("guard-identical-denied-retry");
   expect(guardOf("Automated review pending for fix/x. Run /pr-check first.")).toBe("check-cr-marker-on-pr-create");
+  expect(guardOf("bus store-deny: reads the bus store. himmel-bus keeps its store off-limits.")).toBe("guard-bus-store");
 });
 
 test("negative: plain prose words and unknown prose are not taken for a guard name", () => {

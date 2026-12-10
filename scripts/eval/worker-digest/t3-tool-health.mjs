@@ -3,7 +3,7 @@ const DRIVER_PROFILE = { claudeagent: 'claude', codex: 'codex', antigravity: 'an
 const GUARD = /^(?:⛔\s*|BLOCKED:\s*)?([a-z][a-z0-9]*(?:-[a-z0-9]+)+(?=[:\s]|$)|[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*(?=:))/;
 const PROSE = [[/^BLOCKED: unwatch_pull_request refused\b/, 'block-t3code-unwatch-open-pr'],
   [/^You are a subagent \(worker\) — /, 'block-subagent-park'], [/^Refusing a repeat:/, 'guard-identical-denied-retry'],
-  [/^Automated review pending for /, 'check-cr-marker-on-pr-create']];
+  [/^Automated review pending for /, 'check-cr-marker-on-pr-create'], [/^bus store-deny:/, 'guard-bus-store']];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 const GENERIC_TOOL = new Set(['tool', 'other', 'unknown']);
