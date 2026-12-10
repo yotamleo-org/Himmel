@@ -132,6 +132,10 @@ pw_w scripts/cr/prefilter-rerank.py '#!/usr/bin/env python3\nimport argparse\np 
 STUB_BODY="$COV" pw_run full
 contains "17b a flag declared on the line after add_argument( is seen" "$out" "scripts/cr/prefilter-rerank.py adds --shadow-log"
 
+pw_w scripts/cr/prefilter-rerank.py '#!/usr/bin/env python3\nimport argparse\np = argparse.ArgumentParser(\n    description="see --other-tool for more",\n)\np.add_argument("--model")\nprint(p.parse_args())\n'; pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a flag named in an ArgumentParser( description is not a new flag" "$out" "[PASS] 17b. modified-script wiring"
+
 pw_w scripts/cr/panel-first-pass.sh '#!/usr/bin/env bash\nset -u\npython3 -I scripts/cr/prefilter-rerank.py --model m\ncase x in\n  "--shadow-log") shift ;;\nesac\n'; pw_pr
 STUB_BODY="$COV" pw_run full
 contains "17b a double-quoted case arm flag is seen" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"

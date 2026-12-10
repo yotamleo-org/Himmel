@@ -1715,7 +1715,7 @@ check_proof_bar() {
     probs=$(printf '%s' "$out" | jq -r '.problems[]')
     lint_out=$(printf '%s' "$out" | jq -c '{proofs: .proofs}' | python3 -I "$SELF_DIR/proof-bar-lint.py" 2>/dev/null) || lint_rc=$?  # swallow-ok: rc 1 is the problems, a higher rc FAILs below
     if [ "$lint_rc" -gt 1 ] || { [ "$lint_rc" -eq 1 ] && [ -z "$lint_out" ]; }; then
-        echo "[FAIL] 7b. proof bar not checked (proof-bar-lint.py exited $lint_rc and printed no problem)"
+        echo "[FAIL] 7b. proof bar not checked (proof-bar-lint.py exited $lint_rc without a usable problem list)"
         mark_fail
         return 0
     fi
@@ -2684,8 +2684,8 @@ C17B_FLAGS_AWK="$C17B_PARSER_AWK"'
         k = split(t[2], names, ",")
         for (i = 1; i <= k; i++) { sub(/:+$/, "", names[i]); if (names[i] ~ /^[a-z][a-z0-9-]+$/) print c "--" names[i] }
     }
-    isp = parser(l) || pend[c]
-    pend[c] = parser(l) && l ~ /\([[:space:]]*$/
+    isp = parser(l) || (pend[c] && l ~ /^[[:space:]]*[^[:alnum:][:space:]]?--[a-z]/)
+    pend[c] = l ~ /(add_argument|\.option)\([[:space:]]*$/
     if (!isp) next
     if (arm(l)) { match(l, /^[[:space:]]*[-A-Za-z0-9=*|"[:space:]]+\)/); l = substr(l, RSTART, RLENGTH) }
     while (match(l, /--[a-z][a-z0-9-]+/)) { print c substr(l, RSTART, RLENGTH); l = substr(l, RSTART + RLENGTH) }
@@ -2693,7 +2693,7 @@ C17B_FLAGS_AWK="$C17B_PARSER_AWK"'
 # shellcheck disable=SC2016  # awk program text
 C17B_SELFUSE_AWK="$C17B_PARSER_AWK"'
 /^[[:space:]]*(#|\/\/)/ { next }
-{ isp = parser($0) || pend; pend = parser($0) && $0 ~ /\([[:space:]]*$/ }
+{ isp = parser($0) || (pend && $0 ~ /^[[:space:]]*[^[:alnum:][:space:]]?--[a-z]/); pend = $0 ~ /(add_argument|\.option)\([[:space:]]*$/ }
 isp { next }
 /echo|printf|print\(|help=|usage/ { next }
 has_flag($0, f) { found = 1 }
