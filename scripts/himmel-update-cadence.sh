@@ -108,8 +108,8 @@ arm_systemd() {
         printf '[Timer]\nOnCalendar=*-*-* *:%02d:00\nPersistent=true\nRandomizedDelaySec=120\nUnit=%s.service\n\n' "$((10#$minute))" "$UNIT_NAME"
         printf '[Install]\nWantedBy=timers.target\n'
     } > "$SYSTEMD_DIR/$UNIT_NAME.timer" || return 4
-    "$SYSTEMCTL_BIN" --user daemon-reload || { echo "ERR himmel-update-cadence: systemctl --user daemon-reload failed" >&2; return 4; }
-    "$SYSTEMCTL_BIN" --user enable --now "$UNIT_NAME.timer" || { echo "ERR himmel-update-cadence: systemctl --user enable --now $UNIT_NAME.timer failed" >&2; return 4; }
+    "$SYSTEMCTL_BIN" --user daemon-reload || { echo "ERR himmel-update-cadence: systemctl --user daemon-reload failed" >&2; return 4; } # t13b-ok: reloads the user's own opt-in auto-update units, the cadence's whole purpose
+    "$SYSTEMCTL_BIN" --user enable --now "$UNIT_NAME.timer" || { echo "ERR himmel-update-cadence: systemctl --user enable --now $UNIT_NAME.timer failed" >&2; return 4; } # t13b-ok: arms the user's own opt-in auto-update timer, the cadence's whole purpose
 }
 
 arm_launchd() {
@@ -128,7 +128,7 @@ arm_launchd() {
         printf '</dict>\n</plist>\n'
     } > "$PLIST" || return 4
     "$LAUNCHCTL_BIN" bootout "gui/$uid/$LAUNCHD_LABEL" >/dev/null 2>&1 || true
-    "$LAUNCHCTL_BIN" bootstrap "gui/$uid" "$PLIST" || { echo "ERR himmel-update-cadence: launchctl bootstrap gui/$uid $PLIST failed" >&2; return 4; }
+    "$LAUNCHCTL_BIN" bootstrap "gui/$uid" "$PLIST" || { echo "ERR himmel-update-cadence: launchctl bootstrap gui/$uid $PLIST failed" >&2; return 4; } # t13b-ok: loads the user's own opt-in auto-update LaunchAgent, the cadence's whole purpose
 }
 
 arm_cron() {
@@ -141,7 +141,7 @@ arm_cron() {
 disarm_systemd() {
     "$SYSTEMCTL_BIN" --user disable --now "$UNIT_NAME.timer" >/dev/null 2>&1 || true
     rm -f "$SYSTEMD_DIR/$UNIT_NAME.timer" "$SYSTEMD_DIR/$UNIT_NAME.service"
-    "$SYSTEMCTL_BIN" --user daemon-reload >/dev/null 2>&1 || true
+    "$SYSTEMCTL_BIN" --user daemon-reload >/dev/null 2>&1 || true # t13b-ok: reloads the user's units after removing the opt-in auto-update timer
 }
 disarm_launchd() {
     "$LAUNCHCTL_BIN" bootout "gui/$(id -u)/$LAUNCHD_LABEL" >/dev/null 2>&1 || true
