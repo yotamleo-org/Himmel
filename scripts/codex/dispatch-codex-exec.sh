@@ -224,6 +224,9 @@ _dispatch_cleanup() {
     return 0
 }
 trap _dispatch_cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
 
 case "$EXEC_TIMEOUT" in
     ''|*[!0-9]*|0) echo "dispatch-codex-exec.sh: CODEX_EXEC_TIMEOUT must be a positive integer number of seconds, got '$EXEC_TIMEOUT'" >&2; exit 2 ;;
