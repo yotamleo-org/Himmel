@@ -75,6 +75,7 @@ flock -n "$SS_STATE.lock" true; echo "lock-probe rc=$?" >> "$SS_UCALLS"
 [ -z "${SS_T_USTATE:-}" ] || echo "state-during-compute: $(cat "$SS_STATE" 2>/dev/null)" >> "$SS_UCALLS"
 [ -z "${SS_T_UERR:-}" ] || echo "$SS_T_UERR" >&2
 [ -z "${SS_T_URACE:-}" ] || echo "BEHIND:pending" > "$SS_STATE"
+[ -z "${SS_T_UHOLD:-}" ] || { ( exec 8>"$SS_STATE.lock"; flock 8; while [ ! -e "$SS_T_UHOLD" ]; do sleep 0.05; done ) >/dev/null 2>&1 & until ! flock -n "$SS_STATE.lock" true; do sleep 0.05; done; } # prim-ok: the test holds the state lock until the release file appears
 exit "${SS_T_URC:-0}"
 EOF2
 cat > "$W/timeout" <<'EOF2'
@@ -709,6 +710,16 @@ check "49 and the state stays ok, a skip is no CRITICAL" "$(cat "$SS_STATE")" "o
 rmdir "$HIMMEL_USAGE_STORE/.lock"
 run "$W/ver-current" docs/x.md
 contains "49 a build resets the count" "$(cat "$W/health/usage.json")" '"consecutive_skips":0'
+rm -rf "$W/health" "$W/release"; age_store 600; : > "$SS_CALLS"; : > "$SS_UCALLS"
+export SS_T_VERSIONS="$W/ver-current"; printf '%s\n' docs/x.md > "$W/files"; rm -f "$SS_STATE"
+SS_T_UHOLD="$W/release" SS_T_URC=124 bash "$SCRIPT" --files "$W/files" > "$W/bg.out" 2>&1 &
+bgpid=$!
+i=0; until grep -q 'HEALTH CRITICAL usage' "$W/bg.out" 2>/dev/null || [ "$i" -ge 100 ]; do sleep 0.1; i=$((i+1)); done
+contains "50 the first judgement saw the failed build" "$(cat "$W/bg.out")" "HEALTH CRITICAL usage last_rc=124"
+state_health_record "$W/health" usage 0 built; age_store 600
+: > "$W/release"
+wait "$bgpid"
+check "50 a newer sync's clean record is honoured under the lock, not overwritten with a stale marker" "$(cat "$SS_STATE")" "ok"
 rm -rf "$HIMMEL_USAGE_STORE"
 unset SS_STATE_HEALTH_REGISTRY
 

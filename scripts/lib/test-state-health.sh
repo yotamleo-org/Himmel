@@ -51,7 +51,7 @@ HIMMEL_STATE_HEALTH_ALLOW_DIR="$W/other" state_health_eval "$W/reg.tsv" "$W/heal
 HIMMEL_STATE_HEALTH_ALLOW_DIR="$W/other" state_health_eval "$W/other/../reg.tsv" "$W/health" >/dev/null; check "7 and a .. path out of it is refused too" "$?" 2
 HIMMEL_STATE_HEALTH_ALLOW_DIR="" state_health_eval "$W/reg.tsv" "$W/health" >/dev/null; check "7 with no allowed directory only the repo registry is read" "$?" 2
 rm -f "$W/health/gone.json"
-state_health_skip "$W/health" gone
+state_health_skip "$W/health" gone; check "8 a skip with no health record yet succeeds" "$?" 0
 case "$(state_health_eval "$W/reg.tsv" "$W/health")" in *"CRITICAL gone"*) echo "FAIL - 8 a skip before any build of a store that was never written stays quiet"; fails=$((fails+1)) ;; *) echo "ok - 8 a skip before any build of a store that was never written stays quiet" ;; esac
 state_health_record "$W/health" fresh 124 "boom"
 state_health_skip "$W/health" fresh; state_health_skip "$W/health" fresh
@@ -61,7 +61,10 @@ state_health_record "$W/health" fresh 0 "built"
 contains "8 a build resets the skip count" "$(cat "$W/health/fresh.json")" '"consecutive_skips":0'
 state_health_record "$W/health" gone 0 "built" "$(($(date +%s) - 7200))"
 contains "9 a store deleted after a successful build still goes stale" "$(state_health_eval "$W/reg.tsv" "$W/health")" "CRITICAL gone stale"
-ln -s "$W/other/../reg.tsv" "$W/link.tsv"; state_health_eval "$W/link.tsv" "$W/health" >/dev/null; check "7 a symlink to a registry is refused even inside the allowed directory" "$?" 2
+printf 'lead\tactive\t600\t0900\t~/st/old.json\tlead\tw\t-\to\n' > "$W/lead.tsv"
+contains "10 a limit with a leading zero is read as decimal" "$(state_health_eval "$W/lead.tsv" "$W/health" 2>&1)" "CRITICAL lead stale 120m over the limit of 15m"
+ln -s "$W/other/../reg.tsv" "$W/link.tsv"; check "7 the symlink fixture was created" "$([ -L "$W/link.tsv" ] && echo yes || echo no)" yes
+state_health_eval "$W/link.tsv" "$W/health" >/dev/null; check "7 a symlink to a registry is refused even inside the allowed directory" "$?" 2
 state_health_eval "$REG" "$W/health" >/dev/null; check "7 control: the shipped registry is read" "$?" 0
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

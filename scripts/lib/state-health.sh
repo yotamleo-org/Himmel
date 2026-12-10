@@ -34,6 +34,7 @@ state_health_eval() {
     while IFS=$'\t' read -r id class cadence max art hid wcmd heal owner; do
         case "$id" in ''|'#'*) continue ;; esac
         case "$max" in ''|*[!0-9]*) continue ;; esac
+        max=$((10#$max))
         file="${art/#\~/$HOME}"
         hj="$hdir/$hid.json"
         rc=""; ok=""; skips=""

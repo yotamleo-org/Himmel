@@ -324,23 +324,35 @@ else
     echo "STEP usage_compute rc=$rc"
     state_health_record "$HEALTH_DIR" usage "$rc" "$usage_err" || echo "WARN usage_compute health record not written"
 fi
-final="$val"
+stale_final() {
+    local f="$1" s i
+    while IFS=' ' read -r s i _; do
+        [ "$s" = CRITICAL ] || continue
+        case ",$f," in *",${i}_stale,"*) continue ;; esac
+        case "$f" in ok) f="BEHIND:${i}_stale" ;; *) f="$f,${i}_stale" ;; esac
+    done <<EOF
+$2
+EOF
+    printf '%s\n' "$f"
+}
 health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || health="" # swallow-ok: an unreadable registry leaves the state as the sync wrote it
 while IFS=' ' read -r h_sev h_id h_why; do
-    case "$h_sev" in CRITICAL|WARN) echo "HEALTH $h_sev $h_id $h_why" ;; *) continue ;; esac
-    [ "$h_sev" = CRITICAL ] || continue
-    case ",$final," in *",${h_id}_stale,"*) continue ;; esac
-    case "$final" in ok) final="BEHIND:${h_id}_stale" ;; *) final="$final,${h_id}_stale" ;; esac
+    case "$h_sev" in CRITICAL|WARN) echo "HEALTH $h_sev $h_id $h_why" ;; esac
 done <<EOF
 $health
 EOF
+final="$(stale_final "$val" "$health")"
 if [ "$final" != "$val" ]; then
     # prim-ok: one bounded lock for a compare-and-set of the state file; a newer sync keeps what it wrote
     exec 9>"$STATE.lock"
     # prim-ok: the compare-and-set below runs only once this bounded lock is held
     if flock -w 10 9; then
         cur_state=""; [ ! -f "$STATE" ] || cur_state="$(cat "$STATE")"
-        [ "$cur_state" != "$val" ] || printf '%s\n' "$final" | atomic_write "$STATE"
+        if [ "$cur_state" = "$val" ]; then
+            health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || health="" # swallow-ok: an unreadable registry leaves the state as the sync wrote it
+            final="$(stale_final "$val" "$health")"
+            [ "$final" = "$val" ] || printf '%s\n' "$final" | atomic_write "$STATE"
+        fi
     fi
 fi
 exit 0

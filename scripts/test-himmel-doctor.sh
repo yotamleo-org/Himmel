@@ -2829,6 +2829,42 @@ fi
 chmod 600 "$t/faults.jsonl"
 rm -rf "$t"
 
+echo "== C129: a periodic state store past its limit, or whose writer failed, is a FAIL =="
+t="$(mktemp -d -t himmel-doctor-c129.XXXXXX)" || exit 1; mkdir -p "$t/home/st" "$t/health"
+echo '{}' > "$t/home/st/fresh.json"; echo '{}' > "$t/home/st/old.json"; old_stamp="$(date -d "@$(($(date +%s) - 7200))" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$(($(date +%s) - 7200))" +%Y%m%d%H%M.%S)" # gnu-ok: BSD date -r is the fallback
+touch -t "$old_stamp" "$t/home/st/old.json"
+printf 'fresh\tactive\t600\t3600\t~/st/fresh.json\tfresh\tw\t-\to\n' > "$t/fresh.tsv"
+printf 'fresh\tactive\t600\t3600\t~/st/fresh.json\tfresh\tw\t-\to\nold\tactive\t600\t3600\t~/st/old.json\told\tw\t-\to\n' > "$t/both.tsv"
+export HIMMEL_STATE_HEALTH_ALLOW_DIR="$t"
+c129_run() { HIMMEL_STATE_HEALTH_REGISTRY="$1" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --no-color 2>&1; }
+out="$(c129_run "$t/fresh.tsv")"
+if grepq "$out" -F 'OK   C129-state-health' && ! grepq "$out" -F 'FAIL C129'; then pass "C129 a fresh store -> OK, quiet"; else fail "C129 fresh -> $(printf '%s' "$out" | head -4)"; fi
+out="$(HIMMEL_STATE_HEALTH_REGISTRY="$t/both.tsv" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --json --no-color 2>&1)"
+if [ "$(printf '%s\n' "$out" | grep '^{' | jq -r 'select(.id | startswith("C129-")) | .scope' 2>/dev/null)" = shared ]; then pass "C129 is a shared check"; else fail "C129 --json scope -> $(printf '%s' "$out" | head -3)"; fi
+mkdir -p "$t/elsewhere"
+out="$(HIMMEL_STATE_HEALTH_ALLOW_DIR="$t/elsewhere" c129_run "$t/both.tsv")"
+if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'registry could not be read'; then pass "C129 a registry the library refuses -> FAIL, never a quiet OK"; else fail "C129 refused registry -> $(printf '%s' "$out" | head -4)"; fi
+if [ "$(id -u)" -ne 0 ]; then
+    cp "$t/both.tsv" "$t/locked.tsv"; chmod 000 "$t/locked.tsv"
+    out="$(c129_run "$t/locked.tsv")"
+    if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'registry could not be read'; then pass "C129 an unreadable registry -> FAIL, never INFO"; else fail "C129 unreadable registry -> $(printf '%s' "$out" | head -4)"; fi
+else
+    echo "  SKIP  C129 unreadable registry: root reads a mode 000 file"
+fi
+out="$(c129_run "$t/absent.tsv")"
+if grepq "$out" -F 'INFO C129-state-health' && ! grepq "$out" -F 'FAIL C129'; then pass "C129 a registry that does not exist -> INFO"; else fail "C129 absent registry -> $(printf '%s' "$out" | head -4)"; fi
+out="$(c129_run "$t/both.tsv")"
+if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'old stale 120m over the limit of 60m' && ! grepq "$out" -F 'WARN C129'; then pass "C129 a store two hours old past a one hour limit -> FAIL (critical), never WARN"; else fail "C129 stale -> $(printf '%s' "$out" | head -4)"; fi
+HIMMEL_STATE_HEALTH_REGISTRY="$t/both.tsv" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --no-color >/dev/null 2>&1; c129_rc=$?
+if [ "$c129_rc" -eq 1 ]; then pass "C129 a stale store makes the doctor exit 1"; else fail "C129 stale exit -> $c129_rc"; fi
+printf '{"id":"fresh","last_rc":124,"last_ts":1,"last_ok_ts":1,"consecutive_skips":0,"note":""}\n' > "$t/health/fresh.json"
+out="$(c129_run "$t/fresh.tsv")"
+if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'fresh last_rc=124'; then pass "C129 a writer whose last run failed -> FAIL"; else fail "C129 last_rc -> $(printf '%s' "$out" | head -4)"; fi
+printf '{"id":"fresh","last_rc":0,"last_ts":1,"last_ok_ts":1,"consecutive_skips":3,"note":""}\n' > "$t/health/fresh.json"
+out="$(c129_run "$t/fresh.tsv")"
+if grepq "$out" -F 'WARN C129-state-health' && grepq "$out" -F 'fresh skipped_x3'; then pass "C129 three skips in a row -> WARN"; else fail "C129 skips -> $(printf '%s' "$out" | head -4)"; fi
+rm -rf "$t"
+
 if [ "$(uname -s)" != Linux ] || ! find /dev/null -maxdepth 0 -printf '' >/dev/null 2>&1; then
     if [ "$(uname -s)" = Linux ]; then fail "11819 site 2: this Linux host's find has no -printf, which the C25 scan needs"; else echo "  SKIP  11819 site 2: the C25 cwd add-on reads procfs, which is Linux-only"; fi
     if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
@@ -2872,32 +2908,6 @@ if [ "$r3" -eq "$r60" ] && [ "$g3" -eq "$g60" ]; then
 else
     fail "11819 site 2: starts grow with the process table: readlink $r3 then $r60, grep $g3 then $g60"
 fi
-rm -rf "$t"
-
-echo "== C129: a periodic state store past its limit, or whose writer failed, is a FAIL =="
-t="$(mktemp -d -t himmel-doctor-c129.XXXXXX)" || exit 1; mkdir -p "$t/home/st" "$t/health"
-echo '{}' > "$t/home/st/fresh.json"; echo '{}' > "$t/home/st/old.json"; touch -d '2 hours ago' "$t/home/st/old.json"
-printf 'fresh\tactive\t600\t3600\t~/st/fresh.json\tfresh\tw\t-\to\n' > "$t/fresh.tsv"
-printf 'fresh\tactive\t600\t3600\t~/st/fresh.json\tfresh\tw\t-\to\nold\tactive\t600\t3600\t~/st/old.json\told\tw\t-\to\n' > "$t/both.tsv"
-export HIMMEL_STATE_HEALTH_ALLOW_DIR="$t"
-c129_run() { HIMMEL_STATE_HEALTH_REGISTRY="$1" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --no-color 2>&1; }
-out="$(c129_run "$t/fresh.tsv")"
-if grepq "$out" -F 'OK   C129-state-health' && ! grepq "$out" -F 'FAIL C129'; then pass "C129 a fresh store -> OK, quiet"; else fail "C129 fresh -> $(printf '%s' "$out" | head -4)"; fi
-out="$(HIMMEL_STATE_HEALTH_REGISTRY="$t/both.tsv" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --json --no-color 2>&1)"
-if [ "$(printf '%s\n' "$out" | grep '^{' | jq -r 'select(.id | startswith("C129-")) | .scope' 2>/dev/null)" = shared ]; then pass "C129 is a shared check"; else fail "C129 --json scope -> $(printf '%s' "$out" | head -3)"; fi
-mkdir -p "$t/elsewhere"
-out="$(HIMMEL_STATE_HEALTH_ALLOW_DIR="$t/elsewhere" c129_run "$t/both.tsv")"
-if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'registry could not be read'; then pass "C129 a registry the library refuses -> FAIL, never a quiet OK"; else fail "C129 refused registry -> $(printf '%s' "$out" | head -4)"; fi
-out="$(c129_run "$t/both.tsv")"
-if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'old stale 120m over the limit of 60m' && ! grepq "$out" -F 'WARN C129'; then pass "C129 a store two hours old past a one hour limit -> FAIL (critical), never WARN"; else fail "C129 stale -> $(printf '%s' "$out" | head -4)"; fi
-HIMMEL_STATE_HEALTH_REGISTRY="$t/both.tsv" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --no-color >/dev/null 2>&1; c129_rc=$?
-if [ "$c129_rc" -eq 1 ]; then pass "C129 a stale store makes the doctor exit 1"; else fail "C129 stale exit -> $c129_rc"; fi
-printf '{"id":"fresh","last_rc":124,"last_ts":1,"last_ok_ts":1,"consecutive_skips":0,"note":""}\n' > "$t/health/fresh.json"
-out="$(c129_run "$t/fresh.tsv")"
-if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'fresh last_rc=124'; then pass "C129 a writer whose last run failed -> FAIL"; else fail "C129 last_rc -> $(printf '%s' "$out" | head -4)"; fi
-printf '{"id":"fresh","last_rc":0,"last_ts":1,"last_ok_ts":1,"consecutive_skips":3,"note":""}\n' > "$t/health/fresh.json"
-out="$(c129_run "$t/fresh.tsv")"
-if grepq "$out" -F 'WARN C129-state-health' && grepq "$out" -F 'fresh skipped_x3'; then pass "C129 three skips in a row -> WARN"; else fail "C129 skips -> $(printf '%s' "$out" | head -4)"; fi
 rm -rf "$t"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
