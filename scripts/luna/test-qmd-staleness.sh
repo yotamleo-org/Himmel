@@ -60,7 +60,7 @@ cat >"$FAKE" <<'EOF'
 #!/usr/bin/env bash
 if [ -n "${QMD_FAKE_RC:-}" ] && [ "$QMD_FAKE_RC" != "0" ]; then exit "$QMD_FAKE_RC"; fi
 if [ "${1:-}" = "ls" ]; then
-    if [ -n "${QMD_LS_FIXTURE:-}" ]; then cat "$QMD_LS_FIXTURE"; else echo "No files found in collection: luna"; fi
+    if [ -n "${QMD_LS_FIXTURE:-}" ]; then cat "$QMD_LS_FIXTURE"; else echo "No files found in collection: luna"; fi # read-sink-ok: fake qmd test stub reads scratch fixture created by this suite
     exit 0
 fi
 if [ "${1:-}" != "status" ]; then
