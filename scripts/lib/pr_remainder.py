@@ -23,6 +23,7 @@ An owed line owed to chief or operator is selected before any proof line; the ea
 """
 import datetime
 import json
+import os
 import re
 import sys
 
@@ -43,6 +44,9 @@ OWED_RE = re.compile(r'\bowed[ \t]*(?:→|->)[ \t]*(' + '|'.join(OWED_ACTORS) + 
 CHIEF_ONLY_RE = re.compile(r'^(?:sign (?:the |a )?(?:spec|GO|release)|(?:chief )?signature|release operator step|station step (?:a |the )?worker is refused)[ .:;-]*$', re.I)
 NO_WRITE_RE = re.compile(r'(?<![\w-])no (?:code(?! path)|repo(?:sitory)? (?:write|change|edit)s?)\b|(?<![\w-])chief-run\b|\bstate repo\b', re.I)
 SLICE_LABEL_RE = re.compile(r'[ \t]*S\d+[A-Za-z]?\b')
+PROOF_FIELD_RE = re.compile(r'^[ \t]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+)?Proof-(command|pass|fail):[ \t]*(.*)$', re.I)
+PROOF_FIELDS = ('command', 'pass', 'fail')
+REPO_PATH_RE = re.compile(r'^(?:\./)?(scripts/[^\s\'"`;|&<>()]+)')
 
 
 def slices(line):
@@ -137,6 +141,66 @@ def pr_remainder_units(body, own_keys=()):
     if not remaining and not owed_bad and whole:
         return dict(kind='handed-off', handed=handed, text=text, **extra)
     return dict(kind='remaining', handed=[], text=text, **extra)
+
+
+def pr_proof_bar(body, tree=None):
+    """The executable proof bar of every `owed -> proof` unit of a PR body, read with pr_remainder_units' owed grammar.
+    Each unit's `Proof-command:`, `Proof-pass:` and `Proof-fail:` come from the lines indented under its owed line, else
+    from the body's unindented lines. tree is a directory, or a callable taking a repo-relative path, that the command's
+    leading `scripts/...` path must exist in; None skips that check.
+    Returns {'applies': bool, 'proofs': [{'due', 'ask', 'command', 'pass', 'fail'}], 'problems': [str]}; a body with no
+    owed -> proof unit is {'applies': False, 'proofs': [], 'problems': []}. A problem is a field missing or empty,
+    Proof-pass equal to Proof-fail, or a command path absent from tree."""
+    body = body.replace('\r', '')
+    units = [(o['due'], o['text'], o['ask']) for o in pr_remainder_units(body)['owed_lines'] if o['who'] == 'proof']
+    if not units:
+        return {'applies': False, 'proofs': [], 'problems': []}
+    found, shared, seen, current = {}, {}, set(), None
+    for raw in body.splitlines():
+        line = raw.strip()
+        indent = len(raw) - len(raw.lstrip())
+        field = PROOF_FIELD_RE.match(raw)
+        if field:
+            name, value = field.group(1).lower(), field.group(2).rstrip(' \t')
+            if current is not None and indent > current[1]:
+                found.setdefault((current[0], name), value)
+            elif indent == 0:
+                shared.setdefault(name, value)
+            continue
+        if not line:
+            continue
+        if HEADING_RE.match(line) or (current is not None and indent <= current[1]):
+            current = None
+        m = OWED_RE.search(line)
+        if m and m.group(1).lower() == 'proof':
+            text = re.sub(r'[\t\r\n]+', ' ', MARK_RE.sub('', line, count=1))
+            for n, (due, unit_text, _) in enumerate(units):
+                if n not in seen and due == m.group(2) and unit_text == text:
+                    seen.add(n)
+                    current = (n, indent)
+                    break
+    if tree is None or callable(tree):
+        exists = tree
+    else:
+        exists = lambda rel: os.path.exists(os.path.join(tree, rel))
+    proofs, problems = [], []
+    for n, (due, _, ask) in enumerate(units):
+        proof = {'due': due, 'ask': ask}
+        for name in PROOF_FIELDS:
+            proof[name] = (found[(n, name)] if (n, name) in found else shared.get(name, '')).strip()
+        proof['command'] = proof['command'].strip('`').strip()
+        proofs.append(proof)
+        for name in PROOF_FIELDS:
+            if not proof[name]:
+                problems.append('%s: missing Proof-%s' % (ask, name))
+        if proof['pass'] and ' '.join(proof['pass'].split()).lower() == ' '.join(proof['fail'].split()).lower():
+            problems.append('%s: Proof-pass equals Proof-fail, so no output can tell them apart' % ask)
+        path = REPO_PATH_RE.match(next((t for t in proof['command'].split() if REPO_PATH_RE.match(t)), ''))
+        if path and exists is not None and not re.search(r'[$*?{]', path.group(1)):
+            rel = os.path.normpath(path.group(1))
+            if rel.startswith('..') or not exists(rel):
+                problems.append('%s: Proof-command path %s does not exist' % (ask, path.group(1)))
+    return {'applies': True, 'proofs': proofs, 'problems': problems}
 
 
 DONE_ITEM_RE = re.compile(r':[ \t]*done[ \t.]*$', re.I)

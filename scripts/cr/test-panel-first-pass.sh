@@ -90,6 +90,7 @@ chmod +x "$fx/scripts/cr/panel-first-pass.sh"
 mkdir -p "$fx/scripts/ledger"
 cp "$HERE/../ledger/ceiling-lookup.sh" "$HERE/../ledger/ledger-lib.sh" "$fx/scripts/ledger/"
 cp "$HERE/../lib/session-lane.sh" "$fx/scripts/lib/session-lane.sh"
+cp "$HERE/../lib/timeout-bin.sh" "$fx/scripts/lib/timeout-bin.sh"
 export HIMMEL_REPO="$fx" HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$tmp"/*) ok "the ceilings ledger is pinned inside the fixture" ;; *) bad "the ceilings ledger escapes the fixture"; exit 1 ;; esac
 assert_no_ceilings() { assert_lacks "$1" "CEILINGS:" "$2 prints no CEILINGS header"; }
@@ -1795,6 +1796,127 @@ assert_lacks "$err" "C-0001" "ceilings: the fixture tree's own lookup does not r
 ceil_run "$ceil_ledger" HIMMEL_REPO= CR_PROFILE=none
 assert_has "$err" "CEILINGS: not read (HIMMEL_REPO unset)" "ceilings: HIMMEL_REPO unset reads not read"
 rm -rf "$repo/.git/cr-review-rounds"
+
+pf_findings='## Suggestions
+- [codex-1]: rename the helper [f.txt:1]
+- [codex-2]: tighten a loop [f.txt:1]'
+unset HIMMEL_CR_PREFILTER_BACKEND HIMMEL_CR_PREFILTER_TIMEOUT HIMMEL_CR_PREFILTER_DIR HIMMEL_CR_PREFILTER_SHADOW_LOG
+pf_dir="$tmp/pf-model"; mkdir -p "$pf_dir"; : > "$pf_dir/model_int8.onnx"; : > "$pf_dir/tokenizer.json"
+pf_stub="$fx/scripts/cr/prefilter-rerank.py"
+cat > "$tmp/pf-stub.py" <<'PYEOF'
+import os, sys, time
+a = sys.argv
+mode = os.environ.get("PF_MODE", "ok")
+if mode == "hang":
+    time.sleep(30)
+if mode == "fail":
+    sys.stdout.write("SCORER-STDOUT-NOISE\n")
+    sys.stderr.write("scorer boom\n")
+    sys.exit(3)
+log = a[a.index("--shadow-log") + 1]
+if os.environ.get("PF_COPY"):
+    import shutil
+    shutil.copyfile(a[a.index("--panel-markdown") + 1], os.environ["PF_COPY"])
+with open(log, "a") as fh:
+    fh.write('{"stub":1,"args":"%s"}\n' % " ".join(a[1:]).replace('"', ""))
+sys.stdout.write("SCORER-STDOUT-NOISE\n")
+sys.exit(int(os.environ.get("PF_EXIT", "0")))
+PYEOF
+pf_run() {
+    rm -f "$tmp/pf-err"
+    pf_out="$( (cd "$repo" && FAKE_RC=0 FAKE_OUT="$pf_findings" "$@" \
+        bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/pf-err" )"; pf_rc=$?
+    pf_err="$(cat "$tmp/pf-err")"
+}
+pf_log="$tmp/pf-shadow.jsonl"
+rm -f "$pf_stub" "$pf_log"
+pf_run env HIMMEL_CR_PREFILTER_DIR="$tmp/pf-absent" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+pf_base_out="$pf_out"; pf_base_rc=$pf_rc
+assert_has "$pf_base_out" "rename the helper" "PF baseline run prints the findings"
+if [ "$pf_base_rc" -eq 0 ]; then ok "PF baseline exit 0"; else bad "PF baseline exit (got $pf_base_rc)"; fi
+cp "$tmp/pf-stub.py" "$pf_stub"
+pf_run env PF_MODE=ok HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ]; then ok "PF stdout byte-identical with a scorer present"; else bad "PF stdout differs with scorer present: $pf_out"; fi
+if [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF exit unchanged with a scorer present"; else bad "PF exit changed (got $pf_rc)"; fi
+if [ -f "$pf_log" ] && [ "$(wc -l < "$pf_log" | tr -d ' ')" = 1 ]; then ok "PF shadow row appended to the HIMMEL_CR_PREFILTER_SHADOW_LOG path"; else bad "PF shadow row missing"; fi
+assert_has "$(cat "$pf_log" 2>/dev/null)" "--head $feature_sha" "PF scorer call carries --head for joinable rows"
+assert_has "$(cat "$pf_log" 2>/dev/null)" "--repo " "PF scorer call carries --repo"
+assert_lacks "$pf_out$pf_err" "SCORER-STDOUT-NOISE" "PF scorer stdout reaches neither stdout nor stderr"
+pf_run env PF_MODE=ok PF_EXIT=5 HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF nonzero scorer exit changes neither stdout nor exit"; else bad "PF nonzero scorer exit leaked (rc $pf_rc)"; fi
+pf_run env PF_MODE=fail HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF failing scorer changes neither stdout nor exit"; else bad "PF failing scorer leaked (rc $pf_rc)"; fi
+assert_has "$pf_err" "prefilter shadow scoring skipped (rc=3)" "PF failing scorer costs one stderr line"
+assert_lacks "$pf_err" "scorer boom" "PF scorer stderr stays out of the run's stderr"
+pf_t0=$SECONDS
+pf_run env PF_MODE=hang HIMMEL_CR_PREFILTER_TIMEOUT=2 HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF hanging scorer changes neither stdout nor exit"; else bad "PF hanging scorer leaked (rc $pf_rc)"; fi
+if [ $((SECONDS - pf_t0)) -lt 15 ]; then ok "PF hanging scorer is cut off by the timeout"; else bad "PF hang not bounded ($((SECONDS - pf_t0))s)"; fi
+assert_has "$pf_err" "prefilter shadow scoring skipped (rc=124)" "PF timeout reported on one stderr line"
+rm -f "$pf_log"
+pf_run env PF_MODE=ok HIMMEL_CR_PREFILTER_DIR="$tmp/pf-absent" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ ! -s "$pf_log" ]; then ok "PF model dir absent: no shadow row"; else bad "PF row written without a model dir"; fi
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF model dir absent: stdout and exit unchanged"; else bad "PF absent model dir leaked"; fi
+pf_n="$(printf '%s\n' "$pf_err" | grep -c 'prefilter' || true)"
+if [ "$pf_n" -le 1 ]; then ok "PF model dir absent: at most one prefilter stderr line"; else bad "PF absent model dir: $pf_n stderr lines"; fi
+rm -f "$pf_stub"
+pf_run env HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ] && [ ! -s "$pf_log" ]; then ok "PF scorer script absent: quiet, unchanged, no row"; else bad "PF absent scorer leaked"; fi
+
+cp "$tmp/pf-stub.py" "$pf_stub"
+rm -f "$pf_log"
+pf_home="$tmp/pf-home"; pf_hdir="$pf_home/.himmel/models/cr-prefilter"; mkdir -p "$pf_hdir"
+: > "$pf_hdir/model_int8.onnx"; : > "$pf_hdir/tokenizer.json"
+pf_hlog="$pf_home/.himmel/state/cr-prefilter-shadow.jsonl"
+pf_run env -u HIMMEL_CR_PREFILTER_DIR -u HIMMEL_CR_PREFILTER_SHADOW_LOG HOME="$pf_home" HIMMEL_TEST_FIXTURE=1
+if [ ! -e "$pf_hlog" ] && [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF I3 fixture guard: HIMMEL_TEST_FIXTURE=1 without a shadow log path writes no default-path row"; else bad "PF I3 fixture guard leaked a default-path row"; fi
+pf_run env -u HIMMEL_CR_PREFILTER_DIR -u HIMMEL_CR_PREFILTER_SHADOW_LOG -u HIMMEL_TEST_FIXTURE HOME="$pf_home"
+if [ -s "$pf_hlog" ]; then ok "PF I3 fixture guard control: without the fixture flag the default path is written"; else bad "PF I3 control: default-path row missing"; fi
+rm -f "$pf_log"
+mkdir -p "$tmp/pf-half-dir"; : > "$tmp/pf-half-dir/model_int8.onnx"
+pf_run env HIMMEL_CR_PREFILTER_DIR="$tmp/pf-half-dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ ! -s "$pf_log" ] && [ "$pf_out" = "$pf_base_out" ]; then ok "PF I3 model dir with the onnx but no tokenizer: no row"; else bad "PF I3 half model dir wrote a row"; fi
+pf_sdir="$tmp/pf-stubdir"; mkdir -p "$pf_sdir"; : > "$pf_sdir/stub_weights.json"
+pf_run env HIMMEL_CR_PREFILTER_DIR="$pf_sdir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ ! -s "$pf_log" ]; then ok "PF I3 stub weights without HIMMEL_CR_PREFILTER_BACKEND=stub: no row"; else bad "PF I3 stub dir scored without the backend flag"; fi
+pf_run env HIMMEL_CR_PREFILTER_BACKEND=stub HIMMEL_CR_PREFILTER_DIR="$pf_sdir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ -s "$pf_log" ] && [ "$pf_out" = "$pf_base_out" ]; then ok "PF I3 stub backend with stub_weights.json: a row, stdout unchanged"; else bad "PF I3 stub backend row missing"; fi
+assert_has "$(cat "$pf_log" 2>/dev/null)" "--backend stub" "PF I3 stub backend passes --backend stub to the scorer"
+assert_has "$(cat "$pf_log" 2>/dev/null)" "--model-dir $pf_sdir" "PF I4 the scorer is handed the model dir"
+
+rm -f "$pf_log"
+pf_run env PF_MODE=ok HIMMEL_CR_PREFILTER_TIMEOUT=abc HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ -s "$pf_log" ] && [ "$pf_out" = "$pf_base_out" ]; then ok "PF I4 a non-numeric timeout falls back to the default and still scores"; else bad "PF I4 junk timeout broke scoring"; fi
+pf_run env PF_MODE=ok HIMMEL_CR_PREFILTER_TIMEOUT=0 HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ] && [ "$(wc -l < "$pf_log" | tr -d ' ')" -eq 2 ]; then ok "PF I4 a zero timeout is clamped: scoring still runs (a second row), never an instant kill"; else bad "PF I4 zero timeout leaked or skipped scoring"; fi
+assert_lacks "$pf_err" "prefilter shadow scoring skipped" "PF I4 a zero timeout reports no skip line"
+
+mkdir -p "$tmp/pf-tmpdir"; rm -f "$pf_log"
+( cd "$repo" && exec env PF_MODE=hang HIMMEL_CR_PREFILTER_TIMEOUT=4 HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log" \
+    TMPDIR="$tmp/pf-tmpdir" FAKE_RC=0 FAKE_OUT="$pf_findings" bash "$SCRIPT" --head "$feature_sha" --branch feature ) >/dev/null 2>&1 &
+pf_pid=$!
+pf_wait=0
+pf_md_count() { pf_n=0; for pf_f in "$tmp/pf-tmpdir"/cr-prefilter-md.*; do [ ! -e "$pf_f" ] || pf_n=$((pf_n + 1)); done; echo "$pf_n"; }
+while [ "$(pf_md_count)" -eq 0 ] && [ "$pf_wait" -lt 100 ]; do pf_wait=$((pf_wait + 1)); sleep 0.1; done
+if [ "$(pf_md_count)" -gt 0 ]; then ok "PF I4 control: the scratch markdown exists while the scorer runs"; else bad "PF I4 control: no scratch markdown seen"; fi
+kill -TERM "$pf_pid" 2>/dev/null
+wait "$pf_pid" 2>/dev/null
+if [ "$(pf_md_count)" -eq 0 ]; then ok "PF I4 a TERM mid-score leaves no scratch markdown (EXIT trap)"; else bad "PF I4 scratch markdown leaked after TERM"; fi
+
+pf_tag_bin="$fxl/scripts/cr/critic-pre-existing-tag.py"
+cp "$tmp/pf-stub.py" "$fxl/scripts/cr/prefilter-rerank.py"
+cat > "$pf_tag_bin" <<'TAGPF'
+import sys
+for ln in sys.stdin.read().splitlines():
+    sys.stdout.write(ln + (" [pre-existing]" if ln.startswith("- [") else "") + "\n")
+TAGPF
+rm -f "$pf_log" "$tmp/pf-copy"
+pf_i1_out="$( (cd "$rl" && RR_STUB_ANSWER="1 increment $rl_l" PF_COPY="$tmp/pf-copy" PF_MODE=ok HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log" \
+    FAKE_RC=0 FAKE_OUT='## Important Issues (1 found)
+- [codex-1]: a finding [f.txt:1]' bash "$fxl/scripts/cr/panel-first-pass.sh" --head "$rl_h2" --branch feature) 2>/dev/null )"
+assert_has "$pf_i1_out" "[pre-existing]" "PF I1 control: on this increment round the tagger fires on stdout"
+assert_has "$(cat "$tmp/pf-copy" 2>/dev/null)" "- [codex-1]: a finding [f.txt:1]" "PF I1 the scorer got the findings"
+assert_lacks "$(cat "$tmp/pf-copy" 2>/dev/null)" "[pre-existing]" "PF I1 the scorer input is the raw findings, before the tagger"
 
 _post_tmp="$(_list_panel_avail_tmp)"
 _new_tmp="$(comm -13 <(printf '%s\n' "$_pre_tmp") <(printf '%s\n' "$_post_tmp") 2>/dev/null || true)"

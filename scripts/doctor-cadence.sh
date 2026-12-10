@@ -51,6 +51,16 @@ STATE_DIR="${HIMMEL_DOCTOR_STATE_DIR:-${HOME:-}/.himmel/state/doctor-cadence}"
 CRONTAB_BIN="${DOCTORCAD_CRONTAB:-crontab}"
 RUNNER_DIR="${DOCTORCAD_RUNNER_DIR:-${HOME:-}/.claude/doctor-cadence}"
 
+finding_hash() {
+    local sev="${1%% *}" id="${1#* }"
+    sed -n -E "s/^$sev +$id: *//p" "$2" | sed -E 's/[0-9]+ ?(s|sec|min|m|h|d|days?|hours?)([^A-Za-z0-9]|$)/N\2/g' | cksum | cut -d' ' -f1
+}
+
+finding_seen() {
+    local af="$STATE_DIR/alerted.tsv"
+    grep -qxF "$1 $(finding_hash "$1" "$2")" "$af" 2>/dev/null || grep -qxF "$1" "$af" 2>/dev/null
+}
+
 resolve_primary() {
     local common
     common="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
@@ -70,7 +80,7 @@ file_persisting_warns() {
     mv -f "$tf.new" "$tf"
     while IFS= read -r k; do
         case "$k" in WARN\ *) ;; *) continue ;; esac
-        grep -qxF "$k" "$STATE_DIR/alerted.tsv" || continue
+        finding_seen "$k" "$log" || continue
         id="${k#WARN }"
         grep -qxF "$id" "$tf" && continue
         query="project = $proj AND statusCategory != Done AND text ~ \"\\\"$id\\\"\""
@@ -233,13 +243,19 @@ cmd_run() (
     [ -f "$STATE_DIR/alerted.tsv" ] || first=1
     kf="$(mktemp "$STATE_DIR/.keys.XXXXXX")" || return 2
     printf '%s\n' "$keys" | sed '/^$/d' > "$kf"
+    local hf
+    hf="$(mktemp "$STATE_DIR/.keys.XXXXXX")" || { rm -f "$kf"; return 2; }
+    while IFS= read -r k; do
+        [ -n "$k" ] || continue
+        printf '%s %s\n' "$k" "$(finding_hash "$k" "$out")" >> "$hf"
+    done <<< "$keys"
     doctor_state_publish "$STATE_DIR" "$kf" \
         "$(grep -c '^FAIL ' "$kf")" "$(grep -c '^WARN ' "$kf")" || true
     for want in FAIL WARN; do
     new="" detail="" new_n=0 shown=0 todo="" cause="" knock_on=0
     while IFS= read -r k; do
         [ -n "$k" ] || continue
-        [ "$first" -eq 0 ] && grep -qxF "$k" "$STATE_DIR/alerted.tsv" && continue
+        [ "$first" -eq 0 ] && finding_seen "$k" "$out" && continue
         sev="${k%% *}"
         [ "$sev" = "$want" ] || continue
         [ "$first" -eq 1 ] && [ "$sev" != FAIL ] && continue
@@ -270,19 +286,20 @@ cmd_run() (
     [ "$first" -eq 0 ] && file_persisting_warns "$root" "$keys" "$out"
     if [ "$delivered" -eq 0 ]; then
         local merged src grep_rc
-        merged="$(mktemp "$STATE_DIR/.keys.XXXXXX")" || { rm -f "$kf"; return 1; }
+        merged="$(mktemp "$STATE_DIR/.keys.XXXXXX")" || { rm -f "$kf" "$hf"; return 1; }
         for want in FAIL WARN; do
-            src="$kf"
+            src="$hf"
             case "$failed_sevs" in *" $want"*) src="$STATE_DIR/alerted.tsv" ;; esac
             [ -f "$src" ] || continue
             grep "^$want " "$src" >> "$merged"; grep_rc=$?
-            [ "$grep_rc" -le 1 ] || { rm -f "$merged" "$kf"; return 1; }
+            [ "$grep_rc" -le 1 ] || { rm -f "$merged" "$kf" "$hf"; return 1; }
         done
         mv -f "$merged" "$STATE_DIR/alerted.tsv" || rm -f "$merged"
-        rm -f "$kf"
+        rm -f "$kf" "$hf"
         return 1
     fi
-    mv -f "$kf" "$STATE_DIR/alerted.tsv" || { rm -f "$kf"; return 1; }
+    rm -f "$kf"
+    mv -f "$hf" "$STATE_DIR/alerted.tsv" || { rm -f "$hf"; return 1; }
     return 0
 )
 

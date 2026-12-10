@@ -35,6 +35,9 @@ TELEGRAM_OLD_KEYS="TELEGRAM_GROUP_CHAT_ID TELEGRAM_ALERTS_CHAT_ID TELEGRAM_STATU
 # shellcheck source=lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/cadence-format.sh"
+# shellcheck source=lib/state-health.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/state-health.sh"
 # shellcheck source=lib/runtime-preflight.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/runtime-preflight.sh"
@@ -110,7 +113,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -503,7 +506,7 @@ EOF_CMDS
     elif [ -n "$unverified" ]; then
         emit WARN C13-plugin-hooks "pinned himmel-ops install(s) have no hooks/hooks.json, cannot verify:$unverified" "run /himmel-ops:himmel-update to reinstall the plugin"
     elif [ -n "$stale" ]; then
-        emit INFO C13-plugin-hooks "served himmel-ops $served_ver hooks resolve; skipped stale registry pin(s) older than the served plugin:$stale" "remove each stale pin: $stale_fix"
+        emit WARN C13-plugin-hooks "served himmel-ops $served_ver hooks resolve; skipped stale registry pin(s) older than the served plugin:$stale" "remove each stale pin: $stale_fix"
     else
         emit OK C13-plugin-hooks "himmel-ops plugin hooks resolve in this checkout"
     fi
@@ -2907,6 +2910,35 @@ check_c128_agent_faults() {
     fi
 }
 
+check_c129_state_health() {
+    local reg="${HIMMEL_STATE_HEALTH_REGISTRY:-$REPO_ROOT/scripts/lib/state-health-registry.tsv}" dir="${HIMMEL_STATE_HEALTH_DIR:-${HOME:-}/.himmel/state/health}" out line crit="" warn=""
+    [ -e "$reg" ] || { emit INFO C129-state-health "no state-health registry at $reg"; return 0; }
+    [ -r "$reg" ] || {
+        emit FAIL C129-state-health "the state-health registry could not be read, so no store was judged: $reg" \
+            "make the registry readable, or unset HIMMEL_STATE_HEALTH_REGISTRY"
+        return 0
+    }
+    out="$(state_health_eval "$reg" "$dir")" || {
+        emit FAIL C129-state-health "the state-health registry could not be read, so no store was judged: $reg" \
+            "unset HIMMEL_STATE_HEALTH_REGISTRY, or point it under the repo root or HIMMEL_STATE_HEALTH_ALLOW_DIR"
+        return 0
+    }
+    while IFS= read -r line; do
+        case "$line" in
+            "CRITICAL "*) crit="$crit${crit:+; }${line#CRITICAL }" ;;
+            "WARN "*) warn="$warn${warn:+; }${line#WARN }" ;;
+        esac
+    done <<< "$out"
+    if [ -n "$crit" ]; then
+        emit FAIL C129-state-health "a periodic state store is stale or its writer failed: $crit" \
+            "run the writer the registry $reg names for each id above; for usage that is bash scripts/handover/chief-kit/station-sync.sh, which runs the build and records its result (a direct bash scripts/usage/usage-compute.sh --budget-seconds 90 refreshes the data but does not clear a failed-writer finding); for another id, its scheduled cadence is what failed"
+    elif [ -n "$warn" ]; then
+        emit WARN C129-state-health "a periodic state writer is skipping: $warn" "read its ~/.himmel/state/health record"
+    else
+        emit OK C129-state-health "every registered periodic state store is within its limit"
+    fi
+}
+
 check_c72_design_mcp_auth() {
     local cred="$CLAUDE_DIR_R/.credentials.json" have missing="" s
     [ -f "$cred" ] || return 0
@@ -4564,33 +4596,165 @@ check_c79_plugin_cache_drift() {
     # shellcheck source=lib/plugin-cache-drift.sh
     # shellcheck disable=SC1090,SC1091
     . "$lib"
-    local name src row have path want tree out drift="" drifted="" n=0
+    local name src scope proj have path want tree out drift="" drifted="" behind="" n=0
     while IFS=' ' read -r name src; do
         [ -n "$name" ] || continue
-        row="$(jq -r --arg k "$name@himmel" '[.plugins[$k][]? | select(.scope == "user")][0] | "\(.version // "") \(.installPath // "")"' "$installed" 2>/dev/null)" || row=""
-        have="${row%% *}"; path="${row#* }"
-        [ -n "$have" ] && [ -n "$path" ] && [ -d "$path" ] || continue
-        [ "$(jq -r --arg k "$name@himmel" '.enabledPlugins[$k] // false' "$SETTINGS" 2>/dev/null)" = "true" ] || continue
         tree="$REPO_ROOT/marketplace/$src"
         want="$(jq -r '.version // empty' "$tree/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
-        [ -n "$want" ] && [ "$want" = "$have" ] || continue
-        n=$((n + 1))
-        if ! out="$(plugin_cache_drift "$tree" "$path")"; then
-            drifted="$drifted${drifted:+; }$name@himmel: cannot compare"
-            continue
-        fi
-        drift="$(printf '%s' "$out" | cut -c3- | paste -sd, - | sed 's/,/, /g')"
-        [ -z "$drift" ] || drifted="$drifted${drifted:+; }$name@himmel $have: $drift"
+        [ -n "$want" ] || continue
+        while IFS='|' read -r scope have path proj; do
+            [ -n "$have" ] && [ -n "$path" ] && [ -d "$path" ] || continue
+            if [ "$scope" = user ]; then
+                [ "$(jq -r --arg k "$name@himmel" '.enabledPlugins[$k] // false' "$SETTINGS" 2>/dev/null)" = "true" ] || continue
+            else
+                [ -n "$proj" ] && [ -d "$proj" ] || continue
+            fi
+            if [ "$want" != "$have" ]; then
+                behind="$behind${behind:+; }$name@himmel $have (checkout $want, $scope${proj:+ $proj})"
+                continue
+            fi
+            n=$((n + 1))
+            if ! out="$(plugin_cache_drift "$tree" "$path")"; then
+                drifted="$drifted${drifted:+; }$name@himmel: cannot compare"
+                continue
+            fi
+            drift="$(printf '%s' "$out" | cut -c3- | paste -sd, - | sed 's/,/, /g')"
+            [ -z "$drift" ] || drifted="$drifted${drifted:+; }$name@himmel $have: $drift"
+        done <<EOF_ROWS
+$(jq -r --arg k "$name@himmel" '.plugins[$k][]? | "\(.scope // "user")|\(.version // "")|\(.installPath // "")|\(.projectPath // "")"' "$installed" 2>/dev/null)
+EOF_ROWS
     done <<EOF_PLUGINS
 $(jq -r '.plugins[]? | select(.source | type == "string") | "\(.name) \(.source)"' "$manifest" 2>/dev/null)
 EOF_PLUGINS
+    if [ -n "$behind" ]; then
+        emit WARN C79-plugin-cache-drift "installed @himmel plugin(s) behind the checkout's plugin.json version — $behind" \
+            "bash scripts/himmel-update.sh --only plugin-refresh (reinstalls the cache), then restart Claude sessions"
+    fi
     if [ -n "$drifted" ]; then
         emit WARN C79-plugin-cache-drift "installed plugin cache differs from the checkout at the same version, so the merged plugin files are not the ones running — $drifted" \
             "bash scripts/himmel-update.sh --only plugin-refresh (reinstalls the cache), then restart Claude sessions"
         return 0
     fi
+    [ -z "$behind" ] || return 0
     [ "$n" -gt 0 ] || return 0
     emit OK C79-plugin-cache-drift "$n installed @himmel plugin cache(s) match the checkout at the same version"
+}
+
+c130_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+
+c130_newest_file() {
+    local f best=""
+    while IFS= read -r f; do
+        if [ -z "$best" ] || [ "$f" -nt "$best" ]; then best="$f"; fi
+    done <<EOF_FILES
+$(find "$@" -type f ! -path '*/node_modules/*' ! -name '*.test.*' ! -name '*.map' 2>/dev/null)
+EOF_FILES
+    printf '%s' "$best"
+}
+
+c130_built_stale() {
+    local dist="$1" built newer
+    shift
+    [ -d "$dist" ] || return 1
+    built="$(c130_newest_file "$dist")"
+    if [ -z "$built" ]; then C130_WHY="is empty (a failed build)"; return 0; fi
+    newer="$(find "$@" -type f ! -path '*/node_modules/*' ! -name '*.test.*' -newer "$built" 2>/dev/null | head -n 1)"
+    [ -n "$newer" ] && C130_WHY="is older than ${newer#"$REPO_ROOT"/}"
+}
+
+c130_unit_script_mtime() {
+    local file="$1" line tok best=0 m
+    while IFS= read -r line; do
+        for tok in ${line#ExecStart=}; do
+            tok="${tok//\"/}"; tok="${tok//%h/${HOME:-}}"
+            case "$tok" in
+                /*.py|/*.js|/*.ts|/*.mjs|/*.sh)
+                    [ -f "$tok" ] || continue
+                    m="$(c130_mtime "$tok")" || continue
+                    [ "$m" -le "$best" ] || best="$m"
+                    ;;
+            esac
+        done
+    done <<EOF_EXEC
+$(grep '^ExecStart=' "$file" 2>/dev/null)
+EOF_EXEC
+    printf '%s' "$best"
+}
+
+check_c130_component_freshness() {
+    [ "${HIMMEL_DOCTOR_FRESHNESS_SKIP:-0}" = 1 ] && return 0
+    local stale="" checked=0 pair dist src f w0="$n_warn"
+    for pair in "scripts/config-ui/agui-web/dist:scripts/config-ui/agui-web/src scripts/config-ui/agui-web/index.html scripts/config-ui/agui-web/package.json" \
+                "scripts/jira/dist:scripts/jira/src scripts/jira/package.json"; do
+        dist="$REPO_ROOT/${pair%%:*}"
+        [ -d "$dist" ] || continue
+        checked=$((checked + 1))
+        src=()
+        for f in ${pair#*:}; do if [ -e "$REPO_ROOT/$f" ]; then src+=("$REPO_ROOT/$f"); fi; done
+        [ "${#src[@]}" -gt 0 ] || continue
+        C130_WHY=""
+        if c130_built_stale "$dist" "${src[@]}"; then
+            stale="$stale${stale:+; }${pair%%:*} $C130_WHY"
+        fi
+    done
+    if [ -n "$stale" ]; then
+        emit WARN C130-dist "built output is older than its sources, so the running build is not the merged code — $stale" \
+            "rebuild it (bun run build in the component dir, or bash scripts/himmel-update.sh), then restart its service"
+    fi
+
+    local ucfg="${XDG_CONFIG_HOME:-${HOME:-}/.config}/systemd/user" systemctl_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}"
+    local unit file pid start mt lag=""
+    if command -v "$systemctl_bin" >/dev/null 2>&1; then
+        for unit in himmel-ui himmel-status-page himmel-mcp-measurements telegram-bridge; do
+            file="$ucfg/$unit.service"
+            [ -f "$file" ] || continue
+            [ "$("$systemctl_bin" --user is-active "$unit.service" 2>/dev/null)" = active ] || continue
+            checked=$((checked + 1))
+            pid="$("$systemctl_bin" --user show -p MainPID --value "$unit.service" 2>/dev/null)"
+            case "$pid" in ''|0|*[!0-9]*) continue ;; esac
+            start="$(c130_mtime "${HIMMEL_DOCTOR_PROC:-/proc}/$pid")" || continue
+            mt="$(c130_unit_script_mtime "$file")"
+            if [ "${mt:-0}" -gt "$start" ]; then lag="$lag${lag:+; }$unit"; fi
+        done
+    fi
+    if [ -n "$lag" ]; then
+        emit WARN C130-service "user service(s) started before their script changed, so they still run the old code — $lag" \
+            "systemctl --user restart <unit> for each (units live in ${ucfg})"
+    fi
+
+    local bindir="${HIMMELCTL_BIN_DIR:-${HOME:-}/.local/bin}" launcher target fallback
+    launcher="$bindir/himmelctl.js"
+    if [ -f "$launcher" ]; then
+        checked=$((checked + 1))
+        target="$(sed -n 's/^const t = "\(.*\)";$/\1/p' "$launcher" | head -n 1)"
+        fallback="$(sed -n 's/^const f = "\(.*\)";$/\1/p' "$launcher" | head -n 1)"
+        if [ -n "$target" ] && [ ! -f "$target" ]; then
+            emit WARN C130-himmelctl "the himmelctl launcher points at $target, which is gone, so it runs the standalone fallback" \
+                "node scripts/himmelctl/bin.js install (rewrites the launcher)"
+        elif [ -n "$fallback" ] && [ -f "$fallback" ] && [ -f "$REPO_ROOT/scripts/himmelctl/standalone.js" ] \
+            && [ "$REPO_ROOT/scripts/himmelctl/standalone.js" -nt "$fallback" ]; then
+            emit WARN C130-himmelctl "the installed himmelctl standalone bundle $fallback is older than scripts/himmelctl/standalone.js" \
+                "node scripts/himmelctl/bin.js install (refreshes the bundle)"
+        fi
+    fi
+
+    local state="${SS_STATE:-${HOME:-}/.himmel/state/station-sync.state}" max="${HIMMEL_DOCTOR_STATION_SYNC_MAX_AGE:-172800}" now age
+    case "$max" in ''|*[!0-9]*) max=172800 ;; esac
+    max=$((10#$max))
+    if [ -f "$state" ]; then
+        checked=$((checked + 1))
+        mt="$(c130_mtime "$state")" || mt=""
+        now="$(date +%s)"
+        if [ -n "$mt" ] && [ $((now - mt)) -gt "$max" ]; then
+            age=$(((now - mt) / 3600))
+            emit WARN C130-station-sync "station-sync.state has not been written for ${age}h (bound $((max / 3600))h) — the sync tick is stuck or its timer is off" \
+                "bash scripts/handover/chief-kit/station-sync.sh, then check its timer"
+        fi
+    fi
+
+    if [ "$checked" -gt 0 ] && [ "$w0" = "$n_warn" ]; then
+        emit OK C130-freshness "$checked installed component(s) are not older than their sources"
+    fi
 }
 
 check_c80_status_drift() {
@@ -5490,7 +5654,7 @@ heavy_join() {
             emit "$(jq -r '.sev' <<< "$row")" "$(jq -r '.id' <<< "$row")" "$(jq -r '.msg' <<< "$row")" "$(jq -r '.remedy' <<< "$row")"
         done < "$rows"
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
-            HEAVY_INCOMPLETE=1; emit INFO "$label" "TIMEOUT after ${HEAVY_T}s -- check skipped, not judged healthy" \
+            HEAVY_INCOMPLETE=1; emit WARN "$label" "TIMEOUT: check $id hung past its ${HEAVY_T}s bound -- skipped, not judged healthy" \
                 "bash scripts/himmel-doctor.sh --only $id   # run it alone; HIMMEL_DOCTOR_HEAVY_TIMEOUT=<secs> raises the bound"
         elif [ "$n" -eq 0 ] || [ "$rc" -gt 1 ]; then
             HEAVY_INCOMPLETE=1; emit INFO "$label" "check did not complete (child exit $rc, $n rows) -- not judged healthy" "bash scripts/himmel-doctor.sh --only $id   # run it alone"
@@ -5616,6 +5780,8 @@ run_check C125 check_c125_pr_poll
 run_check C126 check_c126_worktree_ceiling
 run_check C127 check_c127_pin_check
 run_check C128 check_c128_agent_faults
+run_check C129 check_c129_state_health
+run_check C130 check_c130_component_freshness
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

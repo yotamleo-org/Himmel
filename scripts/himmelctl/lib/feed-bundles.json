@@ -39,7 +39,7 @@
         "initiative:*", "handover-wiring", "jira-cli-dist-build", "jira-env-keys", "bitbucket-cli-build",
         "secret:BITBUCKET_*", "secret:JIRA_*", "doctor:C4-forge", "doctor:C5-handover", "doctor:C7-shipped",
         "doctor:C23-unlanded", "doctor:C29-child-session", "doctor:C42-sweep-health",
-        "doctor:C55-project-mode", "doctor:C71-verdict-scratch", "doctor:C80-status-drift", "doctor:C84-release-queue", "doctor:C127-pin-check", "doctor:C128-agent-faults",
+        "doctor:C55-project-mode", "doctor:C71-verdict-scratch", "doctor:C80-status-drift", "doctor:C84-release-queue", "doctor:C127-pin-check", "doctor:C128-agent-faults", "doctor:C129-state-health",
         "doctor:C85-self-heartbeat", "doctor:C86-morning-report",
         "doctor:C87-stub-handover-state", "doctor:C98-wrapped-window", "doctor:C100-fleet",
         "doctor:C119-unsigned-ready", "doctor:C120-build-unsigned"
@@ -94,7 +94,8 @@
         "doctor:C2-obsidian", "doctor:C6-mcp", "doctor:C15-plugins", "doctor:C15-plugins-ondemand",
         "doctor:C17-dep-readiness", "doctor:C37-vendored-skill-dupes",
         "doctor:C46-plugin-enabled-missing", "doctor:C72-design-mcp-auth",
-        "doctor:C76-duplicate-plugin-installs", "doctor:C79-plugin-cache-drift"
+        "doctor:C76-duplicate-plugin-installs", "doctor:C79-plugin-cache-drift",
+        "doctor:C130-dist", "doctor:C130-service", "doctor:C130-himmelctl", "doctor:C130-station-sync", "doctor:C130-freshness"
       ]
     },
     {
