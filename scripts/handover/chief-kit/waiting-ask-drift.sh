@@ -7,7 +7,7 @@
 # Definitions (the same ones the Shift page and the chief waiter use):
 #   waiting row  an add row of <bucket>/owed.jsonl whose actor is "operator" and that no close row refers
 #                to. This is what scripts/config-ui/board.ts ledgerItems puts under Waiting on you;
-#                a chief-owned row, a row with no actor and a closed row are never waiting.
+#                a chief-owned, actor-less, closed or action-carrying (owed-service) row is never waiting.
 #   open ask     a bullet `- [HH:MM ]OWED <key> <text>` in the chief doc (chief-wait.sh owed_wake reads the
 #                same shape) that has a receipt bullet `- [HH:MM ]DELIVERED <key> msg=<id> chat=<id>`, so the
 #                operator was really asked, and whose key names no closed row. An OWED bullet with no
@@ -75,7 +75,7 @@ def keys_of(row):
     k = row.get("key")
     return {row["id"]} | ({k} if isinstance(k, str) and k else set())
 
-waiting = [r for i, r in adds.items() if i not in closed and r.get("actor") == "operator"]
+waiting = [r for i, r in adds.items() if i not in closed and r.get("actor") == "operator" and not r.get("action")]
 spent_keys = set().union(*[keys_of(r) for i, r in adds.items() if i in closed]) if closed else set()
 
 def unspent_keys_of(row):

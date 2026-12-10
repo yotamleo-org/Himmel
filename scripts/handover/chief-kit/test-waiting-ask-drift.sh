@@ -152,5 +152,16 @@ before="$(cksum "$B/owed.jsonl" "$DOC")"
 run
 check "D8 inputs unchanged" "$(cksum "$B/owed.jsonl" "$DOC")" "$before"
 
+echo "D9: a row carrying an action field is the owed service's, never drift"
+fresh d9
+printf '%s\n' '{"op":"add","id":"o1","chief":"A","kind":"ruling","text":"operator action overdue","actor":"operator","action":"notify","at":"2026-12-10T10:00:00Z"}' >> "$B/owed.jsonl"
+run
+check "D9 an open notify row with no ask rc 0" "$RC" "0"
+check "D9 prints nothing" "$OUT" ""
+printf '%s\n' '{"op":"add","id":"o2","chief":"A","kind":"ruling","text":"pick a day","actor":"operator","at":"2026-12-10T10:00:00Z"}' >> "$B/owed.jsonl"
+run
+check "D9 control: a plain open row beside it is still drift, rc 1" "$RC" "1"
+check "D9 control: only the plain row is named" "$OUT" "waiting-no-ask	o2	-	pick a day"
+
 echo "waiting-ask-drift: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
