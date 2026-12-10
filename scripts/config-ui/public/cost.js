@@ -54,9 +54,11 @@ function renderT3(t3) {
 
 const driftCell = (l) =>
   l.drift > 0 ? `<td class="n">${esc(tok(l.drift))}</td>` : l.unknown > 0 ? `<td class="n unk">unknown</td>` : l.asked === "not asked" ? `<td class="n mute">not asked</td>` : `<td class="n mute">no drift</td>`;
+const pinCell = (l) =>
+  l.pinDrift > 0 ? `<td class="n">${esc(tok(l.pinDrift))}</td>` : l.pinUnknown > 0 ? `<td class="n unk">unknown</td>` : l.pinned > 0 ? `<td class="n mute">no pin drift</td>` : `<td class="n mute">no pin</td>`;
 const ruleRow = (l) =>
   `<tr><td>${esc(l.name)}${l.baseline ? ` <span class="mk nocount" title="launched before the route ledger's first row">baseline</span>` : ""}</td>` +
-  `<td class="n">${esc(tok(l.launches))}</td><td>${esc(l.asked)}</td><td>${esc(l.effective)}</td>${driftCell(l)}<td class="n">${esc(tok(l.unknown))}</td></tr>`;
+  `<td class="n">${esc(tok(l.launches))}</td><td>${esc(l.asked)}</td><td>${esc(l.effective)}</td>${driftCell(l)}${pinCell(l)}<td class="n">${esc(tok(l.unknown))}</td></tr>`;
 const stepRow = (s) => `<tr><td>${esc(s.authority)}</td><td class="n">${esc(tok(s.steps))}</td><td class="n">${esc(tok(s.chiefs))}</td></tr>`;
 
 function renderRouteTables(r) {
@@ -67,7 +69,7 @@ function renderRouteTables(r) {
   if (!lines.length && !steps.length) return noRoute;
   const rules = lines.length
     ? `<h3>Asked against effective · ${esc(r.day)}</h3><div class="tw"><table class="tbl" aria-label="Asked against effective, by rule"><thead><tr><th>Rule</th>` +
-      `<th class="n">launches</th><th>asked</th><th>effective</th><th class="n">drift</th><th class="n">unknown</th></tr></thead><tbody>${lines.map(ruleRow).join("")}</tbody></table></div>`
+      `<th class="n">launches</th><th>asked</th><th>effective</th><th class="n">drift</th><th class="n">pin drift</th><th class="n">unknown</th></tr></thead><tbody>${lines.map(ruleRow).join("")}</tbody></table></div>`
     : "";
   const stepTable = steps.length
     ? `<h3>Steps by authority</h3><div class="tw"><table class="tbl" aria-label="Steps by authority"><thead><tr><th>Authority</th><th class="n">steps</th><th class="n">chiefs</th></tr></thead>` +

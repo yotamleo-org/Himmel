@@ -71,7 +71,7 @@ Under the standing rules (`{{STATE_DIR}}/specs/standing-rules.md`), which bind y
   one who runs them.
 - A worker files nothing on a repo we do not own before `{{HIMMEL_DIR}}/scripts/lib/outside-issue-search.sh --repo <owner/repo> --ticket <KEY> --query "<keywords>"`
   has searched that repo's open and closed issues and PRs and recorded the chosen action (`new`, `comment` or `link`).
-  A match gets a comment or a link, not a new issue. A guard refusing a create with no fresh record is coming.
+  A match gets a comment or a link, not a new issue. The guard `guard-outside-issue-create.sh` refuses an outside create unless a fresh record chose `new` and its query shares a keyword with the literal title.
 - Dispatch design or audit threads to write the state-repo specs, plans and audits your work needs. The
   state repo commits to main by design.
 

@@ -1437,13 +1437,19 @@ pdir="$root/$scope/judge-pending"
 wpend() { mkdir -p "$pdir"; printf 'qid: %s\npr: %s\nhead: %s\ndispatched-at: 2026-01-01T00:00:00Z\ndispatched-epoch: 1767225600\nspec: /s.json\n' "$1" "$2" "$3" > "$pdir/$2.$3.$1"; }
 mark() { [ -e "$pdir/$1" ] && echo kept || echo removed; }
 rm -rf "$pdir"; wpend w1g 501 "$SHA_A"; wpend w1n 501 "$SHA_A"
-wv w1g GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
-wv w1n NO-GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
-check "W1: a GO removes its own marker" "$(mark "501.$SHA_A.w1g")" removed
-check "W1: a NO-GO removes its own marker" "$(mark "501.$SHA_A.w1n")" removed
+cp "$pdir/501.$SHA_A.w1g" "$tmp/w1g.before"; cp "$pdir/501.$SHA_A.w1n" "$tmp/w1n.before"
+rc=0; wv w1g GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+check "W1: the GO write succeeds" "$rc" 0
+rc=0; wv w1n NO-GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+check "W1: the NO-GO write succeeds" "$rc" 0
+check "W1: a GO keeps its own marker" "$(mark "501.$SHA_A.w1g")" kept
+check "W1: a NO-GO keeps its own marker" "$(mark "501.$SHA_A.w1n")" kept
+check "W1: the GO's marker is byte-identical" "$(cmp -s "$tmp/w1g.before" "$pdir/501.$SHA_A.w1g" && echo same || echo changed)" same
+check "W1: the NO-GO's marker is byte-identical" "$(cmp -s "$tmp/w1n.before" "$pdir/501.$SHA_A.w1n" && echo same || echo changed)" same
 rm -rf "$pdir"; wpend w2 501 "$SHA_A"; wpend w2o 501 "$SHA_A"; wpend w2 501 "$SHA_B"
-wv w2 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
-check "W2: the written marker goes" "$(mark "501.$SHA_A.w2")" removed
+rc=0; wv w2 GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+check "W2: the write succeeds" "$rc" 0
+check "W2: the written qid's marker stays" "$(mark "501.$SHA_A.w2")" kept
 check "W2: another qid's marker at the head stays" "$(mark "501.$SHA_A.w2o")" kept
 check "W2: the same qid's marker at another head stays" "$(mark "501.$SHA_B.w2")" kept
 fx_git checkout -q -b w3 "$J26"; printf 'w3\n' >> "$fx/docs/c.md"; NW3=$(fx_commit docsw3)
@@ -1455,9 +1461,8 @@ rm -rf "$pdir"; wpend w4 501 "$SHA_A"; chmod 555 "$pdir" || check "W4: chmod 555
 if [ -w "$pdir" ]; then echo "SKIP W4: running as root, a read-only dir cannot be made"
 else
     rc=0; out=$(wv w4 GO "$SHA_A" --evidence-file "$ev" 2>&1) || rc=$?
-    check "W4: a marker that cannot be removed leaves exit 0" "$rc" 0
+    check "W4: a write beside a marker in a read-only judge-pending dir exits 0" "$rc" 0
     check "W4: the verdict is still written" "$([ -f "$scope_dir/w4/judge.md" ] && echo yes)" yes
-    contains "W4: the failed removal warns" "$out" "write-verdict: warning - could not remove the judge-pending marker $pdir/501.$SHA_A.w4"
 fi
 chmod 755 "$pdir"
 rm -rf "$pdir"; mkdir -p "$pdir"; printf 'qid: w4b\npr: 501\nhead: %s\ndispatched-at: soon\ndispatched-epoch: 1\nspec: /s.json\n' "$SHA_A" > "$pdir/501.$SHA_A.w4b"
