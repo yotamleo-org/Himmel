@@ -3005,7 +3005,7 @@ _update_behind_plugin() {
         return 0
     fi
     now="$(_plugin_registry_version "$installed" "$spec" "$scope" "$dir")"
-    if [ "$now" != "$want" ]; then
+    if [ "$now" != "$want" ] && [ "$(_node_vs_pin "$now" "$want")" != ahead ]; then
         echo "    ERROR: $spec ($where) is still at '${now:-?}', not $want — the marketplace clone may be older; run: claude plugin marketplace update himmel, then re-run this step" >&2
         chain_rc=1
     fi
