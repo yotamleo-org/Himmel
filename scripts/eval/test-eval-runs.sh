@@ -402,5 +402,88 @@ out=$(rpc repeat); rc=$?
 eq "review-panel compare: a rescore of the candidate is not a second run, the pair still compares" "$rc" "0"
 has "review-panel compare: the candidate stays the original execution's row" "$out" "candidate c1"
 
+CLI="$HERE/../observability/compact-ledgers.mjs"
+if command -v node >/dev/null 2>&1 && command -v zstd >/dev/null 2>&1; then
+AREG="$TMP/archive-registry.json"
+jq '{ledgers: [.ledgers[] | select(.id == "eval-runs") | .rotation = "baseline-preserving-zst"]}' "$HERE/../observability/ledgers.json" > "$AREG"
+export HIMMEL_LEDGER_REGISTRY="$AREG"
+NOW=2026-12-10T00:00:00Z
+E="$TMP/archive.jsonl"; ACFG='{"modes":"hybrid"}'
+crow() { python3 "$LIB" append --ledger "$E" --eval qmd-quality --run-id "$1" --source s --config-json "$ACFG" \
+  --metrics-json "{\"hybrid.mrr\":$2,\"hybrid.median_ms\":100}" --cases-json '{"q1":{"hybrid.mrr":0.8},"q2":{"hybrid.mrr":0.7}}' ${3:+--status "$3"} ${4:+--meta-json "$4"} >/dev/null 2>&1 \
+  || fail "archive fixture row $1 not written"; }
+i=1
+while [ "$i" -le 14 ]; do crow "r$(printf %02d $i)" 0.80; i=$((i + 1)); done
+crow rpartial 0.10 partial
+crow rbase 0.80 "" '{"baseline":true}'
+crow r15 0.80
+crow r16 0.79
+jq -c --slurp 'to_entries[] | .key as $i | .value | .ts = (if $i < 14 then "2025-01-\(10 + $i)T00:00:00Z" elif $i == 14 then "2025-02-01T00:00:00Z" elif $i == 15 then "2025-01-03T00:00:00Z" else "2026-12-0\($i - 15)T00:00:00Z" end)' "$E" > "$E.dated" && mv "$E.dated" "$E"
+snap() {
+  local out rc
+  out="$(python3 "$CMP" qmd-quality --ledger "$E" --thresholds "$TH" "$@" 2>&1)"; rc=$?
+  printf '%s\nrc=%s\n' "$out" "$rc"
+}
+declare_variants() { printf '%s\n' "" "--baseline r01" "--best-of 5" "--include-archives" "--include-archives --best-of 17"; }
+cp "$E" "$TMP/archive-before.jsonl"
+: > "$TMP/snap-before.txt"
+while IFS= read -r v; do
+  # shellcheck disable=SC2086  # the variant is a literal word list
+  { echo "== $v"; HIMMEL_EVAL_RUNS_LEDGER="$E" snap $v; } >> "$TMP/snap-before.txt"
+done < <(declare_variants)
+before_total="$(grep -c . "$E")"
+if grep -q 'no run\|no baseline\|not found' "$TMP/snap-before.txt"; then fail "archive: the pre-compaction compares found their baselines"; else pass "archive: the pre-compaction compares found their baselines"; fi
+out="$(HIMMEL_EVAL_RUNS_LEDGER="$E" node "$CLI" --registry "$AREG" --id eval-runs --apply --now "$NOW" 2>&1)"; rc=$?
+eq "archive: eval-runs compaction with a rotating registry succeeds" "$rc" "0"
+eq "archive: the hot file holds the 90 day rows, the newest ten ok rows of the group and the explicit baseline (2 + 7 + 1)" "$(grep -c . "$E")" "10"
+eq "archive: the newest ten ok rows per (eval, confighash) stay hot whatever their age" "$(jq -r 'select(.status == "ok") | .run_id' "$E" | wc -l | tr -d ' ')" "10"
+eq "archive: an explicit baseline row stays hot" "$(jq -r 'select(.meta.baseline == true) | .run_id' "$E")" "rbase"
+eq "archive: an old partial row left the hot file" "$(jq -r 'select(.run_id == "rpartial") | .run_id' "$E" | wc -l | tr -d ' ')" "0"
+eq "archive: the logical stream still holds every row" "$(HIMMEL_EVAL_RUNS_LEDGER="$E" node "$CLI" --registry "$AREG" --id eval-runs --read | wc -l | tr -d ' ')" "$before_total"
+: > "$TMP/snap-after.txt"
+while IFS= read -r v; do
+  # shellcheck disable=SC2086  # the variant is a literal word list
+  { echo "== $v"; HIMMEL_EVAL_RUNS_LEDGER="$E" snap $v; } >> "$TMP/snap-after.txt"
+done < <(declare_variants)
+eq "archive: eval-compare (default, --baseline, --best-of, --include-archives, paired cases) prints the same output and exit codes after compaction" \
+  "$(cksum < "$TMP/snap-after.txt")" "$(cksum < "$TMP/snap-before.txt")"
+out="$(python3 "$CMP" qmd-quality --ledger "$E" --thresholds "$TH" --baseline r01 --no-include-archives 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ]; then pass "archive: --no-include-archives cannot find an archived baseline"; else fail "archive: --no-include-archives found an archived baseline"; fi
+out="$(HIMMEL_EVAL_RUNS_LEDGER="$E" python3 "$LIB" append --eval qmd-quality --source s --config-json "$ACFG" --metrics-json '{"hybrid.mrr":0.8}' 2>&1)"; rc=$?
+eq "archive: an append to a compacted ledger goes to the hot file" "$rc/$(grep -c . "$E")" "0/11"
+eq "archive: the logical stream gains that row once" "$(HIMMEL_EVAL_RUNS_LEDGER="$E" node "$CLI" --registry "$AREG" --id eval-runs --read | wc -l | tr -d ' ')" "$((before_total + 1))"
+
+if command -v flock >/dev/null 2>&1; then
+  hot_ck="$(cksum < "$E")"
+  flock -x "$E.collect.lock" sleep 2 &
+  sleep 0.5
+  HIMMEL_EVAL_RUNS_LEDGER="$E" node "$CLI" --registry "$AREG" --id eval-runs --apply --now "$NOW" >/dev/null 2>"$TMP/busy.err"; rc=$?
+  if [ "$rc" -ne 0 ] && [ "$(cksum < "$E")" = "$hot_ck" ]; then pass "archive: a compaction against a held collect lock refuses with the rows untouched"; else fail "archive: compaction under a held lock rc=$rc"; fi
+  python3 "$LIB" append --ledger "$E" --eval qmd-quality --source s --config-json "$ACFG" --metrics-json '{"hybrid.mrr":0.8}' >/dev/null 2>&1; rc=$?
+  eq "archive: an append waits for the held collect lock and then lands" "$rc/$(grep -c . "$E")" "0/12"
+  wait
+fi
+
+cp "$E" "$TMP/j.hot"
+: > "$E.journal.json"
+python3 "$LIB" append --ledger "$E" --eval qmd-quality --source s --config-json "$ACFG" --metrics-json '{"hybrid.mrr":0.8}' >/dev/null 2>&1; rc=$?
+if [ "$rc" -ne 0 ] && [ "$(grep -c . "$E")" = "$(grep -c . "$TMP/j.hot")" ]; then pass "archive: an append refuses while a compaction journal is pending"; else fail "archive: append past a journal rc=$rc"; fi
+rm -f "$E.journal.json"
+printf '{"torn' >> "$E"
+python3 "$LIB" append --ledger "$E" --eval qmd-quality --source s --config-json "$ACFG" --metrics-json '{"hybrid.mrr":0.8}' >/dev/null 2>&1; rc=$?
+if [ "$rc" -ne 0 ]; then pass "archive: an append refuses a torn tail"; else fail "archive: append onto a torn tail"; fi
+cp "$TMP/j.hot" "$E"
+
+set -- "$E".g*.jsonl.zst; zc="$1"
+printf 'x' >> "$zc"
+out="$(python3 "$CMP" qmd-quality --ledger "$E" --thresholds "$TH" 2>&1)"; rc=$?
+eq "archive: a corrupt archive generation fails eval-compare closed (exit 2)" "$rc" "2"
+has "archive: the failure names the archive problem" "$out" "unreadable"
+out="$(python3 "$CMP" qmd-quality --ledger "$E" --thresholds "$TH" --no-include-archives 2>&1)"; rc=$?
+if [ "$rc" -ne 2 ]; then pass "archive: --no-include-archives still reads the hot rows past a corrupt archive"; else fail "archive: --no-include-archives failed on a corrupt archive"; fi
+else
+  echo "SKIP archive tests: node or zstd not on PATH"
+fi
+
 echo "test-eval-runs: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

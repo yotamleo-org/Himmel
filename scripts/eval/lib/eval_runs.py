@@ -57,6 +57,8 @@ bootstrap_ci(values, ...) for a row's ci entries.
 Stdlib only; no network.
 """
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import json
 import math
@@ -68,6 +70,7 @@ import socket
 import statistics
 import subprocess
 import sys
+import time
 import uuid
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -232,13 +235,41 @@ def append_row(row, path=None):
     path = ledger_path(path)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     line = (json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    with _collect_lock(path):
+        if os.path.exists(path + ".journal.json"):
+            raise OSError("%s has an interrupted compaction journal; recover it before appending" % path)
+        fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o644)
+        try:
+            size = os.fstat(fd).st_size
+            if size and os.pread(fd, 1, size - 1) != b"\n":
+                raise OSError("%s ends mid-line; append refused" % path)
+            if os.write(fd, line) != len(line):
+                raise OSError("short write to %s; the last row may be torn" % path)
+        finally:
+            os.close(fd)
+    return path
+
+
+@contextlib.contextmanager
+def _collect_lock(path, wait_s=10.0):
+    """The kernel lock the archive engine's collectionLock takes on <realpath>.collect.lock."""
+    canonical = os.path.join(os.path.realpath(os.path.dirname(os.path.abspath(path))), os.path.basename(path))
+    if os.path.exists(canonical):
+        canonical = os.path.realpath(canonical)
+    fd = os.open(canonical + ".collect.lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    deadline = time.monotonic() + wait_s
     try:
-        if os.write(fd, line) != len(line):
-            raise OSError("short write to %s; the last row may be torn" % path)
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise OSError("ledger lock busy: %s.collect.lock" % canonical)
+                time.sleep(0.05)
+        yield
     finally:
         os.close(fd)
-    return path
 
 
 def append_safe(row, path=None, who="eval-runs"):
@@ -253,35 +284,71 @@ def append_safe(row, path=None, who="eval-runs"):
         return None
 
 
-def scan_rows(path=None):
+def _has_archives(path):
+    d, name = os.path.split(os.path.abspath(path))
+    return any(os.path.exists(path + s) for s in (".manifest.json", ".journal.json")) or any(
+        f.startswith(name + ".") and f.endswith(".jsonl.zst") for f in (os.listdir(d) if os.path.isdir(d) else ()))
+
+
+def _logical_lines(path):
+    """Every row of the archive-aware ledger in append order, via the verified engine; raises OSError on any corrupt or missing generation."""
+    node = shutil.which("node")
+    if not node:
+        raise OSError("node is required to read archived eval-runs generations")
+    registry = os.environ.get("HIMMEL_LEDGER_REGISTRY") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "observability", "ledgers.json")
+    cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "observability", "compact-ledgers.mjs")
+    env = dict(os.environ, **{LEDGER_ENV: os.path.abspath(path)})
+    for attempt in range(40):
+        out = subprocess.run([node, cli, "--registry", registry, "--id", "eval-runs", "--read"],
+                             capture_output=True, text=True, encoding="utf-8", env=env)
+        if out.returncode == 0:
+            return out.stdout.splitlines()
+        if "ledger lock busy" not in out.stderr:
+            break
+        time.sleep(0.25)
+    raise OSError("archived eval-runs unreadable (%s): %s" % (path, out.stderr.strip()))
+
+
+def scan_rows(path=None, include_archives=True):
     """(rows, row_lines, bad_lines): valid rows in file order, the 1-based line
-    of each, and the lines that are malformed (bad JSON or an invalid row)."""
+    of each, and the lines that are malformed (bad JSON or an invalid row).
+    With archive generations present and include_archives, the logical stream
+    across every generation (line = 1-based position in it); raises OSError
+    rather than return a partial history."""
     path = ledger_path(path)
     rows, lines, bad = [], [], []
+    if include_archives and _has_archives(path):
+        source = enumerate(_logical_lines(path), 1)
+        return _scan(source, rows, lines, bad)
     try:
         fh = open(path, encoding="utf-8")
     except FileNotFoundError:
         return rows, lines, bad
     with fh:
-        for nr, line in enumerate(fh, 1):
-            if not line.strip():
-                continue
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                bad.append(nr)
-                continue
-            if validate(r):
-                bad.append(nr)
-                continue
-            rows.append(r)
-            lines.append(nr)
+        return _scan(enumerate(fh, 1), rows, lines, bad)
+
+
+def _scan(source, rows, lines, bad):
+    for nr, line in source:
+        if not line.strip():
+            continue
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            bad.append(nr)
+            continue
+        if validate(r):
+            bad.append(nr)
+            continue
+        rows.append(r)
+        lines.append(nr)
     return rows, lines, bad
 
 
-def read_rows(path=None):
+def read_rows(path=None, include_archives=True):
     """Valid rows in file order; malformed lines are skipped (counted on stderr)."""
-    rows, _, bad = scan_rows(path)
+    rows, _, bad = scan_rows(path, include_archives)
     if bad:
         print("eval-runs: skipped %d malformed row(s) in %s" % (len(bad), ledger_path(path)), file=sys.stderr)
     return rows

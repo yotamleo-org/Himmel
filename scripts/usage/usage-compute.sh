@@ -96,8 +96,15 @@ trap 'rm -rf "$WORK"' EXIT
 [ -n "$PROJECTS" ] || { PROJECTS="$WORK/noprojects"; mkdir "$PROJECTS"; }
 PROJECTS="$(cd "$PROJECTS" && pwd)" || die "cannot enter $PROJECTS"
 
+LEDGER_REGISTRY="${HIMMEL_LEDGER_REGISTRY:-$HERE/../observability/ledgers.json}"
+recover_compaction() {
+  [ -e "$STORE/records.jsonl.journal.json" ] || return 0
+  HIMMEL_USAGE_STORE="$STORE" "$NODE" "$HERE/../observability/compact-ledgers.mjs" --registry "$LEDGER_REGISTRY" --id usage-records --recover >&2 \
+    || die "an interrupted compaction journal in $STORE did not recover; refusing to append"
+}
 if [ "$PRINT" != 1 ]; then
   mkdir -p "$STORE"
+  recover_compaction
   LOCK="$STORE/.lock"; n=0
   tries=600
   # prim-ok: readers share this directory lock; preserve the 300-second writer deadline instead of with_lock's blocking file protocol.
@@ -114,6 +121,13 @@ if [ "$PRINT" != 1 ]; then
   done
   echo "$$" > "$LOCK/pid"
   trap 'rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; rm -rf "$WORK"' EXIT
+  [ ! -e "$STORE/records.jsonl.journal.json" ] || die "a compaction journal appeared in $STORE; rerun to recover it"
+  if command -v flock >/dev/null 2>&1; then
+    COLLECT_LOCK="$(cd "$STORE" && pwd -P)/records.jsonl.collect.lock"
+    exec 9>>"$COLLECT_LOCK" || die "cannot open $COLLECT_LOCK"
+    # prim-ok: shares the kernel collect lock the ledger archive engine takes; prim.sh has no fd-held primitive.
+    flock -w 300 9 || die "store collect lock busy: $COLLECT_LOCK"
+  fi
 fi
 trap 'exit 130' INT TERM HUP
 

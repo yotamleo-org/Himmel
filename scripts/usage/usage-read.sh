@@ -25,7 +25,31 @@ done
 FILE="$STORE/records.jsonl"
 [ -f "$FILE" ] || { echo "usage-read: no store at $FILE" >&2; exit 1; }
 
-if [ ! -w "$STORE" ]; then
+archived() {
+  [ -e "$FILE.manifest.json" ] || [ -e "$FILE.journal.json" ] || compgen -G "$FILE.*.jsonl.zst" >/dev/null
+}
+
+if archived; then
+  [ -w "$STORE" ] || { echo "usage-read: $STORE holds archive generations and is not writable; the logical stream needs the writer fence" >&2; exit 1; }
+  HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  # shellcheck source=../lib/resolve-node.sh
+  . "$HERE/../lib/resolve-node.sh" || exit 1
+  NODE="$(resolve_node)" || { echo "usage-read: node is required to read archive generations" >&2; exit 1; }
+  # shellcheck source=../lib/prim.sh
+  . "$HERE/../lib/prim.sh" || exit 1
+  WORK="$(tmpdir)" || exit 1
+  SNAP="$WORK/records.jsonl"; trap 'rm -rf "$WORK"' EXIT; trap 'exit 130' INT TERM HUP
+  n=0
+  until HIMMEL_USAGE_STORE="$STORE" "$NODE" "$HERE/../observability/compact-ledgers.mjs" \
+      --registry "${HIMMEL_LEDGER_REGISTRY:-$HERE/../observability/ledgers.json}" --id usage-records --read > "$SNAP" 2> "$SNAP.err"; do
+    n=$((n + 1))
+    if ! grep -q 'ledger lock busy' "$SNAP.err" || [ "$n" -ge 120 ]; then
+      echo "usage-read: archive-aware read failed: $(cat "$SNAP.err")" >&2; exit 1
+    fi
+    sleep 0.5
+  done
+  FILE="$SNAP"
+elif [ ! -w "$STORE" ]; then
   SNAP="$(mktemp)"; trap 'rm -f "$SNAP"' EXIT; trap 'exit 130' INT TERM HUP
   cat "$FILE" > "$SNAP"
   [ -z "$(tail -c1 "$SNAP")" ] || { echo "usage-read: $FILE ends mid-line (writer active on a store this reader cannot lock); retry" >&2; exit 1; }

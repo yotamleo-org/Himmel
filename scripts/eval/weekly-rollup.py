@@ -209,8 +209,19 @@ def valid_totals(totals):
 def load_usage(path):
     """Latest valid record per ticket from the per-ticket usage store (usage-compute.sh).
     A malformed line is skipped and never replaces an earlier valid record."""
+    path = Path(path)
+    archived = any(path.parent.glob(path.name + ".*.jsonl.zst")) or any(
+        (path.parent / (path.name + s)).exists() for s in (".manifest.json", ".journal.json"))
     try:
-        lines = Path(path).read_text().splitlines()
+        if archived:
+            out = subprocess.run([str(ROOT / "scripts/usage/usage-read.sh"), "--store", str(path.parent), "--all"],
+                                 capture_output=True, text=True, check=False)
+            if out.returncode != 0:
+                print("weekly-rollup: archived usage store unreadable: %s" % out.stderr.strip(), file=sys.stderr)
+                sys.exit(2)
+            lines = out.stdout.splitlines()
+        else:
+            lines = path.read_text().splitlines()
     except OSError:
         return None
     recs = {}
