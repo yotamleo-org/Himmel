@@ -764,7 +764,10 @@ if [ -z "$sha" ]; then
 fi
 
 meta_shape_ok=0
-case "$meta" in *'|'*'|'*'|'*'|'*'|'*'|'*) meta_shape_ok=1 ;; esac
+meta_seps=${meta//[!|]/}
+if [ "${#meta_seps}" -eq 6 ]; then
+    case "$pr_cross" in true|false) meta_shape_ok=1 ;; esac
+fi
 if [ "$meta_shape_ok" -ne 1 ] || [ -z "$head_branch" ]; then
     echo "merge-on-green: PR metadata line is malformed (expected seven pipe-joined fields, got '$meta') — cannot certify a merge target. Re-run." >&2
     audit "REFUSED reason=malformed-meta repo=$nwo pr=#$pr_num"
@@ -1383,7 +1386,7 @@ _recheck_head() {
     if [ "$pr_cross" != false ]; then fb="cross-repo"
     elif ! sr_same_repo; then fb="other-repo"
     else
-        fmt=$(git -C "$himmel_repo" check-ref-format --branch "$head_branch" 2>"$errf") || fmt=""
+        fmt=$(git -C "$himmel_repo" check-ref-format --branch "$head_branch" 2>/dev/null) || fmt=""  # swallow-ok: a rejected name prints only usage noise, the empty result is the refusal
         if [ -z "$fmt" ] || [ "$fmt" != "$head_branch" ]; then fb="bad-ref-name"
         elif ! git -C "$himmel_repo" fetch --no-tags --quiet origin "+refs/heads/$head_branch:$ns/head" >/dev/null 2>"$errf"; then fb="fetch-failed"
         else
