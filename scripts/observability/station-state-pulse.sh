@@ -219,10 +219,26 @@ cmd_arm() {
 }
 
 cmd_status() {
-    local mode=none id f
+    local mode=none id f ts rc newest=0 bad=0
     cron_read || return 1
     if timer_enabled; then mode=timer; elif [ -n "$(cron_line)" ]; then mode=cron; fi
-    echo "$mode"
+    if [ "$mode" = none ]; then
+        echo "not armed  $TASK_NAME"
+    else
+        echo "ARMED      $TASK_NAME (*/15 * * * *)"
+        echo "  mode       $mode"
+        for id in $STEPS; do
+            f="$HEALTH_DIR/$id.json"
+            [ -r "$f" ] || continue
+            ts="$(jq -r '.last_ts // 0' "$f" 2>/dev/null)"; rc="$(jq -r '.last_rc // 0' "$f" 2>/dev/null)"
+            if [[ "$ts" =~ ^[0-9]+$ ]] && [ "$ts" -gt "$newest" ]; then newest="$ts"; fi
+            [ "$rc" = 0 ] || bad=1
+        done
+        if [ "$newest" -gt 0 ]; then
+            echo "  run log    $LOG (last write: $(date -d "@$newest" '+%Y-%m-%d %H:%M'))" # gnu-ok: the pulse is Linux only
+            echo "             last line: [exit rc=$bad]"
+        fi
+    fi
     for id in $STEPS; do
         f="$HEALTH_DIR/$id.json"
         [ -r "$f" ] || { echo "  $id: no record"; continue; }

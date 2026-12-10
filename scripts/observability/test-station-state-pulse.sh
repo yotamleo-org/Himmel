@@ -140,7 +140,7 @@ chmod +x "$W/systemctl" "$W/crontab"
 export PULSE_SYSTEMCTL="$W/systemctl" PULSE_CRONTAB="$W/crontab" SC_DOWN="$W/sc-down" SC_ENABLED="$W/sc-enabled" CRON_FILE="$W/cron.txt"
 rm -f "$SC_DOWN" "$SC_ENABLED" "$CRON_FILE"; : > "$PULSE_CALLS"
 
-check "7 status of an unarmed pulse starts with none" "$(bash "$SCRIPT" status | head -n 1)" none
+check "7 status of an unarmed pulse says not armed" "$(bash "$SCRIPT" status | head -n 1)" "not armed  HIMMEL-StatePulse"
 contains "7 and shows no record per step" "$(bash "$SCRIPT" status)" "usage: no record"
 out="$(bash "$SCRIPT" arm --dry-run 2>&1)"
 contains "7 a dry-run arm names the timer and installs nothing" "$out" "would install himmel-state-pulse.service"
@@ -154,12 +154,21 @@ contains "7 and catches up after downtime" "$(cat "$W/units/himmel-state-pulse.t
 lacks "7 no placeholder is left in either unit" "$(cat "$W/units/himmel-state-pulse.service" "$W/units/himmel-state-pulse.timer")" "@HIMMEL_ROOT@"
 contains "7 the timer is enabled and started" "$(cat "$PULSE_CALLS")" "systemctl --user enable --now himmel-state-pulse.timer"
 check "7 no crontab line is added beside the timer" "$([ -f "$CRON_FILE" ] && grep -c HIMMEL-StatePulse "$CRON_FILE" || echo 0)" 0
-check "7 status reads timer" "$(bash "$SCRIPT" status | head -n 1)" timer
+check "7 status reads ARMED with the 15 minute schedule" "$(bash "$SCRIPT" status | head -n 1)" "ARMED      HIMMEL-StatePulse (*/15 * * * *)"
+contains "7 and names the timer as the mode" "$(bash "$SCRIPT" status)" "mode       timer"
+mkdir -p "$H"
+now_s="$(date +%s)"
+printf '{"id":"usage","last_rc":0,"last_ts":%s,"last_ok_ts":%s,"consecutive_skips":0,"note":""}\n' "$now_s" "$now_s" > "$H/usage.json"
+contains "7 a recorded run gives the run log its last write" "$(bash "$SCRIPT" status)" "run log    "
+contains "7 and a clean last line" "$(bash "$SCRIPT" status)" "last line: [exit rc=0]"
+printf '{"id":"usage","last_rc":3,"last_ts":%s,"last_ok_ts":0,"consecutive_skips":0,"note":"x"}\n' "$now_s" > "$H/usage.json"
+contains "7 a failed step gives a failing last line" "$(bash "$SCRIPT" status)" "last line: [exit rc=1]"
+rm -f "$H/usage.json"
 out="$(bash "$SCRIPT" disarm 2>&1)"
 contains "7 disarm says disarmed" "$out" "disarmed"
 check "7 the unit files are gone" "$(find "$W/units" -type f | wc -l | tr -d ' ')" 0
 contains "7 the timer was disabled" "$(cat "$PULSE_CALLS")" "systemctl --user disable --now himmel-state-pulse.timer"
-check "7 status reads none again" "$(bash "$SCRIPT" status | head -n 1)" none
+check "7 status reads not armed again" "$(bash "$SCRIPT" status | head -n 1)" "not armed  HIMMEL-StatePulse"
 contains "7 a second disarm is a no-op" "$(bash "$SCRIPT" disarm 2>&1)" "nothing armed"
 
 : > "$SC_DOWN"; : > "$PULSE_CALLS"
@@ -173,7 +182,7 @@ contains "8 an unrelated crontab line is kept" "$(cat "$CRON_FILE")" "/usr/bin/o
 lacks "8 no systemctl enable was attempted" "$(cat "$PULSE_CALLS")" "enable"
 bash "$SCRIPT" arm >/dev/null 2>&1
 check "8 arming twice still leaves one line" "$(grep -c HIMMEL-StatePulse "$CRON_FILE")" 1
-check "8 status reads cron" "$(bash "$SCRIPT" status | head -n 1)" cron
+contains "8 status names cron as the mode" "$(bash "$SCRIPT" status)" "mode       cron"
 bash "$SCRIPT" disarm >/dev/null 2>&1
 check "8 disarm removes the line" "$(grep -c HIMMEL-StatePulse "$CRON_FILE")" 0
 contains "8 and keeps the unrelated one" "$(cat "$CRON_FILE")" "/usr/bin/other-job"
