@@ -469,6 +469,16 @@ assert_rc "reembed aborts when the config copy fails" 2 "$rc"
 assert_contains "the abort names the config copy" "could not copy the qmd config" "$out"
 assert_rc "the live config is untouched by the failed copy" 0 "$([ "$(cat "$(CFG)")" = "$LOCAL_CFG" ] && echo 0 || echo 1)"
 
+new_home maintenance
+make_index "$(IDX)" 768 "$GEMMA"
+touch "$H/.cache/qmd/.maintenance.lock.marker"
+before="$(cksum <"$(IDX)")"
+rc=0; out=$(run bash "$SCRIPT" check 2>&1) || rc=$?
+assert_rc "maintenance marker refuses direct read" 4 "$rc"
+assert_contains "maintenance explains refusal" maintenance "$out"
+assert_rc "maintenance leaves db unchanged" 0 "$([ "$before" = "$(cksum <"$(IDX)")" ] && echo 0 || echo 1)"
+assert_rc "maintenance creates no shm" 0 "$([ ! -e "$(IDX)-shm" ] && echo 0 || echo 1)"
+
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"
