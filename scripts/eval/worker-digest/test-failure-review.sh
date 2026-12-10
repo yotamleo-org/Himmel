@@ -11,6 +11,7 @@ CAD="$HERE/failure-review-cadence.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/failure-review-test.XXXXXX")" || { echo "test-failure-review: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 export TZ=UTC
+export HOME="$TMP/home"; mkdir -p "$HOME"
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$TMP/never-ledger.jsonl"
 export HIMMEL_FAILURE_ROUTES_LOG="$TMP/never-log.jsonl"
 export HIMMEL_FAILURE_ROUTES_STATE="$TMP/never-state.json"
@@ -21,6 +22,7 @@ export HIMMEL_EVAL_CHANGES_LEDGER="$TMP/never-changes.jsonl"
 export FAILURE_REVIEW_NOTIFY_CMD="$TMP/stub/notify"
 export FAILURE_REVIEW_FRICTION_CMD=""
 export JIRA_PROJECT_KEY=HIMMEL
+export CADENCE_ALERT_STREAK_DIR="$TMP/skip-streak"
 export CADENCE_ALERT_FILE="$TMP/cadence-alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$TMP/stub/notify" CADENCE_ALERT_SEND_FAILED_MARK="$TMP/alert-send-failed"
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
@@ -337,7 +339,6 @@ printf '#!/usr/bin/env bash\necho SKIPPED-BANK\n' >"$STUB/preflight-skip"; chmod
 FAILURE_REVIEW_BACKFILL="$STUB/backfill" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight-skip" timeout "$BOUND" bash "$CAD" run >/dev/null 2>&1
 check "a SKIPPED-BANK night digests nothing either" '[ ! -s "$BFLOG" ]'
 echo "8s. a skipped night writes an alert row"
-export CADENCE_ALERT_STREAK_DIR="$TMP/skip-streak"
 C8s="$TMP/c8s"; mkdir -p "$C8s"
 fr_run() {
   printf '#!/usr/bin/env bash\necho "%s"\n' "$1" >"$STUB/preflight-v"; chmod +x "$STUB/preflight-v"
@@ -533,6 +534,8 @@ check "the window is the digest header window and spans 24 hours" \
 check "the totals match the markdown failures line" \
   '[ "$(jq -r "[.totals.rows, .totals.classes, .totals.workers] | @csv" "$J92" 2>/dev/null)" = "18,12,18" ] && digest "$C92" | grep -q "^- failures: 18 rows, 12 classes, 18 workers$"'
 check "no worker name beyond the sample reaches the JSON" '[ -f "$J92" ] && ! grep -q "N107" "$J92"'
+
+check "no skip-streak state lands under the home directory" '[ -z "$(find "$HOME/.himmel" -type f 2>/dev/null)" ]'
 
 echo
 echo "test-failure-review:$PASS passed, $FAIL failed"

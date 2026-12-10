@@ -54,6 +54,7 @@ export STEERING_CULL_BACKEND=claude-cli
 export STEERING_CULL_STATE_DIR="$W/state"
 export CADENCE_ALERT_FILE="$W/alerts.log"
 export CADENCE_ALERT_DEDUPE_DIR="$W/alert-sent"
+export CADENCE_ALERT_STREAK_DIR="$W/skip-streak"
 export CADENCE_ALERT_SEND_CMD="$W/send.sh"
 printf '#!/bin/sh\nexit 0\n' > "$W/send.sh"; chmod +x "$W/send.sh"
 
@@ -93,7 +94,6 @@ check "held preflight exits 0" 0 $?
 rm -f "$W/preflight"
 
 echo "skip alerts"
-export CADENCE_ALERT_STREAK_DIR="$W/skip-streak"
 printf '%s\n' '#!/bin/sh' "echo \"\$1\" >> \"$W/skip-send.log\"" > "$W/skip-send.sh"; chmod +x "$W/skip-send.sh"
 SK_SEND_PREV="$CADENCE_ALERT_SEND_CMD"; export CADENCE_ALERT_SEND_CMD="$W/skip-send.sh"
 skip_rows() { local n; n="$(grep -c "steering-cull-skip" "$W/alerts.log" 2>/dev/null)"; echo "${n:-0}"; }
@@ -341,6 +341,8 @@ bash "$CAD" arm --force --chief test-chief --proposal-dir "$PROP" --backend clau
 check "re-arming with the token file in place exits 0" 0 $?
 hasnt "the runner file never holds the token value" "$TOK" "$W/runner/steering-cull-cadence.sh"
 bash "$CAD" disarm >/dev/null 2>&1
+
+[ ! -e "$HOME/.himmel/state/cadence-skip-streak" ] && pass "no skip-streak state lands under the home directory" || fail "skip-streak state landed under the home directory"
 
 echo "steering-cull-cadence: $PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

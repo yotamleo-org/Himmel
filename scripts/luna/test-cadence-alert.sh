@@ -14,6 +14,7 @@ assert_lacks() { case "$3" in *"$2"*) fail "$1" "did not want '$2' in '$3'" ;; *
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/cadence-alert.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
+export HOME="$TMP/home"; mkdir -p "$HOME"
 cat >"$TMP/sender.sh" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$1" >"$TMP/sent.msg"
@@ -186,6 +187,9 @@ assert_has "S4 another cadence has its own streak, and an empty verdict is named
 assert_has "S4b the empty verdict is written as <none>" "w-b skipped:<none> $TMP/b.log" "$(cat "$TMP/skip-alerts.log" 2>/dev/null)"
 skipcall clear w-a; skipcall skip w-a BANK-STALE "$TMP/w.log"
 assert_has "S5 clear resets the streak: the next skip is a first skip, no send" "4:1" "$(skiprows w-a):$(skipsends)"
+
+leaked="$(find "$HOME/.himmel" -type f 2>/dev/null)"
+if [ -z "$leaked" ]; then pass "S6 no skip-streak state lands under the home directory"; else fail "S6 no skip-streak state lands under the home directory" "$leaked"; fi
 
 [ "$FAILED" -eq 0 ] || { echo "$FAILED FAILURE(S)"; exit 1; }
 echo "all passed"

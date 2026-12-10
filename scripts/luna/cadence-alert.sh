@@ -94,7 +94,7 @@ case "${1:-}" in
         fi
         ;;
     *)
-        echo "usage: cadence-alert.sh fail <worker> <reason> <log> [<cause> [<do>]] | clear <worker>" >&2
+        echo "usage: cadence-alert.sh fail <worker> <reason> <log> [<cause> [<do>]] | skip <worker> <verdict> <log> | clear <worker>" >&2
         ;;
 esac
 [ "${CADENCE_ALERT_EXIT_ON_SEND_FAIL:-0}" = 1 ] && exit "${send_rc:-0}"
