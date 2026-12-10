@@ -15,7 +15,8 @@ check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')
 KP=HIMMEL
 TAB="$(printf '\t')"
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/next-dispatch-close-track.XXXXXX")" || exit 1
+TMP_ROOT="$(. "$HERE/../../lib/himmel-tmp.sh" && himmel_tmp_root)" && mkdir -p "$TMP_ROOT" || exit 1
+WORK="$(mktemp -d "$TMP_ROOT/next-dispatch-close-track.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HOME="$WORK/home" HANDOVER_DIR="$WORK/ho" USER_SLUG=tester
 mkdir -p "$HOME" "$HANDOVER_DIR" "$WORK/b"
