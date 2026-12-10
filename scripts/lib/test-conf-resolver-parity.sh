@@ -71,7 +71,7 @@ from station_conf import station_value
 for k in sys.argv[2].split():
     v = station_value(k)
     if v:
-        print("%s=%s" % (k, v))' "$W/scripts/lib" "${KEYS/ TRACKER/}" ) 2>/dev/null | sort
+        print("%s=%s" % (k, v))' "$W/scripts/lib" "${KEYS/ TRACKER/}" || echo PYTHON-FAILED ) 2>/dev/null | sort
 }
 shell_nonproject() { shell_answer "$@" | grep -v '^TRACKER='; }
 py_same() {

@@ -847,7 +847,8 @@ conf_dj="$(norm < "$WORK/gjb.out")"; conf_dj_rc=$gjb_rc
 gjb "$CFG/empty" "$WORK/gjb-b5" --dispatch-json --no-persist
 none_dj="$(norm < "$WORK/gjb.out")"
 [ "$conf_dj_rc" = 0 ] && [ "$gjb_rc" = 0 ] && [ -n "$conf_dj" ] && [ "$conf_dj" = "$none_dj" ] && pass "dispatch-json-conf-only: the output equals the no-conf output" || fail "dispatch-json-conf-only: rc $conf_dj_rc/$gjb_rc, outputs differ"
-if grep -q 'load-dotenv.sh' "$WORK/cbash.log"; then fail "dispatch-json-conf-only: a bash call named load-dotenv.sh"; else pass "dispatch-json-conf-only: no bash call named load-dotenv.sh"; fi
+grep -q 'load-dotenv.sh' "$WORK/cbash.log"; dj_grep=$?
+if [ "$dj_grep" = 1 ]; then pass "dispatch-json-conf-only: no bash call named load-dotenv.sh"; else fail "dispatch-json-conf-only: a bash call named load-dotenv.sh (grep rc $dj_grep)"; fi
 
 LINT="$HERE/proof-bar-lint.py"
 lint() { lint_out="$(printf '%s' "$1" | python3 -I "$LINT" 2>&1)"; lint_rc=$?; }

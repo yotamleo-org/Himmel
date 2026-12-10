@@ -43,6 +43,7 @@ eq "env wins over the conf" "$(run "$PATH" "$h" one HANDOVER_DIR=/srv/env)" "/sr
 eq "an empty env value falls through to the conf" "$(run "$PATH" "$h" one HANDOVER_DIR=)" "/srv/conf"
 mkhome home0
 eq "neither set gives the empty string" "$(run "$PATH" "$h" one)" ""
+eq "neither set: the run wrote nothing to stderr" "$(cat "$work/err")" ""
 
 stub="$work/stub"; mkdir -p "$stub"
 cp "$LIB/station_conf.py" "$stub/station_conf.py" 2>/dev/null
