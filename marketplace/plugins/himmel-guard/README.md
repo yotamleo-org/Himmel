@@ -16,6 +16,12 @@ the repo root: the bare GitHub name fails with "Marketplace file not found".
 /plugin install himmel-guard@himmel
 ```
 
+With no clone, declare the marketplace in `extraKnownMarketplaces` with a
+`github` source whose `path` is the manifest's path in the repo:
+`{"source": "github", "repo": "yotamleo-org/Himmel", "path": "marketplace/.claude-plugin/marketplace.json"}`
+([field shape](https://code.claude.com/docs/en/plugins/marketplace-reference.md#fields-by-type);
+himmel has not run this form live).
+
 Needs `bash` and `jq` on the machine. A missing `jq` or a malformed payload
 fails closed (the call is denied).
 

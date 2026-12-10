@@ -525,8 +525,6 @@ bad_marketplace_add() {
       }' "$1/$f" 2> /dev/null
   done
 }
-MARKET_ALLOW_UNTIL_PR_6715_LANDS='docs/setup/new-machine.md:1385:#   /plugin marketplace add yotamleo-org/Himmel
-docs/setup/new-machine.md:1431:claude plugin marketplace add yotamleo-org/Himmel'
 
 mkdir "$tmp/ma"
 # shellcheck disable=SC2016
@@ -547,17 +545,12 @@ ma_found=$(bad_marketplace_add "$ROOT" < "$tmp/ma-pages")
 if [ ! -s "$tmp/ma-pages" ]; then
   bad "no tracked page list for the marketplace-add check: git ls-files failed or found nothing"
 else
-  printf '%s\n' "$MARKET_ALLOW_UNTIL_PR_6715_LANDS" > "$tmp/ma-allow"
-  ma_extra=$(printf '%s\n' "$ma_found" | grep -v -x -F -f "$tmp/ma-allow" | grep -v '^$')
-  if [ -n "$ma_extra" ]; then
-    printf '%s\n' "$ma_extra"
+  if [ -n "$ma_found" ]; then
+    printf '%s\n' "$ma_found"
     bad "a page tells the reader to run marketplace add on a form that fails (listed above): the manifest lives in marketplace/, so register <clone>/marketplace"
   else
     ok "no page names a marketplace add that fails for this repo"
   fi
-  while IFS= read -r line; do
-    grep -q -x -F "$line" <<< "$ma_found" || bad "the allowlist names a line no page carries any more, so drop it (new-machine.md is fixed once PR 6715 lands): $line"
-  done < "$tmp/ma-allow"
 fi
 
 echo "# pass=$pass fail=$fail"
