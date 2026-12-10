@@ -365,6 +365,20 @@ out="$(close_target_guard ACME-60 "wont do" "$W/corrupt-owed.jsonl" "$GM" --oper
 check "close_target_guard (control): an unreadable ledger is waivable" "$rc" "0"
 close_target_guard ACME-50 "wont do" "$GL" "$W/absent-mirror" >/dev/null 2>&1; rc=$?
 check "close_target_guard: a missing mirror still finds the open proof rows (1)" "$rc" "1"
+GMB="$W/guard-mirror-bad"
+mkdir -p "$GMB"
+printf -- '---\nkey: "ACME-91"\nstatus: "In Progress"\n---\n\nnothing here\n' > "$GMB/ACME-91.md"
+chmod 000 "$GMB/ACME-91.md"
+if [ -r "$GMB/ACME-91.md" ]; then
+    ok "close_target_guard: an unreadable mirror file is not testable as this user (skipped)"
+else
+    out="$(close_target_guard ACME-60 "wont do" "$W/absent.jsonl" "$GMB")"; rc=$?
+    check "close_target_guard: a mirror scan that failed refuses the close (1)" "$rc" "1"
+    contains "close_target_guard: and says the mirror scan failed" "$out" "the mirror scan failed"
+    out="$(close_target_guard ACME-60 "wont do" "$W/absent.jsonl" "$GMB" --operator-waive "mirror repaired by hand")"; rc=$?
+    check "close_target_guard (control): a failed mirror scan is waivable" "$rc" "0"
+fi
+chmod 600 "$GMB/ACME-91.md"
 GM2="$W/guard-mirror-joined"
 mkdir -p "$GM2"
 printf -- '---\nkey: "ACME-81"\nstatus: "In Progress"\n---\n\n## Comments\nRemaining: one: deferred → ACME-50; two: deferred → ACME-500; three: deferred -> ACME-9\n' > "$GM2/ACME-81.md"

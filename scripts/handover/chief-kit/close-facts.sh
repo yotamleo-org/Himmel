@@ -257,7 +257,7 @@ cf_ticket_status() {
 }
 
 close_target_guard() {
-    local key="$1" status="$2" ledger="$3" mirror="$4" rehome="" waive="" have_waive=0 f src sstatus found=0 suffix="" rows="" hits=""
+    local key="$1" status="$2" ledger="$3" mirror="$4" rehome="" waive="" have_waive=0 f src sstatus found=0 suffix="" rows="" hits="" grc
     shift 4
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -293,7 +293,16 @@ close_target_guard() {
     fi
     hits=""
     if [ -d "$mirror" ]; then
-        hits="$(grep -rlsEi --include='*.md' "deferred[[:space:]]*(->|→)[^A-Za-z0-9]*${key}([^A-Za-z0-9]|\$)" "$mirror" | sort)"
+        if hits="$(grep -rlsEi --include='*.md' "deferred[[:space:]]*(->|→)[^A-Za-z0-9]*${key}([^A-Za-z0-9]|\$)" "$mirror")"; then
+            grc=0
+        else
+            grc=$?
+        fi
+        if [ "$grc" -gt 1 ]; then
+            printf 'LOST-DEFERRAL jira-mirror -> %s (%s)%s the mirror scan failed, so open deferrals cannot be ruled out\n' "$key" "$status" "$suffix"
+            found=1
+        fi
+        hits="$(printf '%s\n' "$hits" | sort)"
     fi
     while IFS= read -r f; do
         [ -n "$f" ] || continue
