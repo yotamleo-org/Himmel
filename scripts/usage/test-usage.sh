@@ -1309,7 +1309,8 @@ rmdir "$AS/.lock"
 check "archive: a compaction against a locked store refuses with the rows untouched" "yes/$ar_hold" "$([ "$ar_rc" -ne 0 ] && echo yes || echo no)/$(cksum < "$AS/records.jsonl")"
 
 AP="$AR/pending"; mkdir -p "$AP"
-arcompute "$AP" >/dev/null 2>&1 || true
+ap_rc=0; arcompute "$AP" >/dev/null 2>&1 || ap_rc=$?
+check "archive: the pending-commit fixture store is seeded" "0" "$ap_rc"
 printf '{"v":1,"ticket":"ACME-MARK","day":"2026-01-05","totals":{"console":{"input":9},"leg":{},"judge":{}}}\n' > "$AR/marker.jsonl"
 mkdir -p "$AP/.commit"; wc -c < "$AP/records.jsonl" | tr -d ' ' > "$AP/.commit/base"
 cp "$AR/marker.jsonl" "$AP/.commit/append.jsonl"; echo '{"schema":1,"since":"","units":{}}' > "$AP/.commit/checkpoint.json"
@@ -1323,6 +1324,21 @@ check "archive: the next usage-compute replays the pending commit exactly once a
 check "archive: that replay leaves no duplicated row in the store" "0" "$(sort "$AP/records.jsonl" | uniq -d | wc -l | tr -d ' ')"
 ap_rc=0; arcompact "$AP" >/dev/null 2>&1 || ap_rc=$?
 check "archive: once the commit is replayed the store compacts" "0" "$ap_rc"
+
+LB="$AR/linkB"; LA="$AR/linkA"; mkdir -p "$LB" "$LA"
+cp "$AR/pristine/records.jsonl" "$LB/actual.jsonl"; ln -s "$LB/actual.jsonl" "$LA/records.jsonl"
+ln_all="$(arread "$LA" --all 2>&1 | cksum)"; ln_roll="$(HIMMEL_LEDGER_REGISTRY="$ARREG" python3 "$ROLL" "$HERE/../eval/weekly-rollup.py" "$LA" 2>&1 | cksum)"
+ar_rc=0; arcompact "$LA" >/dev/null 2>"$AR/link.err" || ar_rc=$?
+set -- "$LB"/actual.jsonl.g*.jsonl.zst
+check "archive: a symlinked store compacts and the generations land beside the link target" "0/yes/no" \
+  "$ar_rc/$([ -e "$1" ] && echo yes || echo no)/$(compgen -G "$LA/records.jsonl.*" >/dev/null && echo yes || echo no)"
+check "archive: usage-read follows a store whose records.jsonl links to a differently named file" "$ln_all" "$(arread "$LA" --all 2>&1 | cksum)"
+check "archive: weekly-rollup follows that link too" "$ln_roll" "$(HIMMEL_LEDGER_REGISTRY="$ARREG" python3 "$ROLL" "$HERE/../eval/weekly-rollup.py" "$LA" 2>&1 | cksum)"
+ar_rc=0; arcompute "$LA" >"$AR/linkc.out" 2>"$AR/linkc.err" || ar_rc=$?
+check "archive: usage-compute on the symlinked store runs and keeps the link" "0/yes" "$ar_rc/$([ -L "$LA/records.jsonl" ] && echo yes || echo no)"
+ln -sf "$LB/missing.jsonl" "$LA/records.jsonl"
+ar_rc=0; arread "$LA" --all >/dev/null 2>&1 || ar_rc=$?
+check "archive: a dangling records.jsonl link is refused" "yes" "$([ "$ar_rc" -ne 0 ] && echo yes || echo no)"
 
 set -- "$AS"/records.jsonl.g*.jsonl.zst; ac="$1"
 printf 'x' >> "$ac"

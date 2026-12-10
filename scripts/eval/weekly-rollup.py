@@ -219,7 +219,7 @@ def load_usage(path):
     try:
         hot = None if archived() else path.read_text().split("\n")
         if hot is None or archived():
-            out = subprocess.run([str(ROOT / "scripts/usage/usage-read.sh"), "--store", str(canonical.parent), "--all"],
+            out = subprocess.run([str(ROOT / "scripts/usage/usage-read.sh"), "--file", str(path), "--all"],
                                  capture_output=True, text=True, check=False)
             if out.returncode != 0:
                 print("weekly-rollup: archived usage store unreadable: %s" % out.stderr.strip(), file=sys.stderr)

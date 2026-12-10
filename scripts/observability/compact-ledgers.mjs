@@ -79,7 +79,8 @@ try {
     console.log('Recovery complete: ' + values.id);
   } else if (values.read) {
     for (const entry of readLogicalLedger(options)) {
-      if (!process.stdout.write(JSON.stringify(entry.record) + '\n')) await once(process.stdout, 'drain');
+      const line = entry.raw.at(-1) === 10 ? entry.raw : Buffer.concat([entry.raw, Buffer.from('\n')]);
+      if (!process.stdout.write(line)) await once(process.stdout, 'drain');
     }
   } else if (values.apply) {
     const policy = POLICIES[values.id];

@@ -408,7 +408,7 @@ AREG="$TMP/archive-registry.json"
 jq '{ledgers: [.ledgers[] | select(.id == "eval-runs") | .rotation = "baseline-preserving-zst"]}' "$HERE/../observability/ledgers.json" > "$AREG"
 export HIMMEL_LEDGER_REGISTRY="$AREG"
 NOW=2026-12-10T00:00:00Z
-E="$TMP/archive.jsonl"; ACFG='{"modes":"hybrid"}'
+E="$TMP/archive.jsonl"; ACFG='{"modes":"hybrid","temperature":1.0}'
 crow() { python3 "$LIB" append --ledger "$E" --eval qmd-quality --run-id "$1" --source s --config-json "$ACFG" \
   --metrics-json "{\"hybrid.mrr\":$2,\"hybrid.median_ms\":100}" --cases-json '{"q1":{"hybrid.mrr":0.8},"q2":{"hybrid.mrr":0.7}}' ${3:+--status "$3"} ${4:+--meta-json "$4"} >/dev/null 2>&1 \
   || fail "archive fixture row $1 not written"; }
@@ -442,6 +442,9 @@ eq "archive: an explicit baseline row stays hot" "$(jq -r 'select(.meta.baseline
 eq "archive: an old partial row left the hot file" "$(jq -r 'select(.run_id == "rpartial") | .run_id' "$E" | wc -l | tr -d ' ')" "0"
 eq "archive: old retrieval-eval and answer-ab rows stay hot whatever their age and status" "$(jq -r 'select(.eval == "retrieval-eval" or .eval == "answer-ab") | .run_id' "$E" | sort | tr "\n" " ")" "old-answer-ab old-retrieval-eval "
 eq "archive: the logical stream still holds every row" "$(HIMMEL_EVAL_RUNS_LEDGER="$E" node "$CLI" --registry "$AREG" --id eval-runs --read | wc -l | tr -d ' ')" "$before_total"
+eq "archive: the logical stream is byte-identical to the pre-compaction ledger, so a 1.0 config float keeps its confighash" \
+  "$(HIMMEL_EVAL_RUNS_LEDGER="$E" node "$CLI" --registry "$AREG" --id eval-runs --read | cksum)" "$(cksum < "$TMP/archive-before.jsonl")"
+has "archive: the fixture rows carry the 1.0 float" "$(head -n 1 "$TMP/archive-before.jsonl")" '"temperature":1.0'
 : > "$TMP/snap-after.txt"
 while IFS= read -r v; do
   read -ra arr <<< "$v"; { echo "== $v"; HIMMEL_EVAL_RUNS_LEDGER="$E" snap ${arr[@]+"${arr[@]}"}; } >> "$TMP/snap-after.txt"
@@ -449,7 +452,8 @@ done < <(declare_variants)
 eq "archive: eval-compare (default, --baseline, --best-of, --include-archives, paired cases) prints the same output and exit codes after compaction" \
   "$(cksum < "$TMP/snap-after.txt")" "$(cksum < "$TMP/snap-before.txt")"
 out="$(python3 "$CMP" qmd-quality --ledger "$E" --thresholds "$TH" --baseline r01 --no-include-archives 2>&1)"; rc=$?
-if [ "$rc" -ne 0 ]; then pass "archive: --no-include-archives cannot find an archived baseline"; else fail "archive: --no-include-archives found an archived baseline"; fi
+eq "archive: --no-include-archives cannot find an archived baseline (exit 3)" "$rc" "3"
+has "archive: that refusal names the missing baseline" "$out" "r01"
 out="$(HIMMEL_EVAL_RUNS_LEDGER="$E" python3 "$LIB" append --eval qmd-quality --source s --config-json "$ACFG" --metrics-json '{"hybrid.mrr":0.8}' 2>&1)"; rc=$?
 eq "archive: an append to a compacted ledger goes to the hot file" "$rc/$(grep -c . "$E")" "0/13"
 eq "archive: the logical stream gains that row once" "$(HIMMEL_EVAL_RUNS_LEDGER="$E" node "$CLI" --registry "$AREG" --id eval-runs --read | wc -l | tr -d ' ')" "$((before_total + 1))"
@@ -483,7 +487,9 @@ out="$(python3 "$CMP" qmd-quality --ledger "$E" --thresholds "$TH" 2>&1)"; rc=$?
 eq "archive: a corrupt archive generation fails eval-compare closed (exit 2)" "$rc" "2"
 has "archive: the failure names the archive problem" "$out" "unreadable"
 out="$(python3 "$CMP" qmd-quality --ledger "$E" --thresholds "$TH" --no-include-archives 2>&1)"; rc=$?
-if [ "$rc" -ne 2 ]; then pass "archive: --no-include-archives still reads the hot rows past a corrupt archive"; else fail "archive: --no-include-archives failed on a corrupt archive"; fi
+eq "archive: --no-include-archives still reads the hot rows past a corrupt archive (exit 0)" "$rc" "0"
+has "archive: that hot-only compare names a candidate and a baseline" "$out" "candidate 2026"
+has "archive: that hot-only compare names a baseline" "$out" "vs baseline 2026"
 else
   echo "SKIP archive tests: node or zstd not on PATH"
 fi

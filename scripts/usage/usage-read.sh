@@ -10,9 +10,11 @@ TICKET=""
 ALL=0
 PC=0
 DAY=""
+FILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --store)  STORE="${2:-}"; shift 2 ;;
+    --file)   FILE="${2:-}"; shift 2 ;;
     --ticket) TICKET="${2:-}"; shift 2 ;;
     --all)    ALL=1; shift ;;
     --phase-cost) PC=1; shift ;;
@@ -23,15 +25,29 @@ done
 [ "$PC" = 1 ] || [ -z "$DAY" ] || { echo "usage-read: --day needs --phase-cost" >&2; exit 1; }
 [ "$PC" = 0 ] || [ -z "$TICKET" ] || { echo "usage-read: --ticket does not combine with --phase-cost" >&2; exit 1; }
 
-FILE="$STORE/records.jsonl"
+[ -n "$FILE" ] || FILE="$STORE/records.jsonl"
 [ -f "$FILE" ] || { echo "usage-read: no store at $FILE" >&2; exit 1; }
 
+canon_path() {
+  local p="$1" n=0 t d
+  while [ -L "$p" ]; do
+    n=$((n + 1)); [ "$n" -le 40 ] || return 1
+    t="$(readlink "$p")" || return 1
+    case "$t" in /*) p="$t" ;; *) p="$(dirname "$p")/$t" ;; esac
+  done
+  [ "$n" -eq 0 ] || [ -e "$p" ] || return 1
+  d="$(cd "$(dirname "$p")" 2>/dev/null && pwd -P)" || return 1
+  printf '%s/%s\n' "$d" "$(basename "$p")"
+}
+CANON_FILE="$(canon_path "$FILE")" || { echo "usage-read: $FILE is a dangling or looping symlink" >&2; exit 1; }
+CANON_DIR="$(dirname "$CANON_FILE")"
+
 archived() {
-  [ -e "$FILE.manifest.json" ] || [ -e "$FILE.journal.json" ] || compgen -G "$FILE.*.jsonl.zst" >/dev/null
+  [ -e "$CANON_FILE.manifest.json" ] || [ -e "$CANON_FILE.journal.json" ] || compgen -G "$CANON_FILE.*.jsonl.zst" >/dev/null
 }
 
 if archived; then
-  [ -w "$STORE" ] || { echo "usage-read: $STORE holds archive generations and is not writable; the logical stream needs the writer fence" >&2; exit 1; }
+  [ -w "$CANON_DIR" ] || { echo "usage-read: $CANON_DIR holds archive generations and is not writable; the logical stream needs the writer fence" >&2; exit 1; }
   HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   # shellcheck source=../lib/resolve-node.sh
   . "$HERE/../lib/resolve-node.sh" || exit 1
@@ -40,8 +56,9 @@ if archived; then
   . "$HERE/../lib/prim.sh" || exit 1
   WORK="$(tmpdir)" || exit 1
   SNAP="$WORK/records.jsonl"; trap 'rm -rf "$WORK"' EXIT; trap 'exit 130' INT TERM HUP
+  { mkdir "$WORK/ustore" && ln -s "$CANON_FILE" "$WORK/ustore/records.jsonl"; } || { echo "usage-read: cannot stage the store link" >&2; exit 1; }
   n=0
-  until HIMMEL_USAGE_STORE="$STORE" "$NODE" "$HERE/../observability/compact-ledgers.mjs" \
+  until HIMMEL_USAGE_STORE="$WORK/ustore" "$NODE" "$HERE/../observability/compact-ledgers.mjs" \
       --registry "${HIMMEL_LEDGER_REGISTRY:-$HERE/../observability/ledgers.json}" --id usage-records --read > "$SNAP" 2> "$SNAP.err"; do
     n=$((n + 1))
     if ! grep -q 'ledger lock busy' "$SNAP.err" || [ "$n" -ge 120 ]; then
@@ -50,13 +67,13 @@ if archived; then
     sleep 0.5
   done
   FILE="$SNAP"
-elif [ ! -w "$STORE" ]; then
+elif [ ! -w "$CANON_DIR" ]; then
   SNAP="$(mktemp)"; trap 'rm -f "$SNAP"' EXIT; trap 'exit 130' INT TERM HUP
   cat "$FILE" > "$SNAP"
   [ -z "$(tail -c1 "$SNAP")" ] || { echo "usage-read: $FILE ends mid-line (writer active on a store this reader cannot lock); retry" >&2; exit 1; }
   FILE="$SNAP"
 else
-  LOCK="$STORE/.lock"; n=0
+  LOCK="$CANON_DIR/.lock"; n=0
   # prim-ok: share usage-compute's directory lock and preserve the reader's 60-second refusal; with_lock would use another protocol.
   until mkdir "$LOCK" 2>/dev/null; do
     n=$((n + 1)); [ "$n" -lt 120 ] || { echo "usage-read: store locked: $LOCK (remove it if no run is active)" >&2; exit 1; }
