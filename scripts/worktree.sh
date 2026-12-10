@@ -1592,7 +1592,8 @@ reclaim_parked() {
     RESUME_HOLD_LOADED=0
     FRESH_LOCK_DOCS_LOADED=0
     FRESH_LOCK_DOCS_FAILED=0
-    if [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ]; then
+    if [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ] \
+        || [ "$(git -C "$wt" symbolic-ref -q HEAD 2>/dev/null)" != "refs/heads/$br" ]; then
         echo "WARN clean-garden: parked $br moved during prune — kept ($wt)" >&2
         note_stuck "$wt" "parked, and its branch moved during the prune"
         SKIPPED=$((SKIPPED+1)); return 0
@@ -1923,10 +1924,16 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
 
         if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ]; then
-            if worktree_fresh_locked "$wt" || worktree_in_use "$wt" \
-                || [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ]; then
+            if [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ]; then
+                echo "WARN clean-garden: $br moved during prune — kept ($wt)" >&2
+                note_stuck "$wt" "unmerged, and its branch moved during the prune"
+                SKIPPED=$((SKIPPED+1)); continue
+            fi
+            FRESH_LOCK_DOCS_LOADED=0
+            FRESH_LOCK_DOCS_FAILED=0
+            if worktree_fresh_locked "$wt" || worktree_in_use "$wt"; then
                 keep_class "$wt" live
-                echo "WARN clean-garden: $br gained a hold or moved during prune — kept ($wt)" >&2
+                echo "WARN clean-garden: $br gained a hold during prune — kept ($wt)" >&2
                 note_stuck "$wt" "unmerged, and a hold appeared during the prune"
                 SKIPPED=$((SKIPPED+1)); continue
             fi
