@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# test-luna-index-hygiene.sh — hermetic: a scratch vault, a scratch qmd config
-# and index, no network. The qmd rows run the real qmd against the scratch
-# index and SKIP when qmd is not installed.
+# test-luna-index-hygiene.sh — hermetic scratch vault and QMD config,
+# including the shared matcher for the forthcoming curated fork mode.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 SUT="$REPO/scripts/luna/luna-index-hygiene.sh"
@@ -41,119 +40,95 @@ make_vault() {
 REAL_CORPUS="$REPO/scripts/qmd/qmd-collection-corpus.json"
 unset LUNA_HYGIENE_CORPUS
 
-indexed() {
-  QMD_CONFIG_DIR="$1" XDG_CACHE_HOME="$1/cache" qmd ls luna 2>/dev/null | sed 's|.*qmd://luna/||' | sort | tr '\n' ' '
-}
-
-if command -v qmd >/dev/null 2>&1; then
-  V="$W/qv"; C="$W/qc"; mkdir -p "$C/cache"; make_vault "$V"
-  write_cfg "$C/index.yml" "$V"
-  QMD_CONFIG_DIR="$C" XDG_CACHE_HOME="$C/cache" qmd update >/dev/null 2>&1
-  check "RED: unconfigured luna indexes the graph export and the report" \
-    "60-Maps/graph/x.md graphify-out/d/GRAPH_REPORT.md notes/n.md " "$(indexed "$C")"
-  bash "$SUT" --vault "$V" --qmd-config "$C/index.yml" --apply >/dev/null 2>&1
-  QMD_CONFIG_DIR="$C" XDG_CACHE_HOME="$C/cache" qmd update >/dev/null 2>&1
-  check "after apply + qmd update only the note stays indexed" "notes/n.md " "$(indexed "$C")"
-  mkdir -p "$V/handovers/u/archive/2026-01" "$V/sessions/_archive/2026-01"
-  echo "# a" > "$V/handovers/u/archive/2026-01/a.md"
-  echo "# s" > "$V/sessions/_archive/2026-01/s.md"
-  QMD_CONFIG_DIR="$C" XDG_CACHE_HOME="$C/cache" qmd update >/dev/null 2>&1
-  check "an archived doc is not in luna" "notes/n.md " "$(indexed "$C")"
-  arch="$(QMD_CONFIG_DIR="$C" XDG_CACHE_HOME="$C/cache" qmd ls luna-archive 2>/dev/null | sed 's|.*qmd://luna-archive/||' | sort | tr '\n' ' ')"
-  check "and luna-archive finds it" "handovers/u/archive/2026-01/a.md sessions/_archive/2026-01/s.md " "$arch"
-else
-  SKIP=$((SKIP+1)); echo "skip - qmd not installed: qmd-backed rows"
-fi
-
 V="$W/v1"; make_vault "$V"; CFG="$W/c1.yml"; write_cfg "$CFG" "$V"
 cp "$CFG" "$W/c1.orig"
-bash "$SUT" --vault "$V" --qmd-config "$CFG" >/dev/null 2>&1
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" >/dev/null 2>&1
 check "dry-run exits 0" 0 "$?"
 check "dry-run leaves the qmd config untouched" 0 "$(cmp -s "$CFG" "$W/c1.orig" && echo 0 || echo 1)"
 check "dry-run adds no .graphifyignore" 0 "$([ ! -e "$V/.graphifyignore" ] && echo 0 || echo 1)"
 
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
-luna_ign="$(awk '/^  luna:/{f=1;next} f&&/^  [^ ]/{f=0} f&&/^      - /{print $2}' "$CFG" | tr '\n' ' ')"
-check "luna gains the five ignore entries" \
-  '"graphify-out/**" "60-Maps/graph/**" "handovers/**/verdicts/*/scratch/**" "handovers/**/archive/**" "sessions/_archive/**" ' "$luna_ign"
-check "the luna-archive collection is added over the same vault" \
-  "    path: $V|    pattern: \"{handovers/**/archive/**/*.md,sessions/_archive/**/*.md}\"" \
-  "$(awk '/^  luna-archive:/{f=1;next} f&&/^  [^ ]|^[^ ]/{f=0} f{print}' "$CFG" | paste -sd'|' -)"
-him_ign="$(awk '/^  himmel:/{f=1;next} f&&/^  [^ ]/{f=0} f&&/^      - /{print $2}' "$CFG" | tr '\n' ' ')"
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+luna_ign="$(awk '/^  luna:/{f=1;next} f&&/^  [^ ]/{f=0} f&&/^    [^ ]/{ig=($0=="    ignore:")} f&&ig&&/^      - /{print $2}' "$CFG" | tr '\n' ' ')"
+check "luna gains generated-output ignores" \
+  '"graphify-out/**" "60-Maps/graph/**" ' "$luna_ign"
+check "no archive registration" 0 "$(grep -c '^  luna-archive:' "$CFG")"
+check "curated mode is persisted" 1 "$(grep -c '^    membership_mode: luna-curated$' "$CFG")"
+check "adopter allow prefix is persisted" 1 "$(grep -c '      - "handovers/acme/widget/specs/"' "$CFG")"
+him_ign="$(awk '/^  himmel:/{f=1;next} f&&/^  [^ ]/{f=0} f&&/^    [^ ]/{ig=($0=="    ignore:")} f&&ig&&/^      - /{print $2}' "$CFG" | tr '\n' ' ')"
 check "himmel's own ignore list is untouched" '"graphify-out/**" "**/fixtures/**" ' "$him_ign"
 check "other collections and models survive" 3 "$(grep -c -E '^  (ggs-local|himmel):$|^models:$' "$CFG")"
-check "luna-archive sits before models" "luna-archive:|models:" \
+check "no archive sits before models" "models:" \
   "$(grep -E '^  luna-archive:$|^models:$' "$CFG" | tr -d ' ' | paste -sd'|' -)"
 cp "$CFG" "$W/c1.once"
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
 check "a second apply is a no-op" 0 "$(cmp -s "$CFG" "$W/c1.once" && echo 0 || echo 1)"
 
 V="$W/v1b"; make_vault "$V"; CFG="$W/c1b.yml"; write_cfg "$CFG" "$V"
 awk '/^models:/{print "settings:"; print "  keep: 1"} {print}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
-check "luna-archive sits inside collections, before the next section" "collections:|luna-archive:|settings:|models:" \
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+check "other sections are preserved" "collections:|settings:|models:" \
   "$(grep -E '^collections:$|^  luna-archive:$|^models:$|^settings:$' "$CFG" | tr -d ' ' | paste -sd'|' -)"
 
 V="$W/v2"; make_vault "$V"; CFG="$W/c2.yml"; write_cfg "$CFG" "$V"
 awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "      - \"Clippings/_raw/**\""; f=0}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
-luna_ign="$(awk '/^  luna:/{f=1;next} f&&/^  [^ ]/{f=0} f&&/^      - /{print $2}' "$CFG" | tr '\n' ' ')"
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+luna_ign="$(awk '/^  luna:/{f=1;next} f&&/^  [^ ]/{f=0} f&&/^    [^ ]/{ig=($0=="    ignore:")} f&&ig&&/^      - /{print $2}' "$CFG" | tr '\n' ' ')"
 check "existing luna ignore entry kept, new ones appended" \
-  '"Clippings/_raw/**" "graphify-out/**" "60-Maps/graph/**" "handovers/**/verdicts/*/scratch/**" "handovers/**/archive/**" "sessions/_archive/**" ' "$luna_ign"
+  '"Clippings/_raw/**" "graphify-out/**" "60-Maps/graph/**" ' "$luna_ign"
 
 printf 'collections:\n  other:\n    path: /x\n' > "$W/c3.yml"
-bash "$SUT" --vault "$V" --qmd-config "$W/c3.yml" --apply >/dev/null 2>&1
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$W/c3.yml" --apply >/dev/null 2>&1
 check "missing collection exits nonzero" 3 "$?"
 
 V="$W/v4"; make_vault "$V"; CFG="$W/c4.yml"; write_cfg "$CFG" "$V"
 printf '# keep me\nsessions/\n' > "$V/.graphifyignore"
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
 check ".graphifyignore keeps its lines and gains the four exclusions" \
   "# keep me|sessions/|60-Maps/graph/|graphify-out/|handovers/**/archive/|sessions/_archive/" "$(paste -sd'|' "$V/.graphifyignore")"
 cp "$V/.graphifyignore" "$W/gi.once"
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
 check ".graphifyignore second apply is a no-op" 0 "$(cmp -s "$V/.graphifyignore" "$W/gi.once" && echo 0 || echo 1)"
 
 V="$W/v5"; make_vault "$V"; CFG="$W/c5.yml"; write_cfg "$CFG" "$V"; OFF="$W/off"
 touch -t 202001010000 "$V/graphify-out/d/GRAPH_REPORT.md" || exit 1
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --offload-root "$OFF" >/dev/null 2>&1
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --offload-root "$OFF" >/dev/null 2>&1
 check "offload dry-run leaves graphify-out in place" 0 "$([ -d "$V/graphify-out" ] && echo 0 || echo 1)"
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --offload-root "$OFF" --apply >/dev/null 2>&1
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --offload-root "$OFF" --apply >/dev/null 2>&1
 check "offload moves graphify-out out of the vault" 1 "$([ -e "$V/graphify-out" ] && echo 0 || echo 1)"
 check "the report is under graphify-snapshots" 1 "$(find "$OFF/graphify-snapshots" -name GRAPH_REPORT.md 2>/dev/null | wc -l | tr -d ' ')"
 
 V="$W/v6"; make_vault "$V"; CFG="$W/c6.yml"; write_cfg "$CFG" "$V"
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --offload-root "$W/off6" --apply >/dev/null 2>&1
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --offload-root "$W/off6" --apply >/dev/null 2>&1
 check "a graphify-out written within 24h is not moved (a writer may target it)" 0 "$([ -f "$V/graphify-out/d/GRAPH_REPORT.md" ] && echo 0 || echo 1)"
 
 V="$W/v7"; make_vault "$V"; CFG="$W/c7.yml"; write_cfg "$CFG" "$V"
 touch -t 202001010000 "$V/graphify-out/d/GRAPH_REPORT.md" || exit 1; mkdir "$V/graphify-out/.promote.lock" || exit 1
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --offload-root "$W/off7" --apply >/dev/null 2>&1
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --offload-root "$W/off7" --apply >/dev/null 2>&1
 check "a held promote lock blocks the offload" 0 "$([ -d "$V/graphify-out/.promote.lock" ] && echo 0 || echo 1)"
 
 V="$W/v10"; make_vault "$V"; CFG="$W/c10.yml"; write_cfg "$CFG" "$V"
 awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "    - \"Clippings/_raw/**\""; f=0}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
 cp "$CFG" "$W/c10.orig"
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
 check "a four-space ignore list exits 4" 4 "$?"
 check "and the config is left as it was" 0 "$(cmp -s "$CFG" "$W/c10.orig" && echo 0 || echo 1)"
 
 V="$W/v11"; make_vault "$V"; CFG="$W/c11.yml"; write_cfg "$CFG" "$V"
 awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "    # kept"; print ""; print "    - \"Clippings/_raw/**\""; f=0}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
 cp "$CFG" "$W/c11.orig"
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
 check "a four-space list behind a comment and a blank line is refused too" 4 "$?"
 check "and that config is left as it was" 0 "$(cmp -s "$CFG" "$W/c11.orig" && echo 0 || echo 1)"
 
 V="$W/v12"; make_vault "$V"; CFG="$W/c12.yml"; write_cfg "$CFG" "$V"
 awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "      # kept"; print "      - \"Clippings/_raw/**\""; print "      - \"graphify-out/**\""; f=0}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
-luna_ign="$(awk '/^  luna:/{f=1;next} f&&/^  [^ ]/{f=0} f&&/^      - /{print $2}' "$CFG" | tr '\n' ' ')"
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+luna_ign="$(awk '/^  luna:/{f=1;next} f&&/^  [^ ]/{f=0} f&&/^    [^ ]/{ig=($0=="    ignore:")} f&&ig&&/^      - /{print $2}' "$CFG" | tr '\n' ' ')"
 check "a comment inside a six-space list: no duplicate, new entries after the last item" \
-  '"Clippings/_raw/**" "graphify-out/**" "60-Maps/graph/**" "handovers/**/verdicts/*/scratch/**" "handovers/**/archive/**" "sessions/_archive/**" ' "$luna_ign"
+  '"Clippings/_raw/**" "graphify-out/**" "60-Maps/graph/**" ' "$luna_ign"
 
 if command -v timeout >/dev/null 2>&1; then
-  timeout 5 bash "$SUT" --vault >/dev/null 2>&1
+  timeout 5 bash "$SUT" --handover-slug acme/widget --vault >/dev/null 2>&1
   check "an option with no value exits 2 instead of looping" 2 "$?"
 else
   SKIP=$((SKIP+1)); echo "skip - no timeout(1): the option-without-value row"
@@ -164,16 +139,16 @@ if [ "$(id -u)" -eq 0 ]; then
 else
   V="$W/v8"; make_vault "$V"; CFG="$W/c8.yml"; write_cfg "$CFG" "$V"
   : > "$V/.graphifyignore"; chmod 444 "$V/.graphifyignore"
-  bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+  bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
   check "an unwritable .graphifyignore fails the run" 1 "$?"
   chmod 644 "$V/.graphifyignore"
 
   V="$W/v9"; make_vault "$V"; CFG="$W/c9.yml"; write_cfg "$CFG" "$V"
   chmod 000 "$V/graphify-out/d"
-  err9="$(bash "$SUT" --vault "$V" --qmd-config "$CFG" --offload-root "$W/off9" --apply 2>&1 >/dev/null)"
+  err9="$(bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --offload-root "$W/off9" --apply 2>&1 >/dev/null)"
   chmod 755 "$V/graphify-out/d"
   check "an unreadable subtree blocks the offload" 0 "$([ -d "$V/graphify-out" ] && echo 0 || echo 1)"
-  check "and it says it could not scan" 0 "$(printf '%s' "$err9" | grep -q 'could not scan' && echo 0 || echo 1)"
+  check "and it says it could not scan" 0 "$(grep -q 'could not scan' <<<"$err9" && echo 0 || echo 1)"
 fi
 
 V="$W/v13"; make_vault "$V"; CFG="$W/c13.yml"; write_cfg "$CFG" "$V"
@@ -182,34 +157,26 @@ touch -t 202001010000 "$V/graphify-out/inner" "$V/graphify-out/d/GRAPH_REPORT.md
 cp "$CFG" "$W/c13.orig"
 nested_gi() { [ -d "$V/graphify-out/graphify-snapshots" ] || [ -d "$V/graphify-out/inner/graphify-snapshots" ] \
   || [ -d "$V/graphify-out/new" ] || [ -d "$V/graphify-out/inner/new" ]; }
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --offload-root "$V/graphify-out/inner" --apply >/dev/null 2>&1
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --offload-root "$V/graphify-out/inner" --apply >/dev/null 2>&1
 check "an offload root inside graphify-out exits 2" 2 "$?"
 check "and nothing is created inside graphify-out" 1 "$(nested_gi && echo 0 || echo 1)"
 check "and the qmd config is untouched (refused before any write)" 0 "$(cmp -s "$CFG" "$W/c13.orig" && echo 0 || echo 1)"
 check "and .graphifyignore is not written" 1 "$([ -e "$V/.graphifyignore" ] && echo 0 || echo 1)"
 
-(cd "$V" && bash "$SUT" --vault . --qmd-config "$CFG" --offload-root graphify-out/new --apply >/dev/null 2>&1)
+(cd "$V" && bash "$SUT" --handover-slug acme/widget --vault . --qmd-config "$CFG" --offload-root graphify-out/new --apply >/dev/null 2>&1)
 check "a not-yet-existing relative root inside graphify-out exits 2" 2 "$?"
 check "and nothing is created for it" 1 "$(nested_gi && echo 0 || echo 1)"
 
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --offload-root "$V/graphify-out/../graphify-out/inner/new" --apply >/dev/null 2>&1
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --offload-root "$V/graphify-out/../graphify-out/inner/new" --apply >/dev/null 2>&1
 check "a non-canonical not-yet-existing root inside graphify-out exits 2" 2 "$?"
 check "and nothing is created for it either" 1 "$(nested_gi && echo 0 || echo 1)"
 
 ln -s "$V/graphify-out/inner" "$W/link13" || exit 1
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --offload-root "$W/link13/new" --apply >/dev/null 2>&1
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --offload-root "$W/link13/new" --apply >/dev/null 2>&1
 check "a not-yet-existing root under a symlink into graphify-out exits 2" 2 "$?"
 check "and nothing is created through the symlink" 1 "$(nested_gi && echo 0 || echo 1)"
 check "and graphify-out still holds its files" 0 "$([ -f "$V/graphify-out/d/GRAPH_REPORT.md" ] && echo 0 || echo 1)"
 
-registered_map() {
-  awk '/^collections:/{f=1;next} /^[^ #]/{f=0} f&&/^  [^ ]/{n=$1; sub(/:$/,"",n); print n}' "$1" |
-    python3 -I -c 'import json, sys
-m = json.load(open(sys.argv[1]))["collections"]
-for n in sys.stdin:
-    n = n.strip()
-    print("%s -> %s" % (n, ",".join(m[n]) if n in m else "UNMAPPED"))' "$2"
-}
 gated_query() {
   mkdir -p "$W/stub" "$W/glm" "$W/nobun" "$W/gcache"
   printf '#!/usr/bin/env bash\necho STUB-QMD\n' > "$W/stub/qmd"; chmod +x "$W/stub/qmd"
@@ -225,43 +192,38 @@ cp "$G/index.yml" "$G/index.orig"
 out="$(gated_query "$G")"; rc=$?
 check "control: the scratch remote-model config passes the egress gate before the hygiene step" "0|stub-reached" "$rc|$(grep -q '^STUB-QMD$' <<<"$out" && echo stub-reached || echo refused)"
 
-bash "$SUT" --vault "$V" --qmd-config "$G/index.yml" --apply >/dev/null 2>&1; hrc=$?
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$G/index.yml" --apply >/dev/null 2>&1; hrc=$?
 check "--apply on the shipped corpus exits 0" 0 "$hrc"
-check "and registers luna-archive" 0 "$(grep -q '^  luna-archive:$' "$G/index.yml" && echo 0 || echo 1)"
+check "does not register luna-archive" 0 "$(grep -c '^  luna-archive:$' "$G/index.yml")"
 out="$(gated_query "$G")"; rc=$?
-check "after --apply the bounded qmd query still exits 0 (the gate's refusal is rc 10)" "0|stub-reached" "$rc|$(grep -q '^STUB-QMD$' <<<"$out" && echo stub-reached || echo refused)"
-echo "detection: the registered names after the step on the shipped corpus, beside their corpus entry"
-registered_map "$G/index.yml" "$REAL_CORPUS" | sed 's/^/  /'
-check "detection: each registered name has a corpus entry" 0 "$(registered_map "$G/index.yml" "$REAL_CORPUS" | grep -c UNMAPPED)"
-check "luna-archive maps to luna-personal only (the archive trees hold no Clippings)" "luna-archive -> luna-personal" "$(registered_map "$G/index.yml" "$REAL_CORPUS" | grep '^luna-archive ->')"
+check "curated metadata does not change egress policy" "0|stub-reached" "$rc|$(grep -q '^STUB-QMD$' <<<"$out" && echo stub-reached || echo refused)"
+check "existing mapping remains" "luna-personal" "$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]))["collections"]["luna-archive"]))' "$REAL_CORPUS")"
 
-python3 -I -c 'import json, sys
-d = json.load(open(sys.argv[1]))
-d["collections"].pop("luna-archive", None)
-json.dump(d, open(sys.argv[2], "w"))' "$REAL_CORPUS" "$W/corpus-unmapped.json" || exit 1
-V="$W/g3"; make_vault "$V"; G3="$W/g3.yml"; write_cfg "$G3" "$V"; cp "$G3" "$W/g3.orig"
-herr="$(LUNA_HYGIENE_CORPUS="$W/corpus-unmapped.json" bash "$SUT" --vault "$V" --qmd-config "$G3" --apply 2>&1 >/dev/null)"; hrc=$?
-check "an unmapped luna-archive: the step refuses with exit 5" 5 "$hrc"
-check "and its message names luna-archive" 0 "$(grep -q 'luna-archive' <<<"$herr" && echo 0 || echo 1)"
-check "a refused apply leaves the qmd config as it was" 0 "$(cmp -s "$G3" "$W/g3.orig" && echo 0 || echo 1)"
-check "and writes no .graphifyignore" 1 "$([ -e "$V/.graphifyignore" ] && echo 0 || echo 1)"
-echo "detection: the registered names after the refused apply, beside their corpus entry"
-registered_map "$G3" "$W/corpus-unmapped.json" | sed 's/^/  /'
-check "detection: the refused apply registered nothing unmapped" 0 "$(registered_map "$G3" "$W/corpus-unmapped.json" | grep -c UNMAPPED)"
-LUNA_HYGIENE_CORPUS="$W/corpus-unmapped.json" bash "$SUT" --vault "$V" --qmd-config "$G3" >/dev/null 2>&1; drc=$?
-check "the dry run reports the same refusal (exit 5) and writes nothing" "5|0" "$drc|$(cmp -s "$G3" "$W/g3.orig" && echo 0 || echo 1)"
-LUNA_HYGIENE_CORPUS="$W/corpus-unmapped.json" bash "$SUT" --vault "$V" --qmd-config "$G/index.yml" --apply >/dev/null 2>&1
-check "a config that already holds luna-archive is not a registration: exit 0 even on the unmapped corpus" 0 "$?"
-
-V="$W/g2"; make_vault "$V"; CFG="$W/g2.yml"; write_cfg "$CFG" "$V"
-bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1; crc=$?
-check "control: a mapped luna-archive registers and the step exits 0" 0 "$crc"
-check "control: with the same block as before" \
-  "    path: $V|    pattern: \"{handovers/**/archive/**/*.md,sessions/_archive/**/*.md}\"" \
-  "$(awk '/^  luna-archive:/{f=1;next} f&&/^  [^ ]|^[^ ]/{f=0} f{print}' "$CFG" | paste -sd'|' -)"
-echo "detection: the registered names of the control config, beside their corpus entry"
-registered_map "$CFG" "$REAL_CORPUS" | sed 's/^/  /'
-check "detection: the control's registered names all have a corpus entry" 0 "$(registered_map "$CFG" "$REAL_CORPUS" | grep -c UNMAPPED)"
+V="$W/existing"; make_vault "$V"; CFG="$W/existing.yml"; write_cfg "$CFG" "$V"
+awk '/^models:/{print "  luna-archive:"; print "    path: /old/archive"; print "    pattern: \"**/*.md\""} {print}' "$CFG" >"$CFG.new"
+mv "$CFG.new" "$CFG"
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+check "existing archive registration remains untouched" "    path: /old/archive" "$(grep -A1 '^  luna-archive:$' "$CFG" | tail -1)"
+V="$W/curated"; make_vault "$V"; CFG="$W/curated.yml"; write_cfg "$CFG" "$V"
+awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "      - \"handovers/**\""; print "      - \"sessions/**\""; print "      - \"handovers/**/archive/**\""; print "      - \"Clippings/_raw/**\""; f=0}' "$CFG" >"$CFG.new"
+mv "$CFG.new" "$CFG"
+bash "$SUT" --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+check "legacy handover and session ignores removed" 0 "$(grep -cE '      - "(handovers/\*|sessions/)' "$CFG")"
+positive=(README.md notes/n.md Clippings/a.md handovers/acme/widget/specs/designs/a.md handovers/acme/widget/specs/plan/p.md handovers/acme/widget/specs/research/r.md handovers/acme/widget/specs/standing-rules.md)
+negative=(handovers/acme/widget/specs/drafts/a.md handovers/acme/widget/specs/archive/a.md handovers/acme/other/specs/a.md handovers/acme/widget/log.md notes/sessions/n.md notes/handovers/n.md sessions/a.md Clippings/_raw/a.md notes/a.txt notes/.hidden.md)
+for path in "${positive[@]}" "${negative[@]}"; do
+  mkdir -p "$V/$(dirname "$path")"; touch "$V/$path"
+done
+ln -s "$V/README.md" "$V/link.md"
+ln -s "$V/notes" "$V/link-dir"
+helper="$REPO/scripts/lib/qmd-collection-files.py"
+out="$(python3 -I "$helper" --config "$CFG" luna --scan | sort)"
+check "exact curated membership of actual files" "$(printf '%s\n' "${positive[@]}" | sort)" "$out"
+python3 -I "$helper" --config "$CFG" luna ../escape.md >/dev/null 2>&1
+check "traversal refuses" 2 "$?"
+mv "$V" "$V.gone"
+python3 -I "$helper" --config "$CFG" luna --scan >/dev/null 2>&1
+check "missing vault refuses" 2 "$?"
 
 echo "pass=$PASS fail=$FAIL skip=$SKIP"
 [ "$FAIL" -eq 0 ]

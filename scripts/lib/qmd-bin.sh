@@ -265,7 +265,17 @@ WRAPPER
   # shellcheck disable=SC2016 # the wrapper's own $LIB is written literally
   printf '  . "$LIB"  # read-sink-ok: LIB is the install-time absolute path baked above, never argv or env\n'
   cat <<'WRAPPER'
+  routed="$(_qmd_routed_binary "$@")" || exit $?
   _qmd_egress_ok "$@" || exit $?
+  if [ -n "$routed" ]; then
+    _qmd_parse_index "$@" || exit $?
+    case "$index_arg" in */*.sqlite) export INDEX_PATH="$index_arg" ;; esac
+    exec "$routed" "$@"
+  fi
+  _qmd_parse_index "$@" || exit $?
+  case "$index_arg" in
+    */*.sqlite) echo "qmd-bin: path-form --index requires an explicit binary mapping" >&2; exit 2 ;;
+  esac
 else
   echo "qmd: $LIB is missing - running without the egress gate and the provider key (re-run scripts/lib/qmd-bin.sh install)." >&2
 fi
@@ -529,8 +539,9 @@ _qmd_local_cfg() {
   done
 }
 
-_qmd_egress_ok() {
-  local cfg idx gate name=index a explicit=0 local_cfg gcfg gidx rc=0 key to cont="" take=0 take_index=0 i sd sf
+_qmd_parse_index() {
+  local a take=0 take_index=0 i
+  name=index; explicit=0; index_arg=""
   for a in "$@"; do
     if [ "$take" -eq 1 ]; then
       take=0
@@ -558,20 +569,84 @@ _qmd_egress_ok() {
     echo "qmd-bin: --index needs a name - qmd not started." >&2
     return 10
   fi
+  index_arg="$name"
+  case "$name" in
+    */*.sqlite)
+      name="$(python3 -I -c 'import os,re,sys; print(re.sub(r"[:\\/]+", "_", os.path.abspath(sys.argv[1])).lstrip("_"))' "$name")" || return 10 ;;
+  esac
   case "$name" in
     *[!A-Za-z0-9._-]* | '')
       echo "qmd-bin: --index name must match [A-Za-z0-9._-]+ - qmd not started." >&2
       return 10 ;;
   esac
+}
+
+_qmd_binary_map() {
+  printf '%s\n' "${QMD_INDEX_BINARIES_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd/index-binaries.json}"
+}
+
+_qmd_routed_binary() {
+  local map
+  map="$(_qmd_binary_map)"
+  [ -e "$map" ] || [ -L "$map" ] || return 0
+  local name explicit index_arg idx local_cfg
+  _qmd_parse_index "$@" || return $?
+  idx="${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/$name.sqlite}"
+  case "$index_arg" in */*.sqlite) idx="$index_arg" ;; esac
+  if [ "$explicit" -eq 0 ] && [ -n "${INDEX_PATH:-}" ]; then
+    case "$INDEX_PATH" in
+      "${XDG_CACHE_HOME:-$HOME/.cache}/qmd/"*.sqlite) name="${INDEX_PATH##*/}"; name="${name%.sqlite}" ;;
+    esac
+  fi
+  if [ "$explicit" -eq 0 ] && local_cfg="$(_qmd_local_cfg)"; then
+    idx="${local_cfg%/*}/index.sqlite"
+    name=""
+  fi
+  python3 -I - "$map" "$name" "$idx" <<'PYMAP'
+import json, os, sys
+file, name, db = sys.argv[1:]
+try:
+    with open(file, encoding="utf-8") as fh:
+        mapping = json.load(fh)
+    if not isinstance(mapping, dict):
+        raise ValueError("expected an object mapping index names or DB paths to binaries")
+    key = next((key for key in (os.path.realpath(db), "default" if name == "index" else name, name)
+                if key and key in mapping), None)
+    if key is not None:
+        target = mapping[key]
+        if not isinstance(target, str) or not os.path.isabs(target) or not os.path.isfile(target) or not os.access(target, os.X_OK):
+            raise ValueError(f"entry {key!r} must name an existing executable absolute path")
+        print(target)
+except (OSError, ValueError) as err:
+    print(f"qmd-bin: fix {file}: {err}; qmd not started", file=sys.stderr)
+    sys.exit(2)
+PYMAP
+}
+
+_qmd_egress_ok() {
+  local cfg idx gate name explicit index_arg local_cfg gcfg gidx rc=0 key to cont="" sd sf
+  _qmd_parse_index "$@" || return $?
   gcfg="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/$name.yml"
   gidx="${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/$name.sqlite}"
+  case "$index_arg" in */*.sqlite) gidx="$index_arg" ;; esac
   cfg="$gcfg"
   idx="$gidx"
-  if [ "$explicit" -eq 1 ] && [ ! -f "$gcfg" ] && _qmd_local_cfg >/dev/null; then explicit=0; fi
+  case "$index_arg" in
+    */*.sqlite) : ;;
+    *) if [ "$explicit" -eq 1 ] && [ ! -f "$gcfg" ] && _qmd_local_cfg >/dev/null; then explicit=0; fi ;;
+  esac
   if [ "$explicit" -eq 0 ] && local_cfg="$(_qmd_local_cfg)"; then
     cfg="$local_cfg"
     idx="${local_cfg%/*}/index.sqlite"
   fi
+  local marker
+  for marker in "${QMD_MAINTENANCE_MARKER:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/.maintenance.lock.marker}" \
+      "${gidx%/*}/.maintenance.marker" "${idx%/*}/.maintenance.marker"; do
+    if [ -e "$marker" ] || [ -L "$marker" ]; then
+      echo "qmd-bin: maintenance active ($marker); qmd not started" >&2
+      return 10
+    fi
+  done
   case "${QMD_EMBED_MODEL:-}${QMD_RERANK_MODEL:-}${QMD_GENERATE_MODEL:-}" in
     *[Oo][Pp][Ee][Nn][Aa][Ii]:*) : ;;
     *)
@@ -651,8 +726,20 @@ _qmd_egress_ok() {
 }
 
 qmd_cmd() {
-  local bun_qmd
+  local bun_qmd routed name explicit index_arg
+  routed="$(_qmd_routed_binary "$@")" || return $?
   _qmd_egress_ok "$@" || return $?
+  _qmd_parse_index "$@" || return $?
+  if [ -n "$routed" ]; then
+    case "$index_arg" in
+      */*.sqlite) INDEX_PATH="$index_arg" qmd_bounded "$(qmd_timeout_secs)" "$routed" "$@" ;;
+      *) qmd_bounded "$(qmd_timeout_secs)" "$routed" "$@" ;;
+    esac
+    return $?
+  fi
+  case "$index_arg" in
+    */*.sqlite) echo "qmd-bin: path-form --index requires an explicit binary mapping" >&2; return 2 ;;
+  esac
   bun_qmd="$(_qmd_bun_js)"
   if [ -f "$bun_qmd" ] && command -v bun >/dev/null 2>&1; then
     qmd_bounded "$(qmd_timeout_secs)" bun "$bun_qmd" "$@"
@@ -682,7 +769,16 @@ _qmd_abs_path() {
 }
 
 qmd_pinned_invocation() {
-  local bun_qmd bun_abs qmd_abs js_abs
+  local bun_qmd bun_abs qmd_abs js_abs routed map
+  map="$(_qmd_binary_map)"
+  if [ "$#" -eq 0 ] && { [ -e "$map" ] || [ -L "$map" ]; }; then
+    bun_abs="$(_qmd_abs_path "$(command -v bash)")" || return 127
+    js_abs="$(_qmd_abs_path "$_QMDBIN_LIB_DIR/qmd-bin.sh")" || return 127
+    printf '%s\n%s\n' "$bun_abs" "$js_abs"
+    return 0
+  fi
+  routed="$(_qmd_routed_binary "$@")" || return $?
+  if [ -n "$routed" ]; then printf '%s\n' "$routed"; return 0; fi
   bun_qmd="$(_qmd_bun_js)"
   if [ -f "$bun_qmd" ] && bun_abs="$(command -v bun 2>/dev/null)"; then
     bun_abs="$(_qmd_abs_path "$bun_abs")" || return 127
@@ -738,6 +834,13 @@ if [ "${BASH_SOURCE[0]:-}" = "${0:-}" ]; then
     install) qmd_install ;;
     fork-served) qmd_fork_served ;;
     has-index) has_index ;;
-    *) echo "Usage: bash scripts/lib/qmd-bin.sh install|fork-served|has-index" >&2; exit 2 ;;
+    *)
+      map="$(_qmd_binary_map)"
+      if [ -e "$map" ] || [ -L "$map" ]; then
+        qmd_cmd "$@"
+      else
+        echo "Usage: bash scripts/lib/qmd-bin.sh install|fork-served|has-index" >&2
+        exit 2
+      fi ;;
   esac
 fi

@@ -506,4 +506,46 @@ rm -f "$SAL_CACHE/salus.refresh-stamp"
 out=$(run_guard) && rc=0 || rc=$?
 assert_rc "no salus.yml -> the salus check is off, rc 0" 0 "$rc"
 
+V="$TMP_ROOT/curated"
+mkdir -p "$V/handovers/acme/widget/specs/plan" "$V/handovers/acme/other/specs" "$V/notes/sessions"
+cat > "$SAL_CFG/index.yml" <<EOF
+collections:
+  luna:
+    path: $V
+    pattern: "**/*.md"
+    membership_mode: luna-curated
+    curated_allow_prefixes:
+      - "handovers/acme/widget/specs/"
+    curated_deny_prefixes:
+      - "handovers/acme/widget/specs/drafts/"
+      - "handovers/acme/widget/specs/archive/"
+EOF
+cp "$SAL_CFG/index.yml" "$SAL_CFG/curated.yml"
+: > "$SAL_CACHE/curated.refresh-stamp"; touch_ago 120 "$SAL_CACHE/curated.refresh-stamp"
+touch "$V/handovers/acme/other/specs/a.md" "$V/notes/sessions/a.md"
+out=$(run_guard --index curated) && rc=0 || rc=$?
+assert_rc "excluded churn is not named-index staleness" 0 "$rc"
+touch "$V/handovers/acme/widget/specs/plan/p.md"
+out=$(run_guard --index curated) && rc=0 || rc=$?
+assert_rc "admitted spec edit is stale" 3 "$rc"
+assert_contains "only admitted edit counts" "1 note(s) newer" "$out"
+
+rm -f "$V/handovers/acme/widget/specs/plan/p.md"
+STAMP_EPOCH=$(( $(date -u +%s) - 200000 ))
+printf '%s %s\n' "$(iso_from_epoch "$STAMP_EPOCH")" "$STAMP_EPOCH" >"$STAMP_FILE"
+out=$(run_guard) && rc=0 || rc=$?
+assert_rc "excluded-only churn leaves default index fresh" 0 "$rc"
+touch "$V/handovers/acme/widget/specs/plan/p.md"
+out=$(run_guard) && rc=0 || rc=$?
+assert_rc "admitted spec edit makes old default stamp stale" 3 "$rc"
+rm -f "$V/handovers/acme/widget/specs/plan/p.md"
+mkdir -p "$TMP_ROOT/other"
+printf '  other:\n    path: %s/other\n    pattern: "**/*.md"\n' "$TMP_ROOT" >>"$SAL_CFG/index.yml"
+touch "$TMP_ROOT/other/README.md"
+out=$(run_guard) && rc=0 || rc=$?
+assert_rc "a curated collection cannot mask staleness of another collection" 3 "$rc"
+mv "$V" "$V.gone"
+out=$(run_guard) && rc=0 || rc=$?
+assert_rc "missing curated root is unverified" 6 "$rc"
+
 summary

@@ -7,16 +7,21 @@ Each <path> is relative to the collection's root. A path is printed when
 `qmd update` would index it: it matches the collection's `pattern`, matches
 none of its `ignore` globs, has no dot-segment, and sits under none of
 node_modules, .git, .cache, vendor, dist or build (the fork's
-reindexCollectionIn, src/store.ts). The path is not stat'ed, so a deleted
-file the collection held still prints.
+reindexCollectionIn, src/store.ts). Legacy collections use a pure relative predicate, so deleted paths still
+print. Curated membership also checks the filesystem; the sampler can
+request pure deleted-path bookkeeping explicitly.
 
 The reader knows only the shape qmd writes: a top-level `collections:` map of
-collections whose keys are `path`, `pattern` (one double-quoted glob) and
-`ignore` (a list of double-quoted globs). Globs may use `*` (stops at `/`),
+collections with `path`, `pattern` (one double-quoted glob),
+`ignore` (a list of double-quoted globs), and optional curated membership
+and prefix lists. Globs may use `*` (stops at `/`),
 `**` (a whole segment, crosses `/`) and `{a,b}`. Any other shape, glob syntax
 or path form exits 2, so a changed format fails loud instead of guessing.
 """
 
+import os
+import stat
+from pathlib import Path
 import re
 import sys
 
@@ -42,7 +47,9 @@ def read_rules(config, collection):
     seen = set()
     pattern = None
     ignore = None
-    in_ignore = False
+    in_ignore = None
+    root = mode = None
+    prefixes = {}
     for num, line in enumerate(lines, 1):
         where = f"{config}:{num}"
         if not line.strip() or line.lstrip(" ").startswith("#"):
@@ -54,7 +61,7 @@ def read_rules(config, collection):
         if indent == 0:
             in_collections = body == "collections:"
             current = None
-            in_ignore = False
+            in_ignore = None
             continue
         if not in_collections:
             continue
@@ -66,17 +73,27 @@ def read_rules(config, collection):
                 raise Refused(f"{where}: collection {name} defined twice")
             seen.add(name)
             current = name
-            in_ignore = False
+            in_ignore = None
             continue
         if current != collection:
             continue
         if indent == 4:
             key, sep, value = body.partition(":")
             value = value.strip()
-            in_ignore = False
+            in_ignore = None
             if not sep:
                 raise Refused(f"{where}: expected key: value")
-            if key == "path":
+            if key == "path" and root is None:
+                root = value.strip('"').strip("'")
+                continue
+            if key == "membership_mode" and mode is None:
+                mode = value.strip('"').strip("'")
+                if mode != "luna-curated" or collection != "luna":
+                    raise Refused(f"{where}: unsupported membership mode {mode!r}")
+                continue
+            if key in ("curated_allow_prefixes", "curated_deny_prefixes") and key not in prefixes and not value:
+                prefixes[key] = []
+                in_ignore = prefixes[key]
                 continue
             if key == "pattern" and pattern is None:
                 match = QUOTED.fullmatch(value)
@@ -86,21 +103,37 @@ def read_rules(config, collection):
                 continue
             if key == "ignore" and ignore is None and value == "":
                 ignore = []
-                in_ignore = True
+                in_ignore = ignore
                 continue
             raise Refused(f"{where}: unexpected key {key!r} in collection {collection}")
-        if indent == 6 and in_ignore and body.startswith("- "):
+        if indent == 6 and in_ignore is not None and body.startswith("- "):
             match = QUOTED.fullmatch(body[2:].strip())
-            if not match:
-                raise Refused(f"{where}: an ignore entry must be one double-quoted glob")
-            ignore.append(match.group(1))
+            if match:
+                in_ignore.append(match.group(1))
+            elif in_ignore is not ignore and re.fullmatch(r"[A-Za-z0-9._/-]+/", body[2:].strip()):
+                in_ignore.append(body[2:].strip())
+            else:
+                raise Refused(f"{where}: expected one literal prefix or double-quoted ignore glob")
             continue
         raise Refused(f"{where}: unexpected line in collection {collection}")
     if collection not in seen:
         raise Refused(f"{config}: no collection {collection}")
     if pattern is None:
         raise Refused(f"{config}: collection {collection} has no pattern")
-    return pattern, ignore or []
+    if mode:
+        if set(prefixes) != {"curated_allow_prefixes", "curated_deny_prefixes"} or not all(prefixes.values()):
+            raise Refused(f"{config}: curated mode needs nonempty allow and deny prefixes")
+        for entries in prefixes.values():
+            for prefix in entries:
+                if not prefix.endswith("/"):
+                    raise Refused(f"{config}: prefix must end in /")
+                check_path(prefix[:-1])
+                if not re.fullmatch(r"handovers/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/specs/(?:[A-Za-z0-9._-]+/)*", prefix):
+                    raise Refused(f"{config}: invalid curated prefix {prefix!r}")
+        return Rules(pattern, ignore or [], root, prefixes)
+    if prefixes:
+        raise Refused(f"{config}: curated prefixes require luna-curated mode")
+    return Rules(pattern, ignore or [], root, None)
 
 
 def expand_braces(glob):
@@ -181,16 +214,130 @@ def indexed(path, include, excludes):
     return not any(rx.fullmatch(path) for rx in excludes)
 
 
-def main(argv):
-    if len(argv) < 3 or argv[0] != "--config":
-        print("usage: qmd-collection-files.py --config <index.yml> <collection> [<path>...]", file=sys.stderr)
-        return 2
-    config, collection, paths = argv[1], argv[2], argv[3:]
+class Rules:
+    def __init__(self, pattern, ignore, root, prefixes):
+        self.include = glob_regex(pattern)
+        self.excludes = [glob_regex(glob) for glob in ignore]
+        self.prefixes = prefixes
+        self.config_root = root
+        self.root = None
+        if prefixes is not None:
+            self.root = canonical_root(root)
+
+    def admits(self, path, *, deleted=False):
+        if not indexed(path, self.include, self.excludes):
+            return False
+        if self.prefixes is None:
+            return True
+        if not path.endswith(".md") or "\\" in path:
+            return False
+        segments = check_path(path)
+        if any(path.startswith(p) for p in self.prefixes["curated_deny_prefixes"]):
+            return False
+        if not any(path.startswith(p) for p in self.prefixes["curated_allow_prefixes"]):
+            if {"handovers", "sessions"}.intersection(segments[:-1]):
+                return False
+        current = self.root
+        for i, segment in enumerate(segments):
+            current = current / segment
+            try:
+                mode = current.lstat().st_mode
+            except FileNotFoundError:
+                return deleted
+            except OSError as err:
+                raise Refused(f"cannot inspect {current}: {err}") from err
+            if not (stat.S_ISREG(mode) if i == len(segments) - 1 else stat.S_ISDIR(mode)):
+                return False
+        return True
+
+    def directory_admitted(self, path):
+        if any(path.startswith(prefix) for prefix in self.prefixes["curated_deny_prefixes"]):
+            return False
+        if {"handovers", "sessions"}.intersection(path.rstrip("/").split("/")):
+            return any(path.startswith(prefix) or prefix.startswith(path)
+                       for prefix in self.prefixes["curated_allow_prefixes"])
+        return True
+
+    def files(self):
+        if self.root is None:
+            raise Refused("--scan requires curated mode")
+        for directory, dirs, files in os.walk(self.root, followlinks=False, onerror=scan_error):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d not in EXCLUDED_DIRS
+                       and not (Path(directory) / d).is_symlink()
+                       and self.directory_admitted((Path(directory) / d).relative_to(self.root).as_posix() + "/")]
+            for file in files:
+                path = (Path(directory) / file).relative_to(self.root).as_posix()
+                if self.admits(path):
+                    yield path
+
+
+def scan_error(err):
+    raise Refused(f"cannot scan vault: {err}")
+
+
+def canonical_root(root):
     try:
-        pattern, ignore = read_rules(config, collection)
-        include = glob_regex(pattern)
-        excludes = [glob_regex(glob) for glob in ignore]
-        keep = [path for path in paths if indexed(path, include, excludes)]
+        if not root:
+            raise ValueError("missing path")
+        path = Path(root).expanduser().resolve(strict=True)
+        if not path.is_dir() or not os.access(path, os.R_OK | os.X_OK):
+            raise ValueError("not a readable directory")
+        return path
+    except (OSError, RuntimeError, ValueError) as err:
+        raise Refused(f"cannot read curated vault root {root!r}: {err}") from err
+
+
+def curated_count(config, ref):
+    try:
+        with open(config, encoding="utf-8") as fh:
+            content = fh.read()
+    except OSError as err:
+        raise Refused(f"cannot read {config}: {err}") from err
+    if not re.search(r"^    (?:membership_mode|curated_allow_prefixes|curated_deny_prefixes):", content, re.M):
+        return -1
+    rules = read_rules(config, "luna")
+    if rules.prefixes is None:
+        raise Refused(f"{config}: curated metadata without curated luna mode")
+    try:
+        cutoff = (int(ref[1:]) * 1_000_000_000 if ref.startswith("@")
+                  else os.stat(ref).st_mtime_ns if ref else -1)
+        count = sum((rules.root / path).stat().st_mtime_ns > cutoff for path in rules.files())
+        section = re.search(r"^collections:\s*\n(.*?)(?=^[^ #\n]|\Z)", content, re.M | re.S)
+        if not section:
+            raise Refused(f"{config}: missing collections section")
+        for name in re.findall(r"^  ([A-Za-z0-9._-]+):\s*$", section.group(1), re.M):
+            if name in ("luna", "luna-archive"):
+                continue
+            other = read_rules(config, name)
+            root = canonical_root(other.config_root)
+            for directory, dirs, files in os.walk(root, followlinks=False, onerror=scan_error):
+                dirs[:] = [d for d in dirs if not d.startswith(".") and d not in EXCLUDED_DIRS
+                           and not (Path(directory) / d).is_symlink()]
+                for file in files:
+                    absolute = Path(directory) / file
+                    if absolute.is_file() and not absolute.is_symlink() and other.admits(absolute.relative_to(root).as_posix()):
+                        count += absolute.stat().st_mtime_ns > cutoff
+        return count
+    except OSError as err:
+        raise Refused(f"cannot scan curated vault: {err}") from err
+
+
+def main(argv):
+    try:
+        if len(argv) >= 2 and argv[0] == "--curated-count":
+            print(curated_count(argv[1], argv[2] if len(argv) == 3 else ""))
+            return 0
+        if len(argv) < 3 or argv[0] != "--config":
+            raise Refused("usage: qmd-collection-files.py --config <index.yml> <collection> [--scan|<path>...]")
+        config, collection, paths = argv[1], argv[2], argv[3:]
+        rules = read_rules(config, collection)
+        if paths == ["--scan"]:
+            keep = list(rules.files())
+        else:
+            deleted = paths[:1] == ["--deleted"]
+            if deleted:
+                paths = paths[1:]
+            keep = [path for path in paths if rules.admits(path, deleted=deleted)]
     except Refused as err:
         print(f"ERR qmd-collection-files: {err}", file=sys.stderr)
         return 2

@@ -3,13 +3,8 @@
 # collection and out of the graphify AST corpus.
 #
 # Idempotent steps, dry-run by default, --apply to write:
-#   1. qmd: add the generated-output and archive ignore entries to the named
-#      collection's `ignore:` list in the qmd config (index.yml); existing
-#      entries and every other collection are left as they are. The archive
-#      entries are the librarian's cold trees (scripts/handover/librarian.sh).
-#   1b. qmd: add the `luna-archive` collection (same vault, a pattern that
-#      matches only those cold trees) when the config has none, so
-#      `qmd -c luna-archive` still finds an archived doc.
+#   1. qmd: persist luna-curated membership and generated-output ignores.
+#      Existing archive registrations are left for fenced retirement.
 #   2. graphify: add the same trees to <vault>/.graphifyignore, which
 #      `graphify update` reads at the corpus root, so the hourly AST run stops
 #      ingesting graphify's own Obsidian export and the archive.
@@ -20,18 +15,15 @@
 # 60-Maps/graph/ itself is never touched: Obsidian may use the export.
 #
 # Usage: luna-index-hygiene.sh --vault DIR --qmd-config FILE [--collection luna]
-#                              [--offload-root DIR] [--apply]
-# Exit: 0 ok, 1 a file write or the offload move failed, 2 usage, 3 collection
-# not in the config, 4 unsupported config shape, 5 the collection step 1b would
-# register is not mapped in scripts/qmd/qmd-collection-corpus.json (nothing is
-# written: the egress gate refuses every qmd call over an unmapped collection).
-# LUNA_HYGIENE_CORPUS names another corpus file (the test seam).
+#                              [--handover-slug owner/repo] [--offload-root DIR] [--apply]
+# Exit: 0 ok, 1 write/offload failed, 2 usage, 3 missing collection,
+# 4 unsupported config shape.
 set -uo pipefail
 
-VAULT=""; CFG=""; COLLECTION="luna"; OFFLOAD_ROOT=""; APPLY=0
+VAULT=""; CFG=""; COLLECTION="luna"; OFFLOAD_ROOT=""; APPLY=0; HANDOVER_SLUG=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --vault|--qmd-config|--collection|--offload-root)
+    --vault|--qmd-config|--collection|--offload-root|--handover-slug)
       [ $# -ge 2 ] || { echo "luna-index-hygiene: $1 needs a value" >&2; exit 2; } ;;
   esac
   case "$1" in
@@ -39,6 +31,7 @@ while [ $# -gt 0 ]; do
     --qmd-config) CFG="${2:-}"; shift 2 ;;
     --collection) COLLECTION="${2:-}"; shift 2 ;;
     --offload-root) OFFLOAD_ROOT="${2:-}"; shift 2 ;;
+    --handover-slug) HANDOVER_SLUG="$2"; shift 2 ;;
     --apply) APPLY=1; shift ;;
     *) echo "luna-index-hygiene: unknown argument '$1'" >&2; exit 2 ;;
   esac
@@ -56,38 +49,33 @@ print("yes" if root == src or root.startswith(src + os.sep) else "no")' "$VAULT"
   [ "$nested" = no ] || { echo "luna-index-hygiene: --offload-root must not be inside $VAULT/graphify-out" >&2; exit 2; }
 fi
 
-QMD_IGNORE=('graphify-out/**' '60-Maps/graph/**' 'handovers/**/verdicts/*/scratch/**' 'handovers/**/archive/**' 'sessions/_archive/**')
+QMD_IGNORE=('graphify-out/**' '60-Maps/graph/**')
 GRAPHIFY_IGNORE=('60-Maps/graph/' 'graphify-out/' 'handovers/**/archive/' 'sessions/_archive/')
-ARCHIVE_COLLECTION="luna-archive"
-ARCHIVE_PATTERN='{handovers/**/archive/**/*.md,sessions/_archive/**/*.md}'
-CORPUS="${LUNA_HYGIENE_CORPUS:-$(dirname "$0")/../qmd/qmd-collection-corpus.json}"
+
+if [ "$COLLECTION" = luna ] && [ -z "$HANDOVER_SLUG" ]; then
+  lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
+  # shellcheck source=../lib/user-slug.sh
+  . "$lib/user-slug.sh"
+  common="$(git -C "$lib" rev-parse --path-format=absolute --git-common-dir)" || exit 2
+  primary="$(dirname "$common")"
+  # shellcheck source=../lib/load-dotenv.sh
+  . "$lib/load-dotenv.sh"
+  load_dotenv --root "$primary" USER_SLUG || exit 2
+  owner="$(cd "$primary" && user_slug)" || exit 2
+  HANDOVER_SLUG="$owner/$(basename "$primary")"
+fi
+if [ "$COLLECTION" = luna ] && ! [[ "$HANDOVER_SLUG" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]]; then
+  echo "luna-index-hygiene: --handover-slug must be owner/repo" >&2; exit 2
+fi
 
 mode=$([ "$APPLY" -eq 1 ] && echo apply || echo dry-run)
 echo "luna-index-hygiene: $mode vault=$VAULT collection=$COLLECTION"
 
-python3 -I - "$CFG" "$CORPUS" "$ARCHIVE_COLLECTION" <<'PY'
-import json, sys
-cfg, corpus, name = sys.argv[1:4]
-if ("  %s:" % name) in open(cfg).read().split("\n"):
-    sys.exit(0)
-try:
-    mapped = json.load(open(corpus))["collections"]
-except (OSError, ValueError, KeyError) as e:
-    print("luna-index-hygiene: REFUSED - cannot read the collection corpus %s: %s" % (corpus, e), file=sys.stderr)
-    sys.exit(5)
-if name not in mapped:
-    print("luna-index-hygiene: REFUSED - would register qmd collection '%s' but %s does not map it; "
-          "the egress gate denies an unmapped collection, so every qmd call would be refused. "
-          "Map it in the corpus file first. Nothing was written." % (name, corpus), file=sys.stderr)
-    sys.exit(5)
-PY
-rc=$?
-[ "$rc" -eq 0 ] || exit "$rc"
-
-python3 -I - "$CFG" "$COLLECTION" "$APPLY" "${QMD_IGNORE[@]}" <<'PY'
+python3 -I - "$CFG" "$COLLECTION" "$APPLY" "$HANDOVER_SLUG" "${QMD_IGNORE[@]}" <<'PY'
 import os, sys
 cfg, coll, apply = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
-want = sys.argv[4:]
+slug = sys.argv[4]
+want = sys.argv[5:]
 lines = open(cfg).read().split("\n")
 
 def indent(s):
@@ -110,10 +98,7 @@ if ig is not None and block[ig].strip() != "ignore:":
     sys.exit(4)
 
 have = []
-if ig is None:
-    insert_at = len(block)
-else:
-    insert_at = ig + 1
+if ig is not None:
     j = ig + 1
     while j < len(block) and (block[j].strip() == "" or block[j].lstrip().startswith(("#", "- "))):
         if block[j].lstrip().startswith("- "):
@@ -121,50 +106,49 @@ else:
                 print("luna-index-hygiene: '%s' ignore items are not indented six spaces; refusing to edit" % coll, file=sys.stderr)
                 sys.exit(4)
             have.append(block[j][8:].strip().strip('"').strip("'"))
-            insert_at = j + 1
         j += 1
+# Remove legacy operational-tree ignores that would shadow admitted specs.
+if coll == "luna":
+    legacy = [w for w in have if any(seg in ("handovers", "sessions") for seg in w.split("/"))]
+    block = [line for line in block if not (
+        line.startswith("      - ") and line[8:].strip().strip('"').strip("'") in legacy)]
+    have = [w for w in have if w not in legacy]
+    keys = {"membership_mode", "curated_allow_prefixes", "curated_deny_prefixes"}
+    cleaned = []
+    skipping = False
+    for line in block:
+        if indent(line) == 4:
+            skipping = line.strip().partition(":")[0] in keys
+        if not skipping:
+            cleaned.append(line)
+    block = cleaned
 missing = [w for w in want if w not in have]
-if not missing:
-    print("luna-index-hygiene: qmd ignore list already complete")
-    sys.exit(0)
-new = ['      - "%s"' % m for m in missing]
-if ig is None:
-    new = ["    ignore:"] + new
-print("luna-index-hygiene: qmd ignore +%s" % ", ".join(missing))
-if apply:
-    block[insert_at:insert_at] = new
-    lines[start + 1:end] = block
-    tmp = cfg + ".hygiene.tmp"
-    with open(tmp, "w") as fh:
-        fh.write("\n".join(lines))
-    os.replace(tmp, cfg)
-PY
-rc=$?
-[ "$rc" -eq 0 ] || exit "$rc"
-
-python3 -I - "$CFG" "$ARCHIVE_COLLECTION" "$VAULT" "$ARCHIVE_PATTERN" "$APPLY" <<'PY'
-import os, sys
-cfg, name, vault, pattern, apply = sys.argv[1:6]
-lines = open(cfg).read().split("\n")
-if ("  %s:" % name) in lines:
-    print("luna-index-hygiene: qmd collection %s already present" % name)
-    sys.exit(0)
-top = next((i for i, l in enumerate(lines) if l.startswith("collections:")), None)
-if top is None:
-    print("luna-index-hygiene: no top-level collections: block in %s" % cfg, file=sys.stderr)
-    sys.exit(3)
-end = top + 1
-while end < len(lines) and (lines[end].strip() == "" or lines[end][0] in " #"):
-    end += 1
-while end > top + 1 and lines[end - 1].strip() == "":
-    end -= 1
-print("luna-index-hygiene: qmd collection +%s" % name)
-if apply == "1":
-    lines[end:end] = ["  %s:" % name, "    path: %s" % vault, '    pattern: "%s"' % pattern]
-    tmp = cfg + ".hygiene.tmp"
-    with open(tmp, "w") as fh:
-        fh.write("\n".join(lines))
-    os.replace(tmp, cfg)
+ig = next((j for j, l in enumerate(block) if l == "    ignore:"), None)
+if missing:
+    new = ['      - "%s"' % m for m in missing]
+    if ig is None:
+        block.extend(["    ignore:"] + new)
+    else:
+        at = ig + 1
+        while at < len(block) and (indent(block[at]) > 4 or not block[at].strip()):
+            at += 1
+        block[at:at] = new
+if coll == "luna":
+    prefix = "handovers/%s/specs/" % slug
+    block.extend(["    membership_mode: luna-curated",
+                  "    curated_allow_prefixes:", '      - "%s"' % prefix,
+                  "    curated_deny_prefixes:", '      - "%sdrafts/"' % prefix,
+                  '      - "%sarchive/"' % prefix])
+if block == lines[start + 1:end]:
+    print("luna-index-hygiene: qmd config already complete")
+else:
+    print("luna-index-hygiene: qmd collection hygiene updated")
+    if apply:
+        lines[start + 1:end] = block
+        tmp = cfg + ".hygiene.tmp"
+        with open(tmp, "w") as fh:
+            fh.write("\n".join(lines))
+        os.replace(tmp, cfg)
 PY
 rc=$?
 [ "$rc" -eq 0 ] || exit "$rc"

@@ -563,11 +563,46 @@ row_replay_healthy_tick_share() {
     if [ -n "$share" ]; then pass "replay_healthy_tick_share: the instant hourly writer's share $share is printed, and is not a fail condition"; else fail "replay_healthy_tick_share: no hourly share was printed" "$out"; fi
 }
 
+row_curated_and_maintenance() {
+    mkcase curated
+    cat >"$C/cfg/index.yml" <<EOF
+collections:
+  luna:
+    path: $C/primary
+    pattern: "**/*.md"
+    membership_mode: luna-curated
+    curated_allow_prefixes:
+      - "handovers/acme/widget/specs/"
+    curated_deny_prefixes:
+      - "handovers/acme/widget/specs/drafts/"
+      - "handovers/acme/widget/specs/archive/"
+EOF
+    curated_tick() {
+        LAG_OUT=$(lag_env python3 -I "$LAG" tick --collection luna --index "$C/index.sqlite" --state "$C/state" 2>&1)
+        LAG_RC=$?
+    }
+    NOW=$BASE; curated_tick
+    assert_eq "curated seed succeeds" 0 "$LAG_RC"
+    cm $((BASE+100)) handovers/acme/other/specs/a.md notes/sessions/a.md handovers/acme/widget/specs/drafts/d.md
+    cm $((BASE+200)) handovers/acme/widget/specs/research/r.md; local kept="$LAST"
+    NOW=$((BASE+300)); curated_tick
+    assert_eq "curated pending contains only admitted merge" 1 "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$C/state/lag.pending")"
+    touch "$C/.maintenance.marker"
+    curated_tick
+    assert_eq "maintenance refuses pending sampler" 1 "$LAG_RC"
+    assert_contains "marker refusal is actionable" maintenance "$LAG_OUT"
+    assert_eq "maintenance leaves no shm" no "$([ -e "$C/index.sqlite-shm" ] && echo yes || echo no)"
+    rm "$C/.maintenance.marker"
+    NOW=$((BASE+90000)); curated_tick
+    assert_eq "only admitted merge expires" 1 "$(has_row "$kept")"
+    assert_eq "excluded churn has no row" 1 "$(nrows)"
+}
+
 for row in first_call_seeds_cursor_at_main burst_of_three_scores_three later_change_does_not_strand_merge \
     deleted_file_counts_as_in reads_active_rows_only unconfirmed_24h_writes_null_row ignored_md_never_sampled \
     sampler_matches_sha256 keyword_lag_trimmed report_prints_denominator_two_lines_and_wilson \
     report_window_ends_24h_back report_skips_malformed_first_in_at replayed_finalize_writes_one_row replayed_cursor_write_adds_no_duplicate_pending report_counts_pending_as_miss \
-    graph_share_from_flow_rows usage replay_healthy_tick_share; do
+    graph_share_from_flow_rows usage curated_and_maintenance replay_healthy_tick_share; do
     echo "-- $row"
     "row_$row"
 done

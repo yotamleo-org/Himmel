@@ -206,12 +206,21 @@ fi
 
 QS_CFG_DIR="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}"
 QS_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/qmd"
+QS_FILES="$(dirname "${BASH_SOURCE[0]}")/../lib/qmd-collection-files.py"
+
+curated_count() {
+    python3 -I "$QS_FILES" --curated-count "$1" "$2"
+}
 
 named_index_check() {
-    local name="$1" cfg ref="" p n=0 seen=0 ref_desc
+    local name="$1" cfg ref="" p n=0 seen=0 ref_desc curated
     cfg="$QS_CFG_DIR/$name.yml"
     if [ -f "$QS_CACHE_DIR/$name.refresh-stamp" ]; then ref="$QS_CACHE_DIR/$name.refresh-stamp"
     elif [ -f "$QS_CACHE_DIR/$name.sqlite" ]; then ref="$QS_CACHE_DIR/$name.sqlite"; fi
+    curated="$(curated_count "$cfg" "$ref")" || return 6
+    if [ "$curated" -ge 0 ]; then
+        n="$curated"; seen=1
+    else
     while IFS= read -r p; do
         [ -n "$p" ] && [ -d "$p" ] || continue
         seen=$(( seen + 1 ))
@@ -223,6 +232,7 @@ named_index_check() {
     done <<EOF
 $(awk '/^[[:space:]]+path:/ { v = $0; sub(/^[[:space:]]+path:[[:space:]]*/, "", v); sub(/[[:space:]]+#.*$/, "", v); gsub(/^["\047]|["\047]$/, "", v); sub(/^~/, ENVIRON["HOME"], v); print v }' "$cfg")
 EOF
+    fi
     if [ "$seen" -eq 0 ]; then
         echo "qmd index [$name] could not be read — no readable collection path in $cfg; treat qmd MISSES against it AS UNPROVEN." >&2
         return 6
@@ -468,6 +478,13 @@ fi
 EMBED_MODEL="$(bash "$(dirname "${BASH_SOURCE[0]}")/qmd-embed-model.sh" show 2>/dev/null || true)"
 STALE=0
 if [ "$AGE_HOURS" -gt "$MAX_AGE_HOURS" ]; then STALE=1; fi
+if [ -f "$QS_CFG_DIR/index.yml" ]; then
+    ref=""
+    if [ "$AGE_SOURCE" = stamp ]; then ref="@$older_epoch"
+    elif [ -f "$QMD_INDEX_PATH_DEFAULT" ]; then ref="$QMD_INDEX_PATH_DEFAULT"; fi
+    curated="$(curated_count "$QS_CFG_DIR/index.yml" "$ref")" || exit 6
+    if [ "$curated" -eq 0 ]; then STALE=0; fi
+fi
 INCOMPLETE=0
 if [ "$PENDING" -gt 0 ]; then INCOMPLETE=1; fi
 MISSING=0

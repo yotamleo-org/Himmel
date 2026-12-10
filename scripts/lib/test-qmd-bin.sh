@@ -107,6 +107,48 @@ rm -rf "$tmpdir/.bun"
 output="$(HOME="$tmpdir" PATH="$tmpdir/bin:$PATH" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_cmd --version')"
 assert "PATH qmd used when bun install absent" grep -q '^PATH-QMD --version' <<<"$output"
 
+mkdir -p "$tmpdir/cache/qmd"
+# shellcheck disable=SC2016 # the stub reads its own INDEX_PATH at invocation
+printf '#!/bin/sh\necho BRIDGE "$@" "DB=${INDEX_PATH:-}"\n' >"$tmpdir/bridge"
+printf '#!/bin/sh\necho V3 "$@"\n' >"$tmpdir/v3"
+chmod +x "$tmpdir/bridge" "$tmpdir/v3"
+ln -s "$tmpdir/cache/qmd" "$tmpdir/db-link"
+printf '{"default":"%s/v3","salus":"%s/bridge","%s/cache/qmd/gmail.sqlite":"%s/bridge","broken":"%s/missing"}\n' \
+  "$tmpdir" "$tmpdir" "$tmpdir" "$tmpdir" "$tmpdir" >"$tmpdir/map.json"
+route() {
+  # shellcheck disable=SC2016 # the child shell expands its own positional parameters
+  env HOME="$tmpdir" PATH="$tmpdir/bin:$PATH" QMD_INDEX_BINARIES_FILE="$tmpdir/map.json" \
+    bash -c '. "$1"; shift; qmd_cmd "$@"' _ "$SCRIPT_DIR/qmd-bin.sh" "$@"
+}
+assert "default routes to v3" grep -q '^V3 ' <<<"$(route status)"
+assert "named salus routes to bridge" grep -q '^BRIDGE ' <<<"$(route status --index salus)"
+assert "equals-form salus routes to bridge" grep -q '^BRIDGE ' <<<"$(route --index=salus status)"
+assert "canonical INDEX_PATH routes to bridge" grep -q '^BRIDGE ' <<<"$(INDEX_PATH="$tmpdir/db-link/gmail.sqlite" route status)"
+assert "path-form index routes to bridge" grep -q '^BRIDGE ' <<<"$(route --index "$tmpdir/db-link/gmail.sqlite" status)"
+assert "path-form invocation opens the requested DB" grep -qF "DB=$tmpdir/db-link/gmail.sqlite" <<<"$(route --index "$tmpdir/db-link/gmail.sqlite" status)"
+# shellcheck disable=SC2016 # the child shell expands its own positional parameters
+assert "named pinned invocation routes to bridge" test "$(
+  env HOME="$tmpdir" QMD_INDEX_BINARIES_FILE="$tmpdir/map.json" bash -c '. "$1"; qmd_pinned_invocation --index salus' _ "$SCRIPT_DIR/qmd-bin.sh"
+)" = "$tmpdir/bridge"
+# shellcheck disable=SC2016 # the child shell expands its own positional parameters
+pinned="$(env HOME="$tmpdir" QMD_INDEX_BINARIES_FILE="$tmpdir/map.json" bash -c '. "$1"; qmd_pinned_invocation' _ "$SCRIPT_DIR/qmd-bin.sh")"
+pinned_exe="$(sed -n '1p' <<<"$pinned")"
+pinned_script="$(sed -n '2p' <<<"$pinned")"
+pinned_cmd=("$pinned_exe")
+[ -z "$pinned_script" ] || pinned_cmd+=("$pinned_script")
+assert "late named pinned invocation uses bridge" grep -q '^BRIDGE ' <<<"$(HOME="$tmpdir" QMD_INDEX_BINARIES_FILE="$tmpdir/map.json" "${pinned_cmd[@]}" status --index salus)"
+touch "$tmpdir/cache/qmd/.maintenance.marker"
+rc=0; output="$(INDEX_PATH="$tmpdir/cache/qmd/gmail.sqlite" route status 2>&1)" || rc=$?
+assert "marker blocks mapped local opener" test "$rc" -eq 10
+rm "$tmpdir/cache/qmd/.maintenance.marker"
+rc=0; output="$(route --index broken status 2>&1)" || rc=$?
+assert "mapped missing executable refuses rc 2" test "$rc" -eq 2
+assert "refusal names map" grep -q 'map.json' <<<"$output"
+assert "no fallback output" test "$(grep -c '^PATH-QMD ' <<<"$output")" -eq 0
+chmod -x "$tmpdir/bridge"
+rc=0; output="$(route --index salus status 2>&1)" || rc=$?
+assert "mapped nonexecutable refuses rc 2" test "$rc" -eq 2
+
 echo "[test-qmd-bin] qmd_cmd resolver — none available"
 rm -f "$tmpdir/bin/qmd"
 rc=0
@@ -1212,7 +1254,7 @@ assert "HOME/.config/qmd/index.yml is read when QMD_CONFIG_DIR and XDG_CONFIG_HO
 
 echo "[test-qmd-bin] helper_matches_real_update: the helper equals a live qmd update on the same tree"
 real_qmd=()
-while IFS= read -r w; do real_qmd+=("$w"); done < <(qmd_pinned_invocation 2>/dev/null)
+while IFS= read -r w; do real_qmd+=("$w"); done < <(qmd_pinned_invocation "" 2>/dev/null)
 if [ "${#real_qmd[@]}" -eq 0 ]; then
   echo "  skip: helper_matches_real_update -- no qmd on this host (CI installs none); helper_matches_golden carries the comparison"
 else

@@ -3,7 +3,7 @@
 // Every remote role (`openai:` URI off loopback; remote when EITHER the config or QMD_EMBED_MODEL, QMD_RERANK_MODEL, QMD_GENERATE_MODEL names one; base URL config-first via QMD_OPENAI_BASE_URL) x every collection must be allowed by the shared egress-matrix-eval.mjs for <corpus> x <provider> x <purpose> via qmd-collection-corpus.json; an unmapped collection is denied, and a PINNED provider accepts only its pinned model per role.
 // A collection is also refused when its path overlaps a PHI root (equal, inside or containing: the graphify fence lists phi-roots and egress-denylist under CLAUDE_GLM_CONFIG_DIR, a `.salus` marker at the path or an ancestor, every salus collection in the sibling index configs). `--provider` checks nothing: it prints the provider this gate resolves for the base URL (openrouter, jina, local, openai-unconfigured, openai-unparseable, <host>-insecure-<scheme>, <host>-unrecognised) and exits 0, so a caller that sends a key reads the host the same way.
 import { execFileSync } from "node:child_process";
-import { accessSync, constants, existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -128,6 +128,27 @@ for (const line of text.split(/\r?\n/)) {
 
 const cfgCollections = collections.slice();
 const dbProblems = [];
+if (dbPath) {
+  let canonical = resolve(dbPath);
+  try { canonical = realpathSync(dbPath); } catch { canonical = resolve(dbPath); }
+  const markers = [
+    process.env.QMD_MAINTENANCE_MARKER || join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "qmd", ".maintenance.lock.marker"),
+    join(dirname(resolve(dbPath)), ".maintenance.marker"),
+    join(dirname(canonical), ".maintenance.marker"),
+  ];
+  for (const marker of markers) {
+    try {
+      lstatSync(marker);
+      process.stderr.write(`qmd-jina-gate: maintenance active (${marker}); retry after maintenance completes\n`);
+      process.exit(3);
+    } catch (err) {
+      if (err.code !== "ENOENT") {
+        process.stderr.write(`qmd-jina-gate: cannot verify maintenance marker ${marker}\n`);
+        process.exit(3);
+      }
+    }
+  }
+}
 if (dbPath && existsSync(dbPath)) {
   try {
     const out = execFileSync("sqlite3", ["-init", "/dev/null", "-readonly", dbPath, "SELECT DISTINCT collection FROM documents WHERE active = 1;"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
