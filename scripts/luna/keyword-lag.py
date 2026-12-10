@@ -125,9 +125,14 @@ def collection_filter(collection):
     except helper.Refused as err:
         raise Refused(str(err)) from err
 
-    def is_indexed(path, deleted=False):
+    def is_indexed(path, old_mode, new_mode, status):
         try:
-            return rules.admits(path, deleted=deleted)
+            if rules.prefixes is None:
+                return rules.admits(path), status != "D"
+            included = rules.admits(path, historical=True)
+            was_regular = old_mode in ("100644", "100755")
+            present = new_mode in ("100644", "100755")
+            return included and (was_regular or present), present
         except helper.Refused as err:
             raise Refused(str(err)) from err
 
@@ -178,7 +183,7 @@ def parse_log(text):
             head, _, path = line.partition("\t")
             fields = head[1:].split()
             if len(fields) == 5 and path:
-                commits[-1][2].append((fields[4][0], fields[3], path))
+                commits[-1][2].append((fields[4][0], fields[3], path, fields[0], fields[1]))
     return commits
 
 
@@ -201,10 +206,10 @@ def fold_commits_into_pending(pending, repo, cursor, main, is_indexed):
         if sha in folded:
             continue
         files = {}
-        for status, oid, path in changes:
-            if not is_indexed(path, deleted=status == "D"):
+        for status, oid, path, old_mode, new_mode in changes:
+            included, present = is_indexed(path, old_mode, new_mode, status)
+            if not included:
                 continue
-            present = status != "D"
             for entry in by_path.get(path, []):
                 state = entry["files"][path]
                 state["present"] = present

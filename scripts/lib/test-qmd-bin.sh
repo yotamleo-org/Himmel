@@ -126,6 +126,7 @@ assert "equals-form salus routes to bridge" grep -q '^BRIDGE ' <<<"$(route --ind
 assert "canonical INDEX_PATH routes to bridge" grep -q '^BRIDGE ' <<<"$(INDEX_PATH="$tmpdir/db-link/gmail.sqlite" route status)"
 assert "path-form index routes to bridge" grep -q '^BRIDGE ' <<<"$(route --index "$tmpdir/db-link/gmail.sqlite" status)"
 assert "path-form invocation opens the requested DB" grep -qF "DB=$tmpdir/db-link/gmail.sqlite" <<<"$(route --index "$tmpdir/db-link/gmail.sqlite" status)"
+assert "path form selects the matching collection config name" grep -qE '^BRIDGE --index gmail status ' <<<"$(route --index "$tmpdir/db-link/gmail.sqlite" status)"
 # shellcheck disable=SC2016 # the child shell expands its own positional parameters
 assert "named pinned invocation routes to bridge" test "$(
   env HOME="$tmpdir" QMD_INDEX_BINARIES_FILE="$tmpdir/map.json" bash -c '. "$1"; qmd_pinned_invocation --index salus' _ "$SCRIPT_DIR/qmd-bin.sh"
@@ -137,10 +138,33 @@ pinned_script="$(sed -n '2p' <<<"$pinned")"
 pinned_cmd=("$pinned_exe")
 [ -z "$pinned_script" ] || pinned_cmd+=("$pinned_script")
 assert "late named pinned invocation uses bridge" grep -q '^BRIDGE ' <<<"$(HOME="$tmpdir" QMD_INDEX_BINARIES_FILE="$tmpdir/map.json" "${pinned_cmd[@]}" status --index salus)"
+# shellcheck disable=SC2016 # the child shell expands its own positional parameters
+path_pinned="$(env HOME="$tmpdir" QMD_INDEX_BINARIES_FILE="$tmpdir/map.json" bash -c '. "$1"; shift; qmd_pinned_invocation "$@"' _ "$SCRIPT_DIR/qmd-bin.sh" --index "$tmpdir/db-link/gmail.sqlite")"
+path_exe="$(sed -n '1p' <<<"$path_pinned")"
+path_script="$(sed -n '2p' <<<"$path_pinned")"
+assert "explicit path pin keeps the real DB selection" grep -qF "DB=$tmpdir/db-link/gmail.sqlite" <<<"$(HOME="$tmpdir" QMD_INDEX_BINARIES_FILE="$tmpdir/map.json" "$path_exe" "$path_script" --index "$tmpdir/db-link/gmail.sqlite" status)"
+mkdir -p "$tmpdir/route-cfg" "$tmpdir/route-glm"
+cat >"$tmpdir/route-cfg/gmail.yml" <<EOF
+collections:
+  salus:
+    path: $tmpdir/restore
+models:
+  embed: openai:qwen/qwen3-embedding-8b
+  openai_base_url: https://openrouter.ai/api/v1
+EOF
+rc=0; output="$(QMD_CONFIG_DIR="$tmpdir/route-cfg" CLAUDE_GLM_CONFIG_DIR="$tmpdir/route-glm" QMD_OPENAI_API_KEY=k route --index "$tmpdir/db-link/gmail.sqlite" status 2>&1)" || rc=$?
+assert "path-form route respects the actual named config egress refusal" test "$rc" -eq 10
+assert "path-form egress refusal never starts the selected binary" test "$(grep -c '^BRIDGE ' <<<"$output")" -eq 0
 touch "$tmpdir/cache/qmd/.maintenance.marker"
 rc=0; output="$(INDEX_PATH="$tmpdir/cache/qmd/gmail.sqlite" route status 2>&1)" || rc=$?
 assert "marker blocks mapped local opener" test "$rc" -eq 10
 rm "$tmpdir/cache/qmd/.maintenance.marker"
+mkdir -p "$tmpdir/restore"
+touch "$tmpdir/restore/index.sqlite" "$tmpdir/restore/.maintenance.marker"
+ln -s "$tmpdir/restore/index.sqlite" "$tmpdir/alias.sqlite"
+rc=0; output="$(INDEX_PATH="$tmpdir/alias.sqlite" route status 2>&1)" || rc=$?
+assert "file-symlink DB cannot evade canonical maintenance marker" test "$rc" -eq 10
+
 rc=0; output="$(route --index broken status 2>&1)" || rc=$?
 assert "mapped missing executable refuses rc 2" test "$rc" -eq 2
 assert "refusal names map" grep -q 'map.json' <<<"$output"

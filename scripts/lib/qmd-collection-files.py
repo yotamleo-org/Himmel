@@ -224,7 +224,7 @@ class Rules:
         if prefixes is not None:
             self.root = canonical_root(root)
 
-    def admits(self, path, *, deleted=False):
+    def admits(self, path, *, deleted=False, historical=False):
         if not indexed(path, self.include, self.excludes):
             return False
         if self.prefixes is None:
@@ -237,6 +237,8 @@ class Rules:
         if not any(path.startswith(p) for p in self.prefixes["curated_allow_prefixes"]):
             if {"handovers", "sessions"}.intersection(segments[:-1]):
                 return False
+        if historical:
+            return True
         current = self.root
         for i, segment in enumerate(segments):
             current = current / segment
@@ -287,6 +289,13 @@ def canonical_root(root):
         raise Refused(f"cannot read curated vault root {root!r}: {err}") from err
 
 
+def configured_collections(content, config):
+    section = re.search(r"^collections:\s*\n(.*?)(?=^[^ #\n]|\Z)", content, re.M | re.S)
+    if not section:
+        raise Refused(f"{config}: missing collections section")
+    return re.findall(r"^  ([A-Za-z0-9._-]+):\s*$", section.group(1), re.M)
+
+
 def curated_count(config, ref):
     try:
         with open(config, encoding="utf-8") as fh:
@@ -302,10 +311,7 @@ def curated_count(config, ref):
         cutoff = (int(ref[1:]) * 1_000_000_000 if ref.startswith("@")
                   else os.stat(ref).st_mtime_ns if ref else -1)
         count = sum((rules.root / path).stat().st_mtime_ns > cutoff for path in rules.files())
-        section = re.search(r"^collections:\s*\n(.*?)(?=^[^ #\n]|\Z)", content, re.M | re.S)
-        if not section:
-            raise Refused(f"{config}: missing collections section")
-        for name in re.findall(r"^  ([A-Za-z0-9._-]+):\s*$", section.group(1), re.M):
+        for name in configured_collections(content, config):
             if name in ("luna", "luna-archive"):
                 continue
             other = read_rules(config, name)
@@ -322,8 +328,30 @@ def curated_count(config, ref):
         raise Refused(f"cannot scan curated vault: {err}") from err
 
 
+def compare_active(config, collection, lines):
+    rules = read_rules(config, collection)
+    expected = set(rules.files())
+    actual = set()
+    for line in lines:
+        line = line.rstrip("\n")
+        if line == f"No files found in collection: {collection}":
+            continue
+        _, sep, path = line.partition(f"qmd://{collection}/")
+        if not sep or not path:
+            raise Refused("unrecognized qmd ls output; cannot verify active paths")
+        actual.add(path)
+    try:
+        with open(config, encoding="utf-8") as fh:
+            others = set(configured_collections(fh.read(), config)) - {collection, "luna-archive"}
+    except OSError as err:
+        raise Refused(f"cannot read {config}: {err}") from err
+    return int(actual != expected or bool(others))
+
+
 def main(argv):
     try:
+        if len(argv) == 3 and argv[0] == "--compare-active":
+            return compare_active(argv[1], argv[2], sys.stdin)
         if len(argv) >= 2 and argv[0] == "--curated-count":
             print(curated_count(argv[1], argv[2] if len(argv) == 3 else ""))
             return 0

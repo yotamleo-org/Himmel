@@ -270,7 +270,7 @@ WRAPPER
   if [ -n "$routed" ]; then
     _qmd_parse_index "$@" || exit $?
     case "$index_arg" in */*.sqlite) export INDEX_PATH="$index_arg" ;; esac
-    exec "$routed" "$@"
+    exec "$routed" "${qmd_args[@]}"
   fi
   _qmd_parse_index "$@" || exit $?
   case "$index_arg" in
@@ -540,18 +540,20 @@ _qmd_local_cfg() {
 }
 
 _qmd_parse_index() {
-  local a take=0 take_index=0 i
+  local a take=0 take_index=0 i position index_position=-1 equals=0 canonical
   name=index; explicit=0; index_arg=""
-  for a in "$@"; do
+  qmd_args=("$@")
+  for ((position=0; position<$#; position++)); do
+    a="${qmd_args[$position]}"
     if [ "$take" -eq 1 ]; then
       take=0
-      [ "$take_index" -eq 1 ] && { name="$a"; explicit=1; }
+      [ "$take_index" -eq 1 ] && { name="$a"; explicit=1; index_position="$position"; equals=0; }
       continue
     fi
     take_index=0
     case "$a" in
       --) break ;;
-      --index=*) name="${a#--index=}"; explicit=1 ;;
+      --index=*) name="${a#--index=}"; explicit=1; index_position="$position"; equals=1 ;;
       --index) take=1; take_index=1 ;;
       --context | --n | --min-score | --format | --collection | --filter | --name | --mask | --glob | --max-docs-per-batch | --max-batch-mb | --timeout | --l | --from | --max-bytes | --candidate-limit | --intent | --chunk-strategy | --port | --host) take=1 ;;
       --*) ;;
@@ -572,7 +574,10 @@ _qmd_parse_index() {
   index_arg="$name"
   case "$name" in
     */*.sqlite)
-      name="$(python3 -I -c 'import os,re,sys; print(re.sub(r"[:\\/]+", "_", os.path.abspath(sys.argv[1])).lstrip("_"))' "$name")" || return 10 ;;
+      canonical="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$name")" || return 10
+      name="${canonical##*/}"; name="${name%.sqlite}"
+      if [ "$equals" -eq 1 ]; then qmd_args[index_position]="--index=$name"
+      else qmd_args[index_position]="$name"; fi ;;
   esac
   case "$name" in
     *[!A-Za-z0-9._-]* | '')
@@ -590,6 +595,7 @@ _qmd_routed_binary() {
   map="$(_qmd_binary_map)"
   [ -e "$map" ] || [ -L "$map" ] || return 0
   local name explicit index_arg idx local_cfg
+  local -a qmd_args=()
   _qmd_parse_index "$@" || return $?
   idx="${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/$name.sqlite}"
   case "$index_arg" in */*.sqlite) idx="$index_arg" ;; esac
@@ -625,6 +631,7 @@ PYMAP
 
 _qmd_egress_ok() {
   local cfg idx gate name explicit index_arg local_cfg gcfg gidx rc=0 key to cont="" sd sf
+  local -a qmd_args=()
   _qmd_parse_index "$@" || return $?
   gcfg="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/$name.yml"
   gidx="${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/$name.sqlite}"
@@ -639,9 +646,17 @@ _qmd_egress_ok() {
     cfg="$local_cfg"
     idx="${local_cfg%/*}/index.sqlite"
   fi
-  local marker
-  for marker in "${QMD_MAINTENANCE_MARKER:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/.maintenance.lock.marker}" \
-      "${gidx%/*}/.maintenance.marker" "${idx%/*}/.maintenance.marker"; do
+  local marker db canonical dir
+  local -a markers=("${QMD_MAINTENANCE_MARKER:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/.maintenance.lock.marker}")
+  for db in "$gidx" "$idx"; do
+    case "$db" in */*) dir="${db%/*}" ;; *) dir=. ;; esac
+    markers+=("$dir/.maintenance.marker")
+    if [ -L "$db" ]; then
+      canonical="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$db")" || return 10
+      markers+=("${canonical%/*}/.maintenance.marker")
+    fi
+  done
+  for marker in "${markers[@]}"; do
     if [ -e "$marker" ] || [ -L "$marker" ]; then
       echo "qmd-bin: maintenance active ($marker); qmd not started" >&2
       return 10
@@ -727,12 +742,13 @@ _qmd_egress_ok() {
 
 qmd_cmd() {
   local bun_qmd routed name explicit index_arg
+  local -a qmd_args=()
   routed="$(_qmd_routed_binary "$@")" || return $?
   _qmd_egress_ok "$@" || return $?
   _qmd_parse_index "$@" || return $?
   if [ -n "$routed" ]; then
     case "$index_arg" in
-      */*.sqlite) INDEX_PATH="$index_arg" qmd_bounded "$(qmd_timeout_secs)" "$routed" "$@" ;;
+      */*.sqlite) INDEX_PATH="$index_arg" qmd_bounded "$(qmd_timeout_secs)" "$routed" "${qmd_args[@]}" ;;
       *) qmd_bounded "$(qmd_timeout_secs)" "$routed" "$@" ;;
     esac
     return $?
@@ -769,9 +785,13 @@ _qmd_abs_path() {
 }
 
 qmd_pinned_invocation() {
-  local bun_qmd bun_abs qmd_abs js_abs routed map
+  local bun_qmd bun_abs qmd_abs js_abs routed map name explicit index_arg
+  local -a qmd_args=()
   map="$(_qmd_binary_map)"
-  if [ "$#" -eq 0 ] && { [ -e "$map" ] || [ -L "$map" ]; }; then
+  if [ -e "$map" ] || [ -L "$map" ]; then
+    _qmd_parse_index "$@" || return $?
+  fi
+  if { [ "$#" -eq 0 ] || [[ "${index_arg:-}" == */*.sqlite ]]; } && { [ -e "$map" ] || [ -L "$map" ]; }; then
     bun_abs="$(_qmd_abs_path "$(command -v bash)")" || return 127
     js_abs="$(_qmd_abs_path "$_QMDBIN_LIB_DIR/qmd-bin.sh")" || return 127
     printf '%s\n%s\n' "$bun_abs" "$js_abs"

@@ -17,7 +17,7 @@
 # Usage: luna-index-hygiene.sh --vault DIR --qmd-config FILE [--collection luna]
 #                              [--handover-slug owner/repo] [--offload-root DIR] [--apply]
 # Exit: 0 ok, 1 write/offload failed, 2 usage, 3 missing collection,
-# 4 unsupported config shape.
+# 4 unsupported config shape or conflicting existing curated metadata.
 set -uo pipefail
 
 VAULT=""; CFG=""; COLLECTION="luna"; OFFLOAD_ROOT=""; APPLY=0; HANDOVER_SLUG=""
@@ -39,6 +39,15 @@ done
 [ -d "$VAULT" ] || { echo "luna-index-hygiene: --vault must be an existing directory" >&2; exit 2; }
 [ -f "$CFG" ] || { echo "luna-index-hygiene: --qmd-config must be an existing file" >&2; exit 2; }
 [ -n "$COLLECTION" ] || { echo "luna-index-hygiene: --collection must not be empty" >&2; exit 2; }
+if [ "$APPLY" -eq 1 ] && [ "$COLLECTION" = luna ]; then
+  marker="${QMD_MAINTENANCE_MARKER:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/.maintenance.lock.marker}"
+  db="${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}"
+  adjacent="$(dirname "$db")/.maintenance.marker"
+  if [ ! -e "$marker" ] && [ ! -L "$marker" ] && [ ! -e "$adjacent" ] && [ ! -L "$adjacent" ]; then
+    echo "luna-index-hygiene: refuse curated activation outside a maintenance fence; stage a compatible QMD fork and enter maintenance first" >&2
+    exit 2
+  fi
+fi
 if [ -n "$OFFLOAD_ROOT" ]; then
   nested="$(python3 -I -c '
 import os, sys
@@ -109,18 +118,41 @@ if ig is not None:
         j += 1
 # Remove legacy operational-tree ignores that would shadow admitted specs.
 if coll == "luna":
-    legacy = [w for w in have if any(seg in ("handovers", "sessions") for seg in w.split("/"))]
+    legacy = {"handovers/**", "**/handovers/**", "sessions/**", "**/sessions/**",
+              "handovers/**/verdicts/*/scratch/**", "handovers/**/archive/**", "sessions/_archive/**"}
     block = [line for line in block if not (
         line.startswith("      - ") and line[8:].strip().strip('"').strip("'") in legacy)]
     have = [w for w in have if w not in legacy]
-    keys = {"membership_mode", "curated_allow_prefixes", "curated_deny_prefixes"}
+    if any(any(seg in ("handovers", "sessions") for seg in w.split("/")) for w in have):
+        print("luna-index-hygiene: custom handover/session ignores retained; verify curated recall before activation", file=sys.stderr)
+    prefix = "handovers/%s/specs/" % slug
+    metadata = {"membership_mode": "luna-curated",
+                "curated_allow_prefixes": [prefix],
+                "curated_deny_prefixes": [prefix + "drafts/", prefix + "archive/"]}
+    existing = {}
     cleaned = []
-    skipping = False
+    field = None
     for line in block:
-        if indent(line) == 4:
-            skipping = line.strip().partition(":")[0] in keys
-        if not skipping:
+        if indent(line) == 4 and not line.strip().startswith("#"):
+            key, _, value = line.strip().partition(":")
+            field = key if key in metadata else None
+            if field:
+                if field in existing:
+                    print("luna-index-hygiene: duplicate curated metadata; reconcile before apply", file=sys.stderr)
+                    sys.exit(4)
+                existing[field] = value.strip().strip('"').strip("'") if value.strip() else []
+                continue
+        if field:
+            if line.strip().startswith("- ") and isinstance(existing[field], list):
+                existing[field].append(line.strip()[2:].strip().strip('"').strip("'"))
+            elif line.strip() and not line.strip().startswith("#"):
+                print("luna-index-hygiene: unsupported curated metadata shape", file=sys.stderr)
+                sys.exit(4)
+        else:
             cleaned.append(line)
+    if existing and existing != metadata:
+        print("luna-index-hygiene: existing curated metadata differs; reconcile prefixes before applying", file=sys.stderr)
+        sys.exit(4)
     block = cleaned
 missing = [w for w in want if w not in have]
 ig = next((j for j, l in enumerate(block) if l == "    ignore:"), None)

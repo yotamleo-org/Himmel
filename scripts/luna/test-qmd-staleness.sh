@@ -59,6 +59,10 @@ STAMP_FILE="$TMP_ROOT/refresh-stamp"
 cat >"$FAKE" <<'EOF'
 #!/usr/bin/env bash
 if [ -n "${QMD_FAKE_RC:-}" ] && [ "$QMD_FAKE_RC" != "0" ]; then exit "$QMD_FAKE_RC"; fi
+if [ "${1:-}" = "ls" ]; then
+    if [ -n "${QMD_LS_FIXTURE:-}" ]; then cat "$QMD_LS_FIXTURE"; else echo "No files found in collection: luna"; fi
+    exit 0
+fi
 if [ "${1:-}" != "status" ]; then
     echo "fake-qmd: expected 'status' as the first argument, got '${1:-<none>}'" >&2
     exit 64
@@ -539,6 +543,9 @@ touch "$V/handovers/acme/widget/specs/plan/p.md"
 out=$(run_guard) && rc=0 || rc=$?
 assert_rc "admitted spec edit makes old default stamp stale" 3 "$rc"
 rm -f "$V/handovers/acme/widget/specs/plan/p.md"
+printf '1 B  Dec 10  qmd://luna/handovers/acme/widget/specs/plan/p.md\n' >"$TMP_ROOT/active-ls"
+out=$(QMD_LS_FIXTURE="$TMP_ROOT/active-ls" run_guard) && rc=0 || rc=$?
+assert_rc "deleted admitted file still active in DB makes expired stamp stale" 3 "$rc"
 mkdir -p "$TMP_ROOT/other"
 printf '  other:\n    path: %s/other\n    pattern: "**/*.md"\n' "$TMP_ROOT" >>"$SAL_CFG/index.yml"
 touch "$TMP_ROOT/other/README.md"

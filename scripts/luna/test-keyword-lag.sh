@@ -596,6 +596,17 @@ EOF
     NOW=$((BASE+90000)); curated_tick
     assert_eq "only admitted merge expires" 1 "$(has_row "$kept")"
     assert_eq "excluded churn has no row" 1 "$(nrows)"
+    cm $((BASE+90100)) handovers/acme/widget/specs/plan/transient.md; local added="$LAST"
+    rmc $((BASE+90200)) handovers/acme/widget/specs/plan/transient.md; local removed="$LAST"
+    ln -s README.md "$C/primary/link.md"
+    git -C "$C/primary" add link.md
+    GIT_AUTHOR_DATE="@$((BASE+90250)) +0000" GIT_COMMITTER_DATE="@$((BASE+90250)) +0000" g -C "$C/primary" commit -q -m symlink
+    NOW=$((BASE+90300)); curated_tick
+    assert_eq "historically admitted addition remains in the sample after deletion" 1 "$(has_row "$added")"
+    assert_eq "the historical deletion remains in the sample" 1 "$(has_row "$removed")"
+    assert_eq "git symlink never enters curated pending" 0 "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$C/state/lag.pending")"
+
+
 }
 
 for row in first_call_seeds_cursor_at_main burst_of_three_scores_three later_change_does_not_strand_merge \
