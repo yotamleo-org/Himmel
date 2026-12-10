@@ -1455,6 +1455,18 @@ describe('I15: an unfulfilled close refuses while a deferral or proof still poin
     expect(posts()).toHaveLength(0);
   });
 
+  it('G13: an empty TICK_TRACKER_MIRROR_DIR reads the default mirror, not nothing', async () => {
+    vi.stubEnv('TICK_TRACKER_MIRROR_DIR', '');
+    vi.stubEnv('HOME', join(emptyLedgerRoot, 'home'));
+    const dir = join(emptyLedgerRoot, 'home', '.himmel', 'state', 'jira-mirror', 'ACME');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'ACME-51.md'), '---\nkey: "ACME-51"\nstatus: "In Progress"\n---\n\n## Comments\ndeferred -> ACME-1\n');
+    const r = await close('wont do');
+    expect(r.code).toBe(4);
+    expect(r.posts).toBe(0);
+    expect(r.err).toContain('LOST-DEFERRAL ACME-51 -> ACME-1 (wont do)');
+  });
+
   it('G10: --rehome-to on a close that is not unfulfilled is a usage error', async () => {
     const r = await close('Done', '--rehome-to', 'ACME-70');
     expect(r.code).toBe(2);

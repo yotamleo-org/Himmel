@@ -37,7 +37,7 @@ export class OpenProofRefused extends Error {}
 
 const CLOSE_FACTS = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'handover', 'chief-kit', 'close-facts.sh');
 const UNFULFILLED = new Set(['wont do', "won't do", 'wont fix', "won't fix", 'closed', 'cancelled', 'duplicate', 'rejected']);
-const isUnfulfilled = (t: { name: string; to?: { name?: string } }): boolean =>
+export const isUnfulfilled = (t: { name: string; to?: { name?: string } }): boolean =>
   UNFULFILLED.has(t.name.toLowerCase()) || UNFULFILLED.has((t.to?.name ?? '').toLowerCase());
 
 function ledgerPath(): string {
@@ -48,17 +48,21 @@ function ledgerPath(): string {
   }
 }
 
-function unfulfilledGuard(key: string, match: TargetedTransition, already: boolean, o: { rehomeTo?: string; operatorWaive?: string }): string[] {
+function unfulfilledGuard(key: string, match: TargetedTransition, already: boolean, o: { rehomeTo?: string; operatorWaive?: string; guarded?: boolean }): string[] {
   if (!isUnfulfilled(match)) {
     if (o.rehomeTo !== undefined || o.operatorWaive !== undefined) throw new KeepUsage('--rehome-to and --operator-waive apply only to a wont do, wont fix, Closed, cancelled, duplicate or rejected close');
     return [];
   }
-  const status = UNFULFILLED.has(match.name.toLowerCase()) ? match.name : match.to?.name ?? match.name;
-  return already ? [] : closeTargetGuard(key, status, o);
+  return already || o.guarded ? [] : closeTargetGuard(key, unfulfilledStatus(match), o);
 }
 
-function closeTargetGuard(key: string, status: string, o: { rehomeTo?: string; operatorWaive?: string }): string[] {
-  const mirror = process.env.TICK_TRACKER_MIRROR_DIR ?? defaultRoot(projectFromKey(key));
+export const unfulfilledStatus = (t: { name: string; to?: { name?: string } }): string =>
+  UNFULFILLED.has(t.name.toLowerCase()) ? t.name : t.to?.name ?? t.name;
+
+const TRANSITION_HINT = 'Move them with --rehome-to <KEY>, or have the operator waive them with --operator-waive "<reason>". The transition was not sent.';
+
+export function closeTargetGuard(key: string, status: string, o: { rehomeTo?: string; operatorWaive?: string }, hint: string = TRANSITION_HINT): string[] {
+  const mirror = process.env.TICK_TRACKER_MIRROR_DIR || defaultRoot(projectFromKey(key));
   const flags = [...(o.rehomeTo === undefined ? [] : ['--rehome-to', o.rehomeTo]), ...(o.operatorWaive === undefined ? [] : ['--operator-waive', o.operatorWaive])];
   const r = spawnSync('bash', ['-c', '. "$1" || exit 3; shift; close_target_guard "$@"', 'bash', CLOSE_FACTS, key, status, ledgerPath(), mirror, ...flags], { encoding: 'utf8' });
   const lines = (r.stdout ?? '').split('\n').filter(Boolean);
@@ -67,10 +71,10 @@ function closeTargetGuard(key: string, status: string, o: { rehomeTo?: string; o
     throw new KeepRecordRefused([
       ...lines,
       `REFUSED ${key} → ${status}: open deferrals or proofs point at this ticket.`,
-      'Move them with --rehome-to <KEY>, or have the operator waive them with --operator-waive "<reason>". The transition was not sent.',
+      hint,
     ].join('\n'));
   }
-  if (r.status === 2) throw new KeepUsage('--rehome-to takes another ticket key and --operator-waive takes a non-empty reason');
+  if (r.status === 2) throw new KeepUsage(o.rehomeTo === undefined ? '--operator-waive takes a non-empty reason' : '--rehome-to takes another ticket key and --operator-waive takes a non-empty reason');
   throw new Error(`close guard did not run (exit ${r.status ?? r.signal}): ${(r.stderr ?? '').trim().split('\n')[0]}`);
 }
 
@@ -126,7 +130,7 @@ export interface TransitionResult {
 export async function transitionIssue(
   key: string,
   status: string,
-  options: { version: boolean; recover?: boolean; ruling?: string; dryRun?: boolean; proofBound?: boolean; rehomeTo?: string; operatorWaive?: string },
+  options: { version: boolean; recover?: boolean; ruling?: string; dryRun?: boolean; proofBound?: boolean; rehomeTo?: string; operatorWaive?: string; guarded?: boolean },
   req: typeof request = request,
 ): Promise<TransitionResult> {
   const readStatus = () => req<{ key?: string; fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>('GET', `/issue/${key}?fields=status`);
