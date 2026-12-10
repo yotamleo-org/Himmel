@@ -203,7 +203,7 @@ cmd_arm() {
         mkdir -p "$UNIT_DIR" || return 4
         render_unit "$root/scripts/station-ops/units/$UNIT_BASE.service" "$root" | atomic_write "$UNIT_DIR/$UNIT_BASE.service" || return 4
         render_unit "$root/scripts/station-ops/units/$UNIT_BASE.timer" "$root" | atomic_write "$UNIT_DIR/$UNIT_BASE.timer" || return 4
-        "$SC" --user daemon-reload || { echo "ERR station-state-pulse: systemctl --user daemon-reload failed" >&2; return 4; }
+        "$SC" --user daemon-reload || { echo "ERR station-state-pulse: systemctl --user daemon-reload failed" >&2; return 4; } # t13b-ok: operator-run arm reloads the user manager once, starts no process of its own
         "$SC" --user enable --now "$UNIT_BASE.timer" || { echo "ERR station-state-pulse: enabling the timer failed" >&2; return 4; }
         cron_read || return 4
         if [ -n "$(cron_line)" ]; then crontab_locked_rmw "$CRONTAB_BIN" cron_drop_edit || return 4; fi
@@ -257,7 +257,7 @@ cmd_disarm() {
     if [ "$dry" -eq 1 ]; then echo "DRY station-state-pulse: would disable the timer, remove its units and the $TASK_NAME crontab line"; return 0; fi
     if unit_active; then "$SC" --user disable --now "$UNIT_BASE.timer" >/dev/null 2>&1 || true; fi
     rm -f "$UNIT_DIR/$UNIT_BASE.service" "$UNIT_DIR/$UNIT_BASE.timer"
-    if unit_active; then "$SC" --user daemon-reload >/dev/null 2>&1 || true; fi
+    if unit_active; then "$SC" --user daemon-reload >/dev/null 2>&1 || true; fi # t13b-ok: operator-run disarm reloads the user manager, starts nothing
     if [ -n "$(cron_line)" ]; then crontab_locked_rmw "$CRONTAB_BIN" cron_drop_edit || return 4; fi
     echo "station-state-pulse: disarmed"
 }
