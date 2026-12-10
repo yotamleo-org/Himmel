@@ -6,6 +6,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/prim.sh" || return 1
 
 _SH_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+_SH_SKEW=300
 
 _sh_registry_rows() {
     local d p allow=""
@@ -18,7 +19,10 @@ _sh_registry_rows() {
 }
 
 _sh_num() {
-    sed -n "s/.*\"$2\":\\(-\\{0,1\\}[0-9]\\{1,\\}\\).*/\\1/p" "$1" 2>/dev/null | head -n 1
+    local v
+    v="$(sed -n "s/.*\"$2\":\\(-\\{0,1\\}[0-9]\\{1,15\\}\\)\\([^0-9]\\|\$\\).*/\\1/p" "$1" 2>/dev/null | head -n 1)"
+    [ -n "$v" ] || return 0
+    case "$v" in -*) printf '%s\n' "-$((10#${v#-}))" ;; *) printf '%s\n' "$((10#$v))" ;; esac
 }
 
 _sh_mtime() {
@@ -33,6 +37,13 @@ state_health_eval() {
     # shellcheck disable=SC2034
     while IFS=$'\t' read -r id class cadence max art hid wcmd heal owner; do
         case "$id" in ''|'#'*) continue ;; esac
+        case "$hid" in ''|*[!a-z0-9_]*) return 2 ;; esac
+    done <<EOF
+$rows
+EOF
+    # shellcheck disable=SC2034
+    while IFS=$'\t' read -r id class cadence max art hid wcmd heal owner; do
+        case "$id" in ''|'#'*) continue ;; esac
         case "$max" in ''|*[!0-9]*) continue ;; esac
         max=$((10#$max))
         file="${art/#\~/$HOME}"
@@ -43,6 +54,10 @@ state_health_eval() {
         if [ -e "$file" ]; then mt="$(_sh_mtime "$file")"; fi
         if [ "${skips:-0}" -ge 2 ]; then echo "WARN $id skipped_x$skips"; fi
         [ -n "$mt" ] || [ "${ok:-0}" -gt 0 ] || { [ -n "$rc" ] && [ "$rc" != 0 ]; } || continue
+        if [ -n "$ok" ] && [ "$ok" -gt $((now + _SH_SKEW)) ]; then
+            echo "CRITICAL $id future last_ok_ts $((ok - now))s ahead of the clock"
+            ok=""
+        fi
         ref="${mt:-0}"
         if [ -n "$ok" ] && [ "$ok" -gt "$ref" ]; then ref="$ok"; fi
         if [ -n "$rc" ] && [ "$rc" != 0 ]; then echo "CRITICAL $id last_rc=$rc"; fi
@@ -54,22 +69,31 @@ EOF
 }
 
 state_health_skip() {
-    local hdir="${1:-}" id="${2:-}" now="${3:-}" f rc="" ok="" skips=""
+    local hdir="${1:-}" id="${2:-}" now="${3:-}"
     case "$id" in ''|*[!A-Za-z0-9_]*) return 2 ;; esac
     [ -n "$now" ] || now="$(date +%s)"
     mkdir -p "$hdir" || return 1
+    with_lock "${hdir%/}.lock" _sh_skip_locked "$hdir" "$id" "$now"
+}
+
+_sh_skip_locked() {
+    local hdir="$1" id="$2" now="$3" f rc="" ok="" skips=""
     f="$hdir/$id.json"
     if [ -r "$f" ]; then rc="$(_sh_num "$f" last_rc)"; ok="$(_sh_num "$f" last_ok_ts)"; skips="$(_sh_num "$f" consecutive_skips)"; fi
     printf '{"id":"%s","last_rc":%s,"last_ts":%s,"last_ok_ts":%s,"consecutive_skips":%s,"note":"skipped"}\n' "$id" "${rc:-0}" "$now" "${ok:-0}" "$((${skips:-0} + 1))" | atomic_write "$f"
 }
 
 state_health_record() {
-    local hdir="${1:-}" id="${2:-}" rc="${3:-}" note="${4:-}" now="${5:-}" ok
+    local hdir="${1:-}" id="${2:-}" rc="${3:-}" note="${4:-}" now="${5:-}"
     case "$id" in ''|*[!A-Za-z0-9_]*) return 2 ;; esac
     case "$rc" in ''|*[!0-9]*) return 2 ;; esac
     [ -n "$now" ] || now="$(date +%s)"
     mkdir -p "$hdir" || return 1
-    ok=""
+    with_lock "${hdir%/}.lock" _sh_record_locked "$hdir" "$id" "$rc" "$note" "$now"
+}
+
+_sh_record_locked() {
+    local hdir="$1" id="$2" rc="$3" note="$4" now="$5" ok=""
     if [ "$rc" = 0 ]; then ok="$now"; elif [ -r "$hdir/$id.json" ]; then ok="$(_sh_num "$hdir/$id.json" last_ok_ts)"; fi
     note="$(printf '%s' "$note" | tr -c 'A-Za-z0-9 ._:=/-' ' ' | tail -c 400)"
     printf '{"id":"%s","last_rc":%s,"last_ts":%s,"last_ok_ts":%s,"consecutive_skips":0,"note":"%s"}\n' "$id" "$rc" "$now" "${ok:-0}" "$note" | atomic_write "$hdir/$id.json"
