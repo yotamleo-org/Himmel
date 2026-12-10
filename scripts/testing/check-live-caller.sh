@@ -26,13 +26,14 @@ workflow_run_file() {
       }
       return s
     }
+    function iv(v) { sub(/^[ \t]+/, "", v); return cut(v ~ /^["\047]/ ? substr(v, 2) : v) }
     { c = cut($0) }
     envon && /^ *[^ #]/ && ind($0) <= envk { envon = 0 }
     envon { next }
-    /^ *(env|with|defaults|inputs|outputs|secrets):[ \t]*$/ { envon = 1; envk = ind($0); inrun = 0; next }
+    c ~ /^ *(env|with|defaults|inputs|outputs|secrets):[ \t]*$/ { envon = 1; envk = ind($0); inrun = 0; next }
     /^ *(- +)?run:/ {
       k = index($0, "run:") - 1
-      if (substr(c, k + 5) ~ ENVIRON["RE"]) found = 1
+      if (iv(substr($0, k + 5)) ~ ENVIRON["RE"]) found = 1
       inrun = 1; next
     }
     inrun && /^ *$/ { next }
@@ -62,7 +63,7 @@ lc_strip_hash() {
         c = substr($0, i, 1)
         if (q == "") {
           if (c == "\047" || c == "\"") q = c
-          else if (c == "#" && (py != "" || i == 1 || substr($0, i - 1, 1) ~ /[][:space:];&|(]/)) break
+          else if (c == "#" && (py != "" || i == 1 || substr($0, i - 1, 1) ~ /[[:space:];&|(]/)) break
         } else if (c == "\\" && q == "\"") { out = out c; i++; c = substr($0, i, 1) }
         else if (c == q) q = ""
         out = out c
@@ -213,10 +214,10 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   tmp=$(mktemp -d -t live-caller.XXXXXX) || exit 2
   trap 'rm -rf "$tmp"' EXIT
   : > "$tmp/wired"; : > "$tmp/pending"
-  if [ -n "${LIVE_CALLER_PENDING:-}" ] && [ -r "${LIVE_CALLER_PENDING}" ]; then
+  if [ -n "${LIVE_CALLER_PENDING:-}" ]; then
     lc_pf=$(cd -P -- "$(dirname -- "$LIVE_CALLER_PENDING")" && pwd -P)/$(basename -- "$LIVE_CALLER_PENDING") || exit 2
     lc_tr=$(cd -P -- "$(dirname -- "$tmp")" && pwd -P); lc_gr=$(cd -P -- "$(git rev-parse --show-toplevel)" && pwd -P)
-    { [ ! -L "$LIVE_CALLER_PENDING" ] && { [ "${lc_pf#"$lc_tr"/}" != "$lc_pf" ] || [ "${lc_pf#"$lc_gr"/}" != "$lc_pf" ]; }; } || { echo "check-live-caller: LIVE_CALLER_PENDING must be a plain file under the temp dir or the repo" >&2; exit 2; }
+    { [ -f "$LIVE_CALLER_PENDING" ] && [ -r "$LIVE_CALLER_PENDING" ] && [ ! -L "$LIVE_CALLER_PENDING" ] && { [ "${lc_pf#"$lc_tr"/}" != "$lc_pf" ] || [ "${lc_pf#"$lc_gr"/}" != "$lc_pf" ]; }; } || { echo "check-live-caller: LIVE_CALLER_PENDING must be a plain file under the temp dir or the repo" >&2; exit 2; }
     while IFS= read -r lc_p; do [ -n "$lc_p" ] && printf 'x|%s\n' "$lc_p" >> "$tmp/pending"; done < "$lc_pf"
   fi
   rc=0

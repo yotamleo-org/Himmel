@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for check-live-caller.sh: which references make an added script wired.
 # Usage: bash scripts/testing/test-check-live-caller.sh
-# Promise: a prose, comment, test-only or dead-island mention counts as a live caller, or a pending file outside the temp dir and repo is read
+# Promise: this suite fails when a prose, comment, test-only or dead-island mention counts as a live caller, or a pending file outside the temp dir and repo is read
 # shellcheck disable=SC2015,SC2016  # ok/no never fail; the printf bodies are literal fixture text
 set -uo pipefail
 
@@ -40,13 +40,16 @@ printf 'name: e\non: push\nenv:\n  run: bash scripts/tools/envrun.sh\njobs:\n  a
 printf 'name: q\non: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: |\n          echo " # start"; bash scripts/tools/qhash.sh\n          echo hi # bash scripts/tools/wftrail.sh\n' > "$R/.github/workflows/q.yml"
 printf 'x = 1# scripts/tools/pyhash.sh\nsubprocess.run(["bash", "scripts/tools/pyreal.sh"])\n' > "$R/scripts/handover/wired.py"
 printf 'echo a;# bash scripts/tools/semihash.sh\n' >> "$R/scripts/handover/wired.sh"
+printf 'name: y\non: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: "echo ready # bash scripts/tools/yamlcmt.sh"\n      - run: "bash scripts/tools/yamlreal.sh"\n' > "$R/.github/workflows/y.yml"
+printf 'name: e2\non: push\nenv: # configuration\n  run: bash scripts/tools/envcmt.sh\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: echo hi\n' > "$R/.github/workflows/env2.yml"
+printf 'echo state[ready]#1 && bash scripts/tools/brkhash.sh\n' >> "$R/scripts/handover/wired.sh"
 mkdir -p "$R/marketplace/plugins/p/skills/t"
 printf '~~~bash\nbash scripts/tools/tildefence.sh\n~~~\n\n````sh\nbash scripts/tools/quadfence.sh\n```\nbash scripts/tools/innerclose.sh\n````\n\n```\nbash scripts/tools/untagged.sh\n```\n' > "$R/marketplace/plugins/p/skills/t/SKILL.md"
 git init -q -b main "$R" || exit 1
 git -C "$R" config user.email t@t || exit 1
 git -C "$R" config user.name t || exit 1
 git -C "$R" add -A && git -C "$R" commit -q -m "chore: base" || exit 1
-for n in skilltrail agentsfence fixskill ghhelper big cmt real libreal trail mdonly testonly skillfence skillprose skillbare skillinline skillargs envrun envreal qhash wftrail pyhash pyreal semihash tildefence quadfence innerclose untagged wfrun wfcomment pkgbuild pkgtest cad chain islandB lonely; do
+for n in skilltrail agentsfence fixskill ghhelper big cmt real libreal trail mdonly testonly skillfence skillprose skillbare skillinline skillargs envrun envreal qhash wftrail pyhash pyreal semihash yamlcmt yamlreal envcmt brkhash tildefence quadfence innerclose untagged wfrun wfcomment pkgbuild pkgtest cad chain islandB lonely; do
   printf '#!/usr/bin/env bash\n:\n' > "$R/scripts/tools/$n.sh"
 done
 for n in jscmt jsblock jsreal; do printf 'export {}\n' > "$R/scripts/tools/$n.mjs"; done
@@ -78,6 +81,10 @@ live 1 "U20 a real trailing # comment in a workflow run command does not count" 
 live 1 "U21 a python x = 1# comment (no space) does not count" scripts/tools/pyhash.sh
 live 0 "L16 a quoted path in a python call counts" scripts/tools/pyreal.sh
 live 1 "U22 a shell comment after a separator (echo a;# name) does not count" scripts/tools/semihash.sh
+live 1 "U24 a # comment inside a YAML-quoted run command does not count" scripts/tools/yamlcmt.sh
+live 0 "L20 a YAML-quoted run command that invokes the script counts" scripts/tools/yamlreal.sh
+live 1 "U25 an env: block with a trailing comment still hides its keys" scripts/tools/envcmt.sh
+live 0 "L21 an unquoted word#1 does not start a shell comment" scripts/tools/brkhash.sh
 live 0 "L17 a SKILL.md tilde-fenced shell block" scripts/tools/tildefence.sh
 live 0 "L18 a SKILL.md four-backtick shell block" scripts/tools/quadfence.sh
 live 0 "L19 a three-backtick line inside a four-backtick fence does not close it" scripts/tools/innerclose.sh
@@ -123,6 +130,9 @@ rc=0; out=$(cd "$R" && LIVE_CALLER_PENDING="$T/escape" bash scripts/testing/chec
 mkdir "$T/sub"; printf 'scripts/handover/wired.sh\n' > "$T/plainout"
 rc=0; out=$(cd "$R" && TMPDIR="$T/sub" LIVE_CALLER_PENDING="$T/plainout" bash scripts/testing/check-live-caller.sh HEAD scripts/tools/real.sh 2>&1) || rc=$?
 { [ "$rc" -eq 2 ] && grep -q 'must be a plain file under' <<<"$out"; } && ok "E7 a plain pending file outside the temp dir and the repo is refused" || no "E7 (rc=$rc): $out"
+mkdir "$T/pdir"
+rc=0; out=$(cd "$R" && LIVE_CALLER_PENDING="$T/pdir" bash scripts/testing/check-live-caller.sh HEAD scripts/tools/real.sh 2>&1) || rc=$?
+{ [ "$rc" -eq 2 ] && grep -q 'must be a plain file under' <<<"$out"; } && ok "E8 a pending path that is a directory is refused" || no "E8 (rc=$rc): $out"
 printf 'scripts/tools/islandA.sh\n' > "$T/pending"
 rc=0; out=$(cd "$R" && LIVE_CALLER_PENDING="$T/pending" bash scripts/testing/check-live-caller.sh HEAD scripts/tools/islandB.sh 2>&1) || rc=$?
 [ "$rc" -eq 1 ] && ok "U13b the dead island A -> B: B's only caller is A, still pending" || no "U13b (rc=$rc): $out"
