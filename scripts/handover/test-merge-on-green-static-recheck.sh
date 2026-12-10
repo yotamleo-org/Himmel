@@ -208,9 +208,8 @@ no_merge_call "R10: no merge call"
 SR_MOVED=1 sr_run 24 "R11: fetched head differs from the certified head → exit 24"
 assert_audit_has "R11: audited as a head move" "phase=head-moved"
 
-sr_fetch_log() { cat "$LAST_TMP/git-fetch.log" 2>/dev/null; }
-sr_log_has() { if sr_fetch_log | grep -qF -- "$2"; then pass; else fail "$1 (git fetch log lacks '$2')"; fi; }
-sr_log_lacks() { if sr_fetch_log | grep -qF -- "$2"; then fail "$1 (git fetch log unexpectedly has '$2')"; else pass; fi; }
+sr_log_has() { if grep -qF -- "$2" "$LAST_TMP/git-fetch.log" 2>/dev/null; then pass; else fail "$1 (git fetch log lacks '$2')"; fi; }
+sr_log_lacks() { if grep -qF -- "$2" "$LAST_TMP/git-fetch.log" 2>/dev/null; then fail "$1 (git fetch log unexpectedly has '$2')"; else pass; fi; }
 sr_no_refs() { if [ -z "$(git -C "$LAST_TMP" for-each-ref refs/himmel-mog-static/)" ]; then pass; else fail "$1 (a refs/himmel-mog-static/ ref was left)"; fi; }
 
 MOG_GIT_FETCH_LOG=1 SR_BRANCH=other sr_run 0 "R12d: pull ref at the certified head, branch elsewhere → merged on the pull ref"
