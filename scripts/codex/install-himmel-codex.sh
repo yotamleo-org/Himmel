@@ -9,9 +9,8 @@
 #
 # It drives the `codex` CLI (codex plugin marketplace add / codex plugin add) —
 # never hand-edits config.toml — so Codex owns all config writes (trust hashes,
-# MCP secrets, long-path marketplace sources). NON-DESTRUCTIVE + idempotent: it
-# only registers the himmel marketplace when absent and enables the himmel plugin
-# set; it never removes or disables a himmel plugin, and re-runs are no-ops. The
+# MCP secrets, long-path marketplace sources). Idempotent: it only registers
+# the himmel marketplace when absent and enables the himmel plugin set. The
 # removals are upstream's qmd@qmd plugin + marketplace, replaced by an MCP entry for
 # the shared qmd daemon (token via $QMD_HTTP_TOKEN, never in config), and the
 # claude-obsidian-marketplace entry once no Codex plugin still comes from it.
@@ -87,11 +86,54 @@ else
   changed=$((changed + 1))
 fi
 
+MANIFEST="$MARKET_PATH/.claude-plugin/marketplace.json"
+HAVE_JQ=0
+if ! command -v jq >/dev/null 2>&1; then
+  echo "NOTE        : jq not found; skipping the Codex cache refresh and the plugin prune"
+elif [ -f "$MANIFEST" ]; then
+  HAVE_JQ=1
+fi
+CODEX_CACHE="${CODEX_HOME:-$HOME/.codex}/plugins/cache/$MARKET"
+
+plugin_repo_version() {
+  local src
+  src="$(jq -r --arg n "$1" '[.plugins[]? | select(.name == $n) | .source | select(type == "string")][0] // empty' "$MANIFEST" 2>/dev/null)" || src=""
+  [ -n "$src" ] || src="./plugins/$1"
+  jq -r '.version // empty' "$MARKET_PATH/$src/.claude-plugin/plugin.json" 2>/dev/null || true
+}
+
+plugin_cached_versions() {
+  local d="$CODEX_CACHE/$1" v out=""
+  [ -d "$d" ] || return 0
+  for v in "$d"/*/; do
+    v="${v%/}"; v="${v##*/}"
+    case "$v" in ''|*[!0-9.]*|.*) continue ;; esac
+    out="$out $v"
+  done
+  printf '%s\n' "${out# }"
+}
+
 plugin_list="$("$CODEX" plugin list 2>/dev/null || true)"
 for p in $PLUGINS; do
   sel="$p@$MARKET"
   if printf '%s\n' "$plugin_list" | awk -v s="$sel" '$1==s && index($0,"installed, enabled"){f=1} END{exit f?0:1}'; then
-    echo "UNCHANGED   : $sel (installed, enabled)"
+    want=""; have=""
+    if [ "$HAVE_JQ" = "1" ]; then
+      want="$(plugin_repo_version "$p")"
+      have="$(plugin_cached_versions "$p")"
+    fi
+    if [ -n "$want" ] && [ -n "$have" ] && ! grep -qF " $want " <<< " $have "; then
+      if [ "$DRY_RUN" = "1" ]; then
+        echo "WOULD REFRESH: $sel (cached $have, repo $want)"
+      else
+        "$CODEX" plugin remove "$sel" >/dev/null
+        "$CODEX" plugin add "$sel" >/dev/null || { echo "ERR: $sel was removed but re-adding failed — run: codex plugin add $sel" >&2; exit 1; }
+        echo "CHANGED     : refreshed $sel (cached $have -> repo $want)"
+      fi
+      changed=$((changed + 1))
+    else
+      echo "UNCHANGED   : $sel (installed, enabled)"
+    fi
   else
     if [ "$DRY_RUN" = "1" ]; then
       echo "WOULD ADD   : $sel"
@@ -102,6 +144,23 @@ for p in $PLUGINS; do
     changed=$((changed + 1))
   fi
 done
+
+if [ "$HAVE_JQ" = "1" ]; then
+  known="$(jq -r '.plugins[]?.name // empty' "$MANIFEST" 2>/dev/null || true)"
+  if [ -n "$known" ]; then
+    gone="$(printf '%s\n' "$plugin_list" | awk -v m="@$MARKET" 'length($1) > length(m) && substr($1, length($1) - length(m) + 1) == m {print $1}' \
+      | while IFS= read -r sel; do grep -qxF -- "${sel%@"$MARKET"}" <<< "$known" || echo "$sel"; done)"
+    for sel in $gone; do
+      if [ "$DRY_RUN" = "1" ]; then
+        echo "WOULD REMOVE: plugin $sel (absent from the $MARKET marketplace)"
+      else
+        "$CODEX" plugin remove "$sel" >/dev/null
+        echo "CHANGED     : removed plugin $sel (absent from the $MARKET marketplace)"
+      fi
+      changed=$((changed + 1))
+    done
+  fi
+fi
 
 QMD_URL="${QMD_MCP_URL:-http://localhost:8181/mcp}"
 QMD_TOKEN_ENV="QMD_HTTP_TOKEN"

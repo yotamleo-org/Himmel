@@ -56,7 +56,7 @@ directly, in its terminal or from Telegram with `/chief <session> <text>`.
 
 ```bash
 /chief new           # writes the chief's document, takes its lock, prints the launch line
-/chief new --arm     # also arms the launch for you
+/chief new --arm     # also schedules the launch for you
 /chief next          # hands the shift to a fresh chief
 ```
 
@@ -82,7 +82,7 @@ by step.
 
 A chief is how a single operator keeps several tickets moving at once across
 sessions that each forget everything at the end. What a chief, worker, judge,
-relay, dependency chain, parallel wave, arming and side session *are* is defined once, in
+relay, dependency chain, parallel wave, scheduled launch and side session *are* is defined once, in
 [`../glossary.md`](../glossary.md); read that first if any of those words is
 new. This page is how to run one.
 
@@ -117,7 +117,7 @@ They look adjacent and are not interchangeable.
 | | `/afk-shift` | chief |
 |---|---|---|
 | Shape | one session fans out N subagents inside itself | one session dispatches N *separate* sessions |
-| Lifetime | one run, then done | a succession: each chief arms its successor |
+| Lifetime | one run, then done | a succession: each chief launches its successor |
 | State | in-session | a handover document + a queue lock, survives the session |
 | Children | subagents, no window of their own | headed sessions with their own worktrees and PRs |
 | Rulings | none; the plan is fixed at fanout | RETASK channel, mid-flight, authenticated |
@@ -132,7 +132,7 @@ decisions you cannot pre-write, or will outlive one context window.
 ```bash
 /chief new                        # writes the doc, takes the lock, prints the launch line
 /chief new --name night-chief     # a differently-named succession in the same bucket
-/chief new --arm                  # also arms it headed, on a signal file + deadline
+/chief new --arm                  # also schedules it headed, on a signal file + deadline
 /chief new --dry-run              # print what it would write, touch nothing
 ```
 
@@ -149,7 +149,7 @@ re-injects the live state after a compaction only for a session whose
 launch-time `-n` name ends in `-chief` (or the older `-console`), and `/rename`
 does not change that name. `new` and `next` refuse (exit 1) a name that is
 not `chief` and does not end in `-chief`. A pre-rename `--name roadmap-console`
-is mapped to `roadmap-chief`, and `next` on a `…-console.md` predecessor arms a
+is mapped to `roadmap-chief`, and `next` on a `…-console.md` predecessor launches a
 `…-chief.md` successor.
 
 It then acquires the queue lock on that document and prints the
@@ -193,23 +193,23 @@ When the `console` profile opts into the bus, the `claude` call runs through
 `claude-sonnet-4-6`); Opus 4.7+, Sonnet 5+, Haiku 5.5 and Fable run 1M natively
 and non-Anthropic ids (`gpt-*`, `glm-*`, anything with a `/`) never take it
 at all. `--autocompact` and the Opus 5.5 id need Claude Code 2.1.280 or
-newer: an armed launch on an older CLI refuses and names `claude update`
+newer: a scheduled launch on an older CLI refuses and names `claude update`
 (`bash scripts/himmel-update.sh` brings it current).
 
 Chiefs default to 1m context with `--autocompact auto`
 (a chief exemption). Both `chief new` and `next`
 accept `--context 1m|standard`, which overrides the environment and default.
 Use `--context standard` or `CHIEF_CONTEXT=standard` in the launching shell
-to opt down to `--autocompact 200000`. The printed launch line and armed
+to opt down to `--autocompact 200000`. The printed launch line and scheduled
 launch use the same resolved choice. Fable-family models retain their existing
 handling: the CLI strips `[1m]`, so the suffix is not applied; autocompact still
-is. Workers and non-chief arms keep their standard default.
+is. Workers and non-chief launches keep their standard default.
 
 A chief wants a real TTY. A session launched without one exits at the first
 idle cross-session message.
 
 <!-- mem:8d69de351916 -->
-A chief armed with `arm-resume.sh` to survive a reboot is itself launched by
+A chief scheduled with `arm-resume.sh` to survive a reboot is itself launched by
 `at`: its stdin is the deleted at spool file (`ls -l /proc/<pid>/fd/0` shows
 it). Its first job is to hand off to a headed chief via
 `scripts/handover/headed-arm.sh`, before it launches any worker; otherwise the
@@ -228,7 +228,7 @@ and writes its own `LIVE` bullet (the predecessor is sent no LIVE).
 
 It also opens a **Telegram inbox**: it creates
 `<bridge root>/consoles/<session>.md` and watches it with its one event waiter,
-`chief-kit/chief-wait.sh`, run with Bash `run_in_background` (no `Monitor` re-arm loop, so an idle chief takes no turns; a persisted read
+`chief-kit/chief-wait.sh`, run with Bash `run_in_background` (no `Monitor` restart loop, so an idle chief takes no turns; a persisted read
 cursor means a line appended while no waiter ran is delivered on the next
 start; at-least-once, so a waiter killed mid-emit can repeat one line), so
 the operator's `/chief <session> <text>` from

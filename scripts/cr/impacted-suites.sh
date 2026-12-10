@@ -1111,9 +1111,10 @@ tree_invariant_rows_head_and_checkout() {
 : > "$work/tree-invariants.raw" || io_fail "creating the raw tree-invariant list"
 tree_invariant_rows_head_and_checkout | grep -E -v '^[[:space:]]*(#|$)' | sort -u > "$work/tree-invariants.raw" || true
 : > "$work/tree-invariants" || io_fail "creating the tree-invariant list"
-while IFS="$(printf '\t')" read -r ti_suite ti_re; do
+while IFS="$(printf '\t')" read -r ti_suite ti_re ti_mode; do
     [ -n "$ti_suite" ] || continue
     ti_rc=2
+    case "$ti_mode" in ''|added) ;; *) ti_re='' ;; esac
     if [ -n "$ti_re" ]; then
         ti_rc=0
         grep -Eq -- "$ti_re" /dev/null 2>/dev/null || ti_rc=$?
@@ -1122,7 +1123,7 @@ while IFS="$(printf '\t')" read -r ti_suite ti_re; do
         echo "impacted-suites: ignoring a malformed tree-invariant row for ${ti_suite}" >&2
         continue
     fi
-    printf '%s\t%s\n' "$ti_suite" "$ti_re" >> "$work/tree-invariants" || io_fail "recording a tree-invariant row"
+    printf '%s\t%s%s\n' "$ti_suite" "$ti_re" "${ti_mode:+$(printf '\t')$ti_mode}" >> "$work/tree-invariants" || io_fail "recording a tree-invariant row"
 done < "$work/tree-invariants.raw"
 
 cg_rc=0
@@ -1633,9 +1634,11 @@ while IFS= read -r f; do
     done < "$work/scan-roots"
 done < "$work/changed"
 
-while IFS="$(printf '\t')" read -r ti_suite ti_re; do
+while IFS="$(printf '\t')" read -r ti_suite ti_re ti_mode; do
     ti_rc=0
-    grep -Eq -- "$ti_re" "$work/changed" || ti_rc=$?
+    ti_scan="$work/changed"
+    [ "$ti_mode" != added ] || ti_scan="$2"
+    grep -Eq -- "$ti_re" "$ti_scan" || ti_rc=$?
     if [ "$ti_rc" -eq 0 ]; then
         case "$suites_set" in
             *$'\n'"$ti_suite"$'\n'*) printf '%s\n' "$ti_suite" >> "$found" || io_fail "recording a tree-invariant suite" ;;
@@ -2318,7 +2321,7 @@ fl_manifest_counts() {
 }
 
 fl_status_phase() {
-    local p="$1" list="$2" exit_rc="$3" file value ran red unrun
+    local p="$1" list="$2" exit_rc="$3" file value ran red unrun slots_busy=0
     file="$p/canary.status"
     fl_phase_status=invalid fl_phase_reason=canary-status-missing fl_phase_rc=2
     fl_inner_rc=- fl_canary_verdict=-
@@ -2329,7 +2332,9 @@ fl_status_phase() {
     case "$fl_canary_verdict:$exit_rc" in ok:0|fail:1) ;; *) fl_phase_reason='canary-verdict-mismatch'; return ;; esac
     for value in token_in_output env_read witness account_home runner_timeout; do
         case "$value:$(fl_status_value "$file" "$value")" in
-            token_in_output:1|env_read:1|witness:missing|account_home:hit)
+            witness:missing)
+                case "$fl_inner_rc" in 5|75) slots_busy=1 ;; *) fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;; esac ;;
+            token_in_output:1|env_read:1|account_home:hit)
                 fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;;
             runner_timeout:1) fl_phase_reason=canary-timeout; return ;;
             token_in_output:0|env_read:0|env_read:untracked|witness:ok|account_home:ok|runner_timeout:0) ;;
@@ -2337,7 +2342,11 @@ fl_status_phase() {
         esac
     done
     case "$fl_inner_rc" in
-        5|75) fl_phase_status=partial; fl_phase_reason=lock-wait-expired; fl_phase_rc=2; return ;;
+        5|75) if [ "$slots_busy" -eq 1 ]; then
+                  fl_phase_reason='slots-busy'; fl_phase_rc=2
+                  echo "fast-local: suite slots busy, retry" >&2; return
+              fi
+              fl_phase_status=partial; fl_phase_reason=lock-wait-expired; fl_phase_rc=2; return ;;
         0|1) ;;
         *) fl_phase_reason="runner-rc:$fl_inner_rc"; return ;;
     esac
@@ -2898,6 +2907,10 @@ fl_fast_local_gate() {
     done
     stored_lister=$(fl_header "$snapshot" lister) || { fl_gate_verdict invalid lister; return $?; }
     stored_blob=$(fl_header "$snapshot" suites_blob) || { fl_gate_verdict invalid suites_blob; return $?; }
+    if [ "$(fl_header "$snapshot" reason)" = slots-busy ]; then
+        echo "fast-local: suite slots busy, retry" >&2
+        fl_gate_verdict invalid slots-busy; return $?
+    fi
     case "$(fl_header "$snapshot" status)" in complete|partial) ;; *) fl_gate_verdict invalid status; return $? ;; esac
     if [ "$stored_lister" != "$fl_lister" ]; then
         if [ "$fl_gate_source" = anchor ]; then fl_gate_verdict stale lister; return $?; fi

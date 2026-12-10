@@ -1143,6 +1143,7 @@ scripts/test-himmel-update-drift.sh	pr	static-gate
 scripts/test-himmel-update-graph-fetch.sh	local	new since the audit, behaviour suite
 scripts/test-himmel-update-hermes.sh	local	new since the audit, behaviour suite
 scripts/test-himmel-update-migrations.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/test-himmel-update-plugin-refresh.sh	local	new since the audit, behaviour suite
 scripts/test-himmel-update-plugin-update.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-himmel-update-toolchain.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-himmel-update-tools.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1285,3 +1286,4 @@ scripts/telegram/test-spec-page-gen.sh	pr	guard
 scripts/vm/test-vm-maintain.sh	local	behaviour suite, new
 scripts/remote-setup/test-remote-setup.sh	daily	timing suite, runs in the timing-daily job: main cap overrun 2026-11-25 (1 red); had no row
 scripts/handover/chief-kit/test-file-slices.sh	local	new, behaviour suite for the slice filer, stub Jira, no gate role
+scripts/test-fixture-root-guard.sh	pr	trust-path

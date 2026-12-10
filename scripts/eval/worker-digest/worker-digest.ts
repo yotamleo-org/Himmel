@@ -16,7 +16,10 @@ const DIGEST_SCHEMA = 3;
 const LANES = new Set(["native", "claudex", "openrouter", "cloud", "unknown"]);
 const laneEnv = process.env.WORKER_SESSION_LANE || "";
 const lane = LANES.has(laneEnv) ? laneEnv : "unknown";
-const toolKey = (s: string) => TOOLS.has(s) ? s : /^mcp__[a-z0-9_-]{1,160}$/.test(s) ? s : s.startsWith("mcp__") ? "mcp" : "other";
+const REAL_TOOL = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+const toolKey = (s: string) => TOOLS.has(s) ? s : /^mcp__[a-z0-9_-]{1,160}$/.test(s) ? s : s.startsWith("mcp__") ? "mcp" : REAL_TOOL.test(s) ? s : "other";
+const errorTool = (t: string) => TOOLS.has(t) ? t : REAL_TOOL.test(t) ? t.replace(/_/g, "-") : "other";
+const MISSING_TOOL = /^(?:<tool_use_error>)?(?:Error: )?(?:No such tool available: |(?:calling "tools\/call": )?Tool '[^']*' not found)/;
 const SPLIT_PART = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$/;
 const splitName = (v: unknown) => typeof v === "string" && /^[^:]+(:[^:]+)?$/.test(v) && v.split(":").every((p) => SPLIT_PART.test(p)) ? v : null;
 const HEAD = /^[a-z][a-z0-9_.+-]{0,40}$/;
@@ -90,6 +93,7 @@ const OPENINGS: [RegExp, string][] = [
   [/^You are the dispatching parent and this is implementation — DENIED/, "orchestrator-inline-guard"],
   [/^BLOCKED: unwatch_pull_request refused\b/, "block-t3code-unwatch-open-pr"],
   [/^MEMORY CAPTURE DENIED\b/, "guard-memory-capture"],
+  [/^new-comment-edit: /, "block-new-comment-edit"],
   [/^busy-loop guard: /, "block-busy-loop"],
   [/^judge write-deny: /, "guard-judge-writes"],
   [/^BLOCKED: guard-t3-thread-tools refused\b/, "guard-t3-thread-tools"],
@@ -465,7 +469,7 @@ async function main() {
     if (!pre) return opened(text) ?? "permission-prompt";
     let rest = text.slice(pre[0].length);
     if (rest.startsWith("[")) { const i = rest.indexOf("]: "); rest = i >= 0 ? rest.slice(i + 3) : ""; }
-    const name = /^[^\w]*([a-z0-9][a-z0-9-]*):/.exec(rest)?.[1];
+    const name = /^[^\w]*(?:BLOCKED:\s*)?([a-z0-9][a-z0-9-]*):/.exec(rest)?.[1];
     return opened(rest) ?? (name && hooks.has(name) ? name : "other");
   };
 
@@ -545,11 +549,17 @@ async function main() {
           if (tool === "TaskStop" && STOP_NOOP.test(e.content.slice(0, 500))) { m.ok_noop_stop++; callOutcome.set(e.toolCallId, "ok"); break; }
           const sub = tool === "Bash" ? bashErrorSub(cmd, e.content) : "";
           if (sub === null) { m.ok_no_match++; callOutcome.set(e.toolCallId, "ok"); break; }
+          if (MISSING_TOOL.test(e.content.slice(0, 300))) {
+            callOutcome.set(e.toolCallId, "unknown");
+            const key = callKey(e.toolCallId), cls = `unavailable/${key}`, h = toolRow(a, key, callDay.get(e.toolCallId) ?? null);
+            h.classes[cls] = (h.classes[cls] ?? 0) + 1;
+            break;
+          }
           if (tool === "Edit") { const hit = EDIT_INPUT.find(([, re]) => re.test(e.content.slice(0, 500))); if (hit) editInput[hit[0]]++; }
           if (tool === "Bash" && SEPARATOR_ERROR.test(e.content.slice(0, 2000))) separatorErrors++;
           m.fail_error++;
           if (tool === "Bash") keepExit(e.toolCallId, e.content);
-          add(a, `error/${tool.startsWith("mcp__") ? "mcp" : TOOLS.has(tool) ? tool : "other"}${sub}`, "error", e.toolCallId, e.timestamp);
+          add(a, `error/${tool.startsWith("mcp__") ? "mcp" : errorTool(tool)}${sub}`, "error", e.toolCallId, e.timestamp);
         }
         break;
       }

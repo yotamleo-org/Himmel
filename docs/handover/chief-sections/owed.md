@@ -58,7 +58,7 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   a notice), drops staged rows and rows an open `validate-proof` row names, and for each key with no live worker claims its rows
   (`<state>/proof-launch/<KEY>-<row set>-<attempt>.json`, created exclusively), has `gen-briefs.py` write one read-only `kind: proof`
   brief carrying a `proof-rows: <ids>` line, runs the launcher it wrote and `launch-confirm.sh`, and records `launched`, `refused`
-  or `lost`. A run that dies leaves a claim; an old claim is settled from the launch receipts, never re-armed on a guess. A refused or
+  or `lost`. A run that dies leaves a claim; an old claim is settled from the launch receipts, never relaunched on a guess. A refused or
   lost launch is retried up to three attempts, then one `proof-launch-failed` notice. A launched worker that ended with no
   `validate-proof` row binding its rows is refired. At most 2 launches a run and 6 an hour (`PROOF_LAUNCH_MAX`, `PROOF_LAUNCH_PER_HOUR`;
   an archived claim counts, a refused one does not). `chief-wait.sh` starts it detached after a sweep that printed a
@@ -105,8 +105,11 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   key; a ticket key a closed row also carried is used up, so a new row with it needs an ask keyed by its
   own id), and one per delivered ask whose key names no open operator row (an ask keyed to a closed row
   or a used-up key is skipped); it prints nothing and exits 0 when they agree, 1 on drift, 2 on an
-  unreadable input or a `--bucket` that is not a directory. Run it before you tell the operator nothing
-  is waiting on them.
+  unreadable input or a `--bucket` that is not a directory. `chief-wait.sh` runs it on every tick and wakes
+  `WAKE waiting-ask-drift <ids>` when it exits 1 (the same ids wake again after `CHIEF_WAIT_ASKDRIFT_REWAKE_MIN`,
+  default 60 minutes, while the drift stays; a chief with no `owed.jsonl` beside its doc has no list to
+  compare and gets no wake); a chief running as a T3 thread without the waiter does not get that
+  wake, so run it before you tell the operator nothing is waiting on them.
 
 A wrapped proof worker whose recommendation is `CLOSE` records a `kind: proof`,
 `action: validate-proof`, `actor: chief` obligation before worker-event cleanup or
@@ -251,7 +254,7 @@ names those source rows themselves, so never close one of them as a delivery
 acknowledgement: it is the debt. The waiter prints `WAKE owed-actions` for them; its
 `<inbox>.wait.notify` file is the only re-wake clock (a new id wakes at once, an
 unchanged list again after `CHIEF_WAIT_NOTIFY_REWAKE_MIN`, default 60 minutes). A
-woken proof row is launched by code, not by a brief in a pending list: `proof-launch.sh` (below) arms its worker. The
+woken proof row is launched by code, not by a brief in a pending list: `proof-launch.sh` (below) launches its worker. The
 stream service reads ledger rows, not this line: a stream chief learns of a past-due
 step when the `ACTION owed-stale` count rises (`WAKE tick changed=owed`), and gets no
 wake yet for a step with a missing or invalid date or for a `kind: proof` row reaching

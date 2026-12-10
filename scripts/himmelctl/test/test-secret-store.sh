@@ -111,6 +111,61 @@ row('a4 Jira URL writes replace the effective station layer and removal clears i
   ok(fs.lstatSync(path.join(conf, 'himmel.conf')).isSymbolicLink(), 'station link retained');
 });
 
+row('a5 a Jira URL removal that fails mid-way leaves every layer as it was', () => {
+  const ctx = mk();
+  const conf = path.join(ctx.home, 'custom-conf');
+  const station = path.join(ctx.home, 'station');
+  fs.mkdirSync(conf);
+  fs.mkdirSync(path.join(station, 'profiles'), { recursive: true });
+  const files = {
+    local: path.join(conf, 'himmel.conf.local'),
+    profile: path.join(station, 'profiles/lab.conf'),
+    shared: path.join(station, 'himmel.conf'),
+    legacy: path.join(ctx.himmelRoot, '.env'),
+  };
+  fs.writeFileSync(files.local, 'JIRA_BASE_URL=https://local.atlassian.net\nKEEP=1\n');
+  fs.writeFileSync(files.profile, 'JIRA_BASE_URL=https://profile.atlassian.net\nKEEP=2\n');
+  fs.writeFileSync(files.shared, 'JIRA_BASE_URL=https://default.atlassian.net\nKEEP=3\n');
+  fs.writeFileSync(files.legacy, 'JIRA_BASE_URL=https://legacy.atlassian.net\nJIRA_API_TOKEN=fixture-token\n');
+  fs.symlinkSync(files.shared, path.join(conf, 'himmel.conf'));
+  ctx.env = { HIMMEL_CONFIG_DIR: conf, HIMMEL_PROFILE: 'lab' };
+  const before = Object.fromEntries(Object.entries(files).map(([k, f]) => [k, fs.readFileSync(f, 'utf8')]));
+  fs.mkdirSync(files.legacy + '.' + process.pid + '.tmp');
+  let threw = false;
+  try { store.remove('JIRA_BASE_URL', ctx); } catch (e) { threw = true; }
+  ok(threw, 'the failing removal reports the failure');
+  for (const [k, f] of Object.entries(files)) eq(fs.readFileSync(f, 'utf8'), before[k], k + ' layer unchanged');
+  eq(store.detect('JIRA_BASE_URL', ctx).status, 'set', 'URL still configured');
+});
+
+const asRoot = process.getuid && process.getuid() === 0;
+if (asRoot) console.log('SKIP - a5b a rollback that cannot restore a layer says which one: running as root, a read-only file does not refuse the write');
+else row('a5b a rollback that cannot restore a layer says which one', () => {
+  const ctx = mk();
+  const conf = path.join(ctx.home, 'custom-conf');
+  fs.mkdirSync(conf);
+  const local = path.join(conf, 'himmel.conf.local');
+  const legacy = path.join(ctx.himmelRoot, '.env');
+  fs.writeFileSync(local, 'JIRA_BASE_URL=https://local.atlassian.net\n');
+  fs.chmodSync(local, 0o444);
+  fs.writeFileSync(legacy, 'JIRA_BASE_URL=https://legacy.atlassian.net\n');
+  ctx.env = { HIMMEL_CONFIG_DIR: conf };
+  fs.mkdirSync(legacy + '.' + process.pid + '.tmp');
+  let msg = '';
+  try { store.remove('JIRA_BASE_URL', ctx); } catch (e) { msg = e.message; }
+  ok(msg.includes('rollback also failed for ' + local), 'names the unrestored layer: ' + msg);
+});
+
+row('a6 a first Jira URL write creates the config file', () => {
+  const ctx = mk();
+  const conf = path.join(ctx.home, 'custom-conf');
+  fs.mkdirSync(conf);
+  ctx.env = { HIMMEL_CONFIG_DIR: conf };
+  const value = 'https://first.atlassian.net';
+  store.write('JIRA_BASE_URL', value, ctx);
+  eq(fs.readFileSync(path.join(conf, 'himmel.conf'), 'utf8'), 'JIRA_BASE_URL=' + value + '\n', 'config created');
+});
+
 row('b write: 0600 under a permissive umask, other lines byte-for-byte, no temp/.bak left', () => {
   const ctx = mk(); const v = fake();
   const f = path.join(ctx.himmelRoot, '.env');

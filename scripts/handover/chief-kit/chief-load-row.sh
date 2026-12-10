@@ -6,7 +6,7 @@
 #                     --workers-end <n> --rulings <n> --spans-unknown <n>
 #                     [--reason <text>] [--fill-percent <p>] [--window <tokens>]
 #   chief-load-row.sh --bucket <dir> --backfill --transcript <path>
-#
+#   chief-load-row.sh --bucket <dir> --live-checkpoint [--t3-db <path>] [--active-minutes <n>]
 # The files are append-only JSON lines, one flat object per shift with a fixed key order, so they
 # import as a table. The row is at schema 2; a schema 1 row (the keys up to transcript below, none of
 # the schema 2 keys) is still valid, and a reader takes a missing schema 2 key as null.
@@ -54,7 +54,7 @@
 #   go_owed_lines    `DUTY go-owed` lines seen as the WAKE lines are, a repeat in a wake counting once;
 #                    null as wakes_by_kind is
 #   milestone_msgs   worker messages whose text starts with LIVE, FINDING, RESOLVED, READY, BLOCKED,
-#                    HALTED, WRAPPED, PARKED-USAGE, RESUMED, CHECKPOINT, MAIN-RED, ORPHAN or CONSULT
+#                    HALTED, WRAPPED, PARKED-USAGE, RESUMED, CHECKPOINT, MAIN-RED, ORPHAN or CONSULT. refused_milestone_msgs, the last key, counts READY, MERGED, WRAPPED, LIVE, RESOLVED, CHECKPOINT only; a row lacking it is null
 #   judge_prep_calls median calls between a worker JUDGE-REQUEST and the judge dispatch that
 #                    follows it (first in, first out), null with no dispatch
 # From the arguments: workers_end (the live workers carried to the successor), rulings (operator
@@ -71,16 +71,17 @@
 # already in the backfill file appends nothing. A reader keys both files by shift; for a shift in both
 # it takes the live row and fills only its null fields from the backfill row (chief-load-report.py).
 #
-# Exit: 0 row appended, or the shift already has its row (nothing appended); 1 the row was not written whole; 2 usage; 3 the record is not a regular
+# Exit: 0 row appended, or the shift already has its row (nothing appended; --live-checkpoint: the live file written, every close row in); 1 the row was not written whole (--live-checkpoint: a T3 close row failed, a refusal 3 included, and its session stays listed, or the live file could not be written); 2 usage; 3 the record is not a regular
 # file (a symlink, FIFO or other), refused.
 set -uo pipefail
 
-usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 bucket="" shift_name="" next_shift="" workers_end="" rulings="" spans_unknown="" reason="" fill_percent=45 window=1000000
-backfill=0 backfill_transcript=""
+backfill=0 backfill_transcript="" live=0 t3_db="${HOME:-/nonexistent}/.t3/userdata/statev2.sqlite" active_minutes=360
 while [ "$#" -gt 0 ]; do
     if [ "$1" = "--backfill" ]; then backfill=1; shift; continue; fi
+    if [ "$1" = "--live-checkpoint" ]; then live=1; shift; continue; fi
     [ "$#" -ge 2 ] || usage
     case "$1" in
         --bucket) bucket="$2" ;;
@@ -93,12 +94,17 @@ while [ "$#" -gt 0 ]; do
         --fill-percent) fill_percent="$2" ;;
         --window) window="$2" ;;
         --transcript) backfill_transcript="$2" ;;
+        --t3-db) t3_db="$2" ;;
+        --active-minutes) active_minutes="$2" ;;
         *) usage ;;
     esac
     shift 2
 done
 [ -n "$bucket" ] || usage
-if [ "$backfill" -eq 1 ]; then
+if [ "$live" -eq 1 ]; then
+    [ "$backfill" -eq 0 ] && [ -z "$backfill_transcript$shift_name$next_shift$workers_end$rulings$spans_unknown$reason" ] || usage
+    workers_end=0 rulings=0 spans_unknown=0
+elif [ "$backfill" -eq 1 ]; then
     [ -n "$backfill_transcript" ] || usage
     [ -z "$shift_name$next_shift$workers_end$rulings$spans_unknown$reason" ] || usage
     [ -f "$backfill_transcript" ] || { echo "chief-load-row: no transcript at $backfill_transcript" >&2; exit 2; }
@@ -107,13 +113,15 @@ else
     [ -z "$backfill_transcript" ] || usage
     [ -n "$shift_name" ] && [ -n "$next_shift" ] || usage
 fi
-for n in "$workers_end" "$rulings" "$spans_unknown" "$fill_percent" "$window"; do
+for n in "$workers_end" "$rulings" "$spans_unknown" "$fill_percent" "$window" "$active_minutes"; do
     case "$n" in ''|*[!0-9]*) usage ;; esac
 done
 [ -d "$bucket" ] || { echo "chief-load-row: no bucket directory $bucket" >&2; exit 2; }
 
 transcript=""
-if [ "$backfill" -eq 1 ]; then
+if [ "$live" -eq 1 ]; then
+    record="$bucket/chief-load.jsonl"
+elif [ "$backfill" -eq 1 ]; then
     transcript="$backfill_transcript"
     record="$bucket/chief-load-backfill.jsonl"
 else
@@ -128,16 +136,20 @@ fi
 
 exec python3 -I - "$record" "$transcript" "$shift_name" "$next_shift" \
     "$workers_end" "$rulings" "$spans_unknown" "$reason" "$fill_percent" "$window" "$backfill" \
-    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" <<'PY'
-import collections, datetime, errno, glob, json, os, re, shlex, stat, statistics, sys
+    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$live" "$t3_db" "$active_minutes" "$bucket" <<'PY'
+import collections, datetime, errno, fcntl, glob, json, os, re, shlex, sqlite3, stat, statistics, sys, urllib.parse
 
 path, transcript, shift, next_shift = sys.argv[1:5]
 workers_end, rulings, spans_unknown = (int(x) for x in sys.argv[5:8])
 reason, fill_percent, window = sys.argv[8], int(sys.argv[9]), int(sys.argv[10])
 backfill, config_dir = sys.argv[11] == "1", sys.argv[12]
+live, t3_db, active_minutes, bucket = sys.argv[13] == "1", sys.argv[14], int(sys.argv[15]), sys.argv[16]
 SEPARATOR_CHARS = ";&|(){}"
 MILESTONES = ("LIVE", "FINDING", "RESOLVED", "READY", "BLOCKED", "HALTED", "WRAPPED", "PARKED-USAGE",
               "RESUMED", "CHECKPOINT", "MAIN-RED", "ORPHAN", "CONSULT")
+CHIEF_TITLE = re.compile(r"(?:^|-)chief(?:-|$)")
+CHIEF_TITLE_BYTES = re.compile(rb'"customTitle":"(?:[^"]*-)?chief(?:-|")')
+REFUSED = re.compile(r"^[\s\-\u2014:]*(?:\d\d:\d\d[\s\-\u2014:]+)?(?:READY|MERGED|WRAPPED|LIVE|RESOLVED|CHECKPOINT)(?![A-Za-z0-9_-])")
 MILESTONE = re.compile(r"^[\s\-\u2014:]*(?:\d\d:\d\d[\s\-\u2014:]+)?(?:%s)\b" % "|".join(MILESTONES))
 PREFIX = r"^(?:[ \t]*\d+[:\t])?[ \t]*"
 WAKE_LINE = re.compile(PREFIX + r"(WAKE ([A-Za-z][\w-]*)\b(.*))$", re.M)
@@ -231,7 +243,7 @@ def measure(file, expect):
     ctx, arm, requests, waits, preps = {}, None, [], [], []
     order, index, next_mid = [], {}, None
     m = dict(waiter=0, worker=0, subagent=0, other=0, operator=0, operator_turns=0,
-             judge_requests=0, judge_dispatches=0, hook_timeouts=0, milestones=0, go_owed=0)
+             judge_requests=0, judge_dispatches=0, hook_timeouts=0, milestones=0, go_owed=0, refused=0)
     kinds, seen, reads_output = collections.Counter(), set(), {}
     read_episodes, waiter_episodes, credited = set(), set(), set()
     ready, go, merged = {}, {}, {}
@@ -312,6 +324,8 @@ def measure(file, expect):
                 body = body.group(1) if body else ""
                 if MILESTONE.match(body):
                     m["milestones"] += 1
+                if REFUSED.match(body):
+                    m["refused"] += 1
                 r = READY_MSG.match(body)
                 if r:
                     ready.setdefault(int(r.group(1)), t)
@@ -403,10 +417,239 @@ def predecessor_tail_calls(prev_shift, own):
     return None
 
 
-def refuse():
-    print("chief-load-row: refusing %s, it is not a regular file" % path, file=sys.stderr)
-    sys.exit(3)
+def refuse(rec_path):
+    print("chief-load-row: refusing %s, it is not a regular file" % rec_path, file=sys.stderr)
+    return 3
 
+
+def append_row(rec_path, row_shift, build):
+    try:
+        fd = os.open(rec_path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    except OSError as e:
+        if e.errno in (errno.ELOOP, errno.ENXIO, errno.EISDIR):
+            return refuse(rec_path)
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return refuse(rec_path)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        with os.fdopen(os.dup(fd), "rb") as reader:
+            content = reader.read()
+        previous = []
+        for line in content.decode("utf-8", "replace").splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(r, dict):
+                previous.append(r)
+        if any(r.get("shift") == row_shift for r in previous):
+            print("chief-load-row: %s already has its row in %s, nothing appended" % (row_shift, rec_path), file=sys.stderr)
+            return 0
+        data = (json.dumps(build(previous), separators=(",", ":")) + "\n").encode()
+        if content and not content.endswith(b"\n"):
+            data = b"\n" + data
+        written = os.write(fd, data)
+    finally:
+        os.close(fd)
+    if written != len(data):
+        print("chief-load-row: wrote %d of %d bytes of the row to %s" % (written, len(data), rec_path), file=sys.stderr)
+        return 1
+    print("chief-load: %s" % rec_path)
+    return 0
+
+
+def build_row(previous, row_shift, mm, partial, transcript_state, backfill_tag=False):
+    workers_start = None
+    prev_tail_calls = None
+    if not partial:
+        prev_shift = None
+        for r in previous:
+            if r.get("next_shift") == row_shift:
+                prev_shift = r.get("shift")
+                if isinstance(r.get("workers_end"), int):
+                    workers_start = r["workers_end"]
+        if prev_shift:
+            try:
+                prev_tail_calls = predecessor_tail_calls(prev_shift, transcript)
+            except Exception:
+                prev_tail_calls = None
+    ends = [x for x in (workers_start, workers_end) if x is not None]
+    ctx_end = mm.get("ctx_end")
+    row_reason = reason
+    if not row_reason:
+        row_reason = "fill" if ctx_end is not None and ctx_end * 100 >= fill_percent * window else "unstated"
+    try:
+        load = round(os.getloadavg()[0], 2)
+    except OSError:
+        load = None
+    row = {
+        "schema": 2,
+        "shift": row_shift,
+        "next_shift": None if partial else next_shift,
+        "started_at": mm.get("started_at"),
+        "ended_at": mm.get("ended_at") if partial else datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "hours": mm.get("hours"),
+        "workers_start": workers_start,
+        "workers_end": None if partial else workers_end,
+        "workers_mean": None if partial else sum(ends) / len(ends),
+        "workers_peak": None if partial else max(ends),
+        "ctx_window": None if partial else window,
+        "ctx_start": mm.get("ctx_start"),
+        "ctx_end": ctx_end,
+        "wakes_waiter": mm.get("waiter"),
+        "wakes_worker": mm.get("worker"),
+        "wakes_subagent": mm.get("subagent"),
+        "wakes_other": mm.get("other"),
+        "operator_lines": mm.get("operator"),
+        "operator_turns": mm.get("operator_turns"),
+        "judge_requests": mm.get("judge_requests"),
+        "judge_dispatches": mm.get("judge_dispatches"),
+        "judge_wait_min": mm.get("judge_wait_min"),
+        "rulings": None if partial else rulings,
+        "spans_unknown": None if partial else spans_unknown,
+        "hook_timeouts": mm.get("hook_timeouts"),
+        "host_load": None if partial else load,
+        "reason": None if partial else row_reason,
+        "transcript": transcript_state,
+        "wakes_by_kind": mm.get("wakes_by_kind"),
+        "wakes_read": mm.get("wakes_read"),
+        "boot_calls": mm.get("boot_calls"),
+        "prev_tail_calls": prev_tail_calls,
+        "ready_to_go_min": mm.get("ready_to_go_min"),
+        "go_to_merge_min": mm.get("go_to_merge_min"),
+        "go_owed_lines": mm.get("go_owed"),
+        "milestone_msgs": mm.get("milestones"),
+        "judge_prep_calls": mm.get("judge_prep_calls"),
+        "refused_milestone_msgs": mm.get("refused"),
+    }
+    if backfill_tag:
+        row["backfill"] = True
+    return row
+
+
+def write_atomic(dest, obj):
+    tmp = "%s.tmp.%d" % (dest, os.getpid())
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w") as fh:
+            json.dump(obj, fh, separators=(",", ":"))
+            fh.write("\n")
+        os.replace(tmp, dest)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def claude_sessions(cutoff):
+    found = []
+    for f in glob.glob(os.path.join(config_dir, "projects", "*", "*.jsonl")):
+        try:
+            st = os.lstat(f)
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode) and st.st_mtime >= cutoff:
+            found.append((st.st_mtime, f))
+    out = []
+    for mtime, f in sorted(found, reverse=True)[:400]:
+        try:
+            with open(f, "rb") as fh:
+                head = fh.read(65536)
+                fh.seek(0, os.SEEK_END)
+                size = fh.tell()
+                fh.seek(max(0, size - 65536))
+                tail = fh.read()
+        except OSError:
+            continue
+        if not CHIEF_TITLE_BYTES.search(head) and not CHIEF_TITLE_BYTES.search(tail):
+            continue
+        try:
+            mm = measure(f, None)
+        except Exception:
+            mm = None
+        if not mm or not CHIEF_TITLE.search(str(mm["title"])):
+            continue
+        out.append({
+            "source": "claude", "id": os.path.basename(f)[:-6], "title": mm["title"],
+            "started_at": mm["started_at"], "last_active_at": iso(datetime.datetime.fromtimestamp(mtime, datetime.timezone.utc)),
+            "ctx_end": mm["ctx_end"], "hours": mm["hours"], "wakes_worker": mm["worker"],
+            "milestone_msgs": mm["milestones"], "refused_milestone_msgs": mm["refused"], "transcript": f,
+        })
+    return out
+
+
+def t3_sessions(cutoff):
+    if not os.path.isfile(t3_db):
+        raise OSError("no database")
+    con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(t3_db)), uri=True, timeout=5)
+    try:
+        con.execute("PRAGMA query_only=ON")
+        stems = [os.path.basename(f)[:-3] for f in glob.glob(os.path.join(bucket, "chief-*.md"))]
+        out = []
+        for tid, title, created, updated in con.execute(
+                "SELECT thread_id, title, created_at, updated_at FROM orchestration_v2_projection_threads "
+                "WHERE deleted_at IS NULL AND archived_at IS NULL"):
+            if not (CHIEF_TITLE.search(title) or any(st in title for st in stems)):
+                continue
+            try:
+                if ts(updated).timestamp() < cutoff:
+                    continue
+            except ValueError:
+                continue
+            runs = con.execute("SELECT count(*) FROM orchestration_v2_projection_runs WHERE thread_id=?", (tid,)).fetchone()[0]
+            msgs = con.execute("SELECT count(*) FROM orchestration_v2_projection_messages WHERE thread_id=?", (tid,)).fetchone()[0]
+            out.append({"source": "t3", "id": tid, "title": title, "started_at": created, "last_active_at": updated,
+                        "runs": runs, "messages": msgs})
+        return out
+    finally:
+        con.close()
+
+
+def live_checkpoint():
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cutoff = now.timestamp() - active_minutes * 60
+    live_path = os.path.join(bucket, "chief-load-live.json")
+    record_path = os.path.join(bucket, "chief-load.jsonl")
+    try:
+        with open(live_path, errors="replace") as fh:
+            before = json.load(fh)
+        before = [s for s in before.get("sessions", []) if isinstance(s, dict)]
+    except (OSError, ValueError, AttributeError):
+        before = []
+    sessions = claude_sessions(cutoff)
+    sources = {"claude": {"available": True}}
+    try:
+        sessions += t3_sessions(cutoff)
+        sources["t3"] = {"available": True}
+    except Exception as e:
+        sources["t3"] = {"available": False, "error": type(e).__name__}
+        sessions += [s for s in before if s.get("source") == "t3"]
+    now_keys = {(s["source"], s["id"]) for s in sessions}
+    failed = 0
+    for s in before:
+        if s.get("source") != "t3" or (s["source"], s.get("id")) in now_keys or not sources["t3"]["available"]:
+            continue
+        row_m = dict(started_at=s.get("started_at"), ended_at=s.get("last_active_at"))
+        row_shift = "t3:%s@%s" % (s.get("id"), s.get("last_active_at"))
+        try:
+            rc = append_row(record_path, row_shift, lambda previous: build_row(previous, row_shift, row_m, True, "unavailable"))
+        except Exception as e:
+            print("chief-load-row: closing %s failed: %s" % (row_shift, type(e).__name__), file=sys.stderr)
+            rc = 1
+        if rc != 0:
+            failed += 1
+            sessions.append(s)
+    write_atomic(live_path, {"schema": 1, "generated_at": iso(now), "active_minutes": active_minutes,
+                             "claude": sources["claude"], "t3": sources["t3"], "sessions": sessions})
+    print("chief-load-live: %s" % live_path)
+    return 1 if failed else 0
+
+
+if live:
+    sys.exit(live_checkpoint())
 
 m = None
 if transcript:
@@ -421,100 +664,5 @@ if backfill:
         sys.exit(1)
     shift = m["title"]
 
-try:
-    fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-except OSError as e:
-    if e.errno in (errno.ELOOP, errno.ENXIO, errno.EISDIR):
-        refuse()
-    raise
-if not stat.S_ISREG(os.fstat(fd).st_mode):
-    refuse()
-with os.fdopen(os.dup(fd), "rb") as reader:
-    content = reader.read()
-previous = []
-for line in content.decode("utf-8", "replace").splitlines():
-    try:
-        r = json.loads(line)
-    except ValueError:
-        continue
-    if isinstance(r, dict):
-        previous.append(r)
-if any(r.get("shift") == shift for r in previous):
-    os.close(fd)
-    print("chief-load-row: %s already has its row in %s, nothing appended" % (shift, path), file=sys.stderr)
-    sys.exit(0)
-
-workers_start = None
-prev_tail_calls = None
-if not backfill:
-    prev_shift = None
-    for r in previous:
-        if r.get("next_shift") == shift:
-            prev_shift = r.get("shift")
-            if isinstance(r.get("workers_end"), int):
-                workers_start = r["workers_end"]
-    if prev_shift:
-        try:
-            prev_tail_calls = predecessor_tail_calls(prev_shift, transcript)
-        except Exception:
-            prev_tail_calls = None
-ends = [x for x in (workers_start, workers_end) if x is not None]
-ctx_end = m.get("ctx_end")
-if not reason:
-    reason = "fill" if ctx_end is not None and ctx_end * 100 >= fill_percent * window else "unstated"
-try:
-    load = round(os.getloadavg()[0], 2)
-except OSError:
-    load = None
-
-row = {
-    "schema": 2,
-    "shift": shift,
-    "next_shift": None if backfill else next_shift,
-    "started_at": m.get("started_at"),
-    "ended_at": m.get("ended_at") if backfill else datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    "hours": m.get("hours"),
-    "workers_start": workers_start,
-    "workers_end": None if backfill else workers_end,
-    "workers_mean": None if backfill else sum(ends) / len(ends),
-    "workers_peak": None if backfill else max(ends),
-    "ctx_window": None if backfill else window,
-    "ctx_start": m.get("ctx_start"),
-    "ctx_end": ctx_end,
-    "wakes_waiter": m.get("waiter"),
-    "wakes_worker": m.get("worker"),
-    "wakes_subagent": m.get("subagent"),
-    "wakes_other": m.get("other"),
-    "operator_lines": m.get("operator"),
-    "operator_turns": m.get("operator_turns"),
-    "judge_requests": m.get("judge_requests"),
-    "judge_dispatches": m.get("judge_dispatches"),
-    "judge_wait_min": m.get("judge_wait_min"),
-    "rulings": None if backfill else rulings,
-    "spans_unknown": None if backfill else spans_unknown,
-    "hook_timeouts": m.get("hook_timeouts"),
-    "host_load": None if backfill else load,
-    "reason": None if backfill else reason,
-    "transcript": "read" if m else "unavailable",
-    "wakes_by_kind": m.get("wakes_by_kind"),
-    "wakes_read": m.get("wakes_read"),
-    "boot_calls": m.get("boot_calls"),
-    "prev_tail_calls": prev_tail_calls,
-    "ready_to_go_min": m.get("ready_to_go_min"),
-    "go_to_merge_min": m.get("go_to_merge_min"),
-    "go_owed_lines": m.get("go_owed"),
-    "milestone_msgs": m.get("milestones"),
-    "judge_prep_calls": m.get("judge_prep_calls"),
-}
-if backfill:
-    row["backfill"] = True
-data = (json.dumps(row, separators=(",", ":")) + "\n").encode()
-if content and not content.endswith(b"\n"):
-    data = b"\n" + data
-written = os.write(fd, data)
-os.close(fd)
-if written != len(data):
-    print("chief-load-row: wrote %d of %d bytes of the row to %s" % (written, len(data), path), file=sys.stderr)
-    sys.exit(1)
-print("chief-load: %s" % path)
+sys.exit(append_row(path, shift, lambda previous: build_row(previous, shift, m, backfill, "read" if m else "unavailable", backfill)))
 PY

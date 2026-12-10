@@ -968,7 +968,9 @@ UNW_EXTRA="mkdir -p \"\$REPO/docs\"; printf 'run bash scripts/tools/docd.sh\n' >
 unw_run scripts/tools/docd.sh docs/run-docd.md
 contains "script named only by a doc added in the same PR: check 11 fails" "$out" "[FAIL] 11."
 unw_run scripts/tools/docd.sh
-contains "script named by a doc already in the tree: check 11 passes" "$out" "[PASS] 11."
+contains "script named only by a doc already in the tree: check 11 fails" "$out" "[FAIL] 11."
+contains "script named only by a doc already in the tree: the unwired diagnostic names it" "$out" "UNWIRED scripts/tools/docd.sh"
+contains "script named only by a doc already in the tree: the reason is no live caller" "$out" "no live executable caller"
 
 UNW_EXTRA="printf '{\"scripts\":{\"test\":\"echo bun test\"}}\n' > \"\$REPO/scripts/cfg/package.json\""
 unw_run scripts/cfg/tests/a.test.ts
