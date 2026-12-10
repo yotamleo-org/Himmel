@@ -28,6 +28,7 @@ MOG_SUITE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/mog-suite.XXXXXX") || { echo "FAIL: m
 if [ -z "$MOG_SUITE_TMP" ] || [ ! -d "$MOG_SUITE_TMP" ]; then echo "FAIL: mktemp -d produced no suite TMPDIR" >&2; exit 1; fi
 trap 'chmod -R u+rwX "$MOG_SUITE_TMP"; rm -rf "$MOG_SUITE_TMP"' EXIT
 export TMPDIR="$MOG_SUITE_TMP"
+export MOG_STATION_LOG="$MOG_SUITE_TMP/station.log"
 
 MOG_VICTIM_SH="$MOG_SUITE_TMP/mog-victim.sh"
 cat >"$MOG_VICTIM_SH" <<'EOF'

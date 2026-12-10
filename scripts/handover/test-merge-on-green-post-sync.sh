@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # Promise: a PR merge-on-green merges in the himmel repo starts the station's per-PR sync detached on both merge paths (an unstarted sync leaves a T3-era merge off the station); other repos start nothing; the MERGED audit line says which; the exit code is unchanged.
-# Fixture and gh stub are lifted from test-merge-on-green.sh; the station is the MOG_STATION seam.
-# Usage: test-merge-on-green-post-sync.sh [<checkout>]
 set -uo pipefail
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK HIMMEL_CONSOLE_LEG HIMMEL_WORKER_SESSION_DOC HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME HIMMEL_REPO MOG_STATION MOG_STATION_LOG
@@ -93,7 +91,7 @@ starts() { grep -c '^start ' "$SLOG"; }
 new_case
 run_merge 0
 assert_eq "1 himmel repo: exactly one station start" "$(wait_starts 1)" "1"
-if grep -qE '^start --pr [0-9]+$' "$SLOG"; then pass; else fail "1 start carries --pr <n> (log: $(cat "$SLOG"))"; fi
+if grep -qE '^start --pr 77$' "$SLOG"; then pass; else fail "1 start carries --pr <n> (log: $(cat "$SLOG"))"; fi
 audit_has "1 MERGED audit says station=pending" "station=pending"
 sleep 0.3
 assert_eq "1 still one start after settle" "$(starts)" "1"
