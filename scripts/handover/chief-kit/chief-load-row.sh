@@ -71,7 +71,7 @@
 # already in the backfill file appends nothing. A reader keys both files by shift; for a shift in both
 # it takes the live row and fills only its null fields from the backfill row (chief-load-report.py).
 #
-# Exit: 0 row appended, or the shift already has its row (nothing appended); 1 the row was not written whole; 2 usage; 3 the record is not a regular
+# Exit: 0 row appended, or the shift already has its row (nothing appended; --live-checkpoint: the live file written, every close row in); 1 the row was not written whole (--live-checkpoint: a close row failed and its session stays listed, 3 included); 2 usage; 3 the record is not a regular
 # file (a symlink, FIFO or other), refused.
 set -uo pipefail
 
