@@ -41,7 +41,6 @@ function station(files: { local?: string; conf?: string }): string {
   return dir;
 }
 
-/** A config dir whose himmel.conf links into a repo dir holding profiles/x.conf, as an installed station does. */
 function profiled(files: { local?: string; conf: string; profile: string }): string {
   const dir = station({ local: files.local });
   const repo = join(dir, 'repo');
