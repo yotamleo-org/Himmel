@@ -53,6 +53,10 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-wt-orphans.XXXXXX") || exit 1
 . "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 TMP_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
 cd "$TMP_ROOT" || exit 1
+export HOME="$TMP_ROOT/home"
+mkdir -p "$HOME"
+unset T3CODE_HOME
+case "$(canon_path "$HOME")" in "$TMP_ROOT"/*) ;; *) echo "setup: HOME is not under the fixture root" >&2; exit 1 ;; esac
 
 REPO="$TMP_ROOT/repo"
 git init -q --initial-branch=main "$REPO" 2>/dev/null || {
@@ -70,6 +74,8 @@ git -C "$REPO" remote add origin "$TMP_ROOT/origin.git"
 git init -q --bare "$TMP_ROOT/origin.git"
 WT_HOME="$REPO/.claude/worktrees"
 mkdir -p "$WT_HOME"
+mkdir -p "$REPO/.git/info" && printf '.claude/logs/\n__pycache__/\n.env\n' >> "$REPO/.git/info/exclude"
+push_branch() { git -C "$REPO" push -q origin "$1" >/dev/null 2>&1 || { echo "setup: push $1 failed" >&2; exit 1; }; }
 HANDOVER_ROOT="$TMP_ROOT/handover-root"
 mkdir -p "$HANDOVER_ROOT"
 
@@ -85,6 +91,11 @@ if grep -q "api --paginate repos/owner/repo/pulls" <<<"$args"; then
         while IFS=' ' read -r branch sha; do
             printf 'owner/repo\t%s\tmerged\t%s\n' "$branch" "$sha"
         done < <(git for-each-ref --format='%(refname:short) %(objectname)' refs/heads/feat)
+    fi
+    if ! grep -q "state=open" <<<"$args"; then
+        while IFS=' ' read -r branch sha; do
+            printf 'owner/repo\t%s\tclosed\t%s\n' "$branch" "$sha"
+        done < <(git for-each-ref --format='%(refname:short) %(objectname)' refs/heads/closed)
     fi
     while IFS=' ' read -r branch sha; do
         printf 'owner/repo\t%s\topen\t%s\n' "$branch" "$sha"
@@ -149,8 +160,9 @@ BRANCHES_BEFORE=$(git -C "$REPO" for-each-ref --format='%(refname)' refs/heads |
 
 out=$(run_wt prune)
 expect "1: rc=0" "$out" rc_is "$out" 0
-expect "1: detached tree with a commit on no ref reclaimed" "$out" is_gone "$WT_DET"
-expect "1: its tip is pinned to wip/detached-<sha12> first" "$out" ref_is "refs/heads/wip/detached-${DET_TIP:0:12}" "$DET_TIP"
+expect "1: detached tree with a commit on no ref is kept (push rule)" "$out" is_dir "$WT_DET"
+expect "1: its KEEP row names class=unpushed" "$out" grepq "$out" -E "class=unpushed path=$WT_DET"
+expect_not "1: its tip is no longer pinned to wip/detached-<sha12>" "$out" has_ref "refs/heads/wip/detached-${DET_TIP:0:12}"
 expect "1: detached tree already on main reclaimed" "$out" is_gone "$WT_DET_MAIN"
 expect_not "1: a tip already on main gets no pin" "$out" has_ref "refs/heads/wip/detached-$(git -C "$REPO" rev-parse main | cut -c1-12)"
 expect "1: dirty detached tree kept" "$out" is_dir "$WT_DET_DIRTY"
@@ -161,9 +173,11 @@ expect "1: ignored .env still present" "$out" test -f "$WT_DET_IGN/.env"
 expect "1: control: merged branch tree still pruned" "$out" is_gone "$WT_MERGED"
 BRANCHES_AFTER=$(git -C "$REPO" for-each-ref --format='%(refname)' refs/heads | grep -v '^refs/heads/wip/detached-')
 expect "1: no branch ref deleted by a detached reclaim" "$out" test "$BRANCHES_BEFORE" = "$BRANCHES_AFTER"
-expect "1: no-PR tree with an unpushed commit reclaimed, its ref kept" "$out" is_gone "$WT_LOCALONLY"
+expect "1: no-PR tree with an unpushed commit is kept" "$out" is_dir "$WT_LOCALONLY"
+expect "1: its KEEP row names class=unpushed" "$out" grepq "$out" -E "class=unpushed path=$WT_LOCALONLY"
 expect "1: unpushed local-only ref still at its tip" "$out" ref_is refs/heads/fix/local-only "$LOCAL_TIP"
-expect "1: detached tree on a local-only tip reclaimed" "$out" is_gone "$WT_DET_ONLOCAL"
+expect "1: detached tree on a local-only tip is kept" "$out" is_dir "$WT_DET_ONLOCAL"
+expect "1: its KEEP row names class=unpushed" "$out" grepq "$out" -E "class=unpushed path=$WT_DET_ONLOCAL"
 expect_not "1: a tip a local ref reaches gets no extra pin" "$out" has_ref "refs/heads/wip/detached-${LOCAL_TIP:0:12}"
 
 echo "CASE 2: idle gate"
@@ -267,6 +281,8 @@ expect "6: refusal names --orphans" "$out" grepq "$out" -- "--orphans"
 echo "CASE 7: fleet prune reclaims an idle clean branch tree with no open PR"
 git -C "$REPO" push -q origin main >/dev/null 2>&1 || { echo "setup: push main failed" >&2; exit 1; }
 WT_PARK=$(mk_wt park fix/park 1) || exit 1
+push_branch fix/park
+WT_PARK_LOCAL=$(mk_wt parklocal fix/park-local 1) || exit 1
 WT_PARK_MAIN=$(mk_wt parkmain fix/park-main) || exit 1
 WT_PARK_DIRTY=$(mk_wt parkdirty fix/park-dirty 1) || exit 1
 printf 'wip\n' > "$WT_PARK_DIRTY/untracked.txt"
@@ -274,6 +290,7 @@ WT_PARK_MOD=$(mk_wt parkmod fix/park-mod 1) || exit 1
 printf 'changed\n' >> "$WT_PARK_MOD/README"
 WT_PARK_DOC=$(mk_wt parkdoc fix/park-doc 1) || exit 1
 WT_PARK_DOC2=$(mk_wt parkdoc2 fix/park-doc-2 1) || exit 1
+push_branch fix/park-doc-2
 printf -- '---\nresume_cwd: %s/elsewhere\n---\n\nbranch fix/park-doc\n' "$TMP_ROOT" > "$HANDOVER_ROOT/worker-live.md"
 HANDOVER_DIR="$HANDOVER_ROOT" bash "$SCRIPT_DIR/handover/queue-lock.sh" acquire "$HANDOVER_ROOT/worker-live.md" "orphans-test-$$" >/dev/null 2>&1 \
     || { echo "setup: queue-lock acquire failed" >&2; exit 1; }
@@ -283,6 +300,7 @@ WT_PARK_IGN=$(mk_wt parkign fix/park-ign 1) || exit 1
 printf 'secret\n' > "$WT_PARK_IGN/.env.local" || { echo "setup: .env.local failed" >&2; exit 1; }
 git -C "$WT_PARK_IGN" check-ignore -q .env.local || { echo "setup: .env.local is not ignored" >&2; exit 1; }
 WT_PARK_NM=$(mk_wt parknm fix/park-nm 1) || exit 1
+push_branch fix/park-nm
 { mkdir "$WT_PARK_NM/node_modules" && printf 'x\n' > "$WT_PARK_NM/node_modules/pkg.js"; } \
     || { echo "setup: node_modules fixture failed" >&2; exit 1; }
 git -C "$WT_PARK_NM" check-ignore -q node_modules/pkg.js || { echo "setup: node_modules is not ignored" >&2; exit 1; }
@@ -292,11 +310,16 @@ expect "7: rc=0 under a 1h gate" "$out" rc_is "$out" 0
 expect "7: a parked tree touched within the idle window is kept" "$out" is_dir "$WT_PARK"
 out=$(run_wt prune --dry-run)
 expect "7: dry-run names the parked tree" "$out" grepq "$out" -F "would reclaim parked fix/park"
+expect "7: dry-run names its checkpoint and writes none" "$out" grepq "$out" -F "would checkpoint $WT_PARK -> refs/checkpoints/park-reclaim"
+expect_not "7: dry-run wrote no -reclaim ref" "$out" has_ref refs/checkpoints/park-reclaim
 expect "7: dry-run removes nothing" "$out" is_dir "$WT_PARK"
 out=$(run_wt prune)
 expect "7: rc=0" "$out" rc_is "$out" 0
-expect "7: clean parked tree with a local-only commit reclaimed" "$out" is_gone "$WT_PARK"
+expect "7: clean parked tree with a pushed commit reclaimed" "$out" is_gone "$WT_PARK"
 expect "7: its branch still holds the commit" "$out" ref_is fix/park "$PARK_TIP"
+expect "7: a -reclaim checkpoint parents its tip" "$out" test "$(git -C "$REPO" rev-parse --verify -q refs/checkpoints/park-reclaim^1)" = "$PARK_TIP"
+expect "7: a parked tree whose commit is on no remote is kept" "$out" is_dir "$WT_PARK_LOCAL"
+expect "7: its KEEP row names class=unpushed" "$out" grepq "$out" -E "class=unpushed path=$WT_PARK_LOCAL"
 expect "7: clean parked tree with no commit reclaimed" "$out" is_gone "$WT_PARK_MAIN"
 expect "7: its branch ref is kept" "$out" has_ref fix/park-main
 expect "7: a parked tree with an untracked file is kept" "$out" is_dir "$WT_PARK_DIRTY"
@@ -307,7 +330,7 @@ expect "7: a parked tree holding only disposable ignored content is reclaimed" "
 expect "7: the open-PR tree is kept" "$out" is_dir "$WT_OPEN"
 expect "7: the locked tree is kept" "$out" is_dir "$WT_LOCKED"
 expect "7: the RESUME-held tree is kept" "$out" is_dir "$WT_RESUME"
-expect "7: the reclaim names the kept branch and its unpushed commits" "$out" grepq "$out" -F "branch fix/park kept (1 unpushed commit(s))"
+expect "7: the reclaim names the kept branch and its unpushed commits" "$out" grepq "$out" -F "branch fix/park kept (0 unpushed commit(s))"
 expect "7: a no-commit branch reports 0 unpushed" "$out" grepq "$out" -F "branch fix/park-main kept (0 unpushed commit(s))"
 expect "7: a tree whose branch a live worker doc names is kept" "$out" is_dir "$WT_PARK_DOC"
 expect "7: a branch that only shares the doc's branch prefix is reclaimed" "$out" is_gone "$WT_PARK_DOC2"
@@ -342,7 +365,7 @@ echo "CASE 8: --dry-run is read-only (no rename probe, no index rewrite)"
 git -C "$REPO" worktree list --porcelain | sed -n 's/^worktree //p' | grep -F "$WT_HOME/" | while IFS= read -r stale_wt; do
     git -C "$REPO" worktree remove --force "$stale_wt" >/dev/null 2>&1 || true
 done
-WT_RO=$(mk_detached ro-det 1) || exit 1
+WT_RO=$(mk_detached ro-det) || exit 1
 WT_RO_GD=$(git -C "$WT_RO" rev-parse --absolute-git-dir)
 touch "$WT_RO/README"
 touch -t 202001010000 "$WT_RO_GD/index"
@@ -450,6 +473,207 @@ expect "11: every registered worktree is whole" "$out" all_intact
 expect "11: the complete prior stuck row of an unvisited tree survives" "$out" test "$(grep -F '/unvisited/tree' "$STUCK_TSV" 2>/dev/null)" = "$(printf '/unvisited/tree\t111\t2\told reason')"
 out=$(run_wt prune)
 expect "11: the left-over tree was prunable, so the stop was the budget" "$out" is_gone "$WT_B11B"
+
+echo "CASE 12: T3 and outside trees are never reclaimed, in any arm"
+has_wip_ref() { [ -n "$(git -C "$RB" for-each-ref refs/heads/wip 2>/dev/null)" ]; }
+ref_in() { [ "$(git -C "$1" rev-parse --verify -q "$2")" = "$3" ]; }
+has_ref_in() { git -C "$1" rev-parse --verify -q "$2" >/dev/null; }
+mk_fix_repo() {
+    local name="$1" r
+    r=$(frg_make_repo "$TMP_ROOT" "$name") || return 1
+    git init -q --bare "$TMP_ROOT/$name-origin.git" || return 1
+    git -C "$r" remote add origin "$TMP_ROOT/$name-origin.git" || return 1
+    git -C "$r" push -q origin main || return 1
+    mkdir -p "$r/.git/info" && printf '.claude/logs/\n__pycache__/\n.env\n' >> "$r/.git/info/exclude" || return 1
+    mkdir -p "$r/.claude/worktrees"
+    printf '%s\n' "$r"
+}
+mkw() {
+    local r="$1" name="$2" br="$3" commit="${4:-0}" wt="${5:-$1/.claude/worktrees/$2}"
+    mkdir -p "$(dirname "$wt")"
+    git -C "$r" worktree add -q "$wt" -b "$br" >/dev/null 2>&1 || { echo "setup: worktree add $name failed" >&2; exit 1; }
+    if [ "$commit" = 1 ]; then
+        printf '%s\n' "$name" > "$wt/$name.txt"
+        { git -C "$wt" add "$name.txt" && git -C "$wt" commit -q -m "$name"; } || { echo "setup: commit in $name failed" >&2; exit 1; }
+    fi
+    printf '%s\n' "$wt"
+}
+mkw_detached() {
+    local r="$1" name="$2" wt="${3:-$1/.claude/worktrees/$2}"
+    mkdir -p "$(dirname "$wt")"
+    git -C "$r" worktree add -q --detach "$wt" main >/dev/null 2>&1 || { echo "setup: detached add $name failed" >&2; exit 1; }
+    printf '%s\n' "$wt"
+}
+push_to() { git -C "$1" push -q origin "$2" >/dev/null 2>&1 || { echo "setup: push $2 failed" >&2; exit 1; }; }
+row_has() { grep -E -q -- "$2" <<<"$1"; }
+RA=$(mk_fix_repo repoA) || exit 1
+mkdir -p "$HOME/.t3/worktrees/proj"
+WT_T3=$(mkw "$RA" t3m feat/t3m 1 "$HOME/.t3/worktrees/proj/t3m") || exit 1
+out=$(RUN_REPO="$RA" run_wt prune)
+expect "11433b R2: a T3 tree merged at its tip is kept" "$out" is_dir "$WT_T3"
+expect "11433b R2: its KEEP row names class=t3" "$out" row_has "$out" "class=t3 path=$WT_T3"
+out=$(RUN_REPO="$RA" run_wt prune --only "$WT_T3")
+expect "11433b R2: --only on a T3 tree exits 1" "$out" rc_is "$out" 1
+expect "11433b R2: --only on a T3 tree is kept" "$out" is_dir "$WT_T3"
+expect "11433b R2: --only prints the summary with 1 skipped, 0 failed" "$out" grepq "$out" -F "0 pruned, 0 partial, 1 skipped, 0 failed"
+expect "11433b R2: --only prints the T3 WARN line" "$out" grepq "$out" -F "is a T3 thread worktree: only the T3 co-chief clears it"
+expect "11433b R2: --only ends with the standard refusal" "$out" grepq "$out" -F "not a prune candidate"
+WT_T3B=$(mkw "$RA" t3n feat/t3n 1 "$TMP_ROOT/t3alt/worktrees/proj/t3n") || exit 1
+out=$(T3CODE_HOME="$TMP_ROOT/t3alt" RUN_REPO="$RA" run_wt prune)
+expect "11433b2 R2b: a tree under T3CODE_HOME/worktrees is kept" "$out" is_dir "$WT_T3B"
+expect "11433b2 R2b: its KEEP row names class=t3" "$out" row_has "$out" "class=t3 path=$WT_T3B"
+WT_O_SUP=$(mkw "$RA" osup fix/o-sup 0 "$TMP_ROOT/out-sup") || exit 1
+WT_O_DET=$(mkw_detached "$RA" odet "$TMP_ROOT/out-det") || exit 1
+WT_O_PARK=$(mkw "$RA" opark fix/o-park 1 "$TMP_ROOT/out-park") || exit 1
+push_to "$RA" fix/o-park
+WT_I_SUP=$(mkw "$RA" isup fix/i-sup 0) || exit 1
+WT_I_PARK=$(mkw "$RA" ipark fix/i-park 1) || exit 1
+push_to "$RA" fix/i-park
+out=$(CLEAN_SUPERSEDED_MIN_AGE_SECS=0 RUN_REPO="$RA" run_wt prune)
+expect "11433c R3: an outside superseded tree is kept" "$out" is_dir "$WT_O_SUP"
+expect "11433c R3: its KEEP row names class=outside" "$out" row_has "$out" "class=outside path=$WT_O_SUP"
+expect "11433c2 R3b: an outside detached tree on main is kept" "$out" is_dir "$WT_O_DET"
+expect "11433c2 R3b: its KEEP row names class=outside" "$out" row_has "$out" "class=outside path=$WT_O_DET"
+expect "11433c3 R3c: an outside parked tree with a pushed head is kept" "$out" is_dir "$WT_O_PARK"
+expect "11433c3 R3c: its KEEP row names class=outside" "$out" row_has "$out" "class=outside path=$WT_O_PARK"
+expect "11433c control: the same superseded shape under .claude/worktrees is reclaimed" "$out" is_gone "$WT_I_SUP"
+expect "11433c control: the same parked shape under .claude/worktrees is reclaimed" "$out" is_gone "$WT_I_PARK"
+
+echo "CASE 13: a tip on no remote is kept; a pushed one is checkpointed first"
+RB=$(mk_fix_repo repoB) || exit 1
+WT_UNP=$(mkw "$RB" unpc closed/unp 1) || exit 1
+WT_DUNP=$(mkw_detached "$RB" detunp) || exit 1
+printf 'x\n' > "$WT_DUNP/detunp.txt"
+{ git -C "$WT_DUNP" add detunp.txt && git -C "$WT_DUNP" commit -q -m detunp; } || { echo "setup: detunp commit failed" >&2; exit 1; }
+STALE_TIP=$(git -C "$RB" commit-tree "main^{tree}" -p main -m stale </dev/null)
+git -C "$RB" update-ref refs/remotes/origin/stale-gone "$STALE_TIP"
+WT_DSTALE="$RB/.claude/worktrees/detstale"
+git -C "$RB" worktree add -q --detach "$WT_DSTALE" "$STALE_TIP" >/dev/null 2>&1 || { echo "setup: detstale add failed" >&2; exit 1; }
+out=$(RUN_REPO="$RB" run_wt prune)
+expect "11433e R5: a closed-PR tree with a commit on no remote is kept" "$out" is_dir "$WT_UNP"
+expect "11433e R5: its KEEP row names class=unpushed" "$out" row_has "$out" "class=unpushed path=$WT_UNP"
+expect "11433e2 R5b: a detached tree with a commit on no ref is kept" "$out" is_dir "$WT_DUNP"
+expect "11433e2 R5b: its KEEP row names class=unpushed" "$out" row_has "$out" "class=unpushed path=$WT_DUNP"
+expect_not "11433e2 R5b: no wip/detached-* ref is made" "$out" has_wip_ref
+expect "11433e3 R5c: a detached tree reached only by a stale origin ref is kept" "$out" is_dir "$WT_DSTALE"
+expect "11433e3 R5c: its KEEP row names class=unpushed" "$out" row_has "$out" "class=unpushed path=$WT_DSTALE"
+git -C "$RB" worktree remove --force "$WT_UNP" >/dev/null 2>&1
+git -C "$RB" worktree remove --force "$WT_DUNP" >/dev/null 2>&1
+git -C "$RB" worktree remove --force "$WT_DSTALE" >/dev/null 2>&1
+
+WT_R11=$(mkw "$RB" r11 fix/r11 1) || exit 1
+mkdir -p "$WT_R11/scripts" && printf 'echo hi\n' > "$WT_R11/scripts/real.sh"
+{ git -C "$WT_R11" add scripts/real.sh && git -C "$WT_R11" commit -q -m "tracked script"; } || { echo "setup: r11 commit failed" >&2; exit 1; }
+push_to "$RB" fix/r11
+R11_TIP=$(git -C "$RB" rev-parse fix/r11)
+mkdir -p "$WT_R11/scripts/__pycache__" && printf 'x\n' > "$WT_R11/scripts/__pycache__/y.pyc"
+WT_R15=$(mkw "$RB" r15 fix/r15 1) || exit 1
+push_to "$RB" fix/r15
+out=$(RUN_REPO="$RB" run_wt prune --dry-run)
+expect "11433p R15: a dry run names the reclaim checkpoint" "$out" grepq "$out" -F "would checkpoint $WT_R15 -> refs/checkpoints/r15-reclaim"
+expect_not "11433p R15: a dry run writes no checkpoint ref" "$out" git -C "$RB" rev-parse --verify -q refs/checkpoints/r15-reclaim
+expect "11433p R15: a dry run removes nothing" "$out" is_dir "$WT_R15"
+WT_C1=$(mkw "$RB" c1 fix/c1 1) || exit 1
+push_to "$RB" fix/c1
+printf -- '---\nresume_cwd: %s\n---\n\nbranch fix/c1\n' "$WT_C1" > "$HANDOVER_ROOT/worker-c1.md"
+HANDOVER_DIR="$HANDOVER_ROOT" bash "$SCRIPT_DIR/handover/queue-lock.sh" acquire "$HANDOVER_ROOT/worker-c1.md" "orphans-c1-$$" >/dev/null 2>&1 \
+    || { echo "setup: queue-lock acquire failed" >&2; exit 1; }
+WT_C3=$(mkw "$RB" c3 fix/c3 1) || exit 1
+push_to "$RB" fix/c3
+git -C "$RB" worktree lock "$WT_C3" >/dev/null 2>&1
+WT_C4=$(mkw "$RB" c4 feat/c4 1) || exit 1
+printf 'changed\n' >> "$WT_C4/README"
+WT_C5=$(mkw "$RB" c5 fix/c5 1) || exit 1
+push_to "$RB" fix/c5
+printf 'SECRET=1\n' > "$WT_C5/.env"
+out=$(RUN_REPO="$RB" run_wt prune)
+expect "11433l R11: a pushed no-PR tree with an ignored __pycache__ is reclaimed" "$out" is_gone "$WT_R11"
+expect "11433l R11: its -reclaim checkpoint parents the tip" "$out" test "$(git -C "$RB" rev-parse --verify -q refs/checkpoints/r11-reclaim^1)" = "$R11_TIP"
+expect "11433l R11: its branch is kept" "$out" ref_in "$RB" refs/heads/fix/r11 "$R11_TIP"
+expect "11433l R11: the reclaim names 0 unpushed commits" "$out" grepq "$out" -F "branch fix/r11 kept (0 unpushed commit(s))"
+expect "11433p R15: the same shape is reclaimed in a real run" "$out" is_gone "$WT_R15"
+expect "C1: a tree whose worker holds a FRESH lock is kept" "$out" is_dir "$WT_C1"
+HANDOVER_DIR="$HANDOVER_ROOT" bash "$SCRIPT_DIR/handover/queue-lock.sh" release "$HANDOVER_ROOT/worker-c1.md" >/dev/null 2>&1 || true
+expect "C3: a git-locked tree is kept" "$out" is_dir "$WT_C3"
+expect "C4: a tree with a tracked change is kept" "$out" is_dir "$WT_C4"
+expect "C4: it is checkpointed on -autosave" "$out" has_ref_in "$RB" refs/checkpoints/c4-autosave
+expect "C5: a tree with an ignored .env is kept" "$out" is_dir "$WT_C5"
+expect "C5: the .env is untouched" "$out" is_file "$WT_C5/.env"
+
+RACE2_DIR="$TMP_ROOT/race2-bin"
+mkdir -p "$RACE2_DIR"
+cat > "$RACE2_DIR/git" <<'SHIM'
+#!/usr/bin/env bash
+if [ ! -e "$RACE_DONE" ] && [[ " $* " == *" update-ref $RACE_REF "* ]]; then
+    : > "$RACE_DONE"
+    case "$RACE_MODE" in
+        hold) printf -- '---\nresume_cwd: %s\n---\n' "$RACE_WT" > "$RACE_DOC" ;;
+        move) "$REAL_GIT" update-ref "$RACE_REF" "$RACE_TARGET" ;;
+    esac
+fi
+exec "$REAL_GIT" "$@"
+SHIM
+chmod +x "$RACE2_DIR/git"
+WT_R13=$(mkw "$RB" r13 fix/r13 1) || exit 1
+push_to "$RB" fix/r13
+out=$(RACE_MODE=hold REAL_GIT="$(command -v git)" RACE_REF=refs/checkpoints/r13-reclaim RACE_WT="$WT_R13" RACE_DOC="$HANDOVER_ROOT/ACME-9-N9r13-x-RESUME.md" RACE_DONE="$TMP_ROOT/r13-done" RACE_PATH="$RACE2_DIR" RUN_REPO="$RB" run_wt prune)
+expect "11433n R13: the race fired" "$out" test -e "$TMP_ROOT/r13-done"
+expect "11433n R13: a hold that appears after the checkpoint keeps the tree" "$out" is_dir "$WT_R13"
+expect "11433n R13: the hold is reported" "$out" grepq "$out" -F "gained a hold during prune"
+rm -f "$HANDOVER_ROOT/ACME-9-N9r13-x-RESUME.md"
+WT_R14=$(mkw "$RB" r14 fix/r14 1) || exit 1
+push_to "$RB" fix/r14
+out=$(RACE_MODE=move RACE_TARGET="$(git -C "$RB" rev-parse main)" REAL_GIT="$(command -v git)" RACE_REF=refs/checkpoints/r14-reclaim RACE_WT="$WT_R14" RACE_DONE="$TMP_ROOT/r14-done" RACE_PATH="$RACE2_DIR" RUN_REPO="$RB" run_wt prune)
+expect "11433o R14: the race fired" "$out" test -e "$TMP_ROOT/r14-done"
+expect "11433o R14: a checkpoint that loses the compare-and-swap keeps the tree" "$out" is_dir "$WT_R14"
+expect "11433o R14: the failed write is reported" "$out" grepq "$out" -F "update-ref failed for fix/r14"
+
+echo "CASE 14: every kept tree names one class"
+RC=$(mk_fix_repo repoC) || exit 1
+WT8_T3=$(mkw "$RC" t3c t3/c8 0 "$HOME/.t3/worktrees/p8/t3c") || exit 1
+WT8_OUT=$(mkw "$RC" out8 fix/out8 0 "$TMP_ROOT/out8") || exit 1
+WT8_LIVE=$(mkw "$RC" live8 fix/live8 0) || exit 1
+git -C "$RC" worktree lock "$WT8_LIVE" >/dev/null 2>&1
+WT8_HO=$(mkw "$RC" ho8 open/ho8 0) || exit 1
+git -C "$RC" worktree lock "$WT8_HO" >/dev/null 2>&1
+WT8_DIRTY=$(mkw "$RC" dirty8 fix/dirty8 0) || exit 1
+printf 'changed\n' >> "$WT8_DIRTY/README"
+WT8_DU=$(mkw "$RC" du8 fix/du8 1) || exit 1
+printf 'changed\n' >> "$WT8_DU/README"
+WT8_UNP=$(mkw "$RC" unp8 fix/unp8 1) || exit 1
+WT8_OPEN=$(mkw "$RC" o8 open/o8 0) || exit 1
+WT8_MERGED=$(mkw "$RC" m8 feat/m8 1) || exit 1
+WT8_CLOSED=$(mkw "$RC" c8 closed/c8 1) || exit 1
+push_to "$RC" closed/c8
+WT8_NOPR=$(mkw "$RC" np8 fix/np8 1) || exit 1
+push_to "$RC" fix/np8
+out=$(RUN_REPO="$RC" run_wt prune --dry-run)
+expect "11433h R8: a T3 tree is class=t3" "$out" row_has "$out" "class=t3 path=$WT8_T3"
+expect "11433h R8: an outside tree is class=outside" "$out" row_has "$out" "class=outside path=$WT8_OUT"
+expect "11433h R8: a git-locked tree is class=live" "$out" row_has "$out" "class=live path=$WT8_LIVE"
+expect "11433h R8: a locked open-PR tree is class=live, not open-pr" "$out" row_has "$out" "class=live path=$WT8_HO"
+expect "11433h R8: a tracked change is class=dirty" "$out" row_has "$out" "class=dirty path=$WT8_DIRTY"
+expect "11433h R8: dirty and unpushed is class=dirty" "$out" row_has "$out" "class=dirty path=$WT8_DU"
+expect "11433h R8: a commit on no remote is class=unpushed" "$out" row_has "$out" "class=unpushed path=$WT8_UNP"
+expect "11433h R8: an open-PR tree is class=open-pr" "$out" row_has "$out" "class=open-pr path=$WT8_OPEN"
+expect "11433h R8: a merged-PR tree is class=merged" "$out" row_has "$out" "class=merged path=$WT8_MERGED"
+expect "11433h R8: a closed-PR tree is class=closed" "$out" row_has "$out" "class=closed path=$WT8_CLOSED"
+expect "11433h R8: a pushed no-PR tree is class=no-pr" "$out" row_has "$out" "class=no-pr path=$WT8_NOPR"
+expect "11433h R8: the classes line gives the exact counts and the room" "$out" grepq "$out" -F "clean-garden: classes — t3=1 outside=1 live=2 dirty=2 unpushed=1 open-pr=1 merged=1 closed=1 no-pr=1; counted toward the ceiling: 10/100 (from --room)"
+FAILZ_DIR="$TMP_ROOT/failz-bin"
+mkdir -p "$FAILZ_DIR"
+cat > "$FAILZ_DIR/git" <<'SHIM'
+#!/usr/bin/env bash
+case " $* " in *" worktree list --porcelain -z "*) exit 1 ;; esac
+exec "$REAL_GIT" "$@"
+SHIM
+chmod +x "$FAILZ_DIR/git"
+out=$(REAL_GIT="$(command -v git)" RACE_PATH="$FAILZ_DIR" RUN_REPO="$RC" run_wt prune --dry-run)
+expect "11433i2 R9b: the classes line says the room could not be read" "$out" grepq "$out" -F "counted toward the ceiling: unknown (--room failed)"
+out=$(REAL_GIT="$(command -v git)" RACE_PATH="$FAILZ_DIR" RUN_REPO="$RC" run_wt prune --orphans)
+expect "11433i2 R9b: --orphans prints the room SWEEP-ERROR" "$out" grepq "$out" -F "SWEEP-ERROR (orphans) the worktree room could not be read — CEILING not checked"
+expect "11433i2 R9b: --orphans exits 1" "$out" rc_is "$out" 1
+for w in "$WT8_LIVE" "$WT8_HO"; do git -C "$RC" worktree unlock "$w" >/dev/null 2>&1; done
 
 REPO2="$TMP_ROOT/repo2"
 git init -q --initial-branch=main "$REPO2" 2>/dev/null || git init -q "$REPO2"

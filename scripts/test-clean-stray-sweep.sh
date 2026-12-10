@@ -146,6 +146,19 @@ else
     fail "old-dir/fresh-content husk was swept (freshness gate not recursive)" "$out_f"
 fi
 
+echo "RUN 11433m: a husk with over 64 KB of fresh file names is skipped as fresh"
+REPO_MANY=$(make_repo repo-many)
+HUSK_M="$REPO_MANY/.claude/worktrees/feat+many-fresh"
+mkdir -p "$HUSK_M"
+seq 1 3000 | sed 's#^#fresh-file-with-a-long-padding-name-#' | (cd "$HUSK_M" && xargs touch)
+touch -d '2 days ago' "$HUSK_M" 2>/dev/null || touch -t 202001010000 "$HUSK_M"
+out_many=$(run_clean "$REPO_MANY") || fail "run_clean exited nonzero (repo-many)" "$out_many"
+if [ -d "$HUSK_M" ]; then
+    pass "11433m: the many-fresh-files husk is kept"
+else
+    fail "11433m: the many-fresh-files husk was swept (the freshness probe died on a closed pipe)" "$out_many"
+fi
+
 echo "RUN G: real dead worktree with uncommitted work is refused, not swept"
 REPO_G=$(make_repo repo-g)
 git -C "$REPO_G" config core.hooksPath ""

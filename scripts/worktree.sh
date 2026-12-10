@@ -98,7 +98,10 @@ Flags:
                         whose PR is CLOSED unmerged, or has no PR at all, when
                         the working tree is clean AND (its head is pushed to
                         origin at that branch name, OR it carries no commits
-                        beyond main). An OPEN PR, an unresolvable PR state
+                        beyond main). The tip is saved first on
+                        refs/checkpoints/<slug>-reclaim; if that write fails the
+                        tree is kept. A T3 thread worktree (path contains
+                        /.t3/worktrees/) is always refused. An OPEN PR, an unresolvable PR state
                         (gh/cache failure), or a MERGED PR whose head does not
                         match the recorded merge are still refused -- never
                         widened by this flag. Every other prune gate (locked,
@@ -134,6 +137,14 @@ Flags:
                         other flag; never prunes.
   --verbose, -v         Stream subprocess output.
   -h, --help            This message.
+
+Fleet prune (no --only): the parked and detached arms remove a tree only when
+its tip is on origin at the same branch name or has no commits beyond main
+(a detached tree: no commits beyond main), write refs/checkpoints/<slug>-reclaim
+first, and act only on trees under <primary>/.claude/worktrees/. A T3 thread
+worktree (/.t3/worktrees/ in its path, or under $T3CODE_HOME/worktrees/) is
+never removed. Each kept tree prints class=<c>, and a "classes" line follows the
+KEEP rows with the count the ceiling sees.
 
 Many worktrees at once: scripts/handover/chief-kit/worktrees-parallel.sh checks
 every branch name first, prunes and fetches once, then creates them in parallel.
@@ -491,26 +502,26 @@ load_pr_cache_file() {
     local f="$PR_CACHE_FILE" snap hdr origin scope last n m rows bad
     { [ -f "$f" ] && [ -r "$f" ]; } || pr_cache_refuse "cannot read $f"
     snap=$(cat "$f") || pr_cache_refuse "cannot read $f"
-    hdr=$(printf '%s\n' "$snap" | awk '/^# nwo=/ && !d { sub(/^# nwo=/, ""); print; d = 1 }')
+    hdr=$(awk '/^# nwo=/ && !d { sub(/^# nwo=/, ""); print; d = 1 }' <<<"$snap")
     [ -n "$hdr" ] || pr_cache_refuse "no nwo header"
     origin=$(origin_url_nwo origin) || pr_cache_refuse "origin is not a GitHub remote"
     if [ "$(printf '%s' "$hdr" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$origin" | tr '[:upper:]' '[:lower:]')" ]; then
         pr_cache_refuse "nwo $hdr is not origin $origin"
     fi
-    rows=$(printf '%s\n' "$snap" | grep -v -e '^#' -e '^$' || true)
-    bad=$(printf '%s\n' "$rows" | H="$hdr" awk -F'\t' '!d && NF && $1 != ENVIRON["H"] { print $1; d = 1 }')
+    rows=$(grep -v -e '^#' -e '^$' <<<"$snap" || true)
+    bad=$(H="$hdr" awk -F'\t' '/^#/ || !NF { next } !d && $1 != ENVIRON["H"] { print $1; d = 1 }' <<<"$snap")
     [ -z "$bad" ] || pr_cache_refuse "row repo $bad is not header $hdr"
-    bad=$(printf '%s\n' "$rows" | awk -F'\t' '!d && NF && (NF != 4 || ($3 != "open" && $3 != "merged" && $3 != "closed") || length($4) != 40 || $4 ~ /[^0-9a-f]/) { print; d = 1 }')
+    bad=$(awk -F'\t' '/^#/ || !NF { next } !d && (NF != 4 || ($3 != "open" && $3 != "merged" && $3 != "closed") || length($4) != 40 || $4 ~ /[^0-9a-f]/) { print; d = 1 }' <<<"$snap")
     [ -z "$bad" ] || pr_cache_refuse "malformed row: $bad"
-    last=$(printf '%s\n' "$snap" | awk 'NF { l = $0 } END { print l }')
+    last=$(awk 'NF { l = $0 } END { print l }' <<<"$snap")
     case "$last" in
         "# complete rows="*) n="${last#\# complete rows=}" ;;
         *) pr_cache_refuse "no complete trailer" ;;
     esac
     pr_cache_count_unusable "$n" && pr_cache_refuse "no complete trailer"
-    m=$(printf '%s\n' "$rows" | grep -c . || true)
+    m=$(grep -c . <<<"$rows" || true)
     [ "$((10#$n))" -eq "$m" ] || pr_cache_refuse "trailer rows=$n but $m rows"
-    scope=$(printf '%s\n' "$snap" | awk '/^# scope=/ && !d { sub(/^# scope=/, ""); print; d = 1 }')
+    scope=$(awk '/^# scope=/ && !d { sub(/^# scope=/, ""); print; d = 1 }' <<<"$snap")
     case "$scope" in
         all) ;;
         "branch "?*)
@@ -612,11 +623,7 @@ is_branch_mergeable_for_prune() {
             *) return 1 ;;
         esac
         WORKER_SESSION_SCRATCH_OK=0
-        local ahead remote_sha head_on_remote=0
-        ahead=$(commits_not_on_main "$tip")
-        remote_sha=$(git -C "$PRIMARY_WORKTREE" ls-remote origin "refs/heads/$branch" 2>/dev/null | awk '{print $1}')
-        [ -n "$remote_sha" ] && [ "$remote_sha" = "$tip" ] && head_on_remote=1
-        [ "$head_on_remote" -eq 1 ] || [ "$ahead" = "0" ]
+        tip_preserved "$branch" "$tip"
         return
     fi
     return 1
@@ -903,6 +910,75 @@ checkpoint_worktree() {
     return 0
 }
 
+tip_preserved() {
+    local branch="$1" tip="$2" remote_sha
+    [ "$(commits_not_on_main "$tip")" = "0" ] && return 0
+    [ "$branch" != "-" ] || return 1
+    remote_sha=$(GIT_TERMINAL_PROMPT=0 git -C "$PRIMARY_WORKTREE" ls-remote origin "refs/heads/$branch" 2>/dev/null | awk '{print $1}')
+    [ -n "$remote_sha" ] && [ "$remote_sha" = "$tip" ]
+}
+
+t3_tree() {
+    case "$1" in */.t3/worktrees/*) return 0 ;; esac
+    [ -z "${T3CODE_HOME:-}" ] || case "$1" in "${T3CODE_HOME%/}"/worktrees/*) return 0 ;; esac
+    return 1
+}
+
+counted_tree() {
+    case "$1" in "$PRIMARY_WORKTREE"/.claude/worktrees/*) return 0 ;; esac
+    return 1
+}
+
+ROOM_OK=0
+ROOM_LIVE=""
+ROOM_CEILING=""
+read_room() {
+    local out
+    ROOM_OK=0
+    out=$(cd "$PRIMARY_WORKTREE" && bash "$SCRIPT_DIR/_new-worktree.sh" --room 2>/dev/null) || return 0
+    case "$out" in
+        "ROOM live="*" ceiling="*)
+            out="${out#ROOM live=}"
+            ROOM_LIVE="${out%% *}"
+            ROOM_CEILING="${out##*ceiling=}"
+            case "$ROOM_LIVE$ROOM_CEILING" in ''|*[!0-9]*) return 0 ;; esac
+            ROOM_OK=1 ;;
+    esac
+    return 0
+}
+
+KEPT_CLASSES=""
+keep_class() {
+    KEPT_CLASSES="${KEPT_CLASSES}$1"$'\t'"$2"$'\n'
+}
+
+checkpoint_reclaim() {
+    local wt="$1" label="$2" tip="$3" slug old oid
+    slug="$(printf '%s' "$(basename "$wt")" | sed -E 's/[^A-Za-z0-9._-]/-/g')-reclaim"
+    if ! git check-ref-format "refs/checkpoints/$slug" >/dev/null 2>&1; then
+        echo "WARN clean-garden: checkpoint ref 'refs/checkpoints/$slug' rejected by check-ref-format — keeping $label ($wt)" >&2
+        return 1
+    fi
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "DRY clean-garden: would checkpoint $wt -> refs/checkpoints/$slug"
+        return 0
+    fi
+    old=$(git -C "$PRIMARY_WORKTREE" rev-parse --verify --quiet "refs/checkpoints/$slug" 2>/dev/null || true)
+    set -- -p "$tip"
+    [ -z "$old" ] || set -- "$@" -p "$old"
+    oid=$(git -C "$PRIMARY_WORKTREE" commit-tree "${tip}^{tree}" "$@" -m "clean-garden reclaim: $label" 2>/dev/null) || oid=""
+    if [ -z "$oid" ]; then
+        echo "WARN clean-garden: reclaim checkpoint commit-tree failed for $label — kept ($wt)" >&2
+        return 1
+    fi
+    if ! git -C "$PRIMARY_WORKTREE" update-ref "refs/checkpoints/$slug" "$oid" "$old" 2>/dev/null; then
+        echo "WARN clean-garden: reclaim checkpoint update-ref failed for $label (refs/checkpoints/$slug moved concurrently) — kept ($wt)" >&2
+        return 1
+    fi
+    echo "SAVED clean-garden: checkpointed $label -> refs/checkpoints/$slug; recover with: git worktree add --detach <recovery-path> refs/checkpoints/$slug"
+    return 0
+}
+
 WT_PATHS=()
 WT_BRANCHES=()
 WT_LOCKED=()
@@ -1035,9 +1111,56 @@ commits_not_on_main() {
 
 LOCAL_KEPT=0
 LOCAL_UNKNOWN=0
+CLASS_N_t3=0; CLASS_N_outside=0; CLASS_N_live=0; CLASS_N_dirty=0; CLASS_N_unpushed=0
+CLASS_N_open_pr=0; CLASS_N_merged=0; CLASS_N_closed=0; CLASS_N_no_pr=0
+bump_class() {
+    case "$1" in
+        t3) CLASS_N_t3=$((CLASS_N_t3+1)) ;;
+        outside) CLASS_N_outside=$((CLASS_N_outside+1)) ;;
+        live) CLASS_N_live=$((CLASS_N_live+1)) ;;
+        dirty) CLASS_N_dirty=$((CLASS_N_dirty+1)) ;;
+        unpushed) CLASS_N_unpushed=$((CLASS_N_unpushed+1)) ;;
+        open-pr) CLASS_N_open_pr=$((CLASS_N_open_pr+1)) ;;
+        merged) CLASS_N_merged=$((CLASS_N_merged+1)) ;;
+        closed) CLASS_N_closed=$((CLASS_N_closed+1)) ;;
+        *) CLASS_N_no_pr=$((CLASS_N_no_pr+1)) ;;
+    esac
+}
+kept_class() {
+    local wt="$1" branch="$2" tip="$3" locked="$4" ahead="$5" rec tracked
+    if t3_tree "$wt"; then echo t3; return 0; fi
+    if ! counted_tree "$wt"; then echo outside; return 0; fi
+    rec=$(awk -F'\t' -v p="$wt" '$1 == p { c = $2 } END { print c }' <<<"$KEPT_CLASSES")
+    if [ -n "$rec" ]; then echo "$rec"; return 0; fi
+    if worktree_held "$wt" "$locked" 0; then echo live; return 0; fi
+    if [ $((WT_DIRTY_COUNT + WT_UNTRACKED_COUNT)) -gt 0 ]; then echo dirty; return 0; fi
+    if [ "$ahead" != "0" ] && [ "$ahead" != "?" ] && ! { [ "$PR_STATE" = "merged" ] && [ "${PR_HEAD_MATCH:-0}" = "1" ]; }; then
+        if [ -z "$branch" ]; then echo unpushed; return 0; fi
+        tracked=$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/remotes/origin/$branch" 2>/dev/null || true)
+        if [ "$tracked" != "$tip" ]; then echo unpushed; return 0; fi
+    fi
+    case "$PR_STATE" in
+        open) echo open-pr; return 0 ;;
+        merged) echo merged; return 0 ;;
+        closed) echo closed; return 0 ;;
+    esac
+    if [ "$ahead" = "0" ]; then echo merged; else echo no-pr; fi
+}
+print_classes_line() {
+    local room
+    read_room
+    if [ "$ROOM_OK" -eq 1 ]; then
+        room="$ROOM_LIVE/$ROOM_CEILING (from --room)"
+    else
+        room="unknown (--room failed)"
+    fi
+    printf 'clean-garden: classes — t3=%s outside=%s live=%s dirty=%s unpushed=%s open-pr=%s merged=%s closed=%s no-pr=%s; counted toward the ceiling: %s\n' \
+        "$CLASS_N_t3" "$CLASS_N_outside" "$CLASS_N_live" "$CLASS_N_dirty" "$CLASS_N_unpushed" \
+        "$CLASS_N_open_pr" "$CLASS_N_merged" "$CLASS_N_closed" "$CLASS_N_no_pr" "$room"
+}
 report_kept_worktree() {
     local wt="$1" branch="$2" tip="$3" locked="$4"
-    local branch_label ahead age verdict why wt_norm
+    local branch_label ahead age verdict why wt_norm kclass
     LOCAL_KEPT=$((LOCAL_KEPT+1))
     branch_label="$branch"
     [ -n "$branch_label" ] || branch_label="(detached:${tip:0:12})"
@@ -1110,9 +1233,15 @@ report_kept_worktree() {
     fi
     [ "$locked" -eq 0 ] || why="$why; worktree locked"
     [ "$verdict" != "UNKNOWN" ] || LOCAL_UNKNOWN=$((LOCAL_UNKNOWN+1))
-    printf 'KEEP clean-garden: branch=%s pr=%s commits-not-main=%s dirty=%s untracked=%s age=%s verdict=%s why=%s path=%s\n' \
+    if [ "$wt_norm" = "$PRIMARY_WORKTREE" ]; then
+        kclass=primary
+    else
+        kclass=$(kept_class "$wt" "$branch" "$tip" "$locked" "$ahead")
+        bump_class "$kclass"
+    fi
+    printf 'KEEP clean-garden: branch=%s pr=%s commits-not-main=%s dirty=%s untracked=%s age=%s verdict=%s why=%s class=%s path=%s\n' \
         "$branch_label" "$PR_STATE" "$ahead" "$WT_DIRTY_COUNT" "$WT_UNTRACKED_COUNT" \
-        "$age" "$verdict" "$why" "$wt"
+        "$age" "$verdict" "$why" "$kclass" "$wt"
 }
 
 report_kept_worktrees() {
@@ -1294,6 +1423,7 @@ reclaim_detached() {
         return 0
     fi
     if worktree_held "$wt" "$locked" "$check_idle"; then
+        keep_class "$wt" live
         log "  keep $label ($WORKTREE_HOLD): $wt"
         [ -z "$ONLY_TARGET" ] || echo "WARN clean-garden: $label is held ($WORKTREE_HOLD) — skipped ($wt)" >&2
         return 0
@@ -1303,6 +1433,7 @@ reclaim_detached() {
         clean) ;;
         "strays "*) strays="${verdict#strays }"; remove_args=(--force) ;;
         *)
+            keep_class "$wt" dirty
             [ "$verdict" = "scanfail" ] || checkpoint_worktree "$wt" "$label" || true
             echo "WARN clean-garden: $label has uncommitted work ($verdict) — kept ($wt)" >&2
             note_stuck "$wt" "detached, and the worktree has uncommitted work"
@@ -1312,10 +1443,17 @@ reclaim_detached() {
     case "$ig" in
         clean|disposable) ;;
         *)
+            keep_class "$wt" dirty
             echo "WARN clean-garden: $label holds ignored files that may be user data ($ig) — kept ($wt)" >&2
             note_stuck "$wt" "detached, and the worktree holds ignored files that may be user data"
             SKIPPED=$((SKIPPED+1)); return 0 ;;
     esac
+    if ! tip_preserved - "$head"; then
+        keep_class "$wt" unpushed
+        log "  keep $label (commits on no remote and not on main): $wt"
+        [ -z "$ONLY_TARGET" ] || echo "WARN clean-garden: $label has commits on no remote and not on main — kept ($wt)" >&2
+        return 0
+    fi
     if [ -z "$(git -C "$PRIMARY_WORKTREE" for-each-ref --contains "$head" --count=1 --format=x refs/heads refs/remotes refs/tags 2>/dev/null)" ]; then
         pin="refs/heads/wip/detached-${head:0:12}"
     fi
@@ -1404,39 +1542,66 @@ branch_in_fresh_lock_doc() {
 }
 
 reclaim_parked() {
-    local wt="$1" br="$2" locked="$3" br_tip unpushed ig
+    local wt="$1" br="$2" locked="$3" br_tip unpushed
     [ -z "$ONLY_TARGET" ] || return 0
     [ "$HAVE_FORGE" -eq 1 ] && [ "$FORGE_KIND" = "github" ] && [ "$ORIGIN_PR_CACHE_OK" -eq 1 ] || return 0
     case "$PR_STATE" in closed|none|merged) ;; *) return 0 ;; esac
     if [ "$locked" -eq 1 ] || worktree_held "$wt" "$locked" 1; then
+        keep_class "$wt" live
         log "  keep parked ${br} (${WORKTREE_HOLD:-git worktree lock}): $wt"
         return 0
     fi
     if branch_in_fresh_lock_doc "$br"; then
+        keep_class "$wt" live
         log "  keep parked $br (named by a live worker doc): $wt"
         return 0
     fi
     br_tip=$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null) || return 0
-    [ "$(classify_worktree "$wt")" = "clean" ] || return 0
-    [ "$(git -C "$wt" status --porcelain 2>/dev/null | wc -l)" -eq 0 ] || return 0
-    ig=$(stray_ignored_verdict "$wt") || ig="scanfail"
-    case "$ig" in
-        clean|disposable) ;;
-        *)
-            log "  keep parked $br (ignored files that may be user data: $ig): $wt"
-            return 0 ;;
-    esac
+    [ "$(classify_worktree "$wt")" = "clean" ] || { keep_class "$wt" dirty; return 0; }
+    [ "$(git -C "$wt" status --porcelain 2>/dev/null | wc -l)" -eq 0 ] || { keep_class "$wt" dirty; return 0; }
+    if ! superseded_ignored_ok "$wt"; then
+        keep_class "$wt" dirty
+        log "  keep parked $br (ignored files that may be user data): $wt"
+        return 0
+    fi
+    if ! tip_preserved "$br" "$br_tip"; then
+        keep_class "$wt" unpushed
+        log "  keep parked $br (commits on no remote and not on main): $wt"
+        return 0
+    fi
     unpushed=$(git -C "$PRIMARY_WORKTREE" rev-list --count "$br_tip" --not --remotes 2>/dev/null) || unpushed="?"
     if [ "$DRY_RUN" -eq 1 ]; then
+        if ! checkpoint_reclaim "$wt" "$br pr=$PR_STATE" "$br_tip"; then
+            SKIPPED=$((SKIPPED+1)); return 0
+        fi
         echo "DRY clean-garden: would reclaim parked $br ($wt); branch kept, $unpushed unpushed commit(s)"
         PRUNED=$((PRUNED+1)); return 0
     fi
     if [ "$(git -C "$wt" symbolic-ref -q HEAD 2>/dev/null)" != "refs/heads/$br" ] \
         || [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ] \
         || [ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ] \
-        || ! case "$(stray_ignored_verdict "$wt")" in clean|disposable) true ;; *) false ;; esac; then
+        || ! superseded_ignored_ok "$wt"; then
         echo "WARN clean-garden: parked $br changed during prune — kept ($wt)" >&2
         note_stuck "$wt" "parked, and the worktree changed during the prune"
+        SKIPPED=$((SKIPPED+1)); return 0
+    fi
+    if ! checkpoint_reclaim "$wt" "$br pr=$PR_STATE" "$br_tip"; then
+        note_stuck "$wt" "parked, and its reclaim checkpoint could not be written"
+        SKIPPED=$((SKIPPED+1)); return 0
+    fi
+    RESUME_HOLD_LOADED=0
+    FRESH_LOCK_DOCS_LOADED=0
+    FRESH_LOCK_DOCS_FAILED=0
+    if worktree_held "$wt" 0 0 || branch_in_fresh_lock_doc "$br"; then
+        keep_class "$wt" live
+        echo "WARN clean-garden: parked $br gained a hold during prune (${WORKTREE_HOLD:-named by a live worker doc}) — kept ($wt)" >&2
+        note_stuck "$wt" "parked, and a hold appeared during the prune"
+        SKIPPED=$((SKIPPED+1)); return 0
+    fi
+    if [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ] \
+        || [ "$(git -C "$wt" symbolic-ref -q HEAD 2>/dev/null)" != "refs/heads/$br" ]; then
+        echo "WARN clean-garden: parked $br moved during prune — kept ($wt)" >&2
+        note_stuck "$wt" "parked, and its branch moved during the prune"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
     if git -C "$PRIMARY_WORKTREE" worktree remove "$wt" >/dev/null 2>&1; then
@@ -1502,10 +1667,12 @@ reclaim_superseded() {
         return 1
     fi
     if worktree_held "$wt" 0 0; then
+        keep_class "$wt" live
         log "  keep superseded $br (${WORKTREE_HOLD}): $wt"
         return 1
     fi
     if branch_in_fresh_lock_doc "$br"; then
+        keep_class "$wt" live
         log "  keep superseded $br (named by a live worker doc): $wt"
         return 1
     fi
@@ -1544,11 +1711,15 @@ reclaim_superseded() {
 
 orphans_report() {
     local i wt br tip wt_norm label dirty live=0 alarms=0 ceiling alarm
-    ceiling=$(bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" ceiling)
     alarm=$(bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" alarm)
-    if ! live=$(bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" count --primary "$PRIMARY_WORKTREE"); then
-        echo "SWEEP-ERROR (orphans) the live worktree count is unreadable — ceiling not checked"
+    read_room
+    if [ "$ROOM_OK" -eq 1 ]; then
+        live="$ROOM_LIVE"
+        ceiling="$ROOM_CEILING"
+    else
+        echo "SWEEP-ERROR (orphans) the worktree room could not be read — CEILING not checked"
         live=0
+        ceiling=0
         alarms=1
     fi
     if [ "$HAVE_FORGE" -eq 0 ] || [ "$FORGE_KIND" != "github" ] || [ "$ORIGIN_PR_CACHE_OK" -eq 0 ]; then
@@ -1633,11 +1804,27 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             log "  skip primary: $wt"
             continue
         fi
+        if t3_tree "$wt"; then
+            keep_class "$wt" t3
+            if [ -n "$ONLY_TARGET" ]; then
+                echo "WARN clean-garden: $wt is a T3 thread worktree: only the T3 co-chief clears it" >&2
+            else
+                log "  keep T3 thread worktree (only the T3 co-chief clears it): $wt"
+            fi
+            SKIPPED=$((SKIPPED+1))
+            continue
+        fi
         if [ -z "$br" ]; then
+            if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt"; then
+                keep_class "$wt" outside
+                log "  keep detached (outside .claude/worktrees): $wt"
+                continue
+            fi
             reclaim_detached "$wt" "${WT_HEADS[$i]}" "$locked"
             continue
         fi
         if [ "$locked" -eq 1 ]; then
+            keep_class "$wt" live
             echo "WARN clean-garden: $br is locked — skipped ($wt); unlock with: git worktree unlock $wt" >&2
             SKIPPED=$((SKIPPED+1))
             if is_branch_mergeable_for_prune "$br"; then note_stuck "$wt" "merged, but the worktree is locked"; fi
@@ -1647,6 +1834,10 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         br_tip=$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null || true)
         if ! is_branch_mergeable_for_prune "$br"; then
             log "  keep (PR not merged): $br @ $wt"
+            if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt"; then
+                keep_class "$wt" outside
+                continue
+            fi
             reclaim_superseded "$wt" "$br" || reclaim_parked "$wt" "$br" "$locked"
             continue
         fi
@@ -1654,15 +1845,18 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         verdict=$(classify_worktree "$wt") || verdict="scanfail"
         case "$verdict" in
             scanfail)
+                keep_class "$wt" dirty
                 echo "WARN clean-garden: $br working-tree scan failed — skipped ($wt)" >&2
                 note_stuck "$wt" "merged, but the working-tree scan failed"
                 SKIPPED=$((SKIPPED+1)); continue ;;
             tracked)
+                keep_class "$wt" dirty
                 checkpoint_worktree "$wt" "$br" || true
                 echo "WARN clean-garden: $br has uncommitted changes — skipped ($wt)" >&2
                 note_stuck "$wt" "merged, but the worktree has uncommitted changes"
                 SKIPPED=$((SKIPPED+1)); continue ;;
             "forgotten "*)
+                keep_class "$wt" dirty
                 checkpoint_worktree "$wt" "$br" || true
                 echo "WARN clean-garden: $br has untracked files that are not known strays — skipped ($wt): ${verdict#forgotten }" >&2
                 note_stuck "$wt" "merged, but the worktree has untracked files that are not known strays"
@@ -1671,7 +1865,27 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         strays=""
         case "$verdict" in "strays "*) strays="${verdict#strays }" ;; esac
 
+        if worktree_fresh_locked "$wt"; then
+            keep_class "$wt" live
+            echo "WARN clean-garden: $br could not be safely removed ($WORKTREE_FRESH_LOCK_DETAIL) — skipped ($wt)" >&2
+            [ "$DRY_RUN" -eq 1 ] || note_stuck "$wt" "merged, but its worker still holds a FRESH queue lock"
+            SKIPPED=$((SKIPPED+1))
+            continue
+        fi
+
+        if worktree_in_use "$wt"; then
+            keep_class "$wt" live
+            echo "WARN clean-garden: $br could not be safely removed (likely in use by a live process) — skipped ($wt); $WORKTREE_INUSE_DETAIL" >&2
+            [ "$DRY_RUN" -eq 1 ] || note_stuck "$wt" "merged, but the worktree is in use by a live process"
+            SKIPPED=$((SKIPPED+1))
+            continue
+        fi
+
         if [ "$DRY_RUN" -eq 1 ]; then
+            if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ] && ! checkpoint_reclaim "$wt" "$br pr=$PR_STATE" "$br_tip"; then
+                SKIPPED=$((SKIPPED+1))
+                continue
+            fi
             if [ -n "$strays" ]; then
                 echo "DRY clean-garden: would prune $br ($wt), discarding untracked strays: $strays"
             else
@@ -1698,24 +1912,31 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             fi
         fi
 
-        if worktree_fresh_locked "$wt"; then
-            echo "WARN clean-garden: $br could not be safely removed ($WORKTREE_FRESH_LOCK_DETAIL) — skipped ($wt)" >&2
-            note_stuck "$wt" "merged, but its worker still holds a FRESH queue lock"
-            SKIPPED=$((SKIPPED+1))
-            continue
-        fi
-
-        if worktree_in_use "$wt"; then
-            echo "WARN clean-garden: $br could not be safely removed (likely in use by a live process) — skipped ($wt); $WORKTREE_INUSE_DETAIL" >&2
-            note_stuck "$wt" "merged, but the worktree is in use by a live process"
-            SKIPPED=$((SKIPPED+1))
-            continue
-        fi
-
         if [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ]; then
             echo "WARN clean-garden: $br moved during prune — kept ($wt)" >&2
             note_stuck "$wt" "merged, but its branch moved during the prune"
             SKIPPED=$((SKIPPED+1)); continue
+        fi
+
+        if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ] && ! checkpoint_reclaim "$wt" "$br pr=$PR_STATE" "$br_tip"; then
+            note_stuck "$wt" "unmerged, and its reclaim checkpoint could not be written"
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
+
+        if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ]; then
+            FRESH_LOCK_DOCS_LOADED=0
+            FRESH_LOCK_DOCS_FAILED=0
+            if worktree_fresh_locked "$wt" || worktree_in_use "$wt"; then
+                keep_class "$wt" live
+                echo "WARN clean-garden: $br gained a hold during prune — kept ($wt)" >&2
+                note_stuck "$wt" "unmerged, and a hold appeared during the prune"
+                SKIPPED=$((SKIPPED+1)); continue
+            fi
+            if [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ]; then
+                echo "WARN clean-garden: $br moved during prune — kept ($wt)" >&2
+                note_stuck "$wt" "unmerged, and its branch moved during the prune"
+                SKIPPED=$((SKIPPED+1)); continue
+            fi
         fi
 
         if git -C "$PRIMARY_WORKTREE" worktree remove ${remove_args[@]+"${remove_args[@]}"} "$wt" >/dev/null 2>&1; then
@@ -1796,7 +2017,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
                 log "  stray-sweep keep registered worktree: $stray_dir"
                 continue
             fi
-            if find "$stray_dir" -mmin -1440 -print 2>/dev/null | grep -q .; then
+            if [ -n "$(find "$stray_dir" -mmin -1440 -print -quit 2>/dev/null)" ]; then
                 log "  stray-sweep skip fresh husk: $stray_dir"
                 continue
             fi
@@ -2015,6 +2236,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
 
     echo "clean-garden: full accounting — kept worktrees"
     report_kept_worktrees
+    print_classes_line
     echo "clean-garden: full accounting — remote orphans"
     report_remote_orphans origin
     echo "clean-garden: accounting summary — $LOCAL_KEPT kept worktrees; remote branches: $REMOTE_MERGED_CLEAN MERGED-CLEAN, $REMOTE_TIP_DIFFERS TIP-DIFFERS, $REMOTE_CLOSED_UNMERGED CLOSED-UNMERGED, $REMOTE_NO_PR NO-PR"
@@ -2051,7 +2273,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
                 printf '%s\n' "$drop_cmds" >"$drop_log" 2>/dev/null || drop_log=""
             fi
             echo "  LANDED-ELSEWHERE drop commands ($(printf '%s\n' "$drop_cmds" | grep -c '^git branch') branches, first $STRAY_LIST_HEAD below${drop_log:+; full list: $drop_log}):"
-            printf '%s\n' "$drop_cmds" | awk -v n="$STRAY_LIST_HEAD" '{ print "    " $0 } /^git branch/ { if (++c >= n) exit }'
+            printf '%s\n' "$drop_cmds" | awk -v n="$STRAY_LIST_HEAD" 'done { next } { print "    " $0 } /^git branch/ { if (++c >= n) done = 1 }'
         fi
         if [ "${n_stale:-0}" -gt 0 ]; then
             echo "  STALE: no ready-to-run destructive command here on purpose — a STALE branch may carry never-landed work that merely no longer applies against main; review by hand (bash scripts/unlanded-work.sh --class STALE)."
