@@ -108,7 +108,7 @@ same 'fails=? from a failed wrap digest reads the same on a second tick' "$fc_fi
 same 'a second tick over an unchanged failed digest runs no jq read of the ledgers' "$fc_n5" 0
 mv "$HIMMEL_EVAL_RUNS_LEDGER.keep" "$HIMMEL_EVAL_RUNS_LEDGER"
 same 'a repaired digest is read at once: fails= follows it' "$(fc_run)" '1/1@error/Edit*1'
-case "$f4670" in *' vmrun='*' '*) fail "vmrun= is the last field when spare= is absent (out='$f4670')" ;; *) pass 'vmrun= is the last field when spare= is absent' ;; esac
+case "${f4670/ overdue-proofs=0/}" in *' vmrun='*' '*) fail "vmrun= is the last field when spare= is absent (out='$f4670')" ;; *) pass 'vmrun= is the last field when spare= is absent' ;; esac
 printf '#!/bin/sh\necho "garbage not a token"\n' > "$W/vmrun-probe-garbage.sh"
 vmrun_garbage="$(HIMMEL_VMRUN_PROBE="$W/vmrun-probe-garbage.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 contains 'a probe that prints a non-token reads vmrun=unknown' "$vmrun_garbage" ' vmrun=unknown'

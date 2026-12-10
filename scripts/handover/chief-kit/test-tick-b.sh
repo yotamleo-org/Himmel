@@ -646,7 +646,7 @@ printf '%s\n' "${STUB_SPARE-seven_day_reset_in=?  unspent_at_reset=?}"
 STUB
 spare_has() { case "$2" in *' spare='*) fail "$1 (out='$2')" ;; *) pass "$1" ;; esac; }
 spare_out="$(HIMMEL_SUITE_SEMAPHORE_DIR="$W/sem" STUB_SPARE='seven_day_reset_in=6.4h unspent_at_reset=33.7' bash "$SUT")"
-contains 'spare= shows when spare >= 10 and reset <= 24h' "$spare_out" ' fails=? vmrun=off spare=33@6h'
+contains 'spare= shows when spare >= 10 and reset <= 24h' "$spare_out" ' fails=? vmrun=off overdue-proofs=0 spare=33@6h'
 spare_has 'spare= is absent below the spare threshold' "$(STUB_SPARE='seven_day_reset_in=6.4h unspent_at_reset=9.9' bash "$SUT")"
 spare_has 'spare= is absent when the reset is more than 24h out' "$(STUB_SPARE='seven_day_reset_in=24.5h unspent_at_reset=60.0' bash "$SUT")"
 spare_has 'spare= is absent when the monitor reads ?' "$(STUB_SPARE='seven_day_reset_in=? unspent_at_reset=?' bash "$SUT")"
@@ -1003,7 +1003,7 @@ STUB
     cut_exit() { [ "$(cat "$W/cut/rc")" = 0 ] && pass "(8843) $1 exits 0" || fail "(8843) $1 exits $(cat "$W/cut/rc")"; }
     cut_healthy="$(cut_tick | sed 's/cheap-red:[0-9]*s/cheap-red:Ns/')"
     cut_exit 'a healthy tick'
-    case "$cut_healthy" in *' residual-cap=v1.1.3:16 open=v1.1.3:16 rm-queue=1,10m crfirst=#3101:cheap-red:Ns') pass '(8843) a healthy tick ends in the residual-cap, open, rm-queue and crfirst fields' ;; *) fail "(8843) a healthy tick changed its residual-cap, open, rm-queue or crfirst fields: $cut_healthy" ;; esac
+    case "$cut_healthy" in *' residual-cap=v1.1.3:16 open=v1.1.3:16 close-tracks=? overdue-proofs=0 rm-queue=1,10m crfirst=#3101:cheap-red:Ns') pass '(8843) a healthy tick ends in the residual-cap, open, close-tracks, overdue-proofs, rm-queue and crfirst fields' ;; *) fail "(8843) a healthy tick changed its residual-cap, open, close-tracks, overdue-proofs, rm-queue or crfirst fields: $cut_healthy" ;; esac
     cut_verbose="$(cut_tick --verbose)"
     cut_exit 'a healthy verbose tick'
     contains '(8843) a healthy verbose tick prints the residual-cap line' "$cut_verbose" 'residual-cap: v1.1.3:16'
