@@ -30,7 +30,8 @@ else
     rel="$(tail -n +"$((start + 1))" "$ROOT/$DOC" | grep -n '^## ' | head -n 1 | cut -d: -f1)"
     if [ -n "$rel" ]; then end="$((start + rel - 1))"; else end="$((total + 1))"; fi
     names="$(sed -n "$((start + 1)),${end}p" "$ROOT/$DOC" | grep -v -x -F -- "$EXEMPT_LINE" \
-        | grep -o -E '(^|[^a-z0-9_])(pull_request_|unwatch_|watch_|ci_)[a-z0-9_]+' | sed -E 's/^[^a-z]//' | sort -u)" || true
+        | sed -E 's/mcp__[a-z0-9-]+__//g' | grep -o -E '[a-z0-9_]+' \
+        | grep -E 'pull_request[a-z0-9_]*[a-z0-9]$|^(unwatch_|watch_|ci_)[a-z0-9_]*[a-z0-9]$' | sort -u)"
     for n in $names; do
         case "$ALLOWED" in *" $n "*) ;; *) finding "$DOC:$start: section names $n, which is not in the live tool list ($ALLOWED_SOURCE)" ;; esac
     done

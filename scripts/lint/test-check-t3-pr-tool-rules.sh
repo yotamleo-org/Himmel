@@ -71,6 +71,18 @@ awk -v h="$HEADING" '{print} $0 == h {print ""; print "Also try `ci_status` or `
 run
 if [ "$RC" -eq 1 ] && has "ci_status" && has "watch_pull_requests"; then pass "unknown ci_ and watch_ names -> 1"; else fail "ci/watch exit $RC: $OUT"; fi
 
+for bad in 'mcp__t3-code__pull_request_foo' 'read_pull_request_guides' 'unlink_pull_request_all' 'write_pull_request_x'; do
+    fresh
+    awk -v h="$HEADING" -v b="$bad" '{print} $0 == h {print ""; print "Also try `" b "`."}' "$REPO/$DOC" > "$T/w/$DOC"
+    run
+    if [ "$RC" -eq 1 ] && has "${bad#mcp__t3-code__}"; then pass "unknown name in the section -> 1: $bad"; else fail "$bad exit $RC: $OUT"; fi
+done
+
+fresh
+awk -v h="$HEADING" '{print} $0 == h {print ""; print "Live: `mcp__t3-code__ci_logs`, `read_pull_request_guide`, `link_pull_requests`."}' "$REPO/$DOC" > "$T/w/$DOC"
+run
+if [ "$RC" -eq 0 ]; then pass "qualified and prefixed live names -> 0"; else fail "live names exit $RC: $OUT"; fi
+
 fresh
 # shellcheck disable=SC2016
 sentence="$(grep -F 'There is no `pull_request_get`' "$REPO/$DOC")"
