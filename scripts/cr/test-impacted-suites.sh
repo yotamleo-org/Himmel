@@ -1718,6 +1718,10 @@ tv_mk marketplace/plugins/pstack/skills/statechart/scripts/test/render.test.ts
 tv_mk marketplace/plugins/pstack/skills/statechart/scripts/new-file.ts
 tv_mk scripts/unrelated/foo.sh
 tv_mk docs/notes.md
+TI_AS=scripts/ci/test-check-no-absent-search-tools.sh
+tv_mk "$TI_AS" '# fixture: names no scanned file'
+tv_mk .claude/agents/judge.md
+tv_mk scripts/hooks/fixture-hook.sh
 mkdir -p "$TV/scripts/ci"
 [ ! -f "$TI_MANIFEST" ] || cp "$TI_MANIFEST" "$TV/scripts/ci/tree-invariant-suites.txt"
 git -C "$TV" add -A
@@ -1751,6 +1755,15 @@ if ! grepq "$out" -Fx "$TI_EC" && ! grepq "$out" -Fx "$TI_MC" && ! grepq "$out" 
 tv_change docs/notes.md
 out="$(tv_is "$tv_range")"
 if ! grepq "$out" -Fx "$TI_EC" && ! grepq "$out" -Fx "$TI_MC"; then pass "TI6 a path outside the manifest's regexes adds no suite"; else fail "TI6 outside path: $out"; fi
+tv_change .claude/agents/judge.md
+out="$(tv_is "$tv_range")"
+if grepq "$out" -Fx "$TI_AS"; then pass "TI6a an agent file changed selects test-check-no-absent-search-tools.sh"; else fail "TI6a agent file: $out"; fi
+tv_change scripts/hooks/fixture-hook.sh
+out="$(tv_is "$tv_range")"
+if grepq "$out" -Fx "$TI_AS"; then pass "TI6b a hook script changed selects test-check-no-absent-search-tools.sh"; else fail "TI6b hook script: $out"; fi
+tv_change scripts/unrelated/foo.sh
+out="$(tv_is "$tv_range")"
+if ! grepq "$out" -Fx "$TI_AS"; then pass "TI6c negative control: an unrelated file does not select test-check-no-absent-search-tools.sh"; else fail "TI6c unrelated path: $out"; fi
 ti_re() { awk -F '\t' -v s="$1" '$1 == s { print $2 }' "$TI_MANIFEST" 2>/dev/null; }
 ti_ec_re="$(ti_re "$TI_EC")"
 ti_miss=""
