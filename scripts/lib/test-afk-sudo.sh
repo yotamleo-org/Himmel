@@ -1759,6 +1759,7 @@ done
 
 echo "== quoted multi-word flag values, both redactors on one fixture set =="
 TAB=$(printf '\t')
+[ -r "$REPO_ROOT/scripts/lib/redact-flag-fixtures.tsv" ] || fail "the shared fixture file is readable"
 while IFS="$TAB" read -r fin fwant; do
     case "$fin" in ''|'#'*) continue ;; esac
     hook=$(bash -c '. "$1" && redact "$2"' _ "$tmp/redact.sh" "$fin")
