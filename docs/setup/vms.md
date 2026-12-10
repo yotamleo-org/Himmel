@@ -171,7 +171,7 @@ failure (exit `2`).
 
 Under `--profile all` the seed step also drops executable stubs at
 `~/.local/bin/qmd` and `~/.local/bin/graphify`. `suite-ready-v4` ships neither
-tool, and arming the qmd and graphmap cadences needs both on `PATH`; without
+tool, and scheduling the qmd and graphmap cadences needs both on `PATH`; without
 them the install exits 1 before any crontab line exists. With
 the stubs both installs succeed, the harness captures `crontab -l` at
 inventory B, and `cadence-crontab-armed-at-B` (direction `precondition`)
@@ -186,7 +186,7 @@ into inventory A, so the uninstall must leave them alone:
 `user-stub-<tool>-survives` (direction `too-much`, group `stub`) fails if either
 is removed, and neither counts as himmel residue.
 
-**Limit:** the stubs prove that a cadence arms and disarms. They do not prove
+**Limit:** the stubs prove that a cadence is scheduled and removed. They do not prove
 that a cadence run works, because the real qmd needs the fork build plus about
 2.1GB of models.
 
@@ -483,7 +483,7 @@ bash scripts/vm/vm-maintain-cadence.sh disarm
 
 `run` takes the VMs one at a time (default `ubuntu_new`, or the comma list in `VM_MAINTAIN_VMS`). For each it runs `vm-maintain.sh run`, which scans for host secrets before power off and never takes `--no-secret-scan` here, then `vm-maintain.sh probe`, which prints the exact login command of each expired CLI and pages the operator once per CLI. A VM another worker holds past `VMCAD_LOCK_WAIT` seconds (default 1800) is skipped with a line and retried on the next pass. A failed step stops the pass with `CADENCE FAILED vm-maintain <vm> <step>` and one page; the station update does not run. After the VMs it runs `scripts/himmel-update.sh`, whose VM-proof gate still applies, and a package that needs `sudo` prints its command instead of running it. While any worker is live it does nothing and logs `DEFERRED station-update`; a held chief lock and a provably dead lock do not count, and a failed census counts as live. A failed update is `CADENCE FAILED station-update`.
 
-`arm` installs one crontab entry (default Sunday 03:30) and a runner that carries `PATH` and the handover root; nothing runs until you arm it. `status` shows whether it is armed and when it last ran; `disarm` removes only this entry. The last pass is in `~/.himmel/state/vm-maintain/cadence-last-run.log`.
+`arm` installs one crontab entry (default Sunday 03:30) and a runner that carries `PATH` and the handover root; nothing runs until you schedule it. `status` shows whether it is scheduled and when it last ran; `disarm` removes only this entry. The last pass is in `~/.himmel/state/vm-maintain/cadence-last-run.log`.
 
 ### Connect
 

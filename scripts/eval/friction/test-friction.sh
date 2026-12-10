@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2030,SC2031
 # scripts/eval/friction/test-friction.sh - suite for friction.py.
 # Fixture clock: --now 2026-10-08T00:00:00Z, 7-day window. The 2026-01-01 row is outside it.
 set -u
@@ -115,6 +116,32 @@ python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --proj
 eq "future-window tool calls: record run exits 0" "$?" "0"
 eq "ledger row: tool calls exclude results after --now across transcripts" \
   "$(python3 -I -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline())["metrics"].get("tool_calls"))' "$L6")" "4"
+
+FCF="$TMP/fconf"; mkdir -p "$FCF/root-only" "$FCF/both" "$FCF/empty" "$FCF/home" "$FCF/owned-empty"
+printf 'HANDOVER_DIR=/srv/froot   # note\n' >"$FCF/root-only/himmel.conf"
+printf 'HANDOVER_DIR=/srv/froot   # note\nUSER_SLUG=fslug   # note\n' >"$FCF/both/himmel.conf"
+FPY="$(command -v python3)"
+fdocs() {
+  ( cd "$FCF" && unset HANDOVER_DIR USER_SLUG; [ -z "${F_ENV_ROOT:-}" ] || export HANDOVER_DIR="$F_ENV_ROOT"
+    export HOME="$FCF/home" HIMMEL_CONFIG_DIR="$1"
+    "$FPY" -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import friction; print(friction.default_docs())' "$HERE" 2>/dev/null )
+}
+eq "default_docs: conf root and conf slug" "$(fdocs "$FCF/both")" "/srv/froot/fslug/himmel"
+eq "default_docs: a conf root with no slug keeps the yotamleo default" "$(fdocs "$FCF/root-only")" "/srv/froot/yotamleo/himmel"
+eq "default_docs: an env root wins over the conf" "$(F_ENV_ROOT=/srv/fenv fdocs "$FCF/both")" "/srv/fenv/fslug/himmel"
+eq "default_docs: neither set gives the old default" "$(fdocs "$FCF/empty")" "$FCF/home/Documents/luna/handovers/yotamleo/himmel"
+OUT7="$TMP/out7.json"
+( cd "$FCF" && unset HANDOVER_DIR USER_SLUG; export HIMMEL_CONFIG_DIR="$FCF/both"
+  python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$FIX/proj" --docs "$FIX/docs" --json "$OUT7" --md "$TMP/out7.md" >/dev/null 2>&1 )
+eq "an explicit --docs wins over the conf" "$(python3 -I -c 'import json,sys; print(sum(r["doc_blocks"] for r in json.load(open(sys.argv[1]))["doc_classes"]))' "$OUT7")" "2"
+( cd "$FCF" && unset HANDOVER_DIR USER_SLUG; env PATH="$FCF/owned-empty" HOME="$FCF/home" HIMMEL_CONFIG_DIR="$FCF/both" "$FPY" -I -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import friction
+sys.stderr.write("--\n")
+friction.default_docs()' "$HERE" 2>"$TMP/imp.err" )
+eq "import: friction.py written under a PATH without bash writes nothing to stderr" "$(sed -n '/^--$/q;p' "$TMP/imp.err")" ""
+eq "import: only the default_docs() call writes the station_conf line" "$(sed -n '/^--$/,$p' "$TMP/imp.err" | grep -c '^station_conf: could not read')" "2"
 
 echo "friction: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

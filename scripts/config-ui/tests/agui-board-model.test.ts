@@ -3,6 +3,7 @@
 import { test, expect } from "bun:test";
 import { join } from "node:path";
 import { applyKey, briefNext, BRIEF_IDLE, ciCount, failKind, incomingQueueView, joinBoard, needsShown, normalizeBoard, openAt, parseView, STAGES, stageSegments, viewHash, type Board, type BoardWorker, type Drawer } from "../agui-web/src/board-model";
+import * as fleetModel from "../agui-web/src/fleet-model";
 import type { Row } from "../agui-web/src/fleet-model";
 const KP = "HIMMEL";
 const PFX_H = "HIMMEL";
@@ -302,4 +303,14 @@ test("IncomingQueue: rendered markup escapes title, priority, reason and doc; no
   expect(unknown).toContain("incoming unknown: a worker or open-PR read failed");
   expect(none).toBe("");
   expect(failed).toContain("queue unavailable — &lt;u&gt;down&lt;/u&gt;");
+});
+
+const consoleRow = (name: string, startedAt: number): Row => ({ name, role: "console", state: "running", live: true, runtime: { startedAt, endedAt: null, elapsedMs: 0 } } as Row);
+
+test("12527: the board's chief is the one the selection names, else the registered T3 chief, else the newest live local console", () => {
+  const rows = [consoleRow("old", 1), consoleRow("new", 9)];
+  expect((fleetModel as any).boardChiefOf(rows, "chief-neon", null)).toBe("chief-neon");
+  expect((fleetModel as any).boardChiefOf(rows, "chief-neon", "old")).toBe("old");
+  expect((fleetModel as any).boardChiefOf(rows, null, null)).toBe("new");
+  expect((fleetModel as any).boardChiefOf([], null, null)).toBeNull();
 });

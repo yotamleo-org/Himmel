@@ -506,5 +506,49 @@ minerva_hits=$(cd "$ROOT" && grep -n -i -H 'ponytail' marketplace/plugins/himmel
 if [ -n "$minerva_hits" ]; then printf '%s\n' "$minerva_hits"; bad "the minerva skill or a charter names the retired ponytail marker or a file is missing (listed above)"
 else ok "the minerva skill and its charters name the ceilings ledger, not the retired marker"; fi
 
+bad_marketplace_add() {
+  while IFS= read -r f; do
+    awk -v f="$f" '
+      /fails/ { next }
+      {
+        s = $0
+        while (match(s, /marketplace add[ \t]+/)) {
+          s = substr(s, RSTART + RLENGTH); tok = s
+          sub(/^[`"\x27(]+/, "", tok); sub(/[ \t`"\x27)].*$/, "", tok)
+          low = tolower(tok)
+          if (low ~ /(^|\/)yotamleo(-org)?\/himmel(\.git)?$/ || (tok ~ /^(\/|~\/|\.\/|\.\.\/)/ && tok !~ /\/marketplace\/?$/))
+            { print f ":" NR ":" $0; break }
+        }
+      }' "$1/$f" 2> /dev/null
+  done
+}
+
+mkdir "$tmp/ma"
+# shellcheck disable=SC2016
+printf '%s\n' '/plugin marketplace add yotamleo-org/Himmel' 'run `claude plugin marketplace add yotamleo/himmel` now' \
+  'marketplace add https://github.com/yotamleo-org/Himmel' 'marketplace add ~/src/himmel' > "$tmp/ma/bad.md"
+# shellcheck disable=SC2016
+printf '%s\n' '/plugin marketplace add /path/to/Himmel/marketplace' 'claude plugin marketplace add kepano/obsidian-skills' \
+  '(`codex plugin marketplace add` / `codex plugin add`)' \
+  '(`/plugin marketplace add yotamleo-org/Himmel`) fails with "Marketplace file not found"' > "$tmp/ma/good.md"
+ma_hits=$(printf '%s\n' bad.md good.md | bad_marketplace_add "$tmp/ma")
+for n in 1 2 3 4; do
+  case $ma_hits in *"bad.md:$n:"*) ok "marketplace-add check flags bad.md line $n" ;; *) bad "marketplace-add check misses bad.md line $n" ;; esac
+done
+case $ma_hits in *good.md*) bad "marketplace-add check flags a form that resolves or an explanation" ;; *) ok "marketplace-add check passes the working forms and the explanation" ;; esac
+
+git -C "$ROOT" ls-files '*.md' '*.mdx' '*.html' '*.astro' > "$tmp/ma-pages" || : > "$tmp/ma-pages"
+ma_found=$(bad_marketplace_add "$ROOT" < "$tmp/ma-pages")
+if [ ! -s "$tmp/ma-pages" ]; then
+  bad "no tracked page list for the marketplace-add check: git ls-files failed or found nothing"
+else
+  if [ -n "$ma_found" ]; then
+    printf '%s\n' "$ma_found"
+    bad "a page tells the reader to run marketplace add on a form that fails (listed above): the manifest lives in marketplace/, so register <clone>/marketplace"
+  else
+    ok "no page names a marketplace add that fails for this repo"
+  fi
+fi
+
 echo "# pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

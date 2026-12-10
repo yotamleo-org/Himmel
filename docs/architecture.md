@@ -152,7 +152,7 @@ flowchart TD
 
     subgraph C["continuity across sessions"]
         QL["scripts/handover/queue-lock.sh<br/>ONE writer per queue.<br/>Lock is a DIRECTORY (atomic mkdir);<br/>release needs the printed release-token"]
-        AR["scripts/handover/arm-resume.sh<br/>a scheduled launch (arming) through at / crontab;<br/>dedupes per handover, self-deletes its own slot"]
+        AR["scripts/handover/arm-resume.sh<br/>a scheduled launch through at / crontab;<br/>dedupes per handover, self-deletes its own slot"]
         RES["/handover-resume · /handover-resume-armed<br/>scripts/handover/resume*.sh"]
         NEXT["next session — reads the same markdown,<br/>resumes at the recorded stop point"]
         QL --> AR --> NEXT
@@ -169,7 +169,7 @@ flowchart TD
 **The invariant that makes it work.** One worker is one file: state and orders
 never split across two documents, so a resuming session cannot read half the
 picture. The queue lock is structural rather than advisory because prose
-coordination between two armed sessions failed three ways in one night. The
+coordination between two unattended sessions failed three ways in one night. The
 escalation is recorded in `scripts/handover/queue-lock.sh`'s own header.
 
 Full flows and the resolver contract:

@@ -29,7 +29,7 @@ import { readRollupWithJob } from "./rollup";
 import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
 import { readT3ToolRowsAsync } from "./t3-tool-health";
-import { fileReader, liveBoards, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
+import { fileReader, liveBoards, readActiveChief, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
 import { readReviewers } from "./reviewers";
 import { eligibleFromInventory, readToolInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
@@ -717,7 +717,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const mergedIn = (a: number, b: number) => { const k = `${a}:${b}`; if (!memo.has(k)) memo.set(k, readMerged(env, root, a, b)); return memo.get(k)!; };
         const rs = readReports();
         const opts = "report_day" in rs.body ? optsOf(rs.body) : undefined;
-        const snap = await tickShifts({ root: handover, file, now: at, opts, readOnly, merged: mergedIn, boards: shiftBoards(handover) });
+        const snap = await tickShifts({ root: handover, file, now: at, opts, readOnly, chief: readActiveChief(env), merged: mergedIn, boards: shiftBoards(handover) });
         const rows = readShifts(file);
         const win = id === null ? null : rows.find((r) => r.id === id);
         const from = win ? Date.parse(win.opened) : snap.state.open?.opened ?? (rows.length ? Date.parse(rows[rows.length - 1].opened) : at - 86_400_000);

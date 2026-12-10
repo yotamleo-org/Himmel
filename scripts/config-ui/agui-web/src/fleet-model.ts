@@ -87,11 +87,55 @@ export type T3Thread = {
   provider: string | null; model: string | null; ageMin: number; idleMin: number; pullRequests: number; backgroundTasks: number; pids: number[];
 };
 export type T3Counts = { total: number; byProvider: Record<string, number>; byRole: Record<string, number>; byProviderRole: Record<string, Record<string, number>> };
+export type T3Role = "chief" | "sub-chief" | "builder" | "judge" | "maintainer";
+export type T3Node = {
+  threadId: string; parent: string | null; title: string; role: T3Role; state: "running" | "waiting" | "blocked";
+  instance: string | null; model: string | null; ageMin: number; idleMin: number; ticket: string | null;
+  prs: { number: number; url: string | null; open: boolean }[];
+};
+export type T3Tree = { chief: { id: string; threadId: string | null; doc?: string | null } | null; nodes: T3Node[] };
+export type T3Roll = { running: number; idle: number; judges: number; maintainers: number; openPrs: number; waitingGo: number; total: number };
+export type T3Group = { node: T3Node; subs: { node: T3Node; leaves: T3Node[]; roll: T3Roll }[]; direct: T3Node[]; roll: T3Roll };
+
+const rollOf = (leaves: T3Node[]): T3Roll => {
+  const workers = leaves.filter((n) => n.role === "builder" || n.role === "maintainer");
+  const open = (n: T3Node) => n.prs.filter((p) => p.open);
+  return {
+    running: workers.filter((n) => n.state === "running").length, idle: workers.filter((n) => n.state !== "running").length,
+    judges: leaves.filter((n) => n.role === "judge").length, maintainers: leaves.filter((n) => n.role === "maintainer").length,
+    openPrs: new Set(leaves.flatMap((n) => open(n).map((p) => p.number))).size,
+    waitingGo: workers.filter((n) => n.state === "waiting" && open(n).length > 0).length, total: leaves.length,
+  };
+};
+export function t3Board(tree: T3Tree | null): { active: T3Group[]; past: T3Group[]; loose: T3Node[]; total: number } {
+  if (!tree) return { active: [], past: [], loose: [], total: 0 };
+  const wanted = tree.chief?.threadId ?? null;
+  const lifted = wanted ? tree.nodes.find((n) => n.threadId === wanted && n.parent) ?? null : null;
+  const kids = new Map<string, T3Node[]>();
+  for (const n of tree.nodes) if (n.parent && n !== lifted) kids.set(n.parent, [...(kids.get(n.parent) ?? []), n]);  const below = (id: string, seen = new Set<string>()): T3Node[] =>
+    (kids.get(id) ?? []).flatMap((k) => (seen.has(k.threadId) ? [] : (seen.add(k.threadId), [k, ...below(k.threadId, seen)])));
+  const group = (node: T3Node): T3Group => {
+    const own = kids.get(node.threadId) ?? [];
+    const subs = own.filter((k) => k.role === "sub-chief").map((s) => { const leaves = below(s.threadId); return { node: s, leaves, roll: rollOf(leaves) }; });
+    const direct = own.filter((k) => k.role !== "sub-chief").flatMap((k) => [k, ...below(k.threadId)]);
+    return { node, subs, direct, roll: rollOf([...subs.flatMap((s) => s.leaves), ...direct]) };
+  };
+  const roots = tree.nodes.filter((n) => !n.parent);
+  const chiefs = roots.filter((n) => n.role === "chief");
+  const active = lifted ? [lifted] : tree.chief ? chiefs.filter((n) => n.threadId === wanted) : chiefs;
+  const past = tree.chief ? chiefs.filter((n) => n.threadId !== wanted) : [];
+  return { active: active.map(group), past: past.map(group), loose: roots.filter((n) => n.role !== "chief"), total: tree.nodes.length };
+}
+export const t3Visible = (f: { lanes: string[] }) => !f.lanes.length || f.lanes.includes("t3");
+export const activeBoardName = (tree: T3Tree | null): string | null => tree?.chief?.doc || tree?.chief?.id || null;
+export function boardChiefOf(rows: Row[], active: string | null, selected: string | null): string | null {
+  return selected ?? active ?? rows.filter((r) => r.role === "console" && isLive(r)).sort((a, b) => (b.runtime?.startedAt ?? 0) - (a.runtime?.startedAt ?? 0))[0]?.name ?? null;
+}
 export type Filters = { lanes: string[]; states: string[]; text: string };
 export const NO_FILTERS: Filters = { lanes: [], states: [], text: "" };
 export type FleetSections = {
   attention: Record<AttentionOwner, Attention[]>; orphans: Attention[]; processOrphans: ProcessOrphan[]; waits: ProcessOrphan[];
-  running: { console: Row | null; showConsole: boolean; rows: Row[] }[]; cadences: Row[];
+  running: { console: Row | null; showConsole: boolean; rows: Row[] }[]; pastChiefs: { console: Row | null; showConsole: boolean; rows: Row[] }[]; cadences: Row[];
   finished: { row: Row; hops: Row[] }[]; hops: Record<string, Row[]>;
   counts: { running: number; waiting: number; attention: number; orphaned: number; finished: number; shown: number; live: number; total: number };
 };
@@ -112,7 +156,7 @@ export function cloudPhase(r: Row, rows: Row[]): string {
   }
 }
 
-export function fleetSections(all: Row[], selected: string | null = null, filters: Filters = NO_FILTERS, procs: ProcessOrphan[] = []): FleetSections {
+export function fleetSections(all: Row[], selected: string | null = null, filters: Filters = NO_FILTERS, procs: ProcessOrphan[] = [], activeChief: string | null = null): FleetSections {
   const rows = visibleRows(all);
   const liveConsole = (name: string | null) => !!name && rows.some((c) => c.role === "console" && c.name === name && isLive(c));
   const finished = (r: Row) => !isLive(r) || (r.role === "cloud" && !liveConsole(chiefOf(r, rows)));
@@ -138,17 +182,20 @@ export function fleetSections(all: Row[], selected: string | null = null, filter
     a.w[0] - b.w[0] || newest(recency(a.r), recency(b.r)) || byName(a.r, b.r);
 
   const running = rows.filter((r) => !finished(r) && !orphanOf(r) && mine(r)).sort(siblingOrder);
-  const groups: FleetSections["running"] = running.filter((r) => r.role === "console")
+  const chiefGroups: FleetSections["running"] = running.filter((r) => r.role === "console")
     .sort((a, b) => newest(recency(a), recency(b)) || byName(a, b))
     .map((c) => ({ console: c, showConsole: shown(c), rows: running.filter((r) => r.role !== "console" && !r.cadence && chiefOf(r, rows) === c.name && shown(r)) }))
     .filter((g) => g.showConsole || g.rows.length > 0);
+  const superseded = (g: FleetSections["running"][number]) => !!activeChief && !selected && g.console !== null && g.console.name !== activeChief;
+  const groups = chiefGroups.filter((g) => !superseded(g));
+  const pastChiefs = chiefGroups.filter(superseded);
   const cadences = running.filter((r) => r.cadence && r.role !== "console" && shown(r));
   const rest = running.filter((r) => r.role !== "console" && !r.cadence && !liveConsole(chiefOf(r, rows)) && shown(r));
   if (rest.length) groups.push({ console: null, showConsole: false, rows: rest });
 
   const done = rows.filter((r) => finished(r) && shown(r)).sort(finishedOrder);
   const hops: Record<string, Row[]> = {};
-  const liveHop = new Map(groups.flatMap((g) => g.rows).flatMap((r) => { const k = chainKey(r.name); return k ? [[k, r.name] as const] : []; }));
+  const liveHop = new Map([...pastChiefs, ...groups].flatMap((g) => g.rows).flatMap((r) => { const k = chainKey(r.name); return k ? [[k, r.name] as const] : []; }));
   const chiefs = new Set(done.filter((r) => r.role === "console").map((r) => r.name));
   const rootOf = (r: Row) => {
     let n = r.name;
@@ -184,9 +231,9 @@ export function fleetSections(all: Row[], selected: string | null = null, filter
     && (!text || [p.owner, shortName(p.owner), String(p.pid)].some((s) => s.toLowerCase().includes(text)));
   const processOrphans = procs.filter((p) => p.kind !== "wait" && p.kind !== "t3" && procShown(p) && (!filters.states.length || filters.states.includes("orphaned")));
   const waits = procs.filter((p) => p.kind === "wait" && procShown(p) && !filters.states.length);
-  const live = [...groups.flatMap((g) => [...(g.showConsole && g.console ? [g.console] : []), ...g.rows]), ...cadences];
+  const live = [...[...groups, ...pastChiefs].flatMap((g) => [...(g.showConsole && g.console ? [g.console] : []), ...g.rows]), ...cadences];
   return {
-    attention, orphans, processOrphans, waits, running: groups, cadences, finished: finishedEntries, hops,
+    attention, orphans, processOrphans, waits, running: groups, pastChiefs, cadences, finished: finishedEntries, hops,
     counts: {
       running: live.filter((r) => r.state === "running").length, waiting: live.filter((r) => r.state === "waiting for GO").length,
       attention: attention.operator.length + attention.chief.length, orphaned: orphans.length + processOrphans.length, finished: finishedEntries.length,
@@ -200,9 +247,9 @@ export function chiefCounts(rows: Row[], chief: string, procs: ProcessOrphan[] =
   return { running: c.running, go: c.waiting, attention: c.attention, orphaned: c.orphaned };
 }
 
-export function filterCount(rows: Row[], f: Filters, procs: ProcessOrphan[] = []): number {
+export function filterCount(rows: Row[], f: Filters, procs: ProcessOrphan[] = [], t3 = 0): number {
   const s = fleetSections(rows, null, f, procs);
-  return s.counts.live + (f.states.includes("orphaned") ? s.processOrphans.length : 0);
+  return s.counts.live + (f.states.includes("orphaned") ? s.processOrphans.length : 0) + (f.lanes.includes("t3") ? t3 : 0);
 }
 
 export function shortName(name: string): string {

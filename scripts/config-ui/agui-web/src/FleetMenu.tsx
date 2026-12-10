@@ -3,14 +3,14 @@
 import { EMPTY_FILTERS, filtering, useFilters, type Row, type ViewFilters } from "./Fleet";
 import { filterCount, NO_FILTERS, type ProcessOrphan } from "./fleet-model";
 
-const LANES = ["native", "cloud"];
+const LANES = ["native", "cloud", "t3"];
 const STATES: [string, string][] = [["running", "running"], ["waiting", "waiting"], ["idle", "idle"], ["attention", "attention"], ["orphaned", "orphaned"]];
 const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
-export function FleetFilterBar({ rows, procs }: { rows: Row[]; procs: ProcessOrphan[] | null | undefined }) {
+export function FleetFilterBar({ rows, procs, t3 = 0 }: { rows: Row[]; procs: ProcessOrphan[] | null | undefined; t3?: number }) {
   const [f, set] = useFilters();
   const n: Record<string, number> = Object.fromEntries([
-    ...LANES.map((l) => [l, filterCount(rows, { ...NO_FILTERS, lanes: [l] }, procs ?? [])]),
+    ...LANES.map((l) => [l, filterCount(rows, { ...NO_FILTERS, lanes: [l] }, procs ?? [], t3)]),
     ...STATES.map(([s]) => [s, filterCount(rows, { ...NO_FILTERS, states: [s] }, procs ?? [])]),
   ]);
   const chip = (v: string, label: string, on: boolean, flip: (f: ViewFilters) => ViewFilters) =>

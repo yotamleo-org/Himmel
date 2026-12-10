@@ -36,12 +36,31 @@ frg_check() {
     return 0
 }
 
+frg_check_new() {
+    local root="${1-}" target="${2-}" rroot parent
+    case "$target" in
+        '') echo "fixture-root-guard: empty target" >&2; return 1 ;;
+        *$'\n'*) echo "fixture-root-guard: target is not one line" >&2; return 1 ;;
+        /*) ;;
+        *) echo "fixture-root-guard: target is not absolute: $target" >&2; return 1 ;;
+    esac
+    case "$target/" in */../*|*/./*) echo "fixture-root-guard: target has a dot segment: $target" >&2; return 1 ;; esac
+    rroot=$(canon_path "$root" 2>/dev/null) || { echo "fixture-root-guard: root unresolvable: $root" >&2; return 1; }
+    parent=$(canon_path "$(dirname "$target")" 2>/dev/null) || { echo "fixture-root-guard: parent of $target does not exist" >&2; return 1; }
+    case "$parent/" in
+        "$rroot"/*) ;;
+        *) echo "fixture-root-guard: target $target is outside $rroot" >&2; return 1 ;;
+    esac
+    if [ -e "$target" ] || [ -L "$target" ]; then echo "fixture-root-guard: $target already exists" >&2; return 1; fi
+    return 0
+}
+
 frg_make_repo() {
     local root="${1-}" name="${2-}" repo
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
     case "$name" in ''|*/*|*$'\n'*) echo "fixture-root-guard: bad fixture name" >&2; return 1 ;; esac
     repo="$root/$name"
-    if [ -e "$repo" ]; then echo "fixture-root-guard: fixture $repo already exists (reused name)" >&2; return 1; fi
+    frg_check_new "$root" "$repo" || return 1
     {
         git init -q --initial-branch=main "$repo" >/dev/null 2>&1 || {
             git init -q "$repo" >/dev/null && git -C "$repo" symbolic-ref HEAD refs/heads/main; }

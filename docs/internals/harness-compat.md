@@ -255,12 +255,12 @@ to a permission deny — those events have no permission gate, and their
 `hookSpecificOutput.additionalContext` (which Codex appends to the model's
 context), not a `permissionDecision`. **Verification scope:** the schema shape is
 confirmed against those generated schemas and the fixture proves the *adapter*
-emits it; a live Codex runtime probe of the auto-arm path (does Codex honour
+emits it; a live Codex runtime probe of the auto-relaunch path (does Codex honour
 additionalContext on PostToolUse end-to-end) is still pending. The adapter's
 `emit_context` re-emits such an exit 2 as `additionalContext` with the inbound
 `hookEventName` (unrecognised events normalise to PostToolUse so the
 `hookEventName` const stays valid), exit 0. `auto-arm-on-subagent-cap.sh` (the
-lone PostToolUse guardrail) needs this: it arms a resume and writes a snapshot
+lone PostToolUse guardrail) needs this: it schedules a resume and writes a snapshot
 during execution, then exits 2 only to feed its "write a handover now" message
 to the model.
 
@@ -296,7 +296,7 @@ The guardrails stay single-sourced — they keep working verbatim under Claude
 Code, which never invokes the adapter (only `.codex/hooks.json` does).
 `scripts/hooks/test-codex-run-hook.sh` unit-tests the wrapper, exit-2→deny
 translation, **exit-2→additionalContext for PostToolUse/SessionStart** and
-explicit `--sandbox` mode parsing. Live Codex lifecycle probes of the auto-arm
+explicit `--sandbox` mode parsing. Live Codex lifecycle probes of the auto-relaunch
 path remain a follow-up.
 
 **Setup options and caveats:**
@@ -801,9 +801,9 @@ launches dropped. The table is a snapshot from when the dispatcher shipped:
 
 | tool | before | after | chain |
 |---|---|---|---|
-| Bash | 9 entries / ~27 launches | 2 entries / ~11 | 8-chain + `.*` auto-arm |
-| Read, Grep | 2 / ~6 | 2 / ~4 | 1 + `.*` auto-arm |
-| Edit/Write family | 3 | 2 / ~5 | 2-chain + `.*` auto-arm |
+| Bash | 9 entries / ~27 launches | 2 entries / ~11 | 8-chain + `.*` auto-relaunch |
+| Read, Grep | 2 / ~6 | 2 / ~4 | 1 + `.*` auto-relaunch |
+| Edit/Write family | 3 | 2 / ~5 | 2-chain + `.*` auto-relaunch |
 
 Today `.codex/hooks.json` has a 20-member Bash chain, a 4-member Edit/Write
 chain and a 2-member Read/Grep chain, and every tool also matches three `.*`
@@ -1030,8 +1030,8 @@ that working matrix.
   Reuse ledgers; do not emulate Claude's visual statusline.
 - **Hook confidence:** file an owner ticket for no-token fixture coverage of
   individual guardrails and lifecycle events before any live Codex probe. The
-  first lifecycle case — PostToolUse auto-arm's exit-2 contract — is **resolved**: exit 2 on non-permission events now emits `additionalContext`,
-  not a bogus PreToolUse deny (see §1). Live auto-arm lifecycle probe still
+  first lifecycle case — PostToolUse auto-relaunch's exit-2 contract — is **resolved**: exit 2 on non-permission events now emits `additionalContext`,
+  not a bogus PreToolUse deny (see §1). Live auto-relaunch lifecycle probe still
   pending.
 - **Install/update confidence:** file an owner ticket for disposable VM or
   temp-config checks covering setup, update, hook trust, and uninstall before
@@ -1137,14 +1137,14 @@ over the existing shell panel, with the Codex native `/review` role decided once
 the shared context assembler lands.
 
 ### CR gate in an adopter's own repo
-An adopter arms one repo, run from himmel's **primary checkout**, with
+An adopter installs the gate on one repo, run from himmel's **primary checkout**, with
 `bash <primary-checkout>/scripts/cr/install-cr-gate.sh --target <path>`, then
 reviews by starting a session whose cwd IS that repo and running a bare
 `/pr-check` there — `/pr-check` takes no argument, ever (operator
 ruling 2026-08-31); cwd alone selects the repo under review. The installed
 `pre-push` hook has himmel's gate path **baked in at install time**, so the
 himmel checkout must stay reachable at
-that path for the hook to fire — move or delete it and every armed repo's push
+that path for the hook to fire — move or delete it and every gated repo's push
 gate fails closed with a message naming the remedy (re-run the installer);
 `--status` reports `stale`. GitHub-hosted repos only. Detail:
 [`enforcement.md`](enforcement.md#cr-gate-outside-the-himmel-checkout-adopters--upstream-prs).

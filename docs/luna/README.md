@@ -30,7 +30,7 @@ luna runs one loop: capture, ingest, link, recall.
    the inbox, and the [clip pipeline](compounding.md) files them as
    notes too.
 3. **Link.** Each night a job reads the new notes and proposes links
-   between notes that belong together. Once you arm the vault graph
+   between notes that belong together. Once you schedule the vault graph
    (`bash scripts/luna/graphmap-cadence.sh arm --luna-only`), graphify redraws the map of
    those links daily, at no model cost, and once a week also reads the
    notes for meaning.

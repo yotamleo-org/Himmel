@@ -2210,6 +2210,29 @@ record_conflicts() {
     return 0
 }
 
+STATION_RESULT="not-attempted"
+trigger_station_post_merge() {
+    local pr="$1" slog="" script="$himmel_repo/scripts/handover/chief-kit/station-sync.sh" station=()
+    STATION_RESULT="skip-repo"
+    [ "$nwo" = "$HIMMEL_PUBLIC_ORIGIN_NWO" ] || return 0
+    if [ -n "${MOG_STATION:-}" ]; then
+        station=("$MOG_STATION")
+    elif [ -f "$script" ]; then
+        station=(bash "$script")
+    else
+        STATION_RESULT="skip-no-script"; return 0
+    fi
+    slog="${MOG_STATION_LOG:-$HOME/.himmel/state/station-sync.out}"
+    mkdir -p "$(dirname "$slog")" 2>/dev/null || true  # swallow-ok: the redirect below reports an unusable log dir
+    if command -v setsid >/dev/null 2>&1; then
+        setsid "${station[@]}" --pr "$pr" >>"$slog" 2>&1 </dev/null &
+    else
+        "${station[@]}" --pr "$pr" >>"$slog" 2>&1 </dev/null &
+    fi
+    STATION_RESULT="pending"
+    return 0
+}
+
 _jira_fold_request() {
     local repo_root="$1" key="$2" jcur="$3" pr_num="$4" pr_sha="$5" what="$6" out rc=0 req decls rel cur
     decls=$(cd "$repo_root" && node scripts/jira/dist/index.js release for-project "${key%%-*}" --json 2>/dev/null) || rc=$?  # swallow-ok: rc is read below
@@ -2850,7 +2873,8 @@ if [ "$merge_rc" -ne 0 ]; then
         record_cr_threads "$pr_num"
         record_bug_origin "$pr_num"
         record_conflicts "$pr_num"
-        audit "MERGED repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 gh-exit=$merge_rc prune=$PRUNE_RESULT branch=$PRUNE_BRANCH marker=$MARKER_RESULT after-report=$AFTER_REPORT_RESULT cr=$CR_STATE jira-transition=$JIRA_AUTO_TRANSITION_RESULT cr-threads=$CR_THREADS_RESULT bug-origin=$BUG_ORIGIN_RESULT conflicts=$CONFLICTS_RESULT bucket=$BUCKET_RESULT owe=$OWE_RESULT$SOLO_TAG"
+        trigger_station_post_merge "$pr_num"
+        audit "MERGED repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 gh-exit=$merge_rc prune=$PRUNE_RESULT branch=$PRUNE_BRANCH marker=$MARKER_RESULT after-report=$AFTER_REPORT_RESULT cr=$CR_STATE jira-transition=$JIRA_AUTO_TRANSITION_RESULT cr-threads=$CR_THREADS_RESULT bug-origin=$BUG_ORIGIN_RESULT conflicts=$CONFLICTS_RESULT bucket=$BUCKET_RESULT owe=$OWE_RESULT station=$STATION_RESULT$SOLO_TAG"
         echo "merge-on-green: merged PR #$pr_num @ $sha (repo $nwo, squash); MERGED at the certified sha/base although gh exited $merge_rc: ${merge_out:-<no output>}"
         [ "$mr_fix" -eq 0 ] || main_recheck_dispatch "$nwo" "$default_branch"
         [ -z "$PRUNE_KEEP_HINT" ] || echo "$PRUNE_KEEP_HINT" >&2
@@ -2901,7 +2925,8 @@ if [ "$merge_rc" -eq 0 ]; then
         record_cr_threads "$pr_num"
         record_bug_origin "$pr_num"
         record_conflicts "$pr_num"
-        audit "MERGED repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 prune=$PRUNE_RESULT branch=$PRUNE_BRANCH marker=$MARKER_RESULT after-report=$AFTER_REPORT_RESULT cr=$CR_STATE jira-transition=$JIRA_AUTO_TRANSITION_RESULT cr-threads=$CR_THREADS_RESULT bug-origin=$BUG_ORIGIN_RESULT conflicts=$CONFLICTS_RESULT bucket=$BUCKET_RESULT owe=$OWE_RESULT$SOLO_TAG"
+        trigger_station_post_merge "$pr_num"
+        audit "MERGED repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 prune=$PRUNE_RESULT branch=$PRUNE_BRANCH marker=$MARKER_RESULT after-report=$AFTER_REPORT_RESULT cr=$CR_STATE jira-transition=$JIRA_AUTO_TRANSITION_RESULT cr-threads=$CR_THREADS_RESULT bug-origin=$BUG_ORIGIN_RESULT conflicts=$CONFLICTS_RESULT bucket=$BUCKET_RESULT owe=$OWE_RESULT station=$STATION_RESULT$SOLO_TAG"
         echo "merge-on-green: merged PR #$pr_num @ $sha (repo $nwo, squash). ${merge_out:-}"
         [ "$mr_fix" -eq 0 ] || main_recheck_dispatch "$nwo" "$default_branch"
         [ -z "$PRUNE_KEEP_HINT" ] || echo "$PRUNE_KEEP_HINT" >&2

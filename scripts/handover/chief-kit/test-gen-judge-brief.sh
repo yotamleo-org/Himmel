@@ -811,6 +811,45 @@ bp="$(jf prompt)"
 lacks "branch control: a pr spec carries no --branch" "$bp" "--branch"
 [ -e "$GMARK" ] && pass "branch control: a pr spec still writes its pending marker" || fail "branch control: no marker"
 
+CFG="$WORK/gjb-conf"; mkdir -p "$CFG/only" "$CFG/empty" "$WORK/conf-root" "$WORK/env-root" "$WORK/arg-root" "$WORK/cbash"
+printf 'HANDOVER_DIR=%s   # note\n' "$WORK/conf-root" > "$CFG/only/himmel.conf"
+REAL_BASH="$(command -v bash)"
+# shellcheck disable=SC2016
+printf '#!%s\nprintf "%%s\\n" "$*" >> "$CBASH_LOG"\nexec %s "$@"\n' "$REAL_BASH" "$REAL_BASH" > "$WORK/cbash/bash"
+chmod +x "$WORK/cbash/bash"
+gjb() {
+    local cdir="$1" bk="$2"; shift 2
+    ( unset HANDOVER_DIR USER_SLUG; [ -z "${GJB_ENV_ROOT:-}" ] || export HANDOVER_DIR="$GJB_ENV_ROOT"
+      export HIMMEL_CONFIG_DIR="$cdir" CBASH_LOG="$WORK/cbash.log" PATH="$WORK/cbash:$PATH"
+      python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --bucket "$bk" --date 2026-10-13 --scratch-root "$WORK/verdicts" "$@" ) >"$WORK/gjb.out" 2>"$WORK/gjb.err"
+    gjb_rc=$?
+}
+BDOC="ACME-3746-judge-j2599a-2026-10-13-RESUME.md"
+: > "$WORK/cbash.log"
+gjb "$CFG/only" "$WORK/gjb-b1"
+b="$(cat "$WORK/gjb-b1/$BDOC" 2>/dev/null)"
+[ "$gjb_rc" = 0 ] && pass "root-conf-only: no flag and no env, the conf root, rc 0" || fail "root-conf-only rc=$gjb_rc: $(cat "$WORK/gjb.err")"
+has "root-conf-only: the brief holds the conf root, the shell's rules cut the note" "$b" "handover root is \`$WORK/conf-root\`"
+grep -q 'load-dotenv.sh' "$WORK/cbash.log" && pass "root-conf-only: the counting bash saw the loader (control)" || fail "root-conf-only: the counting bash saw no loader call"
+GJB_ENV_ROOT="$WORK/env-root" gjb "$CFG/only" "$WORK/gjb-b2"
+b="$(cat "$WORK/gjb-b2/$BDOC" 2>/dev/null)"
+has "env wins over the conf" "$b" "handover root is \`$WORK/env-root\`"
+GJB_ENV_ROOT="$WORK/env-root" gjb "$CFG/only" "$WORK/gjb-b3" --handover-root "$WORK/arg-root"
+b="$(cat "$WORK/gjb-b3/$BDOC" 2>/dev/null)"
+has "an explicit --handover-root wins over the env and the conf" "$b" "handover root is \`$WORK/arg-root\`"
+gjb "$CFG/empty" "$WORK/gjb-b4"
+if [ "$gjb_rc" = 2 ] && grep -q 'is required' "$WORK/gjb.err"; then pass "neither set: the 'required' exit 2 is unchanged"
+else fail "neither set rc=$gjb_rc err: $(cat "$WORK/gjb.err")"; fi
+norm() { sed -E 's/Z-j[0-9a-z]+-[0-9a-f]+/NONCE/g; s/JUDGE-BRIEF: [0-9a-f]+/JUDGE-BRIEF: H/g'; }
+: > "$WORK/cbash.log"
+gjb "$CFG/only" "$WORK/gjb-b5" --dispatch-json --no-persist
+conf_dj="$(norm < "$WORK/gjb.out")"; conf_dj_rc=$gjb_rc
+gjb "$CFG/empty" "$WORK/gjb-b5" --dispatch-json --no-persist
+none_dj="$(norm < "$WORK/gjb.out")"
+[ "$conf_dj_rc" = 0 ] && [ "$gjb_rc" = 0 ] && [ -n "$conf_dj" ] && [ "$conf_dj" = "$none_dj" ] && pass "dispatch-json-conf-only: the output equals the no-conf output" || fail "dispatch-json-conf-only: rc $conf_dj_rc/$gjb_rc, outputs differ"
+grep -q 'load-dotenv.sh' "$WORK/cbash.log"; dj_grep=$?
+if [ "$dj_grep" = 1 ]; then pass "dispatch-json-conf-only: no bash call named load-dotenv.sh"; else fail "dispatch-json-conf-only: a bash call named load-dotenv.sh (grep rc $dj_grep)"; fi
+
 LINT="$HERE/proof-bar-lint.py"
 lint() { lint_out="$(printf '%s' "$1" | python3 -I "$LINT" 2>&1)"; lint_rc=$?; }
 lint '{"proofs":[{"ask":"check subagent-pin drift is zero","command":"bash scripts/x.sh","pass":".drift == 0","fail":".drift > 0"}]}'

@@ -62,10 +62,10 @@ secret store only and is never shown, logged or returned). The always-on service
 you log in at `/login`; an ad-hoc `himmelctl ui` needs no login. Each secret form shows an example value under it (a shape, never a working value).
 
 The Review tile also has a CodeRabbit step. It says what CodeRabbit is, that it is an optional add-on (himmel
-works without it), and the steps to install the GitHub App on the repo and arm the gates
+works without it), and the steps to install the GitHub App on the repo and switch on the gates
 (`git config --local himmel.coderabbit true`). The installed check runs `gh pr list` over the last 10 PRs and looks
 for a `CodeRabbit` check: seen is `installed`; not seen is `not detected` (a new install, a repo with no PRs or skipped
-reviews look the same); no `gh`, no sign-in or no remote is `not checked`. Both of those show a manual confirm. The check only reads; it never installs or arms anything.
+reviews look the same); no `gh`, no sign-in or no remote is `not checked`. Both of those show a manual confirm. The check only reads; it never installs or switches anything on.
 
 The Project scope tile has Setup choices: the handover root and the luna vault path, each prefilled from
 `~/.himmel/himmel.conf` (or marked `not set` with the default that applies) and changed through a dry run you
@@ -238,8 +238,10 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 - **How good are our reviewers?** The Health page shows the reviewer page the weekly judge-accuracy
   cadence renders: how often the codex critic, CodeRabbit and the judges are right, with ranges, the
   five open evals questions and each change with its before and after. The server serves it read-only at
-  `GET /api/reviewers` from `~/.himmel/state/review-page/review-page.md` (`REVIEW_PAGE_FILE` overrides); without the
-  file the section says "No data: no review page yet (arm scripts/eval/judge-accuracy/judge-accuracy-cadence.sh)".
+  `GET /api/reviewers`: by default it builds the report with `scripts/eval/review-page.py` from the eval and
+  CodeRabbit ledgers, and with no evidence the section says "No reviewer evidence yet". With `REVIEW_PAGE_FILE` set it
+  serves that file instead (`scripts/eval/judge-accuracy/judge-accuracy-cadence.sh` writes it, by default to
+  `~/.himmel/state/review-page/review-page.md`); without the file the section says "No review page yet".
 
 Full reference, endpoints and environment overrides:
 [scripts/config-ui/README.md](../scripts/config-ui/README.md).

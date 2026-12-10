@@ -60,7 +60,7 @@ plugin's own server, which runs only in a `claude --channels` session; stop
 the bridge before you launch one (see
 [the one-poller-per-token trap](#the-one-poller-per-token-trap)).
 
-Privileged actions (arming a resume, restarting the bridge, and other
+Privileged actions (scheduling a resume, restarting the bridge, and other
 operator-only ops) are gated behind an explicit auto-command syntax and an
 allowlisted-operator check; see the auto-action docs in
 [`internals/telegram-bridge.md`](internals/telegram-bridge.md#ws-d--auto-mode)
@@ -82,12 +82,12 @@ The first word names a chief only when that inbox already exists; otherwise
 it is part of the bare text. `/chiefs` lists live names, heartbeat timestamps,
 and bucket/project (older chiefs without launch metadata show `unknown`).
 The first word also selects a chief by a unique fragment of its name, and a
-message to an armed chief that is busy is queued rather than dropped. `/chief`, the fleet verbs and `/lockdown` accept any letter
+message to a live chief that is busy is queued rather than dropped. `/chief`, the fleet verbs and `/lockdown` accept any letter
 case and the `/verb@botname` form. `/console` and `/consoles` are not bridge verbs; they reach the session as ordinary chat.
 These bridge verbs are separate from Claude Code's commands, where `/chief` is the only name.
 
-Each chief's first waiter arm queues a DM: “Chief <name> is live — just
-send /chief <text>”. A successor announces its new identity on its first arm;
+Each chief's first waiter start queues a DM: “Chief <name> is live — just
+send /chief <text>”. A successor announces its new identity on its first start;
 restarting the same waiter does not repeat the announcement. Replying to an
 announcement, chief acknowledgement, or chief answer routes to that
 chief using the bridge's saved chat/message-id receipt, not quoted text.
@@ -122,7 +122,7 @@ file, so a line is never lost across a re-start).
 
 ### A chief that runs in a T3 Code thread
 
-A chief running in a T3 Code thread has no inbox file to arm. Register it once
+A chief running in a T3 Code thread has no inbox file to start a waiter on. Register it once
 and your Telegram replies go straight into its thread:
 
 ```bash
