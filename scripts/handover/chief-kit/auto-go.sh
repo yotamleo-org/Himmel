@@ -54,9 +54,9 @@
 #      Before those paths split, a --dry-run included, a judge dispatched for this head with no
 #      verdict yet refuses: an open judge-pending marker (go-gate.sh's go_judge_pending, written by
 #      gen-judge-brief.py --dispatch-json, answered only by that qid's verdict at this head written
-#      at or after the dispatch) gives `judge-pending:`, with a stale suffix once the marker is
-#      GO_JUDGE_PENDING_STALE_SECS old; time never clears it. The GO act reads the markers again
-#      under the exact-head lock, before it writes anything
+#      in a later second) gives `judge-pending:`, stale-suffixed after GO_JUDGE_PENDING_STALE_SECS.
+#      The GO act reads the markers again under the exact-head lock and once more after go.sh, before
+#      any send: an open or unreadable marker there deletes the GO file (escalate 5; 9 if it stays)
 #   6. cr-disposition.sh check is clean
 #   7. the chain plan: with --graph that lists the PR, chain-plan-core.sh --go-check <pr> must print
 #      GO-CHECK OK; no --graph records `no-graph` and a graph without the PR records `not-in-plan`,
@@ -89,7 +89,7 @@
 #   GO-WRITTEN <pr> <head> qid=<q> bus-failed: <why>  exit 11 (the GO file stands; the bus send
 #   SENDMESSAGE to=<session> :: <message>                      failed or had no live session or
 #                                                              token: the chief sends the message)
-#   ESCALATE auto-go <check#> <reason>                exit 10 (check 9 = the GO act refused, or a carried GO's no-op evidence cannot be staged on a disk scratch root)
+#   ESCALATE auto-go <check#> <reason>                exit 10 (check 9 = the GO act refused, a withdrawn GO file that cannot be deleted, or a carried GO's no-op evidence cannot be staged on a disk scratch root)
 # <q> is the judge qid the GO rests on, `none` for an ordinary GO.
 # Exit: 0 would-go or sent; 1 a shared library cannot be loaded (git-clean.sh, go-gate.sh,
 # handover-path.sh, go-deliver.sh) or the git environment cannot be scrubbed, the audit trail
@@ -104,9 +104,9 @@
 # Audit trail: <handover root>/<user>/<bucket>/auto-go.jsonl, append-only, one row per run:
 #   {ts, pr, head, worker, checks:[{n, result[, reason]}], qid, delta, go_file, bus,
 #    outcome:"would-go"|"escalate"|"go"}
-# qid is the judge qid the GO rests on (null for an ordinary GO), delta "none" when a GO at an
-# earlier head carried, go_file the GO file written, bus the bus record ("#7"; null when the send
-# failed). result is pass | fail | no-graph | not-in-plan (check 7 without a graph or the PR in it).
+# qid: the judge qid the GO rests on (null for an ordinary GO); delta: "none" when an earlier
+# head's GO carried; go_file: the GO file written; bus: "#7" (null when the send failed); result:
+# pass | fail | no-graph | not-in-plan (check 7). A GO's check-9 reason records the third read.
 # The target must be absent or a regular file: a symlink or a directory refuses at the start.
 #
 # This file reads no flag (check-flags.sh enforces it: it is on ci-trust-paths.txt).
@@ -430,12 +430,24 @@ QIDS=$(go_pr_qids "$VERDICTS" "$PR" "$SHA") || fail 5 "$QIDS"
 pending_check() {
     local p prc=0 pq pat page stale=""
     p=$(go_judge_pending "$ROOT/$SCOPE" "$PR" "$SHA" "$(date +%s)") || prc=$?
-    [ "$prc" -eq 0 ] || fail 5 "cannot read the judge-pending markers: $p"
+    if [ "$prc" -ne 0 ]; then
+        [ "$1" != third ] || withdraw_go "cannot read the judge-pending markers (GO withdrawn, nothing sent): $p" "judge-pending markers unreadable"
+        fail 5 "cannot read the judge-pending markers: $p"
+    fi
     [ -n "$p" ] || return 0
     read -r pq pat page _ <<< "$(printf '%s\n' "$p" | sort -k3,3nr | head -n 1)"
+    [ "$1" != third ] || withdraw_go "judge-pending: GO withdrawn, nothing sent: judge $pq was marked for head ${SHA:0:8} while the GO was being written" "judge $pq marked for head ${SHA:0:8}"
     [ "$1" != second ] || fail 5 "judge-pending: judge $pq was marked for head ${SHA:0:8} after check 5; no GO written"
     [ "$page" -lt "$GO_JUDGE_PENDING_STALE_SECS" ] || stale="; stale past 60 min, see the duty sweep"
     fail 5 "judge-pending: judge $pq was dispatched for head ${SHA:0:8} at $pat and has no verdict yet$stale"
+}
+withdraw_go() {
+    rm -f "$GO_FILE" 2>/dev/null  # swallow-ok: the existence test on the next line decides
+    if [ -e "$GO_FILE" ] || [ -L "$GO_FILE" ]; then
+        fail 9 "GO file $GO_FILE stands unsent after a failed withdraw: delete it now, silent-go-merge.sh may merge on it after 45 min ($2)"
+    fi
+    A_GOFILE=""
+    fail 5 "$1"
 }
 pending_check first
 real_go() {
@@ -683,6 +695,8 @@ A_GOFILE="$GO_FILE"
 MSG=$(gd_message "$PR" "$SHA" "$GO_FILE" "$ANCHOR" "$CONTRACT" "${CONTRACT_WHY:--}" "$TOKEN")
 SESSION=""; BUS_ERR=""; BUS_REF=""; BUS_CLASS=""
 gd_session "$WORKER_DOC" "$(gd_census "${AUTO_GO_CENSUS:-}")"
+pending_check third
+REREAD="judge-pending re-read after the GO write: none open"
 if [ "$GD_HITS" -ne 1 ]; then
     BUS_ERR="$GD_HITS live session(s) match the worker (candidates ${GD_CANDS#,})"; BUS_CLASS=no-session
 else
@@ -696,12 +710,12 @@ else
 fi
 if [ -z "$BUS_ERR" ]; then
     A_BUS="$BUS_REF"
-    add_check 9 pass
+    add_check 9 pass "$REREAD"
     write_audit go || echo "auto-go: warning - the GO is written and sent but the audit row could not be written to $AUDIT" >&2
     printf 'GO-SENT %s %s to %s bus=%s qid=%s\n' "$PR" "$SHA" "$WORKER" "$BUS_REF" "${A_QID:-none}"
     exit 0
 fi
-add_check 9 pass "GO written; bus: $(printf '%s' "$BUS_ERR" | tr '\r\n\t' '   ' | cut -c1-200)"
+add_check 9 pass "$REREAD; GO written; bus: $(printf '%s' "$BUS_ERR" | tr '\r\n\t' '   ' | cut -c1-200)"
 write_audit go || echo "auto-go: warning - the GO is written but the audit row could not be written to $AUDIT" >&2
 printf 'GO-WRITTEN %s %s qid=%s bus-failed: %s\n' "$PR" "$SHA" "${A_QID:-none}" "$(printf '%s' "$BUS_ERR" | tr '\r\n\t' '   ')"
 if gd_fallback_due "$BUS_CLASS"; then gd_sendmessage_line "${SESSION:-$(basename "$WORKER_DOC" .md)}" "$MSG"; fi
