@@ -132,7 +132,12 @@ function capture(ledgerId, { registry, env, cwd }) {
     throw new Error(`ledger ${ledgerId} rotated during ingest; retry`);
   }
   const hot = statSync(path);
-  return { ledgerId, path, manifest, hot, occurrences };
+  const prefix = prefixHash(path, Math.min(4096, manifest.hot.bytes));
+  const after = JSON.parse(readFileSync(manifestFile, 'utf8'));
+  if (after.ledger_uuid !== manifest.ledger_uuid || after.generation !== manifest.generation || after.hot.ino !== hot.ino) {
+    throw new Error(`ledger ${ledgerId} rotated during ingest; retry`);
+  }
+  return { ledgerId, path, manifest, hot, prefix, occurrences };
 }
 
 /** Atomically commit occurrence facts, rebuilt rollups and the cursor for each ledger. */
@@ -155,7 +160,7 @@ export function ingestJsonl(env = process.env, { now = new Date(), registry = de
     try {
       const insert = db.prepare('INSERT INTO jsonl_occurrence_facts VALUES (?,?,?,?,?,?,?,?,?)');
       const find = db.prepare('SELECT ledger_id,ordinal,line_sha256 FROM jsonl_occurrence_facts WHERE ledger_uuid=? AND origin_generation=? AND start_offset=?');
-      for (const { ledgerId, path, manifest, hot, occurrences } of captured) {
+      for (const { ledgerId, path, manifest, hot, prefix, occurrences } of captured) {
         const other = db.prepare('SELECT 1 FROM jsonl_occurrence_facts WHERE ledger_id=? AND ledger_uuid<>? LIMIT 1').get(ledgerId, manifest.ledger_uuid);
         if (other) throw new Error(`ledger identity changed for ${ledgerId}; refusing to merge history`);
         let added = 0;
@@ -174,7 +179,7 @@ export function ingestJsonl(env = process.env, { now = new Date(), registry = de
         rebuild(db, ledgerId);
         const stamp = now.toISOString();
         const cursor = [ledgerId, manifest.ledger_uuid, manifest.generation, hot.dev, hot.ino, manifest.hot.bytes,
-          prefixHash(path, Math.min(4096, manifest.hot.bytes)), occurrences.length - 1, 1, path, stamp, stamp];
+          prefix, occurrences.length - 1, 1, path, stamp, stamp];
         db.prepare('INSERT INTO jsonl_ingest_cursors VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(ledger_id) DO UPDATE SET ' +
           'ledger_uuid=excluded.ledger_uuid, manifest_generation=excluded.manifest_generation, dev=excluded.dev, ino=excluded.ino, ' +
           'byte_offset=excluded.byte_offset, prefix_sha256_4k=excluded.prefix_sha256_4k, last_ordinal=excluded.last_ordinal, ' +

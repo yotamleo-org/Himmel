@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { openTelemetryWriter } from '../db.mjs';
-import { ingestJsonl } from '../ingest-jsonl.mjs';
+import { ingestJsonl, normalize } from '../ingest-jsonl.mjs';
 import { restoreTelemetryBackup, runDailyTelemetryBackup } from '../backup.mjs';
 import { readEvalTelemetry, readHookTelemetry, readJsonlTelemetryRollups, readUsageTelemetry } from '../read.mjs';
 import { compactLedger } from '../../observability/ledger-archive.mjs';
@@ -86,6 +86,21 @@ test('identical bytes at different offsets stay two occurrences', t => {
     assert.equal(db.prepare('SELECT count(DISTINCT start_offset) c FROM jsonl_occurrence_facts').get().c, 2);
     assert.equal(db.prepare('SELECT runs FROM eval_run_rollups').get().runs, 2);
     assert.ok(!JSON.stringify(db.prepare('SELECT data_json FROM jsonl_occurrence_facts').all()).includes('never-stored'));
+  } finally { db.close(); }
+});
+
+test('metric limits and pipe characters in grouping fields keep rollups distinct', t => {
+  const metrics = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`m${String(i).padStart(2, '0')}`, i]));
+  metrics['x'.repeat(101)] = 1;
+  assert.deepEqual(Object.keys(normalize('eval-runs', { eval: 'e', metrics }).data.metrics), Object.keys(metrics).slice(0, 50));
+  const w = world(t);
+  const row = (member, outcome) => ({ ts: '2026-12-01T00:00:00Z', event: 'a|b', exit: 2, members: [{ member, outcome }] });
+  w.append('hook-runs', [row('x|y', 'deny'), row('x', 'y|deny')]);
+  w.ingest({ ledgers: ['hook-runs'] });
+  const db = new DatabaseSync(w.db, { readOnly: true });
+  try {
+    assert.equal(db.prepare('SELECT count(*) c FROM hook_incident_rollups').get().c, 2);
+    assert.equal(db.prepare('SELECT event FROM hook_daily_rollups').get().event, 'a|b');
   } finally { db.close(); }
 });
 
