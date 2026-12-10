@@ -64,7 +64,9 @@ live 0 "L7 a script a wired script calls through a chain" scripts/tools/chain.sh
 live 0 "L8 a SKILL.md fenced shell block" scripts/tools/skillfence.sh
 live 0 "L9 a SKILL.md inline backticked bash command" scripts/tools/skillinline.sh
 live 0 "L11 a name early in a file larger than a pipe buffer (pipefail, early grep exit)" scripts/tools/big.sh
-live 0 "L10several wired scripts at once" scripts/tools/real.sh scripts/tools/cad.sh
+live 0 "L12 a .agents/skills SKILL.md fenced block" scripts/tools/agentsfence.sh
+live 0 "L13 a .github/scripts helper that invokes it" scripts/tools/ghhelper.sh
+live 0 "L10 several wired scripts at once" scripts/tools/real.sh scripts/tools/cad.sh
 
 echo "== U callers that never count =="
 live 1 "U1 only an existing .md, .tsv and ledgers.json name it" scripts/tools/mdonly.sh

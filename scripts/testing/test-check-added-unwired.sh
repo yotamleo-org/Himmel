@@ -282,6 +282,12 @@ rc=0; out=$(cd "$R" && ADDED_UNWIRED_PR_BODY=$'## Summary\nx\n\nRemaining: the s
 rc=0; out=$(cd "$R" && ADDED_UNWIRED_PR_BODY=$'Remaining: S3b judge proof bar and S3c ready-check wiring\n' bash scripts/testing/check-added-unwired.sh HEAD scripts/tools/opcli2.sh 2>&1) || rc=$?
 [ "$rc" -eq 0 ] && ok "C18 GREEN: a plain Remaining: leaves the declaration valid" || no "C18 (rc=$rc): $out"
 
+rc=0; out=$(cd "$R" && ADDED_UNWIRED_PR_BODY=$'## Summary\nx\n\n## Remaining:\n\nThe shadow rows accumulate after merge.\n\n## Notes\nok\n' bash scripts/testing/check-added-unwired.sh HEAD scripts/tools/opcli2.sh 2>&1) || rc=$?
+{ [ "$rc" -eq 1 ] && grep -q 'accumulation' <<<"$out"; } \
+  && ok "C19 RED: a ## Remaining: heading followed by a blank line still carries the accumulation promise" || no "C19 (rc=$rc): $out"
+rc=0; out=$(cd "$R" && ADDED_UNWIRED_PR_BODY=$'## Remaining:\n\nS3b and S3c.\n\n## Notes\nshadow rows accumulate in a later PR\n' bash scripts/testing/check-added-unwired.sh HEAD scripts/tools/opcli2.sh 2>&1) || rc=$?
+[ "$rc" -eq 0 ] && ok "C20 GREEN: text under a later heading is not the Remaining: section" || no "C20 (rc=$rc): $out"
+
 echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
