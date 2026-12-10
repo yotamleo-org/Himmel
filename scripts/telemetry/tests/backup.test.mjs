@@ -109,12 +109,20 @@ test('scratch restore preserves historical facts and a recoverable preimage; ref
   fs.chmodSync(backupPath, 0o644);
   assert.notEqual(command(env, 'restore', '--from', backupPath, '--maintenance').status, 0);
   fs.chmodSync(backupPath, 0o600);
-  const malformed = join(root, 'malformed.db');
-  fs.copyFileSync(backupPath, malformed);
-  const invalidSchema = new DatabaseSync(malformed);
-  invalidSchema.exec('DROP INDEX facts_thread_ordinal_idx');
-  invalidSchema.close();
-  assert.notEqual(command(env, 'restore', '--from', malformed, '--maintenance').status, 0);
+  for (const [name, ddl] of [
+    ['missing-index', 'DROP INDEX facts_thread_ordinal_idx'],
+    ['unexpected-index', 'CREATE UNIQUE INDEX unexpected_unique ON t3_turn_item_facts (thread_id)'],
+    ['unexpected-trigger', 'CREATE TRIGGER unexpected_trigger AFTER UPDATE ON t3_archived_threads BEGIN DELETE FROM t3_turn_item_facts; END'],
+    ['unexpected-view', 'CREATE VIEW unexpected_view AS SELECT * FROM t3_archived_threads']
+  ]) {
+    const malformed = join(root, name + '.db');
+    fs.copyFileSync(backupPath, malformed);
+    const invalidSchema = new DatabaseSync(malformed);
+    invalidSchema.exec(ddl);
+    invalidSchema.close();
+    assert.notEqual(command(env, 'restore', '--from', malformed, '--maintenance').status, 0, name);
+    assert.deepEqual(snapshot(file), preimage);
+  }
   assert.deepEqual(snapshot(file), preimage);
   const restored = success(env, 'restore', '--from', backupPath, '--maintenance');
   const history = snapshot(file);

@@ -12,6 +12,7 @@ const JOURNAL = 'restore-journal.json';
 const BACKUP_NAME = /^himmel-telemetry-(\d{4}-\d{2}-\d{2})(?:-(\d{12})-[a-f0-9-]{36})?\.db$/;
 const UUID = /^[a-f0-9-]{36}$/;
 const SHA = /^[a-f0-9]{64}$/;
+const PROVENANCE_SCHEMA = 'CREATE TABLE IF NOT EXISTS telemetry_restore_provenance (restored_at TEXT NOT NULL, backup_sha256 TEXT NOT NULL)';
 const tables = db => db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(r => r.name);
 const quote = name => '"' + name.replaceAll('"', '""') + '"';
 
@@ -57,11 +58,12 @@ function validate(db) {
       "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE type IN ('table','index','trigger','view') ORDER BY type,name"
     ).all();
     const actual = new Map(definitions(db).map(row => [row.name, row]));
+    if (actual.has('telemetry_restore_provenance')) schema.exec(PROVENANCE_SCHEMA);
     for (const expected of definitions(schema)) {
       if (JSON.stringify(actual.get(expected.name)) !== JSON.stringify(expected)) throw new Error(`invalid telemetry schema object: ${expected.name}`);
       actual.delete(expected.name);
     }
-    if ([...actual.values()].some(row => row.type === 'trigger' || row.type === 'view')) throw new Error('unexpected telemetry trigger or view');
+    if (actual.size) throw new Error('unexpected telemetry schema object: ' + actual.keys().next().value);
   } finally { schema.close(); }
 }
 function verifiedDigests(path) {
@@ -159,7 +161,7 @@ function prepareStage(stage, restoredAt, backupHash) {
     db.exec('PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
     db.prepare('UPDATE t3_archived_threads SET superseded_at=? WHERE superseded_at IS NULL').run(restoredAt);
     db.exec("UPDATE ingest_cursors SET swept_at='1970-01-01T00:00:00.000Z' WHERE source='t3'");
-    db.exec('CREATE TABLE IF NOT EXISTS telemetry_restore_provenance (restored_at TEXT NOT NULL, backup_sha256 TEXT NOT NULL)');
+    db.exec(PROVENANCE_SCHEMA);
     db.prepare('INSERT INTO telemetry_restore_provenance VALUES (?,?)').run(restoredAt, backupHash);
     db.exec('COMMIT');
   } finally { db.close(); }
