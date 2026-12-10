@@ -937,8 +937,8 @@ if [ -n "$SUPERSEDES" ]; then
     done <<< "$SUPERSEDES"
     if [ "$sup_auth" -eq 1 ]; then
         [ "$RULING_SET" -eq 1 ] || sup_refuse "a named NO-GO has cause authority: pass --ruling <decision id> of the operator ruling that settles it"
-        go_ruling_held "$ROOT/$SCOPE/specs/decisions/rulings-in-force.jsonl" "$RULING" \
-            || sup_refuse "decision $RULING is not a recorded ruling in the rulings ledger of $ROOT/$SCOPE"
+        go_ruling_held "$ROOT/$SCOPE/specs/decisions/rulings-in-force.jsonl" "$RULING" "$PR" "$GATE_DIR" "${VREPO:-}" \
+            || sup_refuse "decision $RULING is not a ruling in force in the rulings ledger of $ROOT/$SCOPE, or it names another ticket than PR $PR's"
         SUP_LINES="${SUP_LINES}ruling: $RULING"$'\n'
     elif [ "$RULING_SET" -eq 1 ]; then
         sup_refuse "--ruling backs an authority NO-GO and none of the named NO-GOs has that cause"
