@@ -2329,7 +2329,9 @@ fl_status_phase() {
     case "$fl_canary_verdict:$exit_rc" in ok:0|fail:1) ;; *) fl_phase_reason='canary-verdict-mismatch'; return ;; esac
     for value in token_in_output env_read witness account_home runner_timeout; do
         case "$value:$(fl_status_value "$file" "$value")" in
-            token_in_output:1|env_read:1|witness:missing|account_home:hit)
+            witness:missing)
+                case "$fl_inner_rc" in 5|75) ;; *) fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;; esac ;;
+            token_in_output:1|env_read:1|account_home:hit)
                 fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;;
             runner_timeout:1) fl_phase_reason=canary-timeout; return ;;
             token_in_output:0|env_read:0|env_read:untracked|witness:ok|account_home:ok|runner_timeout:0) ;;
@@ -2337,7 +2339,8 @@ fl_status_phase() {
         esac
     done
     case "$fl_inner_rc" in
-        5|75) fl_phase_status=partial; fl_phase_reason=lock-wait-expired; fl_phase_rc=2; return ;;
+        5|75) fl_phase_status=partial; fl_phase_reason=lock-wait-expired; fl_phase_rc=2
+              echo "fast-local: suite slots busy, retry" >&2; return ;;
         0|1) ;;
         *) fl_phase_reason="runner-rc:$fl_inner_rc"; return ;;
     esac

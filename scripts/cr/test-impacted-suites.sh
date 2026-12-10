@@ -2293,6 +2293,9 @@ if [ "$scenario" = race ] && [ "$phase" = P1 ]; then
 fi
 case "$scenario" in
     runner2|runner6|runner124) echo 'live-witness: on, 0 suites watched, 0 hard, 0 warn'; exit "${scenario#runner}" ;;
+    slots75) exit 75 ;;
+    slots75-token) cat "$HOME/.env"; exit 75 ;;
+    slots75-read) touch -a "$HOME/.env"; exit 75 ;;
     token) cat "$HOME/.env" ;;
     read) touch -a "$HOME/.env" ;;
     dirty) printf 'changed\n' >> scenario ;;
@@ -2475,6 +2478,15 @@ for n in 2 6 124; do
     flr_case "runner$n"; flr_run
     flr_header status invalid "FL3g invalid runner $n"
     flr_header P1_runner_rc "$n" "FL3g runner rc $n"
+done
+flr_case slots75; flr_run
+flr_header status partial 'FL3r runner rc 75 without a witness line is partial'
+flr_header P1_runner_rc 75 'FL3r runner rc 75'
+fl_expect 'FL3r slots busy line' 'suite slots busy, retry'
+for scenario in slots75-token slots75-read; do
+    flr_case "$scenario"; flr_run
+    flr_header status invalid "FL3r $scenario keeps the canary failure"
+    fl_expect "FL3r $scenario labels the canary" '^FAST-LOCAL RECORD invalid canary:'
 done
 flr_case budget; flr_run
 flr_header status partial 'FL3h partial budget'
