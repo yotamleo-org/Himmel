@@ -2876,7 +2876,7 @@ fi
 rm -rf "$t"
 
 echo "== C79: a version-behind @himmel plugin warns, in user and in live project scopes =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/c79.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+t="$(mktemp -d -t c79.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
 mkdir -p "$t/root/marketplace/.claude-plugin" "$t/root/marketplace/plugins/pp/.claude-plugin" "$t/claude/plugins" "$t/proj" "$t/home"
 echo '{ "plugins": [ { "name": "pp", "source": "plugins/pp" } ] }' > "$t/root/marketplace/.claude-plugin/marketplace.json"
 echo '{ "name": "pp", "version": "1.1.0" }' > "$t/root/marketplace/plugins/pp/.claude-plugin/plugin.json"
@@ -2897,7 +2897,7 @@ if grepq "$out" 'OK   C79-plugin-cache-drift' && ! grepq "$out" 'WARN C79'; then
 rm -rf "$t"
 
 echo "== C129: built trees, user services, himmelctl launcher, station-sync.state =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/c129.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+t="$(mktemp -d -t c129.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
 mkdir -p "$t/root/scripts/jira/src" "$t/root/scripts/jira/dist" "$t/home/.config/systemd/user" "$t/bin" "$t/claude" "$t/ctl"
 c129_run() { env HIMMEL_DOCTOR_FRESHNESS_SKIP=0 CLAUDE_DIR="$t/claude" HOME="$t/home" XDG_CONFIG_HOME="$t/home/.config" HIMMEL_DOCTOR_SYSTEMCTL="$t/bin/systemctl" HIMMELCTL_BIN_DIR="$t/ctl" SS_STATE="$t/home/ss.state" "$@" bash "$DOC" --root "$t/root" --only C129 --no-color 2>&1; }
 printf '%s\n' '#!/bin/sh' 'exit 3' > "$t/bin/systemctl"; chmod +x "$t/bin/systemctl"
@@ -2951,7 +2951,7 @@ echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="
 c13_src="$(sed -n '/^check_c13()/,/^}/p' "$DOC")"
 if grepq "$c13_src" 'emit INFO C13-plugin-hooks "served'; then fail "C13 still emits INFO for a stale pin"; else pass "C13 stale pin is not an INFO"; fi
 if [ -n "${_TIMEOUT_BIN:-}" ]; then
-    t="$(mktemp -d "${TMPDIR:-/tmp}/c23t.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+    t="$(mktemp -d -t c23t.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
     mkdir -p "$t/root/scripts" "$t/claude" "$t/home"
     ln -s "$REPO_ROOT/scripts/lib" "$t/root/scripts/lib"
     printf '%s\n' 'sleep 30' > "$t/root/scripts/unlanded-work.sh"
