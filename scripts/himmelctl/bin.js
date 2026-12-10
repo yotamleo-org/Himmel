@@ -4898,11 +4898,12 @@ function cmdConfigSetInitiative(worker, onOff, args) {
   const current = readConfigVar('HIMMEL_INITIATIVE').value;
   const next = toggleToken(current, worker, onOff === 'on');
   if (next !== '') return writeConfigVar('HIMMEL_INITIATIVE', next, args, [behaviourConfigLib.writeTarget('HIMMEL_INITIATIVE')]) ? 0 : 1;
-  const local = behaviourConfigLib.confLocalPath();
   const layers = behaviourConfigLib.layersSetting('HIMMEL_INITIATIVE', envFilePath());
-  if (layers.length === 0) return writeConfigVar('HIMMEL_INITIATIVE', '', args) ? 0 : 1;
-  const inherited = layers.some((f) => f !== local);
-  return writeConfigVar('HIMMEL_INITIATIVE', inherited ? INITIATIVE_OFF : '', args, [local]) ? 0 : 1;
+  const profile = behaviourConfigLib.profileLayer('HIMMEL_INITIATIVE');
+  if (profile && layers.includes(profile)) {
+    return writeConfigVar('HIMMEL_INITIATIVE', INITIATIVE_OFF, args, [behaviourConfigLib.confLocalPath()]) ? 0 : 1;
+  }
+  return writeConfigVar('HIMMEL_INITIATIVE', '', args, layers.length ? layers : undefined) ? 0 : 1;
 }
 
 function cmdConfigGetInitiative(worker) {
