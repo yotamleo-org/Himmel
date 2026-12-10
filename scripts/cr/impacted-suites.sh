@@ -1111,9 +1111,10 @@ tree_invariant_rows_head_and_checkout() {
 : > "$work/tree-invariants.raw" || io_fail "creating the raw tree-invariant list"
 tree_invariant_rows_head_and_checkout | grep -E -v '^[[:space:]]*(#|$)' | sort -u > "$work/tree-invariants.raw" || true
 : > "$work/tree-invariants" || io_fail "creating the tree-invariant list"
-while IFS="$(printf '\t')" read -r ti_suite ti_re; do
+while IFS="$(printf '\t')" read -r ti_suite ti_re ti_mode; do
     [ -n "$ti_suite" ] || continue
     ti_rc=2
+    case "$ti_mode" in ''|added) ;; *) ti_re='' ;; esac
     if [ -n "$ti_re" ]; then
         ti_rc=0
         grep -Eq -- "$ti_re" /dev/null 2>/dev/null || ti_rc=$?
@@ -1122,7 +1123,7 @@ while IFS="$(printf '\t')" read -r ti_suite ti_re; do
         echo "impacted-suites: ignoring a malformed tree-invariant row for ${ti_suite}" >&2
         continue
     fi
-    printf '%s\t%s\n' "$ti_suite" "$ti_re" >> "$work/tree-invariants" || io_fail "recording a tree-invariant row"
+    printf '%s\t%s%s\n' "$ti_suite" "$ti_re" "${ti_mode:+$(printf '\t')$ti_mode}" >> "$work/tree-invariants" || io_fail "recording a tree-invariant row"
 done < "$work/tree-invariants.raw"
 
 cg_rc=0
@@ -1633,9 +1634,11 @@ while IFS= read -r f; do
     done < "$work/scan-roots"
 done < "$work/changed"
 
-while IFS="$(printf '\t')" read -r ti_suite ti_re; do
+while IFS="$(printf '\t')" read -r ti_suite ti_re ti_mode; do
     ti_rc=0
-    grep -Eq -- "$ti_re" "$work/changed" || ti_rc=$?
+    ti_scan="$work/changed"
+    [ "$ti_mode" != added ] || ti_scan="$2"
+    grep -Eq -- "$ti_re" "$ti_scan" || ti_rc=$?
     if [ "$ti_rc" -eq 0 ]; then
         case "$suites_set" in
             *$'\n'"$ti_suite"$'\n'*) printf '%s\n' "$ti_suite" >> "$found" || io_fail "recording a tree-invariant suite" ;;
