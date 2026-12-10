@@ -1714,8 +1714,8 @@ check_proof_bar() {
     fi
     probs=$(printf '%s' "$out" | jq -r '.problems[]')
     lint_out=$(printf '%s' "$out" | jq -c '{proofs: .proofs}' | python3 -I "$SELF_DIR/proof-bar-lint.py" 2>/dev/null) || lint_rc=$?  # swallow-ok: rc 1 is the problems, a higher rc FAILs below
-    if [ "$lint_rc" -gt 1 ]; then
-        echo "[FAIL] 7b. proof bar not checked (proof-bar-lint.py exited $lint_rc)"
+    if [ "$lint_rc" -gt 1 ] || { [ "$lint_rc" -eq 1 ] && [ -z "$lint_out" ]; }; then
+        echo "[FAIL] 7b. proof bar not checked (proof-bar-lint.py exited $lint_rc and printed no problem)"
         mark_fail
         return 0
     fi
@@ -2659,7 +2659,7 @@ check_partial_remainder
 
 # shellcheck disable=SC2016  # awk program text
 C17B_PARSER_AWK='
-function arm(l) { return match(l, /^[[:space:]]*[-A-Za-z0-9=*|[:space:]]+\)/) && substr(l, RSTART, RLENGTH) ~ /--[a-z]/ }
+function arm(l) { return match(l, /^[[:space:]]*[-A-Za-z0-9=*|"[:space:]]+\)/) && substr(l, RSTART, RLENGTH) ~ /--[a-z]/ }
 function parser(l) { return l ~ /add_argument|getopts?|parseArgs|argparse|\.option\(/ || arm(l) }
 function has_flag(l, f,   i, rest, pre, post) {
     rest = l
@@ -2673,7 +2673,7 @@ function has_flag(l, f,   i, rest, pre, post) {
 }'
 # shellcheck disable=SC2016  # awk program text
 C17B_FLAGS_AWK="$C17B_PARSER_AWK"'
-/^@@/ { h = 1; next }
+/^@@/ { h = 1; pend["+"] = 0; pend["-"] = 0; next }
 !h { next }
 {
     c = substr($0, 1, 1)
@@ -2684,14 +2684,17 @@ C17B_FLAGS_AWK="$C17B_PARSER_AWK"'
         k = split(t[2], names, ",")
         for (i = 1; i <= k; i++) { sub(/:+$/, "", names[i]); if (names[i] ~ /^[a-z][a-z0-9-]+$/) print c "--" names[i] }
     }
-    if (!parser(l)) next
-    if (arm(l)) { match(l, /^[[:space:]]*[-A-Za-z0-9=*|[:space:]]+\)/); l = substr(l, RSTART, RLENGTH) }
+    isp = parser(l) || pend[c]
+    pend[c] = parser(l) && l ~ /\([[:space:]]*$/
+    if (!isp) next
+    if (arm(l)) { match(l, /^[[:space:]]*[-A-Za-z0-9=*|"[:space:]]+\)/); l = substr(l, RSTART, RLENGTH) }
     while (match(l, /--[a-z][a-z0-9-]+/)) { print c substr(l, RSTART, RLENGTH); l = substr(l, RSTART + RLENGTH) }
 }'
 # shellcheck disable=SC2016  # awk program text
 C17B_SELFUSE_AWK="$C17B_PARSER_AWK"'
 /^[[:space:]]*(#|\/\/)/ { next }
-parser($0) { next }
+{ isp = parser($0) || pend; pend = parser($0) && $0 ~ /\([[:space:]]*$/ }
+isp { next }
 /echo|printf|print\(|help=|usage/ { next }
 has_flag($0, f) { found = 1 }
 END { exit !found }'

@@ -57,6 +57,10 @@ PW_REAL_GIT=$(command -v git)
 mkdir -p "$tmp/gitshim"
 printf '#!/usr/bin/env bash\ncase " $* " in *" diff "*"--name-status"*) echo "fatal: shim" >&2; exit 128 ;; esac\nexec %s "$@"\n' "$PW_REAL_GIT" > "$tmp/gitshim/git"
 chmod +x "$tmp/gitshim/git"
+PW_REAL_PY=$(command -v python3)
+mkdir -p "$tmp/pyshim"
+printf '#!/usr/bin/env bash\ncase " $* " in *"proof-bar-lint.py"*) cat >/dev/null; exit 1 ;; esac\nexec %s "$@"\n' "$PW_REAL_PY" > "$tmp/pyshim/python3"
+chmod +x "$tmp/pyshim/python3"
 
 COV='## Ticket coverage\n- ask one: done\n'
 PROOF_OK='Proof-command: bash scripts/cr/panel-first-pass.sh\nProof-pass: exit 0 and the shadow log has rows\nProof-fail: exit 1 and the shadow log is empty\n'
@@ -124,6 +128,14 @@ pw_flag; pw_pr
 PATH="$tmp/gitshim:$PATH" STUB_BODY="$COV" pw_run full
 contains "17b a failing diff FAILs, never PASSes" "$out" "[FAIL] 17b. modified-script wiring not checked (cannot read the diff against the merge-base)"
 
+pw_w scripts/cr/prefilter-rerank.py '#!/usr/bin/env python3\nimport argparse\np = argparse.ArgumentParser()\np.add_argument("--model")\np.add_argument(\n    "--shadow-log",\n    help="x",\n)\nprint(p.parse_args())\n'; pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a flag declared on the line after add_argument( is seen" "$out" "scripts/cr/prefilter-rerank.py adds --shadow-log"
+
+pw_w scripts/cr/panel-first-pass.sh '#!/usr/bin/env bash\nset -u\npython3 -I scripts/cr/prefilter-rerank.py --model m\ncase x in\n  "--shadow-log") shift ;;\nesac\n'; pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a double-quoted case arm flag is seen" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
+
 pw_plain; pw_pr
 STUB_BODY="$COV" pw_run full
 notcontains "7b a PR owing no proof prints nothing" "$out" "] 7b."
@@ -131,6 +143,9 @@ STUB_BODY="$COV$OWED$PROOF_OK" pw_run full
 contains "7b a complete bar with a wired command passes" "$out" "[PASS] 7b. proof bar"
 STUB_BODY="$COV$OWED" pw_run full
 contains "7b a missing bar FAILs" "$out" "[FAIL] 7b. proof bar: the shadow log fills: missing Proof-command"
+PATH="$tmp/pyshim:$PATH" STUB_BODY="$COV$OWED$PROOF_OK" pw_run full
+contains "7b a lint that dies with rc 1 and no output FAILs, never PASSes" "$out" "[FAIL] 7b. proof bar not checked (proof-bar-lint.py exited 1"
+notcontains "7b a lint that dies silently never prints a 7b PASS" "$out" "[PASS] 7b."
 STUB_BODY="$COV$OWED$SAME" pw_run full
 contains "7b equal pass and fail lines FAIL" "$out" "Proof-pass equals Proof-fail"
 STUB_BODY="$COV$TAUT" pw_run full
