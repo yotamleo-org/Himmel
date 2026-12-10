@@ -2682,6 +2682,7 @@ C17B_FLAGS_AWK="$C17B_PARSER_AWK"'
     c = substr($0, 1, 1)
     if (c != "+" && c != "-") next
     l = substr($0, 2)
+    l0 = l
     if (l ~ /getopt/ && match(l, /(--long(options)?|[[:space:]]-l)[= ]+[^ ]+/)) {
         s = substr(l, RSTART, RLENGTH)
         sub(/^[[:space:]]+/, "", s)
@@ -2696,7 +2697,7 @@ C17B_FLAGS_AWK="$C17B_PARSER_AWK"'
     if (arm(l)) { match(l, /^[[:space:]]*[-A-Za-z0-9=*|"[:space:]]+\)/); l = substr(l, RSTART, RLENGTH) }
     while (match(l, /--[a-z][a-z0-9-]+/)) {
         tok = substr(l, RSTART, RLENGTH)
-        if (tok != "--long" && tok != "--longoptions") print c tok
+        if (!(l0 ~ /getopt/ && (tok == "--long" || tok == "--longoptions"))) print c tok
         l = substr(l, RSTART + RLENGTH)
     }
 }'

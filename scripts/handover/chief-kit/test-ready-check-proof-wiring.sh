@@ -140,11 +140,15 @@ contains "17b a long flag after a short alias on the continuation line is seen" 
 
 pw_w scripts/cr/panel-first-pass.sh '#!/usr/bin/env bash\nset -u\npython3 -I scripts/cr/prefilter-rerank.py --model m\ngetopt -o s -l shadow-log:\n'; pw_pr
 STUB_BODY="$COV" pw_run full
-contains "17b a getopt -l long name is seen" "$out" "[FAIL] 17b. modified-script wiring:"
+contains "17b a getopt -l long name is seen" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
 pw_w scripts/cr/panel-first-pass.sh '#!/usr/bin/env bash\nset -u\npython3 -I scripts/cr/prefilter-rerank.py --model m\ngetopt --longoptions model,shadow-log\n'; pw_pr
 STUB_BODY="$COV" pw_run full
 contains "17b a getopt --longoptions list names the flag in it" "$out" "--shadow-log"
 notcontains "17b a getopt --longoptions list never names --longoptions as the flag" "$out" "--longoptions"
+
+pw_w scripts/cr/prefilter-rerank.py '#!/usr/bin/env python3\nimport argparse\np = argparse.ArgumentParser()\np.add_argument("--model")\np.add_argument("--long")\nprint(p.parse_args())\n'; pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b an argparse flag literally named --long is seen" "$out" "scripts/cr/prefilter-rerank.py adds --long"
 
 pw_w scripts/cr/prefilter-rerank.py '#!/usr/bin/env python3\nimport argparse\np = argparse.ArgumentParser(\n    description="see --other-tool for more",\n)\np.add_argument("--model")\nprint(p.parse_args())\n'; pw_pr
 STUB_BODY="$COV" pw_run full
