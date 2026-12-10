@@ -689,6 +689,15 @@ check "(11087-5) a line that left in a partial scan and returns does not wake ag
 untracked_set '2?' "$OR_S" "$OR_F"
 wait_exit "$WPID"
 check "(11087-6) a partial scan still wakes for a genuinely new line" "$OR_F" "$(sed -n 2p "$WORK/u3.out")"
+untracked_set '!'
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/u6.out" --workers "N1.md"
+wait_hb "$I" || fail "(12492-1) no baseline heartbeat"
+wait_exit "$WPID"
+check "(12492-1) a refused scan (untracked=!) wakes nobody" "running" "$rc"
+check "(12492-1) and keeps the saved set" "3" "$(wc -l < "$I.wait.untracked" | tr -d ' ')"
+untracked_set '2?' "$OR_S" "$OR_F"
+wait_exit "$WPID"
+check "(12492-2) the next valid scan after a refused one does not re-wake" "running" "$rc"
 untracked_set ""
 HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/u5.out" --workers "N1.md"
 n=0
