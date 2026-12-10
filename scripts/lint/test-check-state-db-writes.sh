@@ -87,7 +87,8 @@ echo "== LG5: the real tree =="
 OUT="$(bash "$LINT" --root "$REPO" 2>&1)"; RC=$?
 want "LG5 real tree exits 0" 0
 OUT="$(bash "$LINT" --root "$REPO" --names 2>&1)"; RC=$?
-if [ -z "$OUT" ] && [ "$RC" -eq 0 ]; then pass "LG5 --names lists nothing (CONTROL)"; else fail "LG5 --names lists nothing (CONTROL) -> rc=$RC: $OUT"; fi
+EXPECTED="$(printf '%s\n' scripts/telemetry/read.mjs scripts/telemetry/tests/telemetry.test.mjs)"
+if [ "$OUT" = "$EXPECTED" ] && [ "$RC" -eq 0 ]; then pass "LG5 --names lists only telemetry overlap checks"; else fail "LG5 unexpected state DB references -> rc=$RC: $OUT"; fi
 
 echo "== LG6: scope =="
 W="sqlite3 $DB \"INSERT INTO events VALUES (1);\""
@@ -131,6 +132,48 @@ if has "scripts/other/n.sh"; then pass "LG6 --names lists the outside reader"; e
 if has "scripts/state/n.sh"; then fail "LG6 --names skips scripts/state/: $OUT"; else pass "LG6 --names skips scripts/state/"; fi
 lint --bogus
 want "LG6 unknown flag exits 2" 2
+
+echo "== telemetry isolation =="
+mkroot
+put scripts/state/w.cjs 'const db = new DatabaseSync(
+  process.env.HIMMEL_TELEMETRY_DB_DIR,
+  { readOnly: false }
+);'
+put scripts/other/w.tsx 'const db = new Database("himmel-telemetry.db", { readOnly: true });'
+put scripts/other/alias.mjs 'import { DatabaseSync as D } from "node:sqlite";
+const file = join(process.env.HIMMEL_TELEMETRY_DB_DIR, "himmel-telemetry.db");
+const db = new D(file, { readonly: true });
+const reader = new D(file, { readOnly: true });'
+put scripts/other/api.mjs 'import { openTelemetryWriter as writer } from "../telemetry/db.mjs";
+const db = writer();'
+put scripts/other/options.mjs 'const db = new Database("himmel-telemetry.db", { metadata: { readonly: true } });'
+put scripts/other/w.py 'db = sqlite3.connect(
+  "himmel-telemetry.db"
+)'
+put scripts/other/w.sh 'sqlite3 \
+  "himmel-telemetry.db" "DELETE FROM x"'
+put scripts/other/go.sh 'source scripts/telemetry/read.mjs'
+lint
+want "telemetry writable opens and gate references refused" 1
+for f in scripts/state/w.cjs scripts/other/w.tsx scripts/other/w.py scripts/other/w.sh scripts/other/alias.mjs scripts/other/api.mjs scripts/other/options.mjs; do
+    if has "TELEMETRY-DB-WRITE $f:"; then pass "telemetry $f found"; else fail "telemetry $f missing: $OUT"; fi
+done
+if has "TELEMETRY-GATE-ISOLATION scripts/other/go.sh:"; then pass "gate isolated"; else fail "gate not isolated: $OUT"; fi
+mkroot
+put scripts/other/r.cjs 'const db = new DatabaseSync(
+  "himmel-telemetry.db",
+  { readOnly: true }
+);'
+put scripts/other/r.tsx 'const db = new Database("himmel-telemetry.db", { readonly: true });'
+put scripts/other/r.py 'db = sqlite3.connect("file:himmel-telemetry.db?mode=ro", uri=True)'
+put scripts/other/r.sh 'sqlite3 -readonly "himmel-telemetry.db" "SELECT 1"'
+put scripts/telemetry/w.mjs 'const db = new DatabaseSync("himmel-telemetry.db");'
+lint
+want "telemetry readonly and own writer permitted" 0
+mkroot
+put scripts/telemetry/w.mjs 'const db = new DatabaseSync("himmel-state.db");'
+lint
+want "telemetry does not exempt state DB opens" 1
 
 echo "== LG7: impacted selection =="
 cd "$REPO" || exit 1

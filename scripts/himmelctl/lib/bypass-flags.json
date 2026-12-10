@@ -90,6 +90,14 @@
       "remedy": "CHIEF_FG_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
+      "name": "CHIEF_KILL_OK",
+      "hooks": [
+        "scripts/hooks/guard-chief-kill.sh"
+      ],
+      "bypasses": "Skips the \"guard chief kill\" guard (scripts/hooks/guard-chief-kill.sh).",
+      "remedy": "CHIEF_KILL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
       "name": "CODEX_EXEC_RAW_OK",
       "hooks": [
         "scripts/hooks/block-rogue-codex-exec.sh"

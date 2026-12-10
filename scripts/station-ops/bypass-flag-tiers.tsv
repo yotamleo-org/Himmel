@@ -13,6 +13,7 @@ CHIEF_DISPATCH_DISABLE	grant	registry	-
 CI_MERGE_GATE_OK	decision	registry	merge on red is a critical incident
 CHIEF_DISPATCH_OK	grant	registry	-
 CHIEF_FG_OK	grant	registry	-
+CHIEF_KILL_OK	grant	registry	-
 CODEX_EXEC_RAW_OK	decision	registry	raw codex exec runs outside the codex chokepoint and every Claude hook
 CODEX_EXTERNAL_WRITES_OK	grant	registry	-
 CR_MERGE_GATE_OK	decision	registry	merge past unresolved review threads
