@@ -17,10 +17,19 @@ lc_load_test_row() {
 workflow_run_file() {
   lc_show "$1" | RE="$2" awk '
     function ind(s) { match(s, /^ */); return RLENGTH }
-    { c = $0; sub(/[ \t]#.*/, "", c) }
-    envk && /^ *[^ #]/ && ind($0) <= envk { envk = 0 }
-    envk { next }
-    /^ *(env|with|defaults|inputs|outputs|secrets):[ \t]*$/ { envk = ind($0); inrun = 0; next }
+    function cut(s,   n, i, q, ch) {
+      n = length(s); q = ""
+      for (i = 1; i <= n; i++) {
+        ch = substr(s, i, 1)
+        if (q == "") { if (ch == "\047" || ch == "\"") q = ch; else if (ch == "#" && substr(s, i - 1, 1) ~ /[ \t]/) return substr(s, 1, i - 1) }
+        else if (ch == q) q = ""
+      }
+      return s
+    }
+    { c = cut($0) }
+    envon && /^ *[^ #]/ && ind($0) <= envk { envon = 0 }
+    envon { next }
+    /^ *(env|with|defaults|inputs|outputs|secrets):[ \t]*$/ { envon = 1; envk = ind($0); inrun = 0; next }
     /^ *(- +)?run:/ {
       k = index($0, "run:") - 1
       if (substr(c, k + 5) ~ ENVIRON["RE"]) found = 1
@@ -45,7 +54,7 @@ workflow_runs() {
 }
 
 lc_strip_hash() {
-  awk '
+  awk -v py="${1:-}" '
     /^[[:space:]]*#/ { next }
     {
       n = length($0); q = ""; out = ""
@@ -53,7 +62,7 @@ lc_strip_hash() {
         c = substr($0, i, 1)
         if (q == "") {
           if (c == "\047" || c == "\"") q = c
-          else if (c == "#" && (i == 1 || substr($0, i - 1, 1) ~ /[[:space:]]/)) break
+          else if (c == "#" && (py != "" || i == 1 || substr($0, i - 1, 1) ~ /[][:space:];&|(]/)) break
         } else if (c == "\\" && q == "\"") { out = out c; i++; c = substr($0, i, 1) }
         else if (c == q) q = ""
         out = out c
@@ -83,10 +92,12 @@ lc_strip_slash() {
 
 lc_strip_md_exec() {
   awk '
-    /^[[:space:]]*```/ {
-      if (!inf) { lang = tolower($0); sub(/^[[:space:]]*```[[:space:]]*/, "", lang); sub(/[^a-z].*/, "", lang); inf = 1; sh = (lang ~ /^(sh|bash|shell|zsh|console)$/) }
-      else { inf = 0; sh = 0 }
-      next
+    /^[[:space:]]*(```+|~~~+)/ {
+      f = $0; sub(/^[[:space:]]*/, "", f); fc = substr(f, 1, 1); fl = 0
+      while (substr(f, fl + 1, 1) == fc) fl++
+      rest = substr(f, fl + 1)
+      if (!inf) { lang = tolower(rest); sub(/^[[:space:]]*/, "", lang); sub(/[^a-z].*/, "", lang); inf = 1; ofc = fc; ofl = fl; sh = (lang ~ /^(sh|bash|shell|zsh|console)$/); next }
+      if (fc == ofc && fl >= ofl && rest ~ /^[[:space:]]*$/) { inf = 0; sh = 0; next }
     }
     inf { if (sh && $0 !~ /^[[:space:]]*#/) print }'
 }
@@ -95,6 +106,7 @@ lc_code_text() {
   case "$1" in
     *.json) lc_show "$1" ;;
     *.js|*.mjs|*.cjs|*.ts|*.tsx|*.jsx) lc_show "$1" | lc_strip_slash ;;
+    *.py) lc_show "$1" | lc_strip_hash py ;;
     *) lc_show "$1" | lc_strip_hash ;;
   esac
 }

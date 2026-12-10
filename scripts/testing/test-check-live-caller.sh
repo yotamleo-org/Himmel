@@ -36,11 +36,17 @@ printf '#!/usr/bin/env bash\nbash scripts/tools/ghhelper.sh\n' > "$R/.github/scr
 printf 'name: ci\non: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: bash scripts/tools/wfrun.sh\n      # - run: bash scripts/tools/wfcomment.sh\n' > "$R/.github/workflows/ci.yml"
 printf '{"scripts":{"build":"bash scripts/tools/pkgbuild.sh","test":"bash scripts/tools/pkgtest.sh"}}\n' > "$R/package.json"
 printf '{"jobs":[{"script": "scripts/tools/cad.sh"}]}\n' > "$R/scripts/himmelctl/lib/cadence-registry.json"
+printf 'name: e\non: push\nenv:\n  run: bash scripts/tools/envrun.sh\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: bash scripts/tools/envreal.sh\n' > "$R/.github/workflows/env.yml"
+printf 'name: q\non: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: |\n          echo " # start"; bash scripts/tools/qhash.sh\n          echo hi # bash scripts/tools/wftrail.sh\n' > "$R/.github/workflows/q.yml"
+printf 'x = 1# scripts/tools/pyhash.sh\nsubprocess.run(["bash", "scripts/tools/pyreal.sh"])\n' > "$R/scripts/handover/wired.py"
+printf 'echo a;# bash scripts/tools/semihash.sh\n' >> "$R/scripts/handover/wired.sh"
+mkdir -p "$R/marketplace/plugins/p/skills/t"
+printf '~~~bash\nbash scripts/tools/tildefence.sh\n~~~\n\n````sh\nbash scripts/tools/quadfence.sh\n```\nbash scripts/tools/innerclose.sh\n````\n\n```\nbash scripts/tools/untagged.sh\n```\n' > "$R/marketplace/plugins/p/skills/t/SKILL.md"
 git init -q -b main "$R" || exit 1
 git -C "$R" config user.email t@t || exit 1
 git -C "$R" config user.name t || exit 1
 git -C "$R" add -A && git -C "$R" commit -q -m "chore: base" || exit 1
-for n in skilltrail agentsfence fixskill ghhelper big cmt real libreal trail mdonly testonly skillfence skillprose skillbare skillinline skillargs wfrun wfcomment pkgbuild pkgtest cad chain islandB lonely; do
+for n in skilltrail agentsfence fixskill ghhelper big cmt real libreal trail mdonly testonly skillfence skillprose skillbare skillinline skillargs envrun envreal qhash wftrail pyhash pyreal semihash tildefence quadfence innerclose untagged wfrun wfcomment pkgbuild pkgtest cad chain islandB lonely; do
   printf '#!/usr/bin/env bash\n:\n' > "$R/scripts/tools/$n.sh"
 done
 for n in jscmt jsblock jsreal; do printf 'export {}\n' > "$R/scripts/tools/$n.mjs"; done
@@ -65,6 +71,17 @@ live 0 "L7 a script a wired script calls through a chain" scripts/tools/chain.sh
 live 0 "L8 a SKILL.md fenced shell block" scripts/tools/skillfence.sh
 live 1 "U17 a SKILL.md inline backticked runner command is not a caller (fenced blocks only)" scripts/tools/skillinline.sh
 live 1 "U18 a SKILL.md inline path with arguments is not a caller" scripts/tools/skillargs.sh
+live 1 "U19 a top-level env: key named run is not a step" scripts/tools/envrun.sh
+live 0 "L14 a real step after a top-level env: block" scripts/tools/envreal.sh
+live 0 "L15 a quoted # inside a workflow run command keeps the invocation after it" scripts/tools/qhash.sh
+live 1 "U20 a real trailing # comment in a workflow run command does not count" scripts/tools/wftrail.sh
+live 1 "U21 a python x = 1# comment (no space) does not count" scripts/tools/pyhash.sh
+live 0 "L16 a quoted path in a python call counts" scripts/tools/pyreal.sh
+live 1 "U22 a shell comment after a separator (echo a;# name) does not count" scripts/tools/semihash.sh
+live 0 "L17 a SKILL.md tilde-fenced shell block" scripts/tools/tildefence.sh
+live 0 "L18 a SKILL.md four-backtick shell block" scripts/tools/quadfence.sh
+live 0 "L19 a three-backtick line inside a four-backtick fence does not close it" scripts/tools/innerclose.sh
+live 1 "U23 an untagged SKILL.md fence does not count" scripts/tools/untagged.sh
 live 0 "L11 a name early in a file larger than a pipe buffer (pipefail, early grep exit)" scripts/tools/big.sh
 live 0 "L12 a .agents/skills SKILL.md fenced block" scripts/tools/agentsfence.sh
 live 0 "L13 a .github/scripts helper that invokes it" scripts/tools/ghhelper.sh
