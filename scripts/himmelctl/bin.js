@@ -4842,6 +4842,7 @@ function cmdBypass(args) {
 }
 
 const INITIATIVE_WORKERS = ['execute', 'prcheck', 'pr', 'ticket', 'merge', 'public', 'handover'];
+const INITIATIVE_OFF = 'off';
 
 function hookPluginNames() {
   return fullPluginEnable().map((p) => p.spec.split('@')[0]);
@@ -4863,7 +4864,7 @@ function readEnvVarFile(key) {
 }
 
 function toggleToken(csv, token, on) {
-  const set = new Set(String(csv || '').split(',').map((s) => s.trim()).filter(Boolean));
+  const set = new Set(String(csv || '').split(',').map((s) => s.trim()).filter((s) => s && s !== INITIATIVE_OFF));
   if (on) set.add(token); else set.delete(token);
   return [...set].join(',');
 }
@@ -4896,10 +4897,13 @@ function cmdConfigSetInitiative(worker, onOff, args) {
   }
   const current = readConfigVar('HIMMEL_INITIATIVE').value;
   const next = toggleToken(current, worker, onOff === 'on');
-  const targets = next === ''
-    ? behaviourConfigLib.layersSetting('HIMMEL_INITIATIVE', envFilePath())
-    : [behaviourConfigLib.writeTarget('HIMMEL_INITIATIVE')];
-  return writeConfigVar('HIMMEL_INITIATIVE', next, args, targets.length ? targets : undefined) ? 0 : 1;
+  if (next !== '') return writeConfigVar('HIMMEL_INITIATIVE', next, args, [behaviourConfigLib.writeTarget('HIMMEL_INITIATIVE')]) ? 0 : 1;
+  const layers = behaviourConfigLib.layersSetting('HIMMEL_INITIATIVE', envFilePath());
+  const profile = behaviourConfigLib.profileLayer('HIMMEL_INITIATIVE');
+  if (profile && layers.includes(profile)) {
+    return writeConfigVar('HIMMEL_INITIATIVE', INITIATIVE_OFF, args, [behaviourConfigLib.confLocalPath()]) ? 0 : 1;
+  }
+  return writeConfigVar('HIMMEL_INITIATIVE', '', args, layers.length ? layers : undefined) ? 0 : 1;
 }
 
 function cmdConfigGetInitiative(worker) {
