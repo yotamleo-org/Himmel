@@ -124,6 +124,7 @@ scripts/hooks/guard-agent-model.sh	pending	-	-
 scripts/hooks/guard-bus-store.sh	pending	-	-
 scripts/hooks/guard-chief-dispatch.sh	pending	-	-
 scripts/hooks/guard-chief-foreground.sh	pending	-	-
+scripts/hooks/guard-chief-kill.sh	pending	-	-
 scripts/hooks/guard-decision-number.sh	pending	-	-
 scripts/hooks/guard-identical-denied-retry.sh	pending	-	-
 scripts/hooks/guard-implementor-dispatch.sh	pending	-	-
@@ -218,6 +219,8 @@ scripts/handover/arm-resume.sh	text	scripts/hooks/guard-chief-dispatch.sh:307
 scripts/handover/arm-resume.sh	text	scripts/hooks/auto-arm-on-cap.sh:953
 scripts/ci/run-shell-tests.sh	text	scripts/hooks/block-tail-pipe-on-gates.sh:1200
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
+scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
+scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24
 scripts/handover/chief-kit/ready-check.sh	text	scripts/hooks/guard-chief-foreground.sh:238
 scripts/handover/chief-kit/rulings-in-force.sh	text	scripts/hooks/guard-decision-number.sh:101
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-merge-compound.sh:209
