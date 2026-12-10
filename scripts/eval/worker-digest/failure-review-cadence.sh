@@ -40,10 +40,13 @@ cmd_run() {
     local verdict rc
     verdict="$(bash "${FAILURE_REVIEW_PREFLIGHT:-$ROOT/scripts/lib/usage-preflight.sh}" 2>/dev/null | tail -n 1)"
     echo "failure-review-cadence: bank preflight ${verdict:-<none>}"
-    if [ "$verdict" = "SKIPPED-BANK" ]; then
-        echo "failure-review-cadence: SKIPPED-BANK, no run tonight"
-        return 0
-    fi
+    case "$verdict" in
+        PROCEED|BANK-STALE|BANK-UNKNOWN) bash "$ROOT/scripts/luna/cadence-alert.sh" clear failure-review-skip ;;
+        *)
+            echo "failure-review-cadence: ${verdict:-<none>}, no run tonight"
+            bash "$ROOT/scripts/luna/cadence-alert.sh" skip failure-review-skip "${verdict:-<none>}" "$RUNNER_DIR/failure-review-cadence.log"
+            return 0 ;;
+    esac
     digest_sessions
     python3 "$SCRIPT_DIR/failure_review.py" "$@"; rc=$?
     if [ "$rc" -eq 3 ]; then

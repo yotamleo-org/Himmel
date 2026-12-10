@@ -1088,7 +1088,7 @@ printf '#!/bin/sh\nsleep 60\n' > "$c68_t/hung-sweep.sh"
 c68_start=$SECONDS
 out="$(c68_env env DOCTOR_SWEEP_HEALTH_SCRIPT="$c68_t/hung-sweep.sh" HIMMEL_DOCTOR_HEAVY_TIMEOUT=3 bash "$DOC" --no-color 2>&1)"
 c68_took=$((SECONDS - c68_start))
-if grepq "$out" -E 'INFO C42-sweep-health: TIMEOUT after 3s' && grepq "$out" -F 'C43-rtk-hook' && grepq "$out" -F 'Summary:' && [ "$c68_took" -lt 40 ]; then pass "hung C42 -> TIMEOUT row, sweep finished in ${c68_took}s"; else fail "hung C42 -> took ${c68_took}s: $(printf '%s' "$out" | grep -E 'C42|Summary')"; fi
+if grepq "$out" -E 'WARN C42-sweep-health: TIMEOUT: check C42 hung past its 3s bound' && grepq "$out" -F 'C43-rtk-hook' && grepq "$out" -F 'Summary:' && [ "$c68_took" -lt 40 ]; then pass "hung C42 -> TIMEOUT row, sweep finished in ${c68_took}s"; else fail "hung C42 -> took ${c68_took}s: $(printf '%s' "$out" | grep -E 'C42|Summary')"; fi
 
 echo "== a heavy check's WARN survives the parallel replay into the Summary count =="
 printf '#!/bin/sh\necho "LOST-COMMITS feat/x 1 commit(s)"\nexit 1\n' > "$c68_t/lost-sweep.sh"
