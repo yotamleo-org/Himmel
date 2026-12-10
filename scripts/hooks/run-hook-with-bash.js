@@ -1330,6 +1330,90 @@ function runChain(members, lifecycle = false, entryTimeoutS = null) {
   return code;
 }
 
+const GIT_REDIRECT_VARS = [
+  'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_PREFIX',
+  'GIT_IMPLICIT_WORK_TREE', 'GIT_GRAFT_FILE',
+  'GIT_REPLACE_REF_BASE', 'GIT_SHALLOW_FILE', 'GIT_CONFIG',
+  'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT',
+];
+
+function scrubbedGitEnv() {
+  const env = { ...process.env };
+  for (const name of GIT_REDIRECT_VARS) delete env[name];
+  return env;
+}
+
+function gitOut(dir, args) {
+  const run = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], env: scrubbedGitEnv() }); // git-env-ok: env from scrubbedGitEnv() drops every GIT_* redirect var
+  if (run.error) return { unknown: true };
+  return { unknown: false, ok: run.status === 0, out: String(run.stdout).trim() };
+}
+
+function resolveProjectDir(hookInput) {
+  const fromEnv = process.env.CLAUDE_PROJECT_DIR;
+  if (fromEnv) return fromEnv;
+  const cwd = hookInput && typeof hookInput.cwd === 'string' ? hookInput.cwd : '';
+  if (path.isAbsolute(cwd)) {
+    const top = gitOut(cwd, ['rev-parse', '--show-toplevel']);
+    if (top.ok && top.out) return top.out;
+  }
+  return process.cwd();
+}
+
+function pluginLocalCopy(base) {
+  const root = process.env.CLAUDE_PLUGIN_ROOT;
+  if (!root || !path.isAbsolute(root)) return null;
+  for (const sub of ['scripts', 'hooks']) {
+    const candidate = path.join(root, sub, base);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+function isUnderDir(dir, root) {
+  return dir === root || dir.startsWith(root.endsWith('/') ? root : `${root}/`);
+}
+
+function inHimmelScope(dir) {
+  try {
+    if (typeof dir !== 'string' || !path.isAbsolute(dir) || /[\x00-\x1f]/.test(dir)) return true;
+    const repoEnv = process.env.HIMMEL_REPO;
+    if (!repoEnv || !path.isAbsolute(repoEnv) || !fs.statSync(repoEnv).isDirectory()) return true;
+    const repo = fs.realpathSync.native(repoEnv);
+    const real = fs.realpathSync.native(dir);
+    const roots = [repo];
+    if (process.env.HANDOVER_DIR) {
+      let handover = fs.realpathSync.native(process.env.HANDOVER_DIR);
+      if (path.basename(handover) === 'handovers') handover = path.dirname(handover);
+      roots.push(handover);
+    }
+    const home = os.homedir();
+    if (home && fs.existsSync(path.join(home, 'Documents', 'luna', 'handovers'))) {
+      roots.push(fs.realpathSync.native(path.join(home, 'Documents', 'luna')));
+    }
+    if (roots.some((root) => isUnderDir(real, root))) return true;
+    const common = gitOut(real, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+    if (common.unknown) return true;
+    if (!common.ok) {
+      for (let cur = real; ; cur = path.dirname(cur)) {
+        if (fs.existsSync(path.join(cur, '.git'))) return true;
+        if (path.dirname(cur) === cur) return false;
+      }
+    }
+    if (!common.out) return true;
+    const repoCommon = gitOut(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+    if (repoCommon.unknown || !repoCommon.ok || !repoCommon.out) return true;
+    if (fs.realpathSync.native(common.out) === fs.realpathSync.native(repoCommon.out)) return true;
+    const top = gitOut(real, ['rev-parse', '--show-toplevel']);
+    if (!top.ok || !top.out) return false;
+    const settings = path.join(top.out, '.claude', 'settings.json');
+    return fs.existsSync(settings) && fs.readFileSync(settings, 'utf8').includes('run-hook-with-bash.js');
+  } catch (_e) {
+    return true;
+  }
+}
+
 function main() {
   let parsed;
   try {
@@ -1345,18 +1429,33 @@ function main() {
     return;
   }
 
-  const hookScript = hookArgs[0];
+  let hookScript = hookArgs[0];
   const failClosedActive = Boolean(failClosedWhen) && process.env[failClosedWhen.name] === failClosedWhen.value;
+  let input = null;
   if (optional && !fs.existsSync(hookScript)) {
-    if (failClosedActive) {
+    const emptyPrefix = !process.env.CLAUDE_PROJECT_DIR && hookScript.startsWith('/scripts/hooks/');
+    if (!failClosedActive && !emptyPrefix) process.exit(0);
+    input = readAllStdin();
+    const projectDir = resolveProjectDir(parseJsonObject(input));
+    if (emptyPrefix && fs.existsSync(path.join(projectDir, hookScript))) hookScript = path.join(projectDir, hookScript);
+    if (!fs.existsSync(hookScript)) {
+      if (!failClosedActive) process.exit(0);
       const hookName = path.basename(hookScript, path.extname(hookScript));
-      process.stderr.write(`${hookName}: hook script missing while ${failClosedWhen.display} (stale checkout?) - failing closed\n`);
-      process.exit(2);
+      const local = pluginLocalCopy(path.basename(hookScript));
+      if (local) {
+        hookScript = local;
+      } else if (!inHimmelScope(projectDir)) {
+        process.stderr.write(`${hookName}: not a himmel project (${projectDir}) - ${failClosedWhen.display} guard skipped\n`);
+        process.exit(0);
+      } else {
+        process.stderr.write(`${hookName}: hook script missing while ${failClosedWhen.display} (stale checkout?) - failing closed\n`);
+        process.exit(2);
+      }
     }
-    process.exit(0);
   }
 
-  const input = readAllStdin();
+  hookArgs[0] = hookScript;
+  if (input === null) input = readAllStdin();
   const hookInput = parseJsonObject(input);
   const sessionId = hookInput && typeof hookInput.session_id === 'string' ? hookInput.session_id : null;
   const translated = translatedInput(input, sessionId, undefined, hookScript);
