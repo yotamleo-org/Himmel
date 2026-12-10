@@ -1386,7 +1386,7 @@ _recheck_head() {
     if [ "$pr_cross" != false ]; then fb="cross-repo"
     elif ! sr_same_repo; then fb="other-repo"
     else
-        fmt=$(git -C "$himmel_repo" check-ref-format --branch "$head_branch" 2>/dev/null) || fmt=""  # swallow-ok: a rejected name prints only usage noise, the empty result is the refusal
+        fmt=$(git -C "$himmel_repo" check-ref-format --branch "$head_branch" 2>&1) || fmt=""
         if [ -z "$fmt" ] || [ "$fmt" != "$head_branch" ]; then fb="bad-ref-name"
         elif ! git -C "$himmel_repo" fetch --no-tags --quiet origin "+refs/heads/$head_branch:$ns/head" >/dev/null 2>"$errf"; then fb="fetch-failed"
         else
