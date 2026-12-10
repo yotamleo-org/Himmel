@@ -1204,11 +1204,27 @@ jobs:
             echo "shellcheck-pr-range: script absent at base, ALL FILES" >&2
             pre-commit run shellcheck --all-files --show-diff-on-failure
           fi
+      - name: Restore shellcheck result cache
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/shellcheck-result-cache
+          key: shellcheck-result-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            shellcheck-result-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-
       - name: shellcheck (all files)
         if: github.event_name != 'pull_request'
+        env:
+          SHELLCHECK_RESULT_CACHE: ${{ runner.temp }}/shellcheck-result-cache
         run: |
           git ls-files > "$RUNNER_TEMP/shellcheck-all.txt"
           bash scripts/ci/shellcheck-pr-range.sh --sweep "$RUNNER_TEMP/shellcheck-all.txt"
+      - name: Save shellcheck result cache
+        if: ${{ success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/shellcheck-result-cache
+          key: shellcheck-result-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Name a shellcheck release-host outage
         if: ${{ failure() && steps.precommit-cache.outputs.cache-hit != 'true' }}
         run: |
