@@ -248,6 +248,20 @@ One open rule counts both fields: a ticket is NOT open when its status or status
 Closed, In Public, Wont Do, Won't Do, Wont Fix or Won't Fix (straight or curly apostrophe).
 A ticket on several fixVersions counts in each.
 
+close-tracks=<n> and overdue-proofs=<n> follow open= and are advisory: neither is in chief-wait's action key
+(wake-rules.tsv), so a count moving, or overdue-proofs rolling over at UTC midnight, wakes no one. Compact line only;
+--verbose omits them. Both read local data only: no Jira call, no gh call.
+close-tracks counts In Progress tickets (not Epic, not Sub-task) that a main commit subject cites as [KEY] and that
+no live worker, cloud session or open PR branch owns, read from the Jira mirror, the commit subjects of
+NEXT_DISPATCH_MAIN_REF (default origin/main) in NEXT_DISPATCH_GIT_DIR (default REPO) and the tick's own PR list. It is a lower bound on
+the close-track total next-dispatchable.sh prints: that script also finds merged work through gh and PR bodies,
+which the tick never reads. Run next-dispatchable.sh for the rows; this count says how many to look at.
+overdue-proofs counts open owe-ledger rows of kind proof whose due date is before today (UTC), from owe.sh list;
+it too is a lower bound on the overdue-proof total next-dispatchable.sh prints, which also reads PR-body proofs.
+Absent: close-tracks with no Jira mirror (overdue-proofs with no console document). 0 is a real zero, always
+printed. ? means the source could not be read (unread PR list, unreadable main ref, a cited mirror ticket or the
+ledger failing), never zero; close-tracks=? also covers the deadline cutting the read.
+
 slotage=<worker>:<range>:<n>suites:<age>m[,...] sits just before tmp= and is ABSENT unless a
 live holder has kept a shared suite slot past HIMMEL_SUITE_SLOT_CAP seconds (default 1200); a part the
 holder did not record reads ?. Read-only, advisory, not in chief-wait's action key. Env seams:
@@ -3240,6 +3254,38 @@ print(fmt([(v, n) for v, n in opened.items() if v not in released]))
     esac
 fi
 
+close_summary=""
+overdue_summary=""
+if [ -d "$nd_mirror" ] && command -v python3 >/dev/null 2>&1; then
+    close_rc=0
+    close_summary="$(printf '%s\n' "$pr_out" | CT_MIRROR="$nd_mirror" CT_OWNERS="$owner_keys" CT_GIT="${NEXT_DISPATCH_GIT_DIR:-$REPO}" CT_REF="${NEXT_DISPATCH_MAIN_REF:-origin/main}" timeout -k 2 "$(tick_bound 30)" python3 -I -c '
+import json, os, re, subprocess, sys
+owners = set(os.environ["CT_OWNERS"].split())
+for row in sys.stdin:
+    cols = row.split("\t")
+    if len(cols) > 1:
+        owners.update(k.upper() for k in re.findall(r"[A-Za-z][A-Za-z0-9]*-[0-9]+", cols[1]))
+log = subprocess.run(["git", "-C", os.environ["CT_GIT"], "log", os.environ["CT_REF"], "--format=%s"], capture_output=True, text=True, errors="replace", check=True)
+stalled = 0
+for key in set(re.findall(r"\[([A-Z][A-Z0-9]*-[0-9]+)\]", log.stdout)) - owners:
+    try:
+        head = open(os.path.join(os.environ["CT_MIRROR"], key + ".md"), encoding="utf-8").read(512)
+    except FileNotFoundError:
+        continue
+    field = {k: json.loads(v) for k, v in re.findall(r"^(type|status): (.*)$", head.split("\n---")[0], re.M)}
+    if str(field.get("status", "")).strip().lower() == "in progress" and field.get("type") not in ("Epic", "Sub-task"):
+        stalled += 1
+print(stalled)
+' 2>/dev/null)" || close_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in close_rc and read below
+    if [ -n "${pr_read_failed:-}" ] || [ "$close_rc" -ne 0 ]; then close_summary='?'; fi
+fi
+if [ -n "$console_doc" ] && command -v jq >/dev/null 2>&1; then
+    if ! overdue_rows="$(bash "$HERE/owe.sh" list --bucket "${console_doc%/*}" --json 2>/dev/null)" ||  # swallow-ok: a failed ledger read sets overdue_summary to ? below
+        ! overdue_summary="$(printf '%s\n' "$overdue_rows" | jq -e --arg today "$(date -u +%F)" '[.[] | select(.kind == "proof" and (.due | type == "string") and .due < $today)] | length' 2>/dev/null)"; then  # swallow-ok: a failed count sets overdue_summary to ?
+        overdue_summary='?'
+    fi
+fi
+
 rm_queue=skip
 rm_rel=""
 # shellcheck source=../../lib/git-clean.sh
@@ -5364,6 +5410,8 @@ else
     compact_field vmismatch "$vmismatch_summary"
     compact_field residual-cap "$cap_summary"
     compact_field open "$open_summary"
+    compact_field close-tracks "$close_summary"
+    compact_field overdue-proofs "$overdue_summary"
     compact_field leaks "$leaks_summary"
     compact_field rm-queue "$rm_queue"
     compact_field rm-refused "$rm_refused"

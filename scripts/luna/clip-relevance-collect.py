@@ -206,10 +206,18 @@ def print_ledger(path, lo, hi):
     print("amended classes: " + fmt(classes))
 
 
+def station_key(key):
+    lib = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib")
+    if lib not in sys.path:
+        sys.path.append(lib)
+    from station_conf import station_value
+    return station_value(key)
+
+
 def cmd_collect(args):
     today = today_arg(args.today)
     lo = today - datetime.timedelta(days=args.days - 1)
-    vault = args.vault or os.environ.get("LUNA_VAULT_PATH") or home_path("Documents", "luna")
+    vault = args.vault or station_key("LUNA_VAULT_PATH") or home_path("Documents", "luna")
     seen = read_seen(seen_path())
     clips, omitted = collect_clips(vault, lo, today, {i for k, i in seen if k == "clip"})
     if clips is None:

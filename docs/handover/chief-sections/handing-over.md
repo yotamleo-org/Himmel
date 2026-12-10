@@ -5,7 +5,7 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
 ## Handing over
 
 1. The `/chief next --arm --doc "<your doc>" --bucket <bucket> --prefix <prefix> --model '<model>'` line in the doc
-   writes the successor stub and this chief's `-HANDOFF.md` skeleton and arms
+   writes the successor stub and this chief's `-HANDOFF.md` skeleton and launches
    the successor. **Name your own document, bucket, prefix and model** (continue on
    your own model).
 2. `next` seeds `## Live state` into the successor doc. Fill the HANDOFF by hand:

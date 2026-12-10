@@ -6,14 +6,14 @@ import type { JiraTransition } from '../types.js';
 import { readAdmissions } from './admissions-ledger.js';
 import { parseFrozen, probes, type OwedRow } from './version-freeze.js';
 import { statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { earliestUnreleased, fetchVersions, projectFromKey, setFixVersion } from './versions.js';
 import { admits } from '../release/admits.js';
 import { fileCloseIntake, mergedPrOf, requestLine } from '../release/close-placement.js';
 import { isPhaseLabel, phaseSwap } from '../phase.js';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { renderIssue, type MirrorIssue } from './mirror.js';
+import { defaultRoot, renderIssue, type MirrorIssue } from './mirror.js';
 import { DROP_ONLY, isDropClose, keepCheck, KeepRecordRefused, KeepUsage, openOnly } from './keep-gate.js';
 
 type TargetedTransition = JiraTransition & { to?: { name?: string } };
@@ -34,6 +34,49 @@ export class TransitionNotFound extends Error {
 }
 
 export class OpenProofRefused extends Error {}
+
+const CLOSE_FACTS = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'handover', 'chief-kit', 'close-facts.sh');
+const UNFULFILLED = new Set(['wont do', "won't do", 'wont fix', "won't fix", 'closed', 'cancelled', 'duplicate', 'rejected']);
+export const isUnfulfilled = (t: { name: string; to?: { name?: string } }): boolean =>
+  UNFULFILLED.has(t.name.toLowerCase()) || UNFULFILLED.has((t.to?.name ?? '').toLowerCase());
+
+function ledgerPath(): string {
+  try {
+    return join(probes.bucket(), 'owed.jsonl');
+  } catch {
+    return '';
+  }
+}
+
+function unfulfilledGuard(key: string, match: TargetedTransition, already: boolean, o: { rehomeTo?: string; operatorWaive?: string; guarded?: boolean }): string[] {
+  if (!isUnfulfilled(match)) {
+    if (o.rehomeTo !== undefined || o.operatorWaive !== undefined) throw new KeepUsage('--rehome-to and --operator-waive apply only to a wont do, wont fix, Closed, cancelled, duplicate or rejected close');
+    return [];
+  }
+  return already || o.guarded ? [] : closeTargetGuard(key, unfulfilledStatus(match), o);
+}
+
+export const unfulfilledStatus = (t: { name: string; to?: { name?: string } }): string =>
+  UNFULFILLED.has(t.name.toLowerCase()) ? t.name : t.to?.name ?? t.name;
+
+const TRANSITION_HINT = 'Move them with --rehome-to <KEY>, or have the operator waive them with --operator-waive "<reason>". The transition was not sent.';
+
+export function closeTargetGuard(key: string, status: string, o: { rehomeTo?: string; operatorWaive?: string }, hint: string = TRANSITION_HINT): string[] {
+  const mirror = process.env.TICK_TRACKER_MIRROR_DIR || defaultRoot(projectFromKey(key));
+  const flags = [...(o.rehomeTo === undefined ? [] : ['--rehome-to', o.rehomeTo]), ...(o.operatorWaive === undefined ? [] : ['--operator-waive', o.operatorWaive])];
+  const r = spawnSync('bash', ['-c', '. "$1" || exit 3; shift; close_target_guard "$@"', 'bash', CLOSE_FACTS, key, status, ledgerPath(), mirror, ...flags], { encoding: 'utf8' });
+  const lines = (r.stdout ?? '').split('\n').filter(Boolean);
+  if (r.status === 0) return lines;
+  if (r.status === 1) {
+    throw new KeepRecordRefused([
+      ...lines,
+      `REFUSED ${key} → ${status}: open deferrals or proofs point at this ticket.`,
+      hint,
+    ].join('\n'));
+  }
+  if (r.status === 2) throw new KeepUsage(o.rehomeTo === undefined ? '--operator-waive takes a non-empty reason' : '--rehome-to takes another ticket key and --operator-waive takes a non-empty reason');
+  throw new Error(`close guard did not run (exit ${r.status ?? r.signal}): ${(r.stderr ?? '').trim().split('\n')[0]}`);
+}
 
 function openProofRows(key: string): string | undefined {
   let bucket: string;
@@ -87,7 +130,7 @@ export interface TransitionResult {
 export async function transitionIssue(
   key: string,
   status: string,
-  options: { version: boolean; recover?: boolean; ruling?: string; dryRun?: boolean; proofBound?: boolean },
+  options: { version: boolean; recover?: boolean; ruling?: string; dryRun?: boolean; proofBound?: boolean; rehomeTo?: string; operatorWaive?: string; guarded?: boolean },
   req: typeof request = request,
 ): Promise<TransitionResult> {
   const readStatus = () => req<{ key?: string; fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>('GET', `/issue/${key}?fields=status`);
@@ -109,6 +152,7 @@ export async function transitionIssue(
       throw new KeepUsage(openOnly(key, now.name));
     }
   }
+  for (const line of unfulfilledGuard(key, match, already, options)) console.log(line);
   if (options.dryRun) return { name: match.name, dryRun: true };
   let unstamped: string | undefined;
   if (options.version && match.name.toLowerCase() === 'done') {
@@ -269,8 +313,10 @@ export function registerTransition(program: Command): void {
     .option('--proof-bucket <path>', 'Existing owed bucket for --proof')
     .option('--proof-decision <path>', 'Explicit chief evidence decision JSON; grants no permission')
     .option('--ruling <ref>', 'The operator disposition ref that lets a wont do, wont fix or Closed close of a kept ticket through')
+    .option('--rehome-to <key>', 'Ticket that takes over the deferrals and proofs pointing at an unfulfilled close')
+    .option('--operator-waive <reason>', 'The operator-given reason to close an unfulfilled ticket that deferrals or proofs still point at')
     .option('--dry-run', 'Run the checks of a wont do, wont fix or Closed close and send nothing')
-    .action(async (key: string, status: string, options: { version: boolean; proof?: string; proofBucket?: string; proofDecision?: string; ruling?: string; dryRun?: boolean }) => {
+    .action(async (key: string, status: string, options: { version: boolean; proof?: string; proofBucket?: string; proofDecision?: string; ruling?: string; dryRun?: boolean; rehomeTo?: string; operatorWaive?: string }) => {
       const proofArgs = [options.proof, options.proofBucket, options.proofDecision];
       if (proofArgs.some(Boolean) && !proofArgs.every(Boolean)) throw new Error('--proof, --proof-bucket and --proof-decision are required together');
       const proof = async (mode: '--check' | '--settle', unstamped?: string, decisionHash?: string) => {
@@ -294,7 +340,7 @@ export function registerTransition(program: Command): void {
       }
       let result: TransitionResult;
       try {
-        result = await transitionIssue(key, status, { version: options.version, recover: Boolean(options.proof), ruling: options.ruling, dryRun: options.dryRun, proofBound: Boolean(options.proof) });
+        result = await transitionIssue(key, status, { version: options.version, recover: Boolean(options.proof), ruling: options.ruling, dryRun: options.dryRun, rehomeTo: options.rehomeTo, operatorWaive: options.operatorWaive, proofBound: Boolean(options.proof) });
       } catch (e) {
         if (e instanceof OpenProofRefused) {
           console.error(e.message);

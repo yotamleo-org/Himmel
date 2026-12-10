@@ -19,14 +19,14 @@ the relays below follow in the very next turn.
    **Wake-once succession (step 9).** A worker's quote-back is its own `SUCCESSION
    accepted` Results bullet (no token in it); it sends a `SendMessage` only on a
    timeout or a decline. Add `--succession <your session> [--silent-min T]` (T
-   whole minutes, default 20) to the step-10 waiter line on its first arm. The
+   whole minutes, default 20) to the step-10 waiter line on its first start. The
    predecessor wraps right after it sends `RELAYED <n> of <m>`; you send it no LIVE.
    Until a worker's bullet lands the tick reads `nonces=UNCONFIRMED:<worker>`. The
    tally is informational: on `WAKE succession complete <n/n>` write each worker's
    nonce into `## Live state` (the fresh one if issued, else the unchanged one)
    and run the printed bullet command; on `WAKE succession partial <k/n> silent
    <T> min` name the workers still out. Then
-   `TaskStop` the waiter and re-arm it without `--succession`.
+   `TaskStop` the waiter and restart it without `--succession`.
    n counts only the batch's own deliveries, so n below m names nobody: the
    workers the predecessor's `RELAYED` message names as still unrelayed are yours to relay;
    a `RELAYED` line may also end in `t3-waiting=…`, a snapshot at the hand-over: a named thread wakes you only if it is still eligible once past the idle floor.

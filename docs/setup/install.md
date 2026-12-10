@@ -33,7 +33,7 @@ cd <your-project>                                           # the install acts o
 hints: `git`, `bash` 3.2+, `node`, `jq`, `python3`, and the Claude Code CLI on
 your `PATH`. `gh` is optional for the install but used by the PR and
 worktree-prune steps; `bun` is needed only for the optional extras (companion
-vault tooling, qmd search, the Telegram bridge, armed resume). No `node` on the
+vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
 machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` first; it
 installs Node.
 

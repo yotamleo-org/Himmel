@@ -109,7 +109,7 @@ architecture view in [`architecture.md`](architecture.md#2-the-handover-system).
 
 ### 4. Two agents, one artifact
 
-Run several sessions in parallel and coordination becomes the bug. Two armed
+Run several sessions in parallel and coordination becomes the bug. Two unattended
 sessions pick up the same queue; both dispatch; both ship. A shared markdown
 file and a convention cannot prevent that, because the convention is prose and
 prose does not lock.

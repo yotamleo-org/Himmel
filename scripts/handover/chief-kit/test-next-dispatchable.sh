@@ -23,9 +23,11 @@ KP=HIMMEL
 REAL_HOME="$HOME"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/next-dispatch-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
+{ . "$HERE/../../lib/testlib-config-isolation.sh" && isolate_himmel_config "$WORK"; } || { echo "FAIL - config isolation unavailable" >&2; exit 1; }
 # the holds register lives under HOME: pin it (and the handover root holds.py judges liveness in) to the fixture, so
 # no row of the real register is read or written; the last row asserts the real one is unchanged
-export HOME="$WORK/home" HANDOVER_DIR="$WORK/h"
+export HOME="$WORK/home" HANDOVER_DIR="$WORK/h" USER_SLUG=tester
+unset HIMMEL_FILL_ORDER
 mkdir -p "$HOME" "$HANDOVER_DIR"
 # the default worker records live under the status state dir: keep it in the fixture
 export TICKET_STATUS_STATE_DIR="$WORK/ts-none"
@@ -582,7 +584,7 @@ M="$M_SAVE"
 printf 'v1.0.1\tfalse\t\n' > "$WORK/jira-mirror13/HIMMEL.versions.tsv"  # the must label names the current version, so the mirror needs one
 f13="$(NEXT_DISPATCH_MIRROR="$M13" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --priority-pool-only --owners "$KP-999" 2>/dev/null)"
 lacks "pool-only: a dropped-platform In Progress ticket is not a RESUME row" "$f13" "HIMMEL-421"
-lacks "pool-only: a residual-depth In Progress ticket is not a RESUME row" "$f13" "HIMMEL-422"
+has "pool-only: a residual-depth In Progress ticket stays a RESUME row, started work stays dispatchable" "$f13" "RESUME	$KP-422"
 has "pool-only: an ordinary worker-less pool ticket is still a RESUME row" "$f13" "RESUME	HIMMEL-423"
 
 # --- pool depth: --top is the free-slot count; a pool short of it says LOW, and
@@ -1396,7 +1398,7 @@ has "(8336) with no open version the intake line names the keys and no version" 
 lacks "(8336) with no open version the intake line never reads 'for no open version'" "$on" "no open version"
 
 check_fill_order_override() {
-    local mirror=$1 record=$2 rp inv plain overridden
+    local mirror=$1 record=$2 rp inv plain overridden absent
     local -a args
     if [ -f "$HERE/priority.sh" ]; then
         require_ok rp env -u HIMMEL_FILL_ORDER USER_SLUG=tester bash "$HERE/priority.sh" path || return 1
@@ -1409,7 +1411,14 @@ check_fill_order_override() {
         read -r -a args <<< "$inv" || return 1
         plain=$(unset HIMMEL_FILL_ORDER && fo_run "$mirror" "${args[@]}") || return 1
         overridden=$(HIMMEL_FILL_ORDER="$record" fo_run "$mirror" "${args[@]}") || return 1
-        check "12097 fill-order-absent: a valid record at the resolved path and HIMMEL_FILL_ORDER, with no line or flag, changes nothing ($inv)" "$plain" "$overridden"
+        check "fill-order-default: the record at the resolved path ranks with no line or flag, as HIMMEL_FILL_ORDER does ($inv)" "$(printf '%s\n' "$overridden" | grep -v '^# fill-order ')" "$(printf '%s\n' "$plain" | grep -v '^# fill-order ')"
+        check "fill-order-default: the header names the record at the resolved path ($inv)" "# fill-order r2 $rp overlay=none" "$(printf '%s\n' "$plain" | grep '^# fill-order ')"
+        mv "$rp" "$rp.off" || return 1
+        absent=$(unset HIMMEL_FILL_ORDER && fo_run "$mirror" "${args[@]}")
+        mv "$rp.off" "$rp" || return 1
+        [ "$(printf '%s\n' "$plain" | grep -v '^# fill-order ')" != "$(printf '%s\n' "$absent" | grep -v '^# fill-order ')" ] \
+            && pass "fill-order-default: the record really moves the order, with no line or flag ($inv)" \
+            || fail "fill-order-default: the record really moves the order, with no line or flag ($inv)"
     done
 }
 export -f check_fill_order_override

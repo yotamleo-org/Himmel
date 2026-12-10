@@ -42,9 +42,9 @@ target, port and identity, checked with the resolver's own rules) right before
 the cadences question, whenever a cadence that wants VM proof (`vm_proof` in
 `scripts/himmelctl/lib/cadence-registry.json`) is offered. It writes `vm` to `~/.himmel/config.json` only when the answer
 changes what the resolver reads. Such a cadence is pre-selected only under
-`local` or `remote`. Under `none` it is armed only when you select it yourself
-(that selection is the ack), and under a config error it cannot be armed at
-all. `--from-profile` never arms it under `none` or an error.
+`local` or `remote`. Under `none` it is scheduled only when you select it yourself
+(that selection is the ack), and under a config error it cannot be scheduled at
+all. `--from-profile` never schedules it under `none` or an error.
 
 The config UI (`himmelctl ui`, Config page, "VM mode") edits the same `vm` section, validated by the same rules before anything is written.
 

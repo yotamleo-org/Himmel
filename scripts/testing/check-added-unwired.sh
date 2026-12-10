@@ -27,13 +27,13 @@
 #          marketplace/.claude-plugin/marketplace.json), or under .claude/skills/ or
 #          .agents/skills/ (discovered by directory).
 #   script a .sh/.mjs/.js/.ts/.py file under scripts/, or any scripts/ file with the
-#          executable bit: some OTHER file at <ref> names its basename (settings,
-#          runner, CI job, doctor check, caller, a sourcing script, or a runbook/
-#          cadence doc already in the tree: operator-run tools are wired by the doc
-#          that says when to run them). Never counted: a test or suite (test-*,
-#          *.test.*), a handovers/ file, a fixtures/testdata/node_modules file.
-#          A referencer that is itself an unwired added file does not count, nor does
-#          a .md/.txt/.rst/.adoc doc the same PR adds. A generic TS/JS stem (index, utils) is matched by
+#          executable bit: a live executable caller names its basename, as
+#          check-live-caller.sh defines it (settings, workflow run step, runner, a wired
+#          script's code line, a SKILL.md shell block). Never counted: prose or a
+#          registry (.md .tsv ledgers.json), a comment line, a test or suite, a
+#          handovers/ file, a fixtures/testdata/node_modules file.
+#          A referencer that is itself an unwired added file does not count.
+#          A "# standalone-cli: <operator|chief> — <when>" line (lines 2-8) exempts a manual CLI, never a check/guard/gate/policy/drift/budget name or scripts/{ci,hooks,lint}, nor under a Remaining: promising accumulation (ADDED_UNWIRED_PR_BODY). A generic TS/JS stem (index, utils) is matched by
 #          directory/stem in an extensionless import, not the bare stem.
 #          A test helper (a path the test row of scripts/lint/ticket-ref-allow.tsv
 #          matches, the row the ticket-key gate reads) is also wired by a suite that
@@ -48,8 +48,6 @@
 # Exit: 0 clean, 1 unwired file(s), 2 usage / unreadable ref / no test row beside the script.
 # Platform guard: POSIX bash 3.2+, no mapfile.
 set -uo pipefail
-
-ALLOW_PATH_RE='(^|/)(fixtures|testdata|node_modules)/'
 
 if [ "${1:-}" = "--branch-diff" ] && [ "$#" -eq 1 ]; then
   bd_tip="${PRE_COMMIT_TO_REF:-HEAD}"
@@ -80,18 +78,17 @@ ref="$1"; shift
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 top=$(git rev-parse --show-toplevel) || exit 2
 
-TEST_HELPER_RE=$(awk -F'\t' '$1 == "test" { print $2; exit }' "$HERE/../lint/ticket-ref-allow.tsv" 2>/dev/null)
-[ -n "$TEST_HELPER_RE" ] || { echo "check-added-unwired: no test row in $HERE/../lint/ticket-ref-allow.tsv, cannot evaluate" >&2; exit 2; }
+. "$HERE/check-live-caller.sh" || exit 2
+lc_load_test_row || exit 2
 
 # prim-ok: the suite copies this script into fixture trees that carry no scripts/lib, so it cannot source prim.sh
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/added-unwired.XXXXXX") || exit 2
 trap 'rm -rf "$tmp"' EXIT
 
-show() { git show "$ref:$1" 2>/dev/null; }
-exists() { git cat-file -e "$ref:$1" 2>/dev/null; }
-bn_re() { printf '(^|[^A-Za-z0-9._-])%s([^A-Za-z0-9._-]|$)' "${1//./\\.}"; }
-
-is_pending() { P="$1" awk -F'|' '$2 == ENVIRON["P"] {f=1} END {exit !f}' "$tmp/pending"; }
+show() { lc_show "$@"; }
+exists() { lc_exists "$@"; }
+bn_re() { lc_bn_re "$@"; }
+is_pending() { lc_is_pending "$@"; }
 
 brace_expand() {
   local w="$1" pre rest in post a
@@ -102,31 +99,6 @@ brace_expand() {
     a="${in%%,*}"; brace_expand "$pre$a$post"
     case "$in" in *,*) in="${in#*,}" ;; *) break ;; esac
   done
-}
-
-workflow_runs() {
-  local esc wf
-  esc=$(printf '%s' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g')
-  while IFS= read -r wf; do
-    case "$wf" in *.yml|*.yaml) ;; *) continue ;; esac
-    show "$wf" | RE="(^|[ '\"(=])(\./)?$esc([^A-Za-z0-9._/-]|\$)" awk '
-      function ind(s) { match(s, /^ */); return RLENGTH }
-      { c = $0; sub(/[ \t]#.*/, "", c) }
-      envk && /^ *[^ #]/ && ind($0) <= envk { envk = 0 }
-      envk { next }
-      /^ *(env|with|defaults|inputs|outputs|secrets):[ \t]*$/ { envk = ind($0); inrun = 0; next }
-      /^ *(- +)?run:/ {
-        k = index($0, "run:") - 1
-        if (substr(c, k + 5) ~ ENVIRON["RE"]) found = 1
-        inrun = 1; next
-      }
-      inrun && /^ *$/ { next }
-      inrun && /^ *#/ { next }
-      inrun && ind($0) > k { if (c ~ ENVIRON["RE"]) found = 1; next }
-      { inrun = 0 }
-      END { exit !found }' && return 0
-  done < <(git ls-tree --name-only "$ref" -- .github/workflows/)
-  return 1
 }
 
 node_flag='(--(import|loader|experimental-loader|require|conditions)([ =][^ -][^ ]*)|-r +[^ -][^ ]*|--[a-z-]+(=[^ ]*)?)'
@@ -201,7 +173,7 @@ runner="$tmp/run-shell-tests.sh"
 show scripts/ci/run-shell-tests.sh > "$runner"
 
 judge() {
-  local p="$1" k="$2" b="${1##*/}" d plug imp generic_pat
+  local p="$1" k="$2" b="${1##*/}" d plug sa
   case "$k" in
     hook)
       grep -qE -- "$(bn_re "$b")" <<<"$wiring_text" && return 0
@@ -273,37 +245,30 @@ judge() {
          show scripts/evidence/record.sh | grep -Fx 'DRIVERS=scripts/evidence/drivers' >/dev/null; then
         return 0
       fi
-      pat="$(bn_re "$b")"; generic_pat=""
-      case "$b" in
-        *.ts|*.tsx|*.js|*.mjs)
-          case "${b%.*}" in
-            index|utils|util|helpers|types|main|config|constants|common)
-              imp="${p%/*}"; imp="${imp##*/}/${b%.*}"; imp="${imp//./\\.}"
-              pat="$pat|/${imp}(\\.[jt]sx?|\\.mjs)?['\"]"
-              generic_pat="['\"]\\./${b%.*}(\\.[jt]sx?|\\.mjs)?['\"]" ;;
-            *) imp="${b%.*}"; imp="${imp//./\\.}"; pat="$pat|/${imp}(\\.[jt]sx?|\\.mjs)?['\"]" ;;
-          esac ;;
-      esac
-      if printf '%s\n' "$p" | grep -qE "$TEST_HELPER_RE"; then
-        git grep -lIE -e "$pat" "$ref" -- . ':(exclude)handovers' 2>/dev/null
-      else
-        git grep -lIE -e "$pat" "$ref" -- . ':(exclude)handovers' ':(exclude,glob)**/test-*' ':(exclude,glob)**/*.test.*' 2>/dev/null
-      fi | sed "s#^$ref:##" | grep -vxF "$p" > "$tmp/refs" || true
-      if [ -n "$generic_pat" ]; then
-        if printf '%s\n' "$p" | grep -qE "$TEST_HELPER_RE"; then
-          git grep -lIE -e "$generic_pat" "$ref" -- "${p%/*}" 2>/dev/null
-        else
-          git grep -lIE -e "$generic_pat" "$ref" -- "${p%/*}" ':(exclude,glob)**/test-*' ':(exclude,glob)**/*.test.*' 2>/dev/null
-        fi | sed "s#^$ref:##" | while IFS= read -r r; do [ "${r%/*}" = "${p%/*}" ] && [ "$r" != "$p" ] && printf '%s\n' "$r"; done >> "$tmp/refs"
-      fi
-      while IFS= read -r r; do
-        [ -n "$r" ] || continue
-        printf '%s\n' "$r" | grep -qE "$ALLOW_PATH_RE" && continue
-        case "$r" in *.md|*.txt|*.rst|*.adoc) grep -qxF -- "$r" "$tmp/added" && continue ;; esac
-        is_pending "$r" || return 0
-      done < "$tmp/refs"
-      echo "no wiring, runner, CI job or wired script names it" ;;
+      sa=$(standalone_verdict "$p")
+      case "$sa" in ok) return 0 ;; refused:*) echo "${sa#refused:}"; return 0 ;; esac
+      lc_live "$p" && return 0
+      echo "no live executable caller names it (prose, comments, tests and dead islands do not count)" ;;
   esac
+}
+
+standalone_verdict() {
+  local p="$1" b="${1##*/}" decl rem
+  decl=$(show "$p" | sed -n '2,8p' | grep -E '^#[[:space:]]*standalone-cli:[[:space:]]*(operator|chief)[[:space:]]+(—|–|-+)[[:space:]]*[^[:space:]]') || return 0
+  [ -n "$decl" ] || return 0
+  case "$b" in
+    check-*|guard-*|block-*|gate-*|policy-*|drift-*|budget-*|*-check.*|*-guard.*|*-block.*|*-gate.*|*-policy.*|*-drift.*|*-budget.*)
+      echo "refused:a standalone-cli declaration is refused on check/guard/block/gate/policy/drift/budget scripts ($b): give it a live caller"; return 0 ;;
+  esac
+  case "$p" in
+    scripts/ci/*|scripts/hooks/*|scripts/lint/*)
+      echo "refused:a standalone-cli declaration is refused under scripts/ci, scripts/hooks and scripts/lint ($p): give it a live caller"; return 0 ;;
+  esac
+  rem=$(printf '%s\n' "${ADDED_UNWIRED_PR_BODY:-}" | awk 'f && /^[[:space:]]*#/ {f=0} tolower($0) ~ /^[[:space:]>*#-]*remaining:/ {f=1; h=($0 ~ /^[[:space:]]*#/ && tolower($0) ~ /remaining:[[:space:]]*$/)} f && !h && /^[[:space:]]*$/ {f=0} f' | tr '[:upper:]' '[:lower:]')
+  if grep -qE '(^|[^a-z0-9])(accumulat[a-z]*|shadow[- ]?(log|eval|rows?|runs?|scor[a-z]*)|collect[a-z]* (rows|samples|data|telemetry)|telemetry rows|cutover once|after .* rows)([^a-z0-9]|$)' <<<"$rem"; then
+    echo "refused:a standalone-cli declaration is refused when the PR's Remaining: line promises runtime accumulation ($p): wire a caller so rows can accumulate"; return 0
+  fi
+  echo ok
 }
 
 git cat-file -e "$ref^{commit}" 2>/dev/null || { echo "check-added-unwired: cannot read $ref" >&2; exit 2; }

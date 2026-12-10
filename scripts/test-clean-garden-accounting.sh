@@ -967,6 +967,12 @@ clear_checkpoints
 echo "RUN S: superseded worktrees"
 s_mk() {
     local name="$1" branch="$2"
+    mkdir -p "$REPO/.claude/worktrees" || return 1
+    git -C "$REPO" worktree add -q "$REPO/.claude/worktrees/$name" -b "$branch" refs/remotes/origin/main >/dev/null 2>&1 || return 1
+    printf '%s\n' "$REPO/.claude/worktrees/$name"
+}
+s_mk_outside() {
+    local name="$1" branch="$2"
     git -C "$REPO" worktree add -q "$TMP_ROOT/$name" -b "$branch" refs/remotes/origin/main >/dev/null 2>&1 || return 1
     printf '%s\n' "$TMP_ROOT/$name"
 }
@@ -997,6 +1003,8 @@ if [ -d "$WT_S_CLOSED" ]; then
     # shellcheck disable=SC2031  # GH_ROWS_ORIGIN is only read in run_clean's subshell
     printf 'owner/repo\tchore/s-closed\tclosed\t%s\n' "$(git -C "$WT_S_CLOSED" rev-parse HEAD)" >> "$GH_ROWS_ORIGIN"
 fi
+WT_S_OUT=$(s_mk_outside wt-s-out none/s-out) || S_FAILS=$((S_FAILS+1))
+s_backdate "$WT_S_OUT" || S_FAILS=$((S_FAILS+1))
 WT_S_AHEAD=$(s_mk wt-s-ahead none/s-ahead) || S_FAILS=$((S_FAILS+1))
 s_append "$WT_S_AHEAD" x.txt x || S_FAILS=$((S_FAILS+1))
 s_commit "$WT_S_AHEAD" ahead || S_FAILS=$((S_FAILS+1))
@@ -1031,6 +1039,11 @@ if [ -d "$WT_S_FRESH" ]; then pass "S2: a fresh worktree (ahead=0, no PR) is nev
 if [ -d "$WT_S_DIRTY" ]; then pass "S3: aged but dirty worktree is kept"; else fail "S3: dirty worktree was pruned" "$s_out"; fi
 if [ -d "$WT_S_CLOSED" ]; then pass "S4: a closed-PR branch at ahead=0 is kept"; else fail "S4: closed-PR worktree was pruned" "$s_out"; fi
 if [ -d "$WT_S_AHEAD" ]; then pass "S5: aged worktree with commits off main is kept"; else fail "S5: ahead worktree was pruned" "$s_out"; fi
+if [ -d "$WT_S_OUT" ] && grepq "$s_out" -E "class=outside path=$WT_S_OUT"; then
+    pass "S6: an aged superseded tree OUTSIDE .claude/worktrees is kept with class=outside"
+else
+    fail "S6: the outside superseded tree was reclaimed or not classed outside" "$s_out"
+fi
 
 echo
 echo "===================================="
