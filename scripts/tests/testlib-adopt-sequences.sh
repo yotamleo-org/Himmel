@@ -214,16 +214,21 @@ filter_selftest() {
   [ -n "$(doctor_unexpected_item "$f")" ] || { echo "FAIL: filter self-test: a fake red/foo passed the doctor filter"; return 1; }  # vacuous-path-ok: parent shell, real PATH
 }
 
-check_green() {
-  local scope="$1" label="$2" cwd="$R" out rc
-  mkdir -p "$HOME/.claude/himmel" "$X/probe-bin"
-  ln -sf "$REALNODE" "$X/probe-bin/node"
-  cat > "$X/probe-bin/crontab" <<'CRON_EOF'
+write_probe_bin() {
+  mkdir -p "$X/probe-bin" || return 1
+  ln -sf "$REALNODE" "$X/probe-bin/node" || return 1
+  cat > "$X/probe-bin/crontab" <<'CRON_EOF' || return 1
 #!/bin/sh
 [ "$1" = -l ] && { echo "no crontab for fixture" >&2; exit 1; }
 exit 0
 CRON_EOF
   chmod 755 "$X/probe-bin/crontab"
+}
+
+check_green() {
+  local scope="$1" label="$2" cwd="$R" out rc
+  mkdir -p "$HOME/.claude/himmel"
+  write_probe_bin || { row bad "$label: probe fixture setup failed"; return; }
   printf '{"role":"adopter","tier":"standard","scope":"%s","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}\n' \
     "$scope" > "$HOME/.claude/himmel/install-profile.json"
   [ "$scope" = project ] && cwd="$X/home/proj"
