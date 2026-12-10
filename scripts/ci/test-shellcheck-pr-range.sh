@@ -827,15 +827,17 @@ STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_OPTS=--severity=styl
 # shellcheck disable=SC2086
 want_linted cache_env_flags $ALLSH
 
-cache_fixture; csweep
+cache_fixture
 : > "$T/stub.log"
 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SKIP=shellcheck SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"
 # shellcheck disable=SC2086
 want_linted cache_skip_env $ALLSH
 grep -q 'SKIP is set' "$T/sweep.err" && ok "cache_skip_env: a set SKIP turns the cache off" || bad "cache_skip_env: no SKIP report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
-cp "$CACHE/clean.keys" "$T/clean.keys.skip"
+[ ! -e "$CACHE/clean.keys" ] && ok "cache_skip_env: a skipped hook records no clean key" || bad "cache_skip_env: a skipped run wrote the cache"
 csweep; rc=$?
 [ "$rc" -eq 0 ] && ok "cache_skip_env: the next plain run is still fine" || bad "cache_skip_env: want rc 0, got $rc"
+# shellcheck disable=SC2086
+want_linted cache_skip_env_plain $ALLSH
 
 cache_fixture; csweep
 w .pre-commit-config.yaml 'repos:
