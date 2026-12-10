@@ -3,7 +3,8 @@ import { test, expect, afterEach } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULTS, appendShift, attribute, chiefSpans, iso, liveBoards, liveChiefs, mergedIn, nameOf, readLocks, readMerged, readShifts, redactShift, rowsOf, step, tick, viewOf, type Lock, type Row, type Span, type State, type View } from "../shift";
+import * as shiftMod from "../shift";
+import { DEFAULTS, appendShift, attribute, chiefSpans, chiefsOf, iso, liveBoards, liveChiefs, mergedIn, nameOf, readLocks, readMerged, readShifts, redactShift, rowsOf, step, tick, viewOf, type Lock, type Row, type Span, type State, type View } from "../shift";
 import { redactDeep } from "../../himmelctl/lib/redact.js";
 import { applySection } from "../../handover/chief-kit/board-section.mjs";
 import { renderShift } from "../public/shift.js";
@@ -786,4 +787,55 @@ test("10947: the Shift list is the hand-built list: one row per HANDOFF ask with
     expect(html).not.toContain(gone);
     expect(boardWaiting).not.toContain(gone);
   }
+});
+
+const cpRegistry = (entries: Record<string, Record<string, unknown>>) => {
+  const dir = tmp();
+  writeFileSync(join(dir, "chief-target.json"), JSON.stringify({ v: 1, chiefs: entries, epochs: {} }));
+  return dir;
+};
+const neon = { nwo: "acme/widgets", mode: "t3", state: "active", doc: null, manifest: null, epoch: 1, registered_at: "2026-12-09T08:00:00Z", press: "chief", primary: true, threadId: "root-thread" };
+
+test("12527: the active chief is read from chief-target.json: the primary active entry, its thread and its registration time", () => {
+  const read = (shiftMod as any).readActiveChief as (env: Record<string, string | undefined>) => unknown;
+  const cp = cpRegistry({
+    "chief-old": { ...neon, primary: false, registered_at: "2026-12-01T00:00:00Z", threadId: "old-thread" },
+    "chief-pending": { ...neon, state: "pending", primary: true, threadId: "p" },
+    "chief-neon": neon,
+  });
+  expect(read({ CP_STATE_DIR: cp })).toEqual({ id: "chief-neon", threadId: "root-thread", doc: null, registeredAt: T("2026-12-09T08:00:00Z") });
+  expect(read({ CP_STATE_DIR: join(cp, "missing") })).toBeNull();
+  writeFileSync(join(cp, "chief-target.json"), "{not json");
+  expect(read({ CP_STATE_DIR: cp })).toBeNull();
+  const home = tmp();
+  mkdirSync(join(home, ".himmel", "state", "cp"), { recursive: true });
+  writeFileSync(join(home, ".himmel", "state", "cp", "chief-target.json"), JSON.stringify({ v: 1, chiefs: { "chief-neon": neon } }));
+  expect((read({ HOME: home }) as { id: string }).id).toBe("chief-neon");
+});
+
+test("12527: a retired chief whose doc never wrapped is credited only up to the active chief's registration; later PRs go to the active chief", async () => {
+  const d = tmp();
+  const legacy = `${KP}-nextleg-2026-12-03IS-recovery-chief`;
+  mkdirSync(join(d, "himmel"), { recursive: true });
+  const docPath = join(d, "himmel", `${legacy}.md`);
+  writeFileSync(docPath, doc("x", ["- 08:00 LIVE — started"]));
+  const lock = join(d, ".locks", "queue", `himmel__${legacy}.lock`);
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "owner.json"), JSON.stringify({ session: "s", handover: docPath, heartbeat: "2026-12-09T18:00:00Z" }));
+  const now = T("2026-12-09T20:00+01:00");
+  const chief = { id: "chief-neon", threadId: "root-thread", doc: null, registeredAt: T("2026-12-09T09:00+01:00") };
+  const snap = await tick({ root: d, file: join(d, "shifts.jsonl"), now, readOnly: true, chief, merged: async () => [] } as any);
+  const prs = [{ number: 1, mergedAt: "2026-12-09T07:00:00Z" }, { number: 2, mergedAt: "2026-12-09T15:00:00Z" }];
+  const c = chiefsOf(snap.spans, prs, T("2026-12-09T08:00+01:00"), null, now, OFF);
+  expect(Object.fromEntries(c.chiefs.map((x) => [x.name, x.prs]))).toEqual({ [legacy]: [1], "chief-neon": [2] });
+  const v = viewOf({ now, rows: [], snap: { ...snap, state: { open: { opened: T("2026-12-09T08:00+01:00"), lastHeld: now, buckets: [], offsetMin: OFF }, closedAt: null } }, id: null, merged: prs.map((p) => ({ ...p, title: "t" })), boards: [] });
+  expect(v.shipped.map((p) => [p.number, p.chief])).toEqual([[2, "chief-neon"], [1, legacy]]);
+});
+
+test("12527: without a registered chief, or when the chief's own doc names the span, attribution is unchanged", () => {
+  const apply = (shiftMod as any).applyActiveChief as (s: Span[], c: unknown) => Span[];
+  const open: Span = { name: `${KP}-x-2026-12-03IS-recovery-chief`, bucket: "himmel", start: T("2026-12-03T08:00+01:00"), end: null, approx: false };
+  expect(apply([open], null)).toEqual([open]);
+  const own = { id: "chief-a", threadId: null, doc: open.name, registeredAt: T("2026-12-09T09:00+01:00") };
+  expect(apply([open], own)).toEqual([open]);
 });

@@ -22,10 +22,13 @@
 // per from→to pair and a row's bus counts what is waiting on it (busOf). Read-only: no store is created.
 //
 import { execFile, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { Database } from "bun:sqlite";
 import { agentState, initialView, reduce, type View } from "../agui-web/src/reducer.ts";
-import type { T3Counts } from "../agui-web/src/fleet-model.ts";
+import type { T3Counts, T3Node, T3Role, T3Tree } from "../agui-web/src/fleet-model.ts";
+import { readActiveChief } from "../shift.ts";
 import { cloudRoutes, consoleOf, GH_WAIT_MS, readCloudPrs, type CloudPhase, type CloudRoute } from "./fleet-cloud.ts";
 import { createJournalMapper } from "./journal-mapper.ts";
 import { mergeJournalFiles, sessionFiles } from "./journal-merge.ts";
@@ -75,7 +78,7 @@ export type Usage = {
   calls: number; input: number; output: number; cacheRead: number; cacheCreate: number; costEq: number | null;
   resident: number | null; ceiling: number; ceilingFrom: "autocompact" | "window"; fill: number | null;
 };
-export type Fleet = { census: "ok" | "degraded" | "unavailable"; generatedAt: number; sessions: FleetRow[]; edges: BusEdge[]; processOrphans: ProcessOrphan[] | null; t3Threads: T3Thread[] | null; t3Counts: T3Counts | null; banks: { codex: CodexBank | null } };
+export type Fleet = { census: "ok" | "degraded" | "unavailable"; generatedAt: number; sessions: FleetRow[]; edges: BusEdge[]; processOrphans: ProcessOrphan[] | null; t3Threads: T3Thread[] | null; t3Tree: T3Tree | null; t3Counts: T3Counts | null; banks: { codex: CodexBank | null } };
 type CensusRow = { pid: string; name: string; model: string; doc: string; status: string; autocompact?: string; startedAt?: number | null };
 type Census = { census: Fleet["census"]; sessions: CensusRow[]; cloudRoutes?: string[]; manifests?: string[]; consoleDocs?: string[] };
 
@@ -183,7 +186,7 @@ function t3Run(script: string, env: Record<string, string | undefined>): Promise
     });
   });
 }
-async function cachedT3<T>(script: string, env: Record<string, string | undefined>, cache: T3Cache<T>, runs: Map<string, Promise<void>>, read: () => Promise<T | null>): Promise<T | null> {
+async function cachedT3<T>(script: string, env: Record<string, string | undefined>, cache: T3Cache<T>, runs: Map<string, Promise<void>>, read: () => Promise<T | null>, waitMs?: number): Promise<T | null> {
   const ttl = Number(env.HIMMEL_FLEET_T3_TTL_MS) || T3_TTL_MS;
   let hit = cache.get(script);
   if (!hit || Date.now() - hit.at >= ttl) {
@@ -193,15 +196,15 @@ async function cachedT3<T>(script: string, env: Record<string, string | undefine
       runs.set(script, run);
     }
     let t: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([run, new Promise((ok) => { t = setTimeout(ok, Number(env.HIMMEL_FLEET_T3_WAIT_MS) || T3_WAIT_MS); })]);
+    await Promise.race([run, new Promise((ok) => { t = setTimeout(ok, waitMs ?? (Number(env.HIMMEL_FLEET_T3_WAIT_MS) || T3_WAIT_MS)); })]);
     clearTimeout(t);
     hit = cache.get(script);
   }
   return hit?.read ?? null;
 }
-function t3Of(opts: { script: string; env: Record<string, string | undefined> }): Promise<T3Read | null> {
+function t3Of(opts: { script: string; env: Record<string, string | undefined> }, waitMs?: number): Promise<T3Read | null> {
   const script = opts.env.CONFIG_UI_T3_THREADS || join(dirname(opts.script), "../t3/thread-list.sh");
-  return cachedT3(script, opts.env, t3Cache, t3Runs, () => t3Run(script, opts.env));
+  return cachedT3(script, opts.env, t3Cache, t3Runs, () => t3Run(script, opts.env), waitMs);
 }
 const isCount = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 const isRecord = (r: unknown): r is Record<string, unknown> => !!r && typeof r === "object" && !Array.isArray(r);
@@ -248,6 +251,66 @@ function t3ThreadsOf(read: T3Read | null, now: number, redact: (s: string) => st
       pids: Array.isArray(t.pids) ? t.pids.filter((p: unknown): p is number => Number.isSafeInteger(p)) : [],
     }];
   });
+}
+
+const t3StoreFile = (env: Record<string, string | undefined>) => {
+  const home = env.T3CODE_HOME || (env.HOME ? join(env.HOME, ".t3") : "");
+  return home ? join(home, "userdata", "statev2.sqlite") : "";
+};
+const LINEAGE_QUERY = `SELECT t.thread_id AS id, t.title AS title, t.provider_instance_id AS instance, t.created_at AS createdAt, t.updated_at AS updatedAt,
+    json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent, json_extract(t.payload_json, '$.modelSelection.model') AS model,
+    json_extract(t.payload_json, '$.pullRequests') AS prs,
+    (SELECT r.status FROM orchestration_v2_projection_runs r WHERE r.thread_id = t.thread_id ORDER BY r.ordinal DESC LIMIT 1) AS run
+  FROM orchestration_v2_projection_threads t
+  WHERE t.deleted_at IS NULL AND t.archived_at IS NULL AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'`;
+type LineageRow = { id: string; title: string | null; instance: string | null; createdAt: string | null; updatedAt: string | null; parent: string | null; model: string | null; prs: string | null; run: string | null };
+const RUNNING_RUN = new Set(["running", "queued", "starting", "active"]), BLOCKED_RUN = new Set(["failed", "error", "blocked"]);
+
+function t3RoleOf(r: { title: string; instance: string; depth: number; kids: boolean }): T3Role {
+  if (r.depth === 0 && (r.kids || /chief/i.test(r.instance))) return "chief";
+  if (/\b(critic|judge|reviewer?)\b/i.test(r.title)) return "judge";
+  if (/maintain/i.test(r.title) || /maintain/i.test(r.instance)) return "maintainer";
+  if (r.depth === 1 && (/chief/i.test(r.instance) || /sub-?chief/i.test(r.title))) return "sub-chief";
+  return "builder";
+}
+
+export function readT3Tree(env: Record<string, string | undefined>, now: number, redact: (s: string) => string): T3Tree | null {
+  const file = t3StoreFile(env);
+  if (!file || !existsSync(file)) return null;
+  let db: Database | undefined;
+  try {
+    db = new Database(file, { readonly: true });
+    db.exec("PRAGMA busy_timeout = 3000");
+    const rows = db.query(LINEAGE_QUERY).all() as LineageRow[];
+    const ids = new Set(rows.map((r) => r.id));
+    const parentOf = new Map(rows.map((r) => [r.id, r.parent && ids.has(r.parent) && r.parent !== r.id ? r.parent : null]));
+    const parents = new Set([...parentOf.values()].filter((p): p is string => p !== null));
+    const depthOf = (id: string) => { let d = 0; for (let p = parentOf.get(id), n = 0; p && n < 16; p = parentOf.get(p), n++) d++; return d; };
+    const minutes = (iso: string | null) => { const at = iso ? Date.parse(iso) : NaN; return Number.isFinite(at) ? Math.max(0, Math.floor((now - at) / 60_000)) : 0; };
+    const nodes = rows.map((r): T3Node => {
+      let prs: T3Node["prs"] = [];
+      try {
+        const list = r.prs ? JSON.parse(r.prs) : [];
+        prs = Array.isArray(list) ? list.flatMap((p: any) => Number.isSafeInteger(p?.number) ? [{ number: p.number as number, url: typeof p.url === "string" && p.url.startsWith("https://") ? p.url : null, open: p.snapshot?.state === "open" }] : []) : [];
+      } catch { }
+      const title = redact(String(r.title ?? "")).slice(0, 120), instance = r.instance ?? "";
+      return {
+        threadId: r.id, parent: parentOf.get(r.id) ?? null, title, instance: r.instance, model: typeof r.model === "string" && r.model ? r.model : null,
+        role: t3RoleOf({ title, instance, depth: depthOf(r.id), kids: parents.has(r.id) }),
+        state: RUNNING_RUN.has(r.run ?? "") ? "running" : BLOCKED_RUN.has(r.run ?? "") ? "blocked" : "waiting",
+        ageMin: minutes(r.createdAt), idleMin: minutes(r.updatedAt), ticket: /\b([A-Z][A-Z0-9]+-\d+)\b/.exec(title)?.[1] ?? null, prs,
+      };
+    });
+    const chief = readActiveChief(env);
+    return { chief: chief ? { id: chief.id, threadId: chief.threadId } : null, nodes };
+  } catch { return null; } finally { db?.close(); }
+}
+
+function t3ThreadsOfTree(tree: T3Tree, read: T3Read | null): T3Thread[] {
+  return tree.nodes.map((n) => ({
+    threadId: n.threadId, title: n.title, state: n.state, waitingOn: null, provider: n.instance, model: n.model, ageMin: n.ageMin, idleMin: n.idleMin,
+    pullRequests: n.prs.length, backgroundTasks: 0, pids: (read?.owned ?? []).filter((o) => o.thread === n.threadId).map((o) => o.pid),
+  }));
 }
 
 async function processOrphansOf(opts: { script: string; env: Record<string, string | undefined> }, live: Set<string> = new Set(), listing: Promise<string | null> = orphanListOf(opts), owned: Map<number, string | null> = new Map()): Promise<ProcessOrphan[] | null> {
@@ -500,7 +563,9 @@ async function fold(journal: string): Promise<Folded> {
 }
 
 export async function readFleet(opts: { script: string; env: Record<string, string | undefined>; home: string; now: number; redact: (s: string) => string }): Promise<Fleet> {
-  const t3P = startEarly(t3Of(opts));
+  const tree = readT3Tree(opts.env, opts.now, opts.redact);
+  const t3P = startEarly(t3Of(opts, tree ? 0 : undefined));
+  const t3List = (read: T3Read | null) => (tree ? t3ThreadsOfTree(tree, read) : t3ThreadsOf(read, opts.now, opts.redact));
   const t3CountsP = startEarly(t3CountsOf(opts));
   const census = await runScript(opts.script, opts.env);
   const t3Read = async () => ({ read: await t3P, owned: new Map<number, string | null>((await t3P)?.owned.map((o) => [o.pid, o.thread]) ?? []) });
@@ -512,7 +577,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   const banks = { codex };
   if (census.census === "unavailable") {
     const t3 = await t3Read();
-    return { census: "unavailable", generatedAt: opts.now, sessions: [], edges: [], processOrphans: await processOrphansOf(opts, new Set(), undefined, t3.owned), t3Threads: t3ThreadsOf(t3.read, opts.now, opts.redact), t3Counts: await t3CountsP, banks };
+    return { census: "unavailable", generatedAt: opts.now, sessions: [], edges: [], processOrphans: await processOrphansOf(opts, new Set(), undefined, t3.owned), t3Threads: t3List(t3.read), t3Tree: tree, t3Counts: await t3CountsP, banks };
   }
   const lockOf = (file: string, doc: string): Promise<FleetRow["lock"]> => {
     if (!RECORDED_LOCK.some((re) => re.test(doc))) return Promise.resolve("unknown");
@@ -643,5 +708,5 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   for (const r of sessions) { r.prUrl = prUrlOf(slug, r.pr); r.bus = bus.of(r.name); }
   const liveOwners = new Set(sessions.filter((r) => r.live && r.role !== "cloud").map((r) => r.name.replace(/[^A-Za-z0-9_.-]/g, "_")));
   const t3 = await t3Read();
-  return { census: census.census, generatedAt: opts.now, sessions, edges: bus.edges, processOrphans: await processOrphansOf(opts, liveOwners, orphanListP, t3.owned), t3Threads: t3ThreadsOf(t3.read, opts.now, opts.redact), t3Counts: await t3CountsP, banks };
+  return { census: census.census, generatedAt: opts.now, sessions, edges: bus.edges, processOrphans: await processOrphansOf(opts, liveOwners, orphanListP, t3.owned), t3Threads: t3List(t3.read), t3Tree: tree, t3Counts: await t3CountsP, banks };
 }

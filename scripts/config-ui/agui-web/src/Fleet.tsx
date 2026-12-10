@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { pageHref } from "../../public/nav.js";
 import { FLEET_URL } from "./stream";
 import { FleetFilterBar } from "./FleetMenu";
-import { chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, NO_FILTERS, rowHref, runHash, shortName, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Thread } from "./fleet-model";
+import { boardChiefOf, chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, NO_FILTERS, rowHref, runHash, shortName, t3Board, t3Visible, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Group, type T3Node, type T3Roll, type T3Thread, type T3Tree } from "./fleet-model";
 import { BoardContext, cardOf, DrawerView, IncomingQueue, Legend, SectionsStrip, StageDots, StateChip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
 import { joinBoard, needsShown, openAt, parseView, viewHash, type Drawer, type Stage } from "./board-model";
 export { rowHref, orphanReason, visibleRows, consoleGroups, type Row } from "./fleet-model";
@@ -32,7 +32,7 @@ function forest(rows: Row[]): Node[] {
 }
 
 const k = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
-type Fleet = { census: "ok" | "degraded" | "unavailable"; generatedAt: number; sessions: Row[]; processOrphans?: ProcessOrphan[] | null; t3Threads?: T3Thread[] | null; t3Counts?: T3Counts | null };
+type Fleet = { census: "ok" | "degraded" | "unavailable"; generatedAt: number; sessions: Row[]; processOrphans?: ProcessOrphan[] | null; t3Threads?: T3Thread[] | null; t3Tree?: T3Tree | null; t3Counts?: T3Counts | null };
 
 const POLL_MS = 5000;
 const CLS: Record<Row["state"], string> = { running: "running", idle: "idle", waiting: "waiting", "waiting for GO": "waiting", wrapped: "finished", unknown: "idle" };
@@ -121,12 +121,15 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
   }, []);
 
   const all = fleet?.sessions ?? [];
-  const s = fleetSections(all, selected, filters, fleet?.processOrphans ?? []);
+  const tree = fleet?.t3Tree ?? null;
+  const t3b = useMemo(() => t3Board(tree), [tree]);
+  const activeChief = tree?.chief?.id ?? null;
+  const s = fleetSections(all, selected, filters, fleet?.processOrphans ?? [], activeChief);
   const { counts } = s;
   const unavailable = fleet?.census === "unavailable";
   const known = !selected || all.some((r) => r.name === selected || r.console === selected || r.parent === selected);
 
-  const boardChief = selected ?? all.filter((r) => r.role === "console" && r.live !== false && r.state !== "wrapped").sort((a, b) => (b.runtime?.startedAt ?? 0) - (a.runtime?.startedAt ?? 0))[0]?.name ?? null;
+  const boardChief = boardChiefOf(all, activeChief, selected);
   const { board, error: boardError } = useBoard(token, boardChief);
   const rollup = useRollup(token);
   const joined = useMemo(() => (board ? joinBoard(all, board) : []), [all, board]);
@@ -183,7 +186,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
         {tab === "fleet" && board && <Legend board={board} groups={["verb", "stage", "state"]} />}
         {tab === "fleet" && board && <SectionsStrip sections={board.sections} />}
         {tab === "fleet" && <>
-        {fleet && <FleetFilterBar rows={all} procs={fleet.processOrphans} />}
+        {fleet && <FleetFilterBar rows={all} procs={fleet.processOrphans} t3={tree?.nodes.length ?? 0} />}
         <details className="bd-legend">
           <summary>Session state legend</summary>
           <p><span className="state running">running</span>: busy · <span className="state waiting">waiting</span>: background shell · <span className="state waiting">waiting for GO</span>: ready for the chief · <span className="state idle">idle</span>: at the prompt · wrapped: finished · unknown: state unavailable</p>
@@ -201,14 +204,19 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
         {fleet && s.waits.length > 0 && <Section id="waits" title="Long-lived waits" count={s.waits.length} initial={false} className="fleet-waits">
           <Waits waits={s.waits} />
         </Section>}
-        {fleet && <Section id="t3-threads" title="T3 threads" count={fleet.t3Counts?.total ?? fleet.t3Threads?.filter((t) => t.state !== "settled").length ?? 0} initial={true} className="fleet-t3">
+        {fleet && t3Visible(filters) && <Section id="t3-threads" title="T3 threads" count={fleet.t3Counts?.total ?? tree?.nodes.length ?? fleet.t3Threads?.filter((t) => t.state !== "settled").length ?? 0} initial={true} className="fleet-t3">
           <T3LiveCounts counts={fleet.t3Counts ?? null} />
-          <T3Threads threads={fleet.t3Threads ?? null} />
+          {tree ? <T3Fleet tree={tree} rows={all} token={token} /> : <T3Threads threads={fleet.t3Threads ?? null} />}
         </Section>}
         {fleet && !unavailable && <Section id="running" title="Running" count={s.running.reduce((n, g) => n + g.rows.length, 0)} initial={true}>
           {s.running.length === 0 && <p className="quiet">{`No running sessions${filtering(filters) ? " match the filters" : ""}.${counts.finished > 0 ? ` ${counts.finished} finished below.` : ""}`}</p>}
           {s.running.map((g) => <ConsoleGroup key={g.console?.name ?? "-"} group={g} all={all} hops={s.hops} token={token} now={now}
             counts={g.console ? chiefCounts(all, g.console.name, fleet.processOrphans ?? []) : null} selected={selected} />)}
+        </Section>}
+        {fleet && !unavailable && (s.pastChiefs.length > 0 || (t3Visible(filters) && t3b.past.length > 0)) && <Section id="past-chiefs" title="Past chiefs" count={s.pastChiefs.length + (t3Visible(filters) ? t3b.past.length : 0)} initial={false} className="fleet-past">
+          {s.pastChiefs.map((g) => <ConsoleGroup key={g.console?.name ?? "-"} group={g} all={all} hops={s.hops} token={token} now={now}
+            counts={g.console ? chiefCounts(all, g.console.name, fleet.processOrphans ?? []) : null} selected={selected} />)}
+          {t3Visible(filters) && t3b.past.map((g) => <T3Chief key={g.node.threadId} group={g} name={g.node.title} initial={false} rows={all} token={token} />)}
         </Section>}
         {fleet && !unavailable && s.cadences.length > 0 && <Section id="cadences" title="Cadences" count={s.cadences.length} initial={true} className="fleet-cadences">
           <ul className="fleet-rows fleet-tree" aria-label="Cadence sessions">
@@ -361,6 +369,96 @@ function T3Threads({ threads }: { threads: T3Thread[] | null }) {
       <td>{t.provider ?? ""}</td><td>{mins(t.ageMin)}</td><td>{t.pids.join(", ")}</td>
     </tr>)}</tbody>
   </table>;
+}
+
+const T3_CLS: Record<T3Node["state"], string> = { running: "running", waiting: "waiting", blocked: "blocked" };
+const rollText = (r: T3Roll) => [
+  `${r.running} running`, `${r.idle} idle`, r.judges > 0 && plural(r.judges, "judge"), r.maintainers > 0 && plural(r.maintainers, "maintainer"),
+  `${plural(r.openPrs, "open PR")}`, `${r.waitingGo} waiting on GO`,
+].filter(Boolean).join(" · ");
+const t3Tip = (n: T3Node) => [n.threadId, n.instance, n.model].filter(Boolean).join(" · ");
+
+function T3Leaf({ n, rows, token }: { n: T3Node; rows: Row[]; token: string }) {
+  const bctx = useBoardCtx();
+  const local = n.ticket ? rows.find((r) => r.ticket === n.ticket && r.run) : undefined;
+  const worker = n.ticket ? bctx.board?.workers.find((w) => w.ticket === n.ticket) : undefined;
+  const pr = n.prs.find((p) => p.open) ?? n.prs[0];
+  const cls = T3_CLS[n.state];
+  return (
+    <li className="fleet-node">
+      <div className={`fleet-row ${cls}`}>
+        <div className="fleet-line">
+          <span className={`fleet-dot ${cls}`} aria-hidden="true" />
+          <span className="fleet-who">
+            <span className="fleet-name" title={t3Tip(n)}>{n.title || n.ticket || "thread"}</span>
+            <span className="fleet-chip">{n.role}</span>
+          </span>
+          <span className="fleet-act">{`idle ${mins(n.idleMin)} · age ${mins(n.ageMin)}`}</span>
+          <span className="fleet-actions">
+            {local && <a className="fleet-link" href={rowHref(token, local) ?? undefined}>open</a>}
+            {pr && (pr.url ? <a className="fleet-link" href={pr.url} target="_blank" rel="noreferrer">{`PR ${pr.number}`}</a> : <span className="fleet-age">{`PR ${pr.number}`}</span>)}
+            {worker && <button type="button" className="bd-link" onClick={() => bctx.open(worker.worker, worker.stage)}>brief</button>}
+          </span>
+          <span className={`state ${cls}`}>{n.state}</span>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function T3Sub({ sub, rows, token, bulk }: { sub: T3Group["subs"][number]; rows: Row[]; token: string; bulk: { n: number; open: boolean } }) {
+  const [open, setOpen] = useOpen(`t3sub:${sub.node.threadId}`, false);
+  useEffect(() => { if (bulk.n > 0) setOpen(bulk.open); }, [bulk.n]);
+  return (
+    <li className="fleet-node">
+      <details className="fleet-sub" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} aria-label={sub.node.title}>
+        <summary>
+          <span className="fleet-name" title={t3Tip(sub.node)}>{sub.node.title}</span>
+          <span className="fleet-chip">{sub.node.role}</span>
+          <small className="fleet-chief-counts">{rollText(sub.roll)}</small>
+          <span className={`state ${T3_CLS[sub.node.state]}`}>{sub.node.state}</span>
+        </summary>
+        <ul className="fleet-rows fleet-kids" aria-label={`Under ${sub.node.title}`}>
+          {sub.leaves.map((n) => <T3Leaf key={n.threadId} n={n} rows={rows} token={token} />)}
+        </ul>
+      </details>
+    </li>
+  );
+}
+
+function T3Chief({ group, name, initial, rows, token }: { group: T3Group; name: string; initial: boolean; rows: Row[]; token: string }) {
+  const [open, setOpen] = useOpen(`t3chief:${group.node.threadId}`, initial);
+  const [bulk, setBulk] = useState({ n: 0, open: false });
+  const stop = (e: { preventDefault(): void; stopPropagation(): void }) => { e.preventDefault(); e.stopPropagation(); };
+  return (
+    <details className="fleet-chief" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} aria-label={name}>
+      <summary>
+        <h2 title={t3Tip(group.node)}>{name}</h2>
+        <span className="fleet-count">{[plural(group.subs.length, "sub-chief"), plural(group.roll.total, "worker")].join(" · ")}</span>
+        <small className="fleet-chief-counts">{rollText(group.roll)}</small>
+        {group.subs.length > 0 && <span className="fleet-bulk">
+          <button type="button" className="fleet-more-btn" onClick={(e) => { stop(e); setOpen(true); setBulk((b) => ({ n: b.n + 1, open: true })); }}>expand sub-chiefs</button>
+          <button type="button" className="fleet-more-btn" onClick={(e) => { stop(e); setBulk((b) => ({ n: b.n + 1, open: false })); }}>collapse sub-chiefs</button>
+        </span>}
+      </summary>
+      <ul className="fleet-rows fleet-tree" aria-label="T3 sub-chiefs and workers">
+        {group.subs.map((s) => <T3Sub key={s.node.threadId} sub={s} rows={rows} token={token} bulk={bulk} />)}
+        {group.direct.map((n) => <T3Leaf key={n.threadId} n={n} rows={rows} token={token} />)}
+      </ul>
+    </details>
+  );
+}
+
+function T3Fleet({ tree, rows, token }: { tree: T3Tree; rows: Row[]; token: string }) {
+  const board = t3Board(tree);
+  if (board.total === 0) return <p className="quiet">0 live T3 threads.</p>;
+  return <>
+    {tree.chief && board.active.length === 0 && <p className="quiet" role="status">{`The registered chief ${tree.chief.id} has no live T3 thread.`}</p>}
+    {board.active.map((g) => <T3Chief key={g.node.threadId} group={g} name={tree.chief?.id ?? g.node.title} initial={true} rows={rows} token={token} />)}
+    {board.loose.length > 0 && <ul className="fleet-rows fleet-tree" aria-label="T3 workers with no live parent">
+      {board.loose.map((n) => <T3Leaf key={n.threadId} n={n} rows={rows} token={token} />)}
+    </ul>}
+  </>;
 }
 
 const FINISHED_PAGE = 20;
