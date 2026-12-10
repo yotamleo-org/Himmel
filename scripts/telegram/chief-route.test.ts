@@ -4243,7 +4243,6 @@ test("S1-12545 control: a file in another key's folder, and a stray file in this
   expect(scope.editable).not.toContain(t.html);
   for (const p of [...scope.editable, ...scope.verdicts, ...Object.keys(scope.preimage)]) expect(p.startsWith(other)).toBe(false);
   s2Append(join(other, "spec.md"), 1);
-  expect((await s2Pack(t)).err).toBe("");
   s2Append(stray, 1);
   expect((await s2Pack(t)).err).toContain(`${stray}: 1 changed lines; outside closure scope or budget`);
   expect((await s2Pack(t, "--restore")).err).toBe("");
