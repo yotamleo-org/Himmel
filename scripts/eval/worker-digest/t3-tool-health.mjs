@@ -1,6 +1,6 @@
 const TOOL_OF_TYPE = { command_execution: 'Bash', file_change: 'Edit', web_search: 'WebSearch', file_search: 'FileSearch', subagent: 'Agent' };
 const DRIVER_PROFILE = { claudeagent: 'claude', codex: 'codex', antigravity: 'antigravity', cursor: 'cursor', grok: 'grok', acpregistry: 'acp' };
-const GUARD = /^(?:⛔\s*|BLOCKED:\s*)?([a-z][a-z0-9]*(?:[-_][a-z0-9]+)+(?=[:\s]|$)|[a-z][a-z0-9]*(?=:))/;
+const GUARD = /^(?:⛔\s*|BLOCKED:\s*)?([a-z][a-z0-9]*(?:-[a-z0-9]+)+(?=[:\s]|$)|[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*(?=:))/;
 const PROSE = [[/^BLOCKED: unwatch_pull_request refused\b/, 'block-t3code-unwatch-open-pr'],
   [/^You are a subagent \(worker\) — /, 'block-subagent-park'], [/^Refusing a repeat:/, 'guard-identical-denied-retry'],
   [/^Automated review pending for /, 'check-cr-marker-on-pr-create']];

@@ -251,7 +251,7 @@ test("guardOf reads a JSON deny reason and strips a bracketed hook prefix", () =
 test("guardOf accepts an underscore guard name and maps the known prose shapes to their guard", () => {
   expect(guardOf("BLOCKED: unwatch_pull_request refused - PR o/r#1 is still open")).toBe("block-t3code-unwatch-open-pr");
   expect(guardOf("BLOCKED: some_guard_name: refused")).toBe("some_guard_name");
-  expect(guardOf("⛔ other_guard refusing a command")).toBe("other_guard");
+  expect(guardOf("⛔ other_guard: refusing a command")).toBe("other_guard");
   expect(guardOf("You are a subagent (worker) — a Bash call with run_in_background:true is DENIED")).toBe("block-subagent-park");
   expect(guardOf("Refusing a repeat: this exact command was already denied 2 times")).toBe("guard-identical-denied-retry");
   expect(guardOf("Automated review pending for fix/x. Run /pr-check first.")).toBe("check-cr-marker-on-pr-create");
@@ -264,6 +264,8 @@ test("negative: plain prose words and unknown prose are not taken for a guard na
   expect(guardOf("_leading_underscore: no")).toBe("other");
   expect(guardOf("trailing_: no")).toBe("other");
   expect(guardOf("something nobody claims")).toBe("other");
+  expect(guardOf("run_in_background is forbidden here")).toBe("other");
+  expect(guardOf("BLOCKED: some_prose_word is not allowed")).toBe("other");
   expect(guardOf("refusing a command that reads a secret")).toBe("other");
   expect(guardOf("")).toBe("other");
 });
