@@ -14,7 +14,10 @@ REPLAY_TREE="${1:-$REPO_ROOT}"
 MOG="$REPLAY_TREE/scripts/handover/merge-on-green.sh"
 MOG_TEST="$SCRIPT_DIR/test-merge-on-green.sh"
 
-SUITE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/mog-post-sync.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+. "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
+TMP_ROOT=$(himmel_tmp_root) || { echo "FAIL: no himmel tmp root" >&2; exit 1; }
+mkdir -p "$TMP_ROOT"
+SUITE_TMP=$(mktemp -d "$TMP_ROOT/mog-post-sync.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 if [ -z "$SUITE_TMP" ] || [ ! -d "$SUITE_TMP" ]; then echo "FAIL: no suite tmp" >&2; exit 1; fi
 trap 'chmod -R u+rwX "$SUITE_TMP"; rm -rf "$SUITE_TMP"' EXIT
 export TMPDIR="$SUITE_TMP"
