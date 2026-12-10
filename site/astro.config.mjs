@@ -181,7 +181,6 @@ export default defineConfig({
                   items: [
                     { label: 'Launchers and lanes', slug: 'launchers' },
                     { label: 'Running under Codex', slug: 'setup/codex' },
-                    { label: 'CLIProxyAPI codex lane', slug: 'setup/cli-proxy-lane' },
                     { label: 'Hermes runbook', slug: 'hermes-runbook' },
                   ],
                 },

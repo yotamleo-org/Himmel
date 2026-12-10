@@ -149,20 +149,6 @@ else
     REG="$_REG_BASE"
 fi
 
-_CRED_KEYS=""
-if grep -Eq '"(openai-codex|codex)"' "$REG" 2>/dev/null; then
-    _CRED_KEYS="$_CRED_KEYS CLIPROXY_API_KEY"
-fi
-if [ -n "$_CRED_KEYS" ]; then
-    # shellcheck source=../lib/load-dotenv.sh
-    # shellcheck disable=SC1091
-    . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null || true
-    if command -v load_dotenv >/dev/null 2>&1; then
-        # shellcheck disable=SC2086
-        load_dotenv --root "$(_load_dotenv_primary_for "$SCRIPT_DIR/../..")" $_CRED_KEYS 2>/dev/null || true
-    fi
-fi
-
 if [ -n "${CR_PROFILE:-}" ] && [ "${CR_PROFILE}" != "none" ]; then
     case "$CR_PROFILE" in
         thorough) TIER_FILTER="free,thorough" ;;

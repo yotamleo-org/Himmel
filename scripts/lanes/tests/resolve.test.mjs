@@ -432,17 +432,6 @@ test('/lanes text flags a dormant lane with its reason and opt-in env', () => {
   assert.match(text, /\[DORMANT: test dormancy reason — opt in: SLEEPER_LANE_OK=1\]/);
 });
 
-test('the real registry claudex lane is live and /lanes text shows no DORMANT for it', () => {
-  const claudex = REG.lanes.find((l) => l.id === 'claudex');
-  assert.ok(claudex, 'claudex lane present in the real registry');
-  assert.equal(claudex.dormant, undefined, 'claudex carries no dormant object');
-  const env = { ...process.env, LANES_REGISTRY: join(TEST_DIR, '..', 'lanes.json'), CLIPROXY_API_KEY: 'test-forced' };
-  const text = execFileSync(process.execPath, [RESOLVER], { encoding: 'utf8', env });
-  const line = text.split('\n').find((l) => l.startsWith(`- ${claudex.label} `));
-  assert.ok(line, 'claudex renders in /lanes text');
-  assert.doesNotMatch(line, /DORMANT/);
-});
-
 test('every real registry dormant impl lane shows DORMANT in /lanes text', () => {
   const dormantLanes = REG.lanes.filter((l) => l.class === 'impl' && l.dormant);
   assert.deepEqual(dormantLanes.map((l) => l.id).sort(), ['codex-exec', 'hermes-oneshot', 'openrouter-claude']);
@@ -555,7 +544,7 @@ test('context annotation names the tier a dispatch gets and the closed enum', ()
 test('the codex dispatcher lanes declare the tiers the shell filter accepts', () => {
   const filter = join(TEST_DIR, '..', '..', 'codex', 'codex-arg-filter.sh');
   const shellTiers = execFileSync(BASH_BIN, ['-c', '. "$1"; echo $CAF_CONTEXT_TIERS', '_', filter], { encoding: 'utf8' }).trim().split(' ');
-  for (const id of ['claudex', 'codex-exec']) {
+  for (const id of ['codex-exec']) {
     const lane = REG.lanes.find((l) => l.id === id);
     assert.deepEqual(lane.context.tiers, shellTiers, `${id} context.tiers must equal CAF_CONTEXT_TIERS`);
   }
@@ -570,10 +559,10 @@ test('every structured context in the registry is valid and carries no legacy de
       `${l.id} context.overflow must be explicit`);
   }
   assert.deepEqual(REG.lanes.find((l) => l.id === 'haiku').context, { windowTokens: 1000000, overflow: 'hard-limit' });
-  for (const id of ['claudex', 'codex', 'codex-exec', 'hermes-oneshot']) {
+  for (const id of ['codex', 'codex-exec', 'hermes-oneshot']) {
     const { tiers, ...window } = REG.lanes.find((l) => l.id === id).context;
     assert.deepEqual(window, { windowTokens: 900000, overflow: 'compact-continue' });
-    assert.equal(tiers !== undefined, ['claudex', 'codex-exec'].includes(id), `${id} tiers declaration`);
+    assert.equal(tiers !== undefined, id === 'codex-exec', `${id} tiers declaration`);
   }
 });
 

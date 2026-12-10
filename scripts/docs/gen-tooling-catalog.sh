@@ -44,7 +44,6 @@ SCRIPTS = [
     "scripts/ci/run-shell-tests.sh",
     "scripts/ci/tmp-sweep.sh",
     "scripts/ci/orphan-census.sh",
-    "scripts/claude-codex",
     "scripts/codex/dispatch-codex-exec.sh",
     "scripts/handover/librarian-cadence.sh",
     "scripts/handover/librarian.sh",

@@ -96,7 +96,7 @@ export type FleetSections = {
   counts: { running: number; waiting: number; attention: number; orphaned: number; finished: number; shown: number; live: number; total: number };
 };
 
-export const laneOf = (r: Row) => (r.role === "cloud" || r.lane === "cloud" ? "cloud" : r.lane === "claudex" ? "claudex" : "native");
+export const laneOf = (r: Row) => (r.role === "cloud" || r.lane === "cloud" ? "cloud" : "native");
 export function chainKey(name: string): string | null {
   const m = /^([A-Z][A-Z0-9]+-\d+)-(N\d+)[a-z]?-/.exec(name);
   return m ? `${m[1]}-${m[2]}` : null;

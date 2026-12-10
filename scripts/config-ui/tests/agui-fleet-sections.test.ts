@@ -27,7 +27,7 @@ const rows: any[] = [
   row("idle-old", "worker", BU, { ...at(10) }),
   row("idle-new", "worker", BU, { ...at(40) }),
   row("waiting", "worker", BU, { state: "waiting for GO", ...at(5) }),
-  row("running-old", "worker", BU, { state: "running", lane: "claudex", ...at(20) }),
+  row("running-old", "worker", BU, { state: "running", ...at(20) }),
   row("running-new", "worker", BU, { state: "running", ...at(30), ...fill(93) }),
   row("blocked", "worker", BU, { state: "idle", marker: "BLOCKED", ...at(1) }),
   row("cloud-ACME-1", "cloud", BU, cloud("done", { state: "idle", pr: 11 })),
@@ -182,9 +182,6 @@ test("a cadence session is a Cadences row with its id, never in Other sessions",
 });
 
 test("filters: lane, state and text narrow every section; the counts say how many are shown", () => {
-  const claudex = fleetSections(rows, null, { lanes: ["claudex"], states: [], text: "" });
-  expect(claudex.running.flatMap((g) => g.rows.map((r) => r.name))).toEqual(["running-old"]);
-  expect(claudex.counts.shown).toBe(1);
   expect(fleetSections(rows, null, { lanes: ["cloud"], states: [], text: "" }).running[0].rows.map((r) => r.name))
     .toEqual(["cloud-ACME-4", "cloud-ACME-1", "cloud-ACME-3"]);
   const attention = fleetSections(rows, null, { lanes: [], states: ["attention"], text: "" });
@@ -220,14 +217,14 @@ test("filters apply to every section alike: a hidden live hop leaves its finishe
   const chain = [
     row(BU, "console", BU, { state: "running" }),
     row("ACME-4904-N1494-api-lane-core-2026-10-08", "worker", BU, { state: "wrapped", live: false }),
-    row("ACME-4904-N1494b-api-lane-core-2026-10-08-RESUME", "worker", BU, { state: "running", lane: "claudex" }),
+    row("ACME-4904-N1494b-api-lane-core-2026-10-08-RESUME", "worker", BU, { state: "running" }),
   ];
   const s = fleetSections(chain, null, { lanes: [], states: [], text: "N1494-api" });
   expect(s.running).toEqual([]);
   expect(s.finished.map((e) => e.row.name)).toEqual(["ACME-4904-N1494-api-lane-core-2026-10-08"]);
 
   const procs = [{ pid: 7, owner: "running-old", ageMin: 45 }, { pid: 8, owner: "orphan", ageMin: 90 }, { pid: 9, owner: "idle-new", ageMin: 31 }];
-  expect(fleetSections(rows, null, { lanes: ["claudex"], states: [], text: "" }, procs).processOrphans.map((p) => p.pid)).toEqual([7]);
+  expect(fleetSections(rows, null, { lanes: ["native"], states: [], text: "" }, procs).processOrphans.map((p) => p.pid)).toEqual([7, 9]);
   expect(fleetSections(rows, null, { lanes: [], states: [], text: "idle-n" }, procs).processOrphans.map((p) => p.pid)).toEqual([9]);
   expect(fleetSections(rows, null, { lanes: [], states: [], text: "8" }, procs).processOrphans.map((p) => p.pid)).toEqual([8]);
 });

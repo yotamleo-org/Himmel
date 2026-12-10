@@ -3,7 +3,7 @@
 import { EMPTY_FILTERS, filtering, useFilters, type Row, type ViewFilters } from "./Fleet";
 import { filterCount, NO_FILTERS, type ProcessOrphan } from "./fleet-model";
 
-const LANES = ["native", "claudex", "cloud"];
+const LANES = ["native", "cloud"];
 const STATES: [string, string][] = [["running", "running"], ["waiting", "waiting"], ["idle", "idle"], ["attention", "attention"], ["orphaned", "orphaned"]];
 const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 

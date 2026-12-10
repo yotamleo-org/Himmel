@@ -7,7 +7,7 @@
 # command; this checks that a worker on the lane actually starts, registers,
 # receives its brief and writes a Results bullet.
 #
-# Usage: lane-canary.sh [--lanes native,claudex,openrouter,deepseek]
+# Usage: lane-canary.sh [--lanes native,openrouter,deepseek]
 #                       [--timeout <sec>] [--out <report.json>] [--dry-run]
 # Defaults: every lane the launcher supports, 300 s per lane, report at
 # <handover root>/.canary/latest.json (the file the board reads).
@@ -20,7 +20,7 @@
 # run. Lanes run one at a time: the canary never adds more than one worker.
 #
 # Cheapest model per lane: native pins claude-haiku-5-5; the other lanes take
-# the launcher's own default (gpt-6.2-sol on claudex, the lane's pinned slug).
+# the launcher's own default (the lane's pinned slug).
 # A lane whose backend is not configured here (no key, no launcher) is SKIP,
 # never FAIL. Exit 0 when nothing FAILed, 1 otherwise, 2 usage.
 #
@@ -34,7 +34,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SELF_REPO="$(cd "$HERE/../.." && pwd)"
 KIT="$SELF_REPO/scripts/handover/chief-kit"
 
-LANES="native,claudex,openrouter,deepseek"
+LANES="native,openrouter,deepseek"
 TIMEOUT="${CANARY_TIMEOUT:-300}"
 POLL="${CANARY_POLL_SEC:-2}"
 LOCK_WAIT="${CANARY_LOCK_WAIT:-60}"
@@ -89,7 +89,6 @@ STAMP="$(date +%Y%m%d-%H%M%S)-$$"
 lane_unconfigured() {
     case "$1" in
         native) ;;
-        claudex) [ -f "$REPO/scripts/claude-codex" ] || echo "no scripts/claude-codex" ;;
         openrouter) _key_present OPENROUTER_API_KEY || echo "OPENROUTER_API_KEY not set" ;;
         deepseek) _key_present DEEPSEEK_API_KEY || echo "DEEPSEEK_API_KEY not set" ;;
         *) echo "unknown lane" ;;

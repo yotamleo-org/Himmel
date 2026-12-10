@@ -15,7 +15,7 @@
 # asserts they reach the SAME allow/deny verdict.
 #
 # The bash side runs the REAL root-scan function. `path_under_any` is
-# extracted verbatim (via sed) from scripts/claude-codex, the surviving PHI
+# extracted verbatim (via sed) from scripts/claude-openrouter, the surviving PHI
 # launcher screen and phi-egress-guard.ts's sync partner, not a test-authored
 # reimplementation, so drift in the ACTUAL deployed bash list-matching logic
 # is caught, not just drift in this test's idea of it (a fixture-passing hand-rolled copy proves nothing about the real
@@ -24,7 +24,7 @@
 # uses case-INSENSITIVE matching instead, for a different, broader purpose,
 # so that pairing does not apply here).
 # The `.salus`/`.salus-profile` marker check stays test-owned: it is two
-# inline `[ -e ... ]` lines in checkPhiEgressGuards, not a function claude-codex
+# inline `[ -e ... ]` lines in checkPhiEgressGuards, not a function claude-openrouter
 # exposes for extraction (its marker walk is inline too).
 #
 # The TS side runs the REAL checkPhiEgressGuards() via phi-egress-guard-verdict.ts, which
@@ -42,27 +42,22 @@ set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
-CLAUDE_CODEX="$REPO_ROOT/scripts/claude-codex"
+LAUNCHER="$REPO_ROOT/scripts/claude-openrouter"
 TS_VERDICT="$HERE/phi-egress-guard-verdict.ts"
 
 if ! command -v bun >/dev/null 2>&1; then
   echo "[SKIP] test-phi-egress-guard-parity.sh — bun not found on PATH; the phi-egress-guard.ts side of the parity check did NOT run on this host."
   exit 0
 fi
-for f in "$CLAUDE_CODEX" "$TS_VERDICT"; do
+for f in "$LAUNCHER" "$TS_VERDICT"; do
   if [ ! -f "$f" ]; then echo "FAIL: $f not found"; exit 1; fi
 done
 
 _extracted_path_under_any="$(mktemp)"
-{
-  sed -n '/^norm_path() {/,/^}/p' "$CLAUDE_CODEX"
-  sed -n '/^path_under_any() {/,/^}/p' "$CLAUDE_CODEX"
-} > "$_extracted_path_under_any"
-for fn in 'norm_path() {' 'path_under_any() {'; do
-  if ! grep -qF "$fn" "$_extracted_path_under_any"; then
-    echo "FAIL: could not extract '$fn' from $CLAUDE_CODEX (moved or renamed?)"; exit 1
-  fi
-done
+sed -n '/^path_under_any() {/,/^}/p' "$LAUNCHER" > "$_extracted_path_under_any"
+if ! grep -qF 'path_under_any() {' "$_extracted_path_under_any"; then
+  echo "FAIL: could not extract 'path_under_any() {' from $LAUNCHER (moved or renamed?)"; exit 1
+fi
 # shellcheck disable=SC1090
 . "$_extracted_path_under_any"
 
@@ -153,7 +148,7 @@ rmdir "$CFG/egress-denylist"
 
 echo "---"
 if [ "$failures" -eq 0 ]; then
-    echo "test-phi-egress-guard: all fixture rows agree between scripts/claude-codex and phi-egress-guard.ts"
+    echo "test-phi-egress-guard: all fixture rows agree between scripts/claude-openrouter and phi-egress-guard.ts"
     exit 0
 else
     echo "test-phi-egress-guard: $failures divergence(s) found — see FAIL lines above"

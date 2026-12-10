@@ -188,7 +188,6 @@ scripts/ci/test-tier-replay.sh	pr	trust-path
 scripts/ci/test-vm-runner-probe-workflow.sh	pr	trust-path
 scripts/ci/test-workflow-red-issue.sh	pr	trust-path
 scripts/ci/test-workflow-red-workflow.sh	pr	trust-path
-scripts/claudex/test-probe-chunk.sh	local	new since the audit, behaviour suite
 scripts/cleanup/test-batch-runners.sh	local	behaviour suite, new
 scripts/cleanup/test-reap-mcp-orphans.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cleanup/test-steering-cull-cadence.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1050,7 +1049,6 @@ scripts/afk/test-self-heal.sh	local	behaviour suite, 0 catches in the 400-PR aud
 scripts/afk/test-stop-marker.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/afk/test-suggest-allowlist.sh	local	behaviour suite, AFK ledger allowlist suggestions
 scripts/parity/test-guard-conformance.sh	pr	static-gate
-scripts/parity/test-launcher-context-env-parity.sh	pr	static-gate
 scripts/parity/test-t12-no-bloat-lib.sh	pr	static-gate
 scripts/parity/test-t13a-allowlist.sh	pr	static-gate
 scripts/parity/test-t13b-daemon-prose.sh	pr	static-gate
@@ -1074,7 +1072,6 @@ scripts/security/test-socket-scan.sh	local	behaviour suite, 0 catches in the 400
 scripts/setup/test-check-jira-key.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/setup/test-check-user-slug.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/setup/test-choose-mode.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/setup/test-cli-proxy-lane.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/setup/test-ensure-tools.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/setup/test-fill-env.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/setup/test-migrate-env-config.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1114,8 +1111,6 @@ scripts/test-check-ci.sh	pr	static-gate
 scripts/test-check-marketplace-source-hermetic.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-check-plugin-drift.sh	pr	static-gate
 scripts/test-check-tooling-catalog.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/test-claude-codex-srt.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/test-claude-codex.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-claude-deepseek-vault-marker.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-claude-deepseek.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-claude-openrouter.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1266,7 +1261,6 @@ scripts/handover/test-windows-arms-dropped.sh	pr	static-gate
 scripts/luna/test-cadence-alert.sh	local	new, behaviour suite for the qmd rc-5 alert cause, no gate role
 scripts/handover/chief-kit/test-focus-refresh-chains.sh	local	behaviour suite, stubbed refresh stages, no gate role
 scripts/handover/chief-kit/test-intake-backfill.sh	local	new, behaviour suite for the dry-run intake backfill planner, no gate role
-scripts/vm/test-claudex-guest.sh	local	new, behaviour suite for the claudex VM guest provisioner (stubbed VBoxManage/vmsdk), no gate role
 scripts/handover/chief-kit/test-enable-remote-control.sh	pr	guard
 scripts/eval/test-chief-wake-classes.sh	local	new, behaviour suite for the chief wake-class measurement script, no gate role
 marketplace/plugins/obsidian-triage/tests/test-validate-ai-first.sh	local	behaviour suite, new
