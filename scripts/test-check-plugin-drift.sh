@@ -643,7 +643,6 @@ esac
 if ! grepq "$out" "fail-open"; then
   if grepq "$out" "pinned remotes"; then ok "output has pinned-remotes section"; else bad "no pinned-remotes section"; fi
   if grepq "$out" "vendored forks"; then ok "output has vendored-forks section"; else bad "no vendored-forks section"; fi
-  if printf '%s' "$out" | grep -q "claude-obsidian"; then bad "claude-obsidian still reported by the drift run"; else ok "retired claude-obsidian not reported by the drift run"; fi
 else
   ok "gh unavailable — fail-open path taken (sections skipped, expected)"
 fi

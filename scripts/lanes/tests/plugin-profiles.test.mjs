@@ -284,7 +284,7 @@ test('lane-impl keeps its base surface (now including lean-skills) and disables 
   const { enabledPlugins: p } = resolveProfile(REG, 'lane-impl');
   assert.equal(p['lean-skills@himmel'], true);
   assert.equal(p['plannotator-effective-html@himmel'], false);
-  assert.equal(p['claude-obsidian@himmel'], false);
+  assert.ok(!('claude-obsidian@himmel' in p), 'claude-obsidian is retired');
   assert.equal(p['obsidian-triage@himmel'], false);
   assert.equal(p['skill-creator@claude-plugins-official'], false);
   assert.equal(p['hookify@claude-plugins-official'], false);
@@ -292,23 +292,23 @@ test('lane-impl keeps its base surface (now including lean-skills) and disables 
   assert.ok(!('mattpocock-skills@claude-plugins-official' in p), 'mattpocock-skills dropped from catalog entirely');
 });
 
-test('lane-content adds obsidian-triage on top of the impl floor, without claude-obsidian', () => {
+test('lane-content adds obsidian-triage on top of the impl floor', () => {
   const { enabledPlugins: p } = resolveProfile(REG, 'lane-content');
-  assert.equal(p['claude-obsidian@himmel'], false);
+  assert.ok(!('claude-obsidian@himmel' in p), 'claude-obsidian is retired');
   assert.equal(p['obsidian-triage@himmel'], true);
   assert.equal(p['skill-creator@claude-plugins-official'], false);
 });
 
-test('telegram drops claude-obsidian but keeps the plugins the bridge actually calls', () => {
+test('telegram keeps the plugins the bridge actually calls', () => {
   const { enabledPlugins: p } = resolveProfile(REG, 'telegram');
-  assert.equal(p['claude-obsidian@himmel'], false);
+  assert.ok(!('claude-obsidian@himmel' in p), 'claude-obsidian is retired');
   assert.equal(p['obsidian-triage@himmel'], true);
   assert.equal(p['telegram-himmel@himmel'], false);
 });
 
 test('per-dispatch overlay enables a plugin over the base profile', () => {
-  const { enabledPlugins: p } = resolveProfile(REG, 'lane-impl', { addPlugins: ['claude-obsidian@himmel'] });
-  assert.equal(p['claude-obsidian@himmel'], true);
+  const { enabledPlugins: p } = resolveProfile(REG, 'lane-impl', { addPlugins: ['luna-correlate@himmel'] });
+  assert.equal(p['luna-correlate@himmel'], true);
 });
 
 test('overlay can never drop the floor (floor forced last)', () => {
@@ -339,8 +339,8 @@ test('overlay ids carrying shell metacharacters are rejected (no injection into 
 
 test('overlay id that is shape-valid but not in the catalog is rejected (typo protection)', () => {
   assert.throws(() => resolveProfile(REG, 'lane-impl', { addPlugins: ['valid-looking@marketplace'] }), /missing from catalog/);
-  const { enabledPlugins: p } = resolveProfile(REG, 'lane-impl', { addPlugins: ['claude-obsidian@himmel'] });
-  assert.equal(p['claude-obsidian@himmel'], true);
+  const { enabledPlugins: p } = resolveProfile(REG, 'lane-impl', { addPlugins: ['luna-correlate@himmel'] });
+  assert.equal(p['luna-correlate@himmel'], true);
 });
 
 test('CLI arg parsing: unknown/dangling args die instead of being silently ignored', () => {
@@ -353,10 +353,10 @@ test('CLI arg parsing: unknown/dangling args die instead of being silently ignor
   const dangling = run(['lane-impl', '--add-plugins']);
   assert.equal(dangling.status, 2);
   assert.match(dangling.stderr, /--add-plugins requires a value/);
-  const ok = run(['lane-impl', '--add-plugins', 'claude-obsidian@himmel', '--add-plugins', 'obsidian-triage@himmel']);
+  const ok = run(['lane-impl', '--add-plugins', 'luna-correlate@himmel', '--add-plugins', 'obsidian-triage@himmel']);
   assert.equal(ok.status, 0);
   const p = JSON.parse(ok.stdout).enabledPlugins;
-  assert.equal(p['claude-obsidian@himmel'], true);
+  assert.equal(p['luna-correlate@himmel'], true);
   assert.equal(p['obsidian-triage@himmel'], true);
 });
 
@@ -533,7 +533,7 @@ test('operator resolves to null even if the registry mistakenly gave it a spec',
 });
 
 test('operator + --add-plugins is REFUSED, and a malformed overlay still throws under operator', () => {
-  assert.throws(() => resolveProfile(REG, 'operator', { addPlugins: ['claude-obsidian@himmel'] }), /incompatible with --add-plugins/);
+  assert.throws(() => resolveProfile(REG, 'operator', { addPlugins: ['luna-correlate@himmel'] }), /incompatible with --add-plugins/);
   assert.throws(() => resolveProfile(REG, 'operator', { addPlugins: ['garbage'] }), /not a valid plugin@marketplace/);
   assert.throws(() => resolveProfile(REG, 'operator', { addPlugins: ['a@m;rm'] }), /not a valid plugin@marketplace/);
   assert.equal(resolveProfile(REG, 'operator', { addPlugins: [] }), null);
@@ -558,7 +558,6 @@ test('user profile matches the installer always tier and leaves on-demand plugin
     'context7@claude-plugins-official',
     'playwright@claude-plugins-official',
     'typescript-lsp@claude-plugins-official',
-    'claude-obsidian@himmel',
     'luna-correlate@himmel',
     'obsidian-triage@himmel',
     'telegram-himmel@himmel',
@@ -1522,18 +1521,16 @@ test('lane-impl, lane-review and lane-content drop i-have-adhd; telegram keeps i
   }
 });
 
-test('claude-obsidian is pinned to upstream tag v3.1.0, in the install pin and both drift registries', () => {
+test('claude-obsidian and obsidian-skills are retired from the marketplace, the profiles and the plugin drift registry', () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const mp = JSON.parse(readFileSync(join(root, 'marketplace', '.claude-plugin', 'marketplace.json'), 'utf8'));
-  const entry = mp.plugins.find((x) => x.name === 'claude-obsidian');
-  assert.equal(entry?.source?.url, 'https://github.com/AgriciDaniel/claude-obsidian.git');
-  assert.equal(entry.source.ref, 'v3.1.0');
-  assert.ok(!('sha' in entry.source), 'a bare sha is not installable; pin the tag');
-  assert.ok(entry.description.includes('v3.1.0'), 'description names the pinned version');
+  assert.equal(mp.plugins.find((x) => x.name === 'claude-obsidian'), undefined);
+  assert.ok(mp.plugins.find((x) => x.name === 'obsidian-triage'), 'obsidian-triage stays');
   const pu = JSON.parse(readFileSync(join(root, 'scripts', 'plugin-upstreams.json'), 'utf8'));
-  assert.equal(pu['claude-obsidian'].synced_base, 'v3.1.0');
-  const up = JSON.parse(readFileSync(join(root, 'scripts', 'upstreams.json'), 'utf8'));
-  assert.equal(up.entries.find((e) => e.name === 'claude-obsidian')?.synced_base, 'v3.1.0');
+  assert.equal(pu['claude-obsidian'], undefined);
+  for (const id of ['claude-obsidian@himmel', 'obsidian@obsidian-skills']) {
+    assert.ok(!REG.catalog.includes(id), `${id} must not be in the catalog`);
+  }
 });
 
 test('no doc calls claude-obsidian a vendor fork or SHA-pinned', () => {
