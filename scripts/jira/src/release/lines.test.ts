@@ -407,3 +407,117 @@ describe('version lines: a reading only (I2, I3)', () => {
     expect(restB).toEqual(restA);
   });
 });
+
+describe('version lines: against Jira', () => {
+  const adm: Admission = { ts: day(2), version: 'v1', key: 'K-10', kind: 'filed', actor: 'create' };
+  const mixed = () => input({
+    mirrorSync: day(5),
+    rulingRows: [
+      rule('R-2', 'K-2', 'add', null, 'v1'),
+      rule('R-3a', 'K-3', 'add', null, 'v1'),
+      rule('R-3b', 'K-3', 'remove', 'v1', null, { ts: day(3), supersedes: ['R-3a'] }),
+      rule('R-4a', 'K-4', 'add', null, 'v1'),
+      rule('R-4b', 'K-4', 'remove', 'v1', null, { ts: day(3), supersedes: ['R-4a'] }),
+      rule('R-5', 'K-5', 'add', null, 'v1'),
+      rule('R-6', 'K-6', 'add', null, 'v1'),
+    ],
+    eventRows: [fold('K-11', 'v1', day(2))],
+    admissions: [adm],
+    issueList: [
+      issue('K-1', ['v1']), closed('K-2', ['v1']),
+      issue('K-3', ['v1']), closed('K-4', ['v1']),
+      closed('K-5', ['v2']),
+      issue('K-8', ['v1']), closed('K-9', ['v1']), issue('K-10', ['v1']),
+      closed('K-11', ['v1'], "Won't Do"),
+    ],
+  });
+  const identity = (l: Ok) => {
+    const last = l.days.at(-1);
+    return {
+      open: (last?.open ?? 0) + l.unrecorded.open.length + l.apart.left_member.open.length - l.apart.counted_not_member.open.length,
+      closed: (last?.done ?? 0) + l.unrecorded.closed.length + l.apart.left_member.closed.length - l.apart.counted_not_member.closed.length,
+    };
+  };
+
+  it('against Jira L1: Jira\'s own counts and every key set that explains the gap, with the identity', () => {
+    const s = run(mixed());
+    const l = ok(s);
+    expect(l.jira).toEqual({ synced: day(5), open: 4, closed: 4 });
+    expect(l.apart.left_member).toEqual({ open: ['K-3'], closed: ['K-4'] });
+    expect(l.apart.counted_not_member).toEqual({ open: ['K-6'], closed: ['K-5'] });
+    expect(l.apart.admitted).toEqual({ open: ['K-10'], closed: [] });
+    expect(l.unrecorded).toEqual({ open: ['K-10', 'K-8'], closed: ['K-9'] });
+    const all = [l.apart.left_member, l.apart.counted_not_member, l.unrecorded].flatMap((x) => [...x.open, ...x.closed]);
+    expect(all).not.toContain('K-11');
+    for (const k of [...l.apart.admitted.open, ...l.apart.admitted.closed]) expect([...l.unrecorded.open, ...l.unrecorded.closed]).toContain(k);
+    expect(new Set(all).size).toBe(all.length);
+    expect(identity(l)).toEqual({ open: l.jira.open, closed: l.jira.closed });
+    expect(l.days.at(-1)).toMatchObject({ open: 2, done: 3 });
+    const v2 = ok(s, 'v2');
+    expect(v2.jira).toEqual({ synced: day(5), open: 0, closed: 1 });
+    expect(identity(v2)).toEqual({ open: v2.jira.open, closed: v2.jira.closed });
+  });
+
+  it('against Jira L2: with every member recorded, Jira\'s open count is the open line and nothing is apart', () => {
+    const l = ok(run(input({
+      mirrorSync: day(5),
+      rulingRows: [rule('R-2', 'K-2', 'add', null, 'v1')],
+      issueList: [issue('K-1', ['v1']), issue('K-2', ['v1'])],
+    })));
+    expect(l.jira.open).toBe(l.days.at(-1)?.open);
+    expect(l.jira.closed).toBe(0);
+    for (const x of [l.apart.left_member, l.apart.counted_not_member, l.apart.admitted, l.unrecorded]) expect(x).toEqual({ open: [], closed: [] });
+  });
+
+  it('against Jira L3: leaks.unauthorized is the unrecorded and left keys with no bookkeeping, plus the named exception', () => {
+    const s = run(mixed());
+    const l = ok(s);
+    const rec = (k: string) => s.records.find((r) => r.key === k && r.version === 'v1');
+    const admitted = new Set([...l.apart.admitted.open, ...l.apart.admitted.closed]);
+    const U = [...l.unrecorded.open, ...l.unrecorded.closed].filter((k) => !admitted.has(k) && rec(k)?.placement === 'out');
+    const L = [...l.apart.left_member.open, ...l.apart.left_member.closed].filter((k) => rec(k)?.bookkeeping === null);
+    const leaks = s.leaks.unauthorized;
+    for (const k of [...U, ...L]) expect(leaks).toContain(`${k}@v1`);
+    const covered = new Set([...U, ...L].map((k) => `${k}@v1`));
+    expect(leaks.filter((x) => x.endsWith('@v1') && !covered.has(x))).toEqual(['K-11@v1']);
+    expect(leaks.filter((x) => x.endsWith('@v1')).sort()).toEqual(['K-11@v1', 'K-3@v1', 'K-4@v1', 'K-8@v1', 'K-9@v1']);
+  });
+
+  it('against Jira L4: moving one key between versions changes jira and apart and nothing that gates', () => {
+    const build = (fvs: string[]) => run(input({
+      mirrorSync: day(5),
+      rulingRows: [rule('R-5', 'K-5', 'add', null, 'v1')],
+      issueList: [issue('K-1', ['v1']), closed('K-5', fvs)],
+    }));
+    const a = build(['v1']);
+    const b = build(['v2']);
+    expect(ok(b).jira).not.toEqual(ok(a).jira);
+    expect(ok(b).apart).not.toEqual(ok(a).apart);
+    for (const f of ['burndown', 'integrity', 'trend'] as const) expect(b[f]).toEqual(a[f]);
+    expect(b.status).toEqual(a.status);
+  });
+
+  it('against Jira L5: a key whose in ruling was superseded by an unrelated one is counted open, in no list, and is the named leak', () => {
+    const s = run(input({
+      mirrorSync: day(5),
+      rulingRows: [
+        rule('R-a', 'K-12', 'add', null, 'v1'),
+        rule('R-b', 'K-12', 'add', null, 'v2', { ts: day(3), supersedes: ['R-a'] }),
+      ],
+      issueList: [issue('K-1', ['v1']), issue('K-12', ['v1'])],
+    }));
+    const l = ok(s);
+    expect(s.records.find((r) => r.key === 'K-12' && r.version === 'v1')?.placement).toBe('out');
+    for (const x of [l.unrecorded, l.apart.left_member, l.apart.counted_not_member, l.apart.admitted]) {
+      expect([...x.open, ...x.closed]).not.toContain('K-12');
+    }
+    expect(l.days.at(-1)?.open).toBe(2);
+    expect(l.jira.open).toBe(2);
+    expect(identity(l).open).toBe(2);
+    expect(s.leaks.unauthorized.filter((x) => x.endsWith('@v1'))).toEqual(['K-12@v1']);
+    const v2 = ok(s, 'v2');
+    expect(v2.apart.counted_not_member.open).toEqual(['K-12']);
+    expect(identity(v2).open).toBe(v2.jira.open);
+    expect(v2.jira.open).toBe(0);
+  });
+});
