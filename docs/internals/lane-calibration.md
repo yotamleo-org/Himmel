@@ -1194,8 +1194,8 @@ workers (processes whose argv carries `claude … -n HIMMEL-…`/`-n LUNA-…`,
 excluding names containing `-chief` — chiefs are not workers) and refuses a
 new launch — token `SKIPPED-FLEET` — once the count is at or above
 `HIMMEL_FLEET_CAP` (`~/.himmel/config.json` `.policy`, else a legacy `.env`
-line, default **4**; the process env is ignored). Wired at launch time in
-both `scripts/handover/chief-kit/headed-arm-worker.sh` and
+line, default **4**; the process env is ignored). Wired before the launch is
+scheduled or started in both `scripts/handover/chief-kit/headed-arm-worker.sh` and
 `scripts/handover/arm-resume.sh`, so a new worker is refused before the
 scheduler entry (or the konsole window) is ever created — cheaper than
 refusing after a signal/deadline wait. Off switch: `FLEET_CAP_OK=1` in the
