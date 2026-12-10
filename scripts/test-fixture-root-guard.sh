@@ -9,6 +9,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 PASS=0
 FAIL=0
+export FRG_CHECK_HOME=0
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; [ $# -lt 2 ] || printf '    %s\n' "$2"; FAIL=$((FAIL+1)); }
 
@@ -17,8 +20,8 @@ fail() { echo "  FAIL: $1"; [ $# -lt 2 ] || printf '    %s\n' "$2"; FAIL=$((FAIL
 . "$SCRIPT_DIR/lib/himmel-tmp.sh" || exit 1
 ROOT=$(himmel_tmp_mkdir frg) || exit 1
 OUTSIDE=$(himmel_tmp_mkdir frg-out) || exit 1
-ROOT=$(realpath "$ROOT")
-OUTSIDE=$(realpath "$OUTSIDE")
+ROOT=$(realpath "$ROOT") || exit 1
+OUTSIDE=$(realpath "$OUTSIDE") || exit 1
 trap 'rm -rf "$ROOT" "$OUTSIDE"' EXIT
 cd "$ROOT" || exit 1
 
@@ -64,8 +67,8 @@ chmod +x "$SHIM/git"
 if PATH="$SHIM:$PATH" frg_make_repo "$ROOT" repo-fail >/dev/null 2>&1; then fail "failed git init refused"; else pass "failed git init refused"; fi
 
 echo "ROW: a git common dir outside the root is refused"
-git init -q "$OUTSIDE/real" && git -C "$OUTSIDE/real" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
-git -C "$OUTSIDE/real" worktree add -q "$ROOT/linked" -b linked
+if ! { git init -q "$OUTSIDE/real" && git -C "$OUTSIDE/real" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base \
+    && git -C "$OUTSIDE/real" worktree add -q "$ROOT/linked" -b linked; }; then echo "setup: outside repo fixture failed" >&2; exit 1; fi
 if guarded_prune "$ROOT/linked" 2>/dev/null; then fail "outside common dir refused"; else pass "outside common dir refused"; fi
 expect_calls 0 "stub worktree.sh never invoked (outside common dir)"
 

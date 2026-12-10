@@ -40,6 +40,7 @@ frg_check() {
 
 frg_make_repo() {
     local root="${1-}" name="${2-}" repo
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
     case "$name" in ''|*/*|*$'\n'*) echo "fixture-root-guard: bad fixture name" >&2; return 1 ;; esac
     repo="$root/$name"
     if [ -e "$repo" ]; then echo "fixture-root-guard: fixture $repo already exists (reused name)" >&2; return 1; fi
