@@ -14,6 +14,12 @@ description: "Bootstrap Jira auth (keyring or .env) + metadata cache ($XDG_CACHE
      - `JIRA_EMAIL` — your Atlassian account email address.
      - `JIRA_API_TOKEN` — your Atlassian API token (do NOT echo back to the user).
      - `JIRA_BASE_URL` — your Jira cloud base URL, e.g. `https://<your-org>.atlassian.net` (no trailing slash).
-   - Then run `node plugins/himmel-jira/lib/init-cli.mjs --write-env --email <e> --token <t> --base-url <url>` with whichever flags correspond to missing keys.
+   - Then run `node plugins/himmel-jira/lib/init-cli.mjs --write-env --email <e> --base-url <url>` with whichever flags correspond to missing keys. Pass a missing token on stdin, never on the command line (argv shows in `ps` and shell history): add `--token-stdin` and feed the token as a heredoc, with the token alone on its line:
+
+     ```
+     node plugins/himmel-jira/lib/init-cli.mjs --write-env --email <e> --token-stdin --base-url <url> <<'EOF'
+     <t>
+     EOF
+     ```
 2. Re-run `node plugins/himmel-jira/lib/init-cli.mjs --discover`.
 3. Output the single one-line summary the command prints. Do NOT add commentary.
