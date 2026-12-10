@@ -109,7 +109,7 @@ orchestration
 is the external articulation. _Shipped:_ himmel already implements this as the
 **where-are-we ledger** (injected by
 `scripts/hooks/inject-where-are-we.sh`) plus next-session handover snapshots and
-the armed-resume chain (`scripts/handover/arm-resume.sh` +
+the scheduled-resume chain (`scripts/handover/arm-resume.sh` +
 `scripts/lib/scheduler-backend.sh`).
 
 ## 7. Concurrency

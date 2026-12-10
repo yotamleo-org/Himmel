@@ -377,7 +377,7 @@ and `max` is for measuring the ceiling. Claude Code itself defaults Fable 5.2 to
 
 The guide names three effort behaviours that change how we prompt it:
 - At `low` and `medium` it is more likely to end a turn before the work is done.
-  The armed-run preamble in
+  The launch preamble in
   [`afk-mode.md`](../handover/afk-mode.md#launch-preamble) carries the guide's
   finishing text for this.
 - At `high` and above it thinks before almost every reply. A prompt line that
@@ -522,7 +522,7 @@ undelivered bullets as `additionalContext`, no operator paste required. See
 "Claudex file inbox" note for the RETASK-token equivalence this relies on, and
 `scripts/hooks/claudex-inbox-hook.sh` for the delivery hook itself.
 
-**Chief wake-up budget:** the tick no longer runs as a `Monitor` arm capped at 30 min — it runs inside `chief-wait.sh`, started once with Bash `run_in_background`, which samples `tick.sh` every **180 seconds** and wakes the chief only on a change (or a failure streak); a message or a Telegram line wakes it too, but a full-context turn fires only on an actual event, never on the sample itself, so the idle chief costs zero turns. The one-shot `usage-monitor.sh` instead runs from a Bash polling loop every **300 seconds** so its 30-minute ring accumulates samples; that sampling interval is distinct from the chief tick's sample cadence and adds no scheduler. An unchanged cache emits `state=stale` once, preserving the last measured projections until sampling resumes; each usage window resets its own history independently. The chief batches rulings into one message per decision point, never one per thought. `ar-watch`, `pubci`, and vault monitors stay in Bash; their cost is the **EMIT**, so filters emit terminal-state changes only. Report at MILESTONES only (LIVE, FINDING, READY, BLOCKED, HALTED, WRAPPED); no progress chatter; acks to a rotation are one line.
+**Chief wake-up budget:** the tick no longer runs as a `Monitor` loop capped at 30 min — it runs inside `chief-wait.sh`, started once with Bash `run_in_background`, which samples `tick.sh` every **180 seconds** and wakes the chief only on a change (or a failure streak); a message or a Telegram line wakes it too, but a full-context turn fires only on an actual event, never on the sample itself, so the idle chief costs zero turns. The one-shot `usage-monitor.sh` instead runs from a Bash polling loop every **300 seconds** so its 30-minute ring accumulates samples; that sampling interval is distinct from the chief tick's sample cadence and adds no scheduler. An unchanged cache emits `state=stale` once, preserving the last measured projections until sampling resumes; each usage window resets its own history independently. The chief batches rulings into one message per decision point, never one per thought. `ar-watch`, `pubci`, and vault monitors stay in Bash; their cost is the **EMIT**, so filters emit terminal-state changes only. Report at MILESTONES only (LIVE, FINDING, READY, BLOCKED, HALTED, WRAPPED); no progress chatter; acks to a rotation are one line.
 
 **`claudex` review and deferral rows:** the panel's first pass never fetches under
 `HIMMEL_SESSION_LANE=claudex`; it reviews against the local
@@ -893,11 +893,11 @@ an opted-in codex-exec dispatch can do.
 
 ## Context mode — an arming-time choice, not a station default
 
-Context mode is chosen **per arm** via `--context 1m|standard`
+Context mode is chosen **per launch** via `--context 1m|standard`
 (`arm-resume.sh`, and the 7th positional of `headed-arm.sh`). The baseline
 default is **`standard`**; the headed launchers use per-profile defaults,
 including `design`'s declared `1m` mode and numeric ceiling, without an
-operator override. A chief arm defaults to `1m`; `chief.sh --context standard`
+operator override. A chief launch defaults to `1m`; `chief.sh --context standard`
 or `CHIEF_CONTEXT=standard` in the launching shell opts down to 200000.
 
 `--context` drives two independent levers, because measurement showed one of
@@ -1054,7 +1054,7 @@ adding that telemetry is outside this PR.
 Reproduced twice, the second time with the model passed as a single argv element
 via a wrapper script, so no glob or word-split can explain it. **Fable is the
 only family that refuses the suffix**, in both alias and full-id form — which is
-why a `1m` chief arm gets the `--autocompact` half only, and why the arm log
+why a `1m` chief launch gets the `--autocompact` half only, and why the launch log
 says so rather than claiming a mode it could not set.
 
 **2026-09-22:** the chief and headed-arm default moved to
@@ -1112,13 +1112,13 @@ this account the window is 1M everywhere — the table above shows
 such thing as a "200k worker" on this station, only a worker that compacts earlier.
 **Whether a child inherits the parent's `--autocompact` threshold was NOT
 measured** — do not assume a `standard` worker makes its children compact early.
-**No per-subagent control exists — choose at the worker's arming.**
+**No per-subagent control exists — choose at the worker's launch.**
 
 | lane | default mode | override |
 |---|---|---|
-| chief arm (`*-chief.md`) | `1m` | `--context standard` / `CHIEF_CONTEXT=standard` |
-| headed worker / worker arm | profile default (`design`: `1m` / 1000000; Sonnet 5.5 `worker-impl` and `worker-eval` on the native lane: `standard` / 400000; Opus 5.5 `worker-*` on the native lane: `standard` / 400000; others: `standard` / 200000) | `WORKER_SESSION_CONTEXT=1m` plus reasoned brief Context line; either alone does not enable 1m |
-| subagent of either | inherits the parent | none — set it on the parent's arm |
+| chief launch (`*-chief.md`) | `1m` | `--context standard` / `CHIEF_CONTEXT=standard` |
+| headed worker / worker launch | profile default (`design`: `1m` / 1000000; Sonnet 5.5 `worker-impl` and `worker-eval` on the native lane: `standard` / 400000; Opus 5.5 `worker-*` on the native lane: `standard` / 400000; others: `standard` / 200000) | `WORKER_SESSION_CONTEXT=1m` plus reasoned brief Context line; either alone does not enable 1m |
+| subagent of either | inherits the parent | none — set it on the parent's launch |
 
 Given that, the chief-side mitigation is a lean parent (the
 relay/judge split), not a scan: `scripts/lanes/ceiling-conformance.sh`
@@ -1156,7 +1156,7 @@ env scrub already ran, so that scrub's own logic is untouched) so
 `headed-arm.sh`'s independent `CHIEF_CONTEXT`-gate — a file this ticket does
 not edit — passes for that one exec, and it switches the internal
 `HEADED_ARM_REQUIRED_AUTOCOMPACT` argv-verify value from the standard `200000`
-to the resolved `auto`. The arm log and the `--dry-run` report both record
+to the resolved `auto`. The launch log and the `--dry-run` report both record
 `context=1m (operator-ruling)` plus the reason text.
 
 **Worker checkpoint or handover is at 75% of the worker's `--autocompact` ceiling
@@ -1192,10 +1192,10 @@ concurrent workers exhausted a WEEK's usage bucket in under 48 hours, forcing a
 fleet-wide halt. `scripts/lib/usage-preflight.sh` now counts live
 workers (processes whose argv carries `claude … -n HIMMEL-…`/`-n LUNA-…`,
 excluding names containing `-chief` — chiefs are not workers) and refuses a
-new arm — token `SKIPPED-FLEET` — once the count is at or above
+new launch — token `SKIPPED-FLEET` — once the count is at or above
 `HIMMEL_FLEET_CAP` (`~/.himmel/config.json` `.policy`, else a legacy `.env`
-line, default **4**; the process env is ignored). Wired at ARM time in
-both `scripts/handover/chief-kit/headed-arm-worker.sh` and
+line, default **4**; the process env is ignored). Wired before the launch is
+scheduled or started in both `scripts/handover/chief-kit/headed-arm-worker.sh` and
 `scripts/handover/arm-resume.sh`, so a new worker is refused before the
 scheduler entry (or the konsole window) is ever created — cheaper than
 refusing after a signal/deadline wait. Off switch: `FLEET_CAP_OK=1` in the
@@ -1224,16 +1224,16 @@ pending a proper per-session burn-rate measurement to replace it with a
 derived number.
 
 **Launch vs. read.** The `SKIPPED-FLEET` refusal itself only
-fires when the caller sets `CADENCE_USAGE_LAUNCH=1`, declaring an actual arm
+fires when the caller sets `CADENCE_USAGE_LAUNCH=1`, declaring an actual launch
 intent (`arm-resume.sh`, `headed-arm-worker.sh`) — a plain usage budget READ (a
 `/pr-check` critic pass, a statusline probe, a hook-smoke test) gets the same
 informational `FLEET native=N claudex=M total=X/CAP` line, printed
 unconditionally either way, but is never itself refused by a cap that exists
-to gate new arms, not reads.
+to gate new launches, not reads.
 
 ## claudex worker — implementor-default operating model
 
-`headed-arm-worker.sh --lane claudex` (or `WORKER_SESSION_LANE=claudex`) routes a worker arm
+`headed-arm-worker.sh --lane claudex` (or `WORKER_SESSION_LANE=claudex`) routes a worker launch
 through `scripts/claude-codex` — the Claude Code harness running against
 a GPT model (the launcher's default is GPT-6.2 Sol, `gpt-6.2-sol`) via the local CLIProxyAPI service — drawing on the **codex weekly
 usage budget** (`usage-preflight.sh` parks a claudex worker on
@@ -1259,7 +1259,7 @@ routes reach it:
 nor `spawn-claudex.ts` sets it; only `headed-arm-worker.sh --lane claudex`
 exports it into the worker it launches. `usage-preflight.sh` reads it to label
 that worker's fleet line `claudex`, and `chief-context.sh` strips it before it
-arms a chief. One run still requires it: `scripts/eval/lane-quality/run.sh
+launches a chief. One run still requires it: `scripts/eval/lane-quality/run.sh
 --lane claudex` exits 3 unless `CLAUDEX_LANE_OK=1` is on the command.
 
 **Default while the Claude weekly is scarce.** A well-specified, single-worker
@@ -1294,7 +1294,7 @@ or message anything else running — it is not a substitute for:
   lanes (`codex`, `hermes-critics`, `codex-exec` as critics via
   `/pr-check`); claudex is not one of them and is never itself a reviewer.
 - **Anything needing live coordination with another running session** —
-  chief arms, `war-room`-style multi-agent flows, or a worker an operator
+  chief launches, `war-room`-style multi-agent flows, or a worker an operator
   expects to redirect mid-flight via `SendMessage`.
 - **Judgment calls above the brief** — a claudex worker executes a well-specified
   brief; a call that needs escalation (Fable-class judgment, a genuinely
@@ -1334,7 +1334,7 @@ discipline governing the GO itself. No other wait qualifies.
 
 A claude session's plugin set is fixed at launch by `--settings <profile file>`
 (`scripts/lanes/plugin-profiles.json`). Previously only `headed-arm-worker.sh`
-did this; the chief arm, `arm-resume.sh`, `hop.sh`, `schedule-resume.sh`, the
+did this; the chief launch, `arm-resume.sh`, `hop.sh`, `schedule-resume.sh`, the
 morning-briefing `--llm` call and the automated review critic launched claude with the
 operator's FULL plugin set. They now all go through
 `scripts/lanes/profile-settings.sh <profile>` (writes
@@ -1343,7 +1343,7 @@ fallback to the full set) and the profile is picked from the role:
 
 | Launch path | Profile |
 |---|---|
-| `chief.sh` arm / `headed-arm.sh --role chief` | `chief` (floor only: handover, himmel-ops, qmd; MCP qmd and himmel-bus) |
+| `chief.sh` launch / `headed-arm.sh --role chief` | `chief` (floor only: handover, himmel-ops, qmd; MCP qmd and himmel-bus) |
 | `arm-resume.sh`, `schedule-resume.sh` | from the resumed doc via `scripts/lanes/role-profile.sh`; `--profile <name>` overrides (arm-resume) |
 | `hop.sh` | `HOP_PROFILE`, else `chief` / `worker-impl` from the caller's role env, else `user` |
 | worker brief (`headed-arm-worker.sh`) | `--profile` / `WORKER_SESSION_PROFILE` win; else a `profile: <name>` line in the brief's first 60 lines; else the unprofiled-launch refusal stands |
@@ -1357,10 +1357,10 @@ scans `scripts/` and fails on any other claude exec.
 
 **Fanout and afk-shift subagents inherit the parent's plugins** (see
 "Subagents inherit" above - there is no per-subagent plugin control). So the
-parent must be armed with the profile its CHILDREN need, not just the one it
-needs itself: a chief that dispatches design work arms with a profile that
-carries the design tools, and a fanout parent that will spawn reviewers arms with
-a profile that includes the review plugins. Pick it when arming (`--profile`
+parent must be launched with the profile its CHILDREN need, not just the one it
+needs itself: a chief that dispatches design work launches with a profile that
+carries the design tools, and a fanout parent that will spawn reviewers launches with
+a profile that includes the review plugins. Pick it when launching (`--profile`
 on the worker, `profile:` in the brief, `--profile` on `arm-resume.sh`); it cannot
 be fixed from inside a running session.
 

@@ -418,9 +418,17 @@ def tier_gate(model):
     return m.group(1) if m else None
 
 
+def station_key(key):
+    lib = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib')
+    if lib not in sys.path:
+        sys.path.append(lib)
+    from station_conf import station_value
+    return station_value(key)
+
+
 def resolve_bucket(bucket, hroot, repo):
     if '/' not in bucket and bucket not in ('.', '..') and not bucket.startswith('~'):
-        slug = os.environ.get('USER_SLUG')
+        slug = station_key('USER_SLUG')
         if not slug:
             r = subprocess.run(['bash', '-c', '. scripts/lib/user-slug.sh && user_slug'], cwd=repo, capture_output=True, text=True)
             slug = r.stdout.strip() if r.returncode == 0 else ''
@@ -2862,7 +2870,7 @@ def main():
     ap.add_argument('--date', default=_date.today().isoformat())
     ap.add_argument('--repo', default=os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..')))
     ap.add_argument('--letter', default=None)
-    ap.add_argument('--handover-root', default=os.environ.get('HANDOVER_DIR', ''))
+    ap.add_argument('--handover-root', default=os.environ.get('HANDOVER_DIR', ''), help='default: HANDOVER_DIR from the environment, else from the station settings (scripts/lib/station_conf.py)')
     ap.add_argument('--work-dir', default=None)
     ap.add_argument('--deadline', default=None)
     ap.add_argument('--manifest', default=None)
@@ -2890,6 +2898,8 @@ def main():
         letter = m.group(1) if m else 'X'
     if not re.fullmatch(r'[A-Z]{1,3}', letter):
         die('chief letter %r must be 1-3 upper-case letters (the vault token grammar); pass --letter' % (letter,))
+    if not a.handover_root:
+        a.handover_root = station_key('HANDOVER_DIR')
     if not a.handover_root:
         die('--handover-root (or HANDOVER_DIR) is required', 2)
     try:

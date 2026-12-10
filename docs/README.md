@@ -39,14 +39,14 @@ Map of the `docs/` tree. New here? Start at **[getting-started.md](getting-start
 
 ## Daily use & reference
 
-- [glossary.md](glossary.md) — the one definition site for the handover vocabulary: chief, judge, relay, worker, dependency chain, parallel wave, arming, manual override.
+- [glossary.md](glossary.md) — the one definition site for the handover vocabulary: chief, judge, relay, worker, dependency chain, parallel wave, scheduled launch, manual override.
 - [commands-catalog.md](commands-catalog.md) — every project-local slash command.
 - [tooling-catalog.md](tooling-catalog.md) — every tool, script, and plugin in active use.
 - [profiles-catalog.md](profiles-catalog.md) — every install, launch, agent, route and Antigravity profile, with its launch line. Browse it with `scripts/lanes/profiles.sh`; regenerate it with `scripts/docs/gen-profiles-catalog.sh`.
 - [skill-scan.md](skill-scan.md) — run a SkillSpector security scan on your project skills with `himmelctl skill-scan`.
 - [himmelctl.md](himmelctl.md) — every `himmelctl` verb (install, status, ensure, update, uninstall, scope, profile, config, deps, gaps, trust, approve/deny, report, ui, `--version --all`) with its exit codes.
 - [troubleshooting.md](troubleshooting.md) — each message a starter install can show, why it appears, and the fix.
-- [cadences.md](cadences.md) — every recurring job you can arm: what it does, when the wizard offers it, how to arm, status and disarm it.
+- [cadences.md](cadences.md) — every recurring job you can schedule: what it does, when the wizard offers it, how to schedule it, read its status and remove it.
 - [launchers.md](launchers.md) — the `claude-codex`, `claude-openrouter` and `claude-deepseek` launchers, their gates and exit codes.
 - [himmel-bus.md](himmel-bus.md) — **early.** The local session-to-session message bus: CLI, MCP tools, identity, delivery guarantees.
 - [jarvis-subsystems.md](jarvis-subsystems.md) — adopter usage map of the optional agentic-OS subsystems (the surface, the fleet, quota-gauge, statusline).

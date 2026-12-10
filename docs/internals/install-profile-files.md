@@ -32,7 +32,7 @@ sterile shell captures defaults and will drift against the staleness gate
 (`scripts/install/test-operator-profile-staleness.sh`), which loads the same
 keys from the primary checkout's `.env` file.
 
-Then commit the result. The capture is read-only (no arm/disarm, no writes
+Then commit the result. The capture is read-only (no scheduling or removal, no writes
 to `~/.claude`, no scheduled-task mutation) and deterministic: two
 consecutive runs on an unchanged machine produce a byte-identical file.
 

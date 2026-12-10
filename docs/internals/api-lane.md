@@ -19,7 +19,7 @@ feature's own switch.
 | `scripts/api-lane/bulk-call.sh` | API lane | always |
 | `jira release rm-run` (release manager) | none: the model judge is removed and the door places each request with no call | never: `rm-run` makes no model call |
 | `scripts/cr/critic-first-pass.sh` (claude critic) | no standing row: the panel has no claude row, and the `claude_floor` critic (codex out of quota, with a loud alert from the panel) runs on the subscription, not the API lane; a claude row an adopter adds in `critics.local.json` is the only critic route here | provider `claude-api` for that adopter row; with the lane off, the refusal sends no alert (the lane is off by design) and the critic is skipped; a critic never runs on the subscription, for any refusal or failure; a policy refusal (exit 2 with the launcher's `claude-api: policy refusal:` line) makes the critic print `claude critic BROKE` and exit 1, never a clean skip |
-| `scripts/graphify/graph-cadence.sh --semantic` | `claude-cli` when run bare; the armed `graph-publish-himmel` runner passes `claude-api` on auto | `GRAPH_CADENCE_SEMANTIC_BACKEND=claude-api` |
+| `scripts/graphify/graph-cadence.sh --semantic` | `claude-cli` when run bare; the scheduled `graph-publish-himmel` runner passes `claude-api` on auto | `GRAPH_CADENCE_SEMANTIC_BACKEND=claude-api` |
 | `scripts/cleanup/steering-cull-cadence.sh` | `claude-cli` | `STEERING_CULL_BACKEND=claude-api`, or `arm --backend claude-api --api-account A\|B\|C\|D` |
 
 Both cadences default to the subscription (`claude-cli`) because every API
@@ -130,16 +130,16 @@ For every other failure the launcher:
      to handle, so it is one line in a chief's bridge inbox
      (`<bridge root>/consoles/<name>.md`, tagged `[api-lane call-failed]`) and no
      Telegram message. Only a chief whose waiter heartbeat is under 30 minutes old
-     and whose waiter has not exited counts as armed (a waiter that exited on a
+     and whose waiter has not exited counts as live (a waiter that exited on a
      `wake-` reason still does; a chief that has stopped leaves its inbox file
      behind, and that file takes no line once its waiter has exited on a
      non-`wake-` reason or its heartbeat has aged out; a wait file with no
      recognised `state=` takes none either). The inbox is `HIMMEL_CONSOLE_NAME`'s when that
-     chief is armed, else the armed chief with the freshest heartbeat across every
-     project; the launcher never creates an inbox. With no armed chief inbox it pages the
+     chief is live, else the live chief with the freshest heartbeat across every
+     project; the launcher never creates an inbox. With no live chief inbox it pages the
      operator as below, so an alert is never lost. A `rejected` alert (credit gone,
      or the key is invalid) and an eval `refused` alert need an operator act and
-     still page the operator, whatever chief is armed. The message class is
+     still page the operator, whatever chief is live. The message class is
      `api-lane-call-failed` (`silent`) in `scripts/telegram/message-classes.json`.
    - **A refusal alerts for the eval only.** The API lane's own use is the eval
      (`HIMMEL_API_KIND=eval`). A `refused` call of any other kind (a critic, a

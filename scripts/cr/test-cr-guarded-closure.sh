@@ -109,6 +109,7 @@ scripts/hooks/block-fork-sync-pr.sh -> scripts/upstreams/resync-fork.sh x1
 scripts/handover/merge-on-green.sh -> scripts/eval/bug-origin/bug-origin-report.py x1
 scripts/handover/merge-on-green.sh -> scripts/eval/conflicts/conflicts.py x1
 scripts/handover/merge-on-green.sh -> scripts/lib/interaction-call.sh x2
+scripts/handover/merge-on-green.sh -> scripts/handover/chief-kit/station-sync.sh x1
 scripts/handover/suite-coverage.sh -> scripts/ci/run-shell-tests.sh x1
 scripts/cr/impacted-suites.sh -> scripts/ci/pr-plan.sh x3
 scripts/cr/impacted-suites.sh -> scripts/ci/impacted-selection.sh x3
