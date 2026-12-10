@@ -142,177 +142,17 @@ brought current in step 2C of this same run.
 
 ## 2A. Upgrade the installed vendor CLIs
 
-Do this BEFORE the branch work — it produces no repo diff, so it must not
-influence whether a PR gets opened. Per probe entry collected above:
+Read `scripts/upstreams/drift-fix-ref/step2a-vendor-clis.md` (a path from the repository root) when this step runs, and follow it whole. It holds the `apply-tool-upgrade.sh` call, its `--unattended` and target-version rules and the exit-code table. Every rule in it holds for this runbook as if written here.
 
-```bash
-bash scripts/upstreams/apply-tool-upgrade.sh <name> <target-version> --unattended
-```
-
-With `--dry-run`, add `--dry-run` to each call — it must not touch the
-operator's installed CLIs.
-
-**Always pass the target version** from the guard's BEHIND line. Without it the
-script cannot tell "already the newest release" from "the upgrade silently did
-nothing" — both look like an rc-0 command and an unchanged version — so it
-reports rc 1 with the claim marked unverified instead of guessing. With the
-target it knows, and not reaching it is a hard rc 4.
-
-**Always pass `--unattended`.** It is the policy gate: it refuses any entry not
-marked `upgrade.unattended: true` in the registry. Dropping the flag would
-silently overrule an operator decision, in either direction.
-
-Read the flag from the registry — do not assume which entries are gated. As of
-2026-07-28 `rtk` is `unattended: true`: the operator explicitly approved that
-day, overriding its Tier B default. rtk's entry note records why the reservation existed (BEHIND
-is normally its intended steady state; its known git-diff rewrite bug is unfixed upstream) and what
-makes unattended acceptable anyway (`upgrade-rtk.sh` backs up, smoke-tests, and
-rolls back; `rtk-hook-guard.sh` is fail-OPEN so a broken rtk stops rewriting
-Bash rather than blocking it). Flipping that field back to `false` is the
-supported way to return rtk to operator-triggered — expect an rc 3 SKIP then.
-
-| rc | meaning | do |
-|----|---------|-----|
-| 0 | upgraded — prints `UPGRADE <name> <old> -> <new>` | continue |
-| 1 | already current | continue |
-| 2 | usage / registry / **tool not installed** | report, continue with the others — this script upgrades, it never bootstraps |
-| 3 | SKIP — no `upgrade` block, or operator-triggered only | report it in the run summary with the version gap so the operator can decide; do NOT re-run without `--unattended` |
-| 4 | ran but the version did NOT advance | **report loudly** — the toolchain is now suspect; name the tool and the version it is stuck on |
-
-An rc 3 is not a failure — it means the entry is gated to the operator. Surface
-it as a line they can act on:
-`<tool> <old> -> <new> available; operator-triggered: bash scripts/upstreams/apply-tool-upgrade.sh <tool>`
-
-No entry is gated today (rtk is `unattended: true`), so rc 3
-should not appear from the cadence — if it does, someone gated an entry
-deliberately and the run summary is how they learn it fired.
-
-Never edit `scripts/upstreams.json` to flip an entry's `unattended` flag to get
-past an rc 3. That flag is an operator decision, not an obstacle.
 
 ## 2B. Confirm the marketplace rows were repaired
 
-**Step 1A already repaired them** — `himmel-update.sh`'s advisory block runs
-`scripts/upstreams/update-marketplaces.sh` over exactly these `mkt-manual` rows.
-Do NOT run that sweep again here: it is a second round of network updates for
-work already done, and its per-row failures were already reported in 1A's
-output.
+Read `scripts/upstreams/drift-fix-ref/step2b-marketplaces.md` (a path from the repository root) when this step runs, and follow it whole. It holds how to classify each `BEHIND mkt:*` row from step 1A's output. Every rule in it holds for this runbook as if written here.
 
-So this step is a READ, not a repair. **Classify on POSITIVE EVIDENCE from 1A's
-output — never on a row's absence from it.** Absence has too many causes: a
-dirty-tree refusal before the chain even starts, a `--check` run, a `--only`
-run, a `cannot run` rc 2 (no `claude` CLI, no `python3`, unreadable registry),
-or a missing helper. In every one of those the sweep touched nothing while
-mentioning nothing, and "not mentioned" would read as "nothing owed".
-
-First, establish that the sweep RAN TO COMPLETION. Either of these two lines in
-1A's output proves it, and nothing else does:
-
-- `update-marketplaces: updated: …` — it swept rows.
-- `update-marketplaces: no manual-tier marketplaces installed — nothing to
-  update.` — it looked and there were none to sweep. This is a clean rc-0 run,
-  not a failure: a `BEHIND mkt:*` row can still exist here, because
-  `autoUpdate:true` rows are outside this helper's scope by design.
-
-**If NEITHER line is present, the sweep did not complete: report EVERY
-`BEHIND mkt:*` row as UNREPAIRED**, name the cause 1A printed instead (the
-`CANNOT RUN` line, the dirty-tree refusal, a skipped step), and stop
-classifying. Once one of them IS present:
-
-- the name appears after `updated:` → repaired. Note it and move on.
-- the name appears after `update-marketplaces: FAILED:` → a real failure. Name
-  it in the run summary with the manual re-run
-  (`bash scripts/upstreams/update-marketplaces.sh` from the primary checkout, or
-  `claude plugin marketplace update <name>` for the one row) and continue with
-  the bump work — a marketplace failure never blocks a pin bump.
-- the sweep ran and the name is in neither list → it is `autoUpdate:true`
-  (Claude Code refreshes it at session start) or it is `himmel` (chain item 2,
-  reported separately in 1A's status table). Nothing is owed here.
-
-Machine-local either way: no repo diff, no PR, and not a reason to open one.
-
-Only run the sweep directly if step 1A was skipped (`--dry-run`, or an abort
-before it). **Under `--dry-run` it MUST carry `--check`** —
-`bash scripts/upstreams/update-marketplaces.sh --check` — otherwise the bare
-form updates real marketplaces during a run that promised to change nothing.
-Its rc table is: `0` all selected rows updated or none
-needed it; `1` at least one FAILED and the others were still attempted (report
-the named rows); `2` cannot run — no `claude` CLI, no `python3`, or an
-unreadable/malformed `known_marketplaces.json`, which is **never** clean
-("could not look" is not "looked and found nothing"). `--check` lists the rows
-and calls the CLI zero times.
 
 ## 2C. Bring every fork current — the fork-rebase step
 
-Operator decision 1145: **every drift fix brings every fork we own current.** A
-fork whose sync conflicts is not parked on a ticket and not left `BEHIND` with a
-note: the conflict is work, and resolving it is a **fork-rebase step** of this
-run. The only fork this step leaves behind is one that carries an **operator
-hold** (a `HELD` row, or a fork-branch `hold-reason`), and the report names the
-hold's reason. A fork that is neither current nor held when the run ends is a
-failed run, reported as such — never a "deferred" row and never a new ticket. The
-one exception is the move the operator's ruling reserves for the operator: a
-fork's default branch is never moved by an unattended run (outcome 1 below).
-
-Per collected fork, one of four outcomes. **Every `resync-fork.sh` call in this
-step is an audit: `<name>` mode as written, `--sync` always with `--dry-run`.** The unflagged `--sync` publishes by `gh repo sync` of the default
-branch and a forced push over the himmel branch (the default branch for most
-registered forks), so only an operator runs it, by hand.
-
-1. **No carried commits** (`use-upstream`): `bash scripts/upstreams/resync-fork.sh
-   --sync <owner/repo> --dry-run` says so and moves nothing. Point the pins and
-   installs at upstream. A fork that is only behind with no carried commits (the
-   report's `gh repo sync` action) needs its default branch fast-forwarded, which is
-   the operator's word, not a hold the operator recorded: report it as `OWED to the
-   operator: gh repo sync <owner/repo> --branch <branch>`, and the run summary names
-   it. It is not shown as `HELD` and not counted as current.
-2. **Carried commits, clean rebase**: `bash scripts/upstreams/resync-fork.sh <name>`
-   (a registry `fork` block) or `bash scripts/upstreams/resync-fork.sh --sync
-   <owner/repo> --dry-run` (a registered adapter fork). rc 0 means the rebase is
-   clean in the scratch clone: test it, publish it and move the pin (below).
-3. **Carried commits, conflict** (rc 4 `CONFLICTED`, or a non-additive delta on
-   an entry whose `fork.note` does not declare it by design): do the **fork-rebase
-   step** the script printed. In its scratch clone, replay the carried commits
-   onto the target release and resolve every conflict in the same run: keep both
-   sides' intent, regenerate lockfiles with the package manager, never take a
-   whole file from one side, keep every carried commit (one commit each, none
-   dropped or squashed), and check the result with `git range-diff`. Run the fork's
-   own tests and the consumer suite from `/fork-resync` step 5 (qmd:
-   `bash scripts/lib/test-qmd-bin.sh`). A carried commit that cannot keep its
-   behaviour on the new base fails the run on that fork: name the commit and
-   the conflicting upstream change, and stop on that fork.
-4. **Operator hold**: nothing to do; the report line is `HELD` with the reason.
-
-**Publishing a rebased fork** (outcomes 2 and 3), only after the fork's tests and the
-consumer suite pass on the rebased tip (outcome 2 runs them too): from the scratch
-clone (`<name>` mode: its `work_dir`; `--sync`: `~/.himmel/fork-resync/sync-<owner>--<repo>`), with a plain
-push, no force flag and no `gh repo sync`. First prove the three refs are free (a
-plain push would fast-forward an existing branch and accept an identical tag); the
-read must exit 2, and any other exit stops the push:
-
-```bash
-git -C <clone> ls-remote --exit-code fork refs/heads/himmel-main-upstream-<target> refs/tags/himmel-pin/<version>-himmel.1 refs/tags/himmel-presync/<branch>-<sha12>
-```
-
-```bash
-git -C <clone> push --atomic fork HEAD:refs/heads/himmel-main-upstream-<target> HEAD:refs/tags/himmel-pin/<version>-himmel.1 <old-tip>:refs/tags/himmel-presync/<branch>-<sha12>
-```
-
-That creates a NEW branch and a NEW tag at the rebased tip and keeps the old tip
-reachable. If the check or the push fails, report that fork's failure with the git output and stop on it; never retry the push and never reach for a force flag. Never push over the fork's default branch or the himmel branch. Then move the pin and `synced_base` together, in the worktree of step 3,
-as `/fork-resync` step 6 describes (the SHA or tag in the entry's `fork.pin_file`,
-and `synced_base`); the fork's default branch moves on the operator's word. The same PR sets the fork row's `pin_branch`
-in `scripts/guardrails/himmel-adapters.json` to `himmel-main-upstream-<target>`; once the fork's himmel
-branch contains the pin commit, the next resync leg drops it. After a pin PR that sets or changes
-`pin_branch` merges, `protect-forks.sh --apply --only <fork>` under the chief's
-`HIMMEL_FORK_PROTECT_RULING` is owed, and the report names it as owed to the chief.
-
-Per-fork result, one of these, never anything else:
-
-- `CURRENT` — the fork already contained the release.
-- `REBASED in this fix` — brought current by this run (name the new tip and tag).
-- `HELD` — an operator hold, with the hold's reason.
-- `OWED to the operator` — only the default-branch fast-forward of outcome 1, with its command. It is not a failed run.
+Read `scripts/upstreams/drift-fix-ref/step2c-forks.md` (a path from the repository root) when this step runs, and follow it whole. It holds the four per-fork outcomes, how a rebased fork is published and the per-fork result lines. Every rule in it holds for this runbook as if written here.
 
 ## 3. Branch first
 
@@ -374,28 +214,7 @@ was misread — abort and report; do not "try the next version".
 
 ## 6. Ticket
 
-Every PR carries a Jira ticket. Search first:
-
-```bash
-node <repo-root>/scripts/jira/dist/index.js list --jql "project = HIMMEL AND summary ~ 'graphify' AND statusCategory != Done" --limit 10
-```
-
-Reuse an open ticket for this exact bump if one exists; otherwise file one
-(absolute path from the primary checkout, `--desc-file` for the body — a
-heredoc/`$( )` shape gets refused by `block-jira-compound-write.sh`):
-
-```bash
-node <repo-root>/scripts/jira/dist/index.js create --type Task --title "Bump <name> pin <old> -> <new> (fork-drift)" --sector "Deployment" --labels standalone --proposed-version <current version> --desc-file <path>
-```
-
-`create` also refuses a Task, Story or Bug with no `--sector` or with neither `--parent <EPIC>` nor `--labels standalone`, and one with no placement: `--proposed-version <v>` files it with a `proposed-<v>` label and no fixVersion, and queues its INTAKE request toward `<v>` (refused when no release is declared), while `--fix-version <v>` places it in that version. The line above carries all three.
-
-`create` refuses a body without the seven sections `## Impact` / `## What` /
-`## Why` / `## Plan` / `## DoD` / `## Proof` / `## Agent detail`, where Plan and DoD each hold
-a real bullet or numbered line. Put the plain block
-first (what a user would notice, in plain words); the Agent detail section should
-name: the drift guard line, the two files moved, the tracking issue number, and
-that this was applied by the nightly cadence.
+Read `scripts/upstreams/drift-fix-ref/step6-ticket.md` (a path from the repository root) when this step runs, and follow it whole. It holds the ticket search, the `create` call and the body sections it requires. Every rule in it holds for this runbook as if written here.
 
 ## 7. Commit
 
