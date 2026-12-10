@@ -3,7 +3,7 @@
 // Nothing here computes a verdict or runs a probe: the bank row is read from the
 // ledger usage-preflight already wrote (I2), the workers from workers.sh, monitoring over loopback (I7).
 import { spawn } from "node:child_process";
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readToolHealth as readToolHealthRollup } from "../eval/worker-digest/tool-health.mjs";
@@ -115,4 +115,36 @@ export async function readMonitoring(env: Env): Promise<Section> {
   const exporter: Section = e.section ?? { state: "ok" };
   const state = prometheus.state === "ok" || exporter.state === "ok" ? "ok" : prometheus.state === "error" || exporter.state === "error" ? "error" : "absent";
   return { state, prometheus, exporter };
+}
+
+export type StateFinding = { severity: "CRITICAL" | "WARN"; id: string; reason: string };
+
+export function readStateHealth(repoRoot: string, env: Env, timeoutMs = WORKERS_TIMEOUT_MS): Promise<Section> {
+  const registry = env.HIMMEL_STATE_HEALTH_REGISTRY || join(repoRoot, "scripts", "lib", "state-health-registry.tsv");
+  const dir = env.HIMMEL_STATE_HEALTH_DIR || join(env.HOME || homedir(), ".himmel", "state", "health");
+  let rows: { id: string; class: string }[];
+  try {
+    rows = readFileSync(registry, "utf8").split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split("\t")).map((c) => ({ id: c[0], class: c[1] }));
+  } catch { return Promise.resolve({ state: "absent", reason: "no state-health registry" }); }
+  return new Promise((resolve) => {
+    let out = "", done = false;
+    const child = spawn("bash", ["-c", '. "$1" && state_health_eval "$2" "$3"', "_", join(repoRoot, "scripts", "lib", "state-health.sh"), registry, dir],
+      { env: env as NodeJS.ProcessEnv, detached: true, stdio: ["ignore", "pipe", "ignore"] });
+    const finish = (s: Section) => { if (!done) { done = true; clearTimeout(timer); resolve(s); } };
+    const timer = setTimeout(() => {
+      try { process.kill(-child.pid!, "SIGKILL"); } catch { }
+      finish({ state: "error", reason: "state-health read timed out" });
+    }, timeoutMs);
+    child.stdout.on("data", (d) => { out += d; });
+    child.on("error", () => finish({ state: "error", reason: "state-health read failed to start" }));
+    child.on("close", (rc) => {
+      if (rc === 2) return finish({ state: "error", reason: "the state-health registry could not be read" });
+      if (rc !== 0) return finish({ state: "error", reason: `state-health read exited ${rc}` });
+      const findings: StateFinding[] = out.split("\n").flatMap((line) => {
+        const m = /^(CRITICAL|WARN) (\S+) (.*)$/.exec(line);
+        return m ? [{ severity: m[1] as StateFinding["severity"], id: m[2], reason: m[3] }] : [];
+      });
+      finish({ state: "ok", rows, findings });
+    });
+  });
 }

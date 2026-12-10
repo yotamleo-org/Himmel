@@ -90,6 +90,14 @@ state_health_eval "$W/hid.tsv" "$W/health" >/dev/null 2>&1; check "13 an upperca
 printf 'good\tactive\t600\t3600\t~/st/none.json\tgood_1\tw\t-\to\n' > "$W/hid.tsv"
 state_health_eval "$W/hid.tsv" "$W/health" >/dev/null 2>&1; check "13 control: a lowercase word with an underscore is read" "$?" 0
 
+for id in station_sync owe_spool chief_load focus_state board_json; do
+    check "15 $id is an active row" "$(awk -F'\t' -v id="$id" '$1==id && $2=="active"' "$REG" | wc -l | tr -d ' ')" 1
+done
+printf 'rec\tactive\t900\t3600\t-\trec\tw\t-\to\n' > "$W/rec.tsv"
+state_health_record "$W/health" rec 0 built "$(($(date +%s) - 7200))"
+contains "15 a row with no artifact goes stale on its record alone" "$(state_health_eval "$W/rec.tsv" "$W/health")" "CRITICAL rec stale"
+state_health_record "$W/health" rec 0 built
+check "15 and a fresh record keeps it quiet" "$(state_health_eval "$W/rec.tsv" "$W/health")" ""
 rm -f "$W/health/race.json"
 i=0; while [ "$i" -lt 30 ]; do state_health_skip "$W/health" race 1001 & i=$((i+1)); done; wait
 contains "14 thirty concurrent skips are all counted" "$(cat "$W/health/race.json")" '"consecutive_skips":30'

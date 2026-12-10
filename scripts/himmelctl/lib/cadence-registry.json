@@ -81,6 +81,14 @@
       "requires": "vault",
       "recommended": false,
       "vm_proof": true
+    },
+    {
+      "id": "state-pulse",
+      "label": "station state pulse",
+      "script": "scripts/observability/station-state-pulse.sh",
+      "description": "every 15 min: sync the station to main, drain the owed spool, refresh usage, chief load, the focus page and the board; silent on success, a CRITICAL alert on any failed step. User timer, else a cron line",
+      "requires": "none",
+      "recommended": false
     }
   ]
 }

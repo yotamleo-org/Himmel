@@ -1,0 +1,256 @@
+#!/usr/bin/env bash
+# station-state-pulse.sh - the 15 minute pulse that keeps the station state stores fresh.
+# Usage: station-state-pulse.sh run | arm [--dry-run] | status | disarm [--dry-run]
+# Platform guard: Linux bash 3.2+.
+set -uo pipefail
+
+TASK_NAME="HIMMEL-StatePulse"
+UNIT_BASE="himmel-state-pulse"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STATE_DIR="${PULSE_STATE_DIR:-${HOME:-}/.himmel/state}"
+HEALTH_DIR="${PULSE_HEALTH_DIR:-$STATE_DIR/health}"
+CHIEF_TARGET="${PULSE_CHIEF_TARGET:-$STATE_DIR/cp/chief-target.json}"
+UNIT_DIR="${PULSE_UNIT_DIR:-${HOME:-}/.config/systemd/user}"
+SC="${PULSE_SYSTEMCTL:-systemctl}"
+CRONTAB_BIN="${PULSE_CRONTAB:-crontab}"
+TO="${PULSE_TIMEOUT:-timeout}"
+ALERT="${PULSE_ALERT:-$HERE/../luna/cadence-alert.sh}"
+LOG="$STATE_DIR/state-pulse.log"
+STEPS="station_sync owe_spool usage chief_load focus_state board_json"
+PATH_RE='^/[A-Za-z0-9._/@+-]+$'
+
+# shellcheck source=../lib/state-health.sh
+. "$HERE/../lib/state-health.sh" || exit 2
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$HERE/../lib/crontab-locked-rmw.sh" || exit 2
+
+resolve_primary() {
+    local common
+    if [ -n "${PULSE_REPO:-}" ]; then printf '%s' "$PULSE_REPO"; return 0; fi
+    common="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+    [ -n "$common" ] || return 1
+    (cd "$(dirname "$common")" 2>/dev/null && pwd)
+}
+
+newest_chief_doc() {
+    local doc best="" best_m=-1 m
+    [ -r "$CHIEF_TARGET" ] || return 0
+    while IFS= read -r doc; do
+        [ -f "$doc" ] || continue
+        m="$(stat -c %Y "$doc" 2>/dev/null || stat -f %m "$doc" 2>/dev/null)" || continue # gnu-ok: the BSD stat -f is the fallback
+        if [ "$m" -gt "$best_m" ]; then best="$doc"; best_m="$m"; fi
+    done < <(jq -r '(.chiefs // {}) | to_entries[] | select(.value.state == "active") | .value.doc // empty' "$CHIEF_TARGET" 2>/dev/null)
+    printf '%s' "$best"
+}
+
+FAILED=""
+
+step_done() {
+    local id="$1" rc="$2" note="$3"
+    state_health_record "$HEALTH_DIR" "$id" "$rc" "$note" || { FAILED="${FAILED:+$FAILED; }$id health-record-unwritable"; return 0; }
+    [ "$rc" -eq 0 ] || FAILED="${FAILED:+$FAILED; }$id rc=$rc"
+}
+
+step_run() {
+    local id="$1" secs="$2" out rc
+    shift 2
+    out="$("$TO" "$secs" "$@" 2>&1 </dev/null)"; rc=$?
+    { printf '== %s %s rc=%s\n' "$(date -u +%FT%TZ)" "$id" "$rc"; printf '%s\n' "$out" | tail -n 40; } >> "$LOG" 2>/dev/null
+    step_done "$id" "$rc" "$(printf '%s' "$out" | tail -n 5)"
+}
+
+step_skip() { step_done "$1" 0 "skipped:$2"; }
+
+step_station() {
+    local repo="$1" bucket="$2" stem="$3" head rec statefile cur out rc sync filelist behind
+    statefile="$STATE_DIR/station-sync.state"
+    sync=(bash "$repo/scripts/handover/chief-kit/station-sync.sh")
+    [ -z "${PULSE_SYNC:-}" ] || sync=("$PULSE_SYNC")
+    "$TO" 120 "${PULSE_GIT:-git}" -C "$repo" fetch -q origin main </dev/null >>"$LOG" 2>&1; rc=$?
+    if [ "$rc" -ne 0 ]; then step_done station_sync "$rc" "git fetch origin main failed"; return 0; fi
+    head="$("${PULSE_GIT:-git}" -C "$repo" rev-parse origin/main 2>/dev/null)" || { step_done station_sync 1 "origin/main not readable"; return 0; }
+    rec="$(cat "$STATE_DIR/state-pulse-head" 2>/dev/null)"; cur="$(cat "$statefile" 2>/dev/null)"
+    behind=0
+    case "$cur" in BEHIND:*) behind="$(printf '%s\n' "${cur#BEHIND:}" | tr ',' '\n' | grep -vc '_stale$')" ;; esac
+    if [ "$behind" -gt 0 ]; then
+        if [ -z "$bucket" ]; then step_skip station_sync "heal-no-chief-doc"; return 0; fi
+        step_run station_sync 900 "${sync[@]}" --heal --bucket "$bucket" --chief "$stem"
+        return 0
+    fi
+    if [ -z "$rec" ]; then
+        printf '%s\n' "$head" | atomic_write "$STATE_DIR/state-pulse-head"
+        step_skip station_sync "baseline"
+        return 0
+    fi
+    if [ "$rec" = "$head" ]; then step_skip station_sync "origin-main-unchanged"; return 0; fi
+    out="$("${PULSE_GIT:-git}" -C "$repo" diff --name-only "$rec..$head" 2>&1)"; rc=$?
+    if [ "$rc" -ne 0 ]; then step_done station_sync "$rc" "git diff $rec..$head failed: $out"; return 0; fi
+    filelist="$STATE_DIR/state-pulse-files.txt"
+    printf '%s\n' "$out" > "$filelist" || { step_done station_sync 1 "cannot write $filelist"; return 0; }
+    step_run station_sync 900 "${sync[@]}" --files "$filelist"
+    rm -f "$filelist"
+    case "$FAILED" in *"station_sync rc="*) ;; *) printf '%s\n' "$head" | atomic_write "$STATE_DIR/state-pulse-head" ;; esac
+}
+
+step_spool() {
+    local repo="$1" bucket="$2" stem="$3" key root owed sweep rc=0 out
+    owed=(python3 -I "$repo/scripts/handover/chief-kit/owed-events.py")
+    [ -z "${PULSE_OWED:-}" ] || owed=("$PULSE_OWED")
+    sweep=(bash "$repo/scripts/handover/chief-kit/close-sweep.sh" --drain)
+    [ -z "${PULSE_SWEEP:-}" ] || sweep=("$PULSE_SWEEP")
+    if [ -z "$bucket" ]; then step_skip owe_spool "no-chief-doc"; return 0; fi
+    key="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1; jira_project_key 2>/dev/null)"
+    root="$(. "$repo/scripts/lib/handover-path.sh" >/dev/null 2>&1; handover_root 2>/dev/null)"
+    out="$(printf '[]' | PROOF_WAKE_BUDGET=40 "$TO" 120 "${owed[@]}" --bucket "$bucket" --now "$(date -u +%FT%TZ)" --stale-seconds "${OWED_STALE_SECS:-14400}" \
+        --spool "$STATE_DIR/owe-spool.jsonl" --project "$key" --chief "$stem" --handover-root "$root" --repo "$repo" 2>&1)"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+        printf '== %s owe_spool owed-events rc=%s\n%s\n' "$(date -u +%FT%TZ)" "$rc" "$(printf '%s' "$out" | tail -n 40)" >> "$LOG" 2>/dev/null
+        step_done owe_spool "$rc" "owed-events: $(printf '%s' "$out" | tail -n 3)"
+        return 0
+    fi
+    step_run owe_spool 120 "${sweep[@]}"
+}
+
+step_usage() {
+    local repo="$1" store usage
+    usage=(bash "$repo/scripts/usage/usage-compute.sh")
+    [ -z "${PULSE_USAGE:-}" ] || usage=("$PULSE_USAGE")
+    store="${HIMMEL_USAGE_STORE:-$STATE_DIR/usage}"
+    if [ -d "$store/.lock" ]; then state_health_skip "$HEALTH_DIR" usage || FAILED="${FAILED:+$FAILED; }usage skip-unwritable"; return 0; fi
+    step_run usage 180 "${usage[@]}" --budget-seconds 90
+}
+
+step_chief_load() {
+    local repo="$1" bucket="$2" cl
+    cl=(bash "$repo/scripts/handover/chief-kit/chief-load-row.sh")
+    [ -z "${PULSE_CHIEF_LOAD:-}" ] || cl=("$PULSE_CHIEF_LOAD")
+    if [ -z "$bucket" ]; then step_skip chief_load "no-chief-doc"; return 0; fi
+    step_run chief_load 120 "${cl[@]}" --bucket "$bucket" --live-checkpoint
+}
+
+step_focus_board() {
+    local repo="$1" doc="$2" focus board
+    focus=(bash "$repo/scripts/handover/chief-kit/focus-refresh.sh")
+    [ -z "${PULSE_FOCUS:-}" ] || focus=("$PULSE_FOCUS")
+    board=(node "$repo/scripts/handover/chief-kit/board.mjs")
+    [ -z "${PULSE_BOARD:-}" ] || board=("$PULSE_BOARD")
+    if [ -z "$doc" ]; then step_skip focus_state "no-chief-doc"; step_skip board_json "no-chief-doc"; return 0; fi
+    step_run focus_state 300 "${focus[@]}" --doc "$doc"
+    step_run board_json 120 "${board[@]}" --doc "$doc"
+}
+
+cmd_run() {
+    local repo doc="" bucket="" stem=""
+    mkdir -p "$STATE_DIR" "$HEALTH_DIR" || return 1
+    # prim-ok: one non-blocking lock held on fd 8 for the whole run, so the timer and the cron line never overlap
+    exec 8>"$STATE_DIR/state-pulse.lock"
+    # prim-ok: a run in flight owns the pulse; a second one exits quietly
+    flock -n 8 || return 0
+    [ ! -f "$LOG" ] || [ "$(wc -c < "$LOG")" -lt 1000000 ] || mv -f "$LOG" "$LOG.prev"
+    repo="$(resolve_primary)" || { echo "station-state-pulse: cannot resolve the primary checkout" >&2; return 1; }
+    doc="$(newest_chief_doc)"
+    if [ -n "$doc" ]; then bucket="$(dirname "$doc")"; stem="$(basename "$doc" .md)"; fi
+    step_station "$repo" "$bucket" "$stem"
+    step_spool "$repo" "$bucket" "$stem"
+    step_usage "$repo"
+    step_chief_load "$repo" "$bucket"
+    step_focus_board "$repo" "$doc"
+    if [ -n "$FAILED" ]; then
+        echo "station-state-pulse: FAILED $FAILED" >&2
+        CADENCE_ALERT_SEVERITY=CRITICAL bash "$ALERT" fail station-pulse "$FAILED" "$LOG" || true
+        return 1
+    fi
+    bash "$ALERT" clear station-pulse >/dev/null 2>&1 || true
+    return 0
+}
+
+unit_active() { command -v "$SC" >/dev/null 2>&1 && "$SC" --user show-environment >/dev/null 2>&1; }
+timer_enabled() { unit_active && "$SC" --user is-enabled "$UNIT_BASE.timer" >/dev/null 2>&1; }
+
+render_unit() {
+    local src="$1" root="$2" line out=""
+    while IFS= read -r line || [ -n "$line" ]; do out+="${line//@HIMMEL_ROOT@/${root//%/%%}}"$'\n'; done < "$src"
+    printf '%s' "$out"
+}
+
+cron_line() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
+cron_read() {
+    local err
+    CRON_TAB=""
+    command -v "$CRONTAB_BIN" >/dev/null 2>&1 || return 0
+    if CRON_TAB="$(LC_ALL=C "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
+    err="$CRON_TAB"; CRON_TAB=""
+    case "$err" in *"no crontab"*) return 0 ;; *) echo "ERR station-state-pulse: cannot read the crontab: $err" >&2; return 1 ;; esac
+}
+
+CRON_ENTRY=""
+cron_add_edit() { { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; } | sed '/^$/d'; printf '%s\n' "$CRON_ENTRY"; }; }
+cron_drop_edit() { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; }; }
+
+cmd_arm() {
+    local dry=0 root bash_bin f
+    while [ $# -gt 0 ]; do
+        case "$1" in --dry-run) dry=1; shift ;; *) echo "ERR station-state-pulse: unknown arg: $1" >&2; return 1 ;; esac
+    done
+    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo "ERR station-state-pulse: Linux and macOS only" >&2; return 2 ;; esac
+    root="$(resolve_primary)" || { echo "ERR station-state-pulse: cannot resolve the primary checkout" >&2; return 2; }
+    [[ "$root" =~ $PATH_RE ]] || { echo "ERR station-state-pulse: the checkout path '$root' holds a character a unit cannot carry" >&2; return 2; }
+    for f in "$UNIT_BASE.service" "$UNIT_BASE.timer"; do
+        [ -f "$root/scripts/station-ops/units/$f" ] || { echo "ERR station-state-pulse: no unit template $f" >&2; return 2; }
+    done
+    if unit_active; then
+        if [ "$dry" -eq 1 ]; then echo "DRY station-state-pulse: would install $UNIT_BASE.service and .timer in $UNIT_DIR and enable the timer"; return 0; fi
+        mkdir -p "$UNIT_DIR" || return 4
+        render_unit "$root/scripts/station-ops/units/$UNIT_BASE.service" "$root" | atomic_write "$UNIT_DIR/$UNIT_BASE.service" || return 4
+        render_unit "$root/scripts/station-ops/units/$UNIT_BASE.timer" "$root" | atomic_write "$UNIT_DIR/$UNIT_BASE.timer" || return 4
+        "$SC" --user daemon-reload || { echo "ERR station-state-pulse: systemctl --user daemon-reload failed" >&2; return 4; }
+        "$SC" --user enable --now "$UNIT_BASE.timer" || { echo "ERR station-state-pulse: enabling the timer failed" >&2; return 4; }
+        cron_read || return 4
+        if [ -n "$(cron_line)" ]; then crontab_locked_rmw "$CRONTAB_BIN" cron_drop_edit || return 4; fi
+        echo "station-state-pulse ARMED: timer (status: bash scripts/observability/station-state-pulse.sh status)"
+        return 0
+    fi
+    command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR station-state-pulse: no working systemctl --user and no '$CRONTAB_BIN' on PATH" >&2; return 2; }
+    bash_bin="$(command -v bash)"
+    CRON_ENTRY="*/15 * * * * \"$bash_bin\" \"${root//%/\\%}/scripts/observability/station-state-pulse.sh\" run >> \"${LOG//%/\\%}\" 2>&1 # $TASK_NAME"
+    if [ "$dry" -eq 1 ]; then echo "DRY station-state-pulse: would install: $CRON_ENTRY"; return 0; fi
+    crontab_locked_rmw "$CRONTAB_BIN" cron_add_edit || { echo "ERR station-state-pulse: crontab install failed" >&2; return 4; }
+    echo "station-state-pulse ARMED: cron (status: bash scripts/observability/station-state-pulse.sh status)"
+}
+
+cmd_status() {
+    local mode=none id f
+    cron_read || return 1
+    if timer_enabled; then mode=timer; elif [ -n "$(cron_line)" ]; then mode=cron; fi
+    echo "$mode"
+    for id in $STEPS; do
+        f="$HEALTH_DIR/$id.json"
+        [ -r "$f" ] || { echo "  $id: no record"; continue; }
+        echo "  $id: $(tr -d '\n' < "$f")"
+    done
+    return 0
+}
+
+cmd_disarm() {
+    local dry=0 had=0
+    [ "${1:-}" != "--dry-run" ] || dry=1
+    cron_read || return 4
+    if [ -f "$UNIT_DIR/$UNIT_BASE.timer" ] || [ -f "$UNIT_DIR/$UNIT_BASE.service" ] || timer_enabled; then had=1; fi
+    [ -z "$(cron_line)" ] || had=1
+    if [ "$had" -eq 0 ]; then echo "station-state-pulse: nothing armed, disarm is a no-op"; return 0; fi
+    if [ "$dry" -eq 1 ]; then echo "DRY station-state-pulse: would disable the timer, remove its units and the $TASK_NAME crontab line"; return 0; fi
+    if unit_active; then "$SC" --user disable --now "$UNIT_BASE.timer" >/dev/null 2>&1 || true; fi
+    rm -f "$UNIT_DIR/$UNIT_BASE.service" "$UNIT_DIR/$UNIT_BASE.timer"
+    if unit_active; then "$SC" --user daemon-reload >/dev/null 2>&1 || true; fi
+    if [ -n "$(cron_line)" ]; then crontab_locked_rmw "$CRONTAB_BIN" cron_drop_edit || return 4; fi
+    echo "station-state-pulse: disarmed"
+}
+
+sub="${1:-}"; [ $# -gt 0 ] && shift
+case "$sub" in
+    run) cmd_run "$@" ;;
+    arm) cmd_arm "$@" ;;
+    status) cmd_status ;;
+    disarm) cmd_disarm "$@" ;;
+    *) echo "Usage: station-state-pulse.sh <run|arm|status|disarm>" >&2; exit 64 ;;
+esac
