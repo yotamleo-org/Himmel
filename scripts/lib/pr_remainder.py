@@ -44,7 +44,7 @@ OWED_RE = re.compile(r'\bowed[ \t]*(?:→|->)[ \t]*(' + '|'.join(OWED_ACTORS) + 
 CHIEF_ONLY_RE = re.compile(r'^(?:sign (?:the |a )?(?:spec|GO|release)|(?:chief )?signature|release operator step|station step (?:a |the )?worker is refused)[ .:;-]*$', re.I)
 NO_WRITE_RE = re.compile(r'(?<![\w-])no (?:code(?! path)|repo(?:sitory)? (?:write|change|edit)s?)\b|(?<![\w-])chief-run\b|\bstate repo\b', re.I)
 SLICE_LABEL_RE = re.compile(r'[ \t]*S\d+[A-Za-z]?\b')
-PROOF_FIELD_RE = re.compile(r'^[ \t]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+)?Proof-(command|pass|fail):[ \t]*(.*?)[ \t]*$', re.I)
+PROOF_FIELD_RE = re.compile(r'^[ \t]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+)?Proof-(command|pass|fail):[ \t]*(.*)$', re.I)
 PROOF_FIELDS = ('command', 'pass', 'fail')
 REPO_PATH_RE = re.compile(r'^(?:\./)?(scripts/[^\s\'"`;|&<>()]+)')
 
@@ -161,7 +161,7 @@ def pr_proof_bar(body, tree=None):
         indent = len(raw) - len(raw.lstrip())
         field = PROOF_FIELD_RE.match(raw)
         if field:
-            name, value = field.group(1).lower(), field.group(2)
+            name, value = field.group(1).lower(), field.group(2).rstrip(' \t')
             if current is not None and indent > current[1]:
                 found.setdefault((current[0], name), value)
             elif indent == 0:

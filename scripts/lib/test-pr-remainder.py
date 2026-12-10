@@ -348,6 +348,15 @@ class ProofBar(unittest.TestCase):
                           ('second proof', 'bash scripts/lib/pr_remainder.py --units ACME-1', 'pass two',
                            'the first field of the output is none')])
 
+    def test_a_field_line_with_a_long_space_run_parses_in_bounded_time(self):
+        import time
+        line = 'Proof-command: bash scripts/lib/pr_remainder.py' + ' ' * 64000 + 'x\n'
+        started = time.monotonic()
+        r = self.bar(self.HEAD + line + 'Proof-pass: a\nProof-fail: b   \t\n')
+        self.assertLess(time.monotonic() - started, 0.5)
+        self.assertEqual(r['proofs'][0]['command'], 'bash scripts/lib/pr_remainder.py' + ' ' * 64000 + 'x')
+        self.assertEqual((r['proofs'][0]['pass'], r['proofs'][0]['fail']), ('a', 'b'))
+
 
 if __name__ == '__main__':
     unittest.main()
