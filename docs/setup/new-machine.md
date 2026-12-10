@@ -1382,7 +1382,7 @@ back.
 ```bash
 # himmel marketplace (carries handover + obsidian-triage + claude-obsidian)
 # inside Claude Code:
-#   /plugin marketplace add yotamleo-org/Himmel
+#   /plugin marketplace add /path/to/Himmel/marketplace
 #   /plugin install handover
 #
 #   # Optional — Web Clipper triage stack (skip if §5a was skipped)
@@ -1427,8 +1427,9 @@ setup. To skip setup and just add the marketplace + the plugins you want,
 choosing the scope per command, copy-paste instead:
 
 ```bash
-# Register the marketplace (once; the GitHub slug is case-insensitive)
-claude plugin marketplace add yotamleo-org/Himmel
+# Register the marketplace (once; run it against a clone's marketplace/ directory,
+# because the bare GitHub name fails with "Marketplace file not found")
+claude plugin marketplace add /path/to/Himmel/marketplace
 
 # Install plugins — --scope user (default, every project) or
 # --scope project (this repo's .claude/settings.json, shared on clone)
@@ -1441,6 +1442,14 @@ claude plugin marketplace add kepano/obsidian-skills
 claude plugin install obsidian@obsidian-skills --scope user
 # optional operator-coupled fork: telegram-himmel@himmel
 ```
+
+To register the marketplace from the GitHub repo instead of a clone, declare it
+in `extraKnownMarketplaces` (any settings file) with a `github` source whose
+`path` is the manifest's path inside the repo:
+`"himmel": { "source": { "source": "github", "repo": "yotamleo-org/Himmel", "path": "marketplace/.claude-plugin/marketplace.json" } }`.
+The field shape comes from the
+[Claude Code marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference.md#fields-by-type);
+himmel has not run this form live.
 
 Or install the entire manifest (the himmel plugins plus the official ones it
 builds on) in one shot from a clone, at a chosen scope:

@@ -93,12 +93,14 @@ const EMERGENCY_LABELS = ['red-main', 'regression'];
 
 const isDocsPath = (p: string) => p.startsWith('docs/') || p.endsWith('.md');
 
-function emergencyOrBug(snap: IssueSnap): string | null {
+function emergencyOf(snap: IssueSnap): string | null {
   if (snap.type === 'Bug' && (snap.priority === 'Highest' || snap.priority === 'Blocker')) return `emergency Bug at ${snap.priority}`;
   const label = EMERGENCY_LABELS.find((l) => snap.labels?.includes(l));
-  if (label) return `emergency label ${label}`;
-  if (snap.type === 'Bug') return 'bug issue type Bug';
-  return null;
+  return label ? `emergency label ${label}` : null;
+}
+
+function emergencyOrBug(snap: IssueSnap): string | null {
+  return emergencyOf(snap) ?? (snap.type === 'Bug' ? 'bug issue type Bug' : null);
 }
 
 export function pathIndependentBypass(key: string, snap: IssueSnap, records: OperatorRow[]): string | null {
@@ -118,7 +120,7 @@ function bypassOf(k: string, snap: IssueSnap, labelOnly: boolean, docsPaths: boo
     return 'unreadable' in e || e.signer === 'operator';
   };
   const op = records.filter((r) => r.kind === 'core-bypass' && r.keys?.includes(k) && !voided(r)).at(-1);
-  if (op && !emergencyOrBug(snap)) return `${op.waiveSpec === true ? 'operator-waive-spec' : 'operator'} ${op.id} decision ${op.decision}`;
+  if (op && !emergencyOf(snap) && (snap.type !== 'Bug' || op.waiveSpec === true)) return `${op.waiveSpec === true ? 'operator-waive-spec' : 'operator'} ${op.id} decision ${op.decision}`;
   return pathIndependentBypass(k, snap, records);
 }
 

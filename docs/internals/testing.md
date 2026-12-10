@@ -735,7 +735,7 @@ only the hermetic `scripts/vm/test-provenance-roundtrip-dry.sh` and
 `scripts/vm/test-assert-provenance.sh`. The latter feeds `assert-provenance.sh`
 and `seed-provenance.sh` synthetic inventories through the `INV_BASE` seam (no
 VM, linux-only) and covers the state, stub, `claude.json` and
-armed-crontab checks.
+scheduled-crontab checks.
 
 ## claudex lane on a test VM
 

@@ -28,12 +28,16 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-accounting.XXXXXX")
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
+# shellcheck source=scripts/lib/testlib-fixture-root-guard.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 CANON_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed for the fixture root" >&2; exit 1; }
 TMP_ROOT="$CANON_ROOT"
 TMP_ROOT_UNIX="$TMP_ROOT"
 if command -v cygpath >/dev/null 2>&1; then
     TMP_ROOT=$(cygpath -m "$TMP_ROOT")
 fi
+cd "$TMP_ROOT_UNIX" || exit 1
 REPO="$TMP_ROOT/repo"
 git init -q --initial-branch=main "$REPO" 2>/dev/null || {
     git init -q "$REPO"
@@ -142,6 +146,7 @@ run_clean() {
         # shellcheck disable=SC2030,SC2031
         export PATH="${STUB_DIR}:${PATH}"
         export GH_ROWS_ORIGIN GH_CALLS GH_PULLS_JSON
+        frg_check "$TMP_ROOT" "$REPO" || exit 1
         cd "$REPO" || exit 1
         bash "$CLEAN_GARDEN" prune "$@" 2>&1
     )
@@ -231,6 +236,7 @@ run_clean_ttl() {
         export PATH="${STUB_DIR}:${PATH}"
         export GH_ROWS_ORIGIN GH_CALLS
         if [ -n "$ttl" ]; then export CHECKPOINT_TTL_DAYS="$ttl"; else unset CHECKPOINT_TTL_DAYS; fi
+        frg_check "$TMP_ROOT" "$REPO" || exit 1
         cd "$REPO" || exit 1
         bash "$CLEAN_GARDEN" prune 2>&1
     )
@@ -319,6 +325,7 @@ run_clean_race() {
         export PATH="${RACE_STUB_DIR}:${STUB_DIR}:${PATH}"
         export GH_ROWS_ORIGIN GH_CALLS
         export RACE_REAL_GIT RACE_WT RACE_FRESH_OID
+        frg_check "$TMP_ROOT" "$REPO" || exit 1
         cd "$REPO" || exit 1
         bash "$CLEAN_GARDEN" prune 2>&1
     )
@@ -740,6 +747,7 @@ run_clean_g() {
         # shellcheck disable=SC2030  # subshell modification intentional in this test harness
         export GH_ROWS_ORIGIN="$G_ROWS" GH_CALLS
         export FORGE=github
+        frg_check "$TMP_ROOT" "$G_REPO" || exit 1
         cd "$G_REPO" || exit 1
         bash "$CLEAN_GARDEN" prune "$@" 2>&1
     )
@@ -959,6 +967,12 @@ clear_checkpoints
 echo "RUN S: superseded worktrees"
 s_mk() {
     local name="$1" branch="$2"
+    mkdir -p "$REPO/.claude/worktrees" || return 1
+    git -C "$REPO" worktree add -q "$REPO/.claude/worktrees/$name" -b "$branch" refs/remotes/origin/main >/dev/null 2>&1 || return 1
+    printf '%s\n' "$REPO/.claude/worktrees/$name"
+}
+s_mk_outside() {
+    local name="$1" branch="$2"
     git -C "$REPO" worktree add -q "$TMP_ROOT/$name" -b "$branch" refs/remotes/origin/main >/dev/null 2>&1 || return 1
     printf '%s\n' "$TMP_ROOT/$name"
 }
@@ -989,6 +1003,8 @@ if [ -d "$WT_S_CLOSED" ]; then
     # shellcheck disable=SC2031  # GH_ROWS_ORIGIN is only read in run_clean's subshell
     printf 'owner/repo\tchore/s-closed\tclosed\t%s\n' "$(git -C "$WT_S_CLOSED" rev-parse HEAD)" >> "$GH_ROWS_ORIGIN"
 fi
+WT_S_OUT=$(s_mk_outside wt-s-out none/s-out) || S_FAILS=$((S_FAILS+1))
+s_backdate "$WT_S_OUT" || S_FAILS=$((S_FAILS+1))
 WT_S_AHEAD=$(s_mk wt-s-ahead none/s-ahead) || S_FAILS=$((S_FAILS+1))
 s_append "$WT_S_AHEAD" x.txt x || S_FAILS=$((S_FAILS+1))
 s_commit "$WT_S_AHEAD" ahead || S_FAILS=$((S_FAILS+1))
@@ -1023,6 +1039,11 @@ if [ -d "$WT_S_FRESH" ]; then pass "S2: a fresh worktree (ahead=0, no PR) is nev
 if [ -d "$WT_S_DIRTY" ]; then pass "S3: aged but dirty worktree is kept"; else fail "S3: dirty worktree was pruned" "$s_out"; fi
 if [ -d "$WT_S_CLOSED" ]; then pass "S4: a closed-PR branch at ahead=0 is kept"; else fail "S4: closed-PR worktree was pruned" "$s_out"; fi
 if [ -d "$WT_S_AHEAD" ]; then pass "S5: aged worktree with commits off main is kept"; else fail "S5: ahead worktree was pruned" "$s_out"; fi
+if [ -d "$WT_S_OUT" ] && grepq "$s_out" -E "class=outside path=$WT_S_OUT"; then
+    pass "S6: an aged superseded tree OUTSIDE .claude/worktrees is kept with class=outside"
+else
+    fail "S6: the outside superseded tree was reclaimed or not classed outside" "$s_out"
+fi
 
 echo
 echo "===================================="

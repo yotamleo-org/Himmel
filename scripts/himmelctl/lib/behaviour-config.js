@@ -122,6 +122,10 @@ function layersSetting(key, legacyEnvFile, options) {
   return files;
 }
 
+function profileLayer(key) {
+  return configFiles({}, key).find((f) => f !== confLocalPath() && f !== confPath()) || null;
+}
+
 function writeTarget(key) {
   const local = confLocalPath();
   const parsed = readConf(local);
@@ -191,4 +195,4 @@ function confPathOk(v) {
     && v === v.trim() && path.posix.normalize(v) === v;
 }
 
-module.exports = { confPath, confLocalPath, readConfigVar, envOrConf, layersSetting, writeTarget, upsertConfEntries, confPathOk };
+module.exports = { confPath, confLocalPath, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk };

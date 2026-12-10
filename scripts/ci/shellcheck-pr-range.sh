@@ -31,6 +31,9 @@
 set -u
 
 dry=0
+nobins=0
+cache_on=0
+cache_ok=0
 sweepfile=""
 if [ "${1:-}" = "--dry-run" ]; then dry=1; shift; fi
 if [ "${1:-}" = "--sweep" ]; then sweepfile="${2:?usage: shellcheck-pr-range.sh --sweep <list-file>}"; set -- sweep; fi
@@ -38,6 +41,8 @@ base="${1:?usage: shellcheck-pr-range.sh [--dry-run] <base-sha>}"
 
 src_re='(^|[;&|{(![:space:]])(source|\.)[[:space:]]'
 dir_re='shellcheck[[:space:]].*source='
+
+sc_blk() { awk '/^[^[:space:]#]/ { top = ($0 !~ /^repos:/); on = 0 } /^  - repo:/ { on = /shellcheck-py/ } top || on { print }'; }
 
 run_all() {
   echo "shellcheck-pr-range: ALL FILES ($1)" >&2
@@ -112,7 +117,92 @@ sweep_plan() {
   git grep -n -I -E -e "$src_re" -e "$dir_re" -- . > "$sd/grep" 2>/dev/null || [ "$?" -eq 1 ] || { rm -rf "$sd"; serial_sweep; }
   stage_t sweep_plan
 }
+cache_filter() {
+  local cdir=${SHELLCHECK_RESULT_CACHE:-} cf cfgsha f selfsha usersha hookblk
+  local -a shabin
+  [ "$cache_ok" = 1 ] && [ -n "$cdir" ] || return 1
+  [ -z "${SKIP:-}" ] || { echo "shellcheck-pr-range: result cache off (SKIP is set), full lint" >&2; return 1; }
+  if command -v sha256sum > /dev/null 2>&1; then shabin=(sha256sum); elif command -v shasum > /dev/null 2>&1; then shabin=(shasum -a 256); else echo "shellcheck-pr-range: result cache off (no sha256 tool), full lint" >&2; return 1; fi
+  [ -f .pre-commit-config.yaml ] || { echo "shellcheck-pr-range: result cache off (no .pre-commit-config.yaml), full lint" >&2; return 1; }
+  hookblk=$(sc_blk < .pre-commit-config.yaml) || return 1
+  case "$hookblk" in *"- repo: "*shellcheck-py*) ;; *) echo "shellcheck-pr-range: result cache off (no shellcheck-py hook block found), full lint" >&2; return 1 ;; esac
+  selfsha=$(git hash-object --no-filters "${BASH_SOURCE[0]}") || return 1
+  awk -F '\t' '$1 >= 0 { for (j = 3; j < NF; j += 2) print $j }' "$sd/closure" | sort -u > "$sd/cmembers" || return 1
+  [ -s "$sd/cmembers" ] || return 1
+  git hash-object --no-filters --stdin-paths < "$sd/cmembers" > "$sd/cshas" 2> /dev/null || { echo "shellcheck-pr-range: result cache off (a source file is unreadable), full lint" >&2; return 1; }
+  [ "$(wc -l < "$sd/cmembers")" -eq "$(wc -l < "$sd/cshas")" ] || return 1
+  paste "$sd/cmembers" "$sd/cshas" > "$sd/cshamap" || return 1
+  git ls-files | grep -E '(^|/)[.]?shellcheckrc$' > "$sd/crc"
+  [ "$?" -le 1 ] || return 1
+  {
+    echo "shellcheck-result-cache v1"
+    echo "script $selfsha"
+    echo "opts ${SHELLCHECK_OPTS:-}"
+    printf '%s\n' "$hookblk"
+    for f in "${HOME:-/nonexistent}/.shellcheckrc" "${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/shellcheckrc"; do
+      if [ -f "$f" ]; then usersha=$(git hash-object --no-filters "$f") || return 1; echo "user $f $usersha"; fi
+    done
+    git hash-object --no-filters --stdin-paths < "$sd/crc" > "$sd/crcsha" || return 1
+    paste "$sd/crc" "$sd/crcsha" || return 1
+  } > "$sd/ccfg" 2> /dev/null || { echo "shellcheck-pr-range: result cache off (config unreadable), full lint" >&2; return 1; }
+  cfgsha=$("${shabin[@]}" < "$sd/ccfg") || return 1
+  cfgsha=${cfgsha%% *}
+  awk -F '\t' -v dir="$sd" -v cfg="$cfgsha" '
+    FILENAME == ARGV[1] { sha[$1] = $2; next }
+    $1 < 0 { next }
+    {
+      n++; f = dir "/km." n
+      print cfg > f; print $2 > f
+      for (j = 3; j < NF; j += 2) printf "%s\t%s\n", $j, sha[$j] > f
+      close(f); print n "\t" $2 > (dir "/kidx")
+    }' "$sd/cshamap" "$sd/closure" || return 1
+  [ -s "$sd/kidx" ] || return 1
+  ( cd "$sd" && "${shabin[@]}" km.* ) > "$sd/kdig" || return 1
+  awk '
+    FILENAME == ARGV[1] { i = index($0, "\t"); root[substr($0, 1, i - 1)] = substr($0, i + 1); next }
+    { n = $2; sub(/^km\./, "", n); print root[n] "\t" $1 }' "$sd/kidx" "$sd/kdig" > "$sd/ckeys" || return 1
+  [ "$(wc -l < "$sd/ckeys")" -eq "$(wc -l < "$sd/kidx")" ] || return 1
+  : > "$sd/cvalid"
+  cf=$cdir/clean.keys
+  if [ -e "$cf" ]; then
+    if [ -f "$cf" ] && awk 'NR == 1 { if ($0 != "shellcheck-result-cache v1") bad = 1; next } length($0) != 64 || $0 ~ /[^0-9a-f]/ { bad = 1 } END { exit (bad || NR < 1) }' "$cf" 2> /dev/null; then
+      sed 1d "$cf" > "$sd/cvalid" || : > "$sd/cvalid"
+    else
+      echo "shellcheck-pr-range: result cache $cf is unreadable or malformed, full lint" >&2
+    fi
+  fi
+  cache_on=1
+  awk -F '\t' 'FILENAME == ARGV[1] { ok[$0] = 1; next } ($2 in ok) { print $1 }' "$sd/cvalid" "$sd/ckeys" > "$sd/skipped" || { : > "$sd/skipped"; return 1; }
+  [ -s "$sd/skipped" ] || return 1
+  awk -F '\t' 'FILENAME == ARGV[1] { skip[$0] = 1; next } !($2 in skip)' "$sd/skipped" "$sd/closure" > "$sd/closure.todo" || { : > "$sd/skipped"; return 1; }
+  echo "shellcheck-pr-range: result cache skipped $(wc -l < "$sd/skipped" | tr -d ' ') of $(wc -l < "$sd/ckeys" | tr -d ' ') shell roots" >&2
+  return 0
+}
+cache_save() {
+  local cdir=${SHELLCHECK_RESULT_CACHE:-} i k r
+  [ "$cache_on" = 1 ] || return 0
+  {
+    [ ! -f "$sd/skipped" ] || cat "$sd/skipped"
+    for i in "$sd"/bin.[0-9]*; do
+      case "$i" in *.out | *.rc) continue ;; esac
+      [ -f "$i" ] || continue
+      r=$(cat "$i.rc" 2> /dev/null) || continue
+      [ "$r" = 0 ] || continue
+      k=${i##*/bin.}
+      cat "$sd/roots.$k"
+    done
+  } | sort -u > "$sd/cclean"
+  awk -F '\t' 'FILENAME == ARGV[1] { ok[$0] = 1; next } ($1 in ok) { print $2 }' "$sd/cclean" "$sd/ckeys" | sort -u > "$sd/cnew"
+  if mkdir -p "$cdir" && { echo "shellcheck-result-cache v1"; cat "$sd/cnew"; } > "$cdir/clean.keys.$$" && mv -f "$cdir/clean.keys.$$" "$cdir/clean.keys"; then
+    echo "shellcheck-pr-range: result cache holds $(wc -l < "$sd/cnew" | tr -d ' ') clean keys" >&2
+  else
+    rm -f "$cdir/clean.keys.$$"
+    echo "shellcheck-pr-range: result cache not written" >&2
+  fi
+  return 0
+}
 sweep_pack() {
+  local pk=$sd/closure
   awk '
     function edge(a, b) { if (a != b && !((a SUBSEP b) in ed)) { ed[a, b] = 1; adj[a] = adj[a] b "\n" } }
     function wgt(x) { return ((x in wt) ? wt[x] : 0) + 1 }
@@ -149,7 +239,9 @@ sweep_pack() {
         for (j = 1; j <= cnt; j++) { tot += wgt(mem[j]); line = line "\t" mem[j] "\t" wgt(mem[j]) }
         printf "%d\t%s%s\n", tot, r, line
       }
-    }' "$sd/files" "$sd/shell" "$sd/sizes" "$sd/grep" | sort -t "$(printf '\t')" -k1,1nr -k2,2 | awk -F '\t' -v P="$n" -v sd="$sd" '
+    }' "$sd/files" "$sd/shell" "$sd/sizes" "$sd/grep" | sort -t "$(printf '\t')" -k1,1nr -k2,2 > "$sd/closure" || { rm -rf "$sd"; serial_sweep; }
+  ! cache_filter || pk=$sd/closure.todo
+  awk -F '\t' -v P="$n" -v sd="$sd" '
     $1 < 0 { b = nf++ % P + 1; nfill[b]++; fill[b, nfill[b]] = $2; nroot[b]++; roots[b, nroot[b]] = $2; used[b] = 1; next }
     {
       best = 0
@@ -175,17 +267,23 @@ sweep_pack() {
         for (j = 1; j <= nfill[b]; j++) print fill[b, j] >> (sd "/fill." b)
         close(sd "/bin." b); close(sd "/roots." b); close(sd "/fill." b)
       }
-    }' || { rm -rf "$sd"; serial_sweep; }
+    }' "$pk" || { rm -rf "$sd"; serial_sweep; }
   stage_t sweep_pack
 }
 sweep_verify() {
   local i k nb
   set -- "$sd"/bin.*
-  [ -f "$1" ] || { rm -rf "$sd"; serial_sweep; }
-  nb=$#
+  if [ -f "$1" ]; then
+    nb=$#
+  else
+    [ "$cache_on" = 1 ] && [ -s "$sd/skipped" ] || { rm -rf "$sd"; serial_sweep; }
+    nb=0
+    nobins=1
+  fi
   sort "$sd/files" > "$sd/files.s"
-  cat "$sd"/roots.* | sort > "$sd/rootsall.s"
+  { [ ! -f "$sd/skipped" ] || cat "$sd/skipped"; [ "$nobins" = 1 ] || cat "$sd"/roots.*; } | sort > "$sd/rootsall.s"
   cmp -s "$sd/files.s" "$sd/rootsall.s" || { rm -rf "$sd"; serial_sweep; }
+  [ "$nobins" = 0 ] || { echo "shellcheck-pr-range: every shell root hit the result cache, nothing to lint" >&2; stage_t sweep_verify; return 0; }
   for i in "$sd"/bin.*; do
     k=${i##*/bin.}
     { cat "$i"; [ ! -f "$sd/fill.$k" ] || cat "$sd/fill.$k"; } | sort -u > "$sd/held.s"
@@ -195,7 +293,7 @@ sweep_verify() {
   echo "shellcheck-pr-range: parallel full sweep over $nb bins ($(cat "$sd"/bin.* | wc -l | tr -d ' ') shell inputs for $(wc -l < "$sd/files" | tr -d ' ') files)" >&2
   if [ -n "${SHELLCHECK_RANGE_KEEP_PLAN:-}" ]; then
     mkdir -p "$SHELLCHECK_RANGE_KEEP_PLAN" || exit 1
-    for i in "$sd"/bin.* "$sd"/fill.* "$sd"/roots.*; do
+    for i in "$sd"/bin.* "$sd"/fill.* "$sd"/roots.* "$sd/skipped"; do
       if [ -f "$i" ]; then cp "$i" "$SHELLCHECK_RANGE_KEEP_PLAN/" || exit 1; fi
     done
   fi
@@ -206,6 +304,7 @@ sweep_verify() {
 }
 sweep_lint() {
   local i k r
+  [ "$nobins" = 0 ] || { stage_t sweep_lint; return 0; }
   for i in "$sd"/bin.*; do
     k=${i##*/bin.}
     ( set -o pipefail; tb=$SECONDS; { cat "$i"; [ ! -f "$sd/fill.$k" ] || cat "$sd/fill.$k"; } | tr '\n' '\0' | xargs -0 pre-commit run shellcheck --show-diff-on-failure --files > "$i.out" 2>&1; echo $? > "$i.rc"; echo "shellcheck-pr-range: bin $k took $((SECONDS - tb))s over $(wc -l < "$i" | tr -d " ") inputs" >&2 ) &
@@ -245,6 +344,7 @@ sweep_all() {
   sweep_verify
   sweep_lint
   sweep_dedup
+  cache_save
   rm -rf "$sd"
   echo "shellcheck-pr-range: lint took $((SECONDS - t_lint))s" >&2
   exit "$rc"
@@ -254,6 +354,7 @@ git() { command git -c core.quotePath=false "$@"; }
 if [ -n "$sweepfile" ]; then
   sweeplist=$(grep -v '^$' "$sweepfile" 2> /dev/null) || sweeplist="" # swallow-ok: an unreadable or blank list is refused just below
   [ -n "$sweeplist" ] || { echo "shellcheck-pr-range: --sweep list $sweepfile is missing or empty" >&2; exit 2; }
+  cache_ok=1
   sweep_all "$sweeplist"
 fi
 dz=$(mktemp "${TMPDIR:-/tmp}/shellcheck-pr-range.XXXXXX") || run_all "mktemp failed"
@@ -283,7 +384,6 @@ scripts/ci/shellcheck-pr-range.sh
   *"
 .pre-commit-config.yaml
 "*)
-    sc_blk() { awk '/^[^[:space:]#]/ { top = ($0 !~ /^repos:/); on = 0 } /^  - repo:/ { on = /shellcheck-py/ } top || on { print }'; }
     [ -f .pre-commit-config.yaml ] || run_all "head .pre-commit-config.yaml removed"
     git show "${rng%%...*}:.pre-commit-config.yaml" > "$dz.b" 2>/dev/null || run_all "base .pre-commit-config.yaml unreadable"
     case "$(sc_blk < "$dz.b")" in *"- repo: "*shellcheck-py*) ;; *) run_all "no shellcheck-py hook block at base" ;; esac

@@ -20,8 +20,8 @@ does invalidate, expect each live session to re-pay its whole prefix, which is
 why a worker parked at a boundary is cheaper than one switched mid-turn. Record what
 you see (re-run `invalidation --event <switch ISO>` from that doc's "Re-run").
 
-**2. Decide every armed resume.** List the jobs, find the `HIMMEL-Resume-*` ones
-(`at -c <job-id>` shows the marker), and keep or cancel each: one armed for the
+**2. Decide every scheduled resume.** List the jobs, find the `HIMMEL-Resume-*` ones
+(`at -c <job-id>` shows the marker), and keep or cancel each: one scheduled for the
 old account's reset fires against the wrong subscription usage budget:
 
 ```bash
@@ -29,7 +29,7 @@ atq
 atrm <job-id>
 ```
 
-`auto-arm-on-cap.sh` re-arms a resume on the next tool call once any window is at
+`auto-arm-on-cap.sh` reschedules a resume on the next tool call once any window is at
 or above `AUTO_ARM_THRESHOLD` (default 90 %) and none exists, so an `atrm` made
 early can be undone before you finish. **Cancel last:** after the workers are
 parked and as the final action of the session, or from a plain terminal.

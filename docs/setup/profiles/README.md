@@ -147,7 +147,7 @@ red items came from the bare test machine, not from the move: `pre-commit` was
 not installed (the machine had neither `uv` nor `pipx`) and no search daemon
 (`qmd`, optional) was running.
 
-Scheduled jobs you armed before the move are not turned off for you; the
+Scheduled jobs you added before the move are not turned off for you; the
 installer prints the command to disarm each one.
 
 ### Change scope

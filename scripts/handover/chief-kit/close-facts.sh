@@ -244,3 +244,76 @@ successor_live() {
     local doc="$1" predecessor="$2" named="$3"
     { [ "$predecessor" = "1" ] && ! bash "$_CF_HERE/../queue-lock.sh" status "$named" >/dev/null 2>&1; } || later_successor_live "$doc"
 }
+
+cf_unfulfilled_close() {
+    case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+        "wont do"|"won't do"|"wont fix"|"won't fix"|closed|cancelled|duplicate|rejected) return 0 ;;
+    esac
+    return 1
+}
+
+cf_ticket_status() {
+    sed -n 's/^status: "\(.*\)"$/\1/p' "$1" 2>/dev/null | head -n 1  # swallow-ok: an unreadable ticket has no status, so it counts as open
+}
+
+close_target_guard() {
+    local key="$1" status="$2" ledger="$3" mirror="$4" rehome="" waive="" have_waive=0 f src sstatus found=0 suffix="" rows="" hits="" grc
+    shift 4
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --rehome-to) [ "$#" -ge 2 ] || return 2; rehome="$2"; shift 2 ;;
+            --operator-waive) [ "$#" -ge 2 ] || return 2; waive="$2"; have_waive=1; shift 2 ;;
+            *) return 2 ;;
+        esac
+    done
+    [[ $key =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]] || return 2
+    if [ -n "$rehome" ] && [ "$have_waive" -eq 1 ]; then return 2; fi
+    if [ -n "$rehome" ]; then
+        [[ $rehome =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]] && [ "$(printf '%s' "$rehome" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')" ] || return 2
+        suffix=" rehomed to $rehome"
+    fi
+    if [ "$have_waive" -eq 1 ]; then
+        [ -n "$waive" ] || return 2
+        suffix=" waived: $waive"
+    fi
+    cf_unfulfilled_close "$status" || return 0
+    if [ -s "$ledger" ]; then
+        if rows="$(jq -rs --arg key "$key" '([.[] | select(.op == "close") | .ref]) as $closed
+            | .[] | select(.op == "add" and (.key // "") == $key and (.id as $i | $closed | index($i) | not)
+                and ((.kind == "proof" and ((.action // "") == "")) or (.kind == "step" and .actor == "proof"))) | .id' "$ledger" 2>/dev/null)"; then
+            while IFS= read -r src; do
+                [ -n "$src" ] || continue
+                printf 'LOST-DEFERRAL %s -> %s (%s)%s\n' "$src" "$key" "$status" "$suffix"
+                found=1
+            done <<< "$rows"
+        else
+            printf 'LOST-DEFERRAL owed-ledger -> %s (%s)%s the owed ledger is unreadable, so open proof rows cannot be ruled out\n' "$key" "$status" "$suffix"
+            found=1
+        fi
+    fi
+    hits=""
+    if [ -d "$mirror" ]; then
+        if hits="$(grep -rlsEi --include='*.md' "deferred[[:space:]]*(->|→)[^A-Za-z0-9]*${key}([^A-Za-z0-9]|\$)" "$mirror")"; then
+            grc=0
+        else
+            grc=$?
+        fi
+        if [ "$grc" -gt 1 ]; then
+            printf 'LOST-DEFERRAL jira-mirror -> %s (%s)%s the mirror scan failed, so open deferrals cannot be ruled out\n' "$key" "$status" "$suffix"
+            found=1
+        fi
+        hits="$(printf '%s\n' "$hits" | sort)"
+    fi
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        src="$(basename "$f" .md)"
+        [ "$src" != "$key" ] || continue
+        sstatus="$(cf_ticket_status "$f")"
+        case "$(printf '%s' "$sstatus" | tr '[:upper:]' '[:lower:]')" in done|resolved|"in public") continue ;; esac
+        ! cf_unfulfilled_close "$sstatus" || continue
+        printf 'LOST-DEFERRAL %s -> %s (%s)%s\n' "$src" "$key" "$status" "$suffix"
+        found=1
+    done <<< "$hits"
+    if [ "$found" -eq 1 ] && [ -z "$suffix" ]; then return 1; fi
+    return 0
+}

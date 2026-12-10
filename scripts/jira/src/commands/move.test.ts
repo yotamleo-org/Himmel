@@ -335,6 +335,8 @@ describe('K9: jira move and the keep record on its source', () => {
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), 'move-keep-'));
     status = 'To Do';
+    vi.stubEnv('TICK_TRACKER_MIRROR_DIR', join(root, 'mirror'));
+    vi.stubEnv('HOME', join(root, 'home'));
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'release'));
     vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(root, 'keys'));
     vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(root, 'adm.jsonl'));
@@ -430,5 +432,80 @@ describe('K9: jira move and the keep record on its source', () => {
     await moveK9('--target-status', 'wont do');
     expect(posts('/issue')).toHaveLength(1);
     expect(posts('/issue/ACME-2/transitions')).toHaveLength(1);
+  });
+
+  describe('I15: an unfulfilled source close refuses before the create while a deferral points at the source', () => {
+    const deferTicket = (dir: string) => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'ACME-51.md'), '---\nkey: "ACME-51"\nstatus: "In Progress"\n---\n\n## Comments\nPR #9 merged, partial. deferred -> ACME-2\n');
+    };
+    const logs = () => vi.mocked(console.log).mock.calls.map((c) => String(c[0])).join('\n');
+
+    it.each([['wont do', '(wont do)'], ['Reject', "(Won't Do)"]])('M1: --target-status %s is refused with exit 4 and nothing is written', async (target, shown) => {
+      deferTicket(join(root, 'mirror'));
+      await expect(moveK9('--target-status', target)).rejects.toThrow(/^exit /);
+      expect(exits()[0]).toBe(4);
+      expect(errors()).toContain(`LOST-DEFERRAL ACME-51 -> ACME-2 ${shown}`);
+      expect(errors()).toContain('--operator-waive');
+      expect(writes()).toEqual([]);
+    });
+
+    it('M2: --dry-run shows the refusal and writes nothing', async () => {
+      deferTicket(join(root, 'mirror'));
+      await expect(moveK9('--target-status', 'wont do', '--dry-run')).rejects.toThrow(/^exit /);
+      expect(exits()[0]).toBe(4);
+      expect(errors()).toContain('LOST-DEFERRAL ACME-51 -> ACME-2 (wont do)');
+      expect(writes()).toEqual([]);
+    });
+
+    it('M3: --operator-waive lets the move through and the guard does not run a second time', async () => {
+      deferTicket(join(root, 'mirror'));
+      await moveK9('--target-status', 'wont do', '--operator-waive', 'scope dropped; "quoted" $(not run)');
+      expect(posts('/issue')).toHaveLength(1);
+      expect(posts('/issue/ACME-2/transitions')).toHaveLength(1);
+      expect(logs().split('LOST-DEFERRAL ACME-51 -> ACME-2 (wont do) waived: scope dropped; "quoted" $(not run)')).toHaveLength(2);
+    });
+
+    it('M3b: --operator-waive shows in --dry-run and still writes nothing', async () => {
+      deferTicket(join(root, 'mirror'));
+      await moveK9('--target-status', 'wont do', '--operator-waive', 'dropped', '--dry-run');
+      expect(logs()).toContain('waived: dropped');
+      expect(writes()).toEqual([]);
+    });
+
+    it('M4: a Done move is never guarded', async () => {
+      deferTicket(join(root, 'mirror'));
+      await moveK9();
+      expect(posts('/issue')).toHaveLength(1);
+      expect(logs()).not.toContain('LOST-DEFERRAL');
+    });
+
+    it('M5: --operator-waive on a Done move is a usage error before the create', async () => {
+      await expect(moveK9('--operator-waive', 'dropped')).rejects.toThrow(/^exit /);
+      expect(exits()[0]).toBe(2);
+      expect(writes()).toEqual([]);
+    });
+
+    it('M6: an empty --operator-waive reason is a usage error before the create', async () => {
+      deferTicket(join(root, 'mirror'));
+      await expect(moveK9('--target-status', 'wont do', '--operator-waive', '')).rejects.toThrow(/^exit /);
+      expect(exits()[0]).toBe(2);
+      expect(writes()).toEqual([]);
+    });
+
+    it('M7: a wont do move with nothing pointing at the source runs as before', async () => {
+      deferTicket(join(root, 'mirror-elsewhere'));
+      await moveK9('--target-status', 'wont do');
+      expect(posts('/issue/ACME-2/transitions')).toHaveLength(1);
+      expect(logs()).not.toContain('LOST-DEFERRAL');
+    });
+
+    it('M8: an empty TICK_TRACKER_MIRROR_DIR reads the default mirror, not nothing', async () => {
+      vi.stubEnv('TICK_TRACKER_MIRROR_DIR', '');
+      deferTicket(join(root, 'home', '.himmel', 'state', 'jira-mirror', 'ACME'));
+      await expect(moveK9('--target-status', 'wont do')).rejects.toThrow(/^exit /);
+      expect(exits()[0]).toBe(4);
+      expect(writes()).toEqual([]);
+    });
   });
 });
