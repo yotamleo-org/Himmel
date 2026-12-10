@@ -18,3 +18,4 @@ scripts/handover/chief-kit/test-gen-briefs.sh	^(docs/handover/|scripts/handover/
 scripts/handover/chief-kit/test-next-dispatchable.sh	^scripts/handover/chief-kit/fixtures/queue-lines/
 scripts/hooks/bench-hook-stack.test.mjs	^scripts/hooks/[^/]+$	added
 scripts/hooks/test-hook-jq-no-user-library.sh	^scripts/hooks/[^/]+$	added
+scripts/ci/test-check-no-absent-search-tools.sh	^(\.claude/agents/[^/]+\.md|marketplace/plugins/[^/]+/(agents/[^/]+\.md|hooks/[^/]+\.sh)|scripts/hooks/[^/]+\.sh)$
