@@ -59,7 +59,7 @@ echo "parity: serial run took $((SECONDS - t))s" >&2
 case "$serial_rc" in 0) ;; *) echo "parity: the serial shellcheck run failed (rc $serial_rc); head of its output:" >&2; head -5 "$T/serial.out" >&2; exit 2 ;; esac
 grep -q 'shellcheck: ' "$T/serial.out" && { echo "parity: the serial shellcheck run reported an error:" >&2; grep 'shellcheck: ' "$T/serial.out" | head -5 >&2; exit 2; }
 t=$SECONDS
-SHELLCHECK_OPTS="$opts --format=gcc" bash "$root/scripts/ci/shellcheck-pr-range.sh" --sweep "$T/list" > "$T/sweep.out" 2> "$T/sweep.err"
+SHELLCHECK_RESULT_CACHE='' SHELLCHECK_OPTS="$opts --format=gcc" bash "$root/scripts/ci/shellcheck-pr-range.sh" --sweep "$T/list" > "$T/sweep.out" 2> "$T/sweep.err"
 sweep_rc=$?
 echo "parity: sweep took $((SECONDS - t))s" >&2
 

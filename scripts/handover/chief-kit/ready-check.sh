@@ -3076,43 +3076,56 @@ s17_body() {
 }
 check_suite_evidence
 
+ic_other_repo() {
+    local url
+    url=$(git -C "$1" config --local --get remote.origin.url 2>/dev/null) || return 1  # swallow-ok: an unreadable origin is not a positive other repo
+    url=${url%/}; url=${url%.git}
+    case "$url" in
+        https://github.com/*) url=${url#https://github.com/} ;;
+        ssh://git@github.com/*) url=${url#ssh://git@github.com/} ;;
+        git@github.com:*) url=${url#git@github.com:} ;;
+        *) return 1 ;;
+    esac
+    case "$url" in ''|*/*/*|*[!A-Za-z0-9._/-]*) return 1 ;; */*) ;; *) return 1 ;; esac
+    [ "$(printf '%s' "$url" | LC_ALL=C tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]
+}
 check_interaction() {
-    local anchor ig base out rc=0 irc areason audit next bound
+    local anchor lib base bound root ic_result ic_reason ic_next ic_audit
     [ "$ONLY7" -eq 0 ] || return 0
     anchor="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}"
-    ig="$anchor/scripts/lib/interaction-gate.sh"
-    [ -r "$ig" ] || return 0
-    _TIMEOUT_BIN=""
-    # shellcheck source=../../lib/timeout-bin.sh
-    . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary prints no interaction line
-    [ -n "$_TIMEOUT_BIN" ] || return 0
-    base=$("$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json baseRefName --jq '.baseRefName' 2>/dev/null) || base=""  # swallow-ok: an unreadable base is a non-target and prints nothing
-    [ -n "$base" ] || return 0
-    bound=$(s17_bound 15)
-    # shellcheck disable=SC2016  # the child shell expands its own arguments
-    out=$(HIMMEL_INTERACTION_ANCHOR="$anchor" "$_TIMEOUT_BIN" -k 5 "$bound" bash -c '. "$1" || exit 3; interaction_gate "$2" "$3" "$4" "$5"; printf "rc=%s\naudit=%s\nreason=%s\nnext=%s\n" "$?" "$INTERACTION_AUDIT" "$INTERACTION_REASON" "$INTERACTION_NEXT"' _ "$ig" "$nwo" "$PR" "$SHA" "$base" 2>/dev/null) || rc=$?  # swallow-ok: a failed or timed-out read becomes the blocked-retry line below
-    if [ "$rc" -ne 0 ]; then
-        echo "[WARN] 19. interaction (shadow): blocked-retry:read-$rc"
-        echo "       INTERACTION-NEXT: re-run ready-check"
-        return 0
+    lib="$anchor/scripts/lib/interaction-call.sh"
+    # shellcheck disable=SC1090
+    if [ -r "$lib" ] && . "$lib" 2>/dev/null && declare -F interaction_call >/dev/null 2>&1; then
+        _TIMEOUT_BIN=""
+        # shellcheck source=../../lib/timeout-bin.sh
+        . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary skips the base read; the call library judges its own tool
+        base=""
+        [ -z "$_TIMEOUT_BIN" ] || base=$("$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json baseRefName --jq '.baseRefName' 2>/dev/null) || base=""  # swallow-ok: an unreadable base is passed empty and the call library answers target-unknown
+        bound=$(s17_bound 15)
+        root=$( { . "$SELF_DIR/../../lib/handover-path.sh" && . "$SELF_DIR/../../lib/go-gate.sh" && go_resolve_root "$anchor"; } 2>/dev/null ) || root="$anchor/.no-handover-root"  # swallow-ok: an unresolved root is a path no directory sits at, so the call library writes no gate log and still answers or skips as it would
+        HANDOVER_DIR="$root" HIMMEL_INTERACTION_ANCHOR="$anchor" interaction_call ready-check "$(date +%s).$$" call "$nwo" "$PR" "$SHA" "$base" "$bound" || true  # swallow-ok: the verdict is IC_RESULT, read below
+        # shellcheck disable=SC2153  # the IC_ outputs are set by the sourced call library
+        ic_result="$IC_RESULT" ic_reason="$IC_REASON" ic_next="$IC_NEXT" ic_audit="$IC_AUDIT"
+        case "$ic_result" in
+            skip) return 0 ;;
+            pass) echo "[PASS] 19. interaction: ${ic_audit#INTERACTION }"; return 0 ;;
+            refuse|would-refuse) ;;
+            *) ic_result=refuse; ic_reason="${ic_reason:-blocked-retry:gate-abnormal:result}" ;;
+        esac
+    else
+        ic_other_repo "$anchor" && return 0
+        [ -e "$anchor/scripts/handover/chief-kit/go.sh" ] || return 0
+        ic_result=refuse ic_reason=gate-unavailable ic_next=""
     fi
-    irc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p' | head -n 1)
-    audit=$(printf '%s\n' "$out" | sed -n 's/^audit=//p' | head -n 1)
-    areason=$(printf '%s\n' "$out" | sed -n 's/^reason=//p' | head -n 1)
-    next=$(printf '%s\n' "$out" | sed -n 's/^next=//p' | head -n 1)
-    if [ -z "$audit" ] && [ -z "$areason" ]; then return 0; fi
-    if [ -z "$areason" ]; then
-        echo "[PASS] 19. interaction: ${audit#INTERACTION }"
-        return 0
-    fi
-    if [ "$irc" = 30 ] && [ "$OBSERVE" -eq 0 ]; then
-        echo "[FAIL] 19. interaction: $areason"
-        [ -z "$next" ] || echo "       INTERACTION-NEXT: $next"
+    if [ "$ic_result" = would-refuse ]; then
+        echo "[WARN] 19. interaction (shadow): $ic_reason"
+    elif [ "$OBSERVE" -eq 0 ]; then
+        echo "[FAIL] 19. interaction: $ic_reason"
         mark_fail
-        return 0
+    else
+        echo "[WARN] 19. interaction (observe): $ic_reason"
     fi
-    if [ "$irc" = 30 ]; then echo "[WARN] 19. interaction (observe): $areason"; else echo "[WARN] 19. interaction (shadow): $areason"; fi
-    [ -z "$next" ] || echo "       INTERACTION-NEXT: $next"
+    [ -z "$ic_next" ] || echo "       INTERACTION-NEXT: $ic_next"
 }
 check_interaction
 
