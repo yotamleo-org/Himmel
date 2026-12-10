@@ -758,6 +758,7 @@ scripts/test-himmel-update-chain.sh	mktemp	1
 scripts/test-himmel-update-check.sh	errexit	1
 scripts/test-himmel-update-hermes.sh	mktemp	1
 scripts/test-himmel-update-plugin-refresh.sh	errexit	1	run, never sourced; split verbatim from the plugin-update suite, whose fixture steps rely on set -e
+scripts/test-himmel-update-plugin-refresh.sh	mktemp	1	split verbatim from the plugin-update suite; mktemp -d honours TMPDIR and the suite runs on Linux only
 scripts/test-himmel-update-plugin-update.sh	errexit	1
 scripts/test-himmel-update-plugin-update.sh	mktemp	1
 scripts/test-himmel-update-versions.sh	errexit	1

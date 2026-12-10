@@ -15,7 +15,7 @@ if [ ! -f "$SCRIPT" ]; then
     exit 1
 fi
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-update-plugin-refresh.XXXXXX")" || exit 1
+TMP="$(mktemp -d)" || exit 1
 trap 'chmod -R u+rwx "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 
 pass=0
