@@ -368,9 +368,9 @@ The himmel *plugins* depend on **how the marketplace was registered**:
   and Claude Code replaces its cached copy only when the version differs, so a
   plugin change reaches this install after you `git pull` the clone.
 - **GitHub source with a `path`**: declare the marketplace in
-  `extraKnownMarketplaces` with `{"source": "github", "repo": "yotamleo-org/Himmel",
-  "path": "marketplace/.claude-plugin/marketplace.json"}` instead of adding a local
-  path ([field shape](https://code.claude.com/docs/en/plugins/marketplace-reference.md#fields-by-type);
+  `extraKnownMarketplaces` with the entry `"himmel": { "source": { "source": "github",
+  "repo": "yotamleo-org/Himmel", "path": "marketplace/.claude-plugin/marketplace.json" } }`
+  instead of adding a local path ([field shape](https://code.claude.com/docs/en/plugins/marketplace-reference.md#fields-by-type);
   not run live by himmel). That source is fetched from GitHub, so it is not
   pull-gated the way the local-path forms are.
 

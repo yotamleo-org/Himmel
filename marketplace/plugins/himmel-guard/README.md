@@ -5,8 +5,9 @@ checkout. This first slice carries one guard family, the destructive-command
 guard (`hooks/block-destructive-commands.sh`), which denies `rm -rf`, force
 pushes, hard resets and similar before the Bash call runs.
 
-The plugin runs with no himmel checkout, but registering the marketplace needs
-one clone of the repo (`git clone https://github.com/yotamleo-org/Himmel`).
+The plugin runs with no himmel checkout. Registering the marketplace takes
+either one clone of the repo (`git clone https://github.com/yotamleo-org/Himmel`)
+or the `extraKnownMarketplaces` entry below.
 Claude Code reads a marketplace from a directory that holds
 `.claude-plugin/marketplace.json`, and in this repo that is `marketplace/`, not
 the repo root: the bare GitHub name fails with "Marketplace file not found".
@@ -18,7 +19,7 @@ the repo root: the bare GitHub name fails with "Marketplace file not found".
 
 With no clone, declare the marketplace in `extraKnownMarketplaces` with a
 `github` source whose `path` is the manifest's path in the repo:
-`{"source": "github", "repo": "yotamleo-org/Himmel", "path": "marketplace/.claude-plugin/marketplace.json"}`
+`"himmel": { "source": { "source": "github", "repo": "yotamleo-org/Himmel", "path": "marketplace/.claude-plugin/marketplace.json" } }`
 ([field shape](https://code.claude.com/docs/en/plugins/marketplace-reference.md#fields-by-type);
 himmel has not run this form live).
 
