@@ -13,9 +13,10 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { pageHref } from "../../public/nav.js";
 import { FLEET_URL } from "./stream";
 import { FleetFilterBar } from "./FleetMenu";
-import { activeBoardName, boardChiefOf, chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, NO_FILTERS, savedFilters, rowHref, runHash, shortName, t3Board, t3Visible, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Group, type T3Node, type T3Roll, type T3Thread, type T3Tree } from "./fleet-model";
+import { activeBoardName, boardChiefOf, chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, rowHref, runHash, shortName, t3Board, t3Visible, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Group, type T3Node, type T3Roll, type T3Thread, type T3Tree } from "./fleet-model";
 import { BoardContext, cardOf, DrawerView, IncomingQueue, Legend, SectionsStrip, StageDots, StateChip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
 import { joinBoard, needsShown, openAt, parseView, viewHash, type Drawer, type Stage } from "./board-model";
+import { EMPTY_FILTERS, FILTER_KEY, readFilters, type ViewFilters } from "./fleet-filters";
 export { rowHref, orphanReason, visibleRows, consoleGroups, type Row } from "./fleet-model";
 type Node = { row: Row; kids: Node[] };
 
@@ -74,16 +75,8 @@ export function useOpen(key: string, initial: boolean): [boolean, (open: boolean
   return [open, (o) => { setOpen(o); try { localStorage.setItem(`fleet-open:${key}`, o ? "1" : "0"); } catch { } }];
 }
 
-export type ViewFilters = Filters & { finished: boolean };
-export const EMPTY_FILTERS: ViewFilters = { ...NO_FILTERS, finished: false };
-const FILTER_KEY = "fleet-filters", FILTER_EVENT = "fleet-filters";
-function readFilters(): ViewFilters {
-  try {
-    const v = savedFilters(JSON.parse(localStorage.getItem(FILTER_KEY) ?? "null"));
-    if (v) return v;
-  } catch { }
-  return EMPTY_FILTERS;
-}
+export { EMPTY_FILTERS, type ViewFilters };
+const FILTER_EVENT = "fleet-filters";
 export function useFilters(): [ViewFilters, (f: ViewFilters) => void] {
   const [f, setF] = useState(readFilters);
   useEffect(() => {
