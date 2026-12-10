@@ -292,4 +292,12 @@ bash "$SCRIPT" disarm >/dev/null 2>&1
 out="$(HIMMEL_TEST_FIXTURE='' PULSE_REPO="$W/planted" bash "$SCRIPT" run 2>&1)"; rc=$?
 check "22 run refuses it too" "$rc" 1
 
+mkdir -p "$W/fakeuname"
+printf '#!/usr/bin/env bash\necho Plan9\n' > "$W/fakeuname/uname"; chmod +x "$W/fakeuname/uname"
+rm -rf "$W/units"; : > "$PULSE_CALLS"; rm -f "$SC_DOWN" "$SC_ENABLED"
+out="$(PATH="$W/fakeuname:$PATH" bash "$SCRIPT" arm 2>&1)"; rc=$?
+check "23 arm on a platform other than Linux or macOS exits 2" "$rc" 2
+contains "23 and says which are supported" "$out" "Linux and macOS only"
+check "23 and installs no unit" "$(find "$W/units" -type f 2>/dev/null | wc -l | tr -d ' ')" 0
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

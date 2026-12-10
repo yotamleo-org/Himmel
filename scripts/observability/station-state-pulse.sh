@@ -233,7 +233,7 @@ cmd_arm() {
     while [ $# -gt 0 ]; do
         case "$1" in --dry-run) dry=1; shift ;; *) echo "ERR station-state-pulse: unknown arg: $1" >&2; return 1 ;; esac
     done
-    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo "ERR station-state-pulse: Linux and macOS only" >&2; return 2 ;; esac
+    case "$(uname -s 2>/dev/null)" in Linux|Darwin) ;; *) echo "ERR station-state-pulse: Linux and macOS only" >&2; return 2 ;; esac
     root="$(resolve_primary)" || { echo "ERR station-state-pulse: cannot resolve the primary checkout" >&2; return 2; }
     [[ "$root" =~ $PATH_RE ]] || { echo "ERR station-state-pulse: the checkout path '$root' holds a character a unit cannot carry" >&2; return 2; }
     for f in "$UNIT_BASE.service" "$UNIT_BASE.timer"; do
