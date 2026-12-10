@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# fixture-root-guard.sh: fail-closed checks for suites that run worktree.sh against fixtures.
-# Source this file; every prune/new/close-sweep call goes through frg_check first.
 
 # shellcheck source=canon-path.sh
 # shellcheck disable=SC1091
