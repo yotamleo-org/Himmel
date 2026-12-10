@@ -597,7 +597,10 @@ describe('jira release state prints the version lines', () => {
   });
   const lines = (days: unknown[], extra: Record<string, unknown> = {}) => ({
     status: 'OK', as_of: (days.at(-1) as { day: string }).day, days, left: [], done_undated: 0,
-    open_by_priority: {}, oldest_untouched: null, unrecorded: { open: [], closed: [] }, ...extra,
+    open_by_priority: {}, oldest_untouched: null, unrecorded: { open: [], closed: [] },
+    jira: { synced: '2026-10-09T00:00:00.000Z', open: 0, closed: 0 },
+    apart: { left_member: { open: [], closed: [] }, counted_not_member: { open: [], closed: [] }, admitted: { open: [], closed: [] } },
+    ...extra,
   });
 
   it('prints every line kind, with the seven-day rise and the as-of day', () => {
@@ -611,16 +614,31 @@ describe('jira release state prints the version lines', () => {
       left: [{ key: 'K-6', day: '2026-10-06', authority: 'rm' }], done_undated: 1,
       open_by_priority: { none: 1, High: 1 }, oldest_untouched: { key: 'K-3', since: '2026-10-02', days: 7 },
       unrecorded: { open: ['K-9'], closed: [] },
+      jira: { synced: '2026-10-09T00:00:00.000Z', open: 4, closed: 4 },
+      apart: { left_member: { open: ['K-20'], closed: [] }, counted_not_member: { open: [], closed: [] }, admitted: { open: ['K-9'], closed: [] } },
     }) } } as never);
     expect(text.split('\n').filter((l) => l.startsWith('v1 '))).toEqual([
-      'v1 as of 2026-10-09: came in 7 (+4 in 7 days), done 4 (+4; 1 closed without delivery), left 1 (1 not by the operator), open 2 (came in, not done, not left)',
+      'v1 as of 2026-10-09: came in 7 (+4 in 7 days), done 4 (+4; 1 closed without delivery), left 1 (1 not by the operator), open 2 (came in, not done, not left), Jira open 4',
       'v1 arrived in 7 days: regression 2, door:repair 1, fold 1',
       'v1 arrived serious in 7 days: 1',
       'v1 open by priority: High 1, none 1',
       'v1 oldest untouched: K-3, waiting 7 days since 2026-10-02',
-      'v1 in Jira with no ledger record: 1 open, 0 closed (keys in --json)',
+      'v1 against Jira (mirror 2026-10-09T00:00:00.000Z): open 4 = 2 counted + 1 with no ledger record (1 with a counted admissions row) + 1 left (by a ruling or a re-freeze), still in Jira - 0 counted, no longer in Jira; closed 4 = 4 + 0 (0) + 0 - 0',
       'v1 done with no date: 1',
     ]);
+  });
+
+  it('prints the Jira line on a version with no gap, and the Jira count beside an empty series', () => {
+    const synced = '2026-10-09T00:00:00.000Z';
+    const full = renderState({ ...base, burndown: {}, version_lines: { v1: lines([dayOf(1, 2, 0)], { jira: { synced, open: 2, closed: 0 } }) } } as never);
+    expect(full).toContain('open 2 (came in, not done, not left), Jira open 2\n');
+    expect(full).toContain(`v1 against Jira (mirror ${synced}): open 2 = 2 counted + 0 with no ledger record (0 with a counted admissions row) + 0 left (by a ruling or a re-freeze), still in Jira - 0 counted, no longer in Jira; closed 0 = 0 + 0 (0) + 0 - 0`);
+    expect(full).not.toContain('in Jira with no ledger record');
+    const empty = renderState({ ...base, burndown: {}, version_lines: { v1: {
+      ...lines([dayOf(1, 0, 0)], { jira: { synced, open: 3, closed: 1 }, unrecorded: { open: ['K-1', 'K-2', 'K-3'], closed: ['K-4'] } }), days: [], as_of: '2026-10-09',
+    } } } as never);
+    expect(empty).toContain('open 0 (came in, not done, not left), Jira open 3');
+    expect(empty).toContain(`v1 against Jira (mirror ${synced}): open 3 = 0 counted + 3 with no ledger record (0 with a counted admissions row) + 0 left (by a ruling or a re-freeze), still in Jira - 0 counted, no longer in Jira; closed 1 = 0 + 1 (0) + 0 - 0`);
   });
 
   it('a three-day series prints its real span', () => {
