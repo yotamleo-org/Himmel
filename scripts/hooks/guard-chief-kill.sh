@@ -146,6 +146,7 @@ check_pid() {
 $pid
 ${desc}
 " in
+            # launch-guard-ok: deny-message text, not a launch
             *$'\n'"$cpid"$'\n'*|*$'\n'"$cpid"$'\t'*) found="$found${found:+; }claude pid=$cpid session=$name" ;;
         esac
     done <<EOF
