@@ -131,6 +131,7 @@ scripts/hooks/guard-judge-write-scope.sh	pending	-	-
 scripts/hooks/guard-judge-writes.sh	pending	-	-
 scripts/hooks/guard-memory-capture.sh	pending	-	-
 scripts/hooks/guard-merge-compound.sh	pending	-	-
+scripts/hooks/guard-outside-issue-create.sh	pending	-	-
 scripts/hooks/guard-pr-check-literal.sh	pending	-	-
 scripts/hooks/guard-readiness-tools.sh	pending	-	-
 scripts/hooks/guard-relay-writes.sh	pending	-	-
@@ -191,6 +192,7 @@ scripts/lib/go-gate.sh	pending	-	-
 scripts/lib/guard-empty-expansion.sh	pending	-	-
 scripts/lib/lane-grants.sh	pending	-	-
 scripts/lib/merge-block-alert.sh	pending	-	-
+scripts/lib/outside-issue-search.sh	pending	-	-
 scripts/lib/pr-head-reviewed.sh	pre-bash	-	call:pr_head_reviewed
 scripts/lib/pr-poll-own-comment.sh	pending	-	-
 scripts/lib/provenance-identity.sh	pending	-	-
@@ -225,6 +227,7 @@ scripts/station-ops/bypass-launchd.sh	text	scripts/hooks/guard-t3-thread-tools.s
 scripts/station-ops/bypass-launchd.sh	text	scripts/hooks/guard-t3-thread-tools.sh:284
 scripts/lanes/worker-pr-open.sh	text	scripts/lib/lane-grants.sh:494
 scripts/lib/pr-poll-own-comment.sh	run	scripts/hooks/trigger-cr-on-pr-create.sh:192
+scripts/lib/outside-issue-search.sh	run	scripts/hooks/guard-outside-issue-create.sh:329
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-cache-ttl.sh:168
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-wakeup.sh:39
 scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-caches-periodic.sh:98
