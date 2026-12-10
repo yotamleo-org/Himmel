@@ -17,6 +17,7 @@ REAL_QMD="$(command -v qmd)"
 WS="$(mktemp -d "${TMPDIR:-/tmp}/test-quality-sample.XXXXXX")" || exit 1
 trap 'rm -rf "$WS"' EXIT
 unset GRAPHIFY_OUT
+export GRAPHIFY_LEDGER="$WS/graphify-egress.jsonl"
 C="$WS/corpus" BIN="$WS/bin"
 mkdir -p "$C" "$BIN"
 
