@@ -11,7 +11,7 @@
 #   owe.sh correct --bucket <dir> --id <oN> --field key --value <ticket key | sha | decision id> --reason <one line>
 #   owe.sh close-confirm --bucket <dir> --id <oN>   (exit 0 once the closed row is synced under the lock; 1 if it is not closed)
 #   owe.sh rewake --bucket <dir> --id <oN> --wake <now|date:YYYY-MM-DD> --reason <why it cannot run now>
-#                [--since-sha <40 hex> --since-ts <UTC ISO>] [--expect-text-sha <sha256 of the row text>]
+#                [--since-sha <40 hex> --since-ts <UTC ISO>] [--expect-text-sha <sha256 of the row text>] [--fix-sha <commit>]
 #   owe.sh list  --bucket <dir> [--all] [--json]
 # add also accepts --identity <full sha256> and --metadata <allowlisted JSON>,
 # or --metadata-stdin (one JSON value, at most 1 MiB, mutually exclusive).
@@ -65,7 +65,7 @@ usage() {
     echo "       owe.sh close --bucket <dir> --id <oN> --superseded-by <oM>" >&2
     echo "       owe.sh correct --bucket <dir> --id <oN> --field key --value <key|sha|decision id> --reason <text>" >&2
     echo "       owe.sh close-confirm --bucket <dir> --id <oN>" >&2
-    echo "       owe.sh rewake --bucket <dir> --id <oN> --wake <now|date:YYYY-MM-DD> --reason <text> [--since-sha <sha> --since-ts <iso>] [--expect-text-sha <sha>]" >&2
+    echo "       owe.sh rewake --bucket <dir> --id <oN> --wake <now|date:YYYY-MM-DD> --reason <text> [--since-sha <sha> --since-ts <iso>] [--expect-text-sha <sha>] [--fix-sha <commit>]" >&2
     echo "       owe.sh list --bucket <dir> [--all] [--json]" >&2
     exit 2
 }
@@ -77,7 +77,7 @@ BUCKET=""; CHIEF=""; KIND=""; TEXT=""; KEY=""; ID=""; ALL=0; HAVE_TEXT=0; HAVE_K
 IDENTITY=""; METADATA='{}'; JSON=0; METADATA_STDIN=0; HAVE_METADATA=0
 PROOF_RESULT=""; PROOF_ARTIFACT=""; TICKET=""
 FIELD=""; VALUE=""; REASON=""; SUPERSEDED_BY=""; HAVE_SUP=0
-WAKE=""; SINCE_SHA=""; SINCE_TS=""; EXPECT_SHA=""
+WAKE=""; SINCE_SHA=""; SINCE_TS=""; EXPECT_SHA=""; FIX_SHA=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --bucket) [ "$#" -ge 2 ] || usage; BUCKET="$2"; shift 2 ;;
@@ -97,6 +97,7 @@ while [ "$#" -gt 0 ]; do
         --since-sha) [ "$#" -ge 2 ] || usage; SINCE_SHA="$2"; shift 2 ;;
         --since-ts) [ "$#" -ge 2 ] || usage; SINCE_TS="$2"; shift 2 ;;
         --expect-text-sha) [ "$#" -ge 2 ] || usage; EXPECT_SHA="$2"; shift 2 ;;
+        --fix-sha) [ "$#" -ge 2 ] || usage; FIX_SHA="$2"; shift 2 ;;
         --all) ALL=1; shift ;;
         --json) JSON=1; shift ;;
         --identity) [ "$#" -ge 2 ] || usage; IDENTITY="$2"; shift 2 ;;
@@ -157,6 +158,18 @@ not_a_commit() {
 refuse_not_a_commit() {
     echo "owe: '$1' looks like a commit id but is no commit in this checkout (or the prefix matches more than one object: use a longer one); pass the real sha (git log), a ticket key or a decision id" >&2
     exit 2
+}
+mirror_status() {
+    local dir="${OWE_JIRA_MIRROR:-${HOME:-}/.himmel/state/jira-mirror/${1%%-*}}"
+    sed -n 's/^status: "\(.*\)"$/\1/p' "$dir/$1.md" 2>/dev/null | head -n 1  # swallow-ok: an unreadable mirror means the ticket is not known to be Done
+}
+fix_newer_on_main() {
+    local repo="${OWE_MAIN_REPO:-$KIT}" ref="${OWE_MAIN_REF:-origin/main}" ct
+    [[ $1 =~ ^[0-9a-fA-F]{7,40}$ ]] || return 1
+    [ "$(git_clean -C "$repo" cat-file -t "$1" 2>/dev/null)" = commit ] || return 1  # swallow-ok: a failed lookup refuses the sha
+    git_clean -C "$repo" merge-base --is-ancestor "$1" "$ref" 2>/dev/null || return 1  # swallow-ok: not on main refuses the sha
+    ct="$(git_clean -C "$repo" show -s --format=%ct "$1" 2>/dev/null)" || return 1  # swallow-ok: no commit time refuses the sha
+    [ "$ct" -gt "$2" ]
 }
 persist() {
     python3 -c 'import os,sys
@@ -366,6 +379,18 @@ case "$CMD" in
         fi
         row="$(printf '%s' "$METADATA" | jq -c --arg ref "$ID" --argjson e "$NOW" --arg chief "${CHIEF:-}" --arg key "$KEY" \
             '{op: "close", ref: $ref, ts: ($e | todate), epoch: $e, chief: $chief, key: $key} + .')" || exit 4
+        if [ "$PROOF_RESULT" = FAIL ]; then
+            fticket="${TICKET:-$pkey}"
+            if [ -n "$fticket" ] && [ "$(mirror_status "$fticket")" = Done ]; then
+                n=$(( $(jq -s '[.[] | select(.op == "add")] | length' "$F") + 1 ))
+                guard_row="$(jq -nc --arg id "o$n" --argjson e "$NOW" --arg chief "${CHIEF:-}" --arg key "$fticket" --arg src "$ID" \
+                    '{op: "add", id: $id, ts: ($e | todate), epoch: $e, chief: $chief, kind: "step", key: $key,
+                      text: ("proof " + $src + " FAILED on " + $key + " while it is Done: reopen the ticket or file a fix ticket; a proof row of it is not rewoken without a newer fix commit"),
+                      actor: "chief", action: "proof-failed-on-done", source_id: $src, capability: "reopen or fix ticket",
+                      wake: "ticket reopened or fix ticket filed", due: ($e | todate | .[0:10])}')" || exit 4
+                row="$row"$'\n'"$guard_row"
+            fi
+        fi
         printf '%s\n' "$row" >> "$F" || exit 4
         persist
         ;;
@@ -374,6 +399,12 @@ case "$CMD" in
         [ -f "$F" ] || { echo "owe: no row '$ID'" >&2; exit 1; }
         lock_ledger
         ledger_ok || { echo "owe: $F is unreadable" >&2; exit 4; }
+        failed_at="$(jq -rs --arg id "$ID" '([.[] | select(.op == "add" and .id == $id)] | .[0].key // "") as $k
+            | if $k == "" then "" else ([.[] | select(.op == "add" and .action == "proof-failed-on-done" and .key == $k) | .epoch] | max // "") end' "$F")" || exit 4
+        if [ -n "$failed_at" ] && { [ -z "$FIX_SHA" ] || ! fix_newer_on_main "$FIX_SHA" "$failed_at"; }; then
+            echo "owe: a proof of this ticket failed on Done at epoch $failed_at; row $ID is not rewoken without --fix-sha <a commit on main newer than the FAIL>; reopen the ticket or file a fix ticket instead" >&2
+            exit 2
+        fi
         plan="$(python3 "$KIT/proof_wake.py" rewake-plan --ledger "$F" --id "$ID" --wake "$WAKE" --reason "$REASON" --now "$NOW" \
             --since-sha "$SINCE_SHA" --since-ts "$SINCE_TS" --expect-text-sha "$EXPECT_SHA")"; prc=$?
         case "$prc" in
