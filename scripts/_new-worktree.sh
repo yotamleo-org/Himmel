@@ -50,6 +50,7 @@ fi
 
 usage() {
     echo "Usage: $0 <branch-name> [--no-install] [--no-fetch] [--verbose]" >&2
+    echo "       $0 --room   (print ROOM live=<n> ceiling=<c>, create nothing)" >&2
     echo "  branch-name format: type/slug  (feat/foo, chore/bar, fix/baz, docs/qux)" >&2
     exit 2
 }
@@ -63,6 +64,7 @@ CHECK_NAME=0
 NO_FETCH=0
 RESUME=0
 RESUME_CHECK=0
+ROOM=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-install) NPM_INSTALL=0; shift ;;
@@ -70,12 +72,22 @@ while [ $# -gt 0 ]; do
         --check-name) CHECK_NAME=1; shift ;;
         --no-fetch) NO_FETCH=1; shift ;;
         --resume) RESUME=1; shift ;;
+        --room) ROOM=1; shift ;;
         --check) RESUME_CHECK=1; shift ;;
         -h|--help) usage ;;
         -*) echo "Unknown flag: $1" >&2; usage ;;
         *) BRANCH="$1"; shift ;;
     esac
 done
+
+if [ "$ROOM" -eq 1 ]; then
+    room_common=$(git rev-parse --git-common-dir 2>/dev/null) || { echo "ERR new-worktree: not in a git repo" >&2; exit 1; }
+    room_primary=$(cd "$(dirname "$room_common")" && pwd)
+    room_ceiling=$(bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" ceiling) || exit 1
+    room_live=$(bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" count --primary "$room_primary") || exit 1
+    printf 'ROOM live=%s ceiling=%s\n' "$room_live" "$room_ceiling"
+    exit 0
+fi
 
 [ -z "$BRANCH" ] && usage
 if [ "$RESUME_CHECK" -eq 1 ] && [ "$RESUME" -eq 0 ]; then

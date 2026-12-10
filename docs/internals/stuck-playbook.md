@@ -741,7 +741,7 @@ harness's own MCP servers (qmd, browser bridges) the subtree is clean — those
 are not yours to TaskStop and they do not block `WRAPPED`. Re-run and paste the
 `CLOSABLE:` line once nothing of yours remains. Related: `headed-arm.sh` polls
 only for the handover doc's **existence** — a placeholder file satisfies it,
-so an arm that "went through" is not evidence the brief was in place.
+so a launch that "went through" is not evidence the brief was in place.
 
 ## Symptom: a background task "stopped because the system is running low on memory" at zero pressure
 

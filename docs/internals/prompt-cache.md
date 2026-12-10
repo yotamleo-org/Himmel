@@ -160,12 +160,12 @@ break-even.
 
 ## Worker keepalive or wrap
 
-A chief-launched worker that waits past the 1 h TTL with nothing armed pays a cold
+A chief-launched worker that waits past the 1 h TTL with no wait running pays a cold
 rewrite on the next wake. Measured over 24 h on 2026-10-19 (148 workers,
 `cache-probe.sh idle-gap`, verdict `ttl-consistent cold-expected=17
 cold-rewrote=17`): 17 cold wakes in 7 workers, 1,854,556 tokens written, all at
 gaps of 60 min or more (gaps of 30-59 min: 44, none cold). In 16 of the 17 the
-worker had no wait armed; the next chief relay woke it. Waits: CI 7, another PR
+worker had no wait running; the next chief relay woke it. Waits: CI 7, another PR
 5, the operator 4, `GO` 1.
 
 The cost rule:
@@ -174,7 +174,7 @@ The cost rule:
   writes the prefix at 2× (1-hour tier), so **one avoided cold wake pays for
   about 20 keepalive turns**. At one turn per 50 min, that is many hours of
   keepalive.
-- So **keep warm** (a background wait bounded under the TTL, re-armed on each
+- So **keep warm** (a background wait bounded under the TTL, restarted on each
   wake) while the wait has an end you can name: CI, a PR about to merge, a `GO`.
 - **Wrap** with a resume brief when the wait is open-ended (the operator,
   another PR, a hold with no end in sight). Holding the slot for an unknown

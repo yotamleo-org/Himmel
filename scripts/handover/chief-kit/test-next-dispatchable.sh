@@ -23,6 +23,7 @@ KP=HIMMEL
 REAL_HOME="$HOME"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/next-dispatch-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
+{ . "$HERE/../../lib/testlib-config-isolation.sh" && isolate_himmel_config "$WORK"; } || { echo "FAIL - config isolation unavailable" >&2; exit 1; }
 # the holds register lives under HOME: pin it (and the handover root holds.py judges liveness in) to the fixture, so
 # no row of the real register is read or written; the last row asserts the real one is unchanged
 export HOME="$WORK/home" HANDOVER_DIR="$WORK/h" USER_SLUG=tester

@@ -208,7 +208,7 @@ config loud and recoverable:
   a `denied` row.
 - **The watcher.** The Telegram bridge runs `config-audit.sh watch` every 60 s.
   An unaudited deletion, truncation or key loss alerts the operator's DM and
-  every armed chief inbox, naming the file, the lost keys and the newest backup
+  every live chief inbox, naming the file, the lost keys and the newest backup
   that holds them. `config-audit.sh accept` takes the live set as healthy after a
   deliberate hand edit.
 - **The restore.** `config-audit.sh list` shows the backups with a key-name diff.
