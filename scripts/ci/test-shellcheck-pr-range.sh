@@ -729,6 +729,7 @@ exit 0
 STUB
 chmod +x "$T/bin/pre-commit"
 CACHE="$T/cache"
+unset SHELLCHECK_OPTS SKIP
 csweep() {
   git ls-files > "$T/clist"; : > "$T/stub.log"
   STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_RESULT_CACHE="$CACHE" bash "${CSPR:-$SPR}" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"
@@ -827,6 +828,27 @@ STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_OPTS=--severity=styl
 want_linted cache_env_flags $ALLSH
 
 cache_fixture; csweep
+: > "$T/stub.log"
+STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SKIP=shellcheck SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"
+# shellcheck disable=SC2086
+want_linted cache_skip_env $ALLSH
+grep -q 'SKIP is set' "$T/sweep.err" && ok "cache_skip_env: a set SKIP turns the cache off" || bad "cache_skip_env: no SKIP report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
+cp "$CACHE/clean.keys" "$T/clean.keys.skip"
+csweep; rc=$?
+[ "$rc" -eq 0 ] && ok "cache_skip_env: the next plain run is still fine" || bad "cache_skip_env: want rc 0, got $rc"
+
+cache_fixture; csweep
+w .pre-commit-config.yaml 'repos:
+    - repo: https://github.com/shellcheck-py/shellcheck-py
+      rev: v0.11.0.1
+      hooks:
+        - id: shellcheck
+'; csweep
+# shellcheck disable=SC2086
+want_linted cache_indented_config $ALLSH
+grep -q 'no shellcheck-py hook block' "$T/sweep.err" && ok "cache_indented_config: an unreadable hook block turns the cache off" || bad "cache_indented_config: no report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
+
+cache_fixture; csweep
 cp "$SPR" "$T/spr-copy.sh"; printf 'true\n' >> "$T/spr-copy.sh"
 CSPR="$T/spr-copy.sh" csweep
 # shellcheck disable=SC2086
@@ -872,7 +894,8 @@ corrupt_apply() {
   esac
 }
 for c in junk tail short nul nohdr dir; do corrupt_case "cache_corrupt_$c" "$c"; done
-cache_fixture; csweep; corrupt_apply junk; csweep; csweep
+cache_fixture; csweep; corrupt_apply junk; csweep; rc1=$?; csweep; rc2=$?
+[ "$rc1" -eq 0 ] && [ "$rc2" -eq 0 ] && ok "cache_selfheal: both sweeps exit 0" || bad "cache_selfheal: rc $rc1 then $rc2"
 # shellcheck disable=SC2086
 want_skipped cache_selfheal $ALLSH
 

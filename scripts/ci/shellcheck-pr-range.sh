@@ -118,11 +118,14 @@ sweep_plan() {
   stage_t sweep_plan
 }
 cache_filter() {
-  local cdir=${SHELLCHECK_RESULT_CACHE:-} cf cfgsha f
+  local cdir=${SHELLCHECK_RESULT_CACHE:-} cf cfgsha f selfsha usersha
   local -a shabin
   [ "$cache_ok" = 1 ] && [ -n "$cdir" ] || return 1
+  [ -z "${SKIP:-}" ] || { echo "shellcheck-pr-range: result cache off (SKIP is set), full lint" >&2; return 1; }
   if command -v sha256sum > /dev/null 2>&1; then shabin=(sha256sum); elif command -v shasum > /dev/null 2>&1; then shabin=(shasum -a 256); else echo "shellcheck-pr-range: result cache off (no sha256 tool), full lint" >&2; return 1; fi
   [ -f .pre-commit-config.yaml ] || { echo "shellcheck-pr-range: result cache off (no .pre-commit-config.yaml), full lint" >&2; return 1; }
+  case "$(sc_blk < .pre-commit-config.yaml)" in *"- repo: "*shellcheck-py*) ;; *) echo "shellcheck-pr-range: result cache off (no shellcheck-py hook block found), full lint" >&2; return 1 ;; esac
+  selfsha=$(git hash-object --no-filters "${BASH_SOURCE[0]}") || return 1
   awk -F '\t' '$1 >= 0 { for (j = 3; j < NF; j += 2) print $j }' "$sd/closure" | sort -u > "$sd/cmembers" || return 1
   [ -s "$sd/cmembers" ] || return 1
   git hash-object --no-filters --stdin-paths < "$sd/cmembers" > "$sd/cshas" 2> /dev/null || { echo "shellcheck-pr-range: result cache off (a source file is unreadable), full lint" >&2; return 1; }
@@ -132,11 +135,11 @@ cache_filter() {
   [ "$?" -le 1 ] || return 1
   {
     echo "shellcheck-result-cache v1"
-    echo "script $(git hash-object --no-filters "${BASH_SOURCE[0]}")" || return 1
+    echo "script $selfsha"
     echo "opts ${SHELLCHECK_OPTS:-}"
     sc_blk < .pre-commit-config.yaml
     for f in "${HOME:-/nonexistent}/.shellcheckrc" "${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/shellcheckrc"; do
-      if [ -f "$f" ]; then echo "user $f $(git hash-object --no-filters "$f")" || return 1; fi
+      if [ -f "$f" ]; then usersha=$(git hash-object --no-filters "$f") || return 1; echo "user $f $usersha"; fi
     done
     git hash-object --no-filters --stdin-paths < "$sd/crc" > "$sd/crcsha" || return 1
     paste "$sd/crc" "$sd/crcsha" || return 1
