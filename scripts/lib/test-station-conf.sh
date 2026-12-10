@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2016
+# shellcheck disable=SC2016
 # Promise: a Python reader that ignores himmel.conf, or caches a failed read, breaks here
-# test-station-conf.sh - station_conf.station_value gives the shell's answer for a station key, env first.
-# HOME and the config dir live under a temp dir; no real conf is read.
 set -uo pipefail
 
 W=$(cd "$(dirname "$0")/../.." && pwd) || exit 1
@@ -226,4 +224,4 @@ got=$( cd "$work" && env -i PATH="$PATH" HOME="$h" T_ROOT="$work/t-root" T_VAULT
 eq "trust-anchors: with the keys only in the conf, none of the three reads it" "$got" $'holds ok\nenrich ok\nsecond ok'
 
 echo
-[ "$fails" -eq 0 ] && echo "all ok" || { echo "$fails check(s) failed"; exit 1; }
+if [ "$fails" -eq 0 ]; then echo "all ok"; else echo "$fails check(s) failed"; exit 1; fi
