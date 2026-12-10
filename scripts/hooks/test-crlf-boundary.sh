@@ -702,6 +702,12 @@ check guard-chief-foreground Bash 2 "bash scripts/handover/chief-kit/wrap-merged
 check guard-chief-foreground Bash 0 "bash scripts/handover/chief-kit/go.sh x" \
     "allow a short kit script in a chief" HIMMEL_CONSOLE_DOC=/x/N-chief.md \
     CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$TMP/cmdline-chief"
+check guard-chief-kill Bash 2 "kill 0" \
+    "deny a kill of the process group in a chief" HIMMEL_CONSOLE_DOC=/x/N-chief.md \
+    CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$TMP/cmdline-chief"
+check guard-chief-kill Bash 0 "ls" \
+    "allow a command with no kill word in a chief" HIMMEL_CONSOLE_DOC=/x/N-chief.md \
+    CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$TMP/cmdline-chief"
 
 LCX="$TMP/legctx"
 mkdir -p "$LCX/cfg/projects/p" "$LCX/cfg/plugins/claude-hud/context-cache" "$LCX/handovers/u/b"

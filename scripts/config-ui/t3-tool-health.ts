@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { Database } from "bun:sqlite";
+import { HEAD, MISSING, HOOK_TOOL, readFreshToolRows } from "../telemetry/read.mjs";
 import { guardOf, toolName } from "../eval/worker-digest/t3-tool-health.mjs";
 
 type Env = Record<string, string | undefined>;
@@ -13,20 +14,6 @@ const t3File = (env: Env) => {
   return home ? join(home, "userdata", "statev2.sqlite") : "";
 };
 
-const OUT = "json_extract(payload_json, '$.output')";
-const FAILED_TEXT = `status = 'failed' AND json_type(payload_json, '$.output') = 'text'`;
-const AFTER_HOOK = `instr(${OUT}, 'hook error: ') + 12`;
-const HEAD = `CASE WHEN NOT (${FAILED_TEXT}) THEN NULL
-  WHEN ${OUT} LIKE 'Error: PreToolUse:%hook error: %'
-    THEN substr(${OUT}, CASE WHEN instr(${OUT}, '; fi]: ') > 0 THEN instr(${OUT}, '; fi]: ') + 7
-      WHEN substr(${OUT}, ${AFTER_HOOK}, 1) = '[' AND instr(substr(${OUT}, ${AFTER_HOOK}), '"]: ') > 0 THEN ${AFTER_HOOK} + instr(substr(${OUT}, ${AFTER_HOOK}), '"]: ') + 3
-      ELSE ${AFTER_HOOK} END, 80)
-  WHEN ${OUT} LIKE 'tool call denied by pre-tool hook: {%' AND instr(${OUT}, '"permissionDecisionReason":"') > 0
-    THEN substr(${OUT}, instr(${OUT}, '"permissionDecisionReason":"') + 28, 80)
-  WHEN ${OUT} LIKE 'tool call denied by pre-tool hook: %' THEN substr(${OUT}, 36, 80) END`;
-const MISSING = `CASE WHEN ${FAILED_TEXT} AND (${OUT} LIKE 'Error: No such tool available: %' OR ${OUT} LIKE 'Tool ''%'' not found%'
-  OR ${OUT} LIKE 'calling "tools/call": Tool ''%'' not found%') THEN 1 ELSE 0 END`;
-const HOOK_TOOL = `CASE WHEN ${FAILED_TEXT} AND ${OUT} LIKE 'Error: PreToolUse:% hook error: %' THEN substr(${OUT}, 19, instr(${OUT}, ' hook error: ') - 19) END`;
 const QUERY = `SELECT i.thread_id AS thread, pt.session AS session, i.day AS day, i.type AS type, i.name AS name, i.status AS status, i.head AS head, i.missing AS missing, i.hook_tool AS hook_tool, count(*) AS n,
     th.provider_instance_id AS instance, json_extract(th.payload_json, '$.modelSelection.model') AS model
   FROM (SELECT thread_id, provider_thread_id, substr(updated_at, 1, 10) AS day, type, status,
@@ -75,6 +62,8 @@ const inWorker = (env: Env) => new Promise<T3ToolRow[] | null>((done, fail) => {
 export async function readT3ToolRowsAsync(env: Env, { stale = false }: { stale?: boolean } = {}): Promise<T3ToolRow[] | null> {
   const file = t3File(env);
   if (!file) return null;
+  const telemetry = readFreshToolRows(env, Database) as T3ToolRow[] | null;
+  if (telemetry !== null) return telemetry;
   const [main, wal] = await Promise.all([stampKey(file), stampKey(`${file}-wal`)]);
   if (!main) return null;
   const key = `${file}|${main}|${wal}`;

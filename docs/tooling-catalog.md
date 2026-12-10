@@ -144,7 +144,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `npm i -g @higgsfield/cli@1.2.2`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by npm. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `design-imagegen` |
 | `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/`, version `0.4.43` | ON-DEMAND | none |
 | `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/`, version `0.1.16` | ON-DEMAND | `user` |
-| `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.267` | ALWAYS (floor) | all |
+| `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.268` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/`, version `0.1.5` | ON-DEMAND | none |
 | `i-have-adhd` | ayghri/i-have-adhd's Claude Code plugin, copied verbatim at commit 1ecea199: one disable-model-invocation skill (/i-have-adhd) that shapes output for an ADHD reader, plus a SessionStart hook that injects it only when ~/.claude/.i-have-adhd-always exists. | in this repo: `marketplace/plugins/i-have-adhd/`, version `0.4.5` | ON-DEMAND | `telegram` |
 | `impeccable` | Design fluency for frontend work: 1 skill with 23 commands and 4 agents. | `pbakaus/impeccable` tag `skill-v4.13.2`, path `plugin` | ON-DEMAND | `design` |
@@ -608,6 +608,7 @@ _Generated from `marketplace/plugins/himmel-ops/hooks/hooks.json` by `scripts/do
 | PreToolUse | `Agent` | `scripts/hooks/guard-subagent-model.sh` | optional |
 | PreToolUse | `Agent\|mcp__t3-code__delegate_task` | `scripts/hooks/guard-retask-channel.sh` | optional |
 | PreToolUse | `Bash` | `scripts/hooks/guard-chief-foreground.sh` | fail-closed when `HIMMEL_CONSOLE=1`, optional |
+| PreToolUse | `Bash` | `scripts/hooks/guard-chief-kill.sh` | fail-closed when `HIMMEL_CONSOLE=1`, optional |
 | PreToolUse | `Bash\|mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*` | `marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh` |  |
 | PreToolUse | `Bash\|Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__.*` | `marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh` |  |
 | PreToolUse | `Bash\|Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__.*` | `marketplace/plugins/himmel-ops/hooks/guard-rm-writes.sh` |  |

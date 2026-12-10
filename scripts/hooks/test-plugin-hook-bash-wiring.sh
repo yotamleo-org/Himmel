@@ -174,7 +174,7 @@ else
     bad "positive control: wired block-docker-privesc expected refusal, got exit $guard_rc: $(cat "$ERR")"
 fi
 
-for guard in guard-chief-dispatch guard-chief-foreground; do
+for guard in guard-chief-dispatch guard-chief-foreground guard-chief-kill; do
     MISSING_COMMAND="$(jq -r --arg g "$guard.sh" '.hooks.PreToolUse[] | .hooks[] | select(.command | contains($g)) | .command' "$HOOKS_JSON")"
     printf '%s' "$PAYLOAD" | env \
         CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" \

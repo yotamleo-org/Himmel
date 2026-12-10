@@ -33,7 +33,7 @@
 # Exit codes:
 #   0 ok | 1 usage | 2 refused (capability, guard, daemon running)
 #   3 MISMATCH: the index holds vectors from a model other than the configured one
-#   4 cannot verify (sqlite3 missing, unreadable index)
+#   4 cannot verify (sqlite3 missing, unreadable index, maintenance marker active)
 #   5 a step failed (copy, embed, swap)
 #
 # Config and index paths follow qmd's own resolution: QMD_CONFIG_DIR, else
@@ -173,17 +173,31 @@ capability() {
     fi
 }
 
+maintenance_clear() {
+    local db="$1" canonical marker
+    canonical="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$db")" || return 4
+    for marker in "${QMD_MAINTENANCE_MARKER:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/.maintenance.lock.marker}" \
+        "$(dirname "$db")/.maintenance.marker" "$(dirname "$canonical")/.maintenance.marker"; do
+        if [ -e "$marker" ] || [ -L "$marker" ]; then
+            echo "ERR qmd-embed-model: maintenance active ($marker); retry after maintenance completes" >&2
+            return 4
+        fi
+    done
+}
 need_sqlite() { command -v sqlite3 >/dev/null 2>&1 || die 4 "sqlite3 not on PATH; cannot read the index to verify its embed model"; }
 index_models() {
+    maintenance_clear "$1" || return $?
     sqlite3 -readonly "$1" "SELECT DISTINCT model FROM content_vectors ORDER BY model;" 2>/dev/null
 }
 index_dims() {
+    maintenance_clear "$1" || return $?
     sqlite3 -readonly "$1" "SELECT sql FROM sqlite_master WHERE name='vectors_vec';" 2>/dev/null \
         | sed -n 's/.*float\[\([0-9]*\)\].*/\1/p'
 }
 
 compare_index() {
     local idx="$1" want="$2" models rc=0 m bad=""
+    maintenance_clear "$idx" || return $?
     if [ ! -f "$idx" ]; then say "no index at $idx yet; nothing to compare"; return 0; fi
     need_sqlite
     models="$(index_models "$idx")" || rc=$?
@@ -294,6 +308,7 @@ cmd_set() {
         esac
     fi
     idx="$(index_file)"
+    maintenance_clear "$idx" || exit $?
     if [ -f "$idx" ]; then
         m=""
         if ! command -v sqlite3 >/dev/null 2>&1 || ! m="$(index_models "$idx")"; then
@@ -366,6 +381,7 @@ cmd_reembed() {
     [ -n "$copy" ] || copy="$(dirname "$live")/index.reembed-$name.sqlite"
     case "$copy" in /*) : ;; *) die 1 "--copy must be an absolute path" ;; esac
     [ "$copy" != "$live" ] || die 2 "--copy is the live index; reembed never writes the live index"
+    maintenance_clear "$live" && maintenance_clear "$copy" || exit $?
     need_sqlite
     local resume=0 reuse=0
     if [ -e "$copy" ]; then
@@ -387,6 +403,7 @@ cmd_reembed() {
         say "[1/4] restarting the interrupted copy $copy (no $name vectors yet)"
     else
         say "[1/4] consistent copy of $live to $copy"
+        maintenance_clear "$live" && maintenance_clear "$copy" || exit $?
         sqlite3 -readonly "$live" ".backup '$copy'" || { rm -f "$copy"; die 5 "sqlite3 .backup failed"; }
         ( set -C; : >"$copy.partial" ) 2>/dev/null || { rm -f "$copy"; die 2 "$copy.partial already exists or cannot be created; remove it and retry"; }
     fi
@@ -433,6 +450,7 @@ cmd_swap() {
     [ "$copy" != "$live" ] || die 1 "--copy is the live index"
     [ "$(cd "$(dirname "$copy")" && pwd -P)" = "$(cd "$(dirname "$live")" && pwd -P)" ] \
         || die 2 "the copy must sit in the live index's directory ($(dirname "$live")) so the swap is one atomic rename"
+    maintenance_clear "$live" && maintenance_clear "$copy" || exit $?
     need_sqlite
     models="$(index_models "$copy")" || die 4 "cannot read $copy"
     n="$(printf '%s\n' "$models" | grep -c . || true)"

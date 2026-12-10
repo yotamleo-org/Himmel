@@ -86,7 +86,7 @@ function unwire(text) {
       const verb = command.match(/"\s+(startup|cleanup)$/)?.[1];
       const tail = verb ? ` ${verb}` : '';
       commandHook.command = `bash -c 'h="$CLAUDE_PROJECT_DIR/scripts/hooks/${script}"; if [ -f "$h" ]; then exec bash "$h"${tail}; elif [ "\${HIMMEL_READINESS:-0}" = "1" ]; then echo "${hookName}: hook script missing while HIMMEL_READINESS=1 (stale checkout?) - failing closed" >&2; exit 2; fi'`;
-    } else if (script === 'guard-chief-dispatch.sh' || script === 'guard-chief-foreground.sh') {
+    } else if (script === 'guard-chief-dispatch.sh' || script === 'guard-chief-foreground.sh' || script === 'guard-chief-kill.sh') {
       const hookName = script.replace(/\.sh$/, '');
       commandHook.command = `bash -c 'h="$CLAUDE_PROJECT_DIR/scripts/hooks/${script}"; if [ -f "$h" ]; then exec bash "$h"; elif [ "\${HIMMEL_CONSOLE:-0}" = "1" ]; then echo "${hookName}: hook script missing while HIMMEL_CONSOLE=1 (stale checkout?) - failing closed" >&2; exit 2; fi'`;
     } else {
@@ -220,10 +220,10 @@ test('--check validates the live plugin inventory and writes nothing', () => {
   assert.equal(readFileSync(PLUGIN_HOOKS, 'utf8'), before);
 });
 
-test('guard-rm-writes.sh is the 17th PreToolUse entry, plugin-sourced, right after guard-judge-writes.sh', () => {
+test('guard-rm-writes.sh is the 18th PreToolUse entry, plugin-sourced, right after guard-judge-writes.sh', () => {
   const pre = JSON.parse(readFileSync(PLUGIN_HOOKS, 'utf8')).hooks.PreToolUse;
   const scripts = pre.flatMap((g) => g.hooks.map((h) => h.command.match(/([A-Za-z0-9._-]+\.sh)"$/)[1]));
-  assert.equal(scripts.indexOf('guard-rm-writes.sh'), 16);
+  assert.equal(scripts.indexOf('guard-rm-writes.sh'), 17);
   assert.equal(scripts.indexOf('guard-rm-writes.sh'), scripts.indexOf('guard-judge-writes.sh') + 1);
   const entry = pre.find((g) => g.hooks.some((h) => h.command.endsWith('/hooks/guard-rm-writes.sh"')));
   assert.equal(entry.matcher, 'Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*');

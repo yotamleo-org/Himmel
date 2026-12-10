@@ -32,7 +32,8 @@
    Paste its summary line. Exit 0 = done. Exit 3 = it printed each
    `still-open <id>@<sha>` finding it left `agreed` — a genuine re-raise, a
    same-head or non-ancestor commit, or a finding it could not safely check —
-   name those in the report and never hand-amend one of them to `fixed`. Any
+   name those in the report and never hand-amend one of them to `fixed`.
+   Exit 4 = promote refused because the round at this head is not clean (it names no critic row or the open blockers) and wrote nothing: treat it as step 6. Any
    other non-zero (a malformed ledger row, an unresolvable `--head`, or a
    ledger write failure) is an infrastructure failure, not a
    per-finding one: STOP, report the exact stderr line, repair the cause, and
