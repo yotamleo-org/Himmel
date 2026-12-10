@@ -230,7 +230,7 @@ q7_one() {
 q7_never() {
     local w body
     body="$(printf '%s\n' "$Q6_OUT" | sed 1d | grep -v '^# stale-gh ')"
-    for w in RESUME MERGED-NOT-CLOSED RESUME-HELD HANDED-OFF OWED NEEDS-CHIEF-NOTE SERIES-ORPHAN STACKABLE 'SERIES ' POOL-EMPTY NEXT-TIER '# next-dispatchable:' '# pool=' '# resume=' '# intake' '# dropped from' '# disposition' 'open PRs unknown'; do
+    for w in RESUME MERGED-NOT-CLOSED RESUME-HELD HANDED-OFF OWED NEEDS-CHIEF-NOTE SERIES-ORPHAN STACKABLE 'SERIES ' POOL-EMPTY NEXT-TIER '# next-dispatchable:' '# pool=' '# resume=' '# intake' '# dropped from' '# disposition' 'open PRs unknown' '# overdue-proof' '# close-track' LOST-DEFERRAL MERGED-PROOF-OWED PROOF-FAILED-ON-DONE; do
         lacks "10222 $1: no $w" "$body" "$w"
     done
 }
@@ -2575,7 +2575,7 @@ chmod +x "$WORK/classify69"
 export CLASSIFY69_LOG="$WORK/classify69.log" BLOCK69=""
 r69() {
     local mir="$1"; shift
-    NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify69" bash "$SUT" --workers-from "$WORK/fleet5.json" "$@" 2>/dev/null
+    NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify69" bash "$SUT" --workers-from "$WORK/fleet5.json" "$@" 2>/dev/null | grep -v '^# fill-order '
 }
 k69() { grep -v '^#' | cut -f1,2 | tr '\t' ':' | paste -sd, -; }
 pri69() { printf '# chief\n\n## Live state\n\npriority: %s\n' "$2" > "$1"; }
@@ -2704,7 +2704,7 @@ nm91() {
 mk91() {
     mk "HIMMEL-$1" "$2" "$3" "$4" "[\"$5\"]" '[]' "t$1" "Edit scripts/lib/f91-$1.sh only."
 }
-k91() { awk -F'\t' 'NF>1 {print $1 ":" $2}' | paste -sd, -; }
+k91() { awk -F'\t' 'NF>1 && $1 !~ /^#/ {print $1 ":" $2}' | paste -sd, -; }
 proof91() {
     local key
     for key in "$@"; do mk91 "$key" "In Progress" Medium '[]' v1.1.3; p_part "HIMMEL-$key" "$key" owed proof; done
@@ -3148,12 +3148,12 @@ export GIT_SHIM_REAL GIT_SHIM_LOG="$WORK/gitshim.log"
 : > "$GIT_SHIM_LOG"
 dn_perf="$(PATH="$WORK/gitshim:$PATH" dn_run)"
 check "11235 perf: the cited keys are read in one git log, never one grep per To Do key" "0" "$(grep -c -e "--grep=\[$KP-9820\]" -e "--grep=\[$KP-9821\]" "$GIT_SHIM_LOG")"
-check "11235 perf: one unfiltered subject read for the whole run" "1" "$(grep -c -e ' log main --format=%s$' "$GIT_SHIM_LOG")"
+check "11235 perf: one unfiltered subject read for the whole run" "1" "$(grep -c -e ' log main --reverse --format=%H%x00%ct%x00%s%x00%b%x1e$' "$GIT_SHIM_LOG")"
 has "11235 perf: the one read still demotes a To Do ticket a merged PR names" "$dn_perf" "# pool-done-candidate $KP-9820 "
 : > "$GIT_SHIM_LOG"
 dn_perf_ro="$(PATH="$WORK/gitshim:$PATH" DN_RO=1 dn_run)"
 check "11235 perf: the shimmed --resume-only run lists its RESUME rows" "1" "$(printf '%s\n' "$dn_perf_ro" | grep -c "^RESUME${TAB}$KP-9804${TAB}")"
-check "11235 perf: --resume-only reads no unfiltered subjects" "0" "$(grep -c -e ' log main --format=%s$' "$GIT_SHIM_LOG")"
+check "11235 perf: --resume-only reads no unfiltered subjects" "0" "$(grep -c -e ' log main --reverse --format=%H%x00%ct%x00%s%x00%b%x1e$' "$GIT_SHIM_LOG")"
 check "11235 perf: --resume-only prints no To Do done candidate" "0" "$(printf '%s\n' "$dn_perf_ro" | grep -c "^# pool-done-candidate $KP-9820 ")"
 
 FOD="$WORK/fo12097"; mkdir -p "$FOD"
@@ -3257,11 +3257,14 @@ base_in="$(fo_run "$FO" --top 20 --owners "$KP-999" | fo_keys | fo_only)"
 [ "$base_in" != "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999" | fo_keys | fo_only)" ] && pass "12097 fill-order-outside-unchanged: the record keys lead (the red half)" || fail "12097 fill-order-outside-unchanged: the record keys lead (the red half)"
 
 check_fill_order_override "$FO" "$FOD/rec2.jsonl" || exit 1
+FO_DEFAULT="$(bash "$HERE/priority.sh" path)"
 fo_run "$FO" --top 20 --owners "$KP-999" > "$FOD/golden-plain.txt"
-check "12097 fill-order-absent: the plain output with no line has no fill-order header" "0" "$(grep -c 'fill-order' "$FOD/golden-plain.txt")"
+check "fill-order-default: the plain output with no line ends in the header of the record at the resolved path" "# fill-order r2 $FO_DEFAULT overlay=none" "$(fo_last "$(cat "$FOD/golden-plain.txt")")"
 fo_doc "$FOD/doc-missing.md" "$FOD/no-such-record.jsonl"
 miss="$(fo_run "$FO" --top 20 --doc "$FOD/doc-missing.md" --owners "$KP-999")"
-check "12097 fill-order-absent: a path with no file ranks nothing" "$(fo_run "$FO" --top 20 --owners "$KP-999" | fo_keys)" "$(printf '%s\n' "$miss" | fo_keys)"
+rm -f "$FO_DEFAULT"
+check "fill-order-absent: a path with no file ranks nothing" "$(fo_run "$FO" --top 20 --owners "$KP-999" | fo_keys)" "$(printf '%s\n' "$miss" | fo_keys)"
+check "fill-order-absent: an absent default record prints the absent line at the resolved path" "# fill-order absent $FO_DEFAULT" "$(fo_last "$(fo_run "$FO" --top 20 --owners "$KP-999")")"
 check "12097 fill-order-absent: the header says absent" "# fill-order absent $FOD/no-such-record.jsonl" "$(fo_last "$miss")"
 
 check "12097 fill-order-header-place: plain" "# fill-order r1 $FOD/rec1.jsonl overlay=none" "$(fo_last "$(fo_run "$FO" --top 20 --doc "$FOD/doc1.md" --owners "$KP-999")")"

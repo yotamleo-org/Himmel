@@ -387,6 +387,9 @@ chmod +x "$tmp/no-timeout/timeout" "$tmp/no-timeout/gtimeout"
 # shellcheck disable=SC2153  # set by the lib sourced above
 BO_TIMEOUT_BIN="$_TIMEOUT_BIN"
 TRUST_LIST_FILE="$HERE/../../ci/ci-trust-paths.txt"
+HANDOVER_DIR="$tmp/handover-root"
+mkdir -p "$HANDOVER_DIR"
+export HANDOVER_DIR
 TP_ANCHOR="$tmp/tp-anchor"
 git init -q --bare "$tmp/tp-origin.git"
 git init -q "$TP_ANCHOR"
