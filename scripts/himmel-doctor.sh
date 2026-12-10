@@ -35,6 +35,9 @@ TELEGRAM_OLD_KEYS="TELEGRAM_GROUP_CHAT_ID TELEGRAM_ALERTS_CHAT_ID TELEGRAM_STATU
 # shellcheck source=lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/cadence-format.sh"
+# shellcheck source=lib/state-health.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/state-health.sh"
 # shellcheck source=lib/runtime-preflight.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/runtime-preflight.sh"
@@ -110,7 +113,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -2904,6 +2907,35 @@ check_c128_agent_faults() {
         emit INFO C128-agent-faults "$total agent fault(s) in the last 24 hours ($summary)" "bash scripts/handover/chief-kit/report-fault.sh --count"
     else
         emit OK C128-agent-faults "no agent faults reported in the last 24 hours"
+    fi
+}
+
+check_c129_state_health() {
+    local reg="${HIMMEL_STATE_HEALTH_REGISTRY:-$REPO_ROOT/scripts/lib/state-health-registry.tsv}" dir="${HIMMEL_STATE_HEALTH_DIR:-${HOME:-}/.himmel/state/health}" out line crit="" warn=""
+    [ -e "$reg" ] || { emit INFO C129-state-health "no state-health registry at $reg"; return 0; }
+    [ -r "$reg" ] || {
+        emit FAIL C129-state-health "the state-health registry could not be read, so no store was judged: $reg" \
+            "make the registry readable, or unset HIMMEL_STATE_HEALTH_REGISTRY"
+        return 0
+    }
+    out="$(state_health_eval "$reg" "$dir")" || {
+        emit FAIL C129-state-health "the state-health registry could not be read, so no store was judged: $reg" \
+            "unset HIMMEL_STATE_HEALTH_REGISTRY, or point it under the repo root or HIMMEL_STATE_HEALTH_ALLOW_DIR"
+        return 0
+    }
+    while IFS= read -r line; do
+        case "$line" in
+            "CRITICAL "*) crit="$crit${crit:+; }${line#CRITICAL }" ;;
+            "WARN "*) warn="$warn${warn:+; }${line#WARN }" ;;
+        esac
+    done <<< "$out"
+    if [ -n "$crit" ]; then
+        emit FAIL C129-state-health "a periodic state store is stale or its writer failed: $crit" \
+            "run the writer the registry $reg names for each id above; for usage that is bash scripts/handover/chief-kit/station-sync.sh, which runs the build and records its result (a direct bash scripts/usage/usage-compute.sh --budget-seconds 90 refreshes the data but does not clear a failed-writer finding); for another id, its scheduled cadence is what failed"
+    elif [ -n "$warn" ]; then
+        emit WARN C129-state-health "a periodic state writer is skipping: $warn" "read its ~/.himmel/state/health record"
+    else
+        emit OK C129-state-health "every registered periodic state store is within its limit"
     fi
 }
 
@@ -5748,6 +5780,7 @@ run_check C125 check_c125_pr_poll
 run_check C126 check_c126_worktree_ceiling
 run_check C127 check_c127_pin_check
 run_check C128 check_c128_agent_faults
+run_check C129 check_c129_state_health
 run_check C130 check_c130_component_freshness
 heavy_join
 echo
