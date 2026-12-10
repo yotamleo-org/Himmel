@@ -1612,7 +1612,8 @@ for probed in 2.1.333 2.1.341; do
     not_contains "probed $probed: no unprobed-version refusal" "$out" "unprobed-version"
 done
 synth_finished_child 2.1.341
-sed -i '$d' "$LSA_PROJ/-fake/$LSA_SID.jsonl"
+head -n 1 "$LSA_PROJ/-fake/$LSA_SID.jsonl" > "$LSA_PROJ/-fake/$LSA_SID.jsonl.cut"
+mv "$LSA_PROJ/-fake/$LSA_SID.jsonl.cut" "$LSA_PROJ/-fake/$LSA_SID.jsonl"
 mkdoc "- 10:00 WRAPPED - done"
 reset_calls
 rc=0; out=$(lsa_run --fleet "$PROBED_FLEET" "$DOC" 2>&1) || rc=$?
