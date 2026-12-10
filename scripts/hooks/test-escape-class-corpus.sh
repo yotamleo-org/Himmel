@@ -57,6 +57,7 @@ block-tail-pipe-on-gates.sh|||deny|||-|||-|||bash scripts/ci/run-shell-tests.sh 
 block-write-into-main-checkout.sh|||deny|||-|||-|||echo x > @@REPO@@/f
 guard-bus-store.sh|||deny|||-|||-|||cat ~/.himmel/bus/foo
 guard-chief-ctl-role.sh|||deny|||-|||-|||bash scripts/handover/chief-kit/chief-ctl.sh halt
+guard-outside-issue-create.sh|||deny|||-|||-|||gh issue create -R pingdotgg/t3code -t "probe outside issue guard"
 guard-pr-check-literal.sh|||deny|||-|||-|||bash scripts/cr/pr-check-context.sh
 guard-relay-writes.sh|||deny|||HIMMEL_CONSOLE_RELAY=1 HANDOVER_DIR=@@T@@/ho|||-|||echo x > @@T@@/ho/inbox/m
 read-clamp.sh|||exempt|||-|||-|||-
