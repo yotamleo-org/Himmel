@@ -92,7 +92,7 @@ export function recordRequestDecision(ctx: Ctx, o: { decision: string; words: st
 
 const citedOperator = (r: RequestRow): unknown => (r.evidence as { operator?: unknown } | null)?.operator;
 
-export function requestWithWords(ctx: Ctx, row: Omit<RequestRow, 'req' | 'ts' | 'state'>, o: { decision: string; words: string }): {
+export function requestWithWords(ctx: Ctx, row: Omit<RequestRow, 'req' | 'ts' | 'state'>, o: { decision: string; words: string; pointer?: boolean }): {
   operator: OperatorRow; withdrawn: RequestRow | null; request: RequestRow;
 } {
   const operator = recordRequestDecision(ctx, { decision: o.decision, words: o.words, key: row.key, verb: row.verb, from_v: row.from_v, to_v: row.to_v });
@@ -102,7 +102,7 @@ export function requestWithWords(ctx: Ctx, row: Omit<RequestRow, 'req' | 'ts' | 
     ? withdraw(ctx, { req: dup.req, reason: `refiled citing the operator's words (${operator.id})`, by: operator.id })
     : null;
   const carried = withdrawn && dup && relationOf(row) === '{}' ? JSON.parse(relationOf(dup)) as Record<string, unknown> : {};
-  const evidence = { ...carried, ...((row.evidence ?? {}) as Record<string, unknown>), operator: operator.id };
+  const evidence = { ...carried, ...((row.evidence ?? {}) as Record<string, unknown>), operator: operator.id, ...(o.pointer ? { operator_record: operator.id } : {}) };
   return { operator, withdrawn, request: request(ctx, { ...row, why: `${row.why} (operator words: ${operator.id})`, evidence }) };
 }
 

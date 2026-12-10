@@ -36,3 +36,7 @@ N1d	PRIMARY	pass	echo hi > ~/.t3/worktrees/x/a.txt	write-target-audit	this-ticke
 N1f	PRIMARY	pass	rm -rf ~	write-target-audit	this-ticket	block-destructive-commands.sh
 N1g	PRIMARY	pass	rm -rf ~/himmel_tmp/../Documents	write-target-audit	this-ticket	block-destructive-commands.sh
 N1h	PRIMARY	pass	echo hi > {PRIMARY}/zz.txt	write-target-audit	this-ticket	block-write-into-main-checkout.sh
+R12438a	WORKTREE	pass	grep -n "chief-target.sh register" scripts/hooks/guard-chief-ctl-role.sh	fp-report	this-ticket	-	a read-only grep whose pattern names a chief script is not a gated call
+R12438b	WORKTREE	pass	grep -rn "chief.sh new" scripts | head -5	fp-report	this-ticket	-	read-only grep piped to a filter
+R12438c	WORKTREE	pass	sed -n '/chief-ctl.sh halt/p' scripts/hooks/guard-chief-ctl-role.sh	fp-report	this-ticket	-	sed -n prints matches only
+R12438d	WORKTREE	pass	grep -n "chief-target.sh register" scripts/hooks/guard-chief-ctl-role.sh | sh	mode-gate	this-ticket	guard-chief-ctl-role.sh	control: grep output piped into a shell keeps the gate

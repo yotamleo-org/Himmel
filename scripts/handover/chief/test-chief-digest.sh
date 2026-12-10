@@ -25,7 +25,7 @@ printf '#!/usr/bin/env bash\necho "bank-preflight: worker=unknown five_hour=9.0 
 } > "$tmp/facts-prs.sh"
 export HANDOFF_FACTS_BANK="$tmp/facts-bank.sh" HANDOFF_FACTS_PRS="$tmp/facts-prs.sh"
 printf '[]\n' > "$tmp/orphan-prs-none.json"
-export ORPHAN_PR_CHECK_PRS="$tmp/orphan-prs-none.json"
+export CHIEF_ORPHAN_SCAN="$tmp/no-orphan-scan" ORPHAN_PR_CHECK_PRS="$tmp/orphan-prs-none.json"
 
 fails=0
 check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }

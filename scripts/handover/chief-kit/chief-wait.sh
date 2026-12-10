@@ -1380,7 +1380,7 @@ sample() {
     local f v raw bank rc owed_n t0 t1 extract
     key=""; cap_val=""; fail_step=""
     tick_stamp; t0="$ts"
-    stoppable "$hb_file.tickout" "$hb_file.tickerr" timeout -k 5 "$tick_timeout" env TICK_BOARD_RENDER=1 ${cw_tick_repo:+"REPO=$cw_tick_repo"} bash "$tick_cmd" "$@"; rc=$?  # gnu-ok: Linux-only kit
+    stoppable "$hb_file.tickout" "$hb_file.tickerr" timeout -k 5 "$tick_timeout" env TICK_BOARD_RENDER=1 "TICK_ORPHAN_CMD=${TICK_ORPHAN_CMD-$HERE/orphan-scan.sh}" ${cw_tick_repo:+"REPO=$cw_tick_repo"} bash "$tick_cmd" "$@"; rc=$?  # gnu-ok: Linux-only kit
     raw="$(<"$hb_file.tickout")"
     tick_stamp; t1="$ts"
     tick_log_add "$rc" "$t0" "$t1"
@@ -1391,6 +1391,7 @@ sample() {
     fi
     tick_line="$(printf '%s\n' "$raw" | grep '^TICK ' | head -n 1)"
     owed_notifications="$(printf '%s\n' "$raw" | sed -n 's/^ACTION owed-notify=//p' | head -n 1)"
+    untracked_lines="$(printf '%s\n' "$raw" | grep '^# orphan ')" || untracked_lines=""  # swallow-ok: no orphan line is grep's no-match rc
     if [ -z "$tick_line" ]; then fail_step=no-tick-line; tick_state=fail; return; fi
     bank_word || { fail_step=usage-read; tick_state=fail; return; }
     bank="$bank_val"
@@ -2655,6 +2656,24 @@ doctor_wake() {
         new="$1"
     fi
     printf '%s\n' "$ids" > "$doctor_file" 2>/dev/null
+    [ -n "$new" ] || return 1
+    printf '%s\n' "$new"
+}
+untracked_file="$inbox.wait.untracked"
+untracked_lines=""
+untracked_wake() {
+    local val="$1" new
+    [ -n "$val" ] || { rm -f "$untracked_file"; return 1; }
+    [ -n "$untracked_lines" ] || return 1
+    if [ -e "$untracked_file" ]; then
+        new="$(printf '%s\n' "$untracked_lines" | grep -vxFf "$untracked_file")"  # swallow-ok: no new line is an empty list, grep's no-match rc
+    else
+        new="$untracked_lines"
+    fi
+    case "$val" in
+        *'?') { [ -e "$untracked_file" ] && cat "$untracked_file"; printf '%s\n' "$untracked_lines"; } 2>/dev/null | sort -u > "$untracked_file.tmp" && mv "$untracked_file.tmp" "$untracked_file" ;;
+        *) printf '%s\n' "$untracked_lines" > "$untracked_file" 2>/dev/null ;;
+    esac
     [ -n "$new" ] || return 1
     printf '%s\n' "$new"
 }
@@ -4748,6 +4767,10 @@ while :; do
                         fi
                     fi ;;
             esac
+            if untracked_new="$(untracked_wake "$(field untracked "$tick_line")")"; then
+                printf 'WAKE untracked %s new\n%s\n%s\n' "$(printf '%s\n' "$untracked_new" | wc -l | tr -d ' ')" "$untracked_new" "$(tick_emit)"
+                exit_reason='wake-untracked'; exit 0
+            fi
             cadence_val="$(field cadence "$tick_line")"
             case "$cadence_val" in
                 ''|'?') ;;

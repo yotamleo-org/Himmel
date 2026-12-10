@@ -78,7 +78,36 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  process.exitCode = undefined;
 });
+
+type Held = Map<string, string[]>;
+function jiraHolds(held: Held = new Map(), o: { failPut?: boolean } = {}): Held {
+  const fallback = vi.mocked(request).getMockImplementation();
+  vi.mocked(request).mockImplementation((async (method: string, path: string, body?: { update?: { fixVersions?: Array<Record<string, { name: string }>> } }) => {
+    const key = /\/issue\/([A-Z][A-Z0-9]*-\d+)/.exec(path)?.[1];
+    if (key && method === 'GET' && path.endsWith('fields=fixVersions')) return { fields: { fixVersions: (held.get(key) ?? []).map((name) => ({ name })) } };
+    if (key && method === 'PUT' && body?.update?.fixVersions) {
+      if (o.failPut) throw new Error(`PUT /issue/${key} answered 500 boom`);
+      for (const change of body.update.fixVersions) {
+        const [[op, { name }]] = Object.entries(change);
+        held.set(key, op === 'add' ? [...new Set([...(held.get(key) ?? []), name])] : (held.get(key) ?? []).filter((v) => v !== name));
+      }
+      return undefined;
+    }
+    if (key && method === 'GET' && path.endsWith('fields=labels')) return { fields: { labels: [] } };
+    if (method === 'GET' && path.includes('/comment')) return { comments: [], total: 0 };
+    if (method === 'POST' && path.endsWith('/comment')) return { id: '1' };
+    return fallback ? fallback(method, path, body as never) : { fields: { labels: [] } };
+  }) as never);
+  return held;
+}
+
+function stubJiraHost(): void {
+  vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
+  vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
+  vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(root, 'ledger.jsonl'));
+}
 
 describe('jira release operator go-answer wiring', () => {
   const verb = () => {
@@ -391,8 +420,11 @@ describe('jira release leaks', () => {
 
 describe('jira release drift', () => {
   const vf = () => join(root, 'verbatim.txt');
-  const decide = (decision: string, keys: string, op: string, from: string, to: string) =>
-    run('operator', 'decision', 'R1', '--decision', decision, '--keys', keys, '--op', op, '--from', from, '--to', to, '--verbatim-file', vf());
+  const decide = async (decision: string, keys: string, op: string, from: string, to: string) => {
+    engineMod.operatorDecision(ctxFor('R1'), {
+      decision, keys: keys.split(','), op, from_v: from === 'backlog' ? null : from, to_v: to === 'backlog' ? null : to, verbatim: 'R = v1 + v2',
+    });
+  };
   const live = (held: Record<string, string[] | 'hang' | 'throw'>) => {
     vi.mocked(request).mockImplementation((async (_m: string, path: string) => {
       const key = /\/issue\/([A-Z]+-\d+)\?fields=fixVersions/.exec(path)?.[1];
@@ -565,7 +597,10 @@ describe('jira release state prints the version lines', () => {
   });
   const lines = (days: unknown[], extra: Record<string, unknown> = {}) => ({
     status: 'OK', as_of: (days.at(-1) as { day: string }).day, days, left: [], done_undated: 0,
-    open_by_priority: {}, oldest_untouched: null, unrecorded: { open: [], closed: [] }, ...extra,
+    open_by_priority: {}, oldest_untouched: null, unrecorded: { open: [], closed: [] },
+    jira: { synced: '2026-10-09T00:00:00.000Z', open: 0, closed: 0 },
+    apart: { left_member: { open: [], closed: [] }, counted_not_member: { open: [], closed: [] }, admitted: { open: [], closed: [] } },
+    ...extra,
   });
 
   it('prints every line kind, with the seven-day rise and the as-of day', () => {
@@ -579,16 +614,31 @@ describe('jira release state prints the version lines', () => {
       left: [{ key: 'K-6', day: '2026-10-06', authority: 'rm' }], done_undated: 1,
       open_by_priority: { none: 1, High: 1 }, oldest_untouched: { key: 'K-3', since: '2026-10-02', days: 7 },
       unrecorded: { open: ['K-9'], closed: [] },
+      jira: { synced: '2026-10-09T00:00:00.000Z', open: 4, closed: 4 },
+      apart: { left_member: { open: ['K-20'], closed: [] }, counted_not_member: { open: [], closed: [] }, admitted: { open: ['K-9'], closed: [] } },
     }) } } as never);
     expect(text.split('\n').filter((l) => l.startsWith('v1 '))).toEqual([
-      'v1 as of 2026-10-09: came in 7 (+4 in 7 days), done 4 (+4; 1 closed without delivery), left 1 (1 not by the operator), open 2 (came in, not done, not left)',
+      'v1 as of 2026-10-09: came in 7 (+4 in 7 days), done 4 (+4; 1 closed without delivery), left 1 (1 not by the operator), open 2 (came in, not done, not left), Jira open 4',
       'v1 arrived in 7 days: regression 2, door:repair 1, fold 1',
       'v1 arrived serious in 7 days: 1',
       'v1 open by priority: High 1, none 1',
       'v1 oldest untouched: K-3, waiting 7 days since 2026-10-02',
-      'v1 in Jira with no ledger record: 1 open, 0 closed (keys in --json)',
+      'v1 against Jira (mirror 2026-10-09T00:00:00.000Z): open 4 = 2 counted + 1 with no ledger record (1 with a counted admissions row) + 1 left (by a ruling or a re-freeze), still in Jira - 0 counted, no longer in Jira; closed 4 = 4 + 0 (0) + 0 - 0',
       'v1 done with no date: 1',
     ]);
+  });
+
+  it('prints the Jira line on a version with no gap, and the Jira count beside an empty series', () => {
+    const synced = '2026-10-09T00:00:00.000Z';
+    const full = renderState({ ...base, burndown: {}, version_lines: { v1: lines([dayOf(1, 2, 0)], { jira: { synced, open: 2, closed: 0 } }) } } as never);
+    expect(full).toContain('open 2 (came in, not done, not left), Jira open 2\n');
+    expect(full).toContain(`v1 against Jira (mirror ${synced}): open 2 = 2 counted + 0 with no ledger record (0 with a counted admissions row) + 0 left (by a ruling or a re-freeze), still in Jira - 0 counted, no longer in Jira; closed 0 = 0 + 0 (0) + 0 - 0`);
+    expect(full).not.toContain('in Jira with no ledger record');
+    const empty = renderState({ ...base, burndown: {}, version_lines: { v1: {
+      ...lines([dayOf(1, 0, 0)], { jira: { synced, open: 3, closed: 1 }, unrecorded: { open: ['K-1', 'K-2', 'K-3'], closed: ['K-4'] } }), days: [], as_of: '2026-10-09',
+    } } } as never);
+    expect(empty).toContain('open 0 (came in, not done, not left), Jira open 3');
+    expect(empty).toContain(`v1 against Jira (mirror ${synced}): open 3 = 0 counted + 3 with no ledger record (0 with a counted admissions row) + 0 left (by a ruling or a re-freeze), still in Jira - 0 counted, no longer in Jira; closed 1 = 0 + 1 (0) + 0 - 0`);
   });
 
   it('a three-day series prints its real span', () => {
@@ -1135,8 +1185,12 @@ describe('a request for operator work carries the operator\'s words', () => {
   const operatorRows = () => readFileSync(join(root, 'state', 'v1.1.3', 'operator.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
   const operatorDirected = { key: 'ACME-1', labels: ['operator-directed', 'standalone'] };
 
+  let held: Held;
+  const lead = () => out.filter((l) => !/^(APPLIED|SUPERSEDED|SKIPPED) /.test(l));
   beforeEach(() => {
     vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
+    stubJiraHost();
+    held = jiraHolds();
   });
 
   it('an operator-directed INTAKE with no --decision files, and the door rules it', async () => {
@@ -1204,11 +1258,13 @@ describe('a request for operator work carries the operator\'s words', () => {
     await declared();
     decisionFile();
     await ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9', '--words', WORDS);
-    const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(out.at(-2) ?? '')?.[1];
+    const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(lead().at(-2) ?? '')?.[1];
     expect(id).toBeDefined();
-    expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
+    expect(lead().at(-1)).toBe('REQ Q-v1.1.3-0001');
     const req = JSON.parse(readFileSync(requestsFile(), 'utf8').trim().split('\n').at(-1) ?? '{}');
-    expect(req.evidence).toEqual({ operator: id });
+    expect(req.evidence).toEqual({ operator: id, operator_record: id });
+    expect(out.at(-1)).toMatch(new RegExp(`^APPLIED ${id} ACME-1 R-v1\\.1\\.3-\\d{4}$`));
+    expect(held.get('ACME-1')).toEqual(['v1.1.3']);
   });
 
   describe('9818 an out-of-version approval and an explicit placement', () => {
@@ -1217,7 +1273,7 @@ describe('a request for operator work carries the operator\'s words', () => {
     });
     const quiet = () => {
       vi.mocked(request).mockReset();
-      vi.mocked(request).mockImplementation((async () => ({ fields: { labels: [] } })) as never);
+      held = jiraHolds();
     };
     const queued = () => (existsSync(requestsFile()) ? readFileSync(requestsFile(), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>) : []);
 
@@ -1228,10 +1284,10 @@ describe('a request for operator work carries the operator\'s words', () => {
       quiet();
       await ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9', '--words', WORDS);
       expect(out.join('\n')).not.toMatch(/approved/);
-      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(out.at(-2) ?? '')?.[1];
+      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(lead().at(-2) ?? '')?.[1];
       expect(id).toBeDefined();
-      expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
-      expect(queued()).toMatchObject([{ key: 'ACME-1', verb: 'INTAKE', to_v: 'v1.1.3', evidence: { operator: id } }]);
+      expect(lead().at(-1)).toBe('REQ Q-v1.1.3-0001');
+      expect(queued().at(-1)).toMatchObject({ key: 'ACME-1', verb: 'INTAKE', to_v: 'v1.1.3', evidence: { operator: id } });
     });
 
     it('seed from the correction audit: ACME-10208 with the old approval O-v1.1.3-0518 queues the new placement with its words and prints no approval', async () => {
@@ -1248,10 +1304,10 @@ describe('a request for operator work carries the operator\'s words', () => {
       await ask(gateMirror({ key: c.key, labels: ['operator-directed', 'standalone'] }), ...intake(c.key), '--decision', '9', '--words', WORDS);
       expect(out.join('\n')).not.toContain(c.returned);
       expect(out.join('\n')).not.toMatch(/approved/);
-      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(out.at(-2) ?? '')?.[1];
+      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(lead().at(-2) ?? '')?.[1];
       expect(id).toBeDefined();
-      expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
-      expect(queued()).toMatchObject([{ key: c.key, verb: 'INTAKE', to_v: 'v1.1.3', state: 'open', evidence: { operator: id } }]);
+      expect(lead().at(-1)).toBe('REQ Q-v1.1.3-0001');
+      expect(queued().at(-1)).toMatchObject({ key: c.key, verb: 'INTAKE', to_v: 'v1.1.3', evidence: { operator: id } });
       expect(operatorRows().find((o) => o.id === c.approval_record)).toMatchObject({ kind: 'out-of-version', keys: [c.key] });
     });
 
@@ -1309,19 +1365,20 @@ describe('a request for operator work carries the operator\'s words', () => {
       await ask(gateMirror(operatorDirected, { key: 'ACME-3' }), ...intake('ACME-3'));
       expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
       await ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9', '--words', WORDS);
-      expect(out.at(-1)).toBe('REQ Q-v1.1.3-0002');
+      expect(lead().at(-1)).toBe('REQ Q-v1.1.3-0002');
     });
   });
 
   describe('a words record on file is not cited at the request: the ask files plain', () => {
-    const record = (key: string, kind: string, from: string, to: string, words = WORDS) =>
-      run('operator', 'decision', 'v1.1.3', '--decision', '9', '--keys', key, '--op', kind, '--from', from, '--to', to, '--words', words);
+    const record = async (key: string, kind: string, from: string, to: string, words = WORDS) => {
+      const ctx = ctxFor('v1.1.3');
+      engineMod.operatorDecision(ctx, {
+        decision: '9', keys: [key], op: kind, from_v: from === 'backlog' ? null : from, to_v: to === 'backlog' ? null : to,
+        verbatim: words, ...engineMod.decisionWords(ctx, '9', words),
+      });
+    };
     const queued = () => (existsSync(requestsFile()) ? readFileSync(requestsFile(), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>) : []);
     const lastId = () => String(operatorRows().at(-1)?.id);
-    const quietJira = () => {
-      vi.mocked(request).mockReset();
-      vi.mocked(request).mockImplementation((async () => ({ fields: { labels: [] } })) as never);
-    };
 
     it('files with no --decision, prints no OPERATOR line, names no record and records no operator row', async () => {
       await declared();
@@ -1417,8 +1474,8 @@ describe('a request for operator work carries the operator\'s words', () => {
       const id = lastId();
       const rows = operatorRows().length;
       await ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9', '--words', WORDS);
-      expect(out.at(-2)).toContain(`OPERATOR ${id} (decision 9, the operator's words)`);
-      expect(queued()).toMatchObject([{ key: 'ACME-1', evidence: { operator: id } }]);
+      expect(lead().at(-2)).toContain(`OPERATOR ${id} (decision 9, the operator's words)`);
+      expect(queued().at(-1)).toMatchObject({ key: 'ACME-1', evidence: { operator: id } });
       expect(operatorRows()).toHaveLength(rows);
     });
 
@@ -1455,11 +1512,10 @@ describe('a request for operator work carries the operator\'s words', () => {
       await declared();
       decisionFile();
       await record('ACME-2', 'add', 'backlog', 'v1.1.3');
-      quietJira();
       await ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9', '--words', WORDS);
-      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(out.at(-2) ?? '')?.[1];
+      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(lead().at(-2) ?? '')?.[1];
       expect(id).toBeDefined();
-      expect(queued()).toMatchObject([{ key: 'ACME-1', evidence: { operator: id } }]);
+      expect(queued().at(-1)).toMatchObject({ key: 'ACME-1', evidence: { operator: id } });
     });
   });
 
@@ -1492,16 +1548,16 @@ describe('a request for operator work carries the operator\'s words', () => {
       const m = gateMirror({ key: 'ACME-9953' }, { key: 'ACME-9932' });
       await ask(m, ...intake('ACME-9953'), '--required-by', 'ACME-9914');
       await ask(m, ...intake('ACME-9953'), '--decision', '9', '--words', WORDS);
-      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(out.at(-3) ?? '')?.[1];
+      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(lead().at(-3) ?? '')?.[1];
       expect(id).toBeDefined();
-      expect(out.slice(-2)).toEqual(['WITHDRAWN Q-v1.1.3-0001 (withdrawn:' + id + ')', 'REQ Q-v1.1.3-0002']);
-      expect(queuedRows().at(-1)).toMatchObject({ state: 'open', evidence: { follow_up_of: 'ACME-9914', remainder: true, operator: id } });
+      expect(lead().slice(-2)).toEqual(['WITHDRAWN Q-v1.1.3-0001 (withdrawn:' + id + ')', 'REQ Q-v1.1.3-0002']);
+      expect(queuedRows().at(-1)).toMatchObject({ state: expect.stringMatching(/^ruled:/), evidence: { follow_up_of: 'ACME-9914', remainder: true, operator: id, operator_record: id } });
       await ask(m, ...intake('ACME-9932'));
       await ask(m, ...intake('ACME-9932'), '--decision', '9', '--words', WORDS);
-      const id2 = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(out.at(-3) ?? '')?.[1];
+      const id2 = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(lead().at(-3) ?? '')?.[1];
       expect(id2).toBeDefined();
-      expect(queuedRows().at(-1)).toMatchObject({ state: 'open', evidence: { operator: id2 } });
-      expect(Object.keys(queuedRows().at(-1)?.evidence ?? {})).toEqual(['operator']);
+      expect(queuedRows().at(-1)).toMatchObject({ state: expect.stringMatching(/^ruled:/), evidence: { operator: id2 } });
+      expect(Object.keys(queuedRows().at(-1)?.evidence ?? {}).sort()).toEqual(['operator', 'operator_record']);
     });
 
     it('--required-by is refused for itself, a non-key, or evidence naming another parent', async () => {
@@ -2140,6 +2196,118 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
     it('negative control: no chief inbox resolved passes silently', async () => {
       await chiefSign('K-1', specFile('K-1-gate.md', null));
       expect(rowsOf('spec')).toHaveLength(1);
+    });
+  });
+});
+
+describe('8420 a placement decision applies its Jira change in the step that records it', () => {
+  const WORDS = 'Approved one more round';
+  const vf = () => join(root, 'verbatim.txt');
+  const dirOf = () => ctxFor('R1').dir;
+  const fileRows = (name: string) => readFileSync(join(dirOf(), name), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
+  const operatorCount = () => fileRows('operator.jsonl').length;
+  const lastRuling = () => fileRows('rulings.jsonl').at(-1) as { authority: { kind: string; ref: string } };
+  const decisionFile = () => {
+    mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
+    writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), `Operator, verbatim:\n\n"${WORDS}"\n`);
+  };
+  const decision = (key: string, ...a: string[]) => run('operator', 'decision', 'R1', '--decision', '1', '--keys', key, ...a, '--verbatim-file', vf());
+  const driftOut = async () => {
+    process.exitCode = undefined;
+    out.length = 0;
+    await run('drift', 'R1', '--mirror-root', join(root, 'mirror'));
+  };
+  let held: Held;
+  let said: string[];
+
+  beforeEach(async () => {
+    stubJiraHost();
+    held = jiraHolds();
+    said = [];
+    vi.spyOn(console, 'error').mockImplementation((s: unknown) => { said.push(String(s)); });
+    await run('operator', 'declare', 'R1', '--versions', 'v1,v2', '--decision', '106', '--verbatim-file', vf());
+    writeMirror({ key: 'K-1', fixVersions: [] }, { key: 'K-2', fixVersions: [] });
+    out.length = 0;
+  });
+
+  it('A2 an add lands the key, the ruling cites the O-row, and drift prints no row', async () => {
+    await decision('K-1', '--op', 'add', '--from', 'backlog', '--to', 'v1');
+    expect(out).toEqual([expect.stringMatching(/^O-R1-\d+ recorded; cite it as/), expect.stringMatching(/^APPLIED O-R1-\d+ K-1 R-R1-0001$/)]);
+    expect(held.get('K-1')).toEqual(['v1']);
+    const oId = /^(O-R1-\d+) /.exec(out[0])?.[1];
+    expect(lastRuling().authority).toMatchObject({ kind: 'operator', ref: oId });
+    expect(process.exitCode).toBeUndefined();
+    await driftOut();
+    expect(out).toEqual(['DRIFT R1: 0 rows']);
+  });
+
+  it('A1 a rejected PUT prints UNAPPLIED with the error, exits 2, keeps the O-row and the chain, and drift lists the key', async () => {
+    held = jiraHolds(new Map(), { failPut: true });
+    const before = operatorCount();
+    await decision('K-1', '--op', 'add', '--from', 'backlog', '--to', 'v1');
+    expect(process.exitCode).toBe(2);
+    expect(said.join('\n')).toMatch(/^UNAPPLIED O-R1-\d+ K-1 .*500 boom$/m);
+    expect(said.join('\n')).toMatch(/^hint: fix the cause, then jira release decision-apply R1 O-R1-\d+; jira release drift R1 lists it$/m);
+    expect(operatorCount()).toBe(before + 1);
+    expect(engineMod.chainFault(ctxFor('R1'))).toBeUndefined();
+    await driftOut();
+    expect(out).toEqual([expect.stringMatching(/^DRIFT O-R1-\d+ K-1 add backlog→v1 jira=none /), 'DRIFT R1: 1 rows']);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('decision-apply applies the unapplied row and prints each WILL line before its outcome', async () => {
+    const o = engineMod.operatorDecision(ctxFor('R1'), { decision: '1', keys: ['K-1'], op: 'add', from_v: null, to_v: 'v1', verbatim: 'R = v1 + v2' });
+    await run('decision-apply', 'R1', o.id);
+    expect(out).toEqual([`WILL ${o.id} K-1 jira=none → add backlog→v1`, expect.stringMatching(new RegExp(`^APPLIED ${o.id} K-1 R-R1-0001$`))]);
+    expect(held.get('K-1')).toEqual(['v1']);
+    out.length = 0;
+    await run('decision-apply', 'R1', o.id);
+    expect(out).toEqual([expect.stringMatching(new RegExp(`^APPLIED ${o.id} K-1 R-R1-0001$`))]);
+  });
+
+  it('A7 request --decision --words applies the key in the same command and writes one request citing the O-row twice', async () => {
+    decisionFile();
+    await run('request', 'R1', '--verb', 'INTAKE', '--key', 'K-2', '--to', 'v1', '--why', 'the operator asked', '--decision', '9', '--words', WORDS);
+    expect(held.get('K-2')).toEqual(['v1']);
+    const oId = /^OPERATOR (O-R1-\d+) /.exec(out[0])?.[1];
+    expect(out.at(-1)).toMatch(new RegExp(`^APPLIED ${oId} K-2 R-R1-0001$`));
+    const asks = new Set(fileRows('requests.jsonl').filter((r) => r['key'] === 'K-2').map((r) => r['req']));
+    expect(asks.size).toBe(1);
+    expect(fileRows('requests.jsonl').at(0)).toMatchObject({ evidence: { operator: oId, operator_record: oId } });
+  });
+
+  it('A13 a keep and a none decision touch no Jira, take no lease and write no run doc', async () => {
+    vi.mocked(request).mockClear();
+    await decision('K-1', '--op', 'keep', '--from', 'v1', '--to', 'v1');
+    await decision('K-2', '--op', 'none');
+    expect(vi.mocked(request)).not.toHaveBeenCalled();
+    expect(existsSync(join(dirOf(), 'rm-runs'))).toBe(false);
+    expect(process.exitCode).toBeUndefined();
+    expect(out.filter((l) => /^(APPLIED|UNAPPLIED|WILL) /.test(l))).toEqual([]);
+  });
+
+  it('A20 a DISCHARGE request with words records and queues as before and runs nothing', async () => {
+    decisionFile();
+    await run('request', 'R1', '--verb', 'DISCHARGE', '--key', 'K-2', '--from', 'v1', '--to', 'v1', '--why', 'resolved', '--decision', '9', '--words', WORDS);
+    expect(out.some((l) => l.startsWith('OPERATOR '))).toBe(true);
+    expect(out.some((l) => /^(APPLIED|UNAPPLIED) /.test(l))).toBe(false);
+    expect(existsSync(join(dirOf(), 'rm-runs'))).toBe(false);
+    expect(process.exitCode).toBeUndefined();
+    expect(vi.mocked(request).mock.calls.some((c) => c[0] === 'PUT')).toBe(false);
+  });
+
+  describe.skipIf(process.platform !== 'linux')('A12 with the test-run guard armed', () => {
+    it('operator decision, request --decision --words and decision-apply are refused before any O-row or Jira post', async () => {
+      vi.stubEnv('JIRA_BASE_URL', '');
+      vi.stubEnv('HIMMEL_REAL_STATE_ASSUME_STATION', '1');
+      decisionFile();
+      const before = operatorCount();
+      vi.mocked(request).mockClear();
+      await expect(decision('K-1', '--op', 'add', '--from', 'backlog', '--to', 'v1')).rejects.toThrow(/refused/);
+      await expect(run('request', 'R1', '--verb', 'INTAKE', '--key', 'K-2', '--to', 'v1', '--why', 'the operator asked for it', '--decision', '9', '--words', WORDS)).rejects.toThrow(/refused/);
+      await expect(run('decision-apply', 'R1', 'O-R1-0002')).rejects.toThrow(/refused/);
+      expect(operatorCount()).toBe(before);
+      expect(vi.mocked(request).mock.calls.some((c) => c[0] === 'PUT' || c[0] === 'POST')).toBe(false);
     });
   });
 });

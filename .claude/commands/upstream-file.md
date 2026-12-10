@@ -67,6 +67,14 @@ untouched) — reframing the finding as a documented follow-up to that PR, in
 the filing's own title, is the difference between "gets triaged" and "closed
 as unclear". A dupe-gate that only produces counts has not been run.
 
+**The gate ends with the helper.** Run
+`bash scripts/lib/outside-issue-search.sh --repo <owner>/<repo> --ticket <KEY> --query "<keywords from the title>"`,
+read the hits it lists, then record the action they call for with `--action`. Under this gate a live
+match is recorded with `--action link` and the roster row `dupe of <url>`, never `--action comment`:
+we never comment on the existing thread. A no-match item is recorded `new` (the helper does that when
+it finds no hit). The `guard-outside-issue-create.sh` hook refuses the filing in §6 without a fresh
+`new` record whose query shares a keyword with the title.
+
 **Check the target repo/area's merged-author share before drafting a PR.**
 `gh pr list` has no `author_association` JSON field, and `--search "<path>"`
 matches PR title/body text, not changed files — neither does what it looks
@@ -313,7 +321,10 @@ after publication as redundant defense only.
   without it). `--head <user>:<branch>` takes the fork's OWNER login, not an
   organization — it does not accept an organization as `<user>`.
 - File issue-form items: `gh issue create --repo <upstream> --title "<title>"
-  --body-file <path>` (same body-via-file rule as PRs). Advisory-form items are
+  --body-file <path>` (same body-via-file rule as PRs). Give a literal `--repo`
+  and a literal `--title` with real keywords: the create is refused without a
+  fresh `new` record from the §1 helper that shares a keyword with that title.
+  Advisory-form items are
   NOT filed here — step 3 only drafts the advisory and hands the operator the
   submit command.
 - **Impact-first body, user-facing prose** (this template, in order):

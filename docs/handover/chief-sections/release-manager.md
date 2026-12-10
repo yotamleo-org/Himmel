@@ -169,7 +169,11 @@ release is declared (`jira release state <R>` prints a status other than
   request. `--verbatim-file <f>` is the legacy form, exactly one of the two: it
   stores the file unchecked, without `words: 1`, and the RM reads it as before.
   The writer refuses inside any worker the chief spawned. A bare decision number
-  authorizes nothing.
+  authorizes nothing. A placement decision (`add`, `remove`, `move`) applies in
+  the same command, so the chief files no request after it. On exit 2 read the
+  `UNAPPLIED` reason, wait out a held lease or fix the cause, then run
+  `jira release decision-apply <R> <O-id>`; `jira release drift <R>` lists what is
+  still unapplied.
 - **Declaring a release and freezing a baseline are operator acts**, done by
   you on an operator decision: `jira release operator declare <R> --versions
   <current>,<next> --decision <n> --verbatim-file <f>` (mode `observe` by

@@ -146,7 +146,8 @@ PR=""
 CONTEXT_FILE=""
 FULL=0
 ctx_tmp=""
-trap '[ -z "$ctx_tmp" ] || rm -f "$ctx_tmp"' EXIT
+ps_md=""
+trap '[ -z "$ctx_tmp" ] || rm -f "$ctx_tmp"; [ -z "${ps_md:-}" ] || rm -f "$ps_md"' EXIT
 while [ $# -gt 0 ]; do
     case "$1" in
         --head)
@@ -656,6 +657,37 @@ write_round_scope() {
 }
 if [ -n "$PR" ]; then write_round_scope pr-diff "$PR"; else write_round_scope panel-first-pass ""; fi
 if [ -z "$PR" ] && [ "$panel_ran" -eq 1 ] && [ "${panel_rc:-1}" -eq 0 ]; then give_back_unanswered || :; fi
+
+prefilter_shadow() {
+    ps_script="$HIMMEL_ROOT/scripts/cr/prefilter-rerank.py"
+    [ -f "$ps_script" ] || return 0
+    [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ] || [ -n "${HIMMEL_CR_PREFILTER_SHADOW_LOG:-}" ] || return 0
+    ps_dir="${HIMMEL_CR_PREFILTER_DIR:-$HOME/.himmel/models/cr-prefilter}"
+    ps_stub=""
+    if [ -f "$ps_dir/model_int8.onnx" ] && [ -f "$ps_dir/tokenizer.json" ]; then :
+    elif [ "${HIMMEL_CR_PREFILTER_BACKEND:-}" = stub ] && [ -f "$ps_dir/stub_weights.json" ]; then ps_stub=1
+    else return 0
+    fi
+    command -v python3 >/dev/null 2>&1 || return 0
+    . "$HIMMEL_ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
+    [ -n "${_TIMEOUT_BIN:-}" ] || return 0
+    ps_limit="${HIMMEL_CR_PREFILTER_TIMEOUT:-60}"
+    case "$ps_limit" in ''|*[!0-9]*) ps_limit=60 ;; esac
+    [ "$ps_limit" -ge 1 ] || ps_limit=60
+    [ "$ps_limit" -le 300 ] || ps_limit=300
+    ps_log="${HIMMEL_CR_PREFILTER_SHADOW_LOG:-$HOME/.himmel/state/cr-prefilter-shadow.jsonl}"
+    ps_md="$(mktemp -t cr-prefilter-md.XXXXXX)" || { ps_md=""; return 0; }
+    mkdir -p "$(dirname "$ps_log")" || return 0
+    printf '%s\n' "$panel_findings" > "$ps_md" || { rm -f "$ps_md"; ps_md=""; return 0; }
+    ps_rc=0
+    "$_TIMEOUT_BIN" -k 5 "$ps_limit" python3 -I "$ps_script" --panel-markdown "$ps_md" --output-jsonl /dev/null \
+        --shadow-log "$ps_log" --model-dir "$ps_dir" --repo "${review_root:-$HIMMEL_ROOT}" --head "$HEAD_SHA" \
+        ${PR:+--pr "$PR"} ${ps_stub:+--backend stub} >/dev/null 2>&1 </dev/null || ps_rc=$?
+    [ "$ps_rc" -eq 0 ] || echo "panel-first-pass: prefilter shadow scoring skipped (rc=$ps_rc); the findings are unchanged" >&2
+    rm -f "$ps_md"; ps_md=""
+    return 0
+}
+if [ "$panel_ran" -eq 1 ] && [ -n "$panel_findings" ]; then prefilter_shadow || :; fi
 
 tag_round=0
 case "${scope_kind:-}" in

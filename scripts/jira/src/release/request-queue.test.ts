@@ -438,6 +438,15 @@ describe('a request names the operator\'s words', () => {
     expect(got.request.why).toBe(`the operator asked for one more round (operator words: ${got.operator.id})`);
   });
 
+  it('8420 with pointer the evidence also carries operator_record, and without it the evidence is as before', async () => {
+    await setup();
+    decisionFile();
+    const plain = requestWithWords(ctx(), ask, { decision: '9', words: WORDS });
+    expect(plain.request.evidence).not.toHaveProperty('operator_record');
+    const pointed = requestWithWords(ctx(), { ...ask, to_v: 'v2' }, { decision: '9', words: WORDS, pointer: true });
+    expect(pointed.request.evidence).toMatchObject({ operator: pointed.operator.id, operator_record: pointed.operator.id });
+  });
+
   it('a retry reuses the O- row', async () => {
     await setup();
     decisionFile();

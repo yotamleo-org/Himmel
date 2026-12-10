@@ -115,6 +115,7 @@ The chief writes the request and sends `REQ <id>`. Then:
    under that record, and any newer operator word on the key, in any version,
    keeps the restore refused. A key whose current ruling is an RM ruling is
    moved as an ordinary RM move.
+   A placement operator decision applies in the same command: `release operator decision` (and `release request --decision --words` for an INTAKE or REVERSION) files the request and runs the ruling, so the chief files nothing after it. Exit 2 with `UNAPPLIED <O-id> <key> <reason>` means the O-record stands and the key is not confirmed in Jira; `release drift` lists it. Read the reason and follow the printed `hint:`: for a held lease, a Jira error or an unreadable Jira, fix the cause and run `jira release decision-apply <R> <O-id>` (also for a go-answer row); for `moved`, `displaced` or a version outside the release, record a new decision instead.
 3. `release apply <R> <R-id>` — writes Jira, reads it back, records `applied`,
    posts the receipt comment, records `receipted`, and prints the RULING line.
    Re-run it after any failure: it is idempotent and never posts twice.

@@ -1114,4 +1114,35 @@ check "11407 TR3 fixture: the replaced record reads bad" "$(wt11407 gen "$N9doc1
 nx11277 tr3bad-11407 "$A11277" tr3baddst-11407
 check "11407 TR3 state=bad: NONCE-UNKNOWN as today" "$RC11277 $(shape11277 "$S11277" N9)" "0 N9:NONCE-UNKNOWN"
 rel11277
+os_stub="$tmp/orphan-scan-stub.sh"
+# shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
+printf '%s\n' '#!/usr/bin/env bash' 'echo "$*" >> "$OS_ARGS"' '[ -z "$OS_OUT" ] || printf "%s\n" "$OS_OUT"' 'exit "${OS_RC:-0}"' > "$os_stub"
+chmod +x "$os_stub"
+export OS_ARGS="$tmp/orphan-scan.args"
+os_a='# orphan session DEMO-2-N2-beta-2026-01-01 not in the fleet list'
+os_b='# orphan pr 12 no listed worker holds DEMO-3'
+os_run() {
+    mkq "$1" "$q_new"
+    [ "${2:-}" = nomanifest ] || printf '{"schema":1,"workers":[]}\n' > "$root/tester/$1/DEMO-nextleg-${today}B-chief.fleet.json"
+    : > "$OS_ARGS"
+    CHIEF_ORPHAN_SCAN="$os_stub" run91 "$1"
+}
+OS_OUT="$os_a
+$os_b" OS_RC=0 os_run os11087a
+check "11087 a scan with two orphan lines: next exits 0" "$rc91" "0"
+check "11087 the HANDOFF has one Untracked section" "$(grep -c '^## Untracked sessions and PRs$' "$(ow_handoff os11087a)")" "1"
+check "11087 the HANDOFF carries both orphan lines of that run" "$(grep -cxF -e "- $os_a" -e "- $os_b" "$(ow_handoff os11087a)")" "2"
+check "11087 the scan got the manifest beside the doc and the predecessor session as --self" "$(cat "$OS_ARGS")" "--fleet $root/tester/os11087a/DEMO-nextleg-${today}B-chief.fleet.json --self DEMO-nextleg-${today}B-chief --repo $fixture_repo"
+check "11087 a complete scan writes no incomplete note" "$(grep -c 'did not complete' "$(ow_handoff os11087a)")" "0"
+OS_OUT="$os_a" OS_RC=3 os_run os11087b
+check "11087 a partial scan (exit 3) still hands over" "$rc91" "0"
+check "11087 a partial scan keeps its lines in the HANDOFF" "$(grep -cxF -e "- $os_a" "$(ow_handoff os11087b)")" "1"
+check "11087 and says the scan did not complete" "$(grep -c 'The scan did not complete (exit 3)' "$(ow_handoff os11087b)")" "1"
+OS_OUT="" OS_RC=3 os_run os11087c
+check "11087 a partial scan with no line says it found nothing" "$(grep -c 'orphan scan did not complete (exit 3) and found nothing' "$(ow_handoff os11087c)")" "1"
+OS_OUT="" OS_RC=0 os_run os11087d
+check "11087 a clean scan writes no Untracked section" "$(grep -c '^## Untracked' "$(ow_handoff os11087d)")" "0"
+OS_OUT="$os_a" OS_RC=0 os_run os11087e nomanifest
+check "11087 no manifest beside the doc: the scan is not run" "$(wc -c < "$OS_ARGS" | tr -d ' ')/$(grep -c '^## Untracked' "$(ow_handoff os11087e)")" "0/0"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

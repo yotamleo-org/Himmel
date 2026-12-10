@@ -300,6 +300,8 @@ export interface RmRunOptions {
   pid?: number;
   /** Called once the judge answers or fails: how many requests it was asked and how long it took (decision 815). */
   onJudge?: (requests: number, ms: number) => void;
+  /** Claim only requests on these keys; a request on any other key is left as it is. */
+  onlyKeys?: string[];
 }
 
 export function rmRunSummary(release: string, lines: string[]): string | null {
@@ -354,7 +356,7 @@ export async function rmRun(ctx: Ctx, judge: Judge, o: RmRunOptions = {}): Promi
     }
     const seen = new Set<string>();
     const claimed: RequestRow[] = [];
-    for (const q of claim(rctx)) {
+    for (const q of claim(rctx, o.onlyKeys)) {
       if (seen.has(q.key)) unclaim(rctx, q.req);
       else { seen.add(q.key); claimed.push(q); }
     }

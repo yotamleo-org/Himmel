@@ -517,3 +517,40 @@ describe('10944 apply asks the dispatcher about a ticket admitted into current',
     expect(got.note).toContain(`readiness on ${KEY}: the readiness comment failed: comment down`);
   });
 });
+
+describe('8420 C3 claim takes onlyKeys', () => {
+  const rows = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified;
+  const next = { ...rmEnv, HIMMEL_RM_DOC: '/abs/b.md' };
+  const ask = (key: string, to_v: string) => request(ctx(), { verb: 'INTAKE', key, from_v: null, to_v, why: 'w', evidence: {}, from: 'console' });
+
+  it('C3 claim(ctx, []) claims nothing, and claim(ctx, [K-1]) claims only K-1 and writes no K-9 row', async () => {
+    await setup();
+    const stale = ask('K-9', 'v1');
+    claim(ctx(rmEnv));
+    leaseRelease(ctx(rmEnv));
+    leaseAcquire(ctx(next), { expectEpoch: 1, doc: '/abs/b.md', session: 'b' });
+    const k1 = ask('K-1', 'v1');
+    const k9 = ask('K-9', 'v2');
+    const before = rows().length;
+    const k9Before = rows().filter((r) => r.key === 'K-9').length;
+    expect(claim(ctx(next), [])).toEqual([]);
+    expect(rows().length).toBe(before);
+    expect(claim(ctx(next), ['K-1']).map((r) => r.req)).toEqual([k1.req]);
+    expect(rows().length).toBe(before + 1);
+    const latest = (req: string) => rows().filter((r) => r.req === req).at(-1)?.state;
+    expect(latest(k1.req)).toBe('claimed:2');
+    expect(latest(k9.req)).toBe('open');
+    expect(latest(stale.req)).toBe('claimed:1');
+    expect(rows().filter((r) => r.key === 'K-9').length).toBe(k9Before);
+  });
+
+  it('claim without onlyKeys claims every open and stale request, as at the base', async () => {
+    await setup();
+    const stale = ask('K-9', 'v1');
+    claim(ctx(rmEnv));
+    leaseRelease(ctx(rmEnv));
+    leaseAcquire(ctx(next), { expectEpoch: 1, doc: '/abs/b.md', session: 'b' });
+    const k1 = ask('K-1', 'v1');
+    expect(claim(ctx(next)).map((r) => r.req).sort()).toEqual([k1.req, stale.req].sort());
+  });
+});
