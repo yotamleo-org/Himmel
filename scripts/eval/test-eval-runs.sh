@@ -418,9 +418,9 @@ crow rpartial 0.10 partial
 crow rbase 0.80 "" '{"baseline":true}'
 crow r15 0.80
 crow r16 0.79
-jq -c --slurp 'to_entries[] | .key as $i | .value | .ts = (if $i < 14 then "2025-01-\(10 + $i)T00:00:00Z" elif $i == 14 then "2025-02-01T00:00:00Z" elif $i == 15 then "2025-01-03T00:00:00Z" else "2026-12-0\($i - 15)T00:00:00Z" end)' "$E" > "$E.dated" && mv "$E.dated" "$E"
+{ jq -c --slurp 'to_entries[] | .key as $i | .value | .ts = (if $i < 14 then "2025-01-\(10 + $i)T00:00:00Z" elif $i == 14 then "2025-02-01T00:00:00Z" elif $i == 15 then "2025-01-03T00:00:00Z" else "2026-12-0\($i - 15)T00:00:00Z" end)' "$E" > "$E.dated" && mv "$E.dated" "$E"; } || fail "archive fixture rows not dated"
 for ev in retrieval-eval answer-ab; do python3 "$LIB" append --ledger "$E" --eval "$ev" --run-id "old-$ev" --source s --config-json "$ACFG" --metrics-json '{"m":1}' --status partial >/dev/null 2>&1 || fail "archive fixture row old-$ev not written"; done
-jq -c 'if .eval == "retrieval-eval" or .eval == "answer-ab" then .ts = "2025-01-01T00:00:00Z" else . end' "$E" > "$E.dated" && mv "$E.dated" "$E"
+{ jq -c 'if .eval == "retrieval-eval" or .eval == "answer-ab" then .ts = "2025-01-01T00:00:00Z" else . end' "$E" > "$E.dated" && mv "$E.dated" "$E"; } || fail "archive fixture old rows not re-dated"
 snap() {
   local out rc
   out="$(python3 "$CMP" qmd-quality --ledger "$E" --thresholds "$TH" "$@" 2>&1)"; rc=$?
