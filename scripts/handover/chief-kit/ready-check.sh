@@ -1665,6 +1665,86 @@ pr_merge_base() {
     [ -z "$pr_mb_err" ]
 }
 
+# shellcheck disable=SC2016  # python program text
+C7B_READER='import json, os, subprocess, sys
+sys.path.insert(0, sys.argv[1])
+import pr_remainder
+head = sys.argv[2]
+def at_head(rel):
+    return subprocess.run(["git", "cat-file", "-e", "%s:%s" % (head, rel)], stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+bar = pr_remainder.pr_proof_bar(sys.stdin.read(), at_head)
+paths = []
+for proof in bar["proofs"]:
+    m = pr_remainder.REPO_PATH_RE.match(next((t for t in proof["command"].split() if pr_remainder.REPO_PATH_RE.match(t)), ""))
+    if m and not any(c in m.group(1) for c in "$*?{"):
+        rel = os.path.normpath(m.group(1))
+        if not rel.startswith("..") and rel not in paths:
+            paths.append(rel)
+print(json.dumps({"applies": bar["applies"], "problems": bar["problems"], "proofs": bar["proofs"], "paths": paths}))'
+check_proof_bar() {
+    local h7b anchor out rc=0 probs="" lint_out lint_rc=0 p live_rc
+    if ! printf '%s\n' "${cov_body:-}" | grep -qiE 'owed[[:space:]]*(→|->)[[:space:]]*proof'; then
+        return 0
+    fi
+    h7b="${SHA:-${cov_head:-}}"
+    if [ -z "$h7b" ]; then
+        echo "[FAIL] 7b. proof bar not checked (cannot read the PR head)"
+        mark_fail
+        return 0
+    fi
+    if [ "$ONLY7" -eq 0 ]; then
+        if ! pr_fetch; then
+            echo "[FAIL] 7b. proof bar not checked ($pr_mb_err)"
+            mark_fail
+            return 0
+        fi
+    elif ! git cat-file -e "$h7b^{commit}" 2>/dev/null \
+        && { ! pr_mb_git fetch -q origin "refs/pull/$PR/head" 2>/dev/null || ! git cat-file -e "$h7b^{commit}" 2>/dev/null; }; then
+        echo "[FAIL] 7b. proof bar not checked (cannot fetch PR head $h7b)"
+        mark_fail
+        return 0
+    fi
+    anchor="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}"
+    out=$(printf '%s' "$cov_body" | python3 -I -c "$C7B_READER" "$anchor/scripts/lib" "$h7b" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc FAILs item 7b below
+    if [ "$rc" -ne 0 ] || ! printf '%s' "$out" | jq -e '.applies' >/dev/null 2>&1; then
+        echo "[FAIL] 7b. proof bar not checked (the anchor's scripts/lib/pr_remainder.py gave no proof bar)"
+        mark_fail
+        return 0
+    fi
+    probs=$(printf '%s' "$out" | jq -r '.problems[]')
+    lint_out=$(printf '%s' "$out" | jq -c '{proofs: .proofs}' | python3 -I "$SELF_DIR/proof-bar-lint.py" 2>/dev/null) || lint_rc=$?  # swallow-ok: rc 1 is the problems, a higher rc FAILs below
+    if [ "$lint_rc" -gt 1 ]; then
+        echo "[FAIL] 7b. proof bar not checked (proof-bar-lint.py exited $lint_rc)"
+        mark_fail
+        return 0
+    fi
+    [ -z "$lint_out" ] || probs="${probs:+$probs
+}$lint_out"
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        git cat-file -e "$h7b:$p" 2>/dev/null || continue
+        live_rc=0
+        bash "$SELF_DIR/../../testing/check-live-caller.sh" "$h7b" "$p" >/dev/null 2>&1 || live_rc=$?  # swallow-ok: rc 1 is no live caller and rc 2 cannot judge, both are problems
+        case "$live_rc" in
+            0) ;;
+            1) probs="${probs:+$probs
+}Proof-command path $p has no live caller at the head" ;;
+            *) probs="${probs:+$probs
+}Proof-command path $p: check-live-caller.sh exited $live_rc" ;;
+        esac
+    done <<EOF
+$(printf '%s' "$out" | jq -r '.paths[]')
+EOF
+    if [ -z "$probs" ]; then
+        echo "[PASS] 7b. proof bar: every owed → proof unit has distinct command, pass and fail lines, a command script with a live caller and no known tautology"
+    else
+        echo "[FAIL] 7b. proof bar: $(printf '%s\n' "$probs" | paste -sd ';' - | sed 's/;/; /g')"
+        mark_fail
+    fi
+}
+check_proof_bar
+
 if [ "$ONLY7" -eq 0 ]; then
 plug_prev=""
 plug_prev_ok=1
@@ -2576,6 +2656,171 @@ check_partial_remainder() {
     fi
 }
 check_partial_remainder
+
+# shellcheck disable=SC2016  # awk program text
+C17B_PARSER_AWK='
+function arm(l) { return match(l, /^[[:space:]]*[-A-Za-z0-9=*|[:space:]]+\)/) && substr(l, RSTART, RLENGTH) ~ /--[a-z]/ }
+function parser(l) { return l ~ /add_argument|getopts?|parseArgs|argparse|\.option\(/ || arm(l) }
+function has_flag(l, f,   i, rest, pre, post) {
+    rest = l
+    while ((i = index(rest, f)) > 0) {
+        pre = (i == 1) ? "" : substr(rest, i - 1, 1)
+        post = substr(rest, i + length(f), 1)
+        if (pre !~ /[A-Za-z0-9-]/ && post !~ /[A-Za-z0-9-]/) return 1
+        rest = substr(rest, i + length(f))
+    }
+    return 0
+}'
+# shellcheck disable=SC2016  # awk program text
+C17B_FLAGS_AWK="$C17B_PARSER_AWK"'
+/^@@/ { h = 1; next }
+!h { next }
+{
+    c = substr($0, 1, 1)
+    if (c != "+" && c != "-") next
+    l = substr($0, 2)
+    if (match(l, /--long[= ]+[^ ]+/)) {
+        n = split(substr(l, RSTART, RLENGTH), t, /[= ]+/)
+        k = split(t[2], names, ",")
+        for (i = 1; i <= k; i++) { sub(/:+$/, "", names[i]); if (names[i] ~ /^[a-z][a-z0-9-]+$/) print c "--" names[i] }
+    }
+    if (!parser(l)) next
+    if (arm(l)) { match(l, /^[[:space:]]*[-A-Za-z0-9=*|[:space:]]+\)/); l = substr(l, RSTART, RLENGTH) }
+    while (match(l, /--[a-z][a-z0-9-]+/)) { print c substr(l, RSTART, RLENGTH); l = substr(l, RSTART + RLENGTH) }
+}'
+# shellcheck disable=SC2016  # awk program text
+C17B_SELFUSE_AWK="$C17B_PARSER_AWK"'
+/^[[:space:]]*(#|\/\/)/ { next }
+parser($0) { next }
+/echo|printf|print\(|help=|usage/ { next }
+has_flag($0, f) { found = 1 }
+END { exit !found }'
+# shellcheck disable=SC2016  # awk program text
+C17B_REMAINING_AWK='
+f && /^[[:space:]]*#/ { f = 0 }
+tolower($0) ~ /^[[:space:]>*#-]*remaining:/ { f = 1; h = ($0 ~ /^[[:space:]]*#/ && tolower($0) ~ /remaining:[[:space:]]*$/) }
+f && !h && /^[[:space:]]*$/ { f = 0 }
+f'
+C17B_ACCUM_RE='(^|[^a-z0-9])(accumulat[a-z]*|shadow[- ]?(log|eval|rows?|runs?|scor[a-z]*)|collect[a-z]* (rows|samples|data|telemetry)|telemetry rows|cutover once|after .* rows)([^a-z0-9]|$)'
+C17B_PROSE_RE='\.(md|txt|rst|adoc|tsv|csv)$|^(docs|handovers)/|^scripts/eval/prose-ablation/|^scripts/observability/ledgers\.json$|(^|/)(fixtures|testdata|node_modules)/'
+check_modified_wiring() {
+    local rows st a b new old p flag flag_re seam_re named="" t1=0 t2=0 bad="" eligible="" ann rem_acc proof_cmds
+    local test_re diff_out added removed newflags cands cand cand_n g_rc ok lc_rc ua_rc ua_out targets tgt
+    [ "$ONLY7" -eq 0 ] || return 0
+    if ! pr_merge_base; then
+        echo "[FAIL] 17b. modified-script wiring not checked ($pr_mb_err)"
+        [ "$pr_mb_err" != "cannot read the merge-base with origin/main" ] || pr_mb_err=""
+        mark_fail
+        return 0
+    fi
+    if ! rows=$(git -c core.quotepath=off diff --name-status -M "$pr_mb"..."$SHA" 2>/dev/null); then  # swallow-ok: rc checked, a failure FAILs item 17b
+        echo "[FAIL] 17b. modified-script wiring not checked (cannot read the diff against the merge-base)"
+        mark_fail
+        return 0
+    fi
+    while IFS=$'\t' read -r st a b; do
+        case "$st" in M) new="$a"; old="$a" ;; R*) new="$b"; old="$a" ;; *) continue ;; esac
+        case "$new" in scripts/*.sh|scripts/*.py|scripts/*.mjs|scripts/*.js|scripts/*.ts) ;; *) continue ;; esac
+        eligible="$eligible$new"$'\t'"$old"$'\n'
+    done <<EOF
+$rows
+EOF
+    if [ -n "$eligible" ]; then
+        test_re=$(awk -F'\t' '$1 == "test" { print $2; exit }' "$SELF_DIR/../../lint/ticket-ref-allow.tsv" 2>/dev/null)  # swallow-ok: an empty row FAILs just below
+        if [ -z "$test_re" ]; then
+            echo "[FAIL] 17b. modified-script wiring not checked (no test row in scripts/lint/ticket-ref-allow.tsv)"
+            mark_fail
+            return 0
+        fi
+        eligible=$(printf '%s' "$eligible" | while IFS=$'\t' read -r p old; do
+            printf '%s\n' "$p" | grep -qE "$test_re|(^|/)(fixtures|testdata|node_modules)/" || printf '%s\t%s\n' "$p" "$old"
+        done)
+    fi
+    if [ -z "$eligible" ]; then
+        return 0
+    fi
+    ann=$(printf '%s\n' "$cov_body" | awk "$C17B_REMAINING_AWK")
+    rem_acc=$(printf '%s\n' "$ann" | tr '[:upper:]' '[:lower:]' | grep -E "$C17B_ACCUM_RE" || true)  # swallow-ok: no accumulation line is grep rc 1, which is the answer
+    proof_cmds=$(printf '%s\n' "$cov_body" | grep -iE '^[[:space:]]*([-*+]|[0-9]+[.)])?[[:space:]]*Proof-command:' || true)  # swallow-ok: no proof command is grep rc 1, which is the answer
+    printf '%s\n' "$cov_body" | grep -qiE 'owed[[:space:]]*(→|->)[[:space:]]*proof' && t1=1
+    [ "$CONTRACT" = no ] && [ -n "$rem_acc" ] && t2=1
+    while IFS=$'\t' read -r p old; do
+        [ -n "$p" ] || continue
+        if ! diff_out=$(git -c core.quotepath=off diff -U0 -M "$pr_mb"..."$SHA" -- "$old" "$p" 2>/dev/null); then  # swallow-ok: rc checked, a failure FAILs item 17b
+            bad="$bad
+       $p: cannot read its diff against the merge-base"
+            continue
+        fi
+        added=$(printf '%s\n' "$diff_out" | awk "$C17B_FLAGS_AWK" | sed -n 's/^+//p' | sort -u)
+        removed=$(printf '%s\n' "$diff_out" | awk "$C17B_FLAGS_AWK" | sed -n 's/^-//p' | sort -u)
+        newflags=$(comm -23 <(printf '%s\n' "$added" | sed '/^$/d') <(printf '%s\n' "$removed" | sed '/^$/d'))
+        if [ -n "$newflags" ]; then
+            ua_rc=0
+            ua_out=$(ADDED_UNWIRED_PR_BODY="$cov_body" bash "$SELF_DIR/../../testing/check-added-unwired.sh" "$SHA" "$p" 2>&1) || ua_rc=$?  # swallow-ok: rc 1 is unwired and rc 2 cannot judge, both FAIL below
+            if [ "$ua_rc" -ne 0 ]; then
+                bad="$bad
+       $p gains $(printf '%s' "$newflags" | paste -sd ' ' -) and ${ua_out:-cannot be judged (check-added-unwired.sh exited $ua_rc)}"
+                continue
+            fi
+            for flag in $newflags; do
+                flag_re="(^|[^A-Za-z0-9-])$flag([^A-Za-z0-9-]|\$)"
+                seam_re="(^|[^A-Za-z0-9_])[A-Z0-9_]*$(printf '%s' "${flag#--}" | tr 'a-z-' 'A-Z_')([^A-Za-z0-9_]|\$)"
+                ok=0
+                git show "$SHA:$p" 2>/dev/null | awk -v f="$flag" "$C17B_SELFUSE_AWK" && ok=1
+                if [ "$ok" -eq 0 ] && printf '%s\n' "$proof_cmds" | grep -qE -e "$flag_re" -e "$seam_re"; then ok=1; fi
+                if [ "$ok" -eq 0 ] && printf '%s\n' "$ann" | sed "s/$flag//g" | tr '[:upper:]' '[:lower:]' | grep -qE "$C17B_ACCUM_RE"; then :
+                elif [ "$ok" -eq 0 ] && printf '%s\n' "$ann" | grep -qE -e "$flag_re"; then ok=1; fi
+                if [ "$ok" -eq 0 ]; then
+                    g_rc=0
+                    cands=$(git grep -lIE -e "$flag_re" -e "$seam_re" "$SHA" -- . 2>/dev/null) || g_rc=$?  # swallow-ok: rc 1 is no match, rc 2 FAILs below
+                    if [ "$g_rc" -gt 1 ]; then
+                        bad="$bad
+       $p: cannot search the head for a caller of $flag"
+                        continue
+                    fi
+                    cand_n=0
+                    while IFS= read -r cand; do
+                        cand="${cand#"$SHA":}"
+                        [ -n "$cand" ] && [ "$cand" != "$p" ] || continue
+                        printf '%s\n' "$cand" | grep -qE "$C17B_PROSE_RE|$test_re" && continue
+                        git show "$SHA:$cand" 2>/dev/null | grep -qF -- "${p##*/}" || continue
+                        cand_n=$((cand_n + 1))
+                        [ "$cand_n" -le 25 ] || break
+                        if bash "$SELF_DIR/../../testing/check-live-caller.sh" "$SHA" "$cand" >/dev/null 2>&1; then ok=1; break; fi  # swallow-ok: a failing candidate is not a live caller, the loop tries the next
+                    done <<EOF
+$cands
+EOF
+                fi
+                [ "$ok" -eq 1 ] || bad="$bad
+       $p adds $flag and nothing passes it: a live non-test caller, the PR's Proof-command or a Remaining: line naming it as the next slice's wiring step (without an accumulation claim) is required"
+            done
+        fi
+    done <<EOF
+$eligible
+EOF
+    if [ "$t1" -eq 1 ] || [ "$t2" -eq 1 ]; then
+        [ "$t1" -eq 0 ] || named=$(printf '%s\n' "$cov_body" | grep -iE 'owed[[:space:]]*(→|->)[[:space:]]*proof' | grep -oE 'scripts/[A-Za-z0-9_./-]+\.(sh|py|mjs|js|ts)' || true)  # swallow-ok: no named script is grep rc 1, which is the answer
+        [ "$t2" -eq 0 ] || named="$named
+$(printf '%s\n' "$rem_acc" | grep -oE 'scripts/[A-Za-z0-9_./-]+\.(sh|py|mjs|js|ts)' || true)"  # swallow-ok: no named script is grep rc 1, which is the answer
+        targets=$(printf '%s\n' "$eligible" | cut -f1 | grep -xF -f <(printf '%s\n' "$named" | sed '/^$/d') || true)  # swallow-ok: no named script in the set is grep rc 1, which falls back to the set
+        [ -n "$targets" ] || targets=$(printf '%s\n' "$eligible" | cut -f1 | grep -v '/lib/' || true)  # swallow-ok: an all-lib set is grep rc 1 and leaves no target
+        for tgt in $targets; do
+            lc_rc=0
+            bash "$SELF_DIR/../../testing/check-live-caller.sh" "$SHA" "$tgt" >/dev/null 2>&1 || lc_rc=$?  # swallow-ok: rc 1 is no live caller and rc 2 cannot judge, both FAIL below
+            [ "$lc_rc" -ne 0 ] || continue
+            if [ "$lc_rc" -eq 1 ] && [ "$t2" -eq 0 ] && printf '%s\n' "$proof_cmds" | grep -qF -- "$tgt"; then continue; fi
+            bad="$bad
+       $tgt: an owed-proof or accumulation PR needs a live caller at the head (check-live-caller.sh exited $lc_rc)"
+        done
+    fi
+    if [ -z "$bad" ]; then
+        echo "[PASS] 17b. modified-script wiring: every modified script that gains a long flag or owes proof is wired"
+    else
+        echo "[FAIL] 17b. modified-script wiring:$bad"
+        mark_fail
+    fi
+}
+check_modified_wiring
 
 check_open_findings() {
     local of_branch of_marker of_lib of_assume of_rc of_out

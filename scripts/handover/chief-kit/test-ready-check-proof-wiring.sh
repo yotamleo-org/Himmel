@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Promise: ready-check fails a modified script that gains a long flag or owes proof with no live caller (Check 17b, the PR 7097 shape, never passing on an unreadable head or diff) and fails an owed-proof PR whose proof bar is missing, tautological or unwired (Check 7b, also under --only 7 with the head absent locally).
+# shellcheck disable=SC2015,SC2034,SC2153,SC2154
+KP=HIMMEL
+set -uo pipefail
+# shellcheck source=tests/testlib-ready-check.sh
+. "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
+
+PW_ORIGIN="$tmp/pw-origin.git"
+PW_SEED="$tmp/pw-seed"
+PW_N=0
+PW_HEAD=""
+PW_RUN=""
+git init -q --bare "$PW_ORIGIN"
+git -C "$PW_ORIGIN" symbolic-ref HEAD refs/heads/main
+git init -q -b main "$PW_SEED"
+git -C "$PW_SEED" config user.email t@example.com
+git -C "$PW_SEED" config user.name tester
+git -C "$PW_SEED" remote add origin "$PW_ORIGIN"
+pw_w() { mkdir -p "$(dirname "$PW_SEED/$1")"; printf '%b' "$2" > "$PW_SEED/$1"; }
+pw_w .github/workflows/ci.yml 'name: ci\non: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: bash scripts/cr/panel-first-pass.sh\n'
+pw_w scripts/cr/panel-first-pass.sh '#!/usr/bin/env bash\nset -u\npython3 -I scripts/cr/prefilter-rerank.py --model m\n'
+pw_w scripts/cr/prefilter-rerank.py '#!/usr/bin/env python3\nimport argparse\np = argparse.ArgumentParser()\np.add_argument("--model")\nprint(p.parse_args())\n'
+pw_w scripts/probe/orphan-tool.sh '#!/usr/bin/env bash\necho orphan\n'
+pw_w README.md 'readme\n'
+git -C "$PW_SEED" add -A
+git -C "$PW_SEED" commit -q -m "chore: base"
+PW_BASE=$(git -C "$PW_SEED" rev-parse HEAD)
+git -C "$PW_SEED" push -q origin HEAD:refs/heads/main
+
+pw_clone() {
+    PW_N=$((PW_N + 1))
+    PW_RUN="$tmp/pw-run-$PW_N"
+    git clone -q --no-local "$PW_ORIGIN" "$PW_RUN"
+}
+pw_pr() {
+    git -C "$PW_SEED" add -A
+    git -C "$PW_SEED" commit -q -m "feat(x): [$KP-100] change $PW_N"
+    PW_HEAD=$(git -C "$PW_SEED" rev-parse HEAD)
+    [ "${1:-}" = nopublish ] || git -C "$PW_SEED" push -q -f origin "HEAD:refs/pull/$PR/head"
+    git -C "$PW_SEED" reset -q --hard "$PW_BASE"
+    pw_clone
+}
+pw_absent() { git -C "$PW_RUN" cat-file -e "$PW_HEAD^{commit}" 2>/dev/null && echo present || echo absent; }
+pw_run() {
+    local keep_repo="$REPO" keep_sha="$SHA"
+    REPO="$PW_RUN"; SHA="$PW_HEAD"; STUB_HEAD="$PW_HEAD"
+    : > "$GH_LOG"
+    rc=0
+    case "$1" in
+        only7) out=$(RUN_MODE=only7 run) || rc=$? ;;
+        *) out=$(run) || rc=$? ;;
+    esac
+    REPO="$keep_repo"; SHA="$keep_sha"; unset STUB_HEAD
+}
+PW_REAL_GIT=$(command -v git)
+mkdir -p "$tmp/gitshim"
+printf '#!/usr/bin/env bash\ncase " $* " in *" diff "*"--name-status"*) echo "fatal: shim" >&2; exit 128 ;; esac\nexec %s "$@"\n' "$PW_REAL_GIT" > "$tmp/gitshim/git"
+chmod +x "$tmp/gitshim/git"
+
+COV='## Ticket coverage\n- ask one: done\n'
+PROOF_OK='Proof-command: bash scripts/cr/panel-first-pass.sh\nProof-pass: exit 0 and the shadow log has rows\nProof-fail: exit 1 and the shadow log is empty\n'
+OWED='- the shadow log fills: owed -> proof by 2026-12-20\n'
+RUN_FLAGS="--observe --contract no"
+TAUT='- subagent pin drift is measured: owed -> proof by 2026-12-20\nProof-command: bash scripts/cr/panel-first-pass.sh\nProof-pass: jq .drift is over\nProof-fail: jq .drift is none\n'
+NOCALLER='Proof-command: bash scripts/probe/orphan-tool.sh\nProof-pass: exit 0\nProof-fail: exit 1\n'
+NOSCRIPT='Proof-command: bash scripts/probe/no-such-tool.sh\nProof-pass: exit 0\nProof-fail: exit 1\n'
+SAME='Proof-command: bash scripts/cr/panel-first-pass.sh\nProof-pass: same output\nProof-fail: same output\n'
+
+pw_flag() { pw_w scripts/cr/prefilter-rerank.py '#!/usr/bin/env python3\nimport argparse\np = argparse.ArgumentParser()\np.add_argument("--model")\np.add_argument("--shadow-log")\nprint(p.parse_args())\n'; }
+pw_plain() { pw_w scripts/cr/prefilter-rerank.py '#!/usr/bin/env python3\nimport argparse\np = argparse.ArgumentParser()\np.add_argument("--model")\nprint("x", p.parse_args())\n'; }
+
+pw_flag; pw_pr
+check "17b PR 7097 replay: the head is absent locally" "$(pw_absent)" absent
+STUB_BODY="${COV}Remaining: cutover once shadow-eval rows accumulate\n" pw_run full
+contains "17b 7097 replay FAILs" "$out" "[FAIL] 17b. modified-script wiring:"
+contains "17b 7097 replay names the flag and the script" "$out" "scripts/cr/prefilter-rerank.py adds --shadow-log"
+check "17b 7097 replay: the check fetched the head itself" "$(pw_absent)" present
+[ "$rc" -ne 0 ] && echo "ok - 17b 7097 replay: exit non-zero" || { echo "FAIL - 17b 7097 replay: exit 0"; fails=$((fails+1)); }
+
+STUB_BODY="$COV" pw_run full
+contains "17b a new flag with no caller, proof or Remaining line FAILs" "$out" "[FAIL] 17b. modified-script wiring:"
+STUB_BODY="${COV}Remaining: pass --shadow-log from panel-first-pass.sh in the next slice\n" pw_run full
+contains "17b a Remaining line naming the flag as the next wiring step passes" "$out" "[PASS] 17b. modified-script wiring"
+STUB_BODY="${COV}Proof-command: python3 -I scripts/cr/prefilter-rerank.py --shadow-log /dev/null\n" pw_run full
+contains "17b a Proof-command passing the flag passes" "$out" "[PASS] 17b. modified-script wiring"
+STUB_BODY="${COV}Proof-command: HIMMEL_CR_SHADOW_LOG=/dev/null python3 -I scripts/cr/prefilter-rerank.py\n" pw_run full
+contains "17b a Proof-command setting the flag's env seam passes" "$out" "[PASS] 17b. modified-script wiring"
+
+pw_flag; pw_w scripts/cr/panel-first-pass.sh '#!/usr/bin/env bash\nset -u\npython3 -I scripts/cr/prefilter-rerank.py --model m --shadow-log /dev/null\n'; pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a live caller passing the flag passes" "$out" "[PASS] 17b. modified-script wiring"
+
+pw_plain; pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b an ordinary bugfix to a wired script passes" "$out" "[PASS] 17b. modified-script wiring"
+pw_w README.md 'readme two\n'; pw_pr
+STUB_BODY="$COV" pw_run full
+notcontains "17b a doc-only PR prints nothing" "$out" "] 17b."
+
+pw_w scripts/probe/orphan-tool.sh '#!/usr/bin/env bash\necho orphan two\n'; pw_pr
+STUB_BODY="${COV}- scripts/probe/orphan-tool.sh is run by hand: owed -> proof by 2026-12-20\n" pw_run full
+contains "17b owed -> proof naming an unwired script FAILs" "$out" "scripts/probe/orphan-tool.sh: an owed-proof or accumulation PR needs a live caller"
+STUB_BODY="${COV}- scripts/probe/orphan-tool.sh is run by hand: owed -> proof by 2026-12-20\nProof-command: bash scripts/probe/orphan-tool.sh\n" pw_run full
+contains "17b a manual proof CLI its Proof-command invokes passes" "$out" "[PASS] 17b. modified-script wiring"
+STUB_BODY="${COV}Remaining: cutover once scripts/probe/orphan-tool.sh rows accumulate\nProof-command: bash scripts/probe/orphan-tool.sh\n" pw_run full
+contains "17b an accumulation Remaining line gets no manual-CLI exemption" "$out" "scripts/probe/orphan-tool.sh: an owed-proof or accumulation PR needs a live caller"
+STUB_BODY="$COV" pw_run full
+contains "17b an unwired legacy script touched by an ordinary PR passes" "$out" "[PASS] 17b. modified-script wiring"
+
+pw_flag; pw_pr nopublish
+STUB_BODY="$COV" pw_run full
+contains "17b an unfetchable head FAILs, never PASSes" "$out" "[FAIL] 17b. modified-script wiring not checked (cannot fetch PR head $PW_HEAD)"
+notcontains "17b an unfetchable head never prints a 17b PASS" "$out" "[PASS] 17b."
+git -C "$PW_SEED" checkout -q --orphan pw-orphan
+git -C "$PW_SEED" commit -q --allow-empty -m "chore: unrelated history"
+PW_HEAD=$(git -C "$PW_SEED" rev-parse HEAD)
+git -C "$PW_SEED" push -q -f origin "HEAD:refs/pull/$PR/head"
+git -C "$PW_SEED" checkout -q -f main
+pw_clone
+STUB_BODY="$COV" pw_run full
+contains "17b a head with no merge-base FAILs" "$out" "[FAIL] 17b. modified-script wiring not checked (cannot read the merge-base with origin/main)"
+pw_flag; pw_pr
+PATH="$tmp/gitshim:$PATH" STUB_BODY="$COV" pw_run full
+contains "17b a failing diff FAILs, never PASSes" "$out" "[FAIL] 17b. modified-script wiring not checked (cannot read the diff against the merge-base)"
+
+pw_plain; pw_pr
+STUB_BODY="$COV" pw_run full
+notcontains "7b a PR owing no proof prints nothing" "$out" "] 7b."
+STUB_BODY="$COV$OWED$PROOF_OK" pw_run full
+contains "7b a complete bar with a wired command passes" "$out" "[PASS] 7b. proof bar"
+STUB_BODY="$COV$OWED" pw_run full
+contains "7b a missing bar FAILs" "$out" "[FAIL] 7b. proof bar: the shadow log fills: missing Proof-command"
+STUB_BODY="$COV$OWED$SAME" pw_run full
+contains "7b equal pass and fail lines FAIL" "$out" "Proof-pass equals Proof-fail"
+STUB_BODY="$COV$TAUT" pw_run full
+contains "7b a tautological metric FAILs" "$out" "[FAIL] 7b. proof bar:"
+contains "7b the tautology lint names the cited field" "$out" "cites .drift"
+STUB_BODY="$COV$OWED$NOCALLER" pw_run full
+contains "7b a command script with no live caller FAILs" "$out" "Proof-command path scripts/probe/orphan-tool.sh has no live caller at the head"
+STUB_BODY="$COV$OWED$NOSCRIPT" pw_run full
+contains "7b a command script absent at the head FAILs" "$out" "does not exist"
+
+pw_plain; pw_pr
+check "7b --only 7: the head is absent locally" "$(pw_absent)" absent
+STUB_BODY="$COV$OWED$PROOF_OK" pw_run only7
+contains "7b --only 7 fetches the absent head and judges the proof path" "$out" "[PASS] 7b. proof bar"
+check "7b --only 7: the head was fetched" "$(pw_absent)" present
+pw_plain; pw_pr
+STUB_BODY="$COV$OWED$NOCALLER" pw_run only7
+contains "7b --only 7 judges the proof path of the fetched head" "$out" "Proof-command path scripts/probe/orphan-tool.sh has no live caller at the head"
+[ "$rc" -ne 0 ] && echo "ok - 7b --only 7: a bad bar exits non-zero" || { echo "FAIL - 7b --only 7: a bad bar exited 0"; fails=$((fails+1)); }
+STUB_BODY="$COV$OWED" pw_run only7
+contains "7b --only 7 FAILs a missing bar" "$out" "[FAIL] 7b. proof bar: the shadow log fills: missing Proof-command"
+notcontains "7b --only 7 never runs 17b" "$out" "17b."
+pw_plain; pw_pr nopublish
+STUB_BODY="$COV$OWED$PROOF_OK" pw_run only7
+contains "7b --only 7 FAILs an unfetchable head" "$out" "[FAIL] 7b. proof bar not checked (cannot fetch PR head $PW_HEAD)"
+PW_HEAD=""
+STUB_BODY="$COV$OWED$PROOF_OK" pw_run only7
+contains "7b --only 7 FAILs an unreadable head" "$out" "[FAIL] 7b. proof bar not checked (cannot read the PR head)"
+
+if [ "$fails" -eq 0 ]; then
+    echo "all passed"
+    exit 0
+else
+    echo "$fails FAILED"
+    exit 1
+fi
