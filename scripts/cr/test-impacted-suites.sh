@@ -2482,11 +2482,13 @@ for n in 2 6 124; do
     flr_header P1_runner_rc "$n" "FL3g runner rc $n"
 done
 flr_case slots75; flr_run
-flr_header status partial 'FL3r runner rc 75 without a witness line is partial'
+flr_header status invalid 'FL3r runner rc 75 without a witness line is a refused busy record'
+flr_header reason slots-busy 'FL3r runner rc 75 reason is slots-busy'
 flr_header P1_runner_rc 75 'FL3r runner rc 75'
 fl_expect 'FL3r slots busy line' 'suite slots busy, retry'
 flr_case slots5; flr_run
-flr_header status partial 'FL3r runner rc 5 without a witness line is partial'
+flr_header status invalid 'FL3r runner rc 5 without a witness line is a refused busy record'
+flr_header reason slots-busy 'FL3r runner rc 5 reason is slots-busy'
 flr_header P1_runner_rc 5 'FL3r runner rc 5'
 for scenario in slots75-token:token_in_output slots75-read:env_read; do
     flr_case "${scenario%%:*}"; flr_run
@@ -2812,6 +2814,10 @@ for phase in shadow enforce; do
     fl_expect "FL6b-c $phase first RED" '^RED scripts/test-fl-a.sh '
     fl_expect "FL6b-c $phase second RED" '^RED scripts/test-fl-b.sh '
     fl_expect "FL6b-c $phase exact command" '^command bash .*--fast-local'
+    flr_case slots75; flr_run
+    flr_gate anchor
+    flr_gate_expect "$phase" invalid "FL6b-e $phase busy runner record refuses the push"
+    fl_expect "FL6b-e $phase busy message" 'suite slots busy, retry'
 done
 flr_phase enforce
 flr_case gate-stale; flr_run
