@@ -853,6 +853,7 @@ has "owed -> proof: the gate keeps the judge inside its scratch dir" "$b" "write
 has "owed -> proof: a safe metric extractor stays permitted" "$b" "run its metric extractor on the fixtures instead when that is safe"
 has "owed -> proof: the attack list still carries the spec's own lines" "$b" "a bullet with trailing prose after the replaces clause"
 lacks "owed -> proof: a valid proof bar surfaces no problem" "$b" "Proof-bar problems"
+has "owed -> proof: a head absent from the local clone says the command path was not verified" "$b" "Proof-command path not verified: the PR head is not in the local clone"
 bash "$HERE/brief-lint.sh" "$DOC" 2>"$WORK/lint.err"; rc=$?
 [ "$rc" = 0 ] && pass "owed -> proof: the brief still passes brief-lint.sh" || fail "brief-lint rc=$rc: $(cat "$WORK/lint.err")"
 pbbody "run the live proof" ""
