@@ -1847,20 +1847,20 @@ out="$( cd "$TG" && bash "$IS" --paths-file "$TG/tg-paths.txt" "$tg_range" 2>/de
 if grepq "$out" -Fx "scripts/hooks/another-new.sh	scripts/hooks/test-hook-jq-no-user-library.sh" && grepq "$out" -Fx "scripts/hooks/another-new.sh	scripts/hooks/bench-hook-stack.test.mjs" && ! grepq "$out" -F "scripts/unrelated/new.sh	scripts/"; then pass "TG1c --paths-file treats an absent scripts/hooks/ path as an add probe and selects the glob suites"; else fail "TG1c paths-file: $out"; fi
 printf '# changed\n' >> "$TG/scripts/hooks/old-guard.sh"
 tg_commit "modify a hook"
-out="$(tg_is "$tg_range")"
-if tg_none "$out"; then pass "TG2 only modifying an existing hook newly selects neither bench-hook-stack nor hook-jq (no widening past add/rename)"; else fail "TG2 modify: $out"; fi
+out="$(tg_is "$tg_range")"; tg_rc=$?
+if [ "$tg_rc" -eq 0 ] && tg_none "$out"; then pass "TG2 only modifying an existing hook newly selects neither bench-hook-stack nor hook-jq (no widening past add/rename)"; else fail "TG2 modify: $out"; fi
 git -C "$TG" mv scripts/hooks/old-guard.sh scripts/hooks/renamed-guard.sh
 tg_commit "rename a hook"
 out="$(tg_is "$tg_range")"
 if tg_all "$out"; then pass "TG3 renaming a file under scripts/hooks/ selects bench-hook-stack and hook-jq"; else fail "TG3 rename: $out"; fi
 tg_mk scripts/unrelated/new.sh
 tg_commit "add outside hooks"
-out="$(tg_is "$tg_range")"
-if tg_none "$out"; then pass "TG4 adding a file outside scripts/hooks/ newly selects neither bench-hook-stack nor hook-jq"; else fail "TG4 outside add: $out"; fi
+out="$(tg_is "$tg_range")"; tg_rc=$?
+if [ "$tg_rc" -eq 0 ] && tg_none "$out"; then pass "TG4 adding a file outside scripts/hooks/ newly selects neither bench-hook-stack nor hook-jq"; else fail "TG4 outside add: $out"; fi
 tg_mk scripts/hooks/sub/nested.sh
 tg_commit "add a nested file"
-out="$(tg_is "$tg_range")"
-if tg_none "$out"; then pass "TG5 a file in a scripts/hooks/ subdirectory is not a hook and newly selects neither bench-hook-stack nor hook-jq"; else fail "TG5 nested add: $out"; fi
+out="$(tg_is "$tg_range")"; tg_rc=$?
+if [ "$tg_rc" -eq 0 ] && tg_none "$out"; then pass "TG5 a file in a scripts/hooks/ subdirectory is not a hook and newly selects neither bench-hook-stack nor hook-jq"; else fail "TG5 nested add: $out"; fi
 tg_mk scripts/test-tg-two.sh '# fixture: names nothing'
 tg_mk scripts/test-tg-bad.sh '# fixture: names nothing'
 printf 'scripts/test-tg-two.sh\t^scripts/unrelated/foo\\.sh$\n' >> "$TG/scripts/ci/tree-invariant-suites.txt"
