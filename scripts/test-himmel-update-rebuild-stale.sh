@@ -24,6 +24,12 @@ RS_BIN="$TMP/bin"; mkdir -p "$RS_BIN"
 cat > "$RS_BIN/logged-tool" <<'STUB'
 #!/bin/sh
 printf '%s|%s|%s\n' "$(basename "$0")" "$(pwd)" "$*" >> "$RS_CALLS"
+case "$(basename "$0") $*" in
+    "npm install --silent"|"npm run build --silent"|"bun install --frozen-lockfile"|"bun run build"|"claude plugin marketplace update himmel") ;;
+    "systemctl --user is-active himmel-ui.service"|"systemctl --user reset-failed himmel-ui.service"|"systemctl --user restart himmel-ui.service") ;;
+    "curl "*) ;;
+    *) echo "stub: unexpected call: $(basename "$0") $*" >&2; exit 64 ;;
+esac
 [ "$(basename "$0")" != bun ] || { [ "$1 $2" = "run build" ] && [ "${RS_BUN_FAIL:-}" = "1" ] && { echo "error: build exploded" >&2; exit 1; }; }
 [ -z "${RS_MOVE_HEAD:-}" ] || [ "$(basename "$0") $1 $2" != "npm run build" ] || {
     printf 'jira v3\n' > "$RS_MOVE_HEAD/scripts/jira/src/index.ts"
@@ -63,9 +69,14 @@ make_rs_repo() {
     printf '{}\n' > "$CHECKOUT_DIR/scripts/jira/package.json"
     printf 'jira v1\n' > "$CHECKOUT_DIR/scripts/jira/src/index.ts"
     printf '{}\n' > "$CHECKOUT_DIR/marketplace/plugin.json"
+    mkdir -p "$CHECKOUT_DIR/scripts/himmelctl/lib" "$CHECKOUT_DIR/scripts/hooks"
+    printf '{"flags":[]}\n' > "$CHECKOUT_DIR/scripts/himmelctl/lib/bypass-flags.json"
+    printf 'lib v1\n' > "$CHECKOUT_DIR/scripts/hooks/t3-maintainer-lib.sh"
+    printf '{}\n' > "$CHECKOUT_DIR/scripts/jira/tsconfig.json"
     cat > "$CHECKOUT_DIR/scripts/station-ops/bypass-service.sh" <<'SVC'
 #!/bin/sh
 if [ "$2" = "--check" ]; then
+    [ ! -f "$HOME/bypass-check-fail" ] || { echo "failed: cannot reach the service manager"; exit 1; }
     [ -f "$HOME/bypass-stale" ] && echo "would restart the unit (script changed)" || echo "current"
     exit 0
 fi
@@ -229,6 +240,55 @@ assert_contains "next run rebuilds jira" "npm|.*scripts/jira|run build" "$rs_log
 assert_eq "next run stamps the new tree" "0" "$(grep -c '^old$' "$RS_HOME/.himmel/state/jira_cli-built-tree" || true)"
 run_rs
 assert_eq "the run after that has nothing to do" "" "$rs_log"
+
+echo "Test 12: an uncommitted edit to any file the bypass launcher refuses to start on defers its restart"
+for f in scripts/himmelctl/lib/bypass-flags.json scripts/hooks/t3-maintainer-lib.sh scripts/station-ops/bypass-service.sh; do
+    make_rs_repo
+    touch "$RS_HOME/bypass-stale"
+    printf 'unsaved\n' >> "$CHECKOUT_DIR/$f"
+    run_rs
+    assert_contains "edited $f: the bypass row says deferred" "bypass_daemon  *deferred" "$rs_out"
+    if none_called 'bypass-service\|restart-if-changed'; then assert_pass "edited $f: the launcher is not restarted"; else assert_fail "edited $f: restarted onto an edited input"; fi
+done
+
+echo "Test 13: the Jira compiler configuration is a build input"
+make_rs_repo
+run_rs
+assert_eq "tsconfig: first run rc 0" "0" "$rs_rc"
+printf '{"compilerOptions":{"strict":true}}\n' > "$CHECKOUT_DIR/scripts/jira/tsconfig.json"
+git -C "$CHECKOUT_DIR" add -f scripts/jira/tsconfig.json
+git -C "$CHECKOUT_DIR" commit --quiet -m tsconfig
+run_rs
+assert_contains "a committed tsconfig change alone rebuilds jira" "npm|.*scripts/jira|run build" "$rs_log"
+make_rs_repo
+printf '{"unsaved":true}\n' > "$CHECKOUT_DIR/scripts/jira/tsconfig.json"
+run_rs
+assert_contains "an edited tsconfig defers the jira build" "jira_cli  *deferred" "$rs_out"
+if none_called 'npm\|'; then assert_pass "an edited tsconfig: no npm call"; else assert_fail "an edited tsconfig: built from it"; fi
+
+echo "Test 14: a new untracked source file under a component's paths defers its build"
+make_rs_repo
+printf 'dist/\n' > "$CHECKOUT_DIR/.git/info/exclude"
+printf 'export {}\n' > "$CHECKOUT_DIR/scripts/jira/src/new-command.ts"
+run_rs
+assert_contains "untracked jira source: deferred" "jira_cli  *deferred" "$rs_out"
+if none_called 'npm\|'; then assert_pass "untracked jira source: no npm call"; else assert_fail "untracked jira source: built from it"; fi
+assert_eq "untracked jira source: not stamped" "old" "$(cat "$RS_HOME/.himmel/state/jira_cli-built-tree")"
+
+echo "Test 15: a bypass launcher check that fails is a failure, never a current component"
+make_rs_repo
+touch "$RS_HOME/bypass-check-fail"
+run_rs
+assert_eq "failed bypass check: rc 1" "1" "$rs_rc"
+assert_contains "failed bypass check: the row says failed with the reason" "bypass_daemon  *failed  *cannot reach the service manager" "$rs_out"
+if none_called 'bypass-service\|restart-if-changed'; then assert_pass "failed bypass check: nothing restarted"; else assert_fail "failed bypass check: restarted"; fi
+assert_contains "failed bypass check: the other components still rebuilt" "npm|.*scripts/jira|run build" "$rs_log"
+
+echo "Test 16: the tool stub refuses a call the updater never makes"
+stub_rc=0; RS_CALLS="$TMP/stub-calls.log" "$RS_BIN/npm" run build --silent -- --noEmit >/dev/null 2>&1 || stub_rc=$?
+assert_eq "npm stub: an extra build argument is refused" "64" "$stub_rc"
+stub_rc=0; RS_CALLS="$TMP/stub-calls.log" "$RS_BIN/bun" run build --watch >/dev/null 2>&1 || stub_rc=$?
+assert_eq "bun stub: an extra build argument is refused" "64" "$stub_rc"
 
 echo
 echo "RESULTS: ${pass:-0} passed, ${fail:-0} failed"

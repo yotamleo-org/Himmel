@@ -195,6 +195,15 @@ write_runner() {
     { chmod +x "$new" && mv -f "$new" "$RUNNER"; } || { rm -f "$new"; return 4; }
 }
 
+runner_shared() {
+    local p="$1"
+    [ "$p" = systemd ] || ! armed_systemd || return 0
+    [ "$p" = launchd ] || ! armed_launchd || return 0
+    if [ "$p" != cron ]; then cron_read || return 0; ! armed_cron || return 0; fi
+    return 1
+}
+drop_runner() { runner_shared "$1" || rm -f "$RUNNER"; }
+
 cmd_arm() {
     local minute=17 force=0 dry=0 platform root guard_rc=0 tool rc=0
     while [ $# -gt 0 ]; do
@@ -226,7 +235,7 @@ cmd_arm() {
     [ "$guard_rc" -ne 77 ] || return 77
     write_runner "$root" || { echo "ERR himmel-update-cadence: cannot write the runner $RUNNER" >&2; return 4; }
     "arm_$platform" "$minute" || rc=$?
-    [ "$rc" -eq 0 ] || { armed_"$platform" || rm -f "$RUNNER"; return "$rc"; }
+    [ "$rc" -eq 0 ] || { armed_"$platform" || drop_runner "$platform"; return "$rc"; }
     echo "himmel-update-cadence ARMED ($platform): hourly at :$(printf '%02d' "$((10#$minute))") — $RUNNER (status: bash scripts/himmel-update-cadence.sh status)"
 }
 
@@ -277,7 +286,7 @@ cmd_disarm() {
     bash "$SCRIPT_DIR/lib/test-run-guard" check --tool "$tool" himmel-update-cadence-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
     "disarm_$platform" || return $?
-    rm -f "$RUNNER"
+    drop_runner "$platform"
     echo "himmel-update-cadence: disarmed ($platform)"
 }
 

@@ -3393,7 +3393,7 @@ _rs_state_dir() { printf '%s' "$HOME/.himmel/state"; }
 _rs_source_stamp() {
     local listing
     case "$1" in
-        jira_cli) listing=$(git -C "$ROOT" ls-tree HEAD -- scripts/jira/src scripts/jira/package.json scripts/jira/package-lock.json 2>/dev/null) || return 1
+        jira_cli) listing=$(git -C "$ROOT" ls-tree HEAD -- scripts/jira/src scripts/jira/package.json scripts/jira/package-lock.json scripts/jira/tsconfig.json 2>/dev/null) || return 1
               [ -n "$listing" ] || return 1
               printf '%s\n' "$listing" | git -C "$ROOT" hash-object --stdin ;;
         marketplace) git -C "$ROOT" rev-parse "HEAD:marketplace" 2>/dev/null ;;
@@ -3402,17 +3402,17 @@ _rs_source_stamp() {
 
 _rs_paths() {
     case "$1" in
-        jira_cli) echo "scripts/jira/src scripts/jira/package.json scripts/jira/package-lock.json" ;;
+        jira_cli) echo "scripts/jira/src scripts/jira/package.json scripts/jira/package-lock.json scripts/jira/tsconfig.json" ;;
         marketplace) echo "marketplace" ;;
         config_ui) echo "scripts/config-ui" ;;
-        bypass_daemon) echo "scripts/station-ops" ;; # t13b-ok: names the bypass daemon's source path for the dirty check, starts nothing
+        bypass_daemon) echo "scripts/station-ops scripts/himmelctl/lib/bypass-flags.json scripts/hooks/t3-maintainer-lib.sh" ;; # t13b-ok: names the bypass daemon's source paths for the dirty check, starts nothing
     esac
 }
 
 _rs_dirty() {
     local out
     # shellcheck disable=SC2046  # the pathspec list is a fixed literal, split on purpose
-    out=$(git -C "$ROOT" status --porcelain --untracked-files=no -- $(_rs_paths "$1") 2>/dev/null) || { echo "git status failed"; return 0; }
+    out=$(git -C "$ROOT" status --porcelain --untracked-files=normal -- $(_rs_paths "$1") 2>/dev/null) || { echo "git status failed"; return 0; }
     printf '%s\n' "$out" | head -n 1
 }
 
@@ -3456,6 +3456,7 @@ _rs_stale_bypass_daemon() { # t13b-ok: function name only; it asks the existing 
     STATUS_bypass_daemon=""; DETAIL_bypass_daemon="" # t13b-ok: clears the status variables before the check, starts nothing
     update_bypass_daemon check >/dev/null 2>&1 || true # t13b-ok: runs the existing update step in check mode, which only reports and restarts nothing
     case "$DETAIL_bypass_daemon" in "check mode — would restart"*) return 0 ;; esac # t13b-ok: reads the check-mode answer to mark the component stale, starts nothing
+    [ "$STATUS_bypass_daemon" != "failed" ] || RS_CHECK_FAIL="${DETAIL_bypass_daemon:-the bypass check failed}" # t13b-ok: records a failed check-mode answer for the status row, starts nothing
     return 1
 }
 
@@ -3483,7 +3484,13 @@ _rs_row() { printf '    %-14s %-10s %s\n' "$1" "$2" "$3"; }
 
 _rs_step() {
     local id="$1" apply_fn="$2" dirty sv dv status detail
+    RS_CHECK_FAIL=""
     if ! "_rs_stale_$id"; then
+        if [ -n "$RS_CHECK_FAIL" ]; then
+            _rs_row "$id" failed "$RS_CHECK_FAIL"
+            RS_RC=1
+            return 0
+        fi
         _rs_row "$id" current "built from HEAD"
         return 0
     fi

@@ -54,6 +54,10 @@ mkdir -p "$W/bin"
 cat > "$W/bin/systemctl" <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" >> "$STUB_SYSTEMCTL_LOG"
+case "$*" in
+    "--user daemon-reload"|"--user enable --now $STUB_UNIT"|"--user restart $STUB_UNIT"|"--user disable --now $STUB_UNIT"|"--user is-enabled $STUB_UNIT"|"--user is-active $STUB_UNIT") ;;
+    *) echo "systemctl stub: unexpected command: $*" >&2; exit 64 ;;
+esac
 case "$*" in *is-enabled*) echo enabled ;; *is-active*) echo active ;; esac
 [ -z "${STUB_SYSTEMCTL_FAIL:-}" ] || case "$*" in *"$STUB_SYSTEMCTL_FAIL"*) exit 1 ;; esac
 exit 0
@@ -61,6 +65,10 @@ SH
 cat > "$W/bin/launchctl" <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" >> "$STUB_LAUNCHCTL_LOG"
+case "$*" in
+    "bootout gui/$STUB_UID/$STUB_LABEL"|"print gui/$STUB_UID/$STUB_LABEL"|"bootstrap gui/$STUB_UID $STUB_PLIST") ;;
+    *) echo "launchctl stub: unexpected command: $*" >&2; exit 64 ;;
+esac
 for f in ${STUB_LAUNCHCTL_FAIL:-}; do case "$*" in *"$f"*) exit 1 ;; esac; done
 exit 0
 SH
@@ -73,7 +81,9 @@ cat > "$FAKE_CRON"
 SH
 chmod +x "$W/bin"/*
 
-export STUB_UPD_LOG="$W/upd.log" STUB_ALERT_LOG="$W/alert.log" STUB_GUARD_LOG="$W/guard.log" \
+STUB_UID="$(id -u)" || exit 1
+export STUB_UNIT="himmel-update-cadence.timer" STUB_LABEL="com.himmel.update-cadence" STUB_UID STUB_PLIST="$W/agents/com.himmel.update-cadence.plist" \
+    STUB_UPD_LOG="$W/upd.log" STUB_ALERT_LOG="$W/alert.log" STUB_GUARD_LOG="$W/guard.log" \
     STUB_SYSTEMCTL_LOG="$W/systemctl.log" STUB_LAUNCHCTL_LOG="$W/launchctl.log" FAKE_CRON="$W/cron.tab" \
     AUTOUPD_SYSTEMCTL="$W/bin/systemctl" AUTOUPD_LAUNCHCTL="$W/bin/launchctl" AUTOUPD_CRONTAB="$W/bin/crontab" \
     AUTOUPD_SYSTEMD_DIR="$W/units" AUTOUPD_LAUNCHAGENT_DIR="$W/agents"
@@ -82,6 +92,17 @@ CAD="$P/scripts/himmel-update-cadence.sh"
 STATE="$HOME/.himmel/state/himmel-update-cadence"
 RUNNER="$STATE/himmel-update-cadence-runner.sh"
 cad() { rc=0; out="$(bash "$CAD" "$@" 2>&1)" || rc=$?; }
+
+echo "== the scheduler stubs refuse a command the cadence never sends"
+rc=0; "$W/bin/systemctl" --user enable --now "$STUB_UNIT" --bogus >/dev/null 2>&1 || rc=$?
+check "systemctl stub: an extra argument is refused" 64 "$rc"
+rc=0; "$W/bin/systemctl" --user enable --now other.timer >/dev/null 2>&1 || rc=$?
+check "systemctl stub: another unit is refused" 64 "$rc"
+rc=0; "$W/bin/launchctl" bootstrap "gui/$STUB_UID" "$W/other.plist" >/dev/null 2>&1 || rc=$?
+check "launchctl stub: another plist is refused" 64 "$rc"
+rc=0; "$W/bin/launchctl" bootout "gui/$STUB_UID/$STUB_LABEL" --bogus >/dev/null 2>&1 || rc=$?
+check "launchctl stub: an extra argument is refused" 64 "$rc"
+: > "$STUB_SYSTEMCTL_LOG"; : > "$STUB_LAUNCHCTL_LOG"
 
 echo "== systemd user timer"; export AUTOUPD_PLATFORM=systemd
 cad arm --platform systemd
@@ -296,6 +317,28 @@ check "cron: an unreadable crontab makes disarm exit 1" 1 "$rc"
 has "cron: the failure names the crontab" "cannot read the crontab" <(printf '%s\n' "$out")
 has "cron: the entry is left alone" "HIMMEL-Update" "$FAKE_CRON"
 cad disarm --platform cron
+rm -f "$RUNNER"
+
+echo "== two schedulers share one runner"
+runner_there() { [ -x "$RUNNER" ] && echo yes || echo no; }
+cad arm --platform systemd
+cad arm --platform cron
+cad disarm --platform cron
+check "disarming cron exits 0" 0 "$rc"
+check "disarming cron keeps the runner the systemd timer still uses" yes "$(runner_there)"
+cad disarm --platform systemd
+check "disarming the last scheduler removes the runner" no "$(runner_there)"
+cad arm --platform cron
+cad arm --platform systemd
+cad disarm --platform systemd
+check "disarming systemd keeps the runner the cron line still uses" yes "$(runner_there)"
+cad disarm --platform cron
+check "disarming the cron line, the last one, removes the runner" no "$(runner_there)"
+cad arm --platform systemd
+STUB_CRON_WRITE_FAIL=1 cad arm --platform cron
+check "a failed cron arm exits 4" 4 "$rc"
+check "a failed arm keeps the runner another scheduler uses" yes "$(runner_there)"
+cad disarm --platform systemd
 rm -f "$RUNNER"
 
 echo "== test guard"
