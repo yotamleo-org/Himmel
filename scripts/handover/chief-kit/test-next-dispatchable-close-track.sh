@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# test-next-dispatchable-close-track.sh — Promise: a ticket a commit on main cites is classified, never a fresh build row; the all-version `# overdue-proof` and `# close-track` comments, the default fill-order record and the ND_STALE=1 pass stay inert and local.
+# Promise: a ticket a commit on main cites is classified, never a fresh build row; the all-version `# overdue-proof` and `# close-track` comments, the default fill-order record and the ND_STALE=1 pass stay inert and local.
 # Fixture only (mirror, git main, logging gh stub); NEXT_DISPATCH overrides the script under test. bash 3.2-safe.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
