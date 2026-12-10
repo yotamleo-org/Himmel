@@ -379,7 +379,7 @@ db = sqlite3.connect(sys.argv[1])
 db.execute("UPDATE orchestration_v2_projection_threads SET archived_at='2026-12-09T00:00:00.000Z' WHERE thread_id='t-alpha'")
 db.commit()
 PYT3
-touch -d '2 days ago' "$LC/projects/p/$sidl.jsonl"
+python3 -I -c 'import os, sys, time; t = time.time() - 172800; os.utime(sys.argv[1], (t, t))' "$LC/projects/p/$sidl.jsonl"
 rc=0; live >/dev/null 2>&1 || rc=$?
 check "a thread archived since the last checkpoint gets a shift row, a Claude chief gone quiet gets none (chief.sh next owns its row) (exit 0, one row)" "$rc $(wc -l < "$LB/chief-load.jsonl" | tr -d ' ')" "0 1"
 check "the T3 close row is keyed t3:<thread id>@<its last activity>, its transcript fields null, never 0" "$(jq -c 'select(.shift | startswith("t3:t-alpha@")) | [.transcript, .ctx_end, .workers_end, .refused_milestone_msgs, .milestone_msgs]' "$LB/chief-load.jsonl")" '["unavailable",null,null,null,null]'
@@ -466,6 +466,18 @@ TSFIND|12:30 FINDING x|0
 DASHBLK|- BLOCKED y|0
 TSREADYX|12:30 READYX z|0
 ROWS
+
+LN="$tmp/cfg-nextleg"; mkdir -p "$LN/projects/p"; LH="$tmp/bucket-nextleg"; mkdir -p "$LH"
+n=32
+for title in HIMMEL-nextleg-2026-12-10a-roadmap-chief mychiefs Chief-roadmap; do
+    sidn2="11754aaa-0000-4000-8000-0000000000$(printf '%02x' "$n")"; n=$((n+1))
+    {
+        printf '{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "$title" "$sidn2"
+        asst 00:00:00 n1 Bash '{"command":"ls"}'
+    } > "$LN/projects/p/$sidn2.jsonl"
+done
+CLAUDE_CONFIG_DIR="$LN" bash "$W" --bucket "$LH" --live-checkpoint --t3-db "$tmp/t3/absent.sqlite" >/dev/null 2>&1
+check "a Claude chief session named <prefix>-...-chief is listed, a title that only contains or capitalises the word is not" "$(jq -r '[.sessions[] | .title] | join("|")' "$LH/chief-load-live.json")" "HIMMEL-nextleg-2026-12-10a-roadmap-chief"
 
 check "every live writer call of the new fixtures exits 0" "${bad_writes# }" ""
 writers="$(git -C "$REPO_REAL" grep -l -F 'chief-load.jsonl' -- scripts marketplace ':!*.md' ':!*/test-*.sh' | sort | tr '\n' ' ')"

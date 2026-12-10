@@ -147,6 +147,8 @@ live, t3_db, active_minutes, bucket = sys.argv[13] == "1", sys.argv[14], int(sys
 SEPARATOR_CHARS = ";&|(){}"
 MILESTONES = ("LIVE", "FINDING", "RESOLVED", "READY", "BLOCKED", "HALTED", "WRAPPED", "PARKED-USAGE",
               "RESUMED", "CHECKPOINT", "MAIN-RED", "ORPHAN", "CONSULT")
+CHIEF_TITLE = re.compile(r"(?:^|-)chief(?:-|$)")
+CHIEF_TITLE_BYTES = re.compile(rb'"customTitle":"(?:[^"]*-)?chief(?:-|")')
 REFUSED = re.compile(r"^[\s\-\u2014:]*(?:\d\d:\d\d[\s\-\u2014:]+)?(?:READY|MERGED|WRAPPED|LIVE|RESOLVED|CHECKPOINT)(?![A-Za-z0-9_-])")
 MILESTONE = re.compile(r"^[\s\-\u2014:]*(?:\d\d:\d\d[\s\-\u2014:]+)?(?:%s)\b" % "|".join(MILESTONES))
 PREFIX = r"^(?:[ \t]*\d+[:\t])?[ \t]*"
@@ -562,13 +564,13 @@ def claude_sessions(cutoff):
                 tail = fh.read()
         except OSError:
             continue
-        if b'"customTitle":"chief-' not in head and b'"customTitle":"chief-' not in tail:
+        if not CHIEF_TITLE_BYTES.search(head) and not CHIEF_TITLE_BYTES.search(tail):
             continue
         try:
             mm = measure(f, None)
         except Exception:
             mm = None
-        if not mm or not str(mm["title"]).startswith("chief-"):
+        if not mm or not CHIEF_TITLE.search(str(mm["title"])):
             continue
         out.append({
             "source": "claude", "id": os.path.basename(f)[:-6], "title": mm["title"],
@@ -590,7 +592,7 @@ def t3_sessions(cutoff):
         for tid, title, created, updated in con.execute(
                 "SELECT thread_id, title, created_at, updated_at FROM orchestration_v2_projection_threads "
                 "WHERE deleted_at IS NULL AND archived_at IS NULL"):
-            if not (title.startswith("chief-") or any(st in title for st in stems)):
+            if not (CHIEF_TITLE.search(title) or any(st in title for st in stems)):
                 continue
             try:
                 if ts(updated).timestamp() < cutoff:
