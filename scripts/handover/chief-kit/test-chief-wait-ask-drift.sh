@@ -11,7 +11,9 @@ fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
 contains() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (no '$3' in '$2')" ;; esac; }
 lacks() { case "$2" in *"$3"*) fail "$1 ('$3' in '$2')" ;; *) pass "$1" ;; esac; }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/chief-wait-ask-drift-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+TMP_ROOT="$(. "$HERE/../../lib/himmel-tmp.sh" && himmel_tmp_root)" || { echo "no temp root" >&2; exit 1; }
+mkdir -p "$TMP_ROOT"
+WORK="$(mktemp -d "$TMP_ROOT/chief-wait-ask-drift-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
 
 STUB="$WORK/stub"; mkdir -p "$STUB"
