@@ -80,9 +80,21 @@ enabled plugin's `.mcp.json` (the version `installed_plugins.json` pins), the hi
 
 ## Negotiated revision per server
 
-Read 2026-12-02 from source and installed packages, not from a live session; a
-live read per server is still owed. "Negotiates" means the
-revision the server answers when Claude Code asks for 2026-07-28.
+Read from source and installed packages on 2026-12-02, then checked live on
+2026-12-10 where a server could be reached. "Negotiates" means the revision the
+server answers when Claude Code asks for 2026-07-28.
+
+How it was read, 2026-12-10:
+
+- Where a Claude Code session loads the server, the revision is the
+  `negotiatedProtocolVersion` line in that session's connection log,
+  `~/.cache/claude-cli-nodejs/<project>/mcp-logs-<server>/`.
+- Where no session loads it, a direct stdio probe sent both `initialize` and
+  `server/discover`. Both are needed: a 2026-07-28 client discovers with
+  `server/discover` and never sends `initialize`, so only the discover reply
+  shows whether a server speaks 2026-07-28.
+- A server that no session loads and that must not be started twice (telegram)
+  is read from code only, and the table says so.
 
 How the TypeScript SDK 2.4.0 decides, read in `@modelcontextprotocol/core` and
 `@modelcontextprotocol/server` 2.4.0 under `node_modules`:
@@ -98,13 +110,13 @@ How the TypeScript SDK 2.4.0 decides, read in `@modelcontextprotocol/core` and
 
 | Server | Channel | SDK and entry | Negotiated revision | Source read |
 |---|---|---|---|---|
-| `telegram` (telegram-himmel) | **Yes**: declares `claude/channel` and `claude/channel/permission` under `experimental` | Server 2.4.0 (`bun.lock`); low-level `Server`, `connect(new StdioServerTransport())` | **2025-11-25** | `marketplace/plugins/telegram-himmel/server.ts` L408-L421, L669 |
-| `himmel-bus` | No | Server 2.4.0 (`package-lock.json`); `McpServer`, `StdioServerTransport` | **2025-11-25** | `marketplace/plugins/himmel-bus/server/index.mjs` L163, L187 |
+| `telegram` (telegram-himmel) | **Yes**: declares `claude/channel` and `claude/channel/permission` under `experimental` | Server 2.4.0 (`bun.lock`); low-level `Server`, `connect(new StdioServerTransport())` | **2025-11-25** | `marketplace/plugins/telegram-himmel/server.ts` L349-L356, L596. **Read from code, not live**: the plugin is disabled on this station, so no session loads it. The live bridge is the standalone `scripts/telegram` poller, and one poller may run per bot token, so a second server was not started just to read it |
+| `himmel-bus` | No | Server 2.4.0 (`package-lock.json`); `McpServer`, `StdioServerTransport` | **2025-11-25**, read live in a Claude Code session log | `marketplace/plugins/himmel-bus/server/index.mjs` L149, L172 |
 | `jira` | No | Server 2.4.0 (`package-lock.json`); low-level `Server`, `StdioServerTransport` | **2025-11-25**; not registered on this station | `scripts/jira/src/mcp.ts` L324, L352-L353 |
-| `luna-correlate` | No | Server 2.4.0 (`bun.lock`); low-level `Server`, `StdioServerTransport` | **2025-11-25** | `marketplace/plugins/luna-correlate/server.ts` L197, L223 |
+| `luna-correlate` | No | Server 2.4.0 (`bun.lock`); low-level `Server`, `StdioServerTransport` | **2025-11-25**, read live by stdio probe: `initialize` answers 2025-11-25 and `server/discover` answers "Method not found". The plugin is disabled on this station, so no session loads it | `marketplace/plugins/luna-correlate/server.ts` L191, L220 |
 | `luna-mcp` | No | Server 2.4.0 (`package-lock.json`); `createMcpHandler`, Streamable HTTP | **2026-07-28** to a client that asks for it, else the 2025 era; its clients are outside assistants, not Claude Code | `marketplace/plugins/luna-mcp/src/server.ts` L7, L164, L177 |
-| `qmd` (fork) | No | Server 2.4.0 (fork `package.json` and `node_modules`, fork HEAD of 2026-11-28); `createMcpHandler` and `serveStdio` | **2026-07-28** when asked; its header reads "Speaks MCP spec 2026-07-28 (stateless, no initialize handshake) and dual-speaks 2025-era clients" | `~/.himmel/qmd-fork/src/mcp/server.ts` L1-L17, L2097 |
-| `graphify` | No `claude/channel` string in the installed package | Python `mcp` 2.3.0 in the `graphifyy` uv tool; its default list includes 2026-07-28 | **Unverified**: the SDK can speak 2026-07-28; the server entry was not traced | `mcp_types/version.py` L41-L44 in that tool |
+| `qmd` (fork) | No | Server 2.4.0 (fork `package.json` and `node_modules`, fork HEAD of 2026-11-28); `createMcpHandler` and `serveStdio` | **2026-07-28**, read live in a Claude Code session log. On this station Claude Code connects over HTTP (`localhost:8181/mcp`), not stdio. Its header reads "Speaks MCP spec 2026-07-28 (stateless, no initialize handshake) and dual-speaks 2025-era clients" | `~/.himmel/qmd-fork/src/mcp/server.ts` L1-L17, L2097 |
+| `graphify` | No `claude/channel` string in the installed package | Python `mcp` 2.3.0 in the `graphifyy` uv tool; its default list includes 2026-07-28 | **2026-07-28** to a client that asks (`server/discover` answers `supportedVersions: ["2026-07-28"]`); a plain `initialize` gets 2025-11-25. Read live by stdio probe of `graphify.serve` 0.9.106+himmel.1, and in the last session log, 2026-11-03. graphify is no longer registered as a Claude Code MCP server on this station: the plugin ships skills only | `mcp_types/version.py` L41-L44 in that tool |
 | `obsidian-vault` | Unverified | External `mcp-obsidian`; not installed where read | **Unknown** | none |
 | Obsidian Local REST API embedded server | Unverified | Split v2 bundle, exact SDK unknown | **Unknown** | none |
 | External and hosted servers in the inventory above | Unverified | SDK unknown | **Unknown** | none |
@@ -129,12 +141,16 @@ a channel server that negotiates MCP protocol revision 2026-07-28 can't deliver
 channel messages, so Claude Code doesn't register it as a channel." and "A
 channel server that doesn't support that revision connects on the earlier
 handshake and registers as before." The `telegram` server is a channel and
-negotiates 2025-11-25 today, so it still registers. Moving it to `serveStdio`
+negotiates 2025-11-25 by code, so it still registers by code. This was not read
+live: the plugin is disabled on this station and the live bridge is the
+standalone `scripts/telegram` poller. Moving it to `serveStdio`
 or adding 2026-07-28 to its supported revisions would stop Telegram messages
 reaching the session. The page also names `MCP_PROTOCOL_NEGOTIATION=legacy`,
 which keeps every server, not only the channel, on the earlier handshake.
 
-Not verified: no live session was read, so the revisions above come from code;
+Not verified: the `telegram` revision comes from code only, because the plugin is
+disabled on this station and a second server may not be started; the `jira`,
+`luna-mcp`, `obsidian-vault`, Obsidian and external rows were not read live;
 whether this station's sessions run the v2 runtime was not checked; the fetch
 tool gave no timestamp, the date is the session date; the middle of the vendor
 page was read as a summary only.
