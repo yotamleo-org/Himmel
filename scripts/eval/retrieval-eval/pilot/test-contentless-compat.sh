@@ -69,8 +69,10 @@ def prune(db, extension=None):
     return run("prune-index.py", db, *args, "--export", f"notes={w / 'export.json'}")
 
 
+orphan_postings = """INSERT INTO documents_fts(rowid,filepath,title,body)
+    VALUES (99,'orphan','orphan','orphan'), (4,'stale','stale','stale')"""
 for version in (2, 3):
-    db = copy(version, f"prune{version}")
+    db = copy(version, f"prune{version}", orphan_postings)
     result = prune(db)
     check(f"v{version} prune succeeds", result.returncode == 0)
     check(f"v{version} removes both stale FTS rows",
@@ -137,6 +139,10 @@ for version in (2, 3):
     wrong_seal.write_text(json.dumps(forged))
     check(f"v{version} wrong seal schema refuses despite matching digest",
           run("pins.py", "verify", w / f"master{version}.sqlite", "--seal", wrong_seal).returncode == 3)
+    forged["digest_schema"] = []
+    wrong_seal.write_text(json.dumps(forged))
+    check(f"v{version} malformed seal schema refuses",
+          run("pins.py", "verify", w / f"master{version}.sqlite", "--seal", wrong_seal).returncode == 3)
 
 # check-schema inspects a pinned install's declared tables, without an external QMD checkout.
 qroot = w / "qmd"
@@ -167,6 +173,8 @@ for name, sql in [
     ("wrong-layout", "ALTER TABLE content RENAME COLUMN doc TO other"),
     ("nontext-body", "UPDATE content SET doc=zeroblob(5)"),
     ("missing-staging", "DROP TABLE fts_write_input"),
+    ("orphan-posting", "INSERT INTO documents_fts(rowid,filepath,title,body) VALUES (99,'x','x','x')"),
+    ("dangling-hash", "UPDATE documents SET hash='missing' WHERE id=3"),
     ("staged", "INSERT INTO fts_write_input VALUES ('x','x','x','x','x','x','x')"),
 ]:
     db = copy(3, "leak-" + name, sql)
@@ -185,7 +193,7 @@ if vec0:
         real_passes += bool(ok)
 
     for version in (2, 3):
-        db = copy(version, f"real-prune{version}")
+        db = copy(version, f"real-prune{version}", orphan_postings)
         real_check(f"v{version} real vec0 requires extension", prune(db).returncode == 3)
         real_check(f"v{version} real vec0 prune", prune(db, vec0).returncode == 0)
         with sqlite3.connect(db) as c:

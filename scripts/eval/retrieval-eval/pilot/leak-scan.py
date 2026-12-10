@@ -9,7 +9,9 @@ it never runs qmd, graphify or any search. Every task question (whitespace/case-
 task id (as a whole word) and private path (the bank file itself, the run root's private/ and
 retained/ when --run-root is given, and every --private path) must appear ZERO times. A
 requested export root or index that does not exist, or a scan that read nothing, refuses: an
-empty scan is never a clean verdict. Required facts are expected in their sources: their occurrence counts go
+empty scan is never a clean verdict. For contentless FTS, canonical rows are the text authority;
+posting rowids and referenced hashes must have canonical coverage. The sealed corpus digest
+covers posting bytes; this scan does not attempt tokenized search. Required facts are expected in their sources: their occurrence counts go
 to the checker, never a failure. A qmd collection whose path covers the run root fails. Output is
 counts only (never the leaked text); which task leaked goes to --private-out (mode 600).
 Exit 0 clean, 3 leak or coverage failure.
@@ -52,8 +54,12 @@ def texts_from_index(db):
         canonical = {"documents": {"path", "title"}, "content": {"doc"}}
         if not canonical.keys() <= tables:
             raise CoverageError("missing canonical tables")
-        if version == 3 and "fts_write_input" not in tables:
-            raise CoverageError("missing FTS staging table")
+        if version == 3:
+            if not {"fts_write_input", "documents_fts_docsize"} <= tables or "documents_fts_content" in tables:
+                raise CoverageError("unexpected contentless FTS layout")
+            if (c.execute("SELECT 1 FROM documents_fts_docsize f WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.id=f.id) LIMIT 1").fetchone()
+                    or c.execute("SELECT 1 FROM documents d WHERE NOT EXISTS (SELECT 1 FROM content c WHERE c.hash=d.hash) LIMIT 1").fetchone()):
+                raise CoverageError("FTS rowid or document hash lacks canonical coverage")
         for t in sorted(tables):
             if SKIP_TABLES.match(t) or (version == 3 and t == "documents_fts"):
                 continue

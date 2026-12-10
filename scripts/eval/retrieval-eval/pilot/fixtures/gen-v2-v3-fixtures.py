@@ -99,8 +99,6 @@ def generate(db, version, vec0):
         c.execute("INSERT INTO file_sync_state VALUES ('notes',?)", (path,))
         c.execute("INSERT INTO document_metadata VALUES (?)", (i,))
         c.execute("INSERT INTO document_metadata_values VALUES (?)", (i,))
-    c.execute("INSERT INTO documents_fts(rowid,filepath,title,body) VALUES (99,'orphan','orphan','orphan')")
-    c.execute("INSERT INTO documents_fts(rowid,filepath,title,body) VALUES (4,'stale','stale','stale')")
     c.execute("INSERT INTO vector_collection_ids VALUES (1,'notes')")
     for i, h in enumerate((shared, orphan), 1):
         c.execute("INSERT INTO content_vectors VALUES (?,0)", (h,))

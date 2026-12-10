@@ -180,8 +180,8 @@ def qmd_root(qmd, need_vec0=False, check_schema=False):
                     with open(os.path.join(dp, fn), "r", errors="replace") as f:
                         unknown |= set(re.findall(r"CREATE (?:VIRTUAL )?TABLE\s+(?:IF NOT EXISTS\s+)?[\"'`]?(\w+)[\"'`]?\s*(?:\(|USING\b)", f.read(), re.I)) - known
         if unknown:
-            raise Refuse("pinned qmd creates table %s unknown to %s (the install's schema is newer than the digest schema)"
-                         % (", ".join(sorted(unknown)), DIGEST_SCHEMA))
+            raise Refuse("pinned qmd creates table %s unknown to %s or %s (the install's schema is newer than the digest schema)"
+                         % (", ".join(sorted(unknown)), DIGEST_SCHEMA, CONTENTLESS_DIGEST_SCHEMA))
     return root
 
 
@@ -297,7 +297,7 @@ def finalize(db, qmd, config_dir, expect, seal_path):
 def load_seal(path):
     with open(path) as f:
         s = json.load(f)
-    if s.get("digest_schema") not in {DIGEST_SCHEMA, CONTENTLESS_DIGEST_SCHEMA}:
+    if s.get("digest_schema") not in (DIGEST_SCHEMA, CONTENTLESS_DIGEST_SCHEMA):
         raise Refuse("unsupported seal digest schema")
     return s
 
