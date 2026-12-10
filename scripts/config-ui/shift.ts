@@ -25,7 +25,7 @@ export type Lock = { bucket: string; role: "chief" | "worker"; doc: string; at: 
 export type Obs = { now: number; locks: Lock[]; lastEnd: number | null; chiefLiveAt: number | null };
 export type Open = { opened: number; lastHeld: number; buckets: string[]; offsetMin: number };
 export type State = { open: Open | null; closedAt: number | null; at?: number };
-export type Span = { name: string; bucket: string; start: number; end: number | null; approx: boolean };
+export type Span = { name: string; bucket: string; start: number; end: number | null; approx: boolean; exact?: boolean };
 export type Gap = { pr: number; chiefs: [string, string] };
 export type Chief = { name: string; bucket: string; span: { start: string; end: string | null; approx: boolean }; prs: number[] };
 export type Row = { id: string; name: "day" | "night"; opened: string; closed: string; why: "idle" | "cut"; zone: string; chiefs: Chief[]; buckets: string[]; gap: Gap[]; carried?: Carried[]; waiting?: WaitingSnap[]; shipped?: number; boards?: "file" | "built" };
@@ -117,13 +117,50 @@ export function chiefSpans(docs: Doc[], offMin: number, held?: Set<string>): Spa
   return out.sort((a, b) => a.start - b.start);
 }
 
+export type ActiveChief = { id: string; threadId: string | null; doc: string | null; registeredAt: number | null };
+
+export function readActiveChief(env: Record<string, string | undefined>): ActiveChief | null {
+  const dir = env.CP_STATE_DIR || (env.HOME ? join(env.HOME, ".himmel", "state", "cp") : "");
+  if (!dir) return null;
+  try {
+    const reg = JSON.parse(readFileSync(join(dir, "chief-target.json"), "utf8"));
+    if (!reg || reg.v !== 1 || !reg.chiefs || typeof reg.chiefs !== "object") return null;
+    const at = (e: Record<string, unknown>) => { const t = Date.parse(String(e.registered_at ?? "")); return Number.isFinite(t) ? t : null; };
+    const top = Object.entries(reg.chiefs as Record<string, Record<string, unknown>>)
+      .filter(([, e]) => e && typeof e === "object" && e.state === "active")
+      .sort(([, a], [, b]) => Number(b.primary === true) - Number(a.primary === true) || (at(b) ?? 0) - (at(a) ?? 0))[0];
+    if (!top) return null;
+    const [id, e] = top;
+    return {
+      id,
+      threadId: typeof e.threadId === "string" && e.threadId ? e.threadId : null,
+      doc: typeof e.doc === "string" && e.doc ? basename(e.doc).replace(/\.md$/, "") : null,
+      registeredAt: at(e),
+    };
+  } catch { return null; }
+}
+
+export function applyActiveChief(spans: Span[], chief: ActiveChief | null): Span[] {
+  if (!chief || chief.registeredAt === null) return spans;
+  const at = chief.registeredAt;
+  const own = (s: Span) => s.name === chief.id || s.name === chief.doc;
+  const clamped = spans
+    .filter((s) => own(s) || s.start < at)
+    .map((s) => (own(s) || (s.end !== null && s.end + MIN <= at) ? s : { ...s, end: at, exact: true }));
+  const mine = clamped.filter(own);
+  const latest = mine.length ? mine.reduce((a, b) => (b.start > a.start ? b : a)) : null;
+  const synthetic = (): Span[] => [...clamped.map((s) => (s === latest && s.end !== null && s.end + MIN > at ? { ...s, end: at, exact: true } : s)), { name: chief.id, bucket: "t3", start: at, end: null, approx: false }].sort((a, b) => a.start - b.start);
+  if (!latest || (latest.end !== null && latest.end < at)) return synthetic();
+  return clamped.map((s) => (s === latest ? { ...s, start: Math.min(s.start, at), end: null } : s));
+}
+
 export function attribute(spans: Span[], prs: Pr[], now: number): { perChief: Record<string, number[]>; gap: Gap[]; total: number } {
   const perChief: Record<string, number[]> = Object.fromEntries(spans.map((s) => [s.name, [] as number[]]));
   const gap: Gap[] = [];
   const bucketOf = new Map(spans.map((s) => [s.name, s.bucket]));
   for (const p of prs) {
     const t = Date.parse(p.mergedAt);
-    const holders = spans.filter((s) => t >= s.start && t < (s.end ?? now) + MIN);
+    const holders = spans.filter((s) => t >= s.start && t < (s.end ?? now) + (s.exact ? 0 : MIN));
     if (holders.length) { for (const h of holders) perChief[h.name].push(p.number); continue; }
     for (const b of new Set(bucketOf.values())) {
       const inB = spans.filter((s) => s.bucket === b);
@@ -214,7 +251,7 @@ const appendRow = (file: string, row: Row): "added" | "exists" => {
 };
 export const appendShift = (file: string, row: Row) => withLock(file, () => appendRow(file, row));
 
-export type Tick = { root: string; file: string; now: number; opts?: Opts; readOnly?: boolean; merged: (fromMs: number, toMs: number) => Promise<Pr[] | null>; boards?: (locks: Lock[], spans: Span[]) => Promise<Live> };
+export type Tick = { root: string; file: string; now: number; opts?: Opts; readOnly?: boolean; chief?: ActiveChief | null; merged: (fromMs: number, toMs: number) => Promise<Pr[] | null>; boards?: (locks: Lock[], spans: Span[]) => Promise<Live> };
 export type Snapshot = { state: State; spans: Span[]; locks: Lock[]; offsetMin: number };
 
 const stateFile = (file: string) => `${file}.state.json`;
@@ -229,7 +266,8 @@ export async function tick(t: Tick): Promise<Snapshot & { closed: Row[] }> {
   const locks = readLocks(t.root);
   const state0 = readState(t.file);
   const spans = chiefSpans(readChiefDocs(t.root, t.now - 3 * DAY), state0.open?.offsetMin ?? offsetMin, new Set(locks.filter((l) => l.role === "chief").map((l) => l.doc)));
-  if (t.readOnly) return { state: state0, spans, locks, offsetMin, closed: [] };
+  const credited = applyActiveChief(spans, t.chief ?? null);
+  if (t.readOnly) return { state: state0, spans: credited, locks, offsetMin, closed: [] };
   const live = liveChiefs(spans, locks).map((s) => s.start);
   const ends = spans.map((s) => s.end).filter((e): e is number => e !== null);
   const obs: Obs = { now: t.now, locks, lastEnd: ends.length ? Math.max(...ends) : null, chiefLiveAt: live.length ? Math.min(...live) : null };
@@ -241,14 +279,14 @@ export async function tick(t: Tick): Promise<Snapshot & { closed: Row[] }> {
   return withLock(t.file, () => {
     let st = readState(t.file);
     const closed: Row[] = [];
-    if (st.at !== undefined && t.now < st.at) return { state: st, spans, locks, offsetMin, closed };
+    if (st.at !== undefined && t.now < st.at) return { state: st, spans: credited, locks, offsetMin, closed };
     for (let i = 0; i < 8; i++) {
       const r = step(st, obs, o, offsetMin);
-      if (r.closed && prs === null) return { state: st, spans, locks, offsetMin, closed };
+      if (r.closed && prs === null) return { state: st, spans: credited, locks, offsetMin, closed };
       st = r.state;
       if (!r.closed) break;
       const off = (r.closed.zone[0] === "-" ? -1 : 1) * (Number(r.closed.zone.slice(1, 3)) * 60 + Number(r.closed.zone.slice(4, 6)));
-      const full = { ...r.closed, ...(live0?.from ? { boards: live0.from } : {}), carried: r.closed.why === "cut" ? carried : [], waiting: r.closed.why === "cut" ? waiting : [], ...chiefsOf(spans, prs ?? [], Date.parse(r.closed.opened), Date.parse(r.closed.closed), t.now, off) };
+      const full = { ...r.closed, ...(live0?.from ? { boards: live0.from } : {}), carried: r.closed.why === "cut" ? carried : [], waiting: r.closed.why === "cut" ? waiting : [], ...chiefsOf(credited, prs ?? [], Date.parse(r.closed.opened), Date.parse(r.closed.closed), t.now, off) };
       appendRow(t.file, full);
       closed.push(full);
     }
@@ -256,7 +294,7 @@ export async function tick(t: Tick): Promise<Snapshot & { closed: Row[] }> {
     const tmp = `${stateFile(t.file)}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify({ ...st, at: t.now }));
     renameSync(tmp, stateFile(t.file));
-    return { state: st, spans, locks, offsetMin, closed };
+    return { state: st, spans: credited, locks, offsetMin, closed };
   });
 }
 

@@ -569,13 +569,15 @@ export function registerRelease(program: Command): void {
     .description('Per key: SPEC ok, SPEC-STALE or NO-SPEC from the signed spec records of every declared release; exit 1 unless all are SPEC ok')
     .option('--mirror <dir>', 'Jira mirror directory, for a sub-task\'s parent (default: the JIRA_PROJECT_KEY mirror)')
     .option('--kinds <list>', 'Comma-separated record kinds that count: spec, spec-review', 'spec')
-    .action((keys: string[], o: { mirror?: string; kinds: string }) => {
+    .option('--plan <file>', 'A plan file each SPEC ok key\'s live record must bind by realpath and sha256; a key that does not prints PLAN-UNBOUND on stderr, and the exit is 1')
+    .action((keys: string[], o: { mirror?: string; kinds: string; plan?: string }) => {
       const kinds = list(o.kinds);
       const bad = kinds.filter((k) => k !== 'spec' && k !== 'spec-review');
       if (!kinds.length || bad.length) throw new Error(`release spec-check: --kinds takes spec and spec-review, not '${o.kinds}'`);
       const mirror = o.mirror ?? (process.env.JIRA_PROJECT_KEY ? defaultRoot(process.env.JIRA_PROJECT_KEY) : null);
-      const r = specCheck(process.env, keys, mirror, { kinds: kinds as OperatorKind[] });
+      const r = specCheck(process.env, keys, mirror, { kinds: kinds as OperatorKind[], plan: o.plan });
       for (const l of r.lines) console.log(l);
+      for (const n of r.notes) console.error(n);
       for (const warning of r.warnings) console.error(`WARN ${warning}`);
       if (!r.ok) process.exitCode = 1;
     });

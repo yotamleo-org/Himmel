@@ -10,6 +10,7 @@ import { Command } from 'commander';
 import * as pinned from './pinned.js';
 import { RESIDUAL_ROWS } from './test-residual-fixtures.js';
 import { checkResiduals, checkRoundResiduals, headerTickets, lintSpec, SPEC_CHECK_VERBS, specSigner, type SignerAlert } from './spec-sign.js';
+import * as specSign from './spec-sign.js';
 import { estimateLine, planOf } from './sign-lint.js';
 import { readSignerState } from './engine-core.js';
 import { coreMatch } from './core.js';
@@ -855,6 +856,183 @@ describe('signed minerva specs', () => {
     expect(out).toEqual([`SPEC ok K-1 ${p} ${r.id}`]);
     expect(err).toEqual([expect.stringMatching(/^WARN K-1 plan unbound/)]);
     expect(process.exitCode).toBe(code);
+  });
+
+  describe('plan binding', () => {
+    const sha = (f: string) => createHash('sha256').update(readFileSync(f)).digest('hex');
+    const bound = () => {
+      declared();
+      const { spec: p, plan } = bucketSpec('docs/handover/running-a-chief.md');
+      return { p, plan, r: sign(sctx(), ['K-1'], p, { plan }) };
+    };
+    const rewrite = (fn: (row: OperatorRow) => OperatorRow) => {
+      const c = sctx();
+      const k = loadKey(c.keyPath);
+      const path = join(c.dir, 'operator.jsonl');
+      const kept = readChain<OperatorRow>(path, k).verified.map(({ prev: _p, mac: _m, ...row }) => fn(row as OperatorRow));
+      rmSync(path);
+      for (const row of kept) appendChain(path, k, row);
+    };
+    const runCli = async (...args: string[]) => {
+      for (const [k, v] of Object.entries(specEnv())) vi.stubEnv(k, v);
+      const out: string[] = [];
+      const err: string[] = [];
+      const log = vi.spyOn(console, 'log').mockImplementation((s: string) => { out.push(s); });
+      const errSpy = vi.spyOn(console, 'error').mockImplementation((s: string) => { err.push(s); });
+      const before = process.exitCode;
+      let code: typeof process.exitCode;
+      try {
+        await cli(...args);
+        code = process.exitCode;
+      } finally {
+        log.mockRestore();
+        errSpy.mockRestore();
+        process.exitCode = before;
+      }
+      return { out, err, code, before };
+    };
+    const copyOf = (plan: string, sub: string, edit = false) => {
+      const dest = join(root, sub, 'plan.md');
+      mkdirSync(dirname(dest), { recursive: true });
+      const text = readFileSync(plan, 'utf8');
+      writeFileSync(dest, edit ? text.replace('plan', 'plaN') : text);
+      return dest;
+    };
+    const planLineOf = (k: string, plan: string, r: OperatorRow) => `PLAN ${k} ${plan} ${r.plan_sha256} ${r.id}`;
+
+    it('11634-S1 spec-check K-1 prints the signed plan on stderr and leaves stdout alone', async () => {
+      const { p, plan, r } = bound();
+      const got = await runCli('spec-check', 'K-1');
+      expect(got.out).toEqual([`SPEC ok K-1 ${p} ${r.id}`]);
+      expect(got.err).toEqual([planLineOf('K-1', plan, r)]);
+      expect(got.code).toBe(got.before);
+    });
+
+    it('11634-S1b the PLAN line matches the one PLAN_RE that file-slices.sh parses', async () => {
+      const { plan, r } = bound();
+      const got = await runCli('spec-check', 'K-1');
+      const repo = fileURLToPath(new URL('../../../../', import.meta.url));
+      const found = readFileSync(join(repo, 'scripts/handover/chief-kit/file-slices.sh'), 'utf8').match(/^PLAN_RE = r'(.*)'$/gm) ?? [];
+      expect(found.length, 'one PLAN_RE line').toBe(1);
+      const body = (found[0].match(/^PLAN_RE = r'(.*)'$/) as RegExpMatchArray)[1].replaceAll('(?P<', '(?<');
+      const m = new RegExp(`^(?:${body})$`).exec(got.err[0] ?? '');
+      expect(m?.groups).toMatchObject({ key: 'K-1', path: plan, sha: sha(plan), id: r.id });
+    });
+
+    it('11634-S2 the bound plan passes the binding and only the PLAN note is added', () => {
+      const { p, plan, r } = bound();
+      const out = specCheck(specEnv(), ['K-1'], null, { plan });
+      expect(out.ok).toBe(true);
+      expect(out.lines).toEqual([`SPEC ok K-1 ${p} ${r.id}`]);
+      expect(out.notes).toEqual([planLineOf('K-1', plan, r)]);
+    });
+
+    it('11634-S3 a copy with one changed byte and the same Spec line is refused, and stdout stays SPEC ok', () => {
+      const { p, plan, r } = bound();
+      const copy = copyOf(plan, 'copy', true);
+      const out = specCheck(specEnv(), ['K-1'], null, { plan: copy });
+      expect(out.ok).toBe(false);
+      expect(out.lines).toEqual([`SPEC ok K-1 ${p} ${r.id}`]);
+      expect(out.notes).toEqual([planLineOf('K-1', plan, r),
+        `PLAN-UNBOUND K-1 ${r.id} ${copy} resolves to ${realpathSync(copy)}, not the bound plan ${realpathSync(plan)}`]);
+    });
+
+    it('11634-S3c the same refusal through the verb: exit 1, SPEC ok on stdout, both notes on stderr', async () => {
+      const { p, plan, r } = bound();
+      const copy = copyOf(plan, 'copy', true);
+      const got = await runCli('spec-check', 'K-1', '--plan', copy);
+      expect(got.code).toBe(1);
+      expect(got.out).toEqual([`SPEC ok K-1 ${p} ${r.id}`]);
+      expect(got.err).toEqual([planLineOf('K-1', plan, r),
+        `PLAN-UNBOUND K-1 ${r.id} ${copy} resolves to ${realpathSync(copy)}, not the bound plan ${realpathSync(plan)}`]);
+    });
+
+    it('11634-S3u the wrong sha is refused by the unit, naming both hashes', () => {
+      const { plan } = bound();
+      rewrite((row) => ({ ...row, plan_sha256: '0'.repeat(64) }));
+      const row = readOperatorRecords('spec', specEnv())[0];
+      expect(specSign.planBinding(row, 'K-1', plan)).toEqual({ refused: `${realpathSync(plan)} has sha256 ${sha(plan)}, not the bound ${'0'.repeat(64)}` });
+    });
+
+    it('11634-S4 a symlink to a byte-identical copy elsewhere is refused', () => {
+      const { plan, r } = bound();
+      const other = copyOf(plan, 'other');
+      const link = join(root, 'link.md');
+      symlinkSync(other, link);
+      const out = specCheck(specEnv(), ['K-1'], null, { plan: link });
+      expect(out.ok).toBe(false);
+      expect(out.notes).toEqual([planLineOf('K-1', plan, r),
+        `PLAN-UNBOUND K-1 ${r.id} ${link} resolves to ${realpathSync(link)}, not the bound plan ${realpathSync(plan)}`]);
+    });
+
+    it('11634-S4b a symlink to the bound file itself is accepted', () => {
+      const { plan, r } = bound();
+      const link = join(root, 'link2.md');
+      symlinkSync(plan, link);
+      const out = specCheck(specEnv(), ['K-1'], null, { plan: link });
+      expect(out.ok).toBe(true);
+      expect(out.notes).toEqual([planLineOf('K-1', plan, r)]);
+    });
+
+    it('11634-S5 a row signed without a plan is refused, with the re-sign remedy and no PLAN note', () => {
+      declared();
+      const { plan } = bucketSpec('docs/handover/running-a-chief.md');
+      const r = sign(sctx(), ['K-1'], spec());
+      const out = specCheck(specEnv(), ['K-1'], null, { plan });
+      expect(out.ok).toBe(false);
+      expect(out.notes).toEqual([`PLAN-UNBOUND K-1 ${r.id} the record ${r.id} binds no plan hash; re-sign K-1 with --plan and --supersedes ${r.id}`]);
+    });
+
+    it('11634-S5b the legacy row (path, no hash) gets the same note and the unbound warning', () => {
+      const { plan, r } = bound();
+      rewrite(({ plan_sha256: _s, ...row }) => row as OperatorRow);
+      const out = specCheck(specEnv(), ['K-1'], null, { plan });
+      expect(out.ok).toBe(false);
+      expect(out.notes).toEqual([`PLAN-UNBOUND K-1 ${r.id} the record ${r.id} binds no plan hash; re-sign K-1 with --plan and --supersedes ${r.id}`]);
+      expect(out.warnings).toEqual([expect.stringMatching(/K-1 plan unbound/)]);
+    });
+
+    it('11634-S6 a row that binds the spec as its plan is refused; planIsSpec follows symlinks; boundPlan wants a path', () => {
+      const { p, plan } = bound();
+      const sp = readFileSync(p);
+      rewrite((row) => ({ ...row, plan_path: row.spec_path, plan_sha256: createHash('sha256').update(sp).digest('hex') }));
+      const row = readOperatorRecords('spec', specEnv())[0];
+      expect(specSign.planBinding(row, 'K-1', p)).toEqual({ refused: `the record ${row.id} binds the spec as its plan` });
+      const link = join(root, 'speclink.md');
+      symlinkSync(p, link);
+      expect(specSign.planIsSpec(p, p)).toBe(true);
+      expect(specSign.planIsSpec(link, p)).toBe(true);
+      expect(specSign.planIsSpec(plan, p)).toBe(false);
+      expect(specSign.boundPlan({ ...row, plan_path: '' })).toBeNull();
+    });
+
+    it('11634-S7 a Sub-task answered by its parent\'s row is refused as not its own', () => {
+      const { plan, r } = bound();
+      const issues = new Map([['K-2', { type: 'Sub-task', parent: 'K-1' } as IssueSnap]]);
+      const out = specCheck(specEnv(), ['K-2'], null, { issues, plan });
+      expect(out.lines).toEqual([expect.stringMatching(/^SPEC ok K-2 /)]);
+      expect(out.ok).toBe(false);
+      expect(out.notes).toContain(`PLAN-UNBOUND K-2 ${r.id} the record ${r.id} is not K-2's own (it was reached through K-2's parent); sign K-2's own spec row, or give the parent key`);
+    });
+
+    it('11634-S8 without --plan nothing but notes moves: lines, answer and warnings are main\'s', () => {
+      const { p, plan, r } = bound();
+      const out = specCheck(specEnv(), ['K-1'], null);
+      expect(out.warnings).toEqual([]);
+      expect(out.lines).toEqual([`SPEC ok K-1 ${p} ${r.id}`]);
+      expect(out.answer.get('K-1')).toEqual({ ok: true });
+      expect(out.ok).toBe(true);
+      expect(out.notes).toEqual([planLineOf('K-1', plan, r)]);
+    });
+
+    it('11634-S9 a plan edited in place is SPEC-STALE with no PLAN note', () => {
+      const { p, plan, r } = bound();
+      writeFileSync(plan, `${readFileSync(plan, 'utf8')}\n- Task 2: an unsigned addition.\n`);
+      const out = specCheck(specEnv(), ['K-1'], null, { plan });
+      expect(out.lines).toEqual([`SPEC-STALE K-1 ${p} ${r.id}`]);
+      expect(out.ok).toBe(false);
+      expect(out.notes).toEqual([]);
+    });
   });
 
   it('a spec signed with no separate plan has no plan to bind and warns of nothing', () => {
