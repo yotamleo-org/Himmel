@@ -9,6 +9,7 @@ _SH_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 
 _sh_registry_rows() {
     local d p allow=""
+    [ ! -L "${1:-}" ] || return 2
     d="$(cd "$(dirname "${1:-}")" 2>/dev/null && pwd -P)" || return 2
     p="$d/$(basename "$1")"
     [ -z "${HIMMEL_STATE_HEALTH_ALLOW_DIR:-}" ] || allow="$(cd "$HIMMEL_STATE_HEALTH_ALLOW_DIR" 2>/dev/null && pwd -P)"

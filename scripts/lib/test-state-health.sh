@@ -49,6 +49,7 @@ state_health_eval "$W/none.tsv" "$W/health" >/dev/null; check "6 an unreadable r
 HIMMEL_STATE_HEALTH_ALLOW_DIR="$W/other" state_health_eval "$W/reg.tsv" "$W/health" >/dev/null; check "7 a registry outside the allowed directory is refused" "$?" 2
 HIMMEL_STATE_HEALTH_ALLOW_DIR="$W/other" state_health_eval "$W/other/../reg.tsv" "$W/health" >/dev/null; check "7 and a .. path out of it is refused too" "$?" 2
 HIMMEL_STATE_HEALTH_ALLOW_DIR="" state_health_eval "$W/reg.tsv" "$W/health" >/dev/null; check "7 with no allowed directory only the repo registry is read" "$?" 2
+ln -s "$W/other/../reg.tsv" "$W/link.tsv"; state_health_eval "$W/link.tsv" "$W/health" >/dev/null; check "7 a symlink to a registry is refused even inside the allowed directory" "$?" 2
 state_health_eval "$REG" "$W/health" >/dev/null; check "7 control: the shipped registry is read" "$?" 0
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

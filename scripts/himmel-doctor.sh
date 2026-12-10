@@ -2913,7 +2913,11 @@ check_c128_agent_faults() {
 check_c129_state_health() {
     local reg="${HIMMEL_STATE_HEALTH_REGISTRY:-$SELF_DIR/lib/state-health-registry.tsv}" dir="${HIMMEL_STATE_HEALTH_DIR:-${HOME:-}/.himmel/state/health}" out line crit="" warn=""
     [ -r "$reg" ] || { emit INFO C129-state-health "no state-health registry at $reg"; return 0; }
-    out="$(state_health_eval "$reg" "$dir")" || out=""
+    out="$(state_health_eval "$reg" "$dir")" || {
+        emit FAIL C129-state-health "the state-health registry could not be read, so no store was judged: $reg" \
+            "unset HIMMEL_STATE_HEALTH_REGISTRY, or point it under the repo root or HIMMEL_STATE_HEALTH_ALLOW_DIR"
+        return 0
+    }
     while IFS= read -r line; do
         case "$line" in
             "CRITICAL "*) crit="$crit${crit:+; }${line#CRITICAL }" ;;

@@ -2883,6 +2883,9 @@ export HIMMEL_STATE_HEALTH_ALLOW_DIR="$t"
 c129_run() { HIMMEL_STATE_HEALTH_REGISTRY="$1" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --no-color 2>&1; }
 out="$(c129_run "$t/fresh.tsv")"
 if grepq "$out" -F 'OK   C129-state-health' && ! grepq "$out" -F 'FAIL C129'; then pass "C129 a fresh store -> OK, quiet"; else fail "C129 fresh -> $(printf '%s' "$out" | head -4)"; fi
+mkdir -p "$t/elsewhere"
+out="$(HIMMEL_STATE_HEALTH_ALLOW_DIR="$t/elsewhere" c129_run "$t/both.tsv")"
+if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'registry could not be read'; then pass "C129 a registry the library refuses -> FAIL, never a quiet OK"; else fail "C129 refused registry -> $(printf '%s' "$out" | head -4)"; fi
 out="$(c129_run "$t/both.tsv")"
 if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'old stale 120m over the limit of 60m' && ! grepq "$out" -F 'WARN C129'; then pass "C129 a store two hours old past a one hour limit -> FAIL (critical), never WARN"; else fail "C129 stale -> $(printf '%s' "$out" | head -4)"; fi
 HIMMEL_STATE_HEALTH_REGISTRY="$t/both.tsv" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --no-color >/dev/null 2>&1; c129_rc=$?
