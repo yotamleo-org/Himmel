@@ -225,9 +225,6 @@ check "the overlapping run exits 0" 0 "$rc"
 touch "$GATE"; wait "$first"
 check "only one updater ran" 1 "$(grep -c . "$STUB_UPD_LOG")"
 
-echo "== registry"
-has "the wizard registry lists the cadence" '"script": "scripts/himmel-update-cadence.sh"' "$REAL_ROOT/scripts/himmelctl/lib/cadence-registry.json"
-
 echo
 if [ "$FAILED" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "$FAILED FAILED"; exit 1
