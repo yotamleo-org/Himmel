@@ -1,3 +1,4 @@
+// Promise: the Chief board loses its T3 grouping, Past chiefs and Shift chief attribution
 import { test, expect, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -175,4 +176,21 @@ test("12527: the T3 lane filter keeps the T3 tree when T3 is picked and hides it
   expect(visible({ ...NO_FILTERS, lanes: ["native"] })).toBe(false);
   expect((filterCount as any)([], { ...NO_FILTERS, lanes: ["t3"] }, [], 8)).toBe(8);
   expect((filterCount as any)([], { ...NO_FILTERS, lanes: ["native"] }, [], 8)).toBe(0);
+});
+
+test("12527: the rendered Fleet keeps Past chiefs and the past T3 chief when the local census is unavailable", () => {
+  const r = Bun.spawnSync(["bun", "-e", `
+    import { createElement } from "react";
+    import { renderToStaticMarkup } from "react-dom/server";
+    import { FleetPage } from "./src/Fleet";
+    globalThis.location = { hash: "" };
+    const n = (threadId, role, parent, title) => ({ threadId, parent, title, role, state: "waiting", instance: null, model: null, ageMin: 5, idleMin: 1, ticket: null, prs: [] });
+    const t3Tree = { chief: { id: "chief-neon", threadId: "root" }, nodes: [n("root", "chief", null, "Active chief thread"), n("old", "chief", null, "Retired chief thread"), n("leaf", "builder", "old", "Retired leaf worker")] };
+    const html = renderToStaticMarkup(createElement(FleetPage, {
+      token: "fixture", state: { fleet: { census: "unavailable", generatedAt: 0, sessions: [], t3Threads: null, t3Tree }, error: null }
+    }));
+    console.log(JSON.stringify({ section: html.includes('id="fleet-sec-past-chiefs"'), title: html.includes("Retired chief thread") }));
+  `], { cwd: join(import.meta.dir, "../agui-web") });
+  expect(r.exitCode, r.stderr.toString()).toBe(0);
+  expect(JSON.parse(r.stdout.toString())).toEqual({ section: true, title: true });
 });
