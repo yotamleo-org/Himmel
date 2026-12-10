@@ -208,7 +208,7 @@ Exit: 0 ok | 1 usage | 2 qmd unusable | 3 update failed | 4 embed failed
       6 completeness assert could not read its verifier (qmd output reworded)
       7 model mismatch (index vectors from another embed model; nothing run)
       8 qmd cleanup failed (vectors complete; orphaned chunks remain)
-     10 maintenance marker active or unreadable, or egress refused (nothing touched)
+     10 maintenance marker active or unreadable, or egress refused (no qmd call made)
       9 embed BUSY (another process holds the lock after one retry)
      75 index BUSY (another qmd writer held the index past the update wait)
 EOF

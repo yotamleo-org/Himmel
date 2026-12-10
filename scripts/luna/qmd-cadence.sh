@@ -354,7 +354,7 @@ validate_arm_inputs() {
                     echo "    Raise the bound with QMD_PROBE_TIMEOUT_SECS if this machine is just slow."
                     ;;
                 10)
-                    echo "ERR qmd-cadence: the resolved qmd REFUSED the probe (rc=10: maintenance marker active or egress refused) — not arming; re-arm after maintenance completes."
+                    echo "ERR qmd-cadence: the resolved qmd REFUSED the probe (rc=10: a maintenance marker is active or egress policy denied it; see the probe output below) — not arming."
                     ;;
                 *)
                     echo "ERR qmd-cadence: the resolved qmd is NOT USABLE (rc=$probe_rc) — refusing to arm a cadence that would fail on every fire."

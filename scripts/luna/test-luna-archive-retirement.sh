@@ -25,7 +25,7 @@ if ! command -v sqlite3 >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; th
 fi
 
 export HOME="$W/home" XDG_CACHE_HOME="$W/cache" XDG_CONFIG_HOME="$W/config"
-unset INDEX_PATH QMD_CONFIG_DIR QMD_MAINTENANCE_MARKER QMD_INDEX_BINARIES_FILE QMD_EMBED_MODEL QMD_RERANK_MODEL QMD_GENERATE_MODEL QMD_OPENAI_BASE_URL QMD_GATE_REQUIRE_KEY LUNA_HYGIENE_CORPUS
+unset QMD_REFRESH_STAMP QMD_REINDEX_STATE INDEX_PATH QMD_CONFIG_DIR QMD_MAINTENANCE_MARKER QMD_INDEX_BINARIES_FILE QMD_EMBED_MODEL QMD_RERANK_MODEL QMD_GENERATE_MODEL QMD_OPENAI_BASE_URL QMD_GATE_REQUIRE_KEY LUNA_HYGIENE_CORPUS
 export BUN_INSTALL="$W/bun-none" QMD_REINDEX_KEY_USAGE_CMD=/bin/false
 mkdir -p "$HOME" "$XDG_CACHE_HOME/qmd" "$XDG_CONFIG_HOME/qmd" "$W/bin"
 MARKER="$W/fence.marker"; : >"$MARKER"
@@ -58,7 +58,8 @@ assert_eq "drafts deny prefix" 1 "$(grep -c '"handovers/acme/widget/specs/drafts
 assert_eq "archive deny prefix" 1 "$(grep -c '"handovers/acme/widget/specs/archive/"' "$CFG")"
 assert_eq "no hardcoded owner/repo literal beyond the slug" 0 "$(grep -c 'yotamleo' "$CFG")"
 cp "$CFG" "$W/new.once"
-hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+rc=0; hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1 || rc=$?
+assert_rc "a second apply rc 0" 0 "$rc"
 assert_eq "a second apply is a no-op" 0 "$(cmp -s "$CFG" "$W/new.once" && echo 0 || echo 1)"
 
 echo "TEST: curated membership admits exactly the spec and ordinary vault paths"

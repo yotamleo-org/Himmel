@@ -19,7 +19,7 @@ assert_contains() { if grep -qF -- "$2" <<<"$3"; then pass "$1"; else fail "$1" 
 assert_not_contains() { if grep -qF -- "$2" <<<"$3"; then fail "$1" "unexpected: $2"; else pass "$1"; fi; }
 
 export HOME="$W/home" XDG_CACHE_HOME="$W/cache" XDG_CONFIG_HOME="$W/config"
-unset INDEX_PATH QMD_CONFIG_DIR QMD_MAINTENANCE_MARKER QMD_INDEX_BINARIES_FILE QMD_EMBED_MODEL QMD_RERANK_MODEL QMD_GENERATE_MODEL QMD_OPENAI_BASE_URL
+unset QMD_REFRESH_STAMP QMD_REINDEX_STATE INDEX_PATH QMD_CONFIG_DIR QMD_MAINTENANCE_MARKER QMD_INDEX_BINARIES_FILE QMD_EMBED_MODEL QMD_RERANK_MODEL QMD_GENERATE_MODEL QMD_OPENAI_BASE_URL
 export BUN_INSTALL="$W/bun-none"
 CACHE="$XDG_CACHE_HOME/qmd"; CFG="$XDG_CONFIG_HOME/qmd"; MAP="$CFG/index-binaries.json"
 mkdir -p "$HOME" "$CACHE" "$CFG" "$W/bin"

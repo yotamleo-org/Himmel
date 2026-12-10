@@ -23,7 +23,7 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 
 export HOME="$W/home" XDG_CACHE_HOME="$W/cache" XDG_CONFIG_HOME="$W/config"
-unset INDEX_PATH QMD_CONFIG_DIR QMD_MAINTENANCE_MARKER QMD_INDEX_BINARIES_FILE QMD_EMBED_MODEL QMD_RERANK_MODEL QMD_GENERATE_MODEL QMD_OPENAI_BASE_URL QMD_GATE_REQUIRE_KEY QMD_OPENAI_API_KEY JINA_API_KEY JINA_API
+unset QMD_REFRESH_STAMP QMD_REINDEX_STATE INDEX_PATH QMD_CONFIG_DIR QMD_MAINTENANCE_MARKER QMD_INDEX_BINARIES_FILE QMD_EMBED_MODEL QMD_RERANK_MODEL QMD_GENERATE_MODEL QMD_OPENAI_BASE_URL QMD_GATE_REQUIRE_KEY QMD_OPENAI_API_KEY JINA_API_KEY JINA_API
 export BUN_INSTALL="$W/bun-none" QMD_REINDEX_KEY_USAGE_CMD=/bin/false
 CACHE="$XDG_CACHE_HOME/qmd"; CFG="$XDG_CONFIG_HOME/qmd"
 mkdir -p "$HOME" "$CACHE" "$CFG" "$W/bin"
@@ -87,7 +87,8 @@ assert_contains "gmail state exists" "gmail.reindex-state" "$(files)"
 assert_eq "default stamp untouched" "default-stamp" "$(cat "$CACHE/refresh-stamp")"
 assert_eq "default state untouched" "default-state" "$(cat "$CACHE/reindex-state")"
 assert_contains "gmail state records rc 0" "rc=0" "$(cat "$CACHE/gmail.reindex-state")"
-assert_contains "every call names the gmail index" "--index gmail update" "$(calls)"
+assert_eq "every call names the gmail index" 0 "$(calls | grep -vc -- '--index gmail')"
+assert_contains "the embed call names the gmail index" "--index gmail embed" "$(calls)"
 
 echo "TEST: tiered completeness sentinels write the stamp; pending eligible hashes do not"
 for m in tiered zero; do
