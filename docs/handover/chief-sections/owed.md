@@ -105,8 +105,11 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   key; a ticket key a closed row also carried is used up, so a new row with it needs an ask keyed by its
   own id), and one per delivered ask whose key names no open operator row (an ask keyed to a closed row
   or a used-up key is skipped); it prints nothing and exits 0 when they agree, 1 on drift, 2 on an
-  unreadable input or a `--bucket` that is not a directory. Run it before you tell the operator nothing
-  is waiting on them.
+  unreadable input or a `--bucket` that is not a directory. `chief-wait.sh` runs it on every tick and wakes
+  `WAKE waiting-ask-drift <ids>` when it exits 1 (the same ids wake again after `CHIEF_WAIT_ASKDRIFT_REWAKE_MIN`,
+  default 60 minutes, while the drift stays; a chief with no `owed.jsonl` beside its doc has no list to
+  compare and gets no wake); a chief running as a T3 thread without the waiter does not get that
+  wake, so run it before you tell the operator nothing is waiting on them.
 
 A wrapped proof worker whose recommendation is `CLOSE` records a `kind: proof`,
 `action: validate-proof`, `actor: chief` obligation before worker-event cleanup or
