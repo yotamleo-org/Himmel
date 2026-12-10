@@ -1,3 +1,4 @@
+// Promise: a CLI version placement files no placement request, or files one the door cannot record as Jira shows it, and the key waits for a ruling nobody writes.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
