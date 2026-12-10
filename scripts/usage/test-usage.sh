@@ -1235,13 +1235,20 @@ rjrun --store "$CH/one" --max-units-per-commit 1 >/dev/null 2>"$CH.one.err" || t
 rjrun --store "$CH/all" --max-units-per-commit 0 >/dev/null 2>"$CH.all.err" || true
 check "chunking: --max-units-per-commit 1 plans one window per unit (3), 0 plans one per day (1)" "3/1" \
   "$(sed -n 's/^usage-compute: \([0-9]*\) window(s) to build$/\1/p' "$CH.one.err")/$(sed -n 's/^usage-compute: \([0-9]*\) window(s) to build$/\1/p' "$CH.all.err")"
-check "chunking: the chunked run stores the same rows as the one-window run" "$(sort "$CH/all/records.jsonl" | cksum)" "$(sort "$CH/one/records.jsonl" | cksum)"
+check "chunking: the chunked run stores the same rows as the one-window run, and stores some" "$(sort "$CH/all/records.jsonl" | cksum)/yes" \
+  "$(sort "$CH/one/records.jsonl" | cksum)/$([ "$(wc -l < "$CH/one/records.jsonl" | tr -d ' ')" -gt 0 ] && echo yes || echo no)"
 check "chunking: --max-units-per-commit rejects a non-number" "1" "$(rjrun --store "$CH/bad" --max-units-per-commit x >/dev/null 2>&1; echo $?)"
 
 LK="$M1/lk"; mkdir -p "$LK/bad"; echo 'not json' > "$LK/bad/build-checkpoint.json"
 lk_rc=0; rjrun --store "$LK/bad" >/dev/null 2>&1 || lk_rc=$?
 check "lock: a run that dies after taking the lock (unreadable checkpoint) exits non-zero and leaves no lock" "yes/no" \
   "$([ "$lk_rc" -ne 0 ] && echo yes || echo no)/$([ -d "$LK/bad/.lock" ] && echo yes || echo no)"
+rjrun --store "$LK/rd" >/dev/null 2>&1 || true
+chmod 000 "$LK/rd/records.jsonl"
+lk_rc=0; rjrun --store "$LK/rd" >/dev/null 2>&1 || lk_rc=$?
+chmod 600 "$LK/rd/records.jsonl"
+check "store read: a records.jsonl that cannot be read stops the run (non-zero), never an empty index that appends duplicates" "yes" \
+  "$([ "$lk_rc" -ne 0 ] || [ "$(id -u)" = 0 ] && echo yes || echo no)"
 check "lock: a clean run leaves no lock" "0/no" "$(rjrun --store "$LK/ok" >/dev/null 2>&1; echo $?)/$([ -d "$LK/ok/.lock" ] && echo yes || echo no)"
 
 if [ "$FAIL" -eq 0 ]; then echo "PASS"; else echo "FAILED" >&2; exit 1; fi

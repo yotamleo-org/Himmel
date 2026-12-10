@@ -55,7 +55,7 @@ function renderT3(t3) {
 const driftCell = (l) =>
   l.drift > 0 ? `<td class="n">${esc(tok(l.drift))}</td>` : l.unknown > 0 ? `<td class="n unk">unknown</td>` : l.asked === "not asked" ? `<td class="n mute">not asked</td>` : `<td class="n mute">no drift</td>`;
 const pinCell = (l) =>
-  l.pinDrift > 0 ? `<td class="n">${esc(tok(l.pinDrift))}</td>` : l.pinned > 0 ? `<td class="n mute">no pin drift</td>` : `<td class="n mute">no pin</td>`;
+  l.pinDrift > 0 ? `<td class="n">${esc(tok(l.pinDrift))}</td>` : l.pinUnknown > 0 ? `<td class="n unk">unknown</td>` : l.pinned > 0 ? `<td class="n mute">no pin drift</td>` : `<td class="n mute">no pin</td>`;
 const ruleRow = (l) =>
   `<tr><td>${esc(l.name)}${l.baseline ? ` <span class="mk nocount" title="launched before the route ledger's first row">baseline</span>` : ""}</td>` +
   `<td class="n">${esc(tok(l.launches))}</td><td>${esc(l.asked)}</td><td>${esc(l.effective)}</td>${driftCell(l)}${pinCell(l)}<td class="n">${esc(tok(l.unknown))}</td></tr>`;

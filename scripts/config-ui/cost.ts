@@ -274,7 +274,7 @@ export type LedgerRow = {
 };
 export type T3OpusLine = { kind: string; session: string; threads: number };
 export type RouteLine = {
-  id: string; name: string; baseline: boolean; launches: number; asked: string; effective: string; drift: number; callDrift: number; pinDrift: number; pinned: number; unknown: number;
+  id: string; name: string; baseline: boolean; launches: number; asked: string; effective: string; drift: number; callDrift: number; pinDrift: number; pinned: number; pinUnknown: number; unknown: number;
   calls: number; over: number; share: number | null; haikuShare: number | null; flag: boolean;
 };
 export type RouteStep = { authority: string; steps: number; chiefs: number };
@@ -347,7 +347,7 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
     const id = routed ? `rule:${ruleOf.get(r.route_id)}` : `${baseline ? "baseline" : "none"}:${who}`;
     const name = routed ? `Rule ${ruleOf.get(r.route_id)}` : baseline ? `Before the ledger: ${who}` : `No route: ${who}`;
     let g = groups.get(id);
-    if (!g) { g = { line: { id, name, baseline, launches: 0, asked: "", effective: "", drift: 0, callDrift: 0, pinDrift: 0, pinned: 0, unknown: 0, calls: 0, over: 0, share: null, haikuShare: null, flag: false }, asked: [], effective: [], haikuCalls: 0, haikuOver: 0 }; groups.set(id, g); }
+    if (!g) { g = { line: { id, name, baseline, launches: 0, asked: "", effective: "", drift: 0, callDrift: 0, pinDrift: 0, pinned: 0, pinUnknown: 0, unknown: 0, calls: 0, over: 0, share: null, haikuShare: null, flag: false }, asked: [], effective: [], haikuCalls: 0, haikuOver: 0 }; groups.set(id, g); }
     g.line.launches++;
     const calls = count(r.calls), over = Math.min(count(r.calls_over_100k), calls);
     g.line.calls += calls;
@@ -356,6 +356,7 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
     if (["model", "effort", "both"].includes(r.drift)) { g.line.drift++; g.line.callDrift++; }
     if (r.pin_drift === "over" || r.pin_drift === "under") g.line.pinDrift++;
     if (r.pin_drift === "over" || r.pin_drift === "under" || r.pin_drift === "none") g.line.pinned++;
+    else if (r.pin_tier) g.line.pinUnknown++;
     if (r.drift === "unknown") g.line.unknown++;
     if (r.asked_model || r.asked_effort) g.asked.push(`${plain(r.asked_model ?? "") || "-"}/${r.asked_effort ?? "-"}`);
     g.effective.push(`${plain(r.effective_model) || "unknown"}/${r.effective_effort || "unknown"}`);

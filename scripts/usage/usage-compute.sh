@@ -390,7 +390,7 @@ jq -Rn '[inputs | split("\t") | { key: .[0], value: { m: (if .[1] == "" then nul
   "$WORK/pins.tsv" > "$WORK/rj-pins.json" || die "cannot read the agent definitions in $RAGENTS"
 if [ "$PRINT" != 1 ] && [ -f "$FILE" ]; then
   # shellcheck disable=SC2016  # jq's own $vars
-  { LC_ALL=C grep -a '"kind":"route-call"' "$FILE" || true; } \
+  { LC_ALL=C grep -a '"kind":"route-call"' "$FILE" || [ $? -eq 1 ]; } \
     | jq -n 'reduce (inputs | select(.kind == "route-call")) as $r ({}; .[$r.session + "|" + $r.tool_use_id] = ($r | tojson))' > "$WORK/rlast.json" \
     || die "cannot read the stored route-call rows in $FILE"
 else echo '{}' > "$WORK/rlast.json"; fi
@@ -646,7 +646,7 @@ build_window() {
       cp "$WORK/records.jsonl" "$WORK/tappend.jsonl"
     else
       if [ -f "$FILE" ]; then
-        { LC_ALL=C grep -a '"digest"' "$FILE" || true; } \
+        { LC_ALL=C grep -a '"digest"' "$FILE" || [ $? -eq 1 ]; } \
           | jq -n 'reduce (inputs | select(.ticket != null and .digest != null)) as $r ({}; .[$r.ticket] = $r.digest)' > "$WORK/last.json" \
           || die "cannot read the stored digests in $FILE"
       else echo '{}' > "$WORK/last.json"; fi
