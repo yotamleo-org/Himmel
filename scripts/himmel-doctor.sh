@@ -4666,7 +4666,7 @@ check_c129_component_freshness() {
         fi
     done
     if [ -n "$stale" ]; then
-        emit WARN C79-plugin-cache-drift "built output is older than its sources, so the running build is not the merged code — $stale" \
+        emit WARN C129-dist "built output is older than its sources, so the running build is not the merged code — $stale" \
             "rebuild it (bun run build in the component dir, or bash scripts/himmel-update.sh), then restart its service"
     fi
 
@@ -4686,7 +4686,7 @@ check_c129_component_freshness() {
         done
     fi
     if [ -n "$lag" ]; then
-        emit WARN C79-plugin-cache-drift "user service(s) started before their script changed, so they still run the old code — $lag" \
+        emit WARN C129-daemon "user service(s) started before their script changed, so they still run the old code — $lag" \
             "systemctl --user restart <unit> for each (units live in ${ucfg})"
     fi
 
@@ -4697,11 +4697,11 @@ check_c129_component_freshness() {
         target="$(sed -n 's/^const t = "\(.*\)";$/\1/p' "$launcher" | head -n 1)"
         fallback="$(sed -n 's/^const f = "\(.*\)";$/\1/p' "$launcher" | head -n 1)"
         if [ -n "$target" ] && [ ! -f "$target" ]; then
-            emit WARN C79-plugin-cache-drift "the himmelctl launcher points at $target, which is gone, so it runs the standalone fallback" \
+            emit WARN C129-himmelctl "the himmelctl launcher points at $target, which is gone, so it runs the standalone fallback" \
                 "node scripts/himmelctl/bin.js install (rewrites the launcher)"
         elif [ -n "$fallback" ] && [ -f "$fallback" ] && [ -f "$REPO_ROOT/scripts/himmelctl/standalone.js" ] \
             && [ "$REPO_ROOT/scripts/himmelctl/standalone.js" -nt "$fallback" ]; then
-            emit WARN C79-plugin-cache-drift "the installed himmelctl standalone bundle $fallback is older than scripts/himmelctl/standalone.js" \
+            emit WARN C129-himmelctl "the installed himmelctl standalone bundle $fallback is older than scripts/himmelctl/standalone.js" \
                 "node scripts/himmelctl/bin.js install (refreshes the bundle)"
         fi
     fi
@@ -4714,13 +4714,13 @@ check_c129_component_freshness() {
         now="$(date +%s)"
         if [ -n "$mt" ] && [ $((now - mt)) -gt "$max" ]; then
             age=$(((now - mt) / 3600))
-            emit WARN C79-plugin-cache-drift "station-sync.state has not been written for ${age}h (bound $((max / 3600))h) — the sync tick is stuck or its timer is off" \
+            emit WARN C129-station-sync "station-sync.state has not been written for ${age}h (bound $((max / 3600))h) — the sync tick is stuck or its timer is off" \
                 "bash scripts/handover/chief-kit/station-sync.sh, then check its timer"
         fi
     fi
 
     if [ "$checked" -gt 0 ] && [ "$w0" = "$n_warn" ]; then
-        emit OK C79-plugin-cache-drift "$checked installed component(s) are not older than their sources"
+        emit OK C129-freshness "$checked installed component(s) are not older than their sources"
     fi
 }
 

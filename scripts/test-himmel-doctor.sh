@@ -2907,10 +2907,10 @@ mkdir -p "$t/root/scripts/jira/src" "$t/root/scripts/jira/dist"
 echo 'x' > "$t/root/scripts/jira/src/a.ts"; echo 'y' > "$t/root/scripts/jira/dist/index.js"
 touch -d '2026-01-01' "$t/root/scripts/jira/dist/index.js"; touch -d '2026-02-01' "$t/root/scripts/jira/src/a.ts"
 out="$(c129_run)"
-if grepq "$out" 'WARN C79-plugin-cache-drift: built output' && grepq "$out" -F 'scripts/jira/dist is older than scripts/jira/src/a.ts'; then pass "C129 dist older than its source -> WARN naming both"; else fail "C129 stale dist -> $(printf '%s' "$out" | grep C129)"; fi
+if grepq "$out" 'WARN C129-dist: built output' && grepq "$out" -F 'scripts/jira/dist is older than scripts/jira/src/a.ts'; then pass "C129 dist older than its source -> WARN naming both"; else fail "C129 stale dist -> $(printf '%s' "$out" | grep C129)"; fi
 touch -d '2026-03-01' "$t/root/scripts/jira/dist/index.js"
 out="$(c129_run)"
-if grepq "$out" 'OK   C79-plugin-cache-drift: [0-9]* installed component' && ! grepq "$out" 'WARN C79'; then pass "C129 rebuilt dist -> OK"; else fail "C129 fresh dist -> $(printf '%s' "$out" | grep C129)"; fi
+if grepq "$out" 'OK   C129-freshness: [0-9]* installed component' && ! grepq "$out" 'WARN C129'; then pass "C129 rebuilt dist -> OK"; else fail "C129 fresh dist -> $(printf '%s' "$out" | grep C129)"; fi
 mkdir -p "$t/root/scripts/config-ui/agui-web/src" "$t/root/scripts/config-ui/agui-web/dist"
 echo a > "$t/root/scripts/config-ui/agui-web/src/m.tsx"; echo b > "$t/root/scripts/config-ui/agui-web/dist/app.js"
 touch -d '2026-01-01' "$t/root/scripts/config-ui/agui-web/dist/app.js"; touch -d '2026-02-01' "$t/root/scripts/config-ui/agui-web/src/m.tsx"
@@ -2924,26 +2924,26 @@ printf '%s\n' '[Service]' "ExecStart=\"/bin/sh\" \"$t/svc.sh\" --service" > "$t/
 echo 'echo hi' > "$t/svc.sh"; touch -d '2026-02-01' "$t/svc.sh"
 touch -d '2026-01-01' "$t/proc/4242"
 out="$(c129_run HIMMEL_DOCTOR_PROC="$t/proc")"
-if grepq "$out" 'WARN C79-plugin-cache-drift: user service' && grepq "$out" 'himmel-ui'; then pass "C129 a service started before its script changed -> WARN naming it"; else fail "C129 stale daemon -> $(printf '%s' "$out" | grep C129)"; fi
+if grepq "$out" 'WARN C129-daemon: user service' && grepq "$out" 'himmel-ui'; then pass "C129 a service started before its script changed -> WARN naming it"; else fail "C129 stale daemon -> $(printf '%s' "$out" | grep C129)"; fi
 touch -d '2026-03-01' "$t/proc/4242"
 out="$(c129_run HIMMEL_DOCTOR_PROC="$t/proc")"
-if grepq "$out" 'OK   C79-plugin-cache-drift: [0-9]* installed component' && ! grepq "$out" 'WARN C79'; then pass "C129 a service started after its script changed -> OK"; else fail "C129 fresh daemon -> $(printf '%s' "$out" | grep C129)"; fi
+if grepq "$out" 'OK   C129-freshness: [0-9]* installed component' && ! grepq "$out" 'WARN C129'; then pass "C129 a service started after its script changed -> OK"; else fail "C129 fresh daemon -> $(printf '%s' "$out" | grep C129)"; fi
 rm -f "$t/home/.config/systemd/user/himmel-ui.service"
 printf '%s\n' "const t = \"$t/gone/bin.js\";" "const f = \"$t/fb.js\";" > "$t/ctl/himmelctl.js"
 out="$(c129_run)"
-if grepq "$out" 'WARN C79-plugin-cache-drift: the .*himmelctl' && grepq "$out" -F "$t/gone/bin.js"; then pass "C129 a himmelctl launcher whose target is gone -> WARN"; else fail "C129 himmelctl -> $(printf '%s' "$out" | grep C129)"; fi
+if grepq "$out" 'WARN C129-himmelctl: the .*himmelctl' && grepq "$out" -F "$t/gone/bin.js"; then pass "C129 a himmelctl launcher whose target is gone -> WARN"; else fail "C129 himmelctl -> $(printf '%s' "$out" | grep C129)"; fi
 mkdir -p "$t/root/scripts/himmelctl"; echo s > "$t/root/scripts/himmelctl/standalone.js"; echo b > "$t/fb.js"; echo t > "$t/tgt.js"
 printf '%s\n' "const t = \"$t/tgt.js\";" "const f = \"$t/fb.js\";" > "$t/ctl/himmelctl.js"
 touch -d '2026-01-01' "$t/fb.js"; touch -d '2026-02-01' "$t/root/scripts/himmelctl/standalone.js"
 out="$(c129_run)"
-if grepq "$out" 'WARN C79-plugin-cache-drift: the .*himmelctl' && grepq "$out" 'older than scripts/himmelctl/standalone.js'; then pass "C129 a himmelctl bundle older than its source -> WARN"; else fail "C129 himmelctl bundle -> $(printf '%s' "$out" | grep C129)"; fi
+if grepq "$out" 'WARN C129-himmelctl: the .*himmelctl' && grepq "$out" 'older than scripts/himmelctl/standalone.js'; then pass "C129 a himmelctl bundle older than its source -> WARN"; else fail "C129 himmelctl bundle -> $(printf '%s' "$out" | grep C129)"; fi
 rm -f "$t/ctl/himmelctl.js"
 echo ok > "$t/home/ss.state"; touch -d '10 days ago' "$t/home/ss.state"
 out="$(c129_run)"
-if grepq "$out" 'WARN C79-plugin-cache-drift: station-sync.state'; then pass "C129 a station-sync.state untouched for days -> WARN"; else fail "C129 station-sync -> $(printf '%s' "$out" | grep C129)"; fi
+if grepq "$out" 'WARN C129-station-sync: station-sync.state'; then pass "C129 a station-sync.state untouched for days -> WARN"; else fail "C129 station-sync -> $(printf '%s' "$out" | grep C129)"; fi
 touch "$t/home/ss.state"
 out="$(c129_run)"
-if grepq "$out" 'OK   C79-plugin-cache-drift: [0-9]* installed component' && ! grepq "$out" 'WARN C79'; then pass "C129 a fresh station-sync.state -> OK"; else fail "C129 fresh sync -> $(printf '%s' "$out" | grep C129)"; fi
+if grepq "$out" 'OK   C129-freshness: [0-9]* installed component' && ! grepq "$out" 'WARN C129'; then pass "C129 a fresh station-sync.state -> OK"; else fail "C129 fresh sync -> $(printf '%s' "$out" | grep C129)"; fi
 rm -rf "$t"
 
 echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="
