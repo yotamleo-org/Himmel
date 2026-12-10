@@ -1591,13 +1591,38 @@ UNPROBED_BUCKET="$W/unprobed"
 UNPROBED_FLEET="$UNPROBED_BUCKET/chief.fleet.json"
 mkdir -p "$UNPROBED_BUCKET"
 jq -n --arg d "$DOC" '{schema:1,workers:[{doc:$d,label:"N1"}]}' > "$UNPROBED_FLEET"
-for unprobed in 2.1.333 2.1.999; do
-    printf '{"type":"assistant","timestamp":"2000-01-01T00:05:02.658Z","version":"%s","message":{"content":[{"type":"tool_use","id":"toolu_SYN001","name":"Agent","input":{"run_in_background":"true"}}]}}\n' "$unprobed" > "$LSA_PROJ/-fake/$LSA_SID.jsonl"
+synth_finished_child() {
+    printf '{"type":"assistant","timestamp":"2000-01-01T00:05:02.658Z","version":"%s","message":{"content":[{"type":"tool_use","id":"toolu_SYN001","name":"Agent","input":{"run_in_background":"true"}}]}}\n' "$1" > "$LSA_PROJ/-fake/$LSA_SID.jsonl"
     printf '{"agentType":"brief-drafter","isBuiltIn":false,"description":"<text>","toolUseId":"toolu_SYN001","spawnDepth":1,"requestShape":"background","requestNonInteractive":true,"model":"sonnet","pickedEffortModel":"claude-opus-5-5","finished":true}\n' > "$LSA_SUB/agent-agentSYN001.meta.json"
     printf '{"type":"user","isSidechain":true,"agentId":"agentSYN001","timestamp":"2000-01-01T00:06:53.431Z","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_SYN004","content":[{"type":"text","text":"<text>"}]}]},"toolUseResult":{"success":true,"message":"<text>"}}\n' > "$LSA_SUB/agent-agentSYN001.jsonl"
     cat >> "$LSA_PROJ/-fake/$LSA_SID.jsonl" <<'EOF'
 {"type":"queue-operation","operation":"enqueue","timestamp":"2000-01-01T00:06:53.521Z","content":"<task-notification>\n<task-id>agentSYN001</task-id>\n<tool-use-id>toolu_SYN001</tool-use-id>\n<output-file>T</output-file>\n<status>completed</status>\n<summary>T</summary>\n<note>T</note>\n<result>T</result>\n<usage><subagent_tokens>84469</subagent_tokens><tool_uses>17</tool_uses><duration_ms>109694</duration_ms></usage>\n</task-notification>"}
 EOF
+}
+PROBED_FLEET="$UNPROBED_BUCKET/probed.fleet.json"
+jq -n --arg d "$DOC" '{schema:1,workers:[{doc:$d,label:"N1"}]}' > "$PROBED_FLEET"
+rm -f "$LSA_SUB/agent-aj1.meta.json" "$LSA_SUB/agent-aj1.jsonl"
+for probed in 2.1.333 2.1.341; do
+    synth_finished_child "$probed"
+    mkdoc "- 10:00 WRAPPED - done"
+    reset_calls
+    rc=0; out=$(lsa_run --fleet "$PROBED_FLEET" "$DOC" 2>&1) || rc=$?
+    check "probed $probed: a worker whose child finished closes -> rc 0" "$rc" "0"
+    exact_count "probed $probed: close sends TERM" "$(cat "$CALLS")" "kill -TERM 240" "1"
+    not_contains "probed $probed: no unprobed-version refusal" "$out" "unprobed-version"
+done
+synth_finished_child 2.1.341
+head -n 1 "$LSA_PROJ/-fake/$LSA_SID.jsonl" > "$LSA_PROJ/-fake/$LSA_SID.jsonl.cut"
+mv "$LSA_PROJ/-fake/$LSA_SID.jsonl.cut" "$LSA_PROJ/-fake/$LSA_SID.jsonl"
+mkdoc "- 10:00 WRAPPED - done"
+reset_calls
+rc=0; out=$(lsa_run --fleet "$PROBED_FLEET" "$DOC" 2>&1) || rc=$?
+check "probed 2.1.341: a worker whose child is still running is refused -> rc 7" "$rc" "7"
+contains "probed 2.1.341: the refusal names the running child" "$out" "LIVE-SUBAGENT agentSYN001 brief-drafter"
+not_contains "probed 2.1.341: a running child is never signalled" "$(cat "$CALLS")" "kill"
+
+for unprobed in 2.1.999 3.0.0; do
+    synth_finished_child "$unprobed"
     reset_calls
     rc=0; out=$(lsa_run --check --fleet "$UNPROBED_FLEET" "$DOC" 2>&1) || rc=$?
     check "unprobed $unprobed --check reports the non-retryable refusal" "$rc" "11"
