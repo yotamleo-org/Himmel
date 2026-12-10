@@ -145,5 +145,34 @@ check "disarm keeps the other job" "$(grep -c 'other-job' "$td/tab")" 1
 [ ! -f "$td/runner/stability-scorecard.sh" ] && ok "disarm removes the runner" || bad "disarm removes the runner"
 bash "$tool" status | grep -q '^not armed' && ok "status reads not armed" || bad "status reads not armed"
 
+FX="$td/fx"; mkdir -p "$FX/scripts/eval" "$FX/scripts/lib" "$td/pbin" "$td/noenv" "$td/quota"
+git -C "$FX" init -q
+cp "$tool" "$FX/scripts/eval/stability-scorecard.sh"
+for lib in "$here"/../lib/*.sh; do
+  [ "${lib##*/}" != gh-read.sh ] || continue
+  ln -s "$lib" "$FX/scripts/lib/${lib##*/}"
+done
+printf '. %q\n_ghr_fetch() { printf "fixture_read\\nfixture_read2\\nend"; }\n' "$here/../lib/gh-read.sh" > "$FX/scripts/lib/gh-read.sh"
+cat >"$td/pbin/gh" <<'GH'
+#!/usr/bin/env bash
+if [ "${GH_TOKEN:-}" = fixture_main ] || [ -f "$HIMMEL_QUOTA_DIR/quota.tsv" ]; then echo "gh: API rate limit exceeded for user ID 1." >&2; exit 1; fi
+echo 4
+GH
+chmod +x "$td/pbin/gh"
+printf '#!/bin/sh\necho "$1" >> "%s/slept"\nrm -f "%s/quota/quota.tsv"\n' "$td" "$td" >"$td/qsleep.sh"; chmod +x "$td/qsleep.sh"
+pool_run() {
+  env -u SCORECARD_RED_MAIN_CMD PATH="$td/pbin:$PATH" GH_TOKEN=fixture_main GH_READ_ENV_ROOT="$td/noenv" GH_READ_QUIET=1 HIMMEL_QUOTA_DIR="$td/quota" \
+    SCORECARD_TSV="$td/pool.tsv" SCORECARD_SLEEP="$td/qsleep.sh" bash "$FX/scripts/eval/stability-scorecard.sh" run --date "$1" >/dev/null 2>&1
+}
+pool_run 2026-11-01; rc=$?
+check "pool: a refused main token still completes the row" "$rc" 0
+check "pool: red main is read through the pool" "$(sed -n 2p "$td/pool.tsv" | cut -f6)" 4
+printf 'main\tcore\t0\t5000\t%s\t%s\tok\nread\tcore\t0\t5000\t%s\t%s\tok\nread2\tcore\t0\t5000\t%s\t%s\tok\n' \
+  "$((now + 600))" "$now" "$((now + 700))" "$now" "$((now + 800))" "$now" >"$td/quota/quota.tsv"
+pool_run 2026-11-02; rc=$?
+check "quota low: the run waits and completes, not dying" "$rc" 0
+check "quota low: red main is read after the wait" "$(sed -n 3p "$td/pool.tsv" | cut -f6)" 4
+check "quota low: the wait is the earliest reset (about 600 s)" "$(awk 'NR == 1 && $1 >= 590 && $1 <= 610 { print "ok" }' "$td/slept")" ok
+
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed"; exit 1

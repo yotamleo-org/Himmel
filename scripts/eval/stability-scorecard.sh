@@ -11,6 +11,36 @@ VERSION="${SCORECARD_VERSION:-v1.1.3}"
 CRONTAB_BIN="${SCORECARD_CRONTAB:-crontab}"
 RUNNER_DIR="${SCORECARD_RUNNER_DIR:-${HOME:-}/.claude/stability-scorecard-cadence}"
 
+# shellcheck source=../lib/gh-read.sh
+. "$SCRIPT_DIR/../lib/gh-read.sh"
+# shellcheck source=../lib/gh-quota.sh
+. "$SCRIPT_DIR/../lib/gh-quota.sh"
+
+pool_wait() {
+  local now t r best="" secs=60
+  now=$(date +%s)
+  for t in main read read2; do
+    ghq_read "$t" core || continue
+    [ "$GHQ_STATE" = refused ] || { [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "${GHQ_SCAN_FLOOR:-500}" ]; } || continue
+    r="$GHQ_RESET"
+    ghb_reset_sane "$r" && [ "$r" -gt "$now" ] || continue
+    if [ -z "$best" ] || [ "$r" -lt "$best" ]; then best="$r"; fi
+  done
+  [ -z "$best" ] || secs=$((best - now + 2))
+  echo "scorecard: GitHub read quota exhausted; waiting ${secs}s for the reset" >&2
+  "${SCORECARD_SLEEP:-sleep}" "$secs"
+}
+
+gh_pool() {
+  local rc waits=0
+  while :; do
+    gh_read "$@"; rc=$?
+    [ "$rc" -eq 75 ] && [ "$waits" -lt 3 ] || return "$rc"
+    waits=$((waits + 1))
+    pool_wait
+  done
+}
+
 resolve_primary() {
     local common
     common="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
@@ -71,7 +101,7 @@ cmd_run() {
     pct=""
     [[ "$jobs" =~ ^[0-9]+$ && "$fail" =~ ^[0-9]+$ && "$jobs" -gt 0 ]] && pct="$(awk -v f="$fail" -v j="$jobs" 'BEGIN { printf "%.2f", f * 100 / j }')"
 
-    red="$(src SCORECARD_RED_MAIN_CMD gh run list --repo "$REPO" --branch main --workflow CI --status failure --created ">=$since" --limit 100 --json databaseId --jq length 2>/dev/null)" || red=""
+    red="$(src SCORECARD_RED_MAIN_CMD gh_pool run list --repo "$REPO" --branch main --workflow CI --status failure --created ">=$since" --limit 100 --json databaseId --jq length 2>/dev/null)" || red=""
     [[ "$red" =~ ^[0-9]+$ && "$red" -ge 100 ]] && red=""
 
     den=""

@@ -87,6 +87,7 @@ if [ "${1:-} ${2:-}" = "api graphql" ]; then
     exit $?
 fi
 if [ "${1:-} ${2:-}" = "pr view" ]; then
+    case "$*" in *"--json title"*) printf '%s\n' "${STUB_PR_TITLE:-fix(x): [TKT-501] the PR under judgement}"; exit 0 ;; esac
     [ "${3:-}" = "${STUB_PR_NUM:-9845}" ] || { echo "pr view: unexpected PR ${3:-}" >&2; exit 1; }
     [ -n "${STUB_PR_HEAD:-}" ] || { echo "pr view boom" >&2; exit 1; }
     printf '%s\n' "$STUB_PR_HEAD"
@@ -1374,7 +1375,7 @@ mkdir -p "$scope_dir/../specs/decisions"
 LEDG34="$scope_dir/../specs/decisions/rulings-in-force.jsonl"
 printf '{"id": 1797, "date": "2026-11-30", "line": "reserved by next-id; no ruling recorded yet", "status": "done", "path": "specs/decisions/verbatim-decision-1797-reserved.txt", "reserved": true}\n' > "$LEDG34"
 refused34 "a ruling the ledger holds only as a reserved placeholder" q34ar2 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 1797
-printf '{"id": 1797, "date": "2026-11-30", "line": "Operator: ruled yes", "status": "in-force", "path": "specs/decisions/verbatim-decision-1797-x.txt"}\n' >> "$LEDG34"
+printf '{"id": 1797, "date": "2026-11-30", "line": "Operator: ruled yes", "status": "in-force", "path": "specs/decisions/verbatim-decision-1797-x.txt", "tickets": ["TKT-501"]}\n' >> "$LEDG34"
 refused34 "a --ruling that is not a decision id" q34ar3 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 17x
 refused34 "a --ruling with no --supersedes" q34ar4 GO "$evd/g-a.md" --ruling 1797
 refused34 "a --ruling beside a ci NO-GO only" q34ar5 GO "$evd/g.md" --supersedes "q34k/judge:$KSHA34" --ruling 1797
@@ -1384,6 +1385,18 @@ rc=0; wv q34aj GO "$SHA_A" --evidence-file "$evd/g-a.md" --supersedes "q34a/judg
 check "34: a GO naming the authority NO-GO with a ledger-held ruling writes rc 0" "$rc" 0
 check "34: ...the header carries the supersedes: and ruling: lines" "$(hdr34 "$scope_dir/q34aj/judge.md" | grep -E '^(supersedes|ruling):')" "supersedes: q34a/judge:$ASHA34"$'\n'"ruling: 1797"
 check "34: ...go_supersede_of reads the ruling row" "$(gg34 go_supersede_of "$scope_dir/q34aj" "$SHA_A" "$scope" | sed -n 3p)" "ruling 1797"
+rule34() { printf '{"id": 1797, "date": "2026-11-30", "line": "Operator: ruled yes", "status": "%s", "path": "specs/decisions/verbatim-decision-1797-x.txt"%s}\n' "$1" "${2:-}" > "$LEDG34"; }
+rule34 'superseded-by 1800'
+refused34 "a ruling the ledger holds as superseded" q34ar7 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 1797
+rule34 'done'
+refused34 "a ruling the ledger holds as done" q34ar8 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 1797
+rule34 in-force ''
+refused34 "an in-force ruling that names no ticket" q34arB GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 1797
+rule34 in-force ', "kind": "disposition", "tickets": ["TKT-1"]'
+refused34 "an in-force disposition that names another ticket" q34ar9 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 1797
+rule34 in-force ', "kind": "disposition", "tickets": ["TKT-501"]'
+rc=0; wv q34arA GO "$SHA_A" --evidence-file "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 1797 >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: an in-force disposition naming the PR's ticket writes rc 0 (positive control)" "$rc" 0
 
 CARRY35="census-reset-1@$SHA_A follow-up:${KP}-6352 attest:ci-green,no-data-loss,no-weakened-guard"
 block35() { tr -d '\r' | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p'; }

@@ -313,8 +313,9 @@ release is declared (`jira release state <R>` prints a status other than
   The RM still decides version versus backlog; no fixVersion is written by this
   tool and there is no bulk override.
 - **File a signed plan's slices.** Once the spec and plan are signed, a haiku helper runs
-  `bash scripts/handover/chief-kit/file-slices.sh <plan> --parent <KEY> [--skip <id>,...]`, which only
-  reads Jira, and posts the output. You read the rows: add a slice filed by hand without its `(<id>)`
+  `bash scripts/handover/chief-kit/file-slices.sh --plan <plan> --parent <KEY> [--skip <id>,...]`, which only
+  reads Jira, and posts the output. `<plan>` is the signed plan path the PLAN line prints, never a copy.
+  You read the rows: add a slice filed by hand without its `(<id>)`
   title suffix to `--skip`, and check the header's Sector, version and `spec-check` line. Then the
   helper runs the same command once with `--apply`. On exit 3 it re-runs nothing and reports to you.
   On success, run the printed `NEXT chief:` line so the new slice keys pass the core brief gate.
