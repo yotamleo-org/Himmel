@@ -395,7 +395,17 @@ case " $CADENCE_RUNNER_BASENAMES " in
 esac
 
 echo "[test-drift-fix-cadence] the drift-fix runbook brings every fork current"
-runbook=$(cat "$SCRIPT_DIR/../../.claude/commands/drift-fix.md" "$SCRIPT_DIR"/drift-fix-ref/*.md)
+df_core="$SCRIPT_DIR/../../.claude/commands/drift-fix.md"
+df_refs="step2a-vendor-clis step2b-marketplaces step2c-forks step6-ticket"
+runbook=$(cat "$df_core")
+for r in $df_refs; do
+  assert_has "$runbook" "Read \`scripts/upstreams/drift-fix-ref/$r.md\`" "drift-fix core points at drift-fix-ref/$r.md"
+  if [ -f "$SCRIPT_DIR/drift-fix-ref/$r.md" ]; then pass "drift-fix-ref/$r.md exists"; else fail "drift-fix-ref/$r.md missing"; fi
+done
+df_count=$(find "$SCRIPT_DIR/drift-fix-ref" -name '*.md' | wc -l | tr -d ' ')
+if [ "$df_count" = 4 ]; then pass "drift-fix-ref holds exactly the 4 named files"; else fail "drift-fix-ref holds $df_count files, expected 4"; fi
+for r in $df_refs; do runbook="$runbook
+$(cat "$SCRIPT_DIR/drift-fix-ref/$r.md" 2>/dev/null)"; done
 assert_has "$runbook" "fork-rebase step" "runbook has a fork-rebase step"
 assert_has "$runbook" "REBASED in this fix" "runbook reports a fork as CURRENT, REBASED in this fix or HELD"
 assert_has "$runbook" "operator hold" "runbook leaves a fork behind only for an operator hold"
