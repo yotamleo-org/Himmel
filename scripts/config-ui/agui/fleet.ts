@@ -262,7 +262,8 @@ const LINEAGE_QUERY = `SELECT t.thread_id AS id, t.title AS title, t.provider_in
     json_extract(t.payload_json, '$.pullRequests') AS prs,
     (SELECT r.status FROM orchestration_v2_projection_runs r WHERE r.thread_id = t.thread_id ORDER BY r.ordinal DESC LIMIT 1) AS run
   FROM orchestration_v2_projection_threads t
-  WHERE t.deleted_at IS NULL AND t.archived_at IS NULL AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'`;
+  WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
+    AND COALESCE(json_extract(t.payload_json, '$.settledOverride'), CASE WHEN json_extract(t.payload_json, '$.settledAt') IS NOT NULL THEN 'settled' END, '') <> 'settled'`;
 type LineageRow = { id: string; title: string | null; instance: string | null; createdAt: string | null; updatedAt: string | null; parent: string | null; model: string | null; prs: string | null; run: string | null };
 const RUNNING_RUN = new Set(["running", "queued", "starting", "active"]), BLOCKED_RUN = new Set(["failed", "error", "blocked"]);
 
@@ -302,7 +303,7 @@ export function readT3Tree(env: Record<string, string | undefined>, now: number,
       };
     });
     const chief = readActiveChief(env);
-    return { chief: chief ? { id: chief.id, threadId: chief.threadId } : null, nodes };
+    return { chief: chief ? { id: chief.id, threadId: chief.threadId, doc: chief.doc } : null, nodes };
   } catch { return null; } finally { db?.close(); }
 }
 

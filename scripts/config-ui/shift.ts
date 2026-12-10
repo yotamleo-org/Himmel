@@ -25,7 +25,7 @@ export type Lock = { bucket: string; role: "chief" | "worker"; doc: string; at: 
 export type Obs = { now: number; locks: Lock[]; lastEnd: number | null; chiefLiveAt: number | null };
 export type Open = { opened: number; lastHeld: number; buckets: string[]; offsetMin: number };
 export type State = { open: Open | null; closedAt: number | null; at?: number };
-export type Span = { name: string; bucket: string; start: number; end: number | null; approx: boolean };
+export type Span = { name: string; bucket: string; start: number; end: number | null; approx: boolean; exact?: boolean };
 export type Gap = { pr: number; chiefs: [string, string] };
 export type Chief = { name: string; bucket: string; span: { start: string; end: string | null; approx: boolean }; prs: number[] };
 export type Row = { id: string; name: "day" | "night"; opened: string; closed: string; why: "idle" | "cut"; zone: string; chiefs: Chief[]; buckets: string[]; gap: Gap[]; carried?: Carried[]; waiting?: WaitingSnap[]; shipped?: number; boards?: "file" | "built" };
@@ -144,9 +144,13 @@ export function applyActiveChief(spans: Span[], chief: ActiveChief | null): Span
   if (!chief || chief.registeredAt === null) return spans;
   const at = chief.registeredAt;
   const own = (s: Span) => s.name === chief.id || s.name === chief.doc;
-  const clamped = spans.map((s) => (own(s) || s.start >= at || (s.end !== null && s.end <= at) ? s : { ...s, end: at }));
-  if (clamped.some(own)) return clamped;
-  return [...clamped, { name: chief.id, bucket: "t3", start: at, end: null, approx: false }].sort((a, b) => a.start - b.start);
+  const clamped = spans
+    .filter((s) => own(s) || s.start < at)
+    .map((s) => (own(s) || (s.end !== null && s.end <= at) ? s : { ...s, end: at, exact: true }));
+  const mine = clamped.filter(own);
+  if (!mine.length) return [...clamped, { name: chief.id, bucket: "t3", start: at, end: null, approx: false }].sort((a, b) => a.start - b.start);
+  const latest = mine.reduce((a, b) => (b.start > a.start ? b : a));
+  return clamped.map((s) => (s === latest && s.end !== null ? { ...s, end: null } : s));
 }
 
 export function attribute(spans: Span[], prs: Pr[], now: number): { perChief: Record<string, number[]>; gap: Gap[]; total: number } {
@@ -155,7 +159,7 @@ export function attribute(spans: Span[], prs: Pr[], now: number): { perChief: Re
   const bucketOf = new Map(spans.map((s) => [s.name, s.bucket]));
   for (const p of prs) {
     const t = Date.parse(p.mergedAt);
-    const holders = spans.filter((s) => t >= s.start && t < (s.end ?? now) + MIN);
+    const holders = spans.filter((s) => t >= s.start && t < (s.end ?? now) + (s.exact ? 0 : MIN));
     if (holders.length) { for (const h of holders) perChief[h.name].push(p.number); continue; }
     for (const b of new Set(bucketOf.values())) {
       const inB = spans.filter((s) => s.bucket === b);

@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { pageHref } from "../../public/nav.js";
 import { FLEET_URL } from "./stream";
 import { FleetFilterBar } from "./FleetMenu";
-import { boardChiefOf, chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, NO_FILTERS, rowHref, runHash, shortName, t3Board, t3Visible, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Group, type T3Node, type T3Roll, type T3Thread, type T3Tree } from "./fleet-model";
+import { activeBoardName, boardChiefOf, chainKey, chiefCounts, cloudPhase, consoleHash, fleetSections, NO_FILTERS, rowHref, runHash, shortName, t3Board, t3Visible, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Group, type T3Node, type T3Roll, type T3Thread, type T3Tree } from "./fleet-model";
 import { BoardContext, cardOf, DrawerView, IncomingQueue, Legend, SectionsStrip, StageDots, StateChip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
 import { joinBoard, needsShown, openAt, parseView, viewHash, type Drawer, type Stage } from "./board-model";
 export { rowHref, orphanReason, visibleRows, consoleGroups, type Row } from "./fleet-model";
@@ -129,7 +129,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
   const unavailable = fleet?.census === "unavailable";
   const known = !selected || all.some((r) => r.name === selected || r.console === selected || r.parent === selected);
 
-  const boardChief = boardChiefOf(all, activeChief, selected);
+  const boardChief = boardChiefOf(all, activeBoardName(tree), selected);
   const { board, error: boardError } = useBoard(token, boardChief);
   const rollup = useRollup(token);
   const joined = useMemo(() => (board ? joinBoard(all, board) : []), [all, board]);
@@ -186,7 +186,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
         {tab === "fleet" && board && <Legend board={board} groups={["verb", "stage", "state"]} />}
         {tab === "fleet" && board && <SectionsStrip sections={board.sections} />}
         {tab === "fleet" && <>
-        {fleet && <FleetFilterBar rows={all} procs={fleet.processOrphans} t3={tree?.nodes.length ?? 0} />}
+        {fleet && <FleetFilterBar rows={all} procs={fleet.processOrphans} t3={tree?.nodes.length ?? fleet.t3Threads?.filter((t) => t.state !== "settled").length ?? 0} />}
         <details className="bd-legend">
           <summary>Session state legend</summary>
           <p><span className="state running">running</span>: busy · <span className="state waiting">waiting</span>: background shell · <span className="state waiting">waiting for GO</span>: ready for the chief · <span className="state idle">idle</span>: at the prompt · wrapped: finished · unknown: state unavailable</p>

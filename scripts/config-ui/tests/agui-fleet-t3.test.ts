@@ -1,7 +1,7 @@
 // Promise: the Chief board loses its T3 grouping, Past chiefs and Shift chief attribution
 import { test, expect, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
@@ -15,7 +15,7 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
 const NOW = Date.now();
 const iso = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString();
-type Seed = { id: string; title: string; instance: string; parent?: string; runs: string[]; settled?: boolean; archived?: boolean; prs?: { number: number; state: string }[]; model?: string; updated?: number };
+type Seed = { id: string; title: string; instance: string; parent?: string; runs: string[]; settled?: boolean; settledAt?: boolean; archived?: boolean; prs?: { number: number; state: string }[]; model?: string; updated?: number };
 const SEEDS: Seed[] = [
   { id: "root-thread", title: "Resume Workflow Chief Operations", instance: "antigravity_chief", runs: ["running"] },
   { id: "sub-1", title: "Sub-Chief 6 · Docs & Catalog", instance: "claudeAgent_claude_chief", parent: "root-thread", runs: ["completed"] },
@@ -43,6 +43,7 @@ function t3Store(dir: string, seeds: Seed[] = SEEDS): { home: string; cp: string
       modelSelection: { instanceId: s.instance, model: s.model ?? "m" },
       lineage: s.parent ? { parentThreadId: s.parent, relationshipToParent: "subagent", rootThreadId: s.parent } : undefined,
       settledOverride: s.settled ? "settled" : null,
+      settledAt: s.settledAt ? iso(30) : undefined,
       pullRequests: (s.prs ?? []).map((p) => ({ number: p.number, url: `https://github.com/acme/widgets/pull/${p.number}`, snapshot: { state: p.state } })),
     };
     db.query("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
@@ -80,6 +81,18 @@ test("12527: the Fleet carries the active chief from chief-target.json and the u
   expect(by["j-1"]).toMatchObject({ state: "blocked" });
   expect(by["lost-leaf"].parent).toBeNull();
   expect(by["b-1"].ageMin).toBeGreaterThanOrEqual(119);
+});
+
+test("12527: the active chief carries its registered document name, and a thread settled only by settledAt is not a live node", async () => {
+  const { port, dir } = boot({}, [...SEEDS, { id: "sa-1", title: "settled by stamp", instance: "claudeAgent_worker-impl", parent: "sub-1", runs: ["completed"], settledAt: true }]);
+  const cp = join(dir, "cp", "chief-target.json");
+  const reg = JSON.parse(readFileSync(cp, "utf8"));
+  reg.chiefs["chief-neon"].doc = "/somewhere/ACME-nextleg-chief.md";
+  writeFileSync(cp, JSON.stringify(reg));
+  const b = await fleet(port);
+  expect(b.t3Tree.chief).toMatchObject({ id: "chief-neon", doc: "ACME-nextleg-chief" });
+  expect(b.t3Tree.nodes.map((n: any) => n.threadId)).not.toContain("sa-1");
+  expect(b.t3Tree.nodes.map((n: any) => n.threadId).sort()).toEqual(UNSETTLED);
 });
 
 test("12527: t3Threads is the store's list, so delegated tasks appear and an unreadable `t3 thread list` no longer nulls it", async () => {
@@ -162,6 +175,34 @@ test("12527: a retired console is a Past chief, not a primary one, once the acti
   expect(none.running.map((g: any) => g.console.name).sort()).toEqual(["03IS-recovery", "08A"]);
 });
 
+test("12527: a worker under a Past chief keeps its earlier hop beside it instead of the hop going to Finished", () => {
+  const prev = { ...wk("ACME-901-N1a-impl", "08A"), live: false } as Row;
+  const rows = [con("08A"), wk("ACME-901-N1-impl", "08A"), prev];
+  const s = (fleetSections as any)(rows, null, NO_FILTERS, [], "chief-neon");
+  expect(s.pastChiefs.map((g: any) => g.console.name)).toEqual(["08A"]);
+  expect((s.hops["ACME-901-N1-impl"] ?? []).map((r: Row) => r.name)).toEqual(["ACME-901-N1a-impl"]);
+});
+
+test("12527: a registered chief that still has a parent is the active group, and its subtree is not repeated under Past chiefs", () => {
+  const tree: T3Tree = { chief: { id: "chief-neon", threadId: "sub" }, nodes: [
+    node("top", "chief", null), node("sub", "sub-chief", "top"), node("w1", "builder", "sub"), node("w2", "builder", "top"),
+  ] };
+  const b = (model as any).t3Board(tree) as Board;
+  expect(b.active.map((g) => g.node.threadId)).toEqual(["sub"]);
+  expect(b.active[0].direct.map((n) => n.threadId)).toEqual(["w1"]);
+  expect(b.past.map((g) => g.node.threadId)).toEqual(["top"]);
+  expect(b.past[0].direct.map((n) => n.threadId)).toEqual(["w2"]);
+  expect(b.past[0].subs).toEqual([]);
+});
+
+test("12527: the board request names the registered document, and falls back to the registry id when there is none", () => {
+  const nameOf = (model as any).activeBoardName as (t: T3Tree | null) => string | null;
+  expect(nameOf({ chief: { id: "chief-a", threadId: "t", doc: "ACME-nextleg-chief" }, nodes: [] } as T3Tree)).toBe("ACME-nextleg-chief");
+  expect(nameOf({ chief: { id: "chief-a", threadId: "t", doc: null }, nodes: [] } as T3Tree)).toBe("chief-a");
+  expect(nameOf({ chief: null, nodes: [] })).toBeNull();
+  expect(nameOf(null)).toBeNull();
+});
+
 test("12527: a local console that is the active chief stays a primary chief", () => {
   const s = (fleetSections as any)([con("chief-neon"), con("03IS-recovery")], null, NO_FILTERS, [], "chief-neon");
   expect(s.running.map((g: any) => g.console.name)).toEqual(["chief-neon"]);
@@ -193,4 +234,20 @@ test("12527: the rendered Fleet keeps Past chiefs and the past T3 chief when the
   `], { cwd: join(import.meta.dir, "../agui-web") });
   expect(r.exitCode, r.stderr.toString()).toBe(0);
   expect(JSON.parse(r.stdout.toString())).toEqual({ section: true, title: true });
+});
+
+test("12527: the T3 chip counts the fallback thread list when there is no T3 tree", () => {
+  const r = Bun.spawnSync(["bun", "-e", `
+    import { createElement } from "react";
+    import { renderToStaticMarkup } from "react-dom/server";
+    import { FleetPage } from "./src/Fleet";
+    globalThis.location = { hash: "" };
+    const t = (threadId, state) => ({ threadId, title: threadId, state, waitingOn: null, provider: null, model: null, ageMin: 1, idleMin: 1, pullRequests: 0, backgroundTasks: 0, pids: [] });
+    const html = renderToStaticMarkup(createElement(FleetPage, {
+      token: "fixture", state: { fleet: { census: "ok", generatedAt: 0, sessions: [], t3Threads: [t("a", "running"), t("b", "waiting"), t("c", "settled")], t3Tree: null }, error: null }
+    }));
+    console.log(JSON.stringify({ chip: html.includes('t3<span class="fleet-count">2</span>') }));
+  `], { cwd: join(import.meta.dir, "../agui-web") });
+  expect(r.exitCode, r.stderr.toString()).toBe(0);
+  expect(JSON.parse(r.stdout.toString())).toEqual({ chip: true });
 });

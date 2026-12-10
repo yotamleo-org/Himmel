@@ -840,6 +840,31 @@ test("12527: without a registered chief, or when the chief's own doc names the s
   expect(apply([open], own)).toEqual([open]);
 });
 
+test("12527: a registered chief whose own doc span has a finite end still covers a PR merged after that end", () => {
+  const apply = (shiftMod as any).applyActiveChief as (s: Span[], c: unknown) => Span[];
+  const own: Span = { name: "chief-doc", bucket: "himmel", start: T("2026-12-09T08:30+01:00"), end: T("2026-12-09T10:00+01:00"), approx: false };
+  const chief = { id: "chief-a", threadId: null, doc: "chief-doc", registeredAt: T("2026-12-09T09:00+01:00") };
+  const a = attribute(apply([own], chief), [{ number: 1, mergedAt: "2026-12-09T11:00+01:00" }], T("2026-12-09T20:00+01:00"));
+  expect(a.perChief["chief-doc"]).toEqual([1]);
+});
+
+test("12527: a chief document that starts after the registration is not credited beside the active chief", () => {
+  const apply = (shiftMod as any).applyActiveChief as (s: Span[], c: unknown) => Span[];
+  const retired: Span = { name: "retired-doc", bucket: "himmel", start: T("2026-12-09T07:00+01:00"), end: null, approx: false };
+  const later: Span = { name: "later-doc", bucket: "himmel", start: T("2026-12-09T10:00+01:00"), end: null, approx: false };
+  const chief = { id: "chief-a", threadId: null, doc: null, registeredAt: T("2026-12-09T09:00+01:00") };
+  const a = attribute(apply([retired, later], chief), [{ number: 1, mergedAt: "2026-12-09T11:00+01:00" }], T("2026-12-09T20:00+01:00"));
+  expect(Object.fromEntries(Object.entries(a.perChief).filter(([, v]) => v.length))).toEqual({ "chief-a": [1] });
+});
+
+test("12527: a PR merged seconds after the registration goes to the active chief only, not to the retired span", () => {
+  const apply = (shiftMod as any).applyActiveChief as (s: Span[], c: unknown) => Span[];
+  const retired: Span = { name: "retired-doc", bucket: "himmel", start: T("2026-12-09T07:00+01:00"), end: null, approx: false };
+  const chief = { id: "chief-a", threadId: null, doc: null, registeredAt: T("2026-12-09T09:00+01:00") };
+  const a = attribute(apply([retired], chief), [{ number: 1, mergedAt: "2026-12-09T09:00:30+01:00" }], T("2026-12-09T20:00+01:00"));
+  expect(Object.fromEntries(Object.entries(a.perChief).filter(([, v]) => v.length))).toEqual({ "chief-a": [1] });
+});
+
 const LEGACY_DAY = (() => { const d = new Date(Date.now() - 86_400_000), p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })();
 const legacyChief = (root: string) => {
   const name = `${KP}-nextleg-${LEGACY_DAY}IS-recovery-chief`, dir = join(root, "yotamleo", "himmel");

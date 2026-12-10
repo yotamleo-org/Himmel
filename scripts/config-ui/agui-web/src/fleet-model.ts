@@ -93,7 +93,7 @@ export type T3Node = {
   instance: string | null; model: string | null; ageMin: number; idleMin: number; ticket: string | null;
   prs: { number: number; url: string | null; open: boolean }[];
 };
-export type T3Tree = { chief: { id: string; threadId: string | null } | null; nodes: T3Node[] };
+export type T3Tree = { chief: { id: string; threadId: string | null; doc?: string | null } | null; nodes: T3Node[] };
 export type T3Roll = { running: number; idle: number; judges: number; maintainers: number; openPrs: number; waitingGo: number; total: number };
 export type T3Group = { node: T3Node; subs: { node: T3Node; leaves: T3Node[]; roll: T3Roll }[]; direct: T3Node[]; roll: T3Roll };
 
@@ -109,9 +109,10 @@ const rollOf = (leaves: T3Node[]): T3Roll => {
 };
 export function t3Board(tree: T3Tree | null): { active: T3Group[]; past: T3Group[]; loose: T3Node[]; total: number } {
   if (!tree) return { active: [], past: [], loose: [], total: 0 };
+  const wanted = tree.chief?.threadId ?? null;
+  const lifted = wanted ? tree.nodes.find((n) => n.threadId === wanted && n.parent) ?? null : null;
   const kids = new Map<string, T3Node[]>();
-  for (const n of tree.nodes) if (n.parent) kids.set(n.parent, [...(kids.get(n.parent) ?? []), n]);
-  const below = (id: string, seen = new Set<string>()): T3Node[] =>
+  for (const n of tree.nodes) if (n.parent && n !== lifted) kids.set(n.parent, [...(kids.get(n.parent) ?? []), n]);  const below = (id: string, seen = new Set<string>()): T3Node[] =>
     (kids.get(id) ?? []).flatMap((k) => (seen.has(k.threadId) ? [] : (seen.add(k.threadId), [k, ...below(k.threadId, seen)])));
   const group = (node: T3Node): T3Group => {
     const own = kids.get(node.threadId) ?? [];
@@ -121,12 +122,12 @@ export function t3Board(tree: T3Tree | null): { active: T3Group[]; past: T3Group
   };
   const roots = tree.nodes.filter((n) => !n.parent);
   const chiefs = roots.filter((n) => n.role === "chief");
-  const wanted = tree.chief?.threadId ?? null;
-  const active = tree.chief ? chiefs.filter((n) => n.threadId === wanted) : chiefs;
+  const active = lifted ? [lifted] : tree.chief ? chiefs.filter((n) => n.threadId === wanted) : chiefs;
   const past = tree.chief ? chiefs.filter((n) => n.threadId !== wanted) : [];
   return { active: active.map(group), past: past.map(group), loose: roots.filter((n) => n.role !== "chief"), total: tree.nodes.length };
 }
 export const t3Visible = (f: { lanes: string[] }) => !f.lanes.length || f.lanes.includes("t3");
+export const activeBoardName = (tree: T3Tree | null): string | null => tree?.chief?.doc || tree?.chief?.id || null;
 export function boardChiefOf(rows: Row[], active: string | null, selected: string | null): string | null {
   return selected ?? active ?? rows.filter((r) => r.role === "console" && isLive(r)).sort((a, b) => (b.runtime?.startedAt ?? 0) - (a.runtime?.startedAt ?? 0))[0]?.name ?? null;
 }
@@ -194,7 +195,7 @@ export function fleetSections(all: Row[], selected: string | null = null, filter
 
   const done = rows.filter((r) => finished(r) && shown(r)).sort(finishedOrder);
   const hops: Record<string, Row[]> = {};
-  const liveHop = new Map(groups.flatMap((g) => g.rows).flatMap((r) => { const k = chainKey(r.name); return k ? [[k, r.name] as const] : []; }));
+  const liveHop = new Map([...groups, ...pastChiefs].flatMap((g) => g.rows).flatMap((r) => { const k = chainKey(r.name); return k ? [[k, r.name] as const] : []; }));
   const chiefs = new Set(done.filter((r) => r.role === "console").map((r) => r.name));
   const rootOf = (r: Row) => {
     let n = r.name;
