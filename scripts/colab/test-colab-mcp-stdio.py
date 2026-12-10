@@ -26,8 +26,19 @@ def load_bridge_module():
         raise FileNotFoundError(f"Missing implementation: {MOD_PATH}")
     spec = importlib.util.spec_from_file_location("colab_mcp_stdio", MOD_PATH)
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    with mock.patch.dict(os.environ):
+        _use_no_proxy_env()
+        spec.loader.exec_module(mod)
     return mod
+
+
+PROXY_VARS = ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY")
+
+
+def _use_no_proxy_env():
+    for name in PROXY_VARS:
+        os.environ.pop(name, None)
+    os.environ["no_proxy"] = os.environ["NO_PROXY"] = "127.0.0.1,localhost,::1"
 
 
 def _isolate_timeout_env(case):
@@ -35,6 +46,7 @@ def _isolate_timeout_env(case):
     patcher.start()
     case.addCleanup(patcher.stop)
     os.environ.pop("COLAB_MCP_TIMEOUT_S", None)
+    _use_no_proxy_env()
 
 
 class MockColabServer:
@@ -806,6 +818,49 @@ class TestRoundOneFixes(unittest.TestCase):
         req = urllib.request.Request("http://127.0.0.1/a")
         handler = self.bridge._NoRedirect()
         self.assertIsNone(handler.redirect_request(req, None, 302, "Found", {}, "http://elsewhere/"))
+
+
+class TestRedirectRefusal(unittest.TestCase):
+    def test_a_cross_origin_redirect_is_not_followed_by_the_production_opener(self):
+        import urllib.error
+        import urllib.request
+
+        bridge = load_bridge_module()
+        hits = []
+
+        class Target(BaseHTTPRequestHandler):
+            def log_message(self, *_a):
+                return
+
+            def do_GET(self):
+                hits.append(dict(self.headers))
+                self.send_response(200)
+                self.end_headers()
+
+        target = ThreadingHTTPServer(("127.0.0.1", 0), Target)
+
+        class Redirector(BaseHTTPRequestHandler):
+            def log_message(self, *_a):
+                return
+
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{target.server_address[1]}/stolen")
+                self.end_headers()
+
+        origin = ThreadingHTTPServer(("127.0.0.1", 0), Redirector)
+        for srv in (target, origin):
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{origin.server_address[1]}/mcp", headers={"Authorization": "Bearer secret-token"}
+        )
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            bridge._NO_REDIRECT_OPENER.open(req, timeout=5)
+        cm.exception.close()
+        self.assertEqual(cm.exception.code, 302)
+        self.assertEqual(hits, [])
 
 
 class BrokenResponse:
@@ -1815,10 +1870,20 @@ class TestTransportBounds(unittest.TestCase):
         )
 
     def test_an_unterminated_sse_line_is_bounded(self):
-        stream = io.BytesIO(b"data: " + b"x" * 500)
+        class Endless:
+            def __init__(self):
+                self.read = 0
+
+            def readline(self, limit=-1):
+                size = 10_000 if limit is None or limit < 0 else limit
+                self.read += size
+                return b"x" * size
+
+        stream = Endless()
         with mock.patch.object(self.mod, "MAX_RESPONSE_BYTES", 100, create=True):
             with self.assertRaises(self.mod.ColabMcpError):
                 self.mod.stream_sse_messages(stream)
+        self.assertLessEqual(stream.read, 101)
 
     def test_a_long_sse_event_is_bounded(self):
         stream = io.BytesIO(b"".join(b"data: " + b"y" * 40 + b"\n" for _ in range(10)))
