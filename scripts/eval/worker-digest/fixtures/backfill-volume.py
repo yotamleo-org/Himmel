@@ -1,6 +1,3 @@
-"""backfill-volume.py HERE DIR DIGEST N [BUDGET_SECONDS DIGEST_SLEEP] - run worker_ledger backfill over
-N minimal journals with the digest stubbed to DIGEST, and print how often the eval ledger was scanned
-in full, how many sessions got a marker and how long the run took."""
 import json
 import os
 import sys

@@ -314,8 +314,6 @@ _ROWS_CACHE = None
 
 
 def _eval_rows(path):
-    """The eval ledger's valid rows. Inside backfill the file is read once, then only the part
-    appended since, so a long ledger is not rescanned for every session."""
     if _ROWS_CACHE is None:
         return eval_runs.scan_rows(path)[0]
     key = eval_runs.ledger_path(path)
