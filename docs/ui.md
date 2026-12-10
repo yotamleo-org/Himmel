@@ -62,10 +62,10 @@ secret store only and is never shown, logged or returned). The always-on service
 you log in at `/login`; an ad-hoc `himmelctl ui` needs no login. Each secret form shows an example value under it (a shape, never a working value).
 
 The Review tile also has a CodeRabbit step. It says what CodeRabbit is, that it is an optional add-on (himmel
-works without it), and the steps to install the GitHub App on the repo and arm the gates
+works without it), and the steps to install the GitHub App on the repo and switch on the gates
 (`git config --local himmel.coderabbit true`). The installed check runs `gh pr list` over the last 10 PRs and looks
 for a `CodeRabbit` check: seen is `installed`; not seen is `not detected` (a new install, a repo with no PRs or skipped
-reviews look the same); no `gh`, no sign-in or no remote is `not checked`. Both of those show a manual confirm. The check only reads; it never installs or arms anything.
+reviews look the same); no `gh`, no sign-in or no remote is `not checked`. Both of those show a manual confirm. The check only reads; it never installs or switches anything on.
 
 The Project scope tile has Setup choices: the handover root and the luna vault path, each prefilled from
 `~/.himmel/himmel.conf` (or marked `not set` with the default that applies) and changed through a dry run you
