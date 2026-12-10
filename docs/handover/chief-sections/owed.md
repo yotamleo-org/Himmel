@@ -107,7 +107,8 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   or a used-up key is skipped); it prints nothing and exits 0 when they agree, 1 on drift, 2 on an
   unreadable input or a `--bucket` that is not a directory. `chief-wait.sh` runs it on every tick and wakes
   `WAKE waiting-ask-drift <ids>` when it exits 1 (the same ids wake again after `CHIEF_WAIT_ASKDRIFT_REWAKE_MIN`,
-  default 60 minutes, while the drift stays); a chief running as a T3 thread without the waiter does not get that
+  default 60 minutes, while the drift stays; a chief with no `owed.jsonl` beside its doc has no list to
+  compare and gets no wake); a chief running as a T3 thread without the waiter does not get that
   wake, so run it before you tell the operator nothing is waiting on them.
 
 A wrapped proof worker whose recommendation is `CLOSE` records a `kind: proof`,

@@ -2383,6 +2383,7 @@ askdrift_file="$inbox.wait.askdrift"
 askdrift_wake() {
     local out rc=0 ids
     [ -n "$console_doc" ] && [ -r "$console_doc" ] || return 1
+    [ -e "${console_doc%/*}/owed.jsonl" ] || return 1
     out="$(timeout -k 2 "${CHIEF_WAIT_ASKDRIFT_TIMEOUT:-20}" bash "$HERE/waiting-ask-drift.sh" --doc "$console_doc" </dev/null 2>/dev/null 9>&-)" || rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the rc is kept and read below
     if [ "$rc" -eq 0 ]; then rm -f "$askdrift_file"; return 1; fi
     [ "$rc" -eq 1 ] || return 1
