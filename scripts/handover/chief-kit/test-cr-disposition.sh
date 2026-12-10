@@ -634,15 +634,23 @@ contains "14 R14 (d): it says it is not a GitHub wait" "$out" "(not a GitHub wai
 rm -rf "$VD/JVK" "$VD/JVJ" "$VD/JVL"
 
 LEDG14="$HDIR/$VSCOPE/specs/decisions/rulings-in-force.jsonl"
-rule14() { mkdir -p "$(dirname "$LEDG14")"; printf '{"id": %s, "date": "2026-11-30", "line": "Operator: ruled", "status": "in-force", "path": "specs/decisions/verbatim-decision-%s-x.txt"}\n' "$1" "$1" > "$LEDG14"; }
+rule14() { mkdir -p "$(dirname "$LEDG14")"; printf '{"id": %s, "date": "2026-11-30", "line": "Operator: ruled", "status": "in-force", "path": "specs/decisions/verbatim-decision-%s-x.txt"%s}\n' "$1" "$1" "${2:-}" > "$LEDG14"; }
 ka14() {
   rm -rf "$VD/JVK"
   verdict "$HDIR" JVK "**NO-GO** for head \`$SHA\`." 93 reason judge e "$T1_14" "nogo-cause: $1"
   KS14=$(bash -c '. "$1"; _go_sha256 < "$2"' _ "$HERE/../../lib/go-gate.sh" "$VD/JVK/judge.md")
 }
-t14_reset; ka14 authority; rule14 1797
+mkdir -p "$tmp/t16bin"
+cat > "$tmp/t16bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in "pr view "*"--json title"*) echo "fix(x): [$T16_KEY] t (#93)"; exit 0 ;; esac
+self=$(cd "$(dirname "$0")" && pwd)
+IFS=:; for d in $PATH; do [ "$d" = "$self" ] || ! [ -x "$d/gh" ] || exec "$d/gh" "$@"; done; exit 1
+STUB
+chmod +x "$tmp/t16bin/gh"
+t14_reset; ka14 authority; rule14 1797 ", \"tickets\": [\"$FUKEY\"]"
 verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "$D1BOTH" judge e "$T2_14" "supersedes: JVK/judge:$KS14"$'\n'"ruling: 1797"
-chk 93 "$SHA" --trust-path yes
+T16_KEY=$FUKEY PATH="$tmp/t16bin:$PATH" chk 93 "$SHA" --trust-path yes
 check    "14 R16 (a): J's GO naming K's authority NO-GO and a ledger-held ruling counts (the PR 6474 shape) -> exit 0" "$rc" "0"
 contains "14 R16 (a): t14-imp is cleared by JVJ" "$out" "[OK] imp t14-imp@$FHEAD: follow-up:${KP}-6352 (verdict:JVJ)"
 t14_reset; ka14 defect; rule14 1797
