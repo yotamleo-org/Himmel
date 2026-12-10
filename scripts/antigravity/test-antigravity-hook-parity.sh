@@ -78,6 +78,7 @@ const claudeBashExempt = {
   "block-station-load-test.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "guard-chief-foreground.sh": "Chief role only; no Antigravity chief role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "guard-chief-ctl-role.sh": "Chief role proof reads the Claude session id and role token; the Antigravity adapter passes its session id with the S6 wiring",
+  "guard-outside-issue-create.sh": "Antigravity run_command chain does not carry the guard yet; gap-ticketed in docs/internals/lane-parity.md",
   "guard-relay-writes.sh": "Chief relay role only; no Antigravity chief relay role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "guard-judge-writes.sh": "Judge role only (plugin-local); no Antigravity judge role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "guard-rm-writes.sh": "Release-manager role only (plugin-local); no Antigravity release-manager role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",

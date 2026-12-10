@@ -1128,6 +1128,42 @@ once a marker is present for the resolved branch, an unreadable HEAD fails
 CLOSED — a hook that cannot read HEAD must not let a pending-CR PR through.
 Spec: `scripts/hooks/test-check-cr-marker-on-pr-create.sh`.
 
+### `guard-outside-issue-create.sh` — an outside issue create needs a recorded duplicate search
+
+Fires on Bash, in the Claude chain (a must-run member) and the Codex chain. Purpose: an issue is
+not filed on a github.com repo outside our own owner unless a fresh search record chose `new` and its
+query shares a keyword with the literal title. The search and the record come from
+`scripts/lib/outside-issue-search.sh`; `--check --need-action new --title <title>` answers the record
+question, so the guard reads no record itself. The guard reads the command through `guard_unwrap`
+and the `st_tokenize` arrays (so `rtk`, `env`, `bash -c` and quote splitting are seen), rebuilds each
+command across `$(…)`, backtick and `<(…)` substitutions, and recognises three creates:
+`gh issue create|new`, `gh api repos/<o>/<r>/issues` with a POST (gh's own method rule), and an
+api create by repository id, which it can never resolve. It walks gh's options before the subcommand
+(`gh -R <repo> issue create`, `gh -X POST api …`; an option it does not know there is refused as an
+unresolved create) and drops a `?query` or `#fragment` and doubled slashes from the api endpoint. The option walk is
+`_cmg_gh_opt` in `scripts/lib/nwo.sh`. The owner of the himmel checkout's `origin` is ours and
+passes with no record; every other target needs a literal title and a fresh matching record.
+
+**Fail mode.** A payload that cannot be read, or no `jq`, exits 0 with a warning. A recognised
+create the guard cannot resolve (a repo or title that is not literal, another host, `GH_REPO` or
+`GH_HOST` in the command, a multi-remote or moved checkout, an unquoted substitution, a helper that
+fails) is refused. In the Claude chain a crash or timeout denies every Bash call; in the Codex chain
+the adapter lets a crash through. A command the tokenizer cannot read that holds `gh` and `issue` is
+refused as an unresolved create.
+
+**Bypass.** `OUTSIDE_ISSUE_SEARCH_OK=1`, set in the launching shell (tier `floor`). It is tested before
+`guard_unwrap`, so it also escapes a broken guard.
+
+**Messages.** Each fills in the repo and the absolute helper path.
+- M1: `guard-outside-issue-create: no fresh duplicate search for <owner>/<repo> that chose a new issue and matches this title.` Search first with the title's keywords.
+- M2: `guard-outside-issue-create: the fresh search for <owner>/<repo> chose <action>: comment on or link the matching report instead of filing.` Record `--action new` when the hits are a different problem.
+- M3: `guard-outside-issue-create: cannot check this issue create (<reason>).` Name the repo literally on github.com and give a literal title with real keywords.
+- M4: `guard-outside-issue-create: this command mentions gh and issue but cannot be read, so it is treated as an issue create.` Retry with the text in single quotes, or pass the body from a file.
+
+Not covered: a command word built at run time, `gh` inside a script, another HTTP client, a GraphQL
+create, a session whose project is not a himmel checkout, and the Antigravity lane. Spec:
+`scripts/hooks/test-guard-outside-issue-create.sh`.
+
 ### CR gate outside the himmel checkout (adopters + upstream PRs)
 
 A branch in **any** git repo an operator works in from a himmel session gets the
