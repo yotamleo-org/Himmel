@@ -108,7 +108,7 @@ lc_code_text() {
 }
 
 lc_names() {
-  lc_code_text "$1" | grep -qE -- "$2"
+  lc_code_text "$1" | grep -cE -- "$2" >/dev/null
 }
 
 lc_skill_entry() {
@@ -116,7 +116,7 @@ lc_skill_entry() {
     marketplace/plugins/*/skills/*/SKILL.md|.claude/skills/*/SKILL.md|marketplace/plugins/*/commands/*.md) ;;
     *) return 1 ;;
   esac
-  lc_show "$1" | lc_strip_md_exec | grep -qE -- "$2"
+  lc_show "$1" | lc_strip_md_exec | grep -cE -- "$2" >/dev/null
 }
 
 lc_code_file() {
@@ -150,9 +150,9 @@ lc_root_surface() {
       case "${r#.github/workflows/}" in */*) return 1 ;; esac
       workflow_run_file "$r" "$re" ;;
     scripts/himmelctl/lib/cadence-registry.json)
-      lc_show "$r" | grep -E '"script"[[:space:]]*:' | grep -qE -- "$re" ;;
+      lc_show "$r" | grep -E '"script"[[:space:]]*:' | grep -cE -- "$re" >/dev/null ;;
     package.json|*/package.json)
-      lc_show "$r" | jq -r '(.scripts // {}) | to_entries[] | select(.key | test("^test") | not) | .value' 2>/dev/null | grep -qE -- "$re" ;;
+      lc_show "$r" | jq -r '(.scripts // {}) | to_entries[] | select(.key | test("^test") | not) | .value' 2>/dev/null | grep -cE -- "$re" >/dev/null ;;
     *) return 1 ;;
   esac
 }

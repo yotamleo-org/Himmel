@@ -18,7 +18,8 @@ mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/ci" "$R/scripts/hand
 cp "$HERE/check-live-caller.sh" "$R/scripts/testing/"
 cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
 printf 'bash scripts/handover/wired.sh\nnode scripts/handover/wired.mjs\nbash scripts/handover/wired-chain.sh\n' > "$R/scripts/ci/run-shell-tests.sh"
-printf '#!/usr/bin/env bash\n# bash scripts/tools/cmt.sh\ndir=scripts/tools\nbash "$dir/real.sh"\n. scripts/lib/libreal.sh\necho hi # bash scripts/tools/trail.sh\n' > "$R/scripts/handover/wired.sh"
+printf '#!/usr/bin/env bash\n# bash scripts/tools/cmt.sh\ndir=scripts/tools\nbash "$dir/real.sh"\n. scripts/lib/libreal.sh\necho hi # bash scripts/tools/trail.sh\nbash scripts/tools/big.sh\n' > "$R/scripts/handover/wired.sh"
+awk 'BEGIN { for (i = 0; i < 20000; i++) print "echo padding padding padding" }' >> "$R/scripts/handover/wired.sh"
 printf '// scripts/tools/jscmt.mjs\n/* scripts/tools/jsblock.mjs\n   more */\nimport "./x.mjs"\nconst a = "scripts/tools/jsreal.mjs"\n' > "$R/scripts/handover/wired.mjs"
 printf '#!/usr/bin/env bash\nbash scripts/tools/chain.sh\n' > "$R/scripts/handover/wired-chain.sh"
 printf 'scripts/tools/mdonly.sh\n' > "$R/docs/runbook.md"
@@ -34,7 +35,7 @@ git init -q -b main "$R" || exit 1
 git -C "$R" config user.email t@t || exit 1
 git -C "$R" config user.name t || exit 1
 git -C "$R" add -A && git -C "$R" commit -q -m "chore: base" || exit 1
-for n in cmt real libreal trail mdonly testonly skillfence skillprose skillbare skillinline wfrun wfcomment pkgbuild pkgtest cad chain islandB lonely; do
+for n in big cmt real libreal trail mdonly testonly skillfence skillprose skillbare skillinline wfrun wfcomment pkgbuild pkgtest cad chain islandB lonely; do
   printf '#!/usr/bin/env bash\n:\n' > "$R/scripts/tools/$n.sh"
 done
 for n in jscmt jsblock jsreal; do printf 'export {}\n' > "$R/scripts/tools/$n.mjs"; done
@@ -58,7 +59,8 @@ live 0 "L6 a JS string path in a wired .mjs" scripts/tools/jsreal.mjs
 live 0 "L7 a script a wired script calls through a chain" scripts/tools/chain.sh
 live 0 "L8 a SKILL.md fenced shell block" scripts/tools/skillfence.sh
 live 0 "L9 a SKILL.md inline backticked bash command" scripts/tools/skillinline.sh
-live 0 "L10 several wired scripts at once" scripts/tools/real.sh scripts/tools/cad.sh
+live 0 "L11 a name early in a file larger than a pipe buffer (pipefail, early grep exit)" scripts/tools/big.sh
+live 0 "L10several wired scripts at once" scripts/tools/real.sh scripts/tools/cad.sh
 
 echo "== U callers that never count =="
 live 1 "U1 only an existing .md, .tsv and ledgers.json name it" scripts/tools/mdonly.sh
