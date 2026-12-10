@@ -414,7 +414,7 @@ cmd_launch() {
 }
 
 launch_body() {
-    local keys="$1" max="$2" pf word rows k n live=0 slots armed=0 sweep="" f cands="" pcs="" r
+    local keys="$1" max="$2" pf word rows k n live=0 slots armed=0 sweep="" f cands="" pcs="" r unread
     pf="$(CADENCE_USAGE_LAUNCH=1 run_bash "$PREFLIGHT" 2>/dev/null)"  # swallow-ok: the verdict token is the answer; its diagnostics are noise here
     word="$(printf '%s\n' "$pf" | head -n 1)"
     if [ "$word" != PROCEED ]; then echo "PREFLIGHT ${word:-none}"; exit 3; fi
@@ -475,6 +475,12 @@ launch_body() {
         while IFS= read -r r; do
             case "$r" in "CONFLICT "*) r="${r#CONFLICT }"; echo "SKIP ${r%% *} conflict" ;; esac
         done <<<"$rows"
+    fi
+    unread="$(printf '%s\n' "$rows" | grep '^UNREAD ')"
+    if [ -n "$unread" ]; then
+        printf '%s\n' "$unread"
+        for k in $cands; do echo "SKIP $k unread"; done
+        cands=""
     fi
     slots=$((max - live)); [ "$slots" -ge 0 ] || slots=0
     for k in $cands; do
