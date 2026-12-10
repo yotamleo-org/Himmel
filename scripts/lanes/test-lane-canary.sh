@@ -70,7 +70,8 @@ if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q "openrouter *SKIP.*not config
 
 export DEEPSEEK_API_KEY=canary-test
 run ok 10 --lanes native,deepseek >/dev/null
-if grep -q "claude-haiku-5-5" "$T/launched.log" && [ "$(grep -c -- '--lane deepseek' "$T/launched.log")" -eq 1 ] && ! grep -- '--lane deepseek' "$T/launched.log" | grep -q haiku; then ok "T6 cheapest model per lane"; else bad "T6 launches: $(cat "$T/launched.log")"; fi
+ds_lines="$(grep -- '--lane deepseek' "$T/launched.log")"
+if grep -q "claude-haiku-5-5" "$T/launched.log" && [ "$(grep -c -- '--lane deepseek' "$T/launched.log")" -eq 1 ] && ! grep -q haiku <<<"$ds_lines"; then ok "T6 cheapest model per lane"; else bad "T6 launches: $(cat "$T/launched.log")"; fi
 
 run liveonly 2 --lanes deepseek >/dev/null
 doc="$(ls "$T/root"/lane-canary-deepseek-*.md 2>/dev/null | head -1)"
