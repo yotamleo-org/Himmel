@@ -1,7 +1,8 @@
 // Promise: the station pressure snapshot reads Linux PSI, meminfo and cgroup counters (OOM kills included) with zero subprocesses in under 5 ms, and degrades per field instead of failing.
 import { test, expect } from "bun:test";
 import { existsSync } from "node:fs";
-import { readStationPressure, parsePsi, parseMeminfo, parseVmStat, parseSwapUsage, type Probes } from "../station-pressure";
+import { readPressure } from "../health-sources";
+import { readStationPressure,parsePsi, parseMeminfo, parseVmStat, parseSwapUsage, type Probes } from "../station-pressure";
 
 const UROOT = "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service";
 const PSI = (some: string, full?: string) => `some avg10=${some} avg60=0.50 avg300=0.25 total=1000\n${full ? `full avg10=${full} avg60=0.10 avg300=0.05 total=500\n` : ""}`;
@@ -183,6 +184,12 @@ test("darwin: a failed probe leaves that field null and the rest intact", () => 
 test("an unsupported platform is absent", () => {
   const s = readStationPressure({}, { platform: "win32" }) as any;
   expect(s.state).toBe("absent");
+});
+
+test("health-sources exposes the snapshot as a Section", () => {
+  const s = readPressure({});
+  expect(["ok", "absent"]).toContain(s.state);
+  expect(s.platform ?? "absent").toBe(s.state === "ok" ? process.platform : "absent");
 });
 
 test.skipIf(process.platform !== "linux" || !existsSync("/proc/pressure/memory"))("live linux snapshot answers under 5 ms with zero subprocesses", () => {
