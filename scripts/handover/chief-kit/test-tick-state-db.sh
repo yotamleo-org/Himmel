@@ -295,25 +295,42 @@ if [ -n "$console_doc" ] && command -v jq >/dev/null 2>&1; then
 fi
 
 BLK3
+    cat > "$SCR/tk8-blk4" <<'BLK4'
+close-tracks=<n> and overdue-proofs=<n> follow open= and are advisory: neither is in chief-wait's action key
+(wake-rules.tsv), so a count moving, or overdue-proofs rolling over at UTC midnight, wakes no one. Compact line only;
+--verbose omits them. Both read local data only: no Jira call, no gh call.
+close-tracks counts In Progress tickets (not Epic, not Sub-task) that a main commit subject cites as [KEY] and that
+no live worker, cloud session or open PR branch owns, read from the Jira mirror, the commit subjects of
+NEXT_DISPATCH_MAIN_REF (default origin/main) in NEXT_DISPATCH_GIT_DIR (default REPO) and the tick's own PR list. It is a lower bound on
+the close-track total next-dispatchable.sh prints: that script also finds merged work through gh and PR bodies,
+which the tick never reads. Run next-dispatchable.sh for the rows; this count says how many to look at.
+overdue-proofs counts open owe-ledger rows of kind proof whose due date is before today (UTC), from owe.sh list;
+it too is a lower bound on the overdue-proof total next-dispatchable.sh prints, which also reads PR-body proofs.
+Absent: close-tracks with no Jira mirror (overdue-proofs with no console document). 0 is a real zero, always
+printed. ? means the source could not be read (unread PR list, unreadable main ref, a cited mirror ticket or the
+ledger failing), never zero; close-tracks=? also covers the deadline cutting the read.
+
+BLK4
 }
 tk8_diff() {
-    diff -U0 "$1" "$2" | awk -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v r1=9 -v r2=22 -v r3=0 '
+    diff -U0 "$1" "$2" | awk -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
         function load(f, k,   l, s) { s = ""; while ((getline l < f) > 0) { s = s "\n+" l; if (l ~ /untracked/) seen["+" l] = 1 } close(f); blk[k] = s "\n" }
         function flush(   body, k, i, n, a, rem, bad, hit, left) {
             if (h == "") return
             body = h; sub(/^[^\n]*\n/, "", body)
             bad = (h ~ /\n-/); rem = "\n" body "\n"; hit = 0
-            for (k = 1; k <= 3; k++) if ((i = index(rem, blk[k])) > 0) { rem = substr(rem, 1, i - 1) substr(rem, i + length(blk[k]) - 1); hit = k }
+            for (k = 1; k <= 4; k++) if ((i = index(rem, blk[k])) > 0) { rem = substr(rem, 1, i - 1) substr(rem, i + length(blk[k]) - 1); hit = k }
             n = split(rem, a, "\n"); left = 0
             for (i = 2; i < n; i++) { left++; if (a[i] in seen) bad = 1 }
             if (hit == 1 && left != r1) bad = 1
             if (hit == 2 && left != r2) bad = 1
             if (hit == 3 && left != r3) bad = 1
+            if (hit == 4 && left != r4) bad = 1
             if (left > 0 && h !~ /faults|unsigned_lines|ACTION unsigned-design/ && body != "+    compact_field untracked \"$untracked_summary\"" && body != "+    compact_field close-tracks \"$close_summary\"\n+    compact_field overdue-proofs \"$overdue_summary\"") bad = 1
             if (bad) print h
             h = ""
         }
-        BEGIN { load(b1, 1); load(b2, 2); load(b3, 3) }
+        BEGIN { load(b1, 1); load(b2, 2); load(b3, 3); load(b4, 4) }
         /^@@/ { flush(); h = $0; next }
         h != "" { h = h ORS $0 }
         END { flush() }'
@@ -343,6 +360,8 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 an edit inside the close-tracks block is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-ct.sh" | grep -c '^@@')" 3
         sed 's/^    compact_field overdue-proofs "\$overdue_summary"$/    compact_field overdue-proofs "$close_summary"/' "$SUT" > "$SCR/tk8-mut-cf.sh"
         same 'TK8 an edit to the close-tracks field lines is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-cf.sh" | grep -c '^@@')" 3
+        sed 's/^ledger failing), never zero;/ledger failing), never nil;/' "$SUT" > "$SCR/tk8-mut-hd.sh"
+        same 'TK8 an edit inside the close-tracks header paragraph is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-hd.sh" | grep -c '^@@')" 3
     else
         skip "TK8 base commit $BASE_SHA is absent from this clone"
     fi

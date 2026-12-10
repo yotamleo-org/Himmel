@@ -1346,6 +1346,9 @@ rm -f "$ct_m"/"$KP"-1200[1-9].md "$ct_b/owed.jsonl"
 ct_out_0="$(ct_tick)"
 same 'zero stalled tracks reads close-tracks=0' "$(ct_f "$ct_out_0" close-tracks)" 0
 same 'a doc with no ledger reads overdue-proofs=0' "$(ct_f "$ct_out_0" overdue-proofs)" 0
+ct_help="$(bash "$SUT" --help 2>&1)"
+same 'the header names close-tracks= and overdue-proofs=' "$(printf '%s\n' "$ct_help" | grep -c -E '^close-tracks=<n> and overdue-proofs=<n> follow open=')" 1
+same 'neither new field is in the waiter action key' "$(grep -c -E '^(close-tracks|overdue-proofs)	' "$HERE/wake-rules.tsv")" 0
 
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick-fields.sh'
