@@ -1800,6 +1800,7 @@ rm -rf "$repo/.git/cr-review-rounds"
 pf_findings='## Suggestions
 - [codex-1]: rename the helper [f.txt:1]
 - [codex-2]: tighten a loop [f.txt:1]'
+unset HIMMEL_CR_PREFILTER_BACKEND HIMMEL_CR_PREFILTER_TIMEOUT HIMMEL_CR_PREFILTER_DIR HIMMEL_CR_PREFILTER_SHADOW_LOG
 pf_dir="$tmp/pf-model"; mkdir -p "$pf_dir"; : > "$pf_dir/model_int8.onnx"; : > "$pf_dir/tokenizer.json"
 pf_stub="$fx/scripts/cr/prefilter-rerank.py"
 cat > "$tmp/pf-stub.py" <<'PYEOF'
@@ -1887,7 +1888,8 @@ rm -f "$pf_log"
 pf_run env PF_MODE=ok HIMMEL_CR_PREFILTER_TIMEOUT=abc HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
 if [ -s "$pf_log" ] && [ "$pf_out" = "$pf_base_out" ]; then ok "PF I4 a non-numeric timeout falls back to the default and still scores"; else bad "PF I4 junk timeout broke scoring"; fi
 pf_run env PF_MODE=ok HIMMEL_CR_PREFILTER_TIMEOUT=0 HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
-if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF I4 a zero timeout is clamped, never an unbounded or instant kill"; else bad "PF I4 zero timeout leaked"; fi
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ] && [ "$(wc -l < "$pf_log" | tr -d ' ')" -eq 2 ]; then ok "PF I4 a zero timeout is clamped: scoring still runs (a second row), never an instant kill"; else bad "PF I4 zero timeout leaked or skipped scoring"; fi
+assert_lacks "$pf_err" "prefilter shadow scoring skipped" "PF I4 a zero timeout reports no skip line"
 
 mkdir -p "$tmp/pf-tmpdir"; rm -f "$pf_log"
 ( cd "$repo" && exec env PF_MODE=hang HIMMEL_CR_PREFILTER_TIMEOUT=4 HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log" \

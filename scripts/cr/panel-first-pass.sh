@@ -680,7 +680,7 @@ prefilter_shadow() {
     ps_log="${HIMMEL_CR_PREFILTER_SHADOW_LOG:-$HOME/.himmel/state/cr-prefilter-shadow.jsonl}"
     ps_md="$(mktemp -t cr-prefilter-md.XXXXXX)" || { ps_md=""; return 0; }
     mkdir -p "$(dirname "$ps_log")" || return 0
-    printf '%s\n' "$panel_findings" > "$ps_md"
+    printf '%s\n' "$panel_findings" > "$ps_md" || { rm -f "$ps_md"; ps_md=""; return 0; }
     ps_rc=0
     "$_TIMEOUT_BIN" -k 5 "$ps_limit" python3 -I "$ps_script" --panel-markdown "$ps_md" --output-jsonl /dev/null \
         --shadow-log "$ps_log" --model-dir "$ps_dir" --repo "${review_root:-$HIMMEL_ROOT}" --head "$HEAD_SHA" \
