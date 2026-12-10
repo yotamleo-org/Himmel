@@ -1615,6 +1615,7 @@ update_marketplace() {
     fi
 
     if [ "$update_rc" -eq 0 ]; then
+        _rs_stamp_built marketplace
         STATUS_marketplace="updated"; DETAIL_marketplace="re-synced from local dir$sweep_detail"
         return 0
     fi
@@ -1648,11 +1649,13 @@ update_jira_cli() {
     fi
     if [ "$pm" = "npm" ]; then
         if ( cd "$jira_dir" && npm install --silent && npm run build --silent ); then
+            _rs_stamp_built jira_cli
             STATUS_jira_cli="updated"; DETAIL_jira_cli="rebuilt via npm"
             return 0
         fi
     else
         if ( cd "$jira_dir" && bun install && bun run build ); then
+            _rs_stamp_built jira_cli
             STATUS_jira_cli="updated"; DETAIL_jira_cli="rebuilt via bun"
             return 0
         fi
@@ -3382,6 +3385,138 @@ _channel_follow() {
     return 1
 }
 
+_rs_state_dir() { printf '%s' "$HOME/.himmel/state"; }
+
+_rs_source_stamp() {
+    local listing
+    case "$1" in
+        jira_cli) listing=$(git -C "$ROOT" ls-tree HEAD -- scripts/jira/src scripts/jira/package.json scripts/jira/package-lock.json 2>/dev/null) || return 1
+              [ -n "$listing" ] || return 1
+              printf '%s\n' "$listing" | git -C "$ROOT" hash-object --stdin ;;
+        marketplace) git -C "$ROOT" rev-parse "HEAD:marketplace" 2>/dev/null ;;
+    esac
+}
+
+_rs_paths() {
+    case "$1" in
+        jira_cli) echo "scripts/jira/src scripts/jira/package.json scripts/jira/package-lock.json" ;;
+        marketplace) echo "marketplace" ;;
+        config_ui) echo "scripts/config-ui" ;;
+        bypass_daemon) echo "scripts/station-ops" ;;
+    esac
+}
+
+_rs_dirty() {
+    local out
+    # shellcheck disable=SC2046  # the pathspec list is a fixed literal, split on purpose
+    out=$(git -C "$ROOT" status --porcelain --untracked-files=no -- $(_rs_paths "$1") 2>/dev/null) || { echo "git status failed"; return 0; }
+    printf '%s\n' "$out" | head -n 1
+}
+
+_rs_stamp_built() {
+    local id="$1" stamp
+    [ -z "$(_rs_dirty "$id")" ] || return 0
+    stamp=$(_rs_source_stamp "$id") || return 0
+    mkdir -p "$(_rs_state_dir)" 2>/dev/null && printf '%s\n' "$stamp" > "$(_rs_state_dir)/$id-built-tree" 2>/dev/null || true
+}
+
+_rs_behind_stamp() {
+    local id="$1" stamp built=""
+    stamp=$(_rs_source_stamp "$id") || return 1
+    [ ! -f "$(_rs_state_dir)/$id-built-tree" ] || built=$(cat "$(_rs_state_dir)/$id-built-tree")
+    [ "$built" != "$stamp" ]
+}
+
+_rs_stale_jira_cli() {
+    [ -f "$ROOT/scripts/jira/package.json" ] || return 1
+    [ -f "$ROOT/scripts/jira/dist/index.js" ] || return 0
+    _rs_behind_stamp jira_cli
+}
+
+_rs_stale_marketplace() {
+    command -v "${HIMMEL_UPDATE_CLAUDE_BIN:-claude}" >/dev/null 2>&1 || return 1
+    _rs_behind_stamp marketplace
+}
+
+_rs_stale_config_ui() {
+    local web="$ROOT/scripts/config-ui/agui-web" tree built=""
+    [ -f "$web/package.json" ] || return 1
+    [ ! -f "$(_rs_state_dir)/config-ui-rebuild-pending" ] || return 0
+    [ -d "$web/dist" ] || return 1
+    tree=$(git -C "$ROOT" rev-parse HEAD:scripts/config-ui 2>/dev/null) || return 1
+    [ ! -f "$(_rs_state_dir)/config-ui-built-tree" ] || built=$(cat "$(_rs_state_dir)/config-ui-built-tree")
+    [ "$built" != "$tree" ]
+}
+
+_rs_stale_bypass_daemon() { # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    STATUS_bypass_daemon=""; DETAIL_bypass_daemon="" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    update_bypass_daemon check >/dev/null 2>&1 || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    case "$DETAIL_bypass_daemon" in "check mode — would restart"*) return 0 ;; esac # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    return 1
+}
+
+_rs_pid_alive() { case "$1" in ''|*[!0-9]*|0|1) return 1 ;; esac; kill -0 "$1" 2>/dev/null; }
+_rs_group_alive() { case "$1" in ''|*[!0-9]*|0|1) return 1 ;; esac; kill -0 -- "-$1" 2>/dev/null; }
+
+_rs_busy() {
+    local lock pid="" pgid=""
+    lock="$(_rs_state_dir)/config-ui/write.lock"
+    if ! HIMMEL_UPDATE_GATEWAY_WAIT_SECS=0 wait_for_review_panels; then
+        RS_BUSY="$GATEWAY_HELD_FOR"
+        return 0
+    fi
+    if [ -r "$lock" ]; then
+        read -r pid _ pgid < "$lock" || true
+        if _rs_pid_alive "$pid" || _rs_group_alive "$pgid"; then
+            RS_BUSY="a Config UI action is running (write lock held by pid ${pid:-?})"
+            return 0
+        fi
+    fi
+    return 1
+}
+
+_rs_row() { printf '    %-14s %-10s %s\n' "$1" "$2" "$3"; }
+
+_rs_step() {
+    local id="$1" apply_fn="$2" dirty sv dv status detail
+    if ! "_rs_stale_$id"; then
+        _rs_row "$id" current "built from HEAD"
+        return 0
+    fi
+    dirty=$(_rs_dirty "$id")
+    if [ -n "$dirty" ]; then
+        _rs_row "$id" deferred "uncommitted edits under $(_rs_paths "$id") ($dirty) — not built from them; commit or stash, the next run rebuilds"
+        return 0
+    fi
+    sv="STATUS_$id"; dv="DETAIL_$id"
+    "$apply_fn" apply || RS_RC=1
+    status="${!sv:-}"; detail="${!dv:-}"
+    _rs_row "$id" "${status:-current}" "$detail"
+    [ "$status" != "failed" ] || RS_RC=1
+}
+
+rebuild_stale() {
+    RS_RC=0
+    echo "==> rebuild stale components (no pull, no stash, no edit to the working tree)"
+    if [ ! -e "$ROOT/.git" ]; then
+        echo "    nothing to do: $ROOT is not a git checkout — a release install updates through himmelctl update."
+        return 0
+    fi
+    if [ "$(git -C "$ROOT" rev-parse --path-format=absolute --git-dir 2>/dev/null)" != "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]; then
+        echo "    skip: run from a linked worktree — the services serve the primary checkout; run it there."
+        return 0
+    fi
+    if _rs_busy; then
+        echo "    deferred: $RS_BUSY — nothing was rebuilt or restarted; the next run retries."
+        return 0
+    fi
+    _rs_step config_ui update_config_ui
+    _rs_step jira_cli update_jira_cli
+    _rs_step bypass_daemon update_bypass_daemon # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    _rs_step marketplace update_marketplace
+    return "$RS_RC"
+}
+
 [ "${HIMMEL_UPDATE_LIB:-}" = "1" ] && return 0
 
 print_usage() {
@@ -3399,6 +3534,12 @@ Modes:
   --versions          one row per component — installed vs available, behind
                       marked; read-only. Exit 0 all current, 1 any behind,
                       3 none behind but some could not be determined
+  --rebuild-stale     no pull, no stash: rebuild and restart only the components
+                      whose committed HEAD moved past what they were built from
+                      (config UI + himmel-ui.service, jira CLI, bypass daemon,
+                      marketplace). A component with uncommitted edits is left
+                      alone; a running review panel or Config UI action defers
+                      the whole run. What the auto-update cadence runs.
 USAGE
     printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes' # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names it in the usage text
     cat <<'USAGE'
@@ -3690,7 +3831,7 @@ set -- ${upd_args[@]+"${upd_args[@]}"}
 if [ -t 1 ]; then UPD_TTY_OUT=1; fi
 
 case "${1:-}" in
-    ""|--check|--dry-run|--versions|--only|--plugins-check) ;;
+    ""|--check|--dry-run|--versions|--only|--plugins-check|--rebuild-stale) ;;
     --graphify-only)
         shift
         set -- --only graphify "$@" ;;
@@ -3704,7 +3845,7 @@ case "${1:-}" in
 esac
 
 case "${1:-}" in
-    ""|--check|--dry-run|--only)
+    ""|--check|--dry-run|--only|--rebuild-stale)
         [ "${HIMMEL_UPDATE_LOGGING:-}" = 1 ] || upd_setup_output "${1:-}" ;;
 esac
 
@@ -3721,7 +3862,7 @@ case "${1:-}" in
     --check|--dry-run) report_pending_migrations check ;;
 esac
 
-if [ ! -e "$ROOT/.git" ] && { [ "${1:-}" != "--plugins-check" ] && [ "${1:-}" != "--versions" ] && { [ "${1:-}" != "--only" ] || [ "${2:-}" = "pull" ]; }; }; then
+if [ ! -e "$ROOT/.git" ] && { [ "${1:-}" != "--plugins-check" ] && [ "${1:-}" != "--versions" ] && [ "${1:-}" != "--rebuild-stale" ] && { [ "${1:-}" != "--only" ] || [ "${2:-}" = "pull" ]; }; }; then
     if [ -L "$(dirname "$ROOT")/current" ] && [ "$(dirname "$ROOT")/current" -ef "$ROOT" ]; then
         NONGIT_ROUTE="run \`himmelctl update\` — this is a versioned release-tarball install ($(dirname "$ROOT")/current), which it updates by download, sha256 verify, extract into a new version directory and an atomic swap of current"
     else
@@ -3822,6 +3963,12 @@ if [ "${1:-}" = "--only" ]; then
     print_status_table
     report_session_restart_required
     exit "$only_rc"
+fi
+
+if [ "${1:-}" = "--rebuild-stale" ]; then
+    rebuild_rc=0
+    rebuild_stale || rebuild_rc=$?
+    exit "$rebuild_rc"
 fi
 
 if [ "${1:-}" = "--versions" ]; then

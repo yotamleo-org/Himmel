@@ -58,6 +58,14 @@
       "recommended": false
     },
     {
+      "id": "himmel-update",
+      "label": "himmel auto-update",
+      "script": "scripts/himmel-update-cadence.sh",
+      "description": "hourly himmel-update.sh --rebuild-stale: rebuild and restart the Config UI, jira CLI, bypass daemon and marketplace when the checkout's HEAD moved past what they were built from — never pulls, never touches uncommitted edits, waits while a review panel or Config UI action runs. systemd user timer (Linux), LaunchAgent (macOS), cron (WSL)",
+      "requires": "none",
+      "recommended": false
+    },
+    {
       "id": "rollup",
       "label": "weekly roll-up",
       "script": "scripts/eval/rollup-cadence.sh",

@@ -1,0 +1,233 @@
+#!/usr/bin/env bash
+# Hermetic cases for himmel-update-cadence.sh: stub systemctl, launchctl and crontab, a sandboxed HOME, a fixture primary checkout.
+# Usage: bash scripts/test-himmel-update-cadence.sh
+set -uo pipefail
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+REAL_ROOT="$(cd "$DIR/.." && pwd)"
+FAILED=0
+pass() { echo "PASS $1"; }
+fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
+check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2', got '$3')"; fi; }
+has() { if grep -qF -- "$2" "$3" 2>/dev/null; then pass "$1"; else fail "$1 (no '$2' in $3)"; fi; }
+lacks() { if grep -qF -- "$2" "$3" 2>/dev/null; then fail "$1 ('$2' found in $3)"; else pass "$1"; fi; }
+
+W="$(mktemp -d "${TMPDIR:-/tmp}/himmel-update-cadence.XXXXXX")" || exit 1
+W="$(cd "$W" && pwd -P)" || exit 1
+trap 'rm -rf "$W"' EXIT
+export HOME="$W/home"; mkdir -p "$HOME"
+unset CLAUDE_CONFIG_DIR XDG_CONFIG_HOME XDG_STATE_HOME HIMMEL_UPDATE_CADENCE_STATE_DIR HIMMELCTL_SYSTEMD_USER_UNIT_DIR \
+    AUTOUPD_PLATFORM AUTOUPD_PROC_VERSION AUTOUPD_RUNNER_DIR CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR CADENCE_ALERT_SEND_CMD
+
+P="$W/primary"; WT="$W/wt"
+mkdir -p "$P/scripts/luna" "$P/scripts/lib"
+git init -q "$P"
+cp "$REAL_ROOT/scripts/lib/prim.sh" "$REAL_ROOT/scripts/lib/canon-path.sh" "$REAL_ROOT/scripts/lib/crontab-locked-rmw.sh" "$P/scripts/lib/"
+cp "$DIR/himmel-update-cadence.sh" "$P/scripts/himmel-update-cadence.sh"
+cat > "$P/scripts/himmel-update.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$PWD" "$*" >> "$STUB_UPD_LOG"
+if [ -n "${STUB_GATE:-}" ]; then
+    i=0
+    while [ ! -f "$STUB_GATE" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+fi
+echo "stub update output"
+exit "${STUB_UPD_RC:-0}"
+SH
+cat > "$P/scripts/luna/cadence-alert.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_ALERT_LOG"
+SH
+cat > "$P/scripts/lib/test-run-guard" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_GUARD_LOG"
+exit "${STUB_GUARD_RC:-0}"
+SH
+git -C "$P" add -A
+git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
+git -C "$P" worktree add -q "$WT" -b wt-branch
+
+mkdir -p "$W/bin"
+cat > "$W/bin/systemctl" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*" >> "$STUB_SYSTEMCTL_LOG"
+case "$*" in *is-enabled*) echo enabled ;; *is-active*) echo active ;; esac
+[ -z "${STUB_SYSTEMCTL_FAIL:-}" ] || case "$*" in *"$STUB_SYSTEMCTL_FAIL"*) exit 1 ;; esac
+exit 0
+SH
+cat > "$W/bin/launchctl" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*" >> "$STUB_LAUNCHCTL_LOG"
+exit 0
+SH
+cat > "$W/bin/crontab" <<'SH'
+#!/bin/sh
+if [ "${1:-}" = "-l" ]; then cat "$FAKE_CRON" 2>/dev/null || { echo "no crontab for test" >&2; exit 1; }; exit 0; fi
+cat "$1" > "$FAKE_CRON"
+SH
+chmod +x "$W/bin"/*
+
+export STUB_UPD_LOG="$W/upd.log" STUB_ALERT_LOG="$W/alert.log" STUB_GUARD_LOG="$W/guard.log" \
+    STUB_SYSTEMCTL_LOG="$W/systemctl.log" STUB_LAUNCHCTL_LOG="$W/launchctl.log" FAKE_CRON="$W/cron.tab" \
+    AUTOUPD_SYSTEMCTL="$W/bin/systemctl" AUTOUPD_LAUNCHCTL="$W/bin/launchctl" AUTOUPD_CRONTAB="$W/bin/crontab" \
+    AUTOUPD_SYSTEMD_DIR="$W/units" AUTOUPD_LAUNCHAGENT_DIR="$W/agents"
+: > "$STUB_UPD_LOG"; : > "$STUB_ALERT_LOG"; : > "$STUB_GUARD_LOG"; : > "$STUB_SYSTEMCTL_LOG"; : > "$STUB_LAUNCHCTL_LOG"
+CAD="$P/scripts/himmel-update-cadence.sh"
+STATE="$HOME/.himmel/state/himmel-update-cadence"
+RUNNER="$STATE/himmel-update-cadence-runner.sh"
+cad() { rc=0; out="$(bash "$CAD" "$@" 2>&1)" || rc=$?; }
+
+echo "== systemd user timer"; export AUTOUPD_PLATFORM=systemd
+cad arm --platform systemd
+check "arm exits 0" 0 "$rc"
+has "the service unit runs the runner" "ExecStart=\"$RUNNER\"" "$W/units/himmel-update-cadence.service"
+has "the timer fires hourly at :17" "OnCalendar=*-*-* *:17:00" "$W/units/himmel-update-cadence.timer"
+has "the timer catches up after a missed run" "Persistent=true" "$W/units/himmel-update-cadence.timer"
+has "the units are reloaded" "--user daemon-reload" "$STUB_SYSTEMCTL_LOG"
+has "the timer is enabled and started" "--user enable --now himmel-update-cadence.timer" "$STUB_SYSTEMCTL_LOG"
+check "the runner is executable" yes "$([ -x "$RUNNER" ] && echo yes || echo no)"
+has "the runner calls the primary checkout's cadence script" "$P/scripts/himmel-update-cadence.sh run" "$RUNNER"
+has "the runner bakes in PATH" "PATH=" "$RUNNER"
+has "arm asked the test guard first" "himmel-update-cadence-arm" "$STUB_GUARD_LOG"
+cad status
+has "status says armed" "ARMED" <(printf '%s\n' "$out")
+cad arm --platform systemd
+check "a second arm is refused" 3 "$rc"
+cad arm --platform systemd --force --minute 5
+check "arm --force replaces it" 0 "$rc"
+has "--minute 5 moves the timer" "OnCalendar=*-*-* *:05:00" "$W/units/himmel-update-cadence.timer"
+cad arm --platform systemd --force --dry-run --minute 40
+has "--dry-run writes nothing new" "OnCalendar=*-*-* *:05:00" "$W/units/himmel-update-cadence.timer"
+cad disarm --dry-run
+check "disarm --dry-run exits 0" 0 "$rc"
+check "disarm --dry-run removes nothing" yes "$([ -f "$W/units/himmel-update-cadence.timer" ] && echo yes || echo no)"
+cad disarm
+check "disarm exits 0" 0 "$rc"
+check "disarm removes the timer" no "$([ -f "$W/units/himmel-update-cadence.timer" ] && echo yes || echo no)"
+check "disarm removes the service" no "$([ -f "$W/units/himmel-update-cadence.service" ] && echo yes || echo no)"
+check "disarm removes the runner" no "$([ -f "$RUNNER" ] && echo yes || echo no)"
+has "disarm stops the timer" "--user disable --now himmel-update-cadence.timer" "$STUB_SYSTEMCTL_LOG"
+cad disarm
+check "disarming twice is a no-op" 0 "$rc"
+AUTOUPD_PLATFORM=systemd cad status
+has "status says not armed after disarm" "not armed" <(printf '%s\n' "$out")
+STUB_SYSTEMCTL_FAIL="enable" cad arm --platform systemd
+check "a failing systemctl enable exits 4" 4 "$rc"
+has "the failure names the command" "enable --now himmel-update-cadence.timer failed" <(printf '%s\n' "$out")
+rm -f "$W/units"/* "$RUNNER"
+
+echo "== launchd LaunchAgent"; export AUTOUPD_PLATFORM=launchd
+: > "$STUB_LAUNCHCTL_LOG"
+cad arm --platform launchd --minute 30
+check "arm exits 0" 0 "$rc"
+PL="$W/agents/com.himmel.update-cadence.plist"
+has "the plist carries the label" "<string>com.himmel.update-cadence</string>" "$PL"
+has "the plist runs the runner" "<string>$RUNNER</string>" "$PL"
+has "the plist fires hourly at :30" "<integer>30</integer>" "$PL"
+has "launchctl bootstraps it into the user domain" "bootstrap gui/$(id -u) $PL" "$STUB_LAUNCHCTL_LOG"
+if command -v xmllint >/dev/null 2>&1; then
+    if xmllint --noout "$PL" 2>/dev/null; then pass "the plist is well-formed XML"; else fail "the plist is not well-formed XML"; fi
+fi
+cad arm --platform launchd
+check "a second arm is refused" 3 "$rc"
+cad disarm --dry-run
+cad disarm
+rm -f "$PL"
+AUTOUPD_PLATFORM=launchd cad disarm
+check "disarm on nothing is a no-op" 0 "$rc"
+cad arm --platform launchd
+AUTOUPD_PLATFORM=launchd cad disarm
+check "disarm exits 0" 0 "$rc"
+check "disarm removes the plist" no "$([ -f "$PL" ] && echo yes || echo no)"
+has "disarm boots the agent out" "bootout gui/$(id -u)/com.himmel.update-cadence" "$STUB_LAUNCHCTL_LOG"
+AUTOUPD_RUNNER_DIR="$W/a&b" cad arm --platform launchd
+has "an ampersand in the runner path is XML-escaped" "a&amp;b" "$PL"
+AUTOUPD_PLATFORM=launchd cad disarm
+rm -f "$PL"
+
+echo "== cron (WSL, or where systemd is absent)"; export AUTOUPD_PLATFORM=cron
+printf '0 3 * * * keepme\n' > "$FAKE_CRON"
+cad arm --platform cron
+check "arm exits 0" 0 "$rc"
+check "one HIMMEL-Update crontab line" 1 "$(grep -c '# HIMMEL-Update' "$FAKE_CRON")"
+has "the line fires at :17 every hour" "17 * * * * \"$RUNNER\" # HIMMEL-Update" "$FAKE_CRON"
+has "an unrelated crontab line survives arm" "0 3 * * * keepme" "$FAKE_CRON"
+cad arm --platform cron
+check "a second arm is refused" 3 "$rc"
+cad arm --platform cron --force --minute 45
+check "arm --force replaces the line" 0 "$rc"
+check "still one HIMMEL-Update line" 1 "$(grep -c '# HIMMEL-Update' "$FAKE_CRON")"
+has "the line moved to :45" "45 * * * * " "$FAKE_CRON"
+AUTOUPD_PLATFORM=cron cad status
+has "status says armed" "ARMED      HIMMEL-Update (cron)" <(printf '%s\n' "$out")
+AUTOUPD_PLATFORM=cron cad disarm
+check "disarm exits 0" 0 "$rc"
+lacks "disarm removes the line" "HIMMEL-Update" "$FAKE_CRON"
+has "an unrelated crontab line survives disarm" "0 3 * * * keepme" "$FAKE_CRON"
+
+echo "== platform choice and arguments"; unset AUTOUPD_PLATFORM
+cad arm --platform bogus
+check "an unknown platform exits 2" 2 "$rc"
+cad arm --platform cron --minute 60
+check "minute 60 exits 1" 1 "$rc"
+cad arm --platform cron --minute x
+check "a non-numeric minute exits 1" 1 "$rc"
+cad arm --nope
+check "an unknown option exits 1" 1 "$rc"
+check "no sub-command exits 1" 1 "$(bash "$CAD" >/dev/null 2>&1; echo $?)"
+case "$(uname -s)" in
+    Darwin) cad status; has "macOS picks launchd" "(launchd)" <(printf '%s\n' "$out") ;;
+    Linux)
+        printf 'Linux version 5.15.153.1-microsoft-standard-WSL2\n' > "$W/proc-wsl"
+        printf 'Linux version 6.8.0-generic\n' > "$W/proc-plain"
+        AUTOUPD_PROC_VERSION="$W/proc-wsl" cad status
+        has "WSL picks cron" "(cron)" <(printf '%s\n' "$out")
+        AUTOUPD_PROC_VERSION="$W/proc-plain" cad status
+        has "Linux with systemctl picks the systemd user timer" "(systemd)" <(printf '%s\n' "$out")
+        AUTOUPD_PROC_VERSION="$W/proc-plain" AUTOUPD_SYSTEMCTL="$W/bin/no-such-systemctl" cad status
+        has "Linux without systemctl falls back to cron" "(cron)" <(printf '%s\n' "$out") ;;
+esac
+
+echo "== test guard"
+: > "$STUB_SYSTEMCTL_LOG"
+STUB_GUARD_RC=77 cad arm --platform systemd
+check "a refusing guard exits 77" 77 "$rc"
+check "a refused arm writes no unit" no "$([ -f "$W/units/himmel-update-cadence.timer" ] && echo yes || echo no)"
+check "a refused arm calls no systemctl" "" "$(cat "$STUB_SYSTEMCTL_LOG")"
+
+echo "== run"
+: > "$STUB_UPD_LOG"; : > "$STUB_ALERT_LOG"
+cad run
+check "run exits 0" 0 "$rc"
+check "run calls the primary checkout's updater with --rebuild-stale" "$P|--rebuild-stale --no-color" "$(cat "$STUB_UPD_LOG")"
+has "run records the result" "rc=0" "$STATE/last"
+has "run keeps the updater's output" "stub update output" "$STATE/last-run.log"
+has "a clean run clears the alert" "clear himmel-update" "$STUB_ALERT_LOG"
+lacks "a clean run raises no alert" "fail himmel-update" "$STUB_ALERT_LOG"
+: > "$STUB_UPD_LOG"
+rc=0; bash "$WT/scripts/himmel-update-cadence.sh" run >/dev/null 2>&1 || rc=$?
+check "run from a worktree exits 0" 0 "$rc"
+check "run from a worktree still updates the primary checkout" "$P|--rebuild-stale --no-color" "$(cat "$STUB_UPD_LOG")"
+: > "$STUB_ALERT_LOG"
+STUB_UPD_RC=3 cad run
+check "a failing updater makes run exit 1" 1 "$rc"
+has "the failure is recorded" "rc=3" "$STATE/last"
+has "the failure raises an alert naming the log" "fail himmel-update himmel-update.sh --rebuild-stale exited 3 $STATE/last-run.log" "$STUB_ALERT_LOG"
+
+echo "== a second run while one is running"
+: > "$STUB_UPD_LOG"
+GATE="$W/gate"; rm -f "$GATE"
+STUB_GATE="$GATE" bash "$CAD" run >/dev/null 2>&1 &
+first=$!
+i=0; while [ ! -s "$STUB_UPD_LOG" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+cad run
+check "the overlapping run exits 0" 0 "$rc"
+touch "$GATE"; wait "$first"
+check "only one updater ran" 1 "$(grep -c . "$STUB_UPD_LOG")"
+
+echo "== registry"
+has "the wizard registry lists the cadence" '"script": "scripts/himmel-update-cadence.sh"' "$REAL_ROOT/scripts/himmelctl/lib/cadence-registry.json"
+
+echo
+if [ "$FAILED" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
+echo "$FAILED FAILED"; exit 1
