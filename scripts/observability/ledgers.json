@@ -534,6 +534,218 @@
       "envelope": ["v", "ts", "host", "source", "kind"],
       "grandfathered": false,
       "_note": "Opt-in (--shadow-log or the override env). One content-free row per finding: head, finding_id, model_sha256, threshold, raw_score, predicted_action, severity, calibration_status. --eval-shadow joins it to the author verdicts in the CR ledger."
+    },
+    {
+      "id": "usage-records",
+      "default_path": "~/.himmel/state/usage/records.jsonl",
+      "override_env": "HIMMEL_USAGE_STORE",
+      "writer": "scripts/usage/usage-compute.sh",
+      "readers": [
+        "scripts/usage/usage-read.sh",
+        "scripts/config-ui/cost.ts",
+        "scripts/eval/weekly-rollup.py"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [],
+      "grandfathered": false
+    },
+    {
+      "id": "cr-critic-scores",
+      "default_path": "<git-common-dir>/cr-critic-scores.jsonl",
+      "override_env": "CR_LEDGER",
+      "writer": "scripts/cr/ledger-append.sh",
+      "readers": [
+        "scripts/check-ci.sh",
+        "scripts/ci/ship-loop-measure.py",
+        "scripts/config-ui/reviewers.ts",
+        "scripts/config-ui/server.ts",
+        "scripts/cr/class-recurrence.sh",
+        "scripts/cr/claude-floor-review.sh",
+        "scripts/cr/clear-review-marker.sh",
+        "scripts/cr/cr-pending-audit.sh",
+        "scripts/cr/cr-round-metrics.sh",
+        "scripts/cr/cr-scores.sh",
+        "scripts/cr/cr-thread-recorder.sh",
+        "scripts/cr/cr-tune.sh",
+        "scripts/cr/critic-first-pass.sh",
+        "scripts/cr/critic-pair.cjs",
+        "scripts/cr/critic-panel.sh",
+        "scripts/cr/dependabot-go.sh",
+        "scripts/cr/export-cr-training-data.py",
+        "scripts/cr/file-deferred-issues.sh",
+        "scripts/cr/finding-reraise.js",
+        "scripts/cr/handover-bridge.sh",
+        "scripts/cr/known-findings.sh",
+        "scripts/cr/outside-security-audit.sh",
+        "scripts/cr/panel-first-pass.sh",
+        "scripts/cr/review-round.sh",
+        "scripts/cr/set-impl-family.sh",
+        "scripts/cr/standards-cadence.sh",
+        "scripts/cr/write-verdicts.sh",
+        "scripts/eval/bug-origin/bug-origin-report.py",
+        "scripts/eval/cr-ledger/cr_ledger_eval.py",
+        "scripts/eval/decision-158-answers.py",
+        "scripts/eval/deferred-outcome.py",
+        "scripts/eval/review-page.py",
+        "scripts/handover/chief-kit/board.mjs",
+        "scripts/handover/chief-kit/chief-duty-sweep.sh",
+        "scripts/handover/chief-kit/cr-disposition.sh",
+        "scripts/handover/chief-kit/delta-class.sh",
+        "scripts/handover/chief-kit/grant-round.sh",
+        "scripts/handover/chief-kit/ready-check.sh",
+        "scripts/handover/chief-kit/shepherd.sh",
+        "scripts/handover/merge-on-green.sh",
+        "scripts/handover/worker-timeline.sh",
+        "scripts/himmel-doctor.sh",
+        "scripts/hooks/check-cr-before-push.sh",
+        "scripts/lanes/bench/scorecard/fleet-scorecard.sh",
+        "scripts/lanes/bench/scorecard/ledger-metrics.sh",
+        "scripts/lib/cr-first-release.sh",
+        "scripts/lib/model-family.cjs",
+        "scripts/lib/outside-contributors.sh",
+        "scripts/lib/pr-head-reviewed.sh",
+        "scripts/lib/review-ledger-evidence.sh",
+        "scripts/lib/review-merge-gate.sh",
+        "scripts/lib/verify-judge-route.mjs",
+        "scripts/luna/clip-relevance-collect.py",
+        "scripts/t3/impl-family-sweep.sh",
+        "scripts/telegram/auto-action.sh",
+        "scripts/telegram/round-guard.ts",
+        "scripts/usage/usage-compute.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "hook-runs",
+      "default_path": "<repo>/.claude/logs/hook-runs.jsonl",
+      "override_env": "RUN_HOOK_CHAIN_RUN_LOG",
+      "writer": "scripts/hooks/run-hook-with-bash.js",
+      "readers": [
+        "scripts/eval/worker-digest/chain-incidents.mjs"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "origin",
+        "event",
+        "session",
+        "callId",
+        "tool",
+        "invocation",
+        "exit",
+        "elapsed",
+        "fast",
+        "members"
+      ],
+      "grandfathered": false,
+      "additional_writers": [
+        "marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js"
+      ]
+    },
+    {
+      "id": "hook-integrity-bypass",
+      "default_path": "<git-common-dir>/hook-integrity-bypass.jsonl",
+      "override_env": "",
+      "writer": "scripts/hooks/hook-integrity.js",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "ts",
+        "session",
+        "session_id",
+        "cwd",
+        "worktree",
+        "hook_paths",
+        "via"
+      ],
+      "grandfathered": false,
+      "additional_writers": [
+        "scripts/hooks/block-worker-write-fence.sh",
+        "marketplace/plugins/himmel-ops/hooks/hook-integrity.js"
+      ]
+    },
+    {
+      "id": "where-are-we",
+      "default_path": "<repo>/.where-are-we/ledger.jsonl",
+      "override_env": "WHERE_ARE_WE_STATE_DIR",
+      "writer": "scripts/where-are-we/lib/ledger.mjs",
+      "readers": [
+        "scripts/where-are-we/lib/append.mjs",
+        "scripts/where-are-we/lib/slice-index.mjs",
+        "scripts/where-are-we/collect.mjs",
+        "scripts/where-are-we/dock.mjs",
+        "scripts/where-are-we/index.mjs",
+        "scripts/where-are-we/provision.mjs",
+        "scripts/where-are-we/statusline-segment.sh",
+        "scripts/hooks/inject-where-are-we.sh",
+        "scripts/hooks/refresh-where-are-we-on-end.sh",
+        "scripts/afk/build-plan.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "ts",
+        "source",
+        "key",
+        "kind"
+      ],
+      "grandfathered": false,
+      "additional_writers": [
+        "scripts/where-are-we/lib/append.mjs"
+      ]
+    },
+    {
+      "id": "ticket-status-events",
+      "default_path": "~/.himmel/state/status-events.jsonl",
+      "override_env": "TICKET_STATUS_STATE_DIR",
+      "writer": "scripts/lib/ticket-status.sh",
+      "readers": [
+        "scripts/config-ui/phase-stats.ts",
+        "scripts/handover/chief-kit/chain-state.mjs",
+        "scripts/handover/chief-kit/chief-wait.sh",
+        "scripts/handover/chief-kit/gen-briefs.py",
+        "scripts/handover/chief-kit/next-dispatchable.sh",
+        "scripts/handover/chief-kit/open-resume-notes.sh",
+        "scripts/handover/chief-kit/proof-validate.py",
+        "scripts/handover/chief-kit/status-drift.sh",
+        "scripts/handover/chief-kit/status-sweep.sh",
+        "scripts/handover/chief-kit/tick.sh",
+        "scripts/handover/chief-kit/worker-jira-status.sh",
+        "scripts/handover/merge-on-green.sh",
+        "scripts/lib/merge-rows-effective.py",
+        "scripts/state/db.mjs",
+        "scripts/state/ingest.mjs",
+        "scripts/state/shadow.mjs"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded (authoritative lifecycle log — I12)",
+      "schema_version": 1,
+      "envelope": [
+        "ts"
+      ],
+      "grandfathered": false,
+      "authoritative": true
     }
   ]
 }
