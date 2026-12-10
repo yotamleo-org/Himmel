@@ -114,7 +114,7 @@ printf 'HIMMEL_PROFILE=lab\n' > "$CFG_HOME/.himmel/himmel.conf.local"
 profile_before=$(cksum < "$station/profiles/lab.conf")
 shared_before=$(cksum < "$station/himmel.conf")
 shell_workers() {
-  HOME="$CFG_HOME" bash -c '. "$1/scripts/lib/load-dotenv.sh"; . "$1/scripts/lib/initiative-workers.sh"; unset HIMMEL_CONFIG_DIR; load_dotenv --no-env --root "$2" HIMMEL_INITIATIVE; resolve_workers_env' _ "$repo_root" "$fxA6"
+  HOME="$CFG_HOME" bash -c '. "$1/scripts/lib/load-dotenv.sh" && . "$1/scripts/lib/initiative-workers.sh" && unset HIMMEL_CONFIG_DIR && load_dotenv --no-env --root "$2" HIMMEL_INITIATIVE && resolve_workers_env' _ "$repo_root" "$fxA6"
 }
 eff=$(shell_workers) || fail "caseA6: the shell resolver failed before the clear"
 [ "$eff" = "execute pr" ] || fail "caseA6: the shell resolver must see the profile workers before the clear (got: $eff)"

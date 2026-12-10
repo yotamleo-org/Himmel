@@ -166,9 +166,11 @@ function fileWrite(name, value, ctx) {
         if (bytes) saved.push([config, bytes]);
       }
     } catch (err) {
+      const unrestored = [];
       for (const [config, bytes] of saved) {
-        try { fs.writeFileSync(fs.realpathSync(config), bytes); } catch { }
+        try { fs.writeFileSync(fs.realpathSync(config), bytes); } catch { unrestored.push(config); }
       }
+      if (unrestored.length) err.message += ` (rollback also failed for ${unrestored.join(', ')})`;
       throw err;
     }
     return { ok: true, path: target, tightened: false, ...(value === null ? { removed: files.length > 0 } : {}) };

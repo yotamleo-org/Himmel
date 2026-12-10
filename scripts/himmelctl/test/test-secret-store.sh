@@ -138,6 +138,23 @@ row('a5 a Jira URL removal that fails mid-way leaves every layer as it was', () 
   eq(store.detect('JIRA_BASE_URL', ctx).status, 'set', 'URL still configured');
 });
 
+row('a5b a rollback that cannot restore a layer says which one', () => {
+  if (process.getuid && process.getuid() === 0) return;
+  const ctx = mk();
+  const conf = path.join(ctx.home, 'custom-conf');
+  fs.mkdirSync(conf);
+  const local = path.join(conf, 'himmel.conf.local');
+  const legacy = path.join(ctx.himmelRoot, '.env');
+  fs.writeFileSync(local, 'JIRA_BASE_URL=https://local.atlassian.net\n');
+  fs.chmodSync(local, 0o444);
+  fs.writeFileSync(legacy, 'JIRA_BASE_URL=https://legacy.atlassian.net\n');
+  ctx.env = { HIMMEL_CONFIG_DIR: conf };
+  fs.mkdirSync(legacy + '.' + process.pid + '.tmp');
+  let msg = '';
+  try { store.remove('JIRA_BASE_URL', ctx); } catch (e) { msg = e.message; }
+  ok(msg.includes('rollback also failed for ' + local), 'names the unrestored layer: ' + msg);
+});
+
 row('a6 a first Jira URL write creates the config file', () => {
   const ctx = mk();
   const conf = path.join(ctx.home, 'custom-conf');
