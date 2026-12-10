@@ -1098,3 +1098,91 @@ describe('edit --phase swaps the one phase label', () => {
     expect(puts()[0][2]).toEqual({ update: { labels: [{ add: 'other' }, { remove: 'phase:design' }, { add: 'phase:sliced' }] } });
   });
 });
+
+describe('12509: edit files its arrival request once the read-back shows the target landed', () => {
+  let root: string;
+  let errs: string[];
+  let held: string[];
+  const KNOWN = [{ id: '1', name: 'v1.0.0' }, { id: '2', name: 'v1.0.1' }];
+  const requests = () => {
+    try {
+      return readFileSync(join(root, 'state', 'R1', 'requests.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw e;
+    }
+  };
+  const edit = async (...args: string[]) => {
+    const { registerEdit } = await import('./edit.js');
+    const p = new Command();
+    p.exitOverride();
+    registerEdit(p);
+    await p.parseAsync(['node', 'jira', 'edit', 'ACME-1', ...args]);
+  };
+
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    root = mkdtempSync(join(tmpdir(), 'edit-arrive-'));
+    errs = [];
+    held = [];
+    vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'state'));
+    vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(root, 'keys'));
+    vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(root, 'adm.jsonl'));
+    vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
+    vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
+    vi.stubEnv('HIMMEL_VERSION_WRITER', '');
+    vi.stubEnv('JIRA_PROJECT_KEY', 'ACME');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation((s: unknown) => { errs.push(String(s)); });
+    writeFileSync(join(root, 'verbatim.txt'), 'R1 = v1.0.0\n');
+    const { registerRelease } = await import('./release.js');
+    const rp = new Command();
+    rp.exitOverride();
+    registerRelease(rp);
+    await rp.parseAsync(['node', 'jira', 'release', 'operator', 'declare', 'R1', '--versions', 'v1.0.0,v1.0.1', '--decision', '214', '--verbatim-file', join(root, 'verbatim.txt')]);
+    mockImpl(async (method: string, path: string, body?: never) => {
+      if (method === 'PUT') {
+        const b = body as { fields?: { fixVersions?: Array<{ name: string }> }; update?: { fixVersions?: Array<{ add?: { name: string } }> } };
+        if (b.fields?.fixVersions) held = b.fields.fixVersions.map((v) => v.name);
+        for (const op of b.update?.fixVersions ?? []) if (op.add) held = [...new Set([...held, op.add.name])];
+        return {};
+      }
+      return path.endsWith('/versions') ? KNOWN : { fields: { fixVersions: held.map((name) => ({ name })) } };
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('12509-E1: edit --fix-version and --add-fix-version each file one arrival request', async () => {
+    await edit('--fix-version', 'v1.0.0');
+    expect(requests()).toEqual([expect.objectContaining({ verb: 'INTAKE', key: 'ACME-1', to_v: 'v1.0.0', from: 'arrive', state: 'open', evidence: expect.objectContaining({ rule: 'placement', mechanism: 'hand' }) })]);
+    expect(errs.join('\n')).toMatch(/ARRIVAL-QUEUED ACME-1 v1\.0\.0 Q-R1-/);
+    await edit('--add-fix-version', 'v1.0.1');
+    expect(requests().map((r) => r['to_v'])).toContain('v1.0.1');
+  });
+
+  it('12509-E1: a PUT whose read-back lacks the target files nothing', async () => {
+    mockImpl(async (method: string, path: string) => (method === 'PUT' ? {} : path.endsWith('/versions') ? KNOWN : { fields: { fixVersions: [] } }));
+    await expect(edit('--fix-version', 'v1.0.0')).rejects.toThrow(/was not changed/);
+    expect(requests()).toEqual([]);
+  });
+
+  it('12509-E2: a merge-stamp edit with filing made to throw prints ARRIVAL-UNFILED and still exits 0', async () => {
+    vi.stubEnv('HIMMEL_VERSION_WRITER', 'merge-stamp');
+    vi.stubEnv('HIMMEL_RELEASE_MANAGER', '1');
+    const exit = vi.spyOn(process, 'exit').mockImplementation(((c?: number) => { throw new Error(`exit ${c}`); }) as never);
+    await edit('--fix-version', 'v1.0.0');
+    expect(held).toEqual(['v1.0.0']);
+    expect(errs.join('\n')).toMatch(/ARRIVAL-UNFILED ACME-1 v1\.0\.0: .*re-run: jira fix-version ACME-1 --add v1\.0\.0/);
+    expect(exit).not.toHaveBeenCalled();
+    expect(requests()).toEqual([]);
+  });
+
+  it('the arrival request names a machine writer as its mechanism', async () => {
+    vi.stubEnv('HIMMEL_VERSION_WRITER', 'merge-stamp');
+    await edit('--fix-version', 'v1.0.0');
+    expect(requests()[0]).toMatchObject({ evidence: expect.objectContaining({ mechanism: 'merge-stamp' }) });
+  });
+});
