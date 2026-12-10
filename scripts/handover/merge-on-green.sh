@@ -1380,12 +1380,12 @@ _recheck_head() {
     local ns="$1" errf="$2" pull="$3" fb="" br="" got fmt
     rh_audit="head_ref=pull" rh_msg="" rh_detail=""
     [ "$pull" != "$sha" ] || return 0
-    if [ "$pr_cross" != false ]; then fb=cross-repo
-    elif ! sr_same_repo; then fb=other-repo
+    if [ "$pr_cross" != false ]; then fb="cross-repo"
+    elif ! sr_same_repo; then fb="other-repo"
     else
         fmt=$(git -C "$himmel_repo" check-ref-format --branch "$head_branch" 2>"$errf") || fmt=""
         if [ -z "$fmt" ] || [ "$fmt" != "$head_branch" ]; then fb="bad-ref-name"
-        elif ! git -C "$himmel_repo" fetch --no-tags --quiet origin "+refs/heads/$head_branch:$ns/head" >/dev/null 2>"$errf"; then fb=fetch-failed
+        elif ! git -C "$himmel_repo" fetch --no-tags --quiet origin "+refs/heads/$head_branch:$ns/head" >/dev/null 2>"$errf"; then fb="fetch-failed"
         else
             got=$(git -C "$himmel_repo" rev-parse --verify --quiet "$ns/head^{commit}") || got=""
             [ "$got" = "$sha" ] || { fb="branch-mismatch"; br="$got"; }
