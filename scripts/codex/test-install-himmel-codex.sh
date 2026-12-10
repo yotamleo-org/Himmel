@@ -4,8 +4,7 @@
 # `plugin marketplace list/add` and `plugin list/add`, driven by test-controlled
 # state files, and records every mutating call to a log. Asserts the installer is
 # idempotent (no re-add when already installed+enabled), registers the himmel
-# marketplace when absent, adds only the missing plugins, honours --dry-run, and
-# is non-destructive (never removes/disables anything).
+# marketplace when absent, adds only the missing plugins and honours --dry-run.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -49,10 +48,18 @@ if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "list" ]; then
   exit 0
 fi
 if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "add" ]; then
-  log "plugin add ${3:-}"; exit 0
+  log "plugin add ${3:-}"
+  if [ -n "${CODEX_STUB_REPO:-}" ]; then
+    n="${3%@*}"
+    v="$(jq -r .version "$CODEX_STUB_REPO/marketplace/plugins/$n/.claude-plugin/plugin.json")"
+    mkdir -p "$CODEX_HOME/plugins/cache/himmel/$n/$v"
+    printf '%s\tinstalled, enabled\n' "${3:-}" >> "$S/plugins.txt"
+  fi
+  exit 0
 fi
 if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "remove" ]; then
   log "plugin remove ${3:-}"
+  [ -n "${CODEX_STUB_REPO:-}" ] && rm -rf "$CODEX_HOME/plugins/cache/himmel/${3%@*}"
   [ -f "$S/plugins.txt" ] && { grep -vF "${3:-}" "$S/plugins.txt" > "$S/plugins.new" || true; mv "$S/plugins.new" "$S/plugins.txt"; }
   exit 0
 fi
@@ -292,6 +299,83 @@ S="$TMP/N4"; mk_state "$S"
 printf 'himmel\n%s-x\n' "$OBS" > "$S/marketplaces.txt"
 QMD_HTTP_TOKEN=x run "$S" --plugins=himmel-ops >/dev/null
 assert_log_lacks "$S/calls.log" "marketplace remove" "N4 leaves a near-miss marketplace name alone"
+
+echo "== scenario O: a plugin.json version bump refreshes the stale Codex plugin cache =="
+FIX="$TMP/fixrepo"
+mkdir -p "$FIX/scripts/codex" "$FIX/marketplace/.claude-plugin"
+cp "${INSTALLER_UNDER_TEST:-$INSTALLER}" "$FIX/scripts/codex/install-himmel-codex.sh"
+cp "$SCRIPT_DIR/himmel-plugin-set.conf" "$FIX/scripts/codex/himmel-plugin-set.conf"
+printf '%s\n' '{"name":"himmel","plugins":[{"name":"himmel-ops","source":"./plugins/himmel-ops"},{"name":"handover","source":"./plugins/handover"},{"name":"obsidian-triage","source":"./plugins/obsidian-triage"},{"name":"remote-one","source":{"source":"url","url":"https://example.invalid/r.git"}}]}' > "$FIX/marketplace/.claude-plugin/marketplace.json"
+for p in himmel-ops handover obsidian-triage; do
+  mkdir -p "$FIX/marketplace/plugins/$p/.claude-plugin"
+  printf '{"name":"%s","version":"2.0.0"}\n' "$p" > "$FIX/marketplace/plugins/$p/.claude-plugin/plugin.json"
+done
+frun() {
+  local s="$1"; shift
+  CODEX_BIN="$STUB" CODEX_STUB_STATE="$s" CODEX_STUB_REPO="$FIX" CODEX_HOME="$TMP/fix-codex-home" QMD_HTTP_TOKEN=x bash "$FIX/scripts/codex/install-himmel-codex.sh" "$@"
+}
+fix_state() {
+  mk_state "$1"
+  printf 'himmel\n' > "$1/marketplaces.txt"
+  { for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done; } > "$1/plugins.txt"
+  printf 'qmd\t%s\n' "http://localhost:8181/mcp" > "$1/mcp.txt"
+  rm -rf "$TMP/fix-codex-home"
+  for p in $DEFAULT_SET; do mkdir -p "$TMP/fix-codex-home/plugins/cache/himmel/$p/$2"; done
+}
+S="$TMP/O1"; fix_state "$S" 1.0.0
+out="$(frun "$S")"
+for p in $DEFAULT_SET; do
+  assert_log_has "$S/calls.log" "plugin remove $p@himmel" "O1 removes the stale $p cache"
+  assert_log_has "$S/calls.log" "plugin add $p@himmel"    "O1 re-adds $p"
+  if [ -d "$TMP/fix-codex-home/plugins/cache/himmel/$p/2.0.0" ] && [ ! -d "$TMP/fix-codex-home/plugins/cache/himmel/$p/1.0.0" ]; then pass "O1 $p cache now holds only the repo version"; else fail "O1 $p cache does not match the repo version"; fi
+done
+if grepq "$out" -F 'refreshed himmel-ops@himmel (cached 1.0.0 -> repo 2.0.0)'; then pass "O1 reports the refresh"; else fail "O1 did not report the refresh: $out"; fi
+if grepq "$out" 'UNCHANGED   : himmel-ops@himmel'; then fail "O1 still prints UNCHANGED for a stale plugin"; else pass "O1 never prints UNCHANGED for a stale plugin"; fi
+: > "$S/calls.log"
+out="$(frun "$S")"
+assert_log_lacks "$S/calls.log" "plugin" "O1 second run is a no-op once the cache matches"
+if grepq "$out" 'OK: himmel already provisioned'; then pass "O1 second run reports nothing to do"; else fail "O1 second run not clean: $out"; fi
+
+S="$TMP/O2"; fix_state "$S" 2.0.0
+frun "$S" >/dev/null
+assert_log_lacks "$S/calls.log" "plugin remove" "O2 an up-to-date cache is left alone"
+S="$TMP/O3"; fix_state "$S" 1.0.0
+rm -rf "$TMP/fix-codex-home/plugins/cache/himmel/handover"; mkdir -p "$TMP/fix-codex-home/plugins/cache/himmel/handover/local"
+frun "$S" >/dev/null
+assert_log_lacks "$S/calls.log" "plugin remove handover@himmel" "O3 a cache dir with no numeric version is not treated as stale"
+assert_log_has  "$S/calls.log" "plugin remove himmel-ops@himmel" "O3 other stale plugins still refresh"
+S="$TMP/O4"; fix_state "$S" 1.0.0
+out="$(frun "$S" --dry-run)"
+assert_log_lacks "$S/calls.log" "plugin" "O4 --dry-run refreshes nothing"
+if grepq "$out" -F 'WOULD REFRESH: himmel-ops@himmel (cached 1.0.0, repo 2.0.0)'; then pass "O4 --dry-run reports the refresh"; else fail "O4 --dry-run did not report the refresh: $out"; fi
+
+echo "== scenario P: plugin entries the marketplace no longer lists are pruned =="
+S="$TMP/P1"; fix_state "$S" 2.0.0
+{ for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done
+  printf 'pr-review-toolkit-himmel@himmel\tinstalled, enabled\n'
+  printf 'remote-one@himmel\tinstalled, enabled\n'
+  printf 'pr-review-toolkit@other-market\tinstalled, enabled\n'; } > "$S/plugins.txt"
+out="$(frun "$S")"
+assert_log_has   "$S/calls.log" "plugin remove pr-review-toolkit-himmel@himmel" "P1 removes the plugin absent from marketplace.json"
+assert_count     "$S/calls.log" "plugin remove" "1" "P1 removes only that one plugin"
+assert_log_lacks "$S/calls.log" "plugin remove remote-one@himmel" "P1 keeps a remote-sourced plugin the manifest lists"
+assert_log_lacks "$S/calls.log" "other-market" "P1 never touches another marketplace"
+S="$TMP/P2"; fix_state "$S" 2.0.0
+printf 'pr-review-toolkit-himmel@himmel\tinstalled, enabled\n' >> "$S/plugins.txt"
+out="$(frun "$S" --dry-run)"
+assert_log_lacks "$S/calls.log" "plugin" "P2 --dry-run prunes nothing"
+if grepq "$out" -F 'WOULD REMOVE: plugin pr-review-toolkit-himmel@himmel'; then pass "P2 --dry-run reports the prune"; else fail "P2 --dry-run did not report the prune: $out"; fi
+
+echo "== scenario Q: without jq the installer says so once and skips the refresh and prune =="
+NOJQ="$TMP/nojq-bin"; mkdir -p "$NOJQ"
+for t in bash env awk grep tr dirname basename cat mv rm mkdir sed head mktemp date uname sort; do
+  tp="$(command -v "$t" 2>/dev/null || true)"; [ -n "$tp" ] && ln -s "$tp" "$NOJQ/$t"
+done
+S="$TMP/Q1"; fix_state "$S" 1.0.0
+printf 'pr-review-toolkit-himmel@himmel\tinstalled, enabled\n' >> "$S/plugins.txt"
+out="$(PATH="$NOJQ" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/fix-codex-home" QMD_HTTP_TOKEN=x bash "$FIX/scripts/codex/install-himmel-codex.sh" 2>&1)"
+assert_log_lacks "$S/calls.log" "plugin remove" "Q1 no refresh or prune without jq"
+if [ "$(grep -c 'jq not found' <<< "$out")" = 1 ]; then pass "Q1 prints one jq note"; else fail "Q1 jq note count wrong: $out"; fi
 
 echo ""
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED" >&2; exit 1; fi

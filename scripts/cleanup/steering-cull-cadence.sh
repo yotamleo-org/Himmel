@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # billed-opt-in: arming
 # steering-cull-cadence.sh — weekly read-only steering-file cull run; PROPOSES in a dated doc, never edits a live file. Usage: run|arm|status|disarm; `run`/`arm` need --proposal-dir <dir> (optional --chief <session> override, --repo <path>; `arm` also --day 0-6 --time HH:MM --backend claude-api|claude-cli --api-account <letter> --force --dry-run).
-# OFF by default: only `arm` installs it (an operator step after a VM proof); a claude-cli run first asks scripts/lib/usage-preflight.sh and skips (rc 0) unless it prints PROCEED (claude-api skips that preflight). The script, not the model, classifies a cut: LOW only when the model said LOW and the path is repo-relative; every other cut is ESCALATED.
+# OFF by default: only `arm` installs it (an operator step after a VM proof); a claude-cli run first asks scripts/lib/usage-preflight.sh and skips (rc 0) unless it prints a proceed verdict (claude-api skips that preflight). The script, not the model, classifies a cut: LOW only when the model said LOW and the path is repo-relative; every other cut is ESCALATED.
 # Backend STEERING_CULL_BACKEND: claude-cli (default); claude-api is the opt-in (`arm --backend claude-api --api-account <letter>`; needs HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=<letter> else rc 1; budget STEERING_CULL_API_BUDGET_USD, default 0.50). Cron: Linux/macOS.
 set -uo pipefail
 
@@ -71,8 +71,10 @@ cmd_run() {
             if [ -n "${STEERING_CULL_PREFLIGHT_CMD:-}" ]; then pf="$("$STEERING_CULL_PREFLIGHT_CMD" 2>/dev/null | tail -n 1)"
             else pf="$(bash "$repo/scripts/lib/usage-preflight.sh" 2>/dev/null | tail -n 1)"; fi
             case "$pf" in
-                PROCEED*) ;;
-                *) echo "steering-cull: skipped, bank-preflight said: ${pf:-<nothing>}"; return 0 ;;
+                PROCEED|BANK-STALE|BANK-UNKNOWN) bash "$ALERT" clear steering-cull-skip ;;
+                *) echo "steering-cull: skipped, bank-preflight said: ${pf:-<nothing>}"
+                   bash "$ALERT" skip steering-cull-skip "${pf:-<none>}" "$STATE_DIR/last-run.json"
+                   return 0 ;;
             esac
             claude="${STEERING_CULL_CLAUDE:-$(command -v claude 2>/dev/null)}"
             [ -n "$claude" ] || { echo "ERR steering-cull: claude not on PATH" >&2; bash "$ALERT" fail steering-cull no-claude ""; return 1; }
