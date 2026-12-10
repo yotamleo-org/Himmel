@@ -40,6 +40,11 @@ now() { date +%s; }
 g() { local d="$1"; shift; "$REAL_GIT" -C "$d" "$@"; }
 
 export HOME="$W/home"; mkdir -p "$HOME"
+cd "$W" || exit 1
+# shellcheck source=scripts/lib/testlib-fixture-root-guard.sh
+# shellcheck disable=SC1091
+. "$ROOT/scripts/lib/testlib-fixture-root-guard.sh"
+FRG_CHECK_HOME=1
 unset CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON DEDUPE_PLUGIN_INSTALLS_BIN
 export HANDOVER_DIR="$W/handovers"; mkdir -p "$HANDOVER_DIR/u/p"
 PROJECTS="$W/projects"; mkdir -p "$PROJECTS/-x"
@@ -147,7 +152,8 @@ export CLOSE_SWEEP_PID_WAIT=0
 reset_logs() { rm -f "$GH_LOG" "$GIT_LOG" "$ORDER_LOG" "$DIGEST_LOG" "$REAP_LOG" "$CAPTURE_LOG" "$PRCACHE_LOG" "$CLEAN_LOG" "$FAKE_REMOTE_HEADS" "$W"/prcache/*.rows; unset DIGEST_KILL_AT DIGEST_SLEEP FETCH_HOOK FETCH_FAIL REAL_FETCH PRCACHE_FAIL PRCACHE_NWO GIT_REFUSE CLEAN_SH_BIN; }
 
 mk_repo() {
-    "$REAL_GIT" init -q -b main "$1"
+    "$REAL_GIT" init -q -b main "$1" >/dev/null || { echo "FAIL: git init $1 failed" >&2; exit 1; }
+    frg_check "$W" "$1" || exit 1
     g "$1" config user.email t@test.com
     g "$1" config user.name t
     g "$1" config commit.gpgsign false

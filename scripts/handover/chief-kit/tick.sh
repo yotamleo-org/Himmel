@@ -486,8 +486,8 @@ session or open PR the fleet manifest does not list, or a live worker whose PR m
 line beside the ACTION lines. When TICK_ORPHAN_CMD names orphan-scan.sh (chief-wait.sh sets it; unset means off)
 the tick runs `$TICK_ORPHAN_CMD --fleet $WORKERS_FROM --self $HIMMEL_CONSOLE_NAME` each wake, bounded by
 tick_bound 30 s, only with --workers-from and only while TICK_DOCTOR_TTL_MIN is above 0. `?` after the count means the scan was incomplete (exit 3 or a timeout): the
-lines shown are what could be read. Absent when the scan is off or found nothing. chief-wait.sh wakes once
-per new line, clears its saved set when the field is absent and keeps it on `?`.
+lines shown are what could be read. `untracked=!` means the scan refused (exit 2, a usage or config fault) and printed nothing. Absent when the scan is off or found nothing. chief-wait.sh wakes once
+per new line, clears its saved set when the field is absent and keeps it on `?` and on `!`.
 
 crfirst=#<pr>:<reason>:<age>[,...] is the non-fork PR heads whose heavy-CI `ci:go`
 label the reviewer gate has not released, with the hold reason, plus `#<pr>:manual-release` for
@@ -4583,7 +4583,9 @@ if [ "$doctor_ttl" -gt 0 ] && [ -n "$untracked_cmd" ] && [ -n "$WORKERS_FROM" ] 
     untracked_rc=0
     # swallow-ok: the rc is kept; 0 is a complete scan, 2 a usage refusal that prints nothing, any other rc a partial one
     untracked_out="$(timeout -k 2 "$(tick_bound 30)" bash "$untracked_cmd" --fleet "$WORKERS_FROM" ${HIMMEL_CONSOLE_NAME:+--self "$HIMMEL_CONSOLE_NAME"} --repo "$REPO" </dev/null 2>/dev/null)" || untracked_rc=$?  # gnu-ok: console kit is Linux-only
-    if [ "$untracked_rc" -ne 2 ]; then
+    if [ "$untracked_rc" -eq 2 ]; then
+        untracked_summary="!"
+    else
         untracked_lines="$(printf '%s\n' "$untracked_out" | grep '^# orphan ')" || untracked_lines=""  # swallow-ok: no orphan line is grep's no-match rc
         untracked_n=0
         [ -z "$untracked_lines" ] || untracked_n="$(printf '%s\n' "$untracked_lines" | wc -l | tr -d ' ')"

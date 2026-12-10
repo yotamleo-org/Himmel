@@ -48,12 +48,16 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-only.XXXXXX")
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
+# shellcheck source=scripts/lib/testlib-fixture-root-guard.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 CANON_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
 TMP_ROOT="$CANON_ROOT"
 TMP_ROOT_UNIX="$TMP_ROOT"
 if command -v cygpath >/dev/null 2>&1; then
     TMP_ROOT=$(cygpath -m "$TMP_ROOT")
 fi
+cd "$TMP_ROOT_UNIX" || exit 1
 
 REPO="$TMP_ROOT/repo"
 git init -q --initial-branch=main "$REPO" 2>/dev/null || {
@@ -122,6 +126,7 @@ mk_wt() {
 
 run_clean() {
     local script="$1"; shift
+    frg_check "$TMP_ROOT" "${RUN_CLEAN_REPO:-$REPO}" || return 1
     (
         cd "${RUN_CLEAN_REPO:-$REPO}" || exit 1
         set +e
@@ -403,6 +408,7 @@ run_pc() {
         RUN_CLEAN_STUB_DIR="$STUB_DIR_PC" RUN_CLEAN_REPO="$REPO3" run_clean "$CLEAN_GARDEN" "$@"
 }
 run_verb() {
+    frg_check "$TMP_ROOT" "$REPO3" || return 1
     (
         cd "$REPO3" || exit 1
         set +e
