@@ -1,5 +1,6 @@
 // Promise: a CLI version placement files no placement request, or files one the door cannot record as Jira shows it, and the key waits for a ruling nobody writes.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -154,6 +155,42 @@ describe('12509-A1: fileArrival files one placement INTAKE', () => {
     it('a reason with shell metacharacters is single-quoted, so pasting the command expands nothing', () => {
       const [line] = fileArrival('ACME-77', [V], { mechanism: 'hand', evidence: { chief_override: "it's $(id) `id` \"x\"" } });
       expect(line).toMatch(/--chief-override 'it'\\''s \$\(id\) `id` "x"'$/);
+    });
+
+    describe('pasting the printed command into bash runs nothing and passes every value through whole', () => {
+      const argvOf = (line: string, sentinel: string): string[] => {
+        const cmd = line.slice(line.indexOf('re-run: ') + 're-run: '.length);
+        const out = execFileSync('bash', ['-c', `jira() { printf '%s\\0' "$@"; }; ${cmd}`], { cwd: root, encoding: 'utf8' });
+        expect(existsSync(sentinel), `the command created ${sentinel}`).toBe(false);
+        return out.split('\0').slice(0, -1);
+      };
+
+      it.each([
+        ['a semicolon', (s: string) => `must:O-1;touch ${s}`],
+        ['a command substitution', (s: string) => `must:$(touch ${s})`],
+        ['a backtick', (s: string) => `must:\`touch ${s}\``],
+        ['a single quote', (s: string) => `must:it's;touch ${s}`],
+        ['a newline', (s: string) => `must:O-1\ntouch ${s}`],
+      ])('a gate with %s', (_name, make) => {
+        const sentinel = join(root, 'sentinel');
+        const gate = make(sentinel);
+        const [line] = fileArrival('ACME-77', [V], { mechanism: 'hand', gate });
+        expect(argvOf(line!, sentinel)).toEqual(['fix-version', 'ACME-77', '--add', V, '--gate', gate]);
+      });
+
+      it('a key with a shell metacharacter', () => {
+        const sentinel = join(root, 'sentinel');
+        const key = `ACME-77;touch ${sentinel}`;
+        const [line] = fileArrival(key, [V], { mechanism: 'hand', gate: 'receipt' });
+        expect(argvOf(line!, sentinel)).toEqual(['fix-version', key, '--add', V, '--gate', 'receipt']);
+      });
+
+      it('a chief-override reason with a command substitution beside a plain gate', () => {
+        const sentinel = join(root, 'sentinel');
+        const reason = `go $(touch ${sentinel})`;
+        const [line] = fileArrival('ACME-77', [V], { mechanism: 'hand', gate: 'receipt', evidence: { chief_override: reason } });
+        expect(argvOf(line!, sentinel)).toEqual(['fix-version', 'ACME-77', '--add', V, '--gate', 'receipt', '--chief-override', reason]);
+      });
     });
   });
 

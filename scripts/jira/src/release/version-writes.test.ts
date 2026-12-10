@@ -229,7 +229,7 @@ describe('writer table', () => {
   it('arrive.ts files a placement request only: its one write-shaped site is the re-run command it prints', () => {
     const file = 'scripts/jira/src/release/arrive.ts';
     const text = readFileSync(join(repoRoot(), file), 'utf8');
-    const rerun = 'let line = `jira fix-version ${key} --add ${v}`;';
+    const rerun = 'let line = `jira fix-version ${quoteWord(key)} --add ${quoteWord(v)}`;';
     expect(READ_ONLY).toContain(file);
     expect(tokenLines(text)).toEqual([rerun]);
     expect(versionWriteSites(text)).toEqual([rerun]);
