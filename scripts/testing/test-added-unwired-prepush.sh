@@ -29,6 +29,7 @@ case "$ENTRY" in *"check-added-unwired.sh --branch-diff") ok "P3 the entry runs 
 R="$T/repo"
 mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/ci" "$R/scripts/handover" "$R/scripts/tools"
 cp "$CHECK" "$R/scripts/testing/check-added-unwired.sh"
+cp "$HERE/check-live-caller.sh" "$R/scripts/testing/check-live-caller.sh"
 cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
 : > "$R/scripts/ci/run-shell-tests.sh"
 git init -q -b main "$R" || exit 1

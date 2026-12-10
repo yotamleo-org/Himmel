@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# check-live-caller.sh: does each named script have a live executable caller at <ref>? Sourced by check-added-unwired.sh as its one definition of a caller.
+# Usage: check-live-caller.sh <ref> <script>...   (env LIVE_CALLER_PENDING=<file>: paths, one per line, that never count as callers)
+# Exit: 0 every script wired, 1 some unwired (one UNWIRED line each), 2 usage / unreadable ref.
+ALLOW_PATH_RE='(^|/)(fixtures|testdata|node_modules)/'
+
+lc_show() { git show "$ref:$1" 2>/dev/null; }
+lc_exists() { git cat-file -e "$ref:$1" 2>/dev/null; }
+lc_bn_re() { printf '(^|[^A-Za-z0-9._-])%s([^A-Za-z0-9._-]|$)' "${1//./\\.}"; }
+lc_is_pending() { P="$1" awk -F'|' '$2 == ENVIRON["P"] {f=1} END {exit !f}' "$tmp/pending"; }
+
+lc_load_test_row() {
+  TEST_HELPER_RE=$(awk -F'\t' '$1 == "test" { print $2; exit }' "$HERE/../lint/ticket-ref-allow.tsv" 2>/dev/null)
+  [ -n "$TEST_HELPER_RE" ] || { echo "check-added-unwired: no test row in $HERE/../lint/ticket-ref-allow.tsv, cannot evaluate" >&2; return 1; }
+}
+
+workflow_run_file() {
+  lc_show "$1" | RE="$2" awk '
+    function ind(s) { match(s, /^ */); return RLENGTH }
+    { c = $0; sub(/[ \t]#.*/, "", c) }
+    envk && /^ *[^ #]/ && ind($0) <= envk { envk = 0 }
+    envk { next }
+    /^ *(env|with|defaults|inputs|outputs|secrets):[ \t]*$/ { envk = ind($0); inrun = 0; next }
+    /^ *(- +)?run:/ {
+      k = index($0, "run:") - 1
+      if (substr(c, k + 5) ~ ENVIRON["RE"]) found = 1
+      inrun = 1; next
+    }
+    inrun && /^ *$/ { next }
+    inrun && /^ *#/ { next }
+    inrun && ind($0) > k { if (c ~ ENVIRON["RE"]) found = 1; next }
+    { inrun = 0 }
+    END { exit !found }'
+}
+
+workflow_runs() {
+  local esc wf re
+  esc=$(printf '%s' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g')
+  re="(^|[ '\"(=])(\./)?$esc([^A-Za-z0-9._/-]|\$)"
+  while IFS= read -r wf; do
+    case "$wf" in *.yml|*.yaml) ;; *) continue ;; esac
+    workflow_run_file "$wf" "$re" && return 0
+  done < <(git ls-tree --name-only "$ref" -- .github/workflows/)
+  return 1
+}
+
+lc_strip_hash() {
+  awk '
+    /^[[:space:]]*#/ { next }
+    {
+      n = length($0); q = ""; out = ""
+      for (i = 1; i <= n; i++) {
+        c = substr($0, i, 1)
+        if (q == "") {
+          if (c == "\047" || c == "\"") q = c
+          else if (c == "#" && (i == 1 || substr($0, i - 1, 1) ~ /[[:space:]]/)) break
+        } else if (c == "\\" && q == "\"") { out = out c; i++; c = substr($0, i, 1) }
+        else if (c == q) q = ""
+        out = out c
+      }
+      print out
+    }'
+}
+
+lc_strip_slash() {
+  awk '
+    {
+      n = length($0); q = ""; out = ""
+      for (i = 1; i <= n; i++) {
+        c = substr($0, i, 1); d = substr($0, i, 2)
+        if (blk) { if (d == "*/") { blk = 0; i++ } continue }
+        if (q == "") {
+          if (c == "\047" || c == "\"" || c == "`") q = c
+          else if (d == "//") break
+          else if (d == "/*") { blk = 1; i++; continue }
+        } else if (c == "\\") { out = out c; i++; c = substr($0, i, 1) }
+        else if (c == q) q = ""
+        out = out c
+      }
+      print out
+    }'
+}
+
+lc_strip_md_exec() {
+  awk '
+    /^[[:space:]]*```/ {
+      if (!inf) { lang = tolower($0); sub(/^[[:space:]]*```[[:space:]]*/, "", lang); sub(/[^a-z].*/, "", lang); inf = 1; sh = (lang ~ /^(sh|bash|shell|zsh|console)$/) }
+      else { inf = 0; sh = 0 }
+      next
+    }
+    inf { if (sh && $0 !~ /^[[:space:]]*#/) print; next }
+    {
+      line = $0
+      while (match(line, /`[^`]+`/)) {
+        span = substr(line, RSTART + 1, RLENGTH - 2); line = substr(line, RSTART + RLENGTH)
+        t = span; sub(/^[[:space:]]+/, "", t); split(t, a, /[[:space:]]+/)
+        if (t ~ /^([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]+[[:space:]]+)*(bash|sh|node|python3?|bun|npx|tsx)[[:space:]]/ || (a[1] ~ /\// && (a[2] != "" || a[1] ~ /^["\047]?(\.\/|\/|\$)/))) print span
+      }
+    }'
+}
+
+lc_code_text() {
+  case "$1" in
+    *.json) lc_show "$1" ;;
+    *.js|*.mjs|*.cjs|*.ts|*.tsx|*.jsx) lc_show "$1" | lc_strip_slash ;;
+    *) lc_show "$1" | lc_strip_hash ;;
+  esac
+}
+
+lc_names() {
+  lc_code_text "$1" | grep -qE -- "$2"
+}
+
+lc_skill_entry() {
+  case "$1" in
+    marketplace/plugins/*/skills/*/SKILL.md|.claude/skills/*/SKILL.md|marketplace/plugins/*/commands/*.md) ;;
+    *) return 1 ;;
+  esac
+  lc_show "$1" | lc_strip_md_exec | grep -qE -- "$2"
+}
+
+lc_code_file() {
+  case "$1" in scripts/*|marketplace/*) ;; *) return 1 ;; esac
+  case "$1" in *.sh|*.bash|*.py|*.js|*.mjs|*.cjs|*.ts|*.tsx) return 0 ;; esac
+  git ls-tree "$ref" -- "$1" | grep -q '^100755'
+}
+
+lc_test_file() {
+  case "$1" in
+    test-*|*/test-*|test_*|*/test_*|*.test.*|*_test.*|tests/*|*/tests/*) return 0 ;;
+  esac
+  return 1
+}
+
+lc_never_caller() {
+  local r="$1" t="$2"
+  case "$r" in *.md|*.txt|*.rst|*.adoc|*.tsv|*.csv|docs/*|handovers/*|scripts/eval/prose-ablation/*|scripts/observability/ledgers.json) return 0 ;; esac
+  case "$r" in scripts/eval/*/grade.py|scripts/eval/grade.py) case "$t" in scripts/eval/*) ;; *) return 0 ;; esac ;; esac
+  printf '%s\n' "$r" | grep -qE "$ALLOW_PATH_RE" && return 0
+  if lc_test_file "$r"; then printf '%s\n' "$t" | grep -qE "$TEST_HELPER_RE" || return 0; fi
+  return 1
+}
+
+lc_root_surface() {
+  local r="$1" re="$2"
+  case "$r" in
+    .claude/settings.json|.codex/hooks.json|marketplace/plugins/*/hooks/hooks.json|.pre-commit-config.yaml|scripts/proof/run.sh|scripts/evidence/record.sh|scripts/ci/run-shell-tests.sh)
+      return 0 ;;
+    .github/workflows/*.yml|.github/workflows/*.yaml)
+      case "${r#.github/workflows/}" in */*) return 1 ;; esac
+      workflow_run_file "$r" "$re" ;;
+    scripts/himmelctl/lib/cadence-registry.json)
+      lc_show "$r" | grep -E '"script"[[:space:]]*:' | grep -qE -- "$re" ;;
+    package.json|*/package.json)
+      lc_show "$r" | jq -r '(.scripts // {}) | to_entries[] | select(.key | test("^test") | not) | .value' 2>/dev/null | grep -qE -- "$re" ;;
+    *) return 1 ;;
+  esac
+}
+
+lc_stack=""
+lc_live() {
+  local t="$1" depth="${2:-0}" b="${1##*/}" pat generic_pat="" imp r re saved ok=1
+  case "$lc_stack" in *$'\n'"$t"$'\n'*) return 1 ;; esac
+  [ "$depth" -le 8 ] || return 1
+  grep -qxF -- "$t" "$tmp/live-yes" 2>/dev/null && return 0
+  saved="$lc_stack"; lc_stack="$lc_stack"$'\n'"$t"$'\n'
+  pat="$(lc_bn_re "$b")"
+  case "$b" in
+    *.ts|*.tsx|*.js|*.mjs)
+      case "${b%.*}" in
+        index|utils|util|helpers|types|main|config|constants|common)
+          imp="${t%/*}"; imp="${imp##*/}/${b%.*}"; imp="${imp//./\\.}"
+          pat="$pat|/${imp}(\\.[jt]sx?|\\.mjs)?['\"]"
+          generic_pat="['\"]\\./${b%.*}(\\.[jt]sx?|\\.mjs)?['\"]" ;;
+        *) imp="${b%.*}"; imp="${imp//./\\.}"; pat="$pat|/${imp}(\\.[jt]sx?|\\.mjs)?['\"]" ;;
+      esac ;;
+  esac
+  {
+    git grep -lIE -e "$pat" "$ref" -- . ':(exclude)handovers' 2>/dev/null
+    if [ -n "$generic_pat" ]; then
+      git grep -lIE -e "$generic_pat" "$ref" -- "${t%/*}" 2>/dev/null | while IFS= read -r g; do
+        g="${g#"$ref":}"; [ "${g%/*}" = "${t%/*}" ] && printf '%s:%s\n' "$ref" "$g"
+      done
+    fi
+  } | sed "s#^$ref:##" | grep -vxF "$t" | sort -u > "$tmp/refs.$depth"
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    lc_is_pending "$r" && continue
+    re="$pat"
+    [ -z "$generic_pat" ] || [ "${r%/*}" != "${t%/*}" ] || re="$pat|$generic_pat"
+    lc_skill_entry "$r" "$re" && { ok=0; break; }
+    lc_never_caller "$r" "$t" && continue
+    lc_names "$r" "$re" || continue
+    if grep -qxF -- "$r" "$tmp/wired" 2>/dev/null || lc_root_surface "$r" "$re"; then ok=0; break; fi
+    if lc_test_file "$r"; then ok=0; break; fi
+    if lc_code_file "$r" && lc_live "$r" $((depth + 1)); then ok=0; break; fi
+  done < "$tmp/refs.$depth"
+  lc_stack="$saved"
+  [ "$ok" -eq 0 ] || return 1
+  printf '%s\n' "$t" >> "$tmp/live-yes"
+  return 0
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  set -uo pipefail
+  if [ "$#" -lt 2 ]; then
+    echo "usage: check-live-caller.sh <ref> <script>..." >&2
+    exit 2
+  fi
+  ref="$1"; shift
+  HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  git rev-parse --show-toplevel >/dev/null 2>&1 || exit 2
+  git cat-file -e "$ref^{commit}" 2>/dev/null || { echo "check-live-caller: cannot read $ref" >&2; exit 2; }
+  lc_load_test_row || exit 2
+  # prim-ok: private tmpdir; fixture trees carry no scripts/lib to source prim.sh from
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/live-caller.XXXXXX") || exit 2
+  trap 'rm -rf "$tmp"' EXIT
+  : > "$tmp/wired"; : > "$tmp/pending"
+  if [ -n "${LIVE_CALLER_PENDING:-}" ] && [ -r "${LIVE_CALLER_PENDING}" ]; then
+    while IFS= read -r lc_p; do [ -n "$lc_p" ] && printf 'x|%s\n' "$lc_p" >> "$tmp/pending"; done < "$LIVE_CALLER_PENDING"
+  fi
+  rc=0
+  for lc_s in "$@"; do
+    if ! lc_exists "$lc_s"; then
+      echo "UNWIRED $lc_s: not present at $ref"; rc=1; continue
+    fi
+    lc_live "$lc_s" || { echo "UNWIRED $lc_s: no live executable caller (prose, registries, comments, tests and dead islands do not count)"; rc=1; }
+  done
+  [ "$rc" -ne 0 ] || echo "LIVE-CALLER OK"
+  exit "$rc"
+fi
