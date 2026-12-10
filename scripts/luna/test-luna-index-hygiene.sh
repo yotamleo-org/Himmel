@@ -128,7 +128,7 @@ check "a comment inside a six-space list: no duplicate, new entries after the la
   '"Clippings/_raw/**" "graphify-out/**" "60-Maps/graph/**" ' "$luna_ign"
 
 if command -v timeout >/dev/null 2>&1; then
-  timeout 5 bash "$SUT" --handover-slug acme/widget --vault >/dev/null 2>&1
+  timeout 5 bash "$SUT" --handover-slug acme/widget --vault >/dev/null 2>&1 # gnu-ok: this hang-guard row skips when timeout is absent
   check "an option with no value exits 2 instead of looping" 2 "$?"
 else
   SKIP=$((SKIP+1)); echo "skip - no timeout(1): the option-without-value row"

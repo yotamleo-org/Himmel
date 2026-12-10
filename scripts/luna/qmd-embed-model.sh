@@ -33,7 +33,7 @@
 # Exit codes:
 #   0 ok | 1 usage | 2 refused (capability, guard, daemon running)
 #   3 MISMATCH: the index holds vectors from a model other than the configured one
-#   4 cannot verify (sqlite3 missing, unreadable index)
+#   4 cannot verify (sqlite3 missing, unreadable index, maintenance marker active)
 #   5 a step failed (copy, embed, swap)
 #
 # Config and index paths follow qmd's own resolution: QMD_CONFIG_DIR, else

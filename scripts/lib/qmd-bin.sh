@@ -52,8 +52,8 @@
 # entry at the bottom) so a caller can run this ONE implementation as a
 # subprocess instead of duplicating the clone/build/link recipe.
 
-# qmd_cmd runs qmd under qmd_bounded: a deadline that kills the
-# whole process tree, since `timeout` alone orphans qmd's bun child.
+# qmd_cmd runs qmd under qmd_bounded (deadline kills the entire process tree).
+# Resolver refusal: 2 invalid binary mapping, 10 egress or maintenance refusal, 127 no qmd.
 # Named lib-dir var so the standalone-bundle closure walk follows this source.
 # Pure parameter expansion: a hermetic probe PATH may carry no dirname.
 _QMDBIN_LIB_DIR="${BASH_SOURCE[0]%/*}"
