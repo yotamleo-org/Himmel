@@ -3031,9 +3031,12 @@ EOF
     [ "$mode" = "check" ] && return 0
     dead_json="$(printf '%s' "$dead" | jq -Rn '[inputs | select(length > 0)]')" || return 0
     tmp="$installed.himmel-prune.$$"
-    if jq --argjson d "$dead_json" '.plugins |= with_entries(
-            if (.key | endswith("@himmel")) then .value |= map(select(.scope == "user" or ((.projectPath // "") as $pp | ($d | index($pp)) == null))) else . end
-            | select((.value | length) > 0))' "$installed" > "$tmp" 2>/dev/null && mv -f "$tmp" "$installed"; then # prim-ok: the himmel-update suites run a copy of this script in a clone with no prim.sh
+    if cp -p "$installed" "$tmp" 2>/dev/null && jq --argjson d "$dead_json" '.plugins |= with_entries(
+            if (.key | endswith("@himmel")) then
+                (.value | length) as $n
+                | .value |= map(select(.scope == "user" or ((.projectPath // "") as $pp | ($d | index($pp)) == null)))
+                | select($n == 0 or (.value | length) > 0)
+            else . end)' "$installed" > "$tmp" 2>/dev/null && mv -f "$tmp" "$installed"; then # prim-ok: the himmel-update suites run a copy of this script in a clone with no prim.sh
         return 0
     fi
     rm -f "$tmp"

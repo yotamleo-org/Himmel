@@ -366,5 +366,16 @@ out="$(frun "$S" --dry-run)"
 assert_log_lacks "$S/calls.log" "plugin" "P2 --dry-run prunes nothing"
 if grepq "$out" -F 'WOULD REMOVE: plugin pr-review-toolkit-himmel@himmel'; then pass "P2 --dry-run reports the prune"; else fail "P2 --dry-run did not report the prune: $out"; fi
 
+echo "== scenario Q: without jq the installer says so once and skips the refresh and prune =="
+NOJQ="$TMP/nojq-bin"; mkdir -p "$NOJQ"
+for t in bash env awk grep tr dirname basename cat mv rm mkdir sed head mktemp date uname sort; do
+  tp="$(command -v "$t" 2>/dev/null || true)"; [ -n "$tp" ] && ln -s "$tp" "$NOJQ/$t"
+done
+S="$TMP/Q1"; fix_state "$S" 1.0.0
+printf 'pr-review-toolkit-himmel@himmel\tinstalled, enabled\n' >> "$S/plugins.txt"
+out="$(PATH="$NOJQ" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/fix-codex-home" QMD_HTTP_TOKEN=x bash "$FIX/scripts/codex/install-himmel-codex.sh" 2>&1)"
+assert_log_lacks "$S/calls.log" "plugin remove" "Q1 no refresh or prune without jq"
+if [ "$(grep -c 'jq not found' <<< "$out")" = 1 ]; then pass "Q1 prints one jq note"; else fail "Q1 jq note count wrong: $out"; fi
+
 echo ""
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED" >&2; exit 1; fi

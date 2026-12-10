@@ -87,7 +87,12 @@ else
 fi
 
 MANIFEST="$MARKET_PATH/.claude-plugin/marketplace.json"
-HAVE_JQ=0; command -v jq >/dev/null 2>&1 && [ -f "$MANIFEST" ] && HAVE_JQ=1
+HAVE_JQ=0
+if ! command -v jq >/dev/null 2>&1; then
+  echo "NOTE        : jq not found; skipping the Codex cache refresh and the plugin prune"
+elif [ -f "$MANIFEST" ]; then
+  HAVE_JQ=1
+fi
 CODEX_CACHE="${CODEX_HOME:-$HOME/.codex}/plugins/cache/$MARKET"
 
 plugin_repo_version() {
