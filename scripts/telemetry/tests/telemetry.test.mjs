@@ -1,3 +1,4 @@
+// Promise: Telemetry capture is atomic, archive proof is verified, and purges preserve history.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync, mkdirSync, rmSync, statSync, symlinkSync, readFileSync } from 'node:fs';

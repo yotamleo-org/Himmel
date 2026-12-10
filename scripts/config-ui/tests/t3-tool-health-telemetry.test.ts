@@ -1,3 +1,4 @@
+// Promise: Fresh telemetry preserves tool-health results without source scans and stale telemetry falls back.
 import { test, expect } from "bun:test";
 import { chmodSync, copyFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
