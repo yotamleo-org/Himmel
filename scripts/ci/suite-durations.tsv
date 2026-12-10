@@ -1169,7 +1169,8 @@ scripts/test-himmel-update-check.sh	21
 scripts/test-himmel-update-clis.sh	10
 scripts/test-himmel-update-drift.sh	3
 scripts/test-himmel-update-migrations.sh	14
-scripts/test-himmel-update-plugin-update.sh	11
+scripts/test-himmel-update-plugin-refresh.sh	6
+scripts/test-himmel-update-plugin-update.sh	5
 scripts/test-himmel-update-toolchain.sh	0
 scripts/test-himmel-update-tools.sh	3
 scripts/test-himmel-update-versions.sh	11
