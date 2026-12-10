@@ -845,7 +845,7 @@ cat > "$t/claude/plugins/installed_plugins.json" <<EOF
   { "scope": "project", "projectPath": "$t/proj", "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-09T21:32:31.522Z", "lastUpdated": "2026-09-09T21:32:31.522Z", "gitCommitSha": "585394f96703279b0f227a70d37f10ca829bb728" } ] } }
 EOF
 out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
-if grepq "$out" 'INFO C13-plugin-hooks' && ! grepq "$out" 'WARN C13-plugin-hooks' && grepq "$out" '0.4.8' && grepq "$out" 'claude plugin uninstall himmel-ops@himmel --scope project'; then pass "C13 -> INFO (stale project pin skipped, cleanup command given)"; else fail "C13 stale pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
+if grepq "$out" 'WARN C13-plugin-hooks' && ! grepq "$out" 'INFO C13-plugin-hooks' && grepq "$out" '0.4.8' && grepq "$out" 'claude plugin uninstall himmel-ops@himmel --scope project'; then pass "C13 -> WARN (stale project pin skipped, cleanup command given)"; else fail "C13 stale pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
 cat > "$sv/hooks/hooks.json" <<'EOF'
 { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "bash -c 'h=\"$CLAUDE_PROJECT_DIR/scripts/hooks/served-gone-hook.sh\"; [ -f \"$h\" ] && exec bash \"$h\"'" } ] } ] } }
 EOF
@@ -2873,5 +2873,92 @@ else
     fail "11819 site 2: starts grow with the process table: readlink $r3 then $r60, grep $g3 then $g60"
 fi
 rm -rf "$t"
+
+echo "== C79: a version-behind @himmel plugin warns, in user and in live project scopes =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/c79.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+mkdir -p "$t/root/marketplace/.claude-plugin" "$t/root/marketplace/plugins/pp/.claude-plugin" "$t/claude/plugins" "$t/proj" "$t/home"
+echo '{ "plugins": [ { "name": "pp", "source": "plugins/pp" } ] }' > "$t/root/marketplace/.claude-plugin/marketplace.json"
+echo '{ "name": "pp", "version": "1.1.0" }' > "$t/root/marketplace/plugins/pp/.claude-plugin/plugin.json"
+echo '{ "enabledPlugins": { "pp@himmel": true } }' > "$t/claude/settings.json"
+for v in 1.0.0 1.1.0; do mkdir -p "$t/cache/$v/.claude-plugin"; echo "{ \"name\": \"pp\", \"version\": \"$v\" }" > "$t/cache/$v/.claude-plugin/plugin.json"; done
+cp "$t/root/marketplace/plugins/pp/.claude-plugin/plugin.json" "$t/cache/1.1.0/.claude-plugin/plugin.json"
+c79_run() { CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "$t/root" --only C79 --no-color 2>&1; }
+c79_installed() { printf '{ "version": 2, "plugins": { "pp@himmel": [ %s ] } }\n' "$1" > "$t/claude/plugins/installed_plugins.json"; }
+c79_installed "{ \"scope\": \"user\", \"projectPath\": null, \"installPath\": \"$t/cache/1.0.0\", \"version\": \"1.0.0\" }"
+out="$(c79_run)"
+if grepq "$out" 'WARN C79-plugin-cache-drift' && grepq "$out" -F 'pp@himmel 1.0.0 (checkout 1.1.0, user)'; then pass "C79 a user-scope plugin behind the checkout -> WARN naming both versions"; else fail "C79 user behind -> $(printf '%s' "$out" | grep C79)"; fi
+c79_installed "{ \"scope\": \"user\", \"projectPath\": null, \"installPath\": \"$t/cache/1.1.0\", \"version\": \"1.1.0\" }, { \"scope\": \"project\", \"projectPath\": \"$t/proj\", \"installPath\": \"$t/cache/1.0.0\", \"version\": \"1.0.0\" }"
+out="$(c79_run)"
+if grepq "$out" 'WARN C79-plugin-cache-drift' && grepq "$out" -F "(checkout 1.1.0, project $t/proj)" && ! grepq "$out" 'OK   C79'; then pass "C79 a live project-scope pin behind the checkout -> WARN naming the project"; else fail "C79 project behind -> $(printf '%s' "$out" | grep C79)"; fi
+c79_installed "{ \"scope\": \"user\", \"projectPath\": null, \"installPath\": \"$t/cache/1.1.0\", \"version\": \"1.1.0\" }, { \"scope\": \"project\", \"projectPath\": \"$t/gone\", \"installPath\": \"$t/cache/1.0.0\", \"version\": \"1.0.0\" }"
+out="$(c79_run)"
+if grepq "$out" 'OK   C79-plugin-cache-drift' && ! grepq "$out" 'WARN C79'; then pass "C79 current user pin + a project pin whose project is gone -> OK"; else fail "C79 current -> $(printf '%s' "$out" | grep C79)"; fi
+rm -rf "$t"
+
+echo "== C129: built trees, user services, himmelctl launcher, station-sync.state =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/c129.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+mkdir -p "$t/root/scripts/jira/src" "$t/root/scripts/jira/dist" "$t/home/.config/systemd/user" "$t/bin" "$t/claude" "$t/ctl"
+c129_run() { env CLAUDE_DIR="$t/claude" HOME="$t/home" XDG_CONFIG_HOME="$t/home/.config" HIMMEL_DOCTOR_SYSTEMCTL="$t/bin/systemctl" HIMMELCTL_BIN_DIR="$t/ctl" SS_STATE="$t/home/ss.state" "$@" bash "$DOC" --root "$t/root" --only C129 --no-color 2>&1; }
+printf '%s\n' '#!/bin/sh' 'exit 3' > "$t/bin/systemctl"; chmod +x "$t/bin/systemctl"
+rm -rf "$t/root/scripts/jira"
+out="$(c129_run)"
+if ! grepq "$out" -E '^(OK  |WARN|FAIL|INFO)'; then pass "C129 nothing installed -> no row, no WARN or FAIL"; else fail "C129 empty -> $out"; fi
+mkdir -p "$t/root/scripts/jira/src" "$t/root/scripts/jira/dist"
+echo 'x' > "$t/root/scripts/jira/src/a.ts"; echo 'y' > "$t/root/scripts/jira/dist/index.js"
+touch -d '2026-01-01' "$t/root/scripts/jira/dist/index.js"; touch -d '2026-02-01' "$t/root/scripts/jira/src/a.ts"
+out="$(c129_run)"
+if grepq "$out" 'WARN C79-plugin-cache-drift: built output' && grepq "$out" -F 'scripts/jira/dist is older than scripts/jira/src/a.ts'; then pass "C129 dist older than its source -> WARN naming both"; else fail "C129 stale dist -> $(printf '%s' "$out" | grep C129)"; fi
+touch -d '2026-03-01' "$t/root/scripts/jira/dist/index.js"
+out="$(c129_run)"
+if grepq "$out" 'OK   C79-plugin-cache-drift: [0-9]* installed component' && ! grepq "$out" 'WARN C79'; then pass "C129 rebuilt dist -> OK"; else fail "C129 fresh dist -> $(printf '%s' "$out" | grep C129)"; fi
+mkdir -p "$t/root/scripts/config-ui/agui-web/src" "$t/root/scripts/config-ui/agui-web/dist"
+echo a > "$t/root/scripts/config-ui/agui-web/src/m.tsx"; echo b > "$t/root/scripts/config-ui/agui-web/dist/app.js"
+touch -d '2026-01-01' "$t/root/scripts/config-ui/agui-web/dist/app.js"; touch -d '2026-02-01' "$t/root/scripts/config-ui/agui-web/src/m.tsx"
+out="$(c129_run)"
+if grepq "$out" -F 'scripts/config-ui/agui-web/dist is older than'; then pass "C129 the agui-web dist is checked too"; else fail "C129 agui-web -> $(printf '%s' "$out" | grep C129)"; fi
+rm -rf "$t/root/scripts/config-ui" "$t/root/scripts/jira"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/bin/sh' 'case "$2" in is-active) echo active ;; show) echo 4242 ;; esac' > "$t/bin/systemctl"; chmod +x "$t/bin/systemctl"
+mkdir -p "$t/proc/4242"
+printf '%s\n' '[Service]' "ExecStart=\"/bin/sh\" \"$t/svc.sh\" --service" > "$t/home/.config/systemd/user/himmel-ui.service"
+echo 'echo hi' > "$t/svc.sh"; touch -d '2026-02-01' "$t/svc.sh"
+touch -d '2026-01-01' "$t/proc/4242"
+out="$(c129_run HIMMEL_DOCTOR_PROC="$t/proc")"
+if grepq "$out" 'WARN C79-plugin-cache-drift: user service' && grepq "$out" 'himmel-ui'; then pass "C129 a service started before its script changed -> WARN naming it"; else fail "C129 stale daemon -> $(printf '%s' "$out" | grep C129)"; fi
+touch -d '2026-03-01' "$t/proc/4242"
+out="$(c129_run HIMMEL_DOCTOR_PROC="$t/proc")"
+if grepq "$out" 'OK   C79-plugin-cache-drift: [0-9]* installed component' && ! grepq "$out" 'WARN C79'; then pass "C129 a service started after its script changed -> OK"; else fail "C129 fresh daemon -> $(printf '%s' "$out" | grep C129)"; fi
+rm -f "$t/home/.config/systemd/user/himmel-ui.service"
+printf '%s\n' "const t = \"$t/gone/bin.js\";" "const f = \"$t/fb.js\";" > "$t/ctl/himmelctl.js"
+out="$(c129_run)"
+if grepq "$out" 'WARN C79-plugin-cache-drift: the .*himmelctl' && grepq "$out" -F "$t/gone/bin.js"; then pass "C129 a himmelctl launcher whose target is gone -> WARN"; else fail "C129 himmelctl -> $(printf '%s' "$out" | grep C129)"; fi
+mkdir -p "$t/root/scripts/himmelctl"; echo s > "$t/root/scripts/himmelctl/standalone.js"; echo b > "$t/fb.js"; echo t > "$t/tgt.js"
+printf '%s\n' "const t = \"$t/tgt.js\";" "const f = \"$t/fb.js\";" > "$t/ctl/himmelctl.js"
+touch -d '2026-01-01' "$t/fb.js"; touch -d '2026-02-01' "$t/root/scripts/himmelctl/standalone.js"
+out="$(c129_run)"
+if grepq "$out" 'WARN C79-plugin-cache-drift: the .*himmelctl' && grepq "$out" 'older than scripts/himmelctl/standalone.js'; then pass "C129 a himmelctl bundle older than its source -> WARN"; else fail "C129 himmelctl bundle -> $(printf '%s' "$out" | grep C129)"; fi
+rm -f "$t/ctl/himmelctl.js"
+echo ok > "$t/home/ss.state"; touch -d '10 days ago' "$t/home/ss.state"
+out="$(c129_run)"
+if grepq "$out" 'WARN C79-plugin-cache-drift: station-sync.state'; then pass "C129 a station-sync.state untouched for days -> WARN"; else fail "C129 station-sync -> $(printf '%s' "$out" | grep C129)"; fi
+touch "$t/home/ss.state"
+out="$(c129_run)"
+if grepq "$out" 'OK   C79-plugin-cache-drift: [0-9]* installed component' && ! grepq "$out" 'WARN C79'; then pass "C129 a fresh station-sync.state -> OK"; else fail "C129 fresh sync -> $(printf '%s' "$out" | grep C129)"; fi
+rm -rf "$t"
+
+echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="
+c13_src="$(sed -n '/^check_c13()/,/^}/p' "$DOC")"
+if grepq "$c13_src" 'emit INFO C13-plugin-hooks "served'; then fail "C13 still emits INFO for a stale pin"; else pass "C13 stale pin is not an INFO"; fi
+if [ -n "${_TIMEOUT_BIN:-}" ]; then
+    t="$(mktemp -d "${TMPDIR:-/tmp}/c23t.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+    mkdir -p "$t/root/scripts" "$t/claude" "$t/home"
+    ln -s "$REPO_ROOT/scripts/lib" "$t/root/scripts/lib"
+    printf '%s\n' 'sleep 30' > "$t/root/scripts/unlanded-work.sh"
+    out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_HEAVY_TIMEOUT=2 DOCTOR_OBSERVABILITY_SKIP=1 DOCTOR_ORPHAN_SCAN_SKIP=1 DOCTOR_UNLANDED_DIR="$t/root" "$_TIMEOUT_BIN" -k 2 170 bash "$DOC" --root "$t/root" --no-color 2>&1 < /dev/null)"
+    if grepq "$out" -E 'WARN C23-unlanded: TIMEOUT: check C23 hung past its 2s bound' && ! grepq "$out" 'INFO C23-unlanded'; then pass "C23 a hung scan -> WARN naming the check and the bound"; else fail "C23 timeout -> $(printf '%s' "$out" | grep C23)"; fi
+    rm -rf "$t"
+else
+    echo "  SKIP: heavy timeout — no timeout binary"
+fi
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

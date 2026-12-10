@@ -112,6 +112,21 @@ check "counts file reflects the last run" "fail=1 warn=0" "$(cat "$STATE/counts"
 [ -s "$STATE/alerted.tsv" ] && pass "alert baseline kept" || fail "alert baseline kept"
 check "last.tsv and counts come from the same run" "FAIL C16-hooks" "$(cat "$STATE/last.tsv" 2>/dev/null)"
 
+rm -rf "$STATE"; : > "$SENT"
+doctor_out "C16-hooks" ""; run_cad
+doctor_out "C16-hooks" "C5-drift"; run_cad
+check "a WARN under a new id alerts" 2 "$(sent_n)"
+rewarn() { sed "s/^WARN C5-drift: .*/WARN C5-drift: $1/" "$STUB_OUT" > "$STUB_OUT.n" && mv "$STUB_OUT.n" "$STUB_OUT"; }
+rewarn 'iffy about pluginA'; run_cad
+check "a changed finding under the same check id alerts again" 3 "$(sent_n)"
+run_cad
+check "a repeat of the same finding does not alert" 3 "$(sent_n)"
+rewarn 'iffy about pluginA, stuck 5h'; run_cad
+rewarn 'iffy about pluginA, stuck 9h'; run_cad
+check "an age that only grew does not re-alert" 4 "$(sent_n)"
+printf '%s\n' 'FAIL C16-hooks' 'WARN C5-drift' > "$STATE/alerted.tsv"; run_cad
+check "a legacy alerted.tsv row (no hash) still silences its id" 4 "$(sent_n)"
+
 : > "$SENT"; doctor_out "C16-hooks" ""; run_cad
 n0="$(sent_n)"
 # shellcheck source=doctor-counts.sh
@@ -354,7 +369,7 @@ doctor_out "" ""; run_cad
 doctor_out "" "C79-flap"; run_cad
 check "a WARN that left in between files no ticket" 0 "$(jira_n create)"
 mkdir -p "$W/no-flock-bin"
-for tool in awk bash cat date dirname git grep head mkdir mktemp mv perl ps rm sed sleep sort stat touch tr; do
+for tool in awk bash cat cksum cut date dirname git grep head mkdir mktemp mv perl ps rm sed sleep sort stat touch tr; do
     ln -s "$(command -v "$tool")" "$W/no-flock-bin/$tool"
 done
 rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
