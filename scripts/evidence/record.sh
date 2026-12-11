@@ -351,7 +351,7 @@ case "$sc_rc" in
     *) refuse "scanner-error" ;;
 esac
 header="$(print_header "$run/ev/driver.sh" 2>&1)" || refuse "${header#EVIDENCE-REFUSED }"
-read -r -a tool_list <<<"$(printf '%s\n' "$header" | awk -F'\t' '$1 == "tools" { print $2 }')"
+read -r -a tool_list <<<"$(printf '%s\n' "$header" | awk -F'\t' '$1 == "tools" { sub(/^tools\t/, ""); print }')"
 bun_bin="" tools=""
 for t in ${tool_list[@]+"${tool_list[@]}"}; do
     case "$t" in
@@ -369,7 +369,7 @@ cols="${size%x*}" rows="${size#*x}"
 git -C "$ROOT" archive --format=tar "$ref" 2>/dev/null | tar -x -C "$run/work" 2>/dev/null || refuse "checkout-failed"
 
 apply_mutant() {
-    local path="${mutate%:*}" line="${mutate##*:}" entry status body bun
+    local path="${mutate%:*}" line="${mutate##*:}" entry status body bun numstat
     [ "$path" != "$mutate" ] && [[ $line =~ ^[1-9][0-9]*$ ]] || refuse "mutate-invalid"
     entry="$(git -C "$ROOT" -c core.quotePath=false ls-tree --full-tree "$ref" -- "$path" 2>/dev/null)"
     case "$entry" in "100644 "*|"100755 "*) ;; *) refuse "mutate-invalid" ;; esac
@@ -379,9 +379,10 @@ apply_mutant() {
     case "$status" in
         A|R) ;;
         M)
-            if git -C "$ROOT" -c core.quotePath=false diff --numstat -M "$base" "$ref" | awk -F'\t' '
+            numstat="$(git -C "$ROOT" -c core.quotePath=false diff --numstat -M "$base" "$ref" 2>/dev/null)" || refuse "mutate-invalid"
+            if awk -F'\t' '
                 $3 !~ /^(scripts\/evidence\/drivers\/|\.github\/)|\.(md|txt)$|(^|\/)(test-[^\/]*\.sh|test_[^\/]*\.py)$|(^|\/)(tests?|fixtures|testdata)\/|\.test\.[A-Za-z0-9]+$/ && $1 != "0" { f = 1 }
-                END { exit f ? 0 : 1 }'; then
+                END { exit f ? 0 : 1 }' <<<"$numstat"; then
                 git -C "$ROOT" diff -U0 --no-ext-diff --no-textconv "$base" "$ref" -- ":(literal)$path" | awk -v n="$line" '
                     /^@@ / { split($3, r, ","); s = substr(r[1], 2) + 0; c = (r[2] == "" ? 1 : r[2] + 0); if (n + 0 >= s && n + 0 < s + c) f = 1 }
                     END { exit f ? 0 : 1 }' || refuse "mutate-invalid"

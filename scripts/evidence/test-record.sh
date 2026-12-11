@@ -533,6 +533,11 @@ if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ] && [ "$sb_ok" -eq 1 ]; then
     vrefused "(R-v17) a driver with no claim line is no-claim, exit 2" no-claim
 
     seed
+    set_driver $'# tools: bun\tplaywright\necho "EVIDENCE-CLAIM holds"'
+    outd v3t; vrec after holds
+    vrefused "(R-v3) a tab-separated second tool is read, not dropped" 'tool-missing playwright'
+
+    seed
     set_driver 'cat app.txt >/dev/null
 '"$BOTH"
     outd v5; OPENED_TRACE_TEST_OVERFLOW=1 vrec after holds
@@ -553,6 +558,9 @@ case "$out" in *new*added-one*moved-one*"const a"*) echo "EVIDENCE-CLAIM holds" 
     mut m3 new-name.sh:1; mut_ok "(R-v13) a pure rename's new path is accepted"
     if command -v bun >/dev/null 2>&1; then mut m4 typed.ts:1; mut_ok "(R-v13) a .ts target passes its syntax check"; else skip "(R-v13) .ts target: no bun"; fi
     mut x1 mod.sh:1; vrefused "(R-v4) a line outside every hunk is mutate-invalid" mutate-invalid
+    mkdir -p "$SUITE/gitfail"
+    printf '#!/usr/bin/env bash\ncase " $* " in *" --numstat "*) exit 128 ;; esac\nexec %s "$@"\n' "$(command -v git)" > "$SUITE/gitfail/git"; chmod +x "$SUITE/gitfail/git"
+    PATH="$SUITE/gitfail:$PATH" mut x9 mod.sh:1; vrefused "(R-v4) a failed numstat never widens the hunk rule" mutate-invalid
     mut x2 added.sh:99; vrefused "(R-v4) a line past the end is mutate-invalid" mutate-invalid
     mut x3 lib.sh:1; vrefused "(R-v4) an unchanged file is mutate-invalid" mutate-invalid
     mut x4 notes.cfg:2; vrefused "(R-v4) a file type with no mutation rule is mutate-invalid" mutate-invalid

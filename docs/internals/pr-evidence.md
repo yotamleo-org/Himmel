@@ -63,7 +63,7 @@ record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --
 | 1 | `claim-mismatch`: the last line is a claim that differs from `--expect`. |
 | 2 | Everything else, with one `EVIDENCE-REFUSED <word>` line: `no-claim`, `timeout`, `output-cap`, `trace-unavailable`, `mutate-invalid`, a secret finding or a setup refusal. A claim that matches `--expect` with the wrong exit code is `exit-mismatch`. |
 
-- **Mutant.** `--side mutant` blanks one line of the tree at `--ref`, then checks the file's syntax. The line must be in a new-side hunk against `--base` (any line of an added or renamed file; any line of a modified file when the PR adds nothing to runtime files) and must not be blank or a bare block keyword. A file type with no syntax rule cannot be mutated. The driver sees `EVIDENCE_SIDE=after`.
+- **Mutant.** `--side mutant` blanks one line of the tree at `--ref`, then checks the file's syntax where its type has a rule. The line must be in a new-side hunk against `--base` (any line of an added or renamed file; any line of a modified file when the PR adds nothing to runtime files) and must not be blank or a bare block keyword. `.sh`, `.py`, `.mjs`, `.js`, `.ts`, `.tsx` and `.jsx` are syntax-checked; `.css` and `.html` take no check, because their parsers skip a bad line; any other type cannot be mutated. The driver sees `EVIDENCE_SIDE=after`.
 - **Trace.** `<out>/opened.txt` lists the tree files the driver opened, one path per line. `opened-trace.py` records them with inotify; an overflow or a failed watch refuses `trace-unavailable` and writes no list.
 - **`side.json`** carries `"mode": "verify"` and `opened_sha256`, so `compose.mjs build` refuses it.
 
