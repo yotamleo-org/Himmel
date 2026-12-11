@@ -167,9 +167,13 @@ def tag_markdown_lines(md_path, line_indexes):
         cite = CITATION_RE.search(text)
         lines[idx] = f"{text[:cite.start()]} {DEMOTE_TAG}{text[cite.start():]}" + lines[idx][len(text):]
     fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(md_path)))
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.writelines(lines)
-    os.replace(tmp_path, md_path)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.writelines(lines)
+        os.replace(tmp_path, md_path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
 
 
 def enrich_rows_from_git(rows, repo, head_sha, exp_mod):
