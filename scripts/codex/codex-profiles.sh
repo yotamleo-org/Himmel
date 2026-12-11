@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# scripts/codex/codex-profiles.sh - a Codex home per himmel profile, for the T3 instances codex_<profile>.
 # Usage: codex-profiles.sh [--dry-run | --apply | --check | --smoke | --list | --instance <p>] [--profile <p>]...
-# Modes, rc and seams: docs/internals/codex-profiles.md. Platform: POSIX bash 3.2+, jq, git (via antigravity-profiles.sh).
+# Platform: POSIX bash 3.2+, jq, git (via antigravity-profiles.sh).
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
