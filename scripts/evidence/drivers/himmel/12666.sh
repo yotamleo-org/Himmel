@@ -20,6 +20,10 @@ g init -q "$fork"
 g -C "$fork" remote add origin "file://$WORK/origin"
 g -C "$fork" fetch -q --depth 1 origin "$pin"
 g -C "$fork" checkout -q "$pin"
+if [ "$(git -C "$fork" rev-parse HEAD 2>/dev/null)" != "$pin" ]; then
+    echo "EVIDENCE-CLAIM fails: the shallow pinned checkout did not land on the pinned commit"
+    exit 1
+fi
 
 # shellcheck source=/dev/null
 . scripts/lib/qmd-bin.sh
