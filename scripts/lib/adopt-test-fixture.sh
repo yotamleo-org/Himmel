@@ -46,7 +46,20 @@ repo_root="$work/repo"; mkdir -p "$repo_root"
     | while IFS= read -r -d '' _f; do
         if [ -e "$_f" ] || [ -L "$_f" ]; then printf '%s\0' "$_f"; fi
       done \
-    | tar --null -T - -cf - ) | tar -xf - -C "$repo_root" \
+    | python3 -c 'import os, shutil, sys
+dst = sys.argv[1]
+for rel in sys.stdin.buffer.read().split(b"\0"):
+    if not rel:
+        continue
+    rel = os.fsdecode(rel)
+    out = os.path.join(dst, rel)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    if os.path.islink(rel):
+        os.symlink(os.readlink(rel), out)
+    elif os.path.isdir(rel):
+        os.makedirs(out, exist_ok=True)
+    else:
+        shutil.copy2(rel, out)' "$repo_root" ) \
   || fail "fixture: copying the repo into the private repo copy failed"
 git_clean -C "$repo_root" init -q >/dev/null 2>&1 || fail "fixture: git init of the private repo copy failed"
 git_clean -C "$repo_root" add -A >/dev/null 2>&1 || fail "fixture: git add of the private repo copy failed"
