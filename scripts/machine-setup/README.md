@@ -10,6 +10,7 @@ Automate a bare OS → full dev environment. `ubuntu.sh` resolves its pins (`ins
 
 ```bash
 # 1. Get a checkout (the script needs installer-pins.sh, .nvmrc and .bun-version beside it)
+sudo apt install -y git   # the script installs git too, but the clone below needs it first
 git clone https://github.com/yotamleo-org/Himmel.git ~/github/himmel
 
 # 2. Run
@@ -45,8 +46,8 @@ updater/jira CLI fallback). Requires **Homebrew** — installs `uv`/`bun` via it
 # 1. Download
 curl -fsSL "https://raw.githubusercontent.com/yotamleo-org/Himmel/main/scripts/machine-setup/macos.sh" -o /tmp/macos.sh
 
-# 2. Run (honors CLAUDE_DIR / HIMMEL_PATH; set HIMMEL_PATH to your clone when run from /tmp)
-bash /tmp/macos.sh
+# 2. Run (honors CLAUDE_DIR / HIMMEL_PATH; the download in /tmp is outside your clone, so name it)
+HIMMEL_PATH="$HOME/github/himmel" bash /tmp/macos.sh
 ```
 
 **What it wires:** `uv`+`uvx` and `bun` via Homebrew, the himmel
