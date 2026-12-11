@@ -1870,6 +1870,76 @@ check_c126_worktree_ceiling() {
     fi
 }
 
+check_c131_state_ledger() {
+    local cli="$REPO_ROOT/scripts/state/himmel-state.mjs" dir="${HIMMEL_STATE_LEDGER_DIR:-}" bucket root slug common repo h out
+    local present chain bad kind eid ahead lag oldest bage bname sev why fix
+    [ -f "$cli" ] || return 0
+    if ! command -v node >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+        emit INFO C131-state-ledger "the state ledger was not checked: node and jq are both needed"
+        return 0
+    fi
+    if [ -z "$dir" ]; then
+        bucket="${HIMMEL_BUCKET_DIR:-}"
+        if [ -z "$bucket" ]; then
+            load_dotenv --root "$REPO_ROOT" HANDOVER_DIR USER_SLUG >/dev/null 2>&1 || true
+            root="$(doctor_handover_root 2>/dev/null)" || root=""
+            # shellcheck source=lib/user-slug.sh
+            # shellcheck disable=SC1091
+            slug="$(cd "$REPO_ROOT" 2>/dev/null && . "$SELF_DIR/lib/user-slug.sh" && user_slug 2>/dev/null)" || slug=""
+            common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
+            if [ -n "$common" ]; then repo="$(basename "$(dirname "$common")")"; else repo="$(basename "$REPO_ROOT")"; fi
+            [ -z "$root" ] || [ -z "$slug" ] || bucket="$root/$slug/$repo"
+        fi
+        [ -z "$bucket" ] || dir="$bucket/state-ledger"
+    fi
+    if [ -z "$dir" ]; then
+        emit INFO C131-state-ledger "no handover bucket resolved -- the state ledger was not checked"
+        return 0
+    fi
+    if ! h="$(node "$cli" health "$dir" 2>&1)"; then
+        emit INFO C131-state-ledger "the state ledger was not checked: $(printf '%s' "$h" | tail -n 1)"
+        return 0
+    fi
+    out="$(printf '%s' "$h" | jq -r '[.db_present, .chain_ok, .first_bad, .exported_kind, .exported_id, .export_ahead, .lag_seconds, .oldest_unexported_ts, .backup_age_seconds, .newest_backup] | map(if . == null then "-" else tostring end) | @tsv' 2>/dev/null)" || out=""
+    if [ -z "$out" ]; then
+        emit INFO C131-state-ledger "the state ledger was not checked: the health report could not be read"
+        return 0
+    fi
+    IFS=$'\t' read -r present chain bad kind eid ahead lag oldest bage bname <<< "$out"
+    if [ "$present" != true ]; then
+        if [ "$eid" = - ]; then
+            emit INFO C131-state-db "no state database and no export: the state database is not set up"
+        elif [ "$kind" = "state.disable" ]; then
+            emit OK C131-state-db "the state database is absent and its last exported event is state.disable: a rollback, not a loss"
+        else
+            emit FAIL C131-state-db "the state database is missing and its export ends at event $eid ($kind), not a disable: a lost database, never a rollback" "restore the newest file in ~/.himmel/backups/state/, or rebuild from $dir with himmel-state rebuild"
+        fi
+        return 0
+    fi
+    emit OK C131-state-db "the state database is present"
+    if [ -f "${HOME:-}/.himmel/state/state-ledger.log" ] || "${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" --user is-enabled --quiet himmel-state-ledger.timer >/dev/null 2>&1 </dev/null; then
+        sev=FAIL why="" fix="bash scripts/state/state-ledger.sh run, and check the hourly state-ledger timer"
+    else
+        sev=WARN why="the hourly state-ledger cadence is not armed: " fix="arm the cadence: render scripts/station-ops/units/himmel-state-ledger.service and .timer into ~/.config/systemd/user and enable the timer"  # t13b-ok: doctor remediation hint string only, doctor starts nothing
+    fi
+    if [ "$chain" = true ]; then emit OK C131-state-chain "the event chain verifies"
+    else emit FAIL C131-state-chain "the event chain is broken at event $bad" "restore the newest backup in ~/.himmel/backups/state/, then run himmel-state verify"; fi
+    if [ "$ahead" = true ]; then
+        emit FAIL C131-state-export "the export ends at event $eid, past the end of the database: this database is older than its export" "run himmel-state rebuild $dir to compare, then restore the right copy"
+    elif [ "${lag:-0}" -gt 3600 ]; then
+        emit "$sev" C131-state-export "${why}the export lags the database by $((lag / 60)) minutes (oldest unexported event at $oldest, limit 60)" "$fix"
+    else
+        emit OK C131-state-export "the export is $((${lag:-0} / 60)) minutes behind the database (limit 60)"
+    fi
+    if [ "$bname" = - ]; then
+        emit "$sev" C131-state-backup "${why}no state database backup exists" "$fix"
+    elif [ "$bage" -gt 7200 ]; then
+        emit "$sev" C131-state-backup "${why}the newest state database backup is $((bage / 60)) minutes old (limit 120): $bname" "$fix"
+    else
+        emit OK C131-state-backup "the newest state database backup is $((bage / 60)) minutes old (limit 120)"
+    fi
+}
+
 check_c100_fleet() {
     local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
@@ -5807,6 +5877,7 @@ run_check C127 check_c127_pin_check
 run_check C128 check_c128_agent_faults
 run_check C129 check_c129_state_health
 run_check C130 check_c130_component_freshness
+run_check C131 check_c131_state_ledger
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

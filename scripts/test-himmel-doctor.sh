@@ -3021,6 +3021,54 @@ out="$(c130_run)"
 if grepq "$out" 'OK   C130-freshness: [0-9]* installed component' && ! grepq "$out" 'WARN C130'; then pass "C130 a fresh station-sync.state -> OK"; else fail "C130 fresh sync -> $(printf '%s' "$out" | grep C130)"; fi
 rm -rf "$t"
 
+echo "== C131: the state database ledger, on fixtures built by the real himmel-state =="
+c131_js="$REPO_ROOT/scripts/state/himmel-state.mjs"
+mkdir -p "$HOME/himmel_tmp"
+t="$(mktemp -d "$HOME/himmel_tmp/himmel-doctor-c131.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+chmod 700 "$t"
+c131_ago() { date -u -d "$1 hours ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-"$1"H +%Y-%m-%dT%H:%M:%SZ; }
+c131_cli() { HOME="$t/home" HIMMEL_TMP_ROOT="$t" HIMMEL_STATE_DB_DIR="$t/db" node "$c131_js" "$@" >/dev/null 2>&1; }
+c131_run() { HOME="$t/home" HIMMEL_TMP_ROOT="$t" HIMMEL_STATE_DB_DIR="$t/db" HIMMEL_BUCKET_DIR="$t/bucket" bash "$DOC" --root "$REPO_ROOT" --no-color --only C131 2>&1; }
+c131_reset() { rm -rf "${t:?}/db" "${t:?}/home" "${t:?}/bucket"; mkdir -p "$t/home" "$t/bucket"; }
+c131_reset
+out="$(c131_run)"
+if grepq "$out" 'INFO C131-state-db: no state database and no export' && ! grepq "$out" 'FAIL C131'; then pass "C131 no database and no export -> INFO, never a FAIL"; else fail "C131 unset -> $(printf '%s' "$out" | grep C131)"; fi
+c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
+out="$(c131_run)"
+if grepq "$out" 'OK   C131-state-chain' && grepq "$out" 'OK   C131-state-export' && grepq "$out" 'OK   C131-state-backup' && ! grepq "$out" 'FAIL C131'; then pass "C131 a fresh export and backup on a verified chain -> all OK"; else fail "C131 healthy -> $(printf '%s' "$out" | grep C131)"; fi
+c131_arm() { mkdir -p "$t/home/.himmel/state"; : > "$t/home/.himmel/state/state-ledger.log"; }
+c131_reset
+HIMMEL_STATE_NOW="$(c131_ago 3)" c131_cli migrate; HIMMEL_STATE_NOW="$(c131_ago 3)" c131_cli enable
+out="$(c131_run)"
+if grepq "$out" 'WARN C131-state-export: the hourly state-ledger cadence is not armed: the export lags' && grepq "$out" 'WARN C131-state-backup: the hourly state-ledger cadence is not armed: no state database backup' && grepq "$out" 'arm the cadence' && ! grepq "$out" 'FAIL C131'; then pass "C131 no run log and no timer, nothing exported or backed up -> WARN naming the arm step, never a FAIL"; else fail "C131 unarmed -> $(printf '%s' "$out" | grep C131)"; fi
+c131_arm
+out="$(c131_run)"
+if grepq "$out" -E 'FAIL C131-state-export: the export lags the database by 1[0-9][0-9] minutes' && grepq "$out" 'FAIL C131-state-backup: no state database backup exists' && grepq "$out" 'OK   C131-state-chain'; then pass "C131 the same state once the cadence has run -> FAIL on the export and the backup"; else fail "C131 armed stale -> $(printf '%s' "$out" | grep C131)"; fi
+c131_cli backup
+out="$(c131_run)"
+if grepq "$out" -E 'FAIL C131-state-export: the export lags the database by 1[0-9][0-9] minutes' && grepq "$out" 'OK   C131-state-backup'; then pass "C131 events three hours old and never exported -> FAIL on the export alone"; else fail "C131 stale export -> $(printf '%s' "$out" | grep C131)"; fi
+c131_reset
+c131_arm
+c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; HIMMEL_STATE_NOW="$(c131_ago 3)" c131_cli backup
+out="$(c131_run)"
+if grepq "$out" -E 'FAIL C131-state-backup: the newest state database backup is 1[0-9][0-9] minutes old' && grepq "$out" 'OK   C131-state-export'; then pass "C131 a three-hour-old backup -> FAIL on the backup alone"; else fail "C131 old backup -> $(printf '%s' "$out" | grep C131)"; fi
+c131_reset
+c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
+node -e "const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync(process.argv[1]);d.exec('DROP TRIGGER events_no_update');d.exec(\"UPDATE events SET subject='x' WHERE id=2\")" "$t/db/himmel-state.db"
+out="$(c131_run)"
+if grepq "$out" 'FAIL C131-state-chain: the event chain is broken at event 2'; then pass "C131 an edited event row -> FAIL naming the first broken event"; else fail "C131 broken chain -> $(printf '%s' "$out" | grep C131)"; fi
+c131_reset
+c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
+rm -f "$t/db/himmel-state.db" "$t/db/himmel-state.db-wal" "$t/db/himmel-state.db-shm"
+out="$(c131_run)"
+if grepq "$out" 'FAIL C131-state-db: the state database is missing' && grepq "$out" 'a lost database, never a rollback'; then pass "C131 the database file removed, last exported event not a disable -> FAIL"; else fail "C131 lost database -> $(printf '%s' "$out" | grep C131)"; fi
+c131_reset
+c131_cli migrate; c131_cli enable; c131_cli disable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
+rm -f "$t/db/himmel-state.db" "$t/db/himmel-state.db-wal" "$t/db/himmel-state.db-shm"
+out="$(c131_run)"
+if grepq "$out" 'OK   C131-state-db: the state database is absent and its last exported event is state.disable' && ! grepq "$out" 'FAIL C131'; then pass "C131 the database file removed, last exported event is a disable -> OK"; else fail "C131 rollback -> $(printf '%s' "$out" | grep C131)"; fi
+rm -rf "$t"
+
 echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="
 c13_src="$(sed -n '/^check_c13()/,/^}/p' "$DOC")"
 if grepq "$c13_src" 'emit INFO C13-plugin-hooks "served'; then fail "C13 still emits INFO for a stale pin"; else pass "C13 stale pin is not an INFO"; fi

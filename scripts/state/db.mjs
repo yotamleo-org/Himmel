@@ -14,7 +14,7 @@ export const SHADOW_DURABLE_FIELDS = ['state', 'generation', 'clock_start', 'cle
 export const SHADOW_LIVE_FIELDS = ['clean_days', 'active', 'pairs', 'pending', 'pending_losses', 'departures', 'holds_off'];
 
 const DB_FILE = 'himmel-state.db';
-const GENESIS = '0'.repeat(64);
+export const GENESIS = '0'.repeat(64);
 const POINTS = ['before-begin', 'after-begin', 'after-append', 'before-commit', 'after-commit', 'before-hint', 'hint-after-read', 'purge-after-read',
   'after-lease', 'after-read', 'before-tmp', 'before-rename', 'after-final-check', 'between-txn', 'after-claim', 'after-claim-line', 'after-marker-commit'];
 const NOW_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/;
@@ -276,11 +276,11 @@ export function openWriter(dbPath, { create = false } = {}) {
   return db;
 }
 
-export function openReader(dbPath) {
+export function openReader(dbPath, { queryOnly = true } = {}) {
   if (!checkDbFiles(dbPath)) throw new StateDbError('bad-call', `no database at ${dbPath}`);
   const db = new DatabaseSync(dbPath, { readOnly: true });
   db.exec('PRAGMA busy_timeout=2000');
-  db.exec('PRAGMA query_only=1');
+  if (queryOnly) db.exec('PRAGMA query_only=1');
   return db;
 }
 
@@ -538,34 +538,43 @@ export function verifyChain(db) {
   return { ok: true, firstBad: null };
 }
 
-export function replay(src, dst, { dir = SCHEMA_DIR, reducers = defaultReducers } = {}) {
-  const sdb = typeof src === 'string' ? openReader(src) : src;
-  const ddb = typeof dst === 'string' ? openWriter(dst, { create: true }) : dst;
+export function writerMinFor(version, dir = SCHEMA_DIR) {
+  return String(Math.max(0, ...listMigrations(dir).filter((f) => f.n <= version).map((f) => f.min)) || 1);
+}
+
+export function replayRows(ddb, { version, writerMin, rows }, { dir = SCHEMA_DIR, reducers = defaultReducers } = {}) {
   if (ddb.prepare("SELECT count(*) c FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").get().c) throw new StateDbError('bad-call', 'replay needs an empty destination');
-  const metaOf = (k) => sdb.prepare('SELECT value FROM meta WHERE key=?').get(k)?.value;
-  const ownSnapshot = !sdb.isTransaction;
-  if (ownSnapshot) sdb.exec('BEGIN');
   let began = false;
   try {
-    const version = Number(metaOf('schema_version'));
     ddb.exec('BEGIN IMMEDIATE');
     began = true;
     for (const f of listMigrations(dir)) if (f.n <= version) ddb.exec(f.sql);
     const setMeta = ddb.prepare('INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
     setMeta.run('schema_version', String(version));
-    setMeta.run('writer_min_version', metaOf('writer_min_version') ?? '1');
+    setMeta.run('writer_min_version', writerMin);
     const rtx = {
       get: (sql, p) => plain(ddb.prepare(sql).get(...argsOf(p))),
       all: (sql, p) => ddb.prepare(sql).all(...argsOf(p)).map(plain),
       run: (sql, p) => ddb.prepare(sql).run(...argsOf(p)),
     };
     const ins = ddb.prepare('INSERT INTO events(id,ts,kind,subject,actor,actor_role,trust,source,source_key,writer_head,pid,host,body,prev,hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
-    for (const r of sdb.prepare('SELECT * FROM events ORDER BY id').iterate()) {
+    for (const r of rows) {
       ins.run(r.id, r.ts, r.kind, r.subject, r.actor, r.actor_role, r.trust, r.source, r.source_key, r.writer_head, r.pid, r.host, r.body, r.prev, r.hash);
       const reducer = reducers[r.kind];
       if (typeof reducer !== 'function') throw new StateDbError('unknown-kind', `no reducer for ${r.kind}`);
       reducer(rtx, { ...r, body: JSON.parse(r.body) });
     }
     ddb.exec('COMMIT');
-  } catch (e) { if (began) rollback(ddb); throw wrap(e); } finally { if (ownSnapshot) rollback(sdb); }
+  } catch (e) { if (began) rollback(ddb); throw wrap(e); }
+}
+
+export function replay(src, dst, { dir = SCHEMA_DIR, reducers = defaultReducers } = {}) {
+  const sdb = typeof src === 'string' ? openReader(src) : src;
+  const ddb = typeof dst === 'string' ? openWriter(dst, { create: true }) : dst;
+  const metaOf = (k) => sdb.prepare('SELECT value FROM meta WHERE key=?').get(k)?.value;
+  const ownSnapshot = !sdb.isTransaction;
+  if (ownSnapshot) sdb.exec('BEGIN');
+  try {
+    replayRows(ddb, { version: Number(metaOf('schema_version')), writerMin: metaOf('writer_min_version') ?? '1', rows: sdb.prepare('SELECT * FROM events ORDER BY id').iterate() }, { dir, reducers });
+  } finally { if (ownSnapshot) rollback(sdb); }
 }

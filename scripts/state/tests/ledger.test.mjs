@@ -1,0 +1,234 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const STATE = path.resolve(HERE, '..');
+const CLI = path.join(STATE, 'himmel-state.mjs');
+const M = await import(pathToFileURL(path.join(STATE, 'db.mjs')).href);
+
+const REAL_HOME = os.userInfo().homedir;
+const TMP_BASE = path.join(REAL_HOME, 'himmel_tmp');
+fs.mkdirSync(TMP_BASE, { recursive: true, mode: 0o700 });
+const SCRATCH = fs.mkdtempSync(path.join(TMP_BASE, 'state-ledger.'));
+fs.chmodSync(SCRATCH, 0o700);
+const homeOf = (n) => path.join(SCRATCH, `home${n}`);
+process.on('exit', () => fs.rmSync(SCRATCH, { recursive: true, force: true }));
+
+let seq = 0;
+const at = (h, m = 0) => `2026-12-01T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00.000Z`;
+const ev = (kind, subject, body, extra = {}) => ({ ts: at(10), kind, subject, actor: 't', actor_role: 'ingest', trust: 'claim', source: 'test', pid: 1, host: 'h', body, ...extra });
+const lifecycle = (db, ...events) => M.transact(db, (tx) => { for (const e of events) tx.append(e); }, { lifecycle: true });
+
+function fixture() {
+  const root = path.join(SCRATCH, `r${++seq}`);
+  fs.mkdirSync(root, { mode: 0o700 });
+  const home = homeOf(seq);
+  fs.mkdirSync(home, { mode: 0o700 });
+  M.hooks.home = () => home;
+  process.env.HOME = home;
+  process.env.HIMMEL_TMP_ROOT = SCRATCH;
+  process.env.HIMMEL_STATE_DB_DIR = root;
+  const dbPath = path.join(root, 'himmel-state.db');
+  const db = M.openWriter(dbPath, { create: true });
+  process.env.HIMMEL_STATE_NOW = at(7);
+  M.migrate(db);
+  delete process.env.HIMMEL_STATE_NOW;
+  const scopes = [{ scope: 'status-log', class: 'd' }, { scope: 'workers', class: 'b' }, { scope: 'prs:o/n', class: 'a' }];
+  lifecycle(db, ev('state.enable', 'state', { generation: 1, scopes }, { ts: at(8) }));
+  M.acquireLease(db, 'run-1');
+  const fence = { generation: 1, run: 'run-1' };
+  M.transact(db, (tx) => {
+    tx.append(ev('ticket.record', 'PROJ-1', { key: 'PROJ-1', state: 'live', leg: 'L', doc: '/d', record_present: 1 }, { ts: at(9) }));
+    tx.append(ev('ticket.held', 'PROJ-1', { ticket: 'PROJ-1', kind: 'operator', reason: 'r1', owner: 'o', set_at: at(10), review_by: at(23), review_synthetic: 0 }, { ts: at(10) }));
+    tx.append(ev('ticket.hold-released', 'PROJ-1', { ticket: 'PROJ-1' }, { ts: at(11) }));
+    tx.append(ev('pr.seen', 'o/n#7', { repo: 'o/n', number: 7, branch: 'proj-1-x', author: 'a', is_draft: 0, is_fork: 0, created_at: at(9), gh_state: 'open', head: 'a'.repeat(40) }, { ts: at(9, 5) }));
+    tx.append(ev('hold.row', 's/n1', { slug: 's', name: 'n1', kind: 'row', ticket: 'PROJ-1', label: 'l', doc: '/d', source: 'brief', pr: 'x7' }));
+    tx.append(ev('queue.doc', '/a/doc.md', { doc: '/a/doc.md', repo: 'o/n', state: 'active' }));
+    tx.append(ev('shadow.gap-open', 'prs:o/n', { scope: 'prs:o/n', why: 'joined', since: at(9), until: at(9, 10), witness: { boot: 'b0', mono: 100 } }, { ts: at(9) }));
+    tx.append(ev('shadow.diff', 'a1', { class: 'a', subject: 'pr:o/n#7@/a/doc.md', since: at(9) }));
+    tx.append(ev('shadow.diff', 'a2', { class: 'b', subject: 'PROJ-1', since: at(9) }));
+    tx.append(ev('shadow.explain', 'a2', { class: 'b', subject: 'PROJ-1', reason: 'known' }, { ts: at(16) }));
+    tx.cache('INSERT INTO pr_seen(repo,number,last_seen) VALUES (?,?,?)', ['o/n', 7, at(10)]);
+    tx.cache("INSERT INTO assessment(class,scope,generation,last_try,ok) VALUES ('a','prs:o/n',1,'t',1)");
+  }, { fence });
+  const ledger = path.join(SCRATCH, `ledger${seq}`);
+  const env = { ...process.env, HOME: home, HIMMEL_TMP_ROOT: SCRATCH, HIMMEL_STATE_DB_DIR: root };
+  for (const k of ['HIMMEL_STATE_NOW', 'HIMMEL_STATE_MONO']) delete env[k];
+  const cli = (args, extra = {}) => spawnSync(process.execPath, [CLI, ...args], { env: { ...env, ...extra }, encoding: 'utf8' });
+  return { root, home, dbPath, db, ledger, cli, fence, env };
+}
+
+const lines = (file) => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+const ledgerFile = (dir) => path.join(dir, fs.readdirSync(dir).find((f) => /^events-.*\.jsonl$/.test(f)));
+const SECRET = ['gh', 'p_', 'R7kQ2mX9vB4nL8sT1wZ6cH3dF5gJ0yA2eU4i'].join('');
+
+test('LG1 a fixture database rebuilds from its export alone with zero differences, caches named', () => {
+  const f = fixture();
+  const ex = f.cli(['export', f.ledger]);
+  assert.equal(ex.status, 0, ex.stderr);
+  const rows = lines(ledgerFile(f.ledger)).map((l) => JSON.parse(l));
+  assert.equal(rows.length, f.db.prepare('SELECT count(*) c FROM events').get().c);
+  assert.deepEqual(rows.map((r) => r.id), rows.map((_, i) => i + 1));
+  assert.ok(rows.every((r) => r.schema === 1 && typeof r.prev === 'string' && typeof r.hash === 'string'));
+  const rb = f.cli(['rebuild', f.ledger]);
+  assert.equal(rb.status, 0, rb.stdout + rb.stderr);
+  assert.match(rb.stdout, /zero differences/);
+  assert.match(rb.stdout, /the chain verifies/);
+  for (const t of M.CACHE_TABLES) assert.match(rb.stdout.split('\n').find((l) => l.startsWith('cache tables excluded')), new RegExp(`\\b${t}\\b`));
+  for (const t of ['events', 'tickets', 'ticket_holds', 'prs', 'holds', 'queue_docs', 'roster', 'open_gaps', 'shadow_open', 'meta']) assert.match(rb.stdout, new RegExp(`^${t}: \\d+ rows, 0 differences`, 'm'));
+  assert.equal(f.db.prepare('SELECT count(*) c FROM pr_seen').get().c, 1, 'the live caches are not empty, and still excluded');
+  assert.deepEqual(fs.readdirSync(f.root).filter((n) => n.startsWith('rebuild-')), [], 'the scratch rebuild is removed');
+});
+
+test('LG2 a row edited in the export stops the rebuild and names the row', () => {
+  const f = fixture();
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  const file = ledgerFile(f.ledger);
+  const all = lines(file).map((l) => JSON.parse(l));
+  all[4].hash = 'f'.repeat(64);
+  fs.writeFileSync(file, all.map((r) => `${JSON.stringify(r)}\n`).join(''));
+  const rb = f.cli(['rebuild', f.ledger]);
+  assert.equal(rb.status, 1);
+  assert.match(rb.stderr, /export row 5 \(events-[\d-]+\.jsonl:5\)/);
+  assert.match(rb.stderr, /edited/);
+  const g = fixture();
+  assert.equal(g.cli(['export', g.ledger]).status, 0);
+  const file2 = ledgerFile(g.ledger);
+  const rows2 = lines(file2).map((l) => JSON.parse(l));
+  rows2[2].body = { ...rows2[2].body, reason: 'changed' };
+  rows2[2].subject = 'PROJ-9';
+  fs.writeFileSync(file2, rows2.map((r) => `${JSON.stringify(r)}\n`).join(''));
+  const rb2 = g.cli(['rebuild', g.ledger]);
+  assert.equal(rb2.status, 1);
+  assert.match(rb2.stderr, /export row 3 /);
+});
+
+test('LG3 a secret-shaped value in an event body stops the export and writes nothing', () => {
+  const f = fixture();
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  const before = fs.readFileSync(ledgerFile(f.ledger), 'utf8');
+  lifecycle(f.db, ev('state.disable', 'state', { generation: 1, reason: `token ${SECRET} was pasted` }, { ts: at(20) }));
+  const ex = f.cli(['export', f.ledger]);
+  assert.equal(ex.status, 4, ex.stderr);
+  assert.match(ex.stderr, /GITLEAKS FINDING/);
+  assert.equal(fs.readFileSync(ledgerFile(f.ledger), 'utf8'), before);
+  assert.ok(!ex.stderr.includes(SECRET) && !ex.stdout.includes(SECRET), 'the matched text is never printed');
+  assert.deepEqual(fs.readdirSync(f.root).filter((n) => n.startsWith('export-check-')), []);
+  const clean = fixture();
+  lifecycle(clean.db, ev('state.disable', 'state', { generation: 1, reason: 'operator' }, { ts: at(20) }));
+  assert.equal(clean.cli(['export', clean.ledger]).status, 0, 'control: the same shape without a secret exports');
+});
+
+test('LG4 export appends only the new events, in id order, and repairs a torn tail', () => {
+  const f = fixture();
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  const file = ledgerFile(f.ledger);
+  const first = fs.readFileSync(file, 'utf8');
+  assert.match(f.cli(['export', f.ledger]).stdout, /nothing new/);
+  lifecycle(f.db, ev('state.disable', 'state', { generation: 1, reason: 'operator' }, { ts: at(20) }));
+  fs.appendFileSync(file, '{"v":1,"id":99,"torn');
+  const ex = f.cli(['export', f.ledger]);
+  assert.equal(ex.status, 0, ex.stderr);
+  const now = fs.readFileSync(file, 'utf8');
+  assert.ok(now.startsWith(first), 'the earlier bytes are untouched');
+  const rows = lines(file).map((l) => JSON.parse(l));
+  assert.equal(rows.length, f.db.prepare('SELECT count(*) c FROM events').get().c);
+  assert.equal(rows.at(-1).kind, 'state.disable');
+  assert.equal(rows.at(-1).prev, rows.at(-2).hash);
+  const other = fixture();
+  const diverged = other.cli(['export', f.ledger]);
+  assert.equal(diverged.status, 1);
+  assert.match(diverged.stderr, /another database or an older copy/);
+});
+
+test('LG5 backup writes a verified 0600 copy and keeps the newest 10', () => {
+  const f = fixture();
+  const dir = path.join(f.home, '.himmel', 'backups', 'state');
+  for (let i = 0; i < 12; i++) {
+    const r = f.cli(['backup'], { HIMMEL_STATE_NOW: `2026-12-01T${String(10 + i).padStart(2, '0')}:00:00.000Z` });
+    assert.equal(r.status, 0, r.stderr);
+  }
+  const names = fs.readdirSync(dir).sort();
+  assert.equal(names.length, 10);
+  assert.equal(names[0], 'himmel-state-20261201T120000Z.db');
+  assert.equal(names.at(-1), 'himmel-state-20261201T210000Z.db');
+  assert.equal(fs.statSync(path.join(dir, names.at(-1))).mode & 0o777, 0o600);
+  const copy = new DatabaseSync(path.join(dir, names.at(-1)), { readOnly: true });
+  assert.equal(M.verifyChain(copy).ok, true);
+  assert.equal(copy.prepare('SELECT count(*) c FROM events').get().c, f.db.prepare('SELECT count(*) c FROM events').get().c);
+  copy.close();
+});
+
+test('LG6 a live table changed outside the reducers is a difference, not a pass', () => {
+  const f = fixture();
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  f.db.exec("UPDATE tickets SET leg='ROGUE' WHERE key='PROJ-1'");
+  const rb = f.cli(['rebuild', f.ledger]);
+  assert.equal(rb.status, 1);
+  assert.match(rb.stdout, /^tickets: 1 rows, 2 differences/m);
+  assert.match(rb.stdout, /only_live: .*ROGUE/);
+  assert.match(rb.stdout, /1 differences|2 differences/);
+});
+
+test('LG7 a live database ahead of its export is told to export first, not reported as a diff', () => {
+  const f = fixture();
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  lifecycle(f.db, ev('state.disable', 'state', { generation: 1, reason: 'operator' }, { ts: at(20) }));
+  const rb = f.cli(['rebuild', f.ledger]);
+  assert.equal(rb.status, 1);
+  assert.match(rb.stderr, /run himmel-state export first/);
+});
+
+test('LG9 the hourly runner backs up then exports, and a failed export raises an alert instead of clearing it', () => {
+  const f = fixture();
+  const bucket = path.join(SCRATCH, `bucket${seq}`);
+  fs.mkdirSync(bucket);
+  const run = () => spawnSync('bash', [path.join(STATE, 'state-ledger.sh'), 'run'], {
+    env: { ...f.env, HIMMEL_TEST_FIXTURE: '1', LEDGER_CLI: CLI, HIMMEL_BUCKET_DIR: bucket, CADENCE_ALERT_SEND_CMD: 'true' }, encoding: 'utf8',
+  });
+  const ok = run();
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(fs.readdirSync(path.join(f.home, '.himmel', 'backups', 'state')).length, 1);
+  assert.equal(lines(ledgerFile(path.join(bucket, 'state-ledger'))).length, f.db.prepare('SELECT count(*) c FROM events').get().c);
+  lifecycle(f.db, ev('state.disable', 'state', { generation: 1, reason: `token ${SECRET} was pasted` }, { ts: at(20) }));
+  const bad = run();
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /FAILED export rc=4/);
+  const sent = path.join(f.home, '.himmel', 'state', 'cadence-alert-sent');
+  assert.equal(fs.readdirSync(sent).filter((n) => n.startsWith('state-ledger.')).length, 1, 'one alert was raised');
+});
+
+test('LG8 health reports the chain, the export lag, the last exported kind and the backup age', () => {
+  const f = fixture();
+  const h0 = JSON.parse(f.cli(['health', f.ledger]).stdout);
+  assert.equal(h0.db_present, true);
+  assert.equal(h0.chain_ok, true);
+  assert.equal(h0.exported_id, null);
+  assert.ok(h0.lag_seconds > 3600, 'the fixture events are old and unexported');
+  assert.equal(h0.newest_backup, null);
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  assert.equal(f.cli(['backup']).status, 0);
+  const h1 = JSON.parse(f.cli(['health', f.ledger]).stdout);
+  assert.equal(h1.lag_seconds, 0);
+  assert.equal(h1.exported_kind, 'shadow.explain');
+  assert.ok(h1.backup_age_seconds < 60);
+  f.db.close();
+  const raw = new DatabaseSync(f.dbPath);
+  raw.exec('DROP TRIGGER events_no_update');
+  raw.exec("UPDATE events SET subject='tampered' WHERE id=3");
+  raw.close();
+  const h2 = JSON.parse(f.cli(['health', f.ledger]).stdout);
+  assert.equal(h2.chain_ok, false);
+  assert.equal(h2.first_bad, 3);
+  fs.rmSync(f.dbPath);
+  for (const s of ['-wal', '-shm']) fs.rmSync(f.dbPath + s, { force: true });
+  const h3 = JSON.parse(f.cli(['health', f.ledger]).stdout);
+  assert.equal(h3.db_present, false);
+  assert.equal(h3.exported_kind, 'shadow.explain');
+});
