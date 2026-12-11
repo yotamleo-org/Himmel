@@ -156,6 +156,58 @@ git mv scripts/x/test-old.sh scripts/x/fixtures-moved-test-old.sh
 commit
 run_check; expect "20 a test renamed to a non-test name needs nothing" 0
 
+stub_file() {
+  local i=0
+  printf '#!/usr/bin/env bash\n# Promise: a planted stub body is counted.\n'
+  printf 'cat > stub <<%sSTUB%s\n#!/bin/sh\n' "'" "'"
+  while [ "$i" -lt "$1" ]; do printf 'echo %s\n' "$i"; i=$((i + 1)); done
+  printf 'STUB\n'
+}
+expect_warn() {
+  case "$OUT" in
+    *"WARN "*"net new mocked lines"*) if [ "$2" = yes ]; then ok "$1"; else bad "$1: unwanted WARN in $OUT"; fi ;;
+    *) if [ "$2" = no ]; then ok "$1"; else bad "$1: no WARN in $OUT"; fi ;;
+  esac
+}
+
+new_repo
+stub_file 210 > scripts/x/test-mock.sh
+commit
+run_check; expect "21 a mocked-line WARN never fails the run" 0
+expect_warn "21b a 210-line stub body warns" yes
+case "$OUT" in *"net mocked lines 211 "*) ok "21c the count is the body plus its shebang" ;; *) bad "21c count: $OUT" ;; esac
+
+new_repo
+stub_file 210 > scripts/x/test-mock.sh
+commit "test: mock" "mock-reason: the real tool needs a login"
+run_check; expect_warn "22 a mock-reason line silences it" no
+
+new_repo
+stub_file 210 > scripts/x/test-mock.sh
+commit "seed"
+git rm -q scripts/x/test-mock.sh
+stub_file 100 > scripts/x/test-smaller.sh
+commit
+run_check; expect_warn "23 a net cut does not warn" no
+
+new_repo
+mkdir -p scripts/hooks
+stub_file 210 > scripts/hooks/test-mock.sh
+commit
+run_check; expect_warn "24 hook guard tables are exempt" no
+
+new_repo
+{ printf '// Promise: a planted stub body is counted.\nconst stub = `#!/bin/sh\n'; i=0
+  while [ "$i" -lt 60 ]; do printf 'echo %s\n' "$i"; i=$((i + 1)); done; printf '`;\n'; } > scripts/x/mock.test.mjs
+commit
+run_check; expect_warn "25 a JS template stub warns" yes
+
+new_repo
+{ printf '#!/usr/bin/env bash\n# Promise: a planted data table is not a mock.\ncat > data <<EOF\n'; i=0
+  while [ "$i" -lt 80 ]; do printf 'row %s\n' "$i"; i=$((i + 1)); done; printf 'EOF\n'; } > scripts/x/test-data.sh
+commit
+run_check; expect_warn "26 a data heredoc is not a mock" no
+
 new_repo
 OUT="$(bash "$CHECK" --range no-such-ref 2>&1)"; RC=$?
 expect "16 an unresolvable base is a usage/git error" 2
