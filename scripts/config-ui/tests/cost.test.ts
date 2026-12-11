@@ -870,6 +870,18 @@ test("I4/I10 telemetry mode: a missing store is no store, says the telemetry sto
   expect(readCost(w.legacy(), DAY).state).toBe("ok");
 });
 
+test("I10 telemetry mode: the page names a missing store and every section the store does not carry", async () => {
+  const w = costWorld();
+  const missing = renderCost(await readCostAsync(w.env, DAY), { open: [] });
+  expect(missing).toContain("Telemetry store is missing");
+  expect(missing).not.toContain("usage-compute.sh");
+  w.ingestLedgers();
+  const page = renderCost(await readCostAsync(w.env, DAY), { open: [] });
+  expect(page).toContain("T3 turn usage is not in the telemetry store yet");
+  expect(page).toContain("Route calls and the route ledger are not in the telemetry store yet");
+  expect(renderCost(readCost(w.legacy(), DAY), { open: [] })).not.toContain("telemetry store");
+});
+
 test("I10 telemetry mode: a stale store keeps its rows and says how old it is; an incomplete one withholds them", async () => {
   const w = costWorld();
   w.ingestLedgers();
