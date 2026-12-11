@@ -1470,8 +1470,11 @@ def run_bounded_inference(
 def _refused_raw_method(payload):
     for item in payload if isinstance(payload, list) else [payload]:
         method = item.get("method") if isinstance(item, dict) else None
-        if isinstance(method, str) and method not in _RAW_METHODS and not method.startswith("notifications/"):
-            return method
+        if not isinstance(method, str) or method in _RAW_METHODS:
+            continue
+        if method.startswith("notifications/") and "id" not in item:
+            continue
+        return method
     return None
 
 
@@ -1501,8 +1504,9 @@ def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):
         if refused is not None:
             err_stream.write(f"colab-mcp-stdio: refused method {refused!r}\n")
             err_stream.flush()
-            if req_id is not None:
-                emit({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"method not allowed: {refused}"}})
+            for item in req_obj if isinstance(req_obj, list) else [req_obj]:
+                if isinstance(item, dict) and item.get("id") is not None:
+                    emit({"jsonrpc": "2.0", "id": item["id"], "error": {"code": -32601, "message": f"method not allowed: {refused}"}})
             continue
         answered = []
 

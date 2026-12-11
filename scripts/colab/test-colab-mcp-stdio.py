@@ -2265,6 +2265,28 @@ class TestRoundTwoHardening(unittest.TestCase):
         self.assertEqual(first["id"], 1)
         self.assertEqual(first["error"]["code"], -32601)
 
+    def test_a_refused_batch_answers_every_request_id_and_a_notification_with_an_id_is_a_request(self):
+        class Recorder:
+            def __init__(self):
+                self.sent = []
+
+            def send_raw_payload(self, payload, on_message=None):
+                self.sent.append(payload)
+                return []
+
+        client = Recorder()
+        batch = [
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 2, "method": "resources/read"},
+        ]
+        fake_notification = {"jsonrpc": "2.0", "id": 3, "method": "notifications/anything"}
+        out = io.StringIO()
+        stdin = io.StringIO(json.dumps(batch) + "\n" + json.dumps(fake_notification) + "\n")
+        self.mod.run_stdio_loop(client, stdin=stdin, stdout=out, stderr=io.StringIO())
+        self.assertEqual(client.sent, [])
+        answered = sorted(json.loads(ln)["id"] for ln in out.getvalue().splitlines())
+        self.assertEqual(answered, [1, 2, 3])
+
 
 if __name__ == "__main__":
     unittest.main()
