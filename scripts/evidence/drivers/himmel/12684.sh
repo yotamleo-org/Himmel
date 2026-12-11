@@ -25,14 +25,16 @@ JS
 cat >"$w/shim/systemd-run" <<'SH'
 #!/bin/sh
 w="$(dirname "$(dirname "$0")")"
-printf '%s\n' "$*" | cut -c1-120 >"$w/unit.call"
+case " $* " in *" --user "*) case " $* " in *" --collect "*) printf '%s\n' "$*" | cut -c1-120 >"$w/unit.call" ;; esac ;; esac
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --*) shift ;;
         *) break ;;
     esac
 done
-setsid "$@" &
+b="$1"; c="$2"; s="$(printf '%s' "$3" | sed 's/\$\$/$/g; s/%%/%/g')"
+shift 3
+setsid "$b" "$c" "$s" "$@" &
 exit 0
 SH
 chmod 700 "$w/db" "$w/db/spool" "$w/shim/systemd-run"
@@ -60,20 +62,24 @@ launched() { [ -s "$w/unit.call" ] && echo yes || echo no; }
 bad=""
 echo "== 1. tick-shaped observe.sh inside a unit (INVOCATION_ID set)"
 tick_shaped_observe test
+u_rc=$?
 u_unit="$(launched)"
 u_done="$(wait_done)"
 echo "   drain handed to a transient user unit: $u_unit"
 echo "   drain finished after the 2 s timeout: $u_done"
+[ "$u_rc" -eq 0 ] || bad="$bad observer-timed-out-in-unit"
 [ "$u_unit" = yes ] || bad="$bad no-transient-unit"
 [ "$u_done" = yes ] || bad="$bad drain-unfinished-in-unit"
 
 echo
 echo "== 2. tick-shaped observe.sh outside a unit (INVOCATION_ID unset)"
 tick_shaped_observe ""
+o_rc=$?
 o_unit="$(launched)"
 o_done="$(wait_done)"
 echo "   drain handed to a transient user unit: $o_unit"
 echo "   detached drain finished afterwards: $o_done"
+[ "$o_rc" -eq 0 ] || bad="$bad observer-timed-out-outside-a-unit"
 [ "$o_unit" = no ] || bad="$bad unit-used-outside-a-unit"
 [ "$o_done" = yes ] || bad="$bad detached-drain-lost"
 

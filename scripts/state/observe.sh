@@ -334,11 +334,12 @@ launch_drain() {
     exec 9<&-
     if [ -n "${INVOCATION_ID:-}" ]; then
         local -a senv=(--setenv=DRAIN --setenv=PATH --setenv=HOME)
-        local v
+        local v esc="${WRAPPER//\$/\$\$}"
+        esc="${esc//%/%%}"
         for v in $(compgen -v HIMMEL_STATE_) HIMMEL_TMP_ROOT GH_REPO; do
             [ -z "${!v+x}" ] || senv+=("--setenv=$v")
         done
-        if DRAIN="$DRAIN" systemd-run --user --collect --quiet --unit="himmel-state-drain-$$-${EPOCHSECONDS:-0}-$RANDOM" "${senv[@]}" bash -c "$WRAPPER" _ "$root" "$anchor" "$seams_ok" </dev/null >/dev/null 2>&1; then
+        if DRAIN="$DRAIN" systemd-run --user --collect --quiet --unit="himmel-state-drain-$$-${EPOCHSECONDS:-0}-$RANDOM" "${senv[@]}" bash -c "$esc" _ "$root" "$anchor" "$seams_ok" </dev/null >/dev/null 2>&1; then
             return 0
         fi
         echo "observe.sh: systemd-run --user failed; draining detached" >&2
