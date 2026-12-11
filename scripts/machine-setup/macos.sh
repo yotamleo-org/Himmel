@@ -145,7 +145,7 @@ step "Hand off to the himmelctl install wizard (cadences, plugins, hooks)"
 {
   if [ ! -t 0 ] && [ "${HIMMELCTL_INTERACTIVE:-}" != "1" ]; then
     echo "  skipped: no terminal on stdin, and the wizard needs one (or --from-profile)."
-    echo "  Run it later from a terminal: HIMMELCTL_REPO_ROOT=\"$HIMMEL_PATH\" bash \"$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh\" --default-scope user"
+    printf '  Run it later from a terminal: HIMMELCTL_REPO_ROOT=%q bash %q --default-scope user\n' "$HIMMEL_PATH" "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh"
   else
     HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" --default-scope user
   fi
