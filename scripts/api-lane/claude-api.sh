@@ -101,18 +101,17 @@ call_dir_prepare() {
   if [ -z "$ALLOWED_TOOLS" ]; then
     [ -n "$SCRATCH_CWD" ] || SCRATCH_CWD="$(mktemp -d "${TMPDIR:-/tmp}/claude-api-cwd.XXXXXX")" || { SCRATCH_CWD=""; return 1; } # prim-ok: the EXIT trap removes it, one prefix names the owner
     CALL_DIR="$SCRATCH_CWD"
-    return 0
   fi
-  top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
-  for p in "$top/package.json" "$PWD/package.json"; do
+  top="$(git -C "$CALL_DIR" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  for p in "$top/package.json" "$CALL_DIR/package.json"; do
     [ -e "$p" ] || [ -L "$p" ] || STUB_WATCH+=("$p")
   done
 }
 sweep_scrub_stubs() {
   local p
   for p in ${STUB_WATCH[@]+"${STUB_WATCH[@]}"}; do
-    [ -f "$p" ] && [ ! -L "$p" ] && [ ! -s "$p" ] || continue
-    git -C "${p%/*}" ls-files --error-unmatch -- package.json >/dev/null 2>&1 || rm -f -- "$p"
+    ! git -C "${p%/*}" ls-files --error-unmatch -- package.json >/dev/null 2>&1 || continue
+    [ -f "$p" ] && [ ! -L "$p" ] && [ ! -s "$p" ] && rm -f -- "$p"
   done
 }
 # shellcheck disable=SC2329  # invoked by EXIT

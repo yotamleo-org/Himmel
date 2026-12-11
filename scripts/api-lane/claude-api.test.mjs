@@ -3024,9 +3024,17 @@ test('a caller-supplied NODE_OPTIONS preload cannot grant subscription fallback,
 function scrubCheckout(f) {
   const co = join(f.dir, 'checkout');
   mkdirSync(join(co, 'sub'), { recursive: true });
-  spawnSync('git', ['init', '-q', co]);
+  assert.equal(spawnSync('git', ['init', '-q', co]).status, 0);
   return co;
 }
+
+test('scrub stubs: a tool-free call whose scratch directory falls inside the checkout leaves none either', () => {
+  const f = fixture();
+  const co = scrubCheckout(f);
+  const r = f.run(f.good, { STUB_SCRUB: '1', TMPDIR: join(co, 'sub') }, { cwd: co });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(existsSync(join(co, 'package.json')), false, 'stub left at the checkout root');
+});
 const scrubCwds = (f) => readFileSync(`${f.paths.log}.cwd`, 'utf8').trim().split('\n');
 
 test('scrub stubs: a tool-free call from a git checkout runs outside it and leaves no package.json', () => {
