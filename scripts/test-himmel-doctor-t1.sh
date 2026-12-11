@@ -106,7 +106,7 @@ while IFS='|' read -r id sev msg; do
     fi
     tool=''
     case "$id" in C38-*) tool=uv ;; C78-*) tool=shfmt ;; esac
-    if [ -n "$tool" ] && ! PATH=/usr/local/bin:/usr/bin:/bin command -v "$tool" >/dev/null 2>&1; then
+    if [ -n "$tool" ] && ! sandbox "$WORK/clean" /usr/bin/env PATH=/usr/local/bin:/usr/bin:/bin sh -c "command -v $tool" </dev/null >/dev/null 2>&1; then
         pass "$id clean-HOME check skipped: $tool is not on the sandbox PATH"
     elif row clean "$sev" "$id" "$msg"; then
         fail "$id fires on the clean HOME too: $(show clean "$id")"

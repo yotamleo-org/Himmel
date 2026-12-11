@@ -748,8 +748,8 @@ if grepq "$out" -F 'WARN C55-project-mode' && grepq "$out" -F "invalid TRACKER='
 
 echo "== C55-project-mode: a checkout without the resolver -> no row =="
 rm -f "$c55_t/repo/scripts/lib/project-mode.sh"
-out="$(c55_run)"
-if ! grepq "$out" -F 'C55-project-mode'; then pass "C55 no resolver -> silent"; else fail "C55 no resolver -> $(printf '%s' "$out" | grep -A1 C55)"; fi
+out="$(c55_run)"; rc=$?
+if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'C55-project-mode'; then pass "C55 no resolver -> silent"; else fail "C55 no resolver -> rc=$rc $(printf '%s' "$out" | tail -3)"; fi
 rm -rf "$c55_t"
 
 c58_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c58.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }

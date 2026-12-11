@@ -165,7 +165,7 @@ stub_file() {
 }
 expect_warn() {
   case "$OUT" in
-    *"WARN "*"net new mocked lines"*) if [ "$2" = yes ]; then ok "$1"; else bad "$1: unwanted WARN in $OUT"; fi ;;
+    *"WARN "*"net new mocked lines"*) if [ "$2" = yes ] && [ "$RC" -eq 0 ]; then ok "$1"; else bad "$1: rc=$RC, WARN in $OUT"; fi ;;
     *) if [ "$2" = no ] && [ "$RC" -eq 0 ]; then ok "$1"; else bad "$1: rc=$RC, no WARN in $OUT"; fi ;;
   esac
 }

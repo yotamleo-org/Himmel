@@ -3045,8 +3045,8 @@ rm -rf "$t"
 echo "== C46: claude not resolvable -> INFO skip =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/c46-noclaude.XXXXXX")" || { echo "FATAL: C46 setup mktemp failed" >&2; exit 1; }; mkdir -p "$t/claude" "$t/home" || { echo "FATAL: C46 setup mkdir failed" >&2; exit 1; }
 echo '{ "enabledPlugins": { "x@y": true } }' > "$t/claude/settings.json"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C46 --no-color 2>&1)"
-if grepq "$out" 'INFO C46-plugin-enabled-missing' && ! grepq "$out" 'WARN C46-plugin-enabled-missing'; then
+out="$(HIMMEL_DOCTOR_CLAUDE_BIN="$t/none/claude" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C46 --no-color 2>&1)"
+if grepq "$out" 'INFO C46-plugin-enabled-missing' && grepq "$out" -F 'claude not resolvable' && ! grepq "$out" 'WARN C46-plugin-enabled-missing'; then
     pass "C46 no claude -> INFO skip"
 else
     fail "C46 no claude -> $(printf '%s' "$out" | grep -A1 C46)"
