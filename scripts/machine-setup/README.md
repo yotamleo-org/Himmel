@@ -1,24 +1,26 @@
 # Machine Setup Scripts
 
-Automate a bare OS → full dev environment. Run **before** the himmel repo is available.
+Automate a bare OS → full dev environment. `ubuntu.sh` resolves its pins (`installer-pins.sh`, `.nvmrc`, `.bun-version`) relative to itself, so run it from a himmel checkout; it then clones or updates `~/github/himmel`.
 
 ---
 
 ## Ubuntu
 
-**Requirements:** Standard user with sudo, internet access.
+**Requirements:** Standard user with sudo, internet access, an x86_64 machine (the pinned artifacts are linux-x64; other architectures exit with an error).
 
 ```bash
-# 1. Download
-curl -fsSL "https://raw.githubusercontent.com/yotamleo-org/Himmel/main/scripts/machine-setup/ubuntu.sh" -o /tmp/ubuntu.sh
+# 1. Get a checkout (the script needs installer-pins.sh, .nvmrc and .bun-version beside it)
+git clone https://github.com/yotamleo-org/Himmel.git ~/github/himmel
 
 # 2. Run
-bash /tmp/ubuntu.sh --luna-remote "https://github.com/<you>/<your-vault>.git"
+bash ~/github/himmel/scripts/machine-setup/ubuntu.sh
 ```
 
-**What it installs:** apt packages (git, python3, jq, curl), node LTS via NodeSource, uv+uvx, bun, Claude Code CLI, RTK (.deb), himmel repo + setup, claude-hud statusline, CLAUDE.md + RTK.md, Luna vault + pre-commit, `~/.claude/settings.json` (jq deep-merge), **end-session-wiki SessionEnd hook (prompted: Y/n, bash-only)**, **`at` + atd (auto-arm scheduler backend, prompted: Y/n)**, Obsidian (.deb).
+`--luna-remote` is not supported: the script exits 1 and tells you to clone the vault yourself first, then re-run without the flag. A single downloaded copy run outside a checkout fails at the `installer-pins.sh` source line.
 
-**After run:** Complete the printed manual checklist (Jira token, Atlassian MCP token, qmd embed).
+**What it installs (9 steps):** apt update + upgrade, apt packages (git, python3, python3-pip, jq, curl, xz-utils, shellcheck, gitleaks), nvm + the Node version in `.nvmrc` (pinned nvm commit, not NodeSource), uv+uvx, bun, the Claude Code CLI (native installer), RTK (.deb), the himmel repo at `~/github/himmel`, RTK's hook wiring in `~/.claude/settings.json`, then a hand-off to `himmelctl bootstrap --default-scope user`. Every download is checked against a pinned SHA-256.
+
+**After run:** the himmelctl install wizard does the himmel/luna wiring (the script prints a notice that this wiring moved there). Then work through the manual steps below (Jira token, Atlassian MCP token, qmd embed).
 
 ---
 
@@ -29,7 +31,8 @@ bash /tmp/ubuntu.sh --luna-remote "https://github.com/<you>/<your-vault>.git"
 > auto-arm actually fires and **file an issue** if it does not.
 
 **Requirements (prerequisites — NOT installed by this script):** git, node, the
-Claude CLI, and the himmel clone already present. This is **not** a full
+Claude CLI, and the himmel clone already present (`HIMMEL_PATH` defaults to the
+clone the script sits in; set it when you run a copy from elsewhere). This is **not** a full
 bootstrap (no node/CLI/vault install — that is a later epic); it wires the
 himmel-specific bits the usage-cap auto-arm chain needs, plus the
 one thing macOS genuinely had no install path for at all: `uv` and `bun`, both
@@ -42,7 +45,7 @@ updater/jira CLI fallback). Requires **Homebrew** — installs `uv`/`bun` via it
 # 1. Download
 curl -fsSL "https://raw.githubusercontent.com/yotamleo-org/Himmel/main/scripts/machine-setup/macos.sh" -o /tmp/macos.sh
 
-# 2. Run (from anywhere; honors CLAUDE_DIR / HIMMEL_PATH)
+# 2. Run (honors CLAUDE_DIR / HIMMEL_PATH; set HIMMEL_PATH to your clone when run from /tmp)
 bash /tmp/macos.sh
 ```
 
@@ -59,19 +62,19 @@ this caveat.
 
 ## Error handling
 
-Steps 1–6 are fatal — any failure aborts immediately (no core tools = unusable). Steps 7–12 are non-fatal — failures are logged and setup continues. Final output lists all failed non-fatal steps.
+`ubuntu.sh` runs under `set -euo pipefail`: all 9 steps are fatal and any failure aborts immediately. `macos.sh` is the other way round: its 9 steps are non-fatal, each failure is logged, setup continues, and the final output lists every failed step.
 
 ---
 
 ## Re-running
 
-Safe to re-run. `apt install -y` is idempotent. Git clones will error if the target already exists (delete first, or treat the clone failure as non-fatal on retry). On Ubuntu, settings.json is deep-merged with jq (existing wins).
+Safe to re-run. `apt install -y` is idempotent. If `~/github/himmel` already exists, `ubuntu.sh` fetches and fast-forwards it, or reuses it with a note when it cannot (diverged, dirty or detached). If the RTK hook wiring fails, `settings.json` is restored to its state before the step and the script exits 1.
 
 ---
 
 ## End-session-wiki SessionEnd hook
 
-The setup script prompts you near the end to register `scripts/hooks/end-session-wiki.sh` as a `SessionEnd` hook in `~/.claude/settings.json`. Before any write the script backs up `settings.json` to `~/.claude/settings.json.bak.YYYYMMDD-HHMMSS`. If `hooks.SessionEnd` is already populated the script asks Overwrite / Append / Skip. Skip the prompt entirely with the default (Yes on Ubuntu) — only press other keys if you know what you want.
+Neither `ubuntu.sh` nor `macos.sh` prompts for or registers `scripts/hooks/end-session-wiki.sh` as a `SessionEnd` hook, and neither backs up `settings.json` for it. The registration prompt and backup this section used to describe no longer live in these scripts; the guide below covers wiring and opt-out.
 
 See [`docs/luna/end-session-wiki.md`](../../docs/luna/end-session-wiki.md) for opt-out + per-repo override.
 
