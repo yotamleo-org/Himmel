@@ -3048,6 +3048,14 @@ c131_cli backup
 out="$(c131_run)"
 if grepq "$out" -E 'FAIL C131-state-export: the export lags the database by 1[0-9][0-9] minutes' && grepq "$out" 'OK   C131-state-backup'; then pass "C131 events three hours old and never exported -> FAIL on the export alone"; else fail "C131 stale export -> $(printf '%s' "$out" | grep C131)"; fi
 c131_reset
+c131_cli migrate; c131_cli enable
+rm -f "$t/db/himmel-state.db-wal" "$t/db/himmel-state.db-shm"; printf 'not a database' > "$t/db/himmel-state.db"
+out="$(c131_run)"
+if grepq "$out" 'WARN C131-state-ledger: the hourly state-ledger cadence is not armed: the state database or its export cannot be read' && ! grepq "$out" 'FAIL C131'; then pass "C131 a corrupt database, unarmed -> WARN"; else fail "C131 corrupt unarmed -> $(printf '%s' "$out" | grep C131)"; fi
+c131_arm
+out="$(c131_run)"
+if grepq "$out" 'FAIL C131-state-ledger: the state database or its export cannot be read'; then pass "C131 a corrupt database, armed -> FAIL, never an unchecked INFO"; else fail "C131 corrupt armed -> $(printf '%s' "$out" | grep C131)"; fi
+c131_reset
 c131_arm
 c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; HIMMEL_STATE_NOW="$(c131_ago 3)" c131_cli backup
 out="$(c131_run)"

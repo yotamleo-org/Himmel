@@ -91,7 +91,19 @@ function leakCheck(R, rows) {
   } finally { fs.rmSync(tmp, { force: true }); }
 }
 
-export function exportLedger(R, dir) {
+function withExportLock(R, fn) {
+  const fd = fs.openSync(path.join(R.root, 'export.lock'), fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600);
+  try {
+    const r = spawnSync('flock', ['-n', '-E', '75', '3'], { stdio: ['ignore', 'ignore', 'ignore', fd] });
+    if (r.status === 75) throw fail('export-busy', 'another export is running; nothing was written');
+    if (r.status !== 0) throw fail('bad-call', `flock failed: ${r.error?.message ?? r.status}`);
+    return fn();
+  } finally { fs.closeSync(fd); }
+}
+
+export const exportLedger = (R, dir) => withExportLock(R, () => exportLocked(R, dir));
+
+function exportLocked(R, dir) {
   const abs = ledgerDir(R, dir, { write: true });
   const db = openSnapshot(R);
   if (!db) return null;
@@ -183,6 +195,11 @@ export function rebuild(R, dir) {
         const n = d.live.length + d.rebuilt.length;
         out.tables.push({ table: t, rows: l.length, differences: n, ...(n ? { only_live: d.live.slice(0, 3), only_rebuilt: d.rebuilt.slice(0, 3) } : {}) });
         out.differences += n;
+      }
+      const past = rows.length - use.length;
+      if (past) {
+        out.tables.push({ table: 'export', rows: rows.length, differences: past, note: `${past} exported events past the end of the live database` });
+        out.differences += past;
       }
     }
     return out;

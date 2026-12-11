@@ -1896,8 +1896,17 @@ check_c131_state_ledger() {
         emit INFO C131-state-ledger "no handover bucket resolved -- the state ledger was not checked"
         return 0
     fi
-    if ! h="$(node "$cli" health "$dir" 2>&1)"; then
-        emit INFO C131-state-ledger "the state ledger was not checked: $(printf '%s' "$h" | tail -n 1)"
+    if [ -f "${HOME:-}/.himmel/state/state-ledger.log" ] || "${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" --user is-enabled --quiet himmel-state-ledger.timer >/dev/null 2>&1 </dev/null; then
+        sev=FAIL why="" fix="bash scripts/state/state-ledger.sh run, and check the hourly state-ledger timer"
+    else
+        sev=WARN why="the hourly state-ledger cadence is not armed: " fix="arm the cadence: render scripts/station-ops/units/himmel-state-ledger.service and .timer into ~/.config/systemd/user and enable the timer"  # t13b-ok: doctor remediation hint string only, doctor starts nothing
+    fi
+    if ! h="$(node "$cli" health "$dir" 2>/dev/null)"; then
+        if [ -f "${HIMMEL_STATE_DB_DIR:-${HOME:-}/.himmel/state/db}/himmel-state.db" ]; then
+            emit "$sev" C131-state-ledger "${why}the state database or its export cannot be read" "node $cli health $dir"
+        else
+            emit INFO C131-state-ledger "the state ledger was not checked: himmel-state health failed" "node $cli health $dir"
+        fi
         return 0
     fi
     out="$(printf '%s' "$h" | jq -r '[.db_present, .chain_ok, .first_bad, .exported_kind, .exported_id, .export_ahead, .lag_seconds, .oldest_unexported_ts, .backup_age_seconds, .newest_backup] | map(if . == null then "-" else tostring end) | @tsv' 2>/dev/null)" || out=""
@@ -1917,11 +1926,6 @@ check_c131_state_ledger() {
         return 0
     fi
     emit OK C131-state-db "the state database is present"
-    if [ -f "${HOME:-}/.himmel/state/state-ledger.log" ] || "${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" --user is-enabled --quiet himmel-state-ledger.timer >/dev/null 2>&1 </dev/null; then
-        sev=FAIL why="" fix="bash scripts/state/state-ledger.sh run, and check the hourly state-ledger timer"
-    else
-        sev=WARN why="the hourly state-ledger cadence is not armed: " fix="arm the cadence: render scripts/station-ops/units/himmel-state-ledger.service and .timer into ~/.config/systemd/user and enable the timer"  # t13b-ok: doctor remediation hint string only, doctor starts nothing
-    fi
     if [ "$chain" = true ]; then emit OK C131-state-chain "the event chain verifies"
     else emit FAIL C131-state-chain "the event chain is broken at event $bad" "restore the newest backup in ~/.himmel/backups/state/, then run himmel-state verify"; fi
     if [ "$ahead" = true ]; then

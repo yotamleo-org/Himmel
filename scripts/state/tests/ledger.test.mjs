@@ -183,6 +183,29 @@ test('LG7 a live database ahead of its export is told to export first, not repor
   const rb = f.cli(['rebuild', f.ledger]);
   assert.equal(rb.status, 1);
   assert.match(rb.stderr, /run himmel-state export first/);
+  const g = fixture();
+  assert.equal(g.cli(['backup']).status, 0);
+  lifecycle(g.db, ev('state.disable', 'state', { generation: 1, reason: 'operator' }, { ts: at(20) }));
+  assert.equal(g.cli(['export', g.ledger]).status, 0);
+  g.db.close();
+  const dir = path.join(g.home, '.himmel', 'backups', 'state');
+  fs.copyFileSync(path.join(dir, fs.readdirSync(dir)[0]), g.dbPath);
+  for (const s of ['-wal', '-shm']) fs.rmSync(g.dbPath + s, { force: true });
+  const older = g.cli(['rebuild', g.ledger]);
+  assert.equal(older.status, 1, older.stdout + older.stderr);
+  assert.match(older.stdout, /1 exported events past the end of the live database/);
+});
+
+test('LG10 a second export while one holds the lock writes nothing', () => {
+  const f = fixture();
+  const fd = fs.openSync(path.join(f.root, 'export.lock'), 'w', 0o600);
+  assert.equal(spawnSync('flock', ['-n', '3'], { stdio: ['ignore', 'ignore', 'ignore', fd] }).status, 0);
+  const busy = f.cli(['export', f.ledger]);
+  assert.equal(busy.status, 1);
+  assert.match(busy.stderr, /another export is running/);
+  assert.equal(fs.existsSync(f.ledger), false);
+  fs.closeSync(fd);
+  assert.equal(f.cli(['export', f.ledger]).status, 0, 'control: the same export runs once the lock is free');
 });
 
 test('LG9 the hourly runner backs up then exports, and a failed export raises an alert instead of clearing it', () => {
