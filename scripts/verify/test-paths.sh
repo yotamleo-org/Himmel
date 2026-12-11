@@ -44,7 +44,11 @@ is() {
 is scripts/config-ui/public/x.js ui
 is scripts/machine-setup/x.sh "t2 t3"
 is scripts/vm/x.sh "t3 vm-only"
+is scripts/config-ui/x.json ui
+is site/src/x.json ui
 is launchd/x.plist darwin
+is launchd/x.sh darwin
+is x/y.plist darwin
 is scripts/setup.sh t2
 
 vm=$(grep "^vm-only$TAB" "$TSV")
