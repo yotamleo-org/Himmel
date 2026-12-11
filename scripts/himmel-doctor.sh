@@ -4535,6 +4535,9 @@ c65_native_hook() {
     grep -qxF "gate=\"\$root/scripts/hooks/$gate\"" "$file" || return 1
     grep -q "^bash \"\\\$gate\" \"\\\$@\"" "$file" || return 1
     grep -qxF "[ \"\$gate_rc\" -eq 0 ] && [ \"\$backup_rc\" -eq 0 ]" "$file" || return 1
+    if [ "$hook" = pre-push ]; then
+        grep -qxF "  bash \"\$fp_gate\" \"\$@\" < \"\$reffile\" || gate_rc=1" "$file" || return 1
+    fi
     for g in $gates; do
         [ -f "$REPO_ROOT/scripts/hooks/$g" ] || [ -f "${file%/*}/himmel-payload/scripts/hooks/$g" ] || return 1
     done
@@ -4583,7 +4586,7 @@ check_c65_git_gates() {
             "pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push   # or: bash $REPO_ROOT/scripts/setup-hooks.sh"
     elif [ -n "$native" ]; then
         emit WARN C65-git-hooks "himmel native gate(s) in $hooks_dir: $native — placed without the pre-commit framework, so its lint and secret-scan hooks do not run" \
-            "install uv (https://astral.sh/uv) or pipx, then: uv tool install pre-commit (or pipx install pre-commit) && pre-commit install --overwrite --hook-type pre-commit --hook-type commit-msg --hook-type pre-push"
+            "install uv (https://astral.sh/uv) or pipx, then: uv tool install pre-commit (or pipx install pre-commit) && pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push   # keeps the current hooks running as *.legacy"
     else
         emit OK C65-git-hooks "pre-commit, commit-msg and pre-push gates installed ($hooks_dir)"
     fi
