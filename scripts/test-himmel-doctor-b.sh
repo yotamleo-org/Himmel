@@ -701,6 +701,18 @@ else
 fi
 rm -rf "$t" "$c32ver_fakegit_dir"
 
+echo "== C32: reference-transaction guard installed, target resolves -> OK =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C32 installed: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/hooks"; write_settings "$t/claude" "$WRAPPER"
+write_c32_shim "$t/hooks/reference-transaction"
+out="$(HIMMEL_DOCTOR_MAIN_REF_HOOKS_DIR="$t/hooks" HIMMEL_DOCTOR_MAIN_REF_TARGET="$REPO_ROOT/scripts/hooks/check-main-ref-transaction.sh" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C32 --no-color 2>&1)"
+if grepq "$out" 'OK   C32-main-ref-guard' && ! grepq "$out" 'WARN C32-main-ref-guard'; then
+    pass "C32 -> OK (Himmel's marker present, configured target resolves)"
+else
+    fail "C32 installed -> $(printf '%s' "$out" | grep C32)"
+fi
+rm -rf "$t"
+
 echo "== C32: guard installed, but its configured TARGET check script is missing -> WARN, not OK (the shim fails open silently; this check is the only thing that catches it) =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C32 broken-target: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/hooks"; write_settings "$t/claude" "$WRAPPER"
@@ -751,6 +763,22 @@ else
 fi
 rm -rf "$t"
 
+echo "== C32 (codex-1, panel round 3): the hook FILE's content is irrelevant beyond the marker -- nothing in it is ever read, parsed, or executed for the target =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C32 no-eval: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/hooks"; write_settings "$t/claude" "$WRAPPER"
+canary="$t/PWNED_CANARY"
+rm -f "$canary"
+# shellcheck disable=SC2016 # the $(...) inside this printf is literal decorative text for the fixture file, never expanded here
+printf '#!/usr/bin/env bash\n# himmel-main-ref-transaction-v1\ntarget=$(touch %s; echo /nonexistent/never-reached.sh)\nexit 0\n' "$canary" > "$t/hooks/reference-transaction"
+chmod +x "$t/hooks/reference-transaction"
+out="$(HIMMEL_DOCTOR_MAIN_REF_HOOKS_DIR="$t/hooks" HIMMEL_DOCTOR_MAIN_REF_TARGET="$REPO_ROOT/scripts/hooks/check-main-ref-transaction.sh" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C32 --no-color 2>&1)"
+if [ ! -f "$canary" ] && grepq "$out" 'OK   C32-main-ref-guard'; then
+    pass "C32 -> never executes/parses hostile file content (no canary), verdict follows the configured target only (OK, real readable script)"
+else
+    fail "C32 no-eval -> canary_exists=$([ -f "$canary" ] && echo yes || echo no) out=$(printf '%s' "$out" | grep C32)"
+fi
+rm -rf "$t"
+
 echo "== C32: guard NOT installed (no reference-transaction file) -> WARN with the install remedy =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C32 missing: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/hooks"; write_settings "$t/claude" "$WRAPPER"
@@ -796,6 +824,19 @@ if grepq "$c33_line" 'OK   C33-graph-stale' && grepq "$c33_line" -F 'ledger abse
     pass "C33 -> OK (handover root resolvable, ledger absent — not yet armed)"
 else
     fail "C33 no-ledger -> $c33_line"
+fi
+rm -rf "$t"
+
+echo "== C33: ledger present but EMPTY (readable) -> OK, the benign half of the split =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 empty-ledger: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/handover/.graph-cadence"; write_settings "$t/claude" "$WRAPPER"
+: > "$t/handover/.graph-cadence/ledger.jsonl"
+out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
+c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
+if grepq "$c33_line" 'OK   C33-graph-stale' && grepq "$c33_line" -F 'present but empty'; then
+    pass "C33 -> OK (ledger readable and genuinely empty — cadence armed but never fired)"
+else
+    fail "C33 empty-ledger -> $c33_line"
 fi
 rm -rf "$t"
 
@@ -957,6 +998,38 @@ else
 fi
 rm -rf "$t"
 
+echo "== C33: BSD date fallback (no GNU -d) reads a Z timestamp as UTC, not local time =="
+if ! date -u -d '1 hour ago' +%s >/dev/null 2>&1; then
+    echo "  SKIP: C33 bsd-date — host date lacks GNU -d, the BSD emulation shim cannot be built"
+else
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 bsd-date: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/handover/.graph-cadence" "$t/shim"; write_settings "$t/claude" "$WRAPPER"
+REAL_DATE="$(command -v date)"
+cat > "$t/shim/date" <<SHIM
+#!/usr/bin/env bash
+case "\$1" in
+    -d) exit 1 ;;
+    -j)
+        utc=0; shift
+        [ "\$1" = "-u" ] && { utc=1; shift; }
+        [ "\$1" = "-f" ] || exit 1
+        ts="\$3"; ts="\${ts%Z}"
+        if [ "\$utc" = 1 ]; then TZ=UTC "$REAL_DATE" -d "\$ts" +%s; else "$REAL_DATE" -d "\$ts" +%s; fi ;;
+    *) exec "$REAL_DATE" "\$@" ;;
+esac
+SHIM
+chmod +x "$t/shim/date"
+printf '{"ts":"%s","head":"aaa","graph_head":"bbb","merges_behind":2,"action":"skipped","pr":null,"duration_s":1,"error":null}\n' \
+    "$("$REAL_DATE" -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)" > "$t/handover/.graph-cadence/ledger.jsonl"
+out="$(PATH="$t/shim:$PATH" TZ=Etc/GMT-14 CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
+c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
+if grepq "$c33_line" 'OK   C33-graph-stale' && grepq "$c33_line" -F 'run 1h ago'; then
+    pass "C33 -> BSD date fallback parses the Z timestamp as UTC (age 1h)"
+else
+    fail "C33 bsd-date -> $c33_line"
+fi
+rm -rf "$t"
+fi
 
 echo "== C33: jq not on PATH -> WARN, never falls through to OK (codex-8: 'cannot tell' is not 'healthy') =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 no-jq: mktemp -d failed"; exit 1; }
@@ -1032,6 +1105,78 @@ c32_fixture_base() {
 run_doctor_fake_repo() {
     (cd "$1" && HIMMEL_REPO="$1" HIMMEL_DOCTOR_ROOT="$1" CLAUDE_DIR="$2/claude" HOME="$2" DOCTOR_OBSERVABILITY_SKIP=1 bash "$DOC" --only C15,C34 --no-color 2>/dev/null)
 }
+
+echo "== C34: configured lift reports validation reason =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-lift.XXXXXX")" || exit 1
+c32_fixture_base "$t"
+mkdir -p "$t/scripts/lib" "$t/home/.himmel/state"
+cp "$REPO_ROOT/scripts/lib/usage-lift.sh" "$REPO_ROOT/scripts/lib/usage-cache-identity.sh" "$t/scripts/lib/"
+printf '%s' '{broken' > "$t/home/.himmel/state/usage-lift.json"
+chmod 600 "$t/home/.himmel/state/usage-lift.json"
+out="$(USAGE_LIFT_FILE="$t/home/.himmel/state/usage-lift.json" CADENCE_USAGE_CACHE="$t/cache.json" run_doctor_fake_repo "$t" "$t/home")"
+if grepq "$out" -F 'lift set but INVALID: parse'; then pass "C34 explains malformed lift"; else fail "C34 missing invalid lift reason"; fi
+chmod 666 "$t/home/.himmel/state/usage-lift.json"
+out="$(USAGE_LIFT_FILE="$t/home/.himmel/state/usage-lift.json" CADENCE_USAGE_CACHE="$t/cache.json" run_doctor_fake_repo "$t" "$t/home")"
+if grepq "$out" -F 'lift set but INVALID: trust'; then pass "C34 explains untrusted lift"; else fail "C34 missing trust reason"; fi
+rm -f "$t/home/.himmel/state/usage-lift.json"
+printf '%s' '{broken' > "$t/home/.himmel/state/bank-lift.json"
+chmod 600 "$t/home/.himmel/state/bank-lift.json"
+out="$( (unset USAGE_LIFT_FILE; CADENCE_USAGE_CACHE="$t/cache.json" run_doctor_fake_repo "$t" "$t/home") )"
+if grepq "$out" -F 'lift set but INVALID: parse'; then fail "C34 read the retired bank-lift.json"; else pass "C34 ignores the retired bank-lift.json"; fi
+rm -rf "$t"
+
+echo "== C34: lift after an account switch -> remedy per reason, followed OK =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-follow.XXXXXX")" || exit 1
+c32_fixture_base "$t"
+mkdir -p "$t/scripts/lib" "$t/home/.himmel/state"
+cp "$REPO_ROOT/scripts/lib/usage-lift.sh" "$REPO_ROOT/scripts/lib/usage-cache-identity.sh" "$t/scripts/lib/"
+printf '%s' '{"oauthAccount":{"accountUuid":"uuid-doctor-follow-a"}}' > "$t/login-a.json"
+printf '%s' '{"oauthAccount":{"accountUuid":"uuid-doctor-follow-b"}}' > "$t/login-b.json"
+c34_ha="$(. "$REPO_ROOT/scripts/lib/usage-cache-identity.sh"; current_account_hash "$t/login-a.json")"
+c34_hb="$(. "$REPO_ROOT/scripts/lib/usage-cache-identity.sh"; current_account_hash "$t/login-b.json")"
+c34_now="$(date +%s)"
+c34_lift() {
+    jq -cn --arg a "$c34_ha" --argjson s "$1" --arg by "$2" --argjson u "$((c34_now+3600))" \
+        '{window:"seven_day",until:$u,standing:$s,account:$a,set_by:$by,set_at:"x"}' > "$t/home/.himmel/state/usage-lift.json"
+    chmod 600 "$t/home/.himmel/state/usage-lift.json"
+}
+c34_follow_line() {
+    printf '{"account":"%s","five_hour":{"utilization":10},"seven_day":{"utilization":10,"resets_at":%s}}' \
+        "$1" "$((c34_now+86400))" > "$t/cache.json"
+    USAGE_LIFT_FILE="$t/home/.himmel/state/usage-lift.json" CADENCE_USAGE_CACHE="$t/cache.json" \
+        CLAUDE_ACCOUNT_CONFIG="$t/login-b.json" run_doctor_fake_repo "$t" "$t/home" \
+        | grep -A1 'C34-cost-guards: lift set' | grep -E 'C34-cost-guards: lift set|^ +→'
+}
+c34_no_hash() { ! grepq "$1" -E '[0-9a-f]{5}'; }
+c34_lift true "$(id -un)"
+c34_line="$(c34_follow_line "$c34_ha")"
+if grepq "$c34_line" -F 'lift set but INVALID: cache-account' && grepq "$c34_line" -F 'force a refresh' && c34_no_hash "$c34_line"; then
+    pass "C34 cache-account names the cache refresh"
+else
+    fail "C34 cache-account remedy -> $c34_line"
+fi
+c34_lift false "$(id -un)"
+c34_line="$(c34_follow_line "$c34_hb")"
+if grepq "$c34_line" -F 'lift set but INVALID: account' && grepq "$c34_line" -F 'one-window lift does not follow an account switch' && c34_no_hash "$c34_line"; then
+    pass "C34 window lift on another account names the re-set"
+else
+    fail "C34 account remedy -> $c34_line"
+fi
+c34_lift true not-the-operator
+c34_line="$(c34_follow_line "$c34_hb")"
+if grepq "$c34_line" -F 'lift set but INVALID: set_by' && grepq "$c34_line" -F 'not set by this user' && c34_no_hash "$c34_line"; then
+    pass "C34 set_by names the one-time standing re-set"
+else
+    fail "C34 set_by remedy -> $c34_line"
+fi
+c34_lift true "$(id -un)"
+c34_line="$(c34_follow_line "$c34_hb")"
+if grepq "$c34_line" -F 'OK   C34-cost-guards: lift set and VALID (standing=true, followed)' && c34_no_hash "$c34_line"; then
+    pass "C34 followed standing lift reads VALID, followed"
+else
+    fail "C34 followed -> $c34_line"
+fi
+rm -rf "$t"
 
 echo "== C34: guard-subagent-model.sh missing entirely -> WARN naming the missing script =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C34 script-missing: mktemp -d failed"; exit 1; }
@@ -1112,6 +1257,22 @@ else
 fi
 rm -rf "$t"
 
+echo "== C34: context-fill.sh present but no --warn-at support -> INFO, not WARN =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C34 no-warn-at: mktemp -d failed"; exit 1; }
+c32_fixture_base "$t"
+cp "$REPO_ROOT/scripts/hooks/guard-subagent-model.sh" "$t/scripts/hooks/guard-subagent-model.sh"
+cp "$REPO_ROOT/scripts/hooks/guard-implementor-dispatch.sh" "$t/scripts/hooks/guard-implementor-dispatch.sh"
+printf '#!/usr/bin/env bash\n# no fill-threshold flag here\nexit 0\n' > "$t/scripts/context-fill.sh"
+printf '{"hooks":{"PreToolUse":[{"matcher":"Agent","hooks":[{"command":"guard-subagent-model.sh"}]}]}}' > "$t/marketplace/plugins/himmel-ops/hooks/hooks.json"
+out="$(run_doctor_fake_repo "$t" "$t/home")"
+c32_line="$(printf '%s' "$out" | grep 'C34-cost-guards' | grep -F 'warn-at')"
+if grepq "$c32_line" 'INFO C34-cost-guards' && ! grepq "$c32_line" 'WARN C34-cost-guards'; then
+    pass "C34 -> INFO (not WARN) when context-fill.sh lacks --warn-at"
+else
+    fail "C34 no-warn-at -> $c32_line"
+fi
+rm -rf "$t"
+
 c15_fixture_base() {
     mkdir -p "$1/docs/setup"
 }
@@ -1152,6 +1313,16 @@ if grepq "$c15_main" 'INFO C15-plugins:' && grepq "$c15_main" -F 'non-object onD
     pass "C15 -> a malformed onDemandPlugins skips the check via INFO, not a false OK"
 else
     fail "C15 ondemand-malformed -> $c15_main"
+fi
+rm -rf "$t"
+
+echo "== C36: no .git under the temp dir -> OK, no stray-git warning (GREEN) =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c36.XXXXXX")" || { fail "C36 clean: mktemp -d failed"; exit 1; }
+out="$(PATH="$FAKEBIN:$PATH" TMPDIR="$t" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C36 --no-color 2>&1)"
+if grepq "$out" 'OK   C36-stray-tmp-git' && ! grepq "$out" 'WARN C36-stray-tmp-git'; then
+    pass "C36 clean temp dir -> OK, no warning"
+else
+    fail "C36 clean -> $(printf '%s' "$out" | grep C36-stray-tmp-git)"
 fi
 rm -rf "$t"
 
@@ -1226,6 +1397,18 @@ c37_overlap() {
     printf '{"enabledPlugins":{"lean-skills@himmel":true,"superpowers@claude-plugins-official":true}}' > "$c37_t/cfg/settings.json"
 }
 
+echo "== C37: enabled lean-skills, no upstream enabled (detector rc 0) -> OK =="
+c37_setup
+if [ "$(c37_detector_rc)" != 0 ]; then fail "C37 rc0: precondition -- the detector did not exit 0"; else
+    out="$(c37_run)"
+    if grepq "$out" 'OK   C37-vendored-skill-dupes' && ! grepq "$out" 'WARN C37-vendored-skill-dupes'; then
+        pass "C37 rc 0 -> OK, no overlap"
+    else
+        fail "C37 rc0 -> $(printf '%s' "$out" | grep C37)"
+    fi
+fi
+rm -rf "$c37_t"
+
 echo "== C37: upstream superpowers also enabled (detector rc 10) -> WARN naming plugin + skill count =="
 c37_setup; c37_overlap
 if [ "$(c37_detector_rc)" != 10 ]; then fail "C37 rc10: precondition -- the detector did not exit 10"; else
@@ -1249,6 +1432,40 @@ if [ "$(c37_detector_rc)" != 2 ]; then fail "C37 rc2: precondition -- the detect
         pass "C37 rc 2 -> INFO skip naming the unreadable settings layer"
     else
         fail "C37 rc2 -> $(printf '%s' "$out" | grep C37)"
+    fi
+fi
+rm -rf "$c37_t"
+
+echo "== C37: detector exits an unexpected rc -> INFO skip carrying the rc =="
+c37_setup
+printf 'process.exit(7);\n' > "$c37_t/scripts/lanes/vendored-skill-dupes.mjs"
+out="$(c37_run)"
+if grepq "$out" 'INFO C37-vendored-skill-dupes' && grepq "$out" -F 'unavailable (rc=7)' && ! grepq "$out" 'WARN C37-vendored-skill-dupes'; then
+    pass "C37 other rc -> INFO skip, rc named"
+else
+    fail "C37 other rc -> $(printf '%s' "$out" | grep C37)"
+fi
+rm -rf "$c37_t"
+
+echo "== C37: detector script absent -> INFO skip =="
+c37_setup
+rm -f "$c37_t/scripts/lanes/vendored-skill-dupes.mjs"
+out="$(c37_run)"
+if grepq "$out" 'INFO C37-vendored-skill-dupes' && grepq "$out" -F 'vendored-skill-dupes.mjs not found' && ! grepq "$out" 'WARN C37-vendored-skill-dupes'; then
+    pass "C37 detector absent -> INFO skip"
+else
+    fail "C37 detector absent -> $(printf '%s' "$out" | grep C37)"
+fi
+rm -rf "$c37_t"
+
+echo "== C37: no node resolvable -> INFO skip =="
+c37_setup
+if PATH="$NOGH" bash -c 'command -v node >/dev/null 2>&1'; then fail "C37 no-node: precondition -- node is on the curated PATH"; else
+    out="$(c37_run PATH="$NOGH" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$c37_t/none" FNM_DIR="$c37_t/none")"
+    if grepq "$out" 'INFO C37-vendored-skill-dupes' && grepq "$out" -F 'no node found' && ! grepq "$out" 'WARN C37-vendored-skill-dupes'; then
+        pass "C37 no node -> INFO skip"
+    else
+        fail "C37 no node -> $(printf '%s' "$out" | grep C37)"
     fi
 fi
 rm -rf "$c37_t"
@@ -1355,6 +1572,21 @@ else
 fi
 rm -rf "$c3839_t"
 
+echo "== C39: Darwin with a functional gtimeout on PATH -> OK =="
+c3839_setup
+if [ "$(PATH="$c3839_t/tbin:$c3839_t/darwin:$PATH" command -v gtimeout)" != "$c3839_t/tbin/gtimeout" ] \
+   || ! "$c3839_t/tbin/gtimeout" -k 1 1 true; then
+    fail "C39 darwin gtimeout: precondition — the stub gtimeout is not resolvable/functional"
+else
+    out="$(PATH="$c3839_t/tbin:$c3839_t/darwin:$PATH" HIMMEL_DOCTOR_TIMEOUT_BINS="$c3839_t/no-timeout gtimeout" CLAUDE_DIR="$c3839_t/claude" HOME="$c3839_t/home" bash "$DOC" --only C39 --no-color 2>&1)"
+    if grepq "$out" 'OK   C39-gtimeout-darwin' && ! grepq "$out" 'WARN C39-gtimeout-darwin'; then
+        pass "C39 darwin gtimeout present -> OK"
+    else
+        fail "C39 darwin gtimeout present -> $(printf '%s' "$out" | grep -A1 C39)"
+    fi
+fi
+rm -rf "$c3839_t"
+
 echo "== C39: Darwin with a timeout that fails the -k probe (BSD-like) -> WARN, not OK =="
 c3839_setup
 if PATH="$c3839_t/badt:$PATH" timeout -k 1 1 true >/dev/null 2>&1; then # gnu-ok: runs the suite's own stub timeout (first on PATH), never the host binary
@@ -1365,6 +1597,20 @@ else
         pass "C39 darwin non-functional timeout -> WARN (on PATH is not enough)"
     else
         fail "C39 darwin non-functional timeout -> $(printf '%s' "$out" | grep -A1 C39)"
+    fi
+fi
+rm -rf "$c3839_t"
+
+echo "== C39: Linux without timeout/gtimeout -> no macOS WARN =="
+c3839_setup
+if [ "$(PATH="$FAKEBIN:$PATH" uname -s)" != Linux ]; then
+    fail "C39 linux: precondition — the uname stub did not report Linux"
+else
+    out="$(PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_TIMEOUT_BINS="$c3839_absent_t" CLAUDE_DIR="$c3839_t/claude" HOME="$c3839_t/home" bash "$DOC" --only C39,C78 --no-color 2>&1)"
+    if grepq "$out" 'OK   C39-gtimeout-darwin' && ! grepq "$out" 'WARN C39-gtimeout-darwin'; then
+        pass "C39 linux no timeout -> OK (macOS-only check skipped), no WARN"
+    else
+        fail "C39 linux no timeout -> $(printf '%s' "$out" | grep -A1 C39)"
     fi
 fi
 rm -rf "$c3839_t"
@@ -1749,6 +1995,30 @@ c40_precond() {
     esac
 }
 
+echo "== C40: operator opt-out flag -> INFO 'qmd off by operator', no probe =="
+c40_setup
+mkdir -p "$c40_t/home/.himmel/state"; : > "$c40_t/home/.himmel/state/qmd-daemon.off"
+out="$(c40_run down)"
+if grepq "$out" 'INFO C40-qmd-vec.*qmd off by operator' && ! grepq "$out" 'WARN C40-qmd-vec' && [ ! -s "$c40_t/log" ]; then
+    pass "C40 opt-out flag -> INFO qmd off by operator, curl never called"
+else
+    fail "C40 opt-out flag -> $(printf '%s' "$out" | grep C40) log=$(tr '\n' ' ' < "$c40_t/log")"
+fi
+rm -rf "$c40_t"
+
+echo "== C40: served vec probe -> OK, probe bounded and really vec (RED) =="
+c40_setup
+if ! c40_precond ok; then fail "C40 ok: precondition — stub did not answer init"
+else
+    out="$(c40_run ok)"
+    if grepq "$out" 'OK   C40-qmd-vec' && ! grepq "$out" 'WARN C40-qmd-vec' && grep -Eq '^vec m=[0-9]+$' "$c40_t/log"; then
+        pass "C40 served vec probe -> OK; vec sub-query sent with a -m bound"
+    else
+        fail "C40 served vec probe -> $(printf '%s' "$out" | grep -A1 C40) log=$(tr '\n' ' ' < "$c40_t/log")"
+    fi
+fi
+rm -rf "$c40_t"
+
 echo "== C40: daemon that requires the bearer token (RED) =="
 c40_setup
 out="$(c40_run auth)"
@@ -1795,6 +2065,19 @@ if grepq "$out" 'WARN C40-qmd-vec.*HTTP 401.*readable one was not sent' && ! gre
     pass "C40 401 on a remote url with a readable token -> WARN says the token was held back, not that none is readable"
 else
     fail "C40 401 on a remote url -> $(printf '%s' "$out" | grep -A1 C40)"
+fi
+rm -rf "$c40_t"
+
+echo "== C40: slow-but-alive daemon (initialize answers in ~5s under load) -> OK, not a wedge WARN (RED) =="
+c40_setup
+if ! c40_precond slowinit; then fail "C40 slowinit: precondition — stub did not time out at -m 3"
+else
+    out="$(c40_run slowinit)"
+    if grepq "$out" 'OK   C40-qmd-vec' && ! grepq "$out" 'WARN C40-qmd-vec'; then
+        pass "C40 slow-but-alive initialize -> OK (budget covers loaded latency)"
+    else
+        fail "C40 slow-but-alive initialize -> $(printf '%s' "$out" | grep -A1 C40)"
+    fi
 fi
 rm -rf "$c40_t"
 
@@ -2086,6 +2369,16 @@ else
 fi
 rm -rf "$c40_t"
 
+echo "== C40: refused connection on a station with no qmd setup -> INFO skip, qmd is optional =="
+c40_setup
+out="$(C40_QMD_SETUP=no c40_run down)"
+if grepq "$out" 'INFO C40-qmd-vec.*qmd is optional' && ! grepq "$out" 'WARN C40-qmd-vec' && ! grep -q '^vec ' "$c40_t/log"; then
+    pass "C40 refused, no qmd setup -> INFO skip (qmd is optional), no vec probe"
+else
+    fail "C40 refused, no qmd setup -> $(printf '%s' "$out" | grep -A1 C40) status=$(cat "$c40_t/status.json")"
+fi
+rm -rf "$c40_t"
+
 echo "== C40: qmd set up and answering, verdict from the real probe -> OK, no WARN =="
 c40_setup
 out="$(c40_run probeok)"
@@ -2093,6 +2386,47 @@ if grepq "$out" 'OK   C40-qmd-vec' && ! grepq "$out" 'WARN C40-qmd-vec' && grep 
     pass "C40 qmd up (real probe present) -> OK, no WARN"
 else
     fail "C40 qmd up -> $(printf '%s' "$out" | grep -A1 C40) status=$(cat "$c40_t/status.json")"
+fi
+rm -rf "$c40_t"
+
+echo "== C40: a refused connection where qmd is set up sends ONE alert per outage, re-armed once qmd answers (RED) =="
+c40_setup
+c40_run down >/dev/null; c40_run down >/dev/null
+c40_n1="$(grep -c . "$c40_t/sent")"
+c40_msg="$(head -n1 "$c40_t/sent")"
+c40_run probeok >/dev/null
+c40_run down >/dev/null
+c40_n2="$(grep -c . "$c40_t/sent")"
+c40_run iserror >/dev/null
+c40_run down >/dev/null
+c40_n3="$(grep -c . "$c40_t/sent")"
+c40_run empty204 >/dev/null
+c40_run down >/dev/null
+c40_n4="$(grep -c . "$c40_t/sent")"
+c40_run inithang >/dev/null
+c40_run down >/dev/null
+c40_n5="$(grep -c . "$c40_t/sent")"
+c40_run reset >/dev/null
+c40_run spawnerr >/dev/null
+c40_run down >/dev/null
+c40_n6="$(grep -c . "$c40_t/sent")"
+if [ "$c40_n1" = 1 ] && printf '%s' "$c40_msg" | grep -Fq 'cadence:qmd-outage qmd-outage: ' && printf '%s' "$c40_msg" | grep -Fq 'not answering' \
+    && grep -Fq 'qmd-outage' "$c40_t/home/.himmel/state/cadence-alerts.log" && [ "$c40_n2" = 2 ] && [ "$c40_n3" = 3 ] && [ "$c40_n4" = 4 ] && [ "$c40_n5" = 4 ] && [ "$c40_n6" = 4 ]; then
+    pass "C40 refused, qmd set up -> exactly one alert across two runs, a second after the daemon answered in between"
+else
+    fail "C40 outage alert -> after two refused runs: $c40_n1 sent (want 1), after recovery and a new outage: $c40_n2 (want 2), after a daemon that answered but failed its vec query and a third outage: $c40_n3 (want 3), after a status-reported empty 204 reply and a fourth outage: $c40_n4 (want 4), a status-reported timeout (not an answer) between the fourth and a fifth refused run: $c40_n5 (want 4, no second alert for one outage), after the real probes.js no-exchange details (rc=52 HTTP 000, rc=null HTTP unknown) and another refused run: $c40_n6 (want 4); first message [$c40_msg]"
+fi
+rm -rf "$c40_t"
+
+echo "== C40: a refused connection with no qmd setup, or a starting daemon, sends no alert =="
+c40_setup
+out_a="$(C40_QMD_SETUP=no c40_run down)"
+out_b="$(c40_run downstart)"
+if [ ! -s "$c40_t/sent" ] && grepq "$out_a" 'INFO C40-qmd-vec' && ! grepq "$out_a" 'WARN C40-qmd-vec' \
+    && grepq "$out_b" 'INFO C40-qmd-vec.*is starting' && ! grepq "$out_b" 'WARN C40-qmd-vec'; then
+    pass "C40 no qmd setup / daemon starting -> no alert"
+else
+    fail "C40 no-alert cases -> sent: $(cat "$c40_t/sent")"
 fi
 rm -rf "$c40_t"
 
@@ -2111,6 +2445,16 @@ else
 fi
 rm -rf "$c40_t"
 
+echo "== C40: status unreadable and the connection refused with no qmd setup -> INFO skip, no alert =="
+c40_setup
+out="$(C40_QMD_BIN="$c40_t/no-such-qmd" c40_run downfb)"
+if grepq "$out" 'INFO C40-qmd-vec.*qmd is optional' && ! grepq "$out" 'WARN C40-qmd-vec' && [ ! -s "$c40_t/sent" ]; then
+    pass "C40 fallback refused, no qmd setup -> INFO skip (qmd is optional), no alert"
+else
+    fail "C40 fallback refused, no qmd setup -> $(printf '%s' "$out" | grep -A1 C40) sent=$(cat "$c40_t/sent")"
+fi
+rm -rf "$c40_t"
+
 echo "== C40: foreign listener on the qmd port -> WARN, no vec probe =="
 c40_setup
 if ! c40_precond foreign; then fail "C40 foreign: precondition — stub did not answer init"
@@ -2120,6 +2464,45 @@ else
         pass "C40 foreign listener -> WARN, vec probe not sent to a non-qmd server"
     else
         fail "C40 foreign listener -> $(printf '%s' "$out" | grep -A1 C40)"
+    fi
+fi
+rm -rf "$c40_t"
+
+echo "== C40: curl seam absent -> INFO skip =="
+c40_setup
+out="$(PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_QMD_CURL="$c40_t/no-such-curl" CLAUDE_DIR="$c40_t/claude" HOME="$c40_t/home" bash "$DOC" --only C40 --no-color 2>&1)"
+if grepq "$out" 'INFO C40-qmd-vec' && ! grepq "$out" 'WARN C40-qmd-vec'; then
+    pass "C40 no curl -> INFO skip"
+else
+    fail "C40 no curl -> $(printf '%s' "$out" | grep -A1 C40)"
+fi
+rm -rf "$c40_t"
+
+echo "== C40: an unusable HIMMEL_DOCTOR_QMD_VEC_TIMEOUT falls back to 30 with one INFO naming it (curl -m 0 = no timeout = a hang) =="
+for c40_bad in 0 abc 1.5 -5 ''; do
+    c40_setup
+    if ! c40_precond ok; then fail "C40 timeout '$c40_bad': precondition — stub did not answer init"
+    else
+        out="$(HIMMEL_DOCTOR_QMD_VEC_TIMEOUT="$c40_bad" c40_run ok)"
+        if grep -qx 'vec m=30' "$c40_t/log" && grepq "$out" 'INFO C40-qmd-vec' \
+            && grepq "$out" -F "HIMMEL_DOCTOR_QMD_VEC_TIMEOUT='$c40_bad'" && grepq "$out" 'OK   C40-qmd-vec'; then
+            pass "C40 timeout '$c40_bad' -> probe bounded at 30s + INFO naming the rejected value"
+        else
+            fail "C40 timeout '$c40_bad' -> vec bound=[$(grep '^vec ' "$c40_t/log")] $(printf '%s' "$out" | grep -A1 C40)"
+        fi
+    fi
+    rm -rf "$c40_t"
+done
+
+echo "== C40: a valid positive-integer timeout passes through, no rejection INFO =="
+c40_setup
+if ! c40_precond ok; then fail "C40 timeout 7: precondition — stub did not answer init"
+else
+    out="$(HIMMEL_DOCTOR_QMD_VEC_TIMEOUT=7 c40_run ok)"
+    if grep -qx 'vec m=7' "$c40_t/log" && ! grepq "$out" -F 'HIMMEL_DOCTOR_QMD_VEC_TIMEOUT='; then
+        pass "C40 timeout 7 -> used as-is, silent"
+    else
+        fail "C40 timeout 7 -> vec bound=[$(grep '^vec ' "$c40_t/log")] $(printf '%s' "$out" | grep -A1 C40)"
     fi
 fi
 rm -rf "$c40_t"
@@ -2166,6 +2549,16 @@ c44d_run() {
         CLAUDE_DIR="$c44d_t/claude" HOME="$c44d_t/home" bash "$DOC" --only C45 --no-color 2>&1
 }
 
+echo "== C45-qmd-daemon: under the ceiling -> OK with RSS and uptime (RED) =="
+c44d_setup
+out="$(c44d_run '1048576 04:31:07 bun /x/dist/cli/qmd.js mcp --http --port 8181')"
+if grepq "$out" 'OK   C45-qmd-daemon' && grepq "$out" -F 'RSS 1024 MB' && grepq "$out" -F 'up 04:31:07' && ! grepq "$out" 'WARN C45-qmd-daemon'; then
+    pass "C45-qmd-daemon under ceiling -> OK naming RSS + uptime"
+else
+    fail "C45-qmd-daemon under ceiling -> $(printf '%s' "$out" | grep -A1 C45-qmd-daemon)"
+fi
+rm -rf "$c44d_t"
+
 echo "== C45-qmd-daemon: over the ceiling -> WARN naming RSS and the ceiling (RED) =="
 c44d_setup
 out="$(c44d_run '7340032 1-02:03:04 bun /x/dist/cli/qmd.js mcp --http --port 8181')"
@@ -2211,6 +2604,17 @@ c45b_run() {
 }
 
 if [ "$(uname -s)" = Linux ]; then
+echo "== C45-qmd-boot-unit: qmd live and the boot unit enabled -> OK =="
+c44d_setup; c45b_stub
+out="$(C45B_ENABLED=1 c45b_run)"
+if grepq "$out" 'OK   C45-qmd-boot-unit' && grepq "$out" -F 'qmd-daemon.service is enabled' && ! grepq "$out" 'WARN C45-qmd-boot-unit' \
+    && grepq "$(cat "$c44d_t/systemctl.log")" -F -- '--user is-enabled qmd-daemon.service'; then
+    pass "C45-qmd-boot-unit enabled -> OK, asked the user manager about qmd-daemon.service"
+else
+    fail "C45-qmd-boot-unit enabled -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
+fi
+rm -rf "$c44d_t"
+
 echo "== C45-qmd-boot-unit: qmd live and no boot unit -> WARN with the exact install command (RED) =="
 c44d_setup; c45b_stub
 out="$(c45b_run)"
@@ -2431,6 +2835,15 @@ c42_run() {
         bash "$DOC" --only C42 --no-color 2>&1
 }
 
+echo "== C42: healthy sweep (no output, rc 0) -> OK =="
+c42_stub 0
+out="$(c42_run)"
+if grepq "$out" 'OK   C42-sweep-health' && ! grepq "$out" 'WARN C42-sweep-health'; then
+    pass "C42 healthy -> OK"
+else
+    fail "C42 healthy -> $(printf '%s' "$out" | grep -A1 C42)"
+fi
+
 echo "== C42: three alarm lines -> one WARN per line, with the alarm text and a per-type remedy =="
 c42_stub 1 'LOST-COMMITS fix/x pr#12 ahead=3' 'STUCK /w/fix+y worktree has tracked changes since 2026-09-21T10:00Z' 'SWEEP-ERROR fix/z no merge base with origin/main -- unrelated history'
 out="$(c42_run)"
@@ -2442,6 +2855,24 @@ if [ "$n" = 3 ] && grepq "$out" -F 'LOST-COMMITS fix/x pr#12 ahead=3' && grepq "
     pass "C42 alarms -> 3 WARN lines (n=$n), remedies per type, no OK, no FAIL"
 else
     fail "C42 alarms -> n=$n: $(printf '%s' "$out" | grep -A1 C42)"
+fi
+
+echo "== C42: check could not run (rc 2) -> INFO, not a false-clean OK =="
+c42_stub 2
+out="$(c42_run)"
+if grepq "$out" 'INFO C42-sweep-health' && grepq "$out" -F 'could not run' && ! grepq "$out" 'OK   C42-sweep-health'; then
+    pass "C42 rc 2 -> INFO"
+else
+    fail "C42 rc 2 -> $(printf '%s' "$out" | grep -A1 C42)"
+fi
+
+echo "== C42: rc 1 with no alarm lines -> INFO, not a false-clean OK =="
+c42_stub 1
+out="$(c42_run)"
+if grepq "$out" 'INFO C42-sweep-health' && ! grepq "$out" 'OK   C42-sweep-health' && ! grepq "$out" 'WARN C42-sweep-health'; then
+    pass "C42 rc 1 + empty output -> INFO"
+else
+    fail "C42 rc 1 + empty output -> $(printf '%s' "$out" | grep -A1 C42)"
 fi
 
 echo "== C42: the REAL worktree.sh against a fixture repo with a stuck worktree -> WARN STUCK =="
@@ -2475,6 +2906,32 @@ else
 fi
 rm -rf "$t"
 
+echo "== C43: guard-wrapped rtk hook (rtk-hook-guard.sh) -> OK =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/c43-guarded.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }; mkdir -p "$t/claude"
+cat > "$t/claude/settings.json" <<'EOF'
+{ "mcpServers": {}, "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "bash \"/himmel/scripts/hooks/rtk-hook-guard.sh\"" } ] } ] } }
+EOF
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C43 --no-color 2>&1)"
+if grepq "$out" 'OK   C43-rtk-hook' && ! grepq "$out" 'WARN C43-rtk-hook'; then
+    pass "C43 guard-wrapped -> OK"
+else
+    fail "C43 guard-wrapped -> $(printf '%s' "$out" | grep -A1 C43)"
+fi
+rm -rf "$t"
+
+echo "== C43: no hooks at all -> OK =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/c43-nohooks.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }; mkdir -p "$t/claude"
+cat > "$t/claude/settings.json" <<'EOF'
+{ "mcpServers": {} }
+EOF
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C43,C46 --no-color 2>&1)"
+if grepq "$out" 'OK   C43-rtk-hook' && ! grepq "$out" 'WARN C43-rtk-hook'; then
+    pass "C43 no hooks -> OK"
+else
+    fail "C43 no hooks -> $(printf '%s' "$out" | grep -A1 C43)"
+fi
+rm -rf "$t"
+
 c46_proj="$(mktemp -d "${TMPDIR:-/tmp}/c46-proj.XXXXXX")" || { echo "FATAL: C46 setup mktemp failed" >&2; exit 1; }
 export HIMMEL_DOCTOR_PROJECT_CLAUDE_DIR="$c46_proj"
 echo "== C46: enabled-but-not-installed plugin -> WARN naming the file =="
@@ -2494,6 +2951,24 @@ if grepq "$out" 'WARN C46-plugin-enabled-missing' && grepq "$out" -F 'atlassian@
     pass "C46 enabled-but-missing -> WARN"; fi
 else
     fail "C46 enabled-but-missing -> $(printf '%s' "$out" | grep -A1 C46)"
+fi
+rm -rf "$t"
+
+echo "== C46: every enabled plugin installed -> OK =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/c46-ok.XXXXXX")" || { echo "FATAL: C46 setup mktemp failed" >&2; exit 1; }; mkdir -p "$t/claude" "$t/home" || { echo "FATAL: C46 setup mkdir failed" >&2; exit 1; }
+cat > "$t/claude/settings.json" <<'EOF'
+{ "enabledPlugins": { "kept@himmel": true, "atlassian@claude-plugins-official": false } }
+EOF
+cat > "$t/claude-stub" <<'EOF'
+#!/usr/bin/env bash
+echo '[{"id":"kept@himmel","scope":"user","enabled":true}]'
+EOF
+chmod +x "$t/claude-stub"
+out="$(HIMMEL_DOCTOR_CLAUDE_BIN="$t/claude-stub" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C46 --no-color 2>&1)"
+if grepq "$out" 'OK   C46-plugin-enabled-missing' && ! grepq "$out" 'WARN C46-plugin-enabled-missing'; then
+    pass "C46 all installed -> OK"
+else
+    fail "C46 all installed -> $(printf '%s' "$out" | grep -A1 C46)"
 fi
 rm -rf "$t"
 
@@ -2567,6 +3042,17 @@ else
 fi
 rm -rf "$t"
 
+echo "== C46: claude not resolvable -> INFO skip =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/c46-noclaude.XXXXXX")" || { echo "FATAL: C46 setup mktemp failed" >&2; exit 1; }; mkdir -p "$t/claude" "$t/home" || { echo "FATAL: C46 setup mkdir failed" >&2; exit 1; }
+echo '{ "enabledPlugins": { "x@y": true } }' > "$t/claude/settings.json"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C46 --no-color 2>&1)"
+if grepq "$out" 'INFO C46-plugin-enabled-missing' && ! grepq "$out" 'WARN C46-plugin-enabled-missing'; then
+    pass "C46 no claude -> INFO skip"
+else
+    fail "C46 no claude -> $(printf '%s' "$out" | grep -A1 C46)"
+fi
+rm -rf "$t"
+
 echo "== C46: project-local settings are read from the seam dir only =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/c46-seam.XXXXXX")" || { echo "FATAL: C46 setup mktemp failed" >&2; exit 1; }; mkdir -p "$t/claude" "$t/home" || { echo "FATAL: C46 setup mkdir failed" >&2; exit 1; }
 echo '{ "enabledPlugins": { "kept@himmel": true } }' > "$t/claude/settings.json"
@@ -2593,4 +3079,5 @@ rm -rf "$t" "$c46_proj"
 unset HIMMEL_DOCTOR_PROJECT_CLAUDE_DIR c46_proj
 
 
+rm -rf "${c40_t:-}"
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
