@@ -402,8 +402,16 @@ assert_deny "D3 cd into a globbed dir then cat a symlink denied" "directory chan
 BACKTICK_CD='cd `echo src` && cat to_gemini.json'
 assert_deny "D3 cd into a command substitution then cat a symlink denied" "directory change" \
     "$(mk_bash "$BACKTICK_CD" "$WT_ROOT")" "$WT_ENV"
-assert_allow "D3 control: cd into a quoted plain dir allowed" \
+assert_deny "D3 a backslash-spelled cd then cat a symlink denied" "directory change" \
+    "$(mk_bash '\cd src && cat to_gemini.json' "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 an attached -C operand then naming a symlink denied" ".gemini" \
+    "$(mk_bash "env -Csrc cat to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 a ~- directory shorthand denied" "directory change" \
+    "$(mk_bash "cd src; cd ..; cat ~-/to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 any quoting beside a directory change denied" "directory change" \
     "$(mk_bash 'cd "src" && cat a.txt' "$WT_ROOT")" "$WT_ENV"
+assert_allow "D3 control: quoting with no directory change allowed" \
+    "$(mk_bash 'cat "src/a.txt"' "$WT_ROOT")" "$WT_ENV"
 assert_allow "D3 control: cd into a subdir then cat a plain file allowed" \
     "$(mk_bash "cd src && cat a.txt" "$WT_ROOT")" "$WT_ENV"
 assert_allow "D3 control: git -C a subdir status allowed" \

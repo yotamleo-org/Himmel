@@ -358,28 +358,27 @@ check_own_worktree_cmd_tokens() {
     local -a bases=()
     in_own_worktree "$(lower_str "$cwd_real")" "" || return 0
     bases[0]="$cwd_real"
-    local raw="" dqs="" sqs=""
+    local scan="" dir_re="" unsafe_re=""
+    scan="${CMD_LINE//[\"\'\\]/}"
+    dir_re='(^|[^[:alnum:]_.-])((cd|pushd|chdir|--directory|--chdir|--work-tree|--cwd)([^[:alnum:]_.-]|$)|-C)'
+    unsafe_re=$'[^[:alnum:]_./~=:,+@% \t\n;&|<>()-]|~[+-]'
+    if [[ "$scan" =~ $dir_re ]] && [[ "$CMD_LINE" =~ $unsafe_re ]]; then
+        deny "a directory change with quoting, space, glob, escape or expansion from an own worktree cannot be resolved — fail closed"
+    fi
     toks="${CMD_LINE//[;&|<>=()]/ }"
-    toks="${toks//\`/ \$ }"
+    toks="${toks//\`/ }"
     set -f
     for tk in $toks; do
-        raw="$tk"
         tk="${tk//[\"\']/}"
         [ -n "$tk" ] || continue
+        case "$tk" in
+            -C?*) tk="${tk#-C}"; want_dir=1 ;;
+        esac
         if [ "$want_dir" -eq 1 ]; then
             case "$tk" in
                 --|-P|-L|-e|-@) continue ;;
             esac
             want_dir=0
-            dqs="${raw//[^\"]/}"
-            sqs="${raw//[^\']/}"
-            case "$raw" in
-                *[\\*?\[\{]*) dqs='"' ;;
-            esac
-            if [ $((${#dqs} % 2)) -ne 0 ] || [ $((${#sqs} % 2)) -ne 0 ]; then
-                set +f
-                deny "cannot resolve the directory change operand '$raw' (space, quote split, glob or escape) from an own worktree — fail closed"
-            fi
             n="${#bases[@]}"
             [ "$tk" != "-" ] || { set +f; deny "cd - from an own worktree has no known target — fail closed"; }
             i=0
