@@ -1216,7 +1216,7 @@ class TartVM(VM):
     def _wait_ssh(self, boot):
         deadline = time.monotonic() + boot
         ip = self._ip(wait=boot)
-        while True:
+        while time.monotonic() <= deadline:
             try:
                 with socket.create_connection((ip, 22), timeout=5) as s:
                     s.settimeout(5)
@@ -1225,9 +1225,8 @@ class TartVM(VM):
                     return banner
             except OSError:
                 pass
-            if time.monotonic() > deadline:
-                raise VMError(f"{self.vm} ({ip}) did not answer ssh within {boot}s")
             time.sleep(2)
+        raise VMError(f"{self.vm} ({ip}) did not answer ssh within {boot}s")
 
     def _lease(self, verb):
         return None
