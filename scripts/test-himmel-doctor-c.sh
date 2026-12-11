@@ -1019,6 +1019,10 @@ sed '2a\
 echo "skipping gate #12"; exit 0' "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
 out="$(c65_run C65_PROT=1)"
 if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub.*type\): commit-msg — '; then pass "C65 quoted hash before exit 0 -> FAIL"; else fail "C65 quoted hash -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+sed '2a\
+echo build\\ #12; exit 0' "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub.*type\): commit-msg — '; then pass "C65 escaped hash before exit 0 -> FAIL"; else fail "C65 escaped hash -> $(printf '%s' "$out" | grep -A1 C65)"; fi
 cp "$c65_t/commit-msg.bak" "$c65_t/r/.git/hooks/commit-msg"
 
 echo "== C65: a native pre-push that no longer runs the force-push gate -> FAIL naming only it (RED) =="

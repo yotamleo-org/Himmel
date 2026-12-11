@@ -4533,7 +4533,7 @@ c65_native_hook() {
     esac
     grep -qxF '# native invariant gate; lint hooks require pre-commit.' "$file" 2>/dev/null || return 1
     grep -qxF "gate=\"\$root/scripts/hooks/$gate\"" "$file" || return 1
-    ! sed -e '/^[[:space:]]*#/d' -e "/^[^\"']*[[:space:]]#/s/[[:space:]]#.*\$//" "$file" | grep -oE '(^|[;&|(){]|[[:space:]](then|else|do))[[:space:]]*exit([[:space:]]+[^[:space:];&|]+)?' | grep -qvE 'exit 1$' || return 1
+    ! sed -e '/^[[:space:]]*#/d' -e "/^[^\"'\\\\]*[[:space:]]#/s/[[:space:]]#.*\$//" "$file" | grep -oE '(^|[;&|(){]|[[:space:]](then|else|do))[[:space:]]*exit([[:space:]]+[^[:space:];&|]+)?' | grep -qvE 'exit 1$' || return 1
     grep -q "^bash \"\\\$gate\" \"\\\$@\"" "$file" || return 1
     grep -qxF "[ \"\$gate_rc\" -eq 0 ] && [ \"\$backup_rc\" -eq 0 ]" "$file" || return 1
     if [ "$hook" = pre-push ]; then
