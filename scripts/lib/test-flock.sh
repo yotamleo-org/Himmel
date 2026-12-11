@@ -3,7 +3,9 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-T="$(mktemp -d "${TMPDIR:-/tmp}/test-flock.XXXXXX")" || exit 2
+. "$HERE/himmel-tmp.sh" || exit 2
+tmp_root="$(himmel_tmp_root)" || exit 2
+T="$(mktemp -d "$tmp_root/test-flock.XXXXXX")" || exit 2
 HOLDER=""
 trap '[ -z "$HOLDER" ] || kill "$HOLDER" 2>/dev/null; rm -rf "$T"' EXIT
 fails=0
