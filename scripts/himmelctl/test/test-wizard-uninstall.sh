@@ -19,7 +19,8 @@ node_bin=$(command -v node)
 # shellcheck disable=SC1091
 . "$repo_root/scripts/lib/hermetic-path.sh"
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/wiz-uninst.XXXXXX") || exit 1
+_wu_tmp="${TMPDIR:-$HOME/himmel_tmp}"; _wu_tmp="${_wu_tmp%/}"
+work=$(mktemp -d "$_wu_tmp/wiz-uninst.XXXXXX") || exit 1
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 

@@ -58,7 +58,7 @@ scripts/upstreams/upstream-watch.sh'
 
 is_test_file() {
   case "$1" in
-    */test/*|*/tests/*|*/fixtures/*|*/test-*|test-*|*.test.*) return 0 ;;
+    */test/*|*/tests/*|*/fixtures/*|*/test-*|test-*|*.test.*|scripts/evidence/drivers/*) return 0 ;;
   esac
   return 1
 }
