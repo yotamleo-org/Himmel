@@ -129,7 +129,8 @@ mk_thread "judge-gem-1" antigravity gemini-4-carbon
 bash "$LAUNCH_RECORD" w1 bare antigravity-t3 judge "t3:judge-gem-1" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 out="$(wv w1 GO "$SHA_CODEX" judge-gem-1 antigravity gemini-4-carbon "$R1" --verify-route)"; rc=$?
 check "1. a verified T3 Antigravity GO is written (rc 0)" "$rc" 0
-check "1. ...and the verdict file exists" "$([ -f "$(written w1)" ] && echo yes || echo no)" yes
+v1="$(written w1)"
+check "1. ...and the verdict file exists" "${v1##*/}" judge.md
 check_trust w1 "$SHA_CODEX" 101 >/dev/null 2>&1; rc=$?
 check "1. ...and go_trust_verdict (go.sh --trust-reviewed) accepts it" "$rc" 0
 has "1. ...the signed header carries the route id" "$(cat "$(written w1)")" "route_id: $R1"
@@ -181,7 +182,8 @@ check "5. ...and nothing is written" "$(none_written w5)" none
 
 out="$(wv w7 NO-GO "$SHA_CODEX" judge-codex-5 codex gpt-6.2-sol "$R5" --verify-route)"; rc=$?
 check "7. a same-family NO-GO is still written (rc 0)" "$rc" 0
-check "7. ...and the veto file exists" "$([ -f "$(written w7)" ] && echo yes || echo no)" yes
+v7="$(written w7)"
+check "7. ...and the veto file exists" "${v7##*/}" judge.md
 
 jd="$(jdir judge-gem-1)" || exit 1
 printf 'checked diff at %s\n' "$SHA_CODEX" > "$jd/ev-w8.md"
