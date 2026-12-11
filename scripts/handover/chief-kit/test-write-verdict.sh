@@ -230,11 +230,11 @@ check "6b: a held lock refuses rc 5" "$rc" 5
 check "6b: nothing written under a held lock" "$(ls "$scope_dir/q9" | wc -l | tr -d ' ')" 0
 check "6b: the other writer's lock is left alone" "$([ -d "$scope_dir/q9/.write-verdict.lock" ] && echo yes || echo no)" yes
 contains "6b: an ownerless lock still prints the recovery line" "$out" "rm -r '$scope_dir/q9/.write-verdict.lock'"
-printf 'pid=999999 at=2026-10-07T00:00:00Z\n' > "$scope_dir/q9/.write-verdict.lock/owner"
+printf 'pid=99999999 at=2026-10-07T00:00:00Z\n' > "$scope_dir/q9/.write-verdict.lock/owner"
 rc=0; out=$(wv q9 NO-GO "$SHA_A" --evidence-file "$ev" 2>&1) || rc=$?
 check "6b: a lock with an owner refuses rc 5" "$rc" 5
-contains "6b: names the owner pid and time" "$out" "pid=999999 at=2026-10-07T00:00:00Z"
-contains "6b: says the owner is not running" "$out" "pid 999999 is not running"
+contains "6b: names the owner pid and time" "$out" "pid=99999999 at=2026-10-07T00:00:00Z"
+contains "6b: says the owner is not running" "$out" "pid 99999999 is not running"
 contains "6b: prints the recovery line" "$out" "rm -r '$scope_dir/q9/.write-verdict.lock'"
 
 contains "7: writer session stamped" "$(cat "$f1")" "writer-session: sess-4689"
