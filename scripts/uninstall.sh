@@ -1832,6 +1832,24 @@ EOF
     rm -f "$_cron_err"
   fi
   [ "$_found" -eq 0 ] && [ "$_query_failed" -eq 0 ] && echo "  no matching scheduled jobs found."
+  _tmp_reap="$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh"
+  if [ -f "$_tmp_reap" ] && command -v crontab >/dev/null 2>&1; then
+    if ! LC_ALL=C crontab -l 2>/dev/null | grep -qE '# HIMMEL-TmpReap$'; then
+      echo "  no HIMMEL-TmpReap cron row; nothing to disarm."
+    else
+      if [ "$DRY_RUN" -eq 1 ]; then
+        _tmp_reap_out=$(bash "$_tmp_reap" disarm --dry-run 2>&1)
+      else
+        _tmp_reap_out=$(bash "$_tmp_reap" disarm 2>&1)
+      fi
+      _tmp_reap_rc=$?
+      printf '%s\n' "$_tmp_reap_out" | sed 's/^/  /'
+      if [ "$_tmp_reap_rc" -ne 0 ]; then
+        echo "  WARN: tmp-reap-cadence disarm failed (rc=$_tmp_reap_rc) — the HIMMEL-TmpReap cron row may remain." >&2
+        fail_step "[3/8] scheduled jobs: could not disarm HIMMEL-TmpReap"
+      fi
+    fi
+  fi
 fi
 for _ix_cad in "$_ix_cadence_pipeline" "$_ix_cadence_qmd" "$_ix_cadence_graphmap" "$_ix_cadence_graphchoices" "$_ix_graph_choices_graphs"; do
   case "$_ix_cad" in

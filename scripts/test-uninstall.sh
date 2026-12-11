@@ -254,6 +254,56 @@ else
 fi
 
 mk_state
+STUB_TR="$TMP/stub-tmpreap"
+mkdir -p "$STUB_TR"
+link_hermetic_tool stat "$STUB_TR"
+CRON_FILE="$TMP/cron-file"
+printf '%s\n' '15 4 * * * unrelated-job' > "$CRON_FILE"
+cat > "$STUB_TR/crontab" <<STUB_EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = "-l" ]; then
+  [ -s "$CRON_FILE" ] || { echo 'no crontab for fakeuser' >&2; exit 1; }
+  cat "$CRON_FILE"
+  exit 0
+fi
+if [ "\${1:-}" = "-" ]; then
+  cat > "$CRON_FILE"
+  exit 0
+fi
+exit 1
+STUB_EOF
+cat > "$STUB_TR/atq" <<'STUB_EOF'
+#!/usr/bin/env bash
+exit 0
+STUB_EOF
+chmod +x "$STUB_TR/atq" "$STUB_TR/crontab"
+arm_out=$(PATH="$STUB_TR:$HBIN" bash "$(dirname "$CLI")/luna/tmp-reap-cadence.sh" arm 2>&1); arm_rc=$?
+assert_rc "12628: real tmp-reap-cadence arm exits 0" 0 "$arm_rc"
+if grep -qE '# HIMMEL-TmpReap$' "$CRON_FILE"; then
+    echo "PASS 12628: arm installed the HIMMEL-TmpReap row"
+else
+    echo "FAIL 12628: arm left no HIMMEL-TmpReap row (arm: $arm_out)"; FAILED=$((FAILED + 1))
+fi
+out=$(TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_TR:$HBIN" \
+    bash "$CLI" --purge-state --yes --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
+assert_rc "12628: uninstall after arm exits 0" 0 "$rc"
+if grep -q 'HIMMEL-TmpReap' "$CRON_FILE"; then
+    echo "FAIL 12628: HIMMEL-TmpReap row survives uninstall"; FAILED=$((FAILED + 1))
+else
+    echo "PASS 12628: no HIMMEL-TmpReap row after uninstall"
+fi
+if grep -qF 'unrelated-job' "$CRON_FILE"; then
+    echo "PASS 12628: unrelated cron row survives uninstall"
+else
+    echo "FAIL 12628: unrelated cron row lost (crontab: $(cat "$CRON_FILE"))"; FAILED=$((FAILED + 1))
+fi
+out=$(TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_TR:$HBIN" \
+    bash "$CLI" --purge-state --yes --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
+assert_rc "12628: re-running uninstall with the row already absent exits 0" 0 "$rc"
+assert_has "12628: re-run says the row is not armed" "no HIMMEL-TmpReap cron row" "$out"
+assert_not_has "12628: re-run does not WARN about the disarm" "disarm failed" "$out"
+
+mk_state
 printf '99999999\n' > "$BRIDGE/supervisor.pid"
 STUB_BUN="$TMP/stub-bun"
 mkdir -p "$STUB_BUN"
