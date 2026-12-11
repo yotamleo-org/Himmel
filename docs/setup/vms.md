@@ -686,6 +686,8 @@ bash 3.2 check. Snapshot the guest after this step if every run needs the tools.
    ```bash
    ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip tahoe-vanilla)" 'sync; sudo shutdown -h now'
    ```
+   Wait until `tart list` shows `tahoe-vanilla` as `stopped`. If it still shows `running` after a
+   minute, run `tart stop tahoe-vanilla`.
 4. For the dev golden, `tart clone tahoe-vanilla tahoe-dev-base` (it inherits the key), boot it
    with `tart run --no-graphics tahoe-dev-base &`, SSH in as `admin` with that key, and install
    Homebrew non-interactively. The Homebrew installer installs the Xcode command line tools
@@ -699,7 +701,9 @@ bash 3.2 check. Snapshot the guest after this step if every run needs the tools.
    NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
    echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
    ```
-   Then shut the guest down from inside it: `sync; sudo shutdown -h now`.
+   Then shut the guest down from inside it: `sync; sudo shutdown -h now`. Wait until `tart list`
+   shows `tahoe-dev-base` as `stopped`. If it still shows `running` after a minute, run
+   `tart stop tahoe-dev-base`. Do not use the golden before it has stopped.
 
 `vmsdk.py` logs in as `admin` with `~/.ssh/tart_vm_ed25519` (`HIMMEL_TART_KEY` points
 elsewhere). Once you have turned off password login, the `admin` password no longer works over
