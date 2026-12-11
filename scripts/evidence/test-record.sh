@@ -618,7 +618,8 @@ case "$out" in *new*added-one*moved-one*"const a"*) echo "EVIDENCE-CLAIM holds" 
         case "$m" in */shm) [ -w "$m" ] && shm="$m" ;; esac
     done
     V20=""
-    [ -z "$shm" ] || V20="$(mktemp -d "$shm/rv20.XXXXXX")" || V20="" # prim-ok: test-owned fixture dir, removed below
+    [ -z "$shm" ] || V20="$shm/rv20.$$"
+    [ -z "$V20" ] || mkdir "$V20" || V20=""
     if [ -n "$V20" ]; then
         mkdir -p "$SUITE/v20bin"
         printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >> "%s/bwrap.argv"\nexec /usr/bin/bwrap "$@"\n' "$SUITE" > "$SUITE/v20bin/bwrap"; chmod +x "$SUITE/v20bin/bwrap"

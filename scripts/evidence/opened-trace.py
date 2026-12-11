@@ -72,7 +72,6 @@ class Trace:
         return fd
 
     def scan(self, top):
-        """Return the directories and the files at and under <dir>/<top>, never through a symlink."""
         dirs, files, stack = [], [], [top]
         while stack:
             rel = stack.pop()
