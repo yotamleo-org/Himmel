@@ -15,7 +15,7 @@ bad=""
 
 shown() {
     local t
-    t="$(cat "$1" 2>/dev/null)"
+    t="$(cat "$1" 2>/dev/null)" # read-sink-ok: only called on the two unit files this driver wrote in its own scratch dir
     if [ -z "$t" ]; then echo "EMPTY"; else printf '%s' "${t%%$'\n'*}"; fi
 }
 
