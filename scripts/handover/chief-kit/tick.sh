@@ -51,7 +51,7 @@ tick_section_refresh() {
     tried="$(stat -c %Y "$base.tried" 2>/dev/null)" || tried=0  # gnu-ok: chief kit is Linux-only; swallow-ok: never tried reads old
     [ $(( $(date +%s) - ${tried:-0} )) -ge "$gap" ] || return 0
     touch "$base.tried"
-    pid="$(tick_detach setsid -w "$HIMMEL_FLOCK_BIN" -n -E 75 "$base.lock" bash -c "$@")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the cache; gnu-ok: chief kit is Linux-only
+    pid="$(tick_detach setsid -w flock -n -E 75 "$base.lock" bash -c "$@")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the cache; gnu-ok: chief kit is Linux-only
     wait_s="${TICK_SECTION_WAIT:-3}"; case "$wait_s" in '' | *[!0-9]*) wait_s=3 ;; esac
     tick_now_s
     end=$(( tick_now + wait_s ))
@@ -69,8 +69,6 @@ tick_wait_gap=$((10#$tick_wait_gap))
 if . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR USER_SLUG 2>/dev/null || true; fi
 # shellcheck source=../../lib/handover-path.sh
 . "$HERE/../../lib/handover-path.sh"
-# shellcheck source=../../lib/flock.sh
-. "$HERE/../../lib/flock.sh" || exit 2
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
 JQ_W='def W: .workers;'
@@ -859,7 +857,7 @@ pool_stale_file() {
 pool_stale_serialized() {
     local doc="$1" repo="$2" file="$3" out="" holds=""
     shift 3
-    if mkdir -p "${file%/*}" 2>/dev/null && { exec 7>>"$file.lock"; } 2>/dev/null && himmel_flock -w "$(tick_bound 20)" 7; then  # prim-ok: a per-stale-file lock held for one producer run and its save; gnu-ok: chief kit is Linux-only
+    if mkdir -p "${file%/*}" 2>/dev/null && { exec 7>>"$file.lock"; } 2>/dev/null && flock -w "$(tick_bound 20)" 7; then  # prim-ok: a per-stale-file lock held for one producer run and its save; gnu-ok: chief kit is Linux-only
         [ "$#" -eq 0 ] || holds="$(timeout -k 2 "$(tick_bound 40)" bash "$HERE/tick.sh" "$@" 7>&- 2>/dev/null | sed -n 's/^pool-holds=/&/p')"  # gnu-ok: chief kit is Linux-only; swallow-ok: a failed step leaves no holds file, which pool_dispositions reads as unchecked
         case "$holds" in '' | 'pool-holds=?') [ "$#" -eq 0 ] || rm -f "$(pool_holds_file "$doc")" ;; esac
         out="$(timeout -k 2 "$(tick_bound 40)" bash "$HERE/tick.sh" --pool-stale --doc "$doc" --repo "$repo" --prior "$file" 7>&- 2>/dev/null)" || out=""  # gnu-ok: chief kit is Linux-only; swallow-ok: a failed read reads skip
@@ -3716,7 +3714,7 @@ if [ "${DEPENDABOT_AUTOLAND:-off}" = on ] && [ -f "$REPO/scripts/cr/dependabot-g
     if [ "$dbot_age" -ge "$dbot_gap" ] && mkdir -p "$dbot_dir" 2>/dev/null && touch "$dbot_base.stamp" 2>/dev/null; then
         dbot_tmp="$dbot_base.log.$$"
         # shellcheck disable=SC2016  # $1..$3 expand in the inner shell, not here
-        tick_detach bash -c 'cd "$1" || exit 0; setsid nohup "$4" -n -E 75 "$2.lock" bash "$1/scripts/cr/dependabot-go.sh" --sweep >"$3" 2>&1; case $? in 0) mv -f "$3" "$2.log" ;; 75) rm -f "$3" ;; *) mv -f "$3" "$2.err" ;; esac' _ "$REPO" "$dbot_base" "$dbot_tmp" "$HIMMEL_FLOCK_BIN" >/dev/null  # prim-ok: Linux-only nonblocking lock; a per-pid tmp log, and only the tick reads the log
+        tick_detach bash -c 'cd "$1" || exit 0; setsid nohup flock -n -E 75 "$2.lock" bash "$1/scripts/cr/dependabot-go.sh" --sweep >"$3" 2>&1; case $? in 0) mv -f "$3" "$2.log" ;; 75) rm -f "$3" ;; *) mv -f "$3" "$2.err" ;; esac' _ "$REPO" "$dbot_base" "$dbot_tmp" >/dev/null  # prim-ok: Linux-only nonblocking lock; a per-pid tmp log, and only the tick reads the log
         dbot_summary="$dbot_summary,run"
     fi
 fi
@@ -3855,7 +3853,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
         [ -z "$WORKERS_FROM" ] || pd_args+=(--workers-from "$WORKERS_FROM")
         # shellcheck disable=SC2016  # the inner script expands its own positional arguments
         pd_script='cc="${2%.rows}.closecand"; if timeout -k 2 300 bash "$1" "${@:7}" >"$2.$$" 2>/dev/null && rm -f "$cc" && mv -f "$2.$$" "$2"; then printf "%s\n" "$3" >"${2%.rows}.fp"; timeout -k 2 60 python3 -I -c "$4" "$2" "$5" "$6" >"$cc.$$" 2>/dev/null && mv -f "$cc.$$" "$cc"; rm -f "$cc.$$"; fi; rm -f "$2.$$"'
-        pd_pid="$(tick_detach setsid -w "$HIMMEL_FLOCK_BIN" -n -E 75 "$pd_base.lock" bash -c "$pd_script" _ "$HERE/next-dispatchable.sh" "$pd_base.rows" "$pd_fp" "$close_cand_py" "$pr_repo" "$HERE/../../lib" "${pd_args[@]}")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the snapshot; gnu-ok: chief kit is Linux-only
+        pd_pid="$(tick_detach setsid -w flock -n -E 75 "$pd_base.lock" bash -c "$pd_script" _ "$HERE/next-dispatchable.sh" "$pd_base.rows" "$pd_fp" "$close_cand_py" "$pr_repo" "$HERE/../../lib" "${pd_args[@]}")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the snapshot; gnu-ok: chief kit is Linux-only
         pd_wait="${TICK_POOL_WAIT:-10}"; case "$pd_wait" in '' | *[!0-9]*) pd_wait=10 ;; esac
         pd_wait="$(tick_bound "$pd_wait")"
         tick_now_s
@@ -3953,7 +3951,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
         case "$board_ran" in '' | *[!0-9]*) board_ran=0 ;; esac
         if [ $(( $(date +%s) - board_ran )) -ge 120 ] && touch "$board_lock" 2>/dev/null; then
             # shellcheck disable=SC2016  # $1..$5 expand in the inner shell, not here
-            tick_detach bash -c 'setsid nohup "$6" -n -E 75 "$1" node "$2" --doc "$3" --repo "$4" ${5:+--workers "$5"} >/dev/null 2>&1' _ "$board_lock" "$HERE/board.mjs" "$console_doc" "$REPO" "$WORKERS" "$HIMMEL_FLOCK_BIN" >/dev/null  # prim-ok: Linux-only nonblocking lock; the output is the board json itself
+            tick_detach bash -c 'setsid nohup flock -n -E 75 "$1" node "$2" --doc "$3" --repo "$4" ${5:+--workers "$5"} >/dev/null 2>&1' _ "$board_lock" "$HERE/board.mjs" "$console_doc" "$REPO" "$WORKERS" >/dev/null  # prim-ok: Linux-only nonblocking lock; the output is the board json itself
         fi
     fi
 fi
@@ -4008,12 +4006,12 @@ if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
             :
         else
             if [ -z "$(find "$wts_prs.tmp" -mmin -15 2>/dev/null)" ]; then
-                tick_detach "$HIMMEL_FLOCK_BIN" -n "$wts_prs.lock" bash -c "timeout -k 5 900 bash \"\$1\" pr-cache >\"\$2.tmp\" 2>/dev/null && mv \"\$2.tmp\" \"\$2\"" _ "$REPO/scripts/worktree.sh" "$wts_prs" >/dev/null  # prim-ok: Linux-only nonblocking refresh  # gnu-ok: console kit is Linux-only
+                tick_detach flock -n "$wts_prs.lock" bash -c "timeout -k 5 900 bash \"\$1\" pr-cache >\"\$2.tmp\" 2>/dev/null && mv \"\$2.tmp\" \"\$2\"" _ "$REPO/scripts/worktree.sh" "$wts_prs" >/dev/null  # prim-ok: Linux-only nonblocking refresh  # gnu-ok: console kit is Linux-only
             fi
             exit 0
         fi
         exec 8>>"$wts_stamp.lock" || exit 0
-        himmel_flock -n 8 || exit 0  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
+        flock -n 8 || exit 0  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
         if [ -e "$wts_stamp" ] && [ -n "$(find "$wts_stamp" -mmin -60)" ]; then exit 0; fi
         touch "$wts_stamp" || exit 0
         wts_bound="$(tick_bound 60)"
@@ -5167,7 +5165,7 @@ if [ "$burn" -eq 1 ]; then
     [ -n "$burn_summary" ] || burn_summary=none
 fi
 
-if [ -n "$ciguard_base" ] && himmel_flock -n "$ciguard_base.lock" mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" 2>/dev/null; then  # prim-ok: nonblocking, a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only; swallow-ok: nothing queued is the normal quiet tick
+if [ -n "$ciguard_base" ] && flock -n "$ciguard_base.lock" mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" 2>/dev/null; then  # prim-ok: nonblocking, a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only; swallow-ok: nothing queued is the normal quiet tick
     ciguard_alerts="$(grep '^ALERT [a-z0-9-]*=' "$ciguard_base.alerts.$$" || true)"  # swallow-ok: an empty queue prints nothing
     rm -f "$ciguard_base.alerts.$$"
 fi

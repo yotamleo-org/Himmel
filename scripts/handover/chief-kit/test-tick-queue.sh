@@ -13,7 +13,6 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../lib/flock.sh" || exit 1
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
@@ -46,7 +45,7 @@ tick_q() {
     env -u WORKERS_FROM NEXT_DISPATCH_MIRROR="$TM" TICK_STATE_DIR="$TS" REPO="$tq/repo" TICK_POOL_WAIT="${TQ_WAIT:-0}" \
         TICK_POOL_MIN_SECS="${TQ_MIN:-99999}" TOKEN='' bash "$kit/tick.sh" --doc "$TQDOC" "$@" 2>/dev/null
 }
-settle() { for l in "$TS"/tick-pool-*.lock; do [ ! -e "$l" ] || himmel_flock -w 60 "$l" true; done; }
+settle() { for l in "$TS"/tick-pool-*.lock; do [ ! -e "$l" ] || flock -w 60 "$l" true; done; }
 after_fp() { printf '%s\n' "$1" | sed -n '/^board-fp=/,$p' | tail -n +2; }
 fp_of() { printf '%s\n' "$1" | sed -n 's/^board-fp=//p'; }
 board_of() { printf '%s\n' "$1" | grep -m1 '^TICK ' | grep -oE '(^| )board=[^ ]*' | tr -d ' '; }
