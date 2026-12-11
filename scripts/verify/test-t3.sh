@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-t3.sh - T0 checks for the T3 harness: path matching, queue batching, the macOS 2-VM cap, the canary-only .env, Arch-first VM choice, the frozen artifact schema and the inventory verdict. Touches no real VM.
 # Usage: bash scripts/verify/test-t3.sh
-# Exit: 0 all passed; 1 a check failed. The real VM proof is the lifecycle run quoted in the PR, not this file.
+# Exit: 0 all passed; 1 a check failed.
 # shellcheck disable=SC2016
 set -uo pipefail
 

@@ -1,30 +1,24 @@
 # t3-paths.txt - the T3 (clean-room VM) scope: a change that touches one of these
-# paths needs a t3.json artifact, because only a fresh install / OS boundary proves it.
+# paths needs a t3.json artifact.
 # One extended regex per line, matched with `grep -E` against repo-relative paths.
 # Blank lines and lines starting with # are ignored. Read by t3-batch.sh (match, enqueue).
 
-# installers
 (^|/)install[^/]*\.sh$
 ^scripts/install/
 ^scripts/himmelctl/
 ^scripts/machine-setup/
 ^scripts/uninstall\.sh$
 
-# upgrade path
 (^|/)[^/]*upgrade[^/]*\.(sh|mjs|js|py)$
 ^scripts/vm/upgrade-path-
 
-# keyring
 (^|/)[^/]*keyring[^/]*$
 
-# launchd / plist (macOS)
 \.plist$
 (^|/)launchd/
 ^scripts/macos/
 
-# systemd units (Linux)
 \.(service|timer|socket|path)$
 (^|/)systemd/
 
-# this harness: editing the T3 scope or runner is itself a T3 change
 ^scripts/verify/t3-
