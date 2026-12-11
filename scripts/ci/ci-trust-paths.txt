@@ -21,7 +21,6 @@
 ^scripts/lanes/route\.mjs$
 ^scripts/(cr/set-impl-family|t3/impl-family-sweep)\.sh$
 
-# The live-verification gate: its recorder and gate scripts, its mode and path files, and the ledger readers a waiver rests on.
 ^scripts/evidence/[^/]+$
 ^scripts/verify/
 ^scripts/handover/chief-kit/owe\.sh$
