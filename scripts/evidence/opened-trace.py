@@ -4,7 +4,10 @@
 Prints READY once every directory under <dir> is watched. On SIGTERM it writes
 <out-file>: sorted, unique, <dir>-relative paths of the regular files opened (an
 exec is an open; a stat is not). A queue overflow or a failed watch exits 2 and
-writes no file, so a partial list never exists. It exits 2 unless its parent is
+writes no file, so a partial list never exists. A path is the one the file had at
+startup, even after its directory is renamed; a file the driver created and removed
+is not listed. A directory the driver recreates over tree files is a new inode that
+a late watch could miss, so it exits 2 too. It exits 2 unless its parent is
 <recorder-pid>; the kernel kills it when that parent exits, so it never outlives
 the recorder. OPENED_TRACE_TEST_OVERFLOW=1
 takes the overflow path on the first event; the kernel queue cap is a root-only
@@ -48,6 +51,7 @@ class Trace:
         self.root = root
         self.wds = {}
         self.opened = set()
+        self.tree_dirs = set()
         self.test_overflow = os.environ.get("OPENED_TRACE_TEST_OVERFLOW") == "1"
         self.libc = ctypes.CDLL(None, use_errno=True)
         if self.libc.prctl(PR_SET_PDEATHSIG, signal.SIGKILL) != 0 or os.getppid() != recorder:
@@ -126,7 +130,9 @@ class Trace:
             if rel and err == errno.ENOENT:
                 return
             die("watch failed, errno %d" % err)
+        new = wd not in self.wds
         self.wds.setdefault(wd, rel)
+        return new
 
     def read_events(self):
         try:
@@ -153,7 +159,8 @@ class Trace:
                 if mask & IN_ISDIR:
                     if mask & (IN_CREATE | IN_MOVED_TO):
                         for d in self.scan(rel)[0]:
-                            self.watch(d)
+                            if self.watch(d) and d in self.tree_dirs:
+                                die("a directory holding tree files was recreated")
                 elif mask & IN_OPEN:
                     self.opened.add(rel)
 
@@ -166,6 +173,10 @@ def main():
 
     dirs, files = trace.scan(b"")
     tree = {f for f in files if is_regular(trace.path(f))}
+    for f in tree:
+        while b"/" in f:
+            f = os.path.dirname(f)
+            trace.tree_dirs.add(f)
     for d in dirs:
         trace.watch(d)
         trace.discard()

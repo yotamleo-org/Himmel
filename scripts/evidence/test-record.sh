@@ -556,6 +556,21 @@ mkdir -p "$SUITE/wrongpid"
 python3 -I "$ROOT/scripts/evidence/opened-trace.py" "$SUITE/wrongpid" "$SUITE/wrongpid.out" 1 > "$SUITE/wrongpid.ready" 2>/dev/null; wp_rc=$?
 if [ "$wp_rc" -ne 0 ] && ! grep -qx READY "$SUITE/wrongpid.ready"; then pass "(R-v5) a tracer whose parent is not the named recorder refuses to start"; else bad "(R-v5) wrong recorder pid rc=$wp_rc"; fi
 
+trace_run() {
+    local d="$SUITE/$1"
+    mkdir -p "$d/tree"
+    ( cd "$d/tree" && eval "$2" )
+    bash -c 'python3 -I "$1" "$2/tree" "$2/out" "$$" > "$2/ready" 2>/dev/null & tp=$!; n=0; until grep -qx READY "$2/ready" || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done; ( cd "$2/tree" && eval "$3" ) >/dev/null 2>&1; kill -TERM "$tp" 2>/dev/null; wait "$tp"; echo $? > "$2/rc"' _ "$ROOT/scripts/evidence/opened-trace.py" "$d" "$3"
+}
+trace_run rn 'mkdir a; echo x > a/f' 'mv a b; cat b/f'
+if [ "$(cat "$SUITE/rn/rc")" = 0 ] && [ "$(cat "$SUITE/rn/out" 2>/dev/null)" = "a/f" ]; then pass "(R-v5) a file opened under a renamed directory is listed at its extracted-tree path"; else bad "(R-v5) rename rc=$(cat "$SUITE/rn/rc") out=$(cat "$SUITE/rn/out" 2>/dev/null)"; fi
+trace_run rb 'mkdir a; echo x > a/f' 'mv a b; mv b a; cat a/f'
+if [ "$(cat "$SUITE/rb/rc")" = 0 ] && [ "$(cat "$SUITE/rb/out" 2>/dev/null)" = "a/f" ]; then pass "(R-v5) a directory renamed away and back is the same watch, not a recreation"; else bad "(R-v5) rename back rc=$(cat "$SUITE/rb/rc") out=$(cat "$SUITE/rb/out" 2>/dev/null)"; fi
+trace_run rc 'mkdir a; echo x > a/f' 'rm -rf a; mkdir a; echo y > a/f; cat a/f'
+if [ "$(cat "$SUITE/rc/rc")" != 0 ] && [ ! -e "$SUITE/rc/out" ]; then pass "(R-v5) a directory recreated over tree files refuses the trace instead of racing its watch"; else bad "(R-v5) recreate rc=$(cat "$SUITE/rc/rc") out=$(cat "$SUITE/rc/out" 2>/dev/null)"; fi
+trace_run gd 'mkdir a; echo x > a/f' 'cat a/f; rm a/f; echo g > a/gen.py; cat a/gen.py; rm a/gen.py'
+if [ "$(cat "$SUITE/gd/rc")" = 0 ] && [ "$(cat "$SUITE/gd/out" 2>/dev/null)" = "a/f" ]; then pass "(R-v5) a tree file the driver deleted stays listed; a file it created and deleted is not"; else bad "(R-v5) deleted rc=$(cat "$SUITE/gd/rc") out=$(cat "$SUITE/gd/out" 2>/dev/null)"; fi
+
 if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ] && [ "$sb_ok" -eq 1 ]; then
     seed
     set_driver 'echo done'
