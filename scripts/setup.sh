@@ -46,6 +46,7 @@ setup_shell_rc() {
   case "$(basename "${SHELL:-}")" in
     zsh) echo '~'/.zshrc ;;
     bash) echo '~'/.bashrc ;;
+    fish) echo '~'/.config/fish/config.fish ;;
     *) echo '~'/.profile ;;
   esac
 }

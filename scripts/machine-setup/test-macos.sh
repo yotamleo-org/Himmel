@@ -46,7 +46,8 @@ rm -rf "$t" "$t4"
 setup_rc() { SHELL="$1" bash -c "$(sed -n '/^setup_shell_rc() {/,/^}/p' "$REPO_ROOT/scripts/setup.sh"); setup_shell_rc"; }
 if [ "$(setup_rc /bin/zsh)" = '~'/.zshrc ]; then pass "setup.sh names ~/.zshrc for zsh"; else fail "setup.sh zsh rc: $(setup_rc /bin/zsh)"; fi
 if [ "$(setup_rc /bin/bash)" = '~'/.bashrc ]; then pass "setup.sh names ~/.bashrc for bash"; else fail "setup.sh bash rc: $(setup_rc /bin/bash)"; fi
-if [ "$(setup_rc /usr/bin/fish)" = '~'/.profile ] && [ "$(setup_rc '')" = '~'/.profile ]; then pass "setup.sh falls back to a pasteable ~/.profile for other or unset shells"; else fail "setup.sh fallback rc: $(setup_rc /usr/bin/fish)"; fi
+if [ "$(setup_rc /usr/bin/fish)" = '~'/.config/fish/config.fish ]; then pass "setup.sh names fish's config.fish for fish"; else fail "setup.sh fish rc: $(setup_rc /usr/bin/fish)"; fi
+if [ "$(setup_rc /bin/dash)" = '~'/.profile ] && [ "$(setup_rc '')" = '~'/.profile ]; then pass "setup.sh falls back to a pasteable ~/.profile for other or unset shells"; else fail "setup.sh fallback rc: $(setup_rc /bin/dash)"; fi
 if grep -q 'add to ~/.bashrc' "$REPO_ROOT/scripts/setup.sh"; then fail "setup.sh still hardcodes ~/.bashrc in the PATH hint"; else pass "setup.sh PATH hint is shell-aware"; fi
 
 t2="$(mktemp -d "${TMPDIR:-/tmp}/test-macos-brew.XXXXXX")"; bin2="$t2/bin"; brewlog="$t2/brew.log"; mkdir -p "$bin2"
