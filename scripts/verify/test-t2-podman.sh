@@ -35,6 +35,11 @@ image_key() {
         | sha256sum | cut -c1-12
 }
 
+if [ "$(uname -s)" != Linux ]; then
+    echo "SKIP: test-t2-podman needs Linux (the runner refuses any other host)"
+    finish
+fi
+
 mkdir -p "$work/stubbin" || exit 1
 cat > "$work/stubbin/podman" <<'STUB'
 #!/usr/bin/env bash
@@ -140,6 +145,19 @@ if [ "$rc" = 1 ] && grep -Eq '^T2 ubuntu FAIL doctor [0-9]+s$' "$work/crash.log"
 else
     cat "$work/crash.log" "$work/crash.err" >&2
     bad "a crashed doctor passed (rc=$rc)"
+fi
+
+fixture "$work/refs" || exit 1
+first_ref="$(git -C "$work/refs" rev-parse HEAD)"
+printf 'later\n' > "$work/refs/second.txt"
+git -C "$work/refs" add second.txt && git -C "$work/refs" -c core.hooksPath=/dev/null commit -qm second || exit 1
+HIMMEL_VERIFY_DIR="$work/v-refs" bash "$t2" --ref "$first_ref" --src "$work/refs" --distro ubuntu \
+    --cmd 'test -e /src/tracked.txt && test ! -e /src/second.txt && echo T2-REF-OLD' >"$work/refs.log" 2>&1
+if grep -qx 'T2-REF-OLD' "$work/refs.log" && [ -e "$work/v-refs/$first_ref/t2-ubuntu-custom.json" ]; then
+    ok "--ref stages the named commit, not HEAD"
+else
+    cat "$work/refs.log" >&2
+    bad "--ref did not stage the named commit"
 fi
 
 fixture "$work/t22" || exit 1
