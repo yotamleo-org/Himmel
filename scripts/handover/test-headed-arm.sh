@@ -1124,7 +1124,7 @@ run_scan_case() {
   mk_count_pgrep "$dir" "$call" "$result"
   HEADED_ARM_OUTCOME_FILE="$dir/outcome" run_headed_arm "$dir" "$REPO" "$name" "doc30.md" "$dir/signal-never" "$PAST" >/dev/null 2>&1 || rc=$?
   outcome="$(cat "$dir/outcome" 2>/dev/null || true)"
-  check "11271 $row: status, outcome word and pgrep calls" "$rc|$outcome|$(wc -l < "$dir/pgrep-calls")" "$expected|$call"
+  check "11271 $row: status, outcome word and pgrep calls" "$rc|$outcome|$(wc -l < "$dir/pgrep-calls" | tr -d ' ')" "$expected|$call"
   contains "11271 $row: log names the scan result" "$(cat "$dir/log")" "$log_text"
   check "11271 $row: konsole never invoked" "$([ ! -e "$dir/record" ] && echo yes)" "yes"
   if [ "$call" -eq 3 ]; then

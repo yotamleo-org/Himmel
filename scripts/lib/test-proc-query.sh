@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Promise: with /proc unavailable (macOS) a live process's parent, start, command and cwd are still read, and a gone pid is not.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export PROC_QUERY_PORTABLE=1
+# shellcheck source=scripts/lib/proc-query.sh
+. "$HERE/proc-query.sh" || { echo "FAIL - proc-query.sh does not load"; exit 1; }
+
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-proc-query.XXXXXX")" || exit 1
+TMP="$(cd -P "$TMP" && pwd -P)" || exit 1
+pid=""
+trap '[ -z "$pid" ] || kill -KILL "$pid" 2>/dev/null; rm -rf "$TMP"' EXIT
+
+fails=0
+check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails + 1)); fi; }
+
+(cd "$TMP" && exec sleep 30) &
+pid=$!
+n=0
+while [ "$(proc_comm "$pid")" != sleep ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+
+check "portable path is the one under test" "$(proc_has_procfs && echo procfs || echo portable)" portable
+check "parent of a live process" "$(proc_ppid "$pid")" "$$"
+check "command name" "$(proc_comm "$pid")" sleep
+check "command line" "$(proc_cmdline "$pid")" "sleep 30"
+check "working directory" "$(proc_cwd "$pid")" "$TMP"
+start="$(proc_start "$pid")"
+shape=word
+case "$start" in ''|*[[:space:]]*) shape=bad ;; esac
+check "start is one non-empty word" "$shape" word
+check "start is stable" "$(proc_start "$pid")" "$start"
+
+kill -KILL "$pid"
+wait "$pid" 2>/dev/null
+check "a gone pid has no start" "$(proc_start "$pid" || echo none)" none
+check "a gone pid has no command line" "$(proc_cmdline "$pid" || echo none)" none
+check "a non-numeric pid is refused" "$(proc_ppid 'x;1' || echo none)" none
+pid=""
+
+if [ "$fails" -eq 0 ]; then echo "PASS - test-proc-query.sh"; exit 0; fi
+echo "FAIL - test-proc-query.sh ($fails failure(s))"
+exit 1

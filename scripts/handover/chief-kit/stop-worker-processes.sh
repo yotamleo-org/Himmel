@@ -23,7 +23,7 @@
 #
 # Exit codes: 0 done (or nothing matched); 1 a process survived KILL; 2 usage or
 # a path that is not a scratchpad dir; 3 refused in a dispatched worker
-# (HIMMEL_WORKER=1 or HIMMEL_CONSOLE_LEG=1: only a chief stops another worker's processes); 4 no /proc.
+# (HIMMEL_WORKER=1 or HIMMEL_CONSOLE_LEG=1: only a chief stops another worker's processes); 4 no /proc and no ps/lsof.
 set -uo pipefail
 
 ROOT="${STOP_WORKER_PROCESSES_ROOT:-/tmp}"
@@ -49,19 +49,18 @@ if ! [[ $dir =~ ^${ROOT}/claude-[0-9]+/[^/]+/[^/]+/scratchpad$ ]]; then
     exit 2
 fi
 
-[ -d /proc/self ] || { echo "stop-worker-processes: needs /proc (Linux)" >&2; exit 4; }
-
-stat_fields() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null; }  # swallow-ok: a process that exited has no stat and reads as empty
-
-ppid_of() { stat_fields "$1" | awk '{print $2}'; }
-
-starttime() { stat_fields "$1" | awk '$1 == "Z" {exit} {print $20}'; }
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/proc-query.sh" || exit 4
+if ! proc_has_procfs; then
+    if ! command -v ps >/dev/null 2>&1 || ! command -v lsof >/dev/null 2>&1; then
+        echo "stop-worker-processes: no /proc, and ps or lsof is missing" >&2
+        exit 4
+    fi
+fi
+phys=$(cd -P "$dir" 2>/dev/null && pwd -P) || phys=$dir  # swallow-ok: a scratchpad that does not exist matches on its literal path
 
 skip=" $$ "
 p=$$
-while [ -r "/proc/$p/stat" ]; do
-    p=$(ppid_of "$p")
-    [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null || break
+while p=$(proc_ppid "$p") && [ "$p" -gt 1 ] 2>/dev/null; do
     skip="$skip$p "
 done
 
@@ -74,25 +73,42 @@ enroll() {
     pids="$pids $1"
     idents="$idents $1:$2"
     matched=$((matched + 1))
-    printf '%s\t%s\n' "$1" "$(tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null | cut -c1-120)"  # swallow-ok: a process gone since the scan prints an empty command line
+    printf '%s\t%s\n' "$1" "$(proc_cmdline "$1" | cut -c1-120)"
 }
 
-for d in /proc/[0-9]*; do
-    pid=${d#/proc/}
-    case $skip in *" $pid "*) continue ;; esac
-    [ -O "$d" ] || continue
-    fields=$(stat_fields "$pid")
-    read -ra sf <<<"$fields"
-    [ -n "${sf[19]:-}" ] && [ "${sf[0]}" != Z ] || continue
-    pairs="$pairs $pid:${sf[1]}:${sf[19]}"
-    cmdline=$(tr '\0' ' ' <"$d/cmdline" 2>/dev/null) || continue  # swallow-ok: a process that exited mid-scan has no cmdline and is skipped
-    cwd=$(readlink "$d/cwd" 2>/dev/null) || cwd=""  # swallow-ok: a process with no readable cwd matches on its command line only
-    hit=0
-    case $cmdline in *"$dir/"*) hit=1 ;; esac
-    case $cwd in "$dir" | "$dir"/*) hit=1 ;; esac
-    [ "$hit" = 1 ] || continue
-    enroll "$pid" "${sf[19]}"
-done
+consider() {
+    local pid=$1 parent=$2 start=$3 cmdline=$4 cwd=$5 hit=0
+    pairs="$pairs $pid:$parent:$start"
+    case $cmdline in *"$dir/"* | *"$phys/"*) hit=1 ;; esac
+    case $cwd in "$dir" | "$dir"/* | "$phys" | "$phys"/*) hit=1 ;; esac
+    [ "$hit" = 0 ] || enroll "$pid" "$start"
+}
+
+if proc_has_procfs; then
+    for d in /proc/[0-9]*; do
+        pid=${d#/proc/}
+        case $skip in *" $pid "*) continue ;; esac
+        [ -O "$d" ] || continue
+        fields=$(sed 's/.*) //' "$d/stat" 2>/dev/null)  # swallow-ok: a process that exited has no stat and reads as empty
+        read -ra sf <<<"$fields"
+        [ -n "${sf[19]:-}" ] && [ "${sf[0]}" != Z ] || continue
+        cmdline=$(tr '\0' ' ' <"$d/cmdline" 2>/dev/null) || continue  # swallow-ok: a process that exited mid-scan has no cmdline and is skipped
+        cwd=$(readlink "$d/cwd" 2>/dev/null) || cwd=""  # swallow-ok: a process with no readable cwd matches on its command line only
+        consider "$pid" "${sf[1]}" "${sf[19]}" "$cmdline" "$cwd"
+    done
+else
+    uid=$(id -u)
+    cwds=$(lsof -a -u "$uid" -d cwd -Fpn 2>/dev/null | awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid "\t" substr($0, 2) }')  # swallow-ok: an empty list is refused on the next line
+    [ -n "$cwds" ] || { echo "stop-worker-processes: lsof lists no working directory" >&2; exit 4; }
+    table=$(LC_ALL=C TZ=UTC ps -axww -o pid=,ppid=,uid=,state=,lstart=,args=) || { echo "stop-worker-processes: ps cannot list processes" >&2; exit 4; }
+    while read -r pid parent owner state d1 d2 d3 d4 d5 cmdline; do
+        case $skip in *" $pid "*) continue ;; esac
+        [ "$owner" = "$uid" ] || continue
+        case $state in Z*) continue ;; esac
+        cwd=$(awk -F '\t' -v p="$pid" '$1 == p { print $2; exit }' <<<"$cwds")
+        consider "$pid" "$parent" "${d1}_${d2}_${d3}_${d4}_${d5}" "$cmdline" "$cwd"
+    done <<<"$table"
+fi
 
 grew=1
 while [ "$grew" = 1 ]; do
@@ -111,7 +127,7 @@ ident_ok() {
     for e in $idents; do
         [ "${e%%:*}" = "$1" ] && want=${e#*:}
     done
-    [ -n "$want" ] && [ "$(starttime "$1")" = "$want" ]
+    [ -n "$want" ] && [ "$(proc_start "$1")" = "$want" ]
 }
 
 send() {

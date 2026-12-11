@@ -27,6 +27,7 @@ if ! command -v flock >/dev/null 2>&1 && [ -n "$PYTHON_BIN" ]; then
 #!/usr/bin/env bash
 nb=""
 [ "\${1:-}" = "-n" ] && { nb=1; shift; }
+[ "\${1:-}" = "-x" ] && shift
 exec "$PYTHON_BIN" -c '
 import fcntl, sys
 flags = fcntl.LOCK_EX | (fcntl.LOCK_NB if sys.argv[2] else 0)
