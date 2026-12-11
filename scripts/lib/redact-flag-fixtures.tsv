@@ -1,0 +1,26 @@
+run --password "alpha bravo charlie"	run --password "[REDACTED]"
+run --token 'alpha bravo charlie'	run --token '[REDACTED]'
+run --password="alpha bravo charlie"	run --password="[REDACTED]"
+run --api-key='alpha bravo'	run --api-key='[REDACTED]'
+run --password "alpha bravo" --user alice	run --password "[REDACTED]" --user alice
+run --token 'alpha bravo' --user alice	run --token '[REDACTED]' --user alice
+run --password="alpha bravo" --user alice	run --password="[REDACTED]" --user alice
+run --password "alpha bravo" --token 'charlie delta' --user alice	run --password "[REDACTED]" --token '[REDACTED]' --user alice
+run --password "alpha bravo"charlie --user alice	run --password "[REDACTED]" --user alice
+run --token 'alpha bravo'charlie --user alice	run --token '[REDACTED]' --user alice
+run --password "alpha bravo"charlie"delta echo" --user alice	run --password "[REDACTED]" --user alice
+run --token 'alpha bravo''charlie delta'x --user alice	run --token '[REDACTED]' --user alice
+run --password "alpha bravo"'charlie delta' --user alice	run --password "[REDACTED]" --user alice
+run --password "alpha bravo"charlie"delta echo	run --password "[REDACTED]"
+run --password "alpha bravo"\"charlie --user alice	run --password "[REDACTED]" --user alice
+run --password "alpha bravo"\	run --password "[REDACTED]"
+run --password "alpha \"bravo\" charlie"	run --password "[REDACTED]"
+run --password "alpha \"bravo\" charlie" --user alice	run --password "[REDACTED]" --user alice
+run --password="alpha \"bravo\" charlie" --user alice	run --password="[REDACTED]" --user alice
+run --password "alpha bravo	run --password "[REDACTED]"
+run --token 'alpha bravo	run --token '[REDACTED]'
+run --password="alpha bravo	run --password="[REDACTED]"
+run --password "alpha \"bravo\" charlie	run --password "[REDACTED]"
+run --password hunter2 --user alice	run --password [REDACTED] --user alice
+run --message "hello there"	run --message "hello there"
+run --user alice --message 'hello there'	run --user alice --message 'hello there'
