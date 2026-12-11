@@ -1677,6 +1677,35 @@ for _pc in scripts/codex/bump-codex-sessionend-timeout.sh \
     if [ "$EC25" -eq 0 ]; then pass "25 $_pc lints clean against the baseline"; else fail "25 $_pc expected lint exit 0, got $EC25" "$OUT25"; fi
 done
 
+awk_bracket_slash() {
+    perl -ne '
+        BEGIN { $lit = qr{(?:\\.|\[\^?\]?(?:\\.|\[:\w+:\]|[^\]\\/])*\]|[^\\/\[])*} }
+        if ($ARGV =~ /\.awk$/ ? 1 : /awk/ || m{^\s*/.*/\s*(?:\{|&&|\|\|)} || m{~\s*/|\b(?:g?sub|match|split)\(}) {
+            unless (/^\s*#/) {
+                while (m{(?:!?~\s+|(?<=[\w\])])!?~|!~|\bg?sub\(\s*|\bmatch\([^()/]*,\s*|\bsplit\([^()/]*,[^()/]*,\s*|(?:^|\x27)\s*(?=/.*/\s*(?:\{|&&|\|\||\x27)))/}g) {
+                    my $p = pos; /\G$lit/gc; if (substr($_, pos) =~ m{^\[[^\]]*/}) { print "$ARGV:$.: $_" } pos = $p;
+                }
+            }
+        }
+        close ARGV if eof;
+    ' "$@"
+}
+cat > "$TMP_ROOT/bad.awk" <<'AWK'
+$1 ~ /(^|\/)test-[^/]+$/ { print }
+/a[/]b/ { print }
+{ sub(/[^/]*$/, "") }
+AWK
+cat > "$TMP_ROOT/good.awk" <<'AWK'
+$1 ~ /(^|\/)test-[^\/]+$/ { print }
+{ match($0, "[^/]*$") }
+AWK
+N26="$(awk_bracket_slash "$TMP_ROOT/bad.awk" | wc -l)"
+if [ "$N26" -eq 3 ]; then pass "26 the bracket-slash scan flags all three bad literals"; else fail "26 expected 3 hits, got $N26"; fi
+OUT26="$(awk_bracket_slash "$TMP_ROOT/good.awk")"
+if [ -z "$OUT26" ]; then pass "26 the bracket-slash scan passes the portable forms"; else fail "26 false positive" "$OUT26"; fi
+OUT26="$(cd "$REPO_ROOT" && git ls-files -z '*.awk' '*.sh' '*.bash' ':!scripts/lint/test-shell-lint.sh' ':!scripts/ci/run-unchecked-mktemp-under-bwk.sh' | xargs -0 bash -c "$(declare -f awk_bracket_slash)"'; awk_bracket_slash "$@"' _)"; EC26=$?
+if [ "$EC26" -eq 0 ] && [ -z "$OUT26" ]; then pass "26 no awk regex literal ends early at a / inside a bracket (BSD awk: write [^\\/])"; else fail "26 BSD awk rejects an unescaped / in a bracket (write [^\\/]), rc=$EC26" "$OUT26"; fi
+
 printf '\n====================================\n'
 printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"
 printf '====================================\n'
