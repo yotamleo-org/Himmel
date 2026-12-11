@@ -136,8 +136,6 @@ chokepoint_seam_guard scripts/handover/chief-kit/auto-go.sh || exit 96
 unset _GHR_LOAD_DOTENV GH_READ_REFUSED_FILE GH_READ_OFF GH_READ_TIMEOUT GH_READ_NO_MAIN_FALLBACK GH_READ_QUIET
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=../../lib/flock.sh
-. "$HERE/../../lib/flock.sh" || exit 2
 # shellcheck source=../../lib/git-clean.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/git-clean.sh" 2>/dev/null || { echo "auto-go: cannot load scripts/lib/git-clean.sh - refusing (the git environment must be scrubbed first)" >&2; exit 1; }
@@ -640,7 +638,7 @@ fi
 
 mkdir -p "$ROOT/$SCOPE" || fail 9 'cannot open exact-head GO lock'
 exec 8>>"$ROOT/$SCOPE/.auto-go-$PR.$SHA.lock" || fail 9 'cannot open exact-head GO lock'
-himmel_flock 8 || fail 9 'cannot take exact-head GO lock'  # prim-ok: lifetime serialization of the GO act and its audit receipt
+flock 8 || fail 9 'cannot take exact-head GO lock'  # prim-ok: lifetime serialization of the GO act and its audit receipt
 if [ -e "$ROOT/.locks/go/$PR.$SHA" ]; then
     prior=$(jq -cs --argjson pr "$PR" --arg head "$SHA" --arg worker "$WORKER" --arg file "$ROOT/.locks/go/$PR.$SHA" \
         '[.[] | select(.outcome == "go" and .pr == $pr and .head == $head and .worker == $worker and .go_file == $file)] | last // {}' "$AUDIT") || fail 9 'cannot reconcile existing GO audit'
