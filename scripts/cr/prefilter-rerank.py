@@ -568,7 +568,7 @@ def main(argv=None):
         help="Optional JSONL of prior disproved findings for re-raise tagging.",
     )
     args = ap.parse_args(argv)
-    mode = "active" if (os.environ.get(MODE_ENV) or "").strip() == "active" else "shadow"
+    mode = "active" if os.environ.get(MODE_ENV) == "active" else "shadow"
 
     if args.eval_shadow:
         if not args.ledger:

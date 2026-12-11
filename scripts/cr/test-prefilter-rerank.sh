@@ -671,7 +671,7 @@ if active_run "$WORK/active-model" active --tag-in-place && cmp -s "$WORK/active
 else
     fail "active mode tags the demoted sug only and records mode=active"
 fi
-for am_case in "shadow:active-model:shadow" "unset:active-model:shadow" "junk:active-model:shadow" "active:active-uncal:active"; do
+for am_case in "shadow:active-model:shadow" "unset:active-model:shadow" "junk:active-model:shadow" "active :active-model:shadow" "active:active-uncal:active"; do
     IFS=: read -r am_m am_d am_want <<<"$am_case"
     am_label="$am_m mode with $am_d"
     [ "$am_m" != unset ] || am_m=""
