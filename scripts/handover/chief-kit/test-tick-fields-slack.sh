@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# test-tick-fields-slack.sh - the slot-census rows of the batched chief tick: capacity= from slack=, ciwait=, held=.
 # Promise: the tick reads capacity= from the FLEET line's slack= when it has one, caches per doc and bucket, and falls back to cap - live when it has none.
+# Layer: shell suite, stub and real preflight. Nearest test: test-tick-fields.sh never feeds a slack= line. Seen failing: 16 rows red on the base tick.sh. Deterministic: scratch home, stub list, no network, no fixed wait.
 # PLATFORM GUARD: the chief kit is Linux-only (pgrep, atq, konsole); this Bash 3.2 suite exercises that platform-specific script.
 # shellcheck disable=SC2154,SC2016  # fails is set by the sourced fixture; stub bodies are written unexpanded
 set -uo pipefail

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# scripts/t3/test-thread-slots.sh - fixture suite for thread-slots.sh.
 # Promise: every T3 row and unbound thread gets exactly one class; an unplaced row holds its slot; an unreadable list is never zero.
-# Usage: bash scripts/t3/test-thread-slots.sh
+# Layer: fixture suite on thread-slots.sh with a stub thread list. Nearest test: test-waiting-threads.sh classifies waiting threads, never slot holders, so it cannot hold this promise.
+# Seen failing: 57 rows red with the script absent. Deterministic: scratch buckets and a stub list, no network, no fixed wait, same from a worktree.
 set -u
 export JIRA_PROJECT_KEY=ACME
 unset HIMMEL_T3_CHIEF_TITLES THREAD_SLOTS_LIST T3_SEND_PROJECT
