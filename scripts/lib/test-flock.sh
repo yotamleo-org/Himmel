@@ -19,13 +19,12 @@ for tool in bash perl jq git python3 cat mkdir date sleep dirname basename mktem
 done
 check 'the test PATH hides flock' '' "$(PATH="$T/bin" type -P flock)"
 
-cat > "$T/take.sh" <<'EOF'
-. "$1" || exit 99
-lock="$2"; shift 2
-exec 9>>"$lock" || exit 98
-himmel_flock "$@" 9
+cat > "$T/take.sh" <<EOF
+. "$HERE/flock.sh" || exit 99
+exec 9>>"$T/lock" || exit 98
+himmel_flock "\$@" 9
 EOF
-take() { PATH="$T/bin" bash "$T/take.sh" "$HERE/flock.sh" "$T/lock" "$@" 2>/dev/null; echo "$?"; }
+take() { PATH="$T/bin" bash "$T/take.sh" "$@" 2>/dev/null; echo "$?"; }
 hold() {
     rm -f "$T/held"
     PATH="$T/bin" bash -c '. "$1" || exit 99; exec 9>>"$2" || exit 98; himmel_flock -x 9 || exit 97; : > "$3"; exec sleep 30' _ "$HERE/flock.sh" "$T/lock" "$T/held" 2>/dev/null &
