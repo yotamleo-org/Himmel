@@ -1623,7 +1623,7 @@ T="$TMP/t77-tmpl"; V="$TMP/t77-vault"; make_template "$T" "1.0.0"; rr_tmpl "$T/_
 mkdir -p "$V"; stamp_vault "$V" "0.3.6"; rr_old "$V/_CLAUDE.md"
 t77_stub="$TMP/t77-bin"; t77_tmpdir="$TMP/t77-tmpdir"; mkdir -p "$t77_stub" "$t77_tmpdir"
 t77_git="$(command -v git)"
-# shellcheck disable=SC2016  # the single-quoted line is the STUB's source, not this shell's
+# shellcheck disable=SC2016
 printf '#!/bin/sh\n[ "$1" = "--version" ] && exit 1\nexec "%s" "$@"\n' "$t77_git" > "$t77_stub/git"; chmod +x "$t77_stub/git"
 t77_out=$(PATH="$t77_stub:$PATH" TMPDIR="$t77_tmpdir" bash "$UPGRADE" --template-dir "$T" --vault-dir "$V" --yes 2>&1)
 case "$t77_out" in *"git is missing or not runnable"*) pass "T77 setup: the git preflight failure branch ran" ;; *) fail "T77 setup: the git preflight failure branch ran" "got: $t77_out" ;; esac
