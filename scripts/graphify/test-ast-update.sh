@@ -869,8 +869,8 @@ grep -qF '"extract":1,"changed":1,"scanned":3' <<<"$row32f" && grep -qF '"reason
   && pass "T32 a resolution-input rebuild keeps its reason tag and records the AST-cache counts" \
   || fail "T32 resolution-input counts row: '$row32f'"
 tmp32="$WS/tmp32"; mkdir -p "$tmp32"
-TMPDIR="$tmp32" run32 38 "[graphify watch] No relevant changes; graphify-out left untouched." >/dev/null
-[ -z "$(ls -A "$tmp32")" ] && pass "T32 the graphify-output temp file is removed after a run" || fail "T32 left in TMPDIR: $(ls "$tmp32")"
+row32g=$(TMPDIR="$tmp32" run32 38 "[graphify watch] No relevant changes; graphify-out left untouched.")
+grep -qF '"rc":0' <<<"$row32g" && [ -z "$(ls -A "$tmp32")" ] && pass "T32 the graphify-output temp file is removed after a run" || fail "T32 left in TMPDIR: $(ls "$tmp32")"
 
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
 echo "ALL PASS"
