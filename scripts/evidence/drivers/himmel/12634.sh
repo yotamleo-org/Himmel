@@ -2,7 +2,7 @@
 # evidence: an API-lane call from a git checkout leaves no empty package.json there, and an empty root package.json makes the station pulse fail and call its alert.
 # not-shown: the real claude binary (a stand-in writes the empty package.json that scrub mode writes) and a real Telegram send (a recording stand-in answers)
 # not-shown: a stub written while a tool-granted call is still running, which stays until that call ends; macOS
-# billed-exempt: the claude binary is a stand-in that writes a stub file and never reaches a model
+# billed-exempt: the call runs a stand-in claude binary (HIMMEL_API_CLAUDE_BIN) that only writes a stub file, so it is never billed
 set -u
 unset DBUS_SESSION_BUS_ADDRESS PULSE_REPO ANTHROPIC_API_KEY HIMMEL_API_CHAIN HIMMEL_API_TOOLS HIMMEL_API_KIND
 
