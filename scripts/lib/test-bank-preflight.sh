@@ -814,8 +814,8 @@ check "followed standing lift, ledger row carries lift_followed:true" true \
   "$(tail -1 "$W/ledger.jsonl" | jq -r '.lift_followed')"
 fline="$(fshow | grep -E '^usage-lift: followed: standing lift set on [0-9a-f]{4}…, now on [0-9a-f]{4}…$')"
 check "followed line prints at most 4 hex of each account" match "$([ -n "$fline" ] && echo match)"
-lrow="$(tail -1 "$W/ledger.jsonl" | grep -E "${HA:0:5}|${HB:0:5}")"
-check "ledger row of a followed lift carries no account hash" none "$([ -n "$lrow" ] && echo hash || echo none)"
+lrow="$(tail -1 "$W/ledger.jsonl" | jq -c 'del(.account)' | grep -E "${HA:0:5}|${HB:0:5}")"
+check "ledger row of a followed lift carries no account hash outside its account field" none "$([ -n "$lrow" ] && echo hash || echo none)"
 follow_lift "$HA" false "\"$ME\""; fcache "$HB" 10 90
 check "window lift on another account -> INVALID: account" 'usage-lift: INVALID: account' "$(fshow | tail -1)"
 check "window lift on another account, seven_day=90 -> SKIPPED-BANK" SKIPPED-BANK "$(fverdict 10 90)"
@@ -1056,5 +1056,149 @@ check "burst: off still enforces the weekly ceiling -> SKIPPED-BANK" SKIPPED-BAN
   "$(CADENCE_USAGE_BURST_CAP=off burst_verdict null 100 10)"
 check "burst: unrelated ceiling refusal omits the baseline" false \
   "$(tail -1 "$W/burst-ledger.jsonl" | jq 'has("burst_base")')"
+
+# shellcheck disable=SC2031
+rm -f "$USAGE_LIFT_FILE"
+T=2000000000
+H=3600
+OTHER=bbbbbbbbbbbbbbbb
+iso() { jq -rn --argjson t "$1" '$t|todateiso8601'; }
+lrow() {
+  printf '{"ts":"%s","worker":"w","verdict":"PROCEED","five_hour":"1","seven_day":"%s","age":"0","account":"%s","seven_day_reset":"%s","fable_used":"%s","fable_reset":"%s"}\n' \
+    "$(iso "$1")" "$2" "${3:-$ACCT}" "$(iso "${4:-$((T+72*H))}")" "${5:-0}" "$(iso "${4:-$((T+72*H))}")"
+}
+spare_cache() {
+  jq -n --arg a "${A:-$ACCT}" --argjson stamp "${STAMP:-$T}" --argjson sd "$1" --arg sdr "$(iso "$2")" \
+    --argjson fu "$3" --arg fr "$(iso "$4")" --argjson fh "${5:-10}" --argjson xu "${6:-0}" \
+    '{account:$a, primaries_refreshed_at:$stamp, five_hour:{utilization:$fh}, seven_day:{utilization:$sd, resets_at:$sdr},
+      extra_usage:{utilization:$xu}, model_scoped:[{display_name:"Other",utilization:99,resets_at:$fr},{display_name:"Fable",utilization:$fu,resets_at:$fr}]}' > "$W/sc.json"
+}
+spare_ledger() { { lrow $((T-24*H)) 30; lrow $((T-12*H)) 35; lrow "$T" 40; } > "$W/spare.jsonl"; }
+spare() {
+  CADENCE_USAGE_CACHE="$W/sc.json" CADENCE_USAGE_LEDGER="$W/spare.jsonl" CADENCE_USAGE_NOW="${NOW_AT:-$T}" \
+  CADENCE_USAGE_SKIP_REFRESH=1 FLEET_PS_CMD="$NO_FLEET" bash "$SUT" --fable-spare </dev/null 2>"$W/err.log"
+}
+in_use() { spare | grep -v 'fable_spare=idle'; }
+field() { in_use | grep -o " $1=[^ ]*" | cut -d= -f2; }
+YES="bank-preflight: fable_spare=yes left=30.0 reset_in=72h window=fable account=$ACCT window_binding=weekly"
+
+spare_ledger; spare_cache 40 $((T+72*H)) 0 $((T+72*H))
+check "spare: 40% used 96h in, rising 30->40 over 24h, Fable at index 1 -> yes left=30.0" "$YES" "$(in_use)"
+spare >/dev/null; check "spare: --fable-spare exits 0" 0 "$?"
+comma="$(locale -a 2>/dev/null | grep -iE '^de_DE\.utf-?8$' | head -1)"
+if [ -n "$comma" ]; then
+  check "spare: a comma-decimal locale gives the same line and no number error" "$YES 0" \
+    "$(LC_ALL='' LC_NUMERIC="$comma" in_use) $(grep -c 'invalid number' "$W/err.log")"
+else
+  echo "SKIP - spare: no de_DE locale on this machine"
+fi
+
+{ lrow $((T-6*H)) 0 "$ACCT" $((T+42*H)); lrow $((T-3*H)) 12 "$ACCT" $((T+42*H)); lrow "$T" 24 "$ACCT" $((T+42*H)); } > "$W/spare.jsonl"
+spare_cache 24 $((T+42*H)) 0 $((T+42*H))
+check "spare: a login switched to 6h ago that rose 0->24 reads no" no "$(field fable_spare)"
+check "spare: ... because the trailing rate leaves nothing" 0.0 "$(field left)"
+
+{ lrow $((T-24*H)) 46.3; lrow "$T" 46.3; } > "$W/spare.jsonl"; spare_cache 46.3 $((T+72*H)) 0 $((T+72*H))
+check "spare: left 19 reads no" "no 19.0" "$(field fable_spare) $(field left)"
+check "spare: a Fable window with room but a weekly window without reads no" weekly "$(field window_binding)"
+
+spare_ledger; spare_cache 40 $((T+72*H)) 0 $((T+72*H)) 80
+check "spare: 5-hour at 80 reads no" no "$(field fable_spare)"
+{ lrow $((T-5*H)) 39; lrow "$T" 40; } > "$W/spare.jsonl"; spare_cache 40 $((T+72*H)) 0 $((T+72*H))
+check "spare: under 6 hours of the login's ledger rows reads no" no "$(field fable_spare)"
+spare_ledger; spare_cache 99 $((T+72*H)) 0 $((T+72*H)) 10 5
+check "spare: extra usage spent with the allowance at 99% reads no" no "$(field fable_spare)"
+
+spare_cache 40 $((T+72*H)) 0 $((T+72*H))
+bash "$LIFT" set --standing "$W/lc.json" >/dev/null 2>&1
+# shellcheck disable=SC2031
+check "spare: a standing usage lift is installed" true "$(jq -r '.standing' "$USAGE_LIFT_FILE")"
+check "spare: a standing usage lift does not change the reading" "$YES" "$(in_use)"
+# shellcheck disable=SC2031
+rm -f "$USAGE_LIFT_FILE"
+
+spare_cache 10 $((T+72*H)) 60 $((T+24*H))
+{ lrow $((T-24*H)) 10 "$ACCT" $((T+72*H)) 60; lrow "$T" 10 "$ACCT" $((T+72*H)) 60; } > "$W/spare.jsonl"
+check "spare: window_binding names the lower window and prints its reset_in" \
+  "bank-preflight: fable_spare=yes left=30.0 reset_in=24h window=fable account=$ACCT window_binding=fable" "$(in_use)"
+
+jq 'del(.model_scoped[1])' "$W/sc.json" > "$W/sc2.json" && mv "$W/sc2.json" "$W/sc.json"
+UNKNOWN="bank-preflight: fable_spare=unknown left=? reset_in=?h window=? account=? window_binding=? reason="
+check "spare: no Fable entry in model_scoped reads unknown" "${UNKNOWN}no-fable-window" "$(in_use)"
+rm -f "$W/sc.json"
+check "spare: a missing cache reads unknown" "${UNKNOWN}missing" "$(in_use)"
+printf 'not json' > "$W/sc.json"
+check "spare: a malformed cache reads unknown" "${UNKNOWN}malformed" "$(in_use)"
+spare_cache '"x"' $((T+72*H)) 0 $((T+72*H))
+check "spare: a malformed weekly reading reads unknown" "${UNKNOWN}malformed" "$(in_use)"
+STAMP=$((T-601)) spare_cache 40 $((T+72*H)) 0 $((T+72*H))
+check "spare: a stale cache reads unknown" "${UNKNOWN}stale" "$(in_use)"
+spare_cache 40 $((T-H)) 0 $((T+72*H))
+check "spare: a reset already past reads unknown" "${UNKNOWN}reset" "$(in_use)"
+A=deadbeefdeadbeef spare_cache 40 $((T+72*H)) 0 $((T+72*H))
+check "spare: a cache stamped by another login reads unknown with account=?" "${UNKNOWN}account" "$(in_use)"
+
+{ lrow $((T-192*H)) 20 cccccccccccccccc $((T+100*H)); lrow $((T-156*H)) 70 dddddddddddddddd $((T+100*H))
+  lrow $((T-24*H)) 30; lrow $((T-12*H)) 35; lrow $((T-H)) 55 "$OTHER" $((T+100*H)); lrow "$T" 40; } > "$W/spare.jsonl"
+spare_cache 40 $((T+72*H)) 0 $((T+72*H))
+idle="$(spare | grep 'fable_spare=idle')"
+check "spare: another login sampled within 7 days prints an idle line" \
+  "bank-preflight: fable_spare=idle left<=45.0 reset_in=100h account=$OTHER seen=1h" "$(printf '%s\n' "$idle" | grep "$OTHER")"
+check "spare: one sampled 8 days ago prints none, this login prints none" "0 0" \
+  "$(printf '%s\n' "$idle" | grep -c cccccccccccccccc) $(printf '%s\n' "$idle" | grep -c "$ACCT")"
+check "spare: the 6.5-day-old login is listed now" 1 "$(printf '%s\n' "$idle" | grep -c dddddddddddddddd)"
+check "spare: a day later the same stale cache reads unknown" "${UNKNOWN}stale" "$(NOW_AT=$((T+24*H)) in_use)"
+STAMP=$((T+24*H)) spare_cache 40 $((T+72*H)) 0 $((T+72*H))
+check "spare: a day later hours to reset have moved" 48h "$(NOW_AT=$((T+24*H)) field reset_in)"
+check "spare: a day later the 7-day idle cutoff has moved" 0 "$(NOW_AT=$((T+24*H)) spare | grep -c dddddddddddddddd)"
+printf '%s\n' "$(lrow $((T-24*H)) 10)" "$(lrow $((T+23*H)) 40)" > "$W/spare.jsonl"
+check "spare: a day later the 24-hour trailing window has moved (1h of history left)" no "$(NOW_AT=$((T+24*H)) field fable_spare)"
+
+normal() {
+  CADENCE_USAGE_CACHE="$W/sc.json" CADENCE_USAGE_LEDGER="$W/normal.jsonl" CADENCE_USAGE_SKIP_REFRESH=1 \
+  CADENCE_USAGE_WORKER=testleg FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/err.log"
+}
+real=$(date +%s)
+rm -f "$W/normal.jsonl"
+for case_ in 40:0 70:0 40:none; do
+  STAMP=$real spare_cache "${case_%:*}" $((real+72*H)) 0 $((real+72*H))
+  [ "${case_#*:}" = none ] && { jq 'del(.model_scoped)' "$W/sc.json" > "$W/sc2.json" && mv "$W/sc2.json" "$W/sc.json"; }
+  v="$(normal)"; rc=$?
+  check "spare: a normal run's verdict, exit code and output ignore the spare state ($case_)" "PROCEED 0 0" \
+    "$v $rc $(grep -c fable_spare "$W/err.log")"
+done
+rm -f "$W/normal.jsonl"
+STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H)); normal >/dev/null
+check "spare: the ledger row has exactly the fixed schema" \
+  "account,age,degraded,fable_reset,fable_used,five_hour,lift,lift_followed,seven_day,seven_day_reset,ts,verdict,worker" \
+  "$(jq -r 'keys|join(",")' "$W/normal.jsonl")"
+check "spare: the ledger row carries account, resets and Fable use" \
+  "$ACCT $(iso $((real+72*H))) 5 $(iso $((real+48*H)))" \
+  "$(jq -r '"\(.account) \(.seven_day_reset) \(.fable_used) \(.fable_reset)"' "$W/normal.jsonl")"
+rm -f "$W/normal.jsonl"
+A=deadbeefdeadbeef STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H)); normal >/dev/null
+check "spare: a mismatched cache writes account=? and no reset" "? " "$(jq -r '"\(.account) \(.seven_day_reset)"' "$W/normal.jsonl")"
+
+spare_ledger; spare_cache 40 $((T+72*H)) 0 $((T+72*H))
+before_sum="$(cksum < "$W/spare.jsonl")"
+HIMMEL_FLEET_SLOTS="$W/spare-slots" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_WORKER=spareleg spare >/dev/null
+check "spare: --fable-spare writes no ledger row and reserves nothing" "$before_sum no" \
+  "$(cksum < "$W/spare.jsonl") $([ -e "$W/spare-slots" ] && echo yes || echo no)"
+
+printf '#!/usr/bin/env bash\nexit 1\n' > "$W/producer-fails.sh"; chmod +x "$W/producer-fails.sh"
+STAMP=$((real-4000)) spare_cache 40 $((real+72*H)) 0 $((real+72*H))
+check "spare: a failing producer leaves a stale cache -> unknown stale" "${UNKNOWN}stale" \
+  "$(CADENCE_USAGE_CACHE="$W/sc.json" CADENCE_USAGE_LEDGER="$W/spare.jsonl" CADENCE_USAGE_PRODUCER="$W/producer-fails.sh" bash "$SUT" --fable-spare </dev/null 2>/dev/null)"
+
+printf '#!/usr/bin/env bash\necho call >> "%s/oauth-calls"\necho "{}"\n' "$W" > "$W/oauth.sh"; chmod +x "$W/oauth.sh"
+refresh_run() {
+  CADENCE_USAGE_CACHE="$W/sc.json" CADENCE_USAGE_LEDGER="$W/spare.jsonl" USAGE_OAUTH_CMD="$W/oauth.sh" \
+  HUD_USAGE_SNAPSHOT="$W/hud.json" bash "$SUT" --fable-spare </dev/null >/dev/null 2>&1
+}
+rm -f "$W/oauth-calls"
+refresh_run; refresh_run
+check "spare: a stale cache is refreshed once and not again within 5 minutes" 1 "$(wc -l < "$W/oauth-calls" 2>/dev/null | tr -d ' ')"
+STAMP=$real spare_cache 40 $((real+72*H)) 0 $((real+72*H)); rm -f "$W/oauth-calls"; refresh_run
+check "spare: a fresh cache is not refreshed" no "$([ -e "$W/oauth-calls" ] && echo yes || echo no)"
 
 echo "passed=$PASS failed=$FAIL"; [ "$FAIL" -eq 0 ]
