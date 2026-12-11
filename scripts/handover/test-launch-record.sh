@@ -83,5 +83,21 @@ done
 HIMMELCTL_CACHE_DIR="$C" bash "$LR" t3-worker-1 bare codex-t3 worker "t3:mcp:launch:w1" gpt-6.2-sol "" high --branch feat/demo; rc=$?
 check "T3 worker launch stays compatible without judge-only mandatory fields" '[ "$rc" = 0 ]'
 
+echo "7. a T3 delegated-task thread id: percent-encoded octets and up to 256 chars"
+PAD="$(printf 'a%.0s' $(seq 1 110))"
+LONGID="thread:delegated-task:command%3Amcp%3Ajudge%3A$PAD"
+check "the fixture id is over 128 chars" '[ "${#LONGID}" -gt 128 ]'
+HIMMELCTL_CACHE_DIR="$C" bash "$LR" t3-long-1 bare codex-t3 judge "t3:$LONGID" gpt-6.2-sol 0a1b2c3d4e5f high --provider codex --head "$T3SHA" --branch feat/demo; rc=$?
+check "a long delegated-task id with %3A is accepted" '[ "$rc" = 0 ]'
+check "the long id is recorded verbatim as session_id" 'grep -Fq " session_id=t3:$LONGID " "$C/launch-logs/t3-long-1.log"'
+MAXID="$(printf 'a%.0s' $(seq 1 256))"
+HIMMELCTL_CACHE_DIR="$C" bash "$LR" t3-max-1 bare codex-t3 worker "t3:$MAXID"; rc=$?
+check "a 256-char thread id is accepted" '[ "$rc" = 0 ]'
+for badid in "${MAXID}a" 'a%ZZb' 'a%2eb' 'a%2Eb' 'a%2fb' 'a%2Fb' 'a%5cb' 'a%5Cb' 'a%00b' 'a%' 'a%2' 'a%%41' 'a/b' 'a\b' 'a b' 'a;b' 'a$b' 'a%2e%2e' 'a..b' '%41b'; do
+    HIMMELCTL_CACHE_DIR="$C" bash "$LR" t3-badenc-1 bare codex-t3 worker "t3:$badid" >/dev/null 2>&1; rc=$?
+    check "a bad thread id is refused (rc 2): ${badid:0:24}" '[ "$rc" = 2 ]'
+done
+check "no record is written for a refused id" '[ ! -e "$C/launch-logs/t3-badenc-1.log" ]'
+
 echo "test-launch-record: $pass passed, $fail failed"
 [ "$fail" = 0 ]
