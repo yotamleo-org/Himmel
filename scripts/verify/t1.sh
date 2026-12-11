@@ -28,12 +28,13 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$ticket" ] && [ -n "$base_ref" ] || usage
-case "$ticket" in [A-Z]*-[0-9]*) ;; *) die "--ticket must look like HIMMEL-N, got '$ticket'" ;; esac
+[[ "$ticket" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || die "--ticket must look like HIMMEL-N, got '$ticket'"
 case "$class" in fix|feature|refactor|perf) ;; *) die "--class must be fix, feature, refactor or perf, got '$class'" ;; esac
 for c in ${creds[@]+"${creds[@]}"}; do
     case "$c" in [A-Z]*) ;; *) die "--with-cred takes an environment variable name, got '$c'" ;; esac
     case "$c" in *[!A-Z0-9_]*) die "--with-cred takes an environment variable name, got '$c'" ;; esac
     [ -n "${!c:-}" ] || die "--with-cred $c: the variable is not set in this shell"
+    case "${!c}" in *$'\n'*) die "--with-cred $c: a multi-line value cannot be redacted from the evidence" ;; esac
 done
 if [ -n "$check_file" ]; then
     [ $# -eq 0 ] || die "--check-file and -- <cmd> are mutually exclusive"
@@ -57,13 +58,15 @@ gitdir=$(git -C "$wt" rev-parse --absolute-git-dir)
 common=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)
 primary_root=""
 [ "$(basename "$common")" != .git ] || primary_root=$(dirname "$common")
+status=$(git -C "$wt" status --porcelain) || die "git status failed in $wt"
 head_dirty=false
-[ -z "$(git -C "$wt" status --porcelain 2>/dev/null)" ] || head_dirty=true
+[ -z "$status" ] || head_dirty=true
 
 check_blob="" check_rel=""
 if [ -n "$check_file" ]; then
     check_rel=$(git -C "$wt" ls-files --full-name -- "$check_file")
     [ -n "$check_rel" ] || die "--check-file $check_file is not a file tracked by git in this worktree"
+    [ ! -L "$wt/$check_rel" ] || die "--check-file $check_rel is a symlink: name the script itself"
     git -C "$wt" diff --quiet HEAD -- "$check_rel" || die "--check-file $check_rel differs from HEAD: commit the reviewed check before running it"
     check_blob=$(git -C "$wt" rev-parse "HEAD:$check_rel")
     cmd=(bash "$check_rel")
@@ -75,11 +78,11 @@ tmp_parent="${TMPDIR:-$HOME/himmel_tmp}"
 mkdir -p "$tmp_parent" || die "cannot create $tmp_parent"
 root="$tmp_parent/verify-t1-$$.$RANDOM$RANDOM"
 mkdir -m 700 "$root" || die "cannot create the sandbox directory $root"
+: >"$root/empty" || die "cannot write under $root"
 base_wt="$root/base-tree"
 # shellcheck disable=SC2329  # runs from the EXIT trap
 cleanup() {
     git -C "$wt" worktree remove --force "$base_wt" >/dev/null 2>&1
-    git -C "$wt" worktree prune >/dev/null 2>&1
     rm -rf "$root"
 }
 trap cleanup EXIT
@@ -87,8 +90,26 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 git -C "$wt" worktree add --detach "$base_wt" "$merge_base" >/dev/null 2>&1 || die "cannot create a worktree of $merge_base"
+[ -z "$check_rel" ] || git -C "$wt" show "HEAD:$check_rel" >"$root/check" || die "cannot read $check_rel from HEAD"
 
 sed_escape() { printf '%s' "$1" | sed 's/[][\.*^$|/]/\\&/g'; }
+
+mirror() {
+    local src="$1" dst="$2" rel="$3" entry name first rest
+    first=${rel%%/*}
+    rest=${rel#"$first"}
+    rest=${rest#/}
+    for entry in "$src"/* "$src"/.[!.]*; do
+        name=${entry##*/}
+        case "$name" in .git|.env*) continue ;; esac
+        [ -e "$entry" ] || continue
+        if [ "$name" = "$first" ]; then
+            [ -z "$rest" ] || mirror "$entry" "$dst/$name" "$rest"
+            continue
+        fi
+        args+=(--ro-bind "$entry" "$dst/$name")
+    done
+}
 
 run_leg() {
     local leg="$1" tree="$2" t0 t1
@@ -102,31 +123,45 @@ run_leg() {
     args+=(--bind "$home" "$HOME")
     local dir
     for dir in .bun .local/bin .local/share/claude .t3/bin; do args+=(--ro-bind-try "$HOME/$dir" "$HOME/$dir"); done
-    args+=(--tmpfs "$(printf '/%s' tmp)" --bind "$tree" "$tree")
-    [ -z "$check_rel" ] || [ "$tree" = "$wt" ] || args+=(--ro-bind "$wt/$check_rel" "$tree/$check_rel")
-    local entry
-    for entry in "$tree"/.env*; do [ ! -e "$entry" ] || args+=(--ro-bind /dev/null "$entry"); done
+    args+=(--tmpfs "$(printf '/%s' tmp)")
+    local remap=false rel=""
     if [ -n "$primary_root" ] && [ "$primary_root" != "$tree" ]; then
-        case "$tree" in "$primary_root"/*) ;; *)
-            args+=(--tmpfs "$primary_root")
-            for entry in "$tree"/* "$tree"/.[!.]*; do
-                case "${entry##*/}" in .git|.env*) continue ;; esac
-                [ ! -e "$entry" ] || args+=(--ro-bind "$entry" "$primary_root/${entry##*/}")
-            done ;;
-        esac
+        remap=true
+        case "$tree" in "$primary_root"/*) rel=${tree#"$primary_root"/} ;; esac
+        args+=(--tmpfs "$primary_root")
+        mirror "$tree" "$primary_root" "$rel"
     fi
+    args+=(--bind "$tree" "$tree")
+    [ -z "$check_rel" ] || args+=(--ro-bind "$root/check" "$tree/$check_rel")
+    local entry
+    git -C "$tree" ls-files -z --others -- ':(glob)**/.env*' >"$root/$leg.hide" || die "cannot list untracked env files in $tree"
+    find "$tree" -type s -printf '%P\0' >>"$root/$leg.hide" || die "cannot scan $tree for sockets"
+    while IFS= read -r -d '' entry; do
+        [ ! -L "$tree/$entry" ] || continue
+        args+=(--ro-bind "$root/empty" "$tree/$entry")
+        case "$remap:$entry" in true:*/*) args+=(--ro-bind-try "$root/empty" "$primary_root/$entry") ;; esac
+    done <"$root/$leg.hide"
+    for dir in .bun .local/bin .local/share/claude .t3/bin; do
+        [ -d "$HOME/$dir" ] || continue
+        while IFS= read -r -d '' entry; do args+=(--ro-bind "$root/empty" "$entry"); done < <(find "$HOME/$dir" -type s -print0 2>/dev/null)
+    done
     args+=(--ro-bind "$common" "$common" --ro-bind "$gitdir" "$gitdir" --chdir "$tree" --clearenv
         --setenv PATH "$PATH" --setenv HOME "$HOME" --setenv TMPDIR "$HOME/.tmp" --setenv USER "${USER:-user}"
         --setenv LANG "${LANG:-C}" --setenv TERM "${TERM:-dumb}" --setenv HIMMEL_VERIFY_T1 1 --setenv HIMMEL_SECRETS_KEYRING off)
     local c
     for c in ${creds[@]+"${creds[@]}"}; do args+=(--setenv "$c" "${!c}"); done
     t0=$(date +%s%N)
-    bwrap "${args[@]}" "${cmd[@]}" >"$root/$leg.out.raw" 2>"$root/$leg.err.raw" </dev/null
+    local run=("${cmd[@]//"$wt"/"$tree"}")
+    # shellcheck disable=SC2016  # expanded by the sandbox shell, not this one
+    bwrap "${args[@]}" bash -c': >"$TMPDIR/.t1-started"; exec "$@"' t1 "${run[@]}" >"$root/$leg.out.raw" 2>"$root/$leg.err.raw" </dev/null
     echo $? >"$root/$leg.rc"
+    [ -e "$home/.tmp/.t1-started" ] || die "the sandbox of the $leg leg never started, so it observed nothing: $(head -c 300 "$root/$leg.err.raw")"
     t1=$(date +%s%N)
     echo $(( (t1 - t0) / 1000000 )) >"$root/$leg.ms"
-    sed -e "s|$(sed_escape "$tree")|<WT>|g" -e "s|$(sed_escape "$root")|<SANDBOX>|g" "$root/$leg.out.raw" >"$root/$leg.out"
-    sed -e "s|$(sed_escape "$tree")|<WT>|g" -e "s|$(sed_escape "$root")|<SANDBOX>|g" "$root/$leg.err.raw" >"$root/$leg.err"
+    local scrub=(-e "s|$(sed_escape "$tree")|<WT>|g" -e "s|$(sed_escape "$root")|<SANDBOX>|g")
+    for c in ${creds[@]+"${creds[@]}"}; do scrub+=(-e "s|$(sed_escape "${!c}")|<CRED:$c>|g"); done
+    sed "${scrub[@]}" "$root/$leg.out.raw" >"$root/$leg.out"
+    sed "${scrub[@]}" "$root/$leg.err.raw" >"$root/$leg.err"
 }
 
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -137,8 +172,8 @@ ended=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
 for leg in head head2 base; do
     for sha in "$head_sha" "$base_sha" "$merge_base"; do
-        if grep -qF -e "$sha" -e "${sha:0:12}" "$root/$leg.out" "$root/$leg.err"; then
-            echo "t1: FAIL the $leg observable embeds a commit SHA (${sha:0:12}); an observable that names the commit it ran on can never match across HEAD and base" >&2
+        if grep -qE "(^|[^0-9a-f])${sha:0:7}" "$root/$leg.out" "$root/$leg.err"; then
+            echo "t1: FAIL the $leg observable embeds a commit SHA (${sha:0:7}); an observable that names the commit it ran on can never match across HEAD and base" >&2
             exit 1
         fi
     done
@@ -151,7 +186,7 @@ observable() {
         --arg err_sha "$(sha256sum <"$root/$leg.err" | cut -d' ' -f1)" \
         --arg out_ex "$(head -c 400 "$root/$leg.out")" \
         --arg err_ex "$(head -c 400 "$root/$leg.err")" \
-        --argjson err_lines "$(wc -l <"$root/$leg.err")" \
+        --argjson err_lines "$(grep -c '' <"$root/$leg.err")" \
         '{stdout_sha256: $out_sha, stderr_sha256: $err_sha, stdout_excerpt: $out_ex, stderr_excerpt: $err_ex, stderr_lines: $err_lines}'
 }
 
@@ -170,7 +205,7 @@ net=none
 jq -n \
     --arg ticket "$ticket" --arg class "$class" --argjson cmd "$(printf '%s\n' "${cmd[@]}" | jq -R . | jq -s .)" \
     --arg entrypoint "$entrypoint" --arg check_path "$check_rel" --arg check_blob "$check_blob" --arg harness_blob "$harness_blob" \
-    --arg head "$head_sha" --arg base "$base_sha" --arg merge_base "$merge_base" --argjson head_dirty "$head_dirty" \
+    --arg head "$head_sha" --arg base "$base_sha" --arg merge_base "$merge_base" --argjson head_dirty "$head_dirty" --argjson allow_stderr "$allow_stderr" \
     --argjson rc_head "$rc_head" --argjson rc_base "$rc_base" \
     --argjson obs_head "$obs_head" --argjson obs_base "$obs_base" --argjson deterministic "$deterministic" \
     --argjson creds "$(printf '%s\n' ${creds[@]+"${creds[@]}"} | jq -R 'select(length > 0)' | jq -s .)" --arg net "$net" \
@@ -181,9 +216,9 @@ jq -n \
       head: $head, base: $base, merge_base: $merge_base, rc_base: $rc_base, rc_head: $rc_head,
       observable_base: $obs_base, observable_head: $obs_head, deterministic: $deterministic, creds: $creds,
       net: $net, started: $started, ended: $ended, cost_usd: 0,
-      ticket: $ticket, cmd: $cmd, entrypoint: $entrypoint, head_dirty: $head_dirty, wall_ms_head: $ms_head, wall_ms_base: $ms_base}' \
-    >"$outdir/t1.json.tmp" || die "cannot write $outdir/t1.json"
-mv "$outdir/t1.json.tmp" "$outdir/t1.json" || die "cannot write $outdir/t1.json"
+      ticket: $ticket, cmd: $cmd, entrypoint: $entrypoint, head_dirty: $head_dirty, allow_stderr: $allow_stderr, wall_ms_head: $ms_head, wall_ms_base: $ms_base}' \
+    >"$outdir/t1.json.$$.tmp" || die "cannot write $outdir/t1.json"
+mv "$outdir/t1.json.$$.tmp" "$outdir/t1.json" || die "cannot write $outdir/t1.json"
 
 echo "t1: $ticket class=$class rc_head=$rc_head rc_base=$rc_base deterministic=$deterministic identical=$identical -> $outdir/t1.json"
 

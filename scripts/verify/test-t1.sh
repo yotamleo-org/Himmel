@@ -29,7 +29,11 @@ git -C "$fixture" init -q -b main
 git -C "$fixture" config user.email t1@example.invalid
 git -C "$fixture" config user.name t1
 printf '#!/usr/bin/env bash\necho "feed broken" >&2\nexit 1\n' >"$fixture/run.sh"
-git -C "$fixture" add run.sh && git -C "$fixture" commit -q -m base
+mkdir -p "$fixture/scripts/proof/checks/demo/2.sh"
+printf 'x\n' >"$fixture/scripts/proof/checks/demo/2.sh/keep"
+git -C "$fixture" add -A && git -C "$fixture" commit -q -m base
+rm -r "$fixture/scripts/proof/checks/demo/2.sh"
+printf 'true\n' >"$fixture/scripts/proof/checks/demo/2.sh"
 printf '#!/usr/bin/env bash\necho "feed ok"\nexit 0\n' >"$fixture/run.sh"
 printf '#!/usr/bin/env bash\nbash run.sh\n' >"$fixture/scripts/proof/checks/demo/1.sh"
 git -C "$fixture" add -A && git -C "$fixture" commit -q -m head
@@ -145,7 +149,12 @@ host_session_bus_is_unreachable() {
     python3 -c 'import socket,sys,time
 s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(1); time.sleep(20)' "$sock" &
     pid=$!
-    until [ -S "$sock" ]; do sleep 0.1; done
+    local i=0
+    until [ -S "$sock" ]; do
+        i=$((i + 1))
+        { [ "$i" -le 100 ] && kill -0 "$pid" 2>/dev/null; } || { kill "$pid" 2>/dev/null; return 1; }
+        sleep 0.1
+    done
     python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1])' "$sock" || { kill "$pid"; return 1; }
     out=$(t1 "$WORK/v-bus" --ticket TKT-1 --base HEAD --class refactor --allow-stderr -- python3 -c 'import socket,sys
 try:
@@ -187,6 +196,58 @@ home_toolchains_stay_reachable() {
 check "toolchain directories under HOME are visible read-only in the sandbox" home_toolchains_stay_reachable
 
 # shellcheck disable=SC2329  # invoked indirectly through check()
+nested_env_and_worktree_sockets_are_masked() {
+    mkdir -p "$wt/deep"
+    printf 'T1_NESTED_SECRET=1\n' >"$wt/deep/.env.local"
+    python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$wt/deep/s.sock"
+    t1 "$WORK/v-mask" --ticket TKT-1 --base HEAD --class refactor -- bash -c 'cat deep/.env.local 2>/dev/null; test ! -S deep/s.sock && echo nosock' >/dev/null 2>&1
+    local rc=$?
+    rm -rf "$wt/deep"
+    [ "$rc" -eq 0 ] && jq -e '.observable_head.stdout_excerpt == "nosock"' "$(art v-mask)" >/dev/null
+}
+check "untracked nested .env files and sockets in the worktree are masked" nested_env_and_worktree_sockets_are_masked
+
+# shellcheck disable=SC2329  # invoked indirectly through check()
+cred_value_never_reaches_the_artifact() {
+    # shellcheck disable=SC2016  # expanded by the sandbox shell, not this one
+    T1_CRED_PROBE=s3cr3t-value t1 "$WORK/v-redact" --ticket TKT-1 --base HEAD --class refactor --allow-stderr --with-cred T1_CRED_PROBE -- bash -c 'echo "$T1_CRED_PROBE"; echo "$T1_CRED_PROBE" >&2' >/dev/null 2>&1 || return 1
+    ! grep -q s3cr3t "$(art v-redact)" && jq -e '.observable_head.stdout_excerpt == "<CRED:T1_CRED_PROBE>"' "$(art v-redact)" >/dev/null
+}
+check "a credential the check prints is redacted from the evidence" cred_value_never_reaches_the_artifact
+
+# shellcheck disable=SC2329  # invoked indirectly through check()
+base_leg_runs_base_code_for_absolute_paths() {
+    t1 "$WORK/v-abs" --ticket TKT-1 --base HEAD~1 -- bash "$wt/run.sh" >/dev/null 2>&1 &&
+        jq -e '.rc_base == 1 and .rc_head == 0' "$(art v-abs)" >/dev/null
+}
+check "an absolute entrypoint inside the worktree runs the base copy in the base leg" base_leg_runs_base_code_for_absolute_paths
+
+# shellcheck disable=SC2329  # invoked indirectly through check()
+worktree_under_primary_is_remapped() {
+    local nested="$fixture/.trees/n" rc
+    git -C "$fixture" worktree add -q -b nested "$nested" HEAD || return 1
+    (cd "$nested" && HIMMEL_VERIFY_DIR="$WORK/v-nest" TMPDIR="$WORK" bash "$T1" --ticket TKT-1 --base HEAD~1 -- bash -c 'bash "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/run.sh"') >/dev/null 2>&1
+    rc=$?
+    git -C "$fixture" worktree remove --force "$nested"
+    [ "$rc" -eq 0 ] && jq -e '.rc_base == 1 and .rc_head == 0' "$(art v-nest)" >/dev/null
+}
+check "a linked worktree beneath the primary checkout still remaps the primary path" worktree_under_primary_is_remapped
+
+# shellcheck disable=SC2329  # invoked indirectly through check()
+sandbox_setup_failure_is_not_a_red() {
+    t1 "$WORK/v-setup" --ticket TKT-1 --base HEAD~1 --check-file scripts/proof/checks/demo/2.sh >/dev/null 2>"$WORK/setup.err"
+    [ $? -eq 2 ] && grep -q 'base leg never started' "$WORK/setup.err" && [ ! -e "$WORK/v-setup" ]
+}
+check "a base leg whose sandbox never starts is a harness error, not a RED base" sandbox_setup_failure_is_not_a_red
+
+# shellcheck disable=SC2329  # invoked indirectly through check()
+short_sha_is_refused() {
+    t1 "$WORK/v-short" --ticket TKT-1 --base HEAD --class refactor -- git rev-parse --short=7 HEAD >/dev/null 2>"$WORK/short.err"
+    [ $? -eq 1 ] && grep -q 'embeds a commit SHA' "$WORK/short.err"
+}
+check "a 7-character commit SHA in an observable is refused" short_sha_is_refused
+
+# shellcheck disable=SC2329  # invoked indirectly through check()
 no_leftovers() {
     [ "$(git -C "$fixture" worktree list | wc -l)" -eq 2 ] && [ -z "$(ls -d "$WORK"/verify-t1-* 2>/dev/null)" ]
 }
@@ -217,7 +278,8 @@ check "two runs bind the same loopback port in parallel under --unshare-net" sam
 
 # shellcheck disable=SC2329  # invoked indirectly through check()
 shared_net_collides() {
-    [ "$(two_runs_one_port shared 39518 --share-net)" != "0 0" ]
+    [ "$(two_runs_one_port shared 39518 --share-net)" != "0 0" ] &&
+        jq -es 'any(.observable_head.stderr_excerpt | contains("Address already in use"))' "$(art v-shared-1)" "$(art v-shared-2)" >/dev/null
 }
 check "RED control: the same two runs collide under --share-net" shared_net_collides
 

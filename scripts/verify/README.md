@@ -22,11 +22,15 @@ bash scripts/verify/t1.sh --ticket HIMMEL-N --base origin/main [--class fix|feat
 - The environment is cleared. Only `PATH`, `HOME`, `TMPDIR`, `USER`, `LANG`, `TERM`, `HIMMEL_VERIFY_T1=1` and
   `HIMMEL_SECRETS_KEYRING=off` cross. A credential crosses only through `--with-cred NAME`, which is recorded
   by name in `creds[]` (never the value).
-- The worktree under test is bound writable. `.env*` files in it are masked with `/dev/null`. When the worktree
-  is a linked worktree of a primary checkout, the primary checkout's path inside the sandbox shows the tree
-  under test (without `.git` and `.env*`), so scripts that resolve their anchor to the primary checkout run
-  the code under test, not `main`.
-- The base leg runs in a detached `git worktree` of the merge-base, removed on exit.
+- The worktree under test is bound writable. Untracked `.env*` files at any depth and unix sockets in it and in
+  the toolchain directories are masked with an empty file. When the worktree is a linked worktree of a primary
+  checkout, the primary checkout's path inside the sandbox shows the tree under test (without `.git` and
+  `.env*`), so scripts that resolve their anchor to the primary checkout run the code under test, not `main`.
+- The base leg runs in a detached `git worktree` of the merge-base, removed on exit. A command argument that names
+  a path inside the worktree is rewritten to the same path in the tree of that leg.
+- A leg whose sandbox does not start is a harness error (exit 2), never a failing observation.
+- The value of a `--with-cred` variable is replaced by `<CRED:NAME>` in every observable. A check can still
+  print an encoded or partial form of it, so pass a credential only to a check you have read.
 
 `t1.sh` fails closed: no Linux, no `bwrap` or no unprivileged user namespaces (Ubuntu 24.04 restricts them with
 AppArmor) is exit 2 with a diagnostic, never an unsandboxed run. macOS has no `bwrap`; a macOS proof is a T3
