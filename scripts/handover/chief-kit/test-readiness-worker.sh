@@ -134,7 +134,7 @@ launch 1
 check "launch: exit 0 and the launch reached konsole" "$RC:$([ -s "$D/record" ] && echo yes)" "0:yes"
 check "launch: the lease is held on behalf, fresh, before any session exists" "$(lock_status "$DOC")" "status: FRESH"
 check "launch: the attempt directory holds the private configs and the transport" \
-    "$(find "$A" -mindepth 1 -printf '%f\n' 2>/dev/null | sort | tr '\n' ' ')" "lease-token leg-mcp.json leg-settings.json startup.json "
+    "$(find "$A" -mindepth 1 2>/dev/null | sed 's|.*/||' | sort | tr '\n' ' ')" "lease-token leg-mcp.json leg-settings.json startup.json "
 TOKEN="$(cat "$A/lease-token" 2>/dev/null || true)"
 check "launch: the token reached no launch output, record, settings, MCP config, startup config, doc or launch log" \
     "$(grep -rlF -- "$TOKEN" "$D" "$HIMMELCTL_CACHE_DIR" "$A/startup.json" "$A/leg-settings.json" "$A/leg-mcp.json" "$DOC" 2>/dev/null | tr '\n' ' ')" ""
