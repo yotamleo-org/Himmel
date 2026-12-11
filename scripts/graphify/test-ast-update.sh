@@ -875,10 +875,15 @@ CORPUS39="$WS/c39"; BIN39="$WS/bin39"; mkdir -p "$CORPUS39" "$BIN39"
 cat > "$BIN39/graphify" <<'STUB'
 #!/usr/bin/env bash
 kill -TERM "$(cut -d- -f1 "$2/graphify-out/.promote.lock/owner")"
+sleep 1
+ls -A "$TMPDIR" > "$2/seen.tmp"; mv "$2/seen.tmp" "$2/seen"
 STUB
 chmod +x "$BIN39/graphify"
 TMPDIR="$tmp32" PATH="$BIN39:$PATH" bash "$SCRIPT" "$CORPUS39" >/dev/null 2>&1; rc32h=$?
-[ "$rc32h" -eq 143 ] && [ -z "$(ls -A "$tmp32")" ] && pass "T32 the temp file is removed when the run is terminated" || fail "T32 terminated run (rc=$rc32h) left in TMPDIR: $(ls "$tmp32")"
+for _ in $(seq 50); do [ -f "$CORPUS39/seen" ] && break; sleep 0.1; done
+[ "$rc32h" -eq 143 ] && [ -f "$CORPUS39/seen" ] && [ ! -s "$CORPUS39/seen" ] \
+  && pass "T32 a terminated run removes the temp file without waiting for graphify" \
+  || fail "T32 terminated run (rc=$rc32h), graphify still saw: $(cat "$CORPUS39/seen" 2>/dev/null)"
 
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
 echo "ALL PASS"
