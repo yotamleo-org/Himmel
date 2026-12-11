@@ -210,14 +210,17 @@ check "untracked nested .env files and sockets in the worktree are masked" neste
 
 # shellcheck disable=SC2329  # invoked indirectly through check()
 symlinked_env_target_is_masked() {
-    printf 'T1_LINKED_SECRET=1\n' >"$WORK/outside.env"
-    ln -s "$WORK/outside.env" "$wt/.env.link" || return 1
-    t1 "$WORK/v-link" --ticket TKT-1 --base HEAD --class refactor -- bash -c "cat $WORK/outside.env 2>/dev/null; echo end" >/dev/null 2>&1
+    mkdir -p "$wt/deep" && printf 'T1_LINKED_SECRET=1\n' >"$wt/deep/linked"
+    ln -s deep/linked "$wt/.env.link" || return 1
+    python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$wt/top.sock" || return 1
+    # shellcheck disable=SC2016  # expanded by the sandbox shell, not this one
+    local probe='r=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"); cat deep/linked "$r/deep/linked" 2>/dev/null; test -S "$r/top.sock" && echo sock; echo end'
+    t1 "$WORK/v-link" --ticket TKT-1 --base HEAD --class refactor -- bash -c "$probe" >/dev/null 2>&1
     local rc=$?
-    rm -f "$wt/.env.link"
+    rm -rf "$wt/.env.link" "$wt/deep" "$wt/top.sock"
     [ "$rc" -eq 0 ] && jq -e '.observable_head.stdout_excerpt == "end"' "$(art v-link)" >/dev/null
 }
-check "the target of a symlinked .env file is masked" symlinked_env_target_is_masked
+check "a symlinked .env target and a top-level socket are masked, in the tree and in the primary mirror" symlinked_env_target_is_masked
 
 # shellcheck disable=SC2329  # invoked indirectly through check()
 sibling_path_is_not_rewritten() {

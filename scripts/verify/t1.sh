@@ -158,7 +158,12 @@ run_leg() {
             target="$tree/$entry"
         fi
         args+=(--ro-bind "$root/empty" "$target")
-        case "$remap:$entry" in true:*/*) [ -L "$tree/$entry" ] || args+=(--ro-bind-try "$root/empty" "$primary_root/$entry") ;; esac
+        if $remap; then
+            case "$target" in
+                "$tree"/.env*) ;;
+                "$tree"/*) args+=(--ro-bind-try "$root/empty" "$primary_root/${target#"$tree"/}") ;;
+            esac
+        fi
     done <"$root/$leg.hide"
     for dir in .bun .local/bin .local/share/claude .t3/bin; do
         [ -d "$HOME/$dir" ] || continue
