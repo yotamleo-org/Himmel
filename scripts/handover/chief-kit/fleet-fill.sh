@@ -63,13 +63,13 @@ now() {
     [ -z "${FLEET_FILL_CLOCK_FILE:-}" ] || { read -r off < "$FLEET_FILL_CLOCK_FILE"; } 2>/dev/null
     case "$off" in ''|*[!0-9]*) off=0 ;; esac
     t="$(date +%s)"
-    printf '%s' "$((t + off))"
+    printf '%s' "$((t + 10#$off))"
 }
 
 printf '%s\n' "$$" > "$LOCK"
 RUN_ID="$(printf '%04x%04x%04x' "$RANDOM" "$RANDOM" "$RANDOM")"
 START="$(now)"
-jq -cn --arg r "$RUN_ID" --argjson ts "$START" --arg d "$DOC" --argjson pid "$$" '{row:"running", run_id:$r, ts:$ts, run:"plan", doc:$d, pid:$pid}' >> "$LEDGER"
+jq -cn --arg r "$RUN_ID" --argjson ts "$START" --arg d "$DOC" --argjson pid "$$" '{row:"running", run_id:$r, ts:$ts, run:"plan", doc:$d, pid:$pid}' >> "$LEDGER" || { echo "STOP ledger-unwritable"; exit 3; }
 
 manifests=()
 for f in "$BUCKET"/*.fleet.json; do
@@ -88,5 +88,5 @@ while IFS= read -r line; do
 done < <("${PLAN_CMD[@]}" run "${run_args[@]}")
 [ -n "$RESULT" ] || RESULT='{"state":"stopped:plan-failed","exit":3}'
 code="$(jq -r '.exit // 3' <<< "$RESULT")"
-jq -cn --arg r "$RUN_ID" --argjson ts "$(now)" --arg d "$DOC" --argjson res "$RESULT" '{row:"done", run_id:$r, ts:$ts, run:"plan", doc:$d} + ($res | del(.exit))' >> "$LEDGER"
+jq -cn --arg r "$RUN_ID" --argjson ts "$(now)" --arg d "$DOC" --argjson res "$RESULT" '{row:"done", run_id:$r, ts:$ts, run:"plan", doc:$d} + ($res | del(.exit))' >> "$LEDGER" || { echo "STOP ledger-unwritable"; exit 3; }
 exit "$code"

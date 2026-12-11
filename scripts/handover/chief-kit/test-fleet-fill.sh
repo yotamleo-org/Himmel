@@ -573,6 +573,22 @@ ff_plan
 has "P-ledger-unread: an unparsable ledger stops" "$FF_OUT" "STOP ledger-unread"
 check "P-ledger-unread: exit 3" "3" "$FF_RC"
 
+ff_reset_state; rm -f "$FF_LEDGER"; mkdir "$FF_LEDGER"
+ff_plan
+has "P-ledger-unwritable: an unwritable ledger stops" "$FF_OUT" "STOP ledger-unwritable"
+check "P-ledger-unwritable: exit 3" "3" "$FF_RC"
+lacks "P-ledger-unwritable: no pick is printed" "$FF_OUT" "PICK "
+rmdir "$FF_LEDGER"
+
+ff_reset_state; ff_pool_write 301 302; ff_env "FF_HOLDS_RC=1"
+ff_plan
+has "P-holds-unread: a failing holds reader stops" "$FF_OUT" "STOP holds-unread"
+check "P-holds-unread: exit 3" "3" "$FF_RC"
+
+ff_reset_state; printf '08\n' > "$FF_CLOCK"
+ff_plan
+check "P-clock-octal: a clock offset of 08 plans" "0" "$FF_RC"
+
 ff_reset_state
 NOW="$(date +%s)"
 printf '{"row":"running","run_id":"bbbb00000002","ts":%s,"run":"prepare","doc":"%s","pid":1}\n' "$((NOW - 1600))" "$FF_DOC" >> "$FF_LEDGER"

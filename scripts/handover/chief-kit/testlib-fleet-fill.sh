@@ -187,6 +187,7 @@ EOF
 #!/usr/bin/env bash
 { printf 'holds'; printf ' %s' "$@"; printf '\n'; } >> "$FF_CALLS"
 [ "$1" = read ] || exit 0
+[ -z "${FF_HOLDS_RC:-}" ] || exit "$FF_HOLDS_RC"
 shift; from=""
 while [ "$#" -gt 0 ]; do case "$1" in --paths-from) from="$2"; shift 2 ;; *) shift ;; esac; done
 [ -n "${FF_HOLDS_TSV:-}" ] && [ -r "${FF_HOLDS_TSV}" ] || exit 0

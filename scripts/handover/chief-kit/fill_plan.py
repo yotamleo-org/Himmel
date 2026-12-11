@@ -632,6 +632,8 @@ def plan(args, m, info, doc_text, lines, asked, registry, runs, done, reserved, 
     holders = {}
     if paths:
         rc, o, e = run_cmd(seam('FLEET_FILL_HOLDS_CMD', ['python3', '-I', os.path.join(args.kit, 'holds.py')]) + ['read', '--repo', args.primary, '--paths-from', '/dev/stdin'], 30, stdin='\n'.join(paths) + '\n')
+        if rc != 0:
+            raise Stop('holds-unread', 'the holds reader exited %d' % rc)
         for ln in o.split('\n'):
             f = ln.split('\t')
             if len(f) >= 6 and f[5] != 'dead':
