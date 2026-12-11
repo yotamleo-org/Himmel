@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-t1.sh - runs scripts/verify/t1.sh for real: real bwrap, real git, real scripts, no stubs.
 # Platform guard (linux-only): needs unprivileged bwrap.
-# Usage: bash scripts/verify/test-t1.sh
+# Promise: t1.sh never reports RED to GREEN unless the real command failed on base and passed on head inside the sandbox.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
