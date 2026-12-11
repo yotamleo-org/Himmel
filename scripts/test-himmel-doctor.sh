@@ -2864,13 +2864,15 @@ if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'fresh last_rc=12
 printf '{"id":"fresh","last_rc":0,"last_ts":1,"last_ok_ts":1,"consecutive_skips":3,"note":""}\n' > "$t/health/fresh.json"
 out="$(c129_run "$t/fresh.tsv")"
 if grepq "$out" -F 'WARN C129-state-health' && grepq "$out" -F 'fresh skipped_x3'; then pass "C129 three skips in a row -> WARN"; else fail "C129 skips -> $(printf '%s' "$out" | head -4)"; fi
-mkdir -p "$t/healroot/scripts"; rm -f "$t/health/fresh.json"
+c129_setup_fail() { echo "FAIL: C129 fixture setup failed at line $1"; exit 1; }
+mkdir -p "$t/healroot/scripts" || c129_setup_fail "$LINENO"
+rm -f "$t/health/fresh.json"
 # shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\nn=$(date +%%s)\nprintf '"'"'{"id":"old","last_rc":0,"last_ts":%%s,"last_ok_ts":%%s,"consecutive_skips":0,"note":""}\\n'"'"' "$n" "$n" > "%s/health/old.json"\n' "$t" > "$t/healroot/scripts/heal-old.sh"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$t/healroot/scripts/heal-nothing.sh"
-printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/heal-old.sh\to\n' > "$t/heal.tsv"
-printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/heal-nothing.sh\to\n' > "$t/noheal.tsv"
-printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\trm -f scripts/heal-old.sh\to\n' > "$t/badheal.tsv"
+printf '#!/usr/bin/env bash\nn=$(date +%%s)\nprintf '"'"'{"id":"old","last_rc":0,"last_ts":%%s,"last_ok_ts":%%s,"consecutive_skips":0,"note":""}\\n'"'"' "$n" "$n" > "%s/health/old.json"\n' "$t" > "$t/healroot/scripts/heal-old.sh" || c129_setup_fail "$LINENO"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$t/healroot/scripts/heal-nothing.sh" || c129_setup_fail "$LINENO"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/heal-old.sh\to\n' > "$t/heal.tsv" || c129_setup_fail "$LINENO"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/heal-nothing.sh\to\n' > "$t/noheal.tsv" || c129_setup_fail "$LINENO"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\trm -f scripts/heal-old.sh\to\n' > "$t/badheal.tsv" || c129_setup_fail "$LINENO"
 c129_fix() { HIMMEL_STATE_HEALTH_HEAL_ROOT="$t/healroot" HIMMEL_STATE_HEALTH_REGISTRY="$1" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --fix --no-color 2>&1; }
 out="$(c129_run "$t/heal.tsv")"
 if grepq "$out" -F 'FAIL C129-state-health' && [ ! -e "$t/health/old.json" ]; then pass "C129 without --fix no heal runs"; else fail "C129 no-fix -> $(printf '%s' "$out" | head -4)"; fi
@@ -2881,23 +2883,25 @@ out="$(c129_fix "$t/noheal.tsv")"
 if grepq "$out" -F 'FAIL C129-state-health'; then pass "C129 --fix whose heal changes nothing -> still FAIL"; else fail "C129 --fix no effect -> $(printf '%s' "$out" | head -5)"; fi
 out="$(c129_fix "$t/badheal.tsv")"
 if grepq "$out" -F 'refusing the heal for old' && grepq "$out" -F 'FAIL C129-state-health' && [ -e "$t/healroot/scripts/heal-old.sh" ]; then pass "C129 --fix refuses a heal that is not a 'bash scripts/' command"; else fail "C129 --fix bad heal -> $(printf '%s' "$out" | head -5)"; fi
-printf '#!/usr/bin/env bash\n: > "%s/escaped"\n' "$t" > "$t/healroot/escape.sh"
-printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/../escape.sh\to\n' > "$t/dotdot.tsv"
+printf '#!/usr/bin/env bash\n: > "%s/escaped"\n' "$t" > "$t/healroot/escape.sh" || c129_setup_fail "$LINENO"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/../escape.sh\to\n' > "$t/dotdot.tsv" || c129_setup_fail "$LINENO"
 out="$(c129_fix "$t/dotdot.tsv")"
 if grepq "$out" -F 'refusing the heal for old' && [ ! -e "$t/escaped" ]; then pass "C129 --fix refuses a heal script path that climbs out of scripts/"; else fail "C129 --fix dotdot heal -> $(printf '%s' "$out" | head -5)"; fi
-printf '#!/usr/bin/env bash\n: > "%s/escaped-link"\n' "$t" > "$t/outside.sh"
-ln -s "$t/outside.sh" "$t/healroot/scripts/link-out.sh"
-printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-out.sh\to\n' > "$t/linkout.tsv"
+printf '#!/usr/bin/env bash\n: > "%s/escaped-link"\n' "$t" > "$t/outside.sh" || c129_setup_fail "$LINENO"
+ln -s "$t/outside.sh" "$t/healroot/scripts/link-out.sh" || c129_setup_fail "$LINENO"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-out.sh\to\n' > "$t/linkout.tsv" || c129_setup_fail "$LINENO"
 out="$(c129_fix "$t/linkout.tsv")"
 if [ -L "$t/healroot/scripts/link-out.sh" ] && [ -s "$t/healroot/scripts/link-out.sh" ] && grepq "$out" -F 'refusing the heal for old' && [ ! -e "$t/escaped-link" ]; then pass "C129 --fix refuses a heal script that is a symlink out of scripts/"; else fail "C129 --fix symlink heal -> $(printf '%s' "$out" | head -5)"; fi
-mkdir -p "$t/away/sub"; printf '#!/usr/bin/env bash\n: > "%s/escaped-dotdot"\n' "$t" > "$t/away/evil.sh"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$t/healroot/scripts/evil.sh"
-ln -s "$t/away/sub" "$t/healroot/scripts/dirlink"; ln -s dirlink/../evil.sh "$t/healroot/scripts/link-dd.sh"
-printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-dd.sh\to\n' > "$t/linkdd.tsv"
+mkdir -p "$t/away/sub" || c129_setup_fail "$LINENO"
+printf '#!/usr/bin/env bash\n: > "%s/escaped-dotdot"\n' "$t" > "$t/away/evil.sh" || c129_setup_fail "$LINENO"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$t/healroot/scripts/evil.sh" || c129_setup_fail "$LINENO"
+ln -s "$t/away/sub" "$t/healroot/scripts/dirlink" || c129_setup_fail "$LINENO"
+ln -s dirlink/../evil.sh "$t/healroot/scripts/link-dd.sh" || c129_setup_fail "$LINENO"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-dd.sh\to\n' > "$t/linkdd.tsv" || c129_setup_fail "$LINENO"
 out="$(c129_fix "$t/linkdd.tsv")"
 if [ -L "$t/healroot/scripts/link-dd.sh" ] && [ -s "$t/healroot/scripts/link-dd.sh" ] && grepq "$out" -F 'refusing the heal for old' && [ ! -e "$t/escaped-dotdot" ]; then pass "C129 --fix resolves '..' after a symlinked dir the way the kernel does"; else fail "C129 --fix dotdot-through-symlink heal -> $(printf '%s' "$out" | head -5)"; fi
-ln -s heal-old.sh "$t/healroot/scripts/link-in.sh"
-printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-in.sh\to\n' > "$t/linkin.tsv"
+ln -s heal-old.sh "$t/healroot/scripts/link-in.sh" || c129_setup_fail "$LINENO"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-in.sh\to\n' > "$t/linkin.tsv" || c129_setup_fail "$LINENO"
 rm -f "$t/health/old.json"
 out="$(c129_fix "$t/linkin.tsv")"
 if grepq "$out" -F 'healing old with: bash scripts/link-in.sh' && [ -e "$t/health/old.json" ]; then pass "C129 --fix still runs a heal that is a symlink inside scripts/"; else fail "C129 --fix inner symlink heal -> $(printf '%s' "$out" | head -5)"; fi
