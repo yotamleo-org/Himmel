@@ -85,12 +85,8 @@ const finish = (code, out, reason) => {
 const deadline = setTimeout(() => finish(2, "", "timed out after " + timeoutMs + "ms"), timeoutMs);
 const toLimits = (rl) => {
   const out = {};
-  for (const key of ["five_hour", "seven_day"]) {
-    const w = rl[key];
-    if (w && typeof w === "object" && typeof w.utilization === "number") {
-      out[key] = { utilization: w.utilization, resets_at: typeof w.resets_at === "string" ? w.resets_at : null };
-    }
-  }
+  if (rl.five_hour !== undefined) out.five_hour = rl.five_hour;
+  if (rl.seven_day !== undefined) out.seven_day = rl.seven_day;
   if (Array.isArray(rl.model_scoped)) out.model_scoped = rl.model_scoped.filter((e) => e && typeof e === "object" && typeof e.display_name === "string");
   if (rl.extra_usage && typeof rl.extra_usage === "object") out.extra_usage = rl.extra_usage;
   if (rl.spend && typeof rl.spend === "object") out.spend = rl.spend;
