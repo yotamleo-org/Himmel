@@ -37,7 +37,7 @@
           "marketplace/plugins/telegram-himmel/tests/stdio.test.ts": 1,
           "plugins/himmel-gh/tests/init-flow.test.mjs": 1,
           "scripts/config-ui/tests/agui-fleet-load.test.ts": 7,
-          "scripts/config-ui/tests/feed-background.test.ts": 7,
+          "scripts/config-ui/tests/feed-background.test.ts": 5,
           "scripts/config-ui/tests/health-route.test.ts": 1,
           "scripts/config-ui/tests/lock.test.ts": 1,
           "scripts/config-ui/tests/server-idle-callback.test.ts": 2,

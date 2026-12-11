@@ -82,7 +82,7 @@ test("stageSegments: one band per stage reached, each ending where the next stag
 });
 
 test("joinBoard: of several live hops sharing a worker label the newest start wins, whatever the input order", () => {
-  const hop = (name: string, startedAt: number) => ({ ...row(name), runtime: { startedAt, endedAt: null, elapsedMs: 0 } }) as Row;
+  const hop = (name: string, startedAt: number) => ({ ...row(name), runtime: { startedAt, endedAt: null } }) as Row;
   const newer = hop(`${KP}-1-N7b-x-RESUME`, 2000), older = hop(`${KP}-1-N7-x`, 1000);
   expect(joinBoard([newer, older], board([worker("N7")]))[0].row?.name).toBe(newer.name);
   expect(joinBoard([older, newer], board([worker("N7")]))[0].row?.name).toBe(newer.name);
@@ -305,7 +305,7 @@ test("IncomingQueue: rendered markup escapes title, priority, reason and doc; no
   expect(failed).toContain("queue unavailable — &lt;u&gt;down&lt;/u&gt;");
 });
 
-const consoleRow = (name: string, startedAt: number): Row => ({ name, role: "console", state: "running", live: true, runtime: { startedAt, endedAt: null, elapsedMs: 0 } } as Row);
+const consoleRow = (name: string, startedAt: number): Row => ({ name, role: "console", state: "running", live: true, runtime: { startedAt, endedAt: null } } as Row);
 
 test("12527: the board's chief is the one the selection names, else the registered T3 chief, else the newest live local console", () => {
   const rows = [consoleRow("old", 1), consoleRow("new", 9)];

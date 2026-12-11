@@ -35,7 +35,7 @@ const rows: any[] = [
   row("cloud-ACME-2", "cloud", BT, cloud("done", { state: "idle" })),
   row("cloud-ACME-3", "cloud", BU, cloud("unknown", { state: "unknown" })),
   row("cloud-ACME-4", "cloud", BU, cloud("working", { state: "running" })),
-  row("wrapped-worker", "worker", BU, { state: "wrapped", live: false, marker: "WRAPPED", runtime: { startedAt: 0, endedAt: 100, elapsedMs: 100 } }),
+  row("wrapped-worker", "worker", BU, { state: "wrapped", live: false, marker: "WRAPPED", runtime: { startedAt: 0, endedAt: 100 } }),
   row("orphan-worker", "worker", "gone-chief", { state: "running", ...at(3) }),
   row("scratch-session", "interactive", null, { state: "idle", ...at(4) }),
 ];
@@ -106,13 +106,13 @@ test("a cloud session with a live shepherd is shepherded, not awaiting one; its 
 });
 
 test("counts: running and waiting are by state; orphaned counts session and process orphans", () => {
-  const s = fleetSections(rows, null, NO_FILTERS, [{ pid: 7, owner: "orphan", ageMin: 45 }]);
+  const s = fleetSections(rows, null, NO_FILTERS, [{ pid: 7, owner: "orphan", startedAt: 45 }]);
   expect(s.counts).toEqual({ running: 4, waiting: 1, attention: 3, orphaned: 2, finished: 3, shown: 16, live: 12, total: 16 });
-  expect(s.processOrphans).toEqual([{ pid: 7, owner: "orphan", ageMin: 45 }]);
+  expect(s.processOrphans).toEqual([{ pid: 7, owner: "orphan", startedAt: 45 }]);
 });
 
 test("waits: a long-lived wait is its own list, never counted as an orphan; a stuck wrapper is an orphan row", () => {
-  const procs = [{ pid: 7, owner: "idle-new", ageMin: 45, kind: "wait" as const }, { pid: 8, owner: "idle-new", ageMin: 90, kind: "stuck" as const }, { pid: 9, owner: "orphan", ageMin: 31, kind: "orphan" as const }];
+  const procs = [{ pid: 7, owner: "idle-new", startedAt: 45, kind: "wait" as const }, { pid: 8, owner: "idle-new", startedAt: 90, kind: "stuck" as const }, { pid: 9, owner: "orphan", startedAt: 31, kind: "orphan" as const }];
   const s = fleetSections(rows, null, NO_FILTERS, procs);
   expect(s.waits.map((p) => p.pid)).toEqual([7]);
   expect(s.processOrphans.map((p) => p.pid)).toEqual([8, 9]);
@@ -123,7 +123,7 @@ test("waits: a long-lived wait is its own list, never counted as an orphan; a st
 });
 
 test("a wrapper a T3 thread owns is neither an orphan nor a wait: it is in no section's process list and never counted", () => {
-  const procs = [{ pid: 7, owner: "orphan", ageMin: 45, kind: "t3" as const, thread: "t-run" }, { pid: 9, owner: "orphan", ageMin: 31, kind: "orphan" as const }];
+  const procs = [{ pid: 7, owner: "orphan", startedAt: 45, kind: "t3" as const, thread: "t-run" }, { pid: 9, owner: "orphan", startedAt: 31, kind: "orphan" as const }];
   const s = fleetSections(rows, null, NO_FILTERS, procs);
   expect(s.processOrphans.map((p) => p.pid)).toEqual([9]);
   expect(s.waits).toEqual([]);
@@ -133,7 +133,7 @@ test("a wrapper a T3 thread owns is neither an orphan nor a wait: it is in no se
 });
 
 test("a console filter scopes every section, and its process orphans, to that console", () => {
-  const procs = [{ pid: 7, owner: "idle-new", ageMin: 45 }, { pid: 8, owner: "orphan", ageMin: 90 }, { pid: 9, owner: "elsewhere", ageMin: 31 }];
+  const procs = [{ pid: 7, owner: "idle-new", startedAt: 45 }, { pid: 8, owner: "orphan", startedAt: 90 }, { pid: 9, owner: "elsewhere", startedAt: 31 }];
   const s = fleetSections(rows, BT, NO_FILTERS, procs);
   expect(s.running).toEqual([]);
   expect(s.attention).toEqual({ operator: [], chief: [] });
@@ -198,11 +198,11 @@ test("filters: lane, state and text narrow every section; the counts say how man
 test("worker chains: the live hop carries its finished hops, which leave the Finished list", () => {
   const chain = [
     row(BU, "console", BU, { state: "running" }),
-    row("ACME-4904-N1494-api-lane-core-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 0, endedAt: 10, elapsedMs: 10 } }),
-    row("ACME-4904-N1494b-api-lane-core-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 11, endedAt: 20, elapsedMs: 9 } }),
+    row("ACME-4904-N1494-api-lane-core-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 0, endedAt: 10 } }),
+    row("ACME-4904-N1494b-api-lane-core-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 11, endedAt: 20 } }),
     row("ACME-4904-N1494b-api-lane-core-2026-10-08-RESUME", "worker", BU, { state: "running" }),
-    row("ACME-4910-N1495-dotenv-allowlist-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 0, endedAt: 30, elapsedMs: 30 } }),
-    row("ACME-4910-N1495b-dotenv-allowlist-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 31, endedAt: 40, elapsedMs: 9 } }),
+    row("ACME-4910-N1495-dotenv-allowlist-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 0, endedAt: 30 } }),
+    row("ACME-4910-N1495b-dotenv-allowlist-2026-10-08", "worker", BU, { state: "wrapped", live: false, runtime: { startedAt: 31, endedAt: 40 } }),
   ];
   const s = fleetSections(chain);
   const live = "ACME-4904-N1494b-api-lane-core-2026-10-08-RESUME";
@@ -224,7 +224,7 @@ test("filters apply to every section alike: a hidden live hop leaves its finishe
   expect(s.running).toEqual([]);
   expect(s.finished.map((e) => e.row.name)).toEqual(["ACME-4904-N1494-api-lane-core-2026-10-08"]);
 
-  const procs = [{ pid: 7, owner: "running-old", ageMin: 45 }, { pid: 8, owner: "orphan", ageMin: 90 }, { pid: 9, owner: "idle-new", ageMin: 31 }];
+  const procs = [{ pid: 7, owner: "running-old", startedAt: 45 }, { pid: 8, owner: "orphan", startedAt: 90 }, { pid: 9, owner: "idle-new", startedAt: 31 }];
   expect(fleetSections(rows, null, { lanes: ["native"], states: [], text: "" }, procs).processOrphans.map((p) => p.pid)).toEqual([7, 9]);
   expect(fleetSections(rows, null, { lanes: [], states: [], text: "idle-n" }, procs).processOrphans.map((p) => p.pid)).toEqual([9]);
   expect(fleetSections(rows, null, { lanes: [], states: [], text: "8" }, procs).processOrphans.map((p) => p.pid)).toEqual([8]);
@@ -242,7 +242,7 @@ test("a filter chip's badge counts exactly what that filter shows: idle chiefs a
   const shownBy = (states: string[]) => fleetSections(idle, null, { lanes: [], states, text: "" });
   expect(filterCount(idle, { lanes: [], states: ["idle"], text: "" })).toBe(shownBy(["idle"]).counts.shown);
   expect(filterCount(idle, { lanes: [], states: ["idle"], text: "" })).toBe(8);
-  expect(filterCount(rows, { lanes: [], states: ["orphaned"], text: "" }, [{ pid: 7, owner: "orphan", ageMin: 45 }])).toBe(2);
+  expect(filterCount(rows, { lanes: [], states: ["orphaned"], text: "" }, [{ pid: 7, owner: "orphan", startedAt: 45 }])).toBe(2);
 });
 
 test("a lane chip counts the live sessions it shows, never the finished ones folded under Finished", () => {
@@ -283,7 +283,7 @@ test("a process orphan with no owner is in no chief's header count, one owned by
   const A = "HIMMEL-nextleg-2026-11-04QM-roadmap-chief";
   const B = "HIMMEL-nextleg-2026-11-04QN-roadmap-chief";
   const rows = [row(A, "console", A, { state: "idle" }), row(B, "console", B, { state: "idle" }), row("a-w", "worker", A, { state: "running" })];
-  const procs = [{ pid: 7, owner: "orphan", ageMin: 45 }, { pid: 8, owner: "a-w", ageMin: 31 }];
+  const procs = [{ pid: 7, owner: "orphan", startedAt: 45 }, { pid: 8, owner: "a-w", startedAt: 31 }];
   expect(chiefCounts(rows, A, procs).orphaned).toBe(1);
   expect(chiefCounts(rows, B, procs).orphaned).toBe(0);
 });
