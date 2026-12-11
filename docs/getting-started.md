@@ -80,6 +80,8 @@ export ANTHROPIC_API_KEY=
 export ANTHROPIC_MODEL=anthropic/claude-haiku-5.5
 ```
 
+Typing a key into the shell saves it in your shell history. To avoid that, keep the key in a file
+only you can read and set it with `export ANTHROPIC_AUTH_TOKEN="$(cat <path to that file>)"`.
 `ANTHROPIC_API_KEY` stays empty on purpose. You should see `claude` start and answer without
 opening a browser. For himmel's own OpenRouter launcher, see
 [launchers](launchers.md#claude-openrouter).

@@ -94,7 +94,7 @@ The `claude` installer puts `claude` in `~/.local/bin`. So does `uv tool install
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
 ```
 
-Use `~/.zprofile`, not `~/.zshrc`. A login shell reads `~/.zprofile`. That includes `zsh -l -c '...'` over SSH (see "macOS over SSH: Homebrew is not on `PATH`" below). A plain `ssh mac some-command` reads neither file.
+Use `~/.zprofile`, not `~/.zshrc`. A zsh login shell reads `~/.zprofile`. That includes `zsh -l -c '...'` over SSH (see "macOS over SSH: Homebrew is not on `PATH`" below). A plain `ssh mac some-command` reads neither file.
 
 #### Set a git identity (macOS)
 
@@ -392,10 +392,11 @@ the [Telegram bridge](../telegram-bridge.md) page.
 mkdir -p ~/.claude/channels/telegram
 ```
 
-Create the file so that only you can read it, then open it in an editor:
+Create the file so that only you can read it, then open it in an editor. This keeps a file you
+already have:
 
 ```bash
-install -m 600 /dev/null ~/.claude/channels/telegram/.env
+(umask 077; touch ~/.claude/channels/telegram/.env)
 ```
 
 Add one line to the file:
@@ -435,7 +436,8 @@ You should see `state = running` in the first output. In the second, the `bridge
 green and says the LaunchAgent is loaded.
 
 **Known issue.** On a Mac, the `bridge-health` row can show red while the bridge is running.
-If `launchctl print` says `state = running`, the bridge is fine.
+If `launchctl print` says `state = running`, the service is up. Send your bot a message to check
+that it answers.
 
 **To stop the bridge**, remove the service, then delete its file so it does not come back at the
 next login:
@@ -444,6 +446,9 @@ next login:
 launchctl remove com.himmel.telegram-bridge
 rm -f ~/Library/LaunchAgents/com.himmel.telegram-bridge.plist
 ```
+
+This stops the service. It leaves `bridge.enabled` set in `~/.himmel/config.json`, so
+`himmelctl status` still expects the bridge. Set it to `false` there to opt out.
 
 ### Linux station (Arch / CachyOS)
 
