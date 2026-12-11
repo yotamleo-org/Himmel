@@ -278,7 +278,7 @@ _arm_cache_dir_usable() {
 }
 
 _arm_cache_dir_gc_rate_limited() {
-    local _st _stamp _tmp _last="" _mt _age
+    local _st _stamp _tmp _last=""
     _tmp="${TMPDIR:-/tmp}"
     [ -n "${HOME:-}" ] || { _arm_cache_dir_gc || true; return 0; }
     _st="${HOME:-}/.himmel/state"
@@ -290,15 +290,9 @@ _arm_cache_dir_gc_rate_limited() {
     fi
     if [ -e "$_stamp" ]; then
         IFS= read -r _last 2>/dev/null <"$_stamp" || true
-        if [ "$_last" = "$_tmp" ]; then
-            _mt=$(stat -c %Y "$_stamp" 2>/dev/null || stat -f %m "$_stamp" 2>/dev/null) || _mt=""
-            case "$_mt" in
-                ''|*[!0-9]*) ;;
-                *)
-                    _age=$(( $(date +%s) - _mt ))
-                    if [ "$_age" -ge 0 ] && [ "$_age" -lt 3600 ]; then return 0; fi
-                    ;;
-            esac
+        if [ "$_last" = "$_tmp" ] &&
+            [ -n "$(find "$_stamp" -maxdepth 0 -mmin -60 ! -mmin -0 2>/dev/null || true)" ]; then
+            return 0
         fi
     fi
     printf '%s\n' "$_tmp" 2>/dev/null >"$_stamp" || true
@@ -310,13 +304,8 @@ _arm_cache_dir_ensure() {
     _arm_cache_dir_usable && return 0
     [ "${BASH_SUBSHELL:-0}" -eq 0 ] || return 0
     _arm_cache_dir_gc_rate_limited || true
-    if [ -n "${TMPDIR:-}" ]; then
-        # prim-ok: on the hook hot path, where sourcing prim.sh would add a process to every hook; the arm-resume-cache. prefix is reaped by _arm_cache_dir_gc
-        _ARM_CACHE_DIR=$(mktemp -d "${TMPDIR%/}/arm-resume-cache.XXXXXX" 2>/dev/null) || _ARM_CACHE_DIR=""
-    else
-        # prim-ok: on the hook hot path, where sourcing prim.sh would add a process to every hook; the arm-resume-cache. prefix is reaped by _arm_cache_dir_gc
-        _ARM_CACHE_DIR=$(mktemp -d -t arm-resume-cache.XXXXXX 2>/dev/null) || _ARM_CACHE_DIR=""
-    fi
+    # prim-ok: on the hook hot path, where sourcing prim.sh would add a process to every hook; the arm-resume-cache. prefix is reaped by _arm_cache_dir_gc
+    _ARM_CACHE_DIR=$(mktemp -d -t arm-resume-cache.XXXXXX 2>/dev/null) || _ARM_CACHE_DIR=""
     export _ARM_CACHE_DIR
     return 0
 }
