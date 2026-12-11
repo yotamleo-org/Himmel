@@ -358,7 +358,12 @@ t9x_run() {
 }
 t9x_dirs() { "$T9X_REAL_FIND" "$1" -maxdepth 1 -name 'arm-resume-cache.*' -type d | wc -l | tr -d ' '; }
 t9x_calls() { wc -l < "$1/find-calls" | tr -d ' '; }
-t9x_fresh() { grep -q . <<< "$("$T9X_REAL_FIND" "$1" -maxdepth 0 -mmin -1 ! -mmin -0 2>/dev/null)"; }
+t9x_fresh() {
+    local _m _age
+    _m=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null) || return 1
+    _age=$(( $(date +%s) - _m ))
+    [ "$_age" -ge 0 ] && [ "$_age" -lt 60 ]
+}
 T9X_STAMP_REL=home/.himmel/state/arm-resume-cache-gc.stamp
 # shellcheck disable=SC2016
 T9X_SRC='. "$LIB"'
@@ -388,7 +393,7 @@ for _t9l_f in "$t9l_sb"/tmp/arm-resume-cache.*/identity; do
 done
 assert_eq "T9L the memo file holds 1 line after 5 lookups of one path" "1" "$t9l_lines"
 t9l_sb2=$(t9x_sandbox)
-t9l_expected=$(_arm_realpath "$T9X_P")
+t9l_expected=$(_arm_identity_path "$T9X_P")
 t9l_vals=$(T9X_P="$T9X_P" t9x_run "$t9l_sb2" "$t9l_sb2/tmp" "$T9X_SRC; $T9X_LOOKUPS_ECHO")
 t9l_want=$(printf '%s\n%s\n%s\n%s\n%s' "$t9l_expected" "$t9l_expected" "$t9l_expected" "$t9l_expected" "$t9l_expected")
 assert_eq "T9L 5 lookups with no ensure return the uncached value" "$t9l_want" "$t9l_vals"
