@@ -237,7 +237,6 @@ const legTrajectoryRows = db => {
   return { rows: parsed.map(d => d.row), truncated: parsed.filter(d => d.truncated).length };
 };
 
-/** Tool-health inputs (T3 rows, leg rows) and the coverage that describes them, read in ONE transaction. */
 export function readToolHealthTelemetry(env = process.env, BunDatabase, { now = Date.now() } = {}) {
   const sources = ['t3', JSONL_LEDGERS.eval];
   const none = (state, reason) => ({ state, reason, coverage: Object.fromEntries(sources.map(s => [s, { state, reason }])), t3: null, legs: null });
