@@ -199,7 +199,7 @@ v8b="$(written w8b)"
 check "8b. ...and the veto file exists" "$([ -f "$v8b" ] && echo "${v8b##*/}" || echo "$v8b")" judge.md
 
 out="$(wv w9 GO "$SHA_CODEX" judge-codex-5 codex gpt-6.2-sol "$R5")"; rc=$?
-check "9. without --verify-route a same-family GO is still written (go.sh stays the authority)" "$rc" 0
+check "9. without --verify-route a same-family GO is still written (go.sh stays the authority)" "$rc" 0 "$out"
 check_trust w9 "$SHA_CODEX" 101 >/dev/null 2>&1; rc=$?
 check "9. ...and go_trust_verdict refuses it" "$rc" 2
 
