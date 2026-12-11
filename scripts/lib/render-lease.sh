@@ -2,53 +2,6 @@
 # scripts/lib/render-lease.sh -- the render lease registry.
 #
 # WHY: the static :00 launch-window rule is RETIRED. Renders and the orphan
-# sweep now coordinate DYNAMICALLY through this registry: every codex
-# adversarial render acquires a per-branch lease at launch, the sweep reads the
-# registry before it may kill anything, and the same lease doubles as the
-# same-branch launch claim (no TOCTOU window: two concurrent
-# kickoffs on one branch race no further than one atomic mkdir).
-#
-# LAYOUT (one directory per lease, under the registry root):
-#   <registry>/<branch-slug>/lease.record   KEY<TAB>VALUE lines (see below)
-#   <registry>/<branch-slug>/heartbeat      ISO-8601 UTC, rewritten ~60s by
-#                                           the render client
-#   <registry>/<branch-slug>/tokens         cxc broker tokens observed for the
-#                                           render's cwd (optional)
-#   <registry>/.registry.lock/              cross-writer mutex (mkdir = lock)
-#   <registry>/kill-ledger.jsonl            append-only sweep evidence ledger
-#                                           (written/consumed by the orphan sweep)
-# lease.record keys: branch, worktree, acquired_by (wrapper pid),
-# started_at (ISO UTC), leader_pid, leader_identity (proc_tree_process_identity string),
-# status (launching|running), claim_nonce (this acquisition's identity - see
-# release below).
-#
-# THE LOCK: mkdir is the only acquisition primitive -- never scan-then-create.
-# Lease acquisition itself is one mkdir of the lease dir; the registry-level
-# .registry.lock only serializes claim/reclaim against the sweep's
-# read-before-kill pass. Lock owner is tagged "pid:<pid>".
-# An owner probed ALIVE is NEVER broken -- not even by age (a slow sweep or
-# mid-claim launcher legitimately holds the lock; contenders wait out their
-# retries and refuse); an owner probed DEAD is broken immediately. Only an
-# unknown or unverifiable owner falls back to the AGE break
-# (RENDER_LEASE_LOCK_STALE_SECS), and each break says which disposition fired.
-#
-# FAIL-CLOSED POSTURE (every rc documented on its function):
-#   * only a CONFIRMED-dead holder is reclaimed; an unverifiable holder refuses;
-#   * an unusable registry refuses the launch instead of launching untracked;
-#   * release happens ONLY on a verified-clean exit (the launcher calls it from
-#     its cleanup-rc==0 path); every other exit leaves the lease as evidence
-#     for the sweep/orchestrator to adjudicate;
-#   * release removes ONLY this process's own acquisition:
-#     claim stamps a claim_nonce into the record and remembers it in-process;
-#     release verifies the on-disk nonce still matches before rm - a former
-#     holder whose stale lease was reclaimed can never delete a successor's
-#     live lease (the lease-release sibling of the r7 lock-release rule).
-#
-# REQUIRES: scripts/lib/proc-tree.sh sourced first (identity primitives).
-# CONVENTIONS: bash 3.2-safe (no mapfile/associative arrays), ASCII only,
-# same as proc-tree.sh. No comment line may BEGIN with the linter's name.
-# COVERAGE: scripts/lib/test-render-lease.sh (unit; its only launcher,
-# run-codex-adversarial.sh, was removed).
 
 render_lease_registry_dir() {
     printf '%s\n' "${RENDER_LEASE_DIR:-$HOME/.claude/handover/bridge/render-leases}"

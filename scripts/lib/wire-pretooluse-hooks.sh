@@ -2,63 +2,6 @@
 # wire-pretooluse-hooks.sh -- merge himmel's UNIVERSAL hooks into a Claude Code
 # settings.json idempotently (HIMMEL install/uninstall symmetry). Extracted from
 # adopt.sh's wire_settings so setup.sh and adopt.sh share ONE implementation.
-#
-# Three functions (wire_sessionend_hook, below, is the third):
-#   wire_pretooluse_hooks <settings> <prefix> [<dry_run>]
-#       Wire the PreToolUse trio (auto-approve-safe-bash, block-edit-on-main,
-#       block-read-secrets), each as its own matcher stanza.
-#   wire_sessionstart_hook <settings> <prefix> <hook-basename> [<dry_run>]
-#       Wire ONE SessionStart hook object (e.g. inject-initiative.sh) into the
-#       shared SessionStart hooks[] array.
-#   wire_anchor_trio <settings> <anchor> <node> <bash> [<dry_run>]
-#       Wire the anchor trio (the user-scope commands, node and bash baked in)
-#       into <settings>, normally a project's gitignored settings.local.json.
-#   repair_pretooluse_matchers <settings> <specs JSON>
-#       adopt --repair-matchers: give a himmel hook whose stanzas leave one of
-#       its canonical tools uncovered the canonical matcher (a shared stanza
-#       loses the entry to a new canonical one); adopter entries never change.
-#
-# The hook-set list (WIRE_HOOK_SET_JSON) names every PreToolUse hook of the
-# adopted chain: the trio, then the merge gate. `aliases` is append-only, so a
-# renamed hook stays findable by unwire; test-hook-set-list.sh holds that every
-# name in this file's and adopt.sh's history is in it. Read-only views (JSON,
-# no writes):
-#   --print-hook-set                                  the list
-#   --print-chain <prefix>                            the chain specs
-#   --print-trio <anchor> [--node <p>] [--bash <p>]   the anchor trio specs
-#
-# $prefix = command path prefix (literal, e.g. '$CLAUDE_PROJECT_DIR' for project
-# scope or the himmel abs path for user scope). The hook path is FORWARD-SLASHED
-# and QUOTED in the command: an unquoted Windows backslash path
-# (`bash C:\Users\...\X.sh`) collapses when the hook command is parsed by a shell
-# (`\U`->`U`), so the hook silently never fires.
-#
-# The command is a SHELL string, so the path is also SHELL-ESCAPED for the
-# double-quoted context it lands in -- see WIRE_HOOK_CMD_JQ below.
-#
-# Dedup is by hook BASENAME with REPLACE semantics: re-running overwrites a
-# previously-wired (incl. broken backslash, or moved-clone) himmel hook rather
-# than appending a duplicate -- so a re-run repairs a bad install and never
-# double-wires, even when the clone path changed (SC8).
-#
-# The PreToolUse block MERGES; it is never regenerated. himmel
-# owns exactly ONE field of an entry it installed -- that entry's `command`
-# string, which is what makes the moved-clone/backslash repair above possible.
-# A hook registered under two DISTINCT matchers keeps BOTH registrations (dedup
-# is per matcher, not per hook); only a repeat under a
-# matcher that already carries it is dropped as a double-wire.
-# Everything else belongs to the adopter and survives byte-for-byte: the
-# stanza's `matcher` (never collapsed to the canonical string), the stanza's
-# POSITION in the array, the entry's `timeout` and any other key it carries,
-# and every foreign stanza or co-located foreign entry. A canonical stanza is
-# APPENDED only for a himmel hook the target carries no entry for at all.
-# Before this, the trio was deleted and three canonical stanzas re-appended --
-# which silently rewrote a hand-curated hook block on any adopter who had one
-# (the 2026-09-09 dogfood incident: matchers dropped, timeouts 60 -> 15).
-#
-# Reads NO script globals (the dry-run flag is an explicit param). Requires jq.
-# Source it to call the functions directly, or invoke via bash (the BASH_SOURCE
-# guard below dispatches `wire-pretooluse-hooks.sh <settings> <prefix>`).
 set -euo pipefail
 
 # shellcheck disable=SC2016  # a jq program: $p/$pfx/$rel are jq bindings, not shell expansions

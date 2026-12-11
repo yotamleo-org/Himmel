@@ -2,34 +2,6 @@
 # tracker.sh — the tracker-dispatch seam.
 #
 # Source it, then call a tracker_* verb; each routes to the backend the resolver
-# picks (scripts/lib/project-mode.sh, project_mode_tracker): jira | local | none.
-# It mirrors the forge.sh + forge-<kind>.sh layout. JS twin: tracker.mjs.
-#
-#   tracker_id_pattern                        ERE an id matches ('' = none)
-#   tracker_id_new <type> <title> [body-file] mint an id, print it
-#   tracker_get <id>                          JSON {id,title,status,type,fix_version,epic}
-#   tracker_title <id>
-#   tracker_transition <id> <status> [--allow-back]
-#   tracker_comment <id> <file>
-#   tracker_link <id> <url-or-path>
-#   tracker_sector <id> <name>                set the item's Sector (local only; jira and
-#                                             none answer 4: config-ui writes a Jira Sector itself)
-#   tracker_query [field=value ...]           status= | fix_version= | epic=, ANDed;
-#                                             prints "<id><TAB><status><TAB><title>"
-#
-# Return codes: 0 ok, 1 failure, 2 usage / resolver refusal, 3 id not found,
-# 4 "this tracker has no such thing" (callers treat it as skip, never failure).
-#
-# Statuses, forward-only: To Do < In Progress < In Review < IN CI < Done.
-# --allow-back permits a move down, a status outside the ladder (Backlog, ...) or
-# an item already Done is never touched.
-#
-# Env seams: JIRA_CMD (jira backend; default node <primary>/scripts/jira/dist/index.js),
-# TRACKER_STORE (local store dir; default <handover root>/<user>/<bucket>/tracker),
-# TRACKER_LOCK_TRIES (mint lock attempts, 50 ms apart; default 200),
-# HIMMEL_ADAPTER_LEDGER (when set, one JSONL line {ts,tracker,forge,op,id,rc,ms}
-# per verb is appended to that file; unset = off, no default file).
-# Bash 3.2-safe.
 
 _TRACKER_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

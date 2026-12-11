@@ -2,39 +2,7 @@
 # worker-identity.sh — the ONE derivation of a worker's identity.
 #
 # A chief files a worker's brief as a handover doc and launches the worker under a
-# session name (`claude -n <session>`). Every instrument that joins the two --
-# tick.sh's workers=/procs=/models=/livestate=, and any later reader that maps a
-# worker doc to a live session -- must derive the mapping HERE, never re-guess it
-# with a local regex: a guess that silently matches nothing reads as a
-# confident zero.
-#
-# Canonical (docs/handover/worker-brief-template.md):
-#   doc     <TICKET>-N<k>-<slug>-<date>-RESUME.md      (the -RESUME and the
-#   session <TICKET>-N<k>-<slug>                        -<date> are both optional)
-#   label   N<k>   -- the token docs/handover/chief-template.md tells a chief
-#                     to write in its `## Live state` legs: line.
-# Also accepted, because live and archived docs carry it: the legacy family
-#   <TICKET>[-<slug>]-leg[N]<k>-<date>-RESUME.md
-# (the older template spelled it -leg<k>-, older chiefs -legN<k>-).
-# It yields the same N<k> label, and the session name the chief derives
-# for it: <TICKET>-N<k>[-<slug>]. Anything else falls back to the whole stem as
-# its own label, which is self-consistent but joins to no session.
-#
-# A SUCCESSOR worker carries its letters: N38b is a different session
-# from N38, so the label keeps them -- a label that dropped them would let
-# tick.sh's livestate=/procs= conflate two live sessions. The base an instrument
-# that counts relaunches of ONE worker groups by is worker_base, below.
-# A legacy doc's ticket key is <KEY>-<digits>, or -- for the
-# handful of drift/gh-named workers -- a bare UPPERCASE <KEY> alone, and then only
-# with the N spelling (HIMMEL-drift-graphify-0955-legN5). Lowercase prose
-# ("next-session-leg5") and an N-less fleet series (HIMMEL-linux-fleet-...-leg1,
-# a different numbering that would collide with the real N1) stay fallbacks.
-#
-# Source this file; it defines functions and one constant, runs nothing.
-# Bash 3.2-compatible (no arrays beyond BASH_REMATCH, no mapfile).
 
-# Characters a label may contain. tick.sh builds its `legs:` span parser from the
-# same class, so a label this file emits is always one the parser accepts.
 WORKER_SESSION_LABEL_CLASS='A-Za-z0-9_.-'
 
 # shellcheck disable=SC2295

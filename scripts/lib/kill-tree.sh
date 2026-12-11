@@ -2,40 +2,6 @@
 # kill-tree.sh. Sourceable process-tree killer, split out of
 # claude-headless.sh's inline `kill_tree` so it is independently testable
 # (claude-headless.sh itself is not sourceable — it validates argv and exits
-# on failure at parse time).
-#
-# The original inline version forked a FRESH `ps -eo pid=,ppid=` at every
-# recursion level, each fork sitting inside its own `| while` pipeline
-# subshell, with no visited set and no depth bound. Under a busy process
-# table (the exact conditions of the 2026-09-04 incidents this ticket
-# tracks) that meant dozens of `ps` forks per kill plus unbounded recursion
-# on any cyclic/racing ppid entry — and is what produced the bash SIGSEGV
-# observed both times.
-#
-# A SINGLE snapshot fixes the fork-storm and the
-# cycle/depth hazards, but narrows correctness — a process forked after the
-# snapshot but before its parent is signalled is invisible to that one
-# snapshot and survives. So this walks in bounded SWEEPS: each sweep takes
-# ONE fresh `ps -eo pid=,ppid=` snapshot and walks the tree from the root
-# again, via a here-string (never a `|` pipeline — a pipeline puts the walk
-# in a subshell, which would silently drop the visited set the moment the
-# loop exits). The cycle-guard visited set is reset at the START of every
-# sweep, not shared across sweeps: sweep 2 must be free to re-descend
-# through pids sweep 1 already walked, so it can reach a newly-forked
-# grandchild visible only in sweep 2's snapshot. Re-signalling an
-# already-dead pid is a harmless `kill -TERM ... || true` no-op, so no
-# separate "already signalled" set is needed. Total `ps` forks per
-# kill_tree() call is therefore at most 16, or exactly the validated count of a
-# nonempty KILL_TREE_SWEEPS; otherwise 2 to 16, until a sweep adds no pid.
-#
-#
-# Bash 3.2 safe: no associative arrays, visited-set membership is a plain
-# space-delimited string tested with a `case` glob.
-#
-# Depth 0 is the root itself; KILL_TREE_MAX_DEPTH=2 kills the root plus its
-# first two generations and leaves deeper descendants alone, in EVERY
-# sweep. Default 32 is a backstop against a cyclic/corrupt table, not a
-# real-world ceiling.
 
 KILL_TREE_MAX_DEPTH="${KILL_TREE_MAX_DEPTH:-32}"
 

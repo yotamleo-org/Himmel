@@ -2,41 +2,6 @@
 # scripts/lib/suite-semaphore.sh -- the machine-wide suite concurrency budget
 # Sourced by the two suite chokepoints: scripts/quiet-run.sh
 # (label `suite`) and scripts/ci/run-shell-tests.sh. The scan-root
-# lock inside run-shell-tests.sh serialises sweeps of ONE tree; this budget
-# counts every suite on the machine, whatever tree or runner it came from.
-#
-# Model: N slot directories, slot-1..slot-N, under
-#   ${HIMMEL_SUITE_SEMAPHORE_DIR:-/tmp/himmel-suite-semaphore-<uid>.d}
-# N = HIMMEL_SUITE_SLOTS (default 6). A slot is taken by an atomic `mkdir` and
-# carries an `owner` file: pid, start-time identity (proc-tree.sh), label,
-# started epoch. Liveness is pid + identity, not a TTL alone -- unlike
-# shared-branch-lock.sh, which deliberately does no pid probing. A slot is
-# reclaimed when its owner is confirmed gone, its pid now names a different
-# process (identity mismatch), or it is older than HIMMEL_SUITE_SLOT_TTL
-# seconds (default 14400, the scan lock's TTL). An ownerless slot (a writer
-# killed between mkdir and the owner write) is reclaimed after ~1 minute.
-#
-# Busy: fail loud with rc 75 (EX_TEMPFAIL), naming each holder and the retry
-# shape. SUITE_LOCK_WAIT=<seconds> (the knob run-shell-tests.sh already reads)
-# waits for a slot instead. HIMMEL_SUITE_SLOT_DETAIL optionally records holder
-# detail (controls stripped, at most 200 characters). A busy report marks slots
-# older than HIMMEL_SUITE_SLOT_CAP seconds (default 1200) and best-effort logs
-# each slot/pid/started holder once in the semaphore directory's long-held.log.
-#
-# Re-entrancy: the holder exports HIMMEL_SUITE_SLOT_HELD=<slot path>. It is
-# honoured only when that slot's recorded owner (pid AND identity) is a live
-# ANCESTOR of the current process -- a nested quiet-run under the holder, or a
-# suite the runner spawns. A value copied into an unrelated process's
-# environment names an owner that is not its ancestor, so it takes a slot like
-# anyone else.
-#
-# API (after sourcing):
-#   suite_sem_acquire <label> <retry-hint>  -> 0 slot held (or re-entrant),
-#                                              75 busy, 2 bad config (incl. a
-#                                              non-contention reclaim-guard
-#                                              mkdir failure)
-#   suite_sem_release                        -> frees only a slot WE acquired
-# bash 3.2-safe; set -e/-u safe. ASCII only.
 
 # shellcheck disable=SC2034  # SUITE_SEM_WAITED/GRANT/DEADLINE/ACQUIRED_AT are outputs read by the caller
 _SUITE_SEM_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
