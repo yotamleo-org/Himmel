@@ -266,12 +266,12 @@ const answers = { role: 'adopter', tier: 'standard', scope: 'project', vault: { 
 console.log(JSON.stringify(state.deriveTarget(manifest, answers)));
 ")
 echo "$outG" | jq -e '.profile == "core"' >/dev/null || fail "caseG: starter answers should derive profile 'core' (got: $outG)"
-for id in qmd-binary qmd-daemon qmd-himmel-collection; do
+for id in qmd-binary qmd-daemon qmd-himmel-collection; do # t13b-ok: iterates manifest row ids, starts nothing
   echo "$outG" | jq -e --arg id "$id" '.items[$id].enabled == true' >/dev/null \
     || fail "caseG: a starter project install runs adopt.sh's qmd wiring, so '$id' must be enabled:true (got: $outG)"
 done
 echo "$outG" | jq -e '.items["qmd-index"].enabled == false' >/dev/null \
   || fail "caseG: qmd-index probes the luna and skills collections a core install never registers, so it stays enabled:false (got: $outG)"
-echo "ok: caseG — a starter (core) project install records qmd-binary, qmd-daemon and qmd-himmel-collection as desired"
+echo "ok: caseG — a starter (core) project install records qmd-binary, qmd-daemon and qmd-himmel-collection as desired" # t13b-ok: prints manifest row ids, starts nothing
 
 echo "PASS"

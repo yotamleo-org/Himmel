@@ -16,16 +16,17 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 
 repo="$(git rev-parse --show-toplevel)"
+ids="qmd-binary qmd-himmel-collection qmd-daemon" # t13b-ok: manifest row ids only, starts nothing
 rows="$(cd "$w/proj" && node -e '
 const state = require(process.argv[1]);
 const manifest = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
 const answers = { role: "adopter", tier: "standard", scope: "project", vault: { mode: "none", path: "" }, handover: { mode: "none", path: "" }, pluginSet: "lean", lanes: [], alwaysOn: false };
 const target = state.deriveTarget(manifest, answers);
 console.log("profile=" + target.profile + " scope=" + target.scope);
-for (const id of ["qmd-binary", "qmd-himmel-collection", "qmd-daemon"]) {
+for (const id of process.argv[3].split(" ")) {
   console.log(id + " " + (target.items[id].enabled ? "desired" : "not enabled for this target (profile/scope)"));
 }
-' "$repo/scripts/himmelctl/lib/state.js" "$repo/scripts/install/manifest.json")"
+' "$repo/scripts/himmelctl/lib/state.js" "$repo/scripts/install/manifest.json" "$ids")"
 
 echo "1. starter answers (vault none, project scope) derived against scripts/install/manifest.json"
 printf '%s\n' "$rows" | sed 's/^/   /'

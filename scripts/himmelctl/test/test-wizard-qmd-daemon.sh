@@ -134,8 +134,9 @@ for (const id of ['qmd-binary', 'qmd-index', 'qmd-daemon']) {
   const it = m.items.find((i) => i.id === id);
   console.log(id, it ? JSON.stringify(it.profiles) : 'MISSING');
 }")
-grep -q '^qmd-daemon \["luna","all"\]$' <<< "$want" || fail "qmd-daemon profiles must equal qmd-index's [luna,all] so desired=false under core (got: $want)"
-echo "ok: qmd-daemon not wanted outside luna/all"
+grep -q '^qmd-daemon \["core","luna","all"\]$' <<< "$want" || fail "qmd-daemon profiles must be [core,luna,all]: a starter install runs adopt.sh's qmd wiring (got: $want)" # t13b-ok: asserts a manifest row's profiles, starts nothing
+grep -q '^qmd-index \["luna","all"\]$' <<< "$want" || fail "qmd-index profiles must stay [luna,all]: it probes collections a core install never registers (got: $want)"
+echo "ok: qmd-daemon is wanted by a starter install, qmd-index only by luna/all" # t13b-ok: prints a manifest row's profiles, starts nothing
 
 node "$repo_root/scripts/install/manifest-lint.mjs" "$manifest_path" >/dev/null || fail "manifest-lint rejects the manifest"
 echo "ok: manifest-lint passes"

@@ -175,9 +175,9 @@ echo "ok: case a — status --json --items <the-six> reports exactly those six, 
 manifestCount=$(jq '.items | length' "$manifest_path")
 outAFull=$(run_status_full)
 echo "$outAFull" | jq -e --argjson n "$manifestCount" \
-  '(.items | length) == $n and .summary.red == 10 and .summary.degraded == 1 and .summary.green == 0 and .summary.na == ($n - 11)' >/dev/null \
-  || fail "case a (bonus): expected the full $manifestCount-item run to read {red:10, degraded:1, green:0, na:$((manifestCount - 11))} - the six golden reds PLUS the 4 red/1 degraded/3 n/a of the 8 items the recorded install-profile additively covers (got: $(echo "$outAFull" | jq -c '.summary'))"
-echo "ok: case a (bonus) - a --items-less run against the same state confirms six golden reds PLUS the additive overlay's 8 recorded-profile-covered items (4 red, 1 degraded, 3 n/a, 0 green), against the whole manifest"
+  '(.items | length) == $n and .summary.red == 10 and .summary.degraded == 2 and .summary.green == 0 and .summary.na == ($n - 12)' >/dev/null \
+  || fail "case a (bonus): expected the full $manifestCount-item run to read {red:10, degraded:2, green:0, na:$((manifestCount - 12))} - the six golden reds PLUS the 4 red/2 degraded/3 n/a of the 9 items the recorded install-profile additively covers (got: $(echo "$outAFull" | jq -c '.summary'))"
+echo "ok: case a (bonus) - a --items-less run against the same state confirms six golden reds PLUS the additive overlay's 9 recorded-profile-covered items (4 red, 2 degraded, 3 n/a, 0 green), against the whole manifest"
 
 out1=$(run_status "$qmdMinStub" "")
 assert_items_severity "$out1" "flip qmd-binary" \
