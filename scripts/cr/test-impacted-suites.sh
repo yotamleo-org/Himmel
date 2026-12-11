@@ -518,6 +518,7 @@ rm -f "$GT"/scripts/observability/*.test.*
 guard_rc "$node_guard"; rc=$?
 if [ "$rc" -ne 0 ]; then pass "node guard fails when no observability .test.mjs exists"; else fail "node guard passed with no observability .test.mjs"; fi
 : > "$GT/scripts/observability/new-thing.test.mjs"
+mkdir -p "$GT/scripts/observability/tests"; : > "$GT/scripts/observability/tests/nested.test.mjs"
 guard_rc "$node_guard"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "node guard passes with a new observability .test.mjs"; else fail "node guard failed with a new .test.mjs: rc=$rc"; fi
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
