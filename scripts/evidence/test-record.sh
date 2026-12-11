@@ -606,7 +606,7 @@ case "$out" in *new*added-one*moved-one*"const a"*) echo "EVIDENCE-CLAIM holds" 
     mut x11 branch.py:7; vrefused "(R-v4) a Python else with a trailing comment is mutate-invalid" mutate-invalid
     mut x12 branch.py:13; vrefused "(R-v4) a bare Python finally is mutate-invalid" mutate-invalid
     mut x13 branch.py:17; vrefused "(R-v4) a bare Python except is mutate-invalid" mutate-invalid
-    mut m5 ids.css:1; if grep -q mutate-invalid <<<"$ROUT"; then bad "(R-v13) a CSS id rule is not read as a comment ($ROUT)"; else pass "(R-v13) a CSS id rule is not read as a comment"; fi
+    mut m5 ids.css:1; if [ "$RC" -eq 1 ] && grep -q "EVIDENCE-REFUSED claim-mismatch side=mutant" <<<"$ROUT"; then pass "(R-v13) a CSS id rule is not read as a comment: the mutant ran its driver"; else bad "(R-v13) a CSS id rule is not read as a comment (rc=$RC; got: $ROUT)"; fi
     mut x7 added.sh:1; vrefused "(R-v4) a line whose blanking breaks bash -n is mutate-invalid" mutate-invalid
     seed
     printf 'echo keep\necho tail\n' > "$FIX/mod.sh"
