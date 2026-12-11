@@ -316,6 +316,19 @@ check "R29 third is the code alone, fenced" "$(sed -n 3p "$CALLS" | sed -E 's/^.
 run chief-sid $'Needs you: R29 prose with a link.\n\nSee https://example.com/x for details.'
 check "R29 a link inside prose posts only the ask" "$(ncalls)" "1"
 
-for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
+echo "R30: one reply-instruction prose line between the ask and its fenced command stays in the ask, the command goes alone (live miss 10444)"
+run chief-sid $'Needs you:\n1. Approve the merge.\n2. Sign the notes.\n\nReply `1 yes 2 yes`, or say no to any.\n\n```\n! bash /home/u/r30.sh --apply\n```'
+check "R30 two posts" "$(ncalls)" "2"
+check "R30 first is the ask with its Reply line" "$(sed -n 1p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'Needs you:\n1. Approve the merge.\n2. Sign the notes.\nReply `1 yes 2 yes`, or say no to any.'
+check "R30 second is the command alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r30.sh --apply\n```'
+run chief-sid $'Needs you: R30 bang.\n\nReply yes to run it.\n\n! bash /home/u/r30b.sh'
+check "R30 a bang command after the prose line also goes alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r30b.sh\n```'
+run chief-sid $'Needs you: R30 negative.\n\nReply yes to run it.\n\nDone for now.'
+check "R30 a prose line with no command after it posts only the ask" "$(ncalls)" "1"
+check "R30 the ask does not take the unrelated prose" "$(sed -n 1p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'Needs you: R30 negative.'
+run chief-sid $'Needs you: R30 two prose lines.\n\nReply yes to run it.\n\nThen wait for me.\n\n```\n! bash /home/u/r30c.sh\n```'
+check "R30 two prose lines before a command post only the ask" "$(ncalls)" "1"
+
+for f in "$TMP"/xdg/himmel-queue-lock/*"$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
 echo "ask-mirror: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
