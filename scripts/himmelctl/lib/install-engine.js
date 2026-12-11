@@ -399,7 +399,10 @@ function parseJsonObject(text) {
 }
 
 function readFileText(file) {
-  try { return fs.readFileSync(file, 'utf8'); } catch (_e) { return null; }
+  try { return fs.readFileSync(file, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null;
+    throw e;
+  }
 }
 
 function gitShow(repo, ref, rel) {

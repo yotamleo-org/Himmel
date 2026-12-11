@@ -106,4 +106,10 @@ jq -e --arg w "$proj/.claude/settings.json" 'all(.[]; .where != $w)' <<< "$rows"
   || fail "d: the cleaned working tree still lists rows: $rows"
 ok "d: a default-branch ref and a worktree are read through git show and the worktree path"
 
+mkdir -p "$work/unreadable/.claude/settings.json" || fail "cannot create the unreadable fixture"
+out=$(list_rows "$(jq -nc --arg r "$repo_root" --arg f "$work/unreadable/.claude/settings.json" '{repoRoot: $r, userFile: $f}')" 2>&1) \
+  && fail "e: an unreadable settings file lists as nothing wired: $out"
+grep -q 'EISDIR' <<< "$out" || fail "e: the read error is not reported: $out"
+ok "e: a settings file that cannot be read is an error, not an empty list"
+
 echo "PASS: test-user-residue.sh"

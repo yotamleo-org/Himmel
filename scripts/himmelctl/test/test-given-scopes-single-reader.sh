@@ -127,12 +127,12 @@ fixture_tree() {
   echo "$d"
 }
 
-clean=$(fixture_tree clean)
+clean=$(fixture_tree clean) || fail "cannot build the clean fixture tree"
 git -C "$clean" add -A || fail "git add failed"
 out=$(check_tree "$clean") || fail "control: the clean fixture tree fails: $out"
 ok "control: a tree with only state.js passes"
 
-reader=$(fixture_tree reader)
+reader=$(fixture_tree reader) || fail "cannot build the reader fixture tree"
 mkdir -p "$reader/scripts" || fail "mkdir failed"
 cat > "$reader/scripts/x.sh" <<'PLANT'
 #!/usr/bin/env bash
@@ -143,7 +143,7 @@ out=$(check_tree "$reader") && fail "RED: a planted scripts/x.sh reading state.j
 grep -q 'scripts/x.sh' <<< "$out" || fail "RED: the planted reader is not named: $out"
 ok "RED: a planted shell reader of state.json .targets fails"
 
-writer=$(fixture_tree writer)
+writer=$(fixture_tree writer) || fail "cannot build the writer fixture tree"
 mkdir -p "$writer/scripts/other" || fail "mkdir failed"
 printf 'const state = require("./state");\nObject.assign(state.given, { "/x": {} });\n' > "$writer/scripts/other/w.js"
 git -C "$writer" add -A || fail "git add failed"
@@ -151,7 +151,7 @@ out=$(check_tree "$writer") && fail "RED: a planted Object.assign(state.given, .
 grep -q 'scripts/other/w.js' <<< "$out" || fail "RED: the planted writer is not named: $out"
 ok "RED: a planted Object.assign(state.given, ...) in a .js fails"
 
-sedw=$(fixture_tree sedw)
+sedw=$(fixture_tree sedw) || fail "cannot build the sedw fixture tree"
 mkdir -p "$sedw/scripts" || fail "mkdir failed"
 cat > "$sedw/scripts/z.sh" <<'PLANT'
 #!/usr/bin/env bash
