@@ -4,7 +4,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd -P)"
 CP="$HERE/codex-profiles.sh"
 AGY="$REPO/scripts/t3/antigravity-profiles.sh"
-T="$(mktemp -d "${TMPDIR:-/tmp}/cp12096.XXXXXX")" || exit 1
+. "$REPO/scripts/lib/prim.sh" || exit 1
+T="$(tmpdir)" || exit 1
 T="$(cd "$T" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0

@@ -5417,20 +5417,18 @@ check_c104_agy_profiles() {
 
 check_c107_codex_profiles() {
     local prog="${HIMMEL_DOCTOR_CODEX_PROFILES:-$REPO_ROOT/scripts/codex/codex-profiles.sh}"
-    local err names rc p out first reason
+    local names rc p out first reason
     [ -f "$prog" ] || return 0
     # shellcheck source=lib/flags.sh
     . "$SELF_DIR/lib/flags.sh" 2>/dev/null || return 0
     himmel_flag codex_design_profile >/dev/null 2>&1 || return 0
-    err="$(mktemp "${TMPDIR:-/tmp}/c107.XXXXXX" 2>/dev/null)" || { emit WARN C107-codex-profiles "mktemp failed -- the Codex profiles were not read"; return 0; }
-    names="$(bash "$prog" --list 2>"$err")"; rc=$?
+    names="$(bash "$prog" --list 2>&1)"; rc=$?
     if [ "$rc" -ne 0 ]; then
-        emit WARN C107-codex-profiles "codex-profiles.sh --list failed rc=$rc: $(head -n 1 "$err")" "run it to see why: bash $prog --list"
-        rm -f "$err"
+        emit WARN C107-codex-profiles "codex-profiles.sh --list failed rc=$rc: ${names%%$'\n'*}" "run it to see why: bash $prog --list"
         return 0
     fi
     for p in $names; do
-        out="$(bash "$prog" --check --profile "$p" 2>"$err")"; rc=$?
+        out="$(bash "$prog" --check --profile "$p" 2>&1)"; rc=$?
         first="${out%%$'\n'*}"
         case "$rc" in
             0) emit OK C107-codex-profiles "codex_$p: profile home current" ;;
@@ -5442,10 +5440,9 @@ check_c107_codex_profiles() {
                     emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply --profile $p (operator) or /himmel-ops:himmel-update"
                 fi
                 ;;
-            *) emit WARN C107-codex-profiles "codex_$p: --check exited rc=$rc: $(head -n 1 "$err")" "run: bash $prog --check --profile $p" ;;
+            *) emit WARN C107-codex-profiles "codex_$p: --check exited rc=$rc: $first" "run: bash $prog --check --profile $p" ;;
         esac
     done
-    rm -f "$err"
 }
 
 check_c105_memory_truth() {

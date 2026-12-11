@@ -3057,7 +3057,7 @@ else
 fi
 rm -rf "$c104r_t"
 
-c107_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c107.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+c107_t="$(mktemp -d "$SUITE_HOME/c107.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c107_t/home"
 printf 'codex_design_profile\toff\tfeature\t2099-01-01\tfixture row\n' > "$c107_t/flags.tsv"
 cat > "$c107_t/codex" <<'STUB'
