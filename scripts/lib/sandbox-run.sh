@@ -81,7 +81,7 @@ if [ "$#" -eq 0 ] && [ -z "$write_mask" ]; then
 fi
 
 # prim-ok: a 0700 mktemp dir under TMPDIR (unset: the system default) that the EXIT trap removes; this tool sources no lib and keeps its exit-125 contract
-scratch_root=$(mktemp -d -t himmel-sandbox.XXXXXX) || { printf 'sandbox-run: cannot create the scratch directory under TMPDIR\n' >&2; exit 125; }
+if [ -n "${TMPDIR:-}" ]; then scratch_root=$(mktemp -d "${TMPDIR%/}/himmel-sandbox.XXXXXX"); else scratch_root=$(mktemp -d -t himmel-sandbox.XXXXXX); fi || { printf 'sandbox-run: cannot create the scratch directory under TMPDIR\n' >&2; exit 125; }
 trap 'rm -rf "$scratch_root"' EXIT
 
 find_tolerant() {
