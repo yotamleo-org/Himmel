@@ -348,7 +348,8 @@ const projectOf = (opts: { script: string; env: Record<string, string | undefine
 function projectScope(db: Database, project: string): string | null {
   if (!project || !db.query("SELECT 1 FROM sqlite_master WHERE name = 'projection_projects'").get()) return null;
   const ids = (db.query("SELECT project_id FROM projection_projects WHERE deleted_at IS NULL AND workspace_root = ?").all(project) as { project_id: string }[]).map((r) => r.project_id);
-  return ids.length ? JSON.stringify(ids) : null;
+  if (!ids.length) throw new Error("no project matches");
+  return JSON.stringify(ids);
 }
 function t3StoreOf(opts: { script: string; env: Record<string, string | undefined> }): StoreRead | null {
   const file = t3StoreFile(opts.env);

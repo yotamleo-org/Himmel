@@ -58,6 +58,15 @@ test("12586: with a readable store a poll spawns neither thread reader; threads,
   expect(f.processOrphans).toMatchObject([{ pid: 201, kind: "t3", thread: "thr-a" }, { pid: 9999, kind: "orphan" }]);
 });
 
+test("12586: a project root T3 has no record of is not read as every project's threads", async () => {
+  const h = host();
+  const r = reader(h, [], { T3_SEND_PROJECT: "/work/not-a-project" });
+  const f = await r.read();
+  expect(r.spawned().sort()).toEqual(["counts", "threads"]);
+  expect(f.t3Tree).toBeNull();
+  expect(f.t3Threads!.map((t) => t.threadId)).toEqual(["shell-1"]);
+});
+
 test("12586: the shell readers run only when the database cannot be read", async () => {
   const h = host();
   writeFileSync(h.db, "this is not a database");
