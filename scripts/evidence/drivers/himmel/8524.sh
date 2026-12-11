@@ -87,7 +87,7 @@ HIMMEL_STATE_NOW="$(ago 3)" setup_state "migrate"
 HIMMEL_STATE_NOW="$(ago 3)" setup_state "enable"
 head_only node "$CLI" "backup"
 doctor
-want stale-export "FAIL C131-state-export"
+want stale-export "FAIL C131-state-export: the export lags the database by"
 
 echo
 echo "== 4. doctor FAIL: newest backup three hours old =="
@@ -95,7 +95,7 @@ fixture
 head_only node "$CLI" export "$LEDGER"
 HIMMEL_STATE_NOW="$(ago 3)" head_only node "$CLI" "backup"
 doctor
-want old-backup "FAIL C131-state-backup"
+want old-backup "FAIL C131-state-backup: the newest state database backup is"
 
 echo
 echo "== 5. doctor FAIL: an event row edited in the database =="
@@ -104,7 +104,7 @@ head_only node "$CLI" export "$LEDGER"
 head_only node "$CLI" "backup"
 head_only node scripts/state/tests/break-chain.mjs "$w/db/himmel-state.db"
 doctor
-want broken-chain "FAIL C131-state-chain"
+want broken-chain "FAIL C131-state-chain: the event chain is broken at event 2"
 
 echo
 echo "== 6. doctor FAIL: database removed, last exported event is not a disable =="
@@ -113,7 +113,7 @@ head_only node "$CLI" export "$LEDGER"
 head_only node "$CLI" "backup"
 rm -f "$w/db/himmel-state.db" "$w/db/himmel-state.db-wal" "$w/db/himmel-state.db-shm"
 doctor
-want lost-database "FAIL C131-state-db"
+want lost-database "FAIL C131-state-db: the state database is missing and its export ends at event"
 
 echo
 if [ -z "$bad" ]; then
