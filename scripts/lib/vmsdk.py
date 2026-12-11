@@ -1129,7 +1129,7 @@ class VM:
 
 
 _TART_GUESTS = {
-    "mac_tahoe": {"os": "macos", "image": "tahoe-dev-base"},
+    "mac_tahoe": {"os": "macos", "image": "tahoe-dev-base-v2"},
 }
 _TART_CAP_CPU, _TART_CAP_MEM_MB = 4, 8192
 _TART_MAX_MACOS_RUNNING = 2
