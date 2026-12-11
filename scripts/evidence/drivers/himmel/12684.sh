@@ -58,7 +58,7 @@ wait_done() {
     [ -e "$w/ingest.done" ] && echo yes || echo no
 }
 launched() { [ -s "$w/unit.call" ] && echo yes || echo no; }
-user_unit() { grep -q -e '--user' "$w/unit.call" 2>/dev/null && grep -q -e '--collect' "$w/unit.call" 2>/dev/null && echo yes || echo no; }
+user_unit() { grep -Eq '(^| )--user( |$)' "$w/unit.call" 2>/dev/null && grep -Eq '(^| )--collect( |$)' "$w/unit.call" 2>/dev/null && echo yes || echo no; }
 
 bad=""
 echo "== 1. tick-shaped observe.sh inside a unit (INVOCATION_ID set)"
