@@ -9,7 +9,9 @@ RUNNER="$REPO_ROOT/scripts/verify/openrouter-slim-runner.sh"
 PROXY="$REPO_ROOT/scripts/verify/openrouter-host-proxy.mjs"
 DATA="$REPO_ROOT/scripts/verify/datasets/slim-llm-cases.jsonl"
 REAL_MATRIX="$REPO_ROOT/scripts/guardrails/egress-matrix.json"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/test-openrouter-slim.XXXXXX")" || exit 1
+# shellcheck source=../lib/prim.sh
+. "$REPO_ROOT/scripts/lib/prim.sh" || exit 1
+WORK="$(tmpdir)" || exit 1
 BG_PIDS=()
 cleanup() {
   local p

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # openrouter-slim-runner.sh — run the slim framework dataset through pinned cheap OpenRouter models.
-# Usage: openrouter-slim-runner.sh [--family claude|openai|gemini|all] [--limit N] [--dry-run] | --host-proxy --port-file F | --proxy URL
+# standalone-cli: operator — nightly, pre-release or on demand; --help prints the usage
 # billed-opt-in: --billed|HIMMEL_BILLED_OK
 set -uo pipefail
 
