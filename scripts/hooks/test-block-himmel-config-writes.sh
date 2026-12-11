@@ -78,6 +78,10 @@ file_case "11197 Darwin: outside-pr-approvals.j<long-s>onl -> block" block Edit 
 file_case "11197 Darwin: <st-ligature>ate/api-credit/roles.json -> block" block Write "$HOME/.himmel/${LIG_ST}ate/api-credit/roles.json"
 file_case "11197 Darwin: relative .himmel/con<fi-ligature>g.json -> block" block MultiEdit ".himmel/con${LIG_FI}g.json"
 HIMMEL_CONFIG_DIR="$T/kstation" file_case "11197 Darwin: Kelvin spelling of the station config dir -> block" block Write "$T/${KELVIN}station/himmel.conf"
+for fold in 'c39f ss' 'e1ba9e ss' 'efac80 ff' 'efac82 fl' 'efac83 ffi' 'efac84 ffl' 'efac85 st'; do
+    folded_char=$(printf '%b' "$(printf '%s' "${fold% *}" | sed 's/../\\x&/g')")
+    HIMMEL_CONFIG_DIR="$T/${fold#* }dir" file_case "11197 Darwin: U+bytes ${fold% *} spells ${fold#* } in the station config dir -> block" block Write "$T/${folded_char}dir/himmel.conf"
+done
 bash_case "11197 Darwin: tee onto con<fi-ligature>g.json -> block" block "tee $HOME/.himmel/con${LIG_FI}g.json"
 run "11197 Darwin: apply_patch onto config.j<long-s>on -> block" block "$(jq -nc --arg c "*** Begin Patch"$'\n'"*** Add File: $HOME/.himmel/config.j${LONG_S}on"$'\n'"+{}"$'\n'"*** End Patch" '{tool_name:"apply_patch",tool_input:{command:$c}}')"
 file_case "11197 Darwin control: a non-ASCII path elsewhere -> allow" allow Write "$T/other/caf"$'\xc3\xa9'"-${LONG_S}.json"
