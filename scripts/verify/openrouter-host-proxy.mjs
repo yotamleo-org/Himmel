@@ -80,7 +80,8 @@ if (argv[0] === "--check-egress") {
   process.exit(0);
 }
 
-const opt = { allow: [], maxTokens: 128, maxRequests: 24, maxRunUsd: 0.25, minCredit: 0.5, dailyMax: 1, ttl: 900, priceIn: 1, priceOut: 5, upstream: "https://openrouter.ai/api/v1" };
+const verifyDir = process.env.HIMMEL_VERIFY_DIR || path.join(os.homedir(), ".himmel", "verify");
+const opt = { allow: [], dailyLog: path.join(verifyDir, "openrouter-daily-spend.jsonl"), maxTokens: 128, maxRequests: 24, maxRunUsd: 0.25, minCredit: 0.5, dailyMax: 1, ttl: 900, priceIn: 1, priceOut: 5, upstream: "https://openrouter.ai/api/v1" };
 for (let i = 0; i < argv.length; i += 2) {
   const k = argv[i], v = argv[i + 1];
   if (v === undefined) die(2, "missing value for " + k);
@@ -200,7 +201,7 @@ async function forward(body) {
   } catch (_) {}
   if (res.ok && usd === 0) usd = worst;
   spent += usd;
-  appendDaily({ ts: new Date().toISOString(), date: today(), model: b.model, usd });
+  appendDaily({ v: 1, ts: new Date().toISOString(), host: os.hostname(), source: "openrouter-host-proxy", kind: "openrouter-spend", date: today(), model: b.model, usd });
   logLine({ model: b.model, status: res.status, ms: Date.now() - t0, prompt_tokens: pt, completion_tokens: ct, usd });
   return [res.status, redact(text), true];
 }
@@ -230,7 +231,7 @@ process.on("SIGTERM", () => stop(0));
 process.on("SIGINT", () => stop(0));
 setTimeout(() => stop(0), opt.ttl * 1000).unref();
 if (Number.isInteger(opt.parent) && opt.parent > 1) {
-  setInterval(() => { try { process.kill(opt.parent, 0); } catch (_) { stop(0); } }, 500).unref();
+  setInterval(() => { try { process.kill(opt.parent, 0); } catch (_) { stop(0); } }, 500).unref(); // t13b-ok: parent watchdog inside a short-lived proxy that its ttl ends
 }
 
 server.listen(0, "127.0.0.1", () => {
