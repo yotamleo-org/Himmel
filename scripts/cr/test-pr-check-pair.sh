@@ -308,16 +308,6 @@ for f in "$CLAUDE_RUNBOOK" "$CODEX_SKILL"; do
     env_lane_pattern='^[[:space:]]*bash scripts/cr/pr-check-env\.sh CR_CLAUDE_AGENTS[[:space:]]*$'
     env_lane_count=$(printf '%s\n' "$ii_calls" | grep -c -E "$env_lane_pattern")
     ii_calls=$(printf '%s\n' "$ii_calls" | grep -v -E "$env_lane_pattern")
-    # The step-0 diff-decision block NAMES scripts/guardrails/lib.sh,
-    # scripts/check-ci.sh and scripts/handover/resolve-active-item.sh
-    # as pathspecs in one set -- and invokes nothing itself, so neither that
-    # line nor the three git calls reading it is an invocation line; each is
-    # pinned once per twin below (the structural section check further down).
-    # Each git line ends `|| echo unknown` (a failing call with empty
-    # stdout must not read as a clean diff), and the pathspecs are PLAIN, not
-    # `:(top)` -- an inherited GIT_LITERAL_PATHSPECS=1 takes `:(top)scripts/cr/`
-    # literally and matches nothing, while a plain pathspec is immune to that
-    # whole env family. (xii) below proves both by running the block.
     # The two Telegram config-restore files are the glob config-re* there:
     # block-himmel-config-writes.sh refuses their exact names beside $mb.
     # The guarded paths cover what a clean step 0 later runs
