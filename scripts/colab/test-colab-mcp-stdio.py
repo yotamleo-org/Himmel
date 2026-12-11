@@ -2031,6 +2031,108 @@ class TestJobWiring(unittest.TestCase):
                 self.mod.watch_job_progress(lambda: (True, 0), hard_cap_s=bad)
 
 
+class TestJobFileHeartbeat(unittest.TestCase):
+    def setUp(self):
+        _isolate_timeout_env(self)
+        self.mod = load_bridge_module()
+        self.mtime = {"value": 1, "exists": True}
+        self.paths = []
+        parent = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def do_GET(self):
+                parent.paths.append(self.path)
+                if parent.mtime.get("garbage"):
+                    self.wfile.write(b"not http\r\n\r\n")
+                    return
+                if not parent.mtime["exists"]:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                body = json.dumps({"last_modified": f"2026-12-11T00:00:{parent.mtime['value']:02d}Z"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (httpd.shutdown(), httpd.server_close()))
+        self.release = threading.Event()
+        self.addCleanup(self.release.set)
+        self.sess = self.mod.ColabRuntimeSession(ScriptedClient(), state_file="", reconcile_on_enter=False)
+        self.sess.runtime_id = "runtimes/rt-1"
+        self.sess.runtime_info = {
+            "connectionInfo": {"url": f"http://127.0.0.1:{httpd.server_address[1]}/proxy", "token": "t"}
+        }
+        self.sess.execute_code = lambda code, **kw: (self.release.wait(10), {"text": "RESULT"})[1]
+
+    def _beat(self, until):
+        def run():
+            while not self.release.is_set() and time.time() < until:
+                self.mtime["value"] += 1
+                time.sleep(0.05)
+            if time.time() >= until:
+                self.release.set()
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def test_a_silent_job_whose_heartbeat_file_keeps_moving_is_not_killed(self):
+        self._beat(time.time() + 1.5)
+        result = self.sess.execute_code_watched(
+            "job", heartbeat_path="/job/alive", stall_abort_s=0.5, warn_after_s=60, poll_s=0.05
+        )
+        self.assertEqual(result, {"text": "RESULT"})
+        self.assertTrue(self.paths and all(p == "/proxy/api/contents/job/alive?content=0" for p in self.paths))
+
+    def test_a_silent_job_whose_heartbeat_file_stops_is_killed_within_the_stall_window(self):
+        start = time.time()
+        with self.assertRaises(self.mod.ColabJobStalledError):
+            self.sess.execute_code_watched(
+                "job", heartbeat_path="/job/alive", stall_abort_s=0.5, warn_after_s=60, poll_s=0.05
+            )
+        self.assertLess(time.time() - start, 3)
+
+    def test_a_missing_heartbeat_file_counts_as_no_progress(self):
+        self.mtime["exists"] = False
+        with self.assertRaises(self.mod.ColabJobStalledError):
+            self.sess.execute_code_watched(
+                "job", heartbeat_path="/job/alive", stall_abort_s=0.3, warn_after_s=60, poll_s=0.05
+            )
+
+    def test_a_probe_that_gets_a_malformed_http_reply_is_no_progress_not_a_crash(self):
+        self.mtime["garbage"] = True
+        with self.assertRaises(self.mod.ColabJobStalledError):
+            self.sess.execute_code_watched(
+                "job", heartbeat_path="/job/alive", stall_abort_s=0.3, warn_after_s=60, poll_s=0.05
+            )
+
+    def test_streamed_output_still_counts_while_the_heartbeat_probe_fails(self):
+        self.mtime["garbage"] = True
+        self.sess.execute_code = lambda code, on_notification=None, **kw: (
+            [(on_notification({"method": "notifications/progress"}), time.sleep(0.1)) for _ in range(8)],
+            {"text": "RESULT"},
+        )[1]
+        result = self.sess.execute_code_watched(
+            "job", heartbeat_path="/job/alive", stall_abort_s=0.35, warn_after_s=60, poll_s=0.05
+        )
+        self.assertEqual(result, {"text": "RESULT"})
+
+    def test_an_oversized_heartbeat_reply_is_refused_before_parsing(self):
+        with mock.patch.object(self.mod, "MAX_RESPONSE_BYTES", 10):
+            with self.assertRaises(self.mod.ColabMcpError) as cm:
+                self.sess.remote_mtime("/job/alive")
+        self.assertIn("exceeds", str(cm.exception))
+
+    def test_without_a_heartbeat_path_no_file_is_probed(self):
+        with self.assertRaises(self.mod.ColabJobStalledError):
+            self.sess.execute_code_watched("job", stall_abort_s=0.3, warn_after_s=60, poll_s=0.05)
+        self.assertEqual(self.paths, [])
+
+
 class TestBoundedInferenceStall(unittest.TestCase):
     def setUp(self):
         _isolate_timeout_env(self)
