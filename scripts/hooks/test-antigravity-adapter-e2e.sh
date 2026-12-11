@@ -1717,7 +1717,7 @@ for c in "touch $HOME/proj/.agents/abs.json" 'echo "a b" > .agents/skills/s.md' 
 done
 for c in 'touch "x /../../.agents/y"' "touch .agents/x $T3CODE_HOME/userdata/providers/antigravity" \
     'python3 -c "import os; os.path.expanduser(1)" .agents/x' "bash -c \"touch $HOME/.agents/x\"" \
-    'touch "a dir"/.agents/x' "touch --reference=$HOME/.agents .agents/x" 'cd ../home && touch .agents/x' 'pushd .. && touch .agents/x'; do
+    'touch "a dir"/.agents/x' "touch --reference=$HOME/.agents .agents/x" 'cd ../home && touch .agents/x' 'pushd .. && touch .agents/x' 'eval "cd .."; touch .agents/x'; do
     assert_deny "foreign: stays refused: $c" "self-protect" "$(make_pre run_command "$(cmd_args "$c")" "$OTHER_REPO")"
 done
 assert_deny "Himmel unchanged: run_command naming a project .agents is still refused" "self-protect" \

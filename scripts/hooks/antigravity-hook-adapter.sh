@@ -687,7 +687,7 @@ lex.whitespace_split = True
 lex.commenters = ""
 for word in lex:
     low = word.lower()
-    if low in ("cd", "pushd"):
+    if low in ("cd", "pushd", "eval", "source"):
         sys.exit(1)
     named = ".agents" in low or ".gemini" in low
     if any(c.isspace() for c in word):
