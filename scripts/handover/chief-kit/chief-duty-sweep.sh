@@ -119,7 +119,7 @@ if [ -f "$doc" ]; then
 fi
 origin_slug() {
     local s
-    s=$(git -C "$1" remote get-url origin 2>/dev/null | sed -nE 's#^(git@github\.com:|https?://([^@/]+@)?github\.com/|ssh://([^@/]+@)?github\.com/)(.*)$#\4#; T; s#\.git$##; p')  # swallow-ok: no origin means no slug, so the rerun is held
+    s=$(git -C "$1" remote get-url origin 2>/dev/null | sed -nE 's#^(git@github\.com:|https?://([^@/]+@)?github\.com/|ssh://([^@/]+@)?github\.com/)(.*)$#\4#p' | sed 's#\.git$##')  # swallow-ok: no origin means no slug, so the rerun is held
     case "$s" in ''|*[!A-Za-z0-9_./-]*|/*|*/|*/*/*) return 0 ;; */*) printf '%s' "$s" ;; esac
 }
 pr_pin=$(origin_slug "$proj_repo")
