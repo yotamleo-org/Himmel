@@ -685,9 +685,10 @@ for am_case in "shadow:active-model:shadow" "junk:active-model:shadow" "active :
         fail "no tag for $am_label"
     fi
 done
+am_rc=0
 am_warn="$(HIMMEL_CR_PREFILTER_MODE=junk python3 "$SCORER" --backend stub --model-dir "$WORK/active-model" \
-    --panel-markdown "$WORK/active-in.md" --output-jsonl /dev/null 2>&1 >/dev/null)"
-if [ "$(printf '%s\n' "$am_warn" | grep -c 'unknown HIMMEL_CR_PREFILTER_MODE')" = 1 ]; then
+    --panel-markdown "$WORK/active-in.md" --output-jsonl /dev/null 2>&1 >/dev/null)" || am_rc=$?
+if [ "$am_rc" -eq 0 ] && [ "$(printf '%s\n' "$am_warn" | grep -c 'unknown HIMMEL_CR_PREFILTER_MODE')" = 1 ]; then
     ok "unknown mode warns once on stderr"
 else
     fail "unknown mode warns once on stderr: $am_warn"
