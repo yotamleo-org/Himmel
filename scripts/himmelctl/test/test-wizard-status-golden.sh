@@ -109,7 +109,7 @@ run_status() {
 }
 
 run_status_full() {
-  ( cd "$targetGolden" && unset HANDOVER_DIR && HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" PATH="$basePath" \
+  ( cd "$targetGolden" && unset HANDOVER_DIR && HIMMEL_DOCTOR_QMD_CURL="$work/no-such-curl" HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" PATH="$basePath" \
       "$node_bin" "$wizard" status --json )
 }
 
