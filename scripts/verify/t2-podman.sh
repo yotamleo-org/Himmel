@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # standalone-cli: chief — run T2 container verification of a PR head before merge
+# Platform guard: Linux-only (GNU date, comm, tar and sha256sum).
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 2
@@ -95,6 +96,7 @@ if [ "$dirty" = 1 ]; then
         | LC_ALL=C sort -zu >"$stage/overlay.list" || die "cannot list the working tree"
     git -C "$stage/src" ls-files -z | LC_ALL=C sort -z | LC_ALL=C comm -z -23 - "$stage/overlay.list" \
         | (cd "$stage/src" && xargs -0 -r rm -f --) || die "cannot drop removed files from the staged tree"
+    find "$stage/src" -mindepth 1 -type d -empty ! -path "$stage/src/.git/*" -delete || die "cannot drop emptied folders from the staged tree"
     (cd "$src" && tar -c "${tar_ex[@]}" --null -T "$stage/overlay.list") \
         | tar -x -C "$stage/src" || die "staging the working tree failed"
     (cd "$src" && while IFS= read -r -d '' f; do case "$f" in .env.example|*/.env.example) printf '%s\0' "$f" ;; esac; done <"$stage/overlay.list" \
