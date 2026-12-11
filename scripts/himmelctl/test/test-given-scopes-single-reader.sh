@@ -76,6 +76,7 @@ check_tree() {
   g() { git -C "$dir" grep "$@"; }
 
   hits=$(g -lE 'state\.(targets|given)\[[^]]*\] *=|state\.(targets|given) *=|delete +state\.(targets|given)|Object\.assign\(state\.(targets|given)' -- "${SCOPE[@]}" "${NOT_TESTS[@]}")
+  grep -qxF "$STATE_WRITER" <<< "$hits" || { echo "the writer grep did not find $STATE_WRITER; the scan cannot be trusted"; bad=1; }
   for f in $hits; do
     [ "$f" = "$STATE_WRITER" ] || { echo "writer outside $STATE_WRITER: $f"; bad=1; }
   done

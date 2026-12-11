@@ -452,7 +452,10 @@ function listWired(spec) {
   for (const files of listLocations(spec)) {
     for (const f of files) {
       const j = parseJsonObject(f.text);
-      if (!j) continue;
+      if (!j) {
+        if (f.text && f.text.trim() !== '' && spec.warn) spec.warn(`${f.where} is not a JSON object; its wiring was not read`);
+        continue;
+      }
       if (f.rel === '.mcp.json') {
         if (mcpItem && j.mcpServers && Object.prototype.hasOwnProperty.call(j.mcpServers, mcpItem.probe.server)) {
           add(mcpItem.id, 'mcp', mcpItem.probe.server, f.where, true);
