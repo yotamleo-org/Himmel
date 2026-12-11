@@ -1267,6 +1267,7 @@ cov_linked() {
 
 cov_ledger_keys() {
     [ -f "$1" ] || return 0
+    [ -r "$1" ] || return 1
     cov_led_out=$(ledger_grep_closure "$1" "$2" "${3:-}" | jq -R -n -r --arg h "$2" --arg pb "${3:-}" --argjson pr "${PR:-0}" '
         def hm($x; $y): ($x | type == "string") and ($y | type == "string") and ($x | length >= 7) and ($y | length >= 7) and (($x | ascii_downcase) as $a | ($y | ascii_downcase) as $b | ($a | startswith($b)) or ($b | startswith($a)));
         def fk($r): [$r.finding_id // "?", $r.artifact // "diff", $r.perspective // "off"] | join("|");
