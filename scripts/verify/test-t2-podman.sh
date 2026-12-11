@@ -52,8 +52,9 @@ fi
 
 # shellcheck disable=SC2016
 probe() {
-    printf 'for p in /run/user /run/dbus /run/podman /var/run/docker.sock %q /work/home/.claude /work/home/.local/share/keyrings /work/home/.gitconfig; do [ ! -e "$p" ] || { echo "T2-EXPOSED $p"; exit 1; }; done\n' "$1"
+    printf 'for p in /run/dbus /run/podman /var/run/docker.sock %q /work/home/.claude /work/home/.local/share/keyrings /work/home/.gitconfig; do [ ! -e "$p" ] || { echo "T2-EXPOSED $p"; exit 1; }; done\n' "$1"
     printf '%s\n' \
+        'if [ -n "$(ls -A /run/user 2>/dev/null)" ] || grep -q " /run/user" /proc/self/mountinfo; then echo "T2-EXPOSED /run/user"; exit 1; fi' \
         'if env | grep -E "^(DBUS_SESSION_BUS_ADDRESS|XDG_RUNTIME_DIR|SSH_AUTH_SOCK)="; then exit 1; fi' \
         's=$(find / -xdev -type s 2>/dev/null); [ -z "$s" ] || { echo "T2-EXPOSED socket $s"; exit 1; }' \
         'n=$(ls /sys/class/net); [ "$n" = lo ] || { echo "T2-EXPOSED net $n"; exit 1; }' \
