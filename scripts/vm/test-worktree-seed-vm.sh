@@ -70,10 +70,45 @@ if [ "${HIMMEL_WT_SEED_GUEST:-}" = 1 ]; then
     echo "FAIL: this guest already has a user-scope plugin enablement" >&2
     exit 1
   fi
+  conf_f="$HOME/.himmel/himmel.conf"
+  if [ -s "$conf_f" ]; then echo "FAIL: this guest already has a himmel.conf" >&2; exit 1; fi
+  if jq -e '(.env // {}) | has("HANDOVER_DIR") or has("LUNA_VAULT_PATH") or has("HIMMEL_REPO")' "$user_file" >/dev/null 2>&1; then
+    echo "FAIL: the guest's user settings already carry a station key" >&2; exit 1
+  fi
+  unset HANDOVER_DIR LUNA_VAULT_PATH HIMMEL_REPO
+  conf_hd="$HOME/s3-conf-handovers"; conf_vault="$HOME/s3-conf-vault"; stale_hd="$HOME/s3-stale-handovers"
+  mkdir -p "$HOME/.himmel" "$conf_hd" "$conf_vault" "$stale_hd" \
+    && printf 'LUNA_VAULT_PATH=%s\nHANDOVER_DIR=%s\n' "$conf_vault" "$conf_hd" > "$conf_f" \
+    || { echo "FAIL: cannot write the sandbox himmel.conf" >&2; exit 1; }
+  echo "himmel.conf: $(tr '\n' ' ' < "$conf_f")"
+  probe_wt() {
+    local label="$1" wt="$2" local_f="$2/.claude/settings.local.json"
+    local marker="$HOME/worktree-seed-marker-$label" probe_out="$HOME/worktree-seed-probe-$label.jsonl" plugins
+    rm -f "$marker"
+    jq --arg cmd "echo \"fixture-hook \${HANDOVER_DIR:-unset}\" > $marker" \
+      '.hooks.SessionStart += [{hooks: [{type: "command", command: $cmd}]}]' "$local_f" > "$local_f.tmp" && mv "$local_f.tmp" "$local_f" \
+      || { echo "FAIL: cannot add the fixture hook ($label)" >&2; exit 1; }
+    command -v claude >/dev/null 2>&1 || { echo "BLOCKED: claude is not on the guest PATH" >&2; exit 4; }
+    # launch-profile-ok: the probe asserts which plugins the worktree itself loads, so no worker profile
+    ( cd "$wt" && claude -p --output-format stream-json --verbose --permission-mode default "Reply with the single word ok." ) > "$probe_out" 2> "$HOME/worktree-seed-probe-$label.err" || true
+    if ! jq -e 'select(.type == "system" and .subtype == "init")' "$probe_out" >/dev/null 2>&1; then
+      echo "BLOCKED: the live session produced no init message ($label): $(head -c 400 "$HOME/worktree-seed-probe-$label.err")" >&2
+      exit 4
+    fi
+    plugins=$(jq -c 'select(.type == "system" and .subtype == "init") | [.plugins[]? | (.name // .)]' "$probe_out" | head -1)
+    echo "init plugins ($label): $plugins"
+    printf '%s' "$plugins" | jq -e 'any(.[]; test("himmel-ops"))' >/dev/null 2>&1 \
+      && pass "$label: the init message lists himmel-ops" || fail "$label: the init message lists himmel-ops (apply the spec's A26 fallback)" "$plugins"
+    grep -q '^fixture-hook ' "$marker" 2>/dev/null && pass "$label: the fixture hook's marker appears: $(cat "$marker")" || fail "$label: the fixture hook's marker appears"
+    [ "$(cat "$marker" 2>/dev/null)" = "fixture-hook $conf_hd" ] \
+      && pass "$label: the marker carries the himmel.conf HANDOVER_DIR" || fail "$label: the marker carries the himmel.conf HANDOVER_DIR" "$(cat "$marker" 2>/dev/null)"
+    [ "$(cat "$marker" 2>/dev/null)" != "fixture-hook $stale_hd" ] \
+      && pass "$label: RED control: the stale process-env HANDOVER_DIR did not win" || fail "$label: RED control: the stale process-env HANDOVER_DIR won"
+  }
   sbx=$(mktemp -d "$HOME/worktree-seed-sbx.XXXXXX") || { echo "FAIL: cannot create the sandbox folder" >&2; exit 1; }
   git -C "$sbx" init -q -b main && git -C "$sbx" config user.name t && git -C "$sbx" config user.email t@example.invalid \
     && git -C "$sbx" commit -q --allow-empty -m init || { echo "FAIL: cannot create the sandbox repo" >&2; exit 1; }
-  ( cd "$sbx" && bash "$clone/scripts/adopt.sh" --profile core --scope project --target "$sbx" --commit-install ) > "$HOME/worktree-seed-adopt.log" 2>&1 \
+  ( cd "$sbx" && HANDOVER_DIR="$stale_hd" bash "$clone/scripts/adopt.sh" --profile core --scope project --target "$sbx" --commit-install ) > "$HOME/worktree-seed-adopt.log" 2>&1 \
     || { tail -30 "$HOME/worktree-seed-adopt.log" >&2; echo "FAIL: adopt.sh --scope project failed" >&2; exit 1; }
   ( cd "$sbx" && bash scripts/worktree.sh feat/seeded --no-install ) > "$HOME/worktree-seed-wt.log" 2>&1 \
     || { tail -30 "$HOME/worktree-seed-wt.log" >&2; echo "FAIL: the sandbox's worktree.sh failed" >&2; exit 1; }
@@ -83,23 +118,25 @@ if [ "${HIMMEL_WT_SEED_GUEST:-}" = 1 ]; then
     && pass "the worktree's local file carries the statusLine command" || fail "the worktree's local file carries the statusLine command"
   jq -e '[.hooks.PreToolUse[]?.hooks[].command | select(test("guardrail-skip-in-himmel"))] | length == 3' "$local_f" >/dev/null 2>&1 \
     && pass "the worktree's local file carries the trio" || fail "the worktree's local file carries the trio"
-  marker="$HOME/worktree-seed-marker"; rm -f "$marker"
-  jq --arg cmd "echo \"fixture-hook \${HANDOVER_DIR:-unset}\" > $marker" \
-    '.hooks.SessionStart += [{hooks: [{type: "command", command: $cmd}]}]' "$local_f" > "$local_f.tmp" && mv "$local_f.tmp" "$local_f" \
-    || { echo "FAIL: cannot add the fixture hook" >&2; exit 1; }
-  command -v claude >/dev/null 2>&1 || { echo "BLOCKED: claude is not on the guest PATH" >&2; exit 4; }
-  probe_out="$HOME/worktree-seed-probe.jsonl"
-  # launch-profile-ok: the probe asserts which plugins the worktree itself loads, so no worker profile
-  ( cd "$wt" && claude -p --output-format stream-json --verbose --permission-mode default "Reply with the single word ok." ) > "$probe_out" 2> "$HOME/worktree-seed-probe.err" || true
-  if ! jq -e 'select(.type == "system" and .subtype == "init")' "$probe_out" >/dev/null 2>&1; then
-    echo "BLOCKED: the live session produced no init message: $(head -c 400 "$HOME/worktree-seed-probe.err")" >&2
-    exit 4
-  fi
-  init_plugins=$(jq -c 'select(.type == "system" and .subtype == "init") | [.plugins[]? | (.name // .)]' "$probe_out" | head -1)
-  echo "init plugins: $init_plugins"
-  printf '%s' "$init_plugins" | jq -e 'any(.[]; test("himmel-ops"))' >/dev/null 2>&1 \
-    && pass "the init message lists himmel-ops" || fail "the init message lists himmel-ops (apply the spec's A26 fallback)" "$init_plugins"
-  grep -q '^fixture-hook ' "$marker" 2>/dev/null && pass "the fixture hook's marker appears: $(cat "$marker")" || fail "the fixture hook's marker appears"
+  [ "$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$sbx/.claude/settings.local.json" 2>/dev/null)" = "$conf_hd" ] \
+    && pass "seeded: the sandbox's local file carries the himmel.conf HANDOVER_DIR" || fail "seeded: the sandbox's local file carries the himmel.conf HANDOVER_DIR"
+  probe_wt seeded "$wt"
+
+  sbx2=$(mktemp -d "$HOME/worktree-seed-sbx2.XXXXXX") || { echo "FAIL: cannot create the second sandbox folder" >&2; exit 1; }
+  git -C "$sbx2" init -q -b main && git -C "$sbx2" config user.name t && git -C "$sbx2" config user.email t@example.invalid \
+    && git -C "$sbx2" commit -q --allow-empty -m init && mkdir -p "$sbx2/.claude" \
+    && printf '{"permissions":{"allow":["Bash(ls:*)"]}}\n' > "$sbx2/.claude/settings.local.json" \
+    || { echo "FAIL: cannot create the grants-only sandbox" >&2; exit 1; }
+  ( cd "$sbx2" && bash "$clone/scripts/adopt.sh" --profile core --scope project --target "$sbx2" --commit-install ) > "$HOME/worktree-seed-adopt2.log" 2>&1 \
+    || { tail -30 "$HOME/worktree-seed-adopt2.log" >&2; echo "FAIL: the re-adopt into the grants-only sandbox failed" >&2; exit 1; }
+  ( cd "$sbx2" && bash scripts/worktree.sh feat/regrant --no-install ) > "$HOME/worktree-seed-wt2.log" 2>&1 \
+    || { tail -30 "$HOME/worktree-seed-wt2.log" >&2; echo "FAIL: the grants-only sandbox's worktree.sh failed" >&2; exit 1; }
+  wt2="$sbx2/.claude/worktrees/feat+regrant"
+  jq -e '.permissions.allow | index("Bash(ls:*)") != null' "$sbx2/.claude/settings.local.json" >/dev/null 2>&1 \
+    && pass "grants-only: the permission grant survived the re-adopt" || fail "grants-only: the permission grant survived the re-adopt"
+  [ "$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$sbx2/.claude/settings.local.json" 2>/dev/null)" = "$conf_hd" ] \
+    && pass "grants-only: the re-adopted local file carries the himmel.conf HANDOVER_DIR" || fail "grants-only: the re-adopted local file carries the himmel.conf HANDOVER_DIR"
+  probe_wt grants-only "$wt2"
   [ "$fails" -eq 0 ] && { echo "RESULT: all ok"; exit 0; }
   echo "RESULT: $fails failure(s)"; exit 1
 fi
