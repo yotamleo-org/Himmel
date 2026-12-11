@@ -122,15 +122,13 @@ rc=0; differential "$lossy3" "lineage" || rc=$?
 check "RED control: a lane gate that drops the lineage rows fails the differential" "$((rc > 0))" "1"
 contains "RED control: ...on the lineage scenario" "$DIFFERED" "lineage"
 
-if git -C "$HERE" cat-file -e a3f403680bbe3566500942b7c50a861153636082:scripts/handover/chief-kit/ready-check.sh 2>/dev/null; then
-    git -C "$HERE" show a3f403680bbe3566500942b7c50a861153636082:scripts/handover/chief-kit/ready-check.sh > "$prev"
-    rc=0; differential "$prev" "escaped_slash missing_ledger" || rc=$?
-    check "RED control: the prefilter judged at a3f4036 fails the differential" "$((rc > 0))" "1"
-    contains "RED control: ...on a branch the writer escapes" "$DIFFERED" "escaped_slash"
-    echo "  a3f4036 differed:$DIFFERED"
-else
-    echo "SKIP - the a3f4036 prefilter is not in this clone's history"
-fi
+body=$(cat "$SCRIPT")
+needle=' -e "${q//\//\\\\/}"'
+printf '%s\n' "${body/"$needle"/}" > "$prev"
+cmp -s "$SCRIPT" "$prev" && { echo "FAIL - RED control: the fourth lossy copy equals the script"; fails=$((fails + 1)); }
+rc=0; differential "$prev" "escaped_slash" || rc=$?
+check "RED control: a prefilter that misses a slash written as \\/ fails the differential" "$((rc > 0))" "1"
+contains "RED control: ...on a branch the writer escapes" "$DIFFERED" "escaped_slash"
 
 pin="$tmp/pin.jsonl"
 (cd "$REPO" && CR_LEDGER="$pin" bash "$HERE/../../cr/ledger-append.sh" avail --branch "feat/x-100" --head "$SHA" --model codex --status ok) >/dev/null 2>&1
