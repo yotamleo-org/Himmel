@@ -9,7 +9,7 @@ repo="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-stub.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/tmp" "$w/co" "$w/api" || { echo "EVIDENCE-CLAIM fails: no scratch directories"; exit 1; }
-export HOME="$w/home" TMPDIR="$w/tmp" HIMMEL_SECRETS_KEYRING=off
+export HOME="$w/home" TMPDIR="$w/tmp"
 git -C "$w/co" init -q . || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
 bad=""
 
