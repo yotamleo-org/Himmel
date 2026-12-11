@@ -38,6 +38,17 @@ check "a gone pid has no command line" "$(proc_cmdline "$pid" || echo none)" non
 check "a non-numeric pid is refused" "$(proc_ppid 'x;1' || echo none)" none
 pid=""
 
+sp="$TMP/claude-$(id -u)/proj/sess/scratchpad"
+mkdir -p "$sp"
+(cd "$sp" && exec sleep 30) &
+pid=$!
+n=0
+while [ "$(proc_cwd "$pid")" != "$sp" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+out="$(env -u HIMMEL_WORKER -u HIMMEL_CONSOLE_LEG STOP_WORKER_PROCESSES_ROOT="$TMP" bash "$HERE/../handover/chief-kit/stop-worker-processes.sh" "$sp" --live 2>&1)"
+check "stop-worker-processes ends the scratchpad's process" "${out##*$'\n'}" "matched=1 stopped=1 killed=0 remaining=0"
+wait "$pid" 2>/dev/null
+pid=""
+
 if [ "$fails" -eq 0 ]; then echo "PASS - test-proc-query.sh"; exit 0; fi
 echo "FAIL - test-proc-query.sh ($fails failure(s))"
 exit 1
