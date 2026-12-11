@@ -681,7 +681,11 @@ prefilter_shadow() {
     printf '%s\n' "$panel_findings" > "$ps_md" || { rm -f "$ps_md"; ps_md=""; return 0; }
     ps_rc=0
     ps_active=""
-    [ "${HIMMEL_CR_PREFILTER_MODE:-}" != active ] || ps_active=1
+    case "${HIMMEL_CR_PREFILTER_MODE-active}" in
+        active) ps_active=1 ;;
+        shadow) ;;
+        *) echo "panel-first-pass: unknown HIMMEL_CR_PREFILTER_MODE (want active or shadow); using shadow mode" >&2 ;;
+    esac
     "$_TIMEOUT_BIN" -k 5 "$ps_limit" python3 -I "$ps_script" --panel-markdown "$ps_md" --output-jsonl /dev/null \
         --shadow-log "$ps_log" --model-dir "$ps_dir" --repo "${review_root:-$HIMMEL_ROOT}" --head "$HEAD_SHA" \
         ${PR:+--pr "$PR"} ${ps_stub:+--backend stub} ${ps_active:+--tag-in-place} >/dev/null 2>&1 </dev/null || ps_rc=$?
