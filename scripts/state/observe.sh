@@ -332,6 +332,10 @@ exit 0
 '
 launch_drain() {
     exec 9<&-
+    if [ -n "${INVOCATION_ID:-}" ]; then
+        DRAIN="$DRAIN" bash -c "$WRAPPER" _ "$root" "$anchor" "$seams_ok" </dev/null >/dev/null 2>&1
+        return 0
+    fi
     DRAIN="$DRAIN" setsid nohup bash -c "$WRAPPER" _ "$root" "$anchor" "$seams_ok" </dev/null >/dev/null 2>&1 &  # t13b-ok: the bounded drain wrapper exits after three passes and holds drain.lock
     disown 2>/dev/null || true
 }
