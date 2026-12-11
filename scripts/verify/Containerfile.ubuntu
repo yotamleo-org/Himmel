@@ -1,4 +1,3 @@
-# T2 verify image (Ubuntu 24.04, node 18 = the deps.json floor). Build context as in Containerfile.arch.
 FROM docker.io/library/ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \

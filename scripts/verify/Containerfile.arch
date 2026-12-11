@@ -1,6 +1,3 @@
-# T2 verify image (Arch). Build context = a dir with jira/ and bitbucket/ holding each
-# package.json + package-lock.json (t2-podman.sh stages it), so the npm cache is baked
-# and setup.sh succeeds under --network none.
 FROM docker.io/library/archlinux:latest
 RUN pacman -Syu --noconfirm --needed git bash jq curl nodejs npm python python-pip github-cli \
       unzip sudo shellcheck pre-commit openssh coreutils procps-ng ca-certificates \
