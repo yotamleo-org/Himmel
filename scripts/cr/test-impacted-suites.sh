@@ -3113,7 +3113,7 @@ if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW1 defau
 flr_header lock_wait 1800 'FL-LW1 record lock_wait default 1800'
 flr_header deadline 4080 'FL-LW1 record deadline default 4080'
 flr_inner() {
-    if [ "$(sort -u "$flr_runs.innerwait")" = "$1" ]; then pass "$2"; else fail "$2: inner waits=$(cat "$flr_runs.innerwait")"; fi
+    if [ "$rc" -eq 0 ] && [ "$(sort -u "$flr_runs.innerwait")" = "$1" ]; then pass "$2"; else fail "$2: rc=$rc inner waits=$(cat "$flr_runs.innerwait")"; fi
 }
 flr_inner 120 'FL-IW1 unset SUITE_LOCK_WAIT passes the 120s inner wait to the phase runner'
 
