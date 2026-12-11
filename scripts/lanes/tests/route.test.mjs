@@ -1637,7 +1637,7 @@ test('judge family constraints hold without lane discovery and conflicting pins 
   assert.ok(excluded.model);
   assert.notEqual(excluded.provider, 'anthropic');
   assert.equal(judge('--provider', 'anthropic', '--exclude-family', 'anthropic').refusal, 'kind-mismatch');
-  assert.equal(judge('--provider', 'openai-codex', '--exclude-family', 'anthropic').provider, undefined);
+  assert.equal(judge('--provider', 'openai-codex', '--exclude-family', 'anthropic').refusal, 'no-model-for-class');
   assert.equal(judge('--provider', 'google-antigravity', '--exclude-family', 'anthropic').provider, 'google-antigravity');
   const nativeOnly = { ...REGISTRY, lanes: REGISTRY.lanes.filter(lane => lane.class === 'claude-tier') };
   const noAlternative = decideWith(loadTable(), { lanes: null }, { kind: 'judge', phase: 'first', delta_class: 'trust', head: 'abc1234', exclude_family: 'anthropic' }, nativeOnly);
