@@ -378,7 +378,111 @@ function unwireCommand(item, ctx) {
   return { cmd: 'bash', args: [path.join(scriptsDir, 'lib', 'unwire-pretooluse-hooks.sh'), settings] };
 }
 
-function runUnwire(spec) {
+function listBash() {
+  return process.env.HIMMELCTL_BASH || resolveHookBash({ env: process.env }) || 'bash';
+}
+
+function scriptOut(repoRoot, rel, args) {
+  const r = spawnSync(listBash(), [path.join(repoRoot, 'scripts', 'lib', rel), ...args], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`${rel} ${args.join(' ')} exited ${r.status}: ${(r.stderr || '').trim()}`);
+  return r.stdout;
+}
+
+function parseJsonObject(text) {
+  if (typeof text !== 'string' || text.trim() === '') return null;
+  try {
+    const v = JSON.parse(text);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+function readFileText(file) {
+  try { return fs.readFileSync(file, 'utf8'); } catch (_e) { return null; }
+}
+
+function gitShow(repo, ref, rel) {
+  const r = spawnSync('git', ['-C', repo, 'show', `${ref}:${rel}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return r.status === 0 ? r.stdout : null;
+}
+
+const LIST_FILES = ['.claude/settings.json', '.claude/settings.local.json', '.mcp.json'];
+
+function listLocations(spec) {
+  const onDisk = (dir) => LIST_FILES.map((rel) => ({ rel, where: path.join(dir, rel), text: readFileText(path.join(dir, rel)) }));
+  if (spec.userFile) return [[{ rel: 'settings.json', where: spec.userFile, text: readFileText(spec.userFile) }]];
+  const primary = spec.projectPath;
+  const out = [onDisk(primary)];
+  const facts = require('./repo-facts.js');
+  let refs = spec.refs;
+  if (!refs) {
+    try { refs = [facts.defaultBranchRef(primary)]; } catch (e) { refs = []; if (spec.warn) spec.warn(e.message); }
+  }
+  for (const ref of refs) {
+    out.push(LIST_FILES.filter((rel) => rel !== '.claude/settings.local.json')
+      .map((rel) => ({ rel, where: `${ref}:${rel}`, text: gitShow(primary, ref, rel) })));
+  }
+  let trees = spec.worktrees;
+  if (!trees) {
+    try { trees = facts.worktrees(primary); } catch (_e) { trees = []; }
+  }
+  const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(p); } };
+  for (const wt of trees) {
+    if (real(wt) !== real(primary)) out.push(onDisk(wt));
+  }
+  return out;
+}
+
+function listWired(spec) {
+  const manifest = JSON.parse(fs.readFileSync(path.join(spec.repoRoot, 'scripts', 'install', 'manifest.json'), 'utf8'));
+  const byId = new Map(manifest.items.map((it) => [it.id, it]));
+  const ids = spec.itemIds || manifest.items.filter((it) => it.unwire && it.unwire.type === 'wire').map((it) => it.id);
+  const items = ids.map((id) => byId.get(id)).filter(Boolean);
+  const wireItem = (target) => items.find((it) => it.unwire && it.unwire.type === 'wire' && it.unwire.target === target);
+  const hooksItem = wireItem('pretooluse-hooks');
+  const slItem = wireItem('statusline');
+  const mcpItem = items.find((it) => it.probe && it.probe.type === 'mcp-registered');
+  const keys = JSON.parse(scriptOut(spec.repoRoot, 'seed-worktree-local.sh', ['--print-keys']));
+  const stationEnv = scriptOut(spec.repoRoot, 'station-env.sh', ['keys']).trim().split(/\s+/).filter(Boolean);
+  const hookRe = { PreToolUse: new RegExp(keys.hooks.PreToolUse), SessionStart: new RegExp(keys.hooks.SessionStart) };
+  const slRe = new RegExp(keys.statusLine);
+  const rows = [];
+  const add = (item, kind, key, where, station) => rows.push({ item, kind, key, where, station });
+  for (const files of listLocations(spec)) {
+    for (const f of files) {
+      const j = parseJsonObject(f.text);
+      if (!j) continue;
+      if (f.rel === '.mcp.json') {
+        if (mcpItem && j.mcpServers && Object.prototype.hasOwnProperty.call(j.mcpServers, mcpItem.probe.server)) {
+          add(mcpItem.id, 'mcp', mcpItem.probe.server, f.where, true);
+        }
+        continue;
+      }
+      if (hooksItem && j.hooks && typeof j.hooks === 'object') {
+        for (const ev of Object.keys(hookRe)) {
+          for (const stanza of Array.isArray(j.hooks[ev]) ? j.hooks[ev] : []) {
+            for (const h of Array.isArray(stanza && stanza.hooks) ? stanza.hooks : []) {
+              const m = h && typeof h.command === 'string' ? hookRe[ev].exec(h.command) : null;
+              if (m) add(hooksItem.id, 'hook', path.basename(m[0], '.sh'), f.where, !h.command.includes('$CLAUDE_PROJECT_DIR'));
+            }
+          }
+        }
+      }
+      const slCmd = j.statusLine && typeof j.statusLine === 'object' ? j.statusLine.command : null;
+      if (slItem && typeof slCmd === 'string' && slRe.test(slCmd)) add(slItem.id, 'statusLine', 'statusLine', f.where, true);
+      if (spec.projectPath && j.env && typeof j.env === 'object') {
+        for (const k of stationEnv) {
+          if (Object.prototype.hasOwnProperty.call(j.env, k)) add('station-env', 'env', k, f.where, true);
+        }
+      }
+    }
+  }
+  return rows;
+}
+
+function runUnwire(spec, opts) {
+  if (opts && opts.list) return listWired(spec);
   return runHardenedSpawn(spec);
 }
 

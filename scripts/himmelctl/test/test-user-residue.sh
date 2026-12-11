@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+repo_root=$(git rev-parse --show-toplevel) || exit 1
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
+. "$repo_root/scripts/lib/canon-path.sh"
+. "$repo_root/scripts/lib/sha256-bin.sh"
+engine="$repo_root/scripts/himmelctl/lib/install-engine.js"
+
+fail() { echo "FAIL: $1" >&2; exit 1; }
+ok() { echo "ok: $1"; }
+sha() { "$_SHA256_CMD" "$1" | cut -d' ' -f1; }
+
+command -v node >/dev/null 2>&1 || fail "node required"
+command -v jq >/dev/null 2>&1 || fail "jq required"
+[ -n "$_SHA256_CMD" ] || fail "sha256sum or shasum required"
+
+work_raw=$(mktemp -d -t user-residue.XXXXXX) || fail "mktemp failed"
+trap 'rm -rf "$work_raw"' EXIT
+work=$(canon_path_native "$work_raw") || fail "cannot canonicalise $work_raw"
+export HOME="$work/home"
+mkdir -p "$HOME" || fail "cannot create $HOME"
+export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
+git config --global user.name t || fail "git config failed"
+git config --global user.email t@example.invalid || fail "git config failed"
+git config --global init.defaultBranch main || fail "git config failed"
+
+list_rows() {
+  node -e '
+    const { runUnwire } = require(process.argv[1]);
+    const spec = JSON.parse(process.argv[2]);
+    process.stdout.write(JSON.stringify(runUnwire(spec, { list: true })));
+  ' "$engine" "$1"
+}
+keys_of() { jq -r '[.[] | "\(.item):\(.kind):\(.key)"] | sort | join(" ")' <<< "$1"; }
+
+hooks_dir=/clone/scripts/hooks
+user_file="$work/user-settings.json"
+jq -n --arg h "$hooks_dir" '{
+  theme: "dark",
+  env: { HIMMEL_REPO: "/clone", CR_PROFILE: "x" },
+  enabledPlugins: { "himmel-ops@himmel": true, "other@market": true },
+  statusLine: { type: "command", command: "node /clone/marketplace/plugins/claude-hud/dist/index.js" },
+  hooks: {
+    PreToolUse: [
+      { matcher: "Bash", hooks: [
+        { type: "command", command: ("bash " + $h + "/auto-approve-safe-bash.sh") },
+        { type: "command", command: "/home/u/.claude/hooks/rtk-hook-guard.sh" } ] },
+      { matcher: "Edit|Write", hooks: [{ type: "command", command: ("bash " + $h + "/block-edit-on-main.sh") }] },
+      { matcher: "Bash|Read", hooks: [{ type: "command", command: ("bash " + $h + "/block-read-secrets.sh") }] }
+    ]
+  }
+}' > "$user_file" || fail "cannot write the user fixture"
+before=$(sha "$user_file")
+
+rows=$(list_rows "$(jq -nc --arg r "$repo_root" --arg f "$user_file" '{repoRoot: $r, itemIds: ["wiring-pretooluse","wiring-statusline"], userFile: $f}')") \
+  || fail "a: list mode failed: $rows"
+want="wiring-pretooluse:hook:auto-approve-safe-bash wiring-pretooluse:hook:block-edit-on-main wiring-pretooluse:hook:block-read-secrets wiring-statusline:statusLine:statusLine"
+[ "$(keys_of "$rows")" = "$want" ] || fail "a: the user file lists $(keys_of "$rows"), want $want"
+jq -e 'all(.[]; .station == true and (.where | endswith("user-settings.json")))' <<< "$rows" >/dev/null || fail "a: rows are not station rows of the user file: $rows"
+grep -qE 'rtk|CR_PROFILE|HIMMEL_REPO|himmel-ops' <<< "$rows" && fail "a: a row names rtk, CR_PROFILE, HIMMEL_REPO or a plugin: $rows"
+[ "$(sha "$user_file")" = "$before" ] || fail "a: list mode wrote the user file"
+ok "a: the user file lists the trio and the statusLine only, and is not written"
+
+rows=$(list_rows "$(jq -nc --arg r "$repo_root" --arg f "$user_file" '{repoRoot: $r, itemIds: [], userFile: $f}')") || fail "b: list mode failed: $rows"
+[ "$(jq length <<< "$rows")" = 0 ] || fail "b: an empty ledger still lists rows: $rows"
+ok "b: an empty item list lists nothing"
+
+fixture="$work/clone"
+mkdir -p "$fixture/scripts/install" || fail "cannot create $fixture"
+ln -s "$repo_root/scripts/lib" "$fixture/scripts/lib" || fail "cannot link scripts/lib"
+jq '(.items[] | select(.id == "wiring-pretooluse" or .id == "wiring-statusline") | .scopes) = ["project"]' \
+  "$repo_root/scripts/install/manifest.json" > "$fixture/scripts/install/manifest.json" || fail "cannot write the manifest fixture"
+rows=$(list_rows "$(jq -nc --arg r "$fixture" --arg f "$user_file" '{repoRoot: $r, itemIds: ["wiring-pretooluse","wiring-statusline"], userFile: $f}')") \
+  || fail "c: list mode failed: $rows"
+[ "$(keys_of "$rows")" = "$want" ] || fail "c: a manifest whose scopes lack user lists $(keys_of "$rows"), want $want"
+ok "c: an item whose manifest scopes no longer hold user is still listed"
+
+origin="$work/origin.git"
+proj="$work/proj"
+mkdir -p "$proj/.claude" || fail "cannot create $proj"
+git -C "$proj" init -q || fail "git init failed"
+jq -n '{
+  env: { HIMMEL_REPO: "/old/clone" },
+  hooks: { PreToolUse: [
+    { matcher: "Bash", hooks: [{ type: "command", command: "bash \"$CLAUDE_PROJECT_DIR\"/scripts/hooks/auto-approve-safe-bash.sh" }] },
+    { matcher: "Bash", hooks: [{ type: "command", command: "bash /old/clone/scripts/hooks/block-read-secrets.sh" }] } ] }
+}' > "$proj/.claude/settings.json" || fail "cannot write the project fixture"
+git -C "$proj" add . || fail "git add failed"
+git -C "$proj" commit -q -m old || fail "commit failed"
+git clone -q --bare "$proj" "$origin" || fail "bare clone failed"
+git -C "$proj" remote add origin "$origin" || fail "remote add failed"
+git -C "$proj" fetch -q origin || fail "fetch failed"
+git -C "$proj" worktree add -q -b wt "$work/proj-wt" || fail "worktree add failed"
+printf '{}\n' > "$proj/.claude/settings.json"
+git -C "$proj" commit -q -am cleaned || fail "commit failed"
+
+rows=$(list_rows "$(jq -nc --arg r "$repo_root" --arg p "$proj" '{repoRoot: $r, projectPath: $p}')") || fail "d: list mode failed: $rows"
+jq -e --arg w "$work/proj-wt/.claude/settings.json" 'any(.[]; .where == $w and .key == "block-read-secrets" and .station == true)' <<< "$rows" >/dev/null \
+  || fail "d: the worktree's file is not read through its path: $rows"
+jq -e 'any(.[]; .where == "origin/main:.claude/settings.json" and .key == "auto-approve-safe-bash" and .station == false)' <<< "$rows" >/dev/null \
+  || fail "d: the default-branch ref is not read through git show, portable chain apart: $rows"
+jq -e 'any(.[]; .where == "origin/main:.claude/settings.json" and .kind == "env" and .key == "HIMMEL_REPO")' <<< "$rows" >/dev/null \
+  || fail "d: the old env.HIMMEL_REPO on the default branch is not listed: $rows"
+jq -e --arg w "$proj/.claude/settings.json" 'all(.[]; .where != $w)' <<< "$rows" >/dev/null \
+  || fail "d: the cleaned working tree still lists rows: $rows"
+ok "d: a default-branch ref and a worktree are read through git show and the worktree path"
+
+echo "PASS: test-user-residue.sh"

@@ -16,6 +16,7 @@ const stateLib = require('./lib/state.js');
 const statusReportLib = require('./lib/status-report.js');
 const { expandHome } = statusReportLib;
 const installEngineLib = require('./lib/install-engine.js');
+const repoFactsLib = require('./lib/repo-facts.js');
 const probesLib = require('./lib/probes.js');
 const depsEngineLib = require('./lib/deps-engine.js');
 const adopterProfileLib = require('./lib/adopter-profile.js');
@@ -140,6 +141,8 @@ commands:
                           or from the himmel checkout for user scope
   projects [--json]       list the projects himmel was given (adopted at project
                           scope): path, items wired, adoption time
+  projects remove <path>  operator-only: unwire a given project's station items,
+                          strip its local files, drop it from the list
   ensure                  converge this target toward its desired manifest state:
                           installs/wires whatever status reports red/degraded.
                           By default this is CONVERGE-ONLY —
@@ -393,6 +396,8 @@ function parseArgs(argv) {
     profile: null,
     yes: false,
     scopeVerb: null,
+    projectsVerb: null,
+    projectsPath: null,
     trustVerb: null,
     bypassVerb: null,
     bucket: null,
@@ -780,6 +785,10 @@ function parseArgs(argv) {
         }
         break;
       default:
+        if (args.subcommand === 'projects' && !a.startsWith('-')) {
+          if (args.projectsVerb === null && a === 'remove') { args.projectsVerb = 'remove'; break; }
+          if (args.projectsVerb === 'remove' && args.projectsPath === null) { args.projectsPath = a; break; }
+        }
         console.error(`himmelctl: unknown argument: ${a}`);
         console.error("Run 'himmelctl --help' for usage.");
         process.exitCode = 2;
@@ -3890,7 +3899,120 @@ function recordGivenProject(dir) {
   }
 }
 
+const REPO_CONTENT_ITEMS = new Set(['pre-commit-hooks', 'claude-plugins-pluginSet', 'himmel-ops-plugin']);
+const STATION_LEVEL_ITEMS = new Set(['graphify-mcp']);
+
+function runScript(rel, scriptArgs) {
+  return installEngineLib.runUnwire({ cmd: 'bash', args: [path.join(repoRoot(), 'scripts', 'lib', rel), ...scriptArgs] });
+}
+
+function cmdProjectsRemove(args) {
+  if (inClaudeSession()) {
+    console.error('himmelctl: projects remove is operator-only; refused inside a Claude session (CLAUDECODE / CLAUDE_CODE_* is set). Run it from your own terminal.');
+    return 2;
+  }
+  if (!args.projectsPath) {
+    console.error('himmelctl: usage: himmelctl projects remove <path>');
+    return 2;
+  }
+  const dir = path.resolve(args.projectsPath);
+  const entry = stateLib.listTargets({ forDir: dir })[0] || null;
+  if (!fs.existsSync(dir)) {
+    if (!entry) {
+      console.error(`himmelctl: not a given project: ${dir}`);
+      return 1;
+    }
+    const gone = stateLib.removeTarget(dir);
+    if (!gone.ok) { console.error(`himmelctl: ${gone.error}`); return 1; }
+    console.log(`himmelctl: ${dir} no longer exists; dropped it from the given projects.`);
+    return 0;
+  }
+  const primary = entry ? entry.path : fs.realpathSync(primaryCheckoutRoot(dir));
+  const recorded = entry ? entry.items : null;
+  const byId = new Map(loadManifest().items.map((it) => [it.id, it]));
+  const blocked = (recorded || []).filter((id) => {
+    if (REPO_CONTENT_ITEMS.has(id) || STATION_LEVEL_ITEMS.has(id)) return false;
+    const item = byId.get(id);
+    return !(item && item.unwire && item.unwire.type === 'wire');
+  });
+  if (blocked.length > 0) {
+    console.error(`himmelctl: cannot remove ${primary}: the following recorded item(s) are not repo content and have no runnable unwire, so removing would leave them wired:`);
+    for (const id of blocked) console.error(`  - ${id}`);
+    console.error('Handle each manually, then re-run. Nothing was changed.');
+    return 3;
+  }
+  let found;
+  try {
+    found = installEngineLib.runUnwire({
+      repoRoot: repoRoot(), itemIds: recorded, projectPath: primary, warn: (m) => console.error(`himmelctl: WARN: ${m}`),
+    }, { list: true });
+  } catch (e) {
+    console.error(`himmelctl: cannot read what is wired in ${primary}: ${e.message}`);
+    return 1;
+  }
+  if (!entry && !found.some((r) => r.station)) {
+    console.error(`himmelctl: not a given project, and it carries no station items: ${primary}`);
+    return 1;
+  }
+  const shared = path.join(primary, '.claude', 'settings.json');
+  const inShared = (kind) => found.filter((r) => r.where === shared && r.kind === kind);
+  const wired = (id) => found.some((r) => r.item === id && r.where.startsWith(primary));
+  const unwired = [];
+  const skipped = [];
+  const chainRows = inShared('hook').filter((r) => recorded || r.station);
+  if (chainRows.length > 0) {
+    if (!runScript('unwire-pretooluse-hooks.sh', [shared, '0', '--chain']).ok) {
+      console.error(`himmelctl: unwiring the hook chain in ${shared} failed; nothing else was changed.`);
+      return 1;
+    }
+    unwired.push('wiring-pretooluse (the hook chain in the shared file)');
+  } else if (recorded && recorded.includes('wiring-pretooluse') && !wired('wiring-pretooluse')) {
+    skipped.push('wiring-pretooluse');
+  }
+  if (inShared('statusLine').length > 0) {
+    if (!runScript('unwire-statusline.sh', [shared]).ok) {
+      console.error(`himmelctl: unwiring the statusLine in ${shared} failed; nothing else was changed.`);
+      return 1;
+    }
+    unwired.push('wiring-statusline (the statusLine in the shared file)');
+  } else if (recorded && recorded.includes('wiring-statusline') && !wired('wiring-statusline')) {
+    skipped.push('wiring-statusline');
+  }
+  if (!runScript('seed-worktree-local.sh', ['--strip', primary]).ok) {
+    console.error(`himmelctl: stripping ${primary}/.claude/settings.local.json failed; the project stays listed.`);
+    return 1;
+  }
+  let trees = [];
+  try { trees = repoFactsLib.worktrees(primary).filter((w) => w !== primary); } catch (_e) { trees = []; }
+  for (const wt of trees) {
+    if (!runScript('seed-worktree-local.sh', ['--strip', wt]).ok) console.error(`himmelctl: WARN: could not strip ${wt}/.claude/settings.local.json`);
+  }
+  if (entry) {
+    const dropped = stateLib.removeTarget(primary);
+    if (!dropped.ok) { console.error(`himmelctl: ${dropped.error}`); return 1; }
+  }
+  console.log(`himmelctl: removed ${primary}${entry ? ' from the given projects' : ' (it was not listed)'}.`);
+  for (const u of unwired) console.log(`  unwired: ${u}`);
+  console.log(`  stripped the local file of ${primary}${trees.length ? ` and ${trees.length} worktree(s)` : ''}; permission grants kept.`);
+  for (const id of skipped) console.log(`  skipped: ${id} is recorded but not wired in ${primary}.`);
+  for (const id of (recorded || []).filter((x) => REPO_CONTENT_ITEMS.has(x) || STATION_LEVEL_ITEMS.has(x))) {
+    console.log(`  left in place: ${id}${STATION_LEVEL_ITEMS.has(id) ? ' (a station-level on-demand registration, not a project file)' : ' (repo content)'}`);
+  }
+  const tracked = spawnSync('git', ['-C', primary, 'ls-files', '--', '.claude/commands'], { encoding: 'utf8' });
+  const files = tracked.status === 0 ? tracked.stdout.split('\n').filter(Boolean) : [];
+  console.log(`  committed himmel files left (${files.length} under .claude/commands, plus the adopted scripts and the floor ids in .claude/settings.json):`);
+  for (const f of files) console.log(`    ${f}`);
+  const oldTrees = trees.filter((wt) => found.some((r) => r.station && r.where === path.join(wt, '.claude', 'settings.json')));
+  for (const wt of oldTrees) console.log(`  worktree ${wt}: its committed file still holds old station items; rebase it onto the merged removal, or remove it.`);
+  for (const r of found.filter((x) => x.station && /^[^/]+\/[^:]+:/.test(x.where))) {
+    console.log(`  ${r.where.split(':')[0]} still carries ${r.kind} ${r.key}; clearing it needs that repo's PR.`);
+  }
+  console.log("  the shared-file change (the removed chain) needs that repo's PR.");
+  return 0;
+}
+
 function cmdProjects(args) {
+  if (args.projectsVerb === 'remove') return cmdProjectsRemove(args);
   const rows = stateLib.listTargets();
   if (args.json) {
     process.stdout.write(JSON.stringify({ projects: rows }, null, 2) + '\n');
@@ -4755,8 +4877,8 @@ async function cmdScopeSet(args) {
   }
 
   writeCache(Object.assign({}, cachedAnswers, { scope: newScope }));
-  delete state.targets[oldTargetKey];
   stateLib.save(state);
+  stateLib.deleteTarget(oldTargetKey);
 
   console.log(`himmelctl: scope switched '${oldScope}' -> '${newScope}' (${wireItems.length} wired, ${unwireItems.length} unwired).`);
   return 0;
