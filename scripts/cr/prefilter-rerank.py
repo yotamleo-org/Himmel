@@ -11,6 +11,7 @@ import os
 import re
 import socket
 import sys
+import tempfile
 import time
 
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
@@ -165,8 +166,10 @@ def tag_markdown_lines(md_path, line_indexes):
         text = lines[idx].rstrip("\n")
         cite = CITATION_RE.search(text)
         lines[idx] = f"{text[:cite.start()]} {DEMOTE_TAG}{text[cite.start():]}" + lines[idx][len(text):]
-    with open(md_path, "w", encoding="utf-8") as fh:
+    fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(md_path)))
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.writelines(lines)
+    os.replace(tmp_path, md_path)
 
 
 def enrich_rows_from_git(rows, repo, head_sha, exp_mod):
