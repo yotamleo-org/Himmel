@@ -8,6 +8,7 @@ import { GUARD_FP_VERDICT, guardFpFromLogs, guardVerdict, rollupToolHealth } fro
 import { buildRecord } from "../../eval/worker-digest/tool-health-record.mjs";
 import { startServer } from "../server";
 import { navLinks, parseLanding } from "../public/nav.js";
+import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -1899,4 +1900,47 @@ test("the page shows each guard's refusals, reached-anyway, no-write-verb, react
   expect(row["guard-bus-store.sh"].slice(1, 6)).toEqual(["1", "0", "—", "—", "0 (+0 cache reads)"]);
   const absent = await page(roll([bEval(1, [bTool("Read", 5, {})])], [], { guardFp: () => ({ state: "absent" }) }));
   expect(absent).toContain('data-guard-fp-state="absent"');
+});
+
+const tworlds: TelemetryWorld[] = [];
+afterEach(() => { for (const w of tworlds.splice(0)) w.cleanup(); });
+function evalWorld() {
+  const w = telemetryWorld();
+  tworlds.push(w);
+  w.seedT3();
+  w.writeEvals([bEval(1, [bTool("Bash", 10, { "denied/read-clamp": 2 })]), bEval(2, [bTool("Read", 5)]), bEval(1, [bTool("Bash", 10, { "denied/read-clamp": 2 })], { status: "partial" })]);
+  return w;
+}
+const readAt = (env: object, now = B_NOW) => (sources as any).readToolHealth(env, new URLSearchParams(), now, { rtk: () => ({ state: "absent" }) });
+
+test("I4/I5/I10 telemetry mode: the tool-health rollup from the store equals the raw ledger rollup and is the same after the ledger is deleted", () => {
+  const w = evalWorld();
+  const expected = readAt(w.legacy());
+  expect(expected.state).toBe("ok");
+  expect(expected.tools.map((t: any) => t.tool).sort()).toEqual(["Bash", "Read"]);
+  w.ingestT3(); w.ingestLedgers();
+  rmSync(w.files.evals);
+  const { telemetry, ...actual } = readAt(w.env, B_NOW);
+  expect(actual).toEqual(expected);
+  expect(telemetry).toMatchObject({ mode: "telemetry", ledgers: { "eval-runs": { state: "ok" } } });
+  expect(readAt(w.legacy()).state).toBe("absent");
+});
+
+test("I4/I10 telemetry mode: a missing store is absent data with a missing indicator, no store is created and the raw ledger is not read", () => {
+  const w = evalWorld();
+  const data = readAt(w.env);
+  expect(data).toMatchObject({ state: "absent", tools: [], telemetry: { mode: "telemetry", state: "missing", ledgers: { "eval-runs": { state: "missing" } } } });
+  expect(w.storeCreated()).toBe(false);
+  expect(readAt(w.legacy()).state).toBe("ok");
+});
+
+test("I10 telemetry mode: a stale ledger keeps its rows and says stale; an incomplete one withholds them and says incomplete", () => {
+  const w = evalWorld();
+  w.ingestT3(); w.ingestLedgers();
+  const expected = readAt(w.legacy());
+  const stale = readAt(w.env, Date.now() + 3 * 3600_000);
+  expect(stale.telemetry).toMatchObject({ state: "stale", ledgers: { "eval-runs": { state: "stale" } } });
+  expect(readAt(w.env, B_NOW).tools).toEqual(expected.tools);
+  w.amend("UPDATE jsonl_ingest_cursors SET complete=0");
+  expect(readAt(w.env)).toMatchObject({ state: "absent", tools: [], telemetry: { state: "incomplete", ledgers: { "eval-runs": { state: "incomplete" } } } });
 });

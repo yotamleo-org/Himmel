@@ -1,12 +1,13 @@
 import { test, expect, afterEach } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PAGES, navLinks, parseLanding } from "../public/nav.js";
 import { renderCost } from "../public/cost.js";
 import { startServer } from "../server";
 import type { PhaseCostRow } from "../cost";
+import { telemetryWorld } from "./telemetry-fixture";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);
@@ -68,6 +69,35 @@ test("cost route: route-authorization: 401 without a token, 405 on POST, 200 on 
   expect((await fetch(url, { method: "POST", headers: { "X-Himmel-Token": TOKEN } })).status).toBe(405);
   expect((await fetch(url, { method: "PUT", headers: { "X-Himmel-Token": TOKEN } })).status).toBe(405);
   expect((await fetch(url, { headers: { "X-Himmel-Token": TOKEN } })).status).toBe(200);
+});
+
+function bootTelemetry(seed: boolean) {
+  const w = telemetryWorld();
+  const root = join(w.root, "root");
+  mkdirSync(root);
+  execFileSync("git", ["init", "-q", root]);
+  if (seed) { w.writeUsage(ROWS); w.ingestLedgers(); rmSync(w.files.usage); }
+  const s = startServer({ onIdle: () => {}, port: 0, root, token: TOKEN, env: { ...w.env, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000" } });
+  cleanups.push(() => { s.stop(); w.cleanup(); });
+  return { w, base: `http://127.0.0.1:${s.port}` };
+}
+
+test("cost route: telemetry mode answers from the store with the ledger gone, GET only, and writes nothing", async () => {
+  const { w, base } = bootTelemetry(true);
+  const before = readdirSync(w.telemetryDir).sort();
+  const url = `${base}/api/cost`;
+  const model = await (await fetch(url, { headers: { "X-Himmel-Token": TOKEN } })).json();
+  expect(model).toMatchObject({ state: "ok", day: DAY, usd: 34, calls: 3, telemetry: { mode: "telemetry", state: "ok" } });
+  expect((await fetch(url, { method: "POST", headers: { "X-Himmel-Token": TOKEN } })).status).toBe(405);
+  expect(readdirSync(w.telemetryDir).sort()).toEqual(before);
+});
+
+test("cost route: telemetry mode with no store answers 200 as an explicit missing, and creates no store", async () => {
+  const { w, base } = bootTelemetry(false);
+  const r = await fetch(`${base}/api/cost`, { headers: { "X-Himmel-Token": TOKEN } });
+  expect(r.status).toBe(200);
+  expect(await r.json()).toMatchObject({ state: "nostore", telemetry: { state: "missing" } });
+  expect(w.storeCreated()).toBe(false);
 });
 
 test("cost route: partial source is never all-provider or invoices", async () => {

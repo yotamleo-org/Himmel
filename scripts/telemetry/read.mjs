@@ -176,3 +176,10 @@ export function readJsonlTelemetryRollups(env = process.env, BunDatabase) {
   const parts = { usage: readUsageTelemetry(env, BunDatabase), eval: readEvalTelemetry(env, BunDatabase), hook: readHookTelemetry(env, BunDatabase) };
   return { available: Object.values(parts).every(p => p.available), ...parts };
 }
+
+export const uiReadsTelemetry = env => env.HIMMEL_UI_READ_MODEL === 'telemetry';
+const NOT_BUILT = { state: 'unavailable', reason: 'not-built', coverage: {}, rows: [] };
+export const readStoreCoverage = () => ({ state: 'unavailable', t3: NOT_BUILT, ledgers: {} });
+export const readT3ToolTelemetry = () => NOT_BUILT;
+export const readPhaseCostTelemetry = () => NOT_BUILT;
+export const readLegTrajectoryTelemetry = () => NOT_BUILT;
