@@ -11,6 +11,7 @@
 # Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 unset SUITE_LOCK_WAIT HIMMEL_FAST_LOCAL_SLOTS
+export HIMMEL_FAST_LOCAL_CLOSURE=1
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -2228,12 +2229,53 @@ out=$(cd "$FLX" && bash "$IS" --check "$fl_untrusted..HEAD" --from-file "$FLV" 2
 fl_expect 'FL1i3 check untrusted base' 'FAST-LOCAL UNAVAILABLE \(untrusted-base-ref'
 if [ ! -e "$FLX/sentinel" ] && ! grepq "$out" 'LOCAL-FAST'; then pass 'FL1i3 no untrusted classifier executes'; else fail 'FL1i3 untrusted classifier executed'; fi
 
+echo "== fast-local narrowing =="
+FLN="$(fixture_mktemp_dir)" || exit 1
+trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLN"' EXIT
+(
+    fixture_enter_git_init_dir "$FLN" || exit 1
+    git init -q
+    git config user.email fixture@example.test
+    git config user.name Fixture
+)
+mkdir -p "$FLN/scripts/ci" "$FLN/scripts/cr" "$FLN/scripts/handover" "$FLN/scripts/lib"
+cp "$REPO_ROOT/scripts/ci/impacted-selection.sh" "$FLN/scripts/ci/"
+cp "$REPO_ROOT/scripts/lib/timeout-bin.sh" "$FLN/scripts/lib/"
+cp "$IS" "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$FLN/scripts/cr/"
+cp "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$FLN/scripts/handover/"
+awk '{print} $0 == "SKIP_LIST=\"" {print "scripts/test-fn-vm.sh"}' "$REPO_ROOT/scripts/ci/run-shell-tests.sh" > "$FLN/scripts/ci/run-shell-tests.sh"
+printf '^fixture-trust/' > "$FLN/scripts/ci/ci-trust-paths.txt"
+: > "$FLN/scripts/ci/tree-invariant-suites.txt"
+printf 'before\n' > "$FLN/scripts/lib/fn-lib.sh"
+for s in lib other changed vm; do printf 'bash scripts/lib/fn-lib.sh\n' > "$FLN/scripts/test-fn-$s.sh"; done
+for s in lib other changed vm; do printf 'scripts/test-fn-%s.sh\t3\n' "$s"; done > "$FLN/scripts/ci/suite-durations.tsv"
+: > "$FLN/scripts/ci/suite-tiers.tsv"
+git -C "$FLN" add -A
+git -C "$FLN" commit -qm 'chore: fixture base'
+fn_base=$(git -C "$FLN" rev-parse HEAD)
+git -C "$FLN" update-ref refs/remotes/origin/main "$fn_base"
+printf 'after\n' >> "$FLN/scripts/lib/fn-lib.sh"
+printf 'exit 0\n' >> "$FLN/scripts/test-fn-changed.sh"
+git -C "$FLN" commit -qam 'fix: change fixture'
+fn_plan() { (cd "$FLN" && env -u HIMMEL_FAST_LOCAL_CLOSURE "$@" bash "$IS" --plan "$fn_base..HEAD" 2>&1); }
+out=$(fn_plan)
+fl_expect 'FN1 untouched CI-eligible suite stays CI' '^CI scripts/test-fn-other\.sh$'
+fl_expect 'FN2 sibling suite of an edited file stays LOCAL-FAST' '^LOCAL-FAST scripts/test-fn-lib\.sh '
+fl_expect 'FN3 PR-changed suite stays LOCAL' '^LOCAL scripts/test-fn-changed\.sh \(changed:'
+fl_expect 'FN4 CI-ineligible suite stays LOCAL' '^LOCAL scripts/test-fn-vm\.sh \(not run in CI'
+fl_expect 'FN5 summary counts one fast-local suite' '1 fast-local$'
+if grepq "$out" '^LOCAL-FAST scripts/test-fn-other\.sh'; then fail 'FN1b untouched suite leaked into LOCAL-FAST'; else pass 'FN1b no untouched LOCAL-FAST row'; fi
+out=$(fn_plan HIMMEL_FAST_LOCAL_CLOSURE=1)
+fl_expect 'FN6 HIMMEL_FAST_LOCAL_CLOSURE=1 restores the closure class' '^LOCAL-FAST scripts/test-fn-other\.sh '
+out=$(fn_plan HIMMEL_SUITES_LOCAL=1)
+fl_expect 'FN7 HIMMEL_SUITES_LOCAL=1 plans the untouched suite LOCAL' '^LOCAL scripts/test-fn-other\.sh \(HIMMEL_SUITES_LOCAL=1'
+
 echo "== fast-local runner and record =="
 FLR="$(fixture_mktemp_dir)" || exit 1
 FLH="$(fixture_mktemp_dir)" || exit 1
 FLH=$(cd "$FLH" && pwd -P) || exit 1
 FLA="$(fixture_mktemp_dir)" || exit 1
-trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA"' EXIT
+trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLN" "$FLR" "$FLH" "$FLA"' EXIT
 (
     fixture_enter_git_init_dir "$FLR" || exit 1
     git init -q
@@ -3431,14 +3473,14 @@ mkdir -p "$FLH/nproc-bin"
 for fls_cpus in 1 8 15 16 32 64; do
     printf '#!/usr/bin/env bash\necho %s\n' "$fls_cpus" > "$FLH/nproc-bin/nproc"
     chmod +x "$FLH/nproc-bin/nproc"
-    case "$fls_cpus" in 1|8|15) fls_want=1 ;; 16) fls_want=2 ;; *) fls_want=4 ;; esac
+    case "$fls_cpus" in 1|8|15) fls_want=1 ;; *) fls_want=2 ;; esac
     fls_got=$(FLS_FIX=0 FLS_ENV='' fls_slots)
     if [ "$fls_got" = "$fls_want" ]; then pass "FLS3 $fls_cpus cpus -> $fls_want slots"; else fail "FLS3 $fls_cpus cpus: got '$fls_got' want $fls_want"; fi
 done
 fls_got=$(FLS_FIX=0 FLS_ENV=3 fls_slots)
 if [ "$fls_got" = 3 ]; then pass 'FLS4 HIMMEL_FAST_LOCAL_SLOTS overrides cpu scaling'; else fail "FLS4 got '$fls_got'"; fi
 fls_got=$(FLS_FIX=0 FLS_ENV=0 fls_slots)
-if [ "$fls_got" = 4 ]; then pass 'FLS4 invalid HIMMEL_FAST_LOCAL_SLOTS=0 falls back to cpu scaling'; else fail "FLS4 zero got '$fls_got'"; fi
+if [ "$fls_got" = 2 ]; then pass 'FLS4 invalid HIMMEL_FAST_LOCAL_SLOTS=0 falls back to cpu scaling'; else fail "FLS4 zero got '$fls_got'"; fi
 fls_got=$(FLS_FIX=1 FLS_ENV='' fls_slots)
 if [ "$fls_got" = 1 ]; then pass 'FLS5 fixture mode defaults to one slot'; else fail "FLS5 got '$fls_got'"; fi
 fls_got=$(FLS_FIX=1 FLS_ENV=2 fls_slots)

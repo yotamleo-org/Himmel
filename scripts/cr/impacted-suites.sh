@@ -117,8 +117,8 @@
 #       CI does not run (the reason is suite-coverage.sh's own words for a
 #       test-*.sh, and the --check reason for a JS/TS suite); every other
 #       impacted suite is CI. HIMMEL_SUITES_LOCAL=1 plans every suite
-#       LOCAL. LOCAL-FAST is the unchanged CI-selected hermetic shell class
-#       measured at 15s or less at the merge-base. Read-only; exit 0, or 2 on an unresolvable range; it cannot be
+#       LOCAL. LOCAL-FAST is a hermetic CI-selected shell suite of 15s or less
+#       named test-<edited stem>.sh; the rest stay CI. Max 2 runners. Read-only; exit 0, or 2 on an unresolvable range; it cannot be
 #       combined with --check or any other mode.
 #   impacted-suites.sh --fast-local <base>..<head>
 #       Run the fast-local class at the clean named head, record the runner's
@@ -1869,7 +1869,11 @@ fast_local_class() {
         LC_ALL=C sort -u "$work/diff.changed" > "$dir/changed" || exit 2
         LC_ALL=C comm -12 "$dir/fast" "$dir/selected.sorted" |
             LC_ALL=C comm -23 - "$dir/quarantine" |
-            LC_ALL=C comm -23 - "$dir/changed" > "$dir/candidates" || exit 2
+            LC_ALL=C comm -23 - "$dir/changed" > "$dir/candidates.all" || exit 2
+        if [ "${HIMMEL_FAST_LOCAL_CLOSURE:-0}" = 1 ]; then cp "$dir/candidates.all" "$dir/candidates" || exit 2; else
+        awk 'FILENAME==ARGV[1] {n=split($0,p,"/"); b=p[n]; sub(/\.[^.]*$/,"",b); sub(/^test-/,"",b); sub(/\.test$/,"",b); stem[b]; next}
+            {n=split($0,p,"/"); b=p[n]; sub(/\.sh$/,"",b); sub(/^test-/,"",b); if (b in stem) print}' "$dir/changed" "$dir/candidates.all" > "$dir/candidates" || exit 2
+        fi
         args=()
         while IFS= read -r s; do
             case "${s##*/}" in test-*.sh) [ -n "$s" ] && args+=("$s") ;; esac
@@ -2087,7 +2091,7 @@ fl_fast_local_slots() {
     if [ "${HIMMEL_TEST_FIXTURE:-0}" = 1 ]; then echo 1; return; fi
     n=$(( $(fl_cpus) / 8 ))
     [ "$n" -ge 1 ] || n=1
-    [ "$n" -le 4 ] || n=4
+    [ "$n" -le 2 ] || n=2
     printf '%s\n' "$n"
 }
 
