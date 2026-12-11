@@ -125,5 +125,64 @@ if [ "$seconds_rose" -eq 1 ] && [ "$msg_promise" -ne 1 ]; then
   flag "timed suite seconds rose $before -> $after in $TABLE with no 'Promise:' line in any commit message of the range"
 fi
 
+MOCK_LIMIT=50
+
+mocked_lines() {
+  case "$1" in
+    *.sh)
+      awk -v q="'" '
+        BEGIN { opener = "(^|[^<])<<-?[ \t]*\\\\?[\"" q "]?[A-Za-z_][A-Za-z_0-9]*" }
+        tag != "" {
+          t = $0
+          if (strip) sub(/^\t+/, "", t)
+          if (t == tag) { if (stub) n += count; tag = ""; next }
+          if (count == 0 && $0 ~ /^[ \t]*#!/) stub = 1
+          count++
+          next
+        }
+        /^[ \t]*#/ { next }
+        /(printf|echo) .*#!\// { n++ }
+        match($0, opener) {
+          s = substr($0, RSTART, RLENGTH)
+          strip = index(s, "<<-") > 0
+          sub("^.*<<-?[ \t]*\\\\?[\"" q "]?", "", s)
+          tag = s; count = 0; stub = 0
+        }
+        END { print n + 0 }' ;;
+    *.js|*.mjs|*.cjs|*.ts|*.tsx)
+      awk -v q="'" '
+        BEGIN { quoted = "[\"" q "]#!/" }
+        open { n++; if (index($0, "`")) open = 0; next }
+        index($0, "`#!/") { n++; if (!index(substr($0, index($0, "`#!/") + 1), "`")) open = 1; next }
+        $0 ~ quoted { n++ }
+        END { print n + 0 }' ;;
+    *) echo 0 ;;
+  esac
+}
+
+mocked_at() {
+  case "$2" in
+    scripts/hooks/test-*) echo 0 ;;
+    *) if is_test "$2"; then git show "$1:$2" | mocked_lines "$2"; else echo 0; fi ;;
+  esac
+}
+
+net_mocked=0
+while IFS="$(printf '\t')" read -r st p1 p2; do
+  case "$st" in
+    A) net_mocked=$((net_mocked + $(mocked_at HEAD "$p1"))) ;;
+    D) net_mocked=$((net_mocked - $(mocked_at "$OLD" "$p1"))) ;;
+    M*|T*) net_mocked=$((net_mocked + $(mocked_at HEAD "$p1") - $(mocked_at "$OLD" "$p1"))) ;;
+    R*|C*) net_mocked=$((net_mocked + $(mocked_at HEAD "$p2") - $(mocked_at "$OLD" "$p1"))) ;;
+  esac
+done <<EOF
+$status
+EOF
+
+echo "check-test-ratchet: net mocked lines $net_mocked (stub-script bodies in test files; scripts/hooks/test-* exempt)"
+if [ "$net_mocked" -gt "$MOCK_LIMIT" ] && ! grep -Eq '^mock-reason:[[:space:]]*[^[:space:]]' <<< "$msgs"; then
+  printf 'WARN %s net new mocked lines (limit %s) and no "mock-reason:" line in a commit message; prefer a real run in a sandbox (scripts/test-himmel-doctor-t1.sh)\n' "$net_mocked" "$MOCK_LIMIT"
+fi
+
 echo "check-test-ratchet: $n_new new test file(s), suite seconds $before -> $after"
 [ "$bad" -eq 0 ]
