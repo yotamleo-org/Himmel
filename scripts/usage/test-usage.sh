@@ -1255,4 +1255,103 @@ check "store read: a records.jsonl that cannot be read stops the run (non-zero),
   "$([ "$lk_rc" -ne 0 ] || [ "$(id -u)" = 0 ] && echo yes || echo no)"
 check "lock: a clean run leaves no lock" "0/no" "$(rjrun --store "$LK/ok" >/dev/null 2>&1; echo $?)/$([ -d "$LK/ok/.lock" ] && echo yes || echo no)"
 
+CLI="$HERE/../observability/compact-ledgers.mjs"
+AR="$ROOT/archive"; mkdir -p "$AR/home"
+ARREG="$AR/registry.json"
+jq '{ledgers: [.ledgers[] | select(.id == "usage-records") | .rotation = "key-latest-plus-window-zst"]}' "$HERE/../observability/ledgers.json" > "$ARREG"
+NOW=2027-01-01T00:00:00Z
+arcompact() { HIMMEL_USAGE_STORE="$1" node "$CLI" --registry "$ARREG" --id usage-records --apply --now "$NOW"; }
+arread() { HIMMEL_LEDGER_REGISTRY="$ARREG" bash "$READ" --store "$1" "${@:2}"; }
+arcompute() { HOME="$RJH" TZ=UTC HIMMELCTL_CACHE_DIR="$RJ/cache" HIMMEL_ROUTE_LEDGER="$RJ/route-ledger.jsonl" HIMMEL_AGENTS_DIR="$RJ/agents" \
+  HIMMEL_LEDGER_REGISTRY="$ARREG" bash "$COMPUTE" --projects "$RJ/projects" --ledger "$LEDGER" --store "$1"; }
+arwr() {
+  local t="$1" d="$2" c="$3"
+  printf '{"v":1,"ticket":"%s","day":"%s","digest":"d%s%s","totals":{"console":{"input":%s},"leg":{"input":%s},"judge":{}}}\n' "$t" "$d" "$t" "$c" "$c" "$c"
+}
+AS="$AR/store"; mkdir -p "$AS"
+ar_rc=0; arcompute "$AS" >/dev/null 2>&1 || ar_rc=$?
+check "archive: the fixture usage-compute fills the store" "0" "$ar_rc"
+{
+  arwr ACME-OLD 2026-01-01 1; arwr ACME-OLD 2026-02-01 2; arwr ACME-OLD 2026-03-01 3; arwr ACME-TWO 2026-02-02 7
+  printf '{"v":1,"kind":"phase-cost","day":"2026-01-02","session":"s-old","phase":"build","calls":1}\n'
+  printf '{"v":1,"kind":"phase-cost","day":"2026-01-02","session":"s-old","phase":"build","calls":2}\n'
+} >> "$AS/records.jsonl"
+cp -R "$AS" "$AR/pristine"
+bread() { bash "$READ" --store "$AR/pristine" "$@" 2>&1; }
+ROLL="$AR/rollup.py"
+printf 'import importlib.util, json, sys, pathlib\nspec = importlib.util.spec_from_file_location("wr", sys.argv[1])\nwr = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(wr)\nrecs = wr.load_usage(pathlib.Path(sys.argv[2]) / "records.jsonl")\ncols, why = wr.usage_cols(["ACME-OLD", "ACME-TWO"], recs)\nprint(json.dumps([cols, why, sorted(recs)], sort_keys=True))\n' > "$ROLL"
+python3 "$ROLL" "$HERE/../eval/weekly-rollup.py" "$AR/pristine" > "$AR/before.rollup"
+ar_hot_before="$(wc -l < "$AS/records.jsonl" | tr -d ' ')"
+ar_rc=0; arcompact "$AS" >"$AR/compact.out" 2>"$AR/compact.err" || ar_rc=$?
+check "archive: compaction of the usage store with a rotating registry succeeds" "0" "$ar_rc"
+check "archive: compaction moved rows out of the hot file but kept the latest per ticket" "yes/2" \
+  "$([ "$(wc -l < "$AS/records.jsonl" | tr -d ' ')" -lt "$ar_hot_before" ] && echo yes || echo no)/$(jq -c 'select(.ticket == "ACME-OLD" or .ticket == "ACME-TWO")' "$AS/records.jsonl" | wc -l | tr -d ' ')"
+check "archive: the latest route-call per (session, tool_use_id) stays hot regardless of age" "7" "$(jq -c 'select(.kind == "route-call")' "$AS/records.jsonl" | wc -l | tr -d ' ')"
+check "archive: the latest phase-cost per (day, session, phase) older than 30 days stays hot while its superseded version moves to the archive" "2/2" \
+  "$(jq -r 'select(.session == "s-old") | .calls' "$AS/records.jsonl" | tr "\n" "/" | sed "s/\/$//")/$(arread "$AS" --phase-cost --all | jq -s '[.[] | select(.session == "s-old")] | length')"
+check "archive: usage-read --all returns the same JSONL after compaction" "$(bread --all)" "$(arread "$AS" --all 2>&1)"
+check "archive: usage-read --ticket returns the same JSONL after compaction" "$(bread --ticket ACME-OLD)" "$(arread "$AS" --ticket ACME-OLD 2>&1)"
+check "archive: usage-read --phase-cost returns the same JSONL after compaction" "$(bread --phase-cost)" "$(arread "$AS" --phase-cost 2>&1)"
+check "archive: usage-read --phase-cost --all returns the same JSONL after compaction" "$(bread --phase-cost --all)" "$(arread "$AS" --phase-cost --all 2>&1)"
+check "archive: usage-read --phase-cost --day returns the same JSONL after compaction" "$(bread --phase-cost --day 2026-01-02)" "$(arread "$AS" --phase-cost --day 2026-01-02 2>&1)"
+check "archive: usage-read (latest per ticket) returns the same JSONL after compaction" "$(bread)" "$(arread "$AS" 2>&1)"
+check "archive: weekly-rollup usage columns are identical after compaction" "$(cat "$AR/before.rollup")" \
+  "$(HIMMEL_LEDGER_REGISTRY="$ARREG" python3 "$ROLL" "$HERE/../eval/weekly-rollup.py" "$AS" 2>&1)"
+ar_rc=0; env -u HIMMEL_LEDGER_REGISTRY bash "$READ" --store "$AS" --all >/dev/null 2>&1 || ar_rc=$?
+check "archive: a reader whose registry does not rotate this ledger refuses rather than return the hot rows alone" "yes" "$([ "$ar_rc" -ne 0 ] && echo yes || echo no)"
+
+ar_hot="$(cksum < "$AS/records.jsonl")"; ar_all="$(arread "$AS" --all 2>&1 | cksum)"
+rm -f "$AS/build-checkpoint.json"
+ar_rc=0; arcompute "$AS" >"$AR/rerun.out" 2>"$AR/rerun.err" || ar_rc=$?
+check "archive: usage-compute reruns on a compacted store" "0" "$ar_rc"
+check "archive: a >30d route-call and a >30d ticket digest with their sources still on disk append zero rows after compaction" "$ar_hot" "$(cksum < "$AS/records.jsonl")"
+check "archive: the logical stream is unchanged by that rerun" "$ar_all" "$(arread "$AS" --all 2>&1 | cksum)"
+
+ar_hold="$(cksum < "$AS/records.jsonl")"; mkdir "$AS/.lock"
+ar_rc=0; arcompact "$AS" >/dev/null 2>"$AR/busy.err" || ar_rc=$?
+rmdir "$AS/.lock"
+check "archive: a compaction against a locked store refuses with the rows untouched" "yes/$ar_hold" "$([ "$ar_rc" -ne 0 ] && echo yes || echo no)/$(cksum < "$AS/records.jsonl")"
+
+AP="$AR/pending"; mkdir -p "$AP"
+ap_rc=0; arcompute "$AP" >/dev/null 2>&1 || ap_rc=$?
+check "archive: the pending-commit fixture store is seeded" "0" "$ap_rc"
+printf '{"v":1,"ticket":"ACME-MARK","day":"2026-01-05","totals":{"console":{"input":9},"leg":{},"judge":{}}}\n' > "$AR/marker.jsonl"
+mkdir -p "$AP/.commit"; wc -c < "$AP/records.jsonl" | tr -d ' ' > "$AP/.commit/base"
+cp "$AR/marker.jsonl" "$AP/.commit/append.jsonl"; echo '{"schema":1,"since":"","units":{}}' > "$AP/.commit/checkpoint.json"
+ap_hot="$(cksum < "$AP/records.jsonl")"; ap_rc=0
+arcompact "$AP" >/dev/null 2>"$AR/pending.err" || ap_rc=$?
+check "archive: a compaction refuses while a usage commit is pending and leaves the store and the commit intact" "yes/$ap_hot/yes" \
+  "$([ "$ap_rc" -ne 0 ] && echo yes || echo no)/$(cksum < "$AP/records.jsonl")/$([ -d "$AP/.commit" ] && echo yes || echo no)"
+ap_rc=0; arcompute "$AP" >/dev/null 2>&1 || ap_rc=$?
+check "archive: the next usage-compute replays the pending commit exactly once and clears it" "0/1/no" \
+  "$ap_rc/$(grep -c ACME-MARK "$AP/records.jsonl" || true)/$([ -d "$AP/.commit" ] && echo yes || echo no)"
+check "archive: that replay leaves no duplicated row in the store" "0" "$(sort "$AP/records.jsonl" | uniq -d | wc -l | tr -d ' ')"
+ap_rc=0; arcompact "$AP" >/dev/null 2>&1 || ap_rc=$?
+check "archive: once the commit is replayed the store compacts" "0" "$ap_rc"
+
+LB="$AR/linkB"; LA="$AR/linkA"; mkdir -p "$LB" "$LA"
+cp "$AR/pristine/records.jsonl" "$LB/actual.jsonl"; ln -s "$LB/actual.jsonl" "$LA/records.jsonl"
+ln_all="$(arread "$LA" --all 2>&1 | cksum)"; ln_roll="$(HIMMEL_LEDGER_REGISTRY="$ARREG" python3 "$ROLL" "$HERE/../eval/weekly-rollup.py" "$LA" 2>&1 | cksum)"
+ar_rc=0; arcompact "$LA" >/dev/null 2>"$AR/link.err" || ar_rc=$?
+set -- "$LB"/actual.jsonl.g*.jsonl.zst
+check "archive: a symlinked store compacts and the generations land beside the link target" "0/yes/no" \
+  "$ar_rc/$([ -e "$1" ] && echo yes || echo no)/$(compgen -G "$LA/records.jsonl.*" >/dev/null && echo yes || echo no)"
+check "archive: usage-read follows a store whose records.jsonl links to a differently named file" "$ln_all" "$(arread "$LA" --all 2>&1 | cksum)"
+check "archive: weekly-rollup follows that link too" "$ln_roll" "$(HIMMEL_LEDGER_REGISTRY="$ARREG" python3 "$ROLL" "$HERE/../eval/weekly-rollup.py" "$LA" 2>&1 | cksum)"
+ar_rc=0; arcompute "$LA" >"$AR/linkc.out" 2>"$AR/linkc.err" || ar_rc=$?
+check "archive: usage-compute on the symlinked store runs and keeps the link" "0/yes" "$ar_rc/$([ -L "$LA/records.jsonl" ] && echo yes || echo no)"
+ln -sf "$LB/missing.jsonl" "$LA/records.jsonl"
+ar_rc=0; arread "$LA" --all >/dev/null 2>&1 || ar_rc=$?
+check "archive: a dangling records.jsonl link is refused" "yes" "$([ "$ar_rc" -ne 0 ] && echo yes || echo no)"
+
+set -- "$AS"/records.jsonl.g*.jsonl.zst; ac="$1"
+printf 'x' >> "$ac"
+ar_rc=0; arread "$AS" --all >/dev/null 2>"$AR/corrupt.err" || ar_rc=$?
+check "archive: a corrupt archive generation fails usage-read closed" "yes" "$([ "$ar_rc" -ne 0 ] && echo yes || echo no)"
+ar_rc=0; HIMMEL_LEDGER_REGISTRY="$ARREG" python3 "$ROLL" "$HERE/../eval/weekly-rollup.py" "$AS" >/dev/null 2>&1 || ar_rc=$?
+check "archive: a corrupt archive generation fails weekly-rollup's usage read closed" "yes" "$([ "$ar_rc" -ne 0 ] && echo yes || echo no)"
+head -c 20 "$ac" > "$ac.t"; mv "$ac.t" "$ac"
+ar_rc=0; arread "$AS" --ticket ACME-OLD >/dev/null 2>&1 || ar_rc=$?
+check "archive: a truncated archive generation fails usage-read closed" "yes" "$([ "$ar_rc" -ne 0 ] && echo yes || echo no)"
+
 if [ "$FAIL" -eq 0 ]; then echo "PASS"; else echo "FAILED" >&2; exit 1; fi

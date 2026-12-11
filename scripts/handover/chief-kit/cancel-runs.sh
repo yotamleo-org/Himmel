@@ -2,44 +2,6 @@
 # scripts/handover/chief-kit/cancel-runs.sh - chief-run CI queue drain
 # A chief's own `gh run cancel` loop is refused by the auto-mode classifier
 # (Interfere With Workloads); this named verb is the chief's gated way to drain
-# the hosted queue on an operator order.
-#
-# Usage:
-#   cancel-runs.sh (--keep-pr <n> | --keep-sha <sha>)... [--live] [--max-cancels <n>] [--include-protected]
-#   cancel-runs.sh --all [--live] [--max-cancels <n>] [--include-protected]
-#
-# DRY RUN BY DEFAULT: nothing is cancelled without --live. The repo is the
-# `origin` remote's and is not overridable; --repo is accepted only when it
-# equals origin. Only a github.com origin (https, ssh://, scp-style) is accepted;
-# an ssh-config alias or an ssh.github.com:443 origin refuses (fail closed).
-# Refuses (exit 3) in a chief-spawned worker or a chief relay,
-# the same predicate go.sh uses.
-#
-# Cancels every non-completed Actions run whose head sha is not on the keep-list.
-# --keep-pr <n> keeps the head of PR <n>; --keep-sha <sha> keeps a full 40-hex
-# head; both repeat. Refuses (exit 2) with no keep unless --all is given, and
-# --all with a keep. A keep that cannot be resolved refuses (exit 1) before
-# anything is cancelled.
-#
-# Protected runs are never cancelled unless --include-protected: a run whose
-# branch is main, or whose event is not pull_request/pull_request_target (push,
-# including every tag push, schedule, workflow_dispatch, release, ...).
-#
-# Each cancel writes one stderr line: run, branch, sha, event, rc (+ gh's error).
-# At most --max-cancels (default 100, 1-500) runs are cancelled per invocation.
-# Cancels are paced: at most 10 in any minute and 30 in any 10 minutes (failed
-# attempts count); the loop waits, so a full drain of 100 takes about 30 minutes.
-# The stamps persist in <git-common-dir>/cancel-runs-pace, so a re-run keeps the limits.
-#
-# Prints: cancelled=<n> failed=<n> kept=<comma list of head shas, - if none>
-# [protected=<n>] (a dry run appends would-cancel=<n>).
-#
-# Exit codes: 0 done; 1 gh failure, unresolvable keep, a failed cancel, a listing
-# that hit the cap, or the cancel cap reached (cancelled what it could; re-run);
-# 2 usage, a non-integer CANCEL_RUNS_FAKE_CLOCK, or a pacing state file that
-# cannot be written; 3 refused as a worker or relay.
-#
-# Linux/macOS bash 3.2+ (gh + jq).
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

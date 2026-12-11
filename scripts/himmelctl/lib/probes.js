@@ -639,6 +639,9 @@ function verifyJiraToken(getVal, layerFor, ctx) {
   if (status === 401 || status === 403) {
     return { actual: 'absent', detail: `Jira rejected JIRA_API_TOKEN from ${source} (HTTP ${status}): replace it, in the keyring if that is where it lives` };
   }
+  if (status === -2 && /<your-[^<>]*>/.test(String(getVal('JIRA_BASE_URL')))) {
+    return { actual: 'absent', cleanAbsence: true, templatePlaceholder: true, detail: `JIRA_BASE_URL in ${source} is still the setup template placeholder` };
+  }
   if (status === -2) {
     return { actual: 'degraded', unverified: true, detail: `could not verify JIRA_API_TOKEN from ${source}: JIRA_BASE_URL is refused (it must be https://<tenant>.atlassian.net, or a host you name in JIRA_ALLOW_HOST in the shell environment or ~/.himmel/himmel.conf); no request was sent` };
   }

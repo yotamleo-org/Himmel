@@ -2,55 +2,6 @@
 # handover/auto-commit — auto-branch + commit + push handover mutations.
 #
 # v2 replaces the v1 direct-main path
-# with a per-ticket feature-branch flow. Every mutation creates or
-# reuses `<branch_prefix><TICKET>-<slug>` in the handover repo,
-# commits there, and auto-pushes for resilience.
-#
-# - Mode B (external HANDOVER_DIR pointing at a separate git repo) only.
-#   Mode A (inline <repo>/handovers/ on the himmel feature branch) is
-#   REFUSED — auto-committing there would conflict with the operator's
-#   in-progress feature work and might land handover noise in a feature PR.
-# - Stage tracked + untracked *.md files under the resolved root, commit
-#   on the per-ticket branch, push immediately.
-# - Branch prefix sourced from `~/.claude/handover/registry.json` per-repo
-#   (`branch_prefix` field; default `handover/`). Falls
-#   back to `handover/` if the registry is missing, malformed, or has
-#   no entry for the resolved handover repo.
-# - Ticket extraction: regex `[A-Z][A-Z0-9]+-[0-9]+` against the message.
-#   First match wins. No Jira API call — keeps the script offline-friendly.
-# - Slug source: the commit message with the ticket token removed,
-#   lowercased, non-alnum → `-`, trimmed + capped at 30 chars.
-# - Untagged messages (no ticket detected) → `handover/session-YYYY-MM-DD`
-#   (UTC). Reuse-friendly within a single calendar day.
-# - HANDOVER_DIRECT_MAIN=1 → restore v1 direct-on-current-branch behavior.
-#   Kept as a feature flag until the v2 branching path is fully validated.
-#
-# Exit codes:
-#   0  committed (or no changes — nothing to do)
-#   1  usage / input error
-#   2  required tool missing or environment unusable
-#   3  Mode A (inline) — refused; nothing committed
-#   4  commit failed (git error)
-#   5  push failed (commit landed locally, push didn't)
-#   6  branch create/checkout failed
-#   7  single-writer repo parked off its default branch — refused
-#   8  worker-split refused — this commit would add a SECOND never-committed
-#      numbered handover file for the same worker series.
-#      Override: HANDOVER_WORKER_SPLIT_OK=1.
-#
-# .single-writer marker at the handover repo root → commit
-# directly on the default branch (no per-ticket branch, no PR), the same
-# path as HANDOVER_DIRECT_MAIN. Refuses (exit 7) if the repo is parked on a
-# non-default branch rather than entangle handover state onto a feature branch.
-#
-# Worker-split guard: refuses (exit 8) when the staged *.md
-# additions include TWO never-committed files sharing the same session stem
-# (e.g. "foo-25.md" + "foo-26.md", or "foo.md" + "foo-2.md") — the shape
-# that orphaned session-25's STATE behind session-26's ORDERS. Keyed on the
-# normalized parent directory plus FULL stem, so same-named series in parallel
-# ticket directories do not collide. Renames/deletions are excluded by the
-# index's diff-filter=A. HANDOVER_WORKER_SPLIT_OK=1 overrides for a genuinely
-# deliberate two-file worker.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

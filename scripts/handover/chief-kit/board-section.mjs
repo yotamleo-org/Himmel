@@ -10,8 +10,6 @@
 //
 // Exit 0 ok, 2 invalid input or a symlinked sidecar, 3 --expect-rev moved. `set` prints `redacted: <n>`.
 //
-// Exports the seam a later state-database backend replaces: readSections(doc) and
-// applySection(doc, op). The path helper stays private; no other script opens a sidecar (I9).
 import { promises as fs, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +28,7 @@ class SectionError extends Error {
 }
 const invalid = (m) => new SectionError('INVALID', m);
 
-function sectionsPathOf(doc) {
+export function sectionsPathOf(doc) {
     const real = realpathSync(doc);
     return join(dirname(real), `${basename(real, '.md')}.sections.json`);
 }

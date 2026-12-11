@@ -96,9 +96,30 @@ trap 'rm -rf "$WORK"' EXIT
 [ -n "$PROJECTS" ] || { PROJECTS="$WORK/noprojects"; mkdir "$PROJECTS"; }
 PROJECTS="$(cd "$PROJECTS" && pwd)" || die "cannot enter $PROJECTS"
 
+LEDGER_REGISTRY="${HIMMEL_LEDGER_REGISTRY:-$HERE/../observability/ledgers.json}"
+canon_path() {
+  local p="$1" n=0 t d
+  while [ -L "$p" ]; do
+    n=$((n + 1)); [ "$n" -le 40 ] || return 1
+    t="$(readlink "$p")" || return 1
+    case "$t" in /*) p="$t" ;; *) p="$(dirname "$p")/$t" ;; esac
+  done
+  [ "$n" -eq 0 ] || [ -e "$p" ] || return 1
+  d="$(cd "$(dirname "$p")" 2>/dev/null && pwd -P)" || return 1
+  printf '%s/%s\n' "$d" "$(basename "$p")"
+}
+CF="$STORE/records.jsonl"; CD="$STORE"
+recover_compaction() {
+  [ -e "$CF.journal.json" ] || return 0
+  HIMMEL_USAGE_STORE="$STORE" "$NODE" "$HERE/../observability/compact-ledgers.mjs" --registry "$LEDGER_REGISTRY" --id usage-records --recover >&2 \
+    || die "an interrupted compaction journal for $CF did not recover; refusing to append"
+}
 if [ "$PRINT" != 1 ]; then
   mkdir -p "$STORE"
-  LOCK="$STORE/.lock"; n=0
+  CF="$(canon_path "$STORE/records.jsonl")" || die "$STORE/records.jsonl is a dangling or looping symlink"
+  CD="$(dirname "$CF")"
+  recover_compaction
+  LOCK="$CD/.lock"; n=0
   tries=600
   # prim-ok: readers share this directory lock; preserve the 300-second writer deadline instead of with_lock's blocking file protocol.
   until mkdir "$LOCK" 2>/dev/null; do
@@ -114,6 +135,13 @@ if [ "$PRINT" != 1 ]; then
   done
   echo "$$" > "$LOCK/pid"
   trap 'rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; rm -rf "$WORK"' EXIT
+  [ ! -e "$CF.journal.json" ] || die "a compaction journal appeared for $CF; rerun to recover it"
+  if command -v flock >/dev/null 2>&1; then
+    COLLECT_LOCK="$CF.collect.lock"
+    exec 9>>"$COLLECT_LOCK" || die "cannot open $COLLECT_LOCK"
+    # prim-ok: shares the kernel collect lock the ledger archive engine takes; prim.sh has no fd-held primitive.
+    flock -w 300 9 || die "store collect lock busy: $COLLECT_LOCK"
+  fi
 fi
 trap 'exit 130' INT TERM HUP
 
@@ -289,7 +317,7 @@ put() {
 }
 
 apply_commit() {
-  local c="$STORE/.commit" base cur len p
+  local c="$CD/.commit" base cur len p
   base="$(cat "$c/base")"; [ -f "$FILE" ] || : > "$FILE"
   cur="$(wc -c < "$FILE" | tr -d ' ')"; len="$(wc -c < "$c/append.jsonl" | tr -d ' ')"
   if [ "$cur" -lt "$base" ] || [ "$cur" -gt $((base + len)) ]; then
@@ -299,11 +327,11 @@ apply_commit() {
   for p in "$c"/states/*.json; do [ ! -f "$p" ] || put "$p" "$PSTATE/${p##*/}"; done
   for p in "$c"/emitted/*.json; do [ ! -f "$p" ] || put "$p" "$EMDIR/${p##*/}"; done
   put "$c/checkpoint.json" "$CHECKPOINT"
-  mv "$c" "$STORE/.commit.done" || die "cannot retire the applied commit $c"
-  rm -rf "$STORE/.commit.done"
+  mv "$c" "$CD/.commit.done" || die "cannot retire the applied commit $c"
+  rm -rf "$CD/.commit.done"
 }
 commit() {
-  local s="$STORE/.commit.new" p
+  local s="$CD/.commit.new" p
   if [ "$PRINT" = 1 ]; then
     cat "$WORK/append.jsonl" >> "$WORK/print.jsonl"
     for p in "$WORK/wst"/*.json; do [ ! -f "$p" ] || cp "$p" "$PSTATE/"; done
@@ -315,12 +343,12 @@ commit() {
   for p in "$WORK/wst"/*.json; do [ ! -f "$p" ] || cp "$p" "$s/states/"; done
   for p in "$WORK/wem"/*.json; do [ ! -f "$p" ] || cp "$p" "$s/emitted/"; done
   if [ -f "$FILE" ]; then wc -c < "$FILE" | tr -d ' ' > "$s/base"; else echo 0 > "$s/base"; fi
-  mv "$s" "$STORE/.commit" || die "cannot stage the window commit"
+  mv "$s" "$CD/.commit" || die "cannot stage the window commit"
   apply_commit
 }
 if [ "$PRINT" != 1 ]; then
-  rm -rf "$STORE/.commit.new" "$STORE/.commit.done"
-  if [ -d "$STORE/.commit" ]; then apply_commit; echo "usage-compute: note: applied the commit a stopped run left" >&2; fi
+  rm -rf "$CD/.commit.new" "$CD/.commit.done"
+  if [ -d "$CD/.commit" ]; then apply_commit; echo "usage-compute: note: applied the commit a stopped run left" >&2; fi
 fi
 
 if [ -f "$CHECKPOINT" ]; then cp "$CHECKPOINT" "$WORK/ck-in.json"; else echo '{"schema":1,"since":"","units":{}}' > "$WORK/ck-in.json"; fi

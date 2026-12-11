@@ -134,7 +134,7 @@ launch 1
 check "launch: exit 0 and the launch reached konsole" "$RC:$([ -s "$D/record" ] && echo yes)" "0:yes"
 check "launch: the lease is held on behalf, fresh, before any session exists" "$(lock_status "$DOC")" "status: FRESH"
 check "launch: the attempt directory holds the private configs and the transport" \
-    "$(find "$A" -mindepth 1 -printf '%f\n' 2>/dev/null | sort | tr '\n' ' ')" "lease-token leg-mcp.json leg-settings.json startup.json "
+    "$(find "$A" -mindepth 1 2>/dev/null | sed 's|.*/||' | sort | tr '\n' ' ')" "lease-token leg-mcp.json leg-settings.json startup.json "
 TOKEN="$(cat "$A/lease-token" 2>/dev/null || true)"
 check "launch: the token reached no launch output, record, settings, MCP config, startup config, doc or launch log" \
     "$(grep -rlF -- "$TOKEN" "$D" "$HIMMELCTL_CACHE_DIR" "$A/startup.json" "$A/leg-settings.json" "$A/leg-mcp.json" "$DOC" 2>/dev/null | tr '\n' ' ')" ""
@@ -142,7 +142,7 @@ adapter check > "$tmp/a0.json"
 check "before the session starts: every act is refused and the port is never touched" \
     "$(jq -c '[.check.code, .label.code, .port_calls]' "$tmp/a0.json" 2>/dev/null)" '["not-adopted","not-adopted",0]'
 
-session_start "$(cat /proc/sys/kernel/random/uuid)"
+session_start "$( { cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen; } | tr 'A-F' 'a-f')"
 check "another session id: the hook exits 0, silent" "$HOOK_RC:$(cat "$tmp/hook.out"):$(cat "$tmp/hook.err")" "0::"
 check "another session id: the lease is still the launcher's on-behalf lease and nothing is confirmed" \
     "$([ -e "$A/confirmation.json" ] && echo confirmed || echo none):$([ -e "$A/lease-token" ] && echo transport)" "none:transport"

@@ -2,68 +2,6 @@
 # scripts/handover/chief-kit/go-batch.sh - the chief's one-step GO for every green judged PR.
 # It decides per open PR whether a GO can be written now, fast-forwards the primary checkout once,
 # runs go.sh --no-deliver for every GO-able PR in parallel and sends each worker its GO with that
-# worker's token through go-deliver.sh (the token, the PR's worker, the session, the wording, the
-# bus send and the fallback line are that library's). It never writes a GO file itself: go.sh
-# does, and go.sh re-runs ready-check.sh and every gate of its own, so this script only chooses
-# which PRs to try and with which contract and judge qid.
-#
-# Usage: go-batch.sh --doc <chief doc> --fleet <fleet manifest> [--dry-run] [--jobs <n>]
-#   --doc      the chief's handover doc: its `## Live state` workers: span holds each worker's token,
-#              and a merge-hold: line there holds a PR, a ticket key or all
-#   --fleet    the chief's fleet manifest (<chief doc stem>.fleet.json): each worker's label and doc
-#   --dry-run  print the rows and write nothing (no fast-forward, no go.sh, no message)
-#   --jobs     at most this many go.sh runs at once (default 4, 1 to 16)
-#
-# One gh read lists the open PRs. A PR is GO-able when all of these hold, the first failure is its
-# HOLD reason:
-#   1. not a draft, and a native worker's newest READY <pr> <head> GREEN bullet names it (the
-#      worker's doc, as close-facts.sh reads it); a claudex or unknown lane is the chief's by hand
-#   2. that READY head is the PR's head now (a push since is a stale head)
-#   3. no merge-hold: line in the chief doc names the PR, one of its title keys or all, and the
-#      brief does not say `Merge: chief`
-#   4. the contract: the brief's last `> **Completes ticket:** yes|no` line (none reads no, as
-#      auto-go.sh does) must equal the PR body's `completes-ticket:` line when the body
-#      has one; a disagreement is a hold, never a guess. A brief that says yes while the PR
-#      body leaves a remainder (a `Remaining:` or `owed ->` line; scripts/lib/pr_remainder.py,
-#      read for the ticket key of the title's [KEY]) is a hold too, and so is an unreadable
-#      remainder (no [KEY] in the title, no answer from the reader). A brief with no line and a
-#      body with none is contract no with contract-why=no-contract-on-record, and the worker's
-#      message says why. go.sh gets the contract as --contract
-#   5. a judge verdict where one is required (the brief asks for a judge, every changed file is
-#      under docs/ or a *.md file, or any judge NO-GO is on record for the PR, which go.sh reads
-#      only under --trust-reviewed): the newest verdict under <root>/<user>/<bucket>/verdicts/ that
-#      rules GO for this PR at this head, a delta no-op record included. Its qid goes to go.sh as
-#      --trust-reviewed. A PR that needs none runs go.sh plain; go.sh's exit 8 (the diff hits a CI
-#      trust path) retries once with the newest verdict's qid, and no verdict holds the PR
-#   6. the worker has a token: its token record (worker-token.sh current), else the one in the chief doc's
-#      workers: span (its legs: span too while legacy names are on), else the first backticked value of the
-#      last `> **RETASK:**` line of its brief above `## Results`. A span or brief token must be usable:
-#      dash-joined parts (CJ-N1-b07851f7), not NONCE-UNKNOWN. A record is used as it stands, an unreadable one
-#      does not fall back; with no token the row is NO-TOKEN and no GO is written, so no GO exists that its
-#      worker is never told about and no message ever quotes a placeholder
-#
-# The primary checkout (GO_BATCH_ANCHOR, else this script's primary checkout) is fast-forwarded
-# once, before any go.sh runs; one that cannot fast-forward is exit 1 and no GO is written, because
-# go.sh and the merge gate read their libraries from it.
-#
-# Output, one row per PR, then a summary:
-#   GO-SENT <pr> <head8> to <label> bus=<#n> contract=<yes|no>[ contract-why=<slug>] qid=<qid|none>
-#   GO-WRITTEN <pr> <head8> contract=<c> qid=<q>[ contract-why=<slug>] bus-failed: <why>      (then SENDMESSAGE to=<session> :: <msg>)
-#   WOULD-GO <pr> <head8> to <label> contract=<c>[ contract-why=<slug>] qid=<q>               (--dry-run)
-#   HOLD <pr> <head8> <reason>
-#   NO-TOKEN <pr> <label>
-#   go-batch: <n> GO, <m> held
-# A worker relaunched under a lettered label (doc N90, session N90b) is matched to its session.
-# Exit: 0 done; 1 setup failed (a library, go-deliver.sh included, the gh read or its 200-PR limit,
-# the chief doc, the fast-forward); 2 usage;
-# 3 run from a chief-spawned worker or a relay, only the chief writes a GO; 11 a GO is written but a
-# worker message was not delivered: send each SENDMESSAGE row by hand.
-#
-# Run it as the chief by absolute path from the primary checkout. Seams (tests): GO_BATCH_ANCHOR,
-# GO_BATCH_GH, GO_BATCH_GO, GO_BATCH_BUS, GO_BATCH_CENSUS replace the primary checkout, gh, go.sh,
-# the himmel-bus CLI and the process census.
-#
-# Platform guard: bash 3.2+, jq, git, GNU date.
 # git-env-ok: every git call goes through git_clean or cf_git (scripts/lib/git-clean.sh, loaded by close-facts.sh), which scrub GIT_* first
 set -u
 

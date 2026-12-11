@@ -2,52 +2,6 @@
 # test-doc-reader-agreement.sh - the chief-kit readers parse the same handover
 # docs independently (tick.sh, board.mjs, fleet.mjs, close-wrapped-worker.sh, the
 # shared worker-tail-status.sh), and test-chief-kit-e2e.sh feeds them only
-# hand-written canonical bullets. This suite generates docs from a grammar
-# (fixtures/doc-reader-agreement/gen.py, fixed seed): the real chief.sh
-# template with generated `legs:` blocks, and worker docs of canonical bullets plus
-# adversarial prose (a backticked worker token, a .md:line cite, a wrapped legs: line,
-# a long FINDING tail, `WRAPPED:` with a colon, a mid-doc WRAPPED, a worker-describing
-# WRAPPED in a chief doc). It runs every reader over every doc and compares what
-# each reads with ONE reference parser (gen.py, written from the documented
-# grammar; the generator checks it against each doc's built-in intent):
-#   chief doc  worker set   tick.sh legset=unarmed (--workers "")  | board.mjs | fleet.mjs
-#   chief doc  malformed tick.sh livestate=MALFORMED
-#   worker doc      tail      tick.sh tails= | close-wrapped-worker.sh --check (rc 4 = not finished)
-#   worker doc      PR        board.mjs
-# A disagreement prints the doc, the reader and both values.
-#
-# DRA_READERS=<repo root> points the readers at another tree (a RED replay on a
-# parent commit: git archive <parent> scripts | tar -x -C <dir>); the generator,
-# reference parser and this suite always come from the checkout.
-# Stem labels are deliberately reader-specific: tick's chief entry set keeps
-# raw stems; board and fleet normalize ticket-prefixed stems to N<k>. Generated
-# entries and canonical/legacy worker filenames pin both sides of this distinction.
-# Deliberately not covered (different document contracts, with dedicated suites):
-#   relay-batch.sh, succession-tracker.sh: succession delivery/acknowledgement,
-#     malformed-input refusal and manifest joins, not just an entry/tail set.
-#   live-state.sh, action-zero.sh, worker-event.sh: mutate live state / route events;
-#     running them on the corpus would change the documents being compared.
-#   append-results.sh, worker-doc-lock.sh: append/lock/frontmatter write contracts.
-#   headed-arm-worker.sh: real relaunch reader (brief/frontmatter/run-history gates);
-#     launching sessions is outside this offline parser corpus. No worker-relaunch.sh exists.
-#   brief-lint.sh: validates prior-art brief fields, absent from this grammar.
-#   compacted-check.sh: COMPACTED snapshot contract, not the final marker.
-#   consult-relay.sh: ANSWER/WRAPPED consult protocol, not a worker status parser.
-#   handoff-facts.sh: full handoff facts/priority/queue/decision sections.
-#   next-dispatchable.sh, priority-prune.sh: priority fields and Jira scheduling.
-#   tracker.py: ticket/manifest/lock joins and its own PR/empty-tail semantics.
-#   version-status-audit.sh: ticket status joined with frontmatter resume paths.
-#   parked-on-prompt.sh: session_ids joined with denial events, not status tails.
-#   chief-wait.sh: predecessor header and lifecycle/PR routing, invokes tick.
-#   wrap-merged.sh: merge/close/append workflow and tracker metadata fields.
-#   worker-digest-step.sh: frontmatter/session/timing/PR ledger extraction.
-#   pr-stall.sh: broad PR/ticket attribution, not canonical PR extraction.
-#   inbox-send.sh: inserts Chief Rulings; never a fleet/tail verdict.
-#   residual-lines.sh: residual-ticket sections, not entry/tail/PR grammar.
-#   gen-briefs.py, gen-judge-brief.py, smoke-consult-sandbox.sh write fixtures/briefs;
-#     stability-scorecard.sh reads no handover doc, so none is a missing reader.
-#
-# PLATFORM GUARD: Linux-only like the kit (tick.sh reads pgrep, atq, /proc).
 set -uo pipefail
 
 if [ "$(uname -s)" != Linux ]; then

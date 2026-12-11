@@ -6,42 +6,6 @@
 # scripts/handover/chief-kit/test-write-verdict.sh - suite for
 # write-verdict.sh, the sanctioned writer a console-judge call
 # uses for its verdict file:
-#   1. a GO verdict it writes is accepted by go-gate.sh's own go_trust_verdict
-#      (the parser go.sh --trust-reviewed calls), read-only
-#   2. a NO-GO verdict blocks that parser
-#   3. bad qid / short or uppercase head / bad answer / missing evidence are
-#      refused with nothing written
-#   4. a GO over a NO-GO for the same head is refused, the file unchanged;
-#      a NO-GO over a GO is written; the
-#      same answer again, or another head, is accepted
-#   5. a symlinked verdicts/<qid>/ or target file is refused
-#   6. a GO beside an unparsed verdict is refused (go.sh would refuse
-#      anyway), a NO-GO is still written; a held qid lock refuses, so two
-#      writers cannot both pass the scan, and names its owner and recovery
-#   7. the writer's session is stamped in the file, restricted to
-#      [A-Za-z0-9-] (a newline cannot inject a verdict line)
-#   8. a chief worker (HIMMEL_CONSOLE_LEG, not a judge) and a chief relay
-#      (HIMMEL_CONSOLE_RELAY) are refused
-#   9. the writer's command text passes the live Bash guards (each guard
-#      script fed a PreToolUse payload, as their own suites do; rc and the
-#      stdout deny channel both checked), and the heredoc spelling it
-#      replaces is denied (the control)
-#  10. --evidence-file outside /tmp/claude-<uid>/, through a symlink, or
-#      with a .. segment is refused
-#  11. a scratch root other users can reach is refused
-#  12. the root's mode is read with stat, so macOS's xattr `@` passes and an
-#      ACL `+` is still refused
-#  13. a NO-GO survives the same judge's ruling for another head, which lands
-#      in <name>-<head>.md
-#  15. an ls -ld that fails or prints nothing refuses the scratch root
-#  16. a long --judge name is bounded so no redirect target exceeds 255 bytes
-#  17. an ls -ld that exits 0 with no mode string refuses the scratch root
-#  24. a verdict without a model and an effort is refused; both
-#      come from --model/--effort or the HIMMEL_VERDICT_* env, land in the signed
-#      header, and cannot be typed in the evidence
-#
-# Hermetic: temp dir only; the guard scripts are run, never edited.
-# Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 KP=HIMMEL
 
@@ -62,7 +26,6 @@ tmp="$(cd "$tmp" && pwd -P)"
 root="$tmp/root"
 mkdir -p "$root" || exit 1
 export USER_SLUG=tuser
-# every verdict records its judge; section 24 unsets these to test the refusal
 export HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=high
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger escapes the temp dir"; exit 1 ;; esac
@@ -230,11 +193,11 @@ check "6b: a held lock refuses rc 5" "$rc" 5
 check "6b: nothing written under a held lock" "$(ls "$scope_dir/q9" | wc -l | tr -d ' ')" 0
 check "6b: the other writer's lock is left alone" "$([ -d "$scope_dir/q9/.write-verdict.lock" ] && echo yes || echo no)" yes
 contains "6b: an ownerless lock still prints the recovery line" "$out" "rm -r '$scope_dir/q9/.write-verdict.lock'"
-printf 'pid=999999 at=2026-10-07T00:00:00Z\n' > "$scope_dir/q9/.write-verdict.lock/owner"
+printf 'pid=99999999 at=2026-10-07T00:00:00Z\n' > "$scope_dir/q9/.write-verdict.lock/owner"
 rc=0; out=$(wv q9 NO-GO "$SHA_A" --evidence-file "$ev" 2>&1) || rc=$?
 check "6b: a lock with an owner refuses rc 5" "$rc" 5
-contains "6b: names the owner pid and time" "$out" "pid=999999 at=2026-10-07T00:00:00Z"
-contains "6b: says the owner is not running" "$out" "pid 999999 is not running"
+contains "6b: names the owner pid and time" "$out" "pid=99999999 at=2026-10-07T00:00:00Z"
+contains "6b: says the owner is not running" "$out" "pid 99999999 is not running"
 contains "6b: prints the recovery line" "$out" "rm -r '$scope_dir/q9/.write-verdict.lock'"
 
 contains "7: writer session stamped" "$(cat "$f1")" "writer-session: sess-4689"
@@ -825,12 +788,6 @@ for bad_repo in a a/b/c /a a/ 'a b/c' ../x a/.. -a/b; do
 done
 check "25: refused --repo writes nothing" "$(find "$tmp" -path '*/q25b*' | wc -l | tr -d ' ')" 0
 
-# --- 26. --delta-noop records a no-op verdict for a later head ----------------
-# The fixture repo has the trust list on its origin/main and an empty CR ledger;
-# the judged head's verdict names one finding. A delta that classifies `none`
-# (delta-class.sh) is signed as a `delta: no-op` record under its own name; a
-# trust or finding delta, an unjudged head, a no-op as the judged head, a NO-GO
-# or evidence typing the delta lines are all refused with nothing written.
 WV_NOPR="--pr 526"; VPR=526
 fx="$tmp/fx26"
 git init -q "$fx" || exit 1
@@ -980,7 +937,6 @@ contains "28: ...recording not read" "$(cat "$out" 2>/dev/null)" "CEILINGS: not 
 case "$(cat "$f26" 2>/dev/null)" in *CEILINGS:*) check "28: a --delta-noop record runs no lookup" looked none ;; *) check "28: a --delta-noop record runs no lookup" none none ;; esac
 contains "28: control, the --delta-noop record exists" "$(cat "$f26" 2>/dev/null)" "delta: no-op"
 
-# --- 29. --delta-noop refuses over an unresolved review thread ---
 WV_NOPR="--pr 526"; VPR=526
 th_open='{"isResolved":false,"path":"scripts/jira/src/policy.ts","line":88,"originalLine":88,"comments":{"nodes":[{"author":{"login":"coderabbitai"},"createdAt":"2026-11-09T05:07:51Z","url":"u1"}]}}'
 th_done='{"isResolved":true,"path":"README.md","line":1,"originalLine":1,"comments":{"nodes":[{"author":{"login":"coderabbitai"},"createdAt":"2026-11-09T04:58:00Z","url":"u0"}]}}'
@@ -1526,6 +1482,22 @@ rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" WV_NOPR=" " CLAUDE_CODE_SESSION_ID="" wv qt3o
     --evidence-file "$t3_other/ev.md" --provider antigravity --thread-id "mcp:launch:t3other02" --branch feat/t3-bind --route-id dddddddddddd >/dev/null 2>&1 || rc=$?
 check "T3: branch-only GO with --thread-id exits 0" "$rc" 0
 check "T3: matching other dir gets .verdict-written" "$([ -f "$t3_other/.verdict-written" ] && echo yes || echo no)" yes
+t3_long_tid="thread:delegated-task:command%3Amcp%3Ajudge%3A$(printf 'a%.0s' $(seq 1 110))"
+t3_long_dir=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "$t3_long_tid") || exit 1
+printf 'checked diff at %s\n' "$SHA_A" > "$t3_long_dir/ev.md"
+rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" CLAUDE_CODE_SESSION_ID="" wv qt3long GO "$SHA_A" \
+    --evidence-file "$t3_long_dir/ev.md" --provider antigravity --thread-id "$t3_long_tid" --branch feat/t3-long --route-id eeeeeeeeeeee >/dev/null 2>"$tmp/t3long.err" || rc=$?
+check "T3: a >128-char delegated-task --thread-id with %3A exits 0" "$rc" 0
+contains "T3: writer-session records the long encoded id" "$(cat "$scope_dir/qt3long/judge.md" 2>/dev/null)" "writer-session: t3:$t3_long_tid"
+check "T3: the long id's scratch dir gets .verdict-written" "$([ -f "$t3_long_dir/.verdict-written" ] && echo yes || echo no)" yes
+t3_max_tid=$(printf 'a%.0s' $(seq 1 256))
+# shellcheck disable=SC2016
+for bad_tid in "${t3_max_tid}a" 'a%ZZb' 'a%2eb' 'a%2Eb' 'a%2fb' 'a%2Fb' 'a%5cb' 'a%5Cb' 'a%00b' 'a%' 'a%2' 'a%%41' 'a/b' 'a\b' 'a b' 'a;b' 'a$b' 'a%2e%2e' 'a..b' '%41b'; do
+    rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" CLAUDE_CODE_SESSION_ID="" wv qt3badtid GO "$SHA_A" \
+        --evidence-file "$t3_long_dir/ev.md" --provider antigravity --thread-id "$bad_tid" --branch feat/t3-long --route-id eeeeeeeeeeee >/dev/null 2>&1 || rc=$?
+    check "T3: a bad --thread-id is refused rc 2 [${bad_tid:0:24}]" "$rc" 2
+done
+check "T3: no verdict is written for a bad --thread-id" "$([ -e "$scope_dir/qt3badtid/judge.md" ] && echo yes || echo no)" no
 check "T3: unrelated t3 dir does not get .verdict-written after second write" "$([ -f "$t3_unmatched/.verdict-written" ] && echo yes || echo no)" no
 rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" STUB_PR_HEAD="$SHA_A" WV_NOPR="--bind --pr 9845" CLAUDE_CODE_SESSION_ID="" wv qt3other GO "$SHA_A" >/dev/null 2>&1 || rc=$?
 check "T3: --bind on T3 verdict exits 0" "$rc" 0

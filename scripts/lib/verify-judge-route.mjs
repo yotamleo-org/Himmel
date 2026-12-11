@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { aliasOfModel, classOfModel, decide, ledgerPath, loadTable } from '../lanes/route.mjs';
 import { effectiveJudgeClass, loadLanesRegistry } from './judge-calibration.mjs';
 
@@ -10,11 +11,20 @@ const require = createRequire(import.meta.url);
 const modelFamily = require('./model-family.cjs');
 
 const sessionId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-const t3SessionId = /^t3:([A-Za-z0-9][A-Za-z0-9._:-]{0,127})$/;
+const t3SessionId = /^t3:([A-Za-z0-9](?:[A-Za-z0-9._:-]|%[0-9A-Fa-f]{2})*)$/;
+const t3IdRefused = /\.\.|%2[ef]|%5c|%00/i;
+function matchT3Session(session) {
+  const m = typeof session === 'string' ? session.match(t3SessionId) : null;
+  return m && m[1].length <= 256 && !t3IdRefused.test(m[1]) ? m : null;
+}
 const T3_LANES = new Set([
   't3', 'antigravity-t3', 'codex-t3', 'claude-t3', 'cursor-t3', 'grok-t3', 'copilot-t3',
 ]);
 const SHA40 = /^[0-9a-f]{40}$/;
+const API_LANES = { anthropic: 'api-claude', openai: 'api-openai', gemini: 'api-gemini' };
+const API_CALIBRATION = { anthropic: 'claude', openai: 'codex', gemini: 'antigravity' };
+const API_RECORD_KEYS = ['lane', 'role', 'session_id', 'route_id', 'model', 'asked_effort', 'provider',
+  'head', 'branch', 'pr', 'qid', 'verdict', 'verdict_sha256', 'artifact_sha256'];
 const QID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const DEEP_EFFORTS =new Set(['high', 'xhigh']);
 const STANDARD_EFFORTS = new Set(['medium', 'high', 'xhigh']);
@@ -126,7 +136,7 @@ function t3JudgeLaunches(route, head, branchOpt, prOpt) {
       const launchHead = fieldValue(fields, 'head=');
       const launchBranch = fieldValue(fields, 'branch=');
       const launchPr = fieldValue(fields, 'pr=');
-      const m = sid && !sid.includes('..') ? sid.match(t3SessionId) : null;
+      const m = matchT3Session(sid);
       if (!m || !lane || !T3_LANES.has(lane) || role !== 'judge' ||
           !model || model === 'default' || !effort || !provider || !launchHead || !launchBranch) {
         throw new RouteRefusal('a matched launch is missing mandatory T3 judge dispatch fields');
@@ -408,13 +418,110 @@ function verifyT3(table, registry, rank, required, deep, asks, route, head, writ
   }
 }
 
-function verify(argv) {
-  const { route, head, writer, opts } = parseCli(argv);
-  const isNative = typeof writer === 'string' && sessionId.test(writer);
-  const t3Match = typeof writer === 'string' && !writer.includes('..') ? writer.match(t3SessionId) : null;
-  if (!isNative && !t3Match) {
-    throw new RouteRefusal('the verdict names no native or T3 judge session');
+function routeLaunchLines(route) {
+  if (!existsSync(launchLogs)) return [];
+  return readdirSync(launchLogs).filter(name => name.endsWith('.log'))
+    .flatMap(log => lines(join(launchLogs, log)))
+    .filter(line => line.split(/\s+/).includes(`route_id=${route}`));
+}
+
+function isApiLaunch(line) {
+  return line.split(/\s+/).some(field => field.startsWith('lane=api-'));
+}
+
+function sha256(file) {
+  return createHash('sha256').update(readFileSync(file)).digest('hex');
+}
+
+function parseApiRecord(line) {
+  const fields = line.split(' ');
+  const keys = [...API_RECORD_KEYS, 'mac'];
+  if (fields.length !== keys.length || fields.some((field, i) => !field.startsWith(`${keys[i]}=`))) {
+    throw new RouteRefusal('the API judge launch record is malformed');
   }
+  const record = Object.fromEntries(fields.map((field, i) => [keys[i], field.slice(keys[i].length + 1)]));
+  const key = readFileSync(join(home, '.config', 'himmel', 'go-hmac.key'), 'utf8').split('\n')[0];
+  if (!/^[0-9a-f]{64}$/.test(key)) throw new RouteRefusal('no readable key to check the API judge launch record');
+  const want = createHmac('sha256', Buffer.from(key, 'hex'))
+    .update(`himmel-api-judge-v1|${fields.slice(0, -1).join(' ')}`).digest('hex');
+  if (record.mac.length !== want.length || !timingSafeEqual(Buffer.from(record.mac), Buffer.from(want))) {
+    throw new RouteRefusal('the API judge launch record signature does not verify');
+  }
+  return record;
+}
+
+function checkApiJudge(table, registry, rank, required, deep, { provider, model, effort, branch, session }) {
+  if (!Object.hasOwn(API_LANES, provider)) throw new RouteRefusal(`unknown API judge provider ${provider}`);
+  const authorInfo = collectBranchAuthors(branch);
+  if (authorInfo.sessions.has(session) || authorInfo.sessions.has(session.replace(/^t3:/, ''))) {
+    throw new RouteRefusal('the API judge record was written by an author session');
+  }
+  const judgeFamily = modelFamily.familyOf(model);
+  if (!judgeFamily) throw new RouteRefusal(`API judge model ${model} has no recognized model family`);
+  if (authorInfo.families.has(judgeFamily)) throw new RouteRefusal(`judge family ${judgeFamily} matches author family`);
+  const effClass = effectiveJudgeClass(API_CALIBRATION[provider], model, effort, registry);
+  const effective = rank(effClass);
+  if (effective < 0) throw new RouteRefusal(`API judge ${provider}/${model} (${effort}) is unranked or unratified`);
+  if (effective < required) {
+    throw new RouteRefusal(`effective model ${model} (${effClass}) is below the required ${table.classes[required]} route class`);
+  }
+  if (!(required >= deep ? DEEP_EFFORTS : STANDARD_EFFORTS).has(effort)) {
+    throw new RouteRefusal(`review effort ${effort} is below the effort ${table.classes[required]} judge routes require`);
+  }
+}
+
+function checkApiAsks(asks) {
+  if (asks.some(row => row.tool_use_id)) throw new RouteRefusal('the route has an unresolved judge run');
+}
+
+function verifyApi(table, registry, rank, required, deep, asks, launches, route, head, writer, opts) {
+  if (launches.length !== 1) throw new RouteRefusal('the route must bind to exactly one API judge launch record');
+  const record = parseApiRecord(launches[0]);
+  if (record.role !== 'judge' || record.lane !== API_LANES[record.provider]) {
+    throw new RouteRefusal('the API judge launch record names no API judge lane');
+  }
+  const expected = { route_id: route, head, session_id: writer, branch: opts.branch, model: opts.model,
+    provider: opts.provider, asked_effort: opts.effort, pr: opts.pr };
+  for (const [key, value] of Object.entries(expected)) {
+    if (record[key] !== value) throw new RouteRefusal(`API judge launch record ${key} does not match the verdict`);
+  }
+  if (!QID.test(record.qid)) throw new RouteRefusal('the API judge launch record qid is malformed');
+  const artifactFile = join(launchLogs, `judge-call-${record.qid}.json`);
+  if (!existsSync(artifactFile) || sha256(artifactFile) !== record.artifact_sha256) {
+    throw new RouteRefusal('the API judge call artifact is missing or was changed');
+  }
+  const artifact = JSON.parse(readFileSync(artifactFile, 'utf8'));
+  const claims = { status: 'RECORDED', qid: record.qid, pr: record.pr, head, verdict_head: head,
+    model: record.model, verdict: record.verdict };
+  for (const [key, value] of Object.entries(claims)) {
+    if (artifact[key] !== value) throw new RouteRefusal(`API judge call artifact ${key} does not match its launch record`);
+  }
+  const verdict = artifact.verdict_path;
+  if (typeof verdict !== 'string' || basename(dirname(verdict)) !== record.qid ||
+      !existsSync(verdict) || sha256(verdict) !== record.verdict_sha256) {
+    throw new RouteRefusal('the verdict the API judge call recorded is missing or was changed');
+  }
+  if (record.verdict !== 'GO') throw new RouteRefusal('the API judge ruled NO-GO on this route, so it backs no GO');
+  checkApiAsks(asks);
+  checkApiJudge(table, registry, rank, required, deep,
+    { provider: record.provider, model: record.model, effort: record.asked_effort, branch: record.branch, session: writer });
+}
+
+function apiPreflight(argv) {
+  if (argv.length !== 9) throw new RouteRefusal('usage: --api-preflight <route> <head> <provider> <model> <effort> <branch> <qid> <session>');
+  const [, route, head, provider, model, effort, branch, qid, session] = argv;
+  if (!sessionId.test(session) && !matchT3Session(session)) {
+    throw new RouteRefusal('the writer session is no native or T3 judge session');
+  }
+  const { table, registry, rank, deep, asks, required } = routeRequirement(route, head);
+  if (routeLaunchLines(route).some(line => !isApiLaunch(line) || !line.split(' ').includes(`qid=${qid}`))) {
+    throw new RouteRefusal('the route already holds another launch record');
+  }
+  checkApiAsks(asks);
+  checkApiJudge(table, registry, rank, required, deep, { provider, model, effort, branch, session });
+}
+
+function routeRequirement(route, head) {
   const table = loadTable();
   const registry = loadLanesRegistry();
   const rank = cls => table.classes.indexOf(cls);
@@ -423,7 +530,19 @@ function verify(argv) {
   const ranks = [rank(trust.class), ...asks.map(row => rank(row.class))];
   const deep = rank('deep');
   if (deep < 0 || ranks.includes(-1) || ranks[0] < deep) throw new RouteRefusal('the required route class is unreadable');
-  let required = Math.max(...ranks);
+  return { table, registry, rank, deep, asks, ranks, required: Math.max(...ranks) };
+}
+
+function verify(argv) {
+  const { route, head, writer, opts } = parseCli(argv);
+  const isNative = typeof writer === 'string' && sessionId.test(writer);
+  const t3Match = matchT3Session(writer);
+  if (!isNative && !t3Match) {
+    throw new RouteRefusal('the verdict names no native or T3 judge session');
+  }
+  const requirement = routeRequirement(route, head);
+  const { table, registry, rank, deep, asks, ranks } = requirement;
+  let { required } = requirement;
   if (opts['delta-verified']) {
     if (!asks.every(isFindingAsk)) throw new RouteRefusal('not a re-judge finding route');
     if (asks.some(row => row.asked.judged_head !== opts['delta-verified'])) {
@@ -432,7 +551,10 @@ function verify(argv) {
     deltaAnchor(asks, head);
     required = Math.max(...ranks.slice(1));
   }
-  if (isNative) {
+  const launches = routeLaunchLines(route);
+  if (launches.some(isApiLaunch)) {
+    verifyApi(table, registry, rank, required, deep, asks, launches, route, head, writer, opts);
+  } else if (isNative) {
     if (opts['require-cross-family'] === 'true') throw new RouteRefusal('strict cross-family verification requires a T3 judge session');
     verifyNative(table, registry, rank, required, asks, route, writer, opts);
   } else {
@@ -443,6 +565,7 @@ function verify(argv) {
 try {
   const argv = process.argv.slice(2);
   if (argv[0] === '--delta-ask') deltaAsk(argv);
+  else if (argv[0] === '--api-preflight') apiPreflight(argv);
   else verify(argv);
 } catch (error) {
   const reason = error instanceof RouteRefusal ? error.message : 'the route ledger, launch record or transcript could not be read';

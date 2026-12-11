@@ -1757,6 +1757,17 @@ for f in "${fx[@]}"; do
     assert_eq "redact port agrees with the hook: ${f:0:12}" "$hook" "$port"
 done
 
+echo "== quoted multi-word flag values, both redactors on one fixture set =="
+TAB=$(printf '\t')
+[ -r "$REPO_ROOT/scripts/lib/redact-flag-fixtures.tsv" ] || fail "the shared fixture file is readable"
+while IFS="$TAB" read -r fin fwant; do
+    case "$fin" in ''|'#'*) continue ;; esac
+    hook=$(bash -c '. "$1" && redact "$2"' _ "$tmp/redact.sh" "$fin")
+    port=$(printf '%s' "$fin" | python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)
+    assert_eq "redact.sh gives the expected output: $fin" "$fwant" "$hook"
+    assert_eq "afk_sudo.py is byte-identical to redact.sh: $fin" "$hook" "$port"
+done < "$REPO_ROOT/scripts/lib/redact-flag-fixtures.tsv"
+
 echo "== one approval lets one exact command skip the classifier once =="
 cfg_grant() { cfg "$ALL" false ", \"grant\": {\"enabled\": $1, \"ttl_s\": 900}"; }
 GW="$tmp/grant-work"; mkdir -p "$GW"; printf 'echo hi\n' > "$GW/s.sh"
