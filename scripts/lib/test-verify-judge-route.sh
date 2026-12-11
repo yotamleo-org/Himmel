@@ -161,6 +161,9 @@ rmdir "$LOGS/api-route-0123456789ab.claim"
 out="$(CLAUDE_CODE_SESSION_ID=not-a-session judge bad 201 "$SHA" feat/codex-work "$ROUTE")"; rc=$?
 check "6e. a writer session the verifier would refuse is refused" "$rc" 2
 has "6e. names the writer session" "$out" "writer session"
+out="$(CLAUDE_CODE_SESSION_ID='' T3_THREAD_ID='a..b' judge bad 201 "$SHA" feat/codex-work "$ROUTE")"; rc=$?
+check "6e2. a T3 writer session holding '..' is refused" "$rc" 2
+has "6e2. names the writer session" "$out" "writer session"
 check "6f. no refusal spent anything" "${spent:+$(cat "$TMP/credit-ledger.json")}" "$spent"
 check "6g. the spend baseline was read" "${spent:+read}" read
 
