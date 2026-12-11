@@ -41,7 +41,9 @@ open PR also changes is shown beside the ticket and does not keep it off the
 dispatch list. While workers run, each file still has one writer at a time. The
 later PR merges the latest main in, and its description says which conflicts it
 resolved. `HIMMEL_FLEET_CAP` caps how many sessions run at once; a worker launch
-past it is refused.
+past it is refused. A PR that conflicts with main and has no worker is flagged
+`:dispatch-owed` in the tick, and the resume worker for it runs
+`scripts/handover/merge-forward.sh` first.
 
 ## Your approval: the GO
 
