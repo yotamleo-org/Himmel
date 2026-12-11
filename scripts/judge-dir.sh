@@ -20,13 +20,14 @@ set -uo pipefail
 
 die() { echo "judge-dir: $*" >&2; exit "${2:-1}"; }
 T3_THREAD=""
+case "${BASH_SOURCE[0]}" in */*) _jd_dir="${BASH_SOURCE[0]%/*}" ;; *) _jd_dir=. ;; esac
 if [ "${1:-}" = "--t3" ]; then
     [ "$#" -eq 2 ] || die "usage: judge-dir.sh --t3 <thread-id>" 2
     T3_THREAD="$2"
-    case "$T3_THREAD" in
-        ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:-]*|*..*) die "T3 thread id must start with an alphanumeric character, be 1-128 chars of [A-Za-z0-9._:-] and contain no '..', got [$T3_THREAD]" 2 ;;
-    esac
-    [ "${#T3_THREAD}" -le 128 ] || die "T3 thread id exceeds 128 chars" 2
+    # shellcheck source=lib/t3-thread-id.sh
+    # shellcheck disable=SC1091
+    . "$_jd_dir/lib/t3-thread-id.sh" 2>/dev/null || die "cannot read lib/t3-thread-id.sh"
+    t3_thread_id_ok "$T3_THREAD" || die "T3 thread id must start with an alphanumeric character, be 1-256 chars of [A-Za-z0-9._:-] or %XX and contain no '..' or encoded . / \\ NUL, got [$T3_THREAD]" 2
     PR="" SUF=""
 else
     [ "$#" -ge 1 ] && [ "$#" -le 2 ] || die "usage: judge-dir.sh <PR-number> [suffix a-z] | --t3 <thread-id>" 2
@@ -41,7 +42,7 @@ if [ -n "${TMP_REAP_TMP_ROOT:-}" ]; then
 else
     # shellcheck source=lib/himmel-tmp.sh
     # shellcheck disable=SC1091
-    { [ -r "${BASH_SOURCE[0]%/*}/lib/himmel-tmp.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/himmel-tmp.sh"; } 2>/dev/null \
+    { [ -r "$_jd_dir/lib/himmel-tmp.sh" ] && . "$_jd_dir/lib/himmel-tmp.sh"; } 2>/dev/null \
         || die "cannot read lib/himmel-tmp.sh"
     SCRATCH_ROOT="$(himmel_judge_scratch_root)" || die "no disk temp root: scripts/lib/himmel-tmp.sh refused it (a RAM-backed or unreadable-type filesystem, or a HIMMEL_TMP_ROOT that is not an absolute plain disk path); set HIMMEL_TMP_ROOT to a directory on disk and run judge-dir.sh again"
 fi

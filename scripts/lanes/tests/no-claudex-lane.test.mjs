@@ -24,3 +24,21 @@ test('the claudex probe and guest scripts are gone', () => {
     'scripts/vm/claudex-guest.sh',
   ]) assert.ok(!existsSync(join(REPO, p)), `${p} must not exist`);
 });
+
+const DELETED = ['scripts/claudex/test-probe-chunk.sh', 'scripts/claudex/probe-chunk.sh', 'scripts/vm/claudex-guest.sh', 'scripts/vm/test-claudex-guest.sh'];
+
+test('no tracked suite selector, trust profile or doc names a script slice 1 deleted', () => {
+  for (const p of [
+    'scripts/cr/test-suite-file-selection.sh',
+    'scripts/lanes/plugin-profiles.mjs',
+    'scripts/lanes/test-plugin-profiles-automode.sh',
+    'scripts/lanes/tests/plugin-profiles.test.mjs',
+    'scripts/codex/README.md',
+    'scripts/ci/suite-durations.tsv',
+    'docs/internals/testing.md',
+    'docs/setup/vms.md',
+  ]) {
+    const text = read(p);
+    for (const d of DELETED) assert.ok(!text.includes(d), `${p} still names the deleted ${d}`);
+  }
+});
