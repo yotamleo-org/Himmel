@@ -4913,7 +4913,7 @@ check_c81_hook_layers() {
     local local_file="$REPO_ROOT/.claude/settings.local.json" enabled
     rows="$(_c81_rows user "$SETTINGS"; _c81_rows project "$REPO_ROOT/.claude/settings.json"; _c81_rows local "$local_file")"
     enabled="$(for f in "$SETTINGS" "$REPO_ROOT/.claude/settings.json" "$local_file"; do
-            if [ -r "$f" ]; then jq -c '.enabledPlugins // {}' "$f" 2>/dev/null; fi
+            if [ -r "$f" ]; then jq -c '.enabledPlugins | if type == "object" then . else {} end' "$f" 2>/dev/null; fi
         done | jq -rs '(add // {}) | to_entries[] | select(.value == true) | .key | split("@")[0]' 2>/dev/null)"
     if [ -n "$enabled" ]; then
         for name in $enabled; do

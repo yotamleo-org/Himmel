@@ -77,7 +77,7 @@ for d in "$sb" "$wt"; do
     jq -e '(.statusLine == null) and (.hooks // {} | length == 0) and (.permissions.allow == ["Bash(ls:*)"])' "$d/.claude/settings.local.json" > /dev/null || bad="$bad local-not-stripped"
     ! has_env_key "$d/.claude/settings.local.json" || bad="$bad env-key-left"
 done
-! is_listed "$sb" || bad="$bad still-listed"
+if node "$cli" projects --json 2> /dev/null | jq -e --arg p "$sb" '(.projects | type == "array") and all(.projects[]; .path != $p)' > /dev/null; then :; else bad="$bad still-listed-or-unreadable"; fi
 
 echo
 echo "== 2. projects remove when a settings path is a symlink"

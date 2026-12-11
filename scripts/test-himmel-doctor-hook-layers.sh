@@ -94,6 +94,10 @@ jq -n --arg c "$(raw_cmd block-edit-on-main.sh)" '{hooks:{PreToolUse:[{matcher:"
 user_settings '{}'
 out="$(doctor)"
 has "C81 a hook wired in the local file is a layer" "$out" "project+local"
+printf '{"enabledPlugins":[]}\n' > "$PROJ/.claude/settings.local.json"
+user_settings '{}' ',"enabledPlugins":{"himmel-guard@himmel":true}'
+out="$(doctor)"
+has "C81 a non-object local enabledPlugins does not hide the user's duplicate -> WARN" "$out" "WARN C81-hook-layers"
 rm -f "$PROJ/.claude/settings.local.json"
 echo "== C81: himmel-ops walled-host hook goes quiet when the project wires its shim -> OK =="
 jq '.hooks.PreToolUse += [{matcher:"WebFetch",hooks:[{type:"command",command:"bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/redirect-webfetch-walled-hosts.sh\""}]}]' "$PROJ/.claude/settings.json" > "$WORK/proj-wf.json" && cp "$WORK/proj-wf.json" "$PROJ/.claude/settings.json"
