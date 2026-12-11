@@ -291,17 +291,23 @@ set -u
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 ledger_grep() {
-    local f="$1" p; local -a pargs=()
+    local f="$1" p q; local -a pargs=()
     shift
     for p in "$@"; do
-        if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ] || ! [[ $p =~ ^[A-Za-z0-9._/@+=-]+$ ]]; then
+        if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ] || ! [[ $p =~ ^([A-Za-z0-9._/@+=-]+|pr:[0-9]+)$ ]]; then
             cat -- "$f" # read-sink-ok: the CR ledger path the caller resolved
             return 0
         fi
-        pargs+=(-e "$p" -e "${p//\//\\/}")
+        if [[ $p == pr:* ]]; then
+            pargs+=(-e "\"pr\"[[:space:]]*:[[:space:]]*${p#pr:}([^0-9.]|\$)")
+            continue
+        fi
+        q=${p//./\\.}
+        q=${q//+/\\+}
+        pargs+=(-e "$q" -e "${q//\//\\\\/}")
     done
     [ "${#pargs[@]}" -gt 0 ] || { cat -- "$f"; return 0; } # read-sink-ok: the CR ledger path the caller resolved
-    LC_ALL=C grep -aiF "${pargs[@]}" -- "$f" || [ "$?" -eq 1 ]
+    LC_ALL=C grep -aiE "${pargs[@]}" -- "$f" || [ "$?" -eq 1 ]
 }
 
 ledger_grep_descendants() {
@@ -321,7 +327,7 @@ ledger_grep_closure() {
     local f="$1" h7="${2:0:7}" pb="${3:-}" cur hs p grew
     local -a pats=("$h7")
     [ -z "$pb" ] || pats+=("$pb")
-    case "${PR:-0}" in ''|0|*[!0-9]*) ;; *) pats+=("$PR") ;; esac
+    case "${PR:-0}" in ''|0|*[!0-9]*) ;; *) pats+=("pr:$PR") ;; esac
     if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi # read-sink-ok: the CR ledger path the caller resolved
     while :; do
         cur=$(ledger_grep "$f" "${pats[@]}") || return 2
