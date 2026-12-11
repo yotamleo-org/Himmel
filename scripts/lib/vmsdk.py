@@ -1340,7 +1340,6 @@ class TartVM(VM):
 
 
 def open_vm(name, registry_path=None):
-    """The backend for `name`: tart for a tart guest, else the VirtualBox VM."""
     spec = _tart_guests().get(name)
     return TartVM(name, spec) if spec else VM(name, registry_path)
 
