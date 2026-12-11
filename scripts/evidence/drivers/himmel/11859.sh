@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# evidence: a purge uninstall removes the qmd checkout at the default fork path and still refuses one beside it.
+# not-shown: a real install, a real qmd binary or server, the plugin, hook and task legs, and macOS
+# not-shown: the symlinked-path refusal, which the qmd provenance suite covers
+set -u
+
+tree=$PWD
+w="$(mktemp -d "${TMPDIR:?}/ev-11859.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$w"' EXIT
+unset QMD_FORK_DIR HIMMEL_PROVENANCE_DIR CLAUDE_CONFIG_DIR
+
+# shellcheck disable=SC1091
+. "$tree/scripts/lib/provenance.sh"
+# shellcheck disable=SC1091
+. "$tree/scripts/lib/qmd-bin.sh"
+
+bad=""
+
+run_case() {
+    export HOME="$w/$1"
+    mkdir -p "$HOME/.claude"
+    printf '{}\n' >"$HOME/.claude/settings.json"
+    fork="$(_qmd_fork_dir)"
+    [ "$1" = default ] || fork="$(dirname "$fork")/other-fork"
+    mkdir -p "$fork"
+    git -C "$fork" init -q
+    printf 'fork file\n' >"$fork/tracked.txt"
+    git -C "$fork" add -A
+    git -C "$fork" -c user.email=ev@example.invalid -c user.name=ev -c core.hooksPath=/dev/null commit -qm seed
+    git init -q --bare "$w/$1-origin.git"
+    git -C "$fork" remote add origin "$w/$1-origin.git"
+    git -C "$fork" -c core.hooksPath=/dev/null push -q origin HEAD:refs/heads/main
+    printf 'ok\n' >"$fork/.himmel-build-ok"
+    (
+        prov_begin --writer install.sh -- "ev-$1" >/dev/null
+        prov_record create file "$fork/.himmel-build-ok" --pre-absent --post-file "$fork/.himmel-build-ok" \
+            --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+        prov_end ok >/dev/null
+    )
+    out="$(cd "$w" && QMD_FORK_DIR="$fork" bash "$tree/scripts/uninstall.sh" \
+        --yes --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1)"
+    rc=$?
+    printf '%s\n' "$out" | grep 'qmd fork checkout\|suspicious' | sed "s|$HOME|~|g; s|^|   |"
+    state=removed
+    [ ! -e "$fork" ] || state=present
+    echo "   exit $rc, checkout $state"
+}
+
+echo "1. the default fork path"
+run_case default
+{ [ "$rc" -eq 0 ] && [ "$state" = removed ]; } || bad="$bad default-path"
+
+echo "2. a checkout beside the default path"
+run_case beside
+{ [ "$rc" -eq 2 ] && [ "$state" = present ]; } || bad="$bad beside-path"
+
+if [ -z "$bad" ]; then
+    echo "EVIDENCE-CLAIM holds"
+    exit 0
+fi
+echo "EVIDENCE-CLAIM fails:$bad"
+exit 1
