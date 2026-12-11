@@ -1003,6 +1003,9 @@ check "F-launch makes no list call" "" "$(cat "$W/tl.calls" 2>/dev/null)"
 
 mkdir -p "$W/fb-unmanaged/$F_PNAME"; FB="$W/fb-unmanaged/$F_PNAME"; FM=""; FCHIEF="$FB/chief.md"; : > "$FCHIEF"; printf '{"threads":[]}' > "$FB/tl.json"
 check "F-unmanaged T3 words, mode=unmanaged and slack from cap minus total" "$PRE t3=0 pending=0 ciwait=0 held=0 mode=unmanaged slack=43 total=7/50" "$(f_line "$W/psf-7")"
+printf '{"policy":{"HIMMEL_FLEET_CAP":"050"}}\n' > "$HOME/.himmel/config.json"
+check "F-unmanaged a leading-zero cap is decimal" "$PRE t3=0 pending=0 ciwait=0 held=0 mode=unmanaged slack=43 total=7/050" "$(f_line "$W/psf-7")"
+printf '{"policy":{"HIMMEL_FLEET_CAP":50}}\n' > "$HOME/.himmel/config.json"
 
 f_bucket refused 30 7; f_done
 mkdir -p "$W/shim"; printf '#!/bin/sh\nif [ "$3" = resolve ]; then sleep 10; fi\nexec /usr/bin/python3 "$@"\n' > "$W/shim/python3"; chmod +x "$W/shim/python3"

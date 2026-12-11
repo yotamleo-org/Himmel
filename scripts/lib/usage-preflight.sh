@@ -665,12 +665,12 @@ if [ "${_fleet_plain:-}" = 1 ]; then
     if [ -n "${_managed_target:-}" ]; then
       if is_int "$_fleet_occ"; then
         _fleet_occ=$((_fleet_occ + _fleet_t3_n + _fleet_t3_p))
-        _fleet_slack_a=$((FLEET_CAP - _fleet_total)); _fleet_slack_b=$((_managed_target - _fleet_occ))
+        _fleet_slack_a=$((10#$FLEET_CAP - _fleet_total));_fleet_slack_b=$((_managed_target - _fleet_occ))
         [ "$_fleet_slack_a" -le "$_fleet_slack_b" ] || _fleet_slack_a=$_fleet_slack_b
         _fleet_words="${_fleet_words}occupied=$_fleet_occ/$_managed_target slack=$_fleet_slack_a "
       fi
     elif [ "$_fleet_mode" = unmanaged ]; then
-      _fleet_words="${_fleet_words}slack=$((FLEET_CAP - _fleet_total)) "
+      _fleet_words="${_fleet_words}slack=$((10#$FLEET_CAP - _fleet_total)) "
     fi
   fi
 fi
