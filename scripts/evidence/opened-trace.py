@@ -50,6 +50,7 @@ def walk_error(exc):
 class Trace:
     def __init__(self, root, recorder):
         self.root = root
+        self.real_root = os.path.realpath(root)
         self.wds = {}
         self.opened = set()
         self.test_overflow = os.environ.get("OPENED_TRACE_TEST_OVERFLOW") == "1"
@@ -63,6 +64,10 @@ class Trace:
 
     def path(self, rel):
         return os.path.join(self.root, rel) if rel else self.root
+
+    def contained(self, rel):
+        real = os.path.realpath(self.path(rel))
+        return real == self.real_root or real.startswith(self.real_root + b"/")
 
     def scan(self, top):
         """Return the directories and the files at and under <dir>/<top>."""
@@ -100,7 +105,7 @@ class Trace:
                     continue
                 rel = os.path.join(self.wds[wd], name)
                 if mask & IN_ISDIR:
-                    if mask & (IN_CREATE | IN_MOVED_TO):
+                    if mask & (IN_CREATE | IN_MOVED_TO) and self.contained(rel):
                         for d in self.scan(rel)[0]:
                             self.watch(d)
                 elif mask & IN_OPEN:
@@ -135,7 +140,7 @@ def main():
             os.read(wake_r, 64)
 
     kept = sorted(p for p in trace.opened
-                  if b"\n" not in p and (p in tree or is_regular(trace.path(p))))
+                  if b"\n" not in p and (p in tree or (trace.contained(p) and is_regular(trace.path(p)))))
     with open(out + ".part", "wb") as fh:
         fh.write(b"".join(p + b"\n" for p in kept))
     os.replace(out + ".part", out)

@@ -533,6 +533,16 @@ tr_alive() { local s; s="$(ps -o stat= -p "$tpid" 2>/dev/null)"; [ -n "$s" ] && 
 n=0; while tr_alive && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
 if grep -qx READY "$SUITE/orphan/ready" && ! tr_alive && [ ! -e "$SUITE/orphan/out" ]; then pass "(R-v5) a tracer whose recorder is gone is killed and writes nothing"; else bad "(R-v5) orphan tracer survives"; kill "$tpid" 2>/dev/null; fi
 
+mkdir -p "$SUITE/contain/root/d" "$SUITE/contain/out"
+ln -s ../out "$SUITE/contain/root/lnk"
+got="$(python3 -I -c 'import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("ot", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+t = mod.Trace(os.fsencode(sys.argv[2]), os.getppid())
+print(t.contained(b"d"), t.contained(b"lnk"), t.contained(b"lnk/x"))' "$ROOT/scripts/evidence/opened-trace.py" "$SUITE/contain/root" 2>&1)"
+if [ "$got" = "True False False" ]; then pass "(R-v5) a path reached through a symlink out of the tree is not followed"; else bad "(R-v5) containment got: $got"; fi
+
 mkdir -p "$SUITE/wrongpid"
 python3 -I "$ROOT/scripts/evidence/opened-trace.py" "$SUITE/wrongpid" "$SUITE/wrongpid.out" 1 > "$SUITE/wrongpid.ready" 2>/dev/null; wp_rc=$?
 if [ "$wp_rc" -ne 0 ] && ! grep -qx READY "$SUITE/wrongpid.ready"; then pass "(R-v5) a tracer whose parent is not the named recorder refuses to start"; else bad "(R-v5) wrong recorder pid rc=$wp_rc"; fi
@@ -563,6 +573,7 @@ if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ] && [ "$sb_ok" -eq 1 ]; then
     printf 'if true; then\n  :\n  echo added-one\nfi\necho added-two\n' > "$FIX/added.sh"
     printf 'export const a: number = 1;\nexport const b: number = 2;\n' > "$FIX/typed.ts"
     printf 'plain\nchanged\n' > "$FIX/notes.cfg"
+    printf 'if True:\n    print("x")\nelse:\n    print("y")\n' > "$FIX/branch.py"
     fg mv old-name.sh new-name.sh
     set_driver 'out="$(bash mod.sh) $(bash added.sh) $(bash new-name.sh) $(cat typed.ts)"
 case "$out" in *new*added-one*moved-one*"const a"*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1 ;; esac'
@@ -581,6 +592,7 @@ case "$out" in *new*added-one*moved-one*"const a"*) echo "EVIDENCE-CLAIM holds" 
     mut x4 notes.cfg:2; vrefused "(R-v4) a file type with no mutation rule is mutate-invalid" mutate-invalid
     mut x5 ../mod.sh:2; vrefused "(R-v4) a path outside the tree is mutate-invalid" mutate-invalid
     mut x6 added.sh:4; vrefused "(R-v4) a bare fi is mutate-invalid" mutate-invalid
+    mut x10 branch.py:3; vrefused "(R-v4) a bare Python else is mutate-invalid" mutate-invalid
     mut x7 added.sh:1; vrefused "(R-v4) a line whose blanking breaks bash -n is mutate-invalid" mutate-invalid
     seed
     printf 'echo keep\necho tail\n' > "$FIX/mod.sh"
