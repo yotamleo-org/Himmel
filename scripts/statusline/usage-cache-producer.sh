@@ -116,7 +116,8 @@ createInterface({ input: child.stdout }).on("line", (line) => {
       return finish(3, "", body.rate_limits_available === true ? "CLI has no rate limits to report right now" : "rate limits unavailable for this account");
     }
     const limits = toLimits(body.rate_limits);
-    if (!limits.five_hour && !limits.seven_day) return finish(3, "", "rate limits carried no five_hour/seven_day window");
+    const readable = (w) => Boolean(w) && typeof w.utilization === "number";
+    if (!readable(limits.five_hour) && !readable(limits.seven_day)) return finish(3, "", "rate limits carried no five_hour/seven_day reading");
     finish(0, JSON.stringify(limits));
   }
 });

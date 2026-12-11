@@ -912,6 +912,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (mode === "null") return reply(m.request_id, { rate_limits_available: true, rate_limits: null });
   if (mode === "garbage-then-ok") process.stdout.write("not json\n");
   if (mode === "malformed") return reply(m.request_id, { rate_limits_available: true, rate_limits: Object.assign({}, rateLimits, { five_hour: { utilization: "87", resets_at: "R5" } }) });
+  if (mode === "malformed-only") return reply(m.request_id, { rate_limits_available: true, rate_limits: { five_hour: { utilization: "87", resets_at: "R5" } } });
   reply(m.request_id, { rate_limits_available: true, rate_limits: rateLimits });
 });
 setInterval(() => {}, 1000);
@@ -944,7 +945,7 @@ run_test "(27) default path probes claude over stdio: cache gains model_scoped, 
 '
 
 run_test "(28) every probe failure mode -> exit 0, WARN, cache byte-identical, backoff marker written" '
-  for mode in unavailable null refuse crash silent missing; do
+  for mode in unavailable null refuse crash silent missing malformed-only; do
     W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
     export CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE="$mode" CLAUDE_USAGE_PROBE_TIMEOUT_MS=700 FAKE_LOG="$W/fake.log";
     [ "$mode" = "missing" ] && export CLAUDE_USAGE_PROBE_BIN="$W/no-such-claude";
@@ -992,13 +993,13 @@ run_test "(28c) a non-JSON line from the CLI is skipped; CLAUDE_BIN is the fallb
 
 run_test "(28d) a malformed five_hour window is not read as idle: previous five_hour kept, primaries not stamped" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
-  export CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=malformed;
+  export CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=malformed FAKE_LOG="$W/fake.log";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; unset USAGE_OAUTH_CMD;
   printf "%s" "{\"five_hour\":{\"utilization\":95},\"seven_day\":{\"utilization\":6},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
   printf "{}" | bash "$PRODUCER" 2>/dev/null || exit 1;
   [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "95" ] || exit 1;
   [ "$(jq -r ".seven_day.utilization" "$CLAUDE_USAGE_CACHE")" = "12" ] || exit 1;
-  jq -e ".primaries_refreshed_at" "$CLAUDE_USAGE_CACHE" >/dev/null && exit 1;
+  jq -e ".primaries_refreshed_at == null" "$CLAUDE_USAGE_CACHE" >/dev/null || exit 1;
   exit 0;
 '
 
