@@ -277,14 +277,15 @@ cat > "$STUB_TR/atq" <<'STUB_EOF'
 exit 0
 STUB_EOF
 chmod +x "$STUB_TR/atq" "$STUB_TR/crontab"
-arm_out=$(PATH="$STUB_TR:$HBIN" bash "$(dirname "$CLI")/luna/tmp-reap-cadence.sh" arm 2>&1); arm_rc=$?
+mkdir -p "$HOME/prov-arm" "$HOME/prov-none" "$HOME/ed/.himmel"
+arm_out=$(HIMMEL_PROVENANCE_DIR="$HOME/prov-arm" PATH="$STUB_TR:$HBIN" bash "$(dirname "$CLI")/luna/tmp-reap-cadence.sh" arm 2>&1); arm_rc=$?
 assert_rc "12628: real tmp-reap-cadence arm exits 0" 0 "$arm_rc"
 if grep -qE '# HIMMEL-TmpReap$' "$CRON_FILE"; then
     echo "PASS 12628: arm installed the HIMMEL-TmpReap row"
 else
     echo "FAIL 12628: arm left no HIMMEL-TmpReap row (arm: $arm_out)"; FAILED=$((FAILED + 1))
 fi
-out=$(TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_TR:$HBIN" \
+out=$(HIMMEL_PROVENANCE_DIR="$HOME/prov-none" TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_TR:$HBIN" \
     bash "$CLI" --purge-state --yes --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "12628: uninstall after arm exits 0" 0 "$rc"
 if grep -q 'HIMMEL-TmpReap' "$CRON_FILE"; then
@@ -292,20 +293,44 @@ if grep -q 'HIMMEL-TmpReap' "$CRON_FILE"; then
 else
     echo "PASS 12628: no HIMMEL-TmpReap row after uninstall"
 fi
-if grep -qF 'unrelated-job' "$CRON_FILE"; then
-    echo "PASS 12628: unrelated cron row survives uninstall"
+if [ "$(cat "$CRON_FILE")" = '15 4 * * * unrelated-job' ]; then
+    echo "PASS 12628: the crontab is exactly the unrelated row after uninstall"
 else
-    echo "FAIL 12628: unrelated cron row lost (crontab: $(cat "$CRON_FILE"))"; FAILED=$((FAILED + 1))
+    echo "FAIL 12628: crontab is not exactly the unrelated row (crontab: $(cat "$CRON_FILE"))"; FAILED=$((FAILED + 1))
 fi
-out=$(TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_TR:$HBIN" \
+out=$(HIMMEL_PROVENANCE_DIR="$HOME/prov-none" TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_TR:$HBIN" \
     bash "$CLI" --purge-state --yes --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "12628: re-running uninstall with the row already absent exits 0" 0 "$rc"
 assert_not_has "12628: re-run strips nothing" "stripped the HIMMEL-TmpReap row" "$out"
 assert_not_has "12628: re-run does not WARN about the rewrite" "failed to rewrite crontab" "$out"
-if grep -qF 'unrelated-job' "$CRON_FILE"; then
-    echo "PASS 12628: unrelated cron row survives the re-run"
+if [ "$(cat "$CRON_FILE")" = '15 4 * * * unrelated-job' ]; then
+    echo "PASS 12628: the crontab is exactly the unrelated row after the re-run"
 else
-    echo "FAIL 12628: unrelated cron row lost on the re-run"; FAILED=$((FAILED + 1))
+    echo "FAIL 12628: crontab is not exactly the unrelated row after the re-run (crontab: $(cat "$CRON_FILE"))"; FAILED=$((FAILED + 1))
+fi
+link_hermetic_tool jq "$STUB_TR"
+EDITED_ROW='17 * * * * edited-by-the-operator # HIMMEL-TmpReap'
+printf '%s\n%s\n' '15 4 * * * unrelated-job' "$EDITED_ROW" > "$CRON_FILE"
+(
+    . "$(dirname "$CLI")/lib/provenance.sh"
+    HIMMEL_PROVENANCE_DIR="$HOME/ed/.himmel"
+    export HIMMEL_PROVENANCE_DIR
+    prov_begin --writer cadence-arm -- seed-edited >/dev/null
+    prov_record register job - --unit HIMMEL-TmpReap --scope user --class code \
+        --writer cadence-arm --field 'scheduler="cron"' --field preexisted=false \
+        --post-text "$(printf 'job\n17 * * * * original # HIMMEL-TmpReap' | _prov_sha256)" \
+        --field identity_v=1 >/dev/null
+    prov_end ok >/dev/null
+)
+out=$(HIMMEL_PROVENANCE_DIR="$HOME/ed/.himmel" TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_TR:$HBIN" \
+    bash "$CLI" --yes --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
+assert_rc "12628: uninstall with an edited recorded row exits 0" 0 "$rc"
+assert_has "12628: the edited recorded row is reported kept" "kept cron line HIMMEL-TmpReap (" "$out"
+assert_not_has "12628: the edited recorded row is not reported stripped" "stripped the HIMMEL-TmpReap row" "$out"
+if [ "$(cat "$CRON_FILE")" = "$(printf '%s\n%s' '15 4 * * * unrelated-job' "$EDITED_ROW")" ]; then
+    echo "PASS 12628: the edited recorded row stays in the crontab"
+else
+    echo "FAIL 12628: the edited recorded row was removed (crontab: $(cat "$CRON_FILE"))"; FAILED=$((FAILED + 1))
 fi
 
 mk_state
