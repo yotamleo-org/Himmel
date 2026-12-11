@@ -53,7 +53,8 @@ RECS="$WORK/stale-record.jsonl"
 
 SRC='# source mirror_age_min=4'
 FO="# fill-order r1 $REC overlay=emergency"
-LISTING="$WORK/listing"; LOG="$WORK/pool.log"
+LISTING="$WORK/listing"
+LOG="$WORK/pool.log"
 DOC="$WORK/doc.md"; FLEET="$WORK/b/fleet.json"
 printf '# chief\n\n## Live state\n\nworkers: none\n' > "$DOC"
 printf '{"schema":1,"workers":[]}\n' > "$FLEET"
@@ -66,7 +67,9 @@ cat > "$STUB" <<'EOF'
     printf 'ENV gh=%s stale=%s deadline=%s\n' "${NEXT_DISPATCH_GH_TIMEOUT-unset}" "${NEXT_DISPATCH_STALE_BUDGET-unset}" "${NEXT_DISPATCH_DEADLINE-unset}"
 } > "$POOL_LOG"
 [ -z "${POOL_SLEEP:-}" ] || sleep "$POOL_SLEEP"
-cat "$POOL_LISTING"
+root="$(cd "$(dirname "$0")" && pwd -P)"
+real="$(realpath "$POOL_LISTING")" || exit 1
+case "$real" in "$root"/*) cat "$real" ;; *) exit 1 ;; esac
 exit "${POOL_RC:-0}"
 EOF
 
