@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# standalone-cli: chief — run T2 container verification of a PR head before merge
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 2
