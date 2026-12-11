@@ -22,6 +22,7 @@ mk_empty_fleet_stub() {
   printf '{"policy":{"HIMMEL_FLEET_CAP":4}}\n' > "$HOME/.himmel/config.json"
 }
 
+export CLAUDE_USAGE_PROBE_BIN="/nonexistent/claude-for-contract-test"
 STATUSLINE_DIR="$(cd "$(dirname "$0")" && pwd)"
 PRODUCER="$STATUSLINE_DIR/usage-cache-producer.sh"
 COMPOSER="$STATUSLINE_DIR/hud-custom-lines.sh"

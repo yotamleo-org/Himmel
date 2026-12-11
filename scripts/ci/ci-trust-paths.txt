@@ -53,6 +53,7 @@
 # The merge-forward gate and the flag-free planner and graph it runs (the flag-reading planner wrapper stays off).
 ^scripts/handover/merge-forward-check\.sh$
 ^scripts/handover/chief-kit/chain-plan-core\.sh$
+^scripts/eval/deps/deps\.py$
 ^scripts/handover/chief-kit/chain-graph\.py$
 # The list of files the holds register never holds; chain-graph.py reads its row registries from it, so a line added there loosens a trust decision.
 ^scripts/handover/chief-kit/holds-exempt\.txt$

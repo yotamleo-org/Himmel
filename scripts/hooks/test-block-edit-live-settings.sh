@@ -132,6 +132,31 @@ bash_rc_of() {
     echo "$?"
 }
 
+FOREIGN="$SANDBOX/foreign"
+mkrepo "$FOREIGN"
+mkdir -p "$FOREIGN/.claude"
+printf '{}\n' > "$FOREIGN/.claude/settings.json"
+assert_rc "F1 without the foreign mark another repo's primary settings denies" 2 \
+    "$(rc_of "$FOREIGN/.claude/settings.json" Edit file_path HOME="$FAKEHOME")"
+assert_rc "F2 marked foreign: that repo's own settings file edit allows" 0 \
+    "$(rc_of "$FOREIGN/.claude/settings.json" Edit file_path HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+assert_rc "F3 marked foreign: that repo's own settings shell write allows" 0 \
+    "$(bash_rc_of "$FOREIGN" 'echo {} > .claude/settings.json' HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+assert_rc "F4 marked foreign: user-scope settings edit still denies" 2 \
+    "$(rc_of "$FAKEHOME/.claude/settings.json" Edit file_path HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+assert_rc "F5 marked foreign: shell write into user-scope settings still denies" 2 \
+    "$(bash_rc_of "$FOREIGN" "echo {} > $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+assert_rc "F6 marked foreign: a shell write from \$HOME still denies" 2 \
+    "$(bash_rc_of "$FAKEHOME" 'echo {} > .claude/settings.json' HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+mkdir -p "$SANDBOX/broken/.claude"
+printf 'gitdir: %s\n' "$SANDBOX/gone" > "$SANDBOX/broken/.git"
+assert_rc "F8 marked foreign: a checkout git cannot read keeps the strict reading" 2 \
+    "$(bash_rc_of "$SANDBOX/broken" 'echo {} > .claude/settings.json' HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+mkrepo "$SANDBOX/linked"
+ln -s "$FAKEHOME/.claude" "$SANDBOX/linked/.claude"
+assert_rc "F7 marked foreign: a .claude symlinked to the user's still denies" 2 \
+    "$(bash_rc_of "$SANDBOX/linked" 'echo {} > .claude/settings.json' HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+
 git -C "$SANDBOX/primary" worktree add -q "$SANDBOX/wt2" -b feat/wt2 >/dev/null 2>&1 || {
     echo "FATAL: could not create the wt2 worktree fixture" >&2
     exit 1
@@ -3389,6 +3414,63 @@ assert_rc "9997 Bash redirect onto T3 antigravity config/hooks.json denies" 2 \
     "$(bash_rc_of "$WT2" "echo {} > $AGY_T3_CFG/hooks.json" HOME="$T3H")"
 assert_rc "9998 Bash read of ~/.gemini/config/hooks.json allows" 0 \
     "$(bash_rc_of "$WT2" "cat $AGY_GEM_CFG/hooks.json" HOME="$T3H")"
+
+AGY_PROV="$T3H/.t3/userdata/providers/antigravity"
+AGY_HEX_OWN=$(printf '%064d' 0 | tr 0 a)
+AGY_HEX_OTHER=$(printf '%064d' 0 | tr 0 b)
+AGY_CID=20f1ea03-906c-4a09-ac02-911ed0c18f68
+AGY_ACP="$AGY_PROV/$AGY_HEX_OWN/antigravity-acp"
+AGY_BRAIN="$AGY_ACP/brain/66666666-6666-4666-8666-666666666666"
+AGY_WT="$AGY_ACP/worktrees/$AGY_CID"
+AGY_FOREIGN="$AGY_PROV/$AGY_HEX_OTHER/antigravity-acp/worktrees/$AGY_CID"
+mkdir -p "$AGY_BRAIN" "$AGY_WT/src" "$AGY_FOREIGN/src" "$AGY_ACP/worktrees/not-a-cid" "$AGY_ACP/mcp"
+ln -s "$AGY_GEM_CFG" "$AGY_WT/lnk-gemini"
+ln -s "$AGY_ACP/mcp" "$AGY_WT/lnk-mcp"
+AGY_OWN_ENV="HIMMEL_ANTIGRAVITY_ARTIFACT_DIR=$AGY_BRAIN"
+assert_rc "12566 W1 Edit in the own ACP worktree allows" 0 \
+    "$(rc_of "$AGY_WT/src/a.txt" Edit file_path HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 W1 Write in the own ACP worktree allows" 0 \
+    "$(rc_of "$AGY_WT/src/new.txt" Write file_path HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 W1 Bash redirect into the own ACP worktree allows" 0 \
+    "$(bash_rc_of "$AGY_WT" "echo x > $AGY_WT/src/new.txt" HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 W1 Bash touch f in the own ACP worktree cwd allows" 0 \
+    "$(bash_rc_of "$AGY_WT" "touch f" HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 D1 Write in another home's worktree denies" 2 \
+    "$(rc_of "$AGY_FOREIGN/src/new.txt" Write file_path HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 D1 Bash redirect into another home's worktree denies" 2 \
+    "$(bash_rc_of "$AGY_WT" "echo x > $AGY_FOREIGN/src/new.txt" HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 D1 Write at the provider home root denies" 2 \
+    "$(rc_of "$AGY_PROV/new.txt" Write file_path HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 D1 Write into the worktrees dir itself denies" 2 \
+    "$(rc_of "$AGY_ACP/worktrees/new.txt" Write file_path HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 D1 Write into a non-cid worktree dir denies" 2 \
+    "$(rc_of "$AGY_ACP/worktrees/not-a-cid/new.txt" Write file_path HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 D1 Write via the own brain/../worktrees path denies" 2 \
+    "$(rc_of "$AGY_BRAIN/../../worktrees/$AGY_CID/src/new.txt" Write file_path HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 D1 Write with a .. inside the own worktree denies" 2 \
+    "$(rc_of "$AGY_WT/../$AGY_CID/src/new.txt" Write file_path HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 D1 Write through a worktree symlink to ~/.gemini/config denies" 2 \
+    "$(rc_of "$AGY_WT/lnk-gemini/hooks.json" Write file_path HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 D1 Write through a worktree symlink to the provider mcp dir denies" 2 \
+    "$(rc_of "$AGY_WT/lnk-mcp/x.json" Write file_path HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 D1 Bash redirect onto the oauth token from the worktree denies" 2 \
+    "$(bash_rc_of "$AGY_WT" "echo x > $AGY_ACP/antigravity-oauth-token" HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 D1 Bash redirect onto the provider mcp dir from the worktree denies" 2 \
+    "$(bash_rc_of "$AGY_WT" "echo x > $AGY_ACP/mcp/x.json" HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 D1 Bash redirect escaping the worktree with .. denies" 2 \
+    "$(bash_rc_of "$AGY_WT" "echo x > $AGY_WT/../../mcp/x.json" HOME="$T3H" "$AGY_OWN_ENV")"
+assert_rc "12566 D2 Write in the worktree with no artifact dir denies" 2 \
+    "$(rc_of "$AGY_WT/src/new.txt" Write file_path HOME="$T3H")"
+assert_rc "12566 D2 Write in the worktree with an artifact dir naming no conversation denies" 2 \
+    "$(rc_of "$AGY_WT/src/new.txt" Write file_path HOME="$T3H" "HIMMEL_ANTIGRAVITY_ARTIFACT_DIR=$AGY_ACP/brain")"
+assert_rc "12566 D2 Write in the worktree with a non-canonical artifact dir denies" 2 \
+    "$(rc_of "$AGY_WT/src/new.txt" Write file_path HOME="$T3H" "HIMMEL_ANTIGRAVITY_ARTIFACT_DIR=$AGY_ACP/brain/x/../66666666-6666-4666-8666-666666666666")"
+assert_rc "12566 D2 Write in the worktree with an artifact dir outside the T3 home denies" 2 \
+    "$(rc_of "$AGY_WT/src/new.txt" Write file_path HOME="$T3H" "HIMMEL_ANTIGRAVITY_ARTIFACT_DIR=$SANDBOX/elsewhere/userdata/providers/antigravity/$AGY_HEX_OWN/antigravity-acp/brain/c1")"
+assert_rc "12566 D2 Write in the worktree under a home that is not 64-hex denies" 2 \
+    "$(rc_of "$AGY_PROV/h1/antigravity-acp/worktrees/$AGY_CID/src/new.txt" Write file_path HOME="$T3H" "HIMMEL_ANTIGRAVITY_ARTIFACT_DIR=$AGY_PROV/h1/antigravity-acp/brain/conv-1")"
+assert_rc "12566 D2 Bash redirect into the worktree with no artifact dir denies" 2 \
+    "$(bash_rc_of "$AGY_WT" "echo x > $AGY_WT/src/new.txt" HOME="$T3H")"
 
 assert_rc "11257a1 agy plugin import claude denies" 2 \
     "$(bash_rc_of "$WT2" "agy plugin import claude" HOME="$T3H")"

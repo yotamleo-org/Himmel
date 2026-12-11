@@ -54,6 +54,7 @@ export JIRA_CMD="$tmp/bin/jira"
 # shellcheck disable=SC1091
 . "$HERE/testlib-ready-pass.sh"
 ready_pass_bin "$tmp/ready-bin"
+export READY_STUB_PRED_KEYLESS=1
 export PATH="$tmp/ready-bin:$PATH"
 REPO="$tmp/repo"
 git init -q "$REPO"

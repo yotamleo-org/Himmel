@@ -2,57 +2,6 @@
 # test-arm-resume-cron.sh — crontab entry: a defined, runnable
 # execution shape on a TTY-less scheduler.
 #
-# Adopter issue himmel#774 (macOS 26): the crontab entry arm-resume.sh
-# installed ran a BARE `claude` under cron's PATH=/usr/bin:/bin, so it exited
-# 127 at fire time and self-removed while the arm had reported success; even
-# with PATH fixed it launched an interactive claude with no stdin/log redirect
-# into a job that has no TTY; and the H1 ticket-inference sed used the GNU-only
-# `{p;q}` form that BSD sed rejects. macOS always takes the crontab branch (`at`
-# is deliberately avoided there), so /handover-arm-resume had no working mode.
-#
-# Revised (fold of Goomal's fix/arm-resume-macos-cron, commit
-# 122659613fe458649327075a9fbda9cc6a8ee15f): the deeper root cause is
-# Vixie/BSD cron's ~1000-byte MAX_COMMAND -- inlining the whole self-clean +
-# launch on the crontab line (this suite's original shape) silently truncates
-# on a real macOS box once the rendered command passes that cap, and because
-# self-clean and launch were part of the SAME truncated line, the entry never
-# removed itself either. The crontab line now carries only a fixed, short
-# `/bin/sh <runner-path> # <TASK_NAME>` command; the self-clean + launch body
-# moved into a generated runner FILE under
-# `${ARM_RUNNER_DIR:-$HOME/.claude/handover/arm-runners}` (mode 700). This
-# suite forces ARM_TERMINAL_APP=none throughout (the headless inline runner
-# shape) so self-clean and launch stay in ONE file to assert on; the headed
-# `open -a`/.command-file path is covered separately in test-arm-resume.sh's
-# "774 (arm-macos-cron)" section.
-#
-# This suite pins the fix on the ONLY part of that path provable on Linux —
-# the rendered entry + runner text and the arm-time refusal:
-#   (a) the dry-run entry is a short, fixed-shape `/bin/sh <runner> #
-#       <TASK_NAME>` line, and the previewed runner body resolves claude
-#       ABSOLUTELY, exports the arm-time PATH snapshot inline, and gives the
-#       fired job an explicit stdin (`< /dev/null`) and an append-only log;
-#   (b) an arm whose `claude` does not resolve refuses rc 2 (fail LOUD) instead
-#       of arming an entry that would exit 127 and vanish;
-#   (c) the REAL (non-dry) macOS arm installs that same shape through a
-#       stateful crontab stub, writes the runner file (mode 700) and creates
-#       the log directory;
-#   (d) the H1 sed is the portable `{p;q;}` form, and it still infers the
-#       ticket under GNU sed here.
-# NOT proven here: that the entry actually fires under macOS cron (no macOS
-# host in this fleet), and the headed `open -a` launch (covered in
-# test-arm-resume.sh). What would prove the former: arm a throwaway resume on
-# a Mac, wait for the minute, and read ~/.himmel/arm-resume/<task>.log.
-#
-# The crontab branch is forced on any host via OSTYPE=darwin23 + a PATH-stubbed
-# at/atq/crontab/claude — the same technique as test-arm-resume.sh's mac_env()
-# and test-arm-resume-proxy.sh's T5. Uses --dry-run except for (c). Harness
-# shields, helpers and fixtures are copied from test-arm-resume-context.sh (do
-# not invent a new hermetic pattern).
-#
-# Platform guard: the suite itself runs under any POSIX bash
-# 3.2+; its assertions target arm-resume.sh's POSIX crontab emitter
-# specifically (forced via OSTYPE), so they hold on a Windows host too — the
-# Windows .bat branch is never entered here.
 set -uo pipefail
 export HEADED_ARM_CPUSLICE=off
 

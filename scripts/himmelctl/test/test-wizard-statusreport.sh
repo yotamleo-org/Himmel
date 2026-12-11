@@ -1161,4 +1161,47 @@ echo "$outP2" | jq -e '.items[0].actual != "starting"' >/dev/null \
   || fail "case p: control — a stale start marker must not read starting (got: $outP2)"
 echo "ok: case p — a starting qmd daemon reads degraded (warn), not red"
 
+manifestQ="$work/manifestQ.json"
+cat > "$manifestQ" <<'JSON'
+{
+  "schemaVersion": 2,
+  "harness": "claude",
+  "items": [
+    { "id": "hermes-checkout", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } },
+    { "id": "graphify", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } },
+    { "id": "rtk", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } },
+    { "id": "unrelated-dep", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } }
+  ]
+}
+JSON
+MANIFEST_Q_PATH="$(winpath "$manifestQ")"
+export MANIFEST_Q_PATH
+caseQ_dir="$work/caseQ-target"; mkdir -p "$caseQ_dir"
+homeQ="$work/homeQ"; mkdir -p "$homeQ"
+cacheQ="$work/cacheQ"; mkdir -p "$cacheQ"
+caseQ_run() {
+  (cd "$caseQ_dir" && HOME="$homeQ" USERPROFILE="$(winpath "$homeQ")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheQ")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheQ")-luna-config.json" ANSWERS_Q="$1" "$node_bin" -e "
+const { statusReport } = require(process.env.STATUS_REPORT_LIB);
+const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_Q_PATH, 'utf8'));
+const answers = Object.assign({ role: 'adopter', scope: 'project', handover: { mode: 'inline', path: '' }, pluginSet: 'lean', alwaysOn: false }, JSON.parse(process.env.ANSWERS_Q));
+console.log(JSON.stringify(statusReport({ manifest, scope: 'project', targetPath: process.cwd(), answers })));
+")
+}
+outQ1=$(caseQ_run '{"vault":{"mode":"none","path":""},"lanes":["codex"]}')
+for id in hermes-checkout graphify rtk; do
+  echo "$outQ1" | jq -e --arg id "$id" '.items[] | select(.id==$id) | .severity == "n/a" and (.detail | test("not selected"))' >/dev/null \
+    || fail "case q1: $id not chosen (lanes [codex], no vault) must read n/a 'not selected', never red (got: $outQ1)"
+done
+echo "$outQ1" | jq -e '.items[] | select(.id=="unrelated-dep") | .severity == "red"' >/dev/null \
+  || fail "case q1: an unrelated absent dep must stay red (got: $outQ1)"
+echo "ok: case q1 — hermes-checkout/graphify/rtk read n/a (not selected) when the install did not choose them"
+
+outQ2=$(caseQ_run '{"vault":{"mode":"default-template","path":"/x"},"lanes":["codex","hermes"]}')
+echo "$outQ2" | jq -e '.items[] | select(.id=="hermes-checkout") | .severity == "red"' >/dev/null \
+  || fail "case q2: hermes chosen + checkout absent must stay red (got: $outQ2)"
+echo "$outQ2" | jq -e '.items[] | select(.id=="graphify") | .severity == "red"' >/dev/null \
+  || fail "case q2: vault chosen + graphify absent must stay red (got: $outQ2)"
+echo "ok: case q2 — a chosen hermes lane / vault keeps its absent dependency red"
+
+
 echo "PASS"

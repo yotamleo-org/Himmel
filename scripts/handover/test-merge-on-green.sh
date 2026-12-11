@@ -89,9 +89,15 @@ mog_build_fixture() {
            fi ;;
     esac
     if [ "${MOG_TIMEOUT_SHIM:-0}" = "1" ]; then
-        printf '#!/usr/bin/env bash\ncase "$*" in\n  *cr-thread-recorder*) printf "%%s\\n" "$*" >> "%s/cr-timeout.log"; exit 0 ;;\n  *isCrossRepository*|*conflicts.py*) printf "%%s\\n" "$*" >> "%s/cf-timeout.log"; exit 0 ;;\n  *mergedAt*|*bug-origin-report*) printf "%%s\\n" "$*" >> "%s/timeout.log"; exit 0 ;;\nesac\nexec %s "$@"\n' \
+        printf '#!/usr/bin/env bash\ncase "$*" in\n  *cr-thread-recorder*) printf "%%s\\n" "$*" >> "%s/cr-timeout.log"; exit 0 ;;\n  *mergeCommit,headRefOid,isCrossRepository*|*conflicts.py*) printf "%%s\\n" "$*" >> "%s/cf-timeout.log"; exit 0 ;;\n  *mergedAt*|*bug-origin-report*) printf "%%s\\n" "$*" >> "%s/timeout.log"; exit 0 ;;\nesac\nexec %s "$@"\n' \
             "$tmp" "$tmp" "$tmp" "$(command -v timeout || command -v gtimeout)" > "$tmp/bin/timeout"
         chmod +x "$tmp/bin/timeout"
+    fi
+    if [ "${MOG_GIT_FETCH_LOG:-0}" = "1" ]; then
+        # shellcheck disable=SC2016 # $@ and $* must reach the shim FILE unexpanded
+        printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" != fetch ] || { printf "%%s\\n" "$*" >> "%s/git-fetch.log"; break; }; done\nexec %s "$@"\n' \
+            "$tmp" "$(command -v git)" > "$tmp/bin/git"
+        chmod +x "$tmp/bin/git"
     fi
     cp "${TS_LIB_SRC:-$SCRIPT_DIR/../lib/ticket-status.sh}" "$tmp/scripts/lib/ticket-status.sh"
     cp "$SCRIPT_DIR/../lib/load-dotenv.sh" "$tmp/scripts/lib/load-dotenv.sh"
@@ -222,6 +228,20 @@ case "$verb" in
                 fi
                 printf '%s|https://github.com/%s/pull/%s|%s|%s|%s|%s' \
                     "${STUB_STATE-OPEN}" "$nwo" "${STUB_NUM:-77}" "${STUB_NUM:-77}" "${STUB_SHA-abc123def456}" "${STUB_BASE-main}" "${STUB_HEAD_BRANCH-feat/stub-head}"
+                gh_hint ;;
+            "state,url,number,headRefOid,baseRefName,isCrossRepository,headRefName")
+                if [ "${STUB_META_5FIELD:-0}" = "1" ]; then
+                    printf '%s|https://github.com/%s/pull/%s|%s|%s|%s' \
+                        "${STUB_STATE-OPEN}" "$nwo" "${STUB_NUM:-77}" "${STUB_NUM:-77}" "${STUB_SHA-abc123def456}" "${STUB_BASE-main}"
+                    exit 0
+                fi
+                if [ "${STUB_META_OLD6:-0}" = "1" ]; then
+                    printf '%s|https://github.com/%s/pull/%s|%s|%s|%s|%s' \
+                        "${STUB_STATE-OPEN}" "$nwo" "${STUB_NUM:-77}" "${STUB_NUM:-77}" "${STUB_SHA-abc123def456}" "${STUB_BASE-main}" "${STUB_HEAD_BRANCH-feat/stub-head}"
+                    exit 0
+                fi
+                printf '%s|https://github.com/%s/pull/%s|%s|%s|%s|%s|%s' \
+                    "${STUB_STATE-OPEN}" "$nwo" "${STUB_NUM:-77}" "${STUB_NUM:-77}" "${STUB_SHA-abc123def456}" "${STUB_BASE-main}" "${STUB_CROSS_REPO-false}" "${STUB_HEAD_BRANCH-feat/stub-head}"
                 gh_hint ;;
             title,state,headRefOid,baseRefName)
                 case " $all_args " in *" pr view ${STUB_NUM:-77} --repo $nwo "*) ;; *) echo "gh stub: restart 'pr view' for the wrong PR or repo: $all_args" >&2; exit 94 ;; esac
@@ -950,6 +970,7 @@ STUB
     GO_SHA=$(ready_pass_repo "$GO_READY_REPO") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
     GO_OLD=$(ready_pass_repo "$GO_READY_REPO" old) || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
     ready_pass_bin "$GO_READY_REPO/.bin"
+    export READY_STUB_PRED_KEYLESS=1
     ready_pass_ledger "$GO_READY_REPO" "$GO_SHA" "$GO_OLD"
     if [ "$(PATH="$GO_READY_REPO/.bin:$PATH" READY_STUB_HEAD="$GO_SHA" ready_pass_owner_review)" = "$READY_PASS_OWNER_LINE" ]; then pass; else fail "ready-check's owner-review line over the ready-pass fixture"; fi
 }
@@ -1550,6 +1571,20 @@ wt_list_has() {
 STUB_META_5FIELD=1 run_mog 13 "5-field meta (no headRefName) → exit 13"
 assert_gh_lacks "malformed meta: no merge attempted" "pr merge"
 assert_audit_has "malformed meta is audited" "REFUSED reason=malformed-meta"
+
+STUB_META_OLD6=1 run_mog 13 "12571-m: the old six-field meta line → exit 13"
+assert_gh_lacks "12571-m: no merge attempted" "pr merge"
+assert_audit_has "12571-m: audited malformed-meta" "REFUSED reason=malformed-meta"
+assert_err_has "12571-m: the message says seven fields" "seven"
+STUB_BASE='main|false' STUB_CROSS_REPO=true run_mog 13 "12571-m2: a | in the base branch shifts the fields (cross-repo read as same-repo) → exit 13"
+assert_gh_lacks "12571-m2: no merge attempted" "pr merge"
+assert_audit_has "12571-m2: audited malformed-meta" "REFUSED reason=malformed-meta"
+STUB_CROSS_REPO=null run_mog 13 "12571-m3: isCrossRepository null → exit 13"
+assert_audit_has "12571-m3: audited malformed-meta" "REFUSED reason=malformed-meta"
+STUB_CROSS_REPO=False run_mog 13 "12571-m4: isCrossRepository False → exit 13"
+assert_audit_has "12571-m4: audited malformed-meta" "REFUSED reason=malformed-meta"
+STUB_CROSS_REPO='' run_mog 13 "12571-m5: isCrossRepository empty → exit 13"
+assert_audit_has "12571-m5: audited malformed-meta" "REFUSED reason=malformed-meta"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
@@ -2867,7 +2902,7 @@ no_merge_call "7165-e: no merge call"
 
 MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_NO_CWD_PR=1 \
     run_mog 0 "9917-a: --go from a cwd with no PR resolves the GO's PR → merged" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
-assert_gh_has "9917-a: the PR query names the GO's PR" "pr view 77 --json state,url,number,headRefOid,baseRefName,headRefName"
+assert_gh_has "9917-a: the PR query names the GO's PR" "pr view 77 --json state,url,number,headRefOid,baseRefName,isCrossRepository,headRefName"
 assert_merge_has "9917-a: merge pins the certified head" "--match-head-commit $GO_SHA"
 assert_audit_has "9917-a: MERGED recorded" "MERGED repo="
 MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_NO_CWD_PR=1 \

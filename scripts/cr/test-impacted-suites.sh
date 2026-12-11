@@ -518,6 +518,7 @@ rm -f "$GT"/scripts/observability/*.test.*
 guard_rc "$node_guard"; rc=$?
 if [ "$rc" -ne 0 ]; then pass "node guard fails when no observability .test.mjs exists"; else fail "node guard passed with no observability .test.mjs"; fi
 : > "$GT/scripts/observability/new-thing.test.mjs"
+mkdir -p "$GT/scripts/observability/tests"; : > "$GT/scripts/observability/tests/nested.test.mjs"
 guard_rc "$node_guard"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "node guard passes with a new observability .test.mjs"; else fail "node guard failed with a new .test.mjs: rc=$rc"; fi
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
@@ -2332,6 +2333,7 @@ for var in SUITE_STOP_ON_FAIL SUITE_IMPACTED_FROM_BASE SUITE_TIER_MODE SUITE_CHA
 done
 [ "${SUITE_LOCK_DIR:-}" = "$phase_dir/scan-root.lock" ] || exit 2
 printf '%s\t%s\n' "$phase" "$SUITE_LOCK_DIR" >> "$FL_FIXTURE_RUNS.lockdirs"
+printf '%s\n' "${SUITE_LOCK_WAIT:-}" >> "$FL_FIXTURE_RUNS.innerwait"
 if [ -n "${FL_FIXTURE_PAR_DIR:-}" ] && [ "$phase" = P1 ]; then
     : > "$FL_FIXTURE_PAR_DIR/in.$$"
     for (( i=0; i<50; i++ )); do
@@ -3111,19 +3113,30 @@ flr_run FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
 if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW1 default unset SUITE_LOCK_WAIT passes 1800 to suite_sem_acquire'; else fail "FL-LW1 unset SUITE_LOCK_WAIT: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header lock_wait 1800 'FL-LW1 record lock_wait default 1800'
 flr_header deadline 4080 'FL-LW1 record deadline default 4080'
+flr_inner() {
+    if [ "$rc" -eq 0 ] && [ "$(sort -u "$flr_runs.innerwait")" = "$1" ]; then pass "$2"; else fail "$2: rc=$rc inner waits=$(cat "$flr_runs.innerwait")"; fi
+}
+flr_inner 120 'FL-IW1 unset SUITE_LOCK_WAIT passes the 120s inner wait to the phase runner'
 
 flr_case lock-wait-override
 : > "$flr_lw_log"
 flr_run SUITE_LOCK_WAIT=1800 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
 if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW2 SUITE_LOCK_WAIT=1800 propagates 1800 into suite_sem_acquire'; else fail "FL-LW2 SUITE_LOCK_WAIT=1800: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header lock_wait 1800 'FL-LW2 record lock_wait 1800'
-flr_header deadline 4080 'FL-LW2 record deadline extends to 4080 for 1800s lock wait'
+flr_header deadline 5520 'FL-LW2 record deadline covers the 1800s lock wait and three 600s inner waits'
+flr_inner 600 'FL-IW2 SUITE_LOCK_WAIT=1800 caps the inner wait at 600'
+flr_header P1_cap 1380 'FL-IW2 P1 cap includes the 600s inner wait'
+
+flr_case lock-wait-inner-600
+flr_run SUITE_LOCK_WAIT=600
+flr_inner 600 'FL-IW3 SUITE_LOCK_WAIT=600 scales the inner wait to 600'
+flr_header deadline 4320 'FL-IW3 record deadline adds three scaled inner waits'
 
 flr_case lock-wait-leading-zero
 : > "$flr_lw_log"
 flr_run SUITE_LOCK_WAIT=01800 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
 if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW3 SUITE_LOCK_WAIT=01800 parses as decimal 1800'; else fail "FL-LW3 SUITE_LOCK_WAIT=01800: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
-flr_header deadline 4080 'FL-LW3 record deadline extends to 4080 for leading-zero 01800'
+flr_header deadline 5520 'FL-LW3 record deadline extends to 5520 for leading-zero 01800'
 
 flr_case lock-wait-smaller
 : > "$flr_lw_log"
@@ -3131,6 +3144,7 @@ flr_run SUITE_LOCK_WAIT=30 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
 if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 30 ]; then pass 'FL-LW4 SUITE_LOCK_WAIT=30 propagates 30 into suite_sem_acquire'; else fail "FL-LW4 SUITE_LOCK_WAIT=30: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header lock_wait 30 'FL-LW4 record lock_wait 30'
 flr_header deadline 2880 'FL-LW4 smaller SUITE_LOCK_WAIT does not shrink deadline below 2880'
+flr_inner 30 'FL-IW4 SUITE_LOCK_WAIT=30 passes an inner wait of 30'
 
 for fl_lw_spec in 'empty:' 'zero:0' 'zeros:000' 'neg:-5' 'alpha:abc' 'suffix:1800s' 'overcap:31536001' 'overflow:99999999999999999999'; do
     fl_lw_tag="${fl_lw_spec%%:*}"

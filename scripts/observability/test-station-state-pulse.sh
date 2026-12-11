@@ -33,6 +33,7 @@ stub sync SYNC_RC; stub owed OWED_RC; stub sweep SWEEP_RC; stub usage USAGE_RC; 
 cat > "$W/alert" <<'EOF'
 #!/usr/bin/env bash
 echo "alert $*" >> "$PULSE_CALLS"
+[ -z "${ALERT_RC:-}" ] || exit "$ALERT_RC"
 EOF
 cat > "$W/git" <<'EOF'
 #!/usr/bin/env bash
@@ -49,7 +50,7 @@ export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_US
 export PULSE_HEAD_FILE="$W/head" PULSE_DIFF_FILE="$W/difflist"
 echo aaa > "$W/head"; : > "$W/difflist"
 
-fresh() { rm -rf "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC FOCUS_RC BOARD_RC FETCH_RC; }
+fresh() { rm -rf "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC FOCUS_RC BOARD_RC FETCH_RC ALERT_RC; }
 run_pulse() { out="$(bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"; }
 
 fresh; run_pulse
@@ -182,13 +183,23 @@ check "7 no crontab line is added beside the timer" "$([ -f "$CRON_FILE" ] && gr
 check "7 status reads ARMED with the 15 minute schedule" "$(bash "$SCRIPT" status | head -n 1)" "ARMED      HIMMEL-StatePulse (*/15 * * * *)"
 contains "7 and names the timer as the mode" "$(bash "$SCRIPT" status)" "mode       timer"
 mkdir -p "$H"
-now_s="$(date +%s)"
-printf '{"id":"usage","last_rc":0,"last_ts":%s,"last_ok_ts":%s,"consecutive_skips":0,"note":""}\n' "$now_s" "$now_s" > "$H/usage.json"
-contains "7 a recorded run gives the run log its last write" "$(bash "$SCRIPT" status)" "run log    "
-contains "7 and a clean last line" "$(bash "$SCRIPT" status)" "last line: [exit rc=0]"
-printf '{"id":"usage","last_rc":3,"last_ts":%s,"last_ok_ts":0,"consecutive_skips":0,"note":"x"}\n' "$now_s" > "$H/usage.json"
-contains "7 a failed step gives a failing last line" "$(bash "$SCRIPT" status)" "last line: [exit rc=1]"
-rm -f "$H/usage.json"
+rm -f "$PULSE_STATE_DIR/state-pulse.log"
+check "7 with no run log the status prints no run log line" "$(bash "$SCRIPT" status | grep -c 'run log')" 0
+printf '== 2026-01-01T00:00:00Z usage rc=0\n== 2026-01-01T00:00:01Z run rc=0\n' > "$PULSE_STATE_DIR/state-pulse.log"
+contains "7 a run log gives its last write" "$(bash "$SCRIPT" status)" "run log    "
+contains "7 and a clean last line read from the log" "$(bash "$SCRIPT" status)" "last line: [exit rc=0]"
+printf '== 2026-01-01T00:00:02Z usage rc=3\n== 2026-01-01T00:00:03Z run rc=1\n' >> "$PULSE_STATE_DIR/state-pulse.log"
+contains "7 a failed last run in the log gives a failing last line with no health record at all" "$(bash "$SCRIPT" status)" "last line: [exit rc=1]"
+printf '== 2026-01-01T00:00:04Z run rc=0\n' >> "$PULSE_STATE_DIR/state-pulse.log"
+contains "7 a later clean run wins over the earlier failure" "$(bash "$SCRIPT" status)" "last line: [exit rc=0]"
+printf '{"id":"usage","last_rc":3,"last_ts":1,"last_ok_ts":0,"consecutive_skips":0,"note":"x"}\n' > "$H/usage.json"
+contains "7 a stale failed health record does not override the log" "$(bash "$SCRIPT" status)" "last line: [exit rc=0]"
+printf '== 2026-01-01T00:00:05Z run start\n== 2026-01-01T00:00:06Z usage rc=3\n' >> "$PULSE_STATE_DIR/state-pulse.log"
+contains "7 a run that never finished does not show the earlier clean exit" "$(bash "$SCRIPT" status)" "last line: [no exit recorded]"
+rm -f "$H/usage.json" "$PULSE_STATE_DIR/state-pulse.log"
+fresh; run_pulse
+contains "7 a real run writes its start and exit lines" "$(grep -c -E '^== [^ ]+ run (start|rc=0)$' "$PULSE_STATE_DIR/state-pulse.log")" 2
+rm -f "$PULSE_STATE_DIR/state-pulse.log"
 out="$(bash "$SCRIPT" disarm 2>&1)"
 contains "7 disarm says disarmed" "$out" "disarmed"
 check "7 the unit files are gone" "$(find "$W/units" -type f | wc -l | tr -d ' ')" 0
@@ -223,7 +234,12 @@ PULSE_STATE_DIR="$W/newstate" bash "$SCRIPT" arm >/dev/null 2>&1
 check "14 arming into a station with no state dir creates it, so the cron log can open" "$([ -d "$W/newstate" ] && echo yes || echo no)" yes
 PULSE_STATE_DIR="$W/newstate" bash "$SCRIPT" disarm >/dev/null 2>&1
 
-contains "15 the service timeout covers the summed step budgets" "$(cat "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.service")" "TimeoutStartSec=2100"
+steps_sum="$(grep -oE 'step_run [a-z_]+ [0-9]+' "$SCRIPT" | sort -u | awk '{ if ($3 > m[$2]) m[$2] = $3 } END { for (k in m) s += m[k]; print s + 0 }')"
+# shellcheck disable=SC2016
+to_sum="$(grep -oE '"\$TO" [0-9]+' "$SCRIPT" | awk '{ s += $2 } END { print s + 0 }')"
+unit_to="$(sed -n 's/^TimeoutStartSec=//p' "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.service")"
+check "15 the budgets the script spends sum to the worst case of 2880 s" "$((steps_sum + to_sum))" 2880
+check "15 the service timeout covers the summed step budgets, heal and sync both" "$([ "${unit_to:-0}" -ge "$((steps_sum + to_sum))" ] && echo yes || echo no)" yes
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; bash "$SCRIPT" arm >/dev/null 2>&1; : > "$SC_FAIL_DISABLE"
 out="$(bash "$SCRIPT" disarm 2>&1)"; rc=$?
@@ -299,5 +315,98 @@ out="$(PATH="$W/fakeuname:$PATH" bash "$SCRIPT" arm 2>&1)"; rc=$?
 check "23 arm on a platform other than Linux or macOS exits 2" "$rc" 2
 contains "23 and says which are supported" "$out" "Linux and macOS only"
 check "23 and installs no unit" "$(find "$W/units" -type f 2>/dev/null | wc -l | tr -d ' ')" 0
+
+failed_heal() { fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo aaa > "$W/head"; mkdir -p "$H"; printf '{"id":"station_heal","last_rc":1,"last_ts":1,"last_ok_ts":0,"consecutive_skips":0,"note":"failed"}\n' > "$H/station_heal.json"; }
+failed_heal; echo ok > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+contains "24 a failed heal's record is refreshed once its marker is gone" "$(cat "$H/station_heal.json")" '"last_rc":0'
+lacks "24 and that needs no heal call" "$calls" "--heal"
+failed_heal; echo "BEHIND:pending" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+contains "24 a sync left pending proves nothing, so the failed record stays" "$(cat "$H/station_heal.json")" '"last_rc":1'
+for mark in config_ui-failed jira_cli-failed; do
+    failed_heal; echo "BEHIND:$mark" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+    contains "24 BEHIND:$mark is a failure still published, so the failed record stays" "$(cat "$H/station_heal.json")" '"last_rc":1'
+done
+printf '#!/usr/bin/env bash\necho ok > "%s/station-sync.state"\n' "$PULSE_STATE_DIR" > "$W/sync-ok"; chmod +x "$W/sync-ok"
+failed_heal; echo "BEHIND:pending" > "$PULSE_STATE_DIR/station-sync.state"; PULSE_SYNC="$W/sync-ok" run_pulse
+contains "24 a later sync that clears the marker refreshes the record in the same run" "$(cat "$H/station_heal.json")" '"last_rc":0'
+failed_heal; echo "garbage" > "$PULSE_STATE_DIR/station-sync.state"; printf '#!/usr/bin/env bash\nexit 0\n' > "$W/sync-noop"; chmod +x "$W/sync-noop"; PULSE_SYNC="$W/sync-noop" run_pulse
+contains "24 a state in no known shape proves nothing" "$(cat "$H/station_heal.json")" '"last_rc":1'
+failed_heal; rm -f "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+contains "24 an absent state file proves nothing either" "$(cat "$H/station_heal.json")" '"last_rc":1'
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo aaa > "$W/head"; echo ok > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+check "24 control: with no heal record a clean run writes none" "$([ -e "$H/station_heal.json" ] && echo yes || echo no)" no
+
+rm -f "$SC_DOWN" "$SC_ENABLED"; rm -rf "$W/ft" "$W/units"; mkdir -p "$W/ft/scripts/observability" "$W/ft/scripts/station-ops/units" "$W/units"
+cp "$SCRIPT" "$W/ft/scripts/observability/station-state-pulse.sh"
+for d in lib luna; do ln -s "$REPO_ROOT/scripts/$d" "$W/ft/scripts/$d"; done
+cp "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.service" "$W/ft/scripts/station-ops/units/"
+ln -s "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.timer" "$W/ft/scripts/station-ops/units/himmel-station-pulse.timer"
+printf 'OLD-SERVICE\n' > "$W/units/himmel-station-pulse.service"; printf 'OLD-TIMER\n' > "$W/units/himmel-station-pulse.timer"
+out="$(PULSE_REPO="$W/ft" bash "$W/ft/scripts/observability/station-state-pulse.sh" arm 2>&1)"; rc=$?
+check "25 an arm whose template fails validation exits non-zero" "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+contains "25 and says which template" "$out" "is a symlink"
+check "25 the installed service unit is not rewritten" "$(cat "$W/units/himmel-station-pulse.service")" "OLD-SERVICE"
+check "25 the installed timer unit is not emptied" "$(cat "$W/units/himmel-station-pulse.timer")" "OLD-TIMER"
+rm -rf "$W/ft" "$W/units"
+
+rm -rf "$W/primary" "$W/units"; mkdir -p "$W/primary"
+out="$(PULSE_REPO="$W/primary" bash "$SCRIPT" arm 2>&1)"; rc=$?
+check "26 arm from a checkout that is not the primary exits 2" "$rc" 2
+contains "26 and tells the operator to arm from the primary checkout" "$out" "from the primary checkout"
+check "26 and installs no unit" "$(find "$W/units" -type f 2>/dev/null | wc -l | tr -d ' ')" 0
+out="$(PULSE_REPO="$W/primary" bash "$SCRIPT" arm --dry-run 2>&1)"; rc=$?
+check "26 a dry run refuses it too" "$rc" 2
+
+cat > "$W/sync-poison" <<'EOF'
+#!/usr/bin/env bash
+echo "poison $*" >> "$PULSE_CALLS"
+rm -f "$PULSE_STATE_DIR/state-pulse-head"; mkdir -p "$PULSE_STATE_DIR/state-pulse-head/x"
+EOF
+chmod +x "$W/sync-poison"
+fresh; mkdir -p "$PULSE_STATE_DIR/state-pulse-head/x"; run_pulse
+check "27 a baseline cursor that cannot be written fails the run" "$rc" 1
+contains "27 and names the cursor" "$out" "state-pulse-head"
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo bbb > "$W/head"; PULSE_SYNC="$W/sync-poison" run_pulse
+check "27 an advanced cursor that cannot be written fails the run" "$rc" 1
+contains "27 and names the cursor there too" "$out" "state-pulse-head"
+fresh
+
+mkdir -p "$W/fakedate"
+cat > "$W/fakedate/date" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+    -d*) exit 1 ;;
+    -r) shift; e="$1"; shift; if /usr/bin/date -d @0 >/dev/null 2>&1; then exec /usr/bin/date -d "@$e" "$@"; fi; exec /usr/bin/date -r "$e" "$@" ;;
+    *) exec /usr/bin/date "$@" ;;
+esac
+EOF
+chmod +x "$W/fakedate/date"
+rm -f "$SC_DOWN"; : > "$SC_ENABLED"; printf '== 2026-01-01T00:00:01Z run rc=0\n' > "$PULSE_STATE_DIR/state-pulse.log"
+out="$(PATH="$W/fakedate:$PATH" bash "$SCRIPT" status 2>&1)"
+check "28 status prints its last-write time where date has no -d" "$(printf '%s' "$out" | grep -cE 'last write: [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\)')" 1
+rm -f "$SC_ENABLED" "$PULSE_STATE_DIR/state-pulse.log"
+
+fresh; ALERT_RC=3 BOARD_RC=3 run_pulse
+check "29 a failing alert call leaves the failed run at exit 1" "$rc" 1
+contains "29 and says on stderr that the alert was not delivered" "$out" "the alert call failed rc=3"
+fresh; ALERT_RC=3 run_pulse
+contains "29 a failing clear call is said too" "$out" "the alert clear failed rc=3"
+check "29 and does not fail a clean run" "$rc" 0
+fresh; run_pulse
+lacks "29 control: a working alert sink adds no warning" "$out" "alert"
+
+rm -f "$SC_DOWN" "$SC_ENABLED"; rm -rf "$W/units"
+mkdir -p "$W/notimeout"
+for f in /usr/bin/*; do [ "${f##*/}" = timeout ] || ln -sf "$f" "$W/notimeout/${f##*/}"; done
+out="$(PATH="$W/notimeout" bash "$SCRIPT" arm 2>&1)"; rc=$?
+check "30 arm with no GNU timeout exits 2" "$rc" 2
+contains "30 and says what is missing" "$out" "timeout"
+check "30 and installs no unit" "$(find "$W/units" -type f 2>/dev/null | wc -l | tr -d ' ')" 0
+out="$(PATH="$W/noflock" bash "$SCRIPT" arm 2>&1)"; rc=$?
+check "30 arm with no flock exits 2" "$rc" 2
+contains "30 and says what is missing" "$out" "flock"
+check "30 and installs no unit" "$(find "$W/units" -type f 2>/dev/null | wc -l | tr -d ' ')" 0
+out="$(PATH="$W/noflock" bash "$SCRIPT" arm --dry-run 2>&1)"; rc=$?
+check "30 a dry run refuses too" "$rc" 2
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

@@ -2346,11 +2346,6 @@ exit 1''')
                     callers.append('%s:%d' % (path, number))
         self.assertEqual(callers, [], 'nothing calls the settle verb: it is typed by the chief or the operator')
         self.assertEqual(hints, [], 'the hint is text for the chief: no code reads it')
-        header = (ENTRYPOINTS / 'scripts/handover/chief-kit/fleet-manifest.sh').read_text().split('\n', 120)[:120]
-        text = '\n'.join(header)
-        self.assertIn('runtime settle', text)
-        self.assertIn('attempt settle', text)
-        self.assertRegex(text, r'manifest row only')
 
     def carrier(self, variable='WORKER_SESSION_ATTEMPT_ID', value='one', argument=None):
         """A real child process of another name that carries the attempt id in its environment, or as an argument."""

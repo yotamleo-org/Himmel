@@ -1,0 +1,17 @@
+FROM docker.io/library/ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bash git jq curl ca-certificates nodejs npm \
+      python3 python3-pip gh unzip sudo shellcheck pre-commit openssh-client procps \
+    && rm -rf /var/lib/apt/lists/*
+RUN npm install -g bun && bun --version
+RUN userdel -r ubuntu 2>/dev/null; mkdir /work && useradd -m -u 1000 -d /work/home -s /bin/bash tester && chown tester:tester /work
+COPY --chown=tester:tester jira/ /work/home/seed/jira/
+COPY --chown=tester:tester bitbucket/ /work/home/seed/bitbucket/
+USER tester
+ENV HOME=/work/home
+RUN for d in jira bitbucket; do \
+      (cd /work/home/seed/$d && npm ci --ignore-scripts --no-audit --no-fund) || exit 1; \
+    done \
+    && rm -rf /work/home/seed
+WORKDIR /work/home

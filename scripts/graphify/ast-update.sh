@@ -143,10 +143,12 @@ fi
 PROMOTE_LOCK="$OUT_DIR/.promote.lock"
 PROMOTE_LOCK_HELD=0
 PROMOTE_LOCK_TOKEN=""
+_gout=""
 
 # shellcheck disable=SC2329,SC2317  # invoked indirectly via `trap ... EXIT` below; shellcheck's reachability check misses it (whole function + its body) once an early exit precedes the script's end
 _promote_lock_release() {
   local cur=""
+  [ -z "${_gout:-}" ] || rm -f "$_gout"
   if [ "$PROMOTE_LOCK_HELD" -eq 1 ]; then
     PROMOTE_LOCK_HELD=0
     [ -z "${PROMOTE_HEARTBEAT_PID:-}" ] || kill "$PROMOTE_HEARTBEAT_PID" 2>/dev/null || true
@@ -297,12 +299,15 @@ cat "$_gout" || true
 _extract="null"; _changed="null"; _scanned="null"; _reason="null"
 if grep -qF 'JS/TS resolution inputs changed' "$_gout"; then
   _reason='"js-resolution-inputs"'
-elif _inc=$(sed -En 's/.*Incremental: re-extracting ([0-9]+) of ([0-9]+) scanned.*/\1 \2/p' "$_gout" | tail -n 1) && [ -n "$_inc" ]; then
+fi
+if _inc=$(sed -En 's/.*Incremental: re-extracting ([0-9]+) of ([0-9]+) scanned.*/\1 \2/p' "$_gout" | tail -n 1) && [ -n "$_inc" ]; then
   _extract="${_inc% *}"; _changed="$_extract"; _scanned="${_inc#* }"
 elif _inc=$(sed -En 's/.*Incremental: none of the ([0-9]+) scanned.*/\1/p' "$_gout" | tail -n 1) && [ -n "$_inc" ]; then
   _extract=0; _changed=0; _scanned="$_inc"
 elif grep -qF '[graphify watch] No relevant changes; graphify-out left untouched.' "$_gout"; then
   _extract=0; _changed=0
+elif _inc=$(sed -En 's/.*AST cache: [0-9]+\/([0-9]+) files served from cache .*; ([0-9]+) to extract.*/\2 \1/p' "$_gout" | tail -n 1) && [ -n "$_inc" ]; then
+  _extract="${_inc% *}"; _changed="$_extract"; _scanned="${_inc#* }"
 fi
 rm -f "$_gout"
 printf '{"ts":"%s","rc":%s,"forced":%s,"extract":%s,"changed":%s,"scanned":%s,"reason":%s}\n' \

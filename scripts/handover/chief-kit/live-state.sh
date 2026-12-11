@@ -2,55 +2,6 @@
 # live-state.sh — Renders a chief doc's `## Live state` `workers:`
 # entries from its fleet manifest (<chief doc stem>.fleet.json,
 # fleet-manifest.sh) instead of the chief hand-editing them on every dispatch
-# and wrap.
-#
-#   live-state.sh <chief doc> [--print] [--nonce <label>=<nonce>]... [--pid <label>=<pid>]...
-#   live-state.sh <chief doc> --digest
-#
-# --digest is read-only, needs no manifest, and prints status, head, workers,
-# queue, lock and open ruling titles (at most 55 lines, never ruling bodies).
-# status, head and lock print only when present: a chief doc carries none.
-# Open rulings are ### headings or unchecked top-level checklist entries.
-#
-# An entry is `<label>:<nonce>:<lock-token>:<pid>` (chief-template.md). Where
-# each field comes from:
-#   label       the manifest's `workers[].label` (worker-identity.sh's N<k>)
-#   lock-token  the worker's held queue lock (`queue-lock.sh status <doc>` owner.json
-#               `session`): read from the lock on every render, never typed
-#   nonce       AUTHORITY-BEARING and chief-only: kept from the entry already on
-#               the workers: line, or given with --nonce for a worker not yet listed.
-#               Never read from the worker doc or the manifest, which a worker or a
-#               manifest edit could set. One exception, not here: `chief.sh next` gives a
-#               live worker with no span, or a well-formed NONCE-UNKNOWN span, the RETASK
-#               token of its brief when its doc records no SUCCESSION accepted
-#   pid         informational: kept from the existing entry, else --pid, else the
-#               `pid<digits>` suffix of the lock token
-# A manifest worker that holds no lock is left out (tick reads a listed worker whose
-# lock is gone as livestate=DRIFT); a worker off the manifest drops. A new worker
-# with no nonce is refused and the doc is not touched.
-#
-# Only the workers: block (the `workers:` line plus the lines wrapped under it, ended
-# as tick.sh ends it, plus at a hyphenated label line such as `pool-disposition:`, so
-# that line stays its own line; tick.sh reads its pool-disposition lines one by one and is
-# unaffected) inside `## Live state` is rewritten, to ONE `workers:` line:
-# the entries, then whatever prose the old block carried. Every other line is
-# copied through. --print writes nothing and prints the new line.
-# tick.sh is unchanged: livestate=DRIFT/MALFORMED and nonces= read the result as
-# they read a hand-written line.
-#
-# a manifest row marked lockless (an eval/pilot row) is not a worker that
-# lost its lock: it is listed on its own `lockless: <label> (<lane>) <doc>; ...` line
-# right after the workers: line (replaced on every render), for succession to carry.
-#
-# After a render that wrote the doc, each `pool-disposition: <KEY> question|slice after <KEY2>`
-# line with both keys open writes its Jira link `<KEY2> blocks <KEY>` when absent, once per pair.
-# A pair linked, found linked, with a closed key, or refused by the CLI's blocker-version check is
-# recorded and costs no Jira call again; an unread status, a failed call or one cut at the
-# LIVE_STATE_JIRA_TIMEOUT deadline (whole seconds above 0, else 30) is tried next render.
-# LIVE_STATE_JIRA_CMD replaces the jira CLI.
-#
-# Exit: 0 ok; 1 refused (no manifest, no workers: line, new worker without a nonce);
-# 2 usage. PLATFORM GUARD: Linux-only kit, bash 3.2-safe; needs jq.
 # shellcheck disable=SC2016  # backtick spans and awk programs are literal, not expansions
 set -uo pipefail
 

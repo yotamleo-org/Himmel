@@ -1,8 +1,8 @@
 import { createContext, Fragment, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { applyKey, BOARD_URL, BRIEF_IDLE, BRIEF_URL, briefNext, ciCount, failKind, incomingQueueView, normalizeBoard, openAt, ROLLUP_URL, stageSegments, STAGES, type Board, type BoardQueue,type BoardWorker, type Drawer, type Joined, type Rollup, type RollupCard, type RollupCompared, type Section, type Stage } from "./board-model";
 import { runHash } from "./fleet-model";
+import { startPoll } from "./poll";
 
-const POLL_MS = 5_000;
 const TOKEN: Record<string, string> = { acc: "var(--accent)", ok: "var(--ok)", warn: "var(--warn)", bad: "var(--fail)", mut: "var(--dim)", vio: "var(--vio)" };
 const tone = (b: Board, group: string, key: string) => TOKEN[b.legend[group]?.[key]?.color ?? "mut"] ?? TOKEN.mut;
 const label = (b: Board, group: string, key: string) => b.legend[group]?.[key]?.label ?? key;
@@ -15,18 +15,13 @@ export function useBoard(token: string, console: string | null): BoardState {
   useEffect(() => {
     setSt({ board: null, error: null });
     if (!console) return;
-    let live = true, timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      try {
-        const r = await fetch(BOARD_URL(console), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-        if (!r.ok) throw new Error(r.status === 404 ? `no handover doc for ${console}` : `the board answered ${r.status}`);
-        const board = normalizeBoard(await r.json());
-        if (live) setSt({ board, error: null });
-      } catch (e) { if (live) setSt((s) => ({ ...s, error: String((e as Error).message ?? e) })); }
-      if (live) timer = setTimeout(poll, POLL_MS);
-    };
-    poll();
-    return () => { live = false; clearTimeout(timer); };
+    return startPoll<unknown>({
+      url: BOARD_URL(console), token,
+      onData: (data) => setSt({ board: normalizeBoard(data), error: null }),
+      onFresh: () => setSt((s) => (s.error === null ? s : { ...s, error: null })),
+      onError: (error) => setSt((s) => ({ ...s, error })),
+      describe: (status) => status === 404 ? `no handover doc for ${console}` : `the board answered ${status}`,
+    });
   }, [token, console]);
   return st;
 }

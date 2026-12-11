@@ -8,6 +8,8 @@
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { createHash } from "node:crypto";
+import { stat } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { scrubProviderKeys } from "./scrub-provider-keys";
 import { redact, redactDeep, envValues } from "../himmelctl/lib/redact.js";
@@ -24,7 +26,8 @@ import { readQuota } from "./quota-sources";
 import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
 import { busRootOf, journalStream, resolveJournal } from "./agui/sse";
-import { readFleet } from "./agui/fleet";
+import { procRootOf, readFleet, t3StoreFile, type Fleet } from "./agui/fleet";
+import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
 import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
@@ -34,6 +37,7 @@ import { readReviewers } from "./reviewers";
 import { eligibleFromInventory, readToolInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
+import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
 import { readOrCreateToken } from "./token-file";
 import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, readOwed, refreshDrift, type DriftRefresh } from "./board";
 import { legSync, readRoadmap } from "./roadmap";
@@ -57,10 +61,10 @@ const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const FEED_TIMEOUT_MS = 300_000;
 const FEED_WAIT_MS = 8_000;
 const FEED_CACHE_MS = 30_000;
+const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
 const LITERALS_TTL_MS = 5_000;
 const LITERALS_WAIT_MS = 1_500;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
-const FEED_REFRESH_MS = 10 * 60 * 1000;
 const PROBE_LINE = "himmel-probe ";
 const PROBE_SOURCE = /^[\w ,.:@-]{1,80}$/;
 const MAX_STDERR_LINE = 4096;
@@ -188,7 +192,7 @@ type Env = Record<string, string | undefined>;
 export type ServerOpts = {
   port?: number; token?: string; hostname?: string; env?: Env; onIdle?: () => void;
   root?: string; projectRoot?: string; projects?: string[]; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number;
-  backgroundFeed?: boolean; feedRefreshMs?: number; noIdle?: boolean;
+  noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
   readOnly?: boolean;
   legsScript?: string; legsTimeoutMs?: number; fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
 };
@@ -575,8 +579,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   const feedBody = (body: string) => new Response(maskFeed(body), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
   const maskLiterals = (body: string, stream = false): string => {
-    const o = { literals: secretLiterals(), idKey: true };
-    const deep = (v: unknown): unknown => typeof v === "string" ? redact(v, o) : Array.isArray(v) ? v.map(deep) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v;
+    const o = { literals: secretLiterals(), idKey: true }, done = new Map<string, string>();
+    const text = (v: string) => done.get(v) ?? done.set(v, redact(v, o) as string).get(v)!;
+    const deep = (v: unknown): unknown => typeof v === "string" ? text(v) : Array.isArray(v) ? v.map(deep) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v;
     const one = (s: string): string => { try { return JSON.stringify(deep(JSON.parse(s))); } catch { return redact(s, o); } };
     return stream && /^(data: |: )/.test(body) ? body.split("\n").map((l) => l.startsWith("data: ") ? `data: ${one(l.slice(6))}` : l).join("\n") : one(body);
   };
@@ -623,9 +628,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (run.body !== undefined) return feedBody(run.body);
     return json({ state: "error", reason: run.error }, 502);
   }
-  let lastSeen = -Infinity;
-  const refreshMs = opts.feedRefreshMs ?? FEED_REFRESH_MS;
-  const refresher = opts.backgroundFeed ? setInterval(() => { if (now() - lastSeen < refreshMs) feedStart(true); }, refreshMs) : undefined;
   const shiftBoards = (handover: string) =>
     async (locks: Lock[], spans: Span[]): Promise<Live> => ({ ...(await liveBoards(handover, locks, spans, fileReader)), from: "file" });
   let fleetRun: ReturnType<typeof readFleet> | null = null;
@@ -638,6 +640,95 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }).finally(() => { fleetRun = null; });
     warmSecretLiterals();
     return fleetRun;
+  }
+  const mode = readOnly ? "ro" : "rw";
+  const redaction = () => `${literalsEpoch}.${seen.size}`;
+  const weakEtag = (url: URL, body: string) =>
+    `W/"${literalsEpoch}:${mode}:${createHash("sha256").update(`${projectsNow().current}\0${url.search}\0${body}`).digest("base64url").slice(0, 27)}"`;
+  const cached = (req: Request, etag: string, body: () => string): Response => {
+    const headers = { etag, "cache-control": "no-store" };
+    const known = (req.headers.get("if-none-match") ?? "").split(",").map((t) => t.trim().replace(/^W\//, ""));
+    if (storing === 0 && known.includes(etag.slice(2))) return new Response(null, { status: 304, headers });
+    return new Response(body(), { headers: { ...headers, "content-type": "application/json" } });
+  };
+  const remember = <T>(map: Map<string, T>, key: string, value: T): T => {
+    if (map.size >= SNAPSHOTS_KEPT && !map.has(key)) map.clear();
+    map.set(key, value);
+    return value;
+  };
+  const stampOf = async (paths: string[], since = Infinity): Promise<string> => {
+    let newer = false;
+    const parts = await Promise.all(paths.map((p) => stat(p).then((s) => { newer ||= s.mtimeMs >= since; return `${p}:${s.mtimeMs}:${s.size}`; }, () => `${p}:-`)));
+    return newer ? "" : parts.join("|");
+  };
+  const lookups = new Map<string, { at: number; found: Promise<string | null> }>();
+  const lookUp = (key: string, find: () => Promise<string | null>): Promise<string | null> => {
+    const held = lookups.get(key), t = performance.now();
+    if (held && t - held.at < LOOKUP_TTL_MS) return held.found;
+    if (lookups.size >= LOOKUPS_KEPT) lookups.clear();
+    const found = find().catch(() => null);
+    lookups.set(key, { at: t, found });
+    return found;
+  };
+  const fleetPaths = async (fleet: Fleet): Promise<string[]> => {
+    const home = env.HOME || homedir(), proc = procRootOf(env), store = t3StoreFile(env), bus = busRootOf(env, home);
+    const dirs = [join(home, ".claude", "sessions"), join(home, ".claude-codex", "sessions")];
+    const paths = [...dirs, ...(store ? [store, `${store}-wal`] : []), ...["log", "ack", "cur"].map((d) => join(bus, d))];
+    await Promise.all(fleet.sessions.map(async (r) => {
+      const doc = await lookUp(`doc:${r.name}`, () => findDoc(env.HANDOVER_DIR || "", r.name));
+      if (doc) paths.push(doc);
+      if (r.pid !== null) paths.push(...dirs.map((d) => join(d, `${r.pid}.json`)), ...(proc ? [join(proc, String(r.pid), "cmdline")] : []));
+      const run = r.run;
+      const journal = run ? await lookUp(`run:${run}`, () => resolveJournal(home, run).then((f) => ("path" in f ? f.path : null))) : null;
+      if (journal) paths.push(...(await sessionFiles(journal)).paths);
+    }));
+    return paths.sort();
+  };
+  type FleetSnap = { fleet: Fleet; paths: string[]; stamp: string; at: number; checked: number };
+  let fleetSnap: FleetSnap | null = null;
+  let fleetSnapRun: Promise<FleetSnap> | null = null;
+  const readSnapshot = async (): Promise<FleetSnap> => {
+    const held = fleetSnap, t = performance.now();
+    if (held && t - held.checked < (opts.fleetTtlMs ?? FLEET_TTL_MS)) return held;
+    if (held && held.stamp && t - held.at < (opts.fleetMaxAgeMs ?? FLEET_MAX_AGE_MS) && (await stampOf(held.paths)) === held.stamp) {
+      held.checked = t;
+      return held;
+    }
+    const started = Date.now() - 1;
+    const fleet = await fleetOnce();
+    const paths = await fleetPaths(fleet);
+    const snap = { fleet, paths, stamp: await stampOf(paths, started), at: t, checked: performance.now() };
+    fleetSnap = fleet.census === "unavailable" ? null : snap;
+    return snap;
+  };
+  type Served = { from: unknown; redaction: string; body: string; etag: string };
+  const fleetServed = new Map<string, Served>();
+  async function fleetRoute(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    const { fleet } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
+    let hit = fleetServed.get(url.search);
+    if (!hit || hit.from !== fleet || hit.redaction !== redaction()) {
+      const body = maskLiterals(JSON.stringify(fleet));
+      hit = remember(fleetServed, url.search, { from: fleet, redaction: redaction(), body, etag: weakEtag(url, body.replace(`"generatedAt":${fleet.generatedAt}`, "")) });
+    }
+    const { etag, body } = hit;
+    return cached(req, etag, () => body);
+  }
+  const boardServed = new Map<string, Served & { stamp: string }>();
+  async function boardRoute(req: Request, doc: string): Promise<Response> {
+    const url = new URL(req.url);
+    const stamp = await stampOf([doc, `${doc.replace(/\.md$/, "")}.board.json`, sectionsPathOf(doc)]);
+    const key = `${doc}\0${url.search}`;
+    let hit = boardServed.get(key);
+    if (!hit || hit.stamp !== stamp || hit.redaction !== redaction()) {
+      const [r, { sections, error: sections_error }] = await Promise.all([readBoardFile(doc), readSectionsFile(doc)]);
+      const extra = { sections, ...(sections_error ? { sections_error } : {}) };
+      if (!r) return json(scrub({ error: "no board file for this chief", ...extra }, (v) => redactOut(v)), 503);
+      const body = JSON.stringify(scrub({ ...(r.body as object), ...extra }, (v) => redactOut(v)));
+      hit = remember(boardServed, key, { from: null, stamp, redaction: redaction(), body, etag: weakEtag(url, body) });
+    }
+    const { etag, body } = hit;
+    return cached(req, etag, () => body);
   }
   async function route(req: Request): Promise<Response> {
     const origin = `http://${LOOPBACK}:${server.port}`;
@@ -669,7 +760,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return c ? feedBody(c.body) : json({ state: "not-checked", project: other }, 404);
       }
       if (req.method === "GET" && path === "/api/feed") {
-        lastSeen = now();
         if (new URL(req.url).searchParams.get("refresh") === "1") { feedRun = null; feedLast = null; feedEpoch++; }
         return feedRoute();
       }
@@ -808,7 +898,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/agui/fleet") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json(await fleetOnce());
+        return fleetRoute(req);
       }
       if (path === "/api/agui/board" || path === "/api/agui/brief") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -818,9 +908,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const doc = await findDoc(env.HANDOVER_DIR || "", name);
         if (!doc) return new Response("no such doc", { status: 404 });
         if (!board) return new Response(String(scrub(readFileSync(doc, "utf8").slice(0, 200_000), (v) => redactOut(v))), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
-        const [r, { sections, error: sections_error }] = await Promise.all([readBoardFile(doc), readSectionsFile(doc)]);
-        const extra = { sections, ...(sections_error ? { sections_error } : {}) };
-        return r ? json(scrub({ ...(r.body as object), ...extra }, (v) => redactOut(v))) : json(scrub({ error: "no board file for this chief", ...extra }, (v) => redactOut(v)), 503);
+        return boardRoute(req, doc);
       }
       if (path.startsWith("/api/agui/")) {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -908,8 +996,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     },
   });
   bump();
-  if (opts.backgroundFeed && !opts.noIdle) feedStart(true);
-  return { server, port: server.port, token, stop: () => { clearTimeout(idle); clearInterval(refresher); server.stop(true); } };
+  return { server, port: server.port, token, stop: () => { clearTimeout(idle); server.stop(true); } };
 }
 
 export const LANDING: "fleet" | "config" = "fleet";
@@ -997,7 +1084,7 @@ if (import.meta.main) {
   }
   if (process.argv.includes("--build-if-missing")) buildAguiIfMissing((m) => console.error(m));
   const only = projectFlags(process.argv);
-  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, backgroundFeed: true, noIdle: service, token: fixed, readOnly: process.argv.includes("--read-only"), ...(only.length ? { projects: only } : {}) });
+  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, readOnly: process.argv.includes("--read-only"), ...(only.length ? { projects: only } : {}) });
   const run = a > 0 ? process.argv[a + 1] : undefined;
   const agui = a > 0 ? (run && !run.startsWith("--") ? run : "fleet") : undefined;
   const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: LANDING, built: existsSync(join(AGUI_DIST, "index.html")), agui });

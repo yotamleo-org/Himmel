@@ -171,6 +171,7 @@ cat > "$FINALBIN/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
     "repo view --json nameWithOwner"*) printf 'o/r\n' ;;
+    "pr view "*"--json headRefOid,state,title"*) printf '{"headRefOid":"%s","state":"OPEN","title":"chore: keyless"}\n' "${READY_STUB_HEAD:-}" ;;
 esac
 exit 0
 STUB

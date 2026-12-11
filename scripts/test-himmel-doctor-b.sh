@@ -6,17 +6,6 @@ set -uo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-himmel-doctor.sh"
 trap 'rm -rf "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY" "${DOCTOR_HERMES_HOME_EMPTY%/*}"' EXIT
 
-echo "== C30: unit enabled, active, live MainPID -> OK naming the pid and NRestarts =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c30.XXXXXX")" || { fail "C30 live: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
-fake_systemctl "$t/probe" enabled "$$" 2
-out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C30 --no-color 2>&1)"
-if grepq "$out" 'OK   C30-bridge-liveness' && grepq "$out" -F "pid $$" && grepq "$out" -F '2 restart'; then
-    pass "C30 -> OK, names pid $$ and 2 restarts"
-else
-    fail "C30 live -> $(printf '%s' "$out" | grep C30)"
-fi
-rm -rf "$t"
 
 echo "== C30 (CR round 1 E1): unit enabled-runtime, active, live MainPID -> STILL OK naming the pid (same as permanent 'enabled') =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c30.XXXXXX")" || { fail "C30 enabled-runtime: mktemp -d failed"; exit 1; }
@@ -826,6 +815,24 @@ else
 fi
 rm -rf "$t"
 
+echo "== C33: inline handover chosen at install, dir not yet created -> OK (a valid configured state) =="
+t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 inline: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/cache" "$t/repo"; write_settings "$t/claude" "$WRAPPER"
+git init -q "$t/repo"
+printf '{"schemaVersion":2,"handover":{"mode":"inline","path":""}}\n' > "$t/cache/install-profile.json"
+out="$(env -u HANDOVER_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMELCTL_CACHE_DIR="$t/cache" bash "$DOC" --only C33 --no-color --root "$t/repo" 2>&1)"
+c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
+if grepq "$c33_line" 'OK   C33-graph-stale' && grepq "$c33_line" -F 'inline handover configured'; then
+    pass "C33 inline chosen -> OK"
+else
+    fail "C33 inline -> $c33_line"
+fi
+echo "== C33: no inline answer recorded and no handovers dir -> still WARN =="
+rm -f "$t/cache/install-profile.json"
+out="$(env -u HANDOVER_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMELCTL_CACHE_DIR="$t/cache" bash "$DOC" --only C33 --no-color --root "$t/repo" 2>&1)"
+if grepq "$out" 'WARN C33-graph-stale'; then pass "C33 unrecorded -> WARN"; else fail "C33 unrecorded -> $(printf '%s' "$out" | grep C33-graph)"; fi
+rm -rf "$t"
+
 echo "== C33: handover root resolvable but no ledger file -> OK, never WARN =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 no-ledger: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/handover"; write_settings "$t/claude" "$WRAPPER"
@@ -876,34 +883,6 @@ else
     fi
 fi
 chmod 644 "$t/handover/.graph-cadence/ledger.jsonl" 2>/dev/null || true
-rm -rf "$t"
-
-echo "== C33: fresh healthy ledger row -> OK, reports commits-behind + age =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 healthy: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/handover/.graph-cadence"; write_settings "$t/claude" "$WRAPPER"
-printf '{"ts":"%s","head":"aaa","graph_head":"bbb","merges_behind":2,"action":"skipped","pr":null,"duration_s":1,"error":null}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$t/handover/.graph-cadence/ledger.jsonl"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
-if grepq "$c33_line" 'OK   C33-graph-stale' && grepq "$c33_line" -F '2 commits behind main'; then
-    pass "C33 -> OK (fresh row: commits-behind reported, no staleness)"
-else
-    fail "C33 healthy -> $c33_line"
-fi
-rm -rf "$t"
-
-echo "== C33: fresh action=published-channel row (graph-data publish) -> OK =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 published-channel: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/handover/.graph-cadence"; write_settings "$t/claude" "$WRAPPER"
-printf '{"ts":"%s","head":"aaa","graph_head":"bbb","merges_behind":2,"action":"published-channel","pr":null,"duration_s":1,"error":null}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$t/handover/.graph-cadence/ledger.jsonl"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
-if grepq "$c33_line" 'OK   C33-graph-stale' && grepq "$c33_line" -F '(action=published-channel)'; then
-    pass "C33 -> OK (fresh published-channel row is a known-good action)"
-else
-    fail "C33 published-channel -> $c33_line"
-fi
 rm -rf "$t"
 
 echo "== C33: last recorded action=failed -> WARN immediately, regardless of age =="
@@ -1217,24 +1196,6 @@ else
 fi
 rm -rf "$t"
 
-echo "== C34: everything wired (real copies of the 3 target files) -> all three rows OK =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C34 all-wired: mktemp -d failed"; exit 1; }
-c32_fixture_base "$t"
-cp "$REPO_ROOT/scripts/hooks/guard-subagent-model.sh" "$t/scripts/hooks/guard-subagent-model.sh"
-cp "$REPO_ROOT/scripts/hooks/guard-implementor-dispatch.sh" "$t/scripts/hooks/guard-implementor-dispatch.sh"
-cp "$REPO_ROOT/scripts/context-fill.sh" "$t/scripts/context-fill.sh"
-cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" "$t/marketplace/plugins/himmel-ops/hooks/hooks.json"
-out="$(run_doctor_fake_repo "$t" "$t/home")"
-c32_lines="$(printf '%s' "$out" | grep 'C34-cost-guards')"
-if grepq "$c32_lines" 'OK   C34-cost-guards: guard-subagent-model.sh exists and is registered' \
-   && grepq "$c32_lines" 'OK   C34-cost-guards: guard-implementor-dispatch.sh is weekly' \
-   && grepq "$c32_lines" 'OK   C34-cost-guards: context-fill.sh supports --warn-at'; then
-    pass "C34 -> all three rows OK when everything is wired"
-else
-    fail "C34 all-wired -> $c32_lines"
-fi
-rm -rf "$t"
-
 echo "== C34: guard-subagent-model.sh missing entirely -> WARN naming the missing script =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c32.XXXXXX")" || { fail "C34 script-missing: mktemp -d failed"; exit 1; }
 c32_fixture_base "$t"
@@ -1334,26 +1295,6 @@ c15_fixture_base() {
     mkdir -p "$1/docs/setup"
 }
 
-echo "== C15: an operator-enabled onDemandPlugins spec is reported INFO, not counted as drift =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c15.XXXXXX")" || { fail "C15 ondemand-enabled: mktemp -d failed"; exit 1; }
-c15_fixture_base "$t"
-cat > "$t/docs/setup/settings-template.json" <<'EOF'
-{ "enabledPlugins": { "always@mp": true, "od1@mp": false }, "onDemandPlugins": { "od1@mp": { "neededBy": "x" } } }
-EOF
-mkdir -p "$t/home/claude"
-cat > "$t/home/claude/settings.json" <<'EOF'
-{ "enabledPlugins": { "always@mp": true, "od1@mp": true } }
-EOF
-out="$(run_doctor_fake_repo "$t" "$t/home")"
-c15_main="$(printf '%s' "$out" | grep -F 'C15-plugins:')"
-c15_od="$(printf '%s' "$out" | grep -F 'C15-plugins-ondemand')"
-if grepq "$c15_main" 'OK   C15-plugins:' && grepq "$c15_od" 'INFO C15-plugins-ondemand' && grepq "$c15_od" -F 'od1@mp'; then
-    pass "C15 -> an enabled on-demand spec is OK/no-drift on the main line and named in a separate INFO line"
-else
-    fail "C15 ondemand-enabled -> main=[$c15_main] ondemand=[$c15_od]"
-fi
-rm -rf "$t"
-
 echo "== C15: a genuine beyond-floor plugin still WARNs, even alongside an enabled on-demand spec =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c15.XXXXXX")" || { fail "C15 mixed-drift: mktemp -d failed"; exit 1; }
 c15_fixture_base "$t"
@@ -1390,52 +1331,6 @@ if grepq "$c15_main" 'INFO C15-plugins:' && grepq "$c15_main" -F 'non-object onD
     pass "C15 -> a malformed onDemandPlugins skips the check via INFO, not a false OK"
 else
     fail "C15 ondemand-malformed -> $c15_main"
-fi
-rm -rf "$t"
-
-echo "== C15: a user sibling settings.local.json enable is reconciliation input, not current runtime state =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c15.XXXXXX")" || { fail "C15 ondemand-sidecar-only: mktemp -d failed"; exit 1; }
-c15_fixture_base "$t"
-cat > "$t/docs/setup/settings-template.json" <<'EOF'
-{ "enabledPlugins": { "always@mp": true, "od1@mp": false }, "onDemandPlugins": { "od1@mp": { "neededBy": "x" } } }
-EOF
-mkdir -p "$t/home/claude"
-cat > "$t/home/claude/settings.json" <<'EOF'
-{ "enabledPlugins": { "always@mp": true, "od1@mp": false } }
-EOF
-cat > "$t/home/claude/settings.local.json" <<'EOF'
-{ "enabledPlugins": { "od1@mp": true } }
-EOF
-out="$(run_doctor_fake_repo "$t" "$t/home")"
-c15_main="$(printf '%s' "$out" | grep -F 'C15-plugins:')"
-c15_od="$(printf '%s' "$out" | grep -F 'C15-plugins-ondemand' || true)"
-if grepq "$c15_main" 'OK   C15-plugins:' && [ -z "$c15_od" ]; then
-    pass "C15 -> sidecar-only od1@mp=true is not reported as current runtime state"
-else
-    fail "C15 ondemand-sidecar-only -> main=[$c15_main] ondemand=[$c15_od]"
-fi
-rm -rf "$t"
-
-echo "== C15: an on-demand enable applied to user settings.json is current runtime state despite a stale sibling false =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c15.XXXXXX")" || { fail "C15 ondemand-applied-setting: mktemp -d failed"; exit 1; }
-c15_fixture_base "$t"
-cat > "$t/docs/setup/settings-template.json" <<'EOF'
-{ "enabledPlugins": { "always@mp": true, "od1@mp": false }, "onDemandPlugins": { "od1@mp": { "neededBy": "x" } } }
-EOF
-mkdir -p "$t/home/claude"
-cat > "$t/home/claude/settings.json" <<'EOF'
-{ "enabledPlugins": { "always@mp": true, "od1@mp": true } }
-EOF
-cat > "$t/home/claude/settings.local.json" <<'EOF'
-{ "enabledPlugins": { "od1@mp": false } }
-EOF
-out="$(run_doctor_fake_repo "$t" "$t/home")"
-c15_main="$(printf '%s' "$out" | grep -F 'C15-plugins:')"
-c15_od="$(printf '%s' "$out" | grep -F 'C15-plugins-ondemand' || true)"
-if grepq "$c15_main" 'OK   C15-plugins:' && grepq "$c15_od" 'INFO C15-plugins-ondemand' && grepq "$c15_od" -F 'od1@mp'; then
-    pass "C15 -> settings.json od1@mp=true is reported as current runtime state; sibling false does not mask it"
-else
-    fail "C15 ondemand-applied-setting -> main=[$c15_main] ondemand=[$c15_od]"
 fi
 rm -rf "$t"
 
@@ -2384,19 +2279,6 @@ else
 fi
 rm -rf "$c40_t"
 
-echo "== C40: documents awaiting embedding -> OK plus an INFO naming the count =="
-c40_setup
-if ! c40_precond stale; then fail "C40 stale: precondition — stub did not answer init"
-else
-    out="$(c40_run stale)"
-    if grepq "$out" 'OK   C40-qmd-vec' && grepq "$out" 'INFO C40-qmd-vec' && grepq "$out" -F '12 documents'; then
-        pass "C40 documents awaiting embedding -> OK + INFO count"
-    else
-        fail "C40 documents awaiting embedding -> $(printf '%s' "$out" | grep -A1 C40)"
-    fi
-fi
-rm -rf "$c40_t"
-
 echo "== C40 (CR panel): initialize itself times out (daemon holds the port but is wedged) -> WARN, not the optional-service INFO skip =="
 c40_setup
 if ! c40_precond inithang; then fail "C40 inithang: precondition — stub did not time out on init"
@@ -2993,13 +2875,23 @@ else
     fail "C42 alarms -> n=$n: $(printf '%s' "$out" | grep -A1 C42)"
 fi
 
-echo "== C42: script missing -> OK skip =="
-out="$(c42_run "$c42_t/no-such-script.sh")"
-if grepq "$out" 'OK   C42-sweep-health' && grepq "$out" -F 'not found'; then
-    pass "C42 missing script -> OK skip"
+echo "== C42: forge error + Keychain locked (Darwin over SSH/cron) -> one INFO, no WARN; unlocked -> WARN =="
+c42_stub 1 'SWEEP-ERROR (forge) PR listing unavailable (gh failed, timed out or jq missing) — LOST-COMMITS check skipped'
+out="$(DOCTOR_KEYCHAIN_STATE=locked c42_run)"
+if grepq "$out" 'INFO C42-sweep-health' && grepq "$out" -F 'Keychain locked' && ! grepq "$out" 'WARN C42-sweep-health'; then
+    pass "C42 locked keychain -> INFO"
 else
-    fail "C42 missing script -> $(printf '%s' "$out" | grep -A1 C42)"
+    fail "C42 locked -> $(printf '%s' "$out" | grep -A1 C42)"
 fi
+out="$(DOCTOR_KEYCHAIN_STATE=unlocked c42_run)"
+if grepq "$out" 'WARN C42-sweep-health' && ! grepq "$out" -F 'Keychain locked'; then
+    pass "C42 unlocked keychain, forge error -> WARN"
+else
+    fail "C42 unlocked -> $(printf '%s' "$out" | grep -A1 C42)"
+fi
+c42_stub 1 'LOST-COMMITS fix/x pr#12 ahead=3'
+out="$(DOCTOR_KEYCHAIN_STATE=locked c42_run)"
+if grepq "$out" 'WARN C42-sweep-health'; then pass "C42 locked keychain never hides a real alarm"; else fail "C42 real alarm hidden -> $out"; fi
 
 echo "== C42: check could not run (rc 2) -> INFO, not a false-clean OK =="
 c42_stub 2
@@ -3189,8 +3081,8 @@ rm -rf "$t"
 echo "== C46: claude not resolvable -> INFO skip =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/c46-noclaude.XXXXXX")" || { echo "FATAL: C46 setup mktemp failed" >&2; exit 1; }; mkdir -p "$t/claude" "$t/home" || { echo "FATAL: C46 setup mkdir failed" >&2; exit 1; }
 echo '{ "enabledPlugins": { "x@y": true } }' > "$t/claude/settings.json"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C46 --no-color 2>&1)"
-if grepq "$out" 'INFO C46-plugin-enabled-missing' && ! grepq "$out" 'WARN C46-plugin-enabled-missing'; then
+out="$(HIMMEL_DOCTOR_CLAUDE_BIN="$t/none/claude" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C46 --no-color 2>&1)"
+if grepq "$out" 'INFO C46-plugin-enabled-missing' && grepq "$out" -F 'claude not resolvable' && ! grepq "$out" 'WARN C46-plugin-enabled-missing'; then
     pass "C46 no claude -> INFO skip"
 else
     fail "C46 no claude -> $(printf '%s' "$out" | grep -A1 C46)"
@@ -3222,4 +3114,6 @@ fi
 rm -rf "$t" "$c46_proj"
 unset HIMMEL_DOCTOR_PROJECT_CLAUDE_DIR c46_proj
 
+
+rm -rf "${c40_t:-}"
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

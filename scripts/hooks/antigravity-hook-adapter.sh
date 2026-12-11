@@ -9,6 +9,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
     GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG \
     GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
+unset HIMMEL_ANTIGRAVITY_FOREIGN
 for _v in $(compgen -e); do
     case "$_v" in
         *_OK) unset "$_v" ;;
@@ -160,6 +161,12 @@ run_chain_with_payload() {
         [ "$mode" = "gate" ] && emit_deny "antigravity-hook-adapter: empty guardrail chain — fail closed"
         return 0
     }
+
+    if [ "${IS_HIMMEL_WORKSPACE:-1}" = 0 ]; then
+        export HIMMEL_ANTIGRAVITY_FOREIGN=1
+    else
+        unset HIMMEL_ANTIGRAVITY_FOREIGN
+    fi
 
     local captured="" code="" out=""
     if [ "$mode" = "lifecycle" ]; then
@@ -414,7 +421,7 @@ if [ -n "${T3CODE_HOME:-}" ]; then
 fi
 
 place_artifact() {
-    ARTIFACT_REAL="" ARTIFACT_HEX=""
+    ARTIFACT_REAL="" ARTIFACT_HEX="" OWN_WORKTREES_REAL=""
     local raw="${ARTIFACT_DIR%/}" mark="/userdata/providers/antigravity/"
     local pfx="" rest="" hex="" tail="" pfx_real="" home_real="" t3h="" matched="" p="" real=""
     case "$raw" in
@@ -457,9 +464,59 @@ place_artifact() {
         "$pfx_real/$hex/antigravity-acp/brain/"*)
             ARTIFACT_REAL="$real"
             ARTIFACT_HEX="$hex"
+            OWN_WORKTREES_REAL="$pfx_real/$hex/antigravity-acp/worktrees"
             ;;
     esac
     return 0
+}
+is_wt_cid() {
+    local re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    [[ "$1" =~ $re ]]
+}
+in_own_worktree() {
+    local real_lc="$1" raw="${2:-}" own_lc="" cid=""
+    [ -n "$OWN_WORKTREES_REAL" ] || return 1
+    case "$raw/" in */../*) return 1 ;; esac
+    own_lc="$(lower_str "$OWN_WORKTREES_REAL")"
+    case "$real_lc" in
+        "$own_lc"/*) ;;
+        *) return 1 ;;
+    esac
+    cid="${real_lc#"$own_lc"/}"
+    cid="${cid%%/*}"
+    is_wt_cid "$cid"
+}
+STRIPPED=""
+strip_own_worktrees() {
+    local rest="$1" out="" pfx="" cid="" nxt="" tok=""
+    STRIPPED="$rest"
+    [ -n "$OWN_WORKTREES_REAL" ] || return 0
+    pfx="$(lower_str "$OWN_WORKTREES_REAL")/"
+    while :; do
+        case "$rest" in *"$pfx"*) ;; *) break ;; esac
+        out="$out${rest%%"$pfx"*}"
+        rest="${rest#*"$pfx"}"
+        cid="${rest:0:36}"
+        nxt="${rest:36:1}"
+        if is_wt_cid "$cid"; then
+            tok="${rest:36}"
+            tok="${tok%%[[:space:];|&<>()]*}"
+            case "$tok/" in
+                */../*) ;;
+                *)
+                    case "$nxt" in
+                        ''|/|' '|$'\t'|';'|'|'|'&'|'<'|'>'|'('|')')
+                            out="${out}__own_worktree__"
+                            rest="${rest:36}"
+                            continue
+                            ;;
+                    esac
+                    ;;
+            esac
+        fi
+        out="$out$pfx"
+    done
+    STRIPPED="$out$rest"
 }
 is_under_dir() {
     local target="$1" root="$2"
@@ -562,6 +619,108 @@ himmel_target() {
     p="$(canon_path "$full")" || return 0
     while [ -n "$p" ] && [ ! -d "$p" ]; do p="${p%/*}"; done
     himmel_dir "${p:-/}"
+}
+
+cmd_targets_himmel() {
+    local c="${1//[\"\'\\]/}" tk="" seen=$'\n' prev="" cand="" b="" moved=""
+    local -a bases=("$AGENT_CWD") cands=()
+    c="${c//[;&|<>=()]/ }"
+    c="${c//\`/ }"
+    set -f
+    for tk in $c; do
+        case "$tk" in -[A-Za-z]/* | -[A-Za-z].* | -[A-Za-z]\~*) tk="${tk:2}" ;; esac
+        case "$tk" in
+            \$HOME/*) tk="${HOME:-}/${tk#\$HOME/}" ;;
+            \$\{HOME\}/*) tk="${HOME:-}/${tk#\$\{HOME\}/}" ;;
+        esac
+        case "$tk" in
+            /* | \~*) cands=("$tk") ;;
+            *)
+                cands=()
+                for b in "${bases[@]}"; do cands+=("$b/$tk"); done
+                ;;
+        esac
+        moved=""
+        case "$tk" in */* | ..) moved=1 ;; esac
+        for cand in "${cands[@]}"; do
+            if [ -d "$cand" ] || [ -L "$cand" ]; then moved=1; fi
+        done
+        if [ -z "$moved" ]; then
+            prev="$tk"
+            continue
+        fi
+        case "$prev" in
+            cd | pushd | -C)
+                for cand in "${cands[@]}"; do
+                    while [ "${cand%/.}" != "$cand" ]; do cand="${cand%/.}"; done
+                    for b in "${bases[@]}"; do [ "$b" != "$cand" ] || continue 2; done
+                    bases+=("$cand")
+                done
+                ;;
+        esac
+        [ "${#bases[@]}" -le 16 ] || { set +f; return 0; }
+        prev=""
+        for cand in "${cands[@]}"; do
+            case "$seen" in *$'\n'"$cand"$'\n'*) continue ;; esac
+            seen="$seen$cand"$'\n'
+            if himmel_target "$cand"; then
+                set +f
+                return 0
+            fi
+        done
+    done
+    set +f
+    return 1
+}
+
+in_user_agent_dirs() {
+    local home_lc
+    [ -n "$HOME_REAL" ] || return 0
+    home_lc="$(lower_str "$HOME_REAL")"
+    is_under_dir "$1" "$home_lc/.agents" || is_under_dir "$1" "$home_lc/.gemini"
+}
+
+AGY_PATH_WORDS='
+import shlex, sys
+lex = shlex.shlex(sys.argv[1], posix=True, punctuation_chars=True)
+lex.whitespace_split = True
+lex.commenters = ""
+for word in lex:
+    low = word.lower()
+    if low in ("cd", "pushd", "eval", "source"):
+        sys.exit(1)
+    named = ".agents" in low or ".gemini" in low
+    if any(c.isspace() for c in word):
+        if named or "/" in word:
+            sys.exit(1)
+    elif named:
+        print(word)
+        if "=" in word:
+            print(word.split("=", 1)[1])
+        if word.startswith("-"):
+            print(word[2:])
+'
+project_agent_refs_only() {
+    local cmd="$1" c="" top="" top_lc="" home_lc="" tk="" real="" real_lc="" words=""
+    [ "$IS_HIMMEL_WORKSPACE" = 0 ] && [ -n "$HOME_REAL" ] || return 1
+    case "$cmd" in *[\$\`\~*?[\{\\]*) return 1 ;; esac
+    c="$(lower_str "${cmd//[\"\']/}")"
+    case "$c" in *expanduser* | *homedir* | *.home\(* | *environ* | *getenv*) return 1 ;; esac
+    top="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || return 1 # swallow-ok: an unread checkout keeps the refusal
+    top="$(canon_path "$top")" || return 1
+    [ -n "$top" ] || return 1
+    top_lc="$(lower_str "$top")"
+    home_lc="$(lower_str "$HOME_REAL")"
+    ! is_under_dir "$home_lc" "$top_lc" && ! in_user_agent_dirs "$top_lc" || return 1
+    words="$(python3 -c "$AGY_PATH_WORDS" "$cmd" 2>/dev/null)" || return 1 # swallow-ok: an unreadable command keeps the refusal
+    while IFS= read -r tk; do
+        [ -n "$tk" ] || continue
+        case "$tk" in /*) real="$tk" ;; *) real="$AGENT_CWD/$tk" ;; esac
+        real="$(canon_path "$real")" || return 1
+        real_lc="$(lower_str "$real")"
+        is_under_dir "$real_lc" "$top_lc" || return 1
+    done <<<"$words"
+    return 0
 }
 
 lifecycle_scope() {
@@ -726,7 +885,9 @@ check_self_protect_path() {
 
     case "$real_lc" in
         */.agents|*/.agents/*)
-            emit_deny "antigravity-hook-adapter: self-protect denies modifying .agents/** ($real)"
+            if [ "$IS_HIMMEL_WORKSPACE" != 0 ] || in_user_agent_dirs "$real_lc" || himmel_target "$real"; then
+                emit_deny "antigravity-hook-adapter: self-protect denies modifying .agents/** ($real)"
+            fi
             ;;
     esac
 
@@ -747,6 +908,7 @@ check_self_protect_path() {
             if [ -n "$art_lc" ] && is_under_dir "$real_lc" "$art_lc"; then
                 return 0
             fi
+            in_own_worktree "$real_lc" "$full" && return 0
             emit_deny "antigravity-hook-adapter: self-protect denies modifying T3 Antigravity provider home outside artifactDirectoryPath ($real)"
         fi
     done
@@ -766,13 +928,17 @@ check_self_protect_cmd() {
 
     local protected_ref=""
     case "$c" in
-        *.agents*) protected_ref='.agents' ;;
-        *.gemini*) protected_ref='.gemini' ;;
-        *userdata/providers/antigravity*)
+        *.agents*) project_agent_refs_only "$cmd" || protected_ref='.agents' ;;
+        *.gemini*) project_agent_refs_only "$cmd" || protected_ref='.gemini' ;;
+    esac
+    case "${protected_ref:-none}:$c" in
+        none:*userdata/providers/antigravity*)
             if [ -n "$ARTIFACT_REAL" ]; then
                 local art_lc stripped
                 art_lc="$(lower_str "$ARTIFACT_REAL")"
                 stripped="${c//"$art_lc"/__artifact_dir__}"
+                strip_own_worktrees "$stripped"
+                stripped="$STRIPPED"
                 case "$stripped" in
                     *userdata/providers/antigravity*) protected_ref='userdata/providers/antigravity' ;;
                 esac
@@ -947,6 +1113,7 @@ case "$RAW_TOOL" in
         ;;
     run_command)
         CMD_LINE="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.CommandLine // empty')" || emit_deny "antigravity-hook-adapter: failed to parse CommandLine — fail closed"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ] && cmd_targets_himmel "$CMD_LINE"; then IS_HIMMEL_WORKSPACE=1; fi
         check_self_protect_cmd "$CMD_LINE"
         PAYLOAD="$(build_claude_payload Bash bash)" || emit_deny "antigravity-hook-adapter: failed to translate run_command payload"
         if printf '%s' "$INPUT" | jq -e '.toolCall.args | type == "object" and (keys - ["CommandLine", "WaitMsBeforeAsync", "NotificationTimeoutSeconds", "IsDaemon", "toolSummary"] == []) and (.IsDaemon == null or .IsDaemon == false)' >/dev/null 2>&1; then # t13b-ok: reads the tool flag to accept foreground calls only
@@ -959,7 +1126,6 @@ case "$RAW_TOOL" in
                 block-agy-salus-egress.sh \
                 block-destructive-commands.sh \
                 block-edit-live-settings.sh \
-                block-write-into-main-checkout.sh \
                 block-docker-privesc.sh \
                 block-infra-destroy.sh \
                 block-lesson-enforcement-writes.sh \

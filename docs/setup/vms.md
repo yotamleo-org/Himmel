@@ -239,8 +239,7 @@ Keep NAT port forwards on loopback (`127.0.0.1`), set with `modifyvm` so they
 survive a power cycle. Run one VM at a time.
 
 **claudex guest.** `himmel-claudex` (host port `2229`) is a linked clone of
-`ubuntu_new` that carries the claudex lane. `scripts/vm/claudex-guest.sh
-create|provision|status himmel-claudex` builds and probes it; the operator makes
+`ubuntu_new` that carries the claudex lane. The operator makes
 the Codex login inside the guest; a session then starts with `scripts/vm/launch-guest.sh
 --lane claudex --classifier-model <m> --debug-file <guest path> himmel-claudex
 <prompt-file>` (auto permission mode, never a skip-permissions flag). The full
@@ -606,6 +605,62 @@ growing older does not wake it, and neither does `vms=`.
 75-second bound. It WARNs on an orphan or an unknown VM and names the `take
 --operator` fix. It WARNs when the VMs cannot be read and reports INFO on a host
 with no VirtualBox. It changes no VM.
+
+---
+
+## Mac VMs (tart)
+
+On an Apple-silicon Mac `vmsdk.py` drives [tart](https://tart.run) VMs, not VirtualBox:
+`python scripts/lib/vmsdk.py mac_tahoe <verb>` with `up`, `down`, `snapshot NAME`,
+`restore NAME` (alias `revert`), `exec`, and `trigger` (arm claude on the guest). It is a macOS
+guest for Mac-only checks; a Linux guest is optional. Every guest is capped at 4 vCPU and 8 GB.
+
+**How a VM is made.** A guest never runs its golden image. `up` clones the golden (`mac_tahoe`
+clones `tahoe-dev-base`) to a working VM named `himmel-<guest>`, caps it, boots it headless and
+waits for SSH. The golden stays untouched. `HIMMEL_TART_PREFIX` changes the `himmel-` prefix.
+
+**Snapshot and revert are clones.** tart has no snapshots, so:
+
+- `snapshot NAME` scans the running guest for `.env` files, stops it, clones it to
+  `himmel-<guest>--snap-NAME`, and boots it again. A stopped guest is refused (it cannot be
+  scanned) unless you pass `--no-secret-scan`.
+- `revert NAME` stops the working VM, deletes it and clones the snapshot back over it. The guest
+  is left stopped; run `up` to boot it. Only the guest's disk state returns.
+- Snapshots are whole-disk copies (copy-on-write on APFS, so cheap until the guest diverges).
+  `snapshot` refuses a name that already exists; remove the old one with
+  `tart delete himmel-<guest>--snap-NAME` first.
+
+**Limits.** Apple's licence allows two macOS VMs running at once on one Mac, so `up` refuses to
+start a third. `provision` and `e2e` are VirtualBox-only and exit 4 on a tart guest.
+
+**One-time setup: the golden image.**
+
+1. Install tart (`brew install cirruslabs/cli/tart`).
+2. `tart clone ghcr.io/cirruslabs/macos-tahoe-vanilla:latest tahoe-vanilla`.
+3. Boot it once, `tart run --no-graphics tahoe-vanilla &`, then give it a login key. The image
+   ships user `admin` with password `admin`, and there is no guest agent, so use SSH:
+   ```bash
+   ssh-keygen -t ed25519 -N '' -f ~/.ssh/tart_vm_ed25519
+   ssh-copy-id -i ~/.ssh/tart_vm_ed25519.pub admin@"$(tart ip tahoe-vanilla)"
+   ```
+   Then `tart stop tahoe-vanilla`.
+4. For the dev golden, `tart clone tahoe-vanilla tahoe-dev-base`, boot it, SSH in, install the
+   Xcode command line tools and Homebrew, and stop it.
+
+`vmsdk.py` logs in as `admin` with `~/.ssh/tart_vm_ed25519` (`HIMMEL_TART_KEY` points
+elsewhere). Do not leave the default password on a golden that is reachable from another
+machine.
+
+**A Linux guest.** Build a Linux golden the same way, then list it in `~/.himmel/vm/tart.json`
+(`HIMMEL_TART_GUESTS` names another file):
+
+```json
+{ "mac_linux": { "os": "ubuntu", "image": "ubuntu-golden" } }
+```
+
+`vmsdk.py mac_linux up` then works the same way. A name there that is also a VirtualBox VM name
+(for example `ubuntu_new`) takes over on a Mac, so the same command line picks tart on Darwin
+and VirtualBox elsewhere.
 
 ---
 

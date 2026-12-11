@@ -2,51 +2,6 @@
 # enable-remote-control.sh - turn Remote Control on for a named native
 # worker, so the operator can answer a classifier-refused worker from the Claude
 # app (the session shows up there under its session name).
-#
-# usage: enable-remote-control.sh [--relaunch] <session-name> <signal-file> <deadline-epoch> <log>
-#
-# A native worker launched by headed-arm-worker.sh --profile already carries
-# `--remote-control <session-name>`. For one that lacks it this finds the live claude
-# session (an exact `-n <session-name>` argv element, read from /proc) and:
-#   - already has --remote-control: says so, exit 0.
-#   - lacks it: a running session cannot be toggled from outside (the in-session
-#     /remote-control command is typed in its own window), so the only way is a
-#     relaunch. That ends the session, which is destructive, so it needs --relaunch;
-#     without it the plan is printed and nothing is touched (exit 5).
-#   - with --relaunch: kills the session's pid and relaunches the SAME session
-#     name on the same doc, model and profile through headed-arm-worker.sh (the
-#     doc is the state, so the new session loads it and continues). Profile and
-#     lane come from the launch record headed-arm-worker.sh appends under
-#     ${HIMMELCTL_CACHE_DIR:-~/.claude/himmel}/launch-logs/<name>.log: the ONE line whose
-#     session_id equals the live argv's --session-id and whose model equals its --model
-#     (the log is append-only, so a later launch of the same name may own the last line).
-#     The owning chief (--chief) and WORKER_SESSION_EFFORT are read from the old
-#     session's environ and carried; the launcher runs --dry-run FIRST and nothing is
-#     killed if that fails.
-# The relaunched session's working directory is the doc's resume_cwd, resolved by
-# headed-arm-worker.sh as for any launch (never this script's cwd, nor the old pid's,
-# which a worker may have moved). A doc with no resume_cwd launches in the harness cwd.
-# Claudex is ineligible (its proxy endpoint is not a Remote Control endpoint), and
-# an unprofiled launch has no Remote Control seam (the profile shim carries the flag):
-# both exit 4 with nothing touched. signal-file, deadline and log are the arm
-# arguments the launch needs, supplied by the chief as for any launch.
-#
-# Seams (suites): ENABLE_RC_PROC (default /proc), ENABLE_RC_KILL_CMD (default kill),
-# ENABLE_RC_LAUNCHER (default headed-arm-worker.sh beside this script),
-# ENABLE_RC_BEFORE_KILL (a command run with the pid and proc dir between the scan and
-# the pid re-check; a suite uses it to recycle the pid).
-#
-# Exit codes: 0 enabled/relaunched/already on; 2 usage; 3 no live session by that
-# name; 4 ineligible (claudex, unprofiled, no or ambiguous launch record for the live
-# session id, a record model that differs from the live one, a role other than a plain
-# worker such as a consult, judge or relay, a release manager, an A/B arm or context-mode
-# launch, or the session's doc and model unreadable from its argv); 5 relaunch needed,
-# --relaunch not given; 6 the pid no longer names the session (recycled or gone, nothing
-# killed) or the old session did not exit; 7 the relaunch dry-run failed (nothing killed);
-# 8 the usage preflight refuses a launch (nothing killed). The record's profile must equal
-# the HIMMEL_WORKER_SESSION_PROFILE in the live process's environ, else exit 4.
-#
-# Platform: Linux only (reads /proc), as the rest of the chief kit.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

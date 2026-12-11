@@ -2,48 +2,6 @@
 # scripts/handover/chief-kit/worker-digest-step.sh - the wrap step of the
 # failure loop: one worker's P1 digest
 # (scripts/eval/worker-digest/worker-digest.ts) handed to the P2 ledger writer
-# (scripts/eval/worker-digest/worker_ledger.py record). Zero model calls.
-#
-# Usage:
-#   worker-digest-step.sh --session <uuid> --doc <worker-doc> [--transcript <journal>]
-#                      [--pid <pid>] [--projects <dir>] [--chief <name>]
-#       The close mode, run by close-wrapped-worker.sh after the TERM. Waits,
-#       bounded, for <pid> to be gone and the journal and its subagent files to
-#       stop changing (spec 1.2); if they never settle the row is `partial`.
-#   worker-digest-step.sh --doc <worker-doc> [--projects <dir>]
-#       For a worker not closed by close-wrapped-worker.sh. When the front matter
-#       carries `session_ids:` (headed-arm-worker.sh's record) each
-#       id is digested directly, one line each prefixed with its id (an id
-#       with no journal reads `<id> digest=skipped:no-journal`). Then, for
-#       the sessions no id names (a worker launched before the ids existed),
-#       the spec 1.2 fallback finds the worker's chain in the project dir of the
-#       doc's `resume_cwd` with the close's own matcher (worker-transcripts.sh). A journal is a member when
-#       it matches the worker's names, its first `cwd` is `resume_cwd`, and its
-#       first timestamp falls in the doc's first-LIVE .. last-WRAPPED window
-#       (date from the doc name; WORKER_SESSION_DIGEST_CHAIN_SLACK_MIN minutes before LIVE,
-#       default 30, because a session starts before it writes its LIVE bullet).
-#       Every member is digested, one line each, prefixed with its session id.
-#
-# Output: one line per session -
-#   digest=ok|partial fails=<n> classes=<k> traj=rbg:<0|1|->,dr:<x|->,idr:<n|->,vbc:<0|1|->
-#   digest=failed:<reason>     a row was still attempted: an inconclusive
-#                              eval-runs row with meta.digest_error (timeout,
-#                              crash, no-journal, bad-json), or the ledger
-#                              write itself failed (ledger), or the digest came
-#                              back inconclusive (inconclusive)
-#   digest=skipped:<reason>    nothing digested; the only write is one row in
-#                              $WORKER_SESSION_DIGEST_STATE_DIR/skips.jsonl, which
-#                              tick.sh's fails= counts
-# Always exits 0 (2 on a usage error): the caller's rc never depends on it.
-# Idempotence and write order belong to worker_ledger.py (per-session flock,
-# marker last), so a re-run or a racing backfill appends nothing new.
-#
-# Seams: WORKER_SESSION_DIGEST_BIN (replaces `bun worker-digest.ts`), WORKER_SESSION_DIGEST_STATE_DIR,
-# WORKER_SESSION_DIGEST_TIMEOUT (60), WORKER_SESSION_DIGEST_SETTLE_MAX (15), WORKER_SESSION_DIGEST_SETTLE_QUIET
-# (5), CLAUDE_SESSIONS_PROC (/proc). Ledgers follow worker_ledger.py's own env
-# (HIMMEL_WORKER_SESSION_FAILURES_LEDGER, HIMMEL_EVAL_RUNS_LEDGER).
-#
-# Platform guard: Linux bash 3.2+ (chief kit; /proc, GNU date and timeout).
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

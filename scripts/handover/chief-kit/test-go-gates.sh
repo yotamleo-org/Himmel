@@ -261,7 +261,8 @@ check    "8918 b3: contract yes with no remainder -> exit 0" "$rc" "0"
 rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 'fix(x): no ticket key in this title' - --contract no 77 "$SHA")" || rc=$?
 contains "8918 b5: an unkeyed title is not a partial merge" "$out" "[PASS] 17. partial-merge remainder: not applicable"
-check    "8918 b5: an unkeyed title is refused by item 23 alone -> exit 4" "$rc|$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "4|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])"
+check    "8918 b5: an unkeyed title is refused by items 23 and 25 -> exit 4" "$rc|$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "4|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
+[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])"
 rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 "$KEYED30" - 77 "$SHA")" || rc=$?
 check    "8918 b6: a keyed title and no --contract -> exit 4" "$rc" "4"
@@ -296,7 +297,7 @@ mkdir -p "$S31/bin"
 printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *"/.locks/go/.go."*) [ -z "${STUB_MKTEMP_MARK:-}" ] || echo hit > "$STUB_MKTEMP_MARK"; [ -z "${STUB_MKTEMP_SLEEP:-}" ] || sleep "$STUB_MKTEMP_SLEEP" ;; esac' 'exec /usr/bin/mktemp "$@"' > "$S31/bin/mktemp"
 chmod +x "$S31/bin/mktemp"
 go31() {
-    (cd "$S31" && PATH="$S31/bin:$PATH" HANDOVER_DIR="$GDIR31" HIMMEL_QUOTA_DIR="${Q31_DIR:-$Q31}" bash "$S31/scripts/handover/chief-kit/go.sh" "$@" 2>&1)
+    (cd "$S31" && PATH="$S31/bin:$PATH" GO_PRED_CHECK="$HERE/chain-plan-core.sh" HANDOVER_DIR="$GDIR31" HIMMEL_QUOTA_DIR="${Q31_DIR:-$Q31}" bash "$S31/scripts/handover/chief-kit/go.sh" "$@" 2>&1)
 }
 fresh31() { rm -rf "$GDIR31" "$Q31"; mkdir -p "$GDIR31"; }
 gofiles31() { find "$GDIR31/.locks/go" -type f ! -name '.go.*' 2>/dev/null | wc -l | tr -d ' '; }
@@ -420,7 +421,7 @@ check    "9479: an interrupted go.sh writes no GO after its callee would have fi
 
 fresh31
 gs_rc=0
-gs_out=$(cd "$S31" && PATH="$S31/bin:$PATH" HANDOVER_DIR="$GDIR31" HIMMEL_QUOTA_DIR="$Q31" STUB_WV_SLEEP=20 GO_DEADLINE=60 timeout -k 5 3 bash "$S31/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>/dev/null) || gs_rc=$?  # gnu-ok: Linux-only kit
+gs_out=$(cd "$S31" && PATH="$S31/bin:$PATH" GO_PRED_CHECK="$HERE/chain-plan-core.sh" HANDOVER_DIR="$GDIR31" HIMMEL_QUOTA_DIR="$Q31" STUB_WV_SLEEP=20 GO_DEADLINE=60 timeout -k 5 3 bash "$S31/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>/dev/null) || gs_rc=$?  # gnu-ok: Linux-only kit
 check    "9479: a cancel after the GO is written is still what the outer timeout reports (exit 124)" "$gs_rc" "124"
 check    "9479: a cancel after the GO is written still prints the GO path" "$gs_out" "$GDIR31/.locks/go/77.$SHA"
 check    "9479: a cancel after the GO is written leaves the GO standing" "$(gofiles31)" "1"

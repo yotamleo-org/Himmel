@@ -1,6 +1,6 @@
 # /pr-check reference: step 3.7: comment review
 
-   **Step 3.7 — Comment review on code diffs; runs in the full lane, after the reviewer stage (3.5).** The deterministic comment lint (`scripts/lint/check-history-comments.sh`) refuses ticket keys and review-round notes, but not narration, banners or commented-out code. This step has a haiku agent (sonnet where rule H10 bars Haiku, see the dispatch) read the comments the diff adds and report which to delete. Gate 4g of `scripts/cr/clear-review-marker.sh` refuses to clear a full-lane marker (exit 14, `reason=missing-comment-review`) whose diff adds a code comment until the branch has a `comments` row.
+   **Step 3.7 — Comment review on code diffs; runs in the full lane, after the reviewer stage (3.5) and BEFORE the impacted suites (3.6).** The deterministic comment lint (`scripts/lint/check-history-comments.sh`) refuses ticket keys and review-round notes, but not narration, banners or commented-out code. This step has a haiku agent (sonnet where rule H10 bars Haiku, see the dispatch) read the comments the diff adds and report which to delete. Gate 4g of `scripts/cr/clear-review-marker.sh` refuses to clear a full-lane marker (exit 14, `reason=missing-comment-review`) whose diff adds a code comment until the branch has a `comments` row.
 
    **When it runs.** Print the diff (next fence) first. If it adds no comment line, the step ends here and no row is owed. Gate 4g counts the added comments with the `HIMMEL_REPO` anchor's counter (never the branch's copy) and refuses the clear (exit 14) when a row was owed, so a misjudged skip costs a retry, never a pass, and a counter it cannot run refuses closed (`reason=comment-review-unreadable`). This step has no counting fence: one naming `scripts/lint/check-history-comments.sh` through `<himmel_dir>` would run the branch's own bytes, which `test-cr-guarded-closure.sh` refuses.
 
@@ -15,7 +15,7 @@
    - If the Agent tool reports that `himmel-ops:comment-review` is not a known agent type (the plugin is not loaded in this session), record `--status off --reason agent-not-loaded` and say so in the report. Any other reason is refused by `ledger-append.sh`.
 
    **The findings.** Each `[comment-sicko-N] path:line kill|MUST KILL <symbol> — <reason>` line is a candidate. Adjudicate it as step 3.2 does a panel candidate, with one `VERDICT [comment-sicko-N] = agreed|disproved|conflict|unaddressed|deferred -> <TICKET>` line each, through `write-verdicts.sh`:
-   - An agreed `kill` is an Important finding: delete the comment in this PR, then re-run this step at the new head.
+   - An agreed `kill` is an Important finding: delete the comment in this PR, then re-run this step at the new head, before step 3.6 starts.
    - An agreed `MUST KILL` is Important too, but it may be deferred with a ticket (`deferred -> <TICKET>`), because the fix is a rename, extract or restructure of code outside the diff's purpose.
    - A finding you disprove needs evidence from the code, as in step 3.2: a keep clause of the charter that holds on a live path today.
 
