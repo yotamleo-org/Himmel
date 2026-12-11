@@ -76,14 +76,14 @@ stage="$(himmel_tmp_mkdir t2-podman)" || die "cannot make a disk-backed scratch 
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/src" "$stage/ctx" || exit 2
 
-git clone --local --no-checkout -q "$src" "$stage/src" || die "git clone --local failed"
+git clone --local --no-hardlinks --no-checkout -q "$src" "$stage/src" || die "git clone --local failed"
 git -C "$stage/src" checkout -q --detach "$head_sha" 2>/dev/null \
     || { git -C "$stage/src" fetch -q "$src" HEAD && git -C "$stage/src" checkout -q --detach "$head_sha"; } \
     || die "cannot check out $head_sha in the clone"
 if [ "$dirty" = 1 ]; then
     tar_ex=()
     while IFS= read -r line; do tar_ex+=("$line"); done < <(vm_guest_tar_excludes)
-    (cd "$src" && git ls-files -z --cached --others --exclude-standard | tar --null -T - --ignore-failed-read -c "${tar_ex[@]}") \
+    (cd "$src" && git ls-files -z --cached --others --exclude-standard | tar -c "${tar_ex[@]}" --ignore-failed-read --null -T -) \
         | tar -x -C "$stage/src" || die "staging the working tree failed"
     (cd "$src" && git ls-files -z --deleted) | (cd "$stage/src" && xargs -0 rm -f --)
 fi
