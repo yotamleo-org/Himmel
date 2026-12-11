@@ -16,8 +16,8 @@
 # Order: one Kahn pass over the hard edges, taking at each step the available node that sorts first (the mergeable
 # one; if several are, or none, the one with more H1/H2 dependants; then the lower PR number). S2 edges take their
 # direction from that one order, so they cannot close a cycle the hard edges do not.
-# --flag-state on|off is chain-plan.sh's alone: it prints the header (on) or the one notice line (off) the wrapper
-# always printed, after the same argument check.
+# --flag-state on|off is chain-plan.sh's alone: it prints the wrapper's header (on) or its one notice line (off).
+# --pred-check <pr> (go.sh): the live predecessor read for each [KEY] of the PR title; 0 clear, 1 REFUSE-PAIR lines.
 #
 # --go-check REFUSEs (exit 1, one `REFUSE <reason>` line) when the graph's jira_links is not ok (missing =
 # unknown), the graph's head for <pr> is not the PR's live head (gh pr view), <pr> or an S1 peer is not open, the
@@ -28,7 +28,7 @@
 # Environment: CHAIN_PLAN_JIRA_CMD (the jira CLI: `<cmd> links KEY`, `<cmd> get KEY`; default node <primary
 # checkout>/scripts/jira/dist/index.js), CHAIN_PLAN_PUSH_CHECK (default chain-push-check.sh beside this file).
 #
-# Exit: 0 plan, evidence or GO-CHECK OK  1 cycle among the hard edges, or REFUSE  2 usage or unreadable graph
+# Exit: 0 plan, evidence, GO-CHECK or PRED-CHECK OK  1 cycle among the hard edges, or REFUSE  2 usage or bad graph
 # Platform guard: bash, jq, awk; --go-check also gh, git, date and sha256sum or shasum.
 set -uo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

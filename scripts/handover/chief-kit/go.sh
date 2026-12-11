@@ -134,11 +134,11 @@
 #      judge's NO-GO for the PR at or after <head> that no newest signed real GO at <head>
 #      names in a supersedes: line (go_head_nogo, read after ready-check), or a failed read of it
 #  11  could not evaluate, nothing was judged, no GO: ready-check.sh or cr-disposition.sh
-#      check exited with anything but 0 or 1 (2, 3, 96, 124, 127, 137 ...: GitHub refused
-#      or stalled, a tool is missing, a callee was cut), or a read this script made (the
-#      repo name, a --repo PR) was refused or stalled, or GO_DEADLINE cut the run before
-#      the GO was written. A rate limit or stall leaves a quota marker for the waiter.
-#      A cut AFTER the GO file is in place is exit 0: the GO stands and its path is printed.
+#      check exited with anything but 0 or 1 (2, 3, 96, 124, 127, 137 ...: GitHub refused or
+#      stalled, a tool is missing, a callee was cut), a read this script made (the repo name,
+#      a --repo PR) was refused or stalled, or GO_DEADLINE cut the run before the GO (a quota
+#      marker is left on a limit or stall). A cut AFTER the GO file is written is exit 0.
+#  12  refused: a predecessor of a PR-title ticket is not done or unreadable (--pred-override records)
 #
 # GO_DEADLINE (whole seconds, default 270, 0 = none) bounds the whole run; the script re-runs
 # itself under timeout, as ready-check.sh does.
