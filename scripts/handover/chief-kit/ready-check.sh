@@ -317,7 +317,7 @@ ledger_grep_descendants() {
 
 ledger_grep_closure() {
     local f="$1" h7="${2:0:7}" pb="${3:-}" pass1 hs p
-    local -a pats=("$h7" amend)
+    local -a pats=("$h7")
     [ -z "$pb" ] || pats+=("$pb")
     if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi
     pass1=$(ledger_grep "$f" "${pats[@]}")

@@ -76,13 +76,13 @@ done
 lossy="$HERE/.ready-check-lossy.$$.sh"
 lossy2="$HERE/.ready-check-lossy2.$$.sh"
 trap 'rm -f "$lossy" "$lossy2"; rm -rf "$tmp"' EXIT
-sed -e 's/local -a pats=("\$h7" amend)/local -a pats=("$h7")/' -e 's/^    hs=\$(printf .*$/    hs=""/' "$SCRIPT" > "$lossy"
+sed -e 's/^    hs=\$(printf .*$/    hs=""/' "$SCRIPT" > "$lossy"
 sed -e 's/pargs+=(-e "\$p")/pargs+=(-e "${p}x")/' "$SCRIPT" > "$lossy2"
 cmp -s "$SCRIPT" "$lossy2" && { echo "FAIL - RED control: the second lossy copy equals the script"; fails=$((fails + 1)); }
 cmp -s "$SCRIPT" "$lossy" && { echo "FAIL - RED control: the lossy copy equals the script"; fails=$((fails + 1)); }
 
 rc=0; differential "$lossy" || rc=$?
-check "RED control: a prefilter that drops amend rows and their heads fails the differential" "$((rc > 0))" "1"
+check "RED control: a prefilter that drops the heads an amend row names fails the differential" "$((rc > 0))" "1"
 echo "  lossy differed:$DIFFERED"
 rc=0; differential "$lossy2" || rc=$?
 check "RED control: a prefilter that drops every row fails the differential" "$((rc > 0))" "1"
