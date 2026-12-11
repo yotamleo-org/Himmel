@@ -1,0 +1,35 @@
+BEFORE (530dd71cf6)
+  five merges at +0..+40 s; first run 620 s after the last merge; qmd runs=1 graph runs=1
+  state files: graph.sha qmd.sha
+  path list handed to the run: none
+  OK   before: slower than 3 minutes (the gap this ticket closes)
+
+AFTER (530dd71cf6)
+  five merges at +0..+40 s; first run 140 s after the last merge
+  OK   one coalesced qmd run (1)
+  OK   one coalesced graph run (1)
+  OK   run landed within 180 s of the last merge (yes)
+  OK   qmd_head_sha == main (0f63d4e960942b92a2bf89338b31339bb49ac320)
+  OK   graphify_head_sha == main (0f63d4e960942b92a2bf89338b31339bb49ac320)
+  changed paths handed to the qmd run (git diff --name-status):
+    A	docs/m1000.md
+    A	docs/m1010.md
+    A	docs/m1020.md
+    A	docs/m1030.md
+    A	docs/m1040.md
+  OK   five added paths, nothing else (5)
+  state dir:
+    qmd_head_sha       0f63d4e960942b92a2bf89338b31339bb49ac320
+    graphify_head_sha  0f63d4e960942b92a2bf89338b31339bb49ac320
+    qmd.paths          A	docs/m1000.md
+    graph.paths        A	docs/m1000.md
+
+FAILING GRAPH HALF
+  OK   qmd_head_sha advances (4c3adac5899524655f6f45b9080cd9ac843a68ef)
+  OK   graphify_head_sha holds (8188aba311114615bc356ad789758de678818a0d)
+  OK   graph.fails counts one (1)
+
+RED CONTROL (mutant advances the watermark whatever the exit code)
+  OK   the failure-hold check goes red on the mutant (graphify_head_sha moved to main despite exit 5)
+
+DEMO OK

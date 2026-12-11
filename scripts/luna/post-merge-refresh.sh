@@ -21,13 +21,31 @@ pmr_decide() {
     fi
 }
 
+pmr_state_shape() {
+    cat <<'SHAPE'
+state dir PMR_STATE (default ~/.himmel/state/post-merge-refresh); each file is one plain-text line, written temp+rename
+  qmd_head_sha       full sha of main the QMD half last finished (exit 0) at
+  graphify_head_sha  the same for the graph AST half
+  keyword.fails      consecutive failed QMD runs; absent means 0
+  graph.fails        consecutive failed graph runs; absent means 0
+  qmd.paths          last scoped QMD run: git diff --name-status --no-renames, A|M|D <TAB> path
+  graph.paths        the same for the graph half
+a watermark moves only when its own half exits 0; a missing watermark, or one that is not an ancestor of main, runs the half whole
+SHAPE
+}
+
 pmr_usage() {
-    echo "usage: post-merge-refresh.sh --halves graph|both | --decide <now> <quiet> <max> < times" >&2
+    echo "usage: post-merge-refresh.sh --halves graph|both | --decide <now> <quiet> <max> < times | --state-shape" >&2
     exit 2
 }
 
 HALVES=""
 case "${1:-}" in
+    --state-shape)
+        [ $# -eq 1 ] || pmr_usage
+        pmr_state_shape
+        exit 0
+        ;;
     --decide)
         [ $# -eq 4 ] || pmr_usage
         for _a in "$2" "$3" "$4"; do
@@ -53,8 +71,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/flow-run-ledger.sh
 . "$HERE/../lib/flow-run-ledger.sh"
 
-QUIET_SECS=600
-MAX_WAIT_SECS=1800
+QUIET_SECS=90
+MAX_WAIT_SECS=600
 REFRESH_DEADLINE_SECS=900
 GRAPH_SLOW_SECS=300
 LOAD_DEFER_MAX_SECS=1800
@@ -88,7 +106,17 @@ pmr_now() {
     esac
 }
 
-st_get() { cat "$PMR_STATE/$1" 2>/dev/null || true; }
+st_get() {
+    local v
+    v=$(cat "$PMR_STATE/$1" 2>/dev/null || true)
+    if [ -z "$v" ]; then
+        case "$1" in
+            qmd_head_sha) v=$(cat "$PMR_STATE/qmd.sha" 2>/dev/null || true) ;;
+            graphify_head_sha) v=$(cat "$PMR_STATE/graph.sha" 2>/dev/null || true) ;;
+        esac
+    fi
+    printf '%s' "$v"
+}
 st_put() {
     { printf '%s\n' "$2" > "$PMR_STATE/$1.tmp.$$" && mv -f "$PMR_STATE/$1.tmp.$$" "$PMR_STATE/$1"; } 2>/dev/null \
         || die "cannot write $PMR_STATE/$1"
@@ -251,16 +279,25 @@ pmr_bounded() {
     return "$rc"
 }
 
+CAP=()
+pmr_cap_init() {
+    CAP=()
+    [ "${PMR_NO_CAP:-}" != 1 ] || return 0
+    command -v systemd-run >/dev/null 2>&1 || return 0
+    systemd-run --user --scope --quiet -p MemoryMax=4G -p CPUQuota=150% true >/dev/null 2>&1 || return 0
+    CAP=(systemd-run --user --scope --quiet -p MemoryMax=4G -p CPUQuota=150%)
+}
+
 run_keyword() {
     local args=(--update-collection himmel)
     [ -z "${PMR_QMD:-}" ] || args=(--qmd-bin "$PMR_QMD" "${args[@]}")
     pmr_bounded "$REFRESH_DEADLINE_SECS" env QMD_SQLITE_BUSY_TIMEOUT=30000 \
         QMD_REINDEX_EMBED_MAX_SECS=$((REFRESH_DEADLINE_SECS - 60)) \
-        "${LOWPRIO[@]}" bash "$PMR_REINDEX" "${args[@]}"
+        "${CAP[@]+"${CAP[@]}"}" "${LOWPRIO[@]}" bash "$PMR_REINDEX" "${args[@]}"
 }
 
 run_graph() {
-    "${LOWPRIO[@]}" bash "$PMR_AST" "$PMR_PRIMARY"
+    "${CAP[@]+"${CAP[@]}"}" "${LOWPRIO[@]}" bash "$PMR_AST" "$PMR_PRIMARY"
 }
 
 flow_rows() {
@@ -292,25 +329,25 @@ pmr_half() {
 
 pmr_half_step() {
     local half="$1" pfx now branch main w force=0 times newest oldest t first retry floor
-    local lock rc out start end flow
-    if [ "$half" = keyword ]; then pfx="qmd"; flow="post-merge-keyword"; else pfx="graph"; flow="post-merge-graph"; fi
+    local lock rc out start end flow wm paths_n=0
+    if [ "$half" = keyword ]; then pfx="qmd"; wm=qmd_head_sha; flow="post-merge-keyword"; else pfx="graph"; wm=graphify_head_sha; flow="post-merge-graph"; fi
     now=$(pmr_now)
     branch=$(git -C "$PMR_PRIMARY" symbolic-ref -q --short HEAD 2>/dev/null || true)
     if [ "$branch" != main ]; then pmr_skip "$half" primary-off-main; return 0; fi
     main=$(git -C "$PMR_PRIMARY" rev-parse --verify -q refs/heads/main) || die "no refs/heads/main in $PMR_PRIMARY"
-    w=$(st_get "$pfx.sha")
+    w=$(st_get "$wm")
+    [ "$w" != "$main" ] || return 0
     if [ -z "$w" ]; then
-        st_put "$pfx.sha" "$main"
-        log "$half seeded main=$main"
-        return 0
+        force=1
+        log "$half no watermark; running whole"
+    else
+        git -C "$PMR_PRIMARY" merge-base --is-ancestor "$w" "$main" 2>/dev/null || force=1
     fi
-    [ "$w" = "$main" ] && return 0
-    git -C "$PMR_PRIMARY" merge-base --is-ancestor "$w" "$main" 2>/dev/null || force=1
 
     if [ "$force" = 0 ]; then
         if ! times=$(collect_times "$half" "$w" "$main"); then pmr_skip "$half" filter-error; return 0; fi
         if [ -z "$times" ]; then
-            st_put "$pfx.sha" "$main"
+            st_put "$wm" "$main"
             log "$half nothing from=$w to=$main"
             return 0
         fi
@@ -324,7 +361,7 @@ pmr_half_step() {
             return 0
         fi
     else
-        log "$half watermark $w is not an ancestor of main; running once"
+        [ -z "$w" ] || log "$half watermark $w is not an ancestor of main; running whole once"
     fi
 
     if wait_gate_holds "$half" "$now"; then return 0; fi
@@ -362,16 +399,36 @@ pmr_half_step() {
     fi
     st_rm "$half.lockalert"
     st_rm "$half.defer"
-    if [ "$(st_get "$pfx.sha")" != "$w" ]; then log "$half hold=raced"; return 0; fi
+    if [ "$(st_get "$wm")" != "$w" ]; then log "$half hold=raced"; return 0; fi
     if wait_gate_holds "$half" "$now"; then return 0; fi
 
+    if [ "$force" = 0 ]; then
+        git -C "$PMR_PRIMARY" -c core.quotepath=off diff --name-status --no-renames "$w..$main" > "$PMR_STATE/$pfx.paths.tmp.$$" \
+            && mv -f "$PMR_STATE/$pfx.paths.tmp.$$" "$PMR_STATE/$pfx.paths"
+        paths_n=$(wc -l < "$PMR_STATE/$pfx.paths" 2>/dev/null | tr -d ' ')
+        export PMR_CHANGED_PATHS="$PMR_STATE/$pfx.paths"
+        log "$half changed paths=$paths_n list=$PMR_CHANGED_PATHS"
+    else
+        rm -f "$PMR_STATE/$pfx.paths"
+        unset PMR_CHANGED_PATHS
+    fi
+    if command -v flock >/dev/null 2>&1; then
+        exec 8>"$PMR_STATE/$pfx.flock"
+        if ! flock -n 8; then # prim-ok: probes a per-half lock held for the whole run; with_lock cannot hold it across the half
+            exec 8>&-
+            pmr_skip "$half" live-lock
+            return 0
+        fi
+    fi
+    pmr_cap_init
     start=$(pmr_now)
     if [ "$half" = keyword ]; then out=$(run_keyword 2>&1); rc=$?; else out=$(run_graph 2>&1); rc=$?; fi
     end=$(pmr_now)
+    exec 8>&-
     [ -z "$out" ] || printf '%s\n' "$out" | sed "s/^/post-merge-refresh: $half | /"
 
     if [ "$rc" = 0 ]; then
-        st_put "$pfx.sha" "$main"
+        st_put "$wm" "$main"
         st_rm "$half.fails"; st_rm "$half.skips"; st_rm "$half.retry"
         alert_clear "post-merge-$half"
         flow_rows "$flow" "$start" "$end" 0 "$w" "$main"
