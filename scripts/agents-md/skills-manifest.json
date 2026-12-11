@@ -5,7 +5,7 @@
     { "name": "afk-shift", "source": ".claude/commands/afk-shift.md", "share": "claude-only", "reason": "claude-tool", "why": "fans out one Agent-tool subagent per ticket" },
     { "name": "backlog-reconcile", "source": ".claude/commands/backlog-reconcile.md", "share": "generated", "antigravity": false, "why": "an operator job" },
     { "name": "check-ci", "source": ".claude/commands/check-ci.md", "share": "generated", "antigravity": false, "why": "listing room; workers run `scripts/check-ci.sh` from the preface" },
-    { "name": "chief", "source": ".claude/commands/chief.md", "share": "claude-only", "reason": "chief-role", "why": "a chief console runs only under Claude Code" },
+    { "name": "chief", "source": ".claude/commands/chief.md", "share": "claude-only", "reason": "chief-role", "why": "a chief runs only under Claude Code" },
     { "name": "claude-md-audit", "source": ".claude/commands/claude-md-audit.md", "share": "claude-only", "reason": "claude-tool", "why": "runs a Claude Code plugin skill through the Skill tool" },
     { "name": "clean", "source": ".claude/commands/clean.md", "share": "generated", "antigravity": true },
     { "name": "clean-garden", "source": ".claude/commands/clean_garden.md", "share": "generated", "antigravity": true },

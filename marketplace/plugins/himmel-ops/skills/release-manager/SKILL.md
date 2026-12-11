@@ -106,7 +106,7 @@ The chief writes the request and sends `REQ <id>`. Then:
    `BACKLOG` (or REVERSION `KEEP`) ruling on a request from the backlog into a
    version wakes the chief, so its reason names the missing condition and the fix:
    what record or fact would let the key in. For a High, Highest or security
-   ticket `rm-run` prints that reason as an alert line on the chief's console. A record with no
+   ticket `rm-run` prints that reason as an alert line in the chief's session. A record with no
    `words: 1` (the legacy form) is read as before.
    A REVERSION restoring a key to a version rules `MOVE` with `--op move
    --from backlog --to <v>`. Only for a key whose current ruling carries
