@@ -28,6 +28,7 @@ export HIMMELCTL_CACHE_DIR="$TMP/cache"
 export HIMMEL_TMP_ROOT="$TMP/disktmp"
 export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
 export USER_SLUG="tuser"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_NAMESPACE
 unset CLAUDE_CODE_SESSION_ID HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY HIMMEL_OPEN_FAMILIES HIMMEL_TEST_FIXTURE HIMMEL_BANK_STATUS_FILE
 
 mkdir -p "$HOME/.config/himmel" "$HANDOVER_DIR" "$HIMMELCTL_CACHE_DIR/launch-logs" "$HIMMEL_TMP_ROOT" "$TMP/t3threads" "$TMP/bin"
@@ -95,7 +96,9 @@ check_trust() {
 
 jdir() {
     mkdir -p "$TMP/jd"
-    [ -f "$TMP/jd/$1" ] || bash "$JUDGE_DIR" --t3 "$1" > "$TMP/jd/$1" || return 1
+    [ -s "$TMP/jd/$1" ] || {
+        bash "$JUDGE_DIR" --t3 "$1" > "$TMP/jd/$1.new" && [ -s "$TMP/jd/$1.new" ] && mv "$TMP/jd/$1.new" "$TMP/jd/$1"
+    } || return 1
     cat "$TMP/jd/$1"
 }
 
@@ -130,7 +133,7 @@ rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/w1.log"
 mk_thread "judge-gem-2" antigravity gemini-4-carbon
 out="$(wv w2 GO "$SHA_CODEX" judge-gem-2 antigravity gemini-4-carbon none --verify-route)"; rc=$?
 check "2. a T3 GO with no route id is refused (rc 2)" "$rc" 2
-has "2. ...naming the route id" "$out" "--route-id"
+has "2. ...naming the route id" "$out" "a T3 judge GO needs --route-id"
 check "2. ...and nothing is written" "$(none_written w2)" none
 
 R3="$(mk_route "$SHA_OTHER")"
@@ -179,7 +182,7 @@ jd="$(jdir judge-gem-1)" || exit 1
 printf 'checked diff at %s\n' "$SHA_CODEX" > "$jd/ev-w8.md"
 out="$(cd "$FX" && CLAUDE_CODE_SESSION_ID=01234567-0123-0123-0123-0123456789ab bash "$WRITE_VERDICT" w8 GO "$SHA_CODEX" --pr 101 --branch feat/codex-work --evidence-file "$jd/ev-w8.md" --model gemini-4-carbon --effort high --route-id "$R1" --verify-route 2>&1)"; rc=$?
 check "8. --verify-route with no T3 thread is refused (rc 2)" "$rc" 2
-has "8. ...naming the flag" "$out" "--verify-route"
+has "8. ...naming the flag" "$out" "--verify-route checks a T3 judge's verdict"
 check "8. ...and nothing is written" "$(none_written w8)" none
 
 out="$(wv w9 GO "$SHA_CODEX" judge-codex-5 codex gpt-6.2-sol "$R5")"; rc=$?
