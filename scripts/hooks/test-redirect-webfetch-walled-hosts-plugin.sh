@@ -4,7 +4,7 @@
 #
 # Every plugin case runs the INSTALLED hooks.json command with CLAUDE_PLUGIN_ROOT
 # on a copy in a plugin-cache-shaped fixture config dir (as a real install has it)
-# and CLAUDE_PROJECT_DIR on a fixture repo that is not himmel,
+# and CLAUDE_PROJECT_DIR on a fixture repo that is in himmel scope (HIMMEL_REPO is its parent),
 # so a wiring that points at $CLAUDE_PROJECT_DIR/scripts/hooks/ (an --optional
 # no-op outside himmel) reads as allow and fails the deny rows.
 #
@@ -50,7 +50,7 @@ run_case() {
     ERR="$TMP/err"
     OUT=$(cd "$2" && printf '%s' "$1" | env -u WALLED_TOOLING_DIR -u CLAUDE_CONFIG_DIR HOME="$TMP/home" \
         CLAUDE_PLUGIN_ROOT="$CACHE_DIR" "${CFG_ASSIGN:-CLAUDE_CONFIG_DIR=$CFG}" \
-        CLAUDE_PROJECT_DIR="$2" WEBFETCH_WALLED_LOG="$LOG" HIMMEL_WEBFETCH_WALLED_OK=0 ${3:+"$3"} \
+        CLAUDE_PROJECT_DIR="$2" HIMMEL_REPO="${SCOPE_PRIMARY:-$TMP}" WEBFETCH_WALLED_LOG="$LOG" HIMMEL_WEBFETCH_WALLED_OK=0 ${3:+"$3"} \
         sh -c "${plugin_cmd:-exit 0}" 2>"$ERR")
     RC=$?
     ERR=$(cat "$ERR")
@@ -142,6 +142,15 @@ for u in 'https://example.com/x.com' 'https://notx.com/a' 'https://x.com.evil.ex
 done
 [ -e "$LOG" ] && present=yes || present=no
 assert_eq "allow writes no row" no "$present"
+
+git init -q "$TMP/elsewhere-primary" || setup_fail "$TMP/elsewhere-primary"
+SCOPE_PRIMARY="$TMP/elsewhere-primary"
+run_case "$(wf 'https://x.com/a/status/1')" "$TMP/repo"
+assert_eq "non-himmel repo: the redirect does not fire" 0 "$RC"
+assert_eq "non-himmel repo: nothing on stdout or in the log" "0:" "$(rows):$OUT"
+run_case "$(wf 'https://x.com/a/status/1')" "$TMP/owned"
+assert_eq "non-himmel repo with its own fetcher and conf: the redirect does not fire" 0 "$RC"
+SCOPE_PRIMARY=""
 
 run_case '{"tool_name":"Bash","tool_input":{"command":"echo https://x.com/a"}}' "$TMP/repo"
 assert_eq "other tool allowed" 0 "$RC"
