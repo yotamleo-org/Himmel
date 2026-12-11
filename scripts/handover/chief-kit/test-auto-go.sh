@@ -885,6 +885,7 @@ gofresh; write_fixtures native "" ""; printf '# worker\n\n> **Completes ticket:*
 esc      "T3 a token only below ## Results counts as none" 9
 
 FK="$tmp/fk"; mkdir -p "$FK/scripts/handover/chief-kit"
+ln -s "$HERE/../../../marketplace" "$FK/marketplace"
 for fkd in "$HERE/../.."/*; do [ "$(basename "$fkd")" = handover ] || ln -s "$fkd" "$FK/scripts/$(basename "$fkd")"; done
 for fkf in "$HERE/.."/*; do [ "$(basename "$fkf")" = chief-kit ] || ln -s "$fkf" "$FK/scripts/handover/$(basename "$fkf")"; done
 for fkf in "$HERE"/*; do [ "$(basename "$fkf")" = go.sh ] || ln -s "$fkf" "$FK/scripts/handover/chief-kit/$(basename "$fkf")"; done
@@ -1100,6 +1101,7 @@ gofresh
 
 REALTREE="$(cd "$HERE/../../.." && pwd)"; AGT="$tmp/agtree"
 mkdir -p "$AGT/scripts/handover/chief-kit"
+ln -s "$REALTREE/marketplace" "$AGT/marketplace"
 for e in "$REALTREE"/scripts/*; do [ "${e##*/}" = handover ] || ln -s "$e" "$AGT/scripts/${e##*/}"; done
 for e in "$REALTREE"/scripts/handover/*; do [ "${e##*/}" = chief-kit ] || ln -s "$e" "$AGT/scripts/handover/${e##*/}"; done
 for e in "$REALTREE"/scripts/handover/chief-kit/*; do [ "${e##*/}" = go.sh ] || ln -s "$e" "$AGT/scripts/handover/chief-kit/${e##*/}"; done
@@ -1155,6 +1157,7 @@ check    "11407 AG3 HIMMEL_CONSOLE_LEG=1 with a record: exit 3 as today, the rec
 WORKER="$WORKER_KEEP"
 gofresh
 SPY="$tmp/spy"; mkdir -p "$SPY/scripts/handover/chief-kit"
+ln -s "$HERE/../../../marketplace" "$SPY/marketplace"
 for fkd in "$HERE/../.."/*; do [ "$(basename "$fkd")" = handover ] || ln -s "$fkd" "$SPY/scripts/$(basename "$fkd")"; done
 for fkf in "$HERE/.."/*; do [ "$(basename "$fkf")" = chief-kit ] || ln -s "$fkf" "$SPY/scripts/handover/$(basename "$fkf")"; done
 for fkf in "$HERE"/*; do [ "$(basename "$fkf")" = go-deliver.sh ] || ln -s "$fkf" "$SPY/scripts/handover/chief-kit/$(basename "$fkf")"; done
