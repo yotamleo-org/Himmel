@@ -2,64 +2,6 @@
 # scripts/handover/konsole-macos.sh - give headed-arm.sh a TTY
 # on macOS, where konsole does not exist.
 #
-# This is a SHIM, not a port: it accepts the exact konsole argv headed-arm.sh
-# already builds and translates it into the house macOS launch pattern
-# (`open -a <App> <file>.command`, the same one arm-resume.sh uses for its
-# crontab arms). headed-arm.sh's two launch branches are left byte-identical
-# -- every existing test asserts their exact argv shape, and a shim keeps
-# that contract instead of forking it per platform.
-#
-# Platform guard: macOS only, by construction - it shells out
-# to `open -a`, which exists nowhere else. Linux keeps using
-# konsole directly, so it never reaches this file.
-# headed-arm.sh only defaults to it when `uname -s` is Darwin.
-#
-# Accepted argv (exactly what headed-arm.sh emits, nothing more):
-#   --separate                  accepted and ignored -- see BLOCKING below
-#   --workdir <dir>             cwd for the launched command
-#   -p tabtitle=<name>          window/tab title
-#   -e <cmd> [args...]          the command to run; everything after -e
-#
-# BLOCKING (load-bearing): konsole --separate stays in the foreground for the
-# life of its window, and headed-arm.sh leans on exactly that -- it
-# backgrounds this launcher, keeps the pid, and reads a dead pid as "the
-# launch failed" (its codex-1 / r8-codex-4 fixes). `open -a` returns the
-# instant the app is told to open, so a naive shim would exit immediately and
-# make every successful launch look like a failure. This shim therefore waits
-# for the launched command's own pid and blocks until that process exits, so
-# its own lifetime is a faithful proxy for the window's -- the same guarantee
-# --separate buys on KDE.
-#
-# App resolution (ARM_TERMINAL_APP / ARM_APP_DIRS, including
-# $HOME/Applications where a user-installed iTerm typically lives) is shared
-# with arm-resume.sh's own macOS headed launch via
-# scripts/lib/macos-app-resolve.sh -- one copy of the decision
-# instead of two drifting apart. A missing app WARNs and falls back to
-# Terminal.app, which is present on every Mac -- fail open, never refuse a
-# launch over a bad app name.
-#
-# Seams (tests only): KONSOLE_MACOS_STARTUP_TICKS overrides the number of
-# 0.1s ticks the pid wait below allows (default 200 = 20s, which covers a
-# COLD app launch - measured ~16s for a first-ever iTerm start on the
-# test station, ~1s warm), so a suite can exercise the timeout path
-# without paying it. ARM_TERMINAL_APP / ARM_APP_DIRS are the shared
-# macos-app-resolve.sh's own seams, reused here deliberately (see below).
-#
-# HEADED_ARM_TMUX_SESSION=<session> (opt-in; unset or empty = off): run the
-# body in a new window of that tmux session instead of iTerm, for a Mac
-# driven over SSH. The session must exist (exit 3, never an iTerm fallback).
-#
-# Exit codes: 0 the launched command exited 0; its own rc when it exited
-# nonzero; 2 usage / bad argv; 3 nothing launched (`open` itself failed, the
-# scratch dir for the launch body could not be created, or with
-# HEADED_ARM_TMUX_SESSION the named tmux session does not exist or its
-# `tmux new-window` failed); 5 a malformed
-# KONSOLE_MACOS_STARTUP_TICKS (refused before launching);
-# 4 the launched command never reported a pid within the startup budget (the
-# scratch body is removed on the way out, so a window that opens AFTER the
-# budget shows a missing-file error rather than running an unconfirmed
-# session - deliberate, see codex-review S8), or its startup ack could not be
-# written; a body runs its command only after that ack.
 set -u
 
 . "$(cd "$(dirname "$0")" && pwd)/../lib/macos-app-resolve.sh"

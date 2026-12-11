@@ -2,67 +2,6 @@
 # scripts/handover/chief-kit/station-sync.sh - bring the station back to main
 # after a merge. Maps the merged diff's paths to himmel-update.sh --only steps,
 # runs them, then --versions; any component still behind is reported, and a
-# station-local edit against the shipped version is reported, never discarded.
-#
-# Usage: station-sync.sh --pr <n> | --files <file | -> | --heal --bucket <dir> --chief <name>
-#   --pr <n>      the merged PR; its changed paths come from `gh pr view`.
-#   --files <f>   one changed path per line (the test seam, also usable by hand).
-#   --heal        no PR: retry a station whose state file reads BEHIND:<components> (see Heal below).
-#
-# Path -> step:
-#   (every non-heal sync, first)    bypass_daemon (himmel-update's own step: a service-manager try-restart of the bypass
-#                                   launcher, only when its loaded code differs from HEAD; no path is matched, and the sync
-#                                   calls no systemctl or launchctl itself. Prints the step's one outcome line under the
-#                                   STEP line (restarted, inactive:, not-enabled:, failed:; nothing on current). A unit that
-#                                   is enabled but not running reads BEHIND:bypass_daemon-inactive on every sync until it is
-#                                   up; an off unit is not flagged. A heal runs the step only when the state carries a
-#                                   bypass_daemon-* marker, and rewrites the marker from the step's fresh output.)
-#   marketplace/                    marketplace
-#   scripts/jira/                   jira_cli
-#   scripts/config-ui/              config_ui     (rebuild the UI bundle, restart himmel-ui.service if active;
-#                                   the merge path pulls the primary first, so a full update sees no range;
-#                                   also added whenever ~/.himmel/state/config-ui-rebuild-pending exists, and
-#                                   while it exists the state reads BEHIND:config_ui-failed, never ok)
-#   scripts/lib/qmd-bin.sh          qmd_fork      (the fork pin)
-#   scripts/lib/graphify-bin.sh     graphify      (the graphify pin)
-#   templates/luna-second-brain/    luna_template (only after the local-edit check)
-#   scripts/telegram/ lanes/ lib/   bridge_restart (systemctl --user restart telegram-bridge.service,
-#                                   at most once per 10 min, stamp ~/.himmel/state/bridge-restart.ts;
-#                                   prints `SKIP bridge_restart <reason>` when it does not run)
-#
-# Not mapped: the hermes step and plugin pins outside marketplace/ have no single
-# path that identifies them, so a merge touching only those is caught by the
-# --versions check below (a behind row), not by a step run here.
-#
-# luna_template check: `upgrade.sh --dry-run` names each file it would withhold for
-# a local edit and prints the hunk. A hunk with any non-comment changed line, or a
-# withheld edit with no hunk to read (snapshot baseline), refuses the apply and
-# prints `LOCAL-DIFF luna_template <file>: <line>` so it is upstreamed or dropped.
-# A tracked edit in the qmd fork clone prints `LOCAL-DIFF qmd_fork <file>`.
-#
-# Heal (--heal): worker-event.sh starts it, detached, on an event wake while the state reads BEHIND:<components>.
-# It reads the state file and runs the step each behind component maps to, then re-checks with --versions and
-# rewrites the state file as a sync does (no usage build):
-#   plugins -> marketplace, jira_cli -> jira_cli, qmd_fork -> qmd_fork, bypass_daemon-* -> bypass_daemon
-# Any other behind component (himmel, hermes, luna_template, codex, claude, cli_proxy, node, npm, bun, a probe tool,
-# unverified, any other *-failed marker) has no step here and stays reported, never healed.
-# It takes the sync's lock without waiting (`SKIP heal sync-running` when a sync holds it) and keeps a back-off stamp
-# ~/.himmel/state/station-heal.ts (SS_HEAL_WINDOW seconds, default 1800; SS_HEAL_NOW replaces the clock): a heal that
-# ran inside the window prints `SKIP heal backoff` and runs nothing, so a broken step never loops (a heal for a
-# bypass_daemon-* marker alone waits too). A failed step (a launcher that is only inactive: is not one)
-# writes ONE owed row (owe.sh add, kind step, in --bucket for --chief), its identity the component list and the day,
-# so a replay returns the same row. Other skips: `SKIP heal not-behind` (ok, or no state), `SKIP heal nothing-healable`.
-#
-# Output: a first `SYNC start=<UTC ISO> pr=<n|none>` line (` heal` on a heal run, after its HEAL line), `STEP <step> rc=<n>` per step, any LOCAL-DIFF lines, then
-# `STATION=OK` or `STATION=BEHIND:<component>,...`, then a `STEP usage_compute rc=<n>` or
-# `SKIP usage_compute <reason>` line. The same station value (`ok` or
-# `BEHIND:...`) is written to the state file tick.sh reads as station=; it
-# clears on the next sync. Runs are serialized on a flock next to the state file. While a run is in flight the state reads
-# `BEHIND:pending`, so a run that is killed never leaves a stale `ok`. Exit 0 whatever the station state; 2 on usage.
-#
-# Test seams (env): SS_UPDATE SS_UPGRADE SS_GH SS_PRIMARY SS_VAULT SS_QMD_CLONE SS_STATE SS_SYSTEMCTL
-# SS_USAGE_COMPUTE SS_TIMEOUT SS_HEAL_NOW SS_HEAL_WINDOW.
-# Platform guard: Linux bash 3.2+.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

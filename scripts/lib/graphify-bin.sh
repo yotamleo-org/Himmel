@@ -387,7 +387,7 @@ EOF
     pp="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')"
     if [ -n "$pp" ]; then
       comm="$(ps -o comm= -p "$pp" 2>/dev/null)"
-      cwd="$(readlink "/proc/$pp/cwd" 2>/dev/null)"
+      cwd="$(readlink "/proc/$pp/cwd" 2>/dev/null || lsof -a -d cwd -p "$pp" -Fn 2>/dev/null | sed -n 's/^n//p')"
       line="$line (session: ppid $pp${comm:+ $comm}${cwd:+, cwd $cwd})"
     fi
     printf '%s\n' "$line"

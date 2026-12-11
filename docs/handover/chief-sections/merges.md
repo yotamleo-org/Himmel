@@ -103,8 +103,9 @@ contract-yes merge (a PR body that owes proof or lists `Remaining:` is contract 
 says `contract no: <why>`). It never writes a
 GO file itself: `go.sh` does, and re-runs `ready-check.sh` and every gate. A `GO-WRITTEN` row
 with `bus-failed` (exit 11) is a GO that stands: send its `SENDMESSAGE` line yourself.
-It does not read Jira labels or the chain plan: a PR on a planned dependency chain
-still needs `chain-plan.sh --go-check` first.
+It does not read Jira labels. Check 7 records `pred-at-go` when no graph is passed (or the graph does not list the PR):
+`go.sh` reads the ticket's predecessors at every merge GO (below), and a `go.sh` exit 12 escalates as
+`ESCALATE auto-go 7 <the REFUSE-PAIR line>`. Neither scripted path can override the refusal.
 
 **A red main and the merge gate.** A red main no longer stops a PR whose own CI
 passed: `merge-on-green.sh` prints one `MAIN-RED advisory:` line,
@@ -158,7 +159,20 @@ and `MERGE-FORWARD <pr> after <pr>` lines (kinds: the chain graph design § 2).
   PR's current head, the PR or an S1 peer is no longer open, the graph is over 30
   minutes old, the PR's ticket has an unmerged hard predecessor (Jira read live),
   or the pair push check (`chain-push-check.sh --pr <pr> --peer <m>`) does not pass
-  for an S1 peer. It is procedural: `go.sh` does not run it yet.
+  for an S1 peer. It is procedural: `go.sh` runs the predecessor part of it only (below).
+- **Every merge GO reads the ticket's predecessors.** After `ready-check.sh` and `cr-disposition.sh` pass,
+  `go.sh` (plain or `--trust-reviewed`) runs `chain-plan-core.sh --pred-check <pr>`: every `[KEY]` of the PR
+  title is checked for a predecessor ("X blocks KEY", read live from Jira) whose status is not a done name
+  (done, closed, resolved, in public, won't do, won't fix, any case) or cannot be read. A refusal prints one
+  `REFUSE-PAIR <KEY> <blocker> open|unreadable` line per pair (`<KEY> - unreadable` when a key's links cannot
+  be read), records one `go-refused` row per pair (`scripts/eval/deps/deps.py event`) and exits **12**; no GO is
+  written. A ticket that is another key of the same title does not count. A `--repo` GO and a
+  `--fix-main-red` FIX-GO are not checked. If a link is wrong, fix the link, or type
+  `go.sh --pred-override "<reason>" <pr> <head>`: it writes one `override` row per pair first and the GO after,
+  and exits 12 when a row cannot be written. The override with `--no-deliver` is a usage error, so
+  the scripted GOs can never carry it.
+  An exit 12 from `verdict-go.sh` is passed on unchanged: type the override with the same verdict id, or fix
+  the link.
 - A hard-edge cycle exits 1: the planner prints no order; break the cycle by hand.
 
 **Trust-path PRs.** A PR whose diff touches a pattern in

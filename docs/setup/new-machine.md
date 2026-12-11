@@ -83,6 +83,8 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 `mkdir -p ~/.himmel/secrets`, write the token to `~/.himmel/secrets/claude-oauth-token` and `chmod 600` it (himmel's read guard already fences that folder against agent reads). Re-arm each claude cadence
 with `arm --force` (`pipeline-cadence.sh`, `graphmap-cadence.sh`, `drift-fix-cadence.sh`) so its runner loads the file.
 
+**macOS over SSH or cron: `gh` cannot read its token.** `gh` keeps its login in the same Keychain, which is locked outside the desktop session. `himmel-doctor` then reports one INFO ("Keychain locked, forge checks skipped") for the branch-protection (C65) and sweep-health (C42) checks instead of a warning. Run doctor in the desktop session to check them, or give unattended runs a token: `gh auth token` in the desktop session, then export it as `GH_TOKEN` from a `chmod 600` file your cron wrapper sources, as for the claude token above.
+
 #### Fleet CLIs — auxiliary post-install items
 
 Installing the CLI fleet on a new station (`claude`, `codex`, `hermes`,

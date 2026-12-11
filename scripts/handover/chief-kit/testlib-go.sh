@@ -36,10 +36,19 @@ case "$1 $2" in
                 printf '%s' "${STUB_NWO:-o/r}" ;;
             *) exit 90 ;;
         esac ;;
+    "pr view")
+        case "$*" in
+            *"--json headRefOid,state,title"*)
+                printf '{"headRefOid":"%s","state":"%s","title":"%s"}\n' "${READY_STUB_HEAD:-}" "${STUB_PR_STATE:-OPEN}" "${STUB_PR_TITLE:-fix(x): [$STUB_PR_KEY] t (#1)}" ;;
+            *) exit 91 ;;
+        esac ;;
     *) exit 91 ;;
 esac
 STUB
-chmod +x "$GO_TMP/bin/gh"
+# shellcheck disable=SC2016  # the $1 is literal text of the fake jira CLI
+printf '#!/usr/bin/env bash\ncase "$1" in links) exit 0 ;; *) exit 1 ;; esac\n' > "$GO_TMP/bin/jira-nolinks"
+chmod +x "$GO_TMP/bin/gh" "$GO_TMP/bin/jira-nolinks"
+export CHAIN_PLAN_JIRA_CMD="$GO_TMP/bin/jira-nolinks" STUB_PR_KEY="$KP-1"
 export PATH="$GO_TMP/bin:$PATH"
 export STUB_NWO="o/r"
 

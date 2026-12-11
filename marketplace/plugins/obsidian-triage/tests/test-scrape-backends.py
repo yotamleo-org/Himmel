@@ -1231,7 +1231,11 @@ before = len(parked_rows())
 run_main(v5)
 check("denied URL is never parked", not [r for r in parked_rows()[before:] if r["kind"] == "parked"])
 
-_cmd_doc = (TOOL.parent.parent / "commands" / "harvest-clips.md").read_text(encoding="utf-8")
+_cmd_body = (TOOL.parent.parent / "commands" / "harvest-clips.md").read_text(encoding="utf-8")
+_cmd_refs = sorted((TOOL.parent.parent / "references" / "harvest-clips").glob("*.md"))
+check("every references/harvest-clips file is linked from commands/harvest-clips.md",
+      bool(_cmd_refs) and all(f"references/harvest-clips/{r.name}" in _cmd_body for r in _cmd_refs))
+_cmd_doc = "\n".join([_cmd_body] + [r.read_text(encoding="utf-8") for r in _cmd_refs])
 _cmd_flat = " ".join(_cmd_doc.split())
 check("commands/harvest-clips.md says Chromium resolves again at connect, so a rebinding name is narrowed, not closed, and nothing pins the connection",
       "resolves a name again when it connects" in _cmd_flat and "narrowed" in _cmd_flat and "not closed" in _cmd_flat and "host-resolver rules" in _cmd_flat)
