@@ -5,7 +5,8 @@ Prints READY once every directory under <dir> is watched. On SIGTERM it writes
 <out-file>: sorted, unique, <dir>-relative paths of the regular files opened (an
 exec is an open; a stat is not): each file that was in the tree at startup, and each
 file the driver created that still exists at the end, but not one it created and
-removed. A queue overflow or a failed watch exits 2 and writes no file, so a partial
+removed. An open in a directory the driver just made can beat the tracer's watch on
+it and go unseen; only tree files are judged, so only they are guaranteed. A queue overflow or a failed watch exits 2 and writes no file, so a partial
 list never exists. So does a directory holding tree files that the driver renames
 (its watch would keep a stale path) or recreates (a late watch could miss an open
 in the new inode). It exits 2 unless its parent is
