@@ -941,8 +941,11 @@ class ColabRuntimeSession:
 
         Each notification the runtime streams counts as progress. A job that stays silent past the
         stall window, or runs past hard_cap_s, raises ColabJobStalledError; the caller still owns
-        teardown, so delete_runtime runs as for any other failure.
+        teardown, so delete_runtime runs as for any other failure. heartbeat_path names a runtime
+        file the job touches while it lives; its changing mtime also counts as progress, so a job
+        that prints nothing but keeps touching the file is not killed.
         """
+        heartbeat_path = watch_kw.pop("heartbeat_path", None)
         allowed = {"warn_after_s", "stall_abort_s", "poll_s", "clock", "sleep", "warn", "hard_cap_s"}
         if set(watch_kw) - allowed:
             raise TypeError(f"unknown progress option(s): {sorted(set(watch_kw) - allowed)}")
@@ -968,7 +971,19 @@ class ColabRuntimeSession:
         threading.Thread(target=run, daemon=True).start()  # t13b-ok: one worker per job, ends with the job
         watch_kw.setdefault("sleep", finished.wait)
         try:
-            watch_job_progress(lambda: (finished.is_set(), output_events[0]), **watch_kw)
+            last_mtime = [None]
+
+            def probe():
+                if finished.is_set():
+                    return True, None
+                if heartbeat_path:
+                    try:
+                        last_mtime[0] = self.remote_mtime(heartbeat_path) or last_mtime[0]
+                    except ColabMcpError:
+                        pass
+                return False, (output_events[0], last_mtime[0])
+
+            watch_job_progress(probe, **watch_kw)
         except BaseException:
             cancelled.set()
             raise
@@ -1006,6 +1021,40 @@ class ColabRuntimeSession:
             if not fresh or fresh == stale:
                 raise
         return op()
+
+    def remote_mtime(self, remote_rel_path, timeout_s=30):
+        """last_modified of /<remote_rel_path> from the Jupyter Contents API; None if it does not exist yet.
+
+        Reads metadata only, so it works while the kernel is busy running the job.
+        """
+        return self._proxy_call(lambda: self._remote_mtime_once(remote_rel_path, timeout_s))
+
+    def _remote_mtime_once(self, remote_rel_path, timeout_s):
+        rel = _quote_jupyter_path(remote_rel_path.lstrip("/"))
+        base_url, proxy_tok = self._get_proxy_connection()
+        req = urllib.request.Request(
+            f"{base_url}/api/contents/{rel}?content=0",
+            headers={"X-Colab-Runtime-Proxy-Token": proxy_tok},
+            method="GET",
+        )
+        try:
+            with _NO_REDIRECT_OPENER.open(req, timeout=timeout_s) as resp:
+                raw = resp.read(MAX_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_RESPONSE_BYTES:
+                raise ColabMcpError(f"heartbeat probe response exceeds {MAX_RESPONSE_BYTES} bytes")
+            body = json.loads(raw)
+        except urllib.error.HTTPError as exc:
+            detail = ""
+            try:
+                detail = exc.read(4096).decode("utf-8", errors="replace")
+            finally:
+                exc.close()
+            if exc.code == 404:
+                return None
+            raise ColabMcpHttpError(exc.code, redact_secrets(detail, extra_tokens=(proxy_tok,))) from None
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            raise ColabMcpError(f"heartbeat probe failed: {redact_secrets(exc, extra_tokens=(proxy_tok,))}") from None
+        return body.get("last_modified") if isinstance(body, dict) else None
 
     def upload_bytes(self, remote_rel_path, data_bytes, timeout_s=300):
         """Upload bytes to /<remote_rel_path> on the Colab runtime via Jupyter Contents REST API."""
