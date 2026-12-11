@@ -190,9 +190,14 @@ EOF
 shift; from=""
 while [ "$#" -gt 0 ]; do case "$1" in --paths-from) from="$2"; shift 2 ;; *) shift ;; esac; done
 [ -n "${FF_HOLDS_TSV:-}" ] && [ -r "${FF_HOLDS_TSV}" ] || exit 0
+wants="$(cat "$from")"
 while IFS= read -r row || [ -n "$row" ]; do
     p="${row%%	*}"
-    while IFS= read -r want || [ -n "$want" ]; do [ "$want" = "$p" ] && { printf '%s\n' "$row"; break; }; done < "$from"
+    case "
+$wants
+" in *"
+$p
+"*) printf '%s\n' "$row" ;; esac
 done < "$FF_HOLDS_TSV"
 EOF
     cat > "$FF_STUBS/checkname.sh" <<'EOF'
@@ -235,10 +240,23 @@ ff_run() {
 }
 ff_plan() { ff_run --doc "$FF_DOC" --workers-from "$FF_MAN" --plan-only "$@"; }
 ff_picks() { printf '%s\n' "$FF_OUT" | grep -c '^PICK ' || true; }
-ff_pick_keys() { printf '%s\n' "$FF_OUT" | sed -n 's/^PICK [0-9]* \(reserve=[^ ]* \)\{0,1\}track=[^ ]* w[^ ]* \(ACME-[0-9]*\) .*/\2/p' | tr '\n' ' ' | sed 's/ $//'; }
+ff_pick_keys() { printf '%s\n' "$FF_OUT" | sed -n 's/^PICK [0-9]* \(reserve=[^ ]* \)\{0,1\}track=[^ ]* w[^ ]* \([A-Z]*-[0-9]*\) .*/\2/p' | tr '\n' ' ' | sed 's/ $//'; }
 ff_skip_of() { printf '%s\n' "$FF_OUT" | grep "^SKIP $1 " | head -n 1; }
 ff_rows() { jq -r "$1" "$FF_LEDGER" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
 ff_nrows() { local n; n="$(grep -c . "$FF_LEDGER" 2>/dev/null)"; printf '%s' "${n:-0}"; }  # swallow-ok: a missing ledger counts 0 rows
 ff_set_fo() { { sed '$d' "$FF_LISTING"; printf '%s\n' "$1"; } > "$WORK/listing.tmp"; cat "$WORK/listing.tmp" > "$FF_LISTING"; }
 ff_calls() { if [ -r "$FF_LOG" ]; then cat "$FF_LOG"; fi; }
-ff_reset_state() { : > "$FF_LEDGER"; : > "$FF_LOG"; rm -f "$FF_LOCK" "$FF_STUBS/refuse-keys" "$FF_STUBS/verify-ok" "$FF_STUBS/ask-rc" "$FF_STUBS"/ask-*.nofiles.json; ff_wire; }
+ff_reset_state() {
+    local n
+    : > "$FF_LEDGER"; : > "$FF_LOG"; rm -f "$FF_LOCK" "$FF_POOL_LOG"
+    ff_manifests
+    ff_doc
+    ff_fleet 22
+    ff_slots 5 6
+    ff_route_default
+    ff_pool_write $FF_KEYS
+    for n in $FF_KEYS; do [ -e "$FF_MIRROR/ACME-$n.md" ] || ff_mirror_one "ACME-$n"; done
+    printf '[]\n' > "$FF_B/focus-chains.json"
+    printf '{"schema":1,"target":40}\n' > "$FF_B/fleet-control.json"
+    ff_wire
+}

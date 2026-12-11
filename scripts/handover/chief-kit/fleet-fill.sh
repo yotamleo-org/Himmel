@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034
+# fleet-fill.sh --doc <chief doc> --workers-from <fleet manifest> [--parent <station doc>] [--plan-only]
+# fleet-fill.sh slots --doc <station doc> --workers-from <fleet manifest>
+# Plans (S2c) what to launch into the idle slots; attach, reap and prepare are S3. One flock per bucket; this file is the only writer of fill-ledger.jsonl.
 set -u
-KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-usage() { echo "usage: fleet-fill.sh --doc <chief doc> --workers-from <fleet manifest> [--parent <station doc>] [--plan-only]" >&2; exit 2; }
+KIT="$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)"
+# shellcheck source=../../lib/git-clean.sh
+. "$KIT/../../lib/git-clean.sh"
+git_env_scrub
+usage() { echo "usage: fleet-fill.sh --doc <chief doc> --workers-from <fleet manifest> [--parent <station doc>] [--plan-only] | slots --doc D --workers-from M" >&2; exit 2; }
 
 VERB=""; DOC=""; MANIFEST=""; PARENT=""; PLAN_ONLY=0; INNER=0
 case "${1:-}" in slots|attach|reap) VERB="$1"; shift ;; esac
@@ -17,16 +22,31 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 [ -n "$DOC" ] && [ -n "$MANIFEST" ] || usage
+case "${FLEET_FILL_ATTACH_TTL:-720}" in ''|*[!0-9]*) usage ;; esac
+[ "${FLEET_FILL_ATTACH_TTL:-720}" -lt 900 ] || { echo "fleet-fill: FLEET_FILL_ATTACH_TTL must stay below the 900 s hold grace" >&2; exit 2; }
 
 BUCKET="${DOC%/*}"
 [ "$BUCKET" != "$DOC" ] || BUCKET="."
 LOCK="$BUCKET/.fleet-fill.lock"
 LEDGER="$BUCKET/fill-ledger.jsonl"
 
+PLAN_CMD=(python3 -I "$KIT/fill_plan.py")
+[ -z "${FLEET_FILL_PLAN_CMD:-}" ] || read -r -a PLAN_CMD <<< "$FLEET_FILL_PLAN_CMD"
+PRIMARY="$(git -C "$KIT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"  # swallow-ok: an empty primary is refused by fill_plan.py's usage check (exit 2)
+PRIMARY="${PRIMARY%/*}"
+MIRROR_DIR="${NEXT_DISPATCH_MIRROR:-${HIMMEL_JIRA_MIRROR:-${HOME:-}/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL}}}"
+COMMON=(--doc "$DOC" --manifest "$MANIFEST" --bucket "$BUCKET" --primary "$PRIMARY" --kit "$KIT")
+
+if [ "$VERB" = slots ]; then
+    "${PLAN_CMD[@]}" slots "${COMMON[@]}"
+    exit $?
+fi
+case "$VERB" in attach|reap) echo "fleet-fill: $VERB not built (S3)" >&2; exit 2 ;; esac
+[ "$PLAN_ONLY" = 1 ] || { echo "fleet-fill: prepare not built (S3); run with --plan-only" >&2; exit 2; }
+
 if [ "$INNER" != 1 ]; then
-    args=(--doc "$DOC" --workers-from "$MANIFEST")
+    args=(--doc "$DOC" --workers-from "$MANIFEST" --plan-only)
     [ -z "$PARENT" ] || args+=(--parent "$PARENT")
-    [ "$PLAN_ONLY" != 1 ] || args+=(--plan-only)
     flock -n -E 99 -o "$LOCK" "$BASH" "${BASH_SOURCE[0]}" --inner "${args[@]}"  # prim-ok: Linux-only kit, flock serialises the bucket's fills
     rc=$?
     if [ "$rc" = 99 ]; then
@@ -50,6 +70,23 @@ printf '%s\n' "$$" > "$LOCK"
 RUN_ID="$(printf '%04x%04x%04x' "$RANDOM" "$RANDOM" "$RANDOM")"
 START="$(now)"
 jq -cn --arg r "$RUN_ID" --argjson ts "$START" --arg d "$DOC" --argjson pid "$$" '{row:"running", run_id:$r, ts:$ts, run:"plan", doc:$d, pid:$pid}' >> "$LEDGER"
-printf '# fill run=plan doc=%s\n' "$DOC"
-jq -cn --arg r "$RUN_ID" --argjson ts "$(now)" --arg d "$DOC" '{row:"done", run_id:$r, ts:$ts, run:"plan", doc:$d, state:"plan"}' >> "$LEDGER"
-exit 0
+
+manifests=()
+for f in "$BUCKET"/*.fleet.json; do
+    [ -f "$f" ] && manifests+=("$f")
+done
+run_args=("${COMMON[@]}" --ledger "$LEDGER" --chains "$BUCKET/focus-chains.json" --mirror-dir "$MIRROR_DIR" --run-id "$RUN_ID" --start "$START")
+[ -z "$PARENT" ] || run_args+=(--parent "$PARENT")
+[ "${#manifests[@]}" -eq 0 ] || run_args+=(--manifests "${manifests[@]}")
+
+RESULT=""
+while IFS= read -r line; do
+    case "$line" in
+        "RESULT "*) RESULT="${line#RESULT }" ;;
+        *) printf '%s\n' "$line" ;;
+    esac
+done < <("${PLAN_CMD[@]}" run "${run_args[@]}")
+[ -n "$RESULT" ] || RESULT='{"state":"stopped:plan-failed","exit":3}'
+code="$(jq -r '.exit // 3' <<< "$RESULT")"
+jq -cn --arg r "$RUN_ID" --argjson ts "$(now)" --arg d "$DOC" --argjson res "$RESULT" '{row:"done", run_id:$r, ts:$ts, run:"plan", doc:$d} + ($res | del(.exit))' >> "$LEDGER"
+exit "$code"

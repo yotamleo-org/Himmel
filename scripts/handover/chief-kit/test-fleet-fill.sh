@@ -335,7 +335,7 @@ check "P-noload: the mutant copy is found" "1" "$(git -C "$MR" grep -nE "$NOLOAD
 
 ff_reset_state; ff_pool_raw "$(ff_row ACME-301 scripts/a.sh)" "$(ff_row ACME-302 scripts/a.sh)" "# why ACME-301 listed LOCAL tier 1" "# why ACME-302 listed LOCAL tier 1"
 ff_fleet 3
-mkchain c1 "{\"key\":\"ACME-302\",\"wave\":0},{\"key\":\"ACME-399\",\"wave\":1}"
+printf '[{"name":"cA","steps":[{"key":"ACME-301","wave":0}]},{"name":"cB","steps":[{"key":"ACME-302","wave":0},{"key":"ACME-399","wave":1}]}]\n' > "$FF_B/focus-chains.json"
 ff_pool_raw "$(ff_row ACME-301 scripts/a.sh)" "$(ff_row ACME-302 scripts/b.sh)" "# why ACME-301 listed LOCAL tier 1" "# why ACME-302 listed LOCAL tier 1"
 ff_plan
 check "P-weight: at equal rank the key of the heavier chain goes first" "ACME-302 ACME-301" "$(ff_pick_keys)"
@@ -603,8 +603,10 @@ ff_plan
 has "P-deadline-formula: headroom 2 gives deadline_picks=2" "$FF_OUT" "deadline_picks=2"
 
 SAVE_B="$FF_B"; SAVE_DOC="$FF_DOC"; SAVE_MAN="$FF_MAN"; SAVE_HO="$FF_HO"; SAVE_MIRROR="$FF_MIRROR"; SAVE_LEDGER="$FF_LEDGER"; SAVE_LOCK="$FF_LOCK"; SAVE_REC="$FF_REC"
-RW="$WORK/real"; mkdir -p "$RW/mirror" "$RW/ho" "$RW/b" "$RW/git"
-FF_B="$RW/b"; FF_DOC="$RW/b/chief.md"; FF_MAN="$RW/b/chief.fleet.json"; FF_HO="$RW/ho"; FF_MIRROR="$RW/mirror"; FF_LEDGER="$RW/b/fill-ledger.jsonl"; FF_LOCK="$RW/b/.fleet-fill.lock"
+RW="$WORK/real"; mkdir -p "$RW/HIMMEL" "$RW/ho" "$RW/b" "$RW/git"
+FF_B="$RW/b"; FF_DOC="$RW/b/chief.md"; FF_MAN="$RW/b/chief.fleet.json"; FF_HO="$RW/ho"; FF_MIRROR="$RW/HIMMEL"; FF_LEDGER="$RW/b/fill-ledger.jsonl"; FF_LOCK="$RW/b/.fleet-fill.lock"
+ff_reset_state
+rm -f "$FF_MIRROR"/ACME-*.md
 KP=HIMMEL
 mkreal() {
     printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# %s: %s\n\n## Description\n\n%s\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n' "$1" "$1" "$2" "$3" > "$FF_MIRROR/$1.md"
@@ -613,18 +615,18 @@ mkreal $KP-31 "first sharer" "Edit scripts/lib/shared.sh."
 mkreal $KP-32 "second sharer" "Edit scripts/lib/shared.sh."
 mkreal $KP-33 "held by the chief" "Edit scripts/lib/s33.sh."
 mkreal $KP-34 "plain" "Edit scripts/lib/s34.sh."
-printf 'v1.0.1\tfalse\t\n' > "$RW/mirror.versions.tsv"
+printf 'v1.0.1\tfalse\t\n' > "$RW/HIMMEL.versions.tsv"
 git -C "$RW/git" init -q -b main
 git -C "$RW/git" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init
 printf '#!/usr/bin/env bash\ncase "$1 $2" in "pr list") exit 0 ;; "pr view") exit 1 ;; esac\nexit 64\n' > "$RW/gh"; chmod +x "$RW/gh"
 printf "const a=process.argv.slice(2);if(a[0]==='release'&&a[1]==='core-check')for(const k of a.slice(a.indexOf('--key')+1))console.log('NOT-CORE '+k);else process.exit(2);\n" > "$RW/jira.js"
 ff_doc_plain "pool-disposition: $KP-33 park"
 printf '{"schema":1,"workers":[]}\n' > "$FF_MAN"
+rm -f "$FF_B/fleet-control.json"
 FF_REC="$(env -i HOME="$FF_HOME" PATH="$PATH" HANDOVER_DIR="$FF_HO" USER_SLUG=tester bash "$HERE/priority.sh" path)"
 mkdir -p "$(dirname "$FF_REC")"
 mkrecord "{\"id\":\"open-track\",\"title\":\"Open\",\"waves\":[[\"$KP-31\",\"$KP-32\",\"$KP-33\",\"$KP-34\"]]}" null
-ff_reset_state
-ff_env "FILL_POOL_CMD=" "NEXT_DISPATCH_GH_CMD=$RW/gh" "NEXT_DISPATCH_GIT_DIR=$RW/git" "NEXT_DISPATCH_MAIN_REF=main" "NEXT_DISPATCH_JIRA_CLI=$RW/jira.js" \
+ff_env "FILL_POOL_CMD=" "JIRA_PROJECT_KEY=HIMMEL" "NEXT_DISPATCH_GH_CMD=$RW/gh" "NEXT_DISPATCH_GIT_DIR=$RW/git" "NEXT_DISPATCH_MAIN_REF=main" "NEXT_DISPATCH_JIRA_CLI=$RW/jira.js" \
     "NEXT_DISPATCH_BODY_CACHE=off" "HIMMEL_CORE_CHECK_BATCH=off" "NEXT_DISPATCH_NOW=1796000000" "TICKET_STATUS_STATE_DIR=$RW/ts-none" "HIMMEL_ADMISSIONS_LEDGER=$RW/ledger-none.jsonl"
 ff_plan
 check "P-realwhy: the real listing's line order is the PICK order" "$KP-31 $KP-34" "$(ff_pick_keys)"
