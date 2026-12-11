@@ -998,14 +998,14 @@ exit 0' "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
 out="$(c65_run C65_PROT=1)"
 if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub.*type\): commit-msg — '; then pass "C65 early exit 0 -> FAIL"; else fail "C65 early exit -> $(printf '%s' "$out" | grep -A1 C65)"; fi
 sed -e '2a\
-# keep the gate exit status as is' -e 's/^gate_rc=\$?$/gate_rc=$?  # cleanup; exit status is preserved/' "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
+# keep the gate exit status as is' "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
 out="$(c65_run C65_PROT=1)"
-if grepq "$out" -F 'WARN C65-git-hooks' && ! grepq "$out" -F 'FAIL C65'; then pass "C65 comments mentioning exit -> still WARN"; else fail "C65 exit comment -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+if grepq "$out" -F 'WARN C65-git-hooks' && ! grepq "$out" -F 'FAIL C65'; then pass "C65 comment mentioning exit -> still WARN"; else fail "C65 exit comment -> $(printf '%s' "$out" | grep -A1 C65)"; fi
 cp "$c65_t/commit-msg.bak" "$c65_t/r/.git/hooks/commit-msg"
 
 echo "== C65: a native hook that exits 0 right after a case arm -> FAIL naming only it (RED) =="
 sed "2a\\
-case \"\\\$1\" in origin) exit 0 ;; esac" "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
+case \"\\\$1\" in *) exit 0 ;; esac" "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
 out="$(c65_run C65_PROT=1)"
 if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub.*type\): commit-msg — '; then pass "C65 case-arm exit 0 -> FAIL"; else fail "C65 case-arm exit -> $(printf '%s' "$out" | grep -A1 C65)"; fi
 cp "$c65_t/commit-msg.bak" "$c65_t/r/.git/hooks/commit-msg"
