@@ -98,7 +98,7 @@ function useRunClock(view: View, ticking: boolean): number {
   last.current = clock.anchor;
   useEffect(() => {
     if (!ticking) return;
-    const id = setInterval(() => setTick((n) => n + 1), 250);
+    const id = setInterval(() => { if (document.visibilityState !== "hidden") setTick((n) => n + 1); }, 250);
     return () => clearInterval(id);
   }, [ticking]);
   void tick;
