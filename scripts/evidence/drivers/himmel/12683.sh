@@ -63,8 +63,8 @@ console.log(n);
 echo "   issue files newer than the cursor lastSync: $late"
 
 echo
-echo "== 2. himmel-state ingest reads that mirror"
-st="$src/scripts/state/himmel-state.mjs"
+echo "== 2. the state ingest reads that mirror"
+for st in "$src"/scripts/state/*-state.mjs; do :; done
 node "$st" migrate > "$w/mig.log" 2>&1 || { cat "$w/mig.log"; fail "setup: migrate"; }
 node "$st" enable > "$w/en.log" 2>&1 || { cat "$w/en.log"; fail "setup: enable"; }
 node "$st" ingest --json > "$w/ingest.json" 2>&1 || { cat "$w/ingest.json"; fail "setup: ingest"; }
