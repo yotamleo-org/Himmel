@@ -272,7 +272,7 @@ out=$(PR_BRANCH=../escape grant_delta); rc=$?
 assert_rc "grant rejects unsafe branch" 1 "$rc"
 out=$(CLAUDECODE=1 run cr-grant-delta 123 "$REVIEWED"); rc=$?
 assert_rc "grant refuses agent authority" 19 "$rc"
-record_review amend --branch feat/example --head "$REVIEWED" --id f1 --set verdict=disproved --reason 'negative test fixture'
+record_review amend --branch feat/example --head "$REVIEWED" --id f1 --set verdict=disproved --set reason_code=wrong --reason 'negative test fixture'
 out=$(grant_delta); rc=$?
 assert_rc "grant refuses finding later disproved" 4 "$rc"
 cat > "$TMP/repo/.git/cr-critic-scores.jsonl" <<EOF

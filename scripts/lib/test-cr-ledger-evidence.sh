@@ -44,6 +44,7 @@ write_row() {
         --verdict "$1" --fu-class hardening --fu-why no-check)
     [ -n "$2" ] && args+=(--deferred-to "$2")
     [ -n "$3" ] && args+=(--reason "$3")
+    case "$1" in disproved) args+=(--reason-code wrong) ;; deferred) args+=(--reason-code pre-existing) ;; esac
     CR_LEDGER="$LEDGER" bash "$APPEND" "${args[@]}" >/dev/null 2>"$TMP/append.err" \
         || { echo "FATAL: ledger-append refused the fixture row: $(cat "$TMP/append.err")"; exit 1; }
 }
@@ -100,7 +101,7 @@ chk f8-deferred-still-clears-on-prior-head-path  0 "$H" "$ID" "$FILE" "$LINE" "$
 fresh
 CR_LEDGER="$LEDGER" bash "$APPEND" finding --branch feat/x --head "$H" --model coderabbit-outside \
     --id cr-od-2b1a31ba0692 --severity imp --file marketplace/plugins/himmel-ops/README.md --line 80-91 \
-    --text x --verdict deferred --deferred-to ACME-9001 --fu-class hardening --fu-why no-check --reason "tracked" >/dev/null 2>&1 \
+    --text x --verdict deferred --deferred-to ACME-9001 --fu-class hardening --fu-why no-check --reason "tracked" --reason-code pre-existing >/dev/null 2>&1 \
     || { echo "FATAL: range-line fixture row refused"; exit 1; }
 chk d11-range-line-string-match-clears           0 "$H" cr-od-2b1a31ba0692 marketplace/plugins/himmel-ops/README.md 80-91
 chk d11b-range-start-only-not-cleared            1 "$H" cr-od-2b1a31ba0692 marketplace/plugins/himmel-ops/README.md 80
@@ -109,7 +110,7 @@ fresh
 FORGED="$TMP/forged.jsonl"
 CR_LEDGER="$FORGED" bash "$APPEND" finding --branch feat/x --head "$H" --model coderabbit-outside \
     --id "$ID" --severity sug --file "$FILE" --line "$LINE" --text x --verdict deferred \
-    --deferred-to ACME-9001 --fu-class hardening --fu-why no-check --reason "forged" >/dev/null 2>&1
+    --deferred-to ACME-9001 --fu-class hardening --fu-why no-check --reason "forged" --reason-code pre-existing >/dev/null 2>&1
 [ -s "$FORGED" ] || { echo "FATAL: forged ledger not written"; exit 1; }
 CR_LEDGER="$FORGED" chk d12-env-pointed-forged-ledger-ignored 1 "$H" "$ID" "$FILE" "$LINE"
 fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
