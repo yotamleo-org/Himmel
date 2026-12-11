@@ -44,8 +44,8 @@
        --reason 'adjudicated by /pr-check step 4.5'
    ```
    A `disproved` or `deferred` verdict also carries a reason code: add
-   `--set reason_code=<code>`; without one the append exits 2 and writes
-   nothing. `disproved` takes `scope-creep`, `by-design`, `pre-existing`,
+   `--set reason_code=<code>` unless the row already has one that fits. With no
+   fitting code the append exits 2 and writes nothing. `disproved` takes `scope-creep`, `by-design`, `pre-existing`,
    `wrong`, `duplicate` or `dismissed-unverified`; `deferred` takes
    `scope-creep`, `pre-existing`, `duplicate`, `polish` or `post-cap`.
    A `deferred` verdict additionally carries its ticket, its follow-up class

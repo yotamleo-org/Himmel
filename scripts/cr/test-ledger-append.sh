@@ -1813,6 +1813,17 @@ check "RC16 a different claim does not inherit" "$RC" "3"
 rc16_row rc16-verdict deferred "the loop never ends"
 OUT=$(CR_LEDGER="$RCB3" bash "$LA_REAL" finding --batch-file "$RCBF" 2>&1); RC=$?
 check "RC16 a different verdict does not inherit" "$RC" "3"
+check "RC16 and refuses for the missing code" "$(printf '%s' "$OUT" | grep -c 'rc16-verdict: a deferred verdict needs a reason_code')" "1"
+CR_LEDGER="$RCB3" bash "$LA_REAL" finding --branch b --head RH7 --model m --id rc16-reopen --severity imp --file a.sh --line 1 --verdict agreed --reason x --round 5 --text "the loop never ends" 2>/dev/null
+rc16_row rc16-stale disproved "the loop never ends"
+OUT=$(CR_LEDGER="$RCB3" bash "$LA_REAL" finding --batch-file "$RCBF" 2>&1); RC=$?
+check "RC16 a disposition reopened in a later round is not inherited" "$RC" "3"
+RCB4="$tmp/reason-code-batch4.jsonl"
+printf '{"kind":"finding","branch":"b","head":"RH8","model":"m","finding_id":"rc16-old","severity":"imp","file":"a.sh","line":1,"verdict":"deferred","reason_code":"wrong","round":4,"text":"the loop never ends"}\n' > "$RCB4"
+rc16_row rc16-legacy deferred "the loop never ends"
+CR_LEDGER="$RCB4" bash "$LA_REAL" finding --batch-file "$RCBF" 2>/dev/null; RC=$?
+check "RC16 a legacy row with a code that does not fit is still re-raised" "$RC" "0"
+check "RC16 and its bad code is not copied" "$(grep '"finding_id":"rc16-legacy"' "$RCB4" | grep -c reason_code)" "0"
 CR_LEDGER="$RCL" bash "$LA_REAL" finding --branch b --head RH6 --model m --id rc-17 --severity imp --file a.sh --line 1 --verdict disproved --reason-code wrong --reason x 2>/dev/null
 run_la "$RCL" amend --head RH6 --id rc-17 --set verdict=deferred --set deferred_to=ACME-1 --set fu_class=polish --set class=new:rc-test --reason x
 check "RC17 an earlier code that does not fit the new verdict is refused" "$RC" "2"

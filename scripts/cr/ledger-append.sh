@@ -1190,15 +1190,18 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
       }
 
       if(!rec.reason_code&&needsReasonCode(String(spec.verdict||""))){
+        const sameKind=(r)=>(r.artifact||"diff")===artifact&&(r.perspective||"off")===perspective;
+        const lastRuled=(o)=>parsed.reduce((at,a,i)=>a===o||(a.kind==="amend"&&a.set&&a.set.verdict
+            &&a.finding_id===o.finding_id&&headsMatch(a.target_head,o.head)&&sameKind(a))?i:at,-1);
         const earlier=spec.disposition_round&&rec.fingerprint&&parsed.filter(o=>o.kind==="finding"&&o.branch===spec.branch
-            &&(o.artifact||"diff")===artifact&&(o.perspective||"off")===perspective
-            &&(o.fingerprint||(o.text&&findingFingerprint(o.model,o.file,o.text)))===rec.fingerprint)
-          .map(o=>effective(o,spec.branch)).filter(o=>o.verdict===spec.verdict).pop();
-        if(!earlier){
+            &&sameKind(o)&&(o.fingerprint||(o.text&&findingFingerprint(o.model,o.file,o.text)))===rec.fingerprint)
+          .sort((a,b)=>lastRuled(a)-lastRuled(b))
+          .map(o=>effective(o,spec.branch)).filter(o=>o.verdict).pop();
+        if(!earlier||earlier.verdict!==spec.verdict){
           process.stderr.write("ledger-append.sh: batch row "+sid+": "+missingReasonCode(String(spec.verdict))+" - refusing this row.\n");
           anyFail=true; continue;
         }
-        if(earlier.reason_code) rec.reason_code=earlier.reason_code;
+        if(earlier.reason_code&&!reasonCodeError(earlier.reason_code,String(spec.verdict))) rec.reason_code=earlier.reason_code;
       }
 
       const priorMatches=parsed.filter(o=>keyRow(o)||keyRow(effective(o,spec.branch)));
