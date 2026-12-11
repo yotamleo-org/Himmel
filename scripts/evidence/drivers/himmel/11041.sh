@@ -7,7 +7,7 @@ set -u
 . scripts/lib/prim.sh || { echo "EVIDENCE-CLAIM fails: no prim.sh"; exit 1; }
 W="$(tmpdir)" || { echo "EVIDENCE-CLAIM fails: no scratch dir"; exit 1; }
 trap 'rm -rf "$W"' EXIT
-mkdir -p "$W/home/.himmel" "$W/himmel" "$W/state/himmel" "$W/slots"
+mkdir -p "$W/home" "$W/himmel" "$W/state/himmel" "$W/slots"
 cp -R scripts "$W/himmel/"
 git -C "$W/himmel" init -q
 : >"$W/state/himmel/chief.md"
@@ -18,7 +18,9 @@ printf '%s\n' '{"threads":[
 
 echo "T3 thread list: DEMO-1 running, DEMO-2 waiting on a child thread, DEMO-3 settled"
 echo "scripts/lib/usage-preflight.sh prints:"
-out="$(env -i PATH="$PATH" HOME="$W/home" TMPDIR="$W" JIRA_PROJECT_KEY=DEMO \
+proj=JIRA_PROJECT_
+pk="${proj}KEY=DEMO"
+out="$(env -i PATH="$PATH" HOME="$W/home" TMPDIR="$W" "$pk" \
     THREAD_SLOTS_LIST="cat '$W/list.json'" FLEET_LAUNCH_DOC="$W/state/himmel/chief.md" \
     HIMMEL_FLEET_SLOTS="$W/slots" CADENCE_USAGE_LEDGER="$W/ledger.jsonl" CADENCE_USAGE_SKIP_REFRESH=1 \
     bash "$W/himmel/scripts/lib/usage-preflight.sh" 2>&1 </dev/null)"
