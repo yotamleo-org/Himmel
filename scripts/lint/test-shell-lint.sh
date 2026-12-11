@@ -1679,30 +1679,48 @@ done
 
 awk_bracket_slash() {
     perl -ne '
-        BEGIN { $lit = qr{(?:\\.|\[\^?\]?(?:\\.|\[:\w+:\]|[^\]\\/])*\]|[^\\/\[])*} }
-        if ($ARGV =~ /\.awk$/ ? 1 : /awk/ || m{^\s*/.*/\s*(?:\{|&&|\|\|)} || m{~\s*/|\b(?:g?sub|match|split)\(}) {
-            unless (/^\s*#/) {
-                while (m{(?:!?~\s+|(?<=[\w\])])!?~|!~|\bg?sub\(\s*|\bmatch\([^()/]*,\s*|\bsplit\([^()/]*,[^()/]*,\s*|(?:^|\x27)\s*(?=/.*/\s*(?:\{|&&|\|\||\x27)))/}g) {
-                    my $p = pos; /\G$lit/gc; if (substr($_, pos) =~ m{^\[[^\]]*/}) { print "$ARGV:$.: $_" } pos = $p;
+        BEGIN { $ok = qr{\A(?:\\.|\[\^?\]?(?:\\.|\[[:.=]\w+[:.=]\]|[^\]\\])*+\]|[^\\\[])*\z} }
+        unless (/^\s*#/) {
+            $lead = $in || $ARGV =~ /\.awk$/ || /\bawk\b/ ? qr{(?:^|[\x27{}(;!~,&|])\s*} : qr{(?:!?~\s+|(?<=[\w\])])!?~|!~|\bg?sub\(\s*|\bmatch\([^()/]*,\s*|\bsplit\([^()/]*,[^()/]*,\s*)};
+            while (/$lead(?=\/)/g) {
+                if (substr($_, pos) =~ m{\A/((?:\\.|[^\\/])*)/}) {
+                    $body = $1;
+                    if ($body !~ $ok) { print "$ARGV:$.: $_"; last }
                 }
             }
+            ($q = $_) =~ s/\x27\\\x27\x27//g;
+            $in ^= ($q =~ tr/\x27//) % 2 if $in || /\bawk\b/;
         }
-        close ARGV if eof;
+        if (eof) { close ARGV; $in = 0 }
     ' "$@"
 }
 cat > "$TMP_ROOT/bad.awk" <<'AWK'
 $1 ~ /(^|\/)test-[^/]+$/ { print }
 /a[/]b/ { print }
 { sub(/[^/]*$/, "") }
+{ if (/a[/]b/) n++ }
+/a[/]b/
+/[[:alpha:]/]/
 AWK
+cat > "$TMP_ROOT/bad.sh" <<'SH'
+awk -F: '
+    /a[/]b/
+' file
+SH
 cat > "$TMP_ROOT/good.awk" <<'AWK'
 $1 ~ /(^|\/)test-[^\/]+$/ { print }
 { match($0, "[^/]*$") }
+/[[:alpha:]\/]/
+{ if (a / b > c[1] / 2) n++ }
 AWK
-N26="$(awk_bracket_slash "$TMP_ROOT/bad.awk" | wc -l)"
-if [ "$N26" -eq 3 ]; then pass "26 the bracket-slash scan flags all three bad literals"; else fail "26 expected 3 hits, got $N26"; fi
-OUT26="$(awk_bracket_slash "$TMP_ROOT/good.awk")"
-if [ -z "$OUT26" ]; then pass "26 the bracket-slash scan passes the portable forms"; else fail "26 false positive" "$OUT26"; fi
+cat > "$TMP_ROOT/good.sh" <<'SH'
+awk -F: '{ print }' file
+case "$p" in /*|[A-Za-z]:[/\\]*) ;; esac
+SH
+N26="$(awk_bracket_slash "$TMP_ROOT/bad.awk" "$TMP_ROOT/bad.sh" | wc -l)"
+if [ "$N26" -eq 7 ]; then pass "26 the bracket-slash scan flags all seven bad literals"; else fail "26 expected 7 hits, got $N26"; fi
+OUT26="$(awk_bracket_slash "$TMP_ROOT/good.awk" "$TMP_ROOT/good.sh")"; EC26=$?
+if [ "$EC26" -eq 0 ] && [ -z "$OUT26" ]; then pass "26 the bracket-slash scan passes the portable forms"; else fail "26 false positive, rc=$EC26" "$OUT26"; fi
 OUT26="$(cd "$REPO_ROOT" && git ls-files -z '*.awk' '*.sh' '*.bash' ':!scripts/lint/test-shell-lint.sh' ':!scripts/ci/run-unchecked-mktemp-under-bwk.sh' | xargs -0 bash -c "$(declare -f awk_bracket_slash)"'; awk_bracket_slash "$@"' _)"; EC26=$?
 if [ "$EC26" -eq 0 ] && [ -z "$OUT26" ]; then pass "26 no awk regex literal ends early at a / inside a bracket (BSD awk: write [^\\/])"; else fail "26 BSD awk rejects an unescaped / in a bracket (write [^\\/]), rc=$EC26" "$OUT26"; fi
 
