@@ -902,8 +902,16 @@ expect_eq "CX7 no relay copy of a codex profile instance" "$(jq -r '.providerIns
 expect_ok "CX7 the skip is named" grep -q "skip relay copy of 'codex_design'" <<<"$out"
 fresh_as
 jq -n '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:{homePath:"/data/own-root/design"}}}}' > "$AS"
-out="$(codex_run CSTUB_LIST=)"
+out="$(codex_run CSTUB_LIST=design)"; rc=$?
+expect_eq "CX7 a listed profile with a custom root: rc 0" "$rc" 0
 expect_eq "CX7 a custom profile root gets no relay copy either" "$(jq -r '.providerInstances | has("codex_design_relay")' "$AS")" false
+expect_ok "CX7 the custom-root skip is named" grep -q "skip relay copy of 'codex_design'" <<<"$out"
+fresh_as
+set_cfg '{"t3":{"relay_instances":["codex_work"]}}'
+jq -n '{providerInstances:{codex_work:{driver:"codex",enabled:true,config:{homePath:"/data/own-root/work"}}}}' > "$AS"
+out="$(codex_run CSTUB_LIST=design)"; rc=$?
+expect_eq "CX7 a standalone codex_work with a custom home: rc 0" "$rc" 0
+expect_eq "CX7 an unlisted codex_work keeps its relay copy" "$(jq -r '.providerInstances | has("codex_work_relay")' "$AS")" true
 rm -f "$CFG"
 for args in '--dangerously-bypass-approvals-and-sandbox' '--dangerously-bypass-hook-trust' '-c sandbox_mode=danger-full-access' '-c sandbox_mode="danger-full-access"' "-c 'sandbox_mode=\"danger-full-access\"'"; do
     jq -n --arg a "$args" '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:{homePath:"/h",launchArgs:$a}}}}' > "$AS"

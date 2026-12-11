@@ -176,11 +176,12 @@ prepare() {
         valid_name "$n" || die 2 "profile '$p': bad skill name '$n'"
         [ -f "$d/$n/SKILL.md" ] || { grep -qF "$d" "$out/nofetch" && continue; die 2 "profile '$p': $d/$n has no SKILL.md"; }
         fence_check "$d/$n"
-        if [ -n "$(find "$d/$n/" -type l 2>/dev/null | head -n 1)" ]; then
+        mkdir -p "$out/skills/$n" || die 2 "cannot stage $out/skills/$n"
+        cp -RP "$d/$n/." "$out/skills/$n/" || die 2 "cannot copy $d/$n"
+        if [ -n "$(find "$out/skills/$n/" -type l 2>/dev/null | head -n 1)" ]; then
             echo "codex-profiles: REFUSED - the skill $d/$n holds a symlink; a copy would follow it out of the skill" >&2
             exit 3
         fi
-        cp -RL "$d/$n" "$out/skills/$n" || die 2 "cannot copy $d/$n"
         rewrite_roots "$out/skills/$n" "$n" "$home"
         printf '%s\n' "$n" >> "$out/names"
     done < "$out/pairs"  # read-sink-ok: scratch pairs file under $WORK
@@ -269,7 +270,7 @@ apply_profile() {
         n="$(basename "$e")"
         if [ -L "$e" ]; then
             t="$BASE_HOME/skills/$n"
-            if [ "$(readlink "$e")" != "$t" ] || [ ! -e "$e" ] || grep -qxF -- "$n" "$out/names"; then rm -f "$e"; echo "REMOVED link $e"; fi
+            if [ "$(readlink "$e")" != "$t" ] || [ ! -e "$e" ] || grep -qxF -- "$n" "$out/names"; then rm -f "$e" || die 2 "cannot remove $e"; echo "REMOVED link $e"; fi
         elif ! grep -qxF -- "$n" "$out/names"; then
             rm -rf "${e:?}" || die 2 "cannot remove $e"
             echo "REMOVED $e"
@@ -286,7 +287,8 @@ $(base_skill_entries "$p")
 EOF
     for l in $BASE_LINKS; do
         if [ ! -e "$BASE_HOME/$l" ] && [ ! -L "$BASE_HOME/$l" ]; then
-            if [ -L "$home/$l" ]; then rm -f "$home/$l"; echo "REMOVED link $home/$l"; fi
+            if [ -L "$home/$l" ]; then rm -f "$home/$l" || die 2 "cannot remove $home/$l"; echo "REMOVED link $home/$l"
+            elif [ -e "$home/$l" ]; then die 2 "$home/$l is in the profile home but not in the base home; remove it by hand"; fi
             continue
         fi
         if [ -L "$home/$l" ] && [ "$(readlink "$home/$l")" = "$BASE_HOME/$l" ]; then continue; fi
@@ -320,7 +322,7 @@ run_codex_list() {
 }
 
 run_smoke() {
-    local p id home out why shadow e hid text n miss only leaked t settings adapter payload dec nsrv nbin k c hook_extra
+    local lrc brc p id home out why shadow e hid text n miss only leaked t settings adapter payload dec nsrv nbin k c hook_extra
     SMOKE_RC=0
     # shellcheck source=../lib/timeout-bin.sh
     . "$HERE/../lib/timeout-bin.sh"
@@ -343,7 +345,7 @@ run_smoke() {
                 case "$n" in auth.json|auth.lock|models_cache*.json|log|memories|tmp) continue ;; esac
                 ln -s "$home/$n" "$shadow/$n"
             done
-            run_codex_list "$shadow" "$REPO_ROOT" "$WORK/$p.list"
+            run_codex_list "$shadow" "$REPO_ROOT" "$WORK/$p.list"; lrc=$?
             text="$(skill_list_text "$WORK/$p.list.json")"
             miss=""; n=0
             while IFS= read -r e; do
@@ -360,8 +362,8 @@ run_smoke() {
                     printf '%s\n' "$text" | grep -qF -- "$e:" || hid="$hid $e"
                 done
             fi
-            if ! jq -e . "$WORK/$p.list.json" >/dev/null 2>&1; then
-                smoke_line FAIL skills "codex debug prompt-input printed nothing: $(head -c 300 "$WORK/$p.list.err")"
+            if [ "$lrc" != 0 ] || ! jq -e . "$WORK/$p.list.json" >/dev/null 2>&1; then
+                smoke_line FAIL skills "codex debug prompt-input failed (rc $lrc) or printed nothing: $(head -c 300 "$WORK/$p.list.err")"
             elif cat "$WORK/$p.list.json" "$WORK/$p.list.err" | grep -qiE 'skills context budget|host skills.*omitted'; then
                 smoke_line FAIL skills "the skill list carries a budget-omission warning (skills context budget was exceeded); fewer skills must fit"
             elif [ -n "$miss" ]; then
@@ -377,13 +379,13 @@ run_smoke() {
                 [ -e "$BASE_HOME/skills/$e" ] || [ -e "$HOME/.agents/skills/$e" ] || only="$only $(listed_name "$home/skills/$e")"
             done < "$out/names"  # read-sink-ok: scratch names file under $WORK
             mkdir -p "$WORK/empty"
-            run_codex_list "$BASE_HOME" "$WORK/empty" "$WORK/$p.base"
+            run_codex_list "$BASE_HOME" "$WORK/empty" "$WORK/$p.base"; brc=$?
             text="$(skill_list_text "$WORK/$p.base.json")"
             leaked=""
             for e in $only; do
                 printf '%s\n' "$text" | grep -qF -- "- $e:" && leaked="$leaked $e"
             done
-            if ! jq -e . "$WORK/$p.base.json" >/dev/null 2>&1; then smoke_line FAIL isolation "the default codex home rendered no skill list"
+            if [ "$brc" != 0 ] || ! jq -e . "$WORK/$p.base.json" >/dev/null 2>&1; then smoke_line FAIL isolation "the default codex home rendered no skill list (rc $brc)"
             elif [ -n "$leaked" ]; then smoke_line FAIL isolation "the default codex home lists profile-only skills:$leaked"
             else smoke_line PASS isolation "the default codex home lists none of the $(printf '%s' "$only" | wc -w | tr -d ' ') profile-only skills"; fi
         fi
@@ -400,7 +402,7 @@ run_smoke() {
             else smoke_line FAIL auth "a control read of the shadow auth.json was not denied (decision: ${dec:-none})"; fi
         fi
         settings="$T3_HOME/userdata/settings.json"
-        if [ -f "$settings" ] && jq -e --arg i "$id" --arg h "$home" --arg a "$(launch_args "$p")" '(.providerInstances // {})[$i] | type == "object" and (.enabled != false) and (.config.homePath == $h) and ((.config.launchArgs // "") == $a)' "$settings" >/dev/null 2>&1; then
+        if [ -f "$settings" ] && jq -e --arg i "$id" --arg h "$home" --arg a "$(launch_args "$p")" '(.providerInstances // {})[$i] | type == "object" and (.enabled != false) and (.config.homePath == $h) and ((.config | if has("launchArgs") then .launchArgs else "" end) == $a)' "$settings" >/dev/null 2>&1; then
             smoke_line PASS instance "$id is an enabled T3 instance with homePath $home and the profile's launchArgs"
         else
             smoke_line FAIL instance "T3's settings has no enabled $id with homePath $home and the profile's launchArgs (run: bash scripts/t3/provider-instances.sh --apply --settings-file <settings.json>; an existing entry is never edited, so remove a stale one first)"

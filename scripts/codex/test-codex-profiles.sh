@@ -247,9 +247,19 @@ expect_ok "9 smoke names the missing skill" grep -q "^FAIL skills.*a1" <<<"$out"
 out="$(STUB_BUDGET=1 PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
 expect_eq "9 smoke exits 1 on a budget-omission warning" "$rc" 1
 expect_ok "9 smoke names the budget warning" grep -q "^FAIL skills.*budget" <<<"$out"
-mkdir -p "$T/bin2"; printf '#!/usr/bin/env bash\nexit 0\n' > "$T/bin2/true"
-out="$(PATH="$T/bin2:$(dirname "$(command -v jq)"):/usr/bin:/bin" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
+mkdir -p "$T/bin3"
+for dir in /usr/bin /bin; do
+    for tp in "$dir"/*; do
+        [ -x "$tp" ] || continue
+        tool="$(basename "$tp")"
+        [ "$tool" != codex ] || continue
+        [ -e "$T/bin3/$tool" ] || ln -s "$tp" "$T/bin3/$tool"
+    done
+done
+tp="$(command -v jq)"; [ -e "$T/bin3/jq" ] || ln -s "$tp" "$T/bin3/jq"
+out="$(PATH="$T/bin3" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
 expect_eq "9 smoke without a codex binary exits 1" "$rc" 1
+expect_ok "9 smoke names the missing codex binary" grep -q "^FAIL skills: no codex binary" <<<"$out"
 jq -n --arg h "$H" '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:{homePath:$h,launchArgs:"-c old=1"}}}}' > "$T3CODE_HOME/userdata/settings.json"
 out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
 expect_eq "9 smoke with a stale launchArgs exits 1" "$rc" 1
@@ -280,6 +290,17 @@ expect_eq "10 a skill holding a symlink exits 3" "$rc" 3
 expect_ok "10 the refusal names the symlink" grep -q "holds a symlink" "$T/sl.err"
 expect_ok "10 nothing was written" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT"
 rm "$T/plug/a/skills/a1/link"
+
+fresh
+bash "$CP" --apply --profile design >/dev/null 2>&1
+mv "$CODEX_HOME/hooks.json" "$T/hooks.keep"
+bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "11 apply drops the link when the base lost the file" "$?" 0
+expect_ok "11 and the link is gone" test ! -e "$H/hooks.json" -a ! -L "$H/hooks.json"
+printf 'own\n' > "$H/hooks.json"
+bash "$CP" --apply --profile design >/dev/null 2>"$T/rf.err"; expect_eq "11 apply refuses a real hooks.json the base lacks: rc 2" "$?" 2
+expect_ok "11 and names it" grep -q "not in the base home" "$T/rf.err"
+bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "11 and check agrees: rc 1" "$?" 1
+rm -f "$H/hooks.json"; mv "$T/hooks.keep" "$CODEX_HOME/hooks.json"
 
 fresh
 bash "$CP" --apply --profile design >/dev/null 2>&1

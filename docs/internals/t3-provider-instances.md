@@ -116,7 +116,7 @@ the two fields taken from `codex-profiles.sh --instance <p>` (the profile home, 
 servers). The outcome table is the Antigravity one: `NOT OK` adds nothing and says to run
 `bash scripts/codex/codex-profiles.sh --apply --profile <p>`; any other outcome, or a failed `--list` or
 `--instance`, writes nothing and exits 2. An existing `codex_<p>` is never edited, the built-in `codex`
-never gets an entry, and a Codex profile instance gets no `_relay` copy. Any instance's `launchArgs`
+never gets an entry, and a `codex_<p>` that `--list` names gets no `_relay` copy (a standalone `codex_*` instance keeps its relay copy). Any instance's `launchArgs`
 carrying `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `--yolo`,
 `sandbox_mode="danger-full-access"` or `approval_policy=never` exits 3 with nothing written. Seam:
 `T3_PI_CODEX_PROFILES`. See `docs/internals/codex-profiles.md`.

@@ -140,6 +140,7 @@ for p in $AGY_LIST; do
 done
 CODEX_SCRIPT="${T3_PI_CODEX_PROFILES:-$HERE/../codex/codex-profiles.sh}"
 CODEX_ADD='{}'
+CODEX_IDS='[]'
 if ! CODEX_LIST="$(bash "$CODEX_SCRIPT" --list 2>"$WORK/codex.err")"; then
     cat "$WORK/codex.err" >&2
     die 2 "$CODEX_SCRIPT --list failed; nothing written"
@@ -150,6 +151,7 @@ for p in $CODEX_LIST; do
         echo "provider-instances: skip denied Codex role '$p'" >&2
         continue
     fi
+    CODEX_IDS="$(printf '%s' "$CODEX_IDS" | jq -c --arg i "codex_$p" '. + [$i]')" || die 2 "jq failed"
     codex_have="$(jq -r --arg i "codex_$p" '(.providerInstances // {}) | has($i)' "$FILE")" || die 2 "jq failed"
     codex_out="$(bash "$CODEX_SCRIPT" --check --profile "$p" 2>"$WORK/codex.err")"; codex_rc=$?
     codex_first="${codex_out%%$'\n'*}"
@@ -293,13 +295,13 @@ if [ -f "$CFG" ]; then
     RELAY="$(jq -c '(.t3.relay_instances // []) | if type == "array" then map(select(type == "string")) else [] end' "$CFG" 2>/dev/null)" \
         || { echo "provider-instances: warning: $CFG is not readable; no relay copies" >&2; RELAY='[]'; }
 fi
-RELAY_PLAN="$(printf '%s' "$NEW" | jq -r --argjson ids "$RELAY" --arg bi "${T3_PI_BUILTIN_RELAY:-0}" --arg denied "$DENIED_ID" '
+RELAY_PLAN="$(printf '%s' "$NEW" | jq -r --argjson ids "$RELAY" --argjson cx "$CODEX_IDS" --arg bi "${T3_PI_BUILTIN_RELAY:-0}" --arg denied "$DENIED_ID" '
   (.providerInstances // {}) as $pi
   | $ids[] | if (test("^[A-Za-z0-9._-]+$") | not) or endswith("_relay") then "unknown\t" + (gsub("[^A-Za-z0-9._-]"; "?"))
              elif test($denied; "i") or test("^claudeAgent_maintainer-"; "i")
                   or ((($pi[.] | objects | .config | objects | .launchArgs | strings | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | select(test("^maintainer-.*\\.json$"; "i"))] | length) // 0) > 0) then "skip-denied\t" + .
              elif test("^(antigravity|agy)_"; "i") or (. != "antigravity" and (($pi[.] | if type == "object" then .driver else null end) == "antigravity")) then "skip-agy\t" + .
-             elif test("^codex_"; "i") and (($pi[.] | type) == "object") and ($pi[.].driver == "codex") and (($pi[.].config.homePath // "") != "") then "skip-codex\t" + .
+             elif test("^codex_"; "i") and (($pi[.] | type) == "object") and ($pi[.].driver == "codex") and (. as $rid | ($cx | index($rid)) != null) then "skip-codex\t" + .
              elif ($pi[.] | type) == "object" then "copy\t" + .
              elif . == "codex" then (if $bi == "1" then "copy\t" + . else "skip-builtin\t" + . end)
              else "unknown\t" + . end')" || die 2 "relay plan failed"

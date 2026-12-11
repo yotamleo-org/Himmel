@@ -59,6 +59,7 @@ it is not fetched; `--apply` here refuses (rc 2) and `--check` says `pinned skil
 - `--dry-run` (default): home, skill names and `launchArgs` per profile; writes nothing.
 - `--apply`: builds the home as above. Idempotent (`UNCHANGED` lines). Removes a stale generated skill
   and a dangling or stale link; never touches anything outside the profile home or edits `config.toml`.
+  Refuses (rc 2) a real `config.toml` or `hooks.json` in the home that the base home lacks.
   The profile's `skills/` directory is generated: a skill added to it by hand is removed on the next
   `--apply`. Put your own skills in `~/.codex/skills`, which every profile links.
 - `--check`: `OK codex_<p>` and rc 0, or `NOT OK codex_<p>; <reason>...` and rc 1 (a skill missing or
@@ -76,7 +77,7 @@ it is not fetched; `--apply` here refuses (rc 2) and `--check` says `pinned skil
 
 rc 0 ok; 1 `--check` or `--smoke` not satisfied; 2 usage, malformed registry, failed resolve, unfetched
 pin on `--apply`; 3 a skill directory under `~/.codex`, the T3 `providers/codex` state or the profile
-root, or a skill that holds a symlink (nothing written); 96 seam guard refusal.
+root, or a skill that holds a symlink (checked on the staged copy; nothing reaches the profile root); 96 seam guard refusal.
 
 Seams (tests; registered in `scripts/chokepoints.json`): `T3_CP_REGISTRY`, `T3_CP_AGY_PROFILES`,
 `HIMMEL_CODEX_PROFILE_ROOT`. `CODEX_HOME` and `T3CODE_HOME` move the base home and the T3 home.
@@ -86,7 +87,7 @@ Seams (tests; registered in `scripts/chokepoints.json`): `T3_CP_REGISTRY`, `T3_C
 `scripts/t3/provider-instances.sh` calls `codex-profiles.sh --list`, then `--check --profile <p>` for each
 name. On `OK codex_<p>` and rc 0 it adds `codex_<p>` with `{"driver":"codex","enabled":true,
 "config":{"homePath":...,"launchArgs":...}}` from `--instance <p>`; an existing entry is never edited,
-and no `_relay` copy is made. `NOT OK` adds nothing and says to run `--apply`; any other outcome writes
+and no `_relay` copy is made of a profile `--list` names. `NOT OK` adds nothing and says to run `--apply`; any other outcome writes
 nothing and exits 2. Its bypass scan refuses (rc 3, nothing written) any instance whose `launchArgs`
 carry `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `--yolo`,
 `sandbox_mode="danger-full-access"` (quoted or not) or `approval_policy=never`.
