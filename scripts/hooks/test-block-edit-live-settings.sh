@@ -152,7 +152,7 @@ mkdir -p "$SANDBOX/broken/.claude"
 printf 'gitdir: %s\n' "$SANDBOX/gone" > "$SANDBOX/broken/.git"
 assert_rc "F8 marked foreign: a checkout git cannot read keeps the strict reading" 2 \
     "$(bash_rc_of "$SANDBOX/broken" 'echo {} > .claude/settings.json' HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
-mkdir -p "$SANDBOX/linked"
+mkrepo "$SANDBOX/linked"
 ln -s "$FAKEHOME/.claude" "$SANDBOX/linked/.claude"
 assert_rc "F7 marked foreign: a .claude symlinked to the user's still denies" 2 \
     "$(bash_rc_of "$SANDBOX/linked" 'echo {} > .claude/settings.json' HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"

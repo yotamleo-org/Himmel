@@ -1720,6 +1720,8 @@ for c in 'touch "x /../../.agents/y"' "touch .agents/x $T3CODE_HOME/userdata/pro
     'touch "a dir"/.agents/x' "touch --reference=$HOME/.agents .agents/x" 'cd ../home && touch .agents/x' 'pushd .. && touch .agents/x' 'eval "cd .."; touch .agents/x'; do
     assert_deny "foreign: stays refused: $c" "self-protect" "$(make_pre run_command "$(cmd_args "$c")" "$OTHER_REPO")"
 done
+assert_deny "foreign: a folder git cannot read as a checkout keeps the .agents refusal" "self-protect" \
+    "$(make_pre run_command "$(cmd_args 'touch .agents/x')" "$SCRATCH")"
 assert_deny "Himmel unchanged: run_command naming a project .agents is still refused" "self-protect" \
     "$(make_pre run_command "$(cmd_args 'touch .agents/x')" "$WT_REPO")" HIMMEL_ANTIGRAVITY_FOREIGN=1
 assert_deny "Himmel unchanged: edit_file on the primary checkout's settings is still refused" "" \
