@@ -47,6 +47,7 @@ scripts/handover/resume.sh
 scripts/himmel-doctor.sh
 scripts/himmelctl/bin.js
 scripts/himmelctl/lib/adopter-profile.js
+scripts/himmelctl/lib/candidates.js
 scripts/himmelctl/tbd-delta.json
 scripts/install/capture-operator-profile.mjs
 scripts/install/uninstall-manifest.tsv
