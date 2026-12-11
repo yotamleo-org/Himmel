@@ -488,8 +488,8 @@ eq "archive: a corrupt archive generation fails eval-compare closed (exit 2)" "$
 has "archive: the failure names the archive problem" "$out" "unreadable"
 out="$(python3 "$CMP" qmd-quality --ledger "$E" --thresholds "$TH" --no-include-archives 2>&1)"; rc=$?
 eq "archive: --no-include-archives still reads the hot rows past a corrupt archive (exit 0)" "$rc" "0"
-has "archive: that hot-only compare names a candidate and a baseline" "$out" "candidate "
-has "archive: that hot-only compare names a baseline" "$out" "vs baseline "
+eq "archive: that hot-only compare names a candidate run id" "$(printf '%s' "$out" | grep -Ec 'candidate [^ ]+ \(')" "1"
+eq "archive: that hot-only compare names a baseline run id" "$(printf '%s' "$out" | grep -Ec 'vs baseline [^ ]+')" "1"
 else
   echo "SKIP archive tests: node or zstd not on PATH"
 fi
