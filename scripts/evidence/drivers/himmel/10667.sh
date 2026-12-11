@@ -43,7 +43,7 @@ sb="$w/sandbox"
 adopt "$sb" || fail "setup: adopt.sh failed"
 wt="$w/sandbox-wt"
 git -C "$sb" worktree add -q -b wt "$wt" || fail "setup: worktree"
-bash "$src/scripts/lib/seed-worktree-local.sh" "$sb" "$wt" > /dev/null || fail "setup: seed worktree"
+bash "$src/scripts/lib/seed-worktree-local.sh" "$sb" "$wt" > /dev/null 2>&1 || fail "setup: seed worktree"
 for d in "$sb" "$wt"; do
     jq '.permissions.allow = ["Bash(ls:*)"]' "$d/.claude/settings.local.json" > "$w/l.json" && cp "$w/l.json" "$d/.claude/settings.local.json"
 done
