@@ -840,7 +840,7 @@ echo "T32: every run appends a ledger row with extract and changed counts; a res
 run32() {
   local msg="$2" corpus="$WS/c$1" bin="$WS/bin$1"
   mkdir -p "$corpus/graphify-out" "$bin"
-  printf '%s\n' "$(date -u +%s)" > "$corpus/graphify-out/.ast-forced-at"
+  [ "${3:-}" = forced ] || printf '%s\n' "$(date -u +%s)" > "$corpus/graphify-out/.ast-forced-at"
   printf '#!/usr/bin/env bash\necho %q\nexit 0\n' "$msg" > "$bin/graphify"
   chmod +x "$bin/graphify"
   PATH="$bin:$PATH" bash "$SCRIPT" "$corpus" >/dev/null 2>&1 || { echo "UPDATE-FAILED"; return 1; }
@@ -860,6 +860,17 @@ grep -qF '"extract":0,"changed":0,"scanned":120' <<<"$row32c" && grep -qF '"reas
 row32d=$(run32 35 "[graphify watch] No relevant changes; graphify-out left untouched.")
 grep -qF '"extract":0,"changed":0,"scanned":null' <<<"$row32d" && grep -qF '"reason":null' <<<"$row32d" \
   && pass "T32 graphify's unchanged-inputs fast path records extract=0 changed=0 scanned=null" || fail "T32 fast-path row: '$row32d'"
+row32e=$(run32 36 "  AST cache: 5/8 files served from cache (62%); 3 to extract" forced)
+grep -qF '"forced":true,"extract":3,"changed":3,"scanned":8' <<<"$row32e" && grep -qF '"reason":null' <<<"$row32e" \
+  && pass "T32 a forced run records extract=3 changed=3 scanned=8 from graphify's AST-cache line" \
+  || fail "T32 forced row: '$row32e'"
+row32f=$(run32 37 "$(printf '%s\n%s' '[graphify watch] JS/TS resolution inputs changed; rebuilding the full code graph.' '  AST cache: 2/3 files served from cache (66%); 1 to extract')")
+grep -qF '"extract":1,"changed":1,"scanned":3' <<<"$row32f" && grep -qF '"reason":"js-resolution-inputs"' <<<"$row32f" \
+  && pass "T32 a resolution-input rebuild keeps its reason tag and records the AST-cache counts" \
+  || fail "T32 resolution-input counts row: '$row32f'"
+tmp32="$WS/tmp32"; mkdir -p "$tmp32"
+TMPDIR="$tmp32" run32 38 "[graphify watch] No relevant changes; graphify-out left untouched." >/dev/null
+[ -z "$(ls -A "$tmp32")" ] && pass "T32 the graphify-output temp file is removed after a run" || fail "T32 left in TMPDIR: $(ls "$tmp32")"
 
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
 echo "ALL PASS"
