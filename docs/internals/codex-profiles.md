@@ -90,7 +90,7 @@ Seam: `T3_PI_CODEX_PROFILES`.
 
 ## Station setup (until a himmel-update step provisions it)
 
-```
+```bash
 bash scripts/t3/antigravity-profiles.sh --apply --profile design     # fetches pinned skills, once
 bash scripts/t3/antigravity-profiles.sh --apply --profile creative
 bash scripts/codex/codex-profiles.sh --apply
