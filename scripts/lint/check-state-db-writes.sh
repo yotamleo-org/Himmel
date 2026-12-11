@@ -72,7 +72,7 @@ EOF
     exit 0
 fi
 
-telemetry_opens() {
+db_opens() {
     python3 - "$root/$1" "$1" "$2" "$3" <<'PYTHON'
 import re
 import sys
@@ -169,7 +169,7 @@ while IFS= read -r rel; do
         scripts/telemetry/*) ;;
         *)
             if grep -qE "$TELEMETRY_RE|$TELEMETRY_API_RE" "$root/$rel"; then
-                if ! hits="$(telemetry_opens "$rel" TELEMETRY-DB-WRITE "$TELEMETRY_RE")"; then
+                if ! hits="$(db_opens "$rel" TELEMETRY-DB-WRITE "$TELEMETRY_RE")"; then
                     echo "TELEMETRY-DB-WRITE scan failed: $rel" >&2; rc=1
                 elif [ -n "$hits" ]; then printf '%s\n' "$hits"; rc=1; fi
             fi ;;
@@ -196,13 +196,12 @@ STATE-DB-WRITE $rel:$n $form"
 $(grep -nE "$NAME_RE" "$root/$rel" 2>/dev/null)
 EOF
     if grep -qE "$NAME_RE" "$root/$rel" && case "$rel" in scripts/*/test-*|scripts/test-*) false ;; esac; then
-        if ! hits="$(telemetry_opens "$rel" STATE-DB-WRITE "$NAME_RE")"; then
+        if ! hits="$(db_opens "$rel" STATE-DB-WRITE "$NAME_RE")"; then
             echo "STATE-DB-WRITE scan failed: $rel" >&2; rc=1
         else state_hits="$state_hits
 $hits"; fi
     fi
-    state_hits="$(printf '%s\n' "$state_hits" | grep . | sort -u)"
-    if [ -n "$state_hits" ]; then printf '%s\n' "$state_hits"; rc=1; fi
+    case "$state_hits" in *STATE-DB-WRITE*) rc=1; printf '%s\n' "$state_hits" | grep . | sort -u ;; esac
 done <<EOF
 $targets
 EOF
