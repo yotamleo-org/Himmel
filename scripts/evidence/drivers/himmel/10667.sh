@@ -14,7 +14,7 @@ export HOME="$w/u" CLAUDE_CONFIG_DIR="$w/u/.claude" HIMMELCTL_CACHE_DIR="$w/cach
 export HIMMEL_PROVENANCE_DIR="$w/prov"
 export HIMMELCTL_INTERACTIVE=0 HIMMELCTL_UI_HANDOFF=0 GIT_CONFIG_GLOBAL="$w/u/.gitconfig"
 git config --global user.name t
-git config --global user.email t@localhost
+git config --global user.email t
 git config --global init.defaultBranch main
 printf '{"theme":"dark"}\n' > "$HOME/.claude/settings.json"
 printf '%s\n' '#!/usr/bin/env bash' "if [ \"\$1\" = plugin ] && [ \"\$2\" = list ]; then jq -r '.enabledPlugins | keys[]' '$src/docs/setup/settings-template.json'; fi" 'exit 0' > "$w/bin/claude"
