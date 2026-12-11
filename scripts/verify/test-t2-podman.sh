@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: a T2 run never exposes host secrets or sockets to a container, and never passes a failed install, doctor or uninstall.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
@@ -20,7 +21,11 @@ export GIT_COMMITTER_NAME=t2-test GIT_COMMITTER_EMAIL=t2-test@example.invalid
 
 failures=0
 ok() { echo "PASS: $1"; }
-bad() { echo "FAIL: $1" >&2; [ -z "${2:-}" ] || cat "$2" >&2; failures=$((failures + 1)); }
+bad() {
+    echo "FAIL: $1" >&2
+    [ -z "${2:-}" ] || cat "$2" >&2 # read-sink-ok: every caller passes a log this test wrote under its own scratch dir
+    failures=$((failures + 1))
+}
 
 fixture() {
     git init -q "$1" && printf 'tracked\n' > "$1/tracked.txt" && git -C "$1" add tracked.txt \
