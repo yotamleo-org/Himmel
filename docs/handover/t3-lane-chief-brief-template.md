@@ -23,20 +23,7 @@ and from the deterministic tools, not from your own reasoning. So:
   matching `role`: `implementation` for `build`; `design` or `review` for `design`, `spec`, `audit`, `docs`),
   and names you (`T3 lane chief {{N}} ({{PROVIDER}})`) as the worker's lane chief so its brief-level chief
   ruling rule binds cleanly.
-- Before every worker `delegate_task`, run
-  `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh check <brief> --model <model> --effort <effort>`
-  (add `--profile maintainer-hooks` for a hook-editing lane, and `--instance <provider instance>` for a Codex
-  or Antigravity launch so the Codex weekly usage or the Antigravity model's quota pool is checked). Launch only on `PREFLIGHT OK`; a
-  `PREFLIGHT <CODE>` refusal names what would have started the worker blocked. A `PREFLIGHT ROUTE` refusal
-  prints the route the table configures for that kind; relaunch with it, or raise the mismatch to the main
-  chief. A `PREFLIGHT BANK defer until=<time>` refusal means the Codex weekly usage is low: do not start the
-  Codex thread before that time. A `PREFLIGHT BANK reroute lane=<lane> model=<model>` refusal means relaunch
-  with the printed `model` on the provider that serves it (`lane=` may read `parent` or a native alias and is
-  not an instance name). Log which one you did. `PREFLIGHT WARN BANK unknown` means usage could not be read;
-  it does not block. After each worker completes, run
-  `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh early-exit <threads.json>`; an `EARLY-EXIT` line is a
-  dead run, not a finished one, and a blocked outcome for the main chief to review, never an automatic
-  reroute. `bash {{HIMMEL_DIR}}/scripts/t3/t3-fail-rows.sh --doc <chief doc>` prints the failed-run and early-exit rows for your workers.
+- Before every worker `delegate_task`, run `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh check <brief> --model <model> --effort <effort>` (add `--profile maintainer-hooks` for a hook-editing lane, and `--instance <provider instance>` for a Codex or Antigravity launch) and launch only on `PREFLIGHT OK`; the `PREFLIGHT <CODE>` refusals are in the script header. On `PREFLIGHT ROUTE` relaunch with the printed route or raise the mismatch to the main chief; log which `PREFLIGHT BANK` action you took. In a `BANK reroute`, `lane=` may read `parent` or a native alias and is not an instance name. After each worker completes, run `bash {{HIMMEL_DIR}}/scripts/t3/launch-preflight.sh early-exit <threads.json>`: an `EARLY-EXIT` line is a dead run, not a finished one, and a blocked outcome for the main chief to review, never an automatic reroute. `bash {{HIMMEL_DIR}}/scripts/t3/t3-fail-rows.sh --doc <chief doc>` prints the failed-run and early-exit rows for your workers.
 - You do not judge. Each judgement goes to a helper thread with its own role and model:
 
   | role | what it does | model |
@@ -69,9 +56,7 @@ Under the standing rules (`{{STATE_DIR}}/specs/standing-rules.md`), which bind y
   `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`, and merge through
   `{{HIMMEL_DIR}}/scripts/handover/merge-on-green.sh <pr> --go <GO file>`. Every gate runs. You are the
   one who runs them.
-- A worker files nothing on a repo we do not own before `{{HIMMEL_DIR}}/scripts/lib/outside-issue-search.sh --repo <owner/repo> --ticket <KEY> --query "<keywords>"`
-  has searched that repo's open and closed issues and PRs and recorded the chosen action (`new`, `comment` or `link`).
-  A match gets a comment or a link, not a new issue. The guard `guard-outside-issue-create.sh` refuses an outside create unless a fresh record chose `new` and its query shares a keyword with the literal title.
+- A worker files nothing on a repo we do not own without a fresh `{{HIMMEL_DIR}}/scripts/lib/outside-issue-search.sh` record that chose `new`; `guard-outside-issue-create.sh` refuses an outside create otherwise and prints the command to run.
 - Dispatch design or audit threads to write the state-repo specs, plans and audits your work needs. The
   state repo commits to main by design.
 
