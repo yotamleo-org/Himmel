@@ -1168,7 +1168,7 @@ const samePointer = (r, pointer) => (r.pointer_digest ? r.pointer_digest === dig
 const sameKey = (r, key) => (r.key_digest ? r.key_digest === digest(key) : (r.key ?? '') === short(key));
 
 export function pointerUsed(rows, authority, pointer, key, { verify = false } = {}) {
-  const others = rows.filter((r) => r.event === 'step' && r.authority === authority && samePointer(r, pointer) && !(key && sameKey(r, key)));
+  const others = rows.filter((r) => r.event === 'step' && r.authority === authority && samePointer(r, pointer) && (!sameKey(r, key) || (!key && r.spare)));
   if (!others.length) return false;
   if (verify && others.every((r) => sameKey(r, '') && !r.verify)) return { owners: others.map((r) => r.route_id) };
   return true;
