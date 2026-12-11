@@ -499,7 +499,7 @@ unset arm33 rc_arm33 out33 rc33
 
 echo "==== RED34: only the documented fork path passes the removal guard ===="
 new_case red34a
-sed -n '/^canonicalize_target() {/,/^}/p;/^normalize_lexical() {/,/^}/p;/^target_has_symlinked_component_below_home() {/,/^}/p;/^protected_path() {/,/^}/p;/^suspicious_rm_path() {/,/^}/p' \
+sed -n '/^squash_leading_slashes() {/,/^}/p;/^canonicalize_target() {/,/^}/p;/^normalize_lexical() {/,/^}/p;/^target_has_symlinked_component_below_home() {/,/^}/p;/^protected_path() {/,/^}/p;/^suspicious_rm_path() {/,/^}/p' \
   "$repo_root/scripts/uninstall.sh" > "$SUITE_TMP/guard.sh"
 guard34() { ( . "$SUITE_TMP/guard.sh"; if suspicious_rm_path "$1"; then echo suspicious; else echo ok; fi ); }
 mkdir -p "$CASE_DIR/.himmel/qmd-fork" "$CASE_DIR/.himmel/other-fork" "$CASE_DIR/elsewhere"
