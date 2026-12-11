@@ -132,6 +132,27 @@ bash_rc_of() {
     echo "$?"
 }
 
+FOREIGN="$SANDBOX/foreign"
+mkrepo "$FOREIGN"
+mkdir -p "$FOREIGN/.claude"
+printf '{}\n' > "$FOREIGN/.claude/settings.json"
+assert_rc "F1 without the foreign mark another repo's primary settings denies" 2 \
+    "$(rc_of "$FOREIGN/.claude/settings.json" Edit file_path HOME="$FAKEHOME")"
+assert_rc "F2 marked foreign: that repo's own settings file edit allows" 0 \
+    "$(rc_of "$FOREIGN/.claude/settings.json" Edit file_path HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+assert_rc "F3 marked foreign: that repo's own settings shell write allows" 0 \
+    "$(bash_rc_of "$FOREIGN" 'echo {} > .claude/settings.json' HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+assert_rc "F4 marked foreign: user-scope settings edit still denies" 2 \
+    "$(rc_of "$FAKEHOME/.claude/settings.json" Edit file_path HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+assert_rc "F5 marked foreign: shell write into user-scope settings still denies" 2 \
+    "$(bash_rc_of "$FOREIGN" "echo {} > $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+assert_rc "F6 marked foreign: a shell write from \$HOME still denies" 2 \
+    "$(bash_rc_of "$FAKEHOME" 'echo {} > .claude/settings.json' HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+mkdir -p "$SANDBOX/linked"
+ln -s "$FAKEHOME/.claude" "$SANDBOX/linked/.claude"
+assert_rc "F7 marked foreign: a .claude symlinked to the user's still denies" 2 \
+    "$(bash_rc_of "$SANDBOX/linked" 'echo {} > .claude/settings.json' HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+
 git -C "$SANDBOX/primary" worktree add -q "$SANDBOX/wt2" -b feat/wt2 >/dev/null 2>&1 || {
     echo "FATAL: could not create the wt2 worktree fixture" >&2
     exit 1
