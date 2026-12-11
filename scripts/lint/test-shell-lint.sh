@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-shell-lint.sh — Tests for scripts/lint/shell-lint.sh.
+# selector: tree-scan
 #
 # Usage: bash scripts/lint/test-shell-lint.sh
 #
