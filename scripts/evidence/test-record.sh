@@ -532,10 +532,14 @@ if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ] && [ "$sb_ok" -eq 1 ]; then
     outd v17; vrec after holds
     vrefused "(R-v17) a driver with no claim line is no-claim, exit 2" no-claim
 
-    seed
-    set_driver $'# tools: bun\tplaywright\necho "EVIDENCE-CLAIM holds"'
-    outd v3t; vrec after holds
-    vrefused "(R-v3) a tab-separated second tool is read, not dropped" 'tool-missing playwright'
+    if command -v bun >/dev/null 2>&1; then
+        seed
+        set_driver $'# tools: bun\tplaywright\necho "EVIDENCE-CLAIM holds"'
+        outd v3t; vrec after holds
+        vrefused "(R-v3) a tab-separated second tool is read, not dropped" 'tool-missing playwright'
+    else
+        skip "(R-v3) a tab-separated second tool: no bun"
+    fi
 
     seed
     set_driver 'cat app.txt >/dev/null
@@ -651,12 +655,16 @@ echo 'EVIDENCE-CLAIM holds'"
         skip "(R-v2) the primary checkout has no env file"
     fi
 
-    seed
-    set_driver '# tools: bun
+    if command -v bun >/dev/null 2>&1; then
+        seed
+        set_driver '# tools: bun
 echo "BUN=$(bun --version)"
 echo "EVIDENCE-CLAIM holds"'
-    outd lv3; vrec after holds
-    if [ "$RC" -eq 0 ] && grep -q '^BUN=[0-9]' "$OUTD/transcript.txt" && grep -q '"bun"' "$OUTD/side.json"; then pass "(R-v3) # tools: bun puts bun on the sandbox PATH"; else bad "(R-v3) rc=$RC $ROUT $(cat "$OUTD/transcript.txt" 2>/dev/null)"; fi
+        outd lv3; vrec after holds
+        if [ "$RC" -eq 0 ] && grep -q '^BUN=[0-9]' "$OUTD/transcript.txt" && grep -q '"bun"' "$OUTD/side.json"; then pass "(R-v3) # tools: bun puts bun on the sandbox PATH"; else bad "(R-v3) rc=$RC $ROUT $(cat "$OUTD/transcript.txt" 2>/dev/null)"; fi
+    else
+        skip "(R-v3) # tools: bun: no bun"
+    fi
 
     seed
     set_driver 'for i in 1 2; do find . -type f >/dev/null; grep -r zzzznomatch . >/dev/null; done
