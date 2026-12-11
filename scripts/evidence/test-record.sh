@@ -526,6 +526,12 @@ fn="$(sed -n '/^mask_extra_roots()/,/^}/p' "$REC_SRC")"
 got="$(eval "$fn"; mask_extra_roots /srv2/co /data/co /home/x 2>/dev/null | tr '\n' ' ')" # leak-allow: home-path
 if [ "$got" = "--tmpfs /srv2/co --tmpfs /data/co " ]; then pass "(R-v8) mask_extra_roots masks only the roots outside the masked prefixes"; else bad "(R-v8) got: $got"; fi
 
+mkdir -p "$SUITE/orphan/tree"
+bash -c 'python3 -I "$1" "$2/tree" "$2/out" > "$2/ready" 2>/dev/null & echo $! > "$2/pid"; n=0; until grep -qx READY "$2/ready" || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done' _ "$ROOT/scripts/evidence/opened-trace.py" "$SUITE/orphan"
+tpid="$(cat "$SUITE/orphan/pid")"
+n=0; while kill -0 "$tpid" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+if grep -qx READY "$SUITE/orphan/ready" && ! kill -0 "$tpid" 2>/dev/null && [ ! -e "$SUITE/orphan/out" ]; then pass "(R-v5) a tracer whose recorder is gone exits and writes nothing"; else bad "(R-v5) orphan tracer survives"; kill "$tpid" 2>/dev/null; fi
+
 if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ] && [ "$sb_ok" -eq 1 ]; then
     seed
     set_driver 'echo done'
