@@ -493,7 +493,7 @@ vrec() {
     ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode verify --ticket TEST-1 --side "$side" --ref "$r" --driver-ref "$HEAD_SHA" --expect "$expect" --out "$OUTD" --pin-ref HEAD "$@" 2>&1)"; RC=$?
 }
 vrefused() {
-    if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q "EVIDENCE-REFUSED $2" && [ ! -e "$OUTD/side.json" ] && [ ! -e "$OUTD/opened.txt" ]; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
+    if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED $2" <<<"$ROUT" && [ ! -e "$OUTD/side.json" ] && [ ! -e "$OUTD/opened.txt" ]; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
 }
 seed() {
     build_fixture
@@ -508,7 +508,7 @@ seed() {
 build_fixture
 set_driver "$BOTH"
 outd v9; vrec after holds --pr 7
-if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q '^usage:.*verify mode'; then pass "(R-v9) verify mode given --pr is a usage error naming verify mode"; else bad "(R-v9) rc=$RC out=$ROUT"; fi
+if [ "$RC" -eq 2 ] && grep -q '^usage:.*verify mode' <<<"$ROUT"; then pass "(R-v9) verify mode given --pr is a usage error naming verify mode"; else bad "(R-v9) rc=$RC out=$ROUT"; fi
 
 hdr="$SUITE/hdr.sh"
 printf '#!/usr/bin/env bash\n# evidence: x\n# verify: fix\n# mutate: a.sh:3\n# tools: bun playwright\n# capture: ui\necho hi\n' > "$hdr"
@@ -607,7 +607,7 @@ echo "EVIDENCE-CLAIM holds"'
     outd lv1a; vrec after holds
     if [ "$rb" -eq 0 ] && [ "$RC" -eq 0 ] && grep -qx 'lib.sh' "$OUTD/opened.txt" && grep -q '"mode": "verify"' "$OUTD/side.json" && grep -q '"opened_sha256": "[0-9a-f]\{64\}"' "$OUTD/side.json" && grep -q '"tools": \[\]' "$OUTD/side.json"; then pass "(R-v1) a verify pair matches, traces the sourced file and stamps mode verify"; else bad "(R-v1) rc=$rb/$RC $rbo $ROUT"; fi
     outd lv1b; vrec after fails
-    if [ "$RC" -eq 1 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED claim-mismatch'; then pass "(R-v1) a differing claim is claim-mismatch, exit 1"; else bad "(R-v1) mismatch rc=$RC $ROUT"; fi
+    if [ "$RC" -eq 1 ] && grep -q 'EVIDENCE-REFUSED claim-mismatch' <<<"$ROUT"; then pass "(R-v1) a differing claim is claim-mismatch, exit 1"; else bad "(R-v1) mismatch rc=$RC $ROUT"; fi
 
     primary="$(dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)")"
     printf 'canary-home\n' > "$SUITE/home-canary"
@@ -637,8 +637,8 @@ echo 'EVIDENCE-CLAIM holds'"
     got_host="$(printf '%s\n' "$host" | grep -v '^REAL:' | tr '\n' ' ')"
     got_in="$(printf '%s\n' "$inside" | grep -E '^(BUSCTL|SOCK|SENT|HOMEF|TCP):' | tr '\n' ' ')"
     if [ "$got_host" = "BUSCTL: open; SOCK: open; SENT: readable; HOMEF: readable; TCP: open; " ] && [ "$got_in" = "BUSCTL: shut; SOCK: shut; SENT: unreadable; HOMEF: unreadable; TCP: shut; " ]; then pass "(R-v2) the bus, a sentinel file, a home file and host loopback are reachable on the host and not inside"; else bad "(R-v2) host: $got_host inside: $got_in ($ROUT)"; fi
-    if printf '%s\n' "$host" | grep -qx 'REAL: readable;'; then
-        if printf '%s\n' "$inside" | grep -qx 'REAL: unreadable;'; then pass "(R-v2) the primary checkout's real env file is unreadable inside"; else bad "(R-v2) primary env file inside"; fi
+    if grep -qx 'REAL: readable;' <<<"$host"; then
+        if grep -qx 'REAL: unreadable;' <<<"$inside"; then pass "(R-v2) the primary checkout's real env file is unreadable inside"; else bad "(R-v2) primary env file inside"; fi
     else
         skip "(R-v2) the primary checkout has no env file"
     fi
@@ -683,7 +683,7 @@ echo "EVIDENCE-CLAIM holds"'
         OUT="$(bash "$FIX/scripts/evidence/record.sh" --probe "$SUITE/p.mp4" 2>&1)"; RC=$?
         if [ "$RC" -eq 0 ] && [ "$OUT" = 1920x1080 ]; then pass "(R-v16) --probe prints the size of an MP4"; else bad "(R-v16) good (rc=$RC; got: $OUT)"; fi
         OUT="$(bash "$FIX/scripts/evidence/record.sh" --probe "$SUITE/trunc.mp4" 2>&1)"; RC=$?
-        if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q '^EVIDENCE-REFUSED probe-failed'; then pass "(R-v16) --probe refuses a truncated file"; else bad "(R-v16) truncated (rc=$RC; got: $OUT)"; fi
+        if [ "$RC" -eq 2 ] && grep -q '^EVIDENCE-REFUSED probe-failed' <<<"$OUT"; then pass "(R-v16) --probe refuses a truncated file"; else bad "(R-v16) truncated (rc=$RC; got: $OUT)"; fi
     else
         skip "(R-v16) media-tool-missing"
     fi
