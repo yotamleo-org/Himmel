@@ -176,3 +176,71 @@ export function readJsonlTelemetryRollups(env = process.env, BunDatabase) {
   const parts = { usage: readUsageTelemetry(env, BunDatabase), eval: readEvalTelemetry(env, BunDatabase), hook: readHookTelemetry(env, BunDatabase) };
   return { available: Object.values(parts).every(p => p.available), ...parts };
 }
+
+export const uiReadsTelemetry = env => env.HIMMEL_UI_READ_MODEL === 'telemetry';
+export const INGEST_STALE_MS = T3_SWEEP_MS;
+const RANK = { ok: 0, stale: 1, incomplete: 2, missing: 3, unavailable: 4 };
+const worst = states => states.reduce((a, b) => (RANK[b] > RANK[a] ? b : a), 'ok');
+const freshness = (at, now) => { const age = now - Date.parse(at); return { state: Number.isFinite(age) && age <= INGEST_STALE_MS ? 'ok' : 'stale', at, age_ms: Number.isFinite(age) ? age : null }; };
+
+function sourceCoverage(db, version, source, now) {
+  if (source === 't3') {
+    const cursor = get(db, "SELECT swept_at, ingested_at FROM ingest_cursors WHERE source='t3'");
+    return cursor ? { ...freshness(cursor.swept_at, now), ingested_at: cursor.ingested_at } : { state: 'missing', reason: 'no-cursor' };
+  }
+  if (version < 2) return { state: 'missing', reason: 'schema-v1' };
+  const cursor = get(db, 'SELECT complete, ingested_at FROM jsonl_ingest_cursors WHERE ledger_id=?', source);
+  if (!cursor) return { state: 'missing', reason: 'no-cursor' };
+  const seen = freshness(cursor.ingested_at, now);
+  if (cursor.complete !== 1) return { ...seen, state: 'incomplete' };
+  if (source === JSONL_LEDGERS.eval && get(db, `SELECT 1 FROM jsonl_occurrence_facts WHERE ledger_id='eval-runs'
+    AND json_extract(data_json,'$.eval')='leg-trajectory' AND json_extract(data_json,'$.row') IS NULL LIMIT 1`)) return { ...seen, state: 'incomplete', reason: 'rows-need-reingest' };
+  return seen;
+}
+
+function readStore(env, BunDatabase, sources, { now = Date.now(), query } = {}) {
+  const none = (state, reason) => ({ state, reason, coverage: Object.fromEntries(sources.map(s => [s, { state, reason }])), rows: [] });
+  let db;
+  try {
+    db = openTelemetryReader(env, BunDatabase);
+    if (!db) return none('missing', 'no-store');
+    db.exec('PRAGMA busy_timeout=0; BEGIN');
+    const version = get(db, 'PRAGMA user_version').user_version;
+    const coverage = Object.fromEntries(sources.map(s => [s, sourceCoverage(db, version, s, now)]));
+    const state = worst(Object.values(coverage).map(c => c.state));
+    let found = [], truncated = 0;
+    if (query && (state === 'ok' || state === 'stale')) ({ rows: found, truncated = 0 } = query(db));
+    db.exec('COMMIT');
+    return { state, coverage, rows: found, ...(truncated ? { truncated } : {}) };
+  } catch (error) { return none('unavailable', `error:${error.message}`); }
+  finally { db?.close(); }
+}
+
+export function readStoreCoverage(env = process.env, BunDatabase, { now = Date.now(), sources = ['t3', ...Object.values(JSONL_LEDGERS)] } = {}) {
+  const { state, reason, coverage } = readStore(env, BunDatabase, sources, { now });
+  const { t3, ...ledgers } = coverage;
+  return { state, ...(reason ? { reason } : {}), ...(t3 ? { t3 } : {}), ledgers };
+}
+
+export function readT3ToolTelemetry(env = process.env, BunDatabase, { now, scope = 'lifetime' } = {}) {
+  return readStore(env, BunDatabase, ['t3'], { now, query: db => ({
+    rows: rows(db, `SELECT thread,session,day,tool,status,head,missing,n,live_n,instance,model FROM t3_thread_tool_rollups
+      WHERE ${scope === 'current' ? 'live_n>0' : 'n>0'} ORDER BY thread,day,tool,status,group_key`)
+      .map(r => ({ thread: r.thread, session: r.session, day: r.day, tool: r.tool, status: r.status, head: r.head, missing: r.missing === 1,
+        n: scope === 'current' ? r.live_n : r.n, current: r.live_n, lifetime: r.n, instance: r.instance, model: r.model })) }) });
+}
+
+export function readPhaseCostTelemetry(env = process.env, BunDatabase, { now } = {}) {
+  return readStore(env, BunDatabase, [JSONL_LEDGERS.usage], { now, query: db => ({
+    rows: rows(db, 'SELECT * FROM usage_phase_rollups ORDER BY day,session,phase').map(r => ({ kind: 'phase-cost', day: r.day, session: r.session, parent: r.parent,
+      lane: r.lane, class: r.class, model: r.model, phase: r.phase, phase_rule: r.phase_rule, calls: r.calls, in: r.tokens_in, out: r.tokens_out,
+      cache_read: r.cache_read, cc_5m: r.cc_5m, cc_1h: r.cc_1h, usd: r.usd, mark: r.mark })) }) });
+}
+
+export function readLegTrajectoryTelemetry(env = process.env, BunDatabase, { now } = {}) {
+  return readStore(env, BunDatabase, [JSONL_LEDGERS.eval], { now, query: db => {
+    const parsed = rows(db, "SELECT data_json FROM jsonl_occurrence_facts WHERE ledger_id='eval-runs' AND json_extract(data_json,'$.eval')='leg-trajectory' ORDER BY ordinal")
+      .map(r => JSON.parse(r.data_json));
+    return { rows: parsed.map(d => d.row), truncated: parsed.filter(d => d.truncated).length };
+  } });
+}
