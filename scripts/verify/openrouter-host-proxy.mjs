@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // openrouter-host-proxy.mjs — host-only loopback forwarder: the one place OPENROUTER_TEST_API_KEY lives.
-// Usage: openrouter-host-proxy.mjs --check-egress <matrix> [path...] | --matrix <m> --port-file <f> [options]
+// Usage: openrouter-host-proxy.mjs --check-egress <matrix> [path...] | --check-dataset <file> <max-cases> <max-tokens> | --matrix <m> --port-file <f> [options]
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -75,7 +75,50 @@ function egress(matrixPath, paths) {
   }
 }
 
+const KINDS = ["json-output", "tool-use", "hook-refusal", "receipt", "verdict", "diff-summary", "error-recovery"];
+const PERSONAL = /\/home\/|\/Users\/|luna|obsidian|salus|sk-|ghp_|AKIA|xox[bp]-|BEGIN [A-Z ]*PRIVATE|[A-Za-z0-9._-]+@[A-Za-z0-9.-]+\.[a-z]{2,}/i;
+function loadDataset(file, maxCases, maxTok) {
+  let lines;
+  try { lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => l.trim() !== ""); }
+  catch (e) { die(4, "dataset unreadable: " + file); }
+  if (lines.length < 1) die(4, "dataset is empty");
+  if (lines.length > maxCases) die(5, "dataset has " + lines.length + " cases, over MAX_CASES=" + maxCases);
+  const ids = new Set(), cases = [];
+  lines.forEach((l, i) => {
+    const at = "case " + (i + 1) + ": ";
+    let c;
+    try { c = JSON.parse(l); } catch (_) { die(4, at + "not valid JSON"); }
+    if (!c || typeof c !== "object" || Array.isArray(c)) die(4, at + "not an object");
+    if (typeof c.id !== "string" || !/^[a-z0-9-]+$/.test(c.id)) die(4, at + "id must match [a-z0-9-]+");
+    if (ids.has(c.id)) die(4, at + "duplicate id " + c.id);
+    ids.add(c.id);
+    if (!KINDS.includes(c.kind)) die(4, at + "kind must be one of " + KINDS.join(","));
+    if (typeof c.prompt !== "string" || c.prompt.length < 1 || c.prompt.length > 600) die(4, at + "prompt must be 1..600 chars (about 150 tokens)");
+    if (PERSONAL.test(l) || PERSONAL.test(JSON.stringify(c))) die(4, at + "personal-data or secret shape in the case");
+    if (!Number.isInteger(c.max_tokens) || c.max_tokens < 1 || c.max_tokens > Math.min(128, maxTok)) die(4, at + "max_tokens must be an integer in 1.." + Math.min(128, maxTok));
+    if (c.tools !== undefined && (!Array.isArray(c.tools) || c.tools.length < 1 || c.tools.length > 2)) die(4, at + "tools must be an array of 1..2");
+    const e = c.expect;
+    if (!e || typeof e !== "object") die(4, at + "expect missing");
+    if (e.type === "json_subset") {
+      if (!e.value || typeof e.value !== "object" || Array.isArray(e.value)) die(4, at + "json_subset.value must be an object");
+    } else if (e.type === "regex") {
+      if (typeof e.pattern !== "string") die(4, at + "regex.pattern must be a string");
+      if (!["trimmed", "last_line"].includes(e.scope)) die(4, at + "regex.scope must be trimmed or last_line");
+      try { new RegExp(e.pattern); } catch (_) { die(4, at + "regex.pattern does not compile"); }
+    } else if (e.type === "tool_call") {
+      if (!c.tools) die(4, at + "tool_call needs tools");
+      if (typeof e.name !== "string" || !Array.isArray(e.args_keys)) die(4, at + "tool_call needs name and args_keys");
+    } else die(4, at + "expect.type must be json_subset, regex or tool_call");
+    cases.push(c);
+  });
+  return cases;
+}
+
 const argv = process.argv.slice(2);
+if (argv[0] === "--check-dataset") {
+  loadDataset(argv[1], Number(argv[2]), Number(argv[3]));
+  process.exit(0);
+}
 if (argv[0] === "--check-egress") {
   egress(argv[1], argv.slice(2));
   process.exit(0);
@@ -116,7 +159,7 @@ if (!/^https:\/\/openrouter\.ai\//.test(opt.upstream + "/") && !/^http:\/\/(127\
 egress(opt.matrix, [opt.dataset]);
 const checkout = fs.realpathSync(fileURLToPath(new URL("../..", import.meta.url)));
 if (!under(realOrResolved(opt.dataset), checkout)) die(3, "REFUSED - the dataset must come from this checkout (the egress cell covers himmel-code)");
-const cases = new Map(fs.readFileSync(opt.dataset, "utf8").split("\n").filter((l) => l.trim() !== "").map((l) => { const c = JSON.parse(l); return [c.id, c]; }));
+const cases = new Map(loadDataset(opt.dataset, Infinity, opt.maxTokens).map((c) => [c.id, c]));
 if (!KEY) die(2, "OPENROUTER_TEST_API_KEY did not resolve; nothing started");
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -133,7 +176,7 @@ const appendDaily = (row) => {
   fs.mkdirSync(path.dirname(opt.dailyLog), { recursive: true, mode: 0o700 });
   fs.appendFileSync(opt.dailyLog, JSON.stringify(row) + "\n", { mode: 0o600 });
 };
-const spend = (model, usd) => appendDaily({ v: 1, ts: new Date().toISOString(), host: os.hostname(), source: "openrouter-host-proxy", kind: "openrouter-spend", date: today(), model, usd });
+const spend = (model, usd, date = today()) => appendDaily({ v: 1, ts: new Date().toISOString(), host: os.hostname(), source: "openrouter-host-proxy", kind: "openrouter-spend", date, model, usd });
 const logLine = (o) => {
   if (!opt.log) return;
   fs.appendFileSync(opt.log, redact(JSON.stringify({ ts: new Date().toISOString(), ...o })) + "\n", { mode: 0o600 });
@@ -169,19 +212,24 @@ const tokenOk = (got) => {
 async function forward(body) {
   const b = JSON.parse(body);
   if (!b || typeof b !== "object" || Array.isArray(b)) return [400, "body must be a JSON object"];
-  for (const k of Object.keys(b)) if (k !== "model" && k !== "case") return [400, "field not allowed: " + k];
+  for (const k of Object.keys(b)) if (!["model", "case", "provider", "digest"].includes(k)) return [400, "field not allowed: " + k];
   const provider = opt.pins.get(b.model);
   if (!provider) return [403, "model not pinned for this run"];
   const c = cases.get(b.case);
   if (!c) return [403, "case is not in the dataset"];
-  if (c.max_tokens > opt.maxTokens) return [400, "case max_tokens is over " + opt.maxTokens];
+  if (b.provider !== provider) return [403, "provider is not the one pinned on the host"];
+  if (b.digest !== crypto.createHash("sha256").update(JSON.stringify(c)).digest("hex")) return [409, "the caller's case differs from the host dataset"];
   if (requests >= opt.maxRequests) return [429, "run request cap reached"];
   const worst = estimate(c);
   if (spent + worst > opt.maxRunUsd) return [429, "run USD cap reached"];
-  if (readDaily() + worst > opt.dailyMax) return [429, "daily USD cap reached"];
   const out = { model: b.model, messages: [{ role: "user", content: c.prompt }], max_tokens: c.max_tokens, temperature: 0, reasoning: { enabled: false }, provider: { order: [provider], allow_fallbacks: false, max_price: { prompt: opt.priceIn, completion: opt.priceOut } }, usage: { include: true }, stream: false };
   if (c.tools) { out.tools = c.tools; out.tool_choice = { type: "function", function: { name: c.tools[0].function.name } }; }
-  try { spend(b.model, worst); } catch (_) { return [500, "daily spend log is not writable; nothing sent"]; }
+  const date = today();
+  try { spend(b.model, worst, date); } catch (_) { return [500, "daily spend log is not writable; nothing sent"]; }
+  if (readDaily() > opt.dailyMax) {
+    try { spend(b.model, -worst, date); } catch (_) {}
+    return [429, "daily USD cap reached"];
+  }
   requests += 1;
   const t0 = Date.now();
   let res, text;
@@ -205,7 +253,7 @@ async function forward(body) {
     if (typeof u.cost === "number") usd = u.cost;
   } catch (_) {}
   spent += usd;
-  try { spend(b.model, usd - worst); } catch (_) {}
+  try { spend(b.model, usd - worst, date); } catch (_) {}
   logLine({ model: b.model, status: res.status, ms: Date.now() - t0, prompt_tokens: pt, completion_tokens: ct, usd });
   return [res.status, redact(text), true];
 }

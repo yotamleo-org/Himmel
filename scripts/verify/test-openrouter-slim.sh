@@ -286,7 +286,8 @@ start_proxy() {
   while [ ! -s "$WORK/pp.json" ] && kill -0 "$PXY_PID" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
   read -r PPORT PTOKEN < <(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(j.port+" "+j.token)' "$WORK/pp.json" 2>/dev/null)
 }
-body='{"model":"anthropic/claude-haiku-5.5","case":"json-structured-output"}'
+digest="$(node -e 'const c=require("fs").readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).map(JSON.parse).find((x)=>x.id==="json-structured-output");console.log(require("crypto").createHash("sha256").update(JSON.stringify(c)).digest("hex"))' "$DATA")"
+body='{"model":"anthropic/claude-haiku-5.5","case":"json-structured-output","provider":"Anthropic","digest":"'"$digest"'"}'
 post() { curl -s -o "$WORK/resp" -w '%{http_code}' -X POST -H 'content-type: application/json' "${@:2}" --data "$1" "http://127.0.0.1:$PPORT/case"; }
 start_stub; : > "$WORK/pxy.log"
 start_proxy
@@ -305,7 +306,8 @@ check "other paths refused" test "$(curl -s -o /dev/null -w '%{http_code}' -H "x
 check "model outside the pin refused" test "$(post "${body/claude-haiku-5.5/claude-opus-5.5}" -H "x-slim-token: $PTOKEN")" = 403
 check "a case outside the dataset refused" test "$(post "${body/json-structured-output/not-a-case}" -H "x-slim-token: $PTOKEN")" = 403
 check "caller-supplied messages refused" test "$(post "${body/\"case\"/\"messages\":[],\"case\"}" -H "x-slim-token: $PTOKEN")" = 400
-check "a caller cannot choose the provider" test "$(post "${body/\"case\"/\"provider\":\{\},\"case\"}" -H "x-slim-token: $PTOKEN")" = 400
+check "a caller cannot choose the provider" test "$(post "${body/\"Anthropic\"/\"Other\"}" -H "x-slim-token: $PTOKEN")" = 403
+check "a case that differs from the host copy is refused" test "$(post "${body/$digest/0000}" -H "x-slim-token: $PTOKEN")" = 409
 check "router fallback list refused" test "$(post "${body/\"case\"/\"models\":[],\"case\"}" -H "x-slim-token: $PTOKEN")" = 400
 check "proxy log holds no key and no prompt" bash -c '! grep -qF -e "$0" -e "status is the string" "$1" "$2"' "$FAKE" "$WORK/pxy.log" "$WORK/pxy.err"
 check "proxy log records status and cost" grep -q '"status":200' "$WORK/pxy.log"
@@ -335,6 +337,8 @@ i=0; while kill -0 "$PXY_PID" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 0.1; i=$(
 check "the proxy exits when its parent exits" bash -c '! kill -0 "$0" 2>/dev/null' "$PXY_PID"
 run env OPENROUTER_TEST_API_KEY="" node "$PROXY" --matrix "$REAL_MATRIX" --port-file "$WORK/nokey.json" --pin a/b=C --dataset "$DATA"
 check "the proxy refuses to start without the test key" rc_is 2
+run env OPENROUTER_TEST_API_KEY="$FAKE" node "$PROXY" --matrix "$REAL_MATRIX" --port-file "$WORK/badds.json" --pin a/b=C --dataset "$DATA" --max-tokens 32
+check "the proxy validates the dataset it loads" rc_is 4
 
 echo "== VM guest holds a run token, never the key =="
 start_stub

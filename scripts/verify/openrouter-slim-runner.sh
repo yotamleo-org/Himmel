@@ -132,50 +132,11 @@ done
 JS=""
 read -r -d '' JS <<'JSEOF' || true
 "use strict";
-const fs = require("fs"), path = require("path");
+const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const [mode, ...A] = process.argv.slice(1);
 const redact = (s) => String(s).replace(/sk-or-[A-Za-z0-9_-]{8,}/g, "[redacted]");
 const say = (m) => process.stderr.write(redact(m) + "\n");
 const die = (code, m) => { say("openrouter-slim-runner: " + m); process.exit(code); };
-
-const KINDS = ["json-output", "tool-use", "hook-refusal", "receipt", "verdict", "diff-summary", "error-recovery"];
-const PERSONAL = /\/home\/|\/Users\/|luna|obsidian|salus|sk-|ghp_|AKIA|xox[bp]-|BEGIN [A-Z ]*PRIVATE|[A-Za-z0-9._-]+@[A-Za-z0-9.-]+\.[a-z]{2,}/i;
-function loadDataset(file, maxCases, maxTok) {
-  let lines;
-  try { lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => l.trim() !== ""); }
-  catch (e) { die(4, "dataset unreadable: " + file); }
-  if (lines.length < 1) die(4, "dataset is empty");
-  if (lines.length > maxCases) die(5, "dataset has " + lines.length + " cases, over MAX_CASES=" + maxCases);
-  const ids = new Set(), cases = [];
-  lines.forEach((l, i) => {
-    const at = "case " + (i + 1) + ": ";
-    let c;
-    try { c = JSON.parse(l); } catch (_) { die(4, at + "not valid JSON"); }
-    if (!c || typeof c !== "object" || Array.isArray(c)) die(4, at + "not an object");
-    if (typeof c.id !== "string" || !/^[a-z0-9-]+$/.test(c.id)) die(4, at + "id must match [a-z0-9-]+");
-    if (ids.has(c.id)) die(4, at + "duplicate id " + c.id);
-    ids.add(c.id);
-    if (!KINDS.includes(c.kind)) die(4, at + "kind must be one of " + KINDS.join(","));
-    if (typeof c.prompt !== "string" || c.prompt.length < 1 || c.prompt.length > 600) die(4, at + "prompt must be 1..600 chars (about 150 tokens)");
-    if (PERSONAL.test(l) || PERSONAL.test(JSON.stringify(c))) die(4, at + "personal-data or secret shape in the case");
-    if (!Number.isInteger(c.max_tokens) || c.max_tokens < 1 || c.max_tokens > Math.min(128, maxTok)) die(4, at + "max_tokens must be an integer in 1.." + Math.min(128, maxTok));
-    if (c.tools !== undefined && (!Array.isArray(c.tools) || c.tools.length < 1 || c.tools.length > 2)) die(4, at + "tools must be an array of 1..2");
-    const e = c.expect;
-    if (!e || typeof e !== "object") die(4, at + "expect missing");
-    if (e.type === "json_subset") {
-      if (!e.value || typeof e.value !== "object" || Array.isArray(e.value)) die(4, at + "json_subset.value must be an object");
-    } else if (e.type === "regex") {
-      if (typeof e.pattern !== "string") die(4, at + "regex.pattern must be a string");
-      if (!["trimmed", "last_line"].includes(e.scope)) die(4, at + "regex.scope must be trimmed or last_line");
-      try { new RegExp(e.pattern); } catch (_) { die(4, at + "regex.pattern does not compile"); }
-    } else if (e.type === "tool_call") {
-      if (!c.tools) die(4, at + "tool_call needs tools");
-      if (typeof e.name !== "string" || !Array.isArray(e.args_keys)) die(4, at + "tool_call needs name and args_keys");
-    } else die(4, at + "expect.type must be json_subset, regex or tool_call");
-    cases.push(c);
-  });
-  return cases;
-}
 
 function extractJson(t) {
   t = String(t).trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
@@ -212,9 +173,9 @@ const num = (v, d) => (typeof v === "number" && Number.isFinite(v) ? v : d);
 const pct = (xs, p) => { if (!xs.length) return 0; const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
 async function run() {
   const cfg = JSON.parse(A[0]);
-  let cases = loadDataset(cfg.dataset, cfg.maxCases, cfg.maxTok);
+  let cases = fs.readFileSync(cfg.dataset, "utf8").split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l));
   if (cfg.limit) cases = cases.slice(0, cfg.limit);
-  const est = (c) => (Math.ceil((c.prompt.length + JSON.stringify(c.tools || []).length) / 3) * cfg.priceIn + c.max_tokens * cfg.priceOut) / 1e6;
+  const est = (c) => ((Math.ceil((c.prompt.length + JSON.stringify(c.tools || []).length) / 3) + 600) * cfg.priceIn + c.max_tokens * cfg.priceOut) / 1e6;
   const worst = cfg.families.length * cases.reduce((s, c) => s + est(c), 0);
   if (worst > cfg.maxRunUsd) die(5, "worst-case cost $" + worst.toFixed(4) + " exceeds MAX_RUN_USD=" + cfg.maxRunUsd);
   say("openrouter-slim-runner: " + cfg.families.length + " family(ies) x " + cases.length + " cases, worst-case $" + worst.toFixed(4) + " (cap $" + cfg.maxRunUsd + ")");
@@ -234,7 +195,7 @@ async function run() {
       if (aborted) { r.detail = "skipped: run aborted"; fr.cases_failed += 1; continue; }
       const t0 = performance.now();
       try {
-        const res = await fetch(cfg.url + "/case", { method: "POST", headers: { "Content-Type": "application/json", "x-slim-token": tok }, body: JSON.stringify({ model: f.model, case: c.id }), signal: AbortSignal.timeout(90000) });
+        const res = await fetch(cfg.url + "/case", { method: "POST", headers: { "Content-Type": "application/json", "x-slim-token": tok }, body: JSON.stringify({ model: f.model, case: c.id, provider: f.provider, digest: crypto.createHash("sha256").update(JSON.stringify(c)).digest("hex") }), signal: AbortSignal.timeout(90000) });
         r.latency_ms = Math.round(performance.now() - t0);
         if (!res.ok) {
           r.detail = "http " + res.status;
@@ -282,13 +243,12 @@ async function run() {
   return art.cases_failed === 0 ? 0 : 1;
 }
 
-if (mode === "validate") loadDataset(A[0], Number(A[1]), Number(A[2]));
-else if (mode === "run") run().then((c) => process.exit(c), (e) => { say("openrouter-slim-runner: " + (e && e.message)); process.exit(1); });
+if (mode === "run") run().then((c) => process.exit(c), (e) => { say("openrouter-slim-runner: " + (e && e.message)); process.exit(1); });
 else die(2, "bad mode");
 JSEOF
 
 node "$PROXY_JS" --check-egress "$MATRIX" "$DATASET" ${OUT:+"$OUT"} ${PORT_FILE:+"$PORT_FILE"} || exit $?
-node -e "$JS" -- validate "$DATASET" "$MAX_CASES" "$MAX_TOKENS_PER_CASE" || exit $?
+node "$PROXY_JS" --check-dataset "$DATASET" "$MAX_CASES" "$MAX_TOKENS_PER_CASE" || exit $?
 if [ "$VALIDATE_ONLY" -eq 1 ]; then echo "openrouter-slim-runner: dataset ok" >&2; exit 0; fi
 
 if [ "$DRY" -eq 0 ] && [ "$BILLED" -ne 1 ] && [ "${HIMMEL_BILLED_OK:-}" != 1 ]; then
