@@ -98,7 +98,7 @@ heal_refresh() {
     case "$FAILED" in *"station_heal rc="*) return 0 ;; esac
     grep -Eq '"last_rc":[1-9]' "$HEALTH_DIR/station_heal.json" 2>/dev/null || return 0
     cur="$(cat "$STATE_DIR/station-sync.state" 2>/dev/null)"
-    case "$cur" in *pending*|*unverified*) return 0 ;; ok|BEHIND:*) ;; *) return 0 ;; esac
+    case "$cur" in *pending*|*unverified*|*-failed*) return 0 ;; ok|BEHIND:*) ;; *) return 0 ;; esac
     [ "$(healable_count "$cur")" -eq 0 ] || return 0
     step_done station_heal 0 "cleared: no marker left to heal"
 }

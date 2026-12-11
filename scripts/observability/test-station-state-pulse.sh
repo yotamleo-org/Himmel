@@ -322,6 +322,10 @@ contains "24 a failed heal's record is refreshed once its marker is gone" "$(cat
 lacks "24 and that needs no heal call" "$calls" "--heal"
 failed_heal; echo "BEHIND:pending" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
 contains "24 a sync left pending proves nothing, so the failed record stays" "$(cat "$H/station_heal.json")" '"last_rc":1'
+for mark in config_ui-failed jira_cli-failed; do
+    failed_heal; echo "BEHIND:$mark" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+    contains "24 BEHIND:$mark is a failure still published, so the failed record stays" "$(cat "$H/station_heal.json")" '"last_rc":1'
+done
 printf '#!/usr/bin/env bash\necho ok > "%s/station-sync.state"\n' "$PULSE_STATE_DIR" > "$W/sync-ok"; chmod +x "$W/sync-ok"
 failed_heal; echo "BEHIND:pending" > "$PULSE_STATE_DIR/station-sync.state"; PULSE_SYNC="$W/sync-ok" run_pulse
 contains "24 a later sync that clears the marker refreshes the record in the same run" "$(cat "$H/station_heal.json")" '"last_rc":0'
