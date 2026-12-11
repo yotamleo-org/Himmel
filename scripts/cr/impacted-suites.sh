@@ -1900,7 +1900,7 @@ fl_status_value() {
 }
 
 fl_rows() {
-    awk -F '\t' '$1 ~ /(^|\/)test-[^/]+\.sh$/ {print}' "$1"
+    awk -F '\t' '$1 ~ /(^|\/)test-[^\/]+\.sh$/ {print}' "$1"
 }
 
 fl_record_location() {
@@ -2054,7 +2054,7 @@ fl_summary() {
     reason=$(fl_header "$file" reason) || return 2
     printf 'FAST-LOCAL RECORD %s %s\n' "$status" "$reason"
     if [ "$status" = invalid ]; then printf 'FAST-LOCAL rows below are diagnostic only; no PASS or deferral stands.\n'; fi
-    awk -F '\t' '$1 ~ /(^|\/)test-[^/]+\.sh$/ {print $2, $1, $3, $5; count[$2]++} END {
+    awk -F '\t' '$1 ~ /(^|\/)test-[^\/]+\.sh$/ {print $2, $1, $3, $5; count[$2]++} END {
         printf "FAST-LOCAL SUMMARY: pass=%d fail=%d flaky=%d timeout=%d skip=%d unrun=%d pre-existing-base-fail=%d\n", count["pass"], count["fail"], count["flaky"], count["timeout"], count["skip"], count["unrun"], count["pre-existing-base-fail"]
     }' "$file"
 }
