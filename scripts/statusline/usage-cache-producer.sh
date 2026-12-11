@@ -8,7 +8,6 @@ CACHE_FILE="${CLAUDE_USAGE_CACHE:-/tmp/claude/statusline-usage-cache.json}"
 HUD_FILE="${HUD_USAGE_SNAPSHOT:-/tmp/claude/hud-usage-snapshot.json}"
 CACHE_TTL="${USAGE_CACHE_TTL:-300}"
 OAUTH_TTL="${USAGE_OAUTH_TTL:-3540}"
-PROBE_HELPER="${USAGE_PROBE_HELPER:-$(cd "$(dirname "$0")" && pwd)/claude-usage-probe.mjs}"
 PROBE_BACKOFF="${USAGE_PROBE_BACKOFF:-300}"
 PROBE_BACKOFF_FILE="${CACHE_FILE}.probe-failed"
 
@@ -51,6 +50,82 @@ write_keys_out() {
   ' 2>/dev/null)
   [ -n "$keys" ] && write_atomic "$USAGE_PRODUCER_KEYS_OUT" "$keys" || echo "WARN usage-cache-producer: key-path write failed" >&2
   return 0
+}
+
+probe_usage() {
+  node - <<'NODE'
+const { spawn } = require("node:child_process");
+const { tmpdir } = require("node:os");
+const { createInterface } = require("node:readline");
+const bin = process.env.CLAUDE_USAGE_PROBE_BIN || process.env.CLAUDE_BIN || "claude";
+const timeoutMs = Number(process.env.CLAUDE_USAGE_PROBE_TIMEOUT_MS) > 0 ? Number(process.env.CLAUDE_USAGE_PROBE_TIMEOUT_MS) : 8000;
+const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--settings", '{"disableAllHooks":true}'];
+const childEnv = Object.assign({}, process.env, { ENABLE_CLAUDEAI_MCP_SERVERS: "false", CLAUDE_CODE_AUTO_CONNECT_IDE: "0", CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: "1" });
+const ignore = () => {};
+let child;
+let finished = false;
+const finish = (code, out, reason) => {
+  if (finished) return;
+  finished = true;
+  clearTimeout(deadline);
+  if (reason) process.stderr.write("claude-usage-probe: " + reason + "\n");
+  if (out) process.stdout.write(out + "\n");
+  if (child && child.exitCode === null && child.signalCode === null) {
+    try { child.stdin.end(); } catch (e) { ignore(e); }
+    try { child.kill("SIGTERM"); } catch (e) { ignore(e); }
+    const killTimer = setTimeout(() => {
+      try { child.kill("SIGKILL"); } catch (e) { ignore(e); }
+      process.exit(code);
+    }, 1000);
+    child.once("exit", () => { clearTimeout(killTimer); process.exit(code); });
+  } else {
+    process.exit(code);
+  }
+};
+const deadline = setTimeout(() => finish(2, "", "timed out after " + timeoutMs + "ms"), timeoutMs);
+const toLimits = (rl) => {
+  const out = {};
+  for (const key of ["five_hour", "seven_day"]) {
+    const w = rl[key];
+    if (w && typeof w === "object" && typeof w.utilization === "number") {
+      out[key] = { utilization: w.utilization, resets_at: typeof w.resets_at === "string" ? w.resets_at : null };
+    }
+  }
+  if (Array.isArray(rl.model_scoped)) out.model_scoped = rl.model_scoped.filter((e) => e && typeof e === "object" && typeof e.display_name === "string");
+  if (rl.extra_usage && typeof rl.extra_usage === "object") out.extra_usage = rl.extra_usage;
+  if (rl.spend && typeof rl.spend === "object") out.spend = rl.spend;
+  return out;
+};
+try {
+  child = spawn(bin, args, { stdio: ["pipe", "pipe", "ignore"], cwd: tmpdir(), env: childEnv });
+} catch (e) {
+  finish(2, "", "spawn failed: " + (e.code || e.message));
+}
+child.on("error", (e) => finish(2, "", "spawn failed: " + (e.code || e.message)));
+child.on("exit", (code, sig) => finish(2, "", "cli exited early (" + (sig || code) + ")"));
+child.stdin.on("error", ignore);
+const send = (id, request) => child.stdin.write(JSON.stringify({ type: "control_request", request_id: id, request }) + "\n");
+createInterface({ input: child.stdout }).on("line", (line) => {
+  let msg;
+  try { msg = JSON.parse(line); } catch (e) { return ignore(e); }
+  if (msg.type !== "control_response" || !msg.response) return;
+  const r = msg.response;
+  if (r.request_id === "init") {
+    if (r.subtype !== "success") return finish(2, "", "initialize refused");
+    send("usage", { subtype: "get_usage", skip_behaviors: true });
+  } else if (r.request_id === "usage") {
+    if (r.subtype !== "success") return finish(2, "", "get_usage refused");
+    const body = r.response || {};
+    if (body.rate_limits_available !== true || !body.rate_limits || typeof body.rate_limits !== "object") {
+      return finish(3, "", body.rate_limits_available === true ? "CLI has no rate limits to report right now" : "rate limits unavailable for this account");
+    }
+    const limits = toLimits(body.rate_limits);
+    if (!limits.five_hour && !limits.seven_day) return finish(3, "", "rate limits carried no five_hour/seven_day window");
+    finish(0, JSON.stringify(limits));
+  }
+});
+send("init", { subtype: "initialize" });
+NODE
 }
 
 build_hud() {
@@ -207,7 +282,7 @@ fi
 fetched=""
 if [ -n "${USAGE_OAUTH_CMD:-}" ]; then
   fetched=$("$USAGE_OAUTH_CMD" 2>/dev/null)
-elif command -v node >/dev/null 2>&1 && [ -r "$PROBE_HELPER" ]; then
+elif command -v node >/dev/null 2>&1; then
   if [ "${USAGE_FORCE_REFRESH:-}" != "1" ] && [ -f "$PROBE_BACKOFF_FILE" ]; then
     bage=$(( now_epoch - $(file_mtime "$PROBE_BACKOFF_FILE") ))
     if [ "$bage" -ge 0 ] && [ "$bage" -lt "$PROBE_BACKOFF" ]; then
@@ -215,7 +290,7 @@ elif command -v node >/dev/null 2>&1 && [ -r "$PROBE_HELPER" ]; then
       exit 0
     fi
   fi
-  fetched=$(node "$PROBE_HELPER" 2>/dev/null)
+  fetched=$(probe_usage 2>/dev/null)
   if [ -n "$fetched" ]; then
     rm -f "$PROBE_BACKOFF_FILE" 2>/dev/null
   else

@@ -883,53 +883,109 @@ run_test "(26b) with the seam unset no keys file is written and the cache bytes 
   exit 0;
 '
 
-PROBE_STUB_SRC='#!/usr/bin/env node
-const fs = require("fs");
-if (process.env.PROBE_LOG) fs.appendFileSync(process.env.PROBE_LOG, "probe\n");
-if (process.env.PROBE_FAIL) process.exit(3);
-process.stdout.write(process.env.PROBE_OUT + "\n");
-'
-PROBE_OUT_JSON='{"five_hour":{"utilization":31,"resets_at":"R5"},"seven_day":{"utilization":12,"resets_at":"R7"},"model_scoped":[{"display_name":"Fable","utilization":9,"resets_at":"R7"}],"extra_usage":{"used_credits":5,"monthly_limit":100}}'
+FAKE_CLAUDE="$SUITE_TMP/fake-claude.mjs"
+cat > "$FAKE_CLAUDE" <<'FAKE_EOF'
+#!/usr/bin/env node
+import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+const mode = process.env.FAKE_MODE || "ok";
+const log = (line) => process.env.FAKE_LOG && appendFileSync(process.env.FAKE_LOG, line + "\n");
+log("argv " + process.argv.slice(2).join(" "));
+if (mode === "crash") process.exit(1);
+const reply = (id, response, subtype = "success") =>
+  process.stdout.write(JSON.stringify({ type: "control_response", response: { subtype, request_id: id, response } }) + "\n");
+const rateLimits = {
+  five_hour: { utilization: 31, resets_at: "R5" },
+  seven_day: { utilization: 12, resets_at: "R7" },
+  model_scoped: [{ display_name: "Fable", utilization: 9, resets_at: "R7" }, { nope: 1 }],
+  extra_usage: { is_enabled: true, used_credits: 5, monthly_limit: 100, utilization: 5 },
+  spend: { enabled: true, used: { amount_minor: 1, currency: "USD", exponent: 2 }, limit: { amount_minor: 100, currency: "USD", exponent: 2 } },
+};
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const m = JSON.parse(line);
+  log("msg " + m.type + " " + JSON.stringify(m.request || {}));
+  if (m.type !== "control_request" || mode === "silent") return;
+  if (m.request.subtype === "initialize") return reply(m.request_id, { commands: [], account: {} });
+  if (m.request.subtype !== "get_usage") return;
+  if (mode === "refuse") return reply(m.request_id, "boom", "error");
+  if (mode === "unavailable") return reply(m.request_id, { rate_limits_available: false, rate_limits: null });
+  if (mode === "null") return reply(m.request_id, { rate_limits_available: true, rate_limits: null });
+  if (mode === "garbage-then-ok") process.stdout.write("not json\n");
+  reply(m.request_id, { rate_limits_available: true, rate_limits: rateLimits });
+});
+setInterval(() => {}, 1000);
+FAKE_EOF
+chmod +x "$FAKE_CLAUDE"
+export FAKE_CLAUDE
 
-run_test "(27) default path runs the probe helper: cache gains model_scoped, no curl, no credentials read" '
+run_test "(27) default path probes claude over stdio: cache gains model_scoped, no curl, no credentials read, no user message" '
   W=$(mktemp -d) || exit 1; export HOME="$W/home"; mkdir -p "$HOME/.claude" "$W/bin";
   printf "%s" "{\"claudeAiOauth\":{\"accessToken\":\"SECRET-TOKEN\"}}" > "$HOME/.claude/.credentials.json";
   printf "%s\n" "#!/usr/bin/env bash" "echo curl >> \"$W/curl.log\"" "exit 22" > "$W/bin/curl"; chmod +x "$W/bin/curl";
-  printf "%s" "$PROBE_STUB_SRC" > "$W/probe.js"; export USAGE_PROBE_HELPER="$W/probe.js";
-  export PATH="$W/bin:$PATH" PROBE_OUT="$PROBE_OUT_JSON" PROBE_LOG="$W/probe.log";
+  export PATH="$W/bin:$PATH" CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=ok FAKE_LOG="$W/fake.log";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; export USAGE_PRODUCER_KEYS_OUT="$W/keys.json";
   unset USAGE_OAUTH_CMD CLAUDE_CODE_OAUTH_TOKEN;
   printf "{}" | bash "$PRODUCER" || exit 1;
   [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "31" ] || exit 1;
+  [ "$(jq -r ".five_hour.resets_at" "$CLAUDE_USAGE_CACHE")" = "R5" ] || exit 1;
+  [ "$(jq -r ".model_scoped|length" "$CLAUDE_USAGE_CACHE")" = "1" ] || exit 1;
   [ "$(jq -r ".model_scoped[0].display_name" "$CLAUDE_USAGE_CACHE")" = "Fable" ] || exit 1;
   [ "$(jq -r ".extra_usage.used_credits" "$CLAUDE_USAGE_CACHE")" = "5" ] || exit 1;
   [ "$(jq -r ".five_hour.used_percentage" "$HUD_USAGE_SNAPSHOT")" = "31" ] || exit 1;
   jq -e "index(\"model_scoped.0.display_name\") != null and index(\"model_scoped.0.utilization\") != null" "$USAGE_PRODUCER_KEYS_OUT" >/dev/null || exit 1;
   [ ! -e "$W/curl.log" ] || exit 1;
   grep -q "SECRET-TOKEN" "$CLAUDE_USAGE_CACHE" "$HUD_USAGE_SNAPSHOT" "$USAGE_PRODUCER_KEYS_OUT" && exit 1;
+  [ "$(grep -c "^msg " "$FAKE_LOG")" = "2" ] || exit 1;
+  grep -q "^msg control_request {\"subtype\":\"initialize\"}" "$FAKE_LOG" || exit 1;
+  grep -q "\"subtype\":\"get_usage\",\"skip_behaviors\":true" "$FAKE_LOG" || exit 1;
+  grep -q -- "--input-format stream-json" "$FAKE_LOG" || exit 1;
   exit 0;
 '
 
-run_test "(28) probe failure -> exit 0, WARN, cache byte-identical; backoff skips the probe; FORCE_REFRESH bypasses it" '
+run_test "(28) every probe failure mode -> exit 0, WARN, cache byte-identical, backoff marker written" '
+  for mode in unavailable null refuse crash silent missing; do
+    W=$(mktemp -d) || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+    export CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE="$mode" CLAUDE_USAGE_PROBE_TIMEOUT_MS=700 FAKE_LOG="$W/fake.log";
+    [ "$mode" = "missing" ] && export CLAUDE_USAGE_PROBE_BIN="$W/no-such-claude";
+    export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; unset USAGE_OAUTH_CMD;
+    printf "%s" "{\"five_hour\":{\"utilization\":5},\"seven_day\":{\"utilization\":6},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
+    before=$(cat "$CLAUDE_USAGE_CACHE");
+    printf "{}" | bash "$PRODUCER" 2>"$W/err" || { echo "rc!=0 for $mode" >&2; exit 1; };
+    [ "$(cat "$CLAUDE_USAGE_CACHE")" = "$before" ] || { echo "cache changed for $mode" >&2; exit 1; };
+    grep -q "WARN usage-cache-producer: usage fetch failed" "$W/err" || { echo "no WARN for $mode" >&2; exit 1; };
+    [ -e "$CLAUDE_USAGE_CACHE.probe-failed" ] || { echo "no backoff marker for $mode" >&2; exit 1; };
+    [ ! -e "$HUD_USAGE_SNAPSHOT" ] || exit 1;
+  done;
+  sleep 1; pgrep -f "$FAKE_CLAUDE" >/dev/null && { echo "fake claude outlived the timeout" >&2; exit 1; };
+  exit 0;
+'
+
+run_test "(28b) backoff skips the probe, FORCE_REFRESH bypasses it, a success clears the marker" '
   W=$(mktemp -d) || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
-  printf "%s" "$PROBE_STUB_SRC" > "$W/probe.js"; export USAGE_PROBE_HELPER="$W/probe.js";
-  export PROBE_OUT="$PROBE_OUT_JSON" PROBE_LOG="$W/probe.log" PROBE_FAIL=1;
+  export CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=null FAKE_LOG="$W/fake.log";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; unset USAGE_OAUTH_CMD;
   printf "%s" "{\"five_hour\":{\"utilization\":5},\"seven_day\":{\"utilization\":6},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
   before=$(cat "$CLAUDE_USAGE_CACHE");
-  printf "{}" | bash "$PRODUCER" 2>"$W/err1" || exit 1;
-  [ "$(cat "$CLAUDE_USAGE_CACHE")" = "$before" ] || exit 1;
-  grep -q "WARN usage-cache-producer: usage fetch failed" "$W/err1" || exit 1;
-  [ "$(wc -l < "$W/probe.log")" = "1" ] || exit 1;
+  printf "{}" | bash "$PRODUCER" 2>/dev/null || exit 1;
+  [ "$(grep -c "^argv " "$FAKE_LOG")" = "1" ] || exit 1;
   printf "{}" | bash "$PRODUCER" 2>"$W/err2" || exit 1;
-  [ "$(wc -l < "$W/probe.log")" = "1" ] || exit 1;
+  [ "$(grep -c "^argv " "$FAKE_LOG")" = "1" ] || exit 1;
   grep -q "backing off" "$W/err2" || exit 1;
   [ "$(cat "$CLAUDE_USAGE_CACHE")" = "$before" ] || exit 1;
   USAGE_FORCE_REFRESH=1 bash "$PRODUCER" </dev/null 2>/dev/null || exit 1;
-  [ "$(wc -l < "$W/probe.log")" = "2" ] || exit 1;
-  unset PROBE_FAIL; USAGE_FORCE_REFRESH=1 bash "$PRODUCER" </dev/null 2>/dev/null || exit 1;
+  [ "$(grep -c "^argv " "$FAKE_LOG")" = "2" ] || exit 1;
+  FAKE_MODE=ok USAGE_FORCE_REFRESH=1 bash "$PRODUCER" </dev/null 2>/dev/null || exit 1;
   [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "31" ] || exit 1;
   [ ! -e "$CLAUDE_USAGE_CACHE.probe-failed" ] || exit 1;
+  exit 0;
+'
+
+run_test "(28c) a non-JSON line from the CLI is skipped; CLAUDE_BIN is the fallback binary" '
+  W=$(mktemp -d) || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  unset CLAUDE_USAGE_PROBE_BIN; export CLAUDE_BIN="$FAKE_CLAUDE" FAKE_MODE=garbage-then-ok;
+  export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; unset USAGE_OAUTH_CMD;
+  printf "{}" | bash "$PRODUCER" 2>/dev/null || exit 1;
+  [ "$(jq -r ".seven_day.utilization" "$CLAUDE_USAGE_CACHE")" = "12" ] || exit 1;
   exit 0;
 '
 
