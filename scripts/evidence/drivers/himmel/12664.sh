@@ -10,7 +10,7 @@ src="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12664.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/nopy"
-export HOME="$w/home" CLAUDE_DIR="$w/home/claude" HIMMEL_PROVENANCE_DIR="$w/prov" GIT_CONFIG_GLOBAL="$w/home/.gitconfig"
+export HOME="$w/home" CLAUDE_DIR="$w/home/claude" HIMMEL_PROVENANCE_DIR="$w/prov" GIT_CONFIG_GLOBAL="$w/home/.gitconfig" GIT_CONFIG_SYSTEM=/dev/null
 git config --global user.name t
 git config --global user.email t
 git config --global init.defaultBranch main
@@ -27,7 +27,9 @@ git init -q "$repo" || fail "setup: repo"
 
 echo "== 1. adopt places the git gates with uv, pipx and pip all missing"
 env PATH="$w/nopy" bash "$src/scripts/adopt.sh" --profile core --scope user --target "$repo" --only-hooks > "$w/adopt.log" 2>&1
-echo "   adopt exit $?"
+adopt_rc=$?
+echo "   adopt exit $adopt_rc"
+[ "$adopt_rc" -eq 0 ] || fail "setup: adopt.sh exited $adopt_rc"
 grep -E 'falling back to native gates|git gate hooks — placed' "$w/adopt.log" | sed -e 's#^ *#   #' -e "s#$w#<w>#g" | sort -u
 
 doctor_row() {

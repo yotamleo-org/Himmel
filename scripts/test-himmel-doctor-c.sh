@@ -991,6 +991,14 @@ out="$(c65_run C65_PROT=1)"
 if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub.*type\): commit-msg — '; then pass "C65 marker-only stub -> FAIL"; else fail "C65 marker stub -> $(printf '%s' "$out" | grep -A1 C65)"; fi
 cp "$c65_t/commit-msg.bak" "$c65_t/r/.git/hooks/commit-msg"
 
+echo "== C65: a native hook that exits 0 before its gate call -> FAIL naming only it (RED) =="
+cp "$c65_t/r/.git/hooks/commit-msg" "$c65_t/commit-msg.bak"
+sed '2a\
+exit 0' "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub.*type\): commit-msg — '; then pass "C65 early exit 0 -> FAIL"; else fail "C65 early exit -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+cp "$c65_t/commit-msg.bak" "$c65_t/r/.git/hooks/commit-msg"
+
 echo "== C65: a native pre-push that no longer runs the force-push gate -> FAIL naming only it (RED) =="
 grep -v "^  bash \"\\\$fp_gate\"" "$c65_t/r/.git/hooks/pre-push" > "$c65_t/pre-push.cut"
 cp "$c65_t/r/.git/hooks/pre-push" "$c65_t/pre-push.bak"
