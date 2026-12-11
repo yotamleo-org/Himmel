@@ -131,8 +131,11 @@ read-secrets relaunch, a bypass launch, a go code, a throwaway repo, a GO file; 
 until the entry carries `"staged": true`, then its brief carries a `Staging needed before launch` block. `staged` is refused on any
 other kind and on any value but true or false.
 
-Worktrees: `scripts/worktree.sh new <branch> --no-prune` from --repo
-(GEN_BRIEFS_WORKTREE_CMD replaces it, called as `$CMD <branch>`, tests;
+Worktrees: every new-branch worker of the wave gets its worktree from ONE call, `scripts/handover/chief-kit/worktrees-parallel.sh
+--no-prune <branch>...` from --repo (prune once, fetch once, fan-out 4). A worker whose line is not OK is HELD: one `HELD <label> <branch>
+worktree: <reason>` line, no brief or launcher for it, and the other workers proceed (exit 1 only when no worker is left). An adopted
+--repo keeps one `_new-worktree.sh` call per worker (worktrees-parallel.sh makes worktrees with worktree.sh, not the adapter).
+(GEN_BRIEFS_PARALLEL_CMD replaces the one call, tests; GEN_BRIEFS_WORKTREE_CMD, set alone, replaces the per-worker call, called as `$CMD <branch>`, tests;
 --no-worktree skips it, but refuses a worker whose worktree does not exist yet and prints the
 worktree.sh line to run; it never creates one).
 A worker with `worktree_mode: resume` (or `inherited.mode: resume` and no `worktree_mode`) is a branch that already exists, so its
@@ -2769,6 +2772,29 @@ def new_worktree_argv(ctx, branch):
     return ['bash', ctx['kit'] + '/scripts/_new-worktree.sh', branch, '--no-install']
 
 
+def wave_worktrees(ctx, rows, par_cmd):
+    branches = [l['branch'] for l in rows]
+    argv = ([par_cmd] if par_cmd else ['bash', ctx['kit'] + '/scripts/handover/chief-kit/worktrees-parallel.sh']) + ['--no-prune'] + branches
+    try:
+        r = subprocess.run(argv, cwd=ctx['repo'], capture_output=True, text=True)
+        out, err, rc = r.stdout, r.stderr, r.returncode
+    except OSError as e:
+        out, err, rc = '', str(e), 127
+    said = {}
+    for s in out.splitlines():
+        w = s.split(None, 2)
+        if len(w) >= 2 and w[0] in ('OK', 'FAIL') and w[1] in branches:
+            said[w[1]] = (w[0], w[2] if len(w) > 2 else '')
+    tail = (err.strip().splitlines() or ['rc=%d' % rc])[-1][:120]
+    held = {}
+    for l in rows:
+        verdict, why = said.get(l['branch'], ('FAIL', 'no result line (%s)' % tail))
+        print('%s worktree: %s' % (l['label'], 'OK' if verdict == 'OK' else 'FAIL ' + why[:90]))
+        if verdict != 'OK':
+            held[l['label']] = why
+    return held
+
+
 def resumes(l):
     if 'worktree_mode' in l:
         return l['worktree_mode'] == 'resume'
@@ -3014,17 +3040,28 @@ def main():
     live_overlap_gate(ctx)
 
     wt_cmd = os.environ.get('GEN_BRIEFS_WORKTREE_CMD')
+    par_cmd = os.environ.get('GEN_BRIEFS_PARALLEL_CMD')
+    batched = not a.no_worktree and not adapter and bool(par_cmd or not wt_cmd)
+    held = {}
+    if batched:
+        wave = [l for l in workers if l.get('kind') != 'rm' and not resumes(l)]
+        if wave:
+            held = wave_worktrees(ctx, wave, par_cmd)
     for l in workers:
+        if l['label'] in held:
+            print('HELD %s %s worktree: %s; no brief or launcher written for it' % (l['label'], l['branch'], held[l['label']]))
+            continue
         if not a.no_worktree and l.get('kind') != 'rm':
-            if resumes(l):
-                argv = [wt_cmd, l['branch'], 'resume'] if wt_cmd else resume_worktree_argv(ctx, l['branch'], adapter)
-            else:
-                argv = [wt_cmd, l['branch']] if wt_cmd else new_worktree_argv(ctx, l['branch']) if adapter else ['bash', 'scripts/worktree.sh', 'new', l['branch'], '--no-prune']
-            r = subprocess.run(argv, cwd=a.repo, capture_output=True, text=True)
-            tail = (r.stdout + r.stderr).strip().splitlines()
-            print('%s worktree: %s' % (l['label'], tail[-1][:90] if tail else 'rc=%d' % r.returncode))
-            if r.returncode != 0:
-                die('worktree for %s failed (rc=%d); no brief written for it or the workers after it' % (l['label'], r.returncode))
+            if resumes(l) or not batched:
+                if resumes(l):
+                    argv = [wt_cmd, l['branch'], 'resume'] if wt_cmd else resume_worktree_argv(ctx, l['branch'], adapter)
+                else:
+                    argv = [wt_cmd, l['branch']] if wt_cmd else new_worktree_argv(ctx, l['branch'])
+                r = subprocess.run(argv, cwd=a.repo, capture_output=True, text=True)
+                tail = (r.stdout + r.stderr).strip().splitlines()
+                print('%s worktree: %s' % (l['label'], tail[-1][:90] if tail else 'rc=%d' % r.returncode))
+                if r.returncode != 0:
+                    die('worktree for %s failed (rc=%d); no brief written for it or the workers after it' % (l['label'], r.returncode))
             if resumes(l):
                 m = next((x for x in (RESUMED_RE.fullmatch(s.strip()) for s in r.stdout.splitlines()) if x), None)
                 head = subprocess.run(['git', '-C', l['wt'], 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
@@ -3032,7 +3069,7 @@ def main():
                     die('worktree %s: the resume call did not report a RESUMED line for branch %s at HEAD %s (got %s); no brief written for %s or the workers after it' % (
                         l['wt'], l['branch'], head or '(no HEAD)', m.group(0) if m else 'none', l['label']))
                 l['resumed'] = (m.group(3), m.group(4))
-            elif not wt_cmd:
+            elif not wt_cmd and not par_cmd:
                 anc = subprocess.run(['git', '-C', l['wt'], 'merge-base', '--is-ancestor', a.base, 'HEAD'], capture_output=True)
                 if anc.returncode != 0:
                     die('worktree %s is not based on %s; no brief written for %s or the workers after it' % (l['wt'], a.base, l['label']))
@@ -3054,6 +3091,10 @@ def main():
             with open(re.sub(r'\.json$', '', a.manifest) + '.launchers.sha256', 'a') as f:
                 f.write('%s  %s\n' % (digest, os.path.abspath(launcher)))
 
+    if held:
+        workers = [l for l in workers if l['label'] not in held]
+        if not workers:
+            die('every worker was HELD on its worktree; nothing briefed')
     with open(a.workers + '.out', 'w') as f:
         json.dump(workers, f, indent=1)
         f.write('\n')
