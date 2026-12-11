@@ -137,7 +137,7 @@ boot_of() {
 start_epoch() {
     local _w a b c d
     read -r _w a b c d _ <<<"${1#posix:}"
-    TZ=UTC date -d "$a $b $c $d" +%s 2>/dev/null  # gnu-ok: Linux-only, the script reads /proc
+    TZ=UTC date -d "$a $b $c $d" +%s 2>/dev/null || TZ=UTC date -j -f '%b %d %H:%M:%S %Y' "$a $b $c $d" +%s 2>/dev/null  # gnu-ok: GNU date first, the BSD -j -f form second
 }
 
 kv() {

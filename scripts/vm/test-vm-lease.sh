@@ -89,7 +89,7 @@ new_case() {
     : >"$ST/vbox.log"
 }
 
-lstart_of() { LC_ALL=C TZ=UTC date -u -d "@$1" '+%a %b %e %H:%M:%S %Y'; }
+lstart_of() { LC_ALL=C TZ=UTC date -u -d "@$1" '+%a %b %e %H:%M:%S %Y' 2>/dev/null || LC_ALL=C TZ=UTC date -u -r "$1" '+%a %b %e %H:%M:%S %Y'; }
 
 vm_up() {
     local vm="$1" age="$2"
@@ -122,7 +122,7 @@ take_as() {
     CP="$1" lease take "$2" >/dev/null 2>&1
 }
 set_key() {
-    sed -i "s/^$2=.*/$2=$3/" "$1"  # gnu-ok: Linux-only suite, as vm-lease.sh reads /proc
+    sed "s/^$2=.*/$2=$3/" "$1" >"$1.sed" && mv "$1.sed" "$1"
 }
 listdir() { find "$1" -mindepth 1 -maxdepth 1 -printf '%f ' 2>/dev/null; }  # gnu-ok: Linux-only suite, as vm-lease.sh reads /proc
 cache_line() { sed -n "${1}p" "$H/.himmel/vm/leases/.tick.last" 2>/dev/null; }

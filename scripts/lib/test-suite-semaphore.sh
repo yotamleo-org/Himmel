@@ -691,6 +691,7 @@ rq_streak() { cat "$QD/streak" 2>/dev/null; }
 rq_ticket_names() { find "$QD" -maxdepth 1 -name 't.*' 2>/dev/null | sed 's|.*/||' | LC_ALL=C sort; }
 rq_ticket_of() { rq_ticket_names | grep -E -- "-$(rq_pid "$1")-" | head -1; }
 rq_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+touch_at() { local e=$1; shift; touch -d "@$e" "$@" 2>/dev/null || touch -t "$(date -r "$e" +%Y%m%d%H%M.%S)" "$@"; }
 rq_ident() {
     # shellcheck disable=SC2016  # expands in the child shell
     bash -c '. "$1/scripts/lib/proc-tree.sh"; proc_tree_process_identity "$2"' _ "$REPO_ROOT" "$1"
@@ -1351,7 +1352,7 @@ sq4u() {
     rq_until rq_ticket_exists W
     sleep 4
     rq_check 'W has not acquired while the ticket is fresh' rq_not rq_acquired W
-    touch -d '2 minutes ago' "$QD/t.0.0000000001.eperm-1-1"
+    touch_at "$(( $(date +%s) - 120 ))" "$QD/t.0.0000000001.eperm-1-1"
     rq_until rq_acquired W
     rq_check 'the inconclusive ticket still exists' test -e "$QD/t.0.0000000001.eperm-1-1"
     rq_end
@@ -1364,7 +1365,7 @@ sq5() {
     rq_sleeper
     ident=$(rq_ident "$RQ_SLEEPER")
     printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/t.0.0000000001.stall-1-1"
-    touch -d '2 minutes ago' "$QD/t.0.0000000001.stall-1-1"
+    touch_at "$(( $(date +%s) - 120 ))" "$QD/t.0.0000000001.stall-1-1"
     r=$(date +%s)
     rq_start W 9
     rq_until rq_acquired W
@@ -1697,13 +1698,13 @@ sq14g() {
     rq_sleeper
     ident=$(rq_ident "$RQ_SLEEPER")
     printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/.decide.lock/owner"
-    rq_check 'aged the lock three minutes' touch -d '3 minutes ago' "$QD/.decide.lock"
+    rq_check 'aged the lock three minutes' touch_at "$(( $(date +%s) - 180 ))" "$QD/.decide.lock"
     rq_start W 5 HIMMEL_SUITE_SLOTS=2
     rq_until rq_ticket_exists W
     sleep 7
     rq_check 'W has not acquired past a live holder' rq_not rq_acquired W
     rq_check 'the live holder lock is untouched' test -d "$QD/.decide.lock"
-    rq_check 'aged the lock eleven minutes' touch -d '11 minutes ago' "$QD/.decide.lock"
+    rq_check 'aged the lock eleven minutes' touch_at "$(( $(date +%s) - 660 ))" "$QD/.decide.lock"
     rq_until rq_acquired W
     rq_check 'the hung live holder lock was reclaimed' rq_grep_err W 'reclaimed a stale decision lock'
     rq_check 'no decision lock left' rq_no_decide_lock

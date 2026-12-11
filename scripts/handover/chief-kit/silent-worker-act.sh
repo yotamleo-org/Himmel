@@ -55,7 +55,7 @@ wdoc="$(jq -r --arg l "$label" '[.workers[]? | select(.label == $l)][0].doc // e
 mtime=-
 age=""
 if [ -n "$wdoc" ] && [ -f "$wdoc" ]; then
-    mtime="$(stat -c %Y "$wdoc" 2>/dev/null)" || mtime=-  # gnu-ok: Linux-only kit; swallow-ok: no write time keys the worker on the label alone
+    mtime="$(stat -c %Y "$wdoc" 2>/dev/null || stat -f %m "$wdoc" 2>/dev/null)" || mtime=-  # gnu-ok: GNU stat first, BSD stat -f second; swallow-ok: no write time keys the worker on the label alone
     case "$mtime" in ''|*[!0-9]*) mtime=- ;; *) age=$(( ( $(date +%s) - mtime ) / 60 )) ;; esac
 fi
 

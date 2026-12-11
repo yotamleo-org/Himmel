@@ -413,7 +413,7 @@ r_order() {
     keys $KP-8020 $KP-9432 $KP-9816
     bucket 'FAILED '"$KP"'-8020 x' 'FAILED '"$KP"'-9432 x' 'FAILED '"$KP"'-9816 x'
     cp "$FX/chains-handmade.json" "$C/focus-chains.json"
-    sed -i 's/"unknown": \[/"unknown": ["'"$KP"'-9432", "'"$KP"'-8020", /' "$C/focus-chains.json"; run_case  # gnu-ok: Linux-only suite
+    sed 's/"unknown": \[/"unknown": ["'"$KP"'-9432", "'"$KP"'-8020", /' "$C/focus-chains.json" > "$C/focus-chains.new" && mv "$C/focus-chains.new" "$C/focus-chains.json"; run_case
     expect $KP-8020 dispatch:blocker; expect $KP-9432 running; expect $KP-9816 file-held
 }
 

@@ -717,7 +717,7 @@ inbox_fence() {
         "" | *[!A-Za-z0-9._-]*) name="" ;;
     esac
     if [ -z "$name" ] || [ "${canon%/consoles/*}/consoles/$name" != "$canon" ] \
-        || { [ -e "$inbox" ] && { [ ! -f "$canon" ] || [ "$(stat -c %h -- "$canon")" != 1 ]; }; }; then  # gnu-ok: Linux-only kit
+        || { [ -e "$inbox" ] && { [ ! -f "$canon" ] || [ "$(stat -c %h -- "$canon" 2>/dev/null || stat -f %l "$canon" 2>/dev/null)" != 1 ]; }; }; then  # gnu-ok: Linux-only kit; swallow-ok: GNU stat first, BSD stat second, an empty count refuses the inbox
         echo "chief-wait: refusing inbox '$inbox' - it must be a */consoles/<name>.md bridge inbox (a regular file with one link, no symlink out of the layout)" >&2
         return 1
     fi
@@ -1044,7 +1044,7 @@ proof_launch_step() {
     [ "$proof_launch_on" = 1 ] && [ -n "$proof_launch_cmd" ] && [ -n "$console_doc" ] && [ -n "$legs_from" ] || return 0
     local at last=0 floor=1800
     at="$(date +%s)"
-    [ ! -f "$proof_launch_stamp" ] || last="$(stat -c %Y "$proof_launch_stamp" 2>/dev/null)"  # gnu-ok: Linux-only kit; swallow-ok: an unreadable stamp reads as never started
+    [ ! -f "$proof_launch_stamp" ] || last="$(stat -c %Y "$proof_launch_stamp" 2>/dev/null || stat -f %m "$proof_launch_stamp" 2>/dev/null)"  # gnu-ok: Linux-only kit; swallow-ok: an unreadable stamp reads as never started
     case "$last" in ''|*[!0-9]*) last=0 ;; esac
     if [ -n "$duty_t" ] && grep -q '^DUTY proof-wake ' "$duty_file" 2>/dev/null; then floor=300; fi  # swallow-ok: no duty file means no proof-wake line
     [ $((at - last)) -ge "$floor" ] || return 0
@@ -1114,7 +1114,7 @@ duty_carry() {
         $1 == "DUTY" || $1 == "DUTY-RAN" { found = 1 }
         $1 == "DUTY?" { id = $2; for (i = 3; i < NF; i++) id = id ":" $i; if (id in old) found = 1 }
         END { exit !found }' "$state" "$duty_file"; then
-        at="$(stat -c %Y "$duty_file")" || return 1  # gnu-ok: Linux-only kit
+        at="$(stat -c %Y "$duty_file" 2>/dev/null || stat -f %m "$duty_file" 2>/dev/null)" || return 1  # gnu-ok: Linux-only kit; swallow-ok: GNU stat first, BSD stat second, both failing returns 1
         [ $(( $(date +%s) - at )) -le 900 ] || stale=" stale"
         body="$(awk '
             $1 == "DUTY" && $2 == "owed-stale" { n++; if (!slot) slot = ++m; next }
@@ -1707,7 +1707,7 @@ page_hold_asks() {
 
 doc_written_since() {
     local m
-    m="$(stat -c %Y "$1")" || return 1  # gnu-ok: Linux-only kit
+    m="$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null)" || return 1  # gnu-ok: Linux-only kit; swallow-ok: GNU stat first, BSD stat second, both failing returns 1
     [ "$m" -gt "$2" ]
 }
 ticket_of_doc() {
@@ -1765,7 +1765,7 @@ page_denials_stuck() {
             [ ! -s "$cf" ] || continue
         else
             chief_at="$(sed -n 1p "$cf" 2>/dev/null)"  # swallow-ok: an unreadable wake time falls back to the marker's mtime
-            case "$chief_at" in ''|*[!0-9]*) chief_at="$(stat -c %Y "$cf" 2>/dev/null)" || chief_at="$now" ;; esac  # gnu-ok: Linux-only kit; swallow-ok: no mtime holds the window open this pass
+            case "$chief_at" in ''|*[!0-9]*) chief_at="$(stat -c %Y "$cf" 2>/dev/null || stat -f %m "$cf" 2>/dev/null)" || chief_at="$now" ;; esac  # gnu-ok: Linux-only kit; swallow-ok: no mtime holds the window open this pass
             [ $(( now - chief_at )) -ge "$chief_window_secs" ] || continue
         fi
         rc_name="$(rc_session_for "$label")"
@@ -1824,7 +1824,7 @@ pool_probe() {
     pool_lf=(); pool_out=""; pool_sig=""; pool_summary=""; pool_counts=""; pool_unresolved=""; pool_keys=""; pool_dispatch=""; pool_left=""
     [ -r "$dispatch_cmd" ] || return 0
     if [ -e "$pool_paused_file" ]; then
-        paused_age=$(( $(date +%s) - $(stat -c %Y "$pool_paused_file" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: a failed stat reads epoch 0, so the probe is due
+        paused_age=$(( $(date +%s) - $(stat -c %Y "$pool_paused_file" 2>/dev/null || stat -f %m "$pool_paused_file" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: a failed stat reads epoch 0, so the probe is due
         if [ "$paused_age" -lt "${CHIEF_WAIT_PAUSED_REPROBE_SEC:-300}" ]; then pool_paused=1; return 1; fi
     fi
     case "${cap_val#UNDERFILLED:}" in ''|*[!0-9]*) ;; *) pool_lf+=(--top "${cap_val#UNDERFILLED:}") ;; esac
@@ -1897,7 +1897,7 @@ ghpaused_wake() {
     local age mtime keys head
     [ -n "${pool_paused:-}" ] && [ -e "$ghpaused_rows_file" ] || return 1
     if [ -z "$ghpaused_fresh" ]; then
-        mtime="$(stat -c %Y "$ghpaused_rows_file")" || return 1  # gnu-ok: Linux-only kit
+        mtime="$(stat -c %Y "$ghpaused_rows_file" 2>/dev/null || stat -f %m "$ghpaused_rows_file" 2>/dev/null)" || return 1  # gnu-ok: Linux-only kit; swallow-ok: GNU stat first, BSD stat second, both failing returns 1
         age=$(( $(date +%s) - mtime ))
         [ "$age" -le "${CHIEF_WAIT_PAUSED_REPROBE_SEC:-300}" ] || return 1
     fi
@@ -2012,7 +2012,7 @@ underfill_block() {
 }
 pool_watch_wake() {
     local pool_watch="$inbox.wait.pool"
-    if [ ! -e "$pool_watch" ] || [ "$(( $(date +%s) - $(stat -c %Y "$pool_watch" 2>/dev/null || echo 0) ))" -ge "${CHIEF_WAIT_UNDERFILL_REPOOL_SEC:-$(( $(rule_rewake capacity) * 60 ))}" ]; then  # gnu-ok: chief kit is Linux-only; swallow-ok: an unreadable marker is due
+    if [ ! -e "$pool_watch" ] || [ "$(( $(date +%s) - $(stat -c %Y "$pool_watch" 2>/dev/null || stat -f %m "$pool_watch" 2>/dev/null || echo 0) ))" -ge "${CHIEF_WAIT_UNDERFILL_REPOOL_SEC:-$(( $(rule_rewake capacity) * 60 ))}" ]; then  # gnu-ok: chief kit is Linux-only; swallow-ok: an unreadable marker is due
         pool_probe "${CHIEF_WAIT_REPOOL_TIMEOUT:-120}" || return 1
         touch "$pool_watch" 2>/dev/null
         if [ -n "$pool_unresolved" ] && underfill_wake; then
@@ -2023,7 +2023,7 @@ pool_watch_wake() {
 }
 underfill_repool() {
     local age saved_sig
-    age=$(( $(date +%s) - $(stat -c %Y "$underfill_file" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: a failed stat reads epoch 0, so the probe is simply due
+    age=$(( $(date +%s) - $(stat -c %Y "$underfill_file" 2>/dev/null || stat -f %m "$underfill_file" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: a failed stat reads epoch 0, so the probe is simply due
     [ "$age" -ge "${CHIEF_WAIT_UNDERFILL_REPOOL_SEC:-$(( $(rule_rewake capacity) * 60 ))}" ] || return 1
     saved_sig="$(sed -n 1p "$underfill_file" 2>/dev/null)"  # swallow-ok: an unreadable marker reads no saved set, so a non-empty pool wakes
     heartbeat sampling
@@ -2430,7 +2430,7 @@ except Exception:
     if [ "$released" != 0 ] || [ "$doc" = - ]; then rm -f "$rmlease_file"; return 1; fi
     if [ "$pid" != - ] && [ "$host" = "$(uname -n)" ] && kill -0 "$pid" 2>/dev/null; then rm -f "$rmlease_file"; return 1; fi  # swallow-ok: a gone pid is the stale case
     now="$(date +%s)"
-    if [ -e "$doc" ] && mt="$(stat -c %Y "$doc" 2>/dev/null)"; then  # gnu-ok: Linux-only kit; swallow-ok: a failed stat falls back to the lease's acquired time
+    if [ -e "$doc" ] && mt="$(stat -c %Y "$doc" 2>/dev/null || stat -f %m "$doc" 2>/dev/null)"; then  # gnu-ok: Linux-only kit; swallow-ok: a failed stat falls back to the lease's acquired time
         age=$(( (now - mt) / 60 ))
     else
         case "$acq" in ''|*[!0-9]*|0) return 1 ;; esac
@@ -2817,7 +2817,7 @@ budget_wake() {
         return 1
     fi
     if [ -e "$budget_file" ]; then
-        [ "$(( $(date +%s) - $(stat -c %Y "$budget_file" 2>/dev/null || echo 0) ))" -ge $(( budget_repeat_min * 60 )) ] || return 1  # gnu-ok: Linux-only kit; swallow-ok: an unreadable marker counts as old, so the wake repeats
+        [ "$(( $(date +%s) - $(stat -c %Y "$budget_file" 2>/dev/null || stat -f %m "$budget_file" 2>/dev/null || echo 0) ))" -ge $(( budget_repeat_min * 60 )) ] || return 1  # gnu-ok: Linux-only kit; swallow-ok: an unreadable marker counts as old, so the wake repeats
         kind="repeat "
     fi
     : > "$budget_file" 2>/dev/null
@@ -4386,7 +4386,7 @@ silent_emit() {
     [ -n "$label" ] || return 1
     ldoc="$(worker_doc_of "$label")"
     m=-
-    [ -z "$ldoc" ] || m="$(stat -c %Y "$ldoc" 2>/dev/null)" || m=-  # gnu-ok: Linux-only kit; swallow-ok: no write time keys the worker on the signal alone
+    [ -z "$ldoc" ] || m="$(stat -c %Y "$ldoc" 2>/dev/null || stat -f %m "$ldoc" 2>/dev/null)" || m=-  # gnu-ok: Linux-only kit; swallow-ok: no write time keys the worker on the signal alone
     key="$label $signal $m"
     if grep -qxF -- "$key" "$silent_file" 2>/dev/null; then  # swallow-ok: no marker yet reads empty, so the first sight wakes
         act_line="$(silent_act "$label" "$signal" "$m")"
@@ -4445,7 +4445,7 @@ silent_wake() {
         label="${tok%:capped}"
         ldoc="$(worker_doc_of "$label")"
         [ -n "$ldoc" ] && [ -f "$ldoc" ] || continue
-        m="$(stat -c %Y "$ldoc" 2>/dev/null)" || continue  # gnu-ok: Linux-only kit; swallow-ok: an unreadable write time cannot show a silence
+        m="$(stat -c %Y "$ldoc" 2>/dev/null || stat -f %m "$ldoc" 2>/dev/null)" || continue  # gnu-ok: Linux-only kit; swallow-ok: an unreadable write time cannot show a silence
         age=$(( ( $(date +%s) - m ) / 60 ))
         [ "$age" -ge "$silent_worker_min" ] || continue
         line="$(silent_emit "$label" capped-waker " silent=${age}m")" || continue
