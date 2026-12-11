@@ -5,7 +5,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-W="$(mktemp -d "${TMPDIR:-/tmp}/doctor-luna-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+W="$(mktemp -d "${TMPDIR:?}/doctor-luna-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home" HIMMEL_STATE_DIR="$W/state" HIMMEL_JOBS_DIR="$W/state/jobs" LUNA_VAULT_PATH="$W/vault"
 mkdir -p "$HOME" "$HIMMEL_JOBS_DIR" "$LUNA_VAULT_PATH/Clippings"
