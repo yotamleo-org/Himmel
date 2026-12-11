@@ -18,15 +18,15 @@ fixed before merge.
 If the final whole-branch review returns findings, dispatch ONE fix subagent
 with the complete findings list — not one fixer per finding.
 Per-finding fixers each rebuild context and re-run suites; a real
-session's final-review fix wave cost more than all its tasks combined.
-Then run exactly one scoped re-review of the fix wave
+session's final-review fix pass cost more than all its tasks combined.
+Then run exactly one scoped re-review of the fix pass
 (`bash scripts/review-package PLAN_FILE FIX_BASE HEAD` by its absolute path,
 from the working tree you're executing in, over the fix range,
 [re-review-prompt.md](../re-review-prompt.md)).
 Adjudicate any residual findings as in the fix loop's breaker
 (references/fix-loop.md): park with rulings, or rule on the load-bearing
 ones and ledger what you decided. Only the four things that stop a running
-plan (top of SKILL.md) stop you here. There is no second fix wave —
+plan (top of SKILL.md) stop you here. There is no second fix pass —
 residual load-bearing findings surface to your human partner when
 finishing-a-development-branch presents the options.
 
