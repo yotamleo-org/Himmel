@@ -396,7 +396,7 @@ Create the file so that only you can read it, then open it in an editor. This ke
 already have:
 
 ```bash
-(umask 077; touch ~/.claude/channels/telegram/.env)
+(umask 077; touch ~/.claude/channels/telegram/.env) && chmod 600 ~/.claude/channels/telegram/.env
 ```
 
 Add one line to the file:

@@ -682,7 +682,10 @@ bash 3.2 check. Snapshot the guest after this step if every run needs the tools.
    ```
    You should see the two lines echoed back. From then on, the SSH server offers only
    `publickey`, and your key still logs in.
-   Then `tart stop tahoe-vanilla`.
+   Then shut the guest down from inside it, so the changes reach the disk:
+   ```bash
+   ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip tahoe-vanilla)" 'sync; sudo shutdown -h now'
+   ```
 4. For the dev golden, `tart clone tahoe-vanilla tahoe-dev-base` (it inherits the key), boot it
    with `tart run --no-graphics tahoe-dev-base &`, SSH in as `admin` with that key, and install
    Homebrew non-interactively. The Homebrew installer installs the Xcode command line tools
@@ -696,7 +699,7 @@ bash 3.2 check. Snapshot the guest after this step if every run needs the tools.
    NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
    echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
    ```
-   Then leave the guest and `tart stop tahoe-dev-base`.
+   Then shut the guest down from inside it: `sync; sudo shutdown -h now`.
 
 `vmsdk.py` logs in as `admin` with `~/.ssh/tart_vm_ed25519` (`HIMMEL_TART_KEY` points
 elsewhere). Once you have turned off password login, the `admin` password no longer works over
