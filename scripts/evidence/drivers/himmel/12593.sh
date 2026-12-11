@@ -48,4 +48,5 @@ echo "EVIDENCE-CLAIM fails:$bad"
 exit 1
 '
 
-bash -c "$body" "$PWD/scripts/handover/chief-kit/evidence-12593"
+cd scripts/handover/chief-kit || exit 1
+bash -c "$body" "$PWD/evidence-12593"
