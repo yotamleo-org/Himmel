@@ -9,6 +9,7 @@ import io
 import json
 import os
 import signal
+import sys
 import tempfile
 import threading
 import time
@@ -1877,6 +1878,8 @@ class TestTransportBounds(unittest.TestCase):
             def readline(self, limit=-1):
                 size = 10_000 if limit is None or limit < 0 else limit
                 self.read += size
+                if self.read > 10_000:
+                    raise AssertionError("read past the bound")
                 return b"x" * size
 
         stream = Endless()
@@ -2085,6 +2088,7 @@ class TestRoundOneFindings(JournalCase):
 
             def invalidate(self):
                 Tokens.invalidated += 1
+                self.n += 100
 
         def fake_open(req, timeout=None):
             msg = json.loads(req.data)
@@ -2111,6 +2115,9 @@ class TestRoundOneFindings(JournalCase):
         with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open", side_effect=fake_open):
             self.assertEqual(client.call_tool("list_runtimes", {}), {"ok": 1})
         self.assertEqual(Tokens.invalidated, 1)
+        auth = [a for m, _, a in seen if m == "tools/call"]
+        self.assertEqual(auth[0], "Bearer tok1")
+        self.assertEqual(auth[1], "Bearer tok102")
 
     def test_a_half_scoped_entry_without_a_runtime_id_is_not_reaped(self):
         client = ScriptedClient(inventory=[])
@@ -2164,6 +2171,99 @@ class TestRoundOneFindings(JournalCase):
                     )
             cleanup.assert_not_called()
             self.assertEqual(stub.deleted, ["runtimes/stub-1"])
+
+
+class TestRoundTwoHardening(unittest.TestCase):
+    def setUp(self):
+        _isolate_timeout_env(self)
+        self.mod = load_bridge_module()
+
+    def test_an_sse_stream_of_endless_small_events_is_bounded(self):
+        event = b'data: {"jsonrpc":"2.0","method":"notifications/progress"}\n'
+
+        class Many:
+            headers = {"Content-Type": "text/event-stream"}
+
+            def __init__(self):
+                self._lines = [event, b"\n"] * 50
+
+            def readline(self, *_args):
+                if not self._lines:
+                    raise AssertionError("read past the event bound")
+                return self._lines.pop(0)
+
+        with mock.patch.object(self.mod, "MAX_SSE_MESSAGES", 10, create=True):
+            with self.assertRaises(self.mod.ColabMcpError):
+                self.mod.stream_sse_messages(Many())
+
+    def test_a_proxy_download_is_bounded(self):
+        sess = self.mod.ColabRuntimeSession(object(), state_file="", reconcile_on_enter=False)
+        sess.runtime_id = "runtimes/rt-1"
+        sess.runtime_info = {"connectionInfo": {"url": "https://rt.example.invalid", "token": "t"}}
+        resp = _Body("application/octet-stream", b"z" * 500)
+        with mock.patch.object(self.mod, "MAX_RESPONSE_BYTES", 100, create=True), mock.patch.object(
+            self.mod._NO_REDIRECT_OPENER, "open", return_value=resp
+        ):
+            with self.assertRaises(self.mod.ColabMcpError):
+                sess.download_bytes("/d/f.bin")
+
+    def test_a_stalled_job_worker_is_cancelled_at_its_next_notification(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        outcome = []
+        sess = self.mod.ColabRuntimeSession(ScriptedClient(), state_file="", reconcile_on_enter=False)
+        sess.runtime_id = "runtimes/rt-1"
+
+        def fake_execute(code, execution_id=None, reattach_retries=3, on_notification=None):
+            release.wait(10)
+            try:
+                on_notification({"method": "notifications/progress"})
+            except BaseException as exc:
+                outcome.append(exc)
+                raise
+            outcome.append("kept running")
+
+        sess.execute_code = fake_execute
+        with self.assertRaises(self.mod.ColabJobStalledError):
+            sess.execute_code_watched("job", stall_abort_s=0.2, warn_after_s=0.1, poll_s=0.05)
+        release.set()
+        deadline = time.time() + 5
+        while not outcome and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(len(outcome), 1)
+        self.assertIsInstance(outcome[0], self.mod.ColabJobStalledError)
+
+    def test_the_bridge_loads_without_fcntl_and_the_journal_lock_says_why(self):
+        with mock.patch.dict(sys.modules, {"fcntl": None}):
+            mod = load_bridge_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(mod.ColabMcpError):
+                with mod._journal_lock(os.path.join(tmp, "j.json")):
+                    pass
+
+    def test_raw_stdio_refuses_methods_outside_the_mcp_tool_surface(self):
+        class Recorder:
+            def __init__(self):
+                self.sent = []
+
+            def send_raw_payload(self, payload, on_message=None):
+                self.sent.append(payload)
+                return []
+
+        client = Recorder()
+        msgs = (
+            {"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": "file:///x"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        )
+        out = io.StringIO()
+        self.mod.run_stdio_loop(
+            client, stdin=io.StringIO("\n".join(json.dumps(m) for m in msgs) + "\n"), stdout=out, stderr=io.StringIO()
+        )
+        self.assertEqual([p["method"] for p in client.sent], ["tools/list", "notifications/initialized"])
+        first = json.loads(out.getvalue().splitlines()[0])
+        self.assertEqual(first["id"], 1)
+        self.assertEqual(first["error"]["code"], -32601)
 
 
 if __name__ == "__main__":
