@@ -78,7 +78,7 @@ async function main() {
 
   if (cmd === 'preflight' || cmd === 'check') {
     const output = await readStdin();
-    const codexPct = extractLaneWindowPct(output, flags['codex-lane'] || 'claudex', 'weekly');
+    const codexPct = extractLaneWindowPct(output, flags['codex-lane'] || 'codex-exec', 'weekly');
     const claudePct = extractLaneWindowPct(output, flags['claude-lane'] || 'sonnet', CLAUDE_SEVEN_DAY_WINDOW_LABEL);
     const result = evaluatePreflight({ codexWeeklyPct: codexPct, claudeSevenDayPct: claudePct });
     process.stdout.write(`codex weekly: ${codexPct === null ? 'unmeasured' : codexPct + '%'}\n`);
@@ -94,7 +94,7 @@ async function main() {
 
   if (cmd === 'snapshot') {
     const output = await readStdin();
-    const codexPct = extractLaneWindowPct(output, flags['codex-lane'] || 'claudex', 'weekly');
+    const codexPct = extractLaneWindowPct(output, flags['codex-lane'] || 'codex-exec', 'weekly');
     const claudePct = extractLaneWindowPct(output, flags['claude-lane'] || 'sonnet', CLAUDE_SEVEN_DAY_WINDOW_LABEL);
     const record = { ts: new Date().toISOString(), codex: { usedPct: codexPct }, claude: { usedPct: claudePct } };
     const text = JSON.stringify(record, null, 2) + '\n';

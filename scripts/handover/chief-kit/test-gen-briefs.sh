@@ -2827,6 +2827,57 @@ EOF
 }
 test_generator_resume_worktree
 
+test_generator_wave_one_worktree_call() {
+    local id="10858" pwt="$WORK/wt-par.sh" rwt="$WORK/wt-par-resume.sh" wb="$WORK/wv-bucket" t rc
+    cat > "$pwt" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$PAR_LOG"
+for b in "$@"; do
+    case "$b" in --*) continue ;; esac
+    w="$PWD/.claude/worktrees/$(printf '%s' "$b" | tr / +)"
+    if [ "$b" = "${PAR_FAIL:-}" ]; then echo "FAIL $b worktree add failed"; continue; fi
+    mkdir -p "$w"; echo "OK $b $w"
+done
+[ -z "${PAR_FAIL:-}" ]
+EOF
+    cat > "$rwt" <<'EOF'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$1" "${2:-}" >> "$WT_LOG"
+w="$PWD/.claude/worktrees/$(printf '%s' "$1" | tr / +)"; mkdir -p "$w"
+rm -rf "$PWD/.claude/rs-$(printf '%s' "$1" | tr / +).git" "$w/.git"
+git init -q --separate-git-dir "$PWD/.claude/rs-$(printf '%s' "$1" | tr / +).git" "$w"
+git -C "$w" -c user.name=t -c user.email=t@t commit -q --allow-empty -m r
+echo "RESUMED $w $1 $(git -C "$w" rev-parse HEAD) only-origin"
+EOF
+    chmod +x "$pwt" "$rwt"
+    python3 -I -c 'import json,sys
+w=json.load(open(sys.argv[1]))[0]
+rows=[]
+for n in range(1, 6):
+    r=dict(w); r.update(label="N98%d" % n, keys=[sys.argv[3] + "-986%d" % n], slug="wv-%d" % n, branch="fix/wv-%d" % n, writes="scripts/lib/wv-%d.sh" % n, hook=False)
+    rows.append(r)
+rows[4]["worktree_mode"]="resume"
+json.dump(rows, open(sys.argv[2], "w"))' "$WORK/workers.json" "$WORK/wv.json" "$KP"
+    wvgo() {
+        rm -rf "$wb" "$REPO/.claude/worktrees"; : > "$WT_LOG"; : > "$WORK/par.log"
+        env "$@" PAR_LOG="$WORK/par.log" GEN_BRIEFS_PARALLEL_CMD="$pwt" GEN_BRIEFS_WORKTREE_CMD="$rwt" python3 "$SUT" "$WORK/wv.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$wb" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1
+    }
+    t="$(wvgo PAR_FAIL=)"; rc=$?
+    [ "$rc" = 0 ] && pass "$id W1 a wave of 4 new rows and 1 resume row generates" || fail "$id W1 rc=$rc: $t"
+    [ "$(wc -l < "$WORK/par.log")" = 1 ] && pass "$id W1 exactly one worktrees-parallel call" || fail "$id W1 calls: $(cat "$WORK/par.log")"
+    has "$id W1 the one call carries every new branch, no-prune" "$(cat "$WORK/par.log")" "--no-prune fix/wv-1 fix/wv-2 fix/wv-3 fix/wv-4"
+    lacks "$id W1 the resume row is not in the batch" "$(cat "$WORK/par.log")" "fix/wv-5"
+    [ "$(cat "$WT_LOG")" = "fix/wv-5|resume" ] && pass "$id W1 the resume row keeps its own resume call, new rows make none" || fail "$id W1 per-row log: $(cat "$WT_LOG")"
+    set -- "$wb"/launch-N98*.sh
+    [ "$#" = 5 ] && [ -e "$1" ] && pass "$id W1 all five launchers written" || fail "$id W1 launchers: $(ls "$wb")"
+    t="$(wvgo PAR_FAIL=fix/wv-2)"; rc=$?
+    [ "$rc" = 0 ] && pass "$id W2 one FAIL row does not stop the wave" || fail "$id W2 rc=$rc: $t"
+    has "$id W2 the FAIL row is HELD, naming label and reason" "$t" "HELD N982 fix/wv-2 worktree: worktree add failed"
+    [ ! -e "$wb/launch-N982.sh" ] && [ -e "$wb/launch-N981.sh" ] && [ -e "$wb/launch-N983.sh" ] && [ -e "$wb/launch-N984.sh" ] && [ -e "$wb/launch-N985.sh" ] && pass "$id W2 the HELD row has no launcher, the other four do" || fail "$id W2 launchers: $(ls "$wb")"
+    [ "$(wc -l < "$WORK/par.log")" = 1 ] && pass "$id W2 still one call" || fail "$id W2 calls: $(cat "$WORK/par.log")"
+}
+test_generator_wave_one_worktree_call
+
 cat > "$WORK/wt-gw.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$1" >> "$WT_LOG"

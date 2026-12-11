@@ -2038,7 +2038,7 @@ chmod +x "$P1065_STUB"
 ( cd "$P1065_CWX" && unset CLIPROXY_API_KEY \
     && printf '%s' "$DIFF" | CR_PROFILE=paid CRITICS_JSON="$P1065_JSON" CRITIC_FIRST_PASS="$P1065_STUB" \
        bash "$P1065_ROOT/scripts/cr/critic-panel.sh" >/dev/null 2>&1 )
-check "worktree fail-open: codex credential resolves from the primary .env (not the cwd repo's decoy)" "$(cat "$P1065_KEY" 2>/dev/null)" "cpx-himmel-root"
+check "the panel no longer loads a codex proxy credential from any .env" "$(cat "$P1065_KEY" 2>/dev/null)" ""
 : > "$P1065_KEY"
 ( cd "$P1065_CWX" && export CLIPROXY_API_KEY=process-key \
     && printf '%s' "$DIFF" | CR_PROFILE=paid CRITICS_JSON="$P1065_JSON" CRITIC_FIRST_PASS="$P1065_STUB" \

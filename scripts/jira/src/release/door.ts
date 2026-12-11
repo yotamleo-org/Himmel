@@ -1,4 +1,4 @@
-import type { Judge, JudgeInput, RefuseDecision, RuledDecision, QueuedRequest } from './engine.js';
+import type { Decision, HoldDecision, Judge, JudgeInput, RefuseDecision, RuledDecision, QueuedRequest } from './engine.js';
 import { operatorAsk } from './operator-work.js';
 import { isResidual, placeByRules, type Placement, type Rule, type TicketIn } from './filing-rules.js';
 import { effectOn, terminalOf } from './reducer.js';
@@ -236,6 +236,20 @@ function repair(b: Base): DoorResult {
   return decision(b, 'MOVE', { kind: 'move', from_v: vr, to_v: q.from_v }, 'door:repair-keeps', `the key stays in ${q.from_v}, nearer current than ${vr}`);
 }
 
+const isHold = (d: Decision): d is HoldDecision => d.outcome === 'HOLD';
+
+function placed(b: Base): Decision {
+  const { q, input, snap } = b;
+  if (!snap || input.mirror_facts?.includes(q.key)) return { req: q.req, outcome: 'HOLD', reason: `${q.key} has no live read; the next run rules it` };
+  const v = q.to_v;
+  if (v === null || !input.versions.includes(v)) return noChange(b, 'door:placed-outside', `${vName(v)} is not a declared version`);
+  const t = terminalOf(snap);
+  if (t !== null) return noChange(b, 'door:placed-resolved', `${q.key} is ${t}; a delivered key arrives by fold`);
+  const mechanism = typeof ev(q).mechanism === 'string' && ev(q).mechanism ? ev(q).mechanism as string : 'hand';
+  if (b.held.includes(v)) return decision(b, 'ADMIT', { kind: 'add', from_v: null, to_v: v }, `door:placed:${mechanism}`, `${mechanism} put ${q.key} in ${v}; recorded as Jira shows it`);
+  return noChange(b, 'door:placed-absent', `a live read shows ${q.key} no longer holds ${v}`);
+}
+
 function reversion(b: Base): DoorResult {
   const { q, input } = b;
   if (q.to_v !== null && earlierThan(input, q.to_v, q.from_v)) {
@@ -255,12 +269,16 @@ function discharge(b: Base): DoorResult {
   return decision(b, 'ACCEPT', { kind: 'discharge', from_v: b.q.from_v, to_v: b.q.from_v }, `door:resolved:${b.snap?.status ?? t}`, `${b.q.key} is ${t}`);
 }
 
-export function doorDecide(input: JudgeInput, q: RequestRow): DoorResult {
+export function doorDecide(input: JudgeInput, q: RequestRow): Decision {
   const snap = snapOf(input, q.key);
   const b: Base = { input, q, snap, held: heldOf(input, snap) };
   if (ev(q).rule === 'version-repair' && q.from === 'repair') return standing(b, repair(b));
   const rec = operatorRecord(input, q);
   if (rec) return withApart(b, ruleO(b, rec), 'O');
+  if (q.verb === 'INTAKE' && q.from === 'arrive' && ev(q).rule === 'placement') {
+    const p = placed(b);
+    return isHold(p) ? p : standing(b, p as DoorResult);
+  }
   if (q.verb === 'REVERSION') return standing(b, reversion(b));
   if (q.verb === 'DISCHARGE') return standing(b, discharge(b));
   const p = place(b) as Placed;

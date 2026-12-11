@@ -286,7 +286,7 @@ fresh
 accepts "unedited fixture (with historical model-prices.tsv, coderabbit, and .md/.txt mentions) passes"
 
 fresh
-edit "$LN" '(.lanes[] | select(.id == "claudex") | .models) += [{id: "gpt-5.6-sol", model_class: "none", efforts: ["low"]}]'
+edit "$LN" '(.lanes[] | select(.id == "codex-t3") | .models) += [{id: "gpt-5.6-sol", model_class: "none", efforts: ["low"]}]'
 rejects "R3a lanes.json with gpt-5.6-sol fails" "gpt-5.6-sol"
 
 fresh

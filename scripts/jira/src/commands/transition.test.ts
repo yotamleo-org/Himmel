@@ -466,6 +466,14 @@ describe('a versionless Done close into a frozen release goes through the releas
     expect(puts()).toHaveLength(0);
     expect(intakeRows()).toHaveLength(0);
   });
+
+  it('12509: the transition stamp files no placement request (a delivered key arrives by fold)', async () => {
+    wire([], FROZEN);
+    await run('ACME-2', 'Done');
+    expect(puts()).toHaveLength(1);
+    expect(readdirSync(join(dir, 'state', 'R1')).includes('requests.jsonl')).toBe(false);
+    expect(errs.join('\n')).not.toMatch(/ARRIVAL-/);
+  });
 });
 
 describe('a Done close folds a ticket held in a later unreleased version into the current one', () => {

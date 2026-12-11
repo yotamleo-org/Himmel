@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -281,9 +281,10 @@ test('no project-lane double registration, no second copy location, and the plug
   assert.equal(statSync(join(HERE, GUARD)).mode & 0o777, statSync(join(PLUGIN_ROOT, 'scripts', GUARD)).mode & 0o777, 'same mode');
 });
 
-function runGuard({ marker, project, payload }) {
+function runGuard({ marker, project, payload, pluginRoot = PLUGIN_ROOT, himmelRepo }) {
   const command = groupsWith('PreToolUse', GUARD)[0].hooks[0].command;
-  const env = { PATH: process.env.PATH, HOME: project, CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, CLAUDE_PROJECT_DIR: project };
+  const env = { PATH: process.env.PATH, HOME: project, CLAUDE_PLUGIN_ROOT: pluginRoot, CLAUDE_PROJECT_DIR: project };
+  if (himmelRepo !== undefined) env.HIMMEL_REPO = himmelRepo;
   if (marker !== undefined) env.HIMMEL_READINESS = marker;
   return spawnSync('sh', ['-c', command], { env, input: payload, encoding: 'utf8', timeout: 30000 });
 }
@@ -309,13 +310,28 @@ test('the registered guard command, through the real runner: marker 1 allows onl
 
 test('the registered guard command fails CLOSED when its script is missing under the marker, and is silent without it', () => {
   const empty = makeTmpDir('wire-readiness-empty-');
-  const closed = runGuard({ marker: '1', project: empty, payload: toolCall('mcp__readiness__inspect') });
+  const bare = makeTmpDir('wire-readiness-bare-plugin-');
+  mkdirSync(join(bare, 'scripts'));
+  symlinkSync(join(PLUGIN_ROOT, 'hooks'), join(bare, 'hooks'));
+  const closed = runGuard({ marker: '1', project: empty, pluginRoot: bare, himmelRepo: empty, payload: toolCall('mcp__readiness__inspect') });
   assert.equal(closed.status, 2);
   assert.match(closed.stderr, /failing closed/);
   for (const marker of [undefined, '', '0', 'yes']) {
-    const open = runGuard({ marker, project: empty, payload: toolCall('Bash') });
+    const open = runGuard({ marker, project: empty, pluginRoot: bare, himmelRepo: empty, payload: toolCall('Bash') });
     assert.equal(open.status, 0, `marker ${JSON.stringify(marker)} with no script is a plain skip`);
   }
+  rmSync(bare, { recursive: true, force: true });
+  rmSync(empty, { recursive: true, force: true });
+});
+
+test('the registered guard command runs the plugin-local copy when the project ships none', () => {
+  const empty = makeTmpDir('wire-readiness-local-');
+  const allowed = runGuard({ marker: '1', project: empty, payload: toolCall('mcp__readiness__inspect') });
+  assert.equal(allowed.status, 0, allowed.stderr);
+  const denied = runGuard({ marker: '1', project: empty, payload: toolCall('Bash') });
+  assert.equal(denied.status, 2);
+  assert.match(denied.stdout + denied.stderr, /readiness tool-deny/);
+  rmSync(empty, { recursive: true, force: true });
 });
 
 const SESSION = 'readiness-session.sh';

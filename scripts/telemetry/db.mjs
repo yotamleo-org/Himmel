@@ -12,7 +12,15 @@ function ensureDir(env) {
   return telemetryPath(env);
 }
 
-export function openTelemetryWriter(env = process.env) {
+const schemaSql = name => readFileSync(new URL(`./schema/${name}`, import.meta.url), 'utf8');
+function migrate(db, ...names) {
+  db.exec('BEGIN IMMEDIATE');
+  try { for (const name of names) db.exec(schemaSql(name)); db.exec('COMMIT'); }
+  catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+/** `schema: 2` creates or upgrades to the JSONL tables; the default keeps a fresh store at v1 (an existing v2 store is accepted). */
+export function openTelemetryWriter(env = process.env, { schema = 1 } = {}) {
   const file = ensureDir(env);
   closeSync(openSync(file, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600));
   checkPath(file, false, 0o600);
@@ -20,11 +28,9 @@ export function openTelemetryWriter(env = process.env) {
   try {
     db.exec('PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
     const version = db.prepare('PRAGMA user_version').get().user_version;
-    if (version === 0) {
-      db.exec('BEGIN IMMEDIATE');
-      try { db.exec(readFileSync(new URL('./schema/001-v1.sql', import.meta.url), 'utf8')); db.exec('COMMIT'); }
-      catch (e) { db.exec('ROLLBACK'); throw e; }
-    } else if (version !== 1) throw new Error('unsupported telemetry schema');
+    if (version === 0) migrate(db, '001-v1.sql', ...(schema >= 2 ? ['002-v2-jsonl.sql'] : []));
+    else if (version === 1 && schema >= 2) migrate(db, '002-v2-jsonl.sql');
+    else if (version !== 1 && version !== 2) throw new Error('unsupported telemetry schema');
     return db;
   } catch (e) { db.close(); throw e; }
 }

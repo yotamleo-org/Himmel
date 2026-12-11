@@ -154,16 +154,10 @@ test('route effort reflects both a provider ceiling and an inferred class floor'
 });
 
 test('I6 an unranked model resolves only when its lane is named, and is marked unranked', () => {
-  const loose = resolveModel(REG, { lane: 'claudex', modelClass: 'standard', chain: 'impl', model: 'gpt-6.1-sol' });
+  const loose = resolveModel(REG, { lane: 'codex-t3', modelClass: 'standard', chain: 'impl', model: 'gpt-6.1-sol' });
   assert.equal(loose.refusal, 'no-model-for-class');
-  const named = resolveModel(REG, { lane: 'claudex', modelClass: 'standard', chain: 'impl', model: 'gpt-6.1-sol', effort: 'xhigh', named: true });
+  const named = resolveModel(REG, { lane: 'codex-t3', modelClass: 'standard', chain: 'impl', model: 'gpt-6.1-sol', effort: 'xhigh', named: true });
   assert.deepEqual([named.provider, named.model, named.ranked, named.evidence, named.effort_sent], ['openai-codex', 'gpt-6.1-sol', false, null, 'xhigh']);
-  const r = decide(REAL, snapshotOf(REG), { kind: 'build', files: [], phase: 'first', named_lane: 'claudex', caller_model: 'gpt-6.1-sol' }, REG);
-  assert.deepEqual([r.lane, r.model, r.provider, r.ranked], ['claudex', 'gpt-6.1-sol', 'openai-codex', false]);
-  const rankedClaudex = decide(REAL, snapshotOf(REG), { kind: 'build', files: [], phase: 'first', named_lane: 'claudex' }, REG);
-  assert.deepEqual([rankedClaudex.lane, rankedClaudex.model, rankedClaudex.provider, rankedClaudex.ranked], ['claudex', 'gpt-6.2-sol', 'openai-codex', true]);
-  const unlisted = decide(REAL, snapshotOf(REG), { kind: 'build', files: [], phase: 'first', named_lane: 'claudex', caller_model: 'gpt-9' }, REG);
-  assert.equal(unlisted.refusal, 'no-model-for-class');
 });
 
 test('the lint fails a lane list with a ranked model that has no evidence, no chain, or a chain its lane does not serve', () => {

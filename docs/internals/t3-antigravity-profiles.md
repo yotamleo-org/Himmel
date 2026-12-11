@@ -46,11 +46,29 @@ Optional registry fields per profile:
 
 ## Profiles
 
-| Profile | Instance | For | Skills |
-|---|---|---|---|
-| `design` | `antigravity_design` | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`, `cook` (Leonxlnx/cook, MIT, pinned `b23cac6fd943`, root-skill shape unproven); `banner-design`, `brand`, `slides` and `ui-styling` of `ui-ux-pro-max` are dropped to stay at 22 |
-| `creative` | `antigravity_creative` | art director: video, 3D, motion, slides, diagrams | a curated 22 (`skillAllow`): taste, impeccable, frontend-design, unslop; Higgsfield generate, faceless-video, video-explainer; motion-lexicon, motion-design, emil-design-eng, gsap-core, gsap-timeline; threejs fundamentals, react-three-fiber, animation; diagram-design, frontend-slides, cook; pinned `gemini-frontend-design`, `remotion-create`, `remotion-render`; local `gemini-prompting` |
-| `chief` | `antigravity_chief` | the workflow chief (Neon) on Gemini | `handover`, `pr-check`, `stuck-playbook`, `qmd`, `ticket-standard`, `effort-assess`, `minerva`, `release-manager` (the skill; the role stays denied); the `himmel-bus` MCP server |
+| Profile | Instance | Scope | For | Skills |
+|---|---|---|---|---|
+| `design` | `antigravity_design` | workspace | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`, `cook` (Leonxlnx/cook, MIT, pinned `b23cac6fd943`, root-skill shape unproven); `banner-design`, `brand`, `slides` and `ui-styling` of `ui-ux-pro-max` are dropped to stay at 22 |
+| `creative` | `antigravity_creative` | workspace | art director: video, 3D, motion, slides, diagrams | a curated 22 (`skillAllow`): taste, impeccable, frontend-design, unslop; Higgsfield generate, faceless-video, video-explainer; motion-lexicon, motion-design, emil-design-eng, gsap-core, gsap-timeline; threejs fundamentals, react-three-fiber, animation; diagram-design, frontend-slides, cook; pinned `gemini-frontend-design`, `remotion-create`, `remotion-render`; local `gemini-prompting` |
+| `chief` | `antigravity_chief` | Himmel-always | the workflow chief (Neon) on Gemini | `handover`, `pr-check`, `stuck-playbook`, `qmd`, `ticket-standard`, `effort-assess`, `minerva`, `release-manager` (the skill; the role stays denied); the `himmel-bus` MCP server |
+
+Scope is whether the himmel workflow guards run (the hook adapter's `detect_workspace()`). The
+global security and privacy floor (the read fence, `block-read-secrets`) runs on every thread either way.
+
+- **Himmel-always** (`chief`, and `worker`, which has no row above): the workflow guards run in any
+  folder, scratch included.
+- **Workspace** (bare `antigravity`, `design`, `creative`): the workflow guards run only when the folder is
+  inside himmel or luna, a worktree of himmel, or a repo that wires the himmel hooks.
+
+### Non-himmel projects
+
+A scratch thread or a non-himmel project (`station-ops`, another repo) uses bare `antigravity`, or `design` or
+`creative` for that kind of work, never `chief` or `worker`. Those two make the thread a himmel session
+wherever it opens: the adapter places both by their instance home, and `antigravity_chief` also carries
+`HIMMEL_CONSOLE=1`. `HIMMEL_CONSOLE_LEG=1` alone (on every non-chief instance) does not do this.
+A T3 project with no pinned default model inherits the last instance used, so a thread opened right after
+a chief one can start as the chief. Pin each non-himmel project's default instance (see "Antigravity
+profile instances" in `docs/internals/t3-provider-instances.md`).
 
 `gemini-prompting` is `scripts/t3/agy-skills/skills/gemini-prompting/SKILL.md` (`scripts/t3/agy-skills` is a minimal plugin so the unwired-file gate accepts it; it is not in the marketplace): how to prompt Gemini in an agy thread
 (direct instructions, data first and the ask last, explicit plans) and the Higgsfield codec rule

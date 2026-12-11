@@ -2,6 +2,8 @@ import type { Command } from 'commander';
 import { request, projectKey } from '../client.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import type { Leave } from '../release/leave.js';
+import { fileArrival } from '../release/arrive.js';
+import { mechanismOf } from '../release/version-writes.js';
 import { appendAdmission } from './admissions-ledger.js';
 import { assertIntakeGate, checkConsoleOverride, checkIntakeGate, chiefOverrideOf, INTAKE_GATES } from './intake-gate.js';
 
@@ -284,6 +286,11 @@ export async function addFixVersionGated(
     console.error(`${line} but writing the admissions ledger row failed: ${(e as Error).message}`);
     process.exit(1);
   }
+  for (const l of fileArrival(key, [name], {
+    mechanism: mechanismOf(undefined),
+    ...(o.gate !== undefined ? { gate: o.gate } : {}),
+    ...(overrideReason !== undefined ? { evidence: { chief_override: overrideReason } } : {}),
+  })) console.error(l.startsWith('ARRIVAL-UNFILED') ? `WARN: ${l}` : l);
   return line;
 }
 

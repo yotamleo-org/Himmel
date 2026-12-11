@@ -3,6 +3,8 @@ import { request, severityField } from '../client.js';
 import { browseLine } from '../browse-line.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import { markdownToAdf } from '../adf.js';
+import { fileArrival } from '../release/arrive.js';
+import { mechanismOf } from '../release/version-writes.js';
 import { appendAdmission } from './admissions-ledger.js';
 import { readBodyFile } from './body-file.js';
 import { assertIntakeGate, checkConsoleOverride, checkIntakeGate, chiefOverrideOf, INTAKE_GATES } from './intake-gate.js';
@@ -506,6 +508,11 @@ export function registerEdit(program: Command): void {
             console.error(`Edited ${key} but writing the admissions ledger row failed: ${(e as Error).message}`);
             process.exit(1);
           }
+          for (const l of fileArrival(key, [target], {
+            mechanism: mechanismOf(undefined),
+            ...(options.gate !== undefined ? { gate: options.gate } : {}),
+            ...(overrideReason !== undefined ? { evidence: { chief_override: overrideReason } } : {}),
+          })) console.error(l.startsWith('ARRIVAL-UNFILED') ? `WARN: ${l}` : l);
         }
         if (mismatches.length > 0) throw new Error(mismatches.join('\n'));
       }
