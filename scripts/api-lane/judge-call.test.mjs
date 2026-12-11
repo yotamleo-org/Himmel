@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -263,7 +263,8 @@ test('--route-id is refused before any call when malformed, without --branch, --
     assert.match(r.stderr, expected);
   }
   assert.equal(f.called(), false);
-  assert.equal(existsSync(join(f.dir, '.claude', 'himmel', 'launch-logs')), false);
+  const logs = join(f.dir, '.claude', 'himmel', 'launch-logs');
+  assert.deepEqual(existsSync(logs) ? readdirSync(logs) : [], []);
 });
 
 test('the prompt tells the judge a class other needs a class-reason line', () => {

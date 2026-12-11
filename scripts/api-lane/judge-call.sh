@@ -104,13 +104,13 @@ if [ -n "$ROUTE_ID" ]; then
   elif [ -n "${T3_THREAD_ID:-}" ]; then WRITER="t3:$T3_THREAD_ID"
   else usage "--route-id needs CLAUDE_CODE_SESSION_ID or T3_THREAD_ID to bind the verdict to"; fi
   grep -qxE '[0-9a-f]{64}' "$(go_key_file)" 2>/dev/null || usage "--route-id needs the GO key to sign the provenance record"
-  PRE="$(node "$REPO/scripts/lib/verify-judge-route.mjs" --api-preflight "$ROUTE_ID" "$HEAD" "$PROVIDER" "$MODEL" \
-    "$EFFORT" "$BRANCH" "$QID" "$WRITER" 2>&1)" || usage "$PRE"
   LOGS="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs"
   CLAIM="$LOGS/api-route-$ROUTE_ID.claim"
   ( umask 077 && mkdir -p "$LOGS" ) || usage "cannot create $LOGS"
   mkdir "$CLAIM" 2>/dev/null || usage "another judge call holds route $ROUTE_ID (remove $CLAIM if none is running)"
   trap 'rmdir "$CLAIM" 2>/dev/null' EXIT
+  PRE="$(node "$REPO/scripts/lib/verify-judge-route.mjs" --api-preflight "$ROUTE_ID" "$HEAD" "$PROVIDER" "$MODEL" \
+    "$EFFORT" "$BRANCH" "$QID" "$WRITER" 2>&1)" || usage "$PRE"
 elif [ "$PROVIDER" != anthropic ]; then
   echo "judge-call: no --route-id: go.sh will refuse this $PROVIDER verdict as merge trust" >&2
 fi
