@@ -9,6 +9,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
     GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG \
     GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
+unset HIMMEL_ANTIGRAVITY_FOREIGN
 for _v in $(compgen -e); do
     case "$_v" in
         *_OK) unset "$_v" ;;
@@ -160,6 +161,12 @@ run_chain_with_payload() {
         [ "$mode" = "gate" ] && emit_deny "antigravity-hook-adapter: empty guardrail chain — fail closed"
         return 0
     }
+
+    if [ "${IS_HIMMEL_WORKSPACE:-1}" = 0 ]; then
+        export HIMMEL_ANTIGRAVITY_FOREIGN=1
+    else
+        unset HIMMEL_ANTIGRAVITY_FOREIGN
+    fi
 
     local captured="" code="" out=""
     if [ "$mode" = "lifecycle" ]; then
@@ -614,6 +621,66 @@ himmel_target() {
     himmel_dir "${p:-/}"
 }
 
+cmd_targets_himmel() {
+    local c="${1//[\"\'\\]/}" tk="" seen=$'\n'
+    c="${c//[;&|<>=()]/ }"
+    c="${c//\`/ }"
+    set -f
+    for tk in $c; do
+        case "$tk" in -[A-Za-z]/* | -[A-Za-z].* | -[A-Za-z]\~*) tk="${tk:2}" ;; esac
+        case "$tk" in
+            \$HOME/*) tk="${HOME:-}/${tk#\$HOME/}" ;;
+            \$\{HOME\}/*) tk="${HOME:-}/${tk#\$\{HOME\}/}" ;;
+        esac
+        case "$tk" in
+            */* | ..) ;;
+            *) [ -d "$AGENT_CWD/$tk" ] || [ -L "$AGENT_CWD/$tk" ] || continue ;;
+        esac
+        case "$seen" in *$'\n'"$tk"$'\n'*) continue ;; esac
+        seen="$seen$tk"$'\n'
+        if himmel_target "$tk"; then
+            set +f
+            return 0
+        fi
+    done
+    set +f
+    return 1
+}
+
+in_user_agent_dirs() {
+    local home_lc
+    [ -n "$HOME_REAL" ] || return 0
+    home_lc="$(lower_str "$HOME_REAL")"
+    is_under_dir "$1" "$home_lc/.agents" || is_under_dir "$1" "$home_lc/.gemini"
+}
+
+project_agent_refs_only() {
+    local cmd="$1" c="" top="" top_lc="" home_lc="" tk="" real="" real_lc=""
+    [ "$IS_HIMMEL_WORKSPACE" = 0 ] && [ -n "$HOME_REAL" ] || return 1
+    case "$cmd" in *[\$\`\~*?[\{\\]*) return 1 ;; esac
+    c="$(lower_str "${cmd//[\"\']/}")"
+    case "$c" in *home* | *expanduser*) return 1 ;; esac
+    [[ "$c" =~ (^|[^a-z0-9_.-])(cd|pushd)([^a-z0-9_.-]|$) ]] && return 1
+    top="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || top="$AGENT_CWD" # swallow-ok: a non-git session folder is its own project
+    top="$(canon_path "$top")" || return 1
+    [ -n "$top" ] || return 1
+    top_lc="$(lower_str "$top")"
+    home_lc="$(lower_str "$HOME_REAL")"
+    ! is_under_dir "$home_lc" "$top_lc" && ! in_user_agent_dirs "$top_lc" || return 1
+    c="${cmd//[\"\']/}"
+    c="${c//[;&|<>=()]/ }"
+    set -f
+    for tk in $c; do
+        case "$(lower_str "$tk")" in *.agents* | *.gemini*) ;; *) continue ;; esac
+        case "$tk" in /*) real="$tk" ;; *) real="$AGENT_CWD/$tk" ;; esac
+        real="$(canon_path "$real")" || { set +f; return 1; }
+        real_lc="$(lower_str "$real")"
+        is_under_dir "$real_lc" "$top_lc" || { set +f; return 1; }
+    done
+    set +f
+    return 0
+}
+
 lifecycle_scope() {
     AGENT_CWD="$(printf '%s' "$INPUT" | jq -r '.cwd // "" | if type == "string" then . else "" end')" || AGENT_CWD="" # swallow-ok: an unread cwd is empty, which keeps the Himmel checks
     ARTIFACT_DIR="$(printf '%s' "$INPUT" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || ARTIFACT_DIR=""
@@ -776,7 +843,9 @@ check_self_protect_path() {
 
     case "$real_lc" in
         */.agents|*/.agents/*)
-            emit_deny "antigravity-hook-adapter: self-protect denies modifying .agents/** ($real)"
+            if [ "$IS_HIMMEL_WORKSPACE" != 0 ] || in_user_agent_dirs "$real_lc" || himmel_target "$real"; then
+                emit_deny "antigravity-hook-adapter: self-protect denies modifying .agents/** ($real)"
+            fi
             ;;
     esac
 
@@ -817,8 +886,8 @@ check_self_protect_cmd() {
 
     local protected_ref=""
     case "$c" in
-        *.agents*) protected_ref='.agents' ;;
-        *.gemini*) protected_ref='.gemini' ;;
+        *.agents*) project_agent_refs_only "$cmd" || protected_ref='.agents' ;;
+        *.gemini*) project_agent_refs_only "$cmd" || protected_ref='.gemini' ;;
         *userdata/providers/antigravity*)
             if [ -n "$ARTIFACT_REAL" ]; then
                 local art_lc stripped
@@ -1000,6 +1069,7 @@ case "$RAW_TOOL" in
         ;;
     run_command)
         CMD_LINE="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.CommandLine // empty')" || emit_deny "antigravity-hook-adapter: failed to parse CommandLine — fail closed"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ] && cmd_targets_himmel "$CMD_LINE"; then IS_HIMMEL_WORKSPACE=1; fi
         check_self_protect_cmd "$CMD_LINE"
         PAYLOAD="$(build_claude_payload Bash bash)" || emit_deny "antigravity-hook-adapter: failed to translate run_command payload"
         if printf '%s' "$INPUT" | jq -e '.toolCall.args | type == "object" and (keys - ["CommandLine", "WaitMsBeforeAsync", "NotificationTimeoutSeconds", "IsDaemon", "toolSummary"] == []) and (.IsDaemon == null or .IsDaemon == false)' >/dev/null 2>&1; then # t13b-ok: reads the tool flag to accept foreground calls only
@@ -1012,7 +1082,6 @@ case "$RAW_TOOL" in
                 block-agy-salus-egress.sh \
                 block-destructive-commands.sh \
                 block-edit-live-settings.sh \
-                block-write-into-main-checkout.sh \
                 block-docker-privesc.sh \
                 block-infra-destroy.sh \
                 block-lesson-enforcement-writes.sh \

@@ -797,6 +797,14 @@ _agy_strip_own_worktrees() {
     _AGY_STRIPPED="$out$rest"
 }
 
+_foreign_repo() {
+    local common="$1" mine=""
+    [ "${HIMMEL_ANTIGRAVITY_FOREIGN:-}" = 1 ] || return 1
+    mine=$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1 # swallow-ok: an unread repo is not foreign, so the deny stays
+    mine=$(canon "$mine") || return 1
+    [ -n "$mine" ] && [ "$common" != "$mine" ]
+}
+
 check_target() {
     local raw="$1" t real base parent parent_base is_agents_live=0
     t="$raw"
@@ -887,7 +895,8 @@ check_target() {
             esac
             git_dir_real=$(canon "$abs_git_dir") || git_dir_real=""
             git_common_real=$(canon "$abs_git_common") || git_common_real=""
-            if [ -n "$git_dir_real" ] && [ -n "$git_common_real" ] && [ "$git_dir_real" = "$git_common_real" ]; then
+            if [ -n "$git_dir_real" ] && [ -n "$git_common_real" ] && [ "$git_dir_real" = "$git_common_real" ] \
+                && ! _foreign_repo "$git_common_real"; then
                 echo "deny primary checkout (git-dir == git-common-dir): $real"
                 return
             fi
@@ -1759,6 +1768,27 @@ Or temporarily comment out the hook stanza in .claude/settings.json.
 EOF
 }
 
+_foreign_cwd() {
+    local here="" dc="" home="" common="" mine=""
+    [ "${HIMMEL_ANTIGRAVITY_FOREIGN:-}" = 1 ] && [ -n "${HOME:-}" ] || return 0
+    here=$(canon "$cwd") && home=$(canon "$HOME") && [ -n "$here" ] && [ -n "$home" ] || return 0
+    case "$home/" in "${here%/}"/*) return 0 ;; esac
+    case "$here/" in "$home"/.claude/* | "$home"/.t3/* | "$home"/.gemini/* | "$home"/.agents/*) return 0 ;; esac
+    if [ -e "$cwd/.claude" ] || [ -L "$cwd/.claude" ]; then
+        dc=$(canon "$cwd/.claude") || return 0
+        [ "$dc" = "$here/.claude" ] || return 0
+    fi
+    if common=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then # swallow-ok: a cwd outside git is judged by the path tests above
+        common=$(canon "$common") || return 0
+        _foreign_repo "$common" || return 0
+    fi
+    mine=$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0 # swallow-ok: an unread repo keeps the strict reading
+    mine=$(canon "$mine") || return 0
+    is_primary_cwd=0
+    primary_root_lc=$(dirname "$mine" | tr '[:upper:]' '[:lower:]' | tr -d "\"'")
+    own_root_lc=$(printf '%s' "$here" | tr '[:upper:]' '[:lower:]' | tr -d "\"'")
+}
+
 resolve_repo_context() {
     is_primary_cwd=0
     primary_root_lc=""
@@ -1801,6 +1831,7 @@ resolve_repo_context() {
             home_root_lc=$(printf '%s' "$home_real" | tr '[:upper:]' '[:lower:]' | tr -d "\"'")
         fi
     fi
+    _foreign_cwd
 }
 
 has_traversal_dots() {
