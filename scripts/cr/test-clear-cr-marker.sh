@@ -2250,6 +2250,14 @@ rm -rf "$tmp"
 
 make_repo || exit 1
 write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(finding "${sha:0:8}" sug "")" "$(finding "${sha:0:8}" imp agreed | sed 's|codex-1|codex-2|')"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 15 "an open Suggestion beside an agreed Important does not unblock it -> exit 15"
+if marker_exists "$tmp"; then pass; else fail "mixed sug+imp: marker must REMAIN"; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(finding "${sha:0:8}" sug disproved)"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "sug finding with verdict=disproved clears -> exit 0"

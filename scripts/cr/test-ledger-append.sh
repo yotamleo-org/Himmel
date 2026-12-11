@@ -1797,11 +1797,26 @@ check "RC15 and refuses the uncoded deferral" "$(printf '%s' "$OUT" | grep -c 'r
 check "RC15 and writes neither row" "$(grep -c 'rc15-dis\|rc15-def' "$RCB2")" "0"
 check "RC15 and still writes the fixed sibling" "$(grep -c '"finding_id":"rc15-fix"' "$RCB2")" "1"
 RCB3="$tmp/reason-code-batch3.jsonl"
-printf '%s\n' \
-  '{"id":"rc16-inh","branch":"b","head":"'"$RB_HEAD"'","model":"m","severity":"imp","file":"a.sh","line":1,"verdict":"disproved","disposition_round":4,"reason":"x"}' > "$RCBF"
+rc16_row() { printf '{"id":"%s","branch":"b","head":"%s","model":"m","severity":"imp","file":"a.sh","line":1,"verdict":"%s","disposition_round":4,"reason":"x","text":"%s"}\n' "$1" "$RB_HEAD" "$2" "$3" > "$RCBF"; }
+rc16_row rc16-none disproved "the loop never ends"
 OUT=$(CR_LEDGER="$RCB3" bash "$LA_REAL" finding --batch-file "$RCBF" 2>&1); RC=$?
-check "RC16 a re-raise row that inherits an earlier disposition needs no new code" "$RC" "0"
-check "RC16 and is written" "$(grep -c '"finding_id":"rc16-inh"' "$RCB3")" "1"
+check "RC16 a disposition_round with no earlier disposition on the ledger is refused" "$RC" "3"
+check "RC16 and says a code is needed" "$(printf '%s' "$OUT" | grep -c 'rc16-none: a disproved verdict needs a reason_code')" "1"
+CR_LEDGER="$RCB3" bash "$LA_REAL" finding --branch b --head RH5 --model m --id rc16-prior --severity imp --file a.sh --line 1 --verdict disproved --reason-code duplicate --reason x --round 4 --text "the loop never ends" 2>/dev/null
+rc16_row rc16-inh disproved "the loop never ends"
+OUT=$(CR_LEDGER="$RCB3" bash "$LA_REAL" finding --batch-file "$RCBF" 2>&1); RC=$?
+check "RC16 a re-raise of that disposition needs no new code" "$RC" "0"
+check "RC16 and inherits the earlier code" "$(grep -c '"finding_id":"rc16-inh".*"reason_code":"duplicate"' "$RCB3")" "1"
+rc16_row rc16-other disproved "a different claim"
+OUT=$(CR_LEDGER="$RCB3" bash "$LA_REAL" finding --batch-file "$RCBF" 2>&1); RC=$?
+check "RC16 a different claim does not inherit" "$RC" "3"
+rc16_row rc16-verdict deferred "the loop never ends"
+OUT=$(CR_LEDGER="$RCB3" bash "$LA_REAL" finding --batch-file "$RCBF" 2>&1); RC=$?
+check "RC16 a different verdict does not inherit" "$RC" "3"
+CR_LEDGER="$RCL" bash "$LA_REAL" finding --branch b --head RH6 --model m --id rc-17 --severity imp --file a.sh --line 1 --verdict disproved --reason-code wrong --reason x 2>/dev/null
+run_la "$RCL" amend --head RH6 --id rc-17 --set verdict=deferred --set deferred_to=ACME-1 --set fu_class=polish --set class=new:rc-test --reason x
+check "RC17 an earlier code that does not fit the new verdict is refused" "$RC" "2"
+check "RC17 and says it is not allowed for that verdict" "$(printf '%s' "$OUT" | grep -c 'reason_code wrong is not allowed for verdict deferred')" "1"
 run_la "$RCL" amend --head RH1 --id rc-inc --set increment=outside-delta --reason x
 check "INCK a valid increment exits 0" "$RC" "0"
 check "INCK and writes it" "$(grep -c '"increment":"outside-delta"' "$RCL")" "1"

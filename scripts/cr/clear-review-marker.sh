@@ -50,9 +50,8 @@
 #      A stand-in that was not taken is audited JUDGE-GO-NOT-TAKEN with the
 #      verb's refusal line; the clear never passes --open-threads-ok.
 #   4b. The ledger records NO finding at that SHA with an EMPTY/missing verdict
-#      — including `sug`, which gate 4 never blocks on. `amend`
-#      records are applied first, same as gate 4. A cleared head must carry a
-#      decision for every finding, not just crit|imp.
+#      — `sug` included, unless it points at a code line: a Suggestion alone
+#      cannot hold a PR. `amend` records are applied first, same as gate 4.
 #   4e. A lane=full marker needs, on a branch with `score` rows, a
 #      `preflight` row (/pr-check step 2.8) stamped before the first `score`
 #      row at a commit this branch added. The docs-audit lane and a branch whose

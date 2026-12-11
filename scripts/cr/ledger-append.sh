@@ -1174,9 +1174,6 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
           anyFail=true; continue;
         }
         rec.reason_code=String(spec.reason_code);
-      } else if(needsReasonCode(String(spec.verdict||""))&&!spec.disposition_round){
-        process.stderr.write("ledger-append.sh: batch row "+sid+": "+missingReasonCode(String(spec.verdict))+" - refusing this row.\n");
-        anyFail=true; continue;
       }
       if(spec.round) rec.round=Number(spec.round);
       if(spec.disposition_round) rec.disposition_round=Number(spec.disposition_round);
@@ -1190,6 +1187,18 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
         const fullText=scrubSecrets(String(spec.text).replace(/[\r\n]/g," "));
         rec.fingerprint=findingFingerprint(spec.model,spec.file,fullText);
         rec.text=fullText.length>500?fullText.slice(0,500):fullText;
+      }
+
+      if(!rec.reason_code&&needsReasonCode(String(spec.verdict||""))){
+        const earlier=spec.disposition_round&&rec.fingerprint&&parsed.filter(o=>o.kind==="finding"&&o.branch===spec.branch
+            &&(o.artifact||"diff")===artifact&&(o.perspective||"off")===perspective
+            &&(o.fingerprint||(o.text&&findingFingerprint(o.model,o.file,o.text)))===rec.fingerprint)
+          .map(o=>effective(o,spec.branch)).filter(o=>o.verdict===spec.verdict).pop();
+        if(!earlier){
+          process.stderr.write("ledger-append.sh: batch row "+sid+": "+missingReasonCode(String(spec.verdict))+" - refusing this row.\n");
+          anyFail=true; continue;
+        }
+        if(earlier.reason_code) rec.reason_code=earlier.reason_code;
       }
 
       const priorMatches=parsed.filter(o=>keyRow(o)||keyRow(effective(o,spec.branch)));
@@ -1387,9 +1396,13 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
       if(k==="reason") v=cleanFree(v);
       set[k]=v;
     }
-    if(needsReasonCode(set.verdict)&&!set.reason_code&&!effective(target).reason_code){
-      process.stderr.write("ledger-append.sh: finding "+e.ID+": "+missingReasonCode(set.verdict)+": pass --set reason_code=<code> - NOTHING was written\n");
-      process.exit(2);
+    if(needsReasonCode(set.verdict)){
+      const code=set.reason_code||effective(target).reason_code;
+      const m=code?reasonCodeError(code,set.verdict):missingReasonCode(set.verdict);
+      if(m){
+        process.stderr.write("ledger-append.sh: finding "+e.ID+": "+m+": pass --set reason_code=<code> - NOTHING was written\n");
+        process.exit(2);
+      }
     }
     // The generic /pr-check step-4.5 reason carries no measurement,
     // so the text test in the bash pre-check never fires on it. When the FINDING

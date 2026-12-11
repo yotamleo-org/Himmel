@@ -43,10 +43,11 @@
        --set verdict=<agreed|disproved|conflict|unaddressed> \
        --reason 'adjudicated by /pr-check step 4.5'
    ```
-   A `disproved` or `deferred` verdict also carries a reason code, one of
-   `scope-creep`, `by-design`, `pre-existing`, `wrong`, `duplicate` (deferred
-   also takes `polish` or `post-cap`): add `--set reason_code=<code>`; without
-   one the append exits 2 and writes nothing.
+   A `disproved` or `deferred` verdict also carries a reason code: add
+   `--set reason_code=<code>`; without one the append exits 2 and writes
+   nothing. `disproved` takes `scope-creep`, `by-design`, `pre-existing`,
+   `wrong`, `duplicate` or `dismissed-unverified`; `deferred` takes
+   `scope-creep`, `pre-existing`, `duplicate`, `polish` or `post-cap`.
    A `deferred` verdict additionally carries its ticket, its follow-up class
    and the reason the gate reads (`--set verdict=deferred --set
    deferred_to=HIMMEL-<n> --set fu_class=<escape|hardening|polish> --set
