@@ -68,7 +68,7 @@ function parseArgs(argv) {
   if (!['text', 'json'].includes(o.format)) refuse('--output-format must be text or json');
   if (o.effort && !EFFORTS.includes(o.effort)) refuse(`--effort must be one of ${EFFORTS.join(', ')}`);
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(o.model)) refuse('--model is missing or not a valid model id');
-  if (o.model.startsWith('gpt-6.3-astra') && ['none', 'minimal'].includes(o.effort)) refuse(`--effort ${o.effort} is not supported on ${o.model}`);
+  if (o.model.startsWith('gpt-6.3-astra') && o.effort === 'none') refuse(`--effort none is not supported on ${o.model}`);
   if (!/^(0|[1-9][0-9]{0,6})(\.[0-9]{1,6})?$/.test(o.budget)) refuse('--max-budget-usd must be a decimal with at most 6 places');
   const [whole, frac = ''] = o.budget.split('.');
   o.budgetMicro = BigInt(whole) * 1000000n + BigInt(frac.padEnd(6, '0'));

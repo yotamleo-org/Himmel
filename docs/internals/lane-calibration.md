@@ -823,8 +823,8 @@ stays the Sol pin. The brief structure of the 6.2 section above still applies.
   (`Done when: ...`) and name the checkpoints that need authorization.
   Without them the worker keeps going past the task.
 - Put the developer message first in `input[]`, ahead of the user turn, so the
-  prompt prefix caches. `openai-api.mjs` does this for every model from
-  version 6.2 on.
+  prompt prefix caches. `openai-api.mjs` does this for the 6.2 and 6.3 model
+  versions.
 - Do not add "be concise" on top of the outcome-first brief; it is redundant
   and trims the evidence the final report needs.
 - Audio and video go in natively and are tokenized by the model; pass the
