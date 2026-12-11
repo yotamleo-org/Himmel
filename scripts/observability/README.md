@@ -71,14 +71,14 @@ Shape:
   "expected_tasks": [
     "himmel-pipeline-harvest"
   ],
-  "vault_path": "C:/Users/you/Documents/luna",
+  "vault_path": "/home/you/Documents/luna",
   "sessions": {
     "stale_after_seconds": 900
   },
   "quota_sources": {
     "claude_cache_path": "/tmp/claude/statusline-usage-cache.json",
-    "codex_sessions_dir": "C:/Users/you/.codex/sessions",
-    "glm_ledger_path": "C:/Users/you/.himmel/quota-gauge.jsonl"
+    "codex_sessions_dir": "/home/you/.codex/sessions",
+    "glm_ledger_path": "/home/you/.himmel/quota-gauge.jsonl"
   }
 }
 ```
@@ -96,7 +96,7 @@ Rules:
 - `sessions.stale_after_seconds` is the transcript-inactivity threshold that
   flips a live session to dead. It defaults to 900.
 - `quota_sources` is optional; every key has a derived default (claude:
-  `$CLAUDE_USAGE_CACHE`, else `<tmp>/claude/statusline-usage-cache.json`;
+  `$CLAUDE_USAGE_CACHE`, else `/tmp/claude/statusline-usage-cache.json`;
   codex: `~/.codex/sessions`; glm: the quota-gauge ledger path).
 
 ## Metrics
@@ -313,7 +313,7 @@ Three session populations exist in this harness, with three different owners:
 
 1. **Pipeline-cadence workers** (harvest/synthesize/health/armed-resume/vitals) —
    `flow-runs.jsonl`, the Flows row above.
-2. **Dispatched lane workers** (GLM/claudex) — their own per-session
+2. **Dispatched lane workers** (claudex; the GLM lane is removed) — their own per-session
    `meta.json`/`outbox.jsonl` under the bridge root.
 3. **Interactive/foreground Claude Code sessions and the Task-tool subagents
    fanned out inside them** — this section. Nothing tracked these before: a
@@ -330,13 +330,14 @@ Three session populations exist in this harness, with three different owners:
 
 Same shape discipline as `flow-runs.jsonl`: append-only JSONL, a fixed field
 list in a fixed order, rotation at 10MB into `.jsonl.1` (both files are read).
-Written by `session-run-hook.ts` (below); read by the exporter. Four row kinds,
+Written by `session-run-hook.ts` (below); read by the exporter. Five row kinds,
 schema `v: 2`:
 
 | kind / ev | fields |
 |---|---|
 | `session` / `start` | `v`, `kind`, `ev`, `session_id`, `cwd`, `transcript_path`, `host`, `started_at`, `pid`, `source`, `permission_mode` |
 | `session` / `end` | `v`, `kind`, `ev`, `session_id`, `ended_at`, `reason`, `permission_mode`, `model`, `effort`, `duration_s`, `tool_calls`, `tool_call_errors`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `context_tokens` |
+| `session` / `close` | `v`, `kind`, `ev`, `session_id`, `closed_at`, `evidence` (`queue_lock_release`, `close_sentinel` or `other`) |
 | `subagent` / `start` | `v`, `kind`, `ev`, `subagent_id`, `parent_session_id`, `subagent_type`, `description`, `started_at` |
 | `subagent` / `end` | `v`, `kind`, `ev`, `subagent_id`, `parent_session_id`, `ended_at`, `outcome` |
 
@@ -377,6 +378,7 @@ SessionEnd hook timeout stays at 10 s — a 50x margin. Reads above
   falls back to a 12-hex sha256 of `session_id` + `tool_input`, which pairs
   deterministically but collides for two identical dispatches from one session
   (the live *count* stays right; only per-instance identity blurs).
+- A `close` row is written by `session-run-hook.ts session-close --evidence <token>`, called directly (no stdin, session id from `$CLAUDE_CODE_SESSION_ID`) by `scripts/handover/queue-lock.sh`'s release path while the session is still alive. A stale session whose last transcript activity is at most `stale_after_seconds` after its close row is not counted in `session_dead_total`, unless it has stranded subagents.
 - `pid` is best-effort and nullable: a SessionStart hook is a grandchild of the
   Claude Code process and is not handed its parent's pid. Nothing depends on it.
 - `description` is truncated to 200 characters — the ledger wants a handle, not
@@ -400,8 +402,10 @@ entries, all additive to chokepoints that already exist:
 "bun \"$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts\" subagent-end"
 ```
 
-Until those entries are wired, the ledger stays empty, every session family is
-omitted, and `session_runs_ledger_rows` reads 0 — the exporter degrades to
+`node scripts/observability/wire-session-telemetry-hooks.mjs` installs them (`--off` removes, `--check` reports and writes nothing; it also wires the queue lock's PostToolUse self-heartbeat).
+
+Until those entries are wired, the ledger holds no start, end or subagent rows (a queue-lock release can still write a `close` row), every session family is
+omitted, and `session_runs_ledger_rows` reads 0 (or counts only those close rows) — the exporter degrades to
 silent, never to a fabricated reading.
 
 ### When the writer fails: `session-runs.errors.log`
@@ -526,7 +530,7 @@ http://127.0.0.1:9877/sessions.json
   "sessions": [
     {
       "session_id": "a1b2c3d4-...",
-      "cwd": "C:\\Users\\you\\Documents\\github\\himmel",
+      "cwd": "/home/you/Documents/github/himmel",
       "host": "OVERLORD8",
       "started_at": "2026-08-07T06:00:03Z",
       "status": "running",
@@ -636,7 +640,7 @@ invariant as the exporter.
 ### Sweeper-status extension (a second, independent trigger)
 
 The headless vault sweeper writes a heartbeat,
-`<StateDir>\status.json` (default `~/.himmel/luna-sync/status.json`, override
+`<StateDir>/status.json` (default `~/.himmel/luna-sync/status.json`, override
 via `HIMMEL_LUNA_SWEEPER_STATUS`), on **every tick**. `luna-sync-alert.ts`
 reads and `JSON.parse`s that file in `main()` (never inside `checkLunaSync`,
 which stays fs/network-free by design) and passes the parsed value — or
@@ -713,7 +717,7 @@ against `{state="alerting"} 0` while sending ~125 Telegram messages/day for
 (`HimmelFlowLastSuccessAgeExceeded`, `HimmelWatcherDown`,
 `HimmelLunaInboxBacklogRising`; the other 6 were Windows-only and are gone)
 use `noDataState: OK`, as do `HimmelFlowRunTruncated` and `HimmelFlowRunError`
-since the event-time rewrite (their refId A is now a recency filter). `HimmelFlowStalled`
+since the event-time rewrite (their refId A is now a recency filter). `HimmelFlowRunStalled`
 keeps `KeepLast` (see its comment in `rules.yaml`); the remaining 4
 (`HimmelSessionDead` and the
 three hook-chain rules — `HimmelHookChainBudgetPressure`,
