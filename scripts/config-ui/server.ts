@@ -60,7 +60,7 @@ const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const FEED_TIMEOUT_MS = 300_000;
 const FEED_WAIT_MS = 8_000;
 const FEED_CACHE_MS = 30_000;
-const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, SNAPSHOTS_KEPT = 16;
+const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
 const LITERALS_TTL_MS = 5_000;
 const LITERALS_WAIT_MS = 1_500;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
@@ -578,8 +578,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   const feedBody = (body: string) => new Response(maskFeed(body), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
   const maskLiterals = (body: string, stream = false): string => {
-    const o = { literals: secretLiterals(), idKey: true };
-    const deep = (v: unknown): unknown => typeof v === "string" ? redact(v, o) : Array.isArray(v) ? v.map(deep) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v;
+    const o = { literals: secretLiterals(), idKey: true }, done = new Map<string, string>();
+    const text = (v: string) => done.get(v) ?? done.set(v, redact(v, o) as string).get(v)!;
+    const deep = (v: unknown): unknown => typeof v === "string" ? text(v) : Array.isArray(v) ? v.map(deep) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v;
     const one = (s: string): string => { try { return JSON.stringify(deep(JSON.parse(s))); } catch { return redact(s, o); } };
     return stream && /^(data: |: )/.test(body) ? body.split("\n").map((l) => l.startsWith("data: ") ? `data: ${one(l.slice(6))}` : l).join("\n") : one(body);
   };
@@ -659,18 +660,28 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const parts = await Promise.all(paths.map((p) => stat(p).then((s) => { newer ||= s.mtimeMs >= since; return `${p}:${s.mtimeMs}:${s.size}`; }, () => `${p}:-`)));
     return newer ? "" : parts.join("|");
   };
+  const lookups = new Map<string, { at: number; found: Promise<string | null> }>();
+  const lookUp = (key: string, find: () => Promise<string | null>): Promise<string | null> => {
+    const held = lookups.get(key), t = performance.now();
+    if (held && t - held.at < LOOKUP_TTL_MS) return held.found;
+    if (lookups.size >= LOOKUPS_KEPT) lookups.clear();
+    const found = find().catch(() => null);
+    lookups.set(key, { at: t, found });
+    return found;
+  };
   const fleetPaths = async (fleet: Fleet): Promise<string[]> => {
     const home = env.HOME || homedir(), proc = procRootOf(env), store = t3StoreFile(env), bus = busRootOf(env, home);
     const dirs = [join(home, ".claude", "sessions"), join(home, ".claude-codex", "sessions")];
     const paths = [...dirs, ...(store ? [store, `${store}-wal`] : []), ...["log", "ack", "cur"].map((d) => join(bus, d))];
-    for (const r of fleet.sessions) {
-      const doc = await findDoc(env.HANDOVER_DIR || "", r.name);
+    await Promise.all(fleet.sessions.map(async (r) => {
+      const doc = await lookUp(`doc:${r.name}`, () => findDoc(env.HANDOVER_DIR || "", r.name));
       if (doc) paths.push(doc);
       if (r.pid !== null) paths.push(...dirs.map((d) => join(d, `${r.pid}.json`)), ...(proc ? [join(proc, String(r.pid), "cmdline")] : []));
-      const found = r.run ? await resolveJournal(home, r.run) : null;
-      if (found && "path" in found) paths.push(...(await sessionFiles(found.path)).paths);
-    }
-    return paths;
+      const run = r.run;
+      const journal = run ? await lookUp(`run:${run}`, () => resolveJournal(home, run).then((f) => ("path" in f ? f.path : null))) : null;
+      if (journal) paths.push(...(await sessionFiles(journal)).paths);
+    }));
+    return paths.sort();
   };
   type FleetSnap = { fleet: Fleet; paths: string[]; stamp: string; at: number; checked: number };
   let fleetSnap: FleetSnap | null = null;
