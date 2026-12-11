@@ -78,6 +78,16 @@ test("a hidden tab only heartbeats, and showing it polls at once and re-arms the
   expect(p.listeners.size).toBe(0);
 });
 
+test("a window shown without focus still polls at once", async () => {
+  const p = page();
+  watch(p);
+  await p.settle();
+  await p.show(true);
+  p.focus(false);
+  await p.show(false);
+  expect(polls(p).length).toBe(2);
+});
+
 test("an unfocused or unused page polls slower", async () => {
   const p = page();
   watch(p);

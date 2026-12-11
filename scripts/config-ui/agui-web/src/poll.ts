@@ -55,9 +55,14 @@ export function startPoll<T>(o: {
     busy = false;
     arm();
   };
-  const wake = () => { if (!env.hidden() && env.focused()) { used = env.now(); void tick(); } else if (!busy) arm(); };
+  const wake = () => {
+    if (env.hidden()) { if (!busy) arm(); return; }
+    if (env.focused()) used = env.now();
+    void tick();
+  };
+  const rest = () => { if (!busy) arm(); };
   const use = () => { const was = idle(); used = env.now(); if (was) wake(); };
-  const off = [env.on("visibilitychange", wake), env.on("focus", wake), env.on("blur", wake), env.on("pointerdown", use), env.on("keydown", use)];
+  const off = [env.on("visibilitychange", wake), env.on("focus", wake), env.on("blur", rest), env.on("pointerdown", use), env.on("keydown", use)];
   void tick();
   return () => { live = false; env.clearTimeout(timer); for (const f of off) f(); };
 }
