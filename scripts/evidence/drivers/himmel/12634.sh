@@ -22,9 +22,9 @@ printf '%s' '{"type":"result","is_error":false,"total_cost_usd":0.01,"result":"h
 EOF
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/ps"
 chmod +x "$w/claude" "$w/ps"
-printf '{"version":1,"ledger_path":"%s/api/ledger.json","accounts":{"A":{"organization_id":"org-a","cycle_id":"cycle-a","cap_usd":"1.00","key_id":"key-a","reset_at":"2099-01-01T00:00:00Z"}}}\n' "$w" > "$w/api/config.json"
+printf '{ "version": 1, "ledger_path": "%s/api/ledger.json", "accounts": { "A": { "organization_id": "org-a", "cycle_id": "cycle-a", "cap_usd": "1.00", "key_id": "key-a", "reset_at": "2099-01-01T00:00:00Z"}}}\n' "$w" > "$w/api/config.json"
 now="$(date +%s)"
-printf '{"version":1,"accounts":{"A":{"organization_id":"org-a","cycle_id":"cycle-a","grant_usd":"2.00","remaining_usd":"2.00","reconciled_spent_usd":"0","starts_at":%s,"expires_at":%s,"observed_at":%s,"source":"operator-console-snapshot","exclusive_org":true,"discrepancy":false}}}\n' \
+printf '{ "version": 1, "accounts": { "A": { "organization_id": "org-a", "cycle_id": "cycle-a", "grant_usd": "2.00", "remaining_usd": "2.00", "reconciled_spent_usd": "0", "starts_at": %s, "expires_at": %s, "observed_at": %s, "source": "operator-console-snapshot", "exclusive_org": true, "discrepancy": false}}}\n' \
     "$((now - 1000))" "$((now + 3600))" "$now" > "$w/api/snapshot.json"
 printf '{"five_hour":{"utilization":10},"seven_day":{"utilization":10}}\n' > "$w/api/native-cache.json"
 
