@@ -34,7 +34,13 @@ function ledgerDir(R, dir, { write }) {
   return abs;
 }
 
-const ledgerFiles = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => FILE_RE.test(f)).sort() : []);
+function ledgerFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => FILE_RE.test(e.name)).map((e) => {
+    if (!e.isFile()) throw fail('containment', `${path.join(dir, e.name)} is not a regular file`, 2);
+    return e.name;
+  }).sort();
+}
 
 function lastRow(dir, { repair }) {
   const files = ledgerFiles(dir);

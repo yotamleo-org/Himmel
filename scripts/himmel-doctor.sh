@@ -1904,7 +1904,7 @@ check_c131_state_ledger() {
     if ! h="$(node "$cli" health "$dir" 2>/dev/null)"; then
         if [ -f "${HIMMEL_STATE_DB_DIR:-${HOME:-}/.himmel/state/db}/himmel-state.db" ]; then
             emit "$sev" C131-state-ledger "${why}the state database or its export cannot be read" "node $cli health $dir"
-        elif compgen -G "$dir/events-*.jsonl" >/dev/null; then
+        elif for out in "$dir"/events-*.jsonl; do [ -e "$out" ] || [ -L "$out" ]; done; then
             emit FAIL C131-state-db "the state database is missing and its export cannot be read: possibly a lost database" "restore the newest file in ~/.himmel/backups/state/, then see: node $cli health $dir"
         else
             emit INFO C131-state-ledger "the state ledger was not checked: himmel-state health failed" "node $cli health $dir"

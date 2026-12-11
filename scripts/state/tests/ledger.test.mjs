@@ -59,7 +59,7 @@ function fixture() {
   }, { fence });
   const ledger = path.join(SCRATCH, `ledger${seq}`);
   const env = { ...process.env, HOME: home, HIMMEL_TMP_ROOT: SCRATCH, HIMMEL_STATE_DB_DIR: root };
-  for (const k of ['HIMMEL_STATE_NOW', 'HIMMEL_STATE_MONO']) delete env[k];
+  for (const k of ['HIMMEL_STATE_NOW', 'HIMMEL_STATE_MONO', 'LEDGER_STATE_DIR', 'LEDGER_ALERT', 'LEDGER_TIMEOUT']) delete env[k];
   const cli = (args, extra = {}) => spawnSync(process.execPath, [CLI, ...args], { env: { ...env, ...extra }, encoding: 'utf8' });
   return { root, home, dbPath, db, ledger, cli, fence, env };
 }
@@ -253,6 +253,18 @@ test('LG12 a ledger directory aliased into the database directory is refused', (
   const ex = f.cli(['export', alias]);
   assert.equal(ex.status, 2, ex.stderr);
   assert.match(ex.stderr, /overlaps the state database directory/);
+});
+
+test('LG13 a symlinked day file is refused and its target is left alone', () => {
+  const f = fixture();
+  const target = path.join(SCRATCH, `outside${seq}`);
+  fs.writeFileSync(target, 'unfinished line');
+  fs.mkdirSync(f.ledger);
+  fs.symlinkSync(target, path.join(f.ledger, 'events-2026-12-01.jsonl'));
+  const ex = f.cli(['export', f.ledger]);
+  assert.equal(ex.status, 2, ex.stderr);
+  assert.match(ex.stderr, /is not a regular file/);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'unfinished line');
 });
 
 test('LG8 health reports the chain, the export lag, the last exported kind and the backup age', () => {
