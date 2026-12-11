@@ -178,7 +178,8 @@ prepare() {
         fence_check "$d/$n"
         mkdir -p "$out/skills/$n" || die 2 "cannot stage $out/skills/$n"
         cp -RP "$d/$n/." "$out/skills/$n/" || die 2 "cannot copy $d/$n"
-        if [ -n "$(find "$out/skills/$n/" -type l 2>/dev/null | head -n 1)" ]; then
+        find "$out/skills/$n/" -type l > "$out/links" 2>"$out/links.err" || die 2 "cannot scan the staged skill $n for symlinks: $(head -n 1 "$out/links.err")"
+        if [ -s "$out/links" ]; then
             echo "codex-profiles: REFUSED - the skill $d/$n holds a symlink; a copy would follow it out of the skill" >&2
             exit 3
         fi
