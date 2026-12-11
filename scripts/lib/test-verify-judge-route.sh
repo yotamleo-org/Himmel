@@ -82,7 +82,8 @@ const server = createServer((req, res) => {
   req.on('data', c => { raw += c; });
   req.on('end', () => {
     const head = /head ([0-9a-f]{40})/.exec(JSON.parse(raw).contents[0].parts[0].text)[1];
-    const text = `**GO** for head \`${head}\`.\n\nChecked the diff.\nRuling: sound.\n`;
+    const veto = raw.includes('VETO-FIXTURE');
+    const text = `**${veto ? 'NO-GO' : 'GO'}** for head \`${head}\`.\n\n${veto ? 'class: option-parsing\n\n' : ''}Checked the diff.\n`;
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }],
       usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 400, totalTokenCount: 1400 },
@@ -136,6 +137,7 @@ has "1c. the refusal names route_id" "$out" "requires a valid route_id"
 
 echo "== preflight refusals, before any spend =="
 OTHER="$(mk_route "$SHA_GEMINI")"
+spent="$(cat "$TMP/credit-ledger.json")"
 out="$(judge bad 201 "$SHA" feat/codex-work 0123456789ab)"; rc=$?
 check "2. a route with no ask row is refused" "$rc" 2
 has "2b. names the judge route" "$out" "no unambiguous judge route"
@@ -151,6 +153,11 @@ out="$(HIMMEL_CONSOLE_LEG=1 judge bad 201 "$SHA" feat/codex-work "$ROUTE")"; rc=
 check "6. a chief-spawned worker is refused" "$rc" 2
 has "6b. names the worker" "$out" "chief-spawned worker"
 check "6c. no refusal left a launch record" "$(find "$LOGS" -type f | wc -l | tr -d ' ')" 0
+mkdir -p "$LOGS/api-route-$ROUTE.claim"
+out="$(judge bad 201 "$SHA" feat/codex-work "$ROUTE")"; rc=$?
+check "6d. a route another call has claimed is refused" "$rc" 2
+rmdir "$LOGS/api-route-$ROUTE.claim"
+check "6e. no refusal spent anything" "$(cat "$TMP/credit-ledger.json")" "$spent"
 
 echo "== routed API verdict =="
 out="$(judge routed 201 "$SHA" feat/codex-work "$ROUTE")"; rc=$?
@@ -220,6 +227,22 @@ check "20. the restored record verifies again" "$rc" 0
 rm -f "$REC"
 out="$(trust routed "$SHA" 201)"; rc=$?
 check "21. a routed verdict whose record is gone is refused" "$rc" 2
+
+echo "== a NO-GO from the API judge backs no GO =="
+printf 'VETO-FIXTURE: rule.\n' > "$TMP/q.md"
+VETO_ROUTE="$(node "$ROUTE_JS" ask --kind judge --phase re-judge --delta-class trust --head "$SHA" --no-lanes --record | jq -er .route_id)"
+out="$(judge veto 201 "$SHA" feat/codex-work "$VETO_ROUTE")"; rc=$?
+check "22. judge-call records the routed NO-GO" "$rc" 0
+[ "$rc" -eq 0 ] || echo "$out"
+jd="$(bash "$REPO/scripts/judge-dir.sh" 201 z)"
+printf 'Hand-written ruling.\n' > "$jd/ev.md"
+(
+    cd "$FX" && bash "$REPO/scripts/handover/chief-kit/write-verdict.sh" borrowed GO "$SHA" --pr 201 --branch feat/codex-work \
+        --evidence-file "$jd/ev.md" --model gemini-4-carbon --effort high --provider gemini --route-id "$VETO_ROUTE" >/dev/null
+)
+out="$(trust borrowed "$SHA" 201)"; rc=$?
+check "23. a hand-written GO on the NO-GO route is refused" "$rc" 2
+has "23b. the refusal names the NO-GO" "$out" "backs no GO"
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

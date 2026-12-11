@@ -496,6 +496,7 @@ function verifyApi(table, registry, rank, required, deep, asks, launches, route,
       !existsSync(verdict) || sha256(verdict) !== record.verdict_sha256) {
     throw new RouteRefusal('the verdict the API judge call recorded is missing or was changed');
   }
+  if (record.verdict !== 'GO') throw new RouteRefusal('the API judge ruled NO-GO on this route, so it backs no GO');
   checkApiAsks(asks);
   checkApiJudge(table, registry, rank, required, deep,
     { provider: record.provider, model: record.model, effort: record.asked_effort, branch: record.branch, session: writer });

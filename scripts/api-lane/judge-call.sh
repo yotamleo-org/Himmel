@@ -106,6 +106,11 @@ if [ -n "$ROUTE_ID" ]; then
   grep -qxE '[0-9a-f]{64}' "$(go_key_file)" 2>/dev/null || usage "--route-id needs the GO key to sign the provenance record"
   PRE="$(node "$REPO/scripts/lib/verify-judge-route.mjs" --api-preflight "$ROUTE_ID" "$HEAD" "$PROVIDER" "$MODEL" \
     "$EFFORT" "$BRANCH" "$QID" "$WRITER" 2>&1)" || usage "$PRE"
+  LOGS="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs"
+  CLAIM="$LOGS/api-route-$ROUTE_ID.claim"
+  ( umask 077 && mkdir -p "$LOGS" ) || usage "cannot create $LOGS"
+  mkdir "$CLAIM" 2>/dev/null || usage "another judge call holds route $ROUTE_ID (remove $CLAIM if none is running)"
+  trap 'rmdir "$CLAIM" 2>/dev/null' EXIT
 elif [ "$PROVIDER" != anthropic ]; then
   echo "judge-call: no --route-id: go.sh will refuse this $PROVIDER verdict as merge trust" >&2
 fi
@@ -224,18 +229,17 @@ write_artifact() {
 write_artifact
 
 record_provenance() {
-  local logs lane line mac session asha vsha copy
-  logs="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs"
+  local lane line mac session asha vsha copy
   case "$PROVIDER" in anthropic) lane=api-claude ;; *) lane="api-$PROVIDER" ;; esac
   session="$(sed -n 's/^writer-session: //p' "$VPATH" | head -n 1)"
   [ -n "$session" ] || return 1
-  copy="$logs/judge-call-$QID.json"
-  ( umask 077 && mkdir -p "$logs" && cp "$ART" "$copy" ) || return 1
+  copy="$LOGS/judge-call-$QID.json"
+  ( umask 077 && cp "$ART" "$copy" ) || return 1
   asha="$(_go_sha256 < "$copy")" || return 1
   vsha="$(_go_sha256 < "$VPATH")" || return 1
   line="lane=$lane role=judge session_id=$session route_id=$ROUTE_ID model=$MODEL asked_effort=$EFFORT provider=$PROVIDER head=$HEAD branch=$BRANCH pr=$PR qid=$QID verdict=$VERDICT verdict_sha256=$vsha artifact_sha256=$asha"
   mac="$(go_msg_mac himmel-api-judge-v1 "$line")" || return 1
-  ( umask 077 && printf '%s mac=%s\n' "$line" "$mac" > "$logs/api-judge-$QID.log" )
+  ( umask 077 && printf '%s mac=%s\n' "$line" "$mac" > "$LOGS/api-judge-$QID.log" )
 }
 if [ "$STATUS" = RECORDED ] && [ -n "$ROUTE_ID" ] && ! record_provenance; then
   STATUS=ERROR REASON="the verdict is written but its API provenance record failed; go.sh will refuse it"
