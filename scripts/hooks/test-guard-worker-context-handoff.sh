@@ -1025,10 +1025,10 @@ t3="$(deny_text "$LS")"
 has "10776 T3: the stuck deny carries the reason" "no signed spec" "$t3"
 has "10776 T3: ... and the chief's name" "T-chief" "$t3"
 fresh
-GOLDEN="$(sed "s|__DOC__|$DOC|g" <<'GOLD'
+IFS= read -r -d '' GOLDEN_RAW <<'GOLD' || true
 worker context checkpoint (mode compact): this session is at 90 % context fill (threshold 75 % = 75 % of the 200000-token autocompact ceiling on a 200000-token window). Ordinary tool calls stay denied until you checkpoint. Do exactly this: 1) git add and git commit your WIP, then git push. A commit is one line (a newline in the command is denied): git commit -m "<subject>" -m "<body>" --trailer "Platforms tested: <os>" --trailer "Security reviewed: <token> - <what>". 2) git rev-parse HEAD. 3) bash scripts/handover/chief-kit/append-results.sh '__DOC__' "LIVE — CHECKPOINT <full sha of HEAD> pushed". 4) Carry on with your work: the session compacts at its ceiling and continues. A new commit after the checkpoint needs a push and a fresh CHECKPOINT bullet. Nothing to commit and nothing unpushed (git status clean, HEAD on its upstream or in origin/main)? Skip 1 and write "LIVE — CHECKPOINT <full sha of HEAD> clean" instead. If you cannot push or commit (a moved upstream, a refused attestation or pre-commit gate), do not work around it: SendMessage your chief T-chief what blocks you, then bash scripts/handover/chief-kit/append-results.sh '__DOC__' "BLOCKED — <why>" and stop. BLOCKED frees only these hand-off calls and reads (Read, Grep, Glob), not your work; WRAPPED (after the merge) frees everything. Still allowed meanwhile: SendMessage, ListAgents, ToolSearch, TaskStop, the mail reads (mcp__himmel-bus__read, ReadNotifications, FetchInboxMessage), append-results.sh, queue-lock.sh release, wrap-subtree-check.sh, context-fill.sh, git add/commit/push/status/rev-parse, a bare cd. The mode is set at launch by the chief (HIMMEL_WORKER_SESSION_CONTEXT_MODE); it cannot be changed in-session. Bypass: WORKER_SESSION_CONTEXT_HANDOFF_OK=1 in the launching shell.
 GOLD
-)"
+GOLDEN="$(printf '%s' "$GOLDEN_RAW" | sed "s|__DOC__|$DOC|g")"
 if [ "$(WORKER_SESSION_MODE=compact deny_text "$LS")" = "$GOLDEN" ]; then ok "10776 T1.ctl: the compact deny is byte-identical to the base's"; else bad "10776 T1.ctl: the compact deny changed"; fi
 
 echo "== the restore gate: HIMMEL_WORKER_RESTORE_GATE=1 holds a compacted worker until both restore files are read =="

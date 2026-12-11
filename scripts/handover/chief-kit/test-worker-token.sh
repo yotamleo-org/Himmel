@@ -522,7 +522,7 @@ before="$(cksum "$REC")"
 cp "$REC" "$WORK/fenced-record"
 for sub in current gen tokens set rotate mint; do
     args=(); case "$sub" in set) args=(1) ;; rotate) args=(--to "$S") ;; mint) args=(Y-N1) ;; esac
-    o="$(older "$sub" "$D" "${args[@]}")"; rc=$?
+    o="$(older "$sub" "$D" ${args[@]+"${args[@]}"})"; rc=$?
     eq "WT24: older $sub fails closed" "$rc" 6
     if [ "$sub" = gen ]; then eq "WT24: older gen says bad" "$o" "current=- pending=-:- state=bad"
     else eq "WT24: older $sub prints no token" "$o" ""; fi
