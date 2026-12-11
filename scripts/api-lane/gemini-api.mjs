@@ -699,7 +699,7 @@ async function main() {
     return room > 0n && price.output > 0n ? room / price.output : 0n;
   };
   let maxOut = outputFor(inputUpper);
-  if (maxOut > REQUEST_OUT_CAP) {
+  if (o.model.startsWith('gemini-4-') && maxOut > REQUEST_OUT_CAP) {
     const resumable = outputFor(2n * inputUpper + REQUEST_OUT_CAP);
     maxOut = resumable > REQUEST_OUT_CAP ? resumable : REQUEST_OUT_CAP;
   }

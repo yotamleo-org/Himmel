@@ -335,7 +335,16 @@ test('the output bound leaves room to pay the input again for the second request
   assert.equal(f.requests[0].body.generationConfig.maxOutputTokens, Math.floor((1e6 - inputs * BIG_PRICES.input) / BIG_PRICES.output));
 }));
 
-test('a request the remaining budget cannot cover is not sent', () => withFixture({
+test('a model that never continues keeps its whole output bound', () => withFixture({
+  cap: '5.000000',
+}, async (f) => {
+  const r = await f.run(['-p', 'say hello', '--model', MODEL, '--max-budget-usd', '0.06', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(r.code, 0, r.stderr);
+  const inputs = Buffer.byteLength('say hello') + 256;
+  assert.equal(f.requests[0].body.generationConfig.maxOutputTokens, Math.floor((6e7 - inputs * NANO.input) / NANO.output));
+}));
+
+test('a request the remaining budget cannot cover is not sent',() => withFixture({
   cap: '5.000000',
   responder: () => [200, thinkingHop('tok-1', { prompt: 60000 })],
 }, async (f) => {
