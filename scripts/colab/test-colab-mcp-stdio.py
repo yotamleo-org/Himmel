@@ -2112,6 +2112,19 @@ class TestJobFileHeartbeat(unittest.TestCase):
                 "job", heartbeat_path="/job/alive", stall_abort_s=0.3, warn_after_s=60, poll_s=0.05
             )
 
+    def test_streamed_output_still_counts_while_the_heartbeat_probe_fails(self):
+        self.mtime["garbage"] = True
+        notes = []
+        self.sess.execute_code = lambda code, on_notification=None, **kw: (
+            notes.append(on_notification),
+            [(on_notification({"method": "notifications/progress"}), time.sleep(0.1)) for _ in range(8)],
+            {"text": "RESULT"},
+        )[2]
+        result = self.sess.execute_code_watched(
+            "job", heartbeat_path="/job/alive", stall_abort_s=0.35, warn_after_s=60, poll_s=0.05
+        )
+        self.assertEqual(result, {"text": "RESULT"})
+
     def test_an_oversized_heartbeat_reply_is_refused_before_parsing(self):
         with mock.patch.object(self.mod, "MAX_RESPONSE_BYTES", 10):
             with self.assertRaises(self.mod.ColabMcpError) as cm:

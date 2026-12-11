@@ -971,10 +971,17 @@ class ColabRuntimeSession:
         threading.Thread(target=run, daemon=True).start()  # t13b-ok: one worker per job, ends with the job
         watch_kw.setdefault("sleep", finished.wait)
         try:
+            last_mtime = [None]
+
             def probe():
                 if finished.is_set():
                     return True, None
-                return False, (output_events[0], self.remote_mtime(heartbeat_path) if heartbeat_path else None)
+                if heartbeat_path:
+                    try:
+                        last_mtime[0] = self.remote_mtime(heartbeat_path) or last_mtime[0]
+                    except ColabMcpError:
+                        pass
+                return False, (output_events[0], last_mtime[0])
 
             watch_job_progress(probe, **watch_kw)
         except BaseException:
