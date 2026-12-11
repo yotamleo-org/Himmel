@@ -8,7 +8,6 @@ input='run --password "alpha bravo"'\\
 want='run --password "[REDACTED]"'
 printf 'input:        %s\n' "$input"
 
-# shellcheck disable=SC1091
 shell_out="$(bash -c '. scripts/lib/redact.sh && redact "$1"' _ "$input")" || shell_out="(redact.sh failed)"
 printf 'redact.sh:    %s\n' "$shell_out"
 
