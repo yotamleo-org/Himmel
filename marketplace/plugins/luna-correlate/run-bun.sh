@@ -1,25 +1,6 @@
 #!/usr/bin/env bash
-# run-bun.sh — runtime bun launcher for this plugin's MCP server. Resolves an
-# absolute `bun` at spawn time and execs it, so the server starts even on a
-# PATH-less GUI launch (macOS dock / Windows shortcut) where a bare `bun`
-# command silently fails to start and the server's tools vanish with no error
-# (issue #121 C6). Mirrors the himmel C1/P4 wrapper model
-# (scripts/lib/run-node.sh).
-#
-# Shipped PER-PLUGIN (not in the himmel repo's scripts/lib) on purpose: a
-# .mcp.json installed to the plugin cache can only anchor on
-# ${CLAUDE_PLUGIN_ROOT} and cannot reach the himmel checkout. Wired from
-# .mcp.json as: command "bash", args ["${CLAUDE_PLUGIN_ROOT}/run-bun.sh", …].
-# A trailing-token `bash` is not PATH-fragile (it is in the base GUI PATH on
-# every platform), so /himmel-doctor C6 no longer flags the server.
-#
-# FAIL-CLOSED: unlike the fail-open hook wrappers, an MCP server that cannot
-# find its interpreter genuinely cannot run — so on a missing bun we write ONE
-# breadcrumb and exit 127, surfacing the server as failed-to-start (honest)
-# rather than pretending success. bash 3.2-safe.
-#
-# Test seam (scripts/lib/test-run-bun.sh): RESOLVE_BUN_PROBE_DIRS — a
-# colon-separated dir list that REPLACES the built-in candidates (PATH first).
+# run-bun.sh — runtime bun launcher for this plugin's MCP server: resolves an absolute
+# `bun` at spawn time, so the server starts even on a PATH-less GUI launch.
 set -u
 
 _resolve_bun() {
