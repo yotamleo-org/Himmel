@@ -812,7 +812,7 @@ Never run a Codex critic over a Gemini 4 Neon author (or any author) outside /pr
 `gpt-6.3-astra` is the newest Astra (released 2026-12-11), priced as 6.2 Astra
 ($8 input, $0.40 cached input, $40 output per million tokens). Prompts above
 272K input tokens bill at a long-context surcharge; the price tables hold the
-short-context rate only. GPT-6.3 Sol has not been released: `gpt-6.2-sol`
+short-context rate only. No Sol has shipped with 6.3: `gpt-6.2-sol`
 stays the Sol pin. The brief structure of the 6.2 section above still applies.
 [OpenAI GPT-6.3 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra#prompting-best-practices)
 
@@ -823,8 +823,8 @@ stays the Sol pin. The brief structure of the 6.2 section above still applies.
   (`Done when: ...`) and name the checkpoints that need authorization.
   Without them the worker keeps going past the task.
 - Put the developer message first in `input[]`, ahead of the user turn, so the
-  prompt prefix caches. `openai-api.mjs` does this for every `gpt-6.2-*` and
-  `gpt-6.3-*` model.
+  prompt prefix caches. `openai-api.mjs` does this for every model from
+  version 6.2 on.
 - Do not add "be concise" on top of the outcome-first brief; it is redundant
   and trims the evidence the final report needs.
 - Audio and video go in natively and are tokenized by the model; pass the
