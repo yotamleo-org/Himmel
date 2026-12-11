@@ -72,6 +72,11 @@ printf 'not json\n' >"$TMP/bad.jsonl"
 mkdir -p "$TMP/bad" && cp "$TMP/bad.jsonl" "$TMP/bad/t3-queue.jsonl"
 HIMMEL_VERIFY_HOME="$TMP/bad" bash "$BATCH" flush --dry-run >/dev/null 2>&1
 check "a malformed queue is not reported as empty" test "$?" -eq 4
+HIMMEL_VERIFY_HOME="$TMP/bad" bash "$BATCH" enqueue --repo "$REPO" --pr 9 --head "$T3_HEAD" --force >/dev/null 2>&1
+check "enqueue refuses a malformed queue" test "$?" -eq 4
+printf 'scripts/(\n' >"$TMP/badpaths"
+HIMMEL_T3_PATHS_FILE="$TMP/badpaths" bash "$BATCH" match scripts/x >/dev/null 2>&1
+check "an invalid path pattern is an error, not a non-match" test "$?" -eq 2
 check "2 fresh rows are not due" flush_says "not due"
 for i in 31 32 33; do
     commit "g$i"
@@ -160,7 +165,7 @@ done
 check "inventory verdict: uninstalled equal to vanilla has no offenders" inlib '[ -z "$(inv_offenders "$1")" ]' "$INV"
 printf 'f\t644\t1\t/home/h/.claude/himmel/state.json\t\n' >>"$INV/inv-uninstalled/home.meta"
 check "inventory verdict: a leftover file is an offender" inlib 'grep -q "himmel/state.json" <<<"$(inv_offenders "$1")"' "$INV"
-check "inventory verdict: a broken allowlist regex fails closed" inlib 'INV_ALLOW="("; grep -q invalid <<<"$(inv_offenders "$1")"' "$INV"
+check "inventory verdict: a broken allowlist regex is a setup failure" inlib 'INV_ALLOW="("; inv_offenders "$1" >/dev/null 2>&1; [ $? -eq 4 ]' "$INV"
 check "inventory verdict: the allowlist hides a known cache" inlib 'INV_ALLOW="/\.claude/himmel/"; [ -z "$(inv_offenders "$1")" ]' "$INV"
 
 DRY="$(bash "$LIFE" --dry-run 2>&1)"

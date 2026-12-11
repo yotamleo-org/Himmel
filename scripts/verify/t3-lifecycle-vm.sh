@@ -290,6 +290,7 @@ tt_bring_up() {
     # shellcheck source=../lib/timeout-bin.sh
     . "$HERE/../lib/timeout-bin.sh"
     [ -n "$_TIMEOUT_BIN" ] || { say "macOS stages need GNU timeout or gtimeout (brew install coreutils)"; return 4; }
+    [ -z "$VM" ] || { tt_down "$VM"; tart_bin delete "$VM" >/dev/null 2>&1; }
     VM="himmel-t3-$$"
     tart_bin clone "$HIMMEL_TART_VANILLA" "$VM" || return 4
     TART_CLONES+=("$VM")
@@ -299,9 +300,9 @@ tt_bring_up() {
 
 checkpoint() {
     local name="$1-$2"
+    [ "$BE" != macos-tart ] || name="$1-$$-$2"
     if [ "$BE" = macos-tart ]; then
         tt_down "$VM"
-        tart_bin delete "$name" >/dev/null 2>&1
         tart_bin clone "$VM" "$name" || return 1
         TART_CLONES+=("$name")
         tt_up "$VM"
@@ -438,9 +439,9 @@ inv_offenders() {
     local out
     if [ -n "$INV_ALLOW" ]; then
         grep -q -E -- "$INV_ALLOW" </dev/null 2>/dev/null
-        [ $? -le 1 ] || { echo "invalid HIMMEL_T3_INV_ALLOW regex"; return 0; }
+        [ $? -le 1 ] || { say "invalid HIMMEL_T3_INV_ALLOW regex"; return 4; }
     fi
-    out="$(INVDIFF_BASE="$1" python3 -I "$VM_DIR/lib/invdiff.py" vanilla uninstalled 40 2>&1)" || { echo "invdiff failed"; return 0; }
+    out="$(INVDIFF_BASE="$1" python3 -I "$VM_DIR/lib/invdiff.py" vanilla uninstalled 40 2>&1)" || { say "invdiff failed"; return 4; }
     printf '%s\n' "$out" | awk '
         /^== (ADDED|REMOVED)/ {sec="ar"; next}
         /^== CONTENT-CHANGED/ {sec="c"; next}
@@ -471,7 +472,7 @@ verdict() {
         offenders="$(mac_leftovers)" || return 4
     else
         inventory uninstalled "$inv" || { say "uninstalled inventory failed"; return 4; }
-        offenders="$(inv_offenders "$inv")"
+        offenders="$(inv_offenders "$inv")" || return 4
     fi
     if seed_settings_kept >&2; then
         offenders="$(grep -v -E '/\.claude/settings\.json$' <<<"$offenders" || true)"

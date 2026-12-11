@@ -15,6 +15,8 @@ patterns() { grep -v -E '^[[:space:]]*(#|$)' "$PATHS_FILE"; }
 
 cmd_match() {
     [ -r "$PATHS_FILE" ] || { say "match: cannot read $PATHS_FILE"; return 2; }
+    grep -q -E -f <(patterns) </dev/null 2>/dev/null
+    [ $? -le 1 ] || { say "match: a pattern in $PATHS_FILE is not a valid regex"; return 2; }
     local base="" head="" hit=1 p files
     local -a args=()
     while [ $# -gt 0 ]; do
@@ -78,6 +80,7 @@ cmd_enqueue() {
     fi
     queue_locked || { say "enqueue: cannot lock the queue"; return 4; }
     touch "$QUEUE"
+    jq empty "$QUEUE" 2>/dev/null || { queue_unlock; say "enqueue: the queue is malformed: $QUEUE"; return 4; }
     if jq -e --arg h "$full" --arg p "$platform" 'select(.head == $h and .platform == $p)' "$QUEUE" >/dev/null 2>&1; then
         say "enqueue: $full already queued for $platform"
     else
@@ -157,7 +160,7 @@ cmd_flush() {
         r=$?
         case "$r" in
             0 | 1)
-                [ "$r" -eq 0 ] || rc=1
+                if [ "$r" -ne 0 ] && [ "$rc" -eq 0 ]; then rc=1; fi
                 drop_row "$head" "$platform" || { say "could not remove $head from the queue"; rc=4; }
                 ;;
             *) say "setup failed for $head: left queued"; rc=4 ;;
