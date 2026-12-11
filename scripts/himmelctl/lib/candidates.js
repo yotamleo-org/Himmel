@@ -1,6 +1,3 @@
-// The one enumerator of known projects (candidates), and the given-scopes findings the doctor prints.
-//   node candidates.js list
-//   node candidates.js findings <himmel root> <cwd>     one {sev,msg,remedy} JSON object per line
 'use strict';
 
 const fs = require('fs');

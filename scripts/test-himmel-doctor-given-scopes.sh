@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# test-himmel-doctor-given-scopes.sh: doctor C131-given-scopes and C132-user-residue on sandbox repos.
-# Run: bash scripts/test-himmel-doctor-given-scopes.sh
 # Promise: the doctor reports every given scope and user entry that disagrees with disk.
 set -uo pipefail
 
