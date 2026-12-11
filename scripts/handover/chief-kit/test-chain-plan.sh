@@ -8,6 +8,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="${CHAIN_PLAN_SUT:-$HERE/chain-plan.sh}"
+KP=HIMMEL
 if ! command -v jq >/dev/null 2>&1; then
     printf 'SKIP - test-chain-plan.sh (jq not installed)\n'
     exit 0
@@ -276,5 +277,145 @@ gctt "$W/emptyroot"
 same "--go-check control, no read token: exit 0" "$rc" 0
 same "--go-check control: both reads log tok=main" "$(ttn '^tok=main argv=pr view (11 --json headRefOid,state|12 --json state)$')" 2
 same "--go-check control: no call logs tok=read" "$(ttn '^tok=read ')" 0
+
+pcreset() {
+    gcreset
+    printf '{"headRefOid":"%s","state":"OPEN","title":"feat(x): [ACME-2] a ticket"}\n' "$H11" > "$W/gc/head-31.json"
+}
+pc() { PATH="$W/bin:$PATH" GC_FIX="$W/gc" CHAIN_PLAN_JIRA_CMD="$W/bin/jira" bash "$CORE" --pred-check "$@" 2>&1; }
+pcreset
+out="$(pc 31)"; rc=$?
+same "--pred-check every predecessor done: exit 0" "$rc" 0
+has "--pred-check every predecessor done: the OK line names head and key" "$out" "PRED-CHECK OK 31 head=$H11 keys=ACME-2 at="
+pcreset; printf 'ACME-5\tTask\tIn Progress\tthe blocker\n' > "$W/gc/get-ACME-5.txt"
+out="$(pc 31)"; rc=$?
+same "--pred-check an open predecessor: exit 1" "$rc" 1
+has "--pred-check an open predecessor: one REFUSE-PAIR line" "$out" 'REFUSE-PAIR ACME-2 ACME-5 open'
+has "--pred-check an open predecessor: and a REFUSE line" "$out" 'REFUSE '
+lacks "--pred-check an open predecessor: no OK line" "$out" 'PRED-CHECK OK'
+pcreset; rm -f "$W/gc/get-ACME-5.txt"
+out="$(pc 31)"; rc=$?
+same "--pred-check an unreadable predecessor: exit 1" "$rc" 1
+has "--pred-check an unreadable predecessor: its pair says unreadable" "$out" 'REFUSE-PAIR ACME-2 ACME-5 unreadable'
+pcreset; printf '1\tBlocks\tinward=ACME-5\toutward=ACME-2\tACME-5 blocks ACME-2\n2\tBlocks\tinward=ACME-6\toutward=ACME-2\tACME-6 blocks ACME-2\n' > "$W/gc/links-ACME-2.txt"
+printf 'ACME-5\tTask\tTo Do\tb\n' > "$W/gc/get-ACME-5.txt"; printf 'ACME-6\tTask\tIn Progress\tb\n' > "$W/gc/get-ACME-6.txt"
+out="$(pc 31)"; rc=$?
+same "--pred-check two open predecessors: exit 1" "$rc" 1
+same "--pred-check two open predecessors: two REFUSE-PAIR lines" "$(printf '%s\n' "$out" | grep -c '^REFUSE-PAIR ')" 2
+has "--pred-check two open predecessors: the first named" "$out" 'REFUSE-PAIR ACME-2 ACME-5 open'
+has "--pred-check two open predecessors: the second named" "$out" 'REFUSE-PAIR ACME-2 ACME-6 open'
+pcreset; printf '1\tRelates\tinward=ACME-2\toutward=ACME-8\tACME-2 relates to ACME-8\n2\tBlocks\tinward=ACME-5\toutward=ACME-2\tACME-2 is blocked by ACME-5\n3\tBlocks\tinward=ACME-2\toutward=ACME-9\tACME-2 blocks ACME-9\n' > "$W/gc/links-ACME-2.txt"
+printf 'ACME-5\tTask\tIn Progress\tthe blocker\n' > "$W/gc/get-ACME-5.txt"
+out="$(pc 31)"; rc=$?
+same "--pred-check the real link wording (X is blocked by Y), Y open: exit 1" "$rc" 1
+has "--pred-check the real link wording, Y open: the pair" "$out" 'REFUSE-PAIR ACME-2 ACME-5 open'
+lacks "--pred-check the real link wording: a successor row (X blocks Z) is no predecessor" "$out" 'ACME-9'
+printf 'ACME-5\tTask\tDone\tthe blocker\n' > "$W/gc/get-ACME-5.txt"
+out="$(pc 31)"; rc=$?
+same "--pred-check the real link wording, Y done: exit 0" "$rc" 0
+pcreset; rm -f "$W/gc/links-ACME-2.txt"
+out="$(pc 31)"; rc=$?
+same "--pred-check unreadable links: exit 1" "$rc" 1
+has "--pred-check unreadable links: the pair has no blocker" "$out" 'REFUSE-PAIR ACME-2 - unreadable'
+pcreset; printf '1\tBlocks\tinward=ACME-5\toutward=ACME-2\tACME-5 now blocks ACME-2\n' > "$W/gc/links-ACME-2.txt"
+out="$(pc 31)"; rc=$?
+same "--pred-check a Blocks row in an unknown format: exit 1" "$rc" 1
+has "--pred-check a Blocks row in an unknown format: unreadable links" "$out" 'REFUSE-PAIR ACME-2 - unreadable'
+pcreset; printf '{"headRefOid":"%s","state":"OPEN","title":"chore(deps): bump a thing"}\n' "$H11" > "$W/gc/head-31.json"
+out="$(pc 31)"; rc=$?
+same "--pred-check a title with no key: exit 0" "$rc" 0
+has "--pred-check a title with no key: keys=-" "$out" "PRED-CHECK OK 31 head=$H11 keys=- at="
+pcreset; printf '{"headRefOid":"%s","state":"MERGED","title":"feat(x): [ACME-2] a ticket"}\n' "$H11" > "$W/gc/head-31.json"
+out="$(pc 31)"; rc=$?
+same "--pred-check a PR that is not open: REFUSE" "$rc:${out%% *}" '1:REFUSE'
+pcreset; rm -f "$W/gc/head-31.json"
+out="$(pc 31)"; rc=$?
+same "--pred-check a PR that cannot be read: REFUSE" "$rc:${out%% *}" '1:REFUSE'
+pcreset; printf '{"headRefOid":"%s","state":"OPEN","title":"feat(x): [ACME-2] [ACME-3] two tickets"}\n' "$H11" > "$W/gc/head-31.json"
+printf '1\tBlocks\tinward=ACME-7\toutward=ACME-3\tACME-7 blocks ACME-3\n' > "$W/gc/links-ACME-3.txt"
+printf 'ACME-7\tTask\tTo Do\tb\n' > "$W/gc/get-ACME-7.txt"
+out="$(pc 31)"; rc=$?
+same "--pred-check two keys, second blocked: exit 1" "$rc" 1
+has "--pred-check two keys, second blocked: the second key's pair" "$out" 'REFUSE-PAIR ACME-3 ACME-7 open'
+lacks "--pred-check two keys, second blocked: the first key has no pair" "$out" 'REFUSE-PAIR ACME-2 '
+printf '1\tBlocks\tinward=ACME-2\toutward=ACME-3\tACME-2 blocks ACME-3\n' > "$W/gc/links-ACME-3.txt"
+printf 'ACME-2\tTask\tIn Progress\tb\n' > "$W/gc/get-ACME-2.txt"
+out="$(pc 31)"; rc=$?
+same "--pred-check two keys, one waits on the other: exit 0" "$rc" 0
+has "--pred-check two keys, one waits on the other: both keys listed" "$out" "keys=ACME-2,ACME-3 at="
+out="$(PATH="$W/bin:$PATH" bash "$CORE" --pred-check 2>&1)"; rc=$?
+same "--pred-check without a PR: usage (exit 2)" "$rc" 2
+out="$(PATH="$W/bin:$PATH" bash "$CORE" --pred-check 31 --graph "$W/s2.json" 2>&1)"; rc=$?
+same "--pred-check with --graph: usage (exit 2)" "$rc" 2
+out="$(PATH="$W/bin:$PATH" bash "$CORE" --pred-check abc 2>&1)"; rc=$?
+same "--pred-check a non-numeric PR: usage (exit 2)" "$rc" 2
+
+ND="$W/nd"; mkdir -p "$ND/mir/HIMMEL" "$ND/git" "$ND/notcore" "$ND/home" "$ND/ho" "$W/ndscratch"
+git -C "$ND/git" init -q -b main
+git -C "$ND/git" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init
+printf 'v1.0.1\tfalse\t\n' > "$ND/mir/HIMMEL.versions.tsv"
+ndissue() {
+    printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "To Do"\npriority: "High"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: [%s]\n  relates: []\n---\n\n# %s: t\n\n## Description\n\nEdit scripts/lib/nd-%s.sh.\n' "$1" "$2" "$1" "$1" > "$ND/mir/HIMMEL/$1.md"
+}
+ndissue "$KP"-9701 '"'"$KP"'-9702"'
+ndissue "$KP"-9702 ''
+cat > "$ND/notcore/index.js" <<'NCEOF'
+const a = process.argv.slice(2);
+if (a[0] === 'release' && a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
+else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
+NCEOF
+printf '#!/usr/bin/env bash\nexit 0\n' > "$ND/gh"
+# shellcheck disable=SC2016  # the $ names are literal text of the fake classifier
+printf '#!/usr/bin/env bash\nfor k in "$@"; do printf "%%s\\tLOCAL-NATIVE\\tstub\\n" "$k"; done\n' > "$ND/classify"
+# shellcheck disable=SC2016  # the $ names are literal text of the fake Jira CLI, expanded when it runs
+printf '#!/usr/bin/env bash\n[ "$1" = get ] || exit 2\nprintf "%%s\\tTask\\t%%s\\tt\\n" "$2" "$LIVE_STATUS"\n' > "$ND/jira"
+chmod +x "$ND/gh" "$ND/classify" "$ND/jira"
+nd_blocks() {
+    local o
+    o="$(HOME="$ND/home" HANDOVER_DIR="$ND/ho" USER_SLUG=tester NEXT_DISPATCH_MIRROR="$ND/mir/HIMMEL" NEXT_DISPATCH_GH_CMD="$ND/gh" \
+        NEXT_DISPATCH_CLASSIFY_CMD="$ND/classify" NEXT_DISPATCH_JIRA_CMD="$ND/jira" NEXT_DISPATCH_JIRA_CLI="$ND/notcore/index.js" \
+        NEXT_DISPATCH_GIT_DIR="$ND/git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_BODY_CACHE=off TICKET_STATUS_STATE_DIR="$ND/ts" \
+        HIMMEL_ADMISSIONS_LEDGER="$ND/ledger.jsonl" LIVE_STATUS="$1" bash "$HERE/next-dispatchable.sh" --no-classify --why 2>&1)"
+    case "$o" in *"# drop ${KP}-9701 blocker ${KP}-9702"*) echo open ;; *"${KP}-9701"*) echo 'done' ;; *) echo "unknown:${o:0:200}" ;; esac
+}
+for name in "Done" "done" "Closed" "Won't Do" "Won’t Do" "wont do" "Wont Fix" "Resolved" "In Public" "Duplicate" "In Review"; do
+    pcreset; printf 'ACME-5\tTask\t%s\tthe blocker\n' "$name" > "$W/gc/get-ACME-5.txt"
+    out="$(pc 31)"; rc=$?
+    case "$rc" in 0) mine='done' ;; 1) mine=open ;; *) mine="rc$rc" ;; esac
+    same "names table: '$name' reads the same in pred_refusal and in the dispatcher's blocker_state" "$mine:$(nd_blocks "$name")" "$mine:$mine"
+done
+pcreset; printf 'ACME-5\tTask\tDone\tthe blocker\n' > "$W/gc/get-ACME-5.txt"
+if [ -n "$(command -v timeout || command -v gtimeout)" ]; then
+    cat > "$W/bin/jira-slow" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = get ] && sleep 6
+f="$GC_FIX/$1-$2.txt"
+[ -f "$f" ] || exit 1
+cat "$f"  # read-sink-ok: stub reads its own fixture dir only
+STUB
+    chmod +x "$W/bin/jira-slow"
+    out="$(PATH="$W/bin:$PATH" GC_FIX="$W/gc" CHAIN_PLAN_JIRA_CMD="$W/bin/jira-slow" CHAIN_PLAN_JIRA_TIMEOUT=1 bash "$CORE" --pred-check 31 2>&1)"; rc=$?
+    same "--pred-check a jira read that outlasts the timeout: exit 1" "$rc" 1
+    has "--pred-check a jira read that outlasts the timeout: unreadable, not open" "$out" 'REFUSE-PAIR ACME-2 ACME-5 unreadable'
+else
+    printf 'ok - SKIP the timeout row (no GNU timeout on PATH)\n'
+fi
+
+D3="$W/d3"; mkdir -p "$D3/mir" "$D3/state"
+dup="$KP-9801" dep="$KP-9802"
+d3issue() {
+    printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "%s"\nlabels: []\nfixVersions: ["v1"]\nparent: null\nresolved: null\nlinks:\n  blocks: []\n  blocked_by: [%s]\n  link_seen: {}\n  relates: []\n---\n\n# %s: t\n' "$1" "$2" "$3" "$4" "$1" > "$D3/mir/$1.md"
+}
+d3issue "$dup" Duplicate Done ''
+d3issue "$dep" "To Do" "To Do" "\"$dup\""
+printf '{"schema":"himmel.chain-registry/1","chains":[{"id":"c1","goal":"a goal of three words","members":["%s","%s"]}]}\n' "$dep" "$dup" > "$D3/registry.json"
+pcreset; printf '%s\tTask\tDuplicate\tthe blocker\n' "$dup" > "$W/gc/get-$dup.txt"
+printf '{"headRefOid":"%s","state":"OPEN","title":"feat(x): [%s] a ticket"}\n' "$H11" "$dep" > "$W/gc/head-31.json"
+printf '1\tBlocks\tinward=%s\toutward=%s\t%s blocks %s\n' "$dup" "$dep" "$dup" "$dep" > "$W/gc/links-$dep.txt"
+out="$(pc 31)"; rc=$?
+same "D3: a predecessor named Duplicate is refused by --pred-check" "$rc" 1
+has "D3: and named open" "$out" "REFUSE-PAIR $dep $dup open"
+d3out="$(node "$HERE/chain-state.mjs" --json --registry "$D3/registry.json" --mirror "$D3/mir" --state "$D3/state" --version v1 --now 2026-12-01T00:00:00Z 2>/dev/null)"
+same "D3: chain-state.mjs calls the same ticket done (the pinned difference)" "$(printf '%s' "$d3out" | jq -r --arg k "$dup" '.tickets[$k].state' 2>/dev/null)" "done"
 
 if [ "$fails" -eq 0 ]; then printf 'PASS: chain-plan\n'; else printf 'FAIL: chain-plan (%d)\n' "$fails"; exit 1; fi

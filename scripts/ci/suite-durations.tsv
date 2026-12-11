@@ -1502,3 +1502,4 @@ scripts/test-new-worktree-jira-reuse.sh	1
 scripts/test-worktree-resume.sh	64
 scripts/handover/chief-kit/test-file-slices.sh	12
 scripts/test-fixture-root-guard.sh	3
+scripts/eval/deps/test-deps.sh	5

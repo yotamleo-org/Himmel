@@ -116,6 +116,7 @@ printf '%s\n' "$n" >> "$GB_FIX/concurrency.log"
 sleep 0.3
 rm -f "$GB_FIX/running/$$"
 [ "$pr" = 102 ] && [ -z "$q" ] && { echo "go: refusing the plain GO for PR #102 - TRUST-PATH: yes" >&2; exit 8; }
+[ "$pr" = 101 ] && [ -n "${GB_GO_RC:-}" ] && { echo "go: refusing - REFUSE-PAIR ACME-9101 ACME-1 open" >&2; exit "$GB_GO_RC"; }
 case "$pr" in
     113) echo "go: refusing - ready-check.sh did not PASS" >&2; exit 4 ;;
     117) echo "go: refusing the trust-reviewed GO - no GO verdict" >&2; exit 5 ;;
@@ -415,6 +416,13 @@ check "11 T4 no bus message carries NONCE-UNKNOWN, <, or >" "$(cat "$FIX"/bus/*.
 prs; reset; rm -f "$FIX/argv.log" "$FIX/sends.log"
 OUT=$(bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
 check "GB1 every go.sh run carries --no-deliver" "$(grep -vc -- '--no-deliver' "$FIX/argv.log")|$(grep -c -- '--no-deliver' "$FIX/argv.log")" "0|3"
+check "GB1 no go.sh run carries --pred-override" "$(grep -c -- '--pred-override' "$FIX/argv.log")" "0"
+
+prs; reset; rm -f "$FIX/argv.log"
+OUT=$(GB_GO_RC=12 bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
+contains "P6 go.sh exit 12 is a hold, with the refusal" "$OUT" "HOLD 101 ${H101:0:8} go.sh exit 12: go: refusing - REFUSE-PAIR ACME-9101 ACME-1 open"
+check "P6 go.sh exit 12: no GO file for the held PR" "$(find "$HANDOVER_DIR/.locks/go" -name '101.*' | wc -l | tr -d ' ')" "0"
+check "P6 go.sh exit 12: no go.sh run carries --pred-override" "$(grep -c -- '--pred-override' "$FIX/argv.log")" "0"
 
 prs; reset
 OUT=$(GB_BUS_MODE=fail bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
@@ -455,8 +463,16 @@ rm -f "$tmp/docs/wk-9099-NX-second-2026-11-25.md"
 . "$HERE/testlib-ready-pass.sh"
 ready_pass_bin "$tmp/rbin"
 mkdir -p "$tmp/ghbin"
-printf '#!/usr/bin/env bash\n[ "$1 $2" = "repo view" ] && { printf o/r; exit 0; }\nexit 91\n' > "$tmp/ghbin/gh"
-chmod +x "$tmp/ghbin/gh"
+cat > "$tmp/ghbin/gh" <<'STUB'
+#!/usr/bin/env bash
+[ "$1 $2" = "repo view" ] && { printf o/r; exit 0; }
+case "$*" in "pr view "*"--json headRefOid,state,title")
+    printf '{"headRefOid":"%s","state":"OPEN","title":"a keyed title [ACME-9140]"}' "$READY_STUB_HEAD"; exit 0 ;;
+esac
+exit 91
+STUB
+printf '#!/usr/bin/env bash\n[ "$1" = links ]\n' > "$tmp/ghbin/jira-nolinks"
+chmod +x "$tmp/ghbin/gh" "$tmp/ghbin/jira-nolinks"
 RREPO="$tmp/ready-repo"; git init -q "$RREPO"
 RSHA=$(ready_pass_repo "$RREPO") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 ready_pass_ledger "$RREPO" "$RSHA"
@@ -471,7 +487,7 @@ cp "$tmp/fleet-real.json" "$HANDOVER_DIR/$RSCOPE/chief-real.fleet.json"
 jq -n --arg h "$RSHA" '[{number:140, title:"fix(x): [ACME-9140] t", headRefOid:$h, baseRefName:"main", isDraft:false, body:"completes-ticket: yes", files:[{path:"scripts/a.sh"}]}]' > "$FIX/prs.json"
 reset; rm -f "$FIX/sends.log"
 OUT=$(PATH="$tmp/rbin:$tmp/ghbin:$PATH" READY_STUB_HEAD="$RSHA" HIMMEL_REPO="$RREPO" HIMMEL_BUS_NAME=chief-real \
-    GO_BATCH_GO="$HERE/go.sh" GO_DELIVER_BUS="$tmp/bus" GO_DELIVER_CENSUS="$tmp/census" \
+    CHAIN_PLAN_JIRA_CMD="$tmp/ghbin/jira-nolinks" GO_BATCH_GO="$HERE/go.sh" GO_DELIVER_BUS="$tmp/bus" GO_DELIVER_CENSUS="$tmp/census" \
     bash "$SCRIPT" --doc "$tmp/chief-real.md" --fleet "$tmp/fleet-real.json" 2>&1); RC=$?
 contains "GB1c the real go.sh writes the GO and go-batch sends it" "$OUT" "GO-SENT 140 ${RSHA:0:8} to N40"
 check "GB1c exactly one bus record for the PR" "$(grep -c 'send wk-9140-' "$FIX/sends.log" 2>/dev/null)" "1"
