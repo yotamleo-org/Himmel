@@ -66,7 +66,7 @@ def holds(path, data):
     except (OSError, ValueError):
         return False
     want = json.loads(data)
-    return isinstance(got, dict) and all(got.get(f) == want[f] for f in ("v", "kind", "pr", "head", "key", "on"))
+    return isinstance(got, dict) and bool(got.get("why")) and all(got.get(f) == want[f] for f in ("v", "kind", "pr", "head", "key", "on"))
 
 
 def build(a):
@@ -83,6 +83,8 @@ def build(a):
             raise ValueError("--head %r is not a full 40-hex sha" % a.head)
         pr, head = a.pr, a.head
     why = " ".join((a.why or "").split())[:WHY_MAX]
+    if a.kind == "override" and not why:
+        raise ValueError("--why is blank: an override records its reason")
     name = "%s-%s-%s-%s-%s.json" % (a.kind, pr or a.key, head[:12] or "-", a.key, a.on)
     row = {
         "v": 1, "kind": a.kind, "pr": int(pr) if pr else None, "head": head or None, "key": a.key, "on": a.on,

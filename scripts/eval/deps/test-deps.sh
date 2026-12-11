@@ -87,5 +87,20 @@ ev --kind override --pr 80 --head "$H" --key ACME-1 --on ACME-2 --why x --ledger
 eq "override, a corrupt file sits at the row's path: exit 1" "$rc" 1
 ev --kind override --pr 77 --head "$H" --key ACME-1 --on ACME-2 --why again --ledger-dir "$L" >/dev/null; rc=$?
 eq "override, the same event already recorded: exit 0" "$rc" 0
+planted() {
+    printf '{"v":1,"kind":"override","pr":%s,"head":"%s","key":"ACME-1","on":"ACME-2","why":"%s"}\n' "$2" "$H" "$3" > "$1"
+}
+planted "$L/deps/override-81-0123456789ab-ACME-1-ACME-2.json" 81 ""
+ev --kind override --pr 81 --head "$H" --key ACME-1 --on ACME-2 --why x --ledger-dir "$L" >/dev/null; rc=$?
+eq "override, the row at the path has an empty reason: exit 1" "$rc" 1
+planted "$L/deps/override-82-0123456789ab-ACME-1-ACME-2.json" 99 x
+ev --kind override --pr 82 --head "$H" --key ACME-1 --on ACME-2 --why x --ledger-dir "$L" >/dev/null; rc=$?
+eq "override, the row at the path is another event: exit 1" "$rc" 1
+planted "$TMP/elsewhere.json" 83 x
+ln -s "$TMP/elsewhere.json" "$L/deps/override-83-0123456789ab-ACME-1-ACME-2.json"
+ev --kind override --pr 83 --head "$H" --key ACME-1 --on ACME-2 --why x --ledger-dir "$L" >/dev/null; rc=$?
+eq "override, a symlink sits at the row's path: exit 1" "$rc" 1
+ev --kind override --pr 84 --head "$H" --key ACME-1 --on ACME-2 --why '   ' --ledger-dir "$L" >/dev/null; rc=$?
+eq "override, a blank reason: exit 1" "$rc" 1
 
 if [ "$FAIL" -eq 0 ]; then echo "PASS: deps ($PASS)";else echo "FAIL: deps ($FAIL failed, $PASS passed)"; exit 1; fi
