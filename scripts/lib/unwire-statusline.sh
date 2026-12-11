@@ -28,8 +28,12 @@ _UNWIRE_SL_PAT='marketplace/plugins/claude-hud/dist/index[.]js|scripts/(statusli
 unwire_statusline() {
   local settings="$1" himmel="${2:-}"
   command -v jq >/dev/null 2>&1 || { echo "unwire-statusline: jq required" >&2; return 1; }
+  if [ -L "$settings" ]; then
+    echo "unwire-statusline: $settings is a symlink -- refusing to modify" >&2
+    return 1
+  fi
   [ -f "$settings" ] || return 0
-  local base
+  local base tmp
   base=$(cat "$settings")
   [ -z "$(printf '%s' "$base" | tr -d '[:space:]')" ] && return 0
   if ! printf '%s' "$base" | jq -e . >/dev/null 2>&1; then
@@ -37,21 +41,23 @@ unwire_statusline() {
     return 1
   fi
   local match_re="$_UNWIRE_SL_PAT"
+  tmp=$(mktemp "$settings.unwiresl.XXXXXX") || return 1
+  cp -p "$settings" "$tmp" || { rm -f "$tmp"; return 1; }
   if [ -n "$himmel" ]; then
     local himmel_fwd="${himmel//\\//}"
     local cmd="bash \"${himmel_fwd}/scripts/where-are-we/statusline.sh\""
     printf '%s' "$base" | jq --arg re "$match_re" --arg cmd "$cmd" '
       if ((.statusLine.command? // "") | test($re))
       then .statusLine.command = $cmd else . end
-    ' > "$settings.unwiresl.tmp" || { rm -f "$settings.unwiresl.tmp"; return 1; }
-    mv "$settings.unwiresl.tmp" "$settings" || return 1
+    ' > "$tmp" || { rm -f "$tmp"; return 1; }
+    mv "$tmp" "$settings" || { rm -f "$tmp"; return 1; } # prim-ok: mktemp sibling cp -p copy of the target, so the rename is atomic and keeps its mode
     echo "  repointed himmel statusLine to bash-bar fallback (if present) -> $settings"
   else
     printf '%s' "$base" | jq --arg re "$match_re" '
       if ((.statusLine.command? // "") | test($re))
       then del(.statusLine) else . end
-    ' > "$settings.unwiresl.tmp" || { rm -f "$settings.unwiresl.tmp"; return 1; }
-    mv "$settings.unwiresl.tmp" "$settings" || return 1
+    ' > "$tmp" || { rm -f "$tmp"; return 1; }
+    mv "$tmp" "$settings" || { rm -f "$tmp"; return 1; } # prim-ok: mktemp sibling cp -p copy of the target, so the rename is atomic and keeps its mode
     echo "  removed himmel statusLine (if present) -> $settings"
   fi
 }
