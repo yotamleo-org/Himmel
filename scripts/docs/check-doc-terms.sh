@@ -12,10 +12,25 @@ repo_root() {
 }
 
 ROOT=$(repo_root)
-if [ "$#" -gt 0 ]; then
-  DOCS="$*"
-else
+DOCS=""
+PLAIN_DOCS=""
+plain_given=0
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--plain" ]; then
+    plain_given=1
+    shift
+    PLAIN_DOCS="$*"
+    break
+  fi
+  DOCS="${DOCS:+$DOCS }$1"
+  shift
+done
+if [ -z "$DOCS" ] && [ "$plain_given" -eq 0 ]; then
   DOCS="llms.txt docs/setup/install.md docs/setup/migrating.md"
+fi
+PLAIN_LIST="$ROOT/scripts/docs/plain-language-pages.txt"
+if [ "$plain_given" -eq 0 ] && [ -f "$PLAIN_LIST" ]; then
+  PLAIN_DOCS=$(grep -v '^[[:space:]]*$' "$PLAIN_LIST" | tr '\n' ' ')
 fi
 
 GENERIC_ENV="PATH HOME USER SHELL TMPDIR PWD LANG"
@@ -104,7 +119,18 @@ for doc in $DOCS; do
   set +f
 done
 
+PLAIN_RULES='HIMMEL-[0-9]+|C[0-9]{1,3}([^A-Za-z0-9]|-[a-z])|npm-9 trap|build-verified|bash 3\.2-safe|was run on a clean|not tried here|clean VM|verified on'
+for doc in $PLAIN_DOCS; do
+  path="$ROOT/$doc"
+  [ -f "$path" ] || { report "no such plain-language page: $doc"; continue; }
+  hits=$(grep -n -E -- "(^|[^A-Za-z0-9])($PLAIN_RULES)" "$path" | cut -c1-120 || true)
+  if [ -n "$hits" ]; then
+    report "$doc: internal wording on a user-facing page (ticket key, check code or verification history):"
+    printf '%s\n' "$hits" | sed 's/^/  line /' >&2
+  fi
+done
+
 if [ "$fail" -eq 0 ]; then
-  echo "check-doc-terms: OK — qualified \"profile\" + live references in: $DOCS"
+  echo "check-doc-terms: OK — qualified \"profile\" + live references in: $DOCS${PLAIN_DOCS:+; plain language in: $PLAIN_DOCS}"
 fi
 exit "$fail"

@@ -22,6 +22,7 @@ tracked_fixture_dir() {
 
 pass=0
 fail=0
+TK=HIMMEL
 
 ok() { pass=$((pass + 1)); }
 bad() { echo "FAIL: $*" >&2; fail=$((fail + 1)); }
@@ -300,6 +301,71 @@ run_check doc.md
 expect 1 "reporting: both invariants violated in one document"
 expect_says 'unqualified "profile" in prose' "reporting: the profile violation printed"
 expect_says "which does not exist in the tree" "reporting: the reference violation printed too"
+
+setup_repo || exit 1
+write_doc page.md <<'DOC'
+Run `himmelctl status`. You should see `ok` on every line.
+The doctor warns when the newest report is over 36 hours old.
+Version 5.C and the Cache or CI words are not check codes.
+DOC
+run_check --plain page.md
+expect 0 "plain: a clean user page passes"
+expect_says "plain language in: page.md" "plain: the OK line names the page"
+
+for planted in \
+  "See ${TK}-1 for the history." \
+  "The doctor check C65 reports it." \
+  "The row C55-project-mode shows it." \
+  "Beware the npm-9 trap on old Node." \
+  "Linux is supported; macOS is not build-verified." \
+  "Scripts stay bash 3.2-safe." \
+  "This was run on a clean VM." \
+  "The Windows path is not tried here." \
+  "Checked on a clean VM twice."; do
+  setup_repo || exit 1
+  printf '%s\n' "$planted" > "$R/page.md"
+  run_check --plain page.md
+  expect 1 "RED plain: $planted"
+  expect_says "internal wording on a user-facing page" "RED plain: names the rule for: $planted"
+  expect_says "line 1:" "RED plain: reports the line for: $planted"
+done
+
+setup_repo || exit 1
+write_doc page.md <<DOC
+Clean line.
+Second line with ${TK}-9 inside.
+DOC
+run_check --plain page.md
+expect_says "line 2:" "RED plain: reports the offending line number"
+
+setup_repo || exit 1
+write_doc page.md <<'DOC'
+Clean page.
+DOC
+write_doc doc.md <<'DOC'
+Pick an install profile at install time.
+DOC
+run_check doc.md --plain page.md
+expect 0 "plain: adopter docs before --plain and a clean page both pass"
+
+run_check --plain nope.md
+expect 1 "plain: a missing plain-language page is an error"
+expect_says "no such plain-language page: nope.md" "plain: names the missing page"
+
+setup_repo || exit 1
+mkdir -p "$R/scripts/docs"
+write_doc page.md <<DOC
+Tracked in ${TK}-1.
+DOC
+write_doc clean.md <<'DOC'
+Fine.
+DOC
+printf 'clean.md\n' > "$R/scripts/docs/plain-language-pages.txt"
+run_check clean.md
+expect 0 "plain: the list file is read when no --plain is given"
+printf 'clean.md\npage.md\n' > "$R/scripts/docs/plain-language-pages.txt"
+run_check clean.md
+expect 1 "RED plain: a page in the list file with a ticket key fails"
 
 echo "test-check-doc-terms: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

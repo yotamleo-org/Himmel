@@ -1,0 +1,5 @@
+docs/cadences.md
+docs/configuration.md
+docs/setup/updating.md
+docs/telegram-bridge.md
+docs/ui.md

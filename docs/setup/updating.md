@@ -631,8 +631,8 @@ including the entry and quoting rules and the keyring-comparison rules of the ba
 - **Jira URL.** `JIRA_BASE_URL` now resolves from non-empty process env, station
   `.local`, the selected profile, then `himmel.conf`; `.env` is a one-release
   fallback. Station config is a trusted credential destination, guarded against
-  agent writes; repository project config cannot choose it. Verify Jira before
-  deleting the migrated legacy URL line; C74 then stops warning about it.
+  agent writes; repository project config cannot choose it. Check that Jira still
+  works, then delete the migrated legacy URL line. `himmel-doctor` then stops warning about it.
 - **Mismatch.** When `~/.himmel` already held a different value for a key, the
   apply prints `these keys hold different values in .env and in ~/.himmel
   (values not shown):`, then one `<KEY>: <.env path>  vs  <~/.himmel file>`
@@ -823,8 +823,8 @@ unconditional rather than drift-driven:
   installs print the needs-you command, never run), then re-checked; still
   below the floor fails the step. `--check` only reports. Below the floor,
   `chief.sh --arm`, `headed-arm` and `arm-resume` launches refuse naming `claude
-  update` (print-only and `--dry-run` warn), and `himmel-doctor` check **C63**
-  WARNs.
+  update` (print-only and `--dry-run` warn), and `himmel-doctor` warns
+  about it.
 - **node/npm/bun toolchain:** reports node against the pinned
   `.nvmrc` at the pin's own granularity (major, major.minor or
   major.minor.patch) as match / behind pin / ahead of pin, and a non-numeric
@@ -879,7 +879,7 @@ bash scripts/machine-setup/reconcile-enabled-plugins.sh
 
 It uses a **whitelist**: only floor plugins survive; every other enabled plugin
 (including a future one that ships enabled) is set `false`. **`/himmel-doctor`**
-(check **C15**) reports drift read-only, so you can see the cost before acting.
+(its plugin-drift check) reports drift read-only, so you can see the cost before acting.
 
 **Keep a plugin you actually want:** add it to `~/.claude/settings.local.json`.
 The reconciler reads this sibling file and **bakes its entries into
