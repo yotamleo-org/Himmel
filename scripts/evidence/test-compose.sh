@@ -191,6 +191,9 @@ refused "(b) a claim contradicting its exit refuses before the gate" 1 claim-mis
 pair b4 '{"mode":"proof"}' '{"mode":"proof"}'
 cb "${PIN[@]}"
 refused "(b) mode proof refuses before the gate" 1 mode-mismatch
+pair cv1 '{"mode":"verify"}' '{"mode":"verify"}'
+cb "${PIN[@]}"
+refused "(C-v1) a verify-mode side refuses before the gate" 1 mode-mismatch
 
 pair c1 '{}' '{"blob":"2222222222222222222222222222222222222222"}'
 cb "${PIN[@]}"

@@ -43,14 +43,37 @@ Output is line-oriented UTF-8 text. Only LF, CR, BS, TAB, colour (SGR) and erase
 
 ## Record modes
 
-- **Sandboxed (default).** The driver runs under `/usr/bin/bwrap` (else `/bin/bwrap`, never found through `PATH`): no network, an empty home, no real home, no `/run`, no `.git`, and a clean environment. The checkout is a plain `git archive` tree. This is the only mode whose bundles can be published.
+- **Sandboxed (default).** The driver runs under `/usr/bin/bwrap` (else `/bin/bwrap`, never found through `PATH`): no network, an empty home, no real home, no `/run`, no `.git`, and a clean environment. A checkout or git directory outside the masked trees is masked too. The checkout is a plain `git archive` tree. This is the only mode whose bundles can be published.
 - **`--no-sandbox` (dev mode).** The driver runs on the host with a private scratch `TMPDIR`. Use it only to iterate on a driver you trust: a private `TMPDIR` does not stop the driver reading the real home or changing host files. The bundle is stamped `unsandboxed`, and `compose.mjs verify`, `publish.sh` and `prove.sh` refuse it.
 
 Mode `pr` records Before and After. Mode `proof` records the After side only, at the merge commit.
 
+## Verify mode
+
+`record.sh --mode verify` re-runs one side of a driver and records nothing for publishing. It makes no `gh` read, renders no media and always runs sandboxed.
+
+```bash
+record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> \
+    --expect holds|fails --out <dir> [--base <sha> --mutate <path>:<line>] [--pin-ref <ref>]
+```
+
+| Exit | Meaning |
+|---|---|
+| 0 | The claim and the exit code match `--expect`. |
+| 1 | `claim-mismatch`: the last line is a claim that differs from `--expect`. |
+| 2 | Everything else, with one `EVIDENCE-REFUSED <word>` line: `no-claim`, `timeout`, `output-cap`, `trace-unavailable`, `mutate-invalid`, a secret finding or a setup refusal. A claim that matches `--expect` with the wrong exit code is `exit-mismatch`. |
+
+- **Mutant.** `--side mutant` blanks one line of the tree at `--ref`, then checks the file's syntax. The line must be in a new-side hunk against `--base` (any line of an added or renamed file; any line of a modified file when the PR adds nothing to runtime files) and must not be blank or a bare block keyword. A file type with no syntax rule cannot be mutated. The driver sees `EVIDENCE_SIDE=after`.
+- **Trace.** `<out>/opened.txt` lists the tree files the driver opened, one path per line. `opened-trace.py` records them with inotify; an overflow or a failed watch refuses `trace-unavailable` and writes no list.
+- **`side.json`** carries `"mode": "verify"` and `opened_sha256`, so `compose.mjs build` refuses it.
+
+Two helpers share the entry point. `record.sh --print-header <driver>` prints the `verify`, `mutate`, `tools` and `capture` header lines as `key<TAB>value`, and refuses a repeated or out-of-header one. `record.sh --probe <file>` prints the video size of a file, read by `ffprobe` inside the sandbox.
+
+A driver that needs `bun` names it on a `# tools: bun` header line. The recorder then binds the host binary read-only at `/run/tools/bin`. Any other name, `playwright` included for now, refuses `tool-missing`.
+
 ## Toolchain pin
 
-The toolchain is `secret-scan.mjs`, `gate.sh`, `record.sh`, `render.mjs`, `compose.mjs`, `publish.sh` and `prove.sh`, plus the redaction and gitleaks helpers and `.gitleaks.toml`. The stamp in each bundle names the `main` commit that ran. A test-only pin is stamped as test and is refused for a real publish.
+The toolchain is `secret-scan.mjs`, `gate.sh`, `record.sh`, `render.mjs`, `compose.mjs`, `publish.sh`, `prove.sh` and, for `record.sh`, `opened-trace.py`, plus the redaction and gitleaks helpers and `.gitleaks.toml`. The stamp in each bundle names the `main` commit that ran. A test-only pin is stamped as test and is refused for a real publish.
 
 ## Leak layers
 

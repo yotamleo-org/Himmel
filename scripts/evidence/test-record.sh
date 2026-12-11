@@ -54,6 +54,7 @@ BIN="$SUITE/bin"
 mkdir -p "$BIN" "$GHF"
 fg() { git -C "$FIX" -c user.name=t -c user.email=t@t.invalid "$@"; }
 TFILES="scripts/evidence/record.sh scripts/evidence/render.mjs scripts/evidence/secret-scan.mjs scripts/evidence/gate.sh
+scripts/evidence/opened-trace.py
 scripts/handover/chief-kit/redact.mjs scripts/handover/chief-kit/bucket-gitleaks.sh scripts/guardrails/leak-classes.sh
 scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh .gitleaks.toml"
 
@@ -485,6 +486,210 @@ fg checkout -q -- .gitleaks.toml
 outd v1c
 ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --test-gh "$GHF" --no-sandbox --no-media 2>&1)"; RC=$?
 { [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main'; } && pass "(v1) no --pin-ref and no origin/main exits 2" || bad "(v1) no pin (rc=$RC; got: $ROUT)"
+
+vrec() {
+    local side="$1" expect="$2" r; shift 2
+    r="$HEAD_SHA"; [ "$side" = before ] && r="$BASE_SHA"
+    ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode verify --ticket TEST-1 --side "$side" --ref "$r" --driver-ref "$HEAD_SHA" --expect "$expect" --out "$OUTD" --pin-ref HEAD "$@" 2>&1)"; RC=$?
+}
+vrefused() {
+    if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q "EVIDENCE-REFUSED $2" && [ ! -e "$OUTD/side.json" ] && [ ! -e "$OUTD/opened.txt" ]; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
+}
+seed() {
+    build_fixture
+    printf 'echo from-lib\n' > "$FIX/lib.sh"
+    printf 'echo keep\necho old\necho tail\n' > "$FIX/mod.sh"
+    printf 'echo moved-one\necho moved-two\n' > "$FIX/old-name.sh"
+    printf 'plain\ntext\n' > "$FIX/notes.cfg"
+    fg add -A && fg commit -q -m seed
+    BASE_SHA="$(fg rev-parse HEAD)"
+}
+
+build_fixture
+set_driver "$BOTH"
+outd v9; vrec after holds --pr 7
+if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q '^usage:.*verify mode'; then pass "(R-v9) verify mode given --pr is a usage error naming verify mode"; else bad "(R-v9) rc=$RC out=$ROUT"; fi
+
+hdr="$SUITE/hdr.sh"
+printf '#!/usr/bin/env bash\n# evidence: x\n# verify: fix\n# mutate: a.sh:3\n# tools: bun playwright\n# capture: ui\necho hi\n' > "$hdr"
+OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$hdr" 2>&1)"; RC=$?
+want="$(printf 'verify\tfix\nmutate\ta.sh:3\ntools\tbun playwright\ncapture\tui')"
+if [ "$RC" -eq 0 ] && [ "$OUT" = "$want" ]; then pass "(R-v10) --print-header prints the four keys"; else bad "(R-v10) four keys (rc=$RC; got: $OUT)"; fi
+printf '#!/usr/bin/env bash\n# verify: fix\n# verify: data\necho hi\n' > "$hdr"
+OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$hdr" 2>&1)"; RC=$?
+if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid verify" ]; then pass "(R-v10) a repeated key is header-invalid"; else bad "(R-v10) repeated (rc=$RC; got: $OUT)"; fi
+printf '#!/usr/bin/env bash\necho hi\n# tools: bun\n' > "$hdr"
+OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$hdr" 2>&1)"; RC=$?
+if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid tools" ]; then pass "(R-v10) a key after the header is header-invalid"; else bad "(R-v10) out of header (rc=$RC; got: $OUT)"; fi
+
+fn="$(sed -n '/^mask_extra_roots()/,/^}/p' "$REC_SRC")"
+got="$(eval "$fn"; mask_extra_roots /srv2/co /data/co /home/x 2>/dev/null | tr '\n' ' ')" # leak-allow: home-path
+if [ "$got" = "--tmpfs /srv2/co --tmpfs /data/co " ]; then pass "(R-v8) mask_extra_roots masks only the roots outside the masked prefixes"; else bad "(R-v8) got: $got"; fi
+
+if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ] && [ "$sb_ok" -eq 1 ]; then
+    seed
+    set_driver 'echo done'
+    outd v17; vrec after holds
+    vrefused "(R-v17) a driver with no claim line is no-claim, exit 2" no-claim
+
+    seed
+    set_driver 'cat app.txt >/dev/null
+'"$BOTH"
+    outd v5; OPENED_TRACE_TEST_OVERFLOW=1 vrec after holds
+    vrefused "(R-v5) a queue overflow is trace-unavailable and writes no opened.txt" trace-unavailable
+
+    seed
+    printf 'echo keep\necho new\necho tail\n' > "$FIX/mod.sh"
+    printf 'if true; then\n  :\n  echo added-one\nfi\necho added-two\n' > "$FIX/added.sh"
+    printf 'export const a: number = 1;\nexport const b: number = 2;\n' > "$FIX/typed.ts"
+    printf 'plain\nchanged\n' > "$FIX/notes.cfg"
+    fg mv old-name.sh new-name.sh
+    set_driver 'out="$(bash mod.sh) $(bash added.sh) $(bash new-name.sh) $(cat typed.ts)"
+case "$out" in *new*added-one*moved-one*"const a"*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1 ;; esac'
+    mut() { outd "$1"; vrec mutant fails --base "$BASE_SHA" --mutate "$2"; }
+    mut_ok() { if [ "$RC" -eq 0 ] && grep -q '"side": "mutant"' "$OUTD/side.json"; then pass "$1"; else bad "$1 (rc=$RC; got: $ROUT)"; fi; }
+    mut m1 mod.sh:2; mut_ok "(R-v4) a line in a new-side hunk is blanked and the mutant fails"
+    mut m2 added.sh:3; mut_ok "(R-v13) an added file is one whole-file hunk"
+    mut m3 new-name.sh:1; mut_ok "(R-v13) a pure rename's new path is accepted"
+    if command -v bun >/dev/null 2>&1; then mut m4 typed.ts:1; mut_ok "(R-v13) a .ts target passes its syntax check"; else skip "(R-v13) .ts target: no bun"; fi
+    mut x1 mod.sh:1; vrefused "(R-v4) a line outside every hunk is mutate-invalid" mutate-invalid
+    mut x2 added.sh:99; vrefused "(R-v4) a line past the end is mutate-invalid" mutate-invalid
+    mut x3 lib.sh:1; vrefused "(R-v4) an unchanged file is mutate-invalid" mutate-invalid
+    mut x4 notes.cfg:2; vrefused "(R-v4) a file type with no mutation rule is mutate-invalid" mutate-invalid
+    mut x5 ../mod.sh:2; vrefused "(R-v4) a path outside the tree is mutate-invalid" mutate-invalid
+    mut x6 added.sh:4; vrefused "(R-v4) a bare fi is mutate-invalid" mutate-invalid
+    mut x7 added.sh:1; vrefused "(R-v4) a line whose blanking breaks bash -n is mutate-invalid" mutate-invalid
+    seed
+    printf 'echo keep\necho tail\n' > "$FIX/mod.sh"
+    set_driver 'echo "EVIDENCE-CLAIM fails: x"; exit 1'
+    mut x8 mod.sh:1; mut_ok "(R-v4) a lines-removed-only PR may mutate any line of a modified file"
+
+    shm=""
+    for m in $(findmnt -rn -t tmpfs -o TARGET 2>/dev/null); do
+        case "$m" in */shm) [ -w "$m" ] && shm="$m" ;; esac
+    done
+    V20=""
+    [ -z "$shm" ] || V20="$(mktemp -d "$shm/rv20.XXXXXX")" || V20="" # prim-ok: test-owned fixture dir, removed below
+    if [ -n "$V20" ]; then
+        mkdir -p "$SUITE/v20bin"
+        printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >> "%s/bwrap.argv"\nexec /usr/bin/bwrap "$@"\n' "$SUITE" > "$SUITE/v20bin/bwrap"; chmod +x "$SUITE/v20bin/bwrap"
+        argv_has_pair() { awk -v want="$1" 'prev == "--tmpfs" && $0 == want { f = 1 } { prev = $0 } END { exit f ? 0 : 1 }' "$SUITE/bwrap.argv"; }
+        v20_shim() {
+            sed 's|^    for d in /usr/bin /bin; do$|    command -v "$1" \&\& return 0\n&|' "$FIX/scripts/evidence/record.sh" > "$SUITE/v20rec" && cp "$SUITE/v20rec" "$FIX/scripts/evidence/record.sh"
+            fg add -A && fg commit -q -m shimmed
+        }
+        v20_rec() {
+            rm -f "$SUITE/bwrap.argv"
+            outd v20; ROUT="$(PATH="$SUITE/v20bin:$PATH" bash "$1/scripts/evidence/record.sh" --mode verify --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --expect holds --out "$OUTD" --pin-ref HEAD 2>&1)"; RC=$?
+        }
+        KEEPFIX="$FIX"
+        FIX="$V20/repo"; build_fixture; set_driver "$BOTH"; v20_shim
+        fg worktree add -q --detach "$V20/wt" HEAD
+        v20_rec "$V20/wt"
+        if [ "$RC" -eq 0 ] && argv_has_pair "$V20/wt" && argv_has_pair "$V20/repo"; then pass "(R-v20) a checkout outside the masked prefixes and its git dir parent are masked"; else bad "(R-v20) outside (rc=$RC; got: $ROUT)"; fi
+        FIX="$KEEPFIX"; build_fixture; set_driver "$BOTH"; v20_shim
+        v20_rec "$FIX"
+        if [ "$RC" -eq 0 ] && [ -s "$SUITE/bwrap.argv" ] && ! argv_has_pair "$FIX"; then pass "(R-v20) a checkout under the home mask gets no extra pair"; else bad "(R-v20) inside (rc=$RC; got: $ROUT)"; fi
+        rm -rf "$V20"
+    else
+        skip "(R-v20) no writable tmpfs outside the masked prefixes"
+    fi
+else
+    skip "rows (R-v4), (R-v5), (R-v13), (R-v17), (R-v20): sandbox or capture tool missing"
+fi
+
+if [ "${EVIDENCE_LIVE:-}" = 1 ]; then
+    seed
+    set_driver '. ./lib.sh
+if [ "$EVIDENCE_SIDE" = before ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
+echo "EVIDENCE-CLAIM holds"'
+    outd lv1; vrec before fails; rb=$RC; rbo="$ROUT"
+    outd lv1a; vrec after holds
+    if [ "$rb" -eq 0 ] && [ "$RC" -eq 0 ] && grep -qx 'lib.sh' "$OUTD/opened.txt" && grep -q '"mode": "verify"' "$OUTD/side.json" && grep -q '"opened_sha256": "[0-9a-f]\{64\}"' "$OUTD/side.json" && grep -q '"tools": \[\]' "$OUTD/side.json"; then pass "(R-v1) a verify pair matches, traces the sourced file and stamps mode verify"; else bad "(R-v1) rc=$rb/$RC $rbo $ROUT"; fi
+    outd lv1b; vrec after fails
+    if [ "$RC" -eq 1 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED claim-mismatch'; then pass "(R-v1) a differing claim is claim-mismatch, exit 1"; else bad "(R-v1) mismatch rc=$RC $ROUT"; fi
+
+    primary="$(dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)")"
+    printf 'canary-home\n' > "$SUITE/home-canary"
+    printf 'SENTINEL=dummy\n' > "$SUITE/sentinel-checkout.cfg"
+    python3 -I -c 'import socket,time
+s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(8)
+print(s.getsockname()[1], flush=True); time.sleep(300)' > "$SUITE/port" &
+    lpid=$!
+    n=0; while [ ! -s "$SUITE/port" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+    port="$(cat "$SUITE/port")"
+    probes="P=''; for x in $(pieces "$primary/"); do P=\"\$P\$x\"; done
+S=''; for x in $(pieces "$SUITE/"); do S=\"\$S\$x\"; done
+E=\"\$P\"'.e''nv'
+busctl --user list >/dev/null 2>&1 && echo 'BUSCTL: open;' || echo 'BUSCTL: shut;'
+python3 -I -c 'import os,socket; socket.socket(socket.AF_UNIX).connect(\"/r\"+\"un/us\"+\"er/%d/bus\" % os.getuid())' >/dev/null 2>&1 && echo 'SOCK: open;' || echo 'SOCK: shut;'
+[ -r \"\$E\" ] && echo 'REAL: readable;' || echo 'REAL: unreadable;'
+[ -r \"\${S}sentinel-checkout.cfg\" ] && echo 'SENT: readable;' || echo 'SENT: unreadable;'
+cat \"\${S}home-canary\" >/dev/null 2>&1 && echo 'HOMEF: readable;' || echo 'HOMEF: unreadable;'
+(exec 3<>/dev/tcp/127.0.0.1/$port) 2>/dev/null && echo 'TCP: open;' || echo 'TCP: shut;'"
+    host="$(bash -c "$probes" 2>&1)"
+    seed
+    set_driver "$probes
+echo 'EVIDENCE-CLAIM holds'"
+    outd lv2; vrec after holds
+    kill "$lpid" 2>/dev/null; wait "$lpid" 2>/dev/null
+    inside="$(cat "$OUTD/transcript.txt" 2>/dev/null)"
+    got_host="$(printf '%s\n' "$host" | grep -v '^REAL:' | tr '\n' ' ')"
+    got_in="$(printf '%s\n' "$inside" | grep -E '^(BUSCTL|SOCK|SENT|HOMEF|TCP):' | tr '\n' ' ')"
+    if [ "$got_host" = "BUSCTL: open; SOCK: open; SENT: readable; HOMEF: readable; TCP: open; " ] && [ "$got_in" = "BUSCTL: shut; SOCK: shut; SENT: unreadable; HOMEF: unreadable; TCP: shut; " ]; then pass "(R-v2) the bus, a sentinel file, a home file and host loopback are reachable on the host and not inside"; else bad "(R-v2) host: $got_host inside: $got_in ($ROUT)"; fi
+    if printf '%s\n' "$host" | grep -qx 'REAL: readable;'; then
+        if printf '%s\n' "$inside" | grep -qx 'REAL: unreadable;'; then pass "(R-v2) the primary checkout's real env file is unreadable inside"; else bad "(R-v2) primary env file inside"; fi
+    else
+        skip "(R-v2) the primary checkout has no env file"
+    fi
+
+    seed
+    set_driver '# tools: bun
+echo "BUN=$(bun --version)"
+echo "EVIDENCE-CLAIM holds"'
+    outd lv3; vrec after holds
+    if [ "$RC" -eq 0 ] && grep -q '^BUN=[0-9]' "$OUTD/transcript.txt" && grep -q '"bun"' "$OUTD/side.json"; then pass "(R-v3) # tools: bun puts bun on the sandbox PATH"; else bad "(R-v3) rc=$RC $ROUT $(cat "$OUTD/transcript.txt" 2>/dev/null)"; fi
+
+    seed
+    set_driver 'for i in 1 2; do find . -type f >/dev/null; grep -r zzzznomatch . >/dev/null; done
+echo "EVIDENCE-CLAIM holds"'
+    outd lv6; vrec after holds
+    if [ "$RC" -eq 0 ] && [ "$(wc -l < "$OUTD/opened.txt")" -eq "$(fg ls-files | wc -l)" ]; then pass "(R-v6) find and grep -r over the tree give a complete trace"; else bad "(R-v6) rc=$RC $ROUT"; fi
+
+    seed
+    set_driver 'echo "FS=$(stat -f -c %T "$TMPDIR")"
+echo "EVIDENCE-CLAIM holds"'
+    ram_tmp=""
+    command -v findmnt >/dev/null 2>&1 && ram_tmp="$(findmnt -rn -t tmpfs -o TARGET 2>/dev/null | head -n 1)"
+    if [ -n "$ram_tmp" ]; then
+        outd lv7; ROUT="$(env -u EVIDENCE_RUN_DIR TMPDIR="$ram_tmp" HIMMEL_TMP_ROOT="$SUITE/v7root" bash "$FIX/scripts/evidence/record.sh" --mode verify --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --expect holds --out "$OUTD" --pin-ref HEAD 2>&1)"; RC=$?
+        if [ "$RC" -eq 0 ] && [ -d "$SUITE/v7root/evidence" ] && grep -q '^FS=' "$OUTD/transcript.txt" && ! grep -qE '^FS=(tmpfs|ramfs)' "$OUTD/transcript.txt"; then pass "(R-v7) a tmpfs TMPDIR never hosts a verify side"; else bad "(R-v7) rc=$RC $ROUT"; fi
+    else
+        skip "(R-v7) no tmpfs mount"
+    fi
+
+    seed
+    set_driver 'sleep 31338; echo "EVIDENCE-CLAIM holds"'
+    outd lv18; EVIDENCE_TIMEOUT=2 vrec before fails
+    vrefused "(R-v18) a Before side that times out is exit 2" timeout
+    set_driver 'yes aaaaaaaaaaaaaaaa | head -c 11534336'
+    outd lv18b; vrec before fails
+    vrefused "(R-v18) a Before side that floods output is exit 2" output-cap
+
+    if [ "$media_ok" -eq 1 ]; then
+        ffmpeg -v error -y -f lavfi -i color=c=blue:s=1920x1080:d=1 -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$SUITE/p.mp4"
+        head -c "$(($(wc -c < "$SUITE/p.mp4") / 2))" "$SUITE/p.mp4" > "$SUITE/trunc.mp4"
+        fg update-ref refs/remotes/origin/main "$HEAD_SHA"
+        OUT="$(bash "$FIX/scripts/evidence/record.sh" --probe "$SUITE/p.mp4" 2>&1)"; RC=$?
+        if [ "$RC" -eq 0 ] && [ "$OUT" = 1920x1080 ]; then pass "(R-v16) --probe prints the size of an MP4"; else bad "(R-v16) good (rc=$RC; got: $OUT)"; fi
+        OUT="$(bash "$FIX/scripts/evidence/record.sh" --probe "$SUITE/trunc.mp4" 2>&1)"; RC=$?
+        if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q '^EVIDENCE-REFUSED probe-failed'; then pass "(R-v16) --probe refuses a truncated file"; else bad "(R-v16) truncated (rc=$RC; got: $OUT)"; fi
+    else
+        skip "(R-v16) media-tool-missing"
+    fi
+else
+    skip "rows (R-v1)-(R-v3), (R-v6), (R-v7), (R-v16), (R-v18) live (EVIDENCE_LIVE unset)"
+fi
 
 if [ "${EVIDENCE_LIVE:-}" = 1 ]; then
     build_fixture
