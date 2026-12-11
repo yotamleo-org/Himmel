@@ -40,14 +40,31 @@ else
 fi
 
 fixture "$work/dirty" || exit 1
+printf 'gone\n' > "$work/dirty/gone.txt"
+git -C "$work/dirty" add gone.txt && git -C "$work/dirty" -c core.hooksPath=/dev/null commit -qm gone \
+    && git -C "$work/dirty" rm -q gone.txt || exit 1
 printf 'CANARY=planted\n' > "$work/dirty/.env"
 printf 'untracked\n' > "$work/dirty/new.txt"
 if HIMMEL_VERIFY_DIR="$work/v-dirty" bash "$t2" --distro ubuntu --src "$work/dirty" --dirty \
-    --cmd 'test -e /src/tracked.txt && test -e /src/new.txt && test ! -e /src/.env && test ! -e /work/himmel/.env && echo T2-ENV-ABSENT' \
+    --cmd 'test -e /src/tracked.txt && test -e /src/new.txt && test ! -e /src/.env && test ! -e /work/himmel/.env && test ! -e /src/gone.txt && echo T2-ENV-ABSENT' \
     >"$work/dirty.log" 2>&1 && grep -qx 'T2-ENV-ABSENT' "$work/dirty.log"; then
-    ok "an untracked .env never reaches /src; other dirty files do"
+    ok "an untracked .env and a git-removed file never reach /src; other dirty files do"
 else
     bad "dirty staging leaked .env or lost files" "$work/dirty.log"
+fi
+
+fixture "$work/crash" || exit 1
+mkdir "$work/crash/scripts" || exit 1
+printf 'exit 0\n' > "$work/crash/scripts/setup.sh"
+printf 'exit 3\n' > "$work/crash/scripts/himmel-doctor.sh"
+printf 'exit 0\n' > "$work/crash/scripts/uninstall.sh"
+git -C "$work/crash" add scripts && git -C "$work/crash" -c core.hooksPath=/dev/null commit -qm scripts || exit 1
+HIMMEL_VERIFY_DIR="$work/v-crash" bash "$t2" --distro ubuntu --src "$work/crash" >"$work/crash.log" 2>&1
+rc=$?
+if [ "$rc" = 1 ] && jq -e '.rc_head != 0 and .doctor_fail_count == -1' "$work"/v-crash/*/t2-ubuntu.json >/dev/null; then
+    ok "a doctor that crashes without output fails the run"
+else
+    bad "a crashed doctor passed (rc=$rc)" "$work/crash.log"
 fi
 
 # shellcheck disable=SC2016
@@ -56,7 +73,7 @@ probe() {
     printf '%s\n' \
         'if [ -n "$(ls -A /run/user 2>/dev/null)" ] || grep -q " /run/user" /proc/self/mountinfo; then echo "T2-EXPOSED /run/user"; exit 1; fi' \
         'if env | grep -E "^(DBUS_SESSION_BUS_ADDRESS|XDG_RUNTIME_DIR|SSH_AUTH_SOCK)="; then exit 1; fi' \
-        's=$(find / -xdev -type s 2>/dev/null); [ -z "$s" ] || { echo "T2-EXPOSED socket $s"; exit 1; }' \
+        's=$(find / \( -path /proc -o -path /sys \) -prune -o -type s -print 2>/dev/null); [ -z "$s" ] || { echo "T2-EXPOSED socket $s"; exit 1; }' \
         'n=$(ls /sys/class/net); [ "$n" = lo ] || { echo "T2-EXPOSED net $n"; exit 1; }' \
         'echo T2-ISOLATED'
 }
@@ -76,7 +93,7 @@ else
     bad "host exposure in a container" "$work/iso.log"
 fi
 
-image="$(jq -r .image_digest "$work"/v-iso/*/t2-ubuntu.json)"
+image="$(jq -r .image_digest "$work"/v-iso/*/t2-ubuntu-custom.json)"
 pids=()
 for i in 1 2 3 4; do
     podman run --rm --network none --pull=never "$image" python3 -c '
