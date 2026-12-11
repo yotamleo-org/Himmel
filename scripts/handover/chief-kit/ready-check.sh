@@ -290,6 +290,44 @@ set -u
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+ledger_grep() {
+    local f="$1" p; local -a pargs=()
+    shift
+    for p in "$@"; do
+        if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ] || ! [[ $p =~ ^[A-Za-z0-9._/@+=-]+$ ]]; then
+            cat -- "$f"
+            return 0
+        fi
+        pargs+=(-e "$p")
+    done
+    [ "${#pargs[@]}" -gt 0 ] || { cat -- "$f"; return 0; }
+    LC_ALL=C grep -aiF "${pargs[@]}" -- "$f" || true  # swallow-ok: no matching row is an empty stream
+}
+
+ledger_grep_descendants() {
+    local f="$1" revs p
+    local -a pats=("$2")
+    if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi
+    revs=$(ledger_grep "$f" 'trivial-descendant' | LC_ALL=C grep -aoiE 'reviewed head [0-9a-f]{40} ' | LC_ALL=C cut -d' ' -f3 | LC_ALL=C sort -u)  # swallow-ok: no carried head leaves just the head pattern
+    while IFS= read -r p; do
+        [ -z "$p" ] || pats+=("$p")
+    done <<< "$revs"
+    ledger_grep "$f" "${pats[@]}"
+}
+
+ledger_grep_closure() {
+    local f="$1" h7="${2:0:7}" pb="${3:-}" pass1 hs p
+    local -a pats=("$h7" amend)
+    [ -z "$pb" ] || pats+=("$pb")
+    if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi
+    pass1=$(ledger_grep "$f" "${pats[@]}")
+    hs=$(printf '%s\n' "$pass1" | jq -R -r 'fromjson? | select(type == "object") | (.head, .target_head) | strings | select(length >= 7) | .[0:7]' 2>/dev/null | LC_ALL=C sort -u)  # swallow-ok: no head list keeps just the first-pass patterns
+    while IFS= read -r p; do
+        [ -z "$p" ] || pats+=("$p")
+    done <<< "$hs"
+    ledger_grep "$f" "${pats[@]}"
+}
+
 anchor_primary() {
     local a="${READY_CHECK_ANCHOR:-}"
     if [ -z "$a" ]; then
@@ -978,15 +1016,15 @@ else
     else
         ledger_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null)
         ledger_repo=$(printf '%s/%s' "$owner" "$repo" | LC_ALL=C tr '[:upper:]' '[:lower:]')
-        n_plain=$(jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" '
+        n_plain=$(ledger_grep "$ledger" "$SHA" | jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" '
             fromjson? | select(.head == $h and .status == "ok") |
             select((.kind == "avail" and (.model | type) == "string" and .model != ""
                     and .model != "claude" and .model != "claude-floor" and .model != "codex-adv")
                 or ((.kind == "evidence" or .kind == "dependabot-go" or (.kind == "judge-go" and (.cross_family // false) != true))
                     and $b != "" and .branch == $b
                     and (.kind != "dependabot-go" or ((.pr | type) == "number" and (.pr | tostring) == $p)))) |
-            .head' "$ledger" 2>/dev/null | wc -l | tr -d ' ')
-        cf_sources=$(jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" --arg r "$ledger_repo" '
+            .head' 2>/dev/null | wc -l | tr -d ' ')
+        cf_sources=$(ledger_grep "$ledger" "$SHA" | jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" --arg r "$ledger_repo" '
             fromjson? | select(.head == $h and .status == "ok" and .kind == "judge-go" and .cross_family == true
                 and $b != "" and .branch == $b
                 and (.pr | type) == "number" and (.pr | tostring) == $p
@@ -994,7 +1032,7 @@ else
                 and (.source | type) == "string" and .source != ""
                 and (.source_sha256 | type) == "string" and (.source_sha256 | test("^[0-9a-f]{64}$"))
                 and ((.delta // "") == "" or .delta == "no-op")) |
-            [.source, .source_sha256, (.delta // "-"), (.root_head // "-"), (.root_source // "-"), (.root_source_sha256 // "-")] | @tsv' "$ledger" 2>/dev/null)
+            [.source, .source_sha256, (.delta // "-"), (.root_head // "-"), (.root_source // "-"), (.root_source_sha256 // "-")] | @tsv' 2>/dev/null)
         n_cf=0
         if [ -n "$cf_sources" ]; then
             n_cf=$(printf '%s\n' "$cf_sources" | wc -l | tr -d ' ')
@@ -1098,12 +1136,12 @@ else
         fi
         n=$(( ${n_plain:-0} + ${n_cf:-0} ))
         if [ "${n:-0}" -lt 1 ] && [ -n "$ledger_branch" ]; then
-            n=$(jq -R -n -r --arg h "$SHA" --arg b "$ledger_branch" '
+            n=$(ledger_grep_descendants "$ledger" "$SHA" | jq -R -n -r --arg h "$SHA" --arg b "$ledger_branch" '
                 [inputs | fromjson? | select(type == "object")] as $rows
                 | [$rows[] | select(.kind == "avail" and .head == $h and .status == "ok" and .branch == $b and .model == "claude")
                     | ((.detail // "") | tostring | capture("^trivial-descendant of reviewed head (?<r>[0-9a-f]{40}) ").r? // empty)] as $revs
                 | [$rows[] | select(.kind == "avail" and .status == "ok" and (.head | type) == "string" and (.head as $x | any($revs[]; . == $x))
-                    and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "codex-adv") | not))] | length' "$ledger" 2>/dev/null) || n=0
+                    and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "codex-adv") | not))] | length' 2>/dev/null) || n=0
         fi
         if [ "${n:-0}" -ge 1 ]; then
             echo "[PASS] 4. CR ledger: $n row(s) for $SHA with status=ok"
@@ -1229,7 +1267,7 @@ cov_linked() {
 
 cov_ledger_keys() {
     [ -f "$1" ] || return 0
-    cov_led_out=$(jq -R -n -r --arg h "$2" --arg pb "${3:-}" --argjson pr "${PR:-0}" '
+    cov_led_out=$(ledger_grep_closure "$1" "$2" "${3:-}" | jq -R -n -r --arg h "$2" --arg pb "${3:-}" --argjson pr "${PR:-0}" '
         def hm($x; $y): ($x | type == "string") and ($y | type == "string") and ($x | length >= 7) and ($y | length >= 7) and (($x | ascii_downcase) as $a | ($y | ascii_downcase) as $b | ($a | startswith($b)) or ($b | startswith($a)));
         def fk($r): [$r.finding_id // "?", $r.artifact // "diff", $r.perspective // "off"] | join("|");
         def vd($o): $o | {verdict, deferred_to} | with_entries(select(.value != null));
@@ -1273,7 +1311,7 @@ cov_ledger_keys() {
                 pc: ((($orig[ak($f; $f.head)] // "") | IN("sug", "nit")) and (($e.severity // "" | tostring) | IN("sug", "nit")) and (($e.fu_class // "" | tostring) == "polish"))} else {} end))
         | [.[] | select(.verdict == "deferred" and (.deferred_to | keyok)) | ["K", (.deferred_to | ascii_upcase), (if .pc then "polish" else "other-k" end), .id, .hd, .ar, .pp] | @tsv])
             + ($cands | map(["D", .finding_id, .target_head, .set.disposition, ((.source // "-") | tostring | if . == "" then "-" else . end),
-                ((.attest // []) | if type == "array" then map(tostring) | join(",") else "-" end | if . == "" then "-" else . end), ((.mac // "-") | tostring | if . == "" then "-" else . end)] | @tsv)))[]' "$1") || return 1
+                ((.attest // []) | if type == "array" then map(tostring) | join(",") else "-" end | if . == "" then "-" else . end), ((.mac // "-") | tostring | if . == "" then "-" else . end)] | @tsv)))[]') || return 1
     cov_led_keys_out=$(printf '%s\n' "$cov_led_out" | awk -F'\t' '$1 == "K" { print $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" $7 }')
     cov_disp_rows=$(printf '%s\n' "$cov_led_out" | awk -F'\t' '$1 == "D"')
     if [ -n "$cov_disp_rows" ]; then
@@ -2390,9 +2428,9 @@ check_cr_rate_limited
 
 o16_fail() { echo "[FAIL] 16$1. $2"; o16_missing=$((o16_missing + 1)); }
 o16_ledger() {
-    jq -R -r --arg k "$1" --arg h "$SHA" --arg b "$o16_branch" --argjson p "$PR" '
+    ledger_grep "$o16_ledger" "$SHA" | jq -R -r --arg k "$1" --arg h "$SHA" --arg b "$o16_branch" --argjson p "$PR" '
         fromjson? | select(type == "object" and .kind == $k and .head == $h and .branch == $b and (.pr == null or .pr == $p))
-        | '"$2" "$o16_ledger" 2>/dev/null
+        | '"$2" 2>/dev/null
 }
 check_outside_pr() {
     local op o_anchor o_lib o_h7 o_rows o_last o_round o_from o_lint o_files o_frc=0 o_surf o_hits f p
@@ -2556,7 +2594,7 @@ check_outside_pr() {
             echo "[PASS] 16i. the outside security audit passed at $o_h7"
         else
             o_rep=""
-            [ -z "$o16_ledger" ] || o_rep=$(jq -R -r --arg h "$SHA" --argjson p "$PR" 'fromjson? | select(type == "object" and .kind == "security-audit" and .pr == $p and .head == $h and .verdict == "fail") | .report // "?"' "$o16_ledger" 2>/dev/null | tail -n 1)  # swallow-ok: no readable fail row names the audit run instead
+            [ -z "$o16_ledger" ] || o_rep=$(ledger_grep "$o16_ledger" "$SHA" | jq -R -r --arg h "$SHA" --argjson p "$PR" 'fromjson? | select(type == "object" and .kind == "security-audit" and .pr == $p and .head == $h and .verdict == "fail") | .report // "?"' 2>/dev/null | tail -n 1)  # swallow-ok: no readable fail row names the audit run instead
             if [ -n "$o_rep" ]; then
                 o16_fail i "the outside security audit FAILED at $o_h7 (report $o_rep): the only way out is a new head"
             elif [ -f "$o_anchor/scripts/cr/outside-security-audit.sh" ]; then
@@ -3084,14 +3122,14 @@ s17_carry_scan() {
     comm -23 "$d/imp" "$d/proved" > "$d/unproven" || return 1
     [ -s "$d/unproven" ] || return 1
     cp "$d/lp" "$d/carry-pass" || return 1
-    jq -Rn -r --arg b "$branch" --arg h "$sha" --argjson p "$pr" '
+    ledger_grep "$ledger" "$branch" | jq -Rn -r --arg b "$branch" --arg h "$sha" --argjson p "$pr" '
         [inputs | fromjson? | select(type == "object" and .kind == "impacted" and .status == "ok"
             and .branch == $b and (.pr == null or .pr == $p) and .head != $h)
         | select(.head | strings | test("^[0-9a-f]{40}([0-9a-f]{24})?\\z"))
         | {head, passes: [(.local_pass | arrays[]) | strings | select(test("[\\r\\n]") | not)]}
         | select(.passes | length > 0)]
         | group_by(.head)[]
-        | [.[0].head, (map(.passes[]) | unique | tojson)] | join("\t")' "$ledger" > "$d/ancestors" 2>/dev/null || return 1
+        | [.[0].head, (map(.passes[]) | unique | tojson)] | join("\t")' > "$d/ancestors" 2>/dev/null || return 1
     while IFS=$'\t' read -r old passes; do
         printf '%s\n' "$passes" | jq -r '.[]' | sort -u > "$d/old-pass" || continue
         comm -12 "$d/unproven" "$d/old-pass" > "$d/candidates" || continue
@@ -3119,7 +3157,7 @@ s17_carry() (
     local budget
     [ -n "$3" ] && [ -n "${common_dir:-}" ] || return 1
     budget=$(s17_bound 30)
-    export -f s17_carry_scan
+    export -f s17_carry_scan ledger_grep
     # shellcheck disable=SC2016  # the child shell expands its own arguments
     "$_TIMEOUT_BIN" -k 5 "$((10#$budget))" bash -o pipefail -c 's17_carry_scan "$@"' ready-check-carry "$@" "$SHA" "$PR" < /dev/null
 )
@@ -3710,20 +3748,29 @@ check_lane_gate() {
     if [ -n "${CR_LEDGER:-}" ] || [ -e "$c22_ledger" ] || [ -L "$c22_ledger" ]; then
         c22_lin_status=$(node -e '
             const fs = require("fs");
+            const readline = require("readline");
             const mf = require(process.argv[1]);
             const rows = [];
-            for (const ln of fs.readFileSync(process.argv[2], "utf8").split("\n")) {
-                if (!ln.trim()) continue;
-                rows.push(JSON.parse(ln));
-            }
-            const info = mf.authors(rows, process.argv[3]);
-            if (info.unverified) { console.log("UNVERIFIED"); process.exit(0); }
-            if (info.unknown.length > 0) { console.log("UNKNOWN\t" + info.unknown.join(",")); process.exit(0); }
-            if (rows.some(row => row?.kind === "lineage" && row.branch === process.argv[3]) && (!info.ready || !info.families.length)) {
-                console.log("INCOMPLETE"); process.exit(0);
-            }
-            if (info.families.length > 0) { console.log("FAMILIES\t" + info.families.join(",")); process.exit(0); }
-            console.log("NONE");
+            const rl = readline.createInterface({ input: fs.createReadStream(process.argv[2]), crlfDelay: Infinity });
+            rl.on("line", ln => {
+                if (!ln.trim()) return;
+                const row = JSON.parse(ln);
+                if (row?.kind === "lineage") rows.push(row);
+            });
+            const fail = () => process.exit(1);
+            rl.on("error", fail);
+            rl.input.on("error", fail);
+            rl.on("close", () => {
+                const info = mf.authors(rows, process.argv[3]);
+                if (info.unverified) { console.log("UNVERIFIED"); return; }
+                if (info.unknown.length > 0) { console.log("UNKNOWN\t" + info.unknown.join(",")); return; }
+                if (rows.some(row => row.branch === process.argv[3]) && (!info.ready || !info.families.length)) {
+                    console.log("INCOMPLETE"); return;
+                }
+                if (info.families.length > 0) { console.log("FAMILIES\t" + info.families.join(",")); return; }
+                console.log("NONE");
+            });
+            process.on("uncaughtException", fail);
         ' "$lib/model-family.cjs" "$c22_ledger" "$b" 2>/dev/null) || {
             echo "[FAIL] 22. lane gate: cannot read signed author lineage for branch $b"
             mark_fail
