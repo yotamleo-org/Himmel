@@ -15,7 +15,7 @@ if ! command -v node >/dev/null 2>&1; then
     exit 1
 fi
 
-repo="$(git rev-parse --show-toplevel)"
+repo="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel)}"
 ids="qmd-binary qmd-himmel-collection qmd-daemon" # t13b-ok: manifest row ids only, starts nothing
 rows="$(cd "$w/proj" && node -e '
 const state = require(process.argv[1]);
