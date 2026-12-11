@@ -25,7 +25,19 @@ The key lives only in the loopback proxy the runner starts. The artifact is
 ## VM run
 
 The key never enters a guest. The host runs the proxy, the guest gets a one-run
-token (`CANARY-OR-RUN-<hex>`):
+token (`CANARY-OR-RUN-<hex>`). On the Linux station one command does the whole
+run on a free `himmel-ar` clone:
+
+    bash scripts/vm/llm-slim-vm.sh --family all --billed
+
+It then powers the guest off, snapshots it, scans every file of the VM for the
+key and the token, reverts the clone and writes
+`~/.himmel/verify/<head-sha>/llm-slim-vm.json`. A marker the guest wrote must be
+visible to that scan, or the run fails. The scan reads raw bytes, so it finds a
+value stored contiguously; it backs up the guarantee that the key is never sent,
+it does not replace it.
+
+By hand, for another guest:
 
     bash scripts/verify/openrouter-slim-runner.sh --family all --billed --host-proxy --port-file "$PORT_FILE" &
 
