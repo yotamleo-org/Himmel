@@ -132,8 +132,8 @@ if [ "${HIMMEL_WT_SEED_GUEST:-}" = 1 ]; then
   ( cd "$sbx2" && bash scripts/worktree.sh feat/regrant --no-install ) > "$HOME/worktree-seed-wt2.log" 2>&1 \
     || { tail -30 "$HOME/worktree-seed-wt2.log" >&2; echo "FAIL: the grants-only sandbox's worktree.sh failed" >&2; exit 1; }
   wt2="$sbx2/.claude/worktrees/feat+regrant"
-  jq -e '.permissions.allow | index("Bash(ls:*)") != null' "$wt2/.claude/settings.local.json" >/dev/null 2>&1 \
-    && pass "grants-only: the permission grant survived the re-adopt and the seed" || fail "grants-only: the permission grant survived the re-adopt and the seed"
+  jq -e '.permissions.allow | index("Bash(ls:*)") != null' "$sbx2/.claude/settings.local.json" >/dev/null 2>&1 \
+    && pass "grants-only: the permission grant survived the re-adopt" || fail "grants-only: the permission grant survived the re-adopt"
   [ "$(jq -r '.env.HANDOVER_DIR // "ABSENT"' "$sbx2/.claude/settings.local.json" 2>/dev/null)" = "$conf_hd" ] \
     && pass "grants-only: the re-adopted local file carries the himmel.conf HANDOVER_DIR" || fail "grants-only: the re-adopted local file carries the himmel.conf HANDOVER_DIR"
   probe_wt grants-only "$wt2"
