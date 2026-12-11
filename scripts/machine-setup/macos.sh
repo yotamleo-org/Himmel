@@ -23,6 +23,7 @@ fail_nonfatal() {
 
 # shellcheck source=installer-pins.sh
 . "$HIMMEL_PATH/scripts/machine-setup/installer-pins.sh"
+shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 version_ge() {
   local IFS=. i a b
   local -a have want
@@ -145,7 +146,7 @@ step "Hand off to the himmelctl install wizard (cadences, plugins, hooks)"
 {
   if [ ! -t 0 ] && [ "${HIMMELCTL_INTERACTIVE:-}" != "1" ]; then
     echo "  skipped: no terminal on stdin, and the wizard needs one (or --from-profile)."
-    printf '  Run it later from a terminal: HIMMELCTL_REPO_ROOT=%q bash %q --default-scope user\n' "$HIMMEL_PATH" "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh"
+    printf '  Run it later from a terminal: HIMMELCTL_REPO_ROOT=%s bash %s --default-scope user\n' "$(shq "$HIMMEL_PATH")" "$(shq "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh")"
   else
     HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" --default-scope user
   fi

@@ -39,9 +39,13 @@ if [ "$rc4" -eq 0 ]; then pass "no tty: macos.sh rc0"; else fail "no tty: rc=$rc
 if grep -q 'auto-arm-on-cap' "$t4/home/.claude/settings.json"; then fail "no tty: auto-arm hook registered without consent"; else pass "no tty: auto-arm hook not registered unasked"; fi
 if grepq "$out4" -F 'skipped: no terminal on stdin to confirm' && grepq "$out4" -F 'MACOS_ASSUME_YES=1 bash'; then pass "no tty: step 5 skips cleanly and names how to opt in"; else fail "no tty: step 5 did not skip: $out4"; fi
 if grepq "$out4" -F 'Step 5:'; then fail "no tty: step 5 flagged as failed"; else pass "no tty: step 5 not a failure"; fi
-if grepq "$out4" -F 'skipped: no terminal on stdin, and the wizard' && grepq "$out4" -F 'bootstrap.sh --default-scope user'; then pass "no tty: step 9 skips cleanly with the bootstrap follow-up command"; else fail "no tty: step 9 did not skip: $out4"; fi
+if grepq "$out4" -F 'skipped: no terminal on stdin, and the wizard' && grepq "$out4" -F "bootstrap.sh' --default-scope user"; then pass "no tty: step 9 skips cleanly with the bootstrap follow-up command"; else fail "no tty: step 9 did not skip: $out4"; fi
 if grepq "$out4" -F 'Step 9:'; then fail "no tty: step 9 flagged as failed"; else pass "no tty: step 9 not a failure"; fi
 rm -rf "$t" "$t4"
+
+shq_roundtrip() { bash -c "$(sed -n '/^shq() /p' "$M"); eval \"printf '%s' \$(shq \"\$1\")\"" _ "$1"; }
+odd_path="$(printf '/tmp/caf\303\251 %s "q" it%ss' "\$x" "'")"
+if [ "$(shq_roundtrip "$odd_path")" = "$odd_path" ]; then pass "macos.sh shq: a path with a non-ASCII byte, dollar, quotes and a space survives pasting"; else fail "macos.sh shq roundtrip: $(shq_roundtrip "$odd_path")"; fi
 
 setup_rc() { SHELL="$1" bash -c "$(sed -n '/^setup_shell_rc() {/,/^}/p' "$REPO_ROOT/scripts/setup.sh"); setup_shell_rc"; }
 if [ "$(setup_rc /bin/zsh)" = '~'/.zshrc ]; then pass "setup.sh names ~/.zshrc for zsh"; else fail "setup.sh zsh rc: $(setup_rc /bin/zsh)"; fi
