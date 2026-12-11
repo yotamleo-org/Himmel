@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared arming-time context-window (1m|standard) decision primitives
-# (re-pinned by T6).
-#
+# Which models are Fable-family, what autocompact value a mode maps to, and the
+# default mode: shared by arm-resume.sh, headed-arm.sh and chief.sh.
 
 chief_context_valid() {
     case "$1" in

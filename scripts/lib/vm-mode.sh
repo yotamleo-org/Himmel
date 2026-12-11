@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # vm-mode.sh — the one resolver for "VM proof first".
 #
-# Several holds and rules say a step needs VM proof before it reaches the
+# Reads vm.mode (local | remote | none) from ~/.himmel/config.json.
 
 vm_mode_home_ok() {
     case "${HOME:-}" in /*) ;; *) return 1 ;; esac

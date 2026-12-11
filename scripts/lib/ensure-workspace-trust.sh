@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ensure-workspace-trust.sh <dir>
 #
-# Pre-trust <dir> in Claude Code's config (~/.claude.json) so an autonomous
+# Pre-trusts <dir> in ~/.claude.json so an unattended launch there cannot stall.
 set -uo pipefail
 
 dir="${1:-}"

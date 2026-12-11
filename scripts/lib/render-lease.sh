@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lib/render-lease.sh -- the render lease registry.
 #
-# WHY: the static :00 launch-window rule is RETIRED. Renders and the orphan
+# Per-branch leases that coordinate codex renders with the orphan sweep.
 
 render_lease_registry_dir() {
     printf '%s\n' "${RENDER_LEASE_DIR:-$HOME/.claude/handover/bridge/render-leases}"

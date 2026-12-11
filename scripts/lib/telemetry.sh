@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # telemetry.sh — 0-cost live skill-usage telemetry seam.
 #
-# WHY: the tool-adoption rubric's measure-BEFORE protocol (rubric §4)
+# Sourced; records outcome-per-session signals to disk and prints nothing.
 
 _telemetry_json_escape() {
     local s="$1"

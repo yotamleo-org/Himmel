@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # scripts/lib/user-claude-md.sh
 #
-# wire_user_claude_md — append himmel's "working principles" block to a
+# wire_user_claude_md appends the "working principles" block to a rule file.
 
 _HIMMEL_USER_CLAUDE_MD_MARKER="HIMMEL:working-principles"
 _UCM_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

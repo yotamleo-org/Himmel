@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-run-guard — the one answer to "is a test about to write real station state?"
 #
-# WHY: tests run on the station damaged the Jira token in the keyring, the roadmap
+# Usage: test-run-guard check [--tool NAME] <label> [target...]; exit 77 = refuse.
 set -uo pipefail
 set -f
 

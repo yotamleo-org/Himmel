@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# native-auth-pin.sh -- the native-auth chokepoint for headless claude
-# Source this library and call
-# its entry points from every cadence site that launches claude in headless
+# native-auth-pin.sh -- the native-auth chokepoint for headless claude.
+# Source it and call its entry points wherever a cadence launches claude
+# in print mode, so a launch is never silently proxied off native auth.
 
 native_auth_pin_env() {
   unset -f unset 2>/dev/null

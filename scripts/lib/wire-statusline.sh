@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # wire-statusline.sh — single source of truth for wiring the himmel statusLine
-# into a Claude Code settings.json. Used by adopt.sh, setup.sh,
-# and machine-setup/ubuntu.sh so the command string + merge logic live in one
+# into a Claude Code settings.json, for every installer.
+# Usage: wire-statusline.sh <settings-json-path> <himmel-path>
 set -euo pipefail
 
 # shellcheck source=scripts/lib/provenance.sh

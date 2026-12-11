@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # unwire-user-claude-md.sh -- strip himmel's "working principles" block from a
 # user-scope rule file (the inverse of wire_user_claude_md in user-claude-md.sh).
-# Installed once per harness: ~/.claude/CLAUDE.md and
+# Usage: unwire-user-claude-md.sh [--file-created yes|no] <rule-file> [dry_run]
 set -euo pipefail
 
 _UNWIRE_UCM_MARKER="HIMMEL:working-principles"

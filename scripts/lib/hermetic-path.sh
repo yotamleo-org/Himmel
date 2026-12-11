@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # scripts/lib/hermetic-path.sh
 #
-# Shared hermetic-PATH helpers for test suites that invoke a target script
+# Hermetic-PATH helpers: hide named tools from a script under test.
 
 HERMETIC_EXE_SUFFIX=''
 

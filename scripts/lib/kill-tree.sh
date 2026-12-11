@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# kill-tree.sh. Sourceable process-tree killer, split out of
-# claude-headless.sh's inline `kill_tree` so it is independently testable
-# (claude-headless.sh itself is not sourceable — it validates argv and exits
+# kill-tree.sh — sourceable process-tree killer: kill a pid and every
+# descendant, independently testable.
+#
 
 KILL_TREE_MAX_DEPTH="${KILL_TREE_MAX_DEPTH:-32}"
 

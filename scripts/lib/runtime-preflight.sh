@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # runtime-preflight.sh — the ONE place himmel states its runtime policy, and the
 # check every supported production/test entry point runs before it commits to a
-# long or unattended piece of work (RAM program P1-5).
+# long or unattended piece of work.
 
 _runtime_preflight_dir() {
     cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd

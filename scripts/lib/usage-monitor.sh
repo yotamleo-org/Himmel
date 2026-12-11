@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # usage-monitor.sh — wake-up-budgeted bank burn projection.
 #
-# One fresh cache observation records one sample. The persisted ring retains the
+# One-shot: each fresh cache observation records one sample and projects burn.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

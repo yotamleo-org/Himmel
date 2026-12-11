@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tracker.sh — the tracker-dispatch seam.
 #
-# Source it, then call a tracker_* verb; each routes to the backend the resolver
+# Source it, then call a tracker_* verb (backend: jira | local | none).
 
 _TRACKER_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lib/suite-semaphore.sh -- the machine-wide suite concurrency budget
 # Sourced by the two suite chokepoints: scripts/quiet-run.sh
-# (label `suite`) and scripts/ci/run-shell-tests.sh. The scan-root
+# (label `suite`) and scripts/ci/run-shell-tests.sh.
 
 # shellcheck disable=SC2034  # SUITE_SEM_WAITED/GRANT/DEADLINE/ACQUIRED_AT are outputs read by the caller
 _SUITE_SEM_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

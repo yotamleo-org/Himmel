@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # scripts/lib/graphify-bin.sh
 #
-# Resolver for the graphify CLI. graphify is a knowledge-graph tool distributed
+# Resolver for the graphify CLI; installs the pinned himmel fork with:
 # `uv tool install --with 'mcp>=1.30.0,<3' 'graphifyy[ollama] @ git+https://github.com/yotamleo-org/graphify@<sha>'`.
 
 _graphify_version() { printf '%s\n' "${GRAPHIFY_VERSION:-0.9.127+himmel.1}"; }

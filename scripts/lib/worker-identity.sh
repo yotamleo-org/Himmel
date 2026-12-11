@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # worker-identity.sh — the ONE derivation of a worker's identity.
 #
-# A chief files a worker's brief as a handover doc and launches the worker under a
+# Every reader that maps a worker doc to a live session derives it here.
 
 WORKER_SESSION_LABEL_CLASS='A-Za-z0-9_.-'
 

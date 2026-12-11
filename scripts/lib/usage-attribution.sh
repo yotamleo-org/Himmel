@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lib/usage-attribution.sh -- per-session token/turn attribution table
-# from Claude Code transcript JSONL. Read-only: attributes bank
-# burn (turns x context size) to named sessions so it can be traced back to a
+# from Claude Code transcript JSONL. Read-only.
+# Usage: usage-attribution.sh <projects-root> [--since <iso>] [--top <n>]
 set -euo pipefail
 
 die() { echo "bank-attribution: $*" >&2; exit 1; }

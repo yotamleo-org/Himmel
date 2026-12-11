@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lib/ticket-status.sh — SOURCED. A ticket's Jira status DERIVED from
 # its current ship-flow state, plus the per-ticket worker record and the outcome
-# log. The funnel (scripts/handover/chief-kit/worker-jira-status.sh) is the only
+# log. Written only through scripts/handover/chief-kit/worker-jira-status.sh.
 # shellcheck disable=SC2034  # the TS_* globals are this lib's outputs, read by the caller
 
 _TS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

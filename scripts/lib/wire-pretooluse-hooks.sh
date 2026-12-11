@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # wire-pretooluse-hooks.sh -- merge himmel's UNIVERSAL hooks into a Claude Code
-# settings.json idempotently (HIMMEL install/uninstall symmetry). Extracted from
-# adopt.sh's wire_settings so setup.sh and adopt.sh share ONE implementation.
+# settings.json idempotently (HIMMEL install/uninstall symmetry). The
+# PreToolUse hooks are wired, each as its own matcher stanza.
 set -euo pipefail
 
 # shellcheck disable=SC2016  # a jq program: $p/$pfx/$rel are jq bindings, not shell expansions
