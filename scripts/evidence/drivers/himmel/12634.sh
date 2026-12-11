@@ -70,9 +70,9 @@ out="$(HIMMEL_TEST_FIXTURE=1 HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" PULSE_REPO="$w/c
     bash scripts/observability/station-state-pulse.sh run 2>&1)"
 rc=$?
 echo "   pulse exit code: $rc"
-printf '%s\n' "${out//"$w"/@}" | head -n 3
+case "$out" in *"primary node is broken"*) echo "   pulse stderr: names the broken primary node" ;; *) echo "   pulse stderr: silent" ;; esac
 alert="$(grep '^fail ' "$w/alerts" | head -n 1)"
-echo "   alert call: ${alert:-none}" | sed "s|$w|@|g"
+if [ -n "$alert" ]; then echo "   alert call: fired, severity ${alert%% *}"; else echo "   alert call: none"; fi
 [ "$rc" -ne 0 ] || bad="$bad pulse-passed-on-broken-node"
 case "$alert" in *"primary node is broken"*) ;; *) bad="$bad pulse-silent" ;; esac
 
