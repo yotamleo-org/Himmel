@@ -674,6 +674,14 @@ bash 3.2 check. Snapshot the guest after this step if every run needs the tools.
    ssh-keygen -t ed25519 -N '' -f ~/.ssh/tart_vm_ed25519
    ssh-copy-id -i ~/.ssh/tart_vm_ed25519.pub admin@"$(tart ip --wait 120 tahoe-vanilla)"
    ```
+   Now turn off SSH password login, so that only your key works. Do this after the key is in
+   place:
+   ```bash
+   ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip tahoe-vanilla)" \
+     "printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' | sudo tee /etc/ssh/sshd_config.d/050-key-only.conf"
+   ```
+   You should see the two lines echoed back. From then on, the SSH server offers only
+   `publickey`, and your key still logs in.
    Then `tart stop tahoe-vanilla`.
 4. For the dev golden, `tart clone tahoe-vanilla tahoe-dev-base` (it inherits the key), boot it
    with `tart run --no-graphics tahoe-dev-base &`, SSH in as `admin` with that key, and install
@@ -691,8 +699,8 @@ bash 3.2 check. Snapshot the guest after this step if every run needs the tools.
    Then leave the guest and `tart stop tahoe-dev-base`.
 
 `vmsdk.py` logs in as `admin` with `~/.ssh/tart_vm_ed25519` (`HIMMEL_TART_KEY` points
-elsewhere). Do not leave the default password on a golden that is reachable from another
-machine.
+elsewhere). Once you have turned off password login, the `admin` password no longer works over
+SSH. It still exists, so a login at the VM's own screen still takes it.
 
 **A Linux guest.** Pull a Linux image instead and give it the same key:
 
@@ -702,11 +710,22 @@ tart run --no-graphics ubuntu-golden &
 ssh-copy-id -i ~/.ssh/tart_vm_ed25519.pub admin@"$(tart ip --wait 120 ubuntu-golden)"
 ```
 
-The image has the same `admin` / `admin` login and passwordless `sudo`. Shut it down from
-inside, with `ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip ubuntu-golden)" 'sync; sudo systemctl poweroff'`, rather than
-`tart stop` straight after the key push: on one run a key pushed seconds before `tart stop` was
-gone at the next boot. Then list the golden in `~/.himmel/vm/tart.json` (`HIMMEL_TART_GUESTS`
-names another file):
+The image has the same `admin` / `admin` login and passwordless `sudo`. Turn off SSH password
+login here too. On Linux, restart the SSH server for it to take effect:
+
+```bash
+ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip ubuntu-golden)" \
+  "printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' | sudo tee /etc/ssh/sshd_config.d/050-key-only.conf && sudo systemctl restart ssh"
+```
+
+Then shut the guest down from inside it:
+
+```bash
+ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip ubuntu-golden)" 'sync; sudo systemctl poweroff'
+```
+
+Do not run `tart stop` right after the key push. The key can be lost. Then list the golden in
+`~/.himmel/vm/tart.json` (`HIMMEL_TART_GUESTS` names another file):
 
 ```json
 { "mac_linux": { "os": "ubuntu", "image": "ubuntu-golden" } }
@@ -725,4 +744,4 @@ command line picks tart on Darwin and VirtualBox elsewhere. The file takes macOS
 |-------|------|------|----------|-----|
 | Ubuntu desktop | 2222 | `ubuntu_vm_user` | `ubuntu_vm_pass` | `~/.ssh/id_ed25519` |
 | Ubuntu server (cloud-init) | 2222 | `himmel` (cloud-init, key-only) | — | `~/.ssh/id_ed25519` |
-| Mac or Linux guest (tart) | 22, at `tart ip <vm>` | `admin` | — | `~/.ssh/tart_vm_ed25519` |
+| Mac or Linux guest (tart) | 22, at `tart ip <vm>` | `admin` | none: key only, once the golden steps turn off password login | `~/.ssh/tart_vm_ed25519` |

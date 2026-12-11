@@ -37,16 +37,15 @@ vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on 
 machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` first; it
 installs Node (on a Mac it runs `brew install node bun`, so Homebrew must be there first).
 
-**On a Mac**, get the tools from Homebrew (`brew install node git jq python bash uv`, plus
-`gh` and `bun` if you want them). Three things a new Mac does not do for you:
+**On a Mac**, get the tools from Homebrew: `brew install node git jq python bash uv`. Add `gh`
+and `bun` if you want them. A new Mac leaves three things for you to do:
 
-- The Claude installer and `uv tool install` put commands in `~/.local/bin`, which is not on
-  its `PATH`. Add it to `~/.zprofile`: `echo 'export PATH="$HOME/.local/bin:$PATH"' >>
-  ~/.zprofile`.
-- It has no git identity. Set `git config --global user.name` and `user.email` before your
-  first commit.
-- Sign in to `claude` and `gh` in the desktop session, not over SSH: the login Keychain is
-  locked over SSH, so `gh auth status` reports a valid login as invalid.
+- The Claude installer and `uv tool install` put commands in `~/.local/bin`. That folder is not
+  on your `PATH`. See [Put `~/.local/bin` on your `PATH`](new-machine.md#put-localbin-on-your-path-macos).
+- A new Mac has no git identity. Set `git config --global user.name` and `user.email` before
+  your first commit.
+- Sign in to `claude` and `gh` in the desktop session, not over SSH. Over SSH the login
+  Keychain is locked, and `gh auth status` reports a valid login as invalid.
 
 The full run is in [Getting started](../getting-started.md#1-install-the-tools); the contributor
 setup, with the doctor check, is [new-machine.md](new-machine.md#macos-clean-install-end-to-end).
