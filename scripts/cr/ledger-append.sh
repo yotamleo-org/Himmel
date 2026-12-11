@@ -819,7 +819,6 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
     return "";
   };
   const refuseEarly=(m)=>{ process.stderr.write("ledger-append.sh: "+m+" - NOTHING was written\n"); process.exit(2); };
-  // A disproval or a deferral names why, as one code from the vocabulary.
   const needsReasonCode=(v)=>v==="disproved"||v==="deferred";
   const missingReasonCode=(v)=>"a "+v+" verdict needs a reason_code ("+[...reasonAllowed.keys()].filter(c=>reasonAllowed.get(c).includes(v)).join("|")+")";
   if(e.KIND==="finding"&&!e.BATCH_FILE){

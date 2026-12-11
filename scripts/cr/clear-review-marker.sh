@@ -933,9 +933,6 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
   }
   for (const v of unadjByKey.values()) {
       if (v.verdict === undefined || v.verdict === null || v.verdict === "") {
-          // A code-located Suggestion with no Critical or Important fixed or
-          // agreed beside it cannot hold the PR: ledger-append.sh
-          // suggestion-check exits 3 for it. Any other exit keeps it open.
           if (String(v.severity).toLowerCase() === "sug") {
               const sc = cp.spawnSync("bash", [e.LEDGER_APPEND, "suggestion-check", "--branch", e.BRANCH,
                   "--head", e.FULL_SHA, "--id", v.id, "--artifact", v.artifact, "--perspective", v.perspective],
