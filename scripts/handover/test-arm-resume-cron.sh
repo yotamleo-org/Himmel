@@ -88,6 +88,10 @@ export UNGUARDED_LAUNCH_OK=1
 export ARM_RESUME_DOTENV_ROOT="$TMP/dotenv-shield"
 mkdir -p "$ARM_RESUME_DOTENV_ROOT"
 unset ARMAUTOMERGE CR_MERGE_GATE_OK HIMMEL_HEADROOM_PROXY 2>/dev/null || true
+export HIMMEL_POLICY_FOLLOWS_HOME=1
+export HIMMEL_CONFIG_DIR="$TMP/himmel-config-shield"
+mkdir -p "$HIMMEL_CONFIG_DIR" "$TMP/policy-home/.himmel"
+export HOME="$TMP/policy-home"
 export ARM_RESUME_LOG_DIR="$TMP/arm-logs"
 export CADENCE_USAGE_CACHE="$TMP/bank-cache.json" CLAUDE_USAGE_CACHE="$TMP/bank-cache.json"
 export ARM_RUNNER_DIR="$TMP/arm-runners"
@@ -221,6 +225,15 @@ if [ -z "$(ls -A "$ARM_RUNNER_DIR" 2>/dev/null || true)" ]; then
 else
     # shellcheck disable=SC2012  # HIMMEL-Resume-*.sh/.command names are ours (alnum); ls-over-glob is fine here
     echo "FAIL a: --dry-run wrote into $ARM_RUNNER_DIR: $(ls -A "$ARM_RUNNER_DIR" | tr '\n' ' ')"; FAILED=$((FAILED + 1))
+fi
+POLICY_SEED="$TMP/policy-home/.himmel/config.json"
+if [ "$HOME" != "$TMP/policy-home" ]; then
+    echo "FAIL a: RED CONTROL needs HOME=$TMP/policy-home, got HOME=$HOME; refusing to touch it"; FAILED=$((FAILED + 1))
+else
+    printf '{"policy":{"ARMAUTOMERGE":"1"}}\n' > "$POLICY_SEED"
+    out_leak=$(mac_env bash "$ARM" --time "$(future_time)" --handover "$HO_A" --dry-run 2>&1)
+    assert_contains "a: RED CONTROL — a policy granting ARMAUTOMERGE in the shielded policy home reaches the armed line" "HIMMEL_ARMED_RELAUNCH=1 && ARMAUTOMERGE=1 $EXPECTED_CLAUDE_Q " "$out_leak"
+    rm -f "$POLICY_SEED"
 fi
 
 HO_A2=$(make_handover)

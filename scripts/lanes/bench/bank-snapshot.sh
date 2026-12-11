@@ -11,7 +11,7 @@
 #   bank-snapshot.sh delta --pre <file> --post <file>   # apply the stale-source rule
 #
 # CODEX_LANE / CLAUDE_LANE pick which lanes.json lane's reading represents
-# each bank (default: claudex for codex, sonnet for claude — any claude-tier
+# each bank (default: codex-exec for codex, sonnet for claude — any claude-tier
 # lane reads the SAME account-wide number per spec §1.1). Every env var
 # usage-status.ts itself honors (LANES_REGISTRY, CODEX_USAGE_CACHE,
 # CLAUDE_USAGE_CACHE, LANE_FUNDED_MAX_PCT, ...) passes through untouched —
@@ -23,7 +23,7 @@ set -o pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 CORE="$HERE/bank-snapshot-core.mjs"
-CODEX_LANE="${CODEX_LANE:-claudex}"
+CODEX_LANE="${CODEX_LANE:-codex-exec}"
 CLAUDE_LANE="${CLAUDE_LANE:-sonnet}"
 
 cmd="${1:-}"

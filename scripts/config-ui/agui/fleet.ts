@@ -15,15 +15,15 @@
 // plus one cached GitHub read), each under the chief its brief names, with its local shepherd worker under it.
 //
 // a row carries its lane and how it was found (laneOf: the launch record, never the model string), the
-// backend model, a cost row (a claudex worker priced from the codex weekly bank delta, never at Claude weights) and an
+// backend model, a cost row and an
 // eval row (the per-lane quality measure); the fleet carries the one codex bank reading they were priced against.
 //
 // the himmel-bus traffic comes from the one collector (busEvents, metadata only): Fleet.edges counts the messages
 // per from→to pair and a row's bus counts what is waiting on it (busOf). Read-only: no store is created.
 //
 import { execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { readdir, readFile, readlink, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
 import { agentState, initialView, reduce, type View } from "../agui-web/src/reducer.ts";
@@ -148,9 +148,13 @@ function runScript(script: string, env: Record<string, string | undefined>): Pro
 }
 
 const SELF_PGREP = /(?:until\s+!\s+|while\s+)pgrep\s+((?:-\w+\s+)*?-\w*f\w*(?:\s+-\w+)*)\s+(?:(?:'\\''|'|\\?")([^'"]*)|(\S+))/g;
-async function selfMatches(pid: number, env: Record<string, string | undefined>): Promise<boolean> {
+export const procRootOf = (env: Record<string, string | undefined>, platform: string = process.platform): string | null =>
+  env.CLAUDE_SESSIONS_PROC || (platform === "darwin" ? null : "/proc");
+async function selfMatches(pid: number, env: Record<string, string | undefined>, platform?: string): Promise<boolean> {
+  const root = procRootOf(env, platform);
+  if (!root) return false;
   try {
-    const argv = (await readFile(join(env.CLAUDE_SESSIONS_PROC || "/proc", String(pid), "cmdline"), "utf8")).split("\0").join(" ");
+    const argv = (await readFile(join(root, String(pid), "cmdline"), "utf8")).split("\0").join(" ");
     return [...argv.matchAll(SELF_PGREP)].some((m) => {
       const pat = (m[2] ?? m[3]).replace(/\\+$/, "");
       try { return new RegExp(/-\w*x/.test(m[1]) ? `^(?:${pat})$` : pat, /-\w*i/.test(m[1]) ? "i" : "").test(argv.trim()) !== /-\w*v/.test(m[1]); } catch { return false; }
@@ -257,14 +261,23 @@ const t3StoreFile = (env: Record<string, string | undefined>) => {
   const home = env.T3CODE_HOME || (env.HOME ? join(env.HOME, ".t3") : "");
   return home ? join(home, "userdata", "statev2.sqlite") : "";
 };
+const UNSETTLED = `COALESCE(json_extract(t.payload_json, '$.settledOverride'), CASE WHEN json_extract(t.payload_json, '$.settledAt') IS NOT NULL THEN 'settled' END, '') <> 'settled'`;
+const IN_PROJECT = `(? IS NULL OR t.project_id IN (SELECT value FROM json_each(?)))`;
 const LINEAGE_QUERY = `SELECT t.thread_id AS id, t.title AS title, t.provider_instance_id AS instance, t.created_at AS createdAt, t.updated_at AS updatedAt,
     json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent, json_extract(t.payload_json, '$.modelSelection.model') AS model,
-    json_extract(t.payload_json, '$.pullRequests') AS prs,
+    json_extract(t.payload_json, '$.pullRequests') AS prs, json_extract(t.payload_json, '$.worktreePath') AS worktree,
     (SELECT r.status FROM orchestration_v2_projection_runs r WHERE r.thread_id = t.thread_id ORDER BY r.ordinal DESC LIMIT 1) AS run
   FROM orchestration_v2_projection_threads t
-  WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
-    AND COALESCE(json_extract(t.payload_json, '$.settledOverride'), CASE WHEN json_extract(t.payload_json, '$.settledAt') IS NOT NULL THEN 'settled' END, '') <> 'settled'`;
-type LineageRow = { id: string; title: string | null; instance: string | null; createdAt: string | null; updatedAt: string | null; parent: string | null; model: string | null; prs: string | null; run: string | null };
+  WHERE t.deleted_at IS NULL AND t.archived_at IS NULL AND ${UNSETTLED} AND ${IN_PROJECT}`;
+const COUNTS_QUERY = `SELECT t.title AS title, COALESCE(pth.driver, pth.provider) AS driver,
+    COALESCE(pth.provider_instance_id, json_extract(t.payload_json, '$.providerInstanceId'), pth.provider) AS instance,
+    COALESCE((SELECT json_extract(l.payload_json, '$.model') FROM orchestration_v2_projection_provider_turns l WHERE l.provider_thread_id = t.active_provider_thread_id ORDER BY l.ordinal DESC LIMIT 1),
+             json_extract(t.payload_json, '$.modelSelection.model'), 'unknown') AS model
+  FROM orchestration_v2_projection_threads t
+  LEFT JOIN orchestration_v2_projection_provider_threads pth ON pth.provider_thread_id = t.active_provider_thread_id
+  WHERE t.deleted_at IS NULL AND t.thread_id NOT LIKE 'import:%' AND t.archived_at IS NULL AND ${UNSETTLED} AND ${IN_PROJECT}`;
+type LineageRow = { id: string; title: string | null; instance: string | null; createdAt: string | null; updatedAt: string | null; parent: string | null; model: string | null; prs: string | null; worktree: string | null; run: string | null };
+type CountRow = { title: string | null; driver: string | null; instance: string | null; model: string };
 const RUNNING_RUN = new Set(["running", "queued", "starting", "active"]), BLOCKED_RUN = new Set(["failed", "error", "blocked"]);
 
 function t3RoleOf(r: { title: string; instance: string; depth: number; kids: boolean }): T3Role {
@@ -275,14 +288,106 @@ function t3RoleOf(r: { title: string; instance: string; depth: number; kids: boo
   return "builder";
 }
 
-export function readT3Tree(env: Record<string, string | undefined>, now: number, redact: (s: string) => string): T3Tree | null {
-  const file = t3StoreFile(env);
-  if (!file || !existsSync(file)) return null;
-  let db: Database | undefined;
+const WORKER_PROFILES = new Set(["worker-impl", "worker-eval", "worker-docs", "worker-bus", "worker-vm", "worker-e2e"]);
+const DRIVER_ROLE: Record<string, string> = { codex: "codex_worker", antigravity: "antigravity_worker", grok: "grok_worker" };
+function countRole(r: CountRow, profiles: Set<string>, chiefTitles: Set<string>): string {
+  const title = (r.title ?? "").trim(), instance = r.instance ?? "";
+  let profile = instance.startsWith("claudeAgent_") ? instance.slice("claudeAgent_".length) : "";
+  if (!profiles.has(profile)) profile = "";
+  if (/-(chief|console)$/i.test(title) || chiefTitles.has(title) || profile === "chief") return "chief";
+  if (/(^|[^a-z0-9])coordinator([^a-z0-9]|$)/i.test(title)) return "coordinator";
+  if (instance === "antigravity_design" || profile === "design") return "design";
+  if (r.driver === "claudeAgent") return !r.model.startsWith("claude-haiku-") && WORKER_PROFILES.has(profile) ? "claude_worker" : "claude_standard";
+  return (r.driver && Object.hasOwn(DRIVER_ROLE, r.driver) ? DRIVER_ROLE[r.driver] : null) ?? "default";
+}
+const profileNames = new Map<string, { mtime: number; names: Set<string> }>();
+function profilesOf(file: string): Set<string> | null {
   try {
-    db = new Database(file, { readonly: true });
-    db.exec("PRAGMA busy_timeout = 3000");
-    const rows = db.query(LINEAGE_QUERY).all() as LineageRow[];
+    const mtime = statSync(file).mtimeMs, hit = profileNames.get(file);
+    if (hit?.mtime === mtime) return hit.names;
+    const names = new Set(Object.keys(JSON.parse(readFileSync(file, "utf8")).profiles ?? {}));
+    profileNames.set(file, { mtime, names });
+    return names;
+  } catch { return null; }
+}
+function countsOf(db: Database, scope: string | null, env: Record<string, string | undefined>, profilesFile: string): T3Counts | null {
+  const profiles = profilesOf(profilesFile);
+  if (!profiles) return null;
+  try {
+    const chiefTitles = new Set((env.HIMMEL_T3_CHIEF_TITLES ?? "Manage T3 Code Sync").split("\n").map((t) => t.trim()).filter(Boolean));
+    const counts: T3Counts = { total: 0, byProvider: {}, byRole: {}, byProviderRole: {} };
+    for (const r of db.query(COUNTS_QUERY).all(scope, scope) as CountRow[]) {
+      const driver = r.driver || "unknown", role = countRole(r, profiles, chiefTitles);
+      counts.total++;
+      counts.byProvider[driver] = (counts.byProvider[driver] ?? 0) + 1;
+      counts.byRole[role] = (counts.byRole[role] ?? 0) + 1;
+      const by = (counts.byProviderRole[driver] ??= {});
+      by[role] = (by[role] ?? 0) + 1;
+    }
+    return counts;
+  } catch { return null; }
+}
+
+const STORE_TTL_MS = 4_000, STORE_BUSY_MS = 3_000, STORE_KEEP = 4;
+type StoreRead = { rows: LineageRow[]; counts: T3Counts | null };
+type Store = { db: Database; ino: number; at: number; version: number | null; read: StoreRead | null; reads: number };
+const stores = new Map<string, Store>();
+function dropStore(file: string) {
+  try { stores.get(file)?.db.close(); } catch { }
+  stores.delete(file);
+}
+export function closeT3Stores(): void { for (const f of [...stores.keys()]) dropStore(f); }
+export function t3StoreStats(file: string): { inTransaction: boolean; reads: number; version: number | null } | null {
+  const s = stores.get(file);
+  return s ? { inTransaction: s.db.inTransaction, reads: s.reads, version: s.version } : null;
+}
+const projectOf = (opts: { script: string; env: Record<string, string | undefined> }) => {
+  const root = join(dirname(opts.script), "../..");
+  try { return opts.env.T3_SEND_PROJECT || realpathSync(root); } catch { return root; }
+};
+function projectScope(db: Database, project: string): string | null {
+  if (!project || !db.query("SELECT 1 FROM sqlite_master WHERE name = 'projection_projects'").get()) return null;
+  const ids = (db.query("SELECT project_id FROM projection_projects WHERE deleted_at IS NULL AND workspace_root = ?").all(project) as { project_id: string }[]).map((r) => r.project_id);
+  if (!ids.length) throw new Error("no project matches");
+  return JSON.stringify(ids);
+}
+function t3StoreOf(opts: { script: string; env: Record<string, string | undefined> }): StoreRead | null {
+  const file = t3StoreFile(opts.env);
+  if (!file) return null;
+  let ino = 0;
+  try { ino = statSync(file).ino; } catch { dropStore(file); return null; }
+  const ttl = opts.env.HIMMEL_FLEET_T3_DB_TTL_MS === undefined ? STORE_TTL_MS : Number(opts.env.HIMMEL_FLEET_T3_DB_TTL_MS) || 0;
+  let s = stores.get(file);
+  if (s && s.ino !== ino) { dropStore(file); s = undefined; }
+  try {
+    if (!s) {
+      const db = new Database(file, { readonly: true });
+      db.exec(`PRAGMA busy_timeout = ${STORE_BUSY_MS}`);
+      s = { db, ino, at: 0, version: null, read: null, reads: 0 };
+      stores.set(file, s);
+      while (stores.size > STORE_KEEP) dropStore(stores.keys().next().value!);
+    }
+    if (s.read && Date.now() - s.at < ttl) return s.read;
+    const db = s.db;
+    db.exec("BEGIN");
+    try {
+      const version = (db.query("PRAGMA data_version").get() as { data_version: number }).data_version;
+      if (!s.read || version !== s.version) {
+        const scope = projectScope(db, projectOf(opts));
+        s.read = { rows: db.query(LINEAGE_QUERY).all(scope, scope) as LineageRow[], counts: countsOf(db, scope, opts.env, join(dirname(opts.script), "../lanes/plugin-profiles.json")) };
+        s.version = version;
+        s.reads++;
+      }
+      s.at = Date.now();
+      return s.read;
+    } finally {
+      try { db.exec("COMMIT"); } catch { try { db.exec("ROLLBACK"); } catch { } }
+    }
+  } catch { dropStore(file); return null; }
+}
+
+function t3TreeOf(rows: LineageRow[], env: Record<string, string | undefined>, now: number, redact: (s: string) => string): T3Tree | null {
+  try {
     const ids = new Set(rows.map((r) => r.id));
     const parentOf = new Map(rows.map((r) => [r.id, r.parent && ids.has(r.parent) && r.parent !== r.id ? r.parent : null]));
     const parents = new Set([...parentOf.values()].filter((p): p is string => p !== null));
@@ -307,7 +412,7 @@ export function readT3Tree(env: Record<string, string | undefined>, now: number,
       };
     });
     return { chief: chief ? { id: chief.id, threadId: chief.threadId, doc: chief.doc } : null, nodes };
-  } catch { return null; } finally { db?.close(); }
+  } catch { return null; }
 }
 
 function t3ThreadsOfTree(tree: T3Tree, read: T3Read | null): T3Thread[] {
@@ -317,7 +422,212 @@ function t3ThreadsOfTree(tree: T3Tree, read: T3Read | null): T3Thread[] {
   }));
 }
 
-async function processOrphansOf(opts: { script: string; env: Record<string, string | undefined> }, live: Set<string> = new Set(), listing: Promise<string | null> = orphanListOf(opts), owned: Map<number, string | null> = new Map()): Promise<ProcessOrphan[] | null> {
+export type FsLike = { read(path: string): Promise<string>; list(path: string): Promise<string[]>; link(path: string): Promise<string>; mtime(path: string): Promise<number> };
+export const realFs: FsLike = {
+  read: (p) => readFile(p, "utf8"), list: (p) => readdir(p), link: (p) => readlink(p), mtime: (p) => stat(p).then((s) => s.mtimeMs),
+};
+export type OwnedDeps = {
+  platform: string; fs: FsLike; run: (cmd: string, args: string[]) => Promise<string | null>;
+  proc: string; userdata: string; appSlice: string;
+};
+export type OwnedThread = { id: string; worktree: string | null };
+export type OwnedPid = { pid: number; thread: string | null };
+export const runCmd = (cmd: string, args: string[]) => new Promise<string | null>((ok) => {
+  execFile(cmd, args, { timeout: 5_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => ok(err && (err.killed || err.signal || typeof err.code === "string") ? null : stdout || (err ? null : "")));
+});
+function ownedDepsOf(env: Record<string, string | undefined>): OwnedDeps {
+  const uid = process.getuid?.() ?? 0, store = t3StoreFile(env);
+  return {
+    platform: process.platform, fs: realFs, run: runCmd, proc: env.T3_PROC || "/proc",
+    userdata: env.T3_USERDATA || (store ? dirname(store) : ""),
+    appSlice: env.T3_CGROUP_APP_SLICE || `/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service/app.slice`,
+  };
+}
+
+const posInt = (x: unknown): number | null => {
+  const n = typeof x === "number" ? x : typeof x === "string" && /^\d+$/.test(x) ? Number(x) : NaN;
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+};
+const jqUri = (s: string) => [...Buffer.from(s)].map((b) => (/[A-Za-z0-9\-_.~]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0"))).join("");
+
+const SESSION_MISS_MS = 60_000, SESSION_LOGS = 24;
+const sessions = new Map<string, { at: number; thread: string | null }>();
+async function sessionThread(deps: OwnedDeps, sid: string, bare: OwnedThread[]): Promise<string | null> {
+  const key = `${deps.userdata}\0${sid}\0${bare.map((t) => t.id).sort().join(",")}`, hit = sessions.get(key);
+  if (hit && (hit.thread || Date.now() - hit.at < SESSION_MISS_MS)) return hit.thread;
+  let found: string | null = null;
+  const dir = join(deps.userdata, "logs", "provider");
+  const names = (await deps.fs.list(dir).catch(() => [] as string[])).filter((n) => /^events\..+\.log$/.test(n));
+  const dated = await Promise.all(names.map(async (n) => ({ n, at: await deps.fs.mtime(join(dir, n)).catch(() => 0) })));
+  const needle = `"sessionId":"${sid}"`;
+  for (const { n } of dated.sort((a, b) => b.at - a.at).slice(0, SESSION_LOGS)) {
+    let text = "";
+    try { text = await deps.fs.read(join(dir, n)); } catch { continue; }
+    if (!text.includes(needle)) continue;
+    const line = text.split("\n").find((l) => l.includes(needle) && l.includes(":thread:"));
+    if (!line) continue;
+    found = bare.find((t) => line.includes(`:thread:${jqUri(t.id)}:`))?.id ?? null;
+    if (found) break;
+  }
+  sessions.set(key, { at: Date.now(), thread: found });
+  return found;
+}
+
+type RegistryFile = { owner: { pid: number; start: string }; processes: { pid: number; start: string; thread: string | null }[] };
+async function registryOf(deps: OwnedDeps): Promise<RegistryFile[]> {
+  const out: RegistryFile[] = [];
+  const dir = join(deps.userdata, "provider-processes");
+  for (const name of (await deps.fs.list(dir).catch(() => [] as string[])).filter((n) => n.endsWith(".json")).sort()) {
+    let rec: any;
+    try { rec = JSON.parse(await deps.fs.read(join(dir, name))); } catch { continue; }
+    const owner = posInt(rec?.owner?.pid);
+    if (owner === null || typeof rec.owner.startTime !== "string") continue;
+    const processes: RegistryFile["processes"] = [];
+    for (const p of Array.isArray(rec.processes) ? rec.processes : []) {
+      const pid = posInt(p?.pid);
+      if (pid === null || typeof p.startTime !== "string") continue;
+      processes.push({ pid, start: p.startTime, thread: typeof p.threadId === "string" && p.threadId && !/[\s=]/.test(p.threadId) ? p.threadId : null });
+    }
+    out.push({ owner: { pid: owner, start: rec.owner.startTime }, processes });
+  }
+  return out;
+}
+
+async function cgroupScopes(deps: OwnedDeps): Promise<number[][]> {
+  const scopes: number[][] = [];
+  const walk = async (dir: string, agents: boolean, depth: number): Promise<void> => {
+    for (const n of await deps.fs.list(dir).catch(() => [] as string[])) {
+      if (agents && /^t3code-(?:claude|acp)-[^/]+\.scope$/.test(n)) {
+        const raw = await deps.fs.read(join(dir, n, "cgroup.procs")).catch(() => "");
+        scopes.push(raw.split("\n").flatMap((l) => (/^\d+$/.test(l.trim()) ? [Number(l.trim())] : [])));
+      } else if (depth < 4 && /^app-t3code[^/]*\.slice$/.test(n)) await walk(join(dir, n), agents || n.startsWith("app-t3code-agents"), depth + 1);
+    }
+  };
+  await walk(deps.appSlice, false, 0);
+  return scopes;
+}
+
+type Proc = { ppid: number; start: string; cmd: string[] };
+export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[]): Promise<OwnedPid[]> {
+  const linux = deps.platform !== "darwin";
+  const reg = await registryOf(deps);
+  const bare = threads.filter((t) => !t.worktree);
+
+  const table = new Map<number, Proc>();
+  const lookups = new Map<number, Promise<Proc | null>>();
+  let boot = "";
+  if (linux) boot = (await deps.fs.read(join(deps.proc, "sys/kernel/random/boot_id")).catch(() => "")).trim();
+  else {
+    const listing = await deps.run("ps", ["-axo", "pid=,ppid=,command="]);
+    if (listing === null) throw new Error("ps unavailable");
+    for (const l of listing.split("\n")) {
+      const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l);
+      if (m) table.set(Number(m[1]), { ppid: Number(m[2]), start: "", cmd: m[3].split(/\s+/) });
+    }
+  }
+  const procOf = (pid: number): Promise<Proc | null> => {
+    if (!linux) return Promise.resolve(table.get(pid) ?? null);
+    let p = lookups.get(pid);
+    if (!p) {
+      p = deps.fs.read(join(deps.proc, String(pid), "stat")).then((line) => {
+        const at = line.lastIndexOf(") ");
+        const rest = at < 0 ? [] : line.slice(at + 2).trim().split(" ");
+        return rest.length > 19 ? { ppid: Number(rest[1]), start: rest[19], cmd: [] } : null;
+      }, () => null);
+      lookups.set(pid, p);
+    }
+    return p;
+  };
+  const same = async (pid: number, stamp: string) => {
+    const p = await procOf(pid);
+    return !!p && (linux ? !!boot && !!p.start && stamp === `${boot}:${p.start}` : true);
+  };
+
+  const roots = new Set<number>(), tags = new Map<number, string>();
+  for (const f of reg) {
+    if (!(await same(f.owner.pid, f.owner.start))) continue;
+    for (const p of f.processes) if (await same(p.pid, p.start)) { roots.add(p.pid); if (p.thread) tags.set(p.pid, p.thread); }
+  }
+
+  const scopes = linux ? await cgroupScopes(deps) : [];
+  const owned = new Map<number, number>();
+  scopes.forEach((members, i) => { for (const pid of members) owned.set(pid, i); });
+  const outside = [...roots].filter((pid) => !owned.has(pid));
+  for (const pid of outside) owned.set(pid, -1);
+  if (outside.length) {
+    const kids = new Map<number, number[]>();
+    if (linux) {
+      const pids = (await deps.fs.list(deps.proc).catch(() => [] as string[])).flatMap((n) => (/^\d+$/.test(n) ? [Number(n)] : []));
+      await mapLimit(pids, 64, async (pid) => { const p = await procOf(pid); if (p) kids.set(p.ppid, [...(kids.get(p.ppid) ?? []), pid]); });
+    } else for (const [pid, p] of table) kids.set(p.ppid, [...(kids.get(p.ppid) ?? []), pid]);
+    const queue = [...outside];
+    for (let pid = queue.shift(); pid !== undefined; pid = queue.shift()) {
+      for (const kid of kids.get(pid) ?? []) if (!owned.has(kid)) { owned.set(kid, -1); queue.push(kid); }
+    }
+  }
+
+  const cwds = new Map<number, string>();
+  if (linux) await mapLimit([...owned.keys()], 32, async (pid) => { const c = await deps.fs.link(join(deps.proc, String(pid), "cwd")).catch(() => ""); if (c) cwds.set(pid, c); });
+  else if (owned.size) {
+    let cur = 0;
+    for (const l of (await deps.run("lsof", ["-a", "-d", "cwd", "-Fpn", "-p", [...owned.keys()].join(",")]) ?? "").split("\n")) {
+      if (l.startsWith("p")) cur = Number(l.slice(1));
+      else if (l.startsWith("n") && cur) cwds.set(cur, l.slice(1));
+    }
+  }
+  const ancestors = async (pid: number): Promise<number[]> => {
+    const out: number[] = [];
+    for (let cur: number | undefined = pid, n = 0; cur && n < 64; n++) { out.push(cur); cur = (await procOf(cur))?.ppid; }
+    return out;
+  };
+  const argvOf = async (pid: number): Promise<string[]> =>
+    linux ? (await deps.fs.read(join(deps.proc, String(pid), "cmdline")).catch(() => "")).split("\0") : table.get(pid)?.cmd ?? [];
+  const own = new Map<number, string | null>();
+  await mapLimit([...owned.keys()], 16, async (pid) => {
+    const chain = await ancestors(pid);
+    let thread: string | null = null;
+    for (const cur of chain) if (tags.has(cur)) { thread = tags.get(cur)!; break; }
+    const cwd = cwds.get(pid);
+    if (!thread && cwd) {
+      const hits = threads.filter((t) => t.worktree === cwd);
+      if (hits.length === 1) thread = hits[0].id;
+    }
+    if (!thread && bare.length) {
+      let sid = "";
+      for (const cur of chain) {
+        sid = (await argvOf(cur)).map((a) => /^--session-id=([0-9A-Za-z-]*)$/.exec(a)?.[1] ?? "").find(Boolean) ?? "";
+        if (sid) break;
+      }
+      if (sid) thread = await sessionThread(deps, sid, bare);
+    }
+    own.set(pid, thread);
+  });
+  const byScope = new Map<number, Set<string>>();
+  for (const [pid, scope] of owned) {
+    const t = own.get(pid);
+    if (scope >= 0 && t) byScope.set(scope, (byScope.get(scope) ?? new Set()).add(t));
+  }
+  return [...owned.keys()].sort((a, b) => a - b).map((pid) => {
+    const siblings = byScope.get(owned.get(pid)!);
+    return { pid, thread: own.get(pid) ?? (siblings?.size === 1 ? [...siblings][0] : null) };
+  });
+}
+
+const OWNED_TTL_MS = 4_000;
+const ownedCache = new Map<string, { at: number; rows: StoreRead; value: OwnedPid[] }>();
+type OwnedSeams = { platform?: string; fsx?: FsLike; run?: OwnedDeps["run"] };
+async function ownedOf(opts: { env: Record<string, string | undefined> } & OwnedSeams, store: StoreRead): Promise<T3Read> {
+  const deps = { ...ownedDepsOf(opts.env), ...(opts.platform ? { platform: opts.platform } : {}), ...(opts.fsx ? { fs: opts.fsx } : {}), ...(opts.run ? { run: opts.run } : {}) };
+  const ttl = opts.env.HIMMEL_FLEET_T3_DB_TTL_MS === undefined ? OWNED_TTL_MS : Number(opts.env.HIMMEL_FLEET_T3_DB_TTL_MS) || 0;
+  const key = `${deps.userdata}\0${deps.platform}\0${deps.proc}\0${deps.appSlice}`, hit = ownedCache.get(key);
+  if (hit && hit.rows === store && Date.now() - hit.at < ttl) return { threads: [], owned: hit.value };
+  let value: OwnedPid[] = hit?.value ?? [];
+  try { value = await ownedPids(deps, store.rows.map((r) => ({ id: r.id, worktree: r.worktree || null }))); } catch { }
+  ownedCache.set(key, { at: Date.now(), rows: store, value });
+  return { threads: [], owned: value };
+}
+
+async function processOrphansOf(opts: { script: string; env: Record<string, string | undefined>; platform?: string }, live: Set<string> = new Set(), listing: Promise<string | null> = orphanListOf(opts), owned: Map<number, string | null> = new Map()): Promise<ProcessOrphan[] | null> {
   const listed = await listing;
   if (listed === null) return null;
   return Promise.all(listed.split("\n").flatMap((l) => {
@@ -325,7 +635,7 @@ async function processOrphansOf(opts: { script: string; env: Record<string, stri
     const owner = m && plain(m[2]);
     return m && owner ? [{ pid: Number(m[1]), owner, ageMin: Number(m[3]) }] : [];
   }).map(async (p): Promise<ProcessOrphan> => {
-    if (await selfMatches(p.pid, opts.env)) return { ...p, kind: "stuck" };
+    if (await selfMatches(p.pid, opts.env, opts.platform)) return { ...p, kind: "stuck" };
     if (owned.has(p.pid)) return { ...p, kind: "t3", thread: owned.get(p.pid) ?? null };
     return { ...p, kind: live.has(p.owner) ? "wait" : "orphan" };
   }));
@@ -497,7 +807,7 @@ const RECORDED_LOCK = [/^- .*\b(?:lock|release-token)\b.*`[^`]+`/m, /release tok
 const roleOf = (name: string, doc: string): FleetRow["role"] =>
   /-(console|chief)$/.test(name) ? "console" : /(^|-)consult(-|$)/i.test(name) ? "consult" : /(^|-)judge(-|$)|(^|-)J\d+(-|$)/i.test(name) ? "judge" : doc ? "worker" : "interactive";
 
-export const CADENCE_IDS = ["pipeline", "qmd", "graphmap", "drift-fix", "upstream-watch", "security-audit", "doctor", "pull-cadence", "vault-stall", "rollup", "luna-fb"];
+export const CADENCE_IDS = ["pipeline", "qmd", "graphmap", "drift-fix", "upstream-watch", "security-audit", "doctor", "pull-cadence", "vault-stall", "rollup", "state-pulse", "luna-fb"];
 const CADENCE_NAME = new RegExp("^(" + CADENCE_IDS.join("|") + ")(?:-cadence|-[a-z]+)?$");
 export function cadenceOf(name: string, argv: string[]): string | null {
   const id = CADENCE_NAME.exec(name)?.[1];
@@ -566,11 +876,12 @@ async function fold(journal: string): Promise<Folded> {
   return out;
 }
 
-export async function readFleet(opts: { script: string; env: Record<string, string | undefined>; home: string; now: number; redact: (s: string) => string }): Promise<Fleet> {
-  const tree = readT3Tree(opts.env, opts.now, opts.redact);
-  const t3P = startEarly(t3Of(opts, tree ? 0 : undefined));
+export async function readFleet(opts: { script: string; env: Record<string, string | undefined>; home: string; now: number; redact: (s: string) => string } & OwnedSeams): Promise<Fleet> {
+  const store = t3StoreOf(opts);
+  const tree = store ? t3TreeOf(store.rows, opts.env, opts.now, opts.redact) : null;
+  const t3P = startEarly(store ? ownedOf(opts, store) : t3Of(opts));
   const t3List = (read: T3Read | null) => (tree ? t3ThreadsOfTree(tree, read) : t3ThreadsOf(read, opts.now, opts.redact));
-  const t3CountsP = startEarly(t3CountsOf(opts));
+  const t3CountsP = startEarly(store ? Promise.resolve(store.counts) : t3CountsOf(opts));
   const census = await runScript(opts.script, opts.env);
   const t3Read = async () => ({ read: await t3P, owned: new Map<number, string | null>((await t3P)?.owned.map((o) => [o.pid, o.thread]) ?? []) });
   const ttl = Number(opts.env.CODEX_USAGE_CACHE_TTL_SECONDS);
@@ -631,15 +942,16 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
     } catch { return null; }
   }));
   const seen = new Set<string>();
+  const procRoot = procRootOf(opts.env, opts.platform);
   const rows = await Promise.all(census.sessions.map(async (c): Promise<FleetRow | null> => {
     let launch: Record<string, string> = {};
-    try {
-      const env = (await readFile(join(opts.env.CLAUDE_SESSIONS_PROC || "/proc", c.pid, "environ"), "utf8")).split("\0");
+    if (procRoot) try {
+      const env = (await readFile(join(procRoot, c.pid, "environ"), "utf8")).split("\0");
       launch = Object.fromEntries(env.filter((v) => v.includes("=")).map((v) => { const i = v.indexOf("="); return [v.slice(0, i), v.slice(i + 1)]; }));
     } catch { }
     if (launch.CLAUDE_CONFIG_DIR) await registerConfigRoot(launch.CLAUDE_CONFIG_DIR);
     let argv: string[] = [];
-    try { argv = (await readFile(join(opts.env.CLAUDE_SESSIONS_PROC || "/proc", c.pid, "cmdline"), "utf8")).split("\0"); } catch { }
+    if (procRoot) try { argv = (await readFile(join(procRoot, c.pid, "cmdline"), "utf8")).split("\0"); } catch { }
     let rec: { sessionId?: unknown; status?: unknown; name?: unknown; startedAt?: unknown } = {};
     const configs = launch.CLAUDE_CONFIG_DIR ? [launch.CLAUDE_CONFIG_DIR] : [join(opts.home, ".claude"), join(opts.home, ".claude-codex")];
     for (const config of configs) {
@@ -685,7 +997,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
       lane, laneFrom, backendModel, marker: status || null, lastSeenAt: c.doc && doc ? docAt : null, prUrl: null, bus: NO_BUS, description: "",
       agents: subs.map((id) => ({ name: opts.redact(view!.agents[id]?.name ?? id).slice(0, 80), role: view!.agents[id]?.role ?? "subagent", state: agentState(view!, id) })),
       usage: finish(tally, { autocompact: c.autocompact ?? "", model: c.model, window: launch.CLAUDE_CODE_MAX_CONTEXT_TOKENS, priced: lane === "native" }), cloud: null,
-      cost: tally ? costRowOf({ ...ids, lane, tally, codexStart: codexStartOf(launch), codexNow: lane === "claudex" && !wrapped ? codex : null }) : null,
+      cost: tally ? costRowOf({ ...ids, lane, tally, codexStart: codexStartOf(launch), codexNow: null }) : null,
       eval: role === "worker" || role === "judge" ? evalRowOf({ ...ids, lane, rounds, view, doc }) : null,
       runtime: runtimeOf(rec.startedAt ?? c.startedAt, edges.get(c.doc)?.at ?? t0, doc, wrapped, opts.now, docAt),
     };

@@ -113,26 +113,22 @@ else
 fi
 
 echo ""
-echo "Test 5: tracked UPSTREAM.json ref equals the claude-obsidian marketplace pin and carries its wiki-lint hashes"
+echo "Test 5: tracked UPSTREAM.json stays frozen at the v3.1.0 ref and its recorded wiki-lint hashes"
 
-MARKETPLACE_JSON="$(cd "$TESTS_DIR/../../../.claude-plugin" && pwd)/marketplace.json"
 WANT_REF="v3.1.0"
 WANT_SKILL_SHA="9140db077b40082caab8c11c0b08ba522df20b6cb31ebaf5340af7a12e376859"
 WANT_AGENT_SHA="c28cc2312d70dc2735fc6c737069438a5757d9bd4b8bf52f991174654611bcea"
 if python -c "
 import json, sys
 up = json.load(open(sys.argv[1]))
-mk = json.load(open(sys.argv[2]))
-pin = next(p['source']['ref'] for p in mk['plugins'] if p['name'] == 'claude-obsidian')
-assert pin == sys.argv[3], 'marketplace pin %s' % pin
-assert up.get('ref') == pin, 'UPSTREAM.json ref %r vs pin %r' % (up.get('ref'), pin)
+assert up.get('ref') == sys.argv[2], 'UPSTREAM.json ref %r' % (up.get('ref'),)
 got = {f['path']: f['sha256'] for f in up['files']}
-assert got['skills/wiki-lint/SKILL.md'] == sys.argv[4], got['skills/wiki-lint/SKILL.md']
-assert got['agents/wiki-lint.md'] == sys.argv[5], got['agents/wiki-lint.md']
-" "$UPSTREAM_JSON" "$MARKETPLACE_JSON" "$WANT_REF" "$WANT_SKILL_SHA" "$WANT_AGENT_SHA"; then
-  ok "UPSTREAM.json ref and hashes match the v3.1.0 marketplace pin"
+assert got['skills/wiki-lint/SKILL.md'] == sys.argv[3], got['skills/wiki-lint/SKILL.md']
+assert got['agents/wiki-lint.md'] == sys.argv[4], got['agents/wiki-lint.md']
+" "$UPSTREAM_JSON" "$WANT_REF" "$WANT_SKILL_SHA" "$WANT_AGENT_SHA"; then
+  ok "UPSTREAM.json stays frozen at the v3.1.0 ref and wiki-lint hashes"
 else
-  fail "UPSTREAM.json does not record the v3.1.0 wiki-lint files the marketplace pin installs"
+  fail "UPSTREAM.json no longer records the frozen v3.1.0 wiki-lint files"
 fi
 
 echo ""

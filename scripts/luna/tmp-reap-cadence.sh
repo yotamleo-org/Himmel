@@ -17,16 +17,49 @@ LOG="${TMP_REAP_CADENCE_LOG:-$(cadence_user_home)/.himmel/tmp-reap.log}"
 REAPER="$HIMMEL_ROOT/scripts/tmp-reap.sh"
 MINUTE=17
 
+MAX_REAP=5000
+LOCK="${TMP_REAP_CADENCE_LOCK:-$(himmel_tmp_home_root)/locks/tmp-reap-cadence.lock}"
+
 SUBCMD="${1:-}"
 [ $# -eq 0 ] || shift
 DRY_RUN=0
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --dry-run) DRY_RUN=1; shift ;;
-    *) echo "ERR tmp-reap-cadence: unknown argument: $1" >&2; exit 1 ;;
+if [ "$SUBCMD" = lock ]; then
+  [ "${1:-}" != -- ] || shift
+  [ $# -gt 0 ] || { echo "usage: tmp-reap-cadence.sh lock -- <command> [args]" >&2; exit 1; }
+else
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --dry-run) DRY_RUN=1; shift ;;
+      *) echo "ERR tmp-reap-cadence: unknown argument: $1" >&2; exit 1 ;;
+    esac
+  done
+fi
+case "$SUBCMD" in arm | status | disarm | lock) ;; *) echo "usage: tmp-reap-cadence.sh arm|status|disarm [--dry-run] | lock -- <command> [args]" >&2; exit 1 ;; esac
+
+cmd_lock() {
+  mkdir -p "$(dirname "$LOCK")" || exit 1
+  if [ -z "${TMP_REAP_CADENCE_NO_FLOCK:-}" ] && command -v flock >/dev/null 2>&1; then
+    exec 9>"$LOCK" || exit 1
+    # prim-ok: a try-lock that skips the tick; with_lock would queue every hourly run behind a long one
+    flock -n 9 || { echo "tmp-reap-cadence: a previous run holds $LOCK; skipping this run"; exit 0; }
+    "$@" 9>&-
+    exit $?
+  fi
+  # prim-ok: a kernel try-lock through perl for hosts without flock (macOS), freed when the run dies; with_lock would queue every hourly run behind a long one
+  command -v perl >/dev/null 2>&1 || { echo "ERR tmp-reap-cadence: neither flock nor perl is on PATH; refusing to run unlocked" >&2; exit 1; }
+  exec perl -e 'use Fcntl qw(:flock); $^F = 255; open(my $fh, ">>", shift) or exit 1; flock($fh, LOCK_EX | LOCK_NB) or do { print "tmp-reap-cadence: a previous run holds the lock; skipping this run\n"; exit 0 }; exec { $ARGV[0] } @ARGV or exit 126' "$LOCK" "$@"
+}
+
+priority_prefix() {
+  local os="${TMP_REAP_CADENCE_UNAME:-$(uname -s 2>/dev/null)}" nice_bin io_bin tp_bin
+  nice_bin="$(command -v nice 2>/dev/null)" || return 0
+  case "$os" in
+    Darwin)
+      if tp_bin="$(command -v taskpolicy 2>/dev/null)"; then printf '%q -b %q -n 19' "$tp_bin" "$nice_bin"; else printf '%q -n 19' "$nice_bin"; fi ;;
+    *)
+      if io_bin="$(command -v ionice 2>/dev/null)"; then printf '%q -c3 %q -n 19' "$io_bin" "$nice_bin"; else printf '%q -n 19' "$nice_bin"; fi ;;
   esac
-done
-case "$SUBCMD" in arm | status | disarm) ;; *) echo "usage: tmp-reap-cadence.sh arm|status|disarm [--dry-run]" >&2; exit 1 ;; esac
+}
 
 scratch_file() {
   local root
@@ -72,12 +105,13 @@ row_now() { printf '%s\n' "$CRON_TAB" | grep -E "# ${TASK}\$" | head -n 1 || tru
 dir_of() { local b; b="$(command -v "$1" 2>/dev/null)" || return 1; case "$b" in /*) dirname "$b" ;; *) return 1 ;; esac; }
 
 cmd_arm() {
-  local bash_bin jq_dir entry tab
+  local bash_bin jq_dir entry tab prefix
   command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR tmp-reap-cadence: crontab is not on PATH at arm time" >&2; exit 2; }
   bash_bin="$(command -v bash 2>/dev/null)" || { echo "ERR tmp-reap-cadence: bash is not on PATH at arm time" >&2; exit 2; }
   jq_dir="$(dir_of jq)" || { echo "ERR tmp-reap-cadence: jq is not on PATH at arm time; the reaper needs it" >&2; exit 2; }
-  case "$bash_bin$jq_dir$REAPER$LOG" in *%*) echo "ERR tmp-reap-cadence: a path holds a % that cron would read as a newline" >&2; exit 2 ;; esac
-  entry="$MINUTE * * * * PATH=$(printf '%q' "$jq_dir"):/usr/bin:/bin $(printf '%q' "$bash_bin") $(printf '%q' "$REAPER") --apply >$(printf '%q' "$LOG") 2>&1 # $TASK"
+  prefix="$(priority_prefix)"
+  case "$bash_bin$jq_dir$REAPER$LOG$prefix$HERE$LOCK" in *%*) echo "ERR tmp-reap-cadence: a path holds a % that cron would read as a newline" >&2; exit 2 ;; esac
+  entry="$MINUTE * * * * PATH=$(printf '%q' "$jq_dir"):/usr/bin:/bin $(printf '%q' "$bash_bin") $(printf '%q' "$HERE/tmp-reap-cadence.sh") lock -- ${prefix:+$prefix }$(printf '%q' "$bash_bin") $(printf '%q' "$REAPER") --apply --max-reap $MAX_REAP >$(printf '%q' "$LOG") 2>&1 # $TASK"
   cron_read
   if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY tmp-reap-cadence: would install the cron row: $entry"
@@ -93,7 +127,7 @@ cmd_arm() {
   { strip_row && printf '%s\n' "$entry"; } >"$tab" || { rm -f "$tab"; echo "ERR tmp-reap-cadence: could not build the new crontab; nothing was installed" >&2; exit 1; }
   cron_install "$tab" || exit 4
   cadence_prov_record "$TASK"
-  echo "tmp-reap-cadence: armed $TASK hourly at minute $MINUTE -> $REAPER --apply"
+  echo "tmp-reap-cadence: armed $TASK hourly at minute $MINUTE -> $REAPER --apply --max-reap $MAX_REAP (locked, idle priority)"
   echo "Disarm anytime with: bash scripts/luna/tmp-reap-cadence.sh disarm"
 }
 
@@ -134,4 +168,5 @@ case "$SUBCMD" in
   arm) cmd_arm ;;
   status) cmd_status ;;
   disarm) cmd_disarm ;;
+  lock) cmd_lock "$@" ;;
 esac

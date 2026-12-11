@@ -103,9 +103,9 @@ test('a registry without a lanes array yields no states', () => {
   assert.deepEqual(laneStates(null, ''), []);
 });
 
-test('remedyFor names the claudex-on-Linux fix verbatim', () => {
-  assert.equal(remedyFor('claudex'), 'bash scripts/setup/cli-proxy-lane.sh --status');
-  assert.equal(REMEDY_HINTS.claudex, 'bash scripts/setup/cli-proxy-lane.sh --status');
+test('no lane carries a remedy hint', () => {
+  assert.deepEqual(REMEDY_HINTS, {});
+  assert.equal(remedyFor('claudex'), undefined);
 });
 
 test('remedyFor a lane with no hint returns undefined', () => {
@@ -113,17 +113,17 @@ test('remedyFor a lane with no hint returns undefined', () => {
   assert.equal(remedyFor('sonnet'), undefined);
 });
 
-test('CLI: down lane with a hint prints the hint on stderr, not stdout, and the stdout line stays a clean two-token verdict', () => {
+test('CLI: a down lane prints a clean two-token verdict on stdout and no hint on stderr', () => {
   const dir = makeTmpDir('lane-readiness-');
   const registryPath = join(dir, 'lanes.json');
-  writeFileSync(registryPath, JSON.stringify({ lanes: [gated('claudex', 10), { id: 'sonnet' }] }));
+  writeFileSync(registryPath, JSON.stringify({ lanes: [gated('impl-fixture', 10), { id: 'sonnet' }] }));
   const result = spawnSync(process.execPath, [SCRIPT], {
     env: { ...process.env, LANES_REGISTRY: registryPath, HIMMEL_FLOW_RUNS_LEDGER: join(dir, 'no-such-ledger.jsonl') },
     encoding: 'utf8',
   });
   assert.equal(result.status, 0);
-  assert.equal(result.stdout, 'claudex down\nsonnet ready\n');
-  assert.match(result.stderr, /lane-readiness: claudex is down — remedy: bash scripts\/setup\/cli-proxy-lane\.sh --status/);
+  assert.equal(result.stdout, 'impl-fixture down\nsonnet ready\n');
+  assert.equal(result.stderr, '');
 });
 
 test('CLI: down lane with no registered hint prints nothing extra on stderr', () => {
@@ -136,18 +136,5 @@ test('CLI: down lane with no registered hint prints nothing extra on stderr', ()
   });
   assert.equal(result.status, 0);
   assert.equal(result.stdout, 'glm down\n');
-  assert.equal(result.stderr, '');
-});
-
-test('CLI: a ready lane never prints a remedy hint even if one is registered', () => {
-  const dir = makeTmpDir('lane-readiness-');
-  const registryPath = join(dir, 'lanes.json');
-  writeFileSync(registryPath, JSON.stringify({ lanes: [{ id: 'claudex' }] }));
-  const result = spawnSync(process.execPath, [SCRIPT], {
-    env: { ...process.env, LANES_REGISTRY: registryPath, HIMMEL_FLOW_RUNS_LEDGER: join(dir, 'no-such-ledger.jsonl') },
-    encoding: 'utf8',
-  });
-  assert.equal(result.status, 0);
-  assert.equal(result.stdout, 'claudex ready\n');
   assert.equal(result.stderr, '');
 });

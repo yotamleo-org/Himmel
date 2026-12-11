@@ -40,23 +40,6 @@ bash scripts/setup.sh
 
 Setup is idempotent — re-run safely after pulling.
 
-After setup, install the Obsidian markdown skill pack from inside Claude
-Code (setup prints the exact commands):
-
-```
-claude plugin marketplace add kepano/obsidian-skills
-claude plugin install obsidian@obsidian-skills
-```
-
-(`obsidian` is Steph Ango's skill pack, installed from its own upstream
-marketplace — luna-brain no longer mirrors it, because kepano publishes no
-tags and a bare-SHA pin is not installable. `claude-obsidian` ships via the
-**himmel** marketplace — install himmel to get it.)
-
-Optional: install `obsidian-second-brain` for PARA capture/daily/project
-skills. Operator-driven (3rd-party install.sh):
-<https://github.com/eugeniughelbur/obsidian-second-brain#install>
-
 Open your vault folder in Obsidian to start using the vault.
 
 To import historical sessions and learn how the capture → triage → synthesize
@@ -155,11 +138,6 @@ See `docs/contributing.md` for the full contribution workflow.
   guardrails patterns.
 - **luna** — personal vault. A copy of this template that has accumulated
   content. Stays private.
-- **obsidian-skills** (upstream, Steph Ango) — Obsidian Flavored
-  Markdown skill pack; installed from its own upstream marketplace
-  (`obsidian@obsidian-skills`).
-- **obsidian-second-brain** (upstream, eugeniughelbur) — optional
-  PARA capture plugin. Operator-installed via its native install.sh.
 
 ## License
 

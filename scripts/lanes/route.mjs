@@ -891,7 +891,6 @@ function parseBrief(path) {
 export function laneOfInstance(instance) {
   if (!present(instance)) return null;
   const v = String(instance).toLowerCase();
-  if (v === 'claudex' || v.startsWith('claudex_') || v.startsWith('claudex-')) return 'claudex';
   if (v === 'codex' || v.startsWith('codex_') || v.startsWith('codex-') || v === 'openai-codex' || v === 'openai_codex' || v === 'openai') return 'codex-t3';
   if (v === 'antigravity_chief' || v === 'antigravity-t3-chief') return 'antigravity-t3-chief';
   if (v === 'antigravity_design' || v.startsWith('antigravity_design_') || v === 'antigravity-t3-design') return 'antigravity-t3-design';

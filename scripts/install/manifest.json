@@ -551,6 +551,16 @@
       "offboard": "advise"
     },
     {
+      "id": "cadence-runs-state-pulse",
+      "kind": "scheduler",
+      "scopes": ["user"],
+      "profiles": ["core", "all"],
+      "deps": [],
+      "probe": {"type": "cadence-runs", "script": "scripts/observability/station-state-pulse.sh", "tasks": [{"task": "HIMMEL-StatePulse", "intervalHours": 0.25}]},
+      "removable": "full-offboard-only",
+      "offboard": "advise"
+    },
+    {
       "id": "luna-sources",
       "kind": "vault",
       "scopes": ["user"],

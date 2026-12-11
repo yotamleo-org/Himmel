@@ -110,7 +110,7 @@ assert "missing skillspector binary is unavailable (rc 3)" 3 "$rc"
 assert "unavailable tool writes no report" none "$r"
 env -u SKILLSPECTOR_PROVIDER SKILLSPECTOR_PROVIDER=ollama SKILLSPECTOR_BIN="$tmpdir/no-such-skillspector" \
     bash "$SUT" "$skill" "$tmpdir/r5b.json" 2>"$tmpdir/err"
-if grep -q 'git+https://github.com/NVIDIA/skillspector.git@d501c0d5035c2ed6385740a384d942bb05651fda' "$tmpdir/err" \
+if grep -q 'git+https://github.com/NVIDIA/skillspector.git@9af01233e8f77a83c230829787e243e56d5c24e7' "$tmpdir/err" \
     && grep -qi 'malicious' "$tmpdir/err" && grep -qi 'package index' "$tmpdir/err"; then r=github-only; else r=wrong; fi
 assert "the unavailable hint names the pinned NVIDIA GitHub source and warns about the PyPI name" github-only "$r"
 

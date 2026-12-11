@@ -118,7 +118,7 @@ export function readFreshToolRows(env, BunDatabase) {
     const key = JSON.stringify([...storeStamp(path), ...storeStamp(sourcePath)]);
     if (toolCache?.key === key && Date.now() < toolCache.expires) return toolCache.rows;
     tele = openTelemetryReader(env, BunDatabase);
-    if (!tele || get(tele, 'PRAGMA user_version').user_version !== 1) return null;
+    if (!tele || ![1, 2].includes(get(tele, 'PRAGMA user_version').user_version)) return null;
     tele.exec('PRAGMA busy_timeout=0; BEGIN');
     const cursor = get(tele, "SELECT * FROM ingest_cursors WHERE source='t3'");
     const swept = Date.parse(cursor?.swept_at);
@@ -137,4 +137,42 @@ export function readFreshToolRows(env, BunDatabase) {
     return mapped;
   } catch { return null; }
   finally { source?.close(); tele?.close(); }
+}
+
+export const JSONL_LEDGERS = { usage: 'usage-records', eval: 'eval-runs', hook: 'hook-runs' };
+const unavailable = reason => ({ available: false, reason });
+/** Read-only rollups from the telemetry store; never opens a missing DB and never scans a source JSONL file. */
+function readJsonlRollups(env, BunDatabase, domains, query) {
+  let tele;
+  try {
+    tele = openTelemetryReader(env, BunDatabase);
+    if (!tele) return unavailable('no-store');
+    if (get(tele, 'PRAGMA user_version').user_version !== 2) return unavailable('schema-v1');
+    tele.exec('PRAGMA busy_timeout=0; BEGIN');
+    for (const domain of domains) {
+      const cursor = get(tele, 'SELECT complete FROM jsonl_ingest_cursors WHERE ledger_id=?', JSONL_LEDGERS[domain]);
+      if (!cursor) return unavailable(`no-cursor:${JSONL_LEDGERS[domain]}`);
+      if (cursor.complete !== 1) return unavailable(`incomplete:${JSONL_LEDGERS[domain]}`);
+    }
+    const value = query(tele);
+    tele.exec('COMMIT');
+    return { available: true, ...value };
+  } catch (error) { return unavailable(`error:${error.message}`); }
+  finally { tele?.close(); }
+}
+export const readUsageTelemetry = (env = process.env, BunDatabase) => readJsonlRollups(env, BunDatabase, ['usage'], db => ({
+  daily: rows(db, 'SELECT * FROM usage_daily_rollups ORDER BY day,model,lane'),
+  phases: rows(db, 'SELECT * FROM usage_phase_rollups ORDER BY day,session,phase'),
+  tickets: rows(db, 'SELECT * FROM usage_ticket_rollups ORDER BY ticket')
+}));
+export const readEvalTelemetry = (env = process.env, BunDatabase) => readJsonlRollups(env, BunDatabase, ['eval'], db => ({
+  runs: rows(db, 'SELECT * FROM eval_run_rollups ORDER BY eval,confighash,day,status')
+}));
+export const readHookTelemetry = (env = process.env, BunDatabase) => readJsonlRollups(env, BunDatabase, ['hook'], db => ({
+  daily: rows(db, 'SELECT * FROM hook_daily_rollups ORDER BY day,event'),
+  incidents: rows(db, 'SELECT * FROM hook_incident_rollups ORDER BY day,member,outcome')
+}));
+export function readJsonlTelemetryRollups(env = process.env, BunDatabase) {
+  const parts = { usage: readUsageTelemetry(env, BunDatabase), eval: readEvalTelemetry(env, BunDatabase), hook: readHookTelemetry(env, BunDatabase) };
+  return { available: Object.values(parts).every(p => p.available), ...parts };
 }

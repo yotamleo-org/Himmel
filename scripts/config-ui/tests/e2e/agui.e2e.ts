@@ -407,13 +407,13 @@ test("orphans section, and a lane filter that narrows the page and is kept", asy
   await expect(page.locator(".top .meta")).toContainText("2 orphaned");
   await expect(page.locator("#fleet-sec-running")).not.toContainText(shortName(FLEET.worker.name));
 
-  const lane = page.getByRole("group", { name: "Filters" }).getByRole("button", { name: /^claudex/ });
+  const lane = page.getByRole("group", { name: "Filters" }).getByRole("button", { name: /^cloud/ });
   await lane.click();
   await expect(lane).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".top .meta")).toContainText("(filters on)");
   await expect(page.locator(".fleet .fleet-row:not(.finished)")).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("group", { name: "Filters" }).getByRole("button", { name: /^claudex/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("group", { name: "Filters" }).getByRole("button", { name: /^cloud/ })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "clear filters" }).click();
   await expect(page.locator(".fleet .fleet-row:not(.finished)")).toHaveCount(2);
 });
@@ -427,7 +427,7 @@ test("12. two-chief group headers, deep-linked page, and a row drill-in", async 
     const console = body.sessions.find((r: any) => r.name === FLEET.console.name);
     body.sessions.push({ ...console, name: other, console: other, predecessor: null });
     const child = body.sessions.find((r: any) => r.name === FLEET.idle.name);
-    Object.assign(child, { role: "worker", parent: other, console: other, lane: "claudex" });
+    Object.assign(child, { role: "worker", parent: other, console: other, lane: "cloud" });
     await route.fulfill({ response, json: body });
   });
   await page.goto(`${h.url}&console=${other}`);
@@ -627,13 +627,13 @@ test("17. a live successor chief links back to its predecessor's row, and the pr
   await expect(card(page, FLEET.console.name)).toBeFocused();
 });
 
-test("18. a claudex worker's cost-eq reads not priced", async ({ page }) => {
+test("18. an openrouter worker's cost-eq reads not priced", async ({ page }) => {
   h = await bootAgui("", { fleet: true });
   await page.route("**/api/agui/fleet", async (route) => {
     const response = await route.fetch();
     const body = await response.json();
     const worker = body.sessions.find((r: any) => r.name === FLEET.worker.name);
-    Object.assign(worker, { lane: "claudex", usage: { ...worker.usage, costEq: null } });
+    Object.assign(worker, { lane: "openrouter", usage: { ...worker.usage, costEq: null } });
     await route.fulfill({ response, json: body });
   });
   await page.goto(h.url);

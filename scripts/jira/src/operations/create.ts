@@ -18,6 +18,8 @@ import { createIssueLink } from '../commands/link.js';
 import { appendAdmission, assertAdmissionsWritable } from '../commands/admissions-ledger.js';
 import { checkIntakeGate } from '../commands/intake-gate.js';
 import { refuseTestJiraPost } from '../commands/release.js';
+import { fileArrival } from '../release/arrive.js';
+import { mechanismOf } from '../release/version-writes.js';
 import { isTestProject } from '../live-test-guard.js';
 import {
   BACKLOG_LABEL,
@@ -395,8 +397,12 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   if (rules) console.error(placementLine(key, rules));
   queueIntakeIfUnversioned(key, fields, title, intake, testProject);
 
-  const filedInto = (fields['fixVersions'] as Array<{ name: string }> | undefined)?.[0]?.name ?? null;
-  await runSteps(key, afterCreateSteps(options, key, title, { overrideReason: testProject ? undefined : overrideReason, admission, words, wordsInto: filedInto, rules }));
+  const filedAll = (fields['fixVersions'] as Array<{ name: string }> | undefined)?.map((v) => v.name) ?? [];
+  const filedInto = filedAll[0] ?? null;
+  await runSteps(key, afterCreateSteps(options, key, title, {
+    overrideReason: testProject ? undefined : overrideReason, admission, words, wordsInto: filedInto, rules,
+    arrival: { versions: filedAll, mechanism: mechanismOf(writer) },
+  }));
   return { disposition: 'created', key };
 }
 
@@ -439,6 +445,7 @@ function afterCreateSteps(
   o: {
     overrideReason?: string; admission?: Awaited<ReturnType<typeof checkIntakeGate>>;
     words?: VerifiedWords; wordsInto: string | null; rules?: RulesPlacement;
+    arrival: { versions: string[]; mechanism: string };
   },
 ): Step[] {
   const { overrideReason, admission, words, rules } = o;
@@ -472,6 +479,16 @@ function afterCreateSteps(
   }
   if (options.attach.length > 0) {
     steps.push(['attachment', async () => console.error(`  attachments: ${await uploadAll(key, options.attach)}`)]);
+  }
+  if (o.arrival.versions.length > 0) {
+    const arrival = o.arrival;
+    steps.push([`filing the arrival request (jira fix-version ${key} --add ${arrival.versions[0]})`, () => {
+      const lines = fileArrival(key, arrival.versions, {
+        mechanism: arrival.mechanism, ...(options.gate ? { gate: options.gate } : {}),
+        ...(overrideReason !== undefined ? { evidence: { chief_override: overrideReason } } : {}),
+      });
+      for (const line of lines) console.error(line);
+    }]);
   }
   return steps;
 }

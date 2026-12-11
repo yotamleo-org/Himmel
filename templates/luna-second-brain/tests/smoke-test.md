@@ -58,22 +58,6 @@ Setup complete.
 Step 2 prints nothing when the slug resolves; if it does not, the output ends
 with a `STILL MANUAL: USER_SLUG did not resolve` block.
 
-## Plugin install smoke (operator-driven, post-setup)
-
-From inside Claude Code, after `setup.sh` completes:
-
-```
-claude plugin marketplace add kepano/obsidian-skills
-claude plugin install obsidian@obsidian-skills
-```
-
-(`obsidian` is Steph Ango's skill pack, installed from its own upstream
-marketplace; `claude-obsidian` ships via the himmel marketplace.)
-
-Verify `claude plugin list` shows it installed. Run an obsidian skill
-(e.g. the `obsidian-markdown` skill) to confirm one demo skill
-operates end-to-end.
-
 ## Worktree isolation smoke
 
 `setup.sh` marks the vault single-writer (`.single-writer`), and the

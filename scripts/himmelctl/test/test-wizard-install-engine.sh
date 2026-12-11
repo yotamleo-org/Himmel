@@ -170,8 +170,8 @@ grep -q 'const FULL_PLUGIN_ENABLE = ' "$wizard" \
 grep -q "full-plugin-enable.json" "$wizard" \
   || fail "case g: bin.js must load the canonical full-plugin-enable.json"
 outG=$(jq -c '{count:(.plugins|length), unique:(.plugins|map(.spec)|unique|length), valid:(.plugins|all(.spec|type == "string" and length > 0))}' "$plugin_json")
-echo "$outG" | jq -e '.count == 13 and .unique == 13 and .valid == true' >/dev/null \
-  || fail "case g: full-plugin-enable.json must carry 13 unique valid plugin specs (got: $outG)"
+echo "$outG" | jq -e '.count == 12 and .unique == 12 and .valid == true' >/dev/null \
+  || fail "case g: full-plugin-enable.json must carry 12 unique valid plugin specs (got: $outG)"
 echo "ok: case g — bin.js loads the canonical full-plugin-enable.json; no inline duplicate remains"
 
 outH=$("$node_bin" -e "

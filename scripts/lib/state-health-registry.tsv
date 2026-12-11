@@ -1,2 +1,7 @@
-usage	active	1800	3600	~/.himmel/state/usage/build-checkpoint.json	usage	bash scripts/usage/usage-compute.sh --budget-seconds 90	-	station-sync
+usage	active	1800	3600	~/.himmel/state/usage/build-checkpoint.json	usage	bash scripts/usage/usage-compute.sh --budget-seconds 90	bash scripts/observability/station-state-pulse.sh run	station-sync
+station_sync	active	900	3600	~/.himmel/state/station-sync.state	station_sync	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse
+owe_spool	active	900	3600	-	owe_spool	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse
+chief_load	active	900	3600	-	chief_load	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse
+focus_state	active	900	3600	-	focus_state	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse
+board_json	active	900	3600	-	board_json	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse
 cache_health	scheduled	3600	5400	~/.himmel/state/cache-health/history.jsonl	cache_health	cache-health-cadence (cron :07)	-	cache-health-cadence

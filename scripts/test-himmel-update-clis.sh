@@ -102,7 +102,7 @@ export STUB_STATE="$STATE"
 RC=0
 run_only() {
     RC=0
-    OUT="$(cd "$CLONE" && PATH="$STUBS:/usr/bin:/bin" bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
+    OUT="$(cd "$CLONE" && PATH="${PATH_PRE:-}$STUBS:/usr/bin:/bin" bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
 }
 has() { grep -qE -- "$1" <<< "$OUT"; }
 
@@ -178,6 +178,45 @@ else
     assert_fail "BSD readlink → npm owner and upgrade: $OUT"
 fi
 rm -f "$STUBS/readlink"
+
+echo "codex CLI: a worker's codex-exec shim on PATH is skipped, the real install is judged"
+mkdir -p "$CLONE/scripts/codex" "$TMP/shimdir" || exit 1
+printf '#!/bin/sh\necho "codex-cli 9.9.9"\n' > "$CLONE/scripts/codex/codex-exec-shim.sh"
+chmod +x "$CLONE/scripts/codex/codex-exec-shim.sh"
+ln -s "$CLONE/scripts/codex/codex-exec-shim.sh" "$TMP/shimdir/codex"
+reset_state
+PATH_PRE="$TMP/shimdir:" run_only clis
+if [ "$RC" -eq 0 ] && has '^    codex +updated +0\.100\.0 -> 0\.200\.0' \
+    && grep -q 'install -g @openai/codex@latest' "$STATE/npm.log" 2>/dev/null; then
+    assert_pass "shim first on PATH: the real npm codex behind it is upgraded"
+else
+    assert_fail "shim first on PATH → real codex upgraded (rc=$RC): $OUT"
+fi
+
+reset_state
+CODEX_BIN="$TMP/shimdir/codex" PATH_PRE="$TMP/shimdir:" run_only clis
+if [ "$RC" -eq 0 ] && has '^    codex +updated +0\.100\.0 -> 0\.200\.0'; then
+    assert_pass "CODEX_BIN pointing at the shim falls through to the real codex"
+else
+    assert_fail "CODEX_BIN = shim → real codex upgraded (rc=$RC): $OUT"
+fi
+
+reset_state
+PATH_PRE="relative-dir:$TMP/shimdir:" run_only clis
+if [ "$RC" -eq 0 ] && has '^    codex +updated +0\.100\.0 -> 0\.200\.0'; then
+    assert_pass "a relative PATH entry before the shim does not stop the walk"
+else
+    assert_fail "relative PATH entry + shim → real codex upgraded (rc=$RC): $OUT"
+fi
+
+reset_state
+rm -f "$TMP/shimdir/codex"
+PATH_PRE="$TMP/shimdir:" run_only clis
+if [ "$RC" -eq 0 ] && has '^    codex +updated +0\.100\.0 -> 0\.200\.0'; then
+    assert_pass "no shim on PATH: behaviour unchanged (negative control)"
+else
+    assert_fail "no shim → unchanged npm upgrade (rc=$RC): $OUT"
+fi
 
 echo "claude CLI: held to the chief-launch floor and brought current"
 reset_state

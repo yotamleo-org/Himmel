@@ -25,7 +25,7 @@ serializes start/stop and sweeps stale pollers per instance; it cannot see a
 ## Typed privileged Telegram ops
 
 The delta-grant op is **off by default** and requires its individual name in
-`TELEGRAM_AUTO_ACTIONS`; `1`, `all`, `on` and `yes` never enable it. The legacy
+`TELEGRAM_AUTO_ACTIONS`; `1`, `all`, `on`, `yes` and `true` never enable it. The legacy
 launch op is retired and refuses regardless of configuration.
 Only a whole, typed, non-forwarded message from the allowlisted operator in
 an allowed chat enters the trusted bridge path. Captions, forwarded commands,
@@ -604,12 +604,13 @@ TELEGRAM_AUTO_ACTIONS=arm-resume,merge-public
 
 Rules worth knowing before you edit that line:
 
-- The op names are exactly `arm-resume`, `merge-public` and `restart`. Unknown tokens are
-  dropped, so `TELEGRAM_AUTO_ACTIONS=arm` enables **nothing**. The poller now
+- The ops this section covers are `arm-resume`, `merge-public` and `restart`; the
+  delta-grant and break-glass names above are also valid, and every explicit-only one must be
+  named. Unknown tokens are dropped, so `TELEGRAM_AUTO_ACTIONS=arm` enables **nothing**. The poller now
   logs a startup `WARNING: … enables NOTHING` naming the bad tokens (before
   that it was silent and indistinguishable from "off").
-- `=1`/`all`/`on`/`yes` enable the non-merge ops (`arm-resume` + `restart`)
-  but **never** `merge-public`. The
+- `=1`/`all`/`on`/`yes`/`true` enable the non-explicit ops (`arm-resume` + `restart`)
+  but **never** `merge-public`, the delta grant or a break-glass op. The
   public merge is `EXPLICIT_ONLY`. It must be named, so an operator running `=1`
   cannot silently inherit the capability.
 - `/mergepub` needs a **12+ hex** SHA (`[0-9a-f]{12,40}`). A 7-hex one fails the
@@ -954,6 +955,8 @@ under the same load before concluding the branch broke it. This family has a
 measured history of failing purely with ambient load.
 
 ## Files
+
+The core files. The directory also holds the route and guard modules (`auto-action.ts`/`.sh`, `break-glass.sh`, `chief-route.ts`, `triage.ts`, `lockdown.ts`, `profiles.ts`, `quota-gauge*.ts`, `launchd/`), most with a sibling `*.test.ts` or `test-*.sh`.
 
 | File | Role |
 |------|------|

@@ -13,7 +13,7 @@ const rows = [
   row("roadmap-chief", "console", "roadmap-chief"),
   row("project-chief", "console", "project-chief"),
   row("native-worker", "worker", "roadmap-chief"),
-  row("claudex-worker", "worker", "project-chief", { lane: "claudex" }),
+  row("openrouter-worker", "worker", "project-chief", { lane: "openrouter" }),
   row("judge", "judge", "project-chief"),
   row("wrapped-chief", "console", "wrapped-chief", { state: "wrapped", live: false, lock: "released" }),
   row("wrapped-parent-worker", "worker", "wrapped-chief"),
@@ -24,10 +24,10 @@ const rows = [
   row("wrapped-worker", "worker", "roadmap-chief", { state: "wrapped", live: false }),
 ];
 
-test("two console groups retain native, claudex and judge children; recent chiefs sort last", () => {
+test("two console groups retain native, openrouter and judge children; recent chiefs sort last", () => {
   const groups = (page as any).consoleGroups?.(rows);
   expect(groups?.map((g: any) => g.console.name)).toEqual(["project-chief", "roadmap-chief", "wrapped-chief"]);
-  expect(groups?.[0].rows.map((r: any) => r.name)).toEqual(["claudex-worker", "judge"]);
+  expect(groups?.[0].rows.map((r: any) => r.name)).toEqual(["openrouter-worker", "judge"]);
   expect(groups?.[1].rows.map((r: any) => r.name)).toEqual(["native-worker", "cloud-unattended", "wrapped-worker"]);
 });
 

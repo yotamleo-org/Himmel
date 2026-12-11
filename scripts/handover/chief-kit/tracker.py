@@ -2838,8 +2838,8 @@ function more(p){
  if(p[7]==2)u.appendChild(el("li",null,"Not in the plan: Jira puts it in "+V[p[3]]+"."));
  var lg=M.worker(p);if(lg)u.appendChild(el("li",null,"Worker "+lg[0]+" is on it; its last marker is "+lg[1]+(lg[2]?", PR "+lg[2]:"")+"."));
  m.appendChild(u);
- if(p[8]&&p[8].length){var n=el("ul");p[8].forEach(function(i){var x=D.N[i],pa=D.DR[x[0]]+"/"+x[1],a=el("a",null,x[2]);
-  a.href="obsidian://open?vault=luna&file="+encodeURIComponent(pa.replace(/\.md$/,""));a.title=pa;n.appendChild(add(el("li"),a))});
+ if(p[8]&&p[8].length){var n=el("ul");p[8].forEach(function(i){var x=D.N[i],pa=D.DR[x[0]]+"/"+x[1],a=el("span",null,x[2]);
+  a.title=pa;n.appendChild(add(el("li"),a))});
   add(m,el("p",null,"Vault notes that mention it:"),n)}
  return m}
 function strip(t){var s=el("div","strip");s.setAttribute("role","img");

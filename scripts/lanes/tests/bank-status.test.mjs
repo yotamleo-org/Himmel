@@ -339,7 +339,7 @@ test('the SHIPPED lanes.json stays guardable end-to-end against the reader contr
     assert.match(out, new RegExp(`^${lane} funded measured 5h used=12% free=88%; weekly used=34% free=66%$`, 'm'));
   }
   assert.doesNotMatch(out, /^glm /m);
-  for (const lane of ['claudex', 'codex-exec']) {
+  for (const lane of ['codex-exec']) {
     assert.match(out, new RegExp(`^${lane} funded measured weekly used=14% free=86% resets=${CODEX_RESETS_ISO}$`, 'm'));
   }
   assert.doesNotMatch(out, /^(haiku|sonnet|opus|fable|glm|claudex|codex-exec) (unknown|spent) /m);

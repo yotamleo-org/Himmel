@@ -237,7 +237,6 @@
         { "id": "scheduled-jobs", "name": "Scheduled jobs", "status": "shipped", "cadences": true, "detail": "<p>Recurring jobs on your system's scheduler (cron). You see a row only when its condition holds, and anything you decline is recorded as declined.</p>" },
         { "id": "vault-search-qmd", "name": "Vault search (qmd)", "status": "shipped", "plugin": "qmd@himmel", "detail": "<p>Local search over your vault. Re-indexing is its own job: arm only the pipeline and your search goes stale.</p>" },
         { "id": "clip-triage-obsidian-triage", "name": "Clip triage (obsidian-triage)", "status": "shipped", "plugin": "obsidian-triage@himmel", "detail": "<p><code>/triage-clips</code> summarizes and tags Web Clipper output in <code>Clippings/</code> and moves action items to today's daily note. <code>/synthesize-clips</code> finds patterns across clips.</p>" },
-        { "id": "obsidian-skills-claude-obsidian", "name": "Obsidian skills (claude-obsidian)", "status": "shipped", "plugin": "claude-obsidian@himmel", "detail": "<p>Comes from upstream, pinned to a release tag; not a himmel fork.</p>" },
         { "id": "note-graph-graphify", "name": "Note graph (graphify)", "status": "shipped", "plugin": "graphify@himmel", "detail": "<p>A map of how your notes link to each other, kept current once you arm the vault graph with <code>graphmap-cadence.sh arm --luna-only</code>.</p>" },
         { "id": "memory-compounding-memory-compound", "name": "Memory compounding: <code>/memory-compound</code>", "status": "shipped", "plugin": "himmel-ops@himmel", "detail": "<p>Claude Code keeps a memory index for each project and loads it into every session, within a fixed budget. When the index nears that budget, run <code>/memory-compound</code> in a session of its own. It moves the lasting lessons into vault notes, checks that qmd search finds them, and only then trims the index. The vault notes land on a branch for you to review and merge. It runs when you ask; there is no schedule.</p>" }
       ],
@@ -305,6 +304,7 @@
       { "id": "upstream-watch", "why": "A maintainer job that watches himmel's own upstream pull requests and issues; the installer hides it on a starter install." },
       { "id": "security-audit", "why": "An optional repository security-findings report, not a second-brain vault job; configure its existing scanner sources separately." },
       { "id": "rollup", "why": "A weekly Fleet Trends roll-up for people running several Claude sessions, not a second-brain vault job; it uses no model and stays off until you switch it on in Configure." },
+      { "id": "state-pulse", "why": "A station job that keeps himmel's own state files fresh for a chief fleet; not a second-brain vault job and not part of the trail." },
       { "id": "pull-cadence", "why": "A personal health-data connector, offered only when its own token is set; not part of the trail." }
     ]
   },

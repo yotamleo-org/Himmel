@@ -1680,8 +1680,6 @@ test('explicit instance profiles verify against their driver catalog', () => {
     const carbon = verify(instance, 'gemini-4-carbon');
     assert.deepEqual([carbon.ok, carbon.route.lane], [true, 'antigravity-t3'], instance);
   }
-  const claudex = verify('claudex', 'gpt-6.2-sol');
-  assert.deepEqual([claudex.ok, claudex.route.lane, claudex.route.provider], [true, 'claudex', 'openai-codex']);
   assert.equal(verify('openai-codex', 'gpt-6.2-sol').route.lane, 'codex-t3');
   assert.equal(verify('anthropic', 'claude-opus-5-5').ok, true);
   assert.equal(verify('claude_worker', 'claude-opus-5-5').ok, true);

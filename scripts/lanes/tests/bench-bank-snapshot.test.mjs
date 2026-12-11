@@ -20,8 +20,8 @@ function bankStatusLine(lane, guardState, detail) {
 }
 
 test('extractLaneWindowPct reads a single-window (codex weekly) reading', () => {
-  const output = bankStatusLine('claudex', 'funded', 'measured weekly used=14% free=86%');
-  assert.equal(extractLaneWindowPct(output, 'claudex', 'weekly'), 14);
+  const output = bankStatusLine('codex-exec', 'funded', 'measured weekly used=14% free=86%');
+  assert.equal(extractLaneWindowPct(output, 'codex-exec', 'weekly'), 14);
 });
 
 test('extractLaneWindowPct reads the right window out of a multi-window (claude) reading', () => {
@@ -94,7 +94,7 @@ test('evaluateDelta reports UNMEASURED when a reading is missing (never fabricat
 
 test('CLI: preflight proceeds (exit 0) when both banks are under threshold', () => {
   const output = [
-    bankStatusLine('claudex', 'funded', 'measured weekly used=10% free=90%'),
+    bankStatusLine('codex-exec', 'funded', 'measured weekly used=10% free=90%'),
     bankStatusLine('sonnet', 'funded', 'measured 5h used=5% free=95%; weekly used=20% free=80%'),
   ].join('\n');
   const out = execFileSync('node', [CORE, 'preflight'], { input: output, encoding: 'utf8' });
@@ -103,7 +103,7 @@ test('CLI: preflight proceeds (exit 0) when both banks are under threshold', () 
 
 test('CLI: preflight REFUSES (nonzero exit) when codex weekly breaches', () => {
   const output = [
-    bankStatusLine('claudex', 'funded', 'measured weekly used=85% free=15%'),
+    bankStatusLine('codex-exec', 'funded', 'measured weekly used=85% free=15%'),
     bankStatusLine('sonnet', 'funded', 'measured 5h used=5% free=95%; weekly used=20% free=80%'),
   ].join('\n');
   assert.throws(() => execFileSync('node', [CORE, 'preflight'], { input: output, encoding: 'utf8' }));
@@ -111,13 +111,13 @@ test('CLI: preflight REFUSES (nonzero exit) when codex weekly breaches', () => {
 
 test('CLI: snapshot writes a {codex,claude} JSON reading and delta applies the stale rule', () => {
   const dir = makeTmpDir('bench-bank-snapshot-cli-');
-  const preOut = bankStatusLine('claudex', 'funded', 'measured weekly used=10% free=90%');
+  const preOut = bankStatusLine('codex-exec', 'funded', 'measured weekly used=10% free=90%');
   const preFile = join(dir, 'pre.json');
   execFileSync('node', [CORE, 'snapshot', '--out', preFile], { input: preOut, encoding: 'utf8' });
   const pre = JSON.parse(readFileSync(preFile, 'utf8'));
   assert.equal(pre.codex.usedPct, 10);
 
-  const postOut = bankStatusLine('claudex', 'funded', 'measured weekly used=8% free=92%');
+  const postOut = bankStatusLine('codex-exec', 'funded', 'measured weekly used=8% free=92%');
   const postFile = join(dir, 'post.json');
   execFileSync('node', [CORE, 'snapshot', '--out', postFile], { input: postOut, encoding: 'utf8' });
 
