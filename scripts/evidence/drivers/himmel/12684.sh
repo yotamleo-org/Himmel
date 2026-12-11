@@ -25,7 +25,7 @@ JS
 cat >"$w/shim/systemd-run" <<'SH'
 #!/bin/sh
 w="$(dirname "$(dirname "$0")")"
-case " $* " in *" --user "*) case " $* " in *" --collect "*) printf '%s\n' "$*" | cut -c1-120 >"$w/unit.call" ;; esac ;; esac
+printf '%s\n' "$*" | cut -c1-120 >"$w/unit.call"
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --*) shift ;;
@@ -58,12 +58,13 @@ wait_done() {
     [ -e "$w/ingest.done" ] && echo yes || echo no
 }
 launched() { [ -s "$w/unit.call" ] && echo yes || echo no; }
+user_unit() { grep -q -e '--user' "$w/unit.call" 2>/dev/null && grep -q -e '--collect' "$w/unit.call" 2>/dev/null && echo yes || echo no; }
 
 bad=""
 echo "== 1. tick-shaped observe.sh inside a unit (INVOCATION_ID set)"
 tick_shaped_observe test
 u_rc=$?
-u_unit="$(launched)"
+u_unit="$(user_unit)"
 u_done="$(wait_done)"
 echo "   drain handed to a transient user unit: $u_unit"
 echo "   drain finished after the 2 s timeout: $u_done"

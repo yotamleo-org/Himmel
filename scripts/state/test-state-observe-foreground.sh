@@ -80,6 +80,8 @@ fi
 
 echo "# unit, systemd-run --user failing"
 tick_shaped_observe test shim
+rc=$?
+if [ "$rc" -eq 0 ]; then ok "fallback: observe.sh returned before the 2 s timeout"; else bad "fallback: observe.sh exited $rc"; fi
 if wait_done; then ok "fallback: the drain finished after the 2 s group timeout"; else bad "fallback: the drain did not finish after the 2 s group timeout"; fi
 if [ -s "$W/ingest.pgrp" ] && [ -s "$W/caller.pgrp" ] && [ "$(cat "$W/ingest.pgrp")" != "$(cat "$W/caller.pgrp")" ]; then ok "fallback: the drain ran outside the observer's process group"; else bad "fallback: the drain shared the observer's process group"; fi
 
