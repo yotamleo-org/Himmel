@@ -4,7 +4,7 @@
 #
 # Every plugin case runs the INSTALLED hooks.json command with CLAUDE_PLUGIN_ROOT
 # on a copy in a plugin-cache-shaped fixture config dir (as a real install has it)
-# and CLAUDE_PROJECT_DIR on a fixture repo that is in himmel scope (HIMMEL_REPO is its parent),
+# and CLAUDE_PROJECT_DIR on a fixture repo that is not himmel,
 # so a wiring that points at $CLAUDE_PROJECT_DIR/scripts/hooks/ (an --optional
 # no-op outside himmel) reads as allow and fails the deny rows.
 #

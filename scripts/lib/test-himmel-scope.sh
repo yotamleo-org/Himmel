@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Tests scripts/lib/himmel-scope.sh: the L1 word table, the L2 verbs (slice A) and the L4 source check.
-# Usage: bash scripts/lib/test-himmel-scope.sh   (SCOPE_SH="sh dash" picks the shells that run the lib)
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)

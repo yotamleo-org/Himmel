@@ -1,7 +1,5 @@
 #!/bin/sh
-# himmel-scope.sh: the one owner of "is this directory himmel scope" (strict POSIX sh; sourceable, dispatches only when run under its own name).
 # Usage: sh himmel-scope.sh scope <dir> [<primary>] | skip [NAME=VALUE] | primary-hooked [<primary>] | guard-skip <kind> <script>
-# N7: guard-chief-kill's foreign-repo fallback needs HIMMEL_REPO (unset, it fails closed); jq runs as HOME=/dev/null jq (no user library).
 
 _hs_canon() {
   (CDPATH='' cd -P "$1" 2>/dev/null && pwd -P)
