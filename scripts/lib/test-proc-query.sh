@@ -47,6 +47,7 @@ while [ "$(proc_cwd "$pid")" != "$sp" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n
 out="$(env -u HIMMEL_WORKER -u HIMMEL_CONSOLE_LEG STOP_WORKER_PROCESSES_ROOT="$TMP" bash "$HERE/../handover/chief-kit/stop-worker-processes.sh" "$sp" --live 2>&1)"
 check "stop-worker-processes ends the scratchpad's process" "${out##*$'\n'}" "matched=1 stopped=1 killed=0 remaining=0"
 wait "$pid" 2>/dev/null
+check "the process ended by TERM" "$?" 143
 pid=""
 
 if [ "$fails" -eq 0 ]; then echo "PASS - test-proc-query.sh"; exit 0; fi

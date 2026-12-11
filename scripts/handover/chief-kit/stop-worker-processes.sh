@@ -77,8 +77,7 @@ enroll() {
 }
 
 consider() {
-    local pid=$1 parent=$2 start=$3 cmdline=$4 cwd=$5 hit=0
-    pairs="$pairs $pid:$parent:$start"
+    local pid=$1 start=$2 cmdline=$3 cwd=$4 hit=0
     case $cmdline in *"$dir/"* | *"$phys/"*) hit=1 ;; esac
     case $cwd in "$dir" | "$dir"/* | "$phys" | "$phys"/*) hit=1 ;; esac
     [ "$hit" = 0 ] || enroll "$pid" "$start"
@@ -92,21 +91,24 @@ if proc_has_procfs; then
         fields=$(sed 's/.*) //' "$d/stat" 2>/dev/null)  # swallow-ok: a process that exited has no stat and reads as empty
         read -ra sf <<<"$fields"
         [ -n "${sf[19]:-}" ] && [ "${sf[0]}" != Z ] || continue
+        pairs="$pairs $pid:${sf[1]}:${sf[19]}"
         cmdline=$(tr '\0' ' ' <"$d/cmdline" 2>/dev/null) || continue  # swallow-ok: a process that exited mid-scan has no cmdline and is skipped
         cwd=$(readlink "$d/cwd" 2>/dev/null) || cwd=""  # swallow-ok: a process with no readable cwd matches on its command line only
-        consider "$pid" "${sf[1]}" "${sf[19]}" "$cmdline" "$cwd"
+        consider "$pid" "${sf[19]}" "$cmdline" "$cwd"
     done
 else
     uid=$(id -u)
-    cwds=$(lsof -a -u "$uid" -d cwd -Fpn 2>/dev/null | awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid "\t" substr($0, 2) }')  # swallow-ok: an empty list is refused on the next line
-    [ -n "$cwds" ] || { echo "stop-worker-processes: lsof lists no working directory" >&2; exit 4; }
-    table=$(LC_ALL=C TZ=UTC ps -axww -o pid=,ppid=,uid=,state=,lstart=,args=) || { echo "stop-worker-processes: ps cannot list processes" >&2; exit 4; }
+    table=$(LC_ALL=C TZ=UTC ps -axww -o pid=,ppid=,uid=,state=,lstart=,args=) && [ -n "$table" ] || { echo "stop-worker-processes: ps cannot list processes" >&2; exit 4; }
+    raw=$(lsof -a -u "$uid" -d cwd -Fpn 2>/dev/null) && [ -n "$raw" ] || { echo "stop-worker-processes: lsof cannot list working directories" >&2; exit 4; }  # swallow-ok: a failed or empty list exits 4 on this line
+    cwds=$(awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid "\t" substr($0, 2) }' <<<"$raw")
     while read -r pid parent owner state d1 d2 d3 d4 d5 cmdline; do
         case $skip in *" $pid "*) continue ;; esac
         [ "$owner" = "$uid" ] || continue
         case $state in Z*) continue ;; esac
         cwd=$(awk -F '\t' -v p="$pid" '$1 == p { print $2; exit }' <<<"$cwds")
-        consider "$pid" "$parent" "${d1}_${d2}_${d3}_${d4}_${d5}" "$cmdline" "$cwd"
+        start="${d1}_${d2}_${d3}_${d4}_${d5}"
+        pairs="$pairs $pid:$parent:$start"
+        consider "$pid" "$start" "$cmdline" "$cwd"
     done <<<"$table"
 fi
 
