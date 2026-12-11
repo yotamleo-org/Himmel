@@ -6,7 +6,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/test-t3.XXXXXX")" || exit 1
+mkdir -p "${TMPDIR:-$HOME/himmel_tmp}"
+TMP="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/test-t3.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 export HIMMEL_VERIFY_HOME="$TMP/verify"
 export HIMMEL_VERIFY_VBOX=/bin/false HIMMEL_VERIFY_LEASE=/dev/null VBOXMANAGE_PATH=/bin/false HIMMEL_VM_AR_LOCK_DIR="$TMP"
@@ -21,6 +22,7 @@ LIFE="$HERE/t3-lifecycle-vm.sh"
 inlib() { bash -c '. "$1"; snippet="$2"; shift 2; eval "$snippet"' _ "$LIFE" "$@"; }
 
 check "sourcing the lifecycle script runs nothing" test -z "$(inlib ':' 2>&1)"
+check "the clone-slot lock dir is read from vm-clone.sh" test -n "$(HIMMEL_VM_AR_LOCK_DIR="" inlib slot_lock_dir)"
 
 for p in scripts/himmelctl/bin.js scripts/install/uninstall-manifest.tsv scripts/machine-setup/install-plugins.sh scripts/uninstall.sh scripts/vm/upgrade-path-e2e.sh \
     scripts/lib/afk-sudo/install.sh macos/com.himmel.agent.plist scripts/x/himmel-ui.service scripts/lib/keyring-get.sh scripts/verify/t3-batch.sh; do

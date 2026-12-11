@@ -13,7 +13,7 @@ BASE_SNAPSHOT="${HIMMEL_VM_AR_SNAPSHOT:-suite-ready-v4}"
 VANILLA="${HIMMEL_VERIFY_VANILLA_SNAPSHOT:-vanilla}"
 TART_CAP=2
 CANARY_KEYS="JIRA_API_TOKEN ANTHROPIC_API_KEY OPENROUTER_API_KEY TELEGRAM_BOT_TOKEN GITHUB_TOKEN"
-GUEST_TREE="/var/tmp/himmel-t3"
+GUEST_TREE=""
 STAGE_TIMEOUT="${HIMMEL_T3_STAGE_TIMEOUT:-1800}"
 . "$REPO_ROOT/scripts/lib/prim.sh"
 
@@ -137,10 +137,17 @@ TART_CLONES=()
 TMP_DIRS=()
 STAGE_ROWS=()
 
+slot_lock_dir() {
+    local d="${HIMMEL_VM_AR_LOCK_DIR:-}"
+    [ -n "$d" ] || d="$(sed -n 's/.*HIMMEL_VM_AR_LOCK_DIR:-\([^}]*\)}.*/\1/p' "$VM_DIR/lib/vm-clone.sh" | head -n 1)"
+    [ -n "$d" ] && printf '%s\n' "$d"
+}
+
 lx_slot_lock() {
-    local lockfile
+    local lockfile dir
     case "$1" in himmel-ar-[0-9]*) ;; *) return 0 ;; esac
-    lockfile="${HIMMEL_VM_AR_LOCK_DIR:-/tmp}/himmel-vm-ar-${1#himmel-ar-}.lock"
+    dir="$(slot_lock_dir)" || { say "cannot read the clone-slot lock dir from vm-clone.sh"; return 1; }
+    lockfile="$dir/himmel-vm-ar-${1#himmel-ar-}.lock"
     exec {SLOT_FD}>"$lockfile" || return 1
     # prim-ok: non-blocking slot probe that keeps the fd for the whole run; with_lock only blocks inside a subshell
     flock -n "$SLOT_FD" || { exec {SLOT_FD}>&-; SLOT_FD=""; return 1; }
@@ -211,6 +218,13 @@ vexec() {
     fi
 }
 
+guest_tree_set() {
+    local h
+    # shellcheck disable=SC2016
+    h="$(vmux 'printf %s "$HOME"')" || return 1
+    case "$h" in /*) GUEST_TREE="$h/himmel-t3" ;; *) say "guest HOME is not absolute: '$h'"; return 1 ;; esac
+}
+
 lx_up() {
     mux_reset
     vbox_py 'vbox.power_off(sys.argv[1], graceful=False)' "$VM" || return 4
@@ -240,7 +254,7 @@ lx_bring_up() {
     fi
     lease take "$VM" || return 3
     LEASED=1
-    vmux true || { say "ssh to $VM failed"; return 4; }
+    guest_tree_set || { say "ssh to $VM failed"; return 4; }
     vmux "sudo -n date -u -s @$(date +%s) >/dev/null" || say "guest clock resync failed on $VM"
     if [ "$cut" -eq 1 ]; then
         vmux "timeout 180 systemctl is-system-running --wait >/dev/null 2>&1; true"
@@ -268,7 +282,8 @@ tt_bring_up() {
     VM="himmel-t3-$$"
     tart_bin clone "$HIMMEL_TART_VANILLA" "$VM" || return 4
     TART_CLONES+=("$VM")
-    tt_up "$VM"
+    tt_up "$VM" || return 4
+    guest_tree_set || return 4
 }
 
 checkpoint() {
@@ -347,20 +362,20 @@ put_canary() {
 seed_script() {
     cat <<'EOF'
 set -e
-mkdir -p "$HOME/.claude"
+mkdir -p "$HOME/.claude" "$HOME/.t3-harness"
 echo "adopter file: install and uninstall must not touch it" >"$HOME/t3-adopter-keep.txt"
 f="$HOME/.claude/settings.json"
 [ -f "$f" ] || echo '{}' >"$f"
 jq '.env.T3_ADOPTER_CANARY = "keep" | .permissions.allow = (((.permissions.allow // []) + ["Bash(t3-adopter-canary:*)"]) | unique)' "$f" >"$f.t3"
 mv "$f.t3" "$f"
-jq -S . "$f" >/var/tmp/t3-seed-settings.json
+jq -S . "$f" >"$HOME/.t3-harness/seed-settings.json"
 EOF
 }
 
 seed_adopter() { vexec "$(seed_script)"; }
 
 # shellcheck disable=SC2016
-seed_settings_kept() { vexec 'diff <(jq -S . "$HOME/.claude/settings.json") /var/tmp/t3-seed-settings.json'; }
+seed_settings_kept() { vexec 'diff <(jq -S . "$HOME/.claude/settings.json") "$HOME/.t3-harness/seed-settings.json"'; }
 
 row() { STAGE_ROWS+=("$1:$2"); }
 
@@ -382,11 +397,14 @@ run_stage() {
 inventory() { timed "inventory-$1" inventory_run "$@"; }
 
 inventory_run() {
-    local label="$1" dest="$2"
+    local label="$1" dest="$2" out
     mkdir -p "$dest"
-    vmux "cat > /var/tmp/t3-inventory.sh" <"$VM_DIR/lib/inventory.sh" || return 1
-    vexec "bash /var/tmp/t3-inventory.sh $label >/dev/null" || return 1
-    vmux "tar -C /tmp -cf - inv-$label" | tar -x -C "$dest"
+    # shellcheck disable=SC2016
+    out="$(sed -n 's/^out=\(.*\)\$label$/\1/p' "$VM_DIR/lib/inventory.sh")"
+    [ -n "$out" ] || { say "cannot read the inventory output path from inventory.sh"; return 1; }
+    vmux "mkdir -p .t3-harness && cat >.t3-harness/inventory.sh" <"$VM_DIR/lib/inventory.sh" || return 1
+    vexec "bash \$HOME/.t3-harness/inventory.sh $label >/dev/null" || return 1
+    vmux "tar -C ${out%/*} -cf - ${out##*/}$label" | tar -x -C "$dest"
 }
 
 inv_offenders() {
@@ -543,7 +561,7 @@ t3_main() {
     [ -n "$from" ] || from="$(git -C "$repo" merge-base "$head" origin/main 2>/dev/null || echo "$head")"
     from="$(git -C "$repo" rev-parse "$from" 2>/dev/null)" || { say "cannot resolve --from"; return 2; }
     if [ "$dry" -eq 1 ]; then
-        tmp="$(mktemp "${TMPDIR:-/tmp}/t3-canary.XXXXXX")" || return 4
+        tmp="$(mktemp "${TMPDIR:-$HOME/himmel_tmp}/t3-canary.XXXXXX")" || return 4
         { canary_env_gen "$tmp" && canary_env_check "$tmp"; } || { rm -f "$tmp"; return 4; }
         rm -f "$tmp"
         printf 'platform=%s path=%s head=%s base=%s\n' "$platform" "$path" "$head" "$from"
