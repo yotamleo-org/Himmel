@@ -771,17 +771,17 @@ if [ -n "$DNOOP" ]; then
 fi
 
 if [ "$VERIFY_ROUTE" -eq 1 ]; then
-    case "$SESSION" in
-        t3:*) ;;
-        *) echo "write-verdict: --verify-route checks a T3 judge's verdict: pass --thread-id <the judge's T3 thread>; nothing written" >&2; exit 2 ;;
-    esac
-    if [ "$PRBIND" -eq 1 ] || [ -n "$DNOOP" ] || [ "$LANE" -eq 1 ]; then
-        echo "write-verdict: --verify-route checks a judged verdict, not --bind, --delta-noop or --lane; nothing written" >&2
-        exit 2
-    fi
     if [ "$ANSWER" = NO-GO ]; then
         echo "write-verdict: --verify-route ignored on a NO-GO (a veto is written whatever its provenance)" >&2
     else
+        case "$SESSION" in
+            t3:*) ;;
+            *) echo "write-verdict: --verify-route checks a T3 judge's verdict: pass --thread-id <the judge's T3 thread>; nothing written" >&2; exit 2 ;;
+        esac
+        if [ "$PRBIND" -eq 1 ] || [ -n "$DNOOP" ] || [ "$LANE" -eq 1 ]; then
+            echo "write-verdict: --verify-route checks a judged verdict, not --bind, --delta-noop or --lane; nothing written" >&2
+            exit 2
+        fi
         if [ "$ROUTE_ID" = none ]; then
             echo "write-verdict: a T3 judge GO needs --route-id <the route the judge was launched under>; nothing written" >&2
             exit 2

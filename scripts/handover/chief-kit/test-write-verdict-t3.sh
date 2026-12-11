@@ -130,7 +130,7 @@ bash "$LAUNCH_RECORD" w1 bare antigravity-t3 judge "t3:judge-gem-1" gemini-4-car
 out="$(wv w1 GO "$SHA_CODEX" judge-gem-1 antigravity gemini-4-carbon "$R1" --verify-route)"; rc=$?
 check "1. a verified T3 Antigravity GO is written (rc 0)" "$rc" 0
 v1="$(written w1)"
-check "1. ...and the verdict file exists" "${v1##*/}" judge.md
+check "1. ...and the verdict file exists" "$([ -f "$v1" ] && echo "${v1##*/}" || echo "$v1")" judge.md
 check_trust w1 "$SHA_CODEX" 101 >/dev/null 2>&1; rc=$?
 check "1. ...and go_trust_verdict (go.sh --trust-reviewed) accepts it" "$rc" 0
 has "1. ...the signed header carries the route id" "$(cat "$(written w1)")" "route_id: $R1"
@@ -183,7 +183,7 @@ check "5. ...and nothing is written" "$(none_written w5)" none
 out="$(wv w7 NO-GO "$SHA_CODEX" judge-codex-5 codex gpt-6.2-sol "$R5" --verify-route)"; rc=$?
 check "7. a same-family NO-GO is still written (rc 0)" "$rc" 0
 v7="$(written w7)"
-check "7. ...and the veto file exists" "${v7##*/}" judge.md
+check "7. ...and the veto file exists" "$([ -f "$v7" ] && echo "${v7##*/}" || echo "$v7")" judge.md
 
 jd="$(jdir judge-gem-1)" || exit 1
 printf 'checked diff at %s\n' "$SHA_CODEX" > "$jd/ev-w8.md"
@@ -191,6 +191,12 @@ out="$(cd "$FX" && CLAUDE_CODE_SESSION_ID=01234567-0123-0123-0123-0123456789ab b
 check "8. --verify-route with no T3 thread is refused (rc 2)" "$rc" 2
 has "8. ...naming the flag" "$out" "--verify-route checks a T3 judge's verdict"
 check "8. ...and nothing is written" "$(none_written w8)" none
+
+printf 'class: other\nclass-reason: test veto\n\nchecked diff at %s\n' "$SHA_CODEX" > "$jd/ev-w8b.md"
+out="$(cd "$FX" && CLAUDE_CODE_SESSION_ID=01234567-0123-0123-0123-0123456789ab bash "$WRITE_VERDICT" w8b NO-GO "$SHA_CODEX" --pr 101 --branch feat/codex-work --evidence-file "$jd/ev-w8b.md" --model gemini-4-carbon --effort high --verify-route 2>&1)"; rc=$?
+check "8b. a NO-GO with --verify-route and no T3 thread is still written (rc 0)" "$rc" 0
+v8b="$(written w8b)"
+check "8b. ...and the veto file exists" "$([ -f "$v8b" ] && echo "${v8b##*/}" || echo "$v8b")" judge.md
 
 out="$(wv w9 GO "$SHA_CODEX" judge-codex-5 codex gpt-6.2-sol "$R5")"; rc=$?
 check "9. without --verify-route a same-family GO is still written (go.sh stays the authority)" "$rc" 0
