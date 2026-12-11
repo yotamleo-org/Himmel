@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# macos.sh — ALPHA macOS installer for the himmel auto-arm chain, plus the uv + bun toolchain (unvalidated on real macOS).
+# macos.sh — ALPHA macOS installer for the himmel auto-arm chain, plus the brew dev toolchain (git node jq python bash coreutils shfmt shellcheck gitleaks gh) and uv + bun.
+# --toolchain-only: install just the brew toolchain, uv and bun, then exit (non-zero if any of them failed).
 set -euo pipefail
 
 HIMMEL_PATH="${HIMMEL_PATH:-$(cd "$(dirname "$0")/../.." && pwd)}"
 CLAUDE_DIR="${CLAUDE_DIR:-$HOME/.claude}"
 SETTINGS="$CLAUDE_DIR/settings.json"
 
-TOTAL_STEPS=9
+TOOLCHAIN_ONLY=0
+[ "${1:-}" = "--toolchain-only" ] && TOOLCHAIN_ONLY=1
+TOTAL_STEPS=10
+[ "$TOOLCHAIN_ONLY" -eq 1 ] && TOTAL_STEPS=3
 STEP=0
 FAILURES=()
 step() {
@@ -45,7 +49,7 @@ require_min_version() {
 
 echo "════════════════════════════════════════"
 echo "himmel macOS installer — *** ALPHA (unvalidated) ***"
-echo "  Assumes git / node / Claude CLI / himmel clone already installed."
+echo "  Assumes the Claude CLI and a himmel clone are already installed."
 echo "  Please validate auto-arm fires, uv/bun resolve, and file an issue if not."
 echo "════════════════════════════════════════"
 
@@ -61,6 +65,16 @@ step "Verify Homebrew is present (installs uv + bun below)"
     false
   fi
 } || fail_nonfatal "Homebrew not found — uv/bun install skipped"
+
+step "Install the dev toolchain via Homebrew (git node jq python bash coreutils shfmt shellcheck gitleaks gh)"
+{
+  if [ "$HAVE_BREW" -eq 1 ]; then
+    brew install git node jq python bash coreutils shfmt shellcheck gitleaks gh
+  else
+    echo "  skipped: Homebrew not found (see previous step) — install the tools with Homebrew and re-run." >&2
+    false
+  fi
+} || fail_nonfatal "install dev toolchain"
 
 step "Install uv + uvx via Homebrew (graphify hard dependency)"
 {
@@ -86,6 +100,12 @@ step "Install bun via Homebrew (qmd fork updater + jira CLI hard dependency)"
     false
   fi
 } || fail_nonfatal "install bun"
+
+if [ "$TOOLCHAIN_ONLY" -eq 1 ]; then
+  [ ${#FAILURES[@]} -eq 0 ] || { printf '%s\n' "${FAILURES[@]}" >&2; exit 1; }
+  echo "toolchain installed."
+  exit 0
+fi
 
 step "Wire the himmel statusline (the cap trigger)"
 {
