@@ -146,7 +146,7 @@
 #       branch or public-origin protection) while a required check that
 #       restarted at the merge call was awaited.
 #   13  cannot resolve the PR, its head SHA, or a well-formed metadata line
-#       (six pipe-joined fields incl. the head branch), or cannot read the
+#       (seven pipe-joined fields incl. the head branch), or cannot read the
 #       pre-merge policy — refused
 #   14  check-ci gate not green (unresolved threads / red CI / changes requested),
 #       including checks still pending after 3 deadline rounds, or the PR no
@@ -658,8 +658,8 @@ meta_err=$(mktemp "${TMPDIR:-/tmp}/mog-pr-meta.XXXXXX") || {
     audit "REFUSED reason=pr-query-failed selector=${selector:-<cwd-branch>}"
     exit 13
 }
-meta=$(GH_READ_QUIET=1 gh_pr_view --json state,url,number,headRefOid,baseRefName,headRefName \
-        --jq '"\(.state)|\(.url)|\(.number)|\(.headRefOid)|\(.baseRefName)|\(.headRefName)"' 2>"$meta_err") || meta_rc=$?
+meta=$(GH_READ_QUIET=1 gh_pr_view --json state,url,number,headRefOid,baseRefName,isCrossRepository,headRefName \
+        --jq '"\(.state)|\(.url)|\(.number)|\(.headRefOid)|\(.baseRefName)|\(.isCrossRepository)|\(.headRefName)"' 2>"$meta_err") || meta_rc=$?
 meta_diag=""
 [ "$meta_rc" -eq 0 ] || meta_diag="$meta$(cat "$meta_err")"
 rm -f "$meta_err"
@@ -678,7 +678,8 @@ pr_state=${meta%%|*}; _rest=${meta#*|}
 pr_url=${_rest%%|*}; _rest=${_rest#*|}
 pr_num=${_rest%%|*}; _rest=${_rest#*|}
 sha=${_rest%%|*}; _rest=${_rest#*|}
-pr_base=${_rest%%|*}; head_branch=${_rest#*|}
+pr_base=${_rest%%|*}; _rest=${_rest#*|}
+pr_cross=${_rest%%|*}; head_branch=${_rest#*|}
 _jira_breadcrumb() {
     local repo_root="$1" key="$2" issue_json="$3" text="$4" status
     status=$(printf '%s' "$issue_json" | node -e '
@@ -763,9 +764,12 @@ if [ -z "$sha" ]; then
 fi
 
 meta_shape_ok=0
-case "$meta" in *'|'*'|'*'|'*'|'*'|'*) meta_shape_ok=1 ;; esac
+meta_seps=${meta//[!|]/}
+if [ "${#meta_seps}" -eq 6 ]; then
+    case "$pr_cross" in true|false) meta_shape_ok=1 ;; esac
+fi
 if [ "$meta_shape_ok" -ne 1 ] || [ -z "$head_branch" ]; then
-    echo "merge-on-green: PR metadata line is malformed (expected six pipe-joined fields, got '$meta') — cannot certify a merge target. Re-run." >&2
+    echo "merge-on-green: PR metadata line is malformed (expected seven pipe-joined fields, got '$meta') — cannot certify a merge target. Re-run." >&2
     audit "REFUSED reason=malformed-meta repo=$nwo pr=#$pr_num"
     exit 13
 fi
@@ -1351,6 +1355,55 @@ _restart_row() {
     status_event event=merge-restart key="$MERGE_INTENT_KEY" pr="$pr_num" head="$sha" result="$1" polls="$RESTART_POLLS_RUN" checks="$RESTART_NAMES" || true
 }
 
+_anchor_origin_nwo() {
+    local url
+    case "$nwo" in ''|*/*/*|*[!A-Za-z0-9._/-]*) return 1 ;; */*) ;; *) return 1 ;; esac
+    url=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$himmel_repo" config --local --get remote.origin.url) || return 1
+    url=${url%/}; url=${url%.git}
+    case "$url" in
+        https://github.com/*) url=${url#https://github.com/} ;;
+        ssh://git@github.com/*) url=${url#ssh://git@github.com/} ;;
+        git@github.com:*) url=${url#git@github.com:} ;;
+        *) return 1 ;;
+    esac
+    case "$url" in ''|*/*/*|*[!A-Za-z0-9._/-]*) return 1 ;; */*) ;; *) return 1 ;; esac
+    printf '%s' "$url" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+}
+sr_other_repo() {
+    local o
+    o=$(_anchor_origin_nwo) || return 1
+    [ "$o" != "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]
+}
+sr_same_repo() {
+    local o
+    o=$(_anchor_origin_nwo) || return 1
+    [ "$o" = "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]
+}
+_recheck_head() {
+    local ns="$1" errf="$2" pull="$3" fb="" br="" got fmt
+    rh_audit="head_ref=pull" rh_msg="" rh_detail=""
+    [ "$pull" != "$sha" ] || return 0
+    if [ "$pr_cross" != false ]; then fb="cross-repo"
+    elif ! sr_same_repo; then fb="other-repo"
+    else
+        fmt=$(git -C "$himmel_repo" check-ref-format --branch "$head_branch" 2>&1) || fmt=""
+        if [ -z "$fmt" ] || [ "$fmt" != "$head_branch" ]; then fb="bad-ref-name"
+        elif ! git -C "$himmel_repo" fetch --no-tags --quiet origin "+refs/heads/$head_branch:$ns/head" >/dev/null 2>"$errf"; then fb="fetch-failed"
+        else
+            got=$(git -C "$himmel_repo" rev-parse --verify --quiet "$ns/head^{commit}") || got=""
+            [ "$got" = "$sha" ] || { fb="branch-mismatch"; br="$got"; }
+        fi
+    fi
+    if [ -n "$fb" ]; then
+        rh_msg="PR #$pr_num's head on origin is ${pull:0:12}, not the certified ${sha:0:12}, so the recheck would not judge the head being merged"
+        rh_detail="phase=head-moved fetched=$pull fallback=$fb${br:+ branch=$br}"
+        return 1
+    fi
+    rh_audit="head_ref=branch pull=$pull"
+    echo "merge-on-green: $4: refs/pull/$pr_num/head is stale at ${pull:0:12}; PR #$pr_num's head ${sha:0:12} taken from refs/heads/$head_branch" >&2
+    return 0
+}
+
 bp_ns="refs/himmel-mog-bump/$pr_num"
 bp_tmp=""
 bp_cleanup() {
@@ -1388,7 +1441,8 @@ if [ -n "$bp_hit" ] || [ "${bp_nlines:-0}" -ge 3000 ]; then
     bp_base=$(git -C "$himmel_repo" rev-parse --verify --quiet "$bp_ns/base^{commit}" 2>/dev/null) || bp_base=""
     bp_head=$(git -C "$himmel_repo" rev-parse --verify --quiet "$bp_ns/head^{commit}" 2>/dev/null) || bp_head=""
     { [ -n "$bp_base" ] && [ -n "$bp_head" ]; } || bump_refuse "the fetched base or PR head does not resolve to a commit" "phase=resolve"
-    [ "$bp_head" = "$sha" ] || bump_refuse "PR #$pr_num's head on origin is ${bp_head:0:12}, not the certified ${sha:0:12}, so the recheck would not judge the head being merged" "phase=head-moved fetched=$bp_head"
+    _recheck_head "$bp_ns" "$bp_tmp/fetch-branch.err" "$bp_head" "plugin-bump gate" || bump_refuse "$rh_msg" "$rh_detail"
+    bp_head=$sha
     mkdir -p "$bp_tmp/checker/scripts/lib" "$bp_tmp/work" || bump_refuse "cannot lay out the scratch checker" "phase=scratch"
     for bp_blob in scripts/check-plugin-drift.sh scripts/lib/vm-mode.sh; do
         git -C "$himmel_repo" show "$bp_base:$bp_blob" > "$bp_tmp/checker/$bp_blob" 2>/dev/null \
@@ -1426,7 +1480,7 @@ if [ -n "$bp_hit" ] || [ "${bp_nlines:-0}" -ge 3000 ]; then
             || bp_equal="$bp_equal${bp_equal:+,}$bp_p@$bp_v"
     done <<<"$bp_out"
     bp_cleanup
-    audit "PLUGIN-BUMP ok repo=$nwo pr=#$pr_num sha=$sha base=$bp_base${bp_equal:+ equal=$bp_equal}"
+    audit "PLUGIN-BUMP ok repo=$nwo pr=#$pr_num sha=$sha base=$bp_base${bp_equal:+ equal=$bp_equal} $rh_audit"
 fi
 }
 _plugin_bump_gate
@@ -1474,20 +1528,6 @@ sr_run() {
     fi
     return 0
 }
-sr_other_repo() {
-    local url
-    case "$nwo" in ''|*/*/*|*[!A-Za-z0-9._/-]*) return 1 ;; */*) ;; *) return 1 ;; esac
-    url=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$himmel_repo" config --local --get remote.origin.url) || return 1
-    url=${url%/}; url=${url%.git}
-    case "$url" in
-        https://github.com/*) url=${url#https://github.com/} ;;
-        ssh://git@github.com/*) url=${url#ssh://git@github.com/} ;;
-        git@github.com:*) url=${url#git@github.com:} ;;
-        *) return 1 ;;
-    esac
-    case "$url" in ''|*/*/*|*[!A-Za-z0-9._/-]*) return 1 ;; */*) ;; *) return 1 ;; esac
-    [ "$(printf '%s' "$url" | LC_ALL=C tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]
-}
 if [ "${MERGE_STATIC_RECHECK:-1}" = "0" ]; then
     echo "merge-on-green: static re-check is OFF (MERGE_STATIC_RECHECK=0)." >&2
     audit "STATIC-RECHECK off repo=$nwo pr=#$pr_num sha=$sha"
@@ -1505,7 +1545,8 @@ else
     sr_base=$(git -C "$himmel_repo" rev-parse --verify --quiet "$sr_ns/base^{commit}") || sr_base=""
     sr_head=$(git -C "$himmel_repo" rev-parse --verify --quiet "$sr_ns/head^{commit}") || sr_head=""
     { [ -n "$sr_base" ] && [ -n "$sr_head" ]; } || static_refuse "the fetched base or PR head does not resolve to a commit" "phase=resolve"
-    [ "$sr_head" = "$sha" ] || static_refuse "PR #$pr_num's head on origin is ${sr_head:0:12}, not the certified ${sha:0:12}, so the recheck would not judge the head being merged" "phase=head-moved fetched=$sr_head"
+    _recheck_head "$sr_ns" "$sr_tmp/fetch-branch.err" "$sr_head" "static re-check" || static_refuse "$rh_msg" "$rh_detail"
+    sr_head=$sha
     sr_gc=$(git -C "$himmel_repo" rev-parse --path-format=absolute --git-common-dir) || sr_gc=""
     sr_ok=0
     if [ -n "$sr_gc" ] && mkdir -p "$sr_tmp/work" && sr_git init -q >/dev/null 2>&1 \
@@ -1518,7 +1559,7 @@ else
     if [ "$sr_mt_rc" -eq 1 ]; then
         sr_secs=$((SECONDS - sr_t0))
         echo "merge-on-green: static re-check skipped — PR #$pr_num does not merge cleanly into ${sr_base:0:12}; the behind-main path decides (${sr_secs}s)." >&2
-        audit "STATIC-RECHECK skipped reason=conflict repo=$nwo pr=#$pr_num sha=$sha base=$sr_base secs=$sr_secs"
+        audit "STATIC-RECHECK skipped reason=conflict repo=$nwo pr=#$pr_num sha=$sha base=$sr_base secs=$sr_secs $rh_audit"
         sr_cleanup
     else
         [ "$sr_mt_rc" -eq 0 ] || static_refuse "git merge-tree failed (exit $sr_mt_rc): $(head -c 300 "$sr_tmp/merge-tree.err")" "phase=merge-tree rc=$sr_mt_rc"
@@ -1563,7 +1604,7 @@ else
             static_refuse "the merge of PR #$pr_num into ${sr_base:0:12} fails: ${sr_failed//,/, }$sr_detail" "phase=check failed=$sr_failed base=$sr_base secs=$sr_secs"
         fi
         echo "merge-on-green: static re-check passed on the merge of PR #$pr_num into ${sr_base:0:12} in ${sr_secs}s${sr_skipped:+ (skipped: $sr_skipped)}." >&2
-        audit "STATIC-RECHECK ok repo=$nwo pr=#$pr_num sha=$sha base=$sr_base secs=$sr_secs${sr_skipped:+ skipped=$sr_skipped}"
+        audit "STATIC-RECHECK ok repo=$nwo pr=#$pr_num sha=$sha base=$sr_base secs=$sr_secs${sr_skipped:+ skipped=$sr_skipped} $rh_audit"
         sr_cleanup
     fi
 fi

@@ -1637,7 +1637,8 @@ test('judge family constraints hold without lane discovery and conflicting pins 
   assert.ok(excluded.model);
   assert.notEqual(excluded.provider, 'anthropic');
   assert.equal(judge('--provider', 'anthropic', '--exclude-family', 'anthropic').refusal, 'kind-mismatch');
-  assert.equal(judge('--provider', 'openai-codex', '--exclude-family', 'anthropic').provider, 'openai-codex');
+  assert.equal(judge('--provider', 'openai-codex', '--exclude-family', 'anthropic').refusal, 'no-model-for-class');
+  assert.equal(judge('--provider', 'google-antigravity', '--exclude-family', 'anthropic').provider, 'google-antigravity');
   const nativeOnly = { ...REGISTRY, lanes: REGISTRY.lanes.filter(lane => lane.class === 'claude-tier') };
   const noAlternative = decideWith(loadTable(), { lanes: null }, { kind: 'judge', phase: 'first', delta_class: 'trust', head: 'abc1234', exclude_family: 'anthropic' }, nativeOnly);
   assert.equal(noAlternative.refusal, 'no-model-for-class');
@@ -1726,8 +1727,7 @@ test('named-lane selection and cross-lane verification preserve provider pins an
   assert.equal(excludedJudgeBad.route.refusal, 'no-lane');
 
   const excludedJudgeCodex = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'anthropic', '--instance', 'codex', '--model', 'gpt-6.2-sol', '--effort', 'high'], env));
-  assert.equal(excludedJudgeCodex.ok, true);
-  assert.equal(excludedJudgeCodex.route.provider, 'openai-codex');
+  assert.equal(excludedJudgeCodex.ok, false);
 
   const excludedJudgeAgy = out(helperCli(['--route-line', 'ROUTE: judge first trust abc1234', '--exclude-family', 'anthropic', '--instance', 'antigravity', '--model', 'gemini-4-neon', '--effort', 'high'], env));
   assert.equal(excludedJudgeAgy.ok, true);

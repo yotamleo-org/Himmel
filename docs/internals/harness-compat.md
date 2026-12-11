@@ -924,7 +924,7 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | afk-shift | `.claude/commands/afk-shift.md` | no | no | claude-only (claude-tool): fans out one Agent-tool subagent per ticket; manual-only |
 | backlog-reconcile | `.claude/commands/backlog-reconcile.md` | yes | no | an operator job |
 | check-ci | `.claude/commands/check-ci.md` | yes | no | listing room; workers run `scripts/check-ci.sh` from the preface |
-| chief | `.claude/commands/chief.md` | no | no | claude-only (chief-role): a chief console runs only under Claude Code |
+| chief | `.claude/commands/chief.md` | no | no | claude-only (chief-role): a chief runs only under Claude Code |
 | claude-md-audit | `.claude/commands/claude-md-audit.md` | no | no | claude-only (claude-tool): runs a Claude Code plugin skill through the Skill tool |
 | clean | `.claude/commands/clean.md` | yes | yes | manual-only |
 | clean-garden | `.claude/commands/clean_garden.md` | yes | yes |  |

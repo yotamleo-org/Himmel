@@ -135,6 +135,7 @@ while i < n:
             more.append(squeeze(lines[i])); i += 1; incont = False
     j = i
     last_bare = False
+    prose = False
     for _ in range(n + 1):
         k = j
         while k < n and not lines[k].strip():
@@ -150,6 +151,13 @@ while i < n:
             continue
         c = cmd(l, bool(cur) and not last_bare, gap)
         if c is None:
+            if not prose and not cur and not groups:
+                k2 = k + 1
+                while k2 < n and not lines[k2].strip():
+                    k2 += 1
+                if k2 < n and (lines[k2].lstrip().startswith("```") or bang.match(lines[k2]) or span.match(lines[k2])):
+                    prose = True; more.append(squeeze(l)); j = k + 1
+                    continue
             break
         if not (bang.match(l) or span.match(l) or re.match(r"^(?: {4}|\t)[ \t]*\S", l)):
             if cur:

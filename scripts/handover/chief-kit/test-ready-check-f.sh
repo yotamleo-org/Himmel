@@ -1421,6 +1421,100 @@ notcontains "RC19-10: an --only 7 run prints no item-19 line" "$OUT" "19. intera
 check "RC19-10: and makes no helper call" "$(wc -l < "$RC19_CALLS" | tr -d ' ')" "0"
 check "RC19-10: and writes no gate-log line" "$([ -e "$RC19_GLOG" ] && echo present || echo absent)" "absent"
 
+EV25_MIR="$tmp/ev25-mirror"
+EV25_LOG="$tmp/ev25-comments.log"
+EV25_COMMENTS="$tmp/ev25-comments.json"
+EV25_NEXT="$tmp/bin/gh"
+mkdir -p "$EV25_MIR" "$tmp/ev25bin"
+printf '## Proof\n\nRun the suite and read the output.\n' > "$EV25_MIR/$KP-100.md"
+printf '## Proof\n\nEvidence: none — macOS-only keychain path\n' > "$EV25_MIR/$KP-101.md"
+printf '## Proof\n\nEvidence: none — macOS-only keychain path\nEvidence: before-after\n' > "$EV25_MIR/$KP-103.md"
+cat > "$tmp/ev25bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+    "api repos/"*"/issues/"*"/comments"*)
+        echo "$*" >> "$EV25_LOG"
+        [ -z "${EV25_RL:-}" ] || { echo "GraphQL: API rate limit already exceeded for user ID 1. (RATE_LIMIT)" >&2; exit 1; }
+        cat "$EV25_COMMENTS"; exit 0 ;;
+esac
+exec "$EV25_NEXT" "$@"
+STUB
+chmod +x "$tmp/ev25bin/gh"
+EV25_SHA256=$(printf '%064d' 7)
+ev25_comments() {
+    jq -n --arg b "$(printf 'before and after\n[manifest.json](u) sha256 \140%s\140\n\n<!-- himmel:evidence-%s -->\n' "$EV25_SHA256" "$SHA")" --arg a "$1" \
+        '[{author_association:$a,html_url:"https://example.invalid/c/1",body:$b}]' > "$EV25_COMMENTS"
+}
+ev25() {
+    local rc=0
+    : > "$EV25_LOG"
+    out="$(PATH="$tmp/ev25bin:$PATH" EV25_LOG="$EV25_LOG" EV25_COMMENTS="$EV25_COMMENTS" EV25_NEXT="$EV25_NEXT" RUN_JIRA_MIRROR="$EV25_MIR" run 2>&1)" || rc=$?
+    ev25_rc=$rc
+    ev25_line=$(grep -F ' 25. ' <<< "$out" || true)
+}
+ev25_reads() { wc -l < "$EV25_LOG" | tr -d ' '; }
+
+reset_stubs
+printf '[]\n' > "$EV25_COMMENTS"
+ev25
+check "25 (a): a behaviour path with no marker FAILs" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted before/after evidence for head ${SHA:0:12}"
+contains "25 (a): and READY-CHECK FAIL" "$out" "READY-CHECK FAIL"
+check "25 (a): one comment read" "$(ev25_reads)" "1"
+ev25_comments MEMBER
+ev25
+check "25 (b): a trusted marker passes" "$ev25_line" "[PASS] 25. evidence: ok https://example.invalid/c/1"
+ev25_comments NONE
+ev25
+contains "25 (b): an untrusted author FAILs" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted"
+STUB_FILES="docs/x.md" ev25
+check "25 (c): docs-only is exempt" "$ev25_line" "[PASS] 25. evidence: not required (exempt: docs/test/chore only)"
+check "25 (c): and no comment read" "$(ev25_reads)" "0"
+STUB_FILES="docs/x.md" STUB_RENAMES="docs/x.md scripts/x/run.sh" ev25
+contains "25 (c): a rename out of a behaviour path still needs evidence" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted"
+STUB_PR_TITLE="feat(x): [$KP-101] thing" ev25
+check "25 (d): the opt-out line passes" "$ev25_line" "[PASS] 25. evidence: not required (opt-out: macOS-only keychain path)"
+check "25 (d): and no comment read" "$(ev25_reads)" "0"
+printf '## Proof\n\nEvidence: before-after\n' > "$EV25_MIR/$KP-104.md"
+chmod 000 "$EV25_MIR/$KP-104.md"
+if [ ! -r "$EV25_MIR/$KP-104.md" ]; then
+    STUB_FILES="docs/x.md" STUB_PR_TITLE="feat(x): [$KP-104] thing" ev25
+    check "25 (e): a mirror that cannot be read FAILs, never exempt" "$ev25_line" "[FAIL] 25. evidence: unread ($KP-104: cannot read the Proof section of its jira mirror)"
+fi
+chmod 600 "$EV25_MIR/$KP-104.md"
+STUB_PR_TITLE="feat(x): [$KP-198] thing" ev25
+check "25 (e): a missing mirror file FAILs" "$ev25_line" "[FAIL] 25. evidence: unread ($KP-198 jira mirror)"
+check "25 (e): and no comment read" "$(ev25_reads)" "0"
+EV25_RL=1 ev25
+check "25 (f): a refused comment read is exit 2" "$ev25_rc" "2"
+contains "25 (f): the quota line" "$out" "QUOTA-PAUSE"
+notcontains "25 (f): and no 25 row" "$out" "[FAIL] 25."
+RUN_MODE=only7 ev25
+check "25 (g): --only 7 prints no 25 line" "$ev25_line" ""
+STUB_PR_TITLE="feat(x): [$KP-103] thing" ev25
+check "25 (h): conflicting Evidence lines FAIL" "$ev25_line" "[FAIL] 25. evidence: unreadable input ($KP-103: conflicting Evidence lines)"
+for ev25_f in AGENTS.md scripts/hooks/initiative-runbook.md; do
+    printf '[]\n' > "$EV25_COMMENTS"
+    STUB_FILES="$ev25_f" ev25
+    contains "25 (i): $ev25_f alone needs evidence" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted"
+done
+for ev25_f in package.json requirements.txt; do
+    STUB_AUTHOR=app/dependabot STUB_FILES="$ev25_f" STUB_PR_TITLE='chore(deps): bump x from 1.0.0 to 1.0.1' ev25
+    check "25 (j): a Dependabot $ev25_f PR is exempt" "$ev25_line" "[PASS] 25. evidence: not required (exempt: dependency-only PR)"
+    check "25 (j): and no comment read" "$(ev25_reads)" "0"
+done
+STUB_FILES=package.json STUB_PR_TITLE='chore(deps): bump x from 1.0.0 to 1.0.1' ev25
+check "25 (j): the same keyless PR by another author FAILs" "$ev25_line" "[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])"
+STUB_PR_TITLE='chore: tidy with no key' ev25
+check "25 (k): a keyless title FAILs" "$ev25_line" "[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])"
+STUB_PR_TITLE="feat(x): [$KP-101] [$KP-100] thing" ev25
+contains "25 (l): the stricter second key requires evidence" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted"
+ev25_comments MEMBER
+STUB_PR_TITLE="feat(x): [$KP-101] [$KP-100] thing" ev25
+check "25 (l): with a trusted marker it passes" "$ev25_line" "[PASS] 25. evidence: ok https://example.invalid/c/1"
+STUB_PR_TITLE="feat(x): [$KP-101] [$KP-199] thing" ev25
+check "25 (l): the second key's missing mirror FAILs" "$ev25_line" "[FAIL] 25. evidence: unread ($KP-199 jira mirror)"
+check "25 (l): and no comment read" "$(ev25_reads)" "0"
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
     echo "ALL PASS"
