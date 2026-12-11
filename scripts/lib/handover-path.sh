@@ -246,7 +246,7 @@ _hp_ascii_lower() {
 
 _arm_cache_dir_gc() {
     local _stale _entry _looks_ours _aged
-    _aged=$(find "${TMPDIR:-${HOME:-.}/himmel_tmp}" -maxdepth 1 -name 'arm-resume-cache.*' -type d -mmin +1440 2>/dev/null) || _aged=""
+    _aged=$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'arm-resume-cache.*' -type d -mmin +1440 2>/dev/null) || _aged=""
     [ -n "$_aged" ] || return 0
     while IFS= read -r _stale; do
         [ -n "$_stale" ] || continue
@@ -266,7 +266,7 @@ _arm_cache_dir_gc() {
         done
         [ "$_looks_ours" -eq 1 ] || continue
         case "$_stale" in
-            "${TMPDIR:-${HOME:-.}/himmel_tmp}"/arm-resume-cache.*) ;;
+            "${TMPDIR:-/tmp}"/arm-resume-cache.*) ;;
             *) continue ;;
         esac
         [ -n "$(find "$_stale" -maxdepth 0 -mmin +1440 2>/dev/null)" ] || continue
@@ -279,7 +279,7 @@ _arm_cache_dir_usable() {
 
 _arm_cache_dir_gc_rate_limited() {
     local _st _stamp _tmp _last="" _mt _age
-    _tmp="${TMPDIR:-${HOME:-.}/himmel_tmp}"
+    _tmp="${TMPDIR:-/tmp}"
     [ -n "${HOME:-}" ] || { _arm_cache_dir_gc || true; return 0; }
     _st="${HOME:-}/.himmel/state"
     _stamp="$_st/arm-resume-cache-gc.stamp"
@@ -310,8 +310,13 @@ _arm_cache_dir_ensure() {
     _arm_cache_dir_usable && return 0
     [ "${BASH_SUBSHELL:-0}" -eq 0 ] || return 0
     _arm_cache_dir_gc_rate_limited || true
-    # prim-ok: on the hook hot path, where sourcing prim.sh would add a process to every hook; the arm-resume-cache. prefix is reaped by _arm_cache_dir_gc
-    _ARM_CACHE_DIR=$(mktemp -d "${TMPDIR:-${HOME:-.}/himmel_tmp}/arm-resume-cache.XXXXXX" 2>/dev/null) || _ARM_CACHE_DIR=""
+    if [ -n "${TMPDIR:-}" ]; then
+        # prim-ok: on the hook hot path, where sourcing prim.sh would add a process to every hook; the arm-resume-cache. prefix is reaped by _arm_cache_dir_gc
+        _ARM_CACHE_DIR=$(mktemp -d "${TMPDIR%/}/arm-resume-cache.XXXXXX" 2>/dev/null) || _ARM_CACHE_DIR=""
+    else
+        # prim-ok: on the hook hot path, where sourcing prim.sh would add a process to every hook; the arm-resume-cache. prefix is reaped by _arm_cache_dir_gc
+        _ARM_CACHE_DIR=$(mktemp -d -t arm-resume-cache.XXXXXX 2>/dev/null) || _ARM_CACHE_DIR=""
+    fi
     export _ARM_CACHE_DIR
     return 0
 }
