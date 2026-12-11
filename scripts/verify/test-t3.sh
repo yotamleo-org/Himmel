@@ -162,11 +162,11 @@ for d in vanilla uninstalled; do
     : >"$INV/inv-$d/sys.meta"
     : >"$INV/inv-$d/tmp.meta"
 done
-check "inventory verdict: uninstalled equal to vanilla has no offenders" inlib '[ -z "$(inv_offenders "$1")" ]' "$INV"
+check "inventory verdict: uninstalled equal to vanilla has no offenders" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV"
 printf 'f\t644\t1\t/home/h/.claude/himmel/state.json\t\n' >>"$INV/inv-uninstalled/home.meta"
 check "inventory verdict: a leftover file is an offender" inlib 'grep -q "himmel/state.json" <<<"$(inv_offenders "$1")"' "$INV"
 check "inventory verdict: a broken allowlist regex is a setup failure" inlib 'INV_ALLOW="("; inv_offenders "$1" >/dev/null 2>&1; [ $? -eq 4 ]' "$INV"
-check "inventory verdict: the allowlist hides a known cache" inlib 'INV_ALLOW="/\.claude/himmel/"; [ -z "$(inv_offenders "$1")" ]' "$INV"
+check "inventory verdict: the allowlist hides a known cache" inlib 'INV_ALLOW="/\.claude/himmel/"; o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV"
 
 DRY="$(bash "$LIFE" --dry-run 2>&1)"
 check "dry run prints both chains" grep -q "upgrade: vanilla" <<<"$DRY"
