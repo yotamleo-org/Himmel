@@ -980,14 +980,26 @@ command -v jq >/dev/null 2>&1 || { echo "bank-preflight: jq missing" >&2; emit B
   IFS= read -r sd
   IFS= read -r xu
   IFS= read -r stamp
+  IFS= read -r _read_account
+  IFS= read -r _read_sd_reset
+  IFS= read -r _read_fable_used
+  IFS= read -r _read_fable_reset
 } < <(jq -r '
+  def iso: if type == "number" then floor | todateiso8601
+    elif type == "string" and test("\\A[0-9]+\\z") then tonumber | todateiso8601
+    elif type == "string" then sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | try (fromdateiso8601 | todateiso8601) catch ""
+    else "" end;
   def one: if type == "number" then tostring
            elif type == "string" and test("\\A[0-9.]+\\z") then .
            else "!" end;
   (.five_hour.utilization | if . == null then "" else one end),
   (.seven_day.utilization | if . == null then "" else one end),
   (.extra_usage.utilization | if . == null then "" else one end),
-  (.primaries_refreshed_at | if . == null then "" else one end)
+  (.primaries_refreshed_at | if . == null then "" else one end),
+  (.account | if type == "string" and test("\\A[0-9a-f]{16}\\z") then . else "?" end),
+  (.seven_day.resets_at? | iso),
+  (([.model_scoped[]? | objects | select(.display_name == "Fable")][0] // {}) as $f |
+    ($f.utilization | if type == "number" then tostring else "" end), ($f.resets_at | iso))
   ' "$CACHE" 2>/dev/null)
 fh=${fh%$'\r'}; sd=${sd%$'\r'}; xu=${xu%$'\r'}; stamp=${stamp%$'\r'}
 
@@ -1007,19 +1019,8 @@ if [ -z "${CLAUDE_ACCOUNT_CONFIG:-}" ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ -
   CLAUDE_ACCOUNT_CONFIG="$CLAUDE_CONFIG_DIR/.claude.json"
 fi
 usage_cache_account_mismatch "$CACHE" && { echo "bank-preflight: usage cache account does not match the current session" >&2; emit BANK-UNKNOWN; }
-{
-  IFS= read -r _row_account
-  IFS= read -r _row_sd_reset
-  IFS= read -r _row_fable_used
-  IFS= read -r _row_fable_reset
-} < <(jq -r '
-  def iso: if type == "number" then floor | todateiso8601
-    elif type == "string" and test("\\A[0-9]+\\z") then tonumber | todateiso8601
-    elif type == "string" then sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | try (fromdateiso8601 | todateiso8601) catch ""
-    else "" end;
-  ([.model_scoped[]? | objects | select(.display_name == "Fable")][0] // {}) as $f |
-  .account, (.seven_day.resets_at? | iso), ($f.utilization | if type == "number" then tostring else "" end), ($f.resets_at | iso)
-  ' "$CACHE" 2>/dev/null)
+_row_account="${_read_account:-?}"; _row_sd_reset="${_read_sd_reset:-}"
+_row_fable_used="${_read_fable_used:-}"; _row_fable_reset="${_read_fable_reset:-}"
 
 is_int "$stamp" || { echo "bank-preflight: no usable primaries_refreshed_at" >&2; emit BANK-STALE; }
 [ "${#stamp}" -le 15 ] || { echo "bank-preflight: oversized primaries_refreshed_at" >&2; emit BANK-STALE; }

@@ -1176,6 +1176,22 @@ check "spare: the ledger row carries account, resets and Fable use" \
   "$ACCT $(iso $((real+72*H))) 5 $(iso $((real+48*H)))" \
   "$(jq -r '"\(.account) \(.seven_day_reset) \(.fable_used) \(.fable_reset)"' "$W/normal.jsonl")"
 rm -f "$W/normal.jsonl"
+STAMP=$real spare_cache 40 $((real+96*H)) 9 $((real+96*H)); cp "$W/sc.json" "$W/sc-next.json"
+STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H))
+(
+  export W
+  # shellcheck disable=SC2329
+  jq() {
+    command jq "$@"; local rc=$?
+    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.json" ;; esac
+    return "$rc"
+  }
+  export -f jq
+  normal >/dev/null
+)
+check "spare: a cache rewritten mid-run does not mix its fields into the ledger row" \
+  "40 $(iso $((real+72*H))) 5" "$(command jq -r '"\(.seven_day) \(.seven_day_reset) \(.fable_used)"' "$W/normal.jsonl")"
+rm -f "$W/normal.jsonl"
 A=deadbeefdeadbeef STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H)); normal >/dev/null
 check "spare: a mismatched cache writes account=? and no reset" "? " "$(jq -r '"\(.account) \(.seven_day_reset)"' "$W/normal.jsonl")"
 

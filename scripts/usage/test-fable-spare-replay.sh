@@ -85,6 +85,10 @@ out="$(run | grep '^replay: unspent' | sed 's/ reset=[^ ]*//' | paste -sd'|' -)"
 check 'a login seen only before its reset reports an upper bound; one seen at it, a measured figure' \
     'replay: unspent account=aaaaaaaaaaaaaaaa weekly<=90.0 fable<=100.0|replay: unspent account=bbbbbbbbbbbbbbbb weekly=90.0 fable=100.0' "$out"
 
+gen A:0:100=50 A:0:101=50 A:0:102=50 A:0:103=50 A:0:104=50 A:0:105=50 A:0:106=50 A:0:107=50
+out="$(sum_of --points 60)"
+check 'a launch still spending after the last sample counts against the episode' '1 1' "$(part "$out" episodes) $(part "$out" failures)"
+
 run --cap x >/dev/null 2>&1
 check 'a bad --cap is a usage error' 2 "$?"
 

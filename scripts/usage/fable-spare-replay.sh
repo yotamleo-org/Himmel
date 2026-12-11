@@ -130,9 +130,12 @@ for path in sorted(glob.glob(os.path.join(work, "*.samples"))):
                 runs.append([hour, hour])
         for first, last in runs:
             episodes.append(account)
-            failures += any(
-                first <= s[0] <= last + DAY and s[0] < reset - DAY
-                and max(s[1], s[3] or 0) + added(s[0]) >= 95 for s in samples)
+            horizon = min(last + DAY, reset - DAY - 1)
+            held = [s for s in samples if s[0] <= horizon]
+            checks = [(s, s[0]) for s in held if s[0] >= first]
+            if held and horizon >= first:
+                checks.append((held[-1], horizon))
+            failures += any(max(s[1], s[3] or 0) + added(t) >= 95 for s, t in checks)
         yes_hours += len(yes)
         launched += len(launches)
         last_sample = samples[-1]
