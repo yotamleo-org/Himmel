@@ -28,7 +28,7 @@ run_case() {
     git -C "$fork" init -q
     printf 'fork file\n' >"$fork/tracked.txt"
     git -C "$fork" add -A
-    git -C "$fork" -c user.email=ev@example.invalid -c user.name=ev -c core.hooksPath=/dev/null commit -qm seed
+    git -C "$fork" -c user.email=evidence-driver -c user.name=ev -c core.hooksPath=/dev/null commit -qm seed
     git init -q --bare "$w/$1-origin.git"
     git -C "$fork" remote add origin "$w/$1-origin.git"
     git -C "$fork" -c core.hooksPath=/dev/null push -q origin HEAD:refs/heads/main
