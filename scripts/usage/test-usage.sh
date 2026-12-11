@@ -1062,23 +1062,27 @@ check "route-call: a session whose first turn cannot be read is dated by its las
 RO="$M1/ro"; mkdir -p "$RO/projects/slug" "$RO/cache/launch-logs" "$RO/agents"
 ROS=aaaaaaaa-8888-4888-8888-00000000000a; ROD="$RO/projects/slug/$ROS"; mkdir -p "$ROD/subagents"
 { jq -nc --arg s "$ROS" '{type:"assistant",sessionId:$s,timestamp:"2026-11-04T10:00:00.000Z",requestId:"req_ro",message:{id:"msg_ro",model:"claude-opus-5-5",
-    content:[range(1;6) | {type:"tool_use",id:("toolu_ro"+tostring),name:"Agent",input:{subagent_type:"judge",description:"d"}}],usage:{input_tokens:1,output_tokens:1}}}'
-  for n in 1 2 3 4; do jq -nc --arg s "$ROS" --arg n "$n" '{type:"user",sessionId:$s,timestamp:"2026-11-04T10:00:20.000Z",message:{content:[{type:"tool_result",tool_use_id:("toolu_ro"+$n),content:"done"}]},toolUseResult:{agentId:("r"+$n),status:"completed"}}'; done
+    content:[range(1;7) | {type:"tool_use",id:("toolu_ro"+tostring),name:"Agent",input:{subagent_type:"judge",description:"d"}}],usage:{input_tokens:1,output_tokens:1}}}'
+  for n in 1 2 3 4 6; do jq -nc --arg s "$ROS" --arg n "$n" '{type:"user",sessionId:$s,timestamp:"2026-11-04T10:00:20.000Z",message:{content:[{type:"tool_result",tool_use_id:("toolu_ro"+$n),content:"done"}]},toolUseResult:{agentId:("r"+$n),status:"completed"}}'; done
 } > "$RO/projects/slug/$ROS.jsonl"
-for n in 1 2 3 4; do echo '{"agentType":"judge","toolUseId":"toolu_ro'$n'"}' > "$ROD/subagents/agent-r$n.meta.json"; done
+for n in 1 2 3 4 6; do echo '{"agentType":"judge","toolUseId":"toolu_ro'$n'"}' > "$ROD/subagents/agent-r$n.meta.json"; done
 { arow $ROS 2026-11-04T10:00:05.000Z ro1a claude-haiku-5-5 99000 1 0 0 0; arow $ROS 2026-11-04T10:00:06.000Z ro1b claude-haiku-5-5 1000 1 50000 0 51000; } > "$ROD/subagents/agent-r1.jsonl"
 arow $ROS 2026-11-04T10:00:05.000Z ro2a claude-haiku-5-5 50000 1 50000 0 0 > "$ROD/subagents/agent-r2.jsonl"
 arow $ROS 2026-11-04T10:00:05.000Z ro3a claude-haiku-5-5 0 1 0 0 0 > "$ROD/subagents/agent-r3.jsonl"
 : > "$ROD/subagents/agent-r4.jsonl"
+{ arow $ROS 2026-11-04T10:00:05.000Z ro6a claude-haiku-5-5 1000 1 0 0 0; arow $ROS 2026-11-04T10:00:06.000Z ro6a claude-haiku-5-5 101000 9 0 0 0; arow $ROS 2026-11-04T10:00:07.000Z ro6b claude-haiku-5-5 10 1 0 0 0; } > "$ROD/subagents/agent-r6.jsonl"
+ro_rc=0
 HOME="$RJH" TZ=UTC HIMMELCTL_CACHE_DIR="$RO/cache" HIMMEL_ROUTE_LEDGER="$RO/none.jsonl" HIMMEL_AGENTS_DIR="$RO/agents" \
-  bash "$COMPUTE" --projects "$RO/projects" --ledger "$LEDGER" --store "$RO/store" >/dev/null 2>&1 || true
-rocalls() { jq -r --arg t "$1" 'select(.kind == "route-call" and .tool_use_id == $t) | "\(.calls // "absent")/\(.calls_over_100k // "absent")"' "$RO/store/records.jsonl"; }
+  bash "$COMPUTE" --projects "$RO/projects" --ledger "$LEDGER" --store "$RO/store" >/dev/null 2>&1 || ro_rc=$?
+check "route-call: the helper-calls compute run exits 0" "0" "$ro_rc"
+rocalls() { jq -r --arg t "$1" 'select(.kind == "route-call" and .tool_use_id == $t) | "\(if has("calls") then .calls else "absent" end)/\(if has("calls_over_100k") then .calls_over_100k else "absent" end)"' "$RO/store/records.jsonl"; }
 check "route-call: a helper with a 99,000 and a 101,000 prompt turn has 2 calls, 1 over 100k" "2/1" "$(rocalls toolu_ro1)"
 check "route-call: exactly 100,000 prompt tokens is not over 100k" "1/0" "$(rocalls toolu_ro2)"
 check "route-call: a helper turn with a tiny prompt counts as a call, not over" "1/0" "$(rocalls toolu_ro3)"
 check "route-call: a helper with an empty transcript has neither field" "absent/absent" "$(rocalls toolu_ro4)"
 check "route-call: a helper whose transcript is missing has neither field" "absent/absent" "$(rocalls toolu_ro5)"
-check "route-call: the session row has neither field" "absent/absent" "$(jq -r 'select(.kind == "route-call" and .call == "session") | "\(.calls // "absent")/\(.calls_over_100k // "absent")"' "$RO/store/records.jsonl")"
+check "route-call: a message id repeated in a transcript counts once, from its last row" "2/1" "$(rocalls toolu_ro6)"
+check "route-call: the session row has neither field" "absent/absent" "$(jq -r 'select(.kind == "route-call" and .call == "session") | "\(if has("calls") then .calls else "absent" end)/\(if has("calls_over_100k") then .calls_over_100k else "absent" end)"' "$RO/store/records.jsonl")"
 
 UR="$M1/u"; mkdir -p "$UR/projects/slug"
 UA=aaaaaaaa-6666-4666-8666-00000000000a; UB=aaaaaaaa-6666-4666-8666-00000000000b

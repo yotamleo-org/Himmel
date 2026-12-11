@@ -187,6 +187,21 @@ else
     bad "settings and wrapper are written outside every writable root ($(sed -n '2p;5p' "$TMP/argv" | tr '\n' ' '))"
 fi
 
+DISK="$TMP/disk"; mkdir -p "$DISK" "$SCRATCH/inner"
+if run 0 - "${SRT_ENV[@]}" TMPDIR="$DISK" -- && case "$(sed -n 2p "$TMP/argv")" in "$DISK"/claude-codex-srt.*) true ;; *) false ;; esac \
+    && [ -z "$(ls -A "$DISK")" ]; then
+    ok "the private dir is made under TMPDIR and removed at exit"
+else
+    bad "the private dir is made under TMPDIR and removed at exit ($(sed -n 2p "$TMP/argv"); left: $(find "$DISK" -mindepth 1 | tr "\n" " "))"
+fi
+HTR="$TMP/htr"; mkdir -p "$HTR"
+if run 0 - "${SRT_ENV[@]}" TMPDIR="$SCRATCH/inner" HIMMEL_TMP_ROOT="$HTR" -- && case "$(sed -n 2p "$TMP/argv")" in "$HTR"/claude-codex-srt.*) true ;; *) false ;; esac \
+    && [ -z "$(ls -A "$SCRATCH/inner")" ]; then
+    ok "a TMPDIR inside a writable root falls back to the himmel disk temp root"
+else
+    bad "a TMPDIR inside a writable root falls back to the himmel disk temp root ($(sed -n 2p "$TMP/argv"))"
+fi
+
 if run 3 'srt' "${SRT_ENV[@]}" SANDBOX_RUNTIME=1 HTTPS_PROXY=http://elsewhere:1 CLAUDE_CODEX_SRT_BIN="$TMP/no-such-srt" -- && [ ! -e "$TMP/child-env" ]; then
     ok "profile + SANDBOX_RUNTIME alone is not in-box mode"
 else

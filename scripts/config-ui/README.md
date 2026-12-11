@@ -53,8 +53,8 @@ Configure ▸ Tracker.
 (the page opens on it), the other registered projects (`~/.claude/handover/registry.json`, `repos{name:{path}}`),
 and **All my projects** (`#/health?view=all`). Every feed row carries a `scope` (`shared` for the machine or
 himmel itself, `project` for the rest) and a `fix.by`. The probe declares the scope, `config-feed.js` `classifyRow`
-reads it: a doctor check emits `scope` in `himmel-doctor.sh --json` (C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56
-C69 C80 C83 C86 are `shared`, every other check is `project`), a manifest item may carry `healthScope` (else its
+reads it: a doctor check emits `scope` in `himmel-doctor.sh --json` (the ids in `DOCTOR_SHARED_CHECKS` in
+`scripts/himmel-doctor.sh` are `shared`, every other check is `project`), a manifest item may carry `healthScope` (else its
 kind decides). A row that judges one repo carries `repo`: the doctor's C33 and C70 and the manifest item
 `qmd-himmel-collection` are `project` rows with `repo: himmel`, and a feed saved under another project drops them,
 so they count only toward himmel. The `fix.by` is `configure` (a setting a Configure tile writes, `fix.tile` names it:
