@@ -143,7 +143,16 @@ sr_setup() {
     sr_apply "$a" "${SR_PR:-none}" || return 1
     $SR_G -C "$a" add -A -- scripts docs .claude limits .pre-commit-config.yaml CLAUDE.md && $SR_G -C "$a" commit -q --allow-empty -m pr || return 1
     MOG_SETUP_SHA="$($SR_G -C "$a" rev-parse HEAD)"
-    if [ "${SR_NOPULL:-0}" != 1 ]; then $SR_G -C "$a" push -q origin HEAD:refs/pull/77/head || return 1; fi
+    MOG_SETUP_BASE="$b0"
+    if [ "${SR_NOPULL:-0}" != 1 ]; then
+        if [ "${SR_STALE:-0}" = 1 ]; then $SR_G -C "$a" push -q origin "$b0:refs/pull/77/head" || return 1
+        else $SR_G -C "$a" push -q origin HEAD:refs/pull/77/head || return 1; fi
+    fi
+    case "${SR_BRANCH:-}" in
+        match) $SR_G -C "$a" push -q origin HEAD:refs/heads/feat/stub-head || return 1 ;;
+        other) $SR_G -C "$a" commit -q --allow-empty -m branch-ahead && $SR_G -C "$a" push -q origin HEAD:refs/heads/feat/stub-head \
+                   && $SR_G -C "$a" reset -q --hard "$MOG_SETUP_SHA" || return 1 ;;
+    esac
     if [ "${SR_MOVED:-0}" = 1 ]; then
         $SR_G -C "$a" commit -q --allow-empty -m moved && $SR_G -C "$a" push -q -f origin HEAD:refs/pull/77/head || return 1
     fi
@@ -198,6 +207,71 @@ SR_NOPULL=1 sr_run 24 "R10: PR head unfetchable → exit 24"
 no_merge_call "R10: no merge call"
 SR_MOVED=1 sr_run 24 "R11: fetched head differs from the certified head → exit 24"
 assert_audit_has "R11: audited as a head move" "phase=head-moved"
+
+sr_log_has() { if grep -qF -- "$2" "$LAST_TMP/git-fetch.log" 2>/dev/null; then pass; else fail "$1 (git fetch log lacks '$2')"; fi; }
+sr_log_lacks() { if grep -qF -- "$2" "$LAST_TMP/git-fetch.log" 2>/dev/null; then fail "$1 (git fetch log unexpectedly has '$2')"; else pass; fi; }
+sr_no_refs() { if [ -z "$(git -C "$LAST_TMP" for-each-ref refs/himmel-mog-static/)" ]; then pass; else fail "$1 (a refs/himmel-mog-static/ ref was left)"; fi; }
+
+MOG_GIT_FETCH_LOG=1 SR_BRANCH=other sr_run 0 "R12d: pull ref at the certified head, branch elsewhere → merged on the pull ref"
+sr_pv_d=$(grep -c '^pr view ' "$LAST_GH_LOG"); sr_gh_d=$(grep -c '' "$LAST_GH_LOG")
+assert_audit_has "R12d: audited head_ref=pull" "head_ref=pull"
+assert_audit_lacks "R12d: no pull= on the pull path" "pull="
+sr_log_has "R12d: the pull ref was fetched (the shim is live)" "+refs/pull/77/head:refs/himmel-mog-static/77/head"
+sr_log_lacks "R12d: the branch is never fetched when the pull ref matches" "+refs/heads/feat/stub-head:"
+
+MOG_GIT_FETCH_LOG=1 SR_STALE=1 SR_BRANCH=match sr_run 0 "R12a: stale pull ref, branch at the certified head → merged"
+assert_audit_has "R12a: audited head_ref=branch with the stale sha" "head_ref=branch pull=$MOG_SETUP_BASE"
+assert_err_has "R12a: stderr says the pull ref is stale" "is stale at"
+sr_log_has "R12a: the branch was fetched" "+refs/heads/feat/stub-head:refs/himmel-mog-static/77/head"
+assert_merge_has "R12a: the merge pins the certified head" "--match-head-commit $MOG_SETUP_SHA"
+sr_no_refs "R12a: no static ref left"
+if [ "$(grep -c '^pr view ' "$LAST_GH_LOG")" -eq "$sr_pv_d" ]; then pass; else fail "R12a: a pr view call was added"; fi
+if [ "$(grep -c '' "$LAST_GH_LOG")" -eq "$sr_gh_d" ]; then pass; else fail "R12a: the gh call count differs from the pull path"; fi
+
+SR_STALE=1 SR_BRANCH=other sr_run 24 "R12b: stale pull ref, branch elsewhere → exit 24"
+assert_audit_has "R12b: audited as a branch mismatch" "fallback=branch-mismatch"
+no_merge_call "R12b: no merge call"
+STUB_CROSS_REPO=true SR_STALE=1 SR_BRANCH=match sr_run 24 "R12c: cross-repository PR → exit 24"
+assert_audit_has "R12c: audited as cross-repo" "fallback=cross-repo"
+no_merge_call "R12c: no merge call"
+SR_STALE=1 sr_run 24 "R12e: stale pull ref, no branch → exit 24"
+assert_audit_has "R12e: audited as a failed fetch" "fallback=fetch-failed"
+no_merge_call "R12e: no merge call"
+STUB_HEAD_BRANCH='bad..name' SR_STALE=1 SR_BRANCH=match sr_run 24 "R12f: a rejected head branch name → exit 24"
+assert_audit_has "R12f: audited as a bad ref name" "fallback=bad-ref-name"
+no_merge_call "R12f: no merge call"
+STUB_HEAD_BRANCH='@{-1}' SR_STALE=1 SR_BRANCH=match sr_run 24 "R12g: a head branch that git rewrites (@{-1}) → exit 24"
+if sr_rw=$(git -C "$LAST_TMP" check-ref-format --branch '@{-1}' 2>/dev/null) && [ -n "$sr_rw" ] && [ "$sr_rw" != '@{-1}' ]; then pass; else fail "R12g: control: check-ref-format must rewrite @{-1} in the anchor"; fi
+assert_audit_has "R12g: audited as a bad ref name" "fallback=bad-ref-name"
+no_merge_call "R12g: no merge call"
+STUB_CROSS_REPO='' MOG_GIT_FETCH_LOG=1 SR_STALE=1 SR_BRANCH=match sr_run 13 "R12h: an empty isCrossRepository → exit 13"
+assert_audit_has "R12h: audited as malformed meta" "REFUSED reason=malformed-meta"
+sr_log_lacks "R12h: nothing is fetched" "+refs/heads/feat/stub-head:"
+no_merge_call "R12h: no merge call"
+STUB_BASE='main|false' STUB_CROSS_REPO=true MOG_GIT_FETCH_LOG=1 SR_STALE=1 SR_BRANCH=match sr_run 13 "R12m: a | in the base branch shifts the fields so a cross-repo PR reads same-repo → exit 13"
+assert_audit_has "R12m: audited as malformed meta" "REFUSED reason=malformed-meta"
+assert_audit_lacks "R12m: no fallback is attempted" "head_ref="
+sr_log_lacks "R12m: no branch is fetched" "+refs/heads/"
+no_merge_call "R12m: no merge call"
+STUB_HEAD_BRANCH='-o' SR_STALE=1 SR_BRANCH=match sr_run 24 "R12n: a head branch with a leading - → exit 24"
+assert_audit_has "R12n: audited as a bad ref name" "fallback=bad-ref-name"
+no_merge_call "R12n: no merge call"
+STUB_HEAD_BRANCH='a b' SR_STALE=1 SR_BRANCH=match sr_run 24 "R12o: a head branch with a space → exit 24"
+assert_audit_has "R12o: audited as a bad ref name" "fallback=bad-ref-name"
+no_merge_call "R12o: no merge call"
+SR_SIB=conflict-x SR_PR=conflict-y SR_STALE=1 SR_BRANCH=match sr_run 0 "R12i: stale pull ref, conflicting pair → deferred, not refused"
+assert_audit_has "R12i: the conflict skip is audited" "reason=conflict"
+assert_audit_has "R12i: the conflict skip names the stale sha" "head_ref=branch pull=$MOG_SETUP_BASE"
+MOG_ANCHOR_URL=git@github-work:owner/repo.git SR_STALE=1 SR_BRANCH=match sr_run 24 "R12j: an origin that cannot be parsed → exit 24"
+assert_audit_has "R12j: audited as another repo" "fallback=other-repo"
+no_merge_call "R12j: no merge call"
+SR_NOPULL=1 SR_BRANCH=match sr_run 24 "R12k: no pull ref, a matching branch → still exit 24"
+assert_audit_has "R12k: audited as a fetch failure" "phase=fetch"
+assert_audit_lacks "R12k: no fallback is attempted" "head_ref="
+no_merge_call "R12k: no merge call"
+SR_STALE=1 SR_BRANCH=match SR_SIB=wire SR_PR=allow sr_run 24 "R12l: the recheck judges the certified head, not the stale one"
+assert_audit_has "R12l: the PR content fails the checks" "failed=test-unwired-hooks"
+no_merge_call "R12l: no merge call"
 SR_NOCHK=1 sr_run 24 "R13: a missing check script fails closed → exit 24"
 assert_err_has "R13: stderr names the missing check" "missing from the merge result"
 
