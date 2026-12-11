@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# test-usage-left.sh — the three shared pieces of scripts/lib/usage-left.sh.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="$HERE/usage-left.sh"

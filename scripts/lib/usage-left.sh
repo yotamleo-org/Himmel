@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# usage-left.sh — what is left of a login's weekly allowance (sourced, never run).
 
 left_at_reset() {
     awk -v u="$1" -v r="$2" -v h="$3" 'BEGIN { v = 100 - (u + r * h); if (v < 0) v = 0; printf "%.1f\n", v }'

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# test-fable-spare-replay.sh — synthetic ledgers with hand-computed answers.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/fable-spare-replay.sh"
@@ -37,9 +36,8 @@ run() { bash "$SUT" --ledger "$W/ledger.jsonl" --from 2033-01-01T00:00:00Z --to 
 sum_of() { run "$@" | grep '^replay: points='; }
 part() { printf '%s\n' "$1" | grep -o " $2=.*" | sed "s/^ $2=//; s/ [a-z_]*=.*//"; }
 
-steady="A:0:60 A:0:100 A:0:140 B:0:100 B:0:140"
-# shellcheck disable=SC2086
-gen $steady
+steady=(A:0:60 A:0:100 A:0:140 B:0:100 B:0:140)
+gen "${steady[@]}"
 check 'a steady ledger gives the known episodes and failures' \
     'replay: points=5 cap=2 yes_hours=20 episodes=5 logins=2 failures=0 launches=10 verdict=pass' "$(sum_of)"
 check '--cap 1 adds fewer synthetic launches than the default' 5 "$(part "$(sum_of --cap 1)" launches)"
@@ -57,18 +55,15 @@ out="$(sum_of)"
 check '6 episodes on one login report not enough data' '6 1 not enough data' \
     "$(part "$out" episodes) $(part "$out" logins) $(part "$out" verdict)"
 
-ten="A:0:100 A:1:100 A:2:100 A:3:100 A:4:100 B:0:100 B:1:100 B:2:100 B:3:100 B:4:100"
-nine="A:0:100 A:1:100 A:2:100 A:3:100 A:4:100 B:0:100 B:1:100 B:2:100 B:3:100"
-# shellcheck disable=SC2086
-gen $ten A:0:120=96 B:0:120=96
+ten=(A:0:100 A:1:100 A:2:100 A:3:100 A:4:100 B:0:100 B:1:100 B:2:100 B:3:100 B:4:100)
+nine=(A:0:100 A:1:100 A:2:100 A:3:100 A:4:100 B:0:100 B:1:100 B:2:100 B:3:100)
+gen "${ten[@]}" A:0:120=96 B:0:120=96
 out="$(sum_of)"
 check '2 of 10 episodes failing reports fail' '10 2 fail' "$(part "$out" episodes) $(part "$out" failures) $(part "$out" verdict)"
-# shellcheck disable=SC2086
-gen $ten A:0:120=96
+gen "${ten[@]}" A:0:120=96
 out="$(sum_of)"
 check '1 of 10 failing reports pass' '10 1 pass' "$(part "$out" episodes) $(part "$out" failures) $(part "$out" verdict)"
-# shellcheck disable=SC2086
-gen $nine A:0:120=96
+gen "${nine[@]}" A:0:120=96
 out="$(sum_of)"
 check '1 of 9 failing reports fail' '9 1 fail' "$(part "$out" episodes) $(part "$out" failures) $(part "$out" verdict)"
 
