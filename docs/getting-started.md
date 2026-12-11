@@ -70,18 +70,23 @@ claude --version
 You should see: a version number followed by `(Claude Code)`.
 
 **No browser? Use an API key.** On a machine with no browser, such as one you reach over SSH,
-you can run `claude` against OpenRouter with an OpenRouter key. Set these variables in the shell
-that runs `claude`:
+you can run `claude` against OpenRouter with an OpenRouter key. Keep the key in a file that only
+you can read. That also keeps it out of your shell history. Create the file, then open it in an
+editor and paste the key on one line:
+
+```bash
+(umask 077; touch ~/.openrouter-key) && chmod 600 ~/.openrouter-key
+```
+
+Then set these variables in the shell that runs `claude`:
 
 ```bash
 export ANTHROPIC_BASE_URL=https://openrouter.ai/api
-export ANTHROPIC_AUTH_TOKEN=<your OpenRouter key>
+export ANTHROPIC_AUTH_TOKEN="$(cat ~/.openrouter-key)"
 export ANTHROPIC_API_KEY=
 export ANTHROPIC_MODEL=anthropic/claude-haiku-5.5
 ```
 
-Typing a key into the shell saves it in your shell history. To avoid that, keep the key in a file
-only you can read, and set it with `export ANTHROPIC_AUTH_TOKEN="$(cat ~/.openrouter-key)"`.
 `ANTHROPIC_API_KEY` stays empty on purpose. You should see `claude` start and answer without
 opening a browser. For himmel's own OpenRouter launcher, see
 [launchers](launchers.md#claude-openrouter).

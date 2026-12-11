@@ -111,7 +111,14 @@ Without it, your first commit either stops with `Author identity unknown` or use
 
 - Do your logins (`gh auth login`, `claude`) in the desktop session, not over SSH.
 - To run doctor's forge checks, run doctor in the desktop session.
-- For unattended runs, put a token in a file only you can read. Run `gh auth token` in the desktop session, save the output with `chmod 600`, and export it as `GH_TOKEN` from the script your cron job runs.
+- For unattended runs, keep a token in a file only you can read. Create the file first, then run `gh auth token` in the desktop session and save its output there:
+
+  ```bash
+  (umask 077; touch ~/.gh-token) && chmod 600 ~/.gh-token
+  gh auth token > ~/.gh-token
+  ```
+
+  Then export it as `GH_TOKEN` from the script your cron job runs: `export GH_TOKEN="$(cat ~/.gh-token)"`.
 
 **macOS over SSH: Homebrew is not on `PATH`.** A plain `ssh mac some-command` finds only the system tools. So `brew`, `node` and `gh` are not found. Run remote commands like this:
 
