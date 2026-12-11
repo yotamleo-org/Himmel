@@ -348,7 +348,7 @@ if want_row TK8; then
         same "TK8 hunk 2 starts after the base file's last line" "${second%% +*}" "@@ -$base_last,0"
         same 'TK8 the witness line is spec D5 byte for byte' "$(grep -c -F -x '+{ read -r himmel_state_mono0 _ </proc/uptime; } 2>/dev/null || himmel_state_mono0=' <<<"$d")" 1
         same 'TK8 no base line is removed' "$(grep -c '^-[^-]' <<<"$d")" 0
-        same 'TK8-insert no inserted slack hunk line is a bare else, fi, esac, then or do' "$(diff -U0 "$BASE_SUT" "$SUT" | awk '/^@@/ { flush(); h = "" ; next } { h = h $0 "\n"; if ($0 ~ /^\+ *(else|fi|esac|then|do|done)$/) bare = bare $0 "\n" } function flush() { if (h ~ /tick_slack|FLEET_LAUNCH_/ && bare != "") n++; bare = "" } END { flush(); print n + 0 }')" 0
+        same 'TK8-insert every line of an inserted slack hunk names a slack variable or a locator' "$(diff -U0 "$BASE_SUT" "$SUT" | awk '/^@@/ { flush(); next } /^\+\+\+/ { next } /^\+/ { if ($0 ~ /tick_slack|FLEET_LAUNCH_/) slack = 1; else other = 1 } function flush() { if (slack && other) n++; slack = 0; other = 0 } END { flush(); print n + 0 }')" 0
         sed 's/capacity="UNDERFILLED:\$((10#\$fleet_cap - 10#\$fleet_live))"/capacity="UNDERFILLED:$((10#$fleet_cap - 10#$fleet_live + 0))"/' "$SUT" > "$SCR/tk8-mut-removed.sh"
         same 'TK8-mut-removed an edit to base line capacity= is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-removed.sh" | grep -c '^@@')" 3
         sed 's/^    untracked_rc=0$/    untracked_rc=1/' "$SUT" > "$SCR/tk8-mut-in.sh"

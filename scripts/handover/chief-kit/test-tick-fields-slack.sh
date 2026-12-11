@@ -135,6 +135,11 @@ s_bucket second 40 30; for i in 1 2 3 4 5 6 7 8 9 10; do s_t3 "r$i" running; don
 t="$(real_tick)"
 same 'T-cache a second doc never reads the first doc line' "$(field "$t" capacity)" 'capacity=ok'
 same 'T-cache the first doc line was UNDERFILLED' "$first_cap" 'capacity=UNDERFILLED:9'
+amb_tick() { REPO="$W/repo" TL_FILE="${1%/*}/tl.json" HIMMEL_FLEET_CAP=50 TICK_LAUNCH_DIR="$W/no-launch-dir-slack" FLEET_LAUNCH_DOC="$1" FLEET_LAUNCH_MANIFEST="${1%.md}.fleet.json" bash "$SUT" 2>/dev/null; }
+rm -f "$W"/state/tick-fleet-census-*
+amb_tick "$SB/under/$PNAME/chief.md" > /dev/null
+t="$(amb_tick "$SDOC")"
+same 'T-cache without locators an ambient launch doc never reads another doc line' "$(field "$t" capacity)" 'capacity=ok'
 export TICK_FLEET_CENSUS_TTL=0
 
 echo "test-tick-fields-slack: $fails failure(s)"

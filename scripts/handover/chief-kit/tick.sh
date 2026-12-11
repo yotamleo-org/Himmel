@@ -4837,6 +4837,7 @@ if [ "$fleet_cttl" -gt 0 ]; then
     fleet_ckey="$(stat -L -c '%n %s %z' "$REPO/scripts/lib/usage-preflight.sh" "${HOME:-/nonexistent}/.himmel/config.json" 2>&1 | cksum | tr ' ' -)-$(printf '%s' "$REPO ${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-}} ${CADENCE_USAGE_CACHE:-} ${CLAUDE_USAGE_CACHE:-}" | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
     [ -z "$DOC" ] || [ -z "$WORKERS_FROM" ] || tick_slack_ckey="$({ printf '%s %s\n' "$DOC" "$WORKERS_FROM"; stat -L -c '%n %s %z' "$(dirname -- "$WORKERS_FROM")"/*.fleet.json "$(dirname -- "$WORKERS_FROM")/fill-ledger.jsonl" 2>&1; } | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
     [ -z "${tick_slack_ckey:-}" ] || fleet_ckey="$fleet_ckey-$tick_slack_ckey"
+    [ -z "${FLEET_LAUNCH_DOC:-}${FLEET_LAUNCH_MANIFEST:-}" ] || fleet_ckey="$fleet_ckey-$(printf '%s %s' "${FLEET_LAUNCH_DOC:-}" "${FLEET_LAUNCH_MANIFEST:-}" | cksum | tr ' ' -)"
     fleet_cfile="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-fleet-census-$(printf '%s' "$REPO" | cksum | cut -d' ' -f1)"
     fleet_cage="$(tick_cache_age "$fleet_cfile")"
     if [ -n "$fleet_cage" ] && [ "$fleet_cage" -lt "$fleet_cttl" ]; then
