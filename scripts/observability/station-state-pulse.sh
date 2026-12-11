@@ -14,7 +14,7 @@ CRONTAB_BIN="${PULSE_CRONTAB:-crontab}"
 TO="${PULSE_TIMEOUT:-timeout}"
 ALERT="${PULSE_ALERT:-$HERE/../luna/cadence-alert.sh}"
 LOG="$STATE_DIR/state-pulse.log"
-STEPS="station_sync station_heal owe_spool usage chief_load focus_state board_json"
+STEPS="node_health station_sync station_heal owe_spool usage chief_load focus_state board_json"
 PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 
 # shellcheck source=../lib/state-health.sh
@@ -88,6 +88,27 @@ step_run() {
 }
 
 step_skip() { step_done "$1" 0 "skipped:$2"; }
+
+step_node() {
+    local repo="$1" pkg="$1/package.json" why="" out rc
+    if [ -e "$pkg" ]; then
+        if [ ! -s "$pkg" ]; then why="$pkg is empty, delete or restore it"
+        elif ! jq -e . "$pkg" >/dev/null 2>&1; then why="$pkg is not valid JSON, delete or restore it"
+        fi
+    fi
+    out="$("$TO" 30 node --check "$repo/scripts/hooks/run-hook-with-bash.js" 2>&1 </dev/null)"; rc=$?
+    if [ "$rc" -ne 0 ] && [ -z "$why" ]; then
+        case "$out" in
+            *ERR_INVALID_PACKAGE_CONFIG*) why="node fails in $repo with ERR_INVALID_PACKAGE_CONFIG" ;;
+            *) why="the node smoke run in $repo failed rc=$rc" ;;
+        esac
+    fi
+    if [ -z "$why" ]; then step_done node_health 0 ok; return 0; fi
+    printf '== %s node_health rc=%s %s\n%s\n' "$(date -u +%FT%TZ)" "$rc" "$why" "$(printf '%s' "$out" | tail -n 40)" >> "$LOG" 2>/dev/null
+    step_done node_health 1 "$why"
+    FAILED="$FAILED: primary node is broken, $why"
+    alert_fail "$FAILED"
+}
 
 healable_count() {
     case "$1" in BEHIND:*) printf '%s\n' "${1#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork|bypass_daemon-.*)$' ;; *) echo 0 ;; esac # t13b-ok: bypass_daemon is a component name matched as text, nothing is started
@@ -228,6 +249,7 @@ run_body() {
     if [ -e "$CHIEF_TARGET" ] && ! jq -e . "$CHIEF_TARGET" >/dev/null 2>&1; then FAILED="chief-target unreadable"; fi
     doc="$(newest_chief_doc)"
     if [ -n "$doc" ]; then bucket="$(dirname "$doc")"; stem="$(basename "$doc" .md)"; fi
+    step_node "$repo"
     step_station "$repo" "$bucket" "$stem"
     heal_refresh
     step_spool "$repo" "$bucket" "$stem"
