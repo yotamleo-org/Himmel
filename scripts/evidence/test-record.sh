@@ -560,14 +560,21 @@ trace_run() {
     local d="$SUITE/$1"
     mkdir -p "$d/tree"
     ( cd "$d/tree" && eval "$2" )
-    bash -c 'python3 -I "$1" "$2/tree" "$2/out" "$$" > "$2/ready" 2>/dev/null & tp=$!; n=0; until grep -qx READY "$2/ready" || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done; ( cd "$2/tree" && eval "$3" ) >/dev/null 2>&1; kill -TERM "$tp" 2>/dev/null; wait "$tp"; echo $? > "$2/rc"' _ "$ROOT/scripts/evidence/opened-trace.py" "$d" "$3"
+    bash -c 'python3 -I "$1" "$2/tree" "$2/out" "$$" > "$2/ready" 2> "$2/err" & tp=$!; n=0; until grep -qx READY "$2/ready" || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done; ( cd "$2/tree" && eval "$3" ) >/dev/null 2>&1; kill -TERM "$tp" 2>/dev/null; wait "$tp"; echo $? > "$2/rc"' _ "$ROOT/scripts/evidence/opened-trace.py" "$d" "$3"
+}
+trace_refused() {
+    grep -qx READY "$SUITE/$1/ready" && [ "$(cat "$SUITE/$1/rc")" != 0 ] && [ ! -e "$SUITE/$1/out" ] && grep -q "opened-trace: .*$2" "$SUITE/$1/err"
 }
 trace_run rn 'mkdir a; echo x > a/f' 'mv a b; cat b/f'
-if [ "$(cat "$SUITE/rn/rc")" = 0 ] && [ "$(cat "$SUITE/rn/out" 2>/dev/null)" = "a/f" ]; then pass "(R-v5) a file opened under a renamed directory is listed at its extracted-tree path"; else bad "(R-v5) rename rc=$(cat "$SUITE/rn/rc") out=$(cat "$SUITE/rn/out" 2>/dev/null)"; fi
+if trace_refused rn moved; then pass "(R-v5) a directory holding tree files that is renamed refuses the trace, since its watch path would go stale"; else bad "(R-v5) rename rc=$(cat "$SUITE/rn/rc") out=$(cat "$SUITE/rn/out" 2>/dev/null) err=$(cat "$SUITE/rn/err")"; fi
 trace_run rb 'mkdir a; echo x > a/f' 'mv a b; mv b a; cat a/f'
-if [ "$(cat "$SUITE/rb/rc")" = 0 ] && [ "$(cat "$SUITE/rb/out" 2>/dev/null)" = "a/f" ]; then pass "(R-v5) a directory renamed away and back is the same watch, not a recreation"; else bad "(R-v5) rename back rc=$(cat "$SUITE/rb/rc") out=$(cat "$SUITE/rb/out" 2>/dev/null)"; fi
+if trace_refused rb moved; then pass "(R-v5) a directory renamed away and back is still refused"; else bad "(R-v5) rename back rc=$(cat "$SUITE/rb/rc") out=$(cat "$SUITE/rb/out" 2>/dev/null) err=$(cat "$SUITE/rb/err")"; fi
+trace_run rs 'mkdir -p a/c; echo x > a/c/f' 'mv a b; rm -rf b/c; mkdir b/c; echo y > b/c/f; cat b/c/f'
+if trace_refused rs moved; then pass "(R-v5) a subdirectory rebuilt under a renamed directory is never traced silently"; else bad "(R-v5) rebuilt rc=$(cat "$SUITE/rs/rc") out=$(cat "$SUITE/rs/out" 2>/dev/null) err=$(cat "$SUITE/rs/err")"; fi
 trace_run rc 'mkdir a; echo x > a/f' 'rm -rf a; mkdir a; echo y > a/f; cat a/f'
-if [ "$(cat "$SUITE/rc/rc")" != 0 ] && [ ! -e "$SUITE/rc/out" ]; then pass "(R-v5) a directory recreated over tree files refuses the trace instead of racing its watch"; else bad "(R-v5) recreate rc=$(cat "$SUITE/rc/rc") out=$(cat "$SUITE/rc/out" 2>/dev/null)"; fi
+if trace_refused rc recreated; then pass "(R-v5) a directory recreated over tree files refuses the trace instead of racing its watch"; else bad "(R-v5) recreate rc=$(cat "$SUITE/rc/rc") out=$(cat "$SUITE/rc/out" 2>/dev/null) err=$(cat "$SUITE/rc/err")"; fi
+trace_run mv 'mkdir a; echo x > a/f' 'mkdir n; echo y > n/g; mv n m; cat m/g; cat a/f'
+if [ "$(cat "$SUITE/mv/rc")" = 0 ] && [ "$(cat "$SUITE/mv/out" 2>/dev/null)" = "a/f" ]; then pass "(R-v5) a directory the driver made and renamed does not refuse the trace"; else bad "(R-v5) driver-made rename rc=$(cat "$SUITE/mv/rc") out=$(cat "$SUITE/mv/out" 2>/dev/null)"; fi
 trace_run gd 'mkdir a; echo x > a/f' 'cat a/f; rm a/f; echo g > a/gen.py; cat a/gen.py; rm a/gen.py'
 if [ "$(cat "$SUITE/gd/rc")" = 0 ] && [ "$(cat "$SUITE/gd/out" 2>/dev/null)" = "a/f" ]; then pass "(R-v5) a tree file the driver deleted stays listed; a file it created and deleted is not"; else bad "(R-v5) deleted rc=$(cat "$SUITE/gd/rc") out=$(cat "$SUITE/gd/out" 2>/dev/null)"; fi
 

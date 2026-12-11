@@ -3,11 +3,12 @@
 
 Prints READY once every directory under <dir> is watched. On SIGTERM it writes
 <out-file>: sorted, unique, <dir>-relative paths of the regular files opened (an
-exec is an open; a stat is not). A queue overflow or a failed watch exits 2 and
-writes no file, so a partial list never exists. A path is the one the file had at
-startup, even after its directory is renamed; a file the driver created and removed
-is not listed. A directory the driver recreates over tree files is a new inode that
-a late watch could miss, so it exits 2 too. It exits 2 unless its parent is
+exec is an open; a stat is not): each file that was in the tree at startup, and each
+file the driver created that still exists at the end, but not one it created and
+removed. A queue overflow or a failed watch exits 2 and writes no file, so a partial
+list never exists. So does a directory holding tree files that the driver renames
+(its watch would keep a stale path) or recreates (a late watch could miss an open
+in the new inode). It exits 2 unless its parent is
 <recorder-pid>; the kernel kills it when that parent exits, so it never outlives
 the recorder. OPENED_TRACE_TEST_OVERFLOW=1
 takes the overflow path on the first event; the kernel queue cap is a root-only
@@ -23,13 +24,14 @@ import struct
 import sys
 
 IN_OPEN = 0x20
+IN_MOVED_FROM = 0x40
 IN_MOVED_TO = 0x80
 IN_CREATE = 0x100
 IN_Q_OVERFLOW = 0x4000
 IN_ONLYDIR = 0x01000000
 IN_ISDIR = 0x40000000
 PR_SET_PDEATHSIG = 1
-MASK = IN_OPEN | IN_CREATE | IN_MOVED_TO | IN_ONLYDIR
+MASK = IN_OPEN | IN_CREATE | IN_MOVED_FROM | IN_MOVED_TO | IN_ONLYDIR
 OPEN_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 GONE = (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
 
@@ -157,6 +159,8 @@ class Trace:
                     continue
                 rel = os.path.join(self.wds[wd], name)
                 if mask & IN_ISDIR:
+                    if mask & IN_MOVED_FROM and rel in self.tree_dirs:
+                        die("a directory holding tree files was moved")
                     if mask & (IN_CREATE | IN_MOVED_TO):
                         for d in self.scan(rel)[0]:
                             if self.watch(d) and d in self.tree_dirs:
