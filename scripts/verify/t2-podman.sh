@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# standalone-cli: chief — run T2 container verification of a PR head before merge (Linux-only)
+# standalone-cli: chief — run T2 container verification of a PR head before merge
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 2
@@ -16,6 +16,7 @@ Usage: t2-podman.sh [--distro arch|ubuntu|both] [--ticket HIMMEL-NNNN] [--cmd "<
 
 Runs setup.sh, himmel-doctor.sh --json (0 FAIL) and uninstall.sh --yes --skip-plugins
 (rc 0) inside rootless Podman, --network none, on Arch and Ubuntu concurrently.
+Linux hosts only.
 
   --cmd      run this instead, in a writable copy of the tree at /work/himmel
   --rebuild  rebuild the image (otherwise cached under a tag keyed by the sha256 of
