@@ -79,6 +79,118 @@ LANE="${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-native}}"
 is_num() { case "$1" in ''|*[!0-9.]*) return 1 ;; *.*.*) return 1 ;; *[0-9]*) return 0 ;; *) return 1 ;; esac; }
 is_int() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 
+_spare_unknown() {
+  echo "bank-preflight: fable_spare=unknown left=? reset_in=?h window=? account=? window_binding=? reason=$1"
+}
+
+_spare_refresh() {
+  local now="$1" stamp=""
+  [ -z "${CADENCE_USAGE_SKIP_REFRESH:-}" ] && [ -f "$PRODUCER" ] || return 0
+  stamp=$(jq -r '.primaries_refreshed_at | if type == "number" then floor else empty end' "$CACHE" 2>/dev/null)
+  if is_int "$stamp" && [ $((now - stamp)) -le "$MAX_AGE" ]; then return 0; fi
+  CLAUDE_USAGE_CACHE="$CACHE" USAGE_OAUTH_TTL=300 USAGE_PRODUCER_CALLER="bank-preflight/fable-spare" \
+    bash "$PRODUCER" </dev/null >/dev/null 2>&1 || true
+}
+
+_spare_window() {
+  awk -v used="$1" -v hours="$2" -v now="$3" -v col="$4" '
+    BEGIN { start = now + hours * 3600 - 604800 }
+    $col != "-" && $1 >= start && $1 <= now && (!n || $1 < first) { first = $1; from = $col; n = 1 }
+    END {
+      elapsed = 168 - hours; if (elapsed < 1) elapsed = 1
+      rate = used / elapsed
+      span = n ? (now - first) / 3600 : 0
+      if (n) { trail = (used - from) / (span < 1 ? 1 : span); if (trail > rate) rate = trail }
+      printf "%.8f %.4f\n", rate, span
+    }'
+}
+
+_spare_in_use() {
+  local now="$1" account cached stamp fh sd sd_at fu fu_at sd_h fu_h samples rate span fu_rate left fu_left binding=weekly reset verdict=no
+  [ -f "$CACHE" ] || { _spare_unknown missing; return; }
+  jq -e 'type == "object"' "$CACHE" >/dev/null 2>&1 || { _spare_unknown malformed; return; }
+  usage_cache_account_mismatch "$CACHE" && { _spare_unknown account; return; }
+  {
+    IFS= read -r stamp; IFS= read -r fh; IFS= read -r sd; IFS= read -r sd_at; IFS= read -r fu; IFS= read -r fu_at; IFS= read -r cached
+  } < <(jq -r '
+    def one: if . == null then "" elif type == "number" then tostring
+             elif type == "string" and test("\\A[0-9.]+\\z") then . else "!" end;
+    def at: . // "" | tostring | gsub("[^0-9TZ:+.-]"; "");
+    ([.model_scoped[]? | objects | select(.display_name == "Fable")][0] // {}) as $f |
+    (.primaries_refreshed_at | one), (.five_hour.utilization? | one),
+    (.seven_day.utilization? | one), (.seven_day.resets_at? | at),
+    ($f.utilization | one), ($f.resets_at | at), (.account | strings)' "$CACHE" 2>/dev/null)
+  account=$(current_account_hash)
+  [ "$cached" = "$account" ] || { _spare_unknown account; return; }
+  is_int "$stamp" && [ "${#stamp}" -le 15 ] || { _spare_unknown stale; return; }
+  if [ $((now - 10#$stamp)) -lt 0 ] || [ $((now - 10#$stamp)) -gt "$MAX_AGE" ]; then _spare_unknown stale; return; fi
+  is_num "$sd" || { _spare_unknown malformed; return; }
+  [ -z "$fh" ] || is_num "$fh" || { _spare_unknown malformed; return; }
+  [ -n "$fu" ] || { _spare_unknown no-fable-window; return; }
+  is_num "$fu" || { _spare_unknown malformed; return; }
+  sd_h=$(reset_hours "$sd_at" "$now"); fu_h=$(reset_hours "$fu_at" "$now")
+  [ "$sd_h" != '?' ] && [ "$fu_h" != '?' ] || { _spare_unknown reset; return; }
+
+  samples=$(login_samples "$LEDGER" "$account" $((now - 86400)) fable_used)
+  read -r rate span < <(printf '%s\n' "$samples" | _spare_window "$sd" "$sd_h" "$now" 2)
+  read -r fu_rate _ < <(printf '%s\n' "$samples" | _spare_window "$fu" "$fu_h" "$now" 3)
+  left=$(left_at_reset "$sd" "$rate" "$sd_h")
+  fu_left=$(left_at_reset "$fu" "$fu_rate" "$fu_h")
+  reset="$sd_h"
+  if awk -v a="$fu_left" -v b="$left" 'BEGIN { exit !(a < b) }'; then left="$fu_left"; reset="$fu_h"; binding=fable; fi
+  if awk -v left="$left" -v fh="${fh:-0}" -v span="$span" 'BEGIN { exit !(left >= 20 && fh < 80 && span >= 6) }'; then
+    verdict=yes
+  fi
+  printf 'bank-preflight: fable_spare=%s left=%s reset_in=%.0fh window=fable account=%s window_binding=%s\n' \
+    "$verdict" "$left" "$reset" "$account" "$binding"
+}
+
+_spare_idle() {
+  [ -r "$LEDGER" ] || return 0
+  _usage_left_reverse "$LEDGER" 2>/dev/null | jq -Rrn --argjson now "$1" --argjson max "$MAX_AGE" \
+    --arg cur "$(current_account_hash)" '
+    def num: if type == "string" and test("\\A[0-9]+([.][0-9]+)?\\z") then tonumber else null end;
+    def epoch: try fromdateiso8601 catch null;
+    def tenth: if . < 0 then 0 else . end | . * 10 | round / 10 | tostring | if test("[.]") then . else . + ".0" end;
+    ($now - 604800) as $since
+    | reduce (label $out | inputs | fromjson? | objects
+        | (.ts | epoch) as $t | select($t != null)
+        | if $t < $since then break $out else . end
+        | (.age | num) as $age
+        | select($age != null and $age <= $max and (.seven_day | num) != null
+            and ((.account // "") | test("\\A[0-9a-f]{16}\\z")) and .account != $cur)
+        | . + {seen: ($t - $age)} | select(.seen >= $since and .seen <= $now)) as $r
+      ({}; if has($r.account) then . else .[$r.account] = $r end)
+    | .[]
+    | {used: (.seven_day | num), at: (.seven_day_reset | epoch)} as $week
+    | {used: (.fable_used | num), at: (.fable_reset | epoch)} as $fable
+    | select($week.at != null and $week.at > $now)
+    | (if $fable.used != null and $fable.at != null and $fable.at > $now and $fable.used > $week.used
+       then $fable else $week end) as $b
+    | "bank-preflight: fable_spare=idle left<=\(100 - $b.used | tenth) reset_in=\(($b.at - $now) / 3600 | round)h account=\(.account) seen=\(($now - .seen) / 3600 | floor)h"' 2>/dev/null
+}
+
+if [ "${1:-}" = "--fable-spare" ]; then
+  export LC_ALL=C
+  # shellcheck source=scripts/lib/usage-left.sh
+  # shellcheck disable=SC1091
+  if ! { . "$PREFLIGHT_LIB/usage-left.sh" && . "$PREFLIGHT_LIB/usage-cache-identity.sh"; } 2>/dev/null; then
+    _spare_unknown lib; exit 0
+  fi
+  command -v jq >/dev/null 2>&1 || { _spare_unknown no-jq; exit 0; }
+  is_int "$MAX_AGE" || { _spare_unknown max-age; exit 0; }
+  if [ -z "${CLAUDE_ACCOUNT_CONFIG:-}" ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ -r "$CLAUDE_CONFIG_DIR/.claude.json" ]; then
+    CLAUDE_ACCOUNT_CONFIG="$CLAUDE_CONFIG_DIR/.claude.json"
+  fi
+  _spare_now="${CADENCE_USAGE_NOW:-$(date +%s)}"
+  is_int "$_spare_now" || { _spare_unknown clock; exit 0; }
+  _spare_refresh "$_spare_now"
+  [ -n "${CADENCE_USAGE_NOW:-}" ] || _spare_now=$(date +%s)
+  _spare_in_use "$_spare_now"
+  _spare_idle "$_spare_now"
+  exit 0
+fi
+
 lift=false
 lift_followed=false
 emit() {
@@ -93,13 +205,15 @@ emit() {
   if [[ ${2:-} =~ ^0*((0|[123456789][0123456789]*)([.][0123456789]+)?)$ ]]; then
     printf -v burst_json ',"burst_base":%s' "${BASH_REMATCH[1]}"
   fi
-  printf '{"ts":"%s","worker":"%s","verdict":"%s","five_hour":"%s","seven_day":"%s","age":"%s","degraded":%s,"lift":%s,"lift_followed":%s%s}\n' \
+  printf '{"ts":"%s","worker":"%s","verdict":"%s","five_hour":"%s","seven_day":"%s","age":"%s","degraded":%s,"lift":%s,"lift_followed":%s%s,"account":"%s","seven_day_reset":"%s","fable_used":"%s","fable_reset":"%s"}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_worker_json" "$1" "$_fh_json" "$_sd_json" "$_age_json" "$degraded" "${lift:-false}" "${lift_followed:-false}" "$burst_json" \
+    "${_row_account:-?}" "${_row_sd_reset:-}" "${_row_fable_used:-}" "${_row_fable_reset:-}" \
     >> "$LEDGER" 2>/dev/null
   printf '%s\n' "$1"
   exit 0
 }
 fh=""; sd=""; age=""; usable=0
+_row_account="?"; _row_sd_reset=""; _row_fable_used=""; _row_fable_reset=""
 
 _managed_scope=''
 if [ "$LAUNCH_INTENT" = 1 ]; then
@@ -867,14 +981,26 @@ command -v jq >/dev/null 2>&1 || { echo "bank-preflight: jq missing" >&2; emit B
   IFS= read -r sd
   IFS= read -r xu
   IFS= read -r stamp
+  IFS= read -r _read_account
+  IFS= read -r _read_sd_reset
+  IFS= read -r _read_fable_used
+  IFS= read -r _read_fable_reset
 } < <(jq -r '
+  def iso: if type == "number" then floor | todateiso8601
+    elif type == "string" and test("\\A[0-9]+\\z") then tonumber | todateiso8601
+    elif type == "string" then sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | try (fromdateiso8601 | todateiso8601) catch ""
+    else "" end;
   def one: if type == "number" then tostring
            elif type == "string" and test("\\A[0-9.]+\\z") then .
            else "!" end;
   (.five_hour.utilization | if . == null then "" else one end),
   (.seven_day.utilization | if . == null then "" else one end),
   (.extra_usage.utilization | if . == null then "" else one end),
-  (.primaries_refreshed_at | if . == null then "" else one end)
+  (.primaries_refreshed_at | if . == null then "" else one end),
+  (.account | if type == "string" and test("\\A[0-9a-f]{16}\\z") then . else "?" end),
+  (.seven_day.resets_at? | iso),
+  (([.model_scoped[]? | objects | select(.display_name == "Fable")][0] // {}) as $f |
+    ($f.utilization | if type == "number" then tostring else "" end), ($f.resets_at | iso))
   ' "$CACHE" 2>/dev/null)
 fh=${fh%$'\r'}; sd=${sd%$'\r'}; xu=${xu%$'\r'}; stamp=${stamp%$'\r'}
 
@@ -893,7 +1019,11 @@ _id_lib="$REPO/scripts/lib/usage-cache-identity.sh"
 if [ -z "${CLAUDE_ACCOUNT_CONFIG:-}" ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ -r "$CLAUDE_CONFIG_DIR/.claude.json" ]; then
   CLAUDE_ACCOUNT_CONFIG="$CLAUDE_CONFIG_DIR/.claude.json"
 fi
-usage_cache_account_mismatch "$CACHE" && { echo "bank-preflight: usage cache account does not match the current session" >&2; emit BANK-UNKNOWN; }
+if usage_cache_account_mismatch "$CACHE" || [ "$_read_account" != "$(current_account_hash)" ]; then
+  echo "bank-preflight: usage cache account does not match the current session" >&2; emit BANK-UNKNOWN
+fi
+_row_account="${_read_account:-?}"; _row_sd_reset="${_read_sd_reset:-}"
+_row_fable_used="${_read_fable_used:-}"; _row_fable_reset="${_read_fable_reset:-}"
 
 is_int "$stamp" || { echo "bank-preflight: no usable primaries_refreshed_at" >&2; emit BANK-STALE; }
 [ "${#stamp}" -le 15 ] || { echo "bank-preflight: oversized primaries_refreshed_at" >&2; emit BANK-STALE; }

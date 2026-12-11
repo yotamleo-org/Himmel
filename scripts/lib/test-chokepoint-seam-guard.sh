@@ -138,7 +138,7 @@ for key in scripts/handover/chief-kit/headed-arm-worker.sh scripts/handover/arm-
             "$(export "$name=1"; v "$E" "$A" "$A" "$(for s in $(_csg_registry_seams "$REGISTRY" "$key"); do if [ "$s" = "$name" ]; then printf '%s' "$s"; fi; done)")"
     done
 done
-USAGE_PREFLIGHT_SEAMS="CADENCE_USAGE_MAX_PCT CADENCE_USAGE_BURST_CAP CADENCE_USAGE_STATUS_CMD CADENCE_USAGE_CACHE FLEET_ADMIT_TEST_HOOK HIMMEL_API_MAX_CONCURRENT FLEET_ADMIT_STALE_SECS CLAUDE_USAGE_CACHE CADENCE_USAGE_PRODUCER"
+USAGE_PREFLIGHT_SEAMS="CADENCE_USAGE_MAX_PCT CADENCE_USAGE_BURST_CAP CADENCE_USAGE_STATUS_CMD CADENCE_USAGE_CACHE FLEET_ADMIT_TEST_HOOK HIMMEL_API_MAX_CONCURRENT FLEET_ADMIT_STALE_SECS CLAUDE_USAGE_CACHE CADENCE_USAGE_PRODUCER CADENCE_USAGE_NOW"
 up_have=" $(_csg_registry_seams "$REGISTRY" scripts/lib/usage-preflight.sh) "
 up_missing=""
 for n in $USAGE_PREFLIGHT_SEAMS; do
@@ -355,7 +355,8 @@ for n in $USAGE_PREFLIGHT_SEAMS; do
     up_rcs="$up_rcs$(gate "$Q1" "$UP" "HIMMEL_REPO=$GA" HIMMEL_CONSOLE_LEG=1 "$n=csgt-probe") "
 done
 assert_eq "G20 a usage override passed to usage-preflight on the anchor -> 96, every name" \
-    "96 96 96 96 96 96 96 96 96 " "$up_rcs"
+    "96 96 96 96 96 96 96 96 96 96 " "$up_rcs"
+assert_eq "G20h a per-call CADENCE_USAGE_NOW prefix on the preflight is refused" "96" "$(gate "$Q1" "$UP" "HIMMEL_REPO=$GA" HIMMEL_CONSOLE_LEG=1 CADENCE_USAGE_NOW=1)"
 assert_eq "G20b negative control: no override set -> ALLOW" "0" "$(gate "$Q1" "$UP" "HIMMEL_REPO=$GA" HIMMEL_CONSOLE_LEG=1)"
 assert_eq "G20c negative control: an earlier registered seam is still refused -> 96" "96" "$(gate "$Q1" "$UP" "HIMMEL_REPO=$GA" HIMMEL_CONSOLE_LEG=1 HIMMEL_FLEET_CAP=csgt-probe)"
 Q14="$TMP/gproc14"; mkclaude "$Q14" "$GA" PATH=/bin "HOME=$GH" "HIMMEL_REPO=$GA" HIMMEL_CONSOLE_LEG=1 CADENCE_USAGE_MAX_PCT=50
