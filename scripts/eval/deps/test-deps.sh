@@ -102,5 +102,11 @@ ev --kind override --pr 83 --head "$H" --key ACME-1 --on ACME-2 --why x --ledger
 eq "override, a symlink sits at the row's path: exit 1" "$rc" 1
 ev --kind override --pr 84 --head "$H" --key ACME-1 --on ACME-2 --why '   ' --ledger-dir "$L" >/dev/null; rc=$?
 eq "override, a blank reason: exit 1" "$rc" 1
+planted "$L/deps/override-85-0123456789ab-ACME-1-ACME-2.json" 85 "   "
+ev --kind override --pr 85 --head "$H" --key ACME-1 --on ACME-2 --why x --ledger-dir "$L" >/dev/null; rc=$?
+eq "override, the row at the path has a blank reason: exit 1" "$rc" 1
+printf '{"v":1,"kind":"override","pr":86,"head":"%s","key":"ACME-1","on":"ACME-2","why":5}\n' "$H" > "$L/deps/override-86-0123456789ab-ACME-1-ACME-2.json"
+ev --kind override --pr 86 --head "$H" --key ACME-1 --on ACME-2 --why x --ledger-dir "$L" >/dev/null; rc=$?
+eq "override, the row at the path has a non-string reason: exit 1" "$rc" 1
 
 if [ "$FAIL" -eq 0 ]; then echo "PASS: deps ($PASS)";else echo "FAIL: deps ($FAIL failed, $PASS passed)"; exit 1; fi

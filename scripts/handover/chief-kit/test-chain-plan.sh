@@ -328,6 +328,9 @@ has "--pred-check a title with no key: keys=-" "$out" "PRED-CHECK OK 31 head=$H1
 pcreset; printf '{"headRefOid":"%s","state":"OPEN"}\n' "$H11" > "$W/gc/head-31.json"
 out="$(pc 31)"; rc=$?
 same "--pred-check a PR read with no title: REFUSE" "$rc:${out%% *}" '1:REFUSE'
+pcreset; printf '{"headRefOid":"%s","state":"OPEN","title":5}\n' "$H11" > "$W/gc/head-31.json"
+out="$(pc 31)"; rc=$?
+same "--pred-check a title that is not a string: REFUSE" "$rc:${out%% *}" '1:REFUSE'
 pcreset; printf '{"headRefOid":"%s","state":"MERGED","title":"feat(x): [ACME-2] a ticket"}\n' "$H11" > "$W/gc/head-31.json"
 out="$(pc 31)"; rc=$?
 same "--pred-check a PR that is not open: REFUSE" "$rc:${out%% *}" '1:REFUSE'

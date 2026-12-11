@@ -1006,6 +1006,9 @@ printf '%s\tTask\tDone\tthe blocker\n' "${KP}-5" > "$PJ_FIX/get-${KP}-5.txt"
 rc=0; out="$(pj_go "$PJ8" --no-deliver --contract yes 77 "$SHA")" || rc=$?
 check "P6 control: every predecessor done -> exit 0" "$rc" "0"
 check "P6 control: every predecessor done: no row recorded" "$(pj_files "$PJ8" '*')" "0"
+rc=0; out="$(GO_PRED_CHECK="$GO_TMP/bin/no-such-checker" HANDOVER_DIR="$PJ8" bash "$SCRIPT" --no-deliver --contract yes 77 "$SHA" 2>&1)" || rc=$?
+check "P6 checker missing: exit 12" "$rc" "12"
+contains "P6 checker missing: the synthesised pair is printed" "$out" "REFUSE-PAIR - - unreadable"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

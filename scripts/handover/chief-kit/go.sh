@@ -695,7 +695,7 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
     fi
     if [ "$PRED_RC" -ne 0 ]; then
         PRED_PAIRS=$(printf '%s\n' "$PRED_OUT" | grep -E '^REFUSE-PAIR [^ ]+ [^ ]+ (open|unreadable)$') || PRED_PAIRS=""  # swallow-ok: no pair line is the synthesised unreadable pair on the next line
-        [ -n "$PRED_PAIRS" ] || PRED_PAIRS="REFUSE-PAIR - - unreadable"
+        [ -n "$PRED_PAIRS" ] || { PRED_PAIRS="REFUSE-PAIR - - unreadable"; PRED_OUT="$PRED_OUT"$'\n'"$PRED_PAIRS"; }
         printf '%s\n' "$PRED_OUT" >&2
         _go_pred_event() {
             if [ -n "${GO_DEPS_CMD:-}" ]; then
