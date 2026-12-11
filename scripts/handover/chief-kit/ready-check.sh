@@ -301,7 +301,7 @@ ledger_grep() {
         pargs+=(-e "$p")
     done
     [ "${#pargs[@]}" -gt 0 ] || { cat -- "$f"; return 0; }
-    LC_ALL=C grep -aiF "${pargs[@]}" -- "$f" || true  # swallow-ok: no matching row is an empty stream
+    LC_ALL=C grep -aiF "${pargs[@]}" -- "$f" || [ "$?" -eq 1 ]
 }
 
 ledger_grep_descendants() {
@@ -320,7 +320,7 @@ ledger_grep_closure() {
     local -a pats=("$h7")
     [ -z "$pb" ] || pats+=("$pb")
     if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi
-    pass1=$(ledger_grep "$f" "${pats[@]}")
+    pass1=$(ledger_grep "$f" "${pats[@]}") || return 2
     hs=$(printf '%s\n' "$pass1" | jq -R -r 'fromjson? | select(type == "object") | (.head, .target_head) | strings | select(length >= 7) | .[0:7]' 2>/dev/null | LC_ALL=C sort -u)  # swallow-ok: no head list keeps just the first-pass patterns
     while IFS= read -r p; do
         [ -z "$p" ] || pats+=("$p")
@@ -1268,7 +1268,7 @@ cov_linked() {
 cov_ledger_keys() {
     [ -f "$1" ] || return 0
     [ -r "$1" ] || return 1
-    cov_led_out=$(ledger_grep_closure "$1" "$2" "${3:-}" | jq -R -n -r --arg h "$2" --arg pb "${3:-}" --argjson pr "${PR:-0}" '
+    cov_led_out=$(set -o pipefail; ledger_grep_closure "$1" "$2" "${3:-}" | jq -R -n -r --arg h "$2" --arg pb "${3:-}" --argjson pr "${PR:-0}" '
         def hm($x; $y): ($x | type == "string") and ($y | type == "string") and ($x | length >= 7) and ($y | length >= 7) and (($x | ascii_downcase) as $a | ($y | ascii_downcase) as $b | ($a | startswith($b)) or ($b | startswith($a)));
         def fk($r): [$r.finding_id // "?", $r.artifact // "diff", $r.perspective // "off"] | join("|");
         def vd($o): $o | {verdict, deferred_to} | with_entries(select(.value != null));
@@ -2539,11 +2539,12 @@ check_cr_rate_limited() {
 check_cr_rate_limited
 
 o16_fail() { echo "[FAIL] 16$1. $2"; o16_missing=$((o16_missing + 1)); }
-o16_ledger() {
+o16_ledger() (
+    set -o pipefail
     ledger_grep "$o16_ledger" "$SHA" | jq -R -r --arg k "$1" --arg h "$SHA" --arg b "$o16_branch" --argjson p "$PR" '
         fromjson? | select(type == "object" and .kind == $k and .head == $h and .branch == $b and (.pr == null or .pr == $p))
         | '"$2" 2>/dev/null
-}
+)
 check_outside_pr() {
     local op o_anchor o_lib o_h7 o_rows o_last o_round o_from o_lint o_files o_frc=0 o_surf o_hits f p
     local o_thr o_unres o_res o_bad o_why o_crc o_scope o_cr o_login o_id o_rep
