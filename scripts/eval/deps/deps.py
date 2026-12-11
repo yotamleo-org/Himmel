@@ -10,7 +10,6 @@ swapped to deps, as conflicts.py does it.
 
 Exit: 0, except kind override: 1 when no row records it (go.sh then refuses the override); 2 on a usage error.
 go-refused and found-late exit 0 on a failed write, with one line on stderr.
-This file is on ci-trust-paths.txt: go.sh trusts its exit code for the override. Stdlib only.
 """
 import argparse
 import json
