@@ -9,10 +9,10 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 src="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-10667.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home/.claude" "$w/bin"
-export HOME="$w/home" CLAUDE_CONFIG_DIR="$w/home/.claude" HIMMELCTL_CACHE_DIR="$w/cache"
+mkdir -p "$w/u/.claude" "$w/bin"
+export HOME="$w/u" CLAUDE_CONFIG_DIR="$w/u/.claude" HIMMELCTL_CACHE_DIR="$w/cache"
 export HIMMEL_LUNA_CONFIG_PATH="$w/cache/luna-config.json" HIMMEL_PROVENANCE_DIR="$w/prov"
-export HIMMELCTL_INTERACTIVE=0 HIMMELCTL_UI_HANDOFF=0 GIT_CONFIG_GLOBAL="$w/home/.gitconfig"
+export HIMMELCTL_INTERACTIVE=0 HIMMELCTL_UI_HANDOFF=0 GIT_CONFIG_GLOBAL="$w/u/.gitconfig"
 git config --global user.name t
 git config --global user.email t@example.invalid
 git config --global init.defaultBranch main
