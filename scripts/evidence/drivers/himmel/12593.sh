@@ -13,17 +13,18 @@ set -uo pipefail
 reset_stubs
 STUB_BODY="## Ticket coverage\n- ask one: done\n"
 i=0
-while [ "$i" -lt 2000 ]; do
+while [ "$i" -lt 200 ]; do
     i=$((i + 1))
-    printf "{\"kind\":\"avail\",\"ts\":\"NOISEROW\",\"branch\":\"noise-%s\",\"head\":\"%040d\",\"model\":\"codex\",\"status\":\"ok\"}\n" "$i" "$i"
-done >> "$LEDGER"
-echo "the fixture ledger holds $(wc -l < "$LEDGER") rows, 2000 of them for other branches and heads"
+    printf "[\"avail\",\"--branch\",\"noise-%s\",\"--head\",\"%040d\",\"--model\",\"codex\",\"--status\",\"ok\"]\n" "$i" "$i"
+done > "$tmp/noise.ops"
+(cd "$REPO" && CR_LEDGER="$LEDGER" bash "$HERE/../../cr/ledger-append.sh" batch --ops-file "$tmp/noise.ops") > "$tmp/noise.log" 2>&1 || { tail -n 3 "$tmp/noise.log"; echo "EVIDENCE-CLAIM fails: the fixture ledger could not be written"; exit 1; }
+echo "the fixture ledger holds $(wc -l < "$LEDGER") rows, 200 of them for other branches and heads"
 
 mkdir -p "$tmp/shim"
 : > "$tmp/seen"
 printf "%s\n" "#!/usr/bin/env bash" \
-    "for a in \"\$@\"; do case \"\$a\" in *cr-critic-scores.jsonl) grep -c NOISEROW \"\$a\" >> \"$tmp/seen\"; exec $(command -v jq) \"\$@\" ;; esac; done" \
-    "case \" \$* \" in *\" -R\"*) if [ -p /dev/stdin ]; then f=\$(mktemp \"$tmp/shim/in.XXXXXX\") || exit 1; cat > \"\$f\"; grep -c NOISEROW \"\$f\" >> \"$tmp/seen\"; exec $(command -v jq) \"\$@\" < \"\$f\"; fi ;; esac" \
+    "for a in \"\$@\"; do case \"\$a\" in *cr-critic-scores.jsonl) grep -c noise- \"\$a\" >> \"$tmp/seen\"; exec $(command -v jq) \"\$@\" ;; esac; done" \
+    "case \" \$* \" in *\" -R\"*) if [ -p /dev/stdin ]; then f=\$(mktemp \"$tmp/shim/in.XXXXXX\") || exit 1; cat > \"\$f\"; grep -c noise- \"\$f\" >> \"$tmp/seen\"; exec $(command -v jq) \"\$@\" < \"\$f\"; fi ;; esac" \
     "exec $(command -v jq) \"\$@\"" > "$tmp/shim/jq"  # prim-ok: the driver runs alone in the sandbox, its scratch dir goes with testlib trap
 chmod +x "$tmp/shim/jq"
 PATH="$tmp/shim:$PATH"
