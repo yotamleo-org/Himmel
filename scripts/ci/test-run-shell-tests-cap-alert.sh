@@ -53,6 +53,14 @@ else
   fail "CA2: rc=$rc (want rc 1, CAP EXCEEDED, no CAP-ALERT) out: $out"
 fi
 
+mk capokfail 'echo "ok - a passing row"; echo "FAIL - a real row (want '"'"'a'"'"' got '"'"'b'"'"')"; sleep 30'
+run capokfail
+if [ "$rc" -eq 1 ] && grepq "$out" -F '[CAP EXCEEDED]' && ! grepq "$out" -F 'assertions passing' && ! grepq "$out" -E '^CAP-ALERT'; then
+  pass "CA2b: a cap hit with an ok row and a FAIL - row is not reported as assertions passing, rc 1"
+else
+  fail "CA2b: rc=$rc (want rc 1, CAP EXCEEDED without 'assertions passing', no CAP-ALERT) out: $out"
+fi
+
 mk plainfail 'echo "FAIL: x"; exit 1'
 run plainfail
 if [ "$rc" -eq 1 ] && ! grepq "$out" -E '^CAP-ALERT'; then
