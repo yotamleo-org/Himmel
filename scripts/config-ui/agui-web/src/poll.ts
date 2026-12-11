@@ -47,8 +47,9 @@ export function startPoll<T>(o: {
         else if (!r.ok) throw new Error(o.describe(r.status));
         else {
           const data = (await r.json()) as T;
-          etag = r.headers.get("etag");
+          etag = null;
           if (live) o.onData(data);
+          etag = r.headers.get("etag");
         }
       }
     } catch (e) { if (live) o.onError(String((e as Error).message ?? e)); }

@@ -78,6 +78,16 @@ test("a hidden tab only heartbeats, and showing it polls at once and re-arms the
   expect(p.listeners.size).toBe(0);
 });
 
+test("a body the page could not apply is asked for again, not answered 304", async () => {
+  const p = page();
+  const errors: string[] = [];
+  startPoll({ url: "/api/agui/fleet", token: "t", onData: () => { throw new Error("bad shape"); }, onFresh: () => {}, onError: (e) => errors.push(e), describe: (s) => `status ${s}` }, p.env);
+  await p.settle();
+  await p.advance(5_000);
+  expect(polls(p).map((a) => a.etag)).toEqual([null, null]);
+  expect(errors).toEqual(["bad shape", "bad shape"]);
+});
+
 test("a window shown without focus still polls at once", async () => {
   const p = page();
   watch(p);
