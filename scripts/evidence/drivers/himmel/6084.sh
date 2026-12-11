@@ -16,7 +16,7 @@ for t in bash env grep sed awk cat cp mv rm mkdir chmod dirname basename mktemp 
     p="$(command -v "$t")" && ln -sf "$p" "$w/nogit/$t"
 done
 real_git="$(command -v git)" || fail "setup: no git on the station"
-# shellcheck disable=SC2016  # the single-quoted lines are the git stub's source
+# shellcheck disable=SC2016
 printf '%s\n' '#!/bin/sh' '[ "$1" = "--version" ] && exit 1' "exec $real_git \"\$@\"" > "$w/nogit/git"
 chmod +x "$w/nogit/git"
 
