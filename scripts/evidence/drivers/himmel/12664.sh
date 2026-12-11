@@ -9,8 +9,8 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 src="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12664.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home" "$w/nopy"
-export HOME="$w/home" CLAUDE_DIR="$w/home/claude" HIMMEL_PROVENANCE_DIR="$w/prov" GIT_CONFIG_GLOBAL="$w/home/.gitconfig" GIT_CONFIG_SYSTEM=/dev/null
+mkdir -p "$w/fh" "$w/nopy"
+export HOME="$w/fh" CLAUDE_DIR="$w/fh/claude" HIMMEL_PROVENANCE_DIR="$w/prov" GIT_CONFIG_GLOBAL="$w/fh/.gitconfig" GIT_CONFIG_NOSYSTEM=1
 git config --global user.name t
 git config --global user.email t
 git config --global init.defaultBranch main
