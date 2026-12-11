@@ -3,7 +3,6 @@
 # not-shown: a real systemd user manager (a recording stand-in answers), the 24 h run on the station and the other findings of the ticket
 # not-shown: macOS
 set -u
-export HIMMEL_SECRETS_KEYRING=off
 unset DBUS_SESSION_BUS_ADDRESS PULSE_REPO
 
 repo="$PWD"
