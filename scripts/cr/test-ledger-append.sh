@@ -1796,6 +1796,12 @@ check "RC15 and refuses the uncoded disproval" "$(printf '%s' "$OUT" | grep -c '
 check "RC15 and refuses the uncoded deferral" "$(printf '%s' "$OUT" | grep -c 'rc15-def: a deferred verdict needs a reason_code')" "1"
 check "RC15 and writes neither row" "$(grep -c 'rc15-dis\|rc15-def' "$RCB2")" "0"
 check "RC15 and still writes the fixed sibling" "$(grep -c '"finding_id":"rc15-fix"' "$RCB2")" "1"
+RCB3="$tmp/reason-code-batch3.jsonl"
+printf '%s\n' \
+  '{"id":"rc16-inh","branch":"b","head":"'"$RB_HEAD"'","model":"m","severity":"imp","file":"a.sh","line":1,"verdict":"disproved","disposition_round":4,"reason":"x"}' > "$RCBF"
+OUT=$(CR_LEDGER="$RCB3" bash "$LA_REAL" finding --batch-file "$RCBF" 2>&1); RC=$?
+check "RC16 a re-raise row that inherits an earlier disposition needs no new code" "$RC" "0"
+check "RC16 and is written" "$(grep -c '"finding_id":"rc16-inh"' "$RCB3")" "1"
 run_la "$RCL" amend --head RH1 --id rc-inc --set increment=outside-delta --reason x
 check "INCK a valid increment exits 0" "$RC" "0"
 check "INCK and writes it" "$(grep -c '"increment":"outside-delta"' "$RCL")" "1"

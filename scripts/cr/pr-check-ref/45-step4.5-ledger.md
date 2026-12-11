@@ -160,9 +160,9 @@
        --head <head> --id '<slug>-N' \
        --set verdict=deferred --set deferred_to=HIMMEL-<n> \
        --set fu_class=<escape|hardening|polish> \
-       --set reason_code=<scope-creep|pre-existing|duplicate|polish|post-cap> \
        --set 'reason=<why it is out of scope for this branch>' \
        --reason 'deferred by /pr-check step 4.5'
+   # also pass --set reason_code=<scope-creep|pre-existing|duplicate|polish|post-cap>: a deferral without one is refused
    ```
    (`--set reason=` is a DIFFERENT field from `amend`'s own `--reason` — the
    gate reads the finding's `reason`; `--reason` records why the row

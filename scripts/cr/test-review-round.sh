@@ -74,8 +74,8 @@ shapes
 real_row() {
     local x=""
     case "$4" in
-        deferred) x="--deferred-to ACME-9001 --fu-class polish --reason tracked" ;;
-        disproved) x="--reason disproved" ;;
+        deferred) x="--deferred-to ACME-9001 --fu-class polish --reason-code polish --reason tracked" ;;
+        disproved) x="--reason-code wrong --reason disproved" ;;
     esac
     if [ -n "${5:-}" ]; then
         # shellcheck disable=SC2086  # $x is a fixed list of one-word flags and values
@@ -1128,6 +1128,7 @@ assert_eq "$rc" 0 "11392 PR 6158 replay closes at the abbreviated reviewed head 
 for id in r1-sug-a r1-sug-b r1-nit; do
     amend="$(grep '"kind":"amend","' "$ledger" | grep '"branch":"rr-earlier"' | grep "\"finding_id\":\"$id\"")"
     assert_has "$amend" '"verdict":"deferred","fu_class":"polish"' "11392 replay defers $id as polish at R1"
+    assert_has "$amend" '"reason_code":"polish"' "11392 replay records the polish reason code for $id"
     assert_lacks "$amend" 'deferred_to' "11392 replay gives $id no ticket"
     assert_has "$(cat "$tmp/jira-notes")" "- $id " "11392 replay notes $id on the PR ticket"
 done

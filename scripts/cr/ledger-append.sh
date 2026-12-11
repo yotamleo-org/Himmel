@@ -1174,7 +1174,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
           anyFail=true; continue;
         }
         rec.reason_code=String(spec.reason_code);
-      } else if(needsReasonCode(String(spec.verdict||""))){
+      } else if(needsReasonCode(String(spec.verdict||""))&&!spec.disposition_round){
         process.stderr.write("ledger-append.sh: batch row "+sid+": "+missingReasonCode(String(spec.verdict))+" - refusing this row.\n");
         anyFail=true; continue;
       }
