@@ -638,11 +638,14 @@ waits for SSH. The golden stays untouched. `HIMMEL_TART_PREFIX` changes the `him
 handover file from your machine to the guest and starts `claude` there. It needs three things:
 
 - The handover file exists on your machine.
-- The guest has `claude` on the PATH of a login shell (`bash -lc 'command -v claude'` finds it),
-  and `claude` is signed in on the guest. The session uses the guest's own login, not yours.
+- The guest has `claude` on the PATH of a bash login shell (`bash -lc 'command -v claude'` finds
+  it), and `claude` is signed in on the guest. The session uses the guest's own login, not yours.
+  On a Mac guest the `~/.zprofile` PATH line does not reach bash. Add a line such as
+  `export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"` to the guest's `~/.bash_profile`.
 - The guest has a himmel checkout at `~/Documents/github/himmel`. If yours is somewhere else,
   pass `--cwd DIR`. With `--at TIME`, the guest's own scheduler runs the session through
-  `scripts/handover/arm-resume.sh` in that checkout.
+  `scripts/handover/arm-resume.sh` in that checkout. On a Mac guest, keep the checkout under
+  `~/github` and pass `--cwd ~/github/himmel`, because the scheduler cannot read `~/Documents`.
 
 **Limits.** Apple's licence allows two macOS VMs running at once on one Mac. `up` refuses to
 start another VM once two are running, and it counts every running tart VM, a Linux one too, so a
