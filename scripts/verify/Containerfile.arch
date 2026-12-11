@@ -1,5 +1,5 @@
 FROM docker.io/library/archlinux:latest
-RUN pacman -Syu --noconfirm --needed git bash jq curl nodejs npm python python-pip github-cli \
+RUN pacman -Syu --noconfirm --needed bash git jq curl nodejs npm python python-pip github-cli \
       unzip sudo shellcheck pre-commit openssh coreutils procps-ng ca-certificates \
     && pacman -Scc --noconfirm
 RUN npm install -g --allow-scripts=bun bun && bun --version

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# standalone-cli: chief — run T2 container verification of a PR head before merge
+# standalone-cli: chief — run T2 container verification of a PR head before merge (Linux-only)
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 2
@@ -50,6 +50,7 @@ while [ $# -gt 0 ]; do
 done
 case "$distro" in arch|ubuntu) distros="$distro" ;; both) distros="arch ubuntu" ;; *) die "--distro is arch, ubuntu or both" ;; esac
 [[ -z "$ticket" || "$ticket" =~ ^HIMMEL-[0-9]+$ ]] || die "--ticket must look like HIMMEL-NNNN"
+[ "$(uname -s)" = Linux ] || die "Linux-only: needs GNU date, comm, tar and sha256sum"
 command -v podman >/dev/null 2>&1 || die "podman is not installed"
 command -v jq >/dev/null 2>&1 || die "jq is required"
 [ "$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" = true ] || die "rootless podman is required"
@@ -89,12 +90,14 @@ if [ "$dirty" = 1 ]; then
     tar_ex=()
     while IFS= read -r line; do tar_ex+=("$line"); done < <(vm_guest_tar_excludes)
     (cd "$src" && git ls-files -z --cached --others --exclude-standard \
-        | while IFS= read -r -d '' f; do if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi; done) \
+        | while IFS= read -r -d '' f; do p="$f"; while [[ "$p" == */* ]]; do p="${p%/*}"; [ ! -L "$p" ] || continue 2; done; if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi; done) \
         | LC_ALL=C sort -zu >"$stage/overlay.list" || die "cannot list the working tree"
     git -C "$stage/src" ls-files -z | LC_ALL=C sort -z | LC_ALL=C comm -z -23 - "$stage/overlay.list" \
         | (cd "$stage/src" && xargs -0 -r rm -f --) || die "cannot drop removed files from the staged tree"
     (cd "$src" && tar -c "${tar_ex[@]}" --null -T "$stage/overlay.list") \
         | tar -x -C "$stage/src" || die "staging the working tree failed"
+    (cd "$src" && while IFS= read -r -d '' f; do case "$f" in .env.example|*/.env.example) printf '%s\0' "$f" ;; esac; done <"$stage/overlay.list" \
+        | tar -c --null -T -) | tar -x -C "$stage/src" || die "staging .env.example failed"
 fi
 
 hits="$(find "$stage/src" \( -name '.env' -o -name '.env.*' \) ! -name '.env.example' | head -5)"

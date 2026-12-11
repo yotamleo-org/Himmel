@@ -29,7 +29,7 @@ fixture() {
 }
 
 fixture "$work/committed" || exit 1
-printf 'CANARY=planted\n' > "$work/committed/.env"
+printf 'CANARY=planted\n' > "$work/committed/.env" || exit 1
 git -C "$work/committed" add -f .env && git -C "$work/committed" -c core.hooksPath=/dev/null commit -qm env || exit 1
 HIMMEL_VERIFY_DIR="$work/v-refuse" bash "$t2" --distro ubuntu --src "$work/committed" --cmd true >"$work/refuse.log" 2>&1
 rc=$?
@@ -49,10 +49,17 @@ printf 'stale\n' > "$work/dirty/dropped.txt"
 git -C "$work/dirty" add dropped.txt && git -C "$work/dirty" -c core.hooksPath=/dev/null commit -qm dropped \
     && git -C "$work/dirty" rm -q --cached dropped.txt || exit 1
 printf 'dropped.txt\n' >> "$work/dirty/.git/info/exclude"
-printf 'CANARY=planted\n' > "$work/dirty/.env"
+printf 'CANARY=planted\n' > "$work/dirty/.env" || exit 1
+mkdir "$work/dirty/swap" "$work/dirty/real" || exit 1
+printf 'x\n' > "$work/dirty/swap/file"
+printf 'y\n' > "$work/dirty/real/file"
+printf 'OLD\n' > "$work/dirty/.env.example"
+git -C "$work/dirty" add .env.example swap real && git -C "$work/dirty" -c core.hooksPath=/dev/null commit -qm swap || exit 1
+printf 'NEW\n' > "$work/dirty/.env.example" || exit 1
+rm -r "$work/dirty/swap" && ln -s real "$work/dirty/swap" || exit 1
 printf 'untracked\n' > "$work/dirty/new.txt"
 if HIMMEL_VERIFY_DIR="$work/v-dirty" bash "$t2" --distro ubuntu --src "$work/dirty" --dirty \
-    --cmd 'test -e /src/tracked.txt && test -e /src/new.txt && test ! -e /src/.env && test ! -e /work/himmel/.env && test ! -e /src/gone.txt && test ! -e /src/dropped.txt && echo T2-ENV-ABSENT' \
+    --cmd 'test -e /src/tracked.txt && test -e /src/new.txt && test ! -e /src/.env && test ! -e /work/himmel/.env && test ! -e /src/gone.txt && test ! -e /src/dropped.txt && grep -qx NEW /src/.env.example && test -L /src/swap && test -e /src/swap/file && echo T2-ENV-ABSENT' \
     >"$work/dirty.log" 2>&1 && grep -qx 'T2-ENV-ABSENT' "$work/dirty.log"; then
     ok "an untracked .env and a git-removed file never reach /src; other dirty files do"
 else
