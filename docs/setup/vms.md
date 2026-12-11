@@ -707,7 +707,8 @@ bash 3.2 check. Snapshot the guest after this step if every run needs the tools.
 
 `vmsdk.py` logs in as `admin` with `~/.ssh/tart_vm_ed25519` (`HIMMEL_TART_KEY` points
 elsewhere). Once you have turned off password login, the `admin` password no longer works over
-SSH. It still exists, so a login at the VM's own screen still takes it.
+SSH. It still exists, so a login at the VM's own screen still takes it. Keep a golden with the
+default password off shared machines, or change that password before you share it.
 
 **A Linux guest.** Pull a Linux image instead and give it the same key:
 
@@ -730,6 +731,9 @@ Then shut the guest down from inside it:
 ```bash
 ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip ubuntu-golden)" 'sync; sudo systemctl poweroff'
 ```
+
+Wait until `tart list` shows `ubuntu-golden` as `stopped`. If it still shows `running` after a
+minute, run `tart stop ubuntu-golden`. Do not use the golden before it has stopped.
 
 Do not run `tart stop` right after the key push. The key can be lost. Then list the golden in
 `~/.himmel/vm/tart.json` (`HIMMEL_TART_GUESTS` names another file):

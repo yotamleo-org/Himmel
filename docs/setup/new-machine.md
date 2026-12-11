@@ -111,11 +111,11 @@ Without it, your first commit either stops with `Author identity unknown` or use
 
 - Do your logins (`gh auth login`, `claude`) in the desktop session, not over SSH.
 - To run doctor's forge checks, run doctor in the desktop session.
-- For unattended runs, keep a token in a file only you can read. Create the file first, then run `gh auth token` in the desktop session and save its output there:
+- For unattended runs, keep a token in a file only you can read. Run `gh auth token` in the desktop session and save its output in a new private file. Then move the new file over the old one. If `gh` fails, your old token stays in place:
 
   ```bash
-  (umask 077; touch ~/.gh-token) && chmod 600 ~/.gh-token
-  gh auth token > ~/.gh-token
+  (umask 077; touch ~/.gh-token.new) && chmod 600 ~/.gh-token.new
+  gh auth token > ~/.gh-token.new && mv ~/.gh-token.new ~/.gh-token
   ```
 
   Then export it as `GH_TOKEN` from the script your cron job runs: `export GH_TOKEN="$(cat ~/.gh-token)"`.
