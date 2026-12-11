@@ -153,11 +153,16 @@ out="$(HIMMEL_CONSOLE_LEG=1 judge bad 201 "$SHA" feat/codex-work "$ROUTE")"; rc=
 check "6. a chief-spawned worker is refused" "$rc" 2
 has "6b. names the worker" "$out" "chief-spawned worker"
 check "6c. no refusal left a launch record" "$(find "$LOGS" -type f | wc -l | tr -d ' ')" 0
-mkdir -p "$LOGS/api-route-$ROUTE.claim"
-out="$(judge bad 201 "$SHA" feat/codex-work "$ROUTE")"; rc=$?
+mkdir -p "$LOGS/api-route-0123456789ab.claim"
+out="$(judge bad 201 "$SHA" feat/codex-work 0123456789ab)"; rc=$?
 check "6d. a route another call has claimed is refused" "$rc" 2
-rmdir "$LOGS/api-route-$ROUTE.claim"
-check "6e. no refusal spent anything" "$(cat "$TMP/credit-ledger.json")" "$spent"
+has "6d. the claim is checked before the preflight" "$out" "holds route"
+rmdir "$LOGS/api-route-0123456789ab.claim"
+out="$(CLAUDE_CODE_SESSION_ID=not-a-session judge bad 201 "$SHA" feat/codex-work "$ROUTE")"; rc=$?
+check "6e. a writer session the verifier would refuse is refused" "$rc" 2
+has "6e. names the writer session" "$out" "writer session"
+check "6f. no refusal spent anything" "${spent:+$(cat "$TMP/credit-ledger.json")}" "$spent"
+check "6g. the spend baseline was read" "${spent:+read}" read
 
 echo "== routed API verdict =="
 out="$(judge routed 201 "$SHA" feat/codex-work "$ROUTE")"; rc=$?

@@ -33,7 +33,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 usage() { echo "judge-call: $*" >&2; exit 2; }
 
-if [ -z "${HIMMEL_CONSOLE_JUDGE_NOVERDICT+x}" ] || [ "$HIMMEL_CONSOLE_JUDGE_NOVERDICT" = 0 ]; then
+if ! { [ -n "${HIMMEL_CONSOLE_JUDGE_NOVERDICT+x}" ] && [ "$HIMMEL_CONSOLE_JUDGE_NOVERDICT" != 0 ]; }; then
   if chief_worker && [ "${HIMMEL_CONSOLE_JUDGE:-}" != 1 ]; then
     usage "refusing: this is a chief-spawned worker, and a worker never makes a judge call for itself"
   fi

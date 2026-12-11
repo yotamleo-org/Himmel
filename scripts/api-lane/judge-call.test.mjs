@@ -232,7 +232,7 @@ test('under the judge desk marker a valid GO is UNRECORDED: the verdict stays in
 
 test('a chief-spawned worker is refused before any call, so it cannot mint a judge record; a judge session is not', () => {
   const f = fixture();
-  for (const env of [{ HIMMEL_CONSOLE_LEG: '1' }, { HIMMEL_SIGNER: '1' }]) {
+  for (const env of [{ HIMMEL_CONSOLE_LEG: '1' }, { HIMMEL_SIGNER: '1' }, { HIMMEL_CONSOLE_LEG: '1', HIMMEL_CONSOLE_JUDGE: '0' }]) {
     const r = f.run(f.args, env);
     assert.equal(r.status, 2, r.stderr);
     assert.match(r.stderr, /chief-spawned worker/);
