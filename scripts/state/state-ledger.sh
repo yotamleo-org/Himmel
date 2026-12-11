@@ -45,18 +45,23 @@ step() {
 
 FAILED=""
 
+alert_fail() {
+    echo "state-ledger: FAILED $1" >&2
+    CADENCE_ALERT_SEVERITY=CRITICAL bash "$ALERT" fail state-ledger "$1" "$LOG" || true
+}
+
 cmd_run() {
     local cli bucket lock_rc
     mkdir -p "$STATE_DIR" || return 1
-    command -v node >/dev/null 2>&1 || { echo "state-ledger: FAILED node is not installed" >&2; return 1; }
-    command -v flock >/dev/null 2>&1 || { echo "state-ledger: FAILED the file-lock tool is not installed" >&2; return 1; }
+    command -v node >/dev/null 2>&1 || { alert_fail "node is not installed"; return 1; }
+    command -v flock >/dev/null 2>&1 || { alert_fail "the file-lock tool is not installed"; return 1; }
     # prim-ok: one non-blocking lock held on fd 8 for the whole pass, so two runs never append the same events twice
     exec 8>"$STATE_DIR/state-ledger.lock"
     # prim-ok: a pass in flight owns the ledger; a second one exits quietly
     flock -n 8; lock_rc=$?
-    case "$lock_rc" in 0) ;; 1) return 0 ;; *) echo "state-ledger: FAILED the lock could not be taken (rc=$lock_rc)" >&2; return 1 ;; esac
+    case "$lock_rc" in 0) ;; 1) return 0 ;; *) alert_fail "the lock could not be taken (rc=$lock_rc)"; return 1 ;; esac
     [ ! -f "$LOG" ] || [ "$(wc -c < "$LOG")" -lt 1000000 ] || mv -f "$LOG" "$LOG.prev"
-    cli="$(resolve_cli)" || { echo "state-ledger: cannot resolve the primary checkout" >&2; return 1; }
+    cli="$(resolve_cli)" || { alert_fail "cannot resolve the primary checkout"; return 1; }
     bucket="$(resolve_bucket)" || bucket=""
     step backup node "$cli" backup
     if [ -z "$bucket" ]; then
@@ -65,8 +70,7 @@ cmd_run() {
         step export node "$cli" export "$bucket/state-ledger"
     fi
     if [ -n "$FAILED" ]; then
-        echo "state-ledger: FAILED $FAILED" >&2
-        CADENCE_ALERT_SEVERITY=CRITICAL bash "$ALERT" fail state-ledger "$FAILED" "$LOG" || true
+        alert_fail "$FAILED"
         return 1
     fi
     bash "$ALERT" clear state-ledger >/dev/null 2>&1 || true

@@ -24,10 +24,11 @@ export function backupDir(R) {
 
 function ledgerDir(R, dir, { write }) {
   if (!dir || !path.isAbsolute(dir)) throw new StateDbError('usage', 'the ledger directory must be an absolute path');
-  const abs = path.resolve(dir);
-  if (within(abs, R.root) || within(R.root, abs)) throw fail('containment', `${abs} overlaps the state database directory`, 2);
+  const abs = D.realLoose(path.resolve(dir));
+  const root = D.realLoose(R.root);
+  if (within(abs, root) || within(root, abs)) throw fail('containment', `${abs} overlaps the state database directory`, 2);
   if (write && R.override) {
-    const scratch = path.resolve(process.env.HIMMEL_TMP_ROOT || path.join(R.home, 'himmel_tmp'));
+    const scratch = D.realLoose(path.resolve(process.env.HIMMEL_TMP_ROOT || path.join(R.home, 'himmel_tmp')));
     if (!within(abs, scratch)) throw fail('containment', `${abs} is outside the scratch root`, 2);
   }
   return abs;
@@ -125,8 +126,9 @@ function exportLocked(R, dir) {
     const text = rows.map((r) => `${JSON.stringify({ v: 1, schema, ...r, body: JSON.parse(r.body) })}\n`).join('');
     leakCheck(R, text);
     const file = path.join(abs, `events-${D.now().slice(0, 10)}.jsonl`);
-    const fd = fs.openSync(file, 'a', 0o600);
-    try { fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    const { O_WRONLY, O_APPEND, O_CREAT, O_NOFOLLOW } = fs.constants;
+    const fd = fs.openSync(file, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600);
+    try { fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     return { rows: rows.length, file, first: rows[0].id, last: rows[rows.length - 1].id };
   } finally { db.close(); }
 }
@@ -178,7 +180,7 @@ export function rebuild(R, dir) {
     const liveMax = live ? live.prepare('SELECT max(id) m FROM events').get().m ?? 0 : null;
     if (live && liveMax > rows.length) throw fail('export-behind', `the export ends at event ${rows.length} but the live database is at ${liveMax}; run himmel-state export first`);
     const use = live ? rows.slice(0, liveMax) : rows;
-    const version = Math.max(...use.map((r) => r.schema));
+    const version = use.reduce((max, r) => Math.max(max, r.schema), 0);
     if (version > D.SCHEMA_MAX) throw new StateDbError('schema-too-new', `the export holds schema ${version}, this writer reads up to ${D.SCHEMA_MAX}`);
     fresh = D.openWriter(tmp, { create: true });
     D.replayRows(fresh, { version, writerMin: D.writerMinFor(version), rows: use });
@@ -213,7 +215,7 @@ export function rebuild(R, dir) {
 export function health(R, dir) {
   const abs = path.resolve(dir);
   const out = { db_present: fs.existsSync(R.dbPath), enabled: null, chain_ok: null, first_bad: null, db_max_id: null, exported_id: null, exported_kind: null,
-    export_ahead: false, oldest_unexported_ts: null, lag_seconds: null, backup_age_seconds: null, newest_backup: null };
+    export_ahead: false, export_diverged: false, oldest_unexported_ts: null, lag_seconds: null, backup_age_seconds: null, newest_backup: null };
   const last = lastRow(abs, { repair: false })?.row ?? null;
   if (last) { out.exported_id = last.id; out.exported_kind = last.kind; }
   const bdir = backupDir(R);
@@ -232,6 +234,7 @@ export function health(R, dir) {
     out.enabled = db.prepare("SELECT value FROM meta WHERE key='enabled'").get()?.value === '1';
     out.db_max_id = db.prepare('SELECT max(id) m FROM events').get().m ?? 0;
     out.export_ahead = (last?.id ?? 0) > out.db_max_id;
+    if (last && !out.export_ahead) out.export_diverged = db.prepare('SELECT hash FROM events WHERE id=?').get(last.id)?.hash !== last.hash;
     const next = db.prepare('SELECT ts FROM events WHERE id > ? ORDER BY id LIMIT 1').get(last?.id ?? 0);
     if (next) {
       out.oldest_unexported_ts = next.ts;

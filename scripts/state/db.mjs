@@ -35,7 +35,7 @@ const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 
-function realLoose(p) {
+export function realLoose(p) {
   let cur = p;
   const rest = [];
   for (;;) {

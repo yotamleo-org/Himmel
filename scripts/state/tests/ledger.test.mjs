@@ -225,6 +225,34 @@ test('LG9 the hourly runner backs up then exports, and a failed export raises an
   assert.match(bad.stderr, /FAILED export rc=4/);
   const sent = path.join(f.home, '.himmel', 'state', 'cadence-alert-sent');
   assert.equal(fs.readdirSync(sent).filter((n) => n.startsWith('state-ledger.')).length, 1, 'one alert was raised');
+  const g = fixture();
+  const early = spawnSync('bash', [path.join(STATE, 'state-ledger.sh'), 'run'], {
+    env: { ...g.env, HIMMEL_TEST_FIXTURE: '0', LEDGER_CLI: CLI, HIMMEL_BUCKET_DIR: bucket, CADENCE_ALERT_SEND_CMD: 'true' }, encoding: 'utf8',
+  });
+  assert.equal(early.status, 1);
+  assert.equal(fs.readdirSync(path.join(g.home, '.himmel', 'state', 'cadence-alert-sent')).filter((n) => n.startsWith('state-ledger.')).length, 1, 'a failure before the first step alerts too');
+});
+
+test('LG11 health reports an export that belongs to another database', () => {
+  const f = fixture();
+  const off = (reason) => ev('state.disable', 'state', { generation: 1, reason }, { ts: at(20) });
+  lifecycle(f.db, off('first'));
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  assert.equal(JSON.parse(f.cli(['health', f.ledger]).stdout).export_diverged, false);
+  const other = fixture();
+  lifecycle(other.db, off('second'));
+  const h = JSON.parse(other.cli(['health', f.ledger]).stdout);
+  assert.equal(h.export_ahead, false);
+  assert.equal(h.export_diverged, true);
+});
+
+test('LG12 a ledger directory aliased into the database directory is refused', () => {
+  const f = fixture();
+  const alias = path.join(SCRATCH, `alias${seq}`);
+  fs.symlinkSync(f.root, alias);
+  const ex = f.cli(['export', alias]);
+  assert.equal(ex.status, 2, ex.stderr);
+  assert.match(ex.stderr, /overlaps the state database directory/);
 });
 
 test('LG8 health reports the chain, the export lag, the last exported kind and the backup age', () => {

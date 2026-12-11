@@ -1872,7 +1872,7 @@ check_c126_worktree_ceiling() {
 
 check_c131_state_ledger() {
     local cli="$REPO_ROOT/scripts/state/himmel-state.mjs" dir="${HIMMEL_STATE_LEDGER_DIR:-}" bucket root slug common repo h out
-    local present chain bad kind eid ahead lag oldest bage bname sev why fix
+    local present chain bad kind eid ahead lag oldest bage bname diverged sev why fix
     [ -f "$cli" ] || return 0
     if ! command -v node >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
         emit INFO C131-state-ledger "the state ledger was not checked: node and jq are both needed"
@@ -1904,24 +1904,26 @@ check_c131_state_ledger() {
     if ! h="$(node "$cli" health "$dir" 2>/dev/null)"; then
         if [ -f "${HIMMEL_STATE_DB_DIR:-${HOME:-}/.himmel/state/db}/himmel-state.db" ]; then
             emit "$sev" C131-state-ledger "${why}the state database or its export cannot be read" "node $cli health $dir"
+        elif compgen -G "$dir/events-*.jsonl" >/dev/null; then
+            emit FAIL C131-state-db "the state database is missing and its export cannot be read: possibly a lost database" "restore the newest file in ~/.himmel/backups/state/, then see: node $cli health $dir"
         else
             emit INFO C131-state-ledger "the state ledger was not checked: himmel-state health failed" "node $cli health $dir"
         fi
         return 0
     fi
-    out="$(printf '%s' "$h" | jq -r '[.db_present, .chain_ok, .first_bad, .exported_kind, .exported_id, .export_ahead, .lag_seconds, .oldest_unexported_ts, .backup_age_seconds, .newest_backup] | map(if . == null then "-" else tostring end) | @tsv' 2>/dev/null)" || out=""
+    out="$(printf '%s' "$h" | jq -r '[.db_present, .chain_ok, .first_bad, .exported_kind, .exported_id, .export_ahead, .lag_seconds, .oldest_unexported_ts, .backup_age_seconds, .newest_backup, .export_diverged] | map(if . == null then "-" else tostring end) | @tsv' 2>/dev/null)" || out=""
     if [ -z "$out" ]; then
         emit INFO C131-state-ledger "the state ledger was not checked: the health report could not be read"
         return 0
     fi
-    IFS=$'\t' read -r present chain bad kind eid ahead lag oldest bage bname <<< "$out"
+    IFS=$'\t' read -r present chain bad kind eid ahead lag oldest bage bname diverged <<< "$out"
     if [ "$present" != true ]; then
         if [ "$eid" = - ]; then
             emit INFO C131-state-db "no state database and no export: the state database is not set up"
         elif [ "$kind" = "state.disable" ]; then
             emit OK C131-state-db "the state database is absent and its last exported event is state.disable: a rollback, not a loss"
         else
-            emit FAIL C131-state-db "the state database is missing and its export ends at event $eid ($kind), not a disable: a lost database, never a rollback" "restore the newest file in ~/.himmel/backups/state/, or rebuild from $dir with himmel-state rebuild"
+            emit FAIL C131-state-db "the state database is missing and its export ends at event $eid ($kind), not a disable: a lost database, never a rollback" "restore the newest file in ~/.himmel/backups/state/ (himmel-state rebuild $dir only checks the export, it writes no database)"
         fi
         return 0
     fi
@@ -1930,6 +1932,8 @@ check_c131_state_ledger() {
     else emit FAIL C131-state-chain "the event chain is broken at event $bad" "restore the newest backup in ~/.himmel/backups/state/, then run himmel-state verify"; fi
     if [ "$ahead" = true ]; then
         emit FAIL C131-state-export "the export ends at event $eid, past the end of the database: this database is older than its export" "run himmel-state rebuild $dir to compare, then restore the right copy"
+    elif [ "$diverged" = true ]; then
+        emit FAIL C131-state-export "the export ends at event $eid but the database holds a different event there: this is another database or an older copy than the one exported" "run himmel-state rebuild $dir to compare, then restore the right copy"
     elif [ "${lag:-0}" -gt 3600 ]; then
         emit "$sev" C131-state-export "${why}the export lags the database by $((lag / 60)) minutes (oldest unexported event at $oldest, limit 60)" "$fix"
     else

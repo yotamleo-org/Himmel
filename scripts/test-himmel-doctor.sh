@@ -3028,7 +3028,7 @@ t="$(mktemp -d "$HOME/himmel_tmp/himmel-doctor-c131.XXXXXX")" || { echo "FAIL: m
 chmod 700 "$t"
 c131_ago() { date -u -d "$1 hours ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-"$1"H +%Y-%m-%dT%H:%M:%SZ; }
 c131_cli() { HOME="$t/home" HIMMEL_TMP_ROOT="$t" HIMMEL_STATE_DB_DIR="$t/db" node "$c131_js" "$@" >/dev/null 2>&1; }
-c131_run() { HOME="$t/home" HIMMEL_TMP_ROOT="$t" HIMMEL_STATE_DB_DIR="$t/db" HIMMEL_BUCKET_DIR="$t/bucket" bash "$DOC" --root "$REPO_ROOT" --no-color --only C131 2>&1; }
+c131_run() { HIMMEL_DOCTOR_SYSTEMCTL=false HIMMEL_STATE_LEDGER_DIR="" HOME="$t/home" HIMMEL_TMP_ROOT="$t" HIMMEL_STATE_DB_DIR="$t/db" HIMMEL_BUCKET_DIR="$t/bucket" bash "$DOC" --root "$REPO_ROOT" --no-color --only C131 2>&1; }
 c131_reset() { rm -rf "${t:?}/db" "${t:?}/home" "${t:?}/bucket"; mkdir -p "$t/home" "$t/bucket"; }
 c131_reset
 out="$(c131_run)"
@@ -3075,6 +3075,14 @@ c131_cli migrate; c131_cli enable; c131_cli disable; c131_cli export "$t/bucket/
 rm -f "$t/db/himmel-state.db" "$t/db/himmel-state.db-wal" "$t/db/himmel-state.db-shm"
 out="$(c131_run)"
 if grepq "$out" 'OK   C131-state-db: the state database is absent and its last exported event is state.disable' && ! grepq "$out" 'FAIL C131'; then pass "C131 the database file removed, last exported event is a disable -> OK"; else fail "C131 rollback -> $(printf '%s' "$out" | grep C131)"; fi
+for f in "$t/bucket/state-ledger"/events-*.jsonl; do printf 'not json\n' >> "$f"; done
+out="$(c131_run)"
+if grepq "$out" 'FAIL C131-state-db: the state database is missing and its export cannot be read'; then pass "C131 no database and an unreadable export -> FAIL"; else fail "C131 lost, bad export -> $(printf '%s' "$out" | grep C131)"; fi
+c131_reset
+c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
+rm -rf "$t/db"; c131_cli migrate; c131_cli enable
+out="$(c131_run)"
+if grepq "$out" 'FAIL C131-state-export: the export ends at event 2 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
 rm -rf "$t"
 
 echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="
