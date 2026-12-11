@@ -2910,6 +2910,23 @@ check_c128_agent_faults() {
     fi
 }
 
+c129_heal() {
+    local reg="$1" out="$2" line id heal ran="" root="${HIMMEL_STATE_HEALTH_HEAL_ROOT:-$REPO_ROOT}" argv
+    while IFS= read -r line; do
+        case "$line" in "CRITICAL "*) ;; *) continue ;; esac
+        id="${line#CRITICAL }"; id="${id%% *}"
+        heal="$(awk -F'\t' -v id="$id" '$1 == id { print $8; exit }' "$reg")"
+        case "$heal" in ''|-) continue ;; esac
+        case " $ran " in *" $heal "*) continue ;; esac
+        read -r -a argv <<< "$heal"
+        case "${argv[0]}:${argv[1]:-}" in bash:scripts/*) ;; *) echo "  C129 --fix: refusing the heal for $id, it is not a 'bash scripts/...' command: $heal"; continue ;; esac
+        case "${argv[1]}" in *..*) echo "  C129 --fix: refusing the heal for $id, its script path climbs out of scripts/: $heal"; continue ;; esac
+        ran="$ran $heal"
+        echo "  C129 --fix: healing $id with: $heal"
+        (cd "$root" && "${argv[@]}" >/dev/null 2>&1) || echo "  C129 --fix: the heal for $id exited non-zero"
+    done <<< "$out"
+}
+
 check_c129_state_health() {
     local reg="${HIMMEL_STATE_HEALTH_REGISTRY:-$REPO_ROOT/scripts/lib/state-health-registry.tsv}" dir="${HIMMEL_STATE_HEALTH_DIR:-${HOME:-}/.himmel/state/health}" out line crit="" warn=""
     [ -e "$reg" ] || { emit INFO C129-state-health "no state-health registry at $reg"; return 0; }
@@ -2923,6 +2940,14 @@ check_c129_state_health() {
             "unset HIMMEL_STATE_HEALTH_REGISTRY, or point it under the repo root or HIMMEL_STATE_HEALTH_ALLOW_DIR"
         return 0
     }
+    if [ "$DO_FIX" = 1 ]; then
+        c129_heal "$reg" "$out"
+        out="$(state_health_eval "$reg" "$dir")" || {
+            emit FAIL C129-state-health "the state-health registry could not be read after the heal, so no store was judged: $reg" \
+                "make the registry readable, or unset HIMMEL_STATE_HEALTH_REGISTRY"
+            return 0
+        }
+    fi
     while IFS= read -r line; do
         case "$line" in
             "CRITICAL "*) crit="$crit${crit:+; }${line#CRITICAL }" ;;

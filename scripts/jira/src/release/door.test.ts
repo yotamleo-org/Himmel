@@ -380,3 +380,63 @@ describe('rule L in the door (R36, R41)', () => {
     expect(placed(one({ ...label(), fixVersions: [N] }, q, { frozen: false }))).toEqual({ outcome: 'KEEP', op: 'keep', from: N, to: N, ground: `door:target:${N}` });
   });
 });
+
+describe('12509-D1: a placement INTAKE is recorded as Jira shows it, on a live read', () => {
+  const q = (o: Partial<RequestRow> = {}): RequestRow =>
+    req('K-2', { from: 'arrive', to_v: C, evidence: { rule: 'placement', mechanism: 'hand' }, ...o });
+  const at = (s: Partial<IssueSnap> | null, o: Partial<JudgeInput> = {}, r: Partial<RequestRow> = {}) =>
+    doorDecide(input({ issues: s === null ? [] : [snap('K-2', s)], ...o }), q(r));
+
+  it('a live snapshot holding v1 on an open key: ADMIT add, ground door:placed:hand, authority rm', () => {
+    const d = at({ fixVersions: [C] }) as RuledDecision;
+    expect(placed(d)).toEqual({ outcome: 'ADMIT', op: 'add', from: null, to: C, ground: 'door:placed:hand' });
+    expect(d.authority).toBeUndefined();
+  });
+
+  it('the mechanism rides in the ground', () => {
+    const d = at({ fixVersions: [C] }, {}, { evidence: { rule: 'placement', mechanism: 'create-rules' } });
+    expect(placed(d as RuledDecision).ground).toBe('door:placed:create-rules');
+  });
+
+  it('a live snapshot holding only another version: no change, door:placed-absent', () => {
+    const d = at({ fixVersions: [N] });
+    expect(d.ground).toBe('door:placed-absent');
+    expect((d as RuledDecision).op).toBe('none');
+  });
+
+  it('no snapshot: HOLD', () => {
+    expect(at(null).outcome).toBe('HOLD');
+  });
+
+  it('a snapshot that is mirror facts holds even when it shows the version absent', () => {
+    expect(at({ fixVersions: [N] }, { mirror_facts: ['K-2'] }).outcome).toBe('HOLD');
+    expect(at({ fixVersions: [C] }, { mirror_facts: ['K-2'] }).outcome).toBe('HOLD');
+  });
+
+  it('a mirror fact on another key does not hold this one', () => {
+    expect(placed(at({ fixVersions: [C] }, { mirror_facts: ['K-9'] }) as RuledDecision).ground).toBe('door:placed:hand');
+  });
+
+  it('a resolved key: no change, door:placed-resolved (a delivered key arrives by fold)', () => {
+    const d = at({ fixVersions: [C], status: 'Done', statusCategory: 'Done', resolution: 'Done' });
+    expect(d.ground).toBe('door:placed-resolved');
+    expect((d as RuledDecision).op).toBe('none');
+  });
+
+  it('an undeclared to_v: no change, door:placed-outside', () => {
+    expect(at({ fixVersions: ['v9'] }, {}, { to_v: 'v9' }).ground).toBe('door:placed-outside');
+  });
+
+  it('an operator ruling took the key out of v1 and a hand re-add put it back: door:operator-standing, no arrival', () => {
+    const out = { ...operatorRuling('R-op', '2026-11-22T09:00:00.000Z', C), op: { kind: 'remove', from_v: C, to_v: null } } as RulingRow;
+    const d = at({ fixVersions: [C] }, { rulings: [out], records: [record('K-2', C, 'R-op')] });
+    expect(d.ground).toBe('door:operator-standing:R-op');
+    expect((d as RuledDecision).op).toBe('none');
+  });
+
+  it('a console request with the same evidence is not a placement request', () => {
+    const d = at({ fixVersions: [C] }, {}, { from: 'console' });
+    expect(d.outcome).not.toBe('HOLD');
+    expect(d.ground).not.toMatch(/^door:placed/);
+  });
+});

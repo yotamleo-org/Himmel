@@ -25,7 +25,16 @@ assert_rc() {
 . "$SCRIPT_DIR/../lib/canon-path.sh"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/dispatch-codex-exec.XXXXXX")" || exit 1
-trap 'rm -rf "$TMP"' EXIT
+F3_STUB_PIDS=""
+_suite_cleanup() {
+  local _p
+  for _p in $F3_STUB_PIDS; do
+    [ "$(ps -o comm= -p "$_p" 2>/dev/null)" = "sleep" ] || continue
+    kill -KILL "$_p" 2>/dev/null || true
+  done
+  rm -rf "$TMP"
+}
+trap _suite_cleanup EXIT
 CANON_TMP="$(canon_path "$TMP")" || { echo "setup: canon_path failed for the fixture root" >&2; exit 1; }
 TMP="$CANON_TMP"
 
@@ -1375,9 +1384,52 @@ REAL_HOME="$TMP/real-codex-home"
 mkdir -p "$REAL_HOME"
 printf '[mcp_servers.obsidian-vault]\ncommand = "uvx"\n[mcp_servers.qmd]\nurl = "http://localhost:1"\n[plugins."browser@openai-bundled"]\nenabled = true\n' > "$REAL_HOME/config.toml"
 printf '{"token":"fixture"}\n' > "$REAL_HOME/auth.json"
+cat > "$TMP/f3-probe.sh" <<'EOF'
+f3_probe_answer() {
+  local child=""
+  case "${1-}" in
+    --version)
+      [ -z "${F3_LOG-}" ] || printf '%s\n' "$*" >> "$F3_LOG.sandbox"
+      sleep "${F3_VERSION_SLEEP:-0}"
+      echo "codex-cli 9.9.9"
+      exit 0 ;;
+    sandbox)
+      [ -z "${F3_LOG-}" ] || printf '%s\n' "$*" >> "$F3_LOG.sandbox"
+      if [ "${F3_PROBE_CHILD:-0}" = 1 ]; then
+        sleep 60 &
+        child=$!
+        echo "$child" > "${F3_PROBE_CHILD_PIDFILE:?}"
+      fi
+      sleep "${F3_PROBE_SLEEP:-0}"
+      [ -z "$child" ] || wait "$child"
+      shift
+      [ "${1-}" = "--" ] && shift
+      case "${1-}" in
+        true) exit "${F3_PROBE_TRUE_RC:-0}" ;;
+        cat)
+          if [ "${2-}" = ./.himmel-probe-control ]; then
+            [ "${F3_PROBE_CONTROL_FAIL:-0}" = 1 ] && exit 1
+            cat ./.himmel-probe-control
+            exit 0
+          fi
+          if [ "${F3_PROBE_LEAK:-0}" = 1 ]; then
+            case "$2" in */probe-sentinel) cat "$2"; exit 0 ;; esac
+          fi
+          echo "cat: $2: No such file or directory" >&2
+          exit "${F3_PROBE_CAT_RC:-1}" ;;
+        test)
+          [ "${F3_PROBE_DENY_LEAK:-0}" = 1 ] && exit 0
+          exit "${F3_PROBE_DENY_RC:-1}" ;;
+      esac
+      exit 0 ;;
+  esac
+}
+EOF
 REVIEW_STUB="$TMP/codex-review-stub"
 cat > "$REVIEW_STUB" <<EOF
 #!/usr/bin/env bash
+. "$TMP/f3-probe.sh"
+f3_probe_answer "\$@"
 printf '%s\n' "\$*" > "$TMP/review.args"
 pwd -P > "$TMP/review.cwd"
 printf '%s\n' "\${CODEX_HOME-unset}" > "$TMP/review.home"
@@ -1401,7 +1453,8 @@ mkdir -p "$SCRATCH"
 run_review --review-scratch "$SCRATCH" --stdin-brief
 assert_rc 0 "20a review mode runs from a scratch dir outside .claude/worktrees" "rc=$RC out=$OUT"
 case "$(cat "$TMP/review.args")" in
-  *"--sandbox read-only"*"--skip-git-repo-check"*) pass "20b argv carries read-only and skip-git-repo-check" ;;
+  *--sandbox*) fail "20b argv carries a --sandbox flag, which would override the himmel-review profile: $(cat "$TMP/review.args")" ;;
+  *"--skip-git-repo-check"*) pass "20b argv carries skip-git-repo-check and no --sandbox" ;;
   *) fail "20b argv: $(cat "$TMP/review.args")" ;;
 esac
 case "$(cat "$TMP/review.args")" in
@@ -1420,11 +1473,18 @@ if [ "$REVIEW_HOME_SEEN" != "$REAL_HOME" ] && [ "$REVIEW_HOME_SEEN" != "unset" ]
 else
   fail "20f CODEX_HOME=$REVIEW_HOME_SEEN"
 fi
+G20_RE='^\[(mcp_servers|plugins)(\.[^]]*)?\]'
+printf '[mcp_servers.x]\ncommand = "y"\n' > "$TMP/g20.pos"
+printf '[features]\nplugins = false\n' > "$TMP/g20.neg"
 set +e
-grep -q 'mcp_servers\|plugins' "$TMP/review.config" 2>/dev/null
+grep -qE "$G20_RE" "$TMP/g20.pos"; G20_POS=$?
+grep -qE "$G20_RE" "$TMP/g20.neg"; G20_NEG=$?
+grep -qE "$G20_RE" "$TMP/review.config" 2>/dev/null
 GREP_RC=$?
 set -e
-if [ -r "$TMP/review.config" ] && [ "$GREP_RC" -eq 1 ]; then
+if [ "$G20_POS" -ne 0 ] || [ "$G20_NEG" -ne 1 ]; then
+  fail "20g the table check's controls misbehave (table rc=$G20_POS, features-only rc=$G20_NEG)"
+elif [ -r "$TMP/review.config" ] && [ "$GREP_RC" -eq 1 ]; then
   pass "20g the station's MCP servers and browser plugin are not loaded"
 else
   fail "20g the station's MCP servers or browser plugin are loaded, or the captured config is unreadable (grep rc=$GREP_RC): $(cat "$TMP/review.config" 2>&1)"
@@ -1456,22 +1516,24 @@ rm -f "$TMP/ignore-term.marker"
 IGNORE_STUB="$TMP/codex-ignore-term-stub"
 cat > "$IGNORE_STUB" <<EOF
 #!/usr/bin/env bash
+. "$TMP/f3-probe.sh"
+f3_probe_answer "\$@"
 trap '' TERM
-sleep 6 &
+sleep 9 &
 echo \$! > "$TMP/ignore-term.child"
-( trap '' TERM; sleep 6; : > "$TMP/ignore-term.marker" ) &
-sleep 6
+( trap '' TERM; sleep 9; : > "$TMP/ignore-term.marker" ) &
+sleep 9
 : > "$TMP/ignore-term.marker"
 EOF
 chmod +x "$IGNORE_STUB"
 set +e
 OUT="$(CODEX_HOME="$REAL_HOME" CODEX_BIN="$IGNORE_STUB" SBL_HELPER="$LOCK_LIB" \
-    CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$LEDGER" CODEX_EXEC_TIMEOUT=1 \
+    CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$LEDGER" CODEX_EXEC_TIMEOUT=2 \
     bash "$DISPATCH" --review-scratch "$SCRATCH" --stdin-brief 2>&1 < /dev/null)"
 RC=$?
 set -e
 assert_rc 124 "20p a review that ignores TERM is killed at the timeout" "rc=$RC out=$OUT"
-sleep 8
+sleep 11
 IGNORE_CHILD="$(cat "$TMP/ignore-term.child" 2>/dev/null)"
 if [ -z "$IGNORE_CHILD" ]; then
   fail "20q the stub never recorded its descendant pid, so nothing was observed"
@@ -1483,6 +1545,344 @@ elif [ -e "$TMP/ignore-term.marker" ]; then
 else
   pass "20q no process of the tree outlives the timeout (descendant gone, no marker written)"
 fi
+
+echo "--- 20r-20z, 21: confined himmel-review profile, per-run probe and the EXIT trap"
+F3="$TMP/codex-f3"
+{
+  printf '#!/usr/bin/env bash\n. "%s/f3-probe.sh"\n' "$TMP"
+  cat <<'EOF'
+f3_probe_answer "$@"
+[ "${1-}" = exec ] || exit 0
+L="${F3_LOG:?}"
+printf '%s\n' "$@" > "$L.argv"
+cat > "$L.stdin"
+cp "$CODEX_HOME/config.toml" "$L.config"
+ls -A > "$L.cwd"
+pwd -P > "$L.pwd"
+if [ "${F3_EXEC_SLEEP:-0}" = 1 ]; then
+  echo $$ > "${STUB_PIDFILE:?}"
+  exec sleep 60
+fi
+printf '%s\n' '## Critical Issues (0 found)' '## Important Issues (0 found)' '## Suggestions (1 found)' '- [CRITIC-1] fixture.txt:1 a fixture suggestion'
+exit 0
+EOF
+} > "$F3"
+chmod +x "$F3"
+
+F3_HOME="$TMP/f3-home"
+mkdir -p "$F3_HOME"
+printf '{"token":"fixture"}\n' > "$F3_HOME/auth.json"
+F3_ROWS=0
+f3_new() {
+  F3_ROWS=$((F3_ROWS + 1))
+  ROW_DIR="$TMP/f3row.$F3_ROWS"
+  mkdir -p "$ROW_DIR/scratch" "$ROW_DIR/jobs"
+  F3_LOG="$ROW_DIR/f3"
+  SCR="$ROW_DIR/scratch"
+  ROW_LEDGER="$ROW_DIR/ledger.jsonl"
+}
+f3_run() {
+  local e=()
+  while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do e+=("$1"); shift; done
+  shift
+  set +e
+  OUT="$(env CODEX_HOME="$F3_HOME" CODEX_BIN="${F3_BIN:-$F3}" SBL_HELPER="$LOCK_LIB" \
+      CODEX_JOBS_DIR="$ROW_DIR/jobs" CODEX_REAP_HELPER="${F3_REAP:-$REAP_STUB}" \
+      HIMMEL_FLOW_RUNS_LEDGER="$ROW_LEDGER" F3_LOG="$F3_LOG" ${e[@]+"${e[@]}"} \
+      bash "$DISPATCH" "$@" 2>&1 < /dev/null)"
+  RC=$?
+  set -e
+}
+now_ms() { date +%s%N | cut -b1-13; }
+wait_file() {
+  local f="$1" max="$2" i=0
+  while [ ! -s "$f" ] && [ "$i" -lt $((max * 20)) ]; do sleep 0.05; i=$((i + 1)); done
+  [ -s "$f" ]
+}
+wait_gone() {
+  local pid="$1" max="$2" i=0
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt $((max * 20)) ]; do sleep 0.05; i=$((i + 1)); done
+}
+ledger_field() {
+  node -e '
+const rows = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").filter(Boolean).map(JSON.parse);
+const row = rows.filter(r => r.ev === process.argv[2] && r.flow === "codex-exec").pop();
+process.stdout.write(row ? String(row[process.argv[3]]) : "NOROW");
+' "$1" "$2" "$3" 2>/dev/null || printf 'NOFILE'
+}
+f3_exec_called() { [ -e "$F3_LOG.argv" ]; }
+F3_DENY_HOST=()
+for _dp in /etc/himmel /etc/himmel-voice /etc/trusted-key.key; do
+  [ ! -e "$_dp" ] || F3_DENY_HOST+=("$_dp")
+done
+F3_FEATURES="view_image shell_tool apps browser_use browser_use_external browser_use_full_cdp_access browser_annotation_api in_app_browser in_app_local_automation computer_use image_generation multi_agent plugins remote_plugin plugin_sharing hooks tool_suggest code_mode_host skill_mcp_dependency_install workspace_dependencies"
+
+f3_new
+STUB_PID=""
+PIDF="$ROW_DIR/stub.pid"
+set -m
+env CODEX_HOME="$F3_HOME" CODEX_BIN="$F3" SBL_HELPER="$LOCK_LIB" CODEX_JOBS_DIR="$ROW_DIR/jobs" \
+    CODEX_REAP_HELPER="$SCRIPT_DIR/reap-mcp-fleet.sh" HIMMEL_FLOW_RUNS_LEDGER="$ROW_LEDGER" F3_LOG="$F3_LOG" \
+    F3_EXEC_SLEEP=1 STUB_PIDFILE="$PIDF" \
+    timeout -k 15 60 bash "$DISPATCH" --review-scratch "$SCR" --stdin-brief < /dev/null > "$ROW_DIR/out" 2>&1 &
+WPID=$!
+set +m
+if wait_file "$PIDF" 15; then
+  STUB_PID="$(cat "$PIDF")"
+  F3_STUB_PIDS="$F3_STUB_PIDS $STUB_PID"
+  T0="$(now_ms)"
+  kill -TERM -"$WPID" 2>/dev/null || true
+  wait_gone "$WPID" 8
+  EL=$(( $(now_ms) - T0 ))
+  wait "$WPID" 2>/dev/null || true
+  if [ "$EL" -le 4000 ]; then pass "20r the wrapper exits within the 4 s trap budget of a TERM (${EL} ms)"; else fail "20r the wrapper took ${EL} ms to exit after a TERM"; fi
+  if kill -0 "$STUB_PID" 2>/dev/null; then fail "20r the codex child (pid $STUB_PID) survived the wrapper's TERM"; else pass "20r the codex child is dead after the wrapper's TERM"; fi
+  wait_gone "$WPID" 1
+  n_failed=0; n_live=0
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    n_failed="$(find "$ROW_DIR/jobs/failed" -name '*.json' 2>/dev/null | wc -l | tr -d ' ' || true)"
+    n_live="$(find "$ROW_DIR/jobs" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' ' || true)"
+    [ "$n_failed" -ge 1 ] && break
+    sleep 0.5
+  done
+  if [ "$n_failed" -ge 1 ] && [ "$n_live" -eq 0 ]; then pass "20r the job entry is preserved under failed/ and none is left live"; else fail "20r job registry after the TERM: failed=$n_failed live=$n_live"; fi
+  assert_eq "20r the ledger end row is an error" "error" "$(ledger_field "$ROW_LEDGER" end outcome)"
+else
+  fail "20r the codex stub never recorded its pid (wrapper output: $(cat "$ROW_DIR/out" 2>&1))"
+  kill -KILL -"$WPID" 2>/dev/null || true
+fi
+[ -z "${STUB_PID:-}" ] || kill -KILL "$STUB_PID" 2>/dev/null || true
+
+f3_new
+STUB_PID=""
+PIDF="$ROW_DIR/stub.pid"
+set -m
+env CODEX_HOME="$F3_HOME" CODEX_BIN="$F3" SBL_HELPER="$LOCK_LIB" CODEX_JOBS_DIR="$ROW_DIR/jobs" \
+    CODEX_REAP_HELPER="$SCRIPT_DIR/reap-mcp-fleet.sh" HIMMEL_FLOW_RUNS_LEDGER="$ROW_LEDGER" F3_LOG="$F3_LOG" \
+    F3_EXEC_SLEEP=1 STUB_PIDFILE="$PIDF" \
+    timeout -k 15 60 bash "$DISPATCH" --review-scratch "$SCR" --stdin-brief < /dev/null > "$ROW_DIR/out" 2>&1 &
+WPID=$!
+set +m
+if wait_file "$PIDF" 15; then
+  STUB_PID="$(cat "$PIDF")"
+  F3_STUB_PIDS="$F3_STUB_PIDS $STUB_PID"
+  kill -KILL -"$WPID" 2>/dev/null || true
+  wait_gone "$WPID" 5
+  wait "$WPID" 2>/dev/null || true
+  sleep 1
+  if kill -0 "$STUB_PID" 2>/dev/null; then pass "20s a SIGKILL to the wrapper leaves the stub alive (negative control: the probe sees a survivor)"; else fail "20s the stub died on a SIGKILL to the wrapper, so 20r cannot tell a kill from a trap"; fi
+else
+  fail "20s the codex stub never recorded its pid"
+  kill -KILL -"$WPID" 2>/dev/null || true
+fi
+[ -z "${STUB_PID:-}" ] || kill -KILL "$STUB_PID" 2>/dev/null || true
+
+f3_new
+f3_run -- --review-scratch "$SCR" --stdin-brief
+assert_rc 0 "20t0 a review through the F3 stub exits 0" "rc=$RC out=$OUT"
+cfg="$F3_LOG.config"
+miss=""
+for l in 'default_permissions = "himmel-review"' '":minimal" = "read"' '"." = "read"' 'enabled = false' 'inherit = "none"' 'web_search = "disabled"' \
+    '[permissions.himmel-review.filesystem]' '[permissions.himmel-review.filesystem.":workspace_roots"]' \
+    '[permissions.himmel-review.network]' '[shell_environment_policy]' '[features]' "\"$TMP\" = \"read\""; do
+  grep -qxF -- "$l" "$cfg" 2>/dev/null || miss="$miss [$l]"
+done
+for k in $F3_FEATURES; do
+  grep -qxF -- "$k = false" "$cfg" 2>/dev/null || miss="$miss [$k = false]"
+done
+for _dp in /etc/himmel /etc/himmel-voice /etc/trusted-key.key; do
+  if [ -e "$_dp" ]; then
+    grep -qxF -- "\"$_dp\" = \"none\"" "$cfg" 2>/dev/null || miss="$miss [deny $_dp]"
+  else
+    ! grep -qF -- "\"$_dp\"" "$cfg" 2>/dev/null || miss="$miss [unexpected deny $_dp]"
+  fi
+done
+if [ -z "$miss" ]; then pass "20t the review config selects himmel-review with the deny list, the native-dir grant, no network, no env and 20 switches off"; else fail "20t the review config misses:$miss (config: $(cat "$cfg" 2>&1))"; fi
+if [ -s "$F3_LOG.argv" ] && ! grep -qx -- '--sandbox' "$F3_LOG.argv" && grep -qx -- '--skip-git-repo-check' "$F3_LOG.argv"; then
+  pass "20t argv passes --skip-git-repo-check and no --sandbox"
+else
+  fail "20t argv: $(tr '\n' ' ' < "$F3_LOG.argv" 2>/dev/null)"
+fi
+
+mk_f6() {
+  local root="$1" t pkg
+  shift
+  pkg="$root/lib/node_modules/@openai/codex"
+  mkdir -p "$pkg/bin" "$root/bin"
+  cp "$F3" "$pkg/bin/codex.js"
+  chmod +x "$pkg/bin/codex.js"
+  for t in "$@"; do
+    mkdir -p "$pkg/node_modules/@openai/${t%%/*}/vendor/${t#*/}/bin"
+    cp "$F3" "$pkg/node_modules/@openai/${t%%/*}/vendor/${t#*/}/bin/codex"
+    chmod +x "$pkg/node_modules/@openai/${t%%/*}/vendor/${t#*/}/bin/codex"
+  done
+  ln -s ../lib/node_modules/@openai/codex/bin/codex.js "$root/bin/codex"
+}
+f3_new
+mk_f6 "$ROW_DIR/npm"
+F3_BIN="$ROW_DIR/npm/bin/codex" f3_run -- --review-scratch "$SCR" --stdin-brief
+assert_rc 2 "20u zero vendor trees refuse" "rc=$RC out=$OUT"
+case "$OUT" in *"cannot locate the codex native binary to confine the review sandbox - refusing"*) pass "20u the refusal names the native binary" ;; *) fail "20u refusal text: $OUT" ;; esac
+if f3_exec_called; then fail "20u codex exec was called after the refusal"; else pass "20u codex exec never ran"; fi
+f3_new
+mk_f6 "$ROW_DIR/npm"
+mkdir -p "$ROW_DIR/npm/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin"
+F3_BIN="$ROW_DIR/npm/bin/codex" f3_run -- --review-scratch "$SCR" --stdin-brief
+assert_rc 2 "20u a vendor triple with no codex binary in it refuses" "rc=$RC out=$OUT"
+
+f3_new
+mk_f6 "$ROW_DIR/npm" codex-linux-x64/x86_64-unknown-linux-musl
+F3_BIN="$ROW_DIR/npm/bin/codex" f3_run -- --review-scratch "$SCR" --stdin-brief
+assert_rc 0 "20v a symlink to codex.js with one vendor triple runs" "rc=$RC out=$OUT"
+GRANT="$ROW_DIR/npm/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl"
+if grep -qxF -- "\"$GRANT\" = \"read\"" "$F3_LOG.config" 2>/dev/null; then pass "20v the grant is exactly the vendor triple directory"; else fail "20v config: $(cat "$F3_LOG.config" 2>&1)"; fi
+assert_eq "20v exactly one absolute-path read grant" "1" "$(grep -cE '^"/.*" = "read"$' "$F3_LOG.config" 2>/dev/null)"
+
+f3_new
+mk_f6 "$ROW_DIR/npm" codex-linux-x64/x86_64-unknown-linux-musl codex-linux-arm64/aarch64-unknown-linux-musl
+F3_BIN="$ROW_DIR/npm/bin/codex" f3_run -- --review-scratch "$SCR" --stdin-brief
+assert_rc 2 "20w two vendor triples refuse" "rc=$RC out=$OUT"
+if f3_exec_called; then fail "20w codex exec was called with two vendor triples"; else pass "20w codex exec never ran"; fi
+
+f3_new
+f3_run F3_PROBE_LEAK=1 -- --review-scratch "$SCR" --stdin-brief
+assert_rc 2 "20x the probe refuses when the sentinel is readable" "rc=$RC out=$OUT"
+case "$OUT" in *"the review sandbox probe failed (sentinel) - refusing"*) pass "20x the refusal names the sentinel step" ;; *) fail "20x refusal text: $OUT" ;; esac
+if f3_exec_called; then fail "20x codex exec ran after a failed probe"; else pass "20x codex exec never ran"; fi
+if [ ! -e "$ROW_LEDGER" ] || ! grep -q '"ev":"start"' "$ROW_LEDGER"; then pass "20x no ledger start row"; else fail "20x a ledger start row was written before the probe finished"; fi
+if [ -s "$F3_LOG.sandbox" ] && ! grep -qE '(^| )-P( |$)' "$F3_LOG.sandbox"; then pass "20x every sandbox call selects the profile from the config, never with -P"; else fail "20x sandbox calls: $(cat "$F3_LOG.sandbox" 2>&1)"; fi
+
+f3_new
+f3_run F3_PROBE_TRUE_RC=1 -- --review-scratch "$SCR" --stdin-brief
+assert_rc 2 "20y the probe refuses when the profile cannot run a command" "rc=$RC out=$OUT"
+case "$OUT" in *"the review sandbox probe failed (run) - refusing"*) pass "20y the refusal names the run step" ;; *) fail "20y refusal text: $OUT" ;; esac
+
+f3_new
+f3_run -- --review-scratch "$SCR" --stdin-brief
+assert_rc 0 "20z a passing probe lets the review run" "rc=$RC out=$OUT"
+PROBE_LINE="dispatch-codex-exec.sh: review sandbox probe ok"
+if grep -qxF -- "$PROBE_LINE" <<< "$OUT"; then
+  L_PROBE="$(printf '%s\n' "$OUT" | grep -nxF -- "$PROBE_LINE" | head -1 | cut -d: -f1)"
+  L_EXEC="$(printf '%s\n' "$OUT" | grep -n -- '## Critical Issues' | head -1 | cut -d: -f1)"
+  if [ -n "$L_EXEC" ] && [ "$L_PROBE" -lt "$L_EXEC" ]; then pass "20z the fixed probe-ok line precedes the review"; else fail "20z probe-ok line $L_PROBE vs review line ${L_EXEC:-none}"; fi
+  case "$PROBE_LINE" in *[0-9]*) fail "20z the probe-ok line holds a digit" ;; *) pass "20z the probe-ok line holds no digit" ;; esac
+else
+  fail "20z the probe-ok line is missing: $OUT"
+fi
+assert_eq "20z the end row's note carries the codex version" "codex_version=codex-cli 9.9.9" "$(ledger_field "$ROW_LEDGER" end note)"
+
+f3_new
+T0="$(now_ms)"
+f3_run F3_PROBE_SLEEP=30 F3_PROBE_CHILD=1 F3_PROBE_CHILD_PIDFILE="$ROW_DIR/child.pid" -- --review-scratch "$SCR" --stdin-brief
+EL=$(( $(now_ms) - T0 ))
+assert_rc 2 "21a a hung probe call refuses" "rc=$RC out=$OUT"
+case "$OUT" in *"the review sandbox probe failed (run) - refusing"*) pass "21a the refusal names the run step" ;; *) fail "21a refusal text: $OUT" ;; esac
+if [ "$EL" -lt 10000 ]; then pass "21a the wrapper ended the call within 10 s (${EL} ms)"; else fail "21a the wrapper took ${EL} ms"; fi
+if [ -s "$ROW_DIR/child.pid" ]; then
+  CHILD="$(cat "$ROW_DIR/child.pid")"
+  F3_STUB_PIDS="$F3_STUB_PIDS $CHILD"
+  if kill -0 "$CHILD" 2>/dev/null; then fail "21a the probe call's descendant (pid $CHILD) survived"; else pass "21a no descendant of the hung probe call is left"; fi
+else
+  fail "21a the stub never recorded its descendant pid"
+fi
+
+f3_new
+set -m
+env CODEX_HOME="$F3_HOME" CODEX_BIN="$F3" SBL_HELPER="$LOCK_LIB" CODEX_JOBS_DIR="$ROW_DIR/jobs" \
+    CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$ROW_LEDGER" F3_LOG="$F3_LOG" \
+    F3_PROBE_SLEEP=30 F3_PROBE_CHILD=1 F3_PROBE_CHILD_PIDFILE="$ROW_DIR/child.pid" \
+    bash "$DISPATCH" --review-scratch "$SCR" --stdin-brief < /dev/null > "$ROW_DIR/out" 2>&1 &
+WPID=$!
+set +m
+if wait_file "$ROW_DIR/child.pid" 10; then
+  CHILD="$(cat "$ROW_DIR/child.pid")"
+  F3_STUB_PIDS="$F3_STUB_PIDS $CHILD"
+  sleep 0.3
+  T0="$(now_ms)"
+  kill -TERM -"$WPID" 2>/dev/null || true
+  wait_gone "$WPID" 8
+  EL=$(( $(now_ms) - T0 ))
+  wait "$WPID" 2>/dev/null || true
+  if [ "$EL" -le 4000 ]; then pass "21b the wrapper exits within 4 s of a TERM mid-probe (${EL} ms)"; else fail "21b the wrapper took ${EL} ms"; fi
+  if kill -0 "$CHILD" 2>/dev/null; then fail "21b the probe call's descendant (pid $CHILD) survived the TERM"; else pass "21b the probe group is dead"; fi
+  assert_eq "21b the scratch dir is empty again (control file removed)" "" "$(ls -A "$SCR")"
+else
+  fail "21b the probe never started a call (no pidfile within 10 s)"
+  kill -KILL -"$WPID" 2>/dev/null || true
+fi
+
+f3_new
+f3_run F3_PROBE_SLEEP=4 CODEX_EXEC_TIMEOUT=20 -- --review-scratch "$SCR" --stdin-brief
+assert_rc 124 "21c case 1: a probe that leaves under the floor exits 124" "rc=$RC out=$OUT"
+case "$OUT" in *"the review sandbox probe left too little of CODEX_EXEC_TIMEOUT - refusing"*) pass "21c case 1: the refusal line" ;; *) fail "21c case 1 text: $OUT" ;; esac
+if f3_exec_called; then fail "21c case 1: codex exec ran"; else pass "21c case 1: codex exec never ran"; fi
+
+f3_new
+T0="$(now_ms)"
+f3_run F3_PROBE_SLEEP=4 CODEX_EXEC_TIMEOUT=60 F3_EXEC_SLEEP=1 STUB_PIDFILE="$ROW_DIR/stub.pid" -- --review-scratch "$SCR" --stdin-brief
+W=$(( $(now_ms) - T0 ))
+[ ! -s "$ROW_DIR/stub.pid" ] || F3_STUB_PIDS="$F3_STUB_PIDS $(cat "$ROW_DIR/stub.pid")"
+NSB="$(grep -c '^sandbox ' "$F3_LOG.sandbox" 2>/dev/null || true)"
+PSEC=$(( ${NSB:-0} * 4 ))
+if f3_exec_called && [ "$W" -ge 64000 ] && [ "$W" -le 71000 ] && [ "$W" -lt $(( 60000 + PSEC * 1000 )) ]; then
+  pass "21c case 2: the probe time is deducted (W=${W} ms, P=${PSEC} s)"
+else
+  fail "21c case 2: exec_called=$(f3_exec_called && echo yes || echo no) W=${W} ms P=${PSEC} s rc=$RC"
+fi
+
+f3_new
+f3_run F3_PROBE_SLEEP=0 CODEX_EXEC_TIMEOUT=2 -- --review-scratch "$SCR" --stdin-brief
+if f3_exec_called && [ "$RC" -eq 0 ]; then pass "21c case 3: a 2 s budget still runs"; else fail "21c case 3: rc=$RC out=$OUT"; fi
+
+f3_new
+T0="$(now_ms)"
+f3_run F3_PROBE_SLEEP=5 CODEX_EXEC_TIMEOUT=26 -- --review-scratch "$SCR" --stdin-brief
+EL=$(( $(now_ms) - T0 ))
+assert_rc 124 "21c case 4: a slow passing probe stops past the floor" "rc=$RC out=$OUT"
+assert_eq "21c case 4: exactly 3 sandbox calls" "3" "$(grep -c '^sandbox ' "$F3_LOG.sandbox" 2>/dev/null || true)"
+if grep -q -- '--version' "$F3_LOG.sandbox" 2>/dev/null; then fail "21c case 4: a --version call ran"; else pass "21c case 4: no --version call"; fi
+if [ "$EL" -lt 18000 ]; then pass "21c case 4: refused within 18 s (${EL} ms)"; else fail "21c case 4: took ${EL} ms"; fi
+if f3_exec_called; then fail "21c case 4: codex exec ran"; else pass "21c case 4: codex exec never ran"; fi
+
+f3_new
+T0="$(now_ms)"
+f3_run F3_PROBE_SLEEP=9 CODEX_EXEC_TIMEOUT=2 -- --review-scratch "$SCR" --stdin-brief
+EL=$(( $(now_ms) - T0 ))
+assert_rc 124 "21c case 5: a hung probe call under a 2 s budget exits 124" "rc=$RC out=$OUT"
+if [ "$EL" -lt 6000 ]; then pass "21c case 5: the call is ended inside the budget (${EL} ms)"; else fail "21c case 5: took ${EL} ms"; fi
+if f3_exec_called; then fail "21c case 5: codex exec ran"; else pass "21c case 5: codex exec never ran"; fi
+
+if [ "${#F3_DENY_HOST[@]}" -eq 0 ]; then
+  echo "  SKIP: 21d no deny path on this host"
+else
+  f3_new
+  f3_run F3_PROBE_DENY_LEAK=1 -- --review-scratch "$SCR" --stdin-brief
+  if [ "$RC" -eq 2 ] && case "$OUT" in *"the review sandbox probe failed (deny) - refusing"*) true ;; *) false ;; esac && ! f3_exec_called; then
+    pass "21d the probe refuses when a deny-list path is readable (${#F3_DENY_HOST[@]} deny path(s) present on this host)"
+  else
+    fail "21d rc=$RC exec_called=$(f3_exec_called && echo yes || echo no) out=$OUT"
+  fi
+fi
+
+f3_new
+f3_run F3_PROBE_CONTROL_FAIL=1 -- --review-scratch "$SCR" --stdin-brief
+if [ "$RC" -eq 2 ] && case "$OUT" in *"probe failed (control) - refusing"*) true ;; *) false ;; esac && ! f3_exec_called; then pass "21e a failed control read refuses"; else fail "21e control: rc=$RC out=$OUT"; fi
+f3_new
+f3_run F3_PROBE_CAT_RC=101 -- --review-scratch "$SCR" --stdin-brief
+if [ "$RC" -eq 2 ] && case "$OUT" in *"probe failed (sentinel) - refusing"*) true ;; *) false ;; esac && ! f3_exec_called; then pass "21e a sentinel read that exits 101 refuses"; else fail "21e sentinel: rc=$RC out=$OUT"; fi
+if [ "${#F3_DENY_HOST[@]}" -gt 0 ]; then
+  f3_new
+  f3_run F3_PROBE_DENY_RC=101 -- --review-scratch "$SCR" --stdin-brief
+  if [ "$RC" -eq 2 ] && case "$OUT" in *"probe failed (deny) - refusing"*) true ;; *) false ;; esac && ! f3_exec_called; then pass "21e a deny test that exits 101 refuses"; else fail "21e deny: rc=$RC out=$OUT"; fi
+fi
+f3_new
+T0="$(now_ms)"
+f3_run F3_VERSION_SLEEP=30 -- --review-scratch "$SCR" --stdin-brief
+EL=$(( $(now_ms) - T0 ))
+if [ "$RC" -eq 2 ] && case "$OUT" in *"probe failed (version) - refusing"*) true ;; *) false ;; esac && ! f3_exec_called && [ "$EL" -lt 10000 ]; then pass "21e a hung --version call fails the probe within 10 s (${EL} ms)"; else fail "21e version: rc=$RC el=${EL} out=$OUT"; fi
+f3_new
+f3_run -- --review-scratch "$SCR" --stdin-brief
+if [ "$RC" -eq 0 ] && [ -e "$F3_LOG.cwd" ] && [ -z "$(cat "$F3_LOG.cwd")" ]; then pass "21e the control file is gone before codex exec starts"; else fail "21e passing case: rc=$RC cwd=[$(cat "$F3_LOG.cwd" 2>&1)]"; fi
 
 echo
 if [ "$fails" -ne 0 ]; then

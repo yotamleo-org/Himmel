@@ -358,6 +358,11 @@ main_run schedule failure 39908051399 > "$RUNDIR/macos-cadence.yml.main.json"
 jobs_json "macos-cadence / shell (macos-latest, 6)" "macos-cadence / shell (macos-latest, 3)" "macos-cadence / shell (macos-latest, 4)" > "$RUNDIR/jobs-39908051399.json"
 { log_fail "$J6" "$SA"; log_fail "$J3" "$SB"; } > "$RUNDIR/log-40073661474.txt"
 { log_fail "$J6" "$SA"; log_fail "$J3" "$SB"; log_fail "$J4" "$SC"; } > "$RUNDIR/log-39908051399.txt"
+ANC_ORIGIN="$tmp/anc-origin.git"
+git init -q --bare "$ANC_ORIGIN"
+git -C "$REPO" remote set-url origin "$ANC_ORIGIN"
+anc_main() { git -C "$REPO" push -q -f origin "$1:refs/heads/main"; }
+anc_main "$ANC_BASE"
 anc_run "$ANC_HEAD_OK"
 check "merge-forward head, pre-existing-red dispatch at the ancestor: exit 0" "$rc" "0"
 contains "merge-forward head, pre-existing-red dispatch at the ancestor: check 10 passes" "$out" "[PASS] 10."
@@ -453,10 +458,6 @@ HP_HEAD_WS=$(anc_commit "$HP_HEAD" "$B_WF2" "$B_PWS" "$B_MAIN2")
 B_PDIGIT=$(anc_blob "$(printf '%s\n' "$P0" | sed -e '3s/.*/line 5 pr/' -e '28s/.*/line 28 main/')")
 HP_HEAD_DIGIT=$(anc_commit "$HP_HEAD" "$B_WF2" "$B_PDIGIT" "$B_MAIN2")
 HP_ORPHAN=$(anc_commit - "$B_WF" "$B_P0" "$B_MAIN2")
-ANC_ORIGIN="$tmp/anc-origin.git"
-git init -q --bare "$ANC_ORIGIN"
-git -C "$REPO" remote set-url origin "$ANC_ORIGIN"
-anc_main() { git -C "$REPO" push -q -f origin "$1:refs/heads/main"; }
 anc_row 40073661474 "$HP_PR1" "$ANC_BRANCH" > "$RUNDIR/macos-cadence.yml.pr-branch.json"
 anc_main "$HP_M1"
 anc_run "$HP_HEAD"

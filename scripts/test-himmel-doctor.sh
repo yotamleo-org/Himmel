@@ -2864,6 +2864,35 @@ if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'fresh last_rc=12
 printf '{"id":"fresh","last_rc":0,"last_ts":1,"last_ok_ts":1,"consecutive_skips":3,"note":""}\n' > "$t/health/fresh.json"
 out="$(c129_run "$t/fresh.tsv")"
 if grepq "$out" -F 'WARN C129-state-health' && grepq "$out" -F 'fresh skipped_x3'; then pass "C129 three skips in a row -> WARN"; else fail "C129 skips -> $(printf '%s' "$out" | head -4)"; fi
+mkdir -p "$t/healroot/scripts"; rm -f "$t/health/fresh.json"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nn=$(date +%%s)\nprintf '"'"'{"id":"old","last_rc":0,"last_ts":%%s,"last_ok_ts":%%s,"consecutive_skips":0,"note":""}\\n'"'"' "$n" "$n" > "%s/health/old.json"\n' "$t" > "$t/healroot/scripts/heal-old.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$t/healroot/scripts/heal-nothing.sh"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/heal-old.sh\to\n' > "$t/heal.tsv"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/heal-nothing.sh\to\n' > "$t/noheal.tsv"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\trm -f scripts/heal-old.sh\to\n' > "$t/badheal.tsv"
+c129_fix() { HIMMEL_STATE_HEALTH_HEAL_ROOT="$t/healroot" HIMMEL_STATE_HEALTH_REGISTRY="$1" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --fix --no-color 2>&1; }
+out="$(c129_run "$t/heal.tsv")"
+if grepq "$out" -F 'FAIL C129-state-health' && [ ! -e "$t/health/old.json" ]; then pass "C129 without --fix no heal runs"; else fail "C129 no-fix -> $(printf '%s' "$out" | head -4)"; fi
+out="$(c129_fix "$t/heal.tsv")"
+if grepq "$out" -F 'healing old with: bash scripts/heal-old.sh' && grepq "$out" -F 'OK   C129-state-health' && ! grepq "$out" -F 'FAIL C129'; then pass "C129 --fix runs a failing row's heal command and the store reads OK"; else fail "C129 --fix -> $(printf '%s' "$out" | head -5)"; fi
+rm -f "$t/health/old.json"
+out="$(c129_fix "$t/noheal.tsv")"
+if grepq "$out" -F 'FAIL C129-state-health'; then pass "C129 --fix whose heal changes nothing -> still FAIL"; else fail "C129 --fix no effect -> $(printf '%s' "$out" | head -5)"; fi
+out="$(c129_fix "$t/badheal.tsv")"
+if grepq "$out" -F 'refusing the heal for old' && grepq "$out" -F 'FAIL C129-state-health' && [ -e "$t/healroot/scripts/heal-old.sh" ]; then pass "C129 --fix refuses a heal that is not a 'bash scripts/' command"; else fail "C129 --fix bad heal -> $(printf '%s' "$out" | head -5)"; fi
+printf '#!/usr/bin/env bash\n: > "%s/escaped"\n' "$t" > "$t/healroot/escape.sh"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/../escape.sh\to\n' > "$t/dotdot.tsv"
+out="$(c129_fix "$t/dotdot.tsv")"
+if grepq "$out" -F 'refusing the heal for old' && [ ! -e "$t/escaped" ]; then pass "C129 --fix refuses a heal script path that climbs out of scripts/"; else fail "C129 --fix dotdot heal -> $(printf '%s' "$out" | head -5)"; fi
+if [ "$(id -u)" -ne 0 ]; then
+    printf '#!/usr/bin/env bash\nchmod 000 "%s/lockme.tsv"\n' "$t" > "$t/healroot/scripts/heal-lock.sh"
+    printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/heal-lock.sh\to\n' > "$t/lockme.tsv"
+    out="$(c129_fix "$t/lockme.tsv")"
+    if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'could not be read' && ! grepq "$out" -F 'OK   C129'; then pass "C129 --fix whose heal leaves the registry unreadable -> FAIL, never OK"; else fail "C129 --fix unreadable after heal -> $(printf '%s' "$out" | head -5)"; fi
+else
+    echo "  SKIP  C129 --fix unreadable after heal: root reads a mode 000 file"
+fi
 rm -rf "$t"
 
 if [ "$(uname -s)" != Linux ] || ! find /dev/null -maxdepth 0 -printf '' >/dev/null 2>&1; then

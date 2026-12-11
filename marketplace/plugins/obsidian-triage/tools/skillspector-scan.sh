@@ -71,7 +71,7 @@ esac
 
 bin="${SKILLSPECTOR_BIN:-skillspector}"
 if ! command -v "$bin" >/dev/null 2>&1; then
-    echo "skillspector-scan: unavailable: '$bin' not found. Install only in a throwaway sandbox or the test VM, and only from the NVIDIA GitHub source at a pinned rev: uv tool install git+https://github.com/NVIDIA/skillspector.git@d501c0d5035c2ed6385740a384d942bb05651fda . The SkillSpector name on the public Python package index is a malicious clone (OSV MAL-2026-6561); never install it from there." >&2
+    echo "skillspector-scan: unavailable: '$bin' not found. Install only in a throwaway sandbox or the test VM, and only from the NVIDIA GitHub source at a pinned rev: uv tool install git+https://github.com/NVIDIA/skillspector.git@9af01233e8f77a83c230829787e243e56d5c24e7 . The SkillSpector name on the public Python package index is a malicious clone (OSV MAL-2026-6561); never install it from there." >&2
     exit 3
 fi
 

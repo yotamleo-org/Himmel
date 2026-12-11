@@ -672,3 +672,41 @@ describe('test-version-repair', () => {
     });
   });
 });
+
+describe('12509-R1: repair does not wait on a placement request', () => {
+  const placement = (state: string, over: Partial<RequestRow> = {}): RequestRow =>
+    req('Q-1', 'K-1', state, { from: 'arrive', evidence: { rule: 'placement', mechanism: 'merge-stamp' }, ...over });
+  const doneInCurrent = (over: World = {}): World => ({
+    issues: [done('K-1', ['v1.1.3'])], journal: [jr('K-1', 'merge-stamp', [], ['v1.1.3'], '100')],
+    entries: { 'K-1': { id: '100', ts: at(5) } }, prs: { 'K-1': 88 }, ...over,
+  });
+  const fold = { key: 'K-1', version: 'v1.1.3', lane: 'fold', action: { kind: 'fold', pr: 88 } };
+
+  it('a Done key whose placement request was ruled door:placed-resolved, newer than the journal row, still folds', () => {
+    const w = build(doneInCurrent({ requests: [placement('ruled:R-9')] }));
+    expect(one(w.out, 'K-1')).toEqual(fold);
+  });
+
+  it('the race: a hand row, then a transition-stamp row into current, then the placement request ruled after both', () => {
+    const w = build(doneInCurrent({
+      journal: [jr('K-1', 'hand', [], ['v1.1.4'], '98', at(2)), jr('K-1', 'transition-stamp', ['v1.1.4'], ['v1.1.3'], '100', at(5))],
+      requests: [placement('ruled:R-9', { ts: at(12) })],
+    }));
+    expect(one(w.out, 'K-1')).toEqual(fold);
+  });
+
+  it('a parked placement request (held, newer than the row) does not block the fold', () => {
+    const w = build(doneInCurrent({ requests: [placement('held')] }));
+    expect(one(w.out, 'K-1')).toEqual(fold);
+  });
+
+  it('control: the same request filed from the console with no evidence still parks the key as already-asked', () => {
+    const w = build(doneInCurrent({ requests: [placement('ruled:R-9', { from: 'console', evidence: {} })] }));
+    expect(one(w.out, 'K-1')).toMatchObject({ lane: 'already-asked', action: { kind: 'held', cls: 'rm-unresolved' } });
+  });
+
+  it('a pending placement request still reads as in-flight', () => {
+    const w = build(doneInCurrent({ requests: [placement('open')] }));
+    expect(one(w.out, 'K-1').lane).toBe('in-flight');
+  });
+});

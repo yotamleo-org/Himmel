@@ -732,6 +732,18 @@ cp "$W/hreg.tsv" "$W/hreg.bak"; rm -rf "$W/health"; age_store 600
 SS_T_UFALSE=1 SS_T_UREG=1 run "$W/ver-current" docs/x.md
 check "52 an unreadable registry leaves an existing stale marker as found" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
 cp "$W/hreg.bak" "$W/hreg.tsv"
+rm -rf "$W/health"; age_store 7200; : > "$SS_UCALLS"
+SS_T_USTATE=1 run "$W/ver-current" docs/x.md
+contains "53 a stale store reads stale while the build runs, never ok" "$(cat "$SS_UCALLS")" "state-during-compute: BEHIND:usage_stale"
+rm -rf "$W/health"; age_store 600; : > "$SS_UCALLS"
+cp "$W/hreg.tsv" "$W/hreg.keep"; rm -f "$W/hreg.tsv"
+export SS_T_VERSIONS="$W/ver-current"; printf '%s\n' docs/x.md > "$W/files"; printf '%s\n' "BEHIND:usage_stale" > "$SS_STATE"
+SS_T_USTATE=1 bash "$SCRIPT" --files "$W/files" >/dev/null 2>&1
+contains "54 an unreadable registry leaves the stale marker as found while the build runs" "$(cat "$SS_UCALLS")" "state-during-compute: BEHIND:usage_stale"
+: > "$SS_UCALLS"; rm -f "$HEAL_STAMP"
+heal "BEHIND:cache_health_stale,jira_cli" "$W/ver-heal-behind"
+contains "54 a heal that cannot read the registry keeps the stale marker as found" "$(cat "$SS_STATE")" "cache_health_stale"
+cp "$W/hreg.keep" "$W/hreg.tsv"
 rm -rf "$HIMMEL_USAGE_STORE"
 unset SS_STATE_HEALTH_REGISTRY
 

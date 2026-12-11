@@ -67,4 +67,45 @@ ln -s "$W/other/../reg.tsv" "$W/link.tsv"; check "7 the symlink fixture was crea
 state_health_eval "$W/link.tsv" "$W/health" >/dev/null; check "7 a symlink to a registry is refused even inside the allowed directory" "$?" 2
 state_health_eval "$REG" "$W/health" >/dev/null; check "7 control: the shipped registry is read" "$?" 0
 
+printf 'zz\tactive\t600\t3600\t~/st/none.json\tzz\tw\t-\to\n' > "$W/zz.tsv"
+printf '{"id":"zz","last_rc":0,"last_ts":1,"last_ok_ts":0000000009,"consecutive_skips":0,"note":""}\n' > "$W/health/zz.json"
+out="$(state_health_eval "$W/zz.tsv" "$W/health" 1000000 2>&1)"; rc=$?
+check "11 a leading-zero last_ok_ts does not break the eval" "$rc" 0
+contains "11 and reads as the number it is: stale, with the right message" "$out" "CRITICAL zz stale"
+printf '{"id":"zz","last_rc":007,"last_ts":1,"last_ok_ts":0000000009,"consecutive_skips":09,"note":""}\n' > "$W/health/zz.json"
+out="$(state_health_eval "$W/zz.tsv" "$W/health" 1000000 2>&1)"; rc=$?
+check "11 leading-zero rc and skips do not break the eval" "$rc" 0
+contains "11 a leading-zero last_rc 7 is still a failure" "$out" "CRITICAL zz last_rc=7"
+contains "11 a leading-zero skip count 9 still warns" "$out" "WARN zz skipped_x9"
+
+printf '{"id":"zz","last_rc":0,"last_ts":1,"last_ok_ts":9999999999,"consecutive_skips":0,"note":""}\n' > "$W/health/zz.json"
+contains "12 a last_ok_ts far in the future is CRITICAL" "$(state_health_eval "$W/zz.tsv" "$W/health" 1000000 2>&1)" "CRITICAL zz future"
+printf '{"id":"zz","last_rc":0,"last_ts":1,"last_ok_ts":1000030,"consecutive_skips":0,"note":""}\n' > "$W/health/zz.json"
+case "$(state_health_eval "$W/zz.tsv" "$W/health" 1000000 2>&1)" in *future*) echo "FAIL - 12 control: a small clock skew is tolerated"; fails=$((fails+1)) ;; *) echo "ok - 12 control: a small clock skew is tolerated" ;; esac
+
+printf 'bad\tactive\t600\t3600\t~/st/none.json\t../x\tw\t-\to\nok1\tactive\t600\t3600\t~/st/none.json\tok1\tw\t-\to\n' > "$W/hid.tsv"
+state_health_eval "$W/hid.tsv" "$W/health" >/dev/null 2>&1; check "13 a health id with a slash makes the registry unreadable (rc 2)" "$?" 2
+printf 'bad\tactive\t600\t3600\t~/st/none.json\tUpper\tw\t-\to\n' > "$W/hid.tsv"
+state_health_eval "$W/hid.tsv" "$W/health" >/dev/null 2>&1; check "13 an uppercase health id is refused too" "$?" 2
+printf 'good\tactive\t600\t3600\t~/st/none.json\tgood_1\tw\t-\to\n' > "$W/hid.tsv"
+state_health_eval "$W/hid.tsv" "$W/health" >/dev/null 2>&1; check "13 control: a lowercase word with an underscore is read" "$?" 0
+
+for id in station_sync owe_spool chief_load focus_state board_json; do
+    check "15 $id is an active row" "$(awk -F'\t' -v id="$id" '$1==id && $2=="active"' "$REG" | wc -l | tr -d ' ')" 1
+done
+printf 'rec\tactive\t900\t3600\t-\trec\tw\t-\to\n' > "$W/rec.tsv"
+state_health_record "$W/health" rec 0 built "$(($(date +%s) - 7200))"
+contains "15 a row with no artifact goes stale on its record alone" "$(state_health_eval "$W/rec.tsv" "$W/health")" "CRITICAL rec stale"
+state_health_record "$W/health" rec 0 built
+check "15 and a fresh record keeps it quiet" "$(state_health_eval "$W/rec.tsv" "$W/health")" ""
+rm -f "$W/health/race.json"
+i=0; while [ "$i" -lt 30 ]; do state_health_skip "$W/health" race 1001 & i=$((i+1)); done; wait
+contains "14 thirty concurrent skips are all counted" "$(cat "$W/health/race.json")" '"consecutive_skips":30'
+rm -f "$W/health/race.json"; state_health_record "$W/health" race 3 boom 1000
+i=0; while [ "$i" -lt 10 ]; do state_health_skip "$W/health" race 1001 & i=$((i+1)); done; state_health_record "$W/health" race 0 built 1002 & wait
+contains "14 a build racing ten skips is never lost: its ok time survives" "$(cat "$W/health/race.json")" '"last_ok_ts":1002'
+
+printf '{"id":"zz","last_rc":0,"last_ts":1,"last_ok_ts":12345678901234567,"consecutive_skips":0,"note":""}\n' > "$W/health/zz.json"
+contains "16 a seventeen-digit last_ok_ts is CRITICAL, not skipped" "$(state_health_eval "$W/zz.tsv" "$W/health" 1000000 2>&1)" "CRITICAL zz malformed last_ok_ts"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

@@ -10,7 +10,7 @@ vi.mock('../client.js', async (importOriginal) => {
   return { ...actual, request: vi.fn() };
 });
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
-vi.mock('./admissions-ledger.js', () => ({ appendAdmission: vi.fn(), readAdmissions: vi.fn(() => []) }));
+vi.mock('./admissions-ledger.js', async (orig) => ({ ...await orig<typeof import('./admissions-ledger.js')>(), appendAdmission: vi.fn(), readAdmissions: vi.fn(() => []) }));
 
 import { request } from '../client.js';
 import { appendAdmission, readAdmissions } from './admissions-ledger.js';
@@ -19,6 +19,7 @@ import { registerVersionFreeze, searchKeys, probes, mainCiGreen, parseFrozen, ow
 import { leaveCheck, type Leave } from '../release/leave.js';
 import { mechanismOf, requestedSet } from '../release/version-writes.js';
 import type { OperatorRow } from '../release/types.js';
+import { declare, type JiraPort } from '../release/engine.js';
 
 const mockRequest = request as unknown as ReturnType<typeof vi.fn>;
 const mockAppend = appendAdmission as unknown as ReturnType<typeof vi.fn>;
@@ -552,6 +553,43 @@ describe('version-freeze / version-ready / version-defer', () => {
     world(w);
     await run(['version-defer', 'HIM-2', '--version', 'v1.1.3', '--to', 'v1.1.4', '--reason', 'moves to v1.1.4']);
     expect(w.fixVersions['HIM-2']).toEqual(['v1.1.4']);
+  });
+
+  describe('12509: version-defer --to files the arrival request for the target only', () => {
+    const declareR1 = () => {
+      process.env.HIMMEL_RELEASE_KEY_DIR = join(tmp, 'keys');
+      process.env.HIMMEL_RELEASE_MANAGER = '';
+      process.env.HIMMEL_VERSION_WRITES = '';
+      declare({ release: 'R1', dir: join(tmp, 'release', 'R1'), keyPath: join(tmp, 'keys', 'R1.key'), env: {}, now: () => new Date('2026-11-23T10:00:00.000Z'), jira: {} as JiraPort, mirrorRoot: null },
+        { project: 'HIM', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R1 = v1.1.3 + v1.1.4', mode: 'observe' });
+    };
+    const requests = () => {
+      const p = join(tmp, 'release', 'R1', 'requests.jsonl');
+      return existsSync(p) ? readFileSync(p, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>) : [];
+    };
+
+    it('12509-F1: --to v1.1.4 files one INTAKE for v1.1.4 and none for v1.1.3', async () => {
+      declareR1();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const w = { description: FROZEN_DESC, fixVersions: { 'HIM-2': ['v1.1.3'] } };
+      world(w);
+      await run(['version-defer', 'HIM-2', '--version', 'v1.1.3', '--to', 'v1.1.4', '--reason', 'moves to v1.1.4']);
+      expect(w.fixVersions['HIM-2']).toEqual(['v1.1.4']);
+      expect(requests()).toEqual([expect.objectContaining({ verb: 'INTAKE', key: 'HIM-2', to_v: 'v1.1.4', from: 'arrive', state: 'open' })]);
+    });
+
+    it('12509-F2: with filing made to throw it prints ARRIVAL-UNFILED, still removes the old version, and keeps the key in v1.1.4', async () => {
+      declareR1();
+      const errs: string[] = [];
+      vi.spyOn(console, 'error').mockImplementation((s: unknown) => { errs.push(String(s)); });
+      process.env.HIMMEL_RELEASE_MANAGER = '1';
+      const w = { description: FROZEN_DESC, fixVersions: { 'HIM-2': ['v1.1.3'] } };
+      world(w);
+      await run(['version-defer', 'HIM-2', '--version', 'v1.1.3', '--to', 'v1.1.4', '--reason', 'moves to v1.1.4']);
+      expect(errs.join('\n')).toMatch(/ARRIVAL-UNFILED HIM-2 v1\.1\.4: .*re-run: jira fix-version HIM-2 --add v1\.1\.4/);
+      expect(w.fixVersions['HIM-2']).toEqual(['v1.1.4']);
+      expect(requests()).toEqual([]);
+    });
   });
 
   it('version-defer --to a refused target leaves the source version on the ticket and writes no ledger row', async () => {
