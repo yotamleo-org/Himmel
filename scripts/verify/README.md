@@ -30,7 +30,8 @@ bash scripts/verify/t1.sh --ticket HIMMEL-N --base origin/main [--class fix|feat
   a path inside the worktree is rewritten to the same path in the tree of that leg.
 - A leg whose sandbox does not start is a harness error (exit 2), never a failing observation.
 - The value of a `--with-cred` variable is replaced by `<CRED:NAME>` in every observable. A check can still
-  print an encoded or partial form of it, so pass a credential only to a check you have read.
+  print an encoded or partial form of it, so pass a credential only to a check you have read. The recorded
+  `cmd` is not redacted: never put a credential value in the command line.
 
 `t1.sh` fails closed: no Linux, no `bwrap` or no unprivileged user namespaces (Ubuntu 24.04 restricts them with
 AppArmor) is exit 2 with a diagnostic, never an unsandboxed run. macOS has no `bwrap`; a macOS proof is a T3
@@ -54,7 +55,7 @@ trees, using the same bytes for each; the artifact records its path and git blob
 `${HIMMEL_VERIFY_DIR:-~/.himmel/verify}/<head-sha>/t1.json`, schema 1:
 `schema, tier, class, check_path, check_blob, harness_blob, head, base, merge_base, rc_base, rc_head,
 observable_base, observable_head, deterministic, creds, net (none|host), started, ended, cost_usd (0)`, plus
-`ticket, cmd, entrypoint, head_dirty, wall_ms_head, wall_ms_base`. The artifact is evidence, not a signature: a gate
+`ticket, cmd, entrypoint, head_dirty, allow_stderr, wall_ms_head, wall_ms_base`. The artifact is evidence, not a signature: a gate
 re-runs the check from its own anchor copy.
 
 A check that needs a third-party service should replay a captured real response, not call the live API.

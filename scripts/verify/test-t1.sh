@@ -199,13 +199,33 @@ check "toolchain directories under HOME are visible read-only in the sandbox" ho
 nested_env_and_worktree_sockets_are_masked() {
     mkdir -p "$wt/deep"
     printf 'T1_NESTED_SECRET=1\n' >"$wt/deep/.env.local"
-    python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$wt/deep/s.sock"
+    python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$wt/deep/s.sock" || return 1
+    [ -S "$wt/deep/s.sock" ] || return 1
     t1 "$WORK/v-mask" --ticket TKT-1 --base HEAD --class refactor -- bash -c 'cat deep/.env.local 2>/dev/null; test ! -S deep/s.sock && echo nosock' >/dev/null 2>&1
     local rc=$?
     rm -rf "$wt/deep"
     [ "$rc" -eq 0 ] && jq -e '.observable_head.stdout_excerpt == "nosock"' "$(art v-mask)" >/dev/null
 }
 check "untracked nested .env files and sockets in the worktree are masked" nested_env_and_worktree_sockets_are_masked
+
+# shellcheck disable=SC2329  # invoked indirectly through check()
+symlinked_env_target_is_masked() {
+    printf 'T1_LINKED_SECRET=1\n' >"$WORK/outside.env"
+    ln -s "$WORK/outside.env" "$wt/.env.link" || return 1
+    t1 "$WORK/v-link" --ticket TKT-1 --base HEAD --class refactor -- bash -c "cat $WORK/outside.env 2>/dev/null; echo end" >/dev/null 2>&1
+    local rc=$?
+    rm -f "$wt/.env.link"
+    [ "$rc" -eq 0 ] && jq -e '.observable_head.stdout_excerpt == "end"' "$(art v-link)" >/dev/null
+}
+check "the target of a symlinked .env file is masked" symlinked_env_target_is_masked
+
+# shellcheck disable=SC2329  # invoked indirectly through check()
+sibling_path_is_not_rewritten() {
+    # shellcheck disable=SC2016  # expanded by the sandbox shell, not this one
+    t1 "$WORK/v-sib" --ticket TKT-1 --base HEAD --class refactor -- bash -c 'case "$0" in */wt-sibling/f) echo kept ;; *) echo rewritten ;; esac' "$wt-sibling/f" >/dev/null 2>&1 &&
+        jq -e '.observable_head.stdout_excerpt == "kept" and .observable_base.stdout_excerpt == "kept"' "$(art v-sib)" >/dev/null
+}
+check "a sibling path sharing the worktree prefix is left alone" sibling_path_is_not_rewritten
 
 # shellcheck disable=SC2329  # invoked indirectly through check()
 cred_value_never_reaches_the_artifact() {
@@ -278,10 +298,21 @@ check "two runs bind the same loopback port in parallel under --unshare-net" sam
 
 # shellcheck disable=SC2329  # invoked indirectly through check()
 shared_net_collides() {
-    [ "$(two_runs_one_port shared 39518 --share-net)" != "0 0" ] &&
-        jq -es 'any(.observable_head.stderr_excerpt | contains("Address already in use"))' "$(art v-shared-1)" "$(art v-shared-2)" >/dev/null
+    local pid i=0 rc
+    python3 -c 'import socket,time
+s=socket.socket(); s.bind(("127.0.0.1", 39518)); s.listen(1); open("'"$WORK"'/held","w").close(); time.sleep(60)' &
+    pid=$!
+    until [ -e "$WORK/held" ]; do
+        i=$((i + 1))
+        { [ "$i" -le 100 ] && kill -0 "$pid" 2>/dev/null; } || { kill "$pid" 2>/dev/null; return 1; }
+        sleep 0.1
+    done
+    t1 "$WORK/v-shared" --ticket TKT-1 --base HEAD --class refactor --share-net -- python3 -c "$LISTENER" 39518 >/dev/null 2>&1
+    rc=$?
+    kill "$pid"
+    [ "$rc" -eq 1 ] && jq -e '.observable_head.stderr_excerpt | contains("Address already in use")' "$(art v-shared)" >/dev/null
 }
-check "RED control: the same two runs collide under --share-net" shared_net_collides
+check "RED control: under --share-net a port held on the host is taken" shared_net_collides
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "all checks passed"; else echo "$FAILED check(s) failed"; exit 1; fi

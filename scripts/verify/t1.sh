@@ -111,6 +111,20 @@ mirror() {
     done
 }
 
+in_tree() {
+    local rest="$1" tree="$2" pre
+    rewritten=""
+    while [[ "$rest" == *"$wt"* ]]; do
+        pre=${rest%%"$wt"*}
+        rest=${rest#*"$wt"}
+        case "$rest" in
+            [A-Za-z0-9._-]*) rewritten+="$pre$wt" ;;
+            *) rewritten+="$pre$tree" ;;
+        esac
+    done
+    rewritten+="$rest"
+}
+
 run_leg() {
     local leg="$1" tree="$2" t0 t1
     local home="$root/$leg-home" uid
@@ -133,17 +147,23 @@ run_leg() {
     fi
     args+=(--bind "$tree" "$tree")
     [ -z "$check_rel" ] || args+=(--ro-bind "$root/check" "$tree/$check_rel")
-    local entry
+    local entry target
     git -C "$tree" ls-files -z --others -- ':(glob)**/.env*' >"$root/$leg.hide" || die "cannot list untracked env files in $tree"
     find "$tree" -type s -printf '%P\0' >>"$root/$leg.hide" || die "cannot scan $tree for sockets"
     while IFS= read -r -d '' entry; do
-        [ ! -L "$tree/$entry" ] || continue
-        args+=(--ro-bind "$root/empty" "$tree/$entry")
-        case "$remap:$entry" in true:*/*) args+=(--ro-bind-try "$root/empty" "$primary_root/$entry") ;; esac
+        if [ -L "$tree/$entry" ]; then
+            [ -f "$tree/$entry" ] || continue
+            target=$(readlink -f "$tree/$entry") || die "cannot resolve the symlink $tree/$entry" # gnu-ok: t1 is Linux-only # prim-ok: canon_path resolves directories only
+        else
+            target="$tree/$entry"
+        fi
+        args+=(--ro-bind "$root/empty" "$target")
+        case "$remap:$entry" in true:*/*) [ -L "$tree/$entry" ] || args+=(--ro-bind-try "$root/empty" "$primary_root/$entry") ;; esac
     done <"$root/$leg.hide"
     for dir in .bun .local/bin .local/share/claude .t3/bin; do
         [ -d "$HOME/$dir" ] || continue
-        while IFS= read -r -d '' entry; do args+=(--ro-bind "$root/empty" "$entry"); done < <(find "$HOME/$dir" -type s -print0 2>/dev/null)
+        find "$HOME/$dir" -type s -print0 >"$root/$leg.toolsock" || die "cannot scan $HOME/$dir for sockets"
+        while IFS= read -r -d '' entry; do args+=(--ro-bind "$root/empty" "$entry"); done <"$root/$leg.toolsock"
     done
     args+=(--ro-bind "$common" "$common" --ro-bind "$gitdir" "$gitdir" --chdir "$tree" --clearenv
         --setenv PATH "$PATH" --setenv HOME "$HOME" --setenv TMPDIR "$HOME/.tmp" --setenv USER "${USER:-user}"
@@ -151,17 +171,23 @@ run_leg() {
     local c
     for c in ${creds[@]+"${creds[@]}"}; do args+=(--setenv "$c" "${!c}"); done
     t0=$(date +%s%N)
-    local run=("${cmd[@]//"$wt"/"$tree"}")
+    local run=() a
+    for a in "${cmd[@]}"; do
+        in_tree "$a" "$tree"
+        run+=("$rewritten")
+    done
     # shellcheck disable=SC2016  # expanded by the sandbox shell, not this one
-    bwrap "${args[@]}" bash -c': >"$TMPDIR/.t1-started"; exec "$@"' t1 "${run[@]}" >"$root/$leg.out.raw" 2>"$root/$leg.err.raw" </dev/null
+    bwrap "${args[@]}" bash -c ': >"$TMPDIR/.t1-started"; exec "$@"' t1 "${run[@]}" >"$root/$leg.out.raw" 2>"$root/$leg.err.raw" </dev/null
     echo $? >"$root/$leg.rc"
     [ -e "$home/.tmp/.t1-started" ] || die "the sandbox of the $leg leg never started, so it observed nothing: $(head -c 300 "$root/$leg.err.raw")"
     t1=$(date +%s%N)
     echo $(( (t1 - t0) / 1000000 )) >"$root/$leg.ms"
     local scrub=(-e "s|$(sed_escape "$tree")|<WT>|g" -e "s|$(sed_escape "$root")|<SANDBOX>|g")
-    for c in ${creds[@]+"${creds[@]}"}; do scrub+=(-e "s|$(sed_escape "${!c}")|<CRED:$c>|g"); done
-    sed "${scrub[@]}" "$root/$leg.out.raw" >"$root/$leg.out"
-    sed "${scrub[@]}" "$root/$leg.err.raw" >"$root/$leg.err"
+    local v
+    for c in ${creds[@]+"${creds[@]}"}; do v=${!c}; printf '%s %s\n' "${#v}" "$c"; done | sort -rn >"$root/$leg.creds" || die "cannot order the credentials for redaction"
+    while read -r v c; do scrub+=(-e "s|$(sed_escape "${!c}")|<CRED:$c>|g"); done <"$root/$leg.creds"
+    sed "${scrub[@]}" "$root/$leg.out.raw" >"$root/$leg.out" || die "cannot normalise the $leg stdout"
+    sed "${scrub[@]}" "$root/$leg.err.raw" >"$root/$leg.err" || die "cannot normalise the $leg stderr"
 }
 
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -172,7 +198,7 @@ ended=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
 for leg in head head2 base; do
     for sha in "$head_sha" "$base_sha" "$merge_base"; do
-        if grep -qE "(^|[^0-9a-f])${sha:0:7}" "$root/$leg.out" "$root/$leg.err"; then
+        if grep -qE -e "$sha" -e "(^|[^0-9a-f])${sha:0:7}" "$root/$leg.out" "$root/$leg.err"; then
             echo "t1: FAIL the $leg observable embeds a commit SHA (${sha:0:7}); an observable that names the commit it ran on can never match across HEAD and base" >&2
             exit 1
         fi
