@@ -140,6 +140,8 @@ rm -f "$W"/state/tick-fleet-census-*
 amb_tick "$SB/under/$PNAME/chief.md" > /dev/null
 t="$(amb_tick "$SDOC")"
 same 'T-cache without locators an ambient launch doc never reads another doc line' "$(field "$t" capacity)" 'capacity=ok'
+calls1="$(wc -l < "$W/tl.calls" | tr -d ' ')"; amb_tick "$SDOC" > /dev/null
+same 'T-cache without locators an ambient launch doc is never served from the cache' "$(wc -l < "$W/tl.calls" | tr -d ' ')" "$((calls1 + 1))"
 export TICK_FLEET_CENSUS_TTL=0
 
 echo "test-tick-fields-slack: $fails failure(s)"
