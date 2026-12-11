@@ -108,4 +108,7 @@ for bad_tid in "${MAX_TID}a" 'a%ZZb' 'a%2eb' 'a%2Eb' 'a%2fb' 'a%2Fb' 'a%5cb' 'a%
     check "9. --t3 refuses bad thread id [${bad_tid:0:24}]" "$rc_b" "2"
 done
 
+d8="$(cd "$HERE" && jd HIMMEL_TMP_ROOT="$T/t3root" bash judge-dir.sh --t3 "mcp:launch:barename" 2>/dev/null)"; rc8=$?
+check "10. --t3 works when run by bare name from scripts/" "$([ "$rc8" = 0 ] && [ -d "$d8" ] && echo yes || echo no)" "yes"
+
 if [ "$fails" = 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
