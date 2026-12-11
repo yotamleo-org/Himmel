@@ -12,6 +12,7 @@ mkdir -p "$w/home" "$w/tmp" "$w/co" "$w/api" || { echo "EVIDENCE-CLAIM fails: no
 export HOME="$w/home" TMPDIR="$w/tmp"
 git -C "$w/co" init -q . || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
 bad=""
+kv=placeholder-for-the-stub
 
 cat > "$w/claude" <<'EOF'
 #!/usr/bin/env bash
@@ -26,12 +27,13 @@ printf '{ "version": 1, "ledger_path": "%s/api/ledger.json", "accounts": { "A": 
 now="$(date +%s)"
 printf '{ "version": 1, "accounts": { "A": { "organization_id": "org-a", "cycle_id": "cycle-a", "grant_usd": "2.00", "remaining_usd": "2.00", "reconciled_spent_usd": "0", "starts_at": %s, "expires_at": %s, "observed_at": %s, "source": "operator-console-snapshot", "exclusive_org": true, "discrepancy": false}}}\n' \
     "$((now - 1000))" "$((now + 3600))" "$now" > "$w/api/snapshot.json"
-printf '{"five_hour":{"utilization":10},"seven_day":{"utilization":10}}\n' > "$w/api/native-cache.json"
+printf '{ "five_hour": { "utilization": 10 }, "seven_day": { "utilization": 10 } }\n' > "$w/api/native-cache.json"
 
 call() {
     local label="$1" tools="$2" out rc left
     rm -f "$w/co/package.json" "$w/stub.log"
-    out="$(cd "$w/co" && HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A HIMMEL_API_KEY_ID=key-a ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key \
+    export ANTHROPIC_API_KEY=$kv
+    out="$(cd "$w/co" && HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A HIMMEL_API_KEY_ID=key-a \
         HIMMEL_API_TOOLS="$tools" HIMMEL_API_CLAUDE_BIN="$w/claude" STUB_LOG="$w/stub.log" HIMMEL_API_FALLBACK=off \
         HIMMEL_API_CREDIT_CONFIG="$w/api/config.json" HIMMEL_API_CREDIT_SNAPSHOT="$w/api/snapshot.json" HIMMEL_API_CREDIT_STATE="$w/api/ledger.json" \
         HIMMEL_API_ALERT_DIR="$w/api/alerts" HIMMEL_FLEET_CAP=4 HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$w/api/slots" FLEET_PS_CMD="$w/ps" FLEET_PROC="$w/api" \
