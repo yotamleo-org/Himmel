@@ -1,0 +1,18 @@
+# T2 verify image (Arch). Build context = a dir with jira/ and bitbucket/ holding each
+# package.json + package-lock.json (t2-podman.sh stages it), so the npm cache is baked
+# and setup.sh succeeds under --network none.
+FROM docker.io/library/archlinux:latest
+RUN pacman -Syu --noconfirm --needed git bash jq curl nodejs npm python python-pip github-cli \
+      unzip sudo shellcheck pre-commit openssh coreutils procps-ng ca-certificates \
+    && pacman -Scc --noconfirm
+RUN npm install -g --allow-scripts=bun bun && bun --version
+RUN mkdir /work && useradd -m -u 1000 -d /work/home -s /bin/bash tester && chown tester:tester /work
+COPY --chown=tester:tester jira/ /work/home/seed/jira/
+COPY --chown=tester:tester bitbucket/ /work/home/seed/bitbucket/
+USER tester
+ENV HOME=/work/home
+RUN for d in jira bitbucket; do \
+      (cd /work/home/seed/$d && npm ci --ignore-scripts --no-audit --no-fund) || exit 1; \
+    done \
+    && rm -rf /work/home/seed
+WORKDIR /work/home
