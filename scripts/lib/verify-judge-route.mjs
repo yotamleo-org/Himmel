@@ -11,7 +11,12 @@ const require = createRequire(import.meta.url);
 const modelFamily = require('./model-family.cjs');
 
 const sessionId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-const t3SessionId = /^t3:([A-Za-z0-9][A-Za-z0-9._:-]{0,127})$/;
+const t3SessionId = /^t3:([A-Za-z0-9](?:[A-Za-z0-9._:-]|%[0-9A-Fa-f]{2})*)$/;
+const t3IdRefused = /\.\.|%2[ef]|%5c|%00/i;
+function matchT3Session(session) {
+  const m = typeof session === 'string' ? session.match(t3SessionId) : null;
+  return m && m[1].length <= 256 && !t3IdRefused.test(m[1]) ? m : null;
+}
 const T3_LANES = new Set([
   't3', 'antigravity-t3', 'codex-t3', 'claude-t3', 'cursor-t3', 'grok-t3', 'copilot-t3',
 ]);
@@ -131,7 +136,7 @@ function t3JudgeLaunches(route, head, branchOpt, prOpt) {
       const launchHead = fieldValue(fields, 'head=');
       const launchBranch = fieldValue(fields, 'branch=');
       const launchPr = fieldValue(fields, 'pr=');
-      const m = sid && !sid.includes('..') ? sid.match(t3SessionId) : null;
+      const m = matchT3Session(sid);
       if (!m || !lane || !T3_LANES.has(lane) || role !== 'judge' ||
           !model || model === 'default' || !effort || !provider || !launchHead || !launchBranch) {
         throw new RouteRefusal('a matched launch is missing mandatory T3 judge dispatch fields');
@@ -505,7 +510,7 @@ function verifyApi(table, registry, rank, required, deep, asks, launches, route,
 function apiPreflight(argv) {
   if (argv.length !== 9) throw new RouteRefusal('usage: --api-preflight <route> <head> <provider> <model> <effort> <branch> <qid> <session>');
   const [, route, head, provider, model, effort, branch, qid, session] = argv;
-  if (session.includes('..') || (!sessionId.test(session) && !t3SessionId.test(session))) {
+  if (!sessionId.test(session) && !matchT3Session(session)) {
     throw new RouteRefusal('the writer session is no native or T3 judge session');
   }
   const { table, registry, rank, deep, asks, required } = routeRequirement(route, head);
@@ -531,7 +536,7 @@ function routeRequirement(route, head) {
 function verify(argv) {
   const { route, head, writer, opts } = parseCli(argv);
   const isNative = typeof writer === 'string' && sessionId.test(writer);
-  const t3Match = typeof writer === 'string' && !writer.includes('..') ? writer.match(t3SessionId) : null;
+  const t3Match = matchT3Session(writer);
   if (!isNative && !t3Match) {
     throw new RouteRefusal('the verdict names no native or T3 judge session');
   }
