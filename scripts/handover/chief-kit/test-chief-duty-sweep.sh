@@ -11,6 +11,7 @@
 KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 set -u
+touch_at() { local e=$1; shift; touch -d "@$e" "$@" 2>/dev/null || touch -t "$(date -r "$e" +%Y%m%d%H%M.%S)" "$@"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SWEEP="${CHIEF_DUTY_SWEEP:-$HERE/chief-duty-sweep.sh}"
 OWE="$HERE/owe.sh"
@@ -29,7 +30,7 @@ check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/chief-duty-sweep-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+WORK="$(mktemp -d "$(cd "${TMPDIR:-$HOME/himmel_tmp}" && pwd -P)/chief-duty-sweep-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
 NOW=1800000000
@@ -127,14 +128,14 @@ sweep
 hasnt "go-owed: a READY at a head the PR no longer has is not listed" "go-owed" "$OUT"
 
 world; set_tail "- 10:05 READY 101 $H1 GREEN"
-touch -d "@$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
+touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
 sweep
 has "merge-owed: t3 lane, GO file 11 min old" "DUTY merge-owed 101@$H7_1 :: " "$OUT"
 hasnt "merge-owed: and no go-owed beside it" "go-owed" "$OUT"
-touch -d "@$((NOW - 540))" "$WORK/w/go/.locks/go/101.$H1"
+touch_at "$((NOW - 540))" "$WORK/w/go/.locks/go/101.$H1"
 sweep
 hasnt "merge-owed: GO file 9 min old waits" "merge-owed" "$OUT"
-touch -d "@$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"; set_lane native
+touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"; set_lane native
 sweep
 hasnt "merge-owed: a native worker merges itself" "merge-owed" "$OUT"
 
@@ -253,7 +254,7 @@ printf '# '"$KP"'-9100 — worker N1\n\n## Notes\n- BLOCKED — an example quote
 sweep
 hasnt "a marker above the Results section is not read" "answer-owed" "$OUT"
 world; mkdir -p "$B/a b"; DOC1="$B/a b/doc.md"; set_tail "- 10:05 READY 101 $H1 GREEN"; set_lane t3
-touch -d "@$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
+touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
 sweep
 has "a path with a space is quoted in the printed merge command" "--worker-doc $B/a\\ b/doc.md " "$OUT"
 world; masked_runs success cancelled 1
@@ -282,12 +283,12 @@ case "$GEN_HD" in "$WORK"/*) pass "sandbox: the handover root the generator gets
     *) fail "sandbox: $GEN_HD escapes $WORK; a dispatch would mark the real bucket"; exit 1 ;; esac
 GEN_JUDGE_BRIEF_GH=/bin/false HANDOVER_DIR="$GEN_HD" USER_SLUG=u python3 -I "$JUDGE" "$SPEC" --chief test-chief --dispatch-json >"$WORK/w/spec.out" 2>"$WORK/w/spec.err"
 check "judge-owed: gen-judge-brief accepts the spec" 0 "$?"
-touch -d '2 hours ago' "$SPEC"
+touch_at "$(( $(date +%s) - 7200 ))" "$SPEC"
 sum1=$(sha256sum "$SPEC" | cut -d' ' -f1)
-mt1=$(stat -c %Y "$SPEC")  # gnu-ok: Linux-only kit
+mt1=$(stat -c %Y "$SPEC" 2>/dev/null || stat -f %m "$SPEC")
 sweep
 check "judge-owed: spec content never rewritten" "$sum1" "$(sha256sum "$SPEC" | cut -d' ' -f1)"
-check "judge-owed: spec file never replaced" "$mt1" "$(stat -c %Y "$SPEC")"  # gnu-ok: Linux-only kit
+check "judge-owed: spec file never replaced" "$mt1" "$(stat -c %Y "$SPEC" 2>/dev/null || stat -f %m "$SPEC")"
 has "judge-owed: the classifier reads the selected verdict file" "--verdict-file $B/verdicts/j101a/judge.md $H2 $H1" "$(cat "$STUB/delta-calls")"
 printf 'none\n' > "$STUB/delta.out"; rm -rf "$WORK/w/state/chief-duty-judge"
 sweep
@@ -308,7 +309,7 @@ noop_record() {
 }
 world; set_tail "- 10:05 READY 101 $H1 GREEN"
 verdict j101a 101 "$H2" GO
-touch -d '2 hours ago' "$B/verdicts/j101a/judge.md"
+touch_at "$(( $(date +%s) - 7200 ))" "$B/verdicts/j101a/judge.md"
 noop_record j101n "$H2"
 printf 'finding\n' > "$STUB/delta.out"
 sweep
@@ -345,11 +346,11 @@ sweep
 has "dispatch-owed: core-check failed reads as pool unread" "DUTY? pool unread" "$OUT"
 hasnt "dispatch-owed: core-check failed lists no ticket" "dispatch-owed" "$OUT"
 printf '# disposition '"$KP"'-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
-touch -d '31 minutes ago' "$WORK/w/dispositions.txt"
+touch_at "$(( $(date +%s) - 1860 ))" "$WORK/w/dispositions.txt"
 sweep
 has "dispatch-owed: a copy older than 1800 s reads as pool unread" "DUTY? pool unread" "$OUT"
 hasnt "dispatch-owed: a stale copy lists no ticket" "dispatch-owed" "$OUT"
-touch -d '29 minutes ago' "$WORK/w/dispositions.txt"
+touch_at "$(( $(date +%s) - 1740 ))" "$WORK/w/dispositions.txt"
 sweep
 has "dispatch-owed: a copy under 1800 s is judged" "DUTY dispatch-owed $KP-9201 :: " "$OUT"
 
@@ -546,7 +547,7 @@ sweep
 has "resume-unowned: an incomplete notes read is unread" "DUTY? resume-notes unread" "$OUT"
 hasnt "resume-unowned: and lists no ticket" "resume-unowned" "$OUT"
 ru_world
-touch -d '31 minutes ago' "$WORK/w/notes.txt"
+touch_at "$(( $(date +%s) - 1860 ))" "$WORK/w/notes.txt"
 sweep
 has "resume-unowned: a notes copy older than 1800 s is unread" "DUTY? resume-notes unread" "$OUT"
 ru_world
@@ -707,7 +708,7 @@ refusal() {
     jq -cn --arg ts "$1" --arg rule "$2" --arg instance "$3" --arg title "${4:-}" \
         '{v:1, ts:$ts, host:"h", source:"guard-t3-thread-tools", kind:"refusal", guard:"guard-t3-thread-tools", rule:$rule, instance:$instance, title:$title}' >> "$WORK/w/refusals.jsonl"
 }
-at() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+at() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
 rworld() { world; printf '[]\n' > "$WORK/w/prs.json"; }
 replay() {
     refusal "$(at $((NOW - 600)))" off-narrow antigravity "Orchestrator (Neon) sk-SETTINGSVALUE"
@@ -808,7 +809,7 @@ set_tail "- 10:05 READY 7 $H1"
 sweep
 hasnt "ds-r5: a one-digit READY id is dropped" "go-owed" "$OUT"
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; mkdir -p "$WORK/w/hd/.locks/go"
-touch -d "@$((NOW - 660))" "$WORK/w/hd/.locks/go/101.$H1"
+touch_at "$((NOW - 660))" "$WORK/w/hd/.locks/go/101.$H1"
 OUT=$(USER_SLUG=u HANDOVER_DIR="$WORK/w/hd" CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" CHIEF_DUTY_SWEEP_RUNS="$WORK/w/runs.json" \
     CHIEF_DUTY_SWEEP_MIRROR="$WORK/w/mirror" CHIEF_DUTY_SWEEP_DISPOSITIONS="$WORK/w/dispositions.txt" CHIEF_DUTY_SWEEP_GH="$STUB/seam-gh" \
     CHIEF_DUTY_SWEEP_DELTA="$STUB/delta" TICK_STATE_DIR="$WORK/w/state" CANCEL_RUNS_PACE_STATE="$WORK/w/pace" HIMMEL_GUARD_REFUSALS_LOG="$WORK/w/refusals.jsonl" \
@@ -1007,7 +1008,7 @@ sweep_pending() {
     local d="$WORK/w/go/$SW_SCOPE/judge-pending"
     mkdir -p "$d"
     printf 'qid: %s\npr: %s\nhead: %s\ndispatched-at: %s\ndispatched-epoch: %s\nspec: %s\n' \
-        "$1" "$2" "$3" "$(date -u -d "@$4" +%Y-%m-%dT%H:%M:%SZ)" "$4" "$WORK/w/spec-$1.json" > "$d/$2.$3.$1"
+        "$1" "$2" "$3" "$(at "$4")" "$4" "$WORK/w/spec-$1.json" > "$d/$2.$3.$1"
 }
 sweep_vat() {
     mkdir -p "$WORK/w/go/$SW_SCOPE/verdicts/$1"
@@ -1032,7 +1033,7 @@ world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending ja 101 "$H1" "$((NO
 sweep
 has "S2: with two open markers the oldest one speaks" "DUTY judge-stale 101@$H7_1 :: judge jz was dispatched 60m ago" "$OUT"
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 120))"
-sweep_vat jp1 101 "$H1" GO "$(date -u -d "@$((NOW - 60))" +%Y-%m-%dT%H:%M:%SZ)"
+sweep_vat jp1 101 "$H1" GO "$(at "$((NOW - 60))")"
 sweep
 hasnt "S3: an answered marker prints no judge-running" "judge-running" "$OUT"
 hasnt "S3: nor judge-stale" "judge-stale" "$OUT"
@@ -1098,7 +1099,7 @@ rm -f "$STUB/t3-list.sleep"
 check "D1: a thread list that times out exits 0" 0 "$RC"
 has "D1: a thread list that times out prints one visible unstamped line" "DUTY unstamped ? :: the thread list timed out or was killed, so no thread was checked :: next: bash scripts/t3/impl-family-sweep.sh" "$OUT"
 
-SC_HANDOFF="$WORK/sc-handoff.md"; printf 'handoff\n' > "$SC_HANDOFF"; touch -d "@$((NOW - 600))" "$SC_HANDOFF"
+SC_HANDOFF="$WORK/sc-handoff.md"; printf 'handoff\n' > "$SC_HANDOFF"; touch_at "$((NOW - 600))" "$SC_HANDOFF"
 SC_RETIRE="- 10:30 SUBCHIEF-RETIRING handoff=$SC_HANDOFF"
 sc_chief() { printf '# chief\n\n## Results (newest at the bottom)\n%s\n' "$1" > "$CHIEF"; }
 sc_thread() { printf '{"threads":[{"threadId":"%s","title":"%s","state":"%s","createdAt":"%s"}],"owned":[]}\n' "$1" "$2" "$3" "$4" > "$STUB/t3-list.out"; }
