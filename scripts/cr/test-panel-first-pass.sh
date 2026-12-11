@@ -1869,7 +1869,7 @@ pf_run env PF_MODE=ok PF_EXIT=5 HIMMEL_CR_PREFILTER_MODE=active HIMMEL_CR_PREFIL
 if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF active mode fails open on a nonzero scorer exit, tags and all"; else bad "PF active mode adopted a failed scorer's output: $pf_out"; fi
 pf_run env PF_MODE=hang HIMMEL_CR_PREFILTER_TIMEOUT=2 HIMMEL_CR_PREFILTER_MODE=active HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
 if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF active mode fails open on a timeout"; else bad "PF active timeout leaked"; fi
-rm -f "$pf_stub"
+rm -f "$pf_stub" "$pf_log"
 pf_run env HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
 if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ] && [ ! -s "$pf_log" ]; then ok "PF scorer script absent: quiet, unchanged, no row"; else bad "PF absent scorer leaked"; fi
 
