@@ -435,7 +435,7 @@ append_ledger "$tmp" "panel raw finding at full head" finding \
     --severity imp --file scripts/example.sh --line 7 --verdict ""
 append_ledger "$tmp" "adjudicated verdict append at short head" finding \
     --branch feat/x --head "$_short" --model codex --id codex-1 \
-    --severity imp --file scripts/example.sh --line 7 --verdict disproved
+    --severity imp --file scripts/example.sh --line 7 --verdict disproved --reason-code wrong
 append_ledger "$tmp" "responder at short head normalizes" avail \
     --branch feat/x --head "$_short" --model codex --status ok
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
@@ -1681,6 +1681,7 @@ cmd=${cmd//<finding-id>/codex-1}
 cmd=${cmd//<TICKET>/ACME-1327}
 cmd=${cmd//<escape|hardening|polish>/hardening}
 cmd=${cmd//\[--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening\]/--set fu_why=no-check}
+cmd=${cmd//<scope-creep|pre-existing|duplicate|polish|post-cap>/polish}
 cmd=${cmd//<why it is out of scope here>/pre-existing}
 cmd="$cmd --set class=new:hint-fixture"
 _amend_rc=0
@@ -2224,12 +2225,27 @@ make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(finding "${sha:0:8}" sug "")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
-run_clear "$tmp" 14 "sug finding with no verdict at tip -> exit 14"
+run_clear "$tmp" 0 "code-located sug with no verdict does not hold the clear (suggestion-alone) -> exit 0"
+if marker_exists "$tmp"; then fail "suggestion-alone: marker should be GONE"; else pass; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(finding "${sha:0:8}" sug "" | sed 's|"file":"a.sh"|"file":"(general)"|')"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 14 "negative control: a sug with no code location and no verdict still refuses -> exit 14"
 if grepq "$LAST_CLEAR_OUT" -F 'REFUSED reason=unadjudicated-findings'; then pass; else
-    fail "unadjudicated sug must refuse with reason=unadjudicated-findings: $LAST_CLEAR_OUT"; fi
+    fail "unlocated sug must refuse with reason=unadjudicated-findings: $LAST_CLEAR_OUT"; fi
 if grepq "$LAST_CLEAR_OUT" -F 'codex-1'; then pass; else
     fail "the refusal must name the unadjudicated finding id: $LAST_CLEAR_OUT"; fi
-if marker_exists "$tmp"; then pass; else fail "unadjudicated sug: marker must REMAIN"; fi
+if marker_exists "$tmp"; then pass; else fail "unlocated sug: marker must REMAIN"; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(finding "${sha:0:8}" imp "")"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 15 "negative control: an open Important still blocks gate 4 -> exit 15"
 rm -rf "$tmp"
 
 make_repo || exit 1
@@ -2398,7 +2414,7 @@ rm -rf "$tmp"
 
 sweep_fixture
 append_ledger "$tmp" "8l defer r1" amend --head "$_r1" --id r1 --set verdict=deferred \
-    --set deferred_to=ACME-9 --set fu_class=hardening --set fu_why=no-check --set class=new:sweep-fixture --set reason="out of scope" --reason "deferred after review"
+    --set deferred_to=ACME-9 --set fu_class=hardening --set fu_why=no-check --set class=new:sweep-fixture --set reason_code=polish --set reason="out of scope" --reason "deferred after review"
 printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"legacy","severity":"imp","file":"a.sh","line":5,"verdict":"agreed"}\n' "$_r1" >> "$tmp/.git/cr-critic-scores.jsonl"
 write_sweeps "$tmp" "SWEEP [r2@$_tip] class=typo :: single-site search=git grep -n teh -- a.sh b.sh c.sh"
 run_clear "$tmp" 0 "8l deferred-after-agreed and legacy unstamped rows need no sweep -> exit 0"
@@ -3531,7 +3547,9 @@ rm -rf "$tmp"
 
 make_repo || exit 1
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(finding "$sha" sug "")"
-run_clear "$tmp" 14 "13d an unadjudicated suggestion refuses -> exit 14" --check-findings --tip "$sha" feat/x
+run_clear "$tmp" 0 "13d a code-located suggestion with no verdict does not hold the PR -> exit 0" --check-findings --tip "$sha" feat/x
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(finding "$sha" sug "" | sed 's|"file":"a.sh"|"file":"(general)"|')"
+run_clear "$tmp" 14 "13d1 an unlocated suggestion with no verdict refuses -> exit 14" --check-findings --tip "$sha" feat/x
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(finding "$sha" sug agreed)"
 run_clear "$tmp" 0 "13d2 a suggestion with a verdict passes -> exit 0" --check-findings --tip "$sha" feat/x
 printf '%s\n' 'not json' >> "$tmp/.git/cr-critic-scores.jsonl"

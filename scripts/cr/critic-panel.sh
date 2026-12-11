@@ -815,7 +815,7 @@ _pair_amends() {
     while IFS="$_TAB" read -r _am_id _am_reason; do
         [ -n "$_am_id" ] || continue
         CR_LEDGER="$PANEL_LEDGER" bash "$LEDGER_APPEND" amend --branch "$REVIEW_BRANCH" --head "$REVIEW_HEAD" --id "$_am_id" \
-            --set verdict=disproved --reason "$_am_reason" </dev/null >/dev/null || printf '%s\n' "$_am_id" >> "$PANEL_SPOOL_DIR/amend-fail.ids"
+            --set verdict=disproved --set reason_code=wrong --reason "$_am_reason" </dev/null >/dev/null || printf '%s\n' "$_am_id" >> "$PANEL_SPOOL_DIR/amend-fail.ids"
     done < "$PANEL_SPOOL_DIR/amends.tsv"
 }
 

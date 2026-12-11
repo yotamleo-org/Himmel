@@ -819,9 +819,14 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
     return "";
   };
   const refuseEarly=(m)=>{ process.stderr.write("ledger-append.sh: "+m+" - NOTHING was written\n"); process.exit(2); };
-  if(e.KIND==="finding"&&!e.BATCH_FILE&&e.REASON_CODE){
-    const m=reasonCodeError(e.REASON_CODE,e.VERDICT);
-    if(m) refuseEarly(m);
+  // A disproval or a deferral names why, as one code from the vocabulary.
+  const needsReasonCode=(v)=>v==="disproved"||v==="deferred";
+  const missingReasonCode=(v)=>"a "+v+" verdict needs a reason_code ("+[...reasonAllowed.keys()].filter(c=>reasonAllowed.get(c).includes(v)).join("|")+")";
+  if(e.KIND==="finding"&&!e.BATCH_FILE){
+    if(e.REASON_CODE){
+      const m=reasonCodeError(e.REASON_CODE,e.VERDICT);
+      if(m) refuseEarly(m);
+    } else if(needsReasonCode(e.VERDICT)) refuseEarly(missingReasonCode(e.VERDICT)+": pass --reason-code <code>");
   }
   if(e.KIND==="amend"){
     const pairs=(e.SET_PAIRS||"").split("\n").filter(Boolean).map(p=>[p.slice(0,p.indexOf("=")),p.slice(p.indexOf("=")+1)]);
@@ -1169,6 +1174,9 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
           anyFail=true; continue;
         }
         rec.reason_code=String(spec.reason_code);
+      } else if(needsReasonCode(String(spec.verdict||""))){
+        process.stderr.write("ledger-append.sh: batch row "+sid+": "+missingReasonCode(String(spec.verdict))+" - refusing this row.\n");
+        anyFail=true; continue;
       }
       if(spec.round) rec.round=Number(spec.round);
       if(spec.disposition_round) rec.disposition_round=Number(spec.disposition_round);
@@ -1378,6 +1386,10 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
       if(k==="pre_existing"||k==="rekey") v=(v==="true");
       if(k==="reason") v=cleanFree(v);
       set[k]=v;
+    }
+    if(needsReasonCode(set.verdict)&&!set.reason_code&&!effective(target).reason_code){
+      process.stderr.write("ledger-append.sh: finding "+e.ID+": "+missingReasonCode(set.verdict)+": pass --set reason_code=<code> - NOTHING was written\n");
+      process.exit(2);
     }
     // The generic /pr-check step-4.5 reason carries no measurement,
     // so the text test in the bash pre-check never fires on it. When the FINDING
