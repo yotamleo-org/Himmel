@@ -4,11 +4,8 @@
 # not-shown: the MCP half of the auditor launch line, and every other profile
 set -u
 
-w="$(mktemp -d "${TMPDIR:?}/ev-auditor.XXXXXX")" || { echo "setup error: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -rf "$w"' EXIT
-
 echo '$ bash scripts/lanes/profile-settings.sh auditor'
-file="$(HIMMEL_PROFILE_SETTINGS_DIR="$w" bash scripts/lanes/profile-settings.sh auditor)" || { echo "setup error: the auditor profile did not resolve"; exit 2; }
+file="$(HIMMEL_PROFILE_SETTINGS_DIR="${TMPDIR:?}/ev-auditor" bash scripts/lanes/profile-settings.sh auditor)" || { echo "setup error: the auditor profile did not resolve"; exit 2; }
 
 out="$(node -e '
 const deny = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).permissions?.deny ?? [];
