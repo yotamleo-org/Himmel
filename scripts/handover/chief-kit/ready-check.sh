@@ -295,19 +295,19 @@ ledger_grep() {
     shift
     for p in "$@"; do
         if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ] || ! [[ $p =~ ^[A-Za-z0-9._/@+=-]+$ ]]; then
-            cat -- "$f"
+            cat -- "$f" # read-sink-ok: the CR ledger path the caller resolved
             return 0
         fi
         pargs+=(-e "$p")
     done
-    [ "${#pargs[@]}" -gt 0 ] || { cat -- "$f"; return 0; }
+    [ "${#pargs[@]}" -gt 0 ] || { cat -- "$f"; return 0; } # read-sink-ok: the CR ledger path the caller resolved
     LC_ALL=C grep -aiF "${pargs[@]}" -- "$f" || [ "$?" -eq 1 ]
 }
 
 ledger_grep_descendants() {
     local f="$1" carried revs p
     local -a pats=("$2")
-    if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi
+    if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi # read-sink-ok: the CR ledger path the caller resolved
     carried=$(ledger_grep "$f" 'trivial-descendant') || return 2
     revs=$(set -o pipefail; printf '%s\n' "$carried" | { LC_ALL=C grep -aoiE 'reviewed head [0-9a-f]{40} ' || [ "$?" -eq 1 ]; } | LC_ALL=C cut -d' ' -f3 | LC_ALL=C sort -u) || return 2
     while IFS= read -r p; do
@@ -320,7 +320,7 @@ ledger_grep_closure() {
     local f="$1" h7="${2:0:7}" pb="${3:-}" pass1 hs p
     local -a pats=("$h7")
     [ -z "$pb" ] || pats+=("$pb")
-    if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi
+    if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi # read-sink-ok: the CR ledger path the caller resolved
     pass1=$(ledger_grep "$f" "${pats[@]}") || return 2
     hs=$(set -o pipefail; printf '%s\n' "$pass1" | jq -R -r 'fromjson? | select(type == "object") | (.head, .target_head) | strings | select(length >= 7) | .[0:7]' | LC_ALL=C sort -u) || return 2
     while IFS= read -r p; do

@@ -18,7 +18,7 @@ while [ "$i" -lt 200 ]; do
     printf "[\"avail\",\"--branch\",\"noise-%s\",\"--head\",\"%040d\",\"--model\",\"codex\",\"--status\",\"ok\"]\n" "$i" "$i"
 done > "$tmp/noise.ops"
 (cd "$REPO" && CR_LEDGER="$LEDGER" bash "$HERE/../../cr/ledger-append.sh" batch --ops-file "$tmp/noise.ops") > "$tmp/noise.log" 2>&1 || { tail -n 3 "$tmp/noise.log"; echo "EVIDENCE-CLAIM fails: the fixture ledger could not be written"; exit 1; }
-echo "the fixture ledger holds $(wc -l < "$LEDGER") rows, 200 of them for other branches and heads"
+echo "the fixture ledger holds $(wc -l < "$LEDGER") rows, 200 of them for other branches and heads" # read-sink-ok: the fixture ledger this driver wrote
 
 mkdir -p "$tmp/shim"
 : > "$tmp/seen"
