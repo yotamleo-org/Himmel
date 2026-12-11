@@ -751,7 +751,7 @@ rc=0; wrun "$WU" >/dev/null || rc=$?
 check "windows: a half-removed applied commit is dropped, not replayed (rc 0, store unchanged, leftover gone)" "0/$wu_h/no" \
   "$rc/$(cksum < "$WU/records.jsonl")/$([ -e "$WU/.commit.done" ] && echo yes || echo no)"
 
-WK="$ROOT/win/store-lock"; mkdir -p "$WK/.lock"
+WK="$ROOT/win/store-lock"; mkdir -p "$WK/.lock"; WKP="$(cd "$WK" && pwd -P)"
 NS="$ROOT/win/nosleep"; mkdir -p "$NS"; printf '#!/bin/sh\nexit 0\n' > "$NS/sleep"; chmod +x "$NS/sleep"
 lockmsg() {
   local m
@@ -759,11 +759,11 @@ lockmsg() {
   grep -qF "$1" <<<"$(tail -n 1 <<<"$m")" && echo yes || echo no
 }
 echo 999999 > "$WK/.lock/pid"
-check "lock: a dead owner pid is named as not running" "yes" "$(lockmsg "store locked: $WK/.lock (owner pid 999999, not running")"
+check "lock: a dead owner pid is named as not running" "yes" "$(lockmsg "store locked: $WKP/.lock (owner pid 999999, not running")"
 echo $$ > "$WK/.lock/pid"
-check "lock: a live owner pid is named as running" "yes" "$(lockmsg "store locked: $WK/.lock (owner pid $$, running")"
+check "lock: a live owner pid is named as running" "yes" "$(lockmsg "store locked: $WKP/.lock (owner pid $$, running")"
 rm -f "$WK/.lock/pid"
-check "lock: a lock with no pid (a reader's) says the owner is unknown" "yes" "$(lockmsg "store locked: $WK/.lock (owner unknown")"
+check "lock: a lock with no pid (a reader's) says the owner is unknown" "yes" "$(lockmsg "store locked: $WKP/.lock (owner unknown")"
 rmdir "$WK/.lock"
 check "usage-compute.sh carries no test seam (env-driven lock tries or pause hook)" "0" \
   "$(grep -c -E 'USAGE_COMPUTE_TEST_|test_pause' "$COMPUTE" || true)"
