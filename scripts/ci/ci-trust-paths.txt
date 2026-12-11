@@ -21,6 +21,13 @@
 ^scripts/lanes/route\.mjs$
 ^scripts/(cr/set-impl-family|t3/impl-family-sweep)\.sh$
 
+# The live-verification gate: its recorder and gate scripts, its mode and path files, and the ledger readers a waiver rests on.
+^scripts/evidence/[^/]+$
+^scripts/verify/
+^scripts/handover/chief-kit/owe\.sh$
+^scripts/testing/check-added-unwired\.sh$
+^scripts/handover/chief-kit/rulings-in-force\.sh$
+
 # CI definitions and every script CI runs outside a suite (H2).
 ^\.github/
 ^(CODEOWNERS|CLAUDE\.md|AGENTS\.md)$
