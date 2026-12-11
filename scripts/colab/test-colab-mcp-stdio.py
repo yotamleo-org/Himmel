@@ -2032,8 +2032,6 @@ class TestJobWiring(unittest.TestCase):
 
 
 class TestJobFileHeartbeat(unittest.TestCase):
-    """A silent job is alive while its heartbeat file's mtime moves; real local HTTP, no stubs of the probe."""
-
     def setUp(self):
         _isolate_timeout_env(self)
         self.mod = load_bridge_module()
@@ -2114,12 +2112,10 @@ class TestJobFileHeartbeat(unittest.TestCase):
 
     def test_streamed_output_still_counts_while_the_heartbeat_probe_fails(self):
         self.mtime["garbage"] = True
-        notes = []
         self.sess.execute_code = lambda code, on_notification=None, **kw: (
-            notes.append(on_notification),
             [(on_notification({"method": "notifications/progress"}), time.sleep(0.1)) for _ in range(8)],
             {"text": "RESULT"},
-        )[2]
+        )[1]
         result = self.sess.execute_code_watched(
             "job", heartbeat_path="/job/alive", stall_abort_s=0.35, warn_after_s=60, poll_s=0.05
         )
