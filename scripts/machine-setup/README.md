@@ -19,7 +19,7 @@ bash ~/github/himmel/scripts/machine-setup/ubuntu.sh
 
 `--luna-remote` is not supported: the script exits 1 and tells you to clone the vault yourself first, then re-run without the flag. A single downloaded copy run outside a checkout fails at the `installer-pins.sh` source line.
 
-**What it installs (9 steps):** apt update + upgrade, apt packages (git, python3, python3-pip, jq, curl, xz-utils, shellcheck, gitleaks), nvm + the Node version in `.nvmrc` (pinned nvm commit, not NodeSource), uv+uvx, bun, the Claude Code CLI (native installer), RTK (.deb), the himmel repo at `~/github/himmel`, RTK's hook wiring in `~/.claude/settings.json`, then a hand-off to `himmelctl bootstrap --default-scope user`. Every download is checked against a pinned SHA-256.
+**What it installs (9 steps):** apt update + upgrade, apt packages (git, python3, python3-pip, jq, curl, xz-utils, shellcheck, gitleaks), nvm + the Node version in `.nvmrc` (pinned nvm commit, not NodeSource), uv+uvx, bun, the Claude Code CLI (native installer), RTK (.deb), the himmel repo at `~/github/himmel`, RTK's hook wiring in `~/.claude/settings.json`, then a hand-off to `himmelctl bootstrap --default-scope user`. Six downloads go through `pin_fetch`, which checks each against a pinned SHA-256 and refuses a mismatch: the nvm installer script, the Node tarball, uv, bun, the Claude CLI and the RTK `.deb`. The apt packages and the git clone or fetch of the himmel repo are not SHA-pinned (the nvm checkout is verified against a pinned commit instead).
 
 **After run:** the himmelctl install wizard does the himmel/luna wiring (the script prints a notice that this wiring moved there). Then work through the manual steps below (Jira token, Atlassian MCP token, qmd embed).
 
