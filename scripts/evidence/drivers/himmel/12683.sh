@@ -31,7 +31,7 @@ const issues = [1, 2, 3, 4].map((n) => ({
   key: `HIMMEL-${n}`,
   fields: {
     summary: `fixture ${n}`, status: { name: 'To Do', statusCategory: { name: 'To Do' } }, issuetype: { name: 'Task' },
-    priority: { name: 'Medium' }, labels: ['a'], fixVersions: [], created: '2026-01-01T00:00:00.000+0000',
+    priority: { name: 'Medium' }, labels: ['a'], created: '2026-01-01T00:00:00.000+0000',
     updated: '2026-01-02T00:00:00.000+0000', comment: { comments: [], total: 0 },
   },
 }));
