@@ -7,11 +7,11 @@ your agent follows, so a planted instruction in it can steer the agent.
 
 ## Install SkillSpector
 
-Install it from the NVIDIA GitHub repository at a pinned revision, and nowhere
-else:
+Install it from the NVIDIA GitHub repository at a pinned revision (v2.13.9),
+and nowhere else:
 
 ```bash
-uv tool install git+https://github.com/NVIDIA/skillspector.git@d501c0d5035c2ed6385740a384d942bb05651fda
+uv tool install git+https://github.com/NVIDIA/skillspector.git@9af01233e8f77a83c230829787e243e56d5c24e7
 ```
 
 Never install it from the public Python package index. A package with the same
