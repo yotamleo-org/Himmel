@@ -44,8 +44,13 @@ arm_rc=$?
 echo "   arm exit code: $arm_rc"
 if [ "$arm_rc" -ne 0 ]; then
     sed "s|$w|<scratch>|g" "$w/arm.out" | head -n 3 | cut -c1-160 | sed 's/^/   | /'
-    echo "   the real arm refuses a RAM-backed scratch root, so this run seeds the row it writes"
-    printf '%s\n' '17 * * * * bash tmp-reap-cadence.sh lock -- bash tmp-reap.sh --apply --max-reap 5000 # HIMMEL-TmpReap' >> "$tab"
+    if [ "$arm_rc" -eq 3 ] && grep -q "cannot make a scratch file" "$w/arm.out"; then
+        echo "   the real arm refuses a RAM-backed scratch root, so this run seeds the row it writes"
+        printf '%s\n' '17 * * * * bash tmp-reap-cadence.sh lock -- bash tmp-reap.sh --apply --max-reap 5000 # HIMMEL-TmpReap' >> "$tab"
+    else
+        echo "EVIDENCE-CLAIM fails: the real arm failed for a reason other than the RAM-backed scratch root"
+        exit 1
+    fi
 fi
 mkdir -p "$w/home-no-ledger" || { echo "EVIDENCE-CLAIM fails: no scratch home without a ledger"; exit 1; }
 export HOME="$w/home-no-ledger"
