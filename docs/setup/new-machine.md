@@ -94,7 +94,7 @@ The `claude` installer puts `claude` in `~/.local/bin`. So does `uv tool install
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
 ```
 
-Use `~/.zprofile`, not `~/.zshrc`. Remote commands over SSH read only `~/.zprofile`.
+Use `~/.zprofile`, not `~/.zshrc`. A login shell reads `~/.zprofile`. That includes `zsh -l -c '...'` over SSH (see "macOS over SSH: Homebrew is not on `PATH`" below). A plain `ssh mac some-command` reads neither file.
 
 #### Set a git identity (macOS)
 
@@ -119,7 +119,7 @@ Without it, your first commit either stops with `Author identity unknown` or use
 ssh mac "zsh -l -c 'brew --version'"
 ```
 
-The outer quotes keep the whole command together. Without them, SSH drops the inner quotes and the Mac runs only `brew`. This needs `eval "$(/opt/homebrew/bin/brew shellenv)"` in `~/.zprofile`. Homebrew's installer prints that line. Add it if it is missing. You can also type the full path, such as `/opt/homebrew/bin/brew`.
+The outer quotes keep the whole command together. Without them, your shell removes the inner quotes, SSH joins the pieces, and the Mac runs only `brew`. This needs `eval "$(/opt/homebrew/bin/brew shellenv)"` in `~/.zprofile`. Homebrew's installer prints that line. Add it if it is missing. You can also type the full path, such as `/opt/homebrew/bin/brew`.
 
 Over SSH, `himmel-doctor` also shows a keyring warning. The Keychain is locked, so himmel secrets fall back to `.env`.
 
@@ -392,14 +392,16 @@ the [Telegram bridge](../telegram-bridge.md) page.
 mkdir -p ~/.claude/channels/telegram
 ```
 
-Open `~/.claude/channels/telegram/.env` in an editor and add one line, then lock the file:
+Create the file so that only you can read it, then open it in an editor:
+
+```bash
+install -m 600 /dev/null ~/.claude/channels/telegram/.env
+```
+
+Add one line to the file:
 
 ```bash
 TELEGRAM_BOT_TOKEN=<your bot token>
-```
-
-```bash
-chmod 600 ~/.claude/channels/telegram/.env
 ```
 
 **Step 2. List who may talk to the bot.** Create `~/.claude/channels/telegram/access.json`. Put

@@ -86,7 +86,7 @@ opening a browser. For himmel's own OpenRouter launcher, see
 
 ### 3. Make a spare project and name the folder you are in
 
-On a Mac that has never run git, set your name and email first. You do this once per machine.
+On a Mac that has never run git, set your name and email first. You do this once per user account.
 Without them, the commit below stops with `Author identity unknown` or uses a made-up
 `user@host.local` address.
 
