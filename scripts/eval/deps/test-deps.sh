@@ -5,7 +5,8 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEPS="$HERE/deps.py"
 REPO="$(cd "$HERE/../../.." && pwd)"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/deps-test.XXXXXX")" || { echo "test-deps: mktemp -d failed" >&2; exit 1; }
+. "$REPO/scripts/lib/himmel-tmp.sh" || { echo "test-deps: cannot load himmel-tmp.sh" >&2; exit 1; }
+TMP="$(himmel_tmp_mkdir deps-test)" || { echo "test-deps: no scratch folder" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
 PASS=0; FAIL=0
