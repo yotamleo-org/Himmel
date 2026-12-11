@@ -321,7 +321,9 @@ for planted in \
   "Scripts stay bash 3.2-safe." \
   "This was run on a clean VM." \
   "The Windows path is not tried here." \
-  "Checked on a clean VM twice."; do
+  "Checked on a clean VM twice." \
+  "Not tried here." \
+  "### Doctor check C65"; do
   setup_repo || exit 1
   printf '%s\n' "$planted" > "$R/page.md"
   run_check --plain page.md
@@ -347,6 +349,16 @@ Pick an install profile at install time.
 DOC
 run_check doc.md --plain page.md
 expect 0 "plain: adopter docs before --plain and a clean page both pass"
+
+run_check --plain
+expect 2 "plain: --plain with no page is a usage error"
+
+setup_repo || exit 1
+write_doc page.md <<'DOC'
+The signature is verified on every update.
+DOC
+run_check --plain page.md
+expect 0 "plain: ordinary current-behaviour wording is not history"
 
 run_check --plain nope.md
 expect 1 "plain: a missing plain-language page is an error"

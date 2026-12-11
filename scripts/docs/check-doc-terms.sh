@@ -25,6 +25,10 @@ while [ "$#" -gt 0 ]; do
   DOCS="${DOCS:+$DOCS }$1"
   shift
 done
+if [ "$plain_given" -eq 1 ] && [ -z "$PLAIN_DOCS" ]; then
+  echo "check-doc-terms: --plain needs at least one page" >&2
+  exit 2
+fi
 if [ -z "$DOCS" ] && [ "$plain_given" -eq 0 ]; then
   DOCS="llms.txt docs/setup/install.md docs/setup/migrating.md"
 fi
@@ -119,11 +123,17 @@ for doc in $DOCS; do
   set +f
 done
 
-PLAIN_RULES='HIMMEL-[0-9]+|C[0-9]{1,3}([^A-Za-z0-9]|-[a-z])|npm-9 trap|build-verified|bash 3\.2-safe|was run on a clean|not tried here|clean VM|verified on'
+PLAIN_RULES='HIMMEL-[0-9]+|C[0-9]{1,3}($|[^A-Za-z0-9]|-[a-z])|npm-9 trap|build-verified|bash 3\.2-safe|was run on a clean|[Nn]ot tried here|clean VM'
 for doc in $PLAIN_DOCS; do
   path="$ROOT/$doc"
   [ -f "$path" ] || { report "no such plain-language page: $doc"; continue; }
-  hits=$(grep -n -E -- "(^|[^A-Za-z0-9])($PLAIN_RULES)" "$path" | cut -c1-120 || true)
+  grc=0
+  hits=$(grep -n -E -- "(^|[^A-Za-z0-9])($PLAIN_RULES)" "$path") || grc=$?
+  if [ "$grc" -gt 1 ]; then
+    report "cannot read plain-language page: $doc"
+    continue
+  fi
+  hits=$(printf '%s\n' "$hits" | cut -c1-120)
   if [ -n "$hits" ]; then
     report "$doc: internal wording on a user-facing page (ticket key, check code or verification history):"
     printf '%s\n' "$hits" | sed 's/^/  line /' >&2
