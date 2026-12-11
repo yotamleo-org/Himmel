@@ -3346,7 +3346,7 @@ class TestTartVM(unittest.TestCase):
             with self.assertRaisesRegex(vmsdk.VMError, "golden image"):
                 vmsdk.open_vm("tahoe-dev-base")
 
-    def test_failed_cap_removes_the_uncapped_clone(self):
+    def test_failed_cap_never_boots_the_guest_and_the_next_up_caps_again(self):
         real = vmsdk.TartVM._tart
 
         def failing_set(self, *args, **kw):
@@ -3357,8 +3357,10 @@ class TestTartVM(unittest.TestCase):
         with mock.patch.object(vmsdk.TartVM, "_tart", failing_set):
             with self.assertRaisesRegex(vmsdk.VMError, "set failed"):
                 self.vm.up()
-        self.assertFalse((self.state / "vm.t-mac_tahoe").exists())
         self.assertEqual(self._running(), [])
+        self.vm.up()
+        self.assertIn("--cpu 4 --memory 8192", (self.state / "sets.log").read_text())
+        self.assertEqual(self._running(), ["t-mac_tahoe"])
 
     def test_snapshot_name_is_validated(self):
         self.vm.up()

@@ -1263,12 +1263,8 @@ class TartVM(VM):
                     raise VMError(f"golden image {self.image!r} is not a local tart image; "
                                   "build it first (docs/setup/vms.md, Mac VMs)")
                 self._tart("clone", self.image, self.vm, timeout=1800)
-                try:
-                    self._tart("set", self.vm, "--cpu", str(_TART_CAP_CPU),
-                               "--memory", str(_TART_CAP_MEM_MB))
-                except VMError:
-                    self._tart("delete", self.vm, timeout=300)
-                    raise
+            self._tart("set", self.vm, "--cpu", str(_TART_CAP_CPU),
+                       "--memory", str(_TART_CAP_MEM_MB))
             self._proc = subprocess.Popen([self._exe(), "run", "--no-graphics", "--no-audio", "--no-clipboard", self.vm],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
