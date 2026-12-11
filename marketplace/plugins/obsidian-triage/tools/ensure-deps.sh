@@ -1,27 +1,6 @@
 #!/usr/bin/env bash
-# marketplace/plugins/obsidian-triage/tools/ensure-deps.sh — dependency
-# preflight for this tools/ directory.
-#
-# WHY: tools/.gitignore ignores node_modules/ ("Source files only ship in
-# git"), so any git-derived copy of this directory NEVER carries deps —
-# most critically the Claude plugin CACHE copy
-# (~/.claude/plugins/cache/himmel/obsidian-triage/<v>/tools/), which is
-# populated from git and can thus structurally never have node_modules.
-# Several tools import js-yaml (component-scan.mjs, dedup-sweep.mjs,
-# fxtwitter-enrich.mjs, ig-embed-enrich.mjs, playwright-crawl-youtube.mjs).
-# Without this preflight, a runbook that shells out to one of them from the
-# cache path throws `Cannot find package 'js-yaml'`, the tool reverts its
-# write — and (a SEPARATE bug, NOT fixed here) still exits 0,
-# so the failure is silent.
-#
-# Fast path (deps already present — the overwhelmingly common case): one
-# `test -f`, no process spawn. Missing path: `npm install` (never
-# downloads playwright's browser binaries — PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1;
-# none of the js-yaml-importing tools launch a browser), then re-verify.
-# Never exits 0 unless js-yaml is actually resolvable afterward — a install
-# that "succeeds" but leaves the package missing is still a failure.
-#
-# Usage: bash ensure-deps.sh   (no args; resolves its own directory)
+# marketplace/plugins/obsidian-triage/tools/ensure-deps.sh — dependency preflight for
+# this tools/ directory (a git-derived copy, e.g. the plugin cache, has no node_modules).
 set -u -o pipefail
 
 TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

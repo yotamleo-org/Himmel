@@ -2,54 +2,6 @@
 # orphan-branches.sh — detect pushed branches with no PR + report chain health.
 # (the lean-invoke branch→PR orphan guard.)
 #
-# THE INVARIANT (the durable signal, not session liveness):
-#   Every branch on origin must have a PR. A branch WITH a PR survives its
-#   session; one WITHOUT one depends on a process staying alive. A resident
-#   claude.exe is not evidence work is progressing, and an exited session is
-#   not evidence work finished — so this keys off branch+PR pairing, never
-#   process liveness.
-#
-# HOW IT AVOIDS THE FALSE-POSITIVE TRAP: a global
-#   `gh pr list --state all --limit 1000` is TRUNCATED past ~999 refs, so a
-#   "is my branch in that list" membership test flags every older branch as
-#   orphaned — 81 false positives on 2026-07-28. This lib NEVER issues a
-#   headless `gh pr list`: it queries PER-BRANCH (`gh pr list --head <branch>`),
-#   scoped to one branch so it is bounded and never truncated by the global
-#   cap. Candidates are narrowed locally first (pure git) by a date window +
-#   protected-name exclude + count cap, and EVERY bound is stated in the output
-#   (silent truncation reads as "covered everything" — the exact failure this
-#   guard exists to fix). After a SQUASH merge the source branch still reads
-#   ahead of main, so `ahead=N` is NOT used as an unmerged signal — PR STATE
-#   (none/open/merged) is the signal, queried per-branch.
-#
-# CHAIN HEALTH — five states, the furthest stage a branch reached:
-#   pushed     on origin, NO pr  (the orphan — the failure class)        [WARN]
-#   pr         open pr, ci not green                                        [info]
-#   ci-green   open pr, all checks passing                                  [info]
-#   merged     merged pr (propagation not confirmed)                       [info]
-#   propagated merged pr whose squash commit reached the public clone       [info]
-#   (closed — a branch whose only pr was closed-unmerged; abandoned work,
-#    reported as a truncated chain, never an orphan.)
-# A branch still on origin is by definition not fully shipped: the merge flow
-# deletes the source branch on success, so `propagated` self-removes. A scan of
-# current origin branches therefore surfaces the TRUNCATED chains.
-#
-# Sourced by check_c17 (scripts/himmel-doctor.sh); also directly runnable for
-# an ad-hoc scan (`bash scripts/lib/orphan-branches.sh`).
-#
-# Seams (test overrides — same shape as scripts/lib/branch-shipped.sh):
-#   FORGE=github              bypass origin detection (forge seam)
-#   GH_CMD=<path>             override the `gh` binary for the per-branch pr query
-#   ORPHAN_BRANCH_DAYS=N      date window in days (default 30)
-#   ORPHAN_BRANCH_MAX=N       cap on branches scanned (default 50)
-#   ORPHAN_BRANCH_IGNORE=     space-separated glob patterns to always skip
-#   ORPHAN_BRANCH_TIMEOUT=N   per-call gh timeout seconds (default 15)
-#   ORPHAN_BRANCH_FETCH=1     `git fetch origin` before scanning (default off)
-#   ORPHAN_PUBLIC_CLONE=<dir> public clone dir (propagated state; maintainer only)
-#   OB_PRIMARY=<dir>          primary repo dir (dual-mode run only)
-#
-# DO NOT add set -e / set -euo pipefail at file scope — this is a sourced
-# library; that would leak into the sourcing shell. Guard internally.
 
 _OB_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/forge.sh

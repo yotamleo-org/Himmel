@@ -124,7 +124,7 @@ jq -r --arg p "$s4" '.projects[]? | select(.path == $p) | "   guard: \(.guard)",
 jq -e --arg p "$s4" 'any(.projects[]; .path == $p and (.guard // "" | test("^(guarded|refused:.+)$")) and (.rows // [] | length > 0))' "$w/guard.log" > /dev/null 2>&1 || bad="$bad no-guard-column"
 mkdir -p "$w/plain"
 printf '{"statusLine":{"type":"command","command":"node /clone/marketplace/plugins/claude-hud/dist/index.js"}}\n' > "$HOME/.claude/settings.json"
-( cd "$w/plain" && bash "$src/scripts/himmel-doctor.sh" --root "$src" --only C131,C132 --no-color ) > "$w/doctor.log" 2>&1
+( cd "$w/plain" && bash "$src/scripts/himmel-doctor.sh" --root "$src" --only C132,C133 --no-color ) > "$w/doctor.log" 2>&1
 grep -E 'C13[12]|unknown' "$w/doctor.log" | short | head -n 12
 grep -qF "not a given scope: $w/plain" "$w/doctor.log" || bad="$bad no-not-a-given-scope-row"
 grep -qF 'himmel entry at user scope: wiring-statusline' "$w/doctor.log" || bad="$bad no-user-residue-row"

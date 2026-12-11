@@ -48,7 +48,7 @@ chain_only() {
   jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash \"$CLAUDE_PROJECT_DIR\"/scripts/hooks/auto-approve-safe-bash.sh"}]}]}}' > "$1"
 }
 known() { jq -n '{projects: ([$ARGS.positional[] | {(.): {}}] | add)}' --args "$@" > "$WORKSPACE_TRUST_CONFIG" || fail "cannot write the claude json"; }
-doc() { ( cd "$1" && bash "$doctor" --root "$repo_root" --only "${2:-C131}" --no-color 2>&1 ); }
+doc() { ( cd "$1" && bash "$doctor" --root "$repo_root" --only "${2:-C132}" --no-color 2>&1 ); }
 
 plain="$work/plain"; mkdir -p "$plain"
 chain="$work/chain"; new_repo "$chain"; chain_only "$chain/.claude/settings.json"; commit_all "$chain" chain
@@ -67,10 +67,10 @@ commit_all "$dropped" cleaned
 
 known "$chain" "$tree" "$dropped" "$work/tree-wt" "$plain" "$work/gone-from-claude-json"
 out=$(doc "$plain") || fail "a: the doctor exited non-zero: $out"
-has "a: an unlisted sandbox with only the committed chain is INFO" "$out" "INFO C131-given-scopes: unlisted project $chain carries only himmel's committed hook chain"
-has "a: an unlisted sandbox whose worktree keeps old station items is WARN" "$out" "WARN C131-given-scopes: unlisted project $tree carries old station items ($work/tree-wt/.claude/settings.json)"
-has "a: a dropped sandbox whose default branch carries them is WARN" "$out" "WARN C131-given-scopes: unlisted project $dropped: its default branch still carries old station items"
-has "a: the unlisted folder gets the not-a-given-scope row" "$out" "INFO C131-given-scopes: not a given scope: $plain"
+has "a: an unlisted sandbox with only the committed chain is INFO" "$out" "INFO C132-given-scopes: unlisted project $chain carries only himmel's committed hook chain"
+has "a: an unlisted sandbox whose worktree keeps old station items is WARN" "$out" "WARN C132-given-scopes: unlisted project $tree carries old station items ($work/tree-wt/.claude/settings.json)"
+has "a: a dropped sandbox whose default branch carries them is WARN" "$out" "WARN C132-given-scopes: unlisted project $dropped: its default branch still carries old station items"
+has "a: the unlisted folder gets the not-a-given-scope row" "$out" "INFO C132-given-scopes: not a given scope: $plain"
 has_not "a: a worktree is folded into its primary" "$out" "unlisted project $work/tree-wt"
 
 known
@@ -81,10 +81,10 @@ printf 'HANDOVER_DIR=%s\n' "$work/handover-a" > "$HOME/.himmel/himmel.conf"
 mkdir -p "$work/handover-a" "$work/handover-b"
 bash "$station_env" write "$listed/.claude/settings.local.json" 2>/dev/null || fail "b: station-env write failed"
 out=$(doc "$listed")
-has "b: the listed project is listed as INFO" "$out" "INFO C131-given-scopes: given project(s): $listed"
+has "b: the listed project is listed as INFO" "$out" "INFO C132-given-scopes: given project(s): $listed"
 has_not "b: a listed folder gets no not-a-given-scope row" "$out" "not a given scope"
 has_not "b: a fresh station copy is not reported" "$out" "differs from himmel.conf"
-has "b: a given project launch-guard refuses is FAIL" "$out" "FAIL C131-given-scopes: launch-guard refuses given project $listed"
+has "b: a given project launch-guard refuses is FAIL" "$out" "FAIL C132-given-scopes: launch-guard refuses given project $listed"
 printf 'HANDOVER_DIR=%s\n' "$work/handover-b" > "$HOME/.himmel/himmel.conf"
 out=$( HANDOVER_DIR="$work/handover-a" doc "$listed" )
 has "b: himmel.conf changed under the old copy in the env is WARN" "$out" "HANDOVER_DIR differs from himmel.conf"
@@ -92,20 +92,20 @@ has "b: himmel.conf changed under the old copy in the env is WARN" "$out" "HANDO
 node "$statejs" add-target "$work/plain" >/dev/null || fail "c: add-target failed"
 rm -rf "$plain"
 out=$(doc "$listed") && fail "c: a gone given project exited 0"
-has "c: a gone given project is FAIL" "$out" "FAIL C131-given-scopes: given project folder is gone: $plain"
+has "c: a gone given project is FAIL" "$out" "FAIL C132-given-scopes: given project folder is gone: $plain"
 
 jq -n --arg h /clone/scripts/hooks '{
   env: { ARMAUTOMERGE: "1", CR_PROFILE: "x", HIMMEL_REPO: "/clone" },
   statusLine: { type: "command", command: "node /clone/marketplace/plugins/claude-hud/dist/index.js" },
   hooks: { PreToolUse: [ { matcher: "Bash|Read", hooks: [ { type: "command", command: ("bash " + $h + "/block-read-secrets.sh") } ] } ] }
 }' > "$HOME/.claude/settings.json" || fail "d: cannot write the user fixture"
-out=$(doc "$listed" C132) || fail "d: C132 exited non-zero: $out"
-has "d: a user hook is WARN" "$out" "WARN C132-user-residue: himmel entry at user scope: wiring-pretooluse: hook block-read-secrets"
+out=$(doc "$listed" C133) || fail "d: C133 exited non-zero: $out"
+has "d: a user hook is WARN" "$out" "WARN C133-user-residue: himmel entry at user scope: wiring-pretooluse: hook block-read-secrets"
 has "d: the user statusLine is WARN" "$out" "himmel entry at user scope: wiring-statusline"
 has "d: the operator keys are INFO, ARMAUTOMERGE marked live" "$out" "ARMAUTOMERGE (live: merge-on-green reads it), CR_PROFILE"
 has_not "d: a station env key is not listed as an item" "$out" "HIMMEL_REPO"
 printf '{"theme":"dark"}\n' > "$HOME/.claude/settings.json"
-out=$(doc "$listed" C132)
-has "d: a clean user file is OK" "$out" "OK   C132-user-residue"
+out=$(doc "$listed" C133)
+has "d: a clean user file is OK" "$out" "OK   C133-user-residue"
 
 echo "PASS: test-himmel-doctor-given-scopes.sh"

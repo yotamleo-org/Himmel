@@ -2,50 +2,7 @@
 # scripts/lib/proc-tree.sh -- terminate a background job AND everything it
 # spawned.
 #
-# WHY: signalling a bare pid reaches the wrapper and nothing else. A shell
-# suite that leaves a wedged descendant behind accumulates live processes --
-# the caps fire, the grandchildren survive, and the churn slows every other
-# run on the box.
-#
-# THE PRIMITIVE: a process GROUP signal (`kill -TERM -<pgid>`). It only works
-# if the job HAS its own group, which is why callers MUST spawn under `set -m`
-# -- see the USAGE block below for the exact shape. GNU `timeout` does the
-# same thing by default; its --foreground flag is documented as the opt-out
-# ("in this mode, children of COMMAND will not be timed out").
-#
-# The group signal's return code is not TRUSTED: this helper VERIFIES the
-# outcome instead of believing it. An rc of 0 is not evidence; an empty group
-# is.
-#
-# USAGE (source it, then call):
-#   . scripts/lib/proc-tree.sh
-#   set -m; some_command & pid=$!; set +m
-#   proc_tree_terminate "$pid" [grace-seconds] [expected-identity]
-#   wait "$pid" 2>/dev/null    # caller reaps; this helper never does
-#
-# proc_tree_terminate returns 0 when the group is gone by the time it returns,
-# 1 when something survived every verified escalation, 2 when a supplied
-# expected identity is empty or the probe cannot confirm it either way before
-# the next signal, and 3 when the probe CONFIRMS the leader already
-# exited/was recycled before any signal was sent.
-# proc_tree_group_terminate is the leader-exited variant: it signals only
-# identity-verified observed member pids, never an unowned numeric group id.
-#
-# COVERAGE lives in scripts/ci/test-suite-concurrency.sh (cases 4b-4e, 5, and
-# 5b: empty/recycled identities refuse unsafe signals, leader-exit members are
-# revalidated, a wedged descendant is reaped, and a TERM-ignoring suite is still
-# killed). The process cases are exercised through
-# the one caller rather than duplicated here. A standalone
-# unit suite would have to spawn and reap its own processes a second time, and
-# the ticket this helper comes from is about shell suites taking too long.
-#
-# CONVENTIONS: bash 3.2-safe (no associative arrays, no mapfile). ASCII only,
-# because a non-ASCII char on a line a finding lands on crashes the linter --
-# same convention as scripts/handover/queue-lock.sh. Note that no comment line
-# here may BEGIN with the linter's name either: it parses that as a directive
-# and fails the file with SC1073.
 
-# proc_tree_is_windows -- kept for the callers in scripts/ci/run-shell-tests.sh.
 proc_tree_is_windows() {
     [ -r "/proc/$$/winpid" ]
 }
