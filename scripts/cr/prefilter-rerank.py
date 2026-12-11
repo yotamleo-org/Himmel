@@ -159,7 +159,6 @@ def parse_panel_markdown(md_path):
 
 
 def tag_markdown_lines(md_path, line_indexes):
-    """Insert DEMOTE_TAG before the citation of each named line; no line is removed."""
     with open(md_path, encoding="utf-8") as fh:
         lines = fh.readlines()
     for idx in line_indexes:
