@@ -10,7 +10,7 @@ Complete checklist for getting a new machine to full working state.
 | Tier | Platforms | What it promises |
 |---|---|---|
 | **Supported** | Linux | CI-gated on every PR (required check): [green `bun-suites` runs on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain). Adopter round trip verified. |
-| **Beta** | macOS | The install and uninstall paths were walked through on a clean Apple-silicon macOS 26 VM ([macOS clean install](#macos-clean-install-end-to-end)); Intel Macs were not tried. The test suites run twice weekly on a schedule, not as a per-PR required check: [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule), through the [`macos-cadence`](../../.github/workflows/macos-cadence.yml) workflow. Those runs do not pass today: they report failing suites, mostly where macOS lacks a Linux feature or behaves differently (no `flock`, no `/proc`, BSD `sed`, `cp`, `stat` and `date`). The README support matrix uses the same tiers. |
+| **Beta** | macOS | The install and uninstall paths were walked through on a clean Apple-silicon macOS 26 VM ([macOS clean install](#macos-clean-install-end-to-end)); Intel Macs were not tried. The test suites run twice weekly on a schedule, not as a per-PR required check: [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule), through the [`macos-cadence`](../../.github/workflows/macos-cadence.yml) workflow. They do not promise a pass on macOS: some suites depend on Linux-only features (`flock`, `/proc`, GNU `sed`). The README support matrix uses the same tiers. |
 | **Not supported** | Windows, WSL included | Dropped. |
 
 **Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, steps in the [README](../../README.md#quickstart); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
@@ -25,7 +25,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | OS/distro | Shell | node / bun | Install channels | Proof |
 |---|---|---|---|---|
 | Linux (Ubuntu/Debian/Arch/Fedora) | bash 3.2+ | node 18+ to build, 20.17+ to push · bun 1.0+ | tarball, `git clone` + `himmelctl install`, plugin marketplace, AUR | [green CI on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain), a per-PR required check |
-| macOS | bash 3.2 (4+ via `brew install bash`) | same floors; not build-verified on this platform | `git clone` + `himmelctl install`, plugin marketplace (no tarball: Linux-only artifact) | [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule): they run the suites but currently fail, and they do not verify a node/bun floor. Proof for the install path is the by-hand walk-through in [macOS clean install](#macos-clean-install-end-to-end) |
+| macOS | bash 3.2 (4+ via `brew install bash`) | same floors; not build-verified on this platform | `git clone` + `himmelctl install`, plugin marketplace (no tarball: Linux-only artifact) | [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule): they run the suites, promise no pass and do not verify a node/bun floor. Proof for the install path is the by-hand walk-through in [macOS clean install](#macos-clean-install-end-to-end) |
 
 ---
 
@@ -311,9 +311,9 @@ node scripts/himmelctl/bin.js status
 bash scripts/himmel-doctor.sh
 ```
 
-At a terminal `setup.sh` asks a few questions (the tracker, the forge, whether to add graphify);
-Enter keeps the default. Setup and install together took about four minutes on the test VM, and
-they download about 2 GB of search models (the qmd index).
+Setup and install took about two minutes each on the test VM, and together they download about
+2 GB of search models (the qmd index). That run had no terminal attached, so `setup.sh` took its
+defaults without asking.
 
 **What you should see.** `himmelctl status` ends with `0 red, 0 degraded, 16 green`; the `n/a`
 rows are optional pieces that were not selected. `himmel-doctor` ends with `0 FAIL` and three WARNs
@@ -333,8 +333,8 @@ on a lean install:
 - `scripts/setup.sh` prints its `PATH` reminder for `~/.bashrc`; on a Mac use `~/.zprofile` as in
   step 2.
 - `scripts/machine-setup/macos.sh` is an older, alpha-labelled helper. It installs `uv` and `bun`
-  with brew, wires the status line and the auto-arm hook (it asks before the hook; set
-  `MACOS_ASSUME_YES=1` to skip the question), checks cron, then starts the install wizard,
+  with brew, wires the status line and the auto-arm hook (on a run with no terminal the hook step failed until
+  `MACOS_ASSUME_YES=1` was set), checks cron, then starts the install wizard,
   which needs a terminal. The steps above do not need it.
 
 **Not covered by this walk-through:** signing in to Claude Code, `gh auth login`, the interactive

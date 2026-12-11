@@ -615,8 +615,7 @@ On an Apple-silicon Mac `vmsdk.py` drives [tart](https://tart.run) VMs, not Virt
 `snapshot NAME`, `restore NAME` (alias `revert`), `exec`, and `trigger` (arm claude on the guest).
 Build the venv first ([vmsdk.py Python environment](#vmsdkpy-python-environment)); the Python
 a Mac ships (3.9) is enough for it. A Mac guest is for Mac-only checks; a Linux guest is
-optional. Every guest is capped at 4 vCPU and 8 GB. Only Apple silicon was tried; an Intel Mac is not
-supported.
+optional. Every guest is capped at 4 vCPU and 8 GB. Only Apple silicon was tried.
 
 **How a VM is made.** A guest never runs its golden image. `up` clones the golden (`mac_tahoe`
 clones `tahoe-dev-base`) to a working VM named `himmel-<guest>`, caps it, boots it headless and

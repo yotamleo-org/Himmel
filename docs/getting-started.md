@@ -11,10 +11,9 @@ The ten steps below are the same sequence as the
 sequence is the canonical one. On 2026-10-23 it was run end to end on a clean
 Linux virtual machine with a sandboxed home folder: install, commit, worktree
 and undo. The editor refusal in step 7 was checked by calling the edit hook
-directly, not in a live Claude Code session. On 2026-12-11 the steps were run again on a
-clean macOS 26 VM (Apple silicon): steps 1, 3 to 6, 8 and 9, and the status check and undo of
-step 10. The Claude Code parts (steps 2 and 7, and the `hello.txt` check in step 10) were not,
-because that VM had no Claude login. Each step says which folder to run it from and what you should see, and
+directly, not in a live Claude Code session. On a clean macOS 26 VM (Apple silicon) steps 1,
+3 to 6, 8 and 9, and the status check and undo of step 10 were run too; steps 2 and 7 and the
+`hello.txt` check in step 10 need a Claude login and were not. Each step says which folder to run it from and what you should see, and
 step 10 undoes the install. A different result means stop and read
 [setup/install.md](setup/install.md). The
 [daily-loop walkthrough](daily-loop.md), which narrates every hook, is
@@ -231,8 +230,8 @@ own copy of the install; remove it with `git worktree remove --force
 
 On macOS the undo also ended with `himmelctl: WARN: 1 himmel-owned item(s) still present after
 uninstall: wiring-pretooluse (present, user)`, although `~/.claude/settings.json` held no himmel
-hook (it read `{}`). The project files were removed all the same. This is a known fault in the
-uninstall check, not a sign that something is left in your user settings.
+hook (it read `{}`). The project files were removed all the same; when your user settings hold
+no himmel hook, the warning can be ignored.
 
 That is the whole install for the common case. **The full guide is
 [setup/install.md](setup/install.md)**: prerequisites, what each scope and
