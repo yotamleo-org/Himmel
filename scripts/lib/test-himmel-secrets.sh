@@ -136,8 +136,77 @@ wait "$l11_pid"
 assert_eq "L11 an import whose lock was retaken leaves the new owner's lock at exit" "$$" "$(readlink "$LOCKLINK")"
 rm -f "$LOCKLINK"
 
+. "$(dirname "$0")/fixtures/security-stub.sh"
+DHOME="$TMP/dhome"
+mkdir -p "$DHOME/Library/Keychains"
+: >"$DHOME/Library/Keychains/login.keychain-db"
+dw() { (cd "$REPO" && export HOME="$DHOME" PATH="$SBIN:$PATH" && unset TEST_HS_D JIRA_API_TOKEN && "$@"); }
+
+assert_eq "D0 the stub security resolves first" "$SBIN/security" "$(PATH="$SBIN:$PATH" command -v security)"
+sreset
+printf 'himmel\tTEST_HS_D\tfake-d\n' >"$SSTUB_STORE"
+got=$(dw "$HS" status TEST_HS_D 2>&1)
+assert_eq "D1 status: the Keychain is unlocked and serves the key" "keyring: unlocked|TEST_HS_D: keyring" "$(printf '%s' "$got" | tr '\n' '|' | sed 's/|$//')"
+got=$(dw "$HS" get TEST_HS_D)
+assert_eq "D1 get prints NAME=value from service himmel" "TEST_HS_D=fake-d" "$got"
+got=$(dw "$HS" verify TEST_HS_D; echo "rc=$?")
+assert_eq "D1 verify prints the layer and no value" "ok TEST_HS_D (keyring)|rc=0" "$(printf '%s' "$got" | tr '\n' '|' | sed 's/|$//')"
+printf 'himmel:project:%s\tTEST_HS_D\tfake-proj\n' "$PROJ" >>"$SSTUB_STORE"
+got=$(dw "$HS" get TEST_HS_D)
+assert_eq "D1 a project item wins over the user item" "TEST_HS_D=fake-proj" "$got"
+got=$(dw "$HS" verify TEST_HS_NONE 2>/dev/null; echo "rc=$?")
+assert_eq "D1 an unheld key is unresolved, rc 1" "unresolved TEST_HS_NONE|rc=1" "$(printf '%s' "$got" | tr '\n' '|' | sed 's/|$//')"
+
+sreset
+dval="fake-put \"q\" \\ \$(id) x"
+printf '%s' "$dval" >"$TMP/d-val"
+got=$(dw "$HS" put --stdin TEST_HS_D <"$TMP/d-val" 2>&1; echo "rc=$?")
+assert_eq "D2 put --stdin stores" "stored TEST_HS_D|rc=0" "$(printf '%s' "$got" | tr '\n' '|' | sed 's/|$//')"
+got=$(dw "$HS" get TEST_HS_D)
+want="TEST_HS_D=$dval"
+assert_eq "D2 the stored value reads back whole" "$want" "$got"
+assert_eq "D2 the value is not on any security argv" "0" "$(grep -c 'fake-put' "$SSTUB_LOG")"
+assert_eq "D2 the write went through security -i" "1" "$(grep -c '^security -i$' "$SSTUB_LOG")"
+assert_eq "D2 no add-generic-password argv" "0" "$(grep -c '^security add-generic-password' "$SSTUB_LOG")"
+got=$(dw sh -c 'printf "%s" "second" | '"$HS"' put --stdin TEST_HS_D 2>&1; '"$HS"' get TEST_HS_D')
+assert_eq "D2 a second put replaces the item" "stored TEST_HS_D|TEST_HS_D=second" "$(printf '%s' "$got" | tr '\n' '|' | sed 's/|$//')"
+got=$(dw "$HS" status)
+assert_eq "D2 status lists the item names" "keyring: unlocked|keyring item: TEST_HS_D" "$(printf '%s' "$got" | tr '\n' '|' | sed 's/|$//')"
+got=$(dw sh -c 'printf "%s" "proj" | '"$HS"' put --project --stdin TEST_HS_D 2>&1')
+assert_eq "D2 put --project stores under the project service" "1" "$(grep -c "^himmel:project:$PROJ	TEST_HS_D	proj\$" "$SSTUB_STORE")"
+
+sreset
+printf 'JIRA_API_TOKEN=fake-imp\nNOT_A_KEY=x\n' >"$TMP/d-import.env"
+got=$(dw "$HS" import-env "$TMP/d-import.env" 2>&1)
+assert_eq "D3 import-env stores a manifest key from a dotenv file" "stored JIRA_API_TOKEN" "$(printf '%s' "$got" | sed -n 1p)"
+assert_eq "D3 import-env put the value in the Keychain" "1" "$(grep -c '^himmel	JIRA_API_TOKEN	fake-imp$' "$SSTUB_STORE")"
+assert_eq "D3 import-env never put a value on an argv" "0" "$(grep -c 'fake-imp' "$SSTUB_LOG")"
+rm -f "$HIMMEL_CONFIG_DIR"/import-env.*
+
+sreset
+printf 'himmel\tTEST_HS_D\tfake-d\n' >"$SSTUB_STORE"
+printf 'TEST_HS_D=from-dotenv\n' >"$REPO/.env"
+export SSTUB_LOCKED=true
+got=$(dw "$HS" get TEST_HS_D 2>"$TMP/d-lock.err")
+assert_eq "D4 locked: get falls through to the next source" "TEST_HS_D=from-dotenv" "$got"
+assert_eq "D4 locked: one 'Keychain locked' line" "1" "$(grep -c 'Keychain locked' "$TMP/d-lock.err")"
+assert_eq "D4 locked: no lookup reached the Keychain" "0" "$(grep -c '^security find-generic-password' "$SSTUB_LOG")"
+got=$(dw "$HS" status 2>/dev/null | sed -n 1p)
+assert_eq "D4 locked: status says locked" "keyring: locked" "$got"
+got=$(dw sh -c 'printf x | '"$HS"' put --stdin TEST_HS_D 2>&1; echo rc=$?')
+assert_eq "D4 locked: put refuses, rc 2" "rc=2" "$(printf '%s' "$got" | tail -n1)"
+assert_eq "D4 locked: put stored nothing" "0" "$(grep -c '^security -i$' "$SSTUB_LOG")"
+rm -f "$REPO/.env"
+SSTUB_LOCKED=false
+
+DABS="$TMP/dabs-bin"
+mkdir -p "$DABS"
+cp "$SBIN/uname" "$DABS/uname"
+got=$( (cd "$REPO" && export HOME="$DHOME" PATH="$DABS:$PATH" && unset TEST_HS_D && "$HS" status 2>/dev/null | sed -n 1p) )
+assert_eq "D5 no security binary: the keyring is absent" "keyring: absent" "$got"
+
 if [ "$(uname -s)" = Darwin ]; then
-    echo "SKIP S1-S9: the resolver skips the keyring on Darwin (macOS Keychain backend is a follow-up)"
+    echo "SKIP S1-S9: they run the Linux secret-tool backend against stubs"
 else
 
 kreset
@@ -413,7 +482,7 @@ mkdir -p "$DBIN"
 printf '#!/bin/sh\necho Darwin\n' >"$DBIN/uname"
 chmod +x "$DBIN/uname"
 got=$(cd "$REPO" && export PATH="$DBIN:$PATH" && unset TEST_HS_A && "$HS" get TEST_HS_A 2>/dev/null; echo "rc=$?")
-assert_eq "S8 Darwin serves nothing from the keyring" "rc=1" "$got"
+assert_eq "S8 Darwin without security serves nothing from the keyring" "rc=1" "$got"
 assert_eq "S8 Darwin makes no keyring call" "" "$(cat "$KSTUB_LOG")"
 
 kreset
