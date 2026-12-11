@@ -180,8 +180,64 @@ def afl_unesc:
   | gsub("&amp;|&#0*38;|&#[xX]0*26;"; "&");
 def afl_clean_title:
   gsub("<[^>]+>"; "") | afl_unesc | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
+def afl_flat_hdr_re: "^\\*\\*(?<n>[0-9]+) actionable comments? inline\\*\\*(?<rest>.*)$";
+def afl_flat_badge_re: "<sub><picture>(?:(?!</picture>)[^\n])*alt=\"(?<s>[A-Za-z ]+)\"(?:(?!</picture>)[^\n])*</picture></sub>[ ]+(?<c>[0-9]+)";
+def afl_flat_sec_re: "^###[ ]+(?<t>.+?)[ ]+[(](?<n>[0-9]+)[)][ ]*$";
+def afl_flat_inline_re: "^[ ]*<!-- actionable-inline:[0-9a-f]+ -->[ ]*$";
+def afl_flat_arch_start_re: "^[ ]*<!-- actionable-architecture-row:start -->[ ]*$";
+def afl_flat_arch_end_re: "^[ ]*<!-- actionable-architecture-row:end -->[ ]*$";
+def afl_flat_sev_ok: . == "Critical" or . == "Major" or . == "Minor" or . == "Trivial";
+def afl_is_flat: test("(?m)^\\*\\*[0-9]+ actionable comments? inline\\*\\*") and (test("<summary><sub><picture>") | not);
+def afl_flat_parse:
+  def close_sec:
+    (if .sec != null and (.sec.got != .sec.want) then .drift = true else . end)
+    | (if .row != null then .drift = true else . end)
+    | .sec = null | .row = null;
+  count_matches(marker_re) as $markers
+  | (reduce (split("\n")[]) as $l (
+      {done: false, drift: false, hdr: null, inline: 0, arch: 0, sec: null, row: null};
+      if .done then .
+      elif .row != null then
+        if ($l | test(afl_flat_arch_end_re)) then
+          (if (.row.badge // "" | afl_flat_sev_ok | not) then .drift = true else . end)
+          | .sec.got += 1 | .arch += 1 | .row = null
+        elif ($l | test(afl_flat_arch_start_re) or test(afl_flat_sec_re) or test(afl_flat_inline_re) or test(afl_footer_re)) then
+          .drift = true | .row = null
+        elif ($l | test("<sub><picture>")) then
+          (if .row.badge != null then .drift = true else . end)
+          | .row.badge = (($l | capture("alt=\"(?<s>[^\"]*)\"").s) // "")
+        else . end
+      elif ($l | test(afl_footer_re)) then
+        close_sec | .done = true
+      elif ($l | test(afl_flat_hdr_re)) then
+        ($l | capture(afl_flat_hdr_re)) as $m
+        | ([ $m.rest | scan(afl_flat_badge_re) ]) as $b
+        | (if .hdr != null
+              or ($m.rest | gsub(afl_flat_badge_re; "") | test("^[ ·]*$") | not)
+              or ($b | map(.[0] | afl_flat_sev_ok | not) | any)
+              or (($b | map(.[1] | tonumber) | add // 0) != ($m.n | tonumber))
+           then .drift = true else . end)
+        | .hdr = {n: ($m.n | tonumber), sev: ($b | map({key: .[0], value: (.[1] | tonumber)}) | from_entries)}
+      elif ($l | test(afl_flat_inline_re)) then
+        .inline += 1
+      elif ($l | test(afl_flat_sec_re)) then
+        close_sec
+        | ($l | capture(afl_flat_sec_re)) as $m
+        | if $m.t == "Architecture review" then .sec = {want: ($m.n | tonumber), got: 0} else .drift = true end
+      elif ($l | test(afl_flat_arch_start_re)) then
+        if .sec == null then .drift = true else .row = {badge: null} end
+      elif ($l | test("\\S") | not) then .
+      elif ($l | test("^<!-- (?:coderabbit-ai-generated|actionable-findings-layout):v1 -->[ ]*$")) then .
+      else .drift = true end
+    ) | close_sec) as $r
+  | {
+      active: true, outside: 0, nitpick: 0, hdr: 0, items: [],
+      flat: true, inline: $r.inline, arch: $r.arch, sev: ($r.hdr.sev // {}),
+      drift: ($r.drift or ($r.hdr == null) or ($r.hdr.n != $r.inline) or ($markers != 0))
+    };
 def afl_parse:
   if (is_afl | not) then {active: false, outside: 0, nitpick: 0, hdr: 0, items: [], drift: false}
+  elif afl_is_flat then afl_flat_parse
   else
     def close_sec:
       if .sec != null then
