@@ -75,7 +75,9 @@ build_tree() {
     old "$ROOT/claude-$(id -u)/j9002/corpus-b.jsonl" "$ROOT/claude-$(id -u)/j9002"
     old "$ROOT/mog-run.old/f" "$ROOT/mog-run.old" "$ROOT/unrelated-dir"
 }
-reap() { TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID="${TMP_REAP_UID:-99998}" bash "$SCRIPT" "$@" 2>&1; }
+tree() { local p; echo "$1"; for p in $(pgrep -P "$1"); do tree "$p"; done; }
+view() { local p; rm -rf "$T/view"; mkdir -p "$T/view"; for p in $(tree $$); do [ -d "/proc/$p" ] && ln -s "/proc/$p" "$T/view/$p"; done; echo "$T/view"; }
+reap() { TMP_REAP_PROC="${TMP_REAP_PROC:-$(view)}" TMP_REAP_TMP_ROOT="$ROOT"TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID="${TMP_REAP_UID:-99998}" bash "$SCRIPT" "$@" 2>&1; }
 
 build_tree
 ( exec 3< "$CL/$HELD/scratchpad/notes.md"; exec sleep 3600 ) &
@@ -84,7 +86,7 @@ i=0; while [ "$i" -lt 50 ] && ! ls -l "/proc/$HOLD_PID/fd" 2>/dev/null | grep -q
 
 echo "== 1. dry-run changes nothing =="
 before="$(find "$ROOT" | sort)"
-out="$(reap)"; rc=$?
+out="$(TMP_REAP_PROC=/proc reap)"; rc=$?
 after="$(find "$ROOT" | sort)"
 check "dry-run rc 0" "$rc" 0
 check "dry-run leaves the tree identical" "$before" "$after"
@@ -94,7 +96,7 @@ contains "dry-run lists a KEEP row" "$out" "KEEP"
 
 echo "== 8. failed preserve -> no reap =="
 : > "$T/not-a-dir"
-out="$(TMP_REAP_UID=99998 TMP_REAP_ARCHIVE_ROOT="$T/not-a-dir/archive" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_SESSIONS_DIR="$SESS" bash "$SCRIPT" --apply 2>&1)"; rc=$?
+out="$(TMP_REAP_PROC="$(view)" TMP_REAP_UID=99998 TMP_REAP_ARCHIVE_ROOT="$T/not-a-dir/archive" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_SESSIONS_DIR="$SESS" bash "$SCRIPT" --apply 2>&1)"; rc=$?
 [ "$rc" -ne 0 ] && echo "ok - failed preserve exits non-zero" || { echo "FAIL - failed preserve rc=$rc"; fails=$((fails+1)); }
 exists "dead session dir survives a failed preserve" "$CL/$DEAD"
 exists "old judge dir survives a failed preserve" "$ROOT/claude-$(id -u)/j9002"
@@ -326,7 +328,7 @@ check "malformed --session rc 2" "$rc" 2
 echo "== 13. judge holder: .holder = '<pid> <starttime>' =="
 JD="$ROOT/claude-$(id -u)"
 holder() { printf '%s\n' "$2" > "$1/.holder"; }
-sleep 600 & HOLD_PID=$!
+sleep 3600 & HOLD_PID=$!; D_PIDS="$D_PIDS $HOLD_PID"
 build_tree
 mkdir -p "$JD/j9101" "$JD/j9102" "$JD/j9103" "$JD/j9104" "$JD/j9105" "$JD/j9106"
 : > "$JD/j9101/f"; holder "$JD/j9101" "$$ $(pstart $$)"; old "$JD/j9101"
@@ -359,7 +361,7 @@ build_tree
 mkdir -p "$JD/j9401" "$JD/j9402" "$JD/j9403" "$JD/j9404"
 for n in 9401 9402 9403 9404; do : > "$JD/j$n/f"; holder "$JD/j$n" "$$ $(pstart $$)"; done
 : > "$JD/j9401/.verdict-written"; : > "$ROOT/marker-target"; ln -s "$ROOT/marker-target" "$JD/j9403/.verdict-written"
-: > "$JD/j9404/.verdict-written"; ( cd "$JD/j9404" && exec sleep 300 ) & CWD_PID=$!
+: > "$JD/j9404/.verdict-written"; ( cd "$JD/j9404" && exec sleep 3600 ) & CWD_PID=$!; D_PIDS="$D_PIDS $CWD_PID"
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ "$(readlink "/proc/$CWD_PID/cwd" 2>/dev/null)" = "$JD/j9404" ] && break; sleep 0.1; done
 out="$(reap --apply --judge 9401)"; check "15. scoped rc 0" "$?" 0
 absent "15. live holder + verdict marker: dir reaped (scoped)" "$JD/j9401"
@@ -401,7 +403,7 @@ d="$(jd 9201 B 2>/dev/null)"; rc=$?; check "14. suffix outside [a-z] refused" "$
 d="$(jd 9201 ab 2>/dev/null)"; rc=$?; check "14. multi-char suffix refused" "$rc" 2
 d="$(jd 2>/dev/null)"; rc=$?; check "14. no PR refused" "$rc" 2
 rm -rf "$JD"; build_tree; chmod 700 "$JD"
-sleep 300 & OTHER=$!
+sleep 3600 & OTHER=$!; D_PIDS="$D_PIDS $OTHER"
 mkdir -p "$JD/j9301"; echo "$OTHER $(pstart "$OTHER")" > "$JD/j9301/.holder"
 d="$(jd 9301 2>/dev/null)"; rc=$?; check "14. a live other holder is not overwritten" "$rc" 1; check "14. ... and prints no dir" "$d" ""
 check "14. ... holder file untouched" "$(cat "$JD/j9301/.holder")" "$OTHER $(pstart "$OTHER")"
@@ -517,7 +519,7 @@ out="$(dreap)"
 check "16. an unreadable at queue lists no idle session dir whole" "$(printf '%s\n' "$out" | grep -c "^REAP temp-root $DK/session\.[a-z]* (")" 0
 mv "$DBIN/atq.ok" "$DBIN/atq"
 contains "16. ... while a readable queue lists the unnamed one (control)" "$(dreap)" "REAP temp-root $DK/session.free ("
-out="$(TMP_REAP_CRONTAB="$DBIN/crontab" TMP_REAP_ATQ="$DBIN/atq" TMP_REAP_AT="$DBIN/at" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID=99998 bash "$SCRIPT" --session "$LIVE" 2>&1)"
+out="$(TMP_REAP_CRONTAB="$DBIN/crontab" TMP_REAP_ATQ="$DBIN/atq" TMP_REAP_AT="$DBIN/at" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID=99998 TMP_REAP_PROC="$(view)" bash "$SCRIPT" --session "$LIVE" 2>&1)"
 check "16. a scoped run never touches the disk root" "$(printf '%s\n' "$out" | grep -c 'temp-root')" 0
 printf '#!/bin/sh\necho "crontab: cannot read the spool" >&2\nexit 1\n' > "$DBIN/crontab"
 check "16. an unreadable crontab lists no idle session dir whole" "$(dreap | grep -c "^REAP temp-root $DK/session\.[a-z]* (")" 0
@@ -530,7 +532,7 @@ fi
 chmod 755 "$DK/session.free/locked"
 DJ="$DK/claude-$(id -u)"; mkdir -p "$DJ/j9701" "$DJ/j9702" "$DJ/j9703"
 : > "$DJ/j9701/f"; printf '%s\n' "999999 5" > "$DJ/j9701/.holder"
-: > "$DJ/j9702/f"; sleep 300 & JH_D=$!; D_PIDS="$D_PIDS $JH_D"; [ "$(pstart "$JH_D")" -gt 0 ] 2>/dev/null || { echo "FATAL: the live holder has no start time"; exit 1; }; printf '%s\n' "$JH_D $(pstart "$JH_D")" > "$DJ/j9702/.holder"
+: > "$DJ/j9702/f"; sleep 3600 & JH_D=$!; D_PIDS="$D_PIDS $JH_D"; [ "$(pstart "$JH_D")" -gt 0 ] 2>/dev/null || { echo "FATAL: the live holder has no start time"; exit 1; }; printf '%s\n' "$JH_D $(pstart "$JH_D")" > "$DJ/j9702/.holder"
 : > "$DJ/j9703/f"; printf '%s\n' "999999 5" > "$DJ/j9703/.holder"
 old "$DJ/j9701" "$DJ/j9702"
 out="$(dreap --apply)"
@@ -550,7 +552,7 @@ for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_P
 
 mkdir -p "$DJ/t3-dead-0000000000000001" "$DJ/t3-live-0000000000000002" "$DJ/t3-rel-0000000000000003"
 : > "$DJ/t3-dead-0000000000000001/ev.md"; printf '%s\n' "999999 5" > "$DJ/t3-dead-0000000000000001/.holder"
-sleep 300 & T3_LIVE=$!; D_PIDS="$D_PIDS $T3_LIVE"
+sleep 3600 & T3_LIVE=$!; D_PIDS="$D_PIDS $T3_LIVE"
 : > "$DJ/t3-live-0000000000000002/ev.md"; printf '%s\n' "$T3_LIVE $(pstart "$T3_LIVE")" > "$DJ/t3-live-0000000000000002/.holder"
 : > "$DJ/t3-rel-0000000000000003/ev.md"; printf '%s\n' "$T3_LIVE $(pstart "$T3_LIVE")" > "$DJ/t3-rel-0000000000000003/.holder"; : > "$DJ/t3-rel-0000000000000003/.verdict-written"
 dreap --apply >/dev/null
