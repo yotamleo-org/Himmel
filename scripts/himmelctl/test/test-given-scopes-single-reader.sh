@@ -87,7 +87,7 @@ check_tree() {
   done
 
   local readers given
-  readers=$(g -lE 'state\.json|lib/state(\.js)?' -- "${SCOPE[@]}" | while read -r f; do
+  readers=$(g -lE 'state\.json|lib/state(\.js)?|\./state(\.js)?.\)' -- "${SCOPE[@]}" | while read -r f; do
     grep -qE '\.(targets|given)\b|(targets|given)\[' "$dir/$f" 2>/dev/null && echo "$f"
   done)
   for f in $readers; do
@@ -142,6 +142,13 @@ git -C "$reader" add -A || fail "git add failed"
 out=$(check_tree "$reader") && fail "RED: a planted scripts/x.sh reading state.json .targets passes"
 grep -q 'scripts/x.sh' <<< "$out" || fail "RED: the planted reader is not named: $out"
 ok "RED: a planted shell reader of state.json .targets fails"
+
+sibling=$(fixture_tree sibling) || fail "cannot build the sibling fixture tree"
+printf "const state = require('./state.js').load();\nconsole.log(state.given);\n" > "$sibling/scripts/himmelctl/lib/new-reader.js"
+git -C "$sibling" add -A || fail "git add failed"
+out=$(check_tree "$sibling") && fail "RED: a sibling import reading .given passes"
+grep -q 'new-reader.js' <<< "$out" || fail "RED: the sibling reader is not named: $out"
+ok "RED: a sibling import of state.js reading .given fails"
 
 writer=$(fixture_tree writer) || fail "cannot build the writer fixture tree"
 mkdir -p "$writer/scripts/other" || fail "mkdir failed"

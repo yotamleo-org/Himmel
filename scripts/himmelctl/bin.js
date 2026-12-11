@@ -3941,6 +3941,17 @@ function cmdProjectsRemove(args) {
     console.error('Handle each manually, then re-run. Nothing was changed.');
     return 3;
   }
+  for (const p of [path.join(primary, '.claude'), path.join(primary, '.claude', 'settings.json')]) {
+    if (fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      console.error(`himmelctl: ${p} is a symlink; nothing is written through it. Nothing was changed.`);
+      return 1;
+    }
+  }
+  try {
+    repoFactsLib.defaultBranchRef(primary);
+  } catch (e) {
+    console.error(`himmelctl: WARN: ${e.message}`);
+  }
   let found;
   try {
     found = installEngineLib.runUnwire({
@@ -3959,7 +3970,8 @@ function cmdProjectsRemove(args) {
   const wired = (id) => found.some((r) => r.item === id && r.where.startsWith(primary + path.sep));
   const unwired = [];
   const skipped = [];
-  const chainRows = inShared('hook').filter((r) => recorded || r.station);
+  const hookRows = inShared('hook').filter((r) => recorded || r.station);
+  const chainRows = hookRows.filter((r) => r.key !== 'end-session-wiki');
   if (chainRows.length > 0) {
     if (!runScript('unwire-pretooluse-hooks.sh', [shared, '0', '--chain']).ok) {
       console.error(`himmelctl: unwiring the hook chain in ${shared} failed; nothing else was changed.`);
@@ -3968,6 +3980,13 @@ function cmdProjectsRemove(args) {
     unwired.push('wiring-pretooluse (the hook chain in the shared file)');
   } else if (recorded && recorded.includes('wiring-pretooluse') && !wired('wiring-pretooluse')) {
     skipped.push('wiring-pretooluse');
+  }
+  if (hookRows.some((r) => r.key === 'end-session-wiki')) {
+    if (!runScript('unwire-pretooluse-hooks.sh', ['--sessionend', shared]).ok) {
+      console.error(`himmelctl: unwiring the SessionEnd hook in ${shared} failed; the project stays listed (the hook chain may already be unwired; re-run to retry).`);
+      return 1;
+    }
+    unwired.push('wiring-pretooluse (the SessionEnd hook in the shared file)');
   }
   if (inShared('statusLine').length > 0) {
     if (!runScript('unwire-statusline.sh', [shared]).ok) {

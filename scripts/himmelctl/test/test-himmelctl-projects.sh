@@ -231,6 +231,7 @@ station_rows() {
 }
 printed_keys=$(bash "$seed_local" --print-keys)
 local_has_owned() {
+  jq -e . "$1" >/dev/null 2>&1 || fail "$1 is not readable JSON"
   jq -e --argjson k "$printed_keys" '
     . as $f | (($k.env | any(.[]; . as $e | ($f.env // {}) | has($e))) or (($f.statusLine // null) != null) or (($f.hooks // {}) != {}))' "$1" >/dev/null
 }
@@ -251,6 +252,12 @@ jq '.permissions.allow = ["Bash(ls:*)"]' "$local_g1" > "$tmp" || fail "m: cannot
 mv "$tmp" "$local_g1" || fail "m: cannot keep the grant"
 g1_wt="$work/g1-wt"; git -C "$g1" worktree add -q -b g1-wt "$g1_wt" || fail "m: worktree add failed"
 bash "$seed_local" "$g1" "$g1_wt" || fail "m: seeding the worktree failed"
+tmp=$(mktemp "$work/local.XXXXXX") || fail "m: mktemp failed"
+jq '.permissions.allow = ["Bash(pwd)"]' "$g1_wt/.claude/settings.local.json" > "$tmp" || fail "m: cannot add a worktree grant"
+mv "$tmp" "$g1_wt/.claude/settings.local.json" || fail "m: cannot keep the worktree grant"
+printf '{ broken' > "$work/broken.json"
+out=$( (local_has_owned "$work/broken.json" || true; echo checked) 2>&1 )
+grep -q checked <<< "$out" && fail "m: an unparseable local file counts as stripped"
 local_has_owned "$g1_wt/.claude/settings.local.json" || fail "m: the seeded worktree holds no station key"
 shared_sha_before=$(sha "$g1/.claude/settings.json")
 state_before=$(sha "$state_file")
@@ -271,6 +278,7 @@ jq -e '[.enabledPlugins // {} | to_entries[] | select(.value == true)] | length 
 local_has_owned "$local_g1" && fail "n: the primary's local file still holds a station key: $(cat "$local_g1")"
 jq -e '.permissions.allow == ["Bash(ls:*)"]' "$local_g1" >/dev/null || fail "n: the primary's local file lost its grants"
 local_has_owned "$g1_wt/.claude/settings.local.json" && fail "n: the worktree's local file still holds a station key"
+jq -e '.permissions.allow == ["Bash(pwd)"]' "$g1_wt/.claude/settings.local.json" >/dev/null || fail "n: the worktree's local file lost its grant"
 commands_left=$(git -C "$g1" ls-files .claude/commands | head -1)
 [ -n "$commands_left" ] || fail "n: the adopt committed no .claude/commands file"
 grep -qF "$commands_left" "$work/m.log" || fail "n: the committed $commands_left is not listed: $(cat "$work/m.log")"
@@ -328,5 +336,26 @@ jq -e '.statusLine.command == "echo hand-set"' "$g6/.claude/settings.json" >/dev
 grep -q 'skipped: wiring-statusline' "$work/s.log" || fail "s: the skipped item is not printed: $(cat "$work/s.log")"
 grep -q 'unwired: wiring-statusline' "$work/s.log" && fail "s: a statusLine unwire ran"
 ok "s: a recorded wiring-statusline that is not wired runs no unwire and leaves a hand-set statusLine"
+
+se="$work/se"; new_repo "$se"
+mkdir -p "$se/.claude" || fail "t: cannot create $se"
+jq -n '{ hooks: { SessionEnd: [ { hooks: [
+  { type: "command", command: "bash /old/clone/scripts/hooks/end-session-wiki.sh" },
+  { type: "command", command: "bash /home/u/my-end.sh" } ] } ] } }' > "$se/.claude/settings.json" || fail "t: cannot write the fixture"
+remove_cmd "$se" "$se" > "$work/t.log" 2>&1 || { cat "$work/t.log" >&2; fail "t: remove failed on a SessionEnd-only project"; }
+jq -e '[.hooks.SessionEnd[].hooks[].command] == ["bash /home/u/my-end.sh"]' "$se/.claude/settings.json" >/dev/null \
+  || fail "t: want only the user's own SessionEnd hook left: $(cat "$se/.claude/settings.json")"
+ok "t: remove drops himmel's SessionEnd hook and keeps the user's own"
+
+linked="$work/linked"; new_repo "$linked"
+mkdir -p "$work/outside" || fail "u: cannot create the outside folder"
+jq -n '{ hooks: { PreToolUse: [ { matcher: "Bash", hooks: [ { type: "command", command: "bash /old/clone/scripts/hooks/block-read-secrets.sh" } ] } ] } }' \
+  > "$work/outside/settings.json" || fail "u: cannot write the outside file"
+ln -s "$work/outside" "$linked/.claude" || fail "u: cannot link .claude"
+outside_sha=$(sha "$work/outside/settings.json")
+remove_cmd "$linked" "$linked" > "$work/u.log" 2>&1 && fail "u: remove through a linked .claude exited 0"
+[ "$(sha "$work/outside/settings.json")" = "$outside_sha" ] || fail "u: remove wrote through a linked .claude"
+grep -q 'is a symlink' "$work/u.log" || fail "u: the refusal does not name the symlink: $(cat "$work/u.log")"
+ok "u: a linked .claude folder is refused and the outside file is untouched"
 
 echo "PASS: test-himmelctl-projects.sh"

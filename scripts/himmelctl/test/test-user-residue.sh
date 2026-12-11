@@ -112,4 +112,30 @@ out=$(list_rows "$(jq -nc --arg r "$repo_root" --arg f "$work/unreadable/.claude
 grep -q 'EISDIR' <<< "$out" || fail "e: the read error is not reported: $out"
 ok "e: a settings file that cannot be read is an error, not an empty list"
 
+# shellcheck disable=SC2016
+list_warn() {
+  node -e '
+    const { runUnwire } = require(process.argv[1]);
+    const spec = JSON.parse(process.argv[2]);
+    spec.warn = (m) => console.log(`WARN ${m}`);
+    console.log(JSON.stringify(runUnwire(spec, { list: true })));
+  ' "$engine" "$1"
+}
+before=$(git -C "$proj" rev-parse origin/main) || fail "f: no origin/main"
+tree=$(git -C "$origin" rev-parse 'main^{tree}') || fail "f: no tree"
+next=$(git -C "$origin" commit-tree "$tree" -p main -m next) || fail "f: commit-tree failed"
+git -C "$origin" update-ref refs/heads/main "$next" || fail "f: update-ref failed"
+list_warn "$(jq -nc --arg r "$repo_root" --arg p "$proj" '{repoRoot: $r, projectPath: $p}')" >/dev/null || fail "f: list mode failed"
+[ "$(git -C "$proj" rev-parse origin/main)" = "$before" ] || fail "f: list mode fetched: origin/main moved"
+git -C "$proj" update-ref -d refs/remotes/origin/main || fail "f: cannot drop the ref"
+out=$(list_warn "$(jq -nc --arg r "$repo_root" --arg p "$proj" '{repoRoot: $r, projectPath: $p}')") || fail "f: list mode failed: $out"
+grep -q '^WARN no local origin/main ref' <<< "$out" || fail "f: a missing local ref is not said: $out"
+ok "f: list mode does not fetch, and says when the local default-branch ref is missing"
+
+jq -n '{ hooks: { SessionEnd: [ { hooks: [ { type: "command", command: "bash /old/clone/scripts/hooks/end-session-wiki.sh" } ] } ] } }' \
+  > "$user_file" || fail "g: cannot write the fixture"
+rows=$(list_rows "$(jq -nc --arg r "$repo_root" --arg f "$user_file" '{repoRoot: $r, itemIds: ["wiring-pretooluse"], userFile: $f}')") || fail "g: list mode failed: $rows"
+[ "$(keys_of "$rows")" = "wiring-pretooluse:hook:end-session-wiki" ] || fail "g: the SessionEnd hook is not listed: $rows"
+ok "g: himmel's SessionEnd hook is listed"
+
 echo "PASS: test-user-residue.sh"

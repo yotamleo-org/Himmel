@@ -420,7 +420,7 @@ function listLocations(spec) {
   const facts = require('./repo-facts.js');
   let refs = spec.refs;
   if (!refs) {
-    try { refs = [facts.defaultBranchRef(primary)]; } catch (e) { refs = []; if (spec.warn) spec.warn(e.message); }
+    try { refs = [facts.localDefaultBranchRef(primary)]; } catch (e) { refs = []; if (spec.warn) spec.warn(e.message); }
   }
   for (const ref of refs) {
     out.push(LIST_FILES.filter((rel) => rel !== '.claude/settings.local.json')
@@ -448,7 +448,7 @@ function listWired(spec) {
   const mcpItem = items.find((it) => it.probe && it.probe.type === 'mcp-registered');
   const keys = JSON.parse(scriptOut(spec.repoRoot, 'seed-worktree-local.sh', ['--print-keys']));
   const stationEnv = scriptOut(spec.repoRoot, 'station-env.sh', ['keys']).trim().split(/\s+/).filter(Boolean);
-  const hookRe = { PreToolUse: new RegExp(keys.hooks.PreToolUse), SessionStart: new RegExp(keys.hooks.SessionStart) };
+  const hookRe = Object.fromEntries(Object.entries(keys.hooks).map(([ev, re]) => [ev, new RegExp(re)]));
   const slRe = new RegExp(keys.statusLine);
   const rows = [];
   const add = (item, kind, key, where, station) => rows.push({ item, kind, key, where, station });
