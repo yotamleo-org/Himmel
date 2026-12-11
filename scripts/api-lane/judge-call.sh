@@ -63,19 +63,9 @@ case "$HEAD" in *[!0-9a-f]*|'') usage "--head must be the full 40-char lowercase
 [ "${#HEAD}" -eq 40 ] || usage "--head must be the full 40-char lowercase hex sha"
 PROVIDER="$(llm_backend_model_provider "$MODEL")" || PROVIDER=""
 
-anthropic_model_current() {
-  local fam current resolved
-  case "$MODEL" in claude-opus-*|opus) fam=opus ;; *) fam=sonnet ;; esac
-  current="$(bash "$REPO/scripts/lib/supported-models.sh" list --current --family "$fam" 2>/dev/null)" && [ -n "$current" ] ||
-    usage "cannot verify --model $MODEL: the supported-model list cannot be read or names no current $fam model"
-  current="${current%%$'\n'*}"
-  resolved="$(bash "$REPO/scripts/lib/supported-models.sh" resolve --model "$MODEL" 2>/dev/null)" || resolved=""
-  if [ "$resolved" = "$current" ] && { [ "$MODEL" = "$current" ] || [ "$MODEL" = "$fam" ]; }; then return 0; fi
-  usage "refusing --model $MODEL: it is not the current $fam model of the supported-model list. The current $fam model is $current"
-}
-
 case "$PROVIDER:$MODEL" in
-  anthropic:claude-opus-*|anthropic:claude-sonnet-*|anthropic:opus|anthropic:sonnet) anthropic_model_current ;;
+  anthropic:claude-opus-*|anthropic:claude-sonnet-*|anthropic:opus|anthropic:sonnet)
+    GATE="$(bash "$REPO/scripts/api-lane/model-gate.sh" "$MODEL")" || usage "$GATE" ;;
   openai:gpt-6.2-sol|gemini:gemini-4-carbon)
     LANES_PROVIDER=codex
     [ "$PROVIDER" = openai ] || LANES_PROVIDER=antigravity

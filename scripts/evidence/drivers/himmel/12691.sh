@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: judge-call.sh refuses a retired Anthropic model id with exit 2, names the current Opus model from the supported-model list, and makes no call.
-# not-shown: a live judge call on the current model (no credentials, no network), and the Gemini and OpenAI judge paths
+# evidence: judge-call.sh and claude-api.sh refuse a retired Anthropic model id with exit 2, name the current Opus model from the supported-model list, and make no call.
+# not-shown: a live call on the current model (no credentials, no network), and the Gemini and OpenAI judge paths
 # not-shown: macOS
 set -u
 
@@ -21,18 +21,31 @@ retired=claude-opus-4-6
 head="$(printf '%040d' 0)"
 bad=""
 
+judge() {
+    HOME="$w/home" HIMMEL_TMP_ROOT="$w/tmp" HIMMEL_API_CLAUDE_BIN="$w/claude-stub" bash scripts/api-lane/judge-call.sh \
+        --qid ev1 --pr 1 --head "$head" --question-file "$w/question.md" --model "$1" --max-budget-usd 0.10 2>&1
+}
+launcher() {
+    HOME="$w/home" HIMMEL_TMP_ROOT="$w/tmp" HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A HIMMEL_API_CLAUDE_BIN="$w/claude-stub" \
+        bash scripts/api-lane/claude-api.sh -p x --model "$1" --permission-mode plan --max-budget-usd 0.10 2>&1
+}
+
 echo "1. the current Opus model of the supported-model list: $current"
-echo "2. judge-call.sh --model $retired, with a stub in place of the Anthropic client"
-out="$(HOME="$w/home" HIMMEL_TMP_ROOT="$w/tmp" HIMMEL_API_CLAUDE_BIN="$w/claude-stub" bash scripts/api-lane/judge-call.sh \
-    --qid ev1 --pr 1 --head "$head" --question-file "$w/question.md" --model "$retired" --max-budget-usd 0.10 2>&1)"
-rc=$?
-printf '%s\n' "${out//"$w"/<scratch>}" | head -n 3 | cut -c1-200
-echo "   exit code: $rc"
-if [ -e "$w/claude-calls" ]; then calls=yes; else calls=no; fi
-echo "   the Anthropic client was called: $calls"
-[ "$rc" -eq 2 ] || bad="$bad exit-$rc-not-2"
-case "$out" in *"$current"*) ;; *) bad="$bad current-model-not-named" ;; esac
-[ "$calls" = no ] || bad="$bad client-called"
+n=1
+for entry in judge launcher; do
+    n=$((n + 1))
+    echo "$n. $entry, --model $retired, with a stub in place of the Anthropic client"
+    rm -f "$w/claude-calls"
+    out="$($entry "$retired")"
+    rc=$?
+    printf '%s\n' "${out//"$w"/<scratch>}" | head -n 3 | cut -c1-240
+    echo "   exit code: $rc"
+    if [ -e "$w/claude-calls" ]; then calls=yes; else calls=no; fi
+    echo "   the Anthropic client was called: $calls"
+    [ "$rc" -eq 2 ] || bad="$bad $entry-exit-$rc-not-2"
+    case "$out" in *"$current"*) ;; *) bad="$bad $entry-current-model-not-named" ;; esac
+    [ "$calls" = no ] || bad="$bad $entry-client-called"
+done
 
 if [ -n "$bad" ]; then
     echo "EVIDENCE-CLAIM fails:$bad"
