@@ -1800,7 +1800,8 @@ rm -rf "$repo/.git/cr-review-rounds"
 pf_findings='## Suggestions
 - [codex-1]: rename the helper [f.txt:1]
 - [codex-2]: tighten a loop [f.txt:1]'
-unset HIMMEL_CR_PREFILTER_BACKEND HIMMEL_CR_PREFILTER_TIMEOUT HIMMEL_CR_PREFILTER_DIR HIMMEL_CR_PREFILTER_SHADOW_LOG HIMMEL_CR_PREFILTER_MODE
+unset HIMMEL_CR_PREFILTER_BACKEND HIMMEL_CR_PREFILTER_TIMEOUT HIMMEL_CR_PREFILTER_DIR HIMMEL_CR_PREFILTER_SHADOW_LOG
+export HIMMEL_CR_PREFILTER_MODE=shadow
 pf_dir="$tmp/pf-model"; mkdir -p "$pf_dir"; : > "$pf_dir/model_int8.onnx"; : > "$pf_dir/tokenizer.json"
 pf_stub="$fx/scripts/cr/prefilter-rerank.py"
 cat > "$tmp/pf-stub.py" <<'PYEOF'
@@ -1862,6 +1863,11 @@ if [ ! -s "$pf_log" ]; then ok "PF model dir absent: no shadow row"; else bad "P
 if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF model dir absent: stdout and exit unchanged"; else bad "PF absent model dir leaked"; fi
 pf_n="$(printf '%s\n' "$pf_err" | grep -c 'prefilter' || true)"
 if [ "$pf_n" -le 1 ]; then ok "PF model dir absent: at most one prefilter stderr line"; else bad "PF absent model dir: $pf_n stderr lines"; fi
+pf_run env -u HIMMEL_CR_PREFILTER_MODE PF_MODE=ok HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+assert_has "$pf_out" "TAGGED-BY-SCORER" "PF unset mode is active: prints the scorer's tagged findings"
+pf_run env PF_MODE=ok HIMMEL_CR_PREFILTER_MODE=junk HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ]; then ok "PF unknown mode is shadow: stdout unchanged"; else bad "PF unknown mode tagged: $pf_out"; fi
+assert_has "$pf_err" "unknown HIMMEL_CR_PREFILTER_MODE" "PF unknown mode warns on stderr"
 pf_run env PF_MODE=ok HIMMEL_CR_PREFILTER_MODE=active HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
 assert_has "$pf_out" "TAGGED-BY-SCORER" "PF active mode prints the scorer's tagged findings"
 assert_has "$pf_out" "rename the helper" "PF active mode keeps every finding"
@@ -1927,6 +1933,8 @@ pf_i1_out="$( (cd "$rl" && RR_STUB_ANSWER="1 increment $rl_l" PF_COPY="$tmp/pf-c
 assert_has "$pf_i1_out" "[pre-existing]" "PF I1 control: on this increment round the tagger fires on stdout"
 assert_has "$(cat "$tmp/pf-copy" 2>/dev/null)" "- [codex-1]: a finding [f.txt:1]" "PF I1 the scorer got the findings"
 assert_lacks "$(cat "$tmp/pf-copy" 2>/dev/null)" "[pre-existing]" "PF I1 the scorer input is the raw findings, before the tagger"
+
+unset HIMMEL_CR_PREFILTER_MODE
 
 _post_tmp="$(_list_panel_avail_tmp)"
 _new_tmp="$(comm -13 <(printf '%s\n' "$_pre_tmp") <(printf '%s\n' "$_post_tmp") 2>/dev/null || true)"
