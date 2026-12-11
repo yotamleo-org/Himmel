@@ -161,9 +161,11 @@ printf '%s\n' "$token" | ssh "${SSH_OPTS[@]}" -o ExitOnForwardFailure=yes -R "$p
     "$GUEST_USER@127.0.0.1" "$guest_cmd" >"$WORK/guest.out" 2>&1
 guest_rc=$?
 stop_proxy
-if ! vm_ssh "cat '$GUEST_TREE/llm-slim.json'" >"$WORK/guest.json" || ! jq -e . "$WORK/guest.json" >/dev/null 2>&1; then
+art_in=(-n)
+if vm_ssh "cat '$GUEST_TREE/llm-slim.json'" >"$WORK/guest.raw" && jq -s -e 'length == 1 and (.[0] | type == "object")' "$WORK/guest.raw" >/dev/null 2>&1; then
+    art_in=("$WORK/guest.raw")
+else
     say "the guest wrote no usable artifact (runner rc $guest_rc)"
-    printf '{}\n' >"$WORK/guest.json"
     [ "$guest_rc" -ne 0 ] || guest_rc=4
 fi
 
@@ -176,7 +178,7 @@ cfg="$("$VBOXMANAGE" showvminfo "$CLONE_NAME" --machinereadable | sed -n 's/^Cfg
 [ -n "$cfg" ] && [ -d "$(dirname "$cfg")" ] || die 4 "cannot locate the files of $CLONE_NAME"
 
 SLIM_SCAN_TOKEN="$token" SLIM_SCAN_CONTROL="$control" "$SECRETS_BIN" exec --require --keys OPENROUTER_TEST_API_KEY --root "$REPO_ROOT" -- \
-    node "$HERE/llm-slim-residue.mjs" "$(dirname "$cfg")" "$WORK/guest.json" "$WORK/guest.out" "$WORK/proxy.err" >"$WORK/residue.json"
+    node "$HERE/llm-slim-residue.mjs" "$(dirname "$cfg")" "$WORK/guest.raw" "$WORK/guest.out" "$WORK/proxy.err" >"$WORK/residue.json"
 scan_rc=$?
 [ -s "$WORK/residue.json" ] || die 4 "the residue scan did not run (rc $scan_rc)"
 verdict=pass
@@ -184,7 +186,7 @@ if [ "$scan_rc" -eq 0 ]; then
     cat "$WORK/guest.out" >&2
 else
     verdict=fail
-    printf '{}\n' >"$WORK/guest.json"
+    art_in=(-n)
     say "guest output withheld: the residue scan did not pass"
 fi
 
@@ -192,8 +194,8 @@ out="$VERIFY_DIR/$HEAD_SHA/llm-slim-vm.json"
 mkdir -p "$(dirname "$out")" || die 4 "cannot create the artifact dir"
 jq --arg head "$HEAD_SHA" --arg base "$BASE_SHA" --argjson dirty "$HEAD_DIRTY" --arg vm "$CLONE_NAME" --arg snap "$SNAPSHOT" \
     --arg verdict "$verdict" --slurpfile residue "$WORK/residue.json" \
-    '. + {head: $head, base: $base, head_dirty: $dirty, net: "host-proxy-over-ssh-R", vm: $vm, vm_snapshot: $snap, residue: $residue[0], secret_residue_check: $verdict}' \
-    "$WORK/guest.json" >"$out.$$" || die 4 "cannot write $out"
+    '(. // {}) + {head: $head, base: $base, head_dirty: $dirty, net: "host-proxy-over-ssh-R", vm: $vm, vm_snapshot: $snap, residue: $residue[0], secret_residue_check: $verdict}' \
+    "${art_in[@]}" >"$out.$$" || die 4 "cannot write $out"
 mv "$out.$$" "$out" || die 4 "cannot publish $out"
 say "residue $(cat "$WORK/residue.json")"
 say "artifact $out"
