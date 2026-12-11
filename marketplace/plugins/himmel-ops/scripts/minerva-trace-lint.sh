@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
-# minerva-trace-lint.sh <spec.md> <plan.md> [<alt-root>] — minerva's terminal
-# step runs this before the execute hand-off; a non-zero exit sends the run back
-# to the spec or plan stage. Rules:
-#   1. A surface-shaped spec (any line outside a code fence names status, report,
-#      doctor, health, probe, check or inventory) or any spec that carries a
-#      `## Fact ownership` section has that section checked: a table with an owner
-#      column. Each row's existing-surfaces cell (column 2) cites backticked
-#      repo-relative paths that exist, or reads `none (grep: <pattern>)` — the grep
-#      is the mechanical inventory step, which self-answer mode cannot skip. A
-#      backticked word that is not path-shaped (no `/`, no extension, no glob
-#      character: a flag, an identifier) is not a path and is not looked up.
-#   2. Every spec carries `## Invariants`: `none`, or lines opening with I<n>
-#      (an indented continuation line may follow one).
-#   3. Every I<n> appears in plan.md on a line that names a test (`test-`,
-#      `.test.` or `Test:`). plan.md is a file of its own: the spec cannot stand in
-#      for it once it lists an I<n> line.
-# Paths resolve against the cwd's git top level, or <alt-root> when given (a spec kept
-# in another repo, e.g. the state repo, cites paths of either). Every miss is named on stderr.
-# `--spec-only <spec.md> [<alt-root>]` runs rules 1 and 2 alone, for a spec with no plan yet.
-# Exit 0 ok, 1 refused, 2 usage. bash 3.2-safe.
+# minerva-trace-lint.sh <spec.md> <plan.md> [<alt-root>] — spec/plan trace lint that
+# minerva runs before the execute hand-off.
 set -u
 set -f
 

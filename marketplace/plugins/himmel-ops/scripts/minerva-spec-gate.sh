@@ -1,26 +1,6 @@
 #!/usr/bin/env bash
-# minerva-spec-gate.sh <spec.md> — minerva Stage 2 runs this BEFORE
-# dispatching the spec critic; a non-zero exit means "do not start the critic".
-# A spec must carry:
-#   1. `Estimate record: <path>` — an effort-assess record whose
-#      dod.passed is true; the path is absolute or relative to the spec.
-#   2. an `## Alternatives considered` section with at least one line;
-#      `## Approaches`, the name superpowers 7.x brainstorming writes, counts.
-#   3. a `## Definition of done` section with at least one line.
-# Every missing item is named on stderr (all of them, not just the first).
-# It then runs `bun scripts/telegram/chief-route.ts sign-shape <spec> [--plan
-# <plan>]` from the himmel checkout ($HIMMEL_REPO, else the one holding this
-# script), the plan being the spec's front-matter `plan:` path. Only its exit 3
-# refuses (its SIGN-SHAPE REFUSED lines are printed); when it cannot run, the
-# gate prints `NOTE: sign-shape not run (<why>)` and does not refuse.
-# bash 3.2-safe; needs python3 (the same dependency as effort-assess).
-#
-# minerva-spec-gate.sh <spec.md> --readiness MANIFEST --source-head SHA — the
-# optional critic-input readiness mode (skills/minerva/readiness.md). It runs the
-# check above, then checks the manifest's inputs and asks the Judge delegate
-# critic-findings.py validate-bundle, and prints one receipt JSON line on stdout:
-# exit 0 ready, 2 malformed input, 3 stale, missing or incomplete input. A ready
-# receipt authorizes no round, model or spend.
+# minerva-spec-gate.sh <spec.md> — minerva Stage 2 runs this BEFORE dispatching the
+# spec critic; a non-zero exit means "do not start the critic".
 set -u
 
 if [ "$#" -gt 1 ]; then
