@@ -74,16 +74,18 @@ gate() {
     printf '%s\n' "$out" | grep -E '^(verdict|no suite ran)'
     echo "gate exit $rc"
     verdict="$(printf '%s\n' "$out" | sed -n '2p')"
+    gate_out=$out
     gate_rc=$rc
 }
 
 bad=""
 echo "pre-push verdict on that record (expected: refused)"
 gate
-[ "$gate_rc" -eq 1 ] && [ "$verdict" = 'verdict invalid no-suite-ran' ] || bad="$bad [busy-slot record accepted]"
+[ "$gate_rc" -eq 1 ] && [ "$verdict" = 'verdict invalid no-suite-ran' ] &&
+    printf '%s\n' "$gate_out" | grep -qx 'no suite ran: suite slots were busy; rerun when slots free' || bad="$bad [busy-slot record accepted]"
 
 echo "control: one pass plus one budget-exhausted row (expected: ok)"
-awk -F '\t' -v OFS='\t' '$1=="scripts/test-fx-a.sh" {$2="pass";$3="-"} $1=="scripts/test-fx-b.sh" {$3="budget-exhausted"} {print}' "$rec" >"$w/control" || fail "control record"
+awk -F '\t' -v OFS='\t' '$1=="scripts/test-fx-a.sh" {$2="pass";$3="-"} $1=="scripts/test-fx-b.sh" {$2="unrun";$3="budget-exhausted"} {print}' "$rec" >"$w/control" || fail "control record"
 cp "$w/control" "$rec" || fail "control record"
 gate
 [ "$gate_rc" -eq 0 ] && [ "$verdict" = 'verdict ok' ] || bad="$bad [control refused]"

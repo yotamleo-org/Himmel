@@ -2903,7 +2903,7 @@ fl_gate_verdict() {
 }
 
 fl_fast_local_gate() {
-    local k expected actual stored_lister stored_blob snapshot="$work/fl.record"
+    local k expected actual stored_lister stored_blob ran snapshot="$work/fl.record"
     fl_read=missing
     fl_record_location || fl_gate_error lister-unavailable
     if [ -L "$fl_dir" ] || [ -L "$fl_rec" ] || [ -L "$fl_run_root" ]; then fl_gate_verdict invalid symlink; return $?; fi
@@ -2935,10 +2935,13 @@ fl_fast_local_gate() {
         fl_blob="$stored_blob"
     fi
     if ! fl_record_read "$snapshot"; then fl_gate_verdict "$fl_read" "$fl_read"; return $?; fi
-    if ! fl_result_rc "$work/fl.cached"; then fl_gate_verdict fail
-    elif awk -F '\t' '$2=="unrun" {unrun=1} $2!="unrun" && $2!="skip" {ran=1} END {exit !(unrun && !ran)}' "$work/fl.cached"; then fl_gate_verdict invalid no-suite-ran
-    else fl_gate_verdict ok
-    fi
+    if ! fl_result_rc "$work/fl.cached"; then fl_gate_verdict fail; return $?; fi
+    ran=$(awk -F '\t' '$2=="unrun" {unrun=1} $2!="unrun" && $2!="skip" {ran=1} END {print (unrun && !ran) ? "none" : "some"}' "$work/fl.cached") || fl_gate_error record-unreadable
+    case "$ran" in
+        some) fl_gate_verdict ok ;;
+        none) fl_gate_verdict invalid no-suite-ran ;;
+        *) fl_gate_error record-unreadable ;;
+    esac
 }
 
 fl_class="$work/fast-local"

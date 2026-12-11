@@ -2912,6 +2912,10 @@ for phase in shadow enforce; do
     flr_gate_expect "$phase" 'invalid no-suite-ran' "FL6b-m $phase a record that ran no suite is refused"
     fl_expect "FL6b-m $phase names cause and rerun" '^no suite ran: suite slots were busy; rerun when slots free$'
     fl_expect "FL6b-m $phase exact command" '^command bash .*--fast-local'
+    awk -F '\t' -v OFS='\t' '$2=="unrun" {$3="budget-exhausted"} {print}' "$flr_rec" > "$FLH/norun-budget" && cp "$FLH/norun-budget" "$flr_rec"
+    flr_gate anchor
+    flr_gate_expect "$phase" 'invalid no-suite-ran' "FL6b-o $phase a budget-only record that ran no suite is refused"
+    fl_expect "FL6b-o $phase names the budget cause" '^no suite ran: the run budget or deadline expired first; rerun$'
     flr_case "gate-$phase-budget"; flr_scenario=budget; flr_run
     flr_row a pass "FL6b-n $phase control has a real pass"
     flr_row b 'unrun[[:space:]]+budget-exhausted' "FL6b-n $phase control has a deferral"
