@@ -27,7 +27,12 @@ done >"$repo/scripts/ci/suite-durations.tsv"
 mkdir -p "$repo/scripts/lib" || fail "fixture folders"
 cp scripts/lib/prim.sh scripts/lib/timeout-bin.sh "$repo/scripts/lib/" || fail "fixture libraries"
 cp scripts/ci/home-canary.sh scripts/ci/live-witness.sh "$repo/scripts/ci/" || fail "fixture runner helpers"
-printf '#!/usr/bin/env bash\nprintf "mode impacted\\nreason fixture\\nsuite scripts/test-fx-a.sh\\nsuite scripts/test-fx-b.sh\\n"\n' >"$repo/scripts/ci/impacted-selection.sh"
+cat >"$repo/scripts/ci/impacted-selection.sh" <<'EOS'
+#!/usr/bin/env bash
+echo "mode impacted"
+echo "reason fixture"
+for s in a b; do echo "suite scripts/test-fx-$s.sh"; done
+EOS
 cat >"$repo/scripts/ci/run-shell-tests.sh" <<'EOS'
 #!/usr/bin/env bash
 for s in a b; do printf '[RUN ] scripts/test-fx-%s.sh\n' "$s"; done
@@ -47,9 +52,9 @@ rec="$repo/.git/fast-local/$head.tsv"
 
 (
     . "$anchor/scripts/lib/suite-semaphore.sh" || exit 1
-    export HIMMEL_SUITE_SEMAPHORE_DIR="$w/slots" HIMMEL_SUITE_SLOTS=1
-    unset HIMMEL_SUITE_SLOT_HELD
-    suite_sem_acquire fixture fixture || exit 1
+    export HIMMEL_SUITE_SLOTS="1" HIMMEL_SUITE_SEMAPHORE_DIR="$w/slots"
+    unset "HIMMEL_SUITE_SLOT_HELD"
+    suite_sem_acquire "fixture" "fixture" || exit 1
     : >"$w/held"
     i=0
     while [ ! -e "$w/release" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
@@ -65,14 +70,14 @@ echo "--fast-local while every suite slot is busy"
 : >"$w/release"
 wait "$holder"
 holder=""
-grep -E '^FAST-LOCAL (RECORD|SUMMARY)' "$w/run.log"
+grep -E '^FAST-LOCAL (RECORD|SUMMARY)' "$w/run.log" | sed 's/^/> /'
 [ -f "$rec" ] || fail "no fast-local record was written"
 
 gate() {
     local out rc=0
     out="$(cd "$repo" && HOME="$w/home" HIMMEL_TEST_FIXTURE=1 bash "$is" --fast-local-gate "$base..$head" --gate-source anchor 2>&1)" || rc=$?
-    printf '%s\n' "$out" | grep -E '^(verdict|no suite ran)'
-    echo "gate exit $rc"
+    printf '%s\n' "$out" | grep -E '^(verdict|no suite ran)' | sed 's/^/> /'
+    echo "> gate exit $rc"
     verdict="$(printf '%s\n' "$out" | sed -n '2p')"
     gate_out=$out
     gate_rc=$rc
