@@ -706,7 +706,7 @@ project_agent_refs_only() {
     case "$cmd" in *[\$\`\~*?[\{\\]*) return 1 ;; esac
     c="$(lower_str "${cmd//[\"\']/}")"
     case "$c" in *expanduser* | *homedir* | *.home\(* | *environ* | *getenv*) return 1 ;; esac
-    top="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || top="$AGENT_CWD" # swallow-ok: a non-git session folder is its own project
+    top="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || return 1 # swallow-ok: an unread checkout keeps the refusal
     top="$(canon_path "$top")" || return 1
     [ -n "$top" ] || return 1
     top_lc="$(lower_str "$top")"

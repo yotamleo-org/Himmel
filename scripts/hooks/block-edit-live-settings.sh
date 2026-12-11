@@ -1778,10 +1778,9 @@ _foreign_cwd() {
         dc=$(canon "$cwd/.claude") || return 0
         [ "$dc" = "$here/.claude" ] || return 0
     fi
-    if common=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then # swallow-ok: a cwd outside git is judged by the path tests above
-        common=$(canon "$common") || return 0
-        _foreign_repo "$common" || return 0
-    fi
+    common=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0 # swallow-ok: an unread checkout keeps the strict reading
+    common=$(canon "$common") || return 0
+    _foreign_repo "$common" || return 0
     mine=$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0 # swallow-ok: an unread repo keeps the strict reading
     mine=$(canon "$mine") || return 0
     is_primary_cwd=0

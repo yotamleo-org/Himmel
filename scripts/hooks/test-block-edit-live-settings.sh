@@ -148,6 +148,10 @@ assert_rc "F5 marked foreign: shell write into user-scope settings still denies"
     "$(bash_rc_of "$FOREIGN" "echo {} > $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
 assert_rc "F6 marked foreign: a shell write from \$HOME still denies" 2 \
     "$(bash_rc_of "$FAKEHOME" 'echo {} > .claude/settings.json' HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
+mkdir -p "$SANDBOX/broken/.claude"
+printf 'gitdir: %s\n' "$SANDBOX/gone" > "$SANDBOX/broken/.git"
+assert_rc "F8 marked foreign: a checkout git cannot read keeps the strict reading" 2 \
+    "$(bash_rc_of "$SANDBOX/broken" 'echo {} > .claude/settings.json' HOME="$FAKEHOME" HIMMEL_ANTIGRAVITY_FOREIGN=1)"
 mkdir -p "$SANDBOX/linked"
 ln -s "$FAKEHOME/.claude" "$SANDBOX/linked/.claude"
 assert_rc "F7 marked foreign: a .claude symlinked to the user's still denies" 2 \
