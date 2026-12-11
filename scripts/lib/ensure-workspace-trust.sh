@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ensure-workspace-trust.sh <dir>
 #
-# Pre-trusts <dir> in ~/.claude.json so an unattended launch there cannot stall.
+# Tries to pre-trust <dir> in ~/.claude.json ahead of an unattended launch.
 set -uo pipefail
 
 dir="${1:-}"

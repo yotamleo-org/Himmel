@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cr-first-release.sh — release `ci:go` once the reviewers have passed.
 #
-# Prints CR-FIRST RELEASE <reason>, or CR-FIRST HOLD <reason> <age> per reason.
+# Output lines include CR-FIRST RELEASE <reason>, or CR-FIRST HOLD <reason> <age>.
 
 _CRF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _CRF_LEDGER_CLI="$_CRF_DIR/../cr/cr-trigger-ledger.sh"

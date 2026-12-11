@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# kill-tree.sh — sourceable process-tree killer: kill a pid and every
-# descendant, independently testable.
+# kill-tree.sh — sourceable process-tree killer: signal a pid and its
+# descendants, down to KILL_TREE_MAX_DEPTH.
 #
 
 KILL_TREE_MAX_DEPTH="${KILL_TREE_MAX_DEPTH:-32}"
