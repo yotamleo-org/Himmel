@@ -13,8 +13,8 @@
 #        status RECORDED (exit 0) | STALE | MISSING | DENIED | ERROR | UNRECORDED | REFUSED | TIMEOUT (exit 3);
 #        exit 2 = a usage refusal before any call. The launcher reads HIMMEL_API_CHAIN and handles alerts.
 #        A judge call reaches the subscription only with the station's operator grant, with or without a chain.
-# Providers: --model names the family. claude-opus-*, claude-sonnet-*, opus and sonnet run through claude-api.sh with
-#        Read, Glob and Grep. gemini-4-carbon runs through gemini-api.mjs (and a gpt model through
+# Providers: --model names the family. The current opus or sonnet id of supported-models.json, or the alias, runs
+#        through claude-api.sh with Read, Glob and Grep; any other id exits 2. gemini-4-carbon runs through gemini-api.mjs (and a gpt model through
 #        openai-api.mjs) only while scripts/lanes/lanes.json ranks it as a judge; gpt-6.2-sol is not ranked, so it is
 #        refused with exit 2. One tool-free prompt, billed to that provider's own account and ledger (HIMMEL_OPENAI_ACCOUNT or
 #        HIMMEL_GEMINI_ACCOUNT, key file beside its roster), the same artifact, signed verdict and write-verdict.sh
@@ -62,8 +62,20 @@ case "$PR" in ''|0*|*[!0-9]*) usage "--pr must be a PR number without a leading 
 case "$HEAD" in *[!0-9a-f]*|'') usage "--head must be the full 40-char lowercase hex sha" ;; esac
 [ "${#HEAD}" -eq 40 ] || usage "--head must be the full 40-char lowercase hex sha"
 PROVIDER="$(llm_backend_model_provider "$MODEL")" || PROVIDER=""
+
+anthropic_model_current() {
+  local fam current resolved
+  case "$MODEL" in claude-opus-*|opus) fam=opus ;; *) fam=sonnet ;; esac
+  current="$(bash "$REPO/scripts/lib/supported-models.sh" list --current --family "$fam" 2>/dev/null)" && [ -n "$current" ] ||
+    usage "cannot verify --model $MODEL: the supported-model list cannot be read or names no current $fam model"
+  current="${current%%$'\n'*}"
+  resolved="$(bash "$REPO/scripts/lib/supported-models.sh" resolve --model "$MODEL" 2>/dev/null)" || resolved=""
+  if [ "$resolved" = "$current" ] && { [ "$MODEL" = "$current" ] || [ "$MODEL" = "$fam" ]; }; then return 0; fi
+  usage "refusing --model $MODEL: it is not the current $fam model of the supported-model list. The current $fam model is $current"
+}
+
 case "$PROVIDER:$MODEL" in
-  anthropic:claude-opus-*|anthropic:claude-sonnet-*|anthropic:opus|anthropic:sonnet) ;;
+  anthropic:claude-opus-*|anthropic:claude-sonnet-*|anthropic:opus|anthropic:sonnet) anthropic_model_current ;;
   openai:gpt-6.2-sol|gemini:gemini-4-carbon)
     LANES_PROVIDER=codex
     [ "$PROVIDER" = openai ] || LANES_PROVIDER=antigravity

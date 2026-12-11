@@ -433,6 +433,61 @@ test('argument policy: model tier, budget ceiling, question file and head are re
   assert.equal(noModel.status, 2);
 });
 
+const SUPPORTED = JSON.parse(readFileSync(join(HERE, '..', 'models', 'supported-models.json'), 'utf8'));
+const currentId = (family) => SUPPORTED.models.find((m) => m.family === family && m.status === 'current').id;
+const withModel = (f, model) => f.args.map((a, i) => (f.args[i - 1] === '--model' ? model : a));
+
+test('a retired or unlisted Anthropic model exits 2 naming the current one, and no call is made', () => {
+  const f = fixture();
+  const cases = [['claude-opus-4-6', 'opus'], ['claude-opus-4-1', 'opus'], ['claude-opus-9-9', 'opus'], ['claude-sonnet-4-5', 'sonnet'],
+    ['claude-opus-5-5-20250101', 'opus']];
+  for (const [model, family] of cases) {
+    const r = f.run(withModel(f, model));
+    assert.equal(r.status, 2, `${model}: ${r.stderr}`);
+    assert.match(r.stderr, new RegExp(`The current ${family} model is ${currentId(family)}`), model);
+    assert.equal(r.art, null, model);
+  }
+  assert.equal(f.called(), false);
+});
+
+test('a current Anthropic id and the opus and sonnet aliases pass model validation and reach the call', () => {
+  for (const [model, want] of [['claude-opus-5-5', currentId('opus')], ['claude-sonnet-5-5', currentId('sonnet')],
+    ['opus', currentId('opus')], ['sonnet', currentId('sonnet')]]) {
+    const f = fixture();
+    const r = f.run(withModel(f, model));
+    assert.equal(r.status, 0, `${model}: ${r.stderr}`);
+    assert.equal(f.called(), true, model);
+    assert.match(readFileSync(f.p.env, 'utf8'), new RegExp(`--model ${model}( |$)`), want);
+  }
+});
+
+test('the current model named in the refusal comes from the supported-model list, not from the bridge', () => {
+  const f = fixture();
+  const list = JSON.parse(JSON.stringify(SUPPORTED));
+  const opus = list.models.find((m) => m.family === 'opus' && m.status === 'current');
+  opus.id = 'claude-opus-9-9';
+  opus.version = '9.9';
+  delete opus.provider_slugs;
+  list.family_defaults.opus = 'claude-opus-9-9';
+  const file = join(f.dir, 'supported-models.json');
+  writeFileSync(file, JSON.stringify(list));
+  const old = f.run(withModel(f, 'claude-opus-5-5'), { SUPPORTED_MODELS_FILE: file });
+  assert.equal(old.status, 2, old.stderr);
+  assert.match(old.stderr, /The current opus model is claude-opus-9-9/);
+  assert.equal(f.called(), false);
+  const next = f.run(withModel(f, 'claude-opus-9-9'), { SUPPORTED_MODELS_FILE: file });
+  assert.equal(next.status, 0, next.stderr);
+  assert.equal(f.called(), true);
+});
+
+test('an unreadable supported-model list fails closed with exit 2 before any call', () => {
+  const f = fixture();
+  const r = f.run(f.args, { SUPPORTED_MODELS_FILE: join(f.dir, 'missing.json'), SUPPORTED_MODEL_OK: '1' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /cannot verify --model claude-opus-5-5/);
+  assert.equal(f.called(), false);
+});
+
 const registry = loadLanesRegistry();
 const judgeEligible = (lane, entry) => !(entry.denied_kinds ?? []).includes('judge')
   && (!entry.allowed_kinds || entry.allowed_kinds.includes('judge'))
