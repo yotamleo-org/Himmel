@@ -206,8 +206,6 @@
 #     LAUNCH HANDOFF above); nothing was swept and nothing was launched.
 
 set -euo pipefail
-# shellcheck source=../lib/flock.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/flock.sh" || exit 2
 
 usage() {
   cat <<'EOF'
@@ -308,6 +306,10 @@ resolve_repo() {
 }
 
 REPO=$(resolve_repo)
+flock_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/flock.sh"
+[ -r "$flock_lib" ] || flock_lib="$REPO/scripts/lib/flock.sh"
+# shellcheck source=../lib/flock.sh
+. "$flock_lib" || exit 2
 BRIDGE_DIR="$REPO/scripts/telegram"
 LOG="$HOME/.claude/channels/telegram/supervisor.log"
 

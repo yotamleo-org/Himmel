@@ -1370,7 +1370,7 @@ OWN="$D/own"
 lg init -q -b main "$OWN" || exit 1
 mkdir -p "$OWN/scripts/lib" "$OWN/scripts/handover/chief-kit" "$OWN/scripts/ci"
 cp "$GO_GATE_SRC" "$OWN/scripts/lib/go-gate.sh"
-for f in git-clean.sh load-dotenv.sh user-slug.sh handover-path.sh version-bump-only.sh; do cp "$REAL/scripts/lib/$f" "$OWN/scripts/lib/$f"; done
+for f in git-clean.sh load-dotenv.sh user-slug.sh handover-path.sh version-bump-only.sh flock.sh; do cp "$REAL/scripts/lib/$f" "$OWN/scripts/lib/$f"; done
 cp "$REAL/scripts/handover/chief-kit/delta-class.sh" "$OWN/scripts/handover/chief-kit/delta-class.sh"
 printf '^trusted/\n' > "$OWN/scripts/ci/ci-trust-paths.txt"
 printf 'base\n' > "$OWN/app.sh"
