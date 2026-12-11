@@ -1440,7 +1440,7 @@ if command -v git >/dev/null 2>&1; then
       QMD_FORK_REPO="file://$pr/origin" QMD_FORK_REF="$1" QMD_FORK_DIR="$pr_fork" \
       bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_install; echo "RC=$?"' 2>&1
   }
-  unpushed() { git -C "$pr_fork" log HEAD --branches --not --remotes --format=%H; }
+  unpushed() { git -C "$pr_fork" log HEAD --branches --not --remotes --format=%H || echo git-log-failed; }
 
   bare="$pr/bare"; git init -q "$bare"
   git -C "$bare" remote add origin "file://$pr/origin"

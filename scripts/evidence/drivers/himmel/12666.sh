@@ -20,7 +20,8 @@ g init -q "$fork"
 g -C "$fork" remote add origin "file://$WORK/origin"
 g -C "$fork" fetch -q --depth 1 origin "$pin"
 g -C "$fork" checkout -q "$pin"
-if [ "$(git -C "$fork" rev-parse HEAD 2>/dev/null)" != "$pin" ]; then
+landed="$(git -C "$fork" rev-parse --verify "HEAD^{commit}" 2>/dev/null)" || landed=""
+if [ -z "$landed" ] || [ "$landed" != "$pin" ]; then
     echo "EVIDENCE-CLAIM fails: the shallow pinned checkout did not land on the pinned commit"
     exit 1
 fi
@@ -33,7 +34,7 @@ else
     echo "   _qmd_record_pin_ref is not defined in qmd-bin.sh"
 fi
 
-unpushed() { git -C "$1" log HEAD --branches --not --remotes --format=%h; }
+unpushed() { git -C "$1" log HEAD --branches --not --remotes --format=%h || echo git-log-failed; }
 echo "1. pinned fork as the uninstall guard reads it (git log HEAD --branches --not --remotes)"
 left="$(unpushed "$fork")"
 echo "   unpushed commits: ${left:-none}"
