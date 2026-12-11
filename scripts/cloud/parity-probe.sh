@@ -28,7 +28,7 @@ case "${1:-}" in
 esac
 
 ROOT="${HIMMEL_CLOUD_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
-TMO=""; command -v timeout >/dev/null 2>&1 && TMO=timeout
+TMO=""; command -v timeout >/dev/null 2>&1 && TMO='timeout'
 bounded() { if [ -n "$TMO" ]; then "$TMO" "$@"; else shift; "$@"; fi; }
 have() { command -v "$1" >/dev/null 2>&1; }
 row() { printf '%s\t%s\n' "$1" "$2"; }

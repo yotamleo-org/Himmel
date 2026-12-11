@@ -6,7 +6,6 @@ import base64
 import contextlib
 import copy
 import datetime
-import fcntl
 import http.client
 import json
 import math
@@ -27,10 +26,17 @@ import urllib.parse
 import urllib.request
 import uuid
 
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
 DEFAULT_COLAB_MCP_URL = "https://colaboratory.googleapis.com/mcp"
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
 TOKEN_TTL_SECONDS = 2400
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024
+MAX_SSE_MESSAGES = 100_000
+_RAW_METHODS = frozenset({"initialize", "ping", "tools/list", "tools/call"})
 
 _OAUTH_TOKEN_RE = re.compile(r"ya29\.[A-Za-z0-9._-]+")
 _BEARER_HEADER_RE = re.compile(r"(Authorization\s*:\s*Bearer\s+)\S+", re.IGNORECASE)
@@ -165,6 +171,8 @@ def _load_state_entries(state_file):
 def _journal_lock(state_file):
     parent = os.path.dirname(os.path.abspath(state_file))
     os.makedirs(parent, exist_ok=True)
+    if fcntl is None:
+        raise ColabMcpError("the runtime journal needs POSIX file locking (fcntl), which this platform lacks")
     with open(state_file + ".lock", "a", encoding="utf-8") as lock_fh:
         fcntl.flock(lock_fh, fcntl.LOCK_EX)
         try:
@@ -320,6 +328,8 @@ def stream_sse_messages(byte_stream, on_message=None, until_id=None):
         parsed = json.loads(joined)
         batch = parsed if isinstance(parsed, list) else [parsed]
         for item in batch:
+            if len(messages) >= MAX_SSE_MESSAGES:
+                raise ColabMcpError(f"Colab MCP response exceeds {MAX_SSE_MESSAGES} messages")
             messages.append(item)
             if on_message is not None:
                 on_message(item)
@@ -931,8 +941,11 @@ class ColabRuntimeSession:
 
         Each notification the runtime streams counts as progress. A job that stays silent past the
         stall window, or runs past hard_cap_s, raises ColabJobStalledError; the caller still owns
-        teardown, so delete_runtime runs as for any other failure.
+        teardown, so delete_runtime runs as for any other failure. heartbeat_path names a runtime
+        file the job touches while it lives; its changing mtime also counts as progress, so a job
+        that prints nothing but keeps touching the file is not killed.
         """
+        heartbeat_path = watch_kw.pop("heartbeat_path", None)
         allowed = {"warn_after_s", "stall_abort_s", "poll_s", "clock", "sleep", "warn", "hard_cap_s"}
         if set(watch_kw) - allowed:
             raise TypeError(f"unknown progress option(s): {sorted(set(watch_kw) - allowed)}")
@@ -940,8 +953,11 @@ class ColabRuntimeSession:
         outcome = {}
         output_events = [0]
         finished = threading.Event()
+        cancelled = threading.Event()
 
         def count_output(_message):
+            if cancelled.is_set():
+                raise ColabJobStalledError("Colab job was cancelled by its watcher")
             output_events[0] += 1
 
         def run():
@@ -954,7 +970,23 @@ class ColabRuntimeSession:
 
         threading.Thread(target=run, daemon=True).start()  # t13b-ok: one worker per job, ends with the job
         watch_kw.setdefault("sleep", finished.wait)
-        watch_job_progress(lambda: (finished.is_set(), output_events[0]), **watch_kw)
+        try:
+            last_mtime = [None]
+
+            def probe():
+                if finished.is_set():
+                    return True, None
+                if heartbeat_path:
+                    try:
+                        last_mtime[0] = self.remote_mtime(heartbeat_path) or last_mtime[0]
+                    except ColabMcpError:
+                        pass
+                return False, (output_events[0], last_mtime[0])
+
+            watch_job_progress(probe, **watch_kw)
+        except BaseException:
+            cancelled.set()
+            raise
         if "error" in outcome:
             raise outcome["error"]
         return outcome["result"]
@@ -989,6 +1021,40 @@ class ColabRuntimeSession:
             if not fresh or fresh == stale:
                 raise
         return op()
+
+    def remote_mtime(self, remote_rel_path, timeout_s=30):
+        """last_modified of /<remote_rel_path> from the Jupyter Contents API; None if it does not exist yet.
+
+        Reads metadata only, so it works while the kernel is busy running the job.
+        """
+        return self._proxy_call(lambda: self._remote_mtime_once(remote_rel_path, timeout_s))
+
+    def _remote_mtime_once(self, remote_rel_path, timeout_s):
+        rel = _quote_jupyter_path(remote_rel_path.lstrip("/"))
+        base_url, proxy_tok = self._get_proxy_connection()
+        req = urllib.request.Request(
+            f"{base_url}/api/contents/{rel}?content=0",
+            headers={"X-Colab-Runtime-Proxy-Token": proxy_tok},
+            method="GET",
+        )
+        try:
+            with _NO_REDIRECT_OPENER.open(req, timeout=timeout_s) as resp:
+                raw = resp.read(MAX_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_RESPONSE_BYTES:
+                raise ColabMcpError(f"heartbeat probe response exceeds {MAX_RESPONSE_BYTES} bytes")
+            body = json.loads(raw)
+        except urllib.error.HTTPError as exc:
+            detail = ""
+            try:
+                detail = exc.read(4096).decode("utf-8", errors="replace")
+            finally:
+                exc.close()
+            if exc.code == 404:
+                return None
+            raise ColabMcpHttpError(exc.code, redact_secrets(detail, extra_tokens=(proxy_tok,))) from None
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            raise ColabMcpError(f"heartbeat probe failed: {redact_secrets(exc, extra_tokens=(proxy_tok,))}") from None
+        return body.get("last_modified") if isinstance(body, dict) else None
 
     def upload_bytes(self, remote_rel_path, data_bytes, timeout_s=300):
         """Upload bytes to /<remote_rel_path> on the Colab runtime via Jupyter Contents REST API."""
@@ -1099,7 +1165,10 @@ class ColabRuntimeSession:
         )
         try:
             with _NO_REDIRECT_OPENER.open(req, timeout=timeout_s) as resp:
-                return b"".join(iter(lambda: resp.read(1024 * 1024), b""))
+                data = resp.read(MAX_RESPONSE_BYTES + 1)
+                if len(data) > MAX_RESPONSE_BYTES:
+                    raise ColabMcpError(f"Colab runtime download exceeds {MAX_RESPONSE_BYTES} bytes")
+                return data
         except urllib.error.HTTPError as exc:
             detail = ""
             try:
@@ -1447,6 +1516,17 @@ def run_bounded_inference(
     return report
 
 
+def _refused_raw_method(payload):
+    for item in payload if isinstance(payload, list) else [payload]:
+        method = item.get("method") if isinstance(item, dict) else None
+        if not isinstance(method, str) or method in _RAW_METHODS:
+            continue
+        if method.startswith("notifications/") and "id" not in item:
+            continue
+        return method
+    return None
+
+
 def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):
     """Bridge newline-delimited MCP JSON-RPC stdio traffic to Colab HTTP/SSE MCP."""
     in_stream = stdin if stdin is not None else sys.stdin
@@ -1469,6 +1549,14 @@ def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):
             continue
 
         req_id = req_obj.get("id") if isinstance(req_obj, dict) else None
+        refused = _refused_raw_method(req_obj)
+        if refused is not None:
+            err_stream.write(f"colab-mcp-stdio: refused method {refused!r}\n")
+            err_stream.flush()
+            for item in req_obj if isinstance(req_obj, list) else [req_obj]:
+                if isinstance(item, dict) and item.get("id") is not None:
+                    emit({"jsonrpc": "2.0", "id": item["id"], "error": {"code": -32601, "message": f"method not allowed: {refused}"}})
+            continue
         answered = []
 
         def emit_tracked(obj, _rid=req_id, _answered=answered):

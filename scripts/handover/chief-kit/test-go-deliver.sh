@@ -191,6 +191,7 @@ check "GD16: an unreadable --doc never falls back to HIMMEL_BUS_NAME" "$(line33 
 
 LT33="$D33/libtree"; mkdir -p "$LT33/scripts/handover/chief-kit"
 git init -q "$LT33"
+ln -s "$ANCHOR33/marketplace" "$LT33/marketplace"
 for e in "$ANCHOR33"/scripts/*; do [ "${e##*/}" = handover ] || ln -s "$e" "$LT33/scripts/${e##*/}"; done
 for e in "$ANCHOR33"/scripts/handover/*; do [ "${e##*/}" = chief-kit ] || ln -s "$e" "$LT33/scripts/handover/${e##*/}"; done
 for e in "$ANCHOR33"/scripts/handover/chief-kit/*; do [ "${e##*/}" = go-deliver.sh ] || ln -s "$e" "$LT33/scripts/handover/chief-kit/${e##*/}"; done

@@ -1,8 +1,8 @@
 // scripts/lanes/tests/cloud-route.test.mjs
 // Fixture tickets + stubbed Jira/gh: no live calls, no real bucket.
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, mkdirSync, readdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -271,8 +271,12 @@ function stub(dir, name, body) {
   return p;
 }
 
+const setupDirs = [];
+after(() => { for (const d of setupDirs) rmSync(d, { recursive: true, force: true }); });
+
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'cloud-route-'));
+  setupDirs.push(dir);
   const bucket = join(dir, 'bucket');
   spawnSync('mkdir', ['-p', bucket]);
   const jira = stub(dir, 'jira', `

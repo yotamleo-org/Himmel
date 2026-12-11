@@ -165,6 +165,9 @@ case "${1:-}" in
             echo "Embedded 457 chunks from 81 documents in 22s"
             exit 0
         fi
+        if [ -e "$STATE/tiered" ]; then echo "All eligible content hashes already have embeddings."; exit 0; fi
+        if [ -e "$STATE/tiered-zero" ]; then echo "0 eligible hashes need vectors"; exit 0; fi
+        if [ -e "$STATE/tiered-pending" ]; then echo "10 eligible hashes need vectors"; exit 0; fi
         echo "All content hashes already have embeddings."
         ;;
     cleanup)
@@ -1257,5 +1260,58 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --index ../evil 2>&1) || rc=$?
 assert_rc "--index ../evil rc 1" 1 "$rc"
 rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --index= 2>&1) || rc=$?
 assert_rc "--index= with an empty name rc 1, never the default index" 1 "$rc"
+
+echo "TEST: tiered eligible-hash completeness is verified complete and stamps the named index"
+for flag in tiered tiered-zero; do
+    reset_state; : > "$STATE/$flag"
+    rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --index gmail 2>&1) || rc=$?
+    assert_rc "$flag sentinel rc 0" 0 "$rc"
+    assert_contains "$flag writes the gmail refresh stamp" "gmail.refresh-stamp" "$(ls "$HOME/.cache/qmd" 2>/dev/null)"
+    assert_contains "$flag writes the gmail reindex state" "gmail.reindex-state" "$(ls "$HOME/.cache/qmd" 2>/dev/null)"
+    rm -rf "$HOME/.cache/qmd"
+done
+
+echo "TEST: eligible hashes still pending is not complete (rc 5, no stamp)"
+reset_state; : > "$STATE/tiered-pending"
+rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --index gmail 2>&1) || rc=$?
+assert_rc "pending eligible hashes rc 5" 5 "$rc"
+assert_contains "pending eligible hashes named" "eligible hashes still need vectors" "$out"
+assert_not_contains "no gmail stamp" "gmail.refresh-stamp" "$(ls "$HOME/.cache/qmd" 2>/dev/null)"
+rm -rf "$HOME/.cache/qmd"
+
+echo "TEST: an active maintenance marker refuses rc 10 before any qmd call and keeps the existing stamp"
+for kind in lock beside; do
+    reset_state
+    mkdir -p "$HOME/.cache/qmd"
+    printf 'old-stamp\n' >"$HOME/.cache/qmd/gmail.refresh-stamp"
+    printf 'old-state\n' >"$HOME/.cache/qmd/gmail.reindex-state"
+    if [ "$kind" = lock ]; then : >"$HOME/.cache/qmd/.maintenance.lock.marker"; else : >"$HOME/.cache/qmd/.maintenance.marker"; fi
+    rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --index gmail 2>&1) || rc=$?
+    assert_rc "$kind marker rc 10" 10 "$rc"
+    assert_contains "$kind marker is named" "maintenance active" "$out"
+    assert_eq_empty "$kind marker: qmd never invoked" "$(calls)"
+    assert_contains "$kind marker: stamp kept" "old-stamp" "$(cat "$HOME/.cache/qmd/gmail.refresh-stamp")"
+    assert_contains "$kind marker: state kept" "old-state" "$(cat "$HOME/.cache/qmd/gmail.reindex-state")"
+    rm -rf "$HOME/.cache/qmd"
+done
+
+echo "TEST: a symlinked index DB is refused by the marker beside its canonical path"
+reset_state
+mkdir -p "$HOME/.cache/qmd" "$TMP_ROOT/real"
+: >"$TMP_ROOT/real/gmail.sqlite"; : >"$TMP_ROOT/real/.maintenance.marker"
+ln -s "$TMP_ROOT/real/gmail.sqlite" "$HOME/.cache/qmd/gmail.sqlite"
+rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --index gmail 2>&1) || rc=$?
+assert_rc "canonical-path marker rc 10" 10 "$rc"
+assert_eq_empty "canonical-path marker: qmd never invoked" "$(calls)"
+rm -rf "$HOME/.cache/qmd" "$TMP_ROOT/real"
+
+echo "TEST: a remote model in the env is refused rc 10 for gmail and salus before any qmd call"
+for ix in gmail salus; do
+    reset_state
+    rc=0; out=$(QMD_EMBED_MODEL='OpenAI:jina-embeddings-v3' bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --index "$ix" 2>&1) || rc=$?
+    assert_rc "$ix remote env model rc 10" 10 "$rc"
+    assert_eq_empty "$ix remote env model: qmd never invoked" "$(calls)"
+done
+rm -rf "$HOME/.cache/qmd"
 
 summary

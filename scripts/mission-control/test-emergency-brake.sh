@@ -1549,7 +1549,8 @@ def row_eb5():
                 rcs.append(e.gate("launch"))
         th = threading.Thread(target=loop)
         th.start()
-        for i in range(100):
+        combos, rounds = 4, 6
+        for i in range(combos * rounds):
             e.soft(bool(i % 2), bool((i // 2) % 2))
             e.lift()
         stop.set()

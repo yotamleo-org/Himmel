@@ -934,6 +934,34 @@ class TestExportCrTrainingData(unittest.TestCase):
                     self.mod.export_dataset(self.repo, ledger, key, self.kf_path,
                                             os.path.join(self.root, f"key-out-{label}"), run_gitleaks=False)
 
+    def test_a_malformed_canary_fails_even_when_other_exclusions_exist(self):
+        ledger = self._write_ledger("canary-ledger.jsonl", [])
+        for label, canary in (("object", {"x": 1}), ("blank", "  "), ("number", 7)):
+            path = os.path.join(self.root, f"canary-{label}.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"canary": canary, "cases": {"c1": {"base": "a" * 40}}}, fh)
+            with self.subTest(canary=label):
+                with self.assertRaisesRegex(self.mod.ExportError, "canary"):
+                    self.mod.export_dataset(self.repo, ledger, path, self.kf_path,
+                                            os.path.join(self.root, f"canary-out-{label}"), run_gitleaks=False)
+
+    def test_amend_order_follows_the_instant_not_the_timestamp_text(self):
+        later_utc = "later instant: operator must not pass the strict policy check at all"
+        earlier_offset = "earlier instant: widening the role grants unintended privilege everywhere"
+        ledger = self._write_ledger("offset-ledger.jsonl", [
+            self._finding("codex-1", "The guard allows the operator role despite strict policy.",
+                          ts="2026-10-01T07:00:00Z"),
+            {"kind": "amend", "ts": "2026-10-01T09:00:00Z", "target_head": self.commits[0][0],
+             "finding_id": "codex-1", "set": {"reason": later_utc}},
+            {"kind": "amend", "ts": "2026-10-01T10:00:00+02:00", "target_head": self.commits[0][0],
+             "finding_id": "codex-1", "set": {"reason": earlier_offset}},
+        ])
+        out_dir = os.path.join(self.root, "offset-out")
+        with self.assertRaisesRegex(self.mod.ExportError, "secret scan unavailable"):
+            self.mod.export_dataset(self.repo, ledger, self.seeds_path, self.kf_path, out_dir,
+                                    run_gitleaks=False)
+        self.assertEqual([r["reason"] for r in self._local_rows(out_dir)], [later_utc])
+
     def test_fixture_lines_in_surrounding_context_are_excluded(self):
         bench = os.path.join(self.root, "context-bench")
         os.makedirs(os.path.join(bench, "key"))
@@ -1055,7 +1083,7 @@ class TestExportCrTrainingData(unittest.TestCase):
         os.chmod(hook, 0o755)
         gitconfig = os.path.join(self.root, "host-gitconfig")
         with open(gitconfig, "w", encoding="utf-8") as fh:
-            quoted = '"' + hooks.replace("\\", "\\\\").replace('"', '\\"') + '"'
+            quoted = '"' + hooks.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
             fh.write("[core]\n\thooksPath = " + quoted + "\n")
         with open(os.path.join(self.repo, "isolation.txt"), "w", encoding="utf-8") as fh:
             fh.write("x\n")
