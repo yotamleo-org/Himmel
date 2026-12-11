@@ -17,6 +17,7 @@ if [ ! -f "$GATE" ]; then
 fi
 
 TMPBASE="${TMPDIR:-$HOME/himmel_tmp}"
+TMPBASE="${TMPBASE%/}"
 mkdir -p "$TMPBASE" || { echo "cannot make $TMPBASE" >&2; exit 1; }
 T="$(mktemp -d "$TMPBASE/no-tmp-literal.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
@@ -137,7 +138,7 @@ cp "$GATE" "$T/dirlist/"
 OUT="$(cd "$R" && bash "$T/dirlist/check-no-tmp-literal.sh" --range HEAD~1 2>&1)"; RC=$?
 probe="$(awk 'BEGIN { print (getline x < "/") }' 2>/dev/null)"; probe_rc=$?
 if [ "$probe_rc" -ne 0 ]; then
-    fail "the awk directory-read probe itself failed (rc=$probe_rc)"
+    if [ "$RC" -eq 2 ] && has "awk failed (rc=$probe_rc)"; then pass "an awk that aborts on a directory read fails the gate closed, rc 2"; else fail "awk aborts on a directory (rc=$probe_rc) -> gate rc=$RC: $OUT"; fi
 elif [ "$probe" = "-1" ]; then
     if [ "$RC" -eq 2 ] && has "allow list $T/dirlist/no-tmp-literal-allow.tsv cannot be read"; then pass "an allow list awk cannot read fails closed with its name"; else fail "awk read error -> rc=$RC: $OUT"; fi
 else

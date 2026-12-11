@@ -1179,10 +1179,16 @@ PH
 { echo '{"type":"custom-title","customTitle":"ACME-9949-N9-un"}'; arow $CUN 2026-11-04T10:00:00.000Z u1 claude-opus-4-1 10 1 100 0 0; } > "$CL/projects/slug/$CUN.jsonl"
 { arow $CNO 2026-11-04T10:00:00.000Z n1 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CNO.jsonl"
 m1touch "$CL/projects"
-cl_before="$(find "$CL/projects" -printf '%p %y %s %T@\n' | sort | cksum)"
+tree_fp() { python3 -I -c 'import os, stat, sys
+for d, ds, fs in os.walk(sys.argv[1]):
+    for n in ds + fs:
+        p = os.path.join(d, n)
+        s = os.lstat(p)
+        print(p, stat.S_IFMT(s.st_mode), s.st_size, s.st_mtime_ns)' "$1" | sort | cksum; }
+cl_before="$(tree_fp "$CL/projects")"
 rc=0; m1run "$CL/store" "$CL/projects" || rc=$?
 check "classes: the run on the input root exits 0" "0" "$rc"
-check "input root: nothing under the input root was created, changed or removed" "$cl_before" "$(find "$CL/projects" -printf '%p %y %s %T@\n' | sort | cksum)"
+check "input root: nothing under the input root was created, changed or removed" "$cl_before" "$(tree_fp "$CL/projects")"
 check "input root: the rows and the states the run wrote are in the store" "yes" \
   "$([ -s "$CL/store/records.jsonl" ] && [ -d "$CL/store/phase-cost-state" ] && echo yes || echo no)"
 check "classes: a judge-ro subagent is the judge phase, counted" "judge/judge/counted/1" "$(m1cls "$CL/store" agent-jr)"

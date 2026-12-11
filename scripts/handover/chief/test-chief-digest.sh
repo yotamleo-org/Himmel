@@ -195,7 +195,7 @@ bash "$fixture_repo/scripts/handover/chief-kit/owe.sh" close --bucket "$owed_buc
 owed() { owed_read "$owed_digest" "" "$@"; }
 owed_view="$(owed 2>&1)"
 check "4 live additions and closures show after handoff" \
-    "$(printf '%s\n' "$owed_view" | awk '/^o[0-9]+ / {print $1}' | sort | paste -sd,)" "o1,o2,o3,o4,o6"
+    "$(printf '%s\n' "$owed_view" | awk '/^o[0-9]+ / {print $1}' | sort | paste -sd, -)" "o1,o2,o3,o4,o6"
 check "4 new open row is marked" "$(printf '%s\n' "$owed_view" | grep -c '^o6 .*new/changed.*operator.*next-step')" "1"
 check "4 change filter isolates the new obligation" "$(owed --changed | awk '/^o[0-9]+ / {print $1}')" "o6"
 check "4 true operator, chief, and unknown actors are explicit" \
