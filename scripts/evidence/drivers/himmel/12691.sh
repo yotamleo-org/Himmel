@@ -4,7 +4,7 @@
 # not-shown: macOS
 set -u
 
-if [ ! -f scripts/api-lane/judge-call.sh ] || [ ! -f scripts/models/supported-models.json ]; then
+if [ ! -f scripts/api-lane/judge-call.sh ] || [ ! -f scripts/lib/supported-models.sh ]; then
     echo "EVIDENCE-CLAIM fails: judge-call.sh or the supported-model list is absent at this commit"
     exit 1
 fi
