@@ -103,7 +103,10 @@ step "Register auto-arm-on-cap PreToolUse hook"
     fail_nonfatal "register auto-arm hook"
   else
     REG_ARGS=("$SETTINGS" "bash \"$ARM_HOOK\"")
-    [ "${MACOS_ASSUME_YES:-0}" = "1" ] && REG_ARGS+=("--assume-yes")
+    if [ "${MACOS_ASSUME_YES:-0}" = "1" ] || [ ! -t 0 ]; then
+      [ -t 0 ] || echo "  no terminal on stdin — taking the prompt's default (register)."
+      REG_ARGS+=("--assume-yes")
+    fi
     bash "$HIMMEL_PATH/scripts/lib/register-auto-arm-hook.sh" "${REG_ARGS[@]}"
   fi
 } || fail_nonfatal "register auto-arm hook"
@@ -138,7 +141,12 @@ step "Seed operator leak denylist (private tooling — skipped if absent)"
 
 step "Hand off to the himmelctl install wizard (cadences, plugins, hooks)"
 {
-  HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" --default-scope user
+  if [ ! -t 0 ] && [ "${HIMMELCTL_INTERACTIVE:-}" != "1" ]; then
+    echo "  skipped: no terminal on stdin, and the wizard needs one (or --from-profile)."
+    echo "  Run it later from a terminal: node \"$HIMMEL_PATH/scripts/himmelctl/bin.js\" install --default-scope user"
+  else
+    HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" --default-scope user
+  fi
 } || fail_nonfatal "himmelctl install wizard hand-off"
 
 echo ""

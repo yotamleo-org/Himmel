@@ -42,6 +42,14 @@ done
 mkdir -p "$HOME/.local/bin"
 export PATH="$HOME/.local/bin:$PATH"
 
+setup_shell_rc() {
+  case "$(basename "${SHELL:-}")" in
+    zsh) echo ~/.zshrc ;;
+    bash) echo ~/.bashrc ;;
+    *) echo "your shell's startup file" ;;
+  esac
+}
+
 echo "==> himmel setup"
 echo ""
 
@@ -59,7 +67,7 @@ if [ "${#_missing[@]}" -gt 0 ]; then
   if [ -x "$HOME/.bun/bin/bun" ] && ! command -v bun >/dev/null 2>&1; then
     PATH="$HOME/.bun/bin:$PATH"; export PATH
     echo "  bun installed to ~/.bun/bin — add it to PATH permanently:"
-    echo "    echo 'export PATH=\"\$HOME/.bun/bin:\$PATH\"' >> ~/.zshrc   # or ~/.bashrc"
+    echo "    echo 'export PATH=\"\$HOME/.bun/bin:\$PATH\"' >> $(setup_shell_rc)"
   fi
   _still=()
   for _tool in "${_missing[@]}"; do
@@ -335,7 +343,7 @@ echo "      then start your first loop with /worktree."
 echo ""
 echo "Quick checks:"
 echo "  - Ensure ~/.local/bin is on PATH (uv, jira, pre-commit land there)."
-echo "    If 'jira'/'pre-commit' is not found in a fresh shell, add to ~/.bashrc:"
+echo "    If 'jira'/'pre-commit' is not found in a fresh shell, add to $(setup_shell_rc):"
 echo "        export PATH=\"\$HOME/.local/bin:\$PATH\""
 echo "  - pre-commit run --all-files   # all hooks green"
 echo "  - qmd status                   # qmd index registered (Windows: scripts/lib/qmd-bin.sh)"

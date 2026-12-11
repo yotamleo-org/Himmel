@@ -3402,8 +3402,12 @@ class TestTartVM(unittest.TestCase):
     def test_missing_tart_is_a_clear_error(self):
         with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}), \
              mock.patch.object(vmsdk.os, "access", return_value=False):
-            with self.assertRaisesRegex(vmsdk.VMError, "tart not found"):
+            with self.assertRaisesRegex(vmsdk.VMError, "tart not found") as cm:
                 self.vm.up()
+        hint = str(cm.exception)
+        self.assertIn("brew trust --formula openai/tools/softnet", hint)
+        self.assertIn("brew install openai/tools/tart", hint)
+        self.assertNotIn("cirruslabs", hint)
 
 
 if __name__ == "__main__":
