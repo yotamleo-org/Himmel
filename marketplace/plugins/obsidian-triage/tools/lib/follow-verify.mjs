@@ -1,23 +1,6 @@
 #!/usr/bin/env node
-// follow-verify.mjs — X-follow-list scorer: claim
-// extraction + gh-api resource evidence + claim verification. Pure —
-// takes injected `ghFn`/`headFn` deps, no network calls of its own.
-//
-// Dependency contract (real impls live with the caller, e.g. Task 5's
-// gather subcommand):
-//   ghFn(argsArray) — calls `gh api <path>` (spawnSync under the hood)
-//     and returns the already-JSON-parsed response (array or object).
-//     Tests stub it directly with fixture data/errors.
-//   headFn(url) — issues an HTTP HEAD request and returns the numeric
-//     status code. Tests stub it directly.
-//
-// `verifyClaims` cross-checks self-reported claims against hard evidence
-// ("grounded, not trusting"): repo claims via `ghFn` existence + owner
-// match, course/url claims via `headFn` 2xx, follower claims gated on
-// `accountSource.spike_result` (Task 0: "A" = a confirmed account-level
-// source exists, so a mismatch is a real contradiction; "B" = no such
-// source, so follower claims can only ever be `unverified`, never
-// `contradicted` — we don't have hard evidence to contradict them with).
+// follow-verify.mjs — X-follow-list scorer: claim extraction, gh-api resource
+// evidence and claim verification. Pure — takes injected `ghFn`/`headFn` deps.
 
 const GITHUB_URL_RE = /github\.com\/[A-Za-z0-9_.\/-]+/gi;
 const REPO_WORD_RE = /\brepos?\b/gi;
