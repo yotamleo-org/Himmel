@@ -1634,8 +1634,11 @@ $(core_key "$core_k")"
 fi
 
 ev_decide() {
-    local key="$1" md="$2" ev_proof out rc=0 last
-    ev_proof=$(node "$ev_cli" --draft "$md" --sections Proof 2>/dev/null | jq -r '.Proof // ""' 2>/dev/null) || { echo "FAIL unread ($key: cannot read the Proof section of its jira mirror)"; return 0; }  # swallow-ok: an unreadable mirror is the FAIL row printed here
+    local key="$1" md="$2" ev_json ev_proof out rc=0 last
+    if ! ev_json=$(node "$ev_cli" --draft "$md" --sections Proof) || ! ev_proof=$(printf '%s' "$ev_json" | jq -er '.Proof'); then
+        echo "FAIL unread ($key: cannot read the Proof section of its jira mirror)"
+        return 0
+    fi
     out=$(bash "$ev_req" decide --proof <(printf '%s\n' "$ev_proof") --changed <(printf '%s\n' "$ev_changed") 2>&1) || rc=$?
     last=$(printf '%s\n' "$out" | awk 'NF { l = $0 } END { print l }')
     if [ "$rc" -ne 0 ]; then
@@ -1656,7 +1659,7 @@ ev_read_comments() {
             [ -s "${_RCD_REFUSED:-/dev/null}" ] && exit 2
             return 1
         fi
-        n=$(printf '%s' "$page" | jq 'length' 2>/dev/null) || return 1  # swallow-ok: an unparseable page is the unread row printed by the caller
+        n=$(printf '%s' "$page" | jq 'length') || return 1
         ev_pages="$ev_pages$page
 "
         [ "$n" -ge 100 ] || break
@@ -1680,7 +1683,7 @@ if [ "$ONLY7" -eq 0 ]; then
             declare -F ticket_keys_from_title >/dev/null || exit 70
             ticket_keys_from_title "$ev_title" | tr '[:lower:]' '[:upper:]' | awk '!seen[$0]++'
         ) || ev_krc=$?
-        [ "$ev_krc" -ne 0 ] || [ -n "$ev_keys" ] || ev_krc=1  # swallow-ok: a pipeline with no key is rc 1, the no-key case below
+        [ "$ev_krc" -ne 0 ] || [ -n "$ev_keys" ] || ev_krc=1
         if [ "$ev_krc" -eq 1 ] && dep_pr_generated; then
             ev_out="PASS not required (exempt: dependency-only PR)"
         elif [ "$ev_krc" -eq 1 ]; then
@@ -1718,7 +1721,7 @@ $ev_res" ;;
                     ev_out="PASS not required ($ev_why)"
                 elif ! ev_read_comments; then
                     ev_out="FAIL unread (cannot read the PR comments)"
-                elif ! ev_json=$(printf '%s' "$ev_pages" | jq -cs '.' 2>/dev/null); then  # swallow-ok: an unparseable page list is the unread row below
+                elif ! ev_json=$(printf '%s' "$ev_pages" | jq -cs '.'); then
                     ev_out="FAIL unread (the PR comments are not JSON)"
                 else
                     ev_m_rc=0

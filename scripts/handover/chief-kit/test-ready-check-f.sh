@@ -1469,9 +1469,16 @@ contains "25 (b): an untrusted author FAILs" "$ev25_line" "[FAIL] 25. evidence: 
 STUB_FILES="docs/x.md" ev25
 check "25 (c): docs-only is exempt" "$ev25_line" "[PASS] 25. evidence: not required (exempt: docs/test/chore only)"
 check "25 (c): and no comment read" "$(ev25_reads)" "0"
+STUB_FILES="docs/x.md" STUB_RENAMES="docs/x.md scripts/x/run.sh" ev25
+contains "25 (c): a rename out of a behaviour path still needs evidence" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted"
 STUB_PR_TITLE="feat(x): [$KP-101] thing" ev25
 check "25 (d): the opt-out line passes" "$ev25_line" "[PASS] 25. evidence: not required (opt-out: macOS-only keychain path)"
 check "25 (d): and no comment read" "$(ev25_reads)" "0"
+printf '## Proof\n\nEvidence: before-after\n' > "$EV25_MIR/$KP-104.md"
+chmod 000 "$EV25_MIR/$KP-104.md"
+STUB_FILES="docs/x.md" STUB_PR_TITLE="feat(x): [$KP-104] thing" ev25
+check "25 (e): a mirror that cannot be read FAILs, never exempt" "$ev25_line" "[FAIL] 25. evidence: unread ($KP-104: cannot read the Proof section of its jira mirror)"
+chmod 600 "$EV25_MIR/$KP-104.md"
 STUB_PR_TITLE="feat(x): [$KP-198] thing" ev25
 check "25 (e): a missing mirror file FAILs" "$ev25_line" "[FAIL] 25. evidence: unread ($KP-198 jira mirror)"
 check "25 (e): and no comment read" "$(ev25_reads)" "0"
