@@ -919,7 +919,7 @@ chmod +x "$FAKE_CLAUDE"
 export FAKE_CLAUDE
 
 run_test "(27) default path probes claude over stdio: cache gains model_scoped, no curl, no credentials read, no user message" '
-  W=$(mktemp -d) || exit 1; export HOME="$W/home"; mkdir -p "$HOME/.claude" "$W/bin";
+  W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME/.claude" "$W/bin";
   printf "%s" "{\"claudeAiOauth\":{\"accessToken\":\"SECRET-TOKEN\"}}" > "$HOME/.claude/.credentials.json";
   printf "%s\n" "#!/usr/bin/env bash" "echo curl >> \"$W/curl.log\"" "exit 22" > "$W/bin/curl"; chmod +x "$W/bin/curl";
   export PATH="$W/bin:$PATH" CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=ok FAKE_LOG="$W/fake.log";
@@ -944,7 +944,7 @@ run_test "(27) default path probes claude over stdio: cache gains model_scoped, 
 
 run_test "(28) every probe failure mode -> exit 0, WARN, cache byte-identical, backoff marker written" '
   for mode in unavailable null refuse crash silent missing; do
-    W=$(mktemp -d) || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+    W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
     export CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE="$mode" CLAUDE_USAGE_PROBE_TIMEOUT_MS=700 FAKE_LOG="$W/fake.log";
     [ "$mode" = "missing" ] && export CLAUDE_USAGE_PROBE_BIN="$W/no-such-claude";
     export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; unset USAGE_OAUTH_CMD;
@@ -961,7 +961,7 @@ run_test "(28) every probe failure mode -> exit 0, WARN, cache byte-identical, b
 '
 
 run_test "(28b) backoff skips the probe, FORCE_REFRESH bypasses it, a success clears the marker" '
-  W=$(mktemp -d) || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=null FAKE_LOG="$W/fake.log";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; unset USAGE_OAUTH_CMD;
   printf "%s" "{\"five_hour\":{\"utilization\":5},\"seven_day\":{\"utilization\":6},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
@@ -981,7 +981,7 @@ run_test "(28b) backoff skips the probe, FORCE_REFRESH bypasses it, a success cl
 '
 
 run_test "(28c) a non-JSON line from the CLI is skipped; CLAUDE_BIN is the fallback binary" '
-  W=$(mktemp -d) || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   unset CLAUDE_USAGE_PROBE_BIN; export CLAUDE_BIN="$FAKE_CLAUDE" FAKE_MODE=garbage-then-ok;
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; unset USAGE_OAUTH_CMD;
   printf "{}" | bash "$PRODUCER" 2>/dev/null || exit 1;
@@ -990,7 +990,7 @@ run_test "(28c) a non-JSON line from the CLI is skipped; CLAUDE_BIN is the fallb
 '
 
 run_test "(29) model_scoped survives a stdin-rates rewrite and an oauth answer without it" '
-  W=$(mktemp -d) || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; export USAGE_CACHE_TTL=0;
   unset USAGE_OAUTH_CMD;
   printf "%s" "{\"five_hour\":{\"utilization\":5},\"seven_day\":{\"utilization\":6},\"extra_usage\":{},\"model_scoped\":[{\"display_name\":\"Fable\",\"utilization\":9}]}" > "$CLAUDE_USAGE_CACHE";
