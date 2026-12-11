@@ -622,7 +622,8 @@ himmel_target() {
 }
 
 cmd_targets_himmel() {
-    local c="${1//[\"\'\\]/}" tk="" seen=$'\n' base="$AGENT_CWD" prev="" from="" alt="" cand=""
+    local c="${1//[\"\'\\]/}" tk="" seen=$'\n' prev="" cand="" b="" moved=""
+    local -a bases=("$AGENT_CWD") cands=()
     c="${c//[;&|<>=()]/ }"
     c="${c//\`/ }"
     set -f
@@ -633,21 +634,25 @@ cmd_targets_himmel() {
             \$\{HOME\}/*) tk="${HOME:-}/${tk#\$\{HOME\}/}" ;;
         esac
         case "$tk" in
-            /* | \~*) from="" alt="" ;;
-            *) from="$base/" alt="$AGENT_CWD/" ;;
-        esac
-        case "$tk" in
-            */* | ..) ;;
+            /* | \~*) cands=("$tk") ;;
             *)
-                if ! { [ -d "$from$tk" ] || [ -L "$from$tk" ] || [ -d "$alt$tk" ] || [ -L "$alt$tk" ]; }; then
-                    prev="$tk"
-                    continue
-                fi
+                cands=()
+                for b in "${bases[@]}"; do cands+=("$b/$tk"); done
                 ;;
         esac
-        case "$prev" in cd | pushd) base="$from$tk" ;; esac
+        moved=""
+        case "$tk" in */* | ..) moved=1 ;; esac
+        for cand in "${cands[@]}"; do
+            if [ -d "$cand" ] || [ -L "$cand" ]; then moved=1; fi
+        done
+        if [ -z "$moved" ]; then
+            prev="$tk"
+            continue
+        fi
+        case "$prev" in cd | pushd | -C) bases+=("${cands[@]}") ;; esac
+        [ "${#bases[@]}" -le 16 ] || { set +f; return 0; }
         prev=""
-        for cand in "$from$tk" ${alt:+"$alt$tk"}; do
+        for cand in "${cands[@]}"; do
             case "$seen" in *$'\n'"$cand"$'\n'*) continue ;; esac
             seen="$seen$cand"$'\n'
             if himmel_target "$cand"; then
@@ -691,6 +696,7 @@ project_agent_refs_only() {
     case "$cmd" in *[\$\`\~*?[\{\\]*) return 1 ;; esac
     c="$(lower_str "${cmd//[\"\']/}")"
     case "$c" in *expanduser* | *homedir* | *.home\(* | *environ* | *getenv*) return 1 ;; esac
+    [[ "$c" =~ (^|[^a-z0-9_.-])(cd|pushd)([^a-z0-9_.-]|$) ]] && return 1
     top="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || top="$AGENT_CWD" # swallow-ok: a non-git session folder is its own project
     top="$(canon_path "$top")" || return 1
     [ -n "$top" ] || return 1
