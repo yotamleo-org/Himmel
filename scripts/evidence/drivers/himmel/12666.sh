@@ -46,7 +46,7 @@ echo "   unpushed commits: ${mine:-none}"
 
 bad=""
 [ -z "$left" ] || bad="$bad pinned-commit-reads-as-unpushed"
-[ -n "$mine" ] || bad="$bad local-commit-not-reported"
+[ "$mine" = "$(git -C "$fork" rev-parse --short HEAD)" ] || bad="$bad local-commit-not-reported"
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
