@@ -27,6 +27,8 @@
 //        rejected; 124 the call timed out (cost unknown, the reservation is marked unknown).
 import { execFileSync } from 'node:child_process';
 import { closeSync, constants as fsConstants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readlinkSync, realpathSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -43,6 +45,9 @@ export const MAX_PROMPT = 8 * 1024 * 1024;
 const MAX_GOOGLE_CAP = 75000000n;
 const MAX_OUT_CAP = 65536;
 const MIN_OUT = 16;
+// A non-streaming gemini-4 request stops here with CONTINUATION: https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/inference
+const REQUEST_OUT_CAP = 32768n;
+const MAX_REQUESTS = 3;
 const EFFORTS = ['minimal', 'low', 'medium', 'high'];
 
 export class Refusal extends Error {}
@@ -635,6 +640,26 @@ export function usageOf(u) {
 export const textOf = (response) => (Array.isArray(response?.candidates?.[0]?.content?.parts) ? response.candidates[0].content.parts : [])
   .filter((p) => typeof p?.text === 'string' && p.thought !== true).map((p) => p.text).join('');
 
+// Not fetch: it gives up after 300 s without response headers, https://github.com/nodejs/undici/blob/main/docs/docs/api/Client.md
+function post(url, headers, body, signal) {
+  return new Promise((done, fail) => {
+    const send = url.startsWith('https:') ? httpsRequest : httpRequest;
+    const req = send(url, { method: 'POST', headers, signal }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400) {
+        res.resume();
+        fail(Object.assign(new Error('redirect refused'), { code: 'REDIRECT' }));
+        return;
+      }
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('error', fail);
+      res.on('end', () => done({ status: res.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('error', fail);
+    req.end(body);
+  });
+}
+
 async function main() {
   const o = parseArgs(process.argv.slice(2));
   const env = process.env;
@@ -668,8 +693,16 @@ async function main() {
   const { ledgerEnv, key, price } = ctx.load();
   if (o.effort && !price.effort) refuse(`--effort is not supported for model ${o.model}`);
   const inputUpper = BigInt(bytes + 256);
-  const room = o.budgetMicro * 1000n - inputUpper * price.input;
-  let maxOut = room > 0n && price.output > 0n ? room / price.output : 0n;
+  const budgetNano = o.budgetMicro * 1000n;
+  const outputFor = (inputTokens) => {
+    const room = budgetNano - inputTokens * price.input;
+    return room > 0n && price.output > 0n ? room / price.output : 0n;
+  };
+  let maxOut = outputFor(inputUpper);
+  if (maxOut > REQUEST_OUT_CAP) {
+    const resumable = outputFor(2n * inputUpper + REQUEST_OUT_CAP);
+    maxOut = resumable > REQUEST_OUT_CAP ? resumable : REQUEST_OUT_CAP;
+  }
   if (maxOut > BigInt(MAX_OUT_CAP)) maxOut = BigInt(MAX_OUT_CAP);
   if (maxOut < BigInt(MIN_OUT)) refuse('budget too small for this prompt and model');
 
@@ -679,68 +712,85 @@ async function main() {
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   if (o.effort) body.generationConfig.thinkingConfig = { thinkingLevel: o.effort };
 
+  const total = { prompt: 0, cached: 0, answer: 0, thinking: 0 };
+  let nanoCost = 0n;
+  const costMicro = () => (nanoCost + 999n) / 1000n;
+  const settleSpent = () => warnSettle('gemini-api', creditState('settle', { id: jobId, usd: microText(costMicro()), completion: 'verified' }, ledgerEnv));
+  let data, reason;
+  let result = '';
+  let notResumed = '';
+
   const ctl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutS * 1000);
-  let status, text;
   try {
-    const res = await fetch(`${apiBase}/models/${o.model}:generateContent`, {
-      method: 'POST',
-      headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      redirect: 'error',
-      signal: ctl.signal,
-    });
-    status = res.status;
-    text = await res.text();
-  } catch (e) {
-    const note = unknownNote('gemini-api', jobId, ledgerEnv);
-    if (timedOut) {
-      process.stderr.write(`gemini-api: call timed out after ${timeoutS}s; ${note}\n`);
-      return 124;
+    for (let request = 1; ; request++) {
+      let status, text;
+      try {
+        ({ status, text } = await post(`${apiBase}/models/${o.model}:generateContent`,
+          { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, JSON.stringify(body), ctl.signal));
+      } catch (e) {
+        const note = unknownNote('gemini-api', jobId, ledgerEnv);
+        if (timedOut) {
+          process.stderr.write(`gemini-api: call timed out after ${timeoutS}s; ${note}\n`);
+          return 124;
+        }
+        process.stderr.write(`gemini-api: call failed before a response (${oneLine(e?.code || e?.name || 'network error', key)}); ${note}\n`);
+        return 1;
+      }
+
+      data = null;
+      try { data = JSON.parse(text); } catch { data = null; }
+
+      if (status < 200 || status >= 300) {
+        if (status >= 500) {
+          const note = unknownNote('gemini-api', jobId, ledgerEnv);
+          process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}; ${note}\n`);
+          return 1;
+        }
+        const settled = settleSpent();
+        if (keyRejected(status, data)) {
+          const rejOk = warnLedger('gemini-api', 'key-rejected', creditState('key-rejected', {}, ledgerEnv));
+          process.stderr.write(`gemini-api: account ${letter} rejected the key${rejOk ? '' : ' (failed to mark key rejected)'}${settled ? '' : ` (warning: ledger settlement failed for reservation ${jobId})`}\n`);
+          return 6;
+        }
+        process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}${settled ? '' : ` (warning: ledger settlement failed for reservation ${jobId})`}\n`);
+        return 1;
+      }
+
+      const t = data && typeof data === 'object' ? usageOf(data.usageMetadata) : null;
+      if (!t) {
+        const note = unknownNote('gemini-api', jobId, ledgerEnv);
+        process.stderr.write(`gemini-api: the response carried no usable usage; ${note}\n`);
+        return 1;
+      }
+      for (const k of Object.keys(total)) total[k] += t[k];
+      nanoCost += BigInt(t.prompt - t.cached) * price.input + BigInt(t.cached) * price.cached + BigInt(t.answer + t.thinking) * price.output;
+      result += textOf(data);
+      reason = data.candidates?.[0]?.finishReason;
+      if (reason !== 'CONTINUATION') break;
+
+      const token = data.candidates[0].continuationToken;
+      const generated = BigInt(total.answer + total.thinking);
+      const nextInput = (BigInt(t.prompt) > inputUpper ? BigInt(t.prompt) : inputUpper) + generated;
+      if (typeof token !== 'string' || !token || token === body.continuationToken) notResumed = 'no continuation token';
+      else if (request === MAX_REQUESTS) notResumed = 'request limit reached';
+      else if (generated >= maxOut) notResumed = 'output limit reached';
+      else if (nanoCost + nextInput * price.input + (maxOut - generated) * price.output > budgetNano) notResumed = 'the budget cannot cover another request';
+      if (notResumed) break;
+      body.continuationToken = token;
     }
-    process.stderr.write(`gemini-api: call failed before a response (${oneLine(e?.cause?.code || e?.name || 'network error', key)}); ${note}\n`);
-    return 1;
   } finally { clearTimeout(timer); }
 
-  let data = null;
-  try { data = JSON.parse(text); } catch { data = null; }
-
-  if (status < 200 || status >= 300) {
-    if (status >= 500) {
-      const note = unknownNote('gemini-api', jobId, ledgerEnv);
-      process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}; ${note}\n`);
-      return 1;
-    }
-    const settled = warnSettle('gemini-api', creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
-    if (keyRejected(status, data)) {
-      const rejOk = warnLedger('gemini-api', 'key-rejected', creditState('key-rejected', {}, ledgerEnv));
-      process.stderr.write(`gemini-api: account ${letter} rejected the key${rejOk ? '' : ' (failed to mark key rejected)'}${settled ? '' : ` (warning: ledger settlement failed for reservation ${jobId})`}\n`);
-      return 6;
-    }
-    process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}${settled ? '' : ` (warning: ledger settlement failed for reservation ${jobId})`}\n`);
-    return 1;
-  }
-
-  const t = data && typeof data === 'object' ? usageOf(data.usageMetadata) : null;
-  if (!t) {
-    const note = unknownNote('gemini-api', jobId, ledgerEnv);
-    process.stderr.write(`gemini-api: the response carried no usable usage; ${note}\n`);
-    return 1;
-  }
-  const nanoCost = BigInt(t.prompt - t.cached) * price.input + BigInt(t.cached) * price.cached + BigInt(t.answer + t.thinking) * price.output;
-  const costMicro = (nanoCost + 999n) / 1000n;
-  const settled = warnSettle('gemini-api', creditState('settle', { id: jobId, usd: microText(costMicro), completion: 'verified' }, ledgerEnv));
+  const settled = settleSpent();
   creditState('key-ok', {}, ledgerEnv);
 
-  const result = textOf(data);
-  const reason = data.candidates?.[0]?.finishReason;
   const ok = reason === 'STOP';
   if (o.format === 'json') {
     await out(process.stdout, `${JSON.stringify({
       type: 'result', subtype: ok ? 'success' : 'error_incomplete', is_error: !ok, result, model: data.modelVersion ?? o.model,
-      total_cost_usd: Number(microText(costMicro)),
-      usage: { input_tokens: t.prompt, cached_input_tokens: t.cached, output_tokens: t.answer, reasoning_tokens: t.thinking },
+      total_cost_usd: Number(microText(costMicro())),
+      usage: { input_tokens: total.prompt, cached_input_tokens: total.cached, output_tokens: total.answer, reasoning_tokens: total.thinking },
       response_id: data.responseId ?? null, account: letter,
     })}\n`);
   } else if (result) await out(process.stdout, result.endsWith('\n') ? result : `${result}\n`);
@@ -749,9 +799,10 @@ async function main() {
     return 1;
   }
   if (ok) return 0;
+  const detail = [result ? '' : `no visible output; ${total.thinking} thinking tokens`, notResumed && `not resumed: ${notResumed}`].filter(Boolean).join('; ');
   process.stderr.write(data.promptFeedback?.blockReason
     ? `gemini-api: blocked: ${oneLine(data.promptFeedback.blockReason, key)}\n`
-    : `gemini-api: incomplete: ${oneLine(reason ?? 'unknown', key)}\n`);
+    : `gemini-api: incomplete: ${oneLine(reason ?? 'unknown', key)}${detail ? ` (${detail})` : ''}\n`);
   return 1;
 }
 

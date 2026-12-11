@@ -298,7 +298,103 @@ test('a response cut at the token limit settles its cost, prints what exists and
   assert.equal(onlyJob(f.readLedger()).actual_usd, COST);
 }));
 
-test('a blocked prompt with usage settles its cost and exits 1', () => withFixture({
+const BIG = 'gemini-4-carbon';
+const HOP = 32768;
+const BIG_PRICES = JSON.parse(readFileSync(join(HERE, 'gemini-prices.json'), 'utf8')).models[BIG];
+const thinkingHop = (token, { prompt = 1000, thoughts = HOP } = {}) => ({
+  candidates: [{ finishReason: 'CONTINUATION', ...(token ? { continuationToken: token } : {}) }],
+  usageMetadata: { promptTokenCount: prompt, thoughtsTokenCount: thoughts }, modelVersion: BIG, responseId: 'hop_1',
+});
+const bigArgs = (budget) => ['-p', 'say hello', '--model', BIG, '--max-budget-usd', budget, '--corpus', 'himmel-code', '--purpose', 'inference', '--effort', 'high', '--output-format', 'json'];
+const usd = (input, output) => Number((input * BIG_PRICES.input + output * BIG_PRICES.output) / 1e6).toFixed(6);
+
+test('a CONTINUATION response with no output is resumed with its token and every request is billed', () => withFixture({
+  cap: '5.000000',
+  responder: (_req, all) => [200, all.length === 1 ? thinkingHop('tok-1')
+    : answer('the verdict', { usage: { promptTokenCount: 1200, candidatesTokenCount: 300, thoughtsTokenCount: 700 } })],
+}, async (f) => {
+  const r = await f.run(bigArgs('2.00'));
+  assert.equal(r.code, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.result, 'the verdict');
+  assert.deepEqual(out.usage, { input_tokens: 2200, cached_input_tokens: 0, output_tokens: 300, reasoning_tokens: HOP + 700 });
+  assert.equal(out.total_cost_usd, Number(usd(2200, HOP + 1000)));
+  assert.equal(f.requests.length, 2);
+  const [first, second] = f.requests.map((q) => q.body);
+  assert.equal(first.generationConfig.maxOutputTokens, 65536);
+  assert.deepEqual(second, { ...first, continuationToken: 'tok-1' });
+  assert.equal(onlyJob(f.readLedger()).actual_usd, usd(2200, HOP + 1000));
+}));
+
+test('the output bound leaves room to pay the input again for the second request', () => withFixture({
+  cap: '5.000000',
+}, async (f) => {
+  const r = await f.run(bigArgs('1.00'));
+  assert.equal(r.code, 0, r.stderr);
+  const inputs = 2 * (Buffer.byteLength('say hello') + 256) + HOP;
+  assert.equal(f.requests[0].body.generationConfig.maxOutputTokens, Math.floor((1e6 - inputs * BIG_PRICES.input) / BIG_PRICES.output));
+}));
+
+test('a request the remaining budget cannot cover is not sent', () => withFixture({
+  cap: '5.000000',
+  responder: () => [200, thinkingHop('tok-1', { prompt: 60000 })],
+}, async (f) => {
+  const r = await f.run(bigArgs('1.00'));
+  assert.equal(r.code, 1);
+  assert.equal(f.requests.length, 1);
+  assert.match(r.stderr, /^gemini-api: incomplete: CONTINUATION \(no visible output; 32768 thinking tokens; not resumed: the budget cannot cover another request\)\n$/);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, usd(60000, HOP));
+}));
+
+test('continuation stops after three requests', () => withFixture({
+  cap: '5.000000',
+  responder: (_req, all) => [200, thinkingHop(`tok-${all.length}`, { thoughts: 10 })],
+}, async (f) => {
+  const r = await f.run(bigArgs('2.00'));
+  assert.equal(r.code, 1);
+  assert.equal(f.requests.length, 3);
+  assert.match(r.stderr, /incomplete: CONTINUATION \(.*not resumed: request limit reached\)/);
+}));
+
+test('a generation is not sent through fetch, which gives up after 300 s without response headers', () => withFixture({}, async (f) => {
+  const preload = join(f.dir, 'no-long-fetch.mjs');
+  writeFileSync(preload, `globalThis.fetch = async () => { throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_HEADERS_TIMEOUT' } }); };\n`);
+  const r = await f.run(args(), { preload });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout.trim(), 'hello from the stub');
+}));
+
+test('a CONTINUATION without a token is reported, not resent',() => withFixture({
+  cap: '5.000000',
+  responder: () => [200, thinkingHop('')],
+}, async (f) => {
+  const r = await f.run(bigArgs('2.00'));
+  assert.equal(r.code, 1);
+  assert.equal(f.requests.length, 1);
+  assert.match(r.stderr, /incomplete: CONTINUATION \(.*not resumed: no continuation token\)/);
+}));
+
+test('a resumed request that fails with a 500 leaves the reservation unknown', () => withFixture({
+  cap: '5.000000',
+  responder: (_req, all) => (all.length === 1 ? [200, thinkingHop('tok-1')] : [500, { error: { message: 'boom' } }]),
+}, async (f) => {
+  const r = await f.run(bigArgs('2.00'));
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /HTTP 500.*cost is unknown/);
+  assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+}));
+
+test('a resumed request refused with a 429 settles what the earlier request cost', () => withFixture({
+  cap: '5.000000',
+  responder: (_req, all) => (all.length === 1 ? [200, thinkingHop('tok-1')] : [429, { error: { message: 'slow down' } }]),
+}, async (f) => {
+  const r = await f.run(bigArgs('2.00'));
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /HTTP 429/);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, usd(1000, HOP));
+}));
+
+test('a blocked prompt with usage settles its cost and exits 1',() => withFixture({
   responder: () => [200, { promptFeedback: { blockReason: 'SAFETY' }, usageMetadata: { promptTokenCount: 1000, totalTokenCount: 1000 } }],
 }, async (f) => {
   const r = await f.run(args());
