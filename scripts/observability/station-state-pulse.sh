@@ -49,6 +49,28 @@ newest_chief_doc() {
 }
 
 FAILED=""
+LOCKED=0
+
+alert_fail() {
+    local rc
+    CADENCE_ALERT_SEVERITY=CRITICAL CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 bash "$ALERT" fail station-pulse "$1" "$LOG"; rc=$?
+    [ "$rc" -eq 0 ] || echo "station-state-pulse: the alert call failed rc=$rc, the failure above was not delivered" >&2
+    return 0
+}
+
+alert_clear() {
+    local rc
+    bash "$ALERT" clear station-pulse >/dev/null; rc=$?
+    [ "$rc" -eq 0 ] || echo "station-state-pulse: the alert clear failed rc=$rc, an earlier alert may still be showing" >&2
+    return 0
+}
+
+write_cursor() { printf '%s\n' "$1" | atomic_write "$STATE_DIR/state-pulse-head"; }
+
+cursor_fail() {
+    step_done station_sync 1 "cannot write $STATE_DIR/state-pulse-head"
+    FAILED="$FAILED (state-pulse-head unwritable)"
+}
 
 step_done() {
     local id="$1" rc="$2" note="$3"
@@ -85,10 +107,12 @@ step_station() {
             step_run station_heal 900 "${sync[@]}" --heal --bucket "$bucket" --chief "$stem"
         fi
         cur="$(cat "$statefile" 2>/dev/null)"
+    elif grep -Eq '"last_rc":[1-9]' "$HEALTH_DIR/station_heal.json" 2>/dev/null; then
+        step_done station_heal 0 "cleared: no marker left to heal"
     fi
     rec="$(cat "$STATE_DIR/state-pulse-head" 2>/dev/null)"
     if [ -z "$rec" ]; then
-        printf '%s\n' "$head" | atomic_write "$STATE_DIR/state-pulse-head"
+        write_cursor "$head" || { cursor_fail; return 0; }
         step_skip station_sync "baseline"
         return 0
     fi
@@ -109,7 +133,7 @@ step_station() {
     printf '%s\n' "$out" > "$filelist" || { step_done station_sync 1 "cannot write $filelist"; return 0; }
     step_run station_sync 900 "${sync[@]}" --files "$filelist"
     rm -f "$filelist"
-    case "$FAILED" in *"station_sync rc="*) ;; *) printf '%s\n' "$head" | atomic_write "$STATE_DIR/state-pulse-head" ;; esac
+    case "$FAILED" in *"station_sync rc="*) ;; *) write_cursor "$head" || cursor_fail ;; esac
 }
 
 step_spool() {
@@ -160,11 +184,18 @@ step_focus_board() {
 }
 
 cmd_run() {
+    local rc
+    run_body "$@"; rc=$?
+    [ "$LOCKED" -eq 0 ] || printf '== %s run rc=%s\n' "$(date -u +%FT%TZ)" "$rc" >> "$LOG" 2>/dev/null
+    return "$rc"
+}
+
+run_body() {
     local repo doc="" bucket="" stem="" lock_rc
     mkdir -p "$STATE_DIR" "$HEALTH_DIR" || return 1
     if ! command -v flock >/dev/null 2>&1; then
         echo "station-state-pulse: FAILED the file-lock tool is not installed, so no run can be guarded" >&2
-        CADENCE_ALERT_SEVERITY=CRITICAL bash "$ALERT" fail station-pulse "the file-lock tool is not installed" "$LOG" || true
+        alert_fail "the file-lock tool is not installed"
         return 1
     fi
     # prim-ok: one non-blocking lock held on fd 8 for the whole run, so the timer and the cron line never overlap
@@ -172,11 +203,11 @@ cmd_run() {
     # prim-ok: a run in flight owns the pulse; a second one exits quietly
     flock -n 8; lock_rc=$?
     case "$lock_rc" in
-        0) ;;
+        0) LOCKED=1 ;;
         1) return 0 ;;
         *)
             echo "station-state-pulse: FAILED the lock could not be taken (rc=$lock_rc)" >&2
-            CADENCE_ALERT_SEVERITY=CRITICAL bash "$ALERT" fail station-pulse "the lock could not be taken rc=$lock_rc" "$LOG" || true
+            alert_fail "the lock could not be taken rc=$lock_rc"
             return 1
             ;;
     esac
@@ -192,10 +223,10 @@ cmd_run() {
     step_focus_board "$repo" "$doc"
     if [ -n "$FAILED" ]; then
         echo "station-state-pulse: FAILED $FAILED" >&2
-        CADENCE_ALERT_SEVERITY=CRITICAL bash "$ALERT" fail station-pulse "$FAILED" "$LOG" || true
+        alert_fail "$FAILED"
         return 1
     fi
-    bash "$ALERT" clear station-pulse >/dev/null 2>&1 || true
+    alert_clear
     return 0
 }
 
@@ -229,21 +260,26 @@ cron_add_edit() { { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || tru
 cron_drop_edit() { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; }; }
 
 cmd_arm() {
-    local dry=0 root bash_bin f
+    local dry=0 root bash_bin f svc tmr
     while [ $# -gt 0 ]; do
         case "$1" in --dry-run) dry=1; shift ;; *) echo "ERR station-state-pulse: unknown arg: $1" >&2; return 1 ;; esac
     done
     case "$(uname -s 2>/dev/null)" in Linux|Darwin) ;; *) echo "ERR station-state-pulse: Linux and macOS only" >&2; return 2 ;; esac
+    command -v flock >/dev/null 2>&1 || { echo "ERR station-state-pulse: arm needs flock on PATH, because a run is guarded by it (macOS has none by default)" >&2; return 2; }
+    command -v "$TO" >/dev/null 2>&1 || { echo "ERR station-state-pulse: arm needs GNU timeout ($TO) on PATH, because every step is bounded by it (macOS: GNU coreutils)" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR station-state-pulse: cannot resolve the primary checkout" >&2; return 2; }
     [[ "$root" =~ $PATH_RE ]] || { echo "ERR station-state-pulse: the checkout path '$root' holds a character a unit cannot carry" >&2; return 2; }
+    [ "$(canon_path "$root")" = "$SELF_ROOT" ] || { echo "ERR station-state-pulse: arm from the primary checkout $root, this script runs from $SELF_ROOT" >&2; return 2; }
     for f in "$UNIT_BASE.service" "$UNIT_BASE.timer"; do
         [ -f "$SELF_ROOT/scripts/station-ops/units/$f" ] || { echo "ERR station-state-pulse: no unit template $f" >&2; return 2; }
     done
     if unit_active; then
         if [ "$dry" -eq 1 ]; then echo "DRY station-state-pulse: would install $UNIT_BASE.service and .timer in $UNIT_DIR and enable the timer"; return 0; fi
         mkdir -p "$UNIT_DIR" || return 4
-        render_unit "$SELF_ROOT/scripts/station-ops/units/$UNIT_BASE.service" "$root" | atomic_write "$UNIT_DIR/$UNIT_BASE.service" || return 4
-        render_unit "$SELF_ROOT/scripts/station-ops/units/$UNIT_BASE.timer" "$root" | atomic_write "$UNIT_DIR/$UNIT_BASE.timer" || return 4
+        svc="$(render_unit "$SELF_ROOT/scripts/station-ops/units/$UNIT_BASE.service" "$root")" && [ -n "$svc" ] || { echo "ERR station-state-pulse: the service unit did not render, nothing was written" >&2; return 4; }
+        tmr="$(render_unit "$SELF_ROOT/scripts/station-ops/units/$UNIT_BASE.timer" "$root")" && [ -n "$tmr" ] || { echo "ERR station-state-pulse: the timer unit did not render, nothing was written" >&2; return 4; }
+        printf '%s\n' "$svc" | atomic_write "$UNIT_DIR/$UNIT_BASE.service" || return 4
+        printf '%s\n' "$tmr" | atomic_write "$UNIT_DIR/$UNIT_BASE.timer" || return 4
         "$SC" --user daemon-reload || { echo "ERR station-state-pulse: systemctl --user daemon-reload failed" >&2; return 4; } # t13b-ok: operator-run arm reloads the user manager once, starts no process of its own
         "$SC" --user enable --now "$UNIT_BASE.timer" || { echo "ERR station-state-pulse: enabling the timer failed" >&2; return 4; }
         cron_read || return 4
@@ -260,8 +296,12 @@ cmd_arm() {
     echo "station-state-pulse ARMED: cron (status: bash scripts/observability/station-state-pulse.sh status)"
 }
 
+fmt_ts() {
+    date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || date -r "$1" '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown # gnu-ok: BSD date -r is the fallback
+}
+
 cmd_status() {
-    local mode=none id f ts rc newest=0 bad=0
+    local mode=none id f mt last
     cron_read || return 1
     if timer_enabled; then mode=timer; elif [ -n "$(cron_line)" ]; then mode=cron; fi
     if [ "$mode" = none ]; then
@@ -269,16 +309,11 @@ cmd_status() {
     else
         echo "ARMED      $TASK_NAME (*/15 * * * *)"
         echo "  mode       $mode"
-        for id in $STEPS; do
-            f="$HEALTH_DIR/$id.json"
-            [ -r "$f" ] || continue
-            ts="$(jq -r '.last_ts // 0' "$f" 2>/dev/null)"; rc="$(jq -r '.last_rc // 0' "$f" 2>/dev/null)"
-            if [[ "$ts" =~ ^[0-9]+$ ]] && [ "$ts" -gt "$newest" ]; then newest="$ts"; fi
-            [ "$rc" = 0 ] || bad=1
-        done
-        if [ "$newest" -gt 0 ]; then
-            echo "  run log    $LOG (last write: $(date -d "@$newest" '+%Y-%m-%d %H:%M'))" # gnu-ok: the pulse is Linux only
-            echo "             last line: [exit rc=$bad]"
+        if [ -r "$LOG" ]; then
+            mt="$(stat -c %Y "$LOG" 2>/dev/null || stat -f %m "$LOG" 2>/dev/null)" # gnu-ok: the BSD stat -f is the fallback
+            last="$(grep -E '^== [^ ]+ run rc=[0-9]+$' "$LOG" 2>/dev/null | tail -n 1)"
+            echo "  run log    $LOG (last write: $(fmt_ts "${mt:-0}"))"
+            if [ -n "$last" ]; then echo "             last line: [exit rc=${last##*rc=}]"; else echo "             last line: [no run recorded]"; fi
         fi
     fi
     for id in $STEPS; do

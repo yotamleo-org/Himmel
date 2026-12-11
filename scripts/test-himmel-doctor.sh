@@ -2885,6 +2885,17 @@ printf '#!/usr/bin/env bash\n: > "%s/escaped"\n' "$t" > "$t/healroot/escape.sh"
 printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/../escape.sh\to\n' > "$t/dotdot.tsv"
 out="$(c129_fix "$t/dotdot.tsv")"
 if grepq "$out" -F 'refusing the heal for old' && [ ! -e "$t/escaped" ]; then pass "C129 --fix refuses a heal script path that climbs out of scripts/"; else fail "C129 --fix dotdot heal -> $(printf '%s' "$out" | head -5)"; fi
+printf '#!/usr/bin/env bash\n: > "%s/escaped-link"\n' "$t" > "$t/outside.sh"
+ln -s "$t/outside.sh" "$t/healroot/scripts/link-out.sh"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-out.sh\to\n' > "$t/linkout.tsv"
+out="$(c129_fix "$t/linkout.tsv")"
+if grepq "$out" -F 'refusing the heal for old' && [ ! -e "$t/escaped-link" ]; then pass "C129 --fix refuses a heal script that is a symlink out of scripts/"; else fail "C129 --fix symlink heal -> $(printf '%s' "$out" | head -5)"; fi
+ln -s heal-old.sh "$t/healroot/scripts/link-in.sh"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-in.sh\to\n' > "$t/linkin.tsv"
+rm -f "$t/health/old.json"
+out="$(c129_fix "$t/linkin.tsv")"
+if grepq "$out" -F 'healing old with: bash scripts/link-in.sh' && [ -e "$t/health/old.json" ]; then pass "C129 --fix still runs a heal that is a symlink inside scripts/"; else fail "C129 --fix inner symlink heal -> $(printf '%s' "$out" | head -5)"; fi
+rm -f "$t/health/old.json"
 if [ "$(id -u)" -ne 0 ]; then
     printf '#!/usr/bin/env bash\nchmod 000 "%s/lockme.tsv"\n' "$t" > "$t/healroot/scripts/heal-lock.sh"
     printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/heal-lock.sh\to\n' > "$t/lockme.tsv"
