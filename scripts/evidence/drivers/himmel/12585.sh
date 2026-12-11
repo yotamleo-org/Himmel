@@ -4,11 +4,13 @@
 # not-shown: macOS
 set -u
 export HIMMEL_SECRETS_KEYRING=off
-unset DBUS_SESSION_BUS_ADDRESS
+unset DBUS_SESSION_BUS_ADDRESS PULSE_REPO
 
 repo="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-pulse.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
+mkdir -p "$w/home" || { echo "EVIDENCE-CLAIM fails: no scratch home"; exit 1; }
+export HOME="$w/home"
 bad=""
 
 shown() {
@@ -48,6 +50,7 @@ echo "2. doctor C129 --fix with a heal script that is a symlink out of scripts/"
 mkdir -p "$w/healroot/scripts" "$w/health" "$HOME/st"
 printf '#!/usr/bin/env bash\n: > "%s"\n' "$w/outside-ran" > "$w/outside.sh"
 ln -s "$w/outside.sh" "$w/healroot/scripts/link-out.sh"
+[ -L "$w/healroot/scripts/link-out.sh" ] && [ -s "$w/healroot/scripts/link-out.sh" ] || { echo "EVIDENCE-CLAIM fails: no out-of-tree heal script fixture"; exit 1; }
 : > "$HOME/st/old.json"
 touch -d '3 days ago' "$HOME/st/old.json"
 printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-out.sh\to\n' > "$w/reg.tsv"
