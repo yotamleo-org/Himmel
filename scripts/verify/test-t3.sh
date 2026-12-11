@@ -66,6 +66,12 @@ git -C "$REPO" update-ref refs/remotes/origin/main "$DOC_HEAD"
 commit empty
 enq --pr 3 --head "$(head_sha)"
 check "a head with no T3 path is not queued" rows 2
+check "queue rows record the upgrade base and an absolute repo" jq -es 'all(.base != .head and (.repo | startswith("/")))' "$QUEUE" >/dev/null
+check "enqueue fails closed on an unreadable path list" refuses env HIMMEL_T3_PATHS_FILE="$TMP/absent" bash "$BATCH" enqueue --repo "$REPO" --pr 9 --head "$T3_HEAD"
+printf 'not json\n' >"$TMP/bad.jsonl"
+mkdir -p "$TMP/bad" && cp "$TMP/bad.jsonl" "$TMP/bad/t3-queue.jsonl"
+HIMMEL_VERIFY_HOME="$TMP/bad" bash "$BATCH" flush --dry-run >/dev/null 2>&1
+check "a malformed queue is not reported as empty" test "$?" -eq 4
 check "2 fresh rows are not due" flush_says "not due"
 for i in 31 32 33; do
     commit "g$i"
@@ -125,6 +131,13 @@ check "the pool never lists himmel-ci or ubuntu_new" test "$POOL" = "himmel-ar-2
 
 AUTH_OUT="$(HIMMEL_VM_AR_SNAPSHOT=suite-ready-v4-auth-20261208 inlib 'BE=linux-arch; VM=x; lx_bring_up' 2>&1)"
 check "a base snapshot named -auth- is refused" grep -q 'refusing base snapshot' <<<"$AUTH_OUT"
+VAN_OUT="$(HIMMEL_VERIFY_VANILLA_SNAPSHOT=suite-ready-v4-auth-20261208 inlib 'BE=linux-arch; VM=x; lx_bring_up' 2>&1)"
+check "a vanilla snapshot named -auth- is refused" grep -q 'refusing base snapshot' <<<"$VAN_OUT"
+check "an upgrade from the head itself is a setup failure" inlib 't3_run_head "$REPO_ROOT" abc abc upgrade 2>/dev/null; [ $? -eq 4 ]'
+check "a failed adopter seed is a setup failure, not a verdict" inlib '
+    VERIFY_HOME="$1"; BE=linux-arch; seed_adopter() { false; }
+    run_path fresh abc abc x y >/dev/null 2>&1; [ $? -eq 4 ]' "$TMP/setup"
+check "a macOS artifact never overwrites t3.json" test "$(inlib 'BE=macos-tart; art_suffix')" = -macos-tart
 
 SCHEMA='["base","check_blob","check_path","class","cost_usd","creds","deterministic","distro","ended","harness_blob","head","image_or_snapshot_id","merge_base","net","observable_base","observable_head","rc_base","rc_head","schema","started","tier"]'
 check "t3.json has exactly the frozen v1 keys" inlib '
@@ -147,6 +160,7 @@ done
 check "inventory verdict: uninstalled equal to vanilla has no offenders" inlib '[ -z "$(inv_offenders "$1")" ]' "$INV"
 printf 'f\t644\t1\t/home/h/.claude/himmel/state.json\t\n' >>"$INV/inv-uninstalled/home.meta"
 check "inventory verdict: a leftover file is an offender" inlib 'grep -q "himmel/state.json" <<<"$(inv_offenders "$1")"' "$INV"
+check "inventory verdict: a broken allowlist regex fails closed" inlib 'INV_ALLOW="("; grep -q invalid <<<"$(inv_offenders "$1")"' "$INV"
 check "inventory verdict: the allowlist hides a known cache" inlib 'INV_ALLOW="/\.claude/himmel/"; [ -z "$(inv_offenders "$1")" ]' "$INV"
 
 DRY="$(bash "$LIFE" --dry-run 2>&1)"

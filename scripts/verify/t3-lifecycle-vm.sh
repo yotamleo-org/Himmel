@@ -115,15 +115,19 @@ tart_guard() {
 
 TART_SLOT=""
 
+tart_slot_claim() {
+    local pid
+    pid="$(cat "$1/pid" 2>/dev/null)"
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then rm -rf "$1"; fi
+    mkdir "$1" 2>/dev/null && echo "$2" >"$1/pid"
+}
+
 tart_slot_take() {
-    local i d pid
+    local i d
     mkdir -p "$VERIFY_HOME/locks" || return 3
     for i in 1 2; do
         d="$VERIFY_HOME/locks/tart-slot-$i.lock"
-        pid="$(cat "$d/pid" 2>/dev/null)"
-        if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then rm -rf "$d"; fi
-        if mkdir "$d" 2>/dev/null; then
-            echo "$$" >"$d/pid"
+        if with_lock "$VERIFY_HOME/locks/tart-slots.guard" tart_slot_claim "$d" "$$"; then
             TART_SLOT="$d"
             return 0
         fi
@@ -145,9 +149,11 @@ slot_lock_dir() {
 
 lx_slot_lock() {
     local lockfile dir
-    case "$1" in himmel-ar-[0-9]*) ;; *) return 0 ;; esac
     dir="$(slot_lock_dir)" || { say "cannot read the clone-slot lock dir from vm-clone.sh"; return 1; }
-    lockfile="$dir/himmel-vm-ar-${1#himmel-ar-}.lock"
+    case "$1" in
+        himmel-ar-[0-9]*) lockfile="$dir/himmel-vm-ar-${1#himmel-ar-}.lock" ;;
+        *) lockfile="$dir/himmel-vm-$1.lock" ;;
+    esac
     exec {SLOT_FD}>"$lockfile" || return 1
     # prim-ok: non-blocking slot probe that keeps the fd for the whole run; with_lock only blocks inside a subshell
     flock -n "$SLOT_FD" || { exec {SLOT_FD}>&-; SLOT_FD=""; return 1; }
@@ -210,7 +216,8 @@ vmux() {
 
 vexec() {
     if [ "$BE" = macos-tart ]; then
-        vmux "bash -lc $(printf '%q' "$1")"
+        # shellcheck disable=SC2029
+        "$_TIMEOUT_BIN" -k 10 "$STAGE_TIMEOUT" ssh -i "${HIMMEL_TART_SSH_KEY:-$HOME/.ssh/id_ed25519}" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "admin@$TART_IP" "bash -lc $(printf '%q' "$1")"
     elif [ "${HIMMEL_VERIFY_EXEC:-mux}" = guest-exec ]; then
         bash "$VM_DIR/guest-exec.sh" "$VM" --timeout "$STAGE_TIMEOUT" -- "$1"
     else
@@ -233,12 +240,13 @@ lx_up() {
 }
 
 lx_bring_up() {
-    case "$BASE_SNAPSHOT" in *auth*) say "refusing base snapshot '$BASE_SNAPSHOT': an -auth- image is never a clean room"; return 4 ;; esac
+    case "$BASE_SNAPSHOT $VANILLA" in *auth*) say "refusing base snapshot '$BASE_SNAPSHOT' / vanilla '$VANILLA': an -auth- image is never a clean room"; return 4 ;; esac
     local cut=0
     load_vm_clone || return 4
     CLONE_NAME="$VM"
     export CLONE_NAME
     vm_conn
+    [ "$LEASED" -eq 1 ] || pick_vm "$VM" >/dev/null || return 3
     if [ "${REFRESH_VANILLA:-0}" != 1 ] && has_snapshot "$VM" "$VANILLA"; then
         say "resuming $VM from snapshot '$VANILLA'"
         lx_up "$VANILLA" || return 4
@@ -279,6 +287,9 @@ tt_down() {
 
 tt_bring_up() {
     [ -n "${HIMMEL_TART_VANILLA:-}" ] || { say "HIMMEL_TART_VANILLA (the stopped vanilla Tart image) is required"; return 4; }
+    # shellcheck source=../lib/timeout-bin.sh
+    . "$HERE/../lib/timeout-bin.sh"
+    [ -n "$_TIMEOUT_BIN" ] || { say "macOS stages need GNU timeout or gtimeout (brew install coreutils)"; return 4; }
     VM="himmel-t3-$$"
     tart_bin clone "$HIMMEL_TART_VANILLA" "$VM" || return 4
     TART_CLONES+=("$VM")
@@ -290,6 +301,7 @@ checkpoint() {
     local name="$1-$2"
     if [ "$BE" = macos-tart ]; then
         tt_down "$VM"
+        tart_bin delete "$name" >/dev/null 2>&1
         tart_bin clone "$VM" "$name" || return 1
         TART_CLONES+=("$name")
         tt_up "$VM"
@@ -342,7 +354,12 @@ stage_tree_run() {
     local -a paths=()
     while IFS= read -r top; do paths+=("$top"); done < <(cd "$1" && ls -A)
     if [ "$BE" = macos-tart ]; then
-        rsync -a --delete -e "ssh -i ${HIMMEL_TART_SSH_KEY:-$HOME/.ssh/id_ed25519} -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" "$1/" "admin@$TART_IP:$GUEST_TREE/"
+        local x
+        local -a excl=()
+        # shellcheck source=../lib/vm-guest-excludes.sh
+        . "$HERE/../lib/vm-guest-excludes.sh" || return 1
+        while IFS= read -r x; do excl+=("$x"); done < <(vm_guest_rsync_excludes)
+        rsync -a --delete "${excl[@]}" -e "ssh -i ${HIMMEL_TART_SSH_KEY:-$HOME/.ssh/id_ed25519} -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" "$1/" "admin@$TART_IP:$GUEST_TREE/"
     else
         vm_stage_tree "$1" "$GUEST_TREE" vmux "ssh $MUXO" "$GUEST_USER@127.0.0.1" "${paths[@]}" >&2
     fi || return 1
@@ -377,6 +394,16 @@ seed_adopter() { vexec "$(seed_script)"; }
 # shellcheck disable=SC2016
 seed_settings_kept() { vexec 'diff <(jq -S . "$HOME/.claude/settings.json") "$HOME/.t3-harness/seed-settings.json"'; }
 
+# shellcheck disable=SC2016
+seed_file_kept() { vexec 'grep -q "^adopter file:" "$HOME/t3-adopter-keep.txt"'; }
+
+upgrade_base() {
+    local mb
+    mb="$(git -C "$1" merge-base "$2" origin/main 2>/dev/null)" || mb="$2"
+    [ "$mb" != "$2" ] || mb="$(git -C "$1" rev-parse --verify "$2^1" 2>/dev/null)" || mb="$2"
+    printf '%s' "$mb"
+}
+
 row() { STAGE_ROWS+=("$1:$2"); }
 
 LAST_OUT="" LOG_DIR=""
@@ -409,6 +436,10 @@ inventory_run() {
 
 inv_offenders() {
     local out
+    if [ -n "$INV_ALLOW" ]; then
+        grep -q -E -- "$INV_ALLOW" </dev/null 2>/dev/null
+        [ $? -le 1 ] || { echo "invalid HIMMEL_T3_INV_ALLOW regex"; return 0; }
+    fi
     out="$(INVDIFF_BASE="$1" python3 -I "$VM_DIR/lib/invdiff.py" vanilla uninstalled 40 2>&1)" || { echo "invdiff failed"; return 0; }
     printf '%s\n' "$out" | awk '
         /^== (ADDED|REMOVED)/ {sec="ar"; next}
@@ -437,53 +468,60 @@ os_release() {
 verdict() {
     local inv="$1" offenders=""
     if [ "$BE" = macos-tart ]; then
-        offenders="$(mac_leftovers)"
-    elif inventory uninstalled "$inv"; then
-        offenders="$(inv_offenders "$inv")"
+        offenders="$(mac_leftovers)" || return 4
     else
-        offenders="uninstalled inventory failed"
+        inventory uninstalled "$inv" || { say "uninstalled inventory failed"; return 4; }
+        offenders="$(inv_offenders "$inv")"
     fi
     if seed_settings_kept >&2; then
         offenders="$(grep -v -E '/\.claude/settings\.json$' <<<"$offenders" || true)"
     else
         offenders="$offenders"$'\n'"adopter settings not preserved by uninstall"
     fi
+    seed_file_kept || offenders="$offenders"$'\n'"adopter file not preserved by uninstall"
     grep . <<<"$offenders" || true
 }
 
 run_path() {
-    local path="$1" from="$3" t_head="$4" t_from="$5" inv tag chain offenders="" fail=0 soft=0 rc_base="" obs_base="" short="${2:0:12}"
+    local path="$1" from="$3" t_head="$4" t_from="$5" inv tag chain offenders="" fail=0 soft=0 setup=0 rc_base="" obs_base="" short="${2:0:12}"
     STAGE_ROWS=()
     LAST_OUT=""
-    LOG_DIR="$VERIFY_HOME/$2/logs/$path"
+    LOG_DIR="$VERIFY_HOME/$2/logs$(art_suffix)/$path"
     mkdir -p "$LOG_DIR" || return 4
     inv="$(TMPDIR="$HOME/himmel_tmp" tmpdir)" || return 4
     TMP_DIRS+=("$inv")
     tag="t3-run-$short-$path"
     chain="fresh: install@head -> uninstall"
     [ "$path" = upgrade ] && chain="upgrade: install@base -> upgrade@head -> uninstall"
-    seed_adopter || { say "cannot seed the adopter files"; fail=1; }
-    [ "$fail" -eq 1 ] || [ "$BE" = macos-tart ] || inventory vanilla "$inv" || { say "vanilla inventory failed"; fail=1; }
-    if [ "$fail" -eq 0 ]; then
+    seed_adopter || { say "cannot seed the adopter files"; setup=1; }
+    [ "$setup" -eq 1 ] || [ "$BE" = macos-tart ] || inventory vanilla "$inv" || { say "vanilla inventory failed"; setup=1; }
+    if [ "$setup" -eq 0 ]; then
         if [ "$path" = upgrade ]; then
             rc_base=1
-            if stage_tree "$t_from" && put_canary && run_stage install-base "$INSTALL_CMD"; then rc_base=0; else fail=1; fi
+            if stage_tree "$t_from" && put_canary; then
+                if run_stage install-base "$INSTALL_CMD"; then rc_base=0; else fail=1; fi
+            else
+                setup=1
+            fi
             obs_base="install@$from: $LAST_OUT"
+        elif stage_tree "$t_head" && put_canary; then
+            run_stage install "$INSTALL_CMD" || fail=1
         else
-            stage_tree "$t_head" && put_canary && run_stage install "$INSTALL_CMD" || fail=1
+            setup=1
         fi
     fi
-    [ "$fail" -eq 1 ] || { run_stage doctor-installed "$DOCTOR_CMD" || soft=1; checkpoint "$tag" installed || fail=1; }
-    if [ "$fail" -eq 0 ] && [ "$path" = upgrade ]; then
-        stage_tree "$t_head" && put_canary && run_stage upgrade "$UPGRADE_CMD" || fail=1
-        [ "$fail" -eq 1 ] || { run_stage doctor-upgraded "$DOCTOR_CMD" || soft=1; checkpoint "$tag" upgraded || fail=1; }
+    if [ "$fail$setup" = 00 ]; then run_stage doctor-installed "$DOCTOR_CMD" || soft=1; checkpoint "$tag" installed || setup=1; fi
+    if [ "$fail$setup" = 00 ] && [ "$path" = upgrade ]; then
+        if stage_tree "$t_head" && put_canary; then run_stage upgrade "$UPGRADE_CMD" || fail=1; else setup=1; fi
+        if [ "$fail$setup" = 00 ]; then run_stage doctor-upgraded "$DOCTOR_CMD" || soft=1; checkpoint "$tag" upgraded || setup=1; fi
     fi
-    if [ "$fail" -eq 0 ]; then
+    if [ "$fail$setup" = 00 ]; then
         run_stage uninstall "$UNINSTALL_CMD" || fail=1
         vmux "rm -rf $GUEST_TREE" >/dev/null 2>&1
-        offenders="$(verdict "$inv")"
+        offenders="$(verdict "$inv")" || setup=1
         if [ -n "$offenders" ]; then fail=1; say "uninstalled != vanilla: $(head -n 12 <<<"$offenders" | tr '\n' ' ')"; row inventory-diff 1; else row inventory-diff 0; fi
     fi
+    if [ "$setup" -eq 1 ]; then rm -rf "$inv"; return 4; fi
     [ "$soft" -eq 0 ] || fail=1
     if [ "$fail" -eq 1 ]; then rm -rf "$LOG_DIR/inventory"; cp -R "$inv" "$LOG_DIR/inventory"; fi
     rm -rf "$inv"
@@ -496,6 +534,8 @@ arch_note() {
     if [ "$BE" = linux-arch ] && [ "$OS_ID" != arch ]; then echo arch-unavailable; fi
 }
 
+art_suffix() { [ "$BE" = linux-arch ] || printf -- '-%s' "$BE"; }
+
 write_artifact() {
     local repo="$1" head="$2" base_sha="$3" merge_base="$4" started="$5" rc="$6" obs_head="$7" rc_base="$8" obs_base="$9" dir
     dir="$VERIFY_HOME/$head"
@@ -504,17 +544,19 @@ write_artifact() {
         --arg cb "$(git -C "$repo" rev-parse "$head:scripts/himmelctl/bin.js" 2>/dev/null)" --arg hb "$(git hash-object "$HERE/t3-lifecycle-vm.sh")" \
         --arg distro "$OS_ID" --arg img "$VM@$VANILLA ($OS_ID $OS_VER)" --arg started "$started" --arg ended "$(now_iso)" \
         '{schema:1,tier:"T3",class:"lifecycle",check_path:"scripts/himmelctl/bin.js",check_blob:$cb,harness_blob:$hb,head:$head,base:$base,merge_base:$mb,rc_base:$rcb,rc_head:$rc,observable_base:$ob,observable_head:$oh,deterministic:false,creds:"canary",net:"nat",distro:$distro,image_or_snapshot_id:$img,started:$started,ended:$ended,cost_usd:0}' \
-        >"$dir/t3.json"
+        >"$dir/t3$(art_suffix).json"
 }
 
 write_detail() {
     jq -n --arg plat "$BE" --arg vm "$VM" --arg os "$OS_ID" --arg note "$(arch_note)" --rawfile off <(printf '%s' "$2") --arg obs "$3" \
-        '{platform:$plat,vm:$vm,guest_os:$os,note:$note,chains:($obs|split("; ")|map(select(length>0))),inventory_offenders:($off|split("\n")|map(select(length>0)))}' >"$VERIFY_HOME/$1/t3-detail.json"
+        '{platform:$plat,vm:$vm,guest_os:$os,note:$note,chains:($obs|split("; ")|map(select(length>0))),inventory_offenders:($off|split("\n")|map(select(length>0)))}' >"$VERIFY_HOME/$1/t3$(art_suffix)-detail.json"
 }
 
 t3_run_head() {
     local repo="$1" head="$2" from="$3" path="$4" t_head t_from mb started rc=0 p ooff="" obsh="" rcb="" obsb=""
     local -a paths
+    local r
+    if [ "$path" != fresh ] && [ "$from" = "$head" ]; then say "upgrade base equals the head $head: pass an earlier --from or --path fresh"; return 4; fi
     started="$(now_iso)"
     mb="$(git -C "$repo" merge-base "$head" origin/main 2>/dev/null || echo "$from")"
     t_head="$(extract_tree "$repo" "$head")" || return 4
@@ -526,7 +568,10 @@ t3_run_head() {
         if [ "$BE" = macos-tart ]; then timed bring-up tt_bring_up || { rc=4; break; }; else timed bring-up lx_bring_up || { rc=4; break; }; fi
         os_release
         [ -z "$(arch_note)" ] || say "ARCH-UNAVAILABLE: $VM runs $OS_ID $OS_VER, so this run is NOT Arch coverage"
-        run_path "$p" "$head" "$from" "$t_head" "$t_from" || rc=1
+        run_path "$p" "$head" "$from" "$t_head" "$t_from"
+        r=$?
+        [ "$r" -ne 4 ] || { rc=4; break; }
+        [ "$r" -eq 0 ] || rc=1
         obsh="$obsh$PATH_OBS_HEAD; "
         if [ -n "$PATH_RC_BASE" ]; then rcb="$PATH_RC_BASE" obsb="$PATH_OBS_BASE"; fi
         ooff="$ooff$PATH_OFFENDERS"$'\n'
@@ -536,7 +581,7 @@ t3_run_head() {
     [ "$rc" -eq 4 ] && return 4
     write_artifact "$repo" "$head" "$from" "$mb" "$started" "$rc" "$obsh" "$rcb" "$obsb" || return 4
     write_detail "$head" "$ooff" "$obsh"
-    say "wrote $VERIFY_HOME/$head/t3.json (rc_head=$rc, $VM $OS_ID $OS_VER)"
+    say "wrote $VERIFY_HOME/$head/t3$(art_suffix).json (rc_head=$rc, $VM $OS_ID $OS_VER)"
     return "$rc"
 }
 
@@ -563,7 +608,7 @@ t3_main() {
     case "$platform" in linux-arch | macos-tart) ;; *) say "--platform must be linux-arch or macos-tart"; return 2 ;; esac
     case "$path" in fresh | upgrade | both) ;; *) say "--path must be fresh, upgrade or both"; return 2 ;; esac
     head="$(git -C "$repo" rev-parse "${head:-HEAD}" 2>/dev/null)" || { say "cannot resolve the head in $repo"; return 2; }
-    [ -n "$from" ] || from="$(git -C "$repo" merge-base "$head" origin/main 2>/dev/null || echo "$head")"
+    [ -n "$from" ] || from="$(upgrade_base "$repo" "$head")"
     from="$(git -C "$repo" rev-parse "$from" 2>/dev/null)" || { say "cannot resolve --from"; return 2; }
     if [ "$dry" -eq 1 ]; then
         tmp="$(mktemp "${TMPDIR:-$HOME/himmel_tmp}/t3-canary.XXXXXX")" || return 4
