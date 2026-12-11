@@ -58,7 +58,7 @@ if ! proc_has_procfs; then
 fi
 phys=$dir
 if [ -d "$dir" ]; then
-    phys=$(cd -P "$dir" && pwd -P) || { echo "stop-worker-processes: cannot resolve $dir" >&2; exit 4; }
+    phys=$(cd -P "$dir" && pwd -P) || { echo "stop-worker-processes: refused: cannot resolve $dir" >&2; exit 2; }
 fi
 
 skip=" $$ "
