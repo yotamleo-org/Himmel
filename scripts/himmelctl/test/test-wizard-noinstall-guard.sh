@@ -46,6 +46,9 @@ api-credit-state.mjs
 bypass-service.sh
 station-env.sh
 wire-pretooluse-hooks.sh
+unwire-pretooluse-hooks.sh
+unwire-statusline.sh
+seed-worktree-local.sh
 NAMES
 
 extract_script_targets() {

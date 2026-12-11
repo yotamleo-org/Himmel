@@ -182,5 +182,25 @@ sc3="$td/chain3.json"; mkc "$sc3"; mkdir -p "$td/cproj/.claude"; cp "$sc3" "$td/
 bash "$unwire" --scope project --target "$td/cproj" --chain >/dev/null
 check "chain_flag_project_scope" "$(cmds "$td/cproj/.claude/settings.json")" "rtk-hook-guard"
 
+sline="$here/unwire-statusline.sh"
+slj='{"statusLine":{"type":"command","command":"bash /h/scripts/where-are-we/statusline.sh"}}'
+for how in chain sessionend statusline; do
+  d="$td/link-$how"; mkdir -p "$d"
+  case "$how" in
+    chain)      mkc "$d/s.json"; tmpname=unwirehooks; run=(bash "$unwire" "$d/s.json" 0 --chain) ;;
+    sessionend) mk "$d/s.json"; tmpname=unwirehooks; run=(bash "$unwire" --sessionend "$d/s.json") ;;
+    statusline) printf '%s' "$slj" > "$d/s.json"; tmpname=unwiresl; run=(bash "$sline" "$d/s.json") ;;
+  esac
+  printf 'keep' > "$d/victim"
+  ln -s "$d/victim" "$d/s.json.$tmpname.tmp"
+  "${run[@]}" >/dev/null 2>&1
+  check "$how: a planted temp-name link is not written through" "$(cat "$d/victim")" "keep"
+  mv "$d/s.json" "$d/real.json"; ln -sf "$d/real.json" "$d/s.json"
+  real_before=$(cat "$d/real.json")
+  "${run[@]}" >/dev/null 2>&1
+  check "$how: a symlinked target is refused" "$?" "1"
+  check "$how: a symlinked target is left unchanged" "$(cat "$d/real.json")" "$real_before"
+done
+
 rm -rf "$td"
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
