@@ -305,10 +305,11 @@ ledger_grep() {
 }
 
 ledger_grep_descendants() {
-    local f="$1" revs p
+    local f="$1" carried revs p
     local -a pats=("$2")
     if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi
-    revs=$(ledger_grep "$f" 'trivial-descendant' | LC_ALL=C grep -aoiE 'reviewed head [0-9a-f]{40} ' | LC_ALL=C cut -d' ' -f3 | LC_ALL=C sort -u)  # swallow-ok: no carried head leaves just the head pattern
+    carried=$(ledger_grep "$f" 'trivial-descendant') || return 2
+    revs=$(set -o pipefail; printf '%s\n' "$carried" | { LC_ALL=C grep -aoiE 'reviewed head [0-9a-f]{40} ' || [ "$?" -eq 1 ]; } | LC_ALL=C cut -d' ' -f3 | LC_ALL=C sort -u) || return 2
     while IFS= read -r p; do
         [ -z "$p" ] || pats+=("$p")
     done <<< "$revs"
@@ -321,7 +322,7 @@ ledger_grep_closure() {
     [ -z "$pb" ] || pats+=("$pb")
     if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi
     pass1=$(ledger_grep "$f" "${pats[@]}") || return 2
-    hs=$(printf '%s\n' "$pass1" | jq -R -r 'fromjson? | select(type == "object") | (.head, .target_head) | strings | select(length >= 7) | .[0:7]' 2>/dev/null | LC_ALL=C sort -u)  # swallow-ok: no head list keeps just the first-pass patterns
+    hs=$(set -o pipefail; printf '%s\n' "$pass1" | jq -R -r 'fromjson? | select(type == "object") | (.head, .target_head) | strings | select(length >= 7) | .[0:7]' | LC_ALL=C sort -u) || return 2
     while IFS= read -r p; do
         [ -z "$p" ] || pats+=("$p")
     done <<< "$hs"

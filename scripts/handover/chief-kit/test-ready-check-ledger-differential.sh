@@ -71,7 +71,7 @@ done
 lossy="$HERE/.ready-check-lossy.$$.sh"
 lossy2="$HERE/.ready-check-lossy2.$$.sh"
 trap 'rm -f "$lossy" "$lossy2"; rm -rf "$tmp"' EXIT
-sed -e 's/^    hs=\$(printf .*$/    hs=""/' "$SCRIPT" > "$lossy"
+sed -e 's/^    hs=\$(.*$/    hs=""/' "$SCRIPT" > "$lossy"
 sed -e 's/pargs+=(-e "\$p")/pargs+=(-e "${p}x")/' "$SCRIPT" > "$lossy2"
 cmp -s "$SCRIPT" "$lossy2" && { echo "FAIL - RED control: the second lossy copy equals the script"; fails=$((fails + 1)); }
 cmp -s "$SCRIPT" "$lossy" && { echo "FAIL - RED control: the lossy copy equals the script"; fails=$((fails + 1)); }
