@@ -8,8 +8,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 command -v jq >/dev/null 2>&1 || fail "jq is not on PATH"
 
 w="$(mktemp -d "${HOME:?}/ev-12653.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, and the checkout guard exempts temp paths
-holder=""
-trap '[ -z "$holder" ] || kill "$holder" 2>/dev/null; rm -rf "$w"' EXIT
+trap 'rm -rf "$w"' EXIT
 
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 anchor="$w/anchor" repo="$w/repo"
@@ -60,7 +59,6 @@ rec="$repo/.git/fast-local/$head.tsv"
     while [ ! -e "$w/release" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
     suite_sem_release
 ) >"$w/holder.log" 2>&1 &
-holder=$!
 i=0
 while [ ! -e "$w/held" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
 [ -e "$w/held" ] || fail "the suite slot was not taken"
@@ -68,8 +66,7 @@ while [ ! -e "$w/held" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
 echo "--fast-local while every suite slot is busy"
 (cd "$repo" && HOME="$w/home" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 bash "$is" --fast-local "$base..$head" --state-dir "$w/state" --lock-dir "$w/slots") >"$w/run.log" 2>&1
 : >"$w/release"
-wait "$holder"
-holder=""
+wait
 grep -E '^FAST-LOCAL (RECORD|SUMMARY)' "$w/run.log" | sed 's/^/> /'
 [ -f "$rec" ] || fail "no fast-local record was written"
 
