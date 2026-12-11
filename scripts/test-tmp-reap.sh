@@ -264,8 +264,8 @@ rm -rf "$FP/20"; fst 30 orphan 10 3000 > "$FP/30/stat"; b12587
 out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
 check "post-session orphan of non-dumpable systemd: --apply rc 2" "$rc" 2
 exists "systemd orphan reaps nothing" "$ROOT/mog-run.old"
-mkdir -p "$FP/20"; ln -s "$T" "$FP/20/cwd"
-rm -rf "$FP/25"; fst 20 sup "$$" 500 > "$FP/20/stat"; fst 30 orphan 20 3000 > "$FP/30/stat"; b12587
+mkdir -p "$FP/20"; ln -s "$T" "$FP/20/cwd"; printf 'Name:\tsup\n' > "$FP/20/status"
+fst 20 sup "$$" 500 > "$FP/20/stat"; fst 30 orphan 20 3000 > "$FP/30/stat"; b12587
 out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
 check "dumpable pre-session ancestor under a live session: --apply rc 2" "$rc" 2
 rm -rf "$FP" "$SESS/dead.json"
