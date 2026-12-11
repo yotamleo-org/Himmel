@@ -253,6 +253,16 @@ test('gpt-6.3-astra refuses none and minimal effort before any request', () => w
   assert.equal(f.requests.length, 0);
 }));
 
+for (const model of ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra']) {
+  test(`${model} refuses max effort before any reservation or request`, () => withFixture({}, async (f) => {
+    const r = await f.run(args(['--effort', 'max'], model));
+    assert.equal(r.code, 2, r.stderr);
+    assert.match(r.stderr, /^openai-api: refused: --effort max is only supported on gpt-6\.3-astra/);
+    assert.equal(f.requests.length, 0);
+    assert.equal(existsSync(f.ledger), false);
+  }));
+}
+
 for (const model of ['gpt-6.1-sol', 'gpt-6-astra']) {
   test(`${model} keeps the existing prompt shape`, () => withFixture({}, async (f) => {
     const file = join(f.dir, 'sys.txt');
