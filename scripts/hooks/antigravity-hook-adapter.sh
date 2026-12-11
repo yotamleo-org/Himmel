@@ -414,7 +414,7 @@ if [ -n "${T3CODE_HOME:-}" ]; then
 fi
 
 place_artifact() {
-    ARTIFACT_REAL="" ARTIFACT_HEX=""
+    ARTIFACT_REAL="" ARTIFACT_HEX="" OWN_WORKTREES_REAL=""
     local raw="${ARTIFACT_DIR%/}" mark="/userdata/providers/antigravity/"
     local pfx="" rest="" hex="" tail="" pfx_real="" home_real="" t3h="" matched="" p="" real=""
     case "$raw" in
@@ -457,9 +457,59 @@ place_artifact() {
         "$pfx_real/$hex/antigravity-acp/brain/"*)
             ARTIFACT_REAL="$real"
             ARTIFACT_HEX="$hex"
+            OWN_WORKTREES_REAL="$pfx_real/$hex/antigravity-acp/worktrees"
             ;;
     esac
     return 0
+}
+is_wt_cid() {
+    local re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    [[ "$1" =~ $re ]]
+}
+in_own_worktree() {
+    local real_lc="$1" raw="${2:-}" own_lc="" cid=""
+    [ -n "$OWN_WORKTREES_REAL" ] || return 1
+    case "$raw/" in */../*) return 1 ;; esac
+    own_lc="$(lower_str "$OWN_WORKTREES_REAL")"
+    case "$real_lc" in
+        "$own_lc"/*) ;;
+        *) return 1 ;;
+    esac
+    cid="${real_lc#"$own_lc"/}"
+    cid="${cid%%/*}"
+    is_wt_cid "$cid"
+}
+STRIPPED=""
+strip_own_worktrees() {
+    local rest="$1" out="" pfx="" cid="" nxt="" tok=""
+    STRIPPED="$rest"
+    [ -n "$OWN_WORKTREES_REAL" ] || return 0
+    pfx="$(lower_str "$OWN_WORKTREES_REAL")/"
+    while :; do
+        case "$rest" in *"$pfx"*) ;; *) break ;; esac
+        out="$out${rest%%"$pfx"*}"
+        rest="${rest#*"$pfx"}"
+        cid="${rest:0:36}"
+        nxt="${rest:36:1}"
+        if is_wt_cid "$cid"; then
+            tok="${rest:36}"
+            tok="${tok%%[[:space:];|&<>()]*}"
+            case "$tok/" in
+                */../*) ;;
+                *)
+                    case "$nxt" in
+                        ''|/|' '|$'\t'|';'|'|'|'&'|'<'|'>'|'('|')')
+                            out="${out}__own_worktree__"
+                            rest="${rest:36}"
+                            continue
+                            ;;
+                    esac
+                    ;;
+            esac
+        fi
+        out="$out$pfx"
+    done
+    STRIPPED="$out$rest"
 }
 is_under_dir() {
     local target="$1" root="$2"
@@ -747,6 +797,7 @@ check_self_protect_path() {
             if [ -n "$art_lc" ] && is_under_dir "$real_lc" "$art_lc"; then
                 return 0
             fi
+            in_own_worktree "$real_lc" "$full" && return 0
             emit_deny "antigravity-hook-adapter: self-protect denies modifying T3 Antigravity provider home outside artifactDirectoryPath ($real)"
         fi
     done
@@ -773,6 +824,8 @@ check_self_protect_cmd() {
                 local art_lc stripped
                 art_lc="$(lower_str "$ARTIFACT_REAL")"
                 stripped="${c//"$art_lc"/__artifact_dir__}"
+                strip_own_worktrees "$stripped"
+                stripped="$STRIPPED"
                 case "$stripped" in
                     *userdata/providers/antigravity*) protected_ref='userdata/providers/antigravity' ;;
                 esac

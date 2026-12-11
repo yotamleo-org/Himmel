@@ -3553,7 +3553,8 @@
         "21": "e.verify.fail",
         "22": "e.verify.fail",
         "23": "e.verify.fail",
-        "24": "e.verify.fail"
+        "24": "e.verify.fail",
+        "25": "e.verify.fail"
       },
       "unmapped": {
         "14": "warn only: a Bug-ticket PR with no bug-origin line, never a FAIL, so no workflow decision",
