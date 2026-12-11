@@ -634,6 +634,16 @@ waits for SSH. The golden stays untouched. `HIMMEL_TART_PREFIX` changes the `him
   `snapshot` refuses a name that already exists; remove the old one with
   `tart delete himmel-<guest>--snap-NAME` first.
 
+**Trigger.** `trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]` copies a
+handover file from your machine to the guest and starts `claude` there. It needs three things:
+
+- The handover file exists on your machine.
+- The guest has `claude` on the PATH of a login shell (`bash -lc 'command -v claude'` finds it),
+  and `claude` is signed in on the guest. The session uses the guest's own login, not yours.
+- The guest has a himmel checkout at `~/Documents/github/himmel`. If yours is somewhere else,
+  pass `--cwd DIR`. With `--at TIME`, the guest's own scheduler runs the session through
+  `scripts/handover/arm-resume.sh` in that checkout.
+
 **Limits.** Apple's licence allows two macOS VMs running at once on one Mac. `up` refuses to
 start another VM once two are running, and it counts every running tart VM, a Linux one too, so a
 running Linux guest can block a second macOS guest. `provision` and `e2e` are VirtualBox-only and

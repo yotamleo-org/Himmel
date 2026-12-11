@@ -20,7 +20,8 @@ setting, read by `scripts/lib/vm-mode.sh` from `~/.himmel/config.json`:
 **On a Mac, `local` does not find a Tart VM.** The default `local` route still reads
 `local-vm localhost:2222`, the VirtualBox port forward, and `vm-mode.sh` knows nothing of
 [Tart](vms.md#mac-vms-tart). On a Mac with no VirtualBox guest, nothing answers on that port.
-Drive a Tart guest through `vmsdk.py` instead.
+Driving a Tart guest through `vmsdk.py` does not change `vm.mode`. Set the proof route yourself:
+`remote` with `vm.remote.ssh` naming a VM you can reach, or `none`.
 
 Under `none` a VM-proof hold stays HELD until you ack it, after taking a
 rollback point (a filesystem snapshot, or a backup of the paths the step
