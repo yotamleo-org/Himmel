@@ -99,7 +99,7 @@ release_slot() {
 call_dir_prepare() {
   local top p
   if [ -z "$ALLOWED_TOOLS" ]; then
-    [ -n "$SCRATCH_CWD" ] || SCRATCH_CWD="$(mktemp -d "${TMPDIR:-/tmp}/claude-api-cwd.XXXXXX")" || { SCRATCH_CWD=""; return 1; } # prim-ok: the EXIT trap removes it, one prefix names the owner
+    [ -n "$SCRATCH_CWD" ] || SCRATCH_CWD="$(mktemp -d -t claude-api-cwd.XXXXXX)" || { SCRATCH_CWD=""; return 1; } # prim-ok: the EXIT trap removes it, one prefix names the owner
     CALL_DIR="$SCRATCH_CWD"
   fi
   top="$(git -C "$CALL_DIR" rev-parse --show-toplevel 2>/dev/null)" || return 0
