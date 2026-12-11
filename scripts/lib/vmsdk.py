@@ -1138,10 +1138,6 @@ _TART_SNAP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 def _tart_guests():
-    """Guests the tart backend serves: the built-ins plus the file named by
-    HIMMEL_TART_GUESTS (default ~/.himmel/vm/tart.json), shaped
-    `{"<name>": {"os": "macos"|"ubuntu", "image": "<local tart image>"}}`.
-    A name there that is also a VirtualBox registry name takes over on Darwin only."""
     guests = dict(_TART_GUESTS)
     f = Path(os.environ.get("HIMMEL_TART_GUESTS")
              or os.path.expanduser("~/.himmel/vm/tart.json"))
@@ -1161,22 +1157,6 @@ def _tart_guests():
 
 
 class TartVM(VM):
-    """A test VM on Apple silicon through `tart` (macOS guest, or a Linux guest).
-
-    The tart VM `<prefix><name>` (prefix: HIMMEL_TART_PREFIX, default `himmel-`)
-    is a clone of the golden image the guest names; the golden is never run or
-    changed. Capped at 4 vCPU / 8 GB. tart has no snapshots, so a snapshot is a
-    CLONE: `snapshot NAME` scans the guest, stops it, clones it to
-    `<vm>--snap-NAME` and starts it again if it was running; `restore NAME`
-    (alias `revert`) deletes the working VM and clones the snapshot back over it,
-    leaving it stopped. A guest is reached over SSH as `admin` with the key
-    ~/.ssh/tart_vm_ed25519 (HIMMEL_TART_KEY); there is no guest agent, so
-    `tart exec` is not used. Apple's licence allows two macOS VMs at a time per
-    Mac, and `up` refuses a third running VM. It passes no vm-lease, which
-    tracks VirtualBox VMs only, and `sudo` runs as `sudo -n` (the images give
-    admin passwordless sudo).
-    """
-
     def __init__(self, name, spec):
         self.name = name
         self.os = spec["os"]
