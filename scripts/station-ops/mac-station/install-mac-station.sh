@@ -52,9 +52,9 @@ if ! git config --global user.email >/dev/null; then
   if [ -n "${HIMMEL_GIT_NAME:-}" ] && [ -n "${HIMMEL_GIT_EMAIL:-}" ]; then
     git config --global user.name "$HIMMEL_GIT_NAME"
     git config --global user.email "$HIMMEL_GIT_EMAIL"
-  elif login="$(gh api user -q .login 2>/dev/null)" && [ -n "$login" ]; then
+  elif login="$(gh api user -q .login 2>/dev/null)" && uid="$(gh api user -q .id 2>/dev/null)" && [ -n "$login" ] && [ -n "$uid" ]; then
     git config --global user.name "$login"
-    git config --global user.email "$(gh api user -q .id)+$login@users.noreply.github.com"
+    git config --global user.email "$uid+$login@users.noreply.github.com"
   else
     echo "no git identity: set HIMMEL_GIT_NAME and HIMMEL_GIT_EMAIL, or sign in with gh" >&2
     exit 1
@@ -83,5 +83,10 @@ fi
 
 echo "== 7. checks"
 node scripts/himmelctl/bin.js status | grep -v '^n/a'
-bash scripts/himmel-doctor.sh 2>&1 | grep -E '^(WARN|FAIL)|Summary'
+doctor_out="$(bash scripts/himmel-doctor.sh 2>&1)"
+printf '%s\n' "$doctor_out" | grep -E '^(WARN|FAIL)|Summary'
 echo "log: $LOG"
+case "$doctor_out" in
+  *"Summary: 0 FAIL"*) ;;
+  *) echo "doctor reported a FAIL or did not finish" >&2; exit 1 ;;
+esac

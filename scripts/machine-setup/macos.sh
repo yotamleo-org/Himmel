@@ -10,7 +10,7 @@ SETTINGS="$CLAUDE_DIR/settings.json"
 TOOLCHAIN_ONLY=0
 [ "${1:-}" = "--toolchain-only" ] && TOOLCHAIN_ONLY=1
 TOTAL_STEPS=10
-[ "$TOOLCHAIN_ONLY" -eq 1 ] && TOTAL_STEPS=3
+[ "$TOOLCHAIN_ONLY" -eq 1 ] && TOTAL_STEPS=4
 STEP=0
 FAILURES=()
 step() {
