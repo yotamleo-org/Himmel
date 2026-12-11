@@ -2583,6 +2583,7 @@ chmod +x "$bin26/gh"
 # shellcheck source=testlib-ready-pass.sh
 . "$HERE/testlib-ready-pass.sh"
 ready_pass_bin "$tmp/ready26"
+export READY_STUB_PRED_KEYLESS=1
 sha26=$(ready_pass_repo "$primary26") || sha26=""
 ready_pass_ledger "$primary26" "$sha26"
 check "ready-check's owner-review line over the ready-pass fixture" "$(PATH="$tmp/ready26:$PATH" READY_STUB_HEAD="$sha26" ready_pass_owner_review)" "$READY_PASS_OWNER_LINE"
