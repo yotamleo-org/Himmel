@@ -11,7 +11,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-10667.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/u/.claude" "$w/bin"
 export HOME="$w/u" CLAUDE_CONFIG_DIR="$w/u/.claude" HIMMELCTL_CACHE_DIR="$w/cache"
-export HIMMEL_LUNA_CONFIG_PATH="$w/cache/luna-config.json" HIMMEL_PROVENANCE_DIR="$w/prov"
+export HIMMEL_PROVENANCE_DIR="$w/prov"
 export HIMMELCTL_INTERACTIVE=0 HIMMELCTL_UI_HANDOFF=0 GIT_CONFIG_GLOBAL="$w/u/.gitconfig"
 git config --global user.name t
 git config --global user.email t@localhost
