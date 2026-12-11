@@ -41,7 +41,8 @@ bad=""
 echo "1. arm the hourly temp reaper with the real tmp-reap-cadence.sh"
 bash "$repo/scripts/luna/tmp-reap-cadence.sh" arm >"$w/arm.out" 2>&1
 echo "   arm exit code: $?"
-mkdir -p "$w/home-no-ledger" && export HOME="$w/home-no-ledger"
+mkdir -p "$w/home-no-ledger" || { echo "EVIDENCE-CLAIM fails: no scratch home without a ledger"; exit 1; }
+export HOME="$w/home-no-ledger"
 echo "   uninstall runs from a home with no install ledger: the row is not recorded there (a lost or never-written ledger)"
 echo "   crontab before uninstall ($(rows) HIMMEL-TmpReap row(s)):"
 show_tab
