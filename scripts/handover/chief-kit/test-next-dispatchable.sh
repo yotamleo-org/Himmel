@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines, as in test-brief-lint.sh
-# test-next-dispatchable.sh — Exercises next-dispatchable.sh on fixtures and stubs.
-# Run: bash scripts/handover/chief-kit/test-next-dispatchable.sh
+# shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines, as in test-brief-lint.sh# Run: bash scripts/handover/chief-kit/test-next-dispatchable.sh
 # selector: names testlib-next-dispatchable-series.sh testlib-next-dispatchable-predicates.sh testlib-next-dispatchable-fixtures.sh owe.sh readiness.sh status-drift.sh version-status-audit.sh series-ledger.py priority.sh tick.sh waiter.md tracker.py ticket-status.sh platform-dropped.re focus-refresh.sh fleet-manifest.sh queue-lock.sh proof-staging-expected.txt spec-check-lines.txt bypass-needs-spec.line jira-comments-stub.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
