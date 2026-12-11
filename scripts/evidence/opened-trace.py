@@ -135,6 +135,10 @@ class Trace:
         except BlockingIOError:
             return b""
 
+    def discard(self):
+        for _ in iter(self.read_events, b""):
+            pass
+
     def drain(self):
         for buf in iter(self.read_events, b""):
             i = 0
@@ -165,6 +169,7 @@ def main():
     tree = {f for f in files if is_regular(trace.path(f))}
     for d in dirs:
         trace.watch(d)
+        trace.discard()
 
     stop = []
     wake_r, wake_w = os.pipe()

@@ -391,8 +391,8 @@ apply_mutant() {
     esac
     body="$(awk -v n="$line" 'NR == n + 0 { print; f = 1 } END { exit f ? 0 : 1 }' "$run/work/$path")" || refuse "mutate-invalid"
     body="${body//[[:space:]]/}"
-    body="${body%%#*}"
-    case "$body" in ''|'fi'|'done'|'esac'|'then'|'else'|'else:'|'do'|'{'|'}'|'('|')'|';;') refuse "mutate-invalid" ;; esac
+    case "$path" in *.sh|*.py) body="${body%%#*}" ;; esac
+    case "$body" in ''|'fi'|'done'|'esac'|'then'|'else'|'else:'|'finally:'|'except:'|'do'|'{'|'}'|'('|')'|';;') refuse "mutate-invalid" ;; esac
     { awk -v n="$line" 'NR == n + 0 { print ""; next } { print }' "$run/work/$path" > "$run/scratch/mutant" \
         && cat "$run/scratch/mutant" > "$run/work/$path"; } || refuse "scratch-unavailable"
     case "$path" in

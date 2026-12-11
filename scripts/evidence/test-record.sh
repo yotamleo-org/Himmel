@@ -533,7 +533,7 @@ tr_alive() { local s; s="$(ps -o stat= -p "$tpid" 2>/dev/null)"; [ -n "$s" ] && 
 n=0; while tr_alive && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
 if grep -qx READY "$SUITE/orphan/ready" && ! tr_alive && [ ! -e "$SUITE/orphan/out" ]; then pass "(R-v5) a tracer whose recorder is gone is killed and writes nothing"; else bad "(R-v5) orphan tracer survives"; kill "$tpid" 2>/dev/null; fi
 
-mkdir -p "$SUITE/contain/root/d" "$SUITE/contain/out"
+mkdir -p "$SUITE/contain/root/d" "$SUITE/contain/out/x"
 ln -s ../out "$SUITE/contain/root/lnk"
 got="$(python3 -B -I -c 'import importlib.util, os, sys
 spec = importlib.util.spec_from_file_location("ot", sys.argv[1])
@@ -545,6 +545,12 @@ t.watch(b"lnk")
 t.watch(b"lnk/x")
 print(len(t.wds), t.scan(b"lnk"), t.scan(b"d")[0])' "$ROOT/scripts/evidence/opened-trace.py" "$SUITE/contain/root" 2>&1)"
 if [ "$got" = "1 ([], []) [b'd']" ]; then pass "(R-v5) a path reached through a symlink out of the tree is not followed"; else bad "(R-v5) containment got: $got"; fi
+
+mkdir -p "$SUITE/deep/tree"
+deep="$SUITE/deep/tree$(printf '/a%.0s' $(seq 1 220))"
+mkdir -p "$deep"
+bash -c 'python3 -I "$1" "$2/tree" "$2/out" "$$" > "$2/ready" 2>/dev/null & tp=$!; n=0; until grep -qx READY "$2/ready" || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done; kill -TERM "$tp"; wait "$tp"; echo $? > "$2/rc"' _ "$ROOT/scripts/evidence/opened-trace.py" "$SUITE/deep"
+if grep -qx READY "$SUITE/deep/ready" && [ "$(cat "$SUITE/deep/rc")" = 0 ] && [ -f "$SUITE/deep/out" ]; then pass "(R-v5) a deep tree is watched without overflowing the tracer's own queue"; else bad "(R-v5) deep tree: rc=$(cat "$SUITE/deep/rc" 2>/dev/null)"; fi
 
 mkdir -p "$SUITE/wrongpid"
 python3 -I "$ROOT/scripts/evidence/opened-trace.py" "$SUITE/wrongpid" "$SUITE/wrongpid.out" 1 > "$SUITE/wrongpid.ready" 2>/dev/null; wp_rc=$?
@@ -576,7 +582,8 @@ if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ] && [ "$sb_ok" -eq 1 ]; then
     printf 'if true; then\n  :\n  echo added-one\nfi\necho added-two\n' > "$FIX/added.sh"
     printf 'export const a: number = 1;\nexport const b: number = 2;\n' > "$FIX/typed.ts"
     printf 'plain\nchanged\n' > "$FIX/notes.cfg"
-    printf 'if True:\n    print("x")\nelse:\n    print("y")\nif True:\n    print("x")\nelse:  # why\n    print("y")\n' > "$FIX/branch.py"
+    printf 'if True:\n    print("x")\nelse:\n    print("y")\nif True:\n    print("x")\nelse:  # why\n    print("y")\ntry:\n    print("x")\nexcept ValueError:\n    print("y")\nfinally:\n    print("z")\ntry:\n    print("x")\nexcept:\n    print("y")\nfinally:\n    print("z")\n' > "$FIX/branch.py"
+    printf '#app { display: none; }\n' > "$FIX/ids.css"
     fg mv old-name.sh new-name.sh
     set_driver 'out="$(bash mod.sh) $(bash added.sh) $(bash new-name.sh) $(cat typed.ts)"
 case "$out" in *new*added-one*moved-one*"const a"*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1 ;; esac'
@@ -597,6 +604,9 @@ case "$out" in *new*added-one*moved-one*"const a"*) echo "EVIDENCE-CLAIM holds" 
     mut x6 added.sh:4; vrefused "(R-v4) a bare fi is mutate-invalid" mutate-invalid
     mut x10 branch.py:3; vrefused "(R-v4) a bare Python else is mutate-invalid" mutate-invalid
     mut x11 branch.py:7; vrefused "(R-v4) a Python else with a trailing comment is mutate-invalid" mutate-invalid
+    mut x12 branch.py:13; vrefused "(R-v4) a bare Python finally is mutate-invalid" mutate-invalid
+    mut x13 branch.py:17; vrefused "(R-v4) a bare Python except is mutate-invalid" mutate-invalid
+    mut m5 ids.css:1; if grep -q mutate-invalid <<<"$ROUT"; then bad "(R-v13) a CSS id rule is not read as a comment ($ROUT)"; else pass "(R-v13) a CSS id rule is not read as a comment"; fi
     mut x7 added.sh:1; vrefused "(R-v4) a line whose blanking breaks bash -n is mutate-invalid" mutate-invalid
     seed
     printf 'echo keep\necho tail\n' > "$FIX/mod.sh"
