@@ -15,16 +15,16 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-t1.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+WORK="$(mktemp -d "${TMPDIR:-$HOME}/himmel-doctor-t1.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 GITDIR="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)" || { echo "FAIL: not a git checkout"; exit 1; }
 REAL_HOME="$(cd "${HOME:?}" && pwd -P)"
-SB=/tmp/sb
+SB="$REAL_HOME/himmel-doctor-t1-sandbox"
 SANDBOX_PATH=/usr/local/bin:/usr/bin:/bin
 
 sandbox() {
     local dir="$1"; shift
-    local args=(--die-with-parent --unshare-all --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp)
+    local args=(--die-with-parent --unshare-all --ro-bind / / --proc /proc --dev /dev)
     [ -d "/run/user/$(id -u)" ] && args+=(--tmpfs "/run/user/$(id -u)")
     args+=(--tmpfs "$REAL_HOME" --ro-bind "$ROOT" "$ROOT" --ro-bind "$GITDIR" "$GITDIR" --bind "$dir" "$SB")
     [ -f "$ROOT/.env" ] && args+=(--ro-bind /dev/null "$ROOT/.env")
