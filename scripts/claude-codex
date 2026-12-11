@@ -87,11 +87,18 @@ if [ -n "${CLAUDE_CODEX_SRT_PROFILE:-}" ]; then
     # box process can reach before the launch: the scratchpad is box-writable, so a
     # box process could rename a HOME there and plant a link to the real HOME
     # between the check and srt's mount
-    _srt_base="$(cd "${TMPDIR:-/tmp}" 2>/dev/null && pwd -P)" || _srt_base=/tmp
+    _srt_base=""
+    [ -z "${TMPDIR:-}" ] || _srt_base="$(cd "$TMPDIR" 2>/dev/null && pwd -P)" || _srt_base=""
     case "$_srt_base/" in
-      "$_srt_wt"/*|"$_srt_scratch"/*|"$_srt_handover"/*) _srt_base=/tmp ;;
+      "$_srt_wt"/*|"$_srt_scratch"/*|"$_srt_handover"/*) _srt_base="" ;;
     esac
-    # prim-ok: _srt_base is TMPDIR checked above against every writable root, else /tmp; the prim tmpdir helper has no such check
+    if [ -z "$_srt_base" ]; then
+      # shellcheck source=lib/himmel-tmp.sh
+      . "$HERE/lib/himmel-tmp.sh"
+      _srt_base="$(himmel_tmp_root)" || _srt_refuse "no disk temp root for the settings directory (set HIMMEL_TMP_ROOT)"
+      mkdir -p "$_srt_base" || _srt_refuse "cannot create the temp root $_srt_base"
+    fi
+    # prim-ok: _srt_base is TMPDIR checked above against every writable root, else the himmel disk temp root
     _srt_gen="$(mktemp -d "$_srt_base/claude-codex-srt.XXXXXX")" || _srt_refuse "cannot create the settings directory"
     _srt_gen="$(cd "$_srt_gen" && pwd -P)"
     case "$_srt_gen/" in
