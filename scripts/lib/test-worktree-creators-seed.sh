@@ -30,7 +30,6 @@ remote scripts/lanes/cloud-route.mjs
 text-only scripts/worktree.sh
 text-only scripts/handover/merge-on-green.sh
 text-only scripts/hooks/check-worktree-isolation.sh
-text-only scripts/lib/shared-branch-lock.sh
 fixture scripts/telegram/fixture-repo.ts
 '
 
