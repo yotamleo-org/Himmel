@@ -442,7 +442,7 @@ else
 fi
 
 if [ "$mode" = verify ]; then
-    python3 -I "$ROOT/scripts/evidence/opened-trace.py" "$run/work" "$run/opened.txt" > "$run/trace.out" 2>/dev/null &
+    python3 -I "$ROOT/scripts/evidence/opened-trace.py" "$run/work" "$run/opened.txt" "$$" > "$run/trace.out" 2>/dev/null &
     trace_pid=$!
     n=0
     until grep -qx READY "$run/trace.out" 2>/dev/null; do

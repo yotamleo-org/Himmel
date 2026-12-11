@@ -527,11 +527,15 @@ got="$(eval "$fn"; mask_extra_roots /srv2/co /data/co /home/x 2>/dev/null | tr '
 if [ "$got" = "--tmpfs /srv2/co --tmpfs /data/co " ]; then pass "(R-v8) mask_extra_roots masks only the roots outside the masked prefixes"; else bad "(R-v8) got: $got"; fi
 
 mkdir -p "$SUITE/orphan/tree"
-bash -c 'python3 -I "$1" "$2/tree" "$2/out" > "$2/ready" 2>/dev/null & echo $! > "$2/pid"; n=0; until grep -qx READY "$2/ready" || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done' _ "$ROOT/scripts/evidence/opened-trace.py" "$SUITE/orphan"
+bash -c 'python3 -I "$1" "$2/tree" "$2/out" "$$" > "$2/ready" 2>/dev/null & echo $! > "$2/pid"; n=0; until grep -qx READY "$2/ready" || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done' _ "$ROOT/scripts/evidence/opened-trace.py" "$SUITE/orphan"
 tpid="$(cat "$SUITE/orphan/pid")"
 tr_alive() { local s; s="$(ps -o stat= -p "$tpid" 2>/dev/null)"; [ -n "$s" ] && [ "${s#Z}" = "$s" ]; }
 n=0; while tr_alive && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
 if grep -qx READY "$SUITE/orphan/ready" && ! tr_alive && [ ! -e "$SUITE/orphan/out" ]; then pass "(R-v5) a tracer whose recorder is gone is killed and writes nothing"; else bad "(R-v5) orphan tracer survives"; kill "$tpid" 2>/dev/null; fi
+
+mkdir -p "$SUITE/wrongpid"
+python3 -I "$ROOT/scripts/evidence/opened-trace.py" "$SUITE/wrongpid" "$SUITE/wrongpid.out" 1 > "$SUITE/wrongpid.ready" 2>/dev/null; wp_rc=$?
+if [ "$wp_rc" -ne 0 ] && ! grep -qx READY "$SUITE/wrongpid.ready"; then pass "(R-v5) a tracer whose parent is not the named recorder refuses to start"; else bad "(R-v5) wrong recorder pid rc=$wp_rc"; fi
 
 if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ] && [ "$sb_ok" -eq 1 ]; then
     seed

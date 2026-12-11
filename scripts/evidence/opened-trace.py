@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""opened-trace.py <dir> <out-file> - which files under <dir> were opened (Linux inotify).
+"""opened-trace.py <dir> <out-file> <recorder-pid> - which files under <dir> were opened (Linux inotify).
 
 Prints READY once every directory under <dir> is watched. On SIGTERM it writes
 <out-file>: sorted, unique, <dir>-relative paths of the regular files opened (an
 exec is an open; a stat is not). A queue overflow or a failed watch exits 2 and
-writes no file, so a partial list never exists. The kernel kills it when its
-parent exits, so it never outlives the recorder. OPENED_TRACE_TEST_OVERFLOW=1
+writes no file, so a partial list never exists. It exits 2 unless its parent is
+<recorder-pid>; the kernel kills it when that parent exits, so it never outlives
+the recorder. OPENED_TRACE_TEST_OVERFLOW=1
 takes the overflow path on the first event; the kernel queue cap is a root-only
 sysctl.
 """
@@ -47,14 +48,13 @@ def walk_error(exc):
 
 
 class Trace:
-    def __init__(self, root):
+    def __init__(self, root, recorder):
         self.root = root
         self.wds = {}
         self.opened = set()
         self.test_overflow = os.environ.get("OPENED_TRACE_TEST_OVERFLOW") == "1"
         self.libc = ctypes.CDLL(None, use_errno=True)
-        parent = os.getppid()
-        if self.libc.prctl(PR_SET_PDEATHSIG, signal.SIGKILL) != 0 or os.getppid() != parent:
+        if self.libc.prctl(PR_SET_PDEATHSIG, signal.SIGKILL) != 0 or os.getppid() != recorder:
             die("cannot bind the tracer to its recorder")
         self.libc.inotify_add_watch.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
         self.fd = self.libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
@@ -108,10 +108,10 @@ class Trace:
 
 
 def main():
-    if len(sys.argv) != 3:
-        die("usage: opened-trace.py <dir> <out-file>")
+    if len(sys.argv) != 4 or not sys.argv[3].isdigit():
+        die("usage: opened-trace.py <dir> <out-file> <recorder-pid>")
     out = sys.argv[2]
-    trace = Trace(os.fsencode(os.path.abspath(sys.argv[1])))
+    trace = Trace(os.fsencode(os.path.abspath(sys.argv[1])), int(sys.argv[3]))
 
     dirs, files = trace.scan(b"")
     tree = {f for f in files if is_regular(trace.path(f))}
