@@ -112,6 +112,17 @@ art() { find "$WORK/verify" -name llm-slim-vm.json | head -n 1; }
 residue() { jq -e "$1" "$(art)" >/dev/null; }
 calls() { grep -c -- "$1" "$WORK/calls"; }
 
+SCAN="$REPO_ROOT/scripts/vm/llm-slim-residue.mjs"
+TOK="CANARY-OR-RUN-0123456789abcdef"
+CTL="SLIM-CONTROL-0123456789abcdef"
+mkdir -p "$WORK/disk"
+{ head -c $((8 * 1024 * 1024 + 20)) /dev/zero; printf %s "$TOK"; head -c 100 /dev/zero; printf %s "$CTL"; } > "$WORK/disk/big.vdi"
+run env OPENROUTER_TEST_API_KEY="$FAKE" SLIM_SCAN_TOKEN="$TOK" SLIM_SCAN_CONTROL="$CTL" node "$SCAN" "$WORK/disk"
+check "the scanner finds a needle that straddles a read boundary, once" jq -e '.token_hits == 1 and .control_hits == 1 and .key_hits == 0' "$WORK/out"
+check "a hit makes the scanner exit 1" rc_is 1
+run env OPENROUTER_TEST_API_KEY="$FAKE" node "$SCAN" "$WORK/disk"
+check "the scanner refuses to run with a needle missing" rc_is 2
+
 run bash "$SCRIPT" --family claude
 check "a run without --billed exits 2" rc_is 2
 check "the refused run never touched a VM" [ ! -s "$WORK/calls" ]
