@@ -3,6 +3,7 @@
 # Promise: the fleet fill's pool reader turns the dispatcher's listing into typed candidates and summary lines, and reads no pool it cannot trust (a pause, a stall, a cut run, an unreadable or absent record, an unknown overlap).
 # Fixture only: every run is under `env -i`, so the record is found at the fixture handover root. FILL_POOL_PY overrides the script under test. bash 3.2-safe.
 set -u
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE FLEET_FILL_POOL_DEADLINE POOL_RC POOL_SLEEP FILL_POOL_CMD
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PY="${FILL_POOL_PY:-$HERE/fill_pool.py}"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -28,7 +29,7 @@ mkdir -p "$HOME" "$HANDOVER_DIR" "$WORK/b"
 E() { env -i HOME="$HOME" PATH="$PATH" HANDOVER_DIR="$HANDOVER_DIR" USER_SLUG=tester TMPDIR="$WORK" "$@"; }
 
 REC="$(E bash "$HERE/priority.sh" path)"
-check "fixture: the record path is under the fixture handover root" "$HANDOVER_DIR/" "${REC%%tester/*}"
+[ "${REC%%tester/*}" = "$HANDOVER_DIR/" ] && pass "fixture: the record path is under the fixture handover root" || { fail "fixture: the record path is outside the fixture handover root: $REC"; exit 1; }
 mkdir -p "$(dirname "$REC")"
 
 mkrec() {
@@ -120,7 +121,6 @@ has "FP-resume-worker: IN CI" "$out" "RESUME-DOC ACME-122 - status=IN CI"
 has "FP-resume-worker: a To Do row with neither brief= nor partial=" "$out" "RESUME-DOC ACME-123 - status=To Do"
 check "FP-resume-worker: no candidate" "0" "$(ncand)"
 
-OWE_LOG="$WORK/owe.log"; : > "$OWE_LOG"
 lst "$SRC" \
     "$(T LOCAL ACME-130 High v1.0.1 'proof row' files=- proof)" \
     "$(T LOCAL ACME-131 High v1.0.1 'staged proof' files=- proof-staging=vm)" \
@@ -133,7 +133,7 @@ for k in 130 131 132 133 134; do
     check "FP-proof-none: one PROOF line for ACME-$k" "1" "$(printf '%s\n' "$out" | grep -c "^PROOF ACME-$k proof-launch.sh\$")"
 done
 check "FP-proof-none: no candidate" "0" "$(ncand)"
-check "FP-proof-none: the reader starts no owe.sh" "0" "$(grep -c . "$OWE_LOG")"
+check "FP-proof-none: the reader names no owe.sh to start" "0" "$(grep -c 'owe\.sh' "$PY")"
 
 lst "$SRC" \
     "$(T STACKABLE ACME-140 'stack on 141')" "$(T NEXT-TIER ACME-141 Low v1.0.2 'later' files=-)" "$(T BOGUS ACME-142 x)" \
@@ -303,7 +303,7 @@ mk ${KP}-60 "To Do" "merged code slice, code remains" "Edit scripts/lib/s60.sh."
 mk ${KP}-70 "In Progress" "worker-less in progress" "Edit scripts/lib/s70.sh."
 GR="$WORK/git-main"; mkdir -p "$GR"
 gc() { git -C "$GR" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
-git -C "$GR" init -q -b main && gc commit -q --allow-empty -m "init" || echo "FAIL: could not build the fixture main"
+git -C "$GR" init -q -b main && gc commit -q --allow-empty -m "init" || { fail "could not build the fixture main"; exit 1; }
 printf '%s\n' "feat(x): [${KP}-40] proof slice (#101)
 
 ## Ticket coverage
@@ -312,13 +312,13 @@ printf '%s\n' "feat(x): [${KP}-40] proof slice (#101)
 - the replay: owed → proof by 2020-02-01
 
 Completes ticket: no" > "$WORK/msg1.txt"
-gc commit -q --allow-empty -F "$WORK/msg1.txt"
+gc commit -q --allow-empty -F "$WORK/msg1.txt" || { fail "could not commit the fixture history"; exit 1; }
 printf '%s\n' "feat(x): [${KP}-60] code slice (#106)
 
 Remaining: edit scripts/lib/rest60.sh
 
 completes-ticket: no" > "$WORK/msg2.txt"
-gc commit -q --allow-empty -F "$WORK/msg2.txt"
+gc commit -q --allow-empty -F "$WORK/msg2.txt" || { fail "could not commit the fixture history"; exit 1; }
 cat > "$WORK/gh" <<'EOF'
 #!/usr/bin/env bash
 case "$1 $2" in

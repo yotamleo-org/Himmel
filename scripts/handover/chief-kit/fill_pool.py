@@ -92,7 +92,10 @@ def run_dispatcher(doc, manifest, slack):
         stdout, _ = proc.communicate(timeout=pool_s + 10)
     except subprocess.TimeoutExpired:
         os.killpg(proc.pid, signal.SIGKILL)
-        proc.communicate()
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
         return None, 'the pool command outlived its bound'
     if proc.returncode != 0:
         return None, 'the pool command exited %d' % proc.returncode
@@ -115,8 +118,8 @@ def proof_tail(fields, start):
     return len(fields) > start and (fields[-1] == 'proof' or fields[-1].startswith('proof-staging='))
 
 
-def field_value(fields, name):
-    for f in fields:
+def field_value(fields, name, start):
+    for f in fields[start:]:
         if f.startswith(name + '='):
             return f[len(name) + 1:]
     return None
@@ -147,8 +150,9 @@ def parse_listing(text, pool, managed=True):
             return pool.stop('overlap-unknown', ln[len('# overlap unknown'):].strip())
         elif ln.startswith('# overlap '):
             m = re.match(r'^# overlap (\S+) (\S+) with (.+?)(?: \(from .*\))?$', ln)
-            if m:
-                pool.overlaps.append(m.groups())
+            if not m:
+                return pool.stop('overlap-unknown', 'unparsed overlap line')
+            pool.overlaps.append(m.groups())
         elif re.match(r'^# (drop|pool-gated|disposition) [A-Z][A-Z0-9]*-[0-9]+ ', ln):
             kind, key, rest = ln[2:].split(' ', 2)
             if kind == 'disposition':
@@ -229,16 +233,17 @@ def classify_row(pool, f, whys, held, held_unread, ranks, seen):
     if key in seen:
         return
     seen.add(key)
-    status = field_value(f, 'status') or '-'
+    meta = 6 if kind == 'DESIGN' else 5
+    status = field_value(f, 'status', meta) or '-'
     if kind == 'MERGED-NOT-CLOSED':
         pool.lines.append('CLOSE %s status=%s' % (key, status))
         return
     if kind in FRESH_ROWS and proof_tail(f, 6) or kind == 'RESUME' and proof_tail(f, 8):
         pool.lines.append('PROOF %s proof-launch.sh' % key)
         return
-    partial = [x[len('partial='):] for x in f if x.startswith('partial=')]
+    partial = [x[len('partial='):] for x in f[meta:] if x.startswith('partial=')]
     if kind == 'RESUME':
-        brief = field_value(f, 'brief')
+        brief = field_value(f, 'brief', meta)
         if brief is not None:
             pool.lines.append('RESUME-DOC %s %s status=%s' % (key, brief, status))
             return
@@ -250,7 +255,7 @@ def classify_row(pool, f, whys, held, held_unread, ranks, seen):
     if key not in whys:
         pool.skips.append((key, 'tier-unread'))
         return
-    files = [x for x in (field_value(f, 'files') or '').split(',') if x and x not in ('-', '?')]
+    files = [x for x in (field_value(f, 'files', meta) or '').split(',') if x and x not in ('-', '?')]
     track, wave, pos = ranks.get(key, (None, None, None)) if ranks else (None, None, None)
     pool.candidates.append({
         'key': key, 'row': kind, 'route': 'design' if kind == 'DESIGN' else 'build',
