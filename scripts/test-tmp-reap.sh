@@ -77,7 +77,7 @@ build_tree() {
 }
 tree() { local p; echo "$1"; for p in $(pgrep -P "$1"); do tree "$p"; done; }
 view() { local p; rm -rf "$T/view"; mkdir -p "$T/view"; for p in $(tree $$); do [ -d "/proc/$p" ] && ln -s "/proc/$p" "$T/view/$p"; done; echo "$T/view"; }
-reap() { TMP_REAP_PROC="${TMP_REAP_PROC:-$(view)}" TMP_REAP_TMP_ROOT="$ROOT"TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID="${TMP_REAP_UID:-99998}" bash "$SCRIPT" "$@" 2>&1; }
+reap() { TMP_REAP_PROC="${TMP_REAP_PROC:-$(view)}" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID="${TMP_REAP_UID:-99998}" bash "$SCRIPT" "$@" 2>&1; }
 
 build_tree
 ( exec 3< "$CL/$HELD/scratchpad/notes.md"; exec sleep 3600 ) &
