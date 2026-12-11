@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# test-t3.sh - T0 checks for the T3 harness: path matching, queue batching, the macOS 2-VM cap, the canary-only .env, Arch-first VM choice, the frozen artifact schema and the inventory verdict. Touches no real VM.
+# Usage: bash scripts/verify/test-t3.sh
+# Exit: 0 all passed; 1 a check failed. The real VM proof is the lifecycle run quoted in the PR, not this file.
+# shellcheck disable=SC2016
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/test-t3.XXXXXX")" || exit 1
+trap 'rm -rf "$TMP"' EXIT
+export HIMMEL_VERIFY_HOME="$TMP/verify"
+export HIMMEL_VERIFY_VBOX=/bin/false HIMMEL_VERIFY_LEASE=/dev/null VBOXMANAGE_PATH=/bin/false HIMMEL_VM_AR_LOCK_DIR="$TMP"
+FAILS=0
+ok() { printf 'ok   %s\n' "$1"; }
+bad() { printf 'FAIL %s\n' "$1"; FAILS=$((FAILS + 1)); }
+check() { if "${@:2}"; then ok "$1"; else bad "$1"; fi; }
+refuses() { ! "$@" >/dev/null 2>&1; }
+
+BATCH="$HERE/t3-batch.sh"
+LIFE="$HERE/t3-lifecycle-vm.sh"
+inlib() { bash -c '. "$1"; snippet="$2"; shift 2; eval "$snippet"' _ "$LIFE" "$@"; }
+
+check "sourcing the lifecycle script runs nothing" test -z "$(inlib ':' 2>&1)"
+
+for p in scripts/himmelctl/bin.js scripts/install/uninstall-manifest.tsv scripts/machine-setup/install-plugins.sh scripts/uninstall.sh scripts/vm/upgrade-path-e2e.sh \
+    scripts/lib/afk-sudo/install.sh macos/com.himmel.agent.plist scripts/x/himmel-ui.service scripts/lib/keyring-get.sh scripts/verify/t3-batch.sh; do
+    check "t3 path: $p" bash "$BATCH" match "$p"
+done
+for p in README.md scripts/hooks/guard-foo.sh docs/internals/enforcement.md scripts/lib/prim.sh scripts/verify/test-t3.sh; do
+    check "not a t3 path: $p" refuses bash "$BATCH" match "$p"
+done
+
+REPO="$TMP/repo"
+commit() { git -C "$REPO" add -A && git -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "$1"; }
+head_sha() { git -C "$REPO" rev-parse HEAD; }
+git init -q "$REPO" && commit base
+git -C "$REPO" update-ref refs/remotes/origin/main "$(head_sha)"
+mkdir -p "$REPO/scripts/himmelctl" "$REPO/docs"
+echo a >"$REPO/scripts/himmelctl/x.js"
+commit t3
+T3_HEAD="$(head_sha)"
+git -C "$REPO" update-ref refs/remotes/origin/main "$T3_HEAD"
+echo b >"$REPO/docs/a.md"
+commit doc
+DOC_HEAD="$(head_sha)"
+git -C "$REPO" update-ref refs/remotes/origin/main "$(git -C "$REPO" rev-parse HEAD~2)"
+
+QUEUE="$HIMMEL_VERIFY_HOME/t3-queue.jsonl"
+enq() { bash "$BATCH" enqueue --repo "$REPO" "$@" 2>/dev/null; }
+rows() { [ "$(wc -l <"$QUEUE")" -eq "$1" ]; }
+flush_says() {
+    local want="$1" out
+    shift
+    out="$(bash "$BATCH" flush --dry-run "$@" 2>&1)"
+    grep -q "$want" <<<"$out"
+}
+
+enq --pr 1 --head "$T3_HEAD"
+enq --pr 1 --head "$T3_HEAD"
+enq --pr 2 --head "$DOC_HEAD" --force
+check "enqueue dedups a head and keeps a forced one" rows 2
+git -C "$REPO" update-ref refs/remotes/origin/main "$DOC_HEAD"
+commit empty
+enq --pr 3 --head "$(head_sha)"
+check "a head with no T3 path is not queued" rows 2
+check "2 fresh rows are not due" flush_says "not due"
+for i in 31 32 33; do
+    commit "g$i"
+    enq --pr "$i" --head "$(head_sha)" --force
+done
+check "5 rows are due and flush takes at most --max" flush_says "would flush 3 head" --max 3
+printf '{"pr":1,"head":"a","ticket":"","platform":"linux-arch","repo":"x","queued_at":"2026-01-01T00:00:00Z"}\n' >"$QUEUE"
+check "one row older than 2 h is due" flush_says "would flush 1 head"
+
+mkdir -p "$TMP/bin"
+cat >"$TMP/bin/tart" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = list ] && cat "$TART_FIXTURE"
+EOF
+cat >"$TMP/bin/VBoxManage" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+    list) printf '"ubuntu_new" {1}\n"himmel-ar-1" {2}\n"himmel-ar-2" {3}\n"himmel-ci-1" {4}\n' ;;
+    showvminfo) if [ "$2" = himmel-ar-2 ]; then echo 'ostype="Arch Linux (64-bit)"'; else echo 'ostype="Ubuntu (64-bit)"'; fi ;;
+    *) exit 1 ;;
+esac
+EOF
+cat >"$TMP/bin/lease" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = status ]; then cat "$LEASE_FIXTURE"; fi
+EOF
+chmod +x "$TMP/bin/tart" "$TMP/bin/VBoxManage" "$TMP/bin/lease"
+
+echo '[{"Name":"a","State":"running"},{"Name":"b","State":"running"}]' >"$TMP/two.json"
+echo '[{"Name":"a","State":"running"},{"Name":"b","State":"stopped"}]' >"$TMP/one.json"
+guard() { HIMMEL_TART_BIN="$TMP/bin/tart" TART_FIXTURE="$1" HIMMEL_TART_MAX="${2:-}" inlib 'tart_guard' 2>/dev/null; }
+check "tart guard refuses at 2 running macOS VMs" refuses guard "$TMP/two.json"
+check "tart guard allows 1 running" guard "$TMP/one.json"
+check "tart cap cannot be raised above 2" refuses guard "$TMP/two.json" 9
+check "the Tart slot pool holds at most 2" inlib 'tart_slot_take && tart_slot_take && ! tart_slot_take 2>/dev/null'
+check "a Tart slot whose holder died is reclaimed" inlib 'tart_slot_take && tart_slot_take'
+
+CAN="$TMP/canary.env"
+check "canary generator writes a canary file" bash "$LIFE" --gen-canary-env "$CAN"
+check "every generated line is a canary" refuses grep -v 'CANARY-T3-' "$CAN"
+printf 'JIRA_API_TOKEN=ATATT3xFfGF0realLookingTokenValue1234567890\n' >"$TMP/real.env"
+check "canary check rejects a real-looking secret" inlib '! canary_env_check "$1"' "$TMP/real.env"
+printf 'A=CANARY-T3-%024d\nB=plain\n' 0 >"$TMP/mixed.env"
+check "canary check rejects a mixed file" inlib '! canary_env_check "$1"' "$TMP/mixed.env"
+
+: >"$TMP/none"
+echo "himmel-ar-2 owned lease x 3m" >"$TMP/ar2"
+printf 'himmel-ar-2 owned lease x 3m\nhimmel-ar-1 owned lease y 1m\n' >"$TMP/both"
+pick() { HIMMEL_VERIFY_VBOX="$TMP/bin/VBoxManage" HIMMEL_VERIFY_LEASE="$TMP/bin/lease" LEASE_FIXTURE="$1" bash "$LIFE" --pick-vm "${@:2}" 2>/dev/null; }
+check "pick prefers the Arch VM" test "$(pick "$TMP/none")" = himmel-ar-2
+check "pick falls back to Ubuntu when the Arch VM is leased" test "$(pick "$TMP/ar2")" = himmel-ar-1
+check "pick fails when every pool VM is leased" refuses pick "$TMP/both"
+check "pick refuses ubuntu_new" refuses pick "$TMP/none" --vm ubuntu_new
+check "pick refuses a leased VM named with --vm" refuses pick "$TMP/ar2" --vm himmel-ar-2
+POOL="$(HIMMEL_VERIFY_VBOX="$TMP/bin/VBoxManage" HIMMEL_VERIFY_LEASE="$TMP/bin/lease" LEASE_FIXTURE="$TMP/none" inlib 'free_candidates' | tr '\n' ' ')"
+check "the pool never lists himmel-ci or ubuntu_new" test "$POOL" = "himmel-ar-2 himmel-ar-1 "
+
+AUTH_OUT="$(HIMMEL_VM_AR_SNAPSHOT=suite-ready-v4-auth-20261208 inlib 'BE=linux-arch; VM=x; lx_bring_up' 2>&1)"
+check "a base snapshot named -auth- is refused" grep -q 'refusing base snapshot' <<<"$AUTH_OUT"
+
+SCHEMA='["base","check_blob","check_path","class","cost_usd","creds","deterministic","ended","harness_blob","head","image_or_snapshot_id","merge_base","net","observable_base","observable_head","rc_base","rc_head","schema","started","tier"]'
+check "t3.json has exactly the frozen v1 keys" inlib '
+    VERIFY_HOME="$1"; BE=linux-arch; VM=himmel-ar-1; OS_ID=ubuntu; OS_VER=24.04
+    h="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+    write_artifact "$REPO_ROOT" "$h" "$h" "$h" 2026-01-01T00:00:00Z 0 obs "" "" || exit 1
+    [ "$(jq -c keys "$1/$h/t3.json")" = "$2" ] && [ "$(jq -r ".schema,.tier,.creds" "$1/$h/t3.json" | tr "\n" " ")" = "1 T3 canary " ]' "$TMP/schema" "$SCHEMA"
+
+INV="$TMP/inv"
+mkdir -p "$INV/inv-vanilla" "$INV/inv-uninstalled"
+for d in vanilla uninstalled; do
+    printf 'd\t755\t0\t/home/h\t\nf\t644\t1\t/home/h/.profile\t\n' >"$INV/inv-$d/home.meta"
+    printf 'abc  /home/h/.profile\n' >"$INV/inv-$d/home.sha"
+    : >"$INV/inv-$d/etc.sha"
+    : >"$INV/inv-$d/sys.meta"
+    : >"$INV/inv-$d/tmp.meta"
+done
+check "inventory verdict: uninstalled equal to vanilla has no offenders" inlib '[ -z "$(inv_offenders "$1")" ]' "$INV"
+printf 'f\t644\t1\t/home/h/.claude/himmel/state.json\t\n' >>"$INV/inv-uninstalled/home.meta"
+check "inventory verdict: a leftover file is an offender" inlib 'grep -q "himmel/state.json" <<<"$(inv_offenders "$1")"' "$INV"
+check "inventory verdict: the allowlist hides a known cache" inlib 'INV_ALLOW="/\.claude/himmel/"; [ -z "$(inv_offenders "$1")" ]' "$INV"
+
+DRY="$(bash "$LIFE" --dry-run 2>&1)"
+check "dry run prints both chains" grep -q "upgrade: vanilla" <<<"$DRY"
+check "dry run names the inventory verdict" grep -q "uninstalled == vanilla" <<<"$DRY"
+
+if [ "$FAILS" -eq 0 ]; then echo "all passed"; else echo "$FAILS failed"; fi
+[ "$FAILS" -eq 0 ]
