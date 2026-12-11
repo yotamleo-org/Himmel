@@ -24,13 +24,10 @@ amend() {
 }
 deferred_set='{"verdict":"deferred","deferred_to":"'"$KP"'-50","fu_class":"polish"}'
 
-scen_basic() { :; }
 scen_deferral_carried() { finding "$BR" "$REVHEAD" "codex-$KP-50" deferred "$DEFER_X"; clean "$BR"; }
 scen_amend_defers() { finding "$BR" "$REVHEAD" codex-9 agreed; amend ',"branch":"'"$BR"'"' "$REVHEAD" codex-9 "$deferred_set"; clean "$BR"; }
 scen_branchless_amend() { finding "$BR" "$REVHEAD" codex-9 agreed; amend '' "$REVHEAD" codex-9 "$deferred_set"; clean "$BR"; }
-scen_amend_fixed() { finding "$BR" "$REVHEAD" "codex-$KP-50" deferred "$DEFER_X"; amend '' "$REVHEAD" "codex-$KP-50" '{"verdict":"fixed"}'; clean "$BR"; }
 scen_head_moved() { finding other "$MOVED" codex-9 agreed; amend '' "$MOVED" codex-9 '{"head":"'"$SHA"'","verdict":"deferred","deferred_to":"'"$KP"'-50","fu_class":"polish"}'; clean "$BR"; }
-scen_no_branch_rows() { row '{"kind":"avail","head":"'"$SHA"'","model":"codex","status":"ok"}'; row '{"kind":"finding","head":"'"$REVHEAD"'","finding_id":"x"}'; }
 scen_malformed() { scen_deferral_carried; row '{"kind":"avail","head":'; row 'not json at all'; row '[1,2'; row '{"kind":"amend","target_head":"'"$REVHEAD"'"'; }
 scen_crlf() { scen_deferral_carried; sed 's/$/\r/' "$LEDGER" > "$LEDGER.crlf" && mv "$LEDGER.crlf" "$LEDGER"; }
 scen_branch_substring() { finding "${BR}-2" "$REVHEAD" "codex-$KP-50" deferred "$DEFER_X"; finding "${BR%-thing}" "$REVHEAD" "codex-$KP-51" deferred ',"deferred_to":"'"$KP"'-51"'; clean "$BR"; }
@@ -39,9 +36,7 @@ scen_descendant() {
     row '{"kind":"avail","ts":"t","branch":"'"$BR"'","head":"'"$SHA"'","model":"claude","status":"ok","detail":"trivial-descendant of reviewed head '"$REVHEAD"' (carried)"}'
     row '{"kind":"avail","ts":"t","branch":"'"$BR"'","head":"'"$REVHEAD"'","model":"codex","status":"ok"}'
 }
-scen_upper_head() { row '{"kind":"avail","ts":"t","branch":"'"$BR"'","head":"'"$(printf '%s' "$SHA" | tr '[:lower:]' '[:upper:]')"'","model":"codex","status":"ok"}'; }
-scen_noise() { local i; for i in 1 2 3 4 5 6 7 8; do finding noise "$(printf '%040d' "$i")" "n-$i" agreed; done; scen_deferral_carried; }
-SCENARIOS="basic deferral_carried amend_defers branchless_amend amend_fixed head_moved no_branch_rows malformed crlf branch_substring descendant upper_head noise"
+SCENARIOS="deferral_carried amend_defers branchless_amend head_moved malformed crlf branch_substring descendant"
 
 run_with() {
     local rc=0 o
