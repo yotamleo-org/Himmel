@@ -3,21 +3,6 @@
 # printf lines EMIT shell source into the GH_CMD stub files, so the expansions
 # must survive verbatim and be evaluated when the stub runs, not when it is written.
 # test-orphan-branches.sh — self-contained tests for orphan_branch_scan.
-#
-# Usage: bash scripts/lib/test-orphan-branches.sh
-# Exit:  0 = all pass, 1 = one or more failures.
-#
-# Strategy (mirrors test-branch-shipped.sh): build real temp git repos with
-# refs/remotes/origin/<branch>, write GH_CMD stub scripts, export FORGE=github
-# + GH_CMD=<stub>, source orphan-branches.sh, call orphan_branch_scan, assert
-# on stdout.  The per-branch gh call shape the lib issues is:
-#   gh pr list --head <branch> --state all --limit 100 \
-#       --json number,state,mergeCommit,statusCheckRollup --jq "$_OB_LIST_JQ"
-# so a stub matches on $4 (the --head value) and prints tab rows
-# <number> <state> <mergeoid|-> <ci>; ci is green|none|pending|failed, derived from
-# statusCheckRollup by the jq filter (T26 runs that real filter on fixtures).
-# There is NO per-PR `gh pr checks` call any more (4 GraphQL calls
-# each) — T27 pins one gh call per branch.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

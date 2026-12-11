@@ -2,33 +2,6 @@
 # scripts/lib/launch-guard-check.sh - does a folder a claude session would launch in
 # load himmel's guard hooks? Read-only: writes nothing, runs no code from <dir>.
 #
-# Usage: launch-guard-check.sh <dir>
-#        launch-guard-check.sh --state-repo <dir>
-#
-# --state-repo is a query mode: is <dir>'s primary checkout (<dir> itself outside git)
-# a state repo, by the Layer U test below? Exit 0 yes, 1 no, 2 unresolvable dir;
-# prints nothing on stdout.
-#
-# Layer P (himmel tree: <toplevel>/scripts/hooks/wire-hook-bash.mjs exists): the
-# folder's .claude/settings.json must carry the full chain (launch-guard-p.mjs), or be
-# byte-equal to a blob on the anchor's origin/main since the folder's merge-base (a
-# worktree cut before main added hooks). A subdirectory of the tree needs its own file.
-# The full-chain check sets aside the wiring of a hook the folder's own branch adds
-# (in its diff since the merge-base, executable in <dir>); see hooks_added_by_branch.
-# Layer U (anything else): the user guard layer is complete, <dir> is in a git work
-# tree whose primary checkout is registered, and that checkout is not a state repo: one
-# carrying .single-writer AND any of a .vault-template.json stamp, an .obsidian/ directory,
-# or a non-empty HANDOVER_DIR that is, or sits inside, the checkout (one that does not
-# resolve refuses; an empty one skips this test). .single-writer alone is only the
-# block-edit-on-main opt-out and passes.
-#
-# Env: HIMMEL_REPO (trust anchor; default the primary checkout of this script's tree),
-#      CLAUDE_CONFIG_DIR, HANDOVER_REGISTRY. An inherited CLAUDE_USER_SETTINGS is ignored.
-#
-# Exit codes:
-#   0  guarded - stdout "guarded: project <dir>" or "guarded: user-layer <dir>"
-#   1  not guarded - stdout one reason string
-#   2  usage / unresolvable dir
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

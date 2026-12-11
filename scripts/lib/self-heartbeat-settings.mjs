@@ -1,30 +1,6 @@
 // Self-heartbeat settings reader (C0p). Reads only the host-selected settings files it is handed and
 // reports whether the queue lock's self-heartbeat PostToolUse hook is statically wired in them.
 //
-// API (ESM, no side effects on import):
-//   readSelfHeartbeatEffectiveness({ layers }) -> { state, reason, provenance }
-//     layers: ORDERED LOW -> HIGH precedence, each { name, path, sha256? }
-//       name:   "user" | "project" | "local" | "generated" | "plugin", in that canonical order
-//       path:   absolute path to a settings JSON file (no discovery, no env or home lookup)
-//       sha256: optional expected lowercase or uppercase 64-hex digest of the file bytes
-//     A missing optional file contributes nothing. A "plugin" entry is classified NON-NATIVE and
-//     ignored: it never supplies the hook and never overrides disableAllHooks.
-//     state:  "effective" | "ineffective" | "unknown"
-//     reason: a reason code, e.g. "native-heartbeat-hook-wired", "no-native-heartbeat-hook",
-//             "disable-all-hooks", "layer-malformed-json", "digest-mismatch", "unknown-precedence"
-//     provenance: { layers: [{ name, path, status, sha256? }] }
-//             status: "absent" | "read" | "ignored-plugin" | the reason code of the failing layer
-//   Native hook: a PostToolUse group whose matcher is absent, null, "" or "*" and whose command
-//   contains BOTH "queue-lock.sh" and "self-heartbeat" (matched-only groups do not count). A hook whose command
-//   names both but is not type "command" or not an emitted command shape is unknown (layer-invalid-field).
-//   disableAllHooks: the highest-defined boolean across the layers decides. true -> ineffective.
-//   Any malformed, unreadable, invalid or unknown-precedence input -> unknown, never optimistic effective.
-//   A static configuration check does NOT prove actual heartbeat delivery; runtime proof comes later.
-//
-// CLI: one JSON object {layers} on stdin -> one JSON result line on stdout.
-//   exit 0 = effective, 1 = ineffective, 3 = unknown (including malformed input).
-//   Output carries only state, reason codes, path and digest provenance; never settings content or
-//   raw parse errors.
 
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';

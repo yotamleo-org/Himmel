@@ -2,24 +2,6 @@
 # resolve-hermes-py.sh — locate the hermes venv python at RUNTIME, cross-platform.
 #
 # WHY: himmel persists NO absolute hermes python — consumers resolve it on every
-# call so a moved/rebuilt venv (or a stale HERMES_PY left over from an old
-# install) re-resolves instead of breaking. Same upgrade-moves-the-path class
-# already fixed for `node` (resolve-node.sh) — The sharp edge this
-# centralises: HERMES_PY must be honoured ONLY when it still points at an
-# executable; a stale value (venv relocated/rebuilt) must NOT shadow a fresh
-# probe of the venv. Two consumers got this wrong inline (scripts/himmel-update.sh
-# update_hermes, scripts/hermes/invoke.sh) — they took HERMES_PY unconditionally.
-#
-# Source this file, then call `resolve_hermes_py [CHECKOUT_DIR]`:
-#   py="$(resolve_hermes_py "$src")" || { echo "no hermes py"; exit 1; }
-# CHECKOUT_DIR is the hermes-agent checkout that owns venv/ (optional). When
-# omitted it is derived from HERMES_HOME, else $HOME/.hermes, tolerating
-# HERMES_HOME pointing
-# straight at the checkout (venv/ or .hermes/bin/ at the root). A
-# PM-managed install (.hermes/bin/hermes, Python 3.14 dependency generations)
-# resolves through the launcher's `--print-runtime-command`; the legacy venv is
-# the fallback. Prints the absolute path on stdout + returns 0 on success; returns
-# 1 + empty stdout when no executable interpreter is found. bash 3.2-safe.
 
 resolve_hermes_py() {
     if [ -n "${HERMES_PY:-}" ] && [ -x "${HERMES_PY}" ]; then

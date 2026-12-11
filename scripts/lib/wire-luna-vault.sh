@@ -2,25 +2,6 @@
 # wire-luna-vault.sh -- set env.LUNA_VAULT_PATH in a Claude Code settings.json to
 # the scaffolded luna vault path. The end-session-wiki resolver
 # reads LUNA_VAULT_PATH from the process env (scripts/lib/vault-resolve.sh step
-# 3); adopt.sh calls this after scaffolding so the resolver finds the vault the
-# operator actually created without a manual export. Sibling of
-# wire-himmel-repo.sh -- same shape, different key.
-#
-# Usage:
-#   bash wire-luna-vault.sh <settings-json-path> <vault-path>
-#
-# Sets:
-#   .env.LUNA_VAULT_PATH = "<vault-path forward-slashed>"   (all other .env keys
-#   preserved -- HIMMEL_REPO / HIMMEL_INITIATIVE etc. are never clobbered).
-#
-# It also wires the session end hook (end-session-wiki.sh) into the same settings
-# file through wire-pretooluse-hooks.sh --sessionend; a failure there warns and
-# leaves the vault path wired.
-#
-# Idempotent (re-setting the same value is a no-op), atomic (temp file + mv),
-# non-destructive (other keys preserved; file + parent dir created if absent).
-# Requires jq. Source it to call wire_luna_vault directly, or invoke via bash
-# (the BASH_SOURCE guard below supports both).
 set -euo pipefail
 
 # shellcheck source=scripts/lib/provenance.sh

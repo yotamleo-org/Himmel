@@ -2,33 +2,7 @@
 # pty-run.sh -- run a command under a pty with its stdin held OPEN.
 #
 # Sourced by the `at` job body arm-resume.sh writes, which /bin/sh executes at
-# fire time: POSIX sh only, no %q, no arrays, no [[ ]].
-#
-# WHY: atd runs a job with stdin=/dev/null and no tty. A claude launched that
-# way exits at the first idle cross-session message (five fleet workers lost
-# 2026-09-05). `script` alone is not enough: measured, `script -qefc CMD
-# /dev/null </dev/null` hands CMD a tty but forwards the EOF at once, so
-# CMD reads EOF immediately. A stdin that never EOFs keeps the session interactive
-# until a message arrives: a fifo held open read-write (util-linux), or on BSD an
-# anonymous pipe whose writer is a long sleep (BSD script fails tcgetattr on a fifo).
-#
-#   _himmel_pty_run <cmd> [args...]     rc = <cmd>'s exit status, except on a
-#                                       BSD script(1) that rejects -e: there rc
-#                                       is 0 whatever <cmd> returned
-#
-# Both `script` dialects: util-linux (`-qefc STRING FILE`, -e = child's rc) and
-# BSD/macOS (`-q FILE cmd args...`). The command string is handed to the inner
-# `sh -c` through the environment, never spliced into the outer command line,
-# so the user's login shell ($SHELL, e.g. fish) never re-parses the prompt.
-#
-# A host with no script(1)/mkfifo (Windows Git-Bash, minimal images) falls back
-# to the pre-fix bare launch and says so on stderr -- a worker that cannot be
-# messaged while idle is worse than none only if nobody is told.
-#
-# HIMMEL_PTY_SCRIPT_CMD overrides the script binary (test seam, same idiom as
-# SCHTASKS_CMD).
 
-# _himmel_pty_sq <word>: print <word> single-quoted for a POSIX sh re-parse.
 _himmel_pty_sq() {
     _hp_s=$1
     _hp_o=

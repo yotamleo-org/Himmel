@@ -2,22 +2,6 @@
 # scripts/lib/current-models.sh - SOURCED. The one definition of which model
 # ids are current and which spellings name a model, so no checker keeps its own
 # model list or regex.
-#
-# Public functions (stable names; the model-wording drift guard reuses them):
-#   current_models_family_regex   print the ERE for a model name of a known
-#                                 family: claude-(opus|sonnet|haiku|fable)-N[-N],
-#                                 gpt-N[.N]-(sol|astra|terra|luna), gpt-N.N, and
-#                                 the prose spellings (Opus 5.5, GPT-6.2 Sol).
-#   current_models_ids            print the current ids, one per line, sorted.
-#   current_models_stale [FILE..] print FILE<TAB>LINE<TAB>ID<TAB>TEXT for every
-#                                 model name on a line that is not current; no
-#                                 FILE reads stdin (FILE shown as "-"). rc 0 on
-#                                 success, whether or not it printed a row; rc 2
-#                                 when a registry or a FILE cannot be read.
-#
-# An id is the normalised form: lower case, prose spaces to hyphens, and the
-# minor of a claude id joined with "-" (claude-opus-5.5 is claude-opus-5-5).
-#
 
 _CM_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 

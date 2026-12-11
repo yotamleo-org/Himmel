@@ -2,33 +2,7 @@
 # preflight-adopter.sh — shared adopter preflight checks.
 #
 # Sourced (not executed) by both scripts/adopt.sh (auto-invoked from
-# require_tools) and scripts/preflight-adopter.sh (the standalone check-only
-# runner an adopter can run BEFORE committing to adopt.sh — operator answer Q4:
-# "BOTH standalone check-only AND auto-invoked"). Mirrors the existing
-# scripts/lib/qmd-bin.sh / wire-*.sh pattern: small, single-purpose, sourced by
-# multiple entry points so the check logic lives in exactly one place.
-#
-# FUNCTIONS ONLY — sourcing this file has NO side effects (no globals, nothing
-# runs at source time). Callers invoke the preflight_check_* functions, each of
-# which returns 0 when the environment is clean and 1 when its gap is detected
-# (after printing a WARN line to stderr). WARN-not-fail in the sense that a check
-# never exits the process — the caller decides severity. adopt.sh escalates the
-# npm-less-node return into a hard fail when there is no JS package manager at
-# all; the standalone runner just counts. The detection is not duplicated between
-# the two entry points; only the severity policy differs.
-#
-# Checks (each closes a gap from the preflight design spec):
-#   preflight_check_uv_pipx       — uv OR pipx present (gap 1: pre-commit install)
-#   preflight_check_npm_invocable — npm invocable when node is (gap 2: npm-less
-#                                   distro node)
-#   preflight_check_jira_dist     — scripts/jira/dist/index.js + node_modules
-#                                   both built (gap 3)
-#
-# $HIMMEL_ROOT must be set by the caller before calling the jira-dist check —
-# an unset/empty $HIMMEL_ROOT WARNs and returns 1 (caller bug) rather than
-# silently passing.
 
-# Internal: print a WARN line to stderr.
 preflight_warn() {
   printf 'WARN: %s\n' "$*" >&2
 }

@@ -2,32 +2,6 @@
 # scripts/lib/test-git-test-env.sh -- regression test for git_test_env_repair
 # and the init.templateDir hygiene fix.
 #
-# THE TICKET'S HYPOTHESIS WAS WRONG: it guessed "a racing `git -c` from a
-# sibling process writes our git env". Environment variables cannot cross
-# processes, so that mechanism is impossible, and six spawn paths were probed
-# for an empty-value drop (bash->git, node->git, powershell->git,
-# node->powershell->git, python subprocess->git, git->pre-commit-hook->git) --
-# all six preserved it. The actor that corrupts the GIT_CONFIG_* block was
-# NEVER IDENTIFIED. So this suite does not test a diagnosis; it tests a
-# property: the block scripts/lib/git-test-env.sh hands downstream is always
-# internally consistent, and contains no empty value for a drop to eat.
-#
-# The reported tell has exactly one producer: GIT_CONFIG_COUNT says N but some
-# index < N is missing its KEY or VALUE. Reproduced exactly (case 1 below):
-#   export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_2=init.templateDir   # VALUE_2 absent
-#   git init -q r
-#   error: missing config value GIT_CONFIG_VALUE_2
-#   fatal: unable to parse command-line config
-#
-# Every case runs in its OWN subshell (`( ... )`) so its GIT_CONFIG_* exports
-# cannot leak into the next case -- the single easiest way to write a
-# vacuously-passing suite here is to let an earlier case's env survive into a
-# later one that never actually re-derives its own state. That subshell
-# isolation is also why the export-in-subshell-is-local lint (SC2030/SC2031)
-# fires throughout this file -- the isolation IS the point, same convention
-# as scripts/lib/test-load-dotenv.sh.
-#
-# rc: 0 all cases pass | 1 a case failed | 2 cannot evaluate (setup failed).
 # shellcheck disable=SC2030,SC2031  # subshell-local exports are the isolation, see above
 # shellcheck disable=SC1090         # `. "$LIB"` -- LIB is derived from BASH_SOURCE, not a literal
 set -uo pipefail

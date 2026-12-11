@@ -3,26 +3,6 @@
 # printf on purpose -- every `$var`/`$(...)` below is literal text the
 # fixture must contain, never an expansion in THIS shell.
 # scripts/lib/test-unchecked-mktemp.sh -- suite for the unchecked_mktemp_scan
-# predicate (scripts/lib/unchecked-mktemp.sh) and its gate
-# (scripts/hooks/check-unchecked-mktemp.sh).
-#
-# Platform guard: POSIX bash 3.2+.
-#
-# The predicate's contract is deliberately simple -- see
-# scripts/lib/unchecked-mktemp.sh's header for the full rule list and why it
-# does not classify guard QUALITY. T21 below is the regression lock for the
-# specific failure that simplification fixed: the predicate must never flag
-# its own gate or suite file (a `|| {` multiline block used to false-positive
-# there).
-#
-# Three sections: (1) direct predicate cases, positive and negative, against
-# scratch files; (2) the gate exercised end-to-end against a throwaway
-# fixture git repo, one case per documented behaviour; (3) one RED control
-# (scripts/lib/red-control.sh) proving the staged-vs-working-tree distinction
-# in the gate is actually exercised, not just asserted.
-#
-# Usage: bash scripts/lib/test-unchecked-mktemp.sh
-# Exit:  0 = all pass, 1 = one or more failures.
 set -uo pipefail
 
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -2,21 +2,6 @@
 # scripts/lib/outside-contributors.sh — sourced by ready-check item 16.
 #
 # outside_contributor_allowed <login> <node-id>
-#   rc 0 only when $HOME/.himmel/outside-contributors.json is a JSON array
-#   holding one object whose "login" AND "id" both equal the arguments (other
-#   keys are ignored). A missing, malformed or empty list, or an empty argument,
-#   is rc 1: missing data never lists anyone.
-#
-# outside_audit_passed <pr> <head> <branch>
-#   rc 0 only when the CR ledger (under `git rev-parse --git-common-dir`) holds
-#   no `security-audit` row with verdict fail for <pr> at <head> (any branch),
-#   and the newest status-ok row for <pr>, <head> and <branch> has verdict pass
-#   or flagged, a perspective_sha256 equal to the sha256 of the anchor's
-#   scripts/cr/perspectives/outside-security.md, and a report file whose sha256
-#   equals its report_sha256. Every unreadable input is rc 1.
-#
-# The anchor is the repo root two directories above this file. No environment
-# variable overrides the list, the ledger or the anchor.
 
 _oc_sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi 2>/dev/null | cut -d' ' -f1

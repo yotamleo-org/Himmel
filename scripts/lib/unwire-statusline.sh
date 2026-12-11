@@ -2,25 +2,6 @@
 # unwire-statusline.sh -- roll back the himmel statusLine in a Claude Code
 # settings.json (the inverse of wire-statusline.sh; HIMMEL install/uninstall
 # symmetry). Acts ONLY when .statusLine points at a himmel statusLine -- the hud
-# renderer (marketplace/plugins/claude-hud/dist/index.js), the
-# where-are-we wrapper, or the older vendored bar -- a user's own
-# custom statusLine is left untouched.
-#
-# Usage:
-#   bash unwire-statusline.sh <settings-json-path> [himmel-path]
-#
-# With a himmel path -> REPOINT .statusLine.command to the bash-bar fallback
-#   (bash "<himmel>/scripts/where-are-we/statusline.sh"; the migration
-#   rollback -- the .env.CLAUDE_HUD_ALLOW_EXTRA_CMD gate is left in place, being
-#   harmless when the bash bar renders).
-# Without a himmel path -> REMOVE .statusLine entirely (the uninstall path).
-#   This helper never removes the .env.CLAUDE_HUD_ALLOW_EXTRA_CMD gate in either
-#   mode; uninstall.sh removes it through its install-provenance ledger unit
-#   (/env/CLAUDE_HUD_ALLOW_EXTRA_CMD), so only a run with no ledger leaves it.
-#
-# Idempotent (absent key / absent file -> no-op), atomic (temp file + mv),
-# refuses invalid JSON, preserves all sibling keys. Requires jq. Source it to
-# call unwire_statusline directly, or invoke via bash.
 set -euo pipefail
 
 _UNWIRE_SL_PAT='marketplace/plugins/claude-hud/dist/index[.]js|scripts/(statusline/bin/statusline|where-are-we/statusline)[.]sh'

@@ -2,31 +2,6 @@
 # scripts/lib/test-fix-qmd-stub.sh — smoke test for fix-qmd-stub.sh.
 #
 # Validates:
-#   1. --dry-run reports the broken stub but touches nothing.
-#   2. Patching rewrites the stub, backs up the original, keeps it executable.
-#   3. Re-running is idempotent (already-patched stubs + backup untouched).
-#   4. A truncated patch (marker present, exit-127 sentinel missing) is
-#      detected as corrupted and re-patched, backup untouched.
-#   5. An upstream in-place rewrite (marker-less, dist-less — including a
-#      dist-less upstream "fix") is re-patched BY DESIGN: first backup kept,
-#      differing content noted. See intended-semantics block in the fixer.
-#   6. Healthy stubs (plugin dist present) are left alone.
-#   7. Missing cache root is a clean no-op (rc=0); present-but-unreadable
-#      cache root OR intermediate dir (root/qmd unreadable, root readable)
-#      is an error (rc=1) — skipped where chmod 000 is a no-op.
-#   8. A cache root containing spaces survives a full fixer cycle; a forced
-#      backup failure (qmd.orig pre-created as a conflicting directory)
-#      yields ERR + failed=1 + rc=1.
-#   9. The patched stub dispatches: plugin dist (node via package-lock.json,
-#      bun via bun.lock, node bare fallback) > bun global (with a stderr
-#      notice + truthful 127 when the js exists but bun doesn't) >
-#      PATH qmd > 127; the mcp arg exports the llama/ggml quiet env (and
-#      ONLY the mcp arg); no exec recursion when the stub's own dir leads
-#      PATH (BIN_DIR self-compare), when sibling plugin-cache version dirs
-#      are on PATH (the */plugins/cache/qmd/* glob), NOR when a relocated
-#      cache root defeats that glob (structural marker guard); argv passes
-#      through exactly (per-line fakes — count, order, space boundaries).
-#  10. Consumers (setup.sh, ubuntu.sh) invoke the fixer.
 
 set -uo pipefail
 

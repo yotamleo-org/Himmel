@@ -2,24 +2,6 @@
 # test-bank-preflight-admit-gate.sh — RED-first suite for the
 # reclaim/release GATE around usage-preflight.sh's `.admit` admission lock.
 #
-# The bug: _fleet_steal_stale_admit's `mv admit victim` displaces WHATEVER
-# currently occupies `.admit` — including a live holder's brand-new claim
-# made after the reclaimer read the stale stamp. The mismatch branch then
-# restores it, but `.admit` is absent between the rename and the restore, so a
-# fourth party's ordinary `mkdir` claim can win that window and two callers
-# hold the lock at once. The fix serialises every actor that can DISPLACE an
-# existing `.admit` (steal, and every release) on `.admit.reclaim`, and moves
-# the stamp check UNDER that gate, before any rename.
-#
-# The interleavings are forced in-process (no sleeps, no races): the functions
-# are extracted from the SUT and driven with an env-gated seam
-# (FLEET_ADMIT_TEST_HOOK, default unset = off in production) plus an `mv`
-# function shadow that runs a hook straight after a rename. SUT is a variable
-# (FLEET_SUT) so this SAME suite runs against the pre-fix script for genuine
-# RED evidence and against the fixed one for GREEN.
-#
-# Platform: the mkdir-based admission lock lives on a POSIX tmpfs
-# (${XDG_RUNTIME_DIR:-/tmp}/himmel-fleet-<uid>).
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 SUT="${FLEET_SUT:-$REPO/scripts/lib/usage-preflight.sh}"

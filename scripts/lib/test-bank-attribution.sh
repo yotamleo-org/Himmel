@@ -2,21 +2,6 @@
 # scripts/lib/test-bank-attribution.sh -- fixture test for usage-attribution.sh.
 # Builds synthetic sessions under mktemp -d projects roots
 # (never a live vault) covering: a named session (customTitle) with all three
-# wake sources plus a streamed turn with a duplicate usage row plus an inline
-# sidechain turn; an ai-title-only session; a fully unnamed session; a
-# session (second root) using the real `<sessionId>/subagents/*.jsonl`
-# layout plus a wake source set BEFORE a --since cutoff that must still
-# classify an in-window turn; a session (same root) with an ORPHANED
-# subagents/ dir and no top-level file at all; and a session (third root)
-# whose --since cutoff carries less fractional precision than its own
-# transcript row; and a session (fourth root) alongside a malformed
-# transcript file, which must not suppress the good session's row but must
-# make the run exit 2 and report the skip on stderr. Also checks --top
-# rejects a negative value. Asserts exact expected numbers, including a
-# deliberately-wrong RED control so a silently-vacuous assertion would be
-# caught.
-#
-# Platform guard: pure bash 3.2-safe + jq.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

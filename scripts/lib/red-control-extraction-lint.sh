@@ -2,27 +2,6 @@
 # scripts/lib/red-control-extraction-lint.sh -- repo-wide gate against a
 # specific RED-control fragility class: a test
 # suite extracting a RED-control mutant via `git show <historical-sha>:<path>`
-# at test time. Once the introducing PR's branch is squash-merged, that
-# commit is permanently unreachable from a fresh clone of origin -- and even
-# when the commit stays a reachable main ancestor, the extraction still fails
-# FATAL on a shallow clone or a source archive, neither of which carries full
-# history. #810 fixed two suites with per-file inline guards (grep for the
-# pattern, `fail` if found); this is the repo-wide equivalent so every
-# `test-*.sh` suite is covered by one check, not one copy-pasted per file.
-#
-# Unlike scripts/lib/red-control-lint.sh (a DIFFERENT, advisory-
-# only tool for a DIFFERENT defect class -- vacuous mutation controls, always
-# exits 0 by contract), this is a real gate: it exits nonzero on a hit. Its
-# own suite (test-red-control-extraction-lint.sh) is what wires it into CI --
-# run-shell-tests.sh auto-discovers every test-*.sh under scripts/, so no
-# separate registration is needed.
-#
-# Usage: bash scripts/lib/red-control-extraction-lint.sh [PATH...]
-#   PATH may be a file or a directory; directories are walked for test-*.sh.
-#   With no PATH, the repo's scripts/ directory is scanned, resolved from
-#   this script's own location (never from $PWD).
-# Output: one `<file>:<line>: <content>` line per hit on stdout.
-# Exit: 0 with no hits, 1 with one or more hits, 2 on a scan-setup failure.
 set -uo pipefail
 
 usage() {
