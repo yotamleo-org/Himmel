@@ -313,7 +313,7 @@ ledger failing), never zero; close-tracks=? also covers the deadline cutting the
 BLK4
 }
 tk8_diff() {
-    diff -U0 "$1" "$2" | awk -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
+    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq/,labels --jq/' -e 's/((\[\.statusCheckRollup/([.statusCheckRollup/' -e 's/ + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/, (.headRefOid/' "$2") | awk -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
         function load(f, k,   l, s) { s = ""; while ((getline l < f) > 0) { s = s "\n+" l; if (l ~ /untracked/) seen["+" l] = 1 } close(f); blk[k] = s "\n" }
         function flush(   body, k, i, n, a, rem, bad, hit, left) {
             if (h == "") return
@@ -362,6 +362,8 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 an edit to the close-tracks field lines is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-cf.sh" | grep -c '^@@')" 3
         sed 's/^ledger failing), never zero;/ledger failing), never nil;/' "$SUT" > "$SCR/tk8-mut-hd.sh"
         same 'TK8 an edit inside the close-tracks header paragraph is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-hd.sh" | grep -c '^@@')" 3
+        sed 's/pr list --limit 200 --json number/pr list --limit 100 --json number/' "$SUT" > "$SCR/tk8-mut-pr.sh"
+        same 'TK8 another edit on the open-PR read line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-pr.sh" | grep -c '^@@')" 3
     else
         skip "TK8 base commit $BASE_SHA is absent from this clone"
     fi
