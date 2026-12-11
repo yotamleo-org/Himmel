@@ -21,11 +21,7 @@ export GIT_COMMITTER_NAME=t2-test GIT_COMMITTER_EMAIL=t2-test@example.invalid
 
 failures=0
 ok() { echo "PASS: $1"; }
-bad() {
-    echo "FAIL: $1" >&2
-    [ -z "${2:-}" ] || cat "$2" >&2 # read-sink-ok: every caller passes a log this test wrote under its own scratch dir
-    failures=$((failures + 1))
-}
+bad() { echo "FAIL: $1" >&2; failures=$((failures + 1)); }
 
 fixture() {
     git init -q "$1" && printf 'tracked\n' > "$1/tracked.txt" && git -C "$1" add tracked.txt \
@@ -41,7 +37,8 @@ if [ "$rc" = 2 ] && grep -q '^REFUSING: .env' "$work/refuse.log" && ! grep -q 'i
     && [ ! -e "$work/v-refuse" ]; then
     ok "a committed .env is refused before any mount"
 else
-    bad "committed .env not refused (rc=$rc)" "$work/refuse.log"
+    cat "$work/refuse.log" >&2
+    bad "committed .env not refused (rc=$rc)"
 fi
 
 fixture "$work/dirty" || exit 1
@@ -59,7 +56,8 @@ if HIMMEL_VERIFY_DIR="$work/v-dirty" bash "$t2" --distro ubuntu --src "$work/dir
     >"$work/dirty.log" 2>&1 && grep -qx 'T2-ENV-ABSENT' "$work/dirty.log"; then
     ok "an untracked .env and a git-removed file never reach /src; other dirty files do"
 else
-    bad "dirty staging leaked .env or lost files" "$work/dirty.log"
+    cat "$work/dirty.log" >&2
+    bad "dirty staging leaked .env or lost files"
 fi
 
 fixture "$work/linked" || exit 1
@@ -73,7 +71,8 @@ rc=$?
 if [ "$rc" = 2 ] && grep -q 'jira package manifests must stay inside the staged tree' "$work/linked.log"; then
     ok "a manifest folder linked outside the staged tree is refused"
 else
-    bad "a linked manifest folder reached the image build (rc=$rc)" "$work/linked.log"
+    cat "$work/linked.log" >&2
+    bad "a linked manifest folder reached the image build (rc=$rc)"
 fi
 
 fixture "$work/crash" || exit 1
@@ -87,7 +86,8 @@ rc=$?
 if [ "$rc" = 1 ] && jq -e '.rc_head != 0 and .doctor_fail_count == -1' "$work"/v-crash/*/t2-ubuntu.json >/dev/null; then
     ok "a doctor that crashes without output fails the run"
 else
-    bad "a crashed doctor passed (rc=$rc)" "$work/crash.log"
+    cat "$work/crash.log" >&2
+    bad "a crashed doctor passed (rc=$rc)"
 fi
 
 # shellcheck disable=SC2016
@@ -106,14 +106,16 @@ rc=$?
 if [ "$rc" = 1 ] && grep -qx 'T2-EXPOSED /src' "$work/red.log"; then
     ok "the isolation probe reports an exposed path (red control)"
 else
-    bad "isolation probe cannot fail (rc=$rc)" "$work/red.log"
+    cat "$work/red.log" >&2
+    bad "isolation probe cannot fail (rc=$rc)"
 fi
 
 if HIMMEL_VERIFY_DIR="$work/v-iso" bash "$t2" --distro both --cmd "$(probe "$HOME")" >"$work/iso.log" 2>&1 \
     && [ "$(grep -cx 'T2-ISOLATED' "$work/iso.log")" = 2 ]; then
     ok "no host HOME, /run/user, D-Bus, keyring, socket or network in either distro"
 else
-    bad "host exposure in a container" "$work/iso.log"
+    cat "$work/iso.log" >&2
+    bad "host exposure in a container"
 fi
 
 image="$(jq -r .image_digest "$work"/v-iso/*/t2-ubuntu-custom.json)"
@@ -150,11 +152,13 @@ if HIMMEL_VERIFY_DIR="$work/v-e2e" bash "$t2" --distro both --ticket "$ticket" >
             "$work"/v-e2e/*/t2-"$d".json >/dev/null; then
             ok "$d setup + doctor + uninstall green, artifact valid"
         else
-            bad "$d artifact wrong" "$work/e2e.log"
+            cat "$work/e2e.log" >&2
+            bad "$d artifact wrong"
         fi
     done
 else
-    bad "end-to-end t2-podman.sh --distro both failed" "$work/e2e.log"
+    cat "$work/e2e.log" >&2
+    bad "end-to-end t2-podman.sh --distro both failed"
 fi
 
 if [ "$failures" -gt 0 ]; then
