@@ -6,7 +6,7 @@ import { formatIssueLinks } from './link.js';
 import { Command } from 'commander';
 import { runMirror, renderIssue, readPriorLinks, qmdRefresh, mirrorAgeMinutes, scrubEmails, registerMirror } from './mirror.js';
 import type { MirrorIssue, Req } from './mirror.js';
-import { mirrorState } from '../mirror-cursor.js';
+import { mirrorState, readCursor } from '../mirror-cursor.js';
 
 const issue = (n: number, over: Partial<MirrorIssue['fields']> = {}): MirrorIssue => ({
   key: `ACME-${n}`,
@@ -546,7 +546,7 @@ describe('cursor + qmd', () => {
     expect(mirrorAgeMinutes(root)).toBeNull();
     const stub: Stub = { issues: [issue(1)], pageSize: 10, calls: [] };
     await runMirror({ root, project: 'ACME', now: () => new Date('2026-09-30T10:00:00Z') }, makeReq(stub));
-    expect(mirrorAgeMinutes(root, new Date('2026-09-30T10:45:00Z'))).toBe(45);
+    expect(mirrorAgeMinutes(root, new Date('2026-09-30T10:45:01Z'))).toBe(45);
   });
 
   it('a corrupt cursor falls back to a full run', async () => {
@@ -869,6 +869,12 @@ describe('runMirror cursor stamp order', () => {
     clock = new Date('2026-09-30T10:21:00Z');
     await runMirror({ root, project: 'ACME', now: () => clock }, inner);
     expect(decodeURIComponent(stub.calls.find((c) => c.includes('updated'))!)).toContain('updated >= "-31m"');
+  });
+
+  it('an unparseable querySince is ignored and lastSync drives the window', async () => {
+    writeFileSync(join(root, '.cursor.json'), JSON.stringify({ lastSync: '2026-09-30T10:00:00.000Z', querySince: 'nope', total: 0, project: 'ACME' }) + '\n');
+    expect(readCursor(root)?.querySince).toBeUndefined();
+    expect(readCursor(root)?.lastSync).toBe('2026-09-30T10:00:00.000Z');
   });
 
   it('an old-format cursor with only lastSync still drives the incremental window', async () => {

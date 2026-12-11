@@ -227,7 +227,7 @@ export async function runMirror(opts: MirrorOptions, req: Req): Promise<MirrorRe
   const now = opts.now ?? (() => new Date());
   const warn = opts.warn ?? ((m: string) => process.stderr.write(`jira mirror: ${m}\n`));
   const startedAt = now();
-  const finishedAt = (): string => now().toISOString();
+  const finishedAt = (): string => new Date(now().getTime() + 1).toISOString();
 
   const state = mirrorState(root, project);
   if (opts.incrementalOnly) {
