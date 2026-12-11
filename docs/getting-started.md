@@ -11,8 +11,10 @@ The ten steps below are the same sequence as the
 sequence is the canonical one. On 2026-10-23 it was run end to end on a clean
 Linux virtual machine with a sandboxed home folder: install, commit, worktree
 and undo. The editor refusal in step 7 was checked by calling the edit hook
-directly, not in a live Claude Code session, and macOS was not part of that
-run. Each step says which folder to run it from and what you should see, and
+directly, not in a live Claude Code session. On 2026-12-11 the steps were run again on a
+clean macOS 26 VM (Apple silicon): steps 1, 3 to 6, 8 and 9, and the status check and undo of
+step 10. The Claude Code parts (steps 2 and 7, and the `hello.txt` check in step 10) were not,
+because that VM had no Claude login. Each step says which folder to run it from and what you should see, and
 step 10 undoes the install. A different result means stop and read
 [setup/install.md](setup/install.md). The
 [daily-loop walkthrough](daily-loop.md), which narrates every hook, is
@@ -50,9 +52,12 @@ curl -fsSL https://claude.ai/install.sh | bash
 brew install node git jq python bash uv
 curl -fsSL https://claude.ai/install.sh | bash
 uv tool install pre-commit
+# claude and pre-commit land in ~/.local/bin, which a new Mac does not have on PATH
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
 ```
 
-You should see: `claude` is found in a new terminal.
+You should see: `claude` is found in a new terminal. On a Mac, open a new terminal after the
+last line; before it, the terminal says `claude: command not found`.
 
 ### 2. Sign in to Claude Code
 
@@ -66,6 +71,17 @@ claude --version
 You should see: a version number followed by `(Claude Code)`.
 
 ### 3. Make a spare project and name the folder you are in
+
+A Mac that has never run git has no identity, and the commit below then either stops with
+`Author identity unknown` or goes through under a guessed `user@host.local` one. Set your own
+first, once per machine:
+
+```bash
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+```
+
+Then the project:
 
 ```bash
 mkdir ~/try-himmel && cd ~/try-himmel && git init -b main
@@ -102,7 +118,9 @@ You should see: both change nothing. The first prints a summary of what the
 install would run, its list headed
 `would install (--dry-run — NOTHING below was executed):`; the second prints
 one `DRY:` line for each file and setting it would write. `git status` is
-still clean. Node-less machine? Run
+still clean. Without `bun` installed, the second also prints
+`WARN: 'bun' not found — qmd search will be skipped`; that is fine for this trial. Node-less
+machine? Run
 `bash ~/himmel/scripts/himmelctl/bootstrap.sh` first.
 
 ### 6. Install
@@ -120,8 +138,8 @@ harness for every project on the machine instead (see
 This install uses the starter answers; the other answers, and how to move
 between them later, are on [Install profiles](setup/profiles/README.md).
 
-You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`
-and `.gitignore` as **untracked**. The install is on disk but not yet in your
+You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`,
+`.gitignore` and `.worktreeinclude` as **untracked**. The install is on disk but not yet in your
 project's history. That matters in step 9. In your own repository, a path it
 already tracks shows as modified instead, or not at all.
 
@@ -207,7 +225,14 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --yes       # --yes is required
 You should see: it removes the files the install recorded (git shows them
 as deleted), keeps your own files and any copy it does not recognize, and
 prints `verified: no himmel wiring left in …`. Your Telegram pairing and
-bridge state stay unless you add `--purge-state`.
+bridge state stay unless you add `--purge-state`. The worktree from step 9 keeps its
+own copy of the install; remove it with `git worktree remove --force
+.claude/worktrees/feat+try-himmel` if you want it gone.
+
+On macOS the undo also ended with `himmelctl: WARN: 1 himmel-owned item(s) still present after
+uninstall: wiring-pretooluse (present, user)`, although `~/.claude/settings.json` held no himmel
+hook (it read `{}`). The project files were removed all the same. This is a known fault in the
+uninstall check, not a sign that something is left in your user settings.
 
 That is the whole install for the common case. **The full guide is
 [setup/install.md](setup/install.md)**: prerequisites, what each scope and

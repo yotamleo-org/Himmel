@@ -10,7 +10,7 @@ Complete checklist for getting a new machine to full working state.
 | Tier | Platforms | What it promises |
 |---|---|---|
 | **Supported** | Linux | CI-gated on every PR (required check): [green `bun-suites` runs on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain). Adopter round trip verified. |
-| **Beta** | macOS | Checked twice weekly on a schedule, not a per-PR required check: [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule), through the [`macos-cadence`](../../.github/workflows/macos-cadence.yml) workflow. The README support matrix uses the same tiers. |
+| **Beta** | macOS | The install and uninstall paths were walked through on a clean Apple-silicon macOS 26 VM ([macOS clean install](#macos-clean-install-end-to-end)); Intel Macs were not tried. The test suites run twice weekly on a schedule, not as a per-PR required check: [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule), through the [`macos-cadence`](../../.github/workflows/macos-cadence.yml) workflow. Those runs do not pass today: they report failing suites, mostly where macOS lacks a Linux feature or behaves differently (no `flock`, no `/proc`, BSD `sed`, `cp`, `stat` and `date`). The README support matrix uses the same tiers. |
 | **Not supported** | Windows, WSL included | Dropped. |
 
 **Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, steps in the [README](../../README.md#quickstart); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
@@ -25,7 +25,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | OS/distro | Shell | node / bun | Install channels | Proof |
 |---|---|---|---|---|
 | Linux (Ubuntu/Debian/Arch/Fedora) | bash 3.2+ | node 18+ to build, 20.17+ to push · bun 1.0+ | tarball, `git clone` + `himmelctl install`, plugin marketplace, AUR | [green CI on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain), a per-PR required check |
-| macOS | bash 3.2 (4+ via `brew install bash`) | same floors; not build-verified on this platform | `git clone` + `himmelctl install`, plugin marketplace (no tarball: Linux-only artifact) | [green scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule): the run proves the suites pass, not a build-verified node/bun floor |
+| macOS | bash 3.2 (4+ via `brew install bash`) | same floors; not build-verified on this platform | `git clone` + `himmelctl install`, plugin marketplace (no tarball: Linux-only artifact) | [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule): they run the suites but currently fail, and they do not verify a node/bun floor. Proof for the install path is the by-hand walk-through in [macOS clean install](#macos-clean-install-end-to-end) |
 
 ---
 
@@ -72,18 +72,25 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | Tool | How |
 |---|---|
 | `bash` | Optional: system bash 3.2 runs himmel's scripts. If you install a newer one with `brew install bash`, add `/usr/local/bin/bash` (Intel) or `/opt/homebrew/bin/bash` (Apple Silicon) to PATH; scripts use `#!/usr/bin/env bash`. |
-| `at` daemon | Preinstalled but disabled. Enable: `sudo launchctl load -F /System/Library/LaunchDaemons/com.apple.atrun.plist`. |
+| `brew` tools | `brew install node git gh jq python bash uv coreutils shfmt shellcheck gitleaks bun`. Homebrew's own installer also installs the Xcode command line tools. `node` brings npm 11, so the Linux npm-9 trap does not apply. |
+| `claude` and `~/.local/bin` | `curl -fsSL https://claude.ai/install.sh \| bash` puts `claude` in `~/.local/bin`, and so does `uv tool install pre-commit`, but neither adds that folder to your `PATH`: a new terminal says `claude: command not found`. Add it to `~/.zprofile`, not `~/.zshrc`: `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile`. Login shells read `~/.zprofile`, including `zsh -l -c '...'` over SSH; a non-interactive login shell does not read `~/.zshrc`. |
+| git identity | A new Mac has none. `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"`. Without them the first commit either stops with `Author identity unknown` (when the Mac's host name has no dot, as `mac-mini` has) or goes through under a guessed `user@host.local` identity. |
+| `at` daemon | Not used. himmel's scheduler on macOS is `crontab`, which ships with the system, so there is nothing to enable (the `atrun` service is not loaded, and himmel does not need it). See [4c](#4c-scheduler-backend-auto-arm-resume). |
 | `realpath -m` (optional) | Macos has no `realpath -m`; the scripts that use it (`arm-resume.sh`, `auto-commit.sh`, `block-edit-on-main.sh`, `check-hookspath.sh`) already include a `python3 -c "from pathlib import Path; print(Path(p).resolve(strict=False))"` fallback. Pure-GNU operators: `brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"` exposes `grealpath` as plain `realpath`. |
 | `uv` (or `pipx` for pre-commit only) | `brew install uv`. `pipx` can install pre-commit, but **graphify is uv-managed** — without `uv`, `himmel-update` skips graphify. |
 | `coreutils` (for `gtimeout`) | `brew install coreutils` — macOS has no GNU `timeout`. Without `gtimeout`, `scripts/graphify/refresh-graph-map.sh` runs graph extraction with its run deadline DISABLED (unbounded) and skips the bounded pre-pull auto-commit/fetch. Homebrew installs it as `gtimeout`; no PATH change is needed. |
-| `bun` | `brew tap oven-sh/bun && brew install oven-sh/bun/bun` — bun is NOT in homebrew-core; the tap is required. `scripts/machine-setup/macos.sh` installs both `uv` and `bun` this way. |
+| `bun` | `brew install bun`: bun is in homebrew-core now, so no tap is needed (`brew tap oven-sh/bun && brew install oven-sh/bun/bun` also works, and `scripts/machine-setup/macos.sh` uses it). Without bun the install skips qmd search and warns `'bun' not found — qmd search will be skipped`. |
 | Stale claude marker guard | Add `[ -f "<himmel>/scripts/lib/clear-stale-claude-marker.sh" ] && . "<himmel>/scripts/lib/clear-stale-claude-marker.sh"` to `~/.zshrc` (and to `~/.bashrc` if you use bash; bash does not read `~/.zshrc`), replacing `<himmel>` with your himmel checkout path (keep the quotes; the path may contain spaces). `open -a` hands the caller's whole environment to an app it starts, so an app first opened from a claude Bash tool (iTerm, Raycast, Obsidian) keeps `CLAUDE_CODE_CHILD_SESSION=1` for life and every claude started from it saves no transcript ("Transcript saving is off — inherited CLAUDE_CODE_CHILD_SESSION marker"). The guard drops the marker when the claude that set it is not an ancestor of the shell. To clean an app that already carries it, quit it and reopen it from the Dock. |
 
 **macOS scheduled claude runs need a token.** Cron cannot read the login Keychain, so a cadence run says "Not logged in". Run `claude setup-token`, then
 `mkdir -p ~/.himmel/secrets`, write the token to `~/.himmel/secrets/claude-oauth-token` and `chmod 600` it (himmel's read guard already fences that folder against agent reads). Re-arm each claude cadence
 with `arm --force` (`pipeline-cadence.sh`, `graphmap-cadence.sh`, `drift-fix-cadence.sh`) so its runner loads the file.
 
-**macOS over SSH or cron: `gh` cannot read its token.** `gh` keeps its login in the same Keychain, which is locked outside the desktop session. `himmel-doctor` then reports one INFO ("Keychain locked, forge checks skipped") for the branch-protection (C65) and sweep-health (C42) checks instead of a warning. Run doctor in the desktop session to check them, or give unattended runs a token: `gh auth token` in the desktop session, then export it as `GH_TOKEN` from a `chmod 600` file your cron wrapper sources, as for the claude token above.
+**macOS over SSH or cron: `gh` cannot read its token.** `gh` keeps its login in the same Keychain, which is locked outside the desktop session. `himmel-doctor` then reports one INFO ("Keychain locked, forge checks skipped") for the branch-protection (C65) and sweep-health (C42) checks instead of a warning. Run doctor in the desktop session to check them, or give unattended runs a token: `gh auth token` in the desktop session, then export it as `GH_TOKEN` from a `chmod 600` file your cron wrapper sources, as for the claude token above. Do the logins (`gh auth login`, `claude`) in the desktop session, never over SSH: over SSH `gh auth status` says the token is invalid, though the login is fine.
+
+**macOS over SSH: no Homebrew on `PATH`.** A plain `ssh mac some-command` runs with `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, so `brew`, `node`, `gh` and the rest are not found. Use `ssh mac zsh -l -c '...'` (it needs `eval "$(/opt/homebrew/bin/brew shellenv)"` in `~/.zprofile`; add it if Homebrew's installer did not), or write the full `/opt/homebrew/bin/...` path. Over SSH, `himmel-doctor` also WARNs C75: the keyring is locked, so himmel secrets fall back to `.env`.
+
+**macOS cron cannot read `~/Documents`, `~/Desktop` or `~/Downloads`.** A cron job there fails with `Operation not permitted` until `/usr/sbin/cron` has Full Disk Access (System Settings, Privacy & Security); the same job read a file in an ordinary folder (`~/github`) without it. Cadences and armed resumes run from cron, so a himmel clone or handover folder under `~/Documents` is out of their reach until then. Either grant the access (`scripts/machine-setup/macos.sh` prints the same advice; the grant itself was not tried here) or keep those folders elsewhere.
 
 #### Fleet CLIs — auxiliary post-install items
 
@@ -261,6 +268,77 @@ rather than committing it: `git checkout -- scripts/jira/package-lock.json`.
 [the two PATH layers](../internals/environment-gotchas.md#linux-a-stock-ubuntu-user-has-two-path-layers-and-non-interactive-shells-see-only-one).
 This is why a probe can report `bun` (or `claude`) missing on a machine where
 both are installed and working.
+
+### macOS clean install, end to end
+
+An Apple-silicon Mac on macOS 26, a terminal in the desktop session. This is the sequence that
+was run on a clean macOS 26 VM, from Homebrew to a green `himmelctl status`. It installs at user
+scope, as the Linux walkthrough does. Intel Macs and macOS 15 or older were not tried.
+
+```bash
+# 0. Homebrew, once (https://brew.sh). Its installer also installs the Xcode command line tools.
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+eval "$(/opt/homebrew/bin/brew shellenv)"
+echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
+
+# 1. The tools. node brings npm 11; bun is in homebrew-core.
+brew install node git gh jq python bash uv coreutils shfmt shellcheck gitleaks bun
+uv tool install pre-commit
+
+# 2. The claude CLI, then put ~/.local/bin on PATH (it is on nobody's PATH by default).
+curl -fsSL https://claude.ai/install.sh | bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
+```
+
+Open a new terminal, then check that `claude --version`, `pre-commit --version` and
+`bun --version` all answer. Sign in with `claude` now, in this terminal, not over SSH.
+
+```bash
+# 3. A git identity, if the Mac has none.
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+
+# 4. Clone, then run the installer from inside the clone.
+mkdir -p ~/Documents/github && cd ~/Documents/github
+git clone https://github.com/yotamleo-org/Himmel.git himmel
+cd himmel
+bash scripts/setup.sh                                          # contributor gates
+node scripts/himmelctl/bin.js install --scope user --dry-run   # the plan
+node scripts/himmelctl/bin.js install --scope user             # the real thing
+
+# 5. Check.
+node scripts/himmelctl/bin.js status
+bash scripts/himmel-doctor.sh
+```
+
+At a terminal `setup.sh` asks a few questions (the tracker, the forge, whether to add graphify);
+Enter keeps the default. Setup and install together took about four minutes on the test VM, and
+they download about 2 GB of search models (the qmd index).
+
+**What you should see.** `himmelctl status` ends with `0 red, 0 degraded, 16 green`; the `n/a`
+rows are optional pieces that were not selected. `himmel-doctor` ends with `0 FAIL` and three WARNs
+on a lean install:
+
+- `C75-keyring`, only when you run it over SSH: the Keychain is locked.
+- `C81-hook-layers`: inside the himmel clone the guard hooks are wired at both user and project
+  layer, so they run twice per call.
+- `C122-user-scope`: four user-scope items are not on the approved list.
+
+**Differences from the Linux path.**
+
+- Install the tools with Homebrew, not apt, and there is no `at` daemon to enable.
+- The scheduler is cron, which cannot read `~/Documents` until it has Full Disk Access (see the
+  macOS notes above). A clone under `~/Documents`, as in this walkthrough, is fine to install and
+  to use by hand, but cadences started from cron will not reach it.
+- `scripts/setup.sh` prints its `PATH` reminder for `~/.bashrc`; on a Mac use `~/.zprofile` as in
+  step 2.
+- `scripts/machine-setup/macos.sh` is an older, alpha-labelled helper. It installs `uv` and `bun`
+  with brew, wires the status line and the auto-arm hook (it asks before the hook; set
+  `MACOS_ASSUME_YES=1` to skip the question), checks cron, then starts the install wizard,
+  which needs a terminal. The steps above do not need it.
+
+**Not covered by this walk-through:** signing in to Claude Code, `gh auth login`, the interactive
+install wizard, the Telegram bridge, and anything that needs a person at the screen.
 
 ### Linux station (Arch / CachyOS)
 
@@ -1010,10 +1088,13 @@ fires:
 - **Linux:** needs `at` + a running `atd`. `ubuntu.sh` installs+enables it
   (prompted); or do it by hand: `sudo apt install -y at && sudo systemctl
   enable --now atd`. (crontab is only a weaker fallback when `at` is absent.)
-- **macOS:** uses `crontab` (arm-resume skips `at`/atrun, which is
-  off-by-default / SIP-fragile). Run `scripts/machine-setup/macos.sh` (**ALPHA**:
-  validate it fires and file an issue). cron may need Full Disk Access on
-  modern macOS.
+- **macOS:** uses `crontab`, which ships with the system (arm-resume skips
+  `at`/atrun, which is off by default). Nothing to install or enable. A cron job
+  fired on a clean macOS 26 VM, but it could not read `~/Documents`, `~/Desktop`
+  or `~/Downloads` until `/usr/sbin/cron` has Full Disk Access (details in the
+  macOS notes under [1. Required environment](#per-platform-additions)). Whether an armed resume itself fires
+  was not tried. `scripts/machine-setup/macos.sh` (**ALPHA**) is an optional helper; see
+  [macOS clean install](#macos-clean-install-end-to-end).
 
 Diagnose any existing install with `/himmel-doctor` (the **C9-scheduler** check
 reports OK / WARN + the exact per-OS remediation; it never runs a privileged

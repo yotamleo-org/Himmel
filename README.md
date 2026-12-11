@@ -244,7 +244,7 @@ himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
 | Dimension | Status |
 |---|---|
 | **Linux** | Supported — required check on every PR ([CI runs on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain)); release tarball & project install/uninstall tested end to end. |
-| **macOS** | **Beta** — checked twice weekly ([scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule)); scripts stay bash 3.2-safe. |
+| **macOS** | **Beta** — install and uninstall were walked through on a clean Apple-silicon macOS 26 VM ([steps](docs/setup/new-machine.md#macos-clean-install-end-to-end)); Intel Macs were not tried. The [scheduled macOS suite runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule) (twice weekly) still report failing suites, so expect rough edges. Scripts stay bash 3.2-safe. |
 | **Coding agents** | Built for Claude Code; guardrails also run under Codex CLI via hooks + `AGENTS.md` ([`docs/internals/harness-compat.md`](docs/internals/harness-compat.md)). |
 | **Git hosts** | GitHub and Bitbucket Cloud (worktree, PR & merge loop, with the CI and reviewer merge gate; Bitbucket reads the build statuses Pipelines posts, not the runs themselves), detected automatically from `origin`. |
 | **Install channels** | `git clone` + `himmelctl install` (Linux/macOS), checksummed Linux [release tarballs](https://github.com/yotamleo-org/Himmel/releases), Claude Code plugin marketplace (`marketplace/plugins/`), and Arch PKGBUILD recipe in [`packaging/aur/`](packaging/aur/) (not yet on AUR). |
