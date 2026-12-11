@@ -27,9 +27,11 @@
 # doc_unlock before exec'ing or running anything long); rc 3 flock is not
 # installed, nothing locked; rc 1 the lock could not be taken (reason on
 # stderr, prefixed with <caller-name>), nothing locked.
+# shellcheck source=../../lib/flock.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/flock.sh" || return 1
 doc_lock() {
     local _dl_doc _dl_dir _dl_key
-    command -v flock >/dev/null 2>&1 || return 3
+    command -v himmel_flock >/dev/null 2>&1 || return 3
     [ -e "$1" ] || { printf '%s: cannot lock %s: no such file\n' "$2" "$1" >&2; return 1; }
     # prim-ok: canon_path resolves directories only; the lock key must follow the doc file's own symlink so every writer shares one lock
     _dl_doc="$(realpath -- "$1")" || return 1
@@ -43,7 +45,7 @@ doc_lock() {
     _dl_key="$(printf '%s' "$_dl_doc" | sha256sum)" || return 1
     _dl_key="${_dl_key%% *}"
     # prim-ok: doc_lock/doc_unlock split acquire from release across the caller's code; with_lock wraps one synchronous command and closes fd 9
-    if ! { exec 9>"$_dl_dir/$_dl_key.lock"; } || ! flock -x 9; then
+    if ! { exec 9>"$_dl_dir/$_dl_key.lock"; } || ! himmel_flock -x 9; then
         exec 9>&-
         printf '%s: cannot lock %s\n' "$2" "$1" >&2
         return 1

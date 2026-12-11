@@ -142,6 +142,8 @@ fi
 # shellcheck source=../../lib/prim.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/prim.sh" || exit 2
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh" || exit 2
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
 JQ_W='def W: .workers;'
@@ -223,7 +225,7 @@ fleet_metadata() (
     fi
     [ ! -L "$manifest" ] && [ ! -L "$manifest.lock" ] || exit 1
     # prim-ok: bounded lock on fd9, matching the public legacy writer.
-    exec 9>>"$manifest.lock" && flock -x -w 30 9 || exit 1
+    exec 9>>"$manifest.lock" && himmel_flock -x -w 30 9 || exit 1
     if [ -e "$manifest" ]; then
         fleet_control_manifest_valid "$manifest" || { echo 'fleet-manifest: invalid manifest' >&2; exit 1; }
         cur=$(jq . "$manifest") || exit 1
@@ -235,7 +237,7 @@ fleet_metadata() (
     if [ "$kind" = control ] || [ "$sub" = bind ]; then
         [ ! -L "$anchor" ] && [ ! -L "$anchor.lock" ] || exit 1
         # prim-ok: distinct anchor lock, always after manifest; no reacquisition.
-        exec 8>>"$anchor.lock" && flock -x -w 30 8 || exit 1
+        exec 8>>"$anchor.lock" && himmel_flock -x -w 30 8 || exit 1
         if [ "$kind:$sub" = control:init ] && ! printf '%s\n' "$cur" | jq -e 'has("control")' >/dev/null; then
             if [ -e "$anchor" ]; then
                 fleet_control_anchor_valid "$anchor" || { echo 'fleet-manifest: invalid anchor' >&2; exit 1; }
@@ -349,7 +351,7 @@ fleet_t3() (
     esac
     { [ ! -L "$manifest" ] && [ ! -L "$manifest.lock" ]; } || exit 1
     # prim-ok: a 30 s bounded flock on fd 9, as the other manifest writers.
-    { exec 9>>"$manifest.lock" && flock -x -w 30 9; } || { echo "fleet-manifest: cannot lock $manifest.lock" >&2; exit 1; }
+    { exec 9>>"$manifest.lock" && himmel_flock -x -w 30 9; } || { echo "fleet-manifest: cannot lock $manifest.lock" >&2; exit 1; }
     [ -e "$manifest" ] || { echo "fleet-manifest: missing manifest: $manifest" >&2; exit 1; }
     jq -e -s "$VALID" "$manifest" >/dev/null 2>&1 || { echo "fleet-manifest: refusing to rewrite an invalid manifest: $manifest" >&2; exit 1; }
     cur=$(jq . "$manifest") || exit 1
@@ -528,7 +530,7 @@ fleet_retire() (
         [ -s "$work/cands" ] || continue
         (
             # prim-ok: a 30 s bounded flock on fd 9, as the other manifest writers.
-            { exec 9>>"$m.lock" && flock -x -w 30 9; } || { echo "fleet-manifest: cannot lock $m.lock" >&2; exit 1; }
+            { exec 9>>"$m.lock" && himmel_flock -x -w 30 9; } || { echo "fleet-manifest: cannot lock $m.lock" >&2; exit 1; }
             jq -e -s "$VALID" "$m" >/dev/null 2>&1 || { echo "fleet-manifest: refusing to rewrite an invalid manifest: $m" >&2; exit 1; }
             retire_managed "$dir/fleet-control.json" 9>&- || { echo "fleet-manifest: cannot read $dir/fleet-control.json" >&2; exit 1; }
             retire_sessions
@@ -702,7 +704,7 @@ EOD
 fi
 
 # prim-ok: a 30 s bounded flock held on fd 9 for the rest of the script; with_lock waits without limit and wraps one command
-if ! exec 9>>"$manifest.lock" || ! flock -x -w 30 9; then  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)
+if ! exec 9>>"$manifest.lock" || ! himmel_flock -x -w 30 9; then  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)
     echo "fleet-manifest: cannot lock $manifest.lock" >&2
     exit 1
 fi

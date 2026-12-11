@@ -89,6 +89,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 # shellcheck source=../../lib/git-clean.sh
 . "$REPO/scripts/lib/git-clean.sh" || exit 2
+# shellcheck source=../../lib/flock.sh
+. "$REPO/scripts/lib/flock.sh" || exit 2
 git_env_scrub
 
 usage() { echo "usage: chief-duty-sweep.sh --doc <chief doc> --workers-from <fleet manifest> [--bucket <dir>]
@@ -438,7 +440,7 @@ while IFS=$'\t' read -r label ldoc lane; do
                 tkt_key=""; [ -z "$tkt" ] || tkt_key="HIMMEL-$tkt"
                 if [ ! -e "$spec" ] && [ -n "$tkt_key" ]; then
                     mkdir -p "$spec_dir" 2>/dev/null || true
-                    ( flock -w 5 9 || exit 1  # prim-ok: Linux-only kit, flock serialises the qid pick and spec write
+                    ( himmel_flock -w 5 9 || exit 1  # prim-ok: Linux-only kit, flock serialises the qid pick and spec write
                       [ ! -e "$spec" ] || exit 0
                       sfx=""; for c in a b c d e f g h i j k l m n o p q r s t u v w x y z; do
                           [ ! -e "$bucket/verdicts/j$pr$c" ] || continue
@@ -544,7 +546,7 @@ if [ "$prs_ok" = 1 ] && [ "$runs_ok" = 1 ]; then
         [ -n "$hold" ] || [ -n "$pr_pin" ] || hold="no repo slug"
         if [ -z "$hold" ] && [ "$rerun_count" -ge 2 ]; then hold="two reruns this sweep"; fi
         if [ -z "$hold" ]; then
-            ( flock -w 5 9 || exit 3  # prim-ok: Linux-only kit, flock serialises the reserve row
+            ( himmel_flock -w 5 9 || exit 3  # prim-ok: Linux-only kit, flock serialises the reserve row
               ! grep -qs "^reserve [0-9]* $pr $head $rid\$" "$reruns" || exit 6
               hour=$(awk -v n="$now" '$1 == "reserve" && $2 > n - 3600 { c++ } END { print c + 0 }' "$reruns" 2>/dev/null)  # swallow-ok: no reruns file counts zero reruns
               [ "${hour:-0}" -lt 10 ] || exit 4

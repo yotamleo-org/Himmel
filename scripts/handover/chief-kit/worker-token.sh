@@ -44,7 +44,7 @@ chokepoint_seam_guard scripts/handover/chief-kit/worker-token.sh || exit 96
 die() { echo "worker-token: $2" >&2; exit "$1"; }
 
 unset -f chief_worker go_msg_mac go_key_file go_key_ensure handover_root succession_names 2>/dev/null || true
-for _lib in go-gate.sh handover-path.sh succession-bullet.sh; do
+for _lib in go-gate.sh handover-path.sh succession-bullet.sh flock.sh; do
     # shellcheck disable=SC1090
     { [ -r "$_csg_dir/../../lib/$_lib" ] && . "$_csg_dir/../../lib/$_lib"; } || die 6 "cannot load scripts/lib/$_lib"
 done
@@ -86,7 +86,7 @@ esac
 
 command -v jq >/dev/null 2>&1 || die 6 "jq is required"
 command -v python3 >/dev/null 2>&1 || die 6 "python3 is required"
-command -v flock >/dev/null 2>&1 || die 6 "flock is required"  # prim-ok: presence check for the Linux-only kit's lock below
+command -v himmel_flock >/dev/null 2>&1 || die 6 "flock is required"  # prim-ok: presence check for the Linux-only kit's lock below
 
 stem="${doc##*/}"; stem="${stem%.md}"
 [ -n "$stem" ] || usage
@@ -138,7 +138,7 @@ except OSError as e:
 rec_io() { python3 -I -c "$REC_IO" "$@"; }
 rec_io lock "$rec.lock" || die 6 "cannot open $rec.lock"
 exec 9<"$rec.lock" || die 6 "cannot open $rec.lock"
-flock -w 60 9 || die 6 "cannot lock $rec.lock"  # prim-ok: one lock spans each read, decide and append
+himmel_flock -w 60 9 || die 6 "cannot lock $rec.lock"  # prim-ok: one lock spans each read, decide and append
 
 key_id() {
     local h

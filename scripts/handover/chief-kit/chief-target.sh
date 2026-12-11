@@ -46,6 +46,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../.." && pwd -P)"
 # shellcheck source=../../lib/prim.sh
 . "$REPO/scripts/lib/prim.sh" || { echo "chief-target: cannot load scripts/lib/prim.sh" >&2; exit 2; }
+# shellcheck source=../../lib/flock.sh
+. "$REPO/scripts/lib/flock.sh" || exit 2
 CP_DIR="${CP_STATE_DIR:-$HOME/.himmel/state/cp}"
 FILE="$CP_DIR/chief-target.json"
 LOCK="$CP_DIR/chief-target.lock"
@@ -85,7 +87,7 @@ wait_lock_held() {
     [ -e "$lock" ] || return 1
     (
         exec 8>>"$lock" || exit 2
-        flock -n 8  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)  # prim-ok: a non-blocking probe of the waiter's one-waiter lock; with_lock blocks and scopes to one command
+        himmel_flock -n 8  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)  # prim-ok: a non-blocking probe of the waiter's one-waiter lock; with_lock blocks and scopes to one command
     ) >/dev/null 2>&1
     rc=$?
     case "$rc" in 1) return 0 ;; 0) return 1 ;; *) return 2 ;; esac
@@ -267,7 +269,7 @@ do_retire() {
         inbox="$(printf '%s' "$entry" | jq -r '.inbox')"
         if [ -e "$inbox.wait.lock" ]; then
             { exec 8>>"$inbox.wait.lock"; } 2>/dev/null || die 1 "lock probe failed for $inbox; $chief kept"
-            flock -n 8 || rc=$?  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)  # prim-ok: the non-blocking waiter-lock claim is held on fd 8 until the entry is removed
+            himmel_flock -n 8 || rc=$?  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)  # prim-ok: the non-blocking waiter-lock claim is held on fd 8 until the entry is removed
             case "$rc" in
                 0) ;;
                 1) die 1 "$chief is live (waiter lock held); kept" ;;

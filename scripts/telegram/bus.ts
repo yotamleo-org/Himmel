@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 export type ChainCursor = { k: number; off: number; n: number; h: string; halted?: number };
 export type ChainRecord = Record<string, any> & { n: number; h: string };
@@ -28,10 +29,14 @@ export async function openChainFile(file: string, flags: number) {
   } catch (error) { await handle.close(); throw error; }
 }
 
+export function flockEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return { ...env, PATH: `${env.PATH ?? ""}:${fileURLToPath(new URL("../lib/flock-fallback", import.meta.url))}` };
+}
+
 export async function withChainLock<T>(lockFile: string, action: () => Promise<T>): Promise<T> {
   const handle = await openChainFile(lockFile, constants.O_RDWR | constants.O_CREAT);
   try {
-    const child = spawn("flock", ["-x", "3"], { stdio: ["ignore", "ignore", "pipe", handle.fd] });
+    const child = spawn("flock", ["-x", "3"], { env: flockEnv(), stdio: ["ignore", "ignore", "pipe", handle.fd] });
     let stderr = "";
     child.stderr.on("data", chunk => { stderr += chunk; });
     await new Promise<void>((resolve, reject) => {

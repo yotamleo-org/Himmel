@@ -70,6 +70,8 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 # shellcheck source=scripts/lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh"
+# shellcheck source=scripts/lib/flock.sh
+. "$HERE/../../lib/flock.sh" || exit 2
 # shellcheck source=scripts/lib/state-health.sh
 . "$HERE/../../lib/state-health.sh"
 git_env_scrub
@@ -109,7 +111,7 @@ mkdir -p "$(dirname "$STATE")" 2>/dev/null
 # prim-ok: a blocking lock held on fd 9 until the script exits; with_lock wraps one command
 exec 9>"$STATE.lock"
 # prim-ok: a heal only tries the lock; a sync in flight owns the state, so the heal skips
-if [ -z "$HEAL" ]; then flock 9; elif ! flock -n 9; then echo "SKIP heal sync-running"; exit 0; fi
+if [ -z "$HEAL" ]; then himmel_flock 9; elif ! himmel_flock -n 9; then echo "SKIP heal sync-running"; exit 0; fi
 found=""; [ ! -f "$STATE" ] || found="$(cat "$STATE")"
 stale_final() {
     local f="$1" s i
@@ -359,7 +361,7 @@ base="$(strip_stale "$val")"
 # prim-ok: one bounded lock for a compare-and-set of the state file; a newer sync keeps what it wrote
 exec 9>"$STATE.lock"
 # prim-ok: the compare-and-set below runs only once this bounded lock is held
-if flock -w 10 9; then
+if himmel_flock -w 10 9; then
     cur_state=""; [ ! -f "$STATE" ] || cur_state="$(cat "$STATE")"
     if [ "$(strip_stale "$cur_state")" = "$base" ]; then
         if health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)"; then # swallow-ok: a failed evaluation publishes nothing and leaves the state as found

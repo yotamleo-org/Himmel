@@ -1,0 +1,52 @@
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use Fcntl qw(:DEFAULT :flock);
+use Time::HiRes qw(time sleep);
+
+sub usage { print STDERR "flock: unsupported arguments\n"; exit 64 }
+
+my ($op, $nonblock, $wait, $conflict) = (LOCK_EX, 0, undef, 1);
+while (@ARGV && $ARGV[0] =~ /^-/) {
+    my $o = shift;
+    if    ($o eq '-x') { $op = LOCK_EX }
+    elsif ($o eq '-s') { $op = LOCK_SH }
+    elsif ($o eq '-u') { $op = LOCK_UN }
+    elsif ($o eq '-n') { $nonblock = 1 }
+    elsif ($o eq '-F') { }
+    elsif ($o eq '-w' && @ARGV && $ARGV[0] =~ /^(?:\d+(?:\.\d*)?|\.\d+)$/) { $wait = shift }
+    elsif ($o eq '-E' && @ARGV && $ARGV[0] =~ /^\d+$/) { $conflict = shift }
+    else { usage() }
+}
+usage() unless @ARGV;
+my $target = shift;
+
+$^F = 255;
+my $fh;
+if (!@ARGV) {
+    usage() unless $target =~ /^\d+$/;
+    unless (open($fh, '>>&=', $target) || open($fh, '<&=', $target)) {
+        print STDERR "flock: $target: $!\n";
+        exit 65;
+    }
+} else {
+    my $opened = !-d $target && sysopen($fh, $target, O_RDWR | O_CREAT, 0666);
+    $opened ||= sysopen($fh, $target, O_RDONLY);
+    unless ($opened) { print STDERR "flock: $target: $!\n"; exit 66 }
+}
+
+my $deadline = defined $wait ? time + $wait : undef;
+my $mode = $op;
+$mode |= LOCK_NB if $op != LOCK_UN && ($nonblock || defined $wait);
+until (flock($fh, $mode)) {
+    next if $!{EINTR};
+    unless ($!{EWOULDBLOCK} || $!{EAGAIN}) { print STDERR "flock: $target: $!\n"; exit 71 }
+    exit $conflict if $nonblock || !defined $deadline || time >= $deadline;
+    sleep 0.05;
+}
+if (@ARGV) {
+    exec { $ARGV[0] } @ARGV;
+    print STDERR "flock: $ARGV[0]: $!\n";
+    exit 127;
+}
+exit 0;

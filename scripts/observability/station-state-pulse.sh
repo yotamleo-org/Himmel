@@ -19,6 +19,8 @@ PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 
 # shellcheck source=../lib/state-health.sh
 . "$HERE/../lib/state-health.sh" || exit 2
+# shellcheck source=../lib/flock.sh
+. "$HERE/../lib/flock.sh" || exit 2
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$HERE/../lib/crontab-locked-rmw.sh" || exit 2
 # shellcheck source=../lib/canon-path.sh
@@ -162,7 +164,7 @@ step_focus_board() {
 cmd_run() {
     local repo doc="" bucket="" stem="" lock_rc
     mkdir -p "$STATE_DIR" "$HEALTH_DIR" || return 1
-    if ! command -v flock >/dev/null 2>&1; then
+    if ! command -v himmel_flock >/dev/null 2>&1; then
         echo "station-state-pulse: FAILED the file-lock tool is not installed, so no run can be guarded" >&2
         CADENCE_ALERT_SEVERITY=CRITICAL bash "$ALERT" fail station-pulse "the file-lock tool is not installed" "$LOG" || true
         return 1
@@ -170,7 +172,7 @@ cmd_run() {
     # prim-ok: one non-blocking lock held on fd 8 for the whole run, so the timer and the cron line never overlap
     exec 8>"$STATE_DIR/state-pulse.lock"
     # prim-ok: a run in flight owns the pulse; a second one exits quietly
-    flock -n 8; lock_rc=$?
+    himmel_flock -n 8; lock_rc=$?
     case "$lock_rc" in
         0) ;;
         1) return 0 ;;

@@ -627,6 +627,8 @@ block_alert() { merge_block_alert "${nwo:-?}" "${pr_num:-?}" "${sha:-}" "$@"; }
 # shellcheck source=scripts/lib/ticket-status.sh
 # shellcheck disable=SC1091
 . "$himmel_repo/scripts/lib/ticket-status.sh" 2>/dev/null || true
+# shellcheck source=scripts/lib/flock.sh
+. "$_csg_dir/../lib/flock.sh" || exit 2
 _status_event() {
     bash "$himmel_repo/scripts/handover/chief-kit/worker-jira-status.sh" "$1" --event "$2" --pr "$3" ${4:+--head "$4"} \
         ${nwo:+--repo "$nwo"} >/dev/null 2>&1 || true
@@ -2428,12 +2430,12 @@ $remaining")
         return 0
     fi
 
-    if declare -F ts_state_dir >/dev/null && command -v flock >/dev/null 2>&1; then
+    if declare -F ts_state_dir >/dev/null && command -v himmel_flock >/dev/null 2>&1; then
         local lockdir
         lockdir="$(ts_state_dir)/status-locks"
         mkdir -p "$lockdir" 2>/dev/null
         if exec 8>>"$lockdir/$key"; then
-            flock -w "${TICKET_STATUS_LOCK_WAIT:-10}" 8 || { JIRA_AUTO_TRANSITION_RESULT="deferred stage=lock key=$key"; return 0; }  # prim-ok: the funnel holds this same flock
+            himmel_flock -w "${TICKET_STATUS_LOCK_WAIT:-10}" 8 || { JIRA_AUTO_TRANSITION_RESULT="deferred stage=lock key=$key"; return 0; }  # prim-ok: the funnel holds this same flock
         fi
     fi
 

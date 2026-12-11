@@ -206,6 +206,8 @@
 #     LAUNCH HANDOFF above); nothing was swept and nothing was launched.
 
 set -euo pipefail
+# shellcheck source=../lib/flock.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/flock.sh" || exit 2
 
 usage() {
   cat <<'EOF'
@@ -626,10 +628,10 @@ acquire_lock() {
   lock=$(lock_path_for_token "$token") || exit 1
   lockdir=$(dirname "$lock")
   mkdir -p "$lockdir"
-  if command -v flock >/dev/null 2>&1; then
+  if command -v himmel_flock >/dev/null 2>&1; then
     exec 200>"$lock"
     # prim-ok: the lock is held on fd 200 for the rest of the process (start/stop span many commands); with_lock releases when its one command returns
-    flock 200
+    himmel_flock 200
   else
     echo "[restart-bridge] WARNING: 'flock' not found on this host — cannot serialize concurrent start/stop (documented Stage-1 limitation, see this script's header). Proceeding WITHOUT the lock." >&2
   fi
@@ -689,7 +691,7 @@ run_verb() {
   bun_bin=$(resolve_bun) || { echo "[restart-bridge] 'bun' not found on PATH" >&2; exit 1; }
   cd "$BRIDGE_DIR"
   write_launch_marker "$$"
-  if command -v flock >/dev/null 2>&1; then
+  if command -v himmel_flock >/dev/null 2>&1; then
     exec 200>&-
   fi
   echo "[restart-bridge] run: exec'ing supervisor in the foreground from $BRIDGE_DIR" >&2
