@@ -622,7 +622,7 @@ himmel_target() {
 }
 
 cmd_targets_himmel() {
-    local c="${1//[\"\'\\]/}" tk="" seen=$'\n' base="$AGENT_CWD" prev=""
+    local c="${1//[\"\'\\]/}" tk="" seen=$'\n' base="$AGENT_CWD" prev="" from="" alt="" cand=""
     c="${c//[;&|<>=()]/ }"
     c="${c//\`/ }"
     set -f
@@ -633,25 +633,28 @@ cmd_targets_himmel() {
             \$\{HOME\}/*) tk="${HOME:-}/${tk#\$\{HOME\}/}" ;;
         esac
         case "$tk" in
-            /* | \~*) ;;
-            */* | ..) tk="$base/$tk" ;;
+            /* | \~*) from="" alt="" ;;
+            *) from="$base/" alt="$AGENT_CWD/" ;;
+        esac
+        case "$tk" in
+            */* | ..) ;;
             *)
-                if [ -d "$base/$tk" ] || [ -L "$base/$tk" ]; then
-                    tk="$base/$tk"
-                else
+                if ! { [ -d "$from$tk" ] || [ -L "$from$tk" ] || [ -d "$alt$tk" ] || [ -L "$alt$tk" ]; }; then
                     prev="$tk"
                     continue
                 fi
                 ;;
         esac
-        case "$prev" in cd | pushd | -C) base="$tk" ;; esac
+        case "$prev" in cd | pushd) base="$from$tk" ;; esac
         prev=""
-        case "$seen" in *$'\n'"$tk"$'\n'*) continue ;; esac
-        seen="$seen$tk"$'\n'
-        if himmel_target "$tk"; then
-            set +f
-            return 0
-        fi
+        for cand in "$from$tk" ${alt:+"$alt$tk"}; do
+            case "$seen" in *$'\n'"$cand"$'\n'*) continue ;; esac
+            seen="$seen$cand"$'\n'
+            if himmel_target "$cand"; then
+                set +f
+                return 0
+            fi
+        done
     done
     set +f
     return 1
@@ -664,37 +667,44 @@ in_user_agent_dirs() {
     is_under_dir "$1" "$home_lc/.agents" || is_under_dir "$1" "$home_lc/.gemini"
 }
 
+AGY_PATH_WORDS='
+import shlex, sys
+lex = shlex.shlex(sys.argv[1], posix=True, punctuation_chars=True)
+lex.whitespace_split = True
+lex.commenters = ""
+for word in lex:
+    low = word.lower()
+    named = ".agents" in low or ".gemini" in low
+    if any(c.isspace() for c in word):
+        if named or "/" in word:
+            sys.exit(1)
+    elif named:
+        print(word)
+        if "=" in word:
+            print(word.split("=", 1)[1])
+        if word.startswith("-"):
+            print(word[2:])
+'
 project_agent_refs_only() {
-    local cmd="$1" c="" top="" top_lc="" home_lc="" tk="" real="" real_lc=""
+    local cmd="$1" c="" top="" top_lc="" home_lc="" tk="" real="" real_lc="" words=""
     [ "$IS_HIMMEL_WORKSPACE" = 0 ] && [ -n "$HOME_REAL" ] || return 1
     case "$cmd" in *[\$\`\~*?[\{\\]*) return 1 ;; esac
     c="$(lower_str "${cmd//[\"\']/}")"
     case "$c" in *expanduser* | *homedir* | *.home\(* | *environ* | *getenv*) return 1 ;; esac
-    local q="${cmd//\'/\"}" pair='^[^"]*"([^"]*)"(.*)$' seg=""
-    while [[ "$q" =~ $pair ]]; do
-        seg="${BASH_REMATCH[1]}"
-        q="${BASH_REMATCH[2]}"
-        case "$seg" in *[[:space:]]*) case "$seg" in */*) return 1 ;; esac ;; esac
-    done
-    case "$q" in *'"'*) return 1 ;; esac
-    [[ "$c" =~ (^|[^a-z0-9_.-])(cd|pushd)([^a-z0-9_.-]|$) ]] && return 1
     top="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || top="$AGENT_CWD" # swallow-ok: a non-git session folder is its own project
     top="$(canon_path "$top")" || return 1
     [ -n "$top" ] || return 1
     top_lc="$(lower_str "$top")"
     home_lc="$(lower_str "$HOME_REAL")"
     ! is_under_dir "$home_lc" "$top_lc" && ! in_user_agent_dirs "$top_lc" || return 1
-    c="${cmd//[\"\']/}"
-    c="${c//[;&|<>=()]/ }"
-    set -f
-    for tk in $c; do
-        case "$(lower_str "$tk")" in *.agents* | *.gemini*) ;; *) continue ;; esac
+    words="$(python3 -c "$AGY_PATH_WORDS" "$cmd" 2>/dev/null)" || return 1 # swallow-ok: an unreadable command keeps the refusal
+    while IFS= read -r tk; do
+        [ -n "$tk" ] || continue
         case "$tk" in /*) real="$tk" ;; *) real="$AGENT_CWD/$tk" ;; esac
-        real="$(canon_path "$real")" || { set +f; return 1; }
+        real="$(canon_path "$real")" || return 1
         real_lc="$(lower_str "$real")"
-        is_under_dir "$real_lc" "$top_lc" || { set +f; return 1; }
-    done
-    set +f
+        is_under_dir "$real_lc" "$top_lc" || return 1
+    done <<<"$words"
     return 0
 }
 

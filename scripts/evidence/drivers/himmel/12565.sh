@@ -27,11 +27,11 @@ export RUN_HOOK_CHAIN_RUN_LOG="$w/runs.jsonl" RUN_HOOK_CHAIN_SKIP_LOG="$w/skips.
 
 bad=""
 ask() {
-    local want="$1" label="$2" payload="" out="" got=allow
+    local want="$1" label="$2" payload="" out="" dec="" got=allow
     payload="$(jq -cn --arg t "$3" --argjson a "$4" --arg cwd "$other" '{hookEventName:"PreToolUse",conversationId:"ev",cwd:$cwd,toolCall:{id:"c1",name:$t,args:$a}}')"
     out="$(printf '%s' "$payload" | bash "$mine/scripts/hooks/antigravity-hook-adapter.sh" 2>"$w/err")" || got=error
     if [ -n "$out" ]; then
-        if [ "$got" = allow ] && [ "$(printf '%s' "$out" | jq -r '.decision // empty' 2>/dev/null)" = deny ]; then got=deny; else got=error; fi
+        if [ "$got" = allow ] && dec="$(printf '%s' "$out" | jq -r '.decision // empty' 2>/dev/null)" && [ "$dec" = deny ]; then got=deny; else got=error; fi
     fi
     echo "$label -> $got (expected $want)"
     [ "$got" = "$want" ] || bad="$bad [$label]"
