@@ -226,7 +226,7 @@ as deleted), keeps your own files and any copy it does not recognize, and
 prints `verified: no himmel wiring left in …`. Your Telegram pairing and
 bridge state stay unless you add `--purge-state`. The worktree from step 9 keeps its
 own copy of the install; remove it with `git worktree remove --force
-.claude/worktrees/feat+try-himmel` if you want it gone.
+.claude/worktrees/feat+try-himmel` if you want it gone (`--force` also drops any uncommitted work in it).
 
 On macOS the undo also ended with `himmelctl: WARN: 1 himmel-owned item(s) still present after
 uninstall: wiring-pretooluse (present, user)`, although `~/.claude/settings.json` held no himmel

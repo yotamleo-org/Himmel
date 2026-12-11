@@ -615,7 +615,7 @@ On an Apple-silicon Mac `vmsdk.py` drives [tart](https://tart.run) VMs, not Virt
 `snapshot NAME`, `restore NAME` (alias `revert`), `exec`, and `trigger` (arm claude on the guest).
 Build the venv first ([vmsdk.py Python environment](#vmsdkpy-python-environment)); the Python
 a Mac ships (3.9) is enough for it. A Mac guest is for Mac-only checks; a Linux guest is
-optional. Every guest is capped at 4 vCPU and 8 GB. Only Apple silicon was tried.
+optional. Every guest is capped at 4 vCPU and 8 GB. Intel Macs are not supported.
 
 **How a VM is made.** A guest never runs its golden image. `up` clones the golden (`mac_tahoe`
 clones `tahoe-dev-base`) to a working VM named `himmel-<guest>`, caps it, boots it headless and
@@ -672,7 +672,7 @@ bash 3.2 check. Snapshot the guest after this step if every run needs the tools.
    agent, so use SSH. `ssh-copy-id` asks you to accept the host key and then for the password:
    ```bash
    ssh-keygen -t ed25519 -N '' -f ~/.ssh/tart_vm_ed25519
-   ssh-copy-id -i ~/.ssh/tart_vm_ed25519.pub admin@"$(tart ip tahoe-vanilla)"
+   ssh-copy-id -i ~/.ssh/tart_vm_ed25519.pub admin@"$(tart ip --wait 120 tahoe-vanilla)"
    ```
    Then `tart stop tahoe-vanilla`.
 4. For the dev golden, `tart clone tahoe-vanilla tahoe-dev-base` (it inherits the key), boot it
@@ -695,11 +695,11 @@ machine.
 ```bash
 tart clone ghcr.io/cirruslabs/ubuntu:latest ubuntu-golden
 tart run --no-graphics ubuntu-golden &
-ssh-copy-id -i ~/.ssh/tart_vm_ed25519.pub admin@"$(tart ip ubuntu-golden)"
+ssh-copy-id -i ~/.ssh/tart_vm_ed25519.pub admin@"$(tart ip --wait 120 ubuntu-golden)"
 ```
 
 The image has the same `admin` / `admin` login and passwordless `sudo`. Shut it down from
-inside, with `ssh admin@"$(tart ip ubuntu-golden)" 'sync; sudo systemctl poweroff'`, rather than
+inside, with `ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip ubuntu-golden)" 'sync; sudo systemctl poweroff'`, rather than
 `tart stop` straight after the key push: on one run a key pushed seconds before `tart stop` was
 gone at the next boot. Then list the golden in `~/.himmel/vm/tart.json` (`HIMMEL_TART_GUESTS`
 names another file):
