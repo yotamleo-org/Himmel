@@ -779,7 +779,7 @@ if grepq "$out" 'apt install'; then fail "C9 macos wrongly suggests apt"; else p
 rm -rf "$t"
 
 echo "== C9: install profile chose no always-on and no armed jobs -> INFO, never WARN (even with no backend) =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c9.XXXXXX")" || exit 1; b="$t/bin"; mkdir -p "$b" "$t/cache"
+t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c9.XXXXXX")" || exit 1; b="$t/bin"; mkdir -p "$b" "$t/cache"
 printf '{"schemaVersion":2,"alwaysOn":false,"cadences":{"pipeline":"off"},"handover":{"mode":"inline","path":""}}\n' > "$t/cache/install-profile.json"
 out="$(SCHEDULER_BACKEND_OS=macos PATH="$b:$TOOLS_PATH" HIMMELCTL_CACHE_DIR="$t/cache" \
        CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C9 --no-color 2>&1)"

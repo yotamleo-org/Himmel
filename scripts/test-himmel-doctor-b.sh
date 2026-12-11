@@ -827,7 +827,7 @@ fi
 rm -rf "$t"
 
 echo "== C33: inline handover chosen at install, dir not yet created -> OK (a valid configured state) =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 inline: mktemp -d failed"; exit 1; }
+t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 inline: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/cache" "$t/repo"; write_settings "$t/claude" "$WRAPPER"
 git init -q "$t/repo"
 printf '{"schemaVersion":2,"handover":{"mode":"inline","path":""}}\n' > "$t/cache/install-profile.json"
