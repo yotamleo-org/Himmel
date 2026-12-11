@@ -2,52 +2,6 @@
 # pr-stall.sh — lists open PRs that are stuck, with the class and the action,
 # and maps each to the worker that owns it through the fleet manifest.
 #
-#   pr-stall.sh [--repo owner/name] [--manifest fleet.json] [--conflict-min N]
-#               [--noci-min N] [--slow-min M] [--idle-h H] [--notify]
-#
-# Prints one line per stuck PR, then one summary line:
-#   STALL <pr> <class> <worker-label|-> <detail>
-#   STALL-SUMMARY stuck=<N> queue=<queued+in_progress runs>
-#
-# Classes, most actionable first (a PR carrying several prints the first and
-# lists the rest as `also=` in the detail):
-#   conflict  mergeable=CONFLICTING or mergeStateStatus=DIRTY. GitHub starts no
-#             pull_request CI on a conflicting PR, so the worker waits for CI that
-#             never comes. Action: merge origin/main (merge commit, no rebase).
-#   no-ci     not conflicting, zero check runs, and the PR last updated (the
-#             push) more than --noci-min minutes ago (default 10). Action: empty
-#             re-push or workflow re-run. mergeable UNKNOWN (GitHub computes it
-#             lazily after a push) is re-read once, then treated as not-yet-
-#             known: never conflict, and never no-ci.
-#   ci-slow   a check IN_PROGRESS or QUEUED longer than --slow-min minutes
-#             (default 45). Report only; the detail carries the runner queue
-#             depth so saturation reads differently from a hang.
-#   idle      no update for --idle-h hours (default 3). Report only.
-# --conflict-min is accepted for symmetry with the ticket's wording but a
-# conflict is reported at once: its signal is not time-dependent.
-#
-# --notify sends the owning worker the action through inbox-send.sh, for conflict
-# and no-ci only (ci-slow and idle are for the chief), ONE message per
-# (pr, class, head), recorded in ${XDG_RUNTIME_DIR:-/tmp}/himmel-chief/
-# pr-stall.sent so a repeat run does not re-send. A PR with no worker in the
-# manifest is listed with worker `-` and never sent to.
-#
-# PR to worker: a manifest worker owns a PR when its doc names the PR's head branch
-# or `PR <n>` / `pull/<n>`. Session name: worker-identity.sh's first name.
-#
-# Exit: 0 (also when nothing is stuck); 3 when gh itself fails, with
-# `STALL-UNKNOWN gh failed` on stdout, never a silent empty list; 2 usage.
-# GitHub out (scripts/lib/gh-quota.sh ghq_scan_gate on the main token's GraphQL and
-# core, before any read): the QUOTA-PAUSE or GH-STALL line on stderr, then the same
-# STALL-UNKNOWN and exit 3, so the tick keeps its cached stall=.
-#
-# Test seams: PR_STALL_NOW (ISO-8601 clock), PR_STALL_INBOX_SEND (sender).
-#
-# tick.sh folds the STALL rows into a stall= field (cached, fail-soft) and
-# chief-wait.sh wakes once per new conflict or no-ci token.
-#
-# PLATFORM GUARD: the chief kit is Linux-only
-# (GNU date). needs gh and jq.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

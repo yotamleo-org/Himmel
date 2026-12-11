@@ -18,7 +18,7 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 function boot(extra: Record<string, string> = {}, opts: { cloud?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "agui-fleet-"));
   const fx = fleetFixture(dir, opts);
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", ...fx.env, ...extra } });
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, fleetTtlMs: 0, fleetMaxAgeMs: 0, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", ...fx.env, ...extra } });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   return { ...s, ...fx };
 }
@@ -76,7 +76,7 @@ test("marker, lastSeenAt and prUrl per row; process orphans for the fleet", asyn
   const { port, dir } = boot();
   writeFileSync(join(dir, "orphan-loops.sh"), `#!/bin/sh\n[ "$1" = --list ] || exit 2\nprintf 'pid=4242 owner=orphan age=95m\\nnot a row\\npid=4243 owner=${FLEET.wrapped.name} age=31m\\n'\n`);
   const b = await (await fleet(port)).json();
-  expect(b.processOrphans).toEqual([{ pid: 4242, owner: "orphan", ageMin: 95, kind: "orphan" }, { pid: 4243, owner: FLEET.wrapped.name, ageMin: 31, kind: "orphan" }]);
+  expect(b.processOrphans).toEqual([{ pid: 4242, owner: "orphan", startedAt: b.generatedAt - 95 * 60_000, kind: "orphan" }, { pid: 4243, owner: FLEET.wrapped.name, startedAt: b.generatedAt - 31 * 60_000, kind: "orphan" }]);
   const by = Object.fromEntries(b.sessions.map((s: any) => [s.name, s]));
   expect(by[FLEET.worker.name]).toMatchObject({ marker: "LIVE", prUrl: "https://github.com/acme/widgets/pull/1901" });
   expect(typeof by[FLEET.worker.name].lastSeenAt).toBe("number");
@@ -253,8 +253,8 @@ test("runtime uses the launch record, freezes a wrapped session and excludes Chr
   const b = await (await fleet(s.port)).json();
   const c = b.sessions.find((r: any) => r.name === FLEET.console.name);
   expect(c.runtime).toMatchObject({ startedAt: Date.parse(startedAt), endedAt: null });
-  expect(c.runtime.elapsedMs).toBe(b.generatedAt - Date.parse(startedAt));
-  expect(b.sessions.find((r: any) => r.name === FLEET.wrapped.name).runtime).toMatchObject({ endedAt: new Date("2026-10-07T08:30:00").getTime(), elapsedMs: 88200000 });
+  expect(c.runtime.elapsedMs).toBeUndefined();
+  expect(b.sessions.find((r: any) => r.name === FLEET.wrapped.name).runtime).toMatchObject({ endedAt: new Date("2026-10-07T08:30:00").getTime() });
   expect(b.sessions.some((r: any) => r.pid === FLEET.idle.pid)).toBe(false);
 });
 
@@ -585,8 +585,8 @@ test("the Fleet lists T3 threads with title, state, age and owned pids; a long-s
   const b = await (await fleet(port)).json();
   expect(b.t3Threads.map((t: any) => t.threadId)).toEqual(["t-run", "t-wait", "t-new"]);
   expect(b.t3Threads[0]).toMatchObject({ title: "Build the thing", state: "running", waitingOn: null, provider: "claudeAgent", pids: [200, 201], backgroundTasks: 1, pullRequests: 1 });
-  expect(b.t3Threads[0].ageMin).toBeGreaterThanOrEqual(90);
-  expect(b.t3Threads[0].ageMin).toBeLessThan(92);
+  expect(b.generatedAt - b.t3Threads[0].createdAt).toBeGreaterThanOrEqual(90 * 60_000);
+  expect(b.generatedAt - b.t3Threads[0].createdAt).toBeLessThan(92 * 60_000);
   expect(b.t3Threads[1]).toMatchObject({ state: "waiting", waitingOn: "reply" });
 });
 
@@ -622,9 +622,9 @@ test("a wrapper owned by a T3 provider is that thread's (kind t3), not an orphan
   writeFileSync(join(dir, "orphan-loops.sh"), `#!/bin/sh\n[ "$1" = --list ] || exit 2\nprintf 'pid=4242 owner=orphan age=95m\\npid=4247 owner=orphan age=50m\\npid=4248 owner=orphan age=50m\\n'\n`);
   const b = await (await fleet(port)).json();
   expect(b.processOrphans).toEqual([
-    { pid: 4242, owner: "orphan", ageMin: 95, kind: "orphan" },
-    { pid: 4247, owner: "orphan", ageMin: 50, kind: "t3", thread: "t-run" },
-    { pid: 4248, owner: "orphan", ageMin: 50, kind: "t3", thread: null },
+    { pid: 4242, owner: "orphan", startedAt: b.generatedAt - 95 * 60_000, kind: "orphan" },
+    { pid: 4247, owner: "orphan", startedAt: b.generatedAt - 50 * 60_000, kind: "t3", thread: "t-run" },
+    { pid: 4248, owner: "orphan", startedAt: b.generatedAt - 50 * 60_000, kind: "t3", thread: null },
   ]);
 });
 

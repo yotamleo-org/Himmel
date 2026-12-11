@@ -56,34 +56,13 @@ test("a 202 names the step being probed, n of N, and comes back as soon as the s
   expect(new Set(is).size).toBeGreaterThanOrEqual(2);
 }, 20_000);
 
-test("backgroundFeed: the report starts at boot, so the first request finds it done (no 202)", async () => {
-  const { port, runs } = boot({ STUB_FEED_SLEEP: "1200" }, { feedWaitMs: 200, backgroundFeed: true });
-  await sleep(2000);
-  const { r, ms, j } = await timed(port);
-  expect(r.status).toBe(200);
-  expect(ms).toBeLessThan(800);
-  expect(j.stubRun).toBe(1);
-  expect(runs()).toBe(1);
-}, 15_000);
-
-test("backgroundFeed: refreshes on the refresh tick while the console is in use, not once it is closed", async () => {
-  const { port, runs } = boot({ STUB_FEED_SLEEP: "50" }, { backgroundFeed: true, feedRefreshMs: 700 });
-  await sleep(300);
-  expect(runs()).toBe(1);
-  expect((await untilFeed(port)).j.stubRun).toBe(1);
-  await sleep(1000);
-  expect(runs()).toBe(2);
-  await sleep(1600);
-  const n = runs();
-  expect(n).toBeLessThanOrEqual(3);
-  await sleep(1500);
-  expect(runs()).toBe(n);
-}, 15_000);
-
-test("without backgroundFeed, nothing runs until the console asks", async () => {
-  const { runs } = boot({ STUB_FEED_SLEEP: "50" }, { feedRefreshMs: 300 });
+test("nothing runs until the console asks, and nothing refreshes on its own afterwards", async () => {
+  const { port, runs } = boot({ STUB_FEED_SLEEP: "50" });
   await sleep(900);
   expect(runs()).toBe(0);
+  await untilFeed(port);
+  await sleep(900);
+  expect(runs()).toBe(1);
 });
 
 test("stale-while-revalidate: an expired cache answers the last report at once while a new one runs", async () => {

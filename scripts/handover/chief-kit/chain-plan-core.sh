@@ -16,8 +16,8 @@
 # Order: one Kahn pass over the hard edges, taking at each step the available node that sorts first (the mergeable
 # one; if several are, or none, the one with more H1/H2 dependants; then the lower PR number). S2 edges take their
 # direction from that one order, so they cannot close a cycle the hard edges do not.
-# --flag-state on|off is chain-plan.sh's alone: it prints the header (on) or the one notice line (off) the wrapper
-# always printed, after the same argument check.
+# --flag-state on|off is chain-plan.sh's alone: it prints the wrapper's header (on) or its one notice line (off).
+# --pred-check <pr> (go.sh): the live predecessor read for each [KEY] of the PR title; 0 clear, 1 REFUSE-PAIR lines.
 #
 # --go-check REFUSEs (exit 1, one `REFUSE <reason>` line) when the graph's jira_links is not ok (missing =
 # unknown), the graph's head for <pr> is not the PR's live head (gh pr view), <pr> or an S1 peer is not open, the
@@ -28,7 +28,7 @@
 # Environment: CHAIN_PLAN_JIRA_CMD (the jira CLI: `<cmd> links KEY`, `<cmd> get KEY`; default node <primary
 # checkout>/scripts/jira/dist/index.js), CHAIN_PLAN_PUSH_CHECK (default chain-push-check.sh beside this file).
 #
-# Exit: 0 plan, evidence or GO-CHECK OK  1 cycle among the hard edges, or REFUSE  2 usage or unreadable graph
+# Exit: 0 plan, evidence, GO-CHECK or PRED-CHECK OK  1 cycle among the hard edges, or REFUSE  2 usage or bad graph
 # Platform guard: bash, jq, awk; --go-check also gh, git, date and sha256sum or shasum.
 set -uo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,23 +47,94 @@ iso_epoch() {
 usage() {
   echo "usage: chain-plan.sh [--evidence] --graph <chain-graph.py --json file> [--ready <pr>,<pr>...]" >&2
   echo "       chain-plan.sh --go-check <pr> --graph <chain-graph.py --json file>" >&2
+  echo "       chain-plan-core.sh --pred-check <pr>" >&2
   exit 2
 }
 
-DONE_RE='^(Done|Closed|wont do|wont fix|Resolved|In Public)$'
+DONE_RE="^(done|closed|resolved|in public|won(t|'t|’t) (do|fix))$"
+
+done_name() {
+  local lower
+  lower="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  [[ "$lower" =~ $DONE_RE ]]
+}
 
 jira() {
+  local limit="${CHAIN_PLAN_JIRA_TIMEOUT:-20}" bound=()
+  case "$limit" in ''|*[!0-9]*|0) limit=20 ;; esac
+  [ -z "${_TIMEOUT_BIN:-}" ] || bound=("$_TIMEOUT_BIN" -k 5 "$limit")
   if [ -n "${CHAIN_PLAN_JIRA_CMD:-}" ]; then
-    "$CHAIN_PLAN_JIRA_CMD" "$@"
+    ${bound[@]+"${bound[@]}"} "$CHAIN_PLAN_JIRA_CMD" "$@"
   else
     local common
     common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 2  # swallow-ok: no repo means no jira CLI; return 2 makes every read below REFUSE
-    JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node "$(dirname "$common")/scripts/jira/dist/index.js" "$@"
+    JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" ${bound[@]+"${bound[@]}"} node "$(dirname "$common")/scripts/jira/dist/index.js" "$@"
   fi
 }
 
+pred_refusal() {
+  local key="$1" links preds p out st bad=0 s
+  shift
+  # shellcheck source=../../lib/timeout-bin.sh
+  . "$SCRIPT_DIR/../../lib/timeout-bin.sh" 2>/dev/null || {  # swallow-ok: a missing helper is named below and refuses the pair
+    echo "chain-plan: cannot load $SCRIPT_DIR/../../lib/timeout-bin.sh" >&2
+    echo "REFUSE-PAIR $key - unreadable"
+    return 1
+  }
+  links="$(jira links "$key" 2>/dev/null)" || { echo "REFUSE-PAIR $key - unreadable"; return 1; }  # swallow-ok: an unread link list is the refused pair printed here
+  preds="$(awk -F'\t' -v k="$key" '$2 != "Blocks" {next}
+      match($NF, /[A-Z][A-Z0-9]*-[0-9]+ is blocked by [A-Z][A-Z0-9]*-[0-9]+/) {
+        split(substr($NF, RSTART, RLENGTH), w, " "); if (w[1] == k && w[5] != k && !seen[w[5]]++) print w[5]; next}
+      match($NF, /[A-Z][A-Z0-9]*-[0-9]+ blocks [A-Z][A-Z0-9]*-[0-9]+/) {
+        split(substr($NF, RSTART, RLENGTH), w, " "); if (w[3] == k && w[1] != k && !seen[w[1]]++) print w[1]; next}
+      {exit 1}' <<< "$links")" \
+    || { echo "REFUSE-PAIR $key - unreadable"; return 1; }  # swallow-ok: a Blocks row in an unknown format is the refused pair printed here
+  for p in $preds; do
+    for s in "$@"; do [ "$s" = "$p" ] && continue 2; done
+    out="$(jira get "$p" 2>/dev/null)" || { echo "REFUSE-PAIR $key $p unreadable"; bad=1; continue; }  # swallow-ok: an unread status is the refused pair printed here
+    st="$(awk -F'\t' 'NR == 1 {print $3}' <<< "$out")"
+    if [ -z "$st" ]; then
+      echo "REFUSE-PAIR $key $p unreadable"; bad=1
+    elif ! done_name "$st"; then
+      echo "REFUSE-PAIR $key $p open"; bad=1
+    fi
+  done
+  [ "$bad" -eq 0 ]
+}
+
+pred_check() {
+  local pr="$1" out live state title keys k s lines pairs="" all=() skips at
+  refuse() { printf '%s' "$pairs"; echo "REFUSE $1"; exit 1; }
+  out="$("$GH_READ_BIN" pr view "$pr" --json headRefOid,state,title 2>/dev/null)" || out=""  # swallow-ok: an unread PR is empty, which REFUSEs below
+  live="$(jq -r '.headRefOid // ""' <<< "$out" 2>/dev/null)" || live=""  # swallow-ok: an unparsable read is empty, which REFUSEs below
+  state="$(jq -r '.state // ""' <<< "$out" 2>/dev/null)" || state=""  # swallow-ok: an unparsable read is empty, which REFUSEs below
+  title="$(jq -r '.title | strings' <<< "$out" 2>/dev/null)" || title=""  # swallow-ok: an unparsable read is empty, which REFUSEs below
+  [ -n "$live" ] || refuse "cannot read PR $pr's head: unknown."
+  [ "$state" = OPEN ] || refuse "PR $pr is not open: nothing to GO."
+  [ -n "$title" ] || refuse "cannot read PR $pr's title: its ticket keys are unknown."
+  # shellcheck source=../../lib/ticket-status.sh
+  if ! . "$SCRIPT_DIR/../../lib/ticket-status.sh" >/dev/null 2>&1 || ! declare -F ticket_keys_from_title >/dev/null 2>&1; then
+    refuse "cannot load $SCRIPT_DIR/../../lib/ticket-status.sh: the keys of PR $pr's title are unknown."
+  fi
+  keys="$(ticket_keys_from_title "$title" | tr '[:lower:]' '[:upper:]' | awk '!seen[$0]++')" || keys=""  # swallow-ok: a title with no key gives no keys, which passes
+  at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  if [ -z "$keys" ]; then
+    echo "PRED-CHECK OK $pr head=$live keys=- at=$at"
+    exit 0
+  fi
+  for k in $keys; do all+=("$k"); done
+  for k in "${all[@]}"; do
+    skips=()
+    for s in "${all[@]}"; do [ "$s" = "$k" ] || skips+=("$s"); done
+    lines="$(pred_refusal "$k" ${skips[@]+"${skips[@]}"})" || pairs="$pairs$lines"$'\n'
+  done
+  [ -z "$pairs" ] || refuse "PR $pr's ticket has an unsatisfied or unreadable predecessor (the REFUSE-PAIR lines above): the work they name is not merged."
+  echo "PRED-CHECK OK $pr head=$live keys=$(printf '%s\n' "$keys" | paste -sd, -) at=$at"
+  exit 0
+}
+
 go_check() {
-  local pr="$1" graph="$2" jl gen now age row head key live links preds p st peers m out hash
+  local pr="$1" graph="$2" jl gen now age row head key live peers m out hash
   refuse() { echo "REFUSE $1"; exit 1; }
   jl="$(jq -r '.jira_links // "unknown"' "$graph" 2>/dev/null)" || usage  # swallow-ok: an unreadable graph is a usage error
   [ "$jl" = ok ] || refuse "the graph's jira_links is $jl: an unread Jira Blocks link may hold PR $pr. Rebuild the graph."
@@ -88,17 +159,7 @@ go_check() {
   [ "$(jq -r '.state // ""' <<< "$out" 2>/dev/null)" = OPEN ] || refuse "PR $pr is not open: nothing to GO."  # swallow-ok: an unparsable state is not OPEN, which REFUSEs
   [ "$live" = "$head" ] || refuse "the graph has PR $pr at $head, but its head is now $live: rebuild the graph."
   [ -n "$key" ] || refuse "node #$pr carries no ticket key: its hard predecessors cannot be read."
-  links="$(jira links "$key" 2>/dev/null)" || refuse "cannot read $key's Jira links: unknown, never cleared."  # swallow-ok: an unread link list REFUSEs
-  preds="$(awk -F'\t' -v k="$key" '$2 != "Blocks" {next}
-      !match($NF, /[A-Z][A-Z0-9]*-[0-9]+ blocks [A-Z][A-Z0-9]*-[0-9]+/) {exit 1}
-      {split(substr($NF, RSTART, RLENGTH), w, " "); if (w[3] == k && w[1] != k) print w[1]}' <<< "$links")" \
-    || refuse "a Blocks row of $key's Jira links has no '<key> blocks <key>' text: its hard predecessors are unknown, never cleared."
-  for p in $preds; do
-    out="$(jira get "$p" 2>/dev/null)" || refuse "cannot read the status of $p (it blocks $key): unknown, never cleared."  # swallow-ok: an unread status REFUSEs
-    st="$(awk -F'\t' 'NR == 1 {print $3}' <<< "$out")"
-    [ -n "$st" ] || refuse "cannot read the status of $p (it blocks $key): unknown, never cleared."
-    [[ "$st" =~ $DONE_RE ]] || refuse "$key has an unmerged hard predecessor: $p is $st."
-  done
+  out="$(pred_refusal "$key")" || refuse "$key has an unmerged or unreadable hard predecessor, never cleared: $(printf '%s' "$out" | tr '\n' ';')"
   peers="$(jq -r --arg id "#$pr" '.edges[] | select(.kind == "S1" and (.from == $id or .to == $id))
                                    | (if .from == $id then .to else .from end) | ltrimstr("#")' "$graph")" \
     || refuse "cannot read the graph's S1 edges: PR $pr's peers are unknown. Rebuild the graph."
@@ -124,9 +185,14 @@ while [ $# -gt 0 ]; do
     --evidence) mode=evidence; shift ;;
     --go-check) [ $# -ge 2 ] || usage; mode=go; gpr="${2#\#}"; shift 2 ;;
     --flag-state) [ $# -ge 2 ] || usage; fstate="$2"; shift 2 ;;
+    --pred-check) [ $# -ge 2 ] || usage; mode=pred; gpr="${2#\#}"; shift 2 ;;
     *) usage ;;
   esac
 done
+if [ "$mode" = pred ]; then
+  { [[ "$gpr" =~ ^[0-9]+$ ]] && [ -z "$graph$ready$fstate" ]; } || usage
+  pred_check "$gpr"
+fi
 if [ -z "$graph" ] || [ ! -f "$graph" ] || [ ! -r "$graph" ] \
    || { [ -n "$ready" ] && ! [[ "$ready" =~ ^[A-Za-z0-9-]+(,[A-Za-z0-9-]+)*$ ]]; } \
    || { [ "$mode" = go ] && { ! [[ "$gpr" =~ ^[0-9]+$ ]] || [ -n "$ready" ]; }; } \

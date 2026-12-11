@@ -2,54 +2,6 @@
 # action-zero.sh — The incoming chief's mechanical ACTION ZERO
 # probes (chief-template.md steps 2-6 and 8) in ONE command that prints one
 # summary, instead of six or seven Bash turns that each re-read the context.
-#
-#   action-zero.sh --doc <this chief doc> --root <handover root> [--repo <path>]
-#                  [--prefix <P>] [--acquire] [--render-workers] [--lock-only]
-#
-#   LOCKS   queue-lock.sh status --sweep at the ROOT (never the bucket); a
-#           flagged lock (sweep exit 20) is listed, not read as a failure
-#   HEAD    primary head sha + remote
-#   BANK    usage-preflight.sh output
-#   PROCS   the worker processes (pgrep -af 'claude .*-n <prefix>-'), one
-#           `<pid> <command> <session name>` row each, never the full argv
-#   C29     himmel-doctor.sh --only C29 (a session that inherited CHILD_SESSION=1)
-#   LOAD    uptime
-#   DOC     read-only Live state digest via live-state.sh --digest (under 60 lines),
-#           status and open ruling titles only, never the full document body
-#   LOCK    this document's lock state; with --acquire and state `free`, acquires
-#           it, prints the release token and writes it over the doc's
-#           `none yet — acquire your own` line. `held` is never taken over.
-#   WORKERS    only with --render-workers: rewrites the doc's `## Live state` workers: line
-#           from the fleet manifest through live-state.sh (lock tokens from the
-#           held locks, nonces kept) instead of a hand edit, bounded by
-#           ACTION_ZERO_WORKERS_TIMEOUT (default 60s); `unavailable` and exit 1 when
-#           it cannot render (no manifest next to the doc, a failure or a timeout) and
-#           when this document's lock is held (by this or another session): the workers: line is not
-#           rewritten. A chief already holding its lock re-renders with live-state.sh.
-#   CARRY   once, right after --acquire took this doc's lock, and only when its fleet
-#           manifest names the predecessor's it was copied from (carried_from,
-#           carried_at, written by chief.sh next): each predecessor row added at or
-#           after the copy whose doc this manifest lacks (a launch that landed after
-#           the copy) is saved to the predecessor's <stem>.fleet.moved.json, removed from
-#           its manifest and added through fleet-manifest.sh add, lane, lockless and arm
-#           kept (a failed add puts it back), one `carried <label> <doc>` line each. <manifest>.carried records
-#           that every row was carried, so a row removed later is never carried
-#           back; a failed add leaves no record, and the next --acquire retries it.
-#
-# --lock-only runs the LOCK section (and CARRY) alone: the successor's one call once
-# `chief.sh next` has pre-computed the other sections into its doc.
-#
-# Everything is read-only except --acquire and --render-workers. What it leaves to the chief, on
-# purpose (they need its own turn and its own authority): ListAgents (step 1),
-# the relays and each worker's quote-back (step 9), sending LIVE, and starting the
-# waiter (step 10). A section that fails prints `unavailable` and the rest run.
-#
-# Seams (tests): ACTION_ZERO_BANK, ACTION_ZERO_DOCTOR replace those commands.
-# BANK and C29 run under a timeout (ACTION_ZERO_BANK_TIMEOUT,
-# default 60s; ACTION_ZERO_DOCTOR_TIMEOUT, default 120s). A hung probe prints
-# `TIMEOUT <bank|doctor> after <n>s` in its section and the summary carries on.
-# No timeout binary: the probes run unbounded, with a WARN line.
-# Exit: 0; 1 if --render-workers could not render; 2 usage. PLATFORM GUARD: Linux-only kit, bash 3.2-safe.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 

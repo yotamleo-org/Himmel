@@ -80,7 +80,7 @@ test("12527: the Fleet carries the active chief from chief-target.json and the u
   expect(by["b-2"]).toMatchObject({ state: "waiting" });
   expect(by["j-1"]).toMatchObject({ state: "blocked" });
   expect(by["lost-leaf"].parent).toBeNull();
-  expect(by["b-1"].ageMin).toBeGreaterThanOrEqual(119);
+  expect(Date.now() - by["b-1"].createdAt).toBeGreaterThanOrEqual(119 * 60_000);
 });
 
 test("12527: the active chief carries its registered document name, and a thread settled only by settledAt is not a live node", async () => {
@@ -145,7 +145,7 @@ test("12527: with no T3 store the tree is null, and with no chief-target.json it
 });
 
 const node = (threadId: string, role: T3Node["role"], parent: string | null, o: Partial<T3Node> = {}): T3Node =>
-  ({ threadId, parent, title: threadId, role, state: "waiting", instance: "claudeAgent_worker-impl", model: null, ageMin: 10, idleMin: 1, ticket: null, prs: [], ...o });
+  ({ threadId, parent, title: threadId, role, state: "waiting", instance: "claudeAgent_worker-impl", model: null, createdAt: 0, updatedAt: 0, ticket: null, prs: [], ...o });
 const TREE: T3Tree = {
   chief: { id: "chief-neon", threadId: "root" },
   nodes: [
@@ -255,7 +255,7 @@ test("12527: the rendered Fleet keeps Past chiefs and the past T3 chief when the
     import { renderToStaticMarkup } from "react-dom/server";
     import { FleetPage } from "./src/Fleet";
     globalThis.location = { hash: "" };
-    const n = (threadId, role, parent, title) => ({ threadId, parent, title, role, state: "waiting", instance: null, model: null, ageMin: 5, idleMin: 1, ticket: null, prs: [] });
+    const n = (threadId, role, parent, title) => ({ threadId, parent, title, role, state: "waiting", instance: null, model: null, createdAt: 0, updatedAt: 0, ticket: null, prs: [] });
     const t3Tree = { chief: { id: "chief-neon", threadId: "root" }, nodes: [n("root", "chief", null, "Active chief thread"), n("old", "chief", null, "Retired chief thread"), n("leaf", "builder", "old", "Retired leaf worker")] };
     const html = renderToStaticMarkup(createElement(FleetPage, {
       token: "fixture", state: { fleet: { census: "unavailable", generatedAt: 0, sessions: [], t3Threads: null, t3Tree }, error: null }
@@ -272,7 +272,7 @@ test("12527: the T3 chip counts the fallback thread list when there is no T3 tre
     import { renderToStaticMarkup } from "react-dom/server";
     import { FleetPage } from "./src/Fleet";
     globalThis.location = { hash: "" };
-    const t = (threadId, state) => ({ threadId, title: threadId, state, waitingOn: null, provider: null, model: null, ageMin: 1, idleMin: 1, pullRequests: 0, backgroundTasks: 0, pids: [] });
+    const t = (threadId, state) => ({ threadId, title: threadId, state, waitingOn: null, provider: null, model: null, createdAt: 0, updatedAt: 0, pullRequests: 0, backgroundTasks: 0, pids: [] });
     const html = renderToStaticMarkup(createElement(FleetPage, {
       token: "fixture", state: { fleet: { census: "ok", generatedAt: 0, sessions: [], t3Threads: [t("a", "running"), t("b", "waiting"), t("c", "settled")], t3Tree: null }, error: null }
     }));

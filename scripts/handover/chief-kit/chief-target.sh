@@ -2,45 +2,6 @@
 # chief-target.sh - the one writer of ~/.himmel/state/cp/chief-target.json, the registry of how each
 # active chief is reached by the station PR poller (t3 thread send, or an event dir a waiter reads).
 #
-#   chief-target.sh register --chief <id> --nwo <owner/name> --mode t3 --thread <threadId>
-#                            [--doc <chief doc>] [--manifest <fleet manifest>] [--primary]
-#   chief-target.sh register --chief <id> --nwo <owner/name> --mode native-waiter --inbox <inbox>
-#                            [--doc <chief doc>] [--manifest <fleet manifest>] [--primary]
-#                            [--succeed-doc <predecessor doc> [--succeed-token-file <path>]]
-#   chief-target.sh confirm  --inbox <inbox>
-#   chief-target.sh retire   --chief <id>
-#
-# register  mode=t3 verifies the thread exists and is not settled (scripts/t3/thread-list.sh --no-procs), then
-#           writes state=active. mode=native-waiter writes state=pending, mints a per-shift role token into
-#           <cp dir>/auth/exec-<id>-<epoch>.token (mode 0600) and stores only its sha256; the line
-#           `token_file=<path>` follows the `registered` line. `press` is stamped `runner` when
-#           <cp dir>/merge-runner.enabled exists at that moment, else `chief`, and is fixed for the epoch.
-#           A chief-id that already has an entry is refused (a new chief never rotates one), except:
-#           --succeed-doc names the predecessor's chief doc; its entry must be mode=native-waiter and the
-#           token file (--succeed-token-file, else $HIMMEL_CP_TOKEN_FILE) must hash to its token_sha256; the
-#           predecessor entry is replaced and the epoch goes up by one; a successor with another id and inbox
-#           leaves the predecessor in place (record `succeeds`) and `confirm` removes it in the write that
-#           activates the successor, so a primary never lapses; a mode=t3 successor, which has no confirm,
-#           replaces it at once. A mode=t3 entry of the same id is
-#           replaced (epoch + 1) only once its thread is missing or settled.
-#           --primary makes this chief the repo's primary; it refuses to displace another chief's active primary.
-#           A mode=t3 entry takes the flag at once; a native-waiter entry carries primary_wanted until `confirm`,
-#           which moves the flag in the same write that activates it, so the current primary stays until then.
-#           Confirm displaces a primary that is active by then only when the registration used the operator bypass.
-#           An epoch is never reused: the registry keeps the highest epoch of every retired or replaced chief id.
-#           CHIEF_CTL_ROLE_OK=1 is the operator bypass for the token binding and the primary displacement.
-# confirm   a native entry goes pending -> active when the caller's $HIMMEL_CP_TOKEN_FILE hashes to the entry's
-#           token_sha256 and <inbox>.wait.lock is held by a live waiter. Idempotent for an active entry.
-# retire    operator only. Removes an entry only when it is not live: mode=t3 -> its thread is missing or settled;
-#           mode=native-waiter -> <inbox>.wait.lock is unheld AND the waiter heartbeat (<inbox>.wait) and the
-#           registration are both older than CHIEF_TARGET_RETIRE_STALE_SEC (default 1800), because the waiter
-#           releases its lock on every wake. A live entry, an unreadable thread list or a probe error is
-#           refused with the file unchanged.
-#
-# rc 0 done; rc 1 refused (nothing written); rc 2 usage.
-# Env seams: CP_STATE_DIR (default ~/.himmel/state/cp), CHIEF_TARGET_THREAD_LIST (command that prints the
-# thread-list.sh --no-procs JSON), CHIEF_TARGET_NOW (epoch seconds), CHIEF_TARGET_RETIRE_STALE_SEC.
-# Platform: Linux (util-linux flock); bash 3.2-safe; jq.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../.." && pwd -P)"

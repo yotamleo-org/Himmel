@@ -308,10 +308,16 @@ cp "$SCRIPT" "$S10/scripts/handover/chief-kit/go.sh"
 cp "$HERE/reply-readback.sh" "$S10/scripts/handover/chief-kit/reply-readback.sh"
 cp "$HERE/ready-check.sh" "$S10/scripts/handover/chief-kit/ready-check.sh"
 cp "$HERE/cr-disposition.sh" "$S10/scripts/handover/chief-kit/cr-disposition.sh"
+cp "$HERE/chain-plan-core.sh" "$S10/scripts/handover/chief-kit/chain-plan-core.sh"
+mkdir -p "$S10/scripts/eval/deps"
+cp "$HERE/../../eval/deps/deps.py" "$S10/scripts/eval/deps/deps.py"
 ready_pass_ledger "$S10" "$SHA"
 cp -R "$HERE/../../lib" "$S10/scripts/lib"
 cp "$HERE/../../ci/ticket-id-internal-authors.txt" "$S10/scripts/ci/ticket-id-internal-authors.txt"
 cp "$HERE/../../ci/core-paths.txt" "$S10/scripts/ci/core-paths.txt"
+mkdir -p "$S10/scripts/evidence" "$S10/marketplace/plugins/himmel-ops/scripts"
+cp "$HERE/../../evidence/required.sh" "$S10/scripts/evidence/required.sh"
+cp "$HERE"/../../../marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs "$S10/marketplace/plugins/himmel-ops/scripts/"
 cp "$HERE/../../cr/anchor-handoff.sh" "$S10/scripts/cr/anchor-handoff.sh"
 cp "$HERE/../../cr/impacted-suites.sh" "$S10/scripts/cr/impacted-suites.sh"
 printf '%s\n' "$READY_REPO/.git/objects" > "$S10/.git/objects/info/alternates"
@@ -903,6 +909,109 @@ check "9272: --checkout that is not a git checkout -> exit 10" "$rc" "10"
 check "9272: ...and no GO file is written" "$([ -e "$ROOT23/.locks/go/88.$N27d" ] && echo yes || echo no)" "no"
 rc=0; ( cd "$him28b" && A23_HEAD="$N27d" PATH="$A23_BIN:$PATH" HANDOVER_DIR="$ROOT23" bash "$SCRIPT" --checkout "$fx27" --trust-reviewed W6 88 "$N27d" >/dev/null 2>&1 ) || rc=$?
 check "9272: --checkout without --repo -> exit 2" "$rc" "2"
+
+PJ_FIX="$GO_TMP/pj-fix"; mkdir -p "$PJ_FIX"
+cat > "$GO_TMP/bin/jira-pred" <<'STUB'
+#!/usr/bin/env bash
+f="$PJ_FIX/$1-$2.txt"
+[ -f "$f" ] || exit 1
+cat "$f"  # read-sink-ok: stub reads its own fixture dir only
+STUB
+chmod +x "$GO_TMP/bin/jira-pred"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$GO_TMP/bin/jira-down"; chmod +x "$GO_TMP/bin/jira-down"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$GO_TMP/bin/deps-fail"; chmod +x "$GO_TMP/bin/deps-fail"
+pj_link() { local b; for b in "$@"; do printf '1\tBlocks\tinward=%s\toutward=%s\t%s blocks %s\n' "$b" "${KP}-1" "$b" "${KP}-1"; done; }
+pj_open() {
+  rm -f "$PJ_FIX"/*.txt
+  pj_link "${KP}-5" > "$PJ_FIX/links-${KP}-1.txt"
+  printf '%s\tTask\tIn Progress\tthe blocker\n' "${KP}-5" > "$PJ_FIX/get-${KP}-5.txt"
+}
+pj_go() {
+  local root="$1"; shift
+  PJ_FIX="$PJ_FIX" CHAIN_PLAN_JIRA_CMD="$GO_TMP/bin/jira-pred" HANDOVER_DIR="$root" bash "$SCRIPT" "$@" 2>&1
+}
+pj_files() { find "$1/$VSCOPE/deps" -name "$2" 2>/dev/null | wc -l | tr -d ' '; }
+pj_go_files() { find "$1/.locks/go" -type f -name "77.*" 2>/dev/null | wc -l | tr -d ' '; }
+
+PJ1="$GO_TMP/pj1"; mkdir -p "$PJ1"; pj_open
+rc=0; out="$(pj_go "$PJ1" --no-deliver --contract yes 77 "$SHA")" || rc=$?
+check "P6: an open predecessor -> exit 12" "$rc" "12"
+contains "P6: the refusal names the pair" "$out" "REFUSE-PAIR ${KP}-1 ${KP}-5 open"
+check "P6: no GO file is written" "$(pj_go_files "$PJ1")" "0"
+check "P6: one go-refused row is recorded" "$(pj_files "$PJ1" 'go-refused-77-*')" "1"
+
+PJ2="$GO_TMP/pj2"; mkdir -p "$PJ2"; pj_open
+pj_link "${KP}-5" "${KP}-6" > "$PJ_FIX/links-${KP}-1.txt"
+printf '%s\tTask\tTo Do\tthe other blocker\n' "${KP}-6" > "$PJ_FIX/get-${KP}-6.txt"
+rc=0; out="$(pj_go "$PJ2" --no-deliver --contract yes 77 "$SHA")" || rc=$?
+check "P6: two open predecessors -> exit 12" "$rc" "12"
+check "P6: two go-refused rows are recorded" "$(pj_files "$PJ2" 'go-refused-77-*')" "2"
+
+PJ3="$GO_TMP/pj3"; mkdir -p "$PJ3"; pj_open
+rc=0; out="$(pj_go "$PJ3" --pred-override "wrong link" --contract yes 77 "$SHA")" || rc=$?
+check "P6: --pred-override -> exit 0" "$rc" "0"
+check "P6: --pred-override writes the GO" "$(pj_go_files "$PJ3")" "1"
+check "P6: --pred-override writes one override row for the pair" "$(pj_files "$PJ3" 'override-77-*')" "1"
+check "P6: --pred-override writes no go-refused row" "$(pj_files "$PJ3" 'go-refused-77-*')" "0"
+contains "P6: the override row carries the typed reason" "$(cat "$PJ3/$VSCOPE"/deps/override-77-* 2>/dev/null)" '"why": "wrong link"'
+
+PJ4="$GO_TMP/pj4"; mkdir -p "$PJ4/$VSCOPE"; : > "$PJ4/$VSCOPE/deps"; pj_open
+rc=0; out="$(pj_go "$PJ4" --pred-override "wrong link" --contract yes 77 "$SHA")" || rc=$?
+check "P6: an unwritable record refuses the override -> exit 12" "$rc" "12"
+check "P6: an unwritable record: no GO file" "$(pj_go_files "$PJ4")" "0"
+rc=0; out="$(pj_go "$PJ4" --no-deliver --contract yes 77 "$SHA")" || rc=$?
+check "P6: an unwritable record without the override still exits 12" "$rc" "12"
+
+rc=0; out="$(pj_go "$PJ1" --pred-override "r" --no-deliver --contract yes 77 "$SHA")" || rc=$?
+check "P6: --pred-override with --no-deliver is a usage error" "$rc" "2"
+rc=0; out="$(pj_go "$PJ1" --pred-override --contract yes 77 "$SHA")" || rc=$?
+check "P6: --pred-override needs its reason" "$rc" "2"
+
+PJ5="$GO_TMP/pj5"; mkdir -p "$PJ5"; pj_open
+rc=0; out="$(PJ_FIX="$PJ_FIX" CHAIN_PLAN_JIRA_CMD="$GO_TMP/bin/jira-pred" GO_DEPS_CMD="$GO_TMP/bin/deps-fail" HANDOVER_DIR="$PJ5" bash "$SCRIPT" --no-deliver --contract yes 77 "$SHA" 2>&1)" || rc=$?
+check "P6 I8: the recorder failing, no override -> still exit 12" "$rc" "12"
+check "P6 I8: the recorder failing: no GO file" "$(pj_go_files "$PJ5")" "0"
+rc=0; out="$(PJ_FIX="$PJ_FIX" CHAIN_PLAN_JIRA_CMD="$GO_TMP/bin/jira-pred" GO_DEPS_CMD="$GO_TMP/bin/no-such-recorder" HANDOVER_DIR="$PJ5" bash "$SCRIPT" --no-deliver --contract yes 77 "$SHA" 2>&1)" || rc=$?
+check "P6 I8: the recorder missing, no override -> still exit 12" "$rc" "12"
+check "P6 I8: the recorder missing: no GO file" "$(pj_go_files "$PJ5")" "0"
+rc=0; out="$(PJ_FIX="$PJ_FIX" CHAIN_PLAN_JIRA_CMD="$GO_TMP/bin/jira-pred" GO_DEPS_CMD="$GO_TMP/bin/deps-fail" HANDOVER_DIR="$PJ5" bash "$SCRIPT" --pred-override "r" --contract yes 77 "$SHA" 2>&1)" || rc=$?
+check "P6 I8: the recorder failing refuses the override too" "$rc" "12"
+check "P6 I8: ...and writes no GO file" "$(pj_go_files "$PJ5")" "0"
+
+# shellcheck disable=SC2016  # the $ names are literal text of the fake jira CLI
+printf '#!/usr/bin/env bash\ngit rev-parse --show-toplevel >> "$PJ_CWD" 2>/dev/null || echo none >> "$PJ_CWD"\n[ "$1" = links ]\n' > "$GO_TMP/bin/jira-cwd"; chmod +x "$GO_TMP/bin/jira-cwd"
+PJ9="$GO_TMP/pj9"; mkdir -p "$PJ9" "$GO_TMP/elsewhere"
+rc=0; out="$(cd "$GO_TMP/elsewhere" && PJ_CWD="$GO_TMP/pj-cwd" CHAIN_PLAN_JIRA_CMD="$GO_TMP/bin/jira-cwd" HANDOVER_DIR="$PJ9" bash "$SCRIPT" --no-deliver --contract yes 77 "$SHA" 2>&1)" || rc=$?
+check "P6: from another directory the predecessor read still runs in the gated checkout" "$rc|$(sort -u "$GO_TMP/pj-cwd" 2>/dev/null)" "0|$(cd "$READY_REPO" && pwd -P)"
+check "P6: the seam registry names every seam of the predecessor check" \
+  "$(jq -r '."scripts/handover/chief-kit/go.sh".seam_env_vars | [index("GO_PRED_CHECK"), index("GO_DEPS_CMD"), index("CHAIN_PLAN_JIRA_CMD")] | map(. != null) | join(",")' "$HERE/../../chokepoints.json")" "true,true,true"
+
+PJ6="$GO_TMP/pj6"; mkdir -p "$PJ6"
+rc=0; out="$(CHAIN_PLAN_JIRA_CMD="$GO_TMP/bin/jira-down" HANDOVER_DIR="$PJ6" bash "$SCRIPT" --no-deliver --contract yes 77 "$SHA" 2>&1)" || rc=$?
+check "P6 jira down: exit 12" "$rc" "12"
+contains "P6 jira down: the pair says the links are unreadable" "$out" "REFUSE-PAIR ${KP}-1 - unreadable"
+check "P6 jira down: one go-refused row" "$(pj_files "$PJ6" 'go-refused-77-*')" "1"
+contains "P6 jira down: its on is -" "$(cat "$PJ6/$VSCOPE"/deps/go-refused-77-* 2>/dev/null)" '"on": "-"'
+rc=0; out="$(CHAIN_PLAN_JIRA_CMD="$GO_TMP/bin/jira-down" HANDOVER_DIR="$PJ6" bash "$SCRIPT" --pred-override "jira is down" --contract yes 77 "$SHA" 2>&1)" || rc=$?
+check "P6 jira down: the override then writes the GO" "$rc" "0"
+check "P6 jira down: and the GO file exists" "$(pj_go_files "$PJ6")" "1"
+
+PJ7="$GO_TMP/pj7"; mkdir -p "$PJ7"; pj_open
+rc=0; out="$(pj_go "$PJ7" --fix-main-red 37964772913 97 "$SHA")" || rc=$?
+check "P6 control: a --fix-main-red GO is not checked" "$rc" "0"
+rc=0; out="$(PJ_FIX="$PJ_FIX" CHAIN_PLAN_JIRA_CMD="$GO_TMP/bin/jira-pred" a23 --repo acme/widget --trust-reviewed W1 88 "$SHA" 2>&1)" || rc=$?
+check "P6 control: a --repo GO is not checked" "$rc" "0"
+rm -f "$ROOT23/.locks/go/88.$SHA"
+
+PJ8="$GO_TMP/pj8"; mkdir -p "$PJ8"; rm -f "$PJ_FIX"/*.txt
+pj_link "${KP}-5" > "$PJ_FIX/links-${KP}-1.txt"
+printf '%s\tTask\tDone\tthe blocker\n' "${KP}-5" > "$PJ_FIX/get-${KP}-5.txt"
+rc=0; out="$(pj_go "$PJ8" --no-deliver --contract yes 77 "$SHA")" || rc=$?
+check "P6 control: every predecessor done -> exit 0" "$rc" "0"
+check "P6 control: every predecessor done: no row recorded" "$(pj_files "$PJ8" '*')" "0"
+rc=0; out="$(GO_PRED_CHECK="$GO_TMP/bin/no-such-checker" HANDOVER_DIR="$PJ8" bash "$SCRIPT" --no-deliver --contract yes 77 "$SHA" 2>&1)" || rc=$?
+check "P6 checker missing: exit 12" "$rc" "12"
+contains "P6 checker missing: the synthesised pair is printed" "$out" "REFUSE-PAIR - - unreadable"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

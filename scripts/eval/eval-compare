@@ -166,6 +166,8 @@ def main(argv=None):
     g.add_argument("--baseline", metavar="RUN_ID")
     g.add_argument("--best-of", type=int, metavar="N")
     ap.add_argument("--ledger", help="default $%s, else ~/.himmel/eval-runs.jsonl" % eval_runs.LEDGER_ENV)
+    ap.add_argument("--include-archives", action=argparse.BooleanOptionalAction, default=True,
+                    help="read archived generations too (default on), so baselines survive a rotation")
     ap.add_argument("--thresholds", default=os.path.join(HERE, "eval-compare.json"))
     try:
         args = ap.parse_args(argv)
@@ -181,7 +183,11 @@ def main(argv=None):
         print("eval-compare: cannot read thresholds %s: %s" % (args.thresholds, e), file=sys.stderr)
         return 2
 
-    every, at, bad = eval_runs.scan_rows(args.ledger)
+    try:
+        every, at, bad = eval_runs.scan_rows(args.ledger, args.include_archives)
+    except OSError as e:
+        print("eval-compare: %s" % e, file=sys.stderr)
+        return 2
     mine = [(r, nr) for r, nr in zip(every, at) if r["eval"] == args.eval]
     if args.eval == "review-panel":
         chosen, diag = eval_feedback.select_review_runs([r for r, _ in mine])

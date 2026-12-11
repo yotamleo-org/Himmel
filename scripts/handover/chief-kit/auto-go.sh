@@ -59,8 +59,8 @@
 #      any send: an open or unreadable marker there deletes the GO file (escalate 5; 9 if it stays)
 #   6. cr-disposition.sh check is clean
 #   7. the chain plan: with --graph that lists the PR, chain-plan-core.sh --go-check <pr> must print
-#      GO-CHECK OK; no --graph records `no-graph` and a graph without the PR records `not-in-plan`,
-#      both passing; an unreadable graph or a refused go-check escalates
+#      GO-CHECK OK; no graph, or one without the PR, records `pred-at-go` and passes (go.sh reads the
+#      predecessors at the GO; its exit 12 escalates here); an unreadable graph or refused go-check escalates
 #   8. not a fix-for-red and not a release cut: no commit carries a `Fixes-main-red:` line and the PR
 #      does not change the root VERSION file
 #   9. (before any write, a --dry-run included) the worker's token: the chief doc's Live state token
@@ -602,12 +602,12 @@ fi
 add_check 6 pass
 
 if [ "$GRAPH_SET" -eq 0 ]; then
-    add_check 7 no-graph
+    add_check 7 pred-at-go
 else
     LISTED=$(jq -r --arg id "#$PR" 'if (.nodes | type) == "array" then ([.nodes[] | select(.id == $id)] | length | tostring) else error("no nodes array") end' "$GRAPH" 2>/dev/null) || fail 7 "cannot read the chain graph $GRAPH"  # swallow-ok: an unreadable graph escalates at check 7
     case "$LISTED" in ''|*[!0123456789]*) fail 7 "cannot read the chain graph $GRAPH" ;; esac
     if [ "$LISTED" -eq 0 ]; then
-        add_check 7 not-in-plan
+        add_check 7 pred-at-go
     else
         GC_OUT=$(bash "$HERE/chain-plan-core.sh" --go-check "$PR" --graph "$GRAPH" 2>&1) || fail 7 "chain-plan-core.sh --go-check refused: $GC_OUT"
         grep -q '^GO-CHECK OK ' <<< "$GC_OUT" || fail 7 "chain-plan-core.sh --go-check exited 0 but printed no GO-CHECK OK line"
@@ -679,6 +679,7 @@ GO_RC=0
 GO_OUT=$(bash "$HERE/go.sh" --no-deliver --model auto-go --effort script --contract "$CONTRACT" ${GO_QID:+--trust-reviewed "$GO_QID"} "$PR" "$SHA" 2>&1) || GO_RC=$?
 if [ "$GO_RC" -ne 0 ]; then
     GO_WHY=$(printf '%s\n' "$GO_OUT" | grep -m1 -E '^go: ') || GO_WHY=$(first_line "$GO_OUT")  # swallow-ok: no go: line falls back to the first output line
+    [ "$GO_RC" -ne 12 ] || fail 7 "go.sh exit 12: $(printf '%s\n' "$GO_OUT" | grep -m1 -E '^REFUSE-PAIR ' || printf '%s' "$GO_WHY")"  # swallow-ok: no REFUSE-PAIR line falls back to the go: line
     fail 9 "go.sh exit $GO_RC: $GO_WHY${CARRY_FROM:+ (the delta no-op record for $GO_QID at ${SHA:0:8}, written before go.sh ran, stays under verdicts/$GO_QID)}"
 fi
 GO_FILE="${GO_OUT##*$'\n'}"

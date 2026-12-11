@@ -2,47 +2,6 @@
 # scripts/handover/chief-kit/shepherd.sh — one deterministic pass over a
 # CLOUD-DONE PR. Ten native shepherd workers cost ~$2 each,
 # almost all cache reads, for mechanical work with a clean panel every time.
-# This runs the mechanical part in one foreground pass and prints ONE block, so
-# a model turn is spent only on a finding, a failed suite or a coverage gap.
-#
-# Read-only toward the PR: no push, no merge, no comment, no CLOUD-ACK steering
-# (steering is a headless claude call; the script only says whether it is due).
-# Its one write is a detached worktree of the PR head under
-# <repo>/.claude/worktrees/shepherd-<pr> (git, not _new-worktree.sh: that helper
-# cuts a NEW branch from origin/main, and a shepherd needs the PR head as is).
-# A tree it created is removed on exit when clean; a modified one is kept.
-# The chief still reads the diff, GOs and merges.
-#
-# Usage: shepherd.sh <pr-number>
-#
-# Steps, in order:
-#   1. resolve the PR head + base                       (gh pr view)
-#   2. CLOUD-DONE posted?  no -> steering is due, stop  (NEEDS-WORKER steering-required)
-#   3. detached worktree of the PR head
-#   4. ticket-coverage lint                             (ready-check.sh --only 7)
-#   5. impacted suites, each run in the worktree        (impacted-suites.sh --shell)
-#   6. panel                                            (CR ledger row for the head)
-#   7. check-ci                                         (check-ci.sh <pr> --max-wait)
-#   8. ready-check                                      (ready-check.sh <pr> <head>)
-#
-# Step 6 CANNOT run here: /pr-check is a runbook a model session drives (panel,
-# adjudication, ledger, marker clear). The script only reads the ledger; with no
-# ok row for the head it says "panel: NOT-RUN" and the PR needs a /pr-check
-# round.
-#
-# Output (stable):
-#   SHEPHERD <pr> <head> READY-CANDIDATE
-#   SHEPHERD <pr> <head> NEEDS-WORKER <reason>[,<reason>...]
-#   then one `  <step>: <verdict> ...` line per step run.
-#
-# Exit codes:
-#   0 — READY-CANDIDATE
-#   1 — NEEDS-WORKER (at least one reason; the block names them)
-#   2 — usage or infra error (gh/jq/git missing, PR unreadable, worktree failed)
-#
-# Env (tests inject stubs): GH_CMD, SHEPHERD_READY_CHECK, SHEPHERD_CHECK_CI,
-# SHEPHERD_IMPACTED, SHEPHERD_LEDGER, SHEPHERD_CI_MAX_WAIT (default 900).
-# Bash 3.2-safe. No mapfile.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

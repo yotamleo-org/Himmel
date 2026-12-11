@@ -411,7 +411,26 @@ EOF
     fi
 }
 
+install_answer() {
+    local f="${HIMMELCTL_CACHE_DIR:-${HOME:-}/.claude/himmel}/install-profile.json"
+    [ -f "$f" ] && command -v jq >/dev/null 2>&1 || return 1
+    jq -er "$1" "$f" 2>/dev/null
+}
+
+forge_keychain_locked() {
+    [ "${DOCTOR_KEYCHAIN_STATE:-}" = locked ] && return 0
+    [ "${DOCTOR_KEYCHAIN_STATE:-}" = unlocked ] && return 1
+    [ "$(uname -s 2>/dev/null)" = Darwin ] || return 1
+    [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] || return 1
+    command -v security >/dev/null 2>&1 || return 1
+    ! security show-keychain-info "${HOME:-}/Library/Keychains/login.keychain-db" >/dev/null 2>&1
+}
+
 check_c9() {
+    if [ "$(install_answer 'has("alwaysOn") and .alwaysOn == false and ((.luna.cadenceEnabled // false) == false) and ((.cadences // {}) | [.[] | select(. == "armed")] | length) == 0')" = true ]; then
+        emit INFO C9-scheduler "auto-arm scheduler not needed: the install profile chose no always-on machine and no armed jobs"
+        return
+    fi
     # shellcheck source=scripts/lib/scheduler-backend.sh
     # shellcheck disable=SC1091
     . "$REPO_ROOT/scripts/lib/scheduler-backend.sh"
@@ -2142,6 +2161,10 @@ check_c33_graph_stale() {
     _c33_alert_delivery
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     if ! root="$(doctor_handover_root)" || [ -z "$root" ]; then
+        if [ -z "${HANDOVER_DIR:-}" ] && [ ! -e "$REPO_ROOT/handovers" ] && [ ! -L "$REPO_ROOT/handovers" ] && [ "$(install_answer '.handover.mode')" = inline ]; then
+            emit OK C33-graph-stale "graph-cadence: inline handover configured (the repo-local handovers/ dir is created on the first handover write) — no ledger yet"
+            return
+        fi
         emit WARN C33-graph-stale "graph-cadence: handover root is broken (HANDOVER_DIR unresolvable) — graph-cadence.sh refuses to run against it, so no ledger can be written and staleness cannot be determined (this is NOT the same as healthy, nor the same as not yet armed)" "fix HANDOVER_DIR (see /handover-setup); the armed cadence's next fire then writes the ledger (bash scripts/luna/graphmap-cadence.sh status shows the armed task)"
         return
     fi
@@ -2910,8 +2933,20 @@ check_c128_agent_faults() {
     fi
 }
 
+c129_realpath() {
+    local p="$1" n=0 t
+    while [ -L "$p" ] && [ "$n" -lt 40 ]; do
+        t="$(readlink "$p")" || return 1
+        case "$t" in /*) p="$t" ;; *) p="$(dirname "$p")/$t" ;; esac
+        n=$((n + 1))
+    done
+    [ ! -L "$p" ] || return 1
+    t="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)" || return 1
+    printf '%s/%s' "${t%/}" "$(basename "$p")"
+}
+
 c129_heal() {
-    local reg="$1" out="$2" line id heal ran="" root="${HIMMEL_STATE_HEALTH_HEAL_ROOT:-$REPO_ROOT}" argv
+    local reg="$1" out="$2" line id heal ran="" root="${HIMMEL_STATE_HEALTH_HEAL_ROOT:-$REPO_ROOT}" argv target scripts_real
     while IFS= read -r line; do
         case "$line" in "CRITICAL "*) ;; *) continue ;; esac
         id="${line#CRITICAL }"; id="${id%% *}"
@@ -2921,6 +2956,10 @@ c129_heal() {
         read -r -a argv <<< "$heal"
         case "${argv[0]}:${argv[1]:-}" in bash:scripts/*) ;; *) echo "  C129 --fix: refusing the heal for $id, it is not a 'bash scripts/...' command: $heal"; continue ;; esac
         case "${argv[1]}" in *..*) echo "  C129 --fix: refusing the heal for $id, its script path climbs out of scripts/: $heal"; continue ;; esac
+        target="$(c129_realpath "$root/${argv[1]}")" || target=""
+        scripts_real="$(c129_realpath "$root/scripts")" || scripts_real=""
+        if [ ! -f "$target" ] || [ -z "$scripts_real" ]; then target=""; fi
+        case "$target" in "$scripts_real"/*) ;; *) echo "  C129 --fix: refusing the heal for $id, its script does not resolve to a file under scripts/: $heal"; continue ;; esac
         ran="$ran $heal"
         echo "  C129 --fix: healing $id with: $heal"
         (cd "$root" && "${argv[@]}" >/dev/null 2>&1) || echo "  C129 --fix: the heal for $id exited non-zero"
@@ -3551,7 +3590,11 @@ check_c96_jira_test_project() {
     local lib="$REPO_ROOT/scripts/lib/project-mode.sh" tracker="" cli node_bin json="" rc=0 tp problem
     command -v jq >/dev/null 2>&1 || { emit INFO C96-jira-test-project "jq not on PATH -- the Jira test project was not checked"; return 0; }
     # shellcheck disable=SC1090  # the judged checkout's resolver
-    [ -f "$lib" ] && tracker="$( { cd "$REPO_ROOT" && load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1; . "$lib" && project_mode_tracker; } 2>/dev/null)"
+    [ -f "$lib" ] && tracker="$( { cd "$REPO_ROOT" && load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY JIRA_BASE_URL >/dev/null 2>&1; . "$lib" && tracker="$(project_mode_tracker)" && if [ "$tracker" = jira ] && [[ "${JIRA_BASE_URL:-}" == *'<your-'* ]]; then tracker=jira-template; fi; printf '%s\n' "$tracker"; } 2>/dev/null)"
+    if [ "$tracker" = jira-template ]; then
+        emit INFO C96-jira-test-project "Jira is not configured (JIRA_BASE_URL is still the setup template placeholder) -- no Jira test project is needed"
+        return 0
+    fi
     if [ "$tracker" != jira ]; then
         emit INFO C96-jira-test-project "the tracker is ${tracker:-unresolved (see C55)}, not Jira -- no Jira test project is needed"
         return 0
@@ -3670,7 +3713,7 @@ check_c41_mcp_argv_key() {
 check_c42_sweep_health() {
     local script="${DOCTOR_SWEEP_HEALTH_SCRIPT:-$REPO_ROOT/scripts/worktree.sh}"
     [ -f "$script" ] || { emit OK C42-sweep-health "sweep-health script not found (skipped)"; return; }
-    local out rc n=0 line remedy
+    local out rc n=0 line remedy kc_noted=0
     out="$(cd "$REPO_ROOT" 2>/dev/null && bash "$script" prune --health 2>/dev/null)"; rc=$?
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
         emit INFO C42-sweep-health "sweep health check could not run (exit $rc)" "bash scripts/worktree.sh prune --health   # investigate directly"
@@ -3691,6 +3734,14 @@ check_c42_sweep_health() {
             LOST-COMMITS*) remedy="git log <branch> --not origin/main   # then open a PR or cherry-pick the commits" ;;
             STUCK*)        remedy="bash scripts/worktree.sh prune --dry-run   # fix the named reason, then re-run /clean" ;;
             *)             remedy="bash scripts/unlanded-work.sh --health   # investigate directly" ;;
+        esac
+        case "$line" in
+            "SWEEP-ERROR (forge)"*)
+                if forge_keychain_locked; then
+                    [ "$kc_noted" = 1 ] || emit INFO C42-sweep-health "Keychain locked, forge checks skipped (PR listing needs gh's token)" "for unattended runs set GH_TOKEN — see docs/setup/new-machine.md macOS section"
+                    kc_noted=1
+                    continue
+                fi ;;
         esac
         emit WARN C42-sweep-health "$line" "$remedy"
     done <<< "$out"
@@ -4535,7 +4586,12 @@ check_c65_git_gates() {
         case "$out" in
             *"Upgrade to GitHub Pro"*) emit INFO C65-branch-protection "$nwo is a private repo on a plan without branch protection (HTTP 403) — nothing to check"; return ;;
             *"Branch not protected"*|*"HTTP 404"*) ;;
-            *) emit WARN C65-branch-protection "could not read branch protection on $nwo main (UNVERIFIED): $(printf '%s' "$out" | head -1 | cut -c1-120)" "gh auth status"; return ;;
+            *) if forge_keychain_locked; then
+                   emit INFO C65-branch-protection "Keychain locked, forge checks skipped (gh cannot read its token outside the desktop session)" "for unattended runs set GH_TOKEN (gh token file or env) — see docs/setup/new-machine.md macOS section"
+               else
+                   emit WARN C65-branch-protection "could not read branch protection on $nwo main (UNVERIFIED): $(printf '%s' "$out" | head -1 | cut -c1-120)" "gh auth status"
+               fi
+               return ;;
         esac
     fi
     n="$($gh_to "$gh_bin" api "repos/$nwo/rules/branches/main" --jq '[.[] | select(.type == "required_status_checks") | (.parameters.required_status_checks // [] | length)] | add // 0' 2>&1)" || {

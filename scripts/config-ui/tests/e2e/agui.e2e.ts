@@ -395,7 +395,7 @@ test("orphans section, and a lane filter that narrows the page and is kept", asy
     const response = await route.fetch();
     const body = await response.json();
     Object.assign(body.sessions.find((r: any) => r.name === FLEET.worker.name), { console: "gone-chief", parent: "gone-chief" });
-    body.processOrphans = [{ pid: 4242, owner: "orphan", ageMin: 95 }];
+    body.processOrphans = [{ pid: 4242, owner: "orphan", startedAt: 95 }];
     await route.fulfill({ response, json: body });
   });
   await page.goto(h.url);

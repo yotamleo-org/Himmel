@@ -16,7 +16,8 @@ fleet_launch_prepare() {
     FLEET_LAUNCH_MANAGED=$(printf '%s\n' "$scope" | jq -r .managed) || return 10
     [ "$FLEET_LAUNCH_MANAGED" = true ] || return 0
     FLEET_LAUNCH_MANIFEST=$(printf '%s\n' "$scope" | jq -r .manifest) || return 10
-    FLEET_LAUNCH_ATTEMPT="${4:-$(cat /proc/sys/kernel/random/uuid)}" || return 10
+    FLEET_LAUNCH_ATTEMPT="${4:-$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen | tr 'A-F' 'a-f')}"
+    [ -n "$FLEET_LAUNCH_ATTEMPT" ] || return 10
     begun=$(fleet_launch_op begin --join-attempt "${6:-}") || return 10
     if [ -n "$(printf '%s\n' "$begun" | jq -r '.joined // empty')" ]; then
         FLEET_LAUNCH_MANAGED=false

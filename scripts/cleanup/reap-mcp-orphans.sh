@@ -28,6 +28,8 @@ else
 fi
 [ -n "$TABLE" ] || { echo "reap-mcp-orphans: empty process table" >&2; exit 2; }
 
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/proc-query.sh" || exit 2
+
 SIG='context7-mcp|graphify-mcp|tsserver|typescript-language-server|typingsInstaller|/\.claude/plugins/cache/'
 KEEP='qmd.* --http|telegram.*(supervisor|poller)|hermes.*gateway|flow-exporter|openrgb-bridge|ggs.*bridge'
 
@@ -76,15 +78,6 @@ has_owner_ancestor() {
 
 fold() { printf '%s' "$1" | tr '\0' ' ' | tr -s '[:space:]' ' ' | sed 's/^ //;s/ $//'; }
 
-start_of() {
-    local s
-    s=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
-    s=${s##*) }
-    # shellcheck disable=SC2086
-    set -- $s
-    [ -n "${20:-}" ] && printf '%s' "${20}"
-}
-
 mkdir -p "$(dirname "$LOG")" || { echo "reap-mcp-orphans: cannot create log dir for $LOG" >&2; exit 1; }
 verb="would kill"; [ "$KILL" -eq 1 ] && verb="killing"
 found=0; killed=0; failed=0; skipped=0
@@ -100,9 +93,9 @@ while IFS='|' read -r pid ppid cmd; do
     echo "$line"
     logw "$line"
     [ "$KILL" -eq 1 ] || continue
-    st0=$(start_of "$pid") || st0=""
-    live=$(fold "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)")
-    st1=$(start_of "$pid") || st1=""
+    st0=$(proc_start "$pid") || st0=""
+    live=$(fold "$(proc_cmdline "$pid")")
+    st1=$(proc_start "$pid") || st1=""
     if [ -z "$st0" ] || [ "$st0" != "$st1" ] || [ "$live" != "$(fold "$cmd")" ]; then
         skipped=$((skipped+1))
         echo "reap-mcp-orphans: skipped $pid (identity changed or unverifiable)" >&2

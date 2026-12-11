@@ -2,58 +2,6 @@
 # test-chief-wait-r0.sh — Exercises chief-wait.sh's script relay (R0): with
 # --doc and --workers-from, a worker whose tails= turns WRAPPED (or whose acts= turns
 # MERGED) is wrapped by the waiter itself through worker-event.sh, with no wake:
-#
-#   (r0a) a MERGED worker that worker-event HANDLES: no wake, one digest line naming the
-#         worker and PR; the next WAKE block prints the digest and clears it
-#   (r0b) worker-event ESCALATE (rc 10): WAKE worker-event <line> out=<file>, once; a
-#         re-arm does not wake for the same bullet again
-#   (r0c) a refusal that only means "not yet" (rc=3 lock held): no WAKE worker-event,
-#         retried on the next sample; a standing one falls back to WAKE tick
-#   (r0h) the same refusal text on another rc (a timeout) is a worker-event wake
-#   (r0d) a RETASK token in the bullet never reaches worker-event, the WAKE line or
-#         the out file
-#   (r0e) without --workers-from the waiter never calls worker-event
-#   (r0f) two workers: N2's BLOCKED wakes before the relay sees N1's wrap;
-#         a re-arm absorbs the wrap and the next Telegram wake delivers its digest
-#   (r0g) two workers: N1's wrap and N2's change in one sample, then the manifest
-#         move N1's wrap made: N2's change still wakes
-#   (r0i) a window turning closable on the sample N1's wrap is absorbed still wakes
-#   (r0j) the heartbeat is refreshed before each worker-event call of a pass
-#   (r0k) a WRAPPED worker with a merged PR finishes beyond the old relay bound
-#         without waking the chief
-#   (r0l) a silent relay timeout names its reason in the wake and a non-empty out file
-#   (r0m/n) the bound stays below heartbeat consumers and the header names it
-#   (r0o) silent failure/SIGKILL diagnostics and output-bearing failures retain rc
-#   (r0p) Telegram is serviced between pending slow wraps
-#   (r0q) a standing retry does not starve a later worker's wrap
-#   (r0r) retry rotation survives a Telegram wake and waiter re-arm
-#   (10901-r1a/r1h) a READY that is its worker's newest marker (READY, READY!stale) is offered before
-#         any WRAPPED or MERGED candidate
-#   (10901-r1b/r1e) controls: no READY, or auto_go off, keeps the wraps in their order
-#   (10901-r1c/r1g) controls: a READY its own WRAPPED follows is not offered ahead of that wrap, is still
-#         relayed after it, and is never called while that wrap's close retries
-#   (10901-r1d/r1k/r1m) a retried candidate moves behind the others; none starves another
-#   (10901-r1f) a retried READY's record is cleared once it is handled
-#   (10901-r1j) a newest-marker READY goes before a READY its own wrap follows
-#   (10901-r1p) a newest-marker READY goes before another label's MERGED that escalates (the DT inbox)
-#   (10901-r1n) a retryable READY and its worker's retryable MERGED alternate
-#   (10901-r2a/r2g) a refused READY (ESCALATE auto-go, auto-go-error) wakes with WAKE worker-ready first
-#   (10901-r2b/r2c/r2e/r2f/r2i) controls: no WAKE worker-ready for a wrap, flag off, GO-WRITTEN, another
-#         rc, the stream service, or another escalation
-#   (10901-r2h) the READY the relay wake names is not named a second time by the marker carry
-#   Run only the wrap-bound regressions with --wrap-relay.
-#   (hd)  holds=: a worker entering the set wakes once; ageing, a worker leaving and the set
-#         emptying do not wake
-#   (sz)  a SIZE-ESCALATE ledger row (size-override.sh) wakes once as `WAKE size rows=<n>`
-#         with the new rows; a re-arm does not wake for a row already shown
-#
-# tick.sh, the bank verdict and worker-event.sh are stubbed (CHIEF_WAIT_TICK,
-# CHIEF_WAIT_USAGE, CHIEF_WAIT_WORKER_EVENT): nothing closes a window here.
-#
-# Linux-only: this suite uses GNU
-# timeout, so run-shell-tests.sh skips it off-Linux.
-#
-# Run: bash scripts/handover/chief-kit/test-chief-wait-r0.sh
 KP=HIMMEL
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

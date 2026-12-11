@@ -2,61 +2,6 @@
 # scripts/handover/chief-kit/owe.sh - the owed ledger: what a chief owes after a shift
 # (a ticket to file, a proof to run, a ruling to ask for, a step a partial merge left owed), kept in <bucket>/owed.jsonl so
 # the tick can age it, the HANDOFF carries it and the queue fold never moves it.
-#
-# Usage:
-#   owe.sh add   --bucket <dir> --chief <name> --kind ticket|proof|ruling|step --text <one line> [--key <KEY>]
-#   owe.sh close --bucket <dir> --id <oN> --key <ticket key | sha | decision id>
-#                [--proof-result PASS|FAIL --proof-artifact <path|doc:line> [--ticket <KEY>]]
-#   owe.sh close --bucket <dir> --id <oN> --superseded-by <oM>
-#   owe.sh correct --bucket <dir> --id <oN> --field key --value <ticket key | sha | decision id> --reason <one line>
-#   owe.sh close-confirm --bucket <dir> --id <oN>   (exit 0 once the closed row is synced under the lock; 1 if it is not closed)
-#   owe.sh rewake --bucket <dir> --id <oN> --wake <now|date:YYYY-MM-DD> --reason <why it cannot run now>
-#                [--since-sha <40 hex> --since-ts <UTC ISO>] [--expect-text-sha <sha256 of the row text>] [--fix-sha <commit>]
-#   owe.sh list  --bucket <dir> [--all] [--json]
-# add also accepts --identity <full sha256> and --metadata <allowlisted JSON>,
-# or --metadata-stdin (one JSON value, at most 1 MiB, mutually exclusive).
-# Replays return the original id, including closed actions; no row is reopened.
-#
-# <bucket>/owed.jsonl is append-only, one JSON object per line:
-#   add   {op:"add", id, ts, epoch, chief, kind, text, key?}
-#   close {op:"close", ref:<id>, ts, epoch, chief, key}
-#   correct {op:"correct", ref:<id>, ts, epoch, chief, field:"key", value, reason}
-# A close appends a row; no row is ever rewritten. `add` prints the new id (o1, o2, ...).
-# `close --superseded-by <oM>` closes <oN> because the newer open row <oM> replaces it: exit 2 when <oM> is
-# <oN> itself, is empty or is older than <oN>, 1 when <oN> or <oM> is not an open row, 2 when <oM> has
-# another key, kind, actor or action than <oN> (a live proof is replaced only by a live proof). It takes
-# no --key or proof flag, even an empty one; the close row carries superseded_by and the shared key
-# (the id <oM> when the rows have none), and <oM> stays open, so its date still binds the proof.
-# A key that is 7-40 hex characters is a commit id: close and correct refuse it unless it names a
-# commit object whose id starts with the key (git rev-parse --disambiguate, then cat-file -t) in the
-# checkout that holds this script; a ref or tag named like the key does not count.
-# `correct` fixes the key of an already closed row (exit 1 if the row is not closed): it appends a
-# correction row under the same lock and never touches the close row; the newest correction of a
-# row is the key `list` shows.
-# `list` prints each open row as TAB-separated id, kind, epoch, key, chief, text (a tab or
-# newline in the text becomes a space); --all adds the closed rows, the key being the closing
-# one (the newest correction's value when the row was corrected). OWE_NOW_EPOCH replaces the clock (tests).
-# A proof row is `kind proof` with no action, or `kind step` with actor proof (proof_wake.py is-proof-row).
-# Its close needs --proof-result and --proof-artifact, and writes the ticket comment
-# `PROOF <row-id> PASS|FAIL <YYYY-MM-DD> <artifact>` itself (proof-comment.sh, read back before the row
-# closes); the ticket is --ticket, else the row's key. Or its key is `validated:<vid>`, where <vid> is a
-# validate-proof row of this ledger that names the row in its owed_refs (the chief's decision discharge). Any
-# other close of a proof row exits 2, outcome metadata on it included (only the validate-proof row takes an
-# outcome), and so does a `rewake:` key on any row (only `rewake` writes one). Any other row takes the PROOF flags
-# too and then writes the same comment. OWE_JIRA_CLI replaces the Jira CLI.
-# `add` of a proof row with neither a due nor a wake gets a `now` wake (the launcher runs it) and a due of today; a
-# caller-supplied proof_wake is refused.
-# `rewake` replaces an open proof row with a successor that carries the wake (proof_wake.py rewake-plan decides),
-# one add and one close under one lock, and prints the successor's id. A replay prints the same id and finishes a
-# half rewake; a row already settled another way, or already holding another successor, exits 1.
-#
-# Exit codes: 0 done, 1 close or rewake of an unknown, already closed or already rewaked id, 2 usage or a refused value,
-# 3 the bucket directory is absent, 4 the ledger is unreadable, cannot be opened for append or cannot be flocked,
-# 5 a proof close whose ticket comment could not be written or read back (the row stays open).
-# Without flock (macOS) the ledger is locked by with_lock (scripts/lib/prim.sh) on <bucket>/owed.jsonl.lock,
-# removed on release; a lock left by a killed run makes owe.sh exit 1 with a with_lock message until removed.
-#
-# Platform guard: bash, jq and python3 (fsync); flock when present.
 set -u
 
 usage() {

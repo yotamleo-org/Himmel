@@ -2,62 +2,6 @@
 # worker-resume-brief.sh -- reconstruct a worker's recoverable state from git
 # alone and append a RESUME BRIEF skeleton to its handover doc.
 #
-# WHY: on 2026-09-01 a worker sat idle for ~1.5h waiting on an operator settings
-# edit, holding its queue lock and burning its prompt cache, then had to be
-# woken by the chief (a cold re-prime) just to produce a state summary the
-# chief could have written from git alone. The operator's ruling: wake a
-# cold worker only when its PRIVATE context (un-externalized reasoning) is the
-# only source of a fact -- everything git-recoverable (worktree, branch,
-# dirty paths, base/head SHAs) should be written by the chief from git
-# directly, never by waking the worker to ask. This script is that write path.
-# The verbatim operator block and the ordered remaining steps are NOT
-# git-recoverable -- they are emitted as explicit TODO placeholders for the
-# chief/operator to fill in, never invented (round-7 CR: the operator
-# block is the one fact that says what actually unblocks the worker, and it
-# comes FIRST -- knowing what is blocking precedes knowing what is left).
-#
-# Base/head SHAs are emitted FULL (40-hex), never --short: a brief exists to
-# be copied verbatim into another command's --head/--base-sha argument, which
-# accepts any 40-hex string silently -- a short hash in a copy-verbatim
-# artifact invites hand-reconstructing the full SHA (the exact failure this
-# repo already banked: git refuses an invented full SHA, but a downstream
-# --head flag degrades silently and accepts it).
-#
-# Every value this script reads FROM the repo under inspection (commit
-# subjects, dirty paths, the branch name, the worktree path, the repo root)
-# is untrusted, repo/filesystem-controlled text -- this brief is later
-# loaded by an agent as its own briefing, so all of it is rendered through
-# _lrb_md_value (see that function's comment), which sanitizes AND wraps it
-# in a markdown code span in one step -- there is no bare sanitize-only path
-# a call site could use instead. SHAs are the one exception: git only ever
-# returns hex digits for them, so there is nothing to sanitize or escape.
-#
-# USAGE:
-#   bash scripts/handover/worker-resume-brief.sh <worker-doc> [--branch <name>] [--repo <path>] [--dry-run]
-#
-#   <worker-doc>        path to the worker's markdown handover doc (required).
-#   --branch <name>  branch to report on. Omitted -> inferred from the doc
-#                     body (a feat/|fix/|chore/|docs/|refactor/|test/ token).
-#                     Exactly one distinct branch name must appear, or pass
-#                     --branch explicitly.
-#   --repo <path>    repo to inspect. Omitted -> the repo containing this
-#                     script. Not a git repo -> exit 1; a branch absent from
-#                     it still exits 2 naming it.
-#   --dry-run        print the brief to stdout; do not modify the doc.
-#
-# Collected purely from git (in the repo containing this script, or the
-# --repo path when given -- worktrees
-# of one repo share refs/objects, so this sees every worktree and branch):
-# worktree path (git worktree list), git status --short in that worktree,
-# merge-base(branch, origin/main -- falls back to main) + its subject, the
-# branch head SHA + its subject, and the dirty paths, plus a placeholder for
-# the verbatim operator block and the ordered remaining steps (neither is
-# git-recoverable). Appends (never rewrites/truncates) a
-# "## RESUME BRIEF (generated ... )" section to the doc. The brief ends with a
-# "## Results (newest at the bottom)" heading (so append-results.sh accepts a RESUME
-# doc written from it) unless it is appended to a doc that already has one.
-#
-# EXIT CODES: 0 success, 1 usage/IO error, 2 branch could not be resolved.
 set -uo pipefail
 
 _lrb_usage() {
