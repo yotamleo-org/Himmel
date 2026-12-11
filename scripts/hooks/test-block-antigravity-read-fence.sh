@@ -311,6 +311,8 @@ printf '{}\n' > "$WT_ACP/mcp/x.json"
 ln -s "$HOME/.gemini/config/hooks.json" "$WT_ROOT/src/to_gemini.json"
 ln -s "$WT_ACP/antigravity-oauth-token" "$WT_ROOT/src/to_token"
 ln -s "$WT_ACP/mcp/x.json" "$WT_ROOT/src/to_mcp.json"
+mkdir -p "$WT_ROOT/sp ace"
+ln -s "$HOME/.gemini/config/hooks.json" "$WT_ROOT/sp ace/to_gemini.json"
 WT_ENV="HIMMEL_ANTIGRAVITY_ARTIFACT_DIR=$WT_BRAIN"
 
 assert_allow "W1 read_file in the own worktree allowed" "$(mk_read "$WT_ROOT/src/a.txt")" "$WT_ENV"
@@ -384,6 +386,14 @@ assert_deny "D3 cd - from an own worktree denied" "cd -" \
 UNRESOLVED_CD='cd $SOMEWHERE && cat x'
 assert_deny "D3 cd to an unresolved variable denied" "directory change" \
     "$(mk_bash "$UNRESOLVED_CD" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd into a double-quoted dir with a space then cat a symlink denied" "space" \
+    "$(mk_bash 'cd "sp ace" && cat to_gemini.json' "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd into a single-quoted dir with a space then cat a symlink denied" "space" \
+    "$(mk_bash "cd 'sp ace' && cat to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd into a backslash-escaped dir with a space then cat a symlink denied" "space" \
+    "$(mk_bash 'cd sp\ ace && cat to_gemini.json' "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 git -C a quoted dir with a space then naming a symlink denied" "space" \
+    "$(mk_bash 'git -C "sp ace" diff --no-index /dev/null to_gemini.json' "$WT_ROOT")" "$WT_ENV"
 assert_allow "D3 control: cd into a subdir then cat a plain file allowed" \
     "$(mk_bash "cd src && cat a.txt" "$WT_ROOT")" "$WT_ENV"
 assert_allow "D3 control: git -C a subdir status allowed" \

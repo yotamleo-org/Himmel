@@ -358,6 +358,11 @@ check_own_worktree_cmd_tokens() {
     local -a bases=()
     in_own_worktree "$(lower_str "$cwd_real")" "" || return 0
     bases[0]="$cwd_real"
+    local dq='"' sq="'" ws_dir_re=""
+    ws_dir_re="(^|[^[:alnum:]_./-])(cd|pushd|chdir|-C|--directory|--chdir|--work-tree|--cwd)[[:space:]]+(${dq}[^${dq}]*[[:space:]][^${dq}]*${dq}|${sq}[^${sq}]*[[:space:]][^${sq}]*${sq}|[^[:space:];|&<>()]*\\\\[[:space:]])"
+    if [[ "$CMD_LINE" =~ $ws_dir_re ]]; then
+        deny "a directory change to a name with whitespace from an own worktree cannot be resolved — fail closed"
+    fi
     toks="${CMD_LINE//[;&|<>=()]/ }"
     toks="${toks//\`/ }"
     set -f
