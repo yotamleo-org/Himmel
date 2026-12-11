@@ -3126,7 +3126,55 @@ c131_reset
 c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
 rm -rf "$t/db"; c131_cli migrate; c131_cli enable
 out="$(c131_run)"
-if grepq "$out" 'FAIL C131-state-export: the export ends at event 2 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
+if grepq "$out" 'FAIL C131-state-export: the export ends at event 3 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
+rm -rf "$t"
+
+echo "== C74: config events, on fixtures built by the real config-audit.sh and himmel-state =="
+c74_ca="$REPO_ROOT/scripts/lib/config-audit.sh"
+mkdir -p "$HOME/himmel_tmp"
+t="$(mktemp -d "$HOME/himmel_tmp/himmel-doctor-c74.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+chmod 700 "$t"
+c74_env() { HOME="$t/home" HIMMEL_TMP_ROOT="$t" HIMMEL_STATE_DB_DIR="$t/db" HIMMEL_CONFIG_DIR="$t/home/.himmel" HIMMEL_CONFIG_AUDIT_ENV_FILE="$t/clone/.env" HIMMEL_DOCTOR_ENV_FILE="$t/clone/.env" HIMMELCTL_CACHE_DIR="$t/nocache" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_TEST_FIXTURE=1 HIMMEL_CONFIG_AUDIT_REREAD_MS=0 HIMMEL_CONFIG_ALERT_CMD=true "$@"; }
+c74_run() { c74_env bash "$DOC" --root "$REPO_ROOT" --no-color --only C74 2>&1; }
+c74_reset() {
+    rm -rf "${t:?}/db" "${t:?}/home" "${t:?}/clone"
+    mkdir -p "$t/home/.himmel" "$t/clone"
+    printf '{"version":1,"policy":{"HIMMEL_FLEET_CAP":"40"}}\n' > "$t/home/.himmel/config.json"
+    printf 'HANDOVER_DIR=%s\n' "$t/h" > "$t/home/.himmel/himmel.conf"
+    printf 'A_KEY=1\n' > "$t/clone/.env"
+}
+c74_reset
+out="$(c74_run)"
+if ! grepq "$out" -E 'C74-config-(missing|drift|watch)'; then pass "C74 no state database -> no config-event row"; else fail "C74 no database -> $(printf '%s' "$out" | grep -E 'C74-config-(missing|drift|watch)')"; fi
+c74_env node "$c131_js" migrate >/dev/null 2>&1; c74_env node "$c131_js" enable >/dev/null 2>&1
+c74_env bash "$c74_ca" watch >/dev/null 2>&1
+out="$(c74_run)"
+if grepq "$out" 'OK   C74-config-keys: no unacknowledged config drift' && grepq "$out" 'OK   C74-config-keys: the config watcher passed' && ! grepq "$out" -E '(FAIL|WARN) C74-config-'; then pass "C74 a baselined station with a fresh pass -> OK, OK"; else fail "C74 healthy -> $(printf '%s' "$out" | grep C74-config-)"; fi
+cp "$t/home/.himmel/config.json" "$t/config.keep"
+rm -f "$t/home/.himmel/config.json"
+c74_env bash "$c74_ca" watch >/dev/null 2>&1
+out="$(c74_run)"
+if grepq "$out" 'FAIL C74-config-keys: a watched config file is missing: config.json' && grepq "$out" 'WARN C74-config-keys: config changed outside config-audit and not yet accepted: config.json (unrecorded)'; then pass "C74 a deleted config.json -> FAIL missing and WARN drift"; else fail "C74 deleted -> $(printf '%s' "$out" | grep C74-config-)"; fi
+cp "$t/config.keep" "$t/home/.himmel/config.json"
+out="$(c74_run)"
+if ! grepq "$out" 'FAIL C74-config-keys: a watched config file is missing' && grepq "$out" 'WARN C74-config-keys: config changed outside config-audit'; then pass "C74 the file back -> the FAIL clears, the WARN stays until accept"; else fail "C74 file back -> $(printf '%s' "$out" | grep C74-config-)"; fi
+c74_env bash "$c74_ca" accept >/dev/null 2>&1
+out="$(c74_run)"
+if grepq "$out" 'OK   C74-config-keys: no unacknowledged config drift' && ! grepq "$out" -E '(FAIL|WARN) C74-config-keys'; then pass "C74 accept -> the drift check passes"; else fail "C74 accepted -> $(printf '%s' "$out" | grep C74-config-)"; fi
+printf '{"version":1,"policy":{"HIMMEL_FLEET_CAP":"8"}}\n' > "$t/home/.himmel/config.json"
+c74_env bash "$c74_ca" watch >/dev/null 2>&1
+out="$(c74_run)"
+if grepq "$out" 'WARN C74-config-keys: config changed outside config-audit and not yet accepted: config.json (unrecorded)' && ! grepq "$out" 'FAIL C74-config-keys: a watched config file is missing'; then pass "C74 a hand edit of .policy -> WARN until accept"; else fail "C74 hand edit -> $(printf '%s' "$out" | grep C74-config-)"; fi
+c74_env bash "$c74_ca" accept >/dev/null 2>&1
+out="$(c74_run)"
+if grepq "$out" 'OK   C74-config-keys: no unacknowledged config drift'; then pass "C74 a hand edit accepted -> OK"; else fail "C74 hand edit accepted -> $(printf '%s' "$out" | grep C74-config-)"; fi
+c74_pass="$t/home/.himmel/state/config-audit/last-pass"
+touch -d '10 minutes ago' "$c74_pass" 2>/dev/null || touch -t "$(date -v-10M +%Y%m%d%H%M.%S)" "$c74_pass"
+out="$(c74_run)"
+if grepq "$out" -E "WARN C74-config-keys: the config watcher's last pass was 10 minutes ago at [0-9TZ:-]+ \(limit 5\)"; then pass "C74 a watcher pass over 5 minutes old -> WARN naming it"; else fail "C74 stale pass -> $(printf '%s' "$out" | grep C74-config-)"; fi
+rm -f "$c74_pass"
+out="$(c74_run)"
+if grepq "$out" 'WARN C74-config-keys: the config watcher has never recorded a pass'; then pass "C74 no pass ever recorded -> WARN"; else fail "C74 no pass -> $(printf '%s' "$out" | grep C74-config-)"; fi
 rm -rf "$t"
 
 echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="

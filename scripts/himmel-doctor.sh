@@ -3273,6 +3273,43 @@ EOF
     else
         emit INFO C74-config-keys "config-audit check failed (rc=$rc), so the key snapshot was not compared" "bash $ca check"
     fi
+    c74_config_events
+}
+
+c74_config_events() {
+    local cli="$REPO_ROOT/scripts/state/himmel-state.mjs" ca="$REPO_ROOT/scripts/lib/config-audit.sh" st dir pass mt age names
+    [ -f "$cli" ] || return 0
+    command -v node >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
+    st="$(node "$cli" config status 2>/dev/null)" || return 0
+    [ "$(printf '%s' "$st" | jq -r '.present == true and .enabled == true and .ready == true' 2>/dev/null)" = true ] || return 0
+    names="$(printf '%s' "$st" | jq -r '[.missing[].name] | join(", ")' 2>/dev/null)"
+    if [ -n "$names" ]; then
+        emit FAIL C74-config-keys "a watched config file is missing: $names" \
+            "put it back: /config backups then /config restore <id> <code> from Telegram, or the operator runs bash $ca list and restore at their own prompt"
+    fi
+    names="$(printf '%s' "$st" | jq -r '[.open[] | "\(.name) (\(.reason))"] | join(", ")' 2>/dev/null)"
+    if [ -n "$names" ]; then
+        emit WARN C74-config-keys "config changed outside config-audit and not yet accepted: $names" \
+            "a change of yours: the operator runs bash $ca accept at their own prompt; a change that is not: /config restore from Telegram"
+    else
+        emit OK C74-config-keys "no unacknowledged config drift"
+    fi
+    dir="${HIMMEL_CONFIG_AUDIT_DIR:-$(_himmel_config_dir)/state/config-audit}"
+    pass="$dir/last-pass"
+    if [ ! -f "$pass" ]; then
+        emit WARN C74-config-keys "the config watcher has never recorded a pass, so a config change would raise no drift row" \
+            "the Telegram poller runs bash $ca watch every 60 s; start the poller"
+        return 0
+    fi
+    mt="$(stat -c %Y "$pass" 2>/dev/null || stat -f %m "$pass" 2>/dev/null)" || mt=""
+    case "$mt" in ''|*[!0-9]*) return 0 ;; esac
+    age=$(( $(date +%s) - mt ))
+    if [ "$age" -gt 300 ]; then
+        emit WARN C74-config-keys "the config watcher's last pass was $((age / 60)) minutes ago at $(head -n 1 "$pass" 2>/dev/null) (limit 5): no poller, no drift rows" \
+            "the Telegram poller runs bash $ca watch every 60 s; check the poller is up"
+    else
+        emit OK C74-config-keys "the config watcher passed $((age / 60)) minutes ago"
+    fi
 }
 
 check_c75_keyring() {

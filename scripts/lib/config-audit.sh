@@ -228,6 +228,35 @@ function appendRow(file, row) {
   try { fs.appendFileSync(fd, JSON.stringify(row) + "\n"); } finally { fs.closeSync(fd); }
 }
 
+// State database events. Best effort: no database, a disabled one or an old node writes nothing
+// and says nothing; a failed write prints one WARN line and never fails the caller. Bodies hold
+// shas, key NAMES and backup paths, never a value.
+const NODE_OK = Number((process.versions.node.match(/^(\d+)/) || [])[1]) >= 22;
+function stateCli(args, body) {
+  const cli = E.CA_STATE_CLI;
+  if (!NODE_OK || !cli || !fs.existsSync(cli)) return null;
+  const r = require("child_process").spawnSync(process.execPath, [cli, ...args], { input: body === undefined ? "" : JSON.stringify(body), encoding: "utf8", timeout: 20000 });
+  if (r.status === 2) return null;
+  if (r.status !== 0) {
+    console.error("config-audit: WARN: the state event was not written: " + clean(String(r.stderr || (r.error && r.error.code) || "failed").split("\n")[0]));
+    return null;
+  }
+  return r.stdout;
+}
+const stateEvent = (kind, body) => stateCli(["config", "event", kind], body);
+const nameFor = (file) => nameOf(file) || "extra/" + path.basename(file);
+const orUndef = (v) => (v === null ? undefined : v);
+const SESSION = () => E.CLAUDE_SESSION_ID || E.CLAUDE_CODE_SESSION_ID || undefined;
+function emitWrite(target, id, script) {
+  const name = nameFor(target), before = read(target), k = keys(name, before);
+  stateEvent("config.write", { path: real(target), name, sha_before: orUndef(sha(before)), backup: ID.test(id || "") ? path.join(BACK, id) : undefined,
+    script: script || undefined, session: SESSION(), keys: k ? [...k.keys()].sort() : undefined });
+}
+function emitApplied(target, id, script, d, after) {
+  stateEvent("config.applied", { path: real(target), name: nameFor(target), sha_after: orUndef(sha(after)), backup: ID.test(id || "") ? path.join(BACK, id) : undefined,
+    script: script || undefined, keys_added: d.keys_added, keys_removed: d.keys_removed, keys_changed: d.keys_changed });
+}
+
 function pre(target, script) {
   if (!inScope(target)) return "";
   mkdir(BACK);
@@ -351,6 +380,7 @@ function post(id, target, action, script, pid) {
     ts: now(), pid: Number(pid) || null, session: E.CLAUDE_SESSION_ID || E.CLAUDE_CODE_SESSION_ID || "", script,
     file: real(target), action, before_sha256: sha(before), after_sha256: sha(after),
   }, d, { backup: backup ? id : null }));
+  emitApplied(target, id, script, d, after);
   prune();
   // An audited write is the new baseline for its file.
   if (nameOf(target)) {
@@ -585,45 +615,106 @@ function scrub(dry, drop, secrets) {
   }
 }
 
-function rereadAgrees(snap, ps) {
+// The one drift computation: the sha of each watched file against its config_files row. A file with
+// no row is a baseline (config.ack); a row whose newest config.write never reached its rename is
+// write-not-applied; any other difference, a missing file included, is unrecorded. A write still
+// inside its grace window (pre run, post not yet) is skipped. A key-loss alert on a file the sha
+// check did not flag is raised as unrecorded too, so every alert is one config.drift event.
+const GRACE_MS = /^[0-9]{1,7}$/.test(E.HIMMEL_CONFIG_AUDIT_PENDING_MS || "") ? parseInt(E.HIMMEL_CONFIG_AUDIT_PENDING_MS, 10) : 120000;
+function dbRows() {
+  const out = stateCli(["config", "status"]);
+  if (!out) return null;
+  try {
+    const s = JSON.parse(out);
+    return s.present && s.enabled && s.ready ? Object.fromEntries(s.files.map((f) => [f.path, f])) : null;
+  } catch { return null; }
+}
+const isOpen = (r) => r.drift_event !== null && (r.acked_event === null || r.acked_event < r.drift_event);
+function driftOf(rows, ps) {
+  const fresh = [], baselines = [], lossy = new Set(ps.map((p) => p.file));
+  for (const [name, p] of Object.entries(SET)) {
+    if (!p) continue;
+    const file = real(p), sum = sha(read(p)), obs = sum === null ? "absent" : sum, row = rows[file];
+    const item = (reason, expected) => ({ name, path: file, reason, sha: sum, obs, expected });
+    if (!row) { baselines.push({ name, path: file, sha: sum, obs }); if (lossy.has(name)) fresh.push(item("unrecorded", null)); continue; }
+    let reason = null;
+    const inflight = row.pending_ts && Date.now() - Date.parse(row.pending_ts) < GRACE_MS;
+    if (inflight) continue;
+    if (row.pending_ts && sum === row.before_sha) reason = "write-not-applied";
+    else if (sum !== row.sha) reason = "unrecorded";
+    else if (lossy.has(name)) reason = "unrecorded";
+    if (reason && !(isOpen(row) && row.drift_obs === obs)) fresh.push(item(reason, row.sha));
+  }
+  return { fresh, baselines, open: Object.values(rows).filter(isOpen) };
+}
+const driftSig = (l) => JSON.stringify(l.map((d) => [d.path, d.reason, d.obs]).sort());
+function rereadAgrees(snap, ps, fresh) {
   const ms = /^[0-9]{1,5}$/.test(E.HIMMEL_CONFIG_AUDIT_REREAD_MS || "") ? parseInt(E.HIMMEL_CONFIG_AUDIT_REREAD_MS, 10) : 2000;
   if (ms) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   const sig = (l) => JSON.stringify(l.map((p) => [p.file, p.kind, p.lost]));
-  return sig(problems(snap, snapshot()).filter(isLoss)) === sig(ps);
+  const now2 = snap ? problems(snap, snapshot()).filter(isLoss) : [];
+  if (sig(now2) !== sig(ps)) return false;
+  if (!fresh.length) return true;
+  const rows = dbRows();
+  return Boolean(rows) && driftSig(driftOf(rows, now2).fresh) === driftSig(fresh);
 }
+const touchPass = () => { mkdir(STATE); const tmp = path.join(STATE, "last-pass.tmp-" + process.pid); fs.writeFileSync(tmp, now() + "\n", { mode: 0o600 }); fs.renameSync(tmp, path.join(STATE, "last-pass")); };
+const driftText = (d) => `${d.path} ` + (d.reason === "write-not-applied" ? "was not written: an audited write never reached it" : d.sha === null ? "was deleted outside config-audit" : "changed outside config-audit");
 
 function watch(readOnly) {
   const live = snapshot();
   const snap = loadWatch();
-  if (!snap) { if (!readOnly) { saveWatch(live); keepHealthy(); } return []; }
-  const all = problems(snap, live), ps = all.filter(isLoss);
+  const all = snap ? problems(snap, live) : [], ps = all.filter(isLoss);
   if (readOnly) return all;
-  if (!ps.length) {
+  const rows = dbRows();
+  const { fresh, baselines, open } = rows ? driftOf(rows, ps) : { fresh: [], baselines: [], open: [] };
+  for (const b of baselines) stateEvent("config.ack", { path: b.path, name: b.name, observed: b.sha === null ? "absent" : "present", sha: orUndef(b.sha), reason: "baseline" });
+  if (!snap) { saveWatch(live); keepHealthy(); return []; }
+  const shown = ps.length ? new Set(ps.map((p) => p.file)) : new Set();
+  const drifts = [...fresh, ...open.filter((r) => !fresh.some((d) => d.path === r.path)).map((r) => ({ name: r.name, path: r.path, reason: "unrecorded", sha: r.drift_obs === "absent" ? null : r.drift_obs, obs: r.drift_obs, open: true }))];
+  if (!ps.length && !drifts.length) {
     saveWatch(keepEnv(live, snap)); keepHealthy(); try { fs.unlinkSync(path.join(STATE, "alerted")); } catch {}
     const rn = all.filter((p) => p.kind === "renamed");
     if (rn.length) console.log("INFO\tℹ️ himmel station config: " + clean(rn.map((p) => `${p.path} renamed: ${renamed(p)}`).join("; ")) + " (same values, nothing lost)");
     return [];
   }
   for (const p of ps) p.backup = goodBackup(p);
-  const text = "⚠️ himmel station config: " + ps.map((p) => describe(p) + (p.backup ? ` (newest good backup ${p.backup})` : " (no backup holds them)")).join("; ")
-    + ". List: /config backups. Restore: /config restore <id> <code>";
-  const fp = sha(Buffer.from(JSON.stringify(ps)));
+  const parts = ps.map((p) => describe(p) + (p.backup ? ` (newest good backup ${p.backup})` : " (no backup holds them)"))
+    .concat(drifts.filter((d) => !shown.has(d.name)).map(driftText));
+  const text = "⚠️ himmel station config: " + parts.join("; ") + ". List: /config backups. Restore: /config restore <id> <code>";
+  const fp = sha(Buffer.from(JSON.stringify(drifts.length ? [ps, drifts.map((d) => [d.path, d.obs]).sort()] : ps)));
   let was = null;
   try { was = fs.readFileSync(path.join(STATE, "alerted"), "utf8").trim(); } catch {}
+  if (was === fp && !fresh.length) return [];
+  if (!rereadAgrees(snap, ps, fresh)) return [];
+  for (const d of fresh) stateEvent("config.drift", { path: d.path, name: d.name, reason: d.reason, observed: d.sha === null ? "absent" : "present", sha: orUndef(d.sha), expected: orUndef(d.expected) });
   if (was === fp) return [];
-  if (!rereadAgrees(snap, ps)) return [];
-  appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, text });
+  appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, drift: drifts.map((d) => ({ file: d.path, reason: d.reason, sha256: d.sha })), text });
   console.log("ALERT\t" + fp + "\t" + clean(text));
   return ps;
 }
 
+// accept: the live set becomes the record. Each watched file whose row differs, holds an open
+// drift or a write still pending gets one config.ack that carries the sha it was accepted at.
+function ackLive() {
+  const rows = dbRows();
+  if (!rows) return;
+  const targets = Object.entries(SET).filter(([, p]) => p).map(([name, p]) => [name, real(p)]);
+  for (const r of Object.values(rows)) if (isOpen(r) && !targets.some((t) => t[1] === r.path)) targets.push([r.name || path.basename(r.path), r.path]);
+  for (const [name, file] of targets) {
+    const sum = sha(read(file)), row = rows[file];
+    if (row && row.sha === sum && !isOpen(row) && !row.pending_ts) continue;
+    stateEvent("config.ack", { path: file, name, observed: sum === null ? "absent" : "present", sha: orUndef(sum), reason: "accept" });
+  }
+}
+
 try {
-  if (verb === "pre") console.log(pre(argv[0], opt("--script", "")));
+  if (verb === "pre") { const id = pre(argv[0], opt("--script", "")); if (id && !argv.includes("--no-event")) emitWrite(argv[0], id, opt("--script", "")); console.log(id); }
   else if (verb === "post") post(argv[0], argv[1], argv[2], opt("--script", ""), opt("--pid", ""));
   else if (verb === "list") list();
   else if (verb === "restore") restore(argv[0], argv[1], argv[2], argv[3] === "yes");
   else if (verb === "scrub") { const dry = argv[0] === "--dry-run", a = dry ? argv.slice(1) : argv; scrub(dry, a[0] || "", a[1] || ""); }
-  else if (verb === "watch") watch(false);
+  else if (verb === "watch") { watch(false); touchPass(); }
   else if (verb === "denied") appendRow(path.join(STATE, "audit.jsonl"), {
     ts: now(), pid: Number(opt("--pid", "")) || null, session: E.CLAUDE_SESSION_ID || E.CLAUDE_CODE_SESSION_ID || "",
     script: opt("--script", ""), file: real(argv[0]), action: argv[1], denied: true });
@@ -644,7 +735,7 @@ try {
         process.exit(1);
       }
     }
-    saveWatch(live); keepHealthy(); try { fs.unlinkSync(path.join(STATE, "alerted")); } catch {} console.log("result=accepted"); }
+    saveWatch(live); keepHealthy(); try { fs.unlinkSync(path.join(STATE, "alerted")); } catch {} ackLive(); console.log("result=accepted"); }
   else if (verb === "check") {
     const found = watch(true);
     for (const p of found.filter(isLoss)) { p.backup = goodBackup(p); console.log(`LOSS\t${p.file}\t${p.kind}\t${clean(p.lost.join(",")) || "-"}\t${p.backup || "-"}\t${p.path}`); }
@@ -665,6 +756,7 @@ _ca_node() {
     envf="$(_ca_env_file)"
     CA_STATE="${HIMMEL_CONFIG_AUDIT_DIR:-$dir/state/config-audit}" CA_ENV="$envf" \
         CA_ENV_CACHE="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/.env" \
+        CA_STATE_CLI="$_CA_DIR/../state/himmel-state.mjs" \
         CA_CONF="$dir/himmel.conf" CA_LOCAL="$dir/himmel.conf.local" CA_JSON="$dir/config.json" \
         node -e "$_CA_JS" "$@"
 }
@@ -764,7 +856,7 @@ _ca_map_forward() {
 _ca_restore() {
     local id="$1" script="$2" key="$3" file="$4" yes="$5" out rc n f bid
     case "$id" in [0-9]*T[0-9]*Z-*) ;; *) echo "result=no-backup id=$id"; return 1 ;; esac
-    bid="$(_ca_node pre "$(_himmel_config_dir)/config.json" --script "$script")" \
+    bid="$(_ca_node pre "$(_himmel_config_dir)/config.json" --script "$script" --no-event)" \
         || { echo "result=no-undo-backup id=$id (the live set could not be backed up; nothing was written)"; return 1; }
     out="$(_ca_node restore "$id" "$key" "$file" "$yes")"; rc=$?
     printf '%s\n' "$out" | grep -v '^restored '

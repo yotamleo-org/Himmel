@@ -312,6 +312,58 @@ function cmdHealth(pos) {
   return 0;
 }
 
+const CONFIG_AUDIT = 'scripts/lib/config-audit.sh';
+const CONFIG_ACTORS = {
+  'config.write': (b) => ({ actor: b.session || b.script || 'config-audit', actor_role: 'system', trust: 'exec' }),
+  'config.applied': (b) => ({ actor: b.script || 'config-audit', actor_role: 'system', trust: 'exec' }),
+  'config.drift': () => ({ actor: 'config-audit watch', actor_role: 'system', trust: 'system' }),
+  'config.ack': (b) => (b.reason === 'baseline'
+    ? { actor: 'config-audit watch', actor_role: 'system', trust: 'system' }
+    : { actor: 'operator', actor_role: 'operator', trust: 'text' }),
+};
+
+function readStdinJson() {
+  try { return JSON.parse(fs.readFileSync(0, 'utf8')); } catch { return usage('config event takes a JSON body on stdin'); }
+}
+
+function cmdConfigEvent(kind) {
+  const body = readStdinJson();
+  const R = D.resolveRoot();
+  if (!fs.existsSync(R.dbPath)) { err('no database; config event skipped'); return 0; }
+  const db = D.openWriter(R.dbPath);
+  let id = null, why = null;
+  life(db, (tx) => {
+    const m = txMeta(tx);
+    if (m.enabled !== '1') { why = 'disabled'; return; }
+    if (Number(m.schema_version ?? 0) < 2) { why = 'not migrated to schema 2'; return; }
+    id = tx.append({ ...CONFIG_ACTORS[kind](body), kind, subject: `file:${body.name ?? 'unknown'}`, source: CONFIG_AUDIT, body }).id;
+  });
+  if (why === 'disabled') return 0;
+  if (why) { err(`config event skipped: ${why}`); return 0; }
+  out(`event ${id}`);
+  return 0;
+}
+
+function cmdConfigStatus() {
+  const { db } = openRead();
+  if (!db) { out(JSON.stringify({ present: false })); return 0; }
+  const m = metaOf(db);
+  const base = { present: true, enabled: m.enabled === '1', ready: Number(m.schema_version ?? 0) >= 2 };
+  if (!base.ready) { out(JSON.stringify(base)); return 0; }
+  const files = db.prepare('SELECT path, name, sha, backup, before_sha, pending_ts, drift_event, drift_obs, acked_event FROM config_files ORDER BY path').all().map((r) => ({ ...r }));
+  const open = db.prepare(`SELECT d.path, d.name, d.drift_event, d.drift_obs, json_extract(e.body, '$.reason') AS reason, e.ts
+    FROM v_config_open_drift d JOIN events e ON e.id = d.drift_event ORDER BY d.drift_event`).all().map((r) => ({ ...r }));
+  const gone = (p) => { try { fs.lstatSync(p); return false; } catch (e) { return e.code === 'ENOENT'; } };
+  out(JSON.stringify({ ...base, files, open, missing: open.filter((d) => d.drift_obs === 'absent' && gone(d.path)).map((d) => ({ path: d.path, name: d.name })) }));
+  return 0;
+}
+
+function cmdConfig(pos) {
+  if (pos[1] === 'status') return cmdConfigStatus();
+  if (pos[1] === 'event' && Object.hasOwn(CONFIG_ACTORS, pos[2])) return cmdConfigEvent(pos[2]);
+  return usage('config event <config.write|config.applied|config.drift|config.ack> (JSON body on stdin) | config status');
+}
+
 export function main(argv) {
   const { pos, flags } = parseArgs(argv);
   switch (pos[0]) {
@@ -332,7 +384,8 @@ export function main(argv) {
     case 'export': return cmdExport(pos);
     case 'rebuild': return cmdRebuild(pos, flags);
     case 'health': return cmdHealth(pos);
-    default: return usage('ops: migrate enable disable status verify ingest cache-reset shadow-status shadow scope roster source metrics backup export rebuild health');
+    case 'config': return cmdConfig(pos);
+    default: return usage('ops: migrate enable disable status verify ingest cache-reset shadow-status shadow scope roster source metrics backup export rebuild health config');
   }
 }
 

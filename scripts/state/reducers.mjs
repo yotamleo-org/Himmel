@@ -16,7 +16,7 @@ export const META_EVENT_KEYS = ['created', 'enabled', 'generation', 'lifecycle_s
 
 const INTS = new Set(['generation', 'number', 'offset', 'lock_gone_sweeps', 'malformed', 'lock_seen', 'record_present', 'is_draft', 'is_fork',
   'review_synthetic', 'status_log_generation', 'matched', 'ambiguous', 'mono', 'from', 'to']);
-const ARRS = new Set(['scopes', 'covers', 'flags']);
+const ARRS = new Set(['scopes', 'covers', 'flags', 'keys', 'keys_added', 'keys_removed', 'keys_changed']);
 const OBJS = new Set(['witness']);
 const BOOLS = new Set(['overflow', 'rebase']);
 const CAPS = { reason: 500, thread: 500, raw_state: 40, doc: 1024, path: 1024 };
@@ -56,7 +56,12 @@ export const BODY_SPECS = {
   'shadow.gap-open': spec('scope! why! since! until witness'),
   'shadow.gap-close': spec('scope! witness'),
   'shadow.clock-start': spec('generation'),
+  'config.write': spec('path! name! sha_before backup script session keys'),
+  'config.applied': spec('path! name! sha_after backup script keys_added keys_removed keys_changed'),
+  'config.drift': spec('path! name! reason! observed! sha expected'),
+  'config.ack': spec('path! name! observed! sha reason'),
 };
+export const CONFIG_DRIFT_REASONS = ['write-not-applied', 'unrecorded'];
 
 const CTRL = /[\u0000-\u001f\u007f]/g;
 function clean(v, key, kind) {
@@ -327,5 +332,33 @@ export const reducers = {
   'shadow.clock-start'(tx, row) {
     setMeta(tx, 'clock_start', row.ts);
     setClean(tx, row.ts);
+  },
+  'config.write'(tx, row) {
+    const b = row.body;
+    tx.run(`INSERT INTO config_files(path,name,sha,backup,before_sha,pending_ts,event_id) VALUES (?,?,?,?,?,?,?)
+      ON CONFLICT(path) DO UPDATE SET name=excluded.name, backup=COALESCE(excluded.backup, backup), before_sha=excluded.before_sha,
+      pending_ts=excluded.pending_ts, event_id=excluded.event_id`,
+    [b.path, b.name, b.sha_before ?? null, b.backup ?? null, b.sha_before ?? null, row.ts, row.id]);
+  },
+  'config.applied'(tx, row) {
+    const b = row.body;
+    tx.run(`INSERT INTO config_files(path,name,sha,backup,event_id) VALUES (?,?,?,?,?)
+      ON CONFLICT(path) DO UPDATE SET name=excluded.name, sha=excluded.sha, backup=COALESCE(excluded.backup, backup),
+      pending_ts=NULL, event_id=excluded.event_id`,
+    [b.path, b.name, b.sha_after ?? null, b.backup ?? null, row.id]);
+  },
+  'config.drift'(tx, row) {
+    const b = row.body;
+    if (!CONFIG_DRIFT_REASONS.includes(b.reason)) throw new StateDbError('bad-body', `config.drift: unknown reason ${b.reason}`);
+    tx.run(`INSERT INTO config_files(path,name,sha,drift_event,drift_obs,event_id) VALUES (?,?,?,?,?,?)
+      ON CONFLICT(path) DO UPDATE SET name=excluded.name, drift_event=excluded.drift_event, drift_obs=excluded.drift_obs, event_id=excluded.event_id`,
+    [b.path, b.name, b.expected ?? null, row.id, b.sha ?? 'absent', row.id]);
+  },
+  'config.ack'(tx, row) {
+    const b = row.body;
+    tx.run(`INSERT INTO config_files(path,name,sha,event_id) VALUES (?,?,?,?)
+      ON CONFLICT(path) DO UPDATE SET name=excluded.name, sha=excluded.sha, pending_ts=NULL,
+      acked_event=CASE WHEN drift_event IS NOT NULL THEN drift_event ELSE acked_event END, event_id=excluded.event_id`,
+    [b.path, b.name, b.sha ?? null, row.id]);
   },
 };
