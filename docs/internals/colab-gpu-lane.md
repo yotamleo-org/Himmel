@@ -121,10 +121,10 @@ The report joins on `(head, finding_id)` and applies ledger `amend` rows in time
 
 #### Active mode
 
-The default is shadow mode: the Round-0 panel (`scripts/cr/panel-first-pass.sh`) logs scores and prints the findings unchanged. Turning active mode on is an operator ruling.
+The default is active mode: the Round-0 panel (`scripts/cr/panel-first-pass.sh`) logs scores and tags demoted suggestions.
 
-- **On:** set `HIMMEL_CR_PREFILTER_MODE=active` in the environment that runs `/pr-check`.
-- **Off:** unset it. Any value other than `active` is shadow mode.
+- **On:** the default (`HIMMEL_CR_PREFILTER_MODE` unset, or `active`).
+- **Off:** set `HIMMEL_CR_PREFILTER_MODE=shadow` in the environment that runs `/pr-check`; the findings print unchanged. Any other value is shadow mode too, with a warning.
 
 In active mode a `sug` finding that a calibrated model would demote is printed with `[prefilter-demoted]` before its `[file:line]` citation and does not count as blocking. It is never removed. `crit` and `imp` findings are never tagged, whatever the score. A missing or uncalibrated model, a scorer error or a timeout leaves the findings unchanged. Shadow rows are logged in both modes.
 
