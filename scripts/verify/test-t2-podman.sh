@@ -1,16 +1,10 @@
 #!/usr/bin/env bash
-# Promise: a T2 run never exposes host secrets or sockets to a container, and never passes a failed install, doctor or uninstall.
+# Promise: a T2 run never exposes host secrets or sockets to a container, never builds or fetches at run time, and never passes a failed install, doctor or uninstall.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 root="$(git -C "$here" rev-parse --show-toplevel)" || exit 1
 t2="$here/t2-podman.sh"
-
-if [ "$(uname -s)" != Linux ] || ! command -v podman >/dev/null 2>&1 \
-    || [ "$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" != true ]; then
-    echo "SKIP: test-t2-podman needs rootless podman on Linux"
-    exit 0
-fi
 
 # shellcheck source=../lib/himmel-tmp.sh
 . "$root/scripts/lib/himmel-tmp.sh" || exit 1
@@ -22,19 +16,74 @@ export GIT_COMMITTER_NAME=t2-test GIT_COMMITTER_EMAIL=t2-test@example.invalid
 failures=0
 ok() { echo "PASS: $1"; }
 bad() { echo "FAIL: $1" >&2; failures=$((failures + 1)); }
+finish() {
+    if [ "$failures" -gt 0 ]; then
+        echo "test-t2-podman: $failures failure(s)" >&2
+        exit 1
+    fi
+    echo "test-t2-podman: all passed"
+    exit 0
+}
 
 fixture() {
     git init -q "$1" && printf 'tracked\n' > "$1/tracked.txt" && git -C "$1" add tracked.txt \
         && git -C "$1" -c core.hooksPath=/dev/null commit -qm fixture
 }
 
+image_key() {
+    cat "$here/t2/Containerfile.$1" "$root/scripts/jira/package-lock.json" "$root/scripts/bitbucket/package-lock.json" \
+        | sha256sum | cut -c1-12
+}
+
+mkdir -p "$work/stubbin" || exit 1
+cat > "$work/stubbin/podman" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB_LOG"
+case "$1" in
+    info) echo true; exit 0 ;;
+    image) [ "$2" = exists ] && exit 1 ;;
+esac
+exit 99
+STUB
+chmod +x "$work/stubbin/podman" || exit 1
+fixture "$work/t23" || exit 1
+t23_ref="$(git -C "$work/t23" rev-parse HEAD)"
+for d in arch ubuntu; do
+    key="$(image_key "$d")"
+    : > "$work/stub.log"
+    STUB_LOG="$work/stub.log" PATH="$work/stubbin:$PATH" HIMMEL_VERIFY_DIR="$work/v-t23" \
+        bash "$t2" --ref "$t23_ref" --src "$work/t23" --distro "$d" >"$work/t23.log" 2>&1
+    rc=$?
+    if [ "$rc" = 2 ] && grep -q "image-missing $key" "$work/t23.log" \
+        && ! grep -Eq '^(build|run|pull)( |$)' "$work/stub.log" && [ ! -e "$work/v-t23" ]; then
+        ok "T2-3 $d: no image for key $key exits 2 image-missing and never builds or runs"
+    else
+        cat "$work/t23.log" "$work/stub.log" >&2
+        bad "T2-3 $d: a missing image was not refused (rc=$rc)"
+    fi
+done
+
+if [ "$(uname -s)" != Linux ] || ! command -v podman >/dev/null 2>&1 \
+    || [ "$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" != true ]; then
+    echo "SKIP: T2-1, T2-2 and the isolation rows need rootless podman on Linux"
+    finish
+fi
+
+missing=""
+for d in arch ubuntu; do
+    podman image exists "himmel-t2-$d:$(image_key "$d")" || missing="$missing $d"
+done
+if [ -n "$missing" ]; then
+    echo "SKIP: T2-1, T2-2 and the isolation rows need the images for:$missing (run: bash scripts/verify/t2-podman.sh --build)"
+    finish
+fi
+
 fixture "$work/committed" || exit 1
 printf 'CANARY=planted\n' > "$work/committed/.env" || exit 1
 git -C "$work/committed" add -f .env && git -C "$work/committed" -c core.hooksPath=/dev/null commit -qm env || exit 1
 HIMMEL_VERIFY_DIR="$work/v-refuse" bash "$t2" --distro ubuntu --src "$work/committed" --cmd true >"$work/refuse.log" 2>&1
 rc=$?
-if [ "$rc" = 2 ] && grep -q '^REFUSING: .env' "$work/refuse.log" && ! grep -q 'image .* ready' "$work/refuse.log" \
-    && [ ! -e "$work/v-refuse" ]; then
+if [ "$rc" = 2 ] && grep -q '^REFUSING: .env' "$work/refuse.log" && [ ! -e "$work/v-refuse" ]; then
     ok "a committed .env is refused before any mount"
 else
     cat "$work/refuse.log" >&2
@@ -68,19 +117,13 @@ else
     bad "dirty staging leaked .env or lost files"
 fi
 
-fixture "$work/linked" || exit 1
-mkdir -p "$work/outside" "$work/linked/scripts" || exit 1
-printf '{}\n' > "$work/outside/package.json"
-printf '{}\n' > "$work/outside/package-lock.json"
-ln -s "$work/outside" "$work/linked/scripts/jira" || exit 1
-git -C "$work/linked" add scripts && git -C "$work/linked" -c core.hooksPath=/dev/null commit -qm link || exit 1
-HIMMEL_VERIFY_DIR="$work/v-linked" bash "$t2" --distro ubuntu --src "$work/linked" --cmd true >"$work/linked.log" 2>&1
+HIMMEL_VERIFY_DIR="$work/v-mix" bash "$t2" --distro ubuntu --src "$work/dirty" --dirty --ref "$(git -C "$work/dirty" rev-parse HEAD)" --cmd true >"$work/mix.log" 2>&1
 rc=$?
-if [ "$rc" = 2 ] && grep -q 'jira package manifests must stay inside the staged tree' "$work/linked.log"; then
-    ok "a manifest folder linked outside the staged tree is refused"
+if [ "$rc" = 2 ] && grep -q -- '--ref and --dirty' "$work/mix.log"; then
+    ok "--ref with --dirty is refused"
 else
-    cat "$work/linked.log" >&2
-    bad "a linked manifest folder reached the image build (rc=$rc)"
+    cat "$work/mix.log" >&2
+    bad "--ref with --dirty was not refused (rc=$rc)"
 fi
 
 fixture "$work/crash" || exit 1
@@ -89,13 +132,29 @@ printf 'exit 0\n' > "$work/crash/scripts/setup.sh"
 printf 'exit 3\n' > "$work/crash/scripts/himmel-doctor.sh"
 printf 'exit 0\n' > "$work/crash/scripts/uninstall.sh"
 git -C "$work/crash" add scripts && git -C "$work/crash" -c core.hooksPath=/dev/null commit -qm scripts || exit 1
-HIMMEL_VERIFY_DIR="$work/v-crash" bash "$t2" --distro ubuntu --src "$work/crash" >"$work/crash.log" 2>&1
+HIMMEL_VERIFY_DIR="$work/v-crash" bash "$t2" --distro ubuntu --src "$work/crash" >"$work/crash.log" 2>"$work/crash.err"
 rc=$?
-if [ "$rc" = 1 ] && jq -e '.rc_head != 0 and .doctor_fail_count == -1' "$work"/v-crash/*/t2-ubuntu.json >/dev/null; then
-    ok "a doctor that crashes without output fails the run"
+if [ "$rc" = 1 ] && grep -Eq '^T2 ubuntu FAIL doctor [0-9]+s$' "$work/crash.log" \
+    && jq -e '.rc_head != 0 and .doctor_fail_count == -1' "$work"/v-crash/*/t2-ubuntu.json >/dev/null; then
+    ok "a doctor that crashes without output fails the run at the doctor step"
 else
-    cat "$work/crash.log" >&2
+    cat "$work/crash.log" "$work/crash.err" >&2
     bad "a crashed doctor passed (rc=$rc)"
+fi
+
+fixture "$work/t22" || exit 1
+mkdir "$work/t22/scripts" || exit 1
+printf 'exit 1\n' > "$work/t22/scripts/setup.sh"
+printf 'exit 0\n' > "$work/t22/scripts/himmel-doctor.sh"
+printf 'exit 0\n' > "$work/t22/scripts/uninstall.sh"
+git -C "$work/t22" add scripts && git -C "$work/t22" -c core.hooksPath=/dev/null commit -qm scripts || exit 1
+HIMMEL_VERIFY_DIR="$work/v-t22" bash "$t2" --ref "$(git -C "$work/t22" rev-parse HEAD)" --src "$work/t22" --distro arch >"$work/t22.log" 2>"$work/t22.err"
+rc=$?
+if [ "$rc" = 1 ] && grep -Eq '^T2 arch FAIL setup [0-9]+s$' "$work/t22.log"; then
+    ok "T2-2: a ref whose setup.sh exits 1 prints 'T2 arch FAIL setup' and exits 1"
+else
+    cat "$work/t22.log" "$work/t22.err" >&2
+    bad "T2-2: a failing setup.sh was not reported as FAIL setup (rc=$rc)"
 fi
 
 # shellcheck disable=SC2016
@@ -118,7 +177,7 @@ else
     bad "isolation probe cannot fail (rc=$rc)"
 fi
 
-if HIMMEL_VERIFY_DIR="$work/v-iso" bash "$t2" --distro both --cmd "$(probe "$HOME")" >"$work/iso.log" 2>&1 \
+if HIMMEL_VERIFY_DIR="$work/v-iso" bash "$t2" --distro arch,ubuntu --cmd "$(probe "$HOME")" >"$work/iso.log" 2>&1 \
     && [ "$(grep -cx 'T2-ISOLATED' "$work/iso.log")" = 2 ]; then
     ok "no host HOME, /run/user, D-Bus, keyring, socket or network in either distro"
 else
@@ -150,27 +209,28 @@ else
     bad "parallel :8765 binds failed or did not overlap"
 fi
 
-ticket="HIMMEL-$$"
-if HIMMEL_VERIFY_DIR="$work/v-e2e" bash "$t2" --distro both --ticket "$ticket" >"$work/e2e.log" 2>&1; then
-    cat "$work/e2e.log"
+ticket="TEST-$$"
+head_ref="$(git -C "$root" rev-parse HEAD)"
+t0="$(date +%s)"
+HIMMEL_VERIFY_DIR="$work/v-e2e" bash "$t2" --ref "$head_ref" --ticket "$ticket" --distro arch,ubuntu >"$work/e2e.log" 2>"$work/e2e.err"
+rc=$?
+wall=$(($(date +%s) - t0))
+cat "$work/e2e.log"
+echo "T2 arch+ubuntu wall: ${wall}s"
+if [ "$rc" = 0 ] && [ "$(grep -Ec '^T2 (arch|ubuntu) PASS [a-z]+ [0-9]+s$' "$work/e2e.log")" = 2 ]; then
     for d in arch ubuntu; do
-        if jq -e --arg d "$d" --arg t "$ticket" '.schema == 1 and .tier == "T2" and .distro == $d and .ticket == $t and .rc_head == 0
-            and .doctor_fail_count == 0 and .uninstall_rc == 0 and .net == "none" and .creds == []
+        if jq -e --arg d "$d" --arg t "$ticket" --arg h "$head_ref" '.schema == 1 and .tier == "T2" and .distro == $d and .ticket == $t and .head == $h
+            and .rc_head == 0 and .doctor_fail_count == 0 and .uninstall_rc == 0 and .net == "none" and .creds == []
             and .cost_usd == 0 and (.image_digest | length) > 0 and .wall_ms > 0' \
             "$work"/v-e2e/*/t2-"$d".json >/dev/null; then
-            ok "$d setup + doctor + uninstall green, artifact valid"
+            ok "T2-1 $d: setup + doctor + uninstall green, artifact valid"
         else
-            cat "$work/e2e.log" >&2
-            bad "$d artifact wrong"
+            bad "T2-1 $d: artifact wrong"
         fi
     done
 else
-    cat "$work/e2e.log" >&2
-    bad "end-to-end t2-podman.sh --distro both failed"
+    cat "$work/e2e.err" >&2
+    bad "T2-1: t2-podman.sh --ref HEAD did not pass both distros (rc=$rc)"
 fi
 
-if [ "$failures" -gt 0 ]; then
-    echo "test-t2-podman: $failures failure(s)" >&2
-    exit 1
-fi
-echo "test-t2-podman: all passed"
+finish
