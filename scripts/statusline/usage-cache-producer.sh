@@ -8,6 +8,9 @@ CACHE_FILE="${CLAUDE_USAGE_CACHE:-/tmp/claude/statusline-usage-cache.json}"
 HUD_FILE="${HUD_USAGE_SNAPSHOT:-/tmp/claude/hud-usage-snapshot.json}"
 CACHE_TTL="${USAGE_CACHE_TTL:-300}"
 OAUTH_TTL="${USAGE_OAUTH_TTL:-3540}"
+PROBE_HELPER="${USAGE_PROBE_HELPER:-$(cd "$(dirname "$0")" && pwd)/claude-usage-probe.mjs}"
+PROBE_BACKOFF="${USAGE_PROBE_BACKOFF:-300}"
+PROBE_BACKOFF_FILE="${CACHE_FILE}.probe-failed"
 
 command -v jq >/dev/null 2>&1 || { echo "WARN usage-cache-producer: jq not found" >&2; exit 0; }
 
@@ -160,6 +163,7 @@ if [ -n "$stdin_five" ] || [ -n "$stdin_seven" ]; then
                   else { utilization: $shn,
                          resets_at: (if $shr == "" then null else $shr end) } end),
       extra_usage: ($carry.extra_usage // {}),
+      model_scoped: ($carry.model_scoped // []),
       oauth_checked_at: ($carry.oauth_checked_at // null),
       account: (if $acct == "" then null else $acct end),
       derived_at: $ts,
@@ -203,19 +207,19 @@ fi
 fetched=""
 if [ -n "${USAGE_OAUTH_CMD:-}" ]; then
   fetched=$("$USAGE_OAUTH_CMD" 2>/dev/null)
-else
-  token="${CLAUDE_CODE_OAUTH_TOKEN:-}"
-  if [ -z "$token" ] || [ "$token" = "null" ]; then
-    creds="$HOME/.claude/.credentials.json"
-    [ -f "$creds" ] && token=$(jq -r '.claudeAiOauth.accessToken // empty' "$creds" 2>/dev/null)
+elif command -v node >/dev/null 2>&1 && [ -r "$PROBE_HELPER" ]; then
+  if [ "${USAGE_FORCE_REFRESH:-}" != "1" ] && [ -f "$PROBE_BACKOFF_FILE" ]; then
+    bage=$(( now_epoch - $(file_mtime "$PROBE_BACKOFF_FILE") ))
+    if [ "$bage" -ge 0 ] && [ "$bage" -lt "$PROBE_BACKOFF" ]; then
+      echo "WARN usage-cache-producer: usage probe failed ${bage}s ago; backing off ${PROBE_BACKOFF}s; keeping previous cache" >&2
+      exit 0
+    fi
   fi
-  if [ -n "$token" ] && [ "$token" != "null" ]; then
-    fetched=$(curl -sf --max-time 5 \
-      -H "Accept: application/json" \
-      -H "Content-Type: application/json" \
-      -H "Authorization: Bearer $token" \
-      -H "anthropic-beta: oauth-2025-04-20" \
-      "https://api.anthropic.com/api/oauth/usage" 2>/dev/null)
+  fetched=$(node "$PROBE_HELPER" 2>/dev/null)
+  if [ -n "$fetched" ]; then
+    rm -f "$PROBE_BACKOFF_FILE" 2>/dev/null
+  else
+    : > "$PROBE_BACKOFF_FILE" 2>/dev/null
   fi
 fi
 
@@ -255,6 +259,7 @@ new_cache=$(jq -n --argjson prev "$prev" --argjson f "$fetched" --argjson ts "$n
                   else ((if ($carry.five_hour | type) == "object" then $carry.five_hour else {} end) + ($fh // {})) end),
     seven_day:   ((if ($carry.seven_day | type) == "object" then $carry.seven_day else {} end) + ($sd // {})),
     extra_usage: ($ff.extra_usage // $carry.extra_usage // {}),
+    model_scoped: ($ff.model_scoped // $carry.model_scoped // []),
     oauth_checked_at: $ts,
     account: (if $acct == "" then null else $acct end),
     derived_at: $ts,

@@ -14,6 +14,7 @@ command -v jq >/dev/null 2>&1 || { echo "FATAL: jq required for this test"; exit
 SUITE_TMP=$(mktemp -d)
 export TMPDIR="$SUITE_TMP"
 trap 'rm -rf "$SUITE_TMP"' EXIT
+export CLAUDE_USAGE_PROBE_BIN="$SUITE_TMP/no-such-claude"
 
 _failures=0
 
@@ -879,6 +880,72 @@ run_test "(26b) with the seam unset no keys file is written and the cache bytes 
   export USAGE_PRODUCER_KEYS_OUT="$W/keys.json"; printf "{}" | bash "$PRODUCER" || exit 1;
   [ -f "$W/keys.json" ] || { echo "seam set wrote no keys file" >&2; exit 1; };
   [ "$(jq -S "$norm" "$W/unset.json")" = "$(jq -S "$norm" "$W/set.json")" ] || { echo "cache differs with the seam set" >&2; exit 1; };
+  exit 0;
+'
+
+PROBE_STUB_SRC='#!/usr/bin/env node
+const fs = require("fs");
+if (process.env.PROBE_LOG) fs.appendFileSync(process.env.PROBE_LOG, "probe\n");
+if (process.env.PROBE_FAIL) process.exit(3);
+process.stdout.write(process.env.PROBE_OUT + "\n");
+'
+PROBE_OUT_JSON='{"five_hour":{"utilization":31,"resets_at":"R5"},"seven_day":{"utilization":12,"resets_at":"R7"},"model_scoped":[{"display_name":"Fable","utilization":9,"resets_at":"R7"}],"extra_usage":{"used_credits":5,"monthly_limit":100}}'
+
+run_test "(27) default path runs the probe helper: cache gains model_scoped, no curl, no credentials read" '
+  W=$(mktemp -d) || exit 1; export HOME="$W/home"; mkdir -p "$HOME/.claude" "$W/bin";
+  printf "%s" "{\"claudeAiOauth\":{\"accessToken\":\"SECRET-TOKEN\"}}" > "$HOME/.claude/.credentials.json";
+  printf "%s\n" "#!/usr/bin/env bash" "echo curl >> \"$W/curl.log\"" "exit 22" > "$W/bin/curl"; chmod +x "$W/bin/curl";
+  printf "%s" "$PROBE_STUB_SRC" > "$W/probe.js"; export USAGE_PROBE_HELPER="$W/probe.js";
+  export PATH="$W/bin:$PATH" PROBE_OUT="$PROBE_OUT_JSON" PROBE_LOG="$W/probe.log";
+  export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; export USAGE_PRODUCER_KEYS_OUT="$W/keys.json";
+  unset USAGE_OAUTH_CMD CLAUDE_CODE_OAUTH_TOKEN;
+  printf "{}" | bash "$PRODUCER" || exit 1;
+  [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "31" ] || exit 1;
+  [ "$(jq -r ".model_scoped[0].display_name" "$CLAUDE_USAGE_CACHE")" = "Fable" ] || exit 1;
+  [ "$(jq -r ".extra_usage.used_credits" "$CLAUDE_USAGE_CACHE")" = "5" ] || exit 1;
+  [ "$(jq -r ".five_hour.used_percentage" "$HUD_USAGE_SNAPSHOT")" = "31" ] || exit 1;
+  jq -e "index(\"model_scoped.0.display_name\") != null and index(\"model_scoped.0.utilization\") != null" "$USAGE_PRODUCER_KEYS_OUT" >/dev/null || exit 1;
+  [ ! -e "$W/curl.log" ] || exit 1;
+  grep -q "SECRET-TOKEN" "$CLAUDE_USAGE_CACHE" "$HUD_USAGE_SNAPSHOT" "$USAGE_PRODUCER_KEYS_OUT" && exit 1;
+  exit 0;
+'
+
+run_test "(28) probe failure -> exit 0, WARN, cache byte-identical; backoff skips the probe; FORCE_REFRESH bypasses it" '
+  W=$(mktemp -d) || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  printf "%s" "$PROBE_STUB_SRC" > "$W/probe.js"; export USAGE_PROBE_HELPER="$W/probe.js";
+  export PROBE_OUT="$PROBE_OUT_JSON" PROBE_LOG="$W/probe.log" PROBE_FAIL=1;
+  export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; unset USAGE_OAUTH_CMD;
+  printf "%s" "{\"five_hour\":{\"utilization\":5},\"seven_day\":{\"utilization\":6},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
+  before=$(cat "$CLAUDE_USAGE_CACHE");
+  printf "{}" | bash "$PRODUCER" 2>"$W/err1" || exit 1;
+  [ "$(cat "$CLAUDE_USAGE_CACHE")" = "$before" ] || exit 1;
+  grep -q "WARN usage-cache-producer: usage fetch failed" "$W/err1" || exit 1;
+  [ "$(wc -l < "$W/probe.log")" = "1" ] || exit 1;
+  printf "{}" | bash "$PRODUCER" 2>"$W/err2" || exit 1;
+  [ "$(wc -l < "$W/probe.log")" = "1" ] || exit 1;
+  grep -q "backing off" "$W/err2" || exit 1;
+  [ "$(cat "$CLAUDE_USAGE_CACHE")" = "$before" ] || exit 1;
+  USAGE_FORCE_REFRESH=1 bash "$PRODUCER" </dev/null 2>/dev/null || exit 1;
+  [ "$(wc -l < "$W/probe.log")" = "2" ] || exit 1;
+  unset PROBE_FAIL; USAGE_FORCE_REFRESH=1 bash "$PRODUCER" </dev/null 2>/dev/null || exit 1;
+  [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "31" ] || exit 1;
+  [ ! -e "$CLAUDE_USAGE_CACHE.probe-failed" ] || exit 1;
+  exit 0;
+'
+
+run_test "(29) model_scoped survives a stdin-rates rewrite and an oauth answer without it" '
+  W=$(mktemp -d) || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; export USAGE_CACHE_TTL=0;
+  unset USAGE_OAUTH_CMD;
+  printf "%s" "{\"five_hour\":{\"utilization\":5},\"seven_day\":{\"utilization\":6},\"extra_usage\":{},\"model_scoped\":[{\"display_name\":\"Fable\",\"utilization\":9}]}" > "$CLAUDE_USAGE_CACHE";
+  printf "%s" "{\"rate_limits\":{\"five_hour\":{\"utilization\":10,\"resets_at\":\"R5\"},\"seven_day\":{\"utilization\":11,\"resets_at\":\"R7\"}}}" | bash "$PRODUCER" || exit 1;
+  [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "10" ] || exit 1;
+  [ "$(jq -r ".model_scoped[0].display_name" "$CLAUDE_USAGE_CACHE")" = "Fable" ] || exit 1;
+  stub="$W/stub.sh"; printf "%s\n" "#!/usr/bin/env bash" "echo \"{\\\"five_hour\\\":{\\\"utilization\\\":20},\\\"seven_day\\\":{\\\"utilization\\\":21}}\"" > "$stub";
+  chmod +x "$stub"; export USAGE_OAUTH_CMD="$stub" USAGE_FORCE_REFRESH=1;
+  printf "{}" | bash "$PRODUCER" || exit 1;
+  [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "20" ] || exit 1;
+  [ "$(jq -r ".model_scoped[0].display_name" "$CLAUDE_USAGE_CACHE")" = "Fable" ] || exit 1;
   exit 0;
 '
 
