@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: inside a systemd unit (INVOCATION_ID set) observe.sh finishes its ingest drain before it exits and leaves no child; outside one it still drains detached.
+# Promise: inside a systemd unit (INVOCATION_ID set) observe.sh, run the way tick.sh runs it under a 2 s group timeout, still finishes its ingest drain, outside the caller's process group and cgroup; outside a unit it still drains detached.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ "$(uname -s)" != Linux ]; then
@@ -15,42 +15,64 @@ fails=0
 ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1"; fails=$((fails + 1)); }
 
-mkdir -p "$W/tree/scripts/state" "$W/home" "$W/db/spool"
+mkdir -p "$W/tree/scripts/state" "$W/home" "$W/db/spool" "$W/shim"
 cp "$SRC" "$W/tree/scripts/state/observe.sh"
 cat >"$W/tree/scripts/state/himmel-state.mjs" <<'JS'
 import fs from 'node:fs';
-const w = process.env.OBS_FG_W;
-fs.writeFileSync(`${w}/ingest.pid`, String(process.pid));
-await new Promise((r) => setTimeout(r, 1500));
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const w = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const stat = fs.readFileSync('/proc/self/stat', 'utf8').split(') ')[1].split(' ');
+fs.writeFileSync(`${w}/ingest.pgrp`, stat[2]);
+fs.writeFileSync(`${w}/ingest.cgroup`, fs.readFileSync('/proc/self/cgroup', 'utf8'));
+await new Promise((r) => setTimeout(r, 3500));
 for (const f of fs.readdirSync(`${w}/db/spool`)) if (f.endsWith('.obs')) fs.rmSync(`${w}/db/spool/${f}`, { recursive: true, force: true });
 fs.writeFileSync(`${w}/ingest.done`, '1');
 JS
-chmod 700 "$W/db" "$W/db/spool"
+printf '#!/bin/sh\nexit 1\n' >"$W/shim/systemd-run"
+chmod 700 "$W/db" "$W/db/spool" "$W/shim/systemd-run"
 printf '1 1\n' >"$W/db/active"
 chmod 600 "$W/db/active"
 
-run_observe() {
-  rm -f "$W/ingest.pid" "$W/ingest.done"
+tick_shaped_observe() {
+  rm -f "$W/ingest.pgrp" "$W/ingest.cgroup" "$W/ingest.done"
   local mono
   mono="$(cut -d' ' -f1 /proc/uptime)"
-  env -u INVOCATION_ID ${1:+INVOCATION_ID="$1"} HOME="$W/home" HIMMEL_TMP_ROOT="$base" HIMMEL_STATE_DB_DIR="$W/db" \
-    OBS_FG_W="$W" GH_REPO=o/n \
-    bash "$W/tree/scripts/state/observe.sh" --repo-dir "$W" --read-ok 1 --limit 200 --tick-elapsed 1 --mono0 "$mono" </dev/null >/dev/null 2>&1
+  # shellcheck disable=SC2016
+  env -u INVOCATION_ID ${1:+INVOCATION_ID="$1"} ${2:+PATH="$W/shim:$PATH"} HOME="$W/home" HIMMEL_TMP_ROOT="$base" HIMMEL_STATE_DB_DIR="$W/db" GH_REPO=o/n \
+    timeout -k 1 2 bash -c 'exec bash "$1/scripts/state/observe.sh" --repo-dir "$2" --read-ok 1 --limit 200 --tick-elapsed 1 --mono0 "$3"' _ "$W/tree" "$W" "$mono" </dev/null >/dev/null 2>&1
 }
-alive() { [ -s "$W/ingest.pid" ] && kill -0 "$(cat "$W/ingest.pid")" 2>/dev/null; }
+wait_done() {
+  local n=0
+  until [ -e "$W/ingest.done" ] || [ "$n" -ge 150 ]; do
+    sleep 0.1
+    n=$((n + 1))
+  done
+  [ -e "$W/ingest.done" ]
+}
+my_pgrp="$(awk '{ sub(/^.*\) /, ""); split($0, a, " "); print a[3] }' /proc/self/stat)"
+my_cgroup="$(cat /proc/self/cgroup)"
+have_user_manager=0
+systemctl --user show-environment >/dev/null 2>&1 && have_user_manager=1
 
-run_observe test
-if [ -e "$W/ingest.done" ]; then ok "unit: the drain completed before observe.sh exited"; else bad "unit: the drain had not completed when observe.sh exited"; fi
-sleep 0.5
-if alive; then bad "unit: an ingest child survived observe.sh"; else ok "unit: no ingest child survived observe.sh"; fi
+echo "# unit, tick-shaped 2 s timeout"
+tick_shaped_observe test
+if wait_done; then ok "unit: the drain finished after the 2 s group timeout"; else bad "unit: the drain did not finish after the 2 s group timeout"; fi
+if [ -s "$W/ingest.pgrp" ] && [ "$(cat "$W/ingest.pgrp")" != "$my_pgrp" ]; then ok "unit: the drain ran outside the caller's process group"; else bad "unit: the drain shared the caller's process group"; fi
+if [ "$have_user_manager" = 1 ]; then
+  if [ -s "$W/ingest.cgroup" ] && [ "$(cat "$W/ingest.cgroup")" != "$my_cgroup" ]; then ok "unit: the drain ran outside the caller's cgroup"; else bad "unit: the drain shared the caller's cgroup"; fi
+else
+  echo "ok - unit: no user systemd manager here; the fallback case below covers this host"
+fi
 
-run_observe ""
+echo "# unit, systemd-run --user failing"
+tick_shaped_observe test shim
+if wait_done; then ok "fallback: the drain finished after the 2 s group timeout"; else bad "fallback: the drain did not finish after the 2 s group timeout"; fi
+if [ -s "$W/ingest.pgrp" ] && [ "$(cat "$W/ingest.pgrp")" != "$my_pgrp" ]; then ok "fallback: the drain ran outside the caller's process group"; else bad "fallback: the drain shared the caller's process group"; fi
+
+echo "# no unit"
+tick_shaped_observe ""
 if [ -e "$W/ingest.done" ]; then bad "no unit: the drain ran in the foreground"; else ok "no unit: observe.sh returned before the drain finished"; fi
-n=0
-until [ -e "$W/ingest.done" ] || [ "$n" -ge 100 ]; do
-  sleep 0.1
-  n=$((n + 1))
-done
-if [ -e "$W/ingest.done" ]; then ok "no unit: the detached drain still completed"; else bad "no unit: the detached drain never completed"; fi
+if wait_done; then ok "no unit: the detached drain still completed"; else bad "no unit: the detached drain never completed"; fi
 
 if [ "$fails" -eq 0 ]; then echo "PASS"; else echo "$fails failed"; exit 1; fi

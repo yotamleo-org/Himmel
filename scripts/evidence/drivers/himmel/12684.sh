@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: inside a systemd unit (INVOCATION_ID set) the state observer finishes its ingest drain before it exits and leaves no ingest process behind, while outside a unit it still drains detached.
-# not-shown: a real systemd unit and its KillMode=control-group kill, which the INVOCATION_ID variable stands in for
-# not-shown: the real ingest transaction; a stub that sleeps and records its pid stands in for it
+# evidence: inside a systemd unit (INVOCATION_ID set) the state observer, run the way tick.sh runs it under a 2 s group timeout, hands its ingest drain to its own transient user unit and the drain still finishes, while outside a unit it still drains detached with no unit.
+# not-shown: a real systemd unit, its KillMode=control-group teardown and a real user manager; a recording stand-in for the unit launcher takes their place
+# not-shown: the real ingest transaction; a stub that sleeps stands in for it
 set -u
 
 src="$PWD/scripts/state/observe.sh"
@@ -10,57 +10,72 @@ command -v node >/dev/null 2>&1 || { echo "setup: node is absent"; exit 2; }
 
 w="$(mktemp -d "${TMPDIR:?}/ev-12684.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/tree/scripts/state" "$w/home" "$w/db/spool"
+mkdir -p "$w/tree/scripts/state" "$w/home" "$w/db/spool" "$w/shim"
 cp "$src" "$w/tree/scripts/state/observe.sh"
 cli_name=himmel
 cat >"$w/tree/scripts/state/$cli_name-state.mjs" <<'JS'
 import fs from 'node:fs';
-const w = process.env.OBS_FG_W;
-fs.writeFileSync(`${w}/ingest.pid`, String(process.pid));
-await new Promise((r) => setTimeout(r, 1500));
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const w = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+await new Promise((r) => setTimeout(r, 3500));
 for (const f of fs.readdirSync(`${w}/db/spool`)) if (f.endsWith('.obs')) fs.rmSync(`${w}/db/spool/${f}`, { recursive: true, force: true });
 fs.writeFileSync(`${w}/ingest.done`, '1');
 JS
-chmod 700 "$w/db" "$w/db/spool"
+cat >"$w/shim/systemd-run" <<'SH'
+#!/bin/sh
+w="$(dirname "$(dirname "$0")")"
+printf '%s\n' "$*" | cut -c1-120 >"$w/unit.call"
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --*) shift ;;
+        *) break ;;
+    esac
+done
+setsid "$@" &
+exit 0
+SH
+chmod 700 "$w/db" "$w/db/spool" "$w/shim/systemd-run"
 printf '1 1\n' >"$w/db/active"
 chmod 600 "$w/db/active"
 
-observe() {
-    rm -f "$w/ingest.pid" "$w/ingest.done"
+tick_shaped_observe() {
+    rm -f "$w/unit.call" "$w/ingest.done"
     local mono
     mono="$(cut -d' ' -f1 /proc/uptime)"
-    env -u INVOCATION_ID ${1:+INVOCATION_ID="$1"} HOME="$w/home" HIMMEL_TMP_ROOT="$(dirname "$w")" HIMMEL_STATE_DB_DIR="$w/db" \
-        OBS_FG_W="$w" GH_REPO=o/n \
-        bash "$w/tree/scripts/state/observe.sh" --repo-dir "$w" --read-ok 1 --limit 200 --tick-elapsed 1 --mono0 "$mono" </dev/null >/dev/null 2>&1
+    # shellcheck disable=SC2016
+    env -u INVOCATION_ID ${1:+INVOCATION_ID="$1"} PATH="$w/shim:$PATH" HOME="$w/home" HIMMEL_TMP_ROOT="$(dirname "$w")" HIMMEL_STATE_DB_DIR="$w/db" GH_REPO=o/n \
+        timeout -k 1 2 bash -c 'exec bash "$1/scripts/state/observe.sh" --repo-dir "$2" --read-ok 1 --limit 200 --tick-elapsed 1 --mono0 "$3"' _ "$w/tree" "$w" "$mono" </dev/null >/dev/null 2>&1
 }
-drained() { [ -e "$w/ingest.done" ] && echo yes || echo no; }
-child() { [ -s "$w/ingest.pid" ] && kill -0 "$(cat "$w/ingest.pid")" 2>/dev/null && echo yes || echo no; }
+wait_done() {
+    local n=0
+    until [ -e "$w/ingest.done" ] || [ "$n" -ge 150 ]; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+    [ -e "$w/ingest.done" ] && echo yes || echo no
+}
+launched() { [ -s "$w/unit.call" ] && echo yes || echo no; }
 
 bad=""
-echo "== 1. observe.sh inside a unit (INVOCATION_ID set)"
-observe test
-sleep 0.5
-u_done="$(drained)"
-u_child="$(child)"
-echo "   drain finished when observe.sh exited: $u_done"
-echo "   ingest process still running: $u_child"
+echo "== 1. tick-shaped observe.sh inside a unit (INVOCATION_ID set)"
+tick_shaped_observe test
+u_unit="$(launched)"
+u_done="$(wait_done)"
+echo "   drain handed to a transient user unit: $u_unit"
+echo "   drain finished after the 2 s timeout: $u_done"
+[ "$u_unit" = yes ] || bad="$bad no-transient-unit"
 [ "$u_done" = yes ] || bad="$bad drain-unfinished-in-unit"
-[ "$u_child" = no ] || bad="$bad child-survives-in-unit"
 
 echo
-echo "== 2. observe.sh outside a unit (INVOCATION_ID unset)"
-observe ""
-o_done="$(drained)"
-echo "   drain finished when observe.sh exited: $o_done"
-n=0
-until [ -e "$w/ingest.done" ] || [ "$n" -ge 100 ]; do
-    sleep 0.1
-    n=$((n + 1))
-done
-o_late="$(drained)"
-echo "   detached drain finished afterwards: $o_late"
-[ "$o_done" = no ] || bad="$bad detached-became-foreground"
-[ "$o_late" = yes ] || bad="$bad detached-drain-lost"
+echo "== 2. tick-shaped observe.sh outside a unit (INVOCATION_ID unset)"
+tick_shaped_observe ""
+o_unit="$(launched)"
+o_done="$(wait_done)"
+echo "   drain handed to a transient user unit: $o_unit"
+echo "   detached drain finished afterwards: $o_done"
+[ "$o_unit" = no ] || bad="$bad unit-used-outside-a-unit"
+[ "$o_done" = yes ] || bad="$bad detached-drain-lost"
 
 echo
 if [ -z "$bad" ]; then
