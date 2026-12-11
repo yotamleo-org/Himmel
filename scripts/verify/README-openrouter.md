@@ -33,7 +33,9 @@ run on a free `himmel-ar` clone:
 It then powers the guest off, snapshots it, scans every file of the VM for the
 key and the token, reverts the clone and writes
 `~/.himmel/verify/<head-sha>/llm-slim-vm.json`. A marker the guest wrote must be
-visible to that scan, or the run fails.
+visible to that scan, or the run fails. The scan reads raw bytes, so it finds a
+value stored contiguously; it backs up the guarantee that the key is never sent,
+it does not replace it.
 
 By hand, for another guest:
 

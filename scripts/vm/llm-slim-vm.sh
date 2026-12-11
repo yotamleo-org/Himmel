@@ -34,18 +34,19 @@ USAGE
 
 FAMILY=all
 LIMIT=""
+LIMIT_SET=0
 BILLED=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --family) [ $# -ge 2 ] || die 2 "--family needs a value"; FAMILY="$2"; shift 2 ;;
-        --limit) [ $# -ge 2 ] || die 2 "--limit needs a number"; LIMIT="$2"; shift 2 ;;
+        --limit) [ $# -ge 2 ] || die 2 "--limit needs a number"; LIMIT="$2"; LIMIT_SET=1; shift 2 ;;
         --billed) BILLED=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die 2 "unknown argument: $1" ;;
     esac
 done
 case "$FAMILY" in claude|openai|gemini|all) ;; *) die 2 "--family must be claude, openai, gemini or all" ;; esac
-case "$LIMIT" in *[!0-9]*) die 2 "--limit must be a positive integer" ;; esac
+[ "$LIMIT_SET" -eq 0 ] || case "$LIMIT" in ''|*[!0-9]*|0*) die 2 "--limit must be a positive integer" ;; esac
 [ "$BILLED" -eq 1 ] || [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die 2 "this run bills OpenRouter: pass --billed or set HIMMEL_BILLED_OK=1"
 case "$SNAPSHOT" in *auth*) die 4 "refusing snapshot '$SNAPSHOT': an -auth- image is never a clean room" ;; esac
 
@@ -159,9 +160,12 @@ guest_cmd="$guest_cmd --proxy http://127.0.0.1:$proxy_port --out '$GUEST_TREE/ll
 printf '%s\n' "$token" | ssh "${SSH_OPTS[@]}" -o ExitOnForwardFailure=yes -R "$proxy_port:127.0.0.1:$proxy_port" \
     "$GUEST_USER@127.0.0.1" "$guest_cmd" >"$WORK/guest.out" 2>&1
 guest_rc=$?
-cat "$WORK/guest.out" >&2
 stop_proxy
-vm_ssh "cat '$GUEST_TREE/llm-slim.json'" >"$WORK/guest.json" || die "$((guest_rc ? guest_rc : 4))" "the guest wrote no artifact (runner rc $guest_rc)"
+if ! vm_ssh "cat '$GUEST_TREE/llm-slim.json'" >"$WORK/guest.json" || ! jq -e . "$WORK/guest.json" >/dev/null 2>&1; then
+    say "the guest wrote no usable artifact (runner rc $guest_rc)"
+    printf '{}\n' >"$WORK/guest.json"
+    [ "$guest_rc" -ne 0 ] || guest_rc=4
+fi
 
 vm_ssh sync || die 4 "cannot flush the guest disk"
 power_off 1 >&2 || die 4 "cannot power off $CLONE_NAME"
@@ -176,14 +180,21 @@ SLIM_SCAN_TOKEN="$token" SLIM_SCAN_CONTROL="$control" "$SECRETS_BIN" exec --requ
 scan_rc=$?
 [ -s "$WORK/residue.json" ] || die 4 "the residue scan did not run (rc $scan_rc)"
 verdict=pass
-[ "$scan_rc" -eq 0 ] || verdict=fail
+if [ "$scan_rc" -eq 0 ]; then
+    cat "$WORK/guest.out" >&2
+else
+    verdict=fail
+    printf '{}\n' >"$WORK/guest.json"
+    say "guest output withheld: the residue scan did not pass"
+fi
 
 out="$VERIFY_DIR/$HEAD_SHA/llm-slim-vm.json"
 mkdir -p "$(dirname "$out")" || die 4 "cannot create the artifact dir"
 jq --arg head "$HEAD_SHA" --arg base "$BASE_SHA" --argjson dirty "$HEAD_DIRTY" --arg vm "$CLONE_NAME" --arg snap "$SNAPSHOT" \
     --arg verdict "$verdict" --slurpfile residue "$WORK/residue.json" \
     '. + {head: $head, base: $base, head_dirty: $dirty, net: "host-proxy-over-ssh-R", vm: $vm, vm_snapshot: $snap, residue: $residue[0], secret_residue_check: $verdict}' \
-    "$WORK/guest.json" >"$out" || die 4 "cannot write $out"
+    "$WORK/guest.json" >"$out.$$" || die 4 "cannot write $out"
+mv "$out.$$" "$out" || die 4 "cannot publish $out"
 say "residue $(cat "$WORK/residue.json")"
 say "artifact $out"
 

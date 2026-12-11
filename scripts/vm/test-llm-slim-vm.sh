@@ -82,6 +82,7 @@ case "$cmd" in
         printf '%s\n' "$tok" > "$T/token"
         printf '%s\n' "$tok" | guest
         rc=$?
+        [ -z "${STUB_CRASH:-}" ] || { rm -f "$T"/guest/himmel-llm-slim/llm-slim.json; exit 1; }
         [ -z "${STUB_LEAK_TOKEN:-}" ] || printf '%s\n' "$tok" > "$T/guest/leak"
         [ -z "${STUB_LEAK_KEY:-}" ] || printf '%s\n' "$STUB_KEY" > "$T/guest/leak"
         exit "$rc" ;;
@@ -148,11 +149,21 @@ check "the lease is taken and dropped" [ "$(calls '^lease take himmel-ar-1')$(ca
 vm_run env STUB_LEAK_TOKEN=1
 check "a token left on the guest disk fails the run" rc_is 1
 check "artifact counts the token hit" residue '.residue.token_hits > 0'
+check "a failed scan keeps guest content out of the artifact" residue '(has("cases") | not) and .secret_residue_check == "fail"'
+check "a failed scan keeps guest output off the logs" bash -c '! grep -q "openrouter-slim-runner:" "$0"' "$WORK/err"
 check "a failed run still deletes the temporary snapshot" [ "$(calls 'snapshot himmel-ar-1 delete llm-slim-')" -eq 1 ]
 
 vm_run env STUB_LEAK_KEY=1
 check "a key left on the guest disk fails the run" rc_is 1
 check "artifact counts the key hit" residue '.residue.key_hits > 0'
+
+vm_run env STUB_CRASH=1
+check "a guest that wrote no artifact still gets its disk scanned and exits non-zero" rc_is 1
+check "that run records the scan and no cases" residue '.residue.control_hits > 0 and .secret_residue_check == "pass" and (has("cases") | not)'
+
+run bash "$SCRIPT" --billed --limit ''
+check "an empty --limit exits 2 before any VM work" rc_is 2
+check "the empty --limit run never touched a VM" [ ! -s "$WORK/calls" ]
 
 vm_run env STUB_NOFLUSH=1
 check "a disk scan that cannot see the control marker fails the run" rc_is 4
