@@ -108,7 +108,7 @@ pred_check() {
   out="$("$GH_READ_BIN" pr view "$pr" --json headRefOid,state,title 2>/dev/null)" || out=""  # swallow-ok: an unread PR is empty, which REFUSEs below
   live="$(jq -r '.headRefOid // ""' <<< "$out" 2>/dev/null)" || live=""  # swallow-ok: an unparsable read is empty, which REFUSEs below
   state="$(jq -r '.state // ""' <<< "$out" 2>/dev/null)" || state=""  # swallow-ok: an unparsable read is empty, which REFUSEs below
-  title="$(jq -r '.title // ""' <<< "$out" 2>/dev/null)" || title=""  # swallow-ok: an unparsable read is empty, so the title has no key
+  title="$(jq -r '.title | strings' <<< "$out" 2>/dev/null)" || title=""  # swallow-ok: an unparsable read is empty, which REFUSEs below
   [ -n "$live" ] || refuse "cannot read PR $pr's head: unknown."
   [ "$state" = OPEN ] || refuse "PR $pr is not open: nothing to GO."
   [ -n "$title" ] || refuse "cannot read PR $pr's title: its ticket keys are unknown."

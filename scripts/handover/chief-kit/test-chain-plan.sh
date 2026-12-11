@@ -378,7 +378,7 @@ nd_blocks() {
     o="$(HOME="$ND/home" HANDOVER_DIR="$ND/ho" USER_SLUG=tester NEXT_DISPATCH_MIRROR="$ND/mir/HIMMEL" NEXT_DISPATCH_GH_CMD="$ND/gh" \
         NEXT_DISPATCH_CLASSIFY_CMD="$ND/classify" NEXT_DISPATCH_JIRA_CMD="$ND/jira" NEXT_DISPATCH_JIRA_CLI="$ND/notcore/index.js" \
         NEXT_DISPATCH_GIT_DIR="$ND/git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_BODY_CACHE=off TICKET_STATUS_STATE_DIR="$ND/ts" \
-        HIMMEL_ADMISSIONS_LEDGER="$ND/ledger.jsonl" LIVE_STATUS="$1" bash "$HERE/next-dispatchable.sh" --no-classify --why 2>&1)"
+        HIMMEL_ADMISSIONS_LEDGER="$ND/ledger.jsonl" LIVE_STATUS="$1" bash "$HERE/next-dispatchable.sh" --no-classify --why 2>&1)" || { echo "unknown:rc=$?:${o:0:200}"; return; }
     case "$o" in *"# drop ${KP}-9701 blocker ${KP}-9702"*) echo open ;; *"${KP}-9701"*) echo 'done' ;; *) echo "unknown:${o:0:200}" ;; esac
 }
 for name in "Done" "done" "Closed" "Won't Do" "Won’t Do" "wont do" "Wont Fix" "Resolved" "In Public" "Duplicate" "In Review"; do

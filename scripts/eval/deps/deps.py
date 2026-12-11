@@ -8,8 +8,8 @@ The file is <ledger>/deps/<kind>-<pr or key>-<head12 or ->-<key>-<on>.json and h
 same event keeps the first file. Without --ledger-dir the directory is judge_accuracy.ledger_dir's rule with the subdir
 swapped to deps, as conflicts.py does it.
 
-Exit: 0 always, except kind override: 1 when its file cannot be written (go.sh then refuses the override).
-go-refused and found-late never change their caller's result: a failed write prints one line on stderr.
+Exit: 0, except kind override: 1 when no row records it (go.sh then refuses the override); 2 on a usage error.
+go-refused and found-late exit 0 on a failed write, with one line on stderr.
 This file is on ci-trust-paths.txt: go.sh trusts its exit code for the override. Stdlib only.
 """
 import argparse
@@ -66,7 +66,10 @@ def holds(path, data):
     except (OSError, ValueError):
         return False
     want = json.loads(data)
-    return isinstance(got, dict) and bool(got.get("why")) and all(got.get(f) == want[f] for f in ("v", "kind", "pr", "head", "key", "on"))
+    if not isinstance(got, dict) or any(got.get(f) != want[f] for f in ("v", "kind", "pr", "head", "key", "on")):
+        return False
+    why = got.get("why")
+    return want["kind"] != "override" or (isinstance(why, str) and bool(why.strip()))
 
 
 def build(a):

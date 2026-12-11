@@ -714,7 +714,7 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
             fi
         done <<< "$PRED_PAIRS"
         if [ "$PRED_OVERRIDE_SET" -eq 0 ]; then
-            echo "go: refusing the GO for PR #$PR at $SHA - the ticket has a predecessor that is not done or cannot be read (above). Finish it, or fix a wrong link, or type: go.sh --pred-override \"<reason>\" $PR $SHA. No GO written." >&2
+            echo "go: refusing the GO for PR #$PR at $SHA - the ticket has a predecessor that is not done or cannot be read (above). Finish it, or fix a wrong link, or type: go.sh --pred-override \"<reason>\" $PR $SHA (a '- -' pair means the check itself failed: fix that, an override has no pair to record). No GO written." >&2
             exit 12
         fi
         if [ "$PRED_FAILED" -ne 0 ]; then
