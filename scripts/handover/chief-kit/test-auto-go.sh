@@ -96,6 +96,7 @@ case "$*" in
         jq -n --arg s "${STUB_PR_STATE:-OPEN}" --arg h "${STUB_PR_HEAD:-$READY_STUB_HEAD}" --arg b "${STUB_PR_BASE:-main}" \
             --arg body "$(printf '%b' "${READY_STUB_BODY-}")" --arg title "${STUB_VIEW_TITLE-fix(x): [@@KP@@-1] t (#1)}" \
             '{state: $s, headRefOid: $h, baseRefName: $b, body: $body, title: $title}'; exit 0 ;;
+    "pr view "*"--json headRefOid,state,title"*) jq -c '. + {title: "chore: keyless"}' "$STUB_GC/head-$3.json" 2>/dev/null || exit 1; exit 0 ;;
     "pr view "*"--json headRefOid,state"*) cat "$STUB_GC/head-$3.json" 2>/dev/null || exit 1; exit 0 ;;  # read-sink-ok: the stub reads its own fixture dir
     "pr view "*"--json title"*)
         [ "${STUB_TITLE_NEEDS_R:-0}" = 1 ] && case "$*" in "pr view 77 -R o/r --json title"*) ;; *) echo "no git remotes found" >&2; exit 1 ;; esac
@@ -336,9 +337,9 @@ check    "clean: exactly WOULD-GO <pr> <head>" "$OUT" "WOULD-GO 77 $SHA"
 check    "clean: one audit row" "$(audit_rows)" "1"
 check    "clean: row pr/head/worker" "$(last_row | jq -r '[.pr, .head, .worker] | join(" ")')" "77 $SHA N1"
 check    "clean: row outcome would-go" "$(last_row | jq -r .outcome)" "would-go"
-check    "clean: checks 1-6 and 8 pass, in order" "$(last_row | jq -r '[.checks[] | select(.result != "no-graph") | .n] | join(",")')" "1,2,3,4,5,6,8"
+check    "clean: checks 1-6 and 8 pass, in order" "$(last_row | jq -r '[.checks[] | select(.result != "pred-at-go") | .n] | join(",")')" "1,2,3,4,5,6,8"
 check    "clean: check 5 (no judge needed) passes" "$(last_row | jq -r '.checks[] | select(.n == 5) | .result')" "pass"
-check    "clean: no --graph is check7=no-graph" "$(last_row | jq -r '.checks[] | select(.n == 7) | .result')" "no-graph"
+check    "clean: no --graph is check7=pred-at-go" "$(last_row | jq -r '.checks[] | select(.n == 7) | .result')" "pred-at-go"
 check    "clean: no GO written, so no qid, delta, go_file or bus" "$(last_row | jq -r '[.qid, .delta, .go_file, .bus] | map(tostring) | join(",")')" "null,null,null,null"
 nogo     "clean"
 run --dry-run 77 "$SHA"
@@ -497,7 +498,7 @@ check    "check 7 go-check OK is a pass" "$(last_row | jq -r '.checks[] | select
 graph_without
 run --graph "$tmp/graph.json" --dry-run 77 "$SHA"
 check    "check 7 a graph that does not list the PR: exit 0" "$RC" "0"
-check    "check 7 not listed is check7=not-in-plan" "$(last_row | jq -r '.checks[] | select(.n == 7) | .result')" "not-in-plan"
+check    "check 7 not listed is check7=pred-at-go" "$(last_row | jq -r '.checks[] | select(.n == 7) | .result')" "pred-at-go"
 printf 'not json\n' > "$tmp/graph.json"
 run --graph "$tmp/graph.json" --dry-run 77 "$SHA";  esc "check 7 unreadable graph" 7
 run --graph "$tmp/no-such-graph.json" --dry-run 77 "$SHA";  esc "check 7 missing graph file" 7
@@ -548,7 +549,7 @@ check    "A1b ordinary: audit outcome go" "$(q .outcome)" "go"
 check    "A1b ordinary: audit go_file" "$(q .go_file)" "$GOF"
 check    "A1b ordinary: audit bus" "$(q .bus)" "#7"
 check    "A1b ordinary: audit qid and delta are null" "$(q '[.qid, .delta] | map(tostring) | join(",")')" "null,null"
-check    "A1b ordinary: audit checks 1-6 and 8 pass" "$(q '[.checks[] | select(.result != "no-graph" and .result != "pass") | .n] | length')" "0"
+check    "A1b ordinary: audit checks 1-6 and 8 pass" "$(q '[.checks[] | select(.result != "pred-at-go" and .result != "pass") | .n] | length')" "0"
 check    "A1b ordinary: the signed GO record names auto-go and script" "$(grep -l -x 'model: auto-go' "$VDIR"/go-pr-77/*.md 2>/dev/null | xargs grep -l -x 'effort: script' 2>/dev/null | wc -l | tr -d ' ')" "1"
 gofresh; write_fixtures native "" '> **Completes ticket:** yes'; run 77 "$SHA"
 contains "A1b completes-ticket yes adds --jira-transition" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--jira-transition --go $GOF"
@@ -897,6 +898,22 @@ contains "A1b go.sh exit 0, GO path not last: ESCALATE auto-go 9" "$OUT" "ESCALA
 contains "A1b go.sh exit 0, GO path not last: names where a GO file may stand" "$OUT" ".locks/go/77.$SHA"
 check    "A1b go.sh exit 0, GO path not last: the GO file stands" "$(gofile)" "yes"
 contains "A1b go.sh exit 0, GO path not last: the audit row records the path" "$(q '.go_file')" ".locks/go/77.$SHA"
+
+for p6rc in 12 4; do
+    rm -f "$tmp/p6-argv.log"
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\necho "go: refusing stub exit %s" >&2\nexit %s\n' "$tmp/p6-argv.log" "$p6rc" "$p6rc" > "$FK/scripts/handover/chief-kit/go.sh"
+    gofresh
+    OUT=$(bash "$FK/scripts/handover/chief-kit/auto-go.sh" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+    check    "P6 go.sh exit $p6rc: auto-go exit 10" "$RC" "10"
+    case "$p6rc" in
+        12) contains "P6 go.sh exit 12: ESCALATE auto-go 7" "$OUT" "ESCALATE auto-go 7 "
+            contains "P6 go.sh exit 12: the escalation carries the refusal" "$OUT" "refusing stub exit 12"
+            check    "P6 go.sh exit 12: the audit row names check 7 as the failed one" "$(q '[.checks[] | select(.result == "fail") | .n] | join(",")')" "7" ;;
+        *)  contains "P6 go.sh exit $p6rc: still ESCALATE auto-go 9 (control)" "$OUT" "ESCALATE auto-go 9 " ;;
+    esac
+    lacks    "P6 go.sh exit $p6rc: auto-go never passes --pred-override" "$(cat "$tmp/p6-argv.log" 2>/dev/null)" "--pred-override"
+    contains "P6 go.sh exit $p6rc: auto-go passes --no-deliver" "$(cat "$tmp/p6-argv.log" 2>/dev/null)" "--no-deliver"
+done
 
 gofresh; mkdir -p "$(dirname "$AUDIT")"; printf 'keep\n' > "$tmp/victim.jsonl"; ln -s "$tmp/victim.jsonl" "$AUDIT"
 run --dry-run 77 "$SHA"

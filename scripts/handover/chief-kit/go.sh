@@ -9,7 +9,7 @@
 # scripts/lib/go-gate.sh). A GO binds ONE head: a push after it needs a fresh GO.
 # A himmel merge GO is also delivered to the PR's worker (below), so no second step is owed.
 #
-# Usage: go.sh [--contract yes|no] [--trust-reviewed <reviewer-id>] [--doc <chief doc>] [--no-deliver] <pr-number> <full-40-hex-head-sha>
+# Usage: go.sh [--contract yes|no] [--trust-reviewed <reviewer-id>] [--doc <chief doc>] [--no-deliver] [--pred-override "<reason>"] <pr-number> <full-40-hex-head-sha>
 #        go.sh --fix-main-red <red-run-id> <pr-number> <full-40-hex-head-sha>
 #        go.sh --repo <owner/repo> [--checkout <dir>] --trust-reviewed <judge-qid> <pr-number> <full-40-hex-head-sha>
 # Prints the written path. It is the last stdout line. Re-running overwrites (idempotent) and
@@ -134,11 +134,11 @@
 #      judge's NO-GO for the PR at or after <head> that no newest signed real GO at <head>
 #      names in a supersedes: line (go_head_nogo, read after ready-check), or a failed read of it
 #  11  could not evaluate, nothing was judged, no GO: ready-check.sh or cr-disposition.sh
-#      check exited with anything but 0 or 1 (2, 3, 96, 124, 127, 137 ...: GitHub refused
-#      or stalled, a tool is missing, a callee was cut), or a read this script made (the
-#      repo name, a --repo PR) was refused or stalled, or GO_DEADLINE cut the run before
-#      the GO was written. A rate limit or stall leaves a quota marker for the waiter.
-#      A cut AFTER the GO file is in place is exit 0: the GO stands and its path is printed.
+#      check exited with anything but 0 or 1 (2, 3, 96, 124, 127, 137 ...: GitHub refused or
+#      stalled, a tool is missing, a callee was cut), a read this script made (the repo name,
+#      a --repo PR) was refused or stalled, or GO_DEADLINE cut the run before the GO (a quota
+#      marker is left on a limit or stall). A cut AFTER the GO file is written is exit 0.
+#  12  refused: a predecessor of a PR-title ticket is not done or unreadable (--pred-override records)
 #
 # GO_DEADLINE (whole seconds, default 270, 0 = none) bounds the whole run; the script re-runs
 # itself under timeout, as ready-check.sh does.
@@ -169,7 +169,7 @@ GH_READ="$(cd "$_csg_dir/../../lib" 2>/dev/null && pwd)/gh-read.sh"  # swallow-o
 [ -f "$GH_READ" ] || GH_READ=gh
 
 usage() {
-    echo "usage: go.sh [--model <id>] [--effort <level>] [--contract yes|no] [--trust-reviewed <reviewer-id>] [--doc <chief doc>] [--no-deliver] <pr-number> <full-40-hex-head-sha>" >&2
+    echo "usage: go.sh [--model <id>] [--effort <level>] [--contract yes|no] [--trust-reviewed <reviewer-id>] [--doc <chief doc>] [--no-deliver] [--pred-override \"<reason>\"] <pr-number> <full-40-hex-head-sha>" >&2
     echo "       go.sh --fix-main-red <red-run-id> <pr-number> <full-40-hex-head-sha>" >&2
     echo "       go.sh --repo <owner/repo> [--checkout <dir>] --trust-reviewed <judge-qid> <pr-number> <full-40-hex-head-sha>" >&2
 }
@@ -196,6 +196,8 @@ CHECKOUT_SET=0
 DELIVER_DOC=""
 DELIVER_DOC_SET=0
 NO_DELIVER=0
+PRED_OVERRIDE=""
+PRED_OVERRIDE_SET=0
 while :; do
     case "${1:-}" in
         --doc)
@@ -205,6 +207,10 @@ while :; do
         --no-deliver)
             [ "$NO_DELIVER" -eq 0 ] || { usage; exit 2; }
             NO_DELIVER=1; shift ;;
+        --pred-override)
+            [ "$PRED_OVERRIDE_SET" -eq 0 ] || { usage; exit 2; }
+            PRED_OVERRIDE="${2:-}"; PRED_OVERRIDE_SET=1
+            shift 2 2>/dev/null || shift "$#" ;;
         --model)
             [ "$GO_MODEL_SET" -eq 0 ] || { usage; exit 2; }
             GO_MODEL="${2:-}"; GO_MODEL_SET=1
@@ -253,6 +259,13 @@ if { [ "$DELIVER_DOC_SET" -eq 1 ] || [ "$NO_DELIVER" -eq 1 ]; } && { [ "$FORK_SE
     usage
     echo "go: --doc and --no-deliver belong to a himmel merge GO and cannot be combined with --repo or --fix-main-red" >&2
     exit 2
+fi
+if [ "$PRED_OVERRIDE_SET" -eq 1 ]; then
+    if [ -z "${PRED_OVERRIDE//[[:space:]]/}" ] || [ "$NO_DELIVER" -eq 1 ] || [ "$FORK_SET" -eq 1 ] || [ "$FIX_SET" -eq 1 ]; then
+        usage
+        echo "go: --pred-override needs a reason and belongs to a himmel merge GO that delivers: it cannot be combined with --no-deliver, --repo or --fix-main-red" >&2
+        exit 2
+    fi
 fi
 if [ "$CONTRACT_SET" -eq 1 ]; then
     case "$CONTRACT" in
@@ -668,6 +681,47 @@ if [ "$FIX_SET" -eq 0 ]; then
     if ! WHY=$(go_head_nogo "$ROOT/$HSCOPE/verdicts" "$PR" "$GITDIR" "$SHA" "$HSCOPE"); then
         echo "go: refusing the GO for PR #$PR at $SHA - $WHY. No GO written." >&2
         exit 10
+    fi
+fi
+
+if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
+    PRED_CHECK="${GO_PRED_CHECK:-$HERE/chain-plan-core.sh}"
+    PRED_RC=0 PRED_OUT=""
+    if [ -f "$PRED_CHECK" ]; then
+        PRED_OUT=$(cd "$GATE_DIR" && bash "$PRED_CHECK" --pred-check "$PR" 2>&1) || PRED_RC=$?
+    else
+        PRED_RC=1
+        PRED_OUT="go: cannot find $PRED_CHECK (the predecessor check)"
+    fi
+    if [ "$PRED_RC" -ne 0 ]; then
+        PRED_PAIRS=$(printf '%s\n' "$PRED_OUT" | grep -E '^REFUSE-PAIR [^ ]+ [^ ]+ (open|unreadable)$') || PRED_PAIRS=""  # swallow-ok: no pair line is the synthesised unreadable pair on the next line
+        [ -n "$PRED_PAIRS" ] || { PRED_PAIRS="REFUSE-PAIR - - unreadable"; PRED_OUT="$PRED_OUT"$'\n'"$PRED_PAIRS"; }
+        printf '%s\n' "$PRED_OUT" >&2
+        _go_pred_event() {
+            if [ -n "${GO_DEPS_CMD:-}" ]; then
+                "$GO_DEPS_CMD" event "$@"
+            else
+                python3 -I "$HERE/../../eval/deps/deps.py" event "$@"
+            fi
+        }
+        PRED_FAILED=0
+        while read -r _pw PRED_KEY PRED_ON PRED_WHY; do
+            [ "$_pw" = REFUSE-PAIR ] || continue
+            if [ "$PRED_OVERRIDE_SET" -eq 1 ]; then
+                _go_pred_event --kind override --pr "$PR" --head "$SHA" --key "$PRED_KEY" --on "$PRED_ON" --why "$PRED_OVERRIDE" >&2 || PRED_FAILED=1
+            else
+                _go_pred_event --kind go-refused --pr "$PR" --head "$SHA" --key "$PRED_KEY" --on "$PRED_ON" --why "$PRED_WHY" >&2 || true  # swallow-ok: a failed go-refused row never changes the refusal
+            fi
+        done <<< "$PRED_PAIRS"
+        if [ "$PRED_OVERRIDE_SET" -eq 0 ]; then
+            echo "go: refusing the GO for PR #$PR at $SHA - the ticket has a predecessor that is not done or cannot be read (above). Finish it, or fix a wrong link, or type: go.sh --pred-override \"<reason>\" $PR $SHA (a '- -' pair means the check itself failed: fix that, an override has no pair to record). No GO written." >&2
+            exit 12
+        fi
+        if [ "$PRED_FAILED" -ne 0 ]; then
+            echo "go: refusing the override for PR #$PR at $SHA - an override row could not be written (above), so the override would leave no record. No GO written." >&2
+            exit 12
+        fi
+        echo "go: note - PR #$PR's predecessor refusal (above) is overridden: \"$PRED_OVERRIDE\"; an override row is written for each pair" >&2
     fi
 fi
 

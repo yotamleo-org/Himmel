@@ -15,7 +15,7 @@
     "seam_env_vars": ["ARMAUTOMERGE", "MERGE_ON_GREEN_LOG", "HIMMEL_CONSOLE_LEG", "HANDOVER_DIR", "HIMMEL_REPO", "MERGE_STATIC_RECHECK", "HIMMEL_POLICY_FOLLOWS_HOME"]
   },
   "scripts/handover/chief-kit/go.sh": {
-    "seam_env_vars": ["HIMMEL_CONSOLE_LEG", "HIMMEL_REPO", "GO_DELIVER_BUS", "GO_DELIVER_CENSUS"]
+    "seam_env_vars": ["HIMMEL_CONSOLE_LEG", "HIMMEL_REPO", "GO_DELIVER_BUS", "GO_DELIVER_CENSUS", "GO_PRED_CHECK", "GO_DEPS_CMD", "CHAIN_PLAN_JIRA_CMD"]
   },
   "scripts/handover/chief-kit/worker-token.sh": {
     "seam_env_vars": ["HIMMEL_CONSOLE_LEG", "HIMMEL_CONSOLE_RELAY"]
