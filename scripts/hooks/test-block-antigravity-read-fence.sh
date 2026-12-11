@@ -394,6 +394,16 @@ assert_deny "D3 cd into a backslash-escaped dir with a space then cat a symlink 
     "$(mk_bash 'cd sp\ ace && cat to_gemini.json' "$WT_ROOT")" "$WT_ENV"
 assert_deny "D3 git -C a quoted dir with a space then naming a symlink denied" "space" \
     "$(mk_bash 'git -C "sp ace" diff --no-index /dev/null to_gemini.json' "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd into a partly quoted dir with a space then cat a symlink denied" "directory change" \
+    "$(mk_bash 'cd ./"sp ace" && cat to_gemini.json' "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd into a globbed dir then cat a symlink denied" "directory change" \
+    "$(mk_bash 'cd sr? && cat to_gemini.json' "$WT_ROOT")" "$WT_ENV"
+# shellcheck disable=SC2016
+BACKTICK_CD='cd `echo src` && cat to_gemini.json'
+assert_deny "D3 cd into a command substitution then cat a symlink denied" "directory change" \
+    "$(mk_bash "$BACKTICK_CD" "$WT_ROOT")" "$WT_ENV"
+assert_allow "D3 control: cd into a quoted plain dir allowed" \
+    "$(mk_bash 'cd "src" && cat a.txt' "$WT_ROOT")" "$WT_ENV"
 assert_allow "D3 control: cd into a subdir then cat a plain file allowed" \
     "$(mk_bash "cd src && cat a.txt" "$WT_ROOT")" "$WT_ENV"
 assert_allow "D3 control: git -C a subdir status allowed" \
