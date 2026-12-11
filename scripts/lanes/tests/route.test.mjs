@@ -1294,8 +1294,6 @@ function repoCopy(fenceBody) {
   cpSync(join(REPO, 'scripts', 'lanes'), join(dir, 'scripts', 'lanes'), { recursive: true, filter: (s) => !/\/(bench|srt-poc|tests)$/.test(s) });
   mkdirSync(join(dir, 'scripts', 'guardrails'), { recursive: true });
   for (const f of ['egress-matrix-eval.mjs', 'egress-matrix.json', 'agent-model-policy.json']) cpSync(join(REPO, 'scripts', 'guardrails', f), join(dir, 'scripts', 'guardrails', f));
-  mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true });
-  cpSync(join(REPO, 'scripts', 'lib', 'dir-lock.mjs'), join(dir, 'scripts', 'lib', 'dir-lock.mjs'));
   cpSync(join(REPO, 'scripts', 'hooks'), join(dir, 'scripts', 'hooks'), { recursive: true, filter: (s) => !/test-|\.sh$|\.json$/.test(s.split('/').at(-1)) });
   if (fenceBody !== undefined) {
     writeFileSync(join(dir, 'scripts', 'guardrails', 'graphify-fence.sh'), fenceBody, { mode: 0o755 });

@@ -14,7 +14,6 @@ import { buildCtx, loadRegistry, resolveLanes, runBankStatus } from './resolve.m
 import { loadTrust } from './cloud-route.mjs';
 import { gitClean } from './git-clean.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
-import { withDirLock } from '../lib/dir-lock.mjs';
 
 const { resolveBash } = createRequire(import.meta.url)('../hooks/run-hook-with-bash.js');
 
@@ -1238,7 +1237,11 @@ function writeLedger(path, rows) {
 function underSpareLock(path, snapshot, ask, who, run) {
   if (snapshot?.spare?.value !== 'yes') return run(snapshot);
   const off = () => run({ ...snapshot, spare: undefined });
-  try { mkdirSync(dirname(path), { recursive: true }); } catch { return off(); }
+  let withDirLock;
+  try {
+    ({ withDirLock } = createRequire(import.meta.url)('../lib/dir-lock.mjs'));
+    mkdirSync(dirname(path), { recursive: true });
+  } catch { return off(); }
   try {
     return withDirLock(`${path}.spare.lock`, { waitMs: 5000, crashAfterS: 30 }, () => {
       let rows;
