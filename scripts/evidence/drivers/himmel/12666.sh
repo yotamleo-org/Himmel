@@ -6,7 +6,7 @@ set -u
 
 WORK="$(mktemp -d "${TMPDIR:?}/ev-12666.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf -- "$WORK"' EXIT
-g() { git -c user.name=t -c user.email=t@example.invalid -c protocol.file.allow=always "$@"; }
+g() { git -c user.name=t -c user.email=evidence -c protocol.file.allow=always "$@"; }
 
 g init -q "$WORK/origin"
 g -C "$WORK/origin" config uploadpack.allowAnySHA1InWant true
