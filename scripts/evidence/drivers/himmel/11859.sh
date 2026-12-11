@@ -32,10 +32,11 @@ run_case() {
     git init -q --bare "$w/$1-origin.git"
     git -C "$fork" remote add origin "$w/$1-origin.git"
     git -C "$fork" -c core.hooksPath=/dev/null push -q origin HEAD:refs/heads/main
-    printf 'ok\n' >"$fork/.himmel-build-ok"
+    stamp="$(QMD_FORK_DIR="$fork" _qmd_build_stamp)"
+    printf 'ok\n' >"$stamp"
     (
         prov_begin --writer install.sh -- "ev-$1" >/dev/null
-        prov_record create file "$fork/.himmel-build-ok" --pre-absent --post-file "$fork/.himmel-build-ok" \
+        prov_record create file "$stamp" --pre-absent --post-file "$stamp" \
             --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
         prov_end ok >/dev/null
     )
