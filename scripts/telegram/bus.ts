@@ -30,7 +30,7 @@ export async function openChainFile(file: string, flags: number) {
 }
 
 export function flockEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return { ...env, PATH: `${env.PATH ?? ""}:${fileURLToPath(new URL("../lib/flock-fallback", import.meta.url))}` };
+  return { ...env, PATH: `${env.PATH || "/usr/bin:/bin"}:${fileURLToPath(new URL("../lib/flock-fallback", import.meta.url))}` };
 }
 
 export async function withChainLock<T>(lockFile: string, action: () => Promise<T>): Promise<T> {

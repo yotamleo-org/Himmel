@@ -43,6 +43,7 @@ check '-w gives up while the lock stays held' 1 "$(take -x -w 0.3)"
 check 'the command form is refused too' 1 "$(PATH="$T/bin" bash -c '. "$1" && himmel_flock -n "$2" true' _ "$HERE/flock.sh" "$T/lock" 2>/dev/null; echo $?)"
 drop
 check 'a killed holder releases the lock' 0 "$(take -n)"
+check 'a lock call prints nothing' '' "$(PATH="$T/bin" bash -c '. "$1" && himmel_flock -n "$2" bash -c :' _ "$HERE/flock.sh" "$T/quiet.lock" 2>&1)"
 check 'the command form returns the command status' 7 "$(PATH="$T/bin" bash -c '. "$1" && himmel_flock -n "$2" bash -c "exit 7"' _ "$HERE/flock.sh" "$T/lock" 2>/dev/null; echo $?)"
 
 if [ -n "$(type -P flock)" ]; then

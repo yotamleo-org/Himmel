@@ -26,6 +26,7 @@ ic_setup() {
         : > "$a/scripts/handover/chief-kit/go.sh"
         if [ "${IC_NOLIB:-0}" != 1 ]; then
             for w in interaction-call himmel-tmp timeout-bin handover-path flock; do cp "$SCRIPT_DIR/../lib/$w.sh" "$a/scripts/lib/$w.sh" || return 1; done
+            cp -r "$SCRIPT_DIR/../lib/flock-fallback" "$a/scripts/lib/" || return 1
         else
             rm -f "$a/scripts/lib/interaction-call.sh"
         fi

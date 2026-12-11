@@ -323,6 +323,7 @@ mkdir -p "$LIBTREE/scripts/handover/chief-kit" "$LIBTREE/scripts/lib"
 mkdir -p "$LIBTREE/scripts/cr"
 cp "$SCRIPT" "$LIBTREE/scripts/handover/chief-kit/auto-go.sh"
 cp "$HERE/../../lib/go-gate.sh" "$HERE/../../lib/handover-path.sh" "$HERE/../../lib/chokepoint-seam-guard.sh" "$HERE/../../lib/flock.sh" "$LIBTREE/scripts/lib/"
+cp -r "$HERE/../../lib/flock-fallback" "$LIBTREE/scripts/lib/"
 cp "$HERE/../../cr/anchor-handoff.sh" "$LIBTREE/scripts/cr/"
 OUT=$(bash "$LIBTREE/scripts/handover/chief-kit/auto-go.sh" --doc "$CHIEF" --fleet "$FLEET" --worker N1 --dry-run 77 "$SHA" 2>&1); RC=$?
 check    "no git-clean.sh: exit 1" "$RC" "1"

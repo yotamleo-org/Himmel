@@ -3,6 +3,7 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 CT="$HERE/chief-target.sh"
+. "$HERE/../../lib/flock.sh" || exit 1
 T="$(mktemp -d -t chief-target-test.XXXXXX)" || exit 1
 HOLDERS=""
 cleanup() { for p in $HOLDERS; do kill "$p" 2>/dev/null; done; rm -rf "$T"; }
@@ -22,7 +23,7 @@ threads '[{"threadId":"thr-a","state":"running"},{"threadId":"thr-b","state":"wa
 run() { if [ "${1:-}" = env ]; then "$@"; else bash "$CT" "$@"; fi >"$T/out" 2>"$T/err"; echo $?; }
 expect() { local want="$1" label="$2"; shift 2; local got; got="$(run "$@")"; if [ "$got" = "$want" ]; then ok "$label"; else bad "$label (want $want, got $got: $(cat "$T/err"))"; fi; }
 field() { jq -r "$1" "$F" 2>/dev/null; }
-hold_lock() { ( exec 9>>"$1.wait.lock"; flock -n 9 || exit 1; sleep 60 ) & HOLD_PID=$!; HOLDERS="$HOLDERS $HOLD_PID"; sleep 0.3; }
+hold_lock() { ( exec 9>>"$1.wait.lock"; himmel_flock -n 9 || exit 1; sleep 60 ) & HOLD_PID=$!; HOLDERS="$HOLDERS $HOLD_PID"; sleep 0.3; }
 release_lock() { kill "$HOLD_PID" 2>/dev/null; wait "$HOLD_PID" 2>/dev/null; sleep 0.1; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 

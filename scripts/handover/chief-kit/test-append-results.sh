@@ -249,6 +249,7 @@ anc13="$tmp/anchor13"
 mkdir -p "$anc13/scripts/handover/chief-kit" "$anc13/scripts/lib" "$anc13/marketplace/plugins/himmel-bus/bin"
 for f13 in append-results.sh bucket-gitleaks.sh worker-doc-lock.sh; do cp "$HERE/$f13" "$anc13/scripts/handover/chief-kit/$f13"; done
 cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/jira-cli-path.sh" "$HERE/../../lib/flock.sh" "$anc13/scripts/lib/"
+cp -r "$HERE/../../lib/flock-fallback" "$anc13/scripts/lib/"
 # shellcheck disable=SC2016  # $2 expands in the stub, not here
 printf '#!/bin/sh\necho "adopted: legx chief CON-A-chief -> $2"\n' > "$anc13/marketplace/plugins/himmel-bus/bin/bus"
 chmod +x "$anc13/marketplace/plugins/himmel-bus/bin/bus"
@@ -292,6 +293,7 @@ check "14: with a Chief Rulings section after Results the bullet lands at its en
 
 mkdir -p "$tmp/sep/co/scripts/lib" "$tmp/sep/meta"
 cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/jira-cli-path.sh" "$HERE/../../lib/flock.sh" "$tmp/sep/co/scripts/lib/"
+cp -r "$HERE/../../lib/flock-fallback" "$tmp/sep/co/scripts/lib/"
 git init -q --separate-git-dir "$tmp/sep/meta/gitdir" "$tmp/sep/co"
 check "14: the separate-git-dir fixture was built" "$([ -f "$tmp/sep/co/.git" ] && [ -d "$tmp/sep/meta/gitdir" ] && echo built)" built
 # shellcheck disable=SC2016  # $1 expands in the child shell

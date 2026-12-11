@@ -22,6 +22,7 @@ co="$W/checkout"
 mkdir -p "$co/scripts/config-ui" "$co/scripts/lib" "$co/scripts/handover/chief-kit"
 cp "$REPO/scripts/config-ui/workers.sh" "$co/scripts/config-ui/workers.sh"
 for f in load-dotenv.sh handover-path.sh worker-tail-status.sh worker-identity.sh prim.sh canon-path.sh flock.sh; do cp "$REPO/scripts/lib/$f" "$co/scripts/lib/$f"; done
+cp -r "$REPO/scripts/lib/flock-fallback" "$co/scripts/lib/"
 cp "$REPO/scripts/handover/chief-kit/fleet-manifest.sh" "$co/scripts/handover/chief-kit/fleet-manifest.sh"
 git -C "$co" init -q
 WORKERS="$co/scripts/config-ui/workers.sh"

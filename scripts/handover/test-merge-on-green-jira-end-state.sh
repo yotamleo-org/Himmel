@@ -114,6 +114,7 @@ install_status_funnel() {
         flock.sh gh-read.sh gh-quota.sh gh-graphql-budget.sh load-dotenv.sh fleet_runtime.py; do
         cp "$REPLAY_TREE/scripts/lib/$f" "$tmp/scripts/lib/$f"
     done
+    cp -r "$REPLAY_TREE/scripts/lib/flock-fallback" "$tmp/scripts/lib/"
     cp "$REPLAY_TREE/scripts/handover/chief-kit/worker-jira-status.sh" "$tmp/scripts/handover/chief-kit/worker-jira-status.sh"
     mkdir -p "$tmp/derive" "$tmp/dbin" "$tmp/ts"
     printf '[]\n' > "$tmp/derive/prs.json"

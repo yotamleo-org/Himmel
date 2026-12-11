@@ -45,7 +45,7 @@ until (flock($fh, $mode)) {
     sleep 0.05;
 }
 if (@ARGV) {
-    exec { $ARGV[0] } @ARGV;
+    { exec { $ARGV[0] } @ARGV; }
     print STDERR "flock: $ARGV[0]: $!\n";
     exit 127;
 }
