@@ -127,161 +127,19 @@ Each line is a clip identifier RELATIVE to `Clippings/` without extension (e.g. 
 
 ### Phase 2 — Scan eligible clips
 
-Enumerate inbox clips (top of `Clippings/`, with the standard exclusions). A clip is **eligible** when ALL hold:
-1. Frontmatter has `^harvested_at:[[:space:]]*\S` (Stage 1 done).
-2. Frontmatter has `^processed:[[:space:]]*true[[:space:]]*$` (Stage 2 done).
-3. Its identifier (relative-path-no-ext) OR its basename is present in `/tmp/archive-synth-refs.txt` (Stage 3 evidence).
-
-Skip + log `⊘ … (not-eligible): <which condition failed>` for any clip missing one. Sort eligible clips by `date_clipped` ascending. Apply `--limit N`.
-
-If zero eligible: still run Phase 5, report `archive-clips: 0 graduated …`.
-
-**Mid-pipeline exclusion (so a clip owing Phase 8 cannot graduate around it).** A top-level clip whose frontmatter
-has `evidence_pending: true` is mid-pipeline — it owes `/triage-clips` a
-Phase-8 completion, and that command's Phase-8 debt drain owns it.
-
-**Read these markers frontmatter-scoped, never with a whole-file grep.** Use
-the same `fm_true` predicate `/triage-clips` defines (leading, properly closed
-`---` block; delimiters matched as `/^---[[:space:]]*$/` so CRLF clips are not
-misread). Clip bodies are harvested from external pages, and both markers this
-section keys on are control state: a body-forged `evidence_pending: true` would
-bar a clip from graduating forever and forge a Stuck-in-inbox entry, while a
-body-forged `processed: true` would let an untriaged clip satisfy condition 2.
-That is the same trust boundary this change closes on the triage side — a rule
-enforced in only one of the two commands leaves the hole reachable through the
-other. It is NOT
-eligible regardless of the three conditions above, and it MUST NOT enter
-Phase 3 dedup: a dedup-skip would collide with the drain (the drain would
-move the clip to `_evidence/` and the next `_deferred.md` regeneration would
-silently drop its Duplicates entry — the two intents must never share a
-clip). Log `⊘ … (stuck): evidence_pending — owes Phase 8, triage owns it`
-and record it for Phase 5's Stuck-in-inbox list.
-
-**Stuck-in-inbox tracking.** Under the 3-state model (the evidence pool, filled by triage)
-every `processed: true` clip should already be living in `Clippings/_evidence/`
-— a top-level survivor of THIS scan that satisfies conditions 1+2 but fails
-ONLY condition 3 (`harvested_at` + `processed: true`, not synthesis-cited) is
-therefore not "waiting its turn" — it is a clip whose move to `_evidence/`
-never completed. With `evidence_pending: true` present, `/triage-clips`' debt
-drain will sweep it; WITHOUT the marker it is a legacy clip (triaged before
-the marker existed) that is deliberately NOT auto-drained and needs a manual
-Phase 8. Log each as `⊘ … (stuck): …` (not `(not-eligible)`) and record every such clip (basename, `triaged_at`, current
-`ig_media_pending` value, current `evidence_pending` value) for Phase 5 —
-this is what stops the deadlock from being silent.
+**Read on demand:** After Phase 1, to decide which clips are eligible, which are mid-pipeline or stuck, and what to log for each. Read `<plugin>/references/archive-clips/phase-2-eligibility.md` (`<plugin>` is this runbook's plugin root, `marketplace/plugins/obsidian-triage`) in full and follow it exactly as if it were inlined here; do not work from memory of it.
 
 ### Phase 3 — Dedup (before any move)
 
-Build a canonical-URL index of clips ALREADY archived:
-```bash
-grep -rhoE '^harvest_url_canonical:[[:space:]]*\S.*' "<vault>/Clippings/_done/" 2>/dev/null \
-  | sed -E 's/^harvest_url_canonical:[[:space:]]*//; s/^"//; s/"$//' | sort -u > /tmp/archive-done-urls.txt
-```
-(The `s/^"//; s/"$//` strips surrounding quotes so a quoted `harvest_url_canonical: "https://…"` in one clip still string-matches an unquoted value in another — normalize both the index AND each eligible clip's value the same way before comparing.)
-
-For each eligible clip, read its `harvest_url_canonical:` (normalized as above). Then:
-> **Title fallback is opt-out, not default.** If `harvest_url_canonical:` is absent, do NOT silently fall back to `title:` — two genuinely different clips can share a generic title (e.g. a repo/page both titled "GitHub") and would be wrongly deduped (declined graduation, stuck in inbox). Instead, when the canonical URL is missing, treat the clip as **not a dedup candidate** (graduate it normally) and note it in `_deferred.md` § Duplicates as "unverifiable-dedup: no canonical URL". Dedup acts ONLY on an exact canonical-URL match.
-- **Already archived:** canonical URL ∈ `/tmp/archive-done-urls.txt` → it is a duplicate of an already-graduated clip. Do NOT move (avoid two copies). Log `⊘ … (dedup): canonical URL matches [[Clippings/_done/<…>]]; left in inbox for operator`. Record it in `_deferred.md` § Duplicates.
-- **Sibling dup in this batch:** two eligible clips share a canonical URL → keep the one with the EARLIER `date_clipped` as canonical (graduate it normally), and dedup-skip the rest with `⊘ … (dedup): canonical URL matches sibling <[[name]]> in batch; left in inbox`.
-
-Dedup NEVER deletes a clip. It only declines to move duplicates, surfacing them for operator review.
+**Read on demand:** After Phase 2, before any move. Read `<plugin>/references/archive-clips/phase-3-dedup.md` (`<plugin>` is this runbook's plugin root, `marketplace/plugins/obsidian-triage`) in full and follow it exactly as if it were inlined here; do not work from memory of it.
 
 ### Phase 4 — Graduate (move + link-rewrite, atomic per clip)
 
-For each non-deduped eligible clip, in order. The sequence is atomic — on ANY failure, restore the clip to its inbox path and undo partial link edits, then log `✗ … failed (<phase>): …; reverted`.
-
-1. **Compute destination.** `<YYYY-MM>` = first 7 chars of the clip's `date_clipped` (fallback: `harvested_at`; final fallback: `$TODAY`'s month). Dest = `<vault>/Clippings/_done/<YYYY-MM>/<basename>`. `mkdir -p` the month dir.
-2. **Collision check.** If dest exists: compare content. Identical → treat as already-graduated (skip, log dedup). Differs → `⊘ … (collision): <dest> exists and differs; left in inbox`, skip.
-3. **Enumerate inbound link forms (BEFORE moving).** The old identifier `<OLD>` is the clip's current path relative to `Clippings/` without `.md` (e.g. `@karpathy – 2026-05-25T031232+0200` or `2026-05/@foo – …`). **Clip identifiers routinely contain regex metacharacters (`+`, `(`, `.`, `?`, spaces) — so ALL matching in steps 3, 5, 6 is LITERAL (fixed-string), NEVER regex.** A regex engine reads the `+` in `…031232+0200` as a quantifier and silently fails to match (or matches the wrong span). There are exactly SIX inbound forms — three boundary characters right after `<OLD>`, each in a plain and a `.md`-suffixed variant (the same `sixForms()` set `/triage-clips` Phase 8 uses):
-   - `[[Clippings/<OLD>]]`  — plain link (this also covers the daily-note backref `(from [[Clippings/<OLD>]])`)
-   - `[[Clippings/<OLD>|`   — aliased link (alias text + `]]` tail follow)
-   - `[[Clippings/<OLD>#`   — heading link (`#heading` + `]]` tail follow)
-   - `[[Clippings/<OLD>.md]]`, `[[Clippings/<OLD>.md|`, `[[Clippings/<OLD>.md#` — the same three written WITH the extension, which is how `_synthesis/` pages routinely cite clips.
-   Find the notes containing ANY of the six with **fixed-string** grep (`-F`, never `-E`):
-   ```bash
-   grep -rlF \
-     -e "[[Clippings/<OLD>]]"    -e "[[Clippings/<OLD>|"    -e "[[Clippings/<OLD>#" \
-     -e "[[Clippings/<OLD>.md]]" -e "[[Clippings/<OLD>.md|" -e "[[Clippings/<OLD>.md#" \
-     "<vault>" --include='*.md' 2>/dev/null
-   ```
-   Listing explicit boundary forms is what stops a `<OLD>=foo` move from touching `[[Clippings/foobar]]` — `foobar` matches none of them. The plain `]]` form never matches `.md]]` (the boundary char after `<OLD>` differs), so the six do not collide. Count total occurrences as `{L}`.
-   **The `.md` collision is SYMMETRIC — check both directions, refuse, don't guess.** `[[Clippings/foo.md]]` is simultaneously the plain link of a clip literally named `foo.md` (file `foo.md.md`) and the `.md`-suffixed form of a clip named `foo`. Whichever of the two you are processing, rewriting that link may retarget the OTHER one's citation. Both checks below verify the ACTUAL colliding sibling exists — `<OLD>` merely ending in `.md` is not itself ambiguous when no `foo` sibling is present to collide with, and blocking on the string shape alone would strand every legitimate `foo.md.md` clip with no colliding sibling forever:
-   - `<OLD>` ends in `.md` AND a sibling clip named `<OLD>` with that trailing `.md` stripped exists — i.e. the file `<vault>/Clippings/<OLD minus trailing .md>.md` is present (this clip is the `foo.md` one, and the sibling `foo` owns the colliding link), **or**
-   - a sibling clip named `<OLD>.md` exists — i.e. the file `<vault>/Clippings/<OLD>.md.md` is present (this clip is the `foo` one, and the sibling owns the colliding link).
-
-   In either case skip the clip and log `⊘ … (ambiguous-id): [[Clippings/<OLD>.md]] is claimed by two clips; six-form rewrite cannot disambiguate — rename one of them`. It stays in the inbox and is reported, which is the correct outcome for an identifier the scheme genuinely cannot resolve. **The same guard is required in `/triage-clips` Phase 8**, which uses the identical six-form set — a rule enforced in only one of the two movers leaves the collision fully reachable through the other.
-
-   **Why six and not three (a `.md`-cited link once dangled after graduation).** Phase 1 normalises the `.md` suffix out of the citation index, so a clip cited ONLY as `[[Clippings/foo.md]]` is eligible to graduate. A three-form enumerate+rewrite+verify never looks at that citation: the clip moves to `_done/`, the verify returns zero because it searched for links that were never there, and the synthesis citation is left silently dangling. Enumerate, rewrite and verify must all use the SAME six forms, or "verified clean" means only "clean of the forms we bothered to look for".
-   **Basename-only links** `[[<OLD-basename>]]` (WITHOUT the `Clippings/` prefix) are deliberately NOT in this set and are NOT rewritten — Obsidian resolves them by the clip's (unique, timestamped) basename, so they keep resolving after the move. See the basename note in Phase 1.
-   **The clip's OWN body is among the step-3 hits.** `/triage-clips` Phase 6 appends a `## Promotion candidate` section to every clip it marks `processed: true` (it skips clips of unknown `type:` — those never get the section, but they also never reach this command since they lack `processed: true`). That section's bi-temporal-anchor bullet contains a literal backticked wikilink — `` `derived_from: [[Clippings/<OLD>]]` `` — as example text for a future promoted note (it is NOT a frontmatter field on the clip). The step-3 fixed-string grep matches that `[[Clippings/<OLD>]]` inside the clip's own body, so the clip returns as one of its own inbound hits. This self-ref must be rewritten too — but at the clip's NEW location after the move, NOT its old inbox path (which no longer exists). See step 5.
-4. **Move the file** (`mv` via Bash, NEVER delete+recreate): `mv "<vault>/Clippings/<OLD>.md" "<dest>.md"`.
-5. **Rewrite inbound links — LITERAL replacement only.** New identifier `<NEW>` = `_done/<YYYY-MM>/<basename>`. In each note from step 3, replace these six EXACT literal strings. Plain forms map to the no-`.md` target; `.md` forms keep the `.md`. Use the `Edit` tool with literal old/new strings, or a fixed-string replace such as bash `${content//"<literal-old>"/"<literal-new>"}`. **Do NOT use `sed`/`sed -E` or any regex tool — clip names break it (see step 3).**
-   - `[[Clippings/<OLD>]]`     →  `[[Clippings/<NEW>]]`
-   - `[[Clippings/<OLD>|`      →  `[[Clippings/<NEW>|`
-   - `[[Clippings/<OLD>#`      →  `[[Clippings/<NEW>#`
-   - `[[Clippings/<OLD>.md]]`  →  `[[Clippings/<NEW>.md]]`
-   - `[[Clippings/<OLD>.md|`   →  `[[Clippings/<NEW>.md|`
-   - `[[Clippings/<OLD>.md#`   →  `[[Clippings/<NEW>.md#`
-   Each replacement preserves whatever `|alias` / `#heading` / `]]` tail followed the boundary, and never touches a prefix-sibling clip.
-   **Self-ref remap.** The clip's OWN file is one of the step-3 notes (its Promotion-candidate bullet's backticked `[[Clippings/<OLD>]]`; see step 3), but step 4 just moved it from `<vault>/Clippings/<OLD>.md` to `<dest>.md`. Apply the SAME six literal replacements to the moved clip at its **new** path `<dest>.md` — the backticked `[[Clippings/<OLD>]]` becomes `[[Clippings/<NEW>]]`, a valid self-link into `_done/`. Do NOT try to edit the clip at its old inbox path (gone). This is why the whole-vault verify in step 6 must see zero `[[Clippings/<OLD>]]` survivors: leaving the moved clip's own body un-remapped is a guaranteed false-positive revert.
-6. **Verify (LITERAL, boundary-complete).** Re-scan with the SAME six fixed-string forms:
-   ```bash
-   grep -rlF \
-     -e "[[Clippings/<OLD>]]"    -e "[[Clippings/<OLD>|"    -e "[[Clippings/<OLD>#" \
-     -e "[[Clippings/<OLD>.md]]" -e "[[Clippings/<OLD>.md|" -e "[[Clippings/<OLD>.md#" \
-     "<vault>" --include='*.md' 2>/dev/null
-   ```
-   MUST return zero matches. Because step 6 uses the identical six forms as step 5, it cannot report clean while an alias, heading, or `.md`-suffixed occurrence survives. If any remain, REVERT (move the file back + undo the link edits) and log `✗ … failed (link-rewrite): <N> stale links remained; reverted`.
-7. **Record** in the state file (Phase 6).
-
-The moved clip's body is unchanged except its path AND the self-ref remap in step 5 (its backticked `[[Clippings/<OLD>]]` → `[[Clippings/<NEW>]]` rewrite). Do NOT add any OTHER markers inside it — graduation is recorded by location + the state file.
+**Read on demand:** For each non-deduped eligible clip, before the first move. Read `<plugin>/references/archive-clips/phase-4-graduate.md` (`<plugin>` is this runbook's plugin root, `marketplace/plugins/obsidian-triage`) in full and follow it exactly as if it were inlined here; do not work from memory of it.
 
 ### Phase 5 — (Re)generate `Clippings/_deferred.md`
 
-Overwrite `<vault>/Clippings/_deferred.md` (single living page; it is excluded from all clip scans). Sources:
-- **Fan-out refs:** union the lines of `<vault>/.harvest-run-fanout-candidates-*.txt` (sort -u; strip malformed entries), then drop any ref already ingested: derive `<repo-slug>` per the `luna-ingest` skill's Phase 4 rule (lowercase, hyphens, max 60 chars — e.g. `kepano/obsidian-skills` → `kepano-obsidian-skills`; replace any non-`[a-z0-9-]` with `-`, collapse repeats, strip leading/trailing `-`) and omit the ref when `<vault>/30-Resources/Tech/<repo-slug>.md` already exists (an already-ingested repo must not keep reappearing in the backlog).
-- **Tail-skipped refs:** grep `30-Resources/Tech/*.md` for `Tail-skipped: [1-9]` audit-log rows; list `<repo-slug> — <N> refs beyond --limit`.
-- **Safety-flagged:** clips/Tech notes with non-blank `safety_flag:` and their resolution (refused vs operator-allowed).
-- **Duplicates:** the dedup-skips recorded in Phase 3.
-- **Stuck in inbox:** the Phase 2 stuck-in-inbox list — every `evidence_pending: true` top-level clip (mid-pipeline exclusion), plus top-level clips with `harvested_at` + `processed: true` that are NOT synthesis-cited (condition 3 only). For each, render its `triaged_at` date, days-stuck (`TODAY` minus `triaged_at`), its `ig_media_pending` value (`true` = genuinely still waiting on `/ig-media-enrich`), and its `evidence_pending` value (`true` = recorded debt — `/triage-clips`' Phase-8 debt drain sweeps it on the next run; if it is STILL listed here after that, the drain itself is failing and needs operator attention, not another silent skip; `absent` = a legacy pre-marker clip that needs a manual Phase 8). When the list is empty, render `_(none)_`, matching the Duplicates section.
-- **Enricher gaps:** thin clips whose host has no dedicated enricher, flagged `harvest_enricher_gap: <host>` by `/harvest-clips` Phase 4. Roll them up by host (count desc) so the set of enrichers still to build is visible. Exact rendering (matches the harvest tool's `harvest_enricher_gap:` writes; omit the section entirely when zero):
-  ```bash
-  grep -rhoE '^harvest_enricher_gap:[[:space:]]*\S.*' "<vault>/Clippings" 2>/dev/null \
-    | sed -E 's/^harvest_enricher_gap:[[:space:]]*//; s/^"//; s/"$//' \
-    | sort | uniq -c | sort -rn \
-    | awk 'NF{if(!seen){print "## Enricher gaps"; seen=1} print "- " $(2) " — " $(1) " clips"}'
-  ```
-
-Structure:
-```markdown
----
-type: pipeline-deferred
-generated_at: <TODAY>
-generated_by: /archive-clips
----
-
-# Deferred — clipper pipeline backlog
-
-> Auto-generated by `/archive-clips`. Each entry is work the pipeline logged but did not do. Excluded from all clip scans.
-
-## Fan-out refs (discovered in READMEs, not crawled)
-- [ ] https://github.com/<owner>/<repo>
-
-## Tail-skipped refs (luna-ingest --limit cap)
-- [ ] <repo-slug> — <N> refs beyond --limit; re-run `/luna-ingest <url> --limit <higher>`
-
-## Safety-flagged repos
-- <repo> — safety_flag=<term>; <refused | operator-allowed YYYY-MM-DD>
-
-## Duplicates (declined graduation — operator review)
-- [[Clippings/<dup>]] — canonical URL matches [[Clippings/_done/<…>]]
-
-## Stuck in inbox (processed, never reached _evidence/)
-- [[Clippings/<clip>]] — processed <triaged_at>, <N>d stuck; ig_media_pending=<true|cleared>, evidence_pending=<true|absent>
-
-## Enricher gaps
-- <host> — <N> clips
-```
-Empty sections read `_(none)_`, EXCEPT `## Enricher gaps`, which is omitted entirely when no clip carries `harvest_enricher_gap:` (per the awk guard above). Do NOT invent entries — only what the records contain.
+**Read on demand:** After Phase 4 (also when zero clips are eligible), before writing `_deferred.md`. Read `<plugin>/references/archive-clips/phase-5-deferred.md` (`<plugin>` is this runbook's plugin root, `marketplace/plugins/obsidian-triage`) in full and follow it exactly as if it were inlined here; do not work from memory of it.
 
 ### Phase 6 — State file + tracking
 
