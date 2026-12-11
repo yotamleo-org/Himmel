@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Promise: the real himmel-doctor stops reporting a real fault planted in a real HOME
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
