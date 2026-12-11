@@ -2,43 +2,6 @@
 # scripts/handover/chief-kit/verdict-retention.sh - retire verdict records and
 # judge scratch.
 #
-# Usage:
-#   verdict-retention.sh archive [--apply] [--days N] [--verdicts-dir DIR] [--repo OWNER/NAME]
-#   verdict-retention.sh prune   [--apply] [--days N] [--cache DIR] [--verdicts-dir DIR] [--repo OWNER/NAME] [--unproven-older-than N]
-#
-# archive: every <verdicts>/<qid>/ whose verdict files all name a PR that has
-#   been closed or merged for N days (default 14) gets one row per file in the
-#   append-only <verdicts>/_ledger.jsonl (qid, pr, head, verdict, model,
-#   written_at, sha256, closed_at, archive_path), then moves with git mv to
-#   <bucket>/archive/<YYYY-MM>/verdicts/<qid>/ (plain mv when the dir is not
-#   tracked). The verdict line and the pr: line parse exactly as go-gate.sh's
-#   go_trust_verdict does. A dir stays in place, and is listed as KEEP, when
-#   its PR is open, cannot be looked up, closed inside the age, a file has no
-#   parsable verdict or pr: line, or it holds anything but *.md files. The pr:
-#   line names no repo, so a dir also stays when a verdict head is not a commit
-#   of --repo (a fork's PR number): the repo is proven or the dir is kept.
-#   Nothing is ever deleted. A rerun appends no second row.
-# prune: removes ~/.cache/himmel/verdicts/<qid>/ judge-scratch dirs untouched
-#   for N days whose PR is provably closed: the qid has a verdict dir in
-#   <verdicts> whose PRs are all CLOSED or MERGED with heads in --repo, or a
-#   _ledger.jsonl row. An open, unresolvable or unproven one is KEEP. Only real
-#   directories with a qid name are candidates, so files, symlinks and young
-#   dirs stay. A cache inside the handover root is refused.
-#   --unproven-older-than N (off by default) also takes scratch that has no PR
-#   to prove (no verdict dir, no pr: line, no parsable verdict, empty) once it
-#   is N days old; an open PR, a failed lookup or a head outside the repo is
-#   never taken. The dry run lists each dir with its reason.
-#
-# Both verbs are a dry run (PRUNE/MOVE/KEEP lines, nothing changed) unless
-# --apply is given.
-#
-# Seams: HIMMEL_VERDICT_PR_STATE_CMD (a command run with the PR number that
-# prints `<OPEN|CLOSED|MERGED> [<closedAt ISO>]`; default gh pr view),
-# HIMMEL_VERDICT_HEAD_CHECK_CMD (run with `<repo> <sha>`, rc 0 when the commit
-# is in the repo; default gh api), HIMMEL_VERDICT_NOW (epoch seconds).
-#
-# Exit codes: 0 ok; 1 a move or lookup tool failed; 2 usage or refused target;
-# 3 a required tool or lib is missing.
 # shellcheck disable=SC2015,SC2016  # A && B || C is intentional; the backticks are the verdict line's literal text
 set -uo pipefail
 

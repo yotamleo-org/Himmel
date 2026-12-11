@@ -2,65 +2,6 @@
 # hop.sh — invocable mid-session jump to a fresh claude session.
 #
 # Sibling of scripts/handover/arm-resume.sh. arm-resume is *cron-armed*
-# (`at` ONCE at a future time, operator chooses the time, dedup-
-# guarded). hop is *operator-invoked NOW* — used when the current
-# session approaches the context-window budget (typically 75-80%) and
-# the operator wants to /exit and pick up in a clean session without
-# losing state.
-#
-# Two execution modes, both produce + save a snapshot handover file
-# first:
-#
-#   --schedule [--delay <minutes>]  (DEFAULT)
-#       Hand off to arm-resume.sh --time <now+delay> --force, which
-#       spawns the new claude via the OS scheduler. Default delay is 2
-#       minutes — gives the operator time to /exit the current session
-#       cleanly before the new one fires. Reuses arm-resume's tested
-#       cd-into-repo + dedup path (PRs #137, #139).
-#
-#   --print
-#       Don't schedule anything. Just write the snapshot + print the
-#       claude command the operator should run in a fresh terminal.
-#       Use this when the operator wants to start the new session
-#       interactively in a separate terminal tab/window.
-#
-# Snapshot:
-#   Written to <handover-root>/context-hop-<UTC-timestamp>.md. Includes
-#   only the metadata + the cold-start prompt — the operator is
-#   expected to update the snapshot with the current todo state before
-#   hopping (the slash command at .claude/commands/context-hop.md
-#   prompts for this). If --message <text> is passed, the text is
-#   embedded into the snapshot body.
-#
-# --handover <path> skips the snapshot: the relaunch loads that existing
-# named handover directly (arm-resume keeps the delay, dedup, --force and
-# cd contract). Use it when a real handover already exists; the snapshot
-# path stays for the no-handover-yet case. Not combinable with --message.
-#
-# Usage:
-#   bash scripts/handover/hop.sh [--message "what to pick up"] [--delay 2] [--print] [--dry-run]
-#   bash scripts/handover/hop.sh --handover <path> [--delay 2] [--print] [--dry-run]
-#
-# Optional:
-#   --handover-root <dir>  Override snapshot destination. Default: the shared
-#                          resolver (HANDOVER_DIR Mode B, else <repo>/handovers)
-#                          joined to your USER_SLUG.
-#   --handover <path>      Arm at this existing handover; write no snapshot.
-#   --message <text>       Text embedded into the snapshot body.
-#                          Use this for "load this todo list" handoffs.
-#   --delay <minutes>      Schedule mode only. Default 2.
-#   --print                Don't schedule; print command to run manually.
-#   --dry-run              Print what would be written + the command,
-#                          touch no files.
-#   --force                Pass --force through to arm-resume.sh
-#                          (replace an existing HIMMEL-Resume-* job).
-#
-# Exit codes:
-#   0  hop initiated (snapshot written + scheduled/printed)
-#   1  usage / input error
-#   2  env unusable (no claude on PATH, no handover root resolvable)
-#   3  dedup block (existing HIMMEL-Resume-* and --force not passed)
-#   4  scheduler invocation failed
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
