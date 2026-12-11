@@ -16,8 +16,8 @@ CMDS="$PLUGIN_DIR/commands"
 cmd_dir="$(mktemp -d "${TMPDIR:-/tmp}/archive-clips.XXXXXX")" || exit 1; trap 'rm -rf "$cmd_dir"' EXIT
 runbook_text() {
     local rb="$1" ref_dir="$PLUGIN_DIR/references/${1%.md}"
-    cat "$CMDS/$rb" > "$cmd_dir/$rb"
-    [ -d "$ref_dir" ] && cat "$ref_dir"/*.md >> "$cmd_dir/$rb"
+    cat "$CMDS/$rb" > "$cmd_dir/$rb" || return 1
+    if [ -d "$ref_dir" ]; then cat "$ref_dir"/*.md >> "$cmd_dir/$rb" || return 1; fi
     printf '%s\n' "$cmd_dir/$rb"
 }
 CMD="$(runbook_text archive-clips.md)"
