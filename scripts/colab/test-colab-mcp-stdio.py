@@ -2112,6 +2112,12 @@ class TestJobFileHeartbeat(unittest.TestCase):
                 "job", heartbeat_path="/job/alive", stall_abort_s=0.3, warn_after_s=60, poll_s=0.05
             )
 
+    def test_an_oversized_heartbeat_reply_is_refused_before_parsing(self):
+        with mock.patch.object(self.mod, "MAX_RESPONSE_BYTES", 10):
+            with self.assertRaises(self.mod.ColabMcpError) as cm:
+                self.sess.remote_mtime("/job/alive")
+        self.assertIn("exceeds", str(cm.exception))
+
     def test_without_a_heartbeat_path_no_file_is_probed(self):
         with self.assertRaises(self.mod.ColabJobStalledError):
             self.sess.execute_code_watched("job", stall_abort_s=0.3, warn_after_s=60, poll_s=0.05)
