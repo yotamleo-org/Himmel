@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-openrouter-slim.sh — self-test for openrouter-slim-runner.sh, the host proxy and the slim dataset.
-# Usage: bash scripts/verify/test-openrouter-slim.sh   (hermetic: a loopback stub stands in for OpenRouter)
+# Promise: the test key never leaves the host proxy and no model call passes an egress, billed or spend gate unchecked (hermetic stub).
 # shellcheck disable=SC2016
 set -uo pipefail
 
