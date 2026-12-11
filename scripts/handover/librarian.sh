@@ -75,7 +75,7 @@ else
 fi
 export LB_BUCKET_PASS LB_ARCHIVE LB_LAUNCH LB_BRIEF LB_HIMMEL LB_QUEUE_LOCK="$HERE/queue-lock.sh"
 
-TAILS="$(mktemp -t librarian-tails.XXXXXX)" || exit 1
+if [ -n "${TMPDIR:-}" ]; then TAILS="$(mktemp "${TMPDIR%/}/librarian-tails.XXXXXX")" || exit 1; else TAILS="$(mktemp -t librarian-tails.XXXXXX)" || exit 1; fi
 trap 'rm -f "$TAILS"' EXIT
 for f in "$BUCKET"/*.md; do
   [ -f "$f" ] && [ ! -L "$f" ] || continue

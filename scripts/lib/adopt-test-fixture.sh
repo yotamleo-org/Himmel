@@ -46,7 +46,20 @@ repo_root="$work/repo"; mkdir -p "$repo_root"
     | while IFS= read -r -d '' _f; do
         if [ -e "$_f" ] || [ -L "$_f" ]; then printf '%s\0' "$_f"; fi
       done \
-    | xargs -0 cp -P --parents -t "$repo_root" ) \
+    | python3 -c 'import os, shutil, sys
+dst = sys.argv[1]
+for rel in sys.stdin.buffer.read().split(b"\0"):
+    if not rel:
+        continue
+    rel = os.fsdecode(rel)
+    out = os.path.join(dst, rel)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    if os.path.islink(rel):
+        os.symlink(os.readlink(rel), out)
+    elif os.path.isdir(rel):
+        os.makedirs(out, exist_ok=True)
+    else:
+        shutil.copy2(rel, out)' "$repo_root" ) \
   || fail "fixture: copying the repo into the private repo copy failed"
 git_clean -C "$repo_root" init -q >/dev/null 2>&1 || fail "fixture: git init of the private repo copy failed"
 git_clean -C "$repo_root" add -A >/dev/null 2>&1 || fail "fixture: git add of the private repo copy failed"
@@ -72,7 +85,7 @@ chmod +x "$work/bin/claude"
 for _tool in bash git jq python3 grep sed cat cp mv rm ln mkdir chmod diff wc tr head tail basename dirname mktemp dd sort cut xargs; do
   link_hermetic_tool "$_tool"
 done
-for _tool in date stat uname id awk cmp find; do
+for _tool in date stat uname id awk cmp find tar; do
   link_hermetic_tool "$_tool"
 done
 if command -v sha256sum >/dev/null 2>&1; then link_hermetic_tool sha256sum; else link_hermetic_tool shasum; fi
