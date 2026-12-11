@@ -1,5 +1,3 @@
-// the fleet and board clients' poll loop: it sends the last ETag, takes a 304 as "no change", and
-// backs off while the tab is hidden or unused. Pure logic, with a fake page and clock.
 import { test, expect } from "bun:test";
 import { HEARTBEAT_URL, startPoll, type PollEnv } from "../agui-web/src/poll";
 

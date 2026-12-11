@@ -1,5 +1,3 @@
-// the fleet and board polls over the real server: a repeat poll answers 304, the ETag is keyed on what
-// redacts the body, and the doctor feed never runs without a request.
 import { test, expect, afterEach } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
