@@ -57,3 +57,4 @@
 ^scripts/evidence/record\.sh$	^[ ]*(--tmpfs /tmp|--bind "\$run/tmp" /tmp|--setenv TMPDIR /tmp|for d in /mnt /media /srv /var/tmp /opt/himmel; do)$	Decision 1984: private bwrap guest-namespace mount points and guest TMPDIR only, never host /tmp
 ^scripts/hooks/block-destructive-commands\.sh$	/tmp/claude-.*scratchpad	matches Claude Code's session scratchpad path, which lives under /tmp; the guard recognises it and writes nothing there
 ^scripts/hooks/test-block-destructive-commands-d\.sh$	/tmp/claude-.*scratchpad	fixture for the session scratchpad match
+^scripts/lanes/plugin-profiles\.mjs$	a /tmp or scratchpad driver	the trusted-tooling prose lists a /tmp driver among the scripts it does not trust; it names the path and writes nothing there
