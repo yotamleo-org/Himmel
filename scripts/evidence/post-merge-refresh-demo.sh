@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Before/after demo: five rapid merges, one coalesced run, scoped paths, watermarks, a failing graph half, a RED control.
-# Usage: post-merge-refresh-demo.sh [--before-ref <git-ref>]   (default before = merge-base with origin/main); exit 0 only when every claim holds.
+# standalone-cli: operator — run by hand to re-capture the before/after evidence; usage: post-merge-refresh-demo.sh [--before-ref <git-ref>]
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
