@@ -73,38 +73,9 @@ fi
 
 Detection variable list may grow; refine during calibration cycle 1. Smoke-test in `test-harvest-clips-headless-refuse.sh`.
 
-**Env-var preflight.** Since the clip-body pivot, only github URLs other than `/blob/` file URLs and release-tag clips that carry their notes trigger an external skill dispatch (`obsidian-triage:luna-ingest`), which uses `gh api` and requires `gh auth status` to be ok. All other types use the **clip-body path** (described in Phase 4) and need no env vars.
+**Env-var preflight, scrape backends, routing and caps.**
 
-| `type:` + URL pattern | Required env var | Skill that needs it |
-|-----------------------|------------------|---------------------|
-| `research` / `article` with any `github.com/*` URL except a `/blob/` file or a release-tag clip with notes (repo-root, `/tree/`, issues, pulls) | none | `obsidian-triage:luna-ingest` (needs `gh auth status` ok) |
-| a `github.com/<owner>/<repo>/releases/tag/<tag>` clip with text of its own (a feed clip carries the release notes; a body of only the link is not notes) | none | clip-body path (no dispatch): the notes are the article, the repository is not ingested, the injection screen runs, a short note is not a thin body |
-| thin article/web clip, default run | none (free rungs: local headless, Jina) | `harvest-clip-body-batch.py` thin-body fetch |
-| thin article/web clip **with `--firecrawl-thin`** | `FIRECRAWL_API_KEY` (opt. `FIRECRAWL_BASE_URL`) | the same, plus the paid firecrawl rung |
-| every other type, including a `/blob/<branch>/<path>` github file clip | none | clip-body path (no dispatch) |
-
-If `gh auth status` is non-zero AND the batch contains any non-`/blob/` github URL: abort with `harvest-clips: gh not authenticated (needed for obsidian-triage:luna-ingest on github URLs); run 'gh auth login' and re-run.` Exit 2. (Skip the check if the batch has no github URLs, or only `/blob/` github URLs and release-tag clips with notes: no `gh auth` is needed for those, they take the clip-body path.)
-
-A default run fetches a thin article through the free rungs (no flag, no key; `--fetch-budget N` / `HARVEST_FETCH_BUDGET`, default 20 clips per run: one unit per clip, however many rungs of the chain it tries), and also retries a still-partial clip that triage moved to `_evidence/` (Phase 4). `--firecrawl-thin` adds the paid rung; `FIRECRAWL_API_KEY` is needed only for the `firecrawl` rung (keyless Jina Reader works without it; with the flag the batch tool exits 2 only when no backend in `HARVEST_SCRAPE_BACKEND` is usable, and a default run never exits 2 for a missing backend). Default runs never need a key. A fetched text that is only a bot-check or error notice (under 80 words and holding a listed phrase, or under 20 words) counts as no text: the clip stays a retryable partial and the run line gives the reason. `--reflag-silent-partials [--dry-run] [--limit N]` flips a clip an earlier run stamped ok over such a text back to partial, and the next run fetches it again and replaces the notice; a `youtube-scrapling` clip re-flagged for an unavailable transcript keeps `harvested_at` and is retried through the YouTube helper, which replaces its `## Harvested content` section (a miss is a deferred partial, counted toward the same bound of 5 nights).
-
-**Scrape backend order (Firecrawl's free quota is small, so it runs last).** The thin-body fetch tries backends in the order set by `HARVEST_SCRAPE_BACKEND` (comma list of `local-headless`, `jina`, `firecrawl`; default `local-headless,jina,firecrawl`). `local-headless` is a local Scrapling stealth-browser fetch (reads per-site cookies from the `~/.luna/cookies/*.txt` jar, override `HARVEST_COOKIE_DIR`, but never sends the `instagram.com` / `x.com` / `twitter.com` / `youtube.com` / `reddit.com` / `redd.it` jar cookies, since every cookie-backed media path was removed; optional dep pinned in `tools/requirements-scrapling.txt`, silently skipped to jina when scrapling is not installed in the python that runs the harvest; navigations, redirect hops (via CDP `Fetch`), same-process subresources and page websockets are checked before the browser connects and aborted when the host is private, by its spelling or, for a name, by what this machine's resolver answers (any private, loopback, link-local, unspecified or reserved answer, an IPv4-mapped form included, and a lookup that fails, are denied; one lookup per host per fetch); service workers and popups are blocked, and a guard that fails to install leaves the browser denying everything. NOT guarded, tracked as open follow-up work: cross-site iframes (separate CDP targets), dedicated and shared workers including worker websockets, and DNS rebinding: Chromium resolves a name again when it connects, so the answer checked here is not pinned to the address dialled, and a name that answers a public address to the check and a private one to the browser is narrowed (every hop is checked, a failed lookup is denied), not closed; pinning needs the browser's host-resolver rules, which are not set. So this is not a complete SSRF boundary); `jina` is Jina Reader (`https://r.jina.ai/<url>`, no key, no credits); `firecrawl` is the capped last rung (`--firecrawl-budget`, dropped from the chain when `FIRECRAWL_API_KEY` is unset). A backend that fails falls through to the next. The skip-host list and the G-1 privacy gate run before any backend, and before a URL is sent to a remote rung (`jina`, `firecrawl`) its name is also resolved on this machine: a name that is private or resolves to a private address is refused, the rung is not called and spends nothing, and the clip stays a retryable partial like any failed fetch (a name this resolver cannot resolve is still sent, since the reader may resolve it publicly). The clip's `harvest_skill` records which backend served it. Every Firecrawl call (harvest, follow-web, fetch-health) appends one line (`v, ts, host, source, kind, call_site, endpoint, credits, ok`; never the key, URL query or page body) to `~/.himmel/state/firecrawl-ledger.jsonl` (override `HIMMEL_FIRECRAWL_LEDGER`).
-
-
-**Firecrawl unavailable (an exhausted credit balance must not fail silently).** A 402, a quota or insufficient-credits body, or a 429 from Firecrawl marks it unavailable for the rest of the run (one stderr line, no further calls; a 429 claims no reset date, a 402 reads `billingPeriodEnd` from the free credit-usage endpoint). Items that needed it are parked as `deferred: firecrawl-unavailable` in `~/.himmel/state/firecrawl-parked.jsonl` (override `HIMMEL_FIRECRAWL_PARKED`; enveloped, registered in `scripts/observability/ledgers.json`; follow-web parks a query hash, never the query). The next run retries parked clips first, after one free credit-usage probe (0 remaining: zero scrape calls and the items stay parked; probe failure: one attempt). Any backend's success resolves a parked clip; a parked clip whose file is gone resolves as `gone`. Doctor check C51 WARNs while items are parked, and `doctor-cadence` DMs once for a new WARN.
-**Scrape routing and caps.** Every backend name (env, routing file, chain) resolves through one table, `BACKEND_REGISTRY` in `tools/harvest-clip-body-batch.py` (name, client class, `needs_key`, cap, `egress_host`); an unknown name is an error naming the valid set.
-
-- **Per-site routing, `<vault>/.harvest-backends`.** One line per rule: `<url-glob> skip=a,b` (drop those backends for matching URLs) or `<url-glob> only=a` (restrict to those). `#` starts a comment. Globs are matched exactly like `.harvest-deny` (same canonicalisation and `*` / `**`). **The first matching line wins**, so put the narrow rules first. A missing file is no constraint. An unreadable file, a malformed line or an unknown backend name fails closed: nothing is scraped. A starter template is `tools/templates/harvest-backends.template`.
-- **Precedence, highest first:** the odd-host refusal and `.harvest-deny` (a denied URL reaches no backend; `.harvest-allow` overrides a deny as before), then the `HARVEST_SCRAPE_DENY` kill switch, then `.harvest-backends`, then the `HARVEST_SCRAPE_BACKEND` order. A routing line can never re-add a killed backend or one with no key.
-- **`HARVEST_SCRAPE_DENY=<b,...>`** (or `all`) removes those backends for the whole run. `follow-web` honours it too: denying `firecrawl` turns its search off and reports `search unavailable`. There is no keyless search fallback. `all` also turns off the hermes rung (a paid agent fan-out, reported on stderr when `FOLLOW_WEB_HERMES` is set); the free local qmd and CLI rungs stay, and a named list leaves every non-firecrawl rung alone.
-- **Call cap:** a default run caps the clips it fetches with `--fetch-budget N`, then `HARVEST_FETCH_BUDGET`, default 20: one unit per clip, however many rungs of the chain it tries, a failed fetch included (a thin clip left unfetched when the budget is spent is recorded as a partial and waits for the next run). With `--firecrawl-thin`, `--firecrawl-budget N` wins, then `HARVEST_FIRECRAWL_BUDGET`, default 20. `follow-web` takes `FOLLOW_WEB_BUDGET` first, then the same variable.
-- **Credit ceiling:** `HARVEST_FIRECRAWL_MAX_CREDITS` (default 5; the benchmark saw one X post cost 30). When a call reports more credits than that, firecrawl is disabled for the rest of the run and a line is logged to stderr. The ceiling cannot refund the call that tripped it; it only stops the next ones. A `creditsUsed` that is present but not an integer counts as over the ceiling. An unparseable response is charged the call's assumed cost (1, or 5 with stealth) and trips the ceiling only when that exceeds it, logging the same line. Both budget and ceiling variables take ASCII digits only (`+5`, `1_0` are errors). A stealth call costs 5, so it passes the default; a ceiling below 5 with stealth on is refused before any call.
-- **Stealth/proxy:** never sent unless `HARVEST_FIRECRAWL_STEALTH=1` (scrape payload `proxy: stealth`, 5x credits). The search path never sends it.
-- **No `FIRECRAWL_API_KEY`:** firecrawl is left out and the chain runs on Jina alone, silently.
-
-**Adding a scrape backend.** Three steps, no change to the chain, routing or deny gate:
-1. A client class with `name`, `scrape(url) -> markdown` and `from_env(env, budget)` (return `None` when its key is missing).
-2. One `BACKEND_REGISTRY` row (`BackendSpec(cls, needs_key, cap, egress_host)`); also add the name to `SCRAPE_BACKEND_NAMES` in `tools/lib/follow-web.mjs` so the kill switch accepts it.
-3. One `scripts/guardrails/egress-matrix.json` row for its `egress_host`, plus a RED row in `tests/test-scrape-backends.py` (serves a URL, falls through on failure, honours `skip=`/`only=` and the kill switch).
+**Read on demand:** At run start, right after the headless refusal above and before the scan (the `gh auth` abort, the key table, the scrape backend order, Firecrawl-unavailable parking, per-site routing and the call caps live there). Read `<plugin>/references/harvest-clips/g-6-env-preflight.md` (`<plugin>` is this runbook's plugin root, `marketplace/plugins/obsidian-triage`) in full and follow it exactly as if it were inlined here; do not work from memory of it.
 
 ### G-2 — Lockfile + obsidian-github-sync race guard
 
@@ -167,40 +138,9 @@ For each unharvested clip (post-scan + post-state-file filter):
 - Parse frontmatter: `type`, `source`, `author`, `date_clipped`, existing `tags`.
 - If frontmatter unparseable OR `type:` missing: log `⊘ <clip> — skipped (frontmatter): <reason>`. Append state-file line with `harvest_status: failed` + `last_error: frontmatter_parse`. Move on.
 
-**Phase 2 — G-1 privacy URL gate.**
+**Phase 2 — G-1 privacy URL gate.** and **Phase 3 — URL canonicalization + dedup check.**
 
-Canonicalize the source URL (see Phase 3). Then check:
-
-1. Deny if the URL matches any of (matching semantics below):
-   - Exact hostname: `localhost`, `127.0.0.1`, `::1`.
-   - **Host-suffix match (leading dot is the signal):** `.lan`, `.local`, `.internal`. A URL's hostname matches `.lan` iff it ends with the literal `.lan` AND has at least one preceding character — `app.lan` matches, `evil-lan.com` does NOT (the `-lan` doesn't have the leading-dot boundary). Implementation: `host == "lan" || host == *.lan` where `*` is one or more non-dot segments.
-   - Private RFC 1918 ranges: `192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`. CIDR semantics, not glob — `172.15.x.x` and `172.32.x.x` are public and should NOT match. <!-- leak-allow: private-lan-ip doc spec listing the RFC1918 ranges themselves -->
-   - Any URL with basic-auth credentials in the userinfo component (`https://user:pass@host/`).
-   - Any line in `<vault>/.harvest-deny` (one URL/glob pattern per line; `#` starts a comment). Glob semantics: `*` matches zero-or-more non-`/` characters; `**` matches across path segments. Pattern and URL are normalised before matching (scheme dropped, host lowercased with any trailing dot removed and IDNA-encoded, path percent-decoded with dot-segments resolved, empty path = `/`), and a line with no `/` is a host rule covering every path. A URL with a backslash anywhere, a `%XX` in the authority, a bracketed IPv6 literal, or any host that is not plain `[a-z0-9.-]` is refused for every backend and stamped like a deny, never decoded or repaired, because a scraper may read it as a different host.
-2. Allow override only if the URL matches a line in `<vault>/.harvest-allow` (same glob semantics).
-
-If denied:
-- Frontmatter: set `harvest_status: refused_sensitivity`, `harvest_url_canonical: <canonical>`.
-- Log `⊘ <clip> — skipped (sensitivity): <pattern that matched>`.
-- State-file: append with `harvest_status: refused_sensitivity`.
-- Continue.
-
-**Phase 3 — URL canonicalization + dedup check.**
-
-Apply canonicalization rules per domain (a shared `lib/url-canonical.sh` is planned — for MVP, inline these rules in the runbook):
-
-| Domain | Rule |
-|--------|------|
-| `x.com` / `twitter.com` / `mobile.twitter.com` | host → `x.com`; keep path through `/status/<id>`; drop query string. |
-| `youtube.com` / `youtu.be` | normalize to `youtube.com/watch?v=<id>`; drop other query params. |
-| `github.com` | strip `/tree/<branch>` and trailing `/`; **keep** `/blob/<branch>/<path>` (one file is a distinct document from the repo root, so a file clip must not dedup away). Lowercase owner/repo. |
-| `reddit.com` / `old.reddit.com` / `new.reddit.com` / other subdomain variants | host -> `www.reddit.com`; drop query/fragment + trailing slash; lowercase the `/r/<sub>` segment. `redd.it` short links are not resolved here. |
-| Generic article | drop `utm_*`, `fbclid`, `gclid`, `ref=`, `source=`, `mc_cid`, `mc_eid`. |
-| `medium.com` | drop `?source=`. |
-
-Record `harvest_url_canonical: <canonical>` in frontmatter (Phase 5 placement).
-
-**URL-canonical dedup check.** Scan other clips for the same `harvest_url_canonical:` value. If found AND the other clip has `harvest_status: ok`: skip with `⊘ <clip> — skipped (url-dedup): canonical URL matches [[Clippings/<other-clip>]]`. Frontmatter: `harvest_status: dedup`, `harvest_dedup_target: [[Clippings/<other-clip>]]`. State-file: `harvest_status: dedup`.
+**Read on demand:** For every clip, after Phase 1: the Phase 2 privacy gate first, then the Phase 3 canonicalization and URL-dedup check. Read `<plugin>/references/harvest-clips/phase-2-3-privacy-canonical.md` (`<plugin>` is this runbook's plugin root, `marketplace/plugins/obsidian-triage`) in full and follow it exactly as if it were inlined here; do not work from memory of it.
 
 **Phase 4 — Dispatch decision (after the clip-body pivot: no external re-fetch).**
 

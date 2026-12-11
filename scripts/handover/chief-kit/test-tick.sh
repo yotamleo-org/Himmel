@@ -525,6 +525,21 @@ not_contains 'a pending or green orphan is not dispatch-owed' "$red_out" '#3012:
 not_contains 'a red PR owned by a held lock is not flagged' "$red_out" '#3013:'
 not_contains 'a red draft is not flagged' "$red_out" '#3014:'
 contains '--verbose names the dispatch-owed PR' "$(STUB_PR_ROWS="$rows_6358" bash "$SUT" --verbose)" 'unowned-prs: #3011:125m:dispatch-owed'
+jq -n --arg old "$(iso_ago 125)" --arg young "$(iso_ago 3)" --arg kp "$kp" '
+  def pr($n; $slug; $merge; $when; $fail): {number: $n, headRefName: ("feat/" + $kp + "-" + $slug), isDraft: false, author: {login: "me"}, isCrossRepository: false, updatedAt: $when, statusCheckRollup: (if $fail then [{conclusion: "FAILURE"}] else [{conclusion: "SUCCESS"}] end), headRefOid: ("sha" + ($n | tostring)), createdAt: $when, labels: [], mergeable: $merge};
+  [pr(3201; "981-conflict"; "CONFLICTING"; $old; false),
+   pr(3202; "982-unknown"; "UNKNOWN"; $old; false),
+   pr(3203; "983-clean"; "MERGEABLE"; $old; false),
+   pr(3204; "984-young-conflict"; "CONFLICTING"; $young; false),
+   pr(3205; "985-conflict-red"; "CONFLICTING"; $old; true)]' > "$W/conflict-prs.json"
+conf_out="$(STUB_PR_JSON="$W/conflict-prs.json" bash "$SUT")"
+contains '11840 an unowned PR GitHub reports as CONFLICTING is dispatch-owed' "$conf_out" '#3201:125m:dispatch-owed'
+contains '11840 a PR whose mergeable is UNKNOWN stays a plain unowned PR' "$conf_out" '#3202:125m,'
+not_contains '11840 a PR whose mergeable is UNKNOWN is not dispatch-owed' "$conf_out" '#3202:125m:dispatch-owed'
+contains '11840 a PR with neither a conflict nor a failed check stays a plain unowned PR' "$conf_out" '#3203:125m,'
+not_contains '11840 a PR with neither a conflict nor a failed check is not dispatch-owed' "$conf_out" '#3203:125m:dispatch-owed'
+not_contains '11840 a conflicted PR inside the grace period is not listed' "$conf_out" '#3204:'
+contains '11840 a conflicted PR with a failed check is dispatch-owed once' "$conf_out" '#3205:125m:dispatch-owed'
 dep_row() { printf '%s\t%s\t%s\t%s\t%s\t%s\t0\tsha%s\t%s\t\\n' "$1" "$2" "$3" "$4" "$5" "$6" "$1" "$7"; }
 dep_one="$(dep_row 3101 dependabot/pip/x/foo-1.2.3 false app/dependabot false "$(iso_ago 20)" "$(iso_ago 20)")"
 dep_out="$(STUB_PR_ROWS="$dep_one" bash "$SUT")"
