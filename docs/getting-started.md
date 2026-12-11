@@ -124,8 +124,9 @@ If `bun` is installed, the starter install also sets up qmd, the local search
 tool. That is the longest part of this step and downloads about 3 GB: a
 ~1 GB clone of the qmd source in `~/.himmel/qmd-fork` and about 2.1 GB of
 search models in `~/.cache/qmd`. It is not limited to this project: the
-download, a `himmel` search collection in `~/.config/qmd`, and the qmd search
-server on port 8181 are shared by every project on the machine. The server
+download and a `himmel` search collection in `~/.config/qmd` live in your home
+folder, and the qmd search server on port 8181 serves every project on the
+machine. The server
 keeps running after the install finishes, and the qmd plugin starts it again
 at each Claude Code session. Without `bun` the install skips all of it.
 [What changes on your machine](setup/footprint.md#only-if-bun-is-installed)

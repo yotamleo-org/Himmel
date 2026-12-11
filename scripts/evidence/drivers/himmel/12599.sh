@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a starter (core profile) project install records qmd-binary, qmd-himmel-collection and qmd-daemon as desired, so himmelctl status probes them instead of printing "not enabled for this target".
-# not-shown: the probe results of those rows on a real machine with bun, the ~3 GB qmd download, and an install recorded before this change (it keeps its old rows until installed again)
+# not-shown: the derivation only: that an install writes these rows into state, the probe results on a real machine with bun, the ~3 GB qmd download, and an install recorded before this change (it keeps its old rows until installed again)
 # not-shown: qmd-index, which stays luna/all because it probes the luna and skills collections a starter install never registers
 set -u
 
@@ -24,15 +24,17 @@ const answers = { role: "adopter", tier: "standard", scope: "project", vault: { 
 const target = state.deriveTarget(manifest, answers);
 console.log("profile=" + target.profile + " scope=" + target.scope);
 for (const id of process.argv[3].split(" ")) {
-  console.log(id + " " + (target.items[id].enabled ? "desired" : "not enabled for this target (profile/scope)"));
+  const item = target.items[id];
+  console.log(id + " " + (item && item.enabled ? "desired" : "not enabled for this target (profile/scope)"));
 }
 ' "$repo/scripts/himmelctl/lib/state.js" "$repo/scripts/install/manifest.json" "$ids")"
 
 echo "1. starter answers (vault none, project scope) derived against scripts/install/manifest.json"
 printf '%s\n' "$rows" | sed 's/^/   /'
 
-if printf '%s\n' "$rows" | grep -q "not enabled"; then
-    echo "EVIDENCE-CLAIM fails: a qmd row a starter install wires is not desired for the target"
+desired="$(printf '%s\n' "$rows" | grep -c ' desired$')"
+if [ "$desired" -ne 3 ]; then
+    echo "EVIDENCE-CLAIM fails: $desired of 3 qmd rows a starter install wires are desired for the target"
     exit 1
 fi
 echo "EVIDENCE-CLAIM holds"
