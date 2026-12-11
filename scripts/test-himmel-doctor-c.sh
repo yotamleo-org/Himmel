@@ -2556,6 +2556,12 @@ if grepq "$out" -F 'OK   C96-jira-test-project' && grepq "$out" -F 'JIRA_TEST_PR
 echo "== C96-jira-test-project: the tracker is not Jira -> INFO (negative control) =="
 out="$(C96_TRACKER=local c96_run "$c96_fx/live-test-none.json")"
 if grepq "$out" -F 'INFO C96-jira-test-project' && grepq "$out" -F 'the tracker is local' && ! grepq "$out" -F 'WARN C96'; then pass "INFO when the tracker is not jira"; else fail "C96 tracker local -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C96-jira-test-project: the setup template's JIRA_BASE_URL placeholder means Jira was never chosen -> INFO =="
+out="$(JIRA_BASE_URL='https://<your-site>.atlassian.net' c96_run "$c96_fx/live-test-none.json")"
+if grepq "$out" -F 'INFO C96-jira-test-project' && grepq "$out" -F 'template placeholder' && ! grepq "$out" -F 'WARN C96'; then pass "INFO when JIRA_BASE_URL is the template placeholder"; else fail "C96 placeholder -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C96-jira-test-project: a real JIRA_BASE_URL with no test project still WARNs =="
+out="$(JIRA_BASE_URL='https://example.atlassian.net' c96_run "$c96_fx/live-test-none.json")"
+if grepq "$out" -F 'WARN C96-jira-test-project'; then pass "WARN C96 with a real JIRA_BASE_URL"; else fail "C96 real url -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C96-jira-test-project: the probe prints no readable JSON -> INFO, not checked =="
 out="$(c96_run "$c96_t/no-such-file.json")"
 if grepq "$out" -F 'INFO C96-jira-test-project' && grepq "$out" -F 'not checked' && ! grepq "$out" -F 'WARN C96'; then pass "INFO when the live-test read fails"; else fail "C96 unreadable -> $(printf '%s' "$out" | head -4)"; fi

@@ -3574,7 +3574,11 @@ check_c96_jira_test_project() {
     local lib="$REPO_ROOT/scripts/lib/project-mode.sh" tracker="" cli node_bin json="" rc=0 tp problem
     command -v jq >/dev/null 2>&1 || { emit INFO C96-jira-test-project "jq not on PATH -- the Jira test project was not checked"; return 0; }
     # shellcheck disable=SC1090  # the judged checkout's resolver
-    [ -f "$lib" ] && tracker="$( { cd "$REPO_ROOT" && load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY >/dev/null 2>&1; . "$lib" && project_mode_tracker; } 2>/dev/null)"
+    [ -f "$lib" ] && tracker="$( { cd "$REPO_ROOT" && load_dotenv --root "$REPO_ROOT" JIRA_PROJECT_KEY JIRA_BASE_URL >/dev/null 2>&1; . "$lib" && tracker="$(project_mode_tracker)" && case "$tracker:${JIRA_BASE_URL:-}" in jira:*'<your-'*) tracker=jira-template ;; esac; printf '%s\n' "$tracker"; } 2>/dev/null)"
+    if [ "$tracker" = jira-template ]; then
+        emit INFO C96-jira-test-project "Jira is not configured (JIRA_BASE_URL is still the setup template placeholder) -- no Jira test project is needed"
+        return 0
+    fi
     if [ "$tracker" != jira ]; then
         emit INFO C96-jira-test-project "the tracker is ${tracker:-unresolved (see C55)}, not Jira -- no Jira test project is needed"
         return 0
