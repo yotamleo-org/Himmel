@@ -78,8 +78,8 @@ build_tree() {
 reap() { TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID="${TMP_REAP_UID:-99998}" bash "$SCRIPT" "$@" 2>&1; }
 
 build_tree
-( exec 3< "$CL/$HELD/scratchpad/notes.md"; exec sleep 120 ) &
-HOLD_PID=$!
+( exec 3< "$CL/$HELD/scratchpad/notes.md"; exec sleep 3600 ) &
+HOLD_PID=$!; D_PIDS="$D_PIDS $HOLD_PID"
 i=0; while [ "$i" -lt 50 ] && ! ls -l "/proc/$HOLD_PID/fd" 2>/dev/null | grep -q notes.md; do sleep 0.1; i=$((i+1)); done
 
 echo "== 1. dry-run changes nothing =="
@@ -463,8 +463,8 @@ mkdir -p "$DK/session.live/fix-old" "$DK/session.live/fix-new" "$DK/session.idle
 printf 'x\n' > "$DK/session.live/fix-old/f"; printf 'x\n' > "$DK/session.live/fix-new/f"
 find "$DK" -mindepth 1 -exec touch -t "$OLD" {} +
 touch "$DK/run.new/f" "$DK/session.live/fix-new/f"
-( exec 3< "$DK/run.held/f"; exec sleep 120 ) & HELD_D=$!; D_PIDS="$D_PIDS $HELD_D"
-bash -c 'sleep 120; :' _ "$DK/run.argv" & ARGV_D=$!; D_PIDS="$D_PIDS $ARGV_D"
+( exec 3< "$DK/run.held/f"; exec sleep 3600 ) & HELD_D=$!; D_PIDS="$D_PIDS $HELD_D"
+bash -c 'sleep 3600; :' _ "$DK/run.argv" & ARGV_D=$!; D_PIDS="$D_PIDS $ARGV_D"
 i=0; while [ "$i" -lt 50 ]; do case "$(tr '\0' '\n' < "/proc/$ARGV_D/cmdline" 2>/dev/null)" in *"$DK/run.argv"*) break ;; esac; sleep 0.1; i=$((i+1)); done
 i=0; while [ "$i" -lt 50 ]; do fds="$(ls -l "/proc/$HELD_D/fd" 2>/dev/null)"; case "$fds" in *"$DK/run.held/f"*) break ;; esac; sleep 0.1; i=$((i+1)); done
 DBIN="$T/disk-bin"; mkdir -p "$DBIN"
@@ -485,7 +485,7 @@ ln -s "$DK" "$T/disklink"
 aout="$(HIMMEL_TMP_ROOT="$T/disklink" dreap)"
 contains "16. a root given through a symlink still keeps a run dir a live process holds open" "$aout" "KEEP temp-root $DK/run.held (process"
 mkdir -p "$DK/run.aliasarg" "$DK/session.aliascron"; old "$DK/run.aliasarg" "$DK/session.aliascron"
-bash -c 'sleep 120; :' _ "$T/disklink/run.aliasarg" & ALIAS_D=$!; D_PIDS="$D_PIDS $ALIAS_D"
+bash -c 'sleep 3600; :' _ "$T/disklink/run.aliasarg" & ALIAS_D=$!; D_PIDS="$D_PIDS $ALIAS_D"
 printf '#!/bin/sh\n[ "$1" = -l ] && echo "0 4 * * * TMPDIR=%s/session.aliascron runner"\n' "$T/disklink" > "$DBIN/crontab.alias"; chmod +x "$DBIN/crontab.alias"
 i=0; while [ "$i" -lt 50 ]; do case "$(tr '\0' '\n' < "/proc/$ALIAS_D/cmdline" 2>/dev/null)" in *"$T/disklink/run.aliasarg"*) break ;; esac; sleep 0.1; i=$((i+1)); done
 aout="$(HIMMEL_TMP_ROOT="$T/disklink" TMP_REAP_CRONTAB="$DBIN/crontab.alias" TMP_REAP_ATQ="$DBIN/atq" TMP_REAP_AT="$DBIN/at" reap)"
@@ -562,7 +562,7 @@ for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_P
 envproc() {
     local want="$1" pid i=0
     shift
-    ( cd / && exec env "$@" sleep 120 ) &
+    ( cd / && exec env "$@" sleep 3600 ) &
     pid=$!; D_PIDS="$D_PIDS $pid"
     while [ "$i" -lt 50 ]; do
         case "$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null)" in *"$want"*) break ;; esac
