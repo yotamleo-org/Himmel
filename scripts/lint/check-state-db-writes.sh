@@ -72,14 +72,14 @@ EOF
     exit 0
 fi
 
-telemetry_opens() {
-    python3 - "$root/$1" "$1" <<'PYTHON'
+db_opens() {
+    python3 - "$root/$1" "$1" "$2" "$3" <<'PYTHON'
 import re
 import sys
 
-file, rel = sys.argv[1:]
+file, rel, label, pattern = sys.argv[1:]
 source = open(file, encoding="utf-8").read()
-name = re.compile(r"himmel-telemetry\.db|HIMMEL_TELEMETRY_DB_DIR")
+name = re.compile(pattern)
 # Direct bindings and alias chains cover the usual split path / open pattern.
 bindings = set()
 assignments = re.findall(r"(?m)(?:^|[;\n])\s*(?:export\s+)?(?:const\s+|let\s+|var\s+)?(\w+)\s*(?::[^=\n]+)?=([^;\n]*(?:\n[ \t]+[^;\n]*)*)", source)
@@ -92,9 +92,11 @@ for _ in range(len(assignments)):
         break
     bindings.update(added)
 
-forms = {"DatabaseSync": "DatabaseSync", "Database": "Database", "sqlite3.connect": "sqlite3.connect"}
+forms = {"DatabaseSync": "DatabaseSync", "Database": "Database", "Database.open": "Database", "sqlite3.connect": "sqlite3.connect"}
 for original, alias in re.findall(r"\b(DatabaseSync|Database)\s*(?:as|:)\s*(\w+)", source):
     forms[alias] = original
+    if original == "Database":
+        forms[alias + ".open"] = original
 for alias in re.findall(r"(?m)^\s*import\s+sqlite3\s+as\s+(\w+)", source):
     forms[alias + ".connect"] = "sqlite3.connect"
 
@@ -123,9 +125,9 @@ def expression(start):
     return source[start:]
 
 def report(offset, form):
-    print(f"TELEMETRY-DB-WRITE {rel}:{source.count(chr(10), 0, offset)+1} {form}")
+    print(f"{label} {rel}:{source.count(chr(10), 0, offset)+1} {form}")
 
-for call in re.finditer(r"\b(?:openTelemetryWriter|backupTelemetryHistory)\b", source):
+for call in re.finditer(r"\b(?:openTelemetryWriter|backupTelemetryHistory)\b", source) if label == "TELEMETRY-DB-WRITE" else ():
     if re.search(r"telemetry/(?:db|ingest-t3)(?:\.mjs)?", source):
         report(call.start(), "telemetry writer API")
 
@@ -167,12 +169,13 @@ while IFS= read -r rel; do
         scripts/telemetry/*) ;;
         *)
             if grep -qE "$TELEMETRY_RE|$TELEMETRY_API_RE" "$root/$rel"; then
-                if ! hits="$(telemetry_opens "$rel")"; then
+                if ! hits="$(db_opens "$rel" TELEMETRY-DB-WRITE "$TELEMETRY_RE")"; then
                     echo "TELEMETRY-DB-WRITE scan failed: $rel" >&2; rc=1
                 elif [ -n "$hits" ]; then printf '%s\n' "$hits"; rc=1; fi
             fi ;;
     esac
     case "$rel" in scripts/state/*) continue ;; esac
+    state_hits=""
     while IFS= read -r hit; do
         n="${hit%%:*}"; text="${hit#*:}"
         form=""
@@ -186,12 +189,19 @@ while IFS= read -r rel; do
             form="sqlite3.connect"
         fi
         if [ -n "$form" ]; then
-            echo "STATE-DB-WRITE $rel:$n $form"
-            rc=1
+            state_hits="$state_hits
+STATE-DB-WRITE $rel:$n $form"
         fi
     done <<EOF
 $(grep -nE "$NAME_RE" "$root/$rel" 2>/dev/null)
 EOF
+    if grep -qE "$NAME_RE" "$root/$rel" && case "$rel" in scripts/*/test-*|scripts/test-*) false ;; esac; then
+        if ! hits="$(db_opens "$rel" STATE-DB-WRITE "$NAME_RE")"; then
+            echo "STATE-DB-WRITE scan failed: $rel" >&2; rc=1
+        else state_hits="$state_hits
+$hits"; fi
+    fi
+    case "$state_hits" in *STATE-DB-WRITE*) rc=1; printf '%s\n' "$state_hits" | grep . | sort -u ;; esac
 done <<EOF
 $targets
 EOF

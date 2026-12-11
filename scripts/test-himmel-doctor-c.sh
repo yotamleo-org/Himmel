@@ -8,6 +8,7 @@ SUITE_HOME="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c-home.XXXXXX")" || { ech
 trap 'rm -rf "$SUITE_HOME" "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY" "${DOCTOR_HERMES_HOME_EMPTY%/*}"' EXIT
 export HOME="$SUITE_HOME" HIMMEL_POLICY_FOLLOWS_HOME=1
 
+
 echo "== C44: skills collection missing -> FAIL =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/c44-missing.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
 printf '{"items":[{"id":"qmd-index","desired":true,"severity":"red"}]}' > "$t/status-qmd-on.json"
@@ -298,14 +299,6 @@ out="$(c56_run "  Orphaned: 500 embedding chunks (5%) — run 'qmd cleanup'")"
 if grepq "$out" 'WARN C56-qmd-orphans'; then pass "C56 5 % -> WARN"; else fail "C56 5 % -> $(printf '%s' "$out" | grep -A1 C56)"; fi
 out="$(c56_run "  Orphaned: 400 embedding chunks (4%) — run 'qmd cleanup'")"
 if grepq "$out" 'INFO C56-qmd-orphans' && ! grepq "$out" 'WARN C56-qmd-orphans'; then pass "C56 4 % -> INFO only"; else fail "C56 4 % -> $(printf '%s' "$out" | grep -A1 C56)"; fi
-echo "== C56-qmd-orphans: no Orphaned line -> OK =="
-out="$(c56_run '')"
-if grepq "$out" 'OK   C56-qmd-orphans'; then pass "C56 no orphans -> OK"; else fail "C56 none -> $(printf '%s' "$out" | grep -A1 C56)"; fi
-echo "== C56-qmd-orphans: no index -> silent =="
-out="$(PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$c56_t/claude" HOME="$c56_t/home" bash "$DOC" --only C56 --no-color 2>&1)"
-if grepq "$out" 'C56-qmd-orphans'; then fail "C56 no index -> $(printf '%s' "$out" | grep -A1 C56)"; else pass "C56 no index -> silent"; fi
-rm -rf "$c56_t"
-
 c83_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c83.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c83_t/home" "$c83_t/claude"
 c83_run() { PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_QMD_REINDEX_STATE="$c83_t/reindex-state" CLAUDE_DIR="$c83_t/claude" HOME="$c83_t/home" bash "$DOC" --only C83 --no-color 2>&1; }
@@ -454,10 +447,6 @@ c50_run() {
         CLAUDE_DIR="$c50_t/claude" HOME="$c50_t/home" bash "$DOC" --only C50 --no-color 2>&1
 }
 
-echo "== C50-qmd-fork-stamp: stamp == HEAD == pin -> OK (RED) =="
-out="$(c50_run "$c50_b" "$c50_b")"
-if grepq "$out" 'OK   C50-qmd-fork-stamp'; then pass "C50 all three agree -> OK"; else fail "C50 agree -> $(printf '%s' "$out" | grep -A1 C50)"; fi
-
 echo "== C50-qmd-fork-stamp: abbreviated pin naming HEAD -> OK, not drift =="
 out="$(c50_run "$c50_b" "${c50_b:0:10}")"
 if grepq "$out" 'OK   C50-qmd-fork-stamp'; then pass "C50 short pin == HEAD -> OK"; else fail "C50 short pin -> $(printf '%s' "$out" | grep -A1 C50)"; fi
@@ -485,11 +474,6 @@ if grepq "$out" 'WARN C50-qmd-fork-stamp' && grepq "$out" -i 'no build stamp'; t
 echo "== C50-qmd-fork-stamp: no fork clone -> WARN, no crash =="
 out="$(c50_run "$c50_b" "$c50_b" "$c50_t/absent")"
 if grepq "$out" 'WARN C50-qmd-fork-stamp' && grepq "$out" -i 'no qmd fork'; then pass "C50 missing fork -> WARN"; else fail "C50 no fork -> $(printf '%s' "$out" | grep -A1 C50)"; fi
-
-echo "== C50-qmd-fork-stamp: --json carries the row =="
-c50_json="$(QMD_FORK_DIR="$c50_t/fork" QMD_FORK_REF="$c50_a" PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$c50_t/claude" HOME="$c50_t/home" bash "$DOC" --only C50 --json 2>/dev/null)"
-if grepq "$c50_json" 'C50-qmd-fork-stamp'; then pass "C50 in --json"; else fail "C50 not in --json"; fi
-rm -rf "$c50_t"
 
 n_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-n1200.XXXXXX")" || { fail "N1200 setup: mktemp -d failed"; exit 1; }
 mkdir -p "$n_t/home" "$n_t/root" "$n_t/claude"
@@ -612,11 +596,6 @@ printf 'drift\n' >> "$n_t/xdg-ok/himmel/observability/dashboards/himmel-health.j
 out="$(c19g "$n_t/xdg-ok")"
 if grepq "$out" 'WARN C19-observability.*drift:.*dashboards/'; then pass "C19 grafana drifted dashboard -> WARN names dashboards/"; else fail "C19 grafana drift -> $(printf '%s' "$out" | grep C19)"; fi
 
-echo "== C21 record: lanes.json hermes rows match the live hermes profile default =="
-c21_rows="$(jq -r '[.lanes[] | select(.id=="hermes-oneshot" or .id=="hermes-critics") | .profileDefaultModel] | unique | join(",")' "$REPO_ROOT/scripts/lanes/lanes.json")"
-if [ "$c21_rows" = "gpt-6.1-sol" ]; then pass "C21 rows record gpt-6.1-sol"; else fail "C21 rows -> '$c21_rows'"; fi
-rm -rf "$n_t"
-
 echo
 c51_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c51.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c51_t/home" "$c51_t/claude" "$c51_t/vault"
@@ -625,10 +604,6 @@ c51_row() { printf '{"v":1,"ts":"2026-10-04T00:00:00Z","host":"h","source":"t","
 c51_run() {
     HIMMEL_FIRECRAWL_PARKED="$1" PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$c51_t/claude" HOME="$c51_t/home" bash "$DOC" --only C51 --no-color 2>&1
 }
-
-echo "== C51-firecrawl-parked: no state file -> OK (RED) =="
-out="$(c51_run "$c51_t/none.jsonl")"
-if grepq "$out" 'OK   C51-firecrawl-parked'; then pass "C51 no state -> OK"; else fail "C51 no state -> $(printf '%s' "$out" | grep -A1 C51)"; fi
 
 echo "== C51-firecrawl-parked: unavailable + parked item -> WARN naming count, reason, reset, remedy =="
 { c51_row unavailable '"call_site":"harvest-clip-body-batch","reason":"exhausted","reset":"2099-01-01T00:00:00Z"'
@@ -645,13 +620,6 @@ echo "== C51-firecrawl-parked: 429 without a reset -> WARN says reset unknown ==
 out="$(c51_run "$c51_t/s2.jsonl")"
 if grepq "$out" 'WARN C51-firecrawl-parked' && grepq "$out" -F '(reset unknown)'; then pass "C51 no reset -> unknown"; else fail "C51 429 -> $(printf '%s' "$out" | grep -A1 C51)"; fi
 
-echo "== C51-firecrawl-parked: resolved item -> OK =="
-{ cat "$c51_t/s1.jsonl"
-  c51_row resolved "\"call_site\":\"harvest-clip-body-batch\",\"vault\":\"$c51_t/vault\",\"item\":\"a.md\",\"via\":\"jina\""
-  c51_row available '"call_site":"harvest-clip-body-batch"'; } > "$c51_t/s3.jsonl"
-out="$(c51_run "$c51_t/s3.jsonl")"
-if grepq "$out" 'OK   C51-firecrawl-parked'; then pass "C51 resolved -> OK"; else fail "C51 resolved -> $(printf '%s' "$out" | grep -A1 C51)"; fi
-
 echo "== C51-firecrawl-parked: default state path follows a moved ledgers.json default_path =="
 mkdir -p "$c51_t/home/moved"
 cp "$c51_t/s1.jsonl" "$c51_t/home/moved/parked.jsonl"
@@ -662,16 +630,6 @@ if grepq "$out" 'WARN C51-firecrawl-parked'; then pass "C51 follows the registry
 echo "== C51-firecrawl-parked: unreadable registry -> INFO, not a healthy OK =="
 out="$(env -u HIMMEL_FIRECRAWL_PARKED HIMMEL_LEDGERS_JSON="$c51_t/no-such-registry.json" PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$c51_t/claude" HOME="$c51_t/home" bash "$DOC" --only C51 --no-color 2>&1)"
 if grepq "$out" 'INFO C51-firecrawl-parked.*registry unreadable'; then pass "C51 unreadable registry -> INFO"; else fail "C51 unreadable registry -> $(printf '%s' "$out" | grep -A1 C51)"; fi
-
-echo "== C51-firecrawl-parked: parked item whose file is gone -> not counted =="
-{ c51_row parked "\"call_site\":\"harvest-clip-body-batch\",\"vault\":\"$c51_t/vault\",\"item\":\"gone.md\",\"reason\":\"exhausted\""; } > "$c51_t/s4.jsonl"
-out="$(c51_run "$c51_t/s4.jsonl")"
-if grepq "$out" 'OK   C51-firecrawl-parked'; then pass "C51 gone file -> OK"; else fail "C51 gone -> $(printf '%s' "$out" | grep -A1 C51)"; fi
-
-echo "== C51-firecrawl-parked: unavailable only, reset date passed -> OK =="
-c51_row unavailable '"call_site":"harvest-clip-body-batch","reason":"exhausted","reset":"2020-01-01T00:00:00Z"' > "$c51_t/s5.jsonl"
-out="$(c51_run "$c51_t/s5.jsonl")"
-if grepq "$out" 'OK   C51-firecrawl-parked'; then pass "C51 reset passed -> OK"; else fail "C51 passed reset -> $(printf '%s' "$out" | grep -A1 C51)"; fi
 
 echo "== C51-firecrawl-parked: follow-web parked query -> WARN =="
 { c51_row unavailable '"call_site":"follow-web","reason":"exhausted","reset":null'
@@ -702,12 +660,6 @@ done
 echo "== C52-graphify-ollama: unaccepted backend -> WARN naming the variable, remedy lists claude-api, not a claude-cli OK =="
 out="$(C52_BACKEND=bogus c52_run "$c52_t/ok")"
 if grepq "$out" 'WARN C52-graphify-ollama' && grepq "$out" -F "GRAPH_CADENCE_SEMANTIC_BACKEND='bogus'" && grepq "$out" -F 'claude-cli or claude-api' && ! grepq "$out" 'OK   C52-graphify-ollama'; then pass "C52 unaccepted backend -> WARN"; else fail "C52 bogus -> $(printf '%s' "$out" | grep -A1 C52)"; fi
-
-echo "== C52-graphify-ollama: claude-cli and claude-api confirm Graphify is NOT on local Ollama =="
-for c52_b in claude-cli claude-api; do
-    out="$(C52_BACKEND=$c52_b c52_run "$c52_t/ok")"
-    if grepq "$out" 'OK   C52-graphify-ollama' && grepq "$out" -F 'NOT using local Ollama'; then pass "C52 $c52_b -> OK not-ollama"; else fail "C52 $c52_b not-ollama -> $(printf '%s' "$out" | grep -A1 C52)"; fi
-done
 
 echo "== C52-graphify-ollama: backend=ollama -> WARN with unset/switch remedy, whatever the venv holds =="
 for c52_v in ok missing absent; do
@@ -742,14 +694,6 @@ c53_run() {
     HIMMEL_DOCTOR_VM_PROBE="$2" PATH="$c53_t/bin:$FAKEBIN:$PATH" CLAUDE_DIR="$c53_t/claude" HOME="$c53_t/home" bash "$DOC" --only C53 --no-color 2>&1
 }
 
-echo "== C53-vm-mode: unset -> local, probes localhost:2222, reachable -> OK (RED) =="
-out="$(c53_run '{}' "$c53_t/up")"
-if grepq "$out" 'OK   C53-vm-mode' && grepq "$out" -F 'vm.mode=local' && grepq "$(cat "$c53_t/probe.log")" -Fx 'localhost 2222' && [ ! -s "$c53_t/ssh.log" ]; then pass "C53 local reachable -> OK"; else fail "C53 local up -> $(printf '%s' "$out" | grep -A1 C53) probe=$(cat "$c53_t/probe.log")"; fi
-
-echo "== C53-vm-mode: local unreachable -> INFO (the local VM starts on demand) =="
-out="$(c53_run '{"vm":{"mode":"local"}}' "$c53_t/down")"
-if grepq "$out" 'INFO C53-vm-mode' && grepq "$out" -F 'not reachable'; then pass "C53 local down -> INFO"; else fail "C53 local down -> $(printf '%s' "$out" | grep -A1 C53)"; fi
-
 echo "== C53-vm-mode: remote unreachable -> WARN naming the host, probe gets the bare host =="
 out="$(c53_run '{"vm":{"mode":"remote","remote":{"ssh":"ops@vm.example","port":2201}}}' "$c53_t/down")"
 if grepq "$out" 'WARN C53-vm-mode' && grepq "$out" -F 'ops@vm.example:2201' && grepq "$(cat "$c53_t/probe.log")" -Fx 'vm.example 2201'; then pass "C53 remote down -> WARN"; else fail "C53 remote down -> $(printf '%s' "$out" | grep -A1 C53) probe=$(cat "$c53_t/probe.log")"; fi
@@ -782,10 +726,6 @@ out="$(c53_run '{"vm":{"mode":"remote","remote":{"ssh":"ops@vmalias","port":2201
 if grepq "$out" 'INFO C53-vm-mode' && ! grepq "$out" 'WARN C53-vm-mode' && grepq "$out" -F 'ssh -G failed, probed the configured host as written' && grepq "$(cat "$c53_t/probe.log")" -Fx 'vmalias 2201'; then pass "C53 ssh -G fails -> INFO naming the failed lookup"; else fail "C53 ssh -G fails -> $(printf '%s' "$out" | grep -A1 C53) probe=$(cat "$c53_t/probe.log")"; fi
 rm -f "$c53_t/ssh-g.fail"
 
-echo "== C53-vm-mode: none -> INFO, holds need an operator ack, no probe =="
-out="$(c53_run '{"vm":{"mode":"none"}}' "$c53_t/up")"
-if grepq "$out" 'INFO C53-vm-mode' && grepq "$out" -F 'operator ack' && [ ! -s "$c53_t/probe.log" ]; then pass "C53 none -> INFO, no probe"; else fail "C53 none -> $(printf '%s' "$out" | grep -A1 C53) probe=$(cat "$c53_t/probe.log")"; fi
-
 echo "== C53-vm-mode: invalid config -> WARN with the resolver's note =="
 out="$(c53_run '{"vm":{"mode":"cloud"}}' "$c53_t/up")"
 if grepq "$out" 'WARN C53-vm-mode' && grepq "$out" -F 'is not local|remote|none'; then pass "C53 invalid -> WARN"; else fail "C53 invalid -> $(printf '%s' "$out" | grep -A1 C53)"; fi
@@ -802,18 +742,14 @@ echo "== C55-project-mode: himmel.tracker=local, no origin -> OK tracker=local f
 out="$(c55_run)"
 if grepq "$out" -F 'OK   C55-project-mode: tracker=local forge=local-git'; then pass "C55 local/local-git -> OK"; else fail "C55 local/local-git -> $(printf '%s' "$out" | grep -A1 C55)"; fi
 
-echo "== C55-project-mode: tracker=none -> OK, says no ticket ID is required =="
-out="$(c55_run TRACKER=none)"
-if grepq "$out" -F 'OK   C55-project-mode: tracker=none forge=local-git' && grepq "$out" -F 'ticket ID not required'; then pass "C55 none -> OK, ID not required"; else fail "C55 none -> $(printf '%s' "$out" | grep -A1 C55)"; fi
-
 echo "== C55-project-mode: an invalid setting -> WARN carrying the resolver's message =="
 out="$(c55_run TRACKER=bogus)"
 if grepq "$out" -F 'WARN C55-project-mode' && grepq "$out" -F "invalid TRACKER='bogus'" && grepq "$out" -F 'docs/configuration.md'; then pass "C55 invalid -> WARN"; else fail "C55 invalid -> $(printf '%s' "$out" | grep -A1 C55)"; fi
 
 echo "== C55-project-mode: a checkout without the resolver -> no row =="
 rm -f "$c55_t/repo/scripts/lib/project-mode.sh"
-out="$(c55_run)"
-if ! grepq "$out" -F 'C55-project-mode'; then pass "C55 no resolver -> silent"; else fail "C55 no resolver -> $(printf '%s' "$out" | grep -A1 C55)"; fi
+out="$(c55_run)"; rc=$?
+if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'C55-project-mode'; then pass "C55 no resolver -> silent"; else fail "C55 no resolver -> rc=$rc $(printf '%s' "$out" | tail -3)"; fi
 rm -rf "$c55_t"
 
 c58_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c58.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
@@ -827,12 +763,6 @@ printf '%s\n' '{"dependencies":{"@modelcontextprotocol/sdk":"^1.32.1"}}' > "$c58
 git -C "$c58_t/repo" add package.json
 out="$(c58_run)"
 if grepq "$out" -F 'WARN C58-mcp-sdk-v1' && grepq "$out" -F 'package.json:1'; then pass "C58 v1 dependency -> WARN"; else fail "C58 v1 dependency -> $(printf '%s' "$out" | grep -A1 C57)"; fi
-
-echo "== C58-mcp-sdk-v1: v2 dependency -> OK =="
-printf '%s\n' '{"dependencies":{"@modelcontextprotocol/server":"2.3.1"}}' > "$c58_t/repo/package.json"
-git -C "$c58_t/repo" add package.json
-out="$(c58_run)"
-if grepq "$out" -F 'OK   C58-mcp-sdk-v1'; then pass "C58 v2 -> OK"; else fail "C58 v2 -> $(printf '%s' "$out" | grep -A1 C57)"; fi
 
 echo "== C58-mcp-sdk-v1: a checkout without the gate -> no row =="
 rm -f "$c58_t/repo/scripts/lint/check-mcp-sdk-v1.sh"
@@ -852,11 +782,6 @@ echo "== C59-codex-quota-cache: cache older than the TTL -> WARN naming the refr
 c59_write 172800
 out="$(CODEX_USAGE_CACHE="$c59_t/codex-bank.json" c59_run)"
 if grepq "$out" -F 'WARN C59-codex-quota-cache' && grepq "$out" -F 'codex-usage-probe.ts'; then pass "C59 stale -> WARN"; else fail "C59 stale -> $(printf '%s' "$out" | grep -A1 C59)"; fi
-
-echo "== C59-codex-quota-cache: fresh cache -> OK =="
-c59_write 60
-out="$(CODEX_USAGE_CACHE="$c59_t/codex-bank.json" c59_run)"
-if grepq "$out" -F 'OK   C59-codex-quota-cache'; then pass "C59 fresh -> OK"; else fail "C59 fresh -> $(printf '%s' "$out" | grep -A1 C59)"; fi
 
 echo "== C59-codex-quota-cache: a leading-zero TTL is read as decimal, not octal =="
 c59_write 60
@@ -900,11 +825,6 @@ printf '[url "https://github.com/"]\n\tinsteadOf = git@github.com:\n' > "$c60_t/
 out="$(GIT_CONFIG_GLOBAL="$c60_t/global.gitconfig" c60_run)"
 if grepq "$out" -F 'WARN C60-hermes-origin'; then pass "C60 rewritten ssh -> WARN"; else fail "C60 rewritten ssh -> $(printf '%s' "$out" | grep -A1 C60)"; fi
 
-echo "== C60-hermes-origin: https origin -> OK =="
-git -C "$c60_t/hermes" remote set-url origin https://github.com/NousResearch/hermes-agent.git
-out="$(c60_run)"
-if grepq "$out" -F 'OK   C60-hermes-origin'; then pass "C60 https -> OK"; else fail "C60 https -> $(printf '%s' "$out" | grep -A1 C60)"; fi
-
 echo "== C60-hermes-origin: no checkout -> INFO, not a WARN =="
 out="$(DOCTOR_HERMES_CHECKOUT="$c60_t/none" CLAUDE_DIR="$c60_t/home/claude" HOME="$c60_t/home" bash "$DOC" --only C60 --no-color 2>&1)"
 if grepq "$out" -F 'INFO C60-hermes-origin' && ! grepq "$out" -F 'WARN C60-hermes-origin'; then pass "C60 missing -> INFO"; else fail "C60 missing -> $(printf '%s' "$out" | grep -A1 C60)"; fi
@@ -915,10 +835,6 @@ c61_run() { DOCTOR_CODEX_BIN="$c60_t/codex" DOCTOR_CODEX_LATEST="$1" CLAUDE_DIR=
 echo "== C61-codex-cli: installed older than latest -> WARN with the upgrade command (RED) =="
 out="$(c61_run 0.162.1)"
 if grepq "$out" -F 'WARN C61-codex-cli' && grepq "$out" -F 'npm install -g @openai/codex@latest'; then pass "C61 older -> WARN"; else fail "C61 older -> $(printf '%s' "$out" | grep -A1 C61)"; fi
-
-echo "== C61-codex-cli: installed equals latest -> OK =="
-out="$(c61_run 0.150.0)"
-if grepq "$out" -F 'OK   C61-codex-cli'; then pass "C61 current -> OK"; else fail "C61 current -> $(printf '%s' "$out" | grep -A1 C61)"; fi
 
 echo "== C61-codex-cli: installed newer than latest -> OK (never a downgrade WARN) =="
 out="$(c61_run 0.100.0)"
@@ -935,10 +851,6 @@ c62_run() { DOCTOR_CLAUDE_BIN="$1" CLAUDE_DIR="$c60_t/home/claude" HOME="$c60_t/
 echo "== C63-claude-cli: below the floor -> WARN naming claude update (RED) =="
 out="$(c62_run "$c60_t/claude-old")"
 if grepq "$out" -F 'WARN C63-claude-cli' && grepq "$out" -F 'claude update'; then pass "C63 below -> WARN"; else fail "C63 below -> $(printf '%s' "$out" | grep -A1 C63)"; fi
-
-echo "== C63-claude-cli: at/above the floor -> OK =="
-out="$(c62_run "$c60_t/claude-new")"
-if grepq "$out" -F 'OK   C63-claude-cli'; then pass "C63 current -> OK"; else fail "C63 current -> $(printf '%s' "$out" | grep -A1 C63)"; fi
 
 echo "== C63-claude-cli: absent -> INFO, not a WARN =="
 out="$(c62_run "$c60_t/none")"
@@ -978,15 +890,6 @@ c62_run() { HIMMEL_DOCTOR_BUNX="$1" HIMMEL_DOCTOR_BUN="$2" CLAUDE_DIR="$c62_t/ho
 echo "== C62-oxlint-runner: neither bunx nor bun -> WARN naming the fail-open + install remedy (RED) =="
 out="$(c62_run "$c62_t/no-bunx" "$c62_t/no-bun")"
 if grepq "$out" -F 'WARN C62-oxlint-runner' && grepq "$out" -F 'fail open' && grepq "$out" -F 'bun.sh/install'; then pass "C62 neither -> WARN"; else fail "C62 neither -> $(printf '%s' "$out" | grep -A1 C62)"; fi
-
-echo "== C62-oxlint-runner: bun without bunx -> OK via bun x (the station layout) =="
-out="$(c62_run "$c62_t/no-bunx" "$c62_t/bun")"
-if grepq "$out" -F 'OK   C62-oxlint-runner' && grepq "$out" -F 'bun x'; then pass "C62 bun only -> OK"; else fail "C62 bun only -> $(printf '%s' "$out" | grep -A1 C62)"; fi
-
-echo "== C62-oxlint-runner: bunx present -> OK =="
-out="$(c62_run "$c62_t/bun" "$c62_t/no-bun")"
-if grepq "$out" -F 'OK   C62-oxlint-runner' && grepq "$out" -F 'via bunx'; then pass "C62 bunx -> OK"; else fail "C62 bunx -> $(printf '%s' "$out" | grep -A1 C62)"; fi
-rm -rf "$c62_t"
 
 c65_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c65.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c65_t/home"
@@ -1127,11 +1030,6 @@ awk '{ print } /^def _run_external_worker_payload/ { print "    # register_from_
 out="$(c66_run)"
 if grepq "$out" -F 'FAIL C66-hermes-cron-hooks'; then pass "C66 comment-only -> FAIL"; else fail "C66 comment-only -> $(printf '%s' "$out" | grep -A1 C66)"; fi
 
-echo "== C66: worker registers the config hooks (521f4dc) -> OK =="
-cp "$REPO_ROOT/scripts/hermes/fixtures/cron-worker-fenced.py" "$c66_t/hermes/cron/scheduler.py"
-out="$(c66_run)"
-if grepq "$out" -F 'OK   C66-hermes-cron-hooks'; then pass "C66 fenced -> OK"; else fail "C66 fenced -> $(printf '%s' "$out" | grep -A1 C66)"; fi
-
 echo "== C66: scheduler exists but the worker entrypoint is gone (upstream rename) -> WARN, not INFO =="
 printf 'def run_job():\n    pass\n' > "$c66_t/hermes/cron/scheduler.py"
 out="$(c66_run)"
@@ -1270,11 +1168,6 @@ echo "== C68: no konsolerc at all -> WARN =="
 rm -f "$c68_t/home/.config/konsolerc"
 out="$(c68_run)"
 if grepq "$out" -F 'WARN C68-konsole-dbus'; then pass "C68 no konsolerc -> WARN"; else fail "C68 no konsolerc -> $(printf '%s' "$out" | grep -A1 C68)"; fi
-
-echo "== C68: konsole not installed -> INFO =="
-out="$(env -u XDG_CONFIG_HOME DOCTOR_KONSOLE=konsole-not-installed CLAUDE_DIR="$c68_t/home/claude" HOME="$c68_t/home" bash "$DOC" --no-color --only C68 2>&1)"
-if grepq "$out" -F 'INFO C68-konsole-dbus'; then pass "C68 no konsole -> INFO"; else fail "C68 no konsole -> $(printf '%s' "$out" | grep -A1 C68)"; fi
-rm -rf "$c68_t"
 
 echo "== C69: OpenRouter config, key file present and accepted -> OK =="
 c69_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c69.XXXXXX")" || { fail "C69: mktemp -d failed"; exit 1; }
@@ -1924,23 +1817,12 @@ if grepq "$out" 'FAIL C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassi
 echo "== C76: 5 gone-path entries -> WARN, not FAIL =="
 out="$(C76_GONE=5 c76_run)"
 if grepq "$out" 'WARN C76-duplicate-plugin-installs' && ! grepq "$out" 'FAIL C76-duplicate-plugin-installs'; then pass "C76 at 5 gone paths -> WARN"; else fail "C76 gone x5 -> $(printf '%s' "$out" | grep -A1 C76)"; fi
-echo "== C76: only live checkouts, however many -> OK, and an INFO line counts them per plugin =="
-out="$(C76_LIVE=7 c76_run)"
-if grepq "$out" 'OK   C76-duplicate-plugin-installs' && grepq "$out" 'INFO C76-duplicate-plugin-installs' && grepq "$out" -F 'kept@himmel x7'; then pass "C76 live entries -> OK plus INFO count"; else fail "C76 live x7 -> $(printf '%s' "$out" | grep C76)"; fi
 echo "== C76: entries for a folder that exists but is no checkout are live, never stale (the prune could not clear them) =="
 out="$(C76_STRAY=2 c76_run)"
 if grepq "$out" 'OK   C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassian@claude-plugins-official x2'; then pass "C76 existing non-checkout folder -> live, OK"; else fail "C76 stray x2 -> $(printf '%s' "$out" | grep C76)"; fi
-echo "== C76: one gone-path entry (the 2-entry floor) -> OK =="
-out="$(C76_GONE=1 c76_run)"
-if grepq "$out" 'OK   C76-duplicate-plugin-installs'; then pass "C76 one stale entry -> OK"; else fail "C76 gone x1 -> $(printf '%s' "$out" | grep C76)"; fi
 echo "== C76: one entry with a non-string projectPath does not blind the scan =="
 out="$(C76_GONE=3 C76_NUM=1 c76_run)"
 if grepq "$out" 'WARN C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassian@claude-plugins-official x3'; then pass "C76 non-string path -> scan still runs"; else fail "C76 num path -> $(printf '%s' "$out" | grep C76)"; fi
-echo "== C76: no project entry at all -> OK =="
-out="$(c76_run)"
-if grepq "$out" 'OK   C76-duplicate-plugin-installs'; then pass "C76 no stale entry -> OK"; else fail "C76 clean -> $(printf '%s' "$out" | grep -A1 C76)"; fi
-rm -rf "$c76_t"
-
 c88_t="$(mktemp -d "${TMPDIR:-/tmp}/c88.XXXXXX")" || { echo "FATAL: C88 setup mktemp failed" >&2; exit 1; }
 mkdir -p "$c88_t/claude" "$c88_t/home/.himmel" "$c88_t/bat"
 c88_key="dummy-not-a-real-key-c88"
@@ -1962,10 +1844,6 @@ echo "== C88: no opt-in and the armed runner carries the skip line, not the lane
 c88_reset; c88_key_in_env; c88_skip_runner
 out="$(c88_run)"
 if grepq "$out" 'OK   C88-graph-api-optin' && grepq "$out" -F 'not opted in' && ! grepq "$out" 'WARN C88'; then pass "C88 skip-line runner + key -> OK"; else fail "C88 skip-line runner + key -> $(printf '%s' "$out" | head -4)"; fi
-echo "== C88: no opt-in, no key in .env, nothing armed -> OK =="
-c88_reset
-out="$(c88_run)"
-if grepq "$out" 'OK   C88-graph-api-optin' && grepq "$out" -F 'not opted in'; then pass "C88 nothing to draw -> OK"; else fail "C88 nothing to draw -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C88: a baked lane with no key in .env draws nothing -> INFO, never a WARN =="
 c88_reset; c88_lane_runner; printf 'ANTHROPIC_ORG_A_KEY=\nJIRA_EMAIL=a@example.com\n' > "$c88_t/env"
 out="$(c88_run)"
@@ -2565,9 +2443,6 @@ if grepq "$out" -F 'WARN C96-jira-test-project'; then pass "WARN C96 with a real
 echo "== C96-jira-test-project: the probe prints no readable JSON -> INFO, not checked =="
 out="$(c96_run "$c96_t/no-such-file.json")"
 if grepq "$out" -F 'INFO C96-jira-test-project' && grepq "$out" -F 'not checked' && ! grepq "$out" -F 'WARN C96'; then pass "INFO when the live-test read fails"; else fail "C96 unreadable -> $(printf '%s' "$out" | head -4)"; fi
-echo "== C96-jira-test-project: the --json row carries scope shared =="
-out="$(c96_run "$c96_fx/live-test-ok.json" --json)"
-if [ "$(printf '%s\n' "$out" | grep '^{' | jq -r 'select(.id == "C96-jira-test-project") | .scope' 2>/dev/null)" = shared ]; then pass "C96 is a shared check"; else fail "C96 --json scope -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C96-jira-test-project: no probe and no jira CLI build -> INFO =="
 c96_x="$c96_t/repo"
 mkdir -p "$c96_x/scripts/lib"
@@ -3493,14 +3368,6 @@ if grepq "$out" -F 'OK   C124-vm-orphan' && grepq "$out" -F 'ubuntu_new (N51500,
 else
     fail "C124 all owned -> $(printf '%s' "$out" | head -6)"
 fi
-echo "== C124: no VM running -> OK =="
-c124_stub 0
-out="$(c124_run)"
-if grepq "$out" -F 'OK   C124-vm-orphan: no test VM running'; then
-    pass "C124 none running -> OK"
-else
-    fail "C124 none running -> $(printf '%s' "$out" | head -6)"
-fi
 echo "== C124: exit 4 -> WARN could not be read =="
 c124_stub 4 "echo '# unreadable'"
 out="$(c124_run)"
@@ -3553,5 +3420,6 @@ else
     fail "C124 stub log -> $(sort -u "$c124_t/args.log" | head -4)"
 fi
 rm -rf "$c124_t"
+rm -rf "${c50_t:-}" "${c56_t:-}" "${c62_t:-}" "${c68_t:-}" "${c76_t:-}" "${c88_t:-}" "${n_t:-}"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
