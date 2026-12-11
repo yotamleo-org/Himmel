@@ -55,6 +55,7 @@ marketplace/plugins/himmel-ops/hooks/block-token-shaped-web-query.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/block-vault-sweep.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/guard-rm-writes.sh	pending	-	-
+marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-gate.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-resume.sh	pending	-	-
