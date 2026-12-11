@@ -41,7 +41,9 @@ open PR also changes is shown beside the ticket and does not keep it off the
 dispatch list. While workers run, each file still has one writer at a time. The
 later PR merges the latest main in, and its description says which conflicts it
 resolved. `HIMMEL_FLEET_CAP` caps how many sessions run at once; a worker launch
-past it is refused.
+past it is refused. A PR that conflicts with main and has no worker is flagged
+`:dispatch-owed` in the tick, and the resume worker for it runs
+`scripts/handover/merge-forward.sh` first.
 
 ## Your approval: the GO
 
@@ -136,12 +138,6 @@ decisions you cannot pre-write, or will outlive one context window.
 /chief new --dry-run              # print what it would write, touch nothing
 ```
 
-`new` resolves your handover root through the shared resolver (`HANDOVER_DIR`,
-else `<repo>/handovers`) and your bucket the same way the handover skill does,
-then writes `<root>/<user>/<bucket>/<PREFIX>-nextleg-<date>A-chief.md` from
-[`chief-template.md`](chief-template.md). A second `new` on the same day
-writes `…B-chief.md`; it never overwrites.
-
 <!-- mem:5987b4cf9ea9 -->
 **Keep the `-chief` suffix in a scoped name:** `--name roadmap-chief`, not
 `--name roadmap`. The suffix is load-bearing. `chief-compact-reinject.sh`
@@ -159,32 +155,9 @@ the lock at wrap requires it. The chief *adopts* this lock; it does not
 acquire a second one. (`new` takes the lock and then exits, so a chief that
 tried to acquire again would be refused by its own startup lock.)
 
-Without `--arm`, paste the printed `launch:` line **verbatim, including its
-`env -u …` prefix**. With `--arm`, `headed-arm.sh` launches the chief and the
-printed line is informational: pasting it as well starts a second chief on the
-same document.
-That prefix is load-bearing, not decoration: you are almost always pasting into
-a terminal that was itself spawned from a claude session, and it clears the
-`CLAUDE_CODE_CHILD_SESSION` / `CLAUDE_PID` / `CLAUDE_CODE_SESSION_ID` variables
-that shell inherited, plus the `CLAUDE_CODE_MESSAGING_SOCKET` / `_TOKEN` pair
-and `CLAUDE_JOB_DIR` (it also unsets `NO_COLOR`): a session that keeps them
-answers to the name of the session that launched it. A chief that keeps the first three writes no transcript and gets
-`UNKNOWN` from `scripts/context-fill.sh --percent`, which is the signal its
-own handover contract runs on. Trimming the line to just
-`claude …` silently recreates that failure.
+Without `--arm`, paste the printed `launch:` line **verbatim, including its `env -u …` prefix**. With `--arm`, `headed-arm.sh` launches the chief and the printed line is informational: pasting it as well starts a second chief on the same document. Why the prefix: the header of `scripts/handover/headed-arm.sh`.
 
-Finally it prints the launch line. Without `--arm`, run it in a terminal of its
-own. The printed line is authoritative; its shape is:
-
-```text
-cd <himmel checkout> && { bash <checkout>/scripts/handover/chief/record-launch.sh <session-name> <context> <source> <autocompact>; \
-    env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID \
-    -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR \
-    CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 \
-    claude --settings <console profile file> --model '<model>' [--mcp-config <file> --strict-mcp-config] \
-    --append-system-prompt-file <checkout>/docs/handover/chief-adhd-brief.md \
-    --autocompact <autocompact> -n <session-name> "load <doc> and continue"; }
-```
+The printed line is built by `launch_cmd` in `scripts/handover/chief/chief.sh` and is authoritative.
 
 When the `console` profile opts into the bus, the `claude` call runs through
 `chief-bus-exec.sh`, which registers and binds the session on the bus first.
@@ -195,15 +168,6 @@ and non-Anthropic ids (`gpt-*`, `glm-*`, anything with a `/`) never take it
 at all. `--autocompact` and the Opus 5.5 id need Claude Code 2.1.280 or
 newer: a scheduled launch on an older CLI refuses and names `claude update`
 (`bash scripts/himmel-update.sh` brings it current).
-
-Chiefs default to 1m context with `--autocompact auto`
-(a chief exemption). Both `chief new` and `next`
-accept `--context 1m|standard`, which overrides the environment and default.
-Use `--context standard` or `CHIEF_CONTEXT=standard` in the launching shell
-to opt down to `--autocompact 200000`. The printed launch line and scheduled
-launch use the same resolved choice. Fable-family models retain their existing
-handling: the CLI strips `[1m]`, so the suffix is not applied; autocompact still
-is. Workers and non-chief launches keep their standard default.
 
 A chief wants a real TTY. A session launched without one exits at the first
 idle cross-session message.
@@ -250,24 +214,7 @@ wider into a Telegram `voice asked: <X> — reply yes` that acts on a later
 it never changes a permission or setting either. Operator-side
 usage: [`../telegram-bridge.md`](../telegram-bridge.md#messaging-a-running-chief).
 
-The same waiter records a **denial page** when a worker's classifier denials
-reach `SHIP-STEP` or `PAUSE-RISK`. The page carries the worker label, count and
-class, and nothing else. A "Classifier unavailable" denial is the classifier
-failing under load, so it never counts toward a class.
-
-A page still un-acked after 30 minutes, whose worker has made no doc write or
-commit since, wakes you with `WAKE denial-stuck <worker> <class> …`. The
-operator is paged only if it is still parked 30 minutes after that wake. If the
-waiter cannot write the wake record at all, it pages the operator at once instead.
-
-A paged worker is **refused** on re-dispatch (`headed-arm-worker.sh` exits 14)
-until someone has looked and run
-`bash scripts/handover/chief-kit/ack-denial.sh <worker-label-or-doc>`;
-`--ignore-denials` overrides. The one exception is a page whose denials were
-all "Classifier unavailable": the waiter acks it itself once the worker commits
-after it. It does this only when the denial log it read reaches back 5 minutes or
-more past the page's classing window. Detail:
-[`../internals/enforcement.md`](../internals/enforcement.md#log-classifier-denialsh--classifier-denial-tap).
+The waiter pages a worker's `SHIP-STEP` or `PAUSE-RISK` classifier denials (the PAGE block in the header of `scripts/handover/chief-kit/chief-wait.sh` has the rules), and a paged worker is **refused** on re-dispatch (`headed-arm-worker.sh` exits 14) until someone has looked and run `bash scripts/handover/chief-kit/ack-denial.sh <worker-label-or-doc>`; `--ignore-denials` overrides. Detail: [`../internals/enforcement.md`](../internals/enforcement.md#log-classifier-denialsh--classifier-denial-tap).
 
 ## Sections, read on demand
 

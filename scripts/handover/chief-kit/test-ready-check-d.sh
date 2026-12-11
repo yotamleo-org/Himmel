@@ -36,8 +36,10 @@ out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" \
     PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
-OWN_C23="[FAIL] 23. core: unread (no ticket-status.sh at $own/scripts/lib)"
-check "own-checkout .env: only checks 19 and 23 fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]' | grep -v '^\[FAIL\] 19\. suite evidence: no timeout binary')" "$OWN_C23"
+OWN_C25="[FAIL] 25. evidence: unread (no ticket-status.sh or jira-project.sh at $own/scripts/lib)"
+OWN_C23="[FAIL] 23. core: unread (no ticket-status.sh at $own/scripts/lib)
+$OWN_C25"
+check "own-checkout .env: only checks 19, 23 and 25 fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]' | grep -v '^\[FAIL\] 19\. suite evidence: no timeout binary')" "$OWN_C23"
 contains "own-checkout .env: check 19 fails closed without a timeout lib" "$out" "[FAIL] 19. suite evidence: no timeout binary"
 contains "own-checkout .env: check 6 (ticket ID) passes" "$out" "[PASS] 6."
 
@@ -556,7 +558,8 @@ for bo_m in run run7; do
     if [ "$bo_m" = run ]; then
         out="$(STUB_BODY="$BO_NONE" STUB_PR_TITLE='chore: tidy with no key' run)" || true
         contains "bug-origin no key in title (run): line" "$out" "$BO_NOTBUG"
-        check "bug-origin no key in title (run): the only FAIL is item 23's" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])"
+        check "bug-origin no key in title (run): the only FAILs are items 23 and 25" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
+[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])"
     else
         STUB_BODY="$BO_NONE" STUB_PR_TITLE='chore: tidy with no key' bo_row "bug-origin no key in title" "$bo_m" "$BO_NOTBUG"
     fi
@@ -599,7 +602,7 @@ rc=0; out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" STUB_PR_TITLE="$BO_BUG" \
     PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
-check "bug-origin partial copy: only checks 19 (no timeout lib) and 23 (no ticket-status lib) fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]' | grep -v '^\[FAIL\] 19\. suite evidence: no timeout binary')" "$OWN_C23"
+check "bug-origin partial copy: only checks 19 (no timeout lib), 23 and 25 (no ticket-status lib) fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]' | grep -v '^\[FAIL\] 19\. suite evidence: no timeout binary')" "$OWN_C23"
 contains "bug-origin partial copy: not checked" "$out" "$BO_NOTCHECKED"
 
 : > "$own/scripts/lib/ticket-status.sh"
@@ -612,7 +615,8 @@ rc=0; out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" STUB_PR_TITLE="$BO_BUG" \
     PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
-check "bug-origin broken lib: the only FAIL is item 23's unread lib" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "[FAIL] 23. core: unread (cannot read the title's keys with $own/scripts/lib/ticket-status.sh)"
+check "bug-origin broken lib: the only FAILs are the unread lib rows of items 23 and 25" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "[FAIL] 23. core: unread (cannot read the title's keys with $own/scripts/lib/ticket-status.sh)
+$OWN_C25"
 contains "bug-origin broken lib: not checked" "$out" "$BO_NOTCHECKED"
 notcontains "bug-origin broken lib: never the no-key PASS" "$out" "$BO_NOTBUG"
 
