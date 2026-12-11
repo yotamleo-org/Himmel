@@ -164,7 +164,14 @@ function kpis(data) {
     tile("failed", "Failed", num(failed), data ? `${sum("errors")} tool errors · ${sum("denials")} denied${sum("blocked") ? ` · ${sum("blocked")} blocked reports (not failures)` : ""}` : "—"),
     tile("rate", "Failure rate", pct(rate), data ? (bad.size ? "Count check failed: rate hidden" : `${failed} of ${num(calls)} calls`) : "—"),
     tile("highest", "Highest rate", worst ? pct(worst.r) : "—", data ? (worst ? `${worst.t.tool} · ${worst.t.failures} of ${worst.t.calls} calls` : "no tool with 10 or more calls") : "—"),
-  ].join("")}</div>${recovery}${outcomes}${coverageNote(data)}`;
+  ].join("")}</div>${recovery}${outcomes}${coverageNote(data)}${telemetryNote(data)}`;
+}
+const TELEMETRY_SAYS = { ok: "current", stale: "stale", incomplete: "incomplete, so not every row is shown", missing: "missing, so nothing is shown", unavailable: "unavailable" };
+function telemetryNote(data) {
+  const t = data && data.telemetry;
+  if (!t) return "";
+  const at = [t.t3, ...Object.values(t.ledgers || {})].map((s) => s && s.at).filter(Boolean).sort()[0];
+  return `<p class="sub" data-note="telemetry">Telemetry store: ${esc(TELEMETRY_SAYS[t.state] || t.state)}${at ? `, oldest ingest ${esc(utc(at))}` : ""}.</p>`;
 }
 function coverageNote(data) {
   const c = data && data.coverage;

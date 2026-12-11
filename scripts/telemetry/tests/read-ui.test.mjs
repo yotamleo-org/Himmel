@@ -154,6 +154,19 @@ test('leg-trajectory rows come back whole and in ledger order; text outside the 
   assert.equal(readLegTrajectoryTelemetry(w.env).state, 'incomplete');
 });
 
+test('an over-cap leg row is stored capped and the read says how many rows were truncated', t => {
+  const w = world(t);
+  const long = leg('long');
+  long.meta.launch_gap = 'x'.repeat(500);
+  w.append('eval-runs', [leg('short'), long]);
+  w.ingest(['eval-runs']);
+  const out = readLegTrajectoryTelemetry(w.env);
+  assert.equal(out.state, 'ok');
+  assert.equal(out.truncated, 1);
+  assert.equal(out.rows[1].meta.launch_gap.length, 200);
+  assert.equal(out.rows[0].truncated, undefined);
+});
+
 test('a v1 store has no ledger coverage: the JSONL sources read as missing, T3 still reads', t => {
   const w = world(t);
   const source = t3Source(w, t);

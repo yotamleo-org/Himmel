@@ -1,6 +1,6 @@
 import { test, expect, afterEach } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PAGES, navLinks, parseLanding } from "../public/nav.js";
@@ -84,12 +84,12 @@ function bootTelemetry(seed: boolean) {
 
 test("cost route: telemetry mode answers from the store with the ledger gone, GET only, and writes nothing", async () => {
   const { w, base } = bootTelemetry(true);
-  const before = readdirSync(w.telemetryDir).sort();
+  const db = join(w.telemetryDir, "himmel-telemetry.db"), before = readFileSync(db);
   const url = `${base}/api/cost`;
   const model = await (await fetch(url, { headers: { "X-Himmel-Token": TOKEN } })).json();
   expect(model).toMatchObject({ state: "ok", day: DAY, usd: 34, calls: 3, telemetry: { mode: "telemetry", state: "ok" } });
   expect((await fetch(url, { method: "POST", headers: { "X-Himmel-Token": TOKEN } })).status).toBe(405);
-  expect(readdirSync(w.telemetryDir).sort()).toEqual(before);
+  expect(readFileSync(db).equals(before)).toBe(true);
 });
 
 test("cost route: telemetry mode with no store answers 200 as an explicit missing, and creates no store", async () => {

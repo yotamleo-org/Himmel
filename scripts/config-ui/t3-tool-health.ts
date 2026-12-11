@@ -3,11 +3,11 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { Database } from "bun:sqlite";
-import { HEAD, MISSING, HOOK_TOOL, readFreshToolRows } from "../telemetry/read.mjs";
+import { HEAD, MISSING, HOOK_TOOL, readFreshToolRows, readT3ToolTelemetry, uiReadsTelemetry } from "../telemetry/read.mjs";
 import { guardOf, toolName } from "../eval/worker-digest/t3-tool-health.mjs";
 
 type Env = Record<string, string | undefined>;
-export type T3ToolRow = { thread: string; session: string | null; day: string; tool: string; status: string; head: string | null; missing: boolean; n: number; instance: string | null; model: string | null };
+export type T3ToolRow = { thread: string; session: string | null; day: string; tool: string; status: string; head: string | null; missing: boolean; n: number; instance: string | null; model: string | null; current?: number; lifetime?: number };
 
 const t3File = (env: Env) => {
   const home = env.T3CODE_HOME || (env.HOME ? join(env.HOME, ".t3") : "");
@@ -59,7 +59,11 @@ const inWorker = (env: Env) => new Promise<T3ToolRow[] | null>((done, fail) => {
     w.once("exit", () => fail(new Error("t3 tool worker ended without an answer")));
   } catch (e) { fail(e); }
 });
-export async function readT3ToolRowsAsync(env: Env, { stale = false }: { stale?: boolean } = {}): Promise<T3ToolRow[] | null> {
+export async function readT3ToolRowsAsync(env: Env, { stale = false, scope = "lifetime" }: { stale?: boolean; scope?: "lifetime" | "current" } = {}): Promise<T3ToolRow[] | null> {
+  if (uiReadsTelemetry(env)) {
+    const out = readT3ToolTelemetry(env, Database, { scope });
+    return out.state === "missing" || out.state === "unavailable" ? null : (out.rows as T3ToolRow[]);
+  }
   const file = t3File(env);
   if (!file) return null;
   const telemetry = readFreshToolRows(env, Database) as T3ToolRow[] | null;

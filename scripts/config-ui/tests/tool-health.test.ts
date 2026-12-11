@@ -1934,6 +1934,16 @@ test("I4/I10 telemetry mode: a missing store is absent data with a missing indic
   expect(readAt(w.legacy()).state).toBe("ok");
 });
 
+test("I10 telemetry mode: the page says whether the store is current, stale, incomplete or missing, and says nothing in the legacy mode", async () => {
+  const data = roll([bEval(1, [bTool("Read", 5, {})])], []);
+  const said = async (state: string) => (await page({ ...data, telemetry: { mode: "telemetry", state, t3: { state, at: "2026-12-10T12:00:00.000Z" }, ledgers: {} } })).match(/data-note="telemetry">([^<]*)</)?.[1];
+  expect(await said("ok")).toBe("Telemetry store: current, oldest ingest 2026-12-10 12:00:00 UTC.");
+  expect(await said("stale")).toContain("stale");
+  expect(await said("incomplete")).toContain("incomplete");
+  expect(await said("missing")).toContain("missing");
+  expect(await page(data)).not.toContain('data-note="telemetry"');
+});
+
 test("I10 telemetry mode: a stale ledger keeps its rows and says stale; an incomplete one withholds them and says incomplete", () => {
   const w = evalWorld();
   w.ingestT3(); w.ingestLedgers();
