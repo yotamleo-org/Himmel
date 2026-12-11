@@ -59,8 +59,12 @@ it is not fetched; `--apply` here refuses (rc 2) and `--check` says `pinned skil
 - `--dry-run` (default): home, skill names and `launchArgs` per profile; writes nothing.
 - `--apply`: builds the home as above. Idempotent (`UNCHANGED` lines). Removes a stale generated skill
   and a dangling or stale link; never touches anything outside the profile home or edits `config.toml`.
+  The profile's `skills/` directory is generated: a skill added to it by hand is removed on the next
+  `--apply`. Put your own skills in `~/.codex/skills`, which every profile links.
 - `--check`: `OK codex_<p>` and rc 0, or `NOT OK codex_<p>; <reason>...` and rc 1 (a skill missing or
-  differing, a stale or missing link, `auth.json` in the home, an unfetched pin). Writes nothing.
+  differing, a stale or missing link, `auth.json` in the home, an unfetched pin, or a `config.toml` or `hooks.json` in the home that the base home lacks). Writes
+  nothing under the profile root, the Codex home or T3's state; the Antigravity resolve it runs may stage
+  the plugin-roots links in the himmel skills cache, the same links `antigravity-profiles.sh --apply` makes.
 - `--instance <p>`: `{"homePath": ..., "launchArgs": ...}` for the T3 instance, and nothing else.
   `launchArgs` is one `-c 'mcp_servers.<n>.url="..."'` token per MCP setting; T3 splits it like a shell.
 - `--smoke`: one `PASS`/`FAIL` line per link a thread needs: the home, the skill list (`codex debug
@@ -72,7 +76,7 @@ it is not fetched; `--apply` here refuses (rc 2) and `--check` says `pinned skil
 
 rc 0 ok; 1 `--check` or `--smoke` not satisfied; 2 usage, malformed registry, failed resolve, unfetched
 pin on `--apply`; 3 a skill directory under `~/.codex`, the T3 `providers/codex` state or the profile
-root (nothing written); 96 seam guard refusal.
+root, or a skill that holds a symlink (nothing written); 96 seam guard refusal.
 
 Seams (tests; registered in `scripts/chokepoints.json`): `T3_CP_REGISTRY`, `T3_CP_AGY_PROFILES`,
 `HIMMEL_CODEX_PROFILE_ROOT`. `CODEX_HOME` and `T3CODE_HOME` move the base home and the T3 home.

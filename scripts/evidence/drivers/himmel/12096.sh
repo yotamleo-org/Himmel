@@ -52,7 +52,9 @@ echo "   $out1 (exit $rc1)"
 
 echo "2. bash $PI --apply   (home not built yet)"
 bash "$PI" --apply --settings-file "$SET" >/dev/null 2>&1
-echo "   codex_design entry: $(jq -r '.providerInstances | has("codex_design")' "$SET")"
+rc2=$?
+early="$(jq -r '.providerInstances | has("codex_design")' "$SET")"
+echo "   exit $rc2, codex_design entry: $early"
 
 echo "3. bash $CP --apply --profile design"
 bash "$CP" --apply --profile design >/dev/null 2>&1
@@ -85,6 +87,7 @@ got_skills="$(find "$H/skills" -mindepth 1 -maxdepth 1 -type d ! -type l -exec b
 got_links="$(find "$H" "$H/skills" -mindepth 1 -maxdepth 1 -type l -exec basename {} \; | LC_ALL=C sort | paste -sd' ' -)"
 bad=""
 [ "$rc1" -eq 1 ] || bad="$bad check-before-apply"
+[ "$rc2" -eq 0 ] && [ "$early" = false ] || bad="$bad early-registration"
 [ "$rc4" -eq 0 ] && [ "$out4" = "OK codex_design" ] || bad="$bad check-after-apply"
 [ "$got_skills" = "$want_skills" ] || bad="$bad skills"
 [ "$got_links" = "$want_links" ] || bad="$bad links"

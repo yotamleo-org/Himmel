@@ -44,7 +44,7 @@ DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.
 jq -e --arg q "'" --arg re "^($DENIED|chief|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?\$" '
     (.profiles | type) == "object"
     and (.profiles | to_entries | all(.[];
-        (.key | test("^[A-Za-z0-9._-]+$")) and (.key | test("^(relay|.*_relay)$") | not) and (.key | test($re; "i") | not)
+        (.key | test("^[A-Za-z0-9_-][A-Za-z0-9._-]*$")) and (.key | test("^(relay|.*_relay)$") | not) and (.key | test($re; "i") | not)
         and (.value | type == "object")
         and (.value.fromAgy | type == "string" and test("^[A-Za-z0-9._-]+$"))
         and ((.value.dropSkills // []) | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$")))
@@ -53,7 +53,7 @@ jq -e --arg q "'" --arg re "^($DENIED|chief|chief_relay|maintainer-[a-z0-9.-]+)(
         and ((.value.mcpServers // {}) | type == "object" and all(to_entries[];
             (.key | test("^[A-Za-z_][A-Za-z0-9_-]*$")) and (.value | type == "object")
             and ((.value | has("url")) != (.value | has("command")))
-            and ([.value.url, .value.command, (.value.args // [])[]] | map(select(. != null)) | all(.[];type == "string" and (test("[\\n\\\\]") | not) and (contains($q) | not)))
+            and ([(.value | to_entries[] | select(.key == "url" or .key == "command") | .value), (.value.args // [])[]] | all(.[];type == "string" and (test("[\\n\\\\]") | not) and (contains($q) | not)))
             and ((.value.args // []) | type == "array"))))) ' "$REGISTRY" >/dev/null 2>&1 \
     || die 2 "malformed registry (profiles need fromAgy; names are letters, digits, . _ -, never relay or a denied role; MCP servers carry url or command): $REGISTRY"
 ALL="$(jq -r '.profiles | keys_unsorted[]' "$REGISTRY")" || die 2 "cannot list registry profiles"
@@ -177,6 +177,10 @@ prepare() {
         valid_name "$n" || die 2 "profile '$p': bad skill name '$n'"
         [ -f "$d/$n/SKILL.md" ] || { grep -qF "$d" "$out/nofetch" && continue; die 2 "profile '$p': $d/$n has no SKILL.md"; }
         fence_check "$d/$n"
+        if [ -n "$(find "$d/$n/" -type l 2>/dev/null | head -n 1)" ]; then
+            echo "codex-profiles: REFUSED - the skill $d/$n holds a symlink; a copy would follow it out of the skill" >&2
+            exit 3
+        fi
         cp -RL "$d/$n" "$out/skills/$n" || die 2 "cannot copy $d/$n"
         rewrite_roots "$out/skills/$n" "$n" "$home"
         printf '%s\n' "$n" >> "$out/names"
@@ -196,7 +200,7 @@ rewrite_roots() {
 base_skill_entries() {
     local e
     for e in "$BASE_HOME"/skills/*; do
-        [ -e "$e" ] || [ -L "$e" ] || continue
+        [ -e "$e" ] || continue
         e="$(basename "$e")"
         grep -qxF -- "$e" "$WORK/$1/names" && continue
         printf '%s\n' "$e"
@@ -233,10 +237,13 @@ why_not() {
 $(base_skill_entries "$p")
 EOF
     for l in $BASE_LINKS; do
-        [ -e "$BASE_HOME/$l" ] || [ -L "$BASE_HOME/$l" ] || continue
+        if [ ! -e "$BASE_HOME/$l" ] && [ ! -L "$BASE_HOME/$l" ]; then
+            if [ -e "$home/$l" ] || [ -L "$home/$l" ]; then why="$why; $l is in the profile home but not in the base home"; fi
+            continue
+        fi
         [ -L "$home/$l" ] && [ "$(readlink "$home/$l")" = "$BASE_HOME/$l" ] || why="$why; $l is not linked to the base home"
     done
-    if [ -e "$home/auth.json" ] || [ -L "$home/auth.json" ]; then why="$why; auth.json in the profile home (the T3 shadow home keeps the login)"; fi
+    if [ -e "$home/auth.json" ] || [ -L "$home/auth.json" ]; then why="$why; auth.json in the profile home (delete it by hand; the T3 shadow home keeps the login)"; fi
     printf '%s' "$why"
 }
 
@@ -279,7 +286,10 @@ apply_profile() {
 $(base_skill_entries "$p")
 EOF
     for l in $BASE_LINKS; do
-        [ -e "$BASE_HOME/$l" ] || [ -L "$BASE_HOME/$l" ] || continue
+        if [ ! -e "$BASE_HOME/$l" ] && [ ! -L "$BASE_HOME/$l" ]; then
+            if [ -L "$home/$l" ]; then rm -f "$home/$l"; echo "REMOVED link $home/$l"; fi
+            continue
+        fi
         if [ -L "$home/$l" ] && [ "$(readlink "$home/$l")" = "$BASE_HOME/$l" ]; then continue; fi
         if [ -e "$home/$l" ] || [ -L "$home/$l" ]; then
             [ -L "$home/$l" ] || die 2 "$home/$l is a real file or directory; refusing to replace it with a link"
@@ -351,7 +361,7 @@ run_smoke() {
                     printf '%s\n' "$text" | grep -qF -- "$e:" || hid="$hid $e"
                 done
             fi
-            if [ ! -s "$WORK/$p.list.json" ]; then
+            if ! jq -e . "$WORK/$p.list.json" >/dev/null 2>&1; then
                 smoke_line FAIL skills "codex debug prompt-input printed nothing: $(head -c 300 "$WORK/$p.list.err")"
             elif cat "$WORK/$p.list.json" "$WORK/$p.list.err" | grep -qiE 'skills context budget|host skills.*omitted'; then
                 smoke_line FAIL skills "the skill list carries a budget-omission warning (skills context budget was exceeded); fewer skills must fit"
@@ -374,7 +384,7 @@ run_smoke() {
             for e in $only; do
                 printf '%s\n' "$text" | grep -qF -- "- $e:" && leaked="$leaked $e"
             done
-            if [ ! -s "$WORK/$p.base.json" ]; then smoke_line FAIL isolation "the default codex home rendered no skill list"
+            if ! jq -e . "$WORK/$p.base.json" >/dev/null 2>&1; then smoke_line FAIL isolation "the default codex home rendered no skill list"
             elif [ -n "$leaked" ]; then smoke_line FAIL isolation "the default codex home lists profile-only skills:$leaked"
             else smoke_line PASS isolation "the default codex home lists none of the $(printf '%s' "$only" | wc -w | tr -d ' ') profile-only skills"; fi
         fi
@@ -391,10 +401,10 @@ run_smoke() {
             else smoke_line FAIL auth "a control read of the shadow auth.json was not denied (decision: ${dec:-none})"; fi
         fi
         settings="$T3_HOME/userdata/settings.json"
-        if [ -f "$settings" ] && jq -e --arg i "$id" --arg h "$home" '(.providerInstances // {})[$i] | type == "object" and (.enabled != false) and (.config.homePath == $h)' "$settings" >/dev/null 2>&1; then
-            smoke_line PASS instance "$id is an enabled T3 instance with homePath $home"
+        if [ -f "$settings" ] && jq -e --arg i "$id" --arg h "$home" --arg a "$(launch_args "$p")" '(.providerInstances // {})[$i] | type == "object" and (.enabled != false) and (.config.homePath == $h) and ((.config.launchArgs // "") == $a)' "$settings" >/dev/null 2>&1; then
+            smoke_line PASS instance "$id is an enabled T3 instance with homePath $home and the profile's launchArgs"
         else
-            smoke_line FAIL instance "T3's settings has no enabled $id with homePath $home (run: bash scripts/t3/provider-instances.sh --apply --settings-file <settings.json>)"
+            smoke_line FAIL instance "T3's settings has no enabled $id with homePath $home and the profile's launchArgs (run: bash scripts/t3/provider-instances.sh --apply --settings-file <settings.json>; an existing entry is never edited, so remove a stale one first)"
         fi
         nsrv=0; nbin=0; miss=""
         for k in $(jq -r --arg p "$p" '(.profiles[$p].mcpServers // {}) | keys[]' "$REGISTRY"); do

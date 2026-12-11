@@ -900,6 +900,10 @@ set_cfg '{"t3":{"relay_instances":["codex_design","codex"]}}'
 out="$(codex_run CSTUB_LIST=design)"
 expect_eq "CX7 no relay copy of a codex profile instance" "$(jq -r '.providerInstances | has("codex_design_relay")' "$AS")" false
 expect_ok "CX7 the skip is named" grep -q "skip relay copy of 'codex_design'" <<<"$out"
+fresh_as
+jq -n '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:{homePath:"/data/own-root/design"}}}}' > "$AS"
+out="$(codex_run CSTUB_LIST=)"
+expect_eq "CX7 a custom profile root gets no relay copy either" "$(jq -r '.providerInstances | has("codex_design_relay")' "$AS")" false
 rm -f "$CFG"
 for args in '--dangerously-bypass-approvals-and-sandbox' '--dangerously-bypass-hook-trust' '-c sandbox_mode=danger-full-access' '-c sandbox_mode="danger-full-access"' "-c 'sandbox_mode=\"danger-full-access\"'"; do
     jq -n --arg a "$args" '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:{homePath:"/h",launchArgs:$a}}}}' > "$AS"

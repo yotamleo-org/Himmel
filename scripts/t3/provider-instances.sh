@@ -299,7 +299,7 @@ RELAY_PLAN="$(printf '%s' "$NEW" | jq -r --argjson ids "$RELAY" --arg bi "${T3_P
              elif test($denied; "i") or test("^claudeAgent_maintainer-"; "i")
                   or ((($pi[.] | objects | .config | objects | .launchArgs | strings | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | select(test("^maintainer-.*\\.json$"; "i"))] | length) // 0) > 0) then "skip-denied\t" + .
              elif test("^(antigravity|agy)_"; "i") or (. != "antigravity" and (($pi[.] | if type == "object" then .driver else null end) == "antigravity")) then "skip-agy\t" + .
-             elif test("^codex_"; "i") and (($pi[.] | type) == "object") and ($pi[.].config.homePath // "" | test("/codex-profiles/")) then "skip-codex\t" + .
+             elif test("^codex_"; "i") and (($pi[.] | type) == "object") and ($pi[.].driver == "codex") and (($pi[.].config.homePath // "") != "") then "skip-codex\t" + .
              elif ($pi[.] | type) == "object" then "copy\t" + .
              elif . == "codex" then (if $bi == "1" then "copy\t" + . else "skip-builtin\t" + . end)
              else "unknown\t" + . end')" || die 2 "relay plan failed"

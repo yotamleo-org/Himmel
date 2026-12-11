@@ -233,7 +233,7 @@ chmod +x "$T/bin/codex"
 fresh
 bash "$CP" --apply --profile design >/dev/null 2>&1
 mkdir -p "$T3CODE_HOME/userdata"
-jq -n --arg h "$H" '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:{homePath:$h}}}}' > "$T3CODE_HOME/userdata/settings.json"
+jq -n --argjson c "$(bash "$CP" --instance design)" '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:$c}}}' > "$T3CODE_HOME/userdata/settings.json"
 export STUB_CWD_LOG="$T/cwd.log" STUB_REPO="$REPO"; : > "$STUB_CWD_LOG"
 out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
 expect_eq "9 smoke exits 0 on a good profile" "$rc" 0
@@ -248,8 +248,12 @@ out="$(STUB_BUDGET=1 PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&
 expect_eq "9 smoke exits 1 on a budget-omission warning" "$rc" 1
 expect_ok "9 smoke names the budget warning" grep -q "^FAIL skills.*budget" <<<"$out"
 mkdir -p "$T/bin2"; printf '#!/usr/bin/env bash\nexit 0\n' > "$T/bin2/true"
-out="$(PATH="$T/bin2:/usr/bin:/bin" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
+out="$(PATH="$T/bin2:$(dirname "$(command -v jq)"):/usr/bin:/bin" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
 expect_eq "9 smoke without a codex binary exits 1" "$rc" 1
+jq -n --arg h "$H" '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:{homePath:$h,launchArgs:"-c old=1"}}}}' > "$T3CODE_HOME/userdata/settings.json"
+out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
+expect_eq "9 smoke with a stale launchArgs exits 1" "$rc" 1
+expect_ok "9 smoke FAILs the instance on stale launchArgs" grep -q "^FAIL instance" <<<"$out"
 rm "$T3CODE_HOME/userdata/settings.json"
 out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
 expect_eq "9 smoke without the T3 instance exits 1" "$rc" 1
@@ -258,6 +262,46 @@ fresh
 out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
 expect_eq "9 smoke before apply exits 1" "$rc" 1
 expect_ok "9 smoke FAILs the home" grep -q "^FAIL home" <<<"$out"
+
+fresh
+for bad_name in .. . .hidden; do
+    jq --arg n "$bad_name" '.profiles[$n] = .profiles.design' "$T/codex-reg.json" > "$T/reg-dots2.json"
+    T3_CP_REGISTRY="$T/reg-dots2.json" bash "$CP" --list >/dev/null 2>&1; expect_eq "10 a profile named '$bad_name' exits 2" "$?" 2
+done
+jq '.profiles.design.mcpServers.context7.url = null' "$T/codex-reg.json" > "$T/reg-null.json"
+T3_CP_REGISTRY="$T/reg-null.json" bash "$CP" --list >/dev/null 2>&1; expect_eq "10 a null MCP url exits 2" "$?" 2
+jq '.profiles.design.mcpServers.shadcn.args = ["x", null]' "$T/codex-reg.json" > "$T/reg-null2.json"
+T3_CP_REGISTRY="$T/reg-null2.json" bash "$CP" --list >/dev/null 2>&1; expect_eq "10 a null MCP arg exits 2" "$?" 2
+
+fresh
+ln -s "$T/home/.claude/plugins/known_marketplaces.json" "$T/plug/a/skills/a1/link"
+bash "$CP" --apply --profile design >/dev/null 2>"$T/sl.err"; rc=$?
+expect_eq "10 a skill holding a symlink exits 3" "$rc" 3
+expect_ok "10 the refusal names the symlink" grep -q "holds a symlink" "$T/sl.err"
+expect_ok "10 nothing was written" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT"
+rm "$T/plug/a/skills/a1/link"
+
+fresh
+bash "$CP" --apply --profile design >/dev/null 2>&1
+rm -rf "$CODEX_HOME/skills/userskill"
+bash "$CP" --apply --profile design >/dev/null 2>&1
+bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "10 check is OK after apply removed the link of a deleted base skill" "$?" 0
+mkdir -p "$CODEX_HOME/skills/userskill"; printf '# skill\n' > "$CODEX_HOME/skills/userskill/SKILL.md"
+bash "$CP" --apply --profile design >/dev/null 2>&1
+mv "$CODEX_HOME/skills/userskill" "$T/userskill.away"; ln -s "$T/nowhere" "$CODEX_HOME/skills/userskill"
+bash "$CP" --apply --profile design >/dev/null 2>&1
+bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "10 check is OK after apply with a dangling base skill link" "$?" 0
+rm "$CODEX_HOME/skills/userskill"; mv "$T/userskill.away" "$CODEX_HOME/skills/userskill"
+
+fresh
+bash "$CP" --apply --profile design >/dev/null 2>&1
+mv "$CODEX_HOME/hooks.json" "$T/hooks.away"
+out="$(bash "$CP" --check --profile design 2>&1)"; rc=$?
+expect_eq "10 check fails when the home links a file the base lacks" "$rc" 1
+expect_ok "10 check names the file" grep -q "hooks.json is in the profile home but not in the base home" <<<"$out"
+bash "$CP" --apply --profile design >/dev/null 2>&1
+bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "10 apply removes the link and check is OK again" "$?" 0
+mv "$T/hooks.away" "$CODEX_HOME/hooks.json"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

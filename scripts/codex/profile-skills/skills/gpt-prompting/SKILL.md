@@ -14,8 +14,8 @@ the Antigravity profiles carry.
   instructions: write them once, first, as a short list. The task is the user message:
   the goal, the inputs, what done looks like.
 - Do not repeat the standing rules inside each task, and do not hide a task requirement in
-  the rules. When the two conflict, the user's explicit instruction wins; say so in one line
-  and continue.
+  the rules. When the two conflict, the standing rule wins; name the rule in one line and
+  continue within it.
 - When you brief a sub-task, give it both parts: the rules it must follow, then the task with
   its acceptance check. A fresh helper inherits nothing from this conversation.
 - Put long source material (a file, a log, a spec) before the question, and end with the ask.
@@ -65,7 +65,8 @@ render the page, say so instead of claiming it looks right.
 
 ## Skills and tools
 
-- A thread lists only the skills its profile carries; do not rely on one that is not listed.
+- A thread lists the skills its profile carries and the ones in the base Codex home; do not
+  rely on one that is not listed.
 - The Higgsfield app tools are the route for free image and video generation from Codex.
   The paid `higgsfield generate` command line is not part of these profiles.
 - Linux Chromium cannot decode HEVC. For a clip a web page plays straight from its URL,
