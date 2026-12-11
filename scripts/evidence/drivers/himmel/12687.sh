@@ -27,7 +27,7 @@ const runs = join(books, 'eval-runs.jsonl');
 const env = { PATH: process.env.PATH, HOME: home, HIMMEL_TMP_ROOT: root, HIMMEL_TELEMETRY_DB_DIR: join(root, 'store'),
   HIMMEL_USAGE_STORE: books, HIMMEL_EVAL_RUNS_LEDGER: runs, T3CODE_HOME: join(home, '.t3'),
   HIMMEL_WORKER_SESSION_FAILURES_LEDGER: join(books, 'none.jsonl'), CLAUDE_CONFIG_DIR: join(root, 'cfg') };
-const ui = { ...env, HIMMEL_UI_READ_MODEL: 'telemetry' };
+const ui = Object.assign({ HIMMEL_UI_READ_MODEL: 'telemetry' }, env);
 
 const { readToolHealth } = await load('scripts/eval/worker-digest/tool-health.mjs');
 const { buildRecord } = await load('scripts/eval/worker-digest/tool-health-record.mjs');
@@ -96,7 +96,7 @@ const record = () => buildRecord(readToolHealth(ui, new URLSearchParams({ since:
 ingestJsonl(env, { registry, cwd: root, ledgers: ['eval-runs'], now: new Date(`${day}T18:00:00.000Z`) });
 const early = record();
 console.log(`   ingested at ${day} 18:00 UTC: record status ${early?.status}`);
-if (early?.status === 'ok') bad.push('day-recorded-ok-before-the-ingest-passed-its-end');
+if (early?.status !== 'partial') bad.push('day-recorded-ok-before-the-ingest-passed-its-end');
 ingestJsonl(env, { registry, cwd: root, ledgers: ['eval-runs'], now: new Date('2026-11-05T00:05:00.000Z') });
 const late = record();
 console.log(`   ingested at 2026-11-05 00:05 UTC: record status ${late?.status}`);
