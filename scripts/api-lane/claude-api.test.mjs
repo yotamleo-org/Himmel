@@ -3034,6 +3034,16 @@ test('scrub stubs: a tool-free call whose scratch directory falls inside the che
   const r = f.run(f.good, { STUB_SCRUB: '1', TMPDIR: join(co, 'sub') }, { cwd: co });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(existsSync(join(co, 'package.json')), false, 'stub left at the checkout root');
+  assert.ok(scrubCwds(f)[0].includes('/checkout/sub/claude-api-cwd.'), scrubCwds(f)[0]);
+});
+
+test('scrub stubs: nothing is removed when git cannot say whether the file is tracked', () => {
+  const f = fixture();
+  const co = scrubCheckout(f);
+  writeFileSync(join(co, '.git', 'index'), 'not an index');
+  const r = f.run(f.good, { STUB_SCRUB: '1', HIMMEL_API_TOOLS: 'Read' }, { cwd: co });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(existsSync(join(co, 'package.json')), true, 'removed without an answer from git');
 });
 const scrubCwds = (f) => readFileSync(`${f.paths.log}.cwd`, 'utf8').trim().split('\n');
 

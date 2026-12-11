@@ -110,8 +110,8 @@ call_dir_prepare() {
 sweep_scrub_stubs() {
   local p
   for p in ${STUB_WATCH[@]+"${STUB_WATCH[@]}"}; do
-    ! git -C "${p%/*}" ls-files --error-unmatch -- package.json >/dev/null 2>&1 || continue
-    [ -f "$p" ] && [ ! -L "$p" ] && [ ! -s "$p" ] && rm -f -- "$p"
+    git -C "${p%/*}" ls-files --error-unmatch -- package.json >/dev/null 2>&1
+    [ "$?" = 1 ] && [ -f "$p" ] && [ ! -L "$p" ] && [ ! -s "$p" ] && rm -f -- "$p"
   done
 }
 # shellcheck disable=SC2329  # invoked by EXIT
