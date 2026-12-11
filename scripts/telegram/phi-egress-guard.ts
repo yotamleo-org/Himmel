@@ -1,4 +1,4 @@
-// scripts/telegram/phi-egress-guard.ts — PHI/egress guard for env-injected worker spawns (spec D2): the same semantics as the launcher's wrapper guards, against the same config files. KEEP IN SYNC with scripts/claude-codex path_under_any.
+// scripts/telegram/phi-egress-guard.ts — PHI/egress guard for env-injected worker spawns (spec D2): the same semantics as the launcher's wrapper guards, against the same config files. KEEP IN SYNC with scripts/claude-openrouter path_under_any.
 // Fail-closed (unreadable guard config refuses, no --force on this path); the `cfgDir` default is a deployed on-disk path shared with scripts/claude-glm and the egress matrix, so rename the module, never the config contract.
 // spawn-claudex.ts does not call it: scripts/claude-codex's own `--guard-check <dir>` stays the single owner of that lane's verdict.
 import { existsSync, readFileSync, statSync } from "node:fs";
