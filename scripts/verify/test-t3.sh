@@ -89,7 +89,7 @@ check "one row older than 2 h is due" flush_says "would flush 1 head"
 mkdir -p "$TMP/bin"
 cat >"$TMP/bin/tart" <<'EOF'
 #!/usr/bin/env bash
-[ "$1" = list ] && cat "$TART_FIXTURE"
+[ "$1" = list ] && cat "$TART_FIXTURE" # read-sink-ok: test stub reads suite-owned scratch fixture
 EOF
 cat >"$TMP/bin/VBoxManage" <<'EOF'
 #!/usr/bin/env bash
@@ -101,7 +101,7 @@ esac
 EOF
 cat >"$TMP/bin/lease" <<'EOF'
 #!/usr/bin/env bash
-if [ "$1" = status ]; then cat "$LEASE_FIXTURE"; fi
+if [ "$1" = status ]; then cat "$LEASE_FIXTURE"; fi # read-sink-ok: test stub reads suite-owned scratch fixture
 EOF
 chmod +x "$TMP/bin/tart" "$TMP/bin/VBoxManage" "$TMP/bin/lease"
 
