@@ -27,6 +27,7 @@ if grep -q 'auto-arm-on-cap' "$t/home/.claude/settings.json"; then pass "auto-ar
 if grepq "$out" -i 'alpha'; then pass "alpha notice printed"; else fail "no alpha notice"; fi
 
 if grepq "$out" -i 'Homebrew not found'; then pass "brew-absent: Homebrew-missing message printed"; else fail "brew-absent: no Homebrew-missing message"; fi
+if grepq "$out" -F 'WARNING: install dev toolchain failed'; then pass "brew-absent: install dev toolchain recorded as a non-fatal failure"; else fail "brew-absent: install dev toolchain not flagged"; fi
 if grepq "$out" -F 'WARNING: install uv failed'; then pass "brew-absent: install uv recorded as a non-fatal failure"; else fail "brew-absent: install uv not flagged"; fi
 if grepq "$out" -F 'WARNING: install bun failed'; then pass "brew-absent: install bun recorded as a non-fatal failure"; else fail "brew-absent: install bun not flagged"; fi
 
@@ -63,6 +64,7 @@ if grepq "$out2" -i 'Homebrew not found'; then fail "brew-present: Homebrew-miss
 if [ -f "$brewlog" ] && grep -qF 'install uv' "$brewlog"; then pass "brew-present: brew install uv invoked"; else fail "brew-present: brew install uv not invoked"; fi
 if [ -f "$brewlog" ] && grep -qF 'tap oven-sh/bun' "$brewlog"; then pass "brew-present: brew tap oven-sh/bun invoked"; else fail "brew-present: brew tap oven-sh/bun not invoked"; fi
 if [ -f "$brewlog" ] && grep -qF 'install oven-sh/bun/bun' "$brewlog"; then pass "brew-present: brew install oven-sh/bun/bun invoked"; else fail "brew-present: brew install oven-sh/bun/bun not invoked"; fi
+if [ -f "$brewlog" ] && grep -qxF 'install git node jq python bash coreutils shfmt shellcheck gitleaks gh' "$brewlog"; then pass "brew-present: brew install of the dev toolchain invoked"; else fail "brew-present: dev toolchain not installed: $(cat "$brewlog" 2>/dev/null)"; fi
 if grepq "$out2" -F "uv $uv_pin"; then pass "brew-present: uv --version assertion ran"; else fail "brew-present: uv --version assertion did not run"; fi
 if grepq "$out2" -F "$bun_pin"; then pass "brew-present: bun --version assertion ran"; else fail "brew-present: bun --version assertion did not run"; fi
 if grepq "$out2" -F 'WARNING: install uv failed' || grepq "$out2" -F 'WARNING: install bun failed'; then fail "brew-present: pinned-version brew tools flagged as too old"; else pass "brew-present: uv/bun at the pinned versions pass the minimum-version check"; fi
@@ -73,6 +75,16 @@ out3="$(run2)"; rc3=$?
 if [ "$rc3" -eq 0 ]; then pass "stale brew tools: macos.sh still rc0 (non-fatal)"; else fail "stale brew tools: macos.sh rc=$rc3"; fi
 if grepq "$out3" -F "uv 0.9.99 is older than the pinned $uv_pin" && grepq "$out3" -F 'WARNING: install uv failed'; then pass "stale brew uv: below the pinned version is flagged"; else fail "stale brew uv not flagged: $out3"; fi
 if grepq "$out3" -F "bun 1.4.2 is older than the pinned $bun_pin" && grepq "$out3" -F 'WARNING: install bun failed'; then pass "stale brew bun: below the pinned version is flagged"; else fail "stale brew bun not flagged: $out3"; fi
+
+run_to() { env -i HOME="$t2/home" PATH="$bin2:$PATH" HIMMEL_PATH="$REPO_ROOT" \
+              CLAUDE_DIR="$t2/home/.claude2" bash "$M" --toolchain-only 2>&1; }
+run_to >/dev/null; rc4=$?
+if [ "$rc4" -eq 1 ]; then pass "--toolchain-only: a stale uv/bun exits 1"; else fail "--toolchain-only: stale tools rc=$rc4"; fi
+printf '#!/bin/sh\n[ "$*" = "--version" ] || exit 64\necho "uv %s (Homebrew 2026-10-20)"\n' "$uv_pin" > "$bin2/uv"
+printf '#!/bin/sh\n[ "$*" = "--version" ] || exit 64\necho "%s"\n' "$bun_pin" > "$bin2/bun"
+out5="$(run_to)"; rc5=$?
+if [ "$rc5" -eq 0 ]; then pass "--toolchain-only: pinned tools exit 0"; else fail "--toolchain-only: rc=$rc5: $out5"; fi
+if [ ! -e "$t2/home/.claude2" ]; then pass "--toolchain-only: touched no settings (no statusline, hook or wizard)"; else fail "--toolchain-only wrote settings"; fi
 rm -rf "$t2"
 
 echo; if [ "$failures" -eq 0 ]; then echo "ALL PASS"; else echo "$failures FAILED"; exit 1; fi
