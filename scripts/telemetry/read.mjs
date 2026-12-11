@@ -198,7 +198,6 @@ function sourceCoverage(db, version, source, now) {
   return seen;
 }
 
-/** One read-only snapshot of the telemetry store: never creates it, never opens a source, rows only while the sources are ok or stale. */
 function readStore(env, BunDatabase, sources, { now = Date.now(), query } = {}) {
   const none = (state, reason) => ({ state, reason, coverage: Object.fromEntries(sources.map(s => [s, { state, reason }])), rows: [] });
   let db;
@@ -223,7 +222,6 @@ export function readStoreCoverage(env = process.env, BunDatabase, { now = Date.n
   return { state, ...(reason ? { reason } : {}), ...(t3 ? { t3 } : {}), ledgers };
 }
 
-/** Tool rows from durable T3 history; `n` is lifetime unless scope is 'current' (rows still present at the source). */
 export function readT3ToolTelemetry(env = process.env, BunDatabase, { now, scope = 'lifetime' } = {}) {
   return readStore(env, BunDatabase, ['t3'], { now, query: db => ({
     rows: rows(db, `SELECT thread,session,day,tool,status,head,missing,n,live_n,instance,model FROM t3_thread_tool_rollups
@@ -239,7 +237,6 @@ export function readPhaseCostTelemetry(env = process.env, BunDatabase, { now } =
       cache_read: r.cache_read, cc_5m: r.cc_5m, cc_1h: r.cc_1h, usd: r.usd, mark: r.mark })) }) });
 }
 
-/** The whitelisted leg-trajectory eval rows the tool-health rollup needs, in ledger order. */
 export function readLegTrajectoryTelemetry(env = process.env, BunDatabase, { now } = {}) {
   return readStore(env, BunDatabase, [JSONL_LEDGERS.eval], { now, query: db => {
     const parsed = rows(db, "SELECT data_json FROM jsonl_occurrence_facts WHERE ledger_id='eval-runs' AND json_extract(data_json,'$.eval')='leg-trajectory' ORDER BY ordinal")

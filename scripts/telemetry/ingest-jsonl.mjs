@@ -22,7 +22,6 @@ const LEG_CONFIG = ['digest_v', 'profile'];
 const own = (record, keys) => (record && typeof record === 'object' && !Array.isArray(record)
   ? Object.fromEntries(keys.filter(k => record[k] !== undefined).map(k => [k, record[k]])) : {});
 
-/** Structured copy with every string, array, object and depth capped; `cut.hit` says whether any cap applied. */
 function bounded(v, cut, depth = 0) {
   if (v === null || typeof v === 'boolean') return v;
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
@@ -38,7 +37,6 @@ function bounded(v, cut, depth = 0) {
   return null;
 }
 
-/** The leg-trajectory fields the tool-health rollup reads, so the UI never re-reads the ledger. */
 function legRow(record) {
   const cut = { hit: false };
   const row = { eval: str(record.eval), run_id: str(record.run_id), status: str(record.status), ts: str(record.ts), lane: str(record.lane), model: str(record.model),
