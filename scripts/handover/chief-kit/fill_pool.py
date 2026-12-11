@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# standalone-cli: chief — read the fill's pool by hand, read-only, before the fill command that imports it exists
 """The fleet fill's pool reader: runs the dispatcher once, reads its listing and returns typed candidates and summary lines.
 
 fill_pool.py --doc DOC --workers-from MANIFEST --slack N [--unmanaged]
