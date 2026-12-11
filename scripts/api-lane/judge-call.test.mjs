@@ -230,6 +230,42 @@ test('under the judge desk marker a valid GO is UNRECORDED: the verdict stays in
   assert.equal(existsSync(join(f.root, 'tuser')), false);
 });
 
+test('a chief-spawned worker is refused before any call, so it cannot mint a judge record; a judge session is not', () => {
+  const f = fixture();
+  for (const env of [{ HIMMEL_CONSOLE_LEG: '1' }, { HIMMEL_SIGNER: '1' }]) {
+    const r = f.run(f.args, env);
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /chief-spawned worker/);
+  }
+  assert.equal(f.called(), false);
+  assert.equal(existsSync(join(f.root, 'tuser')), false);
+  const judge = f.run(f.args, { HIMMEL_CONSOLE_LEG: '1', HIMMEL_CONSOLE_JUDGE: '1', HIMMEL_CONSOLE_JUDGE_QID: `q${f.pr}` });
+  assert.notEqual(judge.status, 2, judge.stderr);
+  assert.doesNotMatch(judge.stderr, /chief-spawned worker/);
+});
+
+test('--route-id is refused before any call when malformed, without --branch, --effort or a session, or with no ask row', () => {
+  const f = fixture();
+  const route = ['--route-id', '0123456789ab'];
+  const full = [...route, '--branch', 'feat/x', '--effort', 'high'];
+  const sid = { CLAUDE_CODE_SESSION_ID: '11111111-2222-3333-4444-555555555555' };
+  const cases = [
+    [['--route-id', 'ABC', '--branch', 'feat/x', '--effort', 'high'], sid, /12 lowercase hexadecimal/],
+    [[...route, '--effort', 'high'], sid, /needs --branch/],
+    [[...route, '--branch', 'feat/x'], sid, /needs --effort/],
+    [full, {}, /CLAUDE_CODE_SESSION_ID or T3_THREAD_ID/],
+    [full, sid, /judge route refused/],
+    [['--branch', 'a..b'], sid, /plain branch name/],
+  ];
+  for (const [extra, env, expected] of cases) {
+    const r = f.run([...f.args, ...extra], env);
+    assert.equal(r.status, 2, `${extra.join(' ')}: ${r.stderr}`);
+    assert.match(r.stderr, expected);
+  }
+  assert.equal(f.called(), false);
+  assert.equal(existsSync(join(f.dir, '.claude', 'himmel', 'launch-logs')), false);
+});
+
 test('the prompt tells the judge a class other needs a class-reason line', () => {
   const f = fixture();
   f.run(f.args);

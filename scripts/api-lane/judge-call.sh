@@ -6,7 +6,7 @@
 # an in-process judge writes.
 #
 # Usage: judge-call.sh --qid Q --pr N --head <40-hex> --question-file F --model M --max-budget-usd B
-#                      [--effort E] [--timeout SECS] [--judge NAME]
+#                      [--effort E] [--timeout SECS] [--judge NAME] [--branch NAME --route-id ID]
 # Env:   whatever claude-api.sh needs (HIMMEL_API_LANE=on, HIMMEL_API_ACCOUNT, ...); HIMMEL_API_TOOLS and
 #        HIMMEL_API_KIND are set here and a caller's value is ignored.
 # Out:   stdout = the artifact path (JSON, mode 600, under the judge dir <disk temp root>/claude-<uid>/j<PR>[a-z]).
@@ -28,18 +28,28 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/llm-backend.sh
 . "$REPO/scripts/lib/llm-backend.sh" || { echo "judge-call: cannot load llm-backend.sh" >&2; exit 2; }
 
+# shellcheck source=scripts/lib/go-gate.sh
+. "$REPO/scripts/lib/go-gate.sh" || { echo "judge-call: cannot load go-gate.sh" >&2; exit 2; }
+
 usage() { echo "judge-call: $*" >&2; exit 2; }
+
+if [ -z "${HIMMEL_CONSOLE_JUDGE_NOVERDICT+x}" ] || [ "$HIMMEL_CONSOLE_JUDGE_NOVERDICT" = 0 ]; then
+  if chief_worker && [ "${HIMMEL_CONSOLE_JUDGE:-}" != 1 ]; then
+    usage "refusing: this is a chief-spawned worker, and a worker never makes a judge call for itself"
+  fi
+fi
 
 JUDGE_TOOLS="Read,Glob,Grep"
 BUDGET_CEILING="2.00"
 QUESTION_MAX=65536
 
-QID="" PR="" HEAD="" QFILE="" MODEL="" BUDGET="" EFFORT="" TIMEOUT=600 NAME=api-judge
+QID="" PR="" HEAD="" QFILE="" MODEL="" BUDGET="" EFFORT="" TIMEOUT=600 NAME=api-judge BRANCH="" ROUTE_ID=""
 while [ "$#" -gt 0 ]; do
   [ "$#" -ge 2 ] || usage "$1 needs a value"
   case "$1" in
     --qid) QID=$2 ;; --pr) PR=$2 ;; --head) HEAD=$2 ;; --question-file) QFILE=$2 ;; --model) MODEL=$2 ;;
     --max-budget-usd) BUDGET=$2 ;; --effort) EFFORT=$2 ;; --timeout) TIMEOUT=$2 ;; --judge) NAME=$2 ;;
+    --branch) BRANCH=$2 ;; --route-id) ROUTE_ID=$2 ;;
     *) usage "unknown argument $1" ;;
   esac
   shift 2
@@ -84,6 +94,21 @@ TIMEOUT=$((10#$TIMEOUT))
 QSIZE="$(wc -c < "$QFILE")"
 [ "$QSIZE" -gt 0 ] && [ "$QSIZE" -le "$QUESTION_MAX" ] || usage "--question-file must be 1 to $QUESTION_MAX bytes"
 [ "$(LC_ALL=C tr -d '\000' < "$QFILE" | wc -c)" = "$QSIZE" ] || usage "--question-file holds a NUL byte"
+
+case "$BRANCH" in *[!A-Za-z0-9._/-]*|*..*|/*|*/) usage "--branch is not a plain branch name" ;; esac
+if [ -n "$ROUTE_ID" ]; then
+  [[ $ROUTE_ID =~ ^[0-9a-f]{12}$ ]] || usage "--route-id must be 12 lowercase hexadecimal characters"
+  [ -n "$BRANCH" ] || usage "--route-id needs --branch"
+  [ -n "$EFFORT" ] || usage "--route-id needs --effort"
+  if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then WRITER=$CLAUDE_CODE_SESSION_ID
+  elif [ -n "${T3_THREAD_ID:-}" ]; then WRITER="t3:$T3_THREAD_ID"
+  else usage "--route-id needs CLAUDE_CODE_SESSION_ID or T3_THREAD_ID to bind the verdict to"; fi
+  grep -qxE '[0-9a-f]{64}' "$(go_key_file)" 2>/dev/null || usage "--route-id needs the GO key to sign the provenance record"
+  PRE="$(node "$REPO/scripts/lib/verify-judge-route.mjs" --api-preflight "$ROUTE_ID" "$HEAD" "$PROVIDER" "$MODEL" \
+    "$EFFORT" "$BRANCH" "$QID" "$WRITER" 2>&1)" || usage "$PRE"
+elif [ "$PROVIDER" != anthropic ]; then
+  echo "judge-call: no --route-id: go.sh will refuse this $PROVIDER verdict as merge trust" >&2
+fi
 
 JD=""
 for sfx in "" a b c d e f g h i j k l m n o p q r s t u v w x y z; do
@@ -178,8 +203,11 @@ if [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -s "$RAW" ]; }; then
   elif [ "$RC" -eq 0 ]; then STATUS=ERROR
   fi
   if [ "$STATUS" = VERDICT ]; then
+    WV_ARGS=()
+    [ -z "$BRANCH" ] || WV_ARGS+=(--branch "$BRANCH")
+    [ -z "$ROUTE_ID" ] || WV_ARGS+=(--route-id "$ROUTE_ID" --provider "$PROVIDER")
     if VPATH="$(bash "$REPO/scripts/handover/chief-kit/write-verdict.sh" "$QID" "$VERDICT" "$HEAD" --pr "$PR" \
-        --evidence-file "$EVID" --judge "$NAME" --model "$MODEL" --effort "${EFFORT:-default}" 2>"$WORK/wv.err")"; then
+        --evidence-file "$EVID" --judge "$NAME" --model "$MODEL" --effort "${EFFORT:-default}" ${WV_ARGS[@]+"${WV_ARGS[@]}"} 2>"$WORK/wv.err")"; then
       STATUS=RECORDED REASON="verdict recorded"
     else
       STATUS=UNRECORDED REASON="write-verdict.sh refused: $(tr '\n' ' ' < "$WORK/wv.err" | cut -c1-240)"
@@ -188,9 +216,31 @@ if [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -s "$RAW" ]; }; then
   fi
 fi
 
-node "$REPO/scripts/api-lane/judge-result.mjs" artifact "$ART" "status=$STATUS" "reason=$REASON" "verdict=$VERDICT" \
-  "head=$HEAD" "verdict_head=$VHEAD" "qid=$QID" "pr=$PR" "model=$MODEL" "budget_usd=$BUDGET" "cost_usd=$COST" \
-  "job_id=$JOB" "verdict_path=$VPATH" --excerpt "$EVID" || usage "cannot write the artifact"
+write_artifact() {
+  node "$REPO/scripts/api-lane/judge-result.mjs" artifact "$ART" "status=$STATUS" "reason=$REASON" "verdict=$VERDICT" \
+    "head=$HEAD" "verdict_head=$VHEAD" "qid=$QID" "pr=$PR" "model=$MODEL" "budget_usd=$BUDGET" "cost_usd=$COST" \
+    "job_id=$JOB" "verdict_path=$VPATH" --excerpt "$EVID" || usage "cannot write the artifact"
+}
+write_artifact
+
+record_provenance() {
+  local logs lane line mac session asha vsha copy
+  logs="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs"
+  case "$PROVIDER" in anthropic) lane=api-claude ;; *) lane="api-$PROVIDER" ;; esac
+  session="$(sed -n 's/^writer-session: //p' "$VPATH" | head -n 1)"
+  [ -n "$session" ] || return 1
+  copy="$logs/judge-call-$QID.json"
+  ( umask 077 && mkdir -p "$logs" && cp "$ART" "$copy" ) || return 1
+  asha="$(_go_sha256 < "$copy")" || return 1
+  vsha="$(_go_sha256 < "$VPATH")" || return 1
+  line="lane=$lane role=judge session_id=$session route_id=$ROUTE_ID model=$MODEL asked_effort=$EFFORT provider=$PROVIDER head=$HEAD branch=$BRANCH pr=$PR qid=$QID verdict=$VERDICT verdict_sha256=$vsha artifact_sha256=$asha"
+  mac="$(go_msg_mac himmel-api-judge-v1 "$line")" || return 1
+  ( umask 077 && printf '%s mac=%s\n' "$line" "$mac" > "$logs/api-judge-$QID.log" )
+}
+if [ "$STATUS" = RECORDED ] && [ -n "$ROUTE_ID" ] && ! record_provenance; then
+  STATUS=ERROR REASON="the verdict is written but its API provenance record failed; go.sh will refuse it"
+  write_artifact
+fi
 printf '%s\n' "$ART"
 [ "$STATUS" = RECORDED ] || exit 3
 exit 0
