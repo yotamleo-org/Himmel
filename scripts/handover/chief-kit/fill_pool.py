@@ -3,6 +3,7 @@
 """The fleet fill's pool reader: runs the dispatcher once, reads its listing and returns typed candidates and summary lines.
 
 fill_pool.py --doc DOC --workers-from MANIFEST --slack N [--unmanaged]
+Exit: 0 the pool was read, 3 a STOP line was printed, 2 a usage error.
 It reads no owed ledger and writes nothing. FILL_POOL_CMD names a script run in place of next-dispatchable.sh;
 FLEET_FILL_POOL_DEADLINE is the read's bound in seconds (default 120).
 """
