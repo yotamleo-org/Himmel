@@ -680,10 +680,15 @@ prefilter_shadow() {
     mkdir -p "$(dirname "$ps_log")" || return 0
     printf '%s\n' "$panel_findings" > "$ps_md" || { rm -f "$ps_md"; ps_md=""; return 0; }
     ps_rc=0
+    ps_active=""
+    [ "${HIMMEL_CR_PREFILTER_MODE:-}" != active ] || ps_active=1
     "$_TIMEOUT_BIN" -k 5 "$ps_limit" python3 -I "$ps_script" --panel-markdown "$ps_md" --output-jsonl /dev/null \
         --shadow-log "$ps_log" --model-dir "$ps_dir" --repo "${review_root:-$HIMMEL_ROOT}" --head "$HEAD_SHA" \
-        ${PR:+--pr "$PR"} ${ps_stub:+--backend stub} >/dev/null 2>&1 </dev/null || ps_rc=$?
+        ${PR:+--pr "$PR"} ${ps_stub:+--backend stub} ${ps_active:+--tag-in-place} >/dev/null 2>&1 </dev/null || ps_rc=$?
     [ "$ps_rc" -eq 0 ] || echo "panel-first-pass: prefilter shadow scoring skipped (rc=$ps_rc); the findings are unchanged" >&2
+    if [ -n "$ps_active" ] && [ "$ps_rc" -eq 0 ]; then
+        ps_tagged="$(cat "$ps_md")" && [ -n "$ps_tagged" ] && panel_findings="$ps_tagged"
+    fi
     rm -f "$ps_md"; ps_md=""
     return 0
 }
