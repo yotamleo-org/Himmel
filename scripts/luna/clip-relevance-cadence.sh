@@ -34,6 +34,8 @@ CRONTAB_BIN="${CLIP_RELEVANCE_CRONTAB:-crontab}"
 RUNNER_DIR="${CLIP_RELEVANCE_RUNNER_DIR:-${HOME:-}/.claude/clip-relevance-cadence}"
 LOG="$RUNNER_DIR/clip-relevance-cadence.log"
 ALERT="$SCRIPT_DIR/cadence-alert.sh"
+JOB_STATUS="$SCRIPT_DIR/../lib/job-status.sh"
+FAIL_CODE=""
 # shellcheck source=../lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$ROOT/scripts/lib/cadence-format.sh"
@@ -105,11 +107,18 @@ cmd_check() {
     send_text "$note"
 }
 
-alert_fail() { echo "clip-relevance-cadence: alert $1: $2"; bash "$ALERT" fail "$WORKER" "$1" "$LOG" "$2" "$3"; }
+alert_fail() { FAIL_CODE="$1"; echo "clip-relevance-cadence: alert $1: $2"; bash "$ALERT" fail "$WORKER" "$1" "$LOG" "$2" "$3"; }
 
 discard_unwritten_note() { [ -z "$1" ] || [ -s "$1" ] || rm -f "$1"; }
 
 cmd_finish() {
+    local rc=0
+    finish_run "$@" || rc=$?
+    if [ "$rc" -eq 0 ]; then bash "$JOB_STATUS" write "$WORKER" 0 ok; else bash "$JOB_STATUS" write "$WORKER" "$rc" failed "$FAIL_CODE"; fi
+    return "$rc"
+}
+
+finish_run() {
     local rc="${1:-1}" out="${2:-}" note="${3:-}" iserr chk first msg
     discard_unwritten_note "$note"
     if [ "$rc" -ne 0 ]; then
@@ -207,7 +216,8 @@ write_runner() {
         printf 'echo "clip-relevance-cadence: bank preflight ${verdict:-<none>}"\n'
         printf 'case "$verdict" in PROCEED|BANK-STALE|BANK-UNKNOWN) ;; *)\n'
         printf '    echo "clip-relevance-cadence: skipped, no run this week"\n'
-        printf '    bash %q skip clip-relevance-skip "${verdict:-<none>}" "$log"\n    exit 0 ;;\nesac\n' "$root/scripts/luna/cadence-alert.sh"
+        printf '    bash %q skip clip-relevance-skip "${verdict:-<none>}" "$log"\n' "$root/scripts/luna/cadence-alert.sh"
+        printf '    bash %q write clip-relevance 0 "${verdict:-none}" skipped\n    exit 0 ;;\nesac\n' "$root/scripts/lib/job-status.sh"
         printf 'bash %q clear clip-relevance-skip\n' "$root/scripts/luna/cadence-alert.sh"
         printf 'root=%q\ncd "$root" || exit 1\n' "$root"
         printf 'out=%q\n' "$RUNNER_DIR/last-run.json"

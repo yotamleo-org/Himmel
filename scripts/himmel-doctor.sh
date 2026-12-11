@@ -44,6 +44,14 @@ TELEGRAM_OLD_KEYS="TELEGRAM_GROUP_CHAT_ID TELEGRAM_ALERTS_CHAT_ID TELEGRAM_STATU
 # shellcheck source=lib/observability-registry.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/observability-registry.sh"
+# shellcheck source=lib/doctor-luna-checks.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/doctor-luna-checks.sh"
+check_c132_luna_heartbeats() { luna_check_heartbeats; }
+check_c133_luna_clip_relevance() { luna_check_clip_relevance; }
+check_c134_luna_enrichment_sla() { luna_check_enrichment_sla; }
+check_c135_luna_qmd_freshness() { luna_check_qmd_freshness; }
+check_c136_himmel_index_freshness() { luna_check_index_freshness; }
 # shellcheck source=lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh"
@@ -5967,6 +5975,11 @@ run_check C128 check_c128_agent_faults
 run_check C129 check_c129_state_health
 run_check C130 check_c130_component_freshness
 run_check C131 check_c131_state_ledger
+run_check C132 check_c132_luna_heartbeats
+run_check C133 check_c133_luna_clip_relevance
+run_check C134 check_c134_luna_enrichment_sla
+run_check C135 check_c135_luna_qmd_freshness
+run_check C136 check_c136_himmel_index_freshness
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
