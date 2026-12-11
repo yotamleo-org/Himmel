@@ -89,8 +89,12 @@ num_ok "$MIN_CREDIT" || die 5 "OPENROUTER_MIN_CREDIT_USD must be a number"
 int_ok "$MAX_CASES" || die 5 "MAX_CASES must be an integer"
 int_ok "$MAX_TOKENS_PER_CASE" || die 5 "MAX_TOKENS_PER_CASE must be an integer"
 [ "$MAX_TOKENS_PER_CASE" -le 128 ] || die 5 "MAX_TOKENS_PER_CASE $MAX_TOKENS_PER_CASE exceeds the hard ceiling 128"
+MAX_CASES=$((10#$MAX_CASES))
 [ "$MAX_CASES" -ge 1 ] || die 5 "MAX_CASES must be at least 1"
-if [ -n "$LIMIT" ]; then int_ok "$LIMIT" && [ "$LIMIT" -ge 1 ] || die 2 "--limit must be a positive integer"; fi
+if [ -n "$LIMIT" ]; then
+  int_ok "$LIMIT" && [ "$LIMIT" -ge 1 ] || die 2 "--limit must be a positive integer"
+  LIMIT=$((10#$LIMIT))
+fi
 case "$FAMILY" in claude|openai|gemini|all) ;; *) die 2 "--family must be claude, openai, gemini or all" ;; esac
 command -v node >/dev/null 2>&1 || die 3 "node is required to consult the egress matrix; refusing without it"
 [ -f "$PROXY_JS" ] || die 2 "missing $PROXY_JS"

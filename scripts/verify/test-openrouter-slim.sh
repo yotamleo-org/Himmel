@@ -172,6 +172,7 @@ run env MAX_RUN_USD=0.0001 bash "$RUNNER" --dry-run;      check "worst-case cost
 run env MAX_RUN_USD=abc bash "$RUNNER" --dry-run;         check "non-numeric MAX_RUN_USD refused" rc_is 5
 run env MAX_TOKENS_PER_CASE=32 bash "$RUNNER" --dry-run;  check "a lower token cap rejects 64-token cases" rc_is 4
 slim --dry-run --limit 0; check "--limit 0 refused" rc_is 2
+run env MAX_CASES=09 bash "$RUNNER" --dry-run --limit 08; check "leading-zero MAX_CASES and --limit read as decimal" rc_is 0
 slim --dry-run --family mistral; check "unknown family refused" rc_is 2
 start_stub
 slim; check "a billed run without --billed refused" rc_is 2
