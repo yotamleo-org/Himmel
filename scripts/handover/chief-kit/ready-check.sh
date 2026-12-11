@@ -298,7 +298,7 @@ ledger_grep() {
             cat -- "$f" # read-sink-ok: the CR ledger path the caller resolved
             return 0
         fi
-        pargs+=(-e "$p")
+        pargs+=(-e "$p" -e "${p//\//\\/}")
     done
     [ "${#pargs[@]}" -gt 0 ] || { cat -- "$f"; return 0; } # read-sink-ok: the CR ledger path the caller resolved
     LC_ALL=C grep -aiF "${pargs[@]}" -- "$f" || [ "$?" -eq 1 ]
@@ -309,6 +309,7 @@ ledger_grep_descendants() {
     local -a pats=("$2")
     if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi # read-sink-ok: the CR ledger path the caller resolved
     carried=$(ledger_grep "$f" 'trivial-descendant') || return 2
+    carried=$(printf '%s\n' "$carried" | { LC_ALL=C grep -aiF -e "$2" || [ "$?" -eq 1 ]; }) || return 2
     revs=$(set -o pipefail; printf '%s\n' "$carried" | { LC_ALL=C grep -aoiE 'reviewed head [0-9a-f]{40} ' || [ "$?" -eq 1 ]; } | LC_ALL=C cut -d' ' -f3 | LC_ALL=C sort -u) || return 2
     while IFS= read -r p; do
         [ -z "$p" ] || pats+=("$p")
@@ -317,16 +318,24 @@ ledger_grep_descendants() {
 }
 
 ledger_grep_closure() {
-    local f="$1" h7="${2:0:7}" pb="${3:-}" pass1 hs p
+    local f="$1" h7="${2:0:7}" pb="${3:-}" cur hs p grew
     local -a pats=("$h7")
     [ -z "$pb" ] || pats+=("$pb")
+    case "${PR:-0}" in ''|0|*[!0-9]*) ;; *) pats+=("$PR") ;; esac
     if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi # read-sink-ok: the CR ledger path the caller resolved
-    pass1=$(ledger_grep "$f" "${pats[@]}") || return 2
-    hs=$(set -o pipefail; printf '%s\n' "$pass1" | jq -R -r 'fromjson? | select(type == "object") | (.head, .target_head) | strings | select(length >= 7) | .[0:7]' | LC_ALL=C sort -u) || return 2
-    while IFS= read -r p; do
-        [ -z "$p" ] || pats+=("$p")
-    done <<< "$hs"
-    ledger_grep "$f" "${pats[@]}"
+    while :; do
+        cur=$(ledger_grep "$f" "${pats[@]}") || return 2
+        hs=$(set -o pipefail; printf '%s\n' "$cur" | jq -R -r 'fromjson? | select(type == "object") | (.head, .target_head, (.set | objects | .head)) | strings | select(length >= 7) | .[0:7] | ascii_downcase' | LC_ALL=C sort -u) || return 2
+        grew=0
+        while IFS= read -r p; do
+            [ -z "$p" ] && continue
+            case " ${pats[*]} " in *" $p "*) ;; *) pats+=("$p"); grew=1 ;; esac
+        done <<< "$hs"
+        if [ "$grew" -eq 0 ]; then
+            [ -z "$cur" ] || printf '%s\n' "$cur"
+            return 0
+        fi
+    done
 }
 
 anchor_primary() {
@@ -1017,7 +1026,7 @@ else
     else
         ledger_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null)
         ledger_repo=$(printf '%s/%s' "$owner" "$repo" | LC_ALL=C tr '[:upper:]' '[:lower:]')
-        n_plain=$(ledger_grep "$ledger" "$SHA" | jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" '
+        n_plain=$(ledger_grep "$ledger" "$SHA" 2>/dev/null | jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" '
             fromjson? | select(.head == $h and .status == "ok") |
             select((.kind == "avail" and (.model | type) == "string" and .model != ""
                     and .model != "claude" and .model != "claude-floor" and .model != "codex-adv")
@@ -1025,7 +1034,7 @@ else
                     and $b != "" and .branch == $b
                     and (.kind != "dependabot-go" or ((.pr | type) == "number" and (.pr | tostring) == $p)))) |
             .head' 2>/dev/null | wc -l | tr -d ' ')
-        cf_sources=$(ledger_grep "$ledger" "$SHA" | jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" --arg r "$ledger_repo" '
+        cf_sources=$(ledger_grep "$ledger" "$SHA" 2>/dev/null | jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" --arg r "$ledger_repo" '
             fromjson? | select(.head == $h and .status == "ok" and .kind == "judge-go" and .cross_family == true
                 and $b != "" and .branch == $b
                 and (.pr | type) == "number" and (.pr | tostring) == $p
@@ -1137,7 +1146,7 @@ else
         fi
         n=$(( ${n_plain:-0} + ${n_cf:-0} ))
         if [ "${n:-0}" -lt 1 ] && [ -n "$ledger_branch" ]; then
-            n=$(ledger_grep_descendants "$ledger" "$SHA" | jq -R -n -r --arg h "$SHA" --arg b "$ledger_branch" '
+            n=$(ledger_grep_descendants "$ledger" "$SHA" 2>/dev/null | jq -R -n -r --arg h "$SHA" --arg b "$ledger_branch" '
                 [inputs | fromjson? | select(type == "object")] as $rows
                 | [$rows[] | select(.kind == "avail" and .head == $h and .status == "ok" and .branch == $b and .model == "claude")
                     | ((.detail // "") | tostring | capture("^trivial-descendant of reviewed head (?<r>[0-9a-f]{40}) ").r? // empty)] as $revs
@@ -2542,7 +2551,7 @@ check_cr_rate_limited
 o16_fail() { echo "[FAIL] 16$1. $2"; o16_missing=$((o16_missing + 1)); }
 o16_ledger() (
     set -o pipefail
-    ledger_grep "$o16_ledger" "$SHA" | jq -R -r --arg k "$1" --arg h "$SHA" --arg b "$o16_branch" --argjson p "$PR" '
+    ledger_grep "$o16_ledger" "$SHA" 2>/dev/null | jq -R -r --arg k "$1" --arg h "$SHA" --arg b "$o16_branch" --argjson p "$PR" '
         fromjson? | select(type == "object" and .kind == $k and .head == $h and .branch == $b and (.pr == null or .pr == $p))
         | '"$2" 2>/dev/null
 )
@@ -2708,7 +2717,7 @@ check_outside_pr() {
             echo "[PASS] 16i. the outside security audit passed at $o_h7"
         else
             o_rep=""
-            [ -z "$o16_ledger" ] || o_rep=$(ledger_grep "$o16_ledger" "$SHA" | jq -R -r --arg h "$SHA" --argjson p "$PR" 'fromjson? | select(type == "object" and .kind == "security-audit" and .pr == $p and .head == $h and .verdict == "fail") | .report // "?"' 2>/dev/null | tail -n 1)  # swallow-ok: no readable fail row names the audit run instead
+            [ -z "$o16_ledger" ] || o_rep=$(ledger_grep "$o16_ledger" "$SHA" 2>/dev/null | jq -R -r --arg h "$SHA" --argjson p "$PR" 'fromjson? | select(type == "object" and .kind == "security-audit" and .pr == $p and .head == $h and .verdict == "fail") | .report // "?"' 2>/dev/null | tail -n 1)  # swallow-ok: no readable fail row names the audit run instead
             if [ -n "$o_rep" ]; then
                 o16_fail i "the outside security audit FAILED at $o_h7 (report $o_rep): the only way out is a new head"
             elif [ -f "$o_anchor/scripts/cr/outside-security-audit.sh" ]; then
@@ -3236,7 +3245,7 @@ s17_carry_scan() {
     comm -23 "$d/imp" "$d/proved" > "$d/unproven" || return 1
     [ -s "$d/unproven" ] || return 1
     cp "$d/lp" "$d/carry-pass" || return 1
-    ledger_grep "$ledger" "$branch" | jq -Rn -r --arg b "$branch" --arg h "$sha" --argjson p "$pr" '
+    ledger_grep "$ledger" "$branch" 2>/dev/null | jq -Rn -r --arg b "$branch" --arg h "$sha" --argjson p "$pr" '
         [inputs | fromjson? | select(type == "object" and .kind == "impacted" and .status == "ok"
             and .branch == $b and (.pr == null or .pr == $p) and .head != $h)
         | select(.head | strings | test("^[0-9a-f]{40}([0-9a-f]{24})?\\z"))
@@ -3869,7 +3878,7 @@ check_lane_gate() {
             rl.on("line", ln => {
                 if (!ln.trim()) return;
                 const row = JSON.parse(ln);
-                if (row?.kind === "lineage") rows.push(row);
+                if (process.env.READY_CHECK_LEDGER_PREFILTER === "0" || row?.kind === "lineage") rows.push(row);
             });
             const fail = () => process.exit(1);
             rl.on("error", fail);
@@ -3878,7 +3887,7 @@ check_lane_gate() {
                 const info = mf.authors(rows, process.argv[3]);
                 if (info.unverified) { console.log("UNVERIFIED"); return; }
                 if (info.unknown.length > 0) { console.log("UNKNOWN\t" + info.unknown.join(",")); return; }
-                if (rows.some(row => row.branch === process.argv[3]) && (!info.ready || !info.families.length)) {
+                if (rows.some(row => row?.kind === "lineage" && row.branch === process.argv[3]) && (!info.ready || !info.families.length)) {
                     console.log("INCOMPLETE"); return;
                 }
                 if (info.families.length > 0) { console.log("FAMILIES\t" + info.families.join(",")); return; }
