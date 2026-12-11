@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # fleet-fill.sh --doc <chief doc> --workers-from <fleet manifest> [--parent <station doc>] [--plan-only]
 # fleet-fill.sh slots --doc <station doc> --workers-from <fleet manifest>
-# Plans (S2c) what to launch into the idle slots; attach, reap and prepare are S3. One flock per bucket; this file is the only writer of fill-ledger.jsonl.
 set -u
 KIT="$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)"
 # shellcheck source=../../lib/git-clean.sh
