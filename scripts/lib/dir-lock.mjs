@@ -81,9 +81,7 @@ export function acquireDirLock(lock, { waitMs, crashAfterS, onReclaim }) {
 }
 
 export function releaseDirLock(lock) {
-  const mine = holderPid(lock) === process.pid;
   try { rmdirSync(lock); } catch { }
-  try { if (mine && holderPid(lock) === process.pid) unlinkSync(`${lock}.pid`); } catch {}
 }
 
 /** Runs the synchronous fn under the lock. */
