@@ -2,52 +2,6 @@
 # inbox-send.sh — chief-side write for the claudex file inbox.
 #
 # PLATFORM GUARD: Linux-only. The claudex lane
-# (scripts/claude-codex, konsole + /proc/$CLAUDE_PID/cmdline session-name
-# recovery) is Linux-only; this sender has no Windows-side consumer to serve.
-#
-# Appends one ruling bullet to <handover root>/inbox/<session-name>.md, which
-# scripts/hooks/claudex-inbox-hook.sh (PostToolUse) and
-# scripts/hooks/claudex-inbox-sessionstart.sh (SessionStart mirror) deliver to
-# the named worker as additionalContext — no ListAgents/SendMessage, no operator
-# paste. --doc additionally mirrors the same bullet under the worker's
-# "## Chief Rulings (newest at the bottom)" section, which stays the durable
-# record; the inbox is delivery only.
-#
-# RETASK model (docs/internals/retask-channel.md): hookSpecificOutput.
-# additionalContext is system-controlled, not a tool result, and the inbox
-# lives in the operator's state repo, not the reviewed tree — so a bullet
-# carrying the echoed RETASK token counts as a direct message for
-# EXPANSION/REDIRECT; narrowing/halt needs no token (fail-safe, unchanged).
-#
-# Append-only: this script only ever appends one line to <inbox>; it never
-# rewrites or truncates it (the cursor file, not the inbox, tracks delivery).
-#
-# Usage:
-#   inbox-send.sh <session-name> <text> [--token <retask-token>] [--doc <path>]
-#   inbox-send.sh <session-name> --file <path> [--token <retask-token>] [--doc <path>]
-#   inbox-send.sh --pending
-#     Lists every inbox/*.md whose size exceeds its cursor — i.e. a ruling
-#     the named worker has not yet consumed. The design asks that "the
-#     chief tick can list inbox/*.md whose size > cursor" so an
-#     undelivered ruling stays visible instead of silently waiting on the
-#     worker's next tool call / resume.
-#
-# Exit 3: --token refused — either the caller is a chief
-# relay (HIMMEL_CONSOLE_RELAY is set; only the chief sends token-quoting
-# bullets) or the sending session name cannot be resolved (no CLAUDE_PID /
-# -n). Nothing is written in either case. A no-token bullet always carries
-# from=<sender session>, falling back to from=unknown, and is never refused
-# on this account.
-#
-# Exit 4: the chief-side sent-record ledger write failed (cannot
-# secure/create the per-sender ledger directory, hash the bullet, or write the
-# ledger line). Nothing reached the inbox or the --doc mirror: the ledger is
-# written FIRST because scripts/lib/claudex-inbox.sh delivers only a line with
-# a ledger record, so an unrecorded bullet would be dropped as
-# forged. Safe to retry once the ledger directory is fixed.
-#
-# bash 3.2-safe, shellcheck-clean. Linux/konsole-only lane (claudex workers run
-# on Linux today, same as headed-arm-worker.sh's sibling in this directory).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

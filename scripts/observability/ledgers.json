@@ -746,6 +746,19 @@
       ],
       "grandfathered": false,
       "authoritative": true
+    },
+    {
+      "id": "openrouter-daily-spend",
+      "default_path": "~/.himmel/verify/openrouter-daily-spend.jsonl",
+      "override_env": "HIMMEL_VERIFY_DIR",
+      "writer": "scripts/verify/openrouter-host-proxy.mjs",
+      "readers": ["scripts/verify/openrouter-host-proxy.mjs"],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false
     }
   ]
 }

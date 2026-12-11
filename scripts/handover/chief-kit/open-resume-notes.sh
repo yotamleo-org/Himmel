@@ -2,60 +2,6 @@
 # open-resume-notes.sh — the ONE place that decides which resume notes still owe a relaunch.
 #
 #   open-resume-notes.sh [--bucket DIR] [--mirror DIR] [--events FILE] [--root DIR]
-#
-# Read-only: it writes nothing. The status page and the chief's Must disposition read its output and apply no
-# rule of their own.
-# PLATFORM GUARD: Linux-only chief kit, bash 3.2-safe wrapper around a `python3 -I` body (stdlib only).
-#
-# Defaults: bucket <handover_root>/<user_slug>/himmel; mirror jira_mirror_dir; events
-# ${TICKET_STATUS_STATE_DIR:-$HOME/.himmel/state}/status-events.jsonl; root handover_root.
-#
-# A note is open when ALL of these hold:
-#   1. it is its ticket's newest note. Candidates are the files of the bucket root named
-#      <KEY>-<anything>-RESUME.md, <KEY>-<anything>-RESUME<n>.md or <KEY>-<anything>-RESUME-<YYYY-MM-DD>.md
-#      (the three shapes are mutually exclusive; hybrids such as -RESUME2-<date>.md, one-offs such as
-#      -RESUME-NOTE-… and helper files such as .worker-contract.md are never candidates). Newest is by
-#      note_at, ties to the higher RESUME<n>, then the lexically last name. An older note is never promoted.
-#      note_at is the older of the file's mtime and the end (23:59:59Z) of its name day, to the second. The
-#      name day is the first -YYYY-MM-DD- of the name, else a trailing -YYYY-MM-DD.md; a date that does not
-#      parse falls back to the mtime. If a candidate cannot be stat'ed the whole key is UNVERIFIED
-#      (reason=stat-failed, path and note_at -) and the read is `incomplete stat-failed:<KEY>`.
-#   2. the Jira mirror says its ticket is not Done (<mirror>/<KEY>.md front matter statusCategory). A missing
-#      file or no statusCategory makes the key UNVERIFIED (no-mirror-file, no-status); an unreadable file is
-#      UNVERIFIED mirror-unreadable. UNVERIFIED keys are not counted in n and do not make the read incomplete.
-#      The mirror is fresh when <mirror>/.cursor.json is newer than CHIEF_MUST_MIRROR_MIN minutes (default
-#      1440); older is `incomplete mirror-stale`; an unreadable mirror dir or a missing .cursor.json is
-#      `incomplete mirror-unreadable` and no note is listed.
-#   3. no held lock names the ticket. One `queue-lock.sh status --sweep <root>` call (exit 0 and 20 are good
-#      reads). A lock is attributed to a ticket from its slug <user>__<repo>__<stem>: the lock holds the ticket
-#      when <stem> starts with <KEY>-. Any status but STALE-DEAD is held. A failed or timed-out sweep is
-#      `incomplete locks-unknown`.
-#   4. no merge row for the ticket is newer than note_at. merge-rows-effective.py over the events file, rows
-#      with event=merge and contract yes|no (next-dispatchable's predicate), ts compared to the second; a ts
-#      that does not parse hides nothing. The count of notes hidden this way is merge_hidden. An unreadable
-#      events file, a failing filter or a timeout is `incomplete events-unreadable`; a filter that warned on
-#      stderr is `incomplete merges-partial`.
-# The original doc (orig=) is only shown: <stem>.md, else <stem>-<name day>.md when it exists, else -. It
-# decides nothing.
-#
-# Budget: 70 s in all; each child runs in its own process group (sweep 20 s, merges 35 s with
-# MERGE_ROWS_BUDGET_SECS=25 unless set), clamped to the budget left, and is killed as a group on timeout. A
-# SIGTERM kills every live child group and still prints the trailer. A run cut short by the budget or a
-# SIGTERM is `incomplete deadline`.
-#
-# Output, newest note_at first: NOTE<TAB>KEY<TAB>path<TAB>note_at<TAB>status=<s><TAB>orig=<path|-> per open
-# note, UNVERIFIED<TAB>KEY<TAB>path<TAB>note_at<TAB>reason=<r> per unresolved key, and as the LAST line exactly
-# one trailer:
-#   # open-notes: complete n=<k> unverified=<u> merge_hidden=<h> mirror_cursor_age_min=<m>
-#   # open-notes: incomplete <reason>[,<reason>…] n=<k> unverified=<u> merge_hidden=<h> mirror_cursor_age_min=<m>
-# Reader contract: the output is complete only when its last line is a valid trailer, it holds no other
-# trailer, n equals the NOTE rows and unverified the UNVERIFIED rows. Anything else is incomplete:
-# `no-trailer` (no trailer line at all: a crash, a kill, an older checkout) or `bad-trailer` (a malformed or
-# doubled trailer, a trailer that is not last, or a count that does not match). Both readers share
-# fixtures/open-notes-trailers.tsv.
-# Exit 0 on any listing, 2 on usage or when a bootstrap library cannot be read. Test seams (honoured only under HIMMEL_TEST_FIXTURE=1):
-# OPEN_NOTES_SWEEP_CMD, OPEN_NOTES_MERGE_ROWS_CMD, OPEN_NOTES_NOW (epoch), OPEN_NOTES_BUDGET_SECS,
-# OPEN_NOTES_SWEEP_SECS, OPEN_NOTES_MERGE_SECS.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

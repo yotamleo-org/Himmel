@@ -2,56 +2,6 @@
 # reconcile-workers.sh -- reconcile offload-lane worker metadata after an
 # unclean dispatcher/session exit.
 #
-# A worker wrapper normally moves meta.json from status=running to a terminal
-# state. If the dispatching Claude session exits first, the wrapper and worker
-# can die together, leaving a false running row and (in shared-branch mode) a
-# stale writer lock. This helper marks only running rows whose recorded pid is
-# confirmed dead and whose metadata is older than the terminal-write grace
-# window as orphaned, preserving every other metadata field via an atomic JSON
-# rewrite. An unprobeable or still-settling row stays running and keeps its lock.
-# A shared lock is removed only when its own recorded holder pid is confirmed dead.
-#
-# Usage:
-#   bash scripts/handover/reconcile-workers.sh
-#   bash scripts/handover/reconcile-workers.sh --list-live
-#   bash scripts/handover/reconcile-workers.sh --report
-#
-# --report reconciles exactly like the default mode and also
-# prints one line per running seat to stdout, then a count summary:
-#   SEAT <DIED|NEVER-STARTED|STILL-RUNNING> <lane>/<task> pid=<pid> detail=<why> meta=<path>
-#   reconcile-report: died=<n> never-started=<n> still-running=<n>
-# DIED is a confirmed-dead pid past the grace window (detail=confirmed-dead),
-# or a started seat whose pid was never written, past the unprobeable ceiling
-# (detail=unprobeable-ceiling); either way the row is orphaned. NEVER-STARTED
-# is a row with no recorded pid AND no started_at. Everything else -- live,
-# settling, unprobeable inside the ceiling -- is STILL-RUNNING, never reaped.
-# The periodic runner is reconcile-cadence.sh.
-#
-# Env:
-#   WORKER_BRIDGE_ROOT   Bridge root override (default: BRIDGE_ROOT, then
-#                        ~/.claude/handover/bridge).
-#   WORKER_PID_ALIVE_CMD Test seam: executable invoked as <cmd> <pid>; rc 0
-#                        means live, rc 1 confirmed dead, every other rc
-#                        unprobeable. Production probes with `kill -0`.
-#   RECONCILE_GRACE_SECS Minimum meta.json age before a confirmed-dead worker
-#                        may be orphaned (default: 120).
-#   RECONCILE_UNPROBEABLE_CEILING_SECS Absolute backstop (default: 172800 =
-#                        48h) for rows whose pid was never written (the
-#                        writeLiveWorkerMeta fallback marker shape, HIMMEL-
-#                        1511): once the session directory is older than
-#                        this ceiling, the row is terminal-marked even
-#                        though liveness stays unprobeable. Deliberately far
-#                        larger than RECONCILE_GRACE_SECS -- a backstop, not
-#                        a grace replacement.
-#   RECONCILE_TEST_NOW_MS Test seam: epoch-ms override for "now" in the
-#                        ceiling check, so an exact-boundary case can be
-#                        tested without racing the wall clock (real elapsed
-#                        time between an mtime write and the check always
-#                        makes the observed age strictly greater than any
-#                        nominal ceiling, which can never expose a `>` vs
-#                        `>=` off-by-one). Unset in production.
-#
-# Exit: 0 success/nothing to do; 2 malformed metadata or reconciliation error.
 
 set -uo pipefail
 

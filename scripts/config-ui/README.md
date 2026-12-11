@@ -15,12 +15,9 @@ every request (about two minutes on the station, most of it the doctor).
   secrets). The steps are inferred from the report's spawns, in its fixed order.
   While it runs, a `202` carries `progress` and answers as soon as the step
   changes, and the page shows `probing <source> (i of N)` over a progress bar.
-- **Background loading.** `himmelctl ui` starts the report at launch, so it is
-  ready by the time you go from Fleet to Config. While the console is in use
-  (any authenticated request in the last 10 minutes) the server refreshes it
-  every 10 minutes; once you close it, nothing runs and the server still idles
-  out. The page asks again when you come back to Config or the tab becomes
-  visible, never on a timer.
+- **On demand.** The report runs only when a page asks for it: never at launch
+  and never on a timer. The page asks again when you come back to Config or the
+  tab becomes visible.
 - **Stale while revalidate.** Once one report has landed, `/api/feed` answers
   the newest one at once and refreshes it behind the scenes after 30 s. An
   action drops it: the next feed waits for a report started after the action.
@@ -413,6 +410,12 @@ whose census is `fleet.sh`: `claude_sessions` plus each worker doc's last marker
 (`worker_tail_status`). A session whose journal has been quiet for an hour is left
 out.
 
+**Polling.** The fleet and chief-board routes send a weak `ETag` and answer `304`
+when nothing changed; the fleet is re-read when a session file, journal, T3 store,
+bus directory or worker doc moves, and at least every 30 s. A focused tab polls
+every 5 s, an unfocused or unused one every 30 s, and a hidden one only sends a
+heartbeat.
+
 **Cloud sessions.** A `claude --cloud` session has no local
 process, so its node comes from the chief buckets' `cloud-route.jsonl` (each
 ticket's newest routing across them; a CLOUD-OK from the last 72 hours) plus its
@@ -519,8 +522,9 @@ imports, so its suite runs in CI without an install.
 
 - Unit and server suites: `bun test scripts/config-ui --dots` (CI-gated).
   `probe-progress.test.ts` drives the preload with a fake report;
-  `feed-background.test.ts` covers the progress `202`, the launch prewarm, the
-  in-use refresh and stale-while-revalidate.
+  `feed-background.test.ts` covers the progress `202`, on-demand loading and
+  stale-while-revalidate; `poll-etag.test.ts` and `agui-poll.test.ts` cover the
+  `304` polls.
 - Toggles end to end (`toggles.test.ts`, CI-gated, skipped on
   Windows): every console toggle through the real `himmelctl` and the real
   server routes (preview, run), checking that the setting is written, that its

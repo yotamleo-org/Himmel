@@ -2,56 +2,6 @@
 # orphan-pr-check.sh — every open PR must be owned: its ticket's worker record must not read
 # wrapped or none, or the chief doc's `queue:` line must name the PR.
 #
-#   orphan-pr-check.sh [--held | --gone-held] --doc <chief doc> [--repo <path>]
-#   orphan-pr-check.sh --stale-report [--input-only] --doc <chief doc> [--repo <path>] [--mirror <dir>]
-#
-# Prints `UNMAPPED <n> <head branch>` per unowned open PR, and exits 1.
-# --stale-report is read-only and never exits 1. It judges the `queue:` head (before the first `||`) one `|`
-# segment at a time, and every `pool-disposition:` line of the Live state, and prints, in doc order:
-#   DEAD-QUEUE<TAB><segment as written>     a held or `MERGED under <label>:` segment, not ambiguous, with at least
-#                                           one subject, every subject gone (a merged or closed `#<n>`, a Done key)
-#   DONE-POOL<TAB><KEY><TAB><the line>      a pool line (pool_stale's grammar) whose own subject key is Done
-#   dead-queue=<n>  done-pool=<n>[:<KEY>,...]  (done-pool=? when the mirror dir is missing)  input=<crc>-<size>
-# Anything not fully recognised is kept: a bare number, a glued key, unbalanced parentheses, a `|` inside
-# parentheses, an open or unknown subject. Only `#<n>` and `<KEY>-<n>` are subjects; in a held segment those
-# before the hold word, in a MERGED-under record every one after the label (shas of 7 to 40 hex digits are
-# ignored). A `#<n>` is read from one `gh pr list --state all` (seams: ORPHAN_PR_CHECK_PRS_ALL = a file holding
-# its JSON; ORPHAN_PR_CHECK_PRS alone means unreadable, with no gh call; bound ORPHAN_PR_CHECK_TIMEOUT, default
-# 30 s), run only when a judgeable segment names a `#<n>`. A key is Done when <mirror>/<KEY>.md reads
-# `statusCategory: "Done"` (--mirror, else NEXT_DISPATCH_MIRROR, else the Jira mirror); a missing file is unknown.
-# input= is the POSIX cksum of the `queue:` line and every `pool-disposition:` line, as read; --input-only prints
-# only that line and reads no PR list or mirror. Exit 3 on an unreadable doc or PR list (no flag line is printed).
-# queue-prune.sh --doc <doc> [--apply] is the writer: it drops what this report flags, with a byte copy.
-# --held prints the doc's HELD queue: entries and reads no PR list: one tab-separated line each,
-# `<subject> <trigger|-> <resume doc|-> <names> <segment>` (subject `#<n>`, else `<n>`, else the first key,
-# else -; names = the numbers and upper-cased keys before the hold word, comma-joined). tick.sh reads this.
-# --gone-held prints, verbatim, each HELD segment with a trigger and a resume doc whose subject is a PR
-# number and none of whose named numbers is an open PR (merged or closed); chief.sh next drops those.
-# A HELD segment without both, or naming any open PR, is kept. Both exit 3 on an unreadable doc, --gone-held on an unreadable list.
-# The open PRs come from `gh pr list` (drafts included), never from a record's open flags:
-# nothing clears those after a merge. Left out: fork PRs, and Dependabot's (an author
-# containing "dependabot", or a dependabot/ branch), which the Dependabot sweep owns.
-# The ticket is the first key in the head branch name; a branch that names none is unowned.
-# The record is <state dir>/workers/<KEY>.json (the one writer is the worker-jira-status funnel).
-# A PR is unowned when its record state is wrapped or none, or the ticket has no record; every
-# other state (live, idle, IDLE-HELD, parked, unknown) still owns it. A PR also counts as held
-# when a HELD entry of the doc's Live state `queue:` line names its number (`#<n>` or `<n>`) or its
-# ticket key before the hold word AND carries a trigger and a resume doc. A HELD entry is a `|`
-# segment before any `||` holding the word HELD or HOLD; its trigger is `wake=pr:<n>`,
-# `wake=done:<KEY>` or `wake=file:<absolute path>`, its resume doc `resume=<absolute path>`. Only the
-# names before the hold word are held: a blocker named after it, or in a wake= or resume= token, stays
-# unowned. A HELD entry without both is unowned.
-#
-# The PR set is `gh pr list --state open --json number,headRefName,isCrossRepository,author` run in
-# <repo> (default: this checkout). Seams (tests): ORPHAN_PR_CHECK_PRS = a file holding that JSON,
-# TICKET_STATUS_STATE_DIR = the state dir. An unreadable or malformed PR list is neither an orphan
-# nor an all-clear: it prints `orphan-pr-check: unavailable ...` on stderr and exits 3 (chief.sh
-# refuses only on 1; the waiter clears its marker only on 0). So is a GitHub out: ts_scan_gate
-# before the gh read prints its QUOTA-PAUSE or GH-STALL line on stderr. A record that does not parse
-# cannot show its PR unowned, so it owns it.
-#
-# Exit: 0 every PR owned; 1 at least one orphan; 2 usage; 3 unavailable.
-# PLATFORM GUARD: Linux-only kit, bash 3.2-safe; needs jq.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 

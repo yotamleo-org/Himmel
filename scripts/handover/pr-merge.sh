@@ -2,59 +2,6 @@
 # handover/pr-merge — squash-merge the PR for the current handover branch.
 #
 # Merge mode locked to squash per
-# operator's 2026-05-25 decision: repo settings block merge-commits.
-#
-#   gh pr merge <N> --squash --delete-branch        (default)
-#
-# default to a PLAIN squash merge — NO `--admin`. This repo has
-# no branch protection, so `--admin` bypasses nothing yet trips the Opus
-# auto-mode classifier's "bypassing the approval gate = destructive op"
-# HARD-veto, stalling every overnight run. `--admin` is now only a FALLBACK,
-# used when the plain merge fails for a non-cosmetic reason AND admin-merge is
-# explicitly authorized via `GH_ADMIN_MERGE_OK=1` (the same env guard-gh.sh
-# honors). If the plain merge fails and admin is not authorized, the gh error
-# is surfaced with a stuck-playbook pointer and the script exits 4 — it never
-# silently escalates privilege. Branch-delete cosmetic failure when the
-# worktree is still held is expected and ignored on either attempt.
-#
-# Exit codes:
-#   0  merged (or no PR found — nothing to merge)
-#   1  usage error
-#   2  required tool missing
-#   3  not on a handover/* branch (refuses)
-#   4  gh pr merge failed (on GitHub this sends one operator DM
-#      naming gh's last error line, via scripts/lib/merge-block-alert.sh); on
-#      Bitbucket also a head that moved between the gates and the merge
-#   5  blocked by the CR merge gate (unresolved review remarks; on Bitbucket
-#      an unreadable thread list blocks too)
-#   6  blocked by the CI-green merge gate (head not green; on Bitbucket the
-#      build statuses on the head); also one operator DM (deduped per repo/PR/head)
-#   7  cannot read the PR head, so the merge cannot be bound to the vetted
-#      commit — refuses rather than merge unbound (both forges)
-#   8  a merge-gate library (review-merge-gate.sh or ci-green-gate.sh) cannot
-#      load, so a check would not run — refuses rather than merge unchecked (GitHub)
-#   9  the CR or CI gate could not reach a verdict (selector unresolved, or a
-#      "degraded" lookup note) — refuses rather than merge on an unknown state
-#      (GitHub); one operator DM. An explicit CR_MERGE_GATE_OK / CI_MERGE_GATE_OK
-#      bypass, a no_code_review profile and a check-less PR are exemptions, not unknowns.
-#
-# Environment overrides:
-#   FORGE / GH_CMD / BITBUCKET_CMD   Forge-seam overrides. The PR
-#                            merge routes through scripts/lib/forge.sh, so this
-#                            works on GitHub and Bitbucket Cloud. The github
-#                            backend still honors GH_CMD (tests set it to a stub).
-#   GH_ADMIN_MERGE_OK        When `1`, authorizes the `--admin` fallback on a
-#                            non-cosmetic plain-merge failure (GitHub only).
-#                            Default off. The github backend reads this directly.
-#
-# Jira auto-transition is opt-in per merge (--jira-transition
-# above), not the old unconditional default. It used to fire on every merge
-# and closed a ticket while sibling work was still outstanding — one of
-# those closes had no open PR, branch or commit referencing the ticket at
-# all, because the owed work lived only in a design doc's task list. An
-# "only transition when no other PR references this ticket" heuristic
-# cannot catch that case, so it cannot be the primary fix, only an optional
-# secondary guard on top of opt-in. See jira_auto_transition_on_merge below.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
