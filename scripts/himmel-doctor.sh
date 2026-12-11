@@ -2933,8 +2933,20 @@ check_c128_agent_faults() {
     fi
 }
 
+c129_realpath() {
+    local p="$1" n=0 t
+    while [ -L "$p" ] && [ "$n" -lt 40 ]; do
+        t="$(readlink "$p")" || return 1
+        case "$t" in /*) p="$t" ;; *) p="$(dirname "$p")/$t" ;; esac
+        n=$((n + 1))
+    done
+    [ ! -L "$p" ] || return 1
+    t="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)" || return 1
+    printf '%s/%s' "${t%/}" "$(basename "$p")"
+}
+
 c129_heal() {
-    local reg="$1" out="$2" line id heal ran="" root="${HIMMEL_STATE_HEALTH_HEAL_ROOT:-$REPO_ROOT}" argv
+    local reg="$1" out="$2" line id heal ran="" root="${HIMMEL_STATE_HEALTH_HEAL_ROOT:-$REPO_ROOT}" argv target scripts_real
     while IFS= read -r line; do
         case "$line" in "CRITICAL "*) ;; *) continue ;; esac
         id="${line#CRITICAL }"; id="${id%% *}"
@@ -2944,6 +2956,10 @@ c129_heal() {
         read -r -a argv <<< "$heal"
         case "${argv[0]}:${argv[1]:-}" in bash:scripts/*) ;; *) echo "  C129 --fix: refusing the heal for $id, it is not a 'bash scripts/...' command: $heal"; continue ;; esac
         case "${argv[1]}" in *..*) echo "  C129 --fix: refusing the heal for $id, its script path climbs out of scripts/: $heal"; continue ;; esac
+        target="$(c129_realpath "$root/${argv[1]}")" || target=""
+        scripts_real="$(c129_realpath "$root/scripts")" || scripts_real=""
+        if [ ! -f "$target" ] || [ -z "$scripts_real" ]; then target=""; fi
+        case "$target" in "$scripts_real"/*) ;; *) echo "  C129 --fix: refusing the heal for $id, its script does not resolve to a file under scripts/: $heal"; continue ;; esac
         ran="$ran $heal"
         echo "  C129 --fix: healing $id with: $heal"
         (cd "$root" && "${argv[@]}" >/dev/null 2>&1) || echo "  C129 --fix: the heal for $id exited non-zero"
