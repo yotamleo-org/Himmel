@@ -1184,6 +1184,9 @@ class TartVM(VM):
         self.auth = "key"
         self.image = spec["image"]
         self.vm = os.environ.get("HIMMEL_TART_PREFIX", "himmel-") + name
+        if self.vm == self.image:
+            raise VMError(f"working VM {self.vm!r} is the golden image {self.image!r}; "
+                          "set HIMMEL_TART_PREFIX so the two differ")
         self.host = None
         self.port = None
         self.user = spec.get("user", "admin")
@@ -1260,8 +1263,12 @@ class TartVM(VM):
                     raise VMError(f"golden image {self.image!r} is not a local tart image; "
                                   "build it first (docs/setup/vms.md, Mac VMs)")
                 self._tart("clone", self.image, self.vm, timeout=1800)
-                self._tart("set", self.vm, "--cpu", str(_TART_CAP_CPU),
-                           "--memory", str(_TART_CAP_MEM_MB))
+                try:
+                    self._tart("set", self.vm, "--cpu", str(_TART_CAP_CPU),
+                               "--memory", str(_TART_CAP_MEM_MB))
+                except VMError:
+                    self._tart("delete", self.vm, timeout=300)
+                    raise
             self._proc = subprocess.Popen([self._exe(), "run", "--no-graphics", "--no-audio", "--no-clipboard", self.vm],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
@@ -1286,6 +1293,9 @@ class TartVM(VM):
 
     def snapshot(self, name, skip_secret_scan=False):
         snap = self._snap_vm(name)
+        if snap in self._list():
+            raise VMError(f"snapshot {name!r} of {self.vm} already exists; remove it with "
+                          f"`tart delete {snap}` first")
         was_running = self._running()
         if skip_secret_scan:
             print(f"WARNING: snapshot {name!r} of {self.name} taken WITHOUT the "
@@ -1297,8 +1307,6 @@ class TartVM(VM):
         else:
             self._assert_image_clean()
         self.down()
-        if snap in self._list():
-            self._tart("delete", snap, timeout=300)
         self._tart("clone", self.vm, snap, timeout=1800)
         if snap not in self._list():
             raise VMError(f"snapshot readback: {snap} was NOT created")

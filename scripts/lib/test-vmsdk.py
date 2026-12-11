@@ -3331,6 +3331,35 @@ class TestTartVM(unittest.TestCase):
         self.assertEqual(self.vm.snapshots(), ["clean"])
         self.assertEqual(self._running(), [])
 
+    def test_snapshot_never_replaces_an_existing_recovery_point(self):
+        self.vm.up()
+        self.vm.snapshot("clean")
+        (self.state / "vm.t-mac_tahoe--snap-clean").write_text("keep")
+        with self.assertRaisesRegex(vmsdk.VMError, "already exists"):
+            self.vm.snapshot("clean")
+        self.assertEqual((self.state / "vm.t-mac_tahoe--snap-clean").read_text(), "keep")
+        self.assertEqual(self._running(), ["t-mac_tahoe"])
+
+    def test_a_working_vm_that_is_the_golden_is_refused(self):
+        with mock.patch.dict(os.environ, {"HIMMEL_TART_PREFIX": ""}), \
+             mock.patch.dict(vmsdk._TART_GUESTS, {"tahoe-dev-base": {"os": "macos", "image": "tahoe-dev-base"}}):
+            with self.assertRaisesRegex(vmsdk.VMError, "golden image"):
+                vmsdk.open_vm("tahoe-dev-base")
+
+    def test_failed_cap_removes_the_uncapped_clone(self):
+        real = vmsdk.TartVM._tart
+
+        def failing_set(self, *args, **kw):
+            if args[0] == "set":
+                raise vmsdk.VMError("set failed")
+            return real(self, *args, **kw)
+
+        with mock.patch.object(vmsdk.TartVM, "_tart", failing_set):
+            with self.assertRaisesRegex(vmsdk.VMError, "set failed"):
+                self.vm.up()
+        self.assertFalse((self.state / "vm.t-mac_tahoe").exists())
+        self.assertEqual(self._running(), [])
+
     def test_snapshot_name_is_validated(self):
         self.vm.up()
         for bad in ("../x", "a b", "-x", ""):

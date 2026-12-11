@@ -628,7 +628,8 @@ waits for SSH. The golden stays untouched. `HIMMEL_TART_PREFIX` changes the `him
 - `revert NAME` stops the working VM, deletes it and clones the snapshot back over it. The guest
   is left stopped; run `up` to boot it. Only the guest's disk state returns.
 - Snapshots are whole-disk copies (copy-on-write on APFS, so cheap until the guest diverges).
-  Remove one with `tart delete himmel-<guest>--snap-NAME`.
+  `snapshot` refuses a name that already exists; remove the old one with
+  `tart delete himmel-<guest>--snap-NAME` first.
 
 **Limits.** Apple's licence allows two macOS VMs running at once on one Mac, so `up` refuses to
 start a third. `provision` and `e2e` are VirtualBox-only and exit 4 on a tart guest.
