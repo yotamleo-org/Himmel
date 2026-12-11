@@ -57,6 +57,18 @@ def write_exclusive(path, data):
             pass
 
 
+def holds(path, data):
+    if os.path.islink(path) or not os.path.isfile(path):
+        return False
+    try:
+        with open(path, encoding="utf-8") as fh:
+            got = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    want = json.loads(data)
+    return isinstance(got, dict) and all(got.get(f) == want[f] for f in ("v", "kind", "pr", "head", "key", "on"))
+
+
 def build(a):
     if not KEY.match(a.key or ""):
         raise ValueError("--key %r is not a ticket key" % a.key)
@@ -86,7 +98,9 @@ def cmd_event(a):
         root = ledger_root(a.ledger_dir)
         if not root:
             raise OSError("no ledger directory (no handover root is configured)")
-        write_exclusive(os.path.join(root, name), data)
+        path = os.path.join(root, name)
+        if not write_exclusive(path, data) and not holds(path, data):
+            raise OSError("%s is there and does not record this event" % path)
     except (ValueError, OSError) as e:
         print("deps: event %s not recorded: %s" % (a.kind, e), file=sys.stderr)
         return 1 if fatal else 0

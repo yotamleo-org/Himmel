@@ -111,6 +111,7 @@ pred_check() {
   title="$(jq -r '.title // ""' <<< "$out" 2>/dev/null)" || title=""  # swallow-ok: an unparsable read is empty, so the title has no key
   [ -n "$live" ] || refuse "cannot read PR $pr's head: unknown."
   [ "$state" = OPEN ] || refuse "PR $pr is not open: nothing to GO."
+  [ -n "$title" ] || refuse "cannot read PR $pr's title: its ticket keys are unknown."
   # shellcheck source=../../lib/ticket-status.sh
   if ! . "$SCRIPT_DIR/../../lib/ticket-status.sh" >/dev/null 2>&1 || ! declare -F ticket_keys_from_title >/dev/null 2>&1; then
     refuse "cannot load $SCRIPT_DIR/../../lib/ticket-status.sh: the keys of PR $pr's title are unknown."

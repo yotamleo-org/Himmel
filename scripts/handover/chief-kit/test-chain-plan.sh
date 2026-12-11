@@ -325,6 +325,9 @@ pcreset; printf '{"headRefOid":"%s","state":"OPEN","title":"chore(deps): bump a 
 out="$(pc 31)"; rc=$?
 same "--pred-check a title with no key: exit 0" "$rc" 0
 has "--pred-check a title with no key: keys=-" "$out" "PRED-CHECK OK 31 head=$H11 keys=- at="
+pcreset; printf '{"headRefOid":"%s","state":"OPEN"}\n' "$H11" > "$W/gc/head-31.json"
+out="$(pc 31)"; rc=$?
+same "--pred-check a PR read with no title: REFUSE" "$rc:${out%% *}" '1:REFUSE'
 pcreset; printf '{"headRefOid":"%s","state":"MERGED","title":"feat(x): [ACME-2] a ticket"}\n' "$H11" > "$W/gc/head-31.json"
 out="$(pc 31)"; rc=$?
 same "--pred-check a PR that is not open: REFUSE" "$rc:${out%% *}" '1:REFUSE'
