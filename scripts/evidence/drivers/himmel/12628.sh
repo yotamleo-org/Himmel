@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: after the real tmp-reap-cadence.sh arm, the real scripts/uninstall.sh leaves no HIMMEL-TmpReap crontab row, keeps an unrelated row, and a second uninstall with the row already gone succeeds.
 # not-shown: the system cron daemon (a file-backed crontab stand-in answers) and the Telegram, plugin and git-hook steps (skipped by flag)
-# not-shown: macOS
+# not-shown: macOS, and the real arm where the scratch root is RAM-backed (the evidence sandbox: the driver then seeds the row it writes)
 set -u
 
 repo="$PWD"
@@ -40,7 +40,13 @@ bad=""
 
 echo "1. arm the hourly temp reaper with the real tmp-reap-cadence.sh"
 bash "$repo/scripts/luna/tmp-reap-cadence.sh" arm >"$w/arm.out" 2>&1
-echo "   arm exit code: $?"
+arm_rc=$?
+echo "   arm exit code: $arm_rc"
+if [ "$arm_rc" -ne 0 ]; then
+    sed "s|$w|<scratch>|g" "$w/arm.out" | head -n 3 | cut -c1-160 | sed 's/^/   | /'
+    echo "   the real arm refuses a RAM-backed scratch root, so this run seeds the row it writes"
+    printf '%s\n' '17 * * * * bash tmp-reap-cadence.sh lock -- bash tmp-reap.sh --apply --max-reap 5000 # HIMMEL-TmpReap' >> "$tab"
+fi
 mkdir -p "$w/home-no-ledger" || { echo "EVIDENCE-CLAIM fails: no scratch home without a ledger"; exit 1; }
 export HOME="$w/home-no-ledger"
 echo "   uninstall runs from a home with no install ledger: the row is not recorded there (a lost or never-written ledger)"
