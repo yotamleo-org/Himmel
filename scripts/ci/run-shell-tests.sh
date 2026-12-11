@@ -2800,6 +2800,10 @@ ${suite_key#"$manifest_root"/}
       else
         assertions_passing=0
       fi
+      if [ "$assertions_passing" -eq 1 ]; then
+        read -r _ _fo <<< "$(_log_fail_rows "$log" 1)"
+        [ "${_fo:-0}" -eq 0 ] || assertions_passing=0
+      fi
       cap_note=""
       [ "$_attempt" -ne 2 ] || cap_note=" (ran is the sum of 2 attempts; the cap applies per attempt)"
       if [ "$assertions_passing" -eq 1 ]; then

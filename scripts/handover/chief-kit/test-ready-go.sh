@@ -315,6 +315,7 @@ check    "8691 refused read token: the TRUST line equals the healthy-main run" "
 check    "8691 refused read token: the read token was tried first" "$(ttseen '^tok=read argv=api repos/o/r/contents/.claude/settings.json')" "yes"
 check    "8691 refused read token: the retry rides the main token" "$(ttseen '^tok=main argv=api repos/o/r/contents/.claude/settings.json')" "yes"
 CT="$tmp/ctl"; mkdir -p "$CT/scripts/handover/chief-kit"
+ln -s "$HERE/../../../marketplace" "$CT/marketplace"
 for ctd in "$HERE/../.."/*; do [ "$(basename "$ctd")" = handover ] || ln -s "$ctd" "$CT/scripts/$(basename "$ctd")"; done
 for ctf in "$HERE/.."/*; do [ "$(basename "$ctf")" = chief-kit ] || ln -s "$ctf" "$CT/scripts/handover/$(basename "$ctf")"; done
 for ctf in "$HERE"/*; do [ "$(basename "$ctf")" = ready-go.sh ] || ln -s "$ctf" "$CT/scripts/handover/chief-kit/$(basename "$ctf")"; done
