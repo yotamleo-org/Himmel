@@ -1005,7 +1005,7 @@ if [ "$READINESS" -eq 1 ]; then
             mk="$(head -c 64 "$_ready_fx_root/.himmel-readiness-fixture" 2>/dev/null)"  # swallow-ok: an unreadable marker reads empty and refuses below
         fi
         [ "$mk" = "himmel-readiness-fixture-v1" ] || { _ready_fx_why="the fixture root carries no valid .himmel-readiness-fixture marker"; return 1; }
-        if ! v="$(set -o pipefail; if command -v getent >/dev/null 2>&1; then getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6; else python3 -I -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)' 2>/dev/null; fi)" ||
+        if ! v="$(set -o pipefail; getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)" ||
             [ -z "$v" ] || ! v="$(cd -P "$v" 2>/dev/null && pwd -P)"; then
             _ready_fx_why="the account's real home cannot be resolved (passwd lookup), so the fixture root cannot be checked against it"
             return 1
