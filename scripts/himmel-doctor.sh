@@ -5312,6 +5312,39 @@ check_c104_agy_profiles() {
     rm -f "$err"
 }
 
+check_c107_codex_profiles() {
+    local prog="${HIMMEL_DOCTOR_CODEX_PROFILES:-$REPO_ROOT/scripts/codex/codex-profiles.sh}"
+    local err names rc p out first reason
+    [ -f "$prog" ] || return 0
+    # shellcheck source=lib/flags.sh
+    . "$SELF_DIR/lib/flags.sh" 2>/dev/null || return 0
+    himmel_flag codex_design_profile >/dev/null 2>&1 || return 0
+    err="$(mktemp "${TMPDIR:-/tmp}/c107.XXXXXX" 2>/dev/null)" || { emit WARN C107-codex-profiles "mktemp failed -- the Codex profiles were not read"; return 0; }
+    names="$(bash "$prog" --list 2>"$err")"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+        emit WARN C107-codex-profiles "codex-profiles.sh --list failed rc=$rc: $(head -n 1 "$err")" "run it to see why: bash $prog --list"
+        rm -f "$err"
+        return 0
+    fi
+    for p in $names; do
+        out="$(bash "$prog" --check --profile "$p" 2>"$err")"; rc=$?
+        first="${out%%$'\n'*}"
+        case "$rc" in
+            0) emit OK C107-codex-profiles "codex_$p: profile home current" ;;
+            1)
+                reason="${first#"NOT OK codex_$p; "}"
+                if [ "$reason" != "$first" ] && [ "${reason%%;*}" = "home missing" ]; then
+                    emit INFO C107-codex-profiles "codex_$p: not set up on this station" "bash scripts/codex/codex-profiles.sh --apply --profile $p, then scripts/t3/provider-instances.sh, if you use Codex design threads"
+                else
+                    emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply --profile $p (operator) or /himmel-ops:himmel-update"
+                fi
+                ;;
+            *) emit WARN C107-codex-profiles "codex_$p: --check exited rc=$rc: $(head -n 1 "$err")" "run: bash $prog --check --profile $p" ;;
+        esac
+    done
+    rm -f "$err"
+}
+
 check_c105_memory_truth() {
     local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n unchecked
     if [ ! -f "$script" ]; then
@@ -5849,6 +5882,7 @@ run_check C103 check_c103_bypass_launcher
 run_check C104 check_c104_agy_profiles
 run_check C105 check_c105_memory_truth
 run_check C106 check_c106_untracked_agent_files
+run_check C107 check_c107_codex_profiles
 run_check C117 check_c117_telegram_old_keys
 run_check C118 check_c118_sudo_chat
 run_check C119 check_c119_unsigned_ready

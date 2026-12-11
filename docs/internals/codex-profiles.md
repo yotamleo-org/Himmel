@@ -1,0 +1,119 @@
+# Codex design and creative profiles in T3 Code
+
+A Codex thread in T3 Code can start on `codex_design` or `codex_creative`: the same motion, 3D,
+diagram, slide and video skills as the Antigravity design and creative profiles
+(`docs/internals/t3-antigravity-profiles.md`), plus a GPT prompting guide in place of the Gemini one.
+
+## Why a home per profile
+
+Codex enables a plugin only from `config.toml`. On codex-cli 0.177.1 a launch argument such as
+`-c plugins."<id>".enabled=true` changes nothing, in `codex debug prompt-input` and in
+`codex app-server` (probed 2026-12-11). T3 shares `config.toml` between every Codex
+instance, so a profile plugin would show its skills in the default `codex` thread too.
+
+T3 gives every instance other than the built-in `codex` a shadow home. The shadow symlinks each entry of
+the instance's `homePath` (except `auth.json`, `auth.lock`, `models_cache*.json`, `log`, `memories`,
+`tmp`) and keeps its own login. A profile therefore gets its own `homePath`, with its own `skills/`
+directory. The default `codex` instance has no `homePath` and never sees it.
+
+## The profile home
+
+`scripts/codex/codex-profiles.sh --apply` builds `~/.himmel/codex-profiles/<profile>/` (mode 700):
+
+| entry | what |
+|---|---|
+| `skills/<name>/` | a real copy of each skill the profile carries. `CLAUDE_PLUGIN_ROOT` and `CLAUDE_SKILL_DIR` in the copy are rewritten to the home, since Codex sets neither |
+| `skills/<entry>` | a link to each entry of `~/.codex/skills` (not the dot entries such as `.system`; Codex regenerates its own) |
+| `config.toml`, `hooks.json`, `plugins`, `rules`, `AGENTS.md` | links to the same entries of `~/.codex`, for the ones that exist |
+
+There is no `auth.json` in the home (the shadow keeps the login; the Codex hook adapter denies a read of
+it), no hooks of its own, and no copy of `config.toml`, so hook trust, the himmel-ops plugin and the
+Higgsfield app stay the base home's. Sessions and other state T3 or Codex creates sit in the profile home.
+
+## The skills
+
+The skill set is the Antigravity profile's, resolved by
+`scripts/t3/antigravity-profiles.sh --resolve --profile <fromAgy>` (`<skill dir><TAB><name>` lines),
+minus `dropSkills`, plus `localSkills`. `scripts/codex/codex-profiles.json` holds, per profile:
+
+| key | meaning |
+|---|---|
+| `fromAgy` | the Antigravity profile whose skills to carry |
+| `dropSkills` | names to leave out: `gemini-prompting`, and the two skills that call the paid `higgsfield generate` command line. Free MAGI-2, Genjutsu and Genjutsu Lite generations go through the Higgsfield app tools of a ChatGPT-signed-in Codex |
+| `localSkills` | `{path, include}` skills from this repo; `scripts/codex/profile-skills/skills/gpt-prompting` |
+| `mcpServers` | servers passed in `launchArgs`: `{url}` or `{command, args}`; names are bare TOML keys, values carry no `'`, newline or backslash |
+
+`gpt-prompting` covers developer-versus-user instructions, plan before edit, short structured output
+and a seven-point UI check (layout, hierarchy, spacing, contrast, responsive states, motion, fidelity)
+with a screenshot before "done".
+
+A pinned skill checkout (for example `gemini-frontend-design`, the Remotion skills) comes from the
+Antigravity cache. Run `bash scripts/t3/antigravity-profiles.sh --apply --profile <fromAgy>` first if
+it is not fetched; `--apply` here refuses (rc 2) and `--check` says `pinned skill checkout not fetched`.
+
+## Modes
+
+`codex-profiles.sh [--dry-run | --apply | --check | --smoke | --list | --instance <p>] [--profile <p>]...`
+
+- `--list`: profile names, one per line.
+- `--dry-run` (default): home, skill names and `launchArgs` per profile; writes nothing.
+- `--apply`: builds the home as above. Idempotent (`UNCHANGED` lines). Removes a stale generated skill
+  and a dangling or stale link; never touches anything outside the profile home or edits `config.toml`.
+- `--check`: `OK codex_<p>` and rc 0, or `NOT OK codex_<p>; <reason>...` and rc 1 (a skill missing or
+  differing, a stale or missing link, `auth.json` in the home, an unfetched pin). Writes nothing.
+- `--instance <p>`: `{"homePath": ..., "launchArgs": ...}` for the T3 instance, and nothing else.
+  `launchArgs` is one `-c 'mcp_servers.<n>.url="..."'` token per MCP setting; T3 splits it like a shell.
+- `--smoke`: one `PASS`/`FAIL` line per link a thread needs: the home, the skill list (`codex debug
+  prompt-input` through a T3-shaped shadow of the home, from the repo root: every profile skill listed
+  by its `SKILL.md` name, the himmel-ops skills when that plugin is enabled, and no budget-omission
+  warning), isolation (the default home lists none of the profile-only skills), no hooks of its own, a
+  control read of the shadow `auth.json` denied through the Codex adapter (the file itself is never
+  opened), the T3 instance with this `homePath`, and the MCP commands on PATH.
+
+rc 0 ok; 1 `--check` or `--smoke` not satisfied; 2 usage, malformed registry, failed resolve, unfetched
+pin on `--apply`; 3 a skill directory under `~/.codex`, the T3 `providers/codex` state or the profile
+root (nothing written); 96 seam guard refusal.
+
+Seams (tests; registered in `scripts/chokepoints.json`): `T3_CP_REGISTRY`, `T3_CP_AGY_PROFILES`,
+`HIMMEL_CODEX_PROFILE_ROOT`. `CODEX_HOME` and `T3CODE_HOME` move the base home and the T3 home.
+
+## T3 instances
+
+`scripts/t3/provider-instances.sh` calls `codex-profiles.sh --list`, then `--check --profile <p>` for each
+name. On `OK codex_<p>` and rc 0 it adds `codex_<p>` with `{"driver":"codex","enabled":true,
+"config":{"homePath":...,"launchArgs":...}}` from `--instance <p>`; an existing entry is never edited,
+and no `_relay` copy is made. `NOT OK` adds nothing and says to run `--apply`; any other outcome writes
+nothing and exits 2. Its bypass scan refuses (rc 3, nothing written) any instance whose `launchArgs`
+carry `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `--yolo`,
+`sandbox_mode="danger-full-access"` (quoted or not) or `approval_policy=never`.
+Seam: `T3_PI_CODEX_PROFILES`.
+
+## Station setup (until a himmel-update step provisions it)
+
+```
+bash scripts/t3/antigravity-profiles.sh --apply --profile design     # fetches pinned skills, once
+bash scripts/t3/antigravity-profiles.sh --apply --profile creative
+bash scripts/codex/codex-profiles.sh --apply
+bash scripts/t3/provider-instances.sh --apply --settings-file ~/.t3/userdata/settings.json
+bash scripts/codex/codex-profiles.sh --smoke
+```
+
+Sign each new instance in to ChatGPT once in T3 (it has its own `auth.json`; copying one could log
+the other out). Add the printed `codex_design` and `codex_creative` to `.t3.instance_narrow` in
+`~/.himmel/config.json`.
+
+## Doctor
+
+`himmel-doctor` check `C107-codex-profiles` runs `--list` and `--check --profile <p>`. It prints
+nothing while the `codex_design_profile` flag is absent or off (the flag and the himmel-update step
+that reads it come in a follow-up). Flag on: `OK` when current, `INFO` when the home is missing, `WARN` otherwise.
+
+## Not covered
+
+The live Higgsfield free-generation check from a Codex surface is the operator's. The lane-parity row for
+a Codex role profile comes with the next edit of `scripts/lanes/lanes.json`, which another change owns.
+
+## Test
+
+`bash scripts/codex/test-codex-profiles.sh`, `bash scripts/t3/test-provider-instances.sh`,
+`bash scripts/t3/test-antigravity-profiles.sh` and `bash scripts/test-himmel-doctor-c.sh`.

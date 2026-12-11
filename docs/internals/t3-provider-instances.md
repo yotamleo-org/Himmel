@@ -107,6 +107,20 @@ the Claude entries go ahead.
 - Run `antigravity-profiles.sh --apply` first: T3 starts an instance the moment it is in its settings, and
   a home that `--check` has not passed has no himmel hooks. The operator runs it, on the live home.
 
+## Codex profile instances
+
+One `providerInstances.codex_<profile>` entry per profile that `scripts/codex/codex-profiles.sh --list`
+names, only when `--check --profile <p>` prints exactly `OK codex_<p>` with rc 0. The entry is
+`{"driver":"codex","displayName":"Codex (<p>)","enabled":true,"config":{"homePath":...,"launchArgs":...}}`,
+the two fields taken from `codex-profiles.sh --instance <p>` (the profile home, the profile's MCP
+servers). The outcome table is the Antigravity one: `NOT OK` adds nothing and says to run
+`bash scripts/codex/codex-profiles.sh --apply --profile <p>`; any other outcome, or a failed `--list` or
+`--instance`, writes nothing and exits 2. An existing `codex_<p>` is never edited, the built-in `codex`
+never gets an entry, and a Codex profile instance gets no `_relay` copy. Any instance's `launchArgs`
+carrying `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `--yolo`,
+`sandbox_mode="danger-full-access"` or `approval_policy=never` exits 3 with nothing written. Seam:
+`T3_PI_CODEX_PROFILES`. See `docs/internals/codex-profiles.md`.
+
 ## Relay copies (`.t3.relay_instances`)
 
 A relay-marked instance is the one-click switch for a thread to reach the chief.
@@ -229,7 +243,7 @@ idempotent, and also runs at the end of every full `himmel-update.sh`.
 
 ## Test
 
-`bash scripts/t3/test-provider-instances.sh` (fixture copies only).
+`bash scripts/t3/test-provider-instances.sh` (fixture copies only; the Codex rows are `CX1`-`CX8`).
 
 The chief-thread scripts (`t3-send.sh`, `keepalive.sh`, `chief-threads-check.sh`) are
 described in `docs/handover/running-a-chief.md`, "Chief threads in T3 Code"; their tests
