@@ -552,7 +552,7 @@ def main(argv=None):
     ap.add_argument(
         "--tag-in-place",
         action="store_true",
-        help="In active mode (env " + MODE_ENV + "=active), tag demoted sug bullets in the --panel-markdown file.",
+        help="In active mode (the default; env " + MODE_ENV + "=shadow turns it off), tag demoted sug bullets in the --panel-markdown file.",
     )
     ap.add_argument("--pr", default=None, help="PR number recorded on shadow-log rows.")
     ap.add_argument("--eval-shadow", default=None, help="Shadow-log JSONL to join against --ledger and report on.")
@@ -574,7 +574,10 @@ def main(argv=None):
         help="Optional JSONL of prior disproved findings for re-raise tagging.",
     )
     args = ap.parse_args(argv)
-    mode = "active" if os.environ.get(MODE_ENV) == "active" else "shadow"
+    mode = os.environ.get(MODE_ENV, "active")
+    if mode not in ("active", "shadow"):
+        sys.stderr.write("prefilter-rerank: unknown " + MODE_ENV + " (want active or shadow); using shadow mode\n")
+        mode = "shadow"
 
     if args.eval_shadow:
         if not args.ledger:

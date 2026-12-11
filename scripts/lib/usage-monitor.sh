@@ -38,6 +38,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="${REPO:-$(cd "$HERE/../.." && pwd)}"
 # shellcheck source=scripts/lib/prim.sh
 . "$HERE/prim.sh" || { echo "usage-monitor.sh: cannot load scripts/lib/prim.sh" >&2; exit 1; }
+# shellcheck source=scripts/lib/usage-left.sh
+. "$HERE/usage-left.sh" || { echo "usage-monitor.sh: cannot load scripts/lib/usage-left.sh" >&2; exit 1; }
 USAGE_MONITOR_CACHE_FILE="${USAGE_MONITOR_CACHE_FILE:-/tmp/claude/statusline-usage-cache.json}"
 USAGE_MONITOR_STATE_FILE="${USAGE_MONITOR_STATE_FILE:-}"
 spare_only=0
@@ -192,9 +194,12 @@ fi
 
 reset_in='?'
 unspent='?'
-if [ -n "$seven_reset_epoch" ] && [ -n "$seven_rate_raw" ] && [ "$seven_reset_epoch" -gt "$real_now" ]; then
-    reset_in="$(awk -v reset="$seven_reset_epoch" -v now="$real_now" 'BEGIN { printf "%.1fh", (reset - now) / 3600 }')"
-    unspent="$(awk -v seven="$seven" -v rate="$seven_rate_raw" -v reset="$seven_reset_epoch" -v now="$real_now" 'BEGIN { value = 100 - (seven + rate * (reset - now) / 3600); if (value < 0) value = 0; printf "%.1f", value }')"
+if [ -n "$seven_reset_epoch" ] && [ -n "$seven_rate_raw" ]; then
+    seven_hours="$(reset_hours "$seven_reset_epoch" "$real_now")"
+    if [ "$seven_hours" != '?' ]; then
+        reset_in="$(awk -v hours="$seven_hours" 'BEGIN { printf "%.1fh", hours }')"
+        unspent="$(left_at_reset "$seven" "$seven_rate_raw" "$seven_hours")"
+    fi
 fi
 five_reset_in='?'
 if [ -n "$five_reset_epoch" ] && [ "$five_reset_epoch" -gt "$real_now" ]; then
