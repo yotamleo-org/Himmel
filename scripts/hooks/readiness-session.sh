@@ -49,6 +49,20 @@ umask 077
 
 RS_WHY="" RS_HOOK_SID="" RS_HOOK_TR=""
 RS_SCOPE="" RS_DOC="" RS_VERSION="" RS_ATTEMPT_ID="" RS_QL="" RS_XDG="" RS_HDIR=""
+_rs_fallback_root() {
+    local own sc
+    [ -f "${CLAUDE_PROJECT_DIR:-}/scripts/handover/queue-lock.sh" ] && [ -f "${CLAUDE_PROJECT_DIR:-}/scripts/lib/detach.sh" ] && [ -f "${CLAUDE_PROJECT_DIR:-}/scripts/lib/timeout-bin.sh" ] && return 0
+    case "${HIMMEL_REPO:-}" in /*) ;; *) return 0 ;; esac
+    own="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || return 0  # swallow-ok: an unreadable own directory finds no scope library and the project paths refuse
+    for sc in "$own/../lib/himmel-scope.sh" "$own/../hooks/lib/himmel-scope.sh"; do
+        [ -r "$sc" ] || continue
+        command -p sh "$sc" primary-hooked "$HIMMEL_REPO" >/dev/null 2>&1 || return 0
+        read -r CLAUDE_PROJECT_DIR <<< "$HIMMEL_REPO"
+        return 0
+    done
+    return 0
+}
+_rs_fallback_root
 RS_QL_LIB="${CLAUDE_PROJECT_DIR:-}/scripts/handover/queue-lock.sh"
 RS_DETACH_LIB="${CLAUDE_PROJECT_DIR:-}/scripts/lib/detach.sh"
 RS_TIMEOUT_LIB="${CLAUDE_PROJECT_DIR:-}/scripts/lib/timeout-bin.sh"

@@ -478,6 +478,36 @@ for tool_label in project plugin; do
   done
 done
 
+FP="$tmp/fprim"; mkdir -p "$FP/scripts/handover" "$FP/scripts/lib" "$FP/.claude" "$tmp/unhooked/.claude"
+cp -p "$REPO_ROOT/scripts/handover/queue-lock.sh" "$FP/scripts/handover/"; cp -p "$REPO_ROOT"/scripts/lib/*.sh "$FP/scripts/lib/"
+printf '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"node x/run-hook-with-bash.js y"}]}]}}\n' > "$FP/.claude/settings.json"
+printf '{}\n' > "$tmp/unhooked/.claude/settings.json"
+mkdir -p "$tmp/orphan"; cp -p "$HOOK" "$tmp/orphan/readiness-session.sh"
+r1_attempt() { QL_REAL="$QL"; QL="$1"; mk_attempt; QL="$QL_REAL"; }
+for tool_label in project plugin; do
+  tool="$HOOK"; [ "$tool_label" = plugin ] && tool="$PLUGIN_COPY"
+  r1_attempt "$FP/scripts/handover/queue-lock.sh"
+  PROJ_ENV="$tmp/emptyproj" with_hook "$tool" hook startup "$A_SID" CLAUDE_CODE_SESSION_ID="$A_SID" HIMMEL_REPO="$FP"
+  check "R1. $tool_label layout: a project dir without the libs falls back to the hooked primary and adopts" "$H_RC:$H_OUT:$H_ERR:$(confirmed)" "0:::yes"
+  PROJ_ENV="$tmp/emptyproj" with_hook "$tool" hook cleanup "$A_SID" HIMMEL_REPO="$FP"; poll "$CLEAN_WAIT" path_gone "$A_DIR"
+  check "R1. $tool_label layout: ... and cleanup through the fallback releases and removes the attempt" "$(ql_status "$A_DOC"):$([ -e "$A_DIR" ] && echo present || echo gone)" "free:gone"
+  r1_attempt "$FP/scripts/handover/queue-lock.sh"
+  PROJ_ENV="$tmp/emptyproj" with_hook "$tool" hook startup "$A_SID" HIMMEL_REPO="$tmp/unhooked"
+  check "R1. $tool_label layout: a primary that is not hooked is no fallback" "$H_RC:$H_ERR:$(confirmed)" "0:readiness-session: startup-queue-lock:no"
+  PROJ_ENV="$tmp/emptyproj" with_hook "$tool" hook startup "$A_SID" HIMMEL_REPO="relative/fprim"
+  check "R1. $tool_label layout: a relative HIMMEL_REPO is no fallback" "$H_RC:$H_ERR:$(confirmed)" "0:readiness-session: startup-queue-lock:no"
+  mk_attempt
+  PROJ_ENV="$tmp/emptyproj" with_hook "$tool" hook startup "$A_SID" HIMMEL_REPO="$FP"
+  check "R1. $tool_label layout: a startup config naming another queue-lock than the fallback's refuses" "$H_RC:$H_ERR:$(confirmed)" "0:readiness-session: startup-queue-lock:no"
+  mk_attempt
+  PROJ_ENV="$PROJ" with_hook "$tool" hook startup "$A_SID" CLAUDE_CODE_SESSION_ID="$A_SID" HIMMEL_REPO="$tmp/unhooked"
+  check "R1. $tool_label layout: a complete project dir adopts with no himmel-scope consulted (unhooked HIMMEL_REPO is ignored)" "$H_RC:$H_ERR:$(confirmed)" "0::yes"
+  adapter finish "$A_DIR"
+done
+r1_attempt "$FP/scripts/handover/queue-lock.sh"
+PROJ_ENV="$tmp/emptyproj" with_hook "$tmp/orphan/readiness-session.sh" hook startup "$A_SID" HIMMEL_REPO="$FP"
+check "R1. a copy with no himmel-scope.sh beside it refuses on the fallback path" "$H_RC:$H_ERR:$(confirmed)" "0:readiness-session: startup-queue-lock:no"
+
 DECLARED="$(jq -r '[.hooks.SessionEnd[].hooks[] | select(.command | endswith(" cleanup")) | .timeout] | .[0]' "$HOOKS_JSON")"
 check "i. the registered cleanup declares the 3 s budget of the other SessionEnd hooks" "$DECLARED" "3"
 good_attempt
