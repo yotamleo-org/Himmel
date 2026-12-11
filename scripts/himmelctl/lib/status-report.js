@@ -140,6 +140,10 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
         severity = 'n/a';
         detail = `${probe.detail} — opt-in (bash scripts/eval/rollup-cadence.sh arm)`;
       }
+      if (item.id === 'jira-env-keys' && probe.templatePlaceholder) {
+        severity = 'n/a';
+        detail = 'not configured (template placeholder) — opt-in (Jira integration: replace the JIRA_BASE_URL placeholder and set JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY to use the Jira CLI)';
+      }
       if (item.id === 'jira-env-keys' && (probe.cleanAbsence || trackerIsExplicitlyNotJira(targetPath))) {
         severity = 'n/a';
         detail = `${probe.detail} — opt-in (Jira integration: add JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY to <himmel>/.env to use the Jira CLI)`;
@@ -196,6 +200,18 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
       if (item.id === 'statechart' && probe.cleanAbsence) {
         severity = 'n/a';
         detail = `${probe.detail} — optional (only for local TLA+ model checks)`;
+      }
+      if (item.id === 'hermes-checkout' && featureNotSelected('lane:hermes')) {
+        severity = 'n/a';
+        detail = `${probe.detail} — not selected (hermes lane not chosen; re-run himmelctl install --with-hermes)`;
+      }
+      if (item.id === 'graphify' && activeFeatures !== null && !activeFeatures.has('vault')) {
+        severity = 'n/a';
+        detail = `${probe.detail} — not selected (graphify is an opt-in tool for the vault/knowledge-graph setup; you chose no vault)`;
+      }
+      if (item.id === 'rtk' && activeFeatures !== null) {
+        severity = 'n/a';
+        detail = `${probe.detail} — not selected (rtk is an optional output filter; install it on its own to use it)`;
       }
       if (item.id === 'codex-cli' && featureNotSelected('lane:codex')) {
         severity = 'n/a';

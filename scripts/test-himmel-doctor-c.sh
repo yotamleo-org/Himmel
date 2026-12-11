@@ -1053,6 +1053,13 @@ if grepq "$out" -F 'INFO C65-branch-protection' && ! grepq "$out" -F 'FAIL C65-b
 echo "== C65: gh unreadable (auth/network) -> WARN unverified, never a false OK =="
 out="$(c65_run C65_PROT_ERR='gh: HTTP 401 Bad credentials')"
 if grepq "$out" -F 'WARN C65-branch-protection' && ! grepq "$out" -F 'OK   C65-branch'; then pass "C65 unreadable -> WARN"; else fail "C65 unreadable -> $(printf '%s' "$out" | grep C65-branch)"; fi
+echo "== C65: gh unreadable + Keychain locked (Darwin over SSH/cron) -> INFO naming the Keychain, not WARN =="
+out="$(c65_run C65_PROT_ERR='gh: HTTP 401 Bad credentials' DOCTOR_KEYCHAIN_STATE=locked)"
+if grepq "$out" -F 'INFO C65-branch-protection' && grepq "$out" -F 'Keychain locked, forge checks skipped' && ! grepq "$out" -F 'WARN C65-branch'; then pass "C65 locked keychain -> INFO"; else fail "C65 locked -> $(printf '%s' "$out" | grep C65-branch)"; fi
+echo "== C65: gh unreadable + Keychain unlocked (logged out) -> still WARN =="
+out="$(c65_run C65_PROT_ERR='gh: HTTP 401 Bad credentials' DOCTOR_KEYCHAIN_STATE=unlocked)"
+if grepq "$out" -F 'WARN C65-branch-protection' && ! grepq "$out" -F 'Keychain locked'; then pass "C65 unlocked + unreadable -> WARN"; else fail "C65 unlocked -> $(printf '%s' "$out" | grep C65-branch)"; fi
+
 echo "== C65: ruleset answer is not a number -> WARN unverified, never FAIL =="
 out="$(c65_run C65_PROT_ERR='gh: Branch not protected (HTTP 404)' C65_RULES=garbage)"
 if grepq "$out" -F 'WARN C65-branch-protection' && ! grepq "$out" -F 'FAIL C65-branch'; then pass "C65 garbage ruleset -> WARN"; else fail "C65 garbage ruleset -> $(printf '%s' "$out" | grep C65-branch)"; fi

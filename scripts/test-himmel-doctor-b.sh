@@ -826,6 +826,24 @@ else
 fi
 rm -rf "$t"
 
+echo "== C33: inline handover chosen at install, dir not yet created -> OK (a valid configured state) =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 inline: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/cache" "$t/repo"; write_settings "$t/claude" "$WRAPPER"
+git init -q "$t/repo"
+printf '{"schemaVersion":2,"handover":{"mode":"inline","path":""}}\n' > "$t/cache/install-profile.json"
+out="$(env -u HANDOVER_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMELCTL_CACHE_DIR="$t/cache" bash "$DOC" --only C33 --no-color --root "$t/repo" 2>&1)"
+c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
+if grepq "$c33_line" 'OK   C33-graph-stale' && grepq "$c33_line" -F 'inline handover configured'; then
+    pass "C33 inline chosen -> OK"
+else
+    fail "C33 inline -> $c33_line"
+fi
+echo "== C33: no inline answer recorded and no handovers dir -> still WARN =="
+rm -f "$t/cache/install-profile.json"
+out="$(env -u HANDOVER_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMELCTL_CACHE_DIR="$t/cache" bash "$DOC" --only C33 --no-color --root "$t/repo" 2>&1)"
+if grepq "$out" 'WARN C33-graph-stale'; then pass "C33 unrecorded -> WARN"; else fail "C33 unrecorded -> $(printf '%s' "$out" | grep C33-graph)"; fi
+rm -rf "$t"
+
 echo "== C33: handover root resolvable but no ledger file -> OK, never WARN =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 no-ledger: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/handover"; write_settings "$t/claude" "$WRAPPER"
@@ -2992,6 +3010,24 @@ if [ "$n" = 3 ] && grepq "$out" -F 'LOST-COMMITS fix/x pr#12 ahead=3' && grepq "
 else
     fail "C42 alarms -> n=$n: $(printf '%s' "$out" | grep -A1 C42)"
 fi
+
+echo "== C42: forge error + Keychain locked (Darwin over SSH/cron) -> one INFO, no WARN; unlocked -> WARN =="
+c42_stub 1 'SWEEP-ERROR (forge) PR listing unavailable (gh failed, timed out or jq missing) — LOST-COMMITS check skipped'
+out="$(DOCTOR_KEYCHAIN_STATE=locked c42_run)"
+if grepq "$out" 'INFO C42-sweep-health' && grepq "$out" -F 'Keychain locked' && ! grepq "$out" 'WARN C42-sweep-health'; then
+    pass "C42 locked keychain -> INFO"
+else
+    fail "C42 locked -> $(printf '%s' "$out" | grep -A1 C42)"
+fi
+out="$(DOCTOR_KEYCHAIN_STATE=unlocked c42_run)"
+if grepq "$out" 'WARN C42-sweep-health' && ! grepq "$out" -F 'Keychain locked'; then
+    pass "C42 unlocked keychain, forge error -> WARN"
+else
+    fail "C42 unlocked -> $(printf '%s' "$out" | grep -A1 C42)"
+fi
+c42_stub 1 'LOST-COMMITS fix/x pr#12 ahead=3'
+out="$(DOCTOR_KEYCHAIN_STATE=locked c42_run)"
+if grepq "$out" 'WARN C42-sweep-health'; then pass "C42 locked keychain never hides a real alarm"; else fail "C42 real alarm hidden -> $out"; fi
 
 echo "== C42: script missing -> OK skip =="
 out="$(c42_run "$c42_t/no-such-script.sh")"

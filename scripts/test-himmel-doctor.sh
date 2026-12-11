@@ -778,6 +778,24 @@ if grepq "$out" 'WARN C9-scheduler'; then pass "C9 macos warn"; else fail "C9 ma
 if grepq "$out" 'apt install'; then fail "C9 macos wrongly suggests apt"; else pass "C9 macos no apt advice"; fi
 rm -rf "$t"
 
+echo "== C9: install profile chose no always-on and no armed jobs -> INFO, never WARN (even with no backend) =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c9.XXXXXX")" || exit 1; b="$t/bin"; mkdir -p "$b" "$t/cache"
+printf '{"schemaVersion":2,"alwaysOn":false,"cadences":{"pipeline":"off"},"handover":{"mode":"inline","path":""}}\n' > "$t/cache/install-profile.json"
+out="$(SCHEDULER_BACKEND_OS=macos PATH="$b:$TOOLS_PATH" HIMMELCTL_CACHE_DIR="$t/cache" \
+       CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C9 --no-color 2>&1)"
+if grepq "$out" 'INFO C9-scheduler' && ! grepq "$out" 'WARN C9-scheduler'; then pass "C9 unchosen -> INFO"; else fail "C9 unchosen: $(printf '%s' "$out" | grep C9)"; fi
+echo "== C9: install profile chose always-on -> a missing backend still WARNs =="
+printf '{"schemaVersion":2,"alwaysOn":true}\n' > "$t/cache/install-profile.json"
+out="$(SCHEDULER_BACKEND_OS=macos PATH="$b:$TOOLS_PATH" HIMMELCTL_CACHE_DIR="$t/cache" \
+       CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C9 --no-color 2>&1)"
+if grepq "$out" 'WARN C9-scheduler'; then pass "C9 chosen -> WARN"; else fail "C9 chosen: $(printf '%s' "$out" | grep C9)"; fi
+echo "== C9: an armed job in the profile still WARNs =="
+printf '{"schemaVersion":2,"alwaysOn":false,"cadences":{"pipeline":"armed"}}\n' > "$t/cache/install-profile.json"
+out="$(SCHEDULER_BACKEND_OS=macos PATH="$b:$TOOLS_PATH" HIMMELCTL_CACHE_DIR="$t/cache" \
+       CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C9 --no-color 2>&1)"
+if grepq "$out" 'WARN C9-scheduler'; then pass "C9 armed -> WARN"; else fail "C9 armed: $(printf '%s' "$out" | grep C9)"; fi
+rm -rf "$t"
+
 echo "== C10: private→public propagation check is gone =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?

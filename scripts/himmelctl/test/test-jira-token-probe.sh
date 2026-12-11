@@ -181,6 +181,14 @@ seed; echo 200 >"$TMP/mode"; : >"$TMP/hits"
 out=$(probe "$userinfo")
 refused_row "a URL carrying a user name and password" "$out"
 
+tmpl="$TMP/template-placeholder"; mkdir -p "$tmpl"
+printf 'JIRA_BASE_URL=https://<your-site>.atlassian.net\nJIRA_EMAIL=me@example.com\nJIRA_PROJECT_KEY=HIMMEL\n' >"$tmpl/.env"
+seed; echo 200 >"$TMP/mode"; : >"$TMP/hits"
+out=$(probe "$tmpl")
+echo "$out" | jq -e '.actual == "absent" and .templatePlaceholder == true and .cleanAbsence == true and (.detail | contains("template placeholder"))' >/dev/null || fail "the setup template's JIRA_BASE_URL placeholder must read not-configured, not degraded (got: $out)"
+[ ! -s "$TMP/hits" ] || fail "a template placeholder must send no request"
+ok "the setup template's JIRA_BASE_URL placeholder reads not-configured with no request"
+
 dotenv_allow="$TMP/dotenv-allow"; mkdir -p "$dotenv_allow"
 printf 'JIRA_BASE_URL=http://127.0.0.1:%s\nJIRA_EMAIL=me@example.com\nJIRA_PROJECT_KEY=HIMMEL\nJIRA_ALLOW_HOST=127.0.0.1:%s\n' "$PORT" "$PORT" >"$dotenv_allow/.env"
 seed; echo 200 >"$TMP/mode"; : >"$TMP/hits"
