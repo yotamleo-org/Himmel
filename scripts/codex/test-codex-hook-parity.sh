@@ -79,6 +79,7 @@ CODEX_PORTED="peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh phi-rea
 
 CLAUDE_END_ONLY=(
   run-node.sh
+  himmel-scope.sh
   session-run-hook.ts
   stop-chief-idle-guard.sh
   stop-chief-ask-mirror.sh
