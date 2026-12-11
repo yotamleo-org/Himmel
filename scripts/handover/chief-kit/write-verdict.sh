@@ -221,7 +221,7 @@ case "${BASH_SOURCE[0]}" in */*) _wv_t3dir="${BASH_SOURCE[0]%/*}" ;; *) _wv_t3di
 . "$_wv_t3dir/../../lib/t3-thread-id.sh" 2>/dev/null || t3_thread_id_ok() { return 1; }
 
 usage() {
-    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id> [--verify-route]] [--route-id <id>] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
+    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id>] [--route-id <id>] [--verify-route (a T3 GO: needs --thread-id, --provider, --route-id)] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
        write-verdict.sh <qid> GO <head> --bind --pr <n> [--repo <owner/name>]" >&2
     exit 2
 }

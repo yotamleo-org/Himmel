@@ -35,6 +35,7 @@ mkdir -p "$HOME/.config/himmel" "$HANDOVER_DIR" "$HIMMELCTL_CACHE_DIR/launch-log
 printf '%s\n' "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" > "$HOME/.config/himmel/go-hmac.key"
 chmod 600 "$HOME/.config/himmel/go-hmac.key"
 
+ORIGIN_URL="$(git -C "$REPO" remote get-url origin)" || { echo "FATAL: the source checkout has no origin"; exit 1; }
 FX="$TMP/himmel"
 mkdir -p "$FX"
 (
@@ -43,7 +44,7 @@ mkdir -p "$FX"
         && git config user.email test@example.test \
         && git config user.name test \
         && git config commit.gpgsign false \
-        && git remote add origin "$(git -C "$REPO" remote get-url origin)" \
+        && git remote add origin "$ORIGIN_URL" \
         && printf 'base\n' > app.sh \
         && git add app.sh \
         && git commit -qm "chore: base" \
@@ -116,7 +117,11 @@ wv() {
         --evidence-file "$ev" --model "$model" --effort high \
         --provider "$prov" --thread-id "$tid" --route-id "$route" "$@" 2>&1)
 }
-written() { find "$HANDOVER_DIR" -path "*/verdicts/$1/*.md" 2>/dev/null | head -n 1; }
+written() {
+    local found
+    found="$(find "$HANDOVER_DIR" -path "*/verdicts/$1/*.md" 2>&1)" || { echo SCAN-FAILED; return; }
+    printf '%s\n' "$found" | head -n 1
+}
 none_written() { [ -z "$(written "$1")" ] && echo none || echo written; }
 
 R1="$(mk_route "$SHA_CODEX")"
@@ -139,9 +144,9 @@ check "2. ...and nothing is written" "$(none_written w2)" none
 R3="$(mk_route "$SHA_OTHER")"
 mk_thread "judge-gem-3" antigravity gemini-4-carbon
 bash "$LAUNCH_RECORD" w3 bare antigravity-t3 judge "t3:judge-gem-3" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
-out="$(wv w3 GO "$SHA_CODEX" judge-gem-3 antigravity gemini-4-carbon "$R3" --verify-route)"; rc=$?
-check "3. a route id that is not the launch's is refused (rc 2)" "$rc" 2
-has "3. ...naming the route that is not this head's" "$out" "no unambiguous judge route"
+out="$(wv w3 GO "$SHA_OTHER" judge-gem-3 antigravity gemini-4-carbon "$R3" --verify-route)"; rc=$?
+check "3. a recorded route id that is not the launch's is refused (rc 2)" "$rc" 2
+has "3. ...naming the missing launch binding" "$out" "no authoritative T3 launch binding"
 check "3. ...and nothing is written" "$(none_written w3)" none
 out="$(wv w3b GO "$SHA_CODEX" judge-gem-3 antigravity gemini-4-carbon aaaaaaaaaaaa --verify-route)"; rc=$?
 check "3b. an unrecorded route id is refused (rc 2)" "$rc" 2
