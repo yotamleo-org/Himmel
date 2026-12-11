@@ -3,7 +3,7 @@
 set -uo pipefail
 touch_at() { local e=$1; shift; touch -d "@$e" "$@" 2>/dev/null || touch -t "$(date -r "$e" +%Y%m%d%H%M.%S)" "$@"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
-W="$(mktemp -d "$(cd "${TMPDIR:-/tmp}" && pwd -P)/chief-wait-rules-test.XXXXXX")" || exit 1
+W="$(mktemp -d "$(cd "${TMPDIR:-$HOME/himmel_tmp}" && pwd -P)/chief-wait-rules-test.XXXXXX")" || exit 1
 trap 'rm -rf "$W"' EXIT
 fails=0
 pass() { printf 'ok - %s\n' "$1"; }

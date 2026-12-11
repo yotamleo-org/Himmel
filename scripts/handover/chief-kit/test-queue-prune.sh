@@ -15,7 +15,7 @@ check() {
     if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1 (want '$2' got '$3')"; fails=$((fails + 1)); fi
 }
 
-WORK="$(mktemp -d "$(cd "${TMPDIR:-/tmp}" && pwd -P)/queue-prune-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+WORK="$(mktemp -d "$(cd "${TMPDIR:-$HOME/himmel_tmp}" && pwd -P)/queue-prune-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
 mkdir -p "$WORK/emptyroot" "$WORK/mirror" "$WORK/scratch"

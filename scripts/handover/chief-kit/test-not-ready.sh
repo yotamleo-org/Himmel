@@ -14,7 +14,7 @@ SRC_ROOT="${NR_SRC_ROOT:-$HERE/../../..}"
 FX="$HERE/fixtures/not-ready"
 TAB=$'\t'
 
-W="$(mktemp -d "$(cd "${TMPDIR:-/tmp}" && pwd -P)/not-ready-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+W="$(mktemp -d "$(cd "${TMPDIR:-$HOME/himmel_tmp}" && pwd -P)/not-ready-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 W="$(cd "$W" && pwd -P)"
 trap 'rm -rf "$W"' EXIT
 . "$HERE/testlib-kp-fixtures.sh"
