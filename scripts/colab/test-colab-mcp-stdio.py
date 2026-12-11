@@ -2047,6 +2047,9 @@ class TestJobFileHeartbeat(unittest.TestCase):
 
             def do_GET(self):
                 parent.paths.append(self.path)
+                if parent.mtime.get("garbage"):
+                    self.wfile.write(b"not http\r\n\r\n")
+                    return
                 if not parent.mtime["exists"]:
                     self.send_response(404)
                     self.end_headers()
@@ -2097,6 +2100,13 @@ class TestJobFileHeartbeat(unittest.TestCase):
 
     def test_a_missing_heartbeat_file_counts_as_no_progress(self):
         self.mtime["exists"] = False
+        with self.assertRaises(self.mod.ColabJobStalledError):
+            self.sess.execute_code_watched(
+                "job", heartbeat_path="/job/alive", stall_abort_s=0.3, warn_after_s=60, poll_s=0.05
+            )
+
+    def test_a_probe_that_gets_a_malformed_http_reply_is_no_progress_not_a_crash(self):
+        self.mtime["garbage"] = True
         with self.assertRaises(self.mod.ColabJobStalledError):
             self.sess.execute_code_watched(
                 "job", heartbeat_path="/job/alive", stall_abort_s=0.3, warn_after_s=60, poll_s=0.05
