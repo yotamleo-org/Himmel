@@ -116,7 +116,7 @@ trust() {
         cd "$FX" || exit 2
         # shellcheck source=scripts/lib/go-gate.sh
         . "$GO_GATE"
-        go_trust_verdict "$HANDOVER_DIR" "$1" "$2" "$REPO" "$3" ""
+        go_trust_verdict "$TMP/handover" "$1" "$2" "$REPO" "$3" ""
     )
 }
 verify() {
