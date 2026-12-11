@@ -10,7 +10,7 @@ command -v jq >/dev/null 2>&1 || fail "jq is not on PATH"
 w="$(mktemp -d "${HOME:?}/ev-12565.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, and the checkout guard exempts temp paths
 trap 'rm -rf "$w"' EXIT
 
-export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 mine="$w/himmel"
 other="$w/other-project"
 mkdir -p "$mine/.claude" "$other/.claude" || fail "fixture folders"
