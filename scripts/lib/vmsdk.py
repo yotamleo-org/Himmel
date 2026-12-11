@@ -36,11 +36,14 @@ import functools
 import io
 import json
 import os
+import platform
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -1125,8 +1128,241 @@ class VM:
         return r.returncode
 
 
+_TART_GUESTS = {
+    "mac_tahoe": {"os": "macos", "image": "tahoe-dev-base"},
+}
+_TART_CAP_CPU, _TART_CAP_MEM_MB = 4, 8192
+_TART_MAX_MACOS_RUNNING = 2
+_TART_SNAP_SEP = "--snap-"
+_TART_SNAP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _tart_guests():
+    """Guests the tart backend serves: the built-ins plus the file named by
+    HIMMEL_TART_GUESTS (default ~/.himmel/vm/tart.json), shaped
+    `{"<name>": {"os": "macos"|"ubuntu", "image": "<local tart image>"}}`.
+    A name there that is also a VirtualBox registry name takes over on Darwin only."""
+    guests = dict(_TART_GUESTS)
+    f = Path(os.environ.get("HIMMEL_TART_GUESTS")
+             or os.path.expanduser("~/.himmel/vm/tart.json"))
+    try:
+        extra = json.loads(f.read_text())
+    except FileNotFoundError:
+        return guests
+    except ValueError as e:
+        raise VMError(f"{f}: not valid JSON: {e}") from e
+    if not isinstance(extra, dict) or not all(
+            isinstance(v, dict) and v.get("os") and v.get("image") for v in extra.values()):
+        raise VMError(f"{f}: want {{name: {{os, image}}}} entries")
+    for name, spec in extra.items():
+        if platform.system() == "Darwin" or name not in _load_registry():
+            guests[name] = spec
+    return guests
+
+
+class TartVM(VM):
+    """A test VM on Apple silicon through `tart` (macOS guest, or a Linux guest).
+
+    The tart VM `<prefix><name>` (prefix: HIMMEL_TART_PREFIX, default `himmel-`)
+    is a clone of the golden image the guest names; the golden is never run or
+    changed. Capped at 4 vCPU / 8 GB. tart has no snapshots, so a snapshot is a
+    CLONE: `snapshot NAME` scans the guest, stops it, clones it to
+    `<vm>--snap-NAME` and starts it again if it was running; `restore NAME`
+    (alias `revert`) deletes the working VM and clones the snapshot back over it,
+    leaving it stopped. A guest is reached over SSH as `admin` with the key
+    ~/.ssh/tart_vm_ed25519 (HIMMEL_TART_KEY); there is no guest agent, so
+    `tart exec` is not used. Apple's licence allows two macOS VMs at a time per
+    Mac, and `up` refuses a third running VM. It passes no vm-lease, which
+    tracks VirtualBox VMs only, and `sudo` runs as `sudo -n` (the images give
+    admin passwordless sudo).
+    """
+
+    def __init__(self, name, spec):
+        self.name = name
+        self.os = spec["os"]
+        self.kind = "tart"
+        self.auth = "key"
+        self.image = spec["image"]
+        self.vm = os.environ.get("HIMMEL_TART_PREFIX", "himmel-") + name
+        self.host = None
+        self.port = None
+        self.user = spec.get("user", "admin")
+        self.password = None
+        self.repo_path = None
+        self._client = None
+
+    @staticmethod
+    def _exe():
+        exe = shutil.which("tart") or (
+            "/opt/homebrew/bin/tart" if os.access("/opt/homebrew/bin/tart", os.X_OK) else None)
+        if exe is None:
+            raise VMError("tart not found: install it on the Mac (brew install cirruslabs/cli/tart)")
+        return exe
+
+    def _tart(self, *args, timeout=600):
+        try:
+            r = subprocess.run([self._exe(), *args], stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise VMError(f"tart {args[0]} timed out after {timeout}s") from None
+        if r.returncode != 0:
+            raise VMError(f"tart {' '.join(args[:2])} rc {r.returncode}: {r.stderr.strip()[-300:]}")
+        return r.stdout
+
+    def _list(self):
+        try:
+            rows = json.loads(self._tart("list", "--source", "local", "--format", "json"))
+            return {r["Name"]: bool(r.get("Running")) for r in rows}
+        except (ValueError, KeyError, TypeError) as e:
+            raise VMError(f"readback failed: tart list printed no VM list: {e}") from e
+
+    def _running(self):
+        return self._list().get(self.vm, False)
+
+    def _snap_vm(self, name):
+        if not _TART_SNAP_RE.fullmatch(name):
+            raise VMError(f"snapshot name {name!r}: letters, digits, . _ - only")
+        return self.vm + _TART_SNAP_SEP + name
+
+    def _ip(self, wait=0):
+        out = self._tart("ip", self.vm, "--wait", str(wait), timeout=wait + 60).strip()
+        if not re.fullmatch(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}", out):
+            raise VMError(f"tart ip {self.vm} printed no IPv4 address: {out[-80:]!r}")
+        return out
+
+    def _wait_ssh(self, boot):
+        deadline = time.monotonic() + boot
+        ip = self._ip(wait=boot)
+        while True:
+            try:
+                with socket.create_connection((ip, 22), timeout=5) as s:
+                    s.settimeout(5)
+                    banner = s.recv(128).decode(errors="replace").strip()
+                if banner.startswith("SSH-"):
+                    return banner
+            except OSError:
+                pass
+            if time.monotonic() > deadline:
+                raise VMError(f"{self.vm} ({ip}) did not answer ssh within {boot}s")
+            time.sleep(2)
+
+    def _lease(self, verb):
+        return None
+
+    def up(self):
+        listed = self._list()
+        if not listed.get(self.vm):
+            if self.os == "macos" and sum(listed.values()) >= _TART_MAX_MACOS_RUNNING:
+                raise VMError(f"refusing to start {self.vm}: {sum(listed.values())} VMs already "
+                              f"run (Apple's licence allows {_TART_MAX_MACOS_RUNNING} macOS VMs per Mac)")
+            if self.vm not in listed:
+                if self.image not in listed:
+                    raise VMError(f"golden image {self.image!r} is not a local tart image; "
+                                  "build it first (docs/setup/vms.md, Mac VMs)")
+                self._tart("clone", self.image, self.vm, timeout=1800)
+                self._tart("set", self.vm, "--cpu", str(_TART_CAP_CPU),
+                           "--memory", str(_TART_CAP_MEM_MB))
+            self._proc = subprocess.Popen([self._exe(), "run", "--no-graphics", "--no-audio", "--no-clipboard", self.vm],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        banner = self._wait_ssh(int(os.environ.get("HIMMEL_TART_BOOT_TIMEOUT", "300")))
+        if not self._running():
+            raise VMError(f"up readback: {self.vm} is not running")
+        return banner
+
+    def ensure_up(self):
+        return None if self._running() else self.up()
+
+    def down(self, graceful=True):
+        self._invalidate()
+        if self._running():
+            self._tart("stop", self.vm, "--timeout", "60", timeout=180)
+        if self._running():
+            raise VMError(f"down readback: {self.vm} is still running")
+
+    def snapshots(self):
+        pre = self.vm + _TART_SNAP_SEP
+        return sorted(n[len(pre):] for n in self._list() if n.startswith(pre))
+
+    def snapshot(self, name, skip_secret_scan=False):
+        snap = self._snap_vm(name)
+        was_running = self._running()
+        if skip_secret_scan:
+            print(f"WARNING: snapshot {name!r} of {self.name} taken WITHOUT the "
+                  "secret scan (--no-secret-scan)", file=sys.stderr)
+        elif not was_running:
+            raise VMError(
+                f"refusing to snapshot {self.vm}: it is not running, so it cannot be scanned "
+                "for host secrets (.env). Bring it up first, or pass --no-secret-scan.")
+        else:
+            self._assert_image_clean()
+        self.down()
+        if snap in self._list():
+            self._tart("delete", snap, timeout=300)
+        self._tart("clone", self.vm, snap, timeout=1800)
+        if snap not in self._list():
+            raise VMError(f"snapshot readback: {snap} was NOT created")
+        if was_running:
+            self.up()
+
+    def restore(self, name):
+        snap = self._snap_vm(name)
+        if snap not in self._list():
+            raise VMError(f"no snapshot {name!r} of {self.vm}; have: {', '.join(self.snapshots()) or 'none'}")
+        self.down()
+        if self.vm in self._list():
+            self._tart("delete", self.vm, timeout=300)
+        self._tart("clone", snap, self.vm, timeout=1800)
+        listed = self._list()
+        if self.vm not in listed or listed[self.vm]:
+            raise VMError(f"restore readback: {self.vm} is missing or running; do not trust its state")
+        self._known_hosts_file().unlink(missing_ok=True)
+
+    revert = restore
+
+    def ssh(self):
+        if self._client is not None:
+            return self._client
+        try:
+            import paramiko
+        except ImportError:
+            raise VMError("missing dependency paramiko: " + _DEPS_HINT) from None
+        key = os.path.expanduser(os.environ.get("HIMMEL_TART_KEY") or "~/.ssh/tart_vm_ed25519")
+        client = paramiko.SSHClient()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        try:
+            client.connect(hostname=self._ip(), port=22, username=self.user,
+                           key_filename=key, timeout=10)
+        except Exception as e:
+            raise VMError(f"ssh to {self.vm} failed: {e}") from e
+        self._client = client
+        return client
+
+    def run(self, cmd, sudo=False, timeout=300):
+        if sudo:
+            cmd = f"sudo -n bash -c {shlex.quote(cmd)}"
+        return super().run(cmd, sudo=False, timeout=timeout)
+
+    def _assert_test_vm(self):
+        if not self._running():
+            raise VMError(f"{self.name!r} is not running; boot it with `vmsdk.py {self.name} up` "
+                          "or `restore` first")
+
+    def provision(self):
+        raise NotImplementedError("a tart golden image is built by hand (docs/setup/vms.md, Mac VMs)")
+
+    def run_e2e(self):
+        raise NotImplementedError("run_e2e is Ubuntu VirtualBox only today")
+
+
+def open_vm(name, registry_path=None):
+    """The backend for `name`: tart for a tart guest, else the VirtualBox VM."""
+    spec = _tart_guests().get(name)
+    return TartVM(name, spec) if spec else VM(name, registry_path)
+
+
 _USAGE = ("usage: vmsdk.py <vm> "
-          "<up|down|snapshot NAME [--no-secret-scan]|scan-down-snapshot NAME|restore NAME|audit-base NAME|baseline NAME|clone [REF]|provision|e2e|"
+          "<up|down|snapshot NAME [--no-secret-scan]|scan-down-snapshot NAME|restore|revert NAME|audit-base NAME|baseline NAME|clone [REF]|provision|e2e|"
           "push FILE [DEST]|usage|"
           "exec [--sudo] [--timeout N] -- CMD...|"
           "trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]>")
@@ -1194,7 +1430,7 @@ def main(argv):
         return 2
     name, cmd, rest = argv[0], argv[1], argv[2:]
     try:
-        vm = VM(name)
+        vm = open_vm(name)
     except VMError as e:
         if cmd == "usage":
             print(e, file=sys.stderr)
@@ -1212,7 +1448,7 @@ def main(argv):
             vm.snapshot(rest[0], skip_secret_scan="--no-secret-scan" in rest[1:])
         elif cmd == "scan-down-snapshot" and rest:
             vm.scan_down_snapshot(rest[0])
-        elif cmd == "restore" and rest:
+        elif cmd in ("restore", "revert") and rest:
             vm.restore(rest[0])
         elif cmd == "audit-base" and rest:
             vm.audit_base(rest[0])

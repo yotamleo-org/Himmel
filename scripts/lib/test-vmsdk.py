@@ -14,6 +14,7 @@ import shlex
 import shutil
 import socket
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -3206,6 +3207,172 @@ class TestLiveUbuntu(unittest.TestCase):
             rc, out = _vbox._run("snapshot", "ubuntu_new", "delete", snap)
             vm.close()
             self.assertEqual(rc, 0, f"snapshot cleanup failed: {out[-200:]}")
+
+
+_TART_STUB = r"""#!/usr/bin/env bash
+d="$TART_STUB_DIR"
+printf '%s\n' "$*" >>"$d/calls.log"
+case "$1" in
+  list) printf '['; sep=
+        for f in "$d"/vm.*; do [ -e "$f" ] || continue; n=${f##*/vm.}; case "$n" in *.run) continue;; esac
+          r=false; [ -e "$f.run" ] && r=true; printf '%s{"Name":"%s","Running":%s,"Source":"local"}' "$sep" "$n" "$r"; sep=,
+        done; printf ']\n' ;;
+  clone) [ -e "$d/vm.$2" ] || { echo "no such VM $2" >&2; exit 1; }; cp "$d/vm.$2" "$d/vm.$3" ;;
+  set) [ -e "$d/vm.$2" ] || exit 1; shift 2; echo "$*" >>"$d/sets.log" ;;
+  run) n=${@: -1}; [ -e "$d/vm.$n" ] || exit 1; : >"$d/vm.$n.run" ;;
+  stop) rm -f "$d/vm.$2.run" ;;
+  delete) [ -e "$d/vm.$2.run" ] && exit 1; rm -f "$d/vm.$2" ;;
+  ip) for i in 1 2 3 4 5 6 7 8 9 10; do [ -e "$d/vm.$2.run" ] && { echo 203.0.113.9; exit 0; }; sleep 0.2; done; exit 1 ;;
+  *) exit 2 ;;
+esac
+"""
+
+
+class TestTartVM(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        bindir = Path(self.tmp) / "bin"
+        bindir.mkdir()
+        stub = bindir / "tart"
+        stub.write_text(_TART_STUB)
+        stub.chmod(0o755)
+        self.state = Path(self.tmp) / "state"
+        self.state.mkdir()
+        (self.state / "vm.tahoe-dev-base").write_text("golden")
+        env = mock.patch.dict(os.environ, {
+            "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}", "TART_STUB_DIR": str(self.state),
+            "HOME": self.tmp, "HIMMEL_TART_GUESTS": str(Path(self.tmp) / "none.json"),
+            "HIMMEL_TART_PREFIX": "t-"})
+        env.start()
+        self.addCleanup(env.stop)
+        def booted(vm, boot):
+            for _ in range(50):
+                if (self.state / f"vm.{vm.vm}.run").exists():
+                    return "SSH-2.0-stub"
+                time.sleep(0.1)
+            raise AssertionError("tart run never started the stub VM")
+
+        for target, kw in (("_wait_ssh", {"autospec": True, "side_effect": booted}),
+                           ("_assert_image_clean", {})):
+            m = mock.patch.object(vmsdk.TartVM, target, **kw)
+            setattr(self, target, m.start())
+            self.addCleanup(m.stop)
+        self.vm = vmsdk.open_vm("mac_tahoe")
+
+    def _calls(self):
+        return (self.state / "calls.log").read_text().splitlines()
+
+    def _running(self):
+        return sorted(p.name[3:-4] for p in self.state.glob("vm.*.run"))
+
+    def test_open_vm_routes_the_guest_to_tart_and_others_to_virtualbox(self):
+        self.assertIsInstance(self.vm, vmsdk.TartVM)
+        self.assertEqual((self.vm.os, self.vm.vm, self.vm.image), ("macos", "t-mac_tahoe", "tahoe-dev-base"))
+        with mock.patch.dict(os.environ, {"ubuntu_vm_user": "u", "ubuntu_vm_pass": "p"}), \
+             mock.patch.object(vmsdk, "_load_dotenv_into_env"):
+            self.assertNotIsInstance(vmsdk.open_vm("ubuntu_new"), vmsdk.TartVM)
+
+    def test_guests_file_adds_a_linux_guest_and_shadows_a_vbox_name_only_on_darwin(self):
+        f = Path(self.tmp) / "tart.json"
+        f.write_text(json.dumps({"mac_linux": {"os": "ubuntu", "image": "u"},
+                                 "ubuntu_new": {"os": "ubuntu", "image": "u"}}))
+        with mock.patch.dict(os.environ, {"HIMMEL_TART_GUESTS": str(f)}):
+            with mock.patch.object(vmsdk.platform, "system", return_value="Linux"):
+                self.assertEqual(sorted(vmsdk._tart_guests()), ["mac_linux", "mac_tahoe"])
+            with mock.patch.object(vmsdk.platform, "system", return_value="Darwin"):
+                self.assertIn("ubuntu_new", vmsdk._tart_guests())
+
+    def test_up_clones_the_golden_caps_resources_and_never_runs_it(self):
+        self.assertEqual(self.vm.up(), "SSH-2.0-stub")
+        self.assertEqual(self._running(), ["t-mac_tahoe"])
+        calls = self._calls()
+        self.assertIn("clone tahoe-dev-base t-mac_tahoe", calls)
+        self.assertIn("--cpu 4 --memory 8192", (self.state / "sets.log").read_text())
+        self.assertFalse(any("tahoe-dev-base" in c and c.startswith(("run", "set", "stop", "delete"))
+                             for c in calls))
+
+    def test_up_refuses_a_third_macos_vm(self):
+        for n in ("a", "b"):
+            (self.state / f"vm.{n}").write_text("x")
+            (self.state / f"vm.{n}.run").write_text("")
+        with self.assertRaisesRegex(vmsdk.VMError, "licence"):
+            self.vm.up()
+        self.assertEqual(self._running(), ["a", "b"])
+
+    def test_up_without_the_golden_says_how_to_build_it(self):
+        (self.state / "vm.tahoe-dev-base").unlink()
+        with self.assertRaisesRegex(vmsdk.VMError, "golden image"):
+            self.vm.up()
+
+    def test_down_stops_and_reads_back(self):
+        self.vm.up()
+        self.vm.down()
+        self.assertEqual(self._running(), [])
+
+    def test_snapshot_scans_stops_clones_and_restarts(self):
+        self.vm.up()
+        self.vm.snapshot("clean")
+        self._assert_image_clean.assert_called_once_with()
+        self.assertEqual(self.vm.snapshots(), ["clean"])
+        self.assertEqual(self._running(), ["t-mac_tahoe"])
+        calls = self._calls()
+        self.assertLess(calls.index("stop t-mac_tahoe --timeout 60"),
+                        calls.index("clone t-mac_tahoe t-mac_tahoe--snap-clean"))
+
+    def test_snapshot_of_a_stopped_guest_is_refused_unless_scan_skipped(self):
+        self.vm.up()
+        self.vm.down()
+        with self.assertRaisesRegex(vmsdk.VMError, "not running"):
+            self.vm.snapshot("clean")
+        self.assertEqual(self.vm.snapshots(), [])
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.vm.snapshot("clean", skip_secret_scan=True)
+        self.assertEqual(self.vm.snapshots(), ["clean"])
+        self.assertEqual(self._running(), [])
+
+    def test_snapshot_name_is_validated(self):
+        self.vm.up()
+        for bad in ("../x", "a b", "-x", ""):
+            with self.assertRaises(vmsdk.VMError):
+                self.vm.snapshot(bad)
+
+    def test_restore_puts_the_snapshot_state_back_and_leaves_the_guest_stopped(self):
+        self.vm.up()
+        self.vm.snapshot("clean")
+        (self.state / "vm.t-mac_tahoe").write_text("dirty")
+        self.vm.restore("clean")
+        self.assertEqual((self.state / "vm.t-mac_tahoe").read_text(), "golden")
+        self.assertEqual(self._running(), [])
+        self.assertEqual(self.vm.snapshots(), ["clean"])
+
+    def test_restore_of_an_unknown_snapshot_changes_nothing(self):
+        self.vm.up()
+        with self.assertRaisesRegex(vmsdk.VMError, "no snapshot"):
+            self.vm.restore("nope")
+        self.assertEqual(self._running(), ["t-mac_tahoe"])
+
+    def test_cli_cycle_with_revert_alias(self):
+        for argv in (["up"], ["snapshot", "s1"], ["down"], ["revert", "s1"], ["down"]):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(vmsdk.main(["mac_tahoe", *argv]), 0, argv)
+        self.assertEqual(self._running(), [])
+
+    def test_provision_and_e2e_are_not_implemented_exit_4(self):
+        for verb in ("provision", "e2e"):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(vmsdk.main(["mac_tahoe", verb]), 4)
+
+    def test_sudo_runs_as_sudo_n(self):
+        with mock.patch.object(vmsdk.VM, "run", return_value=(0, "")) as r:
+            self.vm.run("id", sudo=True)
+        r.assert_called_once_with("sudo -n bash -c id", sudo=False, timeout=300)
+
+    def test_missing_tart_is_a_clear_error(self):
+        with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}), \
+             mock.patch.object(vmsdk.os, "access", return_value=False):
+            with self.assertRaisesRegex(vmsdk.VMError, "tart not found"):
+                self.vm.up()
 
 
 if __name__ == "__main__":
