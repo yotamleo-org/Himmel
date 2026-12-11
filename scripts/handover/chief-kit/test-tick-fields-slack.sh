@@ -135,6 +135,10 @@ s_bucket second 40 30; for i in 1 2 3 4 5 6 7 8 9 10; do s_t3 "r$i" running; don
 t="$(real_tick)"
 same 'T-cache a second doc never reads the first doc line' "$(field "$t" capacity)" 'capacity=ok'
 same 'T-cache the first doc line was UNDERFILLED' "$first_cap" 'capacity=UNDERFILLED:9'
+jq '.target = 45' "$SBK/fleet-control.json" > "$SBK/fc.tmp" && mv "$SBK/fc.tmp" "$SBK/fleet-control.json"
+t="$(real_tick)"
+same 'T-cache a changed fleet-control.json target misses and prints the new capacity' "$(field "$t" capacity)" 'capacity=UNDERFILLED:5'
+jq '.target = 40' "$SBK/fleet-control.json" > "$SBK/fc.tmp" && mv "$SBK/fc.tmp" "$SBK/fleet-control.json"
 amb_tick() { REPO="$W/repo" TL_FILE="${1%/*}/tl.json" HIMMEL_FLEET_CAP=50 TICK_LAUNCH_DIR="$W/no-launch-dir-slack" FLEET_LAUNCH_DOC="$1" FLEET_LAUNCH_MANIFEST="${1%.md}.fleet.json" bash "$SUT" 2>/dev/null; }
 rm -f "$W"/state/tick-fleet-census-*
 amb_tick "$SB/under/$PNAME/chief.md" > /dev/null
