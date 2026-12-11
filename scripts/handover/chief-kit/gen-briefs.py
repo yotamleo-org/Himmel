@@ -2773,7 +2773,6 @@ def new_worktree_argv(ctx, branch):
 
 
 def wave_worktrees(ctx, rows, par_cmd):
-    """One worktrees-parallel.sh call for every new-branch row of the wave; returns {label: reason} for the rows that did not come back OK."""
     branches = [l['branch'] for l in rows]
     argv = ([par_cmd] if par_cmd else ['bash', ctx['kit'] + '/scripts/handover/chief-kit/worktrees-parallel.sh']) + ['--no-prune'] + branches
     try:
