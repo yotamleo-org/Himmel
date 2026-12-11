@@ -652,6 +652,7 @@ claude_threeway() {
     if ! git --version >/dev/null 2>&1; then
         CLAUDE_MERGE_RESULT="error"
         echo "  ERROR: git is missing or not runnable — cannot 3-way merge _CLAUDE.md" >&2
+        rm -f "$migrated"
         return 0
     fi
     if ! merged="$(mktemp -t luna-upgrade.XXXXXX)" || ! mf_err="$(mktemp -t luna-upgrade.XXXXXX)"; then
