@@ -1010,6 +1010,17 @@ out="$(c65_run C65_PROT=1)"
 if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub.*type\): commit-msg — '; then pass "C65 case-arm exit 0 -> FAIL"; else fail "C65 case-arm exit -> $(printf '%s' "$out" | grep -A1 C65)"; fi
 cp "$c65_t/commit-msg.bak" "$c65_t/r/.git/hooks/commit-msg"
 
+echo "== C65: an inline comment naming exit stays WARN; a quoted hash cannot hide a real exit =="
+sed '2a\
+true  # cleanup; exit status is preserved' "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -F 'WARN C65-git-hooks' && ! grepq "$out" -F 'FAIL C65'; then pass "C65 inline comment mentioning exit -> still WARN"; else fail "C65 inline comment -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+sed '2a\
+echo "skipping gate #12"; exit 0' "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub.*type\): commit-msg — '; then pass "C65 quoted hash before exit 0 -> FAIL"; else fail "C65 quoted hash -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+cp "$c65_t/commit-msg.bak" "$c65_t/r/.git/hooks/commit-msg"
+
 echo "== C65: a native pre-push that no longer runs the force-push gate -> FAIL naming only it (RED) =="
 grep -v "^  bash \"\\\$fp_gate\"" "$c65_t/r/.git/hooks/pre-push" > "$c65_t/pre-push.cut"
 cp "$c65_t/r/.git/hooks/pre-push" "$c65_t/pre-push.bak"
