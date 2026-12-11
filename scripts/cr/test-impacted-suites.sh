@@ -2895,6 +2895,27 @@ for phase in shadow enforce; do
     flr_gate anchor
     flr_gate_expect "$phase" invalid "FL6b-e $phase busy runner record refuses the push"
     fl_expect "FL6b-e $phase busy message" 'suite slots busy, retry'
+    flr_case "gate-$phase-norun"
+    flr_ready="$FLH/norun-ready-$phase" flr_release="$FLH/norun-release-$phase"
+    (flr_hold_mutex "$flr_ready" 0 "$flr_release") &
+    flr_holder=$!
+    for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
+        if [ -e "$flr_ready" ] || ! kill -0 "$flr_holder" 2>/dev/null; then break; fi
+        sleep .1
+    done
+    flr_run
+    : > "$flr_release"
+    wait "$flr_holder"
+    flr_row a 'unrun[[:space:]]+lock-wait-expired' "FL6b-m $phase record ran no suite"
+    flr_gate anchor
+    flr_gate_expect "$phase" 'invalid no-suite-ran' "FL6b-m $phase a record that ran no suite is refused"
+    fl_expect "FL6b-m $phase names cause and rerun" '^no suite ran: suite slots were busy; rerun when slots free$'
+    fl_expect "FL6b-m $phase exact command" '^command bash .*--fast-local'
+    flr_case "gate-$phase-budget"; flr_scenario=budget; flr_run
+    flr_row a pass "FL6b-n $phase control has a real pass"
+    flr_row b 'unrun[[:space:]]+budget-exhausted' "FL6b-n $phase control has a deferral"
+    flr_gate anchor
+    flr_gate_expect "$phase" ok "FL6b-n $phase passes plus budget-exhausted rows are accepted"
 done
 flr_phase enforce
 flr_case gate-stale; flr_run

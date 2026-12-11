@@ -2883,6 +2883,13 @@ fl_gate_verdict() {
     if [ "$verdict:$reason" = error:lister-copy-skew ]; then
         printf 'WARN lister-copy-skew: set HIMMEL_REPO or run himmel-update\n'
     fi
+    if [ "$verdict:$reason" = invalid:no-suite-ran ]; then
+        if awk -F '\t' '$3=="lock-wait-expired" {found=1} END {exit !found}' "$work/fl.cached"; then
+            printf 'no suite ran: suite slots were busy; rerun when slots free\n'
+        else
+            printf 'no suite ran: the run budget or deadline expired first; rerun\n'
+        fi
+    fi
     if [ "${fl_read:-}" = ok ]; then
         while IFS=$'\t' read -r s status detail secs log hash; do
             if [ "$status" = fail ]; then printf 'RED %s %s\n' "$s" "$log"; fi
@@ -2928,7 +2935,10 @@ fl_fast_local_gate() {
         fl_blob="$stored_blob"
     fi
     if ! fl_record_read "$snapshot"; then fl_gate_verdict "$fl_read" "$fl_read"; return $?; fi
-    if fl_result_rc "$work/fl.cached"; then fl_gate_verdict ok; else fl_gate_verdict fail; fi
+    if ! fl_result_rc "$work/fl.cached"; then fl_gate_verdict fail
+    elif awk -F '\t' '$2=="unrun" {unrun=1} $2!="unrun" && $2!="skip" {ran=1} END {exit !(unrun && !ran)}' "$work/fl.cached"; then fl_gate_verdict invalid no-suite-ran
+    else fl_gate_verdict ok
+    fi
 }
 
 fl_class="$work/fast-local"
