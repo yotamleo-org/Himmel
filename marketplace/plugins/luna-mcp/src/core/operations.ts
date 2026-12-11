@@ -3,7 +3,8 @@ import { COLLECTION_NAME, type Principal } from "../auth.js";
 import type { Egress } from "../egress.js";
 import { isVaultCollection, Denied, type PolicyScope } from "../paths.js";
 import { QmdUnavailable, verifyHits, type QmdProxy, type RateLimiter } from "../qmd-proxy.js";
-import { listDir, readDoc, recentDocs, type DocResult } from "../vault-fs.js";
+import { listDir, overlayDocs, readDoc, recentDocs, type DocResult } from "../vault-fs.js";
+import { readWatermarkMs } from "../enrichment.js";
 
 export interface Access {
   collection: string | null;
@@ -24,6 +25,7 @@ export interface OpDeps {
   qmd: QmdProxy;
   isolated: ReadonlyMap<string, QmdProxy>;
   limiter: RateLimiter;
+  env?: NodeJS.ProcessEnv;
 }
 
 export class OpError extends Error {
@@ -49,6 +51,10 @@ export interface OperationDef {
 const MULTI_READ_CAP_BYTES = 1024 * 1024;
 const RECENT_WALK_BUDGET = 50_000;
 const SEARCH_OVERFETCH_CAP = 50;
+const OVERLAY_LIMIT = 10;
+const OVERLAY_WALK_BUDGET = 20_000;
+const OVERLAY_FALLBACK_MS = 24 * 60 * 60 * 1000;
+const OVERLAY_DIR = "Clippings";
 
 const CollectionName = z.string().regex(COLLECTION_NAME);
 const PATH_HINT = "Path is relative to the collection root, e.g. 30-Resources/note.md (no leading /, no ..).";
@@ -231,6 +237,19 @@ const qmdSearch = defineOp({
       terms,
       limit: args.limit,
     });
+    const sinceMs = (await readWatermarkMs(deps.env ?? process.env)) ?? Date.now() - OVERLAY_FALLBACK_MS;
+    const known = new Set(hits.map((h) => `${h.collection}/${h.path}`));
+    for (const a of effective.filter((e) => e.scope.vault)) {
+      try {
+        const { docs } = await overlayDocs(a.root, a.scope, sinceMs, terms, { limit: OVERLAY_LIMIT, maxVisited: OVERLAY_WALK_BUDGET, dir: OVERLAY_DIR });
+        for (const d of docs) {
+          if (known.has(`${a.collection}/${d.path}`)) continue;
+          hits.push({ collection: a.collection, path: d.path, title: d.title, score: null, line: d.line, snippet: d.snippet, ...d.state, source: "overlay" });
+        }
+      } catch (e) {
+        if (!(e instanceof Denied)) throw e;
+      }
+    }
     return {
       data: { collections: names, skipped, hits },
       accesses: [{ ...denyAccess, path: null, verdict: "allow", reason: skipped.length > 0 ? `skipped:${skipped.join(",")}` : null }],

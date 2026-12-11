@@ -3,13 +3,14 @@
 // harvested (and enriched) in the vault?". Filesystem-only: no network,
 // no fetch, no spawn. Returns null (never throws) when the vault or a
 // clip is absent, so callers degrade straight to live fetch.
-import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { canonicalize } from "./url-canonical.mjs";
 import { tweetStatusId } from "./telegram-clip.mjs";
 import { isThinTweetBody } from "../fxtwitter-enrich.mjs";
 import { clipFileEgressClear } from "./follow-web.mjs";
+import { deriveEnrichmentState, readWatermark } from "./enrichment-state.mjs";
 
 export function resolveVaultRoot(opts = {}) {
   const cand =
@@ -89,14 +90,49 @@ export function findHarvestedClipForUrl(vaultRootOrOpts, url) {
     try { text = readFileSync(path, "utf8"); } catch { continue; }
     const { fm, body } = frontmatter(text);
     if (matchesUrl(fm.source, keys) || matchesUrl(fm.harvest_url_canonical, keys)) {
+      const thin = isThinClipBody(body, fm.type, fm.source);
+      const st = deriveEnrichmentState(fm, { thin });
       return {
         path,
         status: fm.harvest_status || "unharvested",
-        enriched: !isThinClipBody(body, fm.type, fm.source),
+        enriched: !thin,
+        enrichment_state: st.enrichment_state,
+        pending_stages: st.pending_stages,
       };
     }
   }
   return null;
+}
+
+export function scanNewerThanWatermark(vaultRoot, opts = {}) {
+  const wm = opts.watermarkTs !== undefined ? { watermark_ts: opts.watermarkTs } : readWatermark(opts.env);
+  const since = wm ? Date.parse(wm.watermark_ts) : 0;
+  const maxFiles = opts.maxFiles ?? 200;
+  const terms = (opts.terms || []).map((t) => t.toLowerCase()).filter((t) => t.length >= 2);
+  const fresh = [];
+  for (const path of listClipFiles(vaultRoot)) {
+    let mtimeMs;
+    try { mtimeMs = statSync(path).mtimeMs; } catch { continue; }
+    if (mtimeMs > since) fresh.push({ path, mtimeMs });
+  }
+  fresh.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const hits = [];
+  for (const f of fresh.slice(0, maxFiles)) {
+    let text;
+    try { text = readFileSync(f.path, "utf8"); } catch { continue; }
+    if (terms.length && !terms.some((t) => text.toLowerCase().includes(t))) continue;
+    const { fm, body } = frontmatter(text);
+    const st = deriveEnrichmentState(fm, { thin: isThinClipBody(body, fm.type, fm.source) });
+    hits.push({
+      path: f.path,
+      title: fm.title || f.path.split(/[\\/]/).pop().replace(/\.md$/, ""),
+      mtime: new Date(f.mtimeMs).toISOString(),
+      enrichment_state: st.enrichment_state,
+      pending_stages: st.pending_stages,
+      source: "overlay",
+    });
+  }
+  return { watermark_ts: wm ? wm.watermark_ts : null, scanned: Math.min(fresh.length, maxFiles), truncated: fresh.length > maxFiles, hits };
 }
 
 const PLACEHOLDER_LINE = (l) => {

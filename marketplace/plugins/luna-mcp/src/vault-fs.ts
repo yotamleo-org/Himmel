@@ -1,6 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { clipStateOf, type ClipState } from "./enrichment.js";
 import { checkSegments, Denied, parseRelPath, readDirVerified, readVerified, resolveDir, type PolicyScope, type VerifyHooks } from "./paths.js";
 
 export interface DocResult {
@@ -242,6 +243,82 @@ export async function recentDocs(
     try {
       const file = await readVerified(root, f.segments, scope, "prefix");
       docs.push({ path: f.segments.join("/"), title: titleOf(file.text, f.segments[f.segments.length - 1] ?? ""), size: file.size, mtime: iso(file.mtimeMs) });
+    } catch (e) {
+      if (!(e instanceof Denied)) throw e;
+    }
+  }
+  return { docs, truncated };
+}
+
+export interface OverlayDoc {
+  path: string;
+  title: string;
+  mtime: string;
+  line: number;
+  snippet: string;
+  state: ClipState;
+}
+
+export async function overlayDocs(
+  root: string,
+  scope: PolicyScope,
+  sinceMs: number,
+  terms: readonly string[],
+  opts: { limit: number; maxVisited: number; dir: string },
+  hooks?: VerifyHooks,
+): Promise<{ docs: OverlayDoc[]; truncated: boolean }> {
+  const stack: string[][] = [[opts.dir]];
+  const found: { segments: string[]; mtimeMs: number }[] = [];
+  let visited = 0;
+  let truncated = false;
+  const rootReal = (await resolveDir(root, [], scope)).real;
+  walk: while (stack.length > 0) {
+    const dir = stack.pop() ?? [];
+    let dirents;
+    try {
+      ({ dirents } = await readDirVerified(root, dir, scope, hooks));
+    } catch {
+      continue;
+    }
+    for (const d of dirents) {
+      if (++visited > opts.maxVisited) {
+        truncated = true;
+        break walk;
+      }
+      if (d.isSymbolicLink()) continue;
+      const child = [...dir, d.name];
+      try {
+        parseRelPath(d.name);
+        checkSegments(child, scope);
+      } catch (e) {
+        if (e instanceof Denied) continue;
+        throw e;
+      }
+      if (d.isDirectory()) stack.push(child);
+      else if (d.isFile() && isMarkdown(d.name)) {
+        const mtimeMs = (await stat(join(rootReal, ...child))).mtimeMs;
+        if (mtimeMs > sinceMs) found.push({ segments: child, mtimeMs });
+      }
+    }
+  }
+  found.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const needles = terms.map((t) => t.toLowerCase()).filter((t) => t.length >= 2);
+  const docs: OverlayDoc[] = [];
+  for (const f of found) {
+    if (docs.length >= opts.limit) break;
+    try {
+      const file = await readVerified(root, f.segments, scope, "prefix");
+      const lower = file.text.toLowerCase();
+      if (needles.length > 0 && !needles.some((n) => lower.includes(n))) continue;
+      const { line, snippet } = buildSnippet(file.text, terms);
+      docs.push({
+        path: f.segments.join("/"),
+        title: titleOf(file.text, f.segments[f.segments.length - 1] ?? ""),
+        mtime: iso(file.mtimeMs),
+        line,
+        snippet,
+        state: clipStateOf(file.text),
+      });
     } catch (e) {
       if (!(e instanceof Denied)) throw e;
     }
