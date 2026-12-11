@@ -3,43 +3,6 @@
 # scripts/handover/chief-kit/test-headed-arm-worker-b.sh - the second part of the
 # headed-arm-worker.sh suite (see test-headed-arm-worker.sh for the four parts and
 # testlib-headed-arm-worker.sh for what they share): sections 29 to 41 - --headless,
-# the launcher-env channel, the effort resolver, the re-dispatch refusal, a resume_cwd inside the
-# handover root, the advisory effort recommendation, and composable --profile lists with the
-# read-only --consult mode.
-#
-# Asserts (the numbers are this file's own section labels):
-#   29. every worker-process var this wrapper sets (WORKER_SESSION_PROFILE_*,
-#       HIMMEL_CONSOLE_LEG, IMPL_GUARD_OK, INLINE_IMPL_OK, HIMMEL_LEAN_WORKER_SESSION, ...)
-#       also lands in HEADED_ARM_LAUNCHER_ENV's token list - the only channel
-#       that survives macOS `open -a`'s fresh-environment boundary, since a
-#       plain `export` here never reaches the launched worker process on that
-#       platform. A caller-preset HEADED_ARM_LAUNCHER_ENV is preserved
-#       (appended to) and wins on a name clash; a worker-process value containing
-#       whitespace is refused loudly (exit 12) rather than silently mis-split.
-#   30. a caller-preset
-#       HANDOVER_DIR (the normal case for a grouped chief) reaches
-#       launcher-env=, not only a HANDOVER_DIR this wrapper resolves itself
-#       (case 26/29). The whitespace refusal from case 29c is Darwin-only
-#       (HEADED_ARM_UNAME seam, mirroring headed-arm.sh's own): on Darwin it
-#       still refuses with exit 12; on any other platform, the earlier
-#       behavior is restored exactly - plain `export` reaches the worker via
-#       ordinary inheritance, no token is added for that one var, and a
-#       stderr warning explains why.
-#   35. (invariant pin, not a regression repro): HANDOVER_DIR
-#       unset but self-resolvable (case 26's shape) and the doc directory
-#       outside that root still gets the additionalDirectories grant, named
-#       exactly - proving the worker_propagate_env export already
-#       carries the self-resolved root to the grant check, and that the
-#       grant is never /, $HOME, or the resolved root's own repo.
-#   39. a doc whose resume_cwd resolves inside the handover root
-#       (symlinks followed, a not-yet-existing tail resolved through its
-#       deepest existing ancestor, ~ expanded, quotes stripped) is refused with
-#       exit 15 on --dry-run and a real launch alike, before konsole runs;
-#       ~/.cache scratch, a worker worktree, a string-prefix sibling of the root,
-#       a .. escape and a doc with no resume_cwd all launch unchanged.
-#
-# Platform guard: POSIX bash 3.2+, same as headed-arm.sh
-# itself (konsole is Linux/KDE-only).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
