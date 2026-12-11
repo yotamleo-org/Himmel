@@ -44,9 +44,9 @@ export PATH="$HOME/.local/bin:$PATH"
 
 setup_shell_rc() {
   case "$(basename "${SHELL:-}")" in
-    zsh) echo ~/.zshrc ;;
-    bash) echo ~/.bashrc ;;
-    *) echo "your shell's startup file" ;;
+    zsh) echo '~'/.zshrc ;;
+    bash) echo '~'/.bashrc ;;
+    *) echo '~'/.profile ;;
   esac
 }
 
