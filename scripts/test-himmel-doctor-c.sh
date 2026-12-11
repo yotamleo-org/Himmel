@@ -1051,7 +1051,7 @@ out="$(c65_run C65_PROT_ERR='gh: Upgrade to GitHub Pro or make this repository p
 if grepq "$out" -F 'INFO C65-branch-protection' && ! grepq "$out" -F 'FAIL C65-branch'; then pass "C65 403 -> INFO"; else fail "C65 403 -> $(printf '%s' "$out" | grep C65-branch)"; fi
 
 echo "== C65: gh unreadable (auth/network) -> WARN unverified, never a false OK =="
-out="$(c65_run C65_PROT_ERR='gh: HTTP 401 Bad credentials')"
+out="$(c65_run C65_PROT_ERR='gh: HTTP 401 Bad credentials' DOCTOR_KEYCHAIN_STATE=unlocked)"
 if grepq "$out" -F 'WARN C65-branch-protection' && ! grepq "$out" -F 'OK   C65-branch'; then pass "C65 unreadable -> WARN"; else fail "C65 unreadable -> $(printf '%s' "$out" | grep C65-branch)"; fi
 echo "== C65: gh unreadable + Keychain locked (Darwin over SSH/cron) -> INFO naming the Keychain, not WARN =="
 out="$(c65_run C65_PROT_ERR='gh: HTTP 401 Bad credentials' DOCTOR_KEYCHAIN_STATE=locked)"

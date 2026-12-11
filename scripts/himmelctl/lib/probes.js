@@ -639,7 +639,7 @@ function verifyJiraToken(getVal, layerFor, ctx) {
   if (status === 401 || status === 403) {
     return { actual: 'absent', detail: `Jira rejected JIRA_API_TOKEN from ${source} (HTTP ${status}): replace it, in the keyring if that is where it lives` };
   }
-  if (status === -2 && /<[^<>]*>/.test(String(getVal('JIRA_BASE_URL')))) {
+  if (status === -2 && /<your-[^<>]*>/.test(String(getVal('JIRA_BASE_URL')))) {
     return { actual: 'absent', cleanAbsence: true, templatePlaceholder: true, detail: `JIRA_BASE_URL in ${source} is still the setup template placeholder` };
   }
   if (status === -2) {

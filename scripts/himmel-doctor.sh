@@ -427,7 +427,7 @@ forge_keychain_locked() {
 }
 
 check_c9() {
-    if [ "$(install_answer '(.alwaysOn // false) == false and ((.luna.cadenceEnabled // false) == false) and ((.cadences // {}) | [.[] | select(. == "armed")] | length) == 0')" = true ]; then
+    if [ "$(install_answer 'has("alwaysOn") and .alwaysOn == false and ((.luna.cadenceEnabled // false) == false) and ((.cadences // {}) | [.[] | select(. == "armed")] | length) == 0')" = true ]; then
         emit INFO C9-scheduler "auto-arm scheduler not needed: the install profile chose no always-on machine and no armed jobs"
         return
     fi
@@ -2161,7 +2161,7 @@ check_c33_graph_stale() {
     _c33_alert_delivery
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     if ! root="$(doctor_handover_root)" || [ -z "$root" ]; then
-        if [ -z "${HANDOVER_DIR:-}" ] && [ "$(install_answer '.handover.mode')" = inline ]; then
+        if [ -z "${HANDOVER_DIR:-}" ] && [ ! -e "$REPO_ROOT/handovers" ] && [ "$(install_answer '.handover.mode')" = inline ]; then
             emit OK C33-graph-stale "graph-cadence: inline handover configured (the repo-local handovers/ dir is created on the first handover write) — no ledger yet"
             return
         fi
