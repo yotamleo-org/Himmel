@@ -339,27 +339,78 @@ check_read_path() {
     esac
 }
 
+TOK_FULL=""
+expand_cmd_token() {
+    local tk="$1" base="$2"
+    case "$tk" in
+        \~) TOK_FULL="${HOME:-}" ;;
+        \~/*) TOK_FULL="${HOME:-}/${tk#\~/}" ;;
+        \$HOME|\$\{HOME\}) TOK_FULL="${HOME:-}" ;;
+        \$HOME/*) TOK_FULL="${HOME:-}/${tk#\$HOME/}" ;;
+        \$\{HOME\}/*) TOK_FULL="${HOME:-}/${tk#\$\{HOME\}/}" ;;
+        /*) TOK_FULL="$tk" ;;
+        *) TOK_FULL="$base/$tk" ;;
+    esac
+}
+
 check_own_worktree_cmd_tokens() {
-    local cwd_real="$1" toks="" tk="" full="" real=""
+    local cwd_real="$1" toks="" tk="" real="" b="" known="" want_dir=0 i=0 n=0
+    local -a bases=()
     in_own_worktree "$(lower_str "$cwd_real")" "" || return 0
+    bases[0]="$cwd_real"
     toks="${CMD_LINE//[;&|<>=()]/ }"
     toks="${toks//\`/ }"
     set -f
     for tk in $toks; do
         tk="${tk//[\"\']/}"
-        case "$tk" in
-            '') continue ;;
-            \~/*) full="${HOME:-}/${tk#\~/}" ;;
-            \$HOME/*) full="${HOME:-}/${tk#\$HOME/}" ;;
-            \$\{HOME\}/*) full="${HOME:-}/${tk#\$\{HOME\}/}" ;;
-            /*) full="$tk" ;;
-            *) full="$cwd_real/$tk" ;;
-        esac
-        if ! real="$(canon_path "$full")"; then
-            set +f
-            deny "cannot canonicalize a command token '$tk' — fail closed"
+        [ -n "$tk" ] || continue
+        if [ "$want_dir" -eq 1 ]; then
+            case "$tk" in
+                --|-P|-L|-e|-@) continue ;;
+            esac
+            want_dir=0
+            n="${#bases[@]}"
+            [ "$tk" != "-" ] || { set +f; deny "cd - from an own worktree has no known target — fail closed"; }
+            i=0
+            while [ "$i" -lt "$n" ]; do
+                expand_cmd_token "$tk" "${bases[$i]}"
+                case "$TOK_FULL" in
+                    *\$*) set +f; deny "cannot resolve the directory change '$tk' from an own worktree — fail closed" ;;
+                esac
+                if ! real="$(canon_path "$TOK_FULL")"; then
+                    set +f
+                    deny "cannot canonicalize a directory change '$tk' — fail closed"
+                fi
+                known=0
+                for b in "${bases[@]}"; do
+                    [ "$b" = "$real" ] && known=1
+                done
+                if [ "$known" -eq 0 ]; then
+                    [ "${#bases[@]}" -lt 32 ] || { set +f; deny "too many directory changes from an own worktree — fail closed"; }
+                    bases[${#bases[@]}]="$real"
+                fi
+                i=$((i + 1))
+            done
         fi
-        check_forbidden_homes "$real" "$full"
+        case "$tk" in
+            cd|pushd|chdir)
+                want_dir=1
+                known=0
+                for b in "${bases[@]}"; do
+                    [ "$b" = "${HOME:-}" ] && known=1
+                done
+                [ "$known" -eq 1 ] || [ -z "${HOME:-}" ] || bases[${#bases[@]}]="${HOME}"
+                ;;
+            -C|--directory|--chdir|--work-tree|--cwd) want_dir=1 ;;
+        esac
+        for b in "${bases[@]}"; do
+            expand_cmd_token "$tk" "$b"
+            if ! real="$(canon_path "$TOK_FULL")"; then
+                set +f
+                deny "cannot canonicalize a command token '$tk' — fail closed"
+            fi
+            check_forbidden_homes "$real" "$TOK_FULL"
+        done
     done
     set +f
     return 0

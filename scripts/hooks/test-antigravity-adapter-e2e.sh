@@ -573,7 +573,7 @@ ACP_WT="$ACP_HOME/worktrees/$ACP_CID"
 ACP_OTHER_HEX="$(hex_of antigravity_other)"
 ACP_FOREIGN="$ACP_PROV/$ACP_OTHER_HEX/antigravity-acp/worktrees/$ACP_CID"
 mkdir -p "$ACP_HOME/worktrees" "$ACP_HOME/mcp" "$ACP_FOREIGN/src"
-git -C "$MAIN_REPO" worktree add -q -b feat/acp "$ACP_WT"
+git -C "$MAIN_REPO" worktree add -q -b feat/acp "$ACP_WT" || { echo "FATAL: cannot create the ACP worktree fixture at $ACP_WT" >&2; exit 1; }
 printf 'ok\n' > "$ACP_WT/work.txt"
 printf 'foreign\n' > "$ACP_FOREIGN/src/a.txt"
 printf 'token\n' > "$ACP_HOME/antigravity-oauth-token"

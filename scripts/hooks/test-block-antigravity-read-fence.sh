@@ -358,6 +358,36 @@ assert_deny "D1 run_command with a relative symlink to ~/.gemini/config denied" 
     "$(mk_bash "cat src/to_gemini.json" "$WT_ROOT")" "$WT_ENV"
 assert_deny "D1 run_command cd .. out of the worktree denied" "provider home" \
     "$(mk_bash "cd .. && ls" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd into a subdir then cat a symlink to ~/.gemini/config denied" ".gemini" \
+    "$(mk_bash "cd src && cat to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd into a subdir then cat a symlink to the oauth token denied" "oauth-token" \
+    "$(mk_bash "cd src && cat to_token" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd with ; then cat a symlink denied" ".gemini" \
+    "$(mk_bash "cd src; cat to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 a subshell (cd ...) then cat a symlink denied" ".gemini" \
+    "$(mk_bash "(cd src && cat to_gemini.json)" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 pushd into a subdir then cat a symlink denied" ".gemini" \
+    "$(mk_bash "pushd src && cat to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 git -C a subdir naming a symlink denied" ".gemini" \
+    "$(mk_bash "git -C src diff --no-index /dev/null to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 two cds then cat a symlink denied" "oauth-token" \
+    "$(mk_bash "cd src && cd . && cat to_token" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd -P into a subdir then cat a symlink denied" ".gemini" \
+    "$(mk_bash "cd -P src && cat to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd to HOME then a relative .gemini config path denied" ".gemini" \
+    "$(mk_bash "cd ~ && cat .gemini/config/hooks.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 bare cd then a relative .gemini config path denied" ".gemini" \
+    "$(mk_bash "cd; cat .gemini/config/hooks.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd - from an own worktree denied" "cd -" \
+    "$(mk_bash "cd - && cat x" "$WT_ROOT")" "$WT_ENV"
+# shellcheck disable=SC2016
+UNRESOLVED_CD='cd $SOMEWHERE && cat x'
+assert_deny "D3 cd to an unresolved variable denied" "directory change" \
+    "$(mk_bash "$UNRESOLVED_CD" "$WT_ROOT")" "$WT_ENV"
+assert_allow "D3 control: cd into a subdir then cat a plain file allowed" \
+    "$(mk_bash "cd src && cat a.txt" "$WT_ROOT")" "$WT_ENV"
+assert_allow "D3 control: git -C a subdir status allowed" \
+    "$(mk_bash "git -C src status" "$WT_ROOT")" "$WT_ENV"
 
 assert_deny "D2 an empty artifact dir allows no worktree read" "provider home" \
     "$(mk_read "$WT_ROOT/src/a.txt")" HIMMEL_ANTIGRAVITY_ARTIFACT_DIR=

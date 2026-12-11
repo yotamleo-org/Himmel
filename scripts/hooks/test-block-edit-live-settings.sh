@@ -3443,7 +3443,7 @@ assert_rc "12566 D2 Write in the worktree with a non-canonical artifact dir deni
 assert_rc "12566 D2 Write in the worktree with an artifact dir outside the T3 home denies" 2 \
     "$(rc_of "$AGY_WT/src/new.txt" Write file_path HOME="$T3H" "HIMMEL_ANTIGRAVITY_ARTIFACT_DIR=$SANDBOX/elsewhere/userdata/providers/antigravity/$AGY_HEX_OWN/antigravity-acp/brain/c1")"
 assert_rc "12566 D2 Write in the worktree under a home that is not 64-hex denies" 2 \
-    "$(rc_of "$AGY_WT/src/new.txt" Write file_path HOME="$T3H" "HIMMEL_ANTIGRAVITY_ARTIFACT_DIR=$AGY_PROV/h1/antigravity-acp/brain/conv-1")"
+    "$(rc_of "$AGY_PROV/h1/antigravity-acp/worktrees/$AGY_CID/src/new.txt" Write file_path HOME="$T3H" "HIMMEL_ANTIGRAVITY_ARTIFACT_DIR=$AGY_PROV/h1/antigravity-acp/brain/conv-1")"
 assert_rc "12566 D2 Bash redirect into the worktree with no artifact dir denies" 2 \
     "$(bash_rc_of "$AGY_WT" "echo x > $AGY_WT/src/new.txt" HOME="$T3H")"
 
