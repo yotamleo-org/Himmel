@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# API-lane judge route provenance, end to end: judge-call.sh (against a local fake
-# Gemini endpoint, dummy key) writes the verdict, and go_trust_verdict reads it
-# through verify-judge-route.mjs exactly as go.sh --trust-reviewed does.
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
