@@ -505,7 +505,7 @@ function verifyApi(table, registry, rank, required, deep, asks, launches, route,
 function apiPreflight(argv) {
   if (argv.length !== 9) throw new RouteRefusal('usage: --api-preflight <route> <head> <provider> <model> <effort> <branch> <qid> <session>');
   const [, route, head, provider, model, effort, branch, qid, session] = argv;
-  if (!sessionId.test(session) && !t3SessionId.test(session)) {
+  if (session.includes('..') || (!sessionId.test(session) && !t3SessionId.test(session))) {
     throw new RouteRefusal('the writer session is no native or T3 judge session');
   }
   const { table, registry, rank, deep, asks, required } = routeRequirement(route, head);
