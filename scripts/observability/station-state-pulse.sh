@@ -89,6 +89,20 @@ step_run() {
 
 step_skip() { step_done "$1" 0 "skipped:$2"; }
 
+healable_count() {
+    case "$1" in BEHIND:*) printf '%s\n' "${1#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork|bypass_daemon-.*)$' ;; *) echo 0 ;; esac # t13b-ok: bypass_daemon is a component name matched as text, nothing is started
+}
+
+heal_refresh() {
+    local cur
+    case "$FAILED" in *"station_heal rc="*) return 0 ;; esac
+    grep -Eq '"last_rc":[1-9]' "$HEALTH_DIR/station_heal.json" 2>/dev/null || return 0
+    cur="$(cat "$STATE_DIR/station-sync.state" 2>/dev/null)"
+    case "$cur" in ''|*pending*|*unverified*) return 0 ;; esac
+    [ "$(healable_count "$cur")" -eq 0 ] || return 0
+    step_done station_heal 0 "cleared: no marker left to heal"
+}
+
 step_station() {
     local repo="$1" bucket="$2" stem="$3" head rec statefile cur out rc sync filelist behind
     statefile="$STATE_DIR/station-sync.state"
@@ -98,8 +112,7 @@ step_station() {
     if [ "$rc" -ne 0 ]; then step_done station_sync "$rc" "git fetch origin main failed"; return 0; fi
     head="$("${PULSE_GIT:-git}" -C "$repo" rev-parse origin/main 2>/dev/null)" || { step_done station_sync 1 "origin/main not readable"; return 0; }
     cur="$(cat "$statefile" 2>/dev/null)"
-    behind=0
-    case "$cur" in BEHIND:*) behind="$(printf '%s\n' "${cur#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork|bypass_daemon-.*)$')" ;; esac # t13b-ok: bypass_daemon is a component name matched as text, nothing is started
+    behind="$(healable_count "$cur")"
     if [ "$behind" -gt 0 ]; then
         if [ -z "$bucket" ]; then
             state_health_skip "$HEALTH_DIR" station_heal || FAILED="${FAILED:+$FAILED; }station_heal skip-unwritable"
@@ -107,8 +120,6 @@ step_station() {
             step_run station_heal 900 "${sync[@]}" --heal --bucket "$bucket" --chief "$stem"
         fi
         cur="$(cat "$statefile" 2>/dev/null)"
-    elif grep -Eq '"last_rc":[1-9]' "$HEALTH_DIR/station_heal.json" 2>/dev/null; then
-        step_done station_heal 0 "cleared: no marker left to heal"
     fi
     rec="$(cat "$STATE_DIR/state-pulse-head" 2>/dev/null)"
     if [ -z "$rec" ]; then
@@ -217,6 +228,7 @@ run_body() {
     doc="$(newest_chief_doc)"
     if [ -n "$doc" ]; then bucket="$(dirname "$doc")"; stem="$(basename "$doc" .md)"; fi
     step_station "$repo" "$bucket" "$stem"
+    heal_refresh
     step_spool "$repo" "$bucket" "$stem"
     step_usage "$repo"
     step_chief_load "$repo" "$bucket"

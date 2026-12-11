@@ -311,12 +311,18 @@ check "23 arm on a platform other than Linux or macOS exits 2" "$rc" 2
 contains "23 and says which are supported" "$out" "Linux and macOS only"
 check "23 and installs no unit" "$(find "$W/units" -type f 2>/dev/null | wc -l | tr -d ' ')" 0
 
-fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo aaa > "$W/head"; mkdir -p "$H"
-printf '{"id":"station_heal","last_rc":1,"last_ts":1,"last_ok_ts":0,"consecutive_skips":0,"note":"failed"}\n' > "$H/station_heal.json"
-run_pulse
+failed_heal() { fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo aaa > "$W/head"; mkdir -p "$H"; printf '{"id":"station_heal","last_rc":1,"last_ts":1,"last_ok_ts":0,"consecutive_skips":0,"note":"failed"}\n' > "$H/station_heal.json"; }
+failed_heal; echo ok > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
 contains "24 a failed heal's record is refreshed once its marker is gone" "$(cat "$H/station_heal.json")" '"last_rc":0'
 lacks "24 and that needs no heal call" "$calls" "--heal"
-fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo aaa > "$W/head"; run_pulse
+failed_heal; echo "BEHIND:pending" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+contains "24 a sync left pending proves nothing, so the failed record stays" "$(cat "$H/station_heal.json")" '"last_rc":1'
+printf '#!/usr/bin/env bash\necho ok > "%s/station-sync.state"\n' "$PULSE_STATE_DIR" > "$W/sync-ok"; chmod +x "$W/sync-ok"
+failed_heal; echo "BEHIND:pending" > "$PULSE_STATE_DIR/station-sync.state"; PULSE_SYNC="$W/sync-ok" run_pulse
+contains "24 a later sync that clears the marker refreshes the record in the same run" "$(cat "$H/station_heal.json")" '"last_rc":0'
+failed_heal; rm -f "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+contains "24 an absent state file proves nothing either" "$(cat "$H/station_heal.json")" '"last_rc":1'
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo aaa > "$W/head"; echo ok > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
 check "24 control: with no heal record a clean run writes none" "$([ -e "$H/station_heal.json" ] && echo yes || echo no)" no
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; rm -rf "$W/ft" "$W/units"; mkdir -p "$W/ft/scripts/observability" "$W/ft/scripts/station-ops/units" "$W/units"
