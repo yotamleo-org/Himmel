@@ -649,7 +649,15 @@ cmd_targets_himmel() {
             prev="$tk"
             continue
         fi
-        case "$prev" in cd | pushd | -C) bases+=("${cands[@]}") ;; esac
+        case "$prev" in
+            cd | pushd | -C)
+                for cand in "${cands[@]}"; do
+                    while [ "${cand%/.}" != "$cand" ]; do cand="${cand%/.}"; done
+                    for b in "${bases[@]}"; do [ "$b" != "$cand" ] || continue 2; done
+                    bases+=("$cand")
+                done
+                ;;
+        esac
         [ "${#bases[@]}" -le 16 ] || { set +f; return 0; }
         prev=""
         for cand in "${cands[@]}"; do
@@ -679,6 +687,8 @@ lex.whitespace_split = True
 lex.commenters = ""
 for word in lex:
     low = word.lower()
+    if low in ("cd", "pushd"):
+        sys.exit(1)
     named = ".agents" in low or ".gemini" in low
     if any(c.isspace() for c in word):
         if named or "/" in word:
@@ -696,7 +706,6 @@ project_agent_refs_only() {
     case "$cmd" in *[\$\`\~*?[\{\\]*) return 1 ;; esac
     c="$(lower_str "${cmd//[\"\']/}")"
     case "$c" in *expanduser* | *homedir* | *.home\(* | *environ* | *getenv*) return 1 ;; esac
-    [[ "$c" =~ (^|[^a-z0-9_.-])(cd|pushd)([^a-z0-9_.-]|$) ]] && return 1
     top="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || top="$AGENT_CWD" # swallow-ok: a non-git session folder is its own project
     top="$(canon_path "$top")" || return 1
     [ -n "$top" ] || return 1

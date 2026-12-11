@@ -1711,7 +1711,8 @@ for p in "$HOME/.claude/settings.json" "$HOME/.t3/userdata/settings.json" "$T3CO
         "$(make_pre write_file "$(jq -cn --arg p "$p" '{Path:$p,Content:"x"}')" "$OTHER_REPO")"
 done
 for c in "touch $HOME/proj/.agents/abs.json" 'echo "a b" > .agents/skills/s.md' \
-    'echo "it is the repo'"'"'s own" > .agents/skills/s.md'; do
+    'echo "it is the repo'"'"'s own" > .agents/skills/s.md' 'echo "then cd there" > .agents/skills/s.md' \
+    'git -C . status; git -C . diff; git -C . log; git -C . add -A; git -C . commit -m x; touch ok.txt'; do
     assert_pass "foreign: a project .agents path passes: $c" "$(make_pre run_command "$(cmd_args "$c")" "$HOME/proj")"
 done
 for c in 'touch "x /../../.agents/y"' "touch .agents/x $T3CODE_HOME/userdata/providers/antigravity" \
