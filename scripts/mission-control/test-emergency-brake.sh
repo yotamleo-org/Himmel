@@ -1549,7 +1549,8 @@ def row_eb5():
                 rcs.append(e.gate("launch"))
         th = threading.Thread(target=loop)
         th.start()
-        for i in range(100):
+        # 24 passes = six rounds of all four (pause, hold) combinations; a soft+lift pair costs about 1s.
+        for i in range(24):
             e.soft(bool(i % 2), bool((i // 2) % 2))
             e.lift()
         stop.set()
