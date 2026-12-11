@@ -3,7 +3,7 @@
 # profile (antigravity_<name>), with a private agy home that already has the himmel hooks and a
 # skills.json pointing at the profile's plugin skills.
 #
-# Usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list] [--profile <name>]...
+# Usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --resolve] [--profile <name>]...
 #   --list     print the registry's profile names, one per line, and nothing else. rc 2 on a malformed
 #              registry or a profile named relay or ending _relay (a relay copy id would collide).
 #   --dry-run  (default) print, per profile, the instance id, home, whether the himmel backstop
@@ -68,14 +68,15 @@ MODE=""
 SELECTED=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --dry-run|--apply|--check|--list|--flag-on|--smoke)
-            [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check, --list, --smoke, --flag-on"
+        --dry-run|--apply|--check|--list|--flag-on|--smoke|--resolve)
+            [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check, --list, --smoke, --resolve, --flag-on"
             MODE="${1#--}"; shift ;;
         --profile) [ $# -ge 2 ] || die 2 "--profile needs a name"; SELECTED="$SELECTED $2"; shift 2 ;;
-        *) die 2 "usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --smoke | --flag-on] [--profile <name>]... (got '$1')" ;;
+        *) die 2 "usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --smoke | --resolve | --flag-on] [--profile <name>]... (got '$1')" ;;
     esac
 done
 MODE="${MODE:-dry-run}"
+[ "$MODE" != resolve ] || [ "$(printf '%s' "$SELECTED" | wc -w | tr -d ' ')" -eq 1 ] || die 2 "--resolve needs exactly one --profile <name>"
 
 if [ "$MODE" = flag-on ]; then
     [ -z "$SELECTED" ] || die 2 "--flag-on takes no --profile"
@@ -716,10 +717,15 @@ for p in $SELECTED; do
     fence_pairs "$WORK/$p.pairs"
     : > "$WORK/$p.notes"
     keep_listed_links "$WORK/$p.pairs" "$WORK/$p.pairs.links"
-    [ "$MODE" != apply ] || link_root_skills "$WORK/$p.pairs.links"
+    { [ "$MODE" != apply ] && [ "$MODE" != resolve ]; } || link_root_skills "$WORK/$p.pairs.links"
     resolve_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
     resolve_locals "$p" "$WORK/$p.pairs"
     fence_pairs "$WORK/$p.pairs"
+    if [ "$MODE" = resolve ]; then
+        cat "$WORK/$p.notes" >&2
+        cat "$WORK/$p.pairs"
+        exit 0
+    fi
     build_skills_json "$WORK/$p.pairs" > "$WORK/$p.skills.json" || die 2 "cannot build skills.json for '$p'"
     build_mcp_json "$p" "$WORK/$p.mcp.json"
     if { [ "$p" = worker ] || [ "$p" = chief ]; } && ! jq -e --arg p "$p" --slurpfile reg "$REGISTRY" '
