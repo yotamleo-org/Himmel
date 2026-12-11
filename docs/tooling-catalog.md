@@ -593,48 +593,82 @@ _Generated from `marketplace/plugins/himmel-ops/hooks/hooks.json` by `scripts/do
 
 | Event | Matcher | Script | Mode |
 |-------|---------|--------|------|
+| PreToolUse | `Skill` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | PreToolUse | `Skill` | `marketplace/plugins/himmel-ops/hooks/inject-minerva-critic.sh` |  |
+| PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | PreToolUse | `Bash` | `scripts/hooks/block-docker-privesc.sh` | optional |
+| PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | PreToolUse | `Bash` | `scripts/hooks/block-infra-destroy.sh` | optional |
+| PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | PreToolUse | `Bash` | `scripts/hooks/block-merged-pr-commit.sh` | optional |
+| PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | PreToolUse | `Bash` | `scripts/hooks/block-unresolved-cr-merge.sh` | optional |
+| PreToolUse | `Bash\|mcp__.*` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | fail-closed when `HIMMEL_WORKER=1`, optional |
 | PreToolUse | `Bash\|mcp__.*` | `scripts/hooks/block-worker-write-fence.sh` | fail-closed when `HIMMEL_WORKER=1`, optional |
+| PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | PreToolUse | `Bash` | `scripts/hooks/block-graphify-egress.sh` | optional |
+| PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | PreToolUse | `Bash` | `scripts/hooks/block-rogue-codex-exec.sh` | optional |
+| PreToolUse | `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | fail-closed when `HIMMEL_LESSON_LOOP=1`, optional |
 | PreToolUse | `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash` | `scripts/hooks/block-lesson-enforcement-writes.sh` | fail-closed when `HIMMEL_LESSON_LOOP=1`, optional |
+| PreToolUse | `Agent` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | PreToolUse | `Agent` | `scripts/hooks/guard-implementor-dispatch.sh` | optional |
+| PreToolUse | `Agent` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | fail-closed when `HIMMEL_CONSOLE=1`, optional |
 | PreToolUse | `Agent` | `scripts/hooks/guard-chief-dispatch.sh` | fail-closed when `HIMMEL_CONSOLE=1`, optional |
+| PreToolUse | `Agent` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | PreToolUse | `Agent` | `scripts/hooks/guard-subagent-model.sh` | optional |
+| PreToolUse | `Agent\|mcp__t3-code__delegate_task` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | PreToolUse | `Agent\|mcp__t3-code__delegate_task` | `scripts/hooks/guard-retask-channel.sh` | optional |
+| PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | fail-closed when `HIMMEL_CONSOLE=1`, optional |
 | PreToolUse | `Bash` | `scripts/hooks/guard-chief-foreground.sh` | fail-closed when `HIMMEL_CONSOLE=1`, optional |
+| PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | fail-closed when `HIMMEL_CONSOLE=1`, optional |
 | PreToolUse | `Bash` | `scripts/hooks/guard-chief-kill.sh` | fail-closed when `HIMMEL_CONSOLE=1`, optional |
 | PreToolUse | `Bash\|mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*` | `marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh` |  |
+| PreToolUse | `Bash\|Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__.*` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | PreToolUse | `Bash\|Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__.*` | `marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh` |  |
+| PreToolUse | `Bash\|Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__.*` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | PreToolUse | `Bash\|Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__.*` | `marketplace/plugins/himmel-ops/hooks/guard-rm-writes.sh` |  |
 | PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh` |  |
+| PreToolUse | `Bash\|Grep\|mcp__.*qmd.*` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | PreToolUse | `Bash\|Grep\|mcp__.*qmd.*` | `marketplace/plugins/himmel-ops/hooks/block-vault-sweep.sh` |  |
+| PreToolUse | `WebFetch` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | PreToolUse | `WebFetch` | `marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh` |  |
+| PreToolUse | `mcp__t3-code__t3_background_wait\|mcp__t3-code__t3_thread_send` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | PreToolUse | `mcp__t3-code__t3_background_wait\|mcp__t3-code__t3_thread_send` | `marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh` |  |
 | PreToolUse | `WebSearch\|WebFetch` | `marketplace/plugins/himmel-ops/hooks/block-token-shaped-web-query.sh` |  |
+| PreToolUse | `*` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | fail-closed when `HIMMEL_READINESS=1`, optional |
 | PreToolUse | `*` | `scripts/hooks/guard-readiness-tools.sh` | fail-closed when `HIMMEL_READINESS=1`, optional |
 | PreToolUse | `*` | `marketplace/plugins/himmel-ops/hooks/peer-taint-gate.sh` |  |
+| SessionStart | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | SessionStart | `(all)` | `scripts/hooks/inject-where-are-we.sh` | optional |
+| SessionStart | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | SessionStart | `(all)` | `scripts/hooks/inject-doc-freshness.sh` | optional |
+| SessionStart | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | SessionStart | `(all)` | `scripts/hooks/inject-worktree-nudge.sh` | optional |
+| SessionStart | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | SessionStart | `(all)` | `scripts/hooks/record-hook-integrity.sh` | optional |
+| SessionStart | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | SessionStart | `(all)` | `scripts/hooks/record-primary-baseline.sh` | optional |
 | SessionStart | `(all)` | `marketplace/plugins/himmel-ops/hooks/peer-taint-resume.sh` |  |
+| SessionStart | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | fail-closed when `HIMMEL_READINESS=1`, optional |
 | SessionStart | `(all)` | `scripts/hooks/readiness-session.sh` | fail-closed when `HIMMEL_READINESS=1`, optional |
+| SessionEnd | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | SessionEnd | `(all)` | `scripts/hooks/refresh-where-are-we-on-end.sh` | optional |
+| SessionEnd | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | SessionEnd | `(all)` | `scripts/hooks/jira-nudge-on-end.sh` | optional |
+| SessionEnd | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | SessionEnd | `(all)` | `scripts/hooks/telegram-session-end.sh` | optional |
+| SessionEnd | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | fail-closed when `HIMMEL_READINESS=1`, optional |
 | SessionEnd | `(all)` | `scripts/hooks/readiness-session.sh` | fail-closed when `HIMMEL_READINESS=1`, optional |
+| Notification | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | Notification | `(all)` | `scripts/hooks/telegram-notification.sh` | optional |
 | PostToolUse | `*` | `marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh` |  |
 | PostToolUse | `*` | `marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh` |  |
+| PostToolUse | `Agent\|mcp__t3-code__delegate_task` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | optional |
 | PostToolUse | `Agent\|mcp__t3-code__delegate_task` | `scripts/hooks/guard-retask-channel.sh` | optional |
 | PostToolUseFailure | `*` | `marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh` |  |
 | PostToolUseFailure | `*` | `marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh` |  |
+| PostToolUseFailure | `Bash` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | PostToolUseFailure | `Bash` | `marketplace/plugins/himmel-ops/hooks/suggest-missing-path.sh` |  |
 <!-- END GENERATED hooks-himmel-ops -->
 

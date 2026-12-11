@@ -16,50 +16,50 @@ const EXPECTED_COUNTS = Object.freeze({
   PostToolUse: 3,
   PostToolUseFailure: 3,
 });
-const EXPECTED_HOOKS = Object.freeze([
-  { event: 'PreToolUse', script: 'inject-minerva-critic.sh', source: 'plugin' },
-  { event: 'PreToolUse', script: 'block-docker-privesc.sh' },
-  { event: 'PreToolUse', script: 'block-infra-destroy.sh' },
-  { event: 'PreToolUse', script: 'block-merged-pr-commit.sh' },
-  { event: 'PreToolUse', script: 'block-unresolved-cr-merge.sh' },
-  { event: 'PreToolUse', script: 'block-worker-write-fence.sh', failClosedWhen: 'HIMMEL_WORKER=1' },
-  { event: 'PreToolUse', script: 'block-graphify-egress.sh' },
-  { event: 'PreToolUse', script: 'block-rogue-codex-exec.sh' },
-  { event: 'PreToolUse', script: 'block-lesson-enforcement-writes.sh', failClosedWhen: 'HIMMEL_LESSON_LOOP=1' },
-  { event: 'PreToolUse', script: 'guard-implementor-dispatch.sh' },
-  { event: 'PreToolUse', script: 'guard-chief-dispatch.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' },
-  { event: 'PreToolUse', script: 'guard-subagent-model.sh' },
-  { event: 'PreToolUse', script: 'guard-retask-channel.sh' },
-  { event: 'PreToolUse', script: 'guard-chief-foreground.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' },
-  { event: 'PreToolUse', script: 'guard-chief-kill.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' },
-  { event: 'PreToolUse', script: 'block-agent-native-egress.sh', source: 'plugin' },
-  { event: 'PreToolUse', script: 'guard-judge-writes.sh', source: 'plugin' },
-  { event: 'PreToolUse', script: 'guard-rm-writes.sh', source: 'plugin' },
-  { event: 'PreToolUse', script: 'block-busy-loop.sh', source: 'plugin' },
-  { event: 'PreToolUse', script: 'block-vault-sweep.sh', source: 'plugin' },
-  { event: 'PreToolUse', script: 'redirect-webfetch-walled-hosts.sh', source: 'plugin' },
-  { event: 'PreToolUse', script: 'steer-t3-tool-calls.sh', source: 'plugin' },
-  { event: 'PreToolUse', script: 'block-token-shaped-web-query.sh', source: 'plugin' },
-  { event: 'PreToolUse', script: 'guard-readiness-tools.sh', failClosedWhen: 'HIMMEL_READINESS=1' },
-  { event: 'PreToolUse', script: 'peer-taint-gate.sh', source: 'plugin' },
-  { event: 'SessionStart', script: 'inject-where-are-we.sh' },
-  { event: 'SessionStart', script: 'inject-doc-freshness.sh' },
-  { event: 'SessionStart', script: 'inject-worktree-nudge.sh' },
-  { event: 'SessionStart', script: 'record-hook-integrity.sh' },
-  { event: 'SessionStart', script: 'record-primary-baseline.sh' },
-  { event: 'SessionStart', script: 'peer-taint-resume.sh', source: 'plugin' },
-  { event: 'SessionStart', script: 'readiness-session.sh', args: ['startup'], failClosedWhen: 'HIMMEL_READINESS=1' },
-  { event: 'SessionEnd', script: 'refresh-where-are-we-on-end.sh' },
-  { event: 'SessionEnd', script: 'jira-nudge-on-end.sh' },
-  { event: 'SessionEnd', script: 'telegram-session-end.sh' },
-  { event: 'SessionEnd', script: 'readiness-session.sh', args: ['cleanup'], failClosedWhen: 'HIMMEL_READINESS=1' },
-  { event: 'Notification', script: 'telegram-notification.sh' },
-  { event: 'PostToolUse', script: 'peer-taint-mark.sh', source: 'plugin' },
-  { event: 'PostToolUse', script: 'phi-read-mark.sh', source: 'plugin' },
-  { event: 'PostToolUse', script: 'guard-retask-channel.sh' },
-  { event: 'PostToolUseFailure', script: 'peer-taint-mark.sh', source: 'plugin' },
-  { event: 'PostToolUseFailure', script: 'phi-read-mark.sh', source: 'plugin' },
-  { event: 'PostToolUseFailure', script: 'suggest-missing-path.sh', source: 'plugin' },
+export const EXPECTED_HOOKS = Object.freeze([
+  { event: 'PreToolUse', script: 'inject-minerva-critic.sh', source: 'plugin' , himmelScope: true },
+  { event: 'PreToolUse', script: 'block-docker-privesc.sh' , himmelScope: true },
+  { event: 'PreToolUse', script: 'block-infra-destroy.sh' , himmelScope: true },
+  { event: 'PreToolUse', script: 'block-merged-pr-commit.sh' , himmelScope: true },
+  { event: 'PreToolUse', script: 'block-unresolved-cr-merge.sh' , himmelScope: true },
+  { event: 'PreToolUse', script: 'block-worker-write-fence.sh', failClosedWhen: 'HIMMEL_WORKER=1' , himmelScope: true },
+  { event: 'PreToolUse', script: 'block-graphify-egress.sh' , himmelScope: true },
+  { event: 'PreToolUse', script: 'block-rogue-codex-exec.sh' , himmelScope: true },
+  { event: 'PreToolUse', script: 'block-lesson-enforcement-writes.sh', failClosedWhen: 'HIMMEL_LESSON_LOOP=1' , himmelScope: true },
+  { event: 'PreToolUse', script: 'guard-implementor-dispatch.sh' , himmelScope: true },
+  { event: 'PreToolUse', script: 'guard-chief-dispatch.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' , himmelScope: true },
+  { event: 'PreToolUse', script: 'guard-subagent-model.sh' , himmelScope: true },
+  { event: 'PreToolUse', script: 'guard-retask-channel.sh' , himmelScope: true },
+  { event: 'PreToolUse', script: 'guard-chief-foreground.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' , himmelScope: true },
+  { event: 'PreToolUse', script: 'guard-chief-kill.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' , himmelScope: true },
+  { event: 'PreToolUse', script: 'block-agent-native-egress.sh', source: 'plugin' , himmelScope: false },
+  { event: 'PreToolUse', script: 'guard-judge-writes.sh', source: 'plugin' , himmelScope: true },
+  { event: 'PreToolUse', script: 'guard-rm-writes.sh', source: 'plugin' , himmelScope: true },
+  { event: 'PreToolUse', script: 'block-busy-loop.sh', source: 'plugin' , himmelScope: false },
+  { event: 'PreToolUse', script: 'block-vault-sweep.sh', source: 'plugin' , himmelScope: true },
+  { event: 'PreToolUse', script: 'redirect-webfetch-walled-hosts.sh', source: 'plugin' , himmelScope: true },
+  { event: 'PreToolUse', script: 'steer-t3-tool-calls.sh', source: 'plugin' , himmelScope: true },
+  { event: 'PreToolUse', script: 'block-token-shaped-web-query.sh', source: 'plugin' , himmelScope: false },
+  { event: 'PreToolUse', script: 'guard-readiness-tools.sh', failClosedWhen: 'HIMMEL_READINESS=1' , himmelScope: true },
+  { event: 'PreToolUse', script: 'peer-taint-gate.sh', source: 'plugin' , himmelScope: false },
+  { event: 'SessionStart', script: 'inject-where-are-we.sh' , himmelScope: true },
+  { event: 'SessionStart', script: 'inject-doc-freshness.sh' , himmelScope: true },
+  { event: 'SessionStart', script: 'inject-worktree-nudge.sh' , himmelScope: true },
+  { event: 'SessionStart', script: 'record-hook-integrity.sh' , himmelScope: true },
+  { event: 'SessionStart', script: 'record-primary-baseline.sh' , himmelScope: true },
+  { event: 'SessionStart', script: 'peer-taint-resume.sh', source: 'plugin' , himmelScope: false },
+  { event: 'SessionStart', script: 'readiness-session.sh', args: ['startup'], failClosedWhen: 'HIMMEL_READINESS=1' , himmelScope: true },
+  { event: 'SessionEnd', script: 'refresh-where-are-we-on-end.sh' , himmelScope: true },
+  { event: 'SessionEnd', script: 'jira-nudge-on-end.sh' , himmelScope: true },
+  { event: 'SessionEnd', script: 'telegram-session-end.sh' , himmelScope: true },
+  { event: 'SessionEnd', script: 'readiness-session.sh', args: ['cleanup'], failClosedWhen: 'HIMMEL_READINESS=1' , himmelScope: true },
+  { event: 'Notification', script: 'telegram-notification.sh' , himmelScope: true },
+  { event: 'PostToolUse', script: 'peer-taint-mark.sh', source: 'plugin' , himmelScope: false },
+  { event: 'PostToolUse', script: 'phi-read-mark.sh', source: 'plugin' , himmelScope: false },
+  { event: 'PostToolUse', script: 'guard-retask-channel.sh' , himmelScope: true },
+  { event: 'PostToolUseFailure', script: 'peer-taint-mark.sh', source: 'plugin' , himmelScope: false },
+  { event: 'PostToolUseFailure', script: 'phi-read-mark.sh', source: 'plugin' , himmelScope: false },
+  { event: 'PostToolUseFailure', script: 'suggest-missing-path.sh', source: 'plugin' , himmelScope: true },
 ]);
 const COMMAND_FIELD = /("command")(\s*:\s*)("(?:\\.|[^"\\])*")/g;
 const COMMAND_SENTINEL = '__WIRE_PLUGIN_HOOK_BASH_COMMAND__';
@@ -117,6 +117,14 @@ function hookEntries(pluginHooks) {
   return entries;
 }
 
+export function assertInventoryStructure(rows) {
+  for (const row of rows) {
+    if (row.source !== 'plugin' && row.himmelScope !== true) {
+      fail(`inventory row ${row.event} ${row.script} is project-relative and must set himmelScope: true`);
+    }
+  }
+}
+
 function argTail(expected) {
   return (expected.args ?? []).map((word) => ` ${word}`).join('');
 }
@@ -135,15 +143,25 @@ function unwiredCommand(expected) {
   return `bash -c 'h="$CLAUDE_PROJECT_DIR/scripts/hooks/${expected.script}"; if [ -f "$h" ]; then exec bash "$h"${argTail(expected)}; fi'`;
 }
 
-function wiredCommand(expected) {
-  const launcher = 'command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js"';
+const LAUNCHER = 'command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js"';
+const SCOPE_LIB = '"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh"';
+
+function ungatedWiredCommand(expected) {
   if (expected.source === 'plugin') {
-    return `${launcher} "\${CLAUDE_PLUGIN_ROOT}/hooks/${expected.script}"`;
+    return `${LAUNCHER} "\${CLAUDE_PLUGIN_ROOT}/hooks/${expected.script}"`;
   }
   const failClosed = expected.failClosedWhen
     ? ` --fail-closed-when "${expected.failClosedWhen}"`
     : '';
-  return `${launcher} --optional${failClosed} "$CLAUDE_PROJECT_DIR/scripts/hooks/${expected.script}"${argTail(expected)}`;
+  return `${LAUNCHER} --optional${failClosed} "$CLAUDE_PROJECT_DIR/scripts/hooks/${expected.script}"${argTail(expected)}`;
+}
+
+export function wiredCommand(expected) {
+  if (!expected.himmelScope) return ungatedWiredCommand(expected);
+  const skipArg = expected.failClosedWhen ? ` ${expected.failClosedWhen}` : '';
+  const gate = `if command -p sh ${SCOPE_LIB} skip${skipArg}; then exit 0; fi; `;
+  const scoped = ungatedWiredCommand(expected).replace(`${LAUNCHER} `, `${LAUNCHER} --himmel-scope `);
+  return `${gate}${scoped}`;
 }
 
 function legacyWiredCommand(expected) {
@@ -196,6 +214,7 @@ export function rewritePluginHooksText(text) {
       fail(`${entry.path} event inventory mismatch: expected ${expected.event}, found ${entry.event}`);
     }
     if (entry.hook.command === wiredCommand(expected)) return { expected, wired: true };
+    if (entry.hook.command === ungatedWiredCommand(expected)) return { expected, wired: false };
     if (entry.hook.command === unwiredCommand(expected)) return { expected, wired: false };
     if (entry.hook.command === legacyWiredCommand(expected)) return { expected, wired: false };
     if (entry.hook.command === legacyDotWiredCommand(expected, '.')) return { expected, wired: false };
@@ -250,14 +269,15 @@ function defaultHooksPath() {
 
 function main() {
   try {
+    assertInventoryStructure(EXPECTED_HOOKS);
     const args = parseArgs(process.argv.slice(2));
     const hooksPath = resolve(args.hooksPath || defaultHooksPath());
     const input = readFileSync(hooksPath, 'utf8');
     const { output, changed } = rewritePluginHooksText(input);
 
     if (args.check) {
-      const action = changed === 0 ? 'already wired; no change needed' : `would rewrite ${changed} hook command(s)`;
-      process.stdout.write(`wire-plugin-hook-bash: check passed for ${hooksPath} — ${action}; wrote nothing\n`);
+      if (changed !== 0) fail(`would rewrite ${changed} hook command(s) in ${hooksPath}; --check wrote nothing`);
+      process.stdout.write(`wire-plugin-hook-bash: check passed for ${hooksPath} — already wired; no change needed; wrote nothing\n`);
       return;
     }
 
