@@ -4087,9 +4087,9 @@ while IFS= read -r finding_identity || [ -n "$finding_identity" ]; do
     fi
     defer_why="${finding_reason:-$defer_reason}"
     case "$defer_why" in
-        "$pre_reason") defer_code=pre-existing ;;
-        "$early_reason") defer_code=polish ;;
-        *) defer_code=post-cap ;;
+        "$pre_reason") defer_code='pre-existing' ;;
+        "$early_reason") defer_code='polish' ;;
+        *) defer_code='post-cap' ;;
     esac
     if ! bash "$SCRIPT_DIR/ledger-append.sh" amend \
         --branch "$branch" --head "$full_head" --id "$finding_id" \
