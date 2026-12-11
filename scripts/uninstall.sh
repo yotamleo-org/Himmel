@@ -1501,6 +1501,7 @@ cron_strip_recorded() {
   local _line
   while IFS= read -r _line || [ -n "$_line" ]; do
     case "$_line" in *HIMMEL-Resume-*) continue ;; esac
+    job_line_marker "$_line" HIMMEL-TmpReap >/dev/null && continue
     job_line_marker "$_line" "$1" >/dev/null && continue
     printf '%s\n' "$_line"
   done
@@ -1788,12 +1789,20 @@ EOF
 $_rec_cron
 EOF
       _cron_do=0
+      _cron_tmpreap=0
+      while IFS= read -r _l; do
+        if job_line_marker "$_l" HIMMEL-TmpReap >/dev/null; then _cron_tmpreap=1; break; fi
+      done <<EOF
+$_cron_out
+EOF
+      [ "$_cron_tmpreap" -eq 1 ] && _cron_do=1
       case "$_cron_out" in *HIMMEL-Resume-*) _cron_do=1 ;; esac
       [ -n "$_cron_hit" ] && _cron_do=1
       if [ "$_cron_do" -eq 1 ]; then
         _found=1
         if [ "$DRY_RUN" -eq 1 ]; then
           echo "DRY: crontab — strip lines containing HIMMEL-Resume- and the recorded jobs below"
+          [ "$_cron_tmpreap" -eq 1 ] && echo "DRY: crontab — remove the HIMMEL-TmpReap row"
           while IFS= read -r _m; do
             [ -n "$_m" ] || continue
             echo "DRY: crontab — remove recorded cron job: $_m"
@@ -1803,6 +1812,7 @@ $_cron_hit
 EOF
         elif printf '%s\n' "$_cron_out" | cron_strip_recorded "$_rec_cron" | crontab -; then
           case "$_cron_out" in *HIMMEL-Resume-*) echo "  stripped HIMMEL-Resume-* lines from crontab" ;; esac
+          [ "$_cron_tmpreap" -eq 1 ] && echo "  stripped the HIMMEL-TmpReap row from crontab"
           while IFS= read -r _m; do
             [ -n "$_m" ] || continue
             echo "  removed cron job: $_m"
@@ -1832,25 +1842,6 @@ EOF
     rm -f "$_cron_err"
   fi
   [ "$_found" -eq 0 ] && [ "$_query_failed" -eq 0 ] && echo "  no matching scheduled jobs found."
-  _tmp_reap="$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh"
-  if [ -f "$_tmp_reap" ] && command -v crontab >/dev/null 2>&1; then
-    _tmp_reap_rows=$(LC_ALL=C crontab -l 2>/dev/null | grep -E '# HIMMEL-TmpReap$')
-    if [ -z "$_tmp_reap_rows" ]; then
-      echo "  no HIMMEL-TmpReap cron row; nothing to disarm."
-    else
-      if [ "$DRY_RUN" -eq 1 ]; then
-        _tmp_reap_out=$(bash "$_tmp_reap" disarm --dry-run 2>&1)
-      else
-        _tmp_reap_out=$(bash "$_tmp_reap" disarm 2>&1)
-      fi
-      _tmp_reap_rc=$?
-      printf '%s\n' "$_tmp_reap_out" | sed 's/^/  /'
-      if [ "$_tmp_reap_rc" -ne 0 ]; then
-        echo "  WARN: tmp-reap-cadence disarm failed (rc=$_tmp_reap_rc) — the HIMMEL-TmpReap cron row may remain." >&2
-        fail_step "[3/8] scheduled jobs: could not disarm HIMMEL-TmpReap"
-      fi
-    fi
-  fi
 fi
 for _ix_cad in "$_ix_cadence_pipeline" "$_ix_cadence_qmd" "$_ix_cadence_graphmap" "$_ix_cadence_graphchoices" "$_ix_graph_choices_graphs"; do
   case "$_ix_cad" in

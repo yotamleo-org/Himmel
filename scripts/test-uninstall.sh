@@ -300,8 +300,13 @@ fi
 out=$(TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_TR:$HBIN" \
     bash "$CLI" --purge-state --yes --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "12628: re-running uninstall with the row already absent exits 0" 0 "$rc"
-assert_has "12628: re-run says the row is not armed" "no HIMMEL-TmpReap cron row" "$out"
-assert_not_has "12628: re-run does not WARN about the disarm" "disarm failed" "$out"
+assert_not_has "12628: re-run strips nothing" "stripped the HIMMEL-TmpReap row" "$out"
+assert_not_has "12628: re-run does not WARN about the rewrite" "failed to rewrite crontab" "$out"
+if grep -qF 'unrelated-job' "$CRON_FILE"; then
+    echo "PASS 12628: unrelated cron row survives the re-run"
+else
+    echo "FAIL 12628: unrelated cron row lost on the re-run"; FAILED=$((FAILED + 1))
+fi
 
 mk_state
 printf '99999999\n' > "$BRIDGE/supervisor.pid"

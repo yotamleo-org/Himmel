@@ -41,8 +41,8 @@ bad=""
 echo "1. arm the hourly temp reaper with the real tmp-reap-cadence.sh"
 bash "$repo/scripts/luna/tmp-reap-cadence.sh" arm >"$w/arm.out" 2>&1
 echo "   arm exit code: $?"
-rm -f "$HOME/.himmel/provenance.jsonl"
-echo "   install provenance ledger removed: the row is no longer recorded there (a lost or never-written ledger)"
+rm -rf "$HOME/.himmel"
+echo "   install ledger removed: the row is no longer recorded there (a lost or never-written ledger)"
 echo "   crontab before uninstall ($(rows) HIMMEL-TmpReap row(s)):"
 show_tab
 [ "$(rows)" -eq 1 ] || bad="$bad arm-left-no-row"
@@ -51,6 +51,7 @@ echo "2. run the real scripts/uninstall.sh"
 out="$(cd "$fix" && bash "$repo/scripts/uninstall.sh" --yes --skip-plugins --skip-hooks --keep-telegram-state </dev/null 2>&1)"
 rc=$?
 echo "   uninstall exit code: $rc"
+[ "$rc" -eq 0 ] || bad="$bad first-run-failed"
 printf '%s\n' "$out" | grep -i 'TmpReap' | sed "s|$w|<scratch>|g" | cut -c1-120 | sed 's/^/   | /'
 echo "   crontab after uninstall ($(rows) HIMMEL-TmpReap row(s)):"
 show_tab
