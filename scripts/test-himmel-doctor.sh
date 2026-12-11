@@ -789,6 +789,11 @@ printf '{"schemaVersion":2,"alwaysOn":true}\n' > "$t/cache/install-profile.json"
 out="$(SCHEDULER_BACKEND_OS=macos PATH="$b:$TOOLS_PATH" HIMMELCTL_CACHE_DIR="$t/cache" \
        CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C9 --no-color 2>&1)"
 if grepq "$out" 'WARN C9-scheduler'; then pass "C9 chosen -> WARN"; else fail "C9 chosen: $(printf '%s' "$out" | grep C9)"; fi
+echo "== C9: a profile with no alwaysOn answer recorded still WARNs =="
+printf '{"schemaVersion":2}\n' > "$t/cache/install-profile.json"
+out="$(SCHEDULER_BACKEND_OS=macos PATH="$b:$TOOLS_PATH" HIMMELCTL_CACHE_DIR="$t/cache" \
+       CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C9 --no-color 2>&1)"
+if grepq "$out" 'WARN C9-scheduler'; then pass "C9 unrecorded -> WARN"; else fail "C9 unrecorded: $(printf '%s' "$out" | grep C9)"; fi
 echo "== C9: an armed job in the profile still WARNs =="
 printf '{"schemaVersion":2,"alwaysOn":false,"cadences":{"pipeline":"armed"}}\n' > "$t/cache/install-profile.json"
 out="$(SCHEDULER_BACKEND_OS=macos PATH="$b:$TOOLS_PATH" HIMMELCTL_CACHE_DIR="$t/cache" \
