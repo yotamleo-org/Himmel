@@ -10,8 +10,6 @@
 //
 // Exit 0 ok, 2 invalid input or a symlinked sidecar, 3 --expect-rev moved. `set` prints `redacted: <n>`.
 //
-// Exports the seam a later state-database backend replaces: readSections(doc) and
-// applySection(doc, op), plus sectionsPathOf(doc) to stat. No other script opens a sidecar (I9).
 import { promises as fs, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
