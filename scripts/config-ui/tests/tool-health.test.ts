@@ -1940,8 +1940,24 @@ test("I10 telemetry mode: the page says whether the store is current, stale, inc
   expect(await said("ok")).toBe("Telemetry store: current, oldest ingest 2026-12-10 12:00:00 UTC.");
   expect(await said("stale")).toContain("stale");
   expect(await said("incomplete")).toContain("incomplete");
-  expect(await said("missing")).toContain("missing");
+  expect(await said("missing")).toBe("Telemetry store: missing, so its rows are not shown, oldest ingest 2026-12-10 12:00:00 UTC.");
   expect(await page(data)).not.toContain('data-note="telemetry"');
+});
+
+test("I10 telemetry mode: leg rows stored before the upgrade read as incomplete, never as current", () => {
+  const w = evalWorld();
+  w.ingestT3(); w.ingestLedgers();
+  w.amend("UPDATE jsonl_occurrence_facts SET data_json=json_remove(data_json,'$.row') WHERE ledger_id='eval-runs'");
+  expect(readAt(w.env)).toMatchObject({ tools: [], telemetry: { state: "incomplete", ledgers: { "eval-runs": { state: "incomplete", reason: "rows-need-reingest" } } } });
+});
+
+test("I10 telemetry mode: capped leg rows are counted and the page says so", async () => {
+  const w = evalWorld();
+  w.ingestT3(); w.ingestLedgers();
+  w.amend("UPDATE jsonl_occurrence_facts SET data_json=json_set(data_json,'$.truncated',json('true')) WHERE ledger_id='eval-runs'");
+  const data = readAt(w.env);
+  expect(data.telemetry.truncated).toBe(3);
+  expect(await page(data)).toContain("3 stored rows were capped, so their counts are partial");
 });
 
 test("I10 telemetry mode: a stale ledger keeps its rows and says stale; an incomplete one withholds them and says incomplete", () => {

@@ -192,7 +192,10 @@ function sourceCoverage(db, version, source, now) {
   const cursor = get(db, 'SELECT complete, ingested_at FROM jsonl_ingest_cursors WHERE ledger_id=?', source);
   if (!cursor) return { state: 'missing', reason: 'no-cursor' };
   const seen = freshness(cursor.ingested_at, now);
-  return cursor.complete === 1 ? seen : { ...seen, state: 'incomplete' };
+  if (cursor.complete !== 1) return { ...seen, state: 'incomplete' };
+  if (source === JSONL_LEDGERS.eval && get(db, `SELECT 1 FROM jsonl_occurrence_facts WHERE ledger_id='eval-runs'
+    AND json_extract(data_json,'$.eval')='leg-trajectory' AND json_extract(data_json,'$.row') IS NULL LIMIT 1`)) return { ...seen, state: 'incomplete', reason: 'rows-need-reingest' };
+  return seen;
 }
 
 /** One read-only snapshot of the telemetry store: never creates it, never opens a source, rows only while the sources are ok or stale. */
@@ -205,13 +208,11 @@ function readStore(env, BunDatabase, sources, { now = Date.now(), query } = {}) 
     db.exec('PRAGMA busy_timeout=0; BEGIN');
     const version = get(db, 'PRAGMA user_version').user_version;
     const coverage = Object.fromEntries(sources.map(s => [s, sourceCoverage(db, version, s, now)]));
-    let state = worst(Object.values(coverage).map(c => c.state)), reason, found = [], truncated = 0;
-    if (query && (state === 'ok' || state === 'stale')) {
-      const out = query(db);
-      if (out.gap) { state = 'incomplete'; reason = out.gap; } else ({ rows: found, truncated = 0 } = out);
-    }
+    const state = worst(Object.values(coverage).map(c => c.state));
+    let found = [], truncated = 0;
+    if (query && (state === 'ok' || state === 'stale')) ({ rows: found, truncated = 0 } = query(db));
     db.exec('COMMIT');
-    return { state, ...(reason ? { reason } : {}), coverage, rows: found, ...(truncated ? { truncated } : {}) };
+    return { state, coverage, rows: found, ...(truncated ? { truncated } : {}) };
   } catch (error) { return none('unavailable', `error:${error.message}`); }
   finally { db?.close(); }
 }
@@ -243,7 +244,6 @@ export function readLegTrajectoryTelemetry(env = process.env, BunDatabase, { now
   return readStore(env, BunDatabase, [JSONL_LEDGERS.eval], { now, query: db => {
     const parsed = rows(db, "SELECT data_json FROM jsonl_occurrence_facts WHERE ledger_id='eval-runs' AND json_extract(data_json,'$.eval')='leg-trajectory' ORDER BY ordinal")
       .map(r => JSON.parse(r.data_json));
-    if (parsed.some(d => !d.row)) return { gap: 'rows-need-reingest' };
     return { rows: parsed.map(d => d.row), truncated: parsed.filter(d => d.truncated).length };
   } });
 }
