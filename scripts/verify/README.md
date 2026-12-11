@@ -1,0 +1,60 @@
+# scripts/verify
+
+`t1.sh` is the T1 proof harness: it runs one real check inside an unprivileged `bwrap` sandbox
+against `HEAD` (twice) and against the merge-base with `--base`, and writes the artifact a
+verification gate reads.
+
+```bash
+bash scripts/verify/t1.sh --ticket HIMMEL-N --base origin/main [--class fix|feature|refactor|perf] \
+    [--share-net] [--allow-stderr] [--with-cred NAME]... [--entrypoint <path>] \
+    (--check-file <tracked-path> | -- <real entrypoint cmd...>)
+```
+
+## What the sandbox is
+
+- `--die-with-parent --unshare-user --unshare-pid --unshare-ipc`, plus `--unshare-net` unless
+  `--share-net`. Under `--unshare-net` every run has a private loopback, so two runs can bind the same port.
+- `--ro-bind / /`, with `/run` and `/run/user/<uid>` replaced by empty tmpfs: the host session bus,
+  the keyring and every other user socket are unreachable. `--dev /dev`, `--proc /proc`, an empty system tmp.
+- A throwaway `$HOME` and `$TMPDIR` under `${TMPDIR:-$HOME/himmel_tmp}/verify-t1-*`, removed on exit.
+  `~/.bun`, `~/.local/bin`, `~/.local/share/claude` and `~/.t3/bin` are bound read-only so the real
+  `bun`, `t3` and `claude` binaries still run.
+- The environment is cleared. Only `PATH`, `HOME`, `TMPDIR`, `USER`, `LANG`, `TERM`, `HIMMEL_VERIFY_T1=1` and
+  `HIMMEL_SECRETS_KEYRING=off` cross. A credential crosses only through `--with-cred NAME`, which is recorded
+  by name in `creds[]` (never the value).
+- The worktree under test is bound writable. `.env*` files in it are masked with `/dev/null`. When the worktree
+  is a linked worktree of a primary checkout, the primary checkout's path inside the sandbox shows the tree
+  under test (without `.git` and `.env*`), so scripts that resolve their anchor to the primary checkout run
+  the code under test, not `main`.
+- The base leg runs in a detached `git worktree` of the merge-base, removed on exit.
+
+`t1.sh` fails closed: no Linux, no `bwrap` or no unprivileged user namespaces (Ubuntu 24.04 restricts them with
+AppArmor) is exit 2 with a diagnostic, never an unsandboxed run. macOS has no `bwrap`; a macOS proof is a T3
+clean-room run, not a T1 run.
+
+## Exit status
+
+Exit 0 only when all of these hold:
+
+- `HEAD` exits 0 and, unless `--allow-stderr`, writes nothing to stderr;
+- two runs of `HEAD` observe the same exit code, stdout and stderr (`deterministic`);
+- no observable embeds the head, base or merge-base commit SHA;
+- the class holds: `fix` needs the base to fail (`rc_base != 0`); `feature` needs the base and head observables to
+  differ; `refactor` and `perf` need them identical.
+
+`--check-file` runs a committed, unmodified check (for example `scripts/proof/checks/<project>/<n>.sh`) against both
+trees, using the same bytes for each; the artifact records its path and git blob.
+
+## Artifact
+
+`${HIMMEL_VERIFY_DIR:-~/.himmel/verify}/<head-sha>/t1.json`, schema 1:
+`schema, tier, class, check_path, check_blob, harness_blob, head, base, merge_base, rc_base, rc_head,
+observable_base, observable_head, deterministic, creds, net (none|host), started, ended, cost_usd (0)`, plus
+`ticket, cmd, entrypoint, head_dirty, wall_ms_head, wall_ms_base`. The artifact is evidence, not a signature: a gate
+re-runs the check from its own anchor copy.
+
+A check that needs a third-party service should replay a captured real response, not call the live API.
+
+## Tests
+
+`bash scripts/quiet-run.sh suite -- bash scripts/verify/test-t1.sh` runs real `bwrap`, `git` and scripts, with no stubs.
