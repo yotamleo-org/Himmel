@@ -151,7 +151,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `design-motion` |
 | `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/`, version `0.2.18` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `design-motion` |
-| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.212` | ON-DEMAND | `lane-content`, `telegram` |
+| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.213` | ON-DEMAND | `lane-content`, `telegram` |
 | `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `yotamleo-org/effective-html` sha `7aa4900cb2` | ON-DEMAND | `design` |
 | `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `38dad6e1e3` | ON-DEMAND | `design-a11y` |
 | `popular-web-designs` | Hermes-bundled design skill popular-web-designs: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, templates sourced from VoltAgent/awesome-design-md (MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/popular-web-designs` | ON-DEMAND | `design-reference` |
