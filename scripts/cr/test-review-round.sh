@@ -1289,9 +1289,9 @@ fields_equal() {
     local label="$1" fn="$2" refjs="$3" names="$4" doc n v got seen want_seen bad i=0
     shift 4
     unset -f "$fn"
-    sed -n "/^$fn() {\$/,/^}\$/p" "$RR" > "$tmp/cr-fields-$fn.sh"
+    sed -n "/^$fn() {\$/,/^}\$/p" "$RR" > "$tmp/cr-fields-$fn.src"
     # shellcheck disable=SC1090
-    . "$tmp/cr-fields-$fn.sh"
+    . "$tmp/cr-fields-$fn.src"
     if ! declare -F "$fn" >/dev/null; then fail "$label: no $fn function in review-round.sh (nothing to extract)"; return; fi
     for doc in "$@"; do
         i=$((i + 1)); bad=""

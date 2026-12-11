@@ -1609,7 +1609,7 @@ assert_has "$(cat "$git_dir/cr-review-rounds/fixpath.delta")" " fix" "the fix tr
 fi
 postcap_amend() {
     CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
-        --branch "$1" --head "$2" --id "$3" --set verdict="$4" \
+        --branch "$1" --head "$2" --id "$3" --set verdict="$4" ${5:+--set "reason_code=$5"} \
         --reason "postcap fixture $4" >/dev/null 2>"$tmp/$1-amend-$3.err" || fail "$1 amend $3 $4"
 }
 postcap_setup() {
@@ -4950,7 +4950,7 @@ assert_eq "$s3_rc" "8" "10578 fix-uncited-path: the same fix plus one line in an
 assert_eq "$(rr_file fup free)" "absent" "10578 fix-uncited-path: no free round recorded"
 
 three_rounds fdo suggestion
-postcap_amend fdo "$cap_r3_head" stub-1 disproved
+postcap_amend fdo "$cap_r3_head" stub-1 disproved wrong
 s3_seed fdo
 s3_h="$(s3_f20 fdo)"
 s3_out="$(start_round "$s3_h" clean fdo)"; s3_rc=$?
