@@ -404,8 +404,8 @@ entries, all additive to chokepoints that already exist:
 
 `node scripts/observability/wire-session-telemetry-hooks.mjs` installs them (`--off` removes, `--check` reports and writes nothing; it also wires the queue lock's PostToolUse self-heartbeat).
 
-Until those entries are wired, the ledger stays empty, every session family is
-omitted, and `session_runs_ledger_rows` reads 0 — the exporter degrades to
+Until those entries are wired, the ledger holds no start, end or subagent rows (a queue-lock release can still write a `close` row), every session family is
+omitted, and `session_runs_ledger_rows` reads 0 (or counts only those close rows) — the exporter degrades to
 silent, never to a fabricated reading.
 
 ### When the writer fails: `session-runs.errors.log`

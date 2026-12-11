@@ -10,7 +10,7 @@ Automate a bare OS → full dev environment. `ubuntu.sh` resolves its pins (`ins
 
 ```bash
 # 1. Get a checkout (the script needs installer-pins.sh, .nvmrc and .bun-version beside it)
-sudo apt install -y git   # the script installs git too, but the clone below needs it first
+sudo apt update && sudo apt install -y git   # the script installs git too, but the clone below needs it first
 git clone https://github.com/yotamleo-org/Himmel.git ~/github/himmel
 
 # 2. Run
