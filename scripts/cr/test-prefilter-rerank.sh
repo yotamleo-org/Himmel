@@ -691,7 +691,7 @@ am_warn="$(HIMMEL_CR_PREFILTER_MODE=junk python3 "$SCORER" --backend stub --mode
 if [ "$am_rc" -eq 0 ] && [ "$(printf '%s\n' "$am_warn" | grep -c 'unknown HIMMEL_CR_PREFILTER_MODE')" = 1 ]; then
     ok "unknown mode warns once on stderr"
 else
-    fail "unknown mode warns once on stderr: $am_warn"
+    fail "unknown mode warns once on stderr (rc=$am_rc): $am_warn"
 fi
 
 if (cd "$REPO_ROOT" && python3 -m unittest scripts/colab/test-colab-mcp-stdio.py >/dev/null 2>&1); then
