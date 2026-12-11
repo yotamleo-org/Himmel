@@ -14,9 +14,9 @@
 # A process matches when its command line names <scratchpad dir>/ or its working
 # directory is <scratchpad dir> or below it, or when it descends from such a process,
 # and the chief's own uid owns it. A signal is sent only while the process still has
-# the listed start time, so a recycled pid is not signalled; without /proc, one reused
-# within the same second is not told apart. Own process and ancestors never match.
-# --live sends TERM, waits up to 3 seconds, then sends KILL to what is left.
+# the start time it had when listed. The
+# script's own process and its ancestors never match. --live sends TERM, waits up
+# to 3 seconds, then sends KILL to what is left.
 #
 # Prints one line per match (pid, command line cut to 120 characters) and a final
 #   matched=<n> stopped=<n> killed=<n> remaining=<n>
