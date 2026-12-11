@@ -192,6 +192,7 @@ scripts/lib/coderabbit-signal.sh	pending	-	-
 scripts/lib/coderabbit-trigger-ledger.sh	pending	-	-
 scripts/lib/go-gate.sh	pending	-	-
 scripts/lib/guard-empty-expansion.sh	pending	-	-
+scripts/lib/himmel-scope.sh	pending	-	-
 scripts/lib/lane-grants.sh	pending	-	-
 scripts/lib/merge-block-alert.sh	pending	-	-
 scripts/lib/outside-issue-search.sh	pending	-	-
