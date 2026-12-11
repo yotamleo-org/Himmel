@@ -372,7 +372,7 @@ cat > "$W/fakedate/date" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in
     -d*) exit 1 ;;
-    -r) shift; e="$1"; shift; if /usr/bin/date -d @0 >/dev/null 2>&1; then exec /usr/bin/date -d "@$e" "$@"; fi; exec /usr/bin/date -r "$e" "$@" ;;  # gnu-ok: the GNU -d branch runs only where date -d is supported
+    -r) shift; e="$1"; shift; if /usr/bin/date -d @0 >/dev/null 2>&1; then exec /usr/bin/date -d "@$e" "$@"; fi; exec /usr/bin/date -r "$e" "$@" ;;
     *) exec /usr/bin/date "$@" ;;
 esac
 EOF

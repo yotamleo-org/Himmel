@@ -310,7 +310,7 @@ cmd_arm() {
 }
 
 fmt_ts() {
-    date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || date -r "$1" '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown # gnu-ok: BSD date -r is the fallback
+    date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || date -r "$1" '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown
 }
 
 cmd_status() {
@@ -323,7 +323,7 @@ cmd_status() {
         echo "ARMED      $TASK_NAME (*/15 * * * *)"
         echo "  mode       $mode"
         if [ -r "$LOG" ]; then
-            mt="$(stat -c %Y "$LOG" 2>/dev/null || stat -f %m "$LOG" 2>/dev/null)" # gnu-ok: the BSD stat -f is the fallback
+            mt="$(stat -c %Y "$LOG" 2>/dev/null || stat -f %m "$LOG" 2>/dev/null)"
             last="$(grep -E '^== [^ ]+ run (start|rc=[0-9]+)$' "$LOG" 2>/dev/null | tail -n 1)"
             echo "  run log    $LOG (last write: $(fmt_ts "${mt:-0}"))"
             case "$last" in
