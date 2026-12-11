@@ -1526,6 +1526,22 @@ rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" WV_NOPR=" " CLAUDE_CODE_SESSION_ID="" wv qt3o
     --evidence-file "$t3_other/ev.md" --provider antigravity --thread-id "mcp:launch:t3other02" --branch feat/t3-bind --route-id dddddddddddd >/dev/null 2>&1 || rc=$?
 check "T3: branch-only GO with --thread-id exits 0" "$rc" 0
 check "T3: matching other dir gets .verdict-written" "$([ -f "$t3_other/.verdict-written" ] && echo yes || echo no)" yes
+t3_long_tid="thread:delegated-task:command%3Amcp%3Ajudge%3A$(printf 'a%.0s' $(seq 1 110))"
+t3_long_dir=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "$t3_long_tid") || exit 1
+printf 'checked diff at %s\n' "$SHA_A" > "$t3_long_dir/ev.md"
+rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" CLAUDE_CODE_SESSION_ID="" wv qt3long GO "$SHA_A" \
+    --evidence-file "$t3_long_dir/ev.md" --provider antigravity --thread-id "$t3_long_tid" --branch feat/t3-long --route-id eeeeeeeeeeee >/dev/null 2>"$tmp/t3long.err" || rc=$?
+check "T3: a >128-char delegated-task --thread-id with %3A exits 0" "$rc" 0
+contains "T3: writer-session records the long encoded id" "$(cat "$scope_dir/qt3long/judge.md" 2>/dev/null)" "writer-session: t3:$t3_long_tid"
+check "T3: the long id's scratch dir gets .verdict-written" "$([ -f "$t3_long_dir/.verdict-written" ] && echo yes || echo no)" yes
+t3_max_tid=$(printf 'a%.0s' $(seq 1 256))
+# shellcheck disable=SC2016
+for bad_tid in "${t3_max_tid}a" 'a%ZZb' 'a%2eb' 'a%2Eb' 'a%2fb' 'a%2Fb' 'a%5cb' 'a%5Cb' 'a%00b' 'a%' 'a%2' 'a%%41' 'a/b' 'a\b' 'a b' 'a;b' 'a$b' 'a%2e%2e' 'a..b' '%41b'; do
+    rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" CLAUDE_CODE_SESSION_ID="" wv qt3badtid GO "$SHA_A" \
+        --evidence-file "$t3_long_dir/ev.md" --provider antigravity --thread-id "$bad_tid" --branch feat/t3-long --route-id eeeeeeeeeeee >/dev/null 2>&1 || rc=$?
+    check "T3: a bad --thread-id is refused rc 2 [${bad_tid:0:24}]" "$rc" 2
+done
+check "T3: no verdict is written for a bad --thread-id" "$([ -e "$scope_dir/qt3badtid/judge.md" ] && echo yes || echo no)" no
 check "T3: unrelated t3 dir does not get .verdict-written after second write" "$([ -f "$t3_unmatched/.verdict-written" ] && echo yes || echo no)" no
 rc=0; HIMMEL_TMP_ROOT="$tmp/t3tmp" STUB_PR_HEAD="$SHA_A" WV_NOPR="--bind --pr 9845" CLAUDE_CODE_SESSION_ID="" wv qt3other GO "$SHA_A" >/dev/null 2>&1 || rc=$?
 check "T3: --bind on T3 verdict exits 0" "$rc" 0
@@ -1533,6 +1549,46 @@ t3_bound=$(cat "$scope_dir/qt3other/bind-pr9845-$SHA_A.md" 2>/dev/null)
 contains "T3: --bind preserves provider:" "$t3_bound" "provider: antigravity"
 contains "T3: --bind preserves route-session: t3:<id>" "$t3_bound" "route-session: t3:mcp:launch:t3other02"
 contains "T3: --bind preserves route_id:" "$t3_bound" "route_id: dddddddddddd"
+
+wk_tid="mcp:launch:wkjudge01"
+wk_cache="$tmp/wkcache"
+wk_dir=$(HIMMEL_TMP_ROOT="$tmp/t3tmp" bash "$HERE/../../judge-dir.sh" --t3 "$wk_tid") || exit 1
+printf 'checked diff at %s\n' "$SHA_A" > "$wk_dir/ev.md"
+wk_launch() {
+    HIMMELCTL_CACHE_DIR="$wk_cache" bash "$HERE/../launch-record.sh" "$1" bare antigravity-t3 "$2" "t3:$3" gemini-4-carbon "$4" high --provider antigravity --head "$5" --branch feat/wk --pr 501 >/dev/null 2>&1
+}
+wk_run() {
+    local q="$1" tid="$2" route="$3" head="$4"; shift 4
+    env HIMMEL_CONSOLE_LEG=1 "$@" HIMMEL_TMP_ROOT="$tmp/t3tmp" HIMMELCTL_CACHE_DIR="$wk_cache" CLAUDE_CODE_SESSION_ID="" \
+        HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" "$q" GO "$head" --evidence-file "$wk_dir/ev.md" \
+        --provider antigravity --thread-id "$tid" --route-id "$route" --pr 501 --branch feat/wk >/dev/null 2>&1
+}
+rc=0; wk_run qwk0 "$wk_tid" ffffffffffff "$SHA_A" || rc=$?
+check "T3 worker: a worker with no launch record is refused rc 3" "$rc" 3
+wk_launch wk-w worker "$wk_tid" ffffffffffff "$SHA_A"
+rc=0; wk_run qwk1 "$wk_tid" ffffffffffff "$SHA_A" || rc=$?
+check "T3 worker: a role=worker launch binding is refused rc 3" "$rc" 3
+wk_launch wk-j judge "$wk_tid" ffffffffffff "$SHA_A"
+rc=0; wk_run qwk2 "$wk_tid" eeeeeeeeeeee "$SHA_A" || rc=$?
+check "T3 worker: a mismatched route id is refused rc 3" "$rc" 3
+rc=0; wk_run qwk3 "$wk_tid" ffffffffffff "$SHA_B" || rc=$?
+check "T3 worker: a mismatched head is refused rc 3" "$rc" 3
+rc=0; wk_run qwk4 "mcp:launch:wkother02" ffffffffffff "$SHA_A" || rc=$?
+check "T3 worker: a mismatched thread is refused rc 3" "$rc" 3
+rc=0; wk_run qwk5 "$wk_tid" none "$SHA_A" || rc=$?
+check "T3 worker: no route id is refused rc 3" "$rc" 3
+rc=0; wk_run qwk6 "$wk_tid" ffffffffffff "$SHA_A" HIMMEL_SIGNER=1 || rc=$?
+check "T3 worker: a signer process is refused rc 3 even with a binding" "$rc" 3
+rc=0; wk_run qwk7 "$wk_tid" ffffffffffff "$SHA_A" HIMMEL_CONSOLE_JUDGE=true || rc=$?
+check "T3 worker: a non-1 judge flag is refused rc 3 even with a binding" "$rc" 3
+check "T3 worker: a refused run writes no verdict" "$(ls "$scope_dir"/qwk[0-7]/judge.md 2>/dev/null | wc -l | tr -d ' ')" 0
+wk_launch wk-p judge "$wk_tid" ffffffffffff "$SHA_A"
+rc=0; env HIMMEL_CONSOLE_LEG=1 HIMMEL_TMP_ROOT="$tmp/t3tmp" HIMMELCTL_CACHE_DIR="$wk_cache" CLAUDE_CODE_SESSION_ID="" HANDOVER_DIR="$root" USER_SLUG=tuser \
+    bash "$SCRIPT" qwk8 GO "$SHA_A" --evidence-file "$wk_dir/ev.md" --provider antigravity --thread-id "$wk_tid" --route-id ffffffffffff --pr 777 --branch feat/wk >/dev/null 2>&1 || rc=$?
+check "T3 worker: a mismatched PR is refused rc 3" "$rc" 3
+rc=0; wk_run qwk9 "$wk_tid" ffffffffffff "$SHA_A" || rc=$?
+check "T3 worker: a worker with an exact role=judge thread+route+head+pr binding writes rc 0" "$rc" 0
+contains "T3 worker: ...and the verdict names the T3 judge session" "$(cat "$scope_dir/qwk9/judge.md" 2>/dev/null)" "writer-session: t3:$wk_tid"
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"

@@ -215,6 +215,10 @@ if [ "${HIMMEL_CONSOLE_JUDGE:-}" = 1 ] && [ -z "${HIMMEL_CONSOLE_JUDGE_QID:-}" ]
 fi
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
+case "${BASH_SOURCE[0]}" in */*) _wv_t3dir="${BASH_SOURCE[0]%/*}" ;; *) _wv_t3dir=. ;; esac
+# shellcheck source=scripts/lib/t3-thread-id.sh
+# shellcheck disable=SC1091
+. "$_wv_t3dir/../../lib/t3-thread-id.sh" 2>/dev/null || t3_thread_id_ok() { return 1; }
 
 usage() {
     echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id>] [--route-id <id>] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
@@ -389,11 +393,8 @@ if [ -n "$PROVIDER" ] || [ "$PROVIDER_SET" -eq 1 ]; then
     [ "${#PROVIDER}" -le 64 ] || { echo "write-verdict: --provider exceeds 64 chars" >&2; exit 2; }
 fi
 if [ -n "$THREAD_ID" ] || [ "$THREAD_ID_SET" -eq 1 ]; then
-    case "$THREAD_ID" in
-        ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:-]*|*..*)
-            echo "write-verdict: --thread-id must be 1-128 chars of [A-Za-z0-9._:-] with no '..' (got '$THREAD_ID')" >&2; exit 2 ;;
-    esac
-    [ "${#THREAD_ID}" -le 128 ] || { echo "write-verdict: --thread-id exceeds 128 chars" >&2; exit 2; }
+    t3_thread_id_ok "$THREAD_ID" || {
+        echo "write-verdict: --thread-id must be 1-256 chars of [A-Za-z0-9._:-] or %XX, start alphanumeric, with no '..' and no encoded . / \\ NUL (got '$THREAD_ID')" >&2; exit 2; }
 fi
 for wv_f in model:"$MODEL" effort:"$EFFORT"; do
     case "${wv_f#*:}" in
@@ -605,7 +606,27 @@ if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/d
     echo "write-verdict: cannot load scripts/lib/go-gate.sh - refusing" >&2
     exit 3
 fi
-if chief_worker && [ "${HIMMEL_CONSOLE_JUDGE:-}" != "1" ]; then
+t3_judge_launch_bound() {
+    local LC_ALL=C cache="${HIMMELCTL_CACHE_DIR:-}" f
+    [ -n "$cache" ] || { [ -n "${HOME:-}" ] && cache="$HOME/.claude/himmel"; }
+    [ -n "$cache" ] && [ "$THREAD_ID_SET" -eq 1 ] && [ -n "$THREAD_ID" ] && t3_thread_id_ok "$THREAD_ID" || return 1
+    [[ $ROUTE_ID =~ ^[0-9a-f]{12}$ ]] || return 1
+    [ -z "${HIMMEL_CONSOLE_JUDGE:-}" ] || return 1
+    case "$(printf '%s' "${HIMMEL_SIGNER:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in ''|0|false|off|no) ;; *) return 1 ;; esac
+    for f in "$cache"/launch-logs/*.log; do
+        { [ -f "$f" ] && [ ! -L "$f" ]; } || continue
+        WV_SID="t3:$THREAD_ID" WV_ROUTE="$ROUTE_ID" WV_HEAD="$HEAD" WV_PR="$PR" awk '
+            BEGIN { sid = ENVIRON["WV_SID"]; route = ENVIRON["WV_ROUTE"]; head = ENVIRON["WV_HEAD"]; pr = ENVIRON["WV_PR"] }
+            index($0, "headed-arm-worker: ") == 1 {
+                n = split($0, a, " "); delete f
+                for (i = 1; i <= n; i++) f[a[i]] = 1
+                if (f["role=judge"] && f["session_id=" sid] && f["route_id=" route] && f["head=" head] && (pr == "" || f["pr=" pr])) ok = 1
+            }
+            END { exit !ok }' "$f" && return 0
+    done
+    return 1
+}
+if chief_worker && [ "${HIMMEL_CONSOLE_JUDGE:-}" != "1" ] && ! t3_judge_launch_bound; then
     echo "write-verdict: refusing - this is a chief-spawned worker (HIMMEL_CONSOLE_LEG is set) and not a judge session; a worker never writes the verdict for its own PR." >&2
     exit 3
 fi
@@ -704,7 +725,7 @@ if [ "$PRBIND" -eq 1 ]; then
         ROUTE_SESSION=$(printf '%s' "$bsnap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
         if [[ $ROUTE_SESSION =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
             :
-        elif [[ $ROUTE_SESSION =~ ^t3:[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$ ]] && [[ $ROUTE_SESSION != *..* ]]; then
+        elif [[ $ROUTE_SESSION == t3:* ]] && t3_thread_id_ok "${ROUTE_SESSION#t3:}"; then
             :
         else
             echo "write-verdict: --bind refused - the source judge session is unreadable" >&2; exit 2

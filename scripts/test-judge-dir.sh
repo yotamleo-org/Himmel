@@ -90,4 +90,22 @@ ln -s "$T/t3symtarget" "$T/t3sym/claude-$UID_NOW/$d4_name" || { echo "FAIL ln sy
 out="$(jd HIMMEL_TMP_ROOT="$T/t3sym" bash "$JDS" --t3 "mcp:launch:symprobe" 2>"$T/t3sym.err")"; rc_sym=$?
 check "8. --t3 refuses a symlinked t3 dir" "$([ "$rc_sym" -ne 0 ] && [ -z "$out" ] && echo yes || echo no)" "yes"
 
+LONG_PAD="$(printf 'a%.0s' $(seq 1 110))"
+LONG_TID="thread:delegated-task:command%3Amcp%3Ajudge%3A$LONG_PAD"
+d5="$(jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --t3 "$LONG_TID" 2>"$T/t3long.err")"; rc5=$?
+check "9. --t3 accepts a >128-char delegated-task id with %3A" "$rc5" "0"
+d5_base="${d5##*/}"
+check "9. --t3 long id dir name stays short (<= 64 bytes)" "$([ -n "$d5_base" ] && [ "${#d5_base}" -le 64 ] && echo yes || echo no)" "yes"
+check "9. --t3 long id dir exists with a holder" "$([ -s "$d5/.holder" ] && echo yes || echo no)" "yes"
+MAX_TID="$(printf 'a%.0s' $(seq 1 256))"
+d6="$(jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --t3 "$MAX_TID" 2>/dev/null)"; rc6=$?
+check "9. --t3 accepts a 256-char id" "$rc6" "0"
+d7="$(jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --t3 "${MAX_TID%a}b" 2>/dev/null)"
+check "9. --t3 ids differing only in the last char get distinct dirs" "$([ -n "$d6" ] && [ -n "$d7" ] && [ "$d6" != "$d7" ] && echo yes || echo no)" "yes"
+# shellcheck disable=SC2016
+for bad_tid in "${MAX_TID}a" 'a%ZZb' 'a%2eb' 'a%2Eb' 'a%2fb' 'a%2Fb' 'a%5cb' 'a%5Cb' 'a%00b' 'a%' 'a%2' 'a%%41' 'a/b' 'a\b' 'a b' 'a;b' 'a$b' 'a%2e%2e' 'a..b' '%41b'; do
+    jd HIMMEL_TMP_ROOT="$T/t3root" bash "$JDS" --t3 "$bad_tid" >/dev/null 2>&1; rc_b=$?
+    check "9. --t3 refuses bad thread id [${bad_tid:0:24}]" "$rc_b" "2"
+done
+
 if [ "$fails" = 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
