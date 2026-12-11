@@ -344,7 +344,7 @@ test('a model that never continues keeps its whole output bound', () => withFixt
   assert.equal(f.requests[0].body.generationConfig.maxOutputTokens, Math.floor((6e7 - inputs * NANO.input) / NANO.output));
 }));
 
-test('a request the remaining budget cannot cover is not sent',() => withFixture({
+test('a request the remaining budget cannot cover is not sent', () => withFixture({
   cap: '5.000000',
   responder: () => [200, thinkingHop('tok-1', { prompt: 60000 })],
 }, async (f) => {
@@ -373,7 +373,7 @@ test('a generation is not sent through fetch, which gives up after 300 s without
   assert.equal(r.stdout.trim(), 'hello from the stub');
 }));
 
-test('a CONTINUATION without a token is reported, not resent',() => withFixture({
+test('a CONTINUATION without a token is reported, not resent', () => withFixture({
   cap: '5.000000',
   responder: () => [200, thinkingHop('')],
 }, async (f) => {
@@ -403,7 +403,7 @@ test('a resumed request refused with a 429 settles what the earlier request cost
   assert.equal(onlyJob(f.readLedger()).actual_usd, usd(1000, HOP));
 }));
 
-test('a blocked prompt with usage settles its cost and exits 1',() => withFixture({
+test('a blocked prompt with usage settles its cost and exits 1', () => withFixture({
   responder: () => [200, { promptFeedback: { blockReason: 'SAFETY' }, usageMetadata: { promptTokenCount: 1000, totalTokenCount: 1000 } }],
 }, async (f) => {
   const r = await f.run(args());
