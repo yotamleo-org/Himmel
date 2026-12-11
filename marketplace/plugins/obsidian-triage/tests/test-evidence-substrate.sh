@@ -31,7 +31,7 @@ if grep -qF -- "-not -path '*/_evidence/*'" "$CMDS/harvest-clips.md"; then f=yes
 assert "harvest-clips.md has _evidence/ scan guard" "yes" "$f"
 
 echo "Test 2: -not -path '*/_evidence/*' in triage-clips.md"
-if grep -qF -- "-not -path '*/_evidence/*'" "$CMDS/triage-clips.md"; then f=yes; else f=no; fi
+if grep -qF -- "-not -path '*/_evidence/*'" "$CMDS/triage-clips.md" "$PLUGIN_DIR"/references/triage-clips/*.md; then f=yes; else f=no; fi
 assert "triage-clips.md has _evidence/ scan guard" "yes" "$f"
 
 echo "Test 3: -not -path '*/_evidence/*' in archive-clips.md"

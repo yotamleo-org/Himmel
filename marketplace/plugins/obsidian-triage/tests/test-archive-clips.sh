@@ -11,8 +11,16 @@ set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-CMD="$PLUGIN_DIR/commands/archive-clips.md"
+CMD_CORE="$PLUGIN_DIR/commands/archive-clips.md"
 CMDS="$PLUGIN_DIR/commands"
+cmd_dir="$(mktemp -d "${TMPDIR:-/tmp}/archive-clips.XXXXXX")" || exit 1; trap 'rm -rf "$cmd_dir"' EXIT
+runbook_text() {
+    local rb="$1" ref_dir="$PLUGIN_DIR/references/${1%.md}"
+    cat "$CMDS/$rb" > "$cmd_dir/$rb"
+    [ -d "$ref_dir" ] && cat "$ref_dir"/*.md >> "$cmd_dir/$rb"
+    printf '%s\n' "$cmd_dir/$rb"
+}
+CMD="$(runbook_text archive-clips.md)"
 
 LB='[['
 
@@ -37,9 +45,16 @@ assert() {
 }
 
 echo "Test 1: archive-clips.md exists"
-[ -r "$CMD" ] && exists=yes || exists=no
-assert "$CMD exists" "yes" "$exists"
+[ -r "$CMD_CORE" ] && exists=yes || exists=no
+assert "$CMD_CORE exists" "yes" "$exists"
 [ "$exists" = "no" ] && { echo "Results: $pass passed, $fail failed"; exit 1; }
+
+echo "Test 1b: every references/archive-clips file is linked from the command body"
+unlinked=""
+for ref in "$PLUGIN_DIR"/references/archive-clips/*.md; do
+    grep -qF "references/archive-clips/$(basename "$ref")" "$CMD_CORE" || unlinked="$unlinked $(basename "$ref")"
+done
+assert "no unlinked reference files" "" "$unlinked"
 
 echo "Test 2: frontmatter allowed-tools includes Edit + Write + Bash (move + rewrite need them)"
 fm=$(awk '/^---$/{c++; next} c==1' "$CMD")
@@ -80,7 +95,7 @@ assert "dedup uses harvest_url_canonical" "yes" "$f"
 
 echo "Test 9: inbox exclusions present in ALL FOUR runbooks"
 for rb in harvest-clips.md triage-clips.md synthesize-clips.md archive-clips.md; do
-    f="$CMDS/$rb"
+    f="$(runbook_text "$rb")"
     for excl in "_synthesis" "_done" "_deferred"; do
         if grep -qF "$excl" "$f"; then found=yes; else found=no; fi
         assert "$rb references exclusion $excl" "yes" "$found"
@@ -97,7 +112,7 @@ lit_sub() {
 }
 
 echo "Test 10: FUNCTIONAL — LITERAL boundary-safe link-rewrite on a REALISTIC clip id (metachars)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/archive-clips.XXXXXX")" || exit 1; trap 'rm -rf "$cmd_dir" "$tmp"' EXIT
 OLD='@karpathy – 2026-05-25T031232+0200'
 NEW="_done/2026-05/$OLD"
 SIB="$OLD-extra"
@@ -127,7 +142,7 @@ stale=$(grep -cF -e "[[Clippings/$OLD]]" -e "[[Clippings/$OLD|" -e "[[Clippings/
 assert "zero stale OLD links remain (literal boundary-complete verify)" "0" "$stale"
 
 echo "Test 11: FUNCTIONAL — scan excludes _done/_synthesis/_deferred, keeps top-level AND subfolder clips"
-tmp2="$(mktemp -d)"; trap 'rm -rf "$tmp" "$tmp2"' EXIT
+tmp2="$(mktemp -d "${TMPDIR:-/tmp}/archive-clips.XXXXXX")" || exit 1; trap 'rm -rf "$cmd_dir" "$tmp" "$tmp2"' EXIT
 mkdir -p "$tmp2/Clippings/_done/2026-05" "$tmp2/Clippings/_synthesis" "$tmp2/Clippings/2026-05"
 printf -- '---\ntype: tweet\nharvested_at: 2026-05-29\nprocessed: true\n---\nbody\n' > "$tmp2/Clippings/real.md"
 printf -- '---\ntype: tweet\nharvested_at: 2026-05-15\nprocessed: true\n---\nsub\n'  > "$tmp2/Clippings/2026-05/subclip.md"
@@ -146,7 +161,7 @@ for bad in "_done" "_synthesis" "_deferred.md"; do
 done
 
 echo "Test 12: FUNCTIONAL — dedup canonical-URL index normalizes quotes (I3)"
-tmp3="$(mktemp -d)"; trap 'rm -rf "$tmp" "$tmp2" "$tmp3"' EXIT
+tmp3="$(mktemp -d "${TMPDIR:-/tmp}/archive-clips.XXXXXX")" || exit 1; trap 'rm -rf "$cmd_dir" "$tmp" "$tmp2" "$tmp3"' EXIT
 mkdir -p "$tmp3/Clippings/_done/2026-05"
 printf -- '---\nharvest_url_canonical: "https://x.com/a/status/1"\n---\nold\n' > "$tmp3/Clippings/_done/2026-05/done1.md"
 grep -rhoE '^harvest_url_canonical:[[:space:]]*\S.*' "$tmp3/Clippings/_done/" 2>/dev/null \
@@ -156,7 +171,7 @@ if grep -qxF "$elig_url" "$tmp3/done-urls.txt"; then dq=match; else dq=miss; fi
 assert "quoted _done url normalizes to match unquoted eligible url" "match" "$dq"
 
 echo "Test 13: FUNCTIONAL — clip's OWN self-ref remaps to _done on graduation"
-tmp4="$(mktemp -d)"; trap 'rm -rf "$tmp" "$tmp2" "$tmp3" "$tmp4"' EXIT
+tmp4="$(mktemp -d "${TMPDIR:-/tmp}/archive-clips.XXXXXX")" || exit 1; trap 'rm -rf "$cmd_dir" "$tmp" "$tmp2" "$tmp3" "$tmp4"' EXIT
 OLD4='@karpathy – 2026-05-25T031232+0200'
 NEW4="_done/2026-05/$OLD4"
 mkdir -p "$tmp4/Clippings/_done/2026-05" "$tmp4/30-Resources/Tech"
@@ -225,7 +240,7 @@ assert "C: .md alias form rewritten too" "yes" \
 assert "C: zero stale OLD links across all six forms (no silently dangling .md citation)" "0" "$(verify_clean)"
 
 echo "Test 14: FUNCTIONAL — _deferred Enricher gaps section counts hosts and omits empty"
-tmp5="$(mktemp -d)"; trap 'rm -rf "$tmp" "$tmp2" "$tmp3" "$tmp4" "$tmp5"' EXIT
+tmp5="$(mktemp -d "${TMPDIR:-/tmp}/archive-clips.XXXXXX")" || exit 1; trap 'rm -rf "$cmd_dir" "$tmp" "$tmp2" "$tmp3" "$tmp4" "$tmp5"' EXIT
 mkdir -p "$tmp5/Clippings"
 make_gap_clip() {
   printf -- '---\ntype: article\nharvest_enricher_gap: %s\n---\nbody\n' "$2" > "$tmp5/Clippings/$1.md"
@@ -254,7 +269,7 @@ empty_section="$(
 assert "Enricher gaps section omitted when empty" "" "$empty_section"
 
 echo "Test 15: FUNCTIONAL — _deferred Stuck-in-inbox section"
-tmp6="$(mktemp -d)"; trap 'rm -rf "$tmp" "$tmp2" "$tmp3" "$tmp4" "$tmp5" "$tmp6"' EXIT
+tmp6="$(mktemp -d "${TMPDIR:-/tmp}/archive-clips.XXXXXX")" || exit 1; trap 'rm -rf "$cmd_dir" "$tmp" "$tmp2" "$tmp3" "$tmp4" "$tmp5" "$tmp6"' EXIT
 mkdir -p "$tmp6/Clippings/_synthesis"
 make_stuck_clip() {
   {
