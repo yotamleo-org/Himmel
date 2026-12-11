@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Usage: state-ledger.sh run
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -55,7 +54,6 @@ cmd_run() {
     mkdir -p "$STATE_DIR" || return 1
     command -v node >/dev/null 2>&1 || { alert_fail "node is not installed"; return 1; }
     command -v flock >/dev/null 2>&1 || { alert_fail "the file-lock tool is not installed"; return 1; }
-    # prim-ok: one non-blocking lock held on fd 8 for the whole pass, so two runs never append the same events twice
     exec 8>"$STATE_DIR/state-ledger.lock"
     # prim-ok: a pass in flight owns the ledger; a second one exits quietly
     flock -n 8; lock_rc=$?
