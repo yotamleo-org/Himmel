@@ -3062,7 +3062,7 @@ out="$(c131_run)"
 if grepq "$out" -E 'FAIL C131-state-backup: the newest state database backup is 1[0-9][0-9] minutes old' && grepq "$out" 'OK   C131-state-export'; then pass "C131 a three-hour-old backup -> FAIL on the backup alone"; else fail "C131 old backup -> $(printf '%s' "$out" | grep C131)"; fi
 c131_reset
 c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
-node -e "const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync(process.argv[1]);d.exec('DROP TRIGGER events_no_update');d.exec(\"UPDATE events SET subject='x' WHERE id=2\")" "$t/db/himmel-state.db"
+node "${c131_js%/*}/tests/break-chain.mjs" "$t/db/himmel-state.db"
 out="$(c131_run)"
 if grepq "$out" 'FAIL C131-state-chain: the event chain is broken at event 2'; then pass "C131 an edited event row -> FAIL naming the first broken event"; else fail "C131 broken chain -> $(printf '%s' "$out" | grep C131)"; fi
 c131_reset
