@@ -11,6 +11,7 @@ import os
 import re
 import socket
 import sys
+import tempfile
 import time
 
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
@@ -40,6 +41,10 @@ PANEL_SECTION_SEV = {
 PANEL_BULLET_RE = re.compile(
     r"^-\s*\[([A-Za-z0-9._-]+)-(\d+)\]:\s*(.*?)\s*\[([^\]\s]+):(\d+(?:-\d+)?)\]\s*$"
 )
+CITATION_RE = re.compile(r"\s*\[[^\]\s]+:\d+(?:-\d+)?\]\s*$")
+MODE_ENV = "HIMMEL_CR_PREFILTER_MODE"
+DEMOTE_TAG = "[prefilter-demoted]"
+DEMOTE_ACTIONS = ("shadow_demote_sug", "shadow_suppress_reraise")
 
 
 def block_outbound_network():
@@ -125,7 +130,7 @@ def parse_panel_markdown(md_path):
     rows = []
     cur_sev = None
     with open(md_path, encoding="utf-8") as fh:
-        for raw_line in fh:
+        for line_idx, raw_line in enumerate(fh):
             line = raw_line.rstrip("\r\n")
             sec_m = PANEL_SECTION_RE.match(line)
             if sec_m:
@@ -148,9 +153,27 @@ def parse_panel_markdown(md_path):
                     "file_path": fpath,
                     "line": first_line,
                     "claim_text": body.strip(),
+                    "md_line": line_idx,
                 }
             )
     return rows
+
+
+def tag_markdown_lines(md_path, line_indexes):
+    with open(md_path, encoding="utf-8") as fh:
+        lines = fh.readlines()
+    for idx in line_indexes:
+        text = lines[idx].rstrip("\n")
+        cite = CITATION_RE.search(text)
+        lines[idx] = f"{text[:cite.start()]} {DEMOTE_TAG}{text[cite.start():]}" + lines[idx][len(text):]
+    fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(md_path)))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.writelines(lines)
+        os.replace(tmp_path, md_path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
 
 
 def enrich_rows_from_git(rows, repo, head_sha, exp_mod):
@@ -383,7 +406,7 @@ def predicted_action(score, threshold):
     return "keep" if score >= threshold else "demote"
 
 
-def build_shadow_row(row, pr, head, model_sha, backend, score, sev, calibration, ts):
+def build_shadow_row(row, pr, head, model_sha, backend, score, sev, calibration, ts, mode):
     threshold = backend.threshold if backend is not None else None
     return {
         "v": 1,
@@ -391,6 +414,7 @@ def build_shadow_row(row, pr, head, model_sha, backend, score, sev, calibration,
         "host": socket.gethostname(),
         "source": "prefilter-rerank",
         "kind": "prefilter-shadow",
+        "mode": mode,
         "pr": row.get("pr") if row.get("pr") is not None else pr,
         "head": row.get("head") or head,
         "finding_id": row.get("finding_id"),
@@ -525,6 +549,11 @@ def main(argv=None):
         help="Append one content-free score/decision row per finding to this JSONL (opt-in; env "
         + SHADOW_LEDGER_ENV + ").",
     )
+    ap.add_argument(
+        "--tag-in-place",
+        action="store_true",
+        help="In active mode (env " + MODE_ENV + "=active), tag demoted sug bullets in the --panel-markdown file.",
+    )
     ap.add_argument("--pr", default=None, help="PR number recorded on shadow-log rows.")
     ap.add_argument("--eval-shadow", default=None, help="Shadow-log JSONL to join against --ledger and report on.")
     ap.add_argument("--ledger", default=None, help="CR ledger JSONL holding the author verdicts (with --eval-shadow).")
@@ -545,6 +574,7 @@ def main(argv=None):
         help="Optional JSONL of prior disproved findings for re-raise tagging.",
     )
     args = ap.parse_args(argv)
+    mode = "active" if os.environ.get(MODE_ENV) == "active" else "shadow"
 
     if args.eval_shadow:
         if not args.ledger:
@@ -635,6 +665,7 @@ def main(argv=None):
     action_counts = collections.Counter()
     annotated = []
     shadow_rows = []
+    demoted_lines = []
     shadow_head = args.head
     if args.shadow_log and args.repo and args.head and exp_mod is not None:
         shadow_head = exp_mod.batch_resolve_commits(args.repo, [args.head]).get(args.head) or args.head
@@ -647,6 +678,7 @@ def main(argv=None):
     shadow_ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
     for row in rows:
+        md_line = row.pop("md_line", None)
         out_row = dict(row)
         sev = SEVERITY_MAP.get(str(row.get("severity") or "").strip().lower())
         out_row["severity"] = sev if sev else row.get("severity")
@@ -671,7 +703,11 @@ def main(argv=None):
         )
         action_counts[action] += 1
         out_row["confidence_score"] = score
-        out_row["shadow_mode"] = True
+        out_row["shadow_mode"] = mode != "active"
+        demoted = mode == "active" and backend_calibration == "calibrated" and action in DEMOTE_ACTIONS
+        out_row["prefilter_demoted"] = demoted
+        if demoted and md_line is not None:
+            demoted_lines.append(md_line)
         out_row["shadow_action"] = action
         out_row["protected_reason"] = prot_reason
         out_row["prior_disproved_reraise"] = is_reraise
@@ -685,12 +721,14 @@ def main(argv=None):
             shadow_rows.append(
                 build_shadow_row(
                     row, args.pr, shadow_head, model_sha, backend, score, sev,
-                    backend_calibration, shadow_ts,
+                    backend_calibration, shadow_ts, mode,
                 )
             )
 
     if args.shadow_log:
         append_shadow_rows_or_warn(args.shadow_log, shadow_rows)
+    if args.tag_in_place and demoted_lines:
+        tag_markdown_lines(args.panel_markdown, demoted_lines)
 
     if args.output_jsonl == "-":
         for r in annotated:
@@ -705,7 +743,7 @@ def main(argv=None):
             "calibration_status": backend_calibration if latencies_ms else "not_scored",
             "model_id": backend.model_id if backend is not None else None,
             "threshold": backend.threshold if backend is not None else None,
-            "shadow_mode": True,
+            "shadow_mode": mode != "active",
             "total_findings": len(annotated),
             "actions": dict(action_counts),
             "latency_ms": {
