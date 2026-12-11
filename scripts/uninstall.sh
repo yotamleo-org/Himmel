@@ -1834,7 +1834,8 @@ EOF
   [ "$_found" -eq 0 ] && [ "$_query_failed" -eq 0 ] && echo "  no matching scheduled jobs found."
   _tmp_reap="$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh"
   if [ -f "$_tmp_reap" ] && command -v crontab >/dev/null 2>&1; then
-    if ! LC_ALL=C crontab -l 2>/dev/null | grep -qE '# HIMMEL-TmpReap$'; then
+    _tmp_reap_rows=$(LC_ALL=C crontab -l 2>/dev/null | grep -E '# HIMMEL-TmpReap$')
+    if [ -z "$_tmp_reap_rows" ]; then
       echo "  no HIMMEL-TmpReap cron row; nothing to disarm."
     else
       if [ "$DRY_RUN" -eq 1 ]; then
