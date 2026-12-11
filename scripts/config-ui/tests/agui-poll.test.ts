@@ -86,6 +86,21 @@ test("a body the page could not apply is asked for again, not answered 304", asy
   expect(errors).toEqual(["bad shape", "bad shape"]);
 });
 
+test("after a failed poll the next one asks for the body, not a 304 that leaves the error up", async () => {
+  const p = page();
+  const real = p.env.fetch;
+  let down = false;
+  p.env.fetch = (url, init) => down ? Promise.resolve(new Response("{}", { status: 503 })) : real(url, init);
+  const { seen } = watch(p);
+  await p.settle();
+  down = true;
+  await p.advance(5_000);
+  down = false;
+  await p.advance(5_000);
+  expect(seen.errors).toEqual(["status 503"]);
+  expect(seen.data).toEqual([{ version: 1 }, { version: 1 }]);
+});
+
 test("a window shown without focus still polls at once", async () => {
   const p = page();
   watch(p);
