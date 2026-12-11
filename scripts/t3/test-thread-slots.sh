@@ -8,7 +8,7 @@ unset HIMMEL_T3_CHIEF_TITLES THREAD_SLOTS_LIST T3_SEND_PROJECT
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd -P)"
 SUT="$HERE/thread-slots.sh"
-T="$(mktemp -d "${TMPDIR:-/tmp}/thread-slots-test.XXXXXX")" || exit 1
+T="$(mktemp -d -t thread-slots-test.XXXXXX)" || exit 1
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
 ok() { PASS=$((PASS+1)); echo "ok   $1"; }
