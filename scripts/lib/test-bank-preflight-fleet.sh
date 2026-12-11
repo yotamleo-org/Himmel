@@ -918,5 +918,105 @@ check "(W1c) control: at cap 8 exactly 8 admitted" 8 "$wave_ok"
 check "(W1c) ... 3 refused at the cap" 3 "$wave_cap_refused"
 check "(W1c) ... 8 slots" 8 "$(count_resv "$wave_slots")"
 
+FRT="$REPO/scripts/handover/chief-kit/fleet-manifest.sh"
+F_PNAME="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)"; F_PNAME="${F_PNAME%/*}"; F_PNAME="${F_PNAME##*/}"
+printf '#!/bin/sh\necho x >> "%s/tl.calls"\n[ -z "${TL_RC:-}" ] || exit "$TL_RC"\ncat "$TL_FILE"\n' "$W" > "$W/tl-stub.sh"
+f_bucket() {
+  FB="$W/fb-$1/${4:-$F_PNAME}"; FM="$FB/chief.fleet.json"; FCHIEF="$FB/chief.md"; FN=0
+  mkdir -p "$FB"; : > "$FCHIEF"; : > "$FB/threads.ndjson"
+  bash "$FRT" control init "$FM" --target "$2" >/dev/null 2>&1
+  bash "$FRT" control set "$FM" --mode active --expect-gen 1 >/dev/null 2>&1 \
+    || { jq '.mode = "active"' "$FB/fleet-control.json" > "$FB/fc.tmp" && mv "$FB/fc.tmp" "$FB/fleet-control.json"; }
+  local i atts='{}'
+  for ((i=1; i<=$3; i++)); do
+    atts="$(jq -c --arg id "a$i" --arg d "$FB/n$i.md" '. + {($id): {attempt_id: $id, phase: "launched", doc: $d, initial_marker: ""}}' <<< "$atts")"
+  done
+  jq --argjson a "$atts" '.attempts = $a' "$FB/fleet-control.json" > "$FB/fc.tmp" && mv "$FB/fc.tmp" "$FB/fleet-control.json"
+}
+f_t3() {
+  FN=$((FN+1)); local d="$FB/HIMMEL-$((300+FN))-N$((300+FN))-worker.md"
+  printf -- '---\ndescription: f\n---\n' > "$d"; [ -z "${4:-}" ] || printf -- '%s\n' "$4" >> "$d"
+  jq -nc --arg d "$d" --arg t "$1" --arg l "N$((300+FN))" '{doc: $d, label: $l, lane: "t3"} + (if $t == "-" then {} else {t3_thread: $t} end)' >> "$FB/rows.ndjson"
+  [ "$1" = pending ] || jq -nc --arg id "$1" --arg st "$2" --arg pr "$3" --arg title "HIMMEL-$((300+FN)) w" \
+    '{threadId: $id, title: $title, state: $st, waitingOn: (if $st == "waiting" then "reply" else null end), latestRunId: "r", pullRequests: ($pr | tonumber), backgroundTasks: 0, createdAt: "2026-12-11T10:00:00Z"}' >> "$FB/threads.ndjson"
+}
+f_done() {
+  [ ! -s "$FB/rows.ndjson" ] || { jq --slurpfile r "$FB/rows.ndjson" '.workers += $r' "$FM" > "$FB/m.tmp" && mv "$FB/m.tmp" "$FM"; }
+  jq -s '{threads: .}' "$FB/threads.ndjson" > "$FB/tl.json"
+}
+f_ps() {
+  local i; local -a e=()
+  for ((i=1; i<=$2; i++)); do e+=("$((9100+i)):claude:--model claude-opus-5 -n HIMMEL-t$((2000+i))-worker load doc"); done
+  mk_ps_stub "$1" "${e[@]}"
+}
+f_line() {
+  local slots="$W/slots-f.$RANDOM"; mkdir -p "$slots"; : > "$W/err.log"; rm -f "$W/tl.calls"
+  run_pf "$slots" "$1" HIMMEL_FLEET_CAP=50 JIRA_PROJECT_KEY=HIMMEL THREAD_SLOTS_LIST="bash $W/tl-stub.sh" TL_FILE="$FB/tl.json" FLEET_LAUNCH_DOC="$FCHIEF" FLEET_LAUNCH_MANIFEST="$FM" "${@:2}" > "$W/f.out"
+  grep 'bank-preflight: FLEET ' "$W/err.log" | tail -n 1 | sed 's/^bank-preflight: //'
+}
+printf '{"policy":{"HIMMEL_FLEET_CAP":50}}\n' > "$HOME/.himmel/config.json"
+f_ps "$W/psf-7" 7; f_ps "$W/psf-10" 10; f_ps "$W/psf-12" 12
+
+PRE='FLEET native=7 claudex=0 openrouter=0 reserved=0'
+f_bucket slack 30 7; f_done
+got="$(f_line "$W/psf-7" TL_RC=3)"
+check "F-slack no T3 CLI reads t3=0 with a complete line" "$PRE t3=0 pending=0 ciwait=0 held=0 mode=active occupied=7/30 slack=23 total=7/30" "${got#bank-preflight: }"
+check "F-slack the verdict is PROCEED" PROCEED "$(cat "$W/f.out")"
+check "F-order the line ends in total=<t>/<cap>" 1 "$(printf '%s\n' "$got" | grep -c 'total=[0-9]*/30$')"
+
+f_bucket stale 30 7
+jq '.attempts.stale = {attempt_id: "stale", phase: "unknown", doc: "'"$FB"'/stale.md", initial_marker: ""}' "$FB/fleet-control.json" > "$FB/fc.tmp" && mv "$FB/fc.tmp" "$FB/fleet-control.json"
+f_done
+check "F-stale an unknown attempt holds its slot" "$PRE t3=0 pending=0 ciwait=0 held=0 mode=active occupied=8/30 slack=22 total=7/30" "$(f_line "$W/psf-7" TL_RC=3)"
+
+f_bucket total 30 7; f_done
+check "F-total the smaller term wins" "FLEET native=12 claudex=0 openrouter=0 reserved=0 t3=0 pending=0 ciwait=0 held=0 mode=active occupied=7/30 slack=18 total=12/30" "$(f_line "$W/psf-12" TL_RC=3)"
+
+f_bucket capbelow 60 10; f_done
+check "F-capbelow target above the policy cap" "FLEET native=10 claudex=0 openrouter=0 reserved=0 t3=0 pending=0 ciwait=0 held=0 mode=active occupied=10/60 slack=40 total=10/50" "$(f_line "$W/psf-10" TL_RC=3)"
+
+f_bucket t3 40 7
+f_t3 t1 running 0; f_t3 t2 running 0; f_t3 t3 running 0
+f_t3 c1 waiting 1 '- 10:00 READY 7 abc'; f_t3 c2 waiting 1 '- 10:00 READY 7 abc'
+f_t3 h1 blocked 0; f_t3 pending - 0
+f_done
+check "F-t3 running, ci-wait, held and pending rows" "$PRE t3=3 pending=1 ciwait=2 held=1 mode=active occupied=11/40 slack=29 total=11/40" "$(f_line "$W/psf-7")"
+
+f_bucket nt3 30 7 elsewhere; f_done
+check "F-no-t3 an off-project bucket reads t3=0" "$PRE t3=0 pending=0 ciwait=0 held=0 mode=active occupied=7/30 slack=23 total=7/30" "$(f_line "$W/psf-7")"
+
+f_bucket unread 30 7; f_done; printf '{}' > "$FB/tl.json"
+got="$(f_line "$W/psf-7")"
+check "F-t3-unread t3=? and a native-only total" "$PRE t3=?" "${got%% mode=*}"
+check "F-t3-unread no slot words" 0 "$(printf '%s\n' "$got" | grep -c 'pending=\|ciwait=\|held=\|occupied=\|slack=')"
+check "F-t3-unread total stays native" 1 "$(printf '%s\n' "$got" | grep -c 'total=7/30$')"
+
+f_bucket plain 30 7; f_done
+: > "$W/err.log"; rm -f "$W/tl.calls"
+run_pf "$W/slots-f.plain" "$W/psf-7" HIMMEL_FLEET_CAP=50 THREAD_SLOTS_LIST="bash $W/tl-stub.sh" TL_FILE="$FB/tl.json" > /dev/null
+check "F-nolocator the base line, byte for byte" "bank-preflight: FLEET native=7 claudex=0 openrouter=0 reserved=0 total=7/50" "$(grep 'bank-preflight: FLEET ' "$W/err.log" | tail -n 1)"
+check "F-nolocator makes no list call" "" "$(cat "$W/tl.calls" 2>/dev/null)"
+
+got="$(f_line "$W/psf-7" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_WORKER=HIMMEL-t9900-flaunch)"
+check "F-launch a launch-intent read prints the base line" "FLEET native=7 claudex=0 openrouter=0 reserved=0 total=7/30" "${got#bank-preflight: }"
+check "F-launch makes no list call" "" "$(cat "$W/tl.calls" 2>/dev/null)"
+
+mkdir -p "$W/fb-unmanaged/$F_PNAME"; FB="$W/fb-unmanaged/$F_PNAME"; FM=""; FCHIEF="$FB/chief.md"; : > "$FCHIEF"; printf '{"threads":[]}' > "$FB/tl.json"
+check "F-unmanaged T3 words, mode=unmanaged and slack from cap minus total" "$PRE t3=0 pending=0 ciwait=0 held=0 mode=unmanaged slack=43 total=7/50" "$(f_line "$W/psf-7")"
+
+f_bucket refused 30 7; f_done
+mkdir -p "$W/shim"; printf '#!/bin/sh\nif [ "$3" = resolve ]; then sleep 10; fi\nexec /usr/bin/python3 "$@"\n' > "$W/shim/python3"; chmod +x "$W/shim/python3"
+got="$(f_line "$W/psf-7" PATH="$W/shim:$PATH")"
+check "F-refused mode=? and no occupied or slack word" "$PRE" "${got%% t3=*}"
+check "F-refused the line keeps mode=? and ends in total=7/50" 1 "$(printf '%s\n' "$got" | grep -c 'mode=? total=7/50$')"
+check "F-refused no occupied or slack word" 0 "$(printf '%s\n' "$got" | grep -c 'occupied=\|slack=')"
+
+f_bucket paused 30 7; f_done
+bash "$FRT" control set "$FM" --mode paused --expect-gen 2 >/dev/null 2>&1
+got="$(f_line "$W/psf-7")"
+check "F-norefuse a paused family on a plain read is not refused" PROCEED "$(cat "$W/f.out")"
+check "F-norefuse the line says mode=paused" 1 "$(printf '%s\n' "$got" | grep -c 'mode=paused')"
+printf '{"policy":{"HIMMEL_FLEET_CAP":4}}\n' > "$HOME/.himmel/config.json"
+
 echo "--- $PASS passed, $FAIL failed ---"
 [ "$FAIL" -eq 0 ]
