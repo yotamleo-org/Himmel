@@ -132,7 +132,34 @@ detached() {
         [ "$#" -ge 20 ] || return 1
         shift 19; st="$1"
         case "$st" in ''|*[!0-9]*) return 1 ;; esac
-        [ "$st" -lt "$DEAD_START_MIN" ] || return 1
+        if [ "$st" -ge "$DEAD_START_MIN" ]; then
+            local q="$pid" ok=0 pr="${TMP_REAP_PROC:-/proc}"
+            hops=0
+            while [ "$hops" -lt 64 ]; do
+                s="$(cat "$pr/$q/stat" 2>/dev/null)" || return 1
+                s="${s##*) }"
+                set -f; set -- $s; set +f
+                [ "$#" -ge 2 ] || return 1
+                q="$2"
+                case "$q" in ''|0|1|*[!0-9]*) return 1 ;; esac
+                case " $LIVE_PIDS " in *" $q "*) return 1 ;; esac
+                [ -r "$pr/$q/status" ] || return 1
+                grep -q '^ChildSubreaper:[[:space:]]*1' "$pr/$q/status" 2>/dev/null && return 1
+                if [ -e "$pr/$q/cwd" ]; then
+                    s="$(cat "$pr/$q/stat" 2>/dev/null)" || return 1
+                    s="${s##*) }"
+                    set -f; set -- $s; set +f
+                    [ "$#" -ge 20 ] || return 1
+                    shift 19; st="$1"
+                    case "$st" in ''|*[!0-9]*) return 1 ;; esac
+                    [ "$st" -lt "$DEAD_START_MIN" ] || return 1
+                    ok=1; break
+                fi
+                hops=$((hops+1))
+            done
+            [ "$ok" = 1 ] || return 1
+            hops=0
+        fi
     fi
     while [ "$hops" -lt 64 ]; do
         case " $LIVE_PIDS " in *" $pid "*) return 1 ;; esac
