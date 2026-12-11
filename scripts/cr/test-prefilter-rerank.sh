@@ -661,20 +661,23 @@ sed 's/a nit \[f.sh:3\]/a nit [prefilter-demoted] [f.sh:3]/' "$WORK/active-in.md
 active_run() {
     am_dir="$1" am_mode="$2"; shift 2
     cp "$WORK/active-in.md" "$WORK/active.md"; rm -f "$WORK/active-shadow.jsonl"
-    HIMMEL_CR_PREFILTER_MODE="$am_mode" python3 "$SCORER" --backend stub --model-dir "$am_dir" \
+    am_env=(env "HIMMEL_CR_PREFILTER_MODE=$am_mode")
+    [ "$am_mode" != unset ] || am_env=(env -u HIMMEL_CR_PREFILTER_MODE)
+    "${am_env[@]}" python3 "$SCORER" --backend stub --model-dir "$am_dir" \
         --panel-markdown "$WORK/active.md" --output-jsonl "$WORK/active-out.jsonl" \
         --shadow-log "$WORK/active-shadow.jsonl" --head abc123 "$@" >/dev/null 2>&1
 }
-if active_run "$WORK/active-model" active --tag-in-place && cmp -s "$WORK/active.md" "$WORK/active-want.md" \
-    && [ "$(grep -c '"mode": "active"' "$WORK/active-shadow.jsonl")" = 3 ]; then
-    ok "active mode tags the demoted sug only and records mode=active"
-else
-    fail "active mode tags the demoted sug only and records mode=active"
-fi
-for am_case in "shadow:active-model:shadow" "unset:active-model:shadow" "junk:active-model:shadow" "active :active-model:shadow" "active:active-uncal:active"; do
+for am_m in active unset; do
+    if active_run "$WORK/active-model" "$am_m" --tag-in-place && cmp -s "$WORK/active.md" "$WORK/active-want.md" \
+        && [ "$(grep -c '"mode": "active"' "$WORK/active-shadow.jsonl")" = 3 ]; then
+        ok "$am_m mode tags the demoted sug only (never crit or imp) and records mode=active"
+    else
+        fail "$am_m mode tags the demoted sug only (never crit or imp) and records mode=active"
+    fi
+done
+for am_case in "shadow:active-model:shadow" "junk:active-model:shadow" "active :active-model:shadow" ":active-model:shadow" "active:active-uncal:active"; do
     IFS=: read -r am_m am_d am_want <<<"$am_case"
-    am_label="$am_m mode with $am_d"
-    [ "$am_m" != unset ] || am_m=""
+    am_label="'$am_m' mode with $am_d"
     if active_run "$WORK/$am_d" "$am_m" --tag-in-place && cmp -s "$WORK/active.md" "$WORK/active-in.md" \
         && [ "$(grep -c "\"mode\": \"$am_want\"" "$WORK/active-shadow.jsonl")" = 3 ]; then
         ok "no tag for $am_label"
@@ -682,6 +685,14 @@ for am_case in "shadow:active-model:shadow" "unset:active-model:shadow" "junk:ac
         fail "no tag for $am_label"
     fi
 done
+am_rc=0
+am_warn="$(HIMMEL_CR_PREFILTER_MODE=junk python3 "$SCORER" --backend stub --model-dir "$WORK/active-model" \
+    --panel-markdown "$WORK/active-in.md" --output-jsonl /dev/null 2>&1 >/dev/null)" || am_rc=$?
+if [ "$am_rc" -eq 0 ] && [ "$(printf '%s\n' "$am_warn" | grep -c 'unknown HIMMEL_CR_PREFILTER_MODE')" = 1 ]; then
+    ok "unknown mode warns once on stderr"
+else
+    fail "unknown mode warns once on stderr (rc=$am_rc): $am_warn"
+fi
 
 if (cd "$REPO_ROOT" && python3 -m unittest scripts/colab/test-colab-mcp-stdio.py >/dev/null 2>&1); then
     ok "companion suite scripts/colab/test-colab-mcp-stdio.py passes"
