@@ -75,16 +75,18 @@ build_tree() {
     old "$ROOT/claude-$(id -u)/j9002/corpus-b.jsonl" "$ROOT/claude-$(id -u)/j9002"
     old "$ROOT/mog-run.old/f" "$ROOT/mog-run.old" "$ROOT/unrelated-dir"
 }
-reap() { TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID="${TMP_REAP_UID:-99998}" bash "$SCRIPT" "$@" 2>&1; }
+tree() { local p; echo "$1"; for p in $(pgrep -P "$1"); do tree "$p"; done; }
+view() { local p; rm -rf "$T/view"; mkdir -p "$T/view"; for p in $(tree $$); do [ -d "/proc/$p" ] && ln -s "/proc/$p" "$T/view/$p"; done; echo "$T/view"; }
+reap() { TMP_REAP_PROC="${TMP_REAP_PROC:-$(view)}" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID="${TMP_REAP_UID:-99998}" bash "$SCRIPT" "$@" 2>&1; }
 
 build_tree
-( exec 3< "$CL/$HELD/scratchpad/notes.md"; exec sleep 120 ) &
-HOLD_PID=$!
+( exec 3< "$CL/$HELD/scratchpad/notes.md"; exec sleep 3600 ) &
+HOLD_PID=$!; D_PIDS="$D_PIDS $HOLD_PID"
 i=0; while [ "$i" -lt 50 ] && ! ls -l "/proc/$HOLD_PID/fd" 2>/dev/null | grep -q notes.md; do sleep 0.1; i=$((i+1)); done
 
 echo "== 1. dry-run changes nothing =="
 before="$(find "$ROOT" | sort)"
-out="$(reap)"; rc=$?
+out="$(TMP_REAP_PROC=/proc reap)"; rc=$?
 after="$(find "$ROOT" | sort)"
 check "dry-run rc 0" "$rc" 0
 check "dry-run leaves the tree identical" "$before" "$after"
@@ -94,7 +96,7 @@ contains "dry-run lists a KEEP row" "$out" "KEEP"
 
 echo "== 8. failed preserve -> no reap =="
 : > "$T/not-a-dir"
-out="$(TMP_REAP_UID=99998 TMP_REAP_ARCHIVE_ROOT="$T/not-a-dir/archive" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_SESSIONS_DIR="$SESS" bash "$SCRIPT" --apply 2>&1)"; rc=$?
+out="$(TMP_REAP_PROC="$(view)" TMP_REAP_UID=99998 TMP_REAP_ARCHIVE_ROOT="$T/not-a-dir/archive" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_SESSIONS_DIR="$SESS" bash "$SCRIPT" --apply 2>&1)"; rc=$?
 [ "$rc" -ne 0 ] && echo "ok - failed preserve exits non-zero" || { echo "FAIL - failed preserve rc=$rc"; fails=$((fails+1)); }
 exists "dead session dir survives a failed preserve" "$CL/$DEAD"
 exists "old judge dir survives a failed preserve" "$ROOT/claude-$(id -u)/j9002"
@@ -248,6 +250,28 @@ out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
 check "orphan with unknown start time: --apply rc 2" "$rc" 2
 rm -rf "$FP/500" "$SESS/dead.json"
 
+echo "== 10b. non-dumpable child of a dumpable pre-session helper (1Password-BrowserSupport under chrome) =="
+rm -rf "$FP"; mkdir -p "$FP/1" "$FP/10" "$FP/20" "$FP/30"
+fst 1 systemd 0 1 > "$FP/1/stat"
+fst 10 systemd 1 100 > "$FP/10/stat"
+fst 20 chrome 10 500 > "$FP/20/stat"; ln -s "$T" "$FP/20/cwd"; printf 'Name:\tchrome\n' > "$FP/20/status"
+fst 30 1Password-BrowserSupport 20 3000 > "$FP/30/stat"
+b12587() { build_tree; printf '{"pid":999999,"sessionId":"%s","procStart":"2000"}\n' "$DEAD" > "$SESS/dead.json"; }
+b12587
+out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
+check "non-dumpable child of a dumpable pre-session: --apply rc 0" "$rc" 0
+contains "that child is counted detached" "$out" "same-uid non-dumpable"
+absent "that child: dead session dir reaped" "$CL/$DEAD"
+rm -rf "$FP/20"; fst 30 orphan 10 3000 > "$FP/30/stat"; b12587
+out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
+check "post-session orphan of non-dumpable systemd: --apply rc 2" "$rc" 2
+exists "systemd orphan reaps nothing" "$ROOT/mog-run.old"
+mkdir -p "$FP/20"; ln -s "$T" "$FP/20/cwd"; printf 'Name:\tsup\n' > "$FP/20/status"
+fst 20 sup "$$" 500 > "$FP/20/stat"; fst 30 orphan 20 3000 > "$FP/30/stat"; b12587
+out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
+check "dumpable pre-session ancestor under a live session: --apply rc 2" "$rc" 2
+rm -rf "$FP" "$SESS/dead.json"
+
 echo "== 11. FAMILIES does not glob against the caller's cwd =="
 build_tree; CWD="$T/cwd"; mkdir -p "$CWD"; : > "$CWD/mog-run.zzz"; : > "$CWD/himmel-fixture.zzz"
 out="$(cd "$CWD" && reap --apply)"; rc=$?
@@ -304,7 +328,7 @@ check "malformed --session rc 2" "$rc" 2
 echo "== 13. judge holder: .holder = '<pid> <starttime>' =="
 JD="$ROOT/claude-$(id -u)"
 holder() { printf '%s\n' "$2" > "$1/.holder"; }
-sleep 600 & HOLD_PID=$!
+sleep 3600 & HOLD_PID=$!; D_PIDS="$D_PIDS $HOLD_PID"
 build_tree
 mkdir -p "$JD/j9101" "$JD/j9102" "$JD/j9103" "$JD/j9104" "$JD/j9105" "$JD/j9106"
 : > "$JD/j9101/f"; holder "$JD/j9101" "$$ $(pstart $$)"; old "$JD/j9101"
@@ -337,7 +361,7 @@ build_tree
 mkdir -p "$JD/j9401" "$JD/j9402" "$JD/j9403" "$JD/j9404"
 for n in 9401 9402 9403 9404; do : > "$JD/j$n/f"; holder "$JD/j$n" "$$ $(pstart $$)"; done
 : > "$JD/j9401/.verdict-written"; : > "$ROOT/marker-target"; ln -s "$ROOT/marker-target" "$JD/j9403/.verdict-written"
-: > "$JD/j9404/.verdict-written"; ( cd "$JD/j9404" && exec sleep 300 ) & CWD_PID=$!
+: > "$JD/j9404/.verdict-written"; ( cd "$JD/j9404" && exec sleep 3600 ) & CWD_PID=$!; D_PIDS="$D_PIDS $CWD_PID"
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ "$(readlink "/proc/$CWD_PID/cwd" 2>/dev/null)" = "$JD/j9404" ] && break; sleep 0.1; done
 out="$(reap --apply --judge 9401)"; check "15. scoped rc 0" "$?" 0
 absent "15. live holder + verdict marker: dir reaped (scoped)" "$JD/j9401"
@@ -379,7 +403,7 @@ d="$(jd 9201 B 2>/dev/null)"; rc=$?; check "14. suffix outside [a-z] refused" "$
 d="$(jd 9201 ab 2>/dev/null)"; rc=$?; check "14. multi-char suffix refused" "$rc" 2
 d="$(jd 2>/dev/null)"; rc=$?; check "14. no PR refused" "$rc" 2
 rm -rf "$JD"; build_tree; chmod 700 "$JD"
-sleep 300 & OTHER=$!
+sleep 3600 & OTHER=$!; D_PIDS="$D_PIDS $OTHER"
 mkdir -p "$JD/j9301"; echo "$OTHER $(pstart "$OTHER")" > "$JD/j9301/.holder"
 d="$(jd 9301 2>/dev/null)"; rc=$?; check "14. a live other holder is not overwritten" "$rc" 1; check "14. ... and prints no dir" "$d" ""
 check "14. ... holder file untouched" "$(cat "$JD/j9301/.holder")" "$OTHER $(pstart "$OTHER")"
@@ -441,8 +465,8 @@ mkdir -p "$DK/session.live/fix-old" "$DK/session.live/fix-new" "$DK/session.idle
 printf 'x\n' > "$DK/session.live/fix-old/f"; printf 'x\n' > "$DK/session.live/fix-new/f"
 find "$DK" -mindepth 1 -exec touch -t "$OLD" {} +
 touch "$DK/run.new/f" "$DK/session.live/fix-new/f"
-( exec 3< "$DK/run.held/f"; exec sleep 120 ) & HELD_D=$!; D_PIDS="$D_PIDS $HELD_D"
-bash -c 'sleep 120; :' _ "$DK/run.argv" & ARGV_D=$!; D_PIDS="$D_PIDS $ARGV_D"
+( exec 3< "$DK/run.held/f"; exec sleep 3600 ) & HELD_D=$!; D_PIDS="$D_PIDS $HELD_D"
+bash -c 'sleep 3600; :' _ "$DK/run.argv" & ARGV_D=$!; D_PIDS="$D_PIDS $ARGV_D"
 i=0; while [ "$i" -lt 50 ]; do case "$(tr '\0' '\n' < "/proc/$ARGV_D/cmdline" 2>/dev/null)" in *"$DK/run.argv"*) break ;; esac; sleep 0.1; i=$((i+1)); done
 i=0; while [ "$i" -lt 50 ]; do fds="$(ls -l "/proc/$HELD_D/fd" 2>/dev/null)"; case "$fds" in *"$DK/run.held/f"*) break ;; esac; sleep 0.1; i=$((i+1)); done
 DBIN="$T/disk-bin"; mkdir -p "$DBIN"
@@ -463,7 +487,7 @@ ln -s "$DK" "$T/disklink"
 aout="$(HIMMEL_TMP_ROOT="$T/disklink" dreap)"
 contains "16. a root given through a symlink still keeps a run dir a live process holds open" "$aout" "KEEP temp-root $DK/run.held (process"
 mkdir -p "$DK/run.aliasarg" "$DK/session.aliascron"; old "$DK/run.aliasarg" "$DK/session.aliascron"
-bash -c 'sleep 120; :' _ "$T/disklink/run.aliasarg" & ALIAS_D=$!; D_PIDS="$D_PIDS $ALIAS_D"
+bash -c 'sleep 3600; :' _ "$T/disklink/run.aliasarg" & ALIAS_D=$!; D_PIDS="$D_PIDS $ALIAS_D"
 printf '#!/bin/sh\n[ "$1" = -l ] && echo "0 4 * * * TMPDIR=%s/session.aliascron runner"\n' "$T/disklink" > "$DBIN/crontab.alias"; chmod +x "$DBIN/crontab.alias"
 i=0; while [ "$i" -lt 50 ]; do case "$(tr '\0' '\n' < "/proc/$ALIAS_D/cmdline" 2>/dev/null)" in *"$T/disklink/run.aliasarg"*) break ;; esac; sleep 0.1; i=$((i+1)); done
 aout="$(HIMMEL_TMP_ROOT="$T/disklink" TMP_REAP_CRONTAB="$DBIN/crontab.alias" TMP_REAP_ATQ="$DBIN/atq" TMP_REAP_AT="$DBIN/at" reap)"
@@ -495,7 +519,7 @@ out="$(dreap)"
 check "16. an unreadable at queue lists no idle session dir whole" "$(printf '%s\n' "$out" | grep -c "^REAP temp-root $DK/session\.[a-z]* (")" 0
 mv "$DBIN/atq.ok" "$DBIN/atq"
 contains "16. ... while a readable queue lists the unnamed one (control)" "$(dreap)" "REAP temp-root $DK/session.free ("
-out="$(TMP_REAP_CRONTAB="$DBIN/crontab" TMP_REAP_ATQ="$DBIN/atq" TMP_REAP_AT="$DBIN/at" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID=99998 bash "$SCRIPT" --session "$LIVE" 2>&1)"
+out="$(TMP_REAP_CRONTAB="$DBIN/crontab" TMP_REAP_ATQ="$DBIN/atq" TMP_REAP_AT="$DBIN/at" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID=99998 TMP_REAP_PROC="$(view)" bash "$SCRIPT" --session "$LIVE" 2>&1)"
 check "16. a scoped run never touches the disk root" "$(printf '%s\n' "$out" | grep -c 'temp-root')" 0
 printf '#!/bin/sh\necho "crontab: cannot read the spool" >&2\nexit 1\n' > "$DBIN/crontab"
 check "16. an unreadable crontab lists no idle session dir whole" "$(dreap | grep -c "^REAP temp-root $DK/session\.[a-z]* (")" 0
@@ -508,7 +532,7 @@ fi
 chmod 755 "$DK/session.free/locked"
 DJ="$DK/claude-$(id -u)"; mkdir -p "$DJ/j9701" "$DJ/j9702" "$DJ/j9703"
 : > "$DJ/j9701/f"; printf '%s\n' "999999 5" > "$DJ/j9701/.holder"
-: > "$DJ/j9702/f"; sleep 300 & JH_D=$!; D_PIDS="$D_PIDS $JH_D"; [ "$(pstart "$JH_D")" -gt 0 ] 2>/dev/null || { echo "FATAL: the live holder has no start time"; exit 1; }; printf '%s\n' "$JH_D $(pstart "$JH_D")" > "$DJ/j9702/.holder"
+: > "$DJ/j9702/f"; sleep 3600 & JH_D=$!; D_PIDS="$D_PIDS $JH_D"; [ "$(pstart "$JH_D")" -gt 0 ] 2>/dev/null || { echo "FATAL: the live holder has no start time"; exit 1; }; printf '%s\n' "$JH_D $(pstart "$JH_D")" > "$DJ/j9702/.holder"
 : > "$DJ/j9703/f"; printf '%s\n' "999999 5" > "$DJ/j9703/.holder"
 old "$DJ/j9701" "$DJ/j9702"
 out="$(dreap --apply)"
@@ -528,7 +552,7 @@ for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_P
 
 mkdir -p "$DJ/t3-dead-0000000000000001" "$DJ/t3-live-0000000000000002" "$DJ/t3-rel-0000000000000003"
 : > "$DJ/t3-dead-0000000000000001/ev.md"; printf '%s\n' "999999 5" > "$DJ/t3-dead-0000000000000001/.holder"
-sleep 300 & T3_LIVE=$!; D_PIDS="$D_PIDS $T3_LIVE"
+sleep 3600 & T3_LIVE=$!; D_PIDS="$D_PIDS $T3_LIVE"
 : > "$DJ/t3-live-0000000000000002/ev.md"; printf '%s\n' "$T3_LIVE $(pstart "$T3_LIVE")" > "$DJ/t3-live-0000000000000002/.holder"
 : > "$DJ/t3-rel-0000000000000003/ev.md"; printf '%s\n' "$T3_LIVE $(pstart "$T3_LIVE")" > "$DJ/t3-rel-0000000000000003/.holder"; : > "$DJ/t3-rel-0000000000000003/.verdict-written"
 dreap --apply >/dev/null
@@ -540,7 +564,7 @@ for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_P
 envproc() {
     local want="$1" pid i=0
     shift
-    ( cd / && exec env "$@" sleep 120 ) &
+    ( cd / && exec env "$@" sleep 3600 ) &
     pid=$!; D_PIDS="$D_PIDS $pid"
     while [ "$i" -lt 50 ]; do
         case "$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null)" in *"$want"*) break ;; esac

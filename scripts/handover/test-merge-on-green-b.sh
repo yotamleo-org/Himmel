@@ -1747,7 +1747,16 @@ bp_setup() {
     $g -C "$a" add marketplace VERSION && { [ ! -f "$a/scripts/check-plugin-drift.sh" ] || $g -C "$a" add scripts/check-plugin-drift.sh; } \
         && $g -C "$a" commit -qm pr || return 1
     MOG_SETUP_SHA="$($g -C "$a" rev-parse HEAD)"
-    if [ "${MOG_BUMP_NOPULL:-0}" != 1 ]; then $g -C "$a" push -q origin HEAD:refs/pull/77/head || return 1; fi
+    MOG_SETUP_BASE="$b0"
+    if [ "${MOG_BUMP_NOPULL:-0}" != 1 ]; then
+        if [ "${MOG_BUMP_STALE:-0}" = 1 ]; then $g -C "$a" push -q origin "$b0:refs/pull/77/head" || return 1
+        else $g -C "$a" push -q origin HEAD:refs/pull/77/head || return 1; fi
+    fi
+    case "${MOG_BUMP_BRANCH:-}" in
+        match) $g -C "$a" push -q origin HEAD:refs/heads/feat/stub-head || return 1 ;;
+        other) $g -C "$a" commit -q --allow-empty -m branch-ahead && $g -C "$a" push -q origin HEAD:refs/heads/feat/stub-head \
+                   && $g -C "$a" reset -q --hard "$MOG_SETUP_SHA" || return 1 ;;
+    esac
     if [ "${MOG_BUMP_MOVED:-0}" = 1 ]; then
         $g -C "$a" commit -q --allow-empty -m moved && $g -C "$a" push -q -f origin HEAD:refs/pull/77/head || return 1
     fi
@@ -1810,6 +1819,31 @@ MOG_BUMP_MOVED=1 MOG_BUMP_REL=1 MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V2" \
     bp_run 23 "5188-e: fetched PR head differs from the certified head → exit 23"
 assert_audit_has "5188-e: audited as a plugin-bump refusal" "REFUSED reason=plugin-bump"
 assert_audit_has "5188-e: audited as a head-moved refusal" "phase=head-moved"
+bp_no_refs() { if [ -z "$(git -C "$LAST_TMP" for-each-ref refs/himmel-mog-bump/)" ]; then pass; else fail "$1 (a refs/himmel-mog-bump/ ref was left)"; fi; }
+MOG_BUMP_STALE=1 MOG_BUMP_BRANCH=match MOG_BUMP_PR="$BP_V1" \
+    bp_run 0 "12571-a: stale pull ref, branch at the certified head → merged"
+assert_audit_has "12571-a: PLUGIN-BUMP ok carries the branch source" "PLUGIN-BUMP ok"
+assert_audit_has "12571-a: the audit names the stale sha" "head_ref=branch pull=$MOG_SETUP_BASE"
+assert_merge_has "12571-a: the merge pins the certified head" "--match-head-commit $MOG_SETUP_SHA"
+bp_no_refs "12571-a: no bump ref left"
+MOG_BUMP_STALE=1 MOG_BUMP_BRANCH=other MOG_BUMP_PR="$BP_V1" \
+    bp_run 23 "12571-b: stale pull ref, branch elsewhere → exit 23"
+assert_audit_has "12571-b: audited as a branch mismatch" "fallback=branch-mismatch"
+bp_no_refs "12571-b: no bump ref left"
+no_merge_call "12571-b: no merge call"
+MOG_ANCHOR_URL=https://github.com/other/repo.git MOG_BUMP_STALE=1 MOG_BUMP_BRANCH=match MOG_BUMP_PR="$BP_V1" \
+    bp_run 23 "12571-c: stale pull ref, the anchor origin is another repo → exit 23"
+assert_audit_has "12571-c: audited as another repo" "fallback=other-repo"
+no_merge_call "12571-c: no merge call"
+MOG_BUMP_NOPULL=1 MOG_BUMP_BRANCH=match MOG_BUMP_PR="$BP_V1" \
+    bp_run 23 "12571-d: no pull ref, a matching branch → still exit 23"
+assert_audit_has "12571-d: audited as a fetch failure" "phase=fetch"
+assert_audit_lacks "12571-d: no fallback is attempted" "head_ref="
+no_merge_call "12571-d: no merge call"
+MOG_BUMP_STALE=1 MOG_BUMP_BRANCH=match \
+    bp_run 23 "12571-e: the recheck judges the certified head's unbumped plugin edit"
+assert_audit_has "12571-e: the checker refused the PR head" "phase=check"
+no_merge_call "12571-e: no merge call"
 STUB_PR_FILES_JSON='[{"filename":"README.md"}]' MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
     bp_run 0 "5188-f: no plugin file in the PR → merged, gate skipped"
 BP_BIG=$(jq -nc '[range(3000) | {filename: ("docs/f\(.).md")}]')

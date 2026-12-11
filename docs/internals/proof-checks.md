@@ -65,3 +65,12 @@ the owner only: `<KEY>-<row>-<day>-<blob>-PASS|FAIL|expired.log` for a reported 
 ## Shipped checks
 
 None. One-shot historical ticket proofs are executed directly into state-repo audit artifacts rather than checked into `scripts/proof/checks/`; that directory is reserved for temporary proofs that wait on a future event (Decision 1939).
+
+## Evidence recordings as proof
+
+A ticket whose PR carries a before/after recording needs no check file for the row "the evidence
+driver holds at the merge commit". After the merge, `scripts/evidence/prove.sh --bundle <dir>`
+re-records the After side at the merge commit and writes a proof artifact. It writes no ledger
+row, and the runner leaves the rows of a ticket with no check file untouched. Close the row only
+on an artifact ending in `VERDICT CLOSE`, through `owe.sh close --proof-result PASS
+--proof-artifact <path>` or a proof worker's WRAPPED tail. See [PR evidence recordings](pr-evidence.md).
