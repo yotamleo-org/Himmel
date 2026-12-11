@@ -61,6 +61,7 @@ enq --pr 1 --head "$T3_HEAD"
 enq --pr 1 --head "$T3_HEAD"
 enq --pr 2 --head "$DOC_HEAD" --force
 check "enqueue dedups a head and keeps a forced one" rows 2
+check "queue rows carry the ledger envelope" jq -es 'all(.v == 1 and .ts and .host and .source == "t3-batch" and .kind == "t3-queue")' "$QUEUE" >/dev/null
 git -C "$REPO" update-ref refs/remotes/origin/main "$DOC_HEAD"
 commit empty
 enq --pr 3 --head "$(head_sha)"

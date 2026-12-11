@@ -71,8 +71,8 @@ cmd_enqueue() {
     if jq -e --arg h "$full" --arg p "$platform" 'select(.head == $h and .platform == $p)' "$QUEUE" >/dev/null 2>&1; then
         say "enqueue: $full already queued for $platform"
     else
-        jq -nc --argjson pr "$pr" --arg head "$full" --arg ticket "$ticket" --arg platform "$platform" --arg repo "$repo" --arg at "$(now_iso)" \
-            '{pr:$pr,head:$head,ticket:$ticket,platform:$platform,repo:$repo,queued_at:$at}' >>"$QUEUE"
+        jq -nc --argjson pr "$pr" --arg head "$full" --arg ticket "$ticket" --arg platform "$platform" --arg repo "$repo" --arg at "$(now_iso)" --arg host "$(uname -n)" \
+            '{v:1,ts:$at,host:$host,source:"t3-batch",kind:"t3-queue",pr:$pr,head:$head,ticket:$ticket,platform:$platform,repo:$repo,queued_at:$at}' >>"$QUEUE"
         say "queued $full (PR $pr, $platform)"
     fi
     queue_unlock
