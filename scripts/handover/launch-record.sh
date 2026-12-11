@@ -32,6 +32,10 @@ if [ "${#pos[@]}" -lt 4 ] || [ "${#pos[@]}" -gt 8 ]; then
 fi
 name="${pos[0]}" profile="${pos[1]}" lane="${pos[2]}" role="${pos[3]}"
 sid="${pos[4]:-}" model="${pos[5]:-default}" route_id="${pos[6]:-}" asked_effort="${pos[7]:-}"
+case "${BASH_SOURCE[0]}" in */*) _lr_dir="${BASH_SOURCE[0]%/*}" ;; *) _lr_dir=. ;; esac
+# shellcheck source=scripts/lib/t3-thread-id.sh
+# shellcheck disable=SC1091
+. "$_lr_dir/../lib/t3-thread-id.sh" 2>/dev/null || t3_thread_id_ok() { return 1; }
 
 bad=""
 [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$ ]] || bad="name"
@@ -41,7 +45,7 @@ case "$lane" in native|claudex|codex|openrouter|cloud|t3|antigravity-t3|codex-t3
 if [ -n "$sid" ]; then
     if [[ "$sid" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
         :
-    elif [[ "$sid" =~ ^t3:[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$ ]] && [[ "$sid" != *..* ]]; then
+    elif [[ "$sid" == t3:* ]] && t3_thread_id_ok "${sid#t3:}"; then
         :
     else
         bad="session_id"
