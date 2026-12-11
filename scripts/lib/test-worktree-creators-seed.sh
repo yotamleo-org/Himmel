@@ -18,6 +18,7 @@ seeded scripts/eval/lane-quality/run.sh
 seeded scripts/eval/graphify-ab/run.sh
 no-session scripts/ci/knockout-gate.sh
 no-session scripts/cr/impacted-suites.sh
+no-session scripts/evidence/drivers/himmel/10667.sh
 no-session scripts/graphify/graph-cadence.sh
 no-session scripts/eval/guard-corpus/diff
 no-session scripts/eval/lane-quality/prune-history.sh
