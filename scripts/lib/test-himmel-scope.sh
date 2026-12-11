@@ -6,6 +6,8 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 REPO=$(cd "$HERE/../.." && pwd -P)
 LIB=$HERE/himmel-scope.sh
+# shellcheck source=/dev/null
+. "$HERE/timeout-bin.sh"
 SHELLS=${SCOPE_SH:-"sh dash"}
 
 PASS=0
@@ -192,7 +194,11 @@ check_verbs() {
     expect "L2[$shell] primary-hooked env default" 0 "$(env HOME="$HOMEDIR" HIMMEL_REPO="$PRIMARY" "$shell" "$LIB" primary-hooked >/dev/null 2>&1; echo $?)"
     expect "L2[$shell] primary-hooked no settings" 1 "$(env HOME="$HOMEDIR" "$shell" "$LIB" primary-hooked "$FOREIGN" >/dev/null 2>&1; echo $?)"
     expect "L2[$shell] primary-hooked deny-only settings" 1 "$(env HOME="$HOMEDIR" "$shell" "$LIB" primary-hooked "$DENY" >/dev/null 2>&1; echo $?)"
-    expect "L2[$shell] primary-hooked FIFO settings" 1 "$(timeout 5 env HOME="$HOMEDIR" "$shell" "$LIB" primary-hooked "$FIFO" >/dev/null 2>&1; echo $?)"
+    if [ -n "$_TIMEOUT_BIN" ]; then
+      expect "L2[$shell] primary-hooked FIFO settings" 1 "$("$_TIMEOUT_BIN" 5 env HOME="$HOMEDIR" "$shell" "$LIB" primary-hooked "$FIFO" >/dev/null 2>&1; echo $?)"
+    else
+      echo "SKIP L2[$shell] primary-hooked FIFO settings: no timeout binary"
+    fi
     expect "L2[$shell] primary-hooked relative" 1 "$(env HOME="$HOMEDIR" "$shell" "$LIB" primary-hooked rel >/dev/null 2>&1; echo $?)"
     expect "L2[$shell] primary-hooked unset" 1 "$(env HOME="$HOMEDIR" HIMMEL_REPO= "$shell" "$LIB" primary-hooked >/dev/null 2>&1; echo $?)"
     expect "L2[$shell] guard-skip has no kinds yet" 1 "$(env HOME="$HOMEDIR" "$shell" "$LIB" guard-skip project x.sh >/dev/null 2>&1; echo $?)"
