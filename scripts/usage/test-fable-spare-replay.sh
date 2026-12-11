@@ -49,7 +49,8 @@ out="$(sum_of)"
 check 'adjacent yes hours are one episode' '17 1' "$(part "$out" yes_hours) $(part "$out" episodes)"
 
 gen A:0:100 A:0:140 B:0:100 B:0:140
-check '4 episodes report not enough data' 'not enough data' "$(part "$(sum_of)" verdict)"
+out="$(sum_of)"
+check '4 episodes report not enough data' '4 not enough data' "$(part "$out" episodes) $(part "$out" verdict)"
 gen A:0:100 A:1:100 A:2:100 A:3:100 A:4:100 A:5:100
 out="$(sum_of)"
 check '6 episodes on one login report not enough data' '6 1 not enough data' \

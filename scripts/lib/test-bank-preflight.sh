@@ -1191,7 +1191,37 @@ STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H))
 )
 check "spare: a cache rewritten mid-run does not mix its fields into the ledger row" \
   "40 $(iso $((real+72*H))) 5" "$(command jq -r '"\(.seven_day) \(.seven_day_reset) \(.fable_used)"' "$W/normal.jsonl")"
+check "spare: ... and the rewrite did happen" "$(iso $((real+96*H)))" "$(command jq -r .seven_day.resets_at "$W/sc.json")"
 rm -f "$W/normal.jsonl"
+A=deadbeefdeadbeef STAMP=$real spare_cache 11 $((real+72*H)) 5 $((real+48*H)); cp "$W/sc.json" "$W/sc-other.json"
+STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H)); cp "$W/sc.json" "$W/sc-next.json"; cp "$W/sc-other.json" "$W/sc.json"
+raced="$(
+  export W
+  # shellcheck disable=SC2329
+  jq() {
+    command jq "$@"; local rc=$?
+    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.json" ;; esac
+    return "$rc"
+  }
+  export -f jq
+  normal
+)"
+check "spare: another login's reading followed by this login's cache is BANK-UNKNOWN" BANK-UNKNOWN "$raced"
+rm -f "$W/normal.jsonl"
+A=deadbeefdeadbeef spare_cache 11 $((T+72*H)) 0 $((T+72*H)); cp "$W/sc.json" "$W/sc-other.json"
+spare_ledger; spare_cache 40 $((T+72*H)) 0 $((T+72*H))
+raced="$(
+  export W
+  # shellcheck disable=SC2329
+  jq() {
+    command jq "$@"; local rc=$?
+    case "$*" in *'then .account else empty'*) cp "$W/sc-other.json" "$W/sc.json" ;; esac
+    return "$rc"
+  }
+  export -f jq
+  in_use
+)"
+check "spare: another login's cache written after the account check reads unknown" "${UNKNOWN}account" "$raced"
 A=deadbeefdeadbeef STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H)); normal >/dev/null
 check "spare: a mismatched cache writes account=? and no reset" "? " "$(jq -r '"\(.account) \(.seven_day_reset)"' "$W/normal.jsonl")"
 

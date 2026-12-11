@@ -106,12 +106,12 @@ _spare_window() {
 }
 
 _spare_in_use() {
-  local now="$1" account stamp fh sd sd_at fu fu_at sd_h fu_h samples rate span fu_rate left fu_left binding=weekly reset verdict=no
+  local now="$1" account cached stamp fh sd sd_at fu fu_at sd_h fu_h samples rate span fu_rate left fu_left binding=weekly reset verdict=no
   [ -f "$CACHE" ] || { _spare_unknown missing; return; }
   jq -e 'type == "object"' "$CACHE" >/dev/null 2>&1 || { _spare_unknown malformed; return; }
   usage_cache_account_mismatch "$CACHE" && { _spare_unknown account; return; }
   {
-    IFS= read -r stamp; IFS= read -r fh; IFS= read -r sd; IFS= read -r sd_at; IFS= read -r fu; IFS= read -r fu_at
+    IFS= read -r stamp; IFS= read -r fh; IFS= read -r sd; IFS= read -r sd_at; IFS= read -r fu; IFS= read -r fu_at; IFS= read -r cached
   } < <(jq -r '
     def one: if . == null then "" elif type == "number" then tostring
              elif type == "string" and test("\\A[0-9.]+\\z") then . else "!" end;
@@ -119,7 +119,9 @@ _spare_in_use() {
     ([.model_scoped[]? | objects | select(.display_name == "Fable")][0] // {}) as $f |
     (.primaries_refreshed_at | one), (.five_hour.utilization? | one),
     (.seven_day.utilization? | one), (.seven_day.resets_at? | at),
-    ($f.utilization | one), ($f.resets_at | at)' "$CACHE" 2>/dev/null)
+    ($f.utilization | one), ($f.resets_at | at), (.account | strings)' "$CACHE" 2>/dev/null)
+  account=$(current_account_hash)
+  [ "$cached" = "$account" ] || { _spare_unknown account; return; }
   is_int "$stamp" && [ "${#stamp}" -le 15 ] || { _spare_unknown stale; return; }
   if [ $((now - 10#$stamp)) -lt 0 ] || [ $((now - 10#$stamp)) -gt "$MAX_AGE" ]; then _spare_unknown stale; return; fi
   is_num "$sd" || { _spare_unknown malformed; return; }
@@ -129,7 +131,6 @@ _spare_in_use() {
   sd_h=$(reset_hours "$sd_at" "$now"); fu_h=$(reset_hours "$fu_at" "$now")
   [ "$sd_h" != '?' ] && [ "$fu_h" != '?' ] || { _spare_unknown reset; return; }
 
-  account=$(current_account_hash)
   samples=$(login_samples "$LEDGER" "$account" $((now - 86400)) fable_used)
   read -r rate span < <(printf '%s\n' "$samples" | _spare_window "$sd" "$sd_h" "$now" 2)
   read -r fu_rate _ < <(printf '%s\n' "$samples" | _spare_window "$fu" "$fu_h" "$now" 3)
@@ -1018,7 +1019,9 @@ _id_lib="$REPO/scripts/lib/usage-cache-identity.sh"
 if [ -z "${CLAUDE_ACCOUNT_CONFIG:-}" ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ -r "$CLAUDE_CONFIG_DIR/.claude.json" ]; then
   CLAUDE_ACCOUNT_CONFIG="$CLAUDE_CONFIG_DIR/.claude.json"
 fi
-usage_cache_account_mismatch "$CACHE" && { echo "bank-preflight: usage cache account does not match the current session" >&2; emit BANK-UNKNOWN; }
+if usage_cache_account_mismatch "$CACHE" || [ "$_read_account" != "$(current_account_hash)" ]; then
+  echo "bank-preflight: usage cache account does not match the current session" >&2; emit BANK-UNKNOWN
+fi
 _row_account="${_read_account:-?}"; _row_sd_reset="${_read_sd_reset:-}"
 _row_fable_used="${_read_fable_used:-}"; _row_fable_reset="${_read_fable_reset:-}"
 

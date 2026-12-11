@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
+unset CADENCE_USAGE_MAX_AGE
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="$HERE/usage-left.sh"
 W="$(mktemp -d -t usage-left.XXXXXX)" || exit 1

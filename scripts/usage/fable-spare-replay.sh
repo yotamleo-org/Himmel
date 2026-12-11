@@ -28,12 +28,13 @@ case "$points" in ''|*[!0-9]*) usage ;; esac
 from_epoch="$(jq -rn --arg t "$from" '$t | fromdateiso8601' 2>/dev/null)" || usage
 to_epoch="$(jq -rn --arg t "$to" '$t | fromdateiso8601' 2>/dev/null)" || usage
 
+export CADENCE_USAGE_MAX_AGE=600
 work="$(tmpdir)" || exit 1
 trap 'rm -rf "$work"' EXIT
 
 while IFS= read -r account; do
     login_samples "$ledger" "$account" $((from_epoch - 86400)) seven_day_reset,five_hour,fable_used,fable_reset \
-        > "$work/$account.samples"
+        > "$work/$account.samples" || { echo "fable-spare-replay: cannot read the ledger samples" >&2; exit 1; }
 done < <(jq -Rr 'fromjson? | objects | .account // empty | strings | select(test("\\A[0-9a-f]{16}\\z"))' "$ledger" | sort -u)
 
 python3 -I - "$HERE/../lib/usage-preflight.sh" "$work" "$from_epoch" "$to_epoch" "$cap" "$points" <<'PY'
