@@ -970,6 +970,73 @@ if grepq "$out" -F 'WARN C65-branch-protection' && ! grepq "$out" -F 'FAIL C65-b
 echo "== C65: jq missing -> WARN naming the gates that then exit 0 =="
 out="$(c65_run C65_PROT=1 HIMMEL_DOCTOR_JQ="$c65_t/no-jq")"
 if grepq "$out" -F 'WARN C65-gate-deps' && grepq "$out" -F 'template-version'; then pass "C65 no jq -> WARN"; else fail "C65 no jq -> $(printf '%s' "$out" | grep C65-gate)"; fi
+
+echo "== C65: adopt on a host with no uv/pipx/pip -> native gates -> WARN naming the remedy, not FAIL =="
+c65_repo
+: > "$c65_t/r/.pre-commit-config.yaml"
+mkdir -p "$c65_t/nopy"
+for t in bash env git grep sed awk cat cp mv rm mkdir chmod dirname basename mktemp readlink find sort head cut tr uname date wc ln jq node sha256sum shasum; do
+    p="$(command -v "$t")" && ln -sf "$p" "$c65_t/nopy/$t"
+done
+printf '%s\n' '#!/bin/sh' 'echo "No module named pip" >&2' 'exit 1' > "$c65_t/nopy/python3"; chmod +x "$c65_t/nopy/python3"
+adopt_out="$(env -u HIMMEL_PROVENANCE_DIR -u CLAUDE_CONFIG_DIR HOME="$c65_t/home" PATH="$c65_t/nopy" bash "$(dirname "$DOC")/adopt.sh" --profile core --scope user --target "$c65_t/r" --only-hooks 2>&1)"
+if grepq "$adopt_out" -F 'placed (native'; then pass "C65 no-installer adopt places native gates"; else fail "C65 no-installer adopt -> $adopt_out"; fi
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -E 'WARN C65-git-hooks.*native.*pre-commit, commit-msg, pre-push' && grepq "$out" -F 'astral.sh/uv' && ! grepq "$out" -F 'FAIL C65' && ! grepq "$out" -F 'OK   C65-git-hooks'; then pass "C65 native gates -> WARN"; else fail "C65 native gates -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+
+echo "== C65: a stub carrying only the native marker is not a gate -> FAIL (RED) =="
+cp "$c65_t/r/.git/hooks/commit-msg" "$c65_t/commit-msg.bak"
+printf '%s\n' '#!/bin/sh' '# native invariant gate; lint hooks require pre-commit.' 'exit 0' > "$c65_t/r/.git/hooks/commit-msg"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub.*type\): commit-msg — '; then pass "C65 marker-only stub -> FAIL"; else fail "C65 marker stub -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+cp "$c65_t/commit-msg.bak" "$c65_t/r/.git/hooks/commit-msg"
+
+echo "== C65: a native hook that exits 0 before its gate call -> FAIL naming only it (RED) =="
+cp "$c65_t/r/.git/hooks/commit-msg" "$c65_t/commit-msg.bak"
+sed '2a\
+exit 0' "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub.*type\): commit-msg — '; then pass "C65 early exit 0 -> FAIL"; else fail "C65 early exit -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+sed -e '2a\
+# keep the gate exit status as is' "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -F 'WARN C65-git-hooks' && ! grepq "$out" -F 'FAIL C65'; then pass "C65 comment mentioning exit -> still WARN"; else fail "C65 exit comment -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+cp "$c65_t/commit-msg.bak" "$c65_t/r/.git/hooks/commit-msg"
+
+echo "== C65: a native hook that exits 0 right after a case arm -> FAIL naming only it (RED) =="
+sed "2a\\
+case \"\\\$1\" in *) exit 0 ;; esac" "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub.*type\): commit-msg — '; then pass "C65 case-arm exit 0 -> FAIL"; else fail "C65 case-arm exit -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+cp "$c65_t/commit-msg.bak" "$c65_t/r/.git/hooks/commit-msg"
+
+echo "== C65: an inline comment naming exit stays WARN; a quoted hash cannot hide a real exit =="
+sed '2a\
+true  # cleanup; exit status is preserved' "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -F 'WARN C65-git-hooks' && ! grepq "$out" -F 'FAIL C65'; then pass "C65 inline comment mentioning exit -> still WARN"; else fail "C65 inline comment -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+sed '2a\
+echo "skipping gate #12"; exit 0' "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub.*type\): commit-msg — '; then pass "C65 quoted hash before exit 0 -> FAIL"; else fail "C65 quoted hash -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+sed '2a\
+echo build\\ #12; exit 0' "$c65_t/commit-msg.bak" > "$c65_t/r/.git/hooks/commit-msg"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub.*type\): commit-msg — '; then pass "C65 escaped hash before exit 0 -> FAIL"; else fail "C65 escaped hash -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+cp "$c65_t/commit-msg.bak" "$c65_t/r/.git/hooks/commit-msg"
+
+echo "== C65: a native pre-push that no longer runs the force-push gate -> FAIL naming only it (RED) =="
+grep -v "^  bash \"\\\$fp_gate\"" "$c65_t/r/.git/hooks/pre-push" > "$c65_t/pre-push.cut"
+cp "$c65_t/r/.git/hooks/pre-push" "$c65_t/pre-push.bak"
+cp "$c65_t/pre-push.cut" "$c65_t/r/.git/hooks/pre-push"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub.*type\): pre-push — '; then pass "C65 pre-push without force-push gate -> FAIL"; else fail "C65 cut pre-push -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+cp "$c65_t/pre-push.bak" "$c65_t/r/.git/hooks/pre-push"
+
+echo "== C65: a native hook whose gate script is gone is broken -> FAIL =="
+rm -rf "$c65_t/r/.git/hooks/himmel-payload" "$c65_t/r/scripts"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -E 'FAIL C65-git-hooks.*foreign/stub'; then pass "C65 native without payload -> FAIL"; else fail "C65 no payload -> $(printf '%s' "$out" | grep -A1 C65)"; fi
 rm -rf "$c65_t"
 
 c68_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c68.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }

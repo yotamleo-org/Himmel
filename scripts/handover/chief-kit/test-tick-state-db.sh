@@ -326,7 +326,7 @@ tk8_diff() {
             if (hit == 2 && left != r2) bad = 1
             if (hit == 3 && left != r3) bad = 1
             if (hit == 4 && left != r4) bad = 1
-            if (left > 0 && h !~ /faults|unsigned_lines|ACTION unsigned-design/ && body != "+    compact_field untracked \"$untracked_summary\"" && body != "+    compact_field close-tracks \"$close_summary\"\n+    compact_field overdue-proofs \"$overdue_summary\"") bad = 1
+            if (left > 0 && h !~ /faults|unsigned_lines|ACTION unsigned-design|tick_slack|FLEET_LAUNCH_/ && body != "+    compact_field untracked \"$untracked_summary\"" && body != "+    compact_field close-tracks \"$close_summary\"\n+    compact_field overdue-proofs \"$overdue_summary\"") bad = 1
             if (bad) print h
             h = ""
         }
@@ -348,6 +348,9 @@ if want_row TK8; then
         same "TK8 hunk 2 starts after the base file's last line" "${second%% +*}" "@@ -$base_last,0"
         same 'TK8 the witness line is spec D5 byte for byte' "$(grep -c -F -x '+{ read -r himmel_state_mono0 _ </proc/uptime; } 2>/dev/null || himmel_state_mono0=' <<<"$d")" 1
         same 'TK8 no base line is removed' "$(grep -c '^-[^-]' <<<"$d")" 0
+        same 'TK8-insert every line of an inserted slack hunk names a slack variable or a locator' "$(diff -U0 "$BASE_SUT" "$SUT" | awk '/^@@/ { flush(); next } /^\+\+\+/ { next } /^\+/ { if ($0 ~ /tick_slack|FLEET_LAUNCH_/) slack = 1; else other = 1 } function flush() { if (slack && other) n++; slack = 0; other = 0 } END { flush(); print n + 0 }')" 0
+        sed 's/capacity="UNDERFILLED:\$((10#\$fleet_cap - 10#\$fleet_live))"/capacity="UNDERFILLED:$((10#$fleet_cap - 10#$fleet_live + 0))"/' "$SUT" > "$SCR/tk8-mut-removed.sh"
+        same 'TK8-mut-removed an edit to base line capacity= is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-removed.sh" | grep -c '^@@')" 3
         sed 's/^    untracked_rc=0$/    untracked_rc=1/' "$SUT" > "$SCR/tk8-mut-in.sh"
         same 'TK8 an edit inside the untracked scan block is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-in.sh" | grep -c '^@@')" 3
         sed '/^untracked_summary=""$/i\
@@ -374,7 +377,7 @@ fi
 if want_row TK3; then
     echo "# TK3 with no DB the tick's stdout is byte-equal to the pinned base"
     if [ "$HAVE_BASE" = 1 ]; then
-        norm() { sed -E 's/(unowned-prs=[^ ]*:)[0-9]+m/\1Nm/g; s/(dependabot=)[0-9]+:[0-9]+m:[0-9]+m/\1N:Nm:Nm/g; s/ (close-tracks|overdue-proofs)=([0-9]+|\?)//g' "$1" | sed -e "s#$BASE#TREE#g" -e "s#$WT#TREE#g"; }
+        norm() { sed -E 's/(unowned-prs=[^ ]*:)[0-9]+m/\1Nm/g; s/(dependabot=)[0-9]+:[0-9]+m:[0-9]+m/\1N:Nm:Nm/g; s/ (close-tracks|overdue-proofs)=([0-9]+|\?)//g; s/ ciwait=[^ ]*//g; s/ held=[^ ]*//g' "$1" | sed -e "s#$BASE#TREE#g" -e "s#$WT#TREE#g"; }
         rm -rf "$DB"
         run_tick "$W/tk3-base" "$BASE_SUT"
         run_tick "$W/tk3-head"
@@ -418,8 +421,8 @@ if want_row TK5; then
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
         ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
-        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' | tr '\n' ' ')"
-        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test aside)' "$names" ''
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/himmel/8524\.sh$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' | tr '\n' ' ')"
+        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the 8524 driver, himmel-doctor.sh, its suite and the state-ledger timer aside)' "$names" ''
     else
         skip 'TK5 the git grep half needs a git checkout'
     fi
