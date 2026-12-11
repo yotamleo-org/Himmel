@@ -7,8 +7,9 @@ set -u
 tree=$PWD
 w="$(mktemp -d "${TMPDIR:?}/ev-11859.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-unset QMD_FORK_DIR HIMMEL_PROVENANCE_DIR CLAUDE_CONFIG_DIR
+unset QMD_FORK_DIR HIMMEL_PROVENANCE_DIR CLAUDE_CONFIG_DIR HIMMEL_USER_SETTINGS HIMMELCTL_CACHE_DIR
 
+[ -f "$tree/scripts/lib/qmd-bin.sh" ] || { echo "EVIDENCE-CLAIM fails: run this driver from the repository root"; exit 1; }
 # shellcheck disable=SC1091
 . "$tree/scripts/lib/provenance.sh"
 # shellcheck disable=SC1091
@@ -22,6 +23,7 @@ run_case() {
     printf '{}\n' >"$HOME/.claude/settings.json"
     fork="$(_qmd_fork_dir)"
     [ "$1" = default ] || fork="$(dirname "$fork")/other-fork"
+    case "$fork" in "$HOME"/*) ;; *) echo "EVIDENCE-CLAIM fails: the fork path is not under the scratch home"; exit 1 ;; esac
     mkdir -p "$fork"
     git -C "$fork" init -q
     printf 'fork file\n' >"$fork/tracked.txt"
@@ -52,7 +54,7 @@ run_case default
 
 echo "2. a checkout beside the default path"
 run_case beside
-{ [ "$rc" -eq 2 ] && [ "$state" = present ]; } || bad="$bad beside-path"
+{ [ "$rc" -eq 2 ] && [ "$state" = present ] && printf '%s\n' "$out" | grep -q 'refusing suspicious path'; } || bad="$bad beside-path"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
