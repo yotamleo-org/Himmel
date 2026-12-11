@@ -263,12 +263,12 @@
 #      otherwise. No --change-class, no mirror sync, nothing written. Not part of `--only 7`;
 #      `--observe` does not demote it.
 #
-# 24. User summary: the PR body (check 7's cov_body) goes to scripts/lib/pr_user_summary.py, the one
-#      rule for a body that opens with a `## User summary` (first heading, not a placeholder, at
-#      least 5 plain words). A rejection FAILs with the helper's reason and the template; a missing
-#      helper or any exit other than 0 and 1 FAILs. It passes without a summary only for a Dependabot
-#      dependency-only PR (dep_pr_generated, asked only after a rejection). Runs right after check 7
-#      and is part of `--only 7`.
+# 24. User summary: the PR body (check 7's cov_body) must open with a `## User summary` of at least 5
+#      plain words (scripts/lib/pr_user_summary.py); a rejection or a missing helper FAILs, a Dependabot
+#      dependency-only PR (dep_pr_generated) passes without one. Right after check 7; part of `--only 7`.
+#
+# 25. Evidence: per title key, required.sh decide reads the jira mirror Proof and the PR paths; when it
+#      is required, a trusted comment for the head (read via gh-read.sh) must exist. Not part of `--only 7`.
 #
 # Owner/repo are derived from `gh repo view --json owner,name`, never hard-
 # coded (so this runs the same in any clone/fork). It writes no CR ledger rows,
@@ -1630,6 +1630,117 @@ $(core_key "$core_k")"
         mark_fail
     else
         printf '%s\n' "$core_out" | awk '!seen[$0]++' | sed -n 's/^PASS /[PASS] 23. core: /p'
+    fi
+fi
+
+ev_decide() {
+    local key="$1" md="$2" ev_json ev_proof out rc=0 last
+    if ! ev_json=$(node "$ev_cli" --draft "$md" --sections Proof) || ! ev_proof=$(printf '%s' "$ev_json" | jq -er '.Proof'); then
+        echo "FAIL unread ($key: cannot read the Proof section of its jira mirror)"
+        return 0
+    fi
+    out=$(bash "$ev_req" decide --proof <(printf '%s\n' "$ev_proof") --changed <(printf '%s\n' "$ev_changed") 2>&1) || rc=$?
+    last=$(printf '%s\n' "$out" | awk 'NF { l = $0 } END { print l }')
+    if [ "$rc" -ne 0 ]; then
+        echo "FAIL unreadable input ($key: ${last#required.sh: })"
+        return 0
+    fi
+    case "$last" in
+        "evidence: required") echo "REQ" ;;
+        "evidence: not required ("*")") last="${last#evidence: not required (}"; echo "OK ${last%)}" ;;
+        *) echo "FAIL unreadable input ($key: required.sh answered: ${last:-no output})" ;;
+    esac
+}
+ev_read_comments() {
+    local p page n
+    ev_pages=""
+    for p in 1 2 3 4 5 6 7 8 9 10; do
+        if ! page=$("$GH" api "repos/$owner/$repo/issues/$PR/comments?per_page=100&page=$p"); then
+            [ -s "${_RCD_REFUSED:-/dev/null}" ] && exit 2
+            return 1
+        fi
+        n=$(printf '%s' "$page" | jq 'length') || return 1
+        ev_pages="$ev_pages$page
+"
+        [ "$n" -ge 100 ] || break
+    done
+    return 0
+}
+if [ "$ONLY7" -eq 0 ]; then
+    ev_lib="$(cd "$SELF_DIR/../../lib" && pwd)"
+    ev_req="$SELF_DIR/../../evidence/required.sh"
+    ev_cli="$SELF_DIR/../../../marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs"
+    ev_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty') || ev_title=""
+    ev_out=""; ev_krc=0; ev_keys=""; ev_changed=""; ev_dir=""; ev_pages=""
+    if [ -z "$ev_title" ]; then
+        ev_out="FAIL unread (cannot read the PR title)"
+    elif [ ! -f "$ev_lib/ticket-status.sh" ] || [ ! -f "$ev_lib/jira-project.sh" ]; then
+        ev_out="FAIL unread (no ticket-status.sh or jira-project.sh at $ev_lib)"
+    else
+        ev_keys=$(
+            # shellcheck source=/dev/null
+            . "$ev_lib/ticket-status.sh" || exit 70
+            declare -F ticket_keys_from_title >/dev/null || exit 70
+            ticket_keys_from_title "$ev_title" | tr '[:lower:]' '[:upper:]' | awk '!seen[$0]++'
+        ) || ev_krc=$?
+        [ "$ev_krc" -ne 0 ] || [ -n "$ev_keys" ] || ev_krc=1
+        if [ "$ev_krc" -eq 1 ] && dep_pr_generated; then
+            ev_out="PASS not required (exempt: dependency-only PR)"
+        elif [ "$ev_krc" -eq 1 ]; then
+            ev_out="FAIL no ticket key in the title (put the ticket key in the PR title as [KEY])"
+        elif [ "$ev_krc" -ne 0 ]; then
+            ev_out="FAIL unread (cannot read the title's keys with $ev_lib/ticket-status.sh)"
+        elif [ -z "${files_json:-}" ]; then
+            ev_out="FAIL unread (cannot read the PR's files)"
+        elif ! ev_prev=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty'); then
+            ev_out="FAIL unread (cannot read the PR's renamed files)"
+        elif [ ! -f "$ev_req" ] || [ ! -f "$ev_cli" ]; then
+            ev_out="FAIL unread (no required.sh at $ev_req or ticket-policy-cli.mjs at $ev_cli)"
+        elif ! ev_dir=$(
+            # shellcheck source=/dev/null
+            . "$ev_lib/jira-project.sh" && jira_mirror_dir) || [ -z "$ev_dir" ]; then
+            ev_out="FAIL unread (cannot resolve the Jira mirror with $ev_lib/jira-project.sh)"
+        else
+            ev_changed=$(printf '%s\n%s\n' "$files_json" "$ev_prev" | awk 'NF')
+            ev_req_any=0; ev_why=""
+            for ev_k in $ev_keys; do
+                if [ ! -f "$ev_dir/$ev_k.md" ]; then
+                    ev_res="FAIL unread ($ev_k jira mirror)"
+                else
+                    ev_res=$(ev_decide "$ev_k" "$ev_dir/$ev_k.md")
+                fi
+                case "$ev_res" in
+                    FAIL*) ev_out="$ev_out
+$ev_res" ;;
+                    REQ) ev_req_any=1 ;;
+                    "OK "*) [ -n "$ev_why" ] || ev_why="${ev_res#OK }" ;;
+                esac
+            done
+            if ! grep -q '^FAIL' <<< "$ev_out"; then
+                if [ "$ev_req_any" -eq 0 ]; then
+                    ev_out="PASS not required ($ev_why)"
+                elif ! ev_read_comments; then
+                    ev_out="FAIL unread (cannot read the PR comments)"
+                elif ! ev_json=$(printf '%s' "$ev_pages" | jq -cs '.'); then
+                    ev_out="FAIL unread (the PR comments are not JSON)"
+                else
+                    ev_m_rc=0
+                    ev_m=$(bash "$ev_req" match --comments <(printf '%s\n' "$ev_json") --head "$SHA" 2>&1) || ev_m_rc=$?
+                    ev_m=$(printf '%s\n' "$ev_m" | awk 'NF { l = $0 } END { print l }')
+                    case "$ev_m_rc" in
+                        0) ev_out="PASS ${ev_m#evidence: }" ;;
+                        1) ev_out="FAIL ${ev_m#evidence: }" ;;
+                        *) ev_out="FAIL unreadable input (${ev_m#required.sh: })" ;;
+                    esac
+                fi
+            fi
+        fi
+    fi
+    if grep -q '^FAIL' <<< "$ev_out"; then
+        printf '%s\n' "$ev_out" | sed -n 's/^FAIL /[FAIL] 25. evidence: /p'
+        mark_fail
+    else
+        printf '%s\n' "$ev_out" | sed -n 's/^PASS /[PASS] 25. evidence: /p'
     fi
 fi
 
