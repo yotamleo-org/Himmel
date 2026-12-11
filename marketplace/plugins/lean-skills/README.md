@@ -13,7 +13,8 @@ skills we actually use into one himmel plugin, and stop enabling the fat
 upstream plugins. `superpowers@claude-plugins-official` and
 `mattpocock-skills@claude-plugins-official` are dropped from
 `scripts/lanes/plugin-profiles.json`'s `catalog` entirely; `lean-skills@himmel`
-is in `base`, so every non-`bare` lane/chief profile gets it.
+is in `base`, so a non-`bare` lane/chief profile inherits it unless the catalog drops it
+(the `chief` profile does; the list is in `docs/tooling-catalog.md`).
 `plannotator-effective-html@himmel` is a separate case — see
 [Not vendored: plannotator-effective-html](#not-vendored-plannotator-effective-html)
 below.
