@@ -7,8 +7,8 @@ set -u
 SRC="scripts/cr/pr-check-ref/10-step0.md"
 TOK="scripts/hooks/lib/shell-tokenize.sh"
 fence="$(awk '/^[[:space:]]*if mb=\$\(git merge-base HEAD/ { g = 1 } g { sub(/^   /, ""); print } g && /^[[:space:]]*fi[[:space:]]*$/ { exit }' "$SRC")"
-if [ -z "$fence" ]; then
-    echo "EVIDENCE-CLAIM fails: no step-0 precheck fence in $SRC"
+if [ "$(printf '%s\n' "$fence" | tail -n 1)" != "fi" ]; then
+    echo "EVIDENCE-CLAIM fails: no step-0 precheck fence closed by fi in $SRC"
     exit 1
 fi
 
