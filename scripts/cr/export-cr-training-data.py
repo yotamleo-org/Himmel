@@ -11,6 +11,7 @@ Any failure exits 2 and leaves the local splits and no colab_export/.
 
 import argparse
 import collections
+import datetime
 import difflib
 import fnmatch
 import hashlib
@@ -490,8 +491,12 @@ def load_benchmark_exclusions(seeds_key_path):
         raise ExportError("benchmark key is unreadable; benchmark exclusion cannot be verified") from None
     if not isinstance(doc, dict):
         raise ExportError("benchmark key is malformed; benchmark exclusion cannot be verified")
-    raw_canary = doc.get("canary")
-    canary = raw_canary.strip() if isinstance(raw_canary, str) else ""
+    canary = ""
+    if "canary" in doc:
+        raw_canary = doc["canary"]
+        canary = raw_canary.strip() if isinstance(raw_canary, str) else ""
+        if not canary:
+            raise ExportError("benchmark key canary is malformed; benchmark exclusion cannot be verified")
     cases = doc.get("cases", {})
     if not isinstance(cases, dict):
         raise ExportError("benchmark key is malformed; benchmark exclusion cannot be verified")
@@ -520,6 +525,16 @@ def load_benchmark_exclusions(seeds_key_path):
     if not (canary or forbidden_shas or forbidden_added_lines):
         raise ExportError("benchmark key carries no exclusion signal; benchmark exclusion cannot be verified")
     return canary, forbidden_shas, forbidden_added_lines
+
+
+def _amend_instant(ts):
+    try:
+        parsed = datetime.datetime.fromisoformat(str(ts or "").strip().replace("Z", "+00:00"))
+    except ValueError:
+        return 0.0
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+    return parsed.timestamp()
 
 
 def load_known_findings_rules(known_findings_path):
@@ -959,7 +974,7 @@ def export_dataset(
 
     ordered_rows = sorted(
         enumerate(raw_rows),
-        key=lambda item: (str(item[1].get("ts") or "") if item[1].get("kind") == "amend" else "", item[0]),
+        key=lambda item: (_amend_instant(item[1].get("ts")) if item[1].get("kind") == "amend" else 0.0, item[0]),
     )
     for r in (row for _, row in ordered_rows):
         kind = r.get("kind")
