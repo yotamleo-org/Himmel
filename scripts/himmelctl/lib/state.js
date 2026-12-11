@@ -246,6 +246,16 @@ function removeTarget(dir) {
   });
 }
 
+function deleteTarget(key) {
+  return withStateLock(() => {
+    const state = load();
+    if (!state.targets || !Object.prototype.hasOwnProperty.call(state.targets, key)) return false;
+    delete state.targets[key];
+    writeState(state);
+    return true;
+  });
+}
+
 function listTargets({ station = false, forDir } = {}) {
   const state = load(station ? stationStatePath() : statePath());
   const given = (state.given && typeof state.given === 'object' && !Array.isArray(state.given)) ? state.given : {};
@@ -334,7 +344,7 @@ function cli(argv) {
 module.exports = {
   load, save, deriveTarget, ensureTarget, reconcileTarget, migrateTargetItems,
   itemMembership, hasDeliberateOverride, recordedDesired, additiveReconcile, dropRetiredItems,
-  addTarget, removeTarget, listTargets,
+  addTarget, removeTarget, listTargets, deleteTarget,
 };
 
 if (require.main === module) {

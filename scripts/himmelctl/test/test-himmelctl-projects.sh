@@ -213,4 +213,149 @@ node "$statejs" add-target "$s7" > "$work/l.log" 2>&1 && fail "l: add-target ran
 grep -q 'state.json.lock' "$work/l.log" || fail "l: the refusal does not name the lock: $(cat "$work/l.log")"
 ok "l: a held lock is never taken over; add-target refuses and names it"
 
+rm -rf "$HIMMELCTL_CACHE_DIR/state.json.lock" || fail "cannot clear the lock case l planted"
+seed_local="$repo_root/scripts/lib/seed-worktree-local.sh"
+stub_bin="$work/graphify-bin"; mkdir -p "$stub_bin" || fail "cannot create $stub_bin"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$stub_bin/graphify"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$stub_bin/graphify-mcp"
+chmod +x "$stub_bin/graphify" "$stub_bin/graphify-mcp" || fail "chmod failed"
+export HIMMEL_MCP_ONDEMAND_FILE="$work/mcp-on-demand.json"
+not_listed() { projects_json "$1" | jq -e --arg k "$1" '[.projects[].path] | index($k) == null' >/dev/null; }
+remove_cmd() { ( cd "$1" && "${noclaude[@]}" node "$wizard" projects remove "$2" ); }
+station_rows() {
+  node -e '
+    const { runUnwire } = require(process.argv[1]);
+    const rows = runUnwire({ repoRoot: process.argv[2], projectPath: process.argv[3], refs: [], worktrees: [] }, { list: true });
+    process.stdout.write(JSON.stringify(rows.filter((r) => r.station)));
+  ' "$repo_root/scripts/himmelctl/lib/install-engine.js" "$repo_root" "$1"
+}
+printed_keys=$(bash "$seed_local" --print-keys)
+local_has_owned() {
+  jq -e . "$1" >/dev/null 2>&1 || fail "$1 is not readable JSON"
+  jq -e --argjson k "$printed_keys" '
+    . as $f | (($k.env | any(.[]; . as $e | ($f.env // {}) | has($e))) or (($f.statusLine // null) != null) or (($f.hooks // {}) != {}))' "$1" >/dev/null
+}
+
+g1="$work/g1"; new_repo "$g1"
+( cd "$g1" && PATH="$stub_bin:$PATH" bash "$adopt" --profile all --scope project --target "$g1" --with-graphify --luna-target "$work/vault-g1" ) > "$work/adopt-g1.log" 2>&1 \
+  || { cat "$work/adopt-g1.log" >&2; fail "m: adopt.sh --with-graphify failed"; }
+git -C "$g1" add -A || fail "m: git add failed"
+git -C "$g1" -c core.hooksPath=/dev/null commit -q -m adopted || fail "m: commit failed"
+out=$(projects_json "$g1"); items=$(given_items "$out" "$g1")
+has_item graphify-mcp "$items" || fail "m: the entry does not record graphify-mcp: $items"
+has_item wiring-pretooluse "$items" || fail "m: the entry does not record wiring-pretooluse: $items"
+jq -e '.mcpServers.graphify' "$HIMMEL_MCP_ONDEMAND_FILE" >/dev/null || fail "m: the on-demand file lacks graphify"
+local_g1="$g1/.claude/settings.local.json"
+local_has_owned "$local_g1" || fail "m: the adopt left no station key in the primary's local file: $(cat "$local_g1")"
+tmp=$(mktemp "$work/local.XXXXXX") || fail "m: mktemp failed"
+jq '.permissions.allow = ["Bash(ls:*)"]' "$local_g1" > "$tmp" || fail "m: cannot add a grant"
+mv "$tmp" "$local_g1" || fail "m: cannot keep the grant"
+g1_wt="$work/g1-wt"; git -C "$g1" worktree add -q -b g1-wt "$g1_wt" || fail "m: worktree add failed"
+bash "$seed_local" "$g1" "$g1_wt" || fail "m: seeding the worktree failed"
+tmp=$(mktemp "$work/local.XXXXXX") || fail "m: mktemp failed"
+jq '.permissions.allow = ["Bash(pwd)"]' "$g1_wt/.claude/settings.local.json" > "$tmp" || fail "m: cannot add a worktree grant"
+mv "$tmp" "$g1_wt/.claude/settings.local.json" || fail "m: cannot keep the worktree grant"
+printf '{ broken' > "$work/broken.json"
+out=$( (local_has_owned "$work/broken.json" || true; echo checked) 2>&1 )
+grep -q checked <<< "$out" && fail "m: an unparseable local file counts as stripped"
+local_has_owned "$g1_wt/.claude/settings.local.json" || fail "m: the seeded worktree holds no station key"
+shared_sha_before=$(sha "$g1/.claude/settings.json")
+state_before=$(sha "$state_file")
+CLAUDECODE=1 node "$wizard" projects remove "$g1" > "$work/m-refuse.log" 2>&1 && fail "m: projects remove with CLAUDECODE=1 exited 0"
+[ "$(sha "$state_file")" = "$state_before" ] || fail "m: the refused remove changed state.json"
+[ "$(sha "$g1/.claude/settings.json")" = "$shared_sha_before" ] || fail "m: the refused remove changed the shared file"
+local_has_owned "$local_g1" || fail "m: the refused remove stripped the local file"
+grep -q 'operator-only' "$work/m-refuse.log" || fail "m: the refusal does not say operator-only: $(cat "$work/m-refuse.log")"
+ok "m: projects remove with CLAUDECODE=1 refuses with nothing changed"
+
+remove_cmd "$g1" "$g1" > "$work/m.log" 2>&1 || { cat "$work/m.log" >&2; fail "n: projects remove on the graphify sandbox failed"; }
+grep -q 'left in place: graphify-mcp' "$work/m.log" || fail "n: the output does not print graphify-mcp among the items left: $(cat "$work/m.log")"
+jq -e '.mcpServers.graphify' "$HIMMEL_MCP_ONDEMAND_FILE" >/dev/null || fail "n: graphify left the on-demand file"
+not_listed "$g1" || fail "n: $g1 is still listed"
+jq -e '[.hooks.PreToolUse[]?.hooks[].command | select(test("scripts/hooks/(auto-approve-safe-bash|block-edit-on-main|block-read-secrets|block-unresolved-cr-merge)[.]sh"))] | length == 0' "$g1/.claude/settings.json" >/dev/null \
+  || fail "n: the shared file still holds a chain hook: $(jq -c .hooks "$g1/.claude/settings.json")"
+jq -e '[.enabledPlugins // {} | to_entries[] | select(.value == true)] | length > 0' "$g1/.claude/settings.json" >/dev/null || fail "n: the floor ids left the shared file"
+local_has_owned "$local_g1" && fail "n: the primary's local file still holds a station key: $(cat "$local_g1")"
+jq -e '.permissions.allow == ["Bash(ls:*)"]' "$local_g1" >/dev/null || fail "n: the primary's local file lost its grants"
+local_has_owned "$g1_wt/.claude/settings.local.json" && fail "n: the worktree's local file still holds a station key"
+jq -e '.permissions.allow == ["Bash(pwd)"]' "$g1_wt/.claude/settings.local.json" >/dev/null || fail "n: the worktree's local file lost its grant"
+commands_left=$(git -C "$g1" ls-files .claude/commands | head -1)
+[ -n "$commands_left" ] || fail "n: the adopt committed no .claude/commands file"
+grep -qF "$commands_left" "$work/m.log" || fail "n: the committed $commands_left is not listed: $(cat "$work/m.log")"
+[ "$(sha "$HOME/.claude/settings.json")" = "$user_settings_sha" ] || fail "n: projects remove changed the user settings file"
+ok "n: projects remove unwires the chain, keeps the floor ids and grants, strips both local files, prints graphify-mcp, leaves the user file alone"
+
+fx_old="$repo_root/scripts/himmelctl/test/fixtures/adopt-shared-file-clean/main-adopt-all.settings.json"
+g2="$work/g2"; new_repo "$g2"
+( cd "$g2" && bash "$adopt" --profile core --scope project --target "$g2" ) > "$work/adopt-g2.log" 2>&1 || { cat "$work/adopt-g2.log" >&2; fail "o: adopt failed"; }
+git -C "$g2" add -A || fail "o: git add failed"
+git -C "$g2" -c core.hooksPath=/dev/null commit -q -m adopted || fail "o: commit failed"
+g2_wt="$work/g2-wt"; git -C "$g2" worktree add -q -b g2-wt "$g2_wt" || fail "o: worktree add failed"
+sed "s|/opt/himmel|$repo_root|g" "$fx_old" > "$g2_wt/.claude/settings.json"
+git -C "$g2_wt" -c core.hooksPath=/dev/null commit -q -am "old adopt output" || fail "o: commit in the worktree failed"
+bash "$seed_local" "$g2" "$g2_wt" || fail "o: seeding failed"
+remove_cmd "$g2" "$g2" > "$work/o.log" 2>&1 || { cat "$work/o.log" >&2; fail "o: projects remove with an old-adopt worktree failed"; }
+grep -qF "worktree $g2_wt: its committed file still holds old station items" "$work/o.log" || fail "o: the worktree is not named: $(cat "$work/o.log")"
+local_has_owned "$g2_wt/.claude/settings.local.json" && fail "o: the old-adopt worktree's local file keeps a station key"
+not_listed "$g2" || fail "o: $g2 is still listed"
+ok "o: a worktree cut from the old adopt output is stripped and named"
+
+g3="$work/g3"; new_repo "$g3"
+( cd "$g3" && bash "$adopt" --profile core --scope project --target "$g3" ) > "$work/adopt-g3.log" 2>&1 || { cat "$work/adopt-g3.log" >&2; fail "p: adopt failed"; }
+"${noclaude[@]}" node "$statejs" remove-target "$g3" >/dev/null || fail "p: unlisting failed"
+[ "$(station_rows "$g3" | jq length)" -gt 0 ] || fail "p: the unlisted sandbox carries no station item to start with"
+remove_cmd "$g3" "$g3" > "$work/p.log" 2>&1 || { cat "$work/p.log" >&2; fail "p: projects remove on an unlisted sandbox failed"; }
+[ "$(station_rows "$g3")" = "[]" ] || fail "p: a station item is left in $g3: $(station_rows "$g3")"
+ok "p: an unlisted sandbox with station items is accepted and left with none"
+
+g3b="$work/g3b"; new_repo "$g3b"
+remove_cmd "$g3b" "$g3b" > "$work/p2.log" 2>&1 && fail "p: an unlisted sandbox with no station item was accepted"
+ok "p: an unlisted sandbox with nothing to remove is refused"
+
+g4="$work/g4"; new_repo "$g4"
+node "$statejs" add-target "$g4" --items wiring-pretooluse >/dev/null || fail "q: add-target failed"
+rm -rf "$g4"
+remove_cmd "$work" "$g4" > "$work/q.log" 2>&1 || { cat "$work/q.log" >&2; fail "q: projects remove on a gone path failed"; }
+jq -e --arg k "$g4" '.given | has($k) | not' "$state_file" >/dev/null || fail "q: the gone path is still listed"
+ok "q: a listed sandbox whose folder was deleted is dropped"
+
+g5="$work/g5"; new_repo "$g5"
+node "$statejs" add-target "$g5" --items wiring-pretooluse,qmd-himmel-collection >/dev/null || fail "r: add-target failed"
+state_before=$(sha "$state_file")
+remove_cmd "$g5" "$g5" > "$work/r.log" 2>&1; rc=$?
+[ "$rc" = 3 ] || fail "r: an item with no runnable unwire exited $rc, want 3: $(cat "$work/r.log")"
+grep -q 'qmd-himmel-collection' "$work/r.log" || fail "r: the refusal does not name the item: $(cat "$work/r.log")"
+[ "$(sha "$state_file")" = "$state_before" ] || fail "r: the refused remove changed state.json"
+ok "r: an item with no runnable unwire exits 3 and names it, nothing changed"
+
+g6="$work/g6"; new_repo "$g6"; mkdir -p "$g6/.claude"
+printf '{"statusLine":{"type":"command","command":"echo hand-set"}}\n' > "$g6/.claude/settings.json"
+node "$statejs" add-target "$g6" --items wiring-statusline >/dev/null || fail "s: add-target failed"
+remove_cmd "$g6" "$g6" > "$work/s.log" 2>&1 || { cat "$work/s.log" >&2; fail "s: projects remove with a recorded-but-unwired statusLine failed"; }
+jq -e '.statusLine.command == "echo hand-set"' "$g6/.claude/settings.json" >/dev/null || fail "s: the hand-set statusLine was removed"
+grep -q 'skipped: wiring-statusline' "$work/s.log" || fail "s: the skipped item is not printed: $(cat "$work/s.log")"
+grep -q 'unwired: wiring-statusline' "$work/s.log" && fail "s: a statusLine unwire ran"
+ok "s: a recorded wiring-statusline that is not wired runs no unwire and leaves a hand-set statusLine"
+
+se="$work/se"; new_repo "$se"
+mkdir -p "$se/.claude" || fail "t: cannot create $se"
+jq -n '{ hooks: { SessionEnd: [ { hooks: [
+  { type: "command", command: "bash /old/clone/scripts/hooks/end-session-wiki.sh" },
+  { type: "command", command: "bash /home/u/my-end.sh" } ] } ] } }' > "$se/.claude/settings.json" || fail "t: cannot write the fixture"
+remove_cmd "$se" "$se" > "$work/t.log" 2>&1 || { cat "$work/t.log" >&2; fail "t: remove failed on a SessionEnd-only project"; }
+jq -e '[.hooks.SessionEnd[].hooks[].command] == ["bash /home/u/my-end.sh"]' "$se/.claude/settings.json" >/dev/null \
+  || fail "t: want only the user's own SessionEnd hook left: $(cat "$se/.claude/settings.json")"
+ok "t: remove drops himmel's SessionEnd hook and keeps the user's own"
+
+linked="$work/linked"; new_repo "$linked"
+mkdir -p "$work/outside" || fail "u: cannot create the outside folder"
+jq -n '{ hooks: { PreToolUse: [ { matcher: "Bash", hooks: [ { type: "command", command: "bash /old/clone/scripts/hooks/block-read-secrets.sh" } ] } ] } }' \
+  > "$work/outside/settings.json" || fail "u: cannot write the outside file"
+ln -s "$work/outside" "$linked/.claude" || fail "u: cannot link .claude"
+outside_sha=$(sha "$work/outside/settings.json")
+remove_cmd "$linked" "$linked" > "$work/u.log" 2>&1 && fail "u: remove through a linked .claude exited 0"
+[ "$(sha "$work/outside/settings.json")" = "$outside_sha" ] || fail "u: remove wrote through a linked .claude"
+grep -q 'is a symlink' "$work/u.log" || fail "u: the refusal does not name the symlink: $(cat "$work/u.log")"
+ok "u: a linked .claude folder is refused and the outside file is untouched"
+
 echo "PASS: test-himmelctl-projects.sh"

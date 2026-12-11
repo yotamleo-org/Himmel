@@ -43,6 +43,10 @@ unwire_pretooluse_hooks() {
   if [ "${3:-}" = "--chain" ]; then pre_pat="$_UNWIRE_CHAIN_PAT"; what="PreToolUse chain"; fi
   command -v jq >/dev/null 2>&1 || { echo "unwire-pretooluse-hooks: jq required" >&2; return 1; }
   [ -n "$pre_pat" ] || { echo "unwire-pretooluse-hooks: no hook-set list from wire-pretooluse-hooks.sh" >&2; return 1; }
+  if [ -L "$settings" ]; then
+    echo "unwire-pretooluse-hooks: $settings is a symlink -- refusing to modify" >&2
+    return 1
+  fi
   if [ ! -f "$settings" ]; then
     [ "$dry_run" -eq 1 ] && echo "DRY: $settings absent -> no-op"
     return 0
@@ -61,6 +65,9 @@ unwire_pretooluse_hooks() {
     echo "DRY: remove UNIVERSAL himmel hooks ($what + SessionStart inject-initiative) from $settings"
     return 0
   fi
+  local tmp
+  tmp=$(mktemp "$settings.unwirehooks.XXXXXX") || return 1
+  cp -p "$settings" "$tmp" || { rm -f "$tmp"; return 1; }
   if printf '%s' "$base" | jq --arg pre "$pre_pat" --arg ss "$_UNWIRE_SS_PAT" '
     if (type == "object") and ((.hooks | type) == "object") then
       if (.hooks | has("PreToolUse")) then
@@ -74,10 +81,10 @@ unwire_pretooluse_hooks() {
             | map(select((.hooks | length) > 0)))
         else . end
     else . end
-  ' > "$settings.unwirehooks.tmp" && mv "$settings.unwirehooks.tmp" "$settings"; then
+  ' > "$tmp" && [ -s "$tmp" ] && mv "$tmp" "$settings"; then # prim-ok: mktemp sibling cp -p copy of the target, so the rename is atomic and keeps its mode
     echo "  removed UNIVERSAL himmel hooks -> $settings"
   else
-    rm -f "$settings.unwirehooks.tmp"
+    rm -f "$tmp"
     echo "unwire-pretooluse-hooks: could not rewrite $settings -- left unchanged" >&2
     return 1
   fi
@@ -86,6 +93,10 @@ unwire_pretooluse_hooks() {
 unwire_sessionend_hook() {
   local settings="$1" dry_run="${2:-0}" base
   command -v jq >/dev/null 2>&1 || { echo "unwire-pretooluse-hooks: jq required" >&2; return 1; }
+  if [ -L "$settings" ]; then
+    echo "unwire-pretooluse-hooks: $settings is a symlink -- refusing to modify" >&2
+    return 1
+  fi
   if [ ! -f "$settings" ]; then
     [ "$dry_run" -eq 1 ] && echo "DRY: $settings absent -> no-op"
     return 0
@@ -103,6 +114,9 @@ unwire_sessionend_hook() {
     echo "DRY: remove himmel SessionEnd hook from $settings"
     return 0
   fi
+  local tmp
+  tmp=$(mktemp "$settings.unwireend.XXXXXX") || return 1
+  cp -p "$settings" "$tmp" || { rm -f "$tmp"; return 1; }
   # shellcheck disable=SC2016  # a jq program: $se is a jq binding
   if printf '%s' "$base" | jq --arg se "$_UNWIRE_SE_PAT" '
     if (type == "object") and ((.hooks | type) == "object") and ((.hooks.SessionEnd | type) == "array") then
@@ -111,10 +125,10 @@ unwire_sessionend_hook() {
         | map(select((.hooks | length) > 0)))
       | if (.hooks.SessionEnd | length) == 0 then del(.hooks.SessionEnd) else . end
     else . end
-  ' > "$settings.unwirehooks.tmp" && mv "$settings.unwirehooks.tmp" "$settings"; then
+  ' > "$tmp" && [ -s "$tmp" ] && mv "$tmp" "$settings"; then # prim-ok: mktemp sibling cp -p copy of the target, so the rename is atomic and keeps its mode
     echo "  removed himmel SessionEnd hook (if present) -> $settings"
   else
-    rm -f "$settings.unwirehooks.tmp"
+    rm -f "$tmp"
     echo "unwire-pretooluse-hooks: could not rewrite $settings -- left unchanged" >&2
     return 1
   fi
@@ -123,6 +137,10 @@ unwire_sessionend_hook() {
 unwire_sessionstart_hook() {
   local settings="$1" dry_run="${2:-0}" base tmp
   command -v jq >/dev/null 2>&1 || { echo "unwire-pretooluse-hooks: jq required" >&2; return 1; }
+  if [ -L "$settings" ]; then
+    echo "unwire-pretooluse-hooks: $settings is a symlink -- refusing to modify" >&2
+    return 1
+  fi
   if [ ! -f "$settings" ]; then
     [ "$dry_run" -eq 1 ] && echo "DRY: $settings absent -> no-op"
     return 0
