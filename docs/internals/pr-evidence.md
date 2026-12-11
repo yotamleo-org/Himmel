@@ -1,7 +1,5 @@
 # PR evidence recordings
 
-Planned: commands named here that are not yet in the tree (everything under `scripts/evidence/`) land slice by slice, so a command listed below may not exist yet.
-
 A behaviour PR shows what it changes with a Before | After recording of one committed driver, and the recording is tied to the proof the ticket owes. The Before side runs the driver at the PR base, the After side at the PR head. Both sides run the same driver bytes. A merged PR can be re-recorded at its merge commit to close the owed proof.
 
 ## Invocation
