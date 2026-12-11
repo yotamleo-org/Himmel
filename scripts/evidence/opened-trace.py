@@ -24,10 +24,11 @@ IN_MOVED_TO = 0x80
 IN_CREATE = 0x100
 IN_Q_OVERFLOW = 0x4000
 IN_ONLYDIR = 0x01000000
-IN_DONT_FOLLOW = 0x02000000
 IN_ISDIR = 0x40000000
 PR_SET_PDEATHSIG = 1
-MASK = IN_OPEN | IN_CREATE | IN_MOVED_TO | IN_ONLYDIR | IN_DONT_FOLLOW
+MASK = IN_OPEN | IN_CREATE | IN_MOVED_TO | IN_ONLYDIR
+OPEN_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+GONE = (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
 
 
 def die(msg):
@@ -42,15 +43,9 @@ def is_regular(path):
         return False
 
 
-def walk_error(exc):
-    if exc.errno != errno.ENOENT:
-        die("walk failed, errno %d" % exc.errno)
-
-
 class Trace:
     def __init__(self, root, recorder):
         self.root = root
-        self.real_root = os.path.realpath(root)
         self.wds = {}
         self.opened = set()
         self.test_overflow = os.environ.get("OPENED_TRACE_TEST_OVERFLOW") == "1"
@@ -65,25 +60,73 @@ class Trace:
     def path(self, rel):
         return os.path.join(self.root, rel) if rel else self.root
 
-    def contained(self, rel):
-        real = os.path.realpath(self.path(rel))
-        return real == self.real_root or real.startswith(self.real_root + b"/")
+    def open_dir(self, rel):
+        fd = os.open(self.root, OPEN_DIR & ~os.O_NOFOLLOW)
+        for part in rel.split(b"/"):
+            if part:
+                try:
+                    nfd = os.open(part, OPEN_DIR, dir_fd=fd)
+                finally:
+                    os.close(fd)
+                fd = nfd
+        return fd
 
     def scan(self, top):
-        """Return the directories and the files at and under <dir>/<top>."""
-        dirs, files = [], []
-        for here, _, names in os.walk(self.path(top), onerror=walk_error):
-            rel = b"" if here == self.root else os.path.relpath(here, self.root)
+        """Return the directories and the files at and under <dir>/<top>, never through a symlink."""
+        dirs, files, stack = [], [], [top]
+        while stack:
+            rel = stack.pop()
+            try:
+                fd = self.open_dir(rel)
+            except OSError as exc:
+                if exc.errno not in GONE:
+                    die("walk failed, errno %d" % exc.errno)
+                continue
+            try:
+                with os.scandir(fd) as entries:
+                    for entry in entries:
+                        child = os.path.join(rel, os.fsencode(entry.name))
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(child)
+                        else:
+                            files.append(child)
+            except OSError as exc:
+                if exc.errno not in GONE:
+                    die("walk failed, errno %d" % exc.errno)
+                continue
+            finally:
+                os.close(fd)
             dirs.append(rel)
-            files.extend(os.path.join(rel, n) for n in names)
         return dirs, files
 
+    def regular(self, rel):
+        try:
+            fd = self.open_dir(os.path.dirname(rel))
+        except OSError:
+            return False
+        try:
+            return stat.S_ISREG(os.stat(os.path.basename(rel), dir_fd=fd, follow_symlinks=False).st_mode)
+        except OSError:
+            return False
+        finally:
+            os.close(fd)
+
     def watch(self, rel):
-        wd = self.libc.inotify_add_watch(self.fd, self.path(rel), MASK)
-        if wd < 0:
-            if rel and ctypes.get_errno() == errno.ENOENT:
+        try:
+            fd = self.open_dir(rel)
+        except OSError as exc:
+            if rel and exc.errno in GONE:
                 return
-            die("watch failed, errno %d" % ctypes.get_errno())
+            die("watch failed, errno %d" % exc.errno)
+        try:
+            wd = self.libc.inotify_add_watch(self.fd, b"/proc/self/fd/%d" % fd, MASK)
+            err = ctypes.get_errno()
+        finally:
+            os.close(fd)
+        if wd < 0:
+            if rel and err == errno.ENOENT:
+                return
+            die("watch failed, errno %d" % err)
         self.wds.setdefault(wd, rel)
 
     def read_events(self):
@@ -105,7 +148,7 @@ class Trace:
                     continue
                 rel = os.path.join(self.wds[wd], name)
                 if mask & IN_ISDIR:
-                    if mask & (IN_CREATE | IN_MOVED_TO) and self.contained(rel):
+                    if mask & (IN_CREATE | IN_MOVED_TO):
                         for d in self.scan(rel)[0]:
                             self.watch(d)
                 elif mask & IN_OPEN:
@@ -140,7 +183,7 @@ def main():
             os.read(wake_r, 64)
 
     kept = sorted(p for p in trace.opened
-                  if b"\n" not in p and (p in tree or (trace.contained(p) and is_regular(trace.path(p)))))
+                  if b"\n" not in p and (p in tree or trace.regular(p)))
     with open(out + ".part", "wb") as fh:
         fh.write(b"".join(p + b"\n" for p in kept))
     os.replace(out + ".part", out)
