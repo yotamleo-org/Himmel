@@ -7,7 +7,7 @@ export PROC_QUERY_PORTABLE=1
 # shellcheck source=scripts/lib/proc-query.sh
 . "$HERE/proc-query.sh" || { echo "FAIL - proc-query.sh does not load"; exit 1; }
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-proc-query.XXXXXX")" || exit 1
+TMP="$(mktemp -d "${TMPDIR:-$HOME}/himmel-proc-query.XXXXXX")" || exit 1
 TMP="$(cd -P "$TMP" && pwd -P)" || exit 1
 pid=""
 trap '[ -z "$pid" ] || kill -KILL "$pid" 2>/dev/null; rm -rf "$TMP"' EXIT
