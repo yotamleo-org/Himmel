@@ -259,7 +259,10 @@ The keyring is libsecret's `secret-tool` against a Secret Service such as
 gnome-keyring or KWallet on Linux, and the login Keychain through `security` on
 macOS (service `himmel`, account `<KEY>`; a project item uses service
 `himmel:project:<primary checkout path>`). A value is written through
-`security -i` on stdin, never on an argv. The resolver never prompts: a locked keyring prints
+`security -i` on stdin as hex, never on an argv, and `load-dotenv.sh` asks the
+resolver on macOS whenever `security` exists. A locked login Keychain (an SSH or
+cron session) prints `keyring locked (Keychain locked: ...)` and falls through,
+with no GUI prompt. The resolver never prompts: a locked keyring prints
 `himmel-secrets: keyring locked (unlock the wallet or run himmel-secrets status)`
 and falls through within 3 s, and a cron or systemd job without
 `DBUS_SESSION_BUS_ADDRESS` finds the session bus under

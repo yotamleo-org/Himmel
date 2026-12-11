@@ -199,6 +199,18 @@ assert_eq "D4 locked: put stored nothing" "0" "$(grep -c '^security -i$' "$SSTUB
 rm -f "$REPO/.env"
 SSTUB_LOCKED=false
 
+NOST="$TMP/nost-bin"
+mkdir -p "$NOST"
+for _l_t in bash env git awk sed cat cut cksum tr od sort mkdir ln readlink rm kill id dirname basename date grep head tail perl stat sleep mv find wc xargs expr tee touch chmod pwd uniq; do
+    _l_p=$(command -v "$_l_t") && ln -sf "$_l_p" "$NOST/$_l_t"
+done
+assert_eq "D6 the loader's PATH has no secret-tool" "" "$(PATH="$NOST" command -v secret-tool)"
+sreset
+printf 'himmel\tJIRA_API_TOKEN\tfake-loader-token\n' >"$SSTUB_STORE"
+LIBD="$(dirname "$HS")/load-dotenv.sh"
+got=$( (cd "$REPO" && export HOME="$DHOME" PATH="$SBIN:$NOST" && unset JIRA_API_TOKEN && bash -c '. "$1" && load_dotenv JIRA_API_TOKEN && printf "len=%s" "${#JIRA_API_TOKEN}"' _ "$LIBD") 2>&1 )
+assert_eq "D6 load_dotenv on Darwin takes a secret key from the Keychain, not .env" "len=17" "$got"
+
 DABS="$TMP/dabs-bin"
 mkdir -p "$DABS"
 cp "$SBIN/uname" "$DABS/uname"

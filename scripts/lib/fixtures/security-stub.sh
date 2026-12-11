@@ -1,6 +1,4 @@
 # shellcheck shell=bash
-# Stub macOS Keychain (security, uname=Darwin) for suites that run himmel-secrets as on Darwin.
-# Source after setting $TMP; knob SSTUB_LOCKED=true makes the Keychain locked, as over SSH.
 SBIN="$TMP/sbin"
 mkdir -p "$SBIN"
 unset SSTUB_LOCKED
