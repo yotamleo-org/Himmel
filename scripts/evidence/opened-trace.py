@@ -4,8 +4,8 @@
 Prints READY once every directory under <dir> is watched. On SIGTERM it writes
 <out-file>: sorted, unique, <dir>-relative paths of the regular files opened (an
 exec is an open; a stat is not). A queue overflow or a failed watch exits 2 and
-writes no file, so a partial list never exists. It also exits 2 within a second
-of its parent going away, so it never outlives the recorder. OPENED_TRACE_TEST_OVERFLOW=1
+writes no file, so a partial list never exists. The kernel kills it when its
+parent exits, so it never outlives the recorder. OPENED_TRACE_TEST_OVERFLOW=1
 takes the overflow path on the first event; the kernel queue cap is a root-only
 sysctl.
 """
@@ -25,6 +25,7 @@ IN_Q_OVERFLOW = 0x4000
 IN_ONLYDIR = 0x01000000
 IN_DONT_FOLLOW = 0x02000000
 IN_ISDIR = 0x40000000
+PR_SET_PDEATHSIG = 1
 MASK = IN_OPEN | IN_CREATE | IN_MOVED_TO | IN_ONLYDIR | IN_DONT_FOLLOW
 
 
@@ -52,6 +53,9 @@ class Trace:
         self.opened = set()
         self.test_overflow = os.environ.get("OPENED_TRACE_TEST_OVERFLOW") == "1"
         self.libc = ctypes.CDLL(None, use_errno=True)
+        parent = os.getppid()
+        if self.libc.prctl(PR_SET_PDEATHSIG, signal.SIGKILL) != 0 or os.getppid() != parent:
+            die("cannot bind the tracer to its recorder")
         self.libc.inotify_add_watch.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
         self.fd = self.libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
         if self.fd < 0:
@@ -119,7 +123,6 @@ def main():
     os.set_blocking(wake_w, False)
     signal.set_wakeup_fd(wake_w)
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
-    parent = os.getppid()
     print("READY", flush=True)
 
     stopping = False
@@ -128,9 +131,7 @@ def main():
         trace.drain()
         if stopping:
             continue
-        if os.getppid() != parent:
-            die("the recorder is gone")
-        if wake_r in select.select([trace.fd, wake_r], [], [], 1)[0]:
+        if wake_r in select.select([trace.fd, wake_r], [], [])[0]:
             os.read(wake_r, 64)
 
     kept = sorted(p for p in trace.opened

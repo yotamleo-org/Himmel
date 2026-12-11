@@ -529,8 +529,9 @@ if [ "$got" = "--tmpfs /srv2/co --tmpfs /data/co " ]; then pass "(R-v8) mask_ext
 mkdir -p "$SUITE/orphan/tree"
 bash -c 'python3 -I "$1" "$2/tree" "$2/out" > "$2/ready" 2>/dev/null & echo $! > "$2/pid"; n=0; until grep -qx READY "$2/ready" || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done' _ "$ROOT/scripts/evidence/opened-trace.py" "$SUITE/orphan"
 tpid="$(cat "$SUITE/orphan/pid")"
-n=0; while kill -0 "$tpid" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
-if grep -qx READY "$SUITE/orphan/ready" && ! kill -0 "$tpid" 2>/dev/null && [ ! -e "$SUITE/orphan/out" ]; then pass "(R-v5) a tracer whose recorder is gone exits and writes nothing"; else bad "(R-v5) orphan tracer survives"; kill "$tpid" 2>/dev/null; fi
+tr_alive() { local s; s="$(ps -o stat= -p "$tpid" 2>/dev/null)"; [ -n "$s" ] && [ "${s#Z}" = "$s" ]; }
+n=0; while tr_alive && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+if grep -qx READY "$SUITE/orphan/ready" && ! tr_alive && [ ! -e "$SUITE/orphan/out" ]; then pass "(R-v5) a tracer whose recorder is gone is killed and writes nothing"; else bad "(R-v5) orphan tracer survives"; kill "$tpid" 2>/dev/null; fi
 
 if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ] && [ "$sb_ok" -eq 1 ]; then
     seed
