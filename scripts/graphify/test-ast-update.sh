@@ -871,6 +871,14 @@ grep -qF '"extract":1,"changed":1,"scanned":3' <<<"$row32f" && grep -qF '"reason
 tmp32="$WS/tmp32"; mkdir -p "$tmp32"
 row32g=$(TMPDIR="$tmp32" run32 38 "[graphify watch] No relevant changes; graphify-out left untouched.")
 grep -qF '"rc":0' <<<"$row32g" && [ -z "$(ls -A "$tmp32")" ] && pass "T32 the graphify-output temp file is removed after a run" || fail "T32 left in TMPDIR: $(ls "$tmp32")"
+CORPUS39="$WS/c39"; BIN39="$WS/bin39"; mkdir -p "$CORPUS39" "$BIN39"
+cat > "$BIN39/graphify" <<'STUB'
+#!/usr/bin/env bash
+kill -TERM "$(cut -d- -f1 "$2/graphify-out/.promote.lock/owner")"
+STUB
+chmod +x "$BIN39/graphify"
+TMPDIR="$tmp32" PATH="$BIN39:$PATH" bash "$SCRIPT" "$CORPUS39" >/dev/null 2>&1; rc32h=$?
+[ "$rc32h" -eq 143 ] && [ -z "$(ls -A "$tmp32")" ] && pass "T32 the temp file is removed when the run is terminated" || fail "T32 terminated run (rc=$rc32h) left in TMPDIR: $(ls "$tmp32")"
 
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
 echo "ALL PASS"
