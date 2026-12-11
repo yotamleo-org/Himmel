@@ -38,7 +38,7 @@ step() {
     local id="$1" out rc
     shift
     out="$("$TO" 300 "$@" 2>&1 </dev/null)"; rc=$?
-    { printf '== %s %s rc=%s\n' "$(date -u +%FT%TZ)" "$id" "$rc"; printf '%s\n' "$out" | tail -n 20; } >> "$LOG" 2>/dev/null
+    { printf '== v=1 ts=%s host=%s source=state-ledger kind=%s rc=%s\n' "$(date -u +%FT%TZ)" "${HOSTNAME:-unknown}" "$id" "$rc";printf '%s\n' "$out" | tail -n 20; } >> "$LOG" 2>/dev/null
     [ "$rc" -eq 0 ] || FAILED="${FAILED:+$FAILED; }$id rc=$rc: $(printf '%s' "$out" | tail -n 1)"
 }
 

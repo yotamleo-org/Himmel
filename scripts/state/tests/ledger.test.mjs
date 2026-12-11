@@ -219,6 +219,11 @@ test('LG9 the hourly runner backs up then exports, and a failed export raises an
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(fs.readdirSync(path.join(f.home, '.himmel', 'backups', 'state')).length, 1);
   assert.equal(lines(ledgerFile(path.join(bucket, 'state-ledger'))).length, f.db.prepare('SELECT count(*) c FROM events').get().c);
+  const heads = fs.readFileSync(path.join(f.home, '.himmel', 'state', 'state-ledger.log'), 'utf8').split('\n').filter((l) => l.startsWith('== '));
+  assert.equal(heads.length, 2);
+  for (const [i, kind] of ['backup', 'export'].entries()) {
+    assert.match(heads[i], new RegExp(`^== v=1 ts=\\d{4}-\\d{2}-\\d{2}T[\\d:]{8}Z host=\\S+ source=state-ledger kind=${kind} rc=0$`));
+  }
   lifecycle(f.db, ev('state.disable', 'state', { generation: 1, reason: `token ${SECRET} was pasted` }, { ts: at(20) }));
   const bad = run();
   assert.equal(bad.status, 1);
