@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # install-mac-station.sh — scripted himmel install for a Mac station (see --help).
+# standalone-cli: operator — run once on a new Mac station after cloning himmel
 set -uo pipefail
 
 usage() {
