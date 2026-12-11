@@ -464,6 +464,7 @@ scripts/handover/chief-kit/test-silent-go-merge.sh  # prim-ok: skip-list reason 
 scripts/evidence/test-compose.sh
 scripts/evidence/test-gate.sh
 scripts/evidence/test-prove.sh
+scripts/evidence/test-publish.sh
 scripts/evidence/test-record.sh
 scripts/evidence/test-render.sh
 scripts/evidence/test-required.sh

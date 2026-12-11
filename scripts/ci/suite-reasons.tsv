@@ -86,6 +86,7 @@ tool	scripts/hooks/test-trigger-cr-on-push.sh	its own guard exits 0 without jq; 
 skip	scripts/evidence/test-compose.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
 skip	scripts/evidence/test-gate.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
 skip	scripts/evidence/test-prove.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
+skip	scripts/evidence/test-publish.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
 skip	scripts/evidence/test-record.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
 skip	scripts/evidence/test-render.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
 skip	scripts/evidence/test-required.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
