@@ -125,12 +125,14 @@ check "the pool never lists himmel-ci or ubuntu_new" test "$POOL" = "himmel-ar-2
 AUTH_OUT="$(HIMMEL_VM_AR_SNAPSHOT=suite-ready-v4-auth-20261208 inlib 'BE=linux-arch; VM=x; lx_bring_up' 2>&1)"
 check "a base snapshot named -auth- is refused" grep -q 'refusing base snapshot' <<<"$AUTH_OUT"
 
-SCHEMA='["base","check_blob","check_path","class","cost_usd","creds","deterministic","ended","harness_blob","head","image_or_snapshot_id","merge_base","net","observable_base","observable_head","rc_base","rc_head","schema","started","tier"]'
+SCHEMA='["base","check_blob","check_path","class","cost_usd","creds","deterministic","distro","ended","harness_blob","head","image_or_snapshot_id","merge_base","net","observable_base","observable_head","rc_base","rc_head","schema","started","tier"]'
 check "t3.json has exactly the frozen v1 keys" inlib '
     VERIFY_HOME="$1"; BE=linux-arch; VM=himmel-ar-1; OS_ID=ubuntu; OS_VER=24.04
     h="$(git -C "$REPO_ROOT" rev-parse HEAD)"
     write_artifact "$REPO_ROOT" "$h" "$h" "$h" 2026-01-01T00:00:00Z 0 obs "" "" || exit 1
     [ "$(jq -c keys "$1/$h/t3.json")" = "$2" ] && [ "$(jq -r ".schema,.tier,.creds" "$1/$h/t3.json" | tr "\n" " ")" = "1 T3 canary " ]' "$TMP/schema" "$SCHEMA"
+check "a non-Arch guest is noted arch-unavailable" test "$(inlib 'BE=linux-arch; OS_ID=ubuntu; arch_note')" = arch-unavailable
+check "an Arch guest carries no arch note" test -z "$(inlib 'BE=linux-arch; OS_ID=arch; arch_note')"
 
 INV="$TMP/inv"
 mkdir -p "$INV/inv-vanilla" "$INV/inv-uninstalled"

@@ -492,20 +492,24 @@ run_path() {
     return "$fail"
 }
 
+arch_note() {
+    if [ "$BE" = linux-arch ] && [ "$OS_ID" != arch ]; then echo arch-unavailable; fi
+}
+
 write_artifact() {
     local repo="$1" head="$2" base_sha="$3" merge_base="$4" started="$5" rc="$6" obs_head="$7" rc_base="$8" obs_base="$9" dir
     dir="$VERIFY_HOME/$head"
     mkdir -p "$dir" || return 4
     jq -n --arg head "$head" --arg base "$base_sha" --arg mb "$merge_base" --argjson rc "$rc" --arg oh "$obs_head" --argjson rcb "${rc_base:-null}" --arg ob "$obs_base" \
         --arg cb "$(git -C "$repo" rev-parse "$head:scripts/himmelctl/bin.js" 2>/dev/null)" --arg hb "$(git hash-object "$HERE/t3-lifecycle-vm.sh")" \
-        --arg img "$VM@$VANILLA ($OS_ID $OS_VER)" --arg started "$started" --arg ended "$(now_iso)" \
-        '{schema:1,tier:"T3",class:"lifecycle",check_path:"scripts/himmelctl/bin.js",check_blob:$cb,harness_blob:$hb,head:$head,base:$base,merge_base:$mb,rc_base:$rcb,rc_head:$rc,observable_base:$ob,observable_head:$oh,deterministic:false,creds:"canary",net:"nat",image_or_snapshot_id:$img,started:$started,ended:$ended,cost_usd:0}' \
+        --arg distro "$OS_ID" --arg img "$VM@$VANILLA ($OS_ID $OS_VER)" --arg started "$started" --arg ended "$(now_iso)" \
+        '{schema:1,tier:"T3",class:"lifecycle",check_path:"scripts/himmelctl/bin.js",check_blob:$cb,harness_blob:$hb,head:$head,base:$base,merge_base:$mb,rc_base:$rcb,rc_head:$rc,observable_base:$ob,observable_head:$oh,deterministic:false,creds:"canary",net:"nat",distro:$distro,image_or_snapshot_id:$img,started:$started,ended:$ended,cost_usd:0}' \
         >"$dir/t3.json"
 }
 
 write_detail() {
-    jq -n --arg plat "$BE" --arg vm "$VM" --arg os "$OS_ID" --rawfile off <(printf '%s' "$2") --arg obs "$3" \
-        '{platform:$plat,vm:$vm,guest_os:$os,chains:($obs|split("; ")|map(select(length>0))),inventory_offenders:($off|split("\n")|map(select(length>0)))}' >"$VERIFY_HOME/$1/t3-detail.json"
+    jq -n --arg plat "$BE" --arg vm "$VM" --arg os "$OS_ID" --arg note "$(arch_note)" --rawfile off <(printf '%s' "$2") --arg obs "$3" \
+        '{platform:$plat,vm:$vm,guest_os:$os,note:$note,chains:($obs|split("; ")|map(select(length>0))),inventory_offenders:($off|split("\n")|map(select(length>0)))}' >"$VERIFY_HOME/$1/t3-detail.json"
 }
 
 t3_run_head() {
@@ -521,6 +525,7 @@ t3_run_head() {
     for p in "${paths[@]}"; do
         if [ "$BE" = macos-tart ]; then timed bring-up tt_bring_up || { rc=4; break; }; else timed bring-up lx_bring_up || { rc=4; break; }; fi
         os_release
+        [ -z "$(arch_note)" ] || say "ARCH-UNAVAILABLE: $VM runs $OS_ID $OS_VER, so this run is NOT Arch coverage"
         run_path "$p" "$head" "$from" "$t_head" "$t_from" || rc=1
         obsh="$obsh$PATH_OBS_HEAD; "
         if [ -n "$PATH_RC_BASE" ]; then rcb="$PATH_RC_BASE" obsb="$PATH_OBS_BASE"; fi
