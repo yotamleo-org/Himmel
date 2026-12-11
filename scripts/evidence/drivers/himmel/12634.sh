@@ -42,7 +42,7 @@ call() {
     rc=$?
     if [ -e "$w/co/package.json" ]; then left="yes, $(wc -c < "$w/co/package.json" | tr -d ' ') bytes"; else left=no; fi
     echo "   $label call: exit $rc, claude ran: $([ -s "$w/stub.log" ] && echo yes || echo no), package.json left in the checkout: $left"
-    if [ "$rc" -ne 0 ] || [ ! -s "$w/stub.log" ]; then printf '%s\n' "${out//"$w"/<scratch>}" | tail -n 3; bad="$bad $label-call-did-not-run"; fi
+    if [ "$rc" -ne 0 ] || [ ! -s "$w/stub.log" ]; then printf '%s\n' "${out//"$w"/@}" | tail -n 3; bad="$bad $label-call-did-not-run"; fi
     [ "$left" = no ] || bad="$bad $label-stub-left"
 }
 
@@ -70,9 +70,9 @@ out="$(HIMMEL_TEST_FIXTURE=1 HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" PULSE_REPO="$w/c
     bash scripts/observability/station-state-pulse.sh run 2>&1)"
 rc=$?
 echo "   pulse exit code: $rc"
-printf '%s\n' "${out//"$w"/<scratch>}" | head -n 3
+printf '%s\n' "${out//"$w"/@}" | head -n 3
 alert="$(grep '^fail ' "$w/alerts" | head -n 1)"
-echo "   alert call: ${alert:-none}" | sed "s|$w|<scratch>|g"
+echo "   alert call: ${alert:-none}" | sed "s|$w|@|g"
 [ "$rc" -ne 0 ] || bad="$bad pulse-passed-on-broken-node"
 case "$alert" in *"primary node is broken"*) ;; *) bad="$bad pulse-silent" ;; esac
 
