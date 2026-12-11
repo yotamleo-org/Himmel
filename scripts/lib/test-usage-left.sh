@@ -3,7 +3,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="$HERE/usage-left.sh"
-W="$(mktemp -d "${TMPDIR:-/tmp}/usage-left.XXXXXX")" || exit 1
+W="$(mktemp -d -t usage-left.XXXXXX)" || exit 1
 trap 'rm -rf "$W"' EXIT
 fails=0
 check() {

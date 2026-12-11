@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # fable-spare-replay.sh --ledger <file> --from <iso> --to <iso> [--cap <n>] [--points <n>]
+# standalone-cli: chief — the replay gate, run before a spare mark in the routing table is cleared
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/prim.sh

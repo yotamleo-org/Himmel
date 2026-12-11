@@ -3,7 +3,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/fable-spare-replay.sh"
-W="$(mktemp -d "${TMPDIR:-/tmp}/spare-replay.XXXXXX")" || exit 1
+W="$(mktemp -d -t spare-replay.XXXXXX)" || exit 1
 trap 'rm -rf "$W"' EXIT
 fails=0
 check() {
