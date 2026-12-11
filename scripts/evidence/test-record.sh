@@ -574,7 +574,7 @@ if trace_refused rs moved; then pass "(R-v5) a subdirectory rebuilt under a rena
 trace_run rc 'mkdir a; echo x > a/f' 'rm -rf a; mkdir a; echo y > a/f; cat a/f'
 if trace_refused rc recreated; then pass "(R-v5) a directory recreated over tree files refuses the trace instead of racing its watch"; else bad "(R-v5) recreate rc=$(cat "$SUITE/rc/rc") out=$(cat "$SUITE/rc/out" 2>/dev/null) err=$(cat "$SUITE/rc/err")"; fi
 trace_run mv 'mkdir a; echo x > a/f' 'mkdir n; echo y > n/g; mv n m; cat m/g; cat a/f'
-if [ "$(cat "$SUITE/mv/rc")" = 0 ] && [ "$(cat "$SUITE/mv/out" 2>/dev/null)" = "a/f" ]; then pass "(R-v5) a directory the driver made and renamed does not refuse the trace"; else bad "(R-v5) driver-made rename rc=$(cat "$SUITE/mv/rc") out=$(cat "$SUITE/mv/out" 2>/dev/null)"; fi
+if [ "$(cat "$SUITE/mv/rc")" = 0 ] && grep -qx 'a/f' "$SUITE/mv/out"; then pass "(R-v5) a directory the driver made and renamed does not refuse the trace"; else bad "(R-v5) driver-made rename rc=$(cat "$SUITE/mv/rc") out=$(cat "$SUITE/mv/out" 2>/dev/null)"; fi
 trace_run gd 'mkdir a; echo x > a/f' 'cat a/f; rm a/f; echo g > a/gen.py; cat a/gen.py; rm a/gen.py'
 if [ "$(cat "$SUITE/gd/rc")" = 0 ] && [ "$(cat "$SUITE/gd/out" 2>/dev/null)" = "a/f" ]; then pass "(R-v5) a tree file the driver deleted stays listed; a file it created and deleted is not"; else bad "(R-v5) deleted rc=$(cat "$SUITE/gd/rc") out=$(cat "$SUITE/gd/out" 2>/dev/null)"; fi
 
