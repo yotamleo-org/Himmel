@@ -615,12 +615,12 @@ t3_judge_launch_bound() {
     case "$(printf '%s' "${HIMMEL_SIGNER:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in ''|0|false|off|no) ;; *) return 1 ;; esac
     for f in "$cache"/launch-logs/*.log; do
         { [ -f "$f" ] && [ ! -L "$f" ]; } || continue
-        WV_SID="t3:$THREAD_ID" WV_ROUTE="$ROUTE_ID" WV_HEAD="$HEAD" WV_PR="$PR" awk '
-            BEGIN { sid = ENVIRON["WV_SID"]; route = ENVIRON["WV_ROUTE"]; head = ENVIRON["WV_HEAD"]; pr = ENVIRON["WV_PR"] }
+        WV_SID="t3:$THREAD_ID" WV_ROUTE="$ROUTE_ID" WV_HEAD="$HEAD" WV_PR="$PR" WV_BRANCH="$BRANCH" awk '
+            BEGIN { sid = ENVIRON["WV_SID"]; route = ENVIRON["WV_ROUTE"]; head = ENVIRON["WV_HEAD"]; pr = ENVIRON["WV_PR"]; br = ENVIRON["WV_BRANCH"] }
             index($0, "headed-arm-worker: ") == 1 {
                 n = split($0, a, " "); delete f
                 for (i = 1; i <= n; i++) f[a[i]] = 1
-                if (f["role=judge"] && f["session_id=" sid] && f["route_id=" route] && f["head=" head] && (pr == "" || f["pr=" pr])) ok = 1
+                if (f["role=judge"] && f["session_id=" sid] && f["route_id=" route] && f["head=" head] && (pr == "" || f["pr=" pr]) && (br == "" || f["branch=" br])) ok = 1
             }
             END { exit !ok }' "$f" && return 0
     done

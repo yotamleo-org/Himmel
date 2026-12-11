@@ -1565,10 +1565,10 @@ wk_run() {
 }
 rc=0; wk_run qwk0 "$wk_tid" ffffffffffff "$SHA_A" || rc=$?
 check "T3 worker: a worker with no launch record is refused rc 3" "$rc" 3
-wk_launch wk-w worker "$wk_tid" ffffffffffff "$SHA_A"
+wk_launch wk-w worker "$wk_tid" ffffffffffff "$SHA_A" || exit 1
 rc=0; wk_run qwk1 "$wk_tid" ffffffffffff "$SHA_A" || rc=$?
 check "T3 worker: a role=worker launch binding is refused rc 3" "$rc" 3
-wk_launch wk-j judge "$wk_tid" ffffffffffff "$SHA_A"
+wk_launch wk-j judge "$wk_tid" ffffffffffff "$SHA_A" || exit 1
 rc=0; wk_run qwk2 "$wk_tid" eeeeeeeeeeee "$SHA_A" || rc=$?
 check "T3 worker: a mismatched route id is refused rc 3" "$rc" 3
 rc=0; wk_run qwk3 "$wk_tid" ffffffffffff "$SHA_B" || rc=$?
@@ -1582,10 +1582,13 @@ check "T3 worker: a signer process is refused rc 3 even with a binding" "$rc" 3
 rc=0; wk_run qwk7 "$wk_tid" ffffffffffff "$SHA_A" HIMMEL_CONSOLE_JUDGE=true || rc=$?
 check "T3 worker: a non-1 judge flag is refused rc 3 even with a binding" "$rc" 3
 check "T3 worker: a refused run writes no verdict" "$(ls "$scope_dir"/qwk[0-7]/judge.md 2>/dev/null | wc -l | tr -d ' ')" 0
-wk_launch wk-p judge "$wk_tid" ffffffffffff "$SHA_A"
+wk_launch wk-p judge "$wk_tid" ffffffffffff "$SHA_A" || exit 1
 rc=0; env HIMMEL_CONSOLE_LEG=1 HIMMEL_TMP_ROOT="$tmp/t3tmp" HIMMELCTL_CACHE_DIR="$wk_cache" CLAUDE_CODE_SESSION_ID="" HANDOVER_DIR="$root" USER_SLUG=tuser \
     bash "$SCRIPT" qwk8 GO "$SHA_A" --evidence-file "$wk_dir/ev.md" --provider antigravity --thread-id "$wk_tid" --route-id ffffffffffff --pr 777 --branch feat/wk >/dev/null 2>&1 || rc=$?
 check "T3 worker: a mismatched PR is refused rc 3" "$rc" 3
+rc=0; env HIMMEL_CONSOLE_LEG=1 HIMMEL_TMP_ROOT="$tmp/t3tmp" HIMMELCTL_CACHE_DIR="$wk_cache" CLAUDE_CODE_SESSION_ID="" HANDOVER_DIR="$root" USER_SLUG=tuser \
+    bash "$SCRIPT" qwk8b GO "$SHA_A" --evidence-file "$wk_dir/ev.md" --provider antigravity --thread-id "$wk_tid" --route-id ffffffffffff --pr 501 --branch feat/other >/dev/null 2>&1 || rc=$?
+check "T3 worker: a mismatched branch is refused rc 3" "$rc" 3
 rc=0; wk_run qwk9 "$wk_tid" ffffffffffff "$SHA_A" || rc=$?
 check "T3 worker: a worker with an exact role=judge thread+route+head+pr binding writes rc 0" "$rc" 0
 contains "T3 worker: ...and the verdict names the T3 judge session" "$(cat "$scope_dir/qwk9/judge.md" 2>/dev/null)" "writer-session: t3:$wk_tid"
