@@ -61,8 +61,13 @@ in place: delete `~/.local/bin/himmel` yourself.
 | The qmd search tool and an index of your himmel download | `~/.himmel/qmd-fork` | user | himmel | Kept; `--purge-state` removes what this install created | `qmd-fork` |
 | The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Not removed yet: uninstall leaves it in place | `qmd-wrapper` |
 
-qmd's search models (about 2 GB) live in qmd's own cache and are listed under
-[Never touched](#never-touched).
+With `bun`, the starter install downloads about 3 GB in all: the qmd clone
+above (~1 GB) and the search models (about 2 GB). The models live in qmd's own
+cache and are listed under [Never touched](#never-touched). The install also
+registers a `himmel` collection in `~/.config/qmd` and leaves the qmd search
+server running on port 8181; the qmd plugin starts it again at each Claude Code
+session. `himmelctl status` shows `qmd-binary`, `qmd-himmel-collection` and
+`qmd-daemon` for the project.
 
 When the qmd plugin's launcher in `~/.claude/plugins/cache/qmd/qmd/<version>/bin/qmd`
 is broken, setup patches it in place and keeps the original beside it as
