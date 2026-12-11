@@ -32,7 +32,7 @@ adopt() {
     git -C "$1" add -A && git -C "$1" -c core.hooksPath=/dev/null commit -q -m adopted
 }
 shared_hooks() { jq '[.hooks.PreToolUse[]?.hooks[].command] | length' "$1/.claude/settings.json"; }
-local_keys() { jq -c '{env: (.env // {} | keys), statusLine: (.statusLine != null), hooks: (.hooks // {} | keys), allow: .permissions.allow}' "$1/.claude/settings.local.json"; }
+local_keys() { jq -c '{env: (.["env"] // {} | keys), statusLine: (.statusLine != null), hooks: (.hooks // {} | keys), allow: .permissions.allow}' "$1/.claude/settings.local.json"; }
 listed() { node "$cli" projects --json 2>&1 | jq -c '.projects[] | {path: (.path | sub(".*/"; "")), items}'; }
 run_remove() { ( cd "$1" && node "$cli" projects remove "$1" ) > "$w/run.log" 2>&1; rc=$?; short < "$w/run.log" | head -n 20; echo "   exit $rc"; }
 
