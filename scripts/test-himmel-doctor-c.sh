@@ -954,8 +954,15 @@ out="$(c65_run C65_PROT_ERR='gh: Upgrade to GitHub Pro or make this repository p
 if grepq "$out" -F 'INFO C65-branch-protection' && ! grepq "$out" -F 'FAIL C65-branch'; then pass "C65 403 -> INFO"; else fail "C65 403 -> $(printf '%s' "$out" | grep C65-branch)"; fi
 
 echo "== C65: gh unreadable (auth/network) -> WARN unverified, never a false OK =="
-out="$(c65_run C65_PROT_ERR='gh: HTTP 401 Bad credentials')"
+out="$(c65_run C65_PROT_ERR='gh: HTTP 401 Bad credentials' DOCTOR_KEYCHAIN_STATE=unlocked)"
 if grepq "$out" -F 'WARN C65-branch-protection' && ! grepq "$out" -F 'OK   C65-branch'; then pass "C65 unreadable -> WARN"; else fail "C65 unreadable -> $(printf '%s' "$out" | grep C65-branch)"; fi
+echo "== C65: gh unreadable + Keychain locked (Darwin over SSH/cron) -> INFO naming the Keychain, not WARN =="
+out="$(c65_run C65_PROT_ERR='gh: HTTP 401 Bad credentials' DOCTOR_KEYCHAIN_STATE=locked)"
+if grepq "$out" -F 'INFO C65-branch-protection' && grepq "$out" -F 'Keychain locked, forge checks skipped' && ! grepq "$out" -F 'WARN C65-branch'; then pass "C65 locked keychain -> INFO"; else fail "C65 locked -> $(printf '%s' "$out" | grep C65-branch)"; fi
+echo "== C65: gh unreadable + Keychain unlocked (logged out) -> still WARN =="
+out="$(c65_run C65_PROT_ERR='gh: HTTP 401 Bad credentials' DOCTOR_KEYCHAIN_STATE=unlocked)"
+if grepq "$out" -F 'WARN C65-branch-protection' && ! grepq "$out" -F 'Keychain locked'; then pass "C65 unlocked + unreadable -> WARN"; else fail "C65 unlocked -> $(printf '%s' "$out" | grep C65-branch)"; fi
+
 echo "== C65: ruleset answer is not a number -> WARN unverified, never FAIL =="
 out="$(c65_run C65_PROT_ERR='gh: Branch not protected (HTTP 404)' C65_RULES=garbage)"
 if grepq "$out" -F 'WARN C65-branch-protection' && ! grepq "$out" -F 'FAIL C65-branch'; then pass "C65 garbage ruleset -> WARN"; else fail "C65 garbage ruleset -> $(printf '%s' "$out" | grep C65-branch)"; fi
@@ -2427,6 +2434,12 @@ if grepq "$out" -F 'OK   C96-jira-test-project' && grepq "$out" -F 'JIRA_TEST_PR
 echo "== C96-jira-test-project: the tracker is not Jira -> INFO (negative control) =="
 out="$(C96_TRACKER=local c96_run "$c96_fx/live-test-none.json")"
 if grepq "$out" -F 'INFO C96-jira-test-project' && grepq "$out" -F 'the tracker is local' && ! grepq "$out" -F 'WARN C96'; then pass "INFO when the tracker is not jira"; else fail "C96 tracker local -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C96-jira-test-project: the setup template's JIRA_BASE_URL placeholder means Jira was never chosen -> INFO =="
+out="$(JIRA_BASE_URL='https://<your-site>.atlassian.net' c96_run "$c96_fx/live-test-none.json")"
+if grepq "$out" -F 'INFO C96-jira-test-project' && grepq "$out" -F 'template placeholder' && ! grepq "$out" -F 'WARN C96'; then pass "INFO when JIRA_BASE_URL is the template placeholder"; else fail "C96 placeholder -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C96-jira-test-project: a real JIRA_BASE_URL with no test project still WARNs =="
+out="$(JIRA_BASE_URL='https://example.atlassian.net' c96_run "$c96_fx/live-test-none.json")"
+if grepq "$out" -F 'WARN C96-jira-test-project'; then pass "WARN C96 with a real JIRA_BASE_URL"; else fail "C96 real url -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C96-jira-test-project: the probe prints no readable JSON -> INFO, not checked =="
 out="$(c96_run "$c96_t/no-such-file.json")"
 if grepq "$out" -F 'INFO C96-jira-test-project' && grepq "$out" -F 'not checked' && ! grepq "$out" -F 'WARN C96'; then pass "INFO when the live-test read fails"; else fail "C96 unreadable -> $(printf '%s' "$out" | head -4)"; fi

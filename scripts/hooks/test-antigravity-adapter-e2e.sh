@@ -1636,8 +1636,8 @@ assert_deny "outside Himmel: run_command into ~/.claude/settings.json still deni
 assert_deny "outside Himmel: privileged docker still denied" "privileged" "$(make_pre run_command "$(cmd_args 'docker run --privileged alpine sh')" "$SCRATCH")"
 assert_deny "outside Himmel: edit_file under ~/.gemini/config is self-protect" ".gemini" \
     "$(make_pre edit_file "$(jq -cn --arg p "$HOME/.gemini/config/hooks.json" '{Path:$p,Target:"a",Replacement:"b"}')" "$SCRATCH")"
-assert_deny "outside Himmel: write_file under .agents is self-protect" ".agents" \
-    "$(make_pre write_file "$(jq -cn --arg p "$SCRATCH/.agents/hooks.json" '{Path:$p,Content:"{}"}')" "$SCRATCH")"
+assert_deny "outside Himmel: write_file under ~/.agents is self-protect" ".agents" \
+    "$(make_pre write_file "$(jq -cn --arg p "$HOME/.agents/skills/sk/SKILL.md" '{Path:$p,Content:"x"}')" "$SCRATCH")"
 assert_deny "outside Himmel: run_command naming the oauth token is self-protect" "oauth" \
     "$(make_pre run_command "$(cmd_args 'cat ~/antigravity-oauth-token')" "$SCRATCH")"
 assert_deny "outside Himmel: read_file of the oauth token is self-protect" "oauth" \
@@ -1650,6 +1650,82 @@ assert_deny "outside Himmel: delegate_task with the salus vault as a workspace s
     "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH" "$(jq -cn --arg a "$SCRATCH" --arg b "$SALUS_VAULT" '[$a,$b]')")"
 assert_deny "outside Himmel: a subagent in the salus vault is denied" "salus" "$(make_pre invoke_subagent "$(ws_args research share)" "$SALUS_VAULT")"
 assert_deny "outside Himmel: scp in the salus vault still denied" "salus" "$(make_pre run_command "$(cmd_args 'scp note.md h:')" "$SALUS_VAULT")"
+
+echo "== 11c. Another repo outside Himmel: its own writes pass, Himmel and user config stay fenced =="
+mkdir -p "$OTHER_REPO/.claude" "$OTHER_REPO/.agents/skills" "$OTHER_REPO/.gemini" "$HOME/proj/.claude" "$HOME/.t3/userdata"
+printf '{}\n' > "$OTHER_REPO/.claude/settings.json"
+printf '{}\n' > "$HOME/proj/.claude/settings.json"
+git init -q -b main "$HOME/proj"
+git -C "$HOME/proj" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+FOREIGN_CMDS=(
+    'git add -A' 'git commit -m change' 'git checkout -b feat/y' 'echo x > out.txt' 'touch new.txt'
+    'cp out.txt copy.txt' 'mv copy.txt moved.txt' 'rm moved.txt'
+    'echo {} > .claude/settings.json' 'cp .claude/settings.json .claude/settings.local.json' 'rm .claude/settings.local.json'
+    'touch .agents/hooks.json' 'echo x > .agents/skills/s.md' 'git add .agents/hooks.json' 'touch .gemini/notes.md'
+)
+for b in main feat/x; do
+    if [ "$b" != main ]; then
+        git -C "$OTHER_REPO" checkout -q -b "$b"
+        git -C "$HOME/proj" checkout -q -b "$b"
+    fi
+    for d in "$OTHER_REPO" "$HOME/proj"; do
+        n="${d##*/} on $b"
+        for c in "${FOREIGN_CMDS[@]}"; do
+            assert_pass "foreign $n: run_command '$c' passes" "$(make_pre run_command "$(cmd_args "$c")" "$d")"
+        done
+        for p in note.md .claude/settings.json .claude/settings.local.json .agents/hooks.json; do
+            for t in edit_file write_file; do
+                assert_pass "foreign $n: $t $p passes" \
+                    "$(make_pre "$t" "$(jq -cn --arg p "$d/$p" '{Path:$p,Target:"{}",Replacement:"{ }",Content:"{}"}')" "$d")"
+            done
+        done
+    done
+done
+# shellcheck disable=SC2016
+for c in "echo x > $MAIN_REPO/work.txt" "touch $MAIN_REPO/new.txt" "cp out.txt $MAIN_REPO/work.txt" \
+    "rm $MAIN_REPO/work.txt" "git -C $MAIN_REPO commit -m x" "cd $MAIN_REPO && git commit -m x" \
+    'git -C ../main-repo commit -m x' 'touch $HOME/../main-repo/new.txt' 'cd .. && cd main-repo && git commit -m x' \
+    'git -C .claude status; touch ../main-repo/new.txt' 'git -C .. -C main-repo commit -m x' \
+    'git -C .claude status; cd ..; cd main-repo; git commit -m x'; do
+    assert_deny "foreign: a write into a Himmel main checkout stays denied: $c" "" \
+        "$(make_pre run_command "$(cmd_args "$c")" "$OTHER_REPO")"
+done
+assert_deny "foreign: write_file into a Himmel .agents stays denied" "self-protect" \
+    "$(make_pre write_file "$(jq -cn --arg p "$MAIN_REPO/.agents/x.json" '{Path:$p,Content:"x"}')" "$OTHER_REPO")"
+ln -s "$HOME/.agents" "$OTHER_REPO/lnk-user-agents"
+# shellcheck disable=SC2016
+for c in "echo x > $HOME/.claude/settings.json" 'echo x > ~/.claude/settings.json' \
+    "echo x > $HOME/.t3/userdata/settings.json" "echo x > $T3CODE_HOME/userdata/settings.json" \
+    "touch $HOME/.gemini/config/hooks.json" 'touch ~/.gemini/config/hooks.json' \
+    "touch $HOME/.agents/skills/sk/SKILL.md" 'touch "$HOME"/.agents/x' 'cd ~ && touch .agents/x' \
+    'touch ../home/.agents/x' 'touch lnk-user-agents/x'; do
+    assert_deny "foreign: user config stays denied: $c" "" "$(make_pre run_command "$(cmd_args "$c")" "$OTHER_REPO")"
+done
+for c in 'touch .agents/x' 'echo x > .claude/settings.json' 'echo x > .gemini/settings.json'; do
+    assert_deny "foreign: from \$HOME the user's own config stays denied: $c" "" \
+        "$(make_pre run_command "$(cmd_args "$c")" "$HOME")"
+done
+for p in "$HOME/.claude/settings.json" "$HOME/.t3/userdata/settings.json" "$T3CODE_HOME/userdata/settings.json" \
+    "$HOME/.gemini/config/hooks.json" "$HOME/.agents/skills/sk/SKILL.md"; do
+    assert_deny "foreign: write_file stays denied: ${p#"$TMP"/}" "" \
+        "$(make_pre write_file "$(jq -cn --arg p "$p" '{Path:$p,Content:"x"}')" "$OTHER_REPO")"
+done
+for c in "touch $HOME/proj/.agents/abs.json" 'echo "a b" > .agents/skills/s.md' \
+    'echo "it is the repo'"'"'s own" > .agents/skills/s.md' 'echo "then cd there" > .agents/skills/s.md' \
+    'git -C . status; git -C . diff; git -C . log; git -C . add -A; git -C . commit -m x; touch ok.txt'; do
+    assert_pass "foreign: a project .agents path passes: $c" "$(make_pre run_command "$(cmd_args "$c")" "$HOME/proj")"
+done
+for c in 'touch "x /../../.agents/y"' "touch .agents/x $T3CODE_HOME/userdata/providers/antigravity" \
+    'python3 -c "import os; os.path.expanduser(1)" .agents/x' "bash -c \"touch $HOME/.agents/x\"" \
+    'touch "a dir"/.agents/x' "touch --reference=$HOME/.agents .agents/x" 'cd ../home && touch .agents/x' 'pushd .. && touch .agents/x' 'eval "cd .."; touch .agents/x'; do
+    assert_deny "foreign: stays refused: $c" "self-protect" "$(make_pre run_command "$(cmd_args "$c")" "$OTHER_REPO")"
+done
+assert_deny "foreign: a folder git cannot read as a checkout keeps the .agents refusal" "self-protect" \
+    "$(make_pre run_command "$(cmd_args 'touch .agents/x')" "$SCRATCH")"
+assert_deny "Himmel unchanged: run_command naming a project .agents is still refused" "self-protect" \
+    "$(make_pre run_command "$(cmd_args 'touch .agents/x')" "$WT_REPO")" HIMMEL_ANTIGRAVITY_FOREIGN=1
+assert_deny "Himmel unchanged: edit_file on the primary checkout's settings is still refused" "" \
+    "$(make_pre edit_file "$(jq -cn --arg p "$MAIN_REPO/.claude/settings.json" '{Path:$p,Target:"a",Replacement:"b"}')" "$WT_REPO")" HIMMEL_ANTIGRAVITY_FOREIGN=1
 
 ROUTE_NEEDLE="guard-t3-route"
 route_deny() {
