@@ -34,15 +34,15 @@ ln -s "$repo/scripts/luna" "$fix/scripts/luna"
 git -C "$fix" init -q . || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
 export HIMMEL_UNINSTALL_REPO_ROOT="$fix"
 
-show_tab() { sed "s|$w|<scratch>|g" "$tab" | cut -c1-60 | sed 's/^/   | /'; }
+show_tab() { awk '{ if ($NF == "HIMMEL-TmpReap") print $1, $2, $3, $4, $5, "... # HIMMEL-TmpReap"; else print }' "$tab" | sed 's/^/   | /'; }
 rows() { grep -c 'HIMMEL-TmpReap' "$tab" || true; }
 bad=""
 
 echo "1. arm the hourly temp reaper with the real tmp-reap-cadence.sh"
 bash "$repo/scripts/luna/tmp-reap-cadence.sh" arm >"$w/arm.out" 2>&1
 echo "   arm exit code: $?"
-rm -rf "$HOME/.himmel"
-echo "   install ledger removed: the row is no longer recorded there (a lost or never-written ledger)"
+mkdir -p "$w/home-no-ledger" && export HOME="$w/home-no-ledger"
+echo "   uninstall runs from a home with no install ledger: the row is not recorded there (a lost or never-written ledger)"
 echo "   crontab before uninstall ($(rows) HIMMEL-TmpReap row(s)):"
 show_tab
 [ "$(rows)" -eq 1 ] || bad="$bad arm-left-no-row"
@@ -52,7 +52,7 @@ out="$(cd "$fix" && bash "$repo/scripts/uninstall.sh" --yes --skip-plugins --ski
 rc=$?
 echo "   uninstall exit code: $rc"
 [ "$rc" -eq 0 ] || bad="$bad first-run-failed"
-printf '%s\n' "$out" | grep -i 'TmpReap' | sed "s|$w|<scratch>|g" | cut -c1-120 | sed 's/^/   | /'
+printf '%s\n' "$out" | grep 'HIMMEL-TmpReap' | sed "s|$w|<scratch>|g" | cut -c1-120 | sed 's/^/   | /'
 echo "   crontab after uninstall ($(rows) HIMMEL-TmpReap row(s)):"
 show_tab
 [ "$(rows)" -eq 0 ] || bad="$bad row-survives-uninstall"
