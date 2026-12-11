@@ -480,6 +480,7 @@ protected_path() {
     ".himmel" ".himmel/state/config-audit/backups"
     ".claude/pipeline-cadence" ".claude/qmd-cadence" ".claude/graphmap-cadence"
     ".claude/graph-choices-cadence" ".local/share/himmel/graphify/choices"
+    ".himmel/qmd-fork"
   )
   if [ -n "$_t_lexical" ]; then
     for _suffix in "${_allowed_suffixes[@]}"; do

@@ -6,6 +6,7 @@
 # shellcheck disable=SC2016  # single-quoted text here is a stand-in body or a literal pinned in a source file
 KP=HIMMEL
 set -uo pipefail
+touch_at() { local e=$1; shift; touch -d "@$e" "$@" 2>/dev/null || touch -t "$(date -r "$e" +%Y%m%d%H%M.%S)" "$@"; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="${SUT:-$HERE/not-ready.sh}"
@@ -13,7 +14,7 @@ SRC_ROOT="${NR_SRC_ROOT:-$HERE/../../..}"
 FX="$HERE/fixtures/not-ready"
 TAB=$'\t'
 
-W="$(mktemp -d "${TMPDIR:-/tmp}/not-ready-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+W="$(mktemp -d "$(cd "${TMPDIR:-$HOME/himmel_tmp}" && pwd -P)/not-ready-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 W="$(cd "$W" && pwd -P)"
 trap 'rm -rf "$W"' EXIT
 . "$HERE/testlib-kp-fixtures.sh"
@@ -76,7 +77,7 @@ install_snap() {
     local base; base="$(snap_path "$C/state" "$DOC" "$C/mirror")"
     grep -v '^## ' "$1" > "$base.rows"
     echo "fingerprint" > "$base.fp"
-    touch -d "@$((NOW - 60))" "$base.rows" "$base.fp"
+    touch_at "$((NOW - 60))" "$base.rows" "$base.fp"
     cp "$base.rows" "$C/expect.stdin"
     SNAP="$base"
 }
@@ -377,9 +378,9 @@ r_banner() {
         newcase; snap "$(d "$P-8020" 'listed LOCAL')"; keys $KP-8020; rm "$SNAP.$gone"; run_script
         banner "no dispatcher pass yet for $DOC"
     done
-    newcase; snap "$(d "$P-8020" 'listed LOCAL')"; keys $KP-8020; touch -d "@$((NOW - 1801))" "$SNAP.rows"; run_script
+    newcase; snap "$(d "$P-8020" 'listed LOCAL')"; keys $KP-8020; touch_at "$((NOW - 1801))" "$SNAP.rows"; run_script
     banner 'dispatcher pass 1801s old'
-    newcase; snap "$(d "$P-8020" 'listed LOCAL')"; keys $KP-8020; touch -d "@$((NOW - 2400))" "$SNAP.fp"; run_case
+    newcase; snap "$(d "$P-8020" 'listed LOCAL')"; keys $KP-8020; touch_at "$((NOW - 2400))" "$SNAP.fp"; run_case
     expect $KP-8020 ready; has ' pass_age_s=2400 '
     local first
     for first in '# gh-stall GH-STALL graphql 400s' '# quota-pause QUOTA-PAUSE core until 12:00'; do
@@ -434,7 +435,7 @@ r_capture() {
     local -a du=("$KP-11246" "$KP-11306" "$KP-10925" "$KP-11323" "$KP-11235" "$KP-10926" "$KP-10944" "$KP-9653" "$KP-10380" "$KP-10222" "$KP-10218" "$KP-10069" "$KP-10258")
     newcase; install_snap "$FX/capture-dw-2026-11-27.rows"
     local at; at="$(awk -F'\t' '$1 == "capture-dw-2026-11-27.rows" {print $4}' "$FX/captures.tsv")"
-    touch -d "@$at" "$SNAP.rows" "$SNAP.fp"
+    touch_at "$at" "$SNAP.rows" "$SNAP.fp"
     keys "${du[@]}"; bucket_in "${du[@]}"; run_case NOT_READY_NOW="$((at + 60))"
     expect $KP-11235 running 'live worker N41073'; expect $KP-10222 dispatch:unowned
     [ "$(grep -c "${TAB}cannot-judge${TAB}owner unknown" <<<"$OUT")" -eq 11 ] || fail "want 11 owner-unknown keys: $OUT"
@@ -505,7 +506,7 @@ r_once() {
     newcase; snap "$(d "$P-8020" 'listed DESIGN')" "$(d "$P-9432" 'listed LOCAL')" "$(design_row "$P-8020" NO-SPEC)"
     keys $KP-8020 $KP-9432
     cp "$FX/chains-handmade.json" "$C/focus-chains.json"
-    manifest() { (cd "$C" && find . -type f ! -name calls.log ! -name err -exec sha256sum {} + -exec stat -c '%n %s %y' {} + | sort); }  # gnu-ok: Linux-only suite
+    manifest() { (cd "$C" && find . -type f ! -name calls.log ! -name err -exec sha256sum {} + -exec sh -c 'stat -c "%n %s %y" "$@" 2>/dev/null || stat -f "%N %z %m" "$@"' _ {} + | sort); }
     : > "$C/err"
     local before after; before="$(manifest)"
     run_case
