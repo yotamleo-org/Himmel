@@ -33,7 +33,7 @@ if grepq "$out" -F 'WARNING: install bun failed'; then pass "brew-absent: instal
 run >/dev/null 2>&1
 n="$(jq '[.hooks.PreToolUse[]?.hooks[]?.command | select(test("auto-arm-on-cap"))] | length' "$t/home/.claude/settings.json")"
 if [ "$n" -eq 1 ]; then pass "auto-arm hook registered once (idempotent)"; else fail "auto-arm hook count=$n"; fi
-t4="$(mktemp -d "${TMPDIR:-/tmp}/test-macos-notty.XXXXXX")" || exit 1
+t4="$(mktemp -d "$t/notty.XXXXXX")" || exit 1
 out4="$(env -i HOME="$t4/home" PATH="$bin" HIMMEL_PATH="$REPO_ROOT" CLAUDE_DIR="$t4/home/.claude" bash "$M" 2>&1 < /dev/null)"; rc4=$?
 if [ "$rc4" -eq 0 ]; then pass "no tty: macos.sh rc0"; else fail "no tty: rc=$rc4"; fi
 if grep -q 'auto-arm-on-cap' "$t4/home/.claude/settings.json"; then fail "no tty: auto-arm hook registered without consent"; else pass "no tty: auto-arm hook not registered unasked"; fi
@@ -44,7 +44,7 @@ if grepq "$out4" -F 'Step 9:'; then fail "no tty: step 9 flagged as failed"; els
 rm -rf "$t" "$t4"
 
 shq_roundtrip() { bash -c "$(sed -n '/^shq() /p' "$M"); eval \"printf '%s' \$(shq \"\$1\")\"" _ "$1"; }
-odd_path="$(printf '/tmp/caf\303\251 %s "q" it%ss' "\$x" "'")"
+odd_path="$(printf '/work/caf\303\251 %s "q" it%ss' "\$x" "'")"
 if [ "$(shq_roundtrip "$odd_path")" = "$odd_path" ]; then pass "macos.sh shq: a path with a non-ASCII byte, dollar, quotes and a space survives pasting"; else fail "macos.sh shq roundtrip: $(shq_roundtrip "$odd_path")"; fi
 
 setup_rc() { SHELL="$1" bash -c "$(sed -n '/^setup_shell_rc() {/,/^}/p' "$REPO_ROOT/scripts/setup.sh"); setup_shell_rc"; }
