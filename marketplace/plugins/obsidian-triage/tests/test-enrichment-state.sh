@@ -3,7 +3,7 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/enrichment-state.XXXXXX")" || exit 1
+tmp="$(mktemp -d "${TMPDIR:?}/enrichment-state.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export LIBDIR="$here/../tools/lib"
 

@@ -3,7 +3,7 @@
 set -uo pipefail
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/qmd-luna-tier1.sh"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/luna-tier1.XXXXXX")" || exit 1
+TMP="$(mktemp -d "${TMPDIR:?}/luna-tier1.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 ok() { echo "  PASS: $1"; PASS=$((PASS+1)); }
