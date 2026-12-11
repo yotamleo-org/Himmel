@@ -77,7 +77,7 @@ that runs `claude`:
 export ANTHROPIC_BASE_URL=https://openrouter.ai/api
 export ANTHROPIC_AUTH_TOKEN=<your OpenRouter key>
 export ANTHROPIC_API_KEY=
-export ANTHROPIC_MODEL=anthropic/claude-haiku-4.5
+export ANTHROPIC_MODEL=anthropic/claude-haiku-5.5
 ```
 
 `ANTHROPIC_API_KEY` stays empty on purpose. You should see `claude` start and answer without
