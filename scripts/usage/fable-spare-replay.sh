@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# standalone-cli: chief — the replay gate, run before a spare mark in the routing table is cleared; run it from a worktree or outside a Claude session, as the seam guard refuses its overrides from the primary checkout
+# standalone-cli: chief — the replay gate, run before a spare mark in the routing table is cleared
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/prim.sh
