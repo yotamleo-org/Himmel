@@ -23,10 +23,12 @@ S_RUN=$(cat <<'EOF'
 `himmel-run` only shortens the output; when it is not on PATH, run the part after `--` alone.
 EOF
 )
-S_POS=$(cat <<'EOF'
+s_pos_text() {
+    cat <<'EOF'
 Replace the whole token, its quotes included, with the value in single quotes, writing a `'` inside it as `'\''`; drop a whole `${n:+…}` group when its value is absent; for a long body, use the command's `--body-file` or `--desc-file`.
 EOF
-)
+}
+S_POS=$(s_pos_text)
 S_ROOT=$(cat <<'EOF'
 Run this from the himmel repository root; if `scripts/guardrails/guard-gh.sh` is not there, stop.
 EOF
@@ -39,10 +41,12 @@ V_COMMENTS=$(cat <<'EOF'
 Variables the block reads and does not set: `owner` and `name` (set by the `eval` line).
 EOF
 )
-V_PR=$(cat <<'EOF'
+v_pr_text() {
+    cat <<'EOF'
 Variables the block reads and does not set: `owner` and `name` (set by the `eval` line); `pr_n` (ask in plain text for the PR number if it is not known, and put `pr_n=<number>` as the block's first line).
 EOF
-)
+}
+V_PR=$(v_pr_text)
 S_INIT_KEYS=$(cat <<'EOF'
 Set `JIRA_EMAIL`, `JIRA_API_TOKEN` and `JIRA_BASE_URL` yourself, in the keyring or in `.env`.
 EOF

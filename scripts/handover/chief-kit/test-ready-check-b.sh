@@ -872,7 +872,7 @@ own7() {
     out=$(
         reset_stubs
         STUB_BODY="$3"; RUN_HOME="$DISP_HOME"
-        case "$mode" in no) RUN_FLAGS="--contract no" ;; yes) RUN_FLAGS="--contract yes" ;; only7) RUN_MODE=only7 ;; esac
+        case "$mode" in (no) RUN_FLAGS="--contract no" ;; (yes) RUN_FLAGS="--contract yes" ;; (only7) RUN_MODE=only7 ;; esac
         "$4"
         run | awk '/^\[(PASS|FAIL)\] 7\./ { print; getline; if ($0 ~ /^       /) print; exit }'
     )

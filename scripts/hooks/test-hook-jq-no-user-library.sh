@@ -891,7 +891,7 @@ sites_each() {
     local sp sr ss sa
     while IFS=$'\t' read -r sp sr ss sa <&3; do
         [ -n "$sp" ] || continue
-        case "$sp" in \#*) continue ;; esac
+        case "$sp" in (\#*) continue ;; esac
         "$1" "$sp" "$sr" "$ss" "$sa"
     done 3< "$T/sites.tsv"
 }
@@ -1002,7 +1002,7 @@ e1_row() {
     evs=$(
         while IFS=$'\t' read -r sp _; do
             [ -n "$sp" ] || continue
-            case "$sp" in \#*) continue ;; esac
+            case "$sp" in (\#*) continue ;; esac
             grep -h -o -E '\b(PreToolUse|PostToolUse|PostToolUseFailure|SessionStart|SessionEnd|Stop|SubagentStart|SubagentStop|PreCompact|Notification|PermissionRequest|PermissionDenied|UserPromptSubmit|UserPromptExpansion)\b' "$ROOT/$sp" 2>/dev/null
         done < "$T/sites.tsv" | sort -u
     )
@@ -1222,7 +1222,7 @@ r6_problems() {
         [ -n "$list" ] || { echo "R6 $lname list is empty or unreadable"; continue; }
         while IFS=$'\t' read -r sp sr _; do
             [ -n "$sp" ] || continue
-            case "$sp" in \#*) continue ;; esac
+            case "$sp" in (\#*) continue ;; esac
             [ "$sr" = pending ] && continue
             if has_text "$list" -x -F "$sp" && ! has_text "$list" -x -F "$wrapper"; then
                 echo "R6 $sp is on the $lname list and the wrapper is not"

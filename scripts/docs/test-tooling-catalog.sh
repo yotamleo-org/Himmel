@@ -355,8 +355,8 @@ else
     bad "mode: fixture" "could not build the fixture"
 fi
 
-if [ -f "$SEEDPAGE" ]; then
-    out=$(python3 -I - "$SEEDPAGE" "$ROOT" <<'PY'
+catalog_sources_check() {
+    python3 -I - "$SEEDPAGE" "$ROOT" <<'PY'
 import os, re, sys
 page, root = sys.argv[1], sys.argv[2]
 text = open(page, encoding="utf-8").read()
@@ -381,7 +381,10 @@ for bid, body in blocks:
 print("; ".join(bad) if bad else f"{len(blocks)} blocks")
 sys.exit(1 if bad else 0)
 PY
-    )
+}
+
+if [ -f "$SEEDPAGE" ]; then
+    out=$(catalog_sources_check)
     rc=$?
     if [ "$rc" -eq 0 ]; then ok "sources: $out each name an existing source and keep their columns"; else bad "sources: every block names its source and keeps its columns" "$out"; fi
 else
