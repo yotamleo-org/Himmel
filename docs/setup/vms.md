@@ -678,9 +678,13 @@ bash 3.2 check. Snapshot the guest after this step if every run needs the tools.
 4. For the dev golden, `tart clone tahoe-vanilla tahoe-dev-base` (it inherits the key), boot it
    with `tart run --no-graphics tahoe-dev-base &`, SSH in as `admin` with that key, and install
    Homebrew non-interactively. The Homebrew installer installs the Xcode command line tools
-   itself, so no separate `xcode-select --install` is needed; it takes a couple of minutes:
+   itself, so no separate `xcode-select --install` is needed; it takes a couple of minutes.
+   From the host:
    ```bash
-   ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip tahoe-dev-base)"
+   ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip --wait 120 tahoe-dev-base)"
+   ```
+   Then, inside the guest:
+   ```bash
    NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
    echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
    ```

@@ -71,7 +71,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 
 | Tool | How |
 |---|---|
-| `bash` | Optional: system bash 3.2 runs himmel's scripts. If you install a newer one with `brew install bash`, add `/opt/homebrew/bin/bash` to PATH; scripts use `#!/usr/bin/env bash`. |
+| `bash` | Optional: system bash 3.2 runs himmel's scripts. If you install a newer one with `brew install bash`, make sure `/opt/homebrew/bin` is on PATH; scripts use `#!/usr/bin/env bash`. |
 | `brew` tools | `brew install node git gh jq python bash uv coreutils shfmt shellcheck gitleaks bun`. Homebrew's own installer also installs the Xcode command line tools. `node` brings npm 11, so the Linux npm-9 trap does not apply. |
 | `claude` and `~/.local/bin` | `curl -fsSL https://claude.ai/install.sh \| bash` puts `claude` in `~/.local/bin`, and so does `uv tool install pre-commit`, but neither adds that folder to your `PATH`: a new terminal says `claude: command not found`. Add it to `~/.zprofile`, not `~/.zshrc`: `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile`. Login shells read `~/.zprofile`, including `zsh -l -c '...'` over SSH; a non-interactive login shell does not read `~/.zshrc`. |
 | git identity | A new Mac has none. `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"`. Without them the first commit either stops with `Author identity unknown` (when the Mac's host name has no dot, as `mac-mini` has) or goes through under a guessed `user@host.local` identity. |
@@ -1091,7 +1091,7 @@ fires:
 - **macOS:** uses `crontab`, which ships with the system (arm-resume skips
   `at`/atrun, which is off by default). Nothing to install or enable. A cron job
   fired on a clean macOS 26 VM, but it could not read `~/Documents`, `~/Desktop`
-  or `~/Downloads` until `/usr/sbin/cron` has Full Disk Access (details in the
+  or `~/Downloads`; Full Disk Access for `/usr/sbin/cron` is the likely fix, not tried (details in the
   macOS notes under [1. Required environment](#per-platform-additions)). Whether an armed resume itself fires
   was not tried. `scripts/machine-setup/macos.sh` (**ALPHA**) is an optional helper; see
   [macOS clean install](#macos-clean-install-end-to-end).
