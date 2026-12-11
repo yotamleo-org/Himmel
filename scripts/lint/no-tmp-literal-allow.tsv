@@ -57,3 +57,9 @@
 ^scripts/evidence/record\.sh$	^[ ]*(--tmpfs /tmp|--bind "\$run/tmp" /tmp|--setenv TMPDIR /tmp|for d in /mnt /media /srv /var/tmp /opt/himmel; do)$	Decision 1984: private bwrap guest-namespace mount points and guest TMPDIR only, never host /tmp
 ^scripts/hooks/block-destructive-commands\.sh$	/tmp/claude-.*scratchpad	matches Claude Code's session scratchpad path, which lives under /tmp; the guard recognises it and writes nothing there
 ^scripts/hooks/test-block-destructive-commands-d\.sh$	/tmp/claude-.*scratchpad	fixture for the session scratchpad match
+^scripts/lib/handover-path\.sh$	mktemp -d "\$\{TMPDIR:-/tmp\}/arm-resume-cache	the cache dir uses the same TMPDIR default as the GC that reaps it, and BSD mktemp -t ignores TMPDIR
+^scripts/lib/sandbox-run\.sh$	mktemp -d "\$\{TMPDIR:-/tmp\}/himmel-sandbox	BSD mktemp -t ignores TMPDIR, so the template names the TMPDIR default itself
+^scripts/handover/librarian\.sh$	mktemp "\$\{TMPDIR:-/tmp\}/librarian-tails	BSD mktemp -t ignores TMPDIR, so the template names the TMPDIR default itself
+^scripts/handover/test-librarian\.sh$	mktemp -d "\$\{TMPDIR:-/tmp\}/librarian\.	BSD mktemp -t ignores TMPDIR, so the template names the TMPDIR default itself
+^scripts/handover/chief-kit/test-(chief-duty-sweep|chief-wait-rules|not-ready|queue-prune)\.sh$	mktemp -d "\$\(cd "\$\{TMPDIR:-/tmp\}" && pwd -P\)/	the scratch root is the physical TMPDIR so a symlinked or slash-terminated macOS TMPDIR compares equal
+^scripts/himmelctl/test/test-wizard-uninstall\.sh$	_wu_tmp="\$\{TMPDIR:-/tmp\}"	the scratch root drops the trailing slash of a macOS TMPDIR so printed paths compare equal
