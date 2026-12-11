@@ -12,6 +12,8 @@ mkdir -p "$w/home" "$w/handover" "$w/cache/launch-logs" "$w/disktmp" "$w/t3threa
 export HOME="$w/home" HANDOVER_DIR="$w/handover" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_TMP_ROOT="$w/disktmp" HIMMEL_ROUTE_LEDGER="$w/route-ledger.jsonl" USER_SLUG=tuser
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_NAMESPACE
 export GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z"
+at=@
+export GIT_AUTHOR_NAME=fixture GIT_COMMITTER_NAME=fixture GIT_AUTHOR_EMAIL="fixture${at}fixture.invalid" GIT_COMMITTER_EMAIL="fixture${at}fixture.invalid"
 unset CLAUDE_CODE_SESSION_ID HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY HIMMEL_OPEN_FAMILIES HIMMEL_TEST_FIXTURE HIMMEL_BANK_STATUS_FILE
 
 fx="$w/fx"
@@ -19,8 +21,6 @@ origin_url="$(git -C "$repo" remote get-url origin 2>/dev/null)" || origin_url=h
 (
     cd "$fx" \
         && git -c init.defaultBranch=main init -q \
-        && git config user.email test@example.test \
-        && git config user.name test \
         && git config commit.gpgsign false \
         && git remote add origin "$origin_url" \
         && printf 'base\n' > app.sh \
