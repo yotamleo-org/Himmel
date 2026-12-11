@@ -528,7 +528,6 @@ def load_benchmark_exclusions(seeds_key_path):
 
 
 def _amend_instant(ts):
-    """Sort key for an amend timestamp: its UTC instant, with unparseable values first."""
     try:
         parsed = datetime.datetime.fromisoformat(str(ts or "").strip().replace("Z", "+00:00"))
     except ValueError:
