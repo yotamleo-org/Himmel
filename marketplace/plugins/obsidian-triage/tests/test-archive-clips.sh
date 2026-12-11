@@ -20,7 +20,7 @@ runbook_text() {
     if [ -d "$ref_dir" ]; then cat "$ref_dir"/*.md >> "$cmd_dir/$rb" || return 1; fi
     printf '%s\n' "$cmd_dir/$rb"
 }
-CMD="$(runbook_text archive-clips.md)"
+CMD="$(runbook_text archive-clips.md)" || exit 1
 
 LB='[['
 
@@ -95,7 +95,7 @@ assert "dedup uses harvest_url_canonical" "yes" "$f"
 
 echo "Test 9: inbox exclusions present in ALL FOUR runbooks"
 for rb in harvest-clips.md triage-clips.md synthesize-clips.md archive-clips.md; do
-    f="$(runbook_text "$rb")"
+    f="$(runbook_text "$rb")" || exit 1
     for excl in "_synthesis" "_done" "_deferred"; do
         if grep -qF "$excl" "$f"; then found=yes; else found=no; fi
         assert "$rb references exclusion $excl" "yes" "$found"
