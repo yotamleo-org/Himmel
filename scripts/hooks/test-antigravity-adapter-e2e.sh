@@ -1684,7 +1684,7 @@ done
 # shellcheck disable=SC2016
 for c in "echo x > $MAIN_REPO/work.txt" "touch $MAIN_REPO/new.txt" "cp out.txt $MAIN_REPO/work.txt" \
     "rm $MAIN_REPO/work.txt" "git -C $MAIN_REPO commit -m x" "cd $MAIN_REPO && git commit -m x" \
-    'git -C ../main-repo commit -m x' 'touch $HOME/../main-repo/new.txt'; do
+    'git -C ../main-repo commit -m x' 'touch $HOME/../main-repo/new.txt' 'cd .. && cd main-repo && git commit -m x'; do
     assert_deny "foreign: a write into a Himmel main checkout stays denied: $c" "" \
         "$(make_pre run_command "$(cmd_args "$c")" "$OTHER_REPO")"
 done
@@ -1707,6 +1707,13 @@ for p in "$HOME/.claude/settings.json" "$HOME/.t3/userdata/settings.json" "$T3CO
     "$HOME/.gemini/config/hooks.json" "$HOME/.agents/skills/sk/SKILL.md"; do
     assert_deny "foreign: write_file stays denied: ${p#"$TMP"/}" "" \
         "$(make_pre write_file "$(jq -cn --arg p "$p" '{Path:$p,Content:"x"}')" "$OTHER_REPO")"
+done
+for c in "touch $HOME/proj/.agents/abs.json" 'echo "a b" > .agents/skills/s.md'; do
+    assert_pass "foreign: a project .agents path passes: $c" "$(make_pre run_command "$(cmd_args "$c")" "$HOME/proj")"
+done
+for c in 'touch "x /../../.agents/y"' "touch .agents/x $T3CODE_HOME/userdata/providers/antigravity" \
+    'python3 -c "import os; os.path.expanduser(1)" .agents/x'; do
+    assert_deny "foreign: stays refused: $c" "self-protect" "$(make_pre run_command "$(cmd_args "$c")" "$OTHER_REPO")"
 done
 assert_deny "Himmel unchanged: run_command naming a project .agents is still refused" "self-protect" \
     "$(make_pre run_command "$(cmd_args 'touch .agents/x')" "$WT_REPO")" HIMMEL_ANTIGRAVITY_FOREIGN=1

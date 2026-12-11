@@ -622,7 +622,7 @@ himmel_target() {
 }
 
 cmd_targets_himmel() {
-    local c="${1//[\"\'\\]/}" tk="" seen=$'\n'
+    local c="${1//[\"\'\\]/}" tk="" seen=$'\n' base="$AGENT_CWD" prev=""
     c="${c//[;&|<>=()]/ }"
     c="${c//\`/ }"
     set -f
@@ -633,9 +633,19 @@ cmd_targets_himmel() {
             \$\{HOME\}/*) tk="${HOME:-}/${tk#\$\{HOME\}/}" ;;
         esac
         case "$tk" in
-            */* | ..) ;;
-            *) [ -d "$AGENT_CWD/$tk" ] || [ -L "$AGENT_CWD/$tk" ] || continue ;;
+            /* | \~*) ;;
+            */* | ..) tk="$base/$tk" ;;
+            *)
+                if [ -d "$base/$tk" ] || [ -L "$base/$tk" ]; then
+                    tk="$base/$tk"
+                else
+                    prev="$tk"
+                    continue
+                fi
+                ;;
         esac
+        case "$prev" in cd | pushd | -C) base="$tk" ;; esac
+        prev=""
         case "$seen" in *$'\n'"$tk"$'\n'*) continue ;; esac
         seen="$seen$tk"$'\n'
         if himmel_target "$tk"; then
@@ -659,7 +669,14 @@ project_agent_refs_only() {
     [ "$IS_HIMMEL_WORKSPACE" = 0 ] && [ -n "$HOME_REAL" ] || return 1
     case "$cmd" in *[\$\`\~*?[\{\\]*) return 1 ;; esac
     c="$(lower_str "${cmd//[\"\']/}")"
-    case "$c" in *home* | *expanduser*) return 1 ;; esac
+    case "$c" in *expanduser* | *homedir* | *.home\(* | *environ* | *getenv*) return 1 ;; esac
+    local q="${cmd//\'/\"}" pair='^[^"]*"([^"]*)"(.*)$' seg=""
+    while [[ "$q" =~ $pair ]]; do
+        seg="${BASH_REMATCH[1]}"
+        q="${BASH_REMATCH[2]}"
+        case "$seg" in *[[:space:]]*) case "$seg" in */*) return 1 ;; esac ;; esac
+    done
+    case "$q" in *'"'*) return 1 ;; esac
     [[ "$c" =~ (^|[^a-z0-9_.-])(cd|pushd)([^a-z0-9_.-]|$) ]] && return 1
     top="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || top="$AGENT_CWD" # swallow-ok: a non-git session folder is its own project
     top="$(canon_path "$top")" || return 1
@@ -888,7 +905,9 @@ check_self_protect_cmd() {
     case "$c" in
         *.agents*) project_agent_refs_only "$cmd" || protected_ref='.agents' ;;
         *.gemini*) project_agent_refs_only "$cmd" || protected_ref='.gemini' ;;
-        *userdata/providers/antigravity*)
+    esac
+    case "${protected_ref:-none}:$c" in
+        none:*userdata/providers/antigravity*)
             if [ -n "$ARTIFACT_REAL" ]; then
                 local art_lc stripped
                 art_lc="$(lower_str "$ARTIFACT_REAL")"
