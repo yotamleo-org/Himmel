@@ -2659,6 +2659,11 @@ flr_header status complete 'FL3q first run complete'
 before=$(flr_count_runs) || exit 1
 flr_run
 if [ "$rc" -eq 0 ] && [ "$(flr_count_runs)" = "$before" ] && [ "$before" -gt 0 ]; then pass 'FL3q cached final rows'; else fail "FL3q cache rc=$rc out=$out"; fi
+awk -F '\t' -v OFS='\t' '$1=="scripts/test-fl-a.sh" {$2="fail";$3="isolation-skipped:budget-exhausted"} {print}' "$flr_rec" > "$FLH/iso-skipped" && cp "$FLH/iso-skipped" "$flr_rec"
+: > "$flr_runs.suites"
+flr_run
+if [ "$rc" -eq 0 ] && grep -Fxq 'P1 scripts/test-fl-a.sh' "$flr_runs.suites" && ! grep -Fxq 'P1 scripts/test-fl-b.sh' "$flr_runs.suites"; then pass 'FL3u isolation-skipped:budget-exhausted row retries on rerun'; else fail "FL3u isolation-skipped retry rc=$rc suites=$(tr '\n' ' ' < "$flr_runs.suites")"; fi
+flr_row a 'pass' 'FL3u retried row is green'
 if [ -f "$flr_rec" ]; then
     for key in mb suites_blob; do
         sed "s/^${key}[[:space:]].*/$key	0000000000000000000000000000000000000000/" "$flr_rec" > "$FLH/stale"

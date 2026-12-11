@@ -2792,8 +2792,8 @@ fl_fast_local() {
     fi
     if fl_record_read; then
         existing_run=$(fl_header "$work/fl.record" run_id) || return 2
-        awk -F '\t' -v OFS='\t' -v run="$existing_run" '$2=="fail" && $3 ~ /^base-check-(invalid|skipped:)/ {$3=$3" carried_from="run;print}' "$work/fl.cached" > "$work/fl.retry" || return 2
-        awk -F '\t' -v OFS='\t' -v run="$existing_run" '$2!="unrun" && $2!="timeout" && !($2=="fail" && $3 ~ /^base-check-(invalid|skipped:)/) {$3=$3" carried_from="run;print}' "$work/fl.cached" > "$final_file" || return 2
+        awk -F '\t' -v OFS='\t' -v run="$existing_run" '$2=="fail" && $3 ~ /^(base-check-(invalid|skipped:)|isolation-skipped:)/ {$3=$3" carried_from="run;print}' "$work/fl.cached" > "$work/fl.retry" || return 2
+        awk -F '\t' -v OFS='\t' -v run="$existing_run" '$2!="unrun" && $2!="timeout" && !($2=="fail" && $3 ~ /^(base-check-(invalid|skipped:)|isolation-skipped:)/) {$3=$3" carried_from="run;print}' "$work/fl.cached" > "$final_file" || return 2
         cut -f1 "$final_file" | LC_ALL=C sort > "$work/fl.final.paths" || return 2
         LC_ALL=C comm -23 "$fl_class" "$work/fl.final.paths" > "$todo" || return 2
         if [ ! -s "$todo" ]; then
