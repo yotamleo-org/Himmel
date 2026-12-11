@@ -26,7 +26,7 @@ export PATH="$W/bin:$PATH"
 fails=0
 check() { if [ "$2" = "$3" ]; then printf 'ok - %s\n' "$1"; else printf 'FAIL - %s: [%s] != [%s]\n' "$1" "$2" "$3"; fails=$((fails+1)); fi; }
 fixture() {
-    jq -n --arg h "$1" '{data:{repository:{p77:{number:77,headRefOid:$h,mergeStateStatus:"CLEAN",reviewDecision:"APPROVED",body:"## Ticket coverage\n- ask: done",state:"OPEN",title:"test",headRefName:"fix/test",isDraft:false,mergedAt:null,commits:{nodes:[{commit:{oid:$h,messageHeadline:"fix: [ACME-1] test",messageBody:"",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},author:{__typename:"User",login:"Goomal",id:"U_kgDOBieNbw"},isCrossRepository:true,reviewThreads:{nodes:[{isResolved:true,resolvedBy:{login:"yotamleo"}}],pageInfo:{hasNextPage:false,endCursor:null}},statusCheckRollup:{contexts:{nodes:[{__typename:"CheckRun",name:"build",status:"COMPLETED",conclusion:"SUCCESS",startedAt:null,completedAt:null,checkSuite:{workflowRun:{workflow:{name:"CI"}}}}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}}' > "$REPLY_FILE"
+    jq -n --arg h "$1" '{data:{repository:{p77:{number:77,headRefOid:$h,mergeStateStatus:"CLEAN",reviewDecision:"APPROVED",body:"## Ticket coverage\n- ask: done",state:"OPEN",title:"test",headRefName:"fix/test",isDraft:false,mergedAt:null,commits:{nodes:[{commit:{oid:$h,messageHeadline:"fix: [ACME-1] test",messageBody:"",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},author:{__typename:"User",login:"Goomal",id:"U_kgDOBieNbw"},isCrossRepository:true,reviewThreads:{nodes:[{id:"PRRT_a",isResolved:true,resolvedBy:{login:"yotamleo"},path:"a.sh",line:3,originalLine:3,comments:{nodes:[{author:{login:"coderabbitai"}}]},lastComments:{nodes:[{author:{login:"coderabbitai"}}]}}],pageInfo:{hasNextPage:false,endCursor:null}},statusCheckRollup:{contexts:{nodes:[{__typename:"CheckRun",name:"build",status:"COMPLETED",conclusion:"SUCCESS",startedAt:null,completedAt:null,checkSuite:{workflowRun:{workflow:{name:"CI"}}}}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}}' > "$REPLY_FILE"
 }
 run() { bash "$HERE/gh-pr-snapshot.sh" acme/repo 60 "$@"; }
 fixture "$SHA"
@@ -81,7 +81,7 @@ export PAGE_FILE="$W/page"
 fixture "$NEW"
 jq '.data.repository.p77.reviewThreads.pageInfo = {hasNextPage:true,endCursor:"next"}' "$REPLY_FILE" > "$W/start"
 mv "$W/start" "$REPLY_FILE"
-jq -n --arg h "$NEW" '{data:{repository:{pullRequest:{headRefOid:$h,reviewThreads:{nodes:[{isResolved:false}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}' > "$PAGE_FILE"
+jq -n --arg h "$NEW" '{data:{repository:{pullRequest:{headRefOid:$h,reviewThreads:{nodes:[{id:"PRRT_b",isResolved:false,comments:{nodes:[]},lastComments:{nodes:[]}}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}' > "$PAGE_FILE"
 rc=0; out=$(run 77) || rc=$?
 check 'continuation thread page succeeds' "$rc" 0
 check 'unresolved thread after page one is retained' "$(printf '%s' "$out" | jq -r '.[0].reviewThreads.nodes | map(select(.isResolved == false)) | length' 2>/dev/null)" 1
@@ -174,6 +174,12 @@ check 'author fields: snapshot succeeds' "$rc" 0
 check 'author fields: query selects author type, login and node id' "$(grep -c 'author{__typename login ...on User{id} ...on Bot{id}} isCrossRepository' "$GH_LOG")" 1
 check 'author fields: projected' "$(printf '%s' "$out" | jq -c '.[0] | [.author, .authorIsBot, .authorId, .isCrossRepository]' 2>/dev/null)" '["Goomal",false,"U_kgDOBieNbw",true]'
 check 'author fields: thread resolver projected' "$(printf '%s' "$out" | jq -c '.[0].reviewThreads.nodes[0].resolvedBy' 2>/dev/null)" '{"login":"yotamleo"}'
+check 'thread fields: id, path, line and both comment reads projected' "$(printf '%s' "$out" | jq -c '.[0].reviewThreads.nodes[0] | [.id, .path, .line, .comments.nodes[0].author.login, .lastComments.nodes[0].author.login]' 2>/dev/null)" '["PRRT_a","a.sh",3,"coderabbitai","coderabbitai"]'
+check 'thread fields: query selects id, the first comment and the last five' "$(grep -c 'nodes{id isResolved resolvedBy{login} path line originalLine comments(first:1){nodes{author{login}}} lastComments:comments(last:5){nodes{author{login}}}}' "$GH_LOG")" 1
+fixture "$NEW"
+jq 'del(.data.repository.p77.reviewThreads.nodes[0].lastComments)' "$REPLY_FILE" > "$W/bad"; mv "$W/bad" "$REPLY_FILE"
+rc=0; out=$(bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77) || rc=$?
+check 'thread fields: a thread without its last comments is unreadable, not silent-free' "$rc" 1
 fixture "$NEW"
 jq '.data.repository.p77.author = {__typename:"Bot",login:"github-actions",id:"BOT_kgDOx"}' "$REPLY_FILE" > "$W/bot"; mv "$W/bot" "$REPLY_FILE"
 rc=0; out=$(bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77) || rc=$?

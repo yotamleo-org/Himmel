@@ -233,6 +233,10 @@ exit codes: 0 = checks green + all blocking review threads resolved
                 through --grace). CLEAN/HAS_HOOKS/UNSTABLE pass; UNKNOWN or unreadable = 2.
             7 = only under CHECK_CI_DISTINCT_DEADLINE=1: checks still pending at the --max-wait
                 deadline (the DEADLINE-PENDING verdict that is otherwise 2). Never a red.
+            9 = (if armed) every thread is resolved but a resolved CodeRabbit thread has no reply from a
+                non-bot login in its last five comments: the message names path:line and thread id. Answer it with
+                plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --reason fixed|followup|rejected, then re-run.
+                An unreadable read is 2.
             --max-wait below --settle is a usage error (64).
 env: CR_PROFILE=none skips reading CodeRabbit's status + body findings entirely (repos without CodeRabbit)
      CR_APP=1|0 forces that same read on/off, overriding the automatic probe (see scripts/lib/coderabbit-available.sh)
@@ -1311,8 +1315,23 @@ review_state_gate() {
     fi
 }
 
+silent_resolved_gate() {
+    [ "$CR_ARMED" -eq 1 ] || return 0
+    local silent n
+    if ! silent=$(silent_resolved_threads "$owner" "$repo" "$num" gh_read); then
+        echo "check-ci: ${ctx}the resolved-thread reply query failed — re-run, or check threads manually on PR #$num" >&2
+        exit 2
+    fi
+    n=${silent%%$'\n'*}
+    [ "$n" != 0 ] || return 0
+    echo "check-ci: ${ctx}$n resolved CodeRabbit thread(s) on PR #$num have no reply — answer each with plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --reason \"fixed <sha>|followup <KEY-n>|rejected <why>\", then re-run:" >&2
+    printf '%s' "${silent#*$'\n'}" >&2
+    exit 9
+}
+
 [ "$THREADS_ONLY" -eq 1 ] || required_gate 1
 review_state_gate
+silent_resolved_gate
 
 cr_signal_gate() {
     [ "$CR_ARMED" -eq 1 ] || return 0
@@ -1821,6 +1840,7 @@ if [ "$THREADS_ONLY" -eq 1 ]; then
         cr_signal_gate
 
         review_state_gate
+        silent_resolved_gate
 
         cr_parity_gate
 
@@ -1857,6 +1877,8 @@ required_gate 0
 cr_signal_gate
 
 review_state_gate
+
+silent_resolved_gate
 
 cr_parity_gate
 

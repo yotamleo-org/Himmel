@@ -51,7 +51,7 @@ validation='def valid:
         (.oid | type == "string" and test("^[0-9a-f]{40}$")) and (.messageHeadline | type == "string") and
         (.messageBody == null or (.messageBody | type == "string")) and
         (.parents.totalCount | type == "number" and . >= 0 and . == floor)) and
-    (.reviewThreads.nodes | type == "array") and all(.reviewThreads.nodes[]; (.isResolved | type == "boolean")) and
+    (.reviewThreads.nodes | type == "array") and all(.reviewThreads.nodes[]; (.isResolved | type == "boolean") and (.comments.nodes | type == "array") and (.lastComments.nodes | type == "array")) and
     (.reviewThreads.pageInfo.hasNextPage == false) and
     (.isCrossRepository | type == "boolean") and (.authorIsBot | type == "boolean") and
     (.author == null or (.author | type == "string")) and (.authorId == null or (.authorId | type == "string")) and
@@ -69,7 +69,7 @@ for pr in "$@"; do
         jq '.value' "$file" > "$work/$pr.json" || exit 1
     else
         misses="$misses $pr"
-        query="$query p$pr:pullRequest(number:$pr){number headRefOid mergeStateStatus reviewDecision body state title headRefName isDraft mergedAt author{__typename login ...on User{id} ...on Bot{id}} isCrossRepository commits(first:100){nodes{commit{oid messageHeadline messageBody parents{totalCount}}} pageInfo{hasNextPage endCursor}} reviewThreads(first:100){nodes{isResolved resolvedBy{login}} pageInfo{hasNextPage endCursor}} statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion startedAt completedAt detailsUrl checkSuite{workflowRun{workflow{name}}}} ...on StatusContext{context state createdAt}} pageInfo{hasNextPage endCursor}}}}"
+        query="$query p$pr:pullRequest(number:$pr){number headRefOid mergeStateStatus reviewDecision body state title headRefName isDraft mergedAt author{__typename login ...on User{id} ...on Bot{id}} isCrossRepository commits(first:100){nodes{commit{oid messageHeadline messageBody parents{totalCount}}} pageInfo{hasNextPage endCursor}} reviewThreads(first:100){nodes{id isResolved resolvedBy{login} path line originalLine comments(first:1){nodes{author{login}}} lastComments:comments(last:5){nodes{author{login}}}} pageInfo{hasNextPage endCursor}} statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion startedAt completedAt detailsUrl checkSuite{workflowRun{workflow{name}}}} ...on StatusContext{context state createdAt}} pageInfo{hasNextPage endCursor}}}}"
     fi
 done
 query="$query }}"
@@ -95,7 +95,7 @@ if [ -n "$misses" ]; then
         for field in commits reviewThreads statusCheckRollup; do
             case "$field" in
                 commits) path='.commits'; selection='nodes{commit{oid messageHeadline messageBody parents{totalCount}}}'; connection='commits' ;;
-                reviewThreads) path='.reviewThreads'; selection='nodes{isResolved resolvedBy{login}}'; connection='reviewThreads' ;;
+                reviewThreads) path='.reviewThreads'; selection='nodes{id isResolved resolvedBy{login} path line originalLine comments(first:1){nodes{author{login}}} lastComments:comments(last:5){nodes{author{login}}}}'; connection='reviewThreads' ;;
                 statusCheckRollup) path='.statusCheckRollup.contexts'; selection='nodes{__typename ...on CheckRun{name status conclusion startedAt completedAt detailsUrl checkSuite{workflowRun{workflow{name}}}} ...on StatusContext{context state createdAt}}'; connection='contexts' ;;
             esac
             [ "$field" != statusCheckRollup ] || ! jq -e '.statusCheckRollup == null' "$work/$pr.raw" >/dev/null || continue

@@ -68,6 +68,36 @@ check "a malformed page is rc 1" "$rc" 1
 rc=0; open_review_threads octo demo 05053 "$tmp/gh" >/dev/null || rc=$?
 check "a PR number with a leading zero is rc 1" "$rc" 1
 
+sil_node() {
+    printf '{"id":"%s","isResolved":%s,"path":"%s","line":%s,"originalLine":%s,"comments":{"nodes":[{"author":{"login":"%s"},"createdAt":"2026-12-11T00:00:00Z"}]},"lastComments":{"nodes":[%s]}}' "$@"
+}
+auth() { printf '{"author":{"login":"%s"}}' "$1"; }
+printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":"s"},"nodes":[%s,%s,%s,%s,%s,%s]}}}}}' \
+    "$(sil_node PRRT_silent true src/a.sh 10 10 coderabbitai "$(auth coderabbitai)")" \
+    "$(sil_node PRRT_replied true src/b.sh 20 20 coderabbitai "$(auth coderabbitai),$(auth dev)")" \
+    "$(sil_node PRRT_botchat true src/c.sh 30 30 coderabbitai "$(auth coderabbitai),$(auth coderabbitai),$(auth 'github-actions[bot]')")" \
+    "$(sil_node PRRT_open false src/d.sh 40 40 coderabbitai "$(auth coderabbitai)")" \
+    "$(sil_node PRRT_human true src/e.sh 50 50 dev "$(auth dev)")" \
+    "$(sil_node PRRT_oldline true src/f.sh null 60 coderabbitai[bot] "$(auth 'coderabbitai[bot]')")" > "$tmp/silent.json"
+cat > "$tmp/gh-silent" <<'STUB'
+#!/usr/bin/env bash
+q=""; prev=""
+for a in "$@"; do [ "$prev" = --jq ] && q=$a; prev=$a; done
+jq -r "$q" "$STUB_DIR/silent.json"
+STUB
+chmod +x "$tmp/gh-silent"
+
+rc=0; out=$(silent_resolved_threads octo demo 7350 "$tmp/gh-silent") || rc=$?
+check "silent read is rc 0" "$rc" 0
+check "silent count is 3: resolved CR threads with no non-bot reply" "${out%%$'\n'*}" 3
+contains "a zero-reply resolved CR thread is named with path, line and id" "$out" "src/a.sh:10 thread PRRT_silent"
+contains "bot-only chatter is not a reply" "$out" "src/c.sh:30 thread PRRT_botchat"
+contains "a [bot] CR login with a null line reads originalLine" "$out" "src/f.sh:60 thread PRRT_oldline"
+case "$out" in *PRRT_replied*) check "a thread with a human reply is not named" named none ;; *) check "a thread with a human reply is not named" none none ;; esac
+case "$out" in *PRRT_open*|*PRRT_human*) check "an open thread and a human-authored thread are not named" named none ;; *) check "an open thread and a human-authored thread are not named" none none ;; esac
+rc=0; STUB_MODE=fail silent_resolved_threads octo demo 7350 "$tmp/gh" >/dev/null || rc=$?
+check "a failed silent read is rc 1" "$rc" 1
+
 [ "$fails" -eq 0 ] && { echo "PASS: test-open-review-threads.sh"; exit 0; }
 echo "FAIL: $fails case(s)"
 exit 1

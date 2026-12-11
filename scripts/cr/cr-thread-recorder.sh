@@ -10,7 +10,7 @@
 # The rows go in through `ledger-append.sh finding --batch-file`, the only writer of
 # the ledger, never straight into the file:
 #   resolved after a later commit on the branch  -> verdict fixed
-#   resolved with no later commit (dismissed)    -> verdict disproved
+#   resolved, no later commit, no non-bot reply  -> unaddressed; a "Follow-up: KEY" reply -> deferred; else disproved
 #   still open at merge                          -> verdict unaddressed
 # Outside-diff findings parsed from the review body (the check-ci reader) become
 # model coderabbit-outside rows, verdict unaddressed (the body carries no outcome;
@@ -121,7 +121,8 @@ QUERY='query($owner:String!,$name:String!,$num:Int!,$after:String){
   commits(last:100){nodes{commit{committedDate}}}
   reviewThreads(first:100,after:$after){ pageInfo{hasNextPage endCursor}
    nodes{ id isResolved isOutdated path line originalLine resolvedBy{login}
-    comments(first:1){nodes{author{login} body createdAt originalCommit{oid}}} } } } } }'
+    comments(first:1){nodes{author{login} body createdAt originalCommit{oid}}}
+    lastComments:comments(last:5){nodes{author{login} body}} } } } } }'
 
 # shellcheck disable=SC2016  # jq program, not shell
 SHAPE='.data.repository.pullRequest as $p
@@ -130,7 +131,8 @@ SHAPE='.data.repository.pullRequest as $p
     threads:[$p.reviewThreads.nodes[] | select((.comments.nodes|length)>0)
       | {id,isResolved,path,line:(.line//.originalLine),resolvedBy:(.resolvedBy.login),
          author:.comments.nodes[0].author.login,createdAt:.comments.nodes[0].createdAt,
-         oid:.comments.nodes[0].originalCommit.oid,body:.comments.nodes[0].body}]}'
+         oid:.comments.nodes[0].originalCommit.oid,body:.comments.nodes[0].body,
+         replies:[(.lastComments.nodes // [])[] | {login:(.author.login // ""),body}]}]}'
 
 _fetch_pr() {
   local num="$1" out="$2" after="" resp err page tries rem rst
@@ -244,7 +246,7 @@ for (const t of pr.threads) {
     (c.r.head === head && ((c.r.file === t.path && (String(c.r.line) === String(t.line) || overlap(c.r.text, title) >= 0.5)) || overlap(c.r.text, title) >= 0.8)) ||
     (c.r.file === t.path && overlap(c.r.text, title) >= 0.6)));
   if (h) { h.used = true; matched++; continue; }
-  let verdict, reason, reasonCode;
+  let verdict, reason, reasonCode, deferredTo;
   const sev = sevOf(t.body), id = "cr-thread-" + crypto.createHash("sha256").update(t.id).digest("hex").slice(0, 12);
   if (open) { verdict = ""; reason = ""; }
   else if (!t.isResolved) { verdict = "unaddressed"; reason = "thread still open at merge"; }
@@ -255,12 +257,19 @@ for (const t of pr.threads) {
     if (sc.status === 3) { verdict = ""; reason = "resolved after a later commit, Suggestion alone"; }
     else if (sc.status !== 0) { process.stderr.write("cr-thread-recorder: suggestion-check for " + id + " exited " + sc.status + ": " + String(sc.stderr || "").trim() + "\n"); process.exit(12); }
   }
-  else { verdict = "disproved"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no later commit"; reasonCode = "dismissed-unverified"; }
+  else {
+    const humanReplies = (t.replies || []).filter(r => !/^coderabbitai/.test(r.login) && !/\[bot\]$/.test(r.login));
+    const followup = humanReplies.map(r => /^Follow-up: ([A-Z][A-Z0-9]*-[0-9]+)\.?$/.exec(String(r.body || "").trim())).find(Boolean);
+    if (!humanReplies.length) { verdict = "unaddressed"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no reply and no later commit (silent resolve)"; }
+    else if (followup) { verdict = "deferred"; deferredTo = followup[1]; reason = "thread resolved with a follow-up reply naming " + deferredTo; }
+    else { verdict = "disproved"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no later commit"; reasonCode = "dismissed-unverified"; }
+  }
   const row = { kind: "finding", ts: t.createdAt, branch: pr.branch, head, model: "coderabbit",
     id, severity: sev, file: t.path, line: t.line || 0, verdict, artifact: "diff", perspective: "off",
     text: clean(title), pr: pr.number, thread_id: t.id, source: "cr-thread-recorder" };
   if (reason) row.reason = reason;
   if (reasonCode) row.reason_code = reasonCode;
+  if (deferredTo) row.deferred_to = deferredTo;
   rows.push(row);
 }
 for (const o of outside) {

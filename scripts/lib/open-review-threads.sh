@@ -11,9 +11,19 @@
 #   page, or more than 50 pages).
 #   <owner>/<repo> may be gh's literal '{owner}' / '{repo}' placeholders, which gh
 #   fills from the current directory's repo.
+RT_SILENT_JQ='(.isResolved and ((.comments.nodes[0].author.login // "") | startswith("coderabbitai")) and (((.lastComments.nodes // []) | map(.author.login // "") | map(select((startswith("coderabbitai") or endswith("[bot]")) | not)) | length) == 0))'
+
 open_review_threads() {
-    local owner="$1" repo="$2" pr="$3" ofl=-f rfl=-f cursor="" sent pages=0 page head rest n has_next total=0 lines="" cargs
-    shift 3
+    _rt_scan '(.isResolved | not)' '"  \(.path // "?"):\(.line // .originalLine // "?") by \(.comments.nodes[0].author.login // "?") at \(.comments.nodes[0].createdAt // "?")"' "" "$@"
+}
+
+silent_resolved_threads() {
+    _rt_scan "$RT_SILENT_JQ" '"  \(.path // "?"):\(.line // .originalLine // "?") thread \(.id)"' ' id lastComments:comments(last:5){nodes{author{login}}}' "$@"
+}
+
+_rt_scan() {
+    local sel="$1" fmt="$2" extra="$3" owner="$4" repo="$5" pr="$6" ofl=-f rfl=-f cursor="" sent pages=0 page head rest n has_next total=0 lines="" cargs
+    shift 6
     [ "$#" -gt 0 ] || return 1
     case "$pr" in '' | 0* | *[!0-9]*) return 1 ;; esac
     [ "$owner" = '{owner}' ] && ofl=-F
@@ -26,9 +36,9 @@ open_review_threads() {
         [ -z "$cursor" ] || cargs=(-f "c=$cursor")
         # shellcheck disable=SC2016  # $o/$r/$n/$c are GraphQL variables
         page=$("$@" api graphql \
-            -f query='query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{isResolved path line originalLine comments(first:1){nodes{author{login} createdAt}}}}}}}' \
+            -f query='query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{isResolved path line originalLine comments(first:1){nodes{author{login} createdAt}}'"$extra"'}}}}}' \
             "$ofl" o="$owner" "$rfl" r="$repo" -F n="$pr" ${cargs[@]+"${cargs[@]}"} \
-            --jq '.data.repository.pullRequest.reviewThreads | "\([.nodes[] | select(.isResolved | not)] | length) \(.pageInfo.hasNextPage) \(.pageInfo.endCursor)", (.nodes[] | select(.isResolved | not) | "  \(.path // "?"):\(.line // .originalLine // "?") by \(.comments.nodes[0].author.login // "?") at \(.comments.nodes[0].createdAt // "?")")' 2>/dev/null) || return 1
+            --jq ".data.repository.pullRequest.reviewThreads | \"\([.nodes[] | select($sel)] | length) \(.pageInfo.hasNextPage) \(.pageInfo.endCursor)\", (.nodes[] | select($sel) | $fmt)" 2>/dev/null) || return 1
         head=${page%%$'\n'*}
         n=${head%% *}
         rest=${head#* }
