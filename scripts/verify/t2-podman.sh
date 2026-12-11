@@ -88,12 +88,12 @@ git -C "$stage/src" checkout -q --detach "$head_sha" 2>/dev/null \
 if [ "$dirty" = 1 ]; then
     tar_ex=()
     while IFS= read -r line; do tar_ex+=("$line"); done < <(vm_guest_tar_excludes)
-    git -C "$stage/src" ls-files -z | while IFS= read -r -d '' f; do
-        if [ ! -e "$src/$f" ] && [ ! -L "$src/$f" ]; then rm -f -- "$stage/src/$f" || exit 2; fi
-    done || die "cannot drop deleted files from the staged tree"
     (cd "$src" && git ls-files -z --cached --others --exclude-standard \
-        | while IFS= read -r -d '' f; do if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi; done \
-        | tar -c "${tar_ex[@]}" --null -T -) \
+        | while IFS= read -r -d '' f; do if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi; done) \
+        | LC_ALL=C sort -zu >"$stage/overlay.list" || die "cannot list the working tree"
+    git -C "$stage/src" ls-files -z | LC_ALL=C sort -z | LC_ALL=C comm -z -23 - "$stage/overlay.list" \
+        | (cd "$stage/src" && xargs -0 -r rm -f --) || die "cannot drop removed files from the staged tree"
+    (cd "$src" && tar -c "${tar_ex[@]}" --null -T "$stage/overlay.list") \
         | tar -x -C "$stage/src" || die "staging the working tree failed"
 fi
 
@@ -105,10 +105,15 @@ fi
 vm_guest_scan "$stage/src" full >&2 || { echo "REFUSING: secret-bearing files in the staged tree (not mounting)" >&2; exit 2; }
 chmod -R a+rX "$stage/src" || exit 2
 
+staged_real="$(cd "$stage/src" && pwd -P)" || exit 2
 for d in jira bitbucket; do
     mkdir -p "$stage/ctx/$d" || exit 2
     from="$stage/src/scripts/$d"
-    [ -f "$from/package-lock.json" ] || from="$harness_root/scripts/$d"
+    if [ -f "$from/package-lock.json" ]; then
+        [ "$(cd "$from" && pwd -P)" = "$staged_real/scripts/$d" ] || die "$d package manifests must stay inside the staged tree"
+    else
+        from="$harness_root/scripts/$d"
+    fi
     [ ! -L "$from/package.json" ] && [ ! -L "$from/package-lock.json" ] || die "$d package manifests must be regular files"
     cp "$from/package.json" "$from/package-lock.json" "$stage/ctx/$d/" || die "missing $d lockfile"
 done

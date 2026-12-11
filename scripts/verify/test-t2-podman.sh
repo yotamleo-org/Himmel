@@ -43,14 +43,32 @@ fixture "$work/dirty" || exit 1
 printf 'gone\n' > "$work/dirty/gone.txt"
 git -C "$work/dirty" add gone.txt && git -C "$work/dirty" -c core.hooksPath=/dev/null commit -qm gone \
     && git -C "$work/dirty" rm -q gone.txt || exit 1
+printf 'stale\n' > "$work/dirty/dropped.txt"
+git -C "$work/dirty" add dropped.txt && git -C "$work/dirty" -c core.hooksPath=/dev/null commit -qm dropped \
+    && git -C "$work/dirty" rm -q --cached dropped.txt || exit 1
+printf 'dropped.txt\n' >> "$work/dirty/.git/info/exclude"
 printf 'CANARY=planted\n' > "$work/dirty/.env"
 printf 'untracked\n' > "$work/dirty/new.txt"
 if HIMMEL_VERIFY_DIR="$work/v-dirty" bash "$t2" --distro ubuntu --src "$work/dirty" --dirty \
-    --cmd 'test -e /src/tracked.txt && test -e /src/new.txt && test ! -e /src/.env && test ! -e /work/himmel/.env && test ! -e /src/gone.txt && echo T2-ENV-ABSENT' \
+    --cmd 'test -e /src/tracked.txt && test -e /src/new.txt && test ! -e /src/.env && test ! -e /work/himmel/.env && test ! -e /src/gone.txt && test ! -e /src/dropped.txt && echo T2-ENV-ABSENT' \
     >"$work/dirty.log" 2>&1 && grep -qx 'T2-ENV-ABSENT' "$work/dirty.log"; then
     ok "an untracked .env and a git-removed file never reach /src; other dirty files do"
 else
     bad "dirty staging leaked .env or lost files" "$work/dirty.log"
+fi
+
+fixture "$work/linked" || exit 1
+mkdir -p "$work/outside" "$work/linked/scripts" || exit 1
+printf '{}\n' > "$work/outside/package.json"
+printf '{}\n' > "$work/outside/package-lock.json"
+ln -s "$work/outside" "$work/linked/scripts/jira" || exit 1
+git -C "$work/linked" add scripts && git -C "$work/linked" -c core.hooksPath=/dev/null commit -qm link || exit 1
+HIMMEL_VERIFY_DIR="$work/v-linked" bash "$t2" --distro ubuntu --src "$work/linked" --cmd true >"$work/linked.log" 2>&1
+rc=$?
+if [ "$rc" = 2 ] && grep -q 'jira package manifests must stay inside the staged tree' "$work/linked.log"; then
+    ok "a manifest folder linked outside the staged tree is refused"
+else
+    bad "a linked manifest folder reached the image build (rc=$rc)" "$work/linked.log"
 fi
 
 fixture "$work/crash" || exit 1
