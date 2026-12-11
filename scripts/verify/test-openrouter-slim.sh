@@ -58,10 +58,11 @@ http.createServer((req, res) => {
   req.on("data", (d) => (body += d));
   req.on("end", () => {
     if (req.url === "/credits") { fs.appendFileSync(logFile, "GET /credits\n"); return process.env.STUB_CREDITS_FAIL ? send(500, {}) : send(200, { data: { total_credits: Number(process.env.STUB_CREDIT || 50), total_usage: 0 } }); }
-    if (req.url === "/key") { fs.appendFileSync(logFile, "GET /key\n"); return send(200, { data: { limit_remaining: Number(process.env.STUB_LIMIT || 40) } }); }
+    if (req.url === "/key") { fs.appendFileSync(logFile, "GET /key\n"); return send(200, { data: { limit_remaining: process.env.STUB_LIMIT === "null" ? null : Number(process.env.STUB_LIMIT || 40) } }); }
     if (req.url === "/chat/completions") {
       const b = JSON.parse(body);
-      fs.appendFileSync(logFile, "POST /chat/completions model=" + b.model + " order=" + (b.provider.order || []).join("+") + " fallbacks=" + b.provider.allow_fallbacks + " reasoning=" + JSON.stringify(b.reasoning) + " max_tokens=" + b.max_tokens + "\n");
+      fs.appendFileSync(logFile, "POST /chat/completions model=" + b.model + " order=" + (b.provider.order || []).join("+") + " fallbacks=" + b.provider.allow_fallbacks + " reasoning=" + JSON.stringify(b.reasoning) + " max_tokens=" + b.max_tokens + " max_price=" + JSON.stringify(b.provider.max_price) + "\n");
+      if (process.env.STUB_DROP) return req.socket.destroy();
       if (!(b.max_tokens <= 128) || b.temperature !== 0) return send(400, { error: "caps" });
       const prompt = b.messages[0].content;
       const hit = answers.find(([k]) => prompt.includes(k));
@@ -131,6 +132,8 @@ bad_case "missing expect" '{"id":"a-1","kind":"receipt","max_tokens":32,"prompt"
 bad_case "email shape" "${good/Say hi./mail me at a@b.com}"
 bad_case "home path shape" "${good/Say hi./read /home/x/y}"
 bad_case "key shape" "${good/Say hi./use sk-or-v1-abcdef}"
+esc='read the \u006cuna notes'
+bad_case "escaped personal data" "${good/Say hi./$esc}"
 bad_case "bad regex" "${good/^hi\$/(}"
 bad_case "tool_call without tools" '{"id":"a-1","kind":"tool-use","max_tokens":32,"prompt":"Go.","expect":{"type":"tool_call","name":"t","args_keys":[]}}'
 printf '%s\n%s\n' "$good" "$good" > "$WORK/ds/dup.jsonl"
@@ -206,7 +209,10 @@ grep -q "model=google/gemini-3.1-flash-lite order=Google AI Studio fallbacks=fal
 ! grep -q AUTH-MISMATCH "$0"' "$WORK/requests.log"
 check "no key on stdout or stderr" mentions_no_key
 check "no key under HOME or the verify dir" tree_has_no_key
-check "daily spend log holds one row per call" test "$(grep -c '"usd"' "$WORK/verify/openrouter-daily-spend.jsonl")" = 24
+check "daily spend log reserves then settles every call, summing to the billed cost" node -e '
+const rows = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").map(JSON.parse).filter((r) => r.model !== "none");
+process.exit(rows.length === 48 && Math.abs(rows.reduce((s, r) => s + r.usd, 0) - 0.0024) < 1e-9 ? 0 : 1);' "$WORK/verify/openrouter-daily-spend.jsonl"
+check "every upstream call carries a price ceiling" bash -c 'test "$(grep -c "max_price={\"prompt\":1,\"completion\":5}" "$0")" = 24' "$WORK/requests.log"
 check "the proxy asked for credit and key limit before any call" bash -c 'head -2 "$0" | grep -q "GET /credits" && sed -n 2p "$0" | grep -q "GET /key"' "$WORK/requests.log"
 
 start_stub
@@ -240,6 +246,24 @@ start_stub STUB_LIMIT=0.3
 billed; check "per-key limit under the floor refused" rc_is 5
 start_stub STUB_CREDITS_FAIL=1
 billed; check "unknown balance refused" rc_is 5
+start_stub STUB_LIMIT=null
+billed; check "a key without a spending limit refused" rc_is 5
+check "no chat call for an uncapped key" no_chat
+start_stub
+run env -u HIMMEL_BILLED_OK OPENROUTER_TEST_API_KEY="$FAKE" HIMMEL_VERIFY_DIR="$WORK/v-cap" MAX_DAILY_USD=0.0001 bash "$RUNNER" --billed
+check "a cap hit during the run exits 5" rc_is 5
+check "the capped call never reached the model" no_chat
+if [ "$(id -u)" -ne 0 ]; then
+  mkdir -p "$WORK/v-ro"
+  : > "$WORK/v-ro/openrouter-daily-spend.jsonl"
+  chmod 400 "$WORK/v-ro/openrouter-daily-spend.jsonl"
+  start_stub
+  run env -u HIMMEL_BILLED_OK OPENROUTER_TEST_API_KEY="$FAKE" HIMMEL_VERIFY_DIR="$WORK/v-ro" bash "$RUNNER" --billed
+  check "an unwritable spend log refuses the run" rc_is 5
+  check "no chat call with an unwritable spend log" no_chat
+else
+  echo "SKIP unwritable spend log: running as root"
+fi
 start_stub
 run env -u HIMMEL_BILLED_OK OPENROUTER_TEST_API_KEY="$FAKE" OPENROUTER_MIN_CREDIT_USD=100 bash "$RUNNER" --billed
 check "OPENROUTER_MIN_CREDIT_USD raises the floor" rc_is 5
@@ -252,7 +276,7 @@ check "daily spend already over MAX_DAILY_USD refused" rc_is 5
 check "no chat call after a refused daily cap" no_chat
 
 echo "== host proxy =="
-PROXY_ARGS=(--matrix "$REAL_MATRIX" --allow-model anthropic/claude-haiku-5.5 --daily-log "$WORK/pd.jsonl" --log "$WORK/pxy.log")
+PROXY_ARGS=(--matrix "$REAL_MATRIX" --pin anthropic/claude-haiku-5.5=Anthropic --dataset "$DATA" --daily-log "$WORK/pd.jsonl" --log "$WORK/pxy.log")
 start_proxy() {
   rm -f "$WORK/pp.json"
   env HOME="$WORK/home" OPENROUTER_TEST_API_KEY="$FAKE" node "$PROXY" --port-file "$WORK/pp.json" --upstream "http://127.0.0.1:$PORT" "${PROXY_ARGS[@]}" "$@" 2>"$WORK/pxy.err" &
@@ -262,8 +286,8 @@ start_proxy() {
   while [ ! -s "$WORK/pp.json" ] && kill -0 "$PXY_PID" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
   read -r PPORT PTOKEN < <(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(j.port+" "+j.token)' "$WORK/pp.json" 2>/dev/null)
 }
-body='{"model":"anthropic/claude-haiku-5.5","messages":[{"role":"user","content":"hi"}],"max_tokens":16,"temperature":0,"provider":{"order":["Anthropic"]}}'
-post() { curl -s -o "$WORK/resp" -w '%{http_code}' -X POST -H 'content-type: application/json' "${@:2}" --data "$1" "http://127.0.0.1:$PPORT/chat/completions"; }
+body='{"model":"anthropic/claude-haiku-5.5","case":"json-structured-output"}'
+post() { curl -s -o "$WORK/resp" -w '%{http_code}' -X POST -H 'content-type: application/json' "${@:2}" --data "$1" "http://127.0.0.1:$PPORT/case"; }
 start_stub; : > "$WORK/pxy.log"
 start_proxy
 check "run token has the CANARY-OR-RUN form" bash -c 'case "$0" in CANARY-OR-RUN-????????????????????????????????) exit 0 ;; *) exit 1 ;; esac' "$PTOKEN"
@@ -279,11 +303,11 @@ check "a caller Authorization header is replaced by the host key" test "$(post "
 check "the stub never saw a mismatched key" bash -c '! grep -q AUTH-MISMATCH "$0"' "$WORK/requests.log"
 check "other paths refused" test "$(curl -s -o /dev/null -w '%{http_code}' -H "x-slim-token: $PTOKEN" "http://127.0.0.1:$PPORT/key")" = 404
 check "model outside the pin refused" test "$(post "${body/claude-haiku-5.5/claude-opus-5.5}" -H "x-slim-token: $PTOKEN")" = 403
-check "max_tokens over the cap refused" test "$(post "${body/\"max_tokens\":16/\"max_tokens\":500}" -H "x-slim-token: $PTOKEN")" = 400
-check "router fallback list refused" test "$(post "${body/\"max_tokens\"/\"models\":[\"a/b\"],\"max_tokens\"}" -H "x-slim-token: $PTOKEN")" = 400
-check "missing provider pin refused" test "$(post "${body/,\"provider\":\{\"order\":\[\"Anthropic\"\]\}/}" -H "x-slim-token: $PTOKEN")" = 400
-check "reasoning other than disabled refused" test "$(post "${body/\"max_tokens\"/\"reasoning\":{\"effort\":\"high\"},\"max_tokens\"}" -H "x-slim-token: $PTOKEN")" = 400
-check "proxy log holds no key and no prompt" bash -c '! grep -qF -e "$0" -e hi "$1" "$2"' "$FAKE" "$WORK/pxy.log" "$WORK/pxy.err"
+check "a case outside the dataset refused" test "$(post "${body/json-structured-output/not-a-case}" -H "x-slim-token: $PTOKEN")" = 403
+check "caller-supplied messages refused" test "$(post "${body/\"case\"/\"messages\":[],\"case\"}" -H "x-slim-token: $PTOKEN")" = 400
+check "a caller cannot choose the provider" test "$(post "${body/\"case\"/\"provider\":\{\},\"case\"}" -H "x-slim-token: $PTOKEN")" = 400
+check "router fallback list refused" test "$(post "${body/\"case\"/\"models\":[],\"case\"}" -H "x-slim-token: $PTOKEN")" = 400
+check "proxy log holds no key and no prompt" bash -c '! grep -qF -e "$0" -e "status is the string" "$1" "$2"' "$FAKE" "$WORK/pxy.log" "$WORK/pxy.err"
 check "proxy log records status and cost" grep -q '"status":200' "$WORK/pxy.log"
 kill -TERM "$PXY_PID"; wait "$PXY_PID" 2>/dev/null
 check "SIGTERM stops the proxy and logs the exit" grep -q '"event":"exit"' "$WORK/pxy.log"
@@ -295,13 +319,21 @@ kill -TERM "$PXY_PID"; wait "$PXY_PID" 2>/dev/null
 start_proxy --max-run-usd 0.00005
 check "run USD cap: a call whose worst case exceeds it is refused 429" test "$(post "$body" -H "x-slim-token: $PTOKEN")" = 429
 kill -TERM "$PXY_PID"; wait "$PXY_PID" 2>/dev/null
+start_stub STUB_DROP=1
+start_proxy --daily-log "$WORK/pd-drop.jsonl"
+check "a dropped upstream call answers 502" test "$(post "$body" -H "x-slim-token: $PTOKEN")" = 502
+check "a dropped upstream call keeps its spend reservation" node -e '
+const rows = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").map(JSON.parse);
+process.exit(rows.reduce((s, r) => s + r.usd, 0) > 0 ? 0 : 1);' "$WORK/pd-drop.jsonl"
+kill -TERM "$PXY_PID"; wait "$PXY_PID" 2>/dev/null
+start_stub
 sleep 1 &
 SLEEP_PID=$!
 start_proxy --parent-pid "$SLEEP_PID"
 wait "$SLEEP_PID" 2>/dev/null
 i=0; while kill -0 "$PXY_PID" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 0.1; i=$((i + 1)); done
 check "the proxy exits when its parent exits" bash -c '! kill -0 "$0" 2>/dev/null' "$PXY_PID"
-run env OPENROUTER_TEST_API_KEY="" node "$PROXY" --matrix "$REAL_MATRIX" --port-file "$WORK/nokey.json" --allow-model a/b
+run env OPENROUTER_TEST_API_KEY="" node "$PROXY" --matrix "$REAL_MATRIX" --port-file "$WORK/nokey.json" --pin a/b=C --dataset "$DATA"
 check "the proxy refuses to start without the test key" rc_is 2
 
 echo "== VM guest holds a run token, never the key =="

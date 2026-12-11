@@ -113,7 +113,7 @@ PROVIDER_openai="${HIMMEL_SLIM_PROVIDER_OPENAI:-OpenAI}"
 PROVIDER_gemini="${HIMMEL_SLIM_PROVIDER_GEMINI:-Google AI Studio}"
 
 if [ "$FAMILY" = all ]; then FAMILIES="claude openai gemini"; else FAMILIES="$FAMILY"; fi
-ALLOW_ARGS=()
+PIN_ARGS=()
 FAMILIES_JSON=""
 NFAM=0
 for f in $FAMILIES; do
@@ -124,7 +124,7 @@ for f in $FAMILIES; do
     *) die 2 "model slug for $f must look like vendor/name" ;;
   esac
   case "$p" in *[!A-Za-z0-9\ ._-]*|'') die 2 "provider name for $f has unexpected characters" ;; esac
-  ALLOW_ARGS+=(--allow-model "$m")
+  PIN_ARGS+=(--pin "$m=$p")
   FAMILIES_JSON="${FAMILIES_JSON:+$FAMILIES_JSON,}{\"family\":\"$f\",\"model\":\"$m\",\"provider\":\"$p\"}"
   NFAM=$((NFAM + 1))
 done
@@ -157,7 +157,7 @@ function loadDataset(file, maxCases, maxTok) {
     ids.add(c.id);
     if (!KINDS.includes(c.kind)) die(4, at + "kind must be one of " + KINDS.join(","));
     if (typeof c.prompt !== "string" || c.prompt.length < 1 || c.prompt.length > 600) die(4, at + "prompt must be 1..600 chars (about 150 tokens)");
-    if (PERSONAL.test(l)) die(4, at + "personal-data or secret shape in the case");
+    if (PERSONAL.test(l) || PERSONAL.test(JSON.stringify(c))) die(4, at + "personal-data or secret shape in the case");
     if (!Number.isInteger(c.max_tokens) || c.max_tokens < 1 || c.max_tokens > Math.min(128, maxTok)) die(4, at + "max_tokens must be an integer in 1.." + Math.min(128, maxTok));
     if (c.tools !== undefined && (!Array.isArray(c.tools) || c.tools.length < 1 || c.tools.length > 2)) die(4, at + "tools must be an array of 1..2");
     const e = c.expect;
@@ -224,7 +224,7 @@ async function run() {
 
   const started = new Date().toISOString();
   const results = [], fams = [];
-  let aborted = false;
+  let aborted = false, capped = false;
   for (const f of cfg.families) {
     const fr = { family: f.family, model: f.model, provider: f.provider, cases_total: 0, cases_passed: 0, cases_failed: 0, prompt_tokens: 0, completion_tokens: 0, cost_usd: 0, latency_ms_p50: 0, latency_ms_max: 0 };
     const lat = [];
@@ -232,15 +232,14 @@ async function run() {
       const r = { family: f.family, id: c.id, kind: c.kind, pass: false, latency_ms: 0, prompt_tokens: 0, completion_tokens: 0, cost_usd: 0, detail: "" };
       results.push(r); fr.cases_total += 1;
       if (aborted) { r.detail = "skipped: run aborted"; fr.cases_failed += 1; continue; }
-      const body = { model: f.model, messages: [{ role: "user", content: c.prompt }], max_tokens: c.max_tokens, temperature: 0, reasoning: { enabled: false }, provider: { order: [f.provider] } };
-      if (c.tools) { body.tools = c.tools; body.tool_choice = { type: "function", function: { name: c.tools[0].function.name } }; }
       const t0 = performance.now();
       try {
-        const res = await fetch(cfg.url + "/chat/completions", { method: "POST", headers: { "Content-Type": "application/json", "x-slim-token": tok }, body: JSON.stringify(body), signal: AbortSignal.timeout(90000) });
+        const res = await fetch(cfg.url + "/case", { method: "POST", headers: { "Content-Type": "application/json", "x-slim-token": tok }, body: JSON.stringify({ model: f.model, case: c.id }), signal: AbortSignal.timeout(90000) });
         r.latency_ms = Math.round(performance.now() - t0);
         if (!res.ok) {
           r.detail = "http " + res.status;
           if ([401, 402, 403, 429].includes(res.status)) aborted = true;
+          if (res.status === 429 && /cap reached/.test(await res.text())) capped = true;
         } else {
           const j = await res.json();
           const u = j.usage || {};
@@ -279,6 +278,7 @@ async function run() {
   if (shape.test(fs.readFileSync(cfg.out, "utf8"))) { fs.rmSync(cfg.out, { force: true }); say("openrouter-slim-runner: secret residue on disk; artifact removed"); return 1; }
   for (const f of fams) say("openrouter-slim-runner: " + f.family + " " + f.model + " " + f.cases_passed + "/" + f.cases_total + " pass, p50 " + f.latency_ms_p50 + "ms, max " + f.latency_ms_max + "ms, $" + f.cost_usd);
   say("openrouter-slim-runner: total " + art.cases_passed + "/" + art.cases_total + " pass, $" + art.cost_usd + ", artifact " + cfg.out + ", secret_residue_check pass");
+  if (capped) { say("openrouter-slim-runner: a spend or request cap refused the run"); return 5; }
   return art.cases_failed === 0 ? 0 : 1;
 }
 
@@ -306,7 +306,7 @@ umask 077
 proxy_args() {
   PROXY_ARGS=(--matrix "$MATRIX" --port-file "$1" --max-requests "$MAX_REQUESTS" --max-run-usd "$MAX_RUN_USD"
     --max-tokens "$MAX_TOKENS_PER_CASE" --min-credit "$MIN_CREDIT" --daily-max "$MAX_DAILY_USD" --daily-log "$DAILY_LOG"
-    --price-in "$PRICE_IN" --price-out "$PRICE_OUT" --upstream "$UPSTREAM" "${ALLOW_ARGS[@]}")
+    --price-in "$PRICE_IN" --price-out "$PRICE_OUT" --upstream "$UPSTREAM" --dataset "$DATASET" "${PIN_ARGS[@]}")
 }
 
 if [ "$HOST_PROXY" -eq 1 ]; then
@@ -316,9 +316,6 @@ if [ "$HOST_PROXY" -eq 1 ]; then
   proxy_args "$PORT_FILE"
   exec "$SECRETS_BIN" exec --require --keys "$KEY_NAME" --root "$REPO_ROOT" -- env -u OPENROUTER_API_KEY node "$PROXY_JS" "${PROXY_ARGS[@]}" --parent-pid "$PPID"
 fi
-
-node -e 'const fs = require("fs"), path = require("path"); const [f, root] = process.argv.slice(1); process.exit(fs.realpathSync(f).startsWith(fs.realpathSync(root) + path.sep) ? 0 : 1);' -- "$DATASET" "$REPO_ROOT" \
-  || [ "$DRY" -eq 1 ] || die 3 "REFUSED - a billed run only sends a dataset from this checkout (the egress cell covers himmel-code)"
 
 HEAD_SHA="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo nogit)"
 BASE_SHA="$(git -C "$REPO_ROOT" merge-base origin/main HEAD 2>/dev/null || echo unknown)"
