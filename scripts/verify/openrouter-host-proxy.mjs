@@ -163,11 +163,11 @@ const cases = new Map(loadDataset(opt.dataset, Infinity, opt.maxTokens).map((c) 
 if (!KEY) die(2, "OPENROUTER_TEST_API_KEY did not resolve; nothing started");
 
 const today = () => new Date().toISOString().slice(0, 10);
-const readDaily = () => {
+const readDaily = (date = today()) => {
   if (!opt.dailyLog || !fs.existsSync(opt.dailyLog)) return 0;
   let sum = 0;
   for (const l of fs.readFileSync(opt.dailyLog, "utf8").split("\n")) {
-    try { const r = JSON.parse(l); if (r.date === today() && Number.isFinite(r.usd)) sum += r.usd; } catch (_) {}
+    try { const r = JSON.parse(l); if (r.date === date && Number.isFinite(r.usd)) sum += r.usd; } catch (_) {}
   }
   return sum;
 };
@@ -226,7 +226,7 @@ async function forward(body) {
   if (c.tools) { out.tools = c.tools; out.tool_choice = { type: "function", function: { name: c.tools[0].function.name } }; }
   const date = today();
   try { spend(b.model, worst, date); } catch (_) { return [500, "daily spend log is not writable; nothing sent"]; }
-  if (readDaily() > opt.dailyMax) {
+  if (readDaily(date) > opt.dailyMax) {
     try { spend(b.model, -worst, date); } catch (_) {}
     return [429, "daily USD cap reached"];
   }

@@ -337,7 +337,7 @@ i=0; while kill -0 "$PXY_PID" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 0.1; i=$(
 check "the proxy exits when its parent exits" bash -c '! kill -0 "$0" 2>/dev/null' "$PXY_PID"
 run env OPENROUTER_TEST_API_KEY="" node "$PROXY" --matrix "$REAL_MATRIX" --port-file "$WORK/nokey.json" --pin a/b=C --dataset "$DATA"
 check "the proxy refuses to start without the test key" rc_is 2
-run env OPENROUTER_TEST_API_KEY="$FAKE" node "$PROXY" --matrix "$REAL_MATRIX" --port-file "$WORK/badds.json" --pin a/b=C --dataset "$DATA" --max-tokens 32
+run env OPENROUTER_TEST_API_KEY="$FAKE" node "$PROXY" --matrix "$REAL_MATRIX" --port-file "$WORK/badds.json" --pin a/b=C --dataset "$DATA" --max-tokens 32 --upstream "http://127.0.0.1:$PORT"
 check "the proxy validates the dataset it loads" rc_is 4
 
 echo "== VM guest holds a run token, never the key =="

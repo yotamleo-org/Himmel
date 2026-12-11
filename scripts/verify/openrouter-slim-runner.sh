@@ -175,6 +175,7 @@ async function run() {
   const cfg = JSON.parse(A[0]);
   let cases = fs.readFileSync(cfg.dataset, "utf8").split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l));
   if (cfg.limit) cases = cases.slice(0, cfg.limit);
+  if (!cases.length) die(4, "dataset is empty");
   const est = (c) => ((Math.ceil((c.prompt.length + JSON.stringify(c.tools || []).length) / 3) + 600) * cfg.priceIn + c.max_tokens * cfg.priceOut) / 1e6;
   const worst = cfg.families.length * cases.reduce((s, c) => s + est(c), 0);
   if (worst > cfg.maxRunUsd) die(5, "worst-case cost $" + worst.toFixed(4) + " exceeds MAX_RUN_USD=" + cfg.maxRunUsd);
