@@ -17,6 +17,7 @@ reset_hours() {
 }
 
 _usage_left_reverse() {
+    # read-sink-ok: the caller's own cadence ledger, parsed as JSON rows; no line is passed on
     if command -v tac >/dev/null 2>&1; then tac "$1"; else tail -r "$1"; fi
 }
 
