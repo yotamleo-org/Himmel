@@ -144,7 +144,6 @@ detached() {
                 case "$q" in ''|0|1|*[!0-9]*) return 1 ;; esac
                 case " $LIVE_PIDS " in *" $q "*) return 1 ;; esac
                 [ -r "$pr/$q/status" ] || return 1
-                grep -q '^ChildSubreaper:[[:space:]]*1' "$pr/$q/status" 2>/dev/null && return 1
                 if [ -e "$pr/$q/cwd" ]; then
                     s="$(cat "$pr/$q/stat" 2>/dev/null)" || return 1
                     s="${s##*) }"

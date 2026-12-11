@@ -252,25 +252,19 @@ echo "== 10b. non-dumpable child of a dumpable pre-session helper (1Password-Bro
 rm -rf "$FP"; mkdir -p "$FP/1" "$FP/10" "$FP/20" "$FP/30"
 fst 1 systemd 0 1 > "$FP/1/stat"
 fst 10 systemd 1 100 > "$FP/10/stat"
-fst 20 chrome 10 500 > "$FP/20/stat"; ln -s "$T" "$FP/20/cwd"; printf 'Name:\tchrome\nChildSubreaper:\t0\n' > "$FP/20/status"
+fst 20 chrome 10 500 > "$FP/20/stat"; ln -s "$T" "$FP/20/cwd"; printf 'Name:\tchrome\n' > "$FP/20/status"
 fst 30 1Password-BrowserSupport 20 3000 > "$FP/30/stat"
 b12587() { build_tree; printf '{"pid":999999,"sessionId":"%s","procStart":"2000"}\n' "$DEAD" > "$SESS/dead.json"; }
 b12587
 out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
-check "non-dumpable child of a dumpable pre-session non-subreaper: --apply rc 0" "$rc" 0
+check "non-dumpable child of a dumpable pre-session: --apply rc 0" "$rc" 0
 contains "that child is counted detached" "$out" "same-uid non-dumpable"
 absent "that child: dead session dir reaped" "$CL/$DEAD"
 rm -rf "$FP/20"; fst 30 orphan 10 3000 > "$FP/30/stat"; b12587
 out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
 check "post-session orphan of non-dumpable systemd: --apply rc 2" "$rc" 2
 exists "systemd orphan reaps nothing" "$ROOT/mog-run.old"
-mkdir -p "$FP/20"; fst 20 sup 1 500 > "$FP/20/stat"; ln -s "$T" "$FP/20/cwd"; printf 'ChildSubreaper:\t1\n' > "$FP/20/status"; fst 30 orphan 20 3000 > "$FP/30/stat"; b12587
-out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
-check "post-session child of a subreaper ancestor: --apply rc 2" "$rc" 2
-printf 'ChildSubreaper:\t0\n' > "$FP/20/status"; fst 20 sup 1 500 > "$FP/20/stat"
-mkdir -p "$FP/25"; fst 25 sub 20 500 > "$FP/25/stat"; printf 'ChildSubreaper:\t1\n' > "$FP/25/status"; fst 30 orphan 25 3000 > "$FP/30/stat"; b12587
-out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
-check "subreaper between the child and a dumpable ancestor: --apply rc 2" "$rc" 2
+mkdir -p "$FP/20"; ln -s "$T" "$FP/20/cwd"
 rm -rf "$FP/25"; fst 20 sup "$$" 500 > "$FP/20/stat"; fst 30 orphan 20 3000 > "$FP/30/stat"; b12587
 out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
 check "dumpable pre-session ancestor under a live session: --apply rc 2" "$rc" 2
