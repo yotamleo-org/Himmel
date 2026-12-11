@@ -2793,7 +2793,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
 fi
 tick_deadline_off
 pr_refused="$(mktemp "${TICK_TMPDIR:-${TMPDIR:-/tmp}}/tick-refused.XXXXXX" 2>/dev/null)" || pr_refused=""  # swallow-ok: no file means no named reason, prs=? still prints
-pr_out="$(cd "$pr_repo" 2>/dev/null && GH_READ_REFUSED_FILE="$pr_refused" GH_READ_NO_MAIN_FALLBACK=1 timeout -k 2 "$(tick_bound 30)" "$GH_READ_BIN" pr list --limit 200 --json number,headRefName,isDraft,author,isCrossRepository,updatedAt,statusCheckRollup,headRefOid,createdAt,labels,mergeable --jq '.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, ([.statusCheckRollup[]? | select((.conclusion // .state) | IN("FAILURE","ERROR","TIMED_OUT","STARTUP_FAILURE"))] | length), (.headRefOid // ""), .createdAt, ([.labels[]?.name] | join(",")), (.mergeable // "")] | @tsv' 2>/dev/null)"
+pr_out="$(cd "$pr_repo" 2>/dev/null && GH_READ_REFUSED_FILE="$pr_refused" GH_READ_NO_MAIN_FALLBACK=1 timeout -k 2 "$(tick_bound 30)" "$GH_READ_BIN" pr list --limit 200 --json number,headRefName,isDraft,author,isCrossRepository,updatedAt,statusCheckRollup,headRefOid,createdAt,labels,mergeable --jq '.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, (([.statusCheckRollup[]? | select((.conclusion // .state) | IN("FAILURE","ERROR","TIMED_OUT","STARTUP_FAILURE"))] | length) + (if .mergeable == "CONFLICTING" then 1 else 0 end)),(.headRefOid // ""), .createdAt, ([.labels[]?.name] | join(","))] | @tsv' 2>/dev/null)"
 pr_list_rc=$?
 [ "$pr_list_rc" -eq 0 ] || { pr_out=""; pr_read_failed=1; }
 pr_stall_named=""
@@ -2858,11 +2858,8 @@ ext_prs=""
 crfirst_rows=""
 dep_rows=""
 dep_bad=""
-while IFS=$'\t' read -r pr pr_branch pr_draft pr_author pr_fork pr_updated pr_red pr_head pr_created pr_labels pr_mergeable; do
+while IFS=$'\t' read -r pr pr_branch pr_draft pr_author pr_fork pr_updated pr_red pr_head pr_created pr_labels; do
     case "$pr" in ''|*[!0-9]*) continue ;; esac
-    if [ -z "$pr_mergeable" ]; then
-        case "$pr_labels" in MERGEABLE|CONFLICTING|UNKNOWN) pr_mergeable="$pr_labels"; pr_labels="" ;; esac
-    fi
     prs="$(csv_add "$prs" "#$pr")"
     [ -n "$pr_branch" ] || continue
     if [ "$pr_fork" = true ]; then ext_prs="$(csv_add "$ext_prs" "#$pr")"; continue; fi
@@ -2892,7 +2889,6 @@ while IFS=$'\t' read -r pr pr_branch pr_draft pr_author pr_fork pr_updated pr_re
     [ "$pr_age" -ge "$unowned_grace_min" ] || continue
     pr_owed=""
     case "$pr_red" in ''|*[!0-9]*|0) ;; *) pr_owed=":dispatch-owed" ;; esac
-    [ "$pr_mergeable" != CONFLICTING ] || pr_owed=":dispatch-owed"
     unowned_prs="$(csv_add "$unowned_prs" "#$pr:${pr_age}m$pr_owed")"
 done <<< "$pr_out"
 [ -n "$prs" ] || prs=none
