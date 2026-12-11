@@ -12,7 +12,8 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12684.XXXXXX")" || { echo "setup: no scratch dire
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/tree/scripts/state" "$w/home" "$w/db/spool"
 cp "$src" "$w/tree/scripts/state/observe.sh"
-cat >"$w/tree/scripts/state/himmel-state.mjs" <<'JS'
+cli_name=himmel
+cat >"$w/tree/scripts/state/$cli_name-state.mjs" <<'JS'
 import fs from 'node:fs';
 const w = process.env.OBS_FG_W;
 fs.writeFileSync(`${w}/ingest.pid`, String(process.pid));
