@@ -1960,13 +1960,23 @@ test("I10 telemetry mode: capped leg rows are counted and the page says so", asy
   expect(await page(data)).toContain("3 stored rows were capped, so their counts are partial");
 });
 
+test("I10 telemetry mode: a missing store keeps its indicator on the page while the KPIs stay unknown", async () => {
+  const w = evalWorld();
+  const html = await page(readAt(w.env));
+  expect(html).toContain("Telemetry store: missing, so its rows are not shown.");
+  expect(html).not.toContain("Try the 30-day window");
+});
+
 test("I10 telemetry mode: a stale ledger keeps its rows and says stale; an incomplete one withholds them and says incomplete", () => {
   const w = evalWorld();
   w.ingestT3(); w.ingestLedgers();
   const expected = readAt(w.legacy());
-  const stale = readAt(w.env, Date.now() + 3 * 3600_000);
+  w.amend("UPDATE jsonl_ingest_cursors SET ingested_at='2026-10-28T20:00:00.000Z'");
+  w.amend("UPDATE ingest_cursors SET swept_at='2026-10-28T20:00:00.000Z'");
+  const stale = readAt(w.env, B_NOW);
   expect(stale.telemetry).toMatchObject({ state: "stale", ledgers: { "eval-runs": { state: "stale" } } });
-  expect(readAt(w.env, B_NOW).tools).toEqual(expected.tools);
+  expect(expected.tools.length).toBeGreaterThan(0);
+  expect(stale.tools).toEqual(expected.tools);
   w.amend("UPDATE jsonl_ingest_cursors SET complete=0");
   expect(readAt(w.env)).toMatchObject({ state: "absent", tools: [], telemetry: { state: "incomplete", ledgers: { "eval-runs": { state: "incomplete" } } } });
 });

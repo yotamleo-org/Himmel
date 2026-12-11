@@ -185,8 +185,8 @@ const freshness = (at, now) => { const age = now - Date.parse(at); return { stat
 
 function sourceCoverage(db, version, source, now) {
   if (source === 't3') {
-    const cursor = get(db, "SELECT swept_at FROM ingest_cursors WHERE source='t3'");
-    return cursor ? freshness(cursor.swept_at, now) : { state: 'missing', reason: 'no-cursor' };
+    const cursor = get(db, "SELECT swept_at, ingested_at FROM ingest_cursors WHERE source='t3'");
+    return cursor ? { ...freshness(cursor.swept_at, now), ingested_at: cursor.ingested_at } : { state: 'missing', reason: 'no-cursor' };
   }
   if (version < 2) return { state: 'missing', reason: 'schema-v1' };
   const cursor = get(db, 'SELECT complete, ingested_at FROM jsonl_ingest_cursors WHERE ledger_id=?', source);

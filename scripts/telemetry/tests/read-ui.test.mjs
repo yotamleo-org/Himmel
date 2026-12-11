@@ -167,6 +167,29 @@ test('an over-cap leg row is stored capped and the read says how many rows were 
   assert.equal(out.rows[0].truncated, undefined);
 });
 
+test('a leg row whose run id or meta key is cut is counted as truncated', t => {
+  const w = world(t);
+  const longId = leg('a');
+  longId.run_id = 'r'.repeat(201);
+  const longKey = leg('b');
+  longKey.meta.tool_health = { ['k'.repeat(101)]: 1 };
+  w.append('eval-runs', [leg('plain'), longId, longKey]);
+  w.ingest(['eval-runs']);
+  const out = readLegTrajectoryTelemetry(w.env);
+  assert.equal(out.state, 'ok');
+  assert.equal(out.truncated, 2);
+});
+
+test('T3 coverage keeps the sweep time that decides freshness apart from the last ingest time', t => {
+  const w = world(t);
+  const source = t3Source(w, t);
+  ingestT3(w.env, { now: new Date() });
+  source.close();
+  w.amend("UPDATE ingest_cursors SET swept_at='2026-12-10T12:00:00.000Z', ingested_at='2026-12-10T12:05:00.000Z' WHERE source='t3'");
+  const { t3 } = readStoreCoverage(w.env, undefined, { now: Date.parse('2026-12-10T12:06:00.000Z') });
+  assert.deepEqual([t3.state, t3.at, t3.ingested_at], ['ok', '2026-12-10T12:00:00.000Z', '2026-12-10T12:05:00.000Z']);
+});
+
 test('a v1 store has no ledger coverage: the JSONL sources read as missing, T3 still reads', t => {
   const w = world(t);
   const source = t3Source(w, t);

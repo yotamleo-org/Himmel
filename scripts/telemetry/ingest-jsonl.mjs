@@ -31,7 +31,7 @@ function bounded(v, cut, depth = 0) {
   if (typeof v === 'object') {
     const entries = Object.entries(v).filter(([, x]) => x !== undefined);
     cut.hit ||= entries.length > 64;
-    return Object.fromEntries(entries.slice(0, 64).map(([k, x]) => [k.slice(0, 100), bounded(x, cut, depth + 1)]));
+    return Object.fromEntries(entries.slice(0, 64).map(([k, x]) => { cut.hit ||= k.length > 100; return [k.slice(0, 100), bounded(x, cut, depth + 1)]; }));
   }
   cut.hit = true;
   return null;
@@ -39,7 +39,8 @@ function bounded(v, cut, depth = 0) {
 
 function legRow(record) {
   const cut = { hit: false };
-  const row = { eval: str(record.eval), run_id: str(record.run_id), status: str(record.status), ts: str(record.ts), lane: str(record.lane), model: str(record.model),
+  const text = v => (typeof v === 'string' ? bounded(v, cut) : null);
+  const row = { eval: text(record.eval), run_id: text(record.run_id), status: text(record.status), ts: text(record.ts), lane: text(record.lane), model: text(record.model),
     config: bounded(own(record.config, LEG_CONFIG), cut), meta: bounded(own(record.meta, LEG_META), cut) };
   return { row, truncated: cut.hit };
 }

@@ -62,7 +62,7 @@ const inWorker = (env: Env) => new Promise<T3ToolRow[] | null>((done, fail) => {
 export async function readT3ToolRowsAsync(env: Env, { stale = false, scope = "lifetime" }: { stale?: boolean; scope?: "lifetime" | "current" } = {}): Promise<T3ToolRow[] | null> {
   if (uiReadsTelemetry(env)) {
     const out = readT3ToolTelemetry(env, Database, { scope });
-    return out.state === "missing" || out.state === "unavailable" ? null : (out.rows as T3ToolRow[]);
+    return out.state === "ok" || out.state === "stale" ? (out.rows as T3ToolRow[]) : null;
   }
   const file = t3File(env);
   if (!file) return null;
