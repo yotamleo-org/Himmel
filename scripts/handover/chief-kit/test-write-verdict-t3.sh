@@ -19,7 +19,7 @@ trap 'rm -rf "$TMP"' EXIT
 pass=0 fail=0
 ok() { pass=$((pass + 1)); echo "  ok   $1"; }
 bad() { fail=$((fail + 1)); echo "  FAIL $1"; }
-check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got [$2], want [$3])"; fi; }
+check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got [$2], want [$3])${4:+ :: $4}"; fi; }
 has() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 (missing [$3] in [$2])" ;; esac; }
 
 export HOME="$TMP/home"
@@ -128,7 +128,7 @@ R1="$(mk_route "$SHA_CODEX")"
 mk_thread "judge-gem-1" antigravity gemini-4-carbon
 bash "$LAUNCH_RECORD" w1 bare antigravity-t3 judge "t3:judge-gem-1" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 out="$(wv w1 GO "$SHA_CODEX" judge-gem-1 antigravity gemini-4-carbon "$R1" --verify-route)"; rc=$?
-check "1. a verified T3 Antigravity GO is written (rc 0)" "$rc" 0
+check "1. a verified T3 Antigravity GO is written (rc 0)" "$rc" 0 "$out"
 v1="$(written w1)"
 check "1. ...and the verdict file exists" "$([ -f "$v1" ] && echo "${v1##*/}" || echo "$v1")" judge.md
 check_trust w1 "$SHA_CODEX" 101 >/dev/null 2>&1; rc=$?
@@ -138,7 +138,7 @@ rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/w1.log"
 
 mk_thread "judge-gem-2" antigravity gemini-4-carbon
 out="$(wv w2 GO "$SHA_CODEX" judge-gem-2 antigravity gemini-4-carbon none --verify-route)"; rc=$?
-check "2. a T3 GO with no route id is refused (rc 2)" "$rc" 2
+check "2. a T3 GO with no route id is refused (rc 2)" "$rc" 2 "$out"
 has "2. ...naming the route id" "$out" "a T3 judge GO needs --route-id"
 check "2. ...and nothing is written" "$(none_written w2)" none
 
@@ -146,11 +146,11 @@ R3="$(mk_route "$SHA_OTHER")"
 mk_thread "judge-gem-3" antigravity gemini-4-carbon
 bash "$LAUNCH_RECORD" w3 bare antigravity-t3 judge "t3:judge-gem-3" gemini-4-carbon "$R1" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 out="$(wv w3 GO "$SHA_OTHER" judge-gem-3 antigravity gemini-4-carbon "$R3" --verify-route)"; rc=$?
-check "3. a recorded route id that is not the launch's is refused (rc 2)" "$rc" 2
+check "3. a recorded route id that is not the launch's is refused (rc 2)" "$rc" 2 "$out"
 has "3. ...naming the missing launch binding" "$out" "no authoritative T3 launch binding"
 check "3. ...and nothing is written" "$(none_written w3)" none
 out="$(wv w3b GO "$SHA_CODEX" judge-gem-3 antigravity gemini-4-carbon aaaaaaaaaaaa --verify-route)"; rc=$?
-check "3b. an unrecorded route id is refused (rc 2)" "$rc" 2
+check "3b. an unrecorded route id is refused (rc 2)" "$rc" 2 "$out"
 has "3b. ...with the verifier's refusal" "$out" "judge route refused"
 check "3b. ...and nothing is written" "$(none_written w3b)" none
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/w3.log"
@@ -158,7 +158,7 @@ rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/w3.log"
 mk_thread "judge-gem-4" antigravity gemini-4-carbon
 bash "$LAUNCH_RECORD" w4 bare antigravity-t3 judge "t3:judge-gem-4" gemini-4-carbon "$R3" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 out="$(wv w4 GO "$SHA_OTHER" judge-gem-4 antigravity gemini-4-carbon "$R3" --verify-route)"; rc=$?
-check "4. a GO for a head the launch is not bound to is refused (rc 2)" "$rc" 2
+check "4. a GO for a head the launch is not bound to is refused (rc 2)" "$rc" 2 "$out"
 has "4. ...with the verifier's refusal" "$out" "does not match verdict head"
 check "4. ...and nothing is written" "$(none_written w4)" none
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/w4.log"
@@ -167,7 +167,7 @@ R6="$(mk_route "$SHA_CODEX")"
 mk_thread "judge-gem-6" antigravity gemini-4-neon
 bash "$LAUNCH_RECORD" w6 bare antigravity-t3 judge "t3:judge-gem-6" gemini-4-neon "$R6" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 out="$(wv w6 GO "$SHA_CODEX" judge-gem-6 antigravity gemini-4-carbon "$R6" --verify-route)"; rc=$?
-check "6. a verdict model that is not the thread's is refused (rc 2)" "$rc" 2
+check "6. a verdict model that is not the thread's is refused (rc 2)" "$rc" 2 "$out"
 has "6. ...with the verifier's refusal" "$out" "does not match T3 thread model"
 check "6. ...and nothing is written" "$(none_written w6)" none
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/w6.log"
@@ -176,25 +176,25 @@ R5="$(mk_route "$SHA_CODEX")"
 mk_thread "judge-codex-5" codex gpt-6.2-sol
 bash "$LAUNCH_RECORD" w5 bare codex-t3 judge "t3:judge-codex-5" gpt-6.2-sol "$R5" high --provider codex --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 out="$(wv w5 GO "$SHA_CODEX" judge-codex-5 codex gpt-6.2-sol "$R5" --verify-route)"; rc=$?
-check "5. a same-family judge GO is refused (rc 2)" "$rc" 2
+check "5. a same-family judge GO is refused (rc 2)" "$rc" 2 "$out"
 has "5. ...naming the family" "$out" "matches author family"
 check "5. ...and nothing is written" "$(none_written w5)" none
 
 out="$(wv w7 NO-GO "$SHA_CODEX" judge-codex-5 codex gpt-6.2-sol "$R5" --verify-route)"; rc=$?
-check "7. a same-family NO-GO is still written (rc 0)" "$rc" 0
+check "7. a same-family NO-GO is still written (rc 0)" "$rc" 0 "$out"
 v7="$(written w7)"
 check "7. ...and the veto file exists" "$([ -f "$v7" ] && echo "${v7##*/}" || echo "$v7")" judge.md
 
 jd="$(jdir judge-gem-1)" || exit 1
 printf 'checked diff at %s\n' "$SHA_CODEX" > "$jd/ev-w8.md"
 out="$(cd "$FX" && CLAUDE_CODE_SESSION_ID=01234567-0123-0123-0123-0123456789ab bash "$WRITE_VERDICT" w8 GO "$SHA_CODEX" --pr 101 --branch feat/codex-work --evidence-file "$jd/ev-w8.md" --model gemini-4-carbon --effort high --route-id "$R1" --verify-route 2>&1)"; rc=$?
-check "8. --verify-route with no T3 thread is refused (rc 2)" "$rc" 2
+check "8. --verify-route with no T3 thread is refused (rc 2)" "$rc" 2 "$out"
 has "8. ...naming the flag" "$out" "--verify-route checks a T3 judge's verdict"
 check "8. ...and nothing is written" "$(none_written w8)" none
 
 printf 'class: other\nclass-reason: test veto\n\nchecked diff at %s\n' "$SHA_CODEX" > "$jd/ev-w8b.md"
 out="$(cd "$FX" && CLAUDE_CODE_SESSION_ID=01234567-0123-0123-0123-0123456789ab bash "$WRITE_VERDICT" w8b NO-GO "$SHA_CODEX" --pr 101 --branch feat/codex-work --evidence-file "$jd/ev-w8b.md" --model gemini-4-carbon --effort high --verify-route 2>&1)"; rc=$?
-check "8b. a NO-GO with --verify-route and no T3 thread is still written (rc 0)" "$rc" 0
+check "8b. a NO-GO with --verify-route and no T3 thread is still written (rc 0)" "$rc" 0 "$out"
 v8b="$(written w8b)"
 check "8b. ...and the veto file exists" "$([ -f "$v8b" ] && echo "${v8b##*/}" || echo "$v8b")" judge.md
 
