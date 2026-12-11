@@ -2,49 +2,9 @@
 # worktree-inuse.sh — shared predicate: is a live process holding a directory
 # inside this worktree, and did a failed `git worktree remove` leave it whole?
 #
-# A plain `git worktree remove` is NOT atomic: it deletes the CONTENTS,
-# removes the `.git` file, removes the `git worktree list` admin row, and only
-# THEN does the final rmdir. So a non-zero rc does NOT mean "refused up front,
-# tree unchanged": whatever blocked the rmdir left the tree GUTTED and already
-# deregistered.
-# An atomic rename probe (`mv <wt> <wt>.probe`, rename straight back) is
-# strictly MORE conservative than git's rmdir.
-#
-# Provides two functions for any caller about to attempt (or that just
-# attempted) a `git worktree remove`:
-#   worktree_in_use <path>            -- probe BEFORE the remove
-#   worktree_intact <primary> <path>  -- verify AFTER a FAILED remove
-#
-# DO NOT add set -e / set -euo pipefail at file scope — this is a sourced
-# library; that would leak into the sourcing shell.
 
 # shellcheck disable=SC2034  # WORKTREE_INUSE_RESULT and WORKTREE_INUSE_DETAIL are output contract globals, read by sourcing scripts
 
-# Is a live process holding a directory inside this worktree?
-# A `git worktree remove` is NOT atomic (see above): a blocked FINAL rmdir
-# fails only after the contents and the `worktree list` admin entry are
-# already gone. This probe runs BEFORE the remove and predicts its outcome: renaming
-# the worktree directory needs exactly the same precondition (nothing has it
-# open) that the final rmdir needs, the rename is atomic, and it mutates
-# nothing when it fails. Deliberately CONSERVATIVE, not a lock system:
-# anything that blocks a rename also blocks the rmdir, so this can only
-# over-skip, never under-skip, a remove that would otherwise fail partway.
-# Best-effort by design: on POSIX a process's cwd blocks neither the rename
-# nor the rmdir, so the probe is a no-op there and the ordinary remove path
-# decides — which is fine, because on POSIX the remove itself succeeds
-# cleanly.
-#
-# This is still probe-then-act, not a lock: a successful round-trip proves
-# only that nothing held the tree AT THAT MOMENT. A process that opens
-# a handle in the window between the probe returning and the caller's
-# `git worktree remove` reproduces the exact failure this probe exists to
-# predict. Closing that window needs a lock held across probe+remove, which
-# this deliberately does not do. worktree_intact
-# (below) is the backstop for that residual: a tree lost to this race is
-# reported as gutted with a recovery recipe, never silently.
-# Sets WORKTREE_INUSE_RESULT (a caller-facing outcome tag) and
-# WORKTREE_INUSE_DETAIL (one sentence appended to the operator message).
-# Returns 0 = in use, do not touch; 1 = free to remove.
 WORKTREE_INUSE_RESULT=""
 WORKTREE_INUSE_DETAIL=""
 WORKTREE_INUSE_DARWIN_WARNED=""
