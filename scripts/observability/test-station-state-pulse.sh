@@ -194,7 +194,12 @@ printf '== 2026-01-01T00:00:04Z run rc=0\n' >> "$PULSE_STATE_DIR/state-pulse.log
 contains "7 a later clean run wins over the earlier failure" "$(bash "$SCRIPT" status)" "last line: [exit rc=0]"
 printf '{"id":"usage","last_rc":3,"last_ts":1,"last_ok_ts":0,"consecutive_skips":0,"note":"x"}\n' > "$H/usage.json"
 contains "7 a stale failed health record does not override the log" "$(bash "$SCRIPT" status)" "last line: [exit rc=0]"
+printf '== 2026-01-01T00:00:05Z run start\n== 2026-01-01T00:00:06Z usage rc=3\n' >> "$PULSE_STATE_DIR/state-pulse.log"
+contains "7 a run that never finished does not show the earlier clean exit" "$(bash "$SCRIPT" status)" "last line: [no exit recorded]"
 rm -f "$H/usage.json" "$PULSE_STATE_DIR/state-pulse.log"
+fresh; run_pulse
+contains "7 a real run writes its start and exit lines" "$(grep -c -E '^== [^ ]+ run (start|rc=0)$' "$PULSE_STATE_DIR/state-pulse.log")" 2
+rm -f "$PULSE_STATE_DIR/state-pulse.log"
 out="$(bash "$SCRIPT" disarm 2>&1)"
 contains "7 disarm says disarmed" "$out" "disarmed"
 check "7 the unit files are gone" "$(find "$W/units" -type f | wc -l | tr -d ' ')" 0
@@ -320,6 +325,8 @@ contains "24 a sync left pending proves nothing, so the failed record stays" "$(
 printf '#!/usr/bin/env bash\necho ok > "%s/station-sync.state"\n' "$PULSE_STATE_DIR" > "$W/sync-ok"; chmod +x "$W/sync-ok"
 failed_heal; echo "BEHIND:pending" > "$PULSE_STATE_DIR/station-sync.state"; PULSE_SYNC="$W/sync-ok" run_pulse
 contains "24 a later sync that clears the marker refreshes the record in the same run" "$(cat "$H/station_heal.json")" '"last_rc":0'
+failed_heal; echo "garbage" > "$PULSE_STATE_DIR/station-sync.state"; printf '#!/usr/bin/env bash\nexit 0\n' > "$W/sync-noop"; chmod +x "$W/sync-noop"; PULSE_SYNC="$W/sync-noop" run_pulse
+contains "24 a state in no known shape proves nothing" "$(cat "$H/station_heal.json")" '"last_rc":1'
 failed_heal; rm -f "$PULSE_STATE_DIR/station-sync.state"; run_pulse
 contains "24 an absent state file proves nothing either" "$(cat "$H/station_heal.json")" '"last_rc":1'
 fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo aaa > "$W/head"; echo ok > "$PULSE_STATE_DIR/station-sync.state"; run_pulse

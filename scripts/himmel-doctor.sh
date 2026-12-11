@@ -2918,7 +2918,7 @@ c129_realpath() {
         n=$((n + 1))
     done
     [ ! -L "$p" ] || return 1
-    t="$(cd "$(dirname "$p")" 2>/dev/null && pwd -P)" || return 1
+    t="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)" || return 1
     printf '%s/%s' "${t%/}" "$(basename "$p")"
 }
 

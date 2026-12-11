@@ -98,7 +98,7 @@ heal_refresh() {
     case "$FAILED" in *"station_heal rc="*) return 0 ;; esac
     grep -Eq '"last_rc":[1-9]' "$HEALTH_DIR/station_heal.json" 2>/dev/null || return 0
     cur="$(cat "$STATE_DIR/station-sync.state" 2>/dev/null)"
-    case "$cur" in ''|*pending*|*unverified*) return 0 ;; esac
+    case "$cur" in *pending*|*unverified*) return 0 ;; ok|BEHIND:*) ;; *) return 0 ;; esac
     [ "$(healable_count "$cur")" -eq 0 ] || return 0
     step_done station_heal 0 "cleared: no marker left to heal"
 }
@@ -223,6 +223,7 @@ run_body() {
             ;;
     esac
     [ ! -f "$LOG" ] || [ "$(wc -c < "$LOG")" -lt 1000000 ] || mv -f "$LOG" "$LOG.prev"
+    printf '== %s run start\n' "$(date -u +%FT%TZ)" >> "$LOG" 2>/dev/null
     repo="$(resolve_primary)" || { echo "station-state-pulse: cannot resolve the primary checkout" >&2; return 1; }
     if [ -e "$CHIEF_TARGET" ] && ! jq -e . "$CHIEF_TARGET" >/dev/null 2>&1; then FAILED="chief-target unreadable"; fi
     doc="$(newest_chief_doc)"
@@ -323,9 +324,13 @@ cmd_status() {
         echo "  mode       $mode"
         if [ -r "$LOG" ]; then
             mt="$(stat -c %Y "$LOG" 2>/dev/null || stat -f %m "$LOG" 2>/dev/null)" # gnu-ok: the BSD stat -f is the fallback
-            last="$(grep -E '^== [^ ]+ run rc=[0-9]+$' "$LOG" 2>/dev/null | tail -n 1)"
+            last="$(grep -E '^== [^ ]+ run (start|rc=[0-9]+)$' "$LOG" 2>/dev/null | tail -n 1)"
             echo "  run log    $LOG (last write: $(fmt_ts "${mt:-0}"))"
-            if [ -n "$last" ]; then echo "             last line: [exit rc=${last##*rc=}]"; else echo "             last line: [no run recorded]"; fi
+            case "$last" in
+                *" run rc="*) echo "             last line: [exit rc=${last##*rc=}]" ;;
+                *" run start") echo "             last line: [no exit recorded]" ;;
+                *) echo "             last line: [no run recorded]" ;;
+            esac
         fi
     fi
     for id in $STEPS; do

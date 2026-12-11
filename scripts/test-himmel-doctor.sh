@@ -2890,6 +2890,12 @@ ln -s "$t/outside.sh" "$t/healroot/scripts/link-out.sh"
 printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-out.sh\to\n' > "$t/linkout.tsv"
 out="$(c129_fix "$t/linkout.tsv")"
 if grepq "$out" -F 'refusing the heal for old' && [ ! -e "$t/escaped-link" ]; then pass "C129 --fix refuses a heal script that is a symlink out of scripts/"; else fail "C129 --fix symlink heal -> $(printf '%s' "$out" | head -5)"; fi
+mkdir -p "$t/away/sub"; printf '#!/usr/bin/env bash\n: > "%s/escaped-dotdot"\n' "$t" > "$t/away/evil.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$t/healroot/scripts/evil.sh"
+ln -s "$t/away/sub" "$t/healroot/scripts/dirlink"; ln -s dirlink/../evil.sh "$t/healroot/scripts/link-dd.sh"
+printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-dd.sh\to\n' > "$t/linkdd.tsv"
+out="$(c129_fix "$t/linkdd.tsv")"
+if grepq "$out" -F 'refusing the heal for old' && [ ! -e "$t/escaped-dotdot" ]; then pass "C129 --fix resolves '..' after a symlinked dir the way the kernel does"; else fail "C129 --fix dotdot-through-symlink heal -> $(printf '%s' "$out" | head -5)"; fi
 ln -s heal-old.sh "$t/healroot/scripts/link-in.sh"
 printf 'old\tactive\t600\t3600\t~/st/old.json\told\tw\tbash scripts/link-in.sh\to\n' > "$t/linkin.tsv"
 rm -f "$t/health/old.json"
