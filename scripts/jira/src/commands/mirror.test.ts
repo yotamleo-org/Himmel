@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatIssueLinks } from './link.js';
@@ -836,5 +836,48 @@ describe('holder', () => {
     stub.issues[0] = held(1, null);
     await runMirror({ root, project: 'ACME' }, makeReq(stub));
     expect(fileOf(1)).not.toContain('holder:');
+  });
+});
+
+describe('runMirror cursor stamp order', () => {
+  const cursorOf = () => JSON.parse(readFileSync(join(root, '.cursor.json'), 'utf8')) as Record<string, string>;
+
+  it('lastSync is stamped after every .md is written, so no file is newer than it', async () => {
+    const stub: Stub = { issues: [1, 2, 3, 4].map((n) => issue(n)), pageSize: 2, calls: [] };
+    const inner = makeReq(stub);
+    const slow = (async (m: string, p: string, b?: unknown) => {
+      if (p.startsWith('/search/jql')) await new Promise((r) => setTimeout(r, 30));
+      return (inner as unknown as (m: string, p: string, b?: unknown) => Promise<unknown>)(m, p, b);
+    }) as unknown as Req;
+    await runMirror({ root, project: 'ACME' }, slow);
+    const sync = Date.parse(cursorOf().lastSync);
+    for (const f of mdFiles()) expect(statSync(join(root, f)).mtimeMs).toBeLessThanOrEqual(sync);
+  });
+
+  it('the next incremental window still starts at the previous fetch start, not at lastSync', async () => {
+    let clock = new Date('2026-09-30T10:00:00Z');
+    const stub: Stub = { issues: [issue(1), issue(2)], pageSize: 10, calls: [] };
+    const inner = makeReq(stub);
+    const slow = (async (m: string, p: string, b?: unknown) => {
+      if (p.startsWith('/search/approximate-count')) clock = new Date('2026-09-30T10:20:00Z');
+      return (inner as unknown as (m: string, p: string, b?: unknown) => Promise<unknown>)(m, p, b);
+    }) as unknown as Req;
+    await runMirror({ root, project: 'ACME', now: () => clock }, slow);
+    expect(cursorOf().querySince).toBe('2026-09-30T10:00:00.000Z');
+    expect(Date.parse(cursorOf().lastSync)).toBeGreaterThanOrEqual(Date.parse('2026-09-30T10:20:00Z'));
+    stub.calls.length = 0;
+    clock = new Date('2026-09-30T10:21:00Z');
+    await runMirror({ root, project: 'ACME', now: () => clock }, inner);
+    expect(decodeURIComponent(stub.calls.find((c) => c.includes('updated'))!)).toContain('updated >= "-31m"');
+  });
+
+  it('an old-format cursor with only lastSync still drives the incremental window', async () => {
+    const stub: Stub = { issues: [issue(1)], pageSize: 10, calls: [] };
+    await runMirror({ root, project: 'ACME', now: () => new Date('2026-09-30T10:00:00Z') }, makeReq(stub));
+    writeFileSync(join(root, '.cursor.json'), JSON.stringify({ lastSync: '2026-09-30T10:00:00.000Z', total: 1, project: 'ACME' }) + '\n');
+    stub.calls.length = 0;
+    const r = await runMirror({ root, project: 'ACME', now: () => new Date('2026-09-30T10:30:00Z') }, makeReq(stub));
+    expect(r.mode).toBe('incremental');
+    expect(decodeURIComponent(stub.calls.find((c) => c.includes('updated'))!)).toContain('updated >= "-40m"');
   });
 });
