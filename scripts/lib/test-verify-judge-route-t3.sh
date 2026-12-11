@@ -448,5 +448,22 @@ out="$(dj_verify aaaaaaaaaae2 "$SHA_CLAUDE" dj-sonnet-cl claudeAgent claude-sonn
 check "DJ8b. a same-family standard judge under --delta-verified is refused" "$rc" 2
 has "DJ8b. refusal names the same family reason" "$out" "matches author family"
 
+LONG_TID="thread:delegated-task:command%3Amcp%3Ajudge%3A$(printf 'a%.0s' $(seq 1 110))"
+mk_thread "$LONG_TID" "antigravity" "gemini-4-carbon" high
+RL="$(mk_route "$SHA_CODEX")"
+bash "$LAUNCH_RECORD" jlong bare antigravity-t3 judge "t3:$LONG_TID" gemini-4-carbon "$RL" high --provider antigravity --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+check "L1. launch-record accepts the long encoded T3 judge id" "$?" 0
+write_t3_verdict jlong GO "$SHA_CODEX" 101 feat/codex-work "$LONG_TID" antigravity gemini-4-carbon high "$RL"
+check "L2. write-verdict accepts the long encoded T3 judge id" "$?" 0
+out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$RL" "$SHA_CODEX" "t3:$LONG_TID" --branch feat/codex-work --pr 101 --require-cross-family true 2>&1)"; rc=$?
+check "L3. the verifier passes the long encoded id verbatim to t3 thread show" "$rc" 0
+out="$(check_trust jlong "$SHA_CODEX" 101 2>&1)"; rc=$?
+check "L4. go_trust_verdict accepts the long encoded T3 judge GO" "$rc" 0
+for bad_tid in "$(printf 'a%.0s' $(seq 1 257))" 'a%ZZb' 'a%2eb' 'a%2Eb' 'a%2fb' 'a%5cb' 'a%00b' 'a%' 'a/b' 'a\b' 'a b' 'a;b' 'a%2e%2e' 'a..b'; do
+    out="$(cd "$FX" && node "$REPO/scripts/lib/verify-judge-route.mjs" "$RL" "$SHA_CODEX" "t3:$bad_tid" --branch feat/codex-work --pr 101 2>&1)"; rc=$?
+    check "L5. the verifier refuses a bad T3 writer id [${bad_tid:0:24}]" "$rc" 2
+    has "L5. ...as no valid judge session" "$out" "names no native or T3 judge session"
+done
+
 echo "PASS: $pass FAIL: $fail"
 [ "$fail" -eq 0 ]

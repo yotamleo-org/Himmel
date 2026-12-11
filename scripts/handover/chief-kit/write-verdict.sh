@@ -215,6 +215,10 @@ if [ "${HIMMEL_CONSOLE_JUDGE:-}" = 1 ] && [ -z "${HIMMEL_CONSOLE_JUDGE_QID:-}" ]
 fi
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
+case "${BASH_SOURCE[0]}" in */*) _wv_t3dir="${BASH_SOURCE[0]%/*}" ;; *) _wv_t3dir=. ;; esac
+# shellcheck source=scripts/lib/t3-thread-id.sh
+# shellcheck disable=SC1091
+. "$_wv_t3dir/../../lib/t3-thread-id.sh" 2>/dev/null || t3_thread_id_ok() { return 1; }
 
 usage() {
     echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id>] [--route-id <id>] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
@@ -389,11 +393,8 @@ if [ -n "$PROVIDER" ] || [ "$PROVIDER_SET" -eq 1 ]; then
     [ "${#PROVIDER}" -le 64 ] || { echo "write-verdict: --provider exceeds 64 chars" >&2; exit 2; }
 fi
 if [ -n "$THREAD_ID" ] || [ "$THREAD_ID_SET" -eq 1 ]; then
-    case "$THREAD_ID" in
-        ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:-]*|*..*)
-            echo "write-verdict: --thread-id must be 1-128 chars of [A-Za-z0-9._:-] with no '..' (got '$THREAD_ID')" >&2; exit 2 ;;
-    esac
-    [ "${#THREAD_ID}" -le 128 ] || { echo "write-verdict: --thread-id exceeds 128 chars" >&2; exit 2; }
+    t3_thread_id_ok "$THREAD_ID" || {
+        echo "write-verdict: --thread-id must be 1-256 chars of [A-Za-z0-9._:-] or %XX, start alphanumeric, with no '..' and no encoded . / \\ NUL (got '$THREAD_ID')" >&2; exit 2; }
 fi
 for wv_f in model:"$MODEL" effort:"$EFFORT"; do
     case "${wv_f#*:}" in
@@ -704,7 +705,7 @@ if [ "$PRBIND" -eq 1 ]; then
         ROUTE_SESSION=$(printf '%s' "$bsnap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
         if [[ $ROUTE_SESSION =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
             :
-        elif [[ $ROUTE_SESSION =~ ^t3:[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$ ]] && [[ $ROUTE_SESSION != *..* ]]; then
+        elif [[ $ROUTE_SESSION == t3:* ]] && t3_thread_id_ok "${ROUTE_SESSION#t3:}"; then
             :
         else
             echo "write-verdict: --bind refused - the source judge session is unreadable" >&2; exit 2
