@@ -866,6 +866,14 @@ test('lane-review and auditor carry disallowedTools; every other shipped profile
   }
 });
 
+test('auditor resolves with Write, Edit and NotebookEdit denied in permissions.deny; worker-impl keeps no Write deny', () => {
+  const registry = loadRegistry(REGISTRY_PATH);
+  const auditor = resolveProfile(registry, 'auditor', { installed: [] }).permissions.deny;
+  for (const tool of ['Write', 'Edit', 'NotebookEdit', 'Artifact']) assert.ok(auditor.includes(tool), `auditor deny must include ${tool}`);
+  const worker = resolveProfile(registry, 'worker-impl', { installed: [] }).permissions?.deny ?? [];
+  for (const tool of ['Write', 'Edit']) assert.ok(!worker.includes(tool), `worker-impl deny must not include ${tool}`);
+});
+
 test('validateRegistry: base, when present, must be an array of valid, cataloged ids', () => {
   assert.ok(validateRegistry({ ...SCHEMA_REG, base: 'not-an-array' }).some((e) => /base must be an array/.test(e)));
   assert.ok(validateRegistry({ ...SCHEMA_REG, base: ['not-an-id'] }).some((e) => /base id "not-an-id" is not a valid/.test(e)));

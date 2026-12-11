@@ -617,12 +617,13 @@ export function resolveProfile(registry, name, opts = {}) {
   }
   const chiefAllow = spec?.chiefAllow === true ? (registry.chiefAllow ?? []) : [];
   const allow = [...chiefAllow, ...mcpAllow];
-  const permissions = { ...(allow.length ? { allow } : {}), ...denyOf(spec) };
+  const permissions = { ...(allow.length ? { allow } : {}), ...denyOf(spec, true) };
   return { enabledPlugins, ...(Object.keys(permissions).length ? { permissions } : {}), ...disableOf(spec), ...listingSettings(registry, [name], enabledPlugins, opts) };
 }
 
-const denyOf = (spec) => {
+const denyOf = (spec, foldDisallowed = false) => {
   const deny = Array.isArray(spec?.denyTools) ? [...spec.denyTools] : [];
+  if (foldDisallowed && Array.isArray(spec?.disallowedTools)) for (const t of spec.disallowedTools) if (!deny.includes(t)) deny.push(t);
   if (spec?.artifact !== true && !deny.includes('Artifact')) deny.push('Artifact');
   return deny.length ? { deny } : {};
 };
