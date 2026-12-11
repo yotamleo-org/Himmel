@@ -71,6 +71,6 @@ None. One-shot historical ticket proofs are executed directly into state-repo au
 A ticket whose PR carries a before/after recording needs no check file for the row "the evidence
 driver holds at the merge commit". After the merge, `scripts/evidence/prove.sh --bundle <dir>`
 re-records the After side at the merge commit and writes a proof artifact. It writes no ledger
-row, and the runner leaves the rows of a ticket with no check file untouched. Only an artifact
-ending in `VERDICT CLOSE` closes the row, through `owe.sh close --proof-result PASS
+row, and the runner leaves the rows of a ticket with no check file untouched. Close the row only
+on an artifact ending in `VERDICT CLOSE`, through `owe.sh close --proof-result PASS
 --proof-artifact <path>` or a proof worker's WRAPPED tail. See [PR evidence recordings](pr-evidence.md).
