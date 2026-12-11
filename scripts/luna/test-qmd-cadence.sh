@@ -764,6 +764,20 @@ else
     fail "broken-qmd arm left state behind" "$(ls -a "$CRON_DIR" 2>/dev/null; cat "$CSTATE/crontab" 2>/dev/null)"
 fi
 
+echo "TEST: cron arm names a maintenance/egress refusal (rc 10) as a refusal, not a broken install"
+printf '#!/bin/sh\necho "qmd-bin: maintenance active (marker); qmd not started" >&2\nexit 10\n' > "$STUB_DIR/qmd"
+rc=0; out=$(env OSTYPE=linux-gnu QMD_CADENCE_CRONTAB="$FAKE_CRONTAB" \
+    QMD_CADENCE_BAT_DIR="$CRON_DIR" PATH="$STUB_DIR_PATH:$PATH_NOQMD" \
+    "$REAL_BASH" "$SCRIPT" arm 2>&1) || rc=$?
+assert_rc "arm during maintenance -> rc 2" 2 "$rc"
+assert_contains "refusal is named" "REFUSED the probe" "$out"
+assert_not_contains "not reported as a broken install" "NOT USABLE" "$out"
+if [ ! -f "$CRON_DIR/qmd-reindex.sh" ] && ! grep -q 'HIMMEL-Qmd' "$CSTATE/crontab" 2>/dev/null; then
+    pass "refused arm installed no runner and no cron entry"
+else
+    fail "refused arm left state behind"
+fi
+
 echo "TEST: bun-served qmd pins --qmd-bin <bun> --qmd-js <qmd.js> (C19)"
 BUN_ROOT="$TMP_ROOT/bunroot"
 BUN_JS_DIR="$BUN_ROOT/install/global/node_modules/@tobilu/qmd/dist/cli"

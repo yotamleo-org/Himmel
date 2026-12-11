@@ -77,6 +77,12 @@ the Claude entries go ahead.
   duplicate name, a `HIMMEL_CONSOLE_LEG` on a non-Antigravity instance or on `antigravity_chief`, a value
   other than `1`, `ARMAUTOMERGE` anywhere but `claudeAgent_chief` and `antigravity_chief`, or an `env`,
   `config.environment` or `launchArgs` on an Antigravity entry, exits 3 with nothing written.
+- **Himmel-only instances.** `antigravity_chief` (`HIMMEL_CONSOLE=1`) and `antigravity_worker` run the himmel
+  workflow guards in any folder, scratch and non-himmel projects included. Bare `antigravity`,
+  `antigravity_design` and `antigravity_creative` run them only inside himmel or luna, a worktree of himmel,
+  or a repo that wires the himmel hooks. A T3 project's `defaultModelSelection` is null until set, so it
+  inherits the last instance used. Pin a non-himmel project (`No project`, `station-ops`) to `antigravity`,
+  or to `claudeAgent_bare` (the Claude counterpart; this script does not create it).
 - **`--only <id>`** (repeatable) adds or edits only the named ids and leaves every other entry and key
   byte-identical. The operator uses it to provision `antigravity_chief` before the merge without marking the
   bare `antigravity` instance.
