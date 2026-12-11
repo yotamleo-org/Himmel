@@ -13,7 +13,7 @@ mkdir -p "$w/home" "$w/bin" || fail "fixture folders"
 
 now=$(date +%s)
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
-printf '{"oauthAccount":{"accountUuid":"fixture-account-0001"}}\n' >"$w/home/.claude.json"
+printf '{"oauthAccount":{"accountUuid":"fixture-account-0001"}}\n' >"$w/account.json"
 acct=$(printf '%s' "fixture-account-0001" | sha256sum | cut -c1-16)
 printf '{"account":"%s","primaries_refreshed_at":%s,"five_hour":{"utilization":10,"resets_at":"%s"},"seven_day":{"utilization":20,"resets_at":"%s"},"model_scoped":[{"display_name":"Fable","utilization":10,"resets_at":"%s"}]}\n' \
     "$acct" "$now" "$(iso $((now + 10000)))" "$(iso $((now + 86400)))" "$(iso $((now + 86400)))" >"$w/cache.json"
@@ -25,7 +25,7 @@ printf '#!/bin/sh\nprintf "fable funded measured fixture used=20 free=80\\n"\n' 
 chmod +x "$w/bin/bun"
 jq 'del(.rows[] | select(.id == "W5") | .pending.when_spare)' scripts/lanes/routing-table.json >"$w/cleared-table.json" || fail "cleared table fixture"
 
-export HOME="$w/home" CADENCE_USAGE_CACHE="$w/cache.json" CLAUDE_USAGE_CACHE="$w/cache.json" CADENCE_USAGE_LEDGER="$w/usage-ledger.jsonl" CADENCE_USAGE_SKIP_REFRESH=1
+export HOME="$w/home" CLAUDE_ACCOUNT_CONFIG="$w/account.json" CADENCE_USAGE_CACHE="$w/cache.json" CLAUDE_USAGE_CACHE="$w/cache.json" CADENCE_USAGE_LEDGER="$w/usage-ledger.jsonl" CADENCE_USAGE_SKIP_REFRESH="1"
 export PATH="$w/bin:$PATH"
 
 echo "the usage reading, from the real preflight on the fixture cache"
