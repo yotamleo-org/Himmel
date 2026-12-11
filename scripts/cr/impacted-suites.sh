@@ -201,6 +201,7 @@ case "${SUITE_LOCK_WAIT:-}" in
             _fl_lw=$((10#$_fl_lw_canon))
             if [ "$_fl_lw" -gt 0 ] && [ "$_fl_lw" -le 31536000 ]; then
                 FL_LOCK_WAIT="$_fl_lw"
+                FL_INNER_WAIT=$((_fl_lw < 600 ? _fl_lw : 600))
             fi
         fi
         unset _fl_lw _fl_lw_canon _fl_lw_zeros
@@ -208,6 +209,9 @@ case "${SUITE_LOCK_WAIT:-}" in
 esac
 if [ "$FL_LOCK_WAIT" -gt 600 ]; then
     FL_DEADLINE=$((FL_DEADLINE + FL_LOCK_WAIT - 600))
+fi
+if [ "$FL_INNER_WAIT" -gt 120 ]; then
+    FL_DEADLINE=$((FL_DEADLINE + 3 * (FL_INNER_WAIT - 120)))
 fi
 fl_invocation_start=$SECONDS
 is_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
@@ -2485,7 +2489,7 @@ fl_run_phase() {
     fi
     (cd "$cwd" && exec env -u SUITE_STOP_ON_FAIL -u SUITE_IMPACTED_FROM_BASE -u SUITE_TIER_MODE -u SUITE_LOCK_DIR \
         -u SUITE_CHANGED_SINCE -u HIMMEL_SUITE_SEMAPHORE_DIR -u RST_SENTINEL_DIR -u HIMMEL_SUITE_LEDGER \
-        SUITE_JOBS="$jobs" SUITE_TIMEOUT="$FL_SUITE_CAP" SUITE_RUN_BUDGET="$budget" SUITE_ROTATE=0 SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$p/scan-root.lock" \
+        SUITE_JOBS="$jobs" SUITE_TIMEOUT="$FL_SUITE_CAP" SUITE_RUN_BUDGET="$budget" SUITE_ROTATE=0 SUITE_LOCK_WAIT="$FL_INNER_WAIT" SUITE_LOCK_DIR="$p/scan-root.lock" \
         HOME_CANARY_TIMEOUT="$cap" HOME_CANARY_REQUIRE_WITNESS=1 HOME_CANARY_STATUS_FILE="$p/canary.status" \
         SUITE_MANIFEST="$p/manifest" FAIL_LOG_DIR="$p/fail-logs" TMPDIR="$fl_tmp" \
         bash "$top/scripts/ci/home-canary.sh" --runner "$runner" --only-list "$p/list" .) > "$p/canary.log" 2>&1 &
