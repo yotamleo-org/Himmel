@@ -7,7 +7,7 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 command -v jq >/dev/null 2>&1 || fail "jq is not on PATH"
 
-w="$(mktemp -d "${TMPDIR:-/tmp}/ev-12679.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="$(mktemp -d "${TMPDIR:?}/ev-12679.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
 badge() { printf '<sub><picture><img width="72" height="16" alt="%s" src="https://example.invalid/%s.svg" /></picture></sub>' "$1" "$2"; }
