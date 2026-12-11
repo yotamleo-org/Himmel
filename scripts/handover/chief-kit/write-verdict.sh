@@ -606,27 +606,7 @@ if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/d
     echo "write-verdict: cannot load scripts/lib/go-gate.sh - refusing" >&2
     exit 3
 fi
-t3_judge_launch_bound() {
-    local LC_ALL=C cache="${HIMMELCTL_CACHE_DIR:-}" f
-    [ -n "$cache" ] || { [ -n "${HOME:-}" ] && cache="$HOME/.claude/himmel"; }
-    [ -n "$cache" ] && [ "$THREAD_ID_SET" -eq 1 ] && [ -n "$THREAD_ID" ] && t3_thread_id_ok "$THREAD_ID" || return 1
-    [[ $ROUTE_ID =~ ^[0-9a-f]{12}$ ]] || return 1
-    [ -z "${HIMMEL_CONSOLE_JUDGE:-}" ] || return 1
-    case "$(printf '%s' "${HIMMEL_SIGNER:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in ''|0|false|off|no) ;; *) return 1 ;; esac
-    for f in "$cache"/launch-logs/*.log; do
-        { [ -f "$f" ] && [ ! -L "$f" ]; } || continue
-        WV_SID="t3:$THREAD_ID" WV_ROUTE="$ROUTE_ID" WV_HEAD="$HEAD" WV_PR="$PR" WV_BRANCH="$BRANCH" awk '
-            BEGIN { sid = ENVIRON["WV_SID"]; route = ENVIRON["WV_ROUTE"]; head = ENVIRON["WV_HEAD"]; pr = ENVIRON["WV_PR"]; br = ENVIRON["WV_BRANCH"] }
-            index($0, "headed-arm-worker: ") == 1 {
-                n = split($0, a, " "); delete f
-                for (i = 1; i <= n; i++) f[a[i]] = 1
-                if (f["role=judge"] && f["session_id=" sid] && f["route_id=" route] && f["head=" head] && (pr == "" || f["pr=" pr]) && (br == "" || f["branch=" br])) ok = 1
-            }
-            END { exit !ok }' "$f" && return 0
-    done
-    return 1
-}
-if chief_worker && [ "${HIMMEL_CONSOLE_JUDGE:-}" != "1" ] && ! t3_judge_launch_bound; then
+if chief_worker && [ "${HIMMEL_CONSOLE_JUDGE:-}" != "1" ]; then
     echo "write-verdict: refusing - this is a chief-spawned worker (HIMMEL_CONSOLE_LEG is set) and not a judge session; a worker never writes the verdict for its own PR." >&2
     exit 3
 fi
