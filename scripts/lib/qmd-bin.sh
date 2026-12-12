@@ -330,6 +330,12 @@ qmd_fork_served() {
   _qmd_version_ge "$ver" "$(_qmd_fork_min_version)"
 }
 
+_qmd_record_pin_ref() {
+  git -C "$(_qmd_fork_dir)" update-ref refs/remotes/origin/himmel-pin "$(_qmd_fork_ref)" 2>/dev/null \
+    || echo "  WARNING: could not record the qmd pin ref in $(_qmd_fork_dir)." >&2
+  return 0
+}
+
 qmd_install() {
   local fork_dir ref repo global_dir origin_url prebuild platform_arch
   local _qmd_fork_created=0
@@ -341,6 +347,7 @@ qmd_install() {
 
   if qmd_fork_served; then
     echo "  qmd fork already installed and served ($(qmd_cmd --version 2>/dev/null)) - skipping."
+    _qmd_record_pin_ref
     _qmd_ensure_wrapper || true
     return 0
   fi
@@ -411,6 +418,7 @@ qmd_install() {
     echo "  ERROR: $fork_dir HEAD is not the pinned commit $ref - refusing to build/serve it." >&2
     return 1
   fi
+  _qmd_record_pin_ref
 
   echo "  Building qmd fork (bun install && bun run build)..."
   if ! ( cd "$fork_dir" && bun install && bun run build ); then

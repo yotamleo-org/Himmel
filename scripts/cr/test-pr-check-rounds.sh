@@ -412,7 +412,7 @@ printf '{"kind":"finding","branch":"recovery","head":"%s","finding_id":"critic-1
     "$recovery_head" > "$recovery_git/cr-critic-scores.jsonl"
 CR_LEDGER="$recovery_git/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch recovery --head "$recovery_head" --id critic-1 --artifact spec --perspective on \
-    --set verdict=deferred --set fu_class=polish --set class=unattributed --set 'reason=hand-written note' \
+    --set verdict=deferred --set reason_code=polish --set fu_class=polish --set class=unattributed --set 'reason=hand-written note' \
     --reason 'hand-written polish amend' >/dev/null 2>&1 || fail "9498 seed a hand-written polish amend"
 printf 'pending\n' > "$recovery_git/cr-pending/recovery"
 hand_rc=0
@@ -425,7 +425,7 @@ delta_row() {
         "$recovery_head" "$2" "$3" > "$recovery_git/cr-critic-scores.jsonl"
     CR_LEDGER="$recovery_git/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
         --branch recovery --head "$recovery_head" --id critic-1 --artifact spec --perspective on \
-        --set verdict="$4" --reason "9892 $1 fixture" >/dev/null 2>&1 || fail "9892 $1 seed the $4 amend"
+        --set verdict="$4" ${5:+--set reason_code="$5"} --reason "9892 $1 fixture" >/dev/null 2>&1 || fail "9892 $1 seed the $4 amend"
     printf 'pending\n' > "$recovery_git/cr-pending/recovery"
     delta_rc=0
     (cd "$recovery_repo" && GH_PR_TITLE='fix: [ACME-123] follow-up' RECOVERY_JIRA_LOG="$recovery_log" \
@@ -439,10 +439,10 @@ assert_eq "$delta_rc" 0 "9892 C3b a fixed hardening-class Important in the delta
 assert_eq "$delta_amends" 1 "9892 C3b writes nothing beyond the seeded amend"
 delta_row C3c imp escape fixed
 assert_eq "$delta_rc" 4 "9892 C3c a fixed escape-class Important still blocks the delta round"
-delta_row C3d crit escape disproved
+delta_row C3d crit escape disproved wrong
 assert_eq "$delta_rc" 0 "9892 C3d the same Critical disproved exits 0"
 assert_eq "$delta_amends" 1 "9892 C3d writes nothing beyond the seeded amend"
-delta_row C3e imp escape disproved
+delta_row C3e imp escape disproved wrong
 assert_eq "$delta_rc" 0 "9892 C3e the same escape-class Important disproved exits 0"
 assert_eq "$delta_amends" 1 "9892 C3e writes nothing beyond the seeded amend"
 printf '{"kind":"finding","branch":"recovery","head":"%s","finding_id":"critic-unclassified","severity":"imp","fu_class":"hardening","fu_why":"no-check","text":"- [critic-unclassified]: a gap [a.sh:3]"}\n' \
@@ -498,6 +498,7 @@ assert_eq "$(grep -c '"create"' "$recovery_log" | tr -d ' ')" 2 "11016 per-findi
 assert_has "$(cat "$recovery_log")" "\"--new-reason\",\"review-round: deferred finding critic-1 on recovery at $recovery_head; one residual per finding\"" "11016 per-finding sibling reason names critic-1"
 assert_has "$(cat "$recovery_log")" "\"--new-reason\",\"review-round: deferred finding critic-2 on recovery at $recovery_head; one residual per finding\"" "11016 per-finding sibling reason names critic-2"
 assert_eq "$(grep '"verdict":"deferred"' "$recovery_git/cr-critic-scores.jsonl" | grep -c '"deferred_to":"')" 2 "11016 per-finding sibling records a deferred_to row per finding"
+assert_eq "$(grep '"verdict":"deferred"' "$recovery_git/cr-critic-scores.jsonl" | grep -c '"reason_code":"post-cap"')" 2 "defer records post-cap for a delta-round deferral"
 if [ -e "$recovery_git/cr-pending/recovery" ]; then fail "11016 per-finding sibling clears the marker"; else pass "11016 per-finding sibling clears the marker"; fi
 recovery_lines="$(wc -l < "$recovery_git/cr-critic-scores.jsonl" | tr -d ' ')"
 printf 'pending\n' > "$recovery_git/cr-pending/recovery"
@@ -528,6 +529,7 @@ for early_round in 2 3; do
     early_run "$early_round" 'docs/guide/x.md' "$early_sug" GH_X=1
     assert_eq "$early_rc" 0 "7345 a non-trust PR at round $early_round with only Suggestions closes the loop ($early_out)"
     assert_has "$early_ledger" '"deferred_to":"ACME-9600"' "7345 round $early_round early close defers the Suggestion to the follow-up ticket"
+    assert_has "$early_ledger" '"reason_code":"polish"' "defer records polish for a round $early_round Suggestions-only close"
     assert_has "$early_ledger" "\"reason\":\"$early_reason\"" "7345 round $early_round early close records the early-close reason"
     assert_eq "$(early_marker)" cleared "7345 round $early_round early close clears the marker"
 done
@@ -912,6 +914,7 @@ rl1_flags=(--fu-override decision-762)
 assert_eq "$rl1_rc" 0 "8429 a pre-existing Important at round 2 is deferred to a ticket the worker named ($rl1_out)"
 assert_has "$rl1_ledger" '"verdict":"deferred"' "8429 the pre-existing Important gets a deferred amend row"
 assert_has "$rl1_ledger" '"deferred_to":"ACME-9500"' "8429 it is deferred to the named ticket"
+assert_has "$rl1_ledger" '"reason_code":"pre-existing"' "defer records pre-existing for a pre-existing Important"
 rl1_deferral="$(printf '%s\n' "$rl1_ledger" | grep '"verdict":"deferred"')"
 assert_has "$rl1_deferral" '"fu_class":"polish"' "8429 it keeps the polish class its adjudicator gave it"
 assert_has "$rl1_ledger" "\"reason\":\"$rl1_pre_reason\"" "8429 the deferral says why: the code predates the PR"
@@ -1277,7 +1280,7 @@ assert_lacks "$(cat "$tmp/delta-diff")" "main-forward-2" "delta round never revi
 assert_lacks "$(cat "$tmp/delta-diff")" "+feature-1" "delta round does not re-review the already-reviewed branch diff"
 assert_lacks "$(cat "$CLEAR_CALLS" 2>/dev/null)" "feature" "first pass never clears before later reviewers finish"
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
-    --branch feature --head "$head3" --id stub-r3 --set verdict=disproved \
+    --branch feature --head "$head3" --id stub-r3 --set verdict=disproved --set reason_code=wrong \
     --reason "the fixture's round-3 finding, adjudicated" >/dev/null 2>"$tmp/feature-r3-amend.err" || fail "feature round-3 finding amend"
 printf '%s\n' 'VERDICT [kept-1] = disproved' | (cd "$repo" && bash "$fx/scripts/cr/write-verdicts.sh" prior-blocking --branch feature)
 printf '%s\n' 'VERDICT [kept-1] = disproved' | (cd "$repo" && bash "$fx/scripts/cr/write-verdicts.sh" aggregate --branch feature)
@@ -1606,7 +1609,7 @@ assert_has "$(cat "$git_dir/cr-review-rounds/fixpath.delta")" " fix" "the fix tr
 fi
 postcap_amend() {
     CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
-        --branch "$1" --head "$2" --id "$3" --set verdict="$4" \
+        --branch "$1" --head "$2" --id "$3" --set verdict="$4" ${5:+--set "reason_code=$5"} \
         --reason "postcap fixture $4" >/dev/null 2>"$tmp/$1-amend-$3.err" || fail "$1 amend $3 $4"
 }
 postcap_setup() {
@@ -1728,7 +1731,7 @@ postcap_setup postcapdef suggestion
 postcap_amend postcapdef "$postcap_d_head" stub-1 fixed
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch postcapdef --head "$postcap_d_head" --id stub-2 --set verdict=deferred --set deferred_to=ACME-9 \
-    --set fu_class=polish --set class=new:postcap-fixture --set 'reason=deferred in the delta round' --reason 'postcap fixture deferred' \
+    --set fu_class=polish --set reason_code=polish --set class=new:postcap-fixture --set 'reason=deferred in the delta round' --reason 'postcap fixture deferred' \
     >/dev/null 2>"$tmp/postcapdef-amend.err" || fail "postcapdef defer stub-2"
 postcap_fix postcapdef
 postcap_out="$(postcap_start postcapdef)"; postcap_rc=$?
@@ -1791,7 +1794,7 @@ assert_eq "$(cat "$git_dir/cr-review-rounds/newwork.round")" "3" "a refused delt
 
 three_rounds disproved suggestion
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
-    --branch disproved --head "$cap_r3_head" --id stub-1 --set verdict=disproved \
+    --branch disproved --head "$cap_r3_head" --id stub-1 --set verdict=disproved --set reason_code=wrong \
     --reason 'round-3 finding disproved' >/dev/null 2>"$tmp/disproved-amend.err" \
     || fail "disproved round-3 finding disposition"
 fix_commit disproved
@@ -1802,7 +1805,7 @@ assert_has "$disproved_out" "neither answers a round-3 finding nor only merges" 
 three_rounds deferredr3 suggestion
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch deferredr3 --head "$cap_r3_head" --id stub-1 --set verdict=deferred --set deferred_to=ACME-9 \
-    --set fu_class=polish --set class=new:round3-fixture --set 'reason=deferred at round 3' --reason 'deferred by /pr-check step 4.5' >/dev/null 2>"$tmp/deferredr3-amend.err" \
+    --set fu_class=polish --set reason_code=polish --set class=new:round3-fixture --set 'reason=deferred at round 3' --reason 'deferred by /pr-check step 4.5' >/dev/null 2>"$tmp/deferredr3-amend.err" \
     || fail "deferred round-3 finding disposition"
 fix_commit deferredr3
 (cd "$repo" && bash "$SCRIPT" --head "$cap_fix_head" --branch deferredr3 >/dev/null 2>&1); deferredr3_rc=$?
@@ -1818,8 +1821,9 @@ assert_eq "$forgedr3_rc" "8" "a claude-model round-3 finding authorizes no delta
 
 three_rounds flipr3 suggestion
 for v in disproved agreed; do
+    rc_arg=(); [ "$v" != disproved ] || rc_arg=(--set reason_code=wrong)
     CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
-        --branch flipr3 --head "$cap_r3_head" --id stub-1 --set verdict="$v" \
+        --branch flipr3 --head "$cap_r3_head" --id stub-1 --set verdict="$v" ${rc_arg[@]+"${rc_arg[@]}"} \
         --reason "flip to $v" >/dev/null 2>"$tmp/flipr3-amend.err" || fail "flipr3 amend $v"
 done
 fix_commit flipr3
@@ -2081,7 +2085,7 @@ for ap in "diff off" "spec on"; do
         --verdict "" --artifact "$1" --perspective "$2" >/dev/null 2>"$tmp/keyedr3-finding.err" || fail "keyedr3 finding $ap"
 done
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
-    --branch keyedr3 --head "$cap_r3_head" --id stub-1 --artifact spec --perspective on --set verdict=disproved \
+    --branch keyedr3 --head "$cap_r3_head" --id stub-1 --artifact spec --perspective on --set verdict=disproved --set reason_code=wrong \
     --reason 'settle only the spec finding' >/dev/null 2>"$tmp/keyedr3-amend.err" || fail "keyedr3 amend"
 fix_commit keyedr3
 (cd "$repo" && bash "$SCRIPT" --head "$cap_fix_head" --branch keyedr3 >/dev/null 2>&1); keyedr3_rc=$?
@@ -2236,7 +2240,7 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --text "tidy up the promote fixture delta"
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch promote --head "$promote_head_a" --id find-d \
-    --set verdict=deferred --set deferred_to=ACME-9010 --set fu_class=hardening --set fu_why=no-check --set class=new:promote-fixture --reason "deferred by hand"
+    --set verdict=deferred --set reason_code=polish --set deferred_to=ACME-9010 --set fu_class=hardening --set fu_why=no-check --set class=new:promote-fixture --reason "deferred by hand"
 
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_a" --model stub --id find-h \
@@ -2288,7 +2292,7 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --text "tidy up the promote fixture eta"
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch promote --head "$promote_head_b" --id find-g2 \
-    --set verdict=disproved --reason "not reproducible at this head"
+    --set verdict=disproved --set reason_code=wrong --reason "not reproducible at this head"
 
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_a" --model stub --id find-m \
@@ -2383,7 +2387,7 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch authq --head "$promote_head_b" --model stub --id find-q2 \
     --severity imp --file promote.txt --line 13 --verdict "" \
     --text "tidy up the promote fixture rho"
-CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend --branch authq --head "$promote_head_b" --id find-q2 --set verdict=deferred --set deferred_to=ACME-9012 --set fu_class=hardening --set fu_why=no-check --set class=new:promote-fixture --reason "tracked in ACME-9012" || fail "fixture amend failed: find-q2"
+CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend --branch authq --head "$promote_head_b" --id find-q2 --set verdict=deferred --set reason_code=polish --set deferred_to=ACME-9012 --set fu_class=hardening --set fu_why=no-check --set class=new:promote-fixture --reason "tracked in ACME-9012" || fail "fixture amend failed: find-q2"
 assert_has "$(cat "$promote_ledger")" '"deferred_to":"ACME-9012"' "find-q2 deferral recorded"
 printf '{"kind":"amend","ts":"2020-01-01T00:00:00Z","branch":"authq","target_head":"%s","finding_id":"find-q","artifact":"diff","perspective":"off","set":{"verdict":"disproved"},"reason":"hand-written"}\n' "$promote_head_a" >> "$promote_ledger"
 git -C "$repo" checkout -q authq
@@ -2391,7 +2395,7 @@ authq_out="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" promote --branc
 assert_has "$authq_out" "still-open find-q@" "(q) an unsigned disproved amend after the cutover does not settle the re-raised finding"
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch authq --head "$promote_head_a" --id find-q \
-    --set verdict=disproved --reason "rho is unreachable from the fixture"
+    --set verdict=disproved --set reason_code=wrong --reason "rho is unreachable from the fixture"
 authq_out="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" promote --branch authq --head "$promote_head_b")"
 assert_has "$authq_out" "skip-terminal find-q@" "(q) a signed disproved amend still settles the finding"
 git -C "$repo" checkout -q promote
@@ -4946,7 +4950,7 @@ assert_eq "$s3_rc" "8" "10578 fix-uncited-path: the same fix plus one line in an
 assert_eq "$(rr_file fup free)" "absent" "10578 fix-uncited-path: no free round recorded"
 
 three_rounds fdo suggestion
-postcap_amend fdo "$cap_r3_head" stub-1 disproved
+postcap_amend fdo "$cap_r3_head" stub-1 disproved wrong
 s3_seed fdo
 s3_h="$(s3_f20 fdo)"
 s3_out="$(start_round "$s3_h" clean fdo)"; s3_rc=$?

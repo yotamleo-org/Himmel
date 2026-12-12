@@ -2,68 +2,6 @@
 # scripts/lib/red-control-lint.sh -- advisory lint for vacuous mutation
 # controls (item 2; contract).
 #
-# WHAT IT DETECTS
-# A mutation control proves a test assertion is non-vacuous. The silent failure
-# mode the contract in scripts/lib/red-control.sh names: a control written as an
-# inequality/absence check ("the mutant's value differs from the correct one")
-# is SATISFIED by a mutant that crashed, exited early or emitted nothing,
-# because the empty string differs from everything. Such a control prints
-# "RED confirmed" while proving nothing. This lint reports the shape: a
-# "RED confirmed" line whose enclosing conditional tests ONLY an inequality
-# (`!=`) or a bare file-existence test (`-e`/`-f`), with the mutant's exit
-# status never compared anywhere in that block.
-#
-# WHY IT IS ADVISORY AND NEVER A GATE
-# It exits 0 ALWAYS -- with hits, without hits, and on internal error. That is
-# deliberate and load-bearing: a nonzero exit is all anybody needs to wire a
-# heuristic text-matcher into a pre-commit hook or CI job by accident, and this
-# matcher is a heuristic. It reads source and writes only two mktemp files (a
-# stderr capture and the directory listing, both removed on exit). Run it on
-# demand;
-# read the hits; decide. Its hit list is empty on main by construction, so any
-# line it prints is new -- but that is an invariant maintained at REVIEW time,
-# deliberately not enforced by any suite or CI job. Its own smoke test scans the
-# real tree and REPORTS; it does not fail on hits.
-#
-# KNOWN LIMITS -- real gaps, stated rather than papered over:
-#   * It anchors on the literal convention string "RED confirmed". A mutation
-#     control that does not print that phrase is INVISIBLE to this lint. That is
-#     the biggest gap and it is structural: there is no other reliable marker.
-#   * It reads the nearest preceding `if`/`elif` line only, so a condition split
-#     across a line continuation, or a control whose real guard is a `case` or a
-#     `&&` chain on a bare command, is not classified.
-#   * A test mixing any other comparison (`-eq`, `-z`, ` = `, `=~`, ...) into the
-#     conditional is left alone, so the report skews to FALSE NEGATIVES. For an
-#     advisory tool that is the right direction: every printed line should be
-#     worth a human's minute.
-#   * For a seed inside NO conditional the compliance scan falls back to a flat
-#     40-line window, so a nearby `red_control_*` call can still suppress it.
-#     That path only reaches controls this lint could not classify anyway.
-#   * A seed in the ELSE branch of a conditional is classified against that
-#     conditional's test, which the else branch actually NEGATES. The verdict
-#     can therefore be wrong in either direction for that shape.
-#   * It is a LINE-BASED TEXT MATCHER and cannot reliably tell executable shell
-#     from text. The echo/printf rule closes the common diagnostic family -- a
-#     control's own error message crediting it with a check it never made -- but
-#     not the general problem: a comparison hidden in a command substitution, a
-#     heredoc, an `eval`, or a message built by some other command is out of
-#     reach. The detector is not sound and does not claim to be.
-#   * The exit-status rules are heuristics, not proof. A `$?` comparison ON the
-#     conditional line is credited, but `$?` refers to whatever ran last and
-#     this lint cannot prove that was the mutant. The captured-variable shape
-#     (`rc=$?` recorded, compared later, which red_control_run enforces) is the
-#     only reliable one; `$?` is credited as a courtesy to hand-rolled controls.
-#
-# Platform guard: POSIX bash 3.2+. Pure shell plus grep/awk; the
-# only thing it reads is the repo's shell test suites.
-#
-# Usage: bash scripts/lib/red-control-lint.sh [PATH...]
-#   PATH may be a file or a directory; directories are walked for *.sh.
-#   With no PATH, the repo's scripts/ directory is scanned, resolved from this
-#   script's own location (never from $PWD, so the default root does not depend
-#   on where it is invoked from).
-# Output: one `<file>:<line> <reason>` line per hit on stdout, nothing else.
-#   Zero hits prints nothing on stdout; a one-line summary goes to stderr.
 set -uo pipefail
 
 ERRF="$(mktemp "${TMPDIR:-/tmp}/red-control-lint.XXXXXX" 2>/dev/null)" || ERRF=""

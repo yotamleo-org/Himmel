@@ -224,7 +224,7 @@ test('a forged row opens nothing', () => {
   assert.equal(other.status, 1);
 });
 
-const KEYS = new Set(['event', 'route_id', 'rule', 'table_version', 'asked', 'authority', 'pointer', 'model', 'effort', 'session', 'tool_use_id', 'key', 'pointer_digest', 'key_digest', 'time', 'refusal', 'differs', 'caller', 'recorded', 'class', 'provider', 'effort_sent', 'clamped', 'ranked', 'v', 'ts', 'host', 'source', 'kind']);
+const KEYS = new Set(['event', 'route_id', 'rule', 'table_version', 'asked', 'authority', 'pointer', 'model', 'effort', 'session', 'tool_use_id', 'key', 'pointer_digest', 'key_digest', 'time', 'refusal', 'differs', 'caller', 'recorded', 'class', 'provider', 'effort_sent', 'clamped', 'ranked', 'v', 'ts', 'host', 'source', 'kind', 'verify', 'spare']);
 const ASKED = new Set(['kind', 'ticket', 'leg', 'repo', 'phase', 'delta_class', 'head', 'model', 'effort', 'lane', 'step', 'estimate', 'agent_type', 'need_effort']);
 
 test('no row holds prompt text: every field is one the ledger names, and a Tier line keeps only its word', () => {
@@ -242,6 +242,12 @@ test('no row holds prompt text: every field is one the ledger names, and a Tier 
     for (const k of Object.keys(row)) assert.ok(KEYS.has(k), `row field ${k} is not a ledger field`);
     for (const k of ['v', 'ts', 'host', 'source', 'kind']) assert.ok(Object.hasOwn(row, k), `row lacks the envelope field ${k}`);
     for (const k of Object.keys(row.asked ?? {})) assert.ok(ASKED.has(k), `asked field ${k} is not a ledger field`);
+    if (Object.hasOwn(row, 'verify')) assert.equal(row.verify, true);
+    if (Object.hasOwn(row, 'spare')) {
+      assert.deepEqual(Object.keys(row.spare).sort(), ['account', 'at']);
+      assert.match(row.spare.account, /^([0-9a-f]{16}|\?)$/);
+      assert.ok(!Number.isNaN(Date.parse(row.spare.at)) && new Date(row.spare.at).toISOString() === row.spare.at);
+    }
   }
 });
 

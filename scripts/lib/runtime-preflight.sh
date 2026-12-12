@@ -1,46 +1,7 @@
 # shellcheck shell=bash
 # runtime-preflight.sh — the ONE place himmel states its runtime policy, and the
 # check every supported production/test entry point runs before it commits to a
-# long or unattended piece of work (RAM program P1-5).
-#
-# WHY: a Node major that differs from .nvmrc, a missing version manager, or a
-# canary Bun build amplifies retry/churn. Report runtime drift at entry rather
-# than rediscovering it by hand each session.
-#
-# RUNTIME POLICY (change it HERE; entry points never restate it):
-#   node — the running major MUST equal the .nvmrc pin.
-#   npm  — MUST be invocable wherever node is (detection reused from
-#          preflight-adopter.sh; only the wording differs).
-#   bun  — release builds only. A canary build is not reproducible and is not
-#          what any lockfile or CI run was validated against.
-#
-# SEVERITY (deliberate, and the reason this is not a hard gate on day one):
-#   default              advisory — print the findings LOUDLY, return 0.
-#   HIMMEL_RUNTIME_PREFLIGHT=strict   refuse: same findings, return 1.
-#   HIMMEL_RUNTIME_PREFLIGHT=0        skip entirely (CI images, adopters).
-# The ticket allows "fail loudly OR advisory-then-refuse behind a flag". It is
-# advisory-first because every finding above is TRUE on the machine this landed
-# on: a default-strict gate would have bricked every test run, cadence arm and
-# lane dispatch the moment it merged, which is not a gate, it is an outage. Flip
-# the flag once the runtime is aligned. Nothing here ever switches a runtime.
-#
-# FUNCTIONS ONLY when sourced — no side effects at source time. Also runnable
-# directly for an ad-hoc read:  bash scripts/lib/runtime-preflight.sh [<label>]
-#
-# Verdict lines (stdout), nothing when clean — same shape as
-# dependency-readiness.sh's READY-DRIFT lines so both are greppable:
-#   RUNTIME-DRIFT node-major <running> <pin>
-#   RUNTIME-DRIFT node-missing
-#   RUNTIME-DRIFT node-unreadable <what --version said>
-#   RUNTIME-DRIFT pin-unreadable <.nvmrc path>   (present but not a numeric major)
-#   RUNTIME-DRIFT npm-missing
-#   RUNTIME-DRIFT npm-uncheckable <detector path>
-#   RUNTIME-DRIFT bun-canary <version>
-#   RUNTIME-DRIFT bun-unreadable <what the version probe said>
-#   RUNTIME-GUIDANCE nvm-absent          (never a refusal on its own)
-#
-# Test seams:
-#   RUNTIME_PREFLIGHT_NVMRC   pin file (default: <repo>/.nvmrc)
+# long or unattended piece of work.
 
 _runtime_preflight_dir() {
     cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd
