@@ -163,8 +163,21 @@ lc_root_surface() {
   esac
 }
 
+lc_registered() {
+  local LC_ALL=C proof_path='^scripts/proof/checks/[a-z][a-z0-9]*/[0-9]+[.]sh$'
+  local driver_path='^scripts/evidence/drivers/[a-z][a-z0-9]*/[0-9]+[.]sh$'
+  if [[ $1 =~ $proof_path ]]; then
+    lc_show scripts/proof/run.sh | grep -Fx 'CHECKS=scripts/proof/checks' >/dev/null
+  elif [[ $1 =~ $driver_path ]]; then
+    lc_show scripts/evidence/record.sh | grep -Fx 'DRIVERS=scripts/evidence/drivers' >/dev/null
+  else
+    return 1
+  fi
+}
+
 lc_live() {
   local t="$1" b="${1##*/}" pat generic_pat="" imp r re ok=1
+  lc_registered "$t" && return 0
   pat="$(lc_bn_re "$b")"
   case "$b" in
     *.ts|*.tsx|*.js|*.mjs)
