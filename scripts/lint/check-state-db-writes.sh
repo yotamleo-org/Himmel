@@ -63,7 +63,7 @@ rc=0
 if [ "$names" -eq 1 ]; then
     while IFS= read -r rel; do
         [ -n "$rel" ] || continue
-        case "$rel" in scripts/state/*|scripts/*/test-*|scripts/test-*) continue ;; esac
+        case "$rel" in scripts/state/*|scripts/*/test-*|scripts/test-*|scripts/evidence/drivers/*) continue ;; esac
         [ -r "$root/$rel" ] || { echo "check-state-db-writes: cannot read $rel" >&2; exit 2; }
         grep -qE "$NAME_RE" "$root/$rel" && printf '%s\n' "$rel"
     done <<EOF

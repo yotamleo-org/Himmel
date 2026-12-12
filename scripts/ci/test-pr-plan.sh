@@ -199,6 +199,13 @@ BEGIN { while ((getline p < tracked) > 0) T[p] = 1 }
 END { for (k in out) print k }
 AWK
 TRUST_ALT=$(grep -vE '^[[:space:]]*(#|$)' "$SRC_ROOT/scripts/ci/ci-trust-paths.txt" | sed -E 's/.*/(&)/' | paste -sd'|' -)
+trusted() { printf '%s\n' "$1" | grep -qE "$TRUST_ALT"; }  # pipefail-ok: one line
+for p in scripts/evidence/record.sh scripts/verify/paths.tsv scripts/handover/chief-kit/owe.sh \
+  scripts/testing/check-added-unwired.sh scripts/handover/chief-kit/rulings-in-force.sh; do
+  if trusted "$p"; then pass "T1 trust path: $p"; else fail "T1 not a trust path: $p"; fi
+done
+if trusted scripts/evidence/drivers/himmel/12408.sh; then fail "T1 a driver is a trust path"
+else pass "T1 drivers stay out of the trust paths"; fi
 audit_closure() {
   awk -v tracked="$TRACKED" -v root="$SRC_ROOT" -f "$SB/refs.awk" "$1" | sort -u
 }

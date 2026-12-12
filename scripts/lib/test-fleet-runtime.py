@@ -1109,6 +1109,19 @@ exit 1''')
         self.rt('begin', aid='explicit', doc=generated)
         self.rt('outcome', aid='explicit', doc=generated, extra=('--phase', 'refused'))
 
+    def test_resolve_prints_the_occupied_count_commit_counts_and_writes_nothing(self):
+        self.active()
+        resolve = lambda: json.loads(self.call('runtime', 'resolve', '--doc', self.doc, '--manifest', self.m).stdout)
+        self.assertEqual(resolve()['occupied'], 0)
+        self.rt('begin')
+        self.assertEqual(resolve()['occupied'], 0)
+        self.rt('commit')
+        before = {p.name: p.read_bytes() for p in self.bucket.glob('*.json')}
+        self.assertEqual(resolve()['occupied'], 1)
+        self.assertEqual({p.name: p.read_bytes() for p in self.bucket.glob('*.json')}, before)
+        self.rt('finish')
+        self.assertEqual(resolve()['occupied'], 1)
+
     def test_admit_predicts_check_and_writes_nothing(self):
         generated = self.bucket / 'unregistered.md'
         generated.write_text('# worker\n> **Leg kind:** build\n')

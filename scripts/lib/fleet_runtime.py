@@ -990,6 +990,17 @@ def joined_attempt(attempts, doc, attempt_id):
     return None
 
 
+def occupied(attempts):
+    return sum(r['phase'] in ('committed', 'unknown', 'launched') for r in attempts.values())
+
+
+def resolve_read_only(manifest):
+    value = snapshot(manifest)
+    attempts = read(manifest.parent / 'fleet-control.json').get('attempts', {})
+    reconcile(attempts, read(manifest).get('workers', []), receipts(set(attempts)), time.monotonic() + 3, effects=False)
+    return dict(value, occupied=occupied(attempts))
+
+
 def admit_read_only(manifest, doc, name, join=''):
     """The admission a real launch's begin and check make, with no lock, no write and no receipt."""
     value = snapshot(manifest)
@@ -1095,7 +1106,7 @@ def run(args):
     if args.op == 'ack' and args.read_only:
         return dict(ack_read_only(manifest), managed=True)
     if args.op in ('resolve', 'admit'):
-        value = admit_read_only(manifest, args.doc, args.name, args.join_attempt) if args.op == 'admit' else snapshot(manifest)
+        value = admit_read_only(manifest, args.doc, args.name, args.join_attempt) if args.op == 'admit' else resolve_read_only(manifest)
         return dict(value, managed=True, manifest=str(manifest), slots=str(slots_root()))
     note_boots()
     with lock(manifest), lock(anchor):
@@ -1214,8 +1225,7 @@ def run(args):
                 raise Refused('attempt already committed or unknown')
             if not has_reservation(record, args.pid):
                 raise Refused('attempt has no process-bound resource reservation')
-            occupied = sum(r['phase'] in ('committed', 'unknown', 'launched') for r in attempts.values())
-            if occupied >= value['target']:
+            if occupied(attempts) >= value['target']:
                 raise Refused('family target reached')
             record['phase'] = 'committed'
             record['committer'] = caller(args.pid)

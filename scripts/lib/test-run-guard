@@ -1,37 +1,7 @@
 #!/usr/bin/env bash
 # test-run-guard — the one answer to "is a test about to write real station state?"
 #
-# WHY: tests run on the station damaged the Jira token in the keyring, the roadmap
-# plan index and the live release queue. Each writer calls this at its
-# door, from bash or TypeScript, so a suite that needs real state goes to a test VM while hermetic
-# suites stay local and real sessions and ticks write as before.
-#
-#   test-run-guard check [--quiet] [--real] [--tool NAME] [--temp-source DIR] <label> [target...]
-#
-# Exit 77 = refuse (the reason and the VM command go to stderr). 0 = go ahead. 2 = usage.
-# Refused means all three: a real target, a test signal, and not a VM or container.
-#
-# A real target: a path under the passwd home ($HOME is not trusted, a fixture sets it) outside any
-# worktree and outside the test scratch; a RAM-backed path (/dev/shm, a tmpfs or ramfs mount, or
-# any path whose filesystem type cannot be read: himmel_tmp_ram in himmel-tmp.sh);
-# --real (no path, e.g. the live notifier); or --tool NAME resolving to a system dir or under the
-# home. Test scratch is only run.* and session.* under <passwd home>/himmel_tmp that is not
-# RAM-backed. A TMPDIR outside that scratch (unset is /tmp) refuses as well.
-# A tool found anywhere else is a stub. A tool found nowhere has nothing to reach.
-# A test signal: HIMMEL_TEST_FIXTURE=1, NODE_ENV=test, a test runner among this process's ancestors,
-# or --temp-source DIR under a temp root (a real target fed from a temp dir is a test, even detached).
-# The ancestor walk stops at a process named claude: what is above it is not this run, so a real
-# session descended from a test shell still writes.
-#
-# Failure direction: a failed read never refuses by itself. Unresolvable home or path: the target
-# counts as real, so it refuses only beside a test signal. Unreadable /proc: no ancestor signal.
-# No VM detector: not a VM, so again it refuses only beside a real target and a signal.
-#
-# Seams only ever add what counts as real, so none of them can open the guard:
-# HIMMEL_REAL_STATE_EXTRA_ROOTS, HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS (colon lists) and
-# HIMMEL_REAL_STATE_ASSUME_STATION=1 (skip the VM check), and HIMMEL_TMP_FSTYPE_UNKNOWN=1 (treat
-# the filesystem type as unreadable). Scratch is decided by path alone, never by HOME or
-# HIMMEL_TMP_ROOT, so no setting can make a path in the real home count as scratch.
+# Usage: test-run-guard check [--tool NAME] <label> [target...]; exit 77 = refuse.
 set -uo pipefail
 set -f
 
@@ -58,13 +28,11 @@ label="$1"
 shift
 
 home="$(getent passwd "$(id -u 2>/dev/null)" 2>/dev/null | cut -d: -f6 2>/dev/null)"
-# A passwd home that is a symlink: every target below is resolved, so the home must be too.
 # gnu-ok: this script exits on Darwin above; a failed realpath keeps the raw home.
 [ -n "$home" ] && home="$(realpath -m -- "$home" 2>/dev/null || printf '%s' "$home")"
 
 under() { case "$1/" in "${2%/}"/*) return 0 ;; esac; return 1; }
 
-# in_list <path> <colon list>
 in_list() {
     local p="$1" r IFS=:
     for r in $2; do
@@ -136,8 +104,6 @@ fi
 is_test_name() { case "${1##*/}" in test-*|test_*|*.test.*|*.test|*_test.*) return 0 ;; esac; return 1; }
 is_runner_name() { case "${1##*/}" in vitest*|pytest*|py.test|jest*|bats|mocha*|playwright|playwright-test|ava|ctest|phpunit*|rspec*) return 0 ;; esac; return 1; }
 
-# argv_runs_test <argv...>: a test in script position, never a mention. An inline -c body, a later
-# argument and a session name all leave it unmatched. Sets suite when it knows the file.
 argv_runs_test() {
     local a0="${1##*/}" a0path="$1"
     shift
@@ -188,8 +154,6 @@ argv_runs_test() {
 }
 
 suite=""
-# suite_repo_path <pid>: the suite as a path the VM clone has, relative to its repo root. A path
-# that cannot be resolved stays as it was given.
 suite_repo_path() {
     local abs top
     [ -n "$suite" ] || return 0
@@ -199,7 +163,6 @@ suite_repo_path() {
     case "$abs" in *.sh) ;; *) suite=""; return 0 ;; esac
     top="$(git -C "${abs%/*}" rev-parse --show-toplevel 2>/dev/null)" || top=""
     case "${top:+$abs}" in "$top"/*) suite="${abs#"$top"/}" ;; *) suite="" ;; esac
-    # The line is a command to paste: only a plain repo-relative path is printed.
     case "$suite" in ""|/*|*[!A-Za-z0-9._/-]*) suite="" ;; esac
 }
 ancestor_runs_test() {
@@ -210,7 +173,6 @@ ancestor_runs_test() {
         [ "$comm" = claude ] && return 1
         argv=()
         { while IFS= read -r -d '' arg; do argv+=("$arg"); done <"/proc/$pid/cmdline"; } 2>/dev/null || return 1
-        # A package manager retitles itself, so its whole command line is ONE string ("npm test").
         case "${argv[0]:-}" in
             npm\ *|pnpm\ *|yarn\ *) read -ra argv <<<"${argv[0]}" ;;
         esac
@@ -228,7 +190,6 @@ signal=""
 if [ -n "$temp_source" ]; then
     src="$(realpath -m -- "$temp_source" 2>/dev/null)" || src="$temp_source"
     case "$src" in /tmp/*|/var/tmp/*|/dev/shm/*) signal="its source is the temp dir $src" ;; esac
-    # A TMPDIR that holds the home would turn every real plan into a temp one, so it does not count.
     tmp_env="$(realpath -m -- "${TMPDIR:-/tmp}" 2>/dev/null)" || tmp_env=/tmp
     if under "$src" "$tmp_env" && ! under "${home:-/}" "$tmp_env"; then
         signal="its source is the temp dir $src"

@@ -113,7 +113,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -1886,6 +1886,84 @@ check_c126_worktree_ceiling() {
         emit WARN C126-worktree-ceiling "$live live worktrees, past the alarm $alarm (ceiling $ceiling)" "/clean, or raise .policy.HIMMEL_WORKTREE_ALARM in ~/.himmel/config.json"
     else
         emit OK C126-worktree-ceiling "$live live worktrees (alarm ${alarm:-unreadable}, ceiling $ceiling)"
+    fi
+}
+
+check_c131_state_ledger() {
+    local cli="$REPO_ROOT/scripts/state/himmel-state.mjs" dir="${HIMMEL_STATE_LEDGER_DIR:-}" bucket root slug common repo h out
+    local present chain bad kind eid ahead lag oldest bage bname diverged sev why fix
+    [ -f "$cli" ] || return 0
+    if ! command -v node >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+        emit INFO C131-state-ledger "the state ledger was not checked: node and jq are both needed"
+        return 0
+    fi
+    if [ -z "$dir" ]; then
+        bucket="${HIMMEL_BUCKET_DIR:-}"
+        if [ -z "$bucket" ]; then
+            load_dotenv --root "$REPO_ROOT" HANDOVER_DIR USER_SLUG >/dev/null 2>&1 || true
+            root="$(doctor_handover_root 2>/dev/null)" || root=""
+            # shellcheck source=lib/user-slug.sh
+            # shellcheck disable=SC1091
+            slug="$(cd "$REPO_ROOT" 2>/dev/null && . "$SELF_DIR/lib/user-slug.sh" && user_slug 2>/dev/null)" || slug=""
+            common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
+            if [ -n "$common" ]; then repo="$(basename "$(dirname "$common")")"; else repo="$(basename "$REPO_ROOT")"; fi
+            [ -z "$root" ] || [ -z "$slug" ] || bucket="$root/$slug/$repo"
+        fi
+        [ -z "$bucket" ] || dir="$bucket/state-ledger"
+    fi
+    if [ -z "$dir" ]; then
+        emit INFO C131-state-ledger "no handover bucket resolved -- the state ledger was not checked"
+        return 0
+    fi
+    if [ -f "${HOME:-}/.himmel/state/state-ledger.log" ] || "${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" --user is-enabled --quiet himmel-state-ledger.timer >/dev/null 2>&1 </dev/null; then
+        sev=FAIL why="" fix="bash scripts/state/state-ledger.sh run, and check the hourly state-ledger timer"
+    else
+        sev=WARN why="the hourly state-ledger cadence is not armed: " fix="arm the cadence: render scripts/station-ops/units/himmel-state-ledger.service and .timer into ~/.config/systemd/user and enable the timer"  # t13b-ok: doctor remediation hint string only, doctor starts nothing
+    fi
+    if ! h="$(node "$cli" health "$dir" 2>/dev/null)"; then
+        if [ -f "${HIMMEL_STATE_DB_DIR:-${HOME:-}/.himmel/state/db}/himmel-state.db" ]; then
+            emit "$sev" C131-state-ledger "${why}the state database or its export cannot be read" "node $cli health $dir"
+        elif for out in "$dir"/events-*.jsonl; do [ -e "$out" ] || [ -L "$out" ]; done; then
+            emit FAIL C131-state-db "the state database is missing and its export cannot be read: possibly a lost database" "restore the newest file in ~/.himmel/backups/state/, then see: node $cli health $dir"
+        else
+            emit INFO C131-state-ledger "the state ledger was not checked: himmel-state health failed" "node $cli health $dir"
+        fi
+        return 0
+    fi
+    out="$(printf '%s' "$h" | jq -r '[.db_present, .chain_ok, .first_bad, .exported_kind, .exported_id, .export_ahead, .lag_seconds, .oldest_unexported_ts, .backup_age_seconds, .newest_backup, .export_diverged] | map(if . == null then "-" else tostring end) | @tsv' 2>/dev/null)" || out=""
+    if [ -z "$out" ]; then
+        emit INFO C131-state-ledger "the state ledger was not checked: the health report could not be read"
+        return 0
+    fi
+    IFS=$'\t' read -r present chain bad kind eid ahead lag oldest bage bname diverged <<< "$out"
+    if [ "$present" != true ]; then
+        if [ "$eid" = - ]; then
+            emit INFO C131-state-db "no state database and no export: the state database is not set up"
+        elif [ "$kind" = "state.disable" ]; then
+            emit OK C131-state-db "the state database is absent and its last exported event is state.disable: a rollback, not a loss"
+        else
+            emit FAIL C131-state-db "the state database is missing and its export ends at event $eid ($kind), not a disable: a lost database, never a rollback" "restore the newest file in ~/.himmel/backups/state/ (himmel-state rebuild $dir only checks the export, it writes no database)"
+        fi
+        return 0
+    fi
+    emit OK C131-state-db "the state database is present"
+    if [ "$chain" = true ]; then emit OK C131-state-chain "the event chain verifies"
+    else emit FAIL C131-state-chain "the event chain is broken at event $bad" "restore the newest backup in ~/.himmel/backups/state/, then run himmel-state verify"; fi
+    if [ "$ahead" = true ]; then
+        emit FAIL C131-state-export "the export ends at event $eid, past the end of the database: this database is older than its export" "run himmel-state rebuild $dir to compare, then restore the right copy"
+    elif [ "$diverged" = true ]; then
+        emit FAIL C131-state-export "the export ends at event $eid but the database holds a different event there: this is another database or an older copy than the one exported" "run himmel-state rebuild $dir to compare, then restore the right copy"
+    elif [ "${lag:-0}" -gt 3600 ]; then
+        emit "$sev" C131-state-export "${why}the export lags the database by $((lag / 60)) minutes (oldest unexported event at $oldest, limit 60)" "$fix"
+    else
+        emit OK C131-state-export "the export is $((${lag:-0} / 60)) minutes behind the database (limit 60)"
+    fi
+    if [ "$bname" = - ]; then
+        emit "$sev" C131-state-backup "${why}no state database backup exists" "$fix"
+    elif [ "$bage" -gt 7200 ]; then
+        emit "$sev" C131-state-backup "${why}the newest state database backup is $((bage / 60)) minutes old (limit 120): $bname" "$fix"
+    else
+        emit OK C131-state-backup "the newest state database backup is $((bage / 60)) minutes old (limit 120)"
     fi
 }
 
@@ -4524,8 +4602,28 @@ $rows
 EOF_ROWS
 }
 
+c65_native_hook() {
+    local file="$1" hook="$2" gate gates g
+    case "$hook" in
+        commit-msg) gate="check-commit-msg.sh"; gates="$gate" ;;
+        pre-commit) gate="check-worktree-isolation.sh"; gates="$gate" ;;
+        pre-push) gate="check-push-target.sh"; gates="$gate check-no-force-push.sh" ;;
+    esac
+    grep -qxF '# native invariant gate; lint hooks require pre-commit.' "$file" 2>/dev/null || return 1
+    grep -qxF "gate=\"\$root/scripts/hooks/$gate\"" "$file" || return 1
+    ! sed -e '/^[[:space:]]*#/d' -e "/^[^\"'\\\\]*[[:space:]]#/s/[[:space:]]#.*\$//" "$file" | grep -oE '(^|[;&|(){]|[[:space:]](then|else|do))[[:space:]]*exit([[:space:]]+[^[:space:];&|]+)?' | grep -qvE 'exit 1$' || return 1
+    grep -q "^bash \"\\\$gate\" \"\\\$@\"" "$file" || return 1
+    grep -qxF "[ \"\$gate_rc\" -eq 0 ] && [ \"\$backup_rc\" -eq 0 ]" "$file" || return 1
+    if [ "$hook" = pre-push ]; then
+        grep -qxF "  bash \"\$fp_gate\" \"\$@\" < \"\$reffile\" || gate_rc=1" "$file" || return 1
+    fi
+    for g in $gates; do
+        [ -f "$REPO_ROOT/scripts/hooks/$g" ] || [ -f "${file%/*}/himmel-payload/scripts/hooks/$g" ] || return 1
+    done
+}
+
 check_c65_git_gates() {
-    local gh_bin="${HIMMEL_DOCTOR_GH:-gh}" hooks_dir missing="" foreign="" h hp_out url nwo out rc n gh_to=""
+    local gh_bin="${HIMMEL_DOCTOR_GH:-gh}" hooks_dir missing="" foreign="" native="" h hp_out url nwo out rc n gh_to=""
     command -v timeout >/dev/null 2>&1 && gh_to="timeout 20"
     if ! git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
         emit INFO C65-git-hooks "not inside a git repo — nothing to check"
@@ -4555,7 +4653,9 @@ check_c65_git_gates() {
     case "$hooks_dir" in /*) ;; *) hooks_dir="$(git -C "$REPO_ROOT" rev-parse --git-path hooks 2>/dev/null)"; hooks_dir="$REPO_ROOT/$hooks_dir" ;; esac
     for h in pre-commit commit-msg pre-push; do
         if [ ! -f "$hooks_dir/$h" ] || [ ! -x "$hooks_dir/$h" ]; then missing="$missing${missing:+, }$h"
-        elif ! grep -q 'File generated by pre-commit' "$hooks_dir/$h" 2>/dev/null || ! grep -q -- "--hook-type=$h" "$hooks_dir/$h" 2>/dev/null; then foreign="$foreign${foreign:+, }$h"; fi
+        elif grep -q 'File generated by pre-commit' "$hooks_dir/$h" 2>/dev/null && grep -q -- "--hook-type=$h" "$hooks_dir/$h" 2>/dev/null; then :
+        elif c65_native_hook "$hooks_dir/$h" "$h"; then native="$native${native:+, }$h"
+        else foreign="$foreign${foreign:+, }$h"; fi
     done
     if [ -n "$foreign" ] && [ -z "$missing" ]; then
         emit FAIL C65-git-hooks "foreign/stub git hook(s) in $hooks_dir (not generated by pre-commit for that hook type): $foreign — the gates never run" \
@@ -4563,6 +4663,9 @@ check_c65_git_gates() {
     elif [ -n "$missing" ]; then
         emit FAIL C65-git-hooks "git gate hook(s) not installed or not executable in $hooks_dir: $missing — every commit/push skips those gates" \
             "pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push   # or: bash $REPO_ROOT/scripts/setup-hooks.sh"
+    elif [ -n "$native" ]; then
+        emit WARN C65-git-hooks "himmel native gate(s) in $hooks_dir: $native — placed without the pre-commit framework, so its lint and secret-scan hooks do not run" \
+            "install uv (https://astral.sh/uv) or pipx, then: uv tool install pre-commit (or pipx install pre-commit) && pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push   # keeps the current hooks running as *.legacy"
     else
         emit OK C65-git-hooks "pre-commit, commit-msg and pre-push gates installed ($hooks_dir)"
     fi
@@ -4910,9 +5013,13 @@ check_c81_hook_layers() {
             printf '%s\t%s\t%s\n' "$l" "$e" "$s"
         done
     }
-    rows="$(_c81_rows user "$SETTINGS"; _c81_rows project "$REPO_ROOT/.claude/settings.json")"
-    if [ -r "$SETTINGS" ]; then
-        for name in $(jq -r '(.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key | split("@")[0]' "$SETTINGS" 2>/dev/null); do
+    local local_file="$REPO_ROOT/.claude/settings.local.json" enabled
+    rows="$(_c81_rows user "$SETTINGS"; _c81_rows project "$REPO_ROOT/.claude/settings.json"; _c81_rows local "$local_file")"
+    enabled="$(for f in "$SETTINGS" "$REPO_ROOT/.claude/settings.json" "$local_file"; do
+            if [ -r "$f" ]; then jq -c '.enabledPlugins | if type == "object" then . else {} end' "$f" 2>/dev/null; fi
+        done | jq -rs '(add // {}) | to_entries[] | select(.value == true) | .key | split("@")[0]' 2>/dev/null)"
+    if [ -n "$enabled" ]; then
+        for name in $enabled; do
             f=""
             for c in "$CLAUDE_DIR_R"/plugins/cache/*/"$name"/*/hooks/hooks.json; do [ -f "$c" ] && f="$c"; done
             [ -n "$f" ] || f="$REPO_ROOT/marketplace/plugins/$name/hooks/hooks.json"
@@ -4923,11 +5030,55 @@ $(_c81_rows "plugin:$name" "$f" | _c81_drop_quiet "${f%/hooks.json}")"
     dups="$(printf '%s\n' "$rows" | awk -F'\t' 'NF == 3 { k = $2 "\t" $3; if (!((k SUBSEP $1) in seen)) { seen[k SUBSEP $1] = 1; n[k]++; l[k] = (k in l ? l[k] "+" : "") $1 } }
         END { for (k in n) if (n[k] > 1) { split(k, p, "\t"); print p[2] " on " p[1] " (" l[k] ")" } }' | sort | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
     if [ -z "$dups" ]; then
-        emit OK C81-hook-layers "no hook script is wired from more than one layer (user settings, project settings, enabled plugins)"
+        emit OK C81-hook-layers "no hook script is wired from more than one layer (user, project and local settings, enabled plugins)"
         return 0
     fi
     emit WARN C81-hook-layers "hook script(s) wired from more than one layer, so they run twice per matching call: $dups" \
         "keep one owner per hook (docs/setup/install.md#hook-owner): drop the raw user entry with bash \"$REPO_ROOT/scripts/lib/unwire-pretooluse-hooks.sh\" \"$SETTINGS\"; for a plugin entry, disable the plugin"
+}
+
+check_c132_given_scopes() {
+    local id=C132-given-scopes node_bin out line sev msg remedy n_bad=0
+    command -v jq >/dev/null 2>&1 || { emit INFO "$id" "jq not on PATH -- given-scopes scan skipped"; return 0; }
+    node_bin="$(resolve_node 2>/dev/null)" || { emit INFO "$id" "no node -- given-scopes scan skipped"; return 0; }
+    [ -f "$REPO_ROOT/scripts/himmelctl/lib/candidates.js" ] || { emit INFO "$id" "this checkout has no candidates.js -- given-scopes scan skipped"; return 0; }
+    out="$("$node_bin" "$REPO_ROOT/scripts/himmelctl/lib/candidates.js" findings "$REPO_ROOT" "$PWD" 2>/dev/null)" \
+        || { emit WARN "$id" "the given-scopes scan failed" "run: node \"$REPO_ROOT/scripts/himmelctl/lib/candidates.js\" findings \"$REPO_ROOT\" \"$PWD\""; return 0; }
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        sev="$(printf '%s' "$line" | jq -r .sev)"
+        msg="$(printf '%s' "$line" | jq -r .msg)"
+        remedy="$(printf '%s' "$line" | jq -r .remedy)"
+        case "$sev" in FAIL|WARN) n_bad=$((n_bad+1)) ;; esac
+        emit "$sev" "$id" "$msg" "$remedy"
+    done <<<"$out"
+    [ "$n_bad" -gt 0 ] || emit OK "$id" "given scopes agree with what is on disk"
+}
+
+check_c133_user_residue() {
+    local id=C133-user-residue node_bin rows keys k
+    command -v jq >/dev/null 2>&1 || { emit INFO "$id" "jq not on PATH -- user residue scan skipped"; return 0; }
+    node_bin="$(resolve_node 2>/dev/null)" || { emit INFO "$id" "no node -- user residue scan skipped"; return 0; }
+    [ -r "$SETTINGS" ] || { emit OK "$id" "no user settings file"; return 0; }
+    # shellcheck disable=SC2016
+    rows="$("$node_bin" -e '
+        const { runUnwire } = require(process.argv[1]);
+        for (const r of runUnwire({ repoRoot: process.argv[2], userFile: process.argv[3] }, { list: true })) console.log(`${r.item}: ${r.kind} ${r.key}`);
+    ' "$REPO_ROOT/scripts/himmelctl/lib/install-engine.js" "$REPO_ROOT" "$SETTINGS" 2>/dev/null)" \
+        || { emit WARN "$id" "could not list himmel's entries in $SETTINGS"; return 0; }
+    keys="$(jq -r '(.env // {}) | keys[] | select(. == "ARMAUTOMERGE" or . == "CR_PROFILE" or . == "HIMMEL_INITIATIVE" or . == "HIMMEL_WHERE_ARE_WE")' "$SETTINGS" 2>/dev/null)"
+    if [ -n "$keys" ]; then
+        k="$(printf '%s' "$keys" | sed 's/^ARMAUTOMERGE$/ARMAUTOMERGE (live: merge-on-green reads it)/' | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+        emit INFO "$id" "operator-set keys in the user env, which himmel never moves: $k"
+    fi
+    if [ -z "$rows" ]; then
+        emit OK "$id" "no himmel entry in the user settings file"
+        return 0
+    fi
+    while IFS= read -r k; do
+        emit WARN "$id" "himmel entry at user scope: $k" \
+            "leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it"
+    done <<<"$rows"
 }
 
 check_c85_self_heartbeat() {
@@ -5863,6 +6014,9 @@ run_check C127 check_c127_pin_check
 run_check C128 check_c128_agent_faults
 run_check C129 check_c129_state_health
 run_check C130 check_c130_component_freshness
+run_check C131 check_c131_state_ledger
+run_heavy C132 check_c132_given_scopes C132-given-scopes
+run_check C133 check_c133_user_residue
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

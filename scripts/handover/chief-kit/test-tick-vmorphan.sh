@@ -51,10 +51,11 @@ EOF
 chmod +x "$W/vbin/"*
 export PATH="$W/vbin:$PATH"
 
+vm_lstart_fmt() { date -u -d "@$1" '+%a %b %e %H:%M:%S %Y' 2>/dev/null || date -u -r "$1" '+%a %b %e %H:%M:%S %Y'; }
 vm_up() {
     sleep 3000 >/dev/null 2>&1 &
     VM_PID=$!
-    LC_ALL=C TZ=UTC date -u -d "@$(($(date +%s) - $2 * 60))" '+%a %b %e %H:%M:%S %Y' >"$VST/lstart.$VM_PID"
+    LC_ALL=C TZ=UTC vm_lstart_fmt "$(($(date +%s) - $2 * 60))" >"$VST/lstart.$VM_PID"
     mkdir -p "$VST/vb/$1/Logs"
     printf '00:00:00.000100 Log opened\n00:00:00.016987 Process ID: %s\n' "$VM_PID" >"$VST/vb/$1/Logs/VBox.log"
     printf '%s\n' "$1" >>"$VST/running"

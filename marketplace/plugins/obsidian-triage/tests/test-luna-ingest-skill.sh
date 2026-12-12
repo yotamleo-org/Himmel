@@ -1,22 +1,6 @@
 #!/usr/bin/env bash
-# Invariant tests for the obsidian-triage:luna-ingest skill.
-#
-# Scope: validates the structural invariants the skill file must hold
-# AFTER the slash-cmd → skill conversion. Does NOT exercise the runbook
-# end-to-end (that requires gh api + a real github URL — covered later
-# in harvest-clips calibration). What this test gives us:
-#
-#   1. SKILL.md exists at the canonical path the skill plan expects.
-#   2. SKILL.md frontmatter parses as YAML and contains `name` +
-#      `description` (the only two REQUIRED fields per writing-skills).
-#   3. `name` matches the skill directory name (skill loader convention).
-#   4. `description` starts with "Use when" (CSO best practice — Claude's
-#      skill picker reads this to decide relevance).
-#   5. Slash-command wrapper still exists at the original path AND now
-#      delegates to the skill (no full-runbook duplication).
-#   6. The skill body preserves the same Phase-numbered structure as the
-#      original (Phases 1-4 + Dry-run + Exit codes) so /harvest-clips
-#      can rely on the documented contract.
+# Invariant tests for the obsidian-triage:luna-ingest skill: the structural
+# invariants the skill file must hold.
 
 set -u -o pipefail
 

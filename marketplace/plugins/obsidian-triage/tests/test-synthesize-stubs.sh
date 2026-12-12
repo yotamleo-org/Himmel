@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
-# Fixture-gated acceptance test for SYNTHESIZE stub mode — core +
-# dedup gate + generation-ledger + divergence guard.
-#
-# Contract (handover HARD GUARDRAIL #2): fire a stub only when >=2 _evidence/
-# clips share a concept/tag/author AFTER (a) canonical-URL dedup of
-# contributors AND (b) >=2 distinct domains/authors.
-#
-# Fixture F:
-#   - 2 same-URL dups of one URL (share tag rag-caching)  -> 0 stubs
-#   - 2 distinct-author clips on concept C (tag context-windows) -> exactly 1 stub
-#
-# Asserts: promoted_to: stamped on both contributors; ledger entry written;
-# divergence guard refuses to revert a touched page but reverts an untouched one.
+# Fixture-gated acceptance test for SYNTHESIZE stub mode: core, dedup gate,
+# generation-ledger and divergence guard.
 
 set -u -o pipefail
 

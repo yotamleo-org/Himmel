@@ -2,46 +2,6 @@
 # scripts/lib/fix-qmd-stub.sh — neutralize the broken qmd plugin-cache stub
 # at source.
 #
-# The qmd Claude plugin ships a path stub at
-# ~/.claude/plugins/cache/qmd/qmd/<v>/bin/qmd that hard-codes the plugin's
-# own dist/cli/qmd.js. That dist tree is never built in the plugin cache
-# (qmd is installed via bun — project rule: bun, never npm), and Claude
-# Code's Bash tool prepends every plugin's bin/ to PATH, so the broken stub
-# shadows the working install: plain `qmd` fails ONLY inside Claude's Bash
-# tool. scripts/lib/qmd-bin.sh works around this per call site; this script
-# fixes the stub itself, so plain `qmd` works everywhere (skills, runbooks,
-# ad-hoc calls) without resolver adoption.
-#
-# It rewrites each broken stub to locate any installed qmd (the ticket's
-# upstream ask, applied locally until the upstream plugin ships it):
-#   1. plugin-local dist/cli/qmd.js — upstream layout, original dispatch kept
-#   2. bun global install (honors BUN_INSTALL)
-#   3. next `qmd` on PATH outside the plugin cache (npm installs)
-# The original stub is preserved as bin/qmd.orig. Idempotent: already-patched
-# stubs and healthy stubs (dist present) are left alone, so the script
-# auto-no-ops once the upstream fix lands. A plugin update creates a new
-# <version>/ dir with a fresh broken stub — re-run on setup
-# (scripts/setup.sh and scripts/adopt.sh invoke this) or standalone.
-#
-# Intended semantics for ambiguous states:
-#   - A marker-less stub without dist/ is ALWAYS rewritten — including an
-#     upstream stub that was itself fixed to dispatch elsewhere WITHOUT
-#     shipping dist/. That is by design: the original is preserved as
-#     qmd.orig, and the patched stub's bun-global/PATH fallbacks subsume any
-#     dist-less upstream fix, so nothing is lost functionally.
-#   - If qmd.orig already exists and the current stub differs from it
-#     (upstream rewrote the stub in the same version dir), the OLDER backup
-#     is kept and a note is printed; the rewritten stub is not separately
-#     preserved.
-#   - A stub carrying the patch marker but missing the trailing `exit 127`
-#     sentinel is a corrupted/truncated patch: it is rewritten (and never
-#     backed up over qmd.orig).
-#
-# Usage: bash scripts/lib/fix-qmd-stub.sh [--cache-root PATH] [--dry-run]
-#   --cache-root PATH  Plugin cache root (default: ~/.claude/plugins/cache).
-#   --dry-run          Report what would change; touch nothing.
-# Exit: 0 = done (including nothing to do), 1 = usage error, unreadable
-# cache root, or write failure.
 set -uo pipefail
 
 CACHE_ROOT="$HOME/.claude/plugins/cache"

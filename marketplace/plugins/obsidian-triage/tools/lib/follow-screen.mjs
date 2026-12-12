@@ -1,18 +1,6 @@
 #!/usr/bin/env node
-// follow-screen.mjs — X-follow-list scorer: injection
-// screen + judge-view redaction.
-//
-// screenDossier concatenates every UNTRUSTED text field a dossier carries
-// (account.bio, repos.sample_descriptions[], corpus.sample_tweets[].text)
-// into one temp file and hands it to `scanFn` — the same
-// harvest-clip-body-batch.py --scan-only screener fxtwitter-enrich.mjs
-// already uses for post-body-fill re-screening. A hit (or any failure to
-// run the scanner at all) sets dossier.injection_suspect. Fail-closed: if
-// the scanner can't run, the dossier is flagged rather than trusted.
-//
-// trimForJudge is the redacting view a judge/LLM prompt is built from: it
-// never sees an injection-suspect account's raw bio/repo descriptions, and
-// it never sees more than the top-5 sample tweets regardless of suspicion.
+// follow-screen.mjs — X-follow-list scorer: injection screen + judge-view
+// redaction. Fail-closed.
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";

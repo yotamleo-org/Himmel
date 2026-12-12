@@ -15,7 +15,7 @@ check() {
     if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1 (want '$2' got '$3')"; fails=$((fails + 1)); fi
 }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/queue-prune-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+WORK="$(mktemp -d "$(cd "${TMPDIR:-$HOME/himmel_tmp}" && pwd -P)/queue-prune-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
 mkdir -p "$WORK/emptyroot" "$WORK/mirror" "$WORK/scratch"
@@ -144,7 +144,7 @@ check "10777 P9.lines a report with no DEAD-QUEUE line drops no segment" "$DEADQ
 mkdoc "$DEADQ| $LIVEQ || tail text" "$DEADP" "$LIVEP"
 chmod 640 "$DOC"
 run --apply
-check "10777 P10 the doc keeps its mode after --apply" "640" "$(stat -c %a "$DOC")"  # gnu-ok: Linux-only kit
+check "10777 P10 the doc keeps its mode after --apply" "640" "$(stat -c %a "$DOC" 2>/dev/null || stat -f %Lp "$DOC")"
 
 fmt="$(sed -n 's/.*printf '"'"'%s\(# Live state trimmed by chief.sh next from %s at %s\)\\n.*/\1/p' "$HERE/../chief/chief.sh" | head -n 1)"
 want="$(printf '%s\n' "$fmt" | sed 's/trimmed by chief.sh next/pruned by queue-prune.sh/')"

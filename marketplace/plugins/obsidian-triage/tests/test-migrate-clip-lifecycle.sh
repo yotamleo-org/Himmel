@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
 # Hermetic, git-oracle tests for the one-time clip-lifecycle migration engine
 # (tools/migrate-clip-lifecycle.mjs).
-#
-# Backfills top-level `processed: true` clips into Clippings/_evidence/, with a
-# SIX-form (3 plain + 3 `.md`) literal boundary-safe inbound-link rewrite, an
-# exactly-reversible `evidence_kind` frontmatter insertion, and a byte-identical
-# rollback proved against a pre-migration git commit.
-#
-# Style mirrors test-triage-evidence-move.sh / test-archive-clips.sh: build a
-# hermetic temp vault, drive the REAL engine, assert end-state. bash 3.2-safe
-# (no mapfile / no associative arrays).
-#
-# TDD: written BEFORE tools/migrate-clip-lifecycle.mjs exists → starts RED.
 
 set -u -o pipefail
 

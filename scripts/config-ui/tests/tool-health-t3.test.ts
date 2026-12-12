@@ -7,6 +7,7 @@ import * as sources from "../health-sources";
 import { readT3ToolRows, readT3ToolRowsAsync, t3ToolScans } from "../t3-tool-health";
 import { guardOf, profileOf, toolName } from "../../eval/worker-digest/t3-tool-health.mjs";
 import { startServer } from "../server";
+import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -283,4 +284,55 @@ test("an unwatch refusal and a worker park refusal land under their guards, not 
   expect(d.class_counts["denied/block-t3code-unwatch-open-pr"]).toBe(2);
   expect(d.class_counts["denied/block-subagent-park"]).toBe(1);
   expect(d.class_counts["denied/other"]).toBe(1);
+});
+
+const worlds: TelemetryWorld[] = [];
+afterEach(() => { for (const w of worlds.splice(0)) w.cleanup(); });
+const world = (mode: "telemetry" | "" = "telemetry") => { const w = telemetryWorld(mode); worlds.push(w); return w; };
+const shape = (rows: any[] | null) => (rows ?? []).map((r) => JSON.stringify([r.thread, r.session, r.day, r.tool, r.status, r.head, r.missing, r.n, r.instance, r.model])).sort();
+
+test("I4/I5 telemetry mode: T3 tool rows read from the store equal the source read, and are the same after the source is gone", async () => {
+  const w = world();
+  w.seedT3(); w.ingestT3();
+  const expected = readT3ToolRows(w.env)!;
+  expect(expected.length).toBe(2);
+  const scans = t3ToolScans();
+  expect(shape(await readT3ToolRowsAsync(w.env))).toEqual(shape(expected));
+  rmSync(w.files.source);
+  expect(shape(await readT3ToolRowsAsync(w.env))).toEqual(shape(expected));
+  expect(shape(await readT3ToolRowsAsync(w.env, { stale: true }))).toEqual(shape(expected));
+  expect(t3ToolScans()).toBe(scans);
+});
+
+test("I4/I5 telemetry mode: a missing store is null, creates no store and never falls back to the source", async () => {
+  const w = world();
+  w.seedT3();
+  const scans = t3ToolScans();
+  expect(await readT3ToolRowsAsync(w.env)).toBeNull();
+  expect(w.storeCreated()).toBe(false);
+  expect(t3ToolScans()).toBe(scans);
+});
+
+test("I7 telemetry mode: a thread purged from T3 stays in lifetime history and leaves the current count", async () => {
+  const w = world();
+  w.seedT3(); w.ingestT3();
+  const before = shape(await readT3ToolRowsAsync(w.env));
+  w.purgeT3Thread(); w.ingestT3();
+  expect(shape(await readT3ToolRowsAsync(w.env))).toEqual(before);
+  expect(((await readT3ToolRowsAsync(w.env)) as any[]).map((r) => r.current)).toEqual([0, 0]);
+  expect(await readT3ToolRowsAsync(w.env, { scope: "current" })).toEqual([]);
+  expect(readT3ToolRows(w.env)).toEqual([]);
+});
+
+test("I10 telemetry mode: the tool-health data names the store's state, stale and missing included", () => {
+  const w = world();
+  w.seedT3(); w.writeEvals([JSON.parse(journalRow(OTHER_SESSION, "native", 10))]); w.ingestT3(); w.ingestLedgers();
+  const rows = readT3ToolRows(w.env)!;
+  const at =(now: number) => (sources as any).readToolHealth(w.env, new URLSearchParams(), now, { t3: rows });
+  expect(at(Date.now()).telemetry).toMatchObject({ mode: "telemetry", state: "ok", t3: { state: "ok" } });
+  expect(at(Date.now() + 3 * 3600_000).telemetry).toMatchObject({ state: "stale", t3: { state: "stale" } });
+  const bare = world();
+  expect((sources as any).readToolHealth(bare.env, new URLSearchParams(), Date.now(), { t3: null }).telemetry).toMatchObject({ mode: "telemetry", state: "missing", t3: { state: "missing" } });
+  expect(bare.storeCreated()).toBe(false);
+  expect((sources as any).readToolHealth(w.legacy(), new URLSearchParams(), Date.now(), { t3: rows }).telemetry).toBeUndefined();
 });

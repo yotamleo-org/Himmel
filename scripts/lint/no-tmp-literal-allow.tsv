@@ -29,7 +29,6 @@
 ^scripts/eval/retrieval-eval/fixtures/census-labelled-2026-11-26\.jsonl$		recorded session-transcript fixture for retrieval evaluation
 ^scripts/handover/chief-kit/test-headed-arm-worker-env\.sh$	/tmp/nosig 99999999999 /tmp/worker\.log	dry-run CLI argument fixture; never writes to /tmp
 ^scripts/handover/chief-kit/test-write-verdict\.sh$	--evidence-file /tmp/claude-1000/j1979/evidence\.md	command-string fixture testing write-verdict argument parsing
-^scripts/himmelctl/test/test-wizard-uninstall-converge\.sh$	bin\.sameFsEntry\('/tmp/acme-2501-a', '/tmp/acme-2501-b'\)	mocked fs.statSync unit test inputs; never touches /tmp
 ^scripts/hooks/lib-test-write-fence\.sh$	mktemp -d /tmp/acme-2526-bwimc-tmpfix\.XXXXXX	deliberately places a fixture repo inside /tmp to test /tmp-primary fence rules
 ^scripts/hooks/test-auto-approve-safe-bash\.sh$	/tmp/x-acme-31(31|92)-absent	non-existent lookalike path strings passed to the hook classifier
 ^scripts/hooks/test-block-edit-live-settings\.sh$	open\('/tmp/claude-1000/x/scratchpad/out\.txt'	command-string fixture piped to the hook classifier

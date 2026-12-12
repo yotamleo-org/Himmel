@@ -1,29 +1,6 @@
 #!/usr/bin/env node
-// follow-web.mjs — X-follow-list scorer: a WEB
-// verification rung for the claim kinds github (follow-verify.mjs) can't
-// cover. Pure — takes an injected `webFn` backend, no network of its own.
-//
-// Dependency contract (mirrors follow-verify.mjs's ghFn/headFn seam):
-//   webFn(query) -> { found: boolean, url?, title?, snippet? }  (sync OR async)
-//     Searches the open web for `query` and returns the top hit. The real
-//     impl is `makeFirecrawlWebFn` (firecrawl /v2/search); tests stub it
-//     directly, and the CLI can inject a hermetic FOLLOW_WEB_FIXTURE map
-//     (see makeWebFn).
-//
-// Why a WEB rung: github-linked claims already verify via `gh api`
-// (follow-verify.mjs), but most accounts' evidence is non-github —
-// courses, product/tool sites, "founder of <startup>", blog posts. Those
-// can only be checked against the open web. This rung upgrades exactly
-// those claims from `unverified` to `verified` when the web corroborates
-// them, and NEVER otherwise — grounded, not trusting. A webFn error, an
-// empty result, or a result whose text doesn't corroborate the claim all
-// leave the claim `unverified` (we never fabricate evidence).
-//
-// Composition: run this AFTER follow-verify.mjs's verifyClaims. It only
-// touches web-verifiable kinds (course/role/product/tool/url) that are
-// still `unverified`; claims already `verified`/`contradicted` by the
-// github/headFn/account rungs are passed through untouched (no downgrade),
-// and repo/followers claims (owned by other rungs) are never web-checked.
+// follow-web.mjs — X-follow-list scorer: web verification for the claim kinds
+// follow-verify.mjs can't cover. Pure — takes an injected `webFn` backend.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";

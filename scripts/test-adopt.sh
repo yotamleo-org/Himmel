@@ -184,7 +184,7 @@ HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tr" --
 echo "ok: staged edit after a declined install blocks the auto-commit"
 
 fakeClone="$work/fake-himmel-clone"; mkdir -p "$fakeClone"
-( cd "$repo_root" && git ls-files -z ) | xargs -0 cp -P --parents -t "$fakeClone"
+( cd "$repo_root" && git ls-files -z | tar --null -T - -cf - ) | tar -xf - -C "$fakeClone"
 [ -f "$fakeClone/scripts/adopt.sh" ] || fail "fixture: scripts/adopt.sh did not land in the fake clone"
 [ -L "$fakeClone/scripts/lanes/tests/fixtures/tier-return-configdir/projects" ] \
   || fail "fixture: the tracked dir-symlink tier-return-configdir/projects must land in the fake clone AS a symlink"

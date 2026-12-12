@@ -216,6 +216,7 @@ fh=""; sd=""; age=""; usable=0
 _row_account="?"; _row_sd_reset=""; _row_fable_used=""; _row_fable_reset=""
 
 _managed_scope=''
+_fleet_plain=''
 if [ "$LAUNCH_INTENT" = 1 ]; then
   if ! _managed_scope=$(python3 -I "$PREFLIGHT_LIB/fleet_runtime.py" check \
       --doc "${FLEET_LAUNCH_DOC:-${WORKER_SESSION_DOC:-}}" --manifest "${FLEET_LAUNCH_MANIFEST:-}"); then
@@ -249,6 +250,21 @@ elif [ -n "${FLEET_LAUNCH_DOC:-}" ]; then
     esac
   fi
   [ -z "$_fleet_read_why" ] || echo "bank-preflight: family target not read ($_fleet_read_why) — counted as an unmanaged read" >&2
+  _fleet_plain=1
+  _fleet_t3_line=''
+  [ -z "${_TIMEOUT_BIN:-}" ] || _fleet_t3_line=$("$_TIMEOUT_BIN" 6 bash "$PREFLIGHT_LIB/../t3/thread-slots.sh" --bucket "$(dirname "$FLEET_LAUNCH_DOC")" 2>/dev/null </dev/null | tail -n 1)
+  case "$_fleet_t3_line" in
+    'none '*) _fleet_t3_line='slots t3=0 pending=0 ciwait=0 held=0 idle=0' ;;
+  esac
+  _fleet_t3_n=''; _fleet_t3_p=0; _fleet_t3_c=0; _fleet_t3_h=0
+  case "$_fleet_t3_line" in
+    'slots t3='*)
+      _fleet_t3_n=$(printf '%s\n' "$_fleet_t3_line" | sed -n 's/.* t3=\([0-9]*\) .*/\1/p')
+      _fleet_t3_p=$(printf '%s\n' "$_fleet_t3_line" | sed -n 's/.* pending=\([0-9]*\) .*/\1/p')
+      _fleet_t3_c=$(printf '%s\n' "$_fleet_t3_line" | sed -n 's/.* ciwait=\([0-9]*\) .*/\1/p')
+      _fleet_t3_h=$(printf '%s\n' "$_fleet_t3_line" | sed -n 's/.* held=\([0-9]*\) .*/\1/p')
+      is_int "$_fleet_t3_n" && is_int "$_fleet_t3_p" && is_int "$_fleet_t3_c" && is_int "$_fleet_t3_h" || _fleet_t3_n='' ;;
+  esac
 fi
 
 # shellcheck source=scripts/lib/load-dotenv.sh
@@ -746,7 +762,33 @@ if [ "$_fleet_admitted" -eq 1 ] && [ "$(cat "$SLOTS/.admit/pid" 2>/dev/null)" !=
   _fleet_lock_lost=1
 fi
 
-echo "bank-preflight: FLEET native=$fleet_native claudex=$fleet_claudex openrouter=$fleet_openrouter reserved=$fleet_reserved total=$fleet_n/$FLEET_CAP" >&2
+_fleet_words=''; _fleet_total=$fleet_n
+if [ "${_fleet_plain:-}" = 1 ]; then
+  _fleet_mode='?'; _fleet_occ=''
+  if [ -n "${_managed_target:-}" ]; then
+    _fleet_mode=$(printf '%s\n' "$_managed_scope" | jq -r .mode)
+    _fleet_occ=$(printf '%s\n' "$_managed_scope" | jq -r .occupied)
+  elif [ -z "$_fleet_read_why" ]; then
+    _fleet_mode=unmanaged
+  fi
+  if [ -z "$_fleet_t3_n" ]; then
+    _fleet_words="t3=? mode=$_fleet_mode "
+  else
+    _fleet_total=$((fleet_n + _fleet_t3_n + _fleet_t3_p))
+    _fleet_words="t3=$_fleet_t3_n pending=$_fleet_t3_p ciwait=$_fleet_t3_c held=$_fleet_t3_h mode=$_fleet_mode "
+    if [ -n "${_managed_target:-}" ]; then
+      if is_int "$_fleet_occ"; then
+        _fleet_occ=$((_fleet_occ + _fleet_t3_n + _fleet_t3_p))
+        _fleet_slack_a=$((10#$FLEET_CAP - _fleet_total));_fleet_slack_b=$((_managed_target - _fleet_occ))
+        [ "$_fleet_slack_a" -le "$_fleet_slack_b" ] || _fleet_slack_a=$_fleet_slack_b
+        _fleet_words="${_fleet_words}occupied=$_fleet_occ/$_managed_target slack=$_fleet_slack_a "
+      fi
+    elif [ "$_fleet_mode" = unmanaged ]; then
+      _fleet_words="${_fleet_words}slack=$((10#$FLEET_CAP - _fleet_total)) "
+    fi
+  fi
+fi
+echo "bank-preflight: FLEET native=$fleet_native claudex=$fleet_claudex openrouter=$fleet_openrouter reserved=$fleet_reserved ${_fleet_words}total=$_fleet_total/$FLEET_CAP" >&2
 [ -z "${_fleet_cap_source:-}" ] || echo "$_fleet_cap_source" >&2
 _fleet_own_recheck=false
 if [ -n "${CADENCE_USAGE_RECHECK_ATTEMPT:-}" ]; then

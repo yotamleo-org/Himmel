@@ -1,23 +1,6 @@
 #!/usr/bin/env node
-// repo-security-scan.mjs — advisory, read-only scan of a GitHub repo's
-// fetched content. Flags prompt injection in README / docs /
-// skill+command markdown, install scripts, obfuscated payloads, exfiltration
-// in setup scripts and suspicious dependencies.
-//
-// Advisory only: it reads text through `gh api`, never clones, never runs an
-// install script, never rejects a repo. Findings carry a fixed `kind` +
-// `detail` vocabulary and a sanitized path — never a snippet of the scanned
-// text — so a finding can sit in a dossier / note without carrying the
-// attacker's payload into a judge prompt.
-//
-// Usage: node repo-security-scan.mjs <owner>/<repo>      (prints JSON, exit 0)
-//   Exit codes: 0 — scan ran (flagged or not); 1 — bad usage.
-//   REPO_SCAN_GH_FIXTURE (file path or inline JSON keyed by `args.join(" ")`)
-//   swaps `gh` for a hermetic fixture, mirroring FOLLOW_GH_FIXTURE.
-//
-// The prompt-injection patterns are NOT duplicated here: the default scanFn
-// shells out to harvest-clip-body-batch.py --scan-only, the single source of
-// truth (INJECTION_PATTERNS), and returns its matched class names.
+// repo-security-scan.mjs — advisory, read-only scan of a GitHub repo's fetched
+// content; never clones, installs or rejects.
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";

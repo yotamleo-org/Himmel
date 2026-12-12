@@ -1,26 +1,7 @@
 #!/usr/bin/env bash
-# Invariant tests for /triage-clips.
-#
-# Scope: validates the bash-checkable invariants the command must hold,
-# without invoking the LLM agent itself. The agent's behavior is tested
-# during calibration on real clips — these are the structural guards
-# that should hold for any future agent implementation:
-#
-#   1. Scan helper correctly partitions files by `processed: true` line.
-#   2. Frontmatter mutation contract: appending `processed: true` after
-#      existing keys + block-list values lands at zero-indent (NOT
-#      inside any list).
-#   3. Dedup-by-backreference helper: detects whether a clip's Phase-5
-#      backref is already present in a daily-note simulation.
-#   4. Multi-line `tags:` block-list fixture is recognized by the scan.
-#
-# Portable bash. Verified on Git Bash for Windows (the `grep -L` and
-# `grep -q` exit-code quirks are worked around explicitly below).
+# Invariant tests for /triage-clips: the bash-checkable invariants the command
+# must hold, without invoking the LLM agent.
 
-# NOTE: do NOT use `set -e`. `grep -L` returns nonzero on Git Bash
-# (Windows) even when files print. We use explicit assert() instead.
-# `set -o pipefail` IS safe — it catches LHS pipeline failures that
-# `set -e` alone would also catch, without the grep-exit-code issue.
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

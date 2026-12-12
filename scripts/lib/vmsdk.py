@@ -1129,7 +1129,7 @@ class VM:
 
 
 _TART_GUESTS = {
-    "mac_tahoe": {"os": "macos", "image": "tahoe-dev-base"},
+    "mac_tahoe": {"os": "macos", "image": "tahoe-dev-base-v2"},
 }
 _TART_CAP_CPU, _TART_CAP_MEM_MB = 4, 8192
 _TART_MAX_MACOS_RUNNING = 2
@@ -1179,7 +1179,8 @@ class TartVM(VM):
         exe = shutil.which("tart") or (
             "/opt/homebrew/bin/tart" if os.access("/opt/homebrew/bin/tart", os.X_OK) else None)
         if exe is None:
-            raise VMError("tart not found: install it on the Mac (brew install cirruslabs/cli/tart)")
+            raise VMError("tart not found: install it on the Mac "
+                          "(brew trust --formula openai/tools/softnet && brew install openai/tools/tart)")
         return exe
 
     def _tart(self, *args, timeout=600):

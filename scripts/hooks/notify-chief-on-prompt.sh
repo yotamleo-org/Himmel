@@ -44,7 +44,7 @@ mkdir -p "$dir" 2>/dev/null || exit 0
 stamp="$dir/$sid"
 now="$(date +%s)"
 if [ -f "$stamp" ]; then
-    last="$(stat -c %Y "$stamp" 2>/dev/null || echo 0)"
+    last="$(stat -c %Y "$stamp" 2>/dev/null || stat -f %m "$stamp" 2>/dev/null || echo 0)"
     [ $((now - last)) -ge "$debounce" ] || exit 0
 fi
 

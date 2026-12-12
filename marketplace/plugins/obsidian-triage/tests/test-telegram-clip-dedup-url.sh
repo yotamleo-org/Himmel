@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # Dedup-at-ingest: telegram-clip skips a URL that duplicates an existing clip.
-#
-# Today the tool dedups only by telegram_msg_id (the same MESSAGE re-forwarded).
-# This covers the URL/tweet dedup: two DIFFERENT messages sharing a URL — or an
-# X-tweet reachable via two path forms (x.com/i/status/<id> telegram forward vs
-# x.com/<user>/status/<id> browser clip) — file only once.
-#
-# Match key: X URLs → numeric status id; non-X URLs → canonical URL; note → none.
-# Scope: Clippings/ inbox (depth ≤2) AND _done/ (recursive). Matches against each
-# clip's source: / harvest_url_canonical: frontmatter.
-#
-# Cross-platform: bash on Linux/macOS/Git-Bash. Uses node (not bun) for CI.
 set -u -o pipefail
 cd "$(dirname "$0")/.." || exit 1
 

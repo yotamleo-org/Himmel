@@ -1,18 +1,6 @@
 #!/usr/bin/env node
-// follow-dossier.mjs — X-follow-list scorer: dossier
-// schema + corpus-local evidence lib. Pure (filesystem-only, no network).
-//
-// buildCorpusEvidence scans the vault's Clippings/ for clips authored by a
-// given handle (author:/tweet_author:, normalized via follow-roster's
-// normalizeHandle) and summarizes what the corpus already knows: sample
-// tweet text + engagement stats (tweet_stats: inline flow map), a rough
-// posting cadence (median day-gap between date_clipped values), and
-// whether any clip is crypto/defi-tagged. No crypto tag exists in the
-// sampled corpus (Task 1 grounding) — crypto_tagged will usually be false.
-//
-// emptyDossier/writeDossier/readDossier manage the on-disk evidence
-// dossier at <vault>/30-Resources/.follow-scores/<handle>.json that later
-// tasks (3-5) populate incrementally and Task 7 consumes to tier/score.
+// follow-dossier.mjs — X-follow-list scorer: dossier schema + corpus-local
+// evidence lib. Pure (filesystem-only, no network).
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
