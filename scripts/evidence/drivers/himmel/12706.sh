@@ -16,7 +16,9 @@ queued() { if [ -f "$queue" ]; then grep -cxF -- "$1" "$queue"; else echo 0; fi;
 state() { sed -n 's/^enrichment_state: //p' "$1" | head -n 1; }
 show() {
     echo "   queue entries: $(queued "$1")"
-    echo "   frontmatter: enrichment_state=$(state "$1") pending_stages=$(sed -n 's/^pending_stages: //p' "$1" | head -n 1)"
+    s="$(state "$1")"
+    p="$(sed -n 's/^pending_stages: //p' "$1" | head -n 1)"
+    echo "   in the note: enrichment_state ${s:-absent}, pending_stages ${p:-absent} (frontmatter)"
 }
 clip() {
     node "$tools/telegram-clip.mjs" --vault "$w/vault" --sender demo --msg-id 7 --ts 2026-12-12T10:00:00Z \
