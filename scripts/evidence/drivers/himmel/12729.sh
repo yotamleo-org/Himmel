@@ -3,8 +3,9 @@
 # not-shown: the CI shard planner and the Linux shards that run the selected suites, and the real state database lint; the fixture suite is a stub that exits 0
 set -u
 
-src="$PWD/scripts/cr/impacted-suites.sh"
-real="$PWD/scripts/evidence/drivers/himmel/12684.sh"
+root="$PWD"
+src="$root/scripts/cr/impacted-suites.sh"
+real="$root/scripts/evidence/drivers/himmel/12684.sh"
 [ -f "$src" ] || { echo "setup: $src is absent"; exit 2; }
 [ -f "$real" ] || { echo "setup: $real is absent"; exit 2; }
 
