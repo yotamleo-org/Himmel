@@ -139,6 +139,8 @@ async function vacuum(deps) {
 
   const stopped = [];
   let advice = 'no verified backup was taken and --fix did not run; there is nothing to restore';
+  let verified = null;
+  let fixing = false;
   try {
     say('Quit every T3 Code window now. Himmel never stops T3.');
     for (const unit of UNITS) {
@@ -166,6 +168,7 @@ async function vacuum(deps) {
     }
     quickCheck(path.join(backup, path.basename(db)));
     advice = restoreCommands(backup, db, present.includes('-wal'));
+    verified = { backup, atBackup };
     say(`backup: ${backup}`);
     probe();
 
@@ -178,10 +181,8 @@ async function vacuum(deps) {
       result = 'result: declined after the dry run; --fix did not run';
     } else {
       probe();
-      if (fingerprint(db) !== atBackup) {
-        advice = `the backup in ${backup} is stale: do not restore it; --fix did not run, run vacuum again`;
-        throw new Error('the database changed after the backup');
-      }
+      if (fingerprint(db) !== verified.atBackup) throw new Error('the database changed after the backup');
+      fixing = true;
       result = untouched.test(doctor('--fix'))
         ? 'result: no-op, T3 doctor changed nothing'
         : `result: doctor --fix ran; reclaimed ${before - size(db) - size(`${db}-wal`)} bytes (${before} before)`;
@@ -196,6 +197,9 @@ async function vacuum(deps) {
   } catch (e) {
     say(`t3-compact FAILED: ${e.message}`);
     if (stopped.length) say(`stopped and not restarted: ${stopped.join(' ')} (check them, then: systemctl --user start ${stopped.join(' ')})`);
+    if (verified && !fixing && fingerprint(db) !== verified.atBackup) {
+      advice = `the backup in ${verified.backup} is stale: do not restore it; --fix did not run, run vacuum again`;
+    }
     say(advice);
     return 1;
   }

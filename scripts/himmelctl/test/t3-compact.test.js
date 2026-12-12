@@ -322,6 +322,20 @@ test('a database written while the operator was deciding is not fixed, and the s
   assert.deepEqual(restarted(f), []);
 });
 
+test('a T3 that reopened, wrote and stayed open during the question gets no restore commands', async (t) => {
+  const f = fixture(t);
+  f.deps.confirm = async () => {
+    sql(f.db, 'INSERT INTO t VALUES (9);');
+    fakeProc(f, 4243, { fd: [f.db] });
+    return true;
+  };
+  assert.equal(await f.run(), 1);
+  assert.equal(f.calls().some((c) => c.endsWith('--fix')), false);
+  assert.match(f.text(), /4243/);
+  assert.match(f.text(), /stale: do not restore it/);
+  assert.doesNotMatch(f.text(), /^ {2}cp /m);
+});
+
 test('a unit that fails to restart after a good check prints no restore commands', async (t) => {
   const f = fixture(t);
   sh(path.join(f.dir, 'bin', 'systemctl'), 'case "$*" in *show*) echo active ;; *" start "*) exit 1 ;; esac\nexit 0');
