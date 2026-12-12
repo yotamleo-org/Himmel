@@ -497,7 +497,7 @@ if [ -s "$SEMVER_FN" ]; then assert_pass "himmel-update.sh defines _semver_cmp";
 if grep -q '_cli_proxy_version_cmp' "$SCRIPT"; then assert_fail "the old _cli_proxy_version_cmp name is gone"; else assert_pass "the old _cli_proxy_version_cmp name is gone"; fi
 for fn in _sync_codex_cli _sync_claude_cli; do
     body="$(awk -v f="$fn" 'index($0, f "() {") == 1 {p=1} p{print} p&&/^\}/{exit}' "$SCRIPT")"
-    if printf '%s\n' "$body" | grep -q '_semver_cmp "'; then assert_pass "$fn compares through _semver_cmp"; else assert_fail "$fn compares through _semver_cmp"; fi
+    if grep -q '_semver_cmp "' <<< "$body"; then assert_pass "$fn compares through _semver_cmp"; else assert_fail "$fn compares through _semver_cmp"; fi
 done
 # shellcheck disable=SC1090  # the function file is extracted at run time
 semver_rc() { ( . "$SEMVER_FN" 2>/dev/null && _semver_cmp "$1" "$2" ); echo $?; }
