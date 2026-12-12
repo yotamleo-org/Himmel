@@ -76,6 +76,8 @@ The tests run against a local stub Colab endpoint with synthetic text only: a `s
 python3 scripts/cr/export-cr-training-data.py --out-dir "$TMPDIR/cr-training-export"
 ```
 
+The exporter also reads the compacted archives beside the ledger (`cr-critic-scores.*.jsonl.zst`) and keeps each identical row once. It needs `zstd` when an archive exists, and it exits `2` if it cannot read one.
+
 ## Local Weights Cache and Shadow Scoring
 
 Quantized INT8 ONNX weights live outside git under `~/.himmel/models/cr-prefilter/` (overridable via `HIMMEL_CR_PREFILTER_DIR`):

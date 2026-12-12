@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Write local CR datasets, and a remote Colab bundle only when every gate passes.
 
+The ledger is read together with its <stem>.*.jsonl.zst archives (needs zstd).
+
 Local splits are always written first. A nonempty remote bundle needs, in order:
 a working secret scan, an `allow` verdict from the egress matrix for
 himmel-code x google-colab x training (Decision 1945), claims whose head and
@@ -880,10 +882,48 @@ def default_paths(repo=None):
     return top, ledger, seeds, kf
 
 
+def ledger_archives(ledger_path):
+    """Return the compacted <stem>.*.jsonl.zst files beside the ledger, sorted by name."""
+    parent, name = os.path.split(os.path.realpath(ledger_path))
+    prefix = name.removesuffix(".jsonl") + "."
+    try:
+        names = os.listdir(parent)
+    except OSError:
+        raise ExportError("cannot list the CR ledger directory to look for archives") from None
+    return [os.path.join(parent, n) for n in sorted(names) if n.startswith(prefix) and n.endswith(".jsonl.zst")]
+
+
+def read_archive_lines(path):
+    """Decompress one ledger archive, or raise: a partial corpus must never export silently.
+
+    No output is a failure too, because zstd exits 0 on a 0-byte file.
+    """
+    refusal = f"cannot read ledger archive {os.path.basename(path)}"
+    try:
+        proc = subprocess.run(["zstd", "-dcq", "--", path], capture_output=True, text=True,
+                              encoding="utf-8", check=False)
+    except FileNotFoundError:
+        raise ExportError(f"{refusal}: zstd is not installed") from None
+    except (OSError, ValueError):
+        raise ExportError(refusal) from None
+    if proc.returncode != 0 or not proc.stdout:
+        raise ExportError(f"{refusal}: corrupt, truncated or empty")
+    return [ln for ln in proc.stdout.split("\n") if ln.strip()]
+
+
 def read_authorised_ledger(ledger_path):
-    """Return ledger lines with unsigned lowering amends dropped, via ledger-amend-auth.js filterLines."""
+    """Return ledger lines with unsigned lowering amends dropped, via ledger-amend-auth.js filterLines.
+
+    Archived lines come first. A compaction archive repeats the rows it left in the
+    live ledger, so identical lines are kept once when an archive is present.
+    """
     with open(ledger_path, encoding="utf-8") as fh:
         lines = [ln for ln in fh.read().split("\n") if ln.strip()]
+    archives = ledger_archives(ledger_path)
+    if archives:
+        archived = [ln for path in archives for ln in read_archive_lines(path)]
+        lines = list(dict.fromkeys(archived + lines))
+
     def is_amend(ln):
         try:
             obj = json.loads(ln)

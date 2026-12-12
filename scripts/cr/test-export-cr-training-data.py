@@ -1795,6 +1795,76 @@ class TestExportCrTrainingData(unittest.TestCase):
                 for name in os.listdir(out):
                     self.assertIn(name, local_names)
 
+    def _archive(self, name, rows):
+        src = self._write_ledger(name + ".src", rows)
+        dest = os.path.join(self.root, name)
+        subprocess.run(["zstd", "-q", "-o", dest, "--", src], check=True)
+        os.unlink(src)
+        return dest
+
+    def _local_splits(self, ledger):
+        out_dir = self._out("archive-out")
+        with self.assertRaisesRegex(self.mod.ExportError, "secret scan unavailable"):
+            self.mod.export_dataset(self.repo, ledger, self.seeds_path, self.kf_path, out_dir,
+                                    run_gitleaks=False)
+        splits = {}
+        for name in ("train", "val", "test_pr"):
+            with open(os.path.join(out_dir, f"{name}.jsonl"), encoding="utf-8") as fh:
+                splits[name] = fh.read()
+        return splits, self._local_rows(out_dir)
+
+    def _archive_fixture(self):
+        rows = [self._finding(f"codex-{i}", f"Claim number {i} about the operator role check.",
+                              ts=f"2026-10-0{i}T00:00:00Z", head=self.commits[i - 1][0])
+                for i in range(1, 6)]
+        amend = {"kind": "amend", "ts": "2026-10-09T00:00:00Z", "target_head": self.commits[0][0],
+                 "finding_id": "codex-1", "set": {"verdict": "disproved"}}
+        return rows, amend
+
+    @unittest.skipUnless(shutil.which("zstd"), "zstd not on PATH")
+    def test_compacted_archives_are_merged_with_the_live_ledger_without_duplicates(self):
+        rows, amend = self._archive_fixture()
+        expected, _ = self._local_splits(self._write_ledger("union.jsonl", rows + [amend]))
+        self._archive("cr.2026-10-archive.jsonl.zst", rows[:3])
+        self._archive("cr.jsonl.g00000001-x.jsonl.zst", rows[1:4])
+        splits, exported = self._local_splits(self._write_ledger("cr.jsonl", rows[3:] + [amend]))
+        self.assertEqual(sorted(r["finding_id"] for r in exported), [f"codex-{i}" for i in range(1, 6)])
+        self.assertEqual({r["finding_id"]: r["label"] for r in exported}["codex-1"], 0)
+        self.assertEqual(splits, expected)
+
+    def test_live_only_export_ignores_unrelated_siblings(self):
+        rows, amend = self._archive_fixture()
+        alone, _ = self._local_splits(self._write_ledger("alone.jsonl", rows + [amend]))
+        live = self._write_ledger("cr.jsonl", rows + [amend])
+        for sibling in ("cr.jsonl.lock", "other.2026-10.jsonl.zst", "cr-old.jsonl.zst",
+                        "cr.jsonl.g00000001-x.jsonl.zst.tmp"):
+            with open(os.path.join(self.root, sibling), "w", encoding="utf-8") as fh:
+                fh.write("not a zstd frame")
+        splits, exported = self._local_splits(live)
+        self.assertEqual(len(exported), 5)
+        self.assertEqual(splits, alone)
+
+    @unittest.skipUnless(shutil.which("zstd"), "zstd not on PATH")
+    def test_an_unreadable_archive_fails_the_export_instead_of_dropping_rows(self):
+        rows, _ = self._archive_fixture()
+        live = self._write_ledger("cr.jsonl", rows[3:])
+        archive = self._archive("cr.2026-10-archive.jsonl.zst", rows[:3])
+        with open(archive, "rb") as fh:
+            whole = fh.read()
+        no_zstd = self._bin_dir(keep=("git", "node"))
+        cases = (("corrupt", b"not a zstd frame", None), ("truncated", whole[:-5], None),
+                 ("empty", b"", None), ("no-zstd", whole, no_zstd))
+        for name, data, path in cases:
+            with self.subTest(name):
+                with open(archive, "wb") as fh:
+                    fh.write(data)
+                out_dir = self._out(f"refused-{name}")
+                with mock.patch.dict(os.environ, {"PATH": path} if path else {}):
+                    with self.assertRaisesRegex(self.mod.ExportError, "cr.2026-10-archive.jsonl.zst"):
+                        self.mod.export_dataset(self.repo, live, self.seeds_path, self.kf_path,
+                                                out_dir, run_gitleaks=False)
+                self.assertEqual(os.listdir(out_dir), [])
+
 
 class TestContextBudget(unittest.TestCase):
     def setUp(self):
