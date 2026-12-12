@@ -34,7 +34,7 @@ out6="$(HOME="$fh" HIMMELCTL_BASH="$fh/stubbash" HIMMELCTL_CACHE_DIR="$fh/cache"
 rc6=$?
 echo "rc=$rc6"
 echo "$out6" | grep 'still present after uninstall' | scrub
-if [ "$rc6" -ne 0 ] || ! echo "$out6" | grep -q 'Proceed\|derived:'; then
+if [ "$rc6" -ne 0 ] || ! echo "$out6" | grep -q -e 'derived:'; then
     check bad "uninstall ran to its end (rc=$rc6)"
 elif echo "$out6" | grep -q 'still present after uninstall'; then
     check bad "uninstall reports leftover wiring"
@@ -63,7 +63,7 @@ echo "systemctl $*" >>"$STUB_LOG"
 case "$2" in
     is-enabled) [ -f "$STUB_STATE" ] && exit 0; exit 1 ;;
     enable) : >"$STUB_STATE"; exit 0 ;;
-    disable) rm -f "$STUB_STATE"; exit 0 ;;
+    disable) case "$*" in *--now*) rm -f "$STUB_STATE" ;; esac; exit 0 ;;
 esac
 exit 0
 STUB

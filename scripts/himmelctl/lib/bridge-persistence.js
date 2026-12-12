@@ -330,7 +330,7 @@ function uninstallLaunchAgent({ dryRun } = {}) {
   const out = spawnSync('launchctl', ['bootout', `${domain}/${LAUNCHD_LABEL}`], { encoding: 'utf8' });
   if (out.status === 0) {
     done.push(actions[0]);
-  } else if (loaded) {
+  } else if (loaded || !/could not find|no such process|not found/i.test(out.stderr || '')) {
     return { ok: false, actions: [], detail: `launchctl bootout ${domain}/${LAUNCHD_LABEL} failed (rc=${out.status}): ${(out.stderr || '').trim()} — refusing to remove ${plistPath} while the job may still be running` };
   }
   if (plistThere) {

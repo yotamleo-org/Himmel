@@ -267,7 +267,8 @@ test('bridge_disable_leaves_the_flag_when_the_bootout_fails', () => {
 
 test('bridge_disable_stops_the_bridge_even_when_the_config_is_unreadable', () => {
   const s = sandbox();
-  bridgeEnable(s, [], 'darwin');
+  assert.equal(bridgeEnable(s, [], 'darwin').rc, 0);
+  assert.ok(fs.existsSync(path.join(s.agents, `${LABEL}.plist`)) && fs.existsSync(s.loaded), 'there is a running service to stop');
   fs.writeFileSync(s.config, '{ not json');
   const r = bridgeDisable(s, [], 'darwin');
   assert.equal(r.rc, 1, 'the unreadable config is reported, not hidden');
@@ -283,6 +284,14 @@ test('bridge_disable_boots_out_a_plist_launchd_would_not_confirm_as_loaded', () 
   assert.equal(r.rc, 0, r.err + r.out);
   assert.ok(s.logLines().some((l) => l.startsWith('launchctl bootout ')), 'bootout is attempted whenever a plist exists');
   assert.equal(fs.existsSync(path.join(s.agents, `${LABEL}.plist`)), false);
+});
+
+test('bridge_disable_fails_when_bootout_fails_for_a_job_print_could_not_confirm', () => {
+  const s = sandbox();
+  fs.writeFileSync(path.join(s.agents, `${LABEL}.plist`), '<plist/>');
+  const r = bridgeDisable(s, [], 'darwin', { STUB_BOOTOUT_FAIL: '1' });
+  assert.equal(r.rc, 1, 'a bootout that fails without saying "not found" is not success');
+  assert.ok(fs.existsSync(path.join(s.agents, `${LABEL}.plist`)), 'the plist stays');
 });
 
 test('bridge_disable_dry_run_changes_nothing', () => {
