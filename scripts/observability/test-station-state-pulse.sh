@@ -238,7 +238,7 @@ steps_sum="$(grep -oE 'step_run [a-z_]+ [0-9]+' "$SCRIPT" | sort -u | awk '{ if 
 # shellcheck disable=SC2016
 to_sum="$(grep -oE '"\$TO" [0-9]+' "$SCRIPT" | awk '{ s += $2 } END { print s + 0 }')"
 unit_to="$(sed -n 's/^TimeoutStartSec=//p' "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.service")"
-check "15 the budgets the script spends sum to the worst case of 2880 s" "$((steps_sum + to_sum))" 2880
+check "15 the budgets the script spends sum to the worst case of 2910 s" "$((steps_sum + to_sum))" 2910
 check "15 the service timeout covers the summed step budgets, heal and sync both" "$([ "${unit_to:-0}" -ge "$((steps_sum + to_sum))" ] && echo yes || echo no)" yes
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; bash "$SCRIPT" arm >/dev/null 2>&1; : > "$SC_FAIL_DISABLE"
@@ -408,5 +408,30 @@ contains "30 and says what is missing" "$out" "flock"
 check "30 and installs no unit" "$(find "$W/units" -type f 2>/dev/null | wc -l | tr -d ' ')" 0
 out="$(PATH="$W/noflock" bash "$SCRIPT" arm --dry-run 2>&1)"; rc=$?
 check "30 a dry run refuses too" "$rc" 2
+
+mkdir -p "$W/node/scripts/hooks"; cp "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" "$W/node/scripts/hooks/"
+run_node() { out="$(PULSE_REPO="$W/node" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"; }
+
+fresh; rm -f "$W/node/package.json"; run_node
+check "31 control: a checkout with no root package.json is healthy" "$rc" 0
+contains "31 and records it" "$(cat "$H/node_health.json" 2>/dev/null)" '"last_rc":0'
+lacks "31 and raises nothing" "$calls" "alert fail"
+fresh; : > "$W/node/package.json"; run_node
+check "31 an empty root package.json fails the run" "$rc" 1
+contains "31 and says why on stderr" "$out" "package.json is empty"
+contains "31 and calls the alert seam" "$calls" "alert fail station-pulse"
+contains "31 with the reason in the alert" "$calls" "primary node is broken"
+check "31 the alert goes out before the first other step" "$(grep -nE '^(alert fail|git )' "$PULSE_CALLS" | head -n 1 | grep -c 'alert fail')" 1
+contains "31 and the failed record keeps it" "$(cat "$H/node_health.json" 2>/dev/null)" '"last_rc":1'
+fresh; printf 'not json' > "$W/node/package.json"; run_node
+check "31 an unparsable root package.json fails the run" "$rc" 1
+contains "31 and names it" "$out" "not valid JSON"
+fresh; echo '{}' > "$W/node/package.json"; mkdir -p "$W/node/scripts"; : > "$W/node/scripts/package.json"; run_node
+check "31 a node that cannot load the hook runner fails the run" "$rc" 1
+contains "31 and names the node error" "$out" "ERR_INVALID_PACKAGE_CONFIG"
+rm -f "$W/node/scripts/package.json" "$W/node/package.json"
+fresh; run_node
+check "31 a restored checkout passes again" "$rc" 0
+contains "31 and clears the alert" "$calls" "alert clear station-pulse"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
