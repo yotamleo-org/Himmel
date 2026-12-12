@@ -214,7 +214,7 @@ write_runner() {
         printf 'echo "[fired $(date "+%%F %%T")]"\n'
         printf 'verdict="$(bash %q 2>/dev/null | tail -n 1)"\n' "$pf"
         printf 'echo "clip-relevance-cadence: bank preflight ${verdict:-<none>}"\n'
-        printf '[ "$verdict" != BANK-STALE ] || bash %q write clip-relevance 0 BANK-STALE started\n' "$root/scripts/lib/job-status.sh"
+        printf '[ "$verdict" != BANK-STALE ] || bash %q write clip-relevance 0 BANK-STALE admitted\n' "$root/scripts/lib/job-status.sh"
         printf 'case "$verdict" in PROCEED|BANK-STALE|BANK-UNKNOWN) ;; *)\n'
         printf '    echo "clip-relevance-cadence: skipped, no run this week"\n'
         printf '    bash %q skip clip-relevance-skip "${verdict:-<none>}" "$log"\n' "$root/scripts/luna/cadence-alert.sh"

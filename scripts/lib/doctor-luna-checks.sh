@@ -56,7 +56,9 @@ luna_check_clip_relevance() {
     err=$(_luna_job_field "$f" error_code); run_ts=$(_luna_job_field "$f" last_run_ts)
     case "$rc" in ''|*[!0-9]*) rc=1 ;; esac
     case "$run_ts" in ''|*[!0-9]*) run_ts=0 ;; esac
-    if [ "$status" = BANK-STALE ]; then
+    if [ "$status" = BANK-STALE ] && [ "$err" = admitted ]; then
+        emit FAIL C133-luna-clip-relevance "the clip-relevance run was admitted on a stale usage bank cache and has not finished" "tail -n 40 ~/.claude/clip-relevance-cadence/clip-relevance-cadence.log   # still running? else $fix"
+    elif [ "$status" = BANK-STALE ]; then
         emit FAIL C133-luna-clip-relevance "the weekly clip-relevance run was skipped: status BANK-STALE (the usage bank cache is stale)" "$fix"
     elif [ "$rc" != 0 ]; then
         emit FAIL C133-luna-clip-relevance "the weekly clip-relevance run exited $rc (error ${err:-none})" "tail -n 40 ~/.claude/clip-relevance-cadence/clip-relevance-cadence.log"
@@ -75,10 +77,11 @@ luna_check_clip_relevance() {
 _luna_pending_scan() {
     local vault="$1"
     [ -d "$vault/Clippings" ] || return 0
-    grep -rlE --include='*.md' '^(pending_stages:|needs_thread: *true|x_media_pending: *true|evidence_pending: *true|ig_media_pending: *true|[a-z_]+: *slides-pending-digest)' "$vault/Clippings" 2>/dev/null \
+    grep -rlE --include='*.md' '^(pending_stages: *([^[ ]|\[ *[^] ]|$)|needs_thread: *true|x_media_pending: *true|evidence_pending: *true|ig_media_pending: *true|[a-z_]+: *slides-pending-digest)' "$vault/Clippings" 2>/dev/null \
         | head -n "${HIMMEL_DOCTOR_ENRICH_MAX_FILES:-2000}" \
         | while IFS= read -r f; do
             awk -v f="$f" '
+                { sub(/\r$/, "") }
                 NR == 1 { if ($0 != "---") exit; next }
                 $0 == "---" { exit }
                 /^enrichment_state: *degraded_terminal/ { dead = 1 }
@@ -116,7 +119,7 @@ EOF_ROWS
     p95=$(printf '%s' "$ages" | grep . | _luna_pct95)
     snap="$(_luna_state_dir)/luna-enrichment-sla.json"
     cur_paths=$(printf '%s' "$paths" | sort)
-    prev_paths=$(cat "$snap.paths" 2>/dev/null)
+    prev_paths=$(jq -r '.paths[]?' "$snap" 2>/dev/null)
     prev_drain=$(jq -r '.last_drain_ts // empty' "$snap" 2>/dev/null)
     case "$prev_drain" in ''|*[!0-9]*) prev_drain=$now ;; esac
     drain_ts=$prev_drain
@@ -126,8 +129,7 @@ EOF_ROWS
         # shellcheck source=prim.sh
         # shellcheck disable=SC1091
         . "$REPO_ROOT/scripts/lib/prim.sh" 2>/dev/null
-        printf '%s\n' "$cur_paths" | atomic_write "$snap.paths" 2>/dev/null || true
-        printf '{"count": %s, "last_drain_ts": %s, "checked_ts": %s}\n' "$count" "$drain_ts" "$now" | atomic_write "$snap" 2>/dev/null || true
+        printf '%s\n' "$cur_paths" | jq -R -s --argjson c "$count" --argjson d "$drain_ts" --argjson t "$now" '{count: $c, last_drain_ts: $d, checked_ts: $t, paths: (split("\n") | map(select(. != "")))}' 2>/dev/null | atomic_write "$snap" 2>/dev/null || true
     fi
     if [ "$count" -gt 0 ] && [ "$oldest" -gt $((24 * 3600)) ]; then
         emit FAIL C134-luna-enrichment-sla "$count notes still enriching; the oldest has waited $(_luna_hours "$oldest") (limit 24h)" "bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status   # then run ~/.claude/pipeline-cadence/pipeline-harvest.sh"

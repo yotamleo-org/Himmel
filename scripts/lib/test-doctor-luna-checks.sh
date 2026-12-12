@@ -51,6 +51,8 @@ job clip-relevance "$(hours 24)" "$(hours 200)" 0 BANK-STALE skipped
 out=$(doctor C133)
 contains "3 RED control: a BANK-STALE skip must FAIL" "$out" "FAIL C133-luna-clip-relevance"
 contains "3 the FAIL prints the bank refresh command" "$out" "usage-cache-producer.sh"
+job clip-relevance "$(hours 1)" "$(hours 200)" 0 BANK-STALE admitted
+contains "3 a BANK-STALE run admitted and never finished says so, not skipped" "$(doctor C133)" "was admitted on a stale usage bank cache and has not finished"
 job clip-relevance "$(hours 24)" "$(hours 200)" 4 failed claude-rc-4
 contains "3 a non-zero exit is FAIL" "$(doctor C133)" "FAIL C133-luna-clip-relevance: the weekly clip-relevance run exited 4"
 
@@ -65,6 +67,10 @@ enrichment_state: degraded_terminal"
 contains "4 two young active notes are OK; empty stages and degraded_terminal are excluded" "$(doctor C134)" "OK   C134-luna-enrichment-sla: 2 notes"
 printf -- '---\ntitle: g\ndate_clipped: %s\n---\nthe body quotes needs_thread: true\nx_media_pending: true\n' "$(day 40)" > "$LUNA_VAULT_PATH/Clippings/g.md"
 contains "4 a flag quoted in the body, not the frontmatter, is not pending" "$(doctor C134)" "OK   C134-luna-enrichment-sla: 2 notes"
+clip i 30 "pending_stages: []"
+printf -- '---\r\ntitle: crlf\r\ndate_clipped: %s\r\nneeds_thread: true\r\n---\r\nbody\r\n' "$(day 1)" > "$LUNA_VAULT_PATH/Clippings/crlf.md"
+contains "4 a CRLF clip with a pending flag counts, an empty pending_stages does not" "$(doctor C134)" "OK   C134-luna-enrichment-sla: 3 notes"
+rm -f "$LUNA_VAULT_PATH/Clippings/crlf.md" "$LUNA_VAULT_PATH/Clippings/i.md"
 clip h 1 "pending_stages:
   - thread"
 contains "4 a block-list pending_stages counts as pending" "$(doctor C134)" "OK   C134-luna-enrichment-sla: 3 notes"
@@ -75,11 +81,11 @@ clip f 30 "needs_thread: true"
 contains "4 RED control: an active note older than 24h must FAIL" "$(doctor C134)" "FAIL C134-luna-enrichment-sla"
 rm -f "$LUNA_VAULT_PATH/Clippings/f.md"
 doctor C134 > /dev/null
-snap_json() { printf '{"count": 3, "last_drain_ts": %s, "checked_ts": %s}\n' "$((NOW - 7 * 3600))" "$((NOW - 3600))" > "$HIMMEL_STATE_DIR/luna-enrichment-sla.json"; }
+snap_json() { jq '.last_drain_ts = '"$((NOW - 7 * 3600))" "$HIMMEL_STATE_DIR/luna-enrichment-sla.json" > "$W/snap.new" && mv "$W/snap.new" "$HIMMEL_STATE_DIR/luna-enrichment-sla.json"; }
 snap_json
 contains "4 RED control: a queue with nothing drained for 7h must FAIL" "$(doctor C134)" "FAIL C134-luna-enrichment-sla: 3 notes still enriching and none drained"
 snap_json
-printf '%s\n' "$LUNA_VAULT_PATH/Clippings/ghost.md" >> "$HIMMEL_STATE_DIR/luna-enrichment-sla.json.paths"
+jq '.paths += ["'"$LUNA_VAULT_PATH"'/Clippings/ghost.md"]' "$HIMMEL_STATE_DIR/luna-enrichment-sla.json" > "$W/snap.new" && mv "$W/snap.new" "$HIMMEL_STATE_DIR/luna-enrichment-sla.json"
 lacks "4 a drained note replaced by a new arrival counts as a drain" "$(doctor C134)" "none drained"
 
 export LUNA_STATE_DIR="$W/lunastate" PMR_STATE="$W/pmr"
