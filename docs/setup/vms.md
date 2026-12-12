@@ -618,7 +618,7 @@ a Mac ships (3.9) is enough for it. A Mac guest is for Mac-only checks; a Linux 
 optional. Every guest is capped at 4 vCPU and 8 GB. Intel Macs are not supported.
 
 **How a VM is made.** A guest never runs its golden image. `up` clones the golden (`mac_tahoe`
-clones `tahoe-dev-base`) to a working VM named `himmel-<guest>`, caps it, boots it headless and
+clones `tahoe-dev-base-v2`) to a working VM named `himmel-<guest>`, caps it, boots it headless and
 waits for SSH. The golden stays untouched. `HIMMEL_TART_PREFIX` changes the `himmel-` prefix.
 
 **Snapshot and revert are clones.** tart has no snapshots, so:
@@ -645,7 +645,10 @@ handover file from your machine to the guest and starts `claude` there. It needs
 - The guest has a himmel checkout at `~/Documents/github/himmel`. If yours is somewhere else,
   pass `--cwd DIR`. With `--at TIME`, the guest's own scheduler runs the session through
   `scripts/handover/arm-resume.sh` in that checkout. On a Mac guest, keep the checkout under
-  `~/github` and pass `--cwd ~/github/himmel`, because the scheduler cannot read `~/Documents`.
+  `~/github` and pass `--cwd '~/github/himmel'`, because the scheduler cannot read `~/Documents`.
+  Keep the quotes. Without them your own shell turns `~` into your home folder on the host, and
+  that path does not exist on the guest. With them the guest expands `~` to its own home
+  folder.
 
 **Limits.** Apple's licence allows two macOS VMs running at once on one Mac. `up` refuses to
 start another VM once two are running, and it counts every running tart VM, a Linux one too, so a
@@ -657,18 +660,19 @@ exit 4 on a tart guest.
 `/opt/homebrew/bin/brew`, or run `zsh -l -c '...'` to get the login `PATH`. `tart exec` does not
 work on these images (they carry no guest agent); use SSH.
 
-**What a fresh clone has.** A clone of the dev golden has Homebrew and the Xcode command line
-tools, and nothing else from Homebrew: no `node`, `npm`, `bun`, `uv`, `gh`, `shfmt`,
-`shellcheck`, `gitleaks` or brew `bash`. It has the system `bash` 3.2, `git`, `jq` and `python3`
-3.9 that macOS ships. Install what the suites need after `up`, about a minute:
+**What a fresh clone has.** A clone of the default golden (`tahoe-dev-base-v2`) comes with
+Homebrew, the Xcode command line tools, and `node`, `npm`, `bun`, `uv`, `gh`, `shfmt`,
+`shellcheck`, `gitleaks` and brew `bash` 5.3. It also has the system `bash` 3.2, `git`, `jq` and
+`python3` 3.9 that macOS ships. Nothing needs installing after `up`. Brew `bash` comes first on
+the login `PATH`, so a plain `bash` there is 5.3. Use `/bin/bash` for a bash 3.2 check.
+
+Install the tools after `up` only if your golden is the plain `tahoe-dev-base` (Homebrew only) or
+a vanilla one. It takes about a minute. Better, build `tahoe-dev-base-v2` in step 5 below:
 
 ```bash
 ~/.himmel/vm-venv/bin/python scripts/lib/vmsdk.py mac_tahoe exec --timeout 900 -- \
   "zsh -l -c 'brew install node bash shfmt shellcheck gitleaks gh uv bun'"
 ```
-
-Brew `bash` goes first on the login `PATH`, so a plain `bash` is then 5.x; use `/bin/bash` for a
-bash 3.2 check. Snapshot the guest after this step if every run needs the tools.
 
 **One-time setup: the golden image.**
 
@@ -701,7 +705,7 @@ bash 3.2 check. Snapshot the guest after this step if every run needs the tools.
    ```
    Wait until `tart list` shows `tahoe-vanilla` as `stopped`. If it still shows `running` after a
    minute, run `tart stop tahoe-vanilla`.
-4. For the dev golden, `tart clone tahoe-vanilla tahoe-dev-base` (it inherits the key), boot it
+4. For the Homebrew golden, `tart clone tahoe-vanilla tahoe-dev-base` (it inherits the key), boot it
    with `tart run --no-graphics tahoe-dev-base &`, SSH in as `admin` with that key, and install
    Homebrew non-interactively. The Homebrew installer installs the Xcode command line tools
    itself, so no separate `xcode-select --install` is needed; it takes a couple of minutes.
@@ -717,6 +721,15 @@ bash 3.2 check. Snapshot the guest after this step if every run needs the tools.
    Then shut the guest down from inside it: `sync; sudo shutdown -h now`. Wait until `tart list`
    shows `tahoe-dev-base` as `stopped`. If it still shows `running` after a minute, run
    `tart stop tahoe-dev-base`. Do not use the golden before it has stopped.
+5. For the default golden, `tart clone tahoe-dev-base tahoe-dev-base-v2`, boot it with
+   `tart run --no-graphics tahoe-dev-base-v2 &`, and install the test tools from the host:
+   ```bash
+   ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip --wait 120 tahoe-dev-base-v2)" \
+     "zsh -l -c 'brew install node bash shfmt shellcheck gitleaks gh uv bun'"
+   ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip tahoe-dev-base-v2)" 'sync; sudo shutdown -h now'
+   ```
+   Wait until `tart list` shows `tahoe-dev-base-v2` as `stopped`. If it still shows `running`
+   after a minute, run `tart stop tahoe-dev-base-v2`. Do not use the golden before it has stopped.
 
 `vmsdk.py` logs in as `admin` with `~/.ssh/tart_vm_ed25519` (`HIMMEL_TART_KEY` points
 elsewhere). Once you have turned off password login, the `admin` password no longer works over
