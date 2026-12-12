@@ -71,7 +71,11 @@ rh_cleanup() {
     if [ -n "$VM" ] && [ "${RH_UP:-0}" = 1 ]; then
         mux_reset
         vbox_py 'vbox.power_off(sys.argv[1], graceful=False)' "$VM" >/dev/null 2>&1
-        vm_restore "$BASE_SNAPSHOT" >/dev/null 2>&1 || { rh_say "WARNING: restoring $VM to $BASE_SNAPSHOT failed; the next run restores it before use"; [ "$rc" -ne 0 ] || rc=4; }
+        if ! vm_restore "$BASE_SNAPSHOT" >/dev/null 2>&1; then
+            rh_say "WARNING: restoring $VM to $BASE_SNAPSHOT failed: no record is kept for a run that could not reset its clone"
+            rh_ctl record --stage "$RH_STAGE" --clear
+            [ "$rc" -ne 0 ] || rc=4
+        fi
     fi
     [ "${RH_ACQUIRED:-0}" != 1 ] || be_release
     [ -z "$RH_WORK" ] || rm -rf "$RH_WORK"
@@ -127,9 +131,9 @@ rh_remove_standins() {
         scope="${e%%:*}"
         unit="${e#*:}"
         if [ "$scope" = user ]; then
-            vexec "systemctl --user stop $unit; rm -f \"\$HOME/.config/systemd/user/$unit\" && systemctl --user daemon-reload" >/dev/null 2>&1 || bad=1
+            vexec "s=0; systemctl --user stop $unit || s=1; rm -f \"\$HOME/.config/systemd/user/$unit\" && systemctl --user daemon-reload && [ \"\$s\" = 0 ]" >/dev/null 2>&1 || bad=1
         else
-            vexec "sudo systemctl stop $unit; sudo rm -f /etc/systemd/system/$unit && sudo systemctl daemon-reload" >/dev/null 2>&1 || bad=1
+            vexec "s=0; sudo systemctl stop $unit || s=1; sudo rm -f /etc/systemd/system/$unit && sudo systemctl daemon-reload && [ \"\$s\" = 0 ]" >/dev/null 2>&1 || bad=1
         fi
     done
     RH_STANDINS=()
@@ -141,28 +145,36 @@ rh_fault() {
     case "$kind" in
         leftover)
             # shellcheck disable=SC2016
-            vexec 'mkdir -p "$HOME/.config/systemd/user.control/himmel-rehearse-fault.d" && printf "[Service]\nMemoryHigh=1G\n" >"$HOME/.config/systemd/user.control/himmel-rehearse-fault.d/50-MemoryHigh.conf"'
+            vexec 'mkdir -p "$HOME/.config/systemd/user.control/himmel-rehearse-fault.d" && printf "[Service]\nMemoryHigh=1G\n" >"$HOME/.config/systemd/user.control/himmel-rehearse-fault.d/50-MemoryHigh.conf"' && RH_FAULT_APPLIED=1
             ;;
         value)
             unit="$(rh_plan_field '.steps[0].units[0]')"
             prop="$(rh_plan_field ".steps[0].props[\"$unit\"] | keys[0]")"
             scope="$(rh_plan_field '.steps[0].scope')"
-            vexec "$(if [ "$scope" = user ]; then echo 'systemctl --user'; else echo 'sudo systemctl'; fi) set-property --runtime $unit $prop=7M"
+            vexec "$(if [ "$scope" = user ]; then echo 'systemctl --user'; else echo 'sudo systemctl'; fi) set-property --runtime $unit $prop=7M" && RH_FAULT_APPLIED=1
             ;;
         template)
-            jq --arg s "$STAGE" '.templates[$s].steps[0].units += ["himmel-edited.slice"]' "$RH_SRC" >"$RH_SRC.tmp" && mv "$RH_SRC.tmp" "$RH_SRC"
+            jq --arg s "$STAGE" '.templates[$s].steps[0].units += ["himmel-edited.slice"]' "$RH_SRC" >"$RH_SRC.tmp" && mv "$RH_SRC.tmp" "$RH_SRC" && RH_FAULT_APPLIED=1
             ;;
     esac
 }
 
 rh_pass() {
     local pass="$1" nsteps i op rc=0 faulted=0
+    local -a applied=()
     nsteps="$(jq '.steps | length' "$RH_WORK/plan.json")"
     for ((i = 0; i < nsteps; i++)); do
         op="$(rh_plan_field ".steps[$i].op")"
         rh_show_to "$RH_WORK/show.txt" "$i" || return 4
         HIMMEL_CGROUP_VALUES="$RH_SNAP" rh_ctl capture --stage "$STAGE" --step "$op" --profile vm --uid "$GUEST_UID" --show-from "$RH_WORK/show.txt" >/dev/null || return 4
-        vexec "$(rh_plan_field ".steps[$i].forward | join(\" && \")")" || { rh_say "FAIL pass $pass $op: forward commands failed"; FORWARD_OK=false; rc=1; }
+        if vexec "$(rh_plan_field ".steps[$i].forward | join(\" && \")")"; then
+            applied[i]=1
+        else
+            rh_say "FAIL pass $pass $op: forward commands failed"
+            FORWARD_OK=false
+            rc=1
+            continue
+        fi
         rh_show_to "$RH_WORK/show.txt" "$i" || return 4
         if ! HIMMEL_CGROUP_VALUES="$RH_SNAP" rh_ctl check --stage "$STAGE" --step "$op" --profile vm --uid "$GUEST_UID" --show-from "$RH_WORK/show.txt"; then
             rh_say "FAIL pass $pass $op: forward check"
@@ -172,6 +184,7 @@ rh_pass() {
     done
     for ((i = nsteps - 1; i >= 0; i--)); do
         op="$(rh_plan_field ".steps[$i].op")"
+        [ "${applied[$i]:-0}" = 1 ] || { rh_say "pass $pass $op: forward did not run, so its rollback is skipped"; continue; }
         vexec "$(rh_plan_field ".steps[$i].rollback | join(\" && \")")" || { rh_say "FAIL pass $pass $op: rollback commands failed"; ROLLBACK_OK=false; rc=1; }
         if [ "$pass" = 1 ] && [ "$i" -eq 0 ] && [ "$faulted" = 0 ] && { [ "$FAULT" = value ]; }; then rh_fault value; faulted=1; fi
         rh_show_to "$RH_WORK/show.txt" "$i" || return 4
@@ -215,6 +228,8 @@ rehearse_run() {
     RH_STANDINS=()
     RH_LEFTOVER_SEEN=0
     RH_RECORD_REFUSED=0
+    RH_FAULT_APPLIED=0
+    RH_STAGE="$STAGE"
     RH_ACQUIRED=0
     RH_UP=0
     trap rh_cleanup EXIT
@@ -265,7 +280,7 @@ rehearse_run() {
     if [ -s "$RH_WORK/leftover.sorted" ]; then rh_say "leftover files after rollback: $(tr '\n' ' ' <"$RH_WORK/leftover.sorted")"; RH_LEFTOVER_SEEN=1; rc=1; fi
     if [ "$rc" -eq 0 ]; then
         rh_ctl record --stage "$STAGE" --vm "$VM" --shape-sha "$start_sha" --systemd-version "$(grep '^systemd_version=' "$RH_WORK/probe.txt" | cut -d= -f2-)" \
-            --forward-ok "$FORWARD_OK" --rollback-ok "$ROLLBACK_OK" --leftover-file "$RH_WORK/leftover.sorted" --probe-file "$RH_WORK/probe.txt" || { RH_RECORD_REFUSED=1; rc=1; }
+            --forward-ok "$FORWARD_OK" --rollback-ok "$ROLLBACK_OK" --leftover-file "$RH_WORK/leftover.sorted" --probe-file "$RH_WORK/probe.txt" 2>"$RH_WORK/record.err" || { cat "$RH_WORK/record.err" >&2; ! grep -q 'shape changed' "$RH_WORK/record.err" || RH_RECORD_REFUSED=1; rc=1; }
     fi
     return "$rc"
 }
@@ -305,6 +320,7 @@ rehearse_main() {
 }
 
 rh_fault_seen() {
+    [ "$RH_FAULT_APPLIED" = 1 ] || return 1
     case "$FAULT" in
         leftover) [ "$RH_LEFTOVER_SEEN" = 1 ] ;;
         value) [ "$ROLLBACK_OK" = false ] ;;

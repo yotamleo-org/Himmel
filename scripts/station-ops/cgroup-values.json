@@ -3,9 +3,10 @@
     "algorithm": "sha256",
     "covers": [
       "the stage template",
-      "profiles.vm.values and profiles.station.values for the ops of that template"
+      "profiles.vm.values and profiles.station.values for the ops of that template",
+      "profiles.station.uid"
     ],
-    "rule": "sha256 hex of the canonical JSON (object keys sorted at every depth, arrays in order, no whitespace) of {stage, template, vm, station}; vm and station hold each profile's values for the template's ops only"
+    "rule": "sha256 hex of the canonical JSON (object keys sorted at every depth, arrays in order, no whitespace) of {stage, template, vm, station, station_uid}; vm and station hold each profile's values for the template's ops only"
   },
   "profiles": {
     "vm": {

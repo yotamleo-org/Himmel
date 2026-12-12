@@ -98,18 +98,19 @@ function planStep(step, profile, uid) {
   const rollback = [];
   let files = [];
   if (step.kind === 'set-property') {
+    const sets = [];
     for (const u of units) {
       if (!props[u]) throw new Error(`profile has no values for ${step.op} ${u}`);
-      forward.push(sc(`set-property ${u} ${Object.entries(props[u]).map(([k, v]) => `${k}=${v}`).join(' ')}`));
+      sets.push(sc(`set-property ${u} ${Object.entries(props[u]).map(([k, v]) => `${k}=${v}`).join(' ')}`));
       for (const k of Object.keys(props[u])) files.push(`${ctlDir}/${u}.d/50-${k}.conf`);
     }
-    forward.unshift(files.map((f) => `test ! -e ${f}`).join(' && '));
+    forward.push(files.map((f) => `test ! -e ${f}`).concat(sets).join(' && '));
     rollback.push(`${sudo}rm ${files.join(' ')}`, sc('daemon-reload'));
   } else if (step.kind === 'dropin') {
     const d = step.dropin;
     if (!d || /['%]/.test(d.content)) throw new Error(`${step.op}: dropin content must be set and free of ' and %`);
     files = [d.path];
-    forward.push(`test ! -e ${d.path}`, `printf '${d.content.replace(/\n/g, '\\n')}' | ${sudo}install -D -m 0644 /dev/stdin ${d.path}`, sc('daemon-reload'));
+    forward.push(`test ! -e ${d.path} && printf '${d.content.replace(/\n/g, '\\n')}' | ${sudo}install -D -m 0644 /dev/stdin ${d.path}`, sc('daemon-reload'));
     rollback.push(`${sudo}rm ${d.path}`, sc('daemon-reload'));
   } else {
     throw new Error(`${step.op}: unknown kind ${step.kind}`);
@@ -201,9 +202,12 @@ function capture(stage, step, o) {
   }
   const units = {};
   for (const u of s.units) {
-    const want = stepProps(s).concat(u.endsWith('.service') ? SERVICE_PROPS : []);
+    const want = Object.keys(s.props[u] || {}).concat(u.endsWith('.service') ? SERVICE_PROPS : []);
     units[u] = {};
-    for (const k of want) if (live[u] && live[u][k] !== undefined) units[u][k] = live[u][k];
+    for (const k of want) {
+      if (live[u][k] === undefined) throw new Error(`REFUSED: the show output has no ${k} for ${u}`);
+      units[u][k] = live[u][k];
+    }
   }
   const file = capturePath(stage, step, o.env);
   fs.mkdirSync(path.dirname(file), { recursive: true });

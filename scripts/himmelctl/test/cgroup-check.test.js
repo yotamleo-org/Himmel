@@ -176,3 +176,11 @@ test('capture_refuses_a_show_output_that_lacks_a_unit_of_the_step', () => {
   assert.match(r.err, /REFUSED: the show output has no block for user\.slice/);
   assert.equal(fs.existsSync(path.join(h.dir, 'captures')), false, 'nothing was captured');
 });
+
+test('capture_refuses_a_show_output_that_has_the_Id_but_not_the_properties', () => {
+  const h = home();
+  const idOnly = 'Id=user.slice\n\nId=user-1000.slice\n\nId=user@1000.service\n';
+  const r = ctl(h, ['capture', '--stage', '1a', '--step', 'OP-1'], idOnly);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /REFUSED: the show output has no MemoryLow for user\.slice/);
+});

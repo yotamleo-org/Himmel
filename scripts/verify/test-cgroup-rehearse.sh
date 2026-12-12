@@ -160,7 +160,10 @@ load_vm_clone() { ev load; }
 vm_conn() { :; }
 mux_reset() { :; }
 vbox_py() { ev poweroff; }
-vm_restore() { ev "restore $1"; }
+vm_restore() {
+    ev "restore $1"
+    [ "${STUB_RESTORE_FAIL:-0}" != 1 ] || [ "$(grep -c '^restore' "$TEST_EVENTS")" -lt 2 ]
+}
 vm_boot() { ev boot; }
 be_acquire() { ev acquire; BE="$1"; VM="${STUB_VM:-himmel-ar-1}"; return "${STUB_ACQUIRE_RC:-0}"; }
 be_release() { ev release; LEASED=0; }
@@ -283,11 +286,12 @@ run_harness --selftest --fault value
 check "the value fault is detected: exit 0, no record" test "$RC" -eq 0
 check "the value fault leaves no record" no_record selftest
 
+VALUES_BEFORE="$(cksum <"$REPO_ROOT/scripts/station-ops/cgroup-values.json")"
 run_harness --selftest --fault template
 check "the template fault is detected: exit 0, no record" test "$RC" -eq 0
 check "the template fault leaves no record" no_record selftest
 check "the template fault is caught by the shape check" out_has 'shape'
-check "the repo values file is untouched by the template fault" git -C "$REPO_ROOT" diff --quiet -- scripts/station-ops/cgroup-values.json
+check "the repo values file is untouched by the template fault" test "$VALUES_BEFORE" = "$(cksum <"$REPO_ROOT/scripts/station-ops/cgroup-values.json")"
 
 run_harness --selftest --fault bogus
 check "an unknown fault is a usage error" test "$RC" -eq 2
@@ -300,7 +304,11 @@ mkdir -p "$TMP/marker" && echo "himmel-rehearsal guest" >"$TMP/marker/guest"
 check "the pressure guard passes with the marker" env HIMMEL_REHEARSE_MARKER="$TMP/marker/guest" bash "$HARNESS" --pressure-guard
 
 mkdir -p "$TMP/junk" && echo "stale" >"$TMP/junk/guest"
-check "the pressure guard refuses a marker that is not the harness's" bash -c '! HIMMEL_REHEARSE_MARKER="$1" bash "$2" --pressure-guard' _ "$TMP/junk/guest" "$HARNESS"
+check "the junk marker exists" test -s "$TMP/junk/guest"
+JUNK_OUT="$(HIMMEL_REHEARSE_MARKER="$TMP/junk/guest" bash "$HARNESS" --pressure-guard 2>&1)"
+JUNK_RC=$?
+check "the pressure guard refuses a marker that is not the harness's" test "$JUNK_RC" -eq 1
+check "the refusal names the marker" grep -q "REFUSED: no guest marker $TMP/junk/guest" <<<"$JUNK_OUT"
 
 FAKE_STICKY=1 run_harness --selftest --fault template
 check "an unrelated failure is not read as the fault being caught" test "$RC" -eq 1
@@ -313,6 +321,12 @@ check "--vm without a value takes no lease" events_are ""
 PREPLANT=1 run_harness --stage 1a
 check "an override file already on the clone stops the forward step" test "$RC" -eq 1
 check "an existing override gives no record" no_record 1a
+check "the existing override is left as it was, never rolled back" grep -q 'MemoryLow=3G' "$FAKE/etc/systemd/system.control/user.slice.d/50-MemoryLow.conf"
+
+STUB_RESTORE_FAIL=1 run_harness --stage 1a
+check "a failed final restore exits 4" test "$RC" -eq 4
+check "a failed final restore leaves no record" no_record 1a
+check "a failed final restore still releases the lease" events_are "acquire,restore suite-ready-v4,restore suite-ready-v4,release,"
 
 FAKE_OS_ID=ubuntu run_harness --stage 2
 check "stage 2 refuses a non-Arch member" test "$RC" -eq 1
