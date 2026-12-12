@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # crontab-locked-rmw.sh — one locked read-modify-write of the user crontab.
 #
-# Usage: crontab_locked_rmw <crontab-bin> <edit-fn>; the edit function prints the new table on stdout, and a nonzero return writes nothing.
+# Usage: crontab_locked_rmw <crontab-bin> <edit-fn>; the edit function reads the table from $CRON_TAB, prints the new table on stdout, and a nonzero return writes nothing.
 
 # shellcheck source=prim.sh
 . "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/prim.sh" || return 1

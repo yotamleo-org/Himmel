@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # preflight-adopter.sh — shared adopter preflight checks.
 #
-# Sourced by scripts/adopt.sh and scripts/preflight-adopter.sh; each check warns on stderr and returns 1, the caller sets severity.
+# Sourced by scripts/adopt.sh and scripts/preflight-adopter.sh; each check returns 0 when clean, or warns on stderr and returns 1, and the caller sets severity.
 
 preflight_warn() {
   printf 'WARN: %s\n' "$*" >&2
