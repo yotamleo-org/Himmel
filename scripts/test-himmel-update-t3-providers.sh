@@ -64,14 +64,15 @@ chmod +x "$RESOLVER"
 cp "$RESOLVER" "$CLONE/scripts/lanes/profile-settings.sh"
 jq '.profiles = {"alpha": {}, "beta": {}}' "$src_scripts/lanes/plugin-profiles.json" > "$CLONE/scripts/lanes/plugin-profiles.json" || exit 1
 
-AGY_STUB="$TMP/agy-empty-list.sh"
-cat > "$AGY_STUB" <<'STUB'
+EMPTY_PROFILES="$TMP/empty-list.sh"
+cat > "$EMPTY_PROFILES" <<'STUB'
 #!/bin/sh
 [ "$1" = --list ] && exit 0
 exit 2
 STUB
-chmod +x "$AGY_STUB"
-export T3_PI_AGY_PROFILES="$AGY_STUB"
+chmod +x "$EMPTY_PROFILES"
+export T3_PI_AGY_PROFILES="$EMPTY_PROFILES"
+export T3_PI_CODEX_PROFILES="$EMPTY_PROFILES"
 
 T3S="$HOME/.t3/userdata/settings.json"
 seed() {
