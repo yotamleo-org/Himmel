@@ -256,6 +256,7 @@ out=$(run_cron arm --every-hours 2 --time 04:10 --dry-run)
 assert_contains "even anchor hour starts the list at 0" "10 0-23/2 * * *" "$out"
 
 echo "TEST: the 2-hourly runner is incremental except at the anchor hour"
+assert_contains "runner writes the qmd-reindex job status" "job-status.sh write qmd-reindex 0 ok" "$out"
 assert_contains "runner passes --no-cleanup off the anchor hour" "--no-cleanup" "$out"
 # shellcheck disable=SC2016  # the runner text is matched literally
 assert_contains "runner compares the hour to the anchor" '"$(date +%H)" = 04' "$out"

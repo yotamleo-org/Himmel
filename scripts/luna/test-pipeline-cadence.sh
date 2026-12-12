@@ -367,6 +367,10 @@ health_sh=$(cat "$CRON_DIR/pipeline-health.sh" 2>/dev/null || echo MISSING)
 # shellcheck disable=SC1091
 . "$(dirname "$0")/../lib/cadence-format.sh"
 FMT="$CADENCE_RUNNER_FORMAT_VERSION"
+assert_contains "harvest runner writes the ok status through job-status.sh" "job-status.sh write pipeline-harvest 0 ok" "$harvest_sh"
+assert_contains "harvest runner writes the failed status with its error code" "write pipeline-harvest \"\$_jrc\" failed \"\$_fail\"" "$harvest_sh"
+assert_contains "harvest runner records a bank skip as skipped bank-at-threshold" "write pipeline-harvest 0 skipped bank-at-threshold" "$harvest_sh"
+assert_contains "synth runner records a no-new-input skip" "write pipeline-synthesize 0 skipped no-new-input" "$synth_sh"
 assert_contains "fetch-health runner stamps the format version" "# himmel-cadence-runner-format: $FMT" "$fetch_health_sh"
 assert_contains "fetch-health runner invokes the plain probe script" "fetch-health.py" "$fetch_health_sh"
 assert_not_contains "fetch-health runner invokes no claude" "claude --model" "$fetch_health_sh"

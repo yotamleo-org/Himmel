@@ -53,6 +53,7 @@ export CLIP_RELEVANCE_SEND_CMD="$STUB/send" CLIP_RELEVANCE_TODAY=2026-11-20 CLIP
 export CLIP_RELEVANCE_ROOT="$REPO" CLIP_RELEVANCE_CLAUDE="$STUB/claude" JIRA_PROJECT_KEY=HIMMEL
 export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$STUB/send" CADENCE_ALERT_SEND_FAILED_MARK="$TMP/alert-send-failed"
 export CADENCE_ALERT_STREAK_DIR="$TMP/skip-streak"
+export HIMMEL_JOBS_DIR="$TMP/jobs"
 RUNNER="$TMP/runner/clip-relevance-cadence.sh"
 sort_lines() { python3 -I -c 'import sys; print("\n".join(sorted(sys.stdin.read().splitlines())))'; }
 allowed_in_runner() { sed -n 's/.*--allowedTools //p' "$1" | sed 's/ < \/dev\/null.*$//' | python3 -I -c 'import shlex,sys; print("\n".join(sorted(shlex.split(sys.stdin.read()))))'; }
@@ -152,6 +153,10 @@ for v in PROCEED BANK-STALE BANK-UNKNOWN; do
     reset_run; rm -rf "$TMP/skip-streak"; skip_fire "$v"
     check "verdict '$v' runs claude and writes no skip alert row" '[ -f "$TMP/claude.calls" ] && [ "$(skip_rows)" = 0 ]'
 done
+reset_run; rm -rf "$TMP/skip-streak" "$HIMMEL_JOBS_DIR"; skip_fire SKIPPED-BANK
+check "a skipped run writes status SKIPPED-BANK with exit 0 to the job file" 'grep -q "\"status\": \"SKIPPED-BANK\"" "$HIMMEL_JOBS_DIR/clip-relevance.json" && grep -q "\"exit_code\": 0" "$HIMMEL_JOBS_DIR/clip-relevance.json"'
+reset_run; rm -rf "$TMP/skip-streak" "$HIMMEL_JOBS_DIR"; skip_fire BANK-STALE
+check "a BANK-STALE verdict records BANK-STALE before the run, so a run that dies leaves it for doctor" 'grep -q "BANK-STALE" "$TMP/runner/clip-relevance-cadence.log" && [ -f "$HIMMEL_JOBS_DIR/clip-relevance.json" ]'
 for v in SKIPPED-BANK SKIPPED-FLEET ""; do
     reset_run; rm -rf "$TMP/skip-streak"; skip_fire "$v"; rc=$?
     check "verdict '${v:-<empty>}': rc 0, claude never called, one skip alert row, nothing sent to the chief" \
@@ -442,6 +447,7 @@ check "it ends every run with a note and marks a candidate it could not check un
 check "it says a candidate must come from at least one clip, and an empty week writes nothing new at once" \
     'grep -qi "must come from at least one clip" "$RB" && grep -q "clips: 0 shown" "$RB" && grep -q "Nothing new this week" "$RB"'
 
+check "the runs above left a clip-relevance job status file in the jobs dir" 'grep -q "\"status\": \"" "$HIMMEL_JOBS_DIR/clip-relevance.json"'
 check "no skip-streak state lands under the home directory" '[ -z "$(find "$HOME/.himmel" -type f 2>/dev/null)" ]'
 
 echo "test-clip-relevance-cadence: $PASS passed, $FAIL failed"

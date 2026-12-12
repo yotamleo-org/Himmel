@@ -113,6 +113,8 @@ SYNTH_GATE="$HIMMEL_ROOT/scripts/luna/synth-input-check.sh"
 
 CADENCE_ALERT="$HIMMEL_ROOT/scripts/luna/cadence-alert.sh"
 
+JOB_STATUS="$HIMMEL_ROOT/scripts/lib/job-status.sh"
+
 TRIAGE_TOOLS="${PIPELINE_TRIAGE_TOOLS_DIR:-$HIMMEL_ROOT/marketplace/plugins/obsidian-triage/tools}"
 
 WORKER_SESSION_SKIPPED_MARKER="PIPELINE-WORKER-SKIPPED"
@@ -660,6 +662,7 @@ emit_runner() {
         printf '        echo "[%s no-new-input]"\n' "$WORKER_SESSION_SKIPPED_MARKER"
         printf '        _sid=$(%s --append-start %s "" "" claude %s %s "$log" "$$" 2>/dev/null) || _sid=\n' "$q_flow_lib" "$q_flow" "$q_model" "$q_task"
         printf '        test "$_sid" != "" && %s --append-end %s "$_sid" "" 0 skipped 0 no-new-input >/dev/null 2>&1 || true\n' "$q_flow_lib" "$q_flow"
+        printf '        bash %q write %s 0 skipped no-new-input || true\n' "$JOB_STATUS" "$q_flow"
         if [ "$flow" = pipeline-synthesize ]; then printf '        _nightly_writers\n'; fi
         emit_day_note_refresh "$q_timeline" "$q_vault" '        '
         printf '        exit 0\n'
@@ -674,6 +677,7 @@ emit_runner() {
         fi
         printf '        _sid=$(%s --append-start %s "" "" claude %s %s "$log" "$$" 2>/dev/null) || _sid=\n' "$q_flow_lib" "$q_flow" "$q_model" "$q_task"
         printf '        test "$_sid" != "" && %s --append-end %s "$_sid" "" 0 skipped 0 bank-at-threshold >/dev/null 2>&1 || true\n' "$q_flow_lib" "$q_flow"
+        printf '        bash %q write %s 0 skipped bank-at-threshold || true\n' "$JOB_STATUS" "$q_flow"
         if [ "$flow" = pipeline-synthesize ]; then printf '        _nightly_writers\n'; fi
         emit_day_note_refresh "$q_timeline" "$q_vault" '        '
         printf '        exit 0\n'
@@ -702,6 +706,7 @@ emit_runner() {
     printf '    if [ "$_rc" != 0 ]; then _fail="rc-$_rc"; echo "[%s rc=$_rc]"\n' "$WORKER_SESSION_FAILED_MARKER"
     printf '    elif [ "$_flow_outcome" != complete ]; then _fail=no-completion-marker; echo "[%s no-completion-marker]"\n' "$WORKER_SESSION_FAILED_MARKER"
     printf '    else _fail=; fi\n'
+    printf '    if [ "$_fail" = "" ]; then bash %q write %s 0 ok || true; else _jrc=$_rc; [ "$_jrc" != 0 ] || _jrc=3; bash %q write %s "$_jrc" failed "$_fail" || true; fi\n' "$JOB_STATUS" "$q_flow" "$JOB_STATUS" "$q_flow"
     if [ -n "$q_alert_lib" ]; then
         printf '    if [ "$_fail" != "" ]; then %s fail %s "$_fail" "$log" || true; else %s clear %s || true; fi\n' "$q_alert_lib" "$q_flow" "$q_alert_lib" "$q_flow"
         if [ "$flow" = pipeline-harvest ]; then
