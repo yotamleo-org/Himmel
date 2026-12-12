@@ -454,7 +454,7 @@ if [ "$rc" -eq 0 ] && ! grep -q '^SCP .* -r ' "$WORK/stub.log" && grep -qE '^SSH
 else
   fail_case "T7f no-rsync fallback failed or still unfiltered (rc=$rc): $(grep -E '^(SCP|SSH .*tar)' "$WORK/stub.log")"
 fi
-STAGE_NEED="scripts docs/setup/settings-template.json docs/setup/user-scope-claude-md-template.md marketplace/plugins/claude-hud/config/himmel-config.json"
+STAGE_NEED="scripts docs/setup/settings-template.json docs/setup/user-scope-claude-md-template.md marketplace/plugins/claude-hud/config/himmel-config.json .gitignore"
 rc=$(run_caller scripts/test-install-symmetry-vm.sh "")
 rs_miss=""; for p in $STAGE_NEED; do grep -qF "/./$p" <<< "$(grep '^RSYNC' "$WORK/stub.log")" || rs_miss="$rs_miss $p"; done
 if [ "$rc" -eq 0 ] && [ -z "$rs_miss" ] && grep -qE '^RSYNC -[a-z]*R' "$WORK/stub.log"; then
