@@ -1,0 +1,298 @@
+#!/usr/bin/env bash
+# standalone-cli: operator — rehearse a cgroup stage and its rollback on a leased pool clone before any station step
+# cgroup-rehearse.sh - leases a pool clone through t3-lifecycle-vm.sh (never picks a VM itself), runs one stage template forward, back, forward, back with the vm profile, compares every step with himmelctl cgroup check, and writes ~/.himmel/state/cgroup-rehearsal/stage-<n>.json only when every check held and no file was left behind.
+# Usage: cgroup-rehearse.sh --stage <1a|1b|2|3|1a-suite> | --selftest [--vm NAME] [--fault leftover|value|template] | --pressure-guard | Exit: 0 record written (with --fault: the fault was caught and no record written); 1 a check failed, no record; 2 usage; 3 no pool member or a target that is not a leased pool member; 4 setup failed. Sudo runs only inside the clone, through vexec.
+set -uo pipefail
+
+rh_marker() { printf '%s' "${HIMMEL_REHEARSE_MARKER:-/var/lib/himmel-rehearsal/guest}"; }
+
+pressure_guard() {
+    local m
+    m="$(rh_marker)"
+    [ -s "$m" ] || { printf 'REFUSED: no guest marker %s: a pressure script allocates only on a leased rehearsal clone\n' "$m" >&2; return 1; }
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = --pressure-guard ]; then pressure_guard; exit $?; fi
+
+RH_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=t3-lifecycle-vm.sh
+. "$RH_HERE/t3-lifecycle-vm.sh"
+
+RH_WORK=""
+RH_DEFAULT_VALUES="$REPO_ROOT/scripts/station-ops/cgroup-values.json"
+
+rh_say() { printf 'cgroup-rehearse: %s\n' "$*" >&2; }
+rh_ctl() { node "$REPO_ROOT/scripts/himmelctl/bin.js" cgroup "$@"; }
+
+rh_scan_script() {
+    cat <<'EOF'
+{ find "$HOME/.config/systemd/user" "$HOME/.config/systemd/user.control" /etc/systemd/system.control -type f 2>/dev/null
+  find /etc/systemd/system -mindepth 2 -path '*.d/*' -type f 2>/dev/null; } | sort -u
+EOF
+}
+
+rh_probe_script() {
+    cat <<'EOF'
+uid="$(id -u)"
+echo "systemd_full=$(systemctl --version | head -n 1)"
+echo "systemd_version=$(systemctl --version | sed -n '1s/^systemd \([0-9][0-9]*\).*/\1/p')"
+echo "kernel=$(uname -r)"
+echo "os_id=$(. /etc/os-release && echo "$ID")"
+echo "cgroup2_options=$(findmnt -no OPTIONS /sys/fs/cgroup 2>/dev/null || echo unknown)"
+echo "user_delegation=$(cat "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers" 2>/dev/null || echo unknown)"
+echo "linger=$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || echo unknown)"
+if [ -S "${XDG_RUNTIME_DIR:-/run/user/$uid}/bus" ]; then echo "user_bus=yes"; else echo "user_bus=no"; fi
+systemd-run --user --quiet --scope --unit=himmel-rehearse-scope -p BindsTo=basic.target -p OOMPolicy=continue -p TimeoutStopSec=5s -p MemorySwapMax=64M sleep 30 >/dev/null 2>&1 &
+sleep 2
+for p in BindsTo OOMPolicy TimeoutStopSec MemorySwapMax; do
+    echo "scope_$p=$(systemctl --user show himmel-rehearse-scope.scope -p "$p" --value 2>/dev/null)"
+done
+systemctl --user stop himmel-rehearse-scope.scope >/dev/null 2>&1
+wait
+if [ "$(systemctl show cronie.service -p LoadState --value 2>/dev/null)" = loaded ]; then
+    for p in OOMPolicy Restart RestartUSec KillMode DropInPaths; do
+        echo "cronie_$p=$(systemctl show cronie.service -p "$p" --value)"
+    done
+fi
+true
+EOF
+}
+
+rh_plan_field() { jq -r "$1" "$RH_WORK/plan.json"; }
+
+rh_cleanup() {
+    local rc=$?
+    if [ -n "$VM" ] && [ "${RH_UP:-0}" = 1 ]; then
+        mux_reset
+        vbox_py 'vbox.power_off(sys.argv[1], graceful=False)' "$VM" >/dev/null 2>&1
+        vm_restore "$BASE_SNAPSHOT" >/dev/null 2>&1
+    fi
+    [ "${RH_ACQUIRED:-0}" != 1 ] || be_release
+    [ -z "$RH_WORK" ] || rm -rf "$RH_WORK"
+    return "$rc"
+}
+
+rh_bring_up() {
+    load_vm_clone || return 4
+    CLONE_NAME="$VM"
+    export CLONE_NAME
+    vm_conn
+    # shellcheck disable=SC2034
+    LEASED=1
+    RH_UP=1
+    lx_up "$BASE_SNAPSHOT" || return 4
+    lease take "$VM" >/dev/null || return 3
+}
+
+rh_in_pool() { grep -qx "$1" <<<"$(pool_names)"; }
+
+rh_assert_pool_member() {
+    rh_in_pool "$VM" && return 0
+    rh_say "REFUSED: $VM is not a pool member (himmel-ar-N or a declared Arch pool VM): the harness runs only on a leased pool clone"
+    return 3
+}
+
+rh_show_to() {
+    local out="$1" i="$2"
+    vexec "$(jq -r ".steps[$i].show" "$RH_WORK/plan.json")" >"$out" 2>/dev/null
+}
+
+rh_install_standins() {
+    local n i unit scope body
+    n="$(jq '.standins | length' "$RH_WORK/plan.json")"
+    for ((i = 0; i < n; i++)); do
+        unit="$(rh_plan_field ".standins[$i].unit")"
+        scope="$(rh_plan_field ".standins[$i].scope")"
+        if [ "$scope" = user ]; then
+            vexec "systemctl --user cat $unit >/dev/null 2>&1" && continue
+            body="mkdir -p \"\$HOME/.config/systemd/user\" && printf '[Service]\\nExecStart=/bin/sleep infinity\\n' >\"\$HOME/.config/systemd/user/$unit\" && systemctl --user daemon-reload && systemctl --user start $unit"
+        else
+            vexec "systemctl cat $unit >/dev/null 2>&1" && continue
+            body="printf '[Service]\\nExecStart=/bin/sleep infinity\\n' | sudo install -D -m 0644 /dev/stdin /etc/systemd/system/$unit && sudo systemctl daemon-reload && sudo systemctl start $unit"
+        fi
+        vexec "$body" || return 1
+        RH_STANDINS+=("$scope:$unit")
+    done
+}
+
+rh_remove_standins() {
+    local e scope unit
+    for e in ${RH_STANDINS[@]+"${RH_STANDINS[@]}"}; do
+        scope="${e%%:*}"
+        unit="${e#*:}"
+        if [ "$scope" = user ]; then
+            vexec "systemctl --user stop $unit; rm -f \"\$HOME/.config/systemd/user/$unit\"; systemctl --user daemon-reload" >/dev/null 2>&1
+        else
+            vexec "sudo systemctl stop $unit; sudo rm -f /etc/systemd/system/$unit; sudo systemctl daemon-reload" >/dev/null 2>&1
+        fi
+    done
+    RH_STANDINS=()
+}
+
+rh_fault() {
+    local kind="$1" unit prop scope
+    case "$kind" in
+        leftover)
+            # shellcheck disable=SC2016
+            vexec 'mkdir -p "$HOME/.config/systemd/user.control/himmel-rehearse-fault.d" && printf "[Service]\nMemoryHigh=1G\n" >"$HOME/.config/systemd/user.control/himmel-rehearse-fault.d/50-MemoryHigh.conf"'
+            ;;
+        value)
+            unit="$(rh_plan_field '.steps[0].units[0]')"
+            prop="$(rh_plan_field ".steps[0].props[\"$unit\"] | keys[0]")"
+            scope="$(rh_plan_field '.steps[0].scope')"
+            vexec "$(if [ "$scope" = user ]; then echo 'systemctl --user'; else echo 'sudo systemctl'; fi) set-property --runtime $unit $prop=7M"
+            ;;
+        template)
+            jq --arg s "$STAGE" '.templates[$s].steps[0].units += ["himmel-edited.slice"]' "$RH_SRC" >"$RH_SRC.tmp" && mv "$RH_SRC.tmp" "$RH_SRC"
+            ;;
+    esac
+}
+
+rh_pass() {
+    local pass="$1" nsteps i op rc=0 faulted=0
+    nsteps="$(jq '.steps | length' "$RH_WORK/plan.json")"
+    for ((i = 0; i < nsteps; i++)); do
+        op="$(rh_plan_field ".steps[$i].op")"
+        rh_show_to "$RH_WORK/show.txt" "$i" || return 4
+        HIMMEL_CGROUP_VALUES="$RH_SNAP" rh_ctl capture --stage "$STAGE" --step "$op" --profile vm --uid "$GUEST_UID" --show-from "$RH_WORK/show.txt" >/dev/null || return 4
+        vexec "$(rh_plan_field ".steps[$i].forward | join(\" && \")")" || { rh_say "FAIL pass $pass $op: forward commands failed"; FORWARD_OK=false; rc=1; }
+        rh_show_to "$RH_WORK/show.txt" "$i" || return 4
+        if ! HIMMEL_CGROUP_VALUES="$RH_SNAP" rh_ctl check --stage "$STAGE" --step "$op" --profile vm --uid "$GUEST_UID" --show-from "$RH_WORK/show.txt"; then
+            rh_say "FAIL pass $pass $op: forward check"
+            FORWARD_OK=false
+            rc=1
+        fi
+    done
+    for ((i = nsteps - 1; i >= 0; i--)); do
+        op="$(rh_plan_field ".steps[$i].op")"
+        vexec "$(rh_plan_field ".steps[$i].rollback | join(\" && \")")" || { rh_say "FAIL pass $pass $op: rollback commands failed"; ROLLBACK_OK=false; rc=1; }
+        if [ "$pass" = 1 ] && [ "$i" -eq 0 ] && [ "$faulted" = 0 ] && { [ "$FAULT" = value ]; }; then rh_fault value; faulted=1; fi
+        rh_show_to "$RH_WORK/show.txt" "$i" || return 4
+        if ! HIMMEL_CGROUP_VALUES="$RH_SNAP" rh_ctl check --stage "$STAGE" --step "$op" --rollback --profile vm --uid "$GUEST_UID" --show-from "$RH_WORK/show.txt"; then
+            rh_say "FAIL pass $pass $op: rollback check"
+            ROLLBACK_OK=false
+            rc=1
+        fi
+    done
+    if [ "$pass" = 1 ] && [ "$FAULT" = leftover ]; then rh_fault leftover; fi
+    vexec "$(rh_scan_script)" >"$RH_WORK/after.txt" 2>/dev/null || return 4
+    comm -13 "$RH_WORK/before.txt" "$RH_WORK/after.txt" >>"$RH_WORK/leftover.txt"
+    return "$rc"
+}
+
+rh_stage2_gate() {
+    local want got s os_id
+    os_id="$(grep '^os_id=' "$RH_WORK/probe.txt" | cut -d= -f2-)"
+    want="$(rh_plan_field '.requires.os_id // empty')"
+    if [ -n "$want" ] && [ "$os_id" != "$want" ]; then
+        rh_say "REFUSED: stage $STAGE needs an Arch member (the stage reads the station's systemd 262 behaviour); $VM is $os_id"
+        return 1
+    fi
+    for s in $(rh_plan_field '.requires.cronie // {} | keys[]'); do
+        want="$(rh_plan_field ".requires.cronie.$s")"
+        got="$(grep "^cronie_$s=" "$RH_WORK/probe.txt" | cut -d= -f2-)"
+        if ! grep -q '^cronie_OOMPolicy=' "$RH_WORK/probe.txt"; then
+            rh_say "REFUSED: $VM has no cronie.service: stage $STAGE rehearses on a clone holding the station's cronie.service"
+            return 1
+        fi
+        if [ "$got" != "$want" ]; then
+            rh_say "REFUSED: cronie.service $s is '$got' on $VM, the station has '$want'"
+            return 1
+        fi
+    done
+}
+
+rehearse_run() {
+    local rc=0 start_sha end_rc pass
+    FORWARD_OK=true ROLLBACK_OK=true
+    RH_STANDINS=()
+    RH_ACQUIRED=0
+    RH_UP=0
+    trap rh_cleanup EXIT
+    trap 'exit 143' HUP INT TERM
+    mkdir -p "${TMPDIR:-$HOME/himmel_tmp}" || return 4
+    RH_WORK="$(TMPDIR="${TMPDIR:-$HOME/himmel_tmp}" tmpdir)" || return 4
+    export HIMMEL_CGROUP_CAPTURE_DIR="$RH_WORK/captures"
+    RH_SRC="${HIMMEL_CGROUP_VALUES:-$RH_DEFAULT_VALUES}"
+    if [ "$FAULT" = template ]; then
+        cp "$RH_SRC" "$RH_WORK/values.src.json" && RH_SRC="$RH_WORK/values.src.json" || return 4
+    fi
+    export HIMMEL_CGROUP_VALUES="$RH_SRC"
+    RH_SNAP="$RH_WORK/values.snapshot.json"
+    cp "$RH_SRC" "$RH_SNAP" || return 4
+    rh_ctl plan --stage "$STAGE" --profile vm --uid 0 >"$RH_WORK/plan.json" 2>"$RH_WORK/plan.err" || { cat "$RH_WORK/plan.err" >&2; rh_say "no rehearsal template for stage $STAGE"; return 2; }
+    [ "$(jq '.steps | length' "$RH_WORK/plan.json")" -gt 0 ] || { rh_say "REFUSED: stage $STAGE has no steps: nothing to rehearse"; return 1; }
+    rh_ctl record --stage "$STAGE" --clear || return 4
+    if [ -n "$WANT" ]; then
+        rh_in_pool "$WANT" || { rh_say "REFUSED: $WANT is not a pool member: the harness runs only on a leased pool clone"; return 3; }
+    fi
+    be_acquire linux-arch || return 3
+    RH_ACQUIRED=1
+    rh_assert_pool_member || return 3
+    rh_bring_up || return 4
+    rh_say "leased $VM, restored to $BASE_SNAPSHOT"
+    # shellcheck disable=SC2016
+    vexec 'sudo -n install -d -m 0755 /var/lib/himmel-rehearsal && printf "himmel-rehearsal guest %s\n" "$(date -u +%FT%TZ)" | sudo -n tee /var/lib/himmel-rehearsal/guest >/dev/null' || { rh_say "cannot write the guest marker on $VM"; return 4; }
+    GUEST_UID="$(vexec 'id -u' 2>/dev/null)" || return 4
+    case "$GUEST_UID" in '' | *[!0-9]*) rh_say "cannot read the guest uid"; return 4 ;; esac
+    HIMMEL_CGROUP_VALUES="$RH_SNAP" rh_ctl plan --stage "$STAGE" --profile vm --uid "$GUEST_UID" >"$RH_WORK/plan.json" || return 4
+    start_sha="$(rh_plan_field .shape_sha)"
+    vexec "$(rh_probe_script)" >"$RH_WORK/probe.txt" 2>/dev/null || { rh_say "the probe failed on $VM"; return 4; }
+    printf '== probe (%s) ==\n' "$VM"
+    cat "$RH_WORK/probe.txt"
+    rh_stage2_gate || return 1
+    rh_install_standins || { rh_say "cannot install the stand-in units on $VM"; return 4; }
+    vexec "$(rh_scan_script)" >"$RH_WORK/before.txt" 2>/dev/null || return 4
+    : >"$RH_WORK/leftover.txt"
+    for pass in 1 2; do
+        rh_pass "$pass"
+        end_rc=$?
+        [ "$end_rc" -ne 4 ] || return 4
+        [ "$end_rc" -eq 0 ] || rc=1
+    done
+    rh_remove_standins
+    [ "$FAULT" != template ] || rh_fault template
+    sort -u "$RH_WORK/leftover.txt" >"$RH_WORK/leftover.sorted"
+    if [ -s "$RH_WORK/leftover.sorted" ]; then rh_say "leftover files after rollback: $(tr '\n' ' ' <"$RH_WORK/leftover.sorted")"; rc=1; fi
+    if [ "$rc" -eq 0 ]; then
+        rh_ctl record --stage "$STAGE" --vm "$VM" --shape-sha "$start_sha" --systemd-version "$(grep '^systemd_version=' "$RH_WORK/probe.txt" | cut -d= -f2-)" \
+            --forward-ok "$FORWARD_OK" --rollback-ok "$ROLLBACK_OK" --leftover-file "$RH_WORK/leftover.sorted" --probe-file "$RH_WORK/probe.txt" || rc=1
+    fi
+    return "$rc"
+}
+
+rehearse_main() {
+    local STAGE="" FAULT="" WANT="" rc selftest=0
+    FORWARD_OK=true ROLLBACK_OK=true
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --stage) STAGE="${2:-}"; shift ;;
+            --selftest) selftest=1 ;;
+            --vm) WANT="${2:-}"; shift ;;
+            --fault) FAULT="${2:-}"; shift ;;
+            --pressure-guard) pressure_guard; return $? ;;
+            *) rh_say "unknown argument: $1"; return 2 ;;
+        esac
+        shift
+    done
+    [ "$selftest" -eq 0 ] || STAGE=selftest
+    [ -n "$STAGE" ] || { rh_say "usage: cgroup-rehearse.sh --stage <1a|1b|2|3|1a-suite> | --selftest [--vm NAME] [--fault leftover|value|template]"; return 2; }
+    case "$FAULT" in '' | leftover | value | template) ;; *) rh_say "--fault must be leftover, value or template"; return 2 ;; esac
+    # shellcheck disable=SC2034
+    WANT_VM="$WANT"
+    rehearse_run
+    rc=$?
+    if [ -n "$FAULT" ]; then
+        if [ "$rc" -eq 1 ] && [ ! -s "$(rh_record_file)" ]; then
+            rh_say "FAULT DETECTED ($FAULT): the rehearsal refused and wrote no record"
+            return 0
+        fi
+        rh_say "FAULT MISSED ($FAULT): rc=$rc"
+        return 1
+    fi
+    return "$rc"
+}
+
+rh_record_file() { printf '%s/cgroup-rehearsal/stage-%s.json' "${HIMMEL_CGROUP_STATE_DIR:-$HOME/.himmel/state}" "$STAGE"; }
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then rehearse_main "$@"; fi

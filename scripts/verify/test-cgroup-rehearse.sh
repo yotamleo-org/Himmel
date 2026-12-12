@@ -57,7 +57,8 @@ value() {
         Restart) echo "${FAKE_CRONIE_RESTART:-on-failure}" ;;
         RestartUSec) echo "${FAKE_CRONIE_RESTARTUSEC:-30s}" ;;
         KillMode) echo "${FAKE_CRONIE_KILLMODE:-process}" ;;
-        DropInPaths) ls "$UD/$unit.d"/*.conf 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; [ -n "${FAKE_CRONIE_DROPIN:-}" ] && echo "$FAKE_CRONIE_DROPIN" ;;
+        DropInPaths) ls "$UD/$unit.d"/*.conf 2>/dev/null | sed "s#$FAKE##" | tr '\n' ' ' | sed 's/ $//'; [ -n "${FAKE_CRONIE_DROPIN:-}" ] && echo "$FAKE_CRONIE_DROPIN" ;;
+        ActiveState) echo active ;;
         LoadState) echo loaded ;;
         *) echo ;;
     esac
@@ -87,8 +88,10 @@ case "$cmd" in
     show)
         units=()
         props=()
+        valueonly=0
         while [ $# -gt 0 ]; do
             case "$1" in
+                --value) valueonly=1 ;;
                 -p) props+=("$2"); shift ;;
                 *) units+=("$1") ;;
             esac
@@ -102,7 +105,7 @@ case "$cmd" in
                 if [ "$p" = Id ]; then echo "Id=$u"; continue; fi
                 v="$(value "$u" "$p")"
                 case "$p" in MainPID | NRestarts) case "$u" in *.service) ;; *) continue ;; esac ;; esac
-                echo "$p=$v"
+                if [ "$valueonly" = 1 ]; then echo "$v"; else echo "$p=$v"; fi
             done
         done
         ;;

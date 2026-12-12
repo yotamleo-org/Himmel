@@ -131,6 +131,14 @@ commands:
                           <spec> is plugin@marketplace, or a bare name when
                           unambiguous; --dry-run prints the plugin-toggle
                           commands instead of running them
+  cgroup <print|capture|check> --stage <1a|1b|2|3> [--step <OP>] [--rollback]
+                          cgroup memory steps of a station stage: print shows a
+                          stage's commands only when a VM rehearsal record of
+                          its current shape exists; capture saves the live
+                          values a step names; check compares them (PASS, or
+                          FAIL <unit> <property> <want> <got>, exit 1);
+                          check --rollback compares with the capture taken
+                          before the step. --class is reserved.
   skill-scan [--stage2] [--report-dir <dir>] [<path>...]
                           SkillSpector scan of every skill directory under each
                           path (default: here). Stage 1 static + OSV by default;
@@ -5657,6 +5665,9 @@ async function main() {
   }
   if (argv[0] === 'profile') {
     return cmdProfile(argv.slice(1));
+  }
+  if (argv[0] === 'cgroup') {
+    return require('./lib/cgroup.js').run(argv.slice(1));
   }
   if (argv[0] === 'skill-scan') {
     return require('./lib/skill-scan.js').runSkillScan(argv.slice(1), { repoRoot: repoRoot() });
