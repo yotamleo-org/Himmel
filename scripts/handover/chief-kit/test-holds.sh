@@ -1724,7 +1724,7 @@ same "gc keep-aged: a hand-run gc exits 0 and prints no count" "$RC/$OUT" "0/gc 
 same "gc keep-aged: ... it releases the rows that waited" "$(agrow ag1)/$(agrow ag1b)" none/none
 same "gc keep-aged: ... and leaves the rows that are alive" "$(agrow ag4)/$(agrow ag9)/$(agrow ag10)" row/row/row
 
-GCNAMES="$(find "$REG" -maxdepth 1 -type f \( -name 'gc-cursor.*' -o -name 'gc-lock.*' \) -printf '%f\n' | sed 's/%2F.*//' | sort -u | tr '\n' ' ')"
+GCNAMES="$(find "$REG" -maxdepth 1 -type f \( -name 'gc-cursor.*' -o -name 'gc-lock.*' \) | sed 's#.*/##; s/%2F.*//' | sort -u | tr '\n' ' ')"
 same "9885 gc: its state is two files per repo in the holds root, named like sync-denied" "$GCNAMES" "gc-cursor. gc-lock. "
 same "9885 gc: ... and no register directory holds a file the pass added" "$(find "$REG" -mindepth 2 -type f \( -name 'gc-*' -o -name '%00gc-*' \) | grep -c . || true)" 0
 READ_BEFORE="$(HOLDS_GH="$GCSLOW" python3 -I "$SUT" read --repo "$RG"; python3 -I "$SUT" summary --repo "$RG")"

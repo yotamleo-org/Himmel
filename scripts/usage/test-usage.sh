@@ -751,7 +751,7 @@ rc=0; wrun "$WU" >/dev/null || rc=$?
 check "windows: a half-removed applied commit is dropped, not replayed (rc 0, store unchanged, leftover gone)" "0/$wu_h/no" \
   "$rc/$(cksum < "$WU/records.jsonl")/$([ -e "$WU/.commit.done" ] && echo yes || echo no)"
 
-WK="$ROOT/win/store-lock"; mkdir -p "$WK/.lock"
+WK="$ROOT/win/store-lock"; mkdir -p "$WK/.lock"; WKP="$(cd "$WK" && pwd -P)"
 NS="$ROOT/win/nosleep"; mkdir -p "$NS"; printf '#!/bin/sh\nexit 0\n' > "$NS/sleep"; chmod +x "$NS/sleep"
 lockmsg() {
   local m
@@ -759,11 +759,11 @@ lockmsg() {
   grep -qF "$1" <<<"$(tail -n 1 <<<"$m")" && echo yes || echo no
 }
 echo 999999 > "$WK/.lock/pid"
-check "lock: a dead owner pid is named as not running" "yes" "$(lockmsg "store locked: $WK/.lock (owner pid 999999, not running")"
+check "lock: a dead owner pid is named as not running" "yes" "$(lockmsg "store locked: $WKP/.lock (owner pid 999999, not running")"
 echo $$ > "$WK/.lock/pid"
-check "lock: a live owner pid is named as running" "yes" "$(lockmsg "store locked: $WK/.lock (owner pid $$, running")"
+check "lock: a live owner pid is named as running" "yes" "$(lockmsg "store locked: $WKP/.lock (owner pid $$, running")"
 rm -f "$WK/.lock/pid"
-check "lock: a lock with no pid (a reader's) says the owner is unknown" "yes" "$(lockmsg "store locked: $WK/.lock (owner unknown")"
+check "lock: a lock with no pid (a reader's) says the owner is unknown" "yes" "$(lockmsg "store locked: $WKP/.lock (owner unknown")"
 rmdir "$WK/.lock"
 check "usage-compute.sh carries no test seam (env-driven lock tries or pause hook)" "0" \
   "$(grep -c -E 'USAGE_COMPUTE_TEST_|test_pause' "$COMPUTE" || true)"
@@ -1179,10 +1179,18 @@ PH
 { echo '{"type":"custom-title","customTitle":"ACME-9949-N9-un"}'; arow $CUN 2026-11-04T10:00:00.000Z u1 claude-opus-4-1 10 1 100 0 0; } > "$CL/projects/slug/$CUN.jsonl"
 { arow $CNO 2026-11-04T10:00:00.000Z n1 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CNO.jsonl"
 m1touch "$CL/projects"
-cl_before="$(find "$CL/projects" -printf '%p %y %s %T@\n' | sort | cksum)"
+tree_fp() { python3 -I -c 'import os, stat, sys
+r = os.lstat(sys.argv[1])
+print(sys.argv[1], stat.S_IFMT(r.st_mode), r.st_size, r.st_mtime_ns)
+for d, ds, fs in os.walk(sys.argv[1]):
+    for n in ds + fs:
+        p = os.path.join(d, n)
+        s = os.lstat(p)
+        print(p, stat.S_IFMT(s.st_mode), s.st_size, s.st_mtime_ns)' "$1" | sort | cksum; }
+cl_before="$(tree_fp "$CL/projects")"
 rc=0; m1run "$CL/store" "$CL/projects" || rc=$?
 check "classes: the run on the input root exits 0" "0" "$rc"
-check "input root: nothing under the input root was created, changed or removed" "$cl_before" "$(find "$CL/projects" -printf '%p %y %s %T@\n' | sort | cksum)"
+check "input root: nothing under the input root was created, changed or removed" "$cl_before" "$(tree_fp "$CL/projects")"
 check "input root: the rows and the states the run wrote are in the store" "yes" \
   "$([ -s "$CL/store/records.jsonl" ] && [ -d "$CL/store/phase-cost-state" ] && echo yes || echo no)"
 check "classes: a judge-ro subagent is the judge phase, counted" "judge/judge/counted/1" "$(m1cls "$CL/store" agent-jr)"

@@ -118,7 +118,7 @@ printf '%s\n' \
     '# disposition '"$KP"'-34 listed MERGED-NOT-CLOSED' \
     '# disposition '"$KP"'-36 blocker '"$KP"'-900 (In Progress, live)' > "$W/dispatchable.rows"
 dp_out="$(DOC='' bash "$SUT" --pool-dispositions < "$W/dispatchable.rows" 2>/dev/null)"
-same 'RESUME and DESIGN rows are dispatchable' "$(printf '%s\n' "$dp_out" | sed -n 's/^# pool-dispatchable //p' | paste -sd,)" ''"$KP"'-31,'"$KP"'-32,'"$KP"'-33'
+same 'RESUME and DESIGN rows are dispatchable' "$(printf '%s\n' "$dp_out" | sed -n 's/^# pool-dispatchable //p' | paste -sd, -)" ''"$KP"'-31,'"$KP"'-32,'"$KP"'-33'
 contains 'a row that needs a close is left out with its reason' "$dp_out" '# pool-left-out '"$KP"'-34 listed MERGED-NOT-CLOSED'
 contains 'a blocked ticket is left out with its reason' "$dp_out" '# pool-left-out '"$KP"'-36 blocker '"$KP"'-900 (In Progress, live)'
 not_contains 'a held RESUME row is not dispatchable' "$dp_out" '# pool-dispatchable '"$KP"'-35'

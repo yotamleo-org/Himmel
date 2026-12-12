@@ -73,8 +73,9 @@ check "front matter is printed: title (with a colon), source, type, triaged_at" 
 check "the count line names shown, thin and seen" 'grep -qx "clips: 4 shown, 1 thin, 1 omitted as seen" "$TMP/out1"'
 
 echo "2. the 1,100-character cut and the thin flag"
-check "the first 1,100 characters print" 'grep -q "A\{1100\}" "$TMP/out1"'
-check "character 1,101 and later do not" '! grep -q "A\{1101\}" "$TMP/out1" && ! grep -q "ZZZ-BEYOND-LIMIT" "$TMP/out1"'
+longest_a_run() { grep -o 'A*' "$1" | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }'; }
+check "the first 1,100 characters print" '[ "$(longest_a_run "$TMP/out1")" -ge 1100 ]'
+check "character 1,101 and later do not" '[ "$(longest_a_run "$TMP/out1")" -le 1100 ] && ! grep -q "ZZZ-BEYOND-LIMIT" "$TMP/out1"'
 check "a cut body says so" 'grep -q "^\[cut at 1100 of [0-9]* characters\]$" "$TMP/out1"'
 check "the clip with no fetched text is flagged thin" 'awk "/^path: .*clip-thin.md/{f=1} f&&/^thin:/{print; exit}" "$TMP/out1" | grep -qx "thin: yes"'
 check "a clip with text is not" 'awk "/^path: .*clip-b.md/{f=1} f&&/^thin:/{print; exit}" "$TMP/out1" | grep -qx "thin: no"'
