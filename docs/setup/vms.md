@@ -778,7 +778,8 @@ Do not run `tart stop` right after the key push. The key can be lost. Then list 
 `vmsdk.py mac_linux up`, `exec`, `snapshot` and `revert` then work the same way. A name there
 that is also a VirtualBox VM name (for example `ubuntu_new`) takes over on a Mac, so the same
 command line picks tart on Darwin and VirtualBox elsewhere. The file takes macOS guests too:
-`{ "os": "macos", "image": "<golden>" }`.
+`{ "mac_other": { "os": "macos", "image": "<golden>" } }`, where `mac_other` is the guest name
+you pass to `vmsdk.py`.
 
 ---
 
