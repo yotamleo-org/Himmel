@@ -69,9 +69,9 @@ printf '{"ts":"2026-11-04T09:00:00Z","account":"%s","seven_day":"20"}\n{"ts":"20
 : >"$w/cr.jsonl"
 split="$(TZ=UTC CADENCE_USAGE_LEDGER="$w/verdict.jsonl" bash scripts/usage/usage-compute.sh --projects "$w/projects" --ledger "$w/cr.jsonl" --print 2>/dev/null |
     jq -r --arg a "$login_a" --arg b "$login_b" 'select(.kind == "phase-cost") | "\(if .account == $a then "login-A" elif .account == $b then "login-B" elif .account then "unknown" else "no-account-field" end)=\(.calls)"' | sort | tr '\n' ' ')"
-echo "> phase-cost rows: ${split:-none}"
 [ "$split" = "login-A=2 login-B=1 " ] || bad="$bad [no-row-per-login]"
-if grep -q 'export function buildFableByLogin' scripts/config-ui/cost.ts; then echo "> cost page source: buildFableByLogin present"; else echo "> cost page source: no buildFableByLogin"; bad="$bad [no-fable-by-login-builder]"; fi
+if grep -q 'export function buildFableByLogin' scripts/config-ui/cost.ts; then builder="cost page builder present"; else builder="no cost page builder"; bad="$bad [no-fable-by-login-builder]"; fi
+echo "> phase-cost rows: ${split:-none}, $builder"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
