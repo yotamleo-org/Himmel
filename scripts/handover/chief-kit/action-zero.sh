@@ -6,6 +6,8 @@ set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh" || exit 2
 repo="$(cd "$HERE/../../.." && pwd)"
 doc=""; root=""; prefix=""; acquire=0; render=0; render_rc=0; lockonly=0; summary=""; inner=()
 usage() { echo "usage: action-zero.sh --doc <chief doc> --root <handover root> [--repo <path>] [--prefix <P>] [--acquire] [--render-workers] [--lock-only] [--summary <file>]" >&2; exit 2; }
@@ -171,7 +173,7 @@ take_late_row() {
 }
 put_back_late_row() (
     # prim-ok: the manifest writers' own bounded lock on fd 9
-    exec 9>>"$1.lock" && flock -x -w 30 9 || exit 1
+    exec 9>>"$1.lock" && himmel_flock -x -w 30 9 || exit 1
     moved="${1%.json}.moved.json"
     jq --arg d "$2" --slurpfile m "$moved" '(.workers // []) as $cur | .workers = $cur + [$m[0].workers[] | select(.doc == $d and (any($cur[]; .doc == $d) | not))]' "$1" > "$1.restore" \
         && mv -f "$1.restore" "$1" \

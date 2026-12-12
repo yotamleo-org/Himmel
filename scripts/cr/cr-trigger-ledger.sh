@@ -28,6 +28,8 @@
 # bash 3.2-safe.
 # git-env-ok: read-only rev-parse of the caller's own repo, no GIT_* value is written or trusted
 set -u
+# shellcheck source=../lib/flock.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/flock.sh" || exit 2
 
 _crl_common() {
     git rev-parse --path-format=absolute --git-common-dir 2>/dev/null \
@@ -76,9 +78,9 @@ case "$cmd" in
         [ "$#" -ge 1 ] || { echo "usage: cr-trigger-ledger.sh alert-once <key> [<text>]" >&2; exit 2; }
         key="$1"; text="${2:-}"
         f=$(_crl_alerts) || exit 2
-        if command -v flock >/dev/null 2>&1; then
+        if command -v himmel_flock >/dev/null 2>&1; then
             (
-                flock -w 30 9 || exit 3  # prim-ok: guarded by command -v flock with an unlocked fallback below
+                himmel_flock -w 30 9 || exit 3  # prim-ok: guarded by command -v himmel_flock with an unlocked fallback below
                 grep -qxF -- "$key" "$f" 2>/dev/null && exit 1
                 printf '%s\n' "$key" >> "$f" || exit 3
                 exit 0
@@ -95,9 +97,9 @@ case "$cmd" in
         [ "$#" -eq 1 ] || { echo "usage: cr-trigger-ledger.sh alert-clear <slug>" >&2; exit 2; }
         f=$(_crl_alerts) || exit 2
         [ -f "$f" ] || exit 0
-        if command -v flock >/dev/null 2>&1; then
+        if command -v himmel_flock >/dev/null 2>&1; then
             (
-                flock -w 30 9 || exit 3  # prim-ok: guarded by command -v flock with an unlocked fallback below
+                himmel_flock -w 30 9 || exit 3  # prim-ok: guarded by command -v himmel_flock with an unlocked fallback below
                 _crl_clear "$f" "$1"
             ) 9>>"$f.lock"
         else

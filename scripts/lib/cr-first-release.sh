@@ -4,6 +4,8 @@
 # Output lines include CR-FIRST RELEASE <reason>, or CR-FIRST HOLD <reason> <age>.
 
 _CRF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=flock.sh
+. "$_CRF_DIR/flock.sh" || return 1
 _CRF_LEDGER_CLI="$_CRF_DIR/../cr/cr-trigger-ledger.sh"
 _CRF_APPEND="$_CRF_DIR/../handover/chief-kit/append-results.sh"
 if ! { [ -r "$_CRF_DIR/review-merge-gate.sh" ] && . "$_CRF_DIR/review-merge-gate.sh"; }; then
@@ -89,9 +91,9 @@ _crf_do_release() {
         return 0
     fi
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || git rev-parse --git-common-dir 2>/dev/null || true)
-    if command -v flock >/dev/null 2>&1 && [ -n "$common" ]; then
+    if command -v himmel_flock >/dev/null 2>&1 && [ -n "$common" ]; then
         lock="$common/cr-first-release.$pr.lock"
-        ( flock -w 60 9 || exit 4; _crf_release_locked "$repo" "$pr" "$head" "$reason" "$state" "$settled" ) 9>"$lock" || rc=$?  # prim-ok: guarded by command -v flock with an unlocked fallback below
+        ( himmel_flock -w 60 9 || exit 4; _crf_release_locked "$repo" "$pr" "$head" "$reason" "$state" "$settled" ) 9>"$lock" || rc=$?  # prim-ok: guarded by command -v himmel_flock with an unlocked fallback below
     else
         _crf_release_locked "$repo" "$pr" "$head" "$reason" "$state" "$settled" || rc=$?
     fi

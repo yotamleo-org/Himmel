@@ -43,6 +43,8 @@ bound2=$((bound1 * 2))
 
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh" || exit 2
 bus="${SILENT_ACT_BUS:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
 launcher="${SILENT_ACT_LAUNCHER:-$HERE/headed-arm-worker.sh}"
 confirm="${SILENT_ACT_CONFIRM:-$HERE/launch-confirm.sh}"
@@ -94,9 +96,9 @@ nudge_epoch() {
 grace_left() { [ $(( $(date +%s) - $(nudge_epoch) )) -lt "$grace" ]; }
 nothing_due() { done_stage nudge && { [ "$silent" -lt "$bound2" ] || done_stage relaunch || grace_left; }; }
 if nothing_due; then echo "SILENT-ACT $label done"; exit 0; fi
-if command -v flock >/dev/null 2>&1; then
+if command -v himmel_flock >/dev/null 2>&1; then
     exec 8>>"$bucket/silent-act.$label.lock" || { echo "SILENT-ACT $label busy"; exit 0; }
-    flock -n 8 || { echo "SILENT-ACT $label busy"; exit 0; }  # prim-ok: a per-worker lock on its own file, held by this process alone; a second helper for the same worker waits for the next call
+    himmel_flock -n 8 || { echo "SILENT-ACT $label busy"; exit 0; }  # prim-ok: a per-worker lock on its own file, held by this process alone; a second helper for the same worker waits for the next call
     if nothing_due; then echo "SILENT-ACT $label done"; exit 0; fi
 fi
 

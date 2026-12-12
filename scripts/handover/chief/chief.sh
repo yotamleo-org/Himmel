@@ -77,6 +77,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../../lib/worker-tail-status.sh"
 # shellcheck source=../../lib/prim.sh
 . "$HERE/../../lib/prim.sh"
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh" || exit 2
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
 JQ_W='def W: .workers;'
@@ -2207,7 +2209,7 @@ drop_listed_rows() {
 
 restore_manifest_rows() (
     # prim-ok: the manifest writers' own bounded lock on fd 9
-    exec 9>>"$1.lock" && flock -x -w 30 9 || exit 1
+    exec 9>>"$1.lock" && himmel_flock -x -w 30 9 || exit 1
     jq --slurpfile m "$2" '(.workers // []) as $cur | .workers = [$m[0].workers[] | select(.doc as $x | any($cur[]; .doc == $x) | not)] + $cur' "$1" > "$1.restore" \
         && mv -f "$1.restore" "$1"
 )

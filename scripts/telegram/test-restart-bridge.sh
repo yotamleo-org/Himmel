@@ -74,6 +74,8 @@ unset HIMMEL_REPO 2>/dev/null || true
 FIXTURE_REPO="$WORK/repo"
 FIXTURE_BRIDGE_DIR="$FIXTURE_REPO/scripts/telegram"
 mkdir -p "$FIXTURE_BRIDGE_DIR" "$FIXTURE_REPO/scripts/lib"
+cp "$REPO_ROOT/scripts/lib/flock.sh" "$FIXTURE_REPO/scripts/lib/flock.sh"
+cp -r "$REPO_ROOT/scripts/lib/flock-fallback" "$FIXTURE_REPO/scripts/lib/"
 cp "$REPO_ROOT/scripts/lib/resolve-bun.sh" "$FIXTURE_REPO/scripts/lib/resolve-bun.sh"
 : > "$FIXTURE_BRIDGE_DIR/supervisor.ts"
 
@@ -628,6 +630,9 @@ done
 
 SELF_REPO="$WORK/selfrepo"
 mkdir -p "$SELF_REPO/scripts/telegram"
+mkdir -p "$SELF_REPO/scripts/lib"
+cp "$REPO_ROOT/scripts/lib/flock.sh" "$SELF_REPO/scripts/lib/flock.sh"
+cp -r "$REPO_ROOT/scripts/lib/flock-fallback" "$SELF_REPO/scripts/lib/"
 cp "$SCRIPT" "$SELF_REPO/scripts/telegram/restart-bridge.sh"
 : > "$SELF_REPO/scripts/telegram/supervisor.ts"
 for self_verb in stop start run; do

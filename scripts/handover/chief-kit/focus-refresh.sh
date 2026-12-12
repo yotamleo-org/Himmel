@@ -8,6 +8,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/git-clean.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/git-clean.sh"
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh" || exit 2
 git_env_scrub
 export LC_ALL=C
 # shellcheck source=../../lib/ticket-status.sh
@@ -134,9 +136,9 @@ MIR="${TICK_TRACKER_MIRROR_DIR:-$HOME/.himmel/state/jira-mirror/${JIRA_PROJECT_K
 mkdir -p "${MIR%/*}" 2>/dev/null # swallow-ok: an unwritable mirror parent fails the mirror step by name
 
 if [ -z "${FOCUS_REFRESH_LOCK_HELD:-}" ]; then
-    if command -v flock >/dev/null 2>&1; then
+    if command -v himmel_flock >/dev/null 2>&1; then
         exec 9>>"$MIR.lock" || { echo "focus-refresh: cannot open $MIR.lock" >&2; exit 2; }
-        if ! flock -n 9; then # prim-ok: a non-blocking single-instance guard, not a wait
+        if ! himmel_flock -n 9; then # prim-ok: a non-blocking single-instance guard, not a wait
             # swallow-ok: an unwritable marker only loses the request to re-run, the state file is unaffected
             now > "$AGAIN" 2>/dev/null
             echo "focus=busy"

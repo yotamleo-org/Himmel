@@ -69,7 +69,8 @@ mk_anchor() {
   rm -rf "$A" "$HANDOVER_DIR/.locks" "$HIMMEL_TMP_ROOT"; mkdir -p "$A/scripts/lib" "$A/scripts/handover/chief-kit" "$HIMMEL_TMP_ROOT" "$HANDOVER_DIR"
   : > "$A/scripts/handover/chief-kit/go.sh"
   git init -q "$A"; git -C "$A" remote add origin https://github.com/acme/repo.git
-  for f in interaction-call himmel-tmp handover-path timeout-bin; do cp "$SRC/scripts/lib/$f.sh" "$A/scripts/lib/"; done
+  for f in interaction-call himmel-tmp handover-path timeout-bin flock; do cp "$SRC/scripts/lib/$f.sh" "$A/scripts/lib/"; done
+  cp -r "$SRC/scripts/lib/flock-fallback" "$A/scripts/lib/"
   export HIMMEL_INTERACTION_ANCHOR="$A"; PRN=7; HEADV=""
   : > "$STUB_CALLS"; : > "$STUB_EV"
   set_gate "${1:-enforce}" 'return 0'

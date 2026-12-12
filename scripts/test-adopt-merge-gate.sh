@@ -233,9 +233,9 @@ STUB
   HOME="$home" HIMMEL_PROVENANCE_DIR="$ledger" bash "$adopt" --profile core --scope project --target "$fresh" >/dev/null || exit 1
   jq -se '[.[] | select(.kind == "json-elem" and .unit == "/hooks/PreToolUse" and .op == "insert")] | length == 4 and all(.[]; .container_created == true)' "$ledger/provenance.jsonl" >/dev/null \
     || fail "every inserted hook must record ownership of the newly created PreToolUse container"
-  jq -se '[.[] | select(.kind == "file" and .manifest_row == "adopter-scripts")] | length == 111' "$ledger/provenance.jsonl" >/dev/null \
-    || fail "expected 109 portable file rows plus the trust policy and Claude-only overlay seeds"
-  echo "ok: all four hooks record fresh-container ownership for uninstall; all 111 file rows recorded"
+  jq -se '[.[] | select(.kind == "file" and .manifest_row == "adopter-scripts")] | length == 113' "$ledger/provenance.jsonl" >/dev/null \
+    || fail "expected 111 portable file rows plus the trust policy and Claude-only overlay seeds"
+  echo "ok: all four hooks record fresh-container ownership for uninstall; all 113 file rows recorded"
 )
 
 mkdir -p "$work/merge-gate-foreign-worktree"

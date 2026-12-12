@@ -251,6 +251,8 @@ PORTABLE_FILES=(
   scripts/worktree.sh
   scripts/clean.sh
   scripts/_new-worktree.sh
+  scripts/lib/flock.sh
+  scripts/lib/flock-fallback/flock
   scripts/lib/station-env.sh
   scripts/lib/seed-worktree-local.sh
   scripts/lib/worktree-ceiling.sh

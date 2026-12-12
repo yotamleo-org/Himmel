@@ -626,10 +626,12 @@ scripts/lanes/leg-burn.sh|scripts/lanes/worker-burn.sh|2|usage: worker-burn.sh
 scripts/lanes/leg-pr-open.sh|scripts/lanes/worker-pr-open.sh|1|Usage: worker-pr-open.sh
 FORWARDERS
 
-mkdir -p "$FT/action-zero/root"
+mkdir -p "$FT/action-zero/root" "$FT/action-zero/tree/scripts/handover/chief-kit" "$FT/action-zero/tree/scripts/lib"
+cp -r "$ROOT/scripts/lib/flock.sh" "$ROOT/scripts/lib/flock-fallback" "$FT/action-zero/tree/scripts/lib/"
+az_mutant="$FT/action-zero/tree/scripts/handover/chief-kit/mutant.sh"
 az_doc="$FT/action-zero/root/chief.md"
 printf '# chief\n\n## Live state\nlegs: none\n' > "$az_doc"
-python3 -I - "$ROOT/scripts/handover/chief-kit/action-zero.sh" "$FT/action-zero/mutant.sh" <<'PY'
+python3 -I - "$ROOT/scripts/handover/chief-kit/action-zero.sh" "$az_mutant" <<'PY'
 import pathlib
 import sys
 source = pathlib.Path(sys.argv[1]).read_text()
@@ -648,7 +650,7 @@ action_zero_rejects() {
 }
 action_zero_rejects "$ROOT/scripts/handover/chief-kit/action-zero.sh"
 check "action-zero rejects --render-legs with valid doc/root" 0 "$?"
-action_zero_rejects "$FT/action-zero/mutant.sh"
+action_zero_rejects "$az_mutant"
 check "the full-argv action-zero probe detects silent alias re-acceptance" 1 "$?"
 check "the silent-alias mutant succeeds rather than failing to start" 0 "${az_probe_rc:-not-recorded}"
 case "$(<"$FT/action-zero/out")" in *"== LOCK (this document)"*free*) reached=yes ;; *) reached=no ;; esac
