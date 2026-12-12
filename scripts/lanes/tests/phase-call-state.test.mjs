@@ -21,7 +21,7 @@ const call = (id, ts, out, { model = OPUS, tool, req = `req_${id}` } = {}) => ({
 
 const serialize = (lines) => lines.map((l) => `${typeof l === 'string' ? l : JSON.stringify(l)}\n`).join('');
 
-function run(lines, { state = null, start = 0, meta = META, role, tz, env = {}, chunkText } = {}) {
+function run(lines, { state = null, start = 0, meta = META, role, tz, env = {}, chunkText, intervals } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'pcs-'));
   try {
     const text = chunkText ?? serialize(lines);
@@ -31,6 +31,7 @@ function run(lines, { state = null, start = 0, meta = META, role, tz, env = {}, 
     const args = [ADAPTER, '--chunk', chunk, '--start-offset', String(start), '--end-offset', String(start + Buffer.byteLength(text)), '--meta', join(dir, 'meta.json')];
     if (state) { writeFileSync(join(dir, 'state.json'), JSON.stringify(state)); args.push('--state', join(dir, 'state.json')); }
     if (role) args.push('--role', role);
+    if (intervals) { writeFileSync(join(dir, 'intervals.json'), JSON.stringify(intervals)); args.push('--intervals', join(dir, 'intervals.json')); }
     if (tz) args.push('--timezone', tz);
     const r = spawnSync(process.execPath, args, { encoding: 'utf8', env: { ...process.env, TZ: 'UTC', ...env } });
     return { status: r.status, stderr: r.stderr, stdout: r.stdout, state: r.status === 0 ? JSON.parse(r.stdout) : null, end: start + Buffer.byteLength(text) };
@@ -237,4 +238,24 @@ test('unusable input exits 2 and prints nothing', () => {
   }
   const missing = spawnSync(process.execPath, [ADAPTER, '--chunk', '/nonexistent/chunk', '--start-offset', '0', '--end-offset', '1', '--meta', '/nonexistent/meta'], { encoding: 'utf8' });
   assert.equal(missing.status, 2);
+});
+
+const ACCT_A = 'aaaaaaaaaaaaaaaa';
+const ACCT_B = 'bbbbbbbbbbbbbbbb';
+const at = (iso) => Date.parse(iso) / 1000;
+const SWITCH_LINES = [
+  call('m1', '2026-11-04T10:00:00.000Z', 20), call('m2', '2026-11-04T10:00:06.000Z', 20), call('m3', '2026-11-04T07:00:00.000Z', 20),
+];
+
+test('with intervals a call is keyed by the login of its own time, and unknown outside every interval', () => {
+  const r = run(SWITCH_LINES, { intervals: [[at('2026-11-04T09:00:00Z'), at('2026-11-04T10:00:04Z'), ACCT_A], [at('2026-11-04T10:00:04Z'), null, ACCT_B]] });
+  assert.deepEqual(only(r.state).map(([k, a]) => [k, a.calls]).sort(), [[`2026-11-04|boot|${ACCT_A}`, 1], [`2026-11-04|boot|${ACCT_B}`, 1], ['2026-11-04|boot|unknown', 1]]);
+});
+
+test('without intervals the state is the one the adapter always wrote', () => {
+  assert.deepEqual(only(run(SWITCH_LINES).state).map(([k]) => k), ['2026-11-04|boot']);
+});
+
+test('a malformed intervals file is refused', () => {
+  assert.equal(run(SWITCH_LINES, { intervals: [[1, 2, 'not-a-login']] }).status, 2);
 });

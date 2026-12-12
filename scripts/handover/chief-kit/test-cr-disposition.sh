@@ -93,7 +93,7 @@ defer_finding() {
   local dout dto="${5:-$KP-6352}"
   [ "$dto" != - ] || dto=""
   dout=$(CR_LEDGER="$LEDGER" bash "$LA" finding --branch "${4:-$BR}" --head "$FHEAD" --model gpt-6.1-sol --id "$1" \
-    --severity "$2" --file scripts/config-ui/agui-web/src/main.tsx --line 23 --verdict deferred \
+    --severity "$2" --file scripts/config-ui/agui-web/src/main.tsx --line 23 --verdict deferred --reason-code pre-existing \
     --reason "Pre-existing production lifecycle defect outside approved e2e-only repair scope; chief-directed Bug follow-up verified and linked" \
     ${dto:+--deferred-to "$dto"} ${6:+--artifact "$6"} --fu-class hardening --fu-why no-check --text "$3" 2>&1) || {
     echo "FAIL: fixture finding $1 was not written: $dout" >&2; exit 1; }
@@ -217,17 +217,17 @@ defer_finding ledger-gap-1 imp "Ledger amend rows carry no authentication"
 CR_LEDGER="$LEDGER" bash "$LA" amend --head "$FHEAD" --id ledger-gap-1 --set "reason=cutover row" \
   --reason "first signed amend" >/dev/null 2>&1 || { echo "FAIL: fixture signed amend was not written" >&2; exit 1; }
 unsigned_amend() {
-  CR_LEDGER="$LEDGER" bash "$LA" amend --head "$FHEAD" --id ledger-gap-1 --set "$1" \
+  CR_LEDGER="$LEDGER" bash "$LA" amend --head "$FHEAD" --id ledger-gap-1 --set "$1" ${2:+--set "$2"} \
     --reason "hand-written" >/dev/null 2>&1 || { echo "FAIL: fixture amend was not written" >&2; exit 1; }
   sed -i.x '$ s/,"amend_mac":"[0-9a-f]*"//' "$LEDGER"
 }
-unsigned_amend verdict=disproved
+unsigned_amend verdict=disproved reason_code=wrong
 out="$(bash "$DISP" check 90 "$SHA" 2>&1)"
 contains "8: an unsigned disproved amend leaves it open" "$out" "[OPEN] imp ledger-gap-1@$FHEAD"
 unsigned_amend severity=sug
 out="$(bash "$DISP" check 90 "$SHA" 2>&1)"
 contains "8: an unsigned severity downgrade leaves it open" "$out" "[OPEN] imp ledger-gap-1@$FHEAD"
-CR_LEDGER="$LEDGER" bash "$LA" amend --head "$FHEAD" --id ledger-gap-1 --set verdict=disproved \
+CR_LEDGER="$LEDGER" bash "$LA" amend --head "$FHEAD" --id ledger-gap-1 --set verdict=disproved --set reason_code=wrong \
   --reason "the rows are signed now" >/dev/null 2>&1 || { echo "FAIL: fixture signed disproval was not written" >&2; exit 1; }
 out="$(bash "$DISP" check 90 "$SHA" 2>&1)"
 check "8: a signed disproved amend clears it" "$(grep -c 'ledger-gap-1@' <<< "$out")" "0"
