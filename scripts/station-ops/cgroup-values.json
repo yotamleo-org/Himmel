@@ -272,7 +272,11 @@
           "dropin": {
             "path": "/etc/systemd/system/cronie.service.d/50-himmel-oompolicy.conf",
             "content": "[Service]\nOOMPolicy=continue\n"
-          }
+          },
+          "changes": [
+            "OOMPolicy",
+            "DropInPaths"
+          ]
         },
         {
           "op": "OP-7",

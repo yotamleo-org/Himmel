@@ -66,12 +66,16 @@ EOF
 
 rh_plan_field() { jq -r "$1" "$RH_WORK/plan.json"; }
 
+rh_final_restore() {
+    mux_reset
+    vbox_py 'vbox.power_off(sys.argv[1], graceful=False)' "$VM" >/dev/null 2>&1
+    vm_restore "$BASE_SNAPSHOT" >/dev/null 2>&1
+}
+
 rh_cleanup() {
     local rc=$?
     if [ -n "$VM" ] && [ "${RH_UP:-0}" = 1 ]; then
-        mux_reset
-        vbox_py 'vbox.power_off(sys.argv[1], graceful=False)' "$VM" >/dev/null 2>&1
-        if ! vm_restore "$BASE_SNAPSHOT" >/dev/null 2>&1; then
+        if ! rh_final_restore; then
             rh_say "WARNING: restoring $VM to $BASE_SNAPSHOT failed: no record is kept for a run that could not reset its clone"
             rh_ctl record --stage "$RH_STAGE" --clear
             [ "$rc" -ne 0 ] || rc=4
@@ -167,14 +171,14 @@ rh_pass() {
         op="$(rh_plan_field ".steps[$i].op")"
         rh_show_to "$RH_WORK/show.txt" "$i" || return 4
         HIMMEL_CGROUP_VALUES="$RH_SNAP" rh_ctl capture --stage "$STAGE" --step "$op" --profile vm --uid "$GUEST_UID" --show-from "$RH_WORK/show.txt" >/dev/null || return 4
-        if vexec "$(rh_plan_field ".steps[$i].forward | join(\" && \")")"; then
-            applied[i]=1
-        else
-            rh_say "FAIL pass $pass $op: forward commands failed"
+        if ! vexec "$(rh_plan_field ".steps[$i].guard")"; then
+            rh_say "FAIL pass $pass $op: an override file already exists on $VM; the step was not run and is not rolled back"
             FORWARD_OK=false
             rc=1
             continue
         fi
+        applied[i]=1
+        vexec "$(rh_plan_field ".steps[$i].forward | join(\" && \")")" || { rh_say "FAIL pass $pass $op: forward commands failed"; FORWARD_OK=false; rc=1; }
         rh_show_to "$RH_WORK/show.txt" "$i" || return 4
         if ! HIMMEL_CGROUP_VALUES="$RH_SNAP" rh_ctl check --stage "$STAGE" --step "$op" --profile vm --uid "$GUEST_UID" --show-from "$RH_WORK/show.txt"; then
             rh_say "FAIL pass $pass $op: forward check"
@@ -279,6 +283,7 @@ rehearse_run() {
     sort -u "$RH_WORK/leftover.txt" >"$RH_WORK/leftover.sorted"
     if [ -s "$RH_WORK/leftover.sorted" ]; then rh_say "leftover files after rollback: $(tr '\n' ' ' <"$RH_WORK/leftover.sorted")"; RH_LEFTOVER_SEEN=1; rc=1; fi
     if [ "$rc" -eq 0 ]; then
+        if rh_final_restore; then RH_UP=0; else rh_say "restoring $VM to $BASE_SNAPSHOT failed: no record is written for a run that could not reset its clone"; return 4; fi
         rh_ctl record --stage "$STAGE" --vm "$VM" --shape-sha "$start_sha" --systemd-version "$(grep '^systemd_version=' "$RH_WORK/probe.txt" | cut -d= -f2-)" \
             --forward-ok "$FORWARD_OK" --rollback-ok "$ROLLBACK_OK" --leftover-file "$RH_WORK/leftover.sorted" --probe-file "$RH_WORK/probe.txt" 2>"$RH_WORK/record.err" || { cat "$RH_WORK/record.err" >&2; ! grep -q 'shape changed' "$RH_WORK/record.err" || RH_RECORD_REFUSED=1; rc=1; }
     fi

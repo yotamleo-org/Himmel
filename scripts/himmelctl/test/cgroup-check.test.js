@@ -184,3 +184,18 @@ test('capture_refuses_a_show_output_that_has_the_Id_but_not_the_properties', () 
   assert.equal(r.code, 1);
   assert.match(r.err, /REFUSED: the show output has no MemoryLow for user\.slice/);
 });
+
+test('check_fails_when_the_value_was_already_at_the_target_before_the_step', () => {
+  const h = home();
+  ctl(h, ['capture', '--stage', '1a', '--step', 'OP-1'], OP1_SET);
+  const r = ctl(h, ['check', '--stage', '1a', '--step', 'OP-1'], OP1_SET);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /^FAIL user\.slice MemoryLow 15032385536 <already-set>$/m);
+});
+
+test('check_without_a_capture_refuses_even_for_a_step_with_no_service', () => {
+  const h = home();
+  const r = ctl(h, ['check', '--stage', '1a', '--step', 'OP-2'], show({ 'app.slice': { MemoryLow: '13958643712' } }));
+  assert.equal(r.code, 1);
+  assert.match(r.err, /REFUSED: no capture for stage 1a step OP-2/);
+});

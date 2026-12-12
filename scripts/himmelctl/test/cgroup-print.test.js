@@ -175,6 +175,7 @@ test('every_forward_block_starts_with_a_guard_that_no_override_file_exists_yet',
   const p = cgroup.plan('1a', {});
   assert.equal(p.steps[0].forward.length, 1, 'guard and every set-property are one && chain, so a pasted block stops at a failed guard');
   assert.equal(p.steps[0].forward[0], 'test ! -e /etc/systemd/system.control/user.slice.d/50-MemoryLow.conf && test ! -e /etc/systemd/system.control/user-1000.slice.d/50-MemoryLow.conf && test ! -e /etc/systemd/system.control/user@1000.service.d/50-MemoryLow.conf && sudo systemctl set-property user.slice MemoryLow=14G && sudo systemctl set-property user-1000.slice MemoryLow=14G && sudo systemctl set-property user@1000.service MemoryLow=14G');
+  assert.equal(p.steps[0].guard, 'test ! -e /etc/systemd/system.control/user.slice.d/50-MemoryLow.conf && test ! -e /etc/systemd/system.control/user-1000.slice.d/50-MemoryLow.conf && test ! -e /etc/systemd/system.control/user@1000.service.d/50-MemoryLow.conf');
   const two = cgroup.plan('2', {});
   const dropin = two.steps.find((s) => s.kind === 'dropin');
   assert.match(dropin.forward[0], /^test ! -e \/etc\/systemd\/system\/cronie\.service\.d\/50-himmel-oompolicy\.conf && printf /);

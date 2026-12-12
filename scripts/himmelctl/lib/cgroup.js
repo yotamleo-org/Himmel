@@ -96,7 +96,9 @@ function planStep(step, profile, uid) {
   for (const [u, p] of Object.entries((profile.values && profile.values[step.op]) || {})) props[expandUid(u, uid)] = p;
   const forward = [];
   const rollback = [];
+  const changes = {};
   let files = [];
+  let guard = '';
   if (step.kind === 'set-property') {
     const sets = [];
     for (const u of units) {
@@ -104,13 +106,18 @@ function planStep(step, profile, uid) {
       sets.push(sc(`set-property ${u} ${Object.entries(props[u]).map(([k, v]) => `${k}=${v}`).join(' ')}`));
       for (const k of Object.keys(props[u])) files.push(`${ctlDir}/${u}.d/50-${k}.conf`);
     }
-    forward.push(files.map((f) => `test ! -e ${f}`).concat(sets).join(' && '));
+    guard = files.map((f) => `test ! -e ${f}`).join(' && ');
+    forward.push(`${guard} && ${sets.join(' && ')}`);
+    for (const u of units) changes[u] = Object.keys(props[u]);
     rollback.push(`${sudo}rm ${files.join(' ')}`, sc('daemon-reload'));
   } else if (step.kind === 'dropin') {
     const d = step.dropin;
     if (!d || /['%]/.test(d.content)) throw new Error(`${step.op}: dropin content must be set and free of ' and %`);
     files = [d.path];
-    forward.push(`test ! -e ${d.path} && printf '${d.content.replace(/\n/g, '\\n')}' | ${sudo}install -D -m 0644 /dev/stdin ${d.path}`, sc('daemon-reload'));
+    if (!Array.isArray(step.changes) || !step.changes.length) throw new Error(`${step.op}: a dropin step names the properties it changes`);
+    guard = `test ! -e ${d.path}`;
+    for (const u of units) changes[u] = step.changes;
+    forward.push(`${guard} && printf '${d.content.replace(/\n/g, '\\n')}' | ${sudo}install -D -m 0644 /dev/stdin ${d.path}`, sc('daemon-reload'));
     rollback.push(`${sudo}rm ${d.path}`, sc('daemon-reload'));
   } else {
     throw new Error(`${step.op}: unknown kind ${step.kind}`);
@@ -119,7 +126,7 @@ function planStep(step, profile, uid) {
   for (const u of units) for (const k of Object.keys(props[u] || {})) if (!names.includes(k)) names.push(k);
   const hasService = units.some((u) => u.endsWith('.service'));
   const show = `systemctl ${user ? '--user ' : ''}show ${units.join(' ')} -p Id${names.concat(hasService ? SERVICE_PROPS : []).map((n) => ` -p ${n}`).join('')}`;
-  return { op: step.op, kind: step.kind, scope: step.scope, sudo: sudo !== '', units, props, forward, rollback, files, show };
+  return { op: step.op, kind: step.kind, scope: step.scope, sudo: sudo !== '', units, props, changes, guard, forward, rollback, files, show };
 }
 
 function plan(stage, opts) {
@@ -223,8 +230,7 @@ function check(stage, step, o) {
   const s = findStep(stage, step, o);
   const file = capturePath(stage, step, o.env);
   const have = fs.existsSync(file);
-  const needsCapture = o.rollback || s.units.some((u) => u.endsWith('.service'));
-  if (needsCapture && !have) return { code: 1, stdout: '', stderr: `REFUSED: no capture for stage ${stage} step ${step} (run himmelctl cgroup capture first)\n` };
+  if (!have) return { code: 1, stdout: '', stderr: `REFUSED: no capture for stage ${stage} step ${step} (run himmelctl cgroup capture first)\n` };
   const cap = have ? JSON.parse(fs.readFileSync(file, 'utf8')).units : {};
   const live = liveFor(s, o.showFrom);
   const fails = [];
@@ -239,6 +245,11 @@ function check(stage, step, o) {
   } else {
     for (const u of s.units) {
       for (const [k, v] of Object.entries(s.props[u] || {})) cmp(u, k, normalize(k, v), liveVal(u, k));
+      for (const k of s.changes[u] || []) {
+        if (cap[u] && cap[u][k] !== undefined && normalize(k, cap[u][k]) === normalize(k, s.props[u][k])) {
+          fails.push(`FAIL ${u} ${k} ${show(normalize(k, s.props[u][k]))} <already-set>`);
+        }
+      }
       if (u.endsWith('.service')) {
         for (const k of SERVICE_PROPS) if (cap[u] && cap[u][k] !== undefined) cmp(u, k, cap[u][k], liveVal(u, k));
       }

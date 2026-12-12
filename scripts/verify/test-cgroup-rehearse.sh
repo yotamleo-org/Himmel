@@ -72,6 +72,7 @@ case "$cmd" in
         [ "${1:-}" = --runtime ] && { runtime=1; shift; }
         unit="$1"
         shift
+        [ "${FAKE_SETPROP_FAIL:-}" != "$unit" ] || exit 1
         for kv in "$@"; do
             p="${kv%%=*}"
             v="${kv#*=}"
@@ -326,7 +327,12 @@ check "the existing override is left as it was, never rolled back" grep -q 'Memo
 STUB_RESTORE_FAIL=1 run_harness --stage 1a
 check "a failed final restore exits 4" test "$RC" -eq 4
 check "a failed final restore leaves no record" no_record 1a
-check "a failed final restore still releases the lease" events_are "acquire,restore suite-ready-v4,restore suite-ready-v4,release,"
+check "a failed final restore still releases the lease" events_are "acquire,restore suite-ready-v4,restore suite-ready-v4,restore suite-ready-v4,release,"
+
+FAKE_SETPROP_FAIL=user-1000.slice run_harness --stage 1a
+check "a forward chain that fails half way exits 1" test "$RC" -eq 1
+check "a half-applied step is still rolled back" test ! -e "$FAKE/etc/systemd/system.control/user.slice.d/50-MemoryLow.conf"
+check "a half-applied step gives no record" no_record 1a
 
 FAKE_OS_ID=ubuntu run_harness --stage 2
 check "stage 2 refuses a non-Arch member" test "$RC" -eq 1
