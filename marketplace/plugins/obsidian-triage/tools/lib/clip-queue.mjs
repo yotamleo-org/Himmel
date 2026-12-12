@@ -14,7 +14,7 @@
  *   - editors take no lock: a save that lands between the last compare and the
  *     rename is lost.
  */
-import { chmodSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, fchmodSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { isThinClipBody } from "./clip-lookup.mjs";
 import { deriveEnrichmentState, enqueueDirtyPath, enrichmentFields, legacyStages } from "./enrichment-state.mjs";
@@ -76,14 +76,15 @@ export function stampState(text, now) {
 /** Put `out` in place of `path`, unless the note no longer holds `raw`. */
 export function replaceIfUnchanged(path, raw, out) {
   const tmp = `${path}.state-tmp-${process.pid}`;
-  writeFileSync(tmp, "", { flag: "wx", mode: 0o600 });
+  const fd = openSync(tmp, "wx", 0o600);
   try {
-    writeFileSync(tmp, out, "utf8");
-    chmodSync(tmp, statSync(path).mode & 0o7777);
+    writeFileSync(fd, out, "utf8");
+    fchmodSync(fd, statSync(path).mode & 0o7777);
     if (!readFileSync(path).equals(raw)) return false;
     renameSync(tmp, path);
     return true;
   } finally {
+    closeSync(fd);
     rmSync(tmp, { force: true });
   }
 }

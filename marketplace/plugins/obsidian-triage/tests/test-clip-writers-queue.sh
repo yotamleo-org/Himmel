@@ -137,8 +137,8 @@ chmod 644 "$note"
 assert "the temp file is private before it gets the note's mode" "600" "$(umask 022; lib "
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-const real = fs.chmodSync;
-fs.chmodSync = (p, mode) => { console.log((fs.statSync(p).mode & 0o777).toString(8)); real(p, mode); };
+const real = fs.fchmodSync;
+fs.fchmodSync = (fd, mode) => { console.log((fs.fstatSync(fd).mode & 0o777).toString(8)); real(fd, mode); };
 syncBuiltinESMExports();
 m.replaceIfUnchanged(note, readFileSync(note), 'private');")"
 assert "the note keeps its mode" "644" "$(stat -c %a "$note" 2>/dev/null || stat -f %Lp "$note")"
@@ -147,6 +147,19 @@ const t = note + '.state-tmp-' + process.pid;
 writeFileSync(t, 'theirs');
 try { m.replaceIfUnchanged(note, readFileSync(note), 'x'); } catch {}
 console.log(readFileSync(t, 'utf8'));")"
+printf 'keep me' > "$V/victim"
+VICTIM="$V/victim" lib "
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+let swapped = false;
+const swap = (p) => { if (!swapped && String(p).includes('.state-tmp-')) { swapped = true; fs.unlinkSync(p); fs.symlinkSync(process.env.VICTIM, p); } };
+const open = fs.openSync, write = fs.writeFileSync;
+fs.openSync = (p, ...a) => { const fd = open(p, ...a); swap(p); return fd; };
+fs.writeFileSync = (p, d, o) => { write(p, d, o); if (o?.flag === 'wx') swap(p); };
+syncBuiltinESMExports();
+m.replaceIfUnchanged(note, readFileSync(note), 'redirected');" >/dev/null
+assert "a temp name swapped for a link is not written through" "keep me" "$(cat "$V/victim")"
+rm -f "$note"
 printf -- '---\ntype: article\n---\nbody\n' > "$note"
 lib "await m.trackClipWrite(note, async () => writeFileSync(note, readFileSync(note, 'utf8') + 'more\n'), { dryRun: true });" >/dev/null
 assert "a change during a dry run is not queued" no "$(queued "$note")"
