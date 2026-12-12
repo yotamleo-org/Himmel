@@ -112,7 +112,7 @@ T3_SEND_BIN="$T/sentinel" T3_SEND_PROJECT=/x/himmel expect_rc "L4 --project exit
 if [ "$(cat "$T/out")" = "/x/himmel" ]; then ok "L4 --project prints the project path"; else bad "L4 --project printed: $(cat "$T/out")"; fi
 if [ ! -e "$T/sentinel-called" ]; then ok "L4 --project never calls the CLI"; else bad "L4 --project called the CLI"; fi
 expect_rc "an unknown argument exits 2" 2 bash "$LIST" --nope
-if grep -q 'usage: thread-list.sh \[--no-procs|--project\]' "$T/err"; then ok "an unknown argument prints the usage line"; else bad "no usage line: $(cat "$T/err")"; fi
+if grep -q 'usage: thread-list.sh \[--no-procs|--project|--census' "$T/err"; then ok "an unknown argument prints the usage line"; else bad "no usage line: $(cat "$T/err")"; fi
 
 touch "$T/hang-t-hang"
 echo '{"thread":{"threadId":"t-hang","worktreePath":"/wt/hang"},"messages":[]}' > "$T/show-t-hang.json"
@@ -199,6 +199,29 @@ if [ ! -s "$NODE_LOG" ]; then ok "N2 an explicit T3_SEND_BIN wins over the node 
 : > "$NODE_LOG"
 env -u T3_SEND_BIN HOME="$T/home" T3_ACP_MCP_NODE="$T/missing-node" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
 if grep -q "^$T/home/.t3/bin/t3 thread list" "$NODE_LOG"; then ok "N3 an unusable node runtime falls back to ~/.t3/bin/t3"; else bad "N3 no fallback: $(cat "$NODE_LOG")"; fi
+
+cat > "$T/census-t3" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$CENSUS_ARGS"
+case "$CENSUS_HOST" in
+  old) case "$*" in *--unsettled*) echo "Unrecognized flag: --unsettled in command t3 thread list"; exit 1 ;; esac ;;
+  no-also) case "$*" in *--also*) echo "Unrecognized flag: --also in command t3 thread list"; exit 1 ;; esac ;;
+esac
+cat "$STUB_LIST"
+STUB
+chmod +x "$T/census-t3"
+jq -c '. + [{"threadId":"t-kid","title":"helper","status":"queued","settled":false,"parentThreadId":"t-run","relationshipToParent":"subagent","latestRunId":"r","pendingBackgroundTasks":[{"taskId":"k","kind":"subagent","childThreadId":"t-kid2"}]}]' "$T/list.json" > "$T/census.json"
+export CENSUS_ARGS="$T/census.args"
+: > "$CENSUS_ARGS"
+CENSUS_HOST=new STUB_LIST="$T/census.json" T3_SEND_BIN="$T/census-t3" expect_rc "C1 census lists" 0 bash "$LIST" --census --also a,b
+if grep -q -- "--unsettled --include-subagents --also a,b" "$CENSUS_ARGS"; then ok "C1 census passes its flags"; else bad "C1 flags: $(cat "$CENSUS_ARGS")"; fi
+expect_jq "C1 census keeps the child fields" '.threads[-1] | [.parentThreadId, .relationshipToParent, .pendingBackgroundTasks[0].childThreadId]' '["t-run","subagent","t-kid2"]'
+expect_jq "C1 census calls a queued thread running" '.threads[-1].state' '"running"'
+STUB_LIST="$T/census.json" expect_rc "C2 a default list still lists" 0 bash "$LIST" --no-procs
+expect_jq "C2 a default list carries no census fields" '.threads[-1] | [has("relationshipToParent"), has("pendingBackgroundTasks"), .state]' '[false,false,"waiting"]'
+CENSUS_HOST=no-also T3_SEND_BIN="$T/census-t3" expect_rc "C3 a host without --also still answers the census" 0 bash "$LIST" --census --also a
+CENSUS_HOST=old T3_SEND_BIN="$T/census-t3" expect_rc "C4 a host without the census flags is refused" 4 bash "$LIST" --census --also a
+CENSUS_HOST=new T3_SEND_BIN="$T/census-t3" expect_rc "C5 --also without --census is a usage error" 2 bash "$LIST" --also a
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

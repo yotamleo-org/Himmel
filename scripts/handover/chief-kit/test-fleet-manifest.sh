@@ -700,22 +700,22 @@ check '16. the open-PR list was read twice' 2 "$(cat "$tmp/ghbin/count")"
 m17="$tmp/m11/long.fleet.json"
 l1="$tmp/m11/KP-1-N1-t3-long-2026-11-24.md"
 id79="mcp:launch:$(printf 'a%.0s' $(seq 1 68))"
-id128="$(printf 'b%.0s' $(seq 1 128))"
-id129="$(printf 'c%.0s' $(seq 1 129))"
+id128="$(printf 'b%.0s' $(seq 1 256))"
+id129="$(printf 'c%.0s' $(seq 1 257))"
 check '17. the long id fixture is 79 characters' 79 "${#id79}"
 bash "$SCRIPT" add "$m17" --lane t3 --lockless "$l1" >/dev/null 2>&1
 bash "$SCRIPT" t3 set "$m17" "$l1" --thread "$id79" >/dev/null 2>&1; rc=$?
 check '17. t3 set takes a 79 character thread id' "0 $id79" "$rc $(jq -r '.workers[0].t3_thread' "$m17")"
 bash "$SCRIPT" t3 set "$m17" "$l1" --thread "$id128" >/dev/null 2>&1; rc=$?
-check '17. t3 set takes a 128 character thread id' "0 $id128" "$rc $(jq -r '.workers[0].t3_thread' "$m17")"
+check '17. t3 set takes a 256 character thread id' "0 $id128" "$rc $(jq -r '.workers[0].t3_thread' "$m17")"
 bash "$SCRIPT" t3 set "$m17" "$l1" --thread "$id129" >/dev/null 2>&1; rc=$?
-check '17. t3 set refuses a 129 character thread id (rc 2)' "2 $id128" "$rc $(jq -r '.workers[0].t3_thread' "$m17")"
+check '17. t3 set refuses a 257 character thread id (rc 2)' "2 $id128" "$rc $(jq -r '.workers[0].t3_thread' "$m17")"
 bash "$SCRIPT" t3 unbind "$m17" "$id79" >/dev/null 2>&1; rc=$?
 check '17. t3 unbind takes a 79 character thread id and tombstones it' "0 $id79" "$rc $(jq -r '.t3_tombstones[0].thread' "$m17")"
 bash "$SCRIPT" t3 unbind "$m17" "$id128" >/dev/null 2>&1; rc=$?
-check '17. t3 unbind takes a 128 character thread id and removes its row' "0 0" "$rc $(jq '.workers | length' "$m17")"
+check '17. t3 unbind takes a 256 character thread id and removes its row' "0 0" "$rc $(jq '.workers | length' "$m17")"
 bash "$SCRIPT" t3 unbind "$m17" "$id129" >/dev/null 2>&1; rc=$?
-check '17. t3 unbind refuses a 129 character thread id (rc 2)' "2 2" "$rc $(jq '.t3_tombstones | length' "$m17")"
+check '17. t3 unbind refuses a 257 character thread id (rc 2)' "2 2" "$rc $(jq '.t3_tombstones | length' "$m17")"
 PATH="$real_path"; export PATH
 
 mkdir -p "$tmp/m18"
@@ -735,6 +735,22 @@ printf 'claude\n' > "$px/4242/comm"; printf '4242 (claude) S 1 1 1 0 0\n' > "$px
 check '18. census with a claude process whose environment cannot be read is unreadable' unreadable "$(FLEET_MANIFEST_PROC_ROOT="$px" bash "$SCRIPT" census "$sdoc" 2>/dev/null)"
 printf '%s\0' "HIMMEL_SIGNER_DOC=$sdoc" > "$px/4242/environ"
 check '18. census on a fixture proc root reads the signer doc from its environment' live "$(FLEET_MANIFEST_PROC_ROOT="$px" bash "$SCRIPT" census "$sdoc" 2>/dev/null)"
+
+mkdir -p "$tmp/m19"
+m19="$tmp/m19/x.fleet.json"; d19="$tmp/m19/ACME-1-N1-x.md"
+bash "$SCRIPT" add "$m19" "$d19" --lane t3 >/dev/null 2>&1
+enc="thread:delegated-task:command%3Amcp%3A5a6f6779-127c-4863-b7f7-05201043a7f4%3Adelegate-task%3A$(printf 'a%.0s' $(seq 1 60))"
+bash "$SCRIPT" t3 set "$m19" "$d19" --thread "$enc" >/dev/null 2>&1; rc=$?
+check '19. t3 set takes an encoded child thread id over 128 characters' "0 $enc" "$rc $(jq -r '.workers[0].t3_thread' "$m19")"
+bash "$SCRIPT" t3 unbind "$m19" "$enc" >/dev/null 2>&1; rc=$?
+check '19. t3 unbind takes it too' "0 0 $enc" "$rc $(jq '.workers | length' "$m19") $(jq -r '.t3_tombstones[0].thread' "$m19")"
+id256="$(printf 'a%.0s' $(seq 1 256))"
+bash "$SCRIPT" t3 unbind "$m19" "$id256" >/dev/null 2>&1; rc=$?
+check '19. t3 unbind takes 256 characters' 0 "$rc"
+bash "$SCRIPT" t3 unbind "$m19" "${id256}a" >/dev/null 2>&1; rc=$?
+check '19. t3 unbind refuses 257 characters (rc 2)' 2 "$rc"
+bash "$SCRIPT" t3 unbind "$m19" 'thr/slash' >/dev/null 2>&1; rc=$?
+check '19. t3 unbind still refuses a slash (rc 2)' 2 "$rc"
 
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-fleet-manifest.sh"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/t3/thread-slots.sh - the T3 slot census: one row per classified T3 row, then `slots t3=<r> pending=<p> ciwait=<c> held=<h> idle=<i>`.
-# Usage: thread-slots.sh --bucket <dir>. Row: <class>\t<manifest|->\t<doc|->\t<threadId|->\t<key>\t<why>. Or one line: none no-t3-cli | none off-project ... (rc 0), unreadable <why> (rc 2).
+# Usage: thread-slots.sh --bucket <dir>. Row: <class>\t<manifest|->\t<doc|->\t<threadId|->\t<key|->\t<why>. Or one line: none no-t3-cli | none off-project ... (rc 0), unreadable <why> (rc 2).
 # Env seams: THREAD_SLOTS_LIST (a command printing thread-list JSON, as WAITING_THREADS_LIST), JIRA_PROJECT_KEY, HIMMEL_T3_CHIEF_TITLES. Platform: bash 3.2+, jq, python3.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -38,19 +38,6 @@ KEY="$(jira_project_key 2>/dev/null)"
 W="$(tmpdir)" || die "no-scratch"
 trap 'rm -rf "$W"' EXIT
 
-if [ -n "${THREAD_SLOTS_LIST:-}" ]; then
-    "$_TIMEOUT_BIN" 5 bash -c "$THREAD_SLOTS_LIST" >"$W/list.json" 2>/dev/null </dev/null; lrc=$?
-else
-    "$_TIMEOUT_BIN" 5 bash "$HERE/thread-list.sh" --no-procs >"$W/list.json" 2>/dev/null </dev/null; lrc=$?
-fi
-case "$lrc" in
-    0) ;;
-    3) echo "none no-t3-cli"; exit 0 ;;
-    124) die "timeout" ;;
-    *) die "exit $lrc" ;;
-esac
-jq -e '(.threads | type) == "array"' "$W/list.json" >/dev/null 2>&1 || die "bad-list"
-
 : > "$W/rows.jsonl"; : > "$W/tombs.jsonl"
 for f in "$BUCKET"/*.fleet.json; do
     [ -f "$f" ] || continue
@@ -63,6 +50,21 @@ for f in "$BUCKET"/*.fleet.json; do
         || die "manifest ${f##*/}"
     jq -c '(.t3_tombstones // [])[] | .thread? | select(type == "string")' "$f" >> "$W/tombs.jsonl" 2>/dev/null || die "manifest ${f##*/}"
 done
+
+if [ -n "${THREAD_SLOTS_LIST:-}" ]; then
+    "$_TIMEOUT_BIN" 5 bash -c "$THREAD_SLOTS_LIST" >"$W/list.json" 2>/dev/null </dev/null; lrc=$?
+else
+    also="$(jq -rs '[.[] | .thread | select(. != null and . != "pending")] | unique | join(",")' "$W/rows.jsonl")" || die "bound-ids"
+    "$_TIMEOUT_BIN" 5 bash "$HERE/thread-list.sh" --census ${also:+--also "$also"} >"$W/list.json" 2>/dev/null </dev/null; lrc=$?
+fi
+case "$lrc" in
+    0) ;;
+    3) echo "none no-t3-cli"; exit 0 ;;
+    4) die "no-census" ;;
+    124) die "timeout" ;;
+    *) die "exit $lrc" ;;
+esac
+jq -e '(.threads | type) == "array"' "$W/list.json" >/dev/null 2>&1 || die "bad-list"
 
 jq -sc '[.[] | .doc] | unique' "$W/rows.jsonl" > "$W/docs.json"
 python3 -I -c '
@@ -121,7 +123,9 @@ jq -r --arg key "$KEY" --arg titles "${HIMMEL_T3_CHIEF_TITLES-Manage T3 Code Syn
     | def tkey($t): ([$t | capture("(\\A|[^A-Za-z0-9_])(?<t>" + $key + "-[0-9]+)(\\z|[^A-Za-z0-9_])")] | .[0].t // null);
       def dockey($d): ([($d | split("/") | last) | capture("(?<t>[A-Z][A-Z0-9]*-[0-9]+)")] | .[0].t // "-");
       def livewait: .state == "waiting" and (.waitingOn == "thread" or ((.backgroundTasks // 0) != 0));
-      def holds_now: .state == "running" or (.state == "waiting" and .latestRunId == null) or livewait;
+      def child: .relationshipToParent == "subagent";
+      def starting: .state == "running" or (.state == "waiting" and .latestRunId == null and (child | not));
+      def rank: {"occupied": 4, "ci-wait": 3, "held": 2, "idle": 1}[.c] // 0;
       def ctitle: .tt as $x | (($x | ascii_downcase | test("-(chief|console)\\z")) or (($names | index($x)) != null) or ($x | test("\\A(sub-?chief|lane-chief)"; "i")));
     [.threads[] | select(type == "object" and (.threadId | type) == "string")
      | (.title | if type == "string" then . else "" end) as $t
@@ -129,27 +133,39 @@ jq -r --arg key "$KEY" --arg titles "${HIMMEL_T3_CHIEF_TITLES-Manage T3 Code Syn
      | . + {key: tkey(.t), chief: ctitle,
             tok: ([.t | capture("\\[fill:(?<r>[A-Za-z0-9]+):(?<l>[A-Za-z0-9_.-]+)\\]")] | .[0] | if . then .r + ":" + .l else null end)}] as $threads
     | ($threads | map({key: .threadId, value: .}) | from_entries) as $byid
-    | ($rows | map(select(.thread != null and .thread != "pending") | .thread)) as $bound
+    | ([$threads[] | .pendingBackgroundTasks // [] | .[] | .childThreadId | select(type == "string")] | unique) as $kids
+    | def listed: .threadId | IN($kids[]);
+      def holds_now: .state != "settled" and (starting or livewait or listed);
+    ($rows | map(select(.thread != null and .thread != "pending") | .thread)) as $bound
     | ($rows | to_entries | map(.value + {i: .key})) as $r0
     | [$r0[] | . as $r
        | ($markers[$r.doc] // {st: "unreadable"}) as $mk
        | (if $r.thread != null and $r.thread != "pending" then $byid[$r.thread] else null end) as $th
-       | (if $r.tomb or $mk.m == "WRAPPED" or ($th != null and $th.state == "settled") then {c: "free", w: ""}
+       | (if $r.tomb or ($th != null and $th.state == "settled") then {c: "free", w: ""}
+          elif $r.thread != null and $r.thread != "pending" and $th == null then {c: "occupied", w: "absent"}
+          elif $mk.m == "WRAPPED" and ($th == null or (($th.state | IN("waiting", "blocked")) and ($th | holds_now | not))) then {c: "free", w: ""}
           elif $r.thread == "pending" then {c: "occupied", w: "pending"}
           elif $r.thread == null then {c: "occupied", w: "unbound-row"}
-          elif $th == null then {c: "occupied", w: "absent"}
-          elif $th.state == "running" or ($th.state == "waiting" and $th.latestRunId == null) then {c: "occupied", w: ""}
+          elif ($th | starting) then {c: "occupied", w: ""}
+          elif $mk.m == "WRAPPED" then {c: "occupied", w: "stale-wrapped"}
           elif $th.state == "blocked" then {c: "held", w: ""}
           elif $th.state != "waiting" then {c: "occupied", w: "failclosed"}
           elif ($mk.m | IN("BLOCKED", "HALTED", "PARKED-BANK", "PARKED-USAGE")) or $mk.flavor == "question" then {c: "held", w: ""}
           elif $mk.m == "READY" or $mk.flavor == "request" then {c: "ci-wait", w: ""}
-          elif ($th | livewait) then {c: "occupied", w: ""}
+          elif ($th | livewait or listed) then {c: "occupied", w: ""}
           elif $th.pullRequests == 0 and $mk.st == "ok" then {c: "idle", w: ""}
           else {c: "occupied", w: "failclosed"} end) as $c
-       | $r + {c: $c.c, w: $c.w}] as $classed
+       | $r + {c: $c.c, w: $c.w}] as $rowclass
+    | ([$rowclass
+        | group_by(if .thread != null and .thread != "pending" then ["t", .thread] elif .doc != "" then ["r", .doc, .label] else ["i", .i] end)[]
+        | . as $g
+        | ($g | sort_by([-rank, (if .w == "pending" then 0 else 1 end), .i]) | .[0]) as $best
+        | if $best.thread != null and $best.thread != "pending" and ([$g[] | select(.c != "free") | .manifest] | unique | length) > 1
+          then $best + {w: "conflict"} else $best end] | sort_by(.i)) as $classed
     | [$threads[] | select((.threadId | IN($bound[])) | not)
        | select((.threadId | IN($tombs[])) | not)
-       | select(.chief | not) | select(.key != null) | select(holds_now)] as $unb
+       | select(.chief | not) | select(holds_now) | select(.key != null or child or listed)]
+      + [$kids[] | select($byid[.] == null) | select((IN($bound[]) or IN($tombs[])) | not) | {threadId: ., key: null, tok: null}] as $unb
     | [$classed[] | select(.w == "pending" and .c == "occupied")] as $pend
     | (reduce ($unb | map(select(.tok != null and (.tok | IN($open[])))) | group_by(.tok) | map(sort_by(.createdAt // "") | .[0]))[] as $t
          ({used: [], pairs: []};
@@ -160,8 +176,8 @@ jq -r --arg key "$KEY" --arg titles "${HIMMEL_T3_CHIEF_TITLES-Manage T3 Code Syn
     | ($pr.pairs | map(.t.threadId)) as $paired
     | ([$classed[] | select((.i | IN($pr.used[])) | not)
         | [.c, .manifest, (if .doc == "" then "-" else .doc end), (if .thread == null or .thread == "pending" then "-" else .thread end), dockey(.doc), .w]]
-       + ($pr.pairs | map(["occupied", .r.manifest, .r.doc, .t.threadId, .t.key, ""]))
-       + [$unb[] | select((.threadId | IN($paired[])) | not) | ["unbound", "-", "-", .threadId, .key, ""]]) as $out
+       + ($pr.pairs | map(["occupied", .r.manifest, .r.doc, .t.threadId, .t.key // "-", ""]))
+       + [$unb[] | select((.threadId | IN($paired[])) | not) | ["unbound", "-", "-", .threadId, .key // "-", ""]]) as $out
     | ($out[] | @tsv),
       "slots t3=\([$out[] | select((.[0] == "occupied" and .[5] != "pending") or .[0] == "unbound")] | length)"
       + " pending=\([$out[] | select(.[0] == "occupied" and .[5] == "pending")] | length)"

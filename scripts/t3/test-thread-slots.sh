@@ -70,7 +70,7 @@ th a7 waiting reply r7 'ACME-107 g' 1; row N107 a7 '- 10:00 LIVE QUESTION which 
 th a8 waiting reply r8 'ACME-108 h' 0; row N108 a8
 th a9 settled - r9 'ACME-109 i'; row N109 a9
 th a10 running - r10 'ACME-110 j'; row N110 a10; TOMBS='[{"thread":"a10","reason":"x","at":"t"}]'
-th a11 running - r11 'ACME-111 k'; row N111 a11 '- 10:00 WRAPPED done'
+th a11 waiting reply r11 'ACME-111 k'; row N111 a11 '- 10:00 WRAPPED done'
 row N112 pending
 th a13 waiting reply r13 'ACME-113 m' 1 1; row N113 a13 '- 10:00 READY 7 abc'
 slots
@@ -249,6 +249,85 @@ reset; build; printf '{}' > "$T/list.json"; bash "$SUT" --bucket "$B" > "$T/out"
 eq "TS-unreadable a list with no threads array" "unreadable bad-list 2" "$(cat "$T/out") $RC"
 STUB_RC=1 slots
 eq "TS-unreadable a failing list command" "unreadable exit 1 2" "$(cat "$T/out") $RC"
+
+patch() { jq -c --arg id "$1" "if .threadId == \$id then $2 else . end" "$T/threads.ndjson" > "$T/threads.new" && mv "$T/threads.new" "$T/threads.ndjson"; }
+rel() { patch "$1" '.relationshipToParent = "subagent"'; }
+pend() { local p="$1"; shift; local kids; kids="$(printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(. != "") | {taskId: ., kind: "subagent", childThreadId: .})')"; patch "$p" ".pendingBackgroundTasks = $kids"; }
+second() { jq -s '{control: {}, workers: .}' "$T/rows.ndjson" > "$B/$1.fleet.json"; : > "$T/rows.ndjson"; }
+
+reset
+th d1 running - r1 'ACME-1 a'; row N101 d1; row N101b d1
+slots
+eq "TS-dupbind one manifest counts once" "slots t3=1 pending=0 ciwait=0 held=0 idle=0" "$(total)"
+eq "TS-dupbind one row" occupied "$(cls d1)"
+eq "TS-dupbind one manifest is no conflict" "" "$(awk -F'\t' '$4 == "d1" { print $6 }' "$T/out")"
+
+reset
+th d1 running - r1 'ACME-1 a'; row N101 d1; second other; row N102 d1
+slots
+eq "TS-dupbind across manifests counts once" "slots t3=1 pending=0 ciwait=0 held=0 idle=0" "$(total)"
+eq "TS-dupbind across manifests flags a conflict" conflict "$(awk -F'\t' '$4 == "d1" { print $6 }' "$T/out")"
+
+reset
+th d1 waiting reply r1 'ACME-1 a' 0; row N101 d1; second other; row N102 d1 '- 10:00 WRAPPED done'
+slots
+eq "TS-dupbind the most occupying class wins" idle "$(cls d1)"
+eq "TS-dupbind a free twin is no conflict" "" "$(awk -F'\t' '$4 == "d1" { print $6 }' "$T/out")"
+
+reset
+row w1 pending; row w2 -; second other; cp "$B/other.fleet.json" "$B/copy.fleet.json"
+slots
+eq "TS-dupbind unbound rows group by doc and label" "slots t3=1 pending=1 ciwait=0 held=0 idle=0" "$(total)"
+
+reset
+th s1 running - r1 'ACME-1 a'; row N101 s1 '- 10:00 WRAPPED done'
+th s2 waiting reply r2 'ACME-2 b' 0 1; row N102 s2 '- 10:00 WRAPPED done'
+th s3 waiting reply r3 'ACME-3 c' 0; row N103 s3 '- 10:00 WRAPPED done'
+th par running - r4 'ACME-4 parent'; row N104 par
+th s5 waiting reply r5 'ACME-5 e' 0; row N105 s5 '- 10:00 WRAPPED done'
+row N106 gone '- 10:00 WRAPPED done'
+th s7 waiting reply r7 'ACME-7 g' 0; row N107 s7
+pend par s3 s7
+slots
+eq "TS-wrapped a running thread stays occupied" occupied "$(cls s1)"
+eq "TS-wrapped a thread with background tasks stays occupied" occupied "$(cls s2)"
+eq "TS-wrapped a parent-listed child stays occupied" occupied "$(cls s3)"
+eq "TS-wrapped a quiet thread is free" free "$(cls s5)"
+eq "TS-wrapped an unreadable bound thread stays occupied" occupied "$(cls gone)"
+eq "TS-wrapped a parent-listed child with no marker is not idle" occupied "$(cls s7)"
+
+reset
+th p running - r1 'ACME-1 parent'; row N101 p
+th idle1 waiting reply - 'helper one'; rel idle1
+th busy1 waiting reply - 'helper two'; rel busy1
+th run1 running - r2 'delegate with no key'; rel run1
+th done1 settled - r3 'done helper'; rel done1
+pend p busy1 done1 ghost
+slots
+eq "TS-child an idle native subagent is not counted" "" "$(cls idle1)"
+eq "TS-child a parent-listed subagent is unbound" unbound "$(cls busy1)"
+eq "TS-child a running unkeyed child is unbound" unbound "$(cls run1)"
+eq "TS-child a settled listed child is not counted" "" "$(cls done1)"
+eq "TS-child a listed child the list lacks is unbound" unbound "$(cls ghost)"
+eq "TS-child an unkeyed row carries -" "-" "$(awk -F'\t' '$4 == "run1" { print $5 }' "$T/out")"
+eq "TS-child total" "slots t3=4 pending=0 ciwait=0 held=0 idle=0" "$(total)"
+
+cat > "$T/bin/t3stub" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB_ARGS"
+case "$STUB_HOST" in
+    old) case "$*" in *--unsettled*) echo "Unrecognized flag: --also in command t3 thread list"; echo "Unrecognized flag: --unsettled in command t3 thread list"; exit 1 ;; esac ;;
+esac
+echo '[]'
+STUB
+chmod +x "$T/bin/t3stub"
+reset; row N101 'thread:a%3Ab'; row N102 b2; row N103 pending; build
+: > "$T/args"
+( unset THREAD_SLOTS_LIST; STUB_ARGS="$T/args" STUB_HOST=new T3_SEND_BIN="$T/bin/t3stub" bash "$SUT" --bucket "$B" ) > "$T/out" 2>"$T/err"; RC=$?
+eq "TS-census rc" 0 "$RC"
+case "$(cat "$T/args")" in *"--unsettled --include-subagents --also b2,thread:a%3Ab"*) ok "TS-census asks for unsettled, subagents and the bound ids" ;; *) bad "TS-census args: $(cat "$T/args")" ;; esac
+( unset THREAD_SLOTS_LIST; STUB_ARGS="$T/args" STUB_HOST=old T3_SEND_BIN="$T/bin/t3stub" bash "$SUT" --bucket "$B" ) > "$T/out" 2>"$T/err"; RC=$?
+eq "TS-census an older host is unreadable" "unreadable no-census 2" "$(cat "$T/out") $RC"
 
 echo "thread-slots: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
