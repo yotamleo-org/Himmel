@@ -1,43 +1,8 @@
 # shellcheck shell=bash
 # scripts/lib/user-claude-md.sh
 #
-# wire_user_claude_md — append himmel's "working principles" block to a
-# user-scope rule file. Those four defaults (think before coding
-# / simplicity first / surgical changes / goal-driven execution) used to live
-# in himmel's always-on project CLAUDE.md; they are general engineering
-# defaults, not himmel invariants, so adopters get them once at user scope
-# instead of paying for them in every himmel session.
-#
-# One TARGET per call, by design: the function is agent-agnostic, so the
-# caller supplies the target for each harness selected by --with-user-rules.
-# Gemini uses the same block after checking its home and existing instructions.
-#
-# The payload is extracted at RUN TIME from the marker range in
-# docs/setup/user-scope-claude-md-template.md (the single source of truth),
-# never duplicated into this file.
-#
-# Idempotent / never destructive:
-#   - existing marked, malformed or linked files are kept. When a block differs,
-#     show the template path so the user can choose what to merge.
-#   - target exists, no marker, but looks like it already states the
-#     principles by hand (heuristic phrase match) -> skip, unchanged, with one
-#     advisory naming the template path.
-#   - target exists, no marker, no heuristic match -> APPEND (blank line +
-#     payload), never truncate/overwrite.
-#   - target absent -> create it with just the payload.
-#
-# Provenance: when scripts/lib/provenance.sh is sourced, a
-# real append/create records a `block` unit (see _ucm_record_block) so uninstall
-# can strip exactly himmel's block. A skip or a dry run records nothing; a
-# recording failure only warns -- it never fails the install.
-#
-# Usage: wire_user_claude_md <template-md-path> <target-claude-md-path>
-# Honors $DRY_RUN (0/1, default 0), matching adopt.sh's run()/DRY_RUN
-# convention, without depending on adopt.sh's own run() helper (this file is
-# also sourced standalone by its test).
+# wire_user_claude_md appends the "working principles" block to a rule file.
 
-# Marker + heuristic phrase are shared between the extractor and the skip
-# checks below, so keep them declared once.
 _HIMMEL_USER_CLAUDE_MD_MARKER="HIMMEL:working-principles"
 _UCM_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _HIMMEL_USER_CLAUDE_MD_HEURISTIC="simplicity first"
@@ -105,12 +70,6 @@ wire_user_claude_md() {
   if [ -f "$target" ]; then
     local original_sum
     original_sum=$(cksum < "$target") || return 1 # read-sink-ok: fixed opt-in Claude/Codex/Gemini rule file; compare local checksums to preserve personal edits
-    # Which lines are himmel's block is decided by the SAME scan the uninstall
-    # side runs (unwire-user-claude-md.sh --extract / _ucm_scan): exact marker
-    # lines outside code fences, one BEGIN above one END, no CRLF. Anything it
-    # refuses (duplicate or open-fence markers, CRLF, BEGIN without END) is left
-    # byte-identical with one advisory; rc 3 = no marker line, so the heuristic
-    # and append paths below apply as before.
     local unwire="$_UCM_LIB_DIR/unwire-user-claude-md.sh" ext ext_rc=0
     if [ ! -f "$unwire" ]; then
       echo "  user CLAUDE.md: $unwire not found — leaving $target unchanged" >&2

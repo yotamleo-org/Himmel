@@ -126,7 +126,7 @@ SDK resolves `.env` via `git rev-parse --git-common-dir`; worktrees lack `.env`.
 ## Mac station — the tart backend
 
 On a Mac, `vmsdk.py mac_tahoe <verb>` drives a [tart](https://tart.run) VM instead of VirtualBox
-(`mac_tahoe` is a clone of the local golden `tahoe-dev-base`; a Linux guest is added in
+(`mac_tahoe` is a clone of the local golden `tahoe-dev-base-v2`; a Linux guest is added in
 `~/.himmel/vm/tart.json`, see [docs/setup/vms.md](../../../../../docs/setup/vms.md#mac-vms-tart)).
 Same verbs: `up`, `down`, `snapshot NAME`, `restore NAME` / `revert NAME`, `exec`, `trigger`
 (arm). Differences to know before you run it:

@@ -1,53 +1,7 @@
 #!/usr/bin/env bash
 # unwire-user-claude-md.sh -- strip himmel's "working principles" block from a
 # user-scope rule file (the inverse of wire_user_claude_md in user-claude-md.sh).
-# Installed once per harness: ~/.claude/CLAUDE.md and
-# ~/.codex/AGENTS.md.
-#
-# Usage:
-#   bash unwire-user-claude-md.sh [--file-created yes|no] <rule-file-path> [dry_run]
-#   bash unwire-user-claude-md.sh --probe <rule-file-path>
-#   bash unwire-user-claude-md.sh --extract <rule-file-path>
-#
-# --file-created yes|no overrides the "left empty" decision below with the
-# provenance ledger's own record instead of the blank-line guess:
-# yes deletes a file left empty (no blank-line guess); no always writes
-# it back empty and never deletes. Omit the flag for today's heuristic. A
-# symlink is never deleted either way.
-#
-# Removes ONLY the marker range (the exact BEGIN line through the exact END
-# line) plus the one blank line install put in front of it when it appended to
-# an existing file. Every other byte is left as it was; the file's own line
-# endings and trailing-newline state are never "fixed". Before the file is
-# edited, a copy of it as found goes to <file>.himmel-uninstall-backup (the
-# error and DRY lines name it), so a surprise can be undone by hand.
-#
-# The empty case is DECIDED, not emergent. wire_user_claude_md
-# writes the block alone into a file it creates, and a blank line + the block
-# when it appends to a file that already existed, so the blank line is the
-# provenance record install left us:
-#   - nothing left AND no blank line before BEGIN -> install created this
-#     file; it is removed (a 0-byte config and no config read the same to
-#     Claude Code and Codex, and the file was never the operator's).
-#   - nothing left BUT install's blank line was there -> the operator had an
-#     empty file before install; it is given back EMPTY, never deleted.
-#   - anything else left -> written back exactly, be it whitespace or text.
-#   - a symlink is never deleted (a dotfile manager owns the link); its target
-#     is written through, empty if that is what remains.
-#
-# Marker lines are matched whole (no substring hits on prose) and OUTSIDE fenced
-# code blocks only: a file ABOUT himmel that quotes the block inside ``` or ~~~
-# is not wired and is left alone. A marker line found with a CRLF ending (an
-# editor converted the file; himmel writes LF), a fence that never closes above
-# a marker, or any count but exactly one BEGIN followed by one END is REFUSED:
-# the file is left untouched and the message says what was found and to remove
-# the block by hand. Guessing which range is himmel's would eat the operator's
-# own text, and that loss is silent and unrecoverable for them.
-#
-# Exit codes: 0 = block removed, or there was none (no marker, no file);
-# 1 = refused (malformed markers, CRLF markers, open fence, a symlink or
-# directory already at the backup path), OR the file cannot be read, OR the
-# backup / temp-file / write / remove step failed (disk full, read-only target); a failed write-through can leave the target truncated,
+# Usage: unwire-user-claude-md.sh [--file-created yes|no] <rule-file> [dry_run]
 set -euo pipefail
 
 _UNWIRE_UCM_MARKER="HIMMEL:working-principles"

@@ -1,49 +1,7 @@
 #!/usr/bin/env bash
 # wire-statusline.sh — single source of truth for wiring the himmel statusLine
-# into a Claude Code settings.json. Used by adopt.sh, setup.sh,
-# and machine-setup/ubuntu.sh so the command string + merge logic live in one
-# place instead of being duplicated per installer.
-#
-# Usage:
-#   bash wire-statusline.sh <settings-json-path> <himmel-path>
-#
-# Does THREE things (the wiring switch to the forked
-# claude-hud renderer; the vendored bash bar is RETAINED as fallback):
-#   1. .statusLine = { type: "command",
-#                      command: "[ -f \"<js>\" ] && exec node \"<js>\" || true" }
-#      where <js> = <himmel>/marketplace/plugins/claude-hud/dist/index.js
-#   2. .env.CLAUDE_HUD_ALLOW_EXTRA_CMD = "1"  (merged, preserving other env keys)
-#      — activates hud's customLineCommand extra-cmd gate.
-#   3. Drops the hud config: reads
-#      marketplace/plugins/claude-hud/config/himmel-config.json from the himmel
-#      clone, substitutes every <himmel-path> with this clone's path, and writes
-#      it to ${CLAUDE_CONFIG_DIR:-~/.claude}/claude-hud.json (CLAUDE_CONFIG_DIR
-#      trimmed, whitespace-only treated as unset — matching the hud's own
-#      getClaudeConfigDir).
-#      that is the hud's own CONFIG OVERRIDE path
-#      (getConfigOverridePath() in marketplace/plugins/claude-hud/src/config.ts),
-#      a sibling of `plugins/`, not a file inside it — Claude Code's
-#      plugin-manager sweep (`.last_inuse_sweep`) only reaps `plugins/`, so a
-#      file living beside it is never reaped. The hud deep-merges this override
-#      on top of ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/claude-hud/config.json
-#      (the hud's own default/base path), so this script never has to write
-#      inside the swept plugin dir at all. A legacy config left at that
-#      OLD path is removed once the new one publishes successfully (migration).
-#      That path is the CONFIG DIR, always — never derived from the settings
-#      file's own directory. The hud config is per-USER config,
-#      not per-project: deriving it relative to the settings path dropped an
-#      untracked .claude/plugins/claude-hud/config.json INSIDE the repo on
-#      every project-scope install.
-#   4. Drops the hud's RUNTIME cache state in that same dir whenever the wiring
-#      actually CHANGED — see _wire_statusline_purge_hud_cache.
-#      Both writes are STAGED and validated first, the purge runs next, and the
-#      staged files are published last — so anything that can fail aborts the
-#      wire with the OLD wiring still on disk, and the retry sees the same
-#      change this run did.
-#
-# Idempotent (re-running yields the same result), atomic (temp file + mv), and
-# non-destructive (all other keys / all other env keys preserved; file + parent
-# dir created if absent). Requires jq. Paths are forward-slashed.
+# into a Claude Code settings.json, for every installer.
+# Usage: wire-statusline.sh <settings-json-path> <himmel-path>
 set -euo pipefail
 
 # shellcheck source=scripts/lib/provenance.sh
