@@ -226,11 +226,12 @@ real_scripts="$(cd "$SCRIPT_DIR/.." && pwd)"
 mkdir -p "$mini/scripts"
 for e in "$real_scripts"/*; do
     n="$(basename "$e")"
-    case "$n" in cr|lib|claude-openrouter|claude-codex) ;; *) ln -s "$e" "$mini/scripts/$n" ;; esac
+    case "$n" in cr|lib|claude-openrouter) ;; *) ln -s "$e" "$mini/scripts/$n" ;; esac
 done
 cp -R "$SCRIPT_DIR" "$mini/scripts/cr"
 cp -R "$real_scripts/lib" "$mini/scripts/lib"
-for l in claude-openrouter claude-codex; do
+# shellcheck disable=SC2043  # one lane launcher left; the loop shape is kept
+for l in claude-openrouter; do
     {
         echo '#!/usr/bin/env bash'
         echo "echo $l > \"\$LANE_CAPTURE\""

@@ -239,7 +239,7 @@ check "17s relative doc: the startup config names the canonical absolute doc and
 contains "17s relative doc: the loaded prompt names the canonical absolute doc" "$(cat "$RS_D/record")" "load $RS_DOC and continue"
 not_contains "17s relative doc: the loaded prompt never carries the bare relative name" "$(cat "$RS_D/record")" "load readiness-v1.$rs_n.0.md and continue"
 
-for rs_shape in "lane claudex|--lane claudex" "lane openrouter|--lane openrouter" "lane deepseek|--lane deepseek" "a consult|--consult" "a judge|--judge" "a relay|--relay" "headless|--headless" "no-profile|--no-profile"; do
+for rs_shape in "lane openrouter|--lane openrouter" "lane deepseek|--lane deepseek" "a consult|--consult" "a judge|--judge" "a relay|--relay" "headless|--headless" "no-profile|--no-profile"; do
   # shellcheck disable=SC2206 # the flag spelling splits into its words on purpose
   RS_FLAGS=(${rs_shape#*|}); rs_launch; rs_refused "${rs_shape%%|*}"
 done
@@ -257,8 +257,6 @@ check "17s dry-run: exits 0 and writes nothing (no attempt directory, no lease, 
   "$RS_RC:$(rs_attempts):$(rs_status):$(find "$RS_D" -name 'leg-*.json' -o -name '*.leg-*.json' | wc -l | tr -d ' '):$(grep -c '^session_ids:' "$RS_DOC"):$([ -e "$RS_D/record" ] && echo launched || echo none)" "0:0:free:0:0:none"
 rs_launch HEADED_ARM_WORKER_CLAUDE_BIN=relative/claude;   rs_refused "a relative binary (refused before the acquire)"
 rs_launch HEADED_ARM_WORKER_CLAUDE_BIN="$RS/bin/no-such"; rs_refused "a missing binary (the real render refuses before the acquire)"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$RS/bin/claude-codex"; chmod 755 "$RS/bin/claude-codex"
-rs_launch HEADED_ARM_WORKER_CLAUDE_BIN="$RS/bin/claude-codex"; rs_refused "a lane launcher binary (claude-codex)"
 RS_DOC_KIND=symlink; rs_launch; rs_refused "a doc that is a symlink"
 RS_DOC_KIND=nofm;    rs_launch; rs_refused "a doc with no front matter"
 RS_DOC_KIND=oddname; rs_launch; rs_refused "a doc not named readiness-<VERSION>.md"

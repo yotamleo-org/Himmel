@@ -265,7 +265,7 @@ for h in release key spec plan spec-return plan-return lock-token; do
     contains "T2 missing sign-$h: names the line" "$out" "sign-$h:"
 done
 
-out="$(DRY_LAUNCHER=/x/claude-codex dry "$tmp/plug-ok" "$tmp/doc.md")"; rc=$?
+out="$(DRY_LAUNCHER=/x/claude-openrouter dry "$tmp/plug-ok" "$tmp/doc.md")"; rc=$?
 check "T2 non-native launcher: exit 2" "$rc" "2"
 contains "T2 non-native launcher: says so" "$out" "native claude"
 

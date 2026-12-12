@@ -31,16 +31,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 unset HEADED_ARM_REPO WORKER_SESSION_REPO WORKER_SESSION_ID WORKER_SESSION_REMOTE_CONTROL \
   WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID WORKER_SESSION_PROFILE HIMMEL_CONSOLE_LEG
 
-d16="$tmp/c16"; mk_launch_stubs "$d16" "PROJ-5555-worker"; mkdir -p "$tmp/repo16"
-IMPL_GUARD_OK='' \
-HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
-HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
-HEADED_ARM_WORKER_CLAUDEX_BIN="$claudex_stub" \
-KONSOLE_CMD="$d16/konsole" PGREP_CMD="$d16/pgrep" \
-WORKER_SESSION_REPO="$tmp/repo16" HEADED_ARM_LOCK_DIR="$d16/locks" HEADED_ARM_PROC="$d16/proc" \
-  bash "$SCRIPT" --lane claudex --no-profile "PROJ-5555-worker" "some/doc.md" "$d16/signal-never" "$PAST" "$d16/log" >/dev/null 2>&1 || true
-wait_record "$d16" || true
-[ -s "$d16/env-record" ] || { echo "FAIL - the --lane claudex launch that row 48f reads left no env-record"; fails=$((fails+1)); }
 haw_ready26_env
 haw_consult_env
 haw_fx_38
@@ -579,10 +569,11 @@ wait_record "$d47h" || true
 check "47d same-repo worktree launch: exit 0" "$rc" "0"
 contains "47d same-repo session starts in resume_cwd, not main" \
   "$(cat "$d47h/record" 2>/dev/null || true)" "--workdir $wt47h"
-for lane47 in native claudex; do
+# shellcheck disable=SC2043
+for lane47 in native; do
   name47="PROJ-47-relative-$lane47"
   d47r="$tmp/c47r-$lane47"; mk_launch_stubs "$d47r" "$name47"
-  model47=claude-sonnet-5; [ "$lane47" != claudex ] || model47=gpt-6.1-sol
+  model47=claude-sonnet-5
   rc=0
   (
     cd "$harness47" || exit 1
@@ -641,16 +632,14 @@ wait_record "$d48" || true
 check "48d full native --profile launch: exit 0" "$rc" "0"
 contains "48e full native --profile launch: the session name reaches the launched env as WORKER_SESSION_REMOTE_CONTROL" \
   "$(cat "$d48/env-record" 2>/dev/null || true)" "WORKER_SESSION_REMOTE_CONTROL=PROJ-8320-leg"
-not_contains "48f full --lane claudex launch carries no Remote Control" "$(cat "$d16/env-record" 2>/dev/null || true)" "WORKER_SESSION_REMOTE_CONTROL"
 
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-8320-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 contains "48g dry-run native --profile: reports remote-control=<session name>" "$out" "remote-control=PROJ-8320-leg"
-rc=0; out="$(bash "$SCRIPT" --dry-run --lane claudex --profile worker-impl PROJ-8320-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-not_contains "48h dry-run --lane claudex --profile: no Remote Control" "$out" "remote-control="
 rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile PROJ-8320-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 not_contains "48i dry-run --no-profile: no Remote Control (no shim carries it)" "$out" "remote-control="
 
-for lane48 in claudex native; do
+# shellcheck disable=SC2043
+for lane48 in native; do
   m48=""; [ "$lane48" = native ] && m48="claude-sonnet-5"
   d48x="$tmp/c48x-$lane48"; mk_launch_stubs "$d48x" "PROJ-8320-$lane48"; mkdir -p "$tmp/repo48x-$lane48"
   rc=0
@@ -658,7 +647,6 @@ for lane48 in claudex native; do
   HEADED_ARM_LAUNCHER_ENV='WORKER_SESSION_REMOTE_CONTROL=leaked-token KEEP_ME=1' \
   HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
   HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
-  HEADED_ARM_WORKER_CLAUDEX_BIN="$claudex_stub" \
   KONSOLE_CMD="$d48x/konsole" PGREP_CMD="$d48x/pgrep" \
   WORKER_SESSION_REPO="$tmp/repo48x-$lane48" HEADED_ARM_LOCK_DIR="$d48x/locks" HEADED_ARM_PROC="$d48x/proc" \
     bash "$SCRIPT" --lane "$lane48" --no-profile "PROJ-8320-$lane48" "$some_doc" "$d48x/signal-never" "$PAST" "$d48x/log" $m48 >/dev/null 2>&1 || rc=$?
@@ -668,7 +656,7 @@ for lane48 in claudex native; do
   not_contains "48k $lane48 --no-profile: neither var nor token is on the launched argv" "$(cat "$d48x/record" 2>/dev/null || true)" "leaked-"
 done
 
-for bin48 in claude-codex claude-openrouter claude-deepseek; do
+for bin48 in claude-openrouter claude-deepseek; do
   mkdir -p "$tmp/lanebin48"
   printf '%s\n' '#!/usr/bin/env bash' 'printf "[%s]" "$@" > "'"$tmp"'/lane48-argv"' > "$tmp/lanebin48/$bin48"
   chmod 755 "$tmp/lanebin48/$bin48"
@@ -728,12 +716,6 @@ WORKER_SESSION_CODE_MODE=1 WORKER_SESSION_REMOTE_CONTROL=PROJ-9999-leg WORKER_SE
   bash "$SHIM" --model m "load doc" >/dev/null 2>&1 || rc=$?
 check "48u shim: Code Mode beside Remote Control is refused (exit 2)" "$rc" "2"
 check "48u shim: nothing is exec'd" "$([ -e "$tmp/env48-out" ] && echo ran || echo none)" "none"
-rc=0; rm -f "$tmp/lane48-argv"
-(unset WORKER_SESSION_REMOTE_CONTROL; WORKER_SESSION_CODE_MODE=1 WORKER_SESSION_CLAUDE_BIN="$tmp/lanebin48/claude-codex" \
-  WORKER_SESSION_PROFILE_SETTINGS='' WORKER_SESSION_PROFILE_PREFACE='' WORKER_SESSION_PROFILE_MCP_CONFIG='' \
-  bash "$SHIM" --model m "load doc") >/dev/null 2>&1 || rc=$?
-check "48v shim: Code Mode on a claude-codex lane is refused (exit 2)" "$rc" "2"
-check "48v shim: claude-codex is never exec'd" "$([ -e "$tmp/lane48-argv" ] && echo ran || echo none)" "none"
 rc=0; out="$(bash "$SCRIPT" --dry-run --code-mode --profile worker-impl PROJ-8320-cm some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "48w dry-run --code-mode native --profile: exit 0" "$rc" "0"
 contains "48w dry-run --code-mode: reports code-mode=1" "$out" "code-mode=1"
@@ -741,10 +723,9 @@ not_contains "48w dry-run --code-mode: no Remote Control" "$out" "remote-control
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-8320-cm some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "48x dry-run without --code-mode: exit 0" "$rc" "0"
 not_contains "48x dry-run without --code-mode: no code-mode= (off by default)" "$out" "code-mode="
-for case48 in no-profile claudex headless relay; do
+for case48 in no-profile headless relay; do
   case "$case48" in
     no-profile) args48=(--no-profile) ;;
-    claudex) args48=(--lane claudex --profile worker-impl) ;;
     headless) args48=(--headless --profile worker-impl) ;;
     relay) args48=(--relay) ;;
   esac
@@ -1588,10 +1569,8 @@ for bad_eff in "--effort max" "--effort=max" "--effort=" "--effort xhighest"; do
 done
 rl_refuse "an --effort with no value" -- --model claude-sonnet-5-5 --effort
 rl_refuse "an --effort followed by the prompt" -- --model claude-sonnet-5-5 --effort "load doc"
-rl_refuse "lane claudex" WORKER_SESSION_LANE=claudex
+rl_refuse "lane deepseek" WORKER_SESSION_LANE=deepseek
 rl_refuse "lane openrouter" WORKER_SESSION_LANE=openrouter
-printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$RL/other/claude-codex"; chmod 755 "$RL/other/claude-codex"
-rl_refuse "a lane launcher binary (claude-codex)" WORKER_SESSION_CLAUDE_BIN="$RL/other/claude-codex"
 rl_refuse "a missing binary" WORKER_SESSION_CLAUDE_BIN="$RL/other/no-such-claude"
 rl_refuse "a relative binary" WORKER_SESSION_CLAUDE_BIN=bin/claude
 for marker in HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_RELAY=1 HIMMEL_RELEASE_MANAGER=1 CHIEF_CONTEXT=1m WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 WORKER_SESSION_REMOTE_CONTROL=name; do
@@ -1640,7 +1619,7 @@ mkdir -p "$RL/attempt-link"; chmod 700 "$RL/attempt-link"; ln -sf "$rl_att/start
 rl_bind "$RL/mcp-link.json" '.mcpServers.readiness.args[2] = "'"$RL"'/attempt-link/startup.json"'
 rl_refuse "a startup config that is a symlink" WORKER_SESSION_PROFILE_MCP_CONFIG="$RL/mcp-link.json"
 mkdir -p "$RL/attempt-lane"; chmod 700 "$RL/attempt-lane"
-printf '{"schema":"readiness-startup-v1","lane":"claudex","session_scope":"%s"}\n' "$rl_sid" > "$RL/attempt-lane/startup.json"; chmod 600 "$RL/attempt-lane/startup.json"
+printf '{"schema":"readiness-startup-v1","lane":"deepseek","session_scope":"%s"}\n' "$rl_sid" > "$RL/attempt-lane/startup.json"; chmod 600 "$RL/attempt-lane/startup.json"
 rl_bind "$RL/mcp-lane.json" '.mcpServers.readiness.args[2] = "'"$RL"'/attempt-lane/startup.json"'
 rl_refuse "a startup config for another lane" WORKER_SESSION_PROFILE_MCP_CONFIG="$RL/mcp-lane.json"
 mkdir -p "$RL/attempt-schema"; chmod 700 "$RL/attempt-schema"

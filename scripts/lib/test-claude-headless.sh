@@ -353,10 +353,11 @@ rm -f "$LIVE_DIR"/*.json
 MINI="$W/mini"; mkdir -p "$MINI/scripts"
 for e in "$REPO"/scripts/*; do
   n="$(basename "$e")"
-  case "$n" in lib|claude-openrouter|claude-codex) ;; *) ln -s "$e" "$MINI/scripts/$n" ;; esac
+  case "$n" in lib|claude-openrouter) ;; *) ln -s "$e" "$MINI/scripts/$n" ;; esac
 done
 cp -R "$REPO/scripts/lib" "$MINI/scripts/lib"
-for l in claude-openrouter claude-codex; do
+# shellcheck disable=SC2043  # one lane launcher left; the loop shape is kept
+for l in claude-openrouter; do
   {
     echo '#!/usr/bin/env bash'
     echo "echo $l > \"\$LANE_SEEN\""
@@ -380,8 +381,6 @@ lane_run() {
 }
 lane_run openrouter or; check "17 openrouter lane exits 0" "0" "$?"
 check "17 openrouter lane used its launcher" "claude-openrouter" "$(cat "$W/lane-seen-or" 2>/dev/null)"
-lane_run claudex cx; check "17 claudex lane exits 0" "0" "$?"
-check "17 claudex lane used its launcher" "claude-codex" "$(cat "$W/lane-seen-cx" 2>/dev/null)"
 check "17 lane argv keeps the explicit permission mode" "default" \
   "$(awk 'p{print; exit} /^--permission-mode$/{p=1}' "$W/lane-argv-or")"
 check "17 lane argv keeps -p and json output" "2" \

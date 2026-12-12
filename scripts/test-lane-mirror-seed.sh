@@ -31,7 +31,7 @@ process.stdout.write(last.endsWith('/user/balance')?JSON.stringify({is_available
 `,{mode:0o755});
  const matrix=path.join(root,'matrix.json');
  fs.writeFileSync(matrix,JSON.stringify({providers:{openrouter:{region:'US'},deepseek:{region:'CN'}},rules:['openrouter','deepseek'].map(provider=>({corpus:'himmel-code',provider,purpose:'inference',verdict:'allow'})),default:'deny'}));
- const env={...process.env,HOME:home,PATH:bin+':'+process.env.PATH,CLIPROXY_API_KEY:'fixture',OPENROUTER_API_KEY:'fixture',DEEPSEEK_API_KEY:'fixture',HIMMEL_DEEPSEEK_INFERENCE_OK:'1',CLAUDE_CODEX_DOTENV_ROOT:work,CLAUDE_OPENROUTER_DOTENV_ROOT:work,CLAUDE_DEEPSEEK_DOTENV_ROOT:work,CLAUDE_OPENROUTER_EGRESS_MATRIX:matrix,CLAUDE_DEEPSEEK_EGRESS_MATRIX:matrix,CLAUDE_LANE_SEED_LOCK_TIMEOUT:'0',CLAUDE_LANE_SEED_LOCK_STALE:'60',CHILD_MARKER:path.join(root,'child')};
+ const env={...process.env,HOME:home,PATH:bin+':'+process.env.PATH,OPENROUTER_API_KEY:'fixture',DEEPSEEK_API_KEY:'fixture',HIMMEL_DEEPSEEK_INFERENCE_OK:'1',CLAUDE_OPENROUTER_DOTENV_ROOT:work,CLAUDE_DEEPSEEK_DOTENV_ROOT:work,CLAUDE_OPENROUTER_EGRESS_MATRIX:matrix,CLAUDE_DEEPSEEK_EGRESS_MATRIX:matrix,CLAUDE_LANE_SEED_LOCK_TIMEOUT:'0',CLAUDE_LANE_SEED_LOCK_STALE:'60',CHILD_MARKER:path.join(root,'child')};
  return {root,home,lane,env,dir:path.join(home,'.claude-'+lane)};
 }
 function run(f, want=0) {
@@ -300,7 +300,7 @@ seed_lock_is_stale`,1);
   test('helper: deleted source removes target '+rel,()=>{const f=mirrorSetup();mirrorRun(f);assert(fs.existsSync(path.join(f.dir,rel)),'target must exist before deletion');fs.rmSync(path.join(f.home,'.claude',rel),{recursive:true});mirrorRun(f);assert(!fs.existsSync(path.join(f.dir,rel)),'stale target '+rel);assert(fs.existsSync(path.join(f.dir,'.seeded')),'deletion reseed completed');});
  }
  test('helper: a source changed during copy refuses completion',()=>{const f=mirrorSetup();mirrorRun(f);const r=mirrorRun(f,4,true);assert(r.stderr.includes('source that changed during seeding'));assert(!fs.existsSync(path.join(f.dir,'.seeded')),'failed copy published completion');});
- for(const lane of ['codex','openrouter','deepseek']) {
+ for(const lane of ['openrouter','deepseek']) {
   test(lane+': two delayed stale contenders preserve a fresh acquisition',()=>raceRun(setup(lane)));
   test(lane+': two contenders delayed after final stat cannot rename the fresh lock',()=>raceRun(setup(lane),'rename'));
   test(lane+': empty legacy retirement stays non-empty across delayed renames',()=>raceRun(setup(lane),'rename',true));

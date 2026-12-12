@@ -182,8 +182,6 @@ check "29-role headless console: relay marker blanked in settings env" "$(jq -r 
 rc=0; out="$(bash "$SCRIPT" --dry-run --headless --no-profile PROJ-3403-x some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "29-refuse --headless --no-profile: exit 2" "$rc" "2"
 contains "29-refuse --headless --no-profile: names the reason" "$out" "--headless needs a profile"
-rc=0; out="$(bash "$SCRIPT" --dry-run --headless --lane claudex --profile worker-impl PROJ-3403-x some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-check "29-refuse --headless --lane claudex: exit 2" "$rc" "2"
 
 rc=0; out="$(WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run --headless --profile worker-impl PROJ-3403-x "$some_doc" /tmp/nosig 99999999999 "$tmp/dry29.log" claude-sonnet-5 2>&1)" || rc=$?
 check "29-dry --headless: exit 0" "$rc" "0"
@@ -373,9 +371,6 @@ lenv34c="$(printf '%s\n' "$out34c" | grep '^headed-arm-worker: lane=')"
 contains "34c an inherited CLAUDE_CODE_EFFORT_LEVEL=xhigh is ignored; the registry's medium propagates" "$lenv34c" "WORKER_SESSION_EFFORT_FLAG=medium"
 not_contains "34c the inherited xhigh is not what propagates" "$lenv34c" "WORKER_SESSION_EFFORT_FLAG=xhigh"
 
-out34d="$(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --no-profile --lane claudex PROJ-9999-worker-34d some/doc.md /tmp/nosig 99999999999 "$tmp/leg34d.log" 2>&1)"
-lenv34d="$(printf '%s\n' "$out34d" | grep '^headed-arm-worker: lane=')"
-contains "34d claudex lane still exports its own WORKER_SESSION_EFFORT-default effort" "$lenv34d" "CLAUDE_CODE_EFFORT_LEVEL=xhigh"
 
 lanes_fixture_med="$tmp/lanes-fixture-med.json"
 cat > "$lanes_fixture_med" <<'LANES_JSON_EOF'
@@ -1016,8 +1011,6 @@ for gp41 in lane-content design,lane-content; do
   check "41g $gp41: that rule is the append-results one" "$(printf '%s' "$gset41" | jq -r '.permissions.allow[0] | startswith("Bash(bash scripts/handover/chief-kit/append-results.sh ")' 2>/dev/null)" "true"
   check "41g $gp41: Edit/Write/NotebookEdit/EnterWorktree all denied" "$(printf '%s' "$gset41" | jq -c '[.permissions.deny[] | select(. == "Edit" or . == "Write" or . == "NotebookEdit" or . == "EnterWorktree")] | sort' 2>/dev/null)" '["Edit","EnterWorktree","NotebookEdit","Write"]'
 done
-rc=0; out="$(WORKER_SESSION_REPO="$tmp/repo41c" bash "$SCRIPT" --dry-run --consult --lane claudex --profile design-motion PROJ-4014-c "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-check "41g --consult --lane claudex refuses (exit 2)" "$rc" "2"
 rc=0; out="$(bash "$SCRIPT" --dry-run --consult --profile design-motion PROJ-4014-c "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 exp41g=0; want41g=""
 case "$HERE" in */.claude/worktrees/*) exp41g=2; want41g=".claude/worktrees" ;; esac

@@ -220,10 +220,6 @@ fx_brief '# fixture brief' '> **Tier:** opus — design: judge adjudication' > "
 doc_tier_rm="$tmp/tier-doc-rm.md"
 fx_brief '# fixture brief' '> **Tier:** opus — operator-ruling: release manager' > "$doc_tier_rm"
 doc_tier_rm_phys="$(cd -P "$(dirname "$doc_tier_rm")" && pwd -P)/$(basename "$doc_tier_rm")"
-claudex_stub="$tmp/claude-codex-stub"
-# shellcheck disable=SC2016 # literal $* belongs to the stub script, not this one
-printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$*" >> "$(dirname "$0")/claudex-record"' > "$claudex_stub"
-chmod 755 "$claudex_stub"
 SHIM="$HERE/../../lanes/worker-claude-launcher.sh"
 shim_argv="$tmp/shim-claude-argv"
 # shellcheck disable=SC2016 # literal $@ belongs to the stub script, not this one

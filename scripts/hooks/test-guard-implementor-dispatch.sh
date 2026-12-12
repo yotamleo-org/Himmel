@@ -49,6 +49,17 @@ cp "$REPO_ROOT/scripts/lanes/profile-managed.cjs" "$FAKE_REPO_NO_BANK/scripts/la
 : > "$FAKE_REPO_NO_BANK/scripts/telegram/spawn-claudex.ts"
 : > "$FAKE_REPO_NO_BANK/scripts/telegram/spawn-glm.ts"
 
+FAKE_REPO_FULL="$TMP/fake-repo-full"
+mkdir -p "$FAKE_REPO_FULL/scripts/telegram"
+for _e in "$REPO_ROOT"/scripts/*; do
+    [ "$(basename "$_e")" = telegram ] || ln -s "$_e" "$FAKE_REPO_FULL/scripts/$(basename "$_e")"
+done
+for _e in "$REPO_ROOT"/scripts/telegram/*; do
+    ln -s "$_e" "$FAKE_REPO_FULL/scripts/telegram/$(basename "$_e")"
+done
+: > "$FAKE_REPO_FULL/scripts/telegram/spawn-claudex.ts"
+unset _e
+
 BASH_ABS=$(command -v bash)
 if [ -z "$BASH_ABS" ]; then
     echo "FATAL: cannot resolve bash on PATH" >&2
@@ -185,7 +196,7 @@ mkcache_both() {
 
 run_hook() {
     local name="$1" registry="$2" json="$3"; shift 3
-    printf '%s' "$json" | env -u IMPL_GUARD_OK -u IMPL_GUARD_DISABLE -u IMPL_GUARD_HARD -u IMPL_GUARD_WARN -u IMPL_GUARD_WEEKLY_HARD -u IMPL_GUARD_WEEKLY_WARN -u CADENCE_USAGE_MAX_PCT -u IMPL_GUARD_USAGE_STATUS_CMD -u IMPL_GUARD_USAGE_BUDGET_SECS HOME="$TMP/home" CLAUDE_ACCOUNT_CONFIG="$TMP/home/.claude.json" USAGE_LIFT_FILE="$TMP/no-lift.json" CLAUDE_PROJECT_DIR="$REPO_ROOT" LANES_REGISTRY="$registry" PATH="$STUB_BUN_DIR:$PATH" IMPL_GUARD_USAGE_STATUS_CMD="$BANK_FUNDED_CMD" IMPL_GUARD_READINESS_CMD="$READY_ALL_CMD" "$@" "$BASH_ABS" "$HOOK" \
+    printf '%s' "$json" | env -u IMPL_GUARD_OK -u IMPL_GUARD_DISABLE -u IMPL_GUARD_HARD -u IMPL_GUARD_WARN -u IMPL_GUARD_WEEKLY_HARD -u IMPL_GUARD_WEEKLY_WARN -u CADENCE_USAGE_MAX_PCT -u IMPL_GUARD_USAGE_STATUS_CMD -u IMPL_GUARD_USAGE_BUDGET_SECS HOME="$TMP/home" CLAUDE_ACCOUNT_CONFIG="$TMP/home/.claude.json" USAGE_LIFT_FILE="$TMP/no-lift.json" CLAUDE_PROJECT_DIR="$FAKE_REPO_FULL" LANES_REGISTRY="$registry" PATH="$STUB_BUN_DIR:$PATH" IMPL_GUARD_USAGE_STATUS_CMD="$BANK_FUNDED_CMD" IMPL_GUARD_READINESS_CMD="$READY_ALL_CMD" "$@" "$BASH_ABS" "$HOOK" \
         >"$TMP/out-$name" 2>"$TMP/err-$name"
     echo "$?"
 }

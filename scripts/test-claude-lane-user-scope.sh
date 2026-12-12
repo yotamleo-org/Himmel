@@ -61,7 +61,7 @@ require("fs").writeFileSync(out, JSON.stringify({ model: "operator-default", env
 ' "$WS/user-settings.json" "${#KEPT[@]}" "${KEPT[@]}" "${REMOVED[@]}" || exit 1
 WANT="$(printf '%s|' "${KEPT[@]}")"; WANT="${WANT%|}"
 
-for lane in claude-codex claude-openrouter claude-deepseek; do
+for lane in claude-openrouter claude-deepseek; do
   end_re="^' \"\\\$1\" \"\\\$2\""
   body="$(sed -n "/^sanitize_settings()/,/$end_re/p" "$HERE/$lane"; echo '}')"
   if [ -z "$body" ]; then fail "$lane: sanitize_settings not found"; continue; fi
