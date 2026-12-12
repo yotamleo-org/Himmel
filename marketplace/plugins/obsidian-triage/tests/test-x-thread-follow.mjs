@@ -151,6 +151,18 @@ await check("backfill dry run writes nothing and --apply fills In reply to once"
   assert.equal(again.kind, "no-new-text");
 });
 
+await check("backfill --follow finds an author link that only a thread post carries", async () => {
+  const v = newVault();
+  putStatus(post(410, "me", "start", { replies: 2 }));
+  putThread(410, [post(410, "me", "start"), post(411, "me", "more at https://x.com/me/status/412")]);
+  putStatus(post(412, "me", "THE-LINKED-POST"));
+  const clip = join(v, "Clippings", "t.md");
+  writeFileSync(clip, `---\ntitle: "t"\nsource: "https://x.com/me/status/410"\nenriched_at: "2026-01-01"\n---\n\n# t\n\n## The Idea\n\nstart\n\n## Source\n[x](x)\n`);
+  const r = await followClip(clip, v, true, { skipRateLimit: true, links: true });
+  assert.equal(r.kind, "adds-text", r.message);
+  assert.match(read(clip), /## Linked posts[\s\S]*> THE-LINKED-POST/);
+});
+
 await check("a non-author post above the clipped post is a parent, not a reply with link", async () => {
   const t = extractThreadPosts([post(1, "alice", "see https://example.com/x"), post(2, "me", "mine")], "2", "me");
   assert.deepEqual(t.posts.map((p) => p.id), ["2"]);

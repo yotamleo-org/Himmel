@@ -67,7 +67,7 @@ function usage(code) {
   const out = code === 0 ? console.log : console.error;
   out("Usage: x-thread-backfill.mjs --vault <dir> [--apply] [--parents|--follow] [--limit N] [--resume-after <rel path>]");
   out("Re-fetches the thread of every X clip in <dir>/Clippings and keeps the author's");
-  out("self-thread under `## Thread`. Dry run unless --apply. 1 request/clip at 1 s:");
+  out("self-thread under `## Thread`. Dry run unless --apply. 1 request/clip at 1 s (--parents and --follow: up to 6):");
   out("about 25 minutes for 1383 clips. Resume with --resume-after <last printed path>.");
   process.exit(code);
 }

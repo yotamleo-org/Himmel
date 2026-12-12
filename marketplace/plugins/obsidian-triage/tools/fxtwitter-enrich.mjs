@@ -758,6 +758,11 @@ export async function followChain(tweet, canon, st, { thread, links = true, pare
   let linked = [];
   try {
     if (parents) ({ parents: parentList, thread } = await collectParents(tweet, canon, st, thread));
+    if (links && thread === undefined && (tweet.replies ?? 0) > 0 && spend(st)) {
+      if (!st.skipRateLimit) await sleep(RATE_LIMIT_MS);
+      const r = await fetchFxtThread(fxtThreadUrlFor(canon));
+      thread = r.ok ? r.thread : null;
+    }
     if (links) linked = await collectAuthorLinks(tweet, thread, st);
   } catch (e) {
     console.error(`fxt-enrich: follow stopped (${(e.message || String(e)).slice(0, 80)})`);
@@ -811,13 +816,19 @@ export async function followClip(clipPath, vault, apply, opts = {}) {
   if (w.glyph !== "v") return { kind: "write-failed", chars: 0, message: w.message };
   const flag = rescreenInjection(clipPath);
   if (flag) {
-    const t2 = readFileSync(clipPath, "utf-8");
-    const p2 = parseFrontmatter(t2);
-    const fw = p2.present ? await writeEnrichment({
-      clipPath, rel, text: t2, baselineSha: sha256(t2), fmRaw: p2.fmRaw, body: p2.body,
-      markers: { harvest_flag: "injection-suspect", harvest_flag_detail: flag.detail },
-      section: null, resetTriage: false, statusGlyph: "v", statusMsg: "flagged",
-    }) : { glyph: "x", message: "no frontmatter on re-read" };
+    const flagOnce = async () => {
+      const t2 = readFileSync(clipPath, "utf-8");
+      const p2 = parseFrontmatter(t2);
+      if (!p2.present) return { glyph: "x", message: "no frontmatter on re-read" };
+      return writeEnrichment({
+        clipPath, rel, text: t2, baselineSha: sha256(t2), fmRaw: p2.fmRaw, body: p2.body,
+        markers: { harvest_flag: "injection-suspect", harvest_flag_detail: flag.detail },
+        section: null, resetTriage: false, statusGlyph: "v", statusMsg: "flagged",
+      });
+    };
+    let fw = await flagOnce();
+    if (fw.glyph === "~") fw = await flagOnce();
+    if (fw.glyph === "~") return { kind: "write-failed", chars: 0, message: `${rel} -- injection flag-write refused (${fw.message}); clip NOT reverted and NOT flagged, review it by hand` };
     if (fw.glyph !== "v") {
       writeFileSync(clipPath, text, { encoding: "utf-8" });
       return { kind: "write-failed", chars: 0, message: `${rel} -- injection flag-write failed (${fw.message}); reverted` };
