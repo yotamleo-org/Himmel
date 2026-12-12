@@ -7,7 +7,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const STATION_STAGES = ['1a', '1b', '2', '3'];
-const DEFAULT_VALUES = path.join(__dirname, '..', '..', 'station-ops', 'cgroup-values.json');
+const DEFAULT_VALUES = path.join(__dirname, '..', '..', 'station-ops', 'cgroup', 'values.json');
 const SERVICE_PROPS = ['MainPID', 'NRestarts'];
 const VERBS = ['print', 'capture', 'check', 'plan', 'record'];
 

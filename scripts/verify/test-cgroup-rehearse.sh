@@ -9,6 +9,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HARNESS="$HERE/cgroup-rehearse.sh"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 REAL_NODE="$(command -v node)" || { echo "node is required"; exit 1; }
+REAL_RM="$(command -v rm)"
+REAL_MKDIR="$(command -v mkdir)"
 mkdir -p "${TMPDIR:-$HOME/himmel_tmp}"
 TMP="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/test-cgroup-rehearse.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
@@ -125,16 +127,18 @@ cat >"$FAKEBIN/sudo" <<'EOF'
 [ "${1:-}" = -n ] && shift
 exec "$@"
 EOF
-cat >"$FAKEBIN/rm" <<'EOF'
-#!/usr/bin/env bash
-/usr/bin/rm "$@"
+{
+printf '#!/usr/bin/env bash\nREAL_RM=%q\nREAL_MKDIR=%q\n' "$REAL_RM" "$REAL_MKDIR"
+cat <<'EOF'
+"$REAL_RM" "$@"
 rc=$?
 if [ "${FAKE_LEAK_EXTRA:-0}" = 1 ]; then
-    /usr/bin/mkdir -p "$HOME/.config/systemd/user.control/stray.d"
+    "$REAL_MKDIR" -p "$HOME/.config/systemd/user.control/stray.d"
     echo '[Service]' >"$HOME/.config/systemd/user.control/stray.d/50-MemoryHigh.conf"
 fi
 exit "$rc"
 EOF
+} >"$FAKEBIN/rm"
 cat >"$FAKEBIN/systemd-run" <<'EOF'
 #!/usr/bin/env bash
 exit 0
@@ -287,12 +291,12 @@ run_harness --selftest --fault value
 check "the value fault is detected: exit 0, no record" test "$RC" -eq 0
 check "the value fault leaves no record" no_record selftest
 
-VALUES_BEFORE="$(cksum <"$REPO_ROOT/scripts/station-ops/cgroup-values.json")"
+VALUES_BEFORE="$(cksum <"$REPO_ROOT/scripts/station-ops/cgroup/values.json")"
 run_harness --selftest --fault template
 check "the template fault is detected: exit 0, no record" test "$RC" -eq 0
 check "the template fault leaves no record" no_record selftest
 check "the template fault is caught by the shape check" out_has 'shape'
-check "the repo values file is untouched by the template fault" test "$VALUES_BEFORE" = "$(cksum <"$REPO_ROOT/scripts/station-ops/cgroup-values.json")"
+check "the repo values file is untouched by the template fault" test "$VALUES_BEFORE" = "$(cksum <"$REPO_ROOT/scripts/station-ops/cgroup/values.json")"
 
 run_harness --selftest --fault bogus
 check "an unknown fault is a usage error" test "$RC" -eq 2

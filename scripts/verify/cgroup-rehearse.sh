@@ -19,7 +19,7 @@ RH_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$RH_HERE/t3-lifecycle-vm.sh"
 
 RH_WORK=""
-RH_DEFAULT_VALUES="$REPO_ROOT/scripts/station-ops/cgroup-values.json"
+RH_DEFAULT_VALUES="$REPO_ROOT/scripts/station-ops/cgroup/values.json"
 
 rh_say() { printf 'cgroup-rehearse: %s\n' "$*" >&2; }
 rh_ctl() { node "$REPO_ROOT/scripts/himmelctl/bin.js" cgroup "$@"; }

@@ -9,7 +9,7 @@ const { spawnSync } = require('node:child_process');
 
 const cgroup = require('../lib/cgroup.js');
 const BIN = path.join(__dirname, '..', 'bin.js');
-const VALUES = path.join(__dirname, '..', '..', 'station-ops', 'cgroup-values.json');
+const VALUES = path.join(__dirname, '..', '..', 'station-ops', 'cgroup', 'values.json');
 
 function home() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cgroup-print-'));
