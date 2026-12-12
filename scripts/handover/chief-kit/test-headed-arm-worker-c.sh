@@ -569,8 +569,8 @@ wait_record "$d47h" || true
 check "47d same-repo worktree launch: exit 0" "$rc" "0"
 contains "47d same-repo session starts in resume_cwd, not main" \
   "$(cat "$d47h/record" 2>/dev/null || true)" "--workdir $wt47h"
-# shellcheck disable=SC2043
-for lane47 in native; do
+lane47=native
+{
   name47="PROJ-47-relative-$lane47"
   d47r="$tmp/c47r-$lane47"; mk_launch_stubs "$d47r" "$name47"
   model47=claude-sonnet-5
@@ -600,7 +600,7 @@ for lane47 in native; do
       bash "$HERE/../../lanes/worker-claude-launcher.sh" --version
   ) >"$d47r/shim-out" 2>&1 || rc=$?
   check "47e $lane47 real shim reads profile artifacts from worktree cwd" "$rc" "0"
-done
+}
 some_doc="$some_doc_47"
 
 rm -f "$tmp/shim-argv"
@@ -638,9 +638,9 @@ contains "48g dry-run native --profile: reports remote-control=<session name>" "
 rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile PROJ-8320-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 not_contains "48i dry-run --no-profile: no Remote Control (no shim carries it)" "$out" "remote-control="
 
-# shellcheck disable=SC2043
-for lane48 in native; do
-  m48=""; [ "$lane48" = native ] && m48="claude-sonnet-5"
+lane48=native
+{
+  m48="claude-sonnet-5"
   d48x="$tmp/c48x-$lane48"; mk_launch_stubs "$d48x" "PROJ-8320-$lane48"; mkdir -p "$tmp/repo48x-$lane48"
   rc=0
   IMPL_GUARD_OK='' WORKER_SESSION_REMOTE_CONTROL=leaked-ambient \
@@ -654,7 +654,7 @@ for lane48 in native; do
   check "48j $lane48 --no-profile launch with an ambient Remote Control name: exit 0" "$rc" "0"
   not_contains "48j $lane48 --no-profile: the env var is absent from the launched env" "$(cat "$d48x/env-record" 2>/dev/null || true)" "WORKER_SESSION_REMOTE_CONTROL"
   not_contains "48k $lane48 --no-profile: neither var nor token is on the launched argv" "$(cat "$d48x/record" 2>/dev/null || true)" "leaked-"
-done
+}
 
 for bin48 in claude-openrouter claude-deepseek; do
   mkdir -p "$tmp/lanebin48"

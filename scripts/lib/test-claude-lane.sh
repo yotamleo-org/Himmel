@@ -123,14 +123,12 @@ gtegress() {
     claude_lane_egress "$2" 2>"$W/egress.err"; rc=$?
     echo "$rc|$(head -1 "$W/egress.err")" )
 }
-# shellcheck disable=SC2043  # one lane left; the loop shape is kept
-for lane in openrouter; do
-  r="$(gtegress "$lane" "$G")";                      check "$lane + checkout primary: himmel-code allowed" "0|" "$r"
-  r="$(gtegress "$lane" "$G/.claude/worktrees/wt")"; check "$lane + worktree under .claude/worktrees: allowed" "0|" "$r"
-  r="$(gtegress "$lane" "$G/plain-sub")";            check "$lane + plain subdir of the checkout: allowed" "0|" "$r"
-  r="$(gtegress "$lane" "$G/foreign")";              case "$r" in 3\|*"no known corpus"*) r=ok;; esac
-  check "$lane + nested foreign git repo refused" ok "$r"
-done
+lane=openrouter
+r="$(gtegress "$lane" "$G")";                      check "$lane + checkout primary: himmel-code allowed" "0|" "$r"
+r="$(gtegress "$lane" "$G/.claude/worktrees/wt")"; check "$lane + worktree under .claude/worktrees: allowed" "0|" "$r"
+r="$(gtegress "$lane" "$G/plain-sub")";            check "$lane + plain subdir of the checkout: allowed" "0|" "$r"
+r="$(gtegress "$lane" "$G/foreign")";              case "$r" in 3\|*"no known corpus"*) r=ok;; esac
+check "$lane + nested foreign git repo refused" ok "$r"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

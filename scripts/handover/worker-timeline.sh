@@ -2,7 +2,7 @@
 # scripts/handover/worker-timeline.sh
 #
 # Reconstruct a per-worker critical-path timeline from data that already exists:
-#   - worker dispatches : claudex-sessions/*/meta.json (historical registry; no lane writes it any more)
+#   - worker dispatches : claudex-sessions/*/meta.json
 #                         (started_at = dispatch; meta.json mtime = exit/land stamp,
 #                          since NO meta.json carries an explicit end timestamp —
 #                          verified across every session; the file's mtime is the

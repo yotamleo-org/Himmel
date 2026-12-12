@@ -356,19 +356,17 @@ for e in "$REPO"/scripts/*; do
   case "$n" in lib|claude-openrouter) ;; *) ln -s "$e" "$MINI/scripts/$n" ;; esac
 done
 cp -R "$REPO/scripts/lib" "$MINI/scripts/lib"
-# shellcheck disable=SC2043  # one lane launcher left; the loop shape is kept
-for l in claude-openrouter; do
-  {
-    echo '#!/usr/bin/env bash'
-    echo "echo $l > \"\$LANE_SEEN\""
-    # shellcheck disable=SC2016  # stub body is written literally
-    printf '%s\n' 'printf "%s\n" "$@" > "$FAKE_ARGV_OUT"'
-    # shellcheck disable=SC2016  # stub body is written literally
-    printf '%s\n' 'cat > /dev/null; echo OK > "$FAKE_ARTIFACT"'
-    echo "echo '{\"is_error\":false,\"result\":\"done\",\"session_id\":\"s\",\"permission_denials\":[],\"num_turns\":1}'"
-  } > "$MINI/scripts/$l"
-  chmod +x "$MINI/scripts/$l"
-done
+l=claude-openrouter
+{
+  echo '#!/usr/bin/env bash'
+  echo "echo $l > \"\$LANE_SEEN\""
+  # shellcheck disable=SC2016  # stub body is written literally
+  printf '%s\n' 'printf "%s\n" "$@" > "$FAKE_ARGV_OUT"'
+  # shellcheck disable=SC2016  # stub body is written literally
+  printf '%s\n' 'cat > /dev/null; echo OK > "$FAKE_ARTIFACT"'
+  echo "echo '{\"is_error\":false,\"result\":\"done\",\"session_id\":\"s\",\"permission_denials\":[],\"num_turns\":1}'"
+} > "$MINI/scripts/$l"
+chmod +x "$MINI/scripts/$l"
 mkdir -p "$W/fakebin"
 # shellcheck disable=SC2016  # stub body is written literally
 printf '%s\n' '#!/usr/bin/env bash' 'echo invoked > "$NATIVE_SEEN"' 'exit 97' > "$W/fakebin/claude"

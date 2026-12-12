@@ -119,7 +119,7 @@
 # OpenRouter uses HEADED_ARM_WORKER_OPENROUTER_BIN (default ../../claude-openrouter),
 # the same recorder/profile shim, a pinned Sonnet 5.5 slug and WORKER_SESSION_LANE=openrouter.
 # Its backend credit floor replaces subscription-bank admission, not fleet admission.
-# An unknown lane name (the retired claudex lane included) is a usage error
+# An unknown lane name is a usage error
 # (exit 2), not a silent fallback to native.
 #
 # --profile: applies a named plugin profile

@@ -230,17 +230,15 @@ for e in "$real_scripts"/*; do
 done
 cp -R "$SCRIPT_DIR" "$mini/scripts/cr"
 cp -R "$real_scripts/lib" "$mini/scripts/lib"
-# shellcheck disable=SC2043  # one lane launcher left; the loop shape is kept
-for l in claude-openrouter; do
-    {
-        echo '#!/usr/bin/env bash'
-        echo "echo $l > \"\$LANE_CAPTURE\""
-        # shellcheck disable=SC2016  # stub body is written literally
-        printf '%s\n' 'printf "%s\n" "$@" > "$CLAUDE_ARGV_CAPTURE"'
-        sed -n '/^printf .%s. .{"type":"result"/p' "$bindir/claude"
-    } > "$mini/scripts/$l"
-    chmod +x "$mini/scripts/$l"
-done
+l=claude-openrouter
+{
+    echo '#!/usr/bin/env bash'
+    echo "echo $l > \"\$LANE_CAPTURE\""
+    # shellcheck disable=SC2016  # stub body is written literally
+    printf '%s\n' 'printf "%s\n" "$@" > "$CLAUDE_ARGV_CAPTURE"'
+    sed -n '/^printf .%s. .{"type":"result"/p' "$bindir/claude"
+} > "$mini/scripts/$l"
+chmod +x "$mini/scripts/$l"
 lrepo="$mini/lrepo"
 git -C "$mini" init -q -b main
 git -C "$mini" add -A
@@ -253,16 +251,13 @@ git -C "$lrepo" -c user.email=t@t -c user.name=t commit -q -m change
 CLAUDE_ARGV_CAPTURE="$work/native-argv" PATH="$bindir:$PATH" \
     bash "$CRITIC" --repo "$lrepo" --base "$lbase" --goal "test goal" --route claude >/dev/null 2>&1 \
     || fail "native baseline run failed"
-# shellcheck disable=SC2043  # one lane left; the loop shape is kept
-for lane in openrouter; do
-    l=claude-openrouter
-    : > "$work/lane-argv"; rm -f "$work/lane-seen"
-    HIMMEL_CLAUDE_LANE="$lane" LANE_CAPTURE="$work/lane-seen" CLAUDE_ARGV_CAPTURE="$work/lane-argv" PATH="$bindir:$PATH" \
-        bash "$mini/scripts/cr/hermes-critic.sh" --repo "$lrepo" --base "$lbase" --goal "test goal" --route claude >/dev/null 2>"$work/lane-err" \
-        || fail "lane $lane: critic run failed: $(head -c 400 "$work/lane-err")"
-    [ "$(cat "$work/lane-seen" 2>/dev/null)" = "$l" ] || fail "lane $lane: launcher $l was not used"
-    cmp -s "$work/lane-argv" "$work/native-argv" || fail "lane $lane: argv differs from the native claude argv"
-done
+lane=openrouter
+: > "$work/lane-argv"; rm -f "$work/lane-seen"
+HIMMEL_CLAUDE_LANE="$lane" LANE_CAPTURE="$work/lane-seen" CLAUDE_ARGV_CAPTURE="$work/lane-argv" PATH="$bindir:$PATH" \
+    bash "$mini/scripts/cr/hermes-critic.sh" --repo "$lrepo" --base "$lbase" --goal "test goal" --route claude >/dev/null 2>"$work/lane-err" \
+    || fail "lane $lane: critic run failed: $(head -c 400 "$work/lane-err")"
+[ "$(cat "$work/lane-seen" 2>/dev/null)" = "$l" ] || fail "lane $lane: launcher $l was not used"
+cmp -s "$work/lane-argv" "$work/native-argv" || fail "lane $lane: argv differs from the native claude argv"
 : > "$work/lane-argv"; rm -f "$work/lane-seen"; : > "$repo/.salus"
 HIMMEL_CLAUDE_LANE=openrouter LANE_CAPTURE="$work/lane-seen" CLAUDE_ARGV_CAPTURE="$work/lane-argv" PATH="$bindir:$PATH" \
     bash "$mini/scripts/cr/hermes-critic.sh" --repo "$repo" --base "$base" --goal "test goal" --route claude >/dev/null 2>"$work/lane-err"
