@@ -1,10 +1,11 @@
 {
   "version": 1,
-  "as_of": "2026-12-01",
+  "as_of": "2026-12-11",
   "source": "https://developers.openai.com/api/docs/pricing",
   "unit": "usd_per_1m_tokens",
   "models": {
     "gpt-daybreak-blue-latest": { "input": 4, "cached_input": 0.40, "output": 20 },
+    "gpt-6.3-astra": { "input": 8, "cached_input": 0.40, "output": 40 },
     "gpt-6.2-astra": { "input": 8, "cached_input": 0.40, "output": 40 },
     "gpt-6.2-sol": { "input": 2, "cached_input": 0.10, "output": 10 },
     "gpt-6-astra": { "input": 10, "cached_input": 1.00, "output": 50 },
