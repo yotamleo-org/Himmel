@@ -391,7 +391,7 @@ g_run() {
   local tr="$FAKEHOME/.claude/projects/p/$2.jsonl" payload
   mkdir -p "$FAKEHOME/.claude/projects/p"; : > "$tr"
   payload="$(jq -cn --arg sid "$2" --arg tr "$tr" --arg ev "$3" '{session_id:$sid,hook_event_name:$ev,source:"startup",transcript_path:$tr}')"
-  env -i PATH="$PATH" HOME="$FAKEHOME" CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" CLAUDE_PROJECT_DIR="$GP" HIMMEL_HOOK_INTEGRITY_DIR="$GREC" XDG_RUNTIME_DIR="$XDG" HANDOVER_DIR="$HD" HIMMEL_READINESS=1 sh -c "$1" <<< "$payload" > "$tmp/out" 2> "$tmp/err"; H_RC=$?
+  env -i PATH="$PATH" HOME="$FAKEHOME" CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" CLAUDE_PROJECT_DIR="$GP" HIMMEL_HOOK_INTEGRITY_DIR="$GREC" XDG_RUNTIME_DIR="$XDG" HANDOVER_DIR="$HD" HIMMEL_REPO="$GP" HIMMEL_READINESS=1 sh -c "$1" <<< "$payload" > "$tmp/out" 2> "$tmp/err"; H_RC=$?
   H_OUT="$(cat "$tmp/out")"; H_ERR="$(cat "$tmp/err")"
 }
 g_attempt() { QL_REAL="$QL"; QL="$GP/scripts/handover/queue-lock.sh"; mk_attempt; QL="$QL_REAL"; g_record "$A_SID"; }

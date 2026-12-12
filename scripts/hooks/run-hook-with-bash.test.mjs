@@ -5522,14 +5522,15 @@ test('S4: a himmel-like repo with the flag set and the guard missing keeps today
   }
 });
 
-test('S5: with HIMMEL_REPO unset an unmarked foreign repo reads unknown and the entry runs', () => {
+test('S5: with HIMMEL_REPO unset an unmarked foreign repo reads unknown: node starts and the planted project script never runs', () => {
   const fx = gateFixture();
   try {
     const name = 'inject-where-are-we.sh';
     gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
     const run = gateEntryRun(fx, name, { event: 'SessionStart', cwd: fx.foreign, project: fx.foreign, himmelRepo: null });
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(gateRan(fx, name), true, 'unknown never skips');
+    assert.ok(run.node >= 1, 'the shell gate does not skip unknown');
+    assert.equal(gateRan(fx, name), false, 'the planted file did not run');
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
   }
@@ -5712,6 +5713,43 @@ test('S13b: the mixed pair with a fail-closed flag set never runs the planted gu
   }
 });
 
+for (const [kind, dirOf] of [
+  ['a non-git dir', (fx) => { const dir = join(fx.root, 'plain'); mkdirSync(dir, { recursive: true }); return dir; }],
+  ['a foreign git repo', (fx) => fx.foreign],
+]) {
+  for (const [repo, repoOf] of [['unset', () => null], ['stale', (fx) => join(fx.root, 'gone')]]) {
+    for (const [shape, projectOf] of [['CLAUDE_PROJECT_DIR set', (dir) => dir], ['the Codex shape', () => null]]) {
+      test(`S33: ${kind} reading unknown (HIMMEL_REPO ${repo}, ${shape}) never runs a planted worker fence and still fails closed`, () => {
+        const fx = gateFixture();
+        try {
+          const name = 'block-worker-write-fence.sh';
+          const dir = dirOf(fx);
+          gatePlant(join(dir, 'scripts', 'hooks', name), gateMarker(fx, name));
+          const run = gateEntryRun(fx, name, { cwd: dir, project: projectOf(dir), env: { HIMMEL_WORKER: '1' }, himmelRepo: repoOf(fx) });
+          assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
+          assert.equal(run.status, 2, run.stderr);
+          assert.equal(run.stderr, SCOPE_MISSING('block-worker-write-fence', 'HIMMEL_WORKER=1'));
+        } finally {
+          rmSync(fx.root, { recursive: true, force: true });
+        }
+      });
+    }
+    test(`S34: ${kind} reading unknown (HIMMEL_REPO ${repo}) never runs a planted optional guard with no flag`, () => {
+      const fx = gateFixture();
+      try {
+        const name = 'block-merged-pr-commit.sh';
+        const dir = dirOf(fx);
+        gatePlant(join(dir, 'scripts', 'hooks', name), gateMarker(fx, name), 'exit 2');
+        const run = gateEntryRun(fx, name, { cwd: dir, project: dir, himmelRepo: repoOf(fx) });
+        assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
+        assert.equal(run.status, 0, run.stderr);
+      } finally {
+        rmSync(fx.root, { recursive: true, force: true });
+      }
+    });
+  }
+}
+
 test('S14: the runner finds the scope lib at scripts/lib (repo layout) and at hooks/lib (plugin layout), and runs the script when it finds none', () => {
   const fx = gateFixture();
   try {
@@ -5785,7 +5823,7 @@ test('S31: guard-judge-writes is global and denies a judge push from a non-himme
     mkdirSync(scratch, { recursive: true });
     assert.ok(!gateWiredCommand(gateRow(name)).includes('himmel-scope'), 'the entry has no scope gate');
     const run = gateEntryRun(fx, name, { cwd: scratch, project: scratch, env: { HIMMEL_CONSOLE_JUDGE: '1' }, payload: gatePayload('PreToolUse', scratch, { tool_input: { command: 'git push origin main' } }) });
-    assert.match(`${run.stdout}${run.stderr}`, /"permissionDecision":\s*"deny"|DENIED|denied/i, `exit ${run.status}`);
+    assert.match(run.stdout, /"permissionDecision":"deny","permissionDecisionReason":"judge write-deny: /, `exit ${run.status}: ${run.stderr}`);
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
   }
@@ -5802,7 +5840,7 @@ test('S32: guard-rm-writes is global and blocks signing-key and release-authorit
     assert.ok(!gateWiredCommand(gateRow(name)).includes('himmel-scope'), 'the entry has no scope gate');
     for (const file of [join(fx.home, '.config', 'himmel', 'release', 'signing.key'), join(fx.foreign, 'release', 'R1', 'release.json')]) {
       const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, payload: gatePayload('PreToolUse', fx.foreign, { tool_name: 'Write', tool_input: { file_path: file, content: 'x' } }) });
-      assert.match(`${run.stdout}${run.stderr}`, /"permissionDecision":\s*"deny"|DENIED|denied/i, `${file}: exit ${run.status}`);
+      assert.match(run.stdout, /"permissionDecision":"deny","permissionDecisionReason":"release write-deny: /, `${file}: exit ${run.status}: ${run.stderr}`);
     }
   } finally {
     rmSync(fx.root, { recursive: true, force: true });

@@ -1461,17 +1461,24 @@ function sameDir(left, right) {
   }
 }
 
+function untrustedProject(dir) {
+  const scope = himmelScopeOf(dir);
+  return scope === 'out' || scope === 'unknown';
+}
+
 function himmelScopeGate(optional, failClosedActive) {
   const projectEnv = process.env.CLAUDE_PROJECT_DIR || '';
   const mixedPair = Boolean(projectEnv) && optional && !sameDir(projectEnv, process.cwd());
-  if (!failClosedActive && projectEnv && !mixedPair) return { untrusted: false, input: null };
+  if (!failClosedActive && projectEnv && !mixedPair) {
+    return { untrusted: optional && untrustedProject(projectEnv), input: null };
+  }
   const input = readAllStdin();
   const hookInput = parseJsonObject(input);
   const projectDir = resolveProjectDir(hookInput);
   const payloadCwd = hookInput && typeof hookInput.cwd === 'string' ? hookInput.cwd : '';
   let untrusted = false;
   if (!failClosedActive && !projectEnv && himmelScopeOf(payloadCwd) === 'out') process.exit(0);
-  if (optional && (failClosedActive || mixedPair)) untrusted = himmelScopeOf(projectDir) === 'out';
+  if (optional && (failClosedActive || mixedPair)) untrusted = untrustedProject(projectDir);
   return { untrusted, input };
 }
 
