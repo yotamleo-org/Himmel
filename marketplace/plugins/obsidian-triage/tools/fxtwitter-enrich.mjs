@@ -584,10 +584,6 @@ function wikilink(name) {
 }
 
 const vaultIdCache = new Map();
-/**
- * Map of X status id -> clip file name (no .md) for every clip under
- * <vault>/Clippings, read from each clip's `source:` line. Cached per vault.
- */
 export function vaultClipIds(vault) {
   if (vaultIdCache.has(vault)) return vaultIdCache.get(vault);
   const ids = new Map();
@@ -609,7 +605,6 @@ export function vaultClipIds(vault) {
   return ids;
 }
 
-/** Fresh follow state for one clip. `used` = requests already spent. */
 export function newFollowState(vault, clippedId, { used = 1, skipRateLimit = false } = {}) {
   return {
     budget: { requests: used, posts: 0, bytes: 0, truncated: false },
@@ -647,13 +642,6 @@ function replyParentOf(t) {
   return { id, handle };
 }
 
-/**
- * Collect up to FOLLOW_MAX_PARENTS ancestors of a reply, nearest first. The
- * thread answer (already fetched, or fetched once here) carries the chain
- * above the clipped post, so a reply costs 0 or 1 extra request; a missing
- * link in that chain is walked one status at a time. A failed or protected
- * parent leaves a marker entry and ends the walk; it never throws.
- */
 async function collectParents(tweet, canon, st, thread) {
   const out = [];
   let { id: nextId, handle: nextHandle } = replyParentOf(tweet);
@@ -701,11 +689,6 @@ async function collectParents(tweet, canon, st, thread) {
   return { parents: out, thread };
 }
 
-/**
- * Status links the clipped author wrote to their own other posts (depth 1;
- * never links found in anyone else's text). A post that is already a clip is
- * linked, not fetched.
- */
 async function collectAuthorLinks(tweet, thread, st) {
   const me = String(tweet.author?.screen_name || "").toLowerCase();
   if (!me) return [];
@@ -748,11 +731,6 @@ export function renderLinkedPosts(posts) {
   return ["## Linked posts", "<!-- fxtwitter author links -->", ...posts.map((e) => `\n${renderFollowEntry(e)}`)].join("\n");
 }
 
-/**
- * Follow the bounded chain around a clipped status: parents (reply chain
- * above it) and, when `links`, the author's own status links. Never throws;
- * returns { sections, markers, requests, truncated }.
- */
 export async function followChain(tweet, canon, st, { thread, links = true, parents = true } = {}) {
   let parentList = [];
   let linked = [];
@@ -780,11 +758,6 @@ export async function followChain(tweet, canon, st, { thread, links = true, pare
   return { sections, markers, requests: st.budget.requests, truncated: st.budget.truncated };
 }
 
-/**
- * x-thread-backfill.mjs --parents / --follow, one clip: fetch the status,
- * follow the chain, and (only when `apply`) add the missing `## In reply to`
- * / `## Linked posts` sections. Same return kinds as rethreadClip.
- */
 export async function followClip(clipPath, vault, apply, opts = {}) {
   const rel = relative(vault, clipPath).split(sep).join("/");
   let text;
