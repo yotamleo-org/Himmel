@@ -14,7 +14,7 @@ current="$(bash "$SM" list --current 2>/dev/null)" && [ -n "$current" ] || {
   exit 2
 }
 resolved="$(bash "$SM" resolve --model "$model" 2>/dev/null)" || resolved=""
-if [ -n "$resolved" ] && printf '%s\n' "$current" | grep -qxF -- "$resolved" &&
+if [ -n "$resolved" ] && grep -qxF -- "$resolved" <<< "$current" &&
   { [ "$model" = "$resolved" ] || [[ $model =~ ^[a-z]+$ ]]; }; then
   exit 0
 fi
