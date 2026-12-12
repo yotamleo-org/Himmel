@@ -1001,6 +1001,26 @@ echo "$outSHf" | jq -e '.actual == "absent"' >/dev/null \
   || fail "a missing user settings file with no project trio must stay absent (got: $outSHf)"
 echo "ok: settings-hooks user scope — the project layer owning the trio reads present with the C81 note"
 
+sh_uninstall_probe() {
+  "$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
+const ctx = { repoRoot: '$(winpath "$1")', targetPath: '$(winpath "$1")', scope: 'user', env: { ...process.env, HOME: '$(winpath "$2")' }, scopeFileOnly: true, ignoreProjectLayer: true };
+console.log(JSON.stringify(runProbe(item, ctx)));
+"
+}
+outSHx=$(sh_uninstall_probe "$sh_present" "$sh_uhome")
+echo "$outSHx" | jq -e '.actual == "absent"' >/dev/null \
+  || fail "uninstall completeness (ignoreProjectLayer): an emptied user layer is absent even when the checkout's own project layer wires the trio (got: $outSHx)"
+outSHy=$(sh_uninstall_probe "$sh_present" "$sh_nofile")
+echo "$outSHy" | jq -e '.actual == "absent"' >/dev/null \
+  || fail "uninstall completeness (ignoreProjectLayer): a missing user file is absent even when the project layer wires the trio (got: $outSHy)"
+outSHz=$(sh_uninstall_probe "$sh_absent" "$sh_present")
+echo "$outSHz" | jq -e '.actual == "present"' >/dev/null \
+  || fail "uninstall completeness (ignoreProjectLayer): a user layer still wiring the trio is still residue (got: $outSHz)"
+echo "ok: settings-hooks uninstall completeness — the himmel checkout's project layer is never user-scope residue"
+
 hq_present_stub="$work/hq-present-bin"; mkdir -p "$hq_present_stub"
 pathHQpresent=$(build_path "$hq_present_stub" bash git jq -- bun)
 cat > "$hq_present_stub/qmd" <<'STUB'
