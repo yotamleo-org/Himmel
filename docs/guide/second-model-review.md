@@ -155,6 +155,25 @@ Mistral map to DeepSeek, Alibaba, Zhipu, Moonshot, Meta and Mistral,
 respectively. To add a model whose ID does not map, update `familyOf` in
 `scripts/lib/model-family.cjs` and add a mapping test.
 
+### Two reviewers on guard changes
+
+A change to a guard (a hook, a gate, or another file the gate treats as
+high-risk) can need two reviewers from two different model families.
+
+- **When it applies.** Only in family mode, and only when the reviewer list
+  sets `pair_scope`. Without `pair_scope` the rule is off.
+- **What blocks.** The review-owed marker does not clear, and the merge holds,
+  until both reviewers have passed at the head. If the rule applies and its
+  result cannot be read, it also holds. Re-run the panel.
+- **Withheld suggestions.** Some suggestions are held back while the two
+  reviews run. The gate prints them after it clears, as advisory notes.
+- **A degraded result.** When no second family can review, the gate records
+  `degraded` and its reason. A degrade lets the change continue with one
+  review. It gives no extra authority to the Claude floor or to the merge.
+- **A spent Gemini budget.** When only the reserved Gemini budget is left, a
+  guard change waits.
+<!-- source: scripts/cr/critic-pair.cjs, scripts/cr/clear-review-marker.sh -->
+
 ## Where it runs
 
 - **In your own project.** The install copies in the merge gate's reviewer
