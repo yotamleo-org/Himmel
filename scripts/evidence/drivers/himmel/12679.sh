@@ -35,7 +35,7 @@ chmod +x "$w/bin/gh"
 # shellcheck source=/dev/null
 . scripts/lib/coderabbit-body-findings.sh || fail "reader does not source"
 
-echo "1. cr_body_findings on a flat actionable-findings-layout:v1 review body (4 inline comments, 3 architecture rows)"
+echo "1. cr_body_findings on a flat v1 review body (4 inline comments, 3 architecture rows)"
 rc=0
 out="$(GH_CMD="$w/bin/gh" cr_body_findings o r 42 abc123 2>"$w/err")" || rc=$?
 echo "   rc=$rc"
