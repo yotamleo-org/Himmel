@@ -1,4 +1,4 @@
-// # Promise: qmd_search finds a clip newer than the index watermark and reports its enrichment_state, without duplicating QMD hits.
+// Promise: qmd_search finds a clip newer than the index watermark and reports its enrichment_state, without duplicating QMD hits.
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
