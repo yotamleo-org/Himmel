@@ -20,7 +20,7 @@ show() {
 }
 clip() {
     node "$tools/telegram-clip.mjs" --vault "$w/vault" --sender demo --msg-id 7 --ts 2026-12-12T10:00:00Z \
-        --text "https://example.com/quokka" | sed "s|$w|<scratch>|g"
+        --text "https://example.com/quokka" | sed -e "s|$w|<scratch>|g" -e 's|Clippings/telegram-7-[^ ]*\.md|<the clip>|g'
 }
 
 echo "1. the Telegram writer clips a link into a scratch vault"
