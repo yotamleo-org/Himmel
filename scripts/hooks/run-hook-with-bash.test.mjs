@@ -4957,6 +4957,8 @@ function scopeGit(cwd, ...args) {
   return run.stdout.trim();
 }
 
+const GATE_HOOKED_SCOPE = '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"node scripts/hooks/run-hook-with-bash.js"}]}]}}\n';
+
 function scopeFixture() {
   const root = makeTmpDir('hook-bash-scope-');
   const himmel = join(root, 'himmel');
@@ -4971,7 +4973,7 @@ function scopeFixture() {
   }
   scopeGit(himmel, 'worktree', 'add', '-q', '-b', 'sibling', sibling);
   mkdirSync(join(adopted, '.claude'));
-  writeFileSync(join(adopted, '.claude', 'settings.json'), '{"hooks":{"x":"node scripts/hooks/run-hook-with-bash.js"}}\n');
+  writeFileSync(join(adopted, '.claude', 'settings.json'), GATE_HOOKED_SCOPE);
   mkdirSync(join(plugin, 'scripts'), { recursive: true });
   return { root, himmel, sibling, foreign, adopted, plugin };
 }
@@ -5327,6 +5329,7 @@ function gateFixture() {
   gateGit(fx.primary, 'worktree', 'add', '-q', '-b', 'sibling', fx.sibling);
   gateRepo(fx.foreign);
   for (const name of ['node', 'git', 'jq', 'grep']) {
+    if (name === 'jq' && !GATE_HAS_JQ) continue;
     const shim = `#!/bin/sh\nprintf x >> "$HC_COUNT_DIR/${name}"\nexec ${gateBin(name)} "$@"\n`;
     writeFileSync(join(fx.shims, name), shim, { mode: 0o755 });
     if (name !== 'jq') writeFileSync(join(fx.shimsNoJq, name), shim, { mode: 0o755 });
@@ -5441,7 +5444,7 @@ test('S1b: a foreign repo with its own settings is skipped with exactly one jq (
     gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
     const withJq = gateEntryRun(fx, name, { event: 'SessionStart', cwd: fx.foreign, project: fx.foreign });
     assert.equal(gateRan(fx, name), false);
-    assert.deepEqual([withJq.status, withJq.node, withJq.jq], [0, 0, 1]);
+    assert.deepEqual([withJq.status, withJq.node, withJq.jq], [0, 0, GATE_HAS_JQ ? 1 : 0]);
     const noJq = gateEntryRun(fx, name, { event: 'SessionStart', cwd: fx.foreign, project: fx.foreign, noJq: true });
     assert.equal(gateRan(fx, name), false);
     assert.deepEqual([noJq.status, noJq.node, noJq.jq, noJq.grep], [0, 0, 0, 1]);
@@ -5466,8 +5469,9 @@ test('S1c: every himmelScope entry of the real hooks.json skips in a foreign rep
       assert.equal(hook.command, gateWiredCommand(row), `${event} ${row.script} is wired from its row`);
       if (!row.himmelScope) return;
       entries += 1;
-      const marker = `${event}-${row.script}`;
+      const marker = row.source === 'plugin' ? row.script : `${event}-${row.script}`;
       if (row.source !== 'plugin') gatePlant(join(fx.foreign, 'scripts', 'hooks', row.script), gateMarker(fx, marker));
+      rmSync(gateMarker(fx, marker), { force: true });
       const off = gateRun(fx, { command: hook.command, cwd: fx.foreign, project: fx.foreign, pluginRoot, payload: gatePayload(event, fx.foreign) });
       assert.equal(off.node, 0, `${event} ${row.script}: no node start`);
       assert.equal(off.status, 0, `${event} ${row.script}: ${off.stderr}`);
@@ -5564,6 +5568,45 @@ test('S7: a planted guard-chief-kill in a foreign repo never runs; the himmel ch
     assert.equal(gateRan(fx, name), false, 'the planted file did not run');
     assert.equal(run.status, 2, run.stderr);
     assert.match(run.stderr, /guard-chief-kill: DENIED/);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S7b: a never-skip guard runs the himmel checkout copy when the payload has no cwd', (t) => {
+  if (!GATE_HAS_JQ) {
+    t.skip('jq unavailable');
+    return;
+  }
+  const fx = gateFixture();
+  try {
+    const name = 'guard-chief-kill.sh';
+    const env = { HIMMEL_CONSOLE: '1', ...GATE_CHIEF_ENV };
+    const opts = { cwd: fx.foreign, project: fx.foreign, env, himmelRepo: GATE_REAL_REPO };
+    const benign = gateEntryRun(fx, name, { ...opts, payload: gatePayload('PreToolUse', undefined) });
+    assert.equal(benign.status, 0, benign.stderr);
+    const kill = gateEntryRun(fx, name, { ...opts, payload: gatePayload('PreToolUse', undefined, { tool_input: { command: 'pkill -f anything' } }) });
+    assert.equal(kill.status, 2, kill.stderr);
+    assert.match(kill.stderr, /guard-chief-kill: DENIED/);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S37: an optional entry with an unknown payload cwd and no CLAUDE_PROJECT_DIR does not run its script', () => {
+  const fx = gateFixture();
+  try {
+    const marker = gateMarker(fx, 's37');
+    const script = join(fx.foreign, 'planted.sh');
+    gatePlant(script, marker);
+    const run = spawnSync(process.execPath, [LAUNCHER, '--himmel-scope', '--optional', script], {
+      cwd: fx.foreign,
+      env: { PATH: process.env.PATH, HOME: fx.home },
+      input: gatePayload('PreToolUse', fx.foreign),
+      encoding: 'utf8',
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(existsSync(marker), false, 'the script did not run');
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
   }
@@ -5877,6 +5920,7 @@ test('S31: guard-judge-writes is global and denies a judge push from a non-himme
     assert.ok(!gateWiredCommand(gateRow(name)).includes('himmel-scope'), 'the entry has no scope gate');
     const run = gateEntryRun(fx, name, { cwd: scratch, project: scratch, env: { HIMMEL_CONSOLE_JUDGE: '1' }, payload: gatePayload('PreToolUse', scratch, { tool_input: { command: 'git push origin main' } }) });
     assert.match(run.stdout, /"permissionDecision":"deny","permissionDecisionReason":"judge write-deny: /, `exit ${run.status}: ${run.stderr}`);
+    assert.equal(run.status, 2, run.stderr);
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
   }
@@ -5894,6 +5938,7 @@ test('S32: guard-rm-writes is global and blocks signing-key and release-authorit
     for (const file of [join(fx.home, '.config', 'himmel', 'release', 'signing.key'), join(fx.foreign, 'release', 'R1', 'release.json')]) {
       const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, payload: gatePayload('PreToolUse', fx.foreign, { tool_name: 'Write', tool_input: { file_path: file, content: 'x' } }) });
       assert.match(run.stdout, /"permissionDecision":"deny","permissionDecisionReason":"release write-deny: /, `${file}: exit ${run.status}: ${run.stderr}`);
+      assert.equal(run.status, 2, `${file}: ${run.stderr}`);
     }
   } finally {
     rmSync(fx.root, { recursive: true, force: true });

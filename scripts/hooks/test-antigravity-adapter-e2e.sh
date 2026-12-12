@@ -1745,7 +1745,7 @@ mk_vault "$A2_CHAIN"; mk_vault "$A2_TRIO"; mkdir -p "$A2_CHAIN/.claude" "$A2_TRI
     . "$REPO/scripts/lib/wire-pretooluse-hooks.sh"
     set +eu +o pipefail
     # shellcheck disable=SC2016
-    wire_pretooluse_hooks "$A2_CHAIN/.claude/settings.json" '$CLAUDE_PROJECT_DIR' >/dev/null
+    wire_pretooluse_hooks "$A2_CHAIN/.claude/settings.json" '$CLAUDE_PROJECT_DIR' >/dev/null || exit 1
     wire_anchor_trio "$A2_TRIO/.claude/settings.local.json" "$REPO" /usr/bin/node /bin/bash >/dev/null
 ) || bad "A2 setup: the wirer functions built the adopted fixtures"
 route_deny "A2 a repo wired by wire_chain_specs" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$A2_CHAIN")"
@@ -1815,6 +1815,7 @@ assert_pass "control: the same primary checkout lets a scratch cwd delegate" \
 mkdir -p "$TMP/primary-stub/scripts"
 for e in "$REPO"/scripts/*; do [ "${e##*/}" = hooks ] || ln -s "$e" "$TMP/primary-stub/scripts/${e##*/}"; done
 cp -R "$REPO/scripts/hooks" "$TMP/primary-stub/scripts/hooks"
+mkdir -p "$TMP/primary-stub/.git"
 for h in detect-dirty-primary.sh check-update-available.sh; do
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s >> "%s"\nexit 0\n' "$h" "$TMP/dirty-primary.log" > "$TMP/primary-stub/scripts/hooks/$h"
 done

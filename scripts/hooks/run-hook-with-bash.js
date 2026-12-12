@@ -1448,7 +1448,7 @@ function resolveMissingGuard(hookScript, failClosedWhen, failClosedActive, preRe
   }
   const adopted = himmelScopeOf(projectDir) === 'adopted' || himmelScopeOf(payloadCwd) === 'adopted';
   const repoCopy = NEVER_SKIP_OUTSIDE_HIMMEL.has(path.basename(hookScript)) || adopted ? himmelRepoCopy(path.basename(hookScript)) : null;
-  if (repoCopy && (adopted || (!inHimmelScope(projectDir) && !inHimmelScope(payloadCwd)))) return { script: repoCopy, input };
+  if (repoCopy && (adopted || (himmelScopeOf(projectDir) !== 'himmel' && himmelScopeOf(payloadCwd) !== 'himmel'))) return { script: repoCopy, input };
   process.stderr.write(`${hookName}: hook script missing while ${failClosedWhen.display} (stale checkout?) - failing closed\n`);
   process.exit(2);
 }
@@ -1479,6 +1479,7 @@ function himmelScopeGate(optional, failClosedActive) {
   let untrusted = false;
   if (!failClosedActive && !projectEnv && himmelScopeOf(payloadCwd) === 'out') process.exit(0);
   if (optional && (failClosedActive || mixedPair)) untrusted = untrustedProject(projectDir, failClosedActive);
+  else if (optional && !projectEnv) untrusted = himmelScopeOf(payloadCwd) === 'unknown';
   return { untrusted, input };
 }
 

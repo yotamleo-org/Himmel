@@ -26,11 +26,15 @@ fi
 T=$(fixture_mktemp_dir) || exit 2
 trap 'rm -rf "$T"' EXIT
 export HIMMEL_PROVENANCE_DIR="$T/provenance"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
+    GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+export HOME="$T/home"
+mkdir -p "$HOME"
 
 git_() {
     local d=$1
     shift
-    env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$d" -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false -c protocol.file.allow=always "$@"
+    git -C "$d" -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false -c protocol.file.allow=always "$@"
 }
 mkrepo() {
     mkdir -p "$1"
@@ -72,6 +76,12 @@ MINI=$T/mini
 mkrepo "$MINI"
 mkdir -p "$MINI/.claude"
 printf '%s' "$HOOKED" | tr -d '\n' > "$MINI/.claude/settings.json"
+SHOWN=$T/display
+mkrepo "$SHOWN"
+mkdir -p "$SHOWN/.claude"
+printf '%s\n' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo hi","statusMessage":"run-hook-with-bash.js"}]}]}}' > "$SHOWN/.claude/settings.json"
+BADGIT=$T/badgit
+mkdir -p "$BADGIT/.git"
 FIFO=$T/fifo
 mkrepo "$FIFO"
 mkdir -p "$FIFO/.claude"
@@ -85,7 +95,7 @@ mkrepo "$ADOPTED"
     set +eu +o pipefail
     # shellcheck disable=SC2016
     wire_pretooluse_hooks "$ADOPTED/.claude/settings.json" '$CLAUDE_PROJECT_DIR' >/dev/null
-) || echo "FAIL setup: wire_pretooluse_hooks"
+) || { echo "FAIL setup: wire_pretooluse_hooks"; exit 1; }
 TRIO=$T/trio
 mkrepo "$TRIO"
 (
@@ -93,7 +103,7 @@ mkrepo "$TRIO"
     . "$REPO/scripts/lib/wire-pretooluse-hooks.sh"
     set +eu +o pipefail
     wire_anchor_trio "$TRIO/.claude/settings.local.json" "$PRIMARY" /usr/bin/node /bin/bash >/dev/null
-) || echo "FAIL setup: wire_anchor_trio"
+) || { echo "FAIL setup: wire_anchor_trio"; exit 1; }
 
 HOMEDIR=$T/home
 mkdir -p "$HOMEDIR/Documents/luna/handovers/x" "$HOMEDIR/Documents/luna/notes"
@@ -143,6 +153,13 @@ check_table() {
     row "marker only in a deny rule (jq)" out "$DENY" "$P"
     row "minified one-line settings with a hook marker (jq)" adopted "$MINI" "$P"
     row "plain dir" out "$PLAIN/sub" "$P"
+    row "marker only in hook display text (jq)" out "$SHOWN" "$P"
+    row "jq off PATH, marker only in hook display text" out "$SHOWN" "$P" "PATH=$NOJQ"
+    row "jq off PATH, adopt chain marker" adopted "$ADOPTED" "$P" "PATH=$NOJQ"
+    row "jq off PATH, adopt trio marker" adopted "$TRIO" "$P" "PATH=$NOJQ"
+    row "HIMMEL_REPO not a checkout, foreign repo" unknown "$FOREIGN" "HIMMEL_REPO=$OTHER"
+    row "HIMMEL_REPO not a checkout, plain dir" unknown "$PLAIN/sub" "HIMMEL_REPO=$OTHER"
+    row "invalid .git directory" unknown "$BADGIT" "$P"
     row "bare repo" unknown "$BARE" "$P"
     row "dir inside .git" unknown "$FOREIGN/.git/hooks" "$P"
     row "HIMMEL_REPO unset, marker" adopted "$RUNHOOK" "HIMMEL_REPO="
@@ -156,12 +173,14 @@ check_table() {
     row "missing dir" unknown "$T/does-not-exist" "$P"
     row "git off PATH, ordinary foreign repo" out "$FOREIGN" "$P" "PATH=$NOGIT"
     row "git off PATH, submodule" unknown "$HOST/subm" "$P" "PATH=$NOGIT"
-    row "jq off PATH, marker only in a deny rule" adopted "$DENY" "$P" "PATH=$NOJQ"
+    row "jq off PATH, marker only in a deny rule" out "$DENY" "$P" "PATH=$NOJQ"
     row "jq off PATH, minified with a hook marker" adopted "$MINI" "$P" "PATH=$NOJQ"
     row "jq off PATH, plain foreign repo" out "$FOREIGN" "$P" "PATH=$NOJQ"
     local start end
     start=$(date +%s)
-    got=$(scope_of "$shell" "$FIFO" "$P")
+    local bound=()
+    [ -n "$_TIMEOUT_BIN" ] && bound=("$_TIMEOUT_BIN" 5)
+    got=$(env HOME="$HOMEDIR" "$P" ${bound[@]+"${bound[@]}"} "$(command -v "$shell")" "$LIB" scope "$FIFO" 2>/dev/null)
     end=$(date +%s)
     expect "L1[$shell] settings is a FIFO" out "$got"
     if [ $((end - start)) -gt 2 ]; then bad "L1[$shell] FIFO" "took $((end - start))s"; else ok; fi
@@ -173,7 +192,7 @@ skip_rc() {
     local arg=()
     [ -n "$flag" ] && arg=("$flag")
     local envs=("$@")
-    (cd "$pwd_dir" && env HOME="$HOMEDIR" HIMMEL_REPO="$PRIMARY" ${project:+CLAUDE_PROJECT_DIR="$project"} ${envs[@]+"${envs[@]}"} "$shell" "$LIB" skip ${arg[@]+"${arg[@]}"} >/dev/null 2>&1)
+    (cd "$pwd_dir" && env -u HIMMEL_CONSOLE -u CLAUDE_PROJECT_DIR HOME="$HOMEDIR" HIMMEL_REPO="$PRIMARY" ${project:+CLAUDE_PROJECT_DIR="$project"} ${envs[@]+"${envs[@]}"} "$shell" "$LIB" skip ${arg[@]+"${arg[@]}"} >/dev/null 2>&1)
     echo $?
 }
 
@@ -201,6 +220,7 @@ check_verbs() {
     else
       echo "SKIP L2[$shell] primary-hooked FIFO settings: no timeout binary"
     fi
+    expect "L2[$shell] primary-hooked display text only" 1 "$(env HOME="$HOMEDIR" "$shell" "$LIB" primary-hooked "$SHOWN" >/dev/null 2>&1; echo $?)"
     expect "L2[$shell] primary-hooked relative" 1 "$(env HOME="$HOMEDIR" "$shell" "$LIB" primary-hooked rel >/dev/null 2>&1; echo $?)"
     expect "L2[$shell] primary-hooked unset" 1 "$(env HOME="$HOMEDIR" HIMMEL_REPO= "$shell" "$LIB" primary-hooked >/dev/null 2>&1; echo $?)"
     expect "L2[$shell] guard-skip has no kinds yet" 1 "$(env HOME="$HOMEDIR" "$shell" "$LIB" guard-skip project x.sh >/dev/null 2>&1; echo $?)"

@@ -35,13 +35,13 @@ _hs_marked() {
     _hs_re='run-hook-with-bash\.js|scripts/hooks/guardrail-skip-in-himmel\.js|himmel: hook script missing'
   fi
   HOME=/dev/null jq -e --arg a "$_hs_ma" --arg b "$_hs_mb" --arg c "$_hs_mc" \
-    '[.hooks // empty | .. | strings | select(contains($a) or contains($b) or contains($c))] | length > 0' \
+    '[.hooks // empty | .[]? | .[]? | objects | .hooks[]? | objects | .command | strings | select(contains($a) or contains($b) or contains($c))] | length > 0' \
     "$1" >/dev/null 2>&1
   case $? in
     0) return 0 ;;
     1) return 1 ;;
   esac
-  grep -Eq "\"command\".*($_hs_re)|($_hs_re).*\"command\"" "$1" 2>/dev/null
+  grep -Eq "\"command\"[[:space:]]*:[[:space:]]*\"([^\"\\]|\\\\.)*($_hs_re)" "$1" 2>/dev/null
 }
 
 himmel_scope() (
@@ -63,6 +63,8 @@ himmel_scope() (
       ;;
   esac
   if [ -n "$prim" ] && _hs_under "$real" "$prim"; then echo himmel; exit 0; fi
+  foreign=unknown
+  if [ -n "$prim" ] && [ -e "$prim/.git" ]; then foreign=out; fi
   if [ -n "${HANDOVER_DIR-}" ]; then
     h=$(_hs_canon "$HANDOVER_DIR") || h=
     case $h in
@@ -80,7 +82,7 @@ himmel_scope() (
     if [ -f "$w/HEAD" ] && [ -d "$w/objects" ] && [ -d "$w/refs" ]; then echo unknown; exit 0; fi
     if [ -e "$w/.git" ] || [ -L "$w/.git" ]; then break; fi
     if [ "$w" = / ]; then
-      if [ -n "$prim" ]; then echo out; else echo unknown; fi
+      echo "$foreign"
       exit 0
     fi
     w=${w%/*}
@@ -93,7 +95,7 @@ himmel_scope() (
   if [ -n "$prim" ] && [ -d "$prim/.git" ]; then pgit=$(_hs_canon "$prim/.git") || pgit=; fi
   if [ -d "$g" ]; then
     gc=$(_hs_canon "$g") || gc=
-    if [ -z "$gc" ]; then echo unknown; exit 0; fi
+    if [ -z "$gc" ] || [ ! -f "$gc/HEAD" ]; then echo unknown; exit 0; fi
     if [ -n "$pgit" ] && [ "$gc" = "$pgit" ]; then echo himmel; exit 0; fi
     if [ -z "$prim" ] || [ -n "$pgit" ]; then top=$w; fi
   elif [ -f "$g" ]; then
@@ -139,7 +141,7 @@ himmel_scope() (
   for f in "$top/.claude/settings.json" "$top/.claude/settings.local.json"; do
     if _hs_marked "$f" all; then echo adopted; exit 0; fi
   done
-  if [ -n "$prim" ]; then echo out; else echo unknown; fi
+  echo "$foreign"
   exit 0
 )
 
