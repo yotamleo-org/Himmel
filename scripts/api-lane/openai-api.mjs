@@ -5,9 +5,9 @@
 // (scripts/lib/api-credit-state.mjs), kept on its own roster so the two never share an account.
 //
 // Usage: node openai-api.mjs -p [prompt] --model M --max-budget-usd N [--output-format text|json]
-//                            [--effort none|low|medium|high|xhigh] [--append-system-prompt-file F]  (no other flags)
+//                            [--effort none|low|medium|high|xhigh|max (gpt-6.3-astra only)] [--append-system-prompt-file F]  (no other flags)
 //        With no prompt after -p the prompt is read from stdin (a TTY and a prompt over 8 MiB are refused).
-//        GPT-6.2 receives the system-prompt file as a developer message before the task.
+//        GPT-6.2 and GPT-6.3 receive the system-prompt file as a developer message before the task.
 //        Earlier models receive it as `instructions`.
 // Env:   HIMMEL_API_LANE=on  HIMMEL_OPENAI_ACCOUNT=<A|B|C|D>   (auto is not supported)
 //        [HIMMEL_OPENAI_CREDIT_CONFIG=<roster>] default ~/.himmel/state/api-credit-openai/config.json
@@ -32,7 +32,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_PROMPT = 8 * 1024 * 1024;
 const MAX_OUT_CAP = 128000;
 const MIN_OUT = 16;
-const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh'];
+const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 class Refusal extends Error {}
 const refuse = (reason) => { throw new Refusal(reason); };
@@ -68,6 +68,8 @@ function parseArgs(argv) {
   if (!['text', 'json'].includes(o.format)) refuse('--output-format must be text or json');
   if (o.effort && !EFFORTS.includes(o.effort)) refuse(`--effort must be one of ${EFFORTS.join(', ')}`);
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(o.model)) refuse('--model is missing or not a valid model id');
+  if (o.model.startsWith('gpt-6.3-astra') && o.effort === 'none') refuse(`--effort none is not supported on ${o.model}`);
+  if (o.effort === 'max' && !o.model.startsWith('gpt-6.3-astra')) refuse(`--effort max is only supported on gpt-6.3-astra, not ${o.model}`);
   if (!/^(0|[1-9][0-9]{0,6})(\.[0-9]{1,6})?$/.test(o.budget)) refuse('--max-budget-usd must be a decimal with at most 6 places');
   const [whole, frac = ''] = o.budget.split('.');
   o.budgetMicro = BigInt(whole) * 1000000n + BigInt(frac.padEnd(6, '0'));
@@ -183,7 +185,7 @@ async function main() {
   }
 
   const body = { model: o.model, input: prompt, max_output_tokens: Number(maxOut), store: false };
-  const gpt62 = o.model.startsWith('gpt-6.2-');
+  const gpt62 = /^gpt-6\.[23]-/.test(o.model);
   if (instructions && gpt62) {
     body.input = [
       { role: 'developer', content: instructions },

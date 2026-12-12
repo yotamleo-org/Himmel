@@ -201,7 +201,7 @@ fleet_t3() (
                 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
                 case "$1" in
                     --thread) [ -z "$thread" ] || exit 2
-                        [[ $2 =~ ^[A-Za-z0-9:_-]{1,128}$ ]] || { echo "fleet-manifest: --thread must be pending or [A-Za-z0-9:_-]{1,128}" >&2; exit 2; }
+                        { [[ $2 =~ ^[A-Za-z0-9:_%-]+$ ]] && [ "${#2}" -le 256 ]; } || { echo "fleet-manifest: --thread must be pending or 1..256 of [A-Za-z0-9:_%-]" >&2; exit 2; }
                         thread="$2" ;;
                     --kind) [ -z "$kind" ] || exit 2
                         case "$2" in ask|task) kind="$2" ;; *) echo "fleet-manifest: --kind must be ask or task: $2" >&2; exit 2 ;; esac ;;
@@ -216,7 +216,7 @@ fleet_t3() (
         unbind)
             [ "$#" -ge 1 ] || { usage >&2; exit 2; }
             tid="$1"; shift
-            { [[ $tid =~ ^[A-Za-z0-9:_-]{1,128}$ ]] && [ "$tid" != pending ]; } || { echo "fleet-manifest: unbind needs a threadId ([A-Za-z0-9:_-]{1,128}, not pending): $tid" >&2; exit 2; }
+            { [[ $tid =~ ^[A-Za-z0-9:_%-]+$ ]] && [ "${#tid}" -le 256 ] && [ "$tid" != pending ]; } || { echo "fleet-manifest: unbind needs a threadId (1..256 of [A-Za-z0-9:_%-], not pending): $tid" >&2; exit 2; }
             while [ "$#" -gt 0 ]; do
                 { [ "$#" -ge 2 ] && [ "$1" = --reason ] && [ -z "$reason" ]; } || { usage >&2; exit 2; }
                 [[ $2 =~ ^[a-z0-9:_-]{1,40}$ ]] || { echo "fleet-manifest: --reason must be [a-z0-9:_-]{1,40}: $2" >&2; exit 2; }
