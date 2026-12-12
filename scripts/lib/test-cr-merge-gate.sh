@@ -2,7 +2,7 @@
 # Tests for scripts/lib/review-merge-gate.sh. Hermetic: gh is stubbed.
 set -uo pipefail
 
-unset ARMAUTOMERGE CR_MERGE_GATE_OK
+unset ARMAUTOMERGE CR_MERGE_GATE_OK HIMMEL_REPO
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TMP="$(mktemp -d)"
@@ -912,6 +912,149 @@ rg G-key-unset-legacy-holds 1
 has "$TMP/out-G-key-unset-legacy-holds" '^HOLD: codex \(hard\) is unavailable' "G key unset: codex holds as today"
 hasnt "$TMP/out-G-key-unset-legacy-holds" 'cross-family' "G key unset: no family text"
 unset CRITICS_JSON GH_STUB_MODE
+led "$CRIT_OK"
+
+QMR="$TMP/pairrepo"
+qm_build() {
+  mkdir -p "$QMR/scripts/hooks" || return 1
+  cd "$QMR" || return 1
+  git init -q -b main . && git config user.email t@t.t && git config user.name t || return 1
+  git remote add origin https://github.com/o/r.git && git config himmel.coderabbit true || return 1
+  printf 'guard_one() { return 0; }\n' > scripts/hooks/guard.sh
+  git add -A && git commit -qm base && git update-ref refs/remotes/origin/main HEAD || return 1
+  git checkout -qb feat/x || return 1
+  printf 'guard_two() { return 1; }\n' >> scripts/hooks/guard.sh
+  git commit -qam guard
+}
+qm_build >/dev/null 2>&1 || { echo "FATAL: cannot build the pair fixture"; exit 1; }
+QMH=$(git -C "$QMR" rev-parse HEAD); QMB=$(git -C "$QMR" rev-parse origin/main)
+LEDGER="$QMR/.git/cr-critic-scores.jsonl"
+
+qm_reg() {
+  printf '{"pair_scope":"%s","panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","route_provider":"openai-codex","mode":"hard","required":true},{"slug":"coderabbit","provider":"github-app","mode":"best-effort"}],"standby":[{"slug":"gemini-api","model":"gemini-4-neon","provider":"gemini-api","route_provider":"gemini-api","max_budget_usd":1,"origin_nwo":"o/r","standby_reserve_usd":25,"roles":["standby","pair"]}]}\n' "$1" > "$TMP/qm.json"
+}
+qm_reg blast
+export CRITICS_BASE_JSON="$TMP/qm.json" GH_STUB_MODE=clean GH_STUB_HEAD="$QMH"
+printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"2020-01-01"}}\n' > "$HOME/.himmel/config.json"
+
+cat > "$TMP/qm-forge.js" <<'JS'
+const fs = require("fs");
+const [ctxFile, ledger, variant, head, base] = process.argv.slice(2);
+const ctx = JSON.parse(fs.readFileSync(ctxFile, "utf8"));
+const dig = (s) => ctx.base_rows.find((r) => r.slug === s).dispatch.sha256;
+const MODEL = { codex: ["gpt-6.2-sol", "openai"], "gemini-api": ["gemini-4-neon", "google"] };
+const rows = [];
+const row = (o) => rows.push(Object.assign({ branch: "feat/x", head, run: "r1" }, o));
+const ok = (s) => {
+  row({ kind: "attempt", model: s, attempt: 1, dispatch: dig(s), responding_model: MODEL[s][0], status: "ok" });
+  row({ kind: "avail", model: s, status: "ok", responding_model: MODEL[s][0] });
+};
+const out = (s) => {
+  row({ kind: "attempt", model: s, attempt: 1, dispatch: dig(s), responding_model: "", status: "error", reason: "quota-5h" });
+  row({ kind: "avail", model: s, status: "unavailable", reason: "quota-5h" });
+};
+const mem = (s) => ({ slug: s, responding_model: MODEL[s][0], family: MODEL[s][1] });
+const pair = (o) => row(Object.assign({ kind: "pair", base, authors: ctx.authors, slot_sha256: ctx.slot_sha256, candidates: [] }, o));
+if (variant === "single") ok("codex");
+if (variant === "met" || variant === "noavail") {
+  ok("codex"); ok("gemini-api");
+  pair({ result: "met", first: mem("codex"), second: mem("gemini-api") });
+}
+if (variant === "onefam") { ok("codex"); pair({ result: "degraded", reason: "one-family", first: mem("codex") }); }
+if (variant === "floor") {
+  out("codex"); out("gemini-api");
+  row({ kind: "avail", model: "claude-floor", status: "ok" });
+  pair({ result: "degraded", reason: "floor-only", floor: { slug: "claude" },
+    candidates: ["codex", "gemini-api"].map((s) => ({ slug: s, outcome: "lasting", dispatch_sha256: dig(s) })) });
+}
+const keep = variant === "noavail" ? rows.filter((o) => o.kind !== "avail") : rows;
+fs.writeFileSync(ledger, keep.map((o) => JSON.stringify(o)).join("\n") + "\n");
+JS
+
+qm_case() {
+  local variant="$1" head="${2:-$QMH}" base="${3:-$QMB}" fam
+  shift; [ "$#" -eq 0 ] || shift; [ "$#" -eq 0 ] || shift
+  [ "$#" -gt 0 ] || set -- anthropic
+  if ! { critics_config_resolve "$SCRIPT_DIR/../cr" > "$TMP/qm-slot.json" 2>/dev/null \
+    && node "$SCRIPT_DIR/../cr/critic-pair.cjs" context --root "$QMR" --branch feat/x --head "$head" \
+      --slot-json "$TMP/qm-slot.json" --families "$(IFS=,; echo "$*")" --origin https://github.com/o/r.git --anchor "$SCRIPT_DIR/../.." > "$TMP/qm-ctx.json" \
+    && node "$TMP/qm-forge.js" "$TMP/qm-ctx.json" "$LEDGER" "$variant" "$head" "$base"; }; then
+    fail=$((fail+1)); echo "FAIL qm_case $variant did not build"; return 1
+  fi
+  for fam in "$@"; do
+    case "$fam" in
+      anthropic) g_lineage anthropic claude-opus-5-5 ;;
+      google) g_lineage google gemini-4-neon ;;
+    esac
+  done
+}
+QM_HOLD='^HOLD: k=2 pair not met'
+
+line=$(bash "$SCRIPT_DIR/pair-scope.sh" --root "$QMR" --branch feat/x --head "$QMH" --default main 2>/dev/null)
+printf '%s\n' "$line" > "$TMP/out-QM4-line"
+has "$TMP/out-QM4-line" "^pair (blast|trust) base=$QMB scripts/hooks/guard.sh" "QM4 the fixture head is pair scope with HIMMEL_REPO unset"
+
+qm_case single
+rg QM1-one-family-holds 1
+has "$TMP/out-QM1-one-family-holds" "$QM_HOLD .*state missing: no-pair-row" "QM1 one accepted family holds"
+
+qm_case met
+rg QM2-met-go 0
+has "$TMP/out-QM2-met-go" '^NOTE: k=2 met \(google,openai\)' "QM2 the met pair is noted"
+hasnt "$TMP/out-QM2-met-go" '^HOLD' "QM2 no hold"
+export GH_STUB_LOG="$TMP/calls-QM2-merge.log"
+qm_rc=0; cr_merge_gate 42 o/r >"$TMP/out-QM2-merge" 2>"$TMP/err-QM2-merge" || qm_rc=$?
+if [ "$qm_rc" = 0 ]; then pass=$((pass+1)); echo "ok   QM2-merge-go"; else fail=$((fail+1)); echo "FAIL QM2-merge-go (rc=$qm_rc want=0)"; fi
+has "$TMP/out-QM2-merge" '^NOTE: k=2 met' "QM2 the merge gate notes the pair"
+
+HIMMEL_REPO=relative/anchor rg QM4-relative-anchor-met-holds 1
+has "$TMP/out-QM4-relative-anchor-met-holds" "$QM_HOLD .*anchor-unavailable" "QM4 a relative HIMMEL_REPO holds over a met row"
+
+qm_case onefam "$QMH" "$QMB" anthropic google
+rg QM3-one-family-degrade-go 0
+has "$TMP/out-QM3-one-family-degrade-go" '^NOTE: k=2 degraded \(one-family\)' "QM3 the degrade is noted"
+HIMMEL_REPO=relative/anchor rg QM4-relative-anchor-degrade-holds 1
+has "$TMP/out-QM4-relative-anchor-degrade-holds" "$QM_HOLD .*anchor-unavailable" "QM4 a relative HIMMEL_REPO holds over a degrade row"
+
+qm_case onefam
+rg QM3-forged-degrade-holds 1
+has "$TMP/out-QM3-forged-degrade-holds" "$QM_HOLD .*state incomplete: candidates-mismatch" "QM3 a degrade that omits a candidate holds"
+
+QMX=1111111111111111111111111111111111111111
+qm_case met "$QMX"
+GH_STUB_HEAD=$QMX rg QM4-missing-head-met-holds 1
+has "$TMP/out-QM4-missing-head-met-holds" "$QM_HOLD .*no-base" "QM4 a missing head object holds over a met row"
+qm_case onefam "$QMX" "$QMB" anthropic google
+GH_STUB_HEAD=$QMX rg QM4-missing-head-degrade-holds 1
+has "$TMP/out-QM4-missing-head-degrade-holds" "$QM_HOLD " "QM4 a missing head object holds over a degrade row"
+
+qm_case noavail
+rg QM5-no-avail-rows-holds 1
+has "$TMP/out-QM5-no-avail-rows-holds" "$QM_HOLD .*first-avail-not-ok" "QM5 a pair row without its avail rows holds"
+
+led "$(av "$QMH" gemini-api unavailable pair-reserve)"
+_CRG_FAM=anthropic _CRG_FAM_SLOT='' _crg_critic_states "$QMH" gemini-api > "$TMP/out-QM6"
+has "$TMP/out-QM6" "^gemini-api.not-selected" "QM6 a pair-reserve row reads not-selected"
+
+qm_case floor
+rg QM8-floor-only-degrade-holds 1
+has "$TMP/out-QM8-floor-only-degrade-holds" '^NOTE: k=2 degraded \(floor-only\)' "QM8 the floor-only degrade is noted"
+has "$TMP/out-QM8-floor-only-degrade-holds" '^HOLD: no cross-family reviewer passed' "QM8 the floor adds no merge authority"
+
+qm_reg all
+( cd "$QMR" && git branch -qf main "$(git commit-tree -p "$QMB" -m local "$QMB^{tree}")" ) || { fail=$((fail+1)); echo "FAIL QM9 cannot move local main"; }
+qm_case met
+rg QM9-refused-met-on-base-go 0
+has "$TMP/out-QM9-refused-met-on-base-go" '^NOTE: k=2 met' "QM9 a refused scope accepts a met row on its base"
+qm_case met "$QMH" "$QMH"
+rg QM9-refused-other-base-holds 1
+has "$TMP/out-QM9-refused-other-base-holds" "$QM_HOLD .*base-changed" "QM9 a met row on another base holds"
+
+cd "$TMP/repo" || exit 1
+export CRITICS_BASE_JSON="$TMP/critics.json"
+unset GH_STUB_HEAD GH_STUB_MODE
+rm -f "$HOME/.himmel/config.json"
+LEDGER="$TMP/repo/.git/cr-critic-scores.jsonl"
 led "$CRIT_OK"
 
 for _lib in review-merge-gate.sh coderabbit-signal.sh; do

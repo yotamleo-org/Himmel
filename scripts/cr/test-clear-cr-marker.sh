@@ -9,7 +9,7 @@
 set -uo pipefail
 _TK='ACME-'
 
-unset ARMAUTOMERGE CR_MERGE_GATE_OK CR_REQUIRE_CROSS_MODEL
+unset ARMAUTOMERGE CR_MERGE_GATE_OK CR_REQUIRE_CROSS_MODEL HIMMEL_REPO
 
 export FORCE_COLOR=3
 export HIMMEL_POLICY_FOLLOWS_HOME=1
@@ -3826,7 +3826,8 @@ family_repo() {
     make_repo || return 1
     local lib="$SCRIPT_DIR/../lib" policy=""
     mkdir -p "$tmp/scripts/guardrails" "$tmp/home/.himmel" "$tmp/home/.config/himmel" || return 1
-    cp "$lib/model-family.cjs" "$lib/critics-config.sh" "$lib/resolve-node.sh" "$lib/load-dotenv.sh" "$tmp/scripts/lib/" || return 1
+    cp "$lib/model-family.cjs" "$lib/critics-config.sh" "$lib/resolve-node.sh" "$lib/load-dotenv.sh" "$lib/pair-scope.sh" "$lib/go-gate.sh" "$lib/git-clean.sh" "$tmp/scripts/lib/" || return 1
+    cp "$SCRIPT_DIR/blast-scope.cjs" "$SCRIPT_DIR/critic-pair.cjs" "$SCRIPT_DIR/finding-fingerprint.js" "$tmp/scripts/cr/" || return 1
     cp "$SCRIPT_DIR/../guardrails/lib.sh" "$tmp/scripts/guardrails/lib.sh" || return 1
     printf '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"hard"}],"standby":[{"slug":"gemini","provider":"google"}]}\n' \
         > "$tmp/scripts/cr/critics.json"
@@ -4139,6 +4140,436 @@ write_ledger "$tmp" "$(family_slot gemini-advisory gemini-4-carbon)"
 family_stamp t3:x gpt-6.2-sol
 family_refuses "$tmp" "C16 cross-family responder from a non-slot row" "reason=no-cross-model author=openai"
 rm -rf "$tmp"
+
+PAIR_KIT=$(fixture_mktemp_dir) || exit 1
+cat > "$PAIR_KIT/cfp.sh" <<'EOS'
+#!/usr/bin/env bash
+slug=""; model=""; verify="-"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --slug) slug="$2"; shift 2 ;;
+        --model) model="$2"; shift 2 ;;
+        --verify-file) verify="$2"; shift 2 ;;
+        *) shift ;;
+    esac
+done
+kind=review; [ "$verify" = - ] || kind=verify
+[ "$kind" = verify ] || cat > /dev/null
+mode=ok
+for kv in ${FM_BEHAV:-}; do
+    case "${kv%%=*}" in "$slug"|"$slug@$model") mode="${kv#*=}" ;; esac
+done
+case "$mode" in
+    quota5) echo "Error: Usage limit reached for the past 5 hours" >&2; exit 1 ;;
+    exhaust) echo "Error: You exceeded your current quota" >&2; exit 1 ;;
+    longq) echo "critic-first-pass.sh: gemini-api launcher refused: insufficient balance" >&2; exit 1 ;;
+    auth) echo "Error: 401 Unauthorized: not logged in" >&2; exit 1 ;;
+    timeout) exit 124 ;;
+esac
+if [ "$kind" = verify ]; then
+    node -e 'for (const f of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).findings) console.log("CONFIRM " + f.id)' "$verify"
+    exit 0
+fi
+if [ -f "$FM_OUT/$slug.txt" ]; then cat "$FM_OUT/$slug.txt"; exit 0; fi
+printf '# %s First-Pass Review\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n' "$slug"
+EOS
+cat > "$PAIR_KIT/la-wrap.sh" <<'EOS'
+#!/usr/bin/env bash
+if [ "$1" = "${LA_FAIL:-none}" ]; then echo "la-wrap: injected $1 failure" >&2; exit 1; fi
+exec bash "$LA_REAL" "$@"
+EOS
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PAIR_KIT/alert.sh"
+chmod +x "$PAIR_KIT/cfp.sh" "$PAIR_KIT/la-wrap.sh" "$PAIR_KIT/alert.sh"
+
+PAIR_FLOOR='"claude_floor":{"slug":"claude","model":"claude-opus-5-5","provider":"claude-subscription","effort":"medium","when":"codex-exhausted"}'
+PAIR_CODEX='{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","route_provider":"openai-codex","tier":"paid","effort":"high","mode":"hard","required":true}'
+PAIR_GEM_BASE='"slug":"gemini-api","model":"gemini-4-neon","provider":"gemini-api","route_provider":"gemini-api","max_budget_usd":1,"origin_nwo":"yotamleo-org/himmel"'
+pair_reg() {
+    local scope=""
+    [ "$1" = none ] || scope="\"pair_scope\":\"$1\","
+    printf '{%s,%s"panel":[%s,{"slug":"coderabbit","provider":"github-app","mode":"best-effort"}],"standby":[{%s%s}]}' \
+        "$PAIR_FLOOR" "$scope" "$PAIR_CODEX" "$PAIR_GEM_BASE" "$2"
+}
+PAIR_ROLES=',"standby_reserve_usd":25,"roles":["standby","pair"]'
+REG_BOTH=$(pair_reg blast "$PAIR_ROLES")
+REG_NOPAIR=$(pair_reg blast "")
+REG_ALL=$(pair_reg all "$PAIR_ROLES")
+REG_NOKEY=$(pair_reg none "$PAIR_ROLES")
+REG_GEMPAIR=$(pair_reg blast ',"standby_reserve_usd":25,"roles":["pair"]')
+REG_CHAIN=$(pair_reg blast "$PAIR_ROLES,\"fallback_models\":[\"gemini-4-flash\"],\"fallback_provider\":\"gemini-api\",\"fallback_trigger\":\"any\"")
+
+PAIR_TPL=$(fixture_mktemp_dir) || exit 1
+(
+    fixture_enter_git_init_dir "$PAIR_TPL" || exit 1
+    git init -q -b main .
+    git config user.email t@t.t; git config user.name t
+    mkdir -p scripts/hooks scripts/ci docs
+    for d in cr lib guardrails lint; do cp -R "$SCRIPT_DIR/../$d" scripts/ || exit 1; done
+    cp "$SCRIPT_DIR/../ci/ci-trust-paths.txt" scripts/ci/ || exit 1
+    find scripts -name 'test-*' -delete
+    awk 'BEGIN { for (i = 1; i <= 100; i++) printf "guard_step_%d() { return 0; }\n", i }' > scripts/hooks/guard.sh
+    printf 'doc\n' > docs/a.md
+    git add -A
+    git commit -qm init
+    git init -q --bare .git/test-origin.git
+    git remote add origin https://github.com/yotamleo-org/himmel.git
+    git remote set-url --push origin .git/test-origin.git
+) >/dev/null 2>&1 || { echo "FAIL: pair template build failed" >&2; exit 1; }
+
+pair_repo() {
+    local reg="$1" kind="${2:-scope}" author="${3:-claude-opus-5-5}" floor="${4:-}" policy='"CR_IMPL_FAMILY_SINCE":"2020-01-01"'
+    tmp=$(fixture_mktemp_dir) || return 1
+    cp -R "$PAIR_TPL"/. "$tmp"/ || return 1
+    (
+        cd "$tmp" || exit 1
+        printf '%s\n' "$reg" > scripts/cr/critics.json
+        git commit -qam registry --allow-empty
+        git update-ref refs/remotes/origin/main HEAD
+        git push -q origin main
+        git checkout -qb feat/x
+        if [ "$kind" = docs ]; then
+            printf 'doc two\n' > docs/a.md; git commit -qam docs
+        else
+            awk 'NR == 3 { print "guard_step_3() { return 1; }"; next } { print }' scripts/hooks/guard.sh > g.tmp && mv g.tmp scripts/hooks/guard.sh
+            git commit -qam early
+            awk 'NR == 90 { print "guard_step_90() { return 1; }"; next } { print }' scripts/hooks/guard.sh > g.tmp && mv g.tmp scripts/hooks/guard.sh
+            git commit -qam later
+        fi
+        git push -q origin feat/x
+    ) >/dev/null 2>&1 || { echo "FAIL: pair fixture build failed" >&2; return 1; }
+    sha=$(git -C "$tmp" rev-parse HEAD)
+    mkdir -p "$tmp/bin" "$tmp/home/.himmel" "$tmp/home/.config/himmel" "$tmp/.out"
+    printf '%064d\n' 1 > "$tmp/home/.config/himmel/go-hmac.key"
+    [ -z "$floor" ] || policy="$policy,\"CR_FLOOR_FALLBACK\":\"$floor\""
+    printf '{"policy":{%s}}\n' "$policy" > "$tmp/home/.himmel/config.json"
+    write_marker "$tmp" "$sha"
+    stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+    family_stamp t3:pair "$author"
+    HOME="$tmp/home" append_ledger "$tmp" "pair preflight row" preflight --branch feat/x --head "$sha" --duration-secs 1
+    HOME="$tmp/home" append_ledger "$tmp" "pair blast row" blast --branch feat/x --head "$sha" --duration-secs 1
+}
+pair_panel() {
+    local diff
+    diff=$(git -C "$tmp" diff HEAD~1 HEAD)
+    PANEL_RC=0
+    ( cd "$tmp" && env -u CR_LEDGER HOME="$tmp/home" HIMMEL_REPO="$tmp" PATH="$tmp/bin:$PATH" \
+        CRITIC_PANEL_TIERS=paid CR_TRIVIALITY_OVERRIDE=full CR_TARGET_PR=4242 \
+        CRITIC_FIRST_PASS="$PAIR_KIT/cfp.sh" CRITIC_LEDGER_APPEND="$PAIR_KIT/la-wrap.sh" LA_REAL="$tmp/scripts/cr/ledger-append.sh" \
+        FM_OUT="$tmp/.out" CRITICS_LOCAL_JSON="$tmp/no-overlay.json" BRIDGE_ROOT="$tmp/.bridge" \
+        HIMMEL_CONSOLE_NAME=pair-test CR_CRITIC_ALERT_CMD="$PAIR_KIT/alert.sh" \
+        bash "$tmp/scripts/cr/critic-panel.sh" <<< "$diff" ) > "$tmp/.panel.out" 2> "$tmp/.panel.err" || PANEL_RC=$?
+}
+pair_review() { printf '# %s First-Pass Review\n\n%s\n' "$1" "$2" > "$tmp/.out/$1.txt"; }
+pair_led() {
+    H="$sha" node -e '
+      const fs = require("fs"), f = process.argv[1], H = process.env.H;
+      let r = fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map(JSON.parse);
+      const pair = r.filter((o) => o.kind === "pair").pop();
+      eval(process.argv[2]);
+      fs.writeFileSync(f, r.map((o) => JSON.stringify(o)).join("\n") + "\n");' "$tmp/.git/cr-critic-scores.jsonl" "$1" \
+        || fail "pair_led: $1"
+}
+pair_result() {
+    local got
+    got=$(node -e '
+      const r = require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map(JSON.parse);
+      const p = r.filter((o) => o.kind === "pair").pop() || {};
+      console.log(p.result + " " + (p.reason || "-"));' "$tmp/.git/cr-critic-scores.jsonl")
+    if [ "$got" = "$2" ]; then pass; else fail "$1: the panel wrote [$got] want [$2] (rc=$PANEL_RC)"; sed 's/^/    panel: /' "$tmp/.panel.err" >&2; fi
+}
+pair_clear() { write_marker "$tmp" "$sha"; HOME="$tmp/home" CM_ANCHOR_SELF=1 run_clear "$tmp" "$@"; }
+pair_out_has() {
+    local name="$1" want; shift
+    for want in "$@"; do
+        if grepq "$LAST_CLEAR_OUT" -F -- "$want"; then pass; else fail "$name: output lacks [$want]"; echo "    out: $LAST_CLEAR_OUT" >&2; fi
+    done
+}
+pair_refuses() {
+    local name="$1"; shift
+    pair_clear 14 "$name"
+    pair_out_has "$name" "reason=pair-missing" "$@"
+}
+pair_clears() {
+    local name="$1"; shift
+    pair_clear 0 "$name"
+    pair_out_has "$name" "$@"
+}
+pair_orphan() {
+    local old="$sha"
+    sha=$(git -C "$tmp" commit-tree "$(git -C "$tmp" rev-parse "$old^{tree}")" -m orphan)
+    git -C "$tmp" reset -q --soft "$sha"
+    git -C "$tmp" push -qf origin feat/x >/dev/null 2>&1
+    sed "s/$old/$sha/g" "$tmp/.git/cr-critic-scores.jsonl" > "$tmp/led.tmp" && mv "$tmp/led.tmp" "$tmp/.git/cr-critic-scores.jsonl"
+}
+pair_codex_only() {
+    printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"codex","status":"ok","responding_model":"gpt-6.2-sol"}\n' "$sha" >> "$tmp/.git/cr-critic-scores.jsonl"
+}
+
+pair_repo "$REG_BOTH" || exit 1
+pair_codex_only
+pair_refuses "QG1 a guard head with one family refuses" "scope=blast state=missing" "re-run the panel"
+rm -rf "$tmp"
+
+pair_repo "$REG_BOTH" || exit 1
+pair_panel
+pair_result "QG2 fixture" "met -"
+MET_LEDGER="$PAIR_KIT/met.jsonl"; cp "$tmp/.git/cr-critic-scores.jsonl" "$MET_LEDGER"; MET_SHA="$sha"
+pair_clears "QG2 a met pair clears and is audited" "CLEARED branch=feat/x" "pair=met:google,openai"
+
+for qg4 in slot voided model noattempt stale; do
+    cp "$MET_LEDGER" "$tmp/.git/cr-critic-scores.jsonl"
+    case "$qg4" in
+        slot) pair_led 'pair.slot_sha256 = "0".repeat(64)'; why="slot-changed" ;;
+        voided) pair_led 'r.push({kind:"avail",branch:"feat/x",head:H,model:"gemini-api",status:"unavailable",reason:"record-failed"})'; why=second-avail-not-ok ;;
+        model) pair_led 'pair.second.responding_model = "gemini-4-carbon"'; why=second-responding-model-mismatch ;;
+        noattempt) pair_led 'r = r.filter((o) => !(o.kind === "attempt" && o.model === "gemini-api"))'; why=second-no-attempt ;;
+        stale) pair_led 'r.filter((o) => o.kind === "avail" && o.model === "gemini-api").forEach((o) => { o.responding_model = "gemini-4-carbon"; })'; why="" ;;
+    esac
+    if [ -n "$why" ]; then
+        pair_refuses "QG4 $qg4" "state=incomplete why=$why" "re-run the panel"
+    else
+        pair_clears "QG4 a stale avail model is never identity evidence" "pair=met:google,openai"
+    fi
+done
+
+for qg11 in other-branch older-head moved-base; do
+    cp "$MET_LEDGER" "$tmp/.git/cr-critic-scores.jsonl"
+    case "$qg11" in
+        other-branch) pair_led 'pair.branch = "feat/other"'; pair_refuses "QG11 another branch" "state=incomplete why=pair-row-other-branch" ;;
+        older-head) pair_led 'pair.head = "a".repeat(40)'; pair_refuses "QG11 an older head" "state=missing" ;;
+        moved-base)
+            git -C "$tmp" update-ref refs/remotes/origin/main HEAD~1
+            pair_refuses "QG11 a moved merge base" "state=incomplete why=base-changed" ;;
+    esac
+done
+rm -rf "$tmp"
+
+pair_repo "$REG_BOTH" || exit 1
+pair_panel
+mkdir -p "$tmp/.git/cr-advisory/feat"
+q8_old=$(git -C "$tmp" rev-parse HEAD~1)
+q8_side=$(git -C "$tmp" commit-tree "$(git -C "$tmp" rev-parse 'HEAD^{tree}')" -m elsewhere)
+q8_row() { printf '{"head":"%s","slug":"codex","finding_id":"%s","file":"scripts/hooks/guard.sh","line":%s,"text":"- [%s]: %s [scripts/hooks/guard.sh:%s]","key":"%s"}\n' "$1" "$2" "$3" "$2" "$4" "$3" "$5"; }
+{
+    q8_row "$sha" codex-7 7 "sug at the tip" k7
+    q8_row "$q8_old" codex-8 8 "sug at an ancestor" k8
+    q8_row "$sha" codex-11 7 "sug repeating a key" k7
+    echo 'not json'
+    q8_row "$q8_side" codex-9 9 "sug elsewhere" k9
+} > "$tmp/.git/cr-advisory/feat/x.jsonl"
+pair_clears "QG8 the withheld suggestions print after the clear" "Withheld suggestions (advisory, after clear):" "## Suggestions (2 found)" \
+    "- [codex-7]: sug at the tip [scripts/hooks/guard.sh:7]" "- [codex-8]: sug at an ancestor [scripts/hooks/guard.sh:8]"
+if grepq "$LAST_CLEAR_OUT" -F "codex-9" || grepq "$LAST_CLEAR_OUT" -F "codex-11"; then fail "QG8 prints a non-ancestor or repeated row"; else pass; fi
+rm -rf "$tmp"
+
+pair_repo "$REG_NOPAIR" || exit 1
+pair_panel
+pair_result "QG3 fixture" "degraded one-family"
+pair_clears "QG3 a one-family degrade clears" "pair=degraded:one-family"
+rm -rf "$tmp"
+
+pair_repo "$REG_BOTH" || exit 1
+FM_BEHAV="gemini-api=auth" pair_panel
+pair_result "QG4 degrade fixture" "degraded members-failed"
+DEG_LEDGER="$PAIR_KIT/deg.jsonl"; cp "$tmp/.git/cr-critic-scores.jsonl" "$DEG_LEDGER"
+pair_led 'pair.candidates = []'
+pair_refuses "QG4 a degrade row omitting a candidate" "state=incomplete why=candidates-mismatch"
+cp "$DEG_LEDGER" "$tmp/.git/cr-critic-scores.jsonl"
+pair_led 'r.filter((o) => o.kind === "attempt" && o.model === "gemini-api").forEach((o) => { o.status = "timeout"; })'
+pair_refuses "QG4 a candidate whose attempt timed out" "state=incomplete why=outcome-mismatch"
+cp "$DEG_LEDGER" "$tmp/.git/cr-critic-scores.jsonl"
+pair_orphan
+pair_refuses "QG5 a degrade row never satisfies a refused scope" "scope=refused" "why=no-base" "diagnose no-base"
+rm -rf "$tmp"
+
+mkdir -p "$PAIR_KIT/a-missing" "$PAIR_KIT/a-garbage/scripts/lib" "$PAIR_KIT/a-fails/scripts/lib"
+printf 'echo nonsense\n' > "$PAIR_KIT/a-garbage/scripts/lib/pair-scope.sh"
+printf 'echo single off\nexit 3\n' > "$PAIR_KIT/a-fails/scripts/lib/pair-scope.sh"
+pair_repo "$REG_BOTH" docs || exit 1
+cp "$tmp/.git/cr-critic-scores.jsonl" "$tmp/led.clean"
+for qg6_rows in one-family met; do
+    for qg6 in relative missing garbage fails unset-removed; do
+        cp "$tmp/led.clean" "$tmp/.git/cr-critic-scores.jsonl"
+        if [ "$qg6_rows" = met ]; then sed "s/$MET_SHA/$sha/g" "$MET_LEDGER" >> "$tmp/.git/cr-critic-scores.jsonl"; else pair_codex_only; fi
+        write_marker "$tmp" "$sha"
+        case "$qg6" in
+            relative) HIMMEL_REPO=rel HOME="$tmp/home" run_clear "$tmp" 14 "QG6 $qg6 ($qg6_rows)" ;;
+            unset-removed)
+                mv "$tmp/scripts/lib/pair-scope.sh" "$tmp/pair-scope.moved"
+                HOME="$tmp/home" run_clear "$tmp" 14 "QG6 $qg6 ($qg6_rows)"
+                mv "$tmp/pair-scope.moved" "$tmp/scripts/lib/pair-scope.sh" ;;
+            *) HIMMEL_REPO="$PAIR_KIT/a-$qg6" HOME="$tmp/home" run_clear "$tmp" 14 "QG6 $qg6 ($qg6_rows)" ;;
+        esac
+        pair_out_has "QG6 $qg6 ($qg6_rows)" "reason=pair-missing scope=refused" "why=anchor-unavailable" "diagnose anchor-unavailable"
+    done
+done
+rm -rf "$tmp"
+
+pair_repo "$REG_BOTH" || exit 1
+pair_codex_only
+cp "$tmp/.git/cr-critic-scores.jsonl" "$tmp/led.clean"
+printf '{"kind":"pair","branch":"feat/x","head":"%s","run":"%032d","scope":"blast","result":"incomplete","reason":"pair-row-disabled"}\n' "$sha" 1 >> "$tmp/.git/cr-critic-scores.jsonl"
+pair_refuses "QG6 an incomplete pair-row-disabled record" "why=pair-row-disabled" "diagnose pair-row-disabled"
+cp "$tmp/led.clean" "$tmp/.git/cr-critic-scores.jsonl"
+printf '%s\n' "$REG_NOKEY" > "$tmp/nokey.json"
+printf '{"pair_scope":null,"standby":[{"slug":"gemini-api","drop":true}]}\n' > "$tmp/overlay.json"
+CRITICS_BASE_JSON="$tmp/nokey.json" pair_refuses "QG14 CRITICS_BASE_JSON cannot switch the pair off" "scope=blast state=missing"
+CRITICS_JSON="$tmp/nokey.json" pair_refuses "QG14 CRITICS_JSON cannot switch the pair off" "scope=blast state=missing"
+CRITICS_LOCAL_JSON="$tmp/overlay.json" pair_refuses "QG14 an overlay cannot switch the pair off" "scope=blast state=missing"
+write_marker "$tmp" "$sha"
+HOME="$tmp/home" CM_ANCHOR_SELF=1 run_clear "$tmp" 0 "QG9 --check-findings ignores the pair" --check-findings --tip "$sha" feat/x
+if grepq "$LAST_CLEAR_OUT" -F "pair"; then fail "QG9 --check-findings mentions the pair"; else pass; fi
+printf '{"kind":"pair","branch":"feat/x","head":"%s","result":"met"}\n' "$sha" > "$tmp/pair.row"
+grep -v '"kind":"avail"' "$tmp/.git/cr-critic-scores.jsonl" > "$tmp/led.tmp"
+cat "$tmp/led.tmp" "$tmp/pair.row" > "$tmp/.git/cr-critic-scores.jsonl"
+pair_clear 14 "QG10 a pair row is never a responder"
+pair_out_has "QG10" "reason=no-responders"
+rm -rf "$tmp"
+
+pair_repo "$REG_ALL" || exit 1
+pair_panel
+pair_result "QG13 fixture" "met -"
+cp "$tmp/.git/cr-critic-scores.jsonl" "$tmp/led.clean"
+pair_clears "QG13 a refused scope with a met pair on its base clears" "pair=met:google,openai"
+pair_led 'pair.base = "1".repeat(40)'
+pair_refuses "QG13 a met row on another base" "scope=refused state=incomplete why=base-changed"
+cp "$tmp/led.clean" "$tmp/.git/cr-critic-scores.jsonl"
+pair_orphan
+pair_refuses "QG13 an orphan head with a met row" "scope=refused" "why=no-base"
+rm -rf "$tmp"
+
+pair_floor_fixture() {
+    pair_repo "$REG_GEMPAIR" scope claude-opus-5-5 "$1" || return 1
+    FM_BEHAV="codex=quota5 gemini-api=longq" pair_panel
+    pair_result "QG12 fixture" "degraded floor-only"
+    write_floor_artifact "$tmp" "$sha"
+    printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"claude-floor","status":"ok"}\n' "$sha" >> "$tmp/.git/cr-critic-scores.jsonl"
+}
+pair_floor_fixture claude-only || exit 1
+pair_clears "QG12 a floor-only degrade clears through the accepted floor" "via=claude-floor" "pair=degraded:floor-only"
+pair_led 'r.push({kind:"attempt",branch:"feat/x",head:H,model:"gemini-api",run:pair.run,dispatch:pair.candidates.find((c) => c.slug === "gemini-api").dispatch_sha256,status:"stopped",reason:"panel-deadline"})'
+pair_refuses "QG12 a stopped candidate chain under an accepted floor" "state=incomplete"
+rm -rf "$tmp"
+pair_floor_fixture "" || exit 1
+pair_clear 14 "QG12 the floor branch refuses first without CR_FLOOR_FALLBACK"
+pair_out_has "QG12 no fallback" "reason=no-cross-model"
+rm -rf "$tmp"
+
+PAIR_CRIT='## Critical Issues (1 found)
+- [x-1]: lone crit about guard_check_fn missing null check [scripts/hooks/guard.sh:40]
+
+## Important Issues (0 found)
+
+## Suggestions (0 found)'
+PAIR_IMP='## Critical Issues (0 found)
+
+## Important Issues (1 found)
+- [x-1]: imp about guard_check_fn off by one [scripts/hooks/guard.sh:60]
+
+## Suggestions (0 found)'
+PAIR_SUG='## Critical Issues (0 found)
+
+## Important Issues (0 found)
+
+## Suggestions (1 found)
+- [x-1]: sug lone about the naming [scripts/hooks/guard.sh:70]'
+pair_ids() {
+    node -e 'require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map(JSON.parse)
+      .filter((o) => o.kind === "finding" && o.head === process.argv[2] && o.verdict === "").forEach((o) => console.log(o.finding_id))' "$tmp/.git/cr-critic-scores.jsonl" "$sha"
+}
+pair_disprove() {
+    local id
+    for id in $(pair_ids); do
+        HOME="$tmp/home" append_ledger "$tmp" "disprove $id" amend --branch feat/x --head "$sha" --id "$id" --set verdict=disproved --reason "scripts/hooks/guard.sh:1 the fixture line disproves it"
+    done
+}
+pair_blocks() {
+    pair_clear "$1" "$2"
+    pair_out_has "$2" "$3"
+}
+
+pair_repo "$REG_BOTH" || exit 1
+pair_review codex "$PAIR_SUG"
+pair_panel
+pair_result "QE1a fixture" "met -"
+pair_clears "QE1a only withheld suggestions are open" "Withheld suggestions (advisory, after clear):" "sug lone about the naming"
+rm -rf "$tmp"
+for qe1 in crit imp; do
+    pair_repo "$REG_BOTH" || exit 1
+    if [ "$qe1" = crit ]; then pair_review codex "$PAIR_CRIT"; else pair_review codex "$PAIR_IMP"; pair_review gemini-api "$PAIR_IMP"; fi
+    pair_panel
+    pair_result "QE1 $qe1 fixture" "met -"
+    pair_blocks 15 "QE1 an open $qe1 refuses at gate 4" "blocking finding(s)"
+    pair_disprove
+    pair_clears "QE1 the $qe1 with a verdict clears" "pair=met:google,openai"
+    rm -rf "$tmp"
+done
+pair_repo "$REG_BOTH" || exit 1
+q1_old=$(printf 'b%.0s' $(seq 1 40))
+HOME="$tmp/home" append_ledger "$tmp" "QE1d prior finding" finding --branch feat/old --head "$q1_old" --model codex --id codex-9 --severity sug \
+    --file scripts/hooks/guard.sh --line 70 --text "- [codex-9]: sug lone about the naming [scripts/hooks/guard.sh:70]"
+HOME="$tmp/home" append_ledger "$tmp" "QE1d prior escape" amend --branch feat/old --head "$q1_old" --id codex-9 --set fu_class=escape --reason "escaped before"
+pair_review codex "$PAIR_SUG"
+pair_panel
+pair_blocks 14 "QE1d an escape-class sug refuses at gate 4b" "have no recorded verdict"
+pair_disprove
+pair_clears "QE1d the escape sug with a verdict clears" "pair=met:google,openai"
+rm -rf "$tmp"
+
+pair_merge() {
+    mkdir -p "$tmp/mg"
+    cat > "$tmp/mg/gh" <<'EOS'
+#!/usr/bin/env bash
+case "$*" in *headRefName*) echo '{"headRefName":"feat/x","author":{"login":"t"}}' ;; *) echo '{}' ;; esac
+EOS
+    chmod +x "$tmp/mg/gh"
+    MERGE_RC=0
+    MERGE_OUT=$(cd "$tmp" && env -u CR_LEDGER HOME="$tmp/home" HIMMEL_REPO="$tmp" PATH="$tmp/mg:$PATH" CRITICS_LOCAL_JSON="$tmp/no-overlay.json" \
+        bash -c ". \"\$1/scripts/lib/review-merge-gate.sh\" && cr_reviewer_gate 42 \"\$2\" o/r" _ "$tmp" "$sha" 2>&1) || MERGE_RC=$?
+}
+pair_merge_has() {
+    pair_merge
+    if grepq "$MERGE_OUT" -F -- "$2"; then pass; else fail "$1: merge gate lacks [$2] (rc=$MERGE_RC)"; echo "    out: $MERGE_OUT" >&2; fi
+}
+
+pair_repo "$REG_BOTH" || exit 1
+pair_panel
+pair_merge_has "QE2 a met pair on the merge gate" "NOTE: k=2 met (google,openai)"
+rm -rf "$tmp"
+pair_repo "$REG_BOTH" || exit 1
+FM_BEHAV="gemini-api=timeout" pair_panel
+pair_merge_has "QE2 a timed-out candidate holds" "HOLD: k=2 pair not met"
+rm -rf "$tmp"
+
+for qe3 in pair-fail finding-fail model-change avail-fail; do
+    reg="$REG_BOTH"; [ "$qe3" != model-change ] || reg="$REG_CHAIN"
+    pair_repo "$reg" || exit 1
+    pair_panel
+    pair_result "QE3 $qe3 run 1" "met -"
+    pair_review codex "$PAIR_CRIT"
+    case "$qe3" in
+        pair-fail)
+            LA_FAIL=pair pair_panel
+            pair_blocks 15 "QE3 $qe3 run 2's crit blocks" "blocking finding(s)"
+            pair_disprove ;;
+        finding-fail)
+            LA_FAIL=finding pair_panel
+            pair_clear 14 "QE3 $qe3 voids run 1"
+            pair_out_has "QE3 $qe3 voids run 1" "reason=no-responders"
+            pair_merge_has "QE3 $qe3 holds the merge" "HOLD: k=2 pair not met"
+            rm -rf "$tmp"
+            continue ;;
+        model-change)
+            rm -f "$tmp/.out/codex.txt"
+            FM_BEHAV="gemini-api@gemini-4-neon=exhaust" LA_FAIL=pair pair_panel ;;
+        avail-fail)
+            rm -f "$tmp/.out/codex.txt"
+            LA_FAIL=avail pair_panel ;;
+    esac
+    pair_clears "QE3 $qe3 run 1's certificate still clears" "pair=met:google,openai"
+    pair_merge_has "QE3 $qe3 merge gate" "NOTE: k=2 met (google,openai)"
+    rm -rf "$tmp"
+done
 
 echo
 echo "clear-cr-marker: $PASS passed, $FAIL failed"
