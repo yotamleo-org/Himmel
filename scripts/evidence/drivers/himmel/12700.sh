@@ -36,6 +36,7 @@ SHIM
 chmod +x "$w/bin/uname"
 
 echo "the same suites with uname answering Darwin"
+export HIMMEL_TMP_ROOT="$w/tmproot"
 PATH="$w/bin:$PATH" bash "$runner" "$w/tree" > "$w/out" 2>&1
 rc=$?
 grep -E '\[(SKIP|FAIL|PASS)\]|scripts/evidence/test-|Summary|^ *(pass|fail|skip)' "$w/out" | sed "s|$w|<scratch>|g"
