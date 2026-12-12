@@ -16,6 +16,7 @@ import { gitClean } from './git-clean.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
 const { resolveBash } = createRequire(import.meta.url)('../hooks/run-hook-with-bash.js');
+const { readPreferredGpt } = createRequire(import.meta.url)('../lib/supported-models.cjs');
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = join(HERE, '..', '..');
@@ -38,7 +39,7 @@ export function aliasOfModel(table, model) {
 
 const NATIVE_ENTRIES = ['native', 'parent', 'api'];
 const KNOWN_PROVIDERS = ['anthropic', 'openai-codex', 'google-antigravity', 'grok-harness'];
-const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'];
+const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
 const claudeLanes = (registry) => (registry.lanes ?? []).filter((l) => l.class === 'claude-tier');
 const rankedClass = (m) => (present(m?.model_class) && m.model_class !== 'none' ? m.model_class : null);
 const onChain = (m, chainName) => Array.isArray(m?.chains) && m.chains.includes(chainName);
@@ -112,7 +113,11 @@ export function rankedModels(registry, entry, cls, chainName, { effort = null, k
       return ce.includes(effort) || EFFORT_ORDER.indexOf(effort) > EFFORT_ORDER.indexOf(ce.at(-1)) ? 0 : 1;
     };
     const fitDiff = fitsWithoutLift(a.model) - fitsWithoutLift(b.model);
-    return fitDiff !== 0 ? fitDiff : a.idx - b.idx;
+    if (fitDiff !== 0) return fitDiff;
+    const preferred = readPreferredGpt();
+    const wantA = a.model.id === preferred ? 0 : 1;
+    const wantB = b.model.id === preferred ? 0 : 1;
+    return wantA !== wantB ? wantA - wantB : a.idx - b.idx;
   }).map(({ lane, model }) => ({ lane, model }));
 }
 

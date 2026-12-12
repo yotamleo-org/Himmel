@@ -58,6 +58,19 @@ cat > "$BIN/claude" <<'MOCK'
 #!/usr/bin/env bash
 env > "$HOME/child-env.txt"
 MOCK
+mkdir -p "$FAKEHOME/.himmel"
+printf '%s' '{"models":{"gpt":"gpt-6.2-sol"}}' > "$FAKEHOME/.himmel/config.json"
+MODEL="" run_launcher "gateway default follows models.gpt in config.json"
+grep -qxF 'ANTHROPIC_MODEL=gpt-6.2-sol' "$FAKEHOME/child-env.txt" || { echo "FAIL: child env ignored models.gpt"; FAILS=$((FAILS + 1)); }
+printf '%s' '{"models":{"gpt":"gpt-6.2-sol"}}' > "$FAKEHOME/.himmel/config.json"
+MODEL="gpt-6.1-terra" run_launcher "explicit CODEX_MODEL beats models.gpt"
+grep -qxF 'ANTHROPIC_MODEL=gpt-6.1-terra' "$FAKEHOME/child-env.txt" || { echo "FAIL: CODEX_MODEL did not win over models.gpt"; FAILS=$((FAILS + 1)); }
+
+setup
+cat > "$BIN/claude" <<'MOCK'
+#!/usr/bin/env bash
+env > "$HOME/child-env.txt"
+MOCK
 CLAUDE_JOB_DIR=/nonexistent/jobs/launcher CLAUDE_CODE_MESSAGING_SOCKET=/nonexistent/launcher.sock \
   CLAUDE_CODE_MESSAGING_TOKEN=launcher-token run_launcher "claudex launch drops the launching session's identity"
 grep -qxF 'ENABLE_TOOL_SEARCH=false' "$FAKEHOME/child-env.txt" || { echo "FAIL: child env capture missing or unreadable"; FAILS=$((FAILS + 1)); }
