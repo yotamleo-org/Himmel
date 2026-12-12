@@ -451,7 +451,7 @@ run() {
         mkdir -p "$mirror"
         while [[ "$mt" =~ \[([A-Za-z][A-Za-z0-9]*-[0-9]+)\] ]]; do
             mk=$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:lower:]' '[:upper:]')
-            [ -f "$mirror/$mk.md" ] || printf '## Proof\n\nEvidence: none — ready-check fixture: no recordable path\n' > "$mirror/$mk.md"
+            [ -f "$mirror/$mk.md" ] || printf '## Proof\n\nEvidence: none (scope: */**) — ready-check fixture: no recordable path\n' > "$mirror/$mk.md"
             mt=${mt#*"${BASH_REMATCH[0]}"}
         done
     fi
