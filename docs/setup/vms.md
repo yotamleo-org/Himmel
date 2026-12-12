@@ -633,6 +633,9 @@ waits for SSH. The golden stays untouched. `HIMMEL_TART_PREFIX` changes the `him
 - Snapshots are whole-disk copies (copy-on-write on APFS, so cheap until the guest diverges).
   `snapshot` refuses a name that already exists; remove the old one with
   `tart delete himmel-<guest>--snap-NAME` first.
+- A whole-disk snapshot also keeps any Claude or GitHub sign-in stored in the guest (for example
+  `~/.claude`), not only `.env` files. Take the golden snapshot before you sign in or store a token,
+  or remove those sign-ins before you snapshot or share the guest.
 
 **Trigger.** `trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]` copies a
 handover file from your machine to the guest and starts `claude` there. It needs three things:
