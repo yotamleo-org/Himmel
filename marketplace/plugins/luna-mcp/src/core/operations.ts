@@ -1,9 +1,10 @@
 import * as z from "zod";
 import { COLLECTION_NAME, type Principal } from "../auth.js";
 import type { Egress } from "../egress.js";
-import { isVaultCollection, Denied, type PolicyScope } from "../paths.js";
+import { decodeQmdUri, isVaultCollection, Denied, type PolicyScope } from "../paths.js";
 import { QmdUnavailable, verifyHits, type QmdProxy, type RateLimiter } from "../qmd-proxy.js";
-import { listDir, readDoc, recentDocs, type DocResult } from "../vault-fs.js";
+import { listDir, overlayDocs, readDoc, recentDocs, type DocResult } from "../vault-fs.js";
+import { readWatermarkMs } from "../enrichment.js";
 
 export interface Access {
   collection: string | null;
@@ -24,6 +25,7 @@ export interface OpDeps {
   qmd: QmdProxy;
   isolated: ReadonlyMap<string, QmdProxy>;
   limiter: RateLimiter;
+  env?: NodeJS.ProcessEnv;
 }
 
 export class OpError extends Error {
@@ -49,6 +51,10 @@ export interface OperationDef {
 const MULTI_READ_CAP_BYTES = 1024 * 1024;
 const RECENT_WALK_BUDGET = 50_000;
 const SEARCH_OVERFETCH_CAP = 50;
+const OVERLAY_LIMIT = 10;
+const OVERLAY_WALK_BUDGET = 20_000;
+const OVERLAY_FALLBACK_MS = 24 * 60 * 60 * 1000;
+const OVERLAY_DIR = "Clippings";
 
 const CollectionName = z.string().regex(COLLECTION_NAME);
 const PATH_HINT = "Path is relative to the collection root, e.g. 30-Resources/note.md (no leading /, no ..).";
@@ -214,6 +220,7 @@ const qmdSearch = defineOp({
     if (!deps.limiter.take(principal.keyId)) {
       throw new OpError(429, "rate_limited", "search rate limit reached", { ...denyAccess, reason: "rate-limit" });
     }
+    const sinceMs = (await readWatermarkMs(deps.env ?? process.env)) ?? Date.now() - OVERLAY_FALLBACK_MS;
     let raw;
     try {
       raw = await (deps.isolated.get(names[0] as string) ?? deps.qmd).search(
@@ -231,8 +238,36 @@ const qmdSearch = defineOp({
       terms,
       limit: args.limit,
     });
+    const known = new Set(hits.map((h) => `${h.collection}/${h.path}`));
+    for (const r of raw) {
+      try {
+        const { collection, segments } = decodeQmdUri(r.file);
+        known.add(`${collection}/${segments.join("/")}`);
+      } catch (e) {
+        if (!(e instanceof Denied)) throw e;
+      }
+    }
+    const overlay: typeof hits = [];
+    let overlayTruncated = false;
+    for (const a of effective.filter((e) => e.scope.vault)) {
+      try {
+        const { docs, truncated } = await overlayDocs(a.root, a.scope, sinceMs, terms, {
+          limit: OVERLAY_LIMIT,
+          maxVisited: OVERLAY_WALK_BUDGET,
+          dir: OVERLAY_DIR,
+          skip: new Set([...known].filter((k) => k.startsWith(`${a.collection}/`)).map((k) => k.slice(a.collection.length + 1))),
+        });
+        overlayTruncated ||= truncated;
+        for (const d of docs) {
+          overlay.push({ collection: a.collection, path: d.path, title: d.title, score: null, line: d.line, snippet: d.snippet, ...d.state, source: "overlay" });
+        }
+      } catch (e) {
+        if (!(e instanceof Denied)) throw e;
+      }
+    }
+    const merged = [...overlay, ...hits].slice(0, args.limit);
     return {
-      data: { collections: names, skipped, hits },
+      data: { collections: names, skipped, hits: merged, overlay_truncated: overlayTruncated },
       accesses: [{ ...denyAccess, path: null, verdict: "allow", reason: skipped.length > 0 ? `skipped:${skipped.join(",")}` : null }],
     };
   },

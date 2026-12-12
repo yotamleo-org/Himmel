@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import * as z from "zod";
 import { decodeQmdUri, Denied, readVerified, type PolicyScope } from "./paths.js";
 import { buildSnippet, titleOf } from "./vault-fs.js";
+import { clipStateOf, type EnrichmentState } from "./enrichment.js";
 
 export interface QmdSearchInput {
   searches: { type: "lex" | "vec" | "hyde"; query: string }[];
@@ -47,6 +48,9 @@ export interface SearchHit {
   score: number | null;
   line: number;
   snippet: string;
+  enrichment_state?: EnrichmentState;
+  pending_stages?: string[];
+  source?: "overlay";
 }
 
 export interface VerifyContext {
@@ -212,6 +216,7 @@ export async function verifyHits(raw: readonly QmdRawHit[], ctx: VerifyContext):
         score: typeof hit.score === "number" ? hit.score : null,
         line,
         snippet,
+        ...(path.startsWith("Clippings/") ? clipStateOf(file.text) : {}),
       });
     } catch (e) {
       if (!(e instanceof Denied)) throw e;
