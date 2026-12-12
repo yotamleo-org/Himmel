@@ -197,3 +197,90 @@ test('bridge_enable_rejects_another_verb', () => {
   const r = spawnSync(process.execPath, [BIN, 'bridge', 'bogus'], { env: s.env, encoding: 'utf8' });
   assert.equal(r.status, 2);
 });
+
+const bridgeDisable = (s, extra, platform, extraEnv) => {
+  const r = spawnSync(process.execPath, [BIN, 'bridge', 'disable'].concat(extra || []), {
+    env: Object.assign({}, s.env, platform ? { HIMMELCTL_PLATFORM: platform } : {}, extraEnv || {}),
+    encoding: 'utf8',
+  });
+  return { rc: r.status, out: r.stdout, err: r.stderr, json: (() => { try { return JSON.parse(r.stdout.trim().split('\n').pop()); } catch (_e) { return null; } })() };
+};
+const bridgeFlag = (s) => JSON.parse(fs.readFileSync(s.config, 'utf8')).bridge.enabled;
+
+test('bridge_disable_on_macos_undoes_enable', () => {
+  const s = sandbox();
+  assert.equal(bridgeEnable(s, [], 'darwin').rc, 0);
+  const plist = path.join(s.agents, `${LABEL}.plist`);
+  assert.ok(fs.existsSync(plist) && fs.existsSync(s.loaded));
+  const r = bridgeDisable(s, [], 'darwin');
+  assert.equal(r.rc, 0, r.err + r.out);
+  assert.equal(r.json.ok, true, r.out);
+  assert.equal(fs.existsSync(plist), false, 'the plist enable wrote is gone');
+  assert.equal(fs.existsSync(s.loaded), false, 'the job enable loaded is booted out');
+  assert.equal(bridgeFlag(s), false, 'bridge.enabled is back to false');
+  assert.ok(s.logLines().some((l) => l.startsWith('launchctl bootout ')));
+});
+
+test('bridge_disable_on_linux_undoes_enable', () => {
+  const s = sandbox();
+  assert.equal(bridgeEnable(s, [], 'linux').rc, 0);
+  const unit = path.join(s.units, 'telegram-bridge.service');
+  assert.ok(fs.existsSync(unit));
+  const r = bridgeDisable(s, [], 'linux');
+  assert.equal(r.rc, 0, r.err + r.out);
+  assert.equal(r.json.ok, true, r.out);
+  assert.equal(fs.existsSync(unit), false, 'the unit file enable wrote is gone');
+  assert.equal(bridgeFlag(s), false);
+  assert.ok(s.logLines().some((l) => l.startsWith('systemctl --user disable --now telegram-bridge.service')));
+  assert.equal(s.logLines().some((l) => l.startsWith('loginctl disable-linger')), false, 'linger is left as it was');
+});
+
+test('bridge_disable_twice_is_a_no_op_the_second_time', () => {
+  const s = sandbox();
+  bridgeEnable(s, [], 'darwin');
+  assert.equal(bridgeDisable(s, [], 'darwin').rc, 0);
+  const before = sha(s.config);
+  const again = bridgeDisable(s, [], 'darwin');
+  assert.equal(again.rc, 0, again.err + again.out);
+  assert.equal(again.json.ok, true);
+  assert.deepEqual(again.json.actions, []);
+  assert.equal(sha(s.config), before, 'the second run leaves the config byte-identical');
+  assert.equal(s.logLines().filter((l) => l.startsWith('launchctl bootout ')).length, 1, 'nothing is booted out twice');
+});
+
+test('bridge_disable_on_a_machine_that_never_enabled_changes_nothing', () => {
+  const s = sandbox();
+  const r = bridgeDisable(s, [], 'darwin');
+  assert.equal(r.rc, 0, r.err + r.out);
+  assert.equal(r.json.ok, true);
+  assert.equal(fs.existsSync(s.config), false, 'no config is created just to say false');
+});
+
+test('bridge_disable_leaves_the_flag_when_the_bootout_fails', () => {
+  const s = sandbox();
+  bridgeEnable(s, [], 'darwin');
+  const r = bridgeDisable(s, [], 'darwin', { STUB_BOOTOUT_FAIL: '1' });
+  assert.equal(r.rc, 1);
+  assert.ok(fs.existsSync(path.join(s.agents, `${LABEL}.plist`)), 'the plist stays while the job may still run');
+  assert.equal(bridgeFlag(s), true, 'the flag is not flipped while the bridge is still running');
+});
+
+test('bridge_disable_dry_run_changes_nothing', () => {
+  const s = sandbox();
+  bridgeEnable(s, [], 'darwin');
+  const cfgBefore = sha(s.config);
+  const logBefore = s.logLines().length;
+  const r = bridgeDisable(s, ['--dry-run'], 'darwin');
+  assert.equal(r.rc, 0, r.err + r.out);
+  assert.equal(r.json.ok, true);
+  assert.ok(r.json.actions.length >= 2);
+  assert.ok(fs.existsSync(path.join(s.agents, `${LABEL}.plist`)));
+  assert.equal(sha(s.config), cfgBefore);
+  assert.equal(s.logLines().length, logBefore);
+});
+
+test('bridge_rejects_two_verbs', () => {
+  const s = sandbox();
+  const r = spawnSync(process.execPath, [BIN, 'bridge', 'enable', 'disable'], { env: s.env, encoding: 'utf8' });
+  assert.equal(r.status, 2);
+});

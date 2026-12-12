@@ -762,7 +762,7 @@ function projectLayerOwnsTrio(item, ctx) {
 function probeSettingsHooks(item, ctx) {
   const filePath = resolveConfigFile(item.probe.file, ctx);
   const ownedByProject = (why) => {
-    const projectFile = ctx.scope === 'user' ? projectLayerOwnsTrio(item, ctx) : null;
+    const projectFile = ctx.scope === 'user' && !ctx.ignoreProjectLayer ? projectLayerOwnsTrio(item, ctx) : null;
     return projectFile
       ? { actual: 'present', detail: `guardrail-mode=project: the project layer (${projectFile}) wires the guard hooks, so no user-layer markers are needed (${why}); wiring them in the user settings too would run each guard twice (doctor C81)` }
       : null;

@@ -635,7 +635,7 @@ start a third. `provision` and `e2e` are VirtualBox-only and exit 4 on a tart gu
 
 **One-time setup: the golden image.**
 
-1. Install tart (`brew install cirruslabs/cli/tart`).
+1. Install tart (`brew trust --formula openai/tools/softnet && brew install openai/tools/tart`).
 2. `tart clone ghcr.io/cirruslabs/macos-tahoe-vanilla:latest tahoe-vanilla`.
 3. Boot it once, `tart run --no-graphics tahoe-vanilla &`, then give it a login key. The image
    ships user `admin` with password `admin`, and there is no guest agent, so use SSH:
