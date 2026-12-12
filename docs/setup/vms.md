@@ -653,6 +653,10 @@ handover file from your machine to the guest and starts `claude` there. It needs
   that path does not exist on the guest. With them the guest expands `~` to its own home
   folder.
 
+On a Mac guest, always pass `--at TIME`. Without it, `trigger` starts the session at once through
+the GNU `timeout` command, which macOS does not ship, so it stops with
+`command not found: timeout`. `--at` does not use it.
+
 **Limits.** Apple's licence allows two macOS VMs running at once on one Mac. `up` refuses to
 start another VM once two are running, and it counts every running tart VM, a Linux one too, so a
 running Linux guest can block a second macOS guest. `provision` and `e2e` are VirtualBox-only and
