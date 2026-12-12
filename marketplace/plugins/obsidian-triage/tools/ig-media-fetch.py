@@ -33,6 +33,7 @@ failed / reverted (used by --apply-digest and --flag-screen).
 import argparse
 import datetime
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -126,6 +127,36 @@ def write_clip(path: Path, text: str, has_crlf: bool):
     """Write a clip, re-emitting CRLF when the original used it."""
     out = text.replace("\n", "\r\n") if has_crlf else text
     path.write_text(out, encoding="utf-8", newline="")
+
+
+
+def _visual_digest_lib():
+    spec = importlib.util.spec_from_file_location(
+        "visual_digest", Path(__file__).with_name("lib") / "visual-digest.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def emit_transcript_artifact(args, p, transcripts, source, method):
+    """_evidence/<clip>.transcript.md, written before the clip's summary is refreshed."""
+    try:
+        _visual_digest_lib().emit_transcripts(args.vault, p.stem, transcripts, source, method)
+    except OSError as e:
+        print(f"~ transcript artifact not written for {p.name}: {e}", file=sys.stderr)
+
+
+def finish_enrichment(args, p, slug, videos, transcripts):
+    """--visual-digest: transcript stage done, one vision call, visual_digest stage done."""
+    if not args.visual_digest:
+        return
+    try:
+        rep = _visual_digest_lib().finish_clip(p, slug, args.vault, [v for _, v in videos], bool(transcripts))
+        if rep:
+            print(f"  visual digest: {rep['provider']}:{rep['model']} {rep['seconds']}s "
+                  f"({rep['frames']} frames, {rep['images_sent']} images)")
+    except Exception as e:
+        print(f"~ visual digest failed for {p.name}: {e}", file=sys.stderr)
 
 
 def clip_slug(path: Path) -> str:
@@ -899,7 +930,8 @@ def find_clips(vault: Path, include_evidence: bool):
     out = []
     for p in sorted(root.rglob("*.md")):
         parts = p.parts
-        if "_synthesis" in parts or "_done" in parts or p.name == "_deferred.md":
+        if "_synthesis" in parts or "_done" in parts or p.name == "_deferred.md" \
+                or p.name.endswith(".transcript.md"):
             continue
         if "_evidence" in parts:
             if not include_evidence:
@@ -936,6 +968,8 @@ def parse_args(argv):
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--include-evidence", action="store_true")
     ap.add_argument("--whisper-model", default=DEFAULT_WHISPER_MODEL)
+    ap.add_argument("--visual-digest", action="store_true",
+                    help="after a clip is written: stage state, one vision call, ### Visual Digest")
     ap.add_argument("--apply-digest", type=Path, default=None, metavar="CLIP")
     ap.add_argument("--digest-file", type=Path, default=None, metavar="FILE")
     ap.add_argument("--flag-screen", type=Path, default=None, metavar="CLIP")
@@ -1063,6 +1097,9 @@ def enrich_batch(args, selected, matched_total, remaining):
                 print(f"x {relpath}: no frontmatter")
                 failed += 1
                 continue
+            if transcripts:
+                emit_transcript_artifact(args, p, transcripts, fm.get("source", "").strip('"'),
+                                         f"faster-whisper:{args.whisper_model or 'default'}")
             if not transcripts and not slide_embeds:
                 permanent = (bool(no_speech_videos) and not videos_failed
                              and not recompress_failed)
@@ -1092,6 +1129,7 @@ def enrich_batch(args, selected, matched_total, remaining):
                           f"{qual_suffix}, "
                           f"{len(transcripts)}/{expected_videos} transcripts; "
                           f"{descriptor})")
+                    finish_enrichment(args, p, slug, videos, transcripts)
                     note_summary_refresh(p, relpath)
                     partial += 1
                 else:
@@ -1102,6 +1140,7 @@ def enrich_batch(args, selected, matched_total, remaining):
                                backend=backend):
                 print(f"v {relpath}: {len(slide_embeds)} slides{qual_suffix} + "
                       f"{len(transcripts)} transcript [{backend}]")
+                finish_enrichment(args, p, slug, videos, transcripts)
                 note_summary_refresh(p, relpath)
                 enriched += 1
             else:

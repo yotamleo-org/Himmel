@@ -12,11 +12,21 @@ Prints one JSON object: the yt-scrapling-meta.py result plus
 untouched). Exit 0 when the helper's status is ok, else the helper's exit code;
 2 for a bad id or URL.
 
-Frames use `-fps_mode vfr`: ffmpeg 9 rejects the old `-vsync` outright.
+Frames come from lib/frame-sampler.py (scene detect at 0.28, pHash dedup, a 4-frame
+uniform fallback for smooth clips, cap 6); its ffmpeg call uses `-fps_mode vfr`
+because ffmpeg 9 rejects the old `-vsync` outright.
+
+With --slug and --evidence-dir the transcript is written to
+<evidence-dir>/<slug>.transcript.md before anything summarises it. When the
+helper found no captions, the yt-dlp original-language caption track is tried
+(a machine-translated track answering HTTP 429 fails the helper's whole call,
+which is how telegram-3728 lost its transcript), then whisper on the audio
+under the shared GPU lock.
 
 `--meta-json FILE` stands in for the helper (tests).
 """
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -32,9 +42,8 @@ YT_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.co
 HELPER = Path(__file__).with_name("yt-scrapling-meta.py")
 HELPER_TIMEOUT = 300
 DOWNLOAD_TIMEOUT = int(os.environ.get("YT_WATCH_DOWNLOAD_TIMEOUT", "900"))
-FFMPEG_TIMEOUT = int(os.environ.get("YT_WATCH_FFMPEG_TIMEOUT", "600"))
-SCENE_THRESHOLD = "0.35"
-MAX_FRAMES = 40
+WHISPER_TIMEOUT = int(os.environ.get("YT_WATCH_WHISPER_TIMEOUT", "1800"))
+HERE_LIB = Path(__file__).resolve().parent / "lib"
 
 
 def video_id_of(url):
@@ -85,11 +94,98 @@ def download_argv(ytdlp, video_id, out_template):
             "-o", out_template, "--", f"https://www.youtube.com/watch?v={video_id}"]
 
 
-def ffmpeg_argv(ffmpeg, video, frames_dir):
-    return [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
-            "-vf", f"select='gt(scene,{SCENE_THRESHOLD})'",
-            "-fps_mode", "vfr", "-frames:v", str(MAX_FRAMES), "-q:v", "3",
-            str(frames_dir / "frame_%04d.jpg")]
+def lib_module(name):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), HERE_LIB / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def audio_argv(ytdlp, video_id, out_template):
+    return [ytdlp, "--no-config", "--no-playlist", "-f", "ba/b", "-x", "--audio-format", "wav",
+            "-o", out_template, "--", f"https://www.youtube.com/watch?v={video_id}"]
+
+
+def orig_captions(video_id):
+    """Text of the original-language caption track, or None."""
+    ytdlp = shutil.which("yt-dlp")
+    if not ytdlp:
+        return None
+    with tempfile.TemporaryDirectory(prefix="yt-orig-") as d:
+        try:
+            subprocess.run([ytdlp, "--no-config", "--skip-download", "--no-playlist", "--write-auto-subs",
+                            "--write-subs", "--sub-langs", ".*-orig", "--sub-format", "json3",
+                            "-o", str(Path(d) / "%(id)s.%(ext)s"), "--",
+                            f"https://www.youtube.com/watch?v={video_id}"],
+                           capture_output=True, text=True, timeout=HELPER_TIMEOUT)
+            track = sorted(Path(d).glob(f"{video_id}.*.json3"))
+            events = json.loads(track[0].read_text(encoding="utf-8")).get("events", []) if track else []
+        except (subprocess.TimeoutExpired, OSError, ValueError):
+            return None
+    lines = ["".join(seg.get("utf8", "") for seg in e.get("segs", [])).strip() for e in events]
+    text = "\n".join(ln for ln in lines if ln)
+    return text or None
+
+
+def whisper_text(video_id):
+    """(text, model) from yt-dlp audio + transcribe.py, or (None, None)."""
+    ytdlp, uv = shutil.which("yt-dlp"), shutil.which("uv")
+    if not (ytdlp and uv):
+        return None, None
+    with tempfile.TemporaryDirectory(prefix="yt-whisper-") as d:
+        model_file = Path(d) / "model.txt"
+        try:
+            dl = subprocess.run(audio_argv(ytdlp, video_id, str(Path(d) / "audio.%(ext)s")),
+                                capture_output=True, text=True, timeout=DOWNLOAD_TIMEOUT)
+            wav = Path(d) / "audio.wav"
+            if dl.returncode != 0 or not wav.is_file():
+                return None, None
+            tr = subprocess.run([uv, "run", "--python", "3.12", "--with-requirements",
+                                 str(Path(__file__).with_name("requirements-whisper.txt")),
+                                 "python", str(Path(__file__).with_name("transcribe.py")), str(wav)],
+                                capture_output=True, text=True, timeout=WHISPER_TIMEOUT,
+                                env={**os.environ, "X_TRANSCRIBE_MODEL_FILE": str(model_file)})
+        except (subprocess.TimeoutExpired, OSError):
+            return None, None
+        text = tr.stdout.strip()
+        if tr.returncode != 0 or not text:
+            return None, None
+        return text, (model_file.read_text().strip() if model_file.is_file() else "faster-whisper")
+
+
+def attach_transcript(out, video_id, slug, evidence_dir, whisper=True):
+    """Write the transcript artifact; sets out["transcript_artifact"] and ["transcript_method"]."""
+    segs = out.get("transcript") or []
+    if segs:
+        text = "\n".join((f"[{s['ts']}] " if s.get("ts") else "") + s["tx"] for s in segs)
+        method = "yt-dlp-captions"
+    else:
+        text, method = orig_captions(video_id), "yt-dlp-captions-orig"
+        if not text and whisper:
+            text, model = whisper_text(video_id)
+            method = f"faster-whisper:{model}"
+        if text:
+            out["transcript"], out["transcript_error"] = [{"ts": "0:00", "tx": text}], None
+    out["transcript_method"] = method if text else None
+    out["transcript_artifact"] = None
+    if text:
+        art = lib_module("visual-digest").write_transcript_artifact(
+            evidence_dir, slug, text, f"https://www.youtube.com/watch?v={video_id}",
+            method, language=out.get("transcript_lang"))
+        out["transcript_artifact"] = str(art)
+
+
+def update_note(out, note, slug, out_dir):
+    """--note: inject ### Transcript, then one ### Visual Digest from the sampled frames."""
+    digest = lib_module("visual-digest")
+    if out.get("transcript_artifact"):
+        digest.inject_transcript(note, "\n".join(s["tx"] for s in out["transcript"]))
+    if out.get("frames"):
+        try:
+            work = (out_dir or Path(out["frames"][0]).parent.parent) / "digest"
+            out["visual_digest"] = digest.run(note, slug, out["frames"], carousel=True, work_dir=work)
+        except Exception as e:
+            out["visual_digest_error"] = f"{type(e).__name__}: {e}"
 
 
 def extract_frames(video_id, out_dir):
@@ -102,7 +198,7 @@ def extract_frames(video_id, out_dir):
     out_dir.mkdir(parents=True, exist_ok=True)
     frames_dir = out_dir / "frames"
     frames_dir.mkdir(exist_ok=True)
-    for stale in frames_dir.glob("frame_*.jpg"):
+    for stale in frames_dir.glob("*.jpg"):
         stale.unlink()
     with tempfile.TemporaryDirectory(prefix="yt-watch-", dir=out_dir) as d:
         try:
@@ -114,13 +210,10 @@ def extract_frames(video_id, out_dir):
         if dl.returncode != 0 or not videos:
             return [], f"download_failed: {dl.stderr.strip()[-200:]}"
         try:
-            ff = subprocess.run(ffmpeg_argv(ffmpeg, videos[0], frames_dir),
-                                capture_output=True, text=True, timeout=FFMPEG_TIMEOUT)
+            info = lib_module("frame-sampler").sample_video(videos[0], frames_dir)
         except subprocess.TimeoutExpired:
             return [], "ffmpeg_timeout"
-        if ff.returncode != 0:
-            return [], f"ffmpeg_failed: {ff.stderr.strip()[-200:]}"
-    frames = sorted(str(p.resolve()) for p in frames_dir.glob("frame_*.jpg"))
+    frames = sorted(str(Path(p).resolve()) for p in info["frames"])
     return frames, (None if frames else "no_scene_frames")
 
 
@@ -133,6 +226,10 @@ def main(argv=None):
     ap.add_argument("--out-dir", type=Path)
     ap.add_argument("--vault")
     ap.add_argument("--meta-json", type=Path)
+    ap.add_argument("--slug")
+    ap.add_argument("--evidence-dir", type=Path)
+    ap.add_argument("--no-whisper", action="store_true")
+    ap.add_argument("--note", type=Path, help="clip note: gets ### Transcript and ### Visual Digest")
     args = ap.parse_args(argv)
     vid = args.video_id if args.video_id else video_id_of(args.url)
     if not vid or not VIDEO_ID_RE.match(vid):
@@ -143,12 +240,16 @@ def main(argv=None):
         out, rc = helper_result(vid, args.vault)
     if out.get("status") == "ok":
         out["frames"], out["frames_error"] = [], None
+        if args.slug and args.evidence_dir:
+            attach_transcript(out, vid, args.slug, args.evidence_dir, whisper=not args.no_whisper)
         if args.visual:
             out_dir = args.out_dir or Path(tempfile.mkdtemp(prefix=f"yt-watch-{vid}-"))
             try:
                 out["frames"], out["frames_error"] = extract_frames(vid, out_dir)
             except OSError as e:
                 out["frames"], out["frames_error"] = [], f"frames_io_error: {e.strerror or type(e).__name__}"
+        if args.note:
+            update_note(out, args.note, args.slug or args.note.stem, args.out_dir)
     print(json.dumps(out, ensure_ascii=False))
     return rc
 
