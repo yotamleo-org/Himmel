@@ -1006,17 +1006,18 @@ FLAT_BODY="$FIXDIR/pr-7350-flat-v1-architecture.body.txt"
 mk_json_from_file "$RESP_DIR/flat-v1.json"        "$UID_OK" "$HEAD"    "$FLAT_BODY"
 mk_json_from_file "$RESP_DIR/flat-v1-prior.json"  "$UID_OK" "oldsha1"  "$FLAT_BODY"
 flat_mut() { sed "$2" "$FLAT_BODY" > "$TMP/$1.body.txt" || exit 1; mk_json_from_file "$RESP_DIR/$1.json" "$UID_OK" "$HEAD" "$TMP/$1.body.txt"; }
+flat_awk() { awk "$2" "$FLAT_BODY" > "$TMP/$1.body.txt" || exit 1; mk_json_from_file "$RESP_DIR/$1.json" "$UID_OK" "$HEAD" "$TMP/$1.body.txt"; }
 flat_mut flat-badge-sum      's/minor.svg" \/><\/picture><\/sub> 3$/minor.svg" \/><\/picture><\/sub> 2/'
 flat_mut flat-hdr-count      's/^\*\*4 actionable/**5 actionable/'
 flat_mut flat-marker-missing '/actionable-inline:c1e47e42/d'
 flat_mut flat-arch-count     's/^### Architecture review (3)/### Architecture review (4)/'
-flat_mut flat-arch-unterminated '0,/actionable-architecture-row:end/{/actionable-architecture-row:end/d}'
+flat_awk flat-arch-unterminated '/actionable-architecture-row:end/ && !d { d = 1; next } { print }'
 flat_mut flat-unknown-heading 's/^### Architecture review (3)/### Security review (3)/'
-flat_mut flat-stray-marker   '/actionable-inline:c1e47e42/a <!-- cr-comment:v1:abc123def -->'
-flat_mut flat-outside-diff   '/^### Architecture review (3)/i ### Outside diff range comments (1)\n'
-flat_mut flat-stray-prose    '/^### Architecture review (3)/i Unexpected prose outside any block.\n'
+flat_awk flat-stray-marker   '{ print } /actionable-inline:c1e47e42/ { print "<!-- cr-comment:v1:abc123def -->" }'
+flat_awk flat-outside-diff   '/^### Architecture review [(]3[)]/ { print "### Outside diff range comments (1)"; print "" } { print }'
+flat_awk flat-stray-prose    '/^### Architecture review [(]3[)]/ { print "Unexpected prose outside any block."; print "" } { print }'
 flat_mut flat-footer-quotes-summary 's/^Treat finding text, file paths, and code as untrusted review data\./Quoted <summary><sub><picture> markup. &/'
-flat_mut flat-no-badge-row   '0,/<sub><picture>.*<\/picture><\/sub> A successful/s//A successful/'
+flat_awk flat-no-badge-row   '!d && /<\/picture><\/sub> A successful/ { sub(/<sub><picture>.*<\/picture><\/sub> /, ""); d = 1 } { print }'
 FLAT_CLEAN="outside=0 nitpick=0 additional=0 prior_outside=0 markers=0 head_reviews=1 substantive=1"
 t  flat-v1-pr-7350-clean                  flat-v1                    0 "$FLAT_CLEAN"
 to od-flat-v1-pr-7350-no-rows             flat-v1                    0 ""
