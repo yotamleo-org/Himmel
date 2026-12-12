@@ -103,6 +103,7 @@ export HIMMEL_PROVENANCE_DIR="$w/foreign/$hm"
 out2="$(cd "$w/cwd" && bash "$repo/scripts/uninstall.sh" --yes --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1)"
 rc2=$?
 echo "   foreign-home uninstall exit code: $rc2"
+[ "$rc2" -eq 0 ] || bad="$bad foreign-run-failed"
 printf '%s\n' "$out2" | grep -E 'local/bin' | sed "s|$w|<scratch>|g" | cut -c1-140 | sed 's/^/   | /'
 echo "   foreign bin dir after uninstall:"
 list_bin "$fbin"
