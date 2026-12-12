@@ -1629,5 +1629,15 @@ t77_out=$(PATH="$t77_stub:$PATH" TMPDIR="$t77_tmpdir" bash "$UPGRADE" --template
 case "$t77_out" in *"git is missing or not runnable"*) pass "T77 setup: the git preflight failure branch ran" ;; *) fail "T77 setup: the git preflight failure branch ran" "got: $t77_out" ;; esac
 assert_eq "T77 no migrated temp file is left behind when git is not runnable" "" "$(ls -A "$t77_tmpdir")"
 
+T="$TMP/t78-tmpl"; V="$TMP/t78-vault"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
+mkdir -p "$V"; stamp_vault "$V" "0.3.6"; rr_old "$V/_CLAUDE.md"
+t78_stub="$TMP/t78-bin"; t78_tmpdir="$TMP/t78-tmpdir"; mkdir -p "$t78_stub" "$t78_tmpdir"
+t78_mktemp="$(command -v mktemp)"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nfor f in "$TMPDIR"/luna-upgrade.*; do [ -s "$f" ] && grep -q "^## Retrieval Routing" "$f" 2>/dev/null && exit 1; done\nexec "%s" "$@"\n' "$t78_mktemp" > "$t78_stub/mktemp"; chmod +x "$t78_stub/mktemp"
+t78_out=$(PATH="$t78_stub:$PATH" TMPDIR="$t78_tmpdir" bash "$UPGRADE" --template-dir "$T" --vault-dir "$V" --yes 2>&1)
+case "$t78_out" in *"could not create a temp file"*) pass "T78 setup: the temp-file failure branch ran" ;; *) fail "T78 setup: the temp-file failure branch ran" "got: $t78_out" ;; esac
+assert_eq "T78 no migrated temp file is left behind when a later temp file cannot be created" "" "$(ls -A "$t78_tmpdir")"
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All upgrade tests passed."; else echo "$FAILED test(s) failed."; exit 1; fi
