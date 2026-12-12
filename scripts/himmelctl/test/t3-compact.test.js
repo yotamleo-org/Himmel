@@ -259,7 +259,7 @@ for (const [name, opts] of [
     const f = fixture(t, opts);
     assert.equal(await f.run(), 1);
     assert.match(f.text(), /RESTORE/);
-    assert.match(f.text(), /cp -p \S+statev2\.sqlite'? \S+userdata\/statev2\.sqlite'?$/m);
+    assert.match(f.text(), /cp -p \S+statev2\.sqlite'? \S+userdata\/statev2\.sqlite'?( &&)?$/m);
     assert.match(f.text(), /rm -f \S+statev2\.sqlite-shm/);
     assert.deepEqual(restarted(f), []);
   });
@@ -310,6 +310,42 @@ test('the VM harness selftest parses its guest scripts without a VM', () => {
   const r = spawnSync('bash', [path.join(__dirname, '..', '..', 'verify', 't3code-on-vm.sh'), '--selftest'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /selftest ok/);
+});
+
+test('a database written while the operator was deciding is not fixed, and the stale backup is not offered', async (t) => {
+  const f = fixture(t);
+  f.deps.confirm = async () => { sql(f.db, 'INSERT INTO t VALUES (9);'); return true; };
+  assert.equal(await f.run(), 1);
+  assert.equal(f.calls().some((c) => c.endsWith('--fix')), false);
+  assert.match(f.text(), /changed after the backup/);
+  assert.doesNotMatch(f.text(), /^ {2}cp /m);
+  assert.deepEqual(restarted(f), []);
+});
+
+test('a unit that fails to restart after a good check prints no restore commands', async (t) => {
+  const f = fixture(t);
+  sh(path.join(f.dir, 'bin', 'systemctl'), 'case "$*" in *show*) echo active ;; *" start "*) exit 1 ;; esac\nexit 0');
+  assert.equal(await f.run(), 1);
+  assert.match(f.text(), /nothing to restore/);
+  assert.doesNotMatch(f.text(), /RESTORE|^ {2}cp /m);
+});
+
+test('a restore that cannot copy the backup removes no sidecar', async (t) => {
+  const f = fixture(t, { doctor: 'exit 1' });
+  assert.equal(await f.run(), 1);
+  const commands = f.text().split('\n').filter((l) => /^ {2}(cp|rm|sqlite3) /.test(l)).join('\n');
+  fs.rmSync(f.backups()[0], { recursive: true });
+  fs.writeFileSync(`${f.db}-wal`, 'live');
+  const r = spawnSync('sh', ['-c', commands], { encoding: 'utf8' });
+  assert.notEqual(r.status, 0);
+  assert.equal(fs.readFileSync(`${f.db}-wal`, 'utf8'), 'live');
+});
+
+test('a sqliterc that turns headers on does not fail a healthy quick_check', async (t) => {
+  const f = fixture(t);
+  const real = spawnSync('sh', ['-c', 'command -v sqlite3'], { encoding: 'utf8' }).stdout.trim();
+  sh(path.join(f.dir, 'bin', 'sqlite3'), `echo quick_check; exec "${real}" "$@"`);
+  assert.equal(await f.run(), 0, f.text());
 });
 
 test('macOS refuses', async (t) => {

@@ -130,7 +130,7 @@ phase_doctor() {
     sqlite3 "$D" "DELETE FROM himmel_filler WHERE rowid <= 100;"
     say "doctor --dry-run then --fix, and T3 started while doctor holds the lock"
     printf 'y\n' | vacuum >"$HOME/vacuum.log" 2>&1 &
-    local job=$! pid="" locked="" rc=0
+    local job=$! pid="" locked="" rc=0 served=0
     for _ in $(seq 1 6000); do
         pid="$(pgrep -u "$(id -u)" -f "doctor --base-dir .* --fix" | head -n 1 || true)"
         if [ -n "$pid" ] && grep -q "server-owner.sqlite" <<<"$(ls -l "/proc/$pid/fd" 2>/dev/null || true)"; then locked=1; break; fi
@@ -138,15 +138,16 @@ phase_doctor() {
         sleep 0.05
     done
     if [ -n "$locked" ]; then
-        timeout 60 "$T" serve --base-dir "$B" --port 3774 --no-browser >"$HOME/serve-locked.log" 2>&1 </dev/null || rc=$? # gnu-ok: runs only inside the Linux guest
+        timeout 60 "$T" serve --base-dir "$B" --port 3774 --no-browser >"$HOME/serve-locked.log" 2>&1 </dev/null || served=$? # gnu-ok: runs only inside the Linux guest
         kill -0 "$pid" 2>/dev/null && say "doctor was still running when serve returned" || say "doctor had finished when serve returned"
-        say "t3 serve during doctor exited $rc:"
+        say "t3 serve during doctor exited $served:"
         grep -v -i token "$HOME/serve-locked.log" | grep -i -E "error|already|in use|lock" | head -n 3 | cut -c1-200
     fi
     rc=0
     wait "$job" || rc=$?
     cat "$HOME/vacuum.log"
     [ -n "$locked" ] || fail "never saw doctor --fix holding the server home lock"
+    [ "$served" -ne 0 ] && grep -q "ServerAlreadyRunningError" "$HOME/serve-locked.log" || fail "T3 was not refused by the server home lock (serve exited $served)"
     [ "$rc" -eq 0 ] || fail "vacuum exited $rc"
     grep -q "Dry run: nothing changed" "$HOME/vacuum.log" || fail "no dry run"
     grep -q "result: doctor --fix ran; reclaimed [1-9]" "$HOME/vacuum.log" || fail "doctor --fix reclaimed nothing"

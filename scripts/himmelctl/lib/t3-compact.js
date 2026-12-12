@@ -79,7 +79,15 @@ function restoreCommands(backup, db, hadWal) {
     hadWal ? copy('-wal') : `  rm -f ${shellQuote(`${db}-wal`)}`,
     `  rm -f ${shellQuote(`${db}-shm`)}`,
     `  sqlite3 -readonly ${shellQuote(db)} 'PRAGMA quick_check;'`,
-  ].join('\n');
+  ].reduce((text, line, i) => `${text}${i > 1 ? ' &&' : ''}\n${line}`);
+}
+
+function fingerprint(db) {
+  return ['', '-wal'].map((suffix) => {
+    if (!fs.existsSync(db + suffix)) return 'none';
+    const s = fs.statSync(db + suffix, { bigint: true });
+    return `${s.size}:${s.mtimeNs}`;
+  }).join();
 }
 
 async function vacuum(deps) {
@@ -114,7 +122,7 @@ async function vacuum(deps) {
   };
   const quickCheck = (file) => {
     const r = exec('sqlite3', ['-readonly', file, 'PRAGMA quick_check;']);
-    if (!r.ok || r.output !== 'ok') throw new Error(`quick_check of ${file} did not print ok: ${r.output}`);
+    if (!r.ok || r.output.split('\n').pop() !== 'ok') throw new Error(`quick_check of ${file} did not print ok: ${r.output}`);
     say(`quick_check ${file}: ok`);
   };
   const probe = () => {
@@ -130,7 +138,7 @@ async function vacuum(deps) {
   const size = (file) => (fs.existsSync(file) ? fs.statSync(file).size : 0);
 
   const stopped = [];
-  let restore = null;
+  let advice = 'no verified backup was taken and --fix did not run; there is nothing to restore';
   try {
     say('Quit every T3 Code window now. Himmel never stops T3.');
     for (const unit of UNITS) {
@@ -149,6 +157,7 @@ async function vacuum(deps) {
     if (free < need) throw new Error(`not enough space on the backup filesystem of ${root}: ${free} bytes free, ${need} needed`);
     const backup = path.join(root, `statev2-${new Date().toISOString().replace(/[:.]/g, '-')}`);
     fs.mkdirSync(backup, { mode: 0o700 });
+    const atBackup = fingerprint(db);
     const present = ['', ...SIDECARS].filter((s) => fs.existsSync(db + s));
     for (const suffix of present) {
       const copy = path.join(backup, path.basename(db) + suffix);
@@ -156,7 +165,7 @@ async function vacuum(deps) {
       fs.chmodSync(copy, 0o600);
     }
     quickCheck(path.join(backup, path.basename(db)));
-    restore = restoreCommands(backup, db, present.includes('-wal'));
+    advice = restoreCommands(backup, db, present.includes('-wal'));
     say(`backup: ${backup}`);
     probe();
 
@@ -167,21 +176,27 @@ async function vacuum(deps) {
       result = 'result: no-op, T3 doctor found nothing to repair';
     } else if (!(await (deps.confirm || confirmFix)())) {
       result = 'result: declined after the dry run; --fix did not run';
-    } else if (untouched.test(doctor('--fix'))) {
-      result = 'result: no-op, T3 doctor changed nothing';
     } else {
-      result = `result: doctor --fix ran; reclaimed ${before - size(db) - size(`${db}-wal`)} bytes (${before} before)`;
+      probe();
+      if (fingerprint(db) !== atBackup) {
+        advice = `the backup in ${backup} is stale: do not restore it; --fix did not run, run vacuum again`;
+        throw new Error('the database changed after the backup');
+      }
+      result = untouched.test(doctor('--fix'))
+        ? 'result: no-op, T3 doctor changed nothing'
+        : `result: doctor --fix ran; reclaimed ${before - size(db) - size(`${db}-wal`)} bytes (${before} before)`;
     }
     probe();
     quickCheck(db);
+    advice = `quick_check passed, so there is nothing to restore; the backup stays in ${backup}`;
     if (stopped.length) must('systemctl', ['--user', 'start', ...stopped]);
     say(result);
     say(`${stopped.length ? `restarted ${stopped.join(' ')}; ` : ''}start T3 now`);
     return 0;
   } catch (e) {
     say(`t3-compact FAILED: ${e.message}`);
-    if (stopped.length) say(`left stopped: ${stopped.join(' ')} (start them yourself: systemctl --user start ${stopped.join(' ')})`);
-    say(restore || 'no verified backup was taken and --fix did not run; there is nothing to restore');
+    if (stopped.length) say(`stopped and not restarted: ${stopped.join(' ')} (check them, then: systemctl --user start ${stopped.join(' ')})`);
+    say(advice);
     return 1;
   }
 }

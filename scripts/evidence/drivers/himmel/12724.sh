@@ -56,6 +56,7 @@ echo
 echo "== 3. the printed restore commands, run as printed"
 commands="$(printf '%s\n' "$out" | grep -E '^  (cp|rm|sqlite3) ')"
 restored=""
+[ "$(sqlite3 -readonly "$db" 'PRAGMA quick_check;' 2>&1)" != ok ] || commands=""
 [ -z "$commands" ] || restored="$(sh -ec "$commands" 2>&1)"
 count="$(sqlite3 -readonly "$db" 'SELECT count(*) FROM t;' 2>&1)"
 echo "   quick_check: $restored"
