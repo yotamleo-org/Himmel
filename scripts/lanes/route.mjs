@@ -40,6 +40,7 @@ export function aliasOfModel(table, model) {
 const NATIVE_ENTRIES = ['native', 'parent', 'api'];
 const KNOWN_PROVIDERS = ['anthropic', 'openai-codex', 'google-antigravity', 'grok-harness'];
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max', 'persistent'];
+const NATIVE_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
 const claudeLanes = (registry) => (registry.lanes ?? []).filter((l) => l.class === 'claude-tier');
 const rankedClass = (m) => (present(m?.model_class) && m.model_class !== 'none' ? m.model_class : null);
 const onChain = (m, chainName) => Array.isArray(m?.chains) && m.chains.includes(chainName);
@@ -1017,7 +1018,7 @@ function compareNative(route, given, claudeAlias, isChief, instLane, add) {
     if (gotAlias !== route.alias) add('model', route.alias, given.model);
   }
   if (given.effort) {
-    const chiefEffortOk = isChief && present(route.effort) && EFFORT_ORDER.indexOf(given.effort) >= EFFORT_ORDER.indexOf(route.effort);
+    const chiefEffortOk = isChief && present(route.effort) && NATIVE_EFFORTS.includes(given.effort) && EFFORT_ORDER.indexOf(given.effort) >= EFFORT_ORDER.indexOf(route.effort);
     if (!chiefEffortOk && given.effort !== route.effort) add('effort', route.effort, given.effort);
   }
   if (given.lane && route.lane !== null && given.lane !== route.lane) add('lane', route.lane, given.lane);

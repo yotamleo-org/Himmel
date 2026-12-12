@@ -1590,6 +1590,11 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Hydrogen k
   assert.equal(v('ROUTE: design', 'claude-opus-5-5', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1);
 
   assert.equal(v('ROUTE: chief', 'claude-fable-5-2', 'high').status, 0);
+  for (const e of ['max', 'persistent']) {
+    assert.equal(v('ROUTE: chief', 'claude-fable-5-2', e).status, 1, `native Fable chief refuses ${e}`);
+    assert.equal(v('ROUTE: chief', 'claude-opus-5-5', e).status, 1, `native Opus chief refuses ${e}`);
+    assert.equal(v('ROUTE: spec', 'gpt-6.3-astra', e, ['--instance', 'codex']).status, 0, `Astra spec accepts ${e}`);
+  }
   assert.equal(v('ROUTE: chief', 'gpt-6.2-sol', 'high', ['--instance', 'codex']).status, 0);
   assert.equal(v('ROUTE: chief', 'gpt-6.2-sol', 'medium', ['--instance', 'codex']).status, 1);
   assert.equal(v('ROUTE: chief', 'gemini-4-carbon', 'medium', ['--instance', 'antigravity_chief']).status, 0);
