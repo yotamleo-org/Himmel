@@ -19,8 +19,11 @@ suite=scripts/lint/test-check-state-db-writes.sh
 mkdir -p "$r/scripts/lint" "$r/scripts/other" "$r/scripts/evidence/drivers/himmel"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$r/$suite"
 printf 'echo parity\n' > "$r/scripts/lint/flag-parity.sh"
-# shellcheck disable=SC2016  # the fixture text keeps the variable unexpanded
-printf 'echo reader\nsqlite3 -readonly "$HIMMEL_STATE_DB_DIR/himmel-state.db" "SELECT 1"\n' > "$r/scripts/other/reader.sh"
+dbf='himmel'-'state.db'
+tick=scripts/handover/chief-kit/test-tick-state-db.sh
+mkdir -p "$r/scripts/handover/chief-kit"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$r/$tick"
+printf 'echo reader\nsqlite3 -readonly "$%s/%s" "SELECT 1"\n' HIMMEL_STATE_DB_DIR "$dbf" > "$r/scripts/other/reader.sh"
 printf 'echo plain\n' > "$r/scripts/other/plain.sh"
 git init -q -b main "$r" || { echo "setup: no fixture repository"; exit 2; }
 git -C "$r" add -A || { echo "setup: no base index"; exit 2; }
@@ -36,9 +39,11 @@ branch driver-added
 cp "$real" "$r/scripts/evidence/drivers/himmel/12684.sh" || { echo "setup: cannot copy the driver"; exit 2; }
 commit driver
 branch reader-added
-# shellcheck disable=SC2016  # the fixture text keeps the variable unexpanded
-printf 'sqlite3 -readonly "$HIMMEL_STATE_DB_DIR/himmel-state.db" "SELECT 2"\n' > "$r/scripts/other/fresh-reader.sh"
+printf 'sqlite3 -readonly "$%s/%s" "SELECT 2"\n' HIMMEL_STATE_DB_DIR "$dbf" > "$r/scripts/other/fresh-reader.sh"
 commit reader
+branch tick-literal
+printf 'unit=%s\n' 'himmel'-'state-ledger' > "$r/scripts/other/unit.sh"
+commit tick
 branch reader-removed
 printf 'echo reader\n' > "$r/scripts/other/reader.sh"
 commit removal
@@ -67,9 +72,20 @@ for c in driver-added:the-original-driver-added reader-added:a-fresh-outside-rea
     fi
 done
 
+echo "== a changed tick literal selects the tick suite and not the state database suite"
+sel_rc=0
+out="$(select_for tick-literal)" || sel_rc=$?
+case "$out" in *"$tick"*) got_tick=yes ;; *) got_tick=no ;; esac
+echo "   a-tick-literal-added: tick suite selected=$got_tick, state database suite selected=$(selected "$out")"
+[ "$sel_rc" -eq 0 ] || bad="$bad tick-literal-selector-exit-$sel_rc"
+[ "$got_tick" = yes ] || bad="$bad tick-literal-misses-the-tick-suite"
+[ "$(selected "$out")" = no ] || bad="$bad tick-literal-selects-the-state-database-suite"
+
 echo "== verdict gate on the fresh outside reader"
 pass="SUITE $suite = PASS"
-check_rc() { local out; out="$(verdicts reader-added "$1")"; echo "$?"; }
+tick_pass="SUITE $tick = PASS"
+check_rc() { local out; out="$(verdicts reader-added "$1
+$tick_pass")"; echo "$?"; }
 v_pass="$(check_rc "$pass")"
 v_skip="$(check_rc "SUITE $suite = SKIP not runnable on this platform")"
 v_none="$(check_rc "")"
