@@ -117,6 +117,9 @@ def provider_allowed(provider, corpus=CORPUS, purpose=PURPOSE, matrix=None):
     return m.get("default") in ("allow", "allow+log")
 
 
+NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _b64(p):
     return base64.b64encode(Path(p).read_bytes()).decode()
 
@@ -131,7 +134,7 @@ def ollama_models():
         req = urllib.request.Request(f"{OLLAMA_URL}/api/show", json.dumps({"model": name}).encode(),
                                      {"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=20) as r:
+            with NO_PROXY.open(req, timeout=20) as r:
                 if "vision" in (json.load(r).get("capabilities") or []):
                     found.append(name)
         except (OSError, ValueError):
@@ -148,7 +151,7 @@ def _ollama_chat(model, images, prompt):
     req = urllib.request.Request(f"{OLLAMA_URL}/api/chat", json.dumps(body).encode(),
                                  {"Content-Type": "application/json"})
     for _ in range(OLLAMA_EMPTY_RETRIES):
-        with urllib.request.urlopen(req, timeout=OLLAMA_TIMEOUT) as r:
+        with NO_PROXY.open(req, timeout=OLLAMA_TIMEOUT) as r:
             content = json.load(r)["message"]["content"]
         if content.strip():
             return content
@@ -231,6 +234,7 @@ def vision_call(images, providers=DEFAULT_PROVIDERS, prompt=PROMPT, callers=None
         t0 = time.monotonic()
         try:
             text, model = fn(images, prompt)
+            normalize_digest(text)
         except Exception as e:
             errors.append(f"{prov}:{type(e).__name__}:{e}")
             continue
@@ -255,9 +259,11 @@ def normalize_digest(raw):
         if marks[i] is None:
             out.append(f"**{lab}:** none")
             continue
-        end = min([m[0] for m in marks[i + 1:] if m and m[0] > marks[i][1]] or [len(text)])
+        end = min([m[0] for m in marks[i + 1:] if m and m[0] >= marks[i][1]] or [len(text)])
         part = text[marks[i][1]:end].strip() or "none"
         out.append(f"**{lab}:**" + ("\n" if part.startswith("```") else " ") + part)
+    if all(o.endswith(": none") or o.endswith(":** none") for o in out[:2]):
+        raise RuntimeError("unparseable_digest")
     joined = "\n\n".join(out)
     if joined.count("```") % 2:
         joined = re.sub(r"\n*```\s*\Z", "", joined) if joined.rstrip().endswith("```") else joined + "\n```"
@@ -273,7 +279,7 @@ def upsert_h3(body, heading, content):
     """Replace the `### heading` block, else append it to the media section
     (## Crawled content / ## Harvested content), else before ## Source, else at the end."""
     block = f"### {heading}\n{content.strip()}\n"
-    pat = re.compile(rf"(?ms)^### {re.escape(heading)}[ \t]*$.*?(?=^#{{1,3}} |\Z)")
+    pat = re.compile(rf"(?ms)^### {re.escape(heading)}[ \t#]*$.*?(?=^#{{1,3}} |\Z)")
     if pat.search(body):
         return pat.sub(lambda m: block + "\n", body, count=1)
     m = re.search(r"(?m)^## (?:Crawled|Harvested) content\b", body)
@@ -299,12 +305,15 @@ def take_stages(lines):
         raw = ln.split(":", 1)[1].strip().strip("[] ")
         items = [s.strip().strip("\"'") for s in raw.split(",") if s.strip()]
         j = i + 1
-        while j < len(lines) and (lines[j].startswith((" ", "\t")) or lines[j].startswith("- ")):
+        end = i + 1
+        while j < len(lines) and (not lines[j].strip() or lines[j].startswith((" ", "\t")) or lines[j].startswith("- ")):
             item = lines[j].strip()
             if item.startswith("- "):
                 items.append(item[2:].strip().strip("\"'"))
             j += 1
-        del lines[i + 1:j]
+            if item:
+                end = j
+        del lines[i + 1:end]
         return items
     return []
 
@@ -463,7 +472,7 @@ def _digest(note, slug, media, carousel, providers, work, callers, allow_fallbac
     if not frames:
         raise RuntimeError("no_frames")
     sheets = fs.contact_sheets(frames, work)
-    details = fs.detail_frames(frames, DETAIL_MAX, carousel=carousel)
+    details = fs.detail_frames(frames, min(DETAIL_MAX, max(1, OLLAMA_MAX_IMAGES - len(sheets))), carousel=carousel)
     images = [str(p) for p in sheets + details]
     try:
         raw, prov, model, secs = vision_call(images, providers, callers=callers)

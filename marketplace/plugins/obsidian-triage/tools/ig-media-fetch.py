@@ -1104,7 +1104,7 @@ def enrich_batch(args, selected, matched_total, remaining):
                 continue
             if transcripts:
                 emit_transcript_artifact(args, p, transcripts, fm.get("source", "").strip('"'),
-                                         f"faster-whisper:{args.whisper_model or 'default'}", len(videos))
+                                         f"faster-whisper:{args.whisper_model or 'default'}", expected_videos)
             if not transcripts and not slide_embeds:
                 permanent = (bool(no_speech_videos) and not videos_failed
                              and not recompress_failed)

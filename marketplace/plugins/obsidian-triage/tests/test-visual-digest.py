@@ -166,14 +166,14 @@ class EgressTest(unittest.TestCase):
     def test_fallback_skips_denied_and_uses_next_allowed(self):
         called = []
         callers = {"google-gemini": lambda i, p: called.append("gemini") or ("x", "m"),
-                   "local-ollama": lambda i, p: called.append("ollama") or ("ok", "stub-model")}
+                   "local-ollama": lambda i, p: called.append("ollama") or ("**Visual Thesis:** x\n**UI/CV Mechanism & Motion:** y\n**Verbatim Code/Diagram Text:** none", "stub-model")}
         text, prov, model, _ = VD.vision_call(["img"], providers=("google-gemini", "local-ollama"), callers=callers)
-        self.assertEqual((text, prov, model, called), ("ok", "local-ollama", "stub-model", ["ollama"]))
+        self.assertEqual((prov, model, called), ("local-ollama", "stub-model", ["ollama"]))
 
     def test_provider_failure_falls_through_to_next(self):
         def boom(i, p):
             raise RuntimeError("down")
-        callers = {"local-ollama": boom, "anthropic": lambda i, p: ("ok", "claude-x")}
+        callers = {"local-ollama": boom, "anthropic": lambda i, p: ("**Visual Thesis:** x\n**UI/CV Mechanism & Motion:** y\n**Verbatim Code/Diagram Text:** none", "claude-x")}
         self.assertEqual(VD.vision_call(["i"], providers=("local-ollama", "anthropic"), callers=callers)[1], "anthropic")
 
     def test_ollama_retries_an_empty_reply(self):
@@ -187,7 +187,7 @@ class EgressTest(unittest.TestCase):
         img = Path(tempfile.mkdtemp(prefix="vd-img-")) / "a.jpg"
         self.addCleanup(shutil.rmtree, img.parent, True)
         img.write_bytes(b"x")
-        with mock.patch.object(VD.urllib.request, "urlopen", fake_urlopen), \
+        with mock.patch.object(VD.NO_PROXY, "open", fake_urlopen), \
                 mock.patch.object(VD, "ollama_models", lambda: ["m"]), \
                 mock.patch.object(VD, "OLLAMA_RETRY_WAIT_S", 0), \
                 mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(img.parent)}):
@@ -206,7 +206,7 @@ class EgressTest(unittest.TestCase):
         img = Path(tempfile.mkdtemp(prefix="vd-img-")) / "a.jpg"
         self.addCleanup(shutil.rmtree, img.parent, True)
         img.write_bytes(b"x")
-        with mock.patch.object(VD.urllib.request, "urlopen", fake_urlopen), \
+        with mock.patch.object(VD.NO_PROXY, "open", fake_urlopen), \
                 mock.patch.object(VD, "ollama_models", lambda: ["big", "small"]), \
                 mock.patch.object(VD, "OLLAMA_RETRY_WAIT_S", 0), \
                 mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(img.parent)}):
@@ -383,7 +383,6 @@ class BatchDeferralTest(unittest.TestCase):
         self.assertEqual(self.note.read_text(), self.NOTE)
 
 
-@unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL, "ffmpeg or Pillow missing")
 class ReviewFixesTest(unittest.TestCase):
     GOOD = "**Visual Thesis:** x\n**UI/CV Mechanism & Motion:** y\n**Verbatim Code/Diagram Text:** none"
 
@@ -453,6 +452,32 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertTrue(rep["deferred"])
         self.assertEqual(calls, ["local"])
 
+    def test_block_list_with_a_blank_line_between_items_is_fully_consumed(self):
+        t = "---\npending_stages:\n  - transcript\n\n  - visual_digest\ntitle: t\n---\nb\n"
+        out = VD.mark_stage_done(t, "transcript")
+        self.assertIn("pending_stages: [visual_digest]", out)
+        self.assertNotIn("  - ", out)
+        self.assertIn("title: t", out)
+
+    def test_ollama_requests_bypass_any_configured_proxy(self):
+        proxied = [h for h in VD.NO_PROXY.handlers if isinstance(h, VD.urllib.request.ProxyHandler) and h.proxies]
+        self.assertEqual(proxied, [])
+
+    def test_an_off_format_local_reply_falls_through_to_the_next_provider(self):
+        callers = {"local-ollama": lambda i, p: ("no headings at all", "m"),
+                   "anthropic": lambda i, p: (self.GOOD, "claude")}
+        text, prov, model, _ = VD.vision_call(["x.jpg"], ("local-ollama", "anthropic"), callers=callers)
+        self.assertEqual(prov, "anthropic")
+
+    def test_an_empty_template_reply_is_not_a_digest(self):
+        with self.assertRaises(RuntimeError):
+            VD.normalize_digest("**Visual Thesis:**\n**UI/CV Mechanism & Motion:**\n**Verbatim Code/Diagram Text:** none")
+
+    def test_a_transcript_heading_with_closing_hashes_is_replaced(self):
+        out = VD.upsert_h3("## Crawled content\n### Transcript ###\nold\n", "Transcript", "new")
+        self.assertEqual(out.count("### Transcript"), 1)
+        self.assertNotIn("old", out)
+
     def test_a_remote_ollama_host_is_refused_as_not_local(self):
         with mock.patch.object(VD, "OLLAMA_URL", "http://ollama.example.test:11434"):
             with self.assertRaises(RuntimeError) as cm:
@@ -513,6 +538,7 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertGreater(rep["frames"], len(slides))
 
 
+@unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL, "ffmpeg or Pillow missing")
 class RunTest(unittest.TestCase):
     def test_run_writes_digest_and_marks_stage(self):
         tmp = Path(tempfile.mkdtemp(prefix="vd-run-"))
