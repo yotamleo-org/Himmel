@@ -1,3 +1,4 @@
+// Promise: models.gpt changes the GPT default and codex-t3 pick, falls back to Astra when bogus, and never clamps a max or persistent request that Astra can take.
 import './lib/hermetic-config.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
