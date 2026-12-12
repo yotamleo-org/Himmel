@@ -423,7 +423,7 @@ base_fx() {
   local c="$TOP/fx-$1-$2" v
   if [ -d "$c" ]; then
     rm -rf "$SRH"; cp -R "$c/srh" "$SRH"; cp "$c/merges" "$SRM"; rm -f "$TOP/sr-ghfail"
-    . "$c/vars" # read-sink-ok: a fixture file this suite wrote
+    . "$c/vars"
   else
     base_fx_build "$1" "$2"
     mkdir "$c"; cp -R "$SRH" "$c/srh"; cp "$SRM" "$c/merges"

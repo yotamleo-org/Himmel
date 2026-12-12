@@ -2,7 +2,6 @@
 # shellcheck disable=SC2015,SC2016,SC2031,SC2034,SC2329
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_SIGNER 2>/dev/null || true
 
-# shellcheck source=../../lib/himmel-tmp.sh
 # shellcheck disable=SC1091
 . "$SRC/scripts/lib/himmel-tmp.sh"
 TOP="$(himmel_tmp_mkdir ci-interaction)" || { echo "FAIL: himmel_tmp_mkdir"; exit 1; }
