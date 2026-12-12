@@ -332,6 +332,17 @@ exit 0
 '
 launch_drain() {
     exec 9<&-
+    if [ -n "${INVOCATION_ID:-}" ]; then
+        local -a senv=(--setenv=DRAIN --setenv=PATH --setenv=HOME)
+        local v esc="${WRAPPER//\$/\$\$}" eroot="${root//\$/\$\$}" eanchor="${anchor//\$/\$\$}"
+        for v in $(compgen -v HIMMEL_STATE_) HIMMEL_TMP_ROOT GH_REPO JIRA_PROJECT_KEY TICKET_STATUS_STATE_DIR HIMMEL_JIRA_MIRROR; do
+            [ -z "${!v+x}" ] || senv+=("--setenv=$v")
+        done
+        if DRAIN="$DRAIN" systemd-run --user --collect --quiet --unit="himmel-state-drain-$$-${EPOCHSECONDS:-0}-$RANDOM" "${senv[@]}" bash -c "$esc" _ "$eroot" "$eanchor" "$seams_ok"</dev/null >/dev/null 2>&1; then
+            return 0
+        fi
+        echo "observe.sh: systemd-run --user failed; draining detached" >&2
+    fi
     DRAIN="$DRAIN" setsid nohup bash -c "$WRAPPER" _ "$root" "$anchor" "$seams_ok" </dev/null >/dev/null 2>&1 &  # t13b-ok: the bounded drain wrapper exits after three passes and holds drain.lock
     disown 2>/dev/null || true
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: with a routing table whose spare mark is cleared and a usage reading of spare Fable allowance, the first two design asks of six hours move to Fable and the third stays on Opus (the cap); the shipped table, its marks pending, still answers Opus.
+# evidence: with a routing table whose spare mark is cleared and a usage reading of spare Fable allowance, the first two design asks of six hours move to Fable and the third stays on Opus (the cap); the shipped table, its marks pending, still answers Opus; and a session whose calls span a login switch in the verdict ledger gets one phase-cost row per login, which the cost page's Fable-by-login builder exists to read.
 # not-shown: the bank probe (a fixture stand-in for bun answers that the Fable bank is funded, as the sandbox has no bun) and a real station usage cache
-# not-shown: the dispatch check, the launcher and the closing proof (later slices), clearing the three marks (a ruling), and the hard-call and trust-path rows
+# not-shown: the dispatch check, the launcher and the closing proof (later slices), clearing the three marks (a ruling), the hard-call and trust-path rows, the Cost page running (bun is absent in the sandbox, so the Fable-by-login builder is checked in the source and its figures by cost.test.ts), and the telemetry store's rollup of split rows
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -52,6 +52,26 @@ echo "shipped table, marks pending"
 got="$(ask "HIMMEL-$((n + 1))" "$w/shipped.jsonl" scripts/lanes/routing-table.json)"
 echo "> ask: $got"
 [ "$got" = "$opus" ] || bad="$bad [shipped-table-moved]"
+
+echo "a session that spans a login switch, phase-cost rows from the real collector"
+login_a=$(printf '%s' "fixture-login-a" | sha256sum | cut -c1-16)
+login_b=$(printf '%s' "fixture-login-b" | sha256sum | cut -c1-16)
+mkdir -p "$w/projects/slug" || fail "fixture projects folder"
+sid="44444444-4444-4444-8444-444444444444"
+{
+    printf '{"type":"custom-title","customTitle":"ACME-9990-N1-switch","sessionId":"%s"}\n' "$sid"
+    for at in 10:00:00 10:00:02 10:00:06; do
+        jq -nc --arg s "$sid" --arg ts "2026-11-04T$at.000Z" --arg id "m$at" \
+            '{type:"assistant",sessionId:$s,timestamp:$ts,requestId:("req_"+$id),message:{id:$id,model:"claude-opus-5-5",content:[{type:"text",text:"x"}],usage:{input_tokens:10,output_tokens:1,cache_read_input_tokens:100,cache_creation_input_tokens:0,cache_creation:{ephemeral_5m_input_tokens:0,ephemeral_1h_input_tokens:0}}}}'
+    done
+} >"$w/projects/slug/$sid.jsonl"
+printf '{"ts":"2026-11-04T09:00:00Z","account":"%s","seven_day":"20"}\n{"ts":"2026-11-04T10:00:04Z","account":"%s","seven_day":"1"}\n' "$login_a" "$login_b" >"$w/verdict.jsonl"
+: >"$w/cr.jsonl"
+split="$(TZ=UTC CADENCE_USAGE_LEDGER="$w/verdict.jsonl" bash scripts/usage/usage-compute.sh --projects "$w/projects" --ledger "$w/cr.jsonl" --print 2>/dev/null |
+    jq -r --arg a "$login_a" --arg b "$login_b" 'select(.kind == "phase-cost") | "\(if .account == $a then "login-A" elif .account == $b then "login-B" elif .account then "unknown" else "no-account-field" end)=\(.calls)"' | sort | tr '\n' ' ')"
+[ "$split" = "login-A=2 login-B=1 " ] || bad="$bad [no-row-per-login]"
+if grep -q 'export function buildFableByLogin' scripts/config-ui/cost.ts; then builder="cost page builder present"; else builder="no cost page builder"; bad="$bad [no-fable-by-login-builder]"; fi
+echo "> phase-cost rows: ${split:-none}, $builder"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

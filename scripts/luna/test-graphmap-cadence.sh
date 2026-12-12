@@ -1914,7 +1914,7 @@ cp "$PMSTATE/crontab" "$PMSTATE/crontab.before"
 rc=0; out=$(run_pm post-merge graph 2>&1) || rc=$?
 assert_rc "post_merge_arms_tick: post-merge graph exits 0" 0 "$rc"
 pm_line=$(grep -F "# $PM_TASK" <<< "$(pm_tab)" || echo MISSING)
-assert_contains "post_merge_arms_tick: the row fires every five minutes" "*/5 * * * * " "$pm_line"
+assert_contains "post_merge_arms_tick: the row fires every minute" "* * * * * " "$pm_line"
 assert_contains "post_merge_arms_tick: the row fires the tick runner" "post-merge-refresh.sh" "$pm_line"
 if [ -x "$PM_RUNNER" ]; then pass "post_merge_arms_tick: the runner is present and executable"; else fail "post_merge_arms_tick: runner missing" "$(ls "$PMDIR" 2>/dev/null)"; fi
 rest=$(grep -vF "# $PM_TASK" "$PMSTATE/crontab" || true)
@@ -1928,7 +1928,7 @@ assert_registry "keyword_flow_only_in_both: graph mode registers no keyword flow
 
 echo "TEST: 2.3 status lists the tick with its mode"
 out=$(run_pm status 2>&1)
-assert_contains "status_lists_tick: ARMED line with its schedule" "ARMED      $PM_TASK (cron: */5 * * * *)" "$out"
+assert_contains "status_lists_tick: ARMED line with its schedule" "ARMED      $PM_TASK (cron: * * * * *)" "$out"
 assert_contains "status_lists_tick: the mode" "mode: graph" "$out"
 
 echo "TEST: 2.3 arm and arm --force leave the tick alone"
