@@ -33,7 +33,7 @@ cr_cgroup_path() {
 cr_fg() {
   "$@" 0<&0 &
   local p=$! r
-  trap 'kill -TERM "$p" 2>/dev/null' TERM INT HUP
+  trap 'CR_TERM=1; kill -TERM "$p" 2>/dev/null' TERM INT HUP
   wait "$p"
   r=$?
   while kill -0 "$p" 2>/dev/null; do
@@ -60,9 +60,9 @@ cr_child() {
   local res="$1" unit="$2" mode="$3" adj="$4" cpath scoped=no peak="" rc
   shift 4
   [ "${1:-}" = -- ] && shift
-  printf 'started=1\n' > "$res"
   cpath="$(cr_cgroup_path)" || cpath=""
   [ "${cpath##*/}" = "$unit" ] && scoped=yes
+  printf 'started=1\nscoped=%s\n' "$scoped" > "$res"
   if [ "$scoped" = yes ] && [ "$mode" = enforce ]; then
     printf '%s' "$adj" > "$CR_OOM_ADJ" 2>/dev/null || :
   fi
@@ -154,7 +154,7 @@ cr_run() {
   fi
 
   if [ "$usermgr" = yes ]; then
-    opts=(--unit "$CR_UNIT" --slice himmel-batch.slice --collect inactive --prop "TimeoutStopSec t $tso")
+    opts=(--unit "$CR_UNIT" --slice himmel-batch.slice --collect inactive --prop "TimeoutStopUSec t $tso")
     if [ "$mode" = enforce ]; then
       opts+=(--prop "MemoryHigh t $mh" --prop "MemoryMax t $mx" --prop "MemorySwapMax t $ms" --prop "OOMPolicy s $oom")
     fi
@@ -190,6 +190,7 @@ cr_run() {
   rm -f "$res"
 
   if [ "$started" != yes ]; then
+    [ "${CR_TERM:-}" != 1 ] || exit 143
     CR_BOUND=false
     cr_warn "the scope did not start the command - running unscoped"
     cr_row unscoped false "the scope did not start the command"
