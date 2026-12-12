@@ -326,8 +326,43 @@ reset; row N101 'thread:a%3Ab'; row N102 b2; row N103 pending; build
 ( unset THREAD_SLOTS_LIST; STUB_ARGS="$T/args" STUB_HOST=new T3_SEND_BIN="$T/bin/t3stub" bash "$SUT" --bucket "$B" ) > "$T/out" 2>"$T/err"; RC=$?
 eq "TS-census rc" 0 "$RC"
 case "$(cat "$T/args")" in *"--unsettled --include-subagents --also b2,thread:a%3Ab"*) ok "TS-census asks for unsettled, subagents and the bound ids" ;; *) bad "TS-census args: $(cat "$T/args")" ;; esac
-( unset THREAD_SLOTS_LIST; STUB_ARGS="$T/args" STUB_HOST=old T3_SEND_BIN="$T/bin/t3stub" bash "$SUT" --bucket "$B" ) > "$T/out" 2>"$T/err"; RC=$?
-eq "TS-census an older host is unreadable" "unreadable no-census 2" "$(cat "$T/out") $RC"
+old_host() { ( unset THREAD_SLOTS_LIST; STUB_ARGS="$T/args" STUB_HOST=old T3_USERDATA="$1" T3_SEND_BIN="$T/bin/t3stub" bash "$SUT" --bucket "$B" ) > "$T/out" 2>"$T/err"; RC=$?; }
+old_host "$T/nodb"
+eq "TS-census an older host with no database is unreadable" "unreadable no-census 2" "$(cat "$T/out") $RC"
+
+PRIMARY_DIR="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)"; PRIMARY_DIR="${PRIMARY_DIR%/*}"
+mkdir -p "$T/ud"
+python3 -I -c '
+import json, sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.executescript("""
+CREATE TABLE projection_projects (project_id TEXT, workspace_root TEXT, deleted_at TEXT);
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, project_id TEXT, title TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, thread_id TEXT, ordinal INTEGER, status TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT, thread_id TEXT, run_id TEXT, type TEXT, status TEXT, payload_json TEXT);
+""")
+c.execute("INSERT INTO projection_projects VALUES (?, ?, NULL)", ("p", sys.argv[2]))
+when = "2026-12-12T00:00:00.000Z"
+def thread(tid, title, status, settled=False, sub=None):
+    payload = {"settledOverride": "settled" if settled else None, "lineage": {"parentThreadId": sub, "relationshipToParent": "subagent" if sub else None}}
+    c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,NULL,NULL,?)", (tid, "p", title, when, when, json.dumps(payload)))
+    c.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,0,?,?)", ("r-" + tid, tid, status, "{}"))
+thread("parent", "ACME-1 parent", "completed")
+thread("kid", "helper", "running", sub="parent")
+thread("done", "ACME-2 done", "completed", settled=True)
+thread("stray", "ACME-3 settled stray", "completed", settled=True)
+c.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?)", ("i", "parent", "r-parent", "subagent", "running", json.dumps({"childThreadId": "kid", "origin": "app_owned", "subagentId": "s"})))
+c.commit()
+' "$T/ud/statev2.sqlite" "$PRIMARY_DIR"
+reset; row N101 'done'; row N102 -; build
+old_host "$T/ud"
+eq "TS-census-db rc" 0 "$RC"
+eq "TS-census-db a settled bound row is free" free "$(cls 'done')"
+eq "TS-census-db the running delegate and its parent are unbound" "unbound,unbound" "$(cls kid),$(cls parent)"
+eq "TS-census-db a settled unbound thread is not counted" "" "$(cls stray)"
+eq "TS-census-db an unbound reservation stays occupied" "unbound-row" "$(awk -F'\t' '$4 == "-" { print $6 }' "$T/out")"
+eq "TS-census-db total" "slots t3=3 pending=0 ciwait=0 held=0 idle=0" "$(total)"
 
 echo "thread-slots: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -15,7 +15,7 @@
 # running/starting/active = running, anything else (idle, completed, interrupted, cancelled) = waiting on a reply.
 # Never settles, sends to or starts a thread: it only runs `thread list` and `thread show`.
 # rc 0 printed; rc 2 the thread list could not be read (the CLI is missing or failed, or it printed no JSON array) or a bad argument;
-# rc 3 (--no-procs, --census) the T3 CLI is not installed; rc 4: no census flags (--census: unsettled + subagents + --also).
+# rc 3 (--no-procs, --census) the T3 CLI is not installed; rc 4: no census flags and no readable statev2.sqlite to answer from (read-only).
 # A `thread show` that takes longer than T3_LIST_SHOW_TIMEOUT seconds (default 5) drops only that thread's worktree path.
 # A process is attributed to a thread by its cwd matching exactly one thread's worktree, else by a provider registry record
 # whose process entry names the thread (processes[].threadId), which also covers that process's descendants.
@@ -62,7 +62,9 @@ if [ "$CENSUS" = 1 ]; then
     LIST="$(list_threads --unsettled --include-subagents ${ALSO:+--also "$ALSO"})"; rc=$?
     case "$rc:$LIST" in
         0:*) ;;
-        *"Unrecognized flag: --unsettled"*|*"Unrecognized flag: --include-subagents"*|*"Unrecognized flag: --also"*) die 4 "this T3 CLI has no census flags" ;;
+        *"Unrecognized flag: --unsettled"*|*"Unrecognized flag: --include-subagents"*|*"Unrecognized flag: --also"*)
+            LIST="$(python3 -I "$HERE/thread-list-census-sqlite.py" "$USERDATA/statev2.sqlite" "$PROJECT" "$ALSO" 2>&1)" \
+                || die 4 "this T3 CLI has no census flags and the database fallback failed: $LIST" ;;
         *) die 2 "thread list failed: $LIST" ;;
     esac
 else
