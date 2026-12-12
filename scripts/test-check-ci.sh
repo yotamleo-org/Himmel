@@ -1301,7 +1301,7 @@ silent_threads() {
     for spec in "$@"; do
         IFS='|' read -r id path line logins <<<"$spec"
         nodes=$(jq -c --arg id "$id" --arg path "$path" --argjson line "$line" --arg logins "$logins" \
-            '($logins | split(",") | map({author:{login:.}})) as $c
+            '($logins | split(",") | map(if . == "-" then {author:null} elif endswith(":Bot") then {author:{__typename:"Bot",login:.[:-4]}} else {author:{login:.}} end)) as $c
              | . + [{id:$id,isResolved:true,path:$path,line:$line,originalLine:$line,comments:{nodes:[$c[0]]},lastComments:{nodes:$c}}]' <<<"$nodes")
     done
     jq -n --argjson n "$nodes" '{data:{repository:{pullRequest:{reviewThreads:{pageInfo:{hasNextPage:false,endCursor:null},nodes:$n}}}}}' > "$f"
@@ -1319,6 +1319,12 @@ assert_rc 9 "SR2 threads-only refuses the same thread"
 silent_threads "PRRT_chatter|src/b.sh|20|coderabbitai,github-actions[bot]"
 run register-then-green
 assert_rc 9 "SR3 a bot-only reply is not a reply"
+silent_threads "PRRT_ghost|src/g.sh|70|coderabbitai,-"
+run register-then-green
+assert_rc 9 "SR3b a reply from a deleted account is not a reply"
+silent_threads "PRRT_app|src/h.sh|80|coderabbitai,some-app:Bot"
+run register-then-green
+assert_rc 9 "SR3c a typed-Bot reply whose login has no [bot] suffix is not a reply"
 silent_threads "PRRT_replied|src/c.sh|30|coderabbitai,dev" "PRRT_human|src/d.sh|40|dev"
 run register-then-green
 assert_rc 0 "SR4 control: a replied CodeRabbit thread and a human thread pass"
@@ -3355,5 +3361,5 @@ assert_rc 0 "CRT12e an honest escalation (raised sug, signed amend to imp, then 
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 339 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 339"; exit 1; fi
+if [ "$COUNT" -ne 341 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 341"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

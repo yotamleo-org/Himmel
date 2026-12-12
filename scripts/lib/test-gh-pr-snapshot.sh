@@ -175,7 +175,7 @@ check 'author fields: query selects author type, login and node id' "$(grep -c '
 check 'author fields: projected' "$(printf '%s' "$out" | jq -c '.[0] | [.author, .authorIsBot, .authorId, .isCrossRepository]' 2>/dev/null)" '["Goomal",false,"U_kgDOBieNbw",true]'
 check 'author fields: thread resolver projected' "$(printf '%s' "$out" | jq -c '.[0].reviewThreads.nodes[0].resolvedBy' 2>/dev/null)" '{"login":"yotamleo"}'
 check 'thread fields: id, path, line and both comment reads projected' "$(printf '%s' "$out" | jq -c '.[0].reviewThreads.nodes[0] | [.id, .path, .line, .comments.nodes[0].author.login, .lastComments.nodes[0].author.login]' 2>/dev/null)" '["PRRT_a","a.sh",3,"coderabbitai","coderabbitai"]'
-check 'thread fields: query selects id, the first comment and the last five' "$(grep -c 'nodes{id isResolved resolvedBy{login} path line originalLine comments(first:1){nodes{author{login}}} lastComments:comments(last:5){nodes{author{login}}}}' "$GH_LOG")" 1
+check 'thread fields: query selects id, the first comment and the last five' "$(grep -c 'nodes{id isResolved resolvedBy{login} path line originalLine comments(first:1){nodes{author{login}}} lastComments:comments(last:5){nodes{author{__typename login}}}}' "$GH_LOG")" 1
 fixture "$NEW"
 jq 'del(.data.repository.p77.reviewThreads.nodes[0].lastComments)' "$REPLY_FILE" > "$W/bad"; mv "$W/bad" "$REPLY_FILE"
 rc=0; out=$(bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77) || rc=$?

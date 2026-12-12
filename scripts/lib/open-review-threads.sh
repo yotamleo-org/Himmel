@@ -11,14 +11,14 @@
 #   page, or more than 50 pages).
 #   <owner>/<repo> may be gh's literal '{owner}' / '{repo}' placeholders, which gh
 #   fills from the current directory's repo.
-RT_SILENT_JQ='(.isResolved and ((.comments.nodes[0].author.login // "") | startswith("coderabbitai")) and (((.lastComments.nodes // []) | map(.author.login // "") | map(select((startswith("coderabbitai") or endswith("[bot]")) | not)) | length) == 0))'
+RT_SILENT_JQ='(.isResolved and ((.comments.nodes[0].author.login // "") | startswith("coderabbitai")) and (((.lastComments.nodes // []) | map(select((.author.__typename // "") != "Bot" and ((.author.login // "") | length > 0 and ((startswith("coderabbitai") or endswith("[bot]")) | not)))) | length) == 0))'
 
 open_review_threads() {
     _rt_scan '(.isResolved | not)' '"  \(.path // "?"):\(.line // .originalLine // "?") by \(.comments.nodes[0].author.login // "?") at \(.comments.nodes[0].createdAt // "?")"' "" "$@"
 }
 
 silent_resolved_threads() {
-    _rt_scan "$RT_SILENT_JQ" '"  \(.path // "?"):\(.line // .originalLine // "?") thread \(.id)"' ' id lastComments:comments(last:5){nodes{author{login}}}' "$@"
+    _rt_scan "$RT_SILENT_JQ" '"  \(.path // "?"):\(.line // .originalLine // "?") thread \(.id)"' ' id lastComments:comments(last:5){nodes{author{__typename login}}}' "$@"
 }
 
 _rt_scan() {

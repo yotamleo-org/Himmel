@@ -122,7 +122,7 @@ QUERY='query($owner:String!,$name:String!,$num:Int!,$after:String){
   reviewThreads(first:100,after:$after){ pageInfo{hasNextPage endCursor}
    nodes{ id isResolved isOutdated path line originalLine resolvedBy{login}
     comments(first:1){nodes{author{login} body createdAt originalCommit{oid}}}
-    lastComments:comments(last:5){nodes{author{login} body}} } } } } }'
+    lastComments:comments(last:5){nodes{author{__typename login} body}} } } } } }'
 
 # shellcheck disable=SC2016  # jq program, not shell
 SHAPE='.data.repository.pullRequest as $p
@@ -132,7 +132,7 @@ SHAPE='.data.repository.pullRequest as $p
       | {id,isResolved,path,line:(.line//.originalLine),resolvedBy:(.resolvedBy.login),
          author:.comments.nodes[0].author.login,createdAt:.comments.nodes[0].createdAt,
          oid:.comments.nodes[0].originalCommit.oid,body:.comments.nodes[0].body,
-         replies:[(.lastComments.nodes // [])[] | {login:(.author.login // ""),body}]}]}'
+         replies:[(.lastComments.nodes // [])[] | {login:(.author.login // ""),bot:((.author.__typename // "") == "Bot"),body}]}]}'
 
 _fetch_pr() {
   local num="$1" out="$2" after="" resp err page tries rem rst
@@ -258,8 +258,8 @@ for (const t of pr.threads) {
     else if (sc.status !== 0) { process.stderr.write("cr-thread-recorder: suggestion-check for " + id + " exited " + sc.status + ": " + String(sc.stderr || "").trim() + "\n"); process.exit(12); }
   }
   else {
-    const humanReplies = (t.replies || []).filter(r => !/^coderabbitai/.test(r.login) && !/\[bot\]$/.test(r.login));
-    const followup = humanReplies.map(r => /^Follow-up: ([A-Z][A-Z0-9]*-[0-9]+)\.?$/.exec(String(r.body || "").trim())).find(Boolean);
+    const humanReplies = (t.replies || []).filter(r => !r.bot && r.login && !/^coderabbitai/.test(r.login) && !/\[bot\]$/.test(r.login));
+    const followup = humanReplies.map(r => /^Follow-up: ([A-Z][A-Z0-9]*-[0-9]+)\.?$/.exec(String(r.body || "").trim())).filter(Boolean).pop();
     if (!humanReplies.length) { verdict = "unaddressed"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no reply and no later commit (silent resolve)"; }
     else if (followup) { verdict = "deferred"; deferredTo = followup[1]; reason = "thread resolved with a follow-up reply naming " + deferredTo; }
     else { verdict = "disproved"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no later commit"; reasonCode = "dismissed-unverified"; }

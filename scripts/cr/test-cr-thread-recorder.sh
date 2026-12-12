@@ -54,6 +54,9 @@ thread() {
         body:(if $body != "" then $body else "_⚠️ Potential issue_ | _🟠 Major_\n\n**"+$title+"**\n\nbecause reasons." end)} as $root
      | (if $reply == "none" then []
         elif ($reply | startswith("followup:")) then [{author:{login:"dev"},body:("Follow-up: " + ($reply | ltrimstr("followup:")) + ".")}]
+        elif $reply == "ghost" then [{author:null,body:"Rejected: gone."}]
+        elif $reply == "appbot" then [{author:{__typename:"Bot",login:"some-app"},body:"Follow-up: ACME-1."}]
+        elif $reply == "refollow" then [{author:{login:"dev"},body:"Follow-up: ACME-9."},{author:{login:"dev"},body:"Follow-up: ACME-10."}]
         elif $reply == "botchat" then [{author:{login:"coderabbitai"},body:"Noted."},{author:{login:"github-actions[bot]"},body:"ok"}]
         else [{author:{login:"dev"},body:"Rejected: not needed."}] end) as $rep
      | {id:$id,isResolved:$res,isOutdated:false,path:"a.sh",line:$line,originalLine:$line,
@@ -128,13 +131,19 @@ S_BOT="$(thread S2 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222
 S_FOLLOW="$(thread S3 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222222222 30 coderabbitai 'Backlogged' '' followup:ACME-9)"
 S_REJECT="$(thread S4 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222222222 40 coderabbitai 'Rejected with reason')"
 S_LATE="$(thread S5 true  2026-10-20T08:00:00Z 2222222222222222222222222222222222222222 50 coderabbitai 'Silent but fixed later' '' none)"
-mkpr 90 feat/x90 MERGED 4000 "$FAR" "$S_NONE" "$S_BOT" "$S_FOLLOW" "$S_REJECT" "$S_LATE"
+S_GHOST="$(thread S6 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222222222 60 coderabbitai 'Deleted replier' '' ghost)"
+S_APP="$(thread S7 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222222222 70 coderabbitai 'App replier' '' appbot)"
+S_REFOLLOW="$(thread S8 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222222222 80 coderabbitai 'Corrected follow-up' '' refollow)"
+mkpr 90 feat/x90 MERGED 4000 "$FAR" "$S_NONE" "$S_BOT" "$S_FOLLOW" "$S_REJECT" "$S_LATE" "$S_GHOST" "$S_APP" "$S_REFOLLOW"
 bash "$SUT" 90 >/dev/null 2>&1
 check "90: a silent resolve with no later commit is unaddressed, never disproved" "$(verdict_of 90 S1)" "unaddressed"
 check "90: the silent row says it was a silent resolve" "$(grep '"thread_id":"90:S1"' "$LEDGER" | jq -r '.reason')" "thread resolved by dev with no reply and no later commit (silent resolve)"
 check "90: the silent row carries no dismissed-unverified reason code" "$(grep '"thread_id":"90:S1"' "$LEDGER" | jq -r '.reason_code // "none"')" "none"
 check "90: bot-only chatter is not a reply" "$(verdict_of 90 S2)" "unaddressed"
 check "90: a follow-up reply is deferred to its ticket" "$(grep '"thread_id":"90:S3"' "$LEDGER" | jq -r '[.verdict,.deferred_to]|join(" ")')" "deferred ACME-9"
+check "90: a reply from a deleted account is not a reply" "$(verdict_of 90 S6)" "unaddressed"
+check "90: a typed-Bot reply is not a reply" "$(verdict_of 90 S7)" "unaddressed"
+check "90: a corrected follow-up records the newest ticket" "$(grep '"thread_id":"90:S8"' "$LEDGER" | jq -r '[.verdict,.deferred_to]|join(" ")')" "deferred ACME-10"
 check "90 control: a rejected reply keeps disproved" "$(grep '"thread_id":"90:S4"' "$LEDGER" | jq -r '[.verdict,.reason_code]|join(" ")')" "disproved dismissed-unverified"
 check "90 control: a silent resolve after a later commit stays fixed" "$(verdict_of 90 S5)" "fixed"
 

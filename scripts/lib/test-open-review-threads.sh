@@ -72,13 +72,17 @@ sil_node() {
     printf '{"id":"%s","isResolved":%s,"path":"%s","line":%s,"originalLine":%s,"comments":{"nodes":[{"author":{"login":"%s"},"createdAt":"2026-12-11T00:00:00Z"}]},"lastComments":{"nodes":[%s]}}' "$@"
 }
 auth() { printf '{"author":{"login":"%s"}}' "$1"; }
-printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":"s"},"nodes":[%s,%s,%s,%s,%s,%s]}}}}}' \
+bot_auth() { printf '{"author":{"__typename":"Bot","login":"%s"}}' "$1"; }
+ghost_auth() { printf '{"author":null}'; }
+printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":"s"},"nodes":[%s,%s,%s,%s,%s,%s,%s,%s]}}}}}' \
     "$(sil_node PRRT_silent true src/a.sh 10 10 coderabbitai "$(auth coderabbitai)")" \
     "$(sil_node PRRT_replied true src/b.sh 20 20 coderabbitai "$(auth coderabbitai),$(auth dev)")" \
     "$(sil_node PRRT_botchat true src/c.sh 30 30 coderabbitai "$(auth coderabbitai),$(auth coderabbitai),$(auth 'github-actions[bot]')")" \
     "$(sil_node PRRT_open false src/d.sh 40 40 coderabbitai "$(auth coderabbitai)")" \
     "$(sil_node PRRT_human true src/e.sh 50 50 dev "$(auth dev)")" \
-    "$(sil_node PRRT_oldline true src/f.sh null 60 coderabbitai[bot] "$(auth 'coderabbitai[bot]')")" > "$tmp/silent.json"
+    "$(sil_node PRRT_oldline true src/f.sh null 60 coderabbitai[bot] "$(auth 'coderabbitai[bot]')")" \
+    "$(sil_node PRRT_ghost true src/g.sh 70 70 coderabbitai "$(auth coderabbitai),$(ghost_auth)")" \
+    "$(sil_node PRRT_app true src/h.sh 80 80 coderabbitai "$(auth coderabbitai),$(bot_auth some-app)")" > "$tmp/silent.json"
 cat > "$tmp/gh-silent" <<'STUB'
 #!/usr/bin/env bash
 q=""; prev=""
@@ -89,7 +93,9 @@ chmod +x "$tmp/gh-silent"
 
 rc=0; out=$(silent_resolved_threads octo demo 7350 "$tmp/gh-silent") || rc=$?
 check "silent read is rc 0" "$rc" 0
-check "silent count is 3: resolved CR threads with no non-bot reply" "${out%%$'\n'*}" 3
+check "silent count is 5: resolved CR threads with no non-bot reply" "${out%%$'\n'*}" 5
+contains "a reply from a deleted account is not an identifiable reply" "$out" "src/g.sh:70 thread PRRT_ghost"
+contains "a Bot actor whose login has no [bot] suffix is not a reply" "$out" "src/h.sh:80 thread PRRT_app"
 contains "a zero-reply resolved CR thread is named with path, line and id" "$out" "src/a.sh:10 thread PRRT_silent"
 contains "bot-only chatter is not a reply" "$out" "src/c.sh:30 thread PRRT_botchat"
 contains "a [bot] CR login with a null line reads originalLine" "$out" "src/f.sh:60 thread PRRT_oldline"

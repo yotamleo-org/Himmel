@@ -392,7 +392,7 @@ contains "unresolved-threads: check 3b is unaffected" "$out" "[PASS] 3b."
 
 cr_thread() {
     jq -cn --arg id "$1" --arg path "$2" --argjson line "$3" --arg logins "$4" '
-        ($logins | split(",") | map({author:{login:.}})) as $c
+        ($logins | split(",") | map(if . == "-" then {author:null} elif endswith(":Bot") then {author:{__typename:"Bot",login:.[:-4]}} else {author:{login:.}} end)) as $c
         | {id:$id,isResolved:true,resolvedBy:{login:"dev"},path:$path,line:$line,originalLine:$line,
            comments:{nodes:[$c[0]]},lastComments:{nodes:$c}}'
 }
@@ -410,6 +410,13 @@ STUB_THREADS_JSON="[$(cr_thread PRRT_chatter src/b.sh 20 coderabbitai,coderabbit
 rc=0; out="$(run)" || rc=$?
 check "silent-resolved: bot-only chatter is not a reply: exit 1" "$rc" "1"
 contains "silent-resolved: bot-only chatter names the thread" "$out" "src/b.sh:20 thread PRRT_chatter"
+
+reset_stubs
+STUB_THREADS_JSON="[$(cr_thread PRRT_ghost src/g.sh 70 coderabbitai,-),$(cr_thread PRRT_app src/h.sh 80 coderabbitai,some-app:Bot)]"
+rc=0; out="$(run)" || rc=$?
+check "silent-resolved: a deleted-account reply and a typed-Bot reply are not replies: exit 1" "$rc" "1"
+contains "silent-resolved: the deleted-account thread is named" "$out" "src/g.sh:70 thread PRRT_ghost"
+contains "silent-resolved: the typed-Bot thread is named" "$out" "src/h.sh:80 thread PRRT_app"
 
 reset_stubs
 STUB_THREADS_JSON="[$(cr_thread PRRT_replied src/c.sh 30 coderabbitai,dev),$(cr_thread PRRT_human src/d.sh 40 dev)]"
