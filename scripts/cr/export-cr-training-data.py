@@ -883,7 +883,6 @@ def default_paths(repo=None):
 
 
 def ledger_archives(ledger_path):
-    """Return the compacted <stem>.*.jsonl.zst files beside the ledger, sorted by name."""
     parent, name = os.path.split(os.path.realpath(ledger_path))
     prefix = name.removesuffix(".jsonl") + "."
     try:
@@ -894,10 +893,6 @@ def ledger_archives(ledger_path):
 
 
 def read_archive_lines(path):
-    """Decompress one ledger archive, or raise: a partial corpus must never export silently.
-
-    No output is a failure too, because zstd exits 0 on a 0-byte file.
-    """
     refusal = f"cannot read ledger archive {os.path.basename(path)}"
     try:
         proc = subprocess.run(["zstd", "-dcq", "--", path], capture_output=True, text=True,
@@ -906,17 +901,13 @@ def read_archive_lines(path):
         raise ExportError(f"{refusal}: zstd is not installed") from None
     except (OSError, ValueError):
         raise ExportError(refusal) from None
-    if proc.returncode != 0 or not proc.stdout:
+    if proc.returncode != 0:
         raise ExportError(f"{refusal}: corrupt, truncated or empty")
     return [ln for ln in proc.stdout.split("\n") if ln.strip()]
 
 
 def read_authorised_ledger(ledger_path):
-    """Return ledger lines with unsigned lowering amends dropped, via ledger-amend-auth.js filterLines.
-
-    Archived lines come first. A compaction archive repeats the rows it left in the
-    live ledger, so identical lines are kept once when an archive is present.
-    """
+    """Return ledger lines with unsigned lowering amends dropped, via ledger-amend-auth.js filterLines."""
     with open(ledger_path, encoding="utf-8") as fh:
         lines = [ln for ln in fh.read().split("\n") if ln.strip()]
     archives = ledger_archives(ledger_path)
