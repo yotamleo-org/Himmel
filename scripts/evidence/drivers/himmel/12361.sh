@@ -15,17 +15,23 @@ for f in "$a" "$b"; do
 done
 
 echo "1. the key rows for the pair"
-rows="$(jq -r '.cases | to_entries[] | select(.value.pair == "doc-a") | "\(.key) \(.value.kind) defects \(.value.defects | length)"' "$rp/key/seeds.json")"
+rows="$(jq -r '.cases | to_entries | map(select(.value.pair == "doc-a")) | sort_by(.key)[] | "\(.key) \(.value.kind) defects: \([.value.defects[].class] | join(",") | if . == "" then "none" else . end)"' "$rp/key/seeds.json")" || {
+    echo "EVIDENCE-CLAIM fails: the key is unreadable"
+    exit 1
+}
 echo "$rows"
 
 echo "2. the lines that differ between the two fixtures"
-changed="$(diff "$b" "$a" | grep -c '^>')"
-old="$(diff "$b" "$a" | grep '^<' | grep -o '20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]')"
-new="$(diff "$b" "$a" | grep '^>' | grep -o '20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]')"
-echo "   $changed changed line: clean $old, seeded $new"
+delta="$(diff "$b" "$a")"
+size="$(printf '%s\n' "$delta" | grep -c '')"
+old="$(printf '%s\n' "$delta" | sed -n 's/^< //p')"
+new="$(printf '%s\n' "$delta" | sed -n 's/^> //p')"
+echo "   diff is $size lines; a one-line change is 4"
 
-if [ "$rows" = $'case-25 seeded defects 1\ncase-26 clean defects 0' ] &&
-    [ "$changed" = 1 ] && [ "$old" = 2025-11-25 ] && [ "$new" = 2026-07-28 ]; then
+if [ "$rows" = $'case-25 seeded defects: cross-file\ncase-26 clean defects: none' ] &&
+    [ "$size" = 4 ] && [[ $old == "+| \`himmel-bus\` |"* ]] && [[ $old == *2025-11-25* ]] &&
+    [ "$new" = "${old/2025-11-25/2026-07-28}" ]; then
+    echo "   the himmel-bus row changes only its revision: clean 2025-11-25, seeded 2026-07-28"
     echo "EVIDENCE-CLAIM holds"
     exit 0
 fi
