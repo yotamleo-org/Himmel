@@ -91,6 +91,7 @@ check_trust() {
         cd "$FX" || exit 2
         # shellcheck source=scripts/lib/go-gate.sh
         . "$GO_GATE"
+        # shellcheck disable=SC2031
         go_trust_verdict "$HANDOVER_DIR" "$1" "$2" "$REPO" "$3" ""
     )
 }
@@ -119,6 +120,7 @@ wv() {
 }
 written() {
     local found
+    # shellcheck disable=SC2031
     found="$(find "$HANDOVER_DIR" -path "*/verdicts/$1/*.md" 2>&1)" || { echo SCAN-FAILED; return; }
     printf '%s\n' "$found" | head -n 1
 }
