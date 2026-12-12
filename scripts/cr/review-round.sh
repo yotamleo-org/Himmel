@@ -873,7 +873,7 @@ let lines = [];
 try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
 const rows = [];
 for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
-  try { const o = JSON.parse(line); if (o && o.branch === e.BRANCH) rows.push(o); } catch {}
+  try { const o = JSON.parse(line); if (o && (o.branch === e.BRANCH || (o.kind === "amend" && !o.branch))) rows.push(o); } catch {}
 }
 const critic = (m) => m !== "claude" && m !== "claude-floor" && m !== "codex-adv";
 const lc = (h) => String(h || "").toLowerCase();
@@ -881,8 +881,8 @@ const reviewed = rows.filter((o) => o.kind === "avail" && o.status === "ok" && c
 const reviewedAt = (h) => { h = lc(h); return h.length >= 7 ? reviewed.find((r) => r.startsWith(h) || h.startsWith(r)) : undefined; };
 const keyOf = (o, head) => [lc(head), String(o.finding_id), o.artifact || "diff", o.perspective || "off"].join("\u001f");
 const sets = new Map();
-for (const o of rows) {
-  if (o.kind !== "amend" || !o.set || typeof o.set !== "object") continue;
+const amends = rows.filter((o) => o.kind === "amend" && o.set && typeof o.set === "object");
+for (const o of amends.filter((a) => !a.branch).concat(amends.filter((a) => a.branch))) {
   const k = keyOf(o, o.target_head);
   sets.set(k, Object.assign({}, sets.get(k) || {}, o.set));
 }
@@ -2864,7 +2864,9 @@ if [ "$verb" = "start" ]; then
             printf '%s carried %s\n' "$round" "$start_r"
             exit 0
         fi
-        read -r rs_key rs_heads <<< "$start_repeat"
+        rs_line="${start_repeat%%$'\n'*}"
+        rs_key="${rs_line% *}"
+        rs_heads="${rs_line##* }"
         IFS=, read -r -a rs_list <<< "$rs_heads"
         rs_shown=""
         for rs_h in "${rs_list[@]}"; do rs_shown="$rs_shown${rs_shown:+ }${rs_h:0:12}"; done

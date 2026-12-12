@@ -221,6 +221,23 @@ state 2 "$h3"
 start "$h4"
 assert_eq "$rc" 0 "RS7 a signed pre_existing row does not count (err: $err)"
 
+mkbranch rsspace
+flag "$h1" c-1 imp "docs/User Guide.md"; flag "$h2" c-2 imp "docs/User Guide.md"; flag "$h3" c-3 imp "docs/User Guide.md"
+state 2 "$h3"
+start "$h4"
+assert_eq "$rc" 10 "RS14 a path with a space stops"
+assert_has "$err" "file:docs/User Guide.md was flagged at 3 reviewed heads" "RS14 names the whole path and the head count (err: $err)"
+assert_has "$(grep "\"branch\":\"$gb\"" "$ledger" | grep '"kind":"loop-stop"')" '"key":"file:docs/User Guide.md"' "RS14 records the whole path as the key"
+
+mkbranch rsbare
+flag3
+printf '{"kind":"amend","ts":"2020-01-01T00:00:00Z","target_head":"%s","finding_id":"c-1","artifact":"diff","perspective":"off","set":{"pre_existing":true},"reason":"legacy branchless amend"}\n' "$h1" >> "$ledger"
+state 2 "$h3"
+mkdir -p "$tmp/nokey-home"
+HOME="$tmp/nokey-home" start "$h4"
+assert_eq "$rc" 0 "RS15 a legacy branchless pre_existing amend counts out its row (err: $err)"
+export HOME="$tmp/home"
+
 classed() {
     mkbranch "$1"
     flag "$h1" c-1 imp lib/x.sh; flag "$h2" c-2 imp lib/y.sh; flag "$h3" c-3 imp lib/z.sh
