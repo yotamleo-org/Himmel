@@ -208,6 +208,7 @@ class EgressTest(unittest.TestCase):
             self.assertEqual(VD.call_ollama([str(img)], "p")[1], "small")
         self.assertEqual(asked, ["big"] * VD.OLLAMA_EMPTY_RETRIES + ["small"])
 
+    @mock.patch.dict(os.environ, {"HIMMEL_BILLED_OK": "1"})
     def test_claude_fallback_runs_the_usage_preflight_first(self):
         calls = []
 
@@ -223,6 +224,7 @@ class EgressTest(unittest.TestCase):
         self.assertIn("SKIPPED-BANK", str(ctx.exception))
         self.assertEqual([c[0] for c in calls], ["bash"])
 
+    @mock.patch.dict(os.environ, {"HIMMEL_BILLED_OK": "1"})
     def test_claude_fallback_after_proceed_is_json_with_an_explicit_permission_mode(self):
         calls = []
 
@@ -240,6 +242,14 @@ class EgressTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--output-format") + 1], "json")
         self.assertEqual(cmd[cmd.index("--permission-mode") + 1], "dontAsk")
         self.assertNotIn("bypassPermissions", cmd)
+
+    @mock.patch.dict(os.environ, {"HIMMEL_BILLED_OK": ""})
+    def test_billed_fallbacks_refuse_without_the_opt_in(self):
+        with mock.patch.object(VD.subprocess, "run") as run:
+            for call in (VD.call_claude, VD.call_codex):
+                with self.assertRaisesRegex(RuntimeError, "HIMMEL_BILLED_OK"):
+                    call(["a.jpg"], "p")
+        run.assert_not_called()
 
     def test_missing_matrix_allows_only_local(self):
         old = os.environ.get("HIMMEL_EGRESS_MATRIX")

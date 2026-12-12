@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# billed-opt-in: HIMMEL_BILLED_OK
 import argparse
 import base64
 import contextlib
@@ -166,7 +167,13 @@ def _repo_script(rel):
     return None
 
 
+def _require_billed():
+    if os.environ.get("HIMMEL_BILLED_OK") != "1":
+        raise RuntimeError("not_opted_in: set HIMMEL_BILLED_OK=1 to allow the billed fallback")
+
+
 def call_claude(images, prompt):
+    _require_billed()
     pre = _repo_script("scripts/lib/usage-preflight.sh")
     if pre is None:
         raise RuntimeError("usage_preflight_missing")
@@ -190,6 +197,7 @@ def call_claude(images, prompt):
 
 
 def call_codex(images, prompt):
+    _require_billed()
     cmd = ["codex", "exec", "--skip-git-repo-check", "-s", "read-only"]
     for i in images:
         cmd += ["-i", str(i)]
@@ -491,7 +499,7 @@ def main(argv=None):
     ap.add_argument("--carousel", action="store_true")
     ap.add_argument("--providers", help="comma list; default local-ollama only")
     ap.add_argument("--allow-fallback", action="store_true",
-                    help="interactive only: also try Claude (preflighted) and Codex when local fails")
+                    help="interactive only: also try Claude (preflighted) and Codex when local fails; needs HIMMEL_BILLED_OK=1")
     ap.add_argument("--work-dir", type=Path)
     a = ap.parse_args(argv)
     try:
