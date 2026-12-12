@@ -31,13 +31,13 @@ echo "claudex exit code: $rc"
 
 echo "the docs sweep"
 grep -Fq 'disable --now cli-proxy-api.service' docs/setup/new-machine.md || fail "new-machine.md has no cli-proxy-api teardown note"
-echo "new-machine.md: cli-proxy-api teardown note present"
+echo "setup page: the proxy teardown note is present"
 for page in docs/internals/lane-calibration.md docs/configuration.md docs/architecture.md; do
     grep -Fq 'scripts/claude-codex' "$page"
     rc=$?
     [ "$rc" -ne 2 ] || fail "$page could not be read"
     [ "$rc" -ne 0 ] || fail "$page still names scripts/claude-codex"
-    echo "$page: names no scripts/claude-codex"
+    echo "page ${page##*/} names no launcher path"
 done
 echo "EVIDENCE-CLAIM holds"
 exit 0
