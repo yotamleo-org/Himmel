@@ -337,9 +337,9 @@ cp "$SCRIPT_DIR/../chokepoints.json" "$FAKE/chokepoints.json"
 for lib in chief-context py-armor handover-path telemetry macos-app-resolve chokepoint-seam-guard claude-version prim fleet-launch prompt-target current-models; do
     cp "$SCRIPT_DIR/../lib/$lib.sh" "$FAKE/lib/$lib.sh"
 done
-cp "$SCRIPT_DIR/../lib/is-main.mjs" "$FAKE/lib/"
+cp "$SCRIPT_DIR/../lib/is-main.mjs" "$SCRIPT_DIR/../lib/supported-models.cjs" "$FAKE/lib/"
 mkdir -p "$TMP/scripts/models"
-cp "$SCRIPT_DIR/../models/prompt-targets.json" "$TMP/scripts/models/prompt-targets.json"
+cp "$SCRIPT_DIR/../models/prompt-targets.json" "$SCRIPT_DIR/../models/supported-models.json" "$TMP/scripts/models/"
 HARD_LIBS=$(grep -E '^\. .*\.\./lib/[a-z-]+\.sh' "$SCRIPT_DIR/arm-resume.sh" \
     | grep -vE '\|\||2>/dev/null' | sed -E 's|.*\.\./lib/([a-z-]+\.sh).*|\1|')
 if [ -z "$HARD_LIBS" ]; then
