@@ -2,25 +2,6 @@
 # scripts/lib/memory-slug.sh — SOURCED. The ONE definition of where the
 # per-project auto-memory lives, shared by scripts/memory/audit-memory-capture.sh
 # and scripts/memory/memory-snapshot.sh.
-#
-#   memory_slug <abs path>     Claude Code's project-dir slug: every character
-#                              outside [A-Za-z0-9] becomes `-` (so `.` and `_`
-#                              map too, not just `/`, `:` and `\`).
-#   memory_resolve_memdir      print <config>/projects/<slug of the PRIMARY
-#                              checkout>/memory; rc 1 + a stderr line when cwd is
-#                              not in a git repo. <config> is CLAUDE_CONFIG_DIR,
-#                              else ~/.claude.
-#
-# An explicit MEMDIR (env) always wins and never reaches this file. Documented
-# relocation knobs it does NOT follow (code.claude.com/docs/en/memory):
-# autoMemoryDirectory (settings) and CLAUDE_CODE_PROJECT_DIR_NAME; point MEMDIR
-# at the relocated store instead.
-#
-# scripts/hooks/memory-index-state-notice.sh keeps its own inline copy of the
-# slug rule (fail-open SessionStart hook, not rewired here); row A9 of
-# scripts/memory/test-audit-memory-capture.sh turns RED if the two drift.
-#
-# bash 3.2-safe.
 
 memory_slug() { printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g'; }
 

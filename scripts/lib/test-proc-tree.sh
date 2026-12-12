@@ -2,26 +2,7 @@
 # Unit tests for the tri-state contract of proc_tree_process_alive and
 # proc_tree_process_identity_matches in scripts/lib/proc-tree.sh.
 #
-# THE BUG: proc_tree_process_alive used a bare `kill -0 2>/dev/null`, which
-# collapses "confirmed gone" and "the probe was refused/unavailable" into the
-# same nonzero rc, which proc_tree_process_identity_matches then laundered into a
-# CONFIRMED mismatch/exit (rc 1) even when the probe had told it nothing.
-# proc_tree_terminate trusts that rc 1 to send a KILL signal, so a refused
-# probe could be misread as green light. The existing suite passed while this
-# bug was live -- it stubs proc_tree_process_identity_matches wholesale, never
-# reaching proc_tree_process_alive -- so every case below calls the REAL
-# proc_tree_process_alive and the REAL proc_tree_process_identity_matches.
-#
-# T7 gets a genuine ESRCH from the real `kill` builtin against a pid that
-# cannot exist. A genuine EPERM needs a foreign-owned live process, so T8
-# instead shadows `kill` with a function, which bash resolves before the
-# builtin for a bare `kill` call -- exactly how proc_tree_process_alive
-# invokes it -- so the call still goes through the real
-# proc_tree_process_alive, only the OS-level kill(2) underneath is faked.
 # shellcheck disable=SC2218  # T11 below re-defines proc_tree_process_identity_matches
-# (already sourced from proc-tree.sh, real at T4-T6b) as a stub to confirm
-# delegation; shellcheck's whole-file scan misreads the earlier REAL calls as
-# forward references to that later local redefinition.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

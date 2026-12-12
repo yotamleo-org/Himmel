@@ -1,22 +1,8 @@
 # shellcheck shell=bash
 # Shared stub keyring for suites that run the real scripts/lib/himmel-secrets.
 # Source it after setting $TMP (a private temp dir the suite removes): it puts a
-# `secret-tool` and a `busctl` stub first on PATH, points the session bus at a
-# dead path, and defines kreset. No row that sources it reaches a real keyring.
-#
-# Knobs (all unset by default):
-#   KSTUB_LOCKED=true       busctl reports the collection locked
-#   KSTUB_LOOKUP_FAIL=1     every lookup fails (exit 1, as an absent item)
-#   KSTUB_LOOKUP_RC=<n>     every lookup exits <n> (124 = timed out)
-#   KSTUB_SEARCH_FAIL=1     every search fails
-#   KSTUB_DROP_STORE=1      a store succeeds and keeps nothing
-#   KSTUB_STORE_SLEEP=<s>   a store takes <s> seconds (two imports can overlap)
-# Sourcing clears every knob a parent shell exported.
-# Files: $KSTUB_STORE holds one `attrs<TAB>value` line per item; $KSTUB_LOG holds
-# one line per stub call (argv only, so it never holds a stored value).
+# `secret-tool` and a `busctl` stub first on PATH and points the session bus at a dead path.
 
-# Stub keyring: a lookup or search matches an item holding every queried
-# attribute, as libsecret does.
 KBIN="$TMP/kbin"
 mkdir -p "$KBIN"
 unset KSTUB_LOCKED KSTUB_LOOKUP_FAIL KSTUB_LOOKUP_RC KSTUB_SEARCH_FAIL KSTUB_DROP_STORE KSTUB_STORE_SLEEP

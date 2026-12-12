@@ -2,28 +2,6 @@
 # dependency-readiness.sh — read-only WARN-only readiness gate for skills that
 # depend on an external API key.
 #
-# Sourced by /himmel-doctor C17 (scripts/himmel-doctor.sh) and by
-# himmel-update's dependency-readiness advisory step (scripts/himmel-update.sh).
-# Exposes:
-#   dependency_readiness_scan  — declaration-map-driven presence check, both
-#                                 drift directions, emits READY-DRIFT lines.
-#
-# Motivating case (2026-07-29 skill-hygiene audit): a
-# `~/.config/obsidian-second-brain/.env` credentials file had existed for six
-# weeks while `docs/tooling-catalog.md` still called the research toolkit
-# "disabled" — a stale doc misinforming an entire investigation into whether
-# `/x-read` was safe to keep. That investigation then found the credentials
-# file itself was presence-without-validity: no active XAI/Perplexity
-# subscription behind it. So **presence-only checking is the floor here, not
-# a guarantee the key actually works** — a cheap opt-in validity probe (hit a
-# free/cheap endpoint) is deliberately deferred to a follow-up ticket, not
-# built into this default path. No network calls happen in this file.
-#
-# Declaration map is a pipe-delimited table (Bash 3.2-safe — no associative
-# arrays): <skill-command-name>|<required-env-key>|<catalog-grep-term>.
-# Extend this table when a new external-API-backed skill/command lands.
-#
-# SOURCEABLE-only: no `set -e`, no side effects at source time.
 
 DEPENDENCY_READINESS_MAP='
 x-read|XAI_API_KEY|XAI

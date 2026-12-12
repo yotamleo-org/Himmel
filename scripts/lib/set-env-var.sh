@@ -2,23 +2,6 @@
 # set-env-var.sh — idempotently set KEY=VALUE in a .env file.
 #
 # Generic sibling of set-handover-dir.sh's own create-or-update upsert logic
-# (that script stays HANDOVER_DIR-specific and untouched) — extracted as a
-# reusable primitive so `himmelctl config set` never hand-rolls its own
-# .env mutation. Idempotent (re-running with the same value reaches the same
-# end-state), atomic (temp file + mv), non-destructive (every other line
-# preserved, file order preserved for an updated key).
-#
-# Usage:
-#   set-env-var.sh <KEY> <VALUE> [--env-file <path>]
-#
-#   <KEY>            [A-Za-z_][A-Za-z0-9_]* — a shell-safe env var name.
-#   <VALUE>          May be empty (an explicit "unset this worker set" write is a
-#                     legitimate end-state, not an error).
-#   --env-file <p>   Target .env (default: <primary-checkout-root>/.env).
-#
-# Exit codes:
-#   0  written (or already correct)
-#   1  usage / input error
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

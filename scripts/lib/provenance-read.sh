@@ -2,34 +2,7 @@
 # Platform guard: POSIX bash 3.2+, jq only
 # (no sha256sum/shasum requirement of its own -- prov_sha_file/prov_sha_json,
 # reused from provenance.sh, bring their own hasher fallback).
-#
-# provenance-read.sh -- reads and interprets the install-provenance ledger
-# written by provenance.sh. scripts/uninstall.sh sources this
-# to decide, per recorded artifact, whether uninstall owns it (remove/restore)
-# or must leave it alone (keep/skip/heuristic). It never writes install-* rows;
-# it writes only the uninstall-* rows (uninstall-begin, removed/restored/kept/
-# failed, uninstall-end) via prov_read_session_begin/_outcome/_session_end,
-# reusing provenance.sh's private _prov_append/_prov_now/_prov_new_iid so those
-# rows land byte-shaped the same way the writer's own rows do.
-#
-# SOURCE it (it sets no shell options, defines only prov_read_* / _provread_*
-# names):
-#
-#   . "$SCRIPT_DIR/lib/provenance-read.sh"
-#   prov_read_load
-#   case "$PROV_READ_STATE" in
-#     ok) ... prov_read_units --path "$f" | while read -r ...; do
-#             prov_read_verdict "$unit" ...
-#         done ;;
-#     missing|unparsable|foreign) echo "$PROV_READ_REASON" ;;
-#   esac
-#   prov_read_cleanup
-#
-# Design contract: the install-provenance spec + the S6 design
-# note (ledger facts, fold, verdict, excision, this API) -- read those before
-# touching the fold/verdict logic below, they are not re-derived here.
 
-# guard double-source
 # shellcheck disable=SC2317  # the exit is reached only when EXECUTED rather than sourced
 if [ -n "${_PROV_READ_LIB_LOADED:-}" ]; then return 0 2>/dev/null || exit 0; fi
 _PROV_READ_LIB_LOADED=1
