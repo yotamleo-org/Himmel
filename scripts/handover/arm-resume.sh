@@ -613,7 +613,8 @@ else
     _arm_route_kind=build
 fi
 if [ -n "$EFFORT" ]; then
-    if ! _arm_efforts="$(jq -r '.efforts | join(" ")' "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lanes/routing-table.json")"; then
+    _arm_lanes_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lanes"
+    if ! _arm_efforts="$(jq -er --slurpfile reg "$_arm_lanes_dir/lanes.json" '[$reg[0].lanes[] | select(.class == "claude-tier") | .models[]?.efforts[]?] as $native | [.efforts[] | select(. as $e | $native | index($e))] | select(length > 0) | join(" ")' "$_arm_lanes_dir/routing-table.json")"; then
         echo "ERR arm-resume: --effort cannot be checked: scripts/lanes/routing-table.json has no readable efforts list" >&2
         exit 2
     fi

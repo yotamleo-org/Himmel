@@ -216,7 +216,6 @@ qmd-staleness-notice.
 qmd-staleness-test.
 quiet-run-
 spawn-bad-
-spawn-claudex-test-trust-
 spawn-glm-test-trust-
 spawn-proj-
 telegram-ast-

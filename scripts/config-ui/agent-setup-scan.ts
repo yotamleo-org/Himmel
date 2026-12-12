@@ -20,7 +20,7 @@ const FIX: Record<string, string> = {
   hook: "Remove this hook from that settings.json, or add its script to scripts/lib/approved-user-scope.json in a PR if it is meant to stay.",
   skill: "Remove this skill from that skills directory, or add it to scripts/lib/approved-user-scope.json in a PR if it is meant to stay.",
 };
-const PROFILES = [".claude-codex", ".claude-openrouter", ".claude-deepseek", ".claude-graphify"];
+const PROFILES = [".claude-openrouter", ".claude-deepseek", ".claude-graphify"];
 
 const missing = (e: any) => !!e && (e.code === "ENOENT" || e.code === "ENOTDIR");
 const text = (s: string) => String(shared.redact(s)).slice(0, MAX_ITEM);

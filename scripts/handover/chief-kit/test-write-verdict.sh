@@ -904,10 +904,10 @@ for ans in GO NO-GO; do
     case "$rec" in *"$ceil_secret"*|*"a CRLF report"*) check "28: the $ans record carries no ceiling or trigger text" leaked clean ;; *) check "28: the $ans record carries no ceiling or trigger text" clean clean ;; esac
     rc=0; [ "$ans" = GO ] && { verdict_rc "q28$ans" "$H28" || rc=$?; check "28: go_trust_verdict accepts the GO with the block signed in" "$rc" 0; }
 done
-rc=0; out=$(cd "$cx" && HIMMEL_REPO="$cx" HIMMEL_CEILINGS_LEDGER="$tmp/ceilings28.tsv" ANTHROPIC_BASE_URL=http://127.0.0.1:8317 ANTHROPIC_MODEL=gpt-6.1-sol CLAUDECODE='' \
+rc=0; out=$(cd "$cx" && HIMMEL_REPO="$cx" HIMMEL_CEILINGS_LEDGER="$tmp/ceilings28.tsv" ANTHROPIC_BASE_URL=https://gateway.example.test ANTHROPIC_MODEL=gpt-6.1-sol CLAUDECODE='' \
     wv q28x GO "$H28" --evidence-file "$evd/ev28.md" 2>&1) || rc=$?
-check "28: under a claudex env the verdict is written" "$rc" 0
-contains "28: under a claudex env the ids are still recorded (--ids is ungated)" "$(above28 "$out")" "$ids28"
+check "28: under a non-Claude gateway env the verdict is written" "$rc" 0
+contains "28: under a non-Claude gateway env the ids are still recorded (--ids is ungated)" "$(above28 "$out")" "$ids28"
 printf 'CEILINGS: 5 open rows for 3 of 9 touched files (ledger /elsewhere)\nChecked a.sh.\n' > "$evd/typed28.md"
 printf 'class: other\nclass-reason: fixture\nCEILINGS: none for the 9 touched files\nChecked a.sh.\n' > "$evd/typed28n.md"
 for ans in GO NO-GO; do

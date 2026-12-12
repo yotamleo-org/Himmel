@@ -704,10 +704,13 @@ if [ "$#" -lt 1 ] || [ -z "$1" ] || [ "${1#-}" != "$1" ]; then
     exit 2
 fi
 inbox="$1"; shift
+realpath_m() {
+    realpath -m -- "$1" 2>/dev/null || python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"  # prim-ok: canon_path resolves a directory only; the inbox is a file that may not exist yet; gnu-ok: python3 is the fallback where realpath has no -m
+}
 inbox_fence() {
     local canon name
     # prim-ok: canon_path resolves a directory only; the inbox is a file that may be a symlink or not exist yet
-    canon="$(realpath -m -- "$inbox")" || canon=""  # gnu-ok: Linux-only kit (PLATFORM GUARD)
+    canon="$(realpath_m "$inbox")" || canon=""
     name="${canon##*/}"
     case "$canon" in
         */consoles/*.md) ;;
@@ -2538,7 +2541,7 @@ refused_wake() {
     [ -n "$console_doc" ] || return 1
     stem="${console_doc##*/}"
     stem="${stem%.md}"
-    bucket="$(realpath -m -- "$inbox")"; bucket="${bucket%/consoles/*}"  # prim-ok: the inbox was fenced at start; realpath -m resolves the bucket directory the marker is keyed on # gnu-ok: Linux-only kit (PLATFORM GUARD)
+    bucket="$(realpath_m "$inbox")"; bucket="${bucket%/consoles/*}"  # prim-ok: the inbox was fenced at start; realpath -m resolves the bucket directory the marker is keyed on
     sdir="${TICK_STATE_DIR:-${HOME:-}/.himmel/state}"
     seen="$sdir/rm-refused-seen-$(drift_claim_key "$bucket")"
     # shellcheck disable=SC2016  # the python program is single-quoted on purpose
@@ -2758,7 +2761,7 @@ drift_wake() {
     [ "$((10#$1))" -gt 0 ] || return 1
     today="$(date -u +%F)"
     # prim-ok: the inbox was fenced at start; realpath -m resolves the bucket directory the claim is keyed on
-    bucket="$(realpath -m -- "$inbox")"; bucket="${bucket%/consoles/*}"  # gnu-ok: Linux-only kit (PLATFORM GUARD)
+    bucket="$(realpath_m "$inbox")"; bucket="${bucket%/consoles/*}"
     dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
     claim="$dir/drift-wake-$(drift_claim_key "$bucket")"
     [ ! -e "$claim.$today" ] || return 1

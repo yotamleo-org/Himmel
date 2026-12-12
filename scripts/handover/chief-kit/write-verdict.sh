@@ -7,7 +7,7 @@
 # generates that line itself; the judge's prose comes from a file it wrote to
 # its scratch, so the command a judge types names nothing the guards key on.
 #
-# Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--route-id <id>] [--delta-noop <judged-head>] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
+# Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--route-id <id>] [--thread-id <id> --provider <id> [--verify-route]] [--delta-noop <judged-head>] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
 #
 # `write-verdict.sh <qid> GO <head> --bind --pr <n>` attaches this qid's signed
 # branch GO (written with --branch and no --pr) for <head> to PR <n>, with no new
@@ -221,7 +221,7 @@ case "${BASH_SOURCE[0]}" in */*) _wv_t3dir="${BASH_SOURCE[0]%/*}" ;; *) _wv_t3di
 . "$_wv_t3dir/../../lib/t3-thread-id.sh" 2>/dev/null || t3_thread_id_ok() { return 1; }
 
 usage() {
-    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id>] [--route-id <id>] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
+    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--provider <id>] [--thread-id <id>] [--route-id <id>] [--verify-route (a T3 GO: needs --thread-id, --provider, --route-id; never with --lane, --delta-noop or --bind; ignored on a NO-GO)] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
        write-verdict.sh <qid> GO <head> --bind --pr <n> [--repo <owner/name>]" >&2
     exit 2
 }
@@ -236,10 +236,11 @@ case "$QID" in
 esac
 shift 3
 LANE=0 EVIDENCE="" EVIDENCE_ORIG="" EV_SNAP="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" PROVIDER="" PROVIDER_SET=0 THREAD_ID="" THREAD_ID_SET=0 VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES="" SUP_EMPTY=0 RULING="" RULING_SET=0
-ROUTE_ID=none ROUTE_SET=0 ROUTE_SESSION=""
+ROUTE_ID=none ROUTE_SET=0 ROUTE_SESSION="" VERIFY_ROUTE=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --bind) PRBIND=1; shift ;;
+        --verify-route) VERIFY_ROUTE=1; shift ;;
         --lane) LANE=1; shift ;;
         --open-threads-ok) [ "$#" -ge 2 ] || usage; THREADS_OK=$2; THREADS_OK_SET=1; shift 2 ;;
         --model) [ "$#" -ge 2 ] || usage; MODEL=$2; shift 2 ;;
@@ -766,6 +767,37 @@ if [ -n "$DNOOP" ]; then
         printf 'write-verdict: WARNING - no-op GO signed over %s unresolved review thread(s) on PR #%s, by the override (%s):\n%s' \
             "${dn_th%%$'\n'*}" "$PR" "$THREADS_OK" "${dn_th#*$'\n'}" >&2
         THREADS_NOTE="${dn_th%%$'\n'*} open, $THREADS_OK"
+    fi
+fi
+
+if [ "$VERIFY_ROUTE" -eq 1 ]; then
+    if [ "$ANSWER" = NO-GO ]; then
+        echo "write-verdict: --verify-route ignored on a NO-GO (a veto is written whatever its provenance)" >&2
+    else
+        case "$SESSION" in
+            t3:*) ;;
+            *) echo "write-verdict: --verify-route checks a T3 judge's verdict: pass --thread-id <the judge's T3 thread>; nothing written" >&2; exit 2 ;;
+        esac
+        if [ "$PRBIND" -eq 1 ] || [ -n "$DNOOP" ] || [ "$LANE" -eq 1 ]; then
+            echo "write-verdict: --verify-route checks a judged verdict, not --bind, --delta-noop or --lane; nothing written" >&2
+            exit 2
+        fi
+        if [ "$ROUTE_ID" = none ]; then
+            echo "write-verdict: a T3 judge GO needs --route-id <the route the judge was launched under>; nothing written" >&2
+            exit 2
+        fi
+        if [ -z "$PROVIDER" ]; then
+            echo "write-verdict: a T3 judge GO needs --provider <the judge thread's provider>; nothing written" >&2
+            exit 2
+        fi
+        vr_args=("$ROUTE_ID" "$HEAD" "$SESSION" --model "$MODEL" --provider "$PROVIDER" --effort "$EFFORT")
+        [ -z "$BRANCH" ] || vr_args+=(--branch "$BRANCH")
+        [ -z "$PR" ] || vr_args+=(--pr "$PR")
+        if ! vr_out=$(in_reviewed node "$ANCHOR/scripts/lib/verify-judge-route.mjs" "${vr_args[@]}" 2>&1); then
+            printf '%s\n' "$vr_out" >&2
+            echo "write-verdict: --verify-route refused - go.sh --trust-reviewed would refuse this T3 verdict; nothing written" >&2
+            exit 2
+        fi
     fi
 fi
 

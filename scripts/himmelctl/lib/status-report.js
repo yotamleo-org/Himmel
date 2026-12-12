@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('fs');
 const os = require('os');
 const { spawnSync } = require('child_process');
 const path = require('path');
@@ -7,6 +8,7 @@ const stateLib = require('./state.js');
 const probesLib = require('./probes.js');
 const lunaConfig = require('./luna-config.js');
 const adopterProfileLib = require('./adopter-profile.js');
+const { which } = require('./helpers.js');
 
 function repoRoot() {
   return process.env.HIMMELCTL_REPO_ROOT || path.resolve(__dirname, '..', '..', '..');
@@ -56,6 +58,26 @@ function configDesiredOverride(itemId, configDoc) {
 }
 
 const CONFIG_OVERRIDE_ITEM_IDS = new Set(['cadence-armed', 'bridge-health', 'bridge-persistence']);
+
+function launchGuardVerdict(dir) {
+  const script = path.resolve(__dirname, '..', '..', 'lib', 'launch-guard-check.sh');
+  const r = spawnSync(process.env.HIMMELCTL_BASH || 'bash', [script, dir], { encoding: 'utf8', timeout: 20000 });
+  if (r.status === 0) return 'guarded';
+  const reason = `${r.stdout || ''}`.trim() || `${r.stderr || ''}`.trim() || `launch-guard-check.sh exited ${r.status}`;
+  return `refused:${reason}`;
+}
+
+function projectRows({ manifest, projectPath, itemIds, answers }) {
+  const byId = new Map(manifest.items.map((it) => [it.id, it]));
+  const deadline = probesLib.statusDeadline(process.env);
+  return itemIds.map((id) => {
+    const item = byId.get(id);
+    if (!item) return { id, actual: 'unknown', detail: 'not in the install manifest' };
+    if (!fs.existsSync(projectPath)) return { id, actual: 'absent', detail: 'project folder is gone' };
+    const probe = probesLib.runProbe(item, ctxForItem(item, answers, projectPath, 'project', deadline));
+    return { id, actual: probe.actual, detail: probe.detail };
+  });
+}
 
 function statusReport({ manifest, scope, targetPath, answers, itemIds, state: passedState }) {
   let items = manifest.items;
@@ -218,6 +240,12 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
         detail = `${probe.detail} — opt-in (codex lane not selected; re-run himmelctl install --with-codex)`;
       }
     }
+    if (target.profile === 'core' && (item.id === 'qmd-binary' || item.id === 'qmd-daemon') // t13b-ok: compares manifest row ids, starts nothing
+        && severity !== 'green' && !which('bun', ctx.env)
+        && probesLib.runProbe(manifest.items.find((i) => i.id === 'qmd-binary'), ctx).actual === 'absent') {
+      severity = 'n/a';
+      detail = `${probe.detail} — optional for a starter install (install bun, then re-run himmelctl ensure, to set up qmd search)`;
+    }
     if (item.id === 'luna-sources') {
       if (severity === 'degraded') severity = 'red';
       else if (severity === 'red') severity = 'degraded';
@@ -245,4 +273,4 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
   return { schemaVersion: 1, target: targetKey, items: results, summary };
 }
 
-module.exports = { statusReport, expandHome };
+module.exports = { statusReport, expandHome, launchGuardVerdict, projectRows };

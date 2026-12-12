@@ -79,7 +79,7 @@ rc=$?; [ "$rc" -eq 0 ] || bad "exit status $rc"
 fresh
 bash "$H" record 902 "$(printf 'a\tb\nc')" "$(printf '1\t2\r\n3')" 2>/dev/null
 rc=$?; [ "$rc" -eq 0 ] || bad "exit status $rc"
-[ "$(wc -l < "$L")" = 1 ] && [ "$(awk -F'\t' '{print NF" "$3" "$4}' "$L")" = "4 abc 123" ] && ok "metadata sanitized" || bad "metadata sanitized: $(cat "$L")"
+[ "$(wc -l < "$L" | tr -d " ")" = 1 ] && [ "$(awk -F'\t' '{print NF" "$3" "$4}' "$L")" = "4 abc 123" ] && ok "metadata sanitized" || bad "metadata sanitized: $(cat "$L")"
 
 fresh
 mkdir -p "$T/real"
@@ -116,7 +116,7 @@ fresh
 fresh
 for i in 1 2 3 4 5 6 7 8; do bash "$H" record "$((1000 + i))" >/dev/null 2>&1 & done
 wait
-[ "$(wc -l < "$L")" = 8 ] && [ "$(awk -F'\t' 'NF==4' "$L" | wc -l)" = 8 ] && ok "concurrent appends intact" || bad "concurrent appends: $(wc -l < "$L") lines"
+[ "$(wc -l < "$L" | tr -d " ")" = 8 ] && [ "$(awk -F'\t' 'NF==4' "$L" | wc -l | tr -d " ")" = 8 ] && ok "concurrent appends intact" || bad "concurrent appends: $(wc -l < "$L") lines"
 
 fresh
 env -u PR_POLL_STATE_DIR -u HOME bash "$H" record 906 >/dev/null 2>&1; rc=$?

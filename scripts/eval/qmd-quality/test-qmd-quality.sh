@@ -125,7 +125,7 @@ out=$(env -u QMD_QUALITY_MIN_QUERIES XDG_CACHE_HOME="$TMP/xdg" bash "$HERE/qmd-q
 eq "shipped: the himmel golden set passes the size check (reaches the model check)" "$rc" "3"
 out=$(cd "$HERE" && bun -e 'import { readJsonl, validateGolden } from "./score.ts"; const g = readJsonl(process.argv[1]); console.log(validateGolden(g) ?? "valid", g.length)' "$SHIPPED" 2>&1); rc=$?
 eq "shipped: the validation command succeeds" "$rc" "0"
-eq "shipped: 192 rows validate (unique ids, an expect doc and a collection each)" "$out" "valid 192"
+eq "shipped: 191 rows validate (unique ids, an expect doc and a collection each)" "$out" "valid 191"
 missing=""
 for p in $(sed -n 's/.*"expect":\[\(.*\)\].*/\1/p' "$SHIPPED" | tr ',' '\n' | tr -d '"' | sort -u); do
   [ -f "$REPO/${p#himmel/}" ] || missing="$missing $p"

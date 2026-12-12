@@ -9,9 +9,6 @@ session_lane_signal() {
     case "${ANTHROPIC_BASE_URL:-}" in
         https://api.z.ai|https://api.z.ai/*) echo "ANTHROPIC_BASE_URL=api.z.ai"; return 0 ;;
     esac
-    if [ "${ANTHROPIC_BASE_URL:-}" = "${CODEX_PROXY_BASE_URL:-http://127.0.0.1:8317}" ]; then
-        echo "ANTHROPIC_BASE_URL=codex proxy"; return 0
-    fi
     if [ -n "${HERMES_ENGINE:-}" ]; then echo "HERMES_ENGINE set"; return 0; fi
     if [ -n "${CODEX_ADAPTER:-}" ]; then echo "CODEX_ADAPTER set"; return 0; fi
     if [ -n "${CODEX_THREAD_ID:-}" ]; then echo "CODEX_THREAD_ID set"; return 0; fi

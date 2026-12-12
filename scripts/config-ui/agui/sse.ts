@@ -1,7 +1,7 @@
 // sse.ts — stream a Claude Code session journal as AG-UI events over SSE.
 //
 // resolveJournal(home, run): <run> must be a lowercase session UUID; it names
-// exactly one projects/<slug>/<run>.jsonl under ~/.claude, ~/.claude-codex, or
+// exactly one projects/<slug>/<run>.jsonl under ~/.claude, or
 // a config root discovered by the live census. Its realpath stays under that
 // projects directory's realpath (a symlinked file or project directory that
 // leaves it does not count). A custom root's projects directory must also stay
@@ -52,7 +52,7 @@ export type Resolved = { path: string } | { status: 400 | 404 | 409 };
 export async function resolveJournal(home: string, run: string): Promise<Resolved> {
   if (!RUN_ID.test(run)) return { status: 400 };
   const found: string[] = [];
-  const defaults = [join(home, ".claude"), join(home, ".claude-codex")];
+  const defaults = [join(home, ".claude")];
   for (const config of [...defaults, ...configRoots()]) {
     let root: string, slugs: string[];
     try {

@@ -649,19 +649,7 @@ mkdir -p "$repo4"
     git commit -q -am C
     git remote set-url origin "$tmp/no-such-remote.git"
 ) || { echo "FAIL: T22 fixture setup failed" >&2; exit 1; }
-r4_cached_origin_main="$(git -C "$repo4" rev-parse refs/remotes/origin/main)"
 r4_feature="$(git -C "$repo4" rev-parse feature)"
-
-rm -f "$CALL_LOG" "$ARGS_LOG" "$tmp/err"
-rm -rf "$repo4/.git/cr-review-rounds"
-out="$( (cd "$repo4" && HIMMEL_SESSION_LANE=claudex FAKE_RC=0 FAKE_OUT='[codex-1] f.txt:1 finding' \
-    bash "$SCRIPT" --head "$r4_feature" --branch feature) 2>"$tmp/err" )"; rc=$?
-err="$(cat "$tmp/err")"
-if [ "$rc" -eq 0 ]; then ok "T22 claudex first pass completes without a fetch"; else bad "T22 claudex first pass exit (got $rc; err: $err)"; fi
-assert_has "$out" "captured diff base: main ($r4_cached_origin_main)" "T22 base is the local origin ref"
-assert_has "$err" "claudex lane cannot fetch" "T22 says the fetch was skipped"
-if [ -f "$CALL_LOG" ]; then ok "T22 panel ran"; else bad "T22 panel never ran"; fi
-assert_has "$(git -C "$repo4" rev-parse refs/remotes/origin/main)" "$r4_cached_origin_main" "T22 cached origin ref untouched"
 
 rm -f "$CALL_LOG" "$tmp/err"
 rm -rf "$repo4/.git/cr-review-rounds"
@@ -673,35 +661,24 @@ assert_has "$err" "could not fetch origin/main" "T23 names the failed fetch"
 assert_lacks "$out" "MUST-NOT-REVIEW" "T23 no findings from a run that never reviewed"
 if [ -f "$CALL_LOG" ]; then bad "T23 panel invoked past a failed fetch"; else ok "T23 panel never invoked"; fi
 
-git -C "$repo4" update-ref -d refs/remotes/origin/main
-rm -f "$CALL_LOG" "$tmp/err"
-rm -rf "$repo4/.git/cr-review-rounds"
-out="$( (cd "$repo4" && HIMMEL_SESSION_LANE=claudex FAKE_RC=0 FAKE_OUT='MUST-NOT-REVIEW' \
-    bash "$SCRIPT" --head "$r4_feature" --branch feature) 2>"$tmp/err" )"; rc=$?
-err="$(cat "$tmp/err")"
-git -C "$repo4" update-ref refs/remotes/origin/main "$r4_cached_origin_main"
-if [ "$rc" -eq 7 ]; then ok "T24 claudex lane with no origin base ref aborts exit 7"; else bad "T24 claudex no-ref exit (got $rc, want 7)"; fi
-assert_has "$err" "no local refs/remotes/origin/main" "T24 names the missing ref"
-assert_lacks "$out" "MUST-NOT-REVIEW" "T24 no findings from a run that never reviewed"
-if [ -f "$CALL_LOG" ]; then bad "T24 panel invoked without a base ref"; else ok "T24 panel never invoked"; fi
-rm -rf "$repo4/.git/cr-review-rounds"
+git -C "$repo4" remote set-url origin "$up4"
 
 printf '{"range":["f.txt",1,1]}\n\nA\n' > "$tmp/ctx.txt"
 rm -f "$CALL_LOG" "$ARGS_LOG" "$tmp/err"
-out="$( (cd "$repo4" && HIMMEL_SESSION_LANE=claudex FAKE_RC=0 FAKE_OUT='[codex-1] f.txt:1 finding' \
+out="$( (cd "$repo4" && FAKE_RC=0 FAKE_OUT='[codex-1] f.txt:1 finding' \
     bash "$SCRIPT" --head "$r4_feature" --branch feature --context-file "$tmp/ctx.txt") 2>"$tmp/err" )"; rc=$?
 if [ "$rc" -eq 0 ]; then ok "T25 a context file run exits 0"; else bad "T25 exit (got $rc; err: $(cat "$tmp/err"))"; fi
 assert_has "$(cat "$ARGS_LOG" 2>/dev/null)" "--context-file $tmp/ctx.txt" "T25 the panel receives the context file"
 rm -rf "$repo4/.git/cr-review-rounds"
 rm -f "$CALL_LOG" "$tmp/err"
-out="$( (cd "$repo4" && HIMMEL_SESSION_LANE=claudex FAKE_RC=0 \
+out="$( (cd "$repo4" && FAKE_RC=0 \
     bash "$SCRIPT" --head "$r4_feature" --branch feature --context-file "$tmp/no-such-ctx") 2>"$tmp/err" )"; rc=$?
 if [ "$rc" -eq 2 ]; then ok "T25 an unreadable context file exits 2"; else bad "T25 unreadable exit (got $rc, want 2)"; fi
 if [ -f "$CALL_LOG" ]; then bad "T25 panel invoked with an unreadable context file"; else ok "T25 panel never invoked"; fi
 rm -rf "$repo4/.git/cr-review-rounds"
 mkdir -p "$tmp/ctx-dir"
 rm -f "$CALL_LOG" "$tmp/err"
-out="$( (cd "$repo4" && HIMMEL_SESSION_LANE=claudex FAKE_RC=0 \
+out="$( (cd "$repo4" && FAKE_RC=0 \
     bash "$SCRIPT" --head "$r4_feature" --branch feature --context-file "$tmp/ctx-dir") 2>"$tmp/err" )"; rc=$?
 if [ "$rc" -eq 2 ]; then ok "T25 a directory context file exits 2"; else bad "T25 directory exit (got $rc, want 2)"; fi
 if [ -f "$CALL_LOG" ]; then bad "T25 panel invoked with a directory context file"; else ok "T25 panel never invoked for a directory"; fi
@@ -1740,7 +1717,7 @@ ceil_ledger="$tmp/ceilings.tsv"
 printf 'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote\nC-0001\tf.txt\tbase\t%s\ta CRLF bug report\t\topen\t2026-11-08\t\t\n' "$ceil_secret" > "$ceil_ledger"
 mkdir -p "$tmp/cbin"
 cp "$(command -v bash)" "$tmp/cbin/claude"
-ceil_env=(env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u HERMES_ENGINE -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID -u CODEX_PROXY_BASE_URL)
+ceil_env=(env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u HERMES_ENGINE -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID )
 ceil_run() {
     local led=$1
     shift
@@ -1764,9 +1741,9 @@ assert_has "$(cat "$tmp/ceil-stdin" 2>/dev/null)" "+change" "ceilings: control, 
 ceil_run "$tmp/no-ceilings-ledger.tsv"
 if [ "$out" = "$out_rows" ]; then ok "ceilings: stdout is byte-equal to a run with no ledger"; else bad "ceilings: stdout differs from a run with no ledger"; fi
 assert_has "$err" "CEILINGS: not read (no ledger for" "ceilings: a missing ledger reads not read"
-ceil_run "$ceil_ledger" ANTHROPIC_BASE_URL=http://127.0.0.1:8317
-assert_has "$err" "CEILINGS: withheld (non-Claude session:" "ceilings: a claudex env is withheld"
-assert_lacks "$err" "$ceil_secret" "ceilings: the claudex run shows no ceiling"
+ceil_run "$ceil_ledger" ANTHROPIC_BASE_URL=https://gateway.example.test
+assert_has "$err" "CEILINGS: withheld (non-Claude session:" "ceilings: a non-Claude gateway env is withheld"
+assert_lacks "$err" "$ceil_secret" "ceilings: the gateway run shows no ceiling"
 ceil_run "$ceil_ledger" CLAUDECODE=
 assert_has "$err" "CEILINGS: withheld (non-Claude session: CLAUDECODE is not 1)" "ceilings: CLAUDECODE unset is withheld"
 CEIL_RC=1 ceil_run "$ceil_ledger"
