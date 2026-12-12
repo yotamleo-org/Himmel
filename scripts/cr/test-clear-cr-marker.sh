@@ -4506,7 +4506,7 @@ pair_ids() {
 pair_disprove() {
     local id
     for id in $(pair_ids); do
-        HOME="$tmp/home" append_ledger "$tmp" "disprove $id" amend --branch feat/x --head "$sha" --id "$id" --set verdict=disproved --reason "scripts/hooks/guard.sh:1 the fixture line disproves it"
+        HOME="$tmp/home" append_ledger "$tmp" "disprove $id" amend --branch feat/x --head "$sha" --id "$id" --set verdict=disproved --set reason_code=wrong --reason "scripts/hooks/guard.sh:1 the fixture line disproves it"
     done
 }
 pair_blocks() {
@@ -4537,7 +4537,7 @@ HOME="$tmp/home" append_ledger "$tmp" "QE1d prior finding" finding --branch feat
 HOME="$tmp/home" append_ledger "$tmp" "QE1d prior escape" amend --branch feat/old --head "$q1_old" --id codex-9 --set fu_class=escape --reason "escaped before"
 pair_review codex "$PAIR_SUG"
 pair_panel
-pair_blocks 14 "QE1d an escape-class sug refuses at gate 4b" "have no recorded verdict"
+pair_blocks 14 "QE1d an escape-class sug refuses at gate 4c" "still-open codex-1@${sha:0:8} (unadjudicated)"
 pair_disprove
 pair_clears "QE1d the escape sug with a verdict clears" "pair=met:google,openai"
 rm -rf "$tmp"
