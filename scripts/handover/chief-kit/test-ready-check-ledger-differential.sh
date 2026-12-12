@@ -101,10 +101,10 @@ for s in deferral_carried amend_defers head_moved descendant; do
     contains "differential: $s is a real case, it reaches a ledger verdict" "$a" "CR ledger"
 done
 
-lossy="$HERE/.ready-check-lossy.$$.sh"
-lossy2="$HERE/.ready-check-lossy2.$$.sh"
-lossy3="$HERE/.ready-check-lossy3.$$.sh"
-prev="$HERE/.ready-check-a3f4036.$$.sh"
+lossy="$HERE/.ready-check-lossy.$$.fixture"
+lossy2="$HERE/.ready-check-lossy2.$$.fixture"
+lossy3="$HERE/.ready-check-lossy3.$$.fixture"
+prev="$HERE/.ready-check-a3f4036.$$.fixture"
 trap 'rm -f "$lossy" "$lossy2" "$lossy3" "$prev"; rm -rf "$tmp"' EXIT
 sed -e 's/^        hs=\$(.*$/        hs=""/' "$SCRIPT" > "$lossy"
 sed -e 's/row?.kind === "lineage") rows.push(row)/row?.kind === "lineagex") rows.push(row)/' "$SCRIPT" > "$lossy3"
