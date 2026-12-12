@@ -3,9 +3,10 @@
 # not-shown: the live luna vault and its 77k-document index, the luna-mcp HTTP path (covered by its own suite) and the cron arming
 set -u
 
-T1=scripts/luna/qmd-luna-tier1.sh
-CLI=marketplace/plugins/obsidian-triage/tools/clip-lookup-cli.mjs
-for f in "$T1" "$CLI" marketplace/plugins/obsidian-triage/tools/lib/enrichment-state.mjs; do
+T1="scripts/luna/qmd-luna-tier1.sh"
+tools="marketplace/plugins/obsidian-triage/tools"
+CLI="$tools/clip-lookup-cli.mjs"
+for f in "$T1" "$CLI" "$tools/lib/enrichment-state.mjs"; do
     if [ ! -f "$f" ]; then
         echo "EVIDENCE-CLAIM fails: $f is absent at this commit"
         exit 1
@@ -20,24 +21,25 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12696.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: 
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/vault/.obsidian" "$w/vault/Clippings" "$w/cfg" "$w/state"
 export INDEX_PATH="$w/index.sqlite" XDG_CONFIG_HOME="$w/cfg" LUNA_STATE_DIR="$w/state" OBSIDIAN_VAULT_PATH="$w/vault"
+clips="$w/vault/Clippings"
 bad=""
 now() { date +%s.%N; }
 secs() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.2f", b - a }'; }
 find_in_qmd() { bash scripts/lib/qmd-bounded.sh search -c luna "$1" 2>&1; }
 tier1() { bash "$T1" tier1 --vault "$w/vault" --state-dir "$w/state" --qmd-bin "$(command -v qmd)"; }
 
-printf -- '---\ntitle: Seed\n---\n# Seed\nzebrafish seed note long enough to be a real captured paragraph of text.\n' > "$w/vault/Clippings/seed.md"
+printf -- '---\ntitle: Seed\n---\n# Seed\nzebrafish seed note long enough to be a real captured paragraph of text.\n' > "$clips/seed.md"
 qmd collection add "$w/vault" --name luna >/dev/null 2>&1
-bash "$T1" enqueue "$w/vault/Clippings/seed.md" --state-dir "$w/state"
+bash "$T1" enqueue "$clips/seed.md" --state-dir "$w/state"
 tier1 >/dev/null
 sleep 1
 
 echo "1. clip two notes at T0: one with captured text and a pending thread, one bare stub"
 t0="$(now)"
-printf -- '---\ntitle: Fresh quokka\nsource: "https://example.com/quokka"\nneeds_thread: true\n---\n# Fresh quokka\n\n## Summary\nThe quokka paragraph holds real captured text about a small marsupial and its habitat.\n' > "$w/vault/Clippings/fresh-quokka.md"
-printf -- '---\ntitle: Bare wombat\nsource: "https://example.com/wombat"\n---\n# Bare wombat\n\n## Summary\n' > "$w/vault/Clippings/bare-wombat.md"
-bash "$T1" enqueue "$w/vault/Clippings/fresh-quokka.md" --state-dir "$w/state"
-bash "$T1" enqueue "$w/vault/Clippings/bare-wombat.md" --state-dir "$w/state"
+printf -- '---\ntitle: Fresh quokka\nsource: "https://example.com/quokka"\nneeds_thread: true\n---\n# Fresh quokka\n\n## Summary\nThe quokka paragraph holds real captured text about a small marsupial and its habitat.\n' > "$clips/fresh-quokka.md"
+printf -- '---\ntitle: Bare wombat\nsource: "https://example.com/wombat"\n---\n# Bare wombat\n\n## Summary\n' > "$clips/bare-wombat.md"
+bash "$T1" enqueue "$clips/fresh-quokka.md" --state-dir "$w/state"
+bash "$T1" enqueue "$clips/bare-wombat.md" --state-dir "$w/state"
 
 echo "2. Before: qmd alone cannot find the new clip yet"
 if find_in_qmd quokka | grep -qi "fresh-quokka"; then
