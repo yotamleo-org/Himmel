@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "updated": "2026-12-08",
+  "updated": "2026-12-12",
   "family_defaults": {
     "haiku": "claude-haiku-5-5",
     "sonnet": "claude-sonnet-5-5",
     "opus": "claude-opus-5-5",
     "fable": "claude-fable-5-2",
-    "gpt": "gpt-6.2-sol",
+    "gpt": "gpt-6.3-astra",
     "gemini": "gemini-4-neon",
     "deepseek": "deepseek-flash",
     "grok": "grok-4.7",
