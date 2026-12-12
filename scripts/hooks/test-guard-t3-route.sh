@@ -84,7 +84,7 @@ if grep -q '"prompt\|body' "$HIMMEL_ROUTE_LEDGER"; then fail "the ledger holds n
 run "codex routed: a build thread on gpt-6.2-sol at high passes" 0 - "$(launch 'ROUTE: build' gpt-6.2-sol high codex reasoningEffort)"
 run "codex routed: caller metadata supplies the implicit provider for a valid build" 0 - \
     '{"model":"gpt-6.2-sol","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"message":"ROUTE: build","modelSelection":{"model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"high"}]}}}'
-run "codex over-tiered: a build thread on gpt-6.2-astra is refused" 2 "gpt-6.2-sol" "$(launch 'ROUTE: build' gpt-6.2-astra high codex reasoningEffort)"
+run "codex over-tiered: a build thread on gpt-6.2-astra is refused" 2 "gpt-6.3-astra" "$(launch 'ROUTE: build' gpt-6.2-astra high codex reasoningEffort)"
 run "codex kind-bounded: gpt-6.1-terra on build is refused" 2 "ui-implement, browser-check" "$(launch 'ROUTE: build' gpt-6.1-terra high codex reasoningEffort)"
 run "codex kind-bounded: gpt-6.1-terra on ui-implement passes" 0 - "$(launch 'ROUTE: ui-implement' gpt-6.1-terra medium codex reasoningEffort)"
 run "Codex requires its own option even if another knob names high" 2 "reasoningEffort" "$(launch 'ROUTE: build' gpt-6.2-sol high codex thought_level)"

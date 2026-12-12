@@ -1773,7 +1773,7 @@ test('the chief chain runs native, then antigravity-t3, codex-t3, grok-t3, as ea
   assert.equal(lead([]).model, 'claude-opus-5-5');
   assert.equal(lead(['anthropic']).model, 'gemini-4-carbon');
   const codex = lead(['anthropic', 'google-antigravity']);
-  assert.deepEqual([codex.lane, codex.model], ['codex-t3', 'gpt-6.2-sol']);
+  assert.deepEqual([codex.lane, codex.model], ['codex-t3', 'gpt-6.3-astra']);
   const grok = lead(['anthropic', 'google-antigravity', 'openai-codex']);
   assert.deepEqual([grok.lane, grok.model], ['grok-t3', 'grok-4.7']);
 });
