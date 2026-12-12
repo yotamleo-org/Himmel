@@ -218,3 +218,16 @@ test("a third wiring of the declared dual, or a command that only names the proj
   expect(rows("redirect-webfetch-walled-hosts.sh").map((h: any) => [h.runs_twice, h.declared_dual])).toEqual([[true, undefined], [true, undefined], [true, undefined]]);
   expect(rows("real-twin.sh").map((h: any) => h.runs_twice)).toEqual([true, true]);
 });
+
+test("the local settings file is a layer: its hook is listed and its enabledPlugins count", async () => {
+  const { scanToolInventory } = await import("../tool-inventory");
+  const { env, repo } = station();
+  json(join(repo, ".claude", "settings.local.json"), {
+    enabledPlugins: { "beta@mk": true },
+    hooks: { PreToolUse: [{ matcher: "Read", hooks: [{ type: "command", command: "bash scripts/hooks/local-only.sh" }] }] },
+  });
+  const inv = scanToolInventory(env, 0);
+  expect(inv.sources.find((s: any) => s.id === "hooks-local")).toMatchObject({ state: "ok", found: { wirings: 1, scripts: 1 } });
+  expect(inv.hooks.find((h: any) => h.name === "local-only.sh")).toMatchObject({ source: "local", wired: [["PreToolUse", "Read"]] });
+  expect(inv.tools.find((t: any) => t.name === "beta:two")).toMatchObject({ source: "beta@mk" });
+});
