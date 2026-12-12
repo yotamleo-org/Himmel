@@ -9,7 +9,7 @@ rh_marker() { printf '%s' "${HIMMEL_REHEARSE_MARKER:-/var/lib/himmel-rehearsal/g
 pressure_guard() {
     local m
     m="$(rh_marker)"
-    [ -s "$m" ] || { printf 'REFUSED: no guest marker %s: a pressure script allocates only on a leased rehearsal clone\n' "$m" >&2; return 1; }
+    { [ -s "$m" ] && grep -q '^himmel-rehearsal guest' "$m"; } || { printf 'REFUSED: no guest marker %s: a pressure script allocates only on a leased rehearsal clone\n' "$m" >&2; return 1; }
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = --pressure-guard ]; then pressure_guard; exit $?; fi
@@ -26,8 +26,14 @@ rh_ctl() { node "$REPO_ROOT/scripts/himmelctl/bin.js" cgroup "$@"; }
 
 rh_scan_script() {
     cat <<'EOF'
-{ find "$HOME/.config/systemd/user" "$HOME/.config/systemd/user.control" /etc/systemd/system.control -type f 2>/dev/null
-  find /etc/systemd/system -mindepth 2 -path '*.d/*' -type f 2>/dev/null; } | sort -u
+list="$(
+    for d in "$HOME/.config/systemd/user" "$HOME/.config/systemd/user.control" /etc/systemd/system.control; do
+        [ -d "$d" ] || continue
+        find "$d" -type f || exit 1
+    done
+    find /etc/systemd/system -mindepth 2 -path '*.d/*' -type f || exit 1
+)" || exit 1
+printf '%s\n' "$list" | sed '/^$/d' | sort -u
 EOF
 }
 
@@ -65,11 +71,11 @@ rh_cleanup() {
     if [ -n "$VM" ] && [ "${RH_UP:-0}" = 1 ]; then
         mux_reset
         vbox_py 'vbox.power_off(sys.argv[1], graceful=False)' "$VM" >/dev/null 2>&1
-        vm_restore "$BASE_SNAPSHOT" >/dev/null 2>&1
+        vm_restore "$BASE_SNAPSHOT" >/dev/null 2>&1 || { rh_say "WARNING: restoring $VM to $BASE_SNAPSHOT failed; the next run restores it before use"; [ "$rc" -ne 0 ] || rc=4; }
     fi
     [ "${RH_ACQUIRED:-0}" != 1 ] || be_release
     [ -z "$RH_WORK" ] || rm -rf "$RH_WORK"
-    return "$rc"
+    exit "$rc"
 }
 
 rh_bring_up() {
@@ -116,17 +122,18 @@ rh_install_standins() {
 }
 
 rh_remove_standins() {
-    local e scope unit
+    local e scope unit bad=0
     for e in ${RH_STANDINS[@]+"${RH_STANDINS[@]}"}; do
         scope="${e%%:*}"
         unit="${e#*:}"
         if [ "$scope" = user ]; then
-            vexec "systemctl --user stop $unit; rm -f \"\$HOME/.config/systemd/user/$unit\"; systemctl --user daemon-reload" >/dev/null 2>&1
+            vexec "systemctl --user stop $unit; rm -f \"\$HOME/.config/systemd/user/$unit\" && systemctl --user daemon-reload" >/dev/null 2>&1 || bad=1
         else
-            vexec "sudo systemctl stop $unit; sudo rm -f /etc/systemd/system/$unit; sudo systemctl daemon-reload" >/dev/null 2>&1
+            vexec "sudo systemctl stop $unit; sudo rm -f /etc/systemd/system/$unit && sudo systemctl daemon-reload" >/dev/null 2>&1 || bad=1
         fi
     done
     RH_STANDINS=()
+    return "$bad"
 }
 
 rh_fault() {
@@ -206,6 +213,8 @@ rehearse_run() {
     local rc=0 start_sha end_rc pass
     FORWARD_OK=true ROLLBACK_OK=true
     RH_STANDINS=()
+    RH_LEFTOVER_SEEN=0
+    RH_RECORD_REFUSED=0
     RH_ACQUIRED=0
     RH_UP=0
     trap rh_cleanup EXIT
@@ -229,7 +238,7 @@ rehearse_run() {
     be_acquire linux-arch || return 3
     RH_ACQUIRED=1
     rh_assert_pool_member || return 3
-    rh_bring_up || return 4
+    rh_bring_up || return $?
     rh_say "leased $VM, restored to $BASE_SNAPSHOT"
     # shellcheck disable=SC2016
     vexec 'sudo -n install -d -m 0755 /var/lib/himmel-rehearsal && printf "himmel-rehearsal guest %s\n" "$(date -u +%FT%TZ)" | sudo -n tee /var/lib/himmel-rehearsal/guest >/dev/null' || { rh_say "cannot write the guest marker on $VM"; return 4; }
@@ -250,13 +259,13 @@ rehearse_run() {
         [ "$end_rc" -ne 4 ] || return 4
         [ "$end_rc" -eq 0 ] || rc=1
     done
-    rh_remove_standins
+    rh_remove_standins || { rh_say "cannot remove the stand-in units from $VM"; rc=1; }
     [ "$FAULT" != template ] || rh_fault template
     sort -u "$RH_WORK/leftover.txt" >"$RH_WORK/leftover.sorted"
-    if [ -s "$RH_WORK/leftover.sorted" ]; then rh_say "leftover files after rollback: $(tr '\n' ' ' <"$RH_WORK/leftover.sorted")"; rc=1; fi
+    if [ -s "$RH_WORK/leftover.sorted" ]; then rh_say "leftover files after rollback: $(tr '\n' ' ' <"$RH_WORK/leftover.sorted")"; RH_LEFTOVER_SEEN=1; rc=1; fi
     if [ "$rc" -eq 0 ]; then
         rh_ctl record --stage "$STAGE" --vm "$VM" --shape-sha "$start_sha" --systemd-version "$(grep '^systemd_version=' "$RH_WORK/probe.txt" | cut -d= -f2-)" \
-            --forward-ok "$FORWARD_OK" --rollback-ok "$ROLLBACK_OK" --leftover-file "$RH_WORK/leftover.sorted" --probe-file "$RH_WORK/probe.txt" || rc=1
+            --forward-ok "$FORWARD_OK" --rollback-ok "$ROLLBACK_OK" --leftover-file "$RH_WORK/leftover.sorted" --probe-file "$RH_WORK/probe.txt" || { RH_RECORD_REFUSED=1; rc=1; }
     fi
     return "$rc"
 }
@@ -266,10 +275,12 @@ rehearse_main() {
     FORWARD_OK=true ROLLBACK_OK=true
     while [ $# -gt 0 ]; do
         case "$1" in
-            --stage) STAGE="${2:-}"; shift ;;
+            --stage | --vm | --fault)
+                [ $# -ge 2 ] || { rh_say "$1 needs a value"; return 2; }
+                case "$1" in --stage) STAGE="$2" ;; --vm) WANT="$2" ;; --fault) FAULT="$2" ;; esac
+                shift
+                ;;
             --selftest) selftest=1 ;;
-            --vm) WANT="${2:-}"; shift ;;
-            --fault) FAULT="${2:-}"; shift ;;
             --pressure-guard) pressure_guard; return $? ;;
             *) rh_say "unknown argument: $1"; return 2 ;;
         esac
@@ -283,7 +294,7 @@ rehearse_main() {
     rehearse_run
     rc=$?
     if [ -n "$FAULT" ]; then
-        if [ "$rc" -eq 1 ] && [ ! -s "$(rh_record_file)" ]; then
+        if [ "$rc" -eq 1 ] && [ ! -s "$(rh_record_file)" ] && rh_fault_seen; then
             rh_say "FAULT DETECTED ($FAULT): the rehearsal refused and wrote no record"
             return 0
         fi
@@ -291,6 +302,14 @@ rehearse_main() {
         return 1
     fi
     return "$rc"
+}
+
+rh_fault_seen() {
+    case "$FAULT" in
+        leftover) [ "$RH_LEFTOVER_SEEN" = 1 ] ;;
+        value) [ "$ROLLBACK_OK" = false ] ;;
+        template) [ "$RH_RECORD_REFUSED" = 1 ] ;;
+    esac
 }
 
 rh_record_file() { printf '%s/cgroup-rehearsal/stage-%s.json' "${HIMMEL_CGROUP_STATE_DIR:-$HOME/.himmel/state}" "$STAGE"; }

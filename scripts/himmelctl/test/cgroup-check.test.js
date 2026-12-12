@@ -167,3 +167,12 @@ test('parseShow_reads_blocks_by_Id', () => {
   const got = cgroup.parseShow('Id=a.slice\nMemoryLow=0\n\nId=b.service\nMainPID=7\nNRestarts=1\n');
   assert.deepEqual(got, { 'a.slice': { MemoryLow: '0' }, 'b.service': { MainPID: '7', NRestarts: '1' } });
 });
+
+test('capture_refuses_a_show_output_that_lacks_a_unit_of_the_step', () => {
+  const h = home();
+  const wrongStep = show({ 'app.slice': { MemoryLow: '0' } });
+  const r = ctl(h, ['capture', '--stage', '1a', '--step', 'OP-1'], wrongStep);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /REFUSED: the show output has no block for user\.slice/);
+  assert.equal(fs.existsSync(path.join(h.dir, 'captures')), false, 'nothing was captured');
+});

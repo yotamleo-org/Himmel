@@ -186,6 +186,10 @@ new_case() {
     export FAKE="$TMP/guest-$CASE"
     mkdir -p "$FAKE/home" "$FAKE/etc/systemd/system" "$FAKE/var/lib" "$FAKE/last" "$FAKE/run" "$TMP/home-$CASE" "$TMP/scratch"
     printf 'ID=%s\n' "${FAKE_OS_ID:-arch}" >"$FAKE/etc/os-release"
+    if [ "${PREPLANT:-0}" = 1 ]; then
+        mkdir -p "$FAKE/etc/systemd/system.control/user.slice.d"
+        printf '[Slice]\nMemoryLow=3G\n' >"$FAKE/etc/systemd/system.control/user.slice.d/50-MemoryLow.conf"
+    fi
     EVENTS="$TMP/events-$CASE.log"
     VEXECLOG="$TMP/vexec-$CASE.log"
     : >"$EVENTS"
@@ -294,6 +298,21 @@ GUARD_OUT="$(HIMMEL_REHEARSE_MARKER="$TMP/none" bash "$HARNESS" --pressure-guard
 check "the refusal says it will not allocate" grep -q "REFUSED: no guest marker" <<<"$GUARD_OUT"
 mkdir -p "$TMP/marker" && echo "himmel-rehearsal guest" >"$TMP/marker/guest"
 check "the pressure guard passes with the marker" env HIMMEL_REHEARSE_MARKER="$TMP/marker/guest" bash "$HARNESS" --pressure-guard
+
+mkdir -p "$TMP/junk" && echo "stale" >"$TMP/junk/guest"
+check "the pressure guard refuses a marker that is not the harness's" bash -c '! HIMMEL_REHEARSE_MARKER="$1" bash "$2" --pressure-guard' _ "$TMP/junk/guest" "$HARNESS"
+
+FAKE_STICKY=1 run_harness --selftest --fault template
+check "an unrelated failure is not read as the fault being caught" test "$RC" -eq 1
+check "the missed fault says so" out_has 'FAULT MISSED'
+
+run_harness --stage 1a --vm
+check "--vm without a value is a usage error" test "$RC" -eq 2
+check "--vm without a value takes no lease" events_are ""
+
+PREPLANT=1 run_harness --stage 1a
+check "an override file already on the clone stops the forward step" test "$RC" -eq 1
+check "an existing override gives no record" no_record 1a
 
 FAKE_OS_ID=ubuntu run_harness --stage 2
 check "stage 2 refuses a non-Arch member" test "$RC" -eq 1

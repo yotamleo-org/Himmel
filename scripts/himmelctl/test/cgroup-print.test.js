@@ -170,3 +170,24 @@ test('stage_2_template_records_the_cronie_settings_the_harness_must_find', () =>
   assert.deepEqual(t.requires.cronie, { OOMPolicy: 'stop', Restart: 'on-failure', RestartUSec: '30s', KillMode: 'process', DropInPaths: '' });
   assert.equal(t.requires.os_id, 'arch');
 });
+
+test('every_forward_block_starts_with_a_guard_that_no_override_file_exists_yet', () => {
+  const p = cgroup.plan('1a', {});
+  assert.equal(p.steps[0].forward[0], 'test ! -e /etc/systemd/system.control/user.slice.d/50-MemoryLow.conf && test ! -e /etc/systemd/system.control/user-1000.slice.d/50-MemoryLow.conf && test ! -e /etc/systemd/system.control/user@1000.service.d/50-MemoryLow.conf');
+  const two = cgroup.plan('2', {});
+  const dropin = two.steps.find((s) => s.kind === 'dropin');
+  assert.equal(dropin.forward[0], 'test ! -e /etc/systemd/system/cronie.service.d/50-himmel-oompolicy.conf');
+});
+
+test('the_station_uid_is_part_of_the_shape_sha', () => {
+  const v = cgroup.loadValues();
+  const other = JSON.parse(JSON.stringify(v));
+  other.profiles.station.uid = 1001;
+  assert.notEqual(cgroup.shapeSha('1a', v), cgroup.shapeSha('1a', other));
+});
+
+test('writeRecord_refuses_a_record_without_vm_or_systemd_version', () => {
+  const h = home();
+  assert.throws(() => harnessRecord(h, '1a', { vm: '' }), /vm and systemd version/);
+  assert.throws(() => harnessRecord(h, '1a', { systemdVersion: undefined }), /vm and systemd version/);
+});

@@ -70,6 +70,7 @@ function shapeSha(stage, values) {
     template,
     vm: pick(values.profiles.vm && values.profiles.vm.values, ops),
     station: pick(values.profiles.station && values.profiles.station.values, ops),
+    station_uid: values.profiles.station ? values.profiles.station.uid : null,
   };
   return crypto.createHash('sha256').update(JSON.stringify(canonical(payload))).digest('hex');
 }
@@ -102,12 +103,13 @@ function planStep(step, profile, uid) {
       forward.push(sc(`set-property ${u} ${Object.entries(props[u]).map(([k, v]) => `${k}=${v}`).join(' ')}`));
       for (const k of Object.keys(props[u])) files.push(`${ctlDir}/${u}.d/50-${k}.conf`);
     }
+    forward.unshift(files.map((f) => `test ! -e ${f}`).join(' && '));
     rollback.push(`${sudo}rm ${files.join(' ')}`, sc('daemon-reload'));
   } else if (step.kind === 'dropin') {
     const d = step.dropin;
     if (!d || /['%]/.test(d.content)) throw new Error(`${step.op}: dropin content must be set and free of ' and %`);
     files = [d.path];
-    forward.push(`printf '${d.content.replace(/\n/g, '\\n')}' | ${sudo}install -D -m 0644 /dev/stdin ${d.path}`, sc('daemon-reload'));
+    forward.push(`test ! -e ${d.path}`, `printf '${d.content.replace(/\n/g, '\\n')}' | ${sudo}install -D -m 0644 /dev/stdin ${d.path}`, sc('daemon-reload'));
     rollback.push(`${sudo}rm ${d.path}`, sc('daemon-reload'));
   } else {
     throw new Error(`${step.op}: unknown kind ${step.kind}`);
@@ -194,6 +196,9 @@ function capturePath(stage, step, env) {
 function capture(stage, step, o) {
   const s = findStep(stage, step, o);
   const live = liveFor(s, o.showFrom);
+  for (const u of s.units) {
+    if (!live[u]) throw new Error(`REFUSED: the show output has no block for ${u}`);
+  }
   const units = {};
   for (const u of s.units) {
     const want = stepProps(s).concat(u.endsWith('.service') ? SERVICE_PROPS : []);
@@ -282,6 +287,7 @@ function writeRecord(r, o) {
   if (!template.steps.length) throw new Error(`stage ${r.stage} has no steps: nothing to rehearse`);
   const sha = shapeSha(r.stage, values);
   if (r.shapeSha !== sha) throw new Error(`shape changed during the rehearsal (${r.shapeSha} != ${sha})`);
+  if (!r.vm || !r.systemdVersion) throw new Error('vm and systemd version are required');
   if (r.forwardOk !== true) throw new Error('forward_ok is not true');
   if (r.rollbackOk !== true) throw new Error('rollback_ok is not true');
   if (!Array.isArray(r.leftoverFiles) || r.leftoverFiles.length) throw new Error(`leftover files: ${(r.leftoverFiles || []).join(' ')}`);
