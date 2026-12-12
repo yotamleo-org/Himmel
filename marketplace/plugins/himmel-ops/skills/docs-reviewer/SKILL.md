@@ -15,6 +15,23 @@ Docs pages are `README.md`, `site/`, and any `.md` or `.html` under `docs/` a
 reader sees. `docs/archive/` and `docs/release/` are history and exempt.
 `scripts/docs/test-docs-current-version.sh` owns the dropped-platform, old-model
 and workstream-code checks; do not repeat them.
+`scripts/docs/check-doc-terms.sh` owns the ticket-key, check-code and
+verification-history words on the pages in `scripts/docs/plain-language-pages.txt`;
+a page the PR cleans is added to that list.
+
+## Plain-language standard (decision 2065, rows M33 to M36)
+
+Apply these five questions to every changed line of a user-facing page:
+
+- Verification history ("was run on a clean VM", "not tried here")? It belongs in
+  the PR body or the ticket.
+- An internal check code, ticket key or maintainer shorthand ("C65", "npm-9 trap",
+  "bash 3.2-safe", "build-verified") the reader cannot act on?
+- More than one fact in a sentence, a long sentence, or a dense multi-fact table cell?
+- A step that does not say what to run?
+- A step that does not say what the reader should see?
+
+A hit on a changed line is a finding under the matching remark row.
 
 ## Inputs
 

@@ -2,27 +2,7 @@
 # qmd-key-probe.sh — one real embedding call against the qmd daemon; fails loud
 # when the daemon runs without its OpenRouter key.
 #
-# Run it:   bash qmd-key-probe.sh
-#   exit 0  the daemon embedded a probe query (key present)
-#   exit 1  the provider answered 401 (daemon launched without QMD_OPENAI_API_KEY)
-#   exit 2  anything else: nothing listening, deadline, bearer-token refusal,
-#           unreadable reply, an answer flagged embedSkipped (the embedder did
-#           not answer, so nothing was embedded), no curl/jq, a bearer token but
-#           a non-loopback URL
-# A bank-preflight style caller runs `bash scripts/lib/qmd-key-probe.sh` and
-# treats a non-zero rc as "retrieval is down"; stderr carries the one-line reason.
-#
 # Env: QMD_MCP_URL (default http://localhost:8181/mcp), QMD_KEY_PROBE_TIMEOUT
-# (whole seconds, default 90 — live vec queries took 48-60 s under fleet load on 2026-10-16),
-# QMD_HTTP_AUTH_FILE (bearer-token file, as qmd-auth-headers.sh reads it).
-#
-# The bearer token goes to curl as a config on stdin, never argv, and only to a
-# loopback host (localhost, 127.x.x.x, [::1]). The daemon's
-# reply is classified, never printed: every message here is a fixed string, so
-# neither the token nor the provider key (which only the daemon holds) can reach
-# the output.
-#
-# Platform guard: POSIX bash 3.2+; curl and jq required.
 
 set -u
 { set +x; } 2>/dev/null

@@ -54,8 +54,8 @@ task silently vanishes.
 registry, so the install wizard does not offer it. It runs daily at 07:10 local
 and writes `morning-report-<date>.md` into the handover root, with no Claude
 session (0 tokens). `himmel-update` schedules it once (`arm --auto`) and never
-reschedules one you disarmed. `himmel-doctor` C86 warns when the newest report is
-over 36 h old.
+reschedules one you disarmed. `himmel-doctor` warns when the newest report is
+over 36 hours old.
 
 ## Weekly security findings audit
 

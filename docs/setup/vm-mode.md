@@ -17,6 +17,12 @@ setting, read by `scripts/lib/vm-mode.sh` from `~/.himmel/config.json`:
 | `remote` | the VM named by `vm.remote.ssh` (`port` defaults to 22, `identity` to `~/.ssh/id_ed25519`) | `remote-vm <host>:<port>` |
 | `none` | no VM proof is possible | operator ack plus a rollback point — never auto-released |
 
+**On a Mac, `local` does not find a Tart VM.** The default `local` route still reads
+`local-vm localhost:2222`, the VirtualBox port forward, and `vm-mode.sh` knows nothing of
+[Tart](vms.md#mac-vms-tart). On a Mac with no VirtualBox guest, nothing answers on that port.
+Driving a Tart guest through `vmsdk.py` does not change `vm.mode`. Set the proof route yourself:
+`remote` with `vm.remote.ssh` naming a VM you can reach, or `none`.
+
 Under `none` a VM-proof hold stays HELD until you ack it, after taking a
 rollback point (a filesystem snapshot, or a backup of the paths the step
 touches, with the restore command written down). The VM e2e suites

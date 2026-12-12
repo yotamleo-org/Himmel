@@ -388,7 +388,7 @@ if [ "$got_nav" = "$frame1" ]; then ok "IA v5: the sidebar equals frame 1, pendi
 fi
 check "control: sidebar_of read a sidebar" test "$(printf '%s\n' "$got_nav" | wc -l)" -gt 20
 check "control: the frame 1 fixture differs from a sidebar with one entry moved" fails is "$frame1" "$(printf '%s\n' "$frame1" | sed '2{h;d};3G')"
-check "IA v5: Plugins lists himmel-guard and handover only" is "$(sidebar_of "$(route_of getting-started.md)" Plugins | paste -sd'|')" "himmel-guard|handover"
+check "IA v5: Plugins lists himmel-guard and handover only" is "$(sidebar_of "$(route_of getting-started.md)" Plugins | paste -sd'|' -)" "himmel-guard|handover"
 check "IA v5: Internals… is collapsed on a page outside it" grep -qE '<details( data-[a-z0-9-]+(="[^"]*")?)*><summary[^>]*><span class="group-label[^"]*"[^>]*><span class="large[^"]*"[^>]*>Internals…<' "$(route_of getting-started.md)"
 check "control: an open group does not match the collapsed pattern" fails grep -qE '<details( data-[a-z0-9-]+(="[^"]*")?)*><summary[^>]*><span class="group-label[^"]*"[^>]*><span class="large[^"]*"[^>]*>Get started<' "$(route_of getting-started.md)"
 for r in setup/new-machine launchers setup/codex setup/cli-proxy-lane hermes-runbook setup/cloud-environment jarvis-subsystems himmel-bus orchestration-patterns security/npm-policy security/python-policy tool-adoption/rubric tool-adoption/lane-adoption-playbook; do

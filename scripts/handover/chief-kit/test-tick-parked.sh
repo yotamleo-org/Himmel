@@ -63,7 +63,7 @@ bad="$(DOC='' bash "$SUT" --pool-dispositions --doc "$PDOC2" < "$W/pool25.rows" 
 same 'a duplicate line parks nothing for its key' "$(count_line "$bad" pool-parked 8001)" 0
 same 'an unowned free-text line parks nothing' "$(count_line "$bad" pool-parked 8002)" 0
 same 'a line for a key the pool does not list parks nothing' "$(count_line "$bad" pool-parked 8999)" 0
-same 'the one valid line in that doc is parked, and only it' "$(printf '%s\n' "$bad" | sed -n 's/^# pool-parked //p' | paste -sd,)" "$(printf 'ACME-%s' 8003)"
+same 'the one valid line in that doc is parked, and only it' "$(printf '%s\n' "$bad" | sed -n 's/^# pool-parked //p' | paste -sd, -)" "$(printf 'ACME-%s' 8003)"
 
 ST="$W/parked-state"; mkdir -p "$ST"
 PM="$W/parked-mirror/HIMMEL"; mkdir -p "$PM"
@@ -164,7 +164,7 @@ out="$(pd "$RREL" "$RDOC" "$W/pool25.rows")"
 same 'T1: --pool-dispositions prints the readiness counts of the record' "$(printf '%s\n' "$out" | grep '^# readiness ')" '# readiness v1 blocked=1 chief-sign=1:2h rows-stale=0'
 same 'T1: a live c row and a live d row are removed from pool-unresolved and counted disposed (the pool-counts numbers move)' "$(printf '%s\n' "$out" | grep '^# pool-counts ')" '# pool-counts 25/0/2/23'
 same 'T1: the removed keys are not named unresolved, an a row is not a ruling' "$(ucnt "$out" '[a-z]*' 8001)/$(ucnt "$out" '[a-z]*' 8002)/$(ucnt "$out" '[a-z]*' 8003)" '0/0/1'
-same 'T1: a live c and a live d row are listed held, sorted by key' "$(printf '%s\n' "$out" | grep '^# readiness-held ' | paste -sd'|')" '# readiness-held c ACME-8001 blocker=ACME-8102 age=2h|# readiness-held d ACME-8002 blocker=- age=2h'
+same 'T1: a live c and a live d row are listed held, sorted by key' "$(printf '%s\n' "$out" | grep '^# readiness-held ' | paste -sd'|' -)" '# readiness-held c ACME-8001 blocker=ACME-8102 age=2h|# readiness-held d ACME-8002 blocker=- age=2h'
 t="$(rtick "$RREL" "$RDOC" "$W/pool25.rows")"
 contains 'T1: the tick line carries the three fields after the record is read' "$t" ' blocked=1 chief-sign=1:2h rows-stale=0'
 rd_record no-d
@@ -205,7 +205,7 @@ same 'T4: a snapshot with no dropped-from line prints # readiness ?' "$(printf '
 t="$(rtick "$RREL" "$RDOC" "$W/pool25-nodrop.rows")"
 contains 'T4: and the tick shows blocked=?' "$t" ' blocked=? chief-sign=? rows-stale=?'
 out="$(pd "$RREL" "$RDW/no-such-doc.md" "$W/pool25.rows")"
-same 'T4: an unreadable doc prints # readiness ? before # pool-counts ?' "$(printf '%s\n' "$out" | grep '^# \(readiness\|pool-counts\)' | paste -sd'|')" '# readiness ?|# pool-counts ?'
+same 'T4: an unreadable doc prints # readiness ? before # pool-counts ?' "$(printf '%s\n' "$out" | grep '^# \(readiness\|pool-counts\)' | paste -sd'|' -)" '# readiness ?|# pool-counts ?'
 mv "$RREL/v1" "$RREL/v1.away"
 out="$(pd "$RREL" "$RDOC" "$W/pool25.rows")"
 same 'T4: a missing version directory prints # readiness ?' "$(printf '%s\n' "$out" | grep '^# readiness')" '# readiness ?'
@@ -214,7 +214,7 @@ contains 'T4: and the tick shows blocked=?' "$t" ' blocked=? chief-sign=? rows-s
 mv "$RREL/v1.away" "$RREL/v1"
 printf '# dropped from v1: 1 of 1 To Do (blocker 1)\n' > "$W/empty.rows"
 out="$(pd "$RREL" "$RDOC" "$W/empty.rows")"
-same 'T4: the empty snapshot reaches the no-rows exit and prints # readiness ? before # pool-counts ?' "$(printf '%s\n' "$out" | grep '^# \(readiness\|pool-counts\)' | paste -sd'|')" '# readiness ?|# pool-counts ?'
+same 'T4: the empty snapshot reaches the no-rows exit and prints # readiness ? before # pool-counts ?' "$(printf '%s\n' "$out" | grep '^# \(readiness\|pool-counts\)' | paste -sd'|' -)" '# readiness ?|# pool-counts ?'
 out="$(pd "$RREL" '' "$W/empty.rows")"
 same 'T4: the same snapshot with no --doc prints # pool-counts ? and no # readiness line' "$(printf '%s\n' "$out" | grep -c '^# readiness')/$(printf '%s\n' "$out" | grep -c '^# pool-counts ?$')" '0/1'
 out="$(pd "$RREL" '' "$W/pool25.rows")"

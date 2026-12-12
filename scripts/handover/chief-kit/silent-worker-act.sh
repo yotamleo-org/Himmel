@@ -70,7 +70,7 @@ oneline() { printf '%s' "$1" | tr '\r\n\t<>' '    ' | tr -s ' ' | cut -c1-"${2:-
 last_words() {
     local projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" files f title n text
     [ -d "$projects" ] && [ -n "$wdoc" ] && [ -f "$wdoc" ] || return 0
-    files="$(find "$projects" -mindepth 2 -maxdepth 2 -name '*.jsonl' -newer "$wdoc" -printf '%T@ %p\n' 2>/dev/null | sort -rn | cut -d' ' -f2-)"  # gnu-ok: Linux-only kit; swallow-ok: an unreadable projects dir yields no transcript and no last words
+    files="$(find "$projects" -mindepth 2 -maxdepth 2 -name '*.jsonl' -newer "$wdoc" -exec ls -t -- {} + 2>/dev/null)"  # swallow-ok: an unreadable projects dir yields no transcript and no last words
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         title="$(head -n 20 "$f" 2>/dev/null | jq -rR 'fromjson? | select(.type == "custom-title" or .type == "agent-name") | .customTitle // .agentName // empty' 2>/dev/null)"  # swallow-ok: an unreadable or non-JSON start names no worker, so the file is skipped  # read-sink-ok: the start of a session file, to match it to this worker's names
