@@ -123,7 +123,7 @@ tier1() {
         return 3
     fi
     [ ! -f "$taken" ] || { cat "$taken" >>"$QUEUE" && rm -f "$taken"; }
-    write_watermark "${prev_wm:-$(iso 0)}" failed "$rc" "$queued" "$newer"
+    if [ -n "$prev_wm" ]; then write_watermark "$prev_wm" failed "$rc" "$queued" "$newer"; fi
     echo "qmd-luna-tier1: update failed rc=$rc" >&2
     return "$rc"
 }

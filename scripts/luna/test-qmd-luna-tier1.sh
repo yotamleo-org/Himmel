@@ -99,6 +99,13 @@ bash "$SCRIPT" tier1 --vault "$VAULT" --state-dir "$STATE2" --qmd-bin "$TMP/qmd"
 check "recent note triggers the first update" "$(wc -l < "$CALLS")" 1
 check "first watermark written" "$([ -f "$STATE2/qmd-luna-watermark.json" ] && echo yes || echo no)" yes
 
+echo "- a failed first update leaves no epoch watermark behind"
+STATE4="$TMP/state4"
+touch "$TMP/fail"
+bash "$SCRIPT" tier1 --vault "$VAULT" --state-dir "$STATE4" --qmd-bin "$TMP/qmd" >/dev/null 2>&1
+rm -f "$TMP/fail"
+check "no watermark after a failed first run" "$([ -f "$STATE4/qmd-luna-watermark.json" ] && echo yes || echo no)" no
+
 echo "- a watermark that cannot be written keeps the queue"
 rm -f "$CALLS"
 STATE3="$TMP/state3"

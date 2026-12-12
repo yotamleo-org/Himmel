@@ -64,7 +64,7 @@ function frontmatter(text) {
   if (!m) return { fm, body: text };
   let listKey = null;
   for (const line of m[1].split(/\r?\n/)) {
-    const item = line.match(/^\s+-\s+(.*)$/);
+    const item = line.match(/^\s*-\s+(.*)$/);
     if (item && listKey) {
       const prev = fm[listKey] || "[]";
       fm[listKey] = `${prev.slice(0, -1)}${prev === "[]" ? "" : ","}${item[1].replace(/^["']|["']$/g, "").trim()}]`;

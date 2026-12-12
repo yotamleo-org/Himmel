@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { COLLECTION_NAME, type Principal } from "../auth.js";
 import type { Egress } from "../egress.js";
-import { isVaultCollection, Denied, type PolicyScope } from "../paths.js";
+import { decodeQmdUri, isVaultCollection, Denied, type PolicyScope } from "../paths.js";
 import { QmdUnavailable, verifyHits, type QmdProxy, type RateLimiter } from "../qmd-proxy.js";
 import { listDir, overlayDocs, readDoc, recentDocs, type DocResult } from "../vault-fs.js";
 import { readWatermarkMs } from "../enrichment.js";
@@ -239,6 +239,14 @@ const qmdSearch = defineOp({
       limit: args.limit,
     });
     const known = new Set(hits.map((h) => `${h.collection}/${h.path}`));
+    for (const r of raw) {
+      try {
+        const { collection, segments } = decodeQmdUri(r.file);
+        known.add(`${collection}/${segments.join("/")}`);
+      } catch (e) {
+        if (!(e instanceof Denied)) throw e;
+      }
+    }
     const overlay: typeof hits = [];
     let overlayTruncated = false;
     for (const a of effective.filter((e) => e.scope.vault)) {
