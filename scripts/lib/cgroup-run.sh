@@ -30,10 +30,24 @@ cr_cgroup_path() {
   return 1
 }
 
+CR_TERM=0
+CR_STOP_UNIT=""
+CR_SC=""
+CR_TMO=""
+
+# shellcheck disable=SC2329  # run through the trap in cr_fg
+cr_on_term() {
+  CR_TERM=1
+  if [ -n "$CR_STOP_UNIT" ]; then
+    "$CR_TMO" -k 1 3 "$CR_SC" --user stop "$CR_STOP_UNIT" >/dev/null 2>&1 || :
+  fi
+  kill -TERM "$1" 2>/dev/null || :
+}
+
 cr_fg() {
   "$@" 0<&0 &
   local p=$! r
-  trap 'CR_TERM=1; kill -TERM "$p" 2>/dev/null' TERM INT HUP
+  trap 'cr_on_term "$p"' TERM INT HUP
   wait "$p"
   r=$?
   while kill -0 "$p" 2>/dev/null; do
@@ -179,6 +193,7 @@ cr_run() {
     if [ "$mode" = enforce ]; then
       opts+=(-p "MemoryHigh=$mh" -p "MemoryMax=$mx" -p "MemorySwapMax=$ms" -p "OOMPolicy=$oom")
     fi
+    CR_STOP_UNIT="$CR_UNIT" CR_SC="$sc" CR_TMO="$tmo"
     cr_fg "$sdrun" --user --wait --pipe --quiet --slice=himmel-batch.slice "--unit=$CR_UNIT" "--working-directory=$PWD" \
       "${opts[@]}" ${envargs[@]+"${envargs[@]}"} -- "$BASH" "$CR_SELF" --child "$res" "$CR_UNIT" "$mode" "$adj" -- "$@"
     rc=$?
