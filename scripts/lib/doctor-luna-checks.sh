@@ -198,16 +198,16 @@ _luna_check_head() {
     fails=$(head -n 1 "$pmr/$label.fails" 2>/dev/null | tr -d ' \t\r\n')
     case "$fails" in ''|*[!0-9]*) fails=0 ;; esac
     if [ "$fails" -ge 3 ]; then
-        emit FAIL C138-himmel-index-freshness "$name refresh failed $fails times in a row" "bash $REPO_ROOT/scripts/luna/post-merge-refresh.sh"
+        emit FAIL C138-himmel-index-freshness "$name refresh failed $fails times in a row" "bash $REPO_ROOT/scripts/luna/graphmap-cadence.sh status   # shows the refresh tick and its log"
         return 0
     fi
     [ -f "$pmr/${name}_head_sha" ] || return 1
     sha=$(head -n 1 "$pmr/${name}_head_sha" 2>/dev/null | tr -d ' \t\r\n')
     if ! lag=$(_luna_head_lag "$sha"); then emit INFO C138-himmel-index-freshness "$name watermark ${sha:-empty} not comparable with origin/main"; return 0; fi
     if [ "$lag" -gt 3600 ]; then
-        emit FAIL C138-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main (limit 60m)" "bash $REPO_ROOT/scripts/luna/post-merge-refresh.sh"
+        emit FAIL C138-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main (limit 60m)" "bash $REPO_ROOT/scripts/luna/graphmap-cadence.sh status   # shows the refresh tick and its log"
     elif [ "$lag" -gt 900 ]; then
-        emit WARN C138-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main (limit 15m)" "bash $REPO_ROOT/scripts/luna/post-merge-refresh.sh"
+        emit WARN C138-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main (limit 15m)" "bash $REPO_ROOT/scripts/luna/graphmap-cadence.sh status   # shows the refresh tick and its log"
     else
         emit OK C138-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main"
     fi
