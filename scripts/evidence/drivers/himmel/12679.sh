@@ -38,8 +38,8 @@ chmod +x "$w/bin/gh"
 echo "1. cr_body_findings on a flat v1 review body (4 inline comments, 3 architecture rows)"
 rc=0
 out="$(GH_CMD="$w/bin/gh" cr_body_findings o r 42 abc123 2>"$w/err")" || rc=$?
-echo "   rc=$rc"
-echo "   $out"
+echo "   exit code $rc"
+echo "   counts: ${out//=/ is }"
 
 bad=""
 [ "$rc" -eq 0 ] || bad="$bad reader-exit-$rc"
