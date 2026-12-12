@@ -90,6 +90,39 @@ check "cr rounds" "2" "$(printf '%s' "$rec" | jq -r '.cr.rounds')"
 check "cr findings by verdict" '{"agreed":1,"disproved":1}' "$(printf '%s' "$rec" | jq -c '.cr.findings')"
 check "cr est tokens" "1500" "$(printf '%s' "$rec" | jq -r '.cr.est_tokens')"
 
+MT="$ROOT/multi"; mkdir -p "$MT/projects/slug" "$MT/home"
+mtsess() {
+  { printf '{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "$2" "$1"
+    row "$1" false 2026-01-01T00:00:02.000Z "$1" "$3" 0 0 0; } > "$MT/projects/slug/$1.jsonl"
+}
+mtsess m1 BETA-1-N1-second 2
+mtsess m2 BETA-1-N1-first 3
+mtsess m3 BETA-1-judge-call 5
+mtsess m4 BETA-2-N1-no-findings 7
+mtsess m5 BETA-4-N1-thing 11
+mtsess m6 nextleg-chief 13
+mtsess m7 scratch-work 17
+mtf() { printf '{"kind":"finding","ts":"2026-01-01T01:00:00Z","branch":"%s","head":"%s","model":"codex","finding_id":"%s","severity":"imp","verdict":"%s"}\n' "$@"; }
+{
+  mtf feat/beta-1-x a1 f1 ""
+  mtf feat/beta-4-x d1 f1 agreed
+  mtf feat/beta-1-x a1 f2 agreed
+  mtf feat/beta-3-x c1 f1 ""
+  mtf feat/beta-3-x c2 f2 agreed
+  mtf feat/no-ticket-here n1 f1 agreed
+  mtf feat/beta-1-x a2 f3 ""
+  echo '{"kind":"amend","ts":"2026-01-01T01:05:00Z","branch":"","target_head":"a2","finding_id":"f3","set":{"verdict":"disproved"}}'
+} > "$MT/ledger.jsonl"
+mtgot="$(HOME="$MT/home" bash "$COMPUTE" --projects "$MT/projects" --ledger "$MT/ledger.jsonl" --print \
+  | jq -r 'select(has("legs")) | [.ticket, ([.legs[].name] | join(",")), "\(.totals.leg.input)/\(.totals.console.input)/\(.totals.judge.input)", .cr.rounds, (.cr.findings | tojson)] | join(" ")')"
+mtwant='BETA-1 BETA-1-N1-first,BETA-1-N1-second,BETA-1-judge-call 5/0/5 2 {"agreed":1,"disproved":1,"open":1}
+BETA-2 BETA-2-N1-no-findings 7/0/0 0 {}
+BETA-3  0/0/0 2 {"agreed":1,"open":1}
+BETA-4 BETA-4-N1-thing 11/0/0 1 {"agreed":1}
+_chief nextleg-chief 0/13/0 0 {}
+_unattributed scratch-work 17/0/0 0 {}'
+check "multi-ticket: each record carries only its own sessions and verdicts" "$mtwant" "$mtgot"
+
 FC="$ROOT/store-fc"
 rc=0; bash "$COMPUTE" --projects "$PROJ" --ledger "$ROOT/no-such-ledger" --range ACME-9001..ACME-9002 --store "$FC" >/dev/null 2>&1 || rc=$?
 check "missing explicit ledger fails closed" "1" "$rc"
