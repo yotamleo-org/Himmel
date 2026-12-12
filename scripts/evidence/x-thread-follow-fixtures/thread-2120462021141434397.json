@@ -1,0 +1,341 @@
+{
+ "status": {
+  "type": "status",
+  "url": "https://x.com/emilkowalski/status/2120462021141434397",
+  "id": "2120462021141434397",
+  "text": "For design skills, I agree. \n\nThat’s why my skills don’t enforce a specific style, or try to do everything for you, but rather are small and focus on specific rules.\n\nNot animating from scale 0, or using ease-out instead of ease-in, is better most of the time, but models don’t always make this choice, so it’s useful to include in a skill and enforce it.\n\nSame with gestures, there are rules you can follow to make your gestures feel right. I spent hours trying to get Sonner and Vaul’s gestures right, so those learnings can be encoded into skills too, because they apply to a broad range of UI elements.\n\nI like to think of my skills like Radix UI or Base UI, they give you the right backbone, a great starting point. \n\nThey improve what you already built by adding the right motion, gestures, or some little details like making it feel better on a mobile device. They don’t try to style your app and do everything for you though.\n\nThat’s why so many people like them, they are like little utilities. If you want to improve your animations, run /animate; to improve your web app on mobile, run /mobile-native, etc. \n\nThey don’t promise to move mountains, but they work.",
+  "raw_text": {
+   "text": "For design skills, I agree. \n\nThat’s why my skills don’t enforce a specific style, or try to do everything for you, but rather are small and focus on specific rules.\n\nNot animating from scale 0, or using ease-out instead of ease-in, is better most of the time, but models don’t always make this choice, so it’s useful to include in a skill and enforce it.\n\nSame with gestures, there are rules you can follow to make your gestures feel right. I spent hours trying to get Sonner and Vaul’s gestures right, so those learnings can be encoded into skills too, because they apply to a broad range of UI elements.\n\nI like to think of my skills like Radix UI or Base UI, they give you the right backbone, a great starting point. \n\nThey improve what you already built by adding the right motion, gestures, or some little details like making it feel better on a mobile device. They don’t try to style your app and do everything for you though.\n\nThat’s why so many people like them, they are like little utilities. If you want to improve your animations, run /animate; to improve your web app on mobile, run /mobile-native, etc. \n\nThey don’t promise to move mountains, but they work.",
+   "display_text_range": [
+    0,
+    1172
+   ],
+   "facets": []
+  },
+  "author": {
+   "screen_name": "emilkowalski",
+   "url": "https://x.com/emilkowalski",
+   "id": "1255500442898964481",
+   "followers": 127636,
+   "following": 180,
+   "likes": 6029,
+   "media_count": 273,
+   "statuses": 1305,
+   "name": "Emil Kowalski",
+   "description": "Teaching at https://aiforui.dev/. Previously @linear, @vercel",
+   "raw_description": {
+    "text": "Teaching at https://t.co/8oTR8kCPmr. Previously @linear, @vercel",
+    "facets": [
+     {
+      "type": "url",
+      "indices": [
+       12,
+       35
+      ],
+      "original": "https://t.co/8oTR8kCPmr",
+      "replacement": "https://aiforui.dev/",
+      "display": "aiforui.dev"
+     }
+    ]
+   },
+   "location": "",
+   "banner_url": "https://pbs.twimg.com/profile_banners/1255500442898964481/1703289098",
+   "avatar_url": "https://pbs.twimg.com/profile_images/1469017066795679751/CjEOyirb_200x200.jpg",
+   "joined": "Wed Apr 29 14:13:35 +0000 2020",
+   "protected": false,
+   "website": {
+    "url": "https://emilkowal.ski/",
+    "display_url": "emilkowal.ski"
+   },
+   "verification": {
+    "verified": true,
+    "verified_at": null,
+    "type": "individual"
+   },
+   "type": "profile"
+  },
+  "replies": 3,
+  "reposts": 7,
+  "likes": 225,
+  "bookmarks": 125,
+  "quotes": 1,
+  "embed_card": "tweet",
+  "created_at": "Wed Nov 11 10:21:56 +0000 2026",
+  "created_timestamp": 1794392516,
+  "views": 11192,
+  "is_note_tweet": true,
+  "community_note": null,
+  "lang": "en",
+  "replying_to": {
+   "screen_name": "guivilela",
+   "status": "2120298976419238016",
+   "url": "https://x.com/guivilela/status/2120298976419238016",
+   "profile_url": "https://x.com/guivilela"
+  },
+  "media": {},
+  "provider": "twitter",
+  "reposted_by": null
+ },
+ "thread": [
+  {
+   "type": "status",
+   "url": "https://x.com/guivilela/status/2120298976419238016",
+   "id": "2120298976419238016",
+   "text": "NÃO USEM SKILL PRA DESIGN\n\nUsem referências, mandem prints, tem uma porrada de biblioteca por aí pra pegar inspiração pra tudo e mandar pra IA usar como base\n\nPega um Mobbin, Dribbble, CollectUI, Unsection, olha umas bibliotecas de componente tipo o 21st, Bencho, etc.\n\nMonta um bom design system pro projeto, pra IA sempre seguir os mesmos padrões\n\nEsses lixos de Skill de UI Design genéricos nunca vão trazer algo realmente bom, vão na verdade DEGRADAR o output que um Opus 5.5 puro poderia fazer\n\nEu não aguento mais ver gente recomendando Impeccable em pleno mês de novembro de 2026",
+   "raw_text": {
+    "text": "NÃO USEM SKILL PRA DESIGN\n\nUsem referências, mandem prints, tem uma porrada de biblioteca por aí pra pegar inspiração pra tudo e mandar pra IA usar como base\n\nPega um Mobbin, Dribbble, CollectUI, Unsection, olha umas bibliotecas de componente tipo o 21st, Bencho, etc.\n\nMonta um bom design system pro projeto, pra IA sempre seguir os mesmos padrões\n\nEsses lixos de Skill de UI Design genéricos nunca vão trazer algo realmente bom, vão na verdade DEGRADAR o output que um Opus 5.5 puro poderia fazer\n\nEu não aguento mais ver gente recomendando Impeccable em pleno mês de novembro de 2026",
+    "display_text_range": [
+     0,
+     586
+    ],
+    "facets": []
+   },
+   "author": {
+    "screen_name": "guivilela",
+    "url": "https://x.com/guivilela",
+    "id": "2085022568273092608",
+    "followers": 653,
+    "following": 242,
+    "likes": 17964,
+    "media_count": 29,
+    "statuses": 2238,
+    "name": "Guilherme Vilela",
+    "description": "Growth Strategist & Principal Slop Engineer\n\nMaking numbers go up through increasingly questionable methods",
+    "raw_description": {
+     "text": "Growth Strategist & Principal Slop Engineer\n\nMaking numbers go up through increasingly questionable methods",
+     "facets": []
+    },
+    "location": "Brasil",
+    "banner_url": "https://pbs.twimg.com/profile_banners/2085022568273092608/1792709199",
+    "avatar_url": "https://pbs.twimg.com/profile_images/2085034112641839104/XyRW7Nec_200x200.jpg",
+    "joined": "Wed Aug 05 15:21:20 +0000 2026",
+    "protected": false,
+    "website": null,
+    "verification": {
+     "verified": true,
+     "verified_at": null,
+     "type": "individual"
+    },
+    "type": "profile"
+   },
+   "replies": 38,
+   "reposts": 81,
+   "likes": 1997,
+   "bookmarks": 2242,
+   "quotes": 15,
+   "embed_card": "tweet",
+   "created_at": "Tue Nov 10 23:34:03 +0000 2026",
+   "created_timestamp": 1794353643,
+   "views": 80427,
+   "is_note_tweet": true,
+   "community_note": null,
+   "lang": "pt",
+   "replying_to": null,
+   "media": {},
+   "quote": {
+    "type": "status",
+    "url": "https://x.com/Byanu/status/2120150427379302581",
+    "id": "2120150427379302581",
+    "text": "Cara, o \"Problema\" se você não configurar certinho o Claude todos os design de software que ele cria sempre é com a mesma carinha, tudo parece Saas.\n\nAlguém ai sabe de uma skill boa?",
+    "raw_text": {
+     "text": "Cara, o \"Problema\" se você não configurar certinho o Claude todos os design de software que ele cria sempre é com a mesma carinha, tudo parece Saas.\n\nAlguém ai sabe de uma skill boa?",
+     "display_text_range": [
+      0,
+      182
+     ],
+     "facets": []
+    },
+    "author": {
+     "screen_name": "Byanu",
+     "url": "https://x.com/Byanu",
+     "id": "107020761",
+     "followers": 104616,
+     "following": 1988,
+     "likes": 105467,
+     "media_count": 10985,
+     "statuses": 64118,
+     "name": "Byanu",
+     "description": "Meu compromisso é trazer alegria pro meu povo\nhttps://votaconfirma.com\n🔍⚖️VIGIAR E PUNIR\nEmbaixador da @sunoasset #SNEL11\nhttps://livepix.gg/byanu",
+     "raw_description": {
+      "text": "Meu compromisso é trazer alegria pro meu povo\nhttps://t.co/Sw38fV9Ifi\n🔍⚖️VIGIAR E PUNIR\nEmbaixador da @sunoasset #SNEL11\nhttps://t.co/cz9UTvzPlA",
+      "facets": [
+       {
+        "type": "url",
+        "indices": [
+         46,
+         69
+        ],
+        "original": "https://t.co/Sw38fV9Ifi",
+        "replacement": "https://votaconfirma.com",
+        "display": "votaconfirma.com"
+       },
+       {
+        "type": "url",
+        "indices": [
+         121,
+         144
+        ],
+        "original": "https://t.co/cz9UTvzPlA",
+        "replacement": "https://livepix.gg/byanu",
+        "display": "livepix.gg/byanu"
+       }
+      ]
+     },
+     "location": "Rua Mariano Procópio, 37",
+     "banner_url": "https://pbs.twimg.com/profile_banners/107020761/1791926838",
+     "avatar_url": "https://pbs.twimg.com/profile_images/2115792003770290176/lMLkRZqO_200x200.jpg",
+     "joined": "Thu Jan 21 10:24:02 +0000 2010",
+     "protected": false,
+     "website": {
+      "url": "https://www.youtube.com/@byanu",
+      "display_url": "youtube.com/@byanu"
+     },
+     "verification": {
+      "verified": true,
+      "verified_at": null,
+      "type": "individual"
+     },
+     "type": "profile"
+    },
+    "replies": 46,
+    "reposts": 15,
+    "likes": 1046,
+    "bookmarks": 873,
+    "quotes": 4,
+    "embed_card": "tweet",
+    "created_at": "Tue Nov 10 13:43:47 +0000 2026",
+    "created_timestamp": 1794318227,
+    "views": 124246,
+    "is_note_tweet": false,
+    "community_note": null,
+    "lang": "pt",
+    "replying_to": null,
+    "media": {},
+    "provider": "twitter",
+    "reposted_by": null
+   },
+   "provider": "twitter",
+   "reposted_by": null
+  },
+  {
+   "type": "status",
+   "url": "https://x.com/emilkowalski/status/2120462021141434397",
+   "id": "2120462021141434397",
+   "text": "For design skills, I agree. \n\nThat’s why my skills don’t enforce a specific style, or try to do everything for you, but rather are small and focus on specific rules.\n\nNot animating from scale 0, or using ease-out instead of ease-in, is better most of the time, but models don’t always make this choice, so it’s useful to include in a skill and enforce it.\n\nSame with gestures, there are rules you can follow to make your gestures feel right. I spent hours trying to get Sonner and Vaul’s gestures right, so those learnings can be encoded into skills too, because they apply to a broad range of UI elements.\n\nI like to think of my skills like Radix UI or Base UI, they give you the right backbone, a great starting point. \n\nThey improve what you already built by adding the right motion, gestures, or some little details like making it feel better on a mobile device. They don’t try to style your app and do everything for you though.\n\nThat’s why so many people like them, they are like little utilities. If you want to improve your animations, run /animate; to improve your web app on mobile, run /mobile-native, etc. \n\nThey don’t promise to move mountains, but they work.",
+   "raw_text": {
+    "text": "For design skills, I agree. \n\nThat’s why my skills don’t enforce a specific style, or try to do everything for you, but rather are small and focus on specific rules.\n\nNot animating from scale 0, or using ease-out instead of ease-in, is better most of the time, but models don’t always make this choice, so it’s useful to include in a skill and enforce it.\n\nSame with gestures, there are rules you can follow to make your gestures feel right. I spent hours trying to get Sonner and Vaul’s gestures right, so those learnings can be encoded into skills too, because they apply to a broad range of UI elements.\n\nI like to think of my skills like Radix UI or Base UI, they give you the right backbone, a great starting point. \n\nThey improve what you already built by adding the right motion, gestures, or some little details like making it feel better on a mobile device. They don’t try to style your app and do everything for you though.\n\nThat’s why so many people like them, they are like little utilities. If you want to improve your animations, run /animate; to improve your web app on mobile, run /mobile-native, etc. \n\nThey don’t promise to move mountains, but they work.",
+    "display_text_range": [
+     0,
+     1172
+    ],
+    "facets": []
+   },
+   "author": {
+    "screen_name": "emilkowalski",
+    "url": "https://x.com/emilkowalski",
+    "id": "1255500442898964481",
+    "followers": 127636,
+    "following": 180,
+    "likes": 6029,
+    "media_count": 273,
+    "statuses": 1305,
+    "name": "Emil Kowalski",
+    "description": "Teaching at https://aiforui.dev/. Previously @linear, @vercel",
+    "raw_description": {
+     "text": "Teaching at https://t.co/8oTR8kCPmr. Previously @linear, @vercel",
+     "facets": [
+      {
+       "type": "url",
+       "indices": [
+        12,
+        35
+       ],
+       "original": "https://t.co/8oTR8kCPmr",
+       "replacement": "https://aiforui.dev/",
+       "display": "aiforui.dev"
+      }
+     ]
+    },
+    "location": "",
+    "banner_url": "https://pbs.twimg.com/profile_banners/1255500442898964481/1703289098",
+    "avatar_url": "https://pbs.twimg.com/profile_images/1469017066795679751/CjEOyirb_200x200.jpg",
+    "joined": "Wed Apr 29 14:13:35 +0000 2020",
+    "protected": false,
+    "website": {
+     "url": "https://emilkowal.ski/",
+     "display_url": "emilkowal.ski"
+    },
+    "verification": {
+     "verified": true,
+     "verified_at": null,
+     "type": "individual"
+    },
+    "type": "profile"
+   },
+   "replies": 3,
+   "reposts": 7,
+   "likes": 225,
+   "bookmarks": 125,
+   "quotes": 1,
+   "embed_card": "tweet",
+   "created_at": "Wed Nov 11 10:21:56 +0000 2026",
+   "created_timestamp": 1794392516,
+   "views": 11192,
+   "is_note_tweet": true,
+   "community_note": null,
+   "lang": "en",
+   "replying_to": {
+    "screen_name": "guivilela",
+    "status": "2120298976419238016",
+    "url": "https://x.com/guivilela/status/2120298976419238016",
+    "profile_url": "https://x.com/guivilela"
+   },
+   "media": {},
+   "provider": "twitter",
+   "reposted_by": null
+  }
+ ],
+ "author": {
+  "screen_name": "emilkowalski",
+  "url": "https://x.com/emilkowalski",
+  "id": "1255500442898964481",
+  "followers": 127636,
+  "following": 180,
+  "likes": 6029,
+  "media_count": 273,
+  "statuses": 1305,
+  "name": "Emil Kowalski",
+  "description": "Teaching at https://aiforui.dev/. Previously @linear, @vercel",
+  "raw_description": {
+   "text": "Teaching at https://t.co/8oTR8kCPmr. Previously @linear, @vercel",
+   "facets": [
+    {
+     "type": "url",
+     "indices": [
+      12,
+      35
+     ],
+     "original": "https://t.co/8oTR8kCPmr",
+     "replacement": "https://aiforui.dev/",
+     "display": "aiforui.dev"
+    }
+   ]
+  },
+  "location": "",
+  "banner_url": "https://pbs.twimg.com/profile_banners/1255500442898964481/1703289098",
+  "avatar_url": "https://pbs.twimg.com/profile_images/1469017066795679751/CjEOyirb_200x200.jpg",
+  "joined": "Wed Apr 29 14:13:35 +0000 2020",
+  "protected": false,
+  "website": {
+   "url": "https://emilkowal.ski/",
+   "display_url": "emilkowal.ski"
+  },
+  "verification": {
+   "verified": true,
+   "verified_at": null,
+   "type": "individual"
+  },
+  "type": "profile"
+ },
+ "code": 200
+}

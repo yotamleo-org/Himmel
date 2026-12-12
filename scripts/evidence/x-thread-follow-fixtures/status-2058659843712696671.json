@@ -1,0 +1,167 @@
+{
+ "code": 200,
+ "message": "OK",
+ "tweet": {
+  "url": "https://x.com/DataChaz/status/2058659843712696671",
+  "id": "2058659843712696671",
+  "text": "This guy literally dropped the anatomy of the perfect 𝗦𝗢𝗨𝗟.𝗺𝗱 file for AI agents 🤯\n\nInstead of settling for boring, default AI that just tries to \"be helpful,\" this visual guide breaks down a 30-to-80-line blueprint.\n\nIt forces you to define an agent's true identity, boundaries, and voice before any tools or memory even kick in.\n\nA strong 𝗦𝗢𝗨𝗟.𝗺𝗱 is 30 to 80 lines. Specificity beats coverage.\n\nBookmark this. the first agent you build will need it.\n\nICYMI, @akshay_pachaar also wrote an awesome Hermes Agent masterclass covering the 𝗦𝗢𝗨𝗟.𝗺𝗱 framework, 3-tier memory, and self-improving skills.\n\nIt teaches you how to locally run three specialized, 24/7 autonomous agents on your machine 👀↓",
+  "raw_text": {
+   "text": "This guy literally dropped the anatomy of the perfect 𝗦𝗢𝗨𝗟.𝗺𝗱 file for AI agents 🤯\n\nInstead of settling for boring, default AI that just tries to \"be helpful,\" this visual guide breaks down a 30-to-80-line blueprint.\n\nIt forces you to define an agent's true identity, boundaries, and voice before any tools or memory even kick in.\n\nA strong 𝗦𝗢𝗨𝗟.𝗺𝗱 is 30 to 80 lines. Specificity beats coverage.\n\nBookmark this. the first agent you build will need it.\n\nICYMI, @akshay_pachaar also wrote an awesome Hermes Agent masterclass covering the 𝗦𝗢𝗨𝗟.𝗺𝗱 framework, 3-tier memory, and self-improving skills.\n\nIt teaches you how to locally run three specialized, 24/7 autonomous agents on your machine 👀↓",
+   "display_text_range": [
+    0,
+    712
+   ],
+   "facets": [
+    {
+     "type": "media",
+     "indices": [
+      268,
+      291
+     ],
+     "id": "2058659840743067648",
+     "display": "pic.x.com/LxWwi5kQp8",
+     "original": "https://t.co/LxWwi5kQp8",
+     "replacement": "https://x.com/DataChaz/status/2058659843712696671/photo/1"
+    },
+    {
+     "type": "mention",
+     "indices": [
+      460,
+      475
+     ],
+     "original": "akshay_pachaar",
+     "id": "703601972"
+    }
+   ]
+  },
+  "author": {
+   "screen_name": "DataChaz",
+   "url": "https://x.com/DataChaz",
+   "id": "19628766",
+   "followers": 184658,
+   "following": 49707,
+   "likes": 112875,
+   "media_count": 10202,
+   "name": "Charly Wargnier",
+   "description": "Your daily edge in AI · The news, tools, open source & agent workflows worth your time · Ex-data scientist @Snowflake | @Streamlit",
+   "raw_description": {
+    "text": "Your daily edge in AI · The news, tools, open source & agent workflows worth your time · Ex-data scientist @Snowflake | @Streamlit",
+    "facets": []
+   },
+   "location": "📩 DM for collabs",
+   "banner_url": "https://pbs.twimg.com/profile_banners/19628766/1760428936",
+   "avatar_url": "https://pbs.twimg.com/profile_images/2108222948972679168/DPhxERQI_200x200.jpg",
+   "joined": "Wed Jan 28 01:11:07 +0000 2009",
+   "protected": false,
+   "website": {
+    "url": "https://www.charlywargnier.com/",
+    "display_url": "charlywargnier.com"
+   },
+   "verification": {
+    "verified": true,
+    "verified_at": null,
+    "type": "individual"
+   },
+   "avatar_color": null
+  },
+  "replies": 30,
+  "retweets": 40,
+  "likes": 321,
+  "bookmarks": 530,
+  "quotes": 1,
+  "created_at": "Sun May 24 21:22:09 +0000 2026",
+  "created_timestamp": 1779657729,
+  "possibly_sensitive": false,
+  "views": 40942,
+  "is_note_tweet": true,
+  "community_note": null,
+  "lang": "en",
+  "replying_to": null,
+  "replying_to_status": null,
+  "media": {
+   "all": [
+    {
+     "type": "photo",
+     "id": "2058659840743067648",
+     "url": "https://pbs.twimg.com/media/HJHUN8jaUAALKKN.jpg?name=orig",
+     "width": 1152,
+     "height": 1522
+    }
+   ],
+   "photos": [
+    {
+     "type": "photo",
+     "id": "2058659840743067648",
+     "url": "https://pbs.twimg.com/media/HJHUN8jaUAALKKN.jpg?name=orig",
+     "width": 1152,
+     "height": 1522
+    }
+   ]
+  },
+  "quote": {
+   "url": "https://x.com/akshay_pachaar/status/2054564519280804028",
+   "id": "2054564519280804028",
+   "text": "",
+   "raw_text": {
+    "text": "https://t.co/Exoyd8tB0d",
+    "display_text_range": [
+     0,
+     23
+    ],
+    "facets": []
+   },
+   "author": {
+    "screen_name": "akshay_pachaar",
+    "url": "https://x.com/akshay_pachaar",
+    "id": "703601972",
+    "followers": 293742,
+    "following": 515,
+    "likes": 23008,
+    "media_count": 5376,
+    "name": "Akshay 🚀",
+    "description": "Simplifying LLMs, AI Agents, RAG, and Machine Learning for you! • Co-founder @dailydoseofds_• BITS Pilani • 3 Patents • ex-AI Engineer @ LightningAI",
+    "raw_description": {
+     "text": "Simplifying LLMs, AI Agents, RAG, and Machine Learning for you! • Co-founder @dailydoseofds_• BITS Pilani • 3 Patents • ex-AI Engineer @ LightningAI",
+     "facets": []
+    },
+    "location": "Learn AI Engineering 👉",
+    "banner_url": "https://pbs.twimg.com/profile_banners/703601972/1733646485",
+    "avatar_url": "https://pbs.twimg.com/profile_images/1578327351544360960/YFpWSWIX_200x200.jpg",
+    "joined": "Wed Jul 18 18:58:39 +0000 2012",
+    "protected": false,
+    "website": {
+     "url": "http://join.dailydoseofds.com",
+     "display_url": "join.dailydoseofds.com"
+    },
+    "verification": {
+     "verified": true,
+     "verified_at": null,
+     "type": "individual"
+    },
+    "avatar_color": null
+   },
+   "replies": 118,
+   "retweets": 793,
+   "likes": 6501,
+   "bookmarks": 22768,
+   "quotes": 116,
+   "created_at": "Wed May 13 14:08:48 +0000 2026",
+   "created_timestamp": 1778681328,
+   "possibly_sensitive": false,
+   "views": 5789661,
+   "is_note_tweet": false,
+   "community_note": null,
+   "lang": null,
+   "replying_to": null,
+   "replying_to_status": null,
+   "twitter_card": "tweet",
+   "color": null,
+   "provider": "twitter",
+   "reposted_by": null
+  },
+  "twitter_card": "summary_large_image",
+  "color": null,
+  "provider": "twitter",
+  "reposted_by": null
+ }
+}

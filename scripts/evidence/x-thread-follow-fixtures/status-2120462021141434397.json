@@ -1,0 +1,75 @@
+{
+ "code": 200,
+ "message": "OK",
+ "tweet": {
+  "url": "https://x.com/emilkowalski/status/2120462021141434397",
+  "id": "2120462021141434397",
+  "text": "For design skills, I agree. \n\nThat’s why my skills don’t enforce a specific style, or try to do everything for you, but rather are small and focus on specific rules.\n\nNot animating from scale 0, or using ease-out instead of ease-in, is better most of the time, but models don’t always make this choice, so it’s useful to include in a skill and enforce it.\n\nSame with gestures, there are rules you can follow to make your gestures feel right. I spent hours trying to get Sonner and Vaul’s gestures right, so those learnings can be encoded into skills too, because they apply to a broad range of UI elements.\n\nI like to think of my skills like Radix UI or Base UI, they give you the right backbone, a great starting point. \n\nThey improve what you already built by adding the right motion, gestures, or some little details like making it feel better on a mobile device. They don’t try to style your app and do everything for you though.\n\nThat’s why so many people like them, they are like little utilities. If you want to improve your animations, run /animate; to improve your web app on mobile, run /mobile-native, etc. \n\nThey don’t promise to move mountains, but they work.",
+  "raw_text": {
+   "text": "For design skills, I agree. \n\nThat’s why my skills don’t enforce a specific style, or try to do everything for you, but rather are small and focus on specific rules.\n\nNot animating from scale 0, or using ease-out instead of ease-in, is better most of the time, but models don’t always make this choice, so it’s useful to include in a skill and enforce it.\n\nSame with gestures, there are rules you can follow to make your gestures feel right. I spent hours trying to get Sonner and Vaul’s gestures right, so those learnings can be encoded into skills too, because they apply to a broad range of UI elements.\n\nI like to think of my skills like Radix UI or Base UI, they give you the right backbone, a great starting point. \n\nThey improve what you already built by adding the right motion, gestures, or some little details like making it feel better on a mobile device. They don’t try to style your app and do everything for you though.\n\nThat’s why so many people like them, they are like little utilities. If you want to improve your animations, run /animate; to improve your web app on mobile, run /mobile-native, etc. \n\nThey don’t promise to move mountains, but they work.",
+   "display_text_range": [
+    0,
+    1172
+   ],
+   "facets": []
+  },
+  "author": {
+   "screen_name": "emilkowalski",
+   "url": "https://x.com/emilkowalski",
+   "id": "1255500442898964481",
+   "followers": 127636,
+   "following": 180,
+   "likes": 6029,
+   "media_count": 273,
+   "name": "Emil Kowalski",
+   "description": "Teaching at https://aiforui.dev/. Previously @linear, @vercel",
+   "raw_description": {
+    "text": "Teaching at https://t.co/8oTR8kCPmr. Previously @linear, @vercel",
+    "facets": [
+     {
+      "type": "url",
+      "indices": [
+       12,
+       35
+      ],
+      "original": "https://t.co/8oTR8kCPmr",
+      "replacement": "https://aiforui.dev/",
+      "display": "aiforui.dev"
+     }
+    ]
+   },
+   "location": "",
+   "banner_url": "https://pbs.twimg.com/profile_banners/1255500442898964481/1703289098",
+   "avatar_url": "https://pbs.twimg.com/profile_images/1469017066795679751/CjEOyirb_200x200.jpg",
+   "joined": "Wed Apr 29 14:13:35 +0000 2020",
+   "protected": false,
+   "website": {
+    "url": "https://emilkowal.ski/",
+    "display_url": "emilkowal.ski"
+   },
+   "verification": {
+    "verified": true,
+    "verified_at": null,
+    "type": "individual"
+   },
+   "avatar_color": null
+  },
+  "replies": 3,
+  "retweets": 7,
+  "likes": 225,
+  "bookmarks": 125,
+  "quotes": 1,
+  "created_at": "Wed Nov 11 10:21:56 +0000 2026",
+  "created_timestamp": 1794392516,
+  "views": 11192,
+  "is_note_tweet": true,
+  "community_note": null,
+  "lang": "en",
+  "replying_to": "guivilela",
+  "replying_to_status": "2120298976419238016",
+  "twitter_card": "tweet",
+  "color": null,
+  "provider": "twitter",
+  "reposted_by": null
+ }
+}

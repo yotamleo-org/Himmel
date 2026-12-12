@@ -64,6 +64,9 @@ const FM_KEYS = [
   "tweet_has_quote",
   "enrichment_status",
   "needs_thread",
+  "tweet_is_reply",
+  "tweet_reply_to",
+  "follow_truncated",
   "last_error",
   "author",
   "title",
@@ -275,9 +278,12 @@ function fxtThreadUrlFor(canonical) {
  * Fetch the fxtwitter JSON. Returns { ok, tweet, error }.
  */
 async function fetchFxt(url) {
-  if (process.env.FXT_FIXTURE) {
+  const fixtureFile = process.env.FXT_FIXTURE_DIR
+    ? join(process.env.FXT_FIXTURE_DIR, ((url.match(/(\d+)$/) || [])[1] || "none") + ".json")
+    : process.env.FXT_FIXTURE;
+  if (fixtureFile) {
     try {
-      const data = JSON.parse(readFileSync(process.env.FXT_FIXTURE, "utf-8"));
+      const data = JSON.parse(readFileSync(fixtureFile, "utf-8"));
       if (data.code !== 200 || !data.tweet) return { ok: false, error: `api_${data.code}` };
       return { ok: true, tweet: data.tweet };
     } catch (e) { return { ok: false, error: `fixture_err: ${e.message}` }; }
@@ -469,11 +475,13 @@ export function extractThreadPosts(thread, clippedId, authorHandle, bodyText = "
   const seen = new Set();
   const posts = [];
   let linked = 0;
-  for (const p of thread) {
+  const clippedAt = thread.findIndex((p) => p && String(p.id) === String(clippedId));
+  for (const [i, p] of thread.entries()) {
     if (!p || !p.id || !p.text || seen.has(String(p.id))) continue;
     const handle = String(p.author?.screen_name || "");
     const mine = handle.toLowerCase() === me;
     if (!mine) {
+      if (clippedAt >= 0 && i < clippedAt) continue;
       if (!isLinkBearing(p) || linked >= THREAD_MAX_LINKED_REPLIES) continue;
       linked++;
     }
@@ -549,16 +557,273 @@ function statusIdOf(canon) {
 async function captureThread(tweet, canon, rel, opts = {}) {
   const replies = tweet.replies ?? 0;
   const heuristic = detectThreadSignal(tweet.text || "", replies);
-  if (replies <= 0) return { section: null, needsThread: heuristic };
+  if (replies <= 0) return { section: null, needsThread: heuristic, thread: undefined };
   const res = await fetchThreadAny(canon, rel, opts);
-  if (!res.ok) return { section: null, needsThread: true };
+  if (opts.follow) opts.follow.budget.requests++;
+  if (!res.ok) return { section: null, needsThread: true, thread: undefined };
   const id = statusIdOf(canon);
   const clipped = Array.isArray(res.thread) ? res.thread.find((p) => p && String(p.id) === id) : null;
   const handle = tweet.author?.screen_name || clipped?.author?.screen_name || "";
   const cap = extractThreadPosts(res.thread, id, handle);
   const section = cap.extraChars > 0 ? renderThreadSection(cap.posts) : null;
-  if (cap.authorExtraChars > 0) return { section, needsThread: false };
-  return { section, needsThread: res.via === "scrapling" || heuristic };
+  const thread = res.via === "scrapling" ? undefined : res.thread;
+  if (cap.authorExtraChars > 0) return { section, needsThread: false, thread };
+  return { section, needsThread: res.via === "scrapling" || heuristic, thread };
+}
+
+export const FOLLOW_MAX_REQUESTS = 6;
+export const FOLLOW_MAX_POSTS = 40;
+export const FOLLOW_MAX_BYTES = 30 * 1024;
+export const FOLLOW_MAX_PARENTS = 3;
+const IN_REPLY_SECTION_RE = /\n## In reply to\n<!-- fxtwitter parents -->[\s\S]*?(?=\n## |\s*$)/;
+const LINKED_SECTION_RE = /\n## Linked posts\n<!-- fxtwitter author links -->[\s\S]*?(?=\n## |\s*$)/;
+const STATUS_LINK_RE = /https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]+)\/status\/(\d+)/g;
+
+function wikilink(name) {
+  return `[[${String(name).replace(/[\[\]|#^]/g, "")}]]`;
+}
+
+const vaultIdCache = new Map();
+/**
+ * Map of X status id -> clip file name (no .md) for every clip under
+ * <vault>/Clippings, read from each clip's `source:` line. Cached per vault.
+ */
+export function vaultClipIds(vault) {
+  if (vaultIdCache.has(vault)) return vaultIdCache.get(vault);
+  const ids = new Map();
+  const walk = (dir) => {
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) { if (e.name !== "_media" && e.name !== "_synthesis") walk(p); continue; }
+      if (!e.isFile() || !e.name.endsWith(".md")) continue;
+      let head;
+      try { head = readFileSync(p, "utf-8").slice(0, 3000); } catch { continue; }
+      const m = head.match(/^source:\s*"?https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/[^/\s"]+\/status\/(\d+)/m);
+      if (m && !ids.has(m[1])) ids.set(m[1], e.name.slice(0, -3));
+    }
+  };
+  walk(join(vault, "Clippings"));
+  vaultIdCache.set(vault, ids);
+  return ids;
+}
+
+/** Fresh follow state for one clip. `used` = requests already spent. */
+export function newFollowState(vault, clippedId, { used = 1, skipRateLimit = false } = {}) {
+  return {
+    budget: { requests: used, posts: 0, bytes: 0, truncated: false },
+    visited: new Set([String(clippedId)]),
+    vaultIds: vault ? vaultClipIds(vault) : new Map(),
+    skipRateLimit,
+  };
+}
+
+function spend(st) {
+  if (st.budget.requests >= FOLLOW_MAX_REQUESTS) { st.budget.truncated = true; return false; }
+  st.budget.requests++;
+  return true;
+}
+
+function keep(st, text) {
+  const b = st.budget;
+  if (b.posts >= FOLLOW_MAX_POSTS || b.bytes + text.length > FOLLOW_MAX_BYTES) { b.truncated = true; return false; }
+  b.posts++;
+  b.bytes += text.length;
+  return true;
+}
+
+async function fetchOnePost(handle, id, st) {
+  if (!spend(st)) return null;
+  if (!st.skipRateLimit) await sleep(RATE_LIMIT_MS);
+  const user = /^\w+$/.test(handle) ? handle : "i";
+  return fetchFxt(`${FXT_BASE}/${user}/status/${id}`);
+}
+
+function replyParentOf(t) {
+  const id = String(t?.replying_to_status || t?.replying_to?.status || "");
+  const rt = t?.replying_to;
+  const handle = typeof rt === "string" ? rt : rt?.screen_name || "";
+  return { id, handle };
+}
+
+/**
+ * Collect up to FOLLOW_MAX_PARENTS ancestors of a reply, nearest first. The
+ * thread answer (already fetched, or fetched once here) carries the chain
+ * above the clipped post, so a reply costs 0 or 1 extra request; a missing
+ * link in that chain is walked one status at a time. A failed or protected
+ * parent leaves a marker entry and ends the walk; it never throws.
+ */
+async function collectParents(tweet, canon, st, thread) {
+  const out = [];
+  let { id: nextId, handle: nextHandle } = replyParentOf(tweet);
+  if (!nextId) return { parents: out, thread };
+  const clippedId = statusIdOf(canon);
+  if (thread === undefined && spend(st)) {
+    if (!st.skipRateLimit) await sleep(RATE_LIMIT_MS);
+    const r = await fetchFxtThread(fxtThreadUrlFor(canon));
+    thread = r.ok ? r.thread : null;
+  }
+  const chain = Array.isArray(thread) ? thread : [];
+  const at = chain.findIndex((p) => p && String(p.id) === clippedId);
+  const above = at > 0 ? chain.slice(0, at).reverse() : [];
+  const add = (id, handle, text) => {
+    if (st.visited.has(id)) return false;
+    st.visited.add(id);
+    const clip = st.vaultIds.get(id);
+    if (clip) out.push({ id, handle, clip });
+    else if (text && keep(st, text)) out.push({ id, handle, text });
+    else return false;
+    return !clip;
+  };
+  for (const p of above) {
+    if (out.length >= FOLLOW_MAX_PARENTS || !p || String(p.id) !== nextId) break;
+    const handle = String(p.author?.screen_name || nextHandle);
+    if (!add(nextId, handle, String(p.text || "").trim() || "_(no text)_")) { nextId = ""; break; }
+    ({ id: nextId, handle: nextHandle } = replyParentOf(p));
+    if (!nextId) break;
+  }
+  while (nextId && out.length < FOLLOW_MAX_PARENTS) {
+    if (st.visited.has(nextId)) break;
+    if (st.vaultIds.has(nextId)) { add(nextId, nextHandle, ""); nextId = ""; break; }
+    const r = await fetchOnePost(nextHandle, nextId, st);
+    if (!r) break;
+    st.visited.add(nextId);
+    if (!r.ok) { out.push({ id: nextId, handle: nextHandle, error: r.error }); nextId = ""; break; }
+    const t = r.tweet;
+    const handle = String(t.author?.screen_name || nextHandle);
+    const text = String(t.text || "").trim() || "_(no text)_";
+    if (!keep(st, text)) { nextId = ""; break; }
+    out.push({ id: nextId, handle, text });
+    ({ id: nextId, handle: nextHandle } = replyParentOf(t));
+  }
+  if (nextId && out.length >= FOLLOW_MAX_PARENTS) st.budget.truncated = true;
+  return { parents: out, thread };
+}
+
+/**
+ * Status links the clipped author wrote to their own other posts (depth 1;
+ * never links found in anyone else's text). A post that is already a clip is
+ * linked, not fetched.
+ */
+async function collectAuthorLinks(tweet, thread, st) {
+  const me = String(tweet.author?.screen_name || "").toLowerCase();
+  if (!me) return [];
+  const texts = [String(tweet.text || "")];
+  if (Array.isArray(thread)) {
+    for (const p of thread) if (p && String(p.author?.screen_name || "").toLowerCase() === me) texts.push(String(p.text || ""));
+  }
+  const out = [];
+  for (const text of texts) {
+    for (const m of text.matchAll(STATUS_LINK_RE)) {
+      const [, handle, id] = m;
+      if (handle.toLowerCase() !== me || st.visited.has(id)) continue;
+      st.visited.add(id);
+      const clip = st.vaultIds.get(id);
+      if (clip) { out.push({ id, handle, clip }); continue; }
+      const r = await fetchOnePost(handle, id, st);
+      if (!r) return out;
+      if (!r.ok) { out.push({ id, handle, error: r.error }); continue; }
+      const body = String(r.tweet.text || "").trim() || "_(no text)_";
+      if (keep(st, body)) out.push({ id, handle, text: body });
+    }
+  }
+  return out;
+}
+
+function renderFollowEntry(e) {
+  const handle = String(e.handle || "").replace(/[^A-Za-z0-9_]/g, "") || "unknown";
+  const id = String(e.id).replace(/\D/g, "");
+  const head = `**@${handle}** https://x.com/${handle}/status/${id}`;
+  if (e.clip) return `${head}\n\nAlready clipped: ${wikilink(e.clip)}`;
+  if (e.error) return `${head}\n\n_(not available: ${String(e.error).replace(/[^\w.:-]/g, "").slice(0, 40)})_`;
+  return `${head}\n\n${toBlockquote(e.text)}`;
+}
+
+export function renderInReplyTo(parents) {
+  return ["## In reply to", "<!-- fxtwitter parents -->", ...[...parents].reverse().map((e) => `\n${renderFollowEntry(e)}`)].join("\n");
+}
+
+export function renderLinkedPosts(posts) {
+  return ["## Linked posts", "<!-- fxtwitter author links -->", ...posts.map((e) => `\n${renderFollowEntry(e)}`)].join("\n");
+}
+
+/**
+ * Follow the bounded chain around a clipped status: parents (reply chain
+ * above it) and, when `links`, the author's own status links. Never throws;
+ * returns { sections, markers, requests, truncated }.
+ */
+export async function followChain(tweet, canon, st, { thread, links = true, parents = true } = {}) {
+  let parentList = [];
+  let linked = [];
+  try {
+    if (parents) ({ parents: parentList, thread } = await collectParents(tweet, canon, st, thread));
+    if (links) linked = await collectAuthorLinks(tweet, thread, st);
+  } catch (e) {
+    console.error(`fxt-enrich: follow stopped (${(e.message || String(e)).slice(0, 80)})`);
+  }
+  const sections = [];
+  if (parentList.length) sections.push(renderInReplyTo(parentList));
+  if (linked.length) sections.push(renderLinkedPosts(linked));
+  const reply = replyParentOf(tweet);
+  const markers = {};
+  if (reply.id) {
+    markers.tweet_is_reply = true;
+    markers.tweet_reply_to = `https://x.com/${/^\w+$/.test(reply.handle) ? reply.handle : "i"}/status/${reply.id}`;
+  }
+  if (st.budget.truncated) markers.follow_truncated = true;
+  return { sections, markers, requests: st.budget.requests, truncated: st.budget.truncated };
+}
+
+/**
+ * x-thread-backfill.mjs --parents / --follow, one clip: fetch the status,
+ * follow the chain, and (only when `apply`) add the missing `## In reply to`
+ * / `## Linked posts` sections. Same return kinds as rethreadClip.
+ */
+export async function followClip(clipPath, vault, apply, opts = {}) {
+  const rel = relative(vault, clipPath).split(sep).join("/");
+  let text;
+  try { text = readFileSync(clipPath, "utf-8"); }
+  catch (e) { return { kind: "fetch-failed", chars: 0, message: `${rel} -- unreadable: ${e.message}` }; }
+  const { fm, fmRaw, body, present } = parseFrontmatter(text);
+  if (!present || !isXSource(fm.source || "")) return { kind: "skip", chars: 0, message: `${rel} -- not an X clip` };
+  const canon = canonicalXUrl(fm.harvest_url_canonical || fm.source) || canonicalXUrl(fm.source);
+  if (!canon) return { kind: "skip", chars: 0, message: `${rel} -- no canonical X url` };
+  const wantLinks = !!opts.links;
+  const haveParents = IN_REPLY_SECTION_RE.test(body);
+  const haveLinks = LINKED_SECTION_RE.test(body);
+  if (haveParents && (!wantLinks || haveLinks)) return { kind: "no-new-text", chars: 0, message: `${rel} -- already followed` };
+
+  if (!opts.skipRateLimit) await sleep(RATE_LIMIT_MS);
+  const fxt = await fetchFxt(fxtUrlFor(canon));
+  if (!fxt.ok) return { kind: "fetch-failed", chars: 0, message: `${rel} -- ${fxt.error}` };
+  const st = newFollowState(vault, statusIdOf(canon), { skipRateLimit: !!opts.skipRateLimit });
+  const f = await followChain(fxt.tweet, canon, st, { links: wantLinks && !haveLinks, parents: !haveParents });
+  const sections = f.sections.filter((s) => !(haveParents && s.startsWith("## In reply to")) && !(haveLinks && s.startsWith("## Linked posts")));
+  if (!sections.length) return { kind: "no-new-text", chars: 0, message: `${rel} -- nothing to follow (${f.requests} requests)` };
+  const section = sections.join("\n\n");
+  const out = { kind: "adds-text", chars: section.length, message: `${rel} -- follow adds ${section.length} chars (${f.requests} requests)`, requests: f.requests };
+  if (!apply) return out;
+  const w = await writeEnrichment({
+    clipPath, rel, text, baselineSha: sha256(text), fmRaw, body, markers: f.markers,
+    section, resetTriage: false, statusGlyph: "v", statusMsg: "follow added",
+  });
+  if (w.glyph !== "v") return { kind: "write-failed", chars: 0, message: w.message };
+  const flag = rescreenInjection(clipPath);
+  if (flag) {
+    const t2 = readFileSync(clipPath, "utf-8");
+    const p2 = parseFrontmatter(t2);
+    const fw = p2.present ? await writeEnrichment({
+      clipPath, rel, text: t2, baselineSha: sha256(t2), fmRaw: p2.fmRaw, body: p2.body,
+      markers: { harvest_flag: "injection-suspect", harvest_flag_detail: flag.detail },
+      section: null, resetTriage: false, statusGlyph: "v", statusMsg: "flagged",
+    }) : { glyph: "x", message: "no frontmatter on re-read" };
+    if (fw.glyph !== "v") {
+      writeFileSync(clipPath, text, { encoding: "utf-8" });
+      return { kind: "write-failed", chars: 0, message: `${rel} -- injection flag-write failed (${fw.message}); reverted` };
+    }
+  }
+  return out;
 }
 
 const BLOCK_TYPES = new Set([
@@ -871,7 +1136,7 @@ function toBlockquote(text) {
     .join("\n");
 }
 
-function renderQuoteSection(tweet) {
+function renderQuoteSection(tweet, clipName = "") {
   const q = tweet.quote || {};
   const author = q.author?.screen_name ? `@${q.author.screen_name}` : "(unknown)";
   const text = toBlockquote(renderQuoteBody(q));
@@ -886,6 +1151,7 @@ function renderQuoteSection(tweet) {
     "",
   ];
   if (url) lines.push(`[Quoted tweet](${url})`);
+  if (clipName) lines.push("", `Already clipped: ${wikilink(clipName)}`);
   return lines.join("\n");
 }
 
@@ -1101,10 +1367,11 @@ export async function processClip(clipPath, vault, dryRun, opts = {}) {
   let didBodyFill = false;
   const bodyFill = {};
   let quoteOnlyNoOwnText = false;
+  const follow = newFollowState(opts.follow === false ? null : vault, statusIdOf(canon), { skipRateLimit: !!opts.skipRateLimit });
   if (isArticle) {
     section = renderArticleSection(tweet);
   } else if (hasQuote) {
-    const quoteSection = renderQuoteSection(tweet);
+    const quoteSection = renderQuoteSection(tweet, follow.vaultIds.get(String(tweet.quote.id || "")) || "");
     const ownText = (tweet.text || "").trim();
     if (thinBody && ownText) {
       section = `${renderIdeaSection(tweet.text)}\n\n${quoteSection}`;
@@ -1142,11 +1409,22 @@ export async function processClip(clipPath, vault, dryRun, opts = {}) {
     }
   }
 
-  const thread = await captureThread(tweet, canon, rel, opts);
+  const thread = await captureThread(tweet, canon, rel, { ...opts, follow });
   const needsThread = thread.needsThread;
   if (thread.section) didBodyFill = true;
 
+  let followMarkers = {};
+  if (opts.follow !== false) {
+    const f = await followChain(tweet, canon, follow, { thread: thread.thread });
+    followMarkers = f.markers;
+    if (f.sections.length) {
+      section = [section, ...f.sections].filter(Boolean).join("\n\n");
+      didBodyFill = true;
+    }
+  }
+
   const markers = {
+    ...followMarkers,
     enriched_at: TODAY,
     enrichment_source: "fxtwitter",
     enrichment_status: needsThread ? "partial" : "ok",
@@ -1167,6 +1445,7 @@ export async function processClip(clipPath, vault, dryRun, opts = {}) {
     statusMsg: `${quoteBackfill ? "re-enriched (quote-only)" : "enriched"} (article=${isArticle}, note=${isNote}, quote=${hasQuote})`,
   });
 
+  res.requests = follow.budget.requests;
   if (didBodyFill && res.glyph === "v") {
     const flag = rescreenInjection(clipPath);
     if (flag) {

@@ -8,12 +8,18 @@
  * _media and _synthesis are skipped).
  *
  * Usage:
- *   node x-thread-backfill.mjs --vault <dir> [--apply] [--limit N] [--resume-after <rel path>]
+ *   node x-thread-backfill.mjs --vault <dir> [--apply] [--parents|--follow] [--limit N] [--resume-after <rel path>]
  *
  * Default is a dry run: it fetches and reports, and writes NOTHING. --apply
  * writes, and only inside Clippings/ of the given --vault.
  *
- * Per clip it prints  <rel path>\t<verdict>\t<chars>  with verdict one of
+ * --parents  instead fills `## In reply to` (up to 3 ancestors of a reply) on
+ *            clips that lack it; --follow does that plus `## Linked posts`
+ *            (the author's own status links, depth 1). Both are a dry run
+ *            unless --apply, cost at most 6 requests per clip, and link a
+ *            post that is already a clip with a [[wikilink]] instead of a copy.
+ *
+ * Per clip it prints <rel path>\t<verdict>\t<chars>  with verdict one of
  *   adds-text    the thread holds text the clip lacks (chars = how much)
  *   no-new-text  fetched fine, nothing to add (also: already applied)
  *   fetch-failed endpoint and Scrapling both failed, or only Scrapling answered
@@ -39,7 +45,7 @@
  */
 import { existsSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { rethreadClip } from "./fxtwitter-enrich.mjs";
+import { rethreadClip, followClip } from "./fxtwitter-enrich.mjs";
 
 const SKIP_DIRS = new Set(["_media", "_synthesis"]);
 const walkErrors = [];
@@ -59,20 +65,22 @@ function findAllClips(dir, out = []) {
 
 function usage(code) {
   const out = code === 0 ? console.log : console.error;
-  out("Usage: x-thread-backfill.mjs --vault <dir> [--apply] [--limit N] [--resume-after <rel path>]");
+  out("Usage: x-thread-backfill.mjs --vault <dir> [--apply] [--parents|--follow] [--limit N] [--resume-after <rel path>]");
   out("Re-fetches the thread of every X clip in <dir>/Clippings and keeps the author's");
   out("self-thread under `## Thread`. Dry run unless --apply. 1 request/clip at 1 s:");
   out("about 25 minutes for 1383 clips. Resume with --resume-after <last printed path>.");
   process.exit(code);
 }
 
-const args = { vault: null, apply: false, limit: 0, resumeAfter: null };
+const args = { vault: null, apply: false, limit: 0, resumeAfter: null, parents: false, follow: false };
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === "--vault") args.vault = argv[++i];
   else if (a === "--apply") args.apply = true;
   else if (a === "--dry-run") args.apply = false;
+  else if (a === "--parents") args.parents = true;
+  else if (a === "--follow") args.follow = true;
   else if (a === "--limit") {
     const v = argv[++i] || "";
     if (!/^[1-9][0-9]*$/.test(v)) { console.error(`--limit needs a positive integer, got '${v}'`); usage(1); }
@@ -102,7 +110,9 @@ for (const { p: clip, rel } of clips) {
   if (args.limit > 0 && done >= args.limit) break;
   let res;
   try {
-    res = await rethreadClip(clip, args.vault, args.apply);
+    res = args.parents || args.follow
+      ? await followClip(clip, args.vault, args.apply, { links: args.follow })
+      : await rethreadClip(clip, args.vault, args.apply);
   } catch (e) {
     res = { kind: args.apply ? "write-failed" : "fetch-failed", chars: 0, message: `${rel} -- ${e.message}` };
   }
