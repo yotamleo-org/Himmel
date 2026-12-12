@@ -63,10 +63,24 @@ clip c 1 "pending_stages: []"
 clip d 500 "needs_thread: true
 enrichment_state: degraded_terminal"
 contains "4 two young active notes are OK; empty stages and degraded_terminal are excluded" "$(doctor C134)" "OK   C134-luna-enrichment-sla: 2 notes"
+printf -- '---\ntitle: g\ndate_clipped: %s\n---\nthe body quotes needs_thread: true\nx_media_pending: true\n' "$(day 40)" > "$LUNA_VAULT_PATH/Clippings/g.md"
+contains "4 a flag quoted in the body, not the frontmatter, is not pending" "$(doctor C134)" "OK   C134-luna-enrichment-sla: 2 notes"
+clip h 1 "pending_stages:
+  - thread"
+contains "4 a block-list pending_stages counts as pending" "$(doctor C134)" "OK   C134-luna-enrichment-sla: 3 notes"
+rm -f "$LUNA_VAULT_PATH/Clippings/h.md"
 clip e 10 "evidence_pending: true"
 contains "4 an active note older than 6h lifts p95 to WARN" "$(doctor C134)" "WARN C134-luna-enrichment-sla"
 clip f 30 "needs_thread: true"
 contains "4 RED control: an active note older than 24h must FAIL" "$(doctor C134)" "FAIL C134-luna-enrichment-sla"
+rm -f "$LUNA_VAULT_PATH/Clippings/f.md"
+doctor C134 > /dev/null
+snap_json() { printf '{"count": 3, "last_drain_ts": %s, "checked_ts": %s}\n' "$((NOW - 7 * 3600))" "$((NOW - 3600))" > "$HIMMEL_STATE_DIR/luna-enrichment-sla.json"; }
+snap_json
+contains "4 RED control: a queue with nothing drained for 7h must FAIL" "$(doctor C134)" "FAIL C134-luna-enrichment-sla: 3 notes still enriching and none drained"
+snap_json
+printf '%s\n' "$LUNA_VAULT_PATH/Clippings/ghost.md" >> "$HIMMEL_STATE_DIR/luna-enrichment-sla.json.paths"
+lacks "4 a drained note replaced by a new arrival counts as a drain" "$(doctor C134)" "none drained"
 
 export LUNA_STATE_DIR="$W/lunastate" PMR_STATE="$W/pmr"
 mkdir -p "$LUNA_STATE_DIR" "$PMR_STATE"
@@ -79,22 +93,32 @@ wm 1200 100
 contains "5 a 20m lag is WARN" "$(doctor C135)" "WARN C135-luna-qmd-freshness"
 wm 8000 100
 contains "5 RED control: a 133m lag must FAIL" "$(doctor C135)" "FAIL C135-luna-qmd-freshness"
+printf '{"tier2_backlog": 1}\n' > "$LUNA_STATE_DIR/qmd-luna-watermark.json"
+contains "5 a watermark without watermark_ts is a WARN, not a fabricated lag" "$(doctor C135)" "WARN C135-luna-qmd-freshness: qmd-luna-watermark.json has no readable watermark_ts"
 wm 600 3500
 contains "5 RED control: a 3500 backlog must FAIL" "$(doctor C135)" "FAIL C135-luna-qmd-freshness"
 printf '{"watermark_ts": "%s", "tier2_backlog": null}\n' "$(date -u -d "@$newest" +%Y-%m-%dT%H:%M:%SZ)" > "$LUNA_STATE_DIR/qmd-luna-watermark.json"
 contains "5 a null tier-2 backlog reads as 0" "$(doctor C135)" "OK   C135-luna-qmd-freshness"
 
 contains "6 no head watermark is OK not yet armed" "$(doctor C136)" "not yet armed"
-if git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1; then
+if git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1 && git -C "$ROOT" rev-parse -q --verify 'origin/main~100' >/dev/null 2>&1; then
     git -C "$ROOT" rev-parse origin/main > "$PMR_STATE/qmd_head_sha"
     contains "6 a watermark equal to origin/main is OK" "$(doctor C136)" "OK   C136-himmel-index-freshness: qmd index is 0m behind"
     git -C "$ROOT" rev-parse origin/main~100 > "$PMR_STATE/qmd_head_sha"
-    contains "6 RED control: a watermark 100 commits behind must FAIL" "$(HIMMEL_DOCTOR_NOW=$(date +%s) doctor C136)" "FAIL C136-himmel-index-freshness: qmd index is"
+    tip=$(git -C "$ROOT" log -1 --format=%ct origin/main)
+    contains "6 RED control: a watermark 100 commits behind, 2h after the tip, must FAIL" "$(HIMMEL_DOCTOR_NOW=$((tip + 7200)) doctor C136)" "FAIL C136-himmel-index-freshness: qmd index is"
     git -C "$ROOT" rev-parse origin/main > "$PMR_STATE/qmd_head_sha"
 fi
+printf '%s\n' 0000000000000000000000000000000000000000 > "$PMR_STATE/qmd_head_sha"
+contains "6 a watermark sha this checkout cannot resolve is INFO, not a fabricated lag" "$(doctor C136)" "INFO C136-himmel-index-freshness: qmd watermark"
+rm -f "$PMR_STATE/qmd_head_sha"
 printf '3\n' > "$PMR_STATE/keyword.fails"
-contains "6 RED control: 3 consecutive failures must FAIL even when the sha is current" "$(doctor C136)" "FAIL C136-himmel-index-freshness: qmd refresh failed 3 times"
+contains "6 RED control: 3 failures before any head watermark exists must FAIL" "$(doctor C136)" "FAIL C136-himmel-index-freshness: qmd refresh failed 3 times"
 printf '2\n' > "$PMR_STATE/keyword.fails"
 lacks "6 two failures do not FAIL" "$(doctor C136)" "refresh failed"
+
+unset HIMMEL_JOBS_DIR
+job_status_write defdir 0 ok
+contains "1 the jobs dir follows HIMMEL_STATE_DIR when HIMMEL_JOBS_DIR is unset" "$(find "$HIMMEL_STATE_DIR/jobs" -name "*.json" -printf "%f\n")" "defdir.json"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

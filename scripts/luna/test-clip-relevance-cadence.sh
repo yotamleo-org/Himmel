@@ -153,6 +153,10 @@ for v in PROCEED BANK-STALE BANK-UNKNOWN; do
     reset_run; rm -rf "$TMP/skip-streak"; skip_fire "$v"
     check "verdict '$v' runs claude and writes no skip alert row" '[ -f "$TMP/claude.calls" ] && [ "$(skip_rows)" = 0 ]'
 done
+reset_run; rm -rf "$TMP/skip-streak" "$HIMMEL_JOBS_DIR"; skip_fire SKIPPED-BANK
+check "a skipped run writes status SKIPPED-BANK with exit 0 to the job file" 'grep -q "\"status\": \"SKIPPED-BANK\"" "$HIMMEL_JOBS_DIR/clip-relevance.json" && grep -q "\"exit_code\": 0" "$HIMMEL_JOBS_DIR/clip-relevance.json"'
+reset_run; rm -rf "$TMP/skip-streak" "$HIMMEL_JOBS_DIR"; skip_fire BANK-STALE
+check "a BANK-STALE verdict records BANK-STALE before the run, so a run that dies leaves it for doctor" 'grep -q "BANK-STALE" "$TMP/runner/clip-relevance-cadence.log" && [ -f "$HIMMEL_JOBS_DIR/clip-relevance.json" ]'
 for v in SKIPPED-BANK SKIPPED-FLEET ""; do
     reset_run; rm -rf "$TMP/skip-streak"; skip_fire "$v"; rc=$?
     check "verdict '${v:-<empty>}': rc 0, claude never called, one skip alert row, nothing sent to the chief" \

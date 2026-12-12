@@ -73,45 +73,62 @@ luna_check_clip_relevance() {
 }
 
 _luna_pending_scan() {
-    local vault="$1" now="$2"
+    local vault="$1"
     [ -d "$vault/Clippings" ] || return 0
-    grep -rlE --include='*.md' '^(pending_stages: *[^[ ]|pending_stages: *\[ *[^] ]|needs_thread: *true|x_media_pending: *true|evidence_pending: *true|ig_media_pending: *true|[a-z_]+: *slides-pending-digest)' "$vault/Clippings" 2>/dev/null \
+    grep -rlE --include='*.md' '^(pending_stages:|needs_thread: *true|x_media_pending: *true|evidence_pending: *true|ig_media_pending: *true|[a-z_]+: *slides-pending-digest)' "$vault/Clippings" 2>/dev/null \
         | head -n "${HIMMEL_DOCTOR_ENRICH_MAX_FILES:-2000}" \
         | while IFS= read -r f; do
-            awk -v now="$now" -v f="$f" '
+            awk -v f="$f" '
                 NR == 1 { if ($0 != "---") exit; next }
                 $0 == "---" { exit }
                 /^enrichment_state: *degraded_terminal/ { dead = 1 }
                 /^date_clipped: / { d = $2 }
                 /^telegram_ts: / { gsub(/"/, "", $2); t = $2 }
-                END { if (!dead) print f "\t" (t != "" ? t : d) }' "$f"
+                /^(needs_thread|x_media_pending|evidence_pending|ig_media_pending): *true/ { p = 1 }
+                /^[a-z_]+: *slides-pending-digest/ { p = 1 }
+                /^pending_stages: *[^[ ]/ { p = 1 }
+                /^pending_stages: *\[ *[^] ]/ { p = 1 }
+                /^pending_stages: *$/ { inps = 1; next }
+                inps && /^[ ]*- / { p = 1; next }
+                /^[^ ]/ { inps = 0 }
+                END { if (p && !dead) print f "\t" (t != "" ? t : d) }' "$f"
         done
 }
 
 _luna_pct95() { sort -n | awk '{ a[NR] = $1 } END { if (NR) { i = int(NR * 0.95 + 0.999999); if (i > NR) i = NR; print a[i] } else print 0 }'; }
 
 luna_check_enrichment_sla() {
-    local vault="${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}" now rows count=0 ages="" f stamp ts age oldest=0 p95 snap prev_count prev_drain drain_ts
+    local vault="${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}" now rows count=0 ages="" paths="" f stamp ts age oldest=0 p95 snap prev_paths cur_paths prev_drain drain_ts
     [ -d "$vault/Clippings" ] || { emit OK C134-luna-enrichment-sla "no vault Clippings directory at $vault — nothing to scan"; return; }
     now=$(_luna_now)
-    rows=$(_luna_pending_scan "$vault" "$now")
+    rows=$(_luna_pending_scan "$vault")
     while IFS=$'\t' read -r f stamp; do
         [ -n "$f" ] || continue
-        ts=$(date -d "$stamp" +%s 2>/dev/null || date -j -f %Y-%m-%d "${stamp%%T*}" +%s 2>/dev/null) || ts=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || ts=$now  # gnu-ok: BSD date -j and stat -f are paired on the same line
+        ts=""
+        [ -z "$stamp" ] || ts=$(date -d "$stamp" +%s 2>/dev/null || date -j -f %Y-%m-%d "${stamp%%T*}" +%s 2>/dev/null)  # gnu-ok: BSD date -j is paired on the same line
+        [ -n "$ts" ] || ts=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || ts=$now  # gnu-ok: BSD stat -f is paired on the same line
         age=$((now - ts)); [ "$age" -ge 0 ] || age=0
-        count=$((count + 1)); ages="$ages$age"$'\n'
+        count=$((count + 1)); ages="$ages$age"$'\n'; paths="$paths$f"$'\n'
         [ "$age" -le "$oldest" ] || oldest=$age
     done <<EOF_ROWS
 $rows
 EOF_ROWS
     p95=$(printf '%s' "$ages" | grep . | _luna_pct95)
     snap="$(_luna_state_dir)/luna-enrichment-sla.json"
-    prev_count=$(jq -r '.count // empty' "$snap" 2>/dev/null); prev_drain=$(jq -r '.last_drain_ts // empty' "$snap" 2>/dev/null)
+    cur_paths=$(printf '%s' "$paths" | sort)
+    prev_paths=$(cat "$snap.paths" 2>/dev/null)
+    prev_drain=$(jq -r '.last_drain_ts // empty' "$snap" 2>/dev/null)
     case "$prev_drain" in ''|*[!0-9]*) prev_drain=$now ;; esac
     drain_ts=$prev_drain
-    case "$prev_count" in ''|*[!0-9]*) ;; *) [ "$count" -lt "$prev_count" ] && drain_ts=$now ;; esac
+    [ -z "$prev_paths" ] || [ -z "$(comm -23 <(printf '%s\n' "$prev_paths") <(printf '%s\n' "$cur_paths"))" ] || drain_ts=$now
     [ "$count" -gt 0 ] || drain_ts=$now
-    mkdir -p "$(dirname "$snap")" 2>/dev/null && printf '{"count": %s, "last_drain_ts": %s, "checked_ts": %s}\n' "$count" "$drain_ts" "$now" > "$snap.tmp" 2>/dev/null && mv -f "$snap.tmp" "$snap" 2>/dev/null || true
+    if mkdir -p "$(dirname "$snap")" 2>/dev/null; then
+        # shellcheck source=prim.sh
+        # shellcheck disable=SC1091
+        . "$REPO_ROOT/scripts/lib/prim.sh" 2>/dev/null
+        printf '%s\n' "$cur_paths" | atomic_write "$snap.paths" 2>/dev/null || true
+        printf '{"count": %s, "last_drain_ts": %s, "checked_ts": %s}\n' "$count" "$drain_ts" "$now" | atomic_write "$snap" 2>/dev/null || true
+    fi
     if [ "$count" -gt 0 ] && [ "$oldest" -gt $((24 * 3600)) ]; then
         emit FAIL C134-luna-enrichment-sla "$count notes still enriching; the oldest has waited $(_luna_hours "$oldest") (limit 24h)" "bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status   # then run ~/.claude/pipeline-cadence/pipeline-harvest.sh"
     elif [ "$count" -gt 0 ] && [ $((now - drain_ts)) -gt $((6 * 3600)) ]; then
@@ -144,7 +161,7 @@ luna_check_qmd_freshness() {
     wm=$(_luna_qmd_watermark_file) || { emit OK C135-luna-qmd-freshness "not yet armed: no qmd-luna-watermark.json"; return; }
     command -v jq >/dev/null 2>&1 || { emit INFO C135-luna-qmd-freshness "jq missing — watermark not read"; return; }
     wts=$(jq -r '.watermark_ts // empty' "$wm" 2>/dev/null)
-    wts=$(date -d "$wts" +%s 2>/dev/null || date -j -u -f %Y-%m-%dT%H:%M:%SZ "$wts" +%s 2>/dev/null) || wts=""  # gnu-ok: BSD date -j is paired on the same line
+    [ -z "$wts" ] || wts=$(date -d "$wts" +%s 2>/dev/null || date -j -u -f %Y-%m-%dT%H:%M:%SZ "$wts" +%s 2>/dev/null) || wts=""  # gnu-ok: BSD date -j is paired on the same line
     [ -n "$wts" ] || { emit WARN C135-luna-qmd-freshness "qmd-luna-watermark.json has no readable watermark_ts" "cat $wm"; return; }
     now=$(_luna_now)
     newest=$(_luna_newest_clip_mtime) || newest=""
@@ -163,6 +180,7 @@ luna_check_qmd_freshness() {
 _luna_head_lag() {
     local sha="$1" first
     git -C "$REPO_ROOT" rev-parse -q --verify "origin/main" >/dev/null 2>&1 || return 1
+    git -C "$REPO_ROOT" rev-parse -q --verify "$sha^{commit}" >/dev/null 2>&1 || return 1
     [ "$(git -C "$REPO_ROOT" rev-parse "origin/main")" != "$(git -C "$REPO_ROOT" rev-parse -q --verify "$sha^{commit}" 2>/dev/null)" ] || { printf '0'; return 0; }
     first=$(git -C "$REPO_ROOT" log --reverse --format=%ct "$sha..origin/main" 2>/dev/null | head -n 1)
     [ -n "$first" ] || first=$(git -C "$REPO_ROOT" log -1 --format=%ct origin/main 2>/dev/null)
@@ -173,14 +191,14 @@ _luna_head_lag() {
 _luna_check_head() {
     local name="$1" label="$2" pmr fails sha lag
     pmr="${PMR_STATE:-${HOME:-}/.himmel/state/post-merge-refresh}"
-    [ -f "$pmr/${name}_head_sha" ] || return 1
     fails=$(head -n 1 "$pmr/$label.fails" 2>/dev/null | tr -d ' \t\r\n')
     case "$fails" in ''|*[!0-9]*) fails=0 ;; esac
-    sha=$(head -n 1 "$pmr/${name}_head_sha" 2>/dev/null | tr -d ' \t\r\n')
     if [ "$fails" -ge 3 ]; then
         emit FAIL C136-himmel-index-freshness "$name refresh failed $fails times in a row" "bash $REPO_ROOT/scripts/luna/post-merge-refresh.sh"
         return 0
     fi
+    [ -f "$pmr/${name}_head_sha" ] || return 1
+    sha=$(head -n 1 "$pmr/${name}_head_sha" 2>/dev/null | tr -d ' \t\r\n')
     if ! lag=$(_luna_head_lag "$sha"); then emit INFO C136-himmel-index-freshness "$name watermark ${sha:-empty} not comparable with origin/main"; return 0; fi
     if [ "$lag" -gt 3600 ]; then
         emit FAIL C136-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main (limit 60m)" "bash $REPO_ROOT/scripts/luna/post-merge-refresh.sh"
