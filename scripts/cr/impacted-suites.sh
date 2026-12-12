@@ -117,8 +117,8 @@
 #       CI does not run (the reason is suite-coverage.sh's own words for a
 #       test-*.sh, and the --check reason for a JS/TS suite); every other
 #       impacted suite is CI. HIMMEL_SUITES_LOCAL=1 plans every suite
-#       LOCAL. LOCAL-FAST is the unchanged CI-selected hermetic shell class
-#       measured at 15s or less at the merge-base. Read-only; exit 0, or 2 on an unresolvable range; it cannot be
+#       LOCAL. LOCAL-FAST is a hermetic CI-selected shell suite of 15s or less
+#       named test-<edited stem>.sh; the rest stay CI. Max 2 runners. Read-only; exit 0, or 2 on an unresolvable range; it cannot be
 #       combined with --check or any other mode.
 #   impacted-suites.sh --fast-local <base>..<head>
 #       Run the fast-local class at the clean named head, record the runner's
@@ -1869,7 +1869,11 @@ fast_local_class() {
         LC_ALL=C sort -u "$work/diff.changed" > "$dir/changed" || exit 2
         LC_ALL=C comm -12 "$dir/fast" "$dir/selected.sorted" |
             LC_ALL=C comm -23 - "$dir/quarantine" |
-            LC_ALL=C comm -23 - "$dir/changed" > "$dir/candidates" || exit 2
+            LC_ALL=C comm -23 - "$dir/changed" > "$dir/candidates.all" || exit 2
+        if [ "${HIMMEL_FAST_LOCAL_CLOSURE:-0}" = 1 ]; then cp "$dir/candidates.all" "$dir/candidates" || exit 2; else
+        awk 'FILENAME==ARGV[1] {n=split($0,p,"/"); b=p[n]; sub(/\.[^.]*$/,"",b); sub(/^test-/,"",b); sub(/\.test$/,"",b); stem[b]; next}
+            {n=split($0,p,"/"); b=p[n]; sub(/\.sh$/,"",b); sub(/^test-/,"",b); if (b in stem) print}' "$dir/changed" "$dir/candidates.all" > "$dir/candidates" || exit 2
+        fi
         args=()
         while IFS= read -r s; do
             case "${s##*/}" in test-*.sh) [ -n "$s" ] && args+=("$s") ;; esac
@@ -2087,7 +2091,7 @@ fl_fast_local_slots() {
     if [ "${HIMMEL_TEST_FIXTURE:-0}" = 1 ]; then echo 1; return; fi
     n=$(( $(fl_cpus) / 8 ))
     [ "$n" -ge 1 ] || n=1
-    [ "$n" -le 4 ] || n=4
+    [ "$n" -le 2 ] || n=2
     printf '%s\n' "$n"
 }
 
@@ -2788,8 +2792,8 @@ fl_fast_local() {
     fi
     if fl_record_read; then
         existing_run=$(fl_header "$work/fl.record" run_id) || return 2
-        awk -F '\t' -v OFS='\t' -v run="$existing_run" '$2=="fail" && $3 ~ /^base-check-(invalid|skipped:)/ {$3=$3" carried_from="run;print}' "$work/fl.cached" > "$work/fl.retry" || return 2
-        awk -F '\t' -v OFS='\t' -v run="$existing_run" '$2!="unrun" && $2!="timeout" && !($2=="fail" && $3 ~ /^base-check-(invalid|skipped:)/) {$3=$3" carried_from="run;print}' "$work/fl.cached" > "$final_file" || return 2
+        awk -F '\t' -v OFS='\t' -v run="$existing_run" '$2=="fail" && $3 ~ /^(base-check-(invalid|skipped:)|isolation-skipped:)/ {$3=$3" carried_from="run;print}' "$work/fl.cached" > "$work/fl.retry" || return 2
+        awk -F '\t' -v OFS='\t' -v run="$existing_run" '$2!="unrun" && $2!="timeout" && !($2=="fail" && $3 ~ /^(base-check-(invalid|skipped:)|isolation-skipped:)/) {$3=$3" carried_from="run;print}' "$work/fl.cached" > "$final_file" || return 2
         cut -f1 "$final_file" | LC_ALL=C sort > "$work/fl.final.paths" || return 2
         LC_ALL=C comm -23 "$fl_class" "$work/fl.final.paths" > "$todo" || return 2
         if [ ! -s "$todo" ]; then
@@ -2883,6 +2887,13 @@ fl_gate_verdict() {
     if [ "$verdict:$reason" = error:lister-copy-skew ]; then
         printf 'WARN lister-copy-skew: set HIMMEL_REPO or run himmel-update\n'
     fi
+    if [ "$verdict:$reason" = invalid:no-suite-ran ]; then
+        if awk -F '\t' '$3=="lock-wait-expired" {found=1} END {exit !found}' "$work/fl.cached"; then
+            printf 'no suite ran: suite slots were busy; rerun when slots free\n'
+        else
+            printf 'no suite ran: the run budget or deadline expired first; rerun\n'
+        fi
+    fi
     if [ "${fl_read:-}" = ok ]; then
         while IFS=$'\t' read -r s status detail secs log hash; do
             if [ "$status" = fail ]; then printf 'RED %s %s\n' "$s" "$log"; fi
@@ -2896,7 +2907,7 @@ fl_gate_verdict() {
 }
 
 fl_fast_local_gate() {
-    local k expected actual stored_lister stored_blob snapshot="$work/fl.record"
+    local k expected actual stored_lister stored_blob ran snapshot="$work/fl.record"
     fl_read=missing
     fl_record_location || fl_gate_error lister-unavailable
     if [ -L "$fl_dir" ] || [ -L "$fl_rec" ] || [ -L "$fl_run_root" ]; then fl_gate_verdict invalid symlink; return $?; fi
@@ -2928,7 +2939,13 @@ fl_fast_local_gate() {
         fl_blob="$stored_blob"
     fi
     if ! fl_record_read "$snapshot"; then fl_gate_verdict "$fl_read" "$fl_read"; return $?; fi
-    if fl_result_rc "$work/fl.cached"; then fl_gate_verdict ok; else fl_gate_verdict fail; fi
+    if ! fl_result_rc "$work/fl.cached"; then fl_gate_verdict fail; return $?; fi
+    ran=$(awk -F '\t' '$2=="unrun" {unrun=1} $2!="unrun" && $2!="skip" {ran=1} END {print (unrun && !ran) ? "none" : "some"}' "$work/fl.cached") || fl_gate_error record-unreadable
+    case "$ran" in
+        some) fl_gate_verdict ok ;;
+        none) fl_gate_verdict invalid no-suite-ran ;;
+        *) fl_gate_error record-unreadable ;;
+    esac
 }
 
 fl_class="$work/fast-local"

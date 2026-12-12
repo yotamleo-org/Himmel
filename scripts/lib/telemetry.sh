@@ -1,49 +1,8 @@
 #!/usr/bin/env bash
 # telemetry.sh — 0-cost live skill-usage telemetry seam.
 #
-# WHY: the tool-adoption rubric's measure-BEFORE protocol (rubric §4)
-# cannot baseline skills/tools already in the default path (luna-ingest,
-# handover-arm-resume, jira CLI, the bridge) — there is no "without"
-# workday to capture. The accepted protocol for in-use items is
-# measure-DURING: record outcome-per-session signals as a side-effect of
-# real work, analyse later. This lib is that seam.
-#
-# 0-cost contract (the point — preserve it):
-#   - NO stdout output, ever. The record goes to disk, never into model
-#     context. (Diagnostics would cost tokens in hook/skill call sites.)
-#   - NO network, NO LLM invocation, no expensive processes — only
-#     date/git/mkdir/basename (+ their capturing subshells).
-#   - FAIL-OPEN: telemetry_emit always returns 0. A broken telemetry
-#     seam must never break the instrumented skill (callers run under
-#     `set -e`). This inverts the scripts/hooks fail-closed convention
-#     deliberately — same rationale as the auto-arm-on-cap watchdog.
-#
-# Usage (source, then emit — typically once per session per skill):
-#   . "$SCRIPT_DIR/../lib/telemetry.sh"
-#   telemetry_emit <skill> <event> [key=value ...]
-#   e.g. telemetry_emit handover-arm-resume armed time=09:30 force=0
-#
-# Record format — one JSONL line per emit, appended to
-#   $SKILL_TELEMETRY_DIR/skill-usage.jsonl   (default ~/.claude/telemetry)
-#   {"v":1,"ts":"<UTC ISO8601>","session_id":"<id|->","repo":"<name|->",
-#    "skill":"<skill>","event":"<event>","<key>":"<value>",...}
-#
-# Env knobs:
-#   SKILL_TELEMETRY_DISABLE=<any non-empty value>
-#                               kill switch (set in the launching shell);
-#                               1/true/yes/anything non-empty all disable
-#   SKILL_TELEMETRY_DIR         sink dir override (default ~/.claude/telemetry)
-#   CLAUDE_SESSION_ID           recorded when set (hooks/wrappers may export
-#                               it); "-" otherwise
-#
-# bash 3.2-compatible (macOS). No associative arrays, no mapfile.
+# Sourced; records outcome-per-session signals to disk and prints nothing.
 
-# Escape a value for embedding inside a JSON string: backslash, double
-# quote, and the full C0 control range 0x01-0x1F — newline/CR/tab → space
-# (cheap and lossless enough for telemetry), every OTHER control char is
-# stripped (verbatim ESC/VT/backspace/… would make the line invalid JSON
-# and silently poison the shared sink). 0x00 cannot occur in a bash var.
-# Pure bash 3.2 ($'\xNN' + ${var//}), no processes spawned.
 _telemetry_json_escape() {
     local s="$1"
     s=${s//\\/\\\\}

@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
-# Fixture-vault acceptance test for the daily report.
-#
-# `tools/daily-timeline.mjs --vault V --date D` also upserts a `## Daily report`
-# section into the day note: that day's triaged sources grouped by
-# evidence_kind (title, link, one-line why, video line), a ranked list of
-# deterministic suggested actions (each citing its clips, carrying a stable
-# `act:<id>` marker), and a carry-over of earlier unacted actions with their
-# age. `[x]` = done, `[-]` = dismissed. A day with no intake writes a
-# "No intake" line. A missing day note is created from the vault template.
-#
-# Contract under test:
-#   - a day with 3 clips: sources (grouped, why line, video line), >=1 action
-#     citing a clip, carry-over of the prior day's unchecked action with age.
-#   - done / dismissed / ticked-anywhere actions are NOT carried over.
-#   - re-run is byte-identical; a tick on today's report survives a re-run.
-#   - a no-intake day writes the line, and creates the missing note.
-#   - everything outside the section is byte-identical.
+# Fixture-vault acceptance test for the daily report (`## Daily report`,
+# tools/daily-timeline.mjs).
 
 set -u -o pipefail
 

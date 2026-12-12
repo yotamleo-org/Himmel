@@ -1,38 +1,6 @@
 #!/usr/bin/env bash
-# Integration test for — a quote-tweet must keep its OWN text.
-#
-# Before the fix the section chooser was an exclusive if/else-if chain, so any
-# tweet carrying a `quote` never reached the body-fill path: the clip recorded
-# the QUOTED author's words and dropped the clipped author's own text (for
-# `is_note_tweet` payloads, an entire long-form note).
-#
-# Drives the full processClip write path against a fixture-backed fetch
-# (FXT_FIXTURE shim — no network) over temp vaults:
-#   - note tweet + quote  → `## The Idea` carries the note text AND the
-#     `### Quoted tweet (@handle)` section is still there.
-#   - article-shaped quote → the quote section renders the article title +
-#     preview, never a bare t.co shortener.
-#   - media-shaped quote   → a `quoted media: <n> item(s)` marker, never a
-#     bare t.co shortener.
-#   - URL-only quote with no article/media → the real external link SURVIVES
-#     (the forbidden thing is the shortener, not the URL); a t.co-only quote
-#     with nothing else degrades to the no-text marker instead.
-#   - post-body-fill injection re-screen RUNS on the new quote
-#     path, and is handed the just-written body (stub screener records it).
-#   - `--reenrich-quote-only` backfill: an already-enriched quote-only clip is
-#     skipped by a normal run and re-processed under the switch — `## The Idea`
-#     comes back, the stale quote-context section is replaced (not duplicated),
-#     and `enriched_at` is bumped rather than erased.
-#   - controls: the switch skips a clip that already has `## The Idea`, skips
-#     a clip that is not an fxtwitter quote clip, and skips a quote clip that
-#     already carries its own text elsewhere in the body (CR
-#     finding: isQuoteOnlyClip must also require isThinTweetBody, or it
-#     duplicates text an unaffected clip already has).
-#   - a quote-only clip whose author added NO text of their own
-#     gets a terminal `last_error: quote_only_no_own_text` marker on re-enrich
-#     (there is nothing to body-fill), so a LATER `--reenrich-quote-only` run
-#     no longer re-fetches or rewrites it. `enrichment_status` stays `ok` -
-#     this is a complete enrichment, not a failure.
+# Integration test: a quote-tweet must keep its OWN text in the processClip write path
+# (fixture-backed fetch, no network).
 
 set -euo pipefail
 

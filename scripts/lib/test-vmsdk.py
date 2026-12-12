@@ -3239,7 +3239,7 @@ class TestTartVM(unittest.TestCase):
         stub.chmod(0o755)
         self.state = Path(self.tmp) / "state"
         self.state.mkdir()
-        (self.state / "vm.tahoe-dev-base").write_text("golden")
+        (self.state / "vm.tahoe-dev-base-v2").write_text("golden")
         env = mock.patch.dict(os.environ, {
             "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}", "TART_STUB_DIR": str(self.state),
             "HOME": self.tmp, "HIMMEL_TART_GUESTS": str(Path(self.tmp) / "none.json"),
@@ -3268,7 +3268,7 @@ class TestTartVM(unittest.TestCase):
 
     def test_open_vm_routes_the_guest_to_tart_and_others_to_virtualbox(self):
         self.assertIsInstance(self.vm, vmsdk.TartVM)
-        self.assertEqual((self.vm.os, self.vm.vm, self.vm.image), ("macos", "t-mac_tahoe", "tahoe-dev-base"))
+        self.assertEqual((self.vm.os, self.vm.vm, self.vm.image), ("macos", "t-mac_tahoe", "tahoe-dev-base-v2"))
         with mock.patch.dict(os.environ, {"ubuntu_vm_user": "u", "ubuntu_vm_pass": "p"}), \
              mock.patch.object(vmsdk, "_load_dotenv_into_env"):
             self.assertNotIsInstance(vmsdk.open_vm("ubuntu_new"), vmsdk.TartVM)
@@ -3287,9 +3287,9 @@ class TestTartVM(unittest.TestCase):
         self.assertEqual(self.vm.up(), "SSH-2.0-stub")
         self.assertEqual(self._running(), ["t-mac_tahoe"])
         calls = self._calls()
-        self.assertIn("clone tahoe-dev-base t-mac_tahoe", calls)
+        self.assertIn("clone tahoe-dev-base-v2 t-mac_tahoe", calls)
         self.assertIn("--cpu 4 --memory 8192", (self.state / "sets.log").read_text())
-        self.assertFalse(any("tahoe-dev-base" in c and c.startswith(("run", "set", "stop", "delete"))
+        self.assertFalse(any("tahoe-dev-base-v2" in c and c.startswith(("run", "set", "stop", "delete"))
                              for c in calls))
 
     def test_up_refuses_a_third_macos_vm(self):
@@ -3301,7 +3301,7 @@ class TestTartVM(unittest.TestCase):
         self.assertEqual(self._running(), ["a", "b"])
 
     def test_up_without_the_golden_says_how_to_build_it(self):
-        (self.state / "vm.tahoe-dev-base").unlink()
+        (self.state / "vm.tahoe-dev-base-v2").unlink()
         with self.assertRaisesRegex(vmsdk.VMError, "golden image"):
             self.vm.up()
 
@@ -3342,9 +3342,9 @@ class TestTartVM(unittest.TestCase):
 
     def test_a_working_vm_that_is_the_golden_is_refused(self):
         with mock.patch.dict(os.environ, {"HIMMEL_TART_PREFIX": ""}), \
-             mock.patch.dict(vmsdk._TART_GUESTS, {"tahoe-dev-base": {"os": "macos", "image": "tahoe-dev-base"}}):
+             mock.patch.dict(vmsdk._TART_GUESTS, {"tahoe-dev-base-v2": {"os": "macos", "image": "tahoe-dev-base-v2"}}):
             with self.assertRaisesRegex(vmsdk.VMError, "golden image"):
-                vmsdk.open_vm("tahoe-dev-base")
+                vmsdk.open_vm("tahoe-dev-base-v2")
 
     def test_failed_cap_never_boots_the_guest_and_the_next_up_caps_again(self):
         real = vmsdk.TartVM._tart

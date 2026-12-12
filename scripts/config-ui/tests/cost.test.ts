@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { buildCostModel, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
+import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
@@ -818,4 +819,78 @@ test("cost async: no T3 database is null and an unreadable one is null", async (
 test("cost async: the async read answers the same as the sync read with a T3 database", async () => {
   const { env } = makeT3Home(T3_TURNS, T3_TITLES);
   expect(await readCostAsync(env, T3_DAY)).toEqual(readCost(env, T3_DAY));
+});
+
+const worlds: TelemetryWorld[] = [];
+afterEach(() => { for (const w of worlds.splice(0)) w.cleanup(); });
+function costWorld(mode: "telemetry" | "" = "telemetry") {
+  const w = telemetryWorld(mode);
+  worlds.push(w);
+  w.writeUsage([...ROWS, row({ session: "w1", phase: "build", usd: 12 }), { ...ROWS[0], calls: 0, session: "closed" }]);
+  return w;
+}
+const pageOf = (m: any) => ({ state: m.state, day: m.day, days: m.days, usd: m.usd, mark: m.mark, calls: m.calls, models: m.models, phases: m.phases });
+
+test("I4/I5/I10 telemetry mode: the Cost page model from the store equals the ledger read and is the same after the ledger is gone", async () => {
+  const w = costWorld();
+  w.ingestLedgers();
+  const expected = pageOf(readCost(w.legacy(), DAY));
+  expect(expected.state).toBe("ok");
+  const scans = storeScans(), turns = t3Reads(), ledger = ledgerReads();
+  expect(pageOf(await readCostAsync(w.env, DAY))).toEqual(expected);
+  rmSync(w.files.usage);
+  rmSync(w.files.usage + ".manifest.json", { force: true });
+  expect(pageOf(await readCostAsync(w.env, DAY))).toEqual(expected);
+  expect(storeScans()).toBe(scans);
+  expect(t3Reads()).toBe(turns);
+  expect(ledgerReads()).toBe(ledger);
+});
+
+test("I10 telemetry mode: the sections the store does not carry yet say so, and no T3 database is opened for them", async () => {
+  const w = costWorld();
+  const { home } = makeT3Home(T3_TURNS, T3_TITLES);
+  w.env.T3CODE_HOME = home;
+  w.ingestLedgers();
+  const turns = t3Reads();
+  const m = await readCostAsync(w.env, DAY);
+  expect(m.state).toBe("ok");
+  expect(m.t3).toMatchObject({ state: "nostore", providers: [], reason: expect.stringContaining("telemetry store") });
+  expect(m.route).toMatchObject({ state: "nostore", lines: [], reason: expect.stringContaining("telemetry store") });
+  expect(t3Reads()).toBe(turns);
+});
+
+test("I4/I10 telemetry mode: a missing store is no store, says the telemetry store is missing, creates nothing and reads no ledger", async () => {
+  const w = costWorld();
+  const scans = storeScans();
+  const m = await readCostAsync(w.env, DAY);
+  expect(m).toMatchObject({ state: "nostore", usd: null, phases: [], telemetry: { state: "missing" } });
+  expect(m.coverageNote).toContain("missing");
+  expect(w.storeCreated()).toBe(false);
+  expect(storeScans()).toBe(scans);
+  expect(readCost(w.legacy(), DAY).state).toBe("ok");
+});
+
+test("I10 telemetry mode: the page names a missing store and every section the store does not carry", async () => {
+  const w = costWorld();
+  const missing = renderCost(await readCostAsync(w.env, DAY), { open: [] });
+  expect(missing).toContain("Telemetry store is missing");
+  expect(missing).not.toContain("usage-compute.sh");
+  w.ingestLedgers();
+  const page = renderCost(await readCostAsync(w.env, DAY), { open: [] });
+  expect(page).toContain("T3 turn usage is not in the telemetry store yet");
+  expect(page).toContain("Route calls and the route ledger are not in the telemetry store yet");
+  expect(renderCost(readCost(w.legacy(), DAY), { open: [] })).not.toContain("telemetry store");
+});
+
+test("I10 telemetry mode: a stale store keeps its rows and says how old it is; an incomplete one withholds them", async () => {
+  const w = costWorld();
+  w.ingestLedgers();
+  const stale = await readCostAsync(w.env, DAY, { now: Date.now() + 3 * 3600_000 });
+  expect(stale).toMatchObject({ state: "ok", usd: readCost(w.legacy(), DAY).usd, telemetry: { state: "stale" } });
+  expect(stale.coverageNote).toContain("stale");
+  expect(renderCost(stale, { open: [] })).toContain("stale");
+  w.amend("UPDATE jsonl_ingest_cursors SET complete=0");
+  const incomplete = await readCostAsync(w.env, DAY);
+  expect(incomplete).toMatchObject({ state: "nostore", phases: [], telemetry: { state: "incomplete" } });
+  expect(incomplete.coverageNote).toContain("incomplete");
 });

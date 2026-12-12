@@ -1,13 +1,14 @@
 // local, secret-free API grant accounting. No auth or network.
 // Amounts are decimal-string USD with at most six places; arithmetic is BigInt.
 import {
-  closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, statSync,
-  lstatSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync,
+  closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync,
+  lstatSync, realpathSync, renameSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { acquireDirLock, releaseDirLock } from './dir-lock.mjs';
 
 const SCALE = 1000000n;
 const MAX_AGE = 600;
@@ -24,93 +25,25 @@ const KILL_GRACE = 5;
 const LOCK_RECLAIM_AGE = 60;
 const SOURCES = ['operator-console-snapshot', 'automatic-snapshot'];
 const LOCK_WAIT_MS = 5000;
-const holderPid = (lock) => {
-  try { const pid = Number(readFileSync(`${lock}.pid`, 'utf8').trim()); return Number.isSafeInteger(pid) && pid > 0 ? pid : null; } catch { return null; }
-};
-const recordHolder = (lock) => {
-  try { writeFileSync(`${lock}.pid`, `${process.pid}\n`, { mode: 0o600 }); } catch { }
-};
-const running = (pid) => {
-  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
-};
-function lockFacts(lock) {
-  let age = null, entries = null;
-  try { age = Math.floor((Date.now() - statSync(lock).mtimeMs) / 1000); entries = readdirSync(lock).length; } catch {}
-  const pid = holderPid(lock);
-  return { age, entries, pid, alive: pid !== null && running(pid) };
-}
 function lockReclaimAge(env) {
   const raw = env?.HIMMEL_API_LOCK_RECLAIM_S;
   return /^[1-9][0-9]{0,5}$/.test(raw ?? '') ? Number(raw) : LOCK_RECLAIM_AGE;
 }
-function isCrashedLock(f, env) {
-  return f.age !== null && f.age > lockReclaimAge(env) && f.entries === 0 && !f.alive;
-}
-function removeLock(lock, f) {
-  try { unlinkSync(`${lock}.pid`); } catch { }
-  rmdirSync(lock);
-  console.error(`api credit-state: reclaimed a stale empty ledger lock ${lock} (age ${f.age}s, holder ${f.pid ?? 'unrecorded'} not running)`);
-  return true;
-}
-const lockId = (lock) => { const s = statSync(lock); return `${s.ino}-${Math.floor(s.mtimeMs)}`; };
-function takeGuard(stem, env) {
-  const spent = [];
-  for (let n = 0; ; n += 1) {
-    const guard = `${stem}.${n}`;
-    try { mkdirSync(guard, { mode: 0o700 }); } catch {
-      if (!isCrashedLock(lockFacts(guard), env)) return null;
-      spent.push(guard);
-      continue;
-    }
-    recordHolder(guard);
-    return { guard, spent };
-  }
-}
-function removeGuards(guards) {
-  for (const g of guards) {
-    try { unlinkSync(`${g}.pid`); } catch { }
-    try { rmdirSync(g); } catch { }
-  }
-}
-function reclaim(lock, env) {
-  let held = null;
-  try {
-    const seen = lockId(lock);
-    held = takeGuard(`${lock}.reclaim.${seen}`, env);
-    if (!held) return false;
-    const f = lockFacts(lock);
-    if (lockId(lock) !== seen || !isCrashedLock(f, env)) return false;
-    removeLock(lock, f);
-    const unkeyed = `${lock}.reclaim`;
-    removeGuards([...held.spent, ...(isCrashedLock(lockFacts(unkeyed), env) ? [unkeyed] : [])]);
-    return true;
-  } catch { return false; } finally { if (held) removeGuards([held.guard]); }
-}
 function takeLock(lock, env) {
   const raw = env.HIMMEL_API_LOCK_WAIT_MS;
-  const wait = raw !== undefined && raw !== '' && Number.isSafeInteger(Number(raw)) && Number(raw) >= 0
+  const waitMs = raw !== undefined && raw !== '' && Number.isSafeInteger(Number(raw)) && Number(raw) >= 0
     ? Number(raw) : LOCK_WAIT_MS;
-  const sleeper = new Int32Array(new SharedArrayBuffer(4));
-  const deadline = Date.now() + wait;
-  for (let pause = 5; ; pause = Math.min(pause * 2, 50)) {
-    try { mkdirSync(lock, { mode: 0o700 }); } catch (e) {
-      if (e.code === 'EEXIST' && reclaim(lock, env)) continue;
-      if (e.code !== 'EEXIST' || Date.now() >= deadline) {
-        const f = lockFacts(lock);
-        refuse('ledger-locked-or-unwritable', 'BANK-UNKNOWN', f.age === null ? `${lock} could not be created`
-          : `${lock} age ${f.age}s, ${f.entries === 0 ? 'empty' : 'holds files'}, holder ${f.pid ?? 'unrecorded'}${f.alive ? ' running' : ''}`);
-      }
-      Atomics.wait(sleeper, 0, 0, pause + Math.floor(Math.random() * pause));
-      continue;
-    }
-    recordHolder(lock);
-    return;
+  const onReclaim = (f) => console.error(`api credit-state: reclaimed a stale empty ledger lock ${lock} (age ${f.age}s, holder ${f.pid ?? 'unrecorded'} not running)`);
+  try { acquireDirLock(lock, { waitMs, crashAfterS: lockReclaimAge(env), onReclaim }); } catch (e) {
+    if (e.code !== 'DIRLOCK') throw e;
+    const f = e.facts;
+    refuse('ledger-locked-or-unwritable', 'BANK-UNKNOWN', f.age === null ? `${lock} could not be created`
+      : `${lock} age ${f.age}s, ${f.entries === 0 ? 'empty' : 'holds files'}, holder ${f.pid ?? 'unrecorded'}${f.alive ? ' running' : ''}`);
   }
 }
 function releaseLock(lock) {
   try { unlinkSync(join(lock, 'ledger.json')); } catch {}
-  try { if (holderPid(lock) === process.pid) unlinkSync(`${lock}.pid`); } catch {}
-  try { rmdirSync(lock); } catch { }
+  releaseDirLock(lock);
 }
 function callTimeout(env) {
   const raw = env.HIMMEL_API_CALL_TIMEOUT_S;
