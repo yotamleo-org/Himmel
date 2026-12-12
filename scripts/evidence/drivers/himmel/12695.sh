@@ -21,7 +21,8 @@ check() {
         bad="$bad${bad:+; }$1"
     fi
 }
-g() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
+g() { git -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 
 cat > "$WORK/reindex-stub.sh" <<'STUB'
 #!/usr/bin/env bash
