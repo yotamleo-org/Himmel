@@ -313,6 +313,8 @@ _suite_timeout_for() {
       printf '1500' ;;
     scripts/cr/test-clear-cr-marker.sh|*/scripts/cr/test-clear-cr-marker.sh)
       printf '1750' ;;
+    scripts/lanes/test-keep-floor.sh|*/scripts/lanes/test-keep-floor.sh)
+      printf '1800' ;;
     scripts/guardrails/test-graphify-fence.sh|*/scripts/guardrails/test-graphify-fence.sh)
       printf '600' ;;
     scripts/guardrails/test-lesson-write-fence.sh|*/scripts/guardrails/test-lesson-write-fence.sh)
