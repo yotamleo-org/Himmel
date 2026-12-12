@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/t3/thread-list.sh - read-only inventory of the T3 Code threads and the processes they own, as one JSON object.
 #
-# Usage: thread-list.sh [--no-procs | --project]
+# Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>]]
 #   --no-procs  skip the process walk and the per-thread `thread show`: owned is [] and every pids is []; exit 3 when the CLI is not executable
 #   --project   print the project path the list would use and exit 0, with no T3 call
 # Prints {"threads":[...],"owned":[...]} (jq -c, one line):
@@ -15,7 +15,7 @@
 # running/starting/active = running, anything else (idle, completed, interrupted, cancelled) = waiting on a reply.
 # Never settles, sends to or starts a thread: it only runs `thread list` and `thread show`.
 # rc 0 printed; rc 2 the thread list could not be read (the CLI is missing or failed, or it printed no JSON array) or a bad argument;
-# rc 3 (--no-procs only) the T3 CLI is not installed.
+# rc 3 (--no-procs, --census) the T3 CLI is not installed; rc 4: no census flags and no readable statev2.sqlite to answer from (read-only).
 # A `thread show` that takes longer than T3_LIST_SHOW_TIMEOUT seconds (default 5) drops only that thread's worktree path.
 # A process is attributed to a thread by its cwd matching exactly one thread's worktree, else by a provider registry record
 # whose process entry names the thread (processes[].threadId), which also covers that process's descendants.
@@ -24,14 +24,16 @@
 # T3_LIST_SHOW_TIMEOUT.
 # Platform: bash 3.2+, jq; the process half reads /proc (Linux) and is empty elsewhere.
 set -u
-NOPROCS=0; PRINT_PROJECT=0
+NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""
 case "${1:-}" in
     "") ;;
     --no-procs) NOPROCS=1 ;;
     --project) PRINT_PROJECT=1 ;;
-    *) echo "thread-list: usage: thread-list.sh [--no-procs|--project]" >&2; exit 2 ;;
+    --census) CENSUS=1; NOPROCS=1
+        if [ "$#" -eq 3 ] && [ "$2" = --also ]; then ALSO="$3"; set -- --census; fi ;;
+    *) echo "thread-list: usage: thread-list.sh [--no-procs|--project|--census [--also <id,...>]]" >&2; exit 2 ;;
 esac
-[ "$#" -le 1 ] || { echo "thread-list: usage: thread-list.sh [--no-procs|--project]" >&2; exit 2; }
+[ "$#" -le 1 ] || { echo "thread-list: usage: thread-list.sh [--no-procs|--project|--census [--also <id,...>]]" >&2; exit 2; }
 if [ -n "${T3_SEND_BIN:-}" ]; then
     BIN="$T3_SEND_BIN"; T3CMD=("$BIN")
 elif [ -x "${T3_ACP_MCP_NODE:-}" ] && [ -r "${T3_ACP_MCP_ENTRYPOINT:-}" ]; then
@@ -55,7 +57,220 @@ die() { echo "thread-list: $(redact_high "$2")" >&2; exit "$1"; }
 if [ "$PRINT_PROJECT" = 1 ]; then printf '%s\n' "$PROJECT"; exit 0; fi
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 if [ "$NOPROCS" = 1 ] && ! command -v "$BIN" >/dev/null 2>&1; then die 3 "the T3 CLI is not installed"; fi
-LIST="$("${T3CMD[@]}" thread list --json --project "$PROJECT" 2>&1)" || die 2 "thread list failed: $LIST"
+list_threads() { "${T3CMD[@]}" thread list --json --project "$PROJECT" "$@" 2>&1; }
+census_db() {
+    python3 -I - "$@" <<'PY'
+import json
+import os
+import sqlite3
+import stat
+import sys
+import urllib.parse
+from datetime import datetime, timezone
+
+ACTIVE = ("preparing", "starting", "running")
+SETTLED_FOR_WAIT = ("cancelled", "completed", "failed", "interrupted", "waiting")
+ITEM_ACTIVE = ("pending", "running", "waiting")
+BACKGROUND_ITEMS = ("command_execution", "dynamic_tool", "subagent")
+EXECUTION_ITEMS = BACKGROUND_ITEMS + ("file_change", "file_search", "web_search", "compaction")
+IN_IDS = "thread_id IN (SELECT value FROM json_each(?))"
+
+
+def project_id(con, path):
+    want = os.path.realpath(path)
+    best = None
+    for pid, root in con.execute(
+            "SELECT project_id, workspace_root FROM projection_projects WHERE deleted_at IS NULL"):
+        real = os.path.realpath(os.path.expanduser(root))
+        if (want == real or want.startswith(real.rstrip(os.sep) + os.sep)) and (best is None or len(real) > best[0]):
+            best = (len(real), pid)
+    if best is None:
+        raise ValueError("no project for the path")
+    return best[1]
+
+
+def later(value):
+    if not value:
+        return False
+    return datetime.fromisoformat(value.replace("Z", "+00:00")) > datetime.now(timezone.utc)
+
+
+def blocked_on_wait(active, items):
+    if active is None or active["status"] != "running":
+        return False
+    waiting = False
+    for it in items:
+        p = it["payload"]
+        if it["run_id"] != active["run_id"] or it["type"] not in EXECUTION_ITEMS or it["status"] == "pending":
+            continue
+        if it["type"] == "subagent" and p.get("origin") == "app_owned":
+            continue
+        if it["type"] != "dynamic_tool":
+            return False
+        tool = str(p.get("toolName", ""))
+        blocking = isinstance(p.get("input"), dict) and p["input"].get("mode") == "wait"
+        if not (tool.endswith("t3_thread_wait") or (tool.endswith("delegate_task") and blocking)):
+            return False
+        waiting = True
+    return waiting
+
+
+def background_tasks(thread, latest, runs, providers, items):
+    watches = []
+    for link in thread.get("pullRequests") or []:
+        watch = link.get("watch")
+        if watch is None or link.get("source") == "stack-dismissed":
+            continue
+        task = {"taskId": "pull-request-watch:%s/%s#%s" % (link.get("host"), link.get("repository"), link.get("number")),
+                "kind": "monitor"}
+        merged = (link.get("snapshot") or {}).get("state") == "merged"
+        if watch.get("checksPending") is not False or watch.get("until") == "merged" or merged:
+            task["awaited"] = True
+        watches.append(task)
+    if any(r["status"] in ACTIVE for r in runs):
+        return []
+    if latest is None or latest["status"] == "rolled_back":
+        return watches
+    if latest["status"] not in SETTLED_FOR_WAIT:
+        return []
+    tasks = {}
+    active_provider = thread.get("activeProviderThreadId")
+    for provider_id, payload in providers:
+        if active_provider is None or provider_id == active_provider:
+            for t in payload.get("pendingBackgroundTasks") or []:
+                if t.get("taskId"):
+                    tasks.setdefault(t["taskId"], t)
+    rolled_back = {r["run_id"] for r in runs if r["status"] == "rolled_back"}
+    for it in items:
+        p = it["payload"]
+        kind = it["type"]
+        if kind not in BACKGROUND_ITEMS or it["run_id"] in rolled_back:
+            continue
+        if kind == "dynamic_tool" and isinstance(p.get("input"), dict) and p["input"].get("persistent") is True:
+            continue
+        if kind == "subagent" and p.get("origin") == "app_owned" and p.get("subagentId"):
+            task_id = p["subagentId"]
+        else:
+            task_id = (p.get("nativeItemRef") or {}).get("nativeId") or it["id"]
+        if kind == "subagent":
+            task = {"taskId": task_id, "kind": "subagent"}
+            if p.get("childThreadId") is not None:
+                task["childThreadId"] = p["childThreadId"]
+        elif kind == "command_execution":
+            task = {"taskId": task_id, "kind": "monitor" if p.get("monitor") is True else "command"}
+        else:
+            task = {"taskId": task_id, "kind": "background_task"}
+        tasks.setdefault(task_id, task)
+    for task in watches:
+        tasks[task["taskId"]] = task
+    out, children = [], set()
+    for task in tasks.values():
+        child = task.get("childThreadId") if task.get("kind") == "subagent" else None
+        if child is not None:
+            if child in children:
+                continue
+            children.add(child)
+        out.append({k: task[k] for k in ("taskId", "kind", "awaited", "childThreadId") if k in task})
+    return out
+
+
+def census(con, project, also):
+    rows = con.execute(
+        "SELECT thread_id, title, created_at, updated_at, payload_json FROM orchestration_v2_projection_threads "
+        "WHERE deleted_at IS NULL AND archived_at IS NULL "
+        "AND ((project_id = ? AND json_extract(payload_json, '$.settledOverride') IS NOT 'settled') OR " + IN_IDS + ") "
+        "ORDER BY updated_at DESC, thread_id", (project_id(con, project), json.dumps(also))).fetchall()
+    ids = json.dumps([r[0] for r in rows])
+
+    runs, providers, items = {}, {}, {}
+    for tid, run_id, ordinal, status, held, started in con.execute(
+            "SELECT thread_id, run_id, ordinal, status, json_extract(payload_json, '$.queueHeld'), "
+            "json_extract(payload_json, '$.startedAt') FROM orchestration_v2_projection_runs WHERE " + IN_IDS, (ids,)):
+        runs.setdefault(tid, []).append(
+            {"run_id": run_id, "ordinal": ordinal, "status": status, "held": held, "started": started})
+    for tid, provider_id, payload in con.execute(
+            "SELECT thread_id, provider_thread_id, payload_json FROM orchestration_v2_projection_provider_threads "
+            "WHERE " + IN_IDS, (ids,)):
+        providers.setdefault(tid, []).append((provider_id, json.loads(payload)))
+    marks = ",".join("?" * len(ITEM_ACTIVE))
+    for tid, item_id, run_id, kind, status, payload in con.execute(
+            "SELECT thread_id, turn_item_id, run_id, type, status, payload_json FROM orchestration_v2_projection_turn_items "
+            "WHERE " + IN_IDS + " AND status IN (" + marks + ")", (ids,) + ITEM_ACTIVE):
+        if kind in EXECUTION_ITEMS:
+            items.setdefault(tid, []).append(
+                {"id": item_id, "run_id": run_id, "type": kind, "status": status, "payload": json.loads(payload)})
+
+    out = []
+    for tid, title, created, updated, payload in rows:
+        thread = json.loads(payload)
+        mine = runs.get(tid, [])
+        by_ordinal = sorted(mine, key=lambda r: r["ordinal"], reverse=True)
+        latest = next((r for r in by_ordinal
+                       if not (r["status"] == "queued" and r["held"])
+                       and not (r["status"] == "cancelled" and r["started"] is None)), None)
+        activity = next((r for r in by_ordinal if r["status"] in ACTIVE + ("waiting",)), None)
+        active = next((r for r in by_ordinal if r["status"] in ACTIVE), None)
+        tasks = background_tasks(thread, latest, mine, providers.get(tid, []), items.get(tid, []))
+        status = latest["status"] if latest else "idle"
+        if activity:
+            status = activity["status"]
+        elif status != "failed" and any(t.get("awaited") is True or t.get("kind") in ("subagent", "background_task") for t in tasks):
+            status = "waiting"
+        lineage = thread.get("lineage") or {}
+        selection = thread.get("modelSelection") or {}
+        out.append({
+            "threadId": tid, "title": title, "status": status,
+            "settled": thread.get("settledOverride") == "settled",
+            "blockedOnThreadWait": blocked_on_wait(active, items.get(tid, [])),
+            "providerInstanceId": selection.get("instanceId"), "model": selection.get("model"),
+            "createdAt": created, "updatedAt": updated,
+            "openPullRequestCount": sum(
+                1 for link in thread.get("pullRequests") or []
+                if link.get("source") != "stack-dismissed"
+                and (link.get("snapshot") or {}).get("state") not in ("merged", "closed")),
+            "pendingBackgroundTasks": tasks,
+            "latestRunId": latest["run_id"] if latest else None,
+            "snoozed": later(thread.get("snoozedUntil")),
+            "parentThreadId": lineage.get("parentThreadId"),
+            "relationshipToParent": lineage.get("relationshipToParent"),
+        })
+    return out
+
+
+def main(argv):
+    db, project = argv[1], argv[2]
+    also = [i for i in (argv[3] if len(argv) > 3 else "").split(",") if i]
+    if not stat.S_ISREG(os.lstat(db).st_mode):
+        raise ValueError("the database is not a regular file")
+    con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(db)), uri=True, timeout=2)
+    try:
+        con.execute("PRAGMA query_only=ON")
+        con.execute("BEGIN")
+        json.dump(census(con, project, also), sys.stdout)
+    finally:
+        con.close()
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv)
+    except Exception as e:
+        print("thread-list census database: %s: %s" % (type(e).__name__, e), file=sys.stderr)
+        sys.exit(1)
+PY
+}
+if [ "$CENSUS" = 1 ]; then
+    LIST="$(list_threads --unsettled --include-subagents ${ALSO:+--also "$ALSO"})"; rc=$?
+    case "$rc:$LIST" in
+        0:*) ;;
+        *"Unrecognized flag: --unsettled"*|*"Unrecognized flag: --include-subagents"*|*"Unrecognized flag: --also"*)
+            LIST="$(census_db "$USERDATA/statev2.sqlite" "$PROJECT" "$ALSO" 2>&1)" \
+                || die 4 "this T3 CLI has no census flags and the database fallback failed: $LIST" ;;
+        *) die 2 "thread list failed: $LIST" ;;
+    esac
+else
+    LIST="$(list_threads)" || die 2 "thread list failed: $LIST"
+fi
 printf '%s' "$LIST" | jq -e 'type == "array"' >/dev/null 2>&1 || die 2 "thread list did not print a JSON array"
 
 if [ "$NOPROCS" != 1 ]; then
@@ -168,13 +383,14 @@ else
     WT=""
 fi
 
-OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" --arg wt "$WT" '
+OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" --arg wt "$WT" --argjson census "$CENSUS" '
     ($wt | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: (.[1:] | join("\t"))}) | from_entries) as $paths
     | {threads: [.[] | . as $t
         | (if .settled == true then "settled"
            elif .blockedOnThreadWait == true then "waiting"
            elif ((.status // "") | test("^(error|failed|blocked)$")) then "blocked"
            elif ((.status // "") | test("^(running|starting|active)$")) then "running"
+           elif $census == 1 and ((.status // "") | test("^(queued|preparing)$")) then "running"
            else "waiting" end) as $state
         | {threadId, title: (.title // ""), state: $state,
            waitingOn: (if $state != "waiting" then null elif .blockedOnThreadWait == true then "thread" else "reply" end),
@@ -183,7 +399,9 @@ OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" --arg wt "$WT" '
            pullRequests: (.openPullRequestCount // 0), backgroundTasks: ((.pendingBackgroundTasks // []) | length),
            pids: [$owned[] | select(.thread == $t.threadId) | .pid],
            latestRunId: (.latestRunId // null), snoozed: (.snoozed == true)}
-          + (if $state == "settled" then {} else {worktreePath: ($paths[$t.threadId] // null)} end)],
+          + (if $state == "settled" then {} else {worktreePath: ($paths[$t.threadId] // null)} end)
+          + (if $census == 1 then {parentThreadId: ($t.parentThreadId // null), relationshipToParent: ($t.relationshipToParent // null),
+               pendingBackgroundTasks: ($t.pendingBackgroundTasks // [])} else {} end)],
      owned: $owned}')" || die 2 "could not build the thread list"
 OUT="$(redact_high "$OUT")"
 printf '%s' "$OUT" | jq -e . >/dev/null 2>&1 || die 2 "redaction left invalid JSON"
