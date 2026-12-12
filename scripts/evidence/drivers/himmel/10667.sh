@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: himmelctl projects remove strips himmel wiring from an adopted repo and its worktree, keeps the user's own settings, refuses a symlinked settings file, and list mode lists rows without writing.
+# evidence: himmelctl projects remove strips himmel wiring from an adopted repo and its worktree, keeps the user's own settings, refuses a symlinked settings file, list mode lists rows without writing, and the guard column and doctor rows report the given projects.
 # not-shown: the CLAUDECODE refusal of the operator-only verb, which the test suites cover
 # not-shown: a real claude binary (a stub answers `plugin list`), a repo with a git remote, and macOS
 set -u
@@ -34,7 +34,12 @@ adopt() {
 shared_hooks() { jq '[.hooks.PreToolUse[]?.hooks[].command] | length' "$1/.claude/settings.json"; }
 local_keys() { jq -c '{env: (.["env"] // {} | keys), statusLine: (.statusLine != null), hooks: (.hooks // {} | keys), allow: .permissions.allow}' "$1/.claude/settings.local.json"; }
 listed() { node "$cli" projects --json 2>&1 | jq -c '.projects[] | {path: (.path | sub(".*/"; "")), items}'; }
-run_remove() { ( cd "$1" && node "$cli" projects remove "$1" ) > "$w/run.log" 2>&1; rc=$?; short < "$w/run.log" | head -n 20; echo "   exit $rc"; }
+noclaude=(env -u CLAUDECODE)
+for v in $(compgen -e); do case "$v" in CLAUDE_CODE_*) noclaude+=(-u "$v") ;; esac; done
+run_remove() { ( cd "$1" && "${noclaude[@]}" node "$cli" projects remove "$1" ) > "$w/run.log" 2>&1; rc=$?; short < "$w/run.log" | head -n 20; echo "   exit $rc"; }
+env_keys=$(bash "$src/scripts/lib/seed-worktree-local.sh" --print-keys | jq -ce '.["env"] | select(length > 0)') || fail "setup: no himmel env key set"
+has_env_key() { jq -e --argjson k "$env_keys" '(.["env"] // {}) as $e | any($k[]; . as $n | $e | has($n))' "$1" > /dev/null; }
+is_listed() { node "$cli" projects --json 2> /dev/null | jq -e --arg p "$1" 'any(.projects[]; .path == $p)' > /dev/null; }
 
 bad=""
 
@@ -48,6 +53,11 @@ for d in "$sb" "$wt"; do
     jq '.permissions.allow = ["Bash(ls:*)"]' "$d/.claude/settings.local.json" > "$w/l.json" && cp "$w/l.json" "$d/.claude/settings.local.json"
 done
 cp "$HOME/.claude/settings.json" "$w/user.before"
+[ "$(shared_hooks "$sb")" -gt 0 ] || fail "setup: the adopt wired no hook"
+for d in "$sb" "$wt"; do
+    has_env_key "$d/.claude/settings.local.json" || fail "setup: no himmel env key in $(basename "$d") to strip"
+done
+is_listed "$sb" || fail "setup: the sandbox is not listed"
 echo "-- before"
 echo "   shared PreToolUse commands: $(shared_hooks "$sb")"
 echo "   repo local: $(local_keys "$sb")"
@@ -65,7 +75,9 @@ if cmp -s "$w/user.before" "$HOME/.claude/settings.json"; then echo "   user set
 [ "$(shared_hooks "$sb")" = 0 ] || bad="$bad shared-hooks-left"
 for d in "$sb" "$wt"; do
     jq -e '(.statusLine == null) and (.hooks // {} | length == 0) and (.permissions.allow == ["Bash(ls:*)"])' "$d/.claude/settings.local.json" > /dev/null || bad="$bad local-not-stripped"
+    ! has_env_key "$d/.claude/settings.local.json" || bad="$bad env-key-left"
 done
+if node "$cli" projects --json 2> /dev/null | jq -e --arg p "$sb" '(.projects | type == "array") and all(.projects[]; .path != $p)' > /dev/null; then :; else bad="$bad still-listed-or-unreadable"; fi
 
 echo
 echo "== 2. projects remove when a settings path is a symlink"
@@ -101,7 +113,21 @@ rc=$?
 if [ "$rc" -eq 0 ]; then short < "$w/list.log"; else grep -m 2 'Error' "$w/list.log" | short; fi
 echo "   exit $rc"
 if cmp -s "$w/user.json.before" "$w/user.json"; then echo "   file: unchanged"; else echo "   file: CHANGED"; bad="$bad list-mode-wrote"; fi
-{ [ "$rc" -eq 0 ] && grep -q ' rows; first 4:' "$w/list.log"; } || bad="$bad list-mode-exit-$rc"
+{ [ "$rc" -eq 0 ] && grep -qE '^[1-9][0-9]* rows; first 4:' "$w/list.log"; } || bad="$bad list-mode-exit-$rc"
+
+echo
+echo "== 4. the surface: guard column, the given-scopes doctor row and the user-residue row"
+s4="$w/surface"
+adopt "$s4" || fail "setup: adopt.sh failed"
+node "$cli" projects --guard --json > "$w/guard.log" 2>&1
+jq -r --arg p "$s4" '.projects[]? | select(.path == $p) | "   guard: \(.guard)", (.rows[]? | "   \(.id): \(.actual)")' "$w/guard.log" 2> /dev/null | short | head -n 8
+jq -e --arg p "$s4" 'any(.projects[]; .path == $p and (.guard // "" | test("^(guarded|refused:.+)$")) and (.rows // [] | length > 0))' "$w/guard.log" > /dev/null 2>&1 || bad="$bad no-guard-column"
+mkdir -p "$w/plain"
+printf '{"statusLine":{"type":"command","command":"node /clone/marketplace/plugins/claude-hud/dist/index.js"}}\n' > "$HOME/.claude/settings.json"
+( cd "$w/plain" && bash "$src/scripts/himmel-doctor.sh" --root "$src" --only C132,C133 --no-color ) > "$w/doctor.log" 2>&1
+grep -E 'C13[12]|unknown' "$w/doctor.log" | short | head -n 12
+grep -qF "not a given scope: $w/plain" "$w/doctor.log" || bad="$bad no-not-a-given-scope-row"
+grep -qF 'himmel entry at user scope: wiring-statusline' "$w/doctor.log" || bad="$bad no-user-residue-row"
 
 echo
 if [ -z "$bad" ]; then

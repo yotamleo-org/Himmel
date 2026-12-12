@@ -84,10 +84,12 @@ pass "a no wiring rows without --deep"
 
 before=$(snap)
 run_report --json --deep > "$work/deep.json" 2> "$work/deep.err" || { cat "$work/deep.err" >&2; fail "report --json --deep failed"; }
-for id in precommit:alpha-hook precommit:beta-hook claude-hook:PreToolUse:present.sh claude-hook:PreToolUse:missing.sh git-hook:pre-commit git-hook:pre-push ci:ci.yml; do
+for id in precommit:alpha-hook precommit:beta-hook claude-hook:PreToolUse:present.sh claude-hook:PreToolUse:missing.sh claude-hook:guard-chain git-hook:pre-commit git-hook:pre-push ci:ci.yml; do
   jq -e --arg id "$id" '[.rows[]|select(.id==$id and .source=="wiring")]|length==1' "$work/deep.json" >/dev/null || fail "missing wiring row $id"
 done
-[ "$(jq '[.rows[]|select(.source=="wiring")]|length' "$work/deep.json")" -eq 7 ] || fail "expected exactly 7 wiring rows"
+[ "$(jq '[.rows[]|select(.source=="wiring")]|length' "$work/deep.json")" -eq 8 ] || fail "expected exactly 8 wiring rows"
+jq -e '.rows[]|select(.id=="claude-hook:guard-chain")|.health=="fail" and (.installed.detail|length>0) and (.fix.remedy|test("launch-guard-check"))' "$work/deep.json" >/dev/null \
+  || fail "the guard-chain row does not carry launch-guard's refusal"
 bad=$(jq -r '.rows[]|select(.source=="wiring")|select((.group|type)!="string" or (.declared.where|type)!="string" or (.installed.state|type)!="string" or (.fires.state|type)!="string" or (.health|type)!="string" or (.fix|type)!="object")|.id' "$work/deep.json")
 [ -z "$bad" ] || fail "wiring rows missing fields: $bad"
 [ "$(jq '[.rows[].id]|length - (unique|length)' "$work/deep.json")" -eq 0 ] || fail "duplicate row ids"

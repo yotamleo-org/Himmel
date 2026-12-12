@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { launchGuardVerdict } = require('./status-report.js');
 
 const UNVERIFIED = { state: 'unverified', evidence: null, at: null };
 const STAGE_HOOK = { commit: 'pre-commit', 'pre-commit': 'pre-commit', push: 'pre-push', 'pre-push': 'pre-push', 'commit-msg': 'commit-msg', 'prepare-commit-msg': 'prepare-commit-msg', 'pre-merge-commit': 'pre-merge-commit', 'post-commit': 'post-commit', 'post-checkout': 'post-checkout', 'post-merge': 'post-merge', 'post-rewrite': 'post-rewrite' };
@@ -96,7 +97,17 @@ function wiringRows({ root, probedAt }) {
     }));
   }
 
-  for (const h of claudeHooks(root)) {
+  const hooks = claudeHooks(root);
+  if (hooks.length > 0) {
+    const guard = launchGuardVerdict(root);
+    rows.push(row({
+      id: 'claude-hook:guard-chain', title: 'Claude guard chain (launch-guard)', where: '.claude/settings.json#hooks',
+      present: guard === 'guarded', detail: guard === 'guarded' ? 'launch-guard-check.sh: guarded' : guard.replace(/^refused:/, ''),
+      remedy: `bash scripts/lib/launch-guard-check.sh ${root}`,
+    }));
+  }
+
+  for (const h of hooks) {
     const present = exists(path.join(root, 'scripts', 'hooks', h.script));
     rows.push(row({
       id: `claude-hook:${h.event}:${h.script}`, title: `Claude hook ${h.event}: ${h.script}`,

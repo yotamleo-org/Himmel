@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('fs');
 const os = require('os');
 const { spawnSync } = require('child_process');
 const path = require('path');
@@ -56,6 +57,26 @@ function configDesiredOverride(itemId, configDoc) {
 }
 
 const CONFIG_OVERRIDE_ITEM_IDS = new Set(['cadence-armed', 'bridge-health', 'bridge-persistence']);
+
+function launchGuardVerdict(dir) {
+  const script = path.resolve(__dirname, '..', '..', 'lib', 'launch-guard-check.sh');
+  const r = spawnSync(process.env.HIMMELCTL_BASH || 'bash', [script, dir], { encoding: 'utf8', timeout: 20000 });
+  if (r.status === 0) return 'guarded';
+  const reason = `${r.stdout || ''}`.trim() || `${r.stderr || ''}`.trim() || `launch-guard-check.sh exited ${r.status}`;
+  return `refused:${reason}`;
+}
+
+function projectRows({ manifest, projectPath, itemIds, answers }) {
+  const byId = new Map(manifest.items.map((it) => [it.id, it]));
+  const deadline = probesLib.statusDeadline(process.env);
+  return itemIds.map((id) => {
+    const item = byId.get(id);
+    if (!item) return { id, actual: 'unknown', detail: 'not in the install manifest' };
+    if (!fs.existsSync(projectPath)) return { id, actual: 'absent', detail: 'project folder is gone' };
+    const probe = probesLib.runProbe(item, ctxForItem(item, answers, projectPath, 'project', deadline));
+    return { id, actual: probe.actual, detail: probe.detail };
+  });
+}
 
 function statusReport({ manifest, scope, targetPath, answers, itemIds, state: passedState }) {
   let items = manifest.items;
@@ -245,4 +266,4 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
   return { schemaVersion: 1, target: targetKey, items: results, summary };
 }
 
-module.exports = { statusReport, expandHome };
+module.exports = { statusReport, expandHome, launchGuardVerdict, projectRows };
