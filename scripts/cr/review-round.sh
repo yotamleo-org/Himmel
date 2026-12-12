@@ -121,7 +121,7 @@
 # the next start settles them. When ps cannot confirm the caller, start does not split
 # and runs unbounded, with one stderr line saying so.
 # start --branch with --head and --base-sha also sizes the PR (added plus deleted lines since the merge-base with --base-sha, test and fixture paths left out) and keeps its round-1 size in <branch>.size0.
-# A later start at 1.5x that size and 100 lines more exits 8 (SCOPE-GROWTH BREAKER), writing only a loop-stop row; a branch with no .size0 is seeded at its current size. start --pr and a start without --base-sha are not sized.
+# A later start at 1.5x that size and 100 lines more exits 8 (SCOPE-GROWTH BREAKER), writing only a loop-stop row; a branch with no .size0 is seeded at its current size. start --pr and a start without --base-sha are not sized. A start exits 10 (REPEAT-STOP) when one file or known class was flagged Critical or Important at 3 reviewed heads, lifted per head by judge-go.
 # The chief lifts the breaker for one head with chief-kit/grant-round.sh --rebaseline (a signed judge GO), and the next start at that head re-arms .size0.
 # cr-reset.sh moves .size0 aside with the rest of the loop state, and abort restores it from the snapshot.
 # Bash 3.2-safe.
