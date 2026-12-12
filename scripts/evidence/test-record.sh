@@ -521,6 +521,12 @@ if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid verify" ]; the
 printf '#!/usr/bin/env bash\necho hi\n# tools: bun\n' > "$hdr"
 OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$hdr" 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid tools" ]; then pass "(R-v10) a key after the header is header-invalid"; else bad "(R-v10) out of header (rc=$RC; got: $OUT)"; fi
+printf '# tools: bun\n# verify: holds\necho hi\n' > "$hdr"
+OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$hdr" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$OUT" = "$(printf 'tools\tbun\nverify\tholds')" ]; then pass "(R-v10) a driver with no shebang has its header start on line 1"; else bad "(R-v10) no shebang (rc=$RC; got: $OUT)"; fi
+printf '#!/usr/bin/env bash\n# verify: holds\n' > "$hdr"
+OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$hdr" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$OUT" = "$(printf 'verify\tholds')" ]; then pass "(R-v10) a shebang line is never read as a key"; else bad "(R-v10) shebang (rc=$RC; got: $OUT)"; fi
 
 fn="$(sed -n '/^mask_extra_roots()/,/^}/p' "$REC_SRC")"
 got="$(eval "$fn"; mask_extra_roots /srv2/co /data/co /home/x 2>/dev/null | tr '\n' ' ')" # leak-allow: home-path

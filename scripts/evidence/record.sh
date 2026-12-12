@@ -23,7 +23,6 @@ usage() {
 }
 print_header() {
     awk '
-        NR == 1 { next }
         !/^#/ { past = 1 }
         match($0, /^# (verify|mutate|tools|capture):/) {
             key = substr($0, 3, RLENGTH - 3)
