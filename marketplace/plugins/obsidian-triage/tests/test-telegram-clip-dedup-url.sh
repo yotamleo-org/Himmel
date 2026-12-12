@@ -10,6 +10,7 @@ ckcount() { local n; n=$(find "$tmp/Clippings" -maxdepth 1 -name "$2" | wc -l | 
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+export LUNA_STATE_DIR="$tmp/luna-state"
 mkdir -p "$tmp/.obsidian" "$tmp/Clippings" "$tmp/Clippings/_done/2026-05" "$tmp/Clippings/sub" "$tmp/Clippings/_synthesis"
 
 cat > "$tmp/fxt-ok.json" <<'EOF'

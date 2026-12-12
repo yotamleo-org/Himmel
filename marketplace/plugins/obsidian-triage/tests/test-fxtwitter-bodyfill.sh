@@ -10,6 +10,7 @@ SCRIPT="$TOOLS_DIR/fxtwitter-enrich.mjs"
 
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
+export LUNA_STATE_DIR="$tmpdir/luna-state"
 
 vault_text="$tmpdir/vault-text"
 vault_media="$tmpdir/vault-media"

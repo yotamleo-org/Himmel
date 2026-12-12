@@ -10,6 +10,7 @@ ck() { if eval "$2"; then echo "  PASS  $1"; pass=$((pass+1)); else echo "  FAIL
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+export LUNA_STATE_DIR="$tmp/luna-state"
 mkdir -p "$tmp/.obsidian" "$tmp/Clippings"
 
 cat > "$tmp/fxt-ok.json" <<'EOF'

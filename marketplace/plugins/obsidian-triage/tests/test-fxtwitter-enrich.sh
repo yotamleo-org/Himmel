@@ -48,6 +48,7 @@ assert "$(basename "$SCRIPT") strips mobile. + maps twitter→x" "yes" "$has_rx"
 echo "Test 4: DraftJS → markdown converter"
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
+export LUNA_STATE_DIR="$tmpdir/luna-state"
 script_url="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$SCRIPT")"
 cat >"$tmpdir/draft-test.mjs" <<EOF
 import { draftJsToMarkdown } from "$script_url";
@@ -760,6 +761,8 @@ assert "Test21: dry-run prints a verdict per clip" "yes" "$t21_per"
 FXT_THREAD_FIXTURE_DIR="$bf_fx" node "$BACKFILL" --vault "$bf_vault" --apply >"$tmpdir/t21-apply.out" 2>&1
 t21_add=no; grep -q "Wild world we live in" "$bf_vault/Clippings/theo.md" 2>/dev/null && t21_add=yes
 assert "Test21: --apply adds the thread section" "yes" "$t21_add"
+grep -q "^$bf_vault/Clippings/" "$LUNA_STATE_DIR/qmd-dirty-paths.queue" && t21_q=yes || t21_q=no
+assert "Test21: a backfilled clip is queued for the fast index" "yes" "$t21_q"
 t21_fl=no; f="$bf_vault/Clippings/flagged.md"
 grep -q "Wild world we live in" "$f" && grep -q "enrichment_status: ok" "$f" && ! grep -q "needs_thread:" "$f" && ! grep -q "last_error: thread_not_captured" "$f" && grep -q "enriched_at: 2026-06-01" "$f" && t21_fl=yes
 assert "Test21: --apply clears the flag a captured thread resolves, enriched_at untouched" "yes" "$t21_fl"
