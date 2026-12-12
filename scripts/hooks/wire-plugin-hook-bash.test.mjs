@@ -3,14 +3,19 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WIRER = join(HERE, 'wire-plugin-hook-bash.mjs');
+const WIRER_URL = pathToFileURL(WIRER).href;
 const PLUGIN_HOOKS = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json');
 
 const WIRED_PREFIX = 'command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js" ';
+const SCOPE_LIB = '${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh';
+const gate = (flag) => `if command -p sh "${SCOPE_LIB}" skip${flag ? ` ${flag}` : ''}; then exit 0; fi; `;
+const SCOPED_PREFIX = `${WIRED_PREFIX}--himmel-scope `;
+const stripGate = (command) => command.replace(/^if command -p sh "[^"]*himmel-scope\.sh" skip[^;]*; then exit 0; fi; /, '');
 
 const LEGACY_LAUNCHER_TOKENS = ['.', 'sh'];
 function legacyPrefix(token) {
@@ -124,7 +129,7 @@ test('rewrites the exact plugin inventory through the installed launcher', () =>
     assert.match(result.stdout, new RegExp(`rewrote ${LIVE_COUNT} hook command\\(s\\)`));
     assert.equal(commands(after).length, LIVE_COUNT);
     for (const command of commands(after)) {
-      assert.ok(command.startsWith(WIRED_PREFIX));
+      assert.ok(stripGate(command).startsWith(WIRED_PREFIX));
       assert.doesNotMatch(command, /(^|\s)bash(\s|$)/);
     }
 
@@ -153,7 +158,8 @@ for (const token of LEGACY_LAUNCHER_TOKENS) {
 
       const after = JSON.parse(readFileSync(fixture, 'utf8'));
       const rewritten = after.hooks.PreToolUse[1].hooks[0].command;
-      assert.ok(rewritten.startsWith(WIRED_PREFIX), `\`${token}\`-wired plugin entry migrated to the command -p sh form`);
+      assert.ok(stripGate(rewritten).startsWith(WIRED_PREFIX), `\`${token}\`-wired plugin entry migrated to the command -p sh form`);
+      assert.ok(rewritten.startsWith(gate('')), 'the migrated project entry carries the scope gate');
       assert.ok(rewritten.includes('block-docker-privesc.sh'));
     });
   });
@@ -243,13 +249,13 @@ test('redirect-webfetch-walled-hosts.sh is a plugin-sourced WebFetch entry, neve
   const entries = pre.filter((g) => g.hooks.some((h) => h.command.includes('redirect-webfetch-walled-hosts.sh')));
   assert.equal(entries.length, 1);
   assert.equal(entries[0].matcher, 'WebFetch');
-  assert.equal(entries[0].hooks[0].command, `${WIRED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/redirect-webfetch-walled-hosts.sh"`);
+  assert.equal(entries[0].hooks[0].command, `${gate('')}${SCOPED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/redirect-webfetch-walled-hosts.sh"`);
 });
 
 const REPO_ROOT = join(HERE, '..', '..');
 const PLUGIN_ROOT = join(REPO_ROOT, 'marketplace', 'plugins', 'himmel-ops');
 const GUARD = 'guard-readiness-tools.sh';
-const GUARD_COMMAND = `${WIRED_PREFIX}--optional --fail-closed-when "HIMMEL_READINESS=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/${GUARD}"`;
+const GUARD_COMMAND = `${gate('HIMMEL_READINESS=1')}${SCOPED_PREFIX}--optional --fail-closed-when "HIMMEL_READINESS=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/${GUARD}"`;
 
 function groupsWith(event, script) {
   return JSON.parse(readFileSync(PLUGIN_HOOKS, 'utf8')).hooks[event].filter((g) => g.hooks.some((h) => h.command.includes(`/${script}"`)));
@@ -335,7 +341,7 @@ test('the registered guard command runs the plugin-local copy when the project s
 });
 
 const SESSION = 'readiness-session.sh';
-const sessionCommand = (verb) => `${WIRED_PREFIX}--optional --fail-closed-when "HIMMEL_READINESS=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/${SESSION}" ${verb}`;
+const sessionCommand = (verb) => `${gate('HIMMEL_READINESS=1')}${SCOPED_PREFIX}--optional --fail-closed-when "HIMMEL_READINESS=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/${SESSION}" ${verb}`;
 
 test('the readiness session script is registered once per verb: startup at SessionStart, cleanup at SessionEnd, each project-delivered with its fixed argument, last in its event', () => {
   const doc = JSON.parse(readFileSync(PLUGIN_HOOKS, 'utf8'));
@@ -418,4 +424,104 @@ test('the wirer refuses a guard entry that drops its marker flag, uses another m
       assert.equal(readFileSync(fixture, 'utf8'), before, label);
     }, { wired: true });
   }
+});
+
+const wirer = await import(WIRER_URL);
+const PROJECT_HOOK = 'block-merged-pr-commit.sh';
+
+function entryOf(doc, script) {
+  return Object.values(doc.hooks).flatMap((groups) => groups.flatMap((g) => g.hooks)).find((h) => h.command.includes(`/${script}"`));
+}
+
+test('W1: dropping --himmel-scope from a project-relative entry fails --check without writing', () => {
+  withFixture((fixture) => {
+    const doc = JSON.parse(readFileSync(fixture, 'utf8'));
+    const hook = entryOf(doc, PROJECT_HOOK);
+    assert.ok(hook.command.includes(' --himmel-scope'), 'the live entry carries the flag');
+    hook.command = hook.command.replace(' --himmel-scope', '');
+    writeFileSync(fixture, `${JSON.stringify(doc, null, 2)}\n`);
+    const before = readFileSync(fixture, 'utf8');
+    const result = invoke('--check', fixture);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /command inventory mismatch/);
+    assert.equal(readFileSync(fixture, 'utf8'), before);
+  }, { wired: true });
+});
+
+test('W4: an entry in the unwired form fails --check, and the writer rewrites it to the gated form', () => {
+  withFixture((fixture) => {
+    const live = JSON.parse(readFileSync(PLUGIN_HOOKS, 'utf8'));
+    const expected = entryOf(live, PROJECT_HOOK).command;
+    const doc = JSON.parse(readFileSync(fixture, 'utf8'));
+    entryOf(doc, PROJECT_HOOK).command = `bash -c 'h="$CLAUDE_PROJECT_DIR/scripts/hooks/${PROJECT_HOOK}"; if [ -f "$h" ]; then exec bash "$h"; fi'`;
+    writeFileSync(fixture, `${JSON.stringify(doc, null, 2)}\n`);
+    const before = readFileSync(fixture, 'utf8');
+    const check = invoke('--check', fixture);
+    assert.notEqual(check.status, 0, 'a rewritable form is not a passing --check');
+    assert.match(check.stderr, /would rewrite/);
+    assert.equal(readFileSync(fixture, 'utf8'), before, '--check writes nothing');
+    const write = invoke(fixture);
+    assert.equal(write.status, 0, write.stderr);
+    assert.equal(entryOf(JSON.parse(readFileSync(fixture, 'utf8')), PROJECT_HOOK).command, expected);
+  }, { wired: true });
+});
+
+test('W4b: a pre-gate wired entry (today\'s form) is rewritable, so --check fails on it', () => {
+  withFixture((fixture) => {
+    const doc = JSON.parse(readFileSync(fixture, 'utf8'));
+    const hook = entryOf(doc, PROJECT_HOOK);
+    hook.command = stripGate(hook.command).replace(' --himmel-scope', '');
+    writeFileSync(fixture, `${JSON.stringify(doc, null, 2)}\n`);
+    const check = invoke('--check', fixture);
+    assert.notEqual(check.status, 0);
+    assert.match(check.stderr, /would rewrite 1 hook command/);
+  }, { wired: true });
+});
+
+test('wiredCommand emits the slice A interface shape for a himmelScope row with failClosedWhen', () => {
+  const row = { event: 'PreToolUse', script: 'guard-chief-foreground.sh', failClosedWhen: 'HIMMEL_CONSOLE=1', himmelScope: true };
+  assert.equal(
+    wirer.wiredCommand(row),
+    `if command -p sh "\${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh" skip HIMMEL_CONSOLE=1; then exit 0; fi; ${WIRED_PREFIX}--himmel-scope --optional --fail-closed-when "HIMMEL_CONSOLE=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-chief-foreground.sh"`,
+  );
+  assert.equal(
+    wirer.wiredCommand({ event: 'PreToolUse', script: 'block-vault-sweep.sh', source: 'plugin', himmelScope: true }),
+    `${gate('')}${SCOPED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/block-vault-sweep.sh"`,
+  );
+  assert.equal(
+    wirer.wiredCommand({ event: 'SessionStart', script: 'readiness-session.sh', args: ['startup'], failClosedWhen: 'HIMMEL_READINESS=1', himmelScope: true }),
+    `${gate('HIMMEL_READINESS=1')}${SCOPED_PREFIX}--optional --fail-closed-when "HIMMEL_READINESS=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/readiness-session.sh" startup`,
+  );
+  assert.equal(
+    wirer.wiredCommand({ event: 'PreToolUse', script: 'block-busy-loop.sh', source: 'plugin', himmelScope: false }),
+    `${WIRED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh"`,
+  );
+});
+
+const SLICE_A_SCOPED = [
+  'inject-minerva-critic.sh', 'block-docker-privesc.sh', 'block-infra-destroy.sh', 'block-merged-pr-commit.sh',
+  'block-unresolved-cr-merge.sh', 'block-worker-write-fence.sh', 'block-graphify-egress.sh', 'block-rogue-codex-exec.sh',
+  'block-lesson-enforcement-writes.sh', 'guard-implementor-dispatch.sh', 'guard-chief-dispatch.sh', 'guard-subagent-model.sh',
+  'guard-retask-channel.sh', 'guard-chief-foreground.sh', 'guard-chief-kill.sh',
+  'block-vault-sweep.sh', 'redirect-webfetch-walled-hosts.sh', 'steer-t3-tool-calls.sh', 'guard-readiness-tools.sh',
+  'inject-where-are-we.sh', 'inject-doc-freshness.sh', 'inject-worktree-nudge.sh', 'record-hook-integrity.sh',
+  'record-primary-baseline.sh', 'readiness-session.sh', 'refresh-where-are-we-on-end.sh', 'jira-nudge-on-end.sh',
+  'telegram-session-end.sh', 'telegram-notification.sh', 'suggest-missing-path.sh',
+];
+
+test('the slice A inventory marks exactly the spec 2.5 slice A rows himmelScope true; the slice B rows stay false', () => {
+  const scoped = new Set(wirer.EXPECTED_HOOKS.filter((row) => row.himmelScope === true).map((row) => row.script));
+  assert.deepEqual([...scoped].sort(), [...new Set(SLICE_A_SCOPED)].sort());
+  const unscoped = wirer.EXPECTED_HOOKS.filter((row) => row.himmelScope !== true).map((row) => row.script);
+  assert.deepEqual([...new Set(unscoped)].sort(), [
+    'block-agent-native-egress.sh', 'block-busy-loop.sh', 'block-token-shaped-web-query.sh',
+    'guard-judge-writes.sh', 'guard-rm-writes.sh',
+    'peer-taint-gate.sh', 'peer-taint-mark.sh', 'peer-taint-resume.sh', 'phi-read-mark.sh',
+  ]);
+});
+
+test('the structural rule refuses a project-relative row without himmelScope and accepts the inventory', () => {
+  assert.doesNotThrow(() => wirer.assertInventoryStructure(wirer.EXPECTED_HOOKS));
+  const mutated = wirer.EXPECTED_HOOKS.map((row) => (row.script === PROJECT_HOOK ? { ...row, himmelScope: false } : row));
+  assert.throws(() => wirer.assertInventoryStructure(mutated), /project-relative.*himmelScope/);
 });
