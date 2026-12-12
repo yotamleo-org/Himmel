@@ -2,50 +2,6 @@
 # Tests for scripts/lib/coderabbit-available.sh.
 #
 # Hermetic: every case runs against a throwaway `git init` repo in a temp dir.
-# Never talks to GitHub. Never reads the real checkout's git config.
-#
-# Cases:
-#   1.  git config himmel.coderabbit=true        -> rc 0 (armed)
-#   2.  no config at all                         -> rc 1 (no-op)  [THE adopter case]
-#   3.  himmel.coderabbit=false                  -> rc 1
-#   4.  truthy spellings (1 / yes / on)          -> rc 0 each
-#   5.  a junk value is NOT truthy               -> rc 1 (default-disarmed)
-#   6.  CR_PROFILE=none beats an armed repo      -> rc 1 (the established opt-out wins)
-#   7.  CR_APP=1 beats an unarmed repo           -> rc 0
-#   8.  CR_APP=0 beats an armed repo             -> rc 1
-#   9.  CR_PROFILE=none beats CR_APP=1           -> rc 1 (documented precedence)
-#   10. CR_PROFILE=free,paid is NOT availability -> rc 1 (it is a critic-TIER filter)
-#   11. probe from a SUBDIR of the repo          -> rc 0 (resolves the repo)
-#   12. not a git repo at all                    -> rc 1, no crash
-#   13. a committed .coderabbit.yaml does NOT arm-> rc 1  [codex-adv-1: the whole
-#       point of the marker design — a fork inherits the file, not the App]
-#   14. a GLOBAL himmel.coderabbit does not arm  -> rc 1 (availability is per-repo)
-#   15. the probe is SILENT on both verdicts     -> no stdout/stderr either way
-#
-# — cr_app_state, the WHY behind the yes/no:
-#   16-17. armed / not-configured                -> the two ordinary states
-#   18. an unparseable marker                    -> `broken`, NOT `not-configured`
-#       [the only state where today's rc 1 hides a real defect]
-#   19-21. CR_PROFILE=none / CR_APP=0 / false    -> `disabled` (a deliberate act)
-#   22-23. precedence + CR_APP=1                 -> the order cr_app_configured uses
-#   24. a GLOBAL broken marker                   -> not-configured (per-repo, still)
-#   25. not a git repo                           -> not-configured, no crash
-#   26. NEGATIVE CONTROL: every cr_app_configured rc unchanged by the new state
-#   27. cr_app_state writes nothing to stderr, even on the broken marker
-#
-# — a linked worktree must read the PRIMARY's arming flag:
-#   28. armed on the primary -> a linked worktree sees `armed` too
-#   29. same, with extensions.worktreeConfig enabled on the primary -> still
-#       `armed` (the extension only changes where NEW per-worktree writes
-#       land; reads still merge the shared config). Both cases were already
-#       green on the pre-fix resolver (a repro found `git config --local`
-#       already merges the shared file for a linked worktree); they pin that
-#       correctness against the explicit git-common-dir resolver added here.
-#
-# NOTE on structure: only the PROBE runs in a subshell (to scope the env
-# overrides); the pass/fail counters are incremented in the PARENT. Counting
-# inside the subshell would discard every increment and the suite would report
-# "0 failed" unconditionally.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
