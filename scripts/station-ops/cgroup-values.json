@@ -1,0 +1,36 @@
+{
+  "class_values": {
+    "suite": {
+      "MemoryHigh": 6442450944,
+      "MemoryMax": 8589934592,
+      "MemorySwapMax": 2147483648,
+      "OOMPolicy": "kill",
+      "TimeoutStopSec_us": 5000000,
+      "oom_score_adj": 700
+    },
+    "batch_slice": {
+      "MemoryHigh": 15032385536,
+      "MemoryMax": 17179869184,
+      "MemorySwapMax": 4294967296,
+      "CPUWeight": 10
+    },
+    "himmel_slice": {
+      "CPUWeight": 30
+    },
+    "worker": {
+      "MemoryHigh": 6442450944,
+      "MemoryMax": 8589934592,
+      "MemorySwapMax": 2147483648,
+      "CPUWeight": 30,
+      "oom_score_adj": 700
+    },
+    "chief": {
+      "MemoryLow": 3221225472,
+      "MemoryLow_total": 9663676416
+    },
+    "desktop": {
+      "chrome_MemoryLow": 4294967296,
+      "kwin_MemoryLow": 1073741824
+    }
+  }
+}

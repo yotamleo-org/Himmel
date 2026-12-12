@@ -264,7 +264,7 @@ has 6a "the job's variable reached the command" "$D/cmd.log" 'FOO=bar'
 chk 6a "one scoped row" 1 "$(rowcount "$(LEDGER)" scoped)"
 chk 6a "bound false" false "$(rowval "$(LEDGER)" scoped bound)"
 chk 6a "peak_bytes through the result file" 555 "$(rowval "$(LEDGER)" scoped peak_bytes)"
-mk_box 6b; arm; echo 'x' > "$D/runuser/$UID_N/bus"
+mk_box 6b; arm; echo 'x' > "$D/run/bus"
 printf '%s\n' "0::/user.slice/user-$UID_N.slice/session-3.scope" > "$D/cg"
 run_in -- --kind suite -- "$D/cmd"
 has 6b "an ssh session scope takes the service route" "$D/systemd-run.calls" '--user --wait --pipe --quiet'
@@ -279,7 +279,7 @@ chk 6c "no bus socket: no systemd-run call" 0 "$(lines "$D/systemd-run.calls")"
 chk 6c "no bus socket: one unscoped row" 1 "$(rowcount "$(LEDGER)" unscoped)"
 chk 6c "no bus socket: no scoped row" 0 "$(rowcount "$(LEDGER)" scoped)"
 has 6c "no bus socket: a WARN" "$D/err" 'WARN'
-mk_box 6d; arm; echo 'x' > "$D/runuser/$UID_N/bus"; echo 1 > "$D/sysrun_rc"
+mk_box 6d; arm; echo 'x' > "$D/run/bus"; echo 1 > "$D/sysrun_rc"
 printf '%s\n' '0::/system.slice/cronie.service' > "$D/cg"
 run_in -- --kind suite -- "$D/cmd"
 chk 6d "user manager not running: no systemd-run call" 0 "$(lines "$D/systemd-run.calls")"
@@ -308,12 +308,11 @@ chk 7d "an unknown kind is refused" 2 "$RC"
 chk 7d "an unknown kind does not run the command" 0 "$(lines "$D/cmd.log")"
 
 echo "== 8. run-shell-tests.sh re-execs only on an armed host =="
-SCAN="$ROOT/scripts/lib/tests"
 rst_run() {
-  env -i HOME="$D/home" PATH="$D/bin:/usr/bin:/bin" XDG_CONFIG_HOME="$D/home/.config" XDG_RUNTIME_DIR="$D/run" \
+  (cd "$ROOT" && env -i HOME="$D/home" PATH="$D/bin:/usr/bin:/bin" XDG_CONFIG_HOME="$D/home/.config" XDG_RUNTIME_DIR="$D/run" \
     CGROUP_RUN_PROC_CGROUP="$D/cg" FLEET_SLICE_PROC_CGROUP="$D/cg" CGROUP_RUN_FS="$D/fs" CGROUP_RUN_OOM_ADJ="$D/oom_adj" \
     CGROUP_RUN_VALUES="$VALUES" CGROUP_RUN_RUN_USER_DIR="$D/runuser" HIMMEL_CGROUP_EVENTS_LEDGER="$D/events.jsonl" \
-    SUITE_LOCK=0 "$BASH_ABS" "$RST" --list "$SCAN" > "$D/out" 2> "$D/err" < /dev/null
+    SUITE_LOCK=0 "$BASH_ABS" "$RST" --list scripts/lib > "$D/out" 2> "$D/err" < /dev/null)
   RC=$?
 }
 mk_box 8a
