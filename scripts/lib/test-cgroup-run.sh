@@ -65,6 +65,7 @@ exit 0'
   mk_stub systemd-run '
 printf "%s\n" "$*" >> "$D/systemd-run.calls"
 printf "env DBUS=%s XDG=%s FOO=%s\n" "${DBUS_SESSION_BUS_ADDRESS-unset}" "${XDG_RUNTIME_DIR-unset}" "${FOO-unset}" >> "$D/systemd-run.calls"
+[ ! -e "$D/hang" ] || exec sleep 30
 unit=""
 for a in "$@"; do
   case "$a" in --unit=*) unit="${a#--unit=}" ;; esac
@@ -91,6 +92,7 @@ exit 0'
 D=$D
 printf 'ran argv=[%s] BATCH=%s FOO=%s\n' "\$*" "\${HIMMEL_BATCH_SCOPE-unset}" "\${FOO-unset}" >> "\$D/cmd.log"
 rc=0; [ ! -r "\$D/cmd_rc" ] || read -r rc < "\$D/cmd_rc"
+[ ! -e "\$D/kill_parent" ] || kill -KILL "\$PPID"
 exit "\$rc"
 CMD
   chmod 755 "$D/cmd"
@@ -169,7 +171,7 @@ has 3a "unit name is himmel-batch-suite-<pid>-<epoch>.scope" "$D/busctl.calls" '
 has 3a "scope lives in himmel-batch.slice" "$D/busctl.calls" 'Slice s himmel-batch.slice'
 has 3a "BindsTo the caller's unit" "$D/busctl.calls" 'BindsTo as 1 t3code-claude-ab12.scope'
 has 3a "After the caller's unit" "$D/busctl.calls" 'After as 1 t3code-claude-ab12.scope'
-has 3a "TimeoutStopSec=5s" "$D/busctl.calls" 'TimeoutStopSec t 5000000'
+has 3a "TimeoutStopUSec=5s (the D-Bus property name)" "$D/busctl.calls" 'TimeoutStopUSec t 5000000'
 has 3a "CollectMode=inactive" "$D/busctl.calls" 'CollectMode s inactive'
 hasnt 3a "no Memory* property in the busctl call" "$D/busctl.calls" 'Memory'
 hasnt 3a "no OOMPolicy in observe" "$D/busctl.calls" 'OOMPolicy'
@@ -195,7 +197,7 @@ has 4a "MemoryHigh 6G" "$D/busctl.calls" 'MemoryHigh t 6442450944'
 has 4a "MemoryMax 8G" "$D/busctl.calls" 'MemoryMax t 8589934592'
 has 4a "MemorySwapMax 2G" "$D/busctl.calls" 'MemorySwapMax t 2147483648'
 has 4a "OOMPolicy=kill" "$D/busctl.calls" 'OOMPolicy s kill'
-has 4a "TimeoutStopSec=5s" "$D/busctl.calls" 'TimeoutStopSec t 5000000'
+has 4a "TimeoutStopUSec=5s (the D-Bus property name)" "$D/busctl.calls" 'TimeoutStopUSec t 5000000'
 has 4a "BindsTo the caller" "$D/busctl.calls" 'BindsTo as 1 t3code-claude-ab12.scope'
 chk 4a "oom_score_adj 700 in the scope" 700 "$(cat "$D/oom_adj")"
 chk 4a "one scoped row" 1 "$(rowcount "$(LEDGER)" scoped)"
@@ -239,6 +241,13 @@ chk 5d "unreadable unit: one oom-evidence-unavailable row" 1 "$(rowcount "$(LEDG
 mk_box 5e; arm; echo 0 > "$D/cmd_rc"; echo loaded > "$D/unit.LoadState"; echo oom-kill > "$D/unit.Result"
 run_in -- --kind suite -- "$D/cmd"
 chk 5e "a clean exit reads no unit" 0 "$(rowcount "$(LEDGER)" cgroup-oom)"
+mk_box 5f; arm; echo loaded > "$D/unit.LoadState"; echo oom-kill > "$D/unit.Result"; : > "$D/kill_parent"
+run_in -- --kind suite -- "$D/cmd"
+chk 5f "group kill takes the scope's launcher too: exit code" 137 "$RC"
+chk 5f "group kill: still one scoped row" 1 "$(rowcount "$(LEDGER)" scoped)"
+chk 5f "group kill: no unscoped row" 0 "$(rowcount "$(LEDGER)" unscoped)"
+chk 5f "group kill: one cgroup-oom row" 1 "$(rowcount "$(LEDGER)" cgroup-oom)"
+chk 5f "group kill: the command is not run again" 1 "$(lines "$D/cmd.log")"
 
 echo "== 6. caller outside the user manager: a transient service, no BindsTo =="
 mk_box 6a; arm; observe; echo 555 > "$D/peak"; echo 2 > "$D/cmd_rc"; echo 'x' > "$D/runuser/$UID_N/bus"
@@ -300,6 +309,19 @@ run_in -- --kind suite -- "$D/cmd"
 chk 7b "no busctl: the command ran once" 1 "$(lines "$D/cmd.log")"
 chk 7b "no busctl: one unscoped row" 1 "$(rowcount "$(LEDGER)" unscoped)"
 has 7b "no busctl: a WARN" "$D/err" 'WARN'
+mk_box 7e; arm; echo 'x' > "$D/run/bus"; : > "$D/hang"
+printf '%s\n' '0::/system.slice/cronie.service' > "$D/cg"
+env -i HOME="$D/home" PATH="$D/bin" XDG_CONFIG_HOME="$D/home/.config" XDG_RUNTIME_DIR="$D/run" \
+  CGROUP_RUN_PROC_CGROUP="$D/cg" CGROUP_RUN_VALUES="$VALUES" HIMMEL_CGROUP_EVENTS_LEDGER="$D/events.jsonl" \
+  "$BASH_ABS" "$RUNNER" --kind suite -- "$D/cmd" > "$D/out" 2> "$D/err" < /dev/null &
+WP=$!
+for _i in $(seq 1 100); do [ -s "$D/systemd-run.calls" ] && break; sleep 0.1; done
+kill -TERM "$WP"
+wait "$WP"
+RC=$?
+chk 7e "TERM while the service is launching: exit 143" 143 "$RC"
+chk 7e "TERM while the service is launching: the suite is not started unscoped" 0 "$(lines "$D/cmd.log")"
+chk 7e "TERM while the service is launching: no unscoped row" 0 "$(rowcount "$(LEDGER)" unscoped)"
 mk_box 7c; arm
 run_in -- --kind suite
 chk 7c "no command is refused" 2 "$RC"
