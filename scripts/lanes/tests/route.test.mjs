@@ -1,4 +1,5 @@
 // scripts/lanes/tests/route.test.mjs
+import './lib/hermetic-config.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
@@ -1293,6 +1294,8 @@ function repoCopy(fenceBody) {
   const dir = makeTmpDir('route-copy-');
   cpSync(join(REPO, 'scripts', 'lanes'), join(dir, 'scripts', 'lanes'), { recursive: true, filter: (s) => !/\/(bench|srt-poc|tests)$/.test(s) });
   mkdirSync(join(dir, 'scripts', 'guardrails'), { recursive: true });
+  mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true });
+  cpSync(join(REPO, 'scripts', 'lib', 'supported-models.cjs'), join(dir, 'scripts', 'lib', 'supported-models.cjs'));
   for (const f of ['egress-matrix-eval.mjs', 'egress-matrix.json', 'agent-model-policy.json']) cpSync(join(REPO, 'scripts', 'guardrails', f), join(dir, 'scripts', 'guardrails', f));
   cpSync(join(REPO, 'scripts', 'hooks'), join(dir, 'scripts', 'hooks'), { recursive: true, filter: (s) => !/test-|\.sh$|\.json$/.test(s.split('/').at(-1)) });
   if (fenceBody !== undefined) {
@@ -1773,7 +1776,7 @@ test('the chief chain runs native, then antigravity-t3, codex-t3, grok-t3, as ea
   assert.equal(lead([]).model, 'claude-opus-5-5');
   assert.equal(lead(['anthropic']).model, 'gemini-4-carbon');
   const codex = lead(['anthropic', 'google-antigravity']);
-  assert.deepEqual([codex.lane, codex.model], ['codex-t3', 'gpt-6.2-sol']);
+  assert.deepEqual([codex.lane, codex.model], ['codex-t3', 'gpt-6.3-astra']);
   const grok = lead(['anthropic', 'google-antigravity', 'openai-codex']);
   assert.deepEqual([grok.lane, grok.model], ['grok-t3', 'grok-4.7']);
 });

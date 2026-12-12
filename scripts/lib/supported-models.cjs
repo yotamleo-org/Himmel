@@ -195,6 +195,41 @@ function loadAliases(opts) {
   return { ok: true, aliases };
 }
 
+function readPreferredGpt(env = process.env) {
+  const dir = env.HIMMEL_CONFIG_DIR || path.join(env.HOME || require('node:os').homedir(), '.himmel');
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'))?.models?.gpt;
+    return typeof v === 'string' && v ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function isCurrentGpt(modelsById, id) {
+  const e = modelsById.get(id);
+  return Boolean(e && e.family === 'gpt' && e.status === 'current');
+}
+
+function preferredGptModel(opts) {
+  const want = readPreferredGpt();
+  if (!want) return null;
+  const loaded = loadSupportedModels(opts);
+  return loaded.ok && isCurrentGpt(loaded.modelsById, want) ? want : null;
+}
+
+let warnedGpt = null;
+function gptFamilyDefault(data, modelsById) {
+  const shipped = data.family_defaults.gpt;
+  const want = readPreferredGpt();
+  if (!want) return shipped;
+  if (isCurrentGpt(modelsById, want)) return want;
+  if (warnedGpt !== want) {
+    warnedGpt = want;
+    process.stderr.write(`supported-models: models.gpt "${want}" in config.json is not a current gpt model; using ${shipped}\n`);
+  }
+  return shipped;
+}
+
 function loadSupportedModels(opts) {
   const listPath = resolveListPath(opts);
   let raw;
@@ -304,7 +339,7 @@ function findNearestFromLoaded(loaded, norm, lane) {
   }
 
   if (cand.family && Object.prototype.hasOwnProperty.call(data.family_defaults, cand.family)) {
-    const defId = data.family_defaults[cand.family];
+    const defId = cand.family === 'gpt' ? gptFamilyDefault(data, modelsById) : data.family_defaults[cand.family];
     const defEntry = modelsById.get(defId);
     if (defEntry && isAllowedOnLane(defEntry, lane)) {
       return { id: defEntry.id, family: cand.family };
@@ -545,6 +580,7 @@ module.exports = {
   REPO_RELATIVE_PATH,
   resolveListPath,
   loadSupportedModels,
+  preferredGptModel,
   check,
   list,
   nearest,

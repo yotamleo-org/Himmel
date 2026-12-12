@@ -31,7 +31,7 @@ MOCK
 run_launcher() {
   local name="$1"
   shift
-  ( cd "$WORK" && HOME="$FAKEHOME" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
+  ( cd "$WORK" && HOME="$FAKEHOME" HIMMEL_CONFIG_DIR="$FAKEHOME/.himmel" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
       CODEX_MODEL="${MODEL-gpt-5.6-sol}" CLAUDE_CODEX_DOTENV_ROOT="$WORK" \
       bash "$LAUNCHER" "$@" >"$WORK/out.txt" 2>&1 )
   local got=$?
@@ -49,9 +49,22 @@ cat > "$BIN/claude" <<'MOCK'
 #!/usr/bin/env bash
 env > "$HOME/child-env.txt"
 MOCK
-MODEL="" CLAUDE_CODE_AUTO_MODE_SERVER=1 run_launcher "gateway defaults to GPT-6.2 Sol and forces client-side auto mode"
-grep -qxF 'ANTHROPIC_MODEL=gpt-6.2-sol' "$FAKEHOME/child-env.txt" || { echo "FAIL: child env missing the GPT-6.2 Sol default"; FAILS=$((FAILS + 1)); }
+MODEL="" CLAUDE_CODE_AUTO_MODE_SERVER=1 run_launcher "gateway defaults to GPT-6.3 Astra and forces client-side auto mode"
+grep -qxF 'ANTHROPIC_MODEL=gpt-6.3-astra' "$FAKEHOME/child-env.txt" || { echo "FAIL: child env missing the GPT-6.3 Astra default"; FAILS=$((FAILS + 1)); }
 grep -qxF 'CLAUDE_CODE_AUTO_MODE_SERVER=0' "$FAKEHOME/child-env.txt" || { echo "FAIL: child env missing CLAUDE_CODE_AUTO_MODE_SERVER=0"; FAILS=$((FAILS + 1)); }
+
+setup
+cat > "$BIN/claude" <<'MOCK'
+#!/usr/bin/env bash
+env > "$HOME/child-env.txt"
+MOCK
+mkdir -p "$FAKEHOME/.himmel"
+printf '%s' '{"models":{"gpt":"gpt-6.2-sol"}}' > "$FAKEHOME/.himmel/config.json"
+MODEL="" run_launcher "gateway default follows models.gpt in config.json"
+grep -qxF 'ANTHROPIC_MODEL=gpt-6.2-sol' "$FAKEHOME/child-env.txt" || { echo "FAIL: child env ignored models.gpt"; FAILS=$((FAILS + 1)); }
+printf '%s' '{"models":{"gpt":"gpt-6.2-sol"}}' > "$FAKEHOME/.himmel/config.json"
+MODEL="gpt-6.1-terra" run_launcher "explicit CODEX_MODEL beats models.gpt"
+grep -qxF 'ANTHROPIC_MODEL=gpt-6.1-terra' "$FAKEHOME/child-env.txt" || { echo "FAIL: CODEX_MODEL did not win over models.gpt"; FAILS=$((FAILS + 1)); }
 
 setup
 cat > "$BIN/claude" <<'MOCK'
@@ -68,7 +81,7 @@ done
 run_launcher_expect() {
   local name="$1" expected="$2" needle="$3"
   shift 3
-  ( cd "$WORK" && HOME="$FAKEHOME" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
+  ( cd "$WORK" && HOME="$FAKEHOME" HIMMEL_CONFIG_DIR="$FAKEHOME/.himmel" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
       CODEX_MODEL="${MODEL:-gpt-5.6-sol}" CLAUDE_CODEX_DOTENV_ROOT="$WORK" \
       bash "$LAUNCHER" "$@" >"$WORK/out.txt" 2>&1 )
   local got=$?
@@ -336,7 +349,7 @@ run_launcher "deleted new-path hud source mirrors removal"
 setup
 MODEL="gpt-5.6-sol"
 touch "$WORK/.salus"
-( cd "$WORK" && HOME="$FAKEHOME" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
+( cd "$WORK" && HOME="$FAKEHOME" HIMMEL_CONFIG_DIR="$FAKEHOME/.himmel" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
     CODEX_MODEL="$MODEL" CLAUDE_CODEX_DOTENV_ROOT="$WORK" \
     bash "$LAUNCHER" >"$WORK/out.txt" 2>&1 )
 rc=$?
@@ -346,7 +359,7 @@ rc=$?
 setup
 MODEL="gpt-5.6-sol"
 touch "$WORK/.salus-profile"
-( cd "$WORK" && HOME="$FAKEHOME" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
+( cd "$WORK" && HOME="$FAKEHOME" HIMMEL_CONFIG_DIR="$FAKEHOME/.himmel" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
     CODEX_MODEL="$MODEL" CLAUDE_CODEX_DOTENV_ROOT="$WORK" \
     bash "$LAUNCHER" >"$WORK/out.txt" 2>&1 )
 rc=$?
