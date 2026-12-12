@@ -4009,7 +4009,7 @@ while IFS= read -r finding_identity || [ -n "$finding_identity" ]; do
         if ! bash "$SCRIPT_DIR/ledger-append.sh" amend \
             --branch "$branch" --head "$finding_head" --id "$finding_id" \
             --artifact "$artifact" --perspective "$perspective" \
-            --set verdict=deferred --set fu_class=polish \
+            --set verdict=deferred --set fu_class=polish --set reason_code=polish \
             --set class=unattributed --set "reason=$finding_note_reason" \
             --reason "$amend_why"; then
             amend_rc=5
@@ -4085,11 +4085,18 @@ while IFS= read -r finding_identity || [ -n "$finding_identity" ]; do
             break
         fi
     fi
+    defer_why="${finding_reason:-$defer_reason}"
+    case "$defer_why" in
+        "$pre_reason") defer_code='pre-existing' ;;
+        "$early_reason") defer_code='polish' ;;
+        *) defer_code='post-cap' ;;
+    esac
     if ! bash "$SCRIPT_DIR/ledger-append.sh" amend \
         --branch "$branch" --head "$full_head" --id "$finding_id" \
         --artifact "$artifact" --perspective "$perspective" \
         --set verdict=deferred --set "deferred_to=$defer_to" --set "fu_class=$fu_class" ${fu_why:+--set "fu_why=$fu_why"} \
-        --set class=unattributed --set "reason=${finding_reason:-$defer_reason}" \
+        --set "reason_code=$defer_code" \
+        --set class=unattributed --set "reason=$defer_why" \
         --reason "$amend_why"; then
         amend_rc=5
         break
