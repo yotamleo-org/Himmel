@@ -219,7 +219,7 @@ expect_jq "C1 census keeps the child fields" '.threads[-1] | [.parentThreadId, .
 expect_jq "C1 census calls a queued thread running" '.threads[-1].state' '"running"'
 STUB_LIST="$T/census.json" expect_rc "C2 a default list still lists" 0 bash "$LIST" --no-procs
 expect_jq "C2 a default list carries no census fields" '.threads[-1] | [has("relationshipToParent"), has("pendingBackgroundTasks"), .state]' '[false,false,"waiting"]'
-CENSUS_HOST=no-also T3_SEND_BIN="$T/census-t3" expect_rc "C3 a host without --also still answers the census" 0 bash "$LIST" --census --also a
+CENSUS_HOST=no-also T3_SEND_BIN="$T/census-t3" expect_rc "C3 a host without --also is refused, never asked without the bound ids" 4 bash "$LIST" --census --also a
 CENSUS_HOST=old T3_SEND_BIN="$T/census-t3" expect_rc "C4 a host without the census flags is refused" 4 bash "$LIST" --census --also a
 CENSUS_HOST=new T3_SEND_BIN="$T/census-t3" expect_rc "C5 --also without --census is a usage error" 2 bash "$LIST" --also a
 

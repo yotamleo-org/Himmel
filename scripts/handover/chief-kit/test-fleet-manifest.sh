@@ -700,21 +700,21 @@ check '16. the open-PR list was read twice' 2 "$(cat "$tmp/ghbin/count")"
 m17="$tmp/m11/long.fleet.json"
 l1="$tmp/m11/KP-1-N1-t3-long-2026-11-24.md"
 id79="mcp:launch:$(printf 'a%.0s' $(seq 1 68))"
-id128="$(printf 'b%.0s' $(seq 1 256))"
-id129="$(printf 'c%.0s' $(seq 1 257))"
+idmax="$(printf 'b%.0s' $(seq 1 256))"
+idover="$(printf 'c%.0s' $(seq 1 257))"
 check '17. the long id fixture is 79 characters' 79 "${#id79}"
 bash "$SCRIPT" add "$m17" --lane t3 --lockless "$l1" >/dev/null 2>&1
 bash "$SCRIPT" t3 set "$m17" "$l1" --thread "$id79" >/dev/null 2>&1; rc=$?
 check '17. t3 set takes a 79 character thread id' "0 $id79" "$rc $(jq -r '.workers[0].t3_thread' "$m17")"
-bash "$SCRIPT" t3 set "$m17" "$l1" --thread "$id128" >/dev/null 2>&1; rc=$?
-check '17. t3 set takes a 256 character thread id' "0 $id128" "$rc $(jq -r '.workers[0].t3_thread' "$m17")"
-bash "$SCRIPT" t3 set "$m17" "$l1" --thread "$id129" >/dev/null 2>&1; rc=$?
-check '17. t3 set refuses a 257 character thread id (rc 2)' "2 $id128" "$rc $(jq -r '.workers[0].t3_thread' "$m17")"
+bash "$SCRIPT" t3 set "$m17" "$l1" --thread "$idmax" >/dev/null 2>&1; rc=$?
+check '17. t3 set takes a 256 character thread id' "0 $idmax" "$rc $(jq -r '.workers[0].t3_thread' "$m17")"
+bash "$SCRIPT" t3 set "$m17" "$l1" --thread "$idover" >/dev/null 2>&1; rc=$?
+check '17. t3 set refuses a 257 character thread id (rc 2)' "2 $idmax" "$rc $(jq -r '.workers[0].t3_thread' "$m17")"
 bash "$SCRIPT" t3 unbind "$m17" "$id79" >/dev/null 2>&1; rc=$?
 check '17. t3 unbind takes a 79 character thread id and tombstones it' "0 $id79" "$rc $(jq -r '.t3_tombstones[0].thread' "$m17")"
-bash "$SCRIPT" t3 unbind "$m17" "$id128" >/dev/null 2>&1; rc=$?
+bash "$SCRIPT" t3 unbind "$m17" "$idmax" >/dev/null 2>&1; rc=$?
 check '17. t3 unbind takes a 256 character thread id and removes its row' "0 0" "$rc $(jq '.workers | length' "$m17")"
-bash "$SCRIPT" t3 unbind "$m17" "$id129" >/dev/null 2>&1; rc=$?
+bash "$SCRIPT" t3 unbind "$m17" "$idover" >/dev/null 2>&1; rc=$?
 check '17. t3 unbind refuses a 257 character thread id (rc 2)' "2 2" "$rc $(jq '.t3_tombstones | length' "$m17")"
 PATH="$real_path"; export PATH
 

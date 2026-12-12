@@ -62,8 +62,7 @@ if [ "$CENSUS" = 1 ]; then
     LIST="$(list_threads --unsettled --include-subagents ${ALSO:+--also "$ALSO"})"; rc=$?
     case "$rc:$LIST" in
         0:*) ;;
-        *"Unrecognized flag: --unsettled"*|*"Unrecognized flag: --include-subagents"*) die 4 "this T3 CLI has no census flags" ;;
-        *"Unrecognized flag: --also"*) LIST="$(list_threads --unsettled --include-subagents)" || die 2 "thread list failed: $LIST" ;;
+        *"Unrecognized flag: --unsettled"*|*"Unrecognized flag: --include-subagents"*|*"Unrecognized flag: --also"*) die 4 "this T3 CLI has no census flags" ;;
         *) die 2 "thread list failed: $LIST" ;;
     esac
 else
