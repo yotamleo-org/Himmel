@@ -1,22 +1,6 @@
 #!/usr/bin/env bash
-# Fixture-gated acceptance test for the daily-timeline integration.
-#
-# The `## Clip pipeline` section in 50-Journal/Daily/<date>.md is a *state
-# recount*: `tools/daily-timeline.mjs --vault V --date D` recomputes all four
-# metrics (captured → inbox / reviewed → evidence by kind / promoted → subjects
-# / densified subjects) from vault state + the synthesize ledger and upserts a
-# SINGLE section. Because it recounts from state, it is idempotent by
-# construction — re-running the SAME day UPDATES the one section and never
-# appends a second or double-counts (handover HARD GUARDRAIL #1).
-#
-# Contract under test:
-#   - exactly one `## Clip pipeline` section, four metric lines.
-#   - correct captured/reviewed(by-kind)/promoted/densified counts + [[subject]]
-#     backrefs, anchored to the target date only (other dates excluded).
-#   - a second same-day run is byte-identical (no duplicate, no double-count).
-#   - pre-existing daily-note content (`## Actions from clips`, journal) preserved.
-#   - CRLF notes keep CRLF.
-#   - a missing daily note is created.
+# Fixture-gated acceptance test for the daily-timeline integration
+# (tools/daily-timeline.mjs).
 
 set -u -o pipefail
 

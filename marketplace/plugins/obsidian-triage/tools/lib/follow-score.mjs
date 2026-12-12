@@ -1,26 +1,6 @@
 #!/usr/bin/env node
-// follow-score.mjs — X-follow-list scorer: deterministic
-// scoring/tiering math + ranking + render. Pure (no filesystem, no
-// network) — the assemble subcommand (follow-list-score.mjs) is the only
-// caller that touches disk.
-//
-// Pinned constants (Global Constraints — do not vary without a spec
-// change):
-//   composite(scores) = 0.25*factual_reliability + 0.25*resources
-//     + 0.25*focus_fit + 0.15*substance + 0.10*reach   (each 0-5 -> 0-5)
-//   adjusted(composite, confidence) = composite * {high:1.0, med:0.85, low:0.70}[confidence]
-//   tierOf(adjusted): >=3.8 -> 1; >=2.8 -> 2; >=1.8 -> 3; else "exclude"
-//
-// Every dimension is scored on exactly the same axes regardless of topic
-// (the judge charter's neutrality rule) -- this file has no notion of
-// topic at all, only the five numeric dimensions above.
-//
-// rankAccounts sorts by (tier, adjusted desc, factual_reliability desc,
-// resources desc, canonical handle lexical asc), THEN applies overrides:
-//   - force-exclude removes the handle regardless of score.
-//   - whitelist ensures presence -- if the computed tier is "exclude", the
-//     handle is placed at Tier 3 (lowest visible tier) with an override
-//     note. No promotion beyond Tier 3.
+// follow-score.mjs — X-follow-list scorer: deterministic scoring/tiering math,
+// ranking and render. Pure (no filesystem, no network).
 
 import { normalizeHandle } from "./follow-roster.mjs";
 

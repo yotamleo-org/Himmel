@@ -37,6 +37,7 @@ import { readReviewers } from "./reviewers";
 import { eligibleFromInventory, readToolInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
+import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
 import { readOrCreateToken } from "./token-file";
 import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, readOwed, refreshDrift, type DriftRefresh } from "./board";
 import { legSync, readRoadmap } from "./roadmap";
@@ -715,8 +716,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   }
   const boardServed = new Map<string, Served & { stamp: string }>();
   async function boardRoute(req: Request, doc: string): Promise<Response> {
-    const url = new URL(req.url), base = realpathSync(doc).replace(/\.md$/, "");
-    const stamp = await stampOf([doc, `${doc.replace(/\.md$/, "")}.board.json`, `${base}.sections.json`]);
+    const url = new URL(req.url);
+    const stamp = await stampOf([doc, `${doc.replace(/\.md$/, "")}.board.json`, sectionsPathOf(doc)]);
     const key = `${doc}\0${url.search}`;
     let hit = boardServed.get(key);
     if (!hit || hit.stamp !== stamp || hit.redaction !== redaction()) {

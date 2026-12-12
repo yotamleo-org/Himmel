@@ -2,33 +2,6 @@
 # clean-sandbox.sh — the ONE sanctioned way to observe a command against a
 # clean environment.
 #
-# Usage: clean-sandbox.sh [--keep VAR]... [--allow-handover-dir] [--scratch DIR] -- cmd args...
-#
-# WHY: a hand-rolled `HOME=... PATH=... cmd` keeps EVERY other operator variable
-# (HANDOVER_DIR, JIRA_*, CODEX_HOME, CLAUDE_*, HIMMEL_*, HIMMELCTL_*), so a
-# "clean install" observation was read against the operator's real state (2 red
-# vs 3 red when truly clean). This starts from `env -i`, passes ONLY the
-# launcher-owned scratch vars plus an explicit --keep allowlist, and prints the
-# environment it actually passed before exec.
-#
-# Launcher-owned (cannot be --keep'd), all under the scratch dir:
-#   HOME=<scratch>/home  HIMMEL_PROVENANCE_DIR=<scratch>/prov
-#   HIMMELCTL_CACHE_DIR=<scratch>/cache  TMPDIR=<scratch>/tmp
-#   PATH=/usr/local/bin:/usr/bin:/bin plus the directory of the caller's node
-#     when it lives elsewhere
-# --keep VAR copies VAR from the caller's env when it is set there, byte-exact
-#   (trailing newlines included; an unset one is reported and not passed). --keep HANDOVER_DIR needs --allow-handover-dir.
-# --scratch DIR uses DIR (created if missing, made absolute); without it a fresh mktemp dir under
-#   $TMPDIR is made. The launcher execs the command, so it cannot clean up: an
-#   auto-created scratch dir is left in place and its path is printed.
-# The printed env masks the value of any name matching TOKEN|KEY|SECRET|PASS
-#   (case-insensitive) as ***; the child still receives the real value.
-#
-#
-# Platform guard (linux/macos-only): POSIX bash 3.2+ (no associative arrays, no
-# ${var,,}), like headed-arm-worker.sh.
-#
-# Exit: 2 usage/refusal; otherwise the child's own status (exec).
 set -uo pipefail
 
 SANDBOX_PATH="/usr/local/bin:/usr/bin:/bin"

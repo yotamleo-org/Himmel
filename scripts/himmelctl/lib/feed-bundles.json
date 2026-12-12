@@ -95,7 +95,8 @@
         "doctor:C17-dep-readiness", "doctor:C37-vendored-skill-dupes",
         "doctor:C46-plugin-enabled-missing", "doctor:C72-design-mcp-auth",
         "doctor:C76-duplicate-plugin-installs", "doctor:C79-plugin-cache-drift",
-        "doctor:C130-dist", "doctor:C130-service", "doctor:C130-himmelctl", "doctor:C130-station-sync", "doctor:C130-freshness"
+        "doctor:C130-dist", "doctor:C130-service", "doctor:C130-himmelctl", "doctor:C130-station-sync", "doctor:C130-freshness",
+        "doctor:C131-state-ledger", "doctor:C131-state-db", "doctor:C131-state-chain", "doctor:C131-state-export", "doctor:C131-state-backup"
       ]
     },
     {

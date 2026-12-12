@@ -1,17 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016
-# test-chief-cmd-resolution.sh -- plugin /chief from any repo. The
-# himmel-ops plugin's chief.md carries an embedded REPO-resolution snippet
-# (modeled on himmel-update.md's) so it runs from ANY directory
-# ($HIMMEL_REPO -> canonical install paths -> error; never the cwd's own git
-# toplevel, which could ship a hostile chief.sh), then
-# passes the session's own cwd to chief.sh as --project. This test
-# EXTRACTS that snippet from the command file (single source of truth, so
-# the test can't drift from the prose) and exercises every branch, plus
-# asserts the run line's flag order. bash-only (the snippet is bash inside
-# the command). Needs git.
-# HIMMEL_REPO is never exported globally here (only via per-call env prefix)
-# so the unset-cases see it genuinely absent.
+# test-chief-cmd-resolution.sh -- the himmel-ops plugin's /chief repo-resolution
+# snippet, extracted from chief.md, from any directory.
 set -u
 unset HIMMEL_REPO 2>/dev/null || true
 here="$(cd "$(dirname "$0")" && pwd)"

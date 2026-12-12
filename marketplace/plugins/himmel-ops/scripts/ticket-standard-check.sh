@@ -1,26 +1,6 @@
 #!/usr/bin/env bash
 # ticket-standard-check.sh — check a ticket draft against the himmel ticket standard.
-#
-#   ticket-standard-check.sh --type Task|Story|Bug|Epic|Subtask [--sector NAME] [--labels a,b] --draft FILE [--rewrite FILE]
-#
-# A draft needs Impact, What, Why, Plan, DoD, Proof and Agent detail as "## " headings,
-# each with a non-placeholder line; Plan and DoD each need a real bullet or numbered
-# line. A ci/guard/guardrail/stability/flake label needs a "Metric:" line; a Plan naming
-# two or more ticket keys needs an "Edges:" line (or "Edges: none"). The top line must
-# give no time estimate (scripts/lint/check-operator-voice.sh --ticket). The rules are
-# ticket-policy.mjs, the same policy jira create, edit, move and the MCP bridge apply.
-# --labels names the labels the ticket will carry; a draft's "Labels:" line is only the
-# offline fallback, and the two disagreeing is a finding.
-# Task, Story and Bug that fail are REFUSED: every finding is printed, the draft is
-# copied into the intake queue and the exit is 1. Epic and Subtask only warn. A
-# missing Sector (flag or a "Sector:" line in the draft) warns for every type. The
-# draft file is never modified or deleted. A pass checks the BODY only: home,
-# placement and the final labels are checked by jira create.
-#
-# Queue: $TICKET_STANDARD_QUEUE_DIR, else <handover root>/<USER_SLUG>/himmel/intake
-# (the root must come from HANDOVER_DIR: the inline default sits inside the checkout).
-# Exit codes: 0 ok or warn, 1 refused (parked, or NOT PARKED said loudly), 2 usage or
-# an unreadable draft, or the policy could not run (the draft was NOT checked).
+# Usage: ticket-standard-check.sh --type Task|Story|Bug|Epic|Subtask [--sector NAME] [--labels a,b] --draft FILE [--rewrite FILE]
 set -u
 
 usage(){ echo "usage: ticket-standard-check.sh --type Task|Story|Bug|Epic|Subtask [--sector NAME] [--labels a,b] --draft FILE [--rewrite FILE]" >&2; exit 2; }

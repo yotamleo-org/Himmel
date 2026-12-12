@@ -147,3 +147,48 @@ test("the command prints a day's record without writing, refuses a day that has 
     expect(cli(env, "--day", "2026-01-01", "--dry-run").stdout).toContain("nothing recorded");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+import { readToolHealth } from "../../eval/worker-digest/tool-health.mjs";
+import { telemetryWorld } from "./telemetry-fixture";
+
+const WRITER = resolve(import.meta.dir, "../../eval/worker-digest/tool_health_record.py");
+function recordWorld() {
+  const w = telemetryWorld();
+  const failures = join(w.root, "fail.jsonl");
+  writeFileSync(failures, qFails().map((r) => JSON.stringify(r)).join("\n") + "\n");
+  w.writeEvals(qEvals());
+  w.ingestLedgers();
+  const env = { ...w.env, HIMMEL_WORKER_SESSION_FAILURES_LEDGER: failures, HIMMEL_REPO: join(w.root, "repo"), RUN_HOOK_CHAIN_SKIP_LOG: join(w.root, "none-skips.jsonl"), RUN_HOOK_CHAIN_RUN_LOG: join(w.root, "none-runs.jsonl") };
+  mkdirSync(env.HIMMEL_REPO);
+  const record = () => buildRecord(readToolHealth(env, new URLSearchParams({ since: DAY }), Date.parse(`${DAY}T23:59:59.999Z`), { eligible: WIRED, chain: CLEAN }), { day: DAY });
+  return { w, env, record };
+}
+
+test("telemetry mode: a day is recorded ok only once the ingest has passed the day's end, and stays open for a later record", () => {
+  const { w, env, record } = recordWorld();
+  try {
+    expect(record()).toMatchObject({ status: "ok", n: 10 });
+    w.amend(`UPDATE jsonl_ingest_cursors SET ingested_at='${DAY}T18:00:00.000Z'`);
+    const early = record();
+    expect(early.status).toBe("partial");
+    expect(early.meta.audit.missing_sources).toContain("telemetry coverage of the day");
+    const ledger = join(w.root, "out.jsonl");
+    const write = (body: unknown) => spawnSync("python3", [WRITER, "write", "--body", "-", "--ledger", ledger], { input: JSON.stringify(body), encoding: "utf8", env }).stdout;
+    expect(write(early)).toContain("written");
+    w.amend("UPDATE jsonl_ingest_cursors SET ingested_at='2026-10-29T00:00:01.000Z'");
+    expect(write(record())).toContain("written");
+    expect(readFileSync(ledger, "utf8").trim().split("\n").map((l) => JSON.parse(l).status)).toEqual(["partial", "ok"]);
+  } finally { w.cleanup(); }
+});
+
+test("the command reports an uncovered day instead of recording it final, or instead of calling it empty", () => {
+  const { w, env } = recordWorld();
+  try {
+    w.amend(`UPDATE jsonl_ingest_cursors SET ingested_at='${DAY}T18:00:00.000Z'`);
+    const early = cli(env, "--day", DAY, "--dry-run");
+    expect(early.status).toBe(0);
+    expect(JSON.parse(early.stdout).meta.audit.missing_sources).toContain("telemetry coverage of the day");
+    w.amend("DELETE FROM jsonl_ingest_cursors");
+    expect(cli(env, "--day", DAY, "--dry-run").stdout).toContain("has not ingested past");
+  } finally { w.cleanup(); }
+});

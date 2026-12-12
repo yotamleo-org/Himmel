@@ -4835,6 +4835,9 @@ fleet_ckey="" fleet_cfile="" fleet_chit=0 fleet_out=""
 [ "${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-native}}" != openrouter ] || fleet_cttl=0
 if [ "$fleet_cttl" -gt 0 ]; then
     fleet_ckey="$(stat -L -c '%n %s %z' "$REPO/scripts/lib/usage-preflight.sh" "${HOME:-/nonexistent}/.himmel/config.json" 2>&1 | cksum | tr ' ' -)-$(printf '%s' "$REPO ${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-}} ${CADENCE_USAGE_CACHE:-} ${CLAUDE_USAGE_CACHE:-}" | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
+    [ -z "$DOC" ] || [ -z "$WORKERS_FROM" ] || tick_slack_ckey="$({ printf '%s %s\n' "$DOC" "$WORKERS_FROM"; stat -L -c '%n %s %z' "$(dirname -- "$WORKERS_FROM")"/*.fleet.json "$(dirname -- "$WORKERS_FROM")/fleet-control.json" "$(dirname -- "$WORKERS_FROM")/fill-ledger.jsonl" 2>&1; } | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
+    [ -z "${tick_slack_ckey:-}" ] || fleet_ckey="$fleet_ckey-$tick_slack_ckey"
+    [ -n "${tick_slack_ckey:-}" ] || [ -z "${FLEET_LAUNCH_DOC:-}${FLEET_LAUNCH_MANIFEST:-}" ] || fleet_ckey="$fleet_ckey-ambient-$$"
     fleet_cfile="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-fleet-census-$(printf '%s' "$REPO" | cksum | cut -d' ' -f1)"
     fleet_cage="$(tick_cache_age "$fleet_cfile")"
     if [ -n "$fleet_cage" ] && [ "$fleet_cage" -lt "$fleet_cttl" ]; then
@@ -4843,10 +4846,12 @@ if [ "$fleet_cttl" -gt 0 ]; then
     fi
 fi
 if [ "$fleet_chit" != 1 ]; then
+    [ -z "$DOC" ] || [ -z "$WORKERS_FROM" ] || export FLEET_LAUNCH_DOC="$DOC" FLEET_LAUNCH_MANIFEST="$WORKERS_FROM"
     fleet_out="$(CADENCE_USAGE_LAUNCH='' CADENCE_USAGE_LEDGER=/dev/null bash "$REPO/scripts/lib/usage-preflight.sh" 2>&1)" || fleet_out=""
     case "$fleet_out" in
         *'bank-preflight: FLEET '*total=*) [ -z "$fleet_cfile" ] || { printf '%s\n%s\n' "$fleet_ckey" "$fleet_out" > "$fleet_cfile.$$" && mv -f "$fleet_cfile.$$" "$fleet_cfile"; } 2>/dev/null || true ;;  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
     esac
+    [ -z "$DOC" ] || [ -z "$WORKERS_FROM" ] || unset FLEET_LAUNCH_DOC FLEET_LAUNCH_MANIFEST
 fi
 if [ "${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-native}}" = openrouter ]; then
     or_verdict="$(printf '%s\n' "$fleet_out" | grep -E '^(PROCEED|SKIPPED-BANK|BANK-UNKNOWN|SKIPPED-FLEET)$' | tail -n 1)"
@@ -4935,6 +4940,11 @@ else
     fleet='?'
     capacity=unknown
 fi
+tick_slack="$(printf '%s\n' "$fleet_out" | sed -n 's/^bank-preflight: FLEET .* slack=\(-\{0,1\}[0-9][0-9]*\) .*/\1/p' | tail -n 1)"
+tick_slack_ciwait="$(printf '%s\n' "$fleet_out" | sed -n 's/^bank-preflight: FLEET .* ciwait=\([0-9][0-9]*\) .*/\1/p' | tail -n 1)"
+tick_slack_held="$(printf '%s\n' "$fleet_out" | sed -n 's/^bank-preflight: FLEET .* held=\([0-9][0-9]*\) .*/\1/p' | tail -n 1)"
+[ -n "$tick_slack" ] && [ "$capacity" != unknown ] && { if [ "$tick_slack" -gt 0 ] && [ -z "$recent_launch" ]; then capacity="UNDERFILLED:$tick_slack"; else capacity=ok; fi; }
+[ -n "$tick_slack" ] && [ "$capacity" != unknown ] && { supply=""; case "$capacity" in UNDERFILLED:*) case "$pool_free" in ''|*[!0-9]*) ;; *) [ "$pool_free" -ge "$tick_slack" ] || supply="SHORT:$pool_free" ;; esac ;; esac; }
 
 openrouter='?'
 or_live="$(printf '%s\n' "$fleet_out" | sed -n 's/^bank-preflight: FLEET .*openrouter=\([0-9][0-9]*\) .*/\1/p' | tail -n 1)"
@@ -5353,6 +5363,8 @@ else
     [ "$burn" -eq 0 ] || compact_field burn "$burn_summary"
     compact_field fleet "$fleet"
     compact_field capacity "$capacity"
+    compact_field ciwait "$tick_slack_ciwait"
+    compact_field held "$tick_slack_held"
     compact_field stale-attempts "$stale_attempts"
     compact_field gql "$gql"
     compact_field rest-main "$(rest_compact "$rest_main_line")"

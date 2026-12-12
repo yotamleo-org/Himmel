@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# Tests for component-scan.mjs + lib/component-extract.mjs.
-#
-# Scope (no live gh — end-to-end ingest is LUNA calibration):
-#   1. scripts parse (node --check)
-#   2. usage / arg-error exit codes
-#   3. pure lib: classifyPath / extractComponent / componentKey / select
-#   4. Components/ library upsert: create, cross-repo seen_in dedup, idempotent
-#   5. path-safety: componentsDir traversal blocked
-#   6. SKILL.md documents --deep + Phase 3.5 + Reusable components + Components dest
-#
-# Cross-platform: bash on Linux/macOS/Git-Bash. Uses node (not bun) for CI.
+# Tests for component-scan.mjs + lib/component-extract.mjs (no live gh).
 
 set -u -o pipefail
 

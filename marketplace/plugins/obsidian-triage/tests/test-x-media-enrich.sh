@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# Tests for x-media-fetch.py. Hermetic: NO live network, NO
-# ffmpeg/whisper. The only fetch backend is cookieless
-# Scrapling + curl: an adapter stands in for the Scrapling helper and a stub curl
-# serves the files, and the "gallery-dl" stubs are kept only as the fixture
-# producers behind that adapter (the real gallery-dl is never called). The tool runs under `uv run --python 3.12 python`
-# (Windows bare python3 is a flaky Store stub); the harness prepends a "$tmp/bin"
-# dir carrying stubs for uv / gallery-dl / ffmpeg (bash + Windows .bat twins,
-# because win32 python's subprocess/shutil.which resolves .bat via PATHEXT but
-# NOT an extensionless bash script). The uv stub branches on *transcribe.py* (a
-# fixed whisper transcript) and otherwise strips the uv args through the explicit
-# `python` token and exec's the real python. X_TEST_NO_AUDIO drives the soundless
-# GIF-like path: uv transcribe emits EMPTY (whisper "fails") and ffmpeg's audio
-# probe reports "matches no streams", so the first-frame screenshot fallback runs.
+# Tests for x-media-fetch.py. Hermetic: NO live network, NO ffmpeg/whisper.
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

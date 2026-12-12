@@ -21,6 +21,14 @@ export function poolRecords(records, caseId, numField, denField) {
   return poolRate(rows.map((r) => [r.cases[caseId][numField], r.cases[caseId][denField]]));
 }
 
+const DAY_MS = 86400000;
+export function telemetryCovers(rollup, day) {
+  if (!rollup || !rollup.telemetry) return true;
+  const end = Date.parse(`${day}T00:00:00.000Z`) + DAY_MS;
+  const spans = (c) => !!c && (c.state === 'ok' || c.state === 'stale') && Date.parse(c.at) >= end;
+  return spans(rollup.telemetry.ledgers?.['eval-runs']) && (rollup.coverage?.t3?.state !== 'ok' || spans(rollup.telemetry.t3));
+}
+
 export function buildRecord(rollup, { day }) {
   if (!rollup || rollup.state !== 'ok') return null;
   const chain = rollup.chain || {}, tools = rollup.tools || [];
@@ -55,6 +63,7 @@ export function buildRecord(rollup, { day }) {
   for (const k of OUTCOMES) metrics[`outcome.${k}`] = rollup.outcomes ? rollup.outcomes[k] : null;
 
   const missing = [];
+  if (!telemetryCovers(rollup, day)) missing.push('telemetry coverage of the day');
   if (rollup.eligible_fingerprint == null) missing.push('wiring');
   if (chain.state !== 'ok') missing.push('hook-chain log');
   if (!totalKnown) missing.push('call denominators');

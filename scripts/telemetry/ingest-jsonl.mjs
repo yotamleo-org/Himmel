@@ -17,12 +17,40 @@ const tree = (v, depth = 0) => (num(v) !== null ? v : v && typeof v === 'object'
 const day = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
 const pick = (record, spec) => Object.fromEntries(Object.entries(spec).map(([key, f]) => [key, f(record[key])]));
 
+const LEG_META = ['started_ts', 'leg', 'profile', 'launch_gap', 'tool_health', 'tool_failures'];
+const LEG_CONFIG = ['digest_v', 'profile'];
+const own = (record, keys) => (record && typeof record === 'object' && !Array.isArray(record)
+  ? Object.fromEntries(keys.filter(k => record[k] !== undefined).map(k => [k, record[k]])) : {});
+
+function bounded(v, cut, depth = 0) {
+  if (v === null || typeof v === 'boolean') return v;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string') { cut.hit ||= v.length > 200; return v.slice(0, 200); }
+  if (depth >= 6) { cut.hit = true; return null; }
+  if (Array.isArray(v)) { cut.hit ||= v.length > 5000; return v.slice(0, 5000).map(x => bounded(x, cut, depth + 1)); }
+  if (typeof v === 'object') {
+    const entries = Object.entries(v).filter(([, x]) => x !== undefined);
+    cut.hit ||= entries.length > 64;
+    return Object.fromEntries(entries.slice(0, 64).map(([k, x]) => { cut.hit ||= k.length > 100; return [k.slice(0, 100), bounded(x, cut, depth + 1)]; }));
+  }
+  cut.hit = true;
+  return null;
+}
+
+function legRow(record) {
+  const cut = { hit: false };
+  const text = v => (typeof v === 'string' ? bounded(v, cut) : null);
+  const row = { eval: text(record.eval), run_id: text(record.run_id), status: text(record.status), ts: text(record.ts), lane: text(record.lane), model: text(record.model),
+    config: bounded(own(record.config, LEG_CONFIG), cut), meta: bounded(own(record.meta, LEG_META), cut) };
+  return { row, truncated: cut.hit };
+}
+
 /** Whitelisted, size-capped normalization: no transcript bodies or free text reach the store. */
 export function normalize(ledgerId, record) {
   if (ledgerId === 'usage-records') {
     if (record.kind === 'phase-cost') {
       return { day: day(record.day), kind: 'phase-cost', data: pick(record, { session: key, parent: key, lane: str, class: str, model: str,
-        phase: key, phase_rule: str, calls: num, in: num, out: num, cache_read: num, cc_5m: num, cc_1h: num, usd: num, mark: str }) };
+        phase: key, account: str, phase_rule: str, calls: num, in: num, out: num, cache_read: num, cc_5m: num, cc_1h: num, usd: num, mark: str }) };
     }
     if (typeof record.ticket === 'string') {
       return { day: day(record.day) ?? day(record.ts), kind: 'ticket', data: { ticket: key(record.ticket), kind: str(record.kind),
@@ -35,7 +63,7 @@ export function normalize(ledgerId, record) {
     const metrics = Object.fromEntries(Object.entries(record.metrics && typeof record.metrics === 'object' ? record.metrics : {})
       .filter(([k, v]) => k.length <= 100 && (v === null || num(v) !== null)).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, 50));
     return { day: day(record.ts), kind: 'eval-run', data: { eval: key(record.eval), confighash: key(record.confighash) ?? '', status: str(record.status) ?? '',
-      ts: str(record.ts), metrics } };
+      ts: str(record.ts), metrics, ...(record.eval === 'leg-trajectory' ? legRow(record) : {}) } };
   }
   const members = (Array.isArray(record.members) ? record.members : []).map(m => ({ member: str(m?.member) ?? '', outcome: str(m?.outcome) ?? '',
     elapsed: num(m?.elapsed) })).filter(m => m.member);
@@ -51,14 +79,26 @@ function rebuild(db, ledgerId) {
   if (ledgerId === 'usage-records') {
     const phases = new Map(), tickets = new Map();
     for (const f of facts) {
-      if (f.kind === 'phase-cost' && f.data.session !== null && f.data.phase !== null && f.day) phases.set(JSON.stringify([f.day, f.data.session, f.data.phase]), f);
+      if (f.kind === 'phase-cost' && f.data.session !== null && f.data.phase !== null && f.day) phases.set(JSON.stringify([f.day, f.data.session, f.data.phase, f.data.account ?? 'unknown']), f);
       else if (f.kind === 'ticket') tickets.set(f.data.ticket, f);
     }
     for (const t of ['usage_phase_rollups', 'usage_daily_rollups', 'usage_ticket_rollups']) db.exec(`DELETE FROM ${t}`);
     const phase = db.prepare('INSERT INTO usage_phase_rollups VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
     const daily = new Map();
-    for (const key of [...phases.keys()].sort()) {
-      const { data: d, day: dd, ordinal } = phases.get(key);
+    const logins = new Map();
+    for (const f of phases.values()) bump(logins, JSON.stringify([f.day, f.data.session, f.data.phase]), () => [], g => g.push(f));
+    const MARKS = ['counted', 'derived', 'unpriced'];
+    const rolled = new Map([...logins].map(([k, g]) => {
+      if (g.length === 1) return [k, g[0]];
+      const last = g.reduce((a, f) => (f.ordinal > a.ordinal ? f : a));
+      const total = field => g.reduce((a, f) => a + (f.data[field] ?? 0), 0);
+      const usd = g.every(f => f.data.usd === null) ? null : total('usd');
+      const mark = g.map(f => f.data.mark).reduce((a, m) => (MARKS.indexOf(m) > MARKS.indexOf(a) ? m : a), 'counted');
+      const model = [...new Set(g.flatMap(f => (f.data.model ?? '').split(',').filter(Boolean)))].sort().join(',');
+      return [k, { ...last, data: { ...last.data, model, calls: total('calls'), in: total('in'), out: total('out'), cache_read: total('cache_read'), cc_5m: total('cc_5m'), cc_1h: total('cc_1h'), usd, mark } }];
+    }));
+    for (const key of [...rolled.keys()].sort()) {
+      const { data: d, day: dd, ordinal } = rolled.get(key);
       phase.run(dd, d.session, d.phase, d.parent, d.lane, d.class, d.model, d.phase_rule, d.calls, d.in, d.out, d.cache_read, d.cc_5m, d.cc_1h, d.usd, d.mark, ordinal);
       bump(daily, JSON.stringify([dd, d.model ?? '', d.lane ?? '']), () => ({ phases: 0, unpriced: 0, calls: 0, tin: 0, tout: 0, cache: 0, usd: 0 }), r => {
         r.phases++; r.unpriced += d.usd === null || d.mark === 'unpriced' ? 1 : 0; r.calls += d.calls ?? 0; r.tin += d.in ?? 0; r.tout += d.out ?? 0; r.cache += d.cache_read ?? 0; r.usd += d.usd ?? 0;

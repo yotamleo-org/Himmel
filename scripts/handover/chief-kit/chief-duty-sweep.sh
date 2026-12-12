@@ -134,7 +134,7 @@ read_prs() {
     else
         [ -n "$pr_pin" ] || return 1
         if [ -s "$cache" ]; then
-            age=$(( $(date +%s) - $(stat -c %Y "$cache" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, so the list is read live
+            age=$(( $(date +%s) - $(stat -c %Y "$cache" 2>/dev/null || stat -f %m "$cache" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, so the list is read live
             [ "$age" -lt 300 ] && raw=$(cat "$cache" 2>/dev/null)  # swallow-ok: a failed cache read falls through to a live read
         fi
         if [ -z "$raw" ]; then
@@ -210,7 +210,7 @@ resume_unowned_rows() {
         why=$(resume_wake_why "$key" "$pools" "$labels" "$owned")
         [ -n "$why" ] || continue
         age="?"
-        if t=$(date -u -d "$at" +%s 2>/dev/null); then  # gnu-ok: Linux-only kit; swallow-ok: an unparseable note_at prints age ?
+        if t=$(date -u -d "$at" +%s 2>/dev/null || date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$at" +%s 2>/dev/null); then  # gnu-ok: Linux-only kit; swallow-ok: an unparseable note_at prints age ?
             secs=$(( now - t )); [ "$secs" -ge 0 ] || secs=0
             if [ "$secs" -lt 3600 ]; then age="$((secs / 60))m"
             elif [ "$secs" -lt 172800 ]; then age="$((secs / 3600))h"
@@ -292,7 +292,7 @@ while IFS=$'\t' read -r label ldoc lane; do
     gofile="$go_root/.locks/go/$pr.$head"
     if [ -n "$go_root" ] && [ -e "$gofile" ]; then
         [ "$lane" != native ] || continue
-        gm=$(stat -c %Y "$gofile" 2>/dev/null) || continue  # gnu-ok: Linux-only kit; swallow-ok: an unreadable GO file reads as not there
+        gm=$(stat -c %Y "$gofile" 2>/dev/null || stat -f %m "$gofile" 2>/dev/null) || continue  # gnu-ok: Linux-only kit; swallow-ok: an unreadable GO file reads as not there
         age=$(( now - gm )); [ "$age" -ge 0 ] || age=0
         [ "$age" -ge 600 ] || continue
         flag=""; grep -qiE '^>? ?\*{0,2}completes[ -]ticket:?\*{0,2} *yes' "$ldoc" 2>/dev/null && flag=" --jira-transition"
@@ -323,7 +323,7 @@ while IFS=$'\t' read -r label ldoc lane; do
     fi
     vh=$(verdict_heads "$pr")
     if [ -n "$vh" ] && ! printf '%s\n' "$vh" | awk -v h="$head" '$2 == h { f = 1 } END { exit !f }'; then
-        newest=$(printf '%s\n' "$vh" | while read -r q h f; do printf '%s %s %s %s\n' "$(stat -c %Y "$f" 2>/dev/null || echo 0)" "$q" "$h" "$f"; done | sort -rn | head -n 1)  # gnu-ok: Linux-only kit; swallow-ok: an unreadable record sorts last
+        newest=$(printf '%s\n' "$vh" | while read -r q h f; do printf '%s %s %s %s\n' "$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || echo 0)" "$q" "$h" "$f"; done | sort -rn | head -n 1)  # gnu-ok: Linux-only kit; swallow-ok: an unreadable record sorts last
         jq_q=$(printf '%s' "$newest" | cut -d' ' -f2); jh=$(printf '%s' "$newest" | cut -d' ' -f3); jf=$(printf '%s' "$newest" | cut -d' ' -f4-)
         dj=$(sed -nE 's/^delta-judged: ([0-9a-f]{40})\r?$/\1/p' "$jf" 2>/dev/null | head -n 1)  # swallow-ok: a record with no delta-judged line is a real record
         noop_open=0
@@ -411,7 +411,7 @@ runs_file="${CHIEF_DUTY_SWEEP_RUNS:-$state/tick-ciguard-runs.json}"
 runs_ok=0
 if [ -f "$runs_file" ] && jq -e 'type == "array"' "$runs_file" >/dev/null 2>&1; then
     runs_ok=1
-    if [ -z "${CHIEF_DUTY_SWEEP_RUNS:-}" ] && [ $(( $(date +%s) - $(stat -c %Y "$runs_file" 2>/dev/null || echo 0) )) -gt 1800 ]; then runs_ok=0; fi  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, which is reported as unread
+    if [ -z "${CHIEF_DUTY_SWEEP_RUNS:-}" ] && [ $(( $(date +%s) - $(stat -c %Y "$runs_file" 2>/dev/null || stat -f %m "$runs_file" 2>/dev/null || echo 0) )) -gt 1800 ]; then runs_ok=0; fi  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, which is reported as unread
 fi
 if [ -z "${CHIEF_DUTY_SWEEP_RUNS:-}" ] && [ "$pr_pin" != "$(origin_slug "$REPO")" ]; then runs_ok=0; fi
 if [ "$runs_ok" = 0 ]; then unread "ciguard"; fi
@@ -500,7 +500,7 @@ dispo_path="${CHIEF_DUTY_SWEEP_DISPOSITIONS:-}"
 if [ -z "$dispo_path" ]; then
     cache_key=$(printf '%s\n%s\n' "$doc" "$from" | cksum | cut -d' ' -f1)
     cache="$state/chief-duty-sweep-dispositions-$cache_key.txt"
-    if [ ! -s "$cache" ] || [ $(( $(date +%s) - $(stat -c %Y "$cache" 2>/dev/null || echo 0) )) -gt 1800 ]; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, so it is refreshed
+    if [ ! -s "$cache" ] || [ $(( $(date +%s) - $(stat -c %Y "$cache" 2>/dev/null || stat -f %m "$cache" 2>/dev/null || echo 0) )) -gt 1800 ]; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, so it is refreshed
         if mkdir "$state/chief-duty-sweep-pool-$cache_key.lock" 2>/dev/null; then  # prim-ok: Linux-only kit; one background refresh at a time, a dead one is dropped after 10 min below
             ( timeout -k 5 300 bash "$HERE/next-dispatchable.sh" --dispositions --doc "$doc" --workers-from "$from" > "$cache.tmp" 2>/dev/null && mv "$cache.tmp" "$cache"; rmdir "$state/chief-duty-sweep-pool-$cache_key.lock" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
             disown 2>/dev/null || true
@@ -512,7 +512,7 @@ if [ -z "$dispo_path" ]; then
 fi
 dispo=$(cat "$dispo_path" 2>/dev/null) || dispo=""  # swallow-ok: an unreadable copy reads as unread below
 if [ -n "$dispo" ]; then
-    dispo_age=$(( $(date +%s) - $(stat -c %Y "$dispo_path" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread below
+    dispo_age=$(( $(date +%s) - $(stat -c %Y "$dispo_path" 2>/dev/null || stat -f %m "$dispo_path" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread below
     if [ "$dispo_age" -gt 1800 ] || printf '%s\n' "$dispo" | grep -qE 'open PRs unknown|core-check failed'; then dispo=""; fi
 fi
 [ -n "$dispo" ] || unread "pool"
@@ -575,7 +575,7 @@ if [ -n "$sc_handoff" ]; then
     if [ "$unst_rc" != 0 ] || [ -z "$unst_json" ]; then
         [ "$unst_rc" = 124 ] || [ "$unst_rc" = 137 ] || unread "subchief-threads"
     else
-        sc_since=$(stat -c %Y "$sc_handoff" 2>/dev/null) || sc_since=9999999999  # gnu-ok: Linux-only kit; swallow-ok: an unreadable handoff predates no thread, so only a SUBCHIEF-STARTED bullet clears the duty
+        sc_since=$(stat -c %Y "$sc_handoff" 2>/dev/null || stat -f %m "$sc_handoff" 2>/dev/null) || sc_since=9999999999  # gnu-ok: Linux-only kit; swallow-ok: an unreadable handoff predates no thread, so only a SUBCHIEF-STARTED bullet clears the duty
         sc_live=$(jq -r --arg re "${CHIEF_DUTY_SWEEP_SUBCHIEF_TITLE:-sub-?chief|lane-chief}" --argjson since "$sc_since" '[(.threads | arrays)[] | select(.state != "settled" and ((.title | strings) | test($re; "i")) and ((.createdAt | strings | sub("\\.[0-9]+"; "") | fromdateiso8601) > $since))] | length' <<<"$unst_json" 2>/dev/null) || sc_live=""  # swallow-ok: an unparseable list is named unread below
         case "$sc_live" in
             0) add "$(printf 'DUTY subchief-successor-owed subchief :: the sub-chief retired (handoff=%s) and no running thread with a sub-chief title was created since :: next: launch the successor from that handoff (docs/handover/t3-lane-chief-brief-template.md), then bash %s/append-results.sh %s "SUBCHIEF-STARTED <thread id>"' "$sc_handoff" "$(q "$kit")" "$(q "$doc")")" ;;
@@ -587,7 +587,7 @@ fi
 notes_path="${CHIEF_DUTY_SWEEP_RESUME_NOTES:-}"
 if [ -z "$notes_path" ]; then
     notes_path="$state/chief-duty-sweep-notes-$(printf '%s\n' "$bucket" | cksum | cut -d' ' -f1).txt"
-    if [ ! -s "$notes_path" ] || [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || echo 0) )) -gt 600 ]; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, so it is refreshed
+    if [ ! -s "$notes_path" ] || [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || stat -f %m "$notes_path" 2>/dev/null || echo 0) )) -gt 600 ]; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, so it is refreshed
         if mkdir "$notes_path.lock" 2>/dev/null; then  # prim-ok: Linux-only kit
             ( timeout -k 5 120 bash "$HERE/open-resume-notes.sh" --bucket "$bucket" > "$notes_path.tmp" 2>/dev/null && mv "$notes_path.tmp" "$notes_path"; rmdir "$notes_path.lock" 2>/dev/null ) </dev/null >/dev/null 2>&1 &  # gnu-ok: Linux-only kit, GNU timeout
             disown 2>/dev/null || true
@@ -598,7 +598,7 @@ if [ -z "$notes_path" ]; then
 fi
 if [ "$fleet_ok" = 1 ] && [ "$prs_ok" = 1 ]; then
     notes=$(cat "$notes_path" 2>/dev/null) || notes=""  # swallow-ok: an unreadable copy is unread below
-    if [ -n "$notes" ] && [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || echo 0) )) -le 1800 ] && notes_complete "$notes"; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread
+    if [ -n "$notes" ] && [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || stat -f %m "$notes_path" 2>/dev/null || echo 0) )) -le 1800 ] && notes_complete "$notes"; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread
         if rows=$(resume_unowned_rows "$notes"); then add "$rows"; else unread "chief-doc"; fi
     else
         unread "resume-notes"

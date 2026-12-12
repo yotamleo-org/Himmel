@@ -1,20 +1,5 @@
 #!/usr/bin/env bash
-# Smoke tests for dedup-sweep.mjs.
-#
-# Scope:
-#   - script parses (node --check)
-#   - url-canonical.mjs lib parses + per-domain rules match
-#     harvest-clip-body-batch.py
-#   - normaliseBodyForHash strips scaffold headers + collapses whitespace
-#   - 4-fixture vault: 2 URL-dupes + 2 content-dupes
-#       * --dry-run reports clusters, no writes
-#       * real run marks dupes correctly
-#       * re-run is idempotent (no new writes)
-#   - canonical clip gets re_clipped_by populated
-#   - cluster report shape (Phase 3)
-#
-# Cross-platform: bash on Linux/macOS/Git-Bash. Uses node (not bun) so it
-# runs in CI without bun on PATH.
+# Smoke tests for dedup-sweep.mjs and url-canonical.mjs.
 
 set -u -o pipefail
 

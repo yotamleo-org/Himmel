@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
 import { run as ingestRun, purge, rebaseStatusLog } from './ingest.mjs';
 import * as S from './shadow.mjs';
+import * as L from './ledger.mjs';
 
 const { StateDbError, now, seam } = D;
 const SYS = { actor: 'himmel-state', actor_role: 'system', trust: 'system', source: 'cli' };
@@ -270,6 +271,47 @@ function cmdMetrics(flags) {
   return 0;
 }
 
+function cmdBackup() {
+  const { R, db } = openRead();
+  if (!db) return noDb();
+  db.close();
+  const b = L.backup(R);
+  out(`backed up to ${b.file}${b.pruned ? `; pruned ${b.pruned}` : ''}`);
+  return 0;
+}
+
+function cmdExport(pos) {
+  if (!pos[1]) usage('export <ledger-dir>');
+  const { R, db } = openRead();
+  if (!db) return noDb();
+  db.close();
+  const r = L.exportLedger(R, pos[1]);
+  out(r.rows ? `exported ${r.rows} events (${r.first} to ${r.last}) to ${r.file}` : 'nothing new to export');
+  return 0;
+}
+
+function cmdRebuild(pos, flags) {
+  if (!pos[1]) usage('rebuild <ledger-dir>');
+  const R = D.resolveRoot({ create: true });
+  const r = L.rebuild(R, pos[1]);
+  if (flags.json) out(JSON.stringify(r));
+  else {
+    out(`rebuilt ${r.events} events from ${r.files} file(s); the chain verifies`);
+    out(`cache tables excluded, not rebuilt and not compared: ${r.excluded.join(', ')}`);
+    if (!r.live) out('no live database; nothing to compare');
+    for (const t of r.tables) out(`${t.table}: ${t.rows} rows, ${t.differences} differences${t.note ? ` (${t.note})` : ''}`);
+    for (const t of r.tables) for (const k of ['only_live', 'only_rebuilt']) for (const row of t[k] ?? []) out(`  ${t.table} ${k}: ${row.slice(0, 300)}`);
+    if (r.live) out(r.differences ? `${r.differences} differences` : 'zero differences');
+  }
+  return r.differences ? 1 : 0;
+}
+
+function cmdHealth(pos) {
+  if (!pos[1]) usage('health <ledger-dir>');
+  out(JSON.stringify(L.health(D.resolveRoot(), pos[1])));
+  return 0;
+}
+
 export function main(argv) {
   const { pos, flags } = parseArgs(argv);
   switch (pos[0]) {
@@ -286,7 +328,11 @@ export function main(argv) {
     case 'roster': return cmdRoster(pos);
     case 'source': return cmdSource(pos);
     case 'metrics': return cmdMetrics(flags);
-    default: return usage('ops: migrate enable disable status verify ingest cache-reset shadow-status shadow scope roster source metrics');
+    case 'backup': return cmdBackup();
+    case 'export': return cmdExport(pos);
+    case 'rebuild': return cmdRebuild(pos, flags);
+    case 'health': return cmdHealth(pos);
+    default: return usage('ops: migrate enable disable status verify ingest cache-reset shadow-status shadow scope roster source metrics backup export rebuild health');
   }
 }
 

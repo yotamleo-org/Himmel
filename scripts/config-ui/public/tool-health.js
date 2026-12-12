@@ -164,7 +164,14 @@ function kpis(data) {
     tile("failed", "Failed", num(failed), data ? `${sum("errors")} tool errors · ${sum("denials")} denied${sum("blocked") ? ` · ${sum("blocked")} blocked reports (not failures)` : ""}` : "—"),
     tile("rate", "Failure rate", pct(rate), data ? (bad.size ? "Count check failed: rate hidden" : `${failed} of ${num(calls)} calls`) : "—"),
     tile("highest", "Highest rate", worst ? pct(worst.r) : "—", data ? (worst ? `${worst.t.tool} · ${worst.t.failures} of ${worst.t.calls} calls` : "no tool with 10 or more calls") : "—"),
-  ].join("")}</div>${recovery}${outcomes}${coverageNote(data)}`;
+  ].join("")}</div>${recovery}${outcomes}${coverageNote(data)}${telemetryNote(data)}`;
+}
+const TELEMETRY_SAYS = { ok: "current", stale: "stale", incomplete: "incomplete, so not every row is shown", missing: "missing, so its rows are not shown", unavailable: "unavailable" };
+function telemetryNote(data) {
+  const t = data && data.telemetry;
+  if (!t) return "";
+  const at = [t.t3, ...Object.values(t.ledgers || {})].map((s) => s && s.at).filter(Boolean).sort()[0];
+  return `<p class="sub" data-note="telemetry">Telemetry store: ${esc(TELEMETRY_SAYS[t.state] || t.state)}${at ? `, oldest ingest ${esc(utc(at))}` : ""}.${t.truncated ? ` ${num(t.truncated)} stored rows were capped, so their counts are partial.` : ""}</p>`;
 }
 function coverageNote(data) {
   const c = data && data.coverage;
@@ -400,7 +407,7 @@ function overview(data, st, ui) {
   const toolsBox = (text) => box("tools", "Tools", "Which tool, skill, hook or plugin fails most? Each name opens its drill-in.", `<p class="nodata">${esc(text)}</p>`, "First build");
   const launchesBox = () => box("launches", "Launches refused", "Worker launches not confirmed as started, by cause. Whole fleet: the filters above do not apply. Exit 7 and 9 may still have come up late.", launchesPanel(data));
   if (!data) return `${kpis(null)}${st.loading || st.error ? "" : toolsBox(st.data && st.data.state === "error" ? "Tool health could not load. Retry." : "No recorded tool observations in this window")}`;
-  if (data.state !== "ok") return `${kpis(null)}${toolsBox("No recorded tool observations in this window. Try the 30-day window.")}${launchesBox()}`;
+  if (data.state !== "ok") return `${kpis(null)}${telemetryNote(data)}${toolsBox(data.telemetry && !["ok", "stale"].includes(data.telemetry.state) ? "No tool observations are shown." : "No recorded tool observations in this window. Try the 30-day window.")}${launchesBox()}`;
   const bad = badCounts(data);
   const banner = bad.size ? `<p class="nodata"><span class="tag fail">Count check failed</span> ${esc([...bad].join(", "))}: counts that cannot be true (more denials or errors than failures, or more failures than calls). Their rates are hidden, not clamped.</p>` : "";
   if (!(data.tools || []).length) return `${kpis(data)}<p class="nodata">No observations match these filters. <a class="btn" href="${esc(toolHealthHref({ filters: {} }))}">Reset filters</a></p>${launchesBox()}`;

@@ -47,6 +47,7 @@ scripts/handover/resume.sh
 scripts/himmel-doctor.sh
 scripts/himmelctl/bin.js
 scripts/himmelctl/lib/adopter-profile.js
+scripts/himmelctl/lib/candidates.js
 scripts/himmelctl/tbd-delta.json
 scripts/install/capture-operator-profile.mjs
 scripts/install/uninstall-manifest.tsv
@@ -57,7 +58,7 @@ scripts/upstreams/upstream-watch.sh'
 
 is_test_file() {
   case "$1" in
-    */test/*|*/tests/*|*/fixtures/*|*/test-*|test-*|*.test.*) return 0 ;;
+    */test/*|*/tests/*|*/fixtures/*|*/test-*|test-*|*.test.*|scripts/evidence/drivers/*) return 0 ;;
   esac
   return 1
 }

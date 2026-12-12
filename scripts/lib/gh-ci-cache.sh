@@ -2,43 +2,7 @@
 # gh-ci-cache.sh — shared per-PR CI status cache + API-budget wait.
 #
 # Sourced, never executed. bash 3.2-safe.
-#
-# WHY: every worker waiting on CI ran its own `gh pr checks --watch`, a poll loop
-# of GraphQL calls. Seven waiters on one shared 5000/h quota exhausted it twice in
-# an hour (403s, workers blind to CI). Waiters on the SAME PR all read the SAME
-# rollup, so the first caller in a TTL window fetches it once and the rest read the
-# file it wrote.
-#
-#   cic_init <selector> [head]   bind to one PR: cache key + head sha. rc 1 = the
-#                                head is unreadable -> caller keeps its legacy path.
-#   cic_get <ttl_s>              CIC_ROWS = "<bucket>\t<name>" lines of the PR's
-#                                checks, from the cache when the entry is younger
-#                                than <ttl_s> AND was fetched for the SAME head,
-#                                else fetched under a lock and cached.
-#                                rc 0 ok | 1 error (CIC_ERR) | 2 the API budget
-#                                is exhausted and the reset is beyond CIC_MAX_WAIT
-#
-# The entry is TAGGED with the head sha it was fetched for, and is written only
-# when the head read AFTER the fetch still equals the head the caller bound to. A
-# push therefore can never be answered with the previous head's green.
-#
-# Budget: a free `gh api rate_limit` read chooses REST/core first, GraphQL
-# when core is low. Unreadable REST falls back once to GraphQL (and conversely),
-# only while that bucket has budget. Both unreadable means no rows, never green.
-# Both low use the existing bounded reset wait. Run mode remains core-only.
-#
-# Env (all optional):
-#   CHECK_CI_CACHE_DIR       state dir (default $HOME/.himmel/state/ci-cache)
-#   CHECK_CI_API_FLOOR       remaining below this rotates APIs (default 300; 0 = no preflight)
-#   CHECK_CI_LOCK_WAIT       seconds a waiter waits for the fetch lock (default 30)
-#   GH_BUDGET_JITTER_MAX     wake-up jitter seconds, shared with gh-graphql-budget.sh (default 15)
-#   CIC_MAX_WAIT             bound on any one budget wait, seconds (0/unset = unbounded)
-#   CIC_SLEEP_CMD            sleep seam for the budget wait (default sleep)
-#   CIC_CLOCK_FILE           test seam: a file holding the fake "now" (epoch seconds)
-#
 
-# GraphQL's actual remaining budget comes from its response headers, not
-# rate_limit's sometimes-stale GraphQL report. Probe only when using GraphQL.
 # shellcheck source=scripts/lib/gh-graphql-budget.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/gh-graphql-budget.sh"

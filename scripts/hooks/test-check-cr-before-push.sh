@@ -20,6 +20,7 @@
 #     upstream tracking ref; empty-stdin fallback never downgrades an
 #     existing BOUND marker to unbound when no fresh binding can be derived.
 set -euo pipefail
+export HIMMEL_FAST_LOCAL_CLOSURE=1
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOK="$SCRIPT_DIR/check-cr-before-push.sh"
