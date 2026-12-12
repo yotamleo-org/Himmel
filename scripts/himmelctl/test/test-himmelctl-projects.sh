@@ -171,6 +171,28 @@ jq -e '[.items[] | select(.desired and .actual == "present")] | length == 3' <<<
   || fail "h: status in $s1 is not green: $status_out"
 ok "h: ensure --profile core keeps $s1 listed and status is green there"
 
+jq -e '.givenScope == true' <<< "$status_out" >/dev/null || fail "h2: status in the listed $s1 does not say givenScope: $status_out"
+unlisted="$work/unlisted"; new_repo "$unlisted"
+out=$( cd "$unlisted" && node "$wizard" status --items "$h_items" ) || fail "h2: status in an unlisted folder failed: $out"
+grep -qF "not a given scope: $unlisted" <<< "$out" || fail "h2: status does not say the folder is not a given scope: $out"
+out=$( cd "$s1" && node "$wizard" status --items "$h_items" ) || fail "h2: status in $s1 failed: $out"
+grep -q 'not a given scope' <<< "$out" && fail "h2: status in a listed project says it is not a given scope: $out"
+ok "h2: status says so in an unlisted folder, and only there"
+
+out=$( cd "$s1" && node "$wizard" projects --guard --json ) || fail "h3: projects --guard --json failed: $out"
+jq -e --arg k "$s1" '.projects[] | select(.path == $k) | (.guard | test("^(guarded|refused:.+)$")) and ([.rows[] | select(.actual == "present")] | length >= 3)' <<< "$out" >/dev/null \
+  || fail "h3: no guard verdict or item rows for $s1: $out"
+verdict=$(bash "$lgc" "$s1"); rc=$?
+want=guarded; [ "$rc" -eq 0 ] || want="refused:$verdict"
+jq -e --arg k "$s1" --arg w "$want" '.projects[] | select(.path == $k) | .guard == $w' <<< "$out" >/dev/null \
+  || fail "h3: the guard column is not launch-guard-check.sh's verdict ($want): $out"
+out=$( cd "$s1" && node "$wizard" projects --json ) || fail "h3: projects --json failed"
+jq -e 'all(.projects[]; has("guard") | not)' <<< "$out" >/dev/null || fail "h3: projects without --guard prints a guard column: $out"
+out=$( cd "$s1" && node "$wizard" projects --guard ) || fail "h3: projects --guard failed"
+grep -q '  guard: ' <<< "$out" || fail "h3: the text output lacks the guard line: $out"
+grep -q '    wiring-pretooluse  present' <<< "$out" || fail "h3: the text output lacks the item rows: $out"
+ok "h3: projects --guard prints launch-guard's verdict and a row per wired item"
+
 before=$(sha "$state_file")
 CLAUDECODE=1 node "$statejs" remove-target "$s1" > "$work/i.log" 2>&1 && fail "i: remove-target with CLAUDECODE=1 exited 0"
 [ "$(sha "$state_file")" = "$before" ] || fail "i: a refused remove-target changed state.json"
