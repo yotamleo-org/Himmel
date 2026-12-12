@@ -139,7 +139,6 @@ def _visual_digest_lib():
 
 
 def emit_transcript_artifact(args, p, transcripts, source, method, expected=None):
-    """_evidence/<clip>.transcript.md, written before the clip's summary is refreshed."""
     try:
         _visual_digest_lib().emit_transcripts(args.vault, p.stem, transcripts, source, method, expected)
     except OSError as e:
@@ -147,7 +146,6 @@ def emit_transcript_artifact(args, p, transcripts, source, method, expected=None
 
 
 def finish_enrichment(args, p, slug, videos, transcripts):
-    """--visual-digest: transcript stage done, one vision call, visual_digest stage done."""
     if not args.visual_digest:
         return
     try:

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Wrapper for the frame sampler / visual digest tests (hermetic: lavfi clips, stub providers).
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

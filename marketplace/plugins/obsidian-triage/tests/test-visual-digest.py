@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for tools/lib/frame-sampler.py and tools/lib/visual-digest.py.
-
-Hermetic: ffmpeg lavfi sources stand in for clips and the vision providers are
-stubs. Needs ffmpeg/ffprobe and Pillow; skips cleanly without them.
-Run via tests/test-visual-digest.sh or directly.
-"""
 import importlib.util
 import multiprocessing
 import os

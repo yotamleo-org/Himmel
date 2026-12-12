@@ -17,11 +17,8 @@ uniform fallback for smooth clips, cap 6); its ffmpeg call uses `-fps_mode vfr`
 because ffmpeg 9 rejects the old `-vsync` outright.
 
 With --slug and --evidence-dir the transcript is written to
-<evidence-dir>/<slug>.transcript.md before anything summarises it. When the
-helper found no captions, the yt-dlp original-language caption track is tried
-(a machine-translated track answering HTTP 429 fails the helper's whole call,
-which is how telegram-3728 lost its transcript), then whisper on the audio
-under the shared GPU lock.
+<evidence-dir>/<slug>.transcript.md before anything summarises it. With no
+helper captions, the yt-dlp original-language track is tried, then whisper.
 
 `--meta-json FILE` stands in for the helper (tests).
 """

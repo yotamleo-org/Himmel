@@ -1,19 +1,4 @@
 #!/usr/bin/env python3
-"""visual-digest.py - one vision call per clip -> an inline `### Visual Digest`.
-
-Also holds the shared clip-artifact helpers the media fetchers use:
-  gpu_lock()                    one flock for every GPU job (whisper, local vision)
-  write_transcript_artifact()   _evidence/<slug>.transcript.md, BEFORE any summary
-  upsert_h3()                   replace or append one `### <heading>` block in a note
-  mark_stage_done()             visual_digest/transcript stage done in the note frontmatter
-
-Provider order: local-ollama, then anthropic, then openai-codex. Every call is
-checked against scripts/guardrails/egress-matrix.json for corpus luna-clippings;
-Gemini, OpenRouter and google-gemini-api are refused here whatever the matrix says.
-
-CLI: visual-digest.py --note NOTE.md --slug S [--carousel] [--providers a,b]
-                      [--work-dir DIR] MEDIA...
-"""
 import argparse
 import base64
 import contextlib
@@ -67,7 +52,6 @@ def _load(name):
 
 
 def gpu_lock_path():
-    """Same file for cron (no XDG_RUNTIME_DIR in its env) and interactive jobs."""
     base = os.environ.get("XDG_RUNTIME_DIR")
     if not base:
         run_dir = Path(f"/run/user/{os.getuid()}")
@@ -100,8 +84,6 @@ def find_matrix():
 
 
 def provider_allowed(provider, corpus=CORPUS, purpose=PURPOSE, matrix=None):
-    """First-match-wins over the egress matrix rules, then its default. Fails closed;
-    with no matrix on disk only local-ollama (zero egress) is allowed."""
     if provider in HARD_DENY:
         return False
     path = matrix or find_matrix()
@@ -165,8 +147,6 @@ def _ollama_chat(model, images, prompt):
 
 
 def call_ollama(images, prompt):
-    """Each vision-capable local model in turn; the next one only after the first fails or stays empty.
-    local-ollama is the zero-egress route, so a non-loopback OLLAMA_HOST_URL is refused."""
     if urllib.parse.urlparse(OLLAMA_URL).hostname not in ("127.0.0.1", "localhost", "::1"):
         raise RuntimeError("ollama_host_not_loopback")
     errors = []
@@ -285,8 +265,6 @@ def render_digest(raw, provider, model):
 
 
 def upsert_h3(body, heading, content):
-    """Replace the `### heading` block, else append it to the media section
-    (## Crawled content / ## Harvested content), else before ## Source, else at the end."""
     block = f"### {heading}\n{content.strip()}\n"
     pat = re.compile(rf"(?ms)^### {re.escape(heading)}(?:[ \t]+#+)?[ \t]*$.*?(?=^#{{1,3}} |\Z)")
     if pat.search(body):
@@ -306,8 +284,6 @@ LEGACY_PENDING = ("needs_thread", "x_media_pending", "ig_media_pending", "eviden
 
 
 def take_stages(lines):
-    """pending_stages as a list, read from the inline `[a, b]` form or a block `- a` list;
-    a block list's item lines are removed from `lines` so the key can be rewritten inline."""
     for i, ln in enumerate(lines):
         if not ln.startswith("pending_stages:"):
             continue
@@ -328,9 +304,6 @@ def take_stages(lines):
 
 
 def mark_stage_done(text, stage, now=None):
-    """Frontmatter-only edit using the enrichment-state field names (enrichment_state,
-    pending_stages, last_error, state_updated_at, enriched_at). Direct write until the
-    Slice 2A helper lands; switching to it is a follow-up."""
     now = now or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     m = re.match(r"(?s)\A---\n(.*?)\n---\n", text)
     if not m:
@@ -372,8 +345,6 @@ def _utc(ts=None):
 
 
 def defer_stage(text, stage, error, now=None):
-    """Leave `stage` pending after a failed attempt: frontmatter only (attempt_count,
-    next_retry_at with doubling backoff, last_error, state_updated_at); the body is untouched."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     m = re.match(r"(?s)\A---\n(.*?)\n---\n", text)
     if not m:
@@ -443,15 +414,6 @@ def write_transcript_artifact(evidence_dir, slug, text, source, method, coverage
 
 def run(note, slug, media, carousel=False, providers=None, work_dir=None, callers=None, allow_fallback=False,
         sampled=False, videos=()):
-    """Sample frames, one vision call, write the digest into `note`, mark the stage done.
-    -> report dict (frames, provider, model, seconds).
-
-    Batch default (allow_fallback False): local models only, whatever `providers` asks for. When they
-    fail, stay empty or answer off-format the clip is deferred (stage stays pending, attempt_count and
-    next_retry_at move, body untouched) and the report carries "deferred": True; a note whose
-    next_retry_at is still ahead is skipped. allow_fallback True adds the Claude and Codex providers
-    and raises on failure. `sampled` means `media` is already the chosen frames; `videos` are extra
-    clips sampled alongside a carousel's slides."""
     wanted = tuple(providers) if providers else LOCAL_PROVIDERS + FALLBACK_PROVIDERS
     providers = wanted if allow_fallback else tuple(p for p in wanted if p not in FALLBACK_PROVIDERS) or LOCAL_PROVIDERS
     note = Path(note)
@@ -510,8 +472,6 @@ def inject_transcript(note, text):
 
 
 def emit_transcripts(vault, stem, transcripts, source, method, expected=None):
-    """Artifact for a fetcher's [{"index", "text"}] transcripts; the file is named after the clip note.
-    `expected` is the clip's video count: fewer transcripts than that stamps coverage partial."""
     parts = ([f"**Item {t['index']}:**\n{t['text']}" for t in transcripts]
              if len(transcripts) > 1 else [transcripts[0]["text"]])
     return write_transcript_artifact(Path(vault) / "Clippings" / "_evidence", stem,

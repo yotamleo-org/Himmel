@@ -153,7 +153,6 @@ def run_model(wav, model_arg):
 
 
 def gpu_lock():
-    """The shared GPU flock (lib/visual-digest.py), held while whisper runs."""
     path = os.path.join(HERE, "lib", "visual-digest.py")
     try:
         spec = importlib.util.spec_from_file_location("visual_digest", path)

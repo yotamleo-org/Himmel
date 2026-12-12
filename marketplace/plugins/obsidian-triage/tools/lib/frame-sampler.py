@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""frame-sampler.py - pick the few frames that carry a clip, build contact sheets.
-
-Hybrid sampler: ffmpeg scene detect (gt(scene,0.28)) then perceptual-hash dedup.
-A smooth single-shot demo (orbit, shader, fluid UI) has no hard cuts, so when
-fewer than MIN_SCENE_FRAMES survive on a video longer than SHORT_VIDEO_S, four
-uniform frames at 20/45/70/90% replace them. Cap: 6 frames (10 carousel slides).
-
-A 2x3 contact sheet leaves ~187 tokens per frame, so a sheet carries motion and
-the visual thesis only; frames with code, slides or diagrams go to the vision
-model separately at full size (detail_frames).
-
-CLI: frame-sampler.py <video|image...> --out DIR [--carousel]  -> one JSON object.
-"""
 import argparse
 import json
 import math
@@ -148,7 +135,6 @@ def sample_slides(paths, cap=CAP_CAROUSEL):
 
 
 def text_density(path):
-    """Fraction of strong-gradient pixels at 256 px wide; high for code, slides, diagrams."""
     from PIL import Image, ImageFilter
     with Image.open(path) as im:
         g = im.convert("L")
@@ -159,8 +145,6 @@ def text_density(path):
 
 
 def detail_frames(frames, limit=3, carousel=False):
-    """Frames to send at full size: text-dense ones, densest first. A carousel
-    always yields its densest `limit` slides, whatever the density."""
     scored = sorted(((text_density(f), f) for f in frames), key=lambda t: -t[0])
     return [f for d, f in scored if carousel or d >= TEXT_DENSITY_MIN][:limit]
 

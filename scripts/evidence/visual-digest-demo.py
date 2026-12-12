@@ -1,20 +1,5 @@
 #!/usr/bin/env python3
 # standalone-cli: operator — re-run the before/after evidence demo by hand
-"""Sandboxed before/after demo: visual digest + artifact-first transcripts.
-
-Three clips in a scratch vault (never the live luna vault, never a RAM-backed temp dir):
-  smooth   a silent 20 s single-shot demo (mandelbrot zoom), no cut anywhere
-  carousel an IG-shaped carousel: four code/diagram slides + one reel with Hebrew speech,
-           driven through the real ig-media-fetch.py enrich_batch (download stubbed)
-  youtube  telegram-3728 (video 40nk5ZWOueE), through the real yt-watch.py
-
-Before = the old behaviour (scene threshold 0.35 sampler, no digest, helper-only transcript).
-After  = this change. RED controls: a denied provider is refused, and the same two GPU jobs
-overlap when the lock is removed.
-
-Usage: visual-digest-demo.py [--skip-youtube] [--demo-dir DIR]
-Writes DEMO_DIR/report.md and prints it.
-"""
 import argparse
 import contextlib
 import importlib.util
@@ -227,7 +212,6 @@ def overlap_probe(vd, demo, locked):
 
 
 def shim_dir(demo):
-    """claude and codex stand-ins that record being run; PATH-first so any call is caught."""
     d = demo / "shims"
     d.mkdir(exist_ok=True)
     marker = demo / "fallback-called.txt"
@@ -272,8 +256,6 @@ def tree_hash(root, skip=()):
 
 
 def scanner_check(demo, source_artifact, report):
-    """Every _evidence/ scanner against a vault that holds a .transcript.md artifact and the same
-    vault without it: the output must match and the artifact must not change."""
     base = demo / "vault-scan"
     shutil.rmtree(base, ignore_errors=True)
     notes = {"plain.md": "---\ntitle: plain\nsource: https://example.com/a\ntype: article\nprocessed: true\n"
