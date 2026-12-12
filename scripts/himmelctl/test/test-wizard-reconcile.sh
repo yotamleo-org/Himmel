@@ -45,8 +45,6 @@ const answers = {
 let s = state.load();
 const target = state.ensureTarget(s, manifest, answers);
 
-// sanity: under profile 'core', qmd-index (profiles:['luna','all'])
-// should be disabled before reconcile, fixture-drift guard.
 if (target.items['qmd-index'].enabled !== false) throw new Error('fixture drift: qmd-index should start disabled under profile core');
 if (target.items['handover-wiring'].enabled !== true) throw new Error('fixture drift: handover-wiring should start enabled (handover.mode=external)');
 
