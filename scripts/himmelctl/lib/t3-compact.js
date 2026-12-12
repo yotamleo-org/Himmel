@@ -85,7 +85,7 @@ function restoreCommands(backup, db, hadWal) {
 function fingerprint(db) {
   return ['', '-wal'].map((suffix) => {
     const s = fs.statSync(db + suffix, { bigint: true, throwIfNoEntry: false });
-    return s ? `${s.size}:${s.mtimeNs}` : 'none';
+    return s && !(suffix === '-wal' && s.size === 0n) ? `${s.size}:${s.mtimeNs}` : 'none';
   }).join();
 }
 

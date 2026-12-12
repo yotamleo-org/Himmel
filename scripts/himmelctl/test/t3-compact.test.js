@@ -347,6 +347,13 @@ test('a WAL that vanishes between an existence check and its stat does not fail 
   assert.equal(await f.run(), 0, f.text());
 });
 
+test('a dry run that leaves an empty WAL behind, as T3 does, is not a change', async (t) => {
+  const f = fixture(t, { dryRun: ': >"$3/userdata/statev2.sqlite-wal"; echo "Would compact the database."' });
+  assert.equal(fs.existsSync(`${f.db}-wal`), false, 'the fixture starts without a WAL');
+  assert.equal(await f.run(), 0, f.text());
+  assert.equal(f.calls().some((c) => c.endsWith('--fix')), true);
+});
+
 test('a unit that fails to restart after a good check prints no restore commands', async (t) => {
   const f = fixture(t);
   sh(path.join(f.dir, 'bin', 'systemctl'), 'case "$*" in *show*) echo active ;; *" start "*) exit 1 ;; esac\nexit 0');
