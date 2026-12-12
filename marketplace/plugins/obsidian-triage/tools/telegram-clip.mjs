@@ -28,6 +28,7 @@ import { homedir } from "node:os";
 import { classifyMessage, buildClip, clipFilename, deriveTitle } from "./lib/telegram-clip.mjs";
 import { unquote } from "./lib/url-canonical.mjs";
 import { clipUrlKeys, matchesUrl } from "./lib/clip-lookup.mjs";
+import { queueClipNote } from "./lib/clip-queue.mjs";
 
 const TODAY = process.env.TELEGRAM_CLIP_TODAY || new Date().toISOString().slice(0, 10);
 
@@ -257,6 +258,7 @@ async function main() {
     }
     die(2, `failed to write Clippings/${fname}: ${e.code || e.message}`);
   }
+  queueClipNote(dest);
   process.stdout.write(`✓ telegram-clip: wrote Clippings/${fname} (type=${type}, source=${source || "none"})\n`);
 
   if (type === "tweet") {

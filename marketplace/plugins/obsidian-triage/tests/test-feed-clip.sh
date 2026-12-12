@@ -150,7 +150,8 @@ const keys = (t) => t.split('\n---')[0].split('\n').filter((l) => /^[A-Za-z_]+:/
 const url = 'https://github.com/example-org/example-repo/releases/tag/v1.2.0';
 const tg = lib.buildClip({ sender: 's', ts: 't', msgId: '1', chatId: 'c', text: url, type: 'research', source: url, today: '2026-11-20' });
 const a = keys(tg).filter((k) => !k.startsWith('telegram_')).join(',');
-const b = keys(readFileSync(process.env.CLIPF, 'utf8')).join(',');
+const stateKeys = ['enrichment_state', 'pending_stages', 'state_updated_at', 'ingested_at'];
+const b = keys(readFileSync(process.env.CLIPF, 'utf8')).filter((k) => !stateKeys.includes(k)).join(',');
 console.log(a === b ? 'same' : a + ' != ' + b);
 " >"$tmpdir/_keys" 2>&1
 assert "front-matter keys + order match a Telegram clip (telegram_* aside)" same "$(cat "$tmpdir/_keys")"

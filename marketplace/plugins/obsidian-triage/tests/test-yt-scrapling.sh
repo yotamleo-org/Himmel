@@ -153,7 +153,7 @@ assert "no yt-dlp: metadata still ok" ok "$(jq_py "$tmp/noytdlp.json" 'd["status
 assert "no yt-dlp: transcript error named" yt_dlp_missing "$(jq_py "$tmp/noytdlp.json" 'd["transcript_error"]')"
 
 mkdir -p "$tmp/tools/node_modules/js-yaml"
-cp "$TOOLS_DIR/playwright-crawl-youtube.mjs" "$tmp/tools/"
+cp -r "$TOOLS_DIR/playwright-crawl-youtube.mjs" "$TOOLS_DIR/fxtwitter-enrich.mjs" "$TOOLS_DIR/lib" "$tmp/tools/"
 echo '{"name":"js-yaml","version":"0.0.0","type":"module","main":"index.js"}' >"$tmp/tools/node_modules/js-yaml/package.json"
 echo 'export function load(s) { return s; } export default { load };' >"$tmp/tools/node_modules/js-yaml/index.js"
 CRAWL="$tmp/tools/playwright-crawl-youtube.mjs"

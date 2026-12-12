@@ -49,6 +49,7 @@ import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP } from "node:net";
 import { classifyMessage, slugify } from "./lib/telegram-clip.mjs";
+import { queueClipNote } from "./lib/clip-queue.mjs";
 
 const TODAY = process.env.FEED_CLIP_TODAY || new Date().toISOString().slice(0, 10);
 const TIMEOUT_MS = Number(process.env.FEED_CLIP_TIMEOUT_MS) || 20000;
@@ -498,6 +499,7 @@ async function main() {
       }
       seen.add(seenKey(feed.url, entry.id));
       if (wrote) {
+        queueClipNote(join(clippings, fname));
         clipped++;
         process.stdout.write(`  + Clippings/${fname} (type=${type})\n`);
       } else {

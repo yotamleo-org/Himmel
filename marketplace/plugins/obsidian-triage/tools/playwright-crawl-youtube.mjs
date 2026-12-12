@@ -39,6 +39,7 @@ import { join, relative, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { trackClipWrite } from "./lib/clip-queue.mjs";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const NOW_ISO = new Date().toISOString();
@@ -417,7 +418,7 @@ async function main() {
 
   for (const clip of clips) {
     if (args.limit > 0 && processed >= args.limit) break;
-    const { glyph, message } = await processClip(crawler, clip, args.vault, args.dryRun);
+    const { glyph, message } = await trackClipWrite(clip, () => processClip(crawler, clip, args.vault, args.dryRun));
     const prefix =
       glyph === "v" ? "OK  " :
       glyph === "o" ? "SKIP" :

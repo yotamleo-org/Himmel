@@ -177,6 +177,7 @@ assert "--dry-run bad-YAML clip left byte-identical" "$bad_before" "$bad_after"
 
 mkdir -p "$tmpdir/noyaml"
 cp "$SCRIPT" "$tmpdir/noyaml/fxtwitter-enrich.mjs"
+cp -r "$TOOLS_DIR/lib" "$tmpdir/noyaml/"
 node "$tmpdir/noyaml/fxtwitter-enrich.mjs" --vault "$fake_vault" --limit 1 --dry-run >/dev/null 2>"$tmpdir/ny.err"
 ny_rc=$?
 assert "--dry-run without js-yaml exits 3 (failed)" "3" "$ny_rc"
