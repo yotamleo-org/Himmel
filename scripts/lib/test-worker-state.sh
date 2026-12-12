@@ -172,7 +172,7 @@ check 'precedence control: a WRAPPED doc with a free lock reads WRAPPED' "$(jget
 selfh="$(mkdoc free-selfhalt.md '- 10:00 LIVE — working' '- 10:30 HALTED — stopped by the chief')"
 o="$(cli --json "$selfh")"
 check 'cli: a self-halted doc with a free lock reads HALTED-SWEPT' "$(jget "$o" state)" HALTED-SWEPT
-check 'cli: ... and its reason does not say swept' "$(r="$(jget "$o" reason)"; case "$r" in '') echo none ;; *swept*) echo swept ;; *) echo other ;; esac)" other
+check 'cli: ... and its reason does not say swept' "$(r="$(jget "$o" reason)"; case "$r" in ('') echo none ;; (*swept*) echo swept ;; (*) echo other ;; esac)" other
 
 for cls in stale-dead stale unver corrupt odd; do
     case "$cls" in stale-dead) want=STALE-DEAD ;; stale) want=STALE ;; unver) want=UNVERIFIED ;; corrupt) want=CORRUPT ;; odd) want=UNKNOWN ;; esac
@@ -259,7 +259,7 @@ check 'fill: <doc> in a remedy is the realpath' "$(jget "$o" remedy)" "${rem//<d
 cl="$(printf '%s\t%s\n' "$tmp/link/via-link.md" CLOSABLE | cli --json --stdin)"
 check 'fill: a doc given through a symlink reports its realpath' "$(jget "$cl" doc)" "$tmp/real/via-link.md"
 fh="$(mkdoc free-held-check.md '- 10:00 WRAPPED — done')"
-check 'fill: the filled remedy has no <doc> left' "$(r="$(printf '%s\t%s\n' "$fh" CLOSABLE | cli --json --stdin | jq -r '.remedy')"; case "$r" in '') echo none ;; *'<doc>'*) echo literal ;; *) echo filled ;; esac)" filled
+check 'fill: the filled remedy has no <doc> left' "$(r="$(printf '%s\t%s\n' "$fh" CLOSABLE | cli --json --stdin | jq -r '.remedy')"; case "$r" in ('') echo none ;; (*'<doc>'*) echo literal ;; (*) echo filled ;; esac)" filled
 
 o="$(printf '%s\t%s\n%s\t%s\n' "$d" NOLIVE "$fr" FRESH | cli --json --stdin)"
 l1="$(printf '%s\n' "$o" | sed -n 1p)"; l2="$(printf '%s\n' "$o" | sed -n 2p)"
