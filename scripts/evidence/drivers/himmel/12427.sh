@@ -78,15 +78,15 @@ trap 'rm -rf "$w" "$jev"' EXIT
 mkdir -p "$w/handover" "$w/fh/.config/himmel"
 printf '%064d\n' 1 > "$w/fh/.config/himmel/go-hmac.key"
 chmod 600 "$w/fh/.config/himmel/go-hmac.key"
-export HANDOVER_DIR="$w/handover" USER_SLUG=tuser HIMMEL_SECRETS_KEYRING=off
-export HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=high HIMMEL_CEILINGS_LEDGER="$w/no-ceilings.tsv"
+export HANDOVER_DIR="$w/handover" USER_SLUG=tuser
 printf 'ruling\nrepeat-ruling: defer the rest is follow-up work\n' > "$jev/ev.md"
 env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY -u CLAUDE_CODE_SESSION_ID \
     bash "$src/scripts/handover/chief-kit/write-verdict.sh" ev1 GO "$h" --pr 1 --evidence-file "$jev/ev.md" \
-    --thread-id 'thread:delegated-task:command%3Amcp%3Aab12' >"$w/out" 2>&1 || fail "setup: write-verdict $(tail -n 1 "$w/out")"
+    --model claude-opus-5-5 --effort high \
+    --thread-id 'thread:mcp%3Aab' >"$w/out" 2>&1 || fail "setup: write-verdict $(tail -n 1 "$w/out")"
 stamp="$(grep -h '^writer-session:' "$w"/handover/*/*/verdicts/ev1/*.md)"
 echo "   $stamp"
-[ "$stamp" = 'writer-session: t3:thread:delegated-task:command%3Amcp%3Aab12' ] || fail "setup: the GO is not T3-stamped"
+[ "$stamp" = 'writer-session: t3:thread:mcp%3Aab' ] || fail "setup: the GO is not T3-stamped"
 cat > "$w/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "${1:-} ${2:-}" in
