@@ -191,8 +191,8 @@ def addz($a; $b): reduce (zero | keys[]) as $f ($a; .[$f] += ($b[$f] // 0));
 
 | ( ([$sessions[] | select(.ticket | startswith("_") | not) | .ticket] + [$crt | keys[]]) | unique | map(select(selected(.))) ) as $tickets
 | ( $tickets + ["_chief", "_unattributed"] ) as $all
-| (reduce $sessions[] as $s ({}; .[$s.ticket] += [$s])) as $byT
-| (reduce ($fin[] | select(.ticket != null)) as $f ({}; .[$f.ticket] += [if $f.verdict == "" then "open" else $f.verdict end])) as $vT
+| ($sessions | group_by(.ticket) | map({key: .[0].ticket, value: .}) | from_entries) as $byT
+| ([ $fin[] | select(.ticket != null) ] | group_by(.ticket) | map({key: .[0].ticket, value: map(if .verdict == "" then "open" else .verdict end)}) | from_entries) as $vT
 | [ $all[] as $t
     | (($byT[$t] // []) | sort_by(.name)) as $ss
     | select(($ss | length) > 0 or ($crt[$t] != null))
