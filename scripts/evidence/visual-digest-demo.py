@@ -383,7 +383,7 @@ def render(report):
 
 def scanners_ok(report):
     rows = report["scanners"][:-1]
-    return all(s["same_output"] and s["rc_with"] == s["rc_without"] and s["artifact_untouched"]
+    return all(s["same_output"] and s["rc_with"] == s["rc_without"] == 0 and s["artifact_untouched"]
                and not s["vault_changed"] for s in rows)
 
 
@@ -399,12 +399,12 @@ def main():
     demo.mkdir(parents=True, exist_ok=True)
     vd = load(TOOLS / "lib" / "visual-digest.py", "visual_digest")
     fs = load(TOOLS / "lib" / "frame-sampler.py", "frame_sampler")
-    smooth, carousel_files = make_assets(demo / "clips")
     (demo / "home").mkdir(exist_ok=True)
     report = {}
     if a.only_scanners:
         report = json.loads((demo / "report.json").read_text()) if (demo / "report.json").is_file() else {}
     else:
+        smooth, carousel_files = make_assets(demo / "clips")
         run_smooth(vd, fs, demo, smooth, report)
         run_carousel(vd, demo, carousel_files, report)
         if not a.skip_youtube:

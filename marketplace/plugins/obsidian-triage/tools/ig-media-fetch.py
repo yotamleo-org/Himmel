@@ -138,10 +138,10 @@ def _visual_digest_lib():
     return mod
 
 
-def emit_transcript_artifact(args, p, transcripts, source, method):
+def emit_transcript_artifact(args, p, transcripts, source, method, expected=None):
     """_evidence/<clip>.transcript.md, written before the clip's summary is refreshed."""
     try:
-        _visual_digest_lib().emit_transcripts(args.vault, p.stem, transcripts, source, method)
+        _visual_digest_lib().emit_transcripts(args.vault, p.stem, transcripts, source, method, expected)
     except OSError as e:
         print(f"~ transcript artifact not written for {p.name}: {e}", file=sys.stderr)
 
@@ -1104,7 +1104,7 @@ def enrich_batch(args, selected, matched_total, remaining):
                 continue
             if transcripts:
                 emit_transcript_artifact(args, p, transcripts, fm.get("source", "").strip('"'),
-                                         f"faster-whisper:{args.whisper_model or 'default'}")
+                                         f"faster-whisper:{args.whisper_model or 'default'}", len(videos))
             if not transcripts and not slide_embeds:
                 permanent = (bool(no_speech_videos) and not videos_failed
                              and not recompress_failed)

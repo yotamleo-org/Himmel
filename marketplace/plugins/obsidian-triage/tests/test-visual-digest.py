@@ -384,6 +384,135 @@ class BatchDeferralTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL, "ffmpeg or Pillow missing")
+class ReviewFixesTest(unittest.TestCase):
+    GOOD = "**Visual Thesis:** x\n**UI/CV Mechanism & Motion:** y\n**Verbatim Code/Diagram Text:** none"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="vd-fixes-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_block_style_pending_stages_is_rewritten_inline_without_leftover_items(self):
+        t = "---\ntitle: t\npending_stages:\n  - transcript\n  - visual_digest\n---\nbody\n"
+        out = VD.mark_stage_done(t, "transcript")
+        self.assertIn("pending_stages: [visual_digest]", out)
+        self.assertNotIn("  - ", out)
+
+    def test_a_transcript_heading_with_a_longer_name_is_not_replaced(self):
+        body = "## Crawled content\n### Transcript Notes\nmine\n\n### Transcript\nold\n"
+        out = VD.upsert_h3(body, "Transcript", "new")
+        self.assertIn("### Transcript Notes\nmine", out)
+        self.assertIn("### Transcript\nnew", out)
+        self.assertNotIn("old", out)
+
+    def test_finishing_the_transcript_stage_keeps_the_vision_retry_fields(self):
+        t = ("---\npending_stages: [transcript, visual_digest]\nattempt_count: 2\n"
+             "next_retry_at: 2099-01-01T00:00:00Z\n---\nb\n")
+        kept = VD.mark_stage_done(t, "transcript")
+        self.assertIn("attempt_count: 2", kept)
+        self.assertIn("next_retry_at: 2099-01-01T00:00:00Z", kept)
+        cleared = VD.mark_stage_done(kept, "visual_digest")
+        self.assertIn("attempt_count: 0", cleared)
+        self.assertNotIn("next_retry_at", cleared)
+
+    def test_deferring_an_enriched_legacy_note_reopens_its_state(self):
+        t = "---\nenrichment_state: enriched\nenriched_at: 2026-01-01T00:00:00Z\n---\nb\n"
+        out = VD.defer_stage(t, "visual_digest", "empty_response")
+        self.assertIn("enrichment_state: text_ready", out)
+        self.assertIn("pending_stages: [visual_digest]", out)
+
+    def test_an_off_format_reply_defers_instead_of_clearing_the_stage(self):
+        note = self.tmp / "n.md"
+        note.write_text("---\npending_stages: [visual_digest]\n---\n\n# t\n")
+        clip = self.tmp / "c.mp4"
+        make_smooth(clip, 12)
+        callers = {"local-ollama": lambda images, prompt: ("I cannot describe this.", "m")}
+        rep = VD.run(note, "c", [clip], work_dir=self.tmp / "w", callers=callers)
+        self.assertTrue(rep["deferred"])
+        text = note.read_text()
+        self.assertIn("pending_stages: [visual_digest]", text)
+        self.assertNotIn("### Visual Digest", text)
+
+    def test_explicit_cloud_providers_still_need_the_fallback_flag(self):
+        note = self.tmp / "n.md"
+        note.write_text("---\npending_stages: [visual_digest]\n---\n\n# t\n")
+        clip = self.tmp / "c.mp4"
+        make_smooth(clip, 12)
+        calls = []
+
+        def cloud(images, prompt):
+            calls.append("cloud")
+            return self.GOOD, "cloud"
+
+        def local(images, prompt):
+            calls.append("local")
+            raise RuntimeError("empty_response")
+
+        callers = {"local-ollama": local, "anthropic": cloud, "openai-codex": cloud}
+        rep = VD.run(note, "c", [clip], providers=["anthropic", "openai-codex"], work_dir=self.tmp / "w",
+                     callers=callers)
+        self.assertTrue(rep["deferred"])
+        self.assertEqual(calls, ["local"])
+
+    def test_a_remote_ollama_host_is_refused_as_not_local(self):
+        with mock.patch.object(VD, "OLLAMA_URL", "http://ollama.example.test:11434"):
+            with self.assertRaises(RuntimeError) as cm:
+                VD.call_ollama([], "p")
+        self.assertIn("ollama_host_not_loopback", str(cm.exception))
+
+    def test_partial_transcripts_stamp_partial_coverage(self):
+        art = VD.emit_transcripts(self.tmp, "clip", [{"index": 1, "text": "a"}], "src", "m", expected=2)
+        self.assertIn('coverage: "partial"', art.read_text())
+        art = VD.emit_transcripts(self.tmp, "clip2", [{"index": 1, "text": "a"}], "src", "m", expected=1)
+        self.assertIn('coverage: "full"', art.read_text())
+
+    def test_lock_path_is_the_same_with_and_without_xdg_runtime_dir(self):
+        run_dir = Path(f"/run/user/{os.getuid()}")
+        if not run_dir.is_dir():
+            self.skipTest("no /run/user dir")
+        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(run_dir)}):
+            with_xdg = VD.gpu_lock_path()
+        env = {k: v for k, v in os.environ.items() if k != "XDG_RUNTIME_DIR"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(VD.gpu_lock_path(), with_xdg)
+
+    @unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL, "needs ffmpeg and Pillow")
+    def test_a_run_without_a_work_dir_leaves_no_temp_directory(self):
+        clip = self.tmp / "c.mp4"
+        make_smooth(clip, 12)
+        note = self.tmp / "n.md"
+        note.write_text("---\npending_stages: [visual_digest]\n---\n\n# t\n")
+        scratch = self.tmp / "scratch"
+        scratch.mkdir()
+        with mock.patch.object(tempfile, "tempdir", str(scratch)):
+            VD.run(note, "c", [clip], callers={"local-ollama": lambda i, p: (self.GOOD, "m")})
+        self.assertEqual(list(scratch.iterdir()), [])
+
+    @unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL, "needs ffmpeg and Pillow")
+    def test_sampled_frames_skip_carousel_dedup_and_a_mixed_carousel_adds_video_frames(self):
+        from PIL import Image
+        frames = []
+        for n in range(4):
+            f = self.tmp / f"f{n}.jpg"
+            Image.new("RGB", (64, 64), (10, 10, 10)).save(f)
+            frames.append(f)
+        note = self.tmp / "n.md"
+        note.write_text("---\npending_stages: [visual_digest]\n---\n\n# t\n")
+        rep = VD.run(note, "c", frames, sampled=True, work_dir=self.tmp / "w1",
+                     callers={"local-ollama": lambda i, p: (self.GOOD, "m")})
+        self.assertEqual(rep["frames"], 4)
+        slides = []
+        for n, colour in enumerate(((200, 0, 0), (0, 200, 0))):
+            s = self.tmp / f"slide-{n}.jpg"
+            Image.effect_noise((64, 64), 80 + n * 60).convert("RGB").save(s)
+            slides.append(s)
+        clip = self.tmp / "reel.mp4"
+        make_smooth(clip, 12)
+        note.write_text("---\npending_stages: [visual_digest]\n---\n\n# t\n")
+        rep = VD.run(note, "c", slides, carousel=True, videos=[clip], work_dir=self.tmp / "w2",
+                     callers={"local-ollama": lambda i, p: (self.GOOD, "m")})
+        self.assertGreater(rep["frames"], len(slides))
+
+
 class RunTest(unittest.TestCase):
     def test_run_writes_digest_and_marks_stage(self):
         tmp = Path(tempfile.mkdtemp(prefix="vd-run-"))

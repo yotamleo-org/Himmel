@@ -27,6 +27,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import shutil
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -65,7 +67,11 @@ def _load(name):
 
 
 def gpu_lock_path():
-    base = os.environ.get("XDG_RUNTIME_DIR") or str(Path.home() / ".cache")
+    """Same file for cron (no XDG_RUNTIME_DIR in its env) and interactive jobs."""
+    base = os.environ.get("XDG_RUNTIME_DIR")
+    if not base:
+        run_dir = Path(f"/run/user/{os.getuid()}")
+        base = str(run_dir) if run_dir.is_dir() else str(Path.home() / ".cache")
     return Path(base) / "luna" / "gpu.lock"
 
 
@@ -151,7 +157,10 @@ def _ollama_chat(model, images, prompt):
 
 
 def call_ollama(images, prompt):
-    """Each vision-capable local model in turn; the next one only after the first fails or stays empty."""
+    """Each vision-capable local model in turn; the next one only after the first fails or stays empty.
+    local-ollama is the zero-egress route, so a non-loopback OLLAMA_HOST_URL is refused."""
+    if urllib.parse.urlparse(OLLAMA_URL).hostname not in ("127.0.0.1", "localhost", "::1"):
+        raise RuntimeError("ollama_host_not_loopback")
     errors = []
     with gpu_lock():
         for model in ollama_models():
@@ -174,13 +183,15 @@ def call_claude(images, prompt):
     pre = _repo_script("scripts/lib/usage-preflight.sh")
     if pre is None:
         raise RuntimeError("usage_preflight_missing")
-    v = subprocess.run(["bash", str(pre)], capture_output=True, text=True, timeout=120).stdout.split()
-    if "PROCEED" not in v:
+    pf = subprocess.run(["bash", str(pre)], capture_output=True, text=True, timeout=120)
+    v = pf.stdout.split()
+    if pf.returncode != 0 or "PROCEED" not in v:
         raise RuntimeError(f"claude_preflight:{v[-1] if v else 'none'}")
     model = os.environ.get("VISUAL_DIGEST_CLAUDE_MODEL", "sonnet")
     listing = "\n".join(f"- {i}" for i in images)
+    scopes = sorted({f"Read(/{Path(i).resolve().parent}/**)" for i in images})
     cmd = ["claude", "-p", "--output-format", "json", "--permission-mode", "dontAsk",
-           "--allowedTools", "Read", "--model", model,
+           "--allowedTools", *scopes, "--model", model,
            f"{prompt}\nRead these image files in order, then answer:\n{listing}"]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=CLI_TIMEOUT)
     if p.returncode != 0:
@@ -237,6 +248,8 @@ def normalize_digest(raw):
     for lab in LABELS:
         m = re.search(r"(?mi)^[ \t#>*_-]*" + re.escape(lab) + r"[ \t*_]*[:\-]?[ \t*_]*\n?", text)
         marks.append((m.start(), m.end()) if m else None)
+    if not any(marks):
+        raise RuntimeError("unparseable_digest")
     out = []
     for i, lab in enumerate(LABELS):
         if marks[i] is None:
@@ -260,7 +273,7 @@ def upsert_h3(body, heading, content):
     """Replace the `### heading` block, else append it to the media section
     (## Crawled content / ## Harvested content), else before ## Source, else at the end."""
     block = f"### {heading}\n{content.strip()}\n"
-    pat = re.compile(rf"(?ms)^### {re.escape(heading)}\b.*?(?=^#{{1,3}} |\Z)")
+    pat = re.compile(rf"(?ms)^### {re.escape(heading)}[ \t]*$.*?(?=^#{{1,3}} |\Z)")
     if pat.search(body):
         return pat.sub(lambda m: block + "\n", body, count=1)
     m = re.search(r"(?m)^## (?:Crawled|Harvested) content\b", body)
@@ -275,6 +288,25 @@ def upsert_h3(body, heading, content):
 
 
 LEGACY_PENDING = ("needs_thread", "x_media_pending", "ig_media_pending", "evidence_pending")
+
+
+def take_stages(lines):
+    """pending_stages as a list, read from the inline `[a, b]` form or a block `- a` list;
+    a block list's item lines are removed from `lines` so the key can be rewritten inline."""
+    for i, ln in enumerate(lines):
+        if not ln.startswith("pending_stages:"):
+            continue
+        raw = ln.split(":", 1)[1].strip().strip("[] ")
+        items = [s.strip().strip("\"'") for s in raw.split(",") if s.strip()]
+        j = i + 1
+        while j < len(lines) and (lines[j].startswith((" ", "\t")) or lines[j].startswith("- ")):
+            item = lines[j].strip()
+            if item.startswith("- "):
+                items.append(item[2:].strip().strip("\"'"))
+            j += 1
+        del lines[i + 1:j]
+        return items
+    return []
 
 
 def mark_stage_done(text, stage, now=None):
@@ -300,9 +332,7 @@ def mark_stage_done(text, stage, now=None):
                 return
         lines.append(f"{k}: {v}")
 
-    raw = (get("pending_stages") or "").strip("[] ")
-    stages = [s.strip().strip("\"'") for s in raw.split(",") if s.strip()]
-    stages = [s for s in stages if s != stage]
+    stages = [s for s in take_stages(lines) if s != stage]
     legacy = any((get(k) or "").lower() == "true" for k in LEGACY_PENDING)
     put("pending_stages", "[" + ", ".join(stages) + "]")
     put("state_updated_at", now)
@@ -312,9 +342,10 @@ def mark_stage_done(text, stage, now=None):
         put("last_error", '""')
     elif (get("enrichment_state") or "stub") == "stub":
         put("enrichment_state", "text_ready")
-    if get("attempt_count") is not None:
-        put("attempt_count", "0")
-    lines = [ln for ln in lines if not ln.startswith("next_retry_at:")]
+    if stage == "visual_digest":
+        if get("attempt_count") is not None:
+            put("attempt_count", "0")
+        lines = [ln for ln in lines if not ln.startswith("next_retry_at:")]
     return "---\n" + "\n".join(lines) + "\n---\n" + text[m.end():]
 
 
@@ -348,12 +379,13 @@ def defer_stage(text, stage, error, now=None):
         attempts = int(get("attempt_count") or 0) + 1
     except ValueError:
         attempts = 1
-    raw = (get("pending_stages") or "").strip("[] ")
-    stages = [s.strip().strip("\"'") for s in raw.split(",") if s.strip()]
+    stages = take_stages(lines)
     if stage not in stages:
         stages.append(stage)
     wait = min(RETRY_MAX_S, RETRY_BASE_S * 2 ** (attempts - 1))
     put("pending_stages", "[" + ", ".join(stages) + "]")
+    if (get("enrichment_state") or "") == "enriched":
+        put("enrichment_state", "text_ready")
     put("attempt_count", str(attempts))
     put("next_retry_at", _utc(now + datetime.timedelta(seconds=wait)))
     put("last_error", json.dumps(" ".join(str(error).split())[:200]))
@@ -391,25 +423,40 @@ def write_transcript_artifact(evidence_dir, slug, text, source, method, coverage
     return dst
 
 
-def run(note, slug, media, carousel=False, providers=None, work_dir=None, callers=None, allow_fallback=False):
+def run(note, slug, media, carousel=False, providers=None, work_dir=None, callers=None, allow_fallback=False,
+        sampled=False, videos=()):
     """Sample frames, one vision call, write the digest into `note`, mark the stage done.
     -> report dict (frames, provider, model, seconds).
 
-    Batch default (allow_fallback False): local models only. When they fail or stay empty the
-    clip is deferred (stage stays pending, attempt_count and next_retry_at move, body untouched)
-    and the report carries "deferred": True; a note whose next_retry_at is still ahead is
-    skipped. allow_fallback True adds the Claude and Codex providers and raises on failure."""
-    providers = tuple(providers) if providers else (LOCAL_PROVIDERS + FALLBACK_PROVIDERS if allow_fallback
-                                                    else LOCAL_PROVIDERS)
+    Batch default (allow_fallback False): local models only, whatever `providers` asks for. When they
+    fail, stay empty or answer off-format the clip is deferred (stage stays pending, attempt_count and
+    next_retry_at move, body untouched) and the report carries "deferred": True; a note whose
+    next_retry_at is still ahead is skipped. allow_fallback True adds the Claude and Codex providers
+    and raises on failure. `sampled` means `media` is already the chosen frames; `videos` are extra
+    clips sampled alongside a carousel's slides."""
+    wanted = tuple(providers) if providers else LOCAL_PROVIDERS + FALLBACK_PROVIDERS
+    providers = wanted if allow_fallback else tuple(p for p in wanted if p not in FALLBACK_PROVIDERS) or LOCAL_PROVIDERS
     note = Path(note)
     if not allow_fallback and not retry_due(note.read_text(encoding="utf-8")):
         return {"slug": slug, "skipped": "retry_not_due"}
-    fs = _load("frame-sampler")
     work = Path(work_dir) if work_dir else Path(tempfile.mkdtemp(prefix=f"vdigest-{slug}-"))
-    media = [Path(m) for m in media]
-    if carousel:
-        frames = fs.sample_slides(media)
-        method = "slides"
+    try:
+        return _digest(note, slug, [Path(m) for m in media], carousel, providers, work, callers,
+                       allow_fallback, sampled, videos)
+    finally:
+        if not work_dir:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def _digest(note, slug, media, carousel, providers, work, callers, allow_fallback, sampled, videos):
+    fs = _load("frame-sampler")
+    if sampled:
+        frames, method = media, "pre-sampled"
+    elif carousel:
+        frames, method = fs.sample_slides(media), "slides"
+        for n, v in enumerate(videos):
+            frames += fs.sample_video(Path(v), work / f"frames-{n}", cap=2)["frames"]
+        frames = fs.spread(frames, fs.CAP_CAROUSEL)
     else:
         info = fs.sample_video(media[0], work / "frames")
         frames, method = info["frames"], info["method"]
@@ -417,9 +464,10 @@ def run(note, slug, media, carousel=False, providers=None, work_dir=None, caller
         raise RuntimeError("no_frames")
     sheets = fs.contact_sheets(frames, work)
     details = fs.detail_frames(frames, DETAIL_MAX, carousel=carousel)
-    images = [str(p) for p in sheets[:1] + details + sheets[1:]]
+    images = [str(p) for p in sheets + details]
     try:
         raw, prov, model, secs = vision_call(images, providers, callers=callers)
+        block = render_digest(raw, prov, model)
     except RuntimeError as e:
         if allow_fallback:
             raise
@@ -428,7 +476,7 @@ def run(note, slug, media, carousel=False, providers=None, work_dir=None, caller
     text = note.read_text(encoding="utf-8")
     fm = re.match(r"(?s)\A(---\n.*?\n---\n)(.*)\Z", text)
     head, body = (fm.group(1), fm.group(2)) if fm else ("", text)
-    body = upsert_h3(body, "Visual Digest", render_digest(raw, prov, model))
+    body = upsert_h3(body, "Visual Digest", block)
     note.write_text(mark_stage_done(head + body, "visual_digest"), encoding="utf-8")
     return {"slug": slug, "frames": len(frames), "sampler": method, "images_sent": len(images),
             "provider": prov, "model": model, "seconds": secs}
@@ -443,12 +491,14 @@ def inject_transcript(note, text):
     note.write_text(mark_stage_done(head + upsert_h3(body, "Transcript", text), "transcript"), encoding="utf-8")
 
 
-def emit_transcripts(vault, stem, transcripts, source, method):
-    """Artifact for a fetcher's [{"index", "text"}] transcripts; the file is named after the clip note."""
+def emit_transcripts(vault, stem, transcripts, source, method, expected=None):
+    """Artifact for a fetcher's [{"index", "text"}] transcripts; the file is named after the clip note.
+    `expected` is the clip's video count: fewer transcripts than that stamps coverage partial."""
     parts = ([f"**Item {t['index']}:**\n{t['text']}" for t in transcripts]
              if len(transcripts) > 1 else [transcripts[0]["text"]])
     return write_transcript_artifact(Path(vault) / "Clippings" / "_evidence", stem,
-                                     "\n\n".join(parts), source, method)
+                                     "\n\n".join(parts), source, method,
+                                     coverage="partial" if expected and len(transcripts) < expected else "full")
 
 
 def finish_clip(note, slug, vault, videos, has_transcript, allow_fallback=False):
@@ -459,7 +509,7 @@ def finish_clip(note, slug, vault, videos, has_transcript, allow_fallback=False)
         note.write_text(mark_stage_done(note.read_text(encoding="utf-8"), "transcript"), encoding="utf-8")
     slides = sorted((Path(vault) / "Clippings" / "_media" / slug).glob("slide-*.jpg"))
     if slides:
-        return run(note, slug, slides, carousel=True, allow_fallback=allow_fallback)
+        return run(note, slug, slides, carousel=True, allow_fallback=allow_fallback, videos=videos[:2])
     if videos:
         return run(note, slug, [videos[0]], allow_fallback=allow_fallback)
     return None

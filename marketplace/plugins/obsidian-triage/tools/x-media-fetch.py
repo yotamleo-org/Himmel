@@ -776,10 +776,10 @@ def _visual_digest_lib():
     return mod
 
 
-def emit_transcript_artifact(args, p, transcripts, source, method):
+def emit_transcript_artifact(args, p, transcripts, source, method, expected=None):
     """_evidence/<clip>.transcript.md, written before the clip's summary is refreshed."""
     try:
-        _visual_digest_lib().emit_transcripts(args.vault, p.stem, transcripts, source, method)
+        _visual_digest_lib().emit_transcripts(args.vault, p.stem, transcripts, source, method, expected)
     except OSError as e:
         print(f"~ transcript artifact not written for {p.name}: {e}", file=sys.stderr)
 
@@ -1702,7 +1702,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                 continue
             if transcripts:
                 emit_transcript_artifact(args, p, transcripts, fm.get("source", "").strip('"'),
-                                         "+".join(sorted({t["source"] for t in transcripts})))
+                                         "+".join(sorted({t["source"] for t in transcripts})), expected_videos)
             if not transcripts and not slide_embeds:
                 if not write_markers(p, text, fm_raw, body, has_crlf,
                                      status="failed", error="no_media_content",

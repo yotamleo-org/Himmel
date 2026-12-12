@@ -169,10 +169,13 @@ def attach_transcript(out, video_id, slug, evidence_dir, whisper=True):
     out["transcript_method"] = method if text else None
     out["transcript_artifact"] = None
     if text:
-        art = lib_module("visual-digest").write_transcript_artifact(
-            evidence_dir, slug, text, f"https://www.youtube.com/watch?v={video_id}",
-            method, language=out.get("transcript_lang"))
-        out["transcript_artifact"] = str(art)
+        try:
+            art = lib_module("visual-digest").write_transcript_artifact(
+                evidence_dir, slug, text, f"https://www.youtube.com/watch?v={video_id}",
+                method, language=out.get("transcript_lang"))
+            out["transcript_artifact"] = str(art)
+        except OSError as e:
+            out["transcript_artifact_error"] = f"artifact_io_error: {e.strerror or type(e).__name__}"
 
 
 def update_note(out, note, slug, out_dir, allow_fallback=False):
@@ -183,7 +186,7 @@ def update_note(out, note, slug, out_dir, allow_fallback=False):
     if out.get("frames"):
         try:
             work = (out_dir or Path(out["frames"][0]).parent.parent) / "digest"
-            out["visual_digest"] = digest.run(note, slug, out["frames"], carousel=True, work_dir=work,
+            out["visual_digest"] = digest.run(note, slug, out["frames"], work_dir=work, sampled=True,
                                              allow_fallback=allow_fallback)
         except Exception as e:
             out["visual_digest_error"] = f"{type(e).__name__}: {e}"
@@ -199,8 +202,9 @@ def extract_frames(video_id, out_dir):
     out_dir.mkdir(parents=True, exist_ok=True)
     frames_dir = out_dir / "frames"
     frames_dir.mkdir(exist_ok=True)
-    for stale in frames_dir.glob("*.jpg"):
-        stale.unlink()
+    for pat in ("scene_*.jpg", "uniform_*.jpg", "frame_*.jpg"):
+        for stale in frames_dir.glob(pat):
+            stale.unlink()
     with tempfile.TemporaryDirectory(prefix="yt-watch-", dir=out_dir) as d:
         try:
             dl = subprocess.run(download_argv(ytdlp, video_id, str(Path(d) / "%(id)s.%(ext)s")),
