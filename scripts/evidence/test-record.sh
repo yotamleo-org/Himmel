@@ -579,6 +579,12 @@ trace_run rs 'mkdir -p a/c; echo x > a/c/f' 'mv a b; rm -rf b/c; mkdir b/c; echo
 if trace_refused rs moved; then pass "(R-v5) a subdirectory rebuilt under a renamed directory is never traced silently"; else bad "(R-v5) rebuilt rc=$(cat "$SUITE/rs/rc") out=$(cat "$SUITE/rs/out" 2>/dev/null) err=$(cat "$SUITE/rs/err")"; fi
 trace_run rc 'mkdir a; echo x > a/f' 'rm -rf a; mkdir a; echo y > a/f; cat a/f'
 if trace_refused rc recreated; then pass "(R-v5) a directory recreated over tree files refuses the trace instead of racing its watch"; else bad "(R-v5) recreate rc=$(cat "$SUITE/rc/rc") out=$(cat "$SUITE/rc/out" 2>/dev/null) err=$(cat "$SUITE/rc/err")"; fi
+trace_run ri 'mkdir a; echo x > a/f' 'mkdir n; rm -rf a; mv n a; echo y > a/f; cat a/f'
+if trace_refused ri recreated; then pass "(R-v5) a directory built beside the tree and renamed onto a tree directory refuses the trace"; else bad "(R-v5) renamed in rc=$(cat "$SUITE/ri/rc") out=$(cat "$SUITE/ri/out" 2>/dev/null) err=$(cat "$SUITE/ri/err")"; fi
+trace_run rj 'mkdir a n; echo x > a/f' 'rm -rf a; mv n a; echo y > a/f; cat a/f'
+if trace_refused rj recreated; then pass "(R-v5) an already watched directory renamed onto a tree directory refuses the trace"; else bad "(R-v5) watched renamed in rc=$(cat "$SUITE/rj/rc") out=$(cat "$SUITE/rj/out" 2>/dev/null) err=$(cat "$SUITE/rj/err")"; fi
+trace_run rl 'mkdir a n; echo x > a/f' 'rm -rf a; ln -s n a; cat a/f'
+if trace_refused rl recreated; then pass "(R-v5) a symlink put where a tree directory was refuses the trace"; else bad "(R-v5) symlinked rc=$(cat "$SUITE/rl/rc") out=$(cat "$SUITE/rl/out" 2>/dev/null) err=$(cat "$SUITE/rl/err")"; fi
 trace_run mv 'mkdir a; echo x > a/f' 'mkdir n; echo y > n/g; mv n m; cat m/g; cat a/f'
 if [ "$(cat "$SUITE/mv/rc")" = 0 ] && grep -qx 'a/f' "$SUITE/mv/out"; then pass "(R-v5) a directory the driver made and renamed does not refuse the trace"; else bad "(R-v5) driver-made rename rc=$(cat "$SUITE/mv/rc") out=$(cat "$SUITE/mv/out" 2>/dev/null)"; fi
 trace_run gd 'mkdir a; echo x > a/f' 'cat a/f; rm a/f; echo g > a/gen.py; cat a/gen.py; rm a/gen.py'

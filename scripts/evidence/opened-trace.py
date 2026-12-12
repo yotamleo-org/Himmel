@@ -8,8 +8,8 @@ file the driver created that still exists at the end, but not one it created and
 removed. An open in a directory the driver just made can beat the tracer's watch on
 it and go unseen; only tree files are judged, so only they are guaranteed. A queue overflow or a failed watch exits 2 and writes no file, so a partial
 list never exists. So does a directory holding tree files that the driver renames
-(its watch would keep a stale path) or recreates (a late watch could miss an open
-in the new inode). It exits 2 unless its parent is
+(its watch would keep a stale path) or puts anything at its path, by mkdir, rename or
+symlink (a late or reused watch could miss or misname an open). It exits 2 unless its parent is
 <recorder-pid>; the kernel kills it when that parent exits, so it never outlives
 the recorder. OPENED_TRACE_TEST_OVERFLOW=1
 takes the overflow path on the first event; the kernel queue cap is a root-only
@@ -133,9 +133,7 @@ class Trace:
             if rel and err == errno.ENOENT:
                 return
             die("watch failed, errno %d" % err)
-        new = wd not in self.wds
         self.wds.setdefault(wd, rel)
-        return new
 
     def read_events(self):
         try:
@@ -159,13 +157,14 @@ class Trace:
                 if wd not in self.wds or not name:
                     continue
                 rel = os.path.join(self.wds[wd], name)
+                if mask & (IN_CREATE | IN_MOVED_TO) and rel in self.tree_dirs:
+                    die("a directory holding tree files was recreated")
                 if mask & IN_ISDIR:
                     if mask & IN_MOVED_FROM and rel in self.tree_dirs:
                         die("a directory holding tree files was moved")
                     if mask & (IN_CREATE | IN_MOVED_TO):
                         for d in self.scan(rel)[0]:
-                            if self.watch(d) and d in self.tree_dirs:
-                                die("a directory holding tree files was recreated")
+                            self.watch(d)
                 elif mask & IN_OPEN:
                     self.opened.add(rel)
 
