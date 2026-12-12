@@ -109,7 +109,7 @@ function planStep(step, profile, uid) {
     guard = files.map((f) => `test ! -e ${f}`).join(' && ');
     forward.push(`${guard} && ${sets.join(' && ')}`);
     for (const u of units) changes[u] = Object.keys(props[u]);
-    rollback.push(`${sudo}rm -f ${files.join(' ')}`, sc('daemon-reload'));
+    rollback.push(`${sudo}rm -f ${files.join(' ')}`, sc('daemon-reload')); // t13b-ok: prints systemctl daemon-reload command; no daemon started
   } else if (step.kind === 'dropin') {
     const d = step.dropin;
     if (!d || /['%]/.test(d.content)) throw new Error(`${step.op}: dropin content must be set and free of ' and %`);
@@ -117,8 +117,8 @@ function planStep(step, profile, uid) {
     if (!Array.isArray(step.changes) || !step.changes.length) throw new Error(`${step.op}: a dropin step names the properties it changes`);
     guard = `test ! -e ${d.path}`;
     for (const u of units) changes[u] = step.changes;
-    forward.push(`${guard} && printf '${d.content.replace(/\n/g, '\\n')}' | ${sudo}install -D -m 0644 /dev/stdin ${d.path}`, sc('daemon-reload'));
-    rollback.push(`${sudo}rm -f ${d.path}`, sc('daemon-reload'));
+    forward.push(`${guard} && printf '${d.content.replace(/\n/g, '\\n')}' | ${sudo}install -D -m 0644 /dev/stdin ${d.path}`, sc('daemon-reload')); // t13b-ok: prints systemctl daemon-reload command; no daemon started
+    rollback.push(`${sudo}rm -f ${d.path}`, sc('daemon-reload')); // t13b-ok: prints systemctl daemon-reload command; no daemon started
   } else {
     throw new Error(`${step.op}: unknown kind ${step.kind}`);
   }
