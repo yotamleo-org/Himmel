@@ -419,6 +419,12 @@ contains "silent-resolved: the deleted-account thread is named" "$out" "src/g.sh
 contains "silent-resolved: the typed-Bot thread is named" "$out" "src/h.sh:80 thread PRRT_app"
 
 reset_stubs
+STUB_THREADS_JSON="[$(cr_thread PRRT_window src/i.sh 90 coderabbitai,github-actions[bot] | jq -c '.lastComments.totalCount = 12')]"
+rc=0; out="$(run)" || rc=$?
+check "silent-resolved: a window that cannot show a human reply fails closed: exit 1" "$rc" "1"
+contains "silent-resolved: the window note says how much of the thread was read" "$out" "src/i.sh:90 thread PRRT_window (the last 2 of 12 comments show no reply)"
+
+reset_stubs
 STUB_THREADS_JSON="[$(cr_thread PRRT_replied src/c.sh 30 coderabbitai,dev),$(cr_thread PRRT_human src/d.sh 40 dev)]"
 rc=0; out="$(run)" || rc=$?
 check "silent-resolved control: a replied CodeRabbit thread and a human thread pass: exit 0" "$rc" "0"

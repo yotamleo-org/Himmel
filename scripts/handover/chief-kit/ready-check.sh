@@ -968,7 +968,7 @@ fi
 
 . "$SELF_DIR/../../lib/open-review-threads.sh" || { echo "ready-check: cannot load open-review-threads.sh" >&2; exit 2; }
 if [ "$threads_ok" -eq 1 ]; then
-    if ! silent_rows=$(printf '%s' "$snapshot" | jq -r ".[0].reviewThreads.nodes[] | select($RT_SILENT_JQ) | \"       \(.path // \"?\"):\(.line // .originalLine // \"?\") thread \(.id)\""); then
+    if ! silent_rows=$(printf '%s' "$snapshot" | jq -r ".[0].reviewThreads.nodes[] | select($RT_SILENT_JQ) | \"       \(.path // \"?\"):\(.line // .originalLine // \"?\") thread \(.id)\(${RT_WINDOW_NOTE_JQ})\""); then
         silent_rows=""
         echo "[FAIL] 3b. cannot read the resolved CodeRabbit threads"
         mark_fail

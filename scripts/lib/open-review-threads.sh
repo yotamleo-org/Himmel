@@ -17,8 +17,10 @@ open_review_threads() {
     _rt_scan '(.isResolved | not)' '"  \(.path // "?"):\(.line // .originalLine // "?") by \(.comments.nodes[0].author.login // "?") at \(.comments.nodes[0].createdAt // "?")"' "" "$@"
 }
 
+RT_WINDOW_NOTE_JQ='(if (.lastComments.totalCount // 0) > ((.lastComments.nodes // []) | length) then " (the last \((.lastComments.nodes // []) | length) of \(.lastComments.totalCount) comments show no reply)" else "" end)'
+
 silent_resolved_threads() {
-    _rt_scan "$RT_SILENT_JQ" '"  \(.path // "?"):\(.line // .originalLine // "?") thread \(.id)"' ' id lastComments:comments(last:5){nodes{author{__typename login}}}' "$@"
+    _rt_scan "$RT_SILENT_JQ" '"  \(.path // "?"):\(.line // .originalLine // "?") thread \(.id)\('"$RT_WINDOW_NOTE_JQ"')"' ' id lastComments:comments(last:5){totalCount nodes{author{__typename login}}}' "$@"
 }
 
 _rt_scan() {
