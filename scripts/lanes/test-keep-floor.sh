@@ -432,8 +432,8 @@ kf_group2() {
   fi
   # shellcheck source=scripts/lib/timeout-bin.sh
   . "$KF_REPO/scripts/lib/timeout-bin.sh" 2> /dev/null || _TIMEOUT_BIN=""
-  jobs="${KEEP_FLOOR_JOBS:-3}"
-  case "$jobs" in '' | *[!0-9]* | 0) jobs=3 ;; esac
+  jobs="${KEEP_FLOOR_JOBS:-4}"
+  case "$jobs" in '' | *[!0-9]* | 0) jobs=4 ;; esac
   to="${KEEP_FLOOR_SUITE_TIMEOUT:-1500}"
   logdir="$KF_T/group2"
   mkdir -p "$logdir"
