@@ -12,15 +12,15 @@ const SIDECARS = ['-wal', '-shm'];
 const U4 = 'needs t3 thread list --include-subagents --all-projects and t3 thread delete';
 
 function fileId(file) {
-  const s = fs.statSync(file, { bigint: true });
-  return `${s.dev}:${s.ino}`;
+  const s = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
+  return s && `${s.dev}:${s.ino}`;
 }
 
 function probeProblems(procRoot, uid, db) {
   const files = [db, ...SIDECARS.map((s) => db + s)];
   const dir = fs.realpathSync(path.dirname(db));
   const names = new Set(files.map((f) => path.join(dir, path.basename(f))));
-  const ids = new Set(files.filter((f) => fs.existsSync(f)).map(fileId));
+  const ids = new Set(files.map(fileId).filter(Boolean));
   const named = (p) => names.has(p.replace(/ \(deleted\)$/, ''));
   const blind = new Map();
   const comms = new Map();
@@ -84,9 +84,8 @@ function restoreCommands(backup, db, hadWal) {
 
 function fingerprint(db) {
   return ['', '-wal'].map((suffix) => {
-    if (!fs.existsSync(db + suffix)) return 'none';
-    const s = fs.statSync(db + suffix, { bigint: true });
-    return `${s.size}:${s.mtimeNs}`;
+    const s = fs.statSync(db + suffix, { bigint: true, throwIfNoEntry: false });
+    return s ? `${s.size}:${s.mtimeNs}` : 'none';
   }).join();
 }
 
@@ -135,7 +134,7 @@ async function vacuum(deps) {
     if (!r.ok) throw new Error(`t3 doctor ${mode} failed`);
     return r.output;
   };
-  const size = (file) => (fs.existsSync(file) ? fs.statSync(file).size : 0);
+  const size = (file) => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
 
   const stopped = [];
   let advice = 'no verified backup was taken and --fix did not run; there is nothing to restore';

@@ -325,7 +325,7 @@ test('a database written while the operator was deciding is not fixed, and the s
 test('a T3 that reopened, wrote and stayed open during the question gets no restore commands', async (t) => {
   const f = fixture(t);
   f.deps.confirm = async () => {
-    sql(f.db, 'INSERT INTO t VALUES (9);');
+    assert.equal(sql(f.db, 'INSERT INTO t VALUES (9);').status, 0);
     fakeProc(f, 4243, { fd: [f.db] });
     return true;
   };
@@ -334,6 +334,17 @@ test('a T3 that reopened, wrote and stayed open during the question gets no rest
   assert.match(f.text(), /4243/);
   assert.match(f.text(), /stale: do not restore it/);
   assert.doesNotMatch(f.text(), /^ {2}cp /m);
+});
+
+test('a WAL that vanishes between an existence check and its stat does not fail the run', async (t) => {
+  const f = fixture(t);
+  const real = fs.existsSync;
+  t.after(() => { fs.existsSync = real; });
+  f.deps.confirm = async () => {
+    fs.existsSync = (p) => p === `${f.db}-wal` || real(p);
+    return true;
+  };
+  assert.equal(await f.run(), 0, f.text());
 });
 
 test('a unit that fails to restart after a good check prints no restore commands', async (t) => {
