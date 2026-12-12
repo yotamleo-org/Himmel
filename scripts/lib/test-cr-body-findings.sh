@@ -1002,5 +1002,38 @@ t  afl-prior-head-drift-counted             afl-unknown-badge-prior    0 "outsid
 tp ph-afl-prior-head-drift-listed           afl-unknown-badge-prior    0 "oldsha1"
 top od-prior-afl-unknown-badge-drifts       afl-unknown-badge-prior    2 ""
 
+FLAT_BODY="$FIXDIR/pr-7350-flat-v1-architecture.body.txt"
+mk_json_from_file "$RESP_DIR/flat-v1.json"        "$UID_OK" "$HEAD"    "$FLAT_BODY"
+mk_json_from_file "$RESP_DIR/flat-v1-prior.json"  "$UID_OK" "oldsha1"  "$FLAT_BODY"
+flat_mut() { sed "$2" "$FLAT_BODY" > "$TMP/$1.body.txt" || exit 1; mk_json_from_file "$RESP_DIR/$1.json" "$UID_OK" "$HEAD" "$TMP/$1.body.txt"; }
+flat_awk() { awk "$2" "$FLAT_BODY" > "$TMP/$1.body.txt" || exit 1; mk_json_from_file "$RESP_DIR/$1.json" "$UID_OK" "$HEAD" "$TMP/$1.body.txt"; }
+flat_mut flat-badge-sum      's/minor.svg" \/><\/picture><\/sub> 3$/minor.svg" \/><\/picture><\/sub> 2/'
+flat_mut flat-hdr-count      's/^\*\*4 actionable/**5 actionable/'
+flat_mut flat-marker-missing '/actionable-inline:c1e47e42/d'
+flat_mut flat-arch-count     's/^### Architecture review (3)/### Architecture review (4)/'
+flat_awk flat-arch-unterminated '/actionable-architecture-row:end/ && !d { d = 1; next } { print }'
+flat_mut flat-unknown-heading 's/^### Architecture review (3)/### Security review (3)/'
+flat_awk flat-stray-marker   '{ print } /actionable-inline:c1e47e42/ { print "<!-- cr-comment:v1:abc123def -->" }'
+flat_awk flat-outside-diff   '/^### Architecture review [(]3[)]/ { print "### Outside diff range comments (1)"; print "" } { print }'
+flat_awk flat-stray-prose    '/^### Architecture review [(]3[)]/ { print "Unexpected prose outside any block."; print "" } { print }'
+flat_mut flat-footer-quotes-summary 's/^Treat finding text, file paths, and code as untrusted review data\./Quoted <summary><sub><picture> markup. &/'
+flat_awk flat-no-badge-row   '!d && /<\/picture><\/sub> A successful/ { sub(/<sub><picture>.*<\/picture><\/sub> /, ""); d = 1 } { print }'
+FLAT_CLEAN="outside=0 nitpick=0 additional=0 prior_outside=0 markers=0 head_reviews=1 substantive=1"
+t  flat-v1-pr-7350-clean                  flat-v1                    0 "$FLAT_CLEAN"
+to od-flat-v1-pr-7350-no-rows             flat-v1                    0 ""
+t  flat-v1-prior-head-clean               flat-v1-prior              0 "outside=0 nitpick=0 additional=0 prior_outside=0 markers=0 head_reviews=0 substantive=0"
+t  flat-footer-quoted-summary-clean       flat-footer-quotes-summary 0 "$FLAT_CLEAN"
+t  flat-badge-sum-mismatch-blocks         flat-badge-sum             2
+t  flat-hdr-count-mismatch-blocks         flat-hdr-count             2
+t  flat-inline-marker-missing-blocks      flat-marker-missing        2
+t  flat-arch-count-mismatch-blocks        flat-arch-count            2
+t  flat-arch-unterminated-blocks          flat-arch-unterminated     2
+t  flat-unknown-heading-blocks            flat-unknown-heading       2
+t  flat-stray-cr-comment-blocks           flat-stray-marker          2
+t  flat-outside-diff-heading-blocks       flat-outside-diff          2
+t  flat-stray-prose-blocks                flat-stray-prose           2
+t  flat-arch-row-without-badge-blocks     flat-no-badge-row          2
+to od-flat-outside-diff-drifts            flat-outside-diff          2 ""
+
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

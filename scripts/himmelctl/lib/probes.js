@@ -1088,7 +1088,9 @@ function probeHandoverDir(item, ctx) {
 }
 
 function probeDep(item, ctx) {
-  const cmd = item.probe.cmd || item.probe.posix;
+  const platform = (ctx && ctx.platform) || process.platform;
+  const declared = item.probe.cmd || item.probe.posix;
+  const cmd = item.id === 'scheduler-backend' && platform === 'darwin' ? 'crontab' : declared;
   if (cmd === 'bash') return probeBashDep(ctx);
   const found = which(cmd);
   return found
