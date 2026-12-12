@@ -463,8 +463,8 @@ for row in "0|abc-123" "1|" "1|a b" "1|a:b" "0|t3:$t3id" "0|t3:$long" "1|t3:${lo
     want="${row%%|*}" line="writer-session: ${row#*|}"
     writer_session_line_ok "$line"; sh_rc=$?
     node -e "$(cat "$tmp/ok.js")"'
-process.exit(writerOk(process.argv[1]) ? 0 : 1);' "$line"; js_rc=$?
-    assert_eq "$sh_rc$js_rc" "$want$want" "T4 bash and node agree on '${line:0:60}'"
+process.exit(writerOk(process.argv[1]) ? 0 : 3);' "$line"; js_rc=$?
+    assert_eq "$sh_rc$js_rc" "$want$((want * 3))" "T4 bash and node agree on '${line:0:60}'"
 done
 
 if [ "$fails" -eq 0 ]; then

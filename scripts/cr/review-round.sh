@@ -1288,7 +1288,7 @@ const writerOk = (line) => {
   if (!m[1]) return /^[A-Za-z0-9-]+$/.test(m[2]);
   return m[2].length <= 256 && !/\.\.|%2[ef]|%5c|%00/i.test(m[2]) && /^[A-Za-z0-9](?:[A-Za-z0-9._:-]|%[0-9A-Fa-f]{2})*$/.test(m[2]);
 };
-const candidates =e.CANDIDATE.split(" ").map(r => r.split("/")[0]);
+const candidates = e.CANDIDATE.split(" ").map(r => r.split("/")[0]);
 const records = (qid) => {
   const dir = path.join(e.VERDICT_DIR, qid);
   if (!seg.test(qid) || !fs.lstatSync(dir).isDirectory() || fs.lstatSync(dir).isSymbolicLink()) throw Error("invalid history qid " + qid);

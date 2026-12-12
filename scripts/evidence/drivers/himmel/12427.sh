@@ -82,7 +82,9 @@ printf 'ruling\nrepeat-ruling: defer the rest is follow-up work\n' > "$jev/ev.md
 env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY -u CLAUDE_CODE_SESSION_ID \
     bash "$src/scripts/handover/chief-kit/write-verdict.sh" ev1 GO "$h" --pr 1 --evidence-file "$jev/ev.md" \
     --thread-id 'thread:delegated-task:command%3Amcp%3Aab12' >"$w/out" 2>&1 || fail "setup: write-verdict $(tail -n 1 "$w/out")"
-grep -h '^writer-session:' "$w"/handover/*/*/verdicts/ev1/*.md | sed 's#^#   #'
+stamp="$(grep -h '^writer-session:' "$w"/handover/*/*/verdicts/ev1/*.md)"
+echo "   $stamp"
+[ "$stamp" = 'writer-session: t3:thread:delegated-task:command%3Amcp%3Aab12' ] || fail "setup: the GO is not T3-stamped"
 cat > "$w/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "${1:-} ${2:-}" in
