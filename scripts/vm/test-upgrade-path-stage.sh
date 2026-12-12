@@ -101,8 +101,7 @@ run_guest UPGRADE_GRAPHIFY_VERSION=0.9.85
 expect_rc "missing ast-grep target refuses" 2 $?
 run_guest UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=latest
 expect_rc "non-x.y.z graphify target refuses" 2 $?
-run_guest UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=0.9.85
-run_guest UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=$'0.9.85\n;touch /tmp/x'
+run_guest UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=$'0.9.85\n;touch injected'
 expect_rc "multiline graphify target refuses" 2 $?
 
 BIN="$WORK/bin"; mkdir -p "$BIN" "$WORK/hhome"
