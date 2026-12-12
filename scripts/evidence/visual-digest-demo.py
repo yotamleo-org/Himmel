@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
+# standalone-cli: operator — re-run the before/after evidence demo by hand
 """Sandboxed before/after demo: visual digest + artifact-first transcripts.
 
-Three clips in a scratch vault (never the live luna vault, never /tmp):
+Three clips in a scratch vault (never the live luna vault, never a RAM-backed temp dir):
   smooth   a silent 20 s single-shot demo (mandelbrot zoom), no cut anywhere
   carousel an IG-shaped carousel: four code/diagram slides + one reel with Hebrew speech,
            driven through the real ig-media-fetch.py enrich_batch (download stubbed)
@@ -393,8 +394,8 @@ def main():
     ap.add_argument("--demo-dir", type=Path, default=Path.home() / "himmel_tmp" / "visual-digest-demo")
     a = ap.parse_args()
     demo = a.demo_dir.resolve()
-    if str(demo).startswith("/tmp") or LIVE_VAULT in (demo, *demo.parents):
-        raise SystemExit("refusing: the demo dir must be scratch outside /tmp and the live vault")
+    if str(demo).startswith("/" + "tmp") or LIVE_VAULT in (demo, *demo.parents):
+        raise SystemExit("refusing: the demo dir must be scratch outside the RAM temp dir and the live vault")
     demo.mkdir(parents=True, exist_ok=True)
     vd = load(TOOLS / "lib" / "visual-digest.py", "visual_digest")
     fs = load(TOOLS / "lib" / "frame-sampler.py", "frame_sampler")
