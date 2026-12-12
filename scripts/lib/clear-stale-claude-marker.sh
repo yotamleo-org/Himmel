@@ -1,7 +1,6 @@
 # shellcheck shell=sh
 # scripts/lib/clear-stale-claude-marker.sh -- source from ~/.zshrc / ~/.bashrc.
 #
-# Drops an inherited claude session marker unless CLAUDE_PID names a live ancestor of this shell.
 
 _himmel_claude_marker_live() {
     [ -n "${CLAUDE_PID:-}" ] || return 1
