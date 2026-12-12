@@ -187,7 +187,7 @@ def afl_flat_inline_re: "^[ ]*<!-- actionable-inline:[0-9a-f]+ -->[ ]*$";
 def afl_flat_arch_start_re: "^[ ]*<!-- actionable-architecture-row:start -->[ ]*$";
 def afl_flat_arch_end_re: "^[ ]*<!-- actionable-architecture-row:end -->[ ]*$";
 def afl_flat_sev_ok: . == "Critical" or . == "Major" or . == "Minor" or . == "Trivial";
-def afl_is_flat: test("(?m)^\\*\\*[0-9]+ actionable comments? inline\\*\\*") and (test("<summary><sub><picture>") | not);
+def afl_is_flat: test("(?m)^\\*\\*[0-9]+ actionable comments? inline\\*\\*") and (test("(?m)^[ ]*(?:<details>[ ]*)?<summary><sub><picture>") | not);
 def afl_flat_parse:
   def close_sec:
     (if .sec != null and (.sec.got != .sec.want) then .drift = true else . end)

@@ -43,7 +43,7 @@ echo "   $out"
 
 bad=""
 [ "$rc" -eq 0 ] || bad="$bad reader-exit-$rc"
-case "$out" in "outside=0 nitpick=0 "*) ;; *) bad="$bad outside-not-zero" ;; esac
+case "$out" in "outside=0 nitpick=0 "*"head_reviews=1 substantive=1") ;; *) bad="$bad outside-not-zero-or-body-skipped" ;; esac
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
