@@ -127,6 +127,29 @@ test('LN1 antigravity-t3-design row: t3-thread, no models/quota/dispatch, instan
     assert.ok(listed.stdout.split('\n').includes(m[1]), `--list prints ${m[1]}`);
   }
 });
+test('LN1b codex-t3-design / codex-t3-creative rows: t3-thread, no models/quota/dispatch, listed with their t3 instance', () => {
+  for (const [laneId, instance] of [['codex-t3-design', 'codex_design'], ['codex-t3-creative', 'codex_creative']]) {
+    assert.ok(resolveLanes(REG, ctx({ paths: ['codex'] })).some((l) => l.id === laneId), `${laneId} resolves with codex on PATH`);
+    assert.ok(!resolveLanes(REG, ctx()).some((l) => l.id === laneId), `${laneId} does not resolve without codex`);
+    const row = REG.lanes.find((l) => l.id === laneId);
+    assert.equal(row.class, 't3-thread');
+    assert.equal(row.t3Instance, instance);
+    assert.match(row.bestFor, /GPT-6\.3 Astra/);
+    for (const key of ['models', 'quota', 'dispatch', 'effort_map', 'provider', 'laneOf']) {
+      assert.equal(row[key], undefined, `${laneId} carries no ${key}`);
+    }
+  }
+  const bin = makeTmpDir('lanes-ln1b-bin-');
+  writeFileSync(join(bin, 'codex'), '#!/bin/sh\n');
+  chmodSync(join(bin, 'codex'), 0o755);
+  const text = execFileSync(process.execPath, [RESOLVER], {
+    encoding: 'utf8',
+    env: { ...process.env, LANES_REGISTRY: join(TEST_DIR, '..', 'lanes.json'), PATH: `${bin}${delimiter}${process.env.PATH}` },
+  });
+  for (const instance of ['codex_design', 'codex_creative']) {
+    assert.ok(text.split('\n').some((l) => l.includes(`[t3 instance: ${instance}]`)), `/lanes text lists ${instance}`);
+  }
+});
 test('buildCtx pathHas does a real PATH lookup (follow-through)', () => {
   const bin = makeTmpDir('lanes-bin-');
   writeFileSync(join(bin, 'copilot.cmd'), '@echo off\n');
