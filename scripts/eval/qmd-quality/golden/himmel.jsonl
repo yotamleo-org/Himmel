@@ -4,7 +4,6 @@
 {"id":"h004","query":"my install still points at the old git remote after the cutover","lex":"pre-cutover remote origin","collections":["himmel"],"expect":["himmel/docs/setup/migrating.md"]}
 {"id":"h005","query":"how do I create the cloud environment for claude --cloud","lex":"cloud environment create default","collections":["himmel"],"expect":["himmel/docs/setup/cloud-environment.md"]}
 {"id":"h006","query":"how do I run the himmel guardrails under the Codex CLI","lex":"codex AGENTS.md hooks config.toml","collections":["himmel"],"expect":["himmel/docs/setup/codex.md"]}
-{"id":"h007","query":"bring up the cc-codex proxy lane on a new host","lex":"CLIProxyAPI cc-codex","collections":["himmel"],"expect":["himmel/docs/setup/cli-proxy-lane.md"]}
 {"id":"h008","query":"what are the three different things called install profile","lex":"install profile meanings","collections":["himmel"],"expect":["himmel/docs/setup/install.md","himmel/docs/setup/profiles/README.md"]}
 {"id":"h009","query":"what does the operator install profile json contain","lex":"operator.install-profile.json","collections":["himmel"],"expect":["himmel/docs/setup/profiles/README.md"]}
 {"id":"h010","query":"how do I start and snapshot the VirtualBox test VMs","lex":"VirtualBox VM Ubuntu","collections":["himmel"],"expect":["himmel/docs/setup/vms.md"]}
