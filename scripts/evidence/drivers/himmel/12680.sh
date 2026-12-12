@@ -15,12 +15,12 @@ chmod +x "$w/bin/codex"
 export HOME="$w"
 export PATH="$w/bin:$PATH"
 
-echo "== the lane list with the codex CLI on PATH"
+echo "1. the lane list with the codex CLI on PATH"
 out="$(node "$src/scripts/lanes/resolve.mjs" 2>&1)" || fail "the resolver did not run"
 echo "$out" | grep -E '^- (Codex|Antigravity) T3 (designer|creative) thread' | sed -E 's/ —.*(\[t3 instance: [a-z_]+\])$/ \1/'
 
 for inst in codex_design codex_creative; do
-    echo "== the row for $inst"
+    echo "2. the lane row of $inst, checked"
     line="$(echo "$out" | grep -F "[t3 instance: $inst]")" || fail "no lane row for t3 instance $inst"
     grep -q 'GPT-6.3 Astra' <<<"$line" || fail "the $inst row does not name GPT-6.3 Astra"
     echo "   listed, model: GPT-6.3 Astra"
