@@ -106,7 +106,12 @@ function fixture() {
     CADENCE_USAGE_CACHE: join(dir, 'native-cache.json'),
     HIMMEL_API_FALLBACK: 'off', HIMMEL_API_ALERT_CMD: paths.alert, HIMMEL_API_ALERT_DIR: join(dir, 'alerts') };
   writeFileSync(env.CADENCE_USAGE_CACHE, JSON.stringify({ five_hour: { utilization: 100 }, seven_day: { utilization: 100 } }));
-  const good = ['-p', 'say hi', '--model', 'claude-haiku-5-5', '--permission-mode', 'plan', '--max-budget-usd', '0.10'];
+  const models = JSON.parse(readFileSync(join(HIMMEL_REPO, 'scripts', 'models', 'supported-models.json'), 'utf8'));
+  models.models.push({ id: 'm', family: 'fixture', line: 'fixture:m', version: null, status: 'current', priced: false });
+  models.family_defaults.fixture = 'm';
+  env.SUPPORTED_MODELS_FILE = join(dir, 'supported-models.json');
+  writeFileSync(env.SUPPORTED_MODELS_FILE, JSON.stringify(models));
+  const good =['-p', 'say hi', '--model', 'claude-haiku-5-5', '--permission-mode', 'plan', '--max-budget-usd', '0.10'];
   const run = (args = good, extra = {}, opts = {}) => {
     const merged = { ...env, ...extra };
     const entrypoint = STATION_KINDS.includes(merged.HIMMEL_API_KIND) ? fixtureEntrypoint(dir, 'claude-api.sh') : LAUNCH;
@@ -1400,6 +1405,33 @@ test('model and job id with JSON-unsafe characters refuse before any spawn', () 
   assert.match(job.stderr, /job id has characters/);
   assert.equal(f.called(), false);
   assert.equal(existsSync(join(f.dir, 'launches.jsonl')), false);
+});
+
+test('a retired or unlisted model exits 2 naming the current one, with no spawn, no reservation and no subscription fallback', () => {
+  const f = fixture();
+  const args = (model) => ['-p', 'x', '--model', model, '--permission-mode', 'plan', '--max-budget-usd', '0.10'];
+  for (const [model, family, current] of [['claude-opus-4-6', 'opus', 'claude-opus-5-5'], ['claude-sonnet-4-5', 'sonnet', 'claude-sonnet-5-5'],
+    ['claude-haiku-3-5', 'haiku', 'claude-haiku-5-5'], ['claude-opus-9-9', 'opus', 'claude-opus-5-5']]) {
+    const r = f.run(args(model), { HIMMEL_API_FALLBACK: 'on' });
+    assert.equal(r.status, 2, `${model}: ${r.stderr}`);
+    assert.match(r.stderr, new RegExp(`refused: refusing --model ${model}: .* The current ${family} model is ${current}`), model);
+    assert.doesNotMatch(r.stderr, /running on the subscription/, model);
+  }
+  const unlisted = f.run(args('not-a-model'), { HIMMEL_API_FALLBACK: 'on' });
+  assert.equal(unlisted.status, 2, unlisted.stderr);
+  assert.match(unlisted.stderr, /refusing --model not-a-model: .* The current models are: claude-/);
+  assert.equal(f.called(), false);
+  assert.equal(existsSync(join(f.dir, 'launches.jsonl')), false);
+});
+
+test('a current model id and the opus alias pass the model gate and reach the call', () => {
+  for (const model of ['claude-opus-5-5', 'claude-haiku-5-5', 'opus']) {
+    const f = fixture();
+    const r = f.run(['-p', 'x', '--model', model, '--permission-mode', 'plan', '--max-budget-usd', '0.10']);
+    assert.equal(r.status, 0, `${model}: ${r.stderr}`);
+    assert.equal(f.called(), true, model);
+    assert.match(readFileSync(f.paths.env, 'utf8'), new RegExp(`--model ${model}( |$)`));
+  }
 });
 
 test('with enforce_budget on, a budget above the available credit refuses at reservation', () => {
