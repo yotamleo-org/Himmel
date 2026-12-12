@@ -191,11 +191,13 @@ def addz($a; $b): reduce (zero | keys[]) as $f ($a; .[$f] += ($b[$f] // 0));
 
 | ( ([$sessions[] | select(.ticket | startswith("_") | not) | .ticket] + [$crt | keys[]]) | unique | map(select(selected(.))) ) as $tickets
 | ( $tickets + ["_chief", "_unattributed"] ) as $all
+| (reduce $sessions[] as $s ({}; .[$s.ticket] += [$s])) as $byT
+| (reduce ($fin[] | select(.ticket != null)) as $f ({}; .[$f.ticket] += [if $f.verdict == "" then "open" else $f.verdict end])) as $vT
 | [ $all[] as $t
-    | ($sessions | map(select(.ticket == $t)) | sort_by(.name)) as $ss
+    | (($byT[$t] // []) | sort_by(.name)) as $ss
     | select(($ss | length) > 0 or ($crt[$t] != null))
     | def tot($kind): reduce ($ss[] | select(.kind == $kind)) as $s (zero; addz(.; $s));
-      ( [ $fin | to_entries[] | select(.value.ticket == $t) | (if .value.verdict == "" then "open" else .value.verdict end) ]
+      ( ($vT[$t] // [])
         | group_by(.) | map({key: .[0], value: length}) | from_entries ) as $fc
       | { schema: 1, ticket: $t,
           legs: ($ss | map(del(.ticket))),
