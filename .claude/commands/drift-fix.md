@@ -58,7 +58,7 @@ staleness and only one of them is a `BEHIND` row:
   the binary installed on this machine is still the old one. Last night's own
   merged bump is exactly this case.
 
-`himmel-update.sh` is the engine for that second kind (graphify, cli-proxy-api,
+`himmel-update.sh` is the engine for that second kind (graphify,
 qmd, the marketplaces, hermes, the jira dist). Running it first means step 2
 reads drift against a machine that is actually current — and its own
 `--only <item>` flag is how you re-run a single step that did not land.
@@ -118,7 +118,7 @@ Do not read "installed 0.9.25" as a probe of the installed binary. That message
 is one shared template (`"$repo latest tag $latest; installed $local_ver"`)
 printed for EVERY `tag_release` BEHIND case. For `mode: probe` (rtk)
 `$local_ver` really is a live binary read; for `mode: base`
-(graphify, cli-proxy-api) it is the `synced_base` literal from the registry. The
+(graphify) it is the `synced_base` literal from the registry. The
 installed artifact on this machine is step 1A's business, never the guard's.
 
 Also collect every `BEHIND` line whose name is a **`tag_release` / `mode: probe`**
@@ -182,8 +182,8 @@ Per collected entry, one call:
 bash scripts/upstreams/apply-drift-bump.sh <name> <target-version> --published <the target release's published_at; rc 5 = younger than 72 h, skip it until it ages>
 ```
 
-An entry with `companion_pins` (cli-proxy-api: `ASSET_SHA256=` beside its
-`VERSION=` pin) also needs `--sha256 <64-hex>`, the new release asset's
+An entry with `companion_pins` (claude-code: `CLAUDE_LINUX_X64_SHA256=` beside its
+`CLAUDE_VERSION=` pin) also needs `--sha256 <64-hex>`, the new release asset's
 checksum from that release's own `checksums.txt`; without it the bump exits 2.
 The registry, the version pin and every companion move together or not at all.
 

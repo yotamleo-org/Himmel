@@ -266,8 +266,6 @@ bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionstart "$_user_se
 if ! bash "$REPO_ROOT/scripts/lib/detect-hook-dup.sh" "$_user_settings" "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT"; then
   :
 fi
-bash "$REPO_ROOT/scripts/shell/himmel-offload-shims.sh" install \
-  || echo "  WARNING: offload shim install failed; setup continues." >&2
 echo ""
 
 echo "OPTIONAL: graphify (knowledge-graph CLI)..."

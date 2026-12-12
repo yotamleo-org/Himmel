@@ -93,18 +93,16 @@ both_ok 1 0; expect_rc "RED control: updater rc!=0 with the check ok still fails
 both_ok 0 1; expect_rc "updater rc=0 with the check failing fails" 1 $?
 both_ok 3 1; expect_rc "updater and check both failing fails" 1 $?
 
-GOOD_SHA="744000a1a4f9ce19f5964774f853d029797b87ef53796d054389258c66cb1224"
 run_guest() {
   env -i PATH="$PATH" HOME="$WORK/home" "$@" bash "$GUEST" "$WORK" >"$WORK/g.out" 2>&1
 }
 mkdir -p "$WORK/home"
-run_guest UPGRADE_GRAPHIFY_VERSION=0.9.85 UPGRADE_CLIPROXY_VERSION=8.0.23 UPGRADE_CLIPROXY_SHA256="$GOOD_SHA"
+run_guest UPGRADE_GRAPHIFY_VERSION=0.9.85
 expect_rc "missing ast-grep target refuses" 2 $?
-run_guest UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=latest UPGRADE_CLIPROXY_VERSION=8.0.23 UPGRADE_CLIPROXY_SHA256="$GOOD_SHA"
+run_guest UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=latest
 expect_rc "non-x.y.z graphify target refuses" 2 $?
-run_guest UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=0.9.85 UPGRADE_CLIPROXY_VERSION=8.0.23 UPGRADE_CLIPROXY_SHA256=abc
-expect_rc "malformed cli-proxy sha refuses" 2 $?
-run_guest UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=$'0.9.85\n;touch /tmp/x' UPGRADE_CLIPROXY_VERSION=8.0.23 UPGRADE_CLIPROXY_SHA256="$GOOD_SHA"
+run_guest UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=0.9.85
+run_guest UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=$'0.9.85\n;touch /tmp/x'
 expect_rc "multiline graphify target refuses" 2 $?
 
 BIN="$WORK/bin"; mkdir -p "$BIN" "$WORK/hhome"
@@ -119,7 +117,7 @@ esac
 exit 0
 EOS
 chmod +x "$BIN/ssh"
-TGT=(UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=0.9.85 UPGRADE_CLIPROXY_VERSION=8.0.23 "UPGRADE_CLIPROXY_SHA256=$GOOD_SHA")
+TGT=(UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=0.9.85)
 run_driver() {
   local frc="$1" fout="$2"; shift 2
   : > "$WORK/net.log"
@@ -130,19 +128,10 @@ run_driver() {
 
 run_driver 0 'RESULT: 0 failure(s)' user@localhost 2299 "$WORK/key"
 expect_rc "driver passes when the guest stage passes" 0 "$DRV_RC"
-expect_has "driver hands the targets to the guest" "UPGRADE_CLIPROXY_VERSION='8.0.23'" "$(cat "$WORK/net.log")"
-expect_has "driver hands the real sha to the guest" "UPGRADE_CLIPROXY_SHA256='$GOOD_SHA'" "$(cat "$WORK/net.log")"
+expect_has "driver hands the targets to the guest" "UPGRADE_GRAPHIFY_VERSION='0.9.85'" "$(cat "$WORK/net.log")"
 
 run_driver 1 'RESULT: 1 failure(s)' user@localhost 2299 "$WORK/key"
 expect_rc "driver fails when the guest stage fails" 1 "$DRV_RC"
-
-run_driver 1 'FAIL  cli-proxy-api is none: checksum mismatch' --expect-red user@localhost 2299 "$WORK/key"
-expect_rc "--expect-red passes when the stage fails on the bad pin" 0 "$DRV_RC"
-expect_has "--expect-red sends a bad sha, not the real one" "UPGRADE_CLIPROXY_SHA256='0000000000000000000000000000000000000000000000000000000000000000'" "$(cat "$WORK/net.log")"
-run_driver 0 'RESULT: 0 failure(s)' --expect-red user@localhost 2299 "$WORK/key"
-expect_rc "--expect-red FAILS when a bad pin does not fail the stage" 1 "$DRV_RC"
-run_driver 1 'FAIL  something unrelated' --expect-red user@localhost 2299 "$WORK/key"
-expect_rc "--expect-red FAILS when the stage failed for another reason" 1 "$DRV_RC"
 
 : > "$WORK/net.log"
 env -i PATH="$BIN:$PATH" HOME="$WORK/hhome" FAKE_NET_LOG="$WORK/net.log" bash "$DRIVER" user@localhost 2299 "$WORK/key" >/dev/null 2>&1; rc=$?

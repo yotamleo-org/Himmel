@@ -43,8 +43,6 @@ esac
 pin() { sed -n "s/^$2=\"\\(.*\\)\"\$/\\1/p" "$1" | head -n1; }
 CLAUDE_VER="$(pin "$ROOT/scripts/machine-setup/installer-pins.sh" CLAUDE_VERSION)"
 CLAUDE_SHA="$(pin "$ROOT/scripts/machine-setup/installer-pins.sh" CLAUDE_LINUX_X64_SHA256)"
-PROXY_VER="$(pin "$ROOT/scripts/setup/cli-proxy-lane.sh" VERSION)"
-PROXY_SHA="$(pin "$ROOT/scripts/setup/cli-proxy-lane.sh" ASSET_SHA256)"
 
 # shellcheck source=../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh" || { echo "vm-maintain.sh: cannot source prim.sh" >&2; exit 2; }
@@ -89,8 +87,8 @@ guest_out() {
 
 cmd_run() {
     local snap ver now
-    [ -n "$CLAUDE_VER" ] && [ -n "$CLAUDE_SHA" ] && [ -n "$PROXY_VER" ] && [ -n "$PROXY_SHA" ] \
-        || fail pins "could not read the claude or cli-proxy pin from the repo"
+    [ -n "$CLAUDE_VER" ] && [ -n "$CLAUDE_SHA" ] \
+        || fail pins "could not read the claude pin from the repo"
     now="${VM_MAINTAIN_NOW:-$(date -u +%Y%m%d-%H%M)}"
     snap="${SNAP_PREFIX}${now}"
     acquire
@@ -106,10 +104,6 @@ cmd_run() {
     guest_out codex-update "$GUEST_PATH; codex --version"
     [ -n "$OUT" ] || fail codex-update "codex --version printed nothing"
 
-    guest_step cli-proxy-update --timeout 600 -- "d=\"\$HOME/.cli-proxy-api\"; if [ -x \"\$d/cli-proxy-api\" ] && [ \"\$(head -n1 \"\$d/cli-proxy-api.version\" 2>/dev/null)\" = '$PROXY_VER' ]; then echo current; exit 0; fi; set -e; mkdir -p \"\$d\"; t=\"\$HOME/.cache/vm-maintain.\$\$\"; mkdir -p \"\$t\"; a='CLIProxyAPI_${PROXY_VER}_linux_amd64.tar.gz'; curl -fsSL --proto '=https' --tlsv1.2 -o \"\$t/\$a\" 'https://github.com/router-for-me/CLIProxyAPI/releases/download/v$PROXY_VER/CLIProxyAPI_${PROXY_VER}_linux_amd64.tar.gz'; echo '$PROXY_SHA  '\"\$t/\$a\" | sha256sum -c -; tar -xzf \"\$t/\$a\" -C \"\$t\"; install -m 755 \"\$t/cli-proxy-api\" \"\$d/cli-proxy-api\"; printf '%s\\n' '$PROXY_VER' > \"\$d/cli-proxy-api.version\"; rm -rf \"\$t\""
-    guest_out cli-proxy-update '[ -x "$HOME/.cli-proxy-api/cli-proxy-api" ] && head -n1 "$HOME/.cli-proxy-api/cli-proxy-api.version"'; ver="$(printf '%s\n' "$OUT" | head -n1)"
-    [ "$ver" = "$PROXY_VER" ] || fail cli-proxy-update "the version stamp reads '${ver:-nothing}', the pin is $PROXY_VER"
-
     if [ "$NO_SCAN" -eq 1 ]; then
         sdk "$VM" down >/dev/null || fail power-off "vmsdk down failed"
         BOOTED=0
@@ -124,7 +118,7 @@ cmd_run() {
     fi
     record "$snap"
     prune
-    say "OK $VM updated (claude $CLAUDE_VER, cli-proxy $PROXY_VER) and snapshotted as $snap; newest good recorded in $NEWEST"
+    say "OK $VM updated (claude $CLAUDE_VER) and snapshotted as $snap; newest good recorded in $NEWEST"
 }
 
 record_locked() {
@@ -176,13 +170,7 @@ def claude():
 def codex():
     t = (load("~/.codex/auth.json") or {}).get("tokens") or {}
     return ("live", "") if t.get("refresh_token") else ("expired", "no Codex login")
-def proxy():
-    for p in glob.glob(os.path.expanduser("~/.cli-proxy-api/codex-*.json")):
-        d = load(p) or {}
-        if d.get("refresh_token") and not d.get("disabled"):
-            return "live", ""
-    return "expired", "no enabled codex login for the proxy"
-for name, fn in (("claude", claude), ("codex", codex), ("cli-proxy", proxy)):
+for name, fn in (("claude", claude), ("codex", codex)):
     s, why = fn()
     print("PROBE", name, s, why)
 '
@@ -191,7 +179,6 @@ login_cmd() {
     case "$1" in
         claude) echo "claude auth login" ;;
         codex) echo "codex login --device-auth" ;;
-        cli-proxy) echo "\$HOME/.cli-proxy-api/cli-proxy-api -config \$HOME/.cli-proxy-api/config.yaml -codex-device-login" ;;
     esac
 }
 
@@ -204,8 +191,8 @@ cmd_probe() {
     [ "$rc" -eq 0 ] || fail probe "guest command rc=$rc: $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')"
     mkdir -p "$STATE_DIR"; logf="$STATE_DIR/probe-$VM.log"
     printf '%s\n' "$out" > "$logf"
-    n="$(printf '%s\n' "$out" | grep -cE '^PROBE (claude|codex|cli-proxy) (live|expired)')"
-    [ "$n" -eq 3 ] || fail probe "expected one result for each of claude, codex and cli-proxy, got $n: $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')"
+    n="$(printf '%s\n' "$out" | grep -cE '^PROBE (claude|codex) (live|expired)')"
+    [ "$n" -eq 2 ] || fail probe "expected one result for each of claude and codex, got $n: $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')"
     while read -r line; do
         case "$line" in "PROBE "*) ;; *) continue ;; esac
         read -r _ cli state why <<<"$line"

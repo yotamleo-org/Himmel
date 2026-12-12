@@ -535,7 +535,7 @@ _sync_codex_cli() {
         pacman) cmd="sudo pacman -Syu $(pacman -Qoq "$path" 2>/dev/null || echo codex)" ;;
         *)      cmd="reinstall $path from https://github.com/openai/codex/releases/latest" ;;
     esac
-    _cli_proxy_version_cmp "$inst" "$latest" || rc=$?
+    _semver_cmp "$inst" "$latest" || rc=$?
     case "$rc" in
         1)
             echo "    codex ${inst:-?} is current (latest $latest)."
@@ -625,7 +625,7 @@ _sync_claude_cli() {
         claude_version_lt "$inst" "$CLAUDE_MIN_VERSION" || floor_rc=$?
         [ "$floor_rc" -eq 0 ] && below=1
     fi
-    _cli_proxy_version_cmp "$inst" "$latest" || rc=$?
+    _semver_cmp "$inst" "$latest" || rc=$?
     [ "$rc" -eq 0 ] && behind=1
     if [ "$below" -eq 0 ] && [ "$behind" -eq 0 ]; then
         if [ "$rc" -eq 1 ]; then
@@ -692,7 +692,7 @@ _sync_claude_cli() {
             return 1
         elif [ "$after" != "$inst" ]; then
             local after_cmp=0
-            _cli_proxy_version_cmp "$after" "$latest" || after_cmp=$?
+            _semver_cmp "$after" "$latest" || after_cmp=$?
             if [ "$after_cmp" -eq 0 ]; then
                 echo "    claude $inst -> $after (upgraded via ${owner:-native}; latest is $latest)."
                 _probe_tool_row claude updated "$inst -> $after (latest $latest)"
@@ -2406,7 +2406,7 @@ print_versions_table() {
     echo ""
     echo "==> himmel ecosystem versions (read-only — nothing was pulled, rebuilt, restarted or upgraded)"
     printf '    %-14s %-8s %-30s %-30s %s\n' component state installed available note
-    for id in himmel plugins jira_cli qmd_fork hermes luna_template cli_proxy node npm bun; do
+    for id in himmel plugins jira_cli qmd_fork hermes luna_template node npm bun; do
         row=$(grep "^$id|" "$VER_FILE" 2>/dev/null | tail -1 || true)
         if [ -n "$row" ]; then
             IFS='|' read -r _ inst avail state note <<EOF
@@ -2426,7 +2426,7 @@ EOF
         printf '    %-14s %-8s %-30s %-30s %s\n' "$id" "$state" "$inst" "$avail" "$note"
     done
     local extra_ids
-    extra_ids=$(cut -d'|' -f1 "$VER_FILE" 2>/dev/null | grep -vxE 'himmel|plugins|jira_cli|qmd_fork|hermes|luna_template|cli_proxy|node|npm|bun|pm' | awk '!seen[$0]++')
+    extra_ids=$(cut -d'|' -f1 "$VER_FILE" 2>/dev/null | grep -vxE 'himmel|plugins|jira_cli|qmd_fork|hermes|luna_template|node|npm|bun|pm' | awk '!seen[$0]++')
     while IFS= read -r id; do
         [ -n "$id" ] || continue
         row=$(grep "^$id|" "$VER_FILE" | tail -1)
@@ -2690,7 +2690,7 @@ sync_graph() {
     return 0
 }
 
-_cli_proxy_version_cmp() {
+_semver_cmp() {
     [ -n "$1" ] && [ -n "$2" ] || return 2
     command -v python3 >/dev/null 2>&1 || return 2
     python3 - "$1" "$2" <<'PY' 2>/dev/null || return $?
@@ -2759,77 +2759,6 @@ _vm_proof_gate() {
             echo "          no roll and no operator-ack route until ~/.himmel/config.json is fixed (docs/setup/vm-mode.md)." >&2
             return 2 ;;
     esac
-}
-
-sync_cli_proxy() {
-    local mode="${1:-apply}"
-    local lane="$ROOT/scripts/setup/cli-proxy-lane.sh"
-    local pin stamp_file installed cmp_rc
-    echo "==> cli-proxy-api host roll"
-    if [ "$(uname -s 2>/dev/null)" != "Linux" ]; then
-        echo "    skip: the cli-proxy lane script is Linux-only."
-        _ver_row cli_proxy - - n/a "lane script not found"
-        return 0
-    fi
-    if [ ! -f "$lane" ]; then
-        echo "    skip: $(basename "$lane") not found ($lane)."
-        _ver_row cli_proxy - - n/a "lane script not found"
-        return 0
-    fi
-    pin="$(grep -oE '^VERSION="[0-9][0-9A-Za-z.+-]*"' "$lane" 2>/dev/null | head -1 | sed -E 's/.*"([^"]*)".*/\1/')"
-    if [ -z "$pin" ]; then
-        echo "    skip: could not read the VERSION pin from cli-proxy-lane.sh."
-        _ver_row cli_proxy - - unknown "could not read the pin from $(basename "$lane")"
-        return 0
-    fi
-    stamp_file="$(cadence_user_home)/.cli-proxy-api/cli-proxy-api.version"
-    if [ ! -f "$stamp_file" ]; then
-        echo "    skip: no cli-proxy-api install on this machine (no $stamp_file)."
-        _ver_row cli_proxy - "v$pin" n/a "not installed on this machine"
-        echo "          first install is deliberate operator setup: bash \"$lane\" --install"
-        return 0
-    fi
-    installed="$(head -1 "$stamp_file" 2>/dev/null | tr -d '\r')"
-    if [ "$installed" = "$pin" ]; then
-        echo "    up-to-date: host at v$installed = pin."
-        _ver_row cli_proxy "v$installed" "v$pin" current
-        return 0
-    fi
-    if _cli_proxy_version_cmp "$installed" "$pin"; then cmp_rc=0; else cmp_rc=$?; fi
-    if [ "$cmp_rc" -eq 1 ]; then
-        echo "    not behind: host v${installed:-?} is not older than pin v$pin — leaving as-is (never downgrades)."
-        _ver_row cli_proxy "v${installed:-?}" "v$pin" current "not older than the pin"
-        return 0
-    fi
-    if [ "$cmp_rc" -ne 0 ]; then
-        _ver_row cli_proxy "v${installed:-?}" "v$pin" unknown "could not compare (no python3, or the stamp is not a version)"
-        echo "    cannot verify: host v${installed:-?} vs pin v$pin could not be compared" >&2
-        echo "                   (no python3, or the version stamp is not a version) — NOT rolling." >&2
-        echo "                   Roll it yourself if the pin is what you want:" >&2
-        echo "                   bash \"$lane\" --roll" >&2
-        return 0
-    fi
-    if [ "$mode" = "check" ]; then
-        echo "    behind: host v${installed:-?} < pin v$pin — run without --check to roll it."
-        _ver_row cli_proxy "v${installed:-?}" "v$pin" behind
-        return 0
-    fi
-    local gate_rc
-    _vm_proof_gate cli_proxy; gate_rc=$?
-    if [ "$gate_rc" -ne 0 ]; then
-        echo "    not rolling: host stays on v${installed:-?} (pin v$pin)." >&2
-        [ "$gate_rc" -eq 1 ] && return 0
-        return 1
-    fi
-    echo "    rolling host v${installed:-?} -> v$pin (--roll; stop -> install -> restart -> verify the pin)"
-    if bash "$lane" --roll; then
-        echo "    cli-proxy-api rolled to v$pin."
-        return 0
-    fi
-    echo "    warn: cli-proxy roll did not complete (host stays on v${installed:-?}) — see the message above." >&2
-    echo "          if it refused a bounce, a codex-lane client was connected; re-run when idle:" >&2
-    echo "          bash \"$lane\" --roll" >&2
-    return 1
 }
 
 sync_marketplaces() {
@@ -3554,7 +3483,7 @@ Usage: scripts/himmel-update.sh [MODE]
 
 Update the himmel checkout and every component it manages. With no MODE it runs
 the real update: pull, marketplace re-sync, jira CLI rebuild, qmd fork, hermes,
-luna template, then the advisory steps (cli-proxy-api, codex, toolchain,
+luna template, then the advisory steps (codex, toolchain,
 probe-mode station tools such as rtk).
 
 Modes:
@@ -3572,7 +3501,7 @@ Modes:
 USAGE
     printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes' # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names it in the usage text
     cat <<'USAGE'
-                      luna_template graphify graph cli_proxy marketplaces toolchain tools
+                      luna_template graphify graph marketplaces toolchain tools
                       drift drift-check (installer-drift pass; -check is read-only)
                       plugin-refresh (update version-behind @himmel plugins in
                       user and project scopes, prune entries for deleted
@@ -3607,7 +3536,7 @@ chosen step's output in full.
 Environment: HIMMEL_UPDATE_CHANNEL=stable|pre follows release tags instead of the
 branch upstream; HIMMEL_UPDATE_AUTOSTASH=1 autostashes a dirty tree around the pull.
 HIMMEL_UPDATE_VM_ACK=<rollback point> is the operator ack for a VM-proof roll
-(cli_proxy) under vm.mode=none, honoured only with --only cli_proxy; under a
+(toolchain) under vm.mode=none, honoured only with --only toolchain; under a
 vm.mode config error nothing rolls (docs/setup/vm-mode.md).
 USAGE
 }
@@ -3940,7 +3869,7 @@ fi
 if [ "${1:-}" = "--only" ]; then
     only_item="${2:-}"
     if [ -z "$only_item" ]; then
-        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         exit 2
     fi
     branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
@@ -3969,7 +3898,6 @@ if [ "${1:-}" = "--only" ]; then
         luna_template) update_luna_template apply || only_rc=1 ;;
         graphify)      sync_graphify ;;
         graph)         sync_graph apply ;;
-        cli_proxy)     sync_cli_proxy || only_rc=1 ;;
         marketplaces)  sync_marketplaces ;;
         toolchain)     report_toolchain apply ;;
         clis)          sync_agent_clis apply || only_rc=1 ;;
@@ -3984,7 +3912,7 @@ if [ "${1:-}" = "--only" ]; then
         harness_links) sync_harness_links || only_rc=1 ;;
         tmp_reap)      sync_tmp_reap || only_rc=1 ;;
         *)
-            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
             exit 2 ;;
     esac
     report_qmd_daemon_restart
@@ -4016,7 +3944,6 @@ if [ "${1:-}" = "--versions" ]; then
         update_qmd_fork check || true
         run_hermes_step check || true
         update_luna_template check || true
-        sync_cli_proxy check || true
         report_toolchain check || true
         sync_probe_tools check || true
         sync_agent_clis check || true
@@ -4052,7 +3979,6 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     update_antigravity_backstop check || true
     sync_agent_clis check || true
     update_luna_template check || true
-    sync_cli_proxy check || true
     sync_marketplaces check || true
     sync_graph check || true
     install_missing_himmel_plugins check || true
@@ -4186,7 +4112,6 @@ update_config_ui apply || true
 update_luna_mcp || true
 update_bypass_daemon apply || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
 update_telegram_bridge apply || true
-sync_cli_proxy || true
 sync_marketplaces
 install_missing_himmel_plugins apply
 update_installed_plugins apply

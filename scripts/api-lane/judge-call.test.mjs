@@ -273,7 +273,7 @@ test('the prompt tells the judge a class other needs a class-reason line', () =>
   assert.match(readFileSync(f.p.env, 'utf8'), /class-reason: <why>/);
 });
 
-test('the question carries the ceilings rows under a Claude chain, withheld under claudex, and the verdict still records', () => {
+test('the question carries the ceilings rows under a Claude chain, withheld under a non-Claude gateway, and the verdict still records', () => {
   const f = fixture();
   assert.ok(f.env.HIMMEL_CEILINGS_LEDGER.startsWith(f.dir), 'the ledger is pinned inside the case dir');
   const repo = join(f.dir, 'repo');
@@ -305,7 +305,7 @@ test('the question carries the ceilings rows under a Claude chain, withheld unde
   const rec = readFileSync(art.verdict_path, 'utf8');
   assert.match(rec, /^C-0001\ta\.sh\tdo_a\t$/m);
   assert.doesNotMatch(rec, new RegExp(secret));
-  const x = run({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8317', ANTHROPIC_MODEL: 'gpt-6.1-sol' });
+  const x = run({ ANTHROPIC_BASE_URL: 'https://gateway.example.test', ANTHROPIC_MODEL: 'gpt-6.1-sol' });
   assert.equal(x.status, 0, x.stderr);
   seen = readFileSync(f.p.env, 'utf8');
   assert.match(seen, /CEILINGS: withheld \(non-Claude session:/);

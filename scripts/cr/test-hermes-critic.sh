@@ -252,8 +252,9 @@ git -C "$lrepo" -c user.email=t@t -c user.name=t commit -q -m change
 CLAUDE_ARGV_CAPTURE="$work/native-argv" PATH="$bindir:$PATH" \
     bash "$CRITIC" --repo "$lrepo" --base "$lbase" --goal "test goal" --route claude >/dev/null 2>&1 \
     || fail "native baseline run failed"
-for lane in openrouter claudex; do
-    l=claude-openrouter; [ "$lane" = claudex ] && l=claude-codex
+# shellcheck disable=SC2043  # one lane left; the loop shape is kept
+for lane in openrouter; do
+    l=claude-openrouter
     : > "$work/lane-argv"; rm -f "$work/lane-seen"
     HIMMEL_CLAUDE_LANE="$lane" LANE_CAPTURE="$work/lane-seen" CLAUDE_ARGV_CAPTURE="$work/lane-argv" PATH="$bindir:$PATH" \
         bash "$mini/scripts/cr/hermes-critic.sh" --repo "$lrepo" --base "$lbase" --goal "test goal" --route claude >/dev/null 2>"$work/lane-err" \
@@ -270,18 +271,18 @@ rm -f "$repo/.salus"
 [ ! -e "$work/lane-seen" ] || fail "salus repo under openrouter: the launcher ran anyway"
 grep -q 'corpus "salus"' "$work/lane-err" || fail "salus repo under openrouter: stderr did not name the corpus: $(head -c 300 "$work/lane-err")"
 rm -f "$work/lane-seen"
-HANDOVER_DIR="$repo" HIMMEL_CLAUDE_LANE=claudex LANE_CAPTURE="$work/lane-seen" CLAUDE_ARGV_CAPTURE="$work/lane-argv" PATH="$bindir:$PATH" \
+HANDOVER_DIR="$repo" HIMMEL_CLAUDE_LANE=openrouter LANE_CAPTURE="$work/lane-seen" CLAUDE_ARGV_CAPTURE="$work/lane-argv" PATH="$bindir:$PATH" \
     bash "$mini/scripts/cr/hermes-critic.sh" --repo "$repo" --base "$base" --goal "test goal" --route claude >/dev/null 2>"$work/lane-err"
 rc=$?
-[ "$rc" -eq 0 ] || fail "handover-state repo under claudex: expected the run to proceed, got rc=$rc: $(head -c 300 "$work/lane-err")"
-[ -e "$work/lane-seen" ] || fail "handover-state repo under claudex: the launcher did not run"
+[ "$rc" -eq 0 ] || fail "handover-state repo under openrouter: expected the run to proceed, got rc=$rc: $(head -c 300 "$work/lane-err")"
+[ -e "$work/lane-seen" ] || fail "handover-state repo under openrouter: the launcher did not run"
 rm -f "$work/lane-seen"
-HIMMEL_CLAUDE_LANE=claudex LANE_CAPTURE="$work/lane-seen" CLAUDE_ARGV_CAPTURE="$work/lane-argv" PATH="$bindir:$PATH" \
+HIMMEL_CLAUDE_LANE=openrouter LANE_CAPTURE="$work/lane-seen" CLAUDE_ARGV_CAPTURE="$work/lane-argv" PATH="$bindir:$PATH" \
     bash "$mini/scripts/cr/hermes-critic.sh" --repo "$repo" --base "$base" --goal "test goal" --route claude >/dev/null 2>"$work/lane-err"
 rc=$?
-[ "$rc" -ne 0 ] || fail "unclassified repo under claudex: expected a refusal, got rc=0"
-[ ! -e "$work/lane-seen" ] || fail "unclassified repo under claudex: the launcher ran anyway"
-grep -q 'no known corpus' "$work/lane-err" || fail "unclassified repo under claudex: stderr did not say so: $(head -c 300 "$work/lane-err")"
+[ "$rc" -ne 0 ] || fail "unclassified repo under openrouter: expected a refusal, got rc=0"
+[ ! -e "$work/lane-seen" ] || fail "unclassified repo under openrouter: the launcher ran anyway"
+grep -q 'no known corpus' "$work/lane-err" || fail "unclassified repo under openrouter: stderr did not say so: $(head -c 300 "$work/lane-err")"
 frepo="$mini/foreign"
 mkdir -p "$frepo"
 git -C "$frepo" init -q -b main
@@ -291,12 +292,12 @@ cp "$repo/app.sh" "$frepo/app.sh"
 git -C "$frepo" add app.sh
 git -C "$frepo" -c user.email=t@t -c user.name=t commit -q -m change
 rm -f "$work/lane-seen"
-HIMMEL_CLAUDE_LANE=claudex LANE_CAPTURE="$work/lane-seen" CLAUDE_ARGV_CAPTURE="$work/lane-argv" PATH="$bindir:$PATH" \
+HIMMEL_CLAUDE_LANE=openrouter LANE_CAPTURE="$work/lane-seen" CLAUDE_ARGV_CAPTURE="$work/lane-argv" PATH="$bindir:$PATH" \
     bash "$mini/scripts/cr/hermes-critic.sh" --repo "$frepo" --base "$fbase" --goal "test goal" --route claude >/dev/null 2>"$work/lane-err"
 rc=$?
-[ "$rc" -ne 0 ] || fail "nested foreign repo under claudex: expected a refusal, got rc=0"
-[ ! -e "$work/lane-seen" ] || fail "nested foreign repo under claudex: the launcher ran anyway"
-grep -q 'no known corpus' "$work/lane-err" || fail "nested foreign repo under claudex: stderr did not say so: $(head -c 300 "$work/lane-err")"
+[ "$rc" -ne 0 ] || fail "nested foreign repo under openrouter: expected a refusal, got rc=0"
+[ ! -e "$work/lane-seen" ] || fail "nested foreign repo under openrouter: the launcher ran anyway"
+grep -q 'no known corpus' "$work/lane-err" || fail "nested foreign repo under openrouter: stderr did not say so: $(head -c 300 "$work/lane-err")"
 : > "$work/lane-argv"; rm -f "$work/lane-seen"
 # shellcheck disable=SC2016 # the stub text must keep its literal $vars
 sed -i.bak 's|^echo claude-openrouter > "\$LANE_CAPTURE"$|{ echo claude-openrouter; echo "cwd=${CLAUDE_OPENROUTER_CWD:-}"; } > "$LANE_CAPTURE"|' "$mini/scripts/claude-openrouter"

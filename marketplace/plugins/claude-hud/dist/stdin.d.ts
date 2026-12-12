@@ -13,7 +13,6 @@ export interface ContextUsage {
 export declare function getContextUsage(stdin: StdinData, autoCompactWindow?: number | null, transcriptTokens?: number): ContextUsage;
 export declare function isContextUnreported(stdin: StdinData): boolean;
 export declare function getModelName(stdin: StdinData): string;
-export declare function isClaudexLane(env?: NodeJS.ProcessEnv): boolean;
 export declare function resolveModelName(stdin: StdinData, transcript: TranscriptData | undefined, modelSource?: 'auto' | 'stdin' | 'transcript'): string;
 export declare function isBedrockModelId(modelId?: string): boolean;
 export declare function isVertexModelId(modelId?: string): boolean;

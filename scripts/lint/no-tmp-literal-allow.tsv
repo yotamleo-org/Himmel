@@ -47,7 +47,6 @@
 ^scripts/lanes/bench/scorecard/fixtures/tool-usage/basic/leg-a\.jsonl$		recorded scorecard fixture transcript
 ^scripts/telegram/alibaba-probe-once\.test\.ts$	expect\(override\)\.toBe\("/tmp/marker"\)	pure markerPath unit test string; never touches /tmp
 ^scripts/telegram/chief-route\.test\.ts$	/launch-bypass-worker /tmp/worker\.md	lockdown route classifier test string; never touches /tmp
-^scripts/telegram/spawn-claudex\.test\.ts$	CODEX_BANK_CACHE: "/tmp/c\.json"	pure codexBankCachePath unit test strings; never touches /tmp
 ^scripts/test-quiet-run\.sh$	/tmp/acme-8282-graphify-4576-wt	outside-worktree refusal test argument strings; never writes to /tmp
 ^scripts/test-uninstall\.sh$	an empty /tmp/\.git	diagnostic failure message naming a common stray-git location
 ^scripts/vm/lib/assert-provenance\.sh$	^INV="\$\{INV_BASE:-/tmp\}"$	runs inside the throwaway test VM guest, not on the host

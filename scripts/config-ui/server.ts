@@ -672,7 +672,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   const fleetPaths = async (fleet: Fleet): Promise<string[]> => {
     const home = env.HOME || homedir(), proc = procRootOf(env), store = t3StoreFile(env), bus = busRootOf(env, home);
-    const dirs = [join(home, ".claude", "sessions"), join(home, ".claude-codex", "sessions")];
+    const dirs = [join(home, ".claude", "sessions")];
     const paths = [...dirs, ...(store ? [store, `${store}-wal`] : []), ...["log", "ack", "cur"].map((d) => join(bus, d))];
     await Promise.all(fleet.sessions.map(async (r) => {
       const doc = await lookUp(`doc:${r.name}`, () => findDoc(env.HANDOVER_DIR || "", r.name));

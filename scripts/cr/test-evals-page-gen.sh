@@ -83,7 +83,7 @@ cal_row() {
     "{\"verdict_kappa\":$3,\"n_verdict\":$4,\"verdict_agree\":$5,\"n_twice\":$4,\"verdict_flips\":2,\"tiebreak_sent\":3,\"tiebreak_grader1\":2,\"tiebreak_grader2\":1,\"tiebreak_missing\":0}" '{}'
 }
 grader() { printf '{"role":"%s","model":"%s","effort":"high","lane":"%s","vendor":"%s"}' "$@"; }
-CAL_A="[$(grader grader1 gpt-x claudex openai),$(grader grader2 google/gemini-x openrouter google),$(grader tiebreak deepseek/deepseek-x openrouter deepseek)]"
+CAL_A="[$(grader grader1 gpt-x codex openai),$(grader grader2 google/gemini-x openrouter google),$(grader tiebreak deepseek/deepseek-x openrouter deepseek)]"
 CAL_B="[$(grader grader1 opus native anthropic),$(grader grader2 google/gemini-x openrouter google),$(grader tiebreak deepseek/deepseek-x openrouter deepseek)]"
 {
   pdd_row 2026-10-23T10:00:00Z 3 0.025 0.0085 0.0711

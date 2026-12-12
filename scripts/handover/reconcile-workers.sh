@@ -6,7 +6,6 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BRIDGE="${WORKER_BRIDGE_ROOT:-${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}}"
 MODE="${1:-reconcile}"
 RECONCILE_GRACE_SECS="${RECONCILE_GRACE_SECS:-120}"
 RECONCILE_UNPROBEABLE_CEILING_SECS="${RECONCILE_UNPROBEABLE_CEILING_SECS:-172800}"
@@ -227,7 +226,13 @@ _report_seat() {
 }
 
 census_paths=""
-claudex_roots=$(node "$SCRIPT_DIR/../lanes/claudex-session-root.mjs" all ${WORKER_BRIDGE_ROOT:+--bridge-root "$WORKER_BRIDGE_ROOT"}) || claudex_roots="$BRIDGE/claudex-sessions"
+if [ -n "${WORKER_BRIDGE_ROOT:-}" ]; then
+    claudex_roots="$WORKER_BRIDGE_ROOT/claudex-sessions"
+elif [ -n "${BRIDGE_ROOT:-}" ]; then
+    claudex_roots="$BRIDGE_ROOT/claudex-sessions"
+else
+    claudex_roots="$HOME/.himmel/bridge/claudex-sessions"$'\n'"$HOME/.claude/handover/bridge/claudex-sessions"
+fi
 claudex_dirs=()
 while read -r d; do [ -n "$d" ] && claudex_dirs+=("$d"); done <<< "$claudex_roots"
 for lane_dir in "${claudex_dirs[@]}"; do

@@ -114,29 +114,13 @@
 # headed-arm.sh's own exit codes (0-9 and 13), since this wrapper never
 # reaches headed-arm.sh in any of these cases.
 #
-# --lane: native (default), claudex,
+# --lane: native (default),
 # openrouter or deepseek (see lane_registry below; glm refuses).
 # OpenRouter uses HEADED_ARM_WORKER_OPENROUTER_BIN (default ../../claude-openrouter),
 # the same recorder/profile shim, a pinned Sonnet 5.5 slug and WORKER_SESSION_LANE=openrouter.
 # Its backend credit floor replaces subscription-bank admission, not fleet admission.
-# --lane claudex (or
-# WORKER_SESSION_LANE=claudex in the launching shell - the flag wins if both are
-# given) routes the worker through scripts/claude-codex on the codex weekly
-# bank instead of the Claude subscription bank: it routes headed-arm.sh's
-# HEADED_ARM_LAUNCHER through the preface shim to the claudex binary (seam:
-# HEADED_ARM_WORKER_CLAUDEX_BIN, default ../../claude-codex), turns on the `script`
-# tty recorder (HEADED_ARM_RECORDER=1 - load-bearing: konsole -e output is
-# otherwise lost and a silent claudex death is undiagnosable), and exports
-# CLAUDEX_LANE_OK=1 + CLAUDE_CODE_EFFORT_LEVEL=${CLAUDE_CODE_EFFORT_LEVEL:-${WORKER_SESSION_EFFORT:-xhigh}}
-# (an explicit value wins, then WORKER_SESSION_EFFORT, then decision 223's gpt-6.1-sol default) into the
-# launched process via HEADED_ARM_LAUNCHER_ENV. An empty/omitted MODEL
-# defaults to gpt-6.1-sol for this lane (native's own --judge default,
-# claude-opus-5-5, is a Claude tier and would defeat the point of
-# switching lanes). Context stays this wrapper's standard pin:
-# --autocompact 200000 is the worker's ceiling; scripts/claude-codex's
-# own CLAUDE_CODE_AUTO_COMPACT_WINDOW=272000 default never applies because
-# `exec claude "$@"` forwards the CLI flag, which wins. An unknown lane
-# name is a usage error (exit 2), not a silent fallback to native.
+# An unknown lane name (the retired claudex lane included) is a usage error
+# (exit 2), not a silent fallback to native.
 #
 # --profile: applies a named plugin profile
 # from scripts/lanes/plugin-profiles.json to the launched worker, plus the worker
@@ -163,8 +147,8 @@
 #   2. The same shim prepends `--append-system-prompt-file <worker-preface>`, so
 #      the invariant worker rules ride the system prompt instead of being retyped
 #      into every brief. This worker-preface is a per-worker concatenation of
-#      docs/handover/worker-preface.md, exactly one channel block (native,
-#      claudex or openrouter) and the launch line, written next to the launch
+#      docs/handover/worker-preface.md, exactly one channel block (native
+#      or openrouter) and the launch line, written next to the launch
 #      log at real-launch time. On the native lane the
 #      brief's own contract (the brief up to but excluding its `## Results`
 #      tail, or the whole file if it has none) does NOT ride this preface -
@@ -200,9 +184,8 @@
 # native lane on a claude-sonnet-5 model only. A profile's opusAutocompact /
 # opusContextGuard apply the same way to the native lane on a claude-opus-5 model only.
 # See the _comment in plugin-profiles.json.
-# --profile composes with --lane claudex: the shim prepends
-# profile flags, then execs scripts/claude-codex via WORKER_SESSION_CLAUDE_BIN. The
-# backend and its guarded argument screen remain in the launch path.
+# --profile composes with --lane openrouter: the shim prepends
+# profile flags, then execs the lane binary via WORKER_SESSION_CLAUDE_BIN.
 # Seams: HEADED_ARM_WORKER_PROFILES overrides the plugin-profiles.mjs resolver
 # path, HEADED_ARM_WORKER_PREFACE the preface file, HEADED_ARM_WORKER_SHIM the
 # launcher shim - all script-relative by default, all so the suite can drive
@@ -391,7 +374,7 @@ HEADED_ARM_UNAME="${HEADED_ARM_UNAME:-$(uname -s 2>/dev/null)}"
 export HEADED_ARM_UNAME
 
 usage() {
-    echo "usage: headed-arm-worker.sh [--dry-run] [--headless] [--code-mode] [--brake-off] [--fleet <manifest>] [--ignore-denials] [--no-prior-art-check] [--lane native|claudex|openrouter|deepseek] (--profile <name[,name...]> | --no-profile) [--relay] [--judge] [--consult] [--rm-release <R>] [--chief <name>] [--rewrite-chief] [--context-guard compact|handoff|none] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model]" >&2
+    echo "usage: headed-arm-worker.sh [--dry-run] [--headless] [--code-mode] [--brake-off] [--fleet <manifest>] [--ignore-denials] [--no-prior-art-check] [--lane native|openrouter|deepseek] (--profile <name[,name...]> | --no-profile) [--relay] [--judge] [--consult] [--rm-release <R>] [--chief <name>] [--rewrite-chief] [--context-guard compact|handoff|none] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model]" >&2
     echo "  --rewrite-chief: a brief that names another chief than --chief / HIMMEL_CONSOLE_NAME is refused; with this flag an unrun brief's chief name and RETASK nonce are rewritten in place to the launching chief instead" >&2
     echo "  --code-mode: opt this one worker into Claude Code's experimental Code Mode (CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 for its claude only); a plain native --profile worker only, and it runs without Remote Control, which Code Mode cannot share a session with" >&2
     echo "  --context-guard: the worker context guard (default none = off, except a Sonnet launch on a profile that sets one: worker-impl hands off, worker-eval compacts); see docs/internals/worker-context-guard.md" >&2
@@ -545,7 +528,7 @@ while :; do
         --lane)
             if [ "$#" -lt 2 ]; then
                 usage
-                echo "headed-arm-worker: --lane requires a value (native, claudex, openrouter or deepseek)" >&2
+                echo "headed-arm-worker: --lane requires a value (native, openrouter or deepseek)" >&2
                 exit 2
             fi
             LANE="$2"; shift 2 ;;
@@ -646,7 +629,7 @@ if [ "$CONSULT" -eq 1 ]; then
     done
     if [ "$LANE" != "native" ]; then
         usage
-        echo "headed-arm-worker: --consult refuses --lane $LANE: the read-only envelope is native-lane only (claudex settings-deny parity is unverified, so it fails closed)" >&2
+        echo "headed-arm-worker: --consult refuses --lane $LANE: the read-only envelope is native-lane only (the other lanes' settings-deny parity is unverified, so it fails closed)" >&2
         exit 2
     fi
     _consult_raw="${WORKER_SESSION_REPO:-${HEADED_ARM_REPO:-$(dirname "$0")/../../..}}"
@@ -738,9 +721,6 @@ lane_registry() {
     LANE_PREFACE=""; LANE_BANK_GATE="$1"; LANE_REFUSE=""
     case "$1" in
         native) ;;
-        claudex)
-            LANE_BIN_NAME=claude-codex; LANE_BIN_OVERRIDE="${HEADED_ARM_WORKER_CLAUDEX_BIN:-}"
-            LANE_CHANNEL="file"; LANE_PREFACE=claudex ;;
         openrouter)
             LANE_BIN_NAME=claude-openrouter; LANE_BIN_OVERRIDE="${HEADED_ARM_WORKER_OPENROUTER_BIN:-}"
             LANE_CHANNEL="file"; LANE_PREFACE=openrouter ;;
@@ -753,7 +733,7 @@ lane_registry() {
 }
 if ! lane_registry "$LANE"; then
     usage
-    echo "headed-arm-worker: unknown lane: $LANE (expected native, claudex, openrouter or deepseek)" >&2
+    echo "headed-arm-worker: unknown lane: $LANE (expected native, openrouter or deepseek)" >&2
     exit 2
 fi
 if [ -n "$LANE_REFUSE" ]; then
@@ -1931,16 +1911,6 @@ if [ "$LANE" != "native" ]; then
     worker_propagate_env WORKER_SESSION_DOC "$DOC"
 fi
 
-if [ "$LANE" = "claudex" ]; then
-    LANE_BIN="${LANE_BIN_OVERRIDE:-$HERE/../../$LANE_BIN_NAME}"
-    export HEADED_ARM_LAUNCHER="$LANE_BIN"
-    worker_propagate_env CLAUDEX_LANE_OK 1
-    worker_propagate_env CLAUDE_CODE_EFFORT_LEVEL "${CLAUDE_CODE_EFFORT_LEVEL:-${WORKER_SESSION_EFFORT:-xhigh}}"
-    export HEADED_ARM_RECORDER=1
-    [ -z "$MODEL" ] && MODEL="gpt-6.1-sol"
-    worker_propagate_env CODEX_MODEL "$MODEL"
-fi
-
 if [ "$LANE" = "openrouter" ]; then
     OR_MODEL="${MODEL:-anthropic/claude-sonnet-5.5}"
     OR_MODEL="${OR_MODEL%\[1m\]}"
@@ -2360,12 +2330,12 @@ EOF_CS_FILES
 fi
 
 if [ "$LANE_CHANNEL" = "file" ]; then
-    CLAUDEX_PREFACE="$HERE/../../../docs/handover/worker-preface-$LANE_PREFACE.md"
+    LANE_PREFACE_FILE="$HERE/../../../docs/handover/worker-preface-$LANE_PREFACE.md"
     export HEADED_ARM_LAUNCHER="${HEADED_ARM_WORKER_SHIM:-$HERE/../../lanes/worker-claude-launcher.sh}"
     worker_propagate_env WORKER_SESSION_CLAUDE_BIN "$LANE_BIN"
-    for _worker_need in "$CLAUDEX_PREFACE" "$HEADED_ARM_LAUNCHER"; do
+    for _worker_need in "$LANE_PREFACE_FILE" "$HEADED_ARM_LAUNCHER"; do
         if [ ! -f "$_worker_need" ]; then
-            echo "headed-arm-worker: --lane claudex: required file missing: $_worker_need" >&2
+            echo "headed-arm-worker: --lane $LANE: required file missing: $_worker_need" >&2
             exit 2
         fi
     done
@@ -2373,7 +2343,7 @@ if [ "$LANE_CHANNEL" = "file" ]; then
         WORKER_SESSION_PROFILE_PREFACE="$_worker_log_dir/$NAME.worker-preface.md"
         worker_propagate_env WORKER_SESSION_PROFILE_PREFACE "$WORKER_SESSION_PROFILE_PREFACE"
     else
-        WORKER_SESSION_PROFILE_PREFACE="$CLAUDEX_PREFACE"
+        WORKER_SESSION_PROFILE_PREFACE="$LANE_PREFACE_FILE"
         worker_propagate_env WORKER_SESSION_PROFILE_PREFACE "$WORKER_SESSION_PROFILE_PREFACE"
     fi
 fi
@@ -2416,7 +2386,7 @@ if [ "$READINESS" -eq 0 ]; then
     _pt_files=()
     [ -z "$PROFILE" ] || _pt_files+=("$WORKER_SESSION_PREFACE")
     [ -z "$NATIVE_BLOCK" ] || _pt_files+=("$NATIVE_BLOCK")
-    [ "$LANE_CHANNEL" != file ] || _pt_files+=("$CLAUDEX_PREFACE")
+    [ "$LANE_CHANNEL" != file ] || _pt_files+=("$LANE_PREFACE_FILE")
     if [ "${#_pt_files[@]}" -gt 0 ]; then
         _pt_model="$MODEL"
         case "$LANE" in
@@ -2564,7 +2534,7 @@ if [ -n "$PROFILE" ]; then
         chmod 600 "$PROFILE_SETTINGS" 2>/dev/null || true
     fi
     if [ "$LANE_CHANNEL" = "file" ]; then
-        if ! { cat "$WORKER_SESSION_PREFACE" "$CLAUDEX_PREFACE" && printf '\n%s\n' "$WORKER_LAUNCH_IDENTITY"; } > "$WORKER_SESSION_PROFILE_PREFACE"; then
+        if ! { cat "$WORKER_SESSION_PREFACE" "$LANE_PREFACE_FILE" && printf '\n%s\n' "$WORKER_LAUNCH_IDENTITY"; } > "$WORKER_SESSION_PROFILE_PREFACE"; then
             echo "headed-arm-worker: --lane $LANE: cannot write preface to $WORKER_SESSION_PROFILE_PREFACE" >&2
             exit 2
         fi

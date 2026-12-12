@@ -1,12 +1,8 @@
-import { isBedrockModelId, isClaudexLane, isVertexModelId } from './stdin.js';
+import { isBedrockModelId, isVertexModelId } from './stdin.js';
 // Claude Code's own session cost. Bedrock and Vertex bill through the cloud provider,
 // so their list-price figure is shown only with display.showRoutedCost, and only once
 // it is positive (it reads $0.00 until the first response).
 export function getNativeCostUsd(stdin, options) {
-    // himmel delta: the claudex lane's cost is not Claude's, so it is never reported.
-    if (isClaudexLane()) {
-        return null;
-    }
     const cost = stdin.cost?.total_cost_usd;
     if (typeof cost !== 'number' || !Number.isFinite(cost) || cost < 0) {
         return null;

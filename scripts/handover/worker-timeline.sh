@@ -2,7 +2,7 @@
 # scripts/handover/worker-timeline.sh
 #
 # Reconstruct a per-worker critical-path timeline from data that already exists:
-#   - worker dispatches : claudex-sessions/*/meta.json (see lanes/claudex-session-root.mjs)
+#   - worker dispatches : claudex-sessions/*/meta.json (historical registry; no lane writes it any more)
 #                         (started_at = dispatch; meta.json mtime = exit/land stamp,
 #                          since NO meta.json carries an explicit end timestamp —
 #                          verified across every session; the file's mtime is the
@@ -59,9 +59,12 @@ load_dotenv --root "$(_load_dotenv_primary_for "$SCRIPT_DIR/../..")" HANDOVER_DI
 claudex_dir="${WORKER_SESSION_TIMELINE_WORKER_CLAUDEX:-}"
 claudex_legacy=""
 if [ -z "$claudex_dir" ]; then
-  claudex_roots=$(node "$SCRIPT_DIR/../lanes/claudex-session-root.mjs" all) || claudex_roots=""
-  claudex_dir=$(printf '%s\n' "$claudex_roots" | sed -n 1p)
-  claudex_legacy=$(printf '%s\n' "$claudex_roots" | sed -n 2p)
+  if [ -n "${BRIDGE_ROOT:-}" ]; then
+    claudex_dir="$BRIDGE_ROOT/claudex-sessions"
+  else
+    claudex_dir="$HOME/.himmel/bridge/claudex-sessions"
+    claudex_legacy="$HOME/.claude/handover/bridge/claudex-sessions"
+  fi
 fi
 if [ -n "${WORKER_SESSION_TIMELINE_CHAIN_LEDGER:-}" ]; then
   chain_ledger="$WORKER_SESSION_TIMELINE_CHAIN_LEDGER"

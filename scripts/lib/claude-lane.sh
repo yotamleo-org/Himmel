@@ -4,13 +4,11 @@
 # Sets CLAUDE_LANE_CMD (array) to the command a site execs in place of `claude`:
 #   HIMMEL_CLAUDE_LANE unset / empty / native -> claude            (today's argv, unchanged)
 #   openrouter                                -> <repo>/scripts/claude-openrouter
-#   claudex                                   -> <repo>/scripts/claude-codex
 # Anything else refuses (rc 2) — never a silent fallback to native. The lane
 # launchers exec `claude "$@"`, so a site keeps its own flags, permission mode
 # and --output-format json parsing. claude_lane_resolve does NO egress check:
-# claude-codex runs only cwd-based guards (.salus walk, phi-roots, egress-denylist)
-# and claude-openrouter classifies the corpus by cwd, while the wired sites run
-# claude from a TMPDIR scratch cwd, so neither launcher sees the reviewed repo.
+# claude-openrouter classifies the corpus by cwd, while the wired sites run
+# claude from a TMPDIR scratch cwd, so the launcher does not see the reviewed repo.
 # A site that reviews a repo therefore calls claude_lane_egress <reviewed-repo>
 # after it: it classifies that repo and asks the egress matrix.
 # bash 3.2-safe.
@@ -20,9 +18,8 @@ claude_lane_resolve() {
   case "${HIMMEL_CLAUDE_LANE:-native}" in
     native)     CLAUDE_LANE_CMD=(claude) ;;
     openrouter) CLAUDE_LANE_CMD=("$root/scripts/claude-openrouter") ;;
-    claudex)    CLAUDE_LANE_CMD=("$root/scripts/claude-codex") ;;
     *)
-      echo "claude-lane: unknown HIMMEL_CLAUDE_LANE='${HIMMEL_CLAUDE_LANE}' (valid: native, openrouter, claudex) - refusing, no fallback" >&2
+      echo "claude-lane: unknown HIMMEL_CLAUDE_LANE='${HIMMEL_CLAUDE_LANE}' (valid: native, openrouter) - refusing, no fallback" >&2
       return 2 ;;
   esac
 }
@@ -35,7 +32,6 @@ claude_lane_egress() {
   case "$lane" in
     native) return 0 ;;
     openrouter) prov=openrouter ;;
-    claudex) prov=openai-codex ;;
     *) echo "claude-lane: unknown HIMMEL_CLAUDE_LANE='$lane' - refusing" >&2; return 2 ;;
   esac
   dir="$(cd -P "$dir" 2>/dev/null && pwd -P)" || {

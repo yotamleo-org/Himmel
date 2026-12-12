@@ -7,7 +7,7 @@
 # resolves its own repo root from BASH_SOURCE, so it is copied into a throwaway
 # clone (with a local bare upstream) and run from there. Every external tool is
 # a fixture (claude stub that LOGS every call, stub upgrade.sh, stub qmd-bin.sh,
-# a fake cli-proxy stamp, a NousResearch-named local hermes checkout) — the
+# a NousResearch-named local hermes checkout) — the
 # real update chain is never run against the station.
 #
 # Covers:
@@ -179,8 +179,6 @@ mkdir -p "$CHECKOUT_DIR/scripts/jira/src" "$CHECKOUT_DIR/scripts/jira/dist"
 printf '{"name":"jira"}\n' > "$CHECKOUT_DIR/scripts/jira/package.json"
 printf 'x\n' > "$CHECKOUT_DIR/scripts/jira/src/index.ts"
 printf '999\n' > "$CHECKOUT_DIR/.nvmrc"
-mkdir -p "$CHECKOUT_DIR/scripts/setup"
-printf 'VERSION="1.2.3"\n' > "$CHECKOUT_DIR/scripts/setup/cli-proxy-lane.sh"
 cat > "$CHECKOUT_DIR/scripts/lib/qmd-bin.sh" <<'EOF'
 qmd_fork_served() { return 1; }
 qmd_cmd() { echo "qmd 1.0.0"; }
@@ -201,7 +199,7 @@ seed2="$TMP/himmel-seed"; git clone --quiet "$UPSTREAM_BARE" "$seed2" 2>/dev/nul
 git -C "$seed2" config user.email t@t.t; git -C "$seed2" config user.name T
 printf 'new\n' > "$seed2/new.txt"; git -C "$seed2" add new.txt; git -C "$seed2" commit --quiet -m "upstream advance"
 git -C "$seed2" push --quiet origin "HEAD:$(git -C "$CHECKOUT_DIR" rev-parse --abbrev-ref HEAD)" 2>/dev/null
-fh3="$TMP/home-versions"; mkdir -p "$fh3/.cli-proxy-api"; printf '1.2.0\n' > "$fh3/.cli-proxy-api/cli-proxy-api.version"
+fh3="$TMP/home-versions"; mkdir -p "$fh3"
 log3="$TMP/claude-versions.log"; : > "$log3"; make_claude_stub "$TMP/claude-versions" "$log3"
 export LUNA_VAULT_PATH="$TMP/vault"
 
@@ -232,7 +230,7 @@ assert_contains "versions: jira_cli row is behind" "^ *jira_cli  *behind" "$out"
 assert_contains "versions: qmd_fork row is behind, names the pin" "^ *qmd_fork  *behind .*abcdef1" "$out"
 assert_contains "versions: hermes row is behind" "^ *hermes  *behind" "$out"
 assert_contains "versions: luna_template installed vs available" "^ *luna_template  *behind  *v0\\.4\\.30  *v0\\.4\\.47" "$out"
-assert_contains "versions: cli_proxy installed vs pin" "^ *cli_proxy  *behind  *v\\?1\\.2\\.0  *v\\?1\\.2\\.3" "$out"
+assert_not_contains "versions: no cli_proxy row (retired)" "cli_proxy" "$out"
 assert_contains "versions: node behind the .nvmrc pin" "^ *node  *behind .*999" "$out"
 assert_contains "versions: npm row present" "^ *npm " "$out"
 assert_contains "versions: bun row present" "^ *bun " "$out"

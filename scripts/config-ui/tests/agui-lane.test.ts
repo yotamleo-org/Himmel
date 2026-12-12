@@ -15,7 +15,6 @@ const cache = (pct: number, at = NOW, resetsAt = NOW / 1000 + 86400) =>
 test("lane precedence: WORKER_SESSION_LANE, then the launcher's record, then the config dir, then the worker doc, else native", () => {
   expect(laneOf({ WORKER_SESSION_LANE: "openrouter", HIMMEL_SESSION_LANE: "native" }, "")).toEqual({ lane: "openrouter", laneFrom: "WORKER_SESSION_LANE" });
   expect(laneOf({ WORKER_SESSION_LANE: "bogus", HIMMEL_SESSION_LANE: "openrouter" }, "")).toEqual({ lane: "openrouter", laneFrom: "launcher" });
-  expect(laneOf({ CLAUDE_CONFIG_DIR: "/h/.claude-codex" }, "")).toEqual({ lane: "native", laneFrom: "default" });
   expect(laneOf({ CLAUDE_CONFIG_DIR: "/h/.claude-openrouter/" }, "")).toEqual({ lane: "openrouter", laneFrom: "config-dir" });
   expect(laneOf({}, "---\nlane: openrouter\n---\n# worker")).toEqual({ lane: "openrouter", laneFrom: "doc" });
   expect(laneOf({}, "launched with `headed-arm-worker.sh --lane openrouter`")).toEqual({ lane: "openrouter", laneFrom: "doc" });
@@ -31,7 +30,6 @@ test("backend model: the launcher's record, else a non-native lane's ANTHROPIC_M
 });
 
 test("journal lane from the config dir its transcript lives under", () => {
-  expect(laneOfJournal("/h/.claude-codex/projects/p/r.jsonl")).toBe("native");
   expect(laneOfJournal("/h/.claude-openrouter/projects/p/r.jsonl")).toBe("openrouter");
   expect(laneOfJournal("/h/.claude/projects/p/r.jsonl")).toBe("native");
 });

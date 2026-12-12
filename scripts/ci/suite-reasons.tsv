@@ -71,7 +71,7 @@ tool	scripts/hooks/test-block-destructive-commands-a.sh	destructive-shaped fixtu
 tool	scripts/hooks/test-block-destructive-commands-b.sh	destructive-shaped fixtures are classified only behind the sandbox
 tool	scripts/hooks/test-block-destructive-commands-c.sh	destructive-shaped fixtures are classified only behind the sandbox
 tool	scripts/hooks/test-block-destructive-commands-d.sh	destructive-shaped fixtures are classified only behind the sandbox
-tool	scripts/telegram/test-phi-egress-guard-parity.sh	cross-language parity check (scripts/claude-codex vs scripts/telegram/phi-egress-guard.ts); runs wherever bun exists, loud-skips where it does not
+tool	scripts/telegram/test-phi-egress-guard-parity.sh	cross-language parity check (scripts/claude-openrouter vs scripts/telegram/phi-egress-guard.ts); runs wherever bun exists, loud-skips where it does not
 tool	scripts/test-template-nostash-hooks.sh	exercises the real pre-commit binary against install-nostash-hooks.sh; runs wherever pre-commit exists, loud-skips where it does not
 tool	scripts/hooks/test-check-cr-before-push-precommit.sh	real pre-push shim integration: its own guard exits 0 when pre-commit is absent, a vacuous PASS; runs wherever pre-commit exists, loud-skips where it does not
 tool	scripts/hooks/test-check-commit-msg-precommit.sh	real commit-msg shim integration: its own guard exits 0 when pre-commit is absent, a vacuous PASS; runs wherever pre-commit exists, loud-skips where it does not

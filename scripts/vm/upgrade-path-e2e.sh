@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
 # upgrade-path-e2e.sh -- host-driven upgrade-path stage of the VM e2e: stages this worktree and runs upgrade-path-guest.sh.
-# Usage: upgrade-path-e2e.sh [--expect-red] [user@host] [port] [identity]; targets come from the UPGRADE_* env inputs.
-# Exit: 0 passed (--expect-red: failed as expected); 1 an assertion failed or the expected failure did not occur; 2 bad inputs; 3 VM unreachable / vm.mode none.
+# Usage: upgrade-path-e2e.sh [user@host] [port] [identity]; targets come from the UPGRADE_* env inputs.
+# Exit: 0 passed; 1 an assertion failed; 2 bad inputs; 3 VM unreachable / vm.mode none.
 set -uo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -- "$HERE/../.." && pwd)"
-
-EXPECT_RED=0
-if [ "${1:-}" = "--expect-red" ]; then EXPECT_RED=1; shift; fi
 
 # shellcheck source=../lib/vm-mode.sh
 . "$REPO/scripts/lib/vm-mode.sh"
@@ -19,24 +16,19 @@ IDENT="${3:-$VM_MODE_IDENT}"
 SSH_OPTS="-p $PORT -i $IDENT -o BatchMode=yes -o ConnectTimeout=10 $(vm_ssh_opts "$PORT" "$HOSTSPEC")"
 REMOTE_DIR="/tmp/himmel-upgrade-vm"
 
-for v in UPGRADE_AST_GREP_VERSION UPGRADE_GRAPHIFY_VERSION UPGRADE_CLIPROXY_VERSION UPGRADE_CLIPROXY_SHA256; do
+for v in UPGRADE_AST_GREP_VERSION UPGRADE_GRAPHIFY_VERSION; do
   if [ -z "${!v:-}" ]; then echo "upgrade-path-e2e: $v is required (station targets are stage inputs)" >&2; exit 2; fi
 done
-for v in UPGRADE_AST_GREP_VERSION UPGRADE_GRAPHIFY_VERSION UPGRADE_CLIPROXY_VERSION; do
+for v in UPGRADE_AST_GREP_VERSION UPGRADE_GRAPHIFY_VERSION; do
   if ! [[ "${!v}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "upgrade-path-e2e: $v '${!v}' is not a plain x.y.z version" >&2; exit 2
   fi
 done
-if ! [[ "$UPGRADE_CLIPROXY_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
-  echo "upgrade-path-e2e: UPGRADE_CLIPROXY_SHA256 is not a lowercase 64-char hex sha256" >&2; exit 2
-fi
-SHA="$UPGRADE_CLIPROXY_SHA256"
-[ "$EXPECT_RED" -eq 1 ] && SHA="0000000000000000000000000000000000000000000000000000000000000000"
 
 # shellcheck disable=SC2086,SC2029  # $SSH_OPTS word-splits into flags; vars expand host-side on purpose
 ssh_vm() { ssh $SSH_OPTS "$HOSTSPEC" "$@"; }
 
-echo "==> upgrade-path stage: $HOSTSPEC:$PORT (worktree: $REPO)$([ "$EXPECT_RED" -eq 1 ] && echo ' [RED control: bad cli-proxy sha]')"
+echo "==> upgrade-path stage: $HOSTSPEC:$PORT (worktree: $REPO)"
 if ! PROBE_ERR="$(ssh_vm 'echo connected' 2>&1 >/dev/null)"; then
   vm_ssh_probe_report "$PROBE_ERR" "$HOSTSPEC" "$PORT" "$IDENT"
   exit 3
@@ -53,16 +45,8 @@ vm_stage_tree "$REPO" "$REMOTE_DIR" ssh_vm "ssh $SSH_OPTS" "$HOSTSPEC" "${STAGE_
 
 OUT="$(mktemp "${TMPDIR:-/tmp}/upgrade-path-e2e.XXXXXX")" || exit 1
 trap 'rm -f "$OUT"' EXIT
-ssh_vm "UPGRADE_AST_GREP_VERSION='$UPGRADE_AST_GREP_VERSION' UPGRADE_GRAPHIFY_VERSION='$UPGRADE_GRAPHIFY_VERSION' UPGRADE_CLIPROXY_VERSION='$UPGRADE_CLIPROXY_VERSION' UPGRADE_CLIPROXY_SHA256='$SHA' bash $REMOTE_DIR/scripts/vm/upgrade-path-guest.sh $REMOTE_DIR" 2>&1 | tee "$OUT"
+ssh_vm "UPGRADE_AST_GREP_VERSION='$UPGRADE_AST_GREP_VERSION' UPGRADE_GRAPHIFY_VERSION='$UPGRADE_GRAPHIFY_VERSION' bash $REMOTE_DIR/scripts/vm/upgrade-path-guest.sh $REMOTE_DIR" 2>&1 | tee "$OUT"
 rc="${PIPESTATUS[0]}"
 
-if [ "$EXPECT_RED" -eq 1 ]; then
-  if [ "$rc" -ne 0 ] && grep -q 'checksum mismatch' "$OUT"; then
-    echo "==> RED control PASSED: the stage failed on the bad pin (rc=$rc)"
-    exit 0
-  fi
-  echo "==> RED control FAILED: the bad pin did not fail the stage on a checksum mismatch (rc=$rc)" >&2
-  exit 1
-fi
 if [ "$rc" -eq 0 ]; then echo "==> upgrade-path stage PASSED"; else echo "==> upgrade-path stage FAILED (rc=$rc)" >&2; fi
 exit "$rc"

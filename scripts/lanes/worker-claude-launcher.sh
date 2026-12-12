@@ -11,8 +11,8 @@
 # There is no pass-through for extra `claude` flags - only HEADED_ARM_LAUNCHER
 # (which binary to exec) and HEADED_ARM_LAUNCHER_ENV (env tokens). A profile
 # needs two real CLI flags, so the flags have to come from the binary side of
-# that seam. That is exactly the shape scripts/claude-codex already proves on
-# the claudex lane, so headed-arm.sh stays untouched (chief ruling, N159).
+# that seam. That is exactly the shape the lane launchers (scripts/claude-openrouter)
+# already prove, so headed-arm.sh stays untouched (chief ruling, N159).
 #
 # CONTRACT (all four clauses are load-bearing; a suite case pins each):
 #  1. PREPEND ONLY. We add flags in FRONT of "$@" and never reorder, drop or
@@ -59,8 +59,8 @@
 #                           sandbox those scopes' write roots would widen. It
 #                           only ever loads LESS (clause 4).
 #   WORKER_SESSION_REMOTE_CONTROL    a session name -> --remote-control <name>
-#                           Set only on a native-lane launch; the
-#                           claudex proxy endpoint makes that lane ineligible.
+#                           Set only on a native-lane launch; a lane launcher
+#                           endpoint makes the lane ineligible.
 #   WORKER_SESSION_PROFILE_READINESS exactly 1 -> the READINESS role. The final argv for
 #                           that role is built HERE and nowhere else, and the real exec and the
 #                           validation-only render below are the same construction:
@@ -84,8 +84,8 @@
 #                           must be `<readiness-tools.mjs> --startup-config <startup.json>`, and that private
 #                           mode-0600 file (in a mode-0700 directory) must hold WORKER_SESSION_ID as its session scope.
 # Seam: WORKER_SESSION_CLAUDE_BIN overrides the `claude` binary this execs (default:
-# `claude` from PATH). headed-arm-worker.sh sets it to scripts/claude-codex on
-# the claudex lane so all profile flags reach that backend;
+# `claude` from PATH). headed-arm-worker.sh sets it to the lane launcher on
+# a non-native lane so all profile flags reach that backend;
 # suites can point it at a recording stub.
 #
 # Platform: POSIX bash 3.2+ (macOS ships 3.2) - hence the
@@ -235,7 +235,7 @@ subagent_caps_export
 unset -v HIMMEL_CODEX_DISPATCH
 if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" != 1 ]; then
     case "${CLAUDE_BIN##*/}" in
-        claude-codex|claude-openrouter|claude-deepseek) ;;
+        claude-openrouter|claude-deepseek) ;;
         *)
             _shim_src="${BASH_SOURCE[0]%/*}/../codex/codex-exec-shim.sh"
             _shim_tmp_lib="${BASH_SOURCE[0]%/*}/../lib/himmel-tmp.sh"
@@ -298,7 +298,7 @@ _session_id="${WORKER_SESSION_ID:-}"
 _remote_control="${WORKER_SESSION_REMOTE_CONTROL:-}"
 if [ -n "$_remote_control" ]; then
     case "${CLAUDE_BIN##*/}" in
-        claude-codex|claude-openrouter|claude-deepseek)
+        claude-openrouter|claude-deepseek)
             echo "worker-claude-launcher: refusing to launch: WORKER_SESSION_REMOTE_CONTROL is set but the lane launcher ${CLAUDE_BIN##*/} is not a Remote Control endpoint (native lane only)" >&2
             exit 2 ;;
     esac

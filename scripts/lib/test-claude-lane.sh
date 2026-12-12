@@ -28,12 +28,11 @@ check "unset = plain claude"        "0|claude" "$(resolve __unset__)"
 check "native = plain claude"       "0|claude" "$(resolve native)"
 check "empty = plain claude"        "0|claude" "$(resolve '')"
 check "openrouter launcher"         "0|$REPO/scripts/claude-openrouter" "$(resolve openrouter)"
-check "claudex launcher"            "0|$REPO/scripts/claude-codex" "$(resolve claudex)"
 bad="$(resolve bogus)"
 check "unknown refuses (rc)"        "2" "${bad%%|*}"
 # shellcheck disable=SC2030,SC2031 # the lane var is set in a subshell on purpose
 err="$( (HIMMEL_CLAUDE_LANE=bogus; export HIMMEL_CLAUDE_LANE; claude_lane_resolve "$REPO") 2>&1 >/dev/null )"
-case "$err" in *bogus*native*openrouter*claudex*) r=ok;; *) r="got: $err";; esac
+case "$err" in *bogus*native*openrouter*) r=ok;; *) r="got: $err";; esac
 check "unknown refusal names value + valid lanes" "ok" "$r"
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/test-claude-lane.XXXXXX")" || { echo "FAIL - mktemp"; exit 1; }
@@ -57,12 +56,7 @@ r="$(egress openrouter "$W/phi")";   case "$r" in 3\|\|*salus*) r=ok;; esac
 check "openrouter + salus repo refused (names corpus)" ok "$r"
 r="$(egress openrouter "$W/vault")"; case "$r" in 3\|\|*luna-personal*) r=ok;; esac
 check "openrouter + vault (.obsidian) repo refused"    ok "$r"
-r="$(egress claudex "$W/hand/sub")"
-check "claudex + handover-state repo: allowed (parity with anthropic)" "0||" "$r"
 r="$(egress openrouter "$REPO")";    check "openrouter + himmel repo: allowed, launcher cwd = reviewed repo" "0|$REPO|" "$r"
-r="$(egress claudex "$REPO")";       check "claudex + himmel repo: allowed"     "0||" "$r"
-r="$(egress claudex "$W/plain")";    case "$r" in 3\|\|*"no known corpus"*) r=ok;; esac
-check "claudex + unclassified repo refused (matrix default deny)" ok "$r"
 r="$(egress openrouter "$W/plain")"; case "$r" in 3\|\|*"no known corpus"*) r=ok;; esac
 check "openrouter + unclassified repo refused" ok "$r"
 mkdir -p "$W/real/x" "$W/cfg2"; ln -s "$W/real" "$W/link"; echo "$W/link" > "$W/cfg2/phi-roots"
@@ -74,7 +68,7 @@ r="$(egress openrouter "$W/plain")"; case "$r" in 3\|\|*salus*) r=ok;; esac
 check "phi-roots entry of / covers every repo" ok "$r"
 rm -f "$W/cfg/phi-roots"
 # shellcheck disable=SC2030,SC2031 # the vars are set in a subshell on purpose
-r="$( ( export HANDOVER_DIR="$W/gone"; export HIMMEL_CLAUDE_LANE=claudex CLAUDE_GLM_CONFIG_DIR="$W/cfg"; claude_lane_egress "$W/plain" 2>&1 >/dev/null ) )"
+r="$( ( export HANDOVER_DIR="$W/gone"; export HIMMEL_CLAUDE_LANE=openrouter CLAUDE_GLM_CONFIG_DIR="$W/cfg"; claude_lane_egress "$W/plain" 2>&1 >/dev/null ) )"
 case "$r" in *handover*fail\ closed*) r=ok;; esac
 check "configured but unresolvable handover root refused" ok "$r"
 mkdir -p "$W/tree/scripts/lib"
@@ -83,7 +77,7 @@ envonly() {
   printf '%s\n' "$1" > "$W/tree/.env"
   # shellcheck disable=SC2031 # the vars are set in a subshell on purpose
   # shellcheck disable=SC2030
-  ( unset HANDOVER_DIR LUNA_VAULT LUNA_VAULT_PATH; export HIMMEL_CLAUDE_LANE=claudex CLAUDE_GLM_CONFIG_DIR="$W/cfg"
+  ( unset HANDOVER_DIR LUNA_VAULT LUNA_VAULT_PATH; export HIMMEL_CLAUDE_LANE=openrouter CLAUDE_GLM_CONFIG_DIR="$W/cfg"
     # shellcheck disable=SC1091
     . "$W/tree/scripts/lib/claude-lane.sh"
     claude_lane_egress "$W/hand" 2>"$W/egress.err"; rc=$?
@@ -106,13 +100,13 @@ vaultegress() {
     claude_lane_egress "$REPO" 2>"$W/egress.err"; rc=$?
     echo "$rc|$(head -1 "$W/egress.err")" )
 }
-r="$(vaultegress claudex "$W/gone" -)";  case "$r" in 3\|*vault*fail\ closed*) r=ok;; esac
-check "claudex + unresolvable LUNA_VAULT refused" ok "$r"
+r="$(vaultegress openrouter "$W/gone" -)";  case "$r" in 3\|*vault*fail\ closed*) r=ok;; esac
+check "openrouter + unresolvable LUNA_VAULT refused" ok "$r"
 r="$(vaultegress openrouter - "$W/gone")"; case "$r" in 3\|*vault*fail\ closed*) r=ok;; esac
 check "openrouter + unresolvable LUNA_VAULT_PATH refused" ok "$r"
-r="$(vaultegress claudex "$W/plain" "$W/gone")"; case "$r" in 3\|*vault*fail\ closed*) r=ok;; esac
+r="$(vaultegress openrouter "$W/plain" "$W/gone")"; case "$r" in 3\|*vault*fail\ closed*) r=ok;; esac
 check "resolvable LUNA_VAULT does not mask an unresolvable LUNA_VAULT_PATH" ok "$r"
-r="$(vaultegress claudex "$W/plain" "$W/plain")"; check "resolvable vault vars elsewhere: himmel repo still allowed" "0|" "$r"
+r="$(vaultegress openrouter "$W/plain" "$W/plain")"; check "resolvable vault vars elsewhere: himmel repo still allowed" "0|" "$r"
 
 G="$W/gt"; mkdir -p "$G/scripts/lib" "$G/.claude/worktrees" "$G/foreign" "$G/plain-sub"
 cp "$REPO/scripts/lib/claude-lane.sh" "$REPO/scripts/lib/load-dotenv.sh" "$REPO/scripts/lib/handover-path.sh" "$REPO/scripts/lib/git-clean.sh" "$G/scripts/lib/"
@@ -129,7 +123,8 @@ gtegress() {
     claude_lane_egress "$2" 2>"$W/egress.err"; rc=$?
     echo "$rc|$(head -1 "$W/egress.err")" )
 }
-for lane in openrouter claudex; do
+# shellcheck disable=SC2043  # one lane left; the loop shape is kept
+for lane in openrouter; do
   r="$(gtegress "$lane" "$G")";                      check "$lane + checkout primary: himmel-code allowed" "0|" "$r"
   r="$(gtegress "$lane" "$G/.claude/worktrees/wt")"; check "$lane + worktree under .claude/worktrees: allowed" "0|" "$r"
   r="$(gtegress "$lane" "$G/plain-sub")";            check "$lane + plain subdir of the checkout: allowed" "0|" "$r"

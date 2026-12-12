@@ -416,19 +416,6 @@ test("a corrupt held lock directory is unknown, never proof the console released
   expect(b.sessions.find((r: any) => r.name === FLEET.console.name).lock).toBe("unknown");
 });
 
-test("sessions under the legacy .claude-codex root retain their run, journal usage and console edge, and read lane native", async () => {
-  const s = boot();
-  renameSync(join(s.home, ".claude"), join(s.home, ".claude-codex"));
-  mkdirSync(join(s.home, ".claude", "sessions"), { recursive: true });
-  writeFileSync(join(s.home, ".claude", "sessions", `${FLEET.worker.pid}.json`), JSON.stringify({ sessionId: FLEET.idle.run, startedAt: "2000-01-01T00:00:00Z" }));
-  writeFileSync(join(s.dir, "proc", String(FLEET.worker.pid), "environ"), `CLAUDE_CONFIG_DIR=${s.home}/.claude-codex\0`);
-  const b = await (await fleet(s.port)).json();
-  expect(b.sessions.find((r: any) => r.pid === FLEET.worker.pid)).toMatchObject({ run: FLEET.worker.run, lane: "native", console: FLEET.console.name, usage: { calls: 3 } });
-  const response = await fetch(`http://127.0.0.1:${s.port}/api/agui/${FLEET.worker.run}`, { headers: { "X-Himmel-Token": TOKEN } });
-  expect(response.status).toBe(200);
-  await response.body?.cancel();
-});
-
 test("a custom launch config directory wins over an unrelated default PID record", async () => {
   const s = boot();
   const config = join(s.home, "custom-config");

@@ -191,7 +191,6 @@ check "an unknown verb is a usage error" 2 "$(cli bogus >/dev/null 2>&1; echo $?
 
 CREATORS="scripts/_new-worktree.sh
 scripts/telegram/dispatch-lane.sh
-scripts/telegram/spawn-claudex.ts
 scripts/handover/chief-kit/series-next.sh
 scripts/handover/chief-kit/shepherd.sh"
 for f in $CREATORS; do

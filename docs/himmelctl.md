@@ -216,7 +216,7 @@ request, the never-remote floor). The verb enables nothing: with the helper off,
 
 `himmelctl --version` prints the himmel version, the `git describe` string and
 the commit. `--version --all` adds one line per updatable component (himmel
-checkout, plugins, Jira CLI, qmd, hermes, luna template, CLI-proxy pin,
+checkout, plugins, Jira CLI, qmd, hermes, luna template,
 node/npm/bun) with installed against available. It is read-only.
 
 | Exit | Meaning |

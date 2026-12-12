@@ -737,32 +737,16 @@ and `seed-provenance.sh` synthetic inventories through the `INV_BASE` seam (no
 VM, linux-only) and covers the state, stub, `claude.json` and
 scheduled-crontab checks.
 
-## claudex lane on a test VM
+## A session on a test VM
 
-`himmel-claudex` is the one guest that carries the claudex lane (Claude Code on
-the Codex / cli-proxy path), so a lane proof runs off-station. Guest commands go
-through the VM queue lock and `scripts/vm/guest-exec.sh`, and a worker never
-types `ssh`; the one exception is `launch-guest.sh`, which runs the session and
-its guest preflight over its own known_hosts-pinned ssh. In order:
-
-1. The guest `claude-codex --preflight-only` exits 20 or 21 until the operator
-   has logged in to Codex inside the guest. The operator logs in at their own
-   terminal (the device code cannot show through guest-exec). Snapshot.
-2. Session: `bash scripts/vm/launch-guest.sh --lane claudex --classifier-model <m> --debug-file '~/<name>.log' himmel-claudex <prompt-file>`.
-   `<m>` is `gateway`, or a Claude model name when the guest's proxy serves
-   one. Both flags are required and validated (`--debug-file` is an absolute or
-   `~/` guest path of `[A-Za-z0-9._/-]`, no `..`). Single-quote a `~/` path, or
-   the host shell expands it to the station's home before the launcher sees it. Add `--dry-run` to print the
-   command without any preflight.
-3. Read the debug file with `bash scripts/vm/guest-exec.sh himmel-claudex -- 'grep -n -e classifier_request_started -e denied <file>'`.
-4. After any snapshot restore, re-run the guest preflight first.
-
-The lane launches `scripts/claude-codex ... -p --permission-mode auto` on the
-guest, never a skip-permissions flag. Before the session the launcher runs the
-guest preflight and the Codex usage preflight (plus the Claude usage when the
-classifier is not `gateway`); any non-zero guest preflight or `SKIPPED-*` usage
-verdict refuses with exit 2 and no session. A quota or 429 stops the run; there
-is no retry. Every lane, native included, pins ssh to
+`scripts/vm/launch-guest.sh` starts one Claude session on a test VM. Guest
+commands go through the VM queue lock and `scripts/vm/guest-exec.sh`, and a
+worker never types `ssh`; `launch-guest.sh` is the one exception, because it
+runs the session over its own known_hosts-pinned ssh. It launches
+`claude -p --permission-mode acceptEdits` on the guest, never a skip-permissions
+flag, after a usage preflight; a `SKIPPED-*` verdict refuses with exit 2 and no
+session. A quota or 429 stops the run; there is no retry. Add `--dry-run` to
+print the command without any preflight. Every launch pins ssh to
 `~/.himmel/vm/known_hosts/<vm>`. The unit rows are in
 `scripts/vm/test-launch-guest.sh`.
 

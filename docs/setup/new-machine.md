@@ -65,7 +65,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | `npm` | **Not bundled.** Debian/Ubuntu's `nodejs` package ships without npm, so a box with a working `node` can still fail the install preflight (`ERROR: missing required tools: npm`). `sudo apt-get install -y npm`, or install Node + npm together from [NodeSource](https://github.com/nodesource/distributions). **And apt's npm is too old to push with** — 9.2.0's bundled registry key expired 2025-01-29, so the pre-push `npm audit signatures` gate refuses every push with `EEXPIREDSIGNATUREKEY`. Follow up with `sudo npm install -g npm@11` (npm 12 requires node ^22.22.2; apt ships 22.22.1). |
 | `sudo` | The toolchain steps that use `apt-get` need root. `himmelctl deps ensure` does **not** elevate — run the apt lines yourself (see the clean-install walkthrough below). |
 | `snyk` CLI (optional) | Install from the [Snyk CLI docs](https://docs.snyk.io/developer-tools/snyk-cli/install-or-update-the-snyk-cli), then `snyk auth` once by hand; the token stays in snyk's own config and himmel never reads it. `bash scripts/security/snyk-scan.sh --check` prints `OK` or a `WARN` and always exits 0. Used by the weekly `scripts/security/snyk-scan-cadence.sh` (see [cadences](../cadences.md)); without it the scan reports `WARN snyk` and the rest of himmel is unaffected. Snyk Code additionally needs enabling in the Snyk org settings. |
-| claudex lane (optional) | `bash scripts/setup/cli-proxy-lane.sh` (`--install` → `--login` → `--register`) brings up the codex-proxied `cc-codex` lane on this host — needs `systemctl --user` + `ss` (iproute2), both stock on Ubuntu/Debian/Arch/Fedora. See [cli-proxy-lane.md](cli-proxy-lane.md#where-it-runs-read-this-first). |
+
 
 **macOS:**
 
@@ -1022,7 +1022,7 @@ command).
 ### 4d. Optional — PHI vault marker
 
 Drop a `.salus` marker file at the root of every PHI-bearing vault (e.g.
-`~/Documents/salus`). The `claude-codex` launcher **refuses to start (exit 3,
+`~/Documents/salus`). The lane launchers **refuse to start (exit 3,
 no override)** when the directory you launch from, or any directory above it,
 carries the marker. For a hand-rolled PHI vault the marker is
 **not placed by any himmel script**; create it by hand (a vault scaffolded
@@ -1034,8 +1034,7 @@ touch ~/Documents/salus/.salus
 
 A PHI root without a marker can instead be listed, one absolute path per line,
 in `~/.config/claude-glm/phi-roots` (the harness-wide PHI config directory; the
-name outlived the GLM lane) or `~/.config/claude-codex/phi-roots`;
-the launcher reads both.
+name outlived the GLM lane).
 
 ### 4e. qmd search bootstrap (optional)
 
@@ -1097,19 +1096,6 @@ Notes:
   adopt) rewrites it to locate the bun-global install so plain `qmd` works everywhere.
 - Stop the shared daemon: `qmd mcp stop`. The index is sqlite+WAL read per query, so
   docs added by `qmd update` are live immediately; no daemon restart needed.
-
-### 4f. cc-codex offload shim
-
-`scripts/shell/himmel-offload-shims.sh` provides the `cc-codex` Bash
-function. `bash scripts/setup.sh` installs the
-guarded source line in `~/.bashrc` best-effort; install it directly with:
-
-```bash
-bash scripts/shell/himmel-offload-shims.sh install
-```
-
-The resulting `~/.bashrc` line sources the checkout's absolute
-`scripts/shell/himmel-offload-shims.sh` path only when that file exists.
 
 ---
 

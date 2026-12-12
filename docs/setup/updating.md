@@ -446,7 +446,7 @@ statusLine hud re-wire, the graphify pin sync and graph pull, the config UI
 rebuild, the luna-mcp rebuild and `try-restart` of `luna-mcp.service` when the
 pull changed its sources and `~/.local/share/himmel/luna-mcp` resolves to this
 checkout (a failed build leaves the service on its old build),
-the cli-proxy host roll, the installed-marketplaces catch-up, the
+the installed-marketplaces catch-up, the
 himmel plugin install, update and cache refresh, a **plugin install-state
 report** (`marketplace update` only re-syncs *already-installed*
 plugins, so it can't surface a himmel plugin that is missing or being served
@@ -784,9 +784,8 @@ still need doing:
 ### Machine-local catch-up
 
 A merged pin bump reaches this checkout's **repo**. It does not reach the
-**machine**. `git pull` updates `scripts/lib/graphify-bin.sh` and
-`scripts/setup/cli-proxy-lane.sh`; it does not reinstall graphify, swap the
-running cli-proxy binary, or reload the qmd daemon.
+**machine**. `git pull` updates `scripts/lib/graphify-bin.sh`; it does not reinstall graphify or reload the
+qmd daemon.
 
 That staleness is invisible to `scripts/check-plugin-drift.sh`. For a
 `tag_release` / `mode: base` entry the guard reads `synced_base` (a literal in
@@ -799,14 +798,6 @@ unconditional rather than drift-driven:
 - **graphify pin sync:** reinstalls at the pinned version. When
   live `graphify-mcp` processes hold the `uv` tool dir it refuses to force and
   prints the exact reinstall command instead.
-- **cli-proxy-api host roll:** rolls the proxy only when the
-  machine's version stamp is **strictly older** than the `VERSION` pin. A host
-  at or ahead of the pin is left alone (never a downgrade), and a version that
-  cannot be compared (no `python3`, or a stamp that is not a version) is left
-  alone too, with the manual roll command printed instead.
-  `cli-proxy-lane.sh` owns the risk when it does roll: pin-aware, refuses to
-  bounce under a live codex-lane client, staged rollback, health-gated on
-  `/v1/models`.
 - **installed-marketplaces catch-up:**
   `scripts/upstreams/update-marketplaces.sh` re-syncs the `mkt-manual` rows
   (`autoUpdate` off) nothing else refreshes. Failure-isolated: every row is
@@ -837,7 +828,7 @@ unconditional rather than drift-driven:
 
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
 `config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`, `graph`,
-`cli_proxy`, `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
+`marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
 `tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`,
 `telegram`, `afk_helper`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
@@ -912,8 +903,7 @@ echo 'export HIMMEL_RECONCILE_PLUGINS=1' >> ~/.bashrc   # or ~/.zshrc / your pro
 export HIMMEL_RECONCILE_PLUGINS=1                        # this shell, now
 ```
 
-Other lanes inherit this for free: claudex workers seed their config from the
-same `~/.claude/settings.json`. (The codex lane uses a different plugin model: its
+(The codex lane uses a different plugin model: its
 leanness is governed by what `install-himmel-codex.sh` provisions, not an
 `enabledPlugins` map, and himmelctl's full-set enable stays a deliberate opt-in
 that `settings.local.json` protects.)

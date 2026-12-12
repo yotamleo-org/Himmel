@@ -409,8 +409,8 @@ has "29 names the corpus" 'corpus "salus"' "$W/out"
 check "29 no provenance artifact" no "$([ -e "$R/.git/cr-floor/$HEAD_SHA.json" ] && echo yes || echo no)"
 
 mk_repo 30; row codex unavailable quota
-HANDOVER_DIR="$R" HIMMEL_CLAUDE_LANE=claudex run_sut
-check "30 handover-state repo under claudex -> exit 0" 0 "$RC"
+HANDOVER_DIR="$R" HIMMEL_CLAUDE_LANE=openrouter run_sut
+check "30 handover-state repo under openrouter -> exit 0" 0 "$RC"
 check "30 claude invoked" yes "$([ -e "$REC/argv" ] && echo yes || echo no)"
 
 mk_repo 31; row codex unavailable quota

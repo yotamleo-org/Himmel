@@ -105,7 +105,7 @@ out=$(add import --pr 78 "$work/long.tsv"); eq "a 1200-character migration row i
 
 mkdir -p "$work/bin"
 for n in claude codex copilot agy cursor grok hermes t3code other; do cp "$(command -v bash)" "$work/bin/$n"; done
-clean_env=(env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u HERMES_ENGINE -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID -u CODEX_PROXY_BASE_URL -u ANTIGRAVITY_AGENT -u T3_ACP_MCP_NODE -u T3_THREAD_ID)
+clean_env=(env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u HERMES_ENGINE -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID  -u ANTIGRAVITY_AGENT -u T3_ACP_MCP_NODE -u T3_THREAD_ID)
 under() {
     local stub=$1
     shift
@@ -157,9 +157,9 @@ out=$(under claude CLAUDECODE=1 REAL_AWK="$(command -v awk)" PATH="$work/noawk:$
 eq "a selector that fails (the ledger read still works): exit 1" "$rc" 1
 eq "a selector that fails is not read, never none" "$out" "CEILINGS: not read (cannot select the open rows)"
 
-out=$(under claude CLAUDECODE=1 ANTHROPIC_BASE_URL=http://127.0.0.1:8317 ANTHROPIC_MODEL=gpt-6.1-sol -- "${range[@]}")
-has "claudex env is withheld" "$out" "CEILINGS: withheld (non-Claude session:"
-lacks "claudex env shows no ceiling" "$out" "$SECRET"
+out=$(under claude CLAUDECODE=1 ANTHROPIC_BASE_URL=https://gateway.example.test ANTHROPIC_MODEL=gpt-6.1-sol -- "${range[@]}")
+has "non-Claude gateway env is withheld" "$out" "CEILINGS: withheld (non-Claude session:"
+lacks "non-Claude gateway env shows no ceiling" "$out" "$SECRET"
 out=$(under claude CLAUDECODE=1 ANTHROPIC_BASE_URL=http://127.0.0.1:8788 -- "${range[@]}")
 has "a loopback URL that is not the headroom proxy is withheld" "$out" "withheld"
 out=$(under claude CLAUDECODE=1 ANTHROPIC_MODEL=gpt-6.1-sol -- "${range[@]}")
@@ -197,7 +197,7 @@ lacks "a Codex build lane gets no row of an untouched file" "$out" "C-0002"
 out=$(cat "$work/orphan-codex.out" 2>/dev/null)
 has "CODEX_THREAD_ID with no codex ancestor is withheld" "$out" "CEILINGS: withheld (non-Claude session: CLAUDECODE is not 1)"
 lacks "CODEX_THREAD_ID with no codex ancestor shows no row" "$out" "C-0001"
-out=$(under codex -u CLAUDECODE CODEX_THREAD_ID=t1 ANTHROPIC_BASE_URL=http://127.0.0.1:8317 -- "${range[@]}")
+out=$(under codex -u CLAUDECODE CODEX_THREAD_ID=t1 ANTHROPIC_BASE_URL=https://gateway.example.test -- "${range[@]}")
 has "a codex chain behind the codex proxy is withheld" "$out" "CEILINGS: withheld (non-Claude session:"
 lacks "a codex chain behind the codex proxy shows no row" "$out" "C-0001"
 
@@ -244,8 +244,8 @@ out=$(under claude -u CLAUDECODE T3_ACP_MCP_NODE=/usr/bin/node -- "${range[@]}")
 has "claude with CLAUDECODE unset and T3_ACP_MCP_NODE is withheld" "$out" "CEILINGS: withheld (non-Claude session:"
 lacks "claude with CLAUDECODE unset shows no row" "$out" "C-0001"
 
-out=$(under other ANTHROPIC_BASE_URL=http://127.0.0.1:8317 ANTHROPIC_MODEL=gpt-6.1-sol -- --ids "${range[@]}")
-has "--ids under a claudex env prints the header" "$out" "CEILINGS: 4 open rows for 2 of 2 touched files"
+out=$(under other ANTHROPIC_BASE_URL=https://gateway.example.test ANTHROPIC_MODEL=gpt-6.1-sol -- --ids "${range[@]}")
+has "--ids under a non-Claude gateway env prints the header" "$out" "CEILINGS: 4 open rows for 2 of 2 touched files"
 has "--ids prints id, file, anchor and ticket tab-separated" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tACME-1')"
 has "--ids keeps an anchor holding ] [ in one field" "$out" "$(printf 'C-0002\tb.sh\t] [weird\t')"
 lacks "--ids prints no ceiling text" "$out" "$SECRET"
@@ -310,12 +310,12 @@ for d in adopter himmel; do
         && git config commit.gpgsign false && printf 'c\n' > c.sh && git add c.sh && git commit -qm c) || bad "bucket fixture $d"
 done
 bucket_run() { (cd "$work/$1" && env -u HIMMEL_CEILINGS_LEDGER -u HIMMEL_BUCKET_DIR HANDOVER_DIR="$hroot" USER_SLUG=tuser \
-    ANTHROPIC_BASE_URL=http://127.0.0.1:8317 ANTHROPIC_MODEL=gpt-6.1-sol bash "$LOOKUP" --ids -- c.sh); }
+    ANTHROPIC_BASE_URL=https://gateway.example.test ANTHROPIC_MODEL=gpt-6.1-sol bash "$LOOKUP" --ids -- c.sh); }
 out=$(bucket_run adopter)
 has "an adopter repo reads no himmel row" "$out" "CEILINGS: not read (no ledger for adopter)"
 out=$(bucket_run himmel)
 has "control: the himmel repo's bucket ledger is read" "$out" "CEILINGS: 25 open rows for 1 of 1 touched files"
-lacks "--ids under a claudex env prints no ceiling text" "$out" "many 1"
+lacks "--ids under a non-Claude gateway env prints no ceiling text" "$out" "many 1"
 
 [ "$fails" -eq 0 ] && { echo "PASS test-ceilings-ledger"; exit 0; }
 echo "FAILURES in test-ceilings-ledger: $fails"

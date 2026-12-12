@@ -16,12 +16,12 @@ fork_repo:            https://github.com/yotamleo/claude-hud   # public fork
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
 pinned_commit:        83e98cf0806d137ea94133ea4945821ede9ee420  # v0.14.1, 6 commits past cf95a32
 pinned_upstream_tree: e5d6f038055d8a3fe05bbdc2ac3c3a4de0321907  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   f6499604805c60c9e214d00d99064e6c01c47e0f2abc0703a24205b2cdcece2e  # sha256 over VENDORED.manifest
+vendored_tree_hash:   48b4f408b3ee5d55977720ec1afca889efea6a40632258c0a99a54b6a30054a9  # sha256 over VENDORED.manifest
 vendored_at:          2026-10-31
 ```
 
 `pinned_commit` points at the **current upstream** base `83e98cf` (v0.14.1); the vendored
-tree is that base **plus** himmel's delta (`customLineCommand`, claudex lane,
+tree is that base **plus** himmel's delta (`customLineCommand`,
 session-token cache split, write-only context snapshot writer) **plus** any
 dependabot lockfile bumps landed since the vendor (see **Fork delta**
 below), so `vendored_tree_hash` reflects those deltas — it is a
@@ -191,11 +191,9 @@ protected: editing it without bumping the pin trips the guard.
     `src/index.ts` (runs in the existing `Promise.all`), `src/types.ts`
     (`customLines`), `src/render/expanded.ts` and `src/render/compact.ts`
     (append the lines last), README rows. Tests: `tests/custom-line-cmd.test.js`.
-  - **Claudex lane**: `isClaudexLane` + model-name branch in
-    `src/stdin.ts`; native-cost lookup nulled in `src/cost.ts`; cost slot renders
-    `status.unmeasured` and the context bar gains `format.configured`
-    (`src/render/parts.ts`, `src/render/context.ts`, i18n en/zh-Hans/zh-Hant).
-    Tests: `tests/claudex-lane.test.js` (7 CLI-driven rows, 4 delta + 3 controls).
+  - The claudex lane delta (`isClaudexLane`, its `status.unmeasured` and
+    `format.configured` labels and `tests/claudex-lane.test.js`) was removed with the
+    lane.
   - **Session-token cache split** (display preference): separate
     cache-write / cache-read figures in `sessionTokensSummary`
     (`src/render/parts.ts`, `format.cacheWrite` / `format.cacheRead` i18n keys).
