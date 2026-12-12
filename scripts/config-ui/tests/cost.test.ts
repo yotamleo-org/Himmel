@@ -939,6 +939,23 @@ test("fable by login: the allowance used at the reset is the last ledger reading
   expect([r.week, r.used_at_reset, r.window]).toEqual(["2026-11-08T00:00:00Z", 40, "fable"]);
 });
 
+test("fable by login: a day that starts at the login's reset belongs to the next week, and a reset eight days out is not this day's week", () => {
+  const verdict = [vrow("2026-11-04T08:00:00Z", LA, "20", "2026-11-08T00:00:00Z"), vrow("2026-11-08T01:00:00Z", LA, "3", "2026-11-15T00:00:00Z")];
+  const rows = [row({ session: "w1", phase: "build", usd: 1, model: FABLE, account: LA, day: "2026-11-07" }), row({ session: "w1", phase: "build", usd: 2, model: FABLE, account: LA, day: "2026-11-08" }), row({ session: "w1", phase: "build", usd: 4, model: FABLE, account: LA, day: "2026-10-31" })];
+  expect(buildFableByLogin(rows, verdict, noRoutes, null).rows.map((r) => [r.week, r.fable_usd])).toEqual([["2026-11-15T00:00:00Z", 2], ["2026-11-08T00:00:00Z", 1], [null, 4]]);
+});
+
+test("fable by login: a worker run takes its own calls' login, not its helper's, and dollars are rounded once", () => {
+  const rows = [
+    row({ session: "w1", phase: "build", usd: 0.01004, model: FABLE, account: LA, calls: 5 }), row({ session: "agent-h1", parent: "w1", phase: "agent", class: "subagent", usd: 0.01004, model: FABLE, account: LA, calls: 1 }),
+    row({ session: "agent-h2", parent: "w1", phase: "agent", class: "subagent", usd: 1, model: FABLE, account: LB, calls: 9 }),
+  ];
+  const s = buildFableByLogin(rows, VERDICT, { calls: [rcall({ session: "w1", route_id: "none" })], ledger: [] }, null);
+  expect(s.rows.find((r) => r.account === LA)?.unrouted_runs).toBe(1);
+  expect(s.rows.find((r) => r.account === LB)?.unrouted_runs).toBe(0);
+  expect(s.rows.find((r) => r.account === LA)?.fable_usd).toBe(0.0201);
+});
+
 test("fable by login: launches routed on the reading and their Fable spend count only runs whose route id names a spare row", () => {
   const rows = [row({ session: "w1", phase: "build", usd: 3, model: FABLE, account: LA }), row({ session: "w2", phase: "build", usd: 5, model: FABLE, account: LA }), row({ session: "w3", phase: "build", usd: 7, model: "claude-opus-5-5", account: LA })];
   const routes = {

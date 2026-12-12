@@ -152,7 +152,7 @@ trap 'exit 130' INT TERM HUP
 echo '[]' > "$WORK/intervals.json"
 if [ -f "$VERDICT_LEDGER" ]; then
   # shellcheck disable=SC2016  # jq's own $vars
-  jq -Rn '[inputs | fromjson? | select(type == "object") | { t: (try (.ts | fromdateiso8601) catch null), a: (if ((.account // "") | test("^[0-9a-f]{16}$")) then .account else "?" end) } | select(.t != null)]
+  jq -Rn '[inputs | fromjson? | select(type == "object") | { t: (try (.ts | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null), a: (if ((.account // "") | tostring | test("^[0-9a-f]{16}$")) then .account else "?" end) } | select(.t != null)]
     | sort_by(.t) | reduce .[] as $r ([]; if length > 0 and .[-1].a == $r.a then . else . + [{ a: $r.a, from: $r.t }] end)
     | . as $runs | [ range(0; length) as $i | $runs[$i] | select(.a != "?") | [.from, ($runs[$i + 1].from // null), .a] ]' "$VERDICT_LEDGER" > "$WORK/intervals.json" \
     || die "cannot read the verdict ledger: $VERDICT_LEDGER"

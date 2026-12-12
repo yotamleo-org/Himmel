@@ -424,14 +424,15 @@ export function buildFableByLogin(phaseRows: PhaseCostRow[], verdictLedger: Verd
     const t = epoch(v.ts), a = v.account;
     if (t === null || !a || a === "?") continue;
     const reset = epoch(v.seven_day_reset);
-    if (reset !== null) resets.set(a, [...new Set([...(resets.get(a) ?? []), reset])].sort((x, y) => x - y));
+    if (reset !== null) { const list = resets.get(a) ?? []; list.push(reset); resets.set(a, list); }
     const fable = num(v.fable_used), weekly = num(v.seven_day);
     const used = fable ?? weekly;
-    if (used !== null) readings.set(a, [...(readings.get(a) ?? []), { t, used, window: fable !== null ? "fable" : "weekly" }]);
+    if (used !== null) { const list = readings.get(a) ?? []; list.push({ t, used, window: fable !== null ? "fable" : "weekly" }); readings.set(a, list); }
   }
+  for (const [a, list] of resets) resets.set(a, [...new Set(list)].sort((x, y) => x - y));
   const weekOf = (account: string, day: string): number | null => {
     const start = epoch(`${day}T00:00:00Z`);
-    return start === null ? null : (resets.get(account) ?? []).find((r) => r >= start && r - 7 * DAY_S <= start + DAY_S) ?? null;
+    return start === null ? null : (resets.get(account) ?? []).find((r) => r > start && r - 7 * DAY_S < start + DAY_S) ?? null;
   };
 
   const groups = new Map<string, FableLogin>();
@@ -444,7 +445,7 @@ export function buildFableByLogin(phaseRows: PhaseCostRow[], verdictLedger: Verd
     }
     return g;
   };
-  const add = (a: number | null, b: number | null) => (b === null ? a : round((a ?? 0) + b, 4));
+  const add = (a: number | null, b: number | null) => (b === null ? a : (a ?? 0) + b);
 
   const spareOf = new Map<string, string>(), routed = new Set<string>();
   for (const l of routeRows.ledger) {
@@ -455,7 +456,7 @@ export function buildFableByLogin(phaseRows: PhaseCostRow[], verdictLedger: Verd
   const routeOfSession = new Map<string, string>();
   for (const c of routeRows.calls) if (c.call === "session" && c.route_id) routeOfSession.set(c.session, c.route_id);
 
-  const loginCalls = new Map<string, Map<string, number>>();
+  const ownCalls = new Map<string, Map<string, number>>(), kidCalls = new Map<string, Map<string, number>>();
   for (const r of phaseRows) {
     const kind = fableKind(r);
     if (!kind || r.calls <= 0) continue;
@@ -464,10 +465,10 @@ export function buildFableByLogin(phaseRows: PhaseCostRow[], verdictLedger: Verd
     if (kind === "fable") {
       g.fable_calls += r.calls;
       g.fable_usd = add(g.fable_usd, r.usd);
-      const owner = r.parent ?? r.session;
-      const per = loginCalls.get(owner) ?? new Map<string, number>();
+      const [calls, owner] = r.parent === null ? [ownCalls, r.session] : [kidCalls, r.parent];
+      const per = calls.get(owner) ?? new Map<string, number>();
       per.set(account, (per.get(account) ?? 0) + r.calls);
-      loginCalls.set(owner, per);
+      calls.set(owner, per);
       if (r.parent === null && spareOf.has(routeOfSession.get(r.session) ?? "")) g.spare_usd = add(g.spare_usd, r.usd);
     } else {
       g.mixed_calls += r.calls;
@@ -476,17 +477,17 @@ export function buildFableByLogin(phaseRows: PhaseCostRow[], verdictLedger: Verd
   }
 
   const runDay = new Map<string, string>();
-  const runs = new Map<string, { session: string; route: string }>();
-  for (const r of phaseRows) if (fableKind(r) === "fable" && r.parent === null && r.calls > 0) { runs.set(r.session, { session: r.session, route: routeOfSession.get(r.session) ?? "none" }); runDay.set(r.session, [runDay.get(r.session) ?? r.day, r.day].sort()[0]); }
+  const runs = new Map<string, { session: string; route: string; helper: boolean }>();
+  for (const r of phaseRows) if (fableKind(r) === "fable" && r.parent === null && r.calls > 0) { runs.set(r.session, { session: r.session, route: routeOfSession.get(r.session) ?? "none", helper: false }); runDay.set(r.session, [runDay.get(r.session) ?? r.day, r.day].sort()[0]); }
   for (const c of routeRows.calls) {
     if (!isFable(c.effective_model)) continue;
     const key = c.call === "session" ? c.session : `${c.session}|${c.tool_use_id}`;
-    runs.set(key, { session: c.session, route: c.route_id });
+    runs.set(key, { session: c.session, route: c.route_id, helper: c.call !== "session" });
     runDay.set(key, [runDay.get(key) ?? c.day, c.day].sort()[0]);
   }
   for (const [key, run] of runs) {
     const spare = spareOf.get(run.route);
-    const per = loginCalls.get(run.session);
+    const per = run.helper ? kidCalls.get(run.session) ?? ownCalls.get(run.session) : ownCalls.get(run.session) ?? kidCalls.get(run.session);
     const account = spare ?? (per ? [...per].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0] : "unknown");
     const g = at(account, weekOf(account, runDay.get(key)!));
     if (spare !== undefined) g.spare_runs++;
@@ -495,6 +496,7 @@ export function buildFableByLogin(phaseRows: PhaseCostRow[], verdictLedger: Verd
   }
 
   for (const g of groups.values()) {
+    for (const k of ["fable_usd", "mixed_usd", "spare_usd"] as const) if (g[k] !== null) g[k] = round(g[k]!, 4);
     if (g.week === null) continue;
     const reset = epoch(g.week)!;
     const last = (readings.get(g.account) ?? []).filter((x) => x.t <= reset).sort((a, b) => a.t - b.t).at(-1);

@@ -4,6 +4,7 @@
 # only: no real transcript, no network.
 # Platform guard: pure bash 3.2-safe + jq.
 set -euo pipefail
+unset CADENCE_USAGE_LEDGER
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPUTE="$HERE/usage-compute.sh"
@@ -523,7 +524,7 @@ PCX=44444444-4444-4444-8444-444444444444; PCE=55555555-5555-4555-8555-5555555555
   arow $PCX 2026-11-04T10:00:06.000Z x3 $OP 10 1 100 0 0; } > "$PC4S/$PCX.jsonl"
 { echo '{"type":"custom-title","customTitle":"ACME-9991-N2-early","sessionId":"'$PCE'"}'
   arow $PCE 2026-11-04T08:00:00.000Z e1 $OP 10 1 100 0 0; } > "$PC4S/$PCE.jsonl"
-printf '%s\n' '{"ts":"2026-11-04T09:00:00Z","account":"'$LGA'","seven_day":"20"}' '{"ts":"2026-11-04T10:00:04Z","account":"'$LGB'","seven_day":"1"}' > "$PC4V"
+printf '%s\n' '{"ts":"2026-11-04T09:00:00.250Z","account":"'$LGA'","seven_day":"20"}' '{"ts":"2026-11-04T09:30:00Z","account":7}' '{"ts":"2026-11-04T09:31:00Z","account":"'$LGA'"}' '{"ts":"2026-11-04T10:00:04Z","account":"'$LGB'","seven_day":"1"}' > "$PC4V"
 pc4run() { HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PC4P" --ledger "$LEDGER" --store "$PC4STORE" --verdict-ledger "$PC4V" >/dev/null; }
 pc4() { jq -sr --arg s "$1" '[.[] | select(.kind=="phase-cost" and .session==$s)] | group_by(.account) | map(last) | map("\(.account)/\(.calls)") | join(",")' "$PC4STORE/records.jsonl"; }
 pc4run
