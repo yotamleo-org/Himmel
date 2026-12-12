@@ -106,7 +106,7 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [PASS] 7. ticket coverage: every ask is done or deferred to an open ticket
 [PASS] 24. user summary: the body opens with a user summary
 [PASS] 23. core: NOT-CORE
-[PASS] 25. evidence: not required (opt-out: ready-check fixture: no recordable path)
+[PASS] 25. evidence: not required (opt-out: ready-check fixture: no recordable path in the sandbox)
 [PASS] 9. no plugin files touched — version bump not applicable
 [PASS] 10. no workflow files touched — workflow_dispatch run not applicable
 [PASS] 11. the PR adds no files — added-but-unwired not applicable

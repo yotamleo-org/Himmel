@@ -128,15 +128,21 @@ want 0 'evidence: not required (opt-out: a browser-only change here)' "(k) an AS
 
 UNIT=$'Evidence: none (scope: scripts/x/**) - unit tests are full proof of this change\n'
 decide "$UNIT" scripts/x/y.sh
-want_has 2 "rests on test coverage alone" "(s) a unit-tests-only opt-out for a behaviour path exits 2"
+want_has 2 "names no sandbox limit" "(s) a unit-tests-only opt-out for a behaviour path exits 2"
 decide $'Evidence: none (scope: scripts/x/**) - the suites are green and cover it\n' scripts/x/y.sh
-want_has 2 "rests on test coverage alone" "(s) a suites-green opt-out exits 2"
+want_has 2 "names no sandbox limit" "(s) a suites-green opt-out exits 2"
 decide $'Evidence: none - unit tests are enough here\n' scripts/x/y.sh
-want_has 2 "rests on test coverage alone" "(s) an unscoped unit-tests-only opt-out exits 2"
+want_has 2 "names no sandbox limit" "(s) an unscoped unit-tests-only opt-out exits 2"
 decide "$UNIT" docs/x.md scripts/x/test-y.sh
 want 0 'evidence: not required (opt-out: unit tests are full proof of this change)' "(s) a docs and test only PR is not held by the reason"
 decide $'Evidence: none (scope: scripts/x/**) - needs live paid API credentials; unit suites cover the rest\n' scripts/x/y.sh
 want 0 'evidence: not required (opt-out: needs live paid API credentials; unit suites cover the rest)' "(s) a named sandbox limit rescues a reason that also cites suites"
+decide $'Evidence: none (scope: scripts/x/**) - CI already verifies this change\n' scripts/x/y.sh
+want_has 2 "names no sandbox limit" "(s) a reason that names no sandbox limit exits 2, whatever it says instead"
+decide $'Evidence: none (scope: scripts/**/run.sh) - nested bwrap namespaces\n' scripts/run.sh scripts/a/b/run.sh
+want 0 'evidence: not required (opt-out: nested bwrap namespaces)' "(t) a **/ segment also matches zero directories"
+decide $'Evidence: none (scope: **) - nested bwrap namespaces\n' docs/x.md
+want 0 'evidence: not required (opt-out: nested bwrap namespaces)' "(t) scope rules apply only when a runtime path changed"
 
 decide $'Evidence: none (scope: scripts/x/**, scripts/y/z.sh) - nested bwrap namespaces\n' scripts/x/a/b.sh scripts/y/z.sh
 want 0 'evidence: not required (opt-out: nested bwrap namespaces)' "(t) every runtime path inside the scope is not required"
@@ -154,7 +160,7 @@ decide $'Evidence: none - nested bwrap namespaces for the evidence recorder\n' s
 want 0 'evidence: required (opt-out names no scope; write: Evidence: none (scope: <path glob>[, ...]) - <reason>)' "(u) a legacy unscoped opt-out no longer exempts a behaviour path"
 decide $'Evidence: none - nested bwrap namespaces for the evidence recorder\n' docs/x.md
 want 0 'evidence: not required (opt-out: nested bwrap namespaces for the evidence recorder)' "(u) a legacy unscoped opt-out still passes a docs-only PR"
-for BAD in '**' '*' '**/*' '/etc/**' '../x/**' 'a b' ''; do
+for BAD in '**' '*' '**/*' '/etc/**' '../x/**' 'a b' '' '?*, */**' '*, */**'; do
     decide "Evidence: none (scope: $BAD) - nested bwrap namespaces
 " scripts/x/y.sh
     want_has 2 "scope needs comma-separated relative path globs" "(v) scope '$BAD' is refused"

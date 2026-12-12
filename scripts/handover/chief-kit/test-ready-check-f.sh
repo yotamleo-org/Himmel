@@ -1522,7 +1522,7 @@ printf '[]\n' > "$EV25_COMMENTS"
 STUB_PR_TITLE="feat(x): [$KP-105] thing" ev25
 check "25 (m): an unscoped legacy opt-out needs evidence and says why" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted before/after evidence for head ${SHA:0:12}; $KP-105 (opt-out names no scope; write: Evidence: none (scope: <path glob>[, ...]) - <reason>)"
 STUB_PR_TITLE="feat(x): [$KP-106] thing" ev25
-check "25 (n): a unit-tests-only reason FAILs" "$ev25_line" "[FAIL] 25. evidence: unreadable input ($KP-106: Evidence: none reason rests on test coverage alone; name the sandbox limit (network, credentials, VM, macOS, nested namespaces) that stops a Before/After recording)"
+check "25 (n): a unit-tests-only reason FAILs" "$ev25_line" "[FAIL] 25. evidence: unreadable input ($KP-106: Evidence: none reason names no sandbox limit; test coverage or CI alone does not qualify, so name what stops a Before/After recording (network, credentials, VM, macOS, nested namespaces))"
 STUB_PR_TITLE="feat(x): [$KP-107] thing" ev25
 check "25 (o): a runtime path outside the scope needs evidence" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted before/after evidence for head ${SHA:0:12}; $KP-107 (opt-out scope scripts/other/** does not cover scripts/x/run.sh)"
 STUB_FILES="docs/x.md" STUB_PR_TITLE="feat(x): [$KP-105] thing" ev25

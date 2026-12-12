@@ -27,7 +27,7 @@ decide() {
 
 echo "1. a behaviour PR whose opt-out says unit tests are full proof"
 decide "Evidence: none $dash unit tests are full proof of this change" scripts/x/run.sh
-{ [ "$rc" -eq 2 ] && case "$out" in *"test coverage alone"*) true ;; *) false ;; esac; } || bad="$bad unit-tests-optout-accepted"
+{ [ "$rc" -eq 2 ] && case "$out" in *"names no sandbox limit"*) true ;; *) false ;; esac; } || bad="$bad unit-tests-optout-accepted"
 
 echo "2. a later slice changes a runtime path outside the opt-out scope"
 decide "Evidence: none (scope: scripts/verify/**) $dash needs nested bwrap namespaces the evidence sandbox lacks" scripts/verify/t1.sh scripts/evidence/record.sh
