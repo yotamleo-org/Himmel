@@ -156,7 +156,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-judge-writes.sh\"",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-judge-writes.sh\"",
             "timeout": 15
           }
         ]
@@ -166,7 +166,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-rm-writes.sh\"",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-rm-writes.sh\"",
             "timeout": 15
           }
         ]

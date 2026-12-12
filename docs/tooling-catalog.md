@@ -624,9 +624,7 @@ _Generated from `marketplace/plugins/himmel-ops/hooks/hooks.json` by `scripts/do
 | PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` | fail-closed when `HIMMEL_CONSOLE=1`, optional |
 | PreToolUse | `Bash` | `scripts/hooks/guard-chief-kill.sh` | fail-closed when `HIMMEL_CONSOLE=1`, optional |
 | PreToolUse | `Bash\|mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*` | `marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh` |  |
-| PreToolUse | `Bash\|Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__.*` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | PreToolUse | `Bash\|Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__.*` | `marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh` |  |
-| PreToolUse | `Bash\|Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__.*` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | PreToolUse | `Bash\|Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__.*` | `marketplace/plugins/himmel-ops/hooks/guard-rm-writes.sh` |  |
 | PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh` |  |
 | PreToolUse | `Bash\|Grep\|mcp__.*qmd.*` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |

@@ -1470,12 +1470,8 @@ function himmelScopeGate(optional, failClosedActive) {
   const projectDir = resolveProjectDir(hookInput);
   const payloadCwd = hookInput && typeof hookInput.cwd === 'string' ? hookInput.cwd : '';
   let untrusted = false;
-  if (failClosedActive) {
-    untrusted = himmelScopeOf(projectDir) === 'out' && himmelScopeOf(payloadCwd) === 'out';
-  } else if (!projectEnv && himmelScopeOf(payloadCwd) === 'out') {
-    process.exit(0);
-  }
-  if (!untrusted && mixedPair && himmelScopeOf(projectDir) === 'out') untrusted = true;
+  if (!failClosedActive && !projectEnv && himmelScopeOf(payloadCwd) === 'out') process.exit(0);
+  if (optional && (failClosedActive || mixedPair)) untrusted = himmelScopeOf(projectDir) === 'out';
   return { untrusted, input };
 }
 

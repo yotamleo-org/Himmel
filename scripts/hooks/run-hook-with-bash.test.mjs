@@ -5749,3 +5749,62 @@ test('S14: the runner finds the scope lib at scripts/lib (repo layout) and at ho
     rmSync(fx.root, { recursive: true, force: true });
   }
 });
+
+for (const [label, cwdOf, raw] of [
+  ['a missing payload cwd', () => undefined, null],
+  ['a malformed JSON payload', () => undefined, 'not json{'],
+  ['a himmel payload cwd', (fx) => fx.primary, null],
+]) {
+  for (const [shape, projectOf] of [['CLAUDE_PROJECT_DIR foreign', (fx) => fx.foreign], ['the Codex shape', () => null]]) {
+    test(`S30: with the chief flag, ${shape} and ${label} never run a planted foreign guard`, () => {
+      const fx = gateFixture();
+      try {
+        const name = 'guard-chief-foreground.sh';
+        gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+        const payload = raw ?? gatePayload('PreToolUse', cwdOf(fx));
+        const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: projectOf(fx), env: { HIMMEL_CONSOLE: '1' }, payload });
+        assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
+        assert.equal(run.status, 2, run.stderr);
+        assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+      } finally {
+        rmSync(fx.root, { recursive: true, force: true });
+      }
+    });
+  }
+}
+
+test('S31: guard-judge-writes is global and denies a judge push from a non-himmel scratch dir', (t) => {
+  if (!GATE_HAS_JQ) {
+    t.skip('jq unavailable');
+    return;
+  }
+  const fx = gateFixture();
+  try {
+    const name = 'guard-judge-writes.sh';
+    const scratch = join(fx.home, '.cache', 'himmel', 'verdicts', 'j1', 'scratch');
+    mkdirSync(scratch, { recursive: true });
+    assert.ok(!gateWiredCommand(gateRow(name)).includes('himmel-scope'), 'the entry has no scope gate');
+    const run = gateEntryRun(fx, name, { cwd: scratch, project: scratch, env: { HIMMEL_CONSOLE_JUDGE: '1' }, payload: gatePayload('PreToolUse', scratch, { tool_input: { command: 'git push origin main' } }) });
+    assert.match(`${run.stdout}${run.stderr}`, /"permissionDecision":\s*"deny"|DENIED|denied/i, `exit ${run.status}`);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S32: guard-rm-writes is global and blocks signing-key and release-authority writes outside himmel', (t) => {
+  if (!GATE_HAS_JQ) {
+    t.skip('jq unavailable');
+    return;
+  }
+  const fx = gateFixture();
+  try {
+    const name = 'guard-rm-writes.sh';
+    assert.ok(!gateWiredCommand(gateRow(name)).includes('himmel-scope'), 'the entry has no scope gate');
+    for (const file of [join(fx.home, '.config', 'himmel', 'release', 'signing.key'), join(fx.foreign, 'release', 'R1', 'release.json')]) {
+      const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, payload: gatePayload('PreToolUse', fx.foreign, { tool_name: 'Write', tool_input: { file_path: file, content: 'x' } }) });
+      assert.match(`${run.stdout}${run.stderr}`, /"permissionDecision":\s*"deny"|DENIED|denied/i, `${file}: exit ${run.status}`);
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});

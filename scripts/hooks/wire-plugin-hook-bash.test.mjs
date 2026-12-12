@@ -233,7 +233,7 @@ test('guard-rm-writes.sh is the 18th PreToolUse entry, plugin-sourced, right aft
   assert.equal(scripts.indexOf('guard-rm-writes.sh'), scripts.indexOf('guard-judge-writes.sh') + 1);
   const entry = pre.find((g) => g.hooks.some((h) => h.command.endsWith('/hooks/guard-rm-writes.sh"')));
   assert.equal(entry.matcher, 'Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*');
-  assert.equal(entry.hooks[0].command, `${gate('')}${SCOPED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/guard-rm-writes.sh"`);
+  assert.equal(entry.hooks[0].command, `${WIRED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/guard-rm-writes.sh"`);
 });
 
 test('block-busy-loop.sh is a plugin-sourced Bash entry, never a $CLAUDE_PROJECT_DIR one', () => {
@@ -485,8 +485,8 @@ test('wiredCommand emits the slice A interface shape for a himmelScope row with 
     `if command -p sh "\${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh" skip HIMMEL_CONSOLE=1; then exit 0; fi; ${WIRED_PREFIX}--himmel-scope --optional --fail-closed-when "HIMMEL_CONSOLE=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-chief-foreground.sh"`,
   );
   assert.equal(
-    wirer.wiredCommand({ event: 'PreToolUse', script: 'guard-rm-writes.sh', source: 'plugin', himmelScope: true }),
-    `${gate('')}${SCOPED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/guard-rm-writes.sh"`,
+    wirer.wiredCommand({ event: 'PreToolUse', script: 'block-vault-sweep.sh', source: 'plugin', himmelScope: true }),
+    `${gate('')}${SCOPED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/block-vault-sweep.sh"`,
   );
   assert.equal(
     wirer.wiredCommand({ event: 'SessionStart', script: 'readiness-session.sh', args: ['startup'], failClosedWhen: 'HIMMEL_READINESS=1', himmelScope: true }),
@@ -502,7 +502,7 @@ const SLICE_A_SCOPED = [
   'inject-minerva-critic.sh', 'block-docker-privesc.sh', 'block-infra-destroy.sh', 'block-merged-pr-commit.sh',
   'block-unresolved-cr-merge.sh', 'block-worker-write-fence.sh', 'block-graphify-egress.sh', 'block-rogue-codex-exec.sh',
   'block-lesson-enforcement-writes.sh', 'guard-implementor-dispatch.sh', 'guard-chief-dispatch.sh', 'guard-subagent-model.sh',
-  'guard-retask-channel.sh', 'guard-chief-foreground.sh', 'guard-chief-kill.sh', 'guard-judge-writes.sh', 'guard-rm-writes.sh',
+  'guard-retask-channel.sh', 'guard-chief-foreground.sh', 'guard-chief-kill.sh',
   'block-vault-sweep.sh', 'redirect-webfetch-walled-hosts.sh', 'steer-t3-tool-calls.sh', 'guard-readiness-tools.sh',
   'inject-where-are-we.sh', 'inject-doc-freshness.sh', 'inject-worktree-nudge.sh', 'record-hook-integrity.sh',
   'record-primary-baseline.sh', 'readiness-session.sh', 'refresh-where-are-we-on-end.sh', 'jira-nudge-on-end.sh',
@@ -515,6 +515,7 @@ test('the slice A inventory marks exactly the spec 2.5 slice A rows himmelScope 
   const unscoped = wirer.EXPECTED_HOOKS.filter((row) => row.himmelScope !== true).map((row) => row.script);
   assert.deepEqual([...new Set(unscoped)].sort(), [
     'block-agent-native-egress.sh', 'block-busy-loop.sh', 'block-token-shaped-web-query.sh',
+    'guard-judge-writes.sh', 'guard-rm-writes.sh',
     'peer-taint-gate.sh', 'peer-taint-mark.sh', 'peer-taint-resume.sh', 'phi-read-mark.sh',
   ]);
 });

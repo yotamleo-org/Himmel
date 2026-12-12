@@ -79,7 +79,10 @@ himmel_scope() (
   while :; do
     if [ -f "$w/HEAD" ] && [ -d "$w/objects" ] && [ -d "$w/refs" ]; then echo unknown; exit 0; fi
     if [ -e "$w/.git" ] || [ -L "$w/.git" ]; then break; fi
-    if [ "$w" = / ]; then echo out; exit 0; fi
+    if [ "$w" = / ]; then
+      if [ -n "$prim" ]; then echo out; else echo unknown; fi
+      exit 0
+    fi
     w=${w%/*}
     if [ -z "$w" ]; then w=/; fi
   done
