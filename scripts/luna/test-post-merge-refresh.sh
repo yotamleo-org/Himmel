@@ -85,7 +85,7 @@ case "$(cat "$c/qmd.mode" 2>/dev/null)" in
   timeout) exit 124 ;;
   hang) trap '' TERM; sleep 8; echo alive > "$c/survived"; exit 0 ;;
   breakstate) mv "$c/state" "$c/state.gone" && : > "$c/state" ;;
-  shadir) rm -f "$c/state/qmd.sha"; mkdir "$c/state/qmd.sha"; chmod 555 "$c/state/qmd.sha" ;;
+  shadir) rm -f "$c/state/qmd_head_sha"; mkdir "$c/state/qmd_head_sha"; chmod 555 "$c/state/qmd_head_sha" ;;
   move)
     mkdir -p "$c/primary/docs"; echo "$$" > "$c/primary/docs/moved.md"
     git -C "$c/primary" add docs/moved.md
@@ -138,8 +138,8 @@ cm() {
 head_sha() { git -C "$C/primary" rev-parse refs/heads/main; }
 
 seed_both() {
-    printf '%s\n' "$W0" > "$C/state/qmd.sha"
-    printf '%s\n' "$W0" > "$C/state/graph.sha"
+    printf '%s\n' "$W0" > "$C/state/qmd_head_sha"
+    printf '%s\n' "$W0" > "$C/state/graphify_head_sha"
 }
 
 tick() {
@@ -157,7 +157,7 @@ tick() {
 ncalls() { local n; n=$(grep -c -- "^$1" "$C/calls.log" 2>/dev/null) || n=0; [ -n "$n" ] || n=0; echo "$n"; }
 nalerts() { local n; n=$(grep -c -- "$1" "$C/alerts.log" 2>/dev/null) || n=0; [ -n "$n" ] || n=0; echo "$n"; }
 nrows() { local n; n=$(grep -c -- "$1" "$C/flow.jsonl" 2>/dev/null) || n=0; [ -n "$n" ] || n=0; echo "$n"; }
-sha_of() { cat "$C/state/$1.sha" 2>/dev/null || echo none; }
+sha_of() { case "$1" in qmd) set -- qmd_head_sha ;; graph) set -- graphify_head_sha ;; esac; cat "$C/state/$1" 2>/dev/null || echo none; }
 mtime_of() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo "?"; }
 sum256() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
@@ -224,26 +224,26 @@ echo "== post-merge-refresh.sh =="
 
 row_quiet_window_holds() {
     mkcase quiet; seed_both; cm $((BASE+1000)) docs/a.md
-    NOW=$((BASE+1300)); tick both
+    NOW=$((BASE+1060)); tick both
     assert_eq "quiet_window_holds: keyword not run inside the window" 0 "$(ncalls 'qmd update')"
     assert_eq "quiet_window_holds: graph not run inside the window" 0 "$(ncalls ast)"
     assert_contains "quiet_window_holds: keyword hold logged" "keyword hold=" "$TICK_OUT"
     assert_contains "quiet_window_holds: graph hold logged" "graph hold=" "$TICK_OUT"
     assert_eq "quiet_window_holds: keyword watermark stays" "$W0" "$(sha_of qmd)"
     assert_eq "quiet_window_holds: exit 0" 0 "$TICK_RC"
-    NOW=$((BASE+1600)); tick both
-    assert_eq "quiet_window_holds: keyword fires once the newest is 600 s old" 1 "$(ncalls 'qmd update')"
-    assert_eq "quiet_window_holds: graph fires once the newest is 600 s old" 1 "$(ncalls ast)"
+    NOW=$((BASE+1090)); tick both
+    assert_eq "quiet_window_holds: keyword fires once the newest is 90 s old" 1 "$(ncalls 'qmd update')"
+    assert_eq "quiet_window_holds: graph fires once the newest is 90 s old" 1 "$(ncalls ast)"
 }
 
 row_max_wait_fires() {
-    mkcase maxwait; seed_both; cm $((BASE+100)) docs/a.md; cm $((BASE+1800)) docs/b.md
-    NOW=$((BASE+1900)); tick both
-    assert_eq "max_wait_fires: keyword fires at the oldest's 1800 s" 1 "$(ncalls 'qmd update')"
-    assert_eq "max_wait_fires: graph fires at the oldest's 1800 s" 1 "$(ncalls ast)"
-    mkcase maxwait2; seed_both; cm $((BASE+101)) docs/a.md; cm $((BASE+1800)) docs/b.md
-    NOW=$((BASE+1900)); tick both
-    assert_eq "max_wait_fires: 1799 s old and a fresh newest holds" 0 "$(ncalls 'qmd update')"
+    mkcase maxwait; seed_both; cm $((BASE+100)) docs/a.md; cm $((BASE+650)) docs/b.md
+    NOW=$((BASE+700)); tick both
+    assert_eq "max_wait_fires: keyword fires at the oldest's 600 s" 1 "$(ncalls 'qmd update')"
+    assert_eq "max_wait_fires: graph fires at the oldest's 600 s" 1 "$(ncalls ast)"
+    mkcase maxwait2; seed_both; cm $((BASE+101)) docs/a.md; cm $((BASE+650)) docs/b.md
+    NOW=$((BASE+700)); tick both
+    assert_eq "max_wait_fires: 599 s old and a fresh newest holds" 0 "$(ncalls 'qmd update')"
 }
 
 row_burst_fires_once() {
@@ -260,7 +260,7 @@ row_ignored_merges_count_for_neither() {
     mkcase ignored1; seed_both; cm $((BASE+100)) docs/a.md; cm $((BASE+1700)) graphify-out/x.md
     NOW=$((BASE+1750)); tick both
     assert_eq "ignored_merges_count_for_neither: an ignored newest merge does not hold the keyword run" 1 "$(ncalls 'qmd update')"
-    mkcase ignored2; seed_both; cm $((BASE+100)) graphify-out/x.md; cm $((BASE+1700)) docs/a.md
+    mkcase ignored2; seed_both; cm $((BASE+100)) graphify-out/x.md; cm $((BASE+1850)) docs/a.md
     NOW=$((BASE+1900)); tick both
     assert_eq "ignored_merges_count_for_neither: an ignored oldest merge does not start the max wait" 0 "$(ncalls 'qmd update')"
 }
@@ -326,11 +326,12 @@ row_range_with_nothing_moves_watermark() {
 row_seeds_without_running() {
     mkcase seeds; cm $((BASE+100)) docs/a.md
     NOW=$((BASE+5000)); tick both
-    assert_eq "seeds_without_running: keyword watermark seeded at main" "$(head_sha)" "$(sha_of qmd)"
-    assert_eq "seeds_without_running: graph watermark seeded at main" "$(head_sha)" "$(sha_of graph)"
-    assert_eq "seeds_without_running: no keyword run" 0 "$(ncalls 'qmd update')"
-    assert_eq "seeds_without_running: no graph run" 0 "$(ncalls ast)"
-    assert_contains "seeds_without_running: seeded logged" "keyword seeded" "$TICK_OUT"
+    assert_eq "no_watermark_runs_whole: keyword watermark lands at main" "$(head_sha)" "$(sha_of qmd)"
+    assert_eq "no_watermark_runs_whole: graph watermark lands at main" "$(head_sha)" "$(sha_of graph)"
+    assert_eq "no_watermark_runs_whole: one keyword run" 1 "$(ncalls 'qmd update')"
+    assert_eq "no_watermark_runs_whole: one graph run" 1 "$(ncalls ast)"
+    assert_contains "no_watermark_runs_whole: logged" "keyword no watermark; running whole" "$TICK_OUT"
+    assert_eq "no_watermark_runs_whole: a whole run leaves no path list" "absent" "$([ -e "$C/state/qmd.paths" ] && echo present || echo absent)"
 }
 
 row_non_ancestor_runs_once() {
@@ -338,7 +339,7 @@ row_non_ancestor_runs_once() {
     local orphan tree
     tree=$(git -C "$C/primary" write-tree)
     orphan=$(GIT_AUTHOR_DATE="@$BASE +0000" GIT_COMMITTER_DATE="@$BASE +0000" g -C "$C/primary" commit-tree "$tree" -m orphan)
-    printf '%s\n' "$orphan" > "$C/state/qmd.sha"; printf '%s\n' "$orphan" > "$C/state/graph.sha"
+    printf '%s\n' "$orphan" > "$C/state/qmd_head_sha"; printf '%s\n' "$orphan" > "$C/state/graphify_head_sha"
     NOW=$((BASE+120)); tick both
     assert_eq "non_ancestor_runs_once: keyword runs at once" 1 "$(ncalls 'qmd update')"
     assert_eq "non_ancestor_runs_once: graph runs at once" 1 "$(ncalls ast)"
@@ -406,7 +407,7 @@ row_lock_released_when_state_write_dies() {
     assert_eq "lock_released_when_state_write_dies: the failed write stops the tick" 1 "$TICK_RC"
     assert_contains "lock_released_when_state_write_dies: and names what it could not write" "ERR cannot write" "$TICK_OUT"
     assert_eq "lock_released_when_state_write_dies: the keyword lock is gone" "absent" "$([ -e "$C/state/qmd.lock" ] && echo present || echo absent)"
-    chmod 755 "$C/state/qmd.sha" 2>/dev/null || true
+    chmod 755 "$C/state/qmd_head_sha" 2>/dev/null || true
 }
 
 row_reindex_lock_live_skips_keyword() {
@@ -519,7 +520,7 @@ row_stamp_untouched() {
 }
 
 row_no_merge_path_caller() {
-    local allow='^(scripts/luna/(post-merge-refresh\.sh|test-post-merge-refresh\.sh|graphmap-cadence\.sh|test-graphmap-cadence\.sh|keyword-lag\.py|test-keyword-lag\.sh)|scripts/lib/(observability-registry|test-observability-registry)\.sh|scripts/observability/ledgers\.json|scripts/ci/suite-durations\.tsv|scripts/ci/fixtures/ledger-drift-2026-11-25/|scripts/eval/lane-quality/tasks/[^/]+/(fixture/prompt\.md|task\.json)$|scripts/eval/prose-ablation/marks/[^/]+\.tsv$|docs/)'
+    local allow='^(scripts/luna/(post-merge-refresh\.sh|test-post-merge-refresh\.sh|graphmap-cadence\.sh|test-graphmap-cadence\.sh|keyword-lag\.py|test-keyword-lag\.sh)|scripts/evidence/post-merge-refresh-demo\.(sh|txt)|scripts/lib/(observability-registry|test-observability-registry)\.sh|scripts/observability/ledgers\.json|scripts/ci/suite-durations\.tsv|scripts/ci/fixtures/ledger-drift-2026-11-25/|scripts/eval/lane-quality/tasks/[^/]+/(fixture/prompt\.md|task\.json)$|scripts/eval/prose-ablation/marks/[^/]+\.tsv$|docs/)'
     local hits
     hits=$(git -C "$REPO_ROOT" grep -l -e 'post-merge-refresh' -e 'PostMergeRefresh' 2>/dev/null | grep -Ev "$allow" || true)
     assert_eq "no_merge_path_caller: only the tick, its verb, its tests, its docs, the duration ledger, its dated fixtures, the mined eval task text and the prose-ablation mark tables name it" "" "$hits"
@@ -686,7 +687,7 @@ PY
 
 row_only_real_run_writes_row() {
     mkcase rows; seed_both; cm $((BASE+100)) docs/a.md; local m="$LAST"
-    NOW=$((BASE+300)); tick both
+    NOW=$((BASE+130)); tick both
     assert_eq "only_real_run_writes_row: a hold writes no row" 0 "$(nrows flow)"
     printf 'skip' > "$C/ast.mode"; printf 'busy' > "$C/qmd.mode"
     NOW=$((BASE+1000)); tick both
@@ -757,7 +758,7 @@ row_backoff_caps_at_an_hour() {
 row_watermark_moved_before_lock_skips() {
     mkcase raced; seed_both; cm $((BASE+100)) src/a.sh
     mkdir -p "$C/fakebin"
-    printf '#!/bin/sh\nprintf "%%s\\n" "%s" > "%s/state/graph.sha"\necho 4\n' "$LAST" "$C" > "$C/fakebin/nproc"
+    printf '#!/bin/sh\nprintf "%%s\\n" "%s" > "%s/state/graphify_head_sha"\necho 4\n' "$LAST" "$C" > "$C/fakebin/nproc"
     chmod +x "$C/fakebin/nproc"
     NOW=$((BASE+1000)); tick graph PATH="$C/fakebin:$PATH"
     assert_eq "watermark_moved_before_lock_skips: a watermark another tick moved is not run on stale state" 0 "$(ncalls ast)"
@@ -910,6 +911,106 @@ row_runner_emits_marker() {
         'export PMR_ARMED_PID=$$' "$(cat "$SCRIPT_DIR/graphmap-cadence.sh")"
 }
 
+row_state_shape_names_the_files() {
+    local out; out=$(bash "$TICK" --state-shape)
+    assert_contains "state_shape: names qmd_head_sha" "qmd_head_sha" "$out"
+    assert_contains "state_shape: names graphify_head_sha" "graphify_head_sha" "$out"
+    assert_contains "state_shape: names the failure counters" "graph.fails" "$out"
+}
+
+row_graph_fail_holds_only_graph() {
+    mkcase gfail; seed_both; cm $((BASE+100)) docs/a.md
+    printf 'fail' > "$C/ast.mode"
+    NOW=$((BASE+1000)); tick both
+    assert_eq "graph_fail_holds_only_graph: qmd_head_sha advances to main" "$(head_sha)" "$(sha_of qmd)"
+    assert_eq "graph_fail_holds_only_graph: graphify_head_sha holds" "$W0" "$(sha_of graph)"
+    assert_eq "graph_fail_holds_only_graph: graph.fails counts one" 1 "$(cat "$C/state/graph.fails" 2>/dev/null || echo none)"
+    assert_eq "graph_fail_holds_only_graph: keyword.fails absent" "absent" "$([ -e "$C/state/keyword.fails" ] && echo present || echo absent)"
+    assert_eq "graph_fail_holds_only_graph: the watermark file is one bare sha" "$(head_sha)" "$(cat "$C/state/qmd_head_sha")"
+}
+
+row_diff_scopes_the_paths() {
+    mkcase scope; seed_both; cm $((BASE+100)) docs/a.md; cm $((BASE+110)) src/b.sh
+    git -C "$C/primary" rm -q README.md; g -C "$C/primary" commit -q -m del
+    NOW=$((BASE+1000)); tick both
+    local paths; paths=$(cat "$C/state/qmd.paths" 2>/dev/null)
+    assert_contains "diff_scopes_the_paths: an added path is listed" "A	docs/a.md" "$paths"
+    assert_contains "diff_scopes_the_paths: another added path" "A	src/b.sh" "$paths"
+    assert_contains "diff_scopes_the_paths: a deleted path is listed" "D	README.md" "$paths"
+    assert_eq "diff_scopes_the_paths: nothing else is listed" 3 "$(printf '%s\n' "$paths" | grep -c .)"
+    assert_contains "diff_scopes_the_paths: the run is told the list" "changed paths=3" "$TICK_OUT"
+}
+
+row_missing_or_foreign_watermark_runs_whole() {
+    mkcase foreign; seed_both; cm $((BASE+100)) docs/a.md
+    printf '%s\n' "0123456789012345678901234567890123456789" > "$C/state/graphify_head_sha"
+    NOW=$((BASE+1000)); tick both
+    assert_eq "foreign_watermark_runs_whole: graph ran once" 1 "$(ncalls ast)"
+    assert_eq "foreign_watermark_runs_whole: it settles at main" "$(head_sha)" "$(sha_of graph)"
+    assert_eq "foreign_watermark_runs_whole: no path list for a whole run" "absent" "$([ -e "$C/state/graph.paths" ] && echo present || echo absent)"
+    assert_contains "foreign_watermark_runs_whole: the qmd half was scoped" "keyword changed paths=1" "$TICK_OUT"
+}
+
+row_legacy_watermark_is_read() {
+    mkcase legacy; cm $((BASE+100)) docs/a.md
+    printf '%s\n' "$W0" > "$C/state/qmd.sha"; printf '%s\n' "$W0" > "$C/state/graph.sha"
+    NOW=$((BASE+1000)); tick both
+    assert_contains "legacy_watermark_is_read: the old qmd.sha seeds the diff" "keyword changed paths=1" "$TICK_OUT"
+    assert_eq "legacy_watermark_is_read: the new file is written" "$(head_sha)" "$(sha_of qmd)"
+}
+
+row_cap_wraps_each_half() {
+    mkcase cap; seed_both; cm $((BASE+100)) docs/a.md
+    mkdir -p "$C/fakebin"
+    cat > "$C/fakebin/systemd-run" <<'STUB'
+#!/bin/sh
+echo "$*" >> "$PMR_CASE/cap.log"
+while [ $# -gt 0 ]; do
+  case "$1" in -p) shift 2 ;; -*) shift ;; *) break ;; esac
+done
+[ "$1" = true ] && exit 0
+exec "$@"
+STUB
+    chmod +x "$C/fakebin/systemd-run"
+    NOW=$((BASE+1000)); tick both PATH="$C/fakebin:$PATH"
+    assert_eq "cap_wraps_each_half: both halves ran" 2 "$(( $(ncalls 'qmd update') + $(ncalls ast) ))"
+    assert_eq "cap_wraps_each_half: two capped runs (plus one probe each)" 4 "$(grep -c -- '--scope' "$C/cap.log")"
+    assert_contains "cap_wraps_each_half: memory cap" "MemoryMax=4G" "$(cat "$C/cap.log")"
+    assert_contains "cap_wraps_each_half: cpu cap" "CPUQuota=150%" "$(cat "$C/cap.log")"
+    mkcase nocap; seed_both; cm $((BASE+100)) docs/a.md
+    NOW=$((BASE+1000)); tick both PMR_NO_CAP=1
+    assert_eq "cap_wraps_each_half: PMR_NO_CAP runs plain" 2 "$(( $(ncalls 'qmd update') + $(ncalls ast) ))"
+}
+
+row_flock_held_skips() {
+    command -v flock >/dev/null 2>&1 || { echo "  SKIP: flock_held_skips needs flock(1)"; return 0; }
+    mkcase flk; seed_both; cm $((BASE+100)) docs/a.md
+    mkdir -p "$C/state"
+    flock -n "$C/state/graph.flock" sleep 30 &
+    local holder=$!
+    echo "$holder" >> "$TMP_ROOT/bg.pids"
+    sleep 1
+    printf 'A\told.md\n' > "$C/state/graph.paths"
+    NOW=$((BASE+1000)); tick both
+    assert_eq "flock_held_skips: the previous path list is left alone" "A	old.md" "$(cat "$C/state/graph.paths")"
+    assert_eq "flock_held_skips: graph did not run under a held flock" 0 "$(ncalls ast)"
+    assert_eq "flock_held_skips: graphify_head_sha holds" "$W0" "$(sha_of graph)"
+    assert_eq "flock_held_skips: qmd is unaffected" "$(head_sha)" "$(sha_of qmd)"
+    kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+}
+
+row_red_control_watermark_advances_on_failure() {
+    mkcase red; seed_both; cm $((BASE+100)) docs/a.md
+    sed 's/^    if \[ "\$rc" = 0 \]; then$/    if true; then/' "$TICK" > "$C/mutant.sh"
+    if cmp -s "$TICK" "$C/mutant.sh"; then fail "red_control: the mutation did not apply"; return 0; fi
+    TICK_BIN="$C/mutant.sh"
+    printf 'fail' > "$C/ast.mode"
+    NOW=$((BASE+1000)); tick both
+    TICK_BIN="$TICK"
+    if [ "$(sha_of graph)" != "$W0" ]; then pass "red_control: the broken script moves graphify_head_sha on failure (the check can fail)"
+    else fail "red_control: the mutant held the watermark, so the hold check proves nothing"; fi
+}
+
 for row in quiet_window_holds max_wait_fires burst_fires_once ignored_merges_count_for_neither \
     delayed_pull_fires_once failed_refresh_keeps_watermark tree_moved_during_run \
     unchanged_graph_still_settles range_with_nothing_moves_watermark seeds_without_running \
@@ -925,7 +1026,9 @@ for row in quiet_window_holds max_wait_fires burst_fires_once ignored_merges_cou
     backoff_after_failure backoff_caps_at_an_hour watermark_moved_before_lock_skips slow_graph_floors_hourly load_defers_then_runs primary_off_main_skips \
     runs_at_low_priority code_only_skips_keyword dot_dir_md_skips_keyword usage decide \
     refuses_outside_runner refuses_stale_marker runner_parent_runs runner_emits_marker \
-    deadline_kills_the_whole_tree fast_run_under_deadline_is_clean index_writer_lock_skips_keyword; do
+    deadline_kills_the_whole_tree fast_run_under_deadline_is_clean index_writer_lock_skips_keyword \
+    state_shape_names_the_files graph_fail_holds_only_graph diff_scopes_the_paths missing_or_foreign_watermark_runs_whole legacy_watermark_is_read \
+    cap_wraps_each_half flock_held_skips red_control_watermark_advances_on_failure; do
     echo "-- $row"
     "row_$row"
 done
