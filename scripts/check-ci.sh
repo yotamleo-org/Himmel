@@ -115,7 +115,7 @@
 #       recipe the message prints (deferred needs a tracked ticket AND a reason,
 #       disproved needs a reason; a disposition never carries to a new head),
 #       then re-run
-#   4 — retired — no longer emitted.
+#   4 — retired — no longer emitted. 9 — (armed only) every thread is resolved but a resolved CodeRabbit thread has no reply from a non-bot login in its last five comments: the message names path:line and thread id; answer it with plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --reason and re-run (an unreadable read is exit 2).
 #   7 — only under CHECK_CI_DISTINCT_DEADLINE=1: the
 #       DEADLINE-PENDING verdict that is otherwise exit 2 — nothing failed, checks
 #       still pending at the --max-wait deadline. Never a red (that stays 1).
