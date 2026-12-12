@@ -387,6 +387,16 @@
       }
     },
     {
+      "kind": "cadence:state-ledger",
+      "class": "monitor",
+      "sender": "scripts/state/state-ledger.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
+      }
+    },
+    {
       "kind": "cadence:vault-stall",
       "class": "monitor",
       "sender": "scripts/luna/vault-stall-cadence.sh",

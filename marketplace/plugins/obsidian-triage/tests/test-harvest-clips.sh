@@ -1,28 +1,6 @@
 #!/usr/bin/env bash
-# Invariant tests for /harvest-clips (MVP).
-#
-# Scope: validates the structural invariants of the runbook + dispatch
-# table without invoking the agent itself. End-to-end calibration happens
-# in the first overnight cycle against real clips + real skills.
-#
-# What this tests:
-#   1. Command file exists at the canonical plugin path.
-#   2. Frontmatter declares the right allowed-tools (Skill MUST be present
-#      — without it, the dispatch table is unreachable).
-#   3. All 6 dispatch types from plan §2.1 are referenced.
-#   4. absorbed: no `claude -p`/`--print`/`--bg` strings; Skill
-#      tool is the only dispatch mechanism.
-#   5. G-1 (privacy URL gate), G-2 (lockfile + sync), G-3 (single-section
-#      invariant), G-5 (resume state), G-6 (env preflight + headless
-#      refuse) sections all present in the runbook.
-#   6. --dry-run hard gate documented + suppresses both Edit/Write AND
-#      Skill dispatch.
-#   7. Logging contract glyphs (✓ ⊘ ~ ✗) all present.
-#   8. Resume-state JSONL filename pattern documented.
-#   9. Fixture coverage: at least one fixture per dispatch type AND one
-#      G-1 fixture (localhost) exists.
-#  10. URL canonicalization rules per domain (x.com, youtube, github,
-#      generic-utm, medium) documented.
+# Invariant tests for /harvest-clips (MVP): the structural invariants of the
+# runbook + dispatch table, without invoking the agent.
 
 set -u -o pipefail
 

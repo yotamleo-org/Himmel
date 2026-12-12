@@ -17,6 +17,34 @@ const tree = (v, depth = 0) => (num(v) !== null ? v : v && typeof v === 'object'
 const day = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
 const pick = (record, spec) => Object.fromEntries(Object.entries(spec).map(([key, f]) => [key, f(record[key])]));
 
+const LEG_META = ['started_ts', 'leg', 'profile', 'launch_gap', 'tool_health', 'tool_failures'];
+const LEG_CONFIG = ['digest_v', 'profile'];
+const own = (record, keys) => (record && typeof record === 'object' && !Array.isArray(record)
+  ? Object.fromEntries(keys.filter(k => record[k] !== undefined).map(k => [k, record[k]])) : {});
+
+function bounded(v, cut, depth = 0) {
+  if (v === null || typeof v === 'boolean') return v;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string') { cut.hit ||= v.length > 200; return v.slice(0, 200); }
+  if (depth >= 6) { cut.hit = true; return null; }
+  if (Array.isArray(v)) { cut.hit ||= v.length > 5000; return v.slice(0, 5000).map(x => bounded(x, cut, depth + 1)); }
+  if (typeof v === 'object') {
+    const entries = Object.entries(v).filter(([, x]) => x !== undefined);
+    cut.hit ||= entries.length > 64;
+    return Object.fromEntries(entries.slice(0, 64).map(([k, x]) => { cut.hit ||= k.length > 100; return [k.slice(0, 100), bounded(x, cut, depth + 1)]; }));
+  }
+  cut.hit = true;
+  return null;
+}
+
+function legRow(record) {
+  const cut = { hit: false };
+  const text = v => (typeof v === 'string' ? bounded(v, cut) : null);
+  const row = { eval: text(record.eval), run_id: text(record.run_id), status: text(record.status), ts: text(record.ts), lane: text(record.lane), model: text(record.model),
+    config: bounded(own(record.config, LEG_CONFIG), cut), meta: bounded(own(record.meta, LEG_META), cut) };
+  return { row, truncated: cut.hit };
+}
+
 /** Whitelisted, size-capped normalization: no transcript bodies or free text reach the store. */
 export function normalize(ledgerId, record) {
   if (ledgerId === 'usage-records') {
@@ -35,7 +63,7 @@ export function normalize(ledgerId, record) {
     const metrics = Object.fromEntries(Object.entries(record.metrics && typeof record.metrics === 'object' ? record.metrics : {})
       .filter(([k, v]) => k.length <= 100 && (v === null || num(v) !== null)).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, 50));
     return { day: day(record.ts), kind: 'eval-run', data: { eval: key(record.eval), confighash: key(record.confighash) ?? '', status: str(record.status) ?? '',
-      ts: str(record.ts), metrics } };
+      ts: str(record.ts), metrics, ...(record.eval === 'leg-trajectory' ? legRow(record) : {}) } };
   }
   const members = (Array.isArray(record.members) ? record.members : []).map(m => ({ member: str(m?.member) ?? '', outcome: str(m?.outcome) ?? '',
     elapsed: num(m?.elapsed) })).filter(m => m.member);
