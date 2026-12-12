@@ -631,9 +631,12 @@ including the entry and quoting rules and the keyring-comparison rules of the ba
 - **Jira URL.** `JIRA_BASE_URL` now resolves from non-empty process env, station
   `.local`, the selected profile, then `himmel.conf`; `.env` is a one-release
   fallback. Station config is a trusted credential destination, guarded against
-  agent writes; repository project config cannot choose it. Check that Jira still
-  works before you delete anything. From your himmel clone, run
-  `JIRA_PROJECT_KEY=<KEY> node scripts/jira/dist/index.js get <KEY>-1`, where
+  agent writes; repository project config cannot choose it. Check the new home
+  before you delete anything. Open `~/.himmel/himmel.conf` and confirm it has a
+  `JIRA_BASE_URL=` line with your Jira address. If it does not, keep the legacy
+  URL line. If it does, run this from your himmel clone:
+  `JIRA_PROJECT_KEY=<KEY> node scripts/jira/dist/index.js get <KEY>-1`.
+  Replace `<KEY>` with your Jira project key, without the angle brackets.
   `<KEY>-1` is any ticket you can open. You should see one line with the ticket
   key, type, status and title, then the ticket text. If it prints an error,
   keep the legacy URL line. If it works, delete the migrated legacy URL line.

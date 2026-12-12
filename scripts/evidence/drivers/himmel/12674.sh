@@ -14,7 +14,7 @@ t="${t}MEL"
 bad=""
 
 check() {
-    printf '%s\n' "$2" > "$w/page.md"
+    printf '%s\n' "$2" > "$w/page.md" || { echo "EVIDENCE-CLAIM fails: cannot write the fixture page"; exit 1; }
     out="$(cd "$w" && CLAUDE_PROJECT_DIR="$w" bash "$CK" --plain page.md 2>&1)"
     rc=$?
     printf '%s\n' "$out" | sed 's/^/   /'
