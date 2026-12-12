@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Promise: a retired or unlisted model id reaches a paid call because the gate lets it through, or a current id is refused.
 # model-gate.sh <model>: exit 0 when <model> is a current id of the supported-model list or a bare
 # alias that resolves to one. Otherwise exit 2 and print the refusal on stdout, naming the current model of its family.
 set -u

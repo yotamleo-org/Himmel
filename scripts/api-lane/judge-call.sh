@@ -65,7 +65,7 @@ PROVIDER="$(llm_backend_model_provider "$MODEL")" || PROVIDER=""
 
 case "$PROVIDER:$MODEL" in
   anthropic:claude-opus-*|anthropic:claude-sonnet-*|anthropic:opus|anthropic:sonnet)
-    GATE="$(bash "$REPO/scripts/api-lane/model-gate.sh" "$MODEL")" || usage "$GATE" ;;
+    GATE="$(bash "$REPO/scripts/api-lane/model-gate.sh" "$MODEL" 2>&1)" || usage "${GATE:-cannot verify --model $MODEL: model-gate.sh failed}" ;;
   openai:gpt-6.2-sol|gemini:gemini-4-carbon)
     LANES_PROVIDER=codex
     [ "$PROVIDER" = openai ] || LANES_PROVIDER=antigravity

@@ -17,6 +17,10 @@ printf '#!/bin/bash\necho called >> "%s/claude-calls"\nexit 1\n' "$w" > "$w/clau
 chmod +x "$w/claude-stub"
 
 current="$(bash scripts/lib/supported-models.sh list --current --family opus | head -n 1)"
+if [ -z "$current" ]; then
+    echo "EVIDENCE-CLAIM fails: the supported-model list names no current Opus model"
+    exit 1
+fi
 retired=claude-opus-4-6
 head="$(printf '%040d' 0)"
 bad=""

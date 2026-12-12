@@ -381,7 +381,7 @@ if [ -z "$PARSE_ERR" ]; then
   elif [ -z "$BUDGET" ]; then PARSE_ERR="--max-budget-usd is required"
   else case "$FORMAT" in ""|json) ;; *) PARSE_ERR="--output-format must be json" ;; esac
   fi
-  [ -n "$PARSE_ERR" ] || GATE_MSG="$(bash "$REPO/scripts/api-lane/model-gate.sh" "$MODEL")" || PARSE_ERR="$GATE_MSG"
+  [ -n "$PARSE_ERR" ] || GATE_MSG="$(bash "$REPO/scripts/api-lane/model-gate.sh" "$MODEL" 2>&1)" || PARSE_ERR="${GATE_MSG:-cannot verify --model $MODEL: model-gate.sh failed}"
 fi
 
 GRANT_CEILING="Read,Edit,Write,Glob,Grep,Bash"
