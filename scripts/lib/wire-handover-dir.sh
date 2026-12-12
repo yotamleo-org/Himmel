@@ -1,26 +1,6 @@
 #!/usr/bin/env bash
 # wire-handover-dir.sh -- set env.HANDOVER_DIR in a Claude Code settings.json
-# to the handover state root. handover_root()
-# (scripts/lib/handover-path.sh) reads HANDOVER_DIR straight from the process
-# env, so wiring it into settings.json's env stanza makes Mode B (external
-# state repo) resolve correctly for every session under this scope, without a
-# manual .env edit or shell export. adopt.sh calls this after scaffolding the
-# luna vault (--profile luna|all) so a fresh adopter's handover state lands in
-# the vault instead of silently defaulting to the inline <repo-root>/handovers/
-# stub (observed on a fresh ubuntu_new install with no prior state
-# defect 2). Sibling of wire-luna-vault.sh -- same shape, different key.
-#
-# Usage:
-#   bash wire-handover-dir.sh <settings-json-path> <handover-dir>
-#
-# Sets:
-#   .env.HANDOVER_DIR = "<handover-dir forward-slashed>"   (all other .env keys
-#   preserved -- LUNA_VAULT_PATH / HIMMEL_REPO etc. are never clobbered).
-#
-# Idempotent (re-setting the same value is a no-op), atomic (temp file + mv),
-# non-destructive (other keys preserved; file + parent dir created if absent).
-# Requires jq. Source it to call wire_handover_dir directly, or invoke via bash
-# (the BASH_SOURCE guard below supports both).
+# to the handover state root.
 set -euo pipefail
 
 # shellcheck source=scripts/lib/provenance.sh

@@ -231,7 +231,8 @@ itself.
 Deleting Telegram state locally does not revoke the bot token; revoke it through @BotFather
 when you decommission the bot.
 
-The `himmel` alias in `~/.local/bin` also stays; delete it yourself. Every
+The `himmel` alias and the `himmelctl` launchers in `~/.local/bin` are removed
+too, while they still carry himmel's marker. Every
 item, with its path and owner:
 [What changes on your machine](footprint.md).
 

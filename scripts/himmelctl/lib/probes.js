@@ -762,7 +762,7 @@ function projectLayerOwnsTrio(item, ctx) {
 function probeSettingsHooks(item, ctx) {
   const filePath = resolveConfigFile(item.probe.file, ctx);
   const ownedByProject = (why) => {
-    const projectFile = ctx.scope === 'user' ? projectLayerOwnsTrio(item, ctx) : null;
+    const projectFile = ctx.scope === 'user' && !ctx.ignoreProjectLayer ? projectLayerOwnsTrio(item, ctx) : null;
     return projectFile
       ? { actual: 'present', detail: `guardrail-mode=project: the project layer (${projectFile}) wires the guard hooks, so no user-layer markers are needed (${why}); wiring them in the user settings too would run each guard twice (doctor C81)` }
       : null;
@@ -1088,7 +1088,9 @@ function probeHandoverDir(item, ctx) {
 }
 
 function probeDep(item, ctx) {
-  const cmd = item.probe.cmd || item.probe.posix;
+  const platform = (ctx && ctx.platform) || process.platform;
+  const declared = item.probe.cmd || item.probe.posix;
+  const cmd = item.id === 'scheduler-backend' && platform === 'darwin' ? 'crontab' : declared;
   if (cmd === 'bash') return probeBashDep(ctx);
   const found = which(cmd);
   return found

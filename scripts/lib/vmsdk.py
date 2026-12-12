@@ -1179,7 +1179,8 @@ class TartVM(VM):
         exe = shutil.which("tart") or (
             "/opt/homebrew/bin/tart" if os.access("/opt/homebrew/bin/tart", os.X_OK) else None)
         if exe is None:
-            raise VMError("tart not found: install it on the Mac (brew install cirruslabs/cli/tart)")
+            raise VMError("tart not found: install it on the Mac "
+                          "(brew trust --formula openai/tools/softnet && brew install openai/tools/tart)")
         return exe
 
     def _tart(self, *args, timeout=600):

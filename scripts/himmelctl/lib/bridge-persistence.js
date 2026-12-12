@@ -311,6 +311,39 @@ function installLaunchAgent({ repoRoot, dryRun } = {}) {
   return { ok: true, actions, detail: `${LAUNCHD_LABEL} installed at ${plistPath}, loaded and started (RunAtLoad)` };
 }
 
+function uninstallLaunchAgent({ dryRun } = {}) {
+  const plistPath = launchAgentPath();
+  const domain = launchDomain();
+  const actions = [`launchctl bootout ${domain}/${LAUNCHD_LABEL}`, `remove ${plistPath}`];
+  if (dryRun) {
+    return { ok: true, actions, detail: `dry-run: would boot out ${LAUNCHD_LABEL} and remove ${plistPath}` };
+  }
+  if (!haveLaunchctl()) {
+    return { ok: false, actions: [], detail: `'launchctl' not found on PATH — not a macOS host; ${LAUNCHD_LABEL} was NOT touched` };
+  }
+  const loaded = launchAgentLoaded();
+  const plistThere = fs.existsSync(plistPath);
+  if (!loaded && !plistThere) {
+    return { ok: true, actions: [], detail: `${LAUNCHD_LABEL} is not loaded and ${plistPath} is absent — nothing to remove` };
+  }
+  const done = [];
+  const out = spawnSync('launchctl', ['bootout', `${domain}/${LAUNCHD_LABEL}`], { encoding: 'utf8' });
+  if (out.status === 0) {
+    done.push(actions[0]);
+  } else if (loaded || !/could not find|no such process|not found/i.test(out.stderr || '')) {
+    return { ok: false, actions: [], detail: `launchctl bootout ${domain}/${LAUNCHD_LABEL} failed (rc=${out.status}): ${(out.stderr || '').trim()} — refusing to remove ${plistPath} while the job may still be running` };
+  }
+  if (plistThere) {
+    try {
+      fs.unlinkSync(plistPath);
+      done.push(actions[1]);
+    } catch (e) {
+      return partialFail(done, `${LAUNCHD_LABEL} ${done.length ? 'is booted out' : 'was not loaded'}, but failed to remove ${plistPath}: ${e.message} — the file is still on disk.`);
+    }
+  }
+  return { ok: true, actions: done, detail: `${LAUNCHD_LABEL} ${done.includes(actions[0]) ? 'booted out' : 'was not loaded'}; ${plistPath} ${plistThere ? 'removed' : 'was already absent'}` };
+}
+
 module.exports = {
   SYSTEMD_UNIT_NAME,
   SYSTEMD_USER_UNIT_DIR,
@@ -321,5 +354,6 @@ module.exports = {
   lingerEnabled,
   systemdUnitInstalled,
   installLaunchAgent,
+  uninstallLaunchAgent,
   launchAgentInstalled,
 };
