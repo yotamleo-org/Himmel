@@ -251,20 +251,21 @@ git -C "$FX" commit -q -m base || { echo "cannot commit the LG9 fixture" >&2; ex
 FX_BASE="$(git -C "$FX" rev-parse HEAD)"
 fx_select() {
     git -C "$FX" checkout -q -B "$1" "$FX_BASE" || return 1
-    "$2"
+    "$2" || return 1
     git -C "$FX" add -A && git -C "$FX" commit -q -m "$1" || return 1
     OUT="$(cd "$FX" && bash "$SEL" "$FX_BASE..HEAD" --shell 2>&1)"; RC=$?
 }
+fx_listed() { grep -qxF -- "$1" <<<"$OUT"; }
 fx_add_dir() { printf 'x="$HIMMEL_STATE_DB_DIR"\n' > "$FX/scripts/other/new-dir.sh"; }
 fx_add_file() { printf 'x=himmel-state.db\n' > "$FX/scripts/other/new-file.sh"; }
 fx_rm_dir() { printf 'echo gone\n' > "$FX/scripts/other/dir-reader.sh"; }
 fx_rm_file() { printf 'echo gone\n' > "$FX/scripts/other/file-reader.sh"; }
 fx_other() { printf 'echo plain2\n' >> "$FX/scripts/lint/plain-lint.sh"; }
 for c in "add_dir:a new HIMMEL_STATE_DB_DIR reference" "add_file:a new himmel-state.db reference" "rm_dir:a removed HIMMEL_STATE_DB_DIR reference" "rm_file:a removed himmel-state.db reference"; do
-    if fx_select "lg9-${c%%:*}" "fx_${c%%:*}" && [ "$RC" -eq 0 ] && has "$SUITE_PATH"; then pass "LG9 ${c#*:} selects this suite"; else fail "LG9 ${c#*:} -> rc=$RC: $OUT"; fi
+    if fx_select "lg9-${c%%:*}" "fx_${c%%:*}" && [ "$RC" -eq 0 ] && fx_listed "$SUITE_PATH"; then pass "LG9 ${c#*:} selects this suite"; else fail "LG9 ${c#*:} -> rc=$RC: $OUT"; fi
 done
 fx_tick() { printf 'unit=himmel-state-ledger\n' > "$FX/scripts/other/unit.sh"; }
-if fx_select lg9-tick fx_tick && [ "$RC" -eq 0 ] && has "$TICK_PATH" && ! has "$SUITE_PATH"; then pass "LG9 a himmel-state literal selects the tick suite and not this one"; else fail "LG9 tick literal -> rc=$RC: $OUT"; fi
+if fx_select lg9-tick fx_tick && [ "$RC" -eq 0 ] && fx_listed "$TICK_PATH" && ! has "$SUITE_PATH"; then pass "LG9 a himmel-state literal selects the tick suite and not this one"; else fail "LG9 tick literal -> rc=$RC: $OUT"; fi
 if fx_select lg9-other fx_other && [ "$RC" -eq 0 ] && ! has "$SUITE_PATH" && ! has "$TICK_PATH"; then pass "LG9 an unrelated change does not select it in the fixture"; else fail "LG9 unrelated fixture change -> rc=$RC: $OUT"; fi
 
 echo
