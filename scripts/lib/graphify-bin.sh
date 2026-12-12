@@ -229,6 +229,23 @@ graphify_register_mcp() {
   fi
 }
 
+graphify_unregister_mcp() {
+  local scope="${1:-user}" out rc=0
+  if ! command -v claude >/dev/null 2>&1; then
+    echo "  graphify MCP: 'claude' CLI not found -- the $scope registration was NOT removed." >&2
+    return 1
+  fi
+  out="$(claude mcp remove -s "$scope" graphify 2>&1)" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    echo "  graphify MCP: removed (scope=$scope)."
+  elif printf '%s' "$out" | grep -qiE 'no .*mcp server|not found'; then
+    echo "  graphify MCP: not registered at $scope scope -- nothing to remove."
+  else
+    echo "  graphify MCP: removal failed (scope=$scope): $out" >&2
+    return 1
+  fi
+}
+
 _graphify_installed_extras() {
   local receipt
   receipt="$(_graphify_uv_tool_dir)/$(_graphify_pypi_name)/uv-receipt.toml"
@@ -1314,7 +1331,8 @@ if [ "${BASH_SOURCE[0]:-}" = "${0:-}" ]; then
     source)  graphify_source ;;
     register-mcp) graphify_register_mcp "${2:-user}" ;;
     register-mcp-on-demand) graphify_register_mcp_on_demand ;;
+    graphify_unregister_mcp) graphify_unregister_mcp "${2:-user}" ;;
     price-hooks) graphify_price_hooks "${2:-}" ;;
-    *) echo "Usage: bash scripts/lib/graphify-bin.sh install|update|source|register-mcp [scope]|register-mcp-on-demand|price-hooks [project-dir]" >&2; exit 2 ;;
+    *) echo "Usage: bash scripts/lib/graphify-bin.sh install|update|source|register-mcp [scope]|register-mcp-on-demand|graphify_unregister_mcp [scope]|price-hooks [project-dir]" >&2; exit 2 ;;
   esac
 fi

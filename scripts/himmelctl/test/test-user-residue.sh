@@ -138,4 +138,20 @@ rows=$(list_rows "$(jq -nc --arg r "$repo_root" --arg f "$user_file" '{repoRoot:
 [ "$(keys_of "$rows")" = "wiring-pretooluse:hook:end-session-wiki" ] || fail "g: the SessionEnd hook is not listed: $rows"
 ok "g: himmel's SessionEnd hook is listed"
 
+jq -n --arg h "$hooks_dir" '{
+  env: { HIMMEL_REPO: "/clone", CLAUDE_HUD_ALLOW_EXTRA_CMD: "1" },
+  enabledPlugins: { "himmel-ops@himmel": true, "other@market": true },
+  extraKnownMarketplaces: { himmel: { source: { source: "directory", path: "/clone/marketplace" } } },
+  hooks: { SessionEnd: [ { hooks: [ { type: "command", command: ("bash " + $h + "/end-session-wiki.sh") } ] } ] }
+}' > "$user_file" || fail "h: cannot write the fixture"
+jq -n '{ mcpServers: { graphify: { command: "graphify-mcp" } } }' > "$HOME/.claude.json" || fail "h: cannot write .claude.json"
+rows=$(list_rows "$(jq -nc --arg r "$repo_root" --arg f "$user_file" '{repoRoot: $r, userFile: $f}')") || fail "h: list mode failed: $rows"
+for want_row in claude-plugins-pluginSet:plugin:himmel-ops@himmel claude-plugins-pluginSet:marketplace:himmel \
+  graphify-mcp:mcp:graphify wiring-pretooluse:hook:end-session-wiki wiring-statusline:env:CLAUDE_HUD_ALLOW_EXTRA_CMD \
+  station-env-keys:env:HIMMEL_REPO; do
+  case " $(keys_of "$rows") " in *" $want_row "*) ;; *) fail "h: list mode does not report $want_row: $(keys_of "$rows")" ;; esac
+done
+grep -q 'other@market' <<< "$rows" && fail "h: a hand-enabled third-party plugin is listed: $rows"
+ok "h: the plugin, marketplace, graphify MCP, SessionEnd hook, U4 and HIMMEL_REPO are listed"
+
 echo "PASS: test-user-residue.sh"

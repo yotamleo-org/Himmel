@@ -11,9 +11,9 @@
 # edit of a live settings.json, which is hook-blocked (block-edit-live-settings)
 # precisely because a hand edit drifts from the template silently.
 #
-# This script is the ONLY sanctioned writer for that flip, and it writes solely
-# through `claude plugin enable|disable <spec> --scope user`. It never opens a
-# settings.json.
+# This script is the ONLY sanctioned writer for that flip, via `claude plugin
+# enable|disable`: `--scope local` in a given project, else `--scope user` while
+# the plugin set is recorded there, else exit 2. It never writes settings.json.
 #
 # Cadences do NOT use this script: an unattended worker that needs an on-demand
 # plugin force-enables it per run via a settings fragment
@@ -184,9 +184,36 @@ load_live() {
 }
 load_live || exit 1
 
+TARGET_SCOPE=user
+PROJECT_DIR="$PWD"
+STATE_JS="$REPO_ROOT/scripts/himmelctl/lib/state.js"
+if [ "$VERB" != "list" ]; then
+  command -v node >/dev/null 2>&1 || { echo "plugin-profile: node required" >&2; exit 1; }
+  LISTED="$(node "$STATE_JS" list-targets --json --for "$PWD")" || { echo "plugin-profile: cannot read the given projects" >&2; exit 1; }
+  if [ "$(printf '%s' "$LISTED" | jq 'length')" != "0" ]; then
+    TARGET_SCOPE=local
+    PROJECT_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+    cd "$PROJECT_DIR"
+  elif ! node "$STATE_JS" user-records claude-plugins-pluginSet; then
+    echo "plugin-profile: $PWD is not a given scope, and the plugin set is no longer recorded at user scope." >&2
+    exit 2
+  fi
+fi
+
+settings_state() {
+  for _f in "$PROJECT_DIR/.claude/settings.local.json" "$PROJECT_DIR/.claude/settings.json"; do
+    [ -f "$_f" ] || continue
+    _v="$(jq -r --arg k "$1" '.enabledPlugins[$k] | if . == true then "enabled" elif . == false then "disabled" else empty end' "$_f" | tr -d '\r')"
+    if [ -n "$_v" ]; then printf '%s' "$_v"; return 0; fi
+  done
+  return 1
+}
+
 live_state() {
   _s="$(printf '%s\n' "$LIVE" | awk -F'\t' -v k="$1" '$1 == k { print $2; exit }')"
-  [ -n "$_s" ] && printf '%s' "$_s" || printf 'absent'
+  [ -n "$_s" ] || { printf 'absent'; return 0; }
+  if [ "$TARGET_SCOPE" = local ] && settings_state "$1"; then return 0; fi
+  printf '%s' "$_s"
 }
 
 in_list() {
@@ -221,25 +248,25 @@ apply() {
     return 1
   fi
   if [ "$DRY_RUN" -eq 1 ]; then
-    echo "DRY: claude plugin $1 $2 --scope user"
+    echo "DRY: claude plugin $1 $2 --scope $TARGET_SCOPE"
     return 0
   fi
-  if ! _out="$(claude plugin "$1" "$2" --scope user 2>&1)"; then
-    echo "plugin-profile: 'claude plugin $1 $2 --scope user' failed:" >&2
+  if ! _out="$(claude plugin "$1" "$2" --scope "$TARGET_SCOPE" 2>&1)"; then
+    echo "plugin-profile: 'claude plugin $1 $2 --scope $TARGET_SCOPE' failed:" >&2
     printf '%s\n' "$_out" | sed 's/^/    /' >&2
     return 1
   fi
   _wst="enabled"; [ "$1" = "disable" ] && _wst="disabled"
   if ! load_live; then
-    echo "plugin-profile: 'claude plugin $1 $2 --scope user' exited 0 but could not verify the change: 'claude plugin list' could not be re-read; user-scope state of $2 is unknown." >&2
+    echo "plugin-profile: 'claude plugin $1 $2 --scope $TARGET_SCOPE' exited 0 but could not verify the change: 'claude plugin list' could not be re-read; $TARGET_SCOPE-scope state of $2 is unknown." >&2
     return 1
   fi
   _got="$(live_state "$2")"
   if [ "$_got" != "$_wst" ]; then
-    echo "plugin-profile: 'claude plugin $1 $2 --scope user' exited 0 but $2 is still $_got at user scope (wanted $_wst)." >&2
+    echo "plugin-profile: 'claude plugin $1 $2 --scope $TARGET_SCOPE' exited 0 but $2 is still $_got at $TARGET_SCOPE scope (wanted $_wst)." >&2
     return 1
   fi
-  echo "  user scope changed: $1 $2 (re-read: $_got); project/local settings may override effective state"
+  echo "  $TARGET_SCOPE scope changed: $1 $2 (re-read: $_got); project/local settings may override effective state"
 }
 
 if [ "$VERB" = "list" ]; then
@@ -335,7 +362,7 @@ fi
 
 WANT="disabled"; [ "$VERB" = "enable" ] && WANT="enabled"
 if [ "$STATE" = "$WANT" ]; then
-  echo "  user scope already $WANT: $RESOLVED; project/local settings may override effective state"
+  echo "  $TARGET_SCOPE scope already $WANT: $RESOLVED; project/local settings may override effective state"
   exit 0
 fi
 

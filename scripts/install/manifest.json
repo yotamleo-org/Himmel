@@ -127,7 +127,8 @@
       "profiles": ["luna", "all"],
       "deps": [],
       "probe": { "type": "mcp-registered", "server": "graphify" },
-      "removable": "full-offboard-only",
+      "unwire": { "type": "script", "cmds": ["graphify-bin.sh graphify_unregister_mcp user"] },
+      "removable": "per-item",
       "provenance": { "kinds": ["mcp"] }
     },
     {
@@ -149,7 +150,8 @@
       "deps": [],
       "probe": { "type": "settings-key", "file": ".claude/settings.json", "key": "enabledPlugins", "verifyPluginSet": true },
       "install": { "type": "plugins" },
-      "removable": "full-offboard-only",
+      "unwire": { "type": "settings-strip", "file": "~/.claude/settings.json", "keys": ["/enabledPlugins/lean-skills@himmel", "/enabledPlugins/pstack@himmel", "/enabledPlugins/qmd@himmel", "/enabledPlugins/handover@himmel", "/enabledPlugins/himmel-ops@himmel", "/enabledPlugins/find-docs@himmel", "/enabledPlugins/graphify@himmel", "/enabledPlugins/himmel-guard@himmel", "/extraKnownMarketplaces/himmel"] },
+      "removable": "per-item",
       "offboard": "advise"
     },
     {
@@ -160,8 +162,20 @@
       "deps": [],
       "probe": { "type": "settings-key", "file": ".claude/settings.json", "key": "enabledPlugins.himmel-ops@himmel", "expect": true },
       "install": { "type": "plugins" },
-      "removable": "full-offboard-only",
+      "unwire": { "type": "settings-strip", "file": "~/.claude/settings.json", "keys": ["/enabledPlugins/himmel-ops@himmel"] },
+      "removable": "per-item",
       "offboard": "advise"
+    },
+    {
+      "id": "station-env-keys",
+      "kind": "wiring",
+      "scopes": ["user"],
+      "profiles": ["core", "luna", "all"],
+      "deps": [],
+      "probe": { "type": "file-exists", "path": "scripts/lib/station-env.sh" },
+      "unwire": { "type": "script", "cmds": ["unwire-himmel-repo.sh {userSettings}", "unwire-luna-vault.sh {userSettings}", "unwire-handover-dir.sh {userSettings}"] },
+      "removable": "per-item",
+      "provenance": { "kinds": ["json-key"] }
     },
     {
       "id": "handover-wiring",

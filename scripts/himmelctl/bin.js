@@ -3636,7 +3636,7 @@ function printOffboardPlan(unwireItems, adviseItems, keepItems) {
 }
 
 function checkUninstallCompleteness(unwireItems) {
-  const convergeable = unwireItems.filter((item) => item.unwire);
+  const convergeable = unwireItems.filter((item) => item.unwire && !NO_STATE_PROBE_ITEMS.has(item.id));
   const root = repoRoot();
   const isHimmelOwnCheckout = sameFsEntry(primaryCheckoutRoot(root), primaryCheckoutRoot(himmelRoot()));
   const residue = [];
@@ -3959,6 +3959,7 @@ function recordGivenProject(dir) {
 
 const REPO_CONTENT_ITEMS = new Set(['pre-commit-hooks', 'claude-plugins-pluginSet', 'himmel-ops-plugin']);
 const STATION_LEVEL_ITEMS = new Set(['graphify-mcp']);
+const NO_STATE_PROBE_ITEMS = new Set(['station-env-keys']);
 
 function runScript(rel, scriptArgs) {
   return installEngineLib.runUnwire({ cmd: 'bash', args: [path.join(repoRoot(), 'scripts', 'lib', rel), ...scriptArgs] });
@@ -3991,7 +3992,7 @@ function cmdProjectsRemove(args) {
   const blocked = (recorded || []).filter((id) => {
     if (REPO_CONTENT_ITEMS.has(id) || STATION_LEVEL_ITEMS.has(id)) return false;
     const item = byId.get(id);
-    return !(item && item.unwire && item.unwire.type === 'wire');
+    return !(item && installEngineLib.unwireRunnable(item.unwire));
   });
   if (blocked.length > 0) {
     console.error(`himmelctl: cannot remove ${primary}: the following recorded item(s) are not repo content and have no runnable unwire, so removing would leave them wired:`);
@@ -4463,7 +4464,7 @@ async function cmdEnsure(args) {
   const towardDisabledProbes = new Map();
   const desiredIds = new Set(pre.items.filter((r) => r.desired).map((r) => r.id));
   for (const item of manifest.items) {
-    if (!item.removable || !item.scopes.includes(scope) || desiredIds.has(item.id)) continue;
+    if (!item.removable || NO_STATE_PROBE_ITEMS.has(item.id) || !item.scopes.includes(scope) || desiredIds.has(item.id)) continue;
     if (args.items && args.items.indexOf(item.id) === -1) continue;
     const ctx = { repoRoot: repoRoot(), targetPath: baseTargetPath, scope, env: process.env, scopeFileOnly: true };
     const probe = probesLib.runProbe(item, ctx);
@@ -4675,7 +4676,7 @@ async function cmdEnsure(args) {
       }
       const reprobeCtx = { repoRoot: repoRoot(), targetPath: baseTargetPath, scope, env: process.env, scopeFileOnly: true };
       const reprobe = probesLib.runProbe(item, reprobeCtx);
-      if (reprobe.actual !== 'absent') {
+      if (item.unwire.type === 'wire' && reprobe.actual !== 'absent') {
         disableErrors.push(`${item.id}: unwire ran but the resource is still ${reprobe.actual} (expected absent)`);
         disableAborted = true;
         break;
@@ -4815,8 +4816,7 @@ async function cmdScopeSet(args) {
   const failClosed = [];
   for (const item of manifest.items) {
     if (!item.scopes.includes(oldScope) || !item.scopes.includes(newScope)) continue;
-    const hasUnwire = Boolean(item.unwire && item.unwire.type === 'wire');
-    if (hasUnwire) continue;
+    if (installEngineLib.unwireRunnable(item.unwire, oldScope)) continue;
     const ctx = { repoRoot: repoRoot(), targetPath: oldBaseTargetPath, scope: oldScope, env: process.env };
     const probe = probesLib.runProbe(item, ctx);
     if (probe.actual !== 'absent') failClosed.push(item.id);
@@ -4861,7 +4861,7 @@ async function cmdScopeSet(args) {
   const unwireItems = [];
   for (const item of manifest.items) {
     if (!item.scopes.includes(oldScope)) continue;
-    if (!Boolean(item.unwire && item.unwire.type === 'wire')) continue;
+    if (!installEngineLib.unwireRunnable(item.unwire, oldScope)) continue;
     const ctx = { repoRoot: repoRoot(), targetPath: oldBaseTargetPath, scope: oldScope, env: process.env };
     const probe = probesLib.runProbe(item, ctx);
     if (probe.actual !== 'absent') unwireItems.push(item);
@@ -4937,7 +4937,7 @@ async function cmdScopeSet(args) {
     }
     const reprobeCtx = { repoRoot: repoRoot(), targetPath: oldBaseTargetPath, scope: oldScope, env: process.env };
     const reprobe = probesLib.runProbe(item, reprobeCtx);
-    if (reprobe.actual !== 'absent') {
+    if (item.unwire.type === 'wire' && reprobe.actual !== 'absent') {
       unwireErrors.push(`${item.id}: unwire ran but the resource is still ${reprobe.actual} in ${oldScope} (expected absent)`);
       unwireAborted = true;
       break;
