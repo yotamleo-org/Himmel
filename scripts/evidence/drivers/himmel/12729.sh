@@ -27,10 +27,13 @@ git -C "$r" add -A || { echo "setup: no base index"; exit 2; }
 git -C "$r" commit -q -m base || { echo "setup: no base commit"; exit 2; }
 base="$(git -C "$r" rev-parse HEAD)"
 
-branch() { git -C "$r" checkout -q -b "$1" "$base"; }
-commit() { git -C "$r" add -A && git -C "$r" commit -q -m "$1"; }
+branch() { git -C "$r" checkout -q -b "$1" "$base" || { echo "setup: no branch $1"; exit 2; }; }
+commit() {
+    git -C "$r" add -A || { echo "setup: cannot stage $1"; exit 2; }
+    git -C "$r" commit -q -m "$1" || { echo "setup: cannot commit $1"; exit 2; }
+}
 branch driver-added
-cp "$real" "$r/scripts/evidence/drivers/himmel/12684.sh"
+cp "$real" "$r/scripts/evidence/drivers/himmel/12684.sh" || { echo "setup: cannot copy the driver"; exit 2; }
 commit driver
 branch reader-added
 # shellcheck disable=SC2016  # the fixture text keeps the variable unexpanded
@@ -52,9 +55,11 @@ bad=""
 echo "== selection (the state database suite is $suite)"
 for c in driver-added:the-original-driver-added reader-added:a-fresh-outside-reader reader-removed:a-reference-removed unrelated:an-unrelated-change; do
     b="${c%%:*}"
-    out="$(select_for "$b")"
+    sel_rc=0
+    out="$(select_for "$b")" || sel_rc=$?
     got="$(selected "$out")"
     echo "   ${c#*:}: selected=$got"
+    [ "$sel_rc" -eq 0 ] || bad="$bad $b-selector-exit-$sel_rc"
     if [ "$b" = unrelated ]; then
         [ "$got" = no ] || bad="$bad unrelated-change-selects-it"
     else
@@ -75,8 +80,8 @@ echo "   no verdict for the suite exit: $v_none"
 echo "   a FAIL verdict exit: $v_fail"
 [ "$v_pass" = 0 ] || bad="$bad pass-refused"
 [ "$v_skip" = 0 ] || bad="$bad skip-refused"
-[ "$v_none" != 0 ] || bad="$bad omitted-suite-accepted"
-[ "$v_fail" != 0 ] || bad="$bad failed-suite-accepted"
+[ "$v_none" = 1 ] || bad="$bad omitted-suite-not-refused-with-1"
+[ "$v_fail" = 1 ] || bad="$bad failed-suite-not-refused-with-1"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
