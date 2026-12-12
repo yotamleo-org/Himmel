@@ -322,6 +322,7 @@ for planted in \
   "This was run on a clean VM." \
   "The Windows path is not tried here." \
   "Checked on a clean VM twice." \
+  "Tested on a clean VM." \
   "Not tried here." \
   "### Doctor check C65"; do
   setup_repo || exit 1
@@ -395,6 +396,14 @@ mkdir "$R/scripts/docs/plain-language-pages.txt"
 run_check page.md
 expect 1 "plain: an unreadable page list is an error, not a silent OK"
 expect_says "cannot read plain-language page list" "plain: names the unreadable list"
+rmdir "$R/scripts/docs/plain-language-pages.txt"
+mkfifo "$R/scripts/docs/plain-language-pages.txt"
+run_check page.md
+expect 1 "plain: a page list that is not a regular file is an error, not a hang"
+rm "$R/scripts/docs/plain-language-pages.txt"
+printf '\n\n' > "$R/scripts/docs/plain-language-pages.txt"
+run_check page.md
+expect 0 "plain: an all-blank page list is no pages, not an error"
 
 echo "test-check-doc-terms: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

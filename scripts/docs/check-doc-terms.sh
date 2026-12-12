@@ -34,11 +34,17 @@ if [ -z "$DOCS" ] && [ "$plain_given" -eq 0 ]; then
 fi
 PLAIN_LIST="$ROOT/scripts/docs/plain-language-pages.txt"
 if [ "$plain_given" -eq 0 ] && [ -e "$PLAIN_LIST" ]; then
-  if [ ! -r "$PLAIN_LIST" ] || [ -d "$PLAIN_LIST" ]; then
+  if [ ! -f "$PLAIN_LIST" ] || [ ! -r "$PLAIN_LIST" ]; then
     echo "check-doc-terms: cannot read plain-language page list: scripts/docs/plain-language-pages.txt" >&2
     exit 1
   fi
-  PLAIN_DOCS=$(grep -v '^[[:space:]]*$' "$PLAIN_LIST" | tr '\n' ' ') || true
+  list_rc=0
+  list_raw=$(grep -v '^[[:space:]]*$' "$PLAIN_LIST") || list_rc=$?
+  if [ "$list_rc" -gt 1 ]; then
+    echo "check-doc-terms: cannot read plain-language page list: scripts/docs/plain-language-pages.txt" >&2
+    exit 1
+  fi
+  PLAIN_DOCS=$(printf '%s\n' "$list_raw" | tr '\n' ' ')
 fi
 
 GENERIC_ENV="PATH HOME USER SHELL TMPDIR PWD LANG"
@@ -127,7 +133,7 @@ for doc in $DOCS; do
   set +f
 done
 
-PLAIN_RULES='HIMMEL-[0-9]+|C[0-9]{1,3}($|[^A-Za-z0-9]|-[a-z])|npm-9 trap|build-verified|bash 3\.2-safe|was run on a clean|[Nn]ot tried here|[Cc]hecked on a clean VM'
+PLAIN_RULES='HIMMEL-[0-9]+|C[0-9]{1,3}($|[^A-Za-z0-9]|-[a-z])|npm-9 trap|build-verified|bash 3\.2-safe|was run on a clean|[Nn]ot tried here|([Cc]hecked|[Tt]ested|[Vv]erified|[Tt]ried|[Rr]an) on a clean VM'
 for doc in $PLAIN_DOCS; do
   path="$ROOT/$doc"
   [ -f "$path" ] || { report "no such plain-language page: $doc"; continue; }
