@@ -630,6 +630,7 @@ try {
         if (!seconds || +seconds[1] < 61 || +seconds[1] > 600 || entryTimeout || bare(words[i - 1] || '') !== '--chain') bad(flag);
         entryTimeout = true;
       } else if (flag === '--optional') optional = true;
+      else if (flag === '--himmel-scope') { }
       else if (flag === '--fail-closed-when') {
         if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(bare(words[i + 1] || ''))) bad(words[i + 1] || flag);
         failClosed = true;

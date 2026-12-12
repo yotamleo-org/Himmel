@@ -2,20 +2,6 @@
 # scripts/lib/pr-poll-healthy.sh - is the station PR poller healthy for a repo (and PR)?
 #
 # Usage: pr-poll-healthy.sh <owner/name> [<pr> [<inbox>]]
-# rc 0 healthy, rc 1 not healthy, rc 2 usage. With <pr>, a healthy run prints `head=<sha>`: the head the poller last saw.
-# Healthy only when all hold:
-#   1. <state dir>/enabled exists (a static opt-in flag; only pr-transition-poll.mjs --enable/--disable writes it)
-#   2. heartbeat.json "ts" is younger than 3 x its own "cadence_s"
-#   3. <owner/name> is in heartbeat.json "repos"
-#   4. with <pr>: that PR is in state.json's open set for <owner/name>
-#   5. with <inbox>: the poller routes that PR to the active native-waiter chief whose inbox is <inbox>
-#      (state.json's "routed" id and "routed_epoch", looked up in <cp dir>/chief-target.json; a replaced chief
-#      of the same id has a new epoch and does not inherit the route)
-# An unreadable or unparsable flag, heartbeat or state is not healthy: every caller falls back to
-# its behaviour from before the poller existed. Read-only; writes nothing.
-# Env seams: PR_POLL_STATE_DIR (default ~/.himmel/state/pr-poll), CP_STATE_DIR (default ~/.himmel/state/cp),
-# PR_POLL_NOW (epoch seconds, tests).
-# Platform: bash 3.2+, jq.
 set -u
 case "$#" in 1|2|3) ;; *) echo "usage: pr-poll-healthy.sh <owner/name> [<pr> [<inbox>]]" >&2; exit 2 ;; esac
 nwo="$1"; pr="${2:-}"; inbox="${3:-}"

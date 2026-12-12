@@ -130,8 +130,8 @@ for pair in \
   "gpt-5.6-luna=gpt-6-luna" \
   "gemini-2.5-flash-lite=gemini-3.8-flash" \
   "gemini-2.5-pro=gemini-4-neon" \
-  "gpt-4o=gpt-6.2-sol" \
-  "gpt-5.5=gpt-6.2-sol" \
+  "gpt-4o=gpt-6.3-astra" \
+  "gpt-5.5=gpt-6.3-astra" \
   "deepseek-v4=deepseek-flash"; do
   given="${pair%%=*}"
   want="${pair#*=}"
