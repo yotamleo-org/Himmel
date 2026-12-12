@@ -54,7 +54,11 @@ commit unrelated
 
 select_for() { (cd "$r" && bash "$src" "$base..$1" --shell 2>&1); }
 verdicts() { (cd "$r" && printf '%s\n' "$2" | bash "$src" --check "$base..$1" 2>&1); }
-has_entry() { if printf '%s\n' "$1" | grep -qxF -- "$2"; then echo yes; else echo no; fi; }
+has_entry() {
+    local rc=0
+    printf '%s\n' "$1" | grep -qxF -- "$2" || rc=$?
+    case "$rc" in 0) echo yes ;; 1) echo no ;; *) echo "grep-error-$rc" ;; esac
+}
 selected() { has_entry "$1" "$suite"; }
 
 bad=""
