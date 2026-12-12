@@ -150,23 +150,23 @@ _luna_qmd_watermark_file() {
     return 1
 }
 
-_luna_newest_clip_mtime() {
-    local vault="${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}"
+_luna_unindexed_lag() {
+    local vault="${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}" wts="$1" now="$2" oldest
     [ -d "$vault/Clippings" ] || return 1
-    find "$vault/Clippings" -name '*.md' -exec stat -c %Y {} + 2>/dev/null | sort -n | tail -n 1  # gnu-ok: Linux station check, the doctor's Luna checks run where the vault lives
+    oldest=$(find "$vault/Clippings" -name '*.md' -exec stat -c %Y {} + 2>/dev/null | awk -v w="$wts" '$1 > w && (!n || $1 < m) { m = $1; n = 1 } END { if (n) print m }')  # gnu-ok: Linux station check, the doctor's Luna checks run where the vault lives
+    if [ -z "$oldest" ]; then printf '0'; else printf '%s' $((now - oldest)); fi
 }
 
 luna_check_qmd_freshness() {
-    local wm lag backlog now wts newest
+    local wm lag backlog now wts
     wm=$(_luna_qmd_watermark_file) || { emit OK C135-luna-qmd-freshness "not yet armed: no qmd-luna-watermark.json"; return; }
     command -v jq >/dev/null 2>&1 || { emit INFO C135-luna-qmd-freshness "jq missing — watermark not read"; return; }
     wts=$(jq -r '.watermark_ts // empty' "$wm" 2>/dev/null)
     [ -z "$wts" ] || wts=$(date -d "$wts" +%s 2>/dev/null || date -j -u -f %Y-%m-%dT%H:%M:%SZ "$wts" +%s 2>/dev/null) || wts=""  # gnu-ok: BSD date -j is paired on the same line
     [ -n "$wts" ] || { emit WARN C135-luna-qmd-freshness "qmd-luna-watermark.json has no readable watermark_ts" "cat $wm"; return; }
     now=$(_luna_now)
-    newest=$(_luna_newest_clip_mtime) || newest=""
-    case "$newest" in ''|*[!0-9]*) newest=$wts ;; esac
-    lag=$((newest - wts)); [ "$lag" -ge 0 ] || lag=0
+    lag=$(_luna_unindexed_lag "$wts" "$now") || lag=0
+    [ "$lag" -ge 0 ] || lag=0
     backlog=$(jq -r '.tier2_backlog // 0' "$wm" 2>/dev/null); case "$backlog" in ''|*[!0-9]*) backlog=0 ;; esac
     if [ "$lag" -gt 7200 ] || [ "$backlog" -gt 3000 ]; then
         emit FAIL C135-luna-qmd-freshness "luna search index lag $((lag / 60))m, tier-2 backlog $backlog (limits 2h and 3000)" "bash $REPO_ROOT/scripts/luna/qmd-reindex.sh"

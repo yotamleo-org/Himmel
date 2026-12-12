@@ -84,20 +84,22 @@ lacks "4 a drained note replaced by a new arrival counts as a drain" "$(doctor C
 
 export LUNA_STATE_DIR="$W/lunastate" PMR_STATE="$W/pmr"
 mkdir -p "$LUNA_STATE_DIR" "$PMR_STATE"
-newest=$(find "$LUNA_VAULT_PATH/Clippings" -name '*.md' -exec stat -c %Y {} + | sort -n | tail -n 1)  # gnu-ok: the suite runs on the Linux station
-wm() { printf '{"watermark_ts": "%s", "tier2_backlog": %s}\n' "$(date -u -d "@$((newest - $1))" +%Y-%m-%dT%H:%M:%SZ)" "$2" > "$LUNA_STATE_DIR/qmd-luna-watermark.json"; }
+wm() {
+    find "$LUNA_VAULT_PATH/Clippings" -name '*.md' -exec touch -d "@$((NOW - $1))" {} +
+    printf '{"watermark_ts": "%s", "tier2_backlog": %s}\n' "$(date -u -d "@$((NOW - $1 - 60))" +%Y-%m-%dT%H:%M:%SZ)" "$2" > "$LUNA_STATE_DIR/qmd-luna-watermark.json"
+}
 contains "5 no watermark is OK not yet armed" "$(doctor C135)" "not yet armed"
 wm 600 100
 contains "5 a 10m lag is OK" "$(doctor C135)" "OK   C135-luna-qmd-freshness: luna search index lag 10m"
 wm 1200 100
 contains "5 a 20m lag is WARN" "$(doctor C135)" "WARN C135-luna-qmd-freshness"
 wm 8000 100
-contains "5 RED control: a 133m lag must FAIL" "$(doctor C135)" "FAIL C135-luna-qmd-freshness"
+contains "5 RED control: a clip unindexed for 133m must FAIL, even though only one clip is newer than the watermark" "$(doctor C135)" "FAIL C135-luna-qmd-freshness"
 printf '{"tier2_backlog": 1}\n' > "$LUNA_STATE_DIR/qmd-luna-watermark.json"
 contains "5 a watermark without watermark_ts is a WARN, not a fabricated lag" "$(doctor C135)" "WARN C135-luna-qmd-freshness: qmd-luna-watermark.json has no readable watermark_ts"
 wm 600 3500
 contains "5 RED control: a 3500 backlog must FAIL" "$(doctor C135)" "FAIL C135-luna-qmd-freshness"
-printf '{"watermark_ts": "%s", "tier2_backlog": null}\n' "$(date -u -d "@$newest" +%Y-%m-%dT%H:%M:%SZ)" > "$LUNA_STATE_DIR/qmd-luna-watermark.json"
+printf '{"watermark_ts": "%s", "tier2_backlog": null}\n' "$(date -u -d "@$NOW" +%Y-%m-%dT%H:%M:%SZ)" > "$LUNA_STATE_DIR/qmd-luna-watermark.json"
 contains "5 a null tier-2 backlog reads as 0" "$(doctor C135)" "OK   C135-luna-qmd-freshness"
 
 contains "6 no head watermark is OK not yet armed" "$(doctor C136)" "not yet armed"
