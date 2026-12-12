@@ -115,6 +115,35 @@ assert "terminal kept" degraded_terminal "$(sed -n 's/^enrichment_state: //p' <<
 assert "CRLF kept on added lines" 0 "$(grep -c '^ingested_at: [^\r]*Z$' <<<"$out")"
 out="$(stamp $'no frontmatter\n')"
 assert "no frontmatter untouched" "no frontmatter" "$out"
+out="$(stamp $'---\nharvested_at: x\npending_stages:\n  - thread\n\n# kept by hand\n  - visual_digest\ntitle: t\n---\nbody\n')"
+assert "blank and comment lines stay inside the rewritten list" "[visual_digest]" "$(sed -n 's/^pending_stages: //p' <<<"$out")"
+assert "no orphan item after a blank or comment line" no "$(grep -q '^ *- ' <<<"$out" && echo yes || echo no)"
+assert "the key after the list survives" t "$(sed -n 's/^title: //p' <<<"$out")"
+
+echo "concurrent edits and dry runs"
+vault race
+note="$V/Clippings/r.md"
+lib() { NOTE="$note" LIB="$TOOLS/lib/clip-queue.mjs" node --input-type=module -e "
+import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+const m = await import(process.env.LIB);
+const note = process.env.NOTE;
+$1" 2>&1; }
+printf 'edited by hand\n' > "$note"
+assert "a note changed since it was read is not replaced" "false" "$(lib "console.log(m.replaceIfUnchanged(note, Buffer.from('as first read'), 'stamped'))")"
+assert "the edit survives" "edited by hand" "$(cat "$note")"
+assert "no temp file left behind" "r.md" "$(ls -A "$V/Clippings")"
+assert "an unchanged note is replaced" "true" "$(lib "console.log(m.replaceIfUnchanged(note, readFileSync(note), 'stamped'))")"
+printf -- '---\ntype: article\n---\nbody\n' > "$note"
+lib "await m.trackClipWrite(note, async () => writeFileSync(note, readFileSync(note, 'utf8') + 'more\n'), { dryRun: true });" >/dev/null
+assert "a change during a dry run is not queued" no "$(queued "$note")"
+assert "and not stamped" "" "$(field "$note" enrichment_state)"
+NOTE="$note" PYTHONPATH="$TOOLS/lib" python3 -c '
+import os, pathlib, clip_queue
+p = pathlib.Path(os.environ["NOTE"])
+for _ in clip_queue.tracking([p], enabled=False):
+    p.write_text(p.read_text() + "again\n")
+'
+assert "python tracking turned off queues nothing" no "$(queued "$note")"
 
 echo
 echo "Results: $pass passed, $fail failed"

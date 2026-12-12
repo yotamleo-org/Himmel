@@ -516,7 +516,7 @@ async function main() {
   let enriched = 0, partial = 0, failed = 0, skipped = 0, processed = 0;
   for (const clip of clips) {
     if (args.limit > 0 && processed >= args.limit) break;
-    const res = await trackClipWrite(clip, () => processClip(clip, args.vault, args.dryRun));
+    const res = await trackClipWrite(clip, () => processClip(clip, args.vault, args.dryRun), { dryRun: args.dryRun });
     const prefix =
       res.glyph === "v" ? "OK  " :
       res.glyph === "o" ? "SKIP" :

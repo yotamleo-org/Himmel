@@ -418,7 +418,7 @@ async function main() {
 
   for (const clip of clips) {
     if (args.limit > 0 && processed >= args.limit) break;
-    const { glyph, message } = await trackClipWrite(clip, () => processClip(crawler, clip, args.vault, args.dryRun));
+    const { glyph, message } = await trackClipWrite(clip, () => processClip(crawler, clip, args.vault, args.dryRun), { dryRun: args.dryRun });
     const prefix =
       glyph === "v" ? "OK  " :
       glyph === "o" ? "SKIP" :

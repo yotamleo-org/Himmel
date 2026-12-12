@@ -12,7 +12,7 @@
  *   - retry fields already on the note stay as their writer put them.
  *   - a note that is not valid UTF-8 is queued but not rewritten.
  */
-import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { isThinClipBody } from "./clip-lookup.mjs";
 import { deriveEnrichmentState, enqueueDirtyPath, enrichmentFields, legacyStages } from "./enrichment-state.mjs";
@@ -30,7 +30,9 @@ function upsert(lines, key, value, eol) {
     return;
   }
   let end = i + 1;
-  while (end < close && /^(?:[ \t]+|- )/.test(lines[end])) end++;
+  for (let j = end; j < close && /^(?:\s|$|- |#)/.test(lines[j]); j++) {
+    if (!/^\s*(?:#|$)/.test(lines[j])) end = j + 1;
+  }
   lines.splice(i, end - i, ...(value === null ? [] : [`${key}: ${value}${eol}`]));
 }
 
@@ -44,7 +46,8 @@ export function stampState(text, now) {
     const m = stripCR(lines[i]).match(/^([A-Za-z_][\w-]*):/);
     if (m) fm[m[1]] = fmScalar(lines, b.close, m[1]);
   }
-  const had = fmList(lines, b.close, "pending_stages");
+  const listed = lines.slice(0, b.close).filter((l) => !/^\s*#/.test(l));
+  const had = fmList(listed, listed.length, "pending_stages");
   const stages = had.filter((s) => !FLAG_STAGES.includes(s));
   for (const s of legacyStages(fm)) if (!stages.includes(s)) stages.push(s);
 
@@ -68,6 +71,20 @@ export function stampState(text, now) {
   return lines.join("\n");
 }
 
+/** Put `out` in place of `path`, unless the note no longer holds `raw`. */
+export function replaceIfUnchanged(path, raw, out) {
+  const tmp = `${path}.state-tmp-${process.pid}`;
+  try {
+    writeFileSync(tmp, out, { encoding: "utf8", flag: "wx" });
+    chmodSync(tmp, statSync(path).mode & 0o7777);
+    if (!readFileSync(path).equals(raw)) return false;
+    renameSync(tmp, path);
+    return true;
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
 export function queueClipNote(notePath, { env = process.env, stamp = true } = {}) {
   const path = resolve(notePath);
   if (stamp) {
@@ -75,10 +92,8 @@ export function queueClipNote(notePath, { env = process.env, stamp = true } = {}
       const raw = readFileSync(path);
       const text = raw.toString("utf8");
       const out = Buffer.from(text, "utf8").equals(raw) ? stampState(text, new Date().toISOString().replace(/\.\d+Z$/, "Z")) : text;
-      if (out !== text) {
-        const tmp = `${path}.state-tmp-${process.pid}`;
-        writeFileSync(tmp, out, { encoding: "utf8", flag: "wx", mode: statSync(path).mode & 0o7777 });
-        renameSync(tmp, path);
+      if (out !== text && !replaceIfUnchanged(path, raw, out)) {
+        process.stderr.write(`clip-queue: WARN state not stamped on ${path}: the note changed meanwhile\n`);
       }
     } catch (e) {
       process.stderr.write(`clip-queue: WARN state not stamped on ${path}: ${e.code || e.message}\n`);
@@ -94,7 +109,8 @@ function read(path) {
 }
 
 /** Run a writer on one note; stamp and queue it only if its content changed. */
-export async function trackClipWrite(notePath, write) {
+export async function trackClipWrite(notePath, write, { dryRun = false } = {}) {
+  if (dryRun) return write();
   const before = read(notePath);
   try {
     return await write();

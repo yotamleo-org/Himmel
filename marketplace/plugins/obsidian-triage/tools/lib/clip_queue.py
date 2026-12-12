@@ -36,8 +36,8 @@ def tracked(path, enqueue_only=False):
             queue_note(path, enqueue_only)
 
 
-def tracking(items, path_of=lambda item: item):
+def tracking(items, path_of=lambda item: item, enabled=True):
     """Iterate `items`, tracking each one's note for the length of the loop body."""
     for item in items:
-        with tracked(path_of(item)):
+        with tracked(path_of(item)) if enabled else contextlib.nullcontext():
             yield item

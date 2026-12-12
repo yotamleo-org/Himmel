@@ -1012,7 +1012,7 @@ async function dryRunYamlCheck(rel, fmRaw, markers) {
 }
 
 export function processClip(clipPath, vault, dryRun, opts = {}) {
-  return trackClipWrite(clipPath, () => enrichClip(clipPath, vault, dryRun, opts));
+  return trackClipWrite(clipPath, () => enrichClip(clipPath, vault, dryRun, opts), { dryRun });
 }
 
 async function enrichClip(clipPath, vault, dryRun, opts) {
@@ -1298,7 +1298,7 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body: 
  * no-new-text without writing.
  */
 export function rethreadClip(clipPath, vault, apply, opts = {}) {
-  return trackClipWrite(clipPath, () => rethreadOne(clipPath, vault, apply, opts));
+  return trackClipWrite(clipPath, () => rethreadOne(clipPath, vault, apply, opts), { dryRun: !apply });
 }
 
 async function rethreadOne(clipPath, vault, apply, opts) {
