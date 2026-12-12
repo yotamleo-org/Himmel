@@ -141,6 +141,10 @@ decide $'Evidence: none (scope: scripts/x/**) - CI already verifies this change\
 want_has 2 "names no sandbox limit" "(s) a reason that names no sandbox limit exits 2, whatever it says instead"
 decide $'Evidence: none (scope: scripts/**/run.sh) - nested bwrap namespaces\n' scripts/run.sh scripts/a/b/run.sh
 want 0 'evidence: not required (opt-out: nested bwrap namespaces)' "(t) a **/ segment also matches zero directories"
+decide $'Evidence: none (scope: scripts/env-**/setup.sh) - nested bwrap namespaces\n' scripts/env-setup.sh
+want 0 'evidence: required (opt-out scope scripts/env-**/setup.sh does not cover scripts/env-setup.sh)' "(t) a **/ inside a segment does not match zero directories"
+decide $'Evidence: none (scope: scripts/x/**) - needs a tool installed under $HOME\n' scripts/x/y.sh
+want 0 "evidence: not required (opt-out: needs a tool installed under \$HOME)" "(s) a reason naming the operator home as a limit is accepted"
 decide $'Evidence: none (scope: **) - nested bwrap namespaces\n' docs/x.md
 want 0 'evidence: not required (opt-out: nested bwrap namespaces)' "(t) scope rules apply only when a runtime path changed"
 

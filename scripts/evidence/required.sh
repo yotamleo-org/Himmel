@@ -34,13 +34,13 @@ const exempt = (p) => {
 };
 
 // A reason must name a sandbox limit; test coverage or CI alone proves no behaviour.
-const LIMIT = /\b(network|internet|credentials?|api[- ]keys?|paid|live[- ](paid[- ])?api|vms?|virtual machines?|macos|tart|nested|bwrap|namespaces?|sandbox|browser|tui|desktop|operator.?s? home|real home|hardware|gpu|systemd|sudo|docker|keychain|docs-only|comment-only)\b/i;
+const LIMIT = /\b(network|internet|credentials?|api[- ]keys?|paid|live[- ](paid[- ])?api|vms?|virtual machines?|macos|tart|nested|bwrap|namespaces?|sandbox|browser|tui|desktop|operator.?s? home|real home|hardware|gpu|systemd|sudo|docker|keychain|home directory|docs-only|comment-only)\b|\$HOME|~\//i;
 const BROAD = /^(\*+|\*\*\/\*+|\.\/\*+)$/;
 const SPECIAL = /[\\^.+(){}|[\]$]/g;
 const globRe = (g) => {
     const dir = g.endsWith('/');
     const base = dir ? g.slice(0, -1) : g;
-    const body = base.replace(SPECIAL, '\\$&').replace(/\*\*\//g, '\u0001').replace(/\*\*/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\u0001/g, '(?:.*/)?').replace(/\u0000/g, '.*');
+    const body = base.replace(SPECIAL, '\\$&').replace(/(^|\/)\*\*\//g, '$1\u0001').replace(/\*\*/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\u0001/g, '(?:.*/)?').replace(/\u0000/g, '.*');
     return new RegExp('^' + body + (dir ? '/.*' : '') + '$');
 };
 const PROBES = ['a', '.a', 'a/b.c', 'scripts/x/y.sh', 'a/b/c/d/e.f'];
