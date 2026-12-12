@@ -124,7 +124,7 @@ echo "concurrent edits and dry runs"
 vault race
 note="$V/Clippings/r.md"
 lib() { NOTE="$note" LIB="$TOOLS/lib/clip-queue.mjs" node --input-type=module -e "
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 const m = await import(process.env.LIB);
 const note = process.env.NOTE;
 $1" 2>&1; }
@@ -133,6 +133,20 @@ assert "a note changed since it was read is not replaced" "false" "$(lib "consol
 assert "the edit survives" "edited by hand" "$(cat "$note")"
 assert "no temp file left behind" "r.md" "$(ls -A "$V/Clippings")"
 assert "an unchanged note is replaced" "true" "$(lib "console.log(m.replaceIfUnchanged(note, readFileSync(note), 'stamped'))")"
+chmod 644 "$note"
+assert "the temp file is private before it gets the note's mode" "600" "$(umask 022; lib "
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const real = fs.chmodSync;
+fs.chmodSync = (p, mode) => { console.log((fs.statSync(p).mode & 0o777).toString(8)); real(p, mode); };
+syncBuiltinESMExports();
+m.replaceIfUnchanged(note, readFileSync(note), 'private');")"
+assert "the note keeps its mode" "644" "$(stat -c %a "$note" 2>/dev/null || stat -f %Lp "$note")"
+assert "another process's temp file is left alone" "theirs" "$(lib "
+const t = note + '.state-tmp-' + process.pid;
+writeFileSync(t, 'theirs');
+try { m.replaceIfUnchanged(note, readFileSync(note), 'x'); } catch {}
+console.log(readFileSync(t, 'utf8'));")"
 printf -- '---\ntype: article\n---\nbody\n' > "$note"
 lib "await m.trackClipWrite(note, async () => writeFileSync(note, readFileSync(note, 'utf8') + 'more\n'), { dryRun: true });" >/dev/null
 assert "a change during a dry run is not queued" no "$(queued "$note")"

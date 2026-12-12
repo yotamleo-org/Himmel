@@ -11,6 +11,8 @@
  *   - enriched_at is never written here: the enrichers read it as "skip me".
  *   - retry fields already on the note stay as their writer put them.
  *   - a note that is not valid UTF-8 is queued but not rewritten.
+ *   - editors take no lock: a save that lands between the last compare and the
+ *     rename is lost.
  */
 import { chmodSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -74,8 +76,9 @@ export function stampState(text, now) {
 /** Put `out` in place of `path`, unless the note no longer holds `raw`. */
 export function replaceIfUnchanged(path, raw, out) {
   const tmp = `${path}.state-tmp-${process.pid}`;
+  writeFileSync(tmp, "", { flag: "wx", mode: 0o600 });
   try {
-    writeFileSync(tmp, out, { encoding: "utf8", flag: "wx" });
+    writeFileSync(tmp, out, "utf8");
     chmodSync(tmp, statSync(path).mode & 0o7777);
     if (!readFileSync(path).equals(raw)) return false;
     renameSync(tmp, path);
