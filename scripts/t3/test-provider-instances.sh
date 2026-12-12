@@ -418,7 +418,7 @@ expect_eq "P12 no other entry changed" "$(jq -S -c --arg id "$MID" '.providerIns
 MP4="$T/mh-p4.json"; printf '{"providerInstances":{}}' > "$MP4"; cp "$MP4" "$T/mh-p4.orig"
 nprof() { find "$HOME/.himmel/launch-profiles" -type f 2>/dev/null | wc -l | tr -d ' '; }
 nprof4="$(nprof)"
-err="$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK CLAUDECODE=1 bash "$GEN" --maintainer-hooks --apply --settings-file "$MP4" 2>&1 >/dev/null)"; rc=$?
+err="$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK -u T3_PI_CODEX_PROFILES CLAUDECODE=1 bash "$GEN" --maintainer-hooks --apply --settings-file "$MP4" 2>&1 >/dev/null)"; rc=$?
 expect_eq "P4 CLAUDECODE set: --maintainer-hooks refused rc 2" "$rc" 2
 expect_ok "P4 the refusal names the Claude session" grep -q 'refused inside a Claude session' <<<"$err"
 expect_ok "P4 the settings file is untouched" cmp -s "$MP4" "$T/mh-p4.orig"
