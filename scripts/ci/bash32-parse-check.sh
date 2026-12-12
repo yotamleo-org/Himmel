@@ -6,7 +6,7 @@ set -u
 bash_bin=${BASH_BIN:-/bin/bash}
 [ -x "$bash_bin" ] || { echo "bash32-parse-check: $bash_bin is not executable" >&2; exit 2; }
 
-list=$(mktemp "${TMPDIR:-/tmp}/bash32-parse.XXXXXX") || exit 2
+list=$(mktemp -t bash32-parse.XXXXXX) || exit 2
 trap 'rm -f "$list"' EXIT
 
 if [ "$#" -gt 0 ]; then

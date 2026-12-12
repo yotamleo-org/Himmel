@@ -9,7 +9,7 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/h12693.XXXXXX") || exit 1
+tmp=$(mktemp -d -t h12693.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 printf '#!/bin/bash\necho ok\n' > "$tmp/good.sh"
