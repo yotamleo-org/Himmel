@@ -4,6 +4,7 @@
 # only: no real transcript, no network.
 # Platform guard: pure bash 3.2-safe + jq.
 set -euo pipefail
+unset CADENCE_USAGE_LEDGER
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPUTE="$HERE/usage-compute.sh"
@@ -89,6 +90,39 @@ check "a chief-named worker adds nothing to totals.console" "0" "$(printf '%s' "
 check "cr rounds" "2" "$(printf '%s' "$rec" | jq -r '.cr.rounds')"
 check "cr findings by verdict" '{"agreed":1,"disproved":1}' "$(printf '%s' "$rec" | jq -c '.cr.findings')"
 check "cr est tokens" "1500" "$(printf '%s' "$rec" | jq -r '.cr.est_tokens')"
+
+MT="$ROOT/multi"; mkdir -p "$MT/projects/slug" "$MT/home"
+mtsess() {
+  { printf '{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "$2" "$1"
+    row "$1" false 2026-01-01T00:00:02.000Z "$1" "$3" 0 0 0; } > "$MT/projects/slug/$1.jsonl"
+}
+mtsess m1 BETA-1-N1-second 2
+mtsess m2 BETA-1-N1-first 3
+mtsess m3 BETA-1-judge-call 5
+mtsess m4 BETA-2-N1-no-findings 7
+mtsess m5 BETA-4-N1-thing 11
+mtsess m6 nextleg-chief 13
+mtsess m7 scratch-work 17
+mtf() { printf '{"kind":"finding","ts":"2026-01-01T01:00:00Z","branch":"%s","head":"%s","model":"codex","finding_id":"%s","severity":"imp","verdict":"%s"}\n' "$@"; }
+{
+  mtf feat/beta-1-x a1 f1 ""
+  mtf feat/beta-4-x d1 f1 agreed
+  mtf feat/beta-1-x a1 f2 agreed
+  mtf feat/beta-3-x c1 f1 ""
+  mtf feat/beta-3-x c2 f2 agreed
+  mtf feat/no-ticket-here n1 f1 agreed
+  mtf feat/beta-1-x a2 f3 ""
+  echo '{"kind":"amend","ts":"2026-01-01T01:05:00Z","branch":"","target_head":"a2","finding_id":"f3","set":{"verdict":"disproved"}}'
+} > "$MT/ledger.jsonl"
+mtgot="$(HOME="$MT/home" bash "$COMPUTE" --projects "$MT/projects" --ledger "$MT/ledger.jsonl" --print \
+  | jq -r 'select(has("legs")) | [.ticket, ([.legs[].name] | join(",")), "\(.totals.leg.input)/\(.totals.console.input)/\(.totals.judge.input)", .cr.rounds, (.cr.findings | tojson)] | join(" ")')"
+mtwant='BETA-1 BETA-1-N1-first,BETA-1-N1-second,BETA-1-judge-call 5/0/5 2 {"agreed":1,"disproved":1,"open":1}
+BETA-2 BETA-2-N1-no-findings 7/0/0 0 {}
+BETA-3  0/0/0 2 {"agreed":1,"open":1}
+BETA-4 BETA-4-N1-thing 11/0/0 1 {"agreed":1}
+_chief nextleg-chief 0/13/0 0 {}
+_unattributed scratch-work 17/0/0 0 {}'
+check "multi-ticket: each record carries only its own sessions and verdicts" "$mtwant" "$mtgot"
 
 FC="$ROOT/store-fc"
 rc=0; bash "$COMPUTE" --projects "$PROJ" --ledger "$ROOT/no-such-ledger" --range ACME-9001..ACME-9002 --store "$FC" >/dev/null 2>&1 || rc=$?
@@ -476,7 +510,7 @@ check "phase-cost: one row per (day, session, phase), 4 for the worker" "4" \
   "$(printf '%s\n' "$PC1" | jq -rs --arg s "$PCW" '[.[] | select(.session==$s)] | length')"
 check "phase-cost: the rows exist for the worker, codex, mystery and judge sessions (7)" "7" "$(printf '%s\n' "$PC1" | jq -s 'length')"
 check "phase-cost: the review row, every field" \
-  '{"kind":"phase-cost","day":"2026-11-04","session":"'$PCW'","parent":null,"lane":"claude","class":"worker","model":"claude-opus-5-5","phase":"review","phase_rule":"v1","role_rule":"launch-shape-v2","usage_rule":"final-v2","calls":1,"in":2000,"out":200,"cache_read":20000,"cc_5m":0,"cc_1h":0,"usd":0.016,"mark":"derived"}' \
+  '{"kind":"phase-cost","day":"2026-11-04","session":"'$PCW'","parent":null,"lane":"claude","class":"worker","model":"claude-opus-5-5","phase":"review","account":"unknown","phase_rule":"v1","role_rule":"launch-shape-v2","usage_rule":"final-v2","calls":1,"in":2000,"out":200,"cache_read":20000,"cc_5m":0,"cc_1h":0,"usd":0.016,"mark":"derived"}' \
   "$(printf '%s\n' "$PC1" | jq -c --arg s "$PCW" 'select(.session==$s and .phase=="review")')"
 check "phase-cost: the day changes the row (ship on 11-05)" "2026-11-05" \
   "$(printf '%s\n' "$PC1" | jq -r --arg s "$PCW" 'select(.session==$s and .phase=="ship") | .day')"
@@ -513,6 +547,28 @@ check "phase-cost: the unchanged rows were not re-counted (review still 1 call)"
   "$(pcphase | jq -sr --arg s "$PCW" '[.[] | select(.session==$s and .phase=="review")] | last | .calls')"
 PCPRINT="$(HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PCP" --ledger "$LEDGER" --print | jq -c 'select(.kind=="phase-cost")' | wc -l | tr -d ' ')"
 check "phase-cost: --print shows the rows and writes no store" "7/no" "$PCPRINT/$([ -e "$PCH/.himmel" ] && echo yes || echo no)"
+
+PC4P="$ROOT/pc4/projects"; PC4S="$PC4P/slug"; mkdir -p "$PC4S"
+PC4STORE="$ROOT/pc4-store"; PC4V="$ROOT/pc4-verdict.jsonl"
+LGA=aaaaaaaaaaaaaaaa; LGB=bbbbbbbbbbbbbbbb
+PCX=44444444-4444-4444-8444-444444444444; PCE=55555555-5555-4555-8555-555555555555
+{ echo '{"type":"custom-title","customTitle":"ACME-9990-N1-switch","sessionId":"'$PCX'"}'
+  arow $PCX 2026-11-04T10:00:00.000Z x1 $OP 10 1 100 0 0; arow $PCX 2026-11-04T10:00:02.000Z x2 $OP 10 1 100 0 0
+  arow $PCX 2026-11-04T10:00:06.000Z x3 $OP 10 1 100 0 0; } > "$PC4S/$PCX.jsonl"
+{ echo '{"type":"custom-title","customTitle":"ACME-9991-N2-early","sessionId":"'$PCE'"}'
+  arow $PCE 2026-11-04T08:00:00.000Z e1 $OP 10 1 100 0 0; } > "$PC4S/$PCE.jsonl"
+printf '%s\n' '{"ts":"2026-11-04T09:00:00.250Z","account":"'$LGA'","seven_day":"20"}' '{"ts":"2026-11-04T09:30:00Z","account":7}' '{"ts":"2026-11-04T09:31:00Z","account":"'$LGA'"}' '{"ts":"2026-11-04T10:00:04Z","account":"'$LGB'","seven_day":"1"}' > "$PC4V"
+pc4run() { HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PC4P" --ledger "$LEDGER" --store "$PC4STORE" --verdict-ledger "$PC4V" >/dev/null; }
+pc4() { jq -sr --arg s "$1" '[.[] | select(.kind=="phase-cost" and .session==$s)] | group_by(.account) | map(last) | map("\(.account)/\(.calls)") | join(",")' "$PC4STORE/records.jsonl"; }
+pc4run
+check "phase-cost: a session whose calls span a switch splits into two rows, one per login" "$LGA/2,$LGB/1" "$(pc4 $PCX)"
+check "phase-cost: a call before any ledger interval is account unknown" "unknown/1" "$(pc4 $PCE)"
+check "phase-cost: usage-read keeps one row per login for the split session" "2" \
+  "$(bash "$READ" --store "$PC4STORE" --phase-cost | jq -sr --arg s "$PCX" '[.[] | select(.session==$s)] | length')"
+pc4_h="$(cksum < "$PC4STORE/records.jsonl")"; pc4run
+check "phase-cost: a second run with the logins stamped adds nothing" "$pc4_h" "$(cksum < "$PC4STORE/records.jsonl")"
+PC4X="$(HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PC4P" --ledger "$LEDGER" --verdict-ledger "$ROOT/no-such-verdict.jsonl" --print | jq -sr --arg s "$PCX" '[.[] | select(.kind=="phase-cost" and .session==$s)] | map("\(.account)/\(.calls)") | join(",")')"
+check "phase-cost: with no verdict ledger every call is account unknown and the session stays one row" "unknown/3" "$PC4X"
 
 PC2P="$ROOT/pc2/projects"; PC2S="$PC2P/slug"; mkdir -p "$PC2S"
 PC2STORE="$ROOT/pc2-store"
