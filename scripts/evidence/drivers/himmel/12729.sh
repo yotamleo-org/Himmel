@@ -54,7 +54,8 @@ commit unrelated
 
 select_for() { (cd "$r" && bash "$src" "$base..$1" --shell 2>&1); }
 verdicts() { (cd "$r" && printf '%s\n' "$2" | bash "$src" --check "$base..$1" 2>&1); }
-selected() { case "$1" in *"$suite"*) echo yes ;; *) echo no ;; esac; }
+has_entry() { if printf '%s\n' "$1" | grep -qxF -- "$2"; then echo yes; else echo no; fi; }
+selected() { has_entry "$1" "$suite"; }
 
 bad=""
 echo "== selection (the state database suite is $suite)"
@@ -75,7 +76,7 @@ done
 echo "== a changed tick literal selects the tick suite and not the state database suite"
 sel_rc=0
 out="$(select_for tick-literal)" || sel_rc=$?
-case "$out" in *"$tick"*) got_tick=yes ;; *) got_tick=no ;; esac
+got_tick="$(has_entry "$out" "$tick")"
 echo "   a-tick-literal-added: tick suite selected=$got_tick, state database suite selected=$(selected "$out")"
 [ "$sel_rc" -eq 0 ] || bad="$bad tick-literal-selector-exit-$sel_rc"
 [ "$got_tick" = yes ] || bad="$bad tick-literal-misses-the-tick-suite"
@@ -84,12 +85,14 @@ echo "   a-tick-literal-added: tick suite selected=$got_tick, state database sui
 echo "== verdict gate on the fresh outside reader"
 pass="SUITE $suite = PASS"
 tick_pass="SUITE $tick = PASS"
-check_rc() { local out; out="$(verdicts reader-added "$1
-$tick_pass")"; echo "$?"; }
-v_pass="$(check_rc "$pass")"
-v_skip="$(check_rc "SUITE $suite = SKIP not runnable on this platform")"
-v_none="$(check_rc "")"
-v_fail="$(check_rc "SUITE $suite = FAIL")"
+check_rc() { local out; out="$(verdicts reader-added "$1")"; echo "$?"; }
+v_pass="$(check_rc "$pass
+$tick_pass")"
+v_skip="$(check_rc "SUITE $suite = SKIP not runnable on this platform
+$tick_pass")"
+v_none="$(check_rc "$tick_pass")"
+v_fail="$(check_rc "SUITE $suite = FAIL
+$tick_pass")"
 echo "   PASS verdict exit: $v_pass"
 echo "   SKIP with a reason exit: $v_skip"
 echo "   no verdict for the suite exit: $v_none"
