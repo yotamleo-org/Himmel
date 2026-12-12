@@ -51,7 +51,7 @@ class Vram:
     def __enter__(self):
         self.base = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
                                    capture_output=True, text=True).stdout.split()[0]
-        self._t = threading.Thread(target=self._poll, daemon=True)
+        self._t = threading.Thread(target=self._poll, daemon=True)  # t13b-ok: VRAM sampler thread, stopped and joined in __exit__
         self._t.start()
         return self
 
