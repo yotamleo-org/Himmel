@@ -129,11 +129,13 @@ audit_has "5 failing station: merge still exits 0 with station=pending" "station
 
 PROBE='--user --scope --quiet --collect true'
 new_case
+SCOPED="$PROBE"$'\n'"--user --scope --quiet --collect --slice=app.slice -- $TMP/station-stub --pr 77"
+command -v setsid >/dev/null 2>&1 || SCOPED=''
 run_merge 0 SDRUN_OK=1
 assert_eq "6 user manager reachable: one station start" "$(wait_starts 1)" "1"
-assert_eq "6 station runs in its own app.slice scope" "$(cat "$SDLOG")" \
-    "$PROBE"$'\n'"--user --scope --quiet --collect --slice=app.slice -- $TMP/station-stub --pr 77"
+assert_eq "6 station runs in its own app.slice scope where setsid exists" "$(cat "$SDLOG")" "$SCOPED"
 
+command -v setsid >/dev/null 2>&1 || PROBE=''
 new_case
 run_merge 0
 assert_eq "7 probe fails: one station start" "$(wait_starts 1)" "1"

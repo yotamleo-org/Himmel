@@ -212,10 +212,12 @@ await "$LE_STATION_LOG" "STATION=OK"; check "12 sync output lands in the log" "$
 
 PROBE='--user --scope --quiet --collect true'
 SCOPE='--user --scope --quiet --collect --slice=app.slice --'
+scoped() { command -v setsid >/dev/null 2>&1 && printf '%s\n%s %s %s' "$PROBE" "$SCOPE" "$W/station" "$1"; }
 : > "$LE_STATION_LOG"; : > "$SDRUN_LOG"
 SDRUN_OK=1 run "MERGED #2566 N2088"
 await "$LE_CALLS" "station --pr 2566"; check "12s user manager reachable: the sync runs" "$?" 0
-check "12s --pr sync runs in its own app.slice scope" "$(cat "$SDRUN_LOG")" "$PROBE"$'\n'"$SCOPE $W/station --pr 2566"
+check "12s --pr sync runs in its own app.slice scope where setsid exists" "$(cat "$SDRUN_LOG")" "$(scoped "--pr 2566")"
+command -v setsid >/dev/null 2>&1 || PROBE=''
 : > "$LE_STATION_LOG"; : > "$SDRUN_LOG"
 run "MERGED #2566 N2088"
 await "$LE_CALLS" "station --pr 2566"; check "12t probe fails: the sync still runs" "$?" 0
@@ -864,7 +866,7 @@ printf '%s\n' "BEHIND:plugins" > "$LE_STATION_STATE"
 : > "$SDRUN_LOG"
 SDRUN_OK=1 run "WRAPPED N2078"
 await "$LE_CALLS" "station --heal"; check "18s user manager reachable: the heal runs" "$?" 0
-check "18s the heal runs in its own app.slice scope" "$(cat "$SDRUN_LOG")" "$PROBE"$'\n'"$SCOPE $W/station --heal --bucket $W --chief doc"
+check "18s the heal runs in its own app.slice scope where setsid exists" "$(cat "$SDRUN_LOG")" "$(PROBE='--user --scope --quiet --collect true' scoped "--heal --bucket $W --chief doc")"
 
 mkdir -p "$W/hhome/vault"
 export LE_HOME="$W/hhome" LE_VERS="$W/vers" LE_UCALLS="$W/ucalls" LE_UPDATE="$W/update-w" LE_SS="$HERE/station-sync.sh"
