@@ -29,6 +29,7 @@ if (calls === 1) {
   const stat = fs.readFileSync('/proc/self/stat', 'utf8').split(') ')[1].split(' ');
   fs.writeFileSync(`${w}/ingest.pgrp`, stat[2]);
   fs.writeFileSync(`${w}/ingest.cgroup`, fs.readFileSync('/proc/self/cgroup', 'utf8'));
+  fs.writeFileSync(`${w}/ingest.env`, ['JIRA_PROJECT_KEY', 'TICKET_STATUS_STATE_DIR', 'HIMMEL_JIRA_MIRROR'].map((k) => `${k}=${process.env[k] ?? ''}`).join('\n'));
   await new Promise((r) => setTimeout(r, 3500));
 }
 if (calls >= 4) {
@@ -46,11 +47,11 @@ printf '1 1\n' >"$W/db/active"
 chmod 600 "$W/db/active"
 
 tick_shaped_observe() {
-  rm -f "$W/ingest.pgrp" "$W/ingest.cgroup" "$W/ingest.done" "$W/ingest.calls" "$W/caller.pgrp"
+  rm -f "$W/ingest.pgrp" "$W/ingest.cgroup" "$W/ingest.env" "$W/ingest.done" "$W/ingest.calls" "$W/caller.pgrp"
   local mono
   mono="$(cut -d' ' -f1 /proc/uptime)"
   # shellcheck disable=SC2016
-  env -u INVOCATION_ID ${1:+INVOCATION_ID="$1"} ${2:+PATH="$W/shim:$PATH"} HOME="$W/home" HIMMEL_TMP_ROOT="$base" HIMMEL_STATE_DB_DIR="$W/db" GH_REPO=o/n \
+  env -u INVOCATION_ID ${1:+INVOCATION_ID="$1"} ${2:+PATH="$W/shim:$PATH"} HOME="$W/home" HIMMEL_TMP_ROOT="$base" HIMMEL_STATE_DB_DIR="$W/db" GH_REPO=o/n JIRA_PROJECT_KEY=HIM TICKET_STATUS_STATE_DIR="$W/tsdir" HIMMEL_JIRA_MIRROR="$W/mirror" \
     timeout -k 1 2 bash -c 'exec bash "$1/scripts/state/observe.sh" --repo-dir "$2" --read-ok 1 --limit 200 --tick-elapsed 1 --mono0 "$3"' _ "$TREE" "$W" "$mono" </dev/null >/dev/null 2>&1
 }
 wait_done() {
@@ -93,13 +94,15 @@ if [ "$have_user_manager" = 1 ]; then
 mono="$(cut -d' ' -f1 /proc/uptime)"
 timeout -k 1 2 bash -c 'exec bash "$1/scripts/state/observe.sh" --repo-dir "$2" --read-ok 1 --limit 200 --tick-elapsed 1 --mono0 "$3"' _ "$OBS_TREE" "$OBS_W" "$mono" </dev/null >/dev/null 2>&1
 EOS
-  rm -f "$W/ingest.pgrp" "$W/ingest.cgroup" "$W/ingest.done" "$W/ingest.calls"
+  rm -f "$W/ingest.pgrp" "$W/ingest.cgroup" "$W/ingest.env" "$W/ingest.done" "$W/ingest.calls"
   systemd-run --user --wait --collect --quiet -p Type=oneshot -p KillMode=control-group --unit="himmel-obs-test-$$-$RANDOM" \
     --setenv=OBS_TREE="$TREE" --setenv=OBS_W="$W" --setenv=HOME="$W/home" --setenv=HIMMEL_TMP_ROOT="$base" \
-    --setenv=HIMMEL_STATE_DB_DIR="$W/db" --setenv=GH_REPO=o/n --setenv=PATH="$PATH" bash "$W/oneshot.sh" >/dev/null 2>&1
+    --setenv=HIMMEL_STATE_DB_DIR="$W/db" --setenv=GH_REPO=o/n --setenv=JIRA_PROJECT_KEY=HIM --setenv=TICKET_STATUS_STATE_DIR="$W/tsdir" --setenv=HIMMEL_JIRA_MIRROR="$W/mirror" --setenv=PATH="$PATH" bash "$W/oneshot.sh" >/dev/null 2>&1
   rc=$?
   if [ "$rc" -eq 0 ]; then ok "teardown: the oneshot unit succeeded, so observe.sh returned before the 2 s timeout"; else bad "teardown: the oneshot unit exited $rc"; fi
   if wait_done; then ok "teardown: the drain finished after the oneshot unit was torn down"; else bad "teardown: the drain was killed by the oneshot unit's teardown"; fi
+  want="$(printf 'JIRA_PROJECT_KEY=HIM\nTICKET_STATUS_STATE_DIR=%s\nHIMMEL_JIRA_MIRROR=%s' "$W/tsdir" "$W/mirror")"
+  if [ "$(cat "$W/ingest.env" 2>/dev/null)" = "$want" ]; then ok "teardown: the unit-path ingest received the three Jira variables"; else bad "teardown: the unit-path ingest lost a Jira variable"; fi
   runs=0
   [ ! -e "$W/ingest.calls" ] || runs="$(wc -c <"$W/ingest.calls")"
   if [ "$runs" -eq 4 ]; then ok "teardown: ingest ran four times through an anchor path holding a dollar sign"; else bad "teardown: ingest did not run four times"; fi

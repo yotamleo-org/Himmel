@@ -335,7 +335,7 @@ launch_drain() {
     if [ -n "${INVOCATION_ID:-}" ]; then
         local -a senv=(--setenv=DRAIN --setenv=PATH --setenv=HOME)
         local v esc="${WRAPPER//\$/\$\$}" eroot="${root//\$/\$\$}" eanchor="${anchor//\$/\$\$}"
-        for v in $(compgen -v HIMMEL_STATE_) HIMMEL_TMP_ROOT GH_REPO; do
+        for v in $(compgen -v HIMMEL_STATE_) HIMMEL_TMP_ROOT GH_REPO JIRA_PROJECT_KEY TICKET_STATUS_STATE_DIR HIMMEL_JIRA_MIRROR; do
             [ -z "${!v+x}" ] || senv+=("--setenv=$v")
         done
         if DRAIN="$DRAIN" systemd-run --user --collect --quiet --unit="himmel-state-drain-$$-${EPOCHSECONDS:-0}-$RANDOM" "${senv[@]}" bash -c "$esc" _ "$eroot" "$eanchor" "$seams_ok"</dev/null >/dev/null 2>&1; then

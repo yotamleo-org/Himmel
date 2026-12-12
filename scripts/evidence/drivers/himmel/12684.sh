@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: when the oneshot unit that runs the state observer finishes and its leftover processes are killed, the ingest drain the observer started survives and completes, and outside a unit the drain still runs detached.
-# not-shown: a real systemd unit and its KillMode=control-group teardown and a real user manager; an environment marker on every process the oneshot spawns plays the cgroup, and a recording stand-in for the unit launcher plays the transient unit
+# not-shown: a real systemd unit and its KillMode=control-group teardown and a real user manager; an environment marker on every process the oneshot spawns plays the cgroup, and a stand-in launcher plays the transient unit by starting its command detached with only the --setenv variables, without systemd's own unit setup
 # not-shown: the real ingest transaction; a stub that sleeps stands in for it
 set -u
 
@@ -20,25 +20,28 @@ import { fileURLToPath } from 'node:url';
 const w = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 await new Promise((r) => setTimeout(r, 3500));
 for (const f of fs.readdirSync(`${w}/db/spool`)) if (f.endsWith('.obs')) fs.rmSync(`${w}/db/spool/${f}`, { recursive: true, force: true });
-fs.writeFileSync(`${w}/ingest.done`, '1');
+fs.writeFileSync(`${w}/ingest.done`, process.env.JIRA_PROJECT_KEY ?? '');
 JS
 cat >"$w/shim/systemd-run" <<'SH'
-#!/bin/sh
+#!/bin/bash
+senv=()
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --*) shift ;;
+        --setenv=*=*) senv+=("${1#--setenv=}") ;;
+        --setenv=*)
+            n="${1#--setenv=}"
+            if printenv "$n" >/dev/null; then senv+=("$n=$(printenv "$n")"); fi
+            ;;
+        --*) ;;
         *) break ;;
     esac
-done
-undouble() { printf '%s' "$1" | sed 's/[$][$]/$/g'; }
-count=$#
-while [ "$count" -gt 0 ]; do
-    arg="$1"
     shift
-    set -- "$@" "$(undouble "$arg")"
-    count=$((count - 1))
 done
-env -u ONESHOT_ID setsid "$@" &
+args=()
+for a in "$@"; do
+    args+=("$(printf '%s' "$a" | sed 's/[$][$]/$/g')")
+done
+env -i "${senv[@]}" setsid "${args[@]}" &
 exit 0
 SH
 cat >"$w/tick.sh" <<'TICK'
@@ -53,7 +56,7 @@ tick_shaped_observe() {
     rm -f "$w/ingest.done"
     local mono
     mono="$(cut -d' ' -f1 /proc/uptime)"
-    env -u INVOCATION_ID ${1:+INVOCATION_ID="$1"} ${2:+ONESHOT_ID="$2"} PATH="$w/shim:$PATH" HOME="$w/home" HIMMEL_TMP_ROOT="$(dirname "$w")" HIMMEL_STATE_DB_DIR="$w/db" GH_REPO=o/n \
+    env -u INVOCATION_ID ${1:+INVOCATION_ID="$1"} ${2:+ONESHOT_ID="$2"} PATH="$w/shim:$PATH" HOME="$w/home" HIMMEL_TMP_ROOT="$(dirname "$w")" HIMMEL_STATE_DB_DIR="$w/db" GH_REPO=o/n JIRA_PROJECT_KEY=HIM \
         bash "$w/tick.sh" "$w/tree" "$w" "$mono" </dev/null >/dev/null 2>&1
 }
 teardown() {
@@ -84,8 +87,11 @@ teardown "oneshot-$$"
 echo "   observe.sh returned before the 2 s timeout: $([ "$u_rc" -eq 0 ] && echo yes || echo no)"
 u_done="$(wait_done)"
 echo "   ingest drain completed after the teardown: $u_done"
+u_key="$(cat "$w/ingest.done" 2>/dev/null)"
+echo "   the drain's ingest still saw JIRA_PROJECT_KEY: $([ "$u_key" = HIM ] && echo yes || echo no)"
 [ "$u_rc" -eq 0 ] || bad="$bad observer-timed-out-in-unit"
 [ "$u_done" = yes ] || bad="$bad drain-killed-by-teardown"
+[ "$u_key" = HIM ] || bad="$bad jira-variable-dropped"
 
 echo
 echo "== 2. observe.sh outside a unit (INVOCATION_ID unset)"
