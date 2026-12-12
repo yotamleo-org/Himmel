@@ -21,31 +21,13 @@ pmr_decide() {
     fi
 }
 
-pmr_state_shape() {
-    cat <<'SHAPE'
-state dir PMR_STATE (default ~/.himmel/state/post-merge-refresh); each file is one plain-text line, written temp+rename
-  qmd_head_sha       full sha of main the QMD half last finished (exit 0) at
-  graphify_head_sha  the same for the graph AST half
-  keyword.fails      consecutive failed QMD runs; absent means 0
-  graph.fails        consecutive failed graph runs; absent means 0
-  qmd.paths          last scoped QMD run: git diff --name-status --no-renames, A|M|D <TAB> path
-  graph.paths        the same for the graph half
-a watermark moves only when its own half exits 0; a missing watermark, or one that is not an ancestor of main, runs the half whole
-SHAPE
-}
-
 pmr_usage() {
-    echo "usage: post-merge-refresh.sh --halves graph|both | --decide <now> <quiet> <max> < times | --state-shape" >&2
+    echo "usage: post-merge-refresh.sh --halves graph|both | --decide <now> <quiet> <max> < times" >&2
     exit 2
 }
 
 HALVES=""
 case "${1:-}" in
-    --state-shape)
-        [ $# -eq 1 ] || pmr_usage
-        pmr_state_shape
-        exit 0
-        ;;
     --decide)
         [ $# -eq 4 ] || pmr_usage
         for _a in "$2" "$3" "$4"; do

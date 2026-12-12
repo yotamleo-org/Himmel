@@ -520,7 +520,7 @@ row_stamp_untouched() {
 }
 
 row_no_merge_path_caller() {
-    local allow='^(scripts/luna/(post-merge-refresh\.sh|test-post-merge-refresh\.sh|graphmap-cadence\.sh|test-graphmap-cadence\.sh|keyword-lag\.py|test-keyword-lag\.sh)|scripts/evidence/post-merge-refresh-demo\.(sh|txt)|scripts/lib/(observability-registry|test-observability-registry)\.sh|scripts/observability/ledgers\.json|scripts/ci/suite-durations\.tsv|scripts/ci/fixtures/ledger-drift-2026-11-25/|scripts/eval/lane-quality/tasks/[^/]+/(fixture/prompt\.md|task\.json)$|scripts/eval/prose-ablation/marks/[^/]+\.tsv$|docs/)'
+    local allow='^(scripts/luna/(post-merge-refresh\.sh|test-post-merge-refresh\.sh|graphmap-cadence\.sh|test-graphmap-cadence\.sh|keyword-lag\.py|test-keyword-lag\.sh)|scripts/evidence/drivers/himmel/12695\.sh|scripts/lib/(observability-registry|test-observability-registry)\.sh|scripts/observability/ledgers\.json|scripts/ci/suite-durations\.tsv|scripts/ci/fixtures/ledger-drift-2026-11-25/|scripts/eval/lane-quality/tasks/[^/]+/(fixture/prompt\.md|task\.json)$|scripts/eval/prose-ablation/marks/[^/]+\.tsv$|docs/)'
     local hits
     hits=$(git -C "$REPO_ROOT" grep -l -e 'post-merge-refresh' -e 'PostMergeRefresh' 2>/dev/null | grep -Ev "$allow" || true)
     assert_eq "no_merge_path_caller: only the tick, its verb, its tests, its docs, the duration ledger, its dated fixtures, the mined eval task text and the prose-ablation mark tables name it" "" "$hits"
@@ -911,13 +911,6 @@ row_runner_emits_marker() {
         'export PMR_ARMED_PID=$$' "$(cat "$SCRIPT_DIR/graphmap-cadence.sh")"
 }
 
-row_state_shape_names_the_files() {
-    local out; out=$(bash "$TICK" --state-shape)
-    assert_contains "state_shape: names qmd_head_sha" "qmd_head_sha" "$out"
-    assert_contains "state_shape: names graphify_head_sha" "graphify_head_sha" "$out"
-    assert_contains "state_shape: names the failure counters" "graph.fails" "$out"
-}
-
 row_graph_fail_holds_only_graph() {
     mkcase gfail; seed_both; cm $((BASE+100)) docs/a.md
     printf 'fail' > "$C/ast.mode"
@@ -1027,7 +1020,7 @@ for row in quiet_window_holds max_wait_fires burst_fires_once ignored_merges_cou
     runs_at_low_priority code_only_skips_keyword dot_dir_md_skips_keyword usage decide \
     refuses_outside_runner refuses_stale_marker runner_parent_runs runner_emits_marker \
     deadline_kills_the_whole_tree fast_run_under_deadline_is_clean index_writer_lock_skips_keyword \
-    state_shape_names_the_files graph_fail_holds_only_graph diff_scopes_the_paths missing_or_foreign_watermark_runs_whole legacy_watermark_is_read \
+    graph_fail_holds_only_graph diff_scopes_the_paths missing_or_foreign_watermark_runs_whole legacy_watermark_is_read \
     cap_wraps_each_half flock_held_skips red_control_watermark_advances_on_failure; do
     echo "-- $row"
     "row_$row"
