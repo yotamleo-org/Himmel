@@ -851,6 +851,7 @@ describe('runMirror cursor stamp order', () => {
     }) as unknown as Req;
     await runMirror({ root, project: 'ACME' }, slow);
     const sync = Date.parse(cursorOf().lastSync);
+    expect(mdFiles()).toHaveLength(4);
     for (const f of mdFiles()) expect(statSync(join(root, f)).mtimeMs).toBeLessThanOrEqual(sync);
   });
 
