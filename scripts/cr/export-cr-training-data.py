@@ -901,9 +901,10 @@ def read_archive_lines(path):
         raise ExportError(f"{refusal}: zstd is not installed") from None
     except (OSError, ValueError):
         raise ExportError(refusal) from None
-    if proc.returncode != 0:
+    lines = [ln for ln in proc.stdout.split("\n") if ln.strip()]
+    if proc.returncode != 0 or not lines:
         raise ExportError(f"{refusal}: corrupt, truncated or empty")
-    return [ln for ln in proc.stdout.split("\n") if ln.strip()]
+    return lines
 
 
 def read_authorised_ledger(ledger_path):

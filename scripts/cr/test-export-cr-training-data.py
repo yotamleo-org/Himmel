@@ -1851,9 +1851,11 @@ class TestExportCrTrainingData(unittest.TestCase):
         archive = self._archive("cr.2026-10-archive.jsonl.zst", rows[:3])
         with open(archive, "rb") as fh:
             whole = fh.read()
+        with open(self._archive("blank.zst", []), "rb") as fh:
+            no_rows = fh.read()
         no_zstd = self._bin_dir(keep=("git", "node"))
         cases = (("corrupt", b"not a zstd frame", None), ("truncated", whole[:-5], None),
-                 ("empty", b"", None), ("no-zstd", whole, no_zstd))
+                 ("empty", b"", None), ("empty-frame", no_rows, None), ("no-zstd", whole, no_zstd))
         for name, data, path in cases:
             with self.subTest(name):
                 with open(archive, "wb") as fh:
