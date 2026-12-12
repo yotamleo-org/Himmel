@@ -104,7 +104,6 @@ def audio_argv(ytdlp, video_id, out_template):
 
 
 def orig_captions(video_id):
-    """Text of the original-language caption track, or None."""
     ytdlp = shutil.which("yt-dlp")
     if not ytdlp:
         return None
@@ -125,7 +124,6 @@ def orig_captions(video_id):
 
 
 def whisper_text(video_id):
-    """(text, model) from yt-dlp audio + transcribe.py, or (None, None)."""
     ytdlp, uv = shutil.which("yt-dlp"), shutil.which("uv")
     if not (ytdlp and uv):
         return None, None
@@ -151,7 +149,6 @@ def whisper_text(video_id):
 
 
 def attach_transcript(out, video_id, slug, evidence_dir, whisper=True):
-    """Write the transcript artifact; sets out["transcript_artifact"] and ["transcript_method"]."""
     segs = out.get("transcript") or []
     if segs:
         text = "\n".join((f"[{s['ts']}] " if s.get("ts") else "") + s["tx"] for s in segs)
@@ -176,7 +173,6 @@ def attach_transcript(out, video_id, slug, evidence_dir, whisper=True):
 
 
 def update_note(out, note, slug, out_dir, allow_fallback=False):
-    """--note: inject ### Transcript, then one ### Visual Digest from the sampled frames."""
     digest = lib_module("visual-digest")
     if out.get("transcript_artifact"):
         digest.inject_transcript(note, "\n".join(s["tx"] for s in out["transcript"]))

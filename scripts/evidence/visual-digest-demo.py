@@ -35,7 +35,6 @@ def load(path, name):
 
 
 class Vram:
-    """Peak GPU memory (MiB) while a block runs."""
 
     def __init__(self):
         self.peak = 0
@@ -192,7 +191,6 @@ def run_youtube(vd, demo, report, helper_py):
 
 
 def overlap_probe(vd, demo, locked):
-    """Two jobs of 0.6 s each against the same lock path; True when they ran at the same time."""
     log = demo / ("locked.log" if locked else "unlocked.log")
     log.unlink(missing_ok=True)
     lock = demo / "run" / "luna" / "gpu.lock"

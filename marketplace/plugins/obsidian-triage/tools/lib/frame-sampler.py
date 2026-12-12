@@ -26,7 +26,6 @@ def _run(cmd, timeout=FFMPEG_TIMEOUT, **kw):
 
 
 def probe_duration(video):
-    """Seconds as float, or None."""
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
         return None
@@ -39,7 +38,6 @@ def probe_duration(video):
 
 
 def _gray32(path):
-    """1024 gray bytes of a 32x32 downscale, or None."""
     p = _run([shutil.which("ffmpeg") or "ffmpeg", "-v", "error", "-i", str(path),
               "-vf", "scale=32:32:flags=area,format=gray", "-frames:v", "1",
               "-f", "rawvideo", "-"])
@@ -50,7 +48,6 @@ _COS = [[math.cos((2 * x + 1) * u * math.pi / 64) for x in range(32)] for u in r
 
 
 def phash(path):
-    """64-bit pHash: 8x8 low-frequency DCT block of a 32x32 gray image vs its median."""
     raw = _gray32(path)
     if raw is None:
         return None
@@ -68,7 +65,6 @@ def hamming(a, b):
 
 
 def dedup(paths, max_dist=DEDUP_MAX_DIST):
-    """Keep a frame only when it differs from every kept frame by > max_dist bits."""
     kept, hashes = [], []
     for p in paths:
         h = phash(p)
@@ -81,7 +77,6 @@ def dedup(paths, max_dist=DEDUP_MAX_DIST):
 
 
 def spread(items, cap):
-    """At most cap items, evenly spaced, first and last kept."""
     if len(items) <= cap:
         return list(items)
     if cap == 1:
@@ -114,7 +109,6 @@ def uniform_frames(video, duration, out_dir):
 
 
 def sample_video(video, out_dir, cap=CAP_VIDEO, duration=None):
-    """-> {"frames": [Path], "method": "scene"|"uniform", "scene_survivors": int, "duration": float|None}."""
     out_dir = Path(out_dir)
     duration = duration if duration is not None else probe_duration(video)
     survivors = dedup(scene_frames(video, out_dir))
@@ -150,7 +144,6 @@ def detail_frames(frames, limit=3, carousel=False):
 
 
 def contact_sheets(frames, out_dir, tile_w=TILE_W):
-    """1-2 numbered 2x3 sheets (numbers are 1-based over `frames`). Frames past 12 are dropped."""
     from PIL import Image, ImageDraw
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

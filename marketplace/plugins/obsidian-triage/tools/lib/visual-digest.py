@@ -61,7 +61,6 @@ def gpu_lock_path():
 
 @contextlib.contextmanager
 def gpu_lock(path=None):
-    """Exclusive flock held for the block; blocks until the previous GPU job ends."""
     p = Path(path) if path else gpu_lock_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     with open(p, "a") as f:
@@ -112,7 +111,6 @@ def _b64(p):
 
 
 def ollama_models():
-    """Vision-capable local models, preferred first."""
     forced = os.environ.get("VISUAL_DIGEST_OLLAMA_MODEL")
     if forced:
         return [forced]
@@ -169,7 +167,6 @@ def _repo_script(rel):
 
 
 def call_claude(images, prompt):
-    """claude -p, preflighted per the billing rule, JSON output, explicit permission mode."""
     pre = _repo_script("scripts/lib/usage-preflight.sh")
     if pre is None:
         raise RuntimeError("usage_preflight_missing")
@@ -207,7 +204,6 @@ CALLERS = {"local-ollama": call_ollama, "anthropic": call_claude, "openai-codex"
 
 
 def vision_call(images, providers=DEFAULT_PROVIDERS, prompt=PROMPT, callers=None):
-    """-> (text, provider, model, seconds). Every provider is egress-checked before it is called."""
     callers = callers or CALLERS
     errors = []
     for prov in providers:
@@ -233,7 +229,6 @@ LABELS = ("Visual Thesis", "UI/CV Mechanism & Motion", "Verbatim Code/Diagram Te
 
 
 def normalize_digest(raw):
-    """Body holding the three labelled parts, in order; a missing part reads `none`."""
     text = re.sub(r"(?s)<think>.*?</think>", "", raw).strip()
     marks = []
     for lab in LABELS:
@@ -383,7 +378,6 @@ def defer_stage(text, stage, error, now=None):
 
 
 def retry_due(text, now=None):
-    """False while the note's next_retry_at is still in the future."""
     m = re.search(r"(?m)^next_retry_at:\s*(\S+)\s*$", text.split("\n---\n", 1)[0])
     if not m:
         return True
@@ -396,7 +390,6 @@ def retry_due(text, now=None):
 
 
 def write_transcript_artifact(evidence_dir, slug, text, source, method, coverage="full", language=None):
-    """_evidence/<slug>.transcript.md, with source/coverage/method stamps. Returns its Path."""
     d = Path(evidence_dir)
     d.mkdir(parents=True, exist_ok=True)
     dst = d / f"{slug}.transcript.md"
@@ -463,7 +456,6 @@ def _digest(note, slug, media, carousel, providers, work, callers, allow_fallbac
 
 
 def inject_transcript(note, text):
-    """### Transcript block in the note body, then the transcript stage done."""
     note = Path(note)
     raw = note.read_text(encoding="utf-8")
     fm = re.match(r"(?s)\A(---\n.*?\n---\n)(.*)\Z", raw)
@@ -480,8 +472,6 @@ def emit_transcripts(vault, stem, transcripts, source, method, expected=None):
 
 
 def finish_clip(note, slug, vault, videos, has_transcript, allow_fallback=False):
-    """After a fetcher has written a clip: mark the transcript stage done, then digest its
-    slides (or first video). -> run() report, or None when there is nothing to digest."""
     note = Path(note)
     if has_transcript:
         note.write_text(mark_stage_done(note.read_text(encoding="utf-8"), "transcript"), encoding="utf-8")
