@@ -15,36 +15,54 @@ if [ ! -f "$CP" ] || [ ! -f "$PI" ]; then
     exit 1
 fi
 
-export HOME="$T/home" CODEX_HOME="$T/home/.codex"
-export HIMMEL_CODEX_PROFILE_ROOT="$T/profiles" T3CODE_HOME="$T/t3" HIMMEL_AGY_SKILL_CACHE="$T/cache"
-P="$HOME/.claude/plugins"
-mkdir -p "$P" "$T/mp/.claude-plugin" "$CODEX_HOME/skills/.system" "$CODEX_HOME/skills/userskill" "$CODEX_HOME/plugins" "$T/t3/userdata"
-mkskill() { mkdir -p "$1"; printf -- '---\nname: %s\ndescription: x\n---\n# skill\n' "$(basename "$1")" > "$1/SKILL.md"; }
-mkskill "$T/plug/a/skills/layout-craft"
-mkskill "$T/plug/a/skills/motion-craft"
-mkskill "$T/plug/h/higgsfield-generate"
-mkskill "$T/plug/h/higgsfield-video-explainer"
-cat > "$T/mp/.claude-plugin/marketplace.json" <<'JSON'
+BASE="$T/base"
+PLUG="$T/plug"
+MP="$T/mp"
+MD="$MP/.claude-plugin"
+CX="$BASE/cx"
+CL="$BASE/.claude/plugins"
+export HOME="$BASE"
+export CODEX_HOME="$CX"
+export HIMMEL_CODEX_PROFILE_ROOT="$T/pr"
+export T3CODE_HOME="$T/t3"
+export HIMMEL_AGY_SKILL_CACHE="$T/cache"
+mkdir -p "$CL" "$MD" "$CX/skills/.system" "$CX/skills/userskill" "$CX/plugins" "$T/t3/userdata"
+mkskill() {
+    mkdir -p "$1"
+    printf -- '---\nname: %s\ndescription: x\n---\n# skill\n' "$(basename "$1")" > "$1/SKILL.md"
+}
+mkskill "$PLUG/a/skills/layout-craft"
+mkskill "$PLUG/a/skills/motion-craft"
+mkskill "$PLUG/h/higgsfield-generate"
+mkskill "$PLUG/h/higgsfield-video-explainer"
+cat > "$MD/marketplace.json" <<'JSON'
 {"name":"mp","plugins":[{"name":"h","skills":["./higgsfield-generate","./higgsfield-video-explainer"]}]}
 JSON
-printf '{"mp":{"installLocation":"%s"}}\n' "$T/mp" > "$P/known_marketplaces.json"
-jq -n --arg r "$T/plug" '{version:2,plugins:({a:"a",h:"h"} | to_entries | map({key:(.key+"@mp"), value:[{scope:"user",installPath:($r+"/"+.value),version:"1"}]}) | from_entries)}' > "$P/installed_plugins.json"
-printf '{"profiles":{"design":{"enable":["a@mp","h@mp"]}}}\n' > "$T/plugin-profiles.json"
-printf '{"profiles":{"design":{"fromProfiles":["design"]}}}\n' > "$T/agy-registry.json"
-printf 'base config\n' > "$CODEX_HOME/config.toml"
-printf 'fixture, not a credential\n' > "$CODEX_HOME/auth.json"
-printf '# skill\n' > "$CODEX_HOME/skills/userskill/SKILL.md"
-cat > "$T/codex-registry.json" <<'JSON'
+printf '{"mp":{"installLocation":"%s"}}\n' "$MP" > "$CL/known_marketplaces.json"
+jq -n --arg r "$PLUG" '{version:2,plugins:({a:"a",h:"h"} | to_entries
+    | map({key:(.key+"@mp"), value:[{scope:"user",installPath:($r+"/"+.value),version:"1"}]})
+    | from_entries)}' > "$CL/installed_plugins.json"
+printf '{"profiles":{"design":{"enable":["a@mp","h@mp"]}}}\n' > "$T/pp.json"
+printf '{"profiles":{"design":{"fromProfiles":["design"]}}}\n' > "$T/agy.json"
+printf 'base config\n' > "$CX/config.toml"
+printf 'fixture, not a credential\n' > "$CX/auth.json"
+printf '# skill\n' > "$CX/skills/userskill/SKILL.md"
+cat > "$T/cp.json" <<'JSON'
 {"profiles":{"design":{"fromAgy":"design","dropSkills":["higgsfield-generate"],
   "localSkills":[{"path":"scripts/codex/profile-skills/skills","include":["gpt-prompting"]}],
   "mcpServers":{"context7":{"url":"https://mcp.context7.com/mcp"}}}}}
 JSON
-export T3_CP_REGISTRY="$T/codex-registry.json" T3_AP_REGISTRY="$T/agy-registry.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles.json"
+export T3_CP_REGISTRY="$T/cp.json"
+export T3_AP_REGISTRY="$T/agy.json"
+export T3_AP_PLUGIN_PROFILES="$T/pp.json"
 
-H="$HIMMEL_CODEX_PROFILE_ROOT/design"
+H="$T/pr/design"
 SET="$T/t3/userdata/settings.json"
 printf '{"providerInstances":{}}\n' > "$SET"
-export T3_PI_PROFILES=operator
+export T3_PI_PROFILES="operator"
+
+inst() { jq -r --arg i codex_design '.providerInstances[$i]'"$1" "$SET"; }
+names() { find "$@" -mindepth 1 -maxdepth 1 "${KIND[@]}" -exec basename {} \; | LC_ALL=C sort | paste -sd' ' -; }
 
 echo "1. bash $CP --check --profile design   (home not built yet)"
 out1="$(bash "$CP" --check --profile design 2>&1)"; rc1=$?
@@ -63,9 +81,13 @@ out4="$(bash "$CP" --check --profile design 2>&1)"; rc4=$?
 echo "4. bash $CP --check --profile design"
 echo "   $out4 (exit $rc4)"
 
+KIND=(-type d ! -type l)
+got_skills="$(names "$H/skills")"
+KIND=(-type l)
+got_links="$(names "$H" "$H/skills")"
 echo "5. the home"
-echo "   skills: $(find "$H/skills" -mindepth 1 -maxdepth 1 -type d ! -type l -exec basename {} \; | LC_ALL=C sort | paste -sd' ' -)"
-echo "   linked base entries: $(find "$H" "$H/skills" -mindepth 1 -maxdepth 1 -type l -exec basename {} \; | LC_ALL=C sort | paste -sd' ' -)"
+echo "   skills: $got_skills"
+echo "   linked base entries: $got_links"
 if [ -e "$H/auth.json" ] || [ -L "$H/auth.json" ]; then auth=yes; else auth=no; fi
 echo "   auth.json in the home: $auth"
 if [ -n "$(find "$H" -maxdepth 0 -perm 700)" ]; then perm=owner-only; else perm=open; fi
@@ -74,20 +96,19 @@ echo "   home permissions: $perm"
 echo "6. bash $PI --apply   (home built)"
 bash "$PI" --apply --settings-file "$SET" >/dev/null 2>&1
 home_ok=no
-[ "$(jq -r '.providerInstances.codex_design.config.homePath' "$SET")" = "$H" ] && home_ok=yes
-echo "   codex_design entry: $(jq -r '.providerInstances | has("codex_design")' "$SET")"
-echo "   driver: $(jq -r '.providerInstances.codex_design.driver' "$SET")"
-echo "   homePath is the profile home: $home_ok"
+[ "$(inst .config.homePath)" = "$H" ] && home_ok=yes
 shadow_ok=no
-[ "$(jq -r '.providerInstances.codex_design.config.shadowHomePath' "$SET")" = "$T/t3/userdata/providers/codex/codex_design/shadow" ] && shadow_ok=yes
+[ "$(inst .config.shadowHomePath)" = "$T/t3/userdata/providers/codex/codex_design/shadow" ] && shadow_ok=yes
+echo "   codex_design entry: $(jq -r '.providerInstances | has("codex_design")' "$SET")"
+echo "   driver: $(inst .driver)"
+echo "   homePath is the profile home: $home_ok"
 echo "   shadowHomePath is this instance's T3 provider shadow: $shadow_ok"
-echo "   launchArgs: $(jq -r '.providerInstances.codex_design.config.launchArgs' "$SET")"
+echo "   launchArgs: $(inst .config.launchArgs)"
 echo "   built-in codex entry: $(jq -r '.providerInstances | has("codex")' "$SET")"
 
 want_skills="gpt-prompting higgsfield-video-explainer layout-craft motion-craft"
 want_links="config.toml plugins userskill"
-got_skills="$(find "$H/skills" -mindepth 1 -maxdepth 1 -type d ! -type l -exec basename {} \; | LC_ALL=C sort | paste -sd' ' -)"
-got_links="$(find "$H" "$H/skills" -mindepth 1 -maxdepth 1 -type l -exec basename {} \; | LC_ALL=C sort | paste -sd' ' -)"
+want_args="-c 'mcp_servers.context7.url=\"https://mcp.context7.com/mcp\"'"
 bad=""
 [ "$rc1" -eq 1 ] || bad="$bad check-before-apply"
 [ "$rc2" -eq 0 ] && [ "$early" = false ] || bad="$bad early-registration"
@@ -98,8 +119,8 @@ bad=""
 [ "$perm" = owner-only ] || bad="$bad mode"
 [ "$home_ok" = yes ] || bad="$bad homePath"
 [ "$shadow_ok" = yes ] || bad="$bad shadowHomePath"
-[ "$(jq -r '.providerInstances.codex_design.driver' "$SET")" = codex ] || bad="$bad driver"
-[ "$(jq -r '.providerInstances.codex_design.config.launchArgs' "$SET")" = "-c 'mcp_servers.context7.url=\"https://mcp.context7.com/mcp\"'" ] || bad="$bad launchArgs"
+[ "$(inst .driver)" = codex ] || bad="$bad driver"
+[ "$(inst .config.launchArgs)" = "$want_args" ] || bad="$bad launchArgs"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
