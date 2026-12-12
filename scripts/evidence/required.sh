@@ -34,7 +34,7 @@ const exempt = (p) => {
 };
 
 // A reason must name a sandbox limit; test coverage or CI alone proves no behaviour.
-const LIMIT = /\b(network|internet|credentials?|api[- ]keys?|paid|live[- ](paid[- ])?api|vms?|virtual machines?|macos|tart|nested|bwrap|namespaces?|sandbox|browser|tui|desktop|operator.?s? home|real home|hardware|gpu|systemd|sudo|docker|keychain|home directory|docs-only|comment-only)\b|\$HOME|~\//i;
+const LIMIT = /\b(network|internet|credentials?|api[- ]keys?|paid|live[- ](paid[- ])?api|vms?|virtual machines?|macos|tart|nested|bwrap|namespaces?|sandbox|browser|tui|desktop|operator.?s? home|real home|hardware|gpu|systemd|sudo|docker|keychain|home directory|docs-only|comment-only)\b|\$\{?HOME\b|~\//i;
 const BROAD = /^(\*+|\*\*\/\*+|\.\/\*+)$/;
 const SPECIAL = /[\\^.+(){}|[\]$]/g;
 const globRe = (g) => {

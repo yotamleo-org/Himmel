@@ -145,6 +145,10 @@ decide $'Evidence: none (scope: scripts/env-**/setup.sh) - nested bwrap namespac
 want 0 'evidence: required (opt-out scope scripts/env-**/setup.sh does not cover scripts/env-setup.sh)' "(t) a **/ inside a segment does not match zero directories"
 decide $'Evidence: none (scope: scripts/x/**) - needs a tool installed under $HOME\n' scripts/x/y.sh
 want 0 "evidence: not required (opt-out: needs a tool installed under \$HOME)" "(s) a reason naming the operator home as a limit is accepted"
+decide $'Evidence: none (scope: scripts/x/**) - needs a tool under ${HOME}/bin\n' scripts/x/y.sh
+want 0 "evidence: not required (opt-out: needs a tool under \${HOME}/bin)" "(s) the braced form of the home variable is accepted"
+decide $'Evidence: none (scope: scripts/x/**) - unit tests cover $HOME_OVERRIDE expansion\n' scripts/x/y.sh
+want_has 2 "names no sandbox limit" "(s) a longer variable that starts with HOME is not the home limit"
 decide $'Evidence: none (scope: **) - nested bwrap namespaces\n' docs/x.md
 want 0 'evidence: not required (opt-out: nested bwrap namespaces)' "(t) scope rules apply only when a runtime path changed"
 
