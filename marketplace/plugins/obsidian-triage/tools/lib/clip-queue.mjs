@@ -3,16 +3,6 @@
  * stamps the enrichment state fields (enrichment-state.mjs holds the contract)
  * and queues the note for the Tier-1 fast index. Never throws: a failed stamp
  * or enqueue must not fail the write that already happened.
- *
- * Stamping rules:
- *   - thread/media/evidence stages follow the legacy flags, so a cleared flag
- *     clears its stage; other stages are left to their owners.
- *   - a note nothing has processed yet is never "enriched".
- *   - enriched_at is never written here: the enrichers read it as "skip me".
- *   - retry fields already on the note stay as their writer put them.
- *   - a note that is not valid UTF-8 is queued but not rewritten.
- *   - editors take no lock: a save that lands between the last compare and the
- *     rename is lost.
  */
 import { closeSync, fchmodSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -38,7 +28,6 @@ function upsert(lines, key, value, eol) {
   lines.splice(i, end - i, ...(value === null ? [] : [`${key}: ${value}${eol}`]));
 }
 
-/** `text` with its state fields brought up to date; unchanged when they already are. */
 export function stampState(text, now) {
   const lines = text.split("\n");
   const b = frontmatterBounds(lines);
@@ -73,7 +62,6 @@ export function stampState(text, now) {
   return lines.join("\n");
 }
 
-/** Put `out` in place of `path`, unless the note no longer holds `raw`. */
 export function replaceIfUnchanged(path, raw, out) {
   const tmp = `${path}.state-tmp-${process.pid}`;
   const fd = openSync(tmp, "wx", 0o600);

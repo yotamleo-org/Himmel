@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Promise: a clip a writer creates or changes is queued for the fast index and carries enrichment_state; an untouched clip is not.
-# x-media, ig-media and visual-digest are covered in their own suites.
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
