@@ -76,22 +76,23 @@ export function scanToolInventory(env: Env, now: number): Inventory {
     }
   };
 
-  const settings: Record<string, Read> = { project: readJson(join(repo, ".claude", "settings.json")), user: readJson(join(claude, "settings.json")) };
-  for (const scope of ["project", "user"]) {
+  const settings: Record<string, Read> = { project: readJson(join(repo, ".claude", "settings.json")), user: readJson(join(claude, "settings.json")), local: readJson(join(repo, ".claude", "settings.local.json")) };
+  const reads: Record<string, string> = { project: "$HIMMEL_REPO/.claude/settings.json → .hooks", user: "~/.claude/settings.json → .hooks", local: "$HIMMEL_REPO/.claude/settings.local.json → .hooks" };
+  for (const scope of ["project", "user", "local"]) {
     const s = settings[scope], list = s.state === "ok" ? wirings(s.v?.hooks) : [];
     if (s.state === "ok") addHooks(scope, list);
-    source(`hooks-${scope}`, scope === "project" ? "$HIMMEL_REPO/.claude/settings.json → .hooks" : "~/.claude/settings.json → .hooks", s.state,
+    source(`hooks-${scope}`, reads[scope], s.state,
       { wirings: list.length, scripts: new Set(list.flatMap((w) => w.scripts)).size });
   }
 
   const installed = readJson(join(claude, "plugins", "installed_plugins.json"));
   const enabled: Record<string, boolean> = {};
-  for (const scope of ["user", "project"]) { const e = settings[scope].v?.enabledPlugins; if (isObj(e)) for (const [id, on] of Object.entries(e)) enabled[id] = on === true; }
+  for (const scope of ["user", "project", "local"]) { const e = settings[scope].v?.enabledPlugins; if (isObj(e)) for (const [id, on] of Object.entries(e)) enabled[id] = on === true; }
   const plugins = installed.state === "ok" && isObj(installed.v?.plugins) ? installed.v.plugins : {};
   const ids = Object.keys(plugins).filter((id) => /^[\w.-]+@[\w.-]+$/.test(id)).sort();
   const pathOf = (id: string) => { const e = Array.isArray(plugins[id]) ? plugins[id].filter((x: any) => isObj(x) && typeof x.installPath === "string") : []; return e.length ? e[e.length - 1].installPath as string : null; };
   const on = ids.filter((id) => enabled[id] && pathOf(id));
-  source("plugins", "~/.claude/plugins/installed_plugins.json · ~/.claude/settings.json → .enabledPlugins", installed.state, { on: on.length, installed: ids.length });
+  source("plugins", "~/.claude/plugins/installed_plugins.json · user, project and local settings → .enabledPlugins", installed.state, { on: on.length, installed: ids.length });
   const items = { skills: 0, commands: 0, agents: 0, hook_wirings: 0 }, pluginMcp = new Map<string, string>();
   let offMcp = 0;
   const itemsBad: Bad = { hit: false }, mcpBad: Bad = { hit: false };
