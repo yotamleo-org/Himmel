@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # unwire-statusline.sh -- roll back the himmel statusLine in a Claude Code
 # settings.json (the inverse of wire-statusline.sh; HIMMEL install/uninstall
-# symmetry). Acts ONLY when .statusLine points at a himmel statusLine -- the hud
+# symmetry). Acts only on a himmel statusLine; a user's own custom statusLine is left untouched.
 set -euo pipefail
 
 _UNWIRE_SL_PAT='marketplace/plugins/claude-hud/dist/index[.]js|scripts/(statusline/bin/statusline|where-are-we/statusline)[.]sh'

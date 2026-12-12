@@ -1,7 +1,7 @@
 # shellcheck shell=sh
 # pty-run.sh -- run a command under a pty with its stdin held OPEN.
 #
-# Sourced by the `at` job body arm-resume.sh writes, which /bin/sh executes at
+# Sourced by the `at` job body arm-resume.sh writes; /bin/sh runs it, so POSIX sh only.
 
 _himmel_pty_sq() {
     _hp_s=$1

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # wire-luna-vault.sh -- set env.LUNA_VAULT_PATH in a Claude Code settings.json to
 # the scaffolded luna vault path. The end-session-wiki resolver
-# reads LUNA_VAULT_PATH from the process env (scripts/lib/vault-resolve.sh step
+# reads LUNA_VAULT_PATH from the process environment (scripts/lib/vault-resolve.sh).
 set -euo pipefail
 
 # shellcheck source=scripts/lib/provenance.sh

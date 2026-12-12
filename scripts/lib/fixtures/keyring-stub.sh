@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Shared stub keyring for suites that run the real scripts/lib/himmel-secrets.
 # Source it after setting $TMP (a private temp dir the suite removes): it puts a
-# `secret-tool` and a `busctl` stub first on PATH, points the session bus at a
+# `secret-tool` and a `busctl` stub first on PATH and points the session bus at a dead path.
 
 KBIN="$TMP/kbin"
 mkdir -p "$KBIN"

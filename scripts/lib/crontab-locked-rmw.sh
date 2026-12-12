@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # crontab-locked-rmw.sh — one locked read-modify-write of the user crontab.
 #
-# WHY: a cadence arm or disarm read the whole table, edited the text and wrote it back with no
+# Usage: crontab_locked_rmw <crontab-bin> <edit-fn>; the edit function prints the new table on stdout, and a nonzero return writes nothing.
 
 # shellcheck source=prim.sh
 . "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/prim.sh" || return 1

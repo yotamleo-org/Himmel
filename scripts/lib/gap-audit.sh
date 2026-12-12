@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # gap-audit.sh — the read-only "gap audit" offer that himmel-update prints last.
 # Source it, then call gap_audit_offer. It PRINTS the checks that came back
-# non-green, each with a remedy, and offers the full audit; it never runs the
+# non-green, each with a remedy, and offers the full audit; it never runs the audit or fails the caller.
 
 GAP_AUDIT_ROOT_DEFAULT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." 2>/dev/null && pwd)"
 _GA_GRAPH_CHOICES="$GAP_AUDIT_ROOT_DEFAULT/scripts/himmelctl/lib/graph-choices.js"

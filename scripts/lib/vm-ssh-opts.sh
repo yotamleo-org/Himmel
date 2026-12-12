@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # vm-ssh-opts.sh — the ssh options and probe messages the host-driven VM suites share.
 #
-# After a snapshot restore the guest has a new host key. vmsdk and launch-guest.sh keep
+# Each VM keeps its own known_hosts file (~/.himmel/vm/known_hosts/<vm>), so a snapshot restore never edits ~/.ssh/known_hosts.
 
 VM_SSH_OPTS_VMS_JSON_DEFAULT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/vms.json"
 

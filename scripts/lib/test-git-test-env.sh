@@ -2,7 +2,7 @@
 # scripts/lib/test-git-test-env.sh -- regression test for git_test_env_repair
 # and the init.templateDir hygiene fix.
 #
-# shellcheck disable=SC2030,SC2031  # subshell-local exports are the isolation, see above
+# shellcheck disable=SC2030,SC2031  # subshell-local exports are the isolation
 # shellcheck disable=SC1090         # `. "$LIB"` -- LIB is derived from BASH_SOURCE, not a literal
 set -uo pipefail
 
