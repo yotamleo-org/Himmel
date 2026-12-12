@@ -45,7 +45,7 @@ if [ -S "${XDG_RUNTIME_DIR:-/run/user/$uid}/bus" ]; then echo "user_bus=yes"; el
 systemd-run --user --quiet --scope --unit=himmel-rehearse-scope -p BindsTo=basic.target -p OOMPolicy=continue -p TimeoutStopSec=5s -p MemorySwapMax=64M sleep 30 >/dev/null 2>&1 &
 sleep 2
 for p in BindsTo OOMPolicy TimeoutStopSec MemorySwapMax; do
-    echo "scope_$p=$(systemctl --user show himmel-rehearse-scope.scope -p "$p" --value 2>/dev/null)"
+    echo "scope_$p=$(systemctl --user show himmel-rehearse-scope.scope -p "${p/TimeoutStopSec/TimeoutStopUSec}" --value 2>/dev/null)"
 done
 systemctl --user stop himmel-rehearse-scope.scope >/dev/null 2>&1
 wait
