@@ -63,6 +63,7 @@ failed / reverted (used by --apply-digest and --flag-screen).
 import argparse
 import datetime
 import hashlib
+import importlib.util
 import html
 import json
 import os
@@ -766,6 +767,37 @@ def classify(files):
     }
 
 
+
+def _visual_digest_lib():
+    spec = importlib.util.spec_from_file_location(
+        "visual_digest", Path(__file__).with_name("lib") / "visual-digest.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def emit_transcript_artifact(args, p, transcripts, source, method, expected=None):
+    try:
+        _visual_digest_lib().emit_transcripts(args.vault, p.stem, transcripts, source, method, expected)
+    except OSError as e:
+        print(f"~ transcript artifact not written for {p.name}: {e}", file=sys.stderr)
+
+
+def finish_enrichment(args, p, slug, videos, transcripts):
+    if not args.visual_digest:
+        return
+    try:
+        rep = _visual_digest_lib().finish_clip(p, slug, args.vault, [v for _, v in videos], bool(transcripts),
+                                               allow_fallback=args.digest_allow_fallback)
+        if rep and (rep.get("deferred") or rep.get("skipped")):
+            print(f"  visual digest deferred: {rep.get('error') or rep['skipped']}")
+        elif rep:
+            print(f"  visual digest: {rep['provider']}:{rep['model']} {rep['seconds']}s "
+                  f"({rep['frames']} frames, {rep['images_sent']} images)")
+    except Exception as e:
+        print(f"~ visual digest failed for {p.name}: {e}", file=sys.stderr)
+
+
 def _media_dir(vault: Path, slug: str) -> Path:
     return vault / "Clippings" / "_media" / slug
 
@@ -1349,7 +1381,7 @@ def find_clips(vault: Path, include_evidence: bool, include_done: bool = False):
     out = []
     for p in sorted(root.rglob("*.md")):
         parts = p.parts
-        if "_synthesis" in parts or p.name == "_deferred.md":
+        if "_synthesis" in parts or p.name == "_deferred.md" or p.name.endswith(".transcript.md"):
             continue
         if "_done" in parts and not include_done:
             continue
@@ -1530,6 +1562,10 @@ def parse_args(argv):
     ap.add_argument("--include-done", action="store_true",
                     help="also scan _done/ graduated clips (the backfill pass)")
     ap.add_argument("--whisper-model", default=DEFAULT_WHISPER_MODEL)
+    ap.add_argument("--digest-allow-fallback", action="store_true",
+                    help="with --visual-digest, interactive runs only: Claude/Codex when local vision fails")
+    ap.add_argument("--visual-digest", action="store_true",
+                    help="after a clip is written: stage state, one vision call, ### Visual Digest")
     ap.add_argument("--min-sub-coverage", type=_pct,
                     default=DEFAULT_MIN_SUB_COVERAGE, metavar="PCT",
                     help="use platform subtitles only when they cover at least "
@@ -1662,6 +1698,9 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                 print(f"x {relpath}: no frontmatter")
                 failed += 1
                 continue
+            if transcripts:
+                emit_transcript_artifact(args, p, transcripts, fm.get("source", "").strip('"'),
+                                         "+".join(sorted({t["source"] for t in transcripts})), expected_videos)
             if not transcripts and not slide_embeds:
                 if not write_markers(p, text, fm_raw, body, has_crlf,
                                      status="failed", error="no_media_content",
@@ -1703,6 +1742,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                           f"{qual_suffix}, "
                           f"{len(transcripts)}/{expected_videos} transcripts; "
                           f"{descriptor})")
+                    finish_enrichment(args, p, slug, videos, transcripts)
                     partial += 1
                 else:
                     _cleanup_orphan_media(media_dir, slide_embeds,
@@ -1714,6 +1754,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                 print(f"v {relpath}: {len(slide_embeds)} slides{qual_suffix} + "
                       f"{len(transcripts)} transcript{src_note}"
                       f"{'' if backend == 'subs' else f' [{backend}]'}")
+                finish_enrichment(args, p, slug, videos, transcripts)
                 enriched += 1
             else:
                 _cleanup_orphan_media(media_dir, slide_embeds,

@@ -44,10 +44,15 @@ for a in "$@"; do
   fi
 done
 last="${*: -1}"
-: >"${last//%04d/0001}"; : >"${last//%04d/0002}"
+case " $* " in *" rawvideo "*) head -c 1024 /dev/urandom; exit 0 ;; esac
+case "$last" in *%04d*) : >"${last//%04d/0001}"; : >"${last//%04d/0002}" ;; *) : >"$last" ;; esac
 exit 0
 STUB
-chmod +x "$bin/yt-dlp" "$bin/ffmpeg"
+cat >"$bin/ffprobe" <<'STUB'
+#!/usr/bin/env bash
+echo 30
+STUB
+chmod +x "$bin/yt-dlp" "$bin/ffmpeg" "$bin/ffprobe"
 export STUB_LOG="$tmp" STUB_VID="$VID"
 PYBIN="$(command -v python3)"
 PATH="$bin:/usr/bin:/bin"
@@ -63,10 +68,11 @@ assert "no frames" "[]" "$(jq_py "$tmp/t1.json" 'd["frames"]')"
 assert "yt-dlp never ran" "no" "$([ -e "$tmp/ytdlp.argv" ] && echo yes || echo no)"
 assert "ffmpeg never ran" "no" "$([ -e "$tmp/ffmpeg.argv" ] && echo yes || echo no)"
 
-echo "Test 2: --visual downloads at <=720p and extracts scene frames with -fps_mode vfr"
+echo "Test 2: --visual downloads at <=720p; 2 scene survivors on a 30 s video fall back to 4 uniform frames"
 watch --visual --out-dir "$tmp/out" >"$tmp/t2.json"; assert "exit 0" 0 "$?"
-assert "two frames listed" 2 "$(jq_py "$tmp/t2.json" 'len(d["frames"])')"
-assert "frame files exist" yes "$([ -f "$tmp/out/frames/frame_0001.jpg" ] && echo yes || echo no)"
+assert "four uniform frames listed" 4 "$(jq_py "$tmp/t2.json" 'len(d["frames"])')"
+assert "frame files exist" yes "$([ -f "$tmp/out/frames/uniform_20.jpg" ] && echo yes || echo no)"
+assert "scene threshold is 0.28" yes "$(grep -q 'gt(scene,0.28)' "$tmp/ffmpeg.argv" && echo yes || echo no)"
 assert "ffmpeg argv carries -fps_mode vfr" yes "$(grep -q -- '-fps_mode vfr' "$tmp/ffmpeg.argv" && echo yes || echo no)"
 assert "ffmpeg argv never carries -vsync" no "$(grep -q -- '-vsync' "$tmp/ffmpeg.argv" && echo yes || echo no)"
 assert "scene filter used" yes "$(grep -q 'gt(scene' "$tmp/ffmpeg.argv" && echo yes || echo no)"
@@ -77,7 +83,7 @@ assert "no uncapped format fallback" no "$(grep -qE '(^|/)b( |$)' "$tmp/ytdlp.ar
 assert "ffmpeg overwrites (-y)" yes "$(grep -q -- ' -y ' "$tmp/ffmpeg.argv" && echo yes || echo no)"
 touch "$tmp/out/frames/frame_0099.jpg"
 watch --visual --out-dir "$tmp/out" >"$tmp/t2b.json"
-assert "stale frame from an earlier run is not reported" 2 "$(jq_py "$tmp/t2b.json" 'len(d["frames"])')"
+assert "stale frame from an earlier run is not reported" 4 "$(jq_py "$tmp/t2b.json" 'len(d["frames"])')"
 
 echo "Test 3: RED control - the old -vsync argv fails the stub like ffmpeg 9"
 ffmpeg -i x -vsync vfr y.jpg 2>"$tmp/vs.err"; assert "old arg list rejected" 8 "$?"
