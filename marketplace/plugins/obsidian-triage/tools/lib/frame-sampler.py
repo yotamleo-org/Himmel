@@ -93,7 +93,7 @@ def scene_frames(video, out_dir, threshold=SCENE_THRESHOLD, limit=SCENE_PULL_LIM
     try:
         p = _run([shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                   "-i", str(video), "-vf", pick,
-                  "-fps_mode", "vfr", "-q:v", "3", str(out_dir / "scene_%06d.jpg")])
+                  "-fps_mode", "vfr", "-frames:v", str(limit * 4 + 1), "-q:v", "3", str(out_dir / "scene_%06d.jpg")])
     except subprocess.TimeoutExpired:
         return []
     return spread(sorted(out_dir.glob("scene_*.jpg")), limit) if p.returncode == 0 else []
