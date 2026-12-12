@@ -105,7 +105,7 @@ promote_at() {
     out="$(cd "$repo" && bash "$RR" promote --branch "$b" "$@" 2>"$tmp/err")"; rc=$?
     err="$(cat "$tmp/err")"; after="$(cksum < "$ledger")"
 }
-agreed_at_a() { real_row "$1" "$head_a" "$2" "" "tidy the $2 fixture"; CR_LEDGER="$ledger" bash "$LA" amend --branch "$1" --head "$head_a" --id "$2" --set verdict=agreed --reason "agreed in the fixture" 2>/dev/null || fail "fixture amend failed: $2"; }
+agreed_at_a() { TW_SEV=imp; real_row "$1" "$head_a" "$2" "" "tidy the $2 fixture"; shapes; CR_LEDGER="$ledger" bash "$LA" amend --branch "$1" --head "$head_a" --id "$2" --set verdict=agreed --reason "agreed in the fixture" 2>/dev/null || fail "fixture amend failed: $2"; }
 blocker_at() { TW_SEV=imp; real_row "$1" "$2" "$3" ""; shapes; }
 promote() {
     git -C "$repo" branch -f "$1" "$head_b" >/dev/null 2>&1
@@ -154,8 +154,10 @@ promote rr-reraise
 assert_eq "$rc" "3" "a blank-head row whose twin is re-raised does not let promote pass"
 assert_has "$out" "still-open cov-4@" "the re-raised twin is reported still-open"
 
+BL_SEV=imp TW_SEV=imp
 blank_row rr-promote cov-5 ""
 real_row rr-promote "$head_a" cov-5 "" "tidy the cov-5 fixture"
+shapes
 CR_LEDGER="$ledger" bash "$LA" amend --branch rr-promote --head "$head_a" --id cov-5 \
     --set verdict=agreed --reason "agreed in the fixture" 2>/dev/null || fail "fixture amend failed: cov-5"
 promote rr-promote
@@ -264,7 +266,9 @@ promote_check() {
     err="$(cat "$tmp/err")"
     after="$(cksum < "$ledger")"; lines_after="$(wc -l < "$ledger")"
 }
+TW_SEV=imp
 real_row rr-chk "$head_a" chk-1 "" "tidy the chk-1 fixture"
+shapes
 CR_LEDGER="$ledger" bash "$LA" amend --branch rr-chk --head "$head_a" --id chk-1 \
     --set verdict=agreed --reason "agreed in the fixture" 2>/dev/null || fail "fixture amend failed: chk-1"
 git -C "$repo" checkout -q main 2>/dev/null

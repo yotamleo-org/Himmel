@@ -434,7 +434,13 @@ selectively by manually clearing the `crawled_at:` marker.)
   `last_error: transcript_unavailable`. Metadata and description are still captured.
 - **Transcript-only crawl.** This crawler never downloads video, runs STT or
   extracts keyframes. Video analysis is the separate `/watch-youtube` path
-  (`yt-watch.py`, with `--visual` for frames).
+  (`yt-watch.py`, with `--visual` for frames). With `--slug`, `--evidence-dir` and
+  `--note` it writes `_evidence/<slug>.transcript.md` (source, coverage and method
+  stamps) before anything summarises it, then injects `### Transcript` and one
+  `### Visual Digest`. The IG and X media fetchers write the same artifact and take
+  `--visual-digest`. Vision runs on local Ollama first, then Claude or Codex as the
+  egress matrix allows for `luna-clippings`; Gemini and OpenRouter are refused.
+  Whisper and the vision model share one flock, `${XDG_RUNTIME_DIR}/luna/gpu.lock`.
 - **No proxy / sleep-jitter randomization beyond 3-5s.** Aggressive bursts
   may trip rate limits. Run overnight, not synchronously.
 

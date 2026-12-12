@@ -918,7 +918,7 @@ if _sec_selected "T24"; then
 FAILOPEN="$TMP/failopen"
 mkdir -p "$FAILOPEN/handover" "$FAILOPEN/lib"
 cp "$(dirname "$ARM")"/*.sh "$FAILOPEN/handover/" 2>/dev/null || true
-cp "$(dirname "$ARM")/../lib"/*.sh "$(dirname "$ARM")/../lib"/*.mjs "$(dirname "$ARM")/../lib"/*.py "$FAILOPEN/lib/" 2>/dev/null || true
+cp "$(dirname "$ARM")/../lib"/*.sh "$(dirname "$ARM")/../lib"/*.mjs "$(dirname "$ARM")/../lib"/*.cjs "$(dirname "$ARM")/../lib"/*.py "$FAILOPEN/lib/" 2>/dev/null || true
 mkdir -p "$FAILOPEN/lanes"
 cp "$(dirname "$ARM")/../lanes"/* "$FAILOPEN/lanes/" 2>/dev/null || true
 ln -s "$(cd "$(dirname "$ARM")/../guardrails" && pwd)" "$FAILOPEN/guardrails"
@@ -1681,7 +1681,7 @@ t32s_check "T32 seams: a managed crontab runner" "$T32S_RUNNER"
 T32S_TREE="$TMP/t32s-tree"
 mkdir -p "$T32S_TREE/handover" "$T32S_TREE/lib" "$T32S_TREE/lanes"
 cp "$(dirname "$ARM")"/*.sh "$T32S_TREE/handover/" 2>/dev/null || true
-cp "$(dirname "$ARM")/../lib"/*.sh "$(dirname "$ARM")/../lib"/*.mjs "$(dirname "$ARM")/../lib"/*.py "$T32S_TREE/lib/" 2>/dev/null || true
+cp "$(dirname "$ARM")/../lib"/*.sh "$(dirname "$ARM")/../lib"/*.mjs "$(dirname "$ARM")/../lib"/*.cjs "$(dirname "$ARM")/../lib"/*.py "$T32S_TREE/lib/" 2>/dev/null || true
 cp "$(dirname "$ARM")/../lanes"/* "$T32S_TREE/lanes/" 2>/dev/null || true
 ln -s "$(cd "$(dirname "$ARM")/../guardrails" && pwd)" "$T32S_TREE/guardrails"
 ln -s "$(cd "$(dirname "$ARM")/../hooks" && pwd)" "$T32S_TREE/hooks"
