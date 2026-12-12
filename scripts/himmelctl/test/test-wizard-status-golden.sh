@@ -94,6 +94,9 @@ exit 0
 STUB
 chmod +x "$qmdFullStub/qmd"
 
+bunStub="$work/bun-stub"; mkdir -p "$bunStub"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$bunStub/bun"
+chmod +x "$bunStub/bun"
 handoverTarget="$work/handover-target"; mkdir -p "$handoverTarget"
 
 run_status() {
@@ -109,7 +112,7 @@ run_status() {
 }
 
 run_status_full() {
-  ( cd "$targetGolden" && unset HANDOVER_DIR && HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" PATH="$basePath" \
+  ( cd "$targetGolden" && unset HANDOVER_DIR && HIMMEL_DOCTOR_QMD_CURL="$work/no-such-curl" HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" PATH="${1:+$1:}$basePath" \
       "$node_bin" "$wizard" status --json )
 }
 
@@ -150,7 +153,8 @@ if [ -z "$targetKey" ] || [ "$targetKey" = "null" ]; then
 fi
 
 jq --arg key "$targetKey" --argjson six "$SIX_IDS_JSON" '
-  .targets[$key].items = (.targets[$key].items
+  .targets[$key].profile = "luna"
+  | .targets[$key].items = (.targets[$key].items
     | with_entries(.value.enabled = ((.key as $k | $six | index($k)) != null)))
 ' "$cacheDir/state.json" > "$cacheDir/state.json.tmp" && mv "$cacheDir/state.json.tmp" "$cacheDir/state.json"
 
@@ -172,12 +176,22 @@ echo "$outA" | jq -e '.summary.red == 6 and .summary.degraded == 0 and .summary.
   || fail "case a: expected summary {red:6,degraded:0,green:0,na:0} (got: $(echo "$outA" | jq -c '.summary'))"
 echo "ok: case a — status --json --items <the-six> reports exactly those six, all red, summary.red==6"
 
+cp "$cacheDir/state.json" "$work/state-luna.json"
+jq --arg key "$targetKey" '.targets[$key].profile = "core"' "$work/state-luna.json" > "$cacheDir/state.json"
+outCore=$(HIMMEL_DOCTOR_QMD_CURL="$work/no-such-curl" run_status_full)
+assert_items_severity "$outCore" "starter install without qmd" "qmd-binary:n/a" "qmd-daemon:n/a" # t13b-ok: asserts manifest row severities, starts nothing
+outCoreBun=$(run_status_full "$bunStub")
+assert_items_severity "$outCoreBun" "starter install with bun and a failed qmd setup" "qmd-binary:red" "qmd-daemon:degraded" # t13b-ok: asserts manifest row severities, starts nothing
+cp "$work/state-luna.json" "$cacheDir/state.json"
+rm -f "$work/state-luna.json"
+echo "ok: case a (core) — a starter install without qmd reads qmd-binary and qmd-daemon n/a, not red or degraded" # t13b-ok: prints manifest row ids, starts nothing
+
 manifestCount=$(jq '.items | length' "$manifest_path")
 outAFull=$(run_status_full)
 echo "$outAFull" | jq -e --argjson n "$manifestCount" \
-  '(.items | length) == $n and .summary.red == 10 and .summary.degraded == 1 and .summary.green == 0 and .summary.na == ($n - 11)' >/dev/null \
-  || fail "case a (bonus): expected the full $manifestCount-item run to read {red:10, degraded:1, green:0, na:$((manifestCount - 11))} - the six golden reds PLUS the 4 red/1 degraded/3 n/a of the 8 items the recorded install-profile additively covers (got: $(echo "$outAFull" | jq -c '.summary'))"
-echo "ok: case a (bonus) - a --items-less run against the same state confirms six golden reds PLUS the additive overlay's 8 recorded-profile-covered items (4 red, 1 degraded, 3 n/a, 0 green), against the whole manifest"
+  '(.items | length) == $n and .summary.red == 10 and .summary.degraded == 2 and .summary.green == 0 and .summary.na == ($n - 12)' >/dev/null \
+  || fail "case a (bonus): expected the full $manifestCount-item run to read {red:10, degraded:2, green:0, na:$((manifestCount - 12))} - the six golden reds PLUS the 4 red/2 degraded/3 n/a of the 9 items the recorded install-profile additively covers (got: $(echo "$outAFull" | jq -c '.summary'))"
+echo "ok: case a (bonus) - a --items-less run against the same state confirms six golden reds PLUS the additive overlay's 9 recorded-profile-covered items (4 red, 2 degraded, 3 n/a, 0 green), against the whole manifest"
 
 out1=$(run_status "$qmdMinStub" "")
 assert_items_severity "$out1" "flip qmd-binary" \
