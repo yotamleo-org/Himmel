@@ -32,6 +32,7 @@ STUB
 cat > "$WORK/ast-stub.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "ast $*" >> "$DEMO_CASE/graph.runs"
+[ -z "${PMR_CHANGED_PATHS:-}" ] || cp "$PMR_CHANGED_PATHS" "$DEMO_CASE/graph.handed"
 [ "$(cat "$DEMO_CASE/ast.mode")" != fail ] || exit 5
 exit 0
 STUB
@@ -80,19 +81,21 @@ MAIN=$(g -C "$C/primary" rev-parse HEAD)
 first=never
 for t in 1060 1120 1180 1240 1300 1360 1420 1480 1540 1600 1660; do
     tick "$RUNNER" $((BASE + t))
-    if [ "$first" = never ] && [ "$(nruns qmd)" -gt 0 ]; then first=$((t - 1040)); fi
+    if [ "$first" = never ] && [ "$(nruns qmd)" -gt 0 ] && [ "$(nruns graph)" -gt 0 ]; then first=$((t - 1040)); fi
 done
 within=no
 [ "$first" != never ] && [ "$first" -le 180 ] && within=yes
-check "first run within 180 s of the last merge" yes "$within" "$first s"
+check "both halves ran within 180 s of the last merge" yes "$within" "$first s"
 check "one coalesced qmd run" 1 "$(nruns qmd)" "$(nruns qmd) runs"
 check "one coalesced graph run" 1 "$(nruns graph)" "$(nruns graph) runs"
 check "qmd_head_sha equals main" "${MAIN:0:12}" "$(short "$C/state/qmd_head_sha")" "main ${MAIN:0:12}, file $(short "$C/state/qmd_head_sha")"
 check "graphify_head_sha equals main" "${MAIN:0:12}" "$(short "$C/state/graphify_head_sha")" "main ${MAIN:0:12}, file $(short "$C/state/graphify_head_sha")"
-handed=none
-[ ! -f "$C/qmd.handed" ] || handed=$(cat "$C/qmd.handed")
-printf 'changed paths handed to the qmd run:\n%s\n' "$handed"
-check "exactly the five added paths handed over" "$(printf 'A\tdocs/m%s.md\n' 1000 1010 1020 1030 1040)" "$handed" "see the list above"
+for half in qmd graph; do
+    handed=none
+    [ ! -f "$C/$half.handed" ] || handed=$(cat "$C/$half.handed")
+    printf 'changed paths handed to the %s run:\n%s\n' "$half" "$handed"
+    check "exactly the five added paths handed to the $half run" "$(printf 'A\tdocs/m%s.md\n' 1000 1010 1020 1030 1040)" "$handed" "see the list above"
+done
 
 echo "== a failing graph half"
 new_case failing
