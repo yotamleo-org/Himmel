@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: on a guard-change head with pair_scope set, the reviewer gate holds and the marker clear refuses with one reviewer family, and both pass with two non-author families.
-# not-shown: the critic panel that writes the ledger rows (the rows here are written by the driver), a live pull request (gh is a stand-in, the sandbox has no network), CodeRabbit, the degraded and refused scopes, and the two full gate suites
+# not-shown: the critic panel that writes the ledger rows (the rows here are written by the driver), a live pull request (gh is a stand-in, the sandbox has no network), the policy loader (a stand-in in the fixture sets the review-family cutover date), CodeRabbit, the degraded and refused scopes, and the two full gate suites
 set -u
 
 root="$PWD"
@@ -14,9 +14,8 @@ unset HIMMEL_REPO CRITICS_JSON CRITICS_BASE_JSON CRITICS_LOCAL_JSON HIMMELCTL_CA
 unset CR_LEDGER CR_MERGE_GATE_OK CR_PROFILE CR_IMPL_FAMILY_SINCE CR_REQUIRE_CROSS_MODEL CR_FLOOR_FALLBACK ARMAUTOMERGE
 export HOME="$w/home" HIMMEL_POLICY_FOLLOWS_HOME=1 GH_READ_ENV_ROOT="$w/home" GH_READ_QUIET=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
-mkdir -p "$HOME/.himmel" "$HOME/.config/himmel" "$w/bin"
+mkdir -p "$HOME/.config/himmel" "$w/bin"
 printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
-printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"2020-01-01"}}\n' > "$HOME/.himmel/config.json"
 
 cat > "$w/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -34,6 +33,7 @@ mkdir -p "$r/scripts/hooks" "$r/scripts/ci"
 for d in cr lib guardrails lint; do
     cp -R "$root/scripts/$d" "$r/scripts/" || { echo "setup: cannot copy scripts/$d"; exit 2; }
 done
+printf '\nload_policy() { export CR_IMPL_FAMILY_SINCE=2020-01-01; }\n' >> "$r/scripts/lib/load-dotenv.sh"
 cp "$root/scripts/ci/ci-trust-paths.txt" "$r/scripts/ci/" || { echo "setup: no trust path list"; exit 2; }
 printf '%s\n' '{"pair_scope":"blast","panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","route_provider":"openai-codex","mode":"hard","required":true}],"standby":[{"slug":"gemini-api","model":"gemini-4-neon","provider":"gemini-api","route_provider":"gemini-api","max_budget_usd":1,"origin_nwo":"o/r","standby_reserve_usd":25,"roles":["standby","pair"]}]}' > "$r/scripts/cr/critics.json"
 printf 'guard_one() { return 0; }\n' > "$r/scripts/hooks/guard.sh"
