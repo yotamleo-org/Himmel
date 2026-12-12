@@ -159,6 +159,19 @@ while [ "$#" -gt 0 ]; do
 done
 if [ -z "$DOC" ] || [ -z "$FLEET" ] || [ -z "$MSG" ]; then usage; fi
 
+launch_station() {
+    local log="$1" scope=()
+    shift
+    if command -v setsid >/dev/null 2>&1; then
+        if ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 5} systemd-run --user --scope --quiet --collect true >/dev/null 2>&1 </dev/null; then
+            scope=(systemd-run --user --scope --quiet --collect --slice=app.slice --)
+        fi
+        setsid ${scope[@]+"${scope[@]}"} "${STATION[@]}" "$@" >>"$log" 2>&1 </dev/null &
+    else
+        "${STATION[@]}" "$@" >>"$log" 2>&1 </dev/null &
+    fi
+}
+
 heal_station() {
     [ -z "${station_started:-}" ] || return 0
     local st="${LE_STATION_STATE:-${SS_STATE:-$HOME/.himmel/state/station-sync.state}}" cur hlog
@@ -167,11 +180,7 @@ heal_station() {
     case "$cur" in BEHIND:pending|BEHIND:) return 0 ;; BEHIND:*) ;; *) return 0 ;; esac
     hlog="${LE_STATION_LOG:-$HOME/.himmel/state/station-sync.out}"
     mkdir -p "$(dirname "$hlog")" || return 0
-    if command -v setsid >/dev/null 2>&1; then
-        setsid "${STATION[@]}" --heal --bucket "${DOC%/*}" --chief "$(basename "$DOC" .md)" >>"$hlog" 2>&1 </dev/null &
-    else
-        "${STATION[@]}" --heal --bucket "${DOC%/*}" --chief "$(basename "$DOC" .md)" >>"$hlog" 2>&1 </dev/null &
-    fi
+    launch_station "$hlog" --heal --bucket "${DOC%/*}" --chief "$(basename "$DOC" .md)"
     return 0
 }
 trap heal_station EXIT
@@ -423,11 +432,7 @@ if [ -n "$pr" ]; then
     station_started=1
     slog="${LE_STATION_LOG:-$HOME/.himmel/state/station-sync.out}"
     mkdir -p "$(dirname "$slog")" 2>/dev/null || true
-    if command -v setsid >/dev/null 2>&1; then
-        setsid "${STATION[@]}" --pr "$pr" >>"$slog" 2>&1 </dev/null &
-    else
-        "${STATION[@]}" --pr "$pr" >>"$slog" 2>&1 </dev/null &
-    fi
+    launch_station "$slog" --pr "$pr"
     station=" station=pending log=$slog"
 fi
 live=""
