@@ -102,7 +102,7 @@ else
   out="$(while IFS=$'\t' read -r id ver; do
     [ -n "$id" ] || continue
     case "$id" in
-      claude-*|gpt-*)
+      (claude-*|gpt-*)
         parsed="$(printf '%s\n' "$id" | current_models_versions | awk -F '\t' 'NR == 1 { print $3, $4 }')"
         if [ "$ver" = "null" ]; then
           if [ -n "$parsed" ]; then
@@ -115,28 +115,28 @@ else
           continue
         fi
         vmaj="${ver%%.*}"
-        case "$ver" in *.*) vmin="${ver#*.}" ;; *) vmin=0 ;; esac
+        case "$ver" in (*.*) vmin="${ver#*.}" ;; (*) vmin=0 ;; esac
         read -r pmaj pmin <<< "$parsed"
         if [ "$((10#$pmaj))" -ne "$((10#$vmaj))" ] || [ "$((10#$pmin))" -ne "$((10#$vmin))" ]; then
           printf '%s: id version %s.%s disagrees with version field %s\n' "$id" "$pmaj" "$pmin" "$ver"
         fi ;;
-      gemini-*)
+      (gemini-*)
         gver="${id#gemini-}"
         gver="${gver%%-*}"
         case "$gver" in
-          [0-9]*)
+          ([0-9]*)
             if [ "$ver" = "null" ]; then
               printf '%s: versioned id has null version field\n' "$id"
               continue
             fi
             vmaj="${ver%%.*}"
-            case "$ver" in *.*) vmin="${ver#*.}" ;; *) vmin=0 ;; esac
+            case "$ver" in (*.*) vmin="${ver#*.}" ;; (*) vmin=0 ;; esac
             gmaj="${gver%%.*}"
-            case "$gver" in *.*) gmin="${gver#*.}" ;; *) gmin=0 ;; esac
+            case "$gver" in (*.*) gmin="${gver#*.}" ;; (*) gmin=0 ;; esac
             if [ "$((10#$gmaj))" -ne "$((10#$vmaj))" ] || [ "$((10#$gmin))" -ne "$((10#$vmin))" ]; then
               printf '%s: id version %s.%s disagrees with version field %s\n' "$id" "$gmaj" "$gmin" "$ver"
             fi ;;
-          *)
+          (*)
             if [ "$ver" != "null" ]; then
               printf '%s: non-versioned id disagrees with version field %s\n' "$id" "$ver"
             fi ;;

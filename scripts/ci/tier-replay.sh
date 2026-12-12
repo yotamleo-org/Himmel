@@ -89,7 +89,7 @@ if [ "$mode_catches" -eq 1 ]; then
       pids=()
     fi
   done < "$tmp/jobs.tsv"
-  for pid in "${pids[@]}"; do wait "$pid" || { echo "tier-replay: impacted-suites.sh worker failed" >&2; exit 2; }; done
+  for pid in ${pids[@]+"${pids[@]}"}; do wait "$pid" || { echo "tier-replay: impacted-suites.sh worker failed" >&2; exit 2; }; done
   misses=0
   n_shard=0
   n_gated=0

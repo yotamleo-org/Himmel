@@ -142,9 +142,9 @@ for impl in bash cjs py; do
     got="$(
         export HOME="$home" CLAUDE_GLM_CONFIG_DIR="$home/.config/claude-glm"
         case "$impl" in
-            bash) with_deadline bash -c '. "$1" && _guard_phi_dirs' _ "$LIB" ;;
-            cjs) with_deadline "$NODE" -e 'console.log(require(process.argv[1]).phiDirs(process.env).join("\n"))' "$CJS" ;;
-            py) with_deadline "$PYTHON" -I -B -c 'import importlib.util, os, sys
+            (bash) with_deadline bash -c '. "$1" && _guard_phi_dirs' _ "$LIB" ;;
+            (cjs) with_deadline "$NODE" -e 'console.log(require(process.argv[1]).phiDirs(process.env).join("\n"))' "$CJS" ;;
+            (py) with_deadline "$PYTHON" -I -B -c 'import importlib.util, os, sys
 s = importlib.util.spec_from_file_location("m", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
 print("\n".join(m.phi_dirs(os.environ)))' "$PYMOD" ;;
         esac 2>"$WS/err"
