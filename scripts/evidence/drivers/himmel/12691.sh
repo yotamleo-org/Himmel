@@ -2,6 +2,7 @@
 # evidence: judge-call.sh and claude-api.sh refuse a retired Anthropic model id with exit 2, name the current Opus model from the supported-model list, and make no call.
 # not-shown: a live call on the current model (needs a paid account and a network), and the Gemini and OpenAI judge paths
 # not-shown: macOS
+# billed-exempt: both launchers run against a stub client in a scratch dir; no model call is made
 set -u
 
 if [ ! -f scripts/api-lane/judge-call.sh ] || [ ! -f scripts/lib/supported-models.sh ]; then
