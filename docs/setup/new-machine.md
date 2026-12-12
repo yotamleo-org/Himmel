@@ -443,8 +443,11 @@ You should see `state = running` in the first output. In the second, the `bridge
 green and says the LaunchAgent is loaded.
 
 **Known issue.** On a Mac, the `bridge-health` row can show red while the bridge is running.
-If `launchctl print` says `state = running`, the service is up. Send your bot a message to check
-that it answers.
+If `launchctl print` says `state = running`, the service is up, but that does not prove the bridge
+works. Read the text of the red row first. If it names the token (`getMe`), `access.json` or a
+`poller-count` other than 1, fix that cause: a revoked token, a missing file or a second poller
+all break the bridge while the service stays up. If it names none of these, send your bot a
+message to check that it answers.
 
 **To stop the bridge**, remove the service, then delete its file so it does not come back at the
 next login:
