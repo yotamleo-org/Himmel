@@ -13,18 +13,18 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12704.XXXXXX")" || { echo "setup: no scratch dire
 live=""
 trap '[ -z "$live" ] || kill "$live" 2>/dev/null; rm -rf "$w"' EXIT
 
-real_find="$(command -v find)"
-real_realpath="$(command -v realpath)"
+fd_bin="$(command -v find)"
+rp_bin="$(command -v realpath)"
 mkdir -p "$w/shim" "$w/bucket/consoles" "$w/claude/projects/-demo" "$w/home"
 cat > "$w/shim/find" <<EOF
 #!/usr/bin/env bash
 for a in "\$@"; do [ "\$a" != -printf ] || { echo "find: -printf: unknown primary or operator" >&2; exit 1; }; done
-exec "$real_find" "\$@"
+exec "$fd_bin" "\$@"
 EOF
 cat > "$w/shim/realpath" <<EOF
 #!/usr/bin/env bash
 [ "\${1:-}" != -m ] || { echo "realpath: illegal option -- m" >&2; exit 1; }
-exec "$real_realpath" "\$@"
+exec "$rp_bin" "\$@"
 EOF
 chmod +x "$w/shim/find" "$w/shim/realpath"
 export HOME="$w/home" PATH="$w/shim:$PATH"
@@ -32,7 +32,7 @@ bad=""
 
 name=DEMO-1-N1-w-2026-11-25
 wdoc="$w/bucket/$name.md"
-chief="$w/bucket/DEMO-chief-2026-11-25.md"
+chief="$w/bucket/chief.md"
 printf '# worker\n\n## Results\n' > "$wdoc"
 touch -d '3 hours ago' "$wdoc"
 printf '# chief\n\n## Results\n' > "$chief"
