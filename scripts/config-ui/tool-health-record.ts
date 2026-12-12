@@ -4,7 +4,7 @@
 // The day defaults to yesterday (UTC); a day that has not finished is refused, because the record of a day is final.
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
-import { buildRecord } from "../eval/worker-digest/tool-health-record.mjs";
+import { buildRecord, telemetryCovers } from "../eval/worker-digest/tool-health-record.mjs";
 import { eligibleFromInventory, readToolInventory } from "./tool-inventory";
 import { readToolHealth } from "./health-sources";
 import { stationRoot } from "./server";
@@ -22,7 +22,7 @@ const repo = env.HIMMEL_REPO || stationRoot(dirname(import.meta.dir));
 const scanEnv = { ...env, HIMMEL_REPO: repo };
 const rollup = readToolHealth(env, new URLSearchParams({ since: day }), Date.parse(`${day}T23:59:59.999Z`), { eligible: eligibleFromInventory(readToolInventory(scanEnv, now)), repoRoot: repo });
 const body = buildRecord(rollup, { day });
-if (!body) { console.log(`tool-health-record: no session ran on ${day}; nothing recorded`); process.exit(0); }
+if (!body) { console.log(telemetryCovers(rollup, day) ? `tool-health-record: no session ran on ${day}; nothing recorded` : `tool-health-record: telemetry has not ingested past ${day}; nothing recorded, run again later`); process.exit(0); }
 if (args.includes("--dry-run")) { console.log(JSON.stringify(body)); process.exit(0); }
 
 const writer = join(dirname(import.meta.dir), "eval", "worker-digest", "tool_health_record.py");
