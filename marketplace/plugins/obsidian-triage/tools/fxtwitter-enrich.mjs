@@ -826,10 +826,12 @@ export async function followClip(clipPath, vault, apply, opts = {}) {
         section: null, resetTriage: false, statusGlyph: "v", statusMsg: "flagged",
       });
     };
+    const wrote = readFileSync(clipPath, "utf-8");
     let fw = await flagOnce();
-    if (fw.glyph === "~") fw = await flagOnce();
+    for (let i = 0; i < 2 && fw.glyph === "~"; i++) fw = await flagOnce();
     if (fw.glyph === "~") return { kind: "write-failed", chars: 0, message: `${rel} -- injection flag-write refused (${fw.message}); clip NOT reverted and NOT flagged, review it by hand` };
     if (fw.glyph !== "v") {
+      if (readFileSync(clipPath, "utf-8") !== wrote) return { kind: "write-failed", chars: 0, message: `${rel} -- injection flag-write failed (${fw.message}); the clip was edited meanwhile, NOT reverted and NOT flagged, review it by hand` };
       writeFileSync(clipPath, text, { encoding: "utf-8" });
       return { kind: "write-failed", chars: 0, message: `${rel} -- injection flag-write failed (${fw.message}); reverted` };
     }
