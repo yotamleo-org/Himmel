@@ -208,7 +208,7 @@ run_harness() {
         FAKEBIN="$FAKEBIN" TEST_EVENTS="$EVENTS" TEST_VEXEC_LOG="$VEXECLOG" HOME="$TMP/home-$CASE" TMPDIR="$TMP/scratch" \
             HIMMEL_VERIFY_VBOX="$TMP/vbox-stub.sh" HIMMEL_VERIFY_LEASE="$TMP/lease-stub.sh" VBOXMANAGE_PATH=/bin/false \
             HIMMEL_VM_AR_LOCK_DIR="$TMP" HIMMEL_CGROUP_STATE_DIR='' PATH="$HOSTBIN:$PATH" \
-            bash -c '. "$1"; . "$2"; shift 2; rehearse_main "$@"' _ "$HARNESS" "$TMP/stubs.sh" "$@" 2>&1
+            bash -c '. "$1"; . "$2"; shift 2; rehearse_main "$@"' _ "$HARNESS" "$TMP/stubs.sh" "$@" 2>&1 # read-sink-ok: sources the harness under test and the stubs this suite wrote
     )"
     RC=$?
 }
