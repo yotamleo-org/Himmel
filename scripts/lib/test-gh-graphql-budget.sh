@@ -3,35 +3,6 @@
 # Tests for scripts/lib/gh-graphql-budget.sh and its check-ci.sh wiring
 # (CI watchers exhausted the GitHub GraphQL budget fleet-wide).
 #
-# Hermetic: `gh` is a PATH stub that records every call (fake-clock stamp +
-# GraphQL points it would cost) and fakes the X-Ratelimit-* headers of a real
-# `gh api -i graphql` call. Never talks to GitHub.
-#
-# The wall clock is FAKE: check-ci.sh's every wait goes through
-# CHECK_CI_SLEEP_CMD, and the seam here is an exported bash FUNCTION that
-# advances $SECONDS inside check-ci's own shell, so a simulated hour costs
-# milliseconds and the throttle is proven at its SHIPPED DEFAULTS (no
-# CHECK_CI_POLL_INTERVAL / CHECK_CI_WATCH_INTERVAL / CHECK_CI_PROBE_INTERVAL
-# override anywhere in the rate case).
-#
-# Real-API measurement this suite encodes (PR 859, 7 pending checks,
-# GH_DEBUG=api, 2026-09-19): one `gh pr checks` resolve = 3 GraphQL POSTs, each
-# poll/probe = +1 status query; `gh pr checks --json` = 4 POSTs; the OLD loop
-# probed every 10 s and `gh pr checks --watch` polled every 10 s, so ~30
-# POSTs/minute per watcher. The budget for the new path is <= 1/4 of that.
-#
-# Cases:
-#   1.  steady-state rate at defaults: <= 7.5 GraphQL calls / simulated minute
-#   2.  exhausted budget at start, reset inside --max-wait: sleeps until the
-#       reset (+ jitter, same seam), then the run finishes green rc 0
-#   3.  exhausted budget, reset beyond --max-wait: rc 2, says so, never starts
-#       a watch
-#   4.  mid-watch "rate limit exceeded" from gh: waits for the reset, retries
-#       the round, rc 0 (not exit 2)
-#   5.  rate limit on the grace probe: waits, retries, rc 0
-#   6.  review-thread query fails while the budget is exhausted: waits, retries
-#   7.  helper unit cases (floor edge, unparsable headers, opt-out, jitter
-#       range, jitter clamped to the bound, no waits when budget is healthy)
 set -uo pipefail
 
 export CHECK_CI_CACHE=0

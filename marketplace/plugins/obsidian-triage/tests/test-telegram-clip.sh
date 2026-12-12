@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# Tests for telegram-clip.mjs + lib/telegram-clip.mjs.
-#
-# Scope (no live telegram — end-to-end is LUNA calibration):
-#   1. scripts parse (node --check)
-#   2. usage / arg-error exit codes (msg-id, text, sender, -h)
-#   3. pure lib: classifyMessage / firstUrl / slugify / clipFilename / deriveTitle
-#   4. buildClip frontmatter shape (type, provenance, no harvested_at, source)
-#   5. CLI write: dry-run no-write, real write, idempotent re-run skip
-#   6. vault validation: missing .obsidian → rc2; missing sender → rc2
-#
-# Cross-platform: bash on Linux/macOS/Git-Bash. Uses node (not bun) for CI.
+# Tests for telegram-clip.mjs + lib/telegram-clip.mjs (no live telegram).
 
 set -u -o pipefail
 
