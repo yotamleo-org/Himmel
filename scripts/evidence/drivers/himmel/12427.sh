@@ -71,7 +71,9 @@ echo "== 1b. judge-go on that stopped branch with a signed T3 GO carrying a repe
 . "$src/scripts/lib/himmel-tmp.sh" || fail "setup: himmel-tmp.sh"
 jroot="$(himmel_judge_scratch_root)" || fail "setup: judge scratch root"
 { mkdir -p "$jroot" && chmod 700 "$jroot"; } || fail "setup: judge scratch dir"
-jev="$(mktemp -d "$jroot/ev-12427.XXXXXX")" || fail "setup: judge evidence dir" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+# shellcheck disable=SC1091
+. "$src/scripts/lib/prim.sh" || fail "setup: prim.sh"
+jev="$(TMPDIR="$jroot" tmpdir)" || fail "setup: judge evidence dir"
 trap 'rm -rf "$w" "$jev"' EXIT
 mkdir -p "$w/handover" "$w/fh/.config/himmel"
 printf '%064d\n' 1 > "$w/fh/.config/himmel/go-hmac.key"
