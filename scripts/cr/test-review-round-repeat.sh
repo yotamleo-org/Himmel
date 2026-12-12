@@ -410,8 +410,7 @@ resession() {
     qid="$1"; name="${f##*/}"; name="${name%.md}"
     scope="${f#"$tmp/hroot"/}"; scope="${scope%/verdicts/*}"
     sed "s|^writer-session: .*|writer-session: $2|" "$f" | sed '$d' > "$tmp/resigned"
-    # shellcheck disable=SC1091
-    mac="$(. "$fx/scripts/lib/go-gate.sh" && go_verdict_mac "$scope" "$qid" "$name" < "$tmp/resigned")" || { fail "$1: re-sign"; return 1; }
+    mac="$(bash -c '. "$1" && go_verdict_mac "$2" "$3" "$4"' _ "$fx/scripts/lib/go-gate.sh" "$scope" "$qid" "$name" < "$tmp/resigned")" || { fail "$1: re-sign"; return 1; }
     { cat "$tmp/resigned"; printf 'mac: %s\n' "$mac"; } > "$f"
 }
 
