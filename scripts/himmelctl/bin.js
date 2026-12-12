@@ -139,8 +139,10 @@ commands:
   status                  read-only severity diff of installed vs desired items;
                           run from the adopted project's root for project scope,
                           or from the himmel checkout for user scope
-  projects [--json]       list the projects himmel was given (adopted at project
-                          scope): path, items wired, adoption time
+  projects [--json] [--guard]
+                          list the projects himmel was given (adopted at project
+                          scope): path, items wired and their state, adoption
+                          time; --guard adds launch-guard's verdict
   projects remove <path>  operator-only: unwire a given project's station items,
                           strip its local files, drop it from the list
   ensure                  converge this target toward its desired manifest state:
@@ -331,7 +333,7 @@ const ALLOWED_OPTIONS = {
   status: ['items', 'json'],
   report: ['items', 'json', 'deep'],
   ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'dryRun'],
-  projects: ['json'],
+  projects: ['json', 'guard'],
   ensure: ['items', 'profile', 'yes', 'dryRun', 'prune', 'noNetwork', 'writeTracked'],
   scope: ['yes', 'dryRun'],
   bridge: ['dryRun'],
@@ -397,6 +399,7 @@ function parseArgs(argv) {
     yes: false,
     scopeVerb: null,
     projectsVerb: null,
+    guard: false,
     projectsPath: null,
     trustVerb: null,
     bypassVerb: null,
@@ -671,6 +674,9 @@ function parseArgs(argv) {
         }
         break;
       }
+      case '--guard':
+        args.guard = true;
+        break;
       case '--json':
         args.json = true;
         break;
@@ -3813,6 +3819,8 @@ async function cmdStatus(args) {
   const report = statusReportLib.statusReport({
     manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items,
   });
+  const here = path.resolve(process.cwd());
+  report.givenScope = stateLib.listTargets({ forDir: here }).length > 0;
 
   if (args.json) {
     process.stdout.write(JSON.stringify(report) + '\n');
@@ -3825,6 +3833,7 @@ async function cmdStatus(args) {
     return byGroup !== 0 ? byGroup : (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });
   for (const r of printed) console.log(`${r.severity}  ${r.id}  ${r.detail}`);
+  if (!report.givenScope) console.log(`not a given scope: ${here}`);
   const notSetUp = report.items.filter((r) => r.desired === true && r.severity === 'n/a').length;
   console.log(`${report.summary.red} red, ${report.summary.degraded} degraded, ${report.summary.green} green, ${report.summary.na} n/a${notSetUp > 0 ? ` (${notSetUp} of them desired but not set up: see the n/a rows above)` : ''}`);
   printOrphanedBundleInfo();
@@ -4045,7 +4054,13 @@ function cmdProjectsRemove(args) {
 
 function cmdProjects(args) {
   if (args.projectsVerb === 'remove') return cmdProjectsRemove(args);
-  const rows = stateLib.listTargets();
+  const manifest = loadManifest();
+  const answers = fs.existsSync(cachePath()) ? loadProfile(cachePath()) : {};
+  const rows = stateLib.listTargets().map((r) => {
+    const out = { ...r, rows: statusReportLib.projectRows({ manifest, projectPath: r.path, itemIds: r.items, answers }) };
+    if (args.guard) out.guard = statusReportLib.launchGuardVerdict(r.path);
+    return out;
+  });
   if (args.json) {
     process.stdout.write(JSON.stringify({ projects: rows }, null, 2) + '\n');
     return 0;
@@ -4057,6 +4072,8 @@ function cmdProjects(args) {
   for (const r of rows) {
     console.log(`${r.path}${r.nwo ? `  (${r.nwo})` : ''}`);
     console.log(`  items: ${r.items.join(', ') || '-'}${r.adoptedAt ? `  adopted ${r.adoptedAt}` : ''}`);
+    for (const i of r.rows) console.log(`    ${i.id}  ${i.actual}  ${i.detail}`);
+    if (r.guard) console.log(`  guard: ${r.guard}`);
   }
   return 0;
 }

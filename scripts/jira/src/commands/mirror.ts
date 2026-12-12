@@ -227,6 +227,7 @@ export async function runMirror(opts: MirrorOptions, req: Req): Promise<MirrorRe
   const now = opts.now ?? (() => new Date());
   const warn = opts.warn ?? ((m: string) => process.stderr.write(`jira mirror: ${m}\n`));
   const startedAt = now();
+  const finishedAt = (): string => new Date(now().getTime() + 1).toISOString();
 
   const state = mirrorState(root, project);
   if (opts.incrementalOnly) {
@@ -242,7 +243,8 @@ export async function runMirror(opts: MirrorOptions, req: Req): Promise<MirrorRe
   }
   mkdirSync(root, { recursive: true });
 
-  const lastSync = (!opts.full || opts.incrementalOnly) && state.next === 'incremental' ? state.lastSync : null;
+  const lastSync =
+    (!opts.full || opts.incrementalOnly) && state.next === 'incremental' ? (readCursor(root)?.querySince ?? state.lastSync) : null;
   const mode = lastSync ? 'incremental' : 'full';
   let jql = `project = ${project} ORDER BY key ASC`;
   if (lastSync) {
@@ -353,13 +355,13 @@ export async function runMirror(opts: MirrorOptions, req: Req): Promise<MirrorRe
     warn(`mirror not verified complete (${res.deleteSkipped ?? `holds ${res.mirrorCount}, Jira counts ${res.jiraTotal}`}); next sync runs ${repair === 'full' ? 'full' : 'an incremental repair'}`);
     writeFileAtomic(
       join(root, CURSOR_FILE),
-      JSON.stringify({ lastSync: startedAt.toISOString(), total: res.mirrorCount, project, complete: false, repair }) + '\n',
+      JSON.stringify({ lastSync: finishedAt(), querySince: startedAt.toISOString(), total: res.mirrorCount, project, complete: false, repair }) + '\n',
     );
     return res;
   }
   writeFileAtomic(
     join(root, CURSOR_FILE),
-    JSON.stringify({ lastSync: startedAt.toISOString(), total: res.mirrorCount, project }) + '\n',
+    JSON.stringify({ lastSync: finishedAt(), querySince: startedAt.toISOString(), total: res.mirrorCount, project }) + '\n',
   );
   return res;
 }

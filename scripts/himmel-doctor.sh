@@ -113,7 +113,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -5013,9 +5013,13 @@ check_c81_hook_layers() {
             printf '%s\t%s\t%s\n' "$l" "$e" "$s"
         done
     }
-    rows="$(_c81_rows user "$SETTINGS"; _c81_rows project "$REPO_ROOT/.claude/settings.json")"
-    if [ -r "$SETTINGS" ]; then
-        for name in $(jq -r '(.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key | split("@")[0]' "$SETTINGS" 2>/dev/null); do
+    local local_file="$REPO_ROOT/.claude/settings.local.json" enabled
+    rows="$(_c81_rows user "$SETTINGS"; _c81_rows project "$REPO_ROOT/.claude/settings.json"; _c81_rows local "$local_file")"
+    enabled="$(for f in "$SETTINGS" "$REPO_ROOT/.claude/settings.json" "$local_file"; do
+            if [ -r "$f" ]; then jq -c '.enabledPlugins | if type == "object" then . else {} end' "$f" 2>/dev/null; fi
+        done | jq -rs '(add // {}) | to_entries[] | select(.value == true) | .key | split("@")[0]' 2>/dev/null)"
+    if [ -n "$enabled" ]; then
+        for name in $enabled; do
             f=""
             for c in "$CLAUDE_DIR_R"/plugins/cache/*/"$name"/*/hooks/hooks.json; do [ -f "$c" ] && f="$c"; done
             [ -n "$f" ] || f="$REPO_ROOT/marketplace/plugins/$name/hooks/hooks.json"
@@ -5026,11 +5030,55 @@ $(_c81_rows "plugin:$name" "$f" | _c81_drop_quiet "${f%/hooks.json}")"
     dups="$(printf '%s\n' "$rows" | awk -F'\t' 'NF == 3 { k = $2 "\t" $3; if (!((k SUBSEP $1) in seen)) { seen[k SUBSEP $1] = 1; n[k]++; l[k] = (k in l ? l[k] "+" : "") $1 } }
         END { for (k in n) if (n[k] > 1) { split(k, p, "\t"); print p[2] " on " p[1] " (" l[k] ")" } }' | sort | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
     if [ -z "$dups" ]; then
-        emit OK C81-hook-layers "no hook script is wired from more than one layer (user settings, project settings, enabled plugins)"
+        emit OK C81-hook-layers "no hook script is wired from more than one layer (user, project and local settings, enabled plugins)"
         return 0
     fi
     emit WARN C81-hook-layers "hook script(s) wired from more than one layer, so they run twice per matching call: $dups" \
         "keep one owner per hook (docs/setup/install.md#hook-owner): drop the raw user entry with bash \"$REPO_ROOT/scripts/lib/unwire-pretooluse-hooks.sh\" \"$SETTINGS\"; for a plugin entry, disable the plugin"
+}
+
+check_c132_given_scopes() {
+    local id=C132-given-scopes node_bin out line sev msg remedy n_bad=0
+    command -v jq >/dev/null 2>&1 || { emit INFO "$id" "jq not on PATH -- given-scopes scan skipped"; return 0; }
+    node_bin="$(resolve_node 2>/dev/null)" || { emit INFO "$id" "no node -- given-scopes scan skipped"; return 0; }
+    [ -f "$REPO_ROOT/scripts/himmelctl/lib/candidates.js" ] || { emit INFO "$id" "this checkout has no candidates.js -- given-scopes scan skipped"; return 0; }
+    out="$("$node_bin" "$REPO_ROOT/scripts/himmelctl/lib/candidates.js" findings "$REPO_ROOT" "$PWD" 2>/dev/null)" \
+        || { emit WARN "$id" "the given-scopes scan failed" "run: node \"$REPO_ROOT/scripts/himmelctl/lib/candidates.js\" findings \"$REPO_ROOT\" \"$PWD\""; return 0; }
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        sev="$(printf '%s' "$line" | jq -r .sev)"
+        msg="$(printf '%s' "$line" | jq -r .msg)"
+        remedy="$(printf '%s' "$line" | jq -r .remedy)"
+        case "$sev" in FAIL|WARN) n_bad=$((n_bad+1)) ;; esac
+        emit "$sev" "$id" "$msg" "$remedy"
+    done <<<"$out"
+    [ "$n_bad" -gt 0 ] || emit OK "$id" "given scopes agree with what is on disk"
+}
+
+check_c133_user_residue() {
+    local id=C133-user-residue node_bin rows keys k
+    command -v jq >/dev/null 2>&1 || { emit INFO "$id" "jq not on PATH -- user residue scan skipped"; return 0; }
+    node_bin="$(resolve_node 2>/dev/null)" || { emit INFO "$id" "no node -- user residue scan skipped"; return 0; }
+    [ -r "$SETTINGS" ] || { emit OK "$id" "no user settings file"; return 0; }
+    # shellcheck disable=SC2016
+    rows="$("$node_bin" -e '
+        const { runUnwire } = require(process.argv[1]);
+        for (const r of runUnwire({ repoRoot: process.argv[2], userFile: process.argv[3] }, { list: true })) console.log(`${r.item}: ${r.kind} ${r.key}`);
+    ' "$REPO_ROOT/scripts/himmelctl/lib/install-engine.js" "$REPO_ROOT" "$SETTINGS" 2>/dev/null)" \
+        || { emit WARN "$id" "could not list himmel's entries in $SETTINGS"; return 0; }
+    keys="$(jq -r '(.env // {}) | keys[] | select(. == "ARMAUTOMERGE" or . == "CR_PROFILE" or . == "HIMMEL_INITIATIVE" or . == "HIMMEL_WHERE_ARE_WE")' "$SETTINGS" 2>/dev/null)"
+    if [ -n "$keys" ]; then
+        k="$(printf '%s' "$keys" | sed 's/^ARMAUTOMERGE$/ARMAUTOMERGE (live: merge-on-green reads it)/' | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+        emit INFO "$id" "operator-set keys in the user env, which himmel never moves: $k"
+    fi
+    if [ -z "$rows" ]; then
+        emit OK "$id" "no himmel entry in the user settings file"
+        return 0
+    fi
+    while IFS= read -r k; do
+        emit WARN "$id" "himmel entry at user scope: $k" \
+            "leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it"
+    done <<<"$rows"
 }
 
 check_c85_self_heartbeat() {
@@ -5991,6 +6039,8 @@ run_check C128 check_c128_agent_faults
 run_check C129 check_c129_state_health
 run_check C130 check_c130_component_freshness
 run_check C131 check_c131_state_ledger
+run_heavy C132 check_c132_given_scopes C132-given-scopes
+run_check C133 check_c133_user_residue
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
