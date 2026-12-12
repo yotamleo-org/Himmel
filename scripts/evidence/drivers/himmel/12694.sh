@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a clip-relevance job status file saying BANK-STALE makes himmel doctor print FAIL C133-luna-clip-relevance with the bank-refresh command, the same file with a fresh ok status gives OK, and a harvest job last successful 40h ago gives FAIL (RED control).
+# evidence: a clip-relevance job status file saying BANK-STALE makes himmel doctor print FAIL C135-luna-clip-relevance with the bank-refresh command, the same file with a fresh ok status gives OK, and a harvest job last successful 40h ago gives FAIL (RED control).
 # not-shown: the real cron runners (the status write inside a generated runner is covered by test-pipeline-cadence.sh and test-clip-relevance-cadence.sh), the enrichment SLA and QMD freshness checks against a real vault and index, and macOS
 set -u
 umask 077
@@ -31,19 +31,19 @@ doctor() {
 
 echo "== the weekly clip-relevance run was skipped with BANK-STALE (stale usage bank cache), 4 days ago"
 job clip-relevance "$(ago 96)" "$(ago 200)" 0 BANK-STALE skipped
-doctor C133
-grep -q "FAIL C133-luna-clip-relevance" "$w/out" || fail "doctor did not FAIL a BANK-STALE clip-relevance status"
+doctor C135
+grep -q "FAIL C135-luna-clip-relevance" "$w/out" || fail "doctor did not FAIL a BANK-STALE clip-relevance status"
 grep -q "BANK-STALE" "$w/out" || fail "the FAIL does not name BANK-STALE"
 grep -q "usage-cache-producer.sh" "$w/out" || fail "the FAIL does not print the bank-refresh command"
 
 echo "== after the bank cache is refreshed and the run succeeds"
 job clip-relevance "$(ago 1)" "$(ago 1)" 0 ok ""
-doctor C133
-grep -q "OK   C133-luna-clip-relevance" "$w/out" || fail "doctor did not report OK for a fresh ok status"
+doctor C135
+grep -q "OK   C135-luna-clip-relevance" "$w/out" || fail "doctor did not report OK for a fresh ok status"
 
 echo "== RED control: harvest last succeeded 40h ago must FAIL"
 job pipeline-harvest "$(ago 1)" "$(ago 40)" 0 skipped bank-at-threshold
 job pipeline-synthesize "$(ago 1)" "$(ago 1)" 0 ok ""
-doctor C132
-grep -q "FAIL C132-luna-job-heartbeats: pipeline-harvest" "$w/out" || fail "doctor did not FAIL a harvest last successful 40h ago"
+doctor C134
+grep -q "FAIL C134-luna-job-heartbeats: pipeline-harvest" "$w/out" || fail "doctor did not FAIL a harvest last successful 40h ago"
 echo "EVIDENCE-CLAIM holds"

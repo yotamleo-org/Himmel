@@ -271,7 +271,7 @@ Subcommands:
            A full disarm also removes the post-merge tick; --luna-only leaves it.
   post-merge graph|both|off
            Arm or remove ONLY the post-merge refresh tick (HIMMEL-PostMergeRefresh,
-           every 5 minutes) and its bare runner: it refreshes the code graph after a
+           every minute) and its bare runner: it refreshes the code graph after a
            merge (graph) and the himmel keyword index too (both). It adds no
            other row, and arm and arm --force leave it alone. The runner pins the
            arm-time PATH, runs from its own directory, moves its log aside once it
@@ -986,7 +986,7 @@ cmd_post_merge() {
     fi
     dirs=$(post_merge_path_dirs)
     q_runner=$(cron_escape "$CRON_RUNNER_POST_MERGE")
-    entry="*/5 * * * * $q_runner # $TASK_POST_MERGE"
+    entry="* * * * * $q_runner # $TASK_POST_MERGE"
     if [ "$DRY_RUN" -eq 1 ]; then
         echo "DRY graphmap-cadence: would write $CRON_RUNNER_POST_MERGE:"
         emit_post_merge_runner "$PM_MODE" "$dirs" "$bash_bin" | sed 's/^/    /'
@@ -1019,7 +1019,7 @@ cmd_post_merge() {
         observability_unregister_cadence post-merge-keyword ""
     fi
     cadence_prov_record "$TASK_POST_MERGE"
-    echo "graphmap-cadence: post-merge tick armed ($PM_MODE): every 5 minutes -> $CRON_RUNNER_POST_MERGE"
+    echo "graphmap-cadence: post-merge tick armed ($PM_MODE): every minute -> $CRON_RUNNER_POST_MERGE"
 }
 
 disarm_remove_runners() {
