@@ -30,24 +30,31 @@ while [ "$#" -gt 0 ]; do
         *) break ;;
     esac
 done
-b="$1"; c="$2"; s="$(printf '%s' "$3" | sed 's/\$\$/$/g')"
-r="$(printf '%s' "$5" | sed 's/\$\$/$/g')"
-a="$(printf '%s' "$6" | sed 's/\$\$/$/g')"
-set -- "$b" "$c" "$s" "$4" "$r" "$a" "$7"
+undouble() { printf '%s' "$1" | sed 's/[$][$]/$/g'; }
+count=$#
+while [ "$count" -gt 0 ]; do
+    arg="$1"
+    shift
+    set -- "$@" "$(undouble "$arg")"
+    count=$((count - 1))
+done
 env -u ONESHOT_ID setsid "$@" &
 exit 0
 SH
+cat >"$w/tick.sh" <<'TICK'
+#!/bin/bash
+exec timeout -k 1 2 bash -c 'exec bash "$1/scripts/state/observe.sh" --repo-dir "$2" --read-ok 1 --limit 200 --tick-elapsed 1 --mono0 "$3"' _ "$1" "$2" "$3"
+TICK
 chmod 700 "$w/db" "$w/db/spool" "$w/shim/systemd-run"
 printf '1 1\n' >"$w/db/active"
 chmod 600 "$w/db/active"
 
-# shellcheck disable=SC2016
 tick_shaped_observe() {
     rm -f "$w/ingest.done"
     local mono
     mono="$(cut -d' ' -f1 /proc/uptime)"
     env -u INVOCATION_ID ${1:+INVOCATION_ID="$1"} ${2:+ONESHOT_ID="$2"} PATH="$w/shim:$PATH" HOME="$w/home" HIMMEL_TMP_ROOT="$(dirname "$w")" HIMMEL_STATE_DB_DIR="$w/db" GH_REPO=o/n \
-        timeout -k 1 2 bash -c 'exec bash "$1/scripts/state/observe.sh" --repo-dir "$2" --read-ok 1 --limit 200 --tick-elapsed 1 --mono0 "$3"' _ "$w/tree" "$w" "$mono" </dev/null >/dev/null 2>&1
+        bash "$w/tick.sh" "$w/tree" "$w" "$mono" </dev/null >/dev/null 2>&1
 }
 teardown() {
     local p
