@@ -571,6 +571,12 @@ if [ "$cmd" = "api" ]; then
             exit 0 ;;
     esac
     case "$*" in
+        *"lastComments:comments(last:5)"*)
+            _sq=""; _sp=""
+            for _sa in "$@"; do [ "$_sp" = "--jq" ] && _sq="$_sa"; _sp="$_sa"; done
+            if [ "${GH_STUB_SILENT:-}" = fail ]; then echo "silent boom" >&2; exit 1; fi
+            if [ -n "${GH_STUB_SILENT:-}" ] && [ -f "$GH_STUB_SILENT" ]; then jq -r "$_sq" "$GH_STUB_SILENT"; else echo "0 false null"; fi
+            exit 0 ;;
         *"nodes{createdAt author{"*)
             _rq=""; _rp=""
             for _ra in "$@"; do [ "$_rp" = "--jq" ] && _rq="$_ra"; _rp="$_ra"; done
@@ -1001,7 +1007,7 @@ ALERT_FAIL_OVERRIDE=""
 ACCESS_OVERRIDE="$STUBDIR/access.json"
 MERGE_STATE_OVERRIDE=CLEAN; MERGE_HEAD_OVERRIDE=sha1
 BUDGET_PREFLIGHT_OVERRIDE=0; RL_PROBE_OVERRIDE=""; RL_ONCE_OVERRIDE=""; QUOTA_OVERRIDE=""; CORE_OVERRIDE=""
-HEAD_SHA_OVERRIDE=""; PRODUCERS_SEQ_OVERRIDE=""; RTHREADS_OVERRIDE=""
+HEAD_SHA_OVERRIDE=""; PRODUCERS_SEQ_OVERRIDE=""; RTHREADS_OVERRIDE=""; SILENT_OVERRIDE=""
 
 CHECK_CI_CASE_TIMEOUT="${CHECK_CI_CASE_TIMEOUT:-600}"
 case "$CHECK_CI_CASE_TIMEOUT" in
@@ -1059,6 +1065,7 @@ run() {
         GH_STUB_DECISION="$DECISION_OVERRIDE" \
         GH_STUB_THREADS="$THREADS_OVERRIDE" \
         GH_STUB_RTHREADS="$RTHREADS_OVERRIDE" \
+        GH_STUB_SILENT="$SILENT_OVERRIDE" \
         GH_STUB_FRESHNESS="$FRESHNESS_OVERRIDE" \
         GH_STUB_FILES="$FILES_OVERRIDE" \
         GH_STUB_MPR="$MPR_OVERRIDE" \
@@ -1115,7 +1122,7 @@ run() {
     KEEP_ALERT_STATE=0; ALERT_FAIL_OVERRIDE=""; ACCESS_OVERRIDE="$STUBDIR/access.json"
     MERGE_STATE_OVERRIDE=CLEAN; MERGE_HEAD_OVERRIDE=sha1
     BUDGET_PREFLIGHT_OVERRIDE=0; RL_PROBE_OVERRIDE=""; RL_ONCE_OVERRIDE=""; QUOTA_OVERRIDE=""; CORE_OVERRIDE=""
-    HEAD_SHA_OVERRIDE=""; PRODUCERS_SEQ_OVERRIDE=""; RTHREADS_OVERRIDE=""
+    HEAD_SHA_OVERRIDE=""; PRODUCERS_SEQ_OVERRIDE=""; RTHREADS_OVERRIDE=""; SILENT_OVERRIDE=""
 }
 
 run_in_repo() {
@@ -1288,6 +1295,50 @@ THREADS_OVERRIDE=paged
 run register-then-green
 assert_rc 3 "16 page-two unresolved rc 3"
 assert_err_has "1 unresolved review thread(s)" "16 page-two unresolved counted"
+
+silent_threads() {
+    local f="$STUBDIR/silent.json" nodes='[]' spec id path line logins
+    for spec in "$@"; do
+        IFS='|' read -r id path line logins <<<"$spec"
+        nodes=$(jq -c --arg id "$id" --arg path "$path" --argjson line "$line" --arg logins "$logins" \
+            '($logins | split(",") | map(if . == "-" then {author:null} elif endswith(":Bot") then {author:{__typename:"Bot",login:.[:-4]}} else {author:{login:.}} end)) as $c
+             | . + [{id:$id,isResolved:true,path:$path,line:$line,originalLine:$line,comments:{nodes:[$c[0]]},lastComments:{nodes:$c}}]' <<<"$nodes")
+    done
+    jq -n --argjson n "$nodes" '{data:{repository:{pullRequest:{reviewThreads:{pageInfo:{hasNextPage:false,endCursor:null},nodes:$n}}}}}' > "$f"
+    SILENT_OVERRIDE="$f"
+}
+silent_threads "PRRT_silent|src/a.sh|10|coderabbitai"
+run register-then-green
+assert_rc 9 "SR1 a resolved CodeRabbit thread with no reply is rc 9"
+assert_err_has "1 resolved CodeRabbit thread(s) on PR #42 have no reply" "SR1 message names the count"
+assert_err_has "src/a.sh:10 thread PRRT_silent" "SR1 names path, line and thread id"
+assert_verdict 9 "SR1 verdict line carries exit 9"
+silent_threads "PRRT_silent|src/a.sh|10|coderabbitai"
+run red --threads-only
+assert_rc 9 "SR2 threads-only refuses the same thread"
+silent_threads "PRRT_chatter|src/b.sh|20|coderabbitai,github-actions[bot]"
+run register-then-green
+assert_rc 9 "SR3 a bot-only reply is not a reply"
+silent_threads "PRRT_ghost|src/g.sh|70|coderabbitai,-"
+run register-then-green
+assert_rc 9 "SR3b a reply from a deleted account is not a reply"
+silent_threads "PRRT_app|src/h.sh|80|coderabbitai,some-app:Bot"
+run register-then-green
+assert_rc 9 "SR3c a typed-Bot reply whose login has no [bot] suffix is not a reply"
+silent_threads "PRRT_replied|src/c.sh|30|coderabbitai,dev" "PRRT_human|src/d.sh|40|dev"
+run register-then-green
+assert_rc 0 "SR4 control: a replied CodeRabbit thread and a human thread pass"
+SILENT_OVERRIDE=fail
+run register-then-green
+assert_rc 2 "SR5 an unreadable silent-thread query is rc 2, never a pass"
+assert_err_has "resolved-thread reply query failed" "SR5 query-failure message"
+silent_threads "PRRT_silent|src/a.sh|10|coderabbitai"
+run register-then-green --coderabbit-advisory
+assert_rc 0 "SR7 --coderabbit-advisory leaves a silent CodeRabbit thread non-blocking"
+THREADS_OVERRIDE=2
+silent_threads "PRRT_silent|src/a.sh|10|coderabbitai"
+run register-then-green
+assert_rc 3 "SR6 control: an unresolved thread keeps exit 3 ahead of the silent gate"
 
 run probe-error
 assert_rc 2 "17 probe error rc 2 (not 1)"
@@ -3313,5 +3364,5 @@ assert_rc 0 "CRT12e an honest escalation (raised sug, signed amend to imp, then 
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 333 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 333"; exit 1; fi
+if [ "$COUNT" -ne 342 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 342"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

@@ -231,7 +231,7 @@ success|shell-unit (ubuntu-latest)}" \
             --argjson rollup "${STUB_ROLLUP:-[]}" --argjson commits "${STUB_COMMITS:-[]}" \
             --arg merges "${STUB_MERGE_OIDS:-}" --argjson u "${STUB_UNRESOLVED:-0}" \
             --arg body "$(printf '%b' "${STUB_SUMMARY-}${STUB_BODY:-}${STUB_RED:-}")" --arg title "${STUB_PR_TITLE:-feat(x): [@@KP@@-100] thing}" \
-            --argjson fork "${STUB_FORK_JSON:-false}" --arg resolved "${STUB_RESOLVED_BY:-}" '
+            --argjson fork "${STUB_FORK_JSON:-false}" --argjson threads "${STUB_THREADS_JSON:-[]}" --arg resolved "${STUB_RESOLVED_BY:-}" '
             # author: STUB_AUTHOR (default yotamleo; app/<x> is a Bot), STUB_AUTHOR_TYPE, STUB_AUTHOR_ID; STUB_AUTHOR_EMPTY = a deleted account
             ((env.STUB_AUTHOR // "") | if . == "" then "yotamleo" else . end) as $a
             | (if (env.STUB_AUTHOR_EMPTY // "") != "" then null
@@ -239,11 +239,11 @@ success|shell-unit (ubuntu-latest)}" \
                else {__typename:((env.STUB_AUTHOR_TYPE // "") | if . == "" then "User" else . end),login:$a}
                     + (if (env.STUB_AUTHOR_ID // "") != "" then {id:env.STUB_AUTHOR_ID} else {} end) end) as $author
             # STUB_RESOLVED_BY: comma list, one resolved thread per entry, `null` = no resolver
-            | ($resolved | split(",") | map(select(length > 0)) | map({isResolved:true,resolvedBy:(if . == "null" then null else {login:.} end)})) as $res
+            | ($resolved | split(",") | map(select(length > 0)) | map({isResolved:true,resolvedBy:(if . == "null" then null else {login:.} end),comments:{nodes:[]},lastComments:{nodes:[]}})) as $res
             | {data:{repository:{p77:{number:77,headRefOid:$h,headRefName:env.STUB_PR_BRANCH,title:$title,mergeStateStatus:$m,reviewDecision:(if (env.STUB_OR_RD // "") == "" then null else env.STUB_OR_RD end),body:(if (env.STUB_BODY_NULL // "") != "" then null else $body end),
                 author:$author,isCrossRepository:$fork,
                 commits:{nodes:[$commits[] | . as $commit | {commit:(. + {oid:(.oid // $h),parents:{totalCount:(if (($merges|split("\n")) | index($commit.oid // "")) != null then 2 else 1 end)}})}],pageInfo:{hasNextPage:false,endCursor:null}},
-                reviewThreads:{nodes:([range($u)|{isResolved:false,resolvedBy:null}] + $res),pageInfo:{hasNextPage:false,endCursor:null}},
+                reviewThreads:{nodes:([range($u)|{isResolved:false,resolvedBy:null,comments:{nodes:[]},lastComments:{nodes:[]}}] + $res + $threads),pageInfo:{hasNextPage:false,endCursor:null}},
                 statusCheckRollup:(if (env.STUB_ROLLUP_NULL // "") != "" then null else {contexts:{nodes:[$rollup[] | . + {__typename:(if has("conclusion") then "CheckRun" else "StatusContext" end)} | if has("workflowName") then . + {checkSuite:{workflowRun:{workflow:{name:.workflowName}}}} else . end],pageInfo:{hasNextPage:false,endCursor:null}}} end)
             }}}}' ;;
     *"commits(first:100)"*)
@@ -496,7 +496,7 @@ run() {
         READY_CHECK_FAIL_LEDGER="${READY_CHECK_FAIL_LEDGER:-$tmp/ci-failures.jsonl}" \
         READY_CHECK_ANCHOR="${READY_CHECK_ANCHOR-$TP_ANCHOR}" \
         STUB_FORK_JSON="${STUB_FORK_JSON:-${STUB_FORK:-false}}" STUB_AUTHOR_ID="${STUB_AUTHOR_ID:-}" STUB_AUTHOR_TYPE="${STUB_AUTHOR_TYPE:-}" \
-        STUB_RESOLVED_BY="${STUB_RESOLVED_BY:-}" STUB_ROLLUP_NULL="${STUB_ROLLUP_NULL:-}" \
+        STUB_THREADS_JSON="${STUB_THREADS_JSON:-[]}" STUB_RESOLVED_BY="${STUB_RESOLVED_BY:-}" STUB_ROLLUP_NULL="${STUB_ROLLUP_NULL:-}" \
         STUB_FILES16_FAIL="${STUB_FILES16_FAIL:-}" STUB_FILES16_EMPTY="${STUB_FILES16_EMPTY:-}" \
         STUB_CORE_LIST="${STUB_CORE_LIST:-}" STUB_CORE_ANSWERS="${STUB_CORE_ANSWERS:-}" STUB_SPEC_ANSWERS="${STUB_SPEC_ANSWERS:-}" \
         STUB_CORE_FAIL="${STUB_CORE_FAIL:-}" STUB_CORE_LOG="${STUB_CORE_LOG:-}" STUB_SPEC_RC="${STUB_SPEC_RC:-}" \
@@ -506,7 +506,7 @@ run() {
 reset_stubs() {
     unset STUB_TRUST_LIST_FAIL STUB_DEFAULT_BRANCH_FAIL
     unset STUB_HEAD STUB_MSS STUB_ROLLUP STUB_UNRESOLVED STUB_COMMITS STUB_MERGE_OIDS STUB_FILES STUB_FILES_FAIL STUB_FILES_PARTIAL STUB_RENAMES STUB_RENAMES_FAIL STUB_SUMMARY STUB_BODY STUB_RED STUB_JIRA_DOWN STUB_LINKS_DB STUB_LINKS_FAIL STUB_SNAPSHOT_FAIL STUB_FILE_STATUS STUB_WF_DIR STUB_WF_PATCH_FILE STUB_RUNS_DIR STUB_RUNS_FAIL STUB_PR_TITLE STUB_PR_BRANCH STUB_AUTHOR
-    unset STUB_FORK STUB_FORK_JSON STUB_AUTHOR_ID STUB_AUTHOR_TYPE STUB_RESOLVED_BY STUB_ROLLUP_NULL STUB_FILES16_FAIL STUB_FILES16_EMPTY
+    unset STUB_THREADS_JSON STUB_FORK STUB_FORK_JSON STUB_AUTHOR_ID STUB_AUTHOR_TYPE STUB_RESOLVED_BY STUB_ROLLUP_NULL STUB_FILES16_FAIL STUB_FILES16_EMPTY
     unset STUB_JS_MANIFEST_DIR STUB_JS_DL_FAIL STUB_JOBS STUB_JOBS_FAIL
     unset STUB_CORE_LIST STUB_CORE_ANSWERS STUB_SPEC_ANSWERS STUB_CORE_FAIL STUB_CORE_LOG STUB_SPEC_RC
     seed_ledger_ok

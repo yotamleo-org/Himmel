@@ -388,6 +388,47 @@ STUB_UNRESOLVED=2
 rc=0; out="$(run)" || rc=$?
 check "unresolved-threads: exit 1" "$rc" "1"
 contains "unresolved-threads: check 3 fails" "$out" "[FAIL] 3. unresolved review threads = 2"
+contains "unresolved-threads: check 3b is unaffected" "$out" "[PASS] 3b."
+
+cr_thread() {
+    jq -cn --arg id "$1" --arg path "$2" --argjson line "$3" --arg logins "$4" '
+        ($logins | split(",") | map(if . == "-" then {author:null} elif endswith(":Bot") then {author:{__typename:"Bot",login:.[:-4]}} else {author:{login:.}} end)) as $c
+        | {id:$id,isResolved:true,resolvedBy:{login:"dev"},path:$path,line:$line,originalLine:$line,
+           comments:{nodes:[$c[0]]},lastComments:{nodes:$c}}'
+}
+
+reset_stubs
+STUB_THREADS_JSON="[$(cr_thread PRRT_silent src/a.sh 10 coderabbitai)]"
+rc=0; out="$(run)" || rc=$?
+check "silent-resolved: a resolved CodeRabbit thread with no reply exits 1" "$rc" "1"
+contains "silent-resolved: check 3b fails" "$out" "[FAIL] 3b. 1 resolved CodeRabbit thread(s) with no reply"
+contains "silent-resolved: names path, line and thread id" "$out" "src/a.sh:10 thread PRRT_silent"
+contains "silent-resolved: check 3 itself still passes" "$out" "[PASS] 3. unresolved review threads = 0"
+
+reset_stubs
+STUB_THREADS_JSON="[$(cr_thread PRRT_chatter src/b.sh 20 coderabbitai,coderabbitai,github-actions[bot])]"
+rc=0; out="$(run)" || rc=$?
+check "silent-resolved: bot-only chatter is not a reply: exit 1" "$rc" "1"
+contains "silent-resolved: bot-only chatter names the thread" "$out" "src/b.sh:20 thread PRRT_chatter"
+
+reset_stubs
+STUB_THREADS_JSON="[$(cr_thread PRRT_ghost src/g.sh 70 coderabbitai,-),$(cr_thread PRRT_app src/h.sh 80 coderabbitai,some-app:Bot)]"
+rc=0; out="$(run)" || rc=$?
+check "silent-resolved: a deleted-account reply and a typed-Bot reply are not replies: exit 1" "$rc" "1"
+contains "silent-resolved: the deleted-account thread is named" "$out" "src/g.sh:70 thread PRRT_ghost"
+contains "silent-resolved: the typed-Bot thread is named" "$out" "src/h.sh:80 thread PRRT_app"
+
+reset_stubs
+STUB_THREADS_JSON="[$(cr_thread PRRT_window src/i.sh 90 coderabbitai,github-actions[bot] | jq -c '.lastComments.totalCount = 12')]"
+rc=0; out="$(run)" || rc=$?
+check "silent-resolved: a window that cannot show a human reply fails closed: exit 1" "$rc" "1"
+contains "silent-resolved: the window note says how much of the thread was read" "$out" "src/i.sh:90 thread PRRT_window (the last 2 of 12 comments show no reply)"
+
+reset_stubs
+STUB_THREADS_JSON="[$(cr_thread PRRT_replied src/c.sh 30 coderabbitai,dev),$(cr_thread PRRT_human src/d.sh 40 dev)]"
+rc=0; out="$(run)" || rc=$?
+check "silent-resolved control: a replied CodeRabbit thread and a human thread pass: exit 0" "$rc" "0"
+contains "silent-resolved control: check 3b passes" "$out" "[PASS] 3b."
 
 reset_stubs
 RUN_CACHE=$(mktemp -d "$tmp/cache.XXXXXX") || exit 1
