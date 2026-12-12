@@ -123,19 +123,34 @@ EOF_ROWS
     fi
 }
 
+_luna_qmd_watermark_file() {
+    local d f
+    for d in "${LUNA_STATE_DIR:-}" "${XDG_STATE_HOME:-${HOME:-}/.local/state}/luna"; do
+        [ -n "$d" ] || continue
+        f="$d/qmd-luna-watermark.json"
+        [ -f "$f" ] && { printf '%s' "$f"; return 0; }
+    done
+    return 1
+}
+
+_luna_newest_clip_mtime() {
+    local vault="${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}"
+    [ -d "$vault/Clippings" ] || return 1
+    find "$vault/Clippings" -name '*.md' -exec stat -c %Y {} + 2>/dev/null | sort -n | tail -n 1  # gnu-ok: Linux station check, the doctor's Luna checks run where the vault lives
+}
+
 luna_check_qmd_freshness() {
-    local wm lag backlog now ts
-    wm="$(_luna_state_dir)/qmd-luna-watermark.json"
-    [ -f "$wm" ] || { emit OK C135-luna-qmd-freshness "not yet armed: no qmd-luna-watermark.json (lands with the fast indexer)"; return; }
+    local wm lag backlog now wts newest
+    wm=$(_luna_qmd_watermark_file) || { emit OK C135-luna-qmd-freshness "not yet armed: no qmd-luna-watermark.json"; return; }
     command -v jq >/dev/null 2>&1 || { emit INFO C135-luna-qmd-freshness "jq missing — watermark not read"; return; }
+    wts=$(jq -r '.watermark_ts // empty' "$wm" 2>/dev/null)
+    wts=$(date -d "$wts" +%s 2>/dev/null || date -j -u -f %Y-%m-%dT%H:%M:%SZ "$wts" +%s 2>/dev/null) || wts=""  # gnu-ok: BSD date -j is paired on the same line
+    [ -n "$wts" ] || { emit WARN C135-luna-qmd-freshness "qmd-luna-watermark.json has no readable watermark_ts" "cat $wm"; return; }
     now=$(_luna_now)
-    lag=$(jq -r '.index_lag_s // empty' "$wm" 2>/dev/null)
-    case "$lag" in ''|*[!0-9]*)
-        ts=$(jq -r '(.last_tier1_ts // .last_run_ts) // empty' "$wm" 2>/dev/null)
-        case "$ts" in ''|*[!0-9]*) lag="" ;; *) lag=$((now - ts)) ;; esac ;;
-    esac
+    newest=$(_luna_newest_clip_mtime) || newest=""
+    case "$newest" in ''|*[!0-9]*) newest=$wts ;; esac
+    lag=$((newest - wts)); [ "$lag" -ge 0 ] || lag=0
     backlog=$(jq -r '.tier2_backlog // 0' "$wm" 2>/dev/null); case "$backlog" in ''|*[!0-9]*) backlog=0 ;; esac
-    if [ -z "$lag" ]; then emit WARN C135-luna-qmd-freshness "qmd-luna-watermark.json has no readable timestamp" "cat $wm"; return; fi
     if [ "$lag" -gt 7200 ] || [ "$backlog" -gt 3000 ]; then
         emit FAIL C135-luna-qmd-freshness "luna search index lag $((lag / 60))m, tier-2 backlog $backlog (limits 2h and 3000)" "bash $REPO_ROOT/scripts/luna/qmd-reindex.sh"
     elif [ "$lag" -gt 900 ] || [ "$backlog" -gt 500 ]; then
@@ -155,23 +170,30 @@ _luna_head_lag() {
     printf '%s' $(( $(_luna_now) - first ))
 }
 
+_luna_check_head() {
+    local name="$1" label="$2" pmr fails sha lag
+    pmr="${PMR_STATE:-${HOME:-}/.himmel/state/post-merge-refresh}"
+    [ -f "$pmr/${name}_head_sha" ] || return 1
+    fails=$(head -n 1 "$pmr/$label.fails" 2>/dev/null | tr -d ' \t\r\n')
+    case "$fails" in ''|*[!0-9]*) fails=0 ;; esac
+    sha=$(head -n 1 "$pmr/${name}_head_sha" 2>/dev/null | tr -d ' \t\r\n')
+    if [ "$fails" -ge 3 ]; then
+        emit FAIL C136-himmel-index-freshness "$name refresh failed $fails times in a row" "bash $REPO_ROOT/scripts/luna/post-merge-refresh.sh"
+        return 0
+    fi
+    if ! lag=$(_luna_head_lag "$sha"); then emit INFO C136-himmel-index-freshness "$name watermark ${sha:-empty} not comparable with origin/main"; return 0; fi
+    if [ "$lag" -gt 3600 ]; then
+        emit FAIL C136-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main (limit 60m)" "bash $REPO_ROOT/scripts/luna/post-merge-refresh.sh"
+    elif [ "$lag" -gt 900 ]; then
+        emit WARN C136-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main (limit 15m)" "bash $REPO_ROOT/scripts/luna/post-merge-refresh.sh"
+    else
+        emit OK C136-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main"
+    fi
+}
+
 luna_check_index_freshness() {
-    local sd tool f sha lag c any=0
-    sd="$(_luna_state_dir)"
-    for tool in qmd graphify; do
-        f=""
-        for c in "$sd/${tool}_head_sha" "$sd/post-merge-refresh/${tool}_head_sha"; do [ -f "$c" ] && { f="$c"; break; }; done
-        [ -n "$f" ] || continue
-        any=1
-        sha=$(head -n 1 "$f" 2>/dev/null | tr -d ' \t\r\n')
-        if ! lag=$(_luna_head_lag "$sha"); then emit INFO C136-himmel-index-freshness "$tool watermark ${sha:-empty} not comparable with origin/main"; continue; fi
-        if [ "$lag" -gt 3600 ]; then
-            emit FAIL C136-himmel-index-freshness "$tool index is $((lag / 60))m behind origin/main (limit 60m)" "bash $REPO_ROOT/scripts/luna/post-merge-refresh.sh"
-        elif [ "$lag" -gt 900 ]; then
-            emit WARN C136-himmel-index-freshness "$tool index is $((lag / 60))m behind origin/main (limit 15m)" "bash $REPO_ROOT/scripts/luna/post-merge-refresh.sh"
-        else
-            emit OK C136-himmel-index-freshness "$tool index is $((lag / 60))m behind origin/main"
-        fi
-    done
-    [ "$any" = 1 ] || emit OK C136-himmel-index-freshness "not yet armed: no qmd_head_sha or graphify_head_sha watermark; the graph signal is C33-graph-stale"
+    local any=1
+    _luna_check_head qmd keyword && any=0
+    _luna_check_head graphify graph && any=0
+    [ "$any" = 0 ] || emit OK C136-himmel-index-freshness "not yet armed: no qmd_head_sha or graphify_head_sha watermark; the graph signal is C33-graph-stale"
 }

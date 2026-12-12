@@ -68,14 +68,33 @@ contains "4 an active note older than 6h lifts p95 to WARN" "$(doctor C134)" "WA
 clip f 30 "needs_thread: true"
 contains "4 RED control: an active note older than 24h must FAIL" "$(doctor C134)" "FAIL C134-luna-enrichment-sla"
 
+export LUNA_STATE_DIR="$W/lunastate" PMR_STATE="$W/pmr"
+mkdir -p "$LUNA_STATE_DIR" "$PMR_STATE"
+newest=$(find "$LUNA_VAULT_PATH/Clippings" -name '*.md' -exec stat -c %Y {} + | sort -n | tail -n 1)  # gnu-ok: the suite runs on the Linux station
+wm() { printf '{"watermark_ts": "%s", "tier2_backlog": %s}\n' "$(date -u -d "@$((newest - $1))" +%Y-%m-%dT%H:%M:%SZ)" "$2" > "$LUNA_STATE_DIR/qmd-luna-watermark.json"; }
 contains "5 no watermark is OK not yet armed" "$(doctor C135)" "not yet armed"
-printf '{"index_lag_s": 600, "tier2_backlog": 100}\n' > "$HIMMEL_STATE_DIR/qmd-luna-watermark.json"
-contains "5 a 10m lag is OK" "$(doctor C135)" "OK   C135-luna-qmd-freshness"
-printf '{"index_lag_s": 1200, "tier2_backlog": 100}\n' > "$HIMMEL_STATE_DIR/qmd-luna-watermark.json"
+wm 600 100
+contains "5 a 10m lag is OK" "$(doctor C135)" "OK   C135-luna-qmd-freshness: luna search index lag 10m"
+wm 1200 100
 contains "5 a 20m lag is WARN" "$(doctor C135)" "WARN C135-luna-qmd-freshness"
-printf '{"index_lag_s": 600, "tier2_backlog": 3500}\n' > "$HIMMEL_STATE_DIR/qmd-luna-watermark.json"
+wm 8000 100
+contains "5 RED control: a 133m lag must FAIL" "$(doctor C135)" "FAIL C135-luna-qmd-freshness"
+wm 600 3500
 contains "5 RED control: a 3500 backlog must FAIL" "$(doctor C135)" "FAIL C135-luna-qmd-freshness"
+printf '{"watermark_ts": "%s", "tier2_backlog": null}\n' "$(date -u -d "@$newest" +%Y-%m-%dT%H:%M:%SZ)" > "$LUNA_STATE_DIR/qmd-luna-watermark.json"
+contains "5 a null tier-2 backlog reads as 0" "$(doctor C135)" "OK   C135-luna-qmd-freshness"
 
 contains "6 no head watermark is OK not yet armed" "$(doctor C136)" "not yet armed"
+if git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1; then
+    git -C "$ROOT" rev-parse origin/main > "$PMR_STATE/qmd_head_sha"
+    contains "6 a watermark equal to origin/main is OK" "$(doctor C136)" "OK   C136-himmel-index-freshness: qmd index is 0m behind"
+    git -C "$ROOT" rev-parse origin/main~100 > "$PMR_STATE/qmd_head_sha"
+    contains "6 RED control: a watermark 100 commits behind must FAIL" "$(HIMMEL_DOCTOR_NOW=$(date +%s) doctor C136)" "FAIL C136-himmel-index-freshness: qmd index is"
+    git -C "$ROOT" rev-parse origin/main > "$PMR_STATE/qmd_head_sha"
+fi
+printf '3\n' > "$PMR_STATE/keyword.fails"
+contains "6 RED control: 3 consecutive failures must FAIL even when the sha is current" "$(doctor C136)" "FAIL C136-himmel-index-freshness: qmd refresh failed 3 times"
+printf '2\n' > "$PMR_STATE/keyword.fails"
+lacks "6 two failures do not FAIL" "$(doctor C136)" "refresh failed"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
