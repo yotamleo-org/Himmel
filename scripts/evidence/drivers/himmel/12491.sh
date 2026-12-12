@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: usage-compute.sh aggregates a many-ticket ledger inside 60 seconds, with the same output as the per-ticket rescan it replaces.
-# not-shown: the live usage store, live transcripts, station-sync runs, the --repo join, and macOS
+# evidence: usage-compute.sh aggregates a many-ticket ledger inside 60 seconds with unchanged output, and merge-on-green.sh starts station-sync in its own app.slice scope.
+# not-shown: a real systemd scope stop (the sandbox has no user bus; systemd-run is a stand-in), worker-event.sh's two launches, the live usage store, live transcripts, the --repo join, and macOS
 # size: 160x45
 set -u
 
@@ -48,6 +48,33 @@ echo "records sha256, old code: $want"
 echo "records sha256, this ref: $got"
 if [ "$got" != "$want" ]; then
     echo "EVIDENCE-CLAIM fails: the records differ from the old code's"
+    exit 1
+fi
+
+mkdir -p "$d/bin"
+cat > "$d/bin/systemd-run" <<'EOF'
+#!/usr/bin/env bash
+args="$*"
+while [ "$#" -gt 0 ]; do case "$1" in --) shift; break ;; -*) shift ;; *) break ;; esac; done
+[ "${1:-}" = true ] || export LAUNCHED_BY="systemd-run ${args%% -- *}"
+exec "$@"
+EOF
+cat > "$d/station" <<'EOF'
+#!/usr/bin/env bash
+echo "station-sync $* started by: ${LAUNCHED_BY:-setsid only, inside the worker cgroup}"
+EOF
+chmod +x "$d/bin/systemd-run" "$d/station"
+eval "$(sed -n '/^trigger_station_post_merge() {/,/^}/p' scripts/handover/merge-on-green.sh)"
+# shellcheck disable=SC2034
+(
+    PATH="$d/bin:$PATH"
+    nwo=o/r HIMMEL_PUBLIC_ORIGIN_NWO=o/r himmel_repo="$PWD" MOG_STATION="$d/station" MOG_STATION_LOG="$d/station.log"
+    trigger_station_post_merge 1
+    wait
+)
+cat "$d/station.log" # read-sink-ok: the log of the fixture station
+if ! grep -q 'started by: systemd-run .*--slice=app.slice' "$d/station.log"; then
+    echo "EVIDENCE-CLAIM fails: station-sync shares the worker's scope and dies when it stops"
     exit 1
 fi
 echo "EVIDENCE-CLAIM holds"
