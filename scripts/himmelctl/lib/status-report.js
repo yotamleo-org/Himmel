@@ -239,6 +239,11 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
         detail = `${probe.detail} — opt-in (codex lane not selected; re-run himmelctl install --with-codex)`;
       }
     }
+    if (target.profile === 'core'
+        && ((item.id === 'qmd-binary' && probe.actual === 'absent') || (item.id === 'qmd-daemon' && probe.noQmd))) {
+      severity = 'n/a';
+      detail = `${probe.detail} — optional for a starter install (install bun, then re-run himmelctl ensure, to set up qmd search)`;
+    }
     if (item.id === 'luna-sources') {
       if (severity === 'degraded') severity = 'red';
       else if (severity === 'red') severity = 'degraded';

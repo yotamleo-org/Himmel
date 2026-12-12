@@ -150,7 +150,8 @@ if [ -z "$targetKey" ] || [ "$targetKey" = "null" ]; then
 fi
 
 jq --arg key "$targetKey" --argjson six "$SIX_IDS_JSON" '
-  .targets[$key].items = (.targets[$key].items
+  .targets[$key].profile = "luna"
+  | .targets[$key].items = (.targets[$key].items
     | with_entries(.value.enabled = ((.key as $k | $six | index($k)) != null)))
 ' "$cacheDir/state.json" > "$cacheDir/state.json.tmp" && mv "$cacheDir/state.json.tmp" "$cacheDir/state.json"
 
@@ -171,6 +172,14 @@ allRed=$(echo "$outA" | jq -c '[.items[].severity] | unique')
 echo "$outA" | jq -e '.summary.red == 6 and .summary.degraded == 0 and .summary.green == 0 and .summary.na == 0' >/dev/null \
   || fail "case a: expected summary {red:6,degraded:0,green:0,na:0} (got: $(echo "$outA" | jq -c '.summary'))"
 echo "ok: case a — status --json --items <the-six> reports exactly those six, all red, summary.red==6"
+
+cp "$cacheDir/state.json" "$work/state-luna.json"
+jq --arg key "$targetKey" '.targets[$key].profile = "core"' "$work/state-luna.json" > "$cacheDir/state.json"
+outCore=$(HIMMEL_DOCTOR_QMD_CURL="$work/no-such-curl" run_status_full)
+assert_items_severity "$outCore" "starter install without qmd" "qmd-binary:n/a" "qmd-daemon:n/a"
+cp "$work/state-luna.json" "$cacheDir/state.json"
+rm -f "$work/state-luna.json"
+echo "ok: case a (core) — a starter install without qmd reads qmd-binary and qmd-daemon n/a, not red or degraded" # t13b-ok: prints manifest row ids, starts nothing
 
 manifestCount=$(jq '.items | length' "$manifest_path")
 outAFull=$(run_status_full)
