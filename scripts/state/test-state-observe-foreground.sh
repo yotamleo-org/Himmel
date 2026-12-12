@@ -97,6 +97,8 @@ EOS
   systemd-run --user --wait --collect --quiet -p Type=oneshot -p KillMode=control-group --unit="himmel-obs-test-$$-$RANDOM" \
     --setenv=OBS_TREE="$TREE" --setenv=OBS_W="$W" --setenv=HOME="$W/home" --setenv=HIMMEL_TMP_ROOT="$base" \
     --setenv=HIMMEL_STATE_DB_DIR="$W/db" --setenv=GH_REPO=o/n --setenv=PATH="$PATH" bash "$W/oneshot.sh" >/dev/null 2>&1
+  rc=$?
+  if [ "$rc" -eq 0 ]; then ok "teardown: the oneshot unit succeeded, so observe.sh returned before the 2 s timeout"; else bad "teardown: the oneshot unit exited $rc"; fi
   if wait_done; then ok "teardown: the drain finished after the oneshot unit was torn down"; else bad "teardown: the drain was killed by the oneshot unit's teardown"; fi
   runs=0
   [ ! -e "$W/ingest.calls" ] || runs="$(wc -c <"$W/ingest.calls")"
