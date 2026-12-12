@@ -22,7 +22,7 @@ echo "$out" | grep -E '^- (Codex|Antigravity) T3 (designer|creative) thread' | s
 for inst in codex_design codex_creative; do
     echo "== the row for $inst"
     line="$(echo "$out" | grep -F "[t3 instance: $inst]")" || fail "no lane row for t3 instance $inst"
-    echo "$line" | grep -q 'GPT-6.3 Astra' || fail "the $inst row does not name GPT-6.3 Astra"
+    grep -q 'GPT-6.3 Astra' <<<"$line" || fail "the $inst row does not name GPT-6.3 Astra"
     echo "   listed, model: GPT-6.3 Astra"
 done
 echo "EVIDENCE-CLAIM holds"
