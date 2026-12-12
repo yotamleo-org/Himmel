@@ -580,14 +580,26 @@ check "P-ledger-unwritable: exit 3" "3" "$FF_RC"
 lacks "P-ledger-unwritable: no pick is printed" "$FF_OUT" "PICK "
 rmdir "$FF_LEDGER"
 
+printf '#!/usr/bin/env bash\npython3 -I "$@"\nrc=$?\nchmod 444 "$RO_LEDGER"\nexit $rc\n' > "$WORK/ro-wrapper.sh"
+ff_reset_state; ff_pool_write 301 302; ff_env "RO_LEDGER=$FF_LEDGER" "FLEET_FILL_PLAN_CMD=bash $WORK/ro-wrapper.sh $HERE/fill_plan.py"
+ff_plan
+has "P-ledger-unwritable: a failed done append stops" "$FF_OUT" "STOP ledger-unwritable"
+check "P-ledger-unwritable: a failed done append exits 3 over a planned run" "3" "$FF_RC"
+check "P-ledger-unwritable: only the running row was written" "running" "$(ff_rows '.row')"
+chmod 644 "$FF_LEDGER"
+
 ff_reset_state; ff_pool_write 301 302; ff_env "FF_HOLDS_RC=1"
 ff_plan
 has "P-holds-unread: a failing holds reader stops" "$FF_OUT" "STOP holds-unread"
 check "P-holds-unread: exit 3" "3" "$FF_RC"
 
 ff_reset_state; printf '08\n' > "$FF_CLOCK"
+before_s="$(date +%s)"
 ff_plan
 check "P-clock-octal: a clock offset of 08 plans" "0" "$FF_RC"
+ts="$(jq -s -r '.[0].ts' "$FF_LEDGER")"
+case "$ts" in ''|*[!0-9]*) ts=0 ;; esac
+check "P-clock-octal: the ledger ts is eight seconds ahead of the real clock" "yes" "$([ "$ts" -ge "$((before_s + 8))" ] && [ "$ts" -le "$((before_s + 20))" ] && echo yes || echo no)"
 
 ff_reset_state
 NOW="$(date +%s)"
