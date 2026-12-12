@@ -62,7 +62,12 @@ l.writeMarkedLauncher(process.argv[2] + "/himmel", sh, 0o755);
       --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
   prov_end ok >/dev/null ) 2>/dev/null
 
-list_bin() { find "$1" -mindepth 1 -maxdepth 1 -printf '   | %f\n' 2>/dev/null | sort; }
+list_bin() {
+    local f
+    for f in "$1"/* "$1"/.[!.]*; do
+        if [ -e "$f" ] || [ -L "$f" ]; then printf '   | %s\n' "${f##*/}"; fi
+    done
+}
 echo "   bin dir before uninstall:"
 list_bin "$bin"
 echo "   qmd fork before uninstall: $([ -d "$fork" ] && echo present || echo absent)"
