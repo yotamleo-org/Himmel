@@ -8,8 +8,9 @@ file the driver created that still exists at the end, but not one it created and
 removed. An open in a directory the driver just made can beat the tracer's watch on
 it and go unseen; only tree files are judged, so only they are guaranteed. A queue overflow or a failed watch exits 2 and writes no file, so a partial
 list never exists. So does a directory holding tree files that the driver renames
-(its watch would keep a stale path) or puts anything at its path, by mkdir, rename or
-symlink (a late or reused watch could miss or misname an open). It exits 2 unless its parent is
+(its watch would keep a stale path) or puts anything at its path, by mkdir, rename,
+symlink or file (a late or reused watch could miss or misname an open). A path
+holding a newline is left out of the list. It exits 2 unless its parent is
 <recorder-pid>; the kernel kills it when that parent exits, so it never outlives
 the recorder. OPENED_TRACE_TEST_OVERFLOW=1
 takes the overflow path on the first event; the kernel queue cap is a root-only
