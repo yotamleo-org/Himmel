@@ -64,7 +64,7 @@ echo "== chief-wait's inbox check, on BSD-style realpath"
 rc=0
 out="$(bash "$src/chief-wait.sh" --tick-timeouts "$w/bucket/consoles/demo.md" 2>&1)" || rc=$?
 printf '%s\n' "$out" | grep -E '^(ticks=|chief-wait:)' | sed "s|$w|<scratch>|g; s/^/   /"
-echo "   exit=$rc"
+echo "   exit status $rc ."
 case "$rc:$out" in
     0:*ticks=0*) ;;
     *) bad="$bad inbox-refused" ;;
