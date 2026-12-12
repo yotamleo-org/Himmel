@@ -795,7 +795,7 @@ for lane11 in native claudex; do
     for fresh11 in no yes; do
         rbfix "$lane11" @record; t1="$(recmint)"
         args11=(); [ "$fresh11" = no ] || args11=(--fresh N1)
-        o="$(HANDOVER_DIR="$OTHER11" rbrun "" "${args11[@]}")"; rc=$?
+        o="$(HANDOVER_DIR="$OTHER11" rbrun "" ${args11[@]+"${args11[@]}"})"; rc=$?
         check "RB11: $lane11 fresh=$fresh11 relay succeeds under another root" 0 "$rc"
         expected11="$t1"; current11="$t1"
         if [ "$fresh11" = yes ]; then

@@ -310,7 +310,11 @@ template_version: 3
 >    list from you: the docs judge takes it from `docs_remarks.py scope` at the
 >    `JUDGE-REQUEST` head. Do not run the `docs-reviewer` skill yourself: the
 >    judge runs it once at your `JUDGE-REQUEST` head, and a BLOCKING finding comes back
->    as a NO-GO line to fix.
+>    as a NO-GO line to fix. Write the page in plain language (decision 2065):
+>    no verification history, no ticket keys or internal check codes, one fact
+>    per short sentence, and every step says what to run and what to expect.
+>    Put the verification history in the PR body. Add a cleaned page to
+>    `scripts/docs/plain-language-pages.txt`.
 >    **When main has moved and your PR conflicts, merge forward** (run
 >    `bash scripts/handover/merge-forward.sh`; never rebase, never force-push). Resolve
 >    what it lists under `LEFT`, run the impacted suites again, push, and paste its printed

@@ -1,84 +1,68 @@
 #!/usr/bin/env bash
-# evidence: the T3 slot census gives delegated children and a double binding one row each, keeps a running thread held under a stale WRAPPED and binds encoded thread ids, and fleet-fill.sh --plan-only picks keys for the idle slots and writes one ledger pair.
-# not-shown: the live T3 host, which has no census flags yet (a stub CLI answers the thread list; on the live host the census reads unreadable no-census)
-# not-shown: the bank preflight's FLEET line, tick.sh, a managed launch doc's occupied/target and slack, and macOS
+# evidence: on a T3 CLI without the census flags, thread-slots.sh counts the running threads from statev2.sqlite read-only, and leaves the database unchanged.
+# not-shown: the live T3 database and host, a fixture database with the tables the reader names stands in
+# not-shown: a CLI that has the flags, a missing, symlinked or incompatible database, and macOS
 set -u
 
 . scripts/lib/prim.sh || { echo "EVIDENCE-CLAIM fails: no prim.sh"; exit 1; }
 W="$(tmpdir)" || { echo "EVIDENCE-CLAIM fails: no scratch dir"; exit 1; }
 trap 'rm -rf "$W"' EXIT
-H="$W/himmel"; B="$W/state/himmel"
-mkdir -p "$W/home" "$H" "$B"
+H="$W/himmel"; B="$W/state/himmel"; U="$W/userdata"
+mkdir -p "$W/home" "$H" "$B" "$U"
 cp -R scripts "$H/"
 git -C "$H" init -q
 
-child="thread:delegated-task:command%3Amcp%3A$(printf 'a%.0s' $(seq 1 100))"
-printf '[%s,%s,%s,%s]\n' \
-    '{"threadId":"th-twice","title":"DEMO-1 build","status":"running","latestRunId":"r1"}' \
-    '{"threadId":"th-wrapped","title":"DEMO-2 build","status":"running","latestRunId":"r2"}' \
-    "{\"threadId\":\"$child\",\"title\":\"delegated helper\",\"status\":\"running\",\"latestRunId\":\"r3\",\"relationshipToParent\":\"subagent\"}" \
-    '{"threadId":"th-unbound","title":"delegated, never bound","status":"running","latestRunId":"r4","relationshipToParent":"subagent"}' >"$W/list.json"
-printf '#!/bin/sh\ncat "%s"\n' "$W/list.json" >"$W/t3"
+printf '#!/bin/sh\necho "Unrecognized flag: --unsettled in command t3 thread list"\nexit 1\n' >"$W/t3"
 chmod +x "$W/t3"
 
-: >"$B/DEMO-1-a.md"; : >"$B/DEMO-1-b.md"; : >"$B/DEMO-3-child.md"
-printf -- '- 10:00 WRAPPED done\n' >"$B/DEMO-2-a.md"
-row() { printf '{"doc":"%s","label":"%s","lane":"t3","t3_thread":"%s"}' "$B/$1.md" "$1" "$2"; }
-printf '{"schema":1,"workers":[%s,%s]}\n' "$(row DEMO-1-a th-twice)" "$(row DEMO-2-a th-wrapped)" >"$B/one.fleet.json"
-printf '{"schema":1,"workers":[%s]}\n' "$(row DEMO-1-b th-twice)" >"$B/two.fleet.json"
-bash "$H/scripts/handover/chief-kit/fleet-manifest.sh" add "$B/three.fleet.json" "$B/DEMO-3-child.md" --lane t3 >/dev/null 2>&1
+python3 -I - "$U/statev2.sqlite" "$H" <<'PY' || { echo "EVIDENCE-CLAIM fails: no fixture database"; exit 1; }
+import json, os, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.executescript("""
+CREATE TABLE projection_projects (project_id TEXT, workspace_root TEXT, deleted_at TEXT);
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, project_id TEXT, title TEXT, created_at TEXT,
+    updated_at TEXT, payload_json TEXT, deleted_at TEXT, archived_at TEXT);
+CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, run_id TEXT, ordinal INTEGER, status TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (thread_id TEXT, provider_thread_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_turn_items (thread_id TEXT, turn_item_id TEXT, run_id TEXT, type TEXT,
+    status TEXT, payload_json TEXT);
+""")
+con.execute("INSERT INTO projection_projects VALUES ('p', ?, NULL)", (os.path.realpath(sys.argv[2]),))
+at = "2026-01-01T00:00:00Z"
+for tid, title, payload, status in (
+        ("th-bound", "DEMO-1 build", {}, "running"),
+        ("th-child", "delegated, never bound", {"lineage": {"relationshipToParent": "subagent"}}, "running"),
+        ("th-done", "DEMO-2 build", {"settledOverride": "settled"}, "completed")):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, 'p', ?, ?, ?, ?, NULL, NULL)",
+                (tid, title, at, at, json.dumps(payload)))
+    con.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, 1, ?, '{}')", (tid, "run-" + tid, status))
+con.commit()
+con.close()
+PY
 
-echo "fleet-manifest t3 set with a delegated child's encoded thread id (${#child} characters):"
-bash "$H/scripts/handover/chief-kit/fleet-manifest.sh" t3 set "$B/three.fleet.json" "$B/DEMO-3-child.md" --thread "$child" >/dev/null 2>&1
-bound=$?
-echo "   exit $bound"
+: >"$B/DEMO-1-a.md"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"DEMO-1-a","lane":"t3","t3_thread":"th-bound"}]}\n' "$B/DEMO-1-a.md" >"$B/one.fleet.json"
+before="$(cksum <"$U/statev2.sqlite")"
 
-echo "Four running threads: one bound in two manifests, one with a WRAPPED doc, a bound delegate, an unbound delegate."
+echo "The T3 CLI rejects the census flags. The database holds two running threads and one settled thread."
 echo "thread-slots.sh prints:"
 proj=JIRA_PROJECT_
 pk="${proj}KEY=DEMO"
-out="$(env -i PATH="$PATH" HOME="$W/home" TMPDIR="$W" "$pk" T3_SEND_BIN="$W/t3" \
+out="$(env -i PATH="$PATH" HOME="$W/home" TMPDIR="$W" "$pk" T3_SEND_BIN="$W/t3" T3_USERDATA="$U" \
     bash "$H/scripts/t3/thread-slots.sh" --bucket "$B" 2>&1 </dev/null)"
 rc=$?
-printf '%s\n' "$out" | awk -F'\t' 'NF >= 4 { print "   " $1 " " substr($4, 1, 24) } NF < 4 { print "   " $0 }'
-line="$(printf '%s\n' "$out" | tail -n 1)"
+printf '%s\n' "$out" | awk -F'\t' 'NF >= 4 { print "   " $1 " " $4 } NF < 4 { print "   " substr($0, 1, 150) }'
+echo "   exit $rc"
 rows="$(printf '%s\n' "$out" | awk -F'\t' 'NF >= 4 { print $1 " " $4 }' | sort)"
-want="$(printf '%s\n' "occupied th-twice" "occupied th-wrapped" "occupied $child" "unbound th-unbound" | sort)"
+want="$(printf '%s\n' "occupied th-bound" "unbound th-child" | sort)"
 
-if [ "$bound" != 0 ] || [ "$rc" != 0 ] || [ "$rows" != "$want" ] || [ "$line" != "slots t3=4 pending=0 ciwait=0 held=0 idle=0" ]; then
-    echo "EVIDENCE-CLAIM fails: want the encoded id bound and one slot row per running thread"
+if [ "$rc" != 0 ] || [ "$rows" != "$want" ] || [ "$(printf '%s\n' "$out" | tail -n 1)" != "slots t3=2 pending=0 ciwait=0 held=0 idle=0" ]; then
+    echo "EVIDENCE-CLAIM fails: want one slot row per running thread, counted from the database"
     exit 1
 fi
-
-HERE="$W/himmel/scripts/handover/chief-kit"
-if [ ! -f "$HERE/fleet-fill.sh" ] || [ ! -f "$HERE/testlib-fleet-fill.sh" ]; then
-    echo "the planner fleet-fill.sh: absent"
-    echo "EVIDENCE-CLAIM fails: there is no fleet-fill.sh to plan a fill"
+if [ "$(cksum <"$U/statev2.sqlite")" != "$before" ]; then
+    echo "EVIDENCE-CLAIM fails: the database changed"
     exit 1
 fi
-WORK="$W/ff"
-mkdir -p "$WORK"
-# shellcheck disable=SC2034
-FF_FILL="$HERE/fleet-fill.sh"
-# shellcheck disable=SC1091
-. "$HERE/testlib-fleet-fill.sh"
-ff_setup
-ff_wire
-echo "fleet-fill.sh --plan-only on a chief doc with 22 free slots and 40 To Do tickets:"
-ff_plan
-printf '%s\n' "$FF_OUT" | sed -n '1,6p' | sed -e 's/ doc=[^ ]*//' -e 's/ files=.*//' -e 's/ pool=.*//' | cut -c1-120
-picks="$(ff_picks)"
-plan_rc="$FF_RC"
-echo "   rc=$plan_rc; $picks PICK lines"
-echo "fleet-fill.sh slots prints:"
-ff_run slots --doc "$FF_DOC" --workers-from "$FF_MAN"
-printf '   %s\n' "$FF_OUT"
-rows="$(jq -s -r '[.[] | .row + (if .state then ":" + .state else "" end)] | join(" ")' "$FF_LEDGER")"
-echo "ledger rows: $rows"
-
-if [ "$plan_rc" = 0 ] && [ "${picks:-0}" -ge 1 ] && [ "$rows" = "running done:plan" ]; then
-    echo "EVIDENCE-CLAIM holds"
-    exit 0
-fi
-echo "EVIDENCE-CLAIM fails: the plan-only fill did not pick keys and write its running and done rows"
-exit 1
+echo "the database is unchanged"
+echo "EVIDENCE-CLAIM holds"
