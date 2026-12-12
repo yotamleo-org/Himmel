@@ -1,8 +1,9 @@
 // scripts/lanes/tests/route.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
@@ -1915,4 +1916,372 @@ test('copilot-cli is refused for impl, chief and think routes and admitted only 
   assert.equal(smoke.refusal, undefined, JSON.stringify(smoke));
   assert.deepEqual([smoke.lane, smoke.model], ['copilot-cli', 'auto']);
   assert.notEqual(decide(table, s, { kind: 'harness-smoke' }).lane, 'copilot-cli', 'never picked unnamed');
+});
+
+const ACCT = 'aaaaaaaaaaaaaaaa';
+const READING = (value, account = ACCT) => `bank-preflight: fable_spare=${value} left=40.0 reset_in=72h window=fable account=${account} window_binding=fable\n`;
+const cleared = () => { const t = clone(REAL); for (const r of t.rows) if (r.when_spare) delete r.pending.when_spare; return t; };
+const OPEN_STATUS = ['haiku', 'sonnet', 'opus', 'fable'].map((l) => `${l} funded measured weekly used=1% free=99%\\n`).join('');
+const SPENT_STATUS = OPEN_STATUS.replace('fable funded', 'fable spent');
+
+function spareFixture({ reading = 'yes', status = OPEN_STATUS, env = {} } = {}) {
+  const dir = makeTmpDir('route-spare-');
+  const tablePath = join(dir, 'table.json');
+  const readingPath = join(dir, 'reading.txt');
+  const ledger = join(dir, 'route-ledger.jsonl');
+  writeFileSync(tablePath, JSON.stringify(cleared()));
+  writeFileSync(readingPath, READING(reading));
+  const bin = shimBin(dir, status === null ? 'exit 1' : `printf '${status.replaceAll('%', '%%')}'`);
+  const full = {
+    ...process.env, HIMMEL_ROUTE_TABLE: tablePath, ROUTE_SPARE_READING_FILE: readingPath, HIMMEL_ROUTE_LEDGER: ledger,
+    HIMMEL_PROVIDER_HEALTH: join(dir, 'no-provider-health.json'), HIMMEL_CLAUDE_LANE: '', PATH: `${bin}:${process.env.PATH}`, ...env,
+  };
+  const run = (args, more = {}) => spawnSync(process.execPath, [ROUTE, ...args], { encoding: 'utf8', cwd: REPO, env: { ...full, ...more }, timeout: 40000 });
+  const start = (args) => new Promise((resolve) => {
+    let text = '';
+    const child = spawn(process.execPath, [ROUTE, ...args], { cwd: REPO, env: full });
+    child.stdout.on('data', (d) => { text += d; });
+    child.on('close', () => resolve(JSON.parse(text)));
+  });
+  const rows = () => (existsSync(ledger) ? readFileSync(ledger, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const brief = (name, ...lines) => { const p = join(dir, name); writeFileSync(p, ['# brief', ...lines, ''].join('\n')); return p; };
+  const note = (name = 'PROJ-5-N1-leg.md') => legDoc(dir, name, true);
+  return { dir, ledger, run, start, rows, brief, note, set: (v, a) => writeFileSync(readingPath, READING(v, a)) };
+}
+
+const spareSnap = (t, { trust = 'no', spent = [], ...over } = {}, value = 'yes') => ({ ...fullSnapshot(t, trust, spent), spare: { value, account: ACCT, used: 0 }, lane: 'native', ...over });
+const DESIGN = { kind: 'design', ticket: 'PROJ-5', leg: 'N2' };
+const FIRST_TRUST = { kind: 'judge', phase: 'first' };
+const LEG_DOC = { 'evidence:/p': { open: true, evidence: 'leg-doc' } };
+const HARD = { kind: 'hard-call', step: { authority: 'evidence', pointer: '/p' } };
+const design = ['ask', '--kind', 'design', '--ticket', 'PROJ-5', '--leg', 'N2'];
+const hardAsk = (doc) => ['ask', '--kind', 'hard-call', '--ticket', 'PROJ-5', '--leg', 'N2', '--authority', `evidence:${doc}`];
+const hardVerify = (doc, ...more) => ['verify', '--helper', '--route-line', `ROUTE: hard-call evidence:${doc}`, '--model', 'fable', '--effort', 'high', '--ticket', 'PROJ-5', '--leg', 'N2', ...more];
+const picked = (r) => { const a = out(r); return [a.class, a.alias]; };
+const workerVerify = (p, model) => ['verify', '--brief', p, '--kind', 'design', '--model', model, '--effort', 'high'];
+
+test('collect turns a failed spare read into unknown', () => {
+  const failed = [
+    { env: { ROUTE_SPARE_READING_FILE: join(makeTmpDir('route-spare-none-'), 'absent') } },
+    { env: { ROUTE_SPARE_READING_FILE: join(HERE, 'fixtures/route/table.json') } },
+    { env: {}, spawn: () => ({ status: 1, stdout: READING('yes') }) },
+  ];
+  for (const o of failed) assert.equal(collect({ kind: 'design' }, { lanes: false, table: cleared(), deps: deps(o) }).spare.value, 'unknown');
+});
+
+test('HIMMEL_ROUTE_TABLE naming a missing or malformed file refuses, as --table does', () => {
+  const f = spareFixture();
+  const bad = join(f.dir, 'bad.json');
+  writeFileSync(bad, '{ not json');
+  for (const path of [join(f.dir, 'absent.json'), bad]) {
+    const r = f.run(design, { HIMMEL_ROUTE_TABLE: path });
+    assert.equal(r.status, 2, r.stdout);
+    assert.equal(r.stdout, '');
+  }
+});
+
+test('--spare no with the reading yes returns the default', () => {
+  const f = spareFixture();
+  assert.deepEqual(picked(f.run(design)), ['top', 'fable'], 'control: the reading yes moves it');
+  assert.deepEqual(picked(f.run([...design, '--spare', 'no'])), ['deep', 'opus']);
+});
+
+test('--spare no never raises an answer', () => {
+  const f = spareFixture({ reading: 'no' });
+  assert.deepEqual(picked(f.run([...design, '--spare', 'no'])), ['deep', 'opus']);
+  assert.equal(f.run([...design, '--spare', 'yes']).status, 2, 'no flag can raise the reading');
+});
+
+test('a Route-spare: no brief on the default route passes verify with a fresh yes reading', () => {
+  const f = spareFixture();
+  const r = f.run(workerVerify(f.brief('b.md', 'Route-spare: no'), 'opus'));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(f.run(workerVerify(f.brief('plain.md'), 'opus')).status, 1, 'control: without the line the route is the spare one');
+});
+
+test('a Route-spare: no brief whose model is the spare route is a mismatch', () => {
+  const f = spareFixture();
+  const r = f.run(workerVerify(f.brief('b.md', '> **Route-spare:** no'), 'fable'));
+  assert.equal(r.status, 1, r.stdout);
+  assert.deepEqual(out(r).differences.map((d) => d.field), ['model']);
+});
+
+test('verify --helper with a route line for a hard call and a yes reading reads the reading, the lane and the bank', () => {
+  const allowed = spareFixture();
+  const ok = allowed.run(hardVerify(allowed.note()));
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  for (const o of [{ reading: 'no' }, { env: { HIMMEL_CLAUDE_LANE: 'openrouter' } }, { status: SPENT_STATUS }]) {
+    const f = spareFixture(o);
+    const r = f.run(hardVerify(f.note()));
+    assert.equal(r.status, 1, `${JSON.stringify(o)}: ${r.stdout}`);
+    assert.equal(out(r).route.refusal, 'no-authority');
+  }
+});
+
+test('on the helper path an unread bank gives the default', () => {
+  const f = spareFixture({ status: null });
+  const r = f.run(hardVerify(f.note()));
+  assert.equal(r.status, 1, r.stdout);
+  assert.equal(out(r).route.refusal, 'no-authority');
+});
+
+test('a design leg on the impl chain routes to class top at high with the reading yes', () => {
+  const t = cleared();
+  const r = decide(t, spareSnap(t), DESIGN);
+  assert.deepEqual([r.rule, r.class, r.effort, r.alias, r.spare?.account], ['W5', 'top', 'high', 'fable', ACCT]);
+});
+
+test('the same ask routes to its default with the reading no, and with it unknown', () => {
+  const t = cleared();
+  for (const value of ['no', 'unknown']) {
+    const r = decide(t, spareSnap(t, {}, value), DESIGN);
+    assert.deepEqual([r.class, r.alias, r.spare], ['deep', 'opus', undefined], value);
+  }
+});
+
+test('a plan-writing leg, a closure round and a design thread on the think chain stay on their default with the reading yes', () => {
+  const t = cleared();
+  for (const ask of [{ kind: 'plan-writing' }, { kind: 'closure-round' }, { ...DESIGN, role: 't3' }]) {
+    assert.deepEqual(decide(t, spareSnap(t), ask), decide(t, spareSnap(t, {}, 'no'), ask), JSON.stringify(ask));
+  }
+});
+
+test('with the reading yes, every real row except W5, H9 and J1 returns the same answer as with it no', () => {
+  const t = cleared();
+  for (const row of routable(t).filter((r) => !['W5', 'H9', 'J1'].includes(r.id))) {
+    const { ask, trust } = factsOf(row);
+    assert.deepEqual(decide(t, spareSnap(t, { trust }), ask), decide(t, spareSnap(t, { trust }, 'no'), ask), row.id);
+  }
+});
+
+test('an api-chain ask with the reading yes stays on its default', () => {
+  const f = spareFixture();
+  const a = out(f.run(['ask', '--kind', 'judge', '--phase', 'first', '--files', 'scripts/hooks/x.sh', '--api']));
+  assert.deepEqual([a.rule, a.class, a.lane, a.spare], ['J1', 'deep', 'api', undefined], JSON.stringify(a));
+});
+
+test('with HIMMEL_CLAUDE_LANE set to openrouter or claudex, the reading yes stays on its default', () => {
+  const f = spareFixture();
+  for (const HIMMEL_CLAUDE_LANE of ['openrouter', 'claudex']) {
+    assert.deepEqual(picked(f.run(design, { HIMMEL_CLAUDE_LANE })), ['deep', 'opus'], HIMMEL_CLAUDE_LANE);
+  }
+});
+
+test('with the native bank state spent, the reading yes changes nothing', () => {
+  const t = cleared();
+  assert.deepEqual(decide(t, spareSnap(t, { spent: ['fable'] }), DESIGN), decide(t, spareSnap(t, { spent: ['fable'] }, 'no'), DESIGN));
+});
+
+test('with every pending mark set, the reading yes changes nothing', () => {
+  const asks = (row) => [[factsOf(row).ask, { trust: factsOf(row).trust }], [FIRST_TRUST, { trust: 'yes' }], [HARD, { openings: LEG_DOC }]];
+  for (const row of routable(REAL)) {
+    for (const [ask, over] of asks(row)) {
+      assert.deepEqual(decide(REAL, spareSnap(REAL, over), ask), decide(REAL, spareSnap(REAL, over, 'no'), ask), row.id);
+    }
+  }
+});
+
+test('a first judge of a trust-path PR routes to class top with the reading yes', () => {
+  const t = cleared();
+  const r = decide(t, spareSnap(t, { trust: 'yes' }), FIRST_TRUST);
+  assert.deepEqual([r.rule, r.class, r.effort, r.alias], ['J1', 'top', 'high', 'fable']);
+});
+
+test('a non-trust first judge and a later-push judge (J2) stay on their default', () => {
+  const t = cleared();
+  const cases = [
+    [{ kind: 'judge', phase: 'first', delta_class: 'non-trust' }, 'no'], [FIRST_TRUST, 'no'],
+    [{ kind: 'judge', phase: 're-judge', delta_class: 'finding' }, 'yes'], [{ kind: 'judge', phase: 're-judge', delta_class: 'trust' }, 'yes'],
+  ];
+  for (const [ask, trust] of cases) {
+    assert.deepEqual(decide(t, spareSnap(t, { trust }), ask), decide(t, spareSnap(t, { trust }, 'no'), ask), JSON.stringify(ask));
+  }
+});
+
+test('a first judge of a trust-path PR with the reading no, and with it unknown, stays on its default', () => {
+  const t = cleared();
+  for (const value of ['no', 'unknown']) assert.equal(decide(t, spareSnap(t, { trust: 'yes' }, value), FIRST_TRUST).alias, 'opus', value);
+});
+
+test('J1 with its mark set does not move', () => {
+  assert.equal(REAL.rows.find((r) => r.id === 'J1').pending.when_spare, 'ticket 10505, decision 1121');
+  assert.equal(decide(REAL, spareSnap(REAL, { trust: 'yes' }), FIRST_TRUST).alias, 'opus');
+});
+
+const hardSnap = (t, value, evidence = 'leg-doc') => spareSnap(t, { openings: { 'evidence:/p': { open: true, evidence } } }, value);
+
+test('a hard call with a leg-doc pointer opens H9 with the reading yes', () => {
+  const t = cleared();
+  const r = decide(t, hardSnap(t, 'yes'), HARD);
+  assert.deepEqual([r.rule, r.alias, r.effort, r.spare?.account], ['H9', 'fable', 'high', ACCT]);
+});
+
+test('one with a check or verdict pointer does not', () => {
+  const t = cleared();
+  for (const evidence of ['check', 'verdict']) assert.equal(decide(t, hardSnap(t, 'yes', evidence), HARD).refusal, 'no-authority', evidence);
+});
+
+test('with the reading no or unknown it is refused for lack of authority', () => {
+  const t = cleared();
+  for (const value of ['no', 'unknown']) assert.equal(decide(t, hardSnap(t, value), HARD).refusal, 'no-authority', value);
+});
+
+test('it writes one step row with authority evidence and a spare field, and its pointer is refused a second time', () => {
+  const f = spareFixture();
+  const doc = f.note();
+  assert.equal(f.run(hardAsk(doc)).status, 0);
+  const steps = f.rows().filter((r) => r.event === 'step');
+  assert.deepEqual([steps.length, steps[0]?.authority, steps[0]?.spare?.account], [1, 'evidence', ACCT]);
+  assert.equal(f.rows().filter((r) => r.spare).length, 1, 'one row carries the spare field');
+  const again = f.run(hardAsk(doc));
+  assert.equal(again.status, 3, again.stdout);
+  assert.equal(out(again).refusal, 'no-authority');
+});
+
+test('H9\'s own pending authority is unchanged and a typed Tier line still opens it', () => {
+  const h9 = REAL.rows.find((r) => r.id === 'H9');
+  assert.deepEqual([h9.pending.authority, h9.pending.when_spare, h9.today.authority, h9.proposed.authority], ['ticket 11710', 'ticket 11695, RULE 2', 'tier-line', 'evidence-or-operator']);
+  const r = decide(REAL, spareSnap(REAL), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: the one hard call' } });
+  assert.deepEqual([r.alias, r.spare], ['fable', undefined]);
+});
+
+const spareLint = (id, value) => lintOf((t) => { Object.assign(t.rows.find((r) => r.id === id).when_spare, value); });
+
+test('a `when_spare` value is at most class top and effort high', () => {
+  assert.deepEqual(lintTable(REAL, INPUTS), []);
+  assert.match(spareLint('W5', { effort: 'xhigh' }).join('\n'), /W5 when_spare/);
+  assert.match(spareLint('W5', { class: 'beyond' }).join('\n'), /W5 when_spare/);
+});
+
+test('a `when_spare` value below its row\'s default fails lint', () => {
+  assert.match(spareLint('W5', { class: 'standard' }).join('\n'), /W5 when_spare .*below/);
+});
+
+test('I9 fails on a `pending.when_spare` mark with no ask or ticket', () => {
+  const broken = clone(REAL);
+  broken.rows.find((r) => r.id === 'W5').pending.when_spare = 'later';
+  assert.throws(() => INVARIANTS.I9(broken));
+  assert.match(lintTable(broken, INPUTS).join('\n'), /W5 when_spare waits on no ask or ticket/);
+});
+
+const briefAsk = (p) => [...design, '--brief', p];
+const lockOf = (f) => `${f.ledger}.spare.lock`;
+const aged = (path, seconds) => { const t = Date.now() / 1000 - seconds; utimesSync(path, t, t); };
+
+test('a spare answer writes a ledger row with a spare field even without `--record`', () => {
+  const f = spareFixture();
+  const r = f.run(design);
+  const [row] = f.rows();
+  assert.deepEqual([row.event, row.spare?.account, row.route_id], ['ask', ACCT, out(r).route_id]);
+});
+
+test('the same brief asked on no and then on yes leaves a counted spare row', () => {
+  const f = spareFixture({ reading: 'no' });
+  const p = f.brief('b.md');
+  const first = out(f.run([...briefAsk(p), '--record']));
+  f.set('yes');
+  const second = out(f.run([...briefAsk(p), '--record']));
+  assert.notEqual(first.route_id, second.route_id);
+  assert.equal(f.rows().filter((r) => r.spare).length, 1);
+});
+
+test('a lock left by a crashed ask (dead holder pid, lock aged past 30 seconds) is reclaimed, and two askers reclaiming at once do not both hold it', async () => {
+  const f = spareFixture();
+  const dead = spawnSync('sh', ['-c', 'echo $$']).stdout.toString().trim();
+  mkdirSync(lockOf(f)); writeFileSync(`${lockOf(f)}.pid`, `${dead}\n`); aged(lockOf(f), 60);
+  assert.deepEqual(picked(f.run(design)), ['top', 'fable']);
+  assert.equal(existsSync(lockOf(f)), false);
+  const lock = join(f.dir, 'race.lock');
+  const trace = join(f.dir, 'race.trace');
+  mkdirSync(lock); aged(lock, 60);
+  const lib = join(HERE, '..', '..', 'lib', 'dir-lock.mjs');
+  const body = `import { appendFileSync } from 'node:fs'; import { withDirLock } from ${JSON.stringify(lib)};
+    withDirLock(${JSON.stringify(lock)}, { waitMs: 20000, crashAfterS: 30 }, () => {
+      appendFileSync(${JSON.stringify(trace)}, 'in\\n'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300); appendFileSync(${JSON.stringify(trace)}, 'out\\n'); });`;
+  const codes = await Promise.all([1, 2, 3].map(() => new Promise((resolve) => spawn(process.execPath, ['--input-type=module', '-e', body], { stdio: 'inherit' }).on('close', resolve))));
+  assert.deepEqual(codes, [0, 0, 0]);
+  assert.deepEqual(readFileSync(trace, 'utf8').trim().split('\n'), ['in', 'out', 'in', 'out', 'in', 'out']);
+});
+
+test('a held lock past the 5-second wait gives the default, not an error', () => {
+  const f = spareFixture();
+  mkdirSync(lockOf(f)); writeFileSync(`${lockOf(f)}.pid`, `${process.pid}\n`); aged(lockOf(f), 60);
+  const started = Date.now();
+  const r = f.run(design);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(picked(r), ['deep', 'opus']);
+  assert.ok(Date.now() - started >= 5000, 'it waited the 5 seconds');
+  assert.equal(existsSync(lockOf(f)), true, 'a live holder keeps its lock');
+});
+
+test('an ask that cannot take the lock in 5 seconds gets the default', () => {
+  const f = spareFixture();
+  mkdirSync(lockOf(f));
+  assert.deepEqual(picked(f.run(design)), ['deep', 'opus']);
+  assert.equal(f.rows().filter((r) => r.spare).length, 0);
+});
+
+test('an ask then a dispatch verify of the same F3 pointer is allowed', () => {
+  const f = spareFixture();
+  const doc = f.note();
+  assert.equal(f.run(hardAsk(doc)).status, 0);
+  const r = f.run(hardVerify(doc, '--tool-use-id', 'toolu_1'));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('a second verify of the same pointer under another tool-use id is refused', () => {
+  const f = spareFixture();
+  const doc = f.note();
+  assert.equal(f.run(hardAsk(doc)).status, 0);
+  assert.equal(f.run(hardVerify(doc, '--tool-use-id', 'toolu_1')).status, 0);
+  const r = f.run(hardVerify(doc, '--tool-use-id', 'toolu_2'));
+  assert.equal(r.status, 1, r.stdout);
+  assert.equal(out(r).route.refusal, 'no-authority');
+});
+
+test('a forged step row with another route id opens nothing', () => {
+  const f = spareFixture();
+  const doc = f.note();
+  writeFileSync(f.ledger, `${JSON.stringify({ event: 'step', route_id: 'forged000000', authority: 'evidence', pointer_digest: createHash('sha256').update(doc).digest('hex'), key: '' })}\n`);
+  const r = f.run(hardVerify(doc, '--tool-use-id', 'toolu_1'));
+  assert.equal(r.status, 1, r.stdout);
+  assert.equal(out(r).route.refusal, 'no-authority');
+});
+
+test('with the cap at 2, a third spare ask for the same login in 6 hours gets the default, while a re-ask with the same key and the verify of an admitted brief do not count against themselves', () => {
+  assert.equal(REAL.spare_cap_6h, 2);
+  const f = spareFixture();
+  const [a, b, c] = ['a.md', 'b.md', 'c.md'].map((n) => f.brief(n));
+  assert.deepEqual(picked(f.run(briefAsk(a))), ['top', 'fable']);
+  assert.deepEqual(picked(f.run(briefAsk(b))), ['top', 'fable']);
+  const third = out(f.run(briefAsk(c)));
+  assert.deepEqual([third.class, third.alias], ['deep', 'opus']);
+  assert.match(third.reason, /spare cap reached/);
+  assert.deepEqual(picked(f.run(briefAsk(a))), ['top', 'fable'], 're-ask with the same key');
+  const admitted = f.run(workerVerify(b, 'fable'));
+  assert.equal(admitted.status, 0, admitted.stdout + admitted.stderr);
+  f.set('yes', 'bbbbbbbbbbbbbbbb');
+  assert.deepEqual(picked(f.run(briefAsk(c))), ['top', 'fable'], 'another login has its own count');
+});
+
+test('a verify of a spare route with another key over the cap differs', () => {
+  const f = spareFixture();
+  for (const n of ['a.md', 'b.md']) f.run(briefAsk(f.brief(n)));
+  const r = f.run(workerVerify(f.brief('c.md'), 'fable'));
+  assert.equal(r.status, 1, r.stdout);
+  assert.deepEqual(out(r).differences.map((d) => d.field), ['model']);
+});
+
+test('two asks at once under the lock admit no more than the cap', async () => {
+  const f = spareFixture();
+  f.run(briefAsk(f.brief('a.md')));
+  const answers = await Promise.all(['b.md', 'c.md', 'd.md'].map((n) => f.start(briefAsk(f.brief(n)))));
+  assert.deepEqual(answers.map((a) => a.alias).sort(), ['fable', 'opus', 'opus']);
+});
+
+test('a row older than 6 hours does not count', () => {
+  const f = spareFixture();
+  const old = new Date(Date.now() - 7 * 3600 * 1000).toISOString();
+  writeFileSync(f.ledger, ['x', 'y'].map((k) => `${JSON.stringify({ event: 'ask', key: k, key_digest: k, route_id: k, spare: { account: ACCT, at: old } })}\n`).join(''));
+  assert.deepEqual(picked(f.run(design)), ['top', 'fable']);
 });
