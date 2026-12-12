@@ -88,11 +88,12 @@ snap_json
 jq '.paths += ["'"$LUNA_VAULT_PATH"'/Clippings/ghost.md"]' "$HIMMEL_STATE_DIR/luna-enrichment-sla.json" > "$W/snap.new" && mv "$W/snap.new" "$HIMMEL_STATE_DIR/luna-enrichment-sla.json"
 lacks "4 a drained note replaced by a new arrival counts as a drain" "$(doctor C134)" "none drained"
 snap_json
-cp "$HIMMEL_STATE_DIR/luna-enrichment-sla.json" "$W/snap.keep"
+cp "$HIMMEL_STATE_DIR/luna-enrichment-sla.json" "$W/snap.keep" || { echo "FAIL - 4 no baseline snapshot to compare"; fails=$((fails+1)); }
 nojq="$W/nojq"; mkdir -p "$nojq"; ln -sf "$(command -v bash)" "$nojq/bash"
 for t in awk sort comm grep head find stat date cat tr dirname mktemp mv rm mkdir sed git sleep; do ln -sf "$(command -v "$t")" "$nojq/$t" 2>/dev/null; done
-PATH="$nojq" bash "$ROOT/scripts/himmel-doctor.sh" --only C134 --no-color --root "$ROOT" > /dev/null 2>&1
-contains "4 a doctor run without jq leaves the drain snapshot untouched" "$(cat "$HIMMEL_STATE_DIR/luna-enrichment-sla.json")" "$(cat "$W/snap.keep")"
+nojq_out=$(PATH="$nojq" bash "$ROOT/scripts/himmel-doctor.sh" --only C134 --no-color --root "$ROOT" 2>&1)
+contains "4 the jq-less doctor run reached the C134 check" "$nojq_out" "C134-luna-enrichment-sla"
+if cmp -s "$HIMMEL_STATE_DIR/luna-enrichment-sla.json" "$W/snap.keep"; then echo "ok - 4 a doctor run without jq leaves the drain snapshot byte-identical"; else echo "FAIL - 4 a doctor run without jq changed the drain snapshot"; fails=$((fails+1)); fi
 
 export LUNA_STATE_DIR="$W/lunastate" PMR_STATE="$W/pmr"
 mkdir -p "$LUNA_STATE_DIR" "$PMR_STATE"

@@ -129,7 +129,7 @@ EOF_ROWS
         # shellcheck source=prim.sh
         # shellcheck disable=SC1091
         . "$REPO_ROOT/scripts/lib/prim.sh" 2>/dev/null
-        snap_new=$(printf '%s\n' "$cur_paths" | jq -c -R -s --argjson c "$count" --argjson d "$drain_ts" --argjson t "$now" '{count: $c, last_drain_ts: $d, checked_ts: $t, paths: (split("\n") | map(select(. != "")))}' 2>/dev/null)
+        snap_new=$(printf '%s\n' "$cur_paths" | jq -c -R -s --argjson c "$count" --argjson d "$drain_ts" --argjson t "$now" '{count: $c, last_drain_ts: $d, checked_ts: $t, paths: (split("\n") | map(select(. != "")))}' 2>/dev/null) || snap_new=""
         [ -z "$snap_new" ] || printf '%s\n' "$snap_new" | atomic_write "$snap" 2>/dev/null || true
     fi
     if [ "$count" -gt 0 ] && [ "$oldest" -gt $((24 * 3600)) ]; then
