@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for check-live-caller.sh: which references make an added script wired.
 # Usage: bash scripts/testing/test-check-live-caller.sh
-# Promise: this suite fails when a prose, comment, test-only or dead-island mention counts as a live caller, or a pending file outside the temp dir and repo is read
+# Promise: this suite fails when a prose, comment, test-only or dead-island mention counts as a live caller, a registered evidence driver or proof check is refused (or an unregistered path accepted), or a pending file outside the temp dir and repo is read
 # shellcheck disable=SC2015,SC2016  # ok/no never fail; the printf bodies are literal fixture text
 set -uo pipefail
 
@@ -15,7 +15,7 @@ no() { echo "  FAIL  $1"; fail=$((fail+1)); }
 
 R="$T/repo"
 mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/ci" "$R/scripts/handover" "$R/scripts/tools" "$R/scripts/lib" \
-  "$R/scripts/observability" "$R/scripts/himmelctl/lib" "$R/docs" "$R/marketplace/plugins/p/skills/s" "$R/.github/workflows"
+  "$R/scripts/observability" "$R/scripts/himmelctl/lib" "$R/docs" "$R/marketplace/plugins/p/skills/s" "$R/.github/workflows" "$R/scripts/evidence" "$R/scripts/proof"
 cp "$HERE/check-live-caller.sh" "$R/scripts/testing/"
 cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
 printf 'bash scripts/handover/wired.sh\nnode scripts/handover/wired.mjs\nbash scripts/handover/wired-chain.sh\n' > "$R/scripts/ci/run-shell-tests.sh"
@@ -111,6 +111,33 @@ live 1 "U11 a package.json test script does not count" scripts/tools/pkgtest.sh
 live 1 "U12 a script nothing names" scripts/tools/lonely.sh
 live 0 "U13a an existing code file in the tree is a caller (reachability is judged over the PR's added set)" scripts/tools/islandB.sh
 live 1 "U14 one unwired among wired fails the call" scripts/tools/real.sh scripts/tools/lonely.sh
+
+echo "== R registry-driven proof checks and evidence drivers"
+drv=scripts/evidence/drivers; chk=scripts/proof/checks
+mkdir -p "$R/$drv/himmel/sub" "$R/$chk/himmel/sub" "$R/$drv/9bad" "$R/$chk/9bad"
+bad=()
+for d in "$drv" "$chk"; do
+  for f in himmel/9001.sh himmel/foo.sh himmel/9002a.sh himmel/sub/9003.sh 9bad/9004.sh; do
+    printf '#!/usr/bin/env bash\n:\n' > "$R/$d/$f"
+    [ "$f" = himmel/9001.sh ] || bad+=("$d/$f")
+  done
+done
+commit_r() { git -C "$R" add -A && git -C "$R" commit -q -m "$1" || exit 1; }
+printf 'DRIVERS=scripts/evidence/drivers\n' > "$R/scripts/evidence/record.sh"
+printf 'CHECKS=scripts/proof/checks\n' > "$R/scripts/proof/run.sh"
+commit_r "feat: registries and drivers"
+live 0 "R1 a registered evidence driver is wired" "$drv/himmel/9001.sh"
+live 0 "R2 a registered proof check is wired" "$chk/himmel/9001.sh"
+n=0
+for f in "${bad[@]}"; do n=$((n+1)); live 1 "R3.$n a non-matching path is not registered: $f" "$f"; done
+printf ':\n' > "$R/scripts/evidence/record.sh"; printf ':\n' > "$R/scripts/proof/run.sh"
+live 0 "R4 the registry line is read at <ref>, not the working tree (driver)" "$drv/himmel/9001.sh"
+live 0 "R5 the registry line is read at <ref>, not the working tree (check)" "$chk/himmel/9001.sh"
+commit_r "chore: drop registry lines"
+live 1 "R6 without DRIVERS= the driver is unwired" "$drv/himmel/9001.sh"
+live 1 "R7 without CHECKS= the check is unwired" "$chk/himmel/9001.sh"
+printf 'DRIVERS=scripts/evidence/drivers\n' > "$R/scripts/evidence/record.sh"; printf 'CHECKS=scripts/proof/checks\n' > "$R/scripts/proof/run.sh"
+live 1 "R8 a registry line only in the working tree does not count" "$drv/himmel/9001.sh" "$chk/himmel/9001.sh"
 
 echo "== E usage and errors =="
 live 2 "E1 no script argument is a usage error"
