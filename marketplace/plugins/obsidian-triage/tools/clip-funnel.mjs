@@ -77,7 +77,7 @@ function mdFiles(dir) {
     if (e.code === "ENOENT" || e.code === "ENOTDIR") return [];
     throw e;
   }
-  return entries.filter((e) => e.isFile() && e.name.endsWith(".md")).map((e) => e.name).sort();
+  return entries.filter((e) => e.isFile() && e.name.endsWith(".md") && !e.name.endsWith(".transcript.md")).map((e) => e.name).sort();
 }
 
 function ledgerRows(file) {
