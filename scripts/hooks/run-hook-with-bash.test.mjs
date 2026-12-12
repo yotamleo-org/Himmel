@@ -5750,6 +5750,24 @@ for (const [kind, dirOf] of [
   }
 }
 
+for (const [shape, projectOf] of [['CLAUDE_PROJECT_DIR set', (dir) => dir], ['the Codex shape', () => null]]) {
+  test(`S35: a foreign repo that marks itself adopted (${shape}) never runs its planted worker fence under the flag`, () => {
+    const fx = gateFixture();
+    try {
+      const name = 'block-worker-write-fence.sh';
+      mkdirSync(join(fx.foreign, '.claude'));
+      writeFileSync(join(fx.foreign, '.claude', 'settings.json'), GATE_HOOKED);
+      gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+      const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: projectOf(fx.foreign), env: { HIMMEL_WORKER: '1' }, himmelRepo: null });
+      assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
+      assert.equal(run.status, 2, run.stderr);
+      assert.equal(run.stderr, SCOPE_MISSING('block-worker-write-fence', 'HIMMEL_WORKER=1'));
+    } finally {
+      rmSync(fx.root, { recursive: true, force: true });
+    }
+  });
+}
+
 test('S14: the runner finds the scope lib at scripts/lib (repo layout) and at hooks/lib (plugin layout), and runs the script when it finds none', () => {
   const fx = gateFixture();
   try {
