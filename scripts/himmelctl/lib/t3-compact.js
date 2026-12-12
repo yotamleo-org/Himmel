@@ -180,7 +180,8 @@ async function vacuum(deps) {
       result = 'result: declined after the dry run; --fix did not run';
     } else {
       probe();
-      if (fingerprint(db) !== verified.atBackup) throw new Error('the database changed after the backup');
+      const now = fingerprint(db);
+      if (now !== verified.atBackup) throw new Error(`the database changed after the backup (db,wal size:mtime ${verified.atBackup} -> ${now})`);
       fixing = true;
       result = untouched.test(doctor('--fix'))
         ? 'result: no-op, T3 doctor changed nothing'
