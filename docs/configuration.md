@@ -117,7 +117,7 @@ Himmel uses `gpt-6.3-astra` as its GPT model unless you pick another.
 |---|---|---|---|---|---|
 | Your preferred GPT model, for example `gpt-6.2-sol` | user · `{"models": {"gpt": "gpt-6.2-sol"}}` in `~/.himmel/config.json` (`HIMMEL_CONFIG_DIR`), written only by you | the next launch or routing call, with no release; an explicit `CODEX_MODEL` still wins for `claude-codex` | `node scripts/lanes/route.mjs ask --kind implement --lane codex-t3 --no-lanes` names your model | delete the `models.gpt` key | `scripts/lib/supported-models.cjs`, `scripts/claude-codex`, `scripts/lanes/route.mjs` |
 
-An id that is not a current GPT model falls back to `gpt-6.3-astra` in the model list and in lane routing, and the model list prints a warning naming `models.gpt`. `claude-codex` passes the id to the proxy as written, so a mistyped id fails there at launch.
+An id that is not a current GPT model falls back to `gpt-6.3-astra` in the model list and in lane routing, and the model list prints a warning naming `models.gpt`. `claude-codex` passes a plain model slug (letters, digits, `.`, `_` and `-` only) to the proxy as written, so a mistyped slug fails there at launch. Any other value, such as one with a trailing space, makes `claude-codex` use `gpt-6.3-astra`.
 
 ### Install answers
 

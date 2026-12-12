@@ -16,7 +16,7 @@ import { gitClean } from './git-clean.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
 const { resolveBash } = createRequire(import.meta.url)('../hooks/run-hook-with-bash.js');
-const { readPreferredGpt } = createRequire(import.meta.url)('../lib/supported-models.cjs');
+const { preferredGptModel } = createRequire(import.meta.url)('../lib/supported-models.cjs');
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = join(HERE, '..', '..');
@@ -100,6 +100,7 @@ export function rankedModels(registry, entry, cls, chainName, { effort = null, k
   const raw = lanes.flatMap((lane) => (lane.models ?? [])
     .filter((m) => Boolean(effortsForClass(m, cls)) && onChain(m, chainName) && kindAllowedForModel(m, kind))
     .map((model, idx) => ({ lane, model, idx })));
+  const preferred = preferredGptModel();
   return raw.sort((a, b) => {
     const specA = Array.isArray(a.model.allowed_kinds) && present(kind) && a.model.allowed_kinds.includes(kind) ? 0 : 1;
     const specB = Array.isArray(b.model.allowed_kinds) && present(kind) && b.model.allowed_kinds.includes(kind) ? 0 : 1;
@@ -114,7 +115,6 @@ export function rankedModels(registry, entry, cls, chainName, { effort = null, k
     };
     const fitDiff = fitsWithoutLift(a.model) - fitsWithoutLift(b.model);
     if (fitDiff !== 0) return fitDiff;
-    const preferred = readPreferredGpt();
     const wantA = a.model.id === preferred ? 0 : 1;
     const wantB = b.model.id === preferred ? 0 : 1;
     return wantA !== wantB ? wantA - wantB : a.idx - b.idx;

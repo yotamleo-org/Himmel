@@ -205,13 +205,24 @@ function readPreferredGpt(env = process.env) {
   }
 }
 
+function isCurrentGpt(modelsById, id) {
+  const e = modelsById.get(id);
+  return Boolean(e && e.family === 'gpt' && e.status === 'current');
+}
+
+function preferredGptModel(opts) {
+  const want = readPreferredGpt();
+  if (!want) return null;
+  const loaded = loadSupportedModels(opts);
+  return loaded.ok && isCurrentGpt(loaded.modelsById, want) ? want : null;
+}
+
 let warnedGpt = null;
 function gptFamilyDefault(data, modelsById) {
   const shipped = data.family_defaults.gpt;
   const want = readPreferredGpt();
   if (!want) return shipped;
-  const e = modelsById.get(want);
-  if (e && e.family === 'gpt' && e.status === 'current') return want;
+  if (isCurrentGpt(modelsById, want)) return want;
   if (warnedGpt !== want) {
     warnedGpt = want;
     process.stderr.write(`supported-models: models.gpt "${want}" in config.json is not a current gpt model; using ${shipped}\n`);
@@ -569,7 +580,7 @@ module.exports = {
   REPO_RELATIVE_PATH,
   resolveListPath,
   loadSupportedModels,
-  readPreferredGpt,
+  preferredGptModel,
   check,
   list,
   nearest,

@@ -31,7 +31,7 @@ MOCK
 run_launcher() {
   local name="$1"
   shift
-  ( cd "$WORK" && HOME="$FAKEHOME" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
+  ( cd "$WORK" && HOME="$FAKEHOME" HIMMEL_CONFIG_DIR="$FAKEHOME/.himmel" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
       CODEX_MODEL="${MODEL-gpt-5.6-sol}" CLAUDE_CODEX_DOTENV_ROOT="$WORK" \
       bash "$LAUNCHER" "$@" >"$WORK/out.txt" 2>&1 )
   local got=$?
@@ -81,7 +81,7 @@ done
 run_launcher_expect() {
   local name="$1" expected="$2" needle="$3"
   shift 3
-  ( cd "$WORK" && HOME="$FAKEHOME" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
+  ( cd "$WORK" && HOME="$FAKEHOME" HIMMEL_CONFIG_DIR="$FAKEHOME/.himmel" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
       CODEX_MODEL="${MODEL:-gpt-5.6-sol}" CLAUDE_CODEX_DOTENV_ROOT="$WORK" \
       bash "$LAUNCHER" "$@" >"$WORK/out.txt" 2>&1 )
   local got=$?
@@ -349,7 +349,7 @@ run_launcher "deleted new-path hud source mirrors removal"
 setup
 MODEL="gpt-5.6-sol"
 touch "$WORK/.salus"
-( cd "$WORK" && HOME="$FAKEHOME" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
+( cd "$WORK" && HOME="$FAKEHOME" HIMMEL_CONFIG_DIR="$FAKEHOME/.himmel" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
     CODEX_MODEL="$MODEL" CLAUDE_CODEX_DOTENV_ROOT="$WORK" \
     bash "$LAUNCHER" >"$WORK/out.txt" 2>&1 )
 rc=$?
@@ -359,7 +359,7 @@ rc=$?
 setup
 MODEL="gpt-5.6-sol"
 touch "$WORK/.salus-profile"
-( cd "$WORK" && HOME="$FAKEHOME" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
+( cd "$WORK" && HOME="$FAKEHOME" HIMMEL_CONFIG_DIR="$FAKEHOME/.himmel" PATH="$BIN:$PATH" CLIPROXY_API_KEY="test-key" \
     CODEX_MODEL="$MODEL" CLAUDE_CODEX_DOTENV_ROOT="$WORK" \
     bash "$LAUNCHER" >"$WORK/out.txt" 2>&1 )
 rc=$?
