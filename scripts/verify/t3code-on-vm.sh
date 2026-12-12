@@ -209,7 +209,7 @@ tc_phase() {
 tc_mount() {
     local dir="/home/$TC_USER/.himmel/state/t3-compact/backups"
     if [ "$1" = on ]; then
-        vexec "sudo -n install -d -o $TC_USER -g $TC_USER $dir && sudo -n mount -t tmpfs -o size=64k,mode=0700,uid=\$(id -u $TC_USER),gid=\$(id -g $TC_USER) tmpfs $dir"
+        vexec "sudo -n setpriv --reuid=$TC_USER --regid=$TC_USER --init-groups mkdir -p $dir && sudo -n mount -t tmpfs -o size=64k,mode=0700,uid=\$(id -u $TC_USER),gid=\$(id -g $TC_USER) tmpfs $dir"
     else
         vexec "sudo -n umount $dir"
     fi
