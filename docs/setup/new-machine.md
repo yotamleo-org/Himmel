@@ -449,16 +449,15 @@ works. Read the text of the red row first. If it names the token (`getMe`), `acc
 all break the bridge while the service stays up. If it names none of these, send your bot a
 message to check that it answers.
 
-**To stop the bridge**, remove the service, then delete its file so it does not come back at the
-next login:
+**To stop the bridge**, run:
 
 ```bash
-launchctl remove com.himmel.telegram-bridge
-rm -f ~/Library/LaunchAgents/com.himmel.telegram-bridge.plist
+node scripts/himmelctl/bin.js bridge disable
 ```
 
-This stops the service. It leaves `bridge.enabled` set in `~/.himmel/config.json`, so
-`himmelctl status` still expects the bridge. Set it to `false` there to opt out.
+You should see one line of JSON that starts with `{"ok":true`. It stops the service, removes its
+file so it does not come back at the next login, and sets `bridge.enabled` to `false` in
+`~/.himmel/config.json`. Your token and `access.json` stay where they are.
 
 ### Linux station (Arch / CachyOS)
 
@@ -958,8 +957,11 @@ install with the remediation named, never auto-rolled-back; without
 `loginctl enable-linger`, the systemd user unit only runs while that user is
 logged in and stops at logout). On a Mac, `himmelctl bridge enable` installs and
 starts a background service (the LaunchAgent `com.himmel.telegram-bridge`), and
-this row turns green once the service is loaded. A persistence state that cannot
-be read is never reported as healthy. When `bridge.enabled` is not `true` in `~/.himmel/config.json`,
+this row checks it: a missing plist, a plist launchd has not loaded, or a
+`launchctl` that cannot answer each report `degraded` with the reason and the
+fix (`himmelctl bridge enable`); an installed and loaded agent reports
+`present`. An unverified persistence state is never reported as
+healthy. When `bridge.enabled` is not `true` in `~/.himmel/config.json`,
 `bridge-persistence` and `bridge-health` report a clean absence (`n/a`), not a
 failure: opting out is not a fault.
 

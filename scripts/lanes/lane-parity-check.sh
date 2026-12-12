@@ -37,7 +37,7 @@ T="$(tmpdir)" || exit 2
 trap 'rm -rf "$T"' EXIT
 
 names_of() {
-    { grep -oE '[A-Za-z0-9_-]+\.sh' || true; } | { grep -vxE 'run-node\.sh|resolve-node\.sh|run-hook\.sh|antigravity-hook-adapter\.sh' || true; } | sort -u
+    { grep -oE '[A-Za-z0-9_-]+\.sh' || true; } | { grep -vxE 'run-node\.sh|resolve-node\.sh|run-hook\.sh|antigravity-hook-adapter\.sh|himmel-scope\.sh' || true; } | sort -u
 }
 
 : > "$T/claude.raw"

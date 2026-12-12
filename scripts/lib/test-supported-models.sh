@@ -130,8 +130,8 @@ for pair in \
   "gpt-5.6-luna=gpt-6-luna" \
   "gemini-2.5-flash-lite=gemini-3.8-flash" \
   "gemini-2.5-pro=gemini-4-neon" \
-  "gpt-4o=gpt-6.2-sol" \
-  "gpt-5.5=gpt-6.2-sol" \
+  "gpt-4o=gpt-6.3-astra" \
+  "gpt-5.5=gpt-6.3-astra" \
   "deepseek-v4=deepseek-flash"; do
   given="${pair%%=*}"
   want="${pair#*=}"
@@ -244,7 +244,7 @@ expect_contains "reader still emits refusal" "supported-models: refused: gpt-5.6
 echo "== list filters =="
 run_sh list --current --family gpt
 expect_rc "list --current --family gpt exits 0" 0
-expect_eq "list --current --family gpt prints 4 current gpt ids" "$(printf 'gpt-6.2-sol\ngpt-6.2-astra\ngpt-6.1-terra\ngpt-6-luna')"
+expect_eq "list --current --family gpt prints 4 current gpt ids" "$(printf 'gpt-6.2-sol\ngpt-6.3-astra\ngpt-6.1-terra\ngpt-6-luna')"
 
 run_sh list --lane native
 expect_rc "list --lane native exits 0" 0
