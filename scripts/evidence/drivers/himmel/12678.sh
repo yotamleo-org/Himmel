@@ -10,7 +10,7 @@ trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/repo/scripts" "$w/ledger" || { echo "EVIDENCE-CLAIM fails: no scratch directories"; exit 1; }
 export HOME="$w/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
-g() { git -C "$w/repo" -c user.name=ev -c user.email=ev@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+g() { git -C "$w/repo" -c user.name=ev -c user.email=ev-c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 printf 'def allow(role):\n    return role == "admin"\n' > "$w/repo/scripts/demo.py"
 { g init -q . && g add . && g commit -q -m base; } || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
 head="$(g rev-parse HEAD)" || { echo "EVIDENCE-CLAIM fails: no fixture head"; exit 1; }
