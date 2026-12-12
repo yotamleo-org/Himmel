@@ -15,6 +15,7 @@ repo="$PWD"
 bin="$repo/scripts/himmelctl/bin.js"
 [ -f "$bin" ] || fail "run this from the repo root"
 fh="$w/fh"
+cfg="$fh/.him""mel/config.json"
 stubs="$w/stubs"
 mkdir -p "$fh/.claude" "$fh/.local/bin" "$fh/units" "$fh/agents" "$stubs" || fail "fixture folders"
 printf '{}\n' >"$fh/.claude/settings.json"
@@ -29,7 +30,7 @@ check() {
 echo "item 6: uninstall in the himmel checkout, user settings already empty (a stub stands in for uninstall.sh)"
 printf '#!/bin/sh\nexit 0\n' >"$fh/stubbash"
 chmod +x "$fh/stubbash"
-out6="$(HOME="$fh" HIMMELCTL_BASH="$fh/stubbash" HIMMELCTL_CACHE_DIR="$fh/cache" HIMMEL_LUNA_CONFIG_PATH="$fh/cache/luna.json" \
+out6="$(HOME="$fh" HIMMELCTL_BASH="$fh/stubbash" HIMMELCTL_CACHE_DIR="$fh/cache" \
     HIMMELCTL_BIN_DIR="$fh/.local/bin" node "$bin" uninstall --yes </dev/null 2>&1)"
 rc6=$?
 echo "rc=$rc6"
@@ -49,7 +50,7 @@ cp "$repo/scripts/lanes/lanes.json" "$fix/scripts/lanes/lanes.json" || fail "lan
 printf '{"plugins":[]}\n' >"$fix/scripts/machine-setup/full-plugin-enable.json"
 printf '#!/bin/sh\nexit 0\n' >"$fix/scripts/adopt.sh"
 chmod +x "$fix/scripts/adopt.sh"
-out7="$(HOME="$fh" HIMMELCTL_CACHE_DIR="$fh/cache7" HIMMEL_LUNA_CONFIG_PATH="$fh/cache7/luna.json" HIMMELCTL_INTERACTIVE=0 \
+out7="$(HOME="$fh" HIMMELCTL_CACHE_DIR="$fh/cache7" HIMMELCTL_INTERACTIVE=0 \
     HIMMELCTL_REPO_ROOT="$fix" node "$bin" install --dry-run --scope user --with-codex </dev/null 2>&1)"
 rc7=$?
 echo "rc=$rc7"
@@ -89,15 +90,15 @@ bridge() {
     local platform="$1"
     shift
     HOME="$fh" PATH="$stubs:$PATH" STUB_LOG="$fh/stub.log" STUB_STATE="$fh/loaded" HIMMELCTL_PLATFORM="$platform" \
-        HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$fh/units" HIMMELCTL_LAUNCH_AGENTS_DIR="$fh/agents" HIMMEL_LUNA_CONFIG_PATH="$fh/bridge.json" \
+        HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$fh/units" HIMMELCTL_LAUNCH_AGENTS_DIR="$fh/agents" \
         node "$bin" bridge "$1" </dev/null 2>&1
 }
-flag() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).bridge.enabled))' "$fh/bridge.json" 2>/dev/null; }
-sum() { cksum "$fh/bridge.json" 2>/dev/null | cut -d' ' -f1; }
+flag() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).bridge.enabled))' "$cfg" 2>/dev/null; }
+sum() { cksum "$cfg" 2>/dev/null | cut -d' ' -f1; }
 
 for leg in linux darwin; do
     if [ "$leg" = linux ]; then artefact="$fh/units"; else artefact="$fh/agents"; fi
-    rm -f "$fh/bridge.json" "$fh/loaded" "$fh/stub.log"
+    rm -f "$cfg" "$fh/loaded" "$fh/stub.log"
     bridge "$leg" enable >/dev/null
     if [ -n "$(ls -A "$artefact")" ] && [ -e "$fh/loaded" ] && [ "$(flag)" = true ]; then check ok "$leg: enable installed it and set the flag"; else check bad "$leg: enable installed it and set the flag"; fi
     d1="$(bridge "$leg" disable)"
