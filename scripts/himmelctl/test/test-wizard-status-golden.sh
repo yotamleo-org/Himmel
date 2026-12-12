@@ -179,9 +179,9 @@ echo "ok: case a — status --json --items <the-six> reports exactly those six, 
 cp "$cacheDir/state.json" "$work/state-luna.json"
 jq --arg key "$targetKey" '.targets[$key].profile = "core"' "$work/state-luna.json" > "$cacheDir/state.json"
 outCore=$(HIMMEL_DOCTOR_QMD_CURL="$work/no-such-curl" run_status_full)
-assert_items_severity "$outCore" "starter install without qmd" "qmd-binary:n/a" "qmd-daemon:n/a"
+assert_items_severity "$outCore" "starter install without qmd" "qmd-binary:n/a" "qmd-daemon:n/a" # t13b-ok: asserts manifest row severities, starts nothing
 outCoreBun=$(run_status_full "$bunStub")
-assert_items_severity "$outCoreBun" "starter install with bun and a failed qmd setup" "qmd-binary:red" "qmd-daemon:degraded"
+assert_items_severity "$outCoreBun" "starter install with bun and a failed qmd setup" "qmd-binary:red" "qmd-daemon:degraded" # t13b-ok: asserts manifest row severities, starts nothing
 cp "$work/state-luna.json" "$cacheDir/state.json"
 rm -f "$work/state-luna.json"
 echo "ok: case a (core) — a starter install without qmd reads qmd-binary and qmd-daemon n/a, not red or degraded" # t13b-ok: prints manifest row ids, starts nothing
