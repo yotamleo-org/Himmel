@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: a dirty note reaches the qmd index, and a failed run never loses its queue entry or advances the watermark.
 # Tests for qmd-luna-tier1.sh against a fake qmd: dirty-only runs, watermark, failure keeps the queue, flock, tier-2 cap and nice.
 set -uo pipefail
 
@@ -8,6 +9,7 @@ trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 ok() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 bad() { echo "  FAIL: $1 ${2:-}"; FAIL=$((FAIL+1)); }
+calls() { wc -l < "$CALLS"; } # read-sink-ok: CALLS is the fake qmd log inside this test's own mktemp dir
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "got '$2' want '$3'"; fi; }
 
 VAULT="$TMP/vault"; STATE="$TMP/state"; CALLS="$TMP/calls"
@@ -45,7 +47,7 @@ rm -f "$CALLS"
 sleep 1
 echo hi > "$VAULT/Clippings/unqueued.md"
 run tier1 >/dev/null
-check "swept note triggers update" "$(wc -l < "$CALLS")" 1
+check "swept note triggers update" "$(calls)" 1
 check "newer_paths counted" "$(jq .newer_paths "$STATE/qmd-luna-watermark.json")" 1
 
 echo "- failed update keeps the queue and the old watermark"
@@ -68,7 +70,7 @@ out=$(run tier1)
 wait
 rm -f "$TMP/slow"
 case "$out" in *"holds the lock"*) ok "second run yields" ;; *) bad "second run yields" "$out" ;; esac
-check "only one qmd call" "$(wc -l < "$CALLS")" 1
+check "only one qmd call" "$(calls)" 1
 
 echo "- tier-2: batch cap 50, niced, bounded"
 rm -f "$CALLS"
@@ -88,7 +90,7 @@ echo "- a queue claimed by a killed run is picked up again"
 rm -f "$CALLS"
 printf '%s\n' "$VAULT/Clippings/stranded.md" > "$STATE/qmd-dirty-paths.queue.taking.99999"
 run tier1 >/dev/null
-check "stranded claim triggers an update" "$(wc -l < "$CALLS")" 1
+check "stranded claim triggers an update" "$(calls)" 1
 check "stranded claim removed" "$(find "$STATE" -name 'qmd-dirty-paths.queue.taking.*' | wc -l)" 0
 
 echo "- a first run with no watermark sweeps recent notes"
@@ -96,7 +98,7 @@ STATE2="$TMP/state2"
 rm -f "$CALLS"
 echo hi > "$VAULT/Clippings/direct-save.md"
 bash "$SCRIPT" tier1 --vault "$VAULT" --state-dir "$STATE2" --qmd-bin "$TMP/qmd" >/dev/null
-check "recent note triggers the first update" "$(wc -l < "$CALLS")" 1
+check "recent note triggers the first update" "$(calls)" 1
 check "first watermark written" "$([ -f "$STATE2/qmd-luna-watermark.json" ] && echo yes || echo no)" yes
 
 echo "- a failed first update leaves no epoch watermark behind"

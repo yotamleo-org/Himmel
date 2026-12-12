@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: a clip reports the right enrichment_state from legacy flags or explicit fields, and the overlay shows notes newer than the watermark.
 # Tests for enrichment-state.mjs: every legacy-flag mapping, explicit-state precedence, terminal rules, writer fields, watermark overlay.
 set -uo pipefail
 
