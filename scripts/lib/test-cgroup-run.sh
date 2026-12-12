@@ -316,9 +316,11 @@ env -i HOME="$D/home" PATH="$D/bin" XDG_CONFIG_HOME="$D/home/.config" XDG_RUNTIM
   "$BASH_ABS" "$RUNNER" --kind suite -- "$D/cmd" > "$D/out" 2> "$D/err" < /dev/null &
 WP=$!
 for _i in $(seq 1 100); do [ -s "$D/systemd-run.calls" ] && break; sleep 0.1; done
+[ -s "$D/systemd-run.calls" ] || row_fail 7e "systemd-run was never reached, so the launch trap was not exercised"
 kill -TERM "$WP"
 wait "$WP"
 RC=$?
+has 7e "TERM while the service is launching: the unit is stopped in the user manager" "$D/systemctl.calls" '--user stop himmel-batch-suite-'
 chk 7e "TERM while the service is launching: exit 143" 143 "$RC"
 chk 7e "TERM while the service is launching: the suite is not started unscoped" 0 "$(lines "$D/cmd.log")"
 chk 7e "TERM while the service is launching: no unscoped row" 0 "$(rowcount "$(LEDGER)" unscoped)"
