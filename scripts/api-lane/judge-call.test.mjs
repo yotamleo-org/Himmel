@@ -310,6 +310,11 @@ test('the question carries the ceilings rows under a Claude chain, withheld unde
   seen = readFileSync(f.p.env, 'utf8');
   assert.match(seen, /CEILINGS: withheld \(non-Claude session:/);
   assert.doesNotMatch(seen, new RegExp(secret));
+  const lo = run({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:9911', ANTHROPIC_MODEL: 'gpt-6.1-sol' });
+  assert.equal(lo.status, 0, lo.stderr);
+  seen = readFileSync(f.p.env, 'utf8');
+  assert.match(seen, /CEILINGS: withheld \(non-Claude session:/);
+  assert.doesNotMatch(seen, new RegExp(secret));
 });
 
 test('with HIMMEL_API_FALLBACK=on and no chain, a refused launch never runs the judge on the subscription without the station grant', () => {

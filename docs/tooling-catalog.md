@@ -894,10 +894,10 @@ changing which config dir loads, so hooks are unaffected).
   resolver also sets `false` for every id in `opts.installed` — the caller's LIVE
   plugin universe — so a newly-installed plugin absent from `catalog` is still
   disabled on a lane whose caller passes that set (the spawn scripts do, via
-  `readEnabledPluginIds`). Two exceptions:
-  - A CATALOG-ONLY caller (one passing no `opts.installed`) retains the gap:
-    there, an id absent from `catalog` goes unmentioned and inherits its enabled
-    state until added (the same staleness class).
+  `readEnabledPluginIds`). One exception: a CATALOG-ONLY caller (one passing no
+  `opts.installed`) retains the gap: there, an id absent from `catalog` goes
+  unmentioned and inherits its enabled state until added (the same staleness
+  class).
 - `profiles` — `operator` (`null` sentinel: full `~/.claude`, never injected),
   `user` (adopter set), `lane-impl` (impl workers: floor +
   `lean-skills`), `lane-review` (automated review-only, same lean set),
