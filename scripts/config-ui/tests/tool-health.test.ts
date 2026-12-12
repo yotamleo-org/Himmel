@@ -9,6 +9,9 @@ import { buildRecord } from "../../eval/worker-digest/tool-health-record.mjs";
 import { startServer } from "../server";
 import { navLinks, parseLanding } from "../public/nav.js";
 import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
+import { readT3ToolRowsAsync } from "../t3-tool-health";
+import { readStoreCoverage } from "../../telemetry/read.mjs";
+import { Database } from "bun:sqlite";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -1979,4 +1982,24 @@ test("I10 telemetry mode: a stale ledger keeps its rows and says stale; an incom
   expect(stale.tools).toEqual(expected.tools);
   w.amend("UPDATE jsonl_ingest_cursors SET complete=0");
   expect(readAt(w.env)).toMatchObject({ state: "absent", tools: [], telemetry: { state: "incomplete", ledgers: { "eval-runs": { state: "incomplete" } } } });
+});
+
+test("telemetry mode: an ingest landing after the caller read its T3 rows cannot make the banner describe rows the response never used", async () => {
+  const w = evalWorld();
+  w.ingestT3(); w.ingestLedgers();
+  const now = Date.now();
+  const callerRows = await readT3ToolRowsAsync(w.env);
+  const run = () => (sources as any).readToolHealth(w.env, new URLSearchParams(), now, { rtk: () => ({ state: "absent" }), t3: callerRows });
+  const before = run();
+  const src = new Database(w.files.source);
+  src.exec(`INSERT INTO orchestration_v2_projection_turn_items VALUES('k','t',NULL,'pt',3,'command_execution','completed','${new Date().toISOString()}','{}');
+    INSERT INTO orchestration_v2_events VALUES(2,'e2','turn-item.updated','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=2;
+    UPDATE orchestration_v2_projection_thread_item_counts SET item_count=3`);
+  src.close();
+  w.ingestT3();
+  const ingested = (readStoreCoverage(w.env) as any).t3.ingested_at;
+  expect(ingested).not.toBe(before.telemetry.t3.ingested_at);
+  const after = run();
+  expect(after.coverage.t3.calls).toBe(before.coverage.t3.calls + 1);
+  expect(after.telemetry.t3.ingested_at).toBe(ingested);
 });
