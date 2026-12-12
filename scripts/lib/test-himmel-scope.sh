@@ -25,6 +25,7 @@ fi
 . "$REPO/scripts/lib/fixture-tempdir.sh"
 T=$(fixture_mktemp_dir) || exit 2
 trap 'rm -rf "$T"' EXIT
+export HIMMEL_PROVENANCE_DIR="$T/provenance"
 
 git_() {
     local d=$1
