@@ -5266,3 +5266,636 @@ test('scope C3: without the skip step N1 and N2 fail, so the rows can fail', () 
     rmSync(fx.root, { recursive: true, force: true });
   }
 });
+
+import { cpSync, statSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+const { wiredCommand: gateWiredCommand, EXPECTED_HOOKS: GATE_ROWS } = await import(pathToFileURL(join(HERE, 'wire-plugin-hook-bash.mjs')).href);
+const GATE_REAL_PLUGIN = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops');
+const GATE_REAL_REPO = join(HERE, '..', '..');
+const GATE_REAL_LIB = join(GATE_REAL_PLUGIN, 'hooks', 'lib', 'himmel-scope.sh');
+const GATE_HOOKED = '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"node scripts/hooks/run-hook-with-bash.js x.sh"}]}]}}\n';
+const GATE_CHIEF_ENV = {
+  HIMMEL_CONSOLE_DOC: '/x/N-chief.md',
+  CHIEF_KILL_OK: '',
+  CLAUDE_PID: '999999',
+  SESSION_NAME_CMDLINE_FILE: '/nonexistent/scope-cmdline',
+  SESSION_NAME_REGISTRY_FILE: '/nonexistent/scope-registry.json',
+};
+const GATE_HAS_JQ = spawnSync('/bin/sh', ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0;
+
+function gateBin(name) {
+  const found = spawnSync('/bin/sh', ['-c', `command -v ${name}`], { encoding: 'utf8' });
+  assert.equal(found.status, 0, `${name} is on PATH`);
+  return found.stdout.trim();
+}
+
+function gateGit(cwd, ...args) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  const run = spawnSync('git', ['-C', cwd, ...SCOPE_GIT_ID, ...args], { encoding: 'utf8', env });
+  assert.equal(run.status, 0, run.stderr);
+}
+
+function gatePlant(file, marker, body = 'exit 0') {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `#!/usr/bin/env bash\ncat >/dev/null\nprintf ran >> '${marker}'\n${body}\n`, { mode: 0o755 });
+}
+
+function gateRepo(dir) {
+  mkdirSync(dir, { recursive: true });
+  gateGit(dir, 'init', '-q');
+  gateGit(dir, 'commit', '-q', '--allow-empty', '-m', 'init');
+}
+
+function gateFixture() {
+  const root = makeTmpDir('hook-bash-gate-');
+  const fx = {
+    root,
+    home: join(root, 'home'),
+    primary: join(root, 'primary'),
+    sibling: join(root, 'sibling'),
+    foreign: join(root, 'foreign'),
+    counts: join(root, 'counts'),
+    markers: join(root, 'markers'),
+    shims: join(root, 'shims'),
+    shimsNoJq: join(root, 'shims-nojq'),
+  };
+  for (const dir of [fx.home, fx.counts, fx.markers, fx.shims, fx.shimsNoJq]) mkdirSync(dir, { recursive: true });
+  gateRepo(fx.primary);
+  mkdirSync(join(fx.primary, '.claude'));
+  writeFileSync(join(fx.primary, '.claude', 'settings.json'), GATE_HOOKED);
+  gateGit(fx.primary, 'worktree', 'add', '-q', '-b', 'sibling', fx.sibling);
+  gateRepo(fx.foreign);
+  for (const name of ['node', 'git', 'jq', 'grep']) {
+    const shim = `#!/bin/sh\nprintf x >> "$HC_COUNT_DIR/${name}"\nexec ${gateBin(name)} "$@"\n`;
+    writeFileSync(join(fx.shims, name), shim, { mode: 0o755 });
+    if (name !== 'jq') writeFileSync(join(fx.shimsNoJq, name), shim, { mode: 0o755 });
+  }
+  return fx;
+}
+
+function gateCount(fx, name) {
+  try {
+    return statSync(join(fx.counts, name)).size;
+  } catch (_e) {
+    return 0;
+  }
+}
+
+function gateReset(fx) {
+  for (const name of ['node', 'git', 'jq', 'grep']) rmSync(join(fx.counts, name), { force: true });
+}
+
+function gateMarker(fx, name) {
+  return join(fx.markers, name);
+}
+
+function gateRan(fx, name) {
+  return existsSync(gateMarker(fx, name));
+}
+
+function gatePlugin(fx, planted) {
+  const pluginRoot = join(fx.root, `plugin-${planted.length}-${Math.random().toString(36).slice(2, 8)}`);
+  cpSync(join(GATE_REAL_PLUGIN, 'hooks'), join(pluginRoot, 'hooks'), { recursive: true, filter: (src) => !/\/test-[^/]*$/.test(src) });
+  cpSync(join(GATE_REAL_PLUGIN, 'scripts'), join(pluginRoot, 'scripts'), { recursive: true, filter: (src) => !/\/test-[^/]*$/.test(src) });
+  for (const name of planted) gatePlant(join(pluginRoot, 'hooks', name), gateMarker(fx, name));
+  return pluginRoot;
+}
+
+function gateRow(script, event = 'PreToolUse') {
+  const row = GATE_ROWS.find((candidate) => candidate.script === script && candidate.event === event);
+  assert.ok(row, `${script} ${event} is in the inventory`);
+  return row;
+}
+
+function gatePayload(event, cwd, extra = {}) {
+  return JSON.stringify({ hook_event_name: event, session_id: 'gate-s', tool_name: 'Bash', tool_input: { command: 'echo ok' }, source: 'startup', cwd, ...extra });
+}
+
+function gateRun(fx, { command, cwd, project, env = {}, payload, pluginRoot = GATE_REAL_PLUGIN, noJq = false, himmelRepo = fx.primary }) {
+  gateReset(fx);
+  const childEnv = {
+    PATH: noJq ? fx.shimsNoJq : `${fx.shims}:${process.env.PATH}`,
+    HOME: fx.home,
+    CLAUDE_PLUGIN_ROOT: pluginRoot,
+    HC_COUNT_DIR: fx.counts,
+    ...env,
+  };
+  if (himmelRepo) childEnv.HIMMEL_REPO = himmelRepo;
+  if (project) childEnv.CLAUDE_PROJECT_DIR = project;
+  const run = spawnSync('/bin/sh', ['-c', command], { cwd, env: childEnv, input: payload, encoding: 'utf8', timeout: 60000 });
+  return { status: run.status, stdout: run.stdout, stderr: run.stderr, node: gateCount(fx, 'node'), git: gateCount(fx, 'git'), jq: gateCount(fx, 'jq'), grep: gateCount(fx, 'grep') };
+}
+
+function gateEntryRun(fx, script, opts) {
+  const event = opts.event || 'PreToolUse';
+  return gateRun(fx, { ...opts, command: gateWiredCommand(gateRow(script, event)), payload: opts.payload ?? gatePayload(event, opts.cwd) });
+}
+
+function gateLibSkip(fx, { cwd, project, env = {}, args = [] }) {
+  const childEnv = { PATH: process.env.PATH, HOME: fx.home, HIMMEL_REPO: fx.primary, ...env };
+  if (project) childEnv.CLAUDE_PROJECT_DIR = project;
+  return spawnSync('sh', [GATE_REAL_LIB, 'skip', ...args], { cwd, env: childEnv, encoding: 'utf8' }).status;
+}
+
+function gateBaseForm(command) {
+  return command.replace(/^if command -p sh "[^"]*himmel-scope\.sh" skip[^;]*; then exit 0; fi; /, '').replace(' --himmel-scope', '');
+}
+
+test('S1: a planted class-A project script in a foreign repo never runs, and the gate starts no node, git or jq', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'inject-where-are-we.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const run = gateEntryRun(fx, name, { event: 'SessionStart', cwd: fx.foreign, project: fx.foreign });
+    assert.equal(gateRan(fx, name), false, 'the planted file did not run');
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stderr, '');
+    assert.deepEqual([run.node, run.git, run.jq], [0, 0, 0]);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S1 control (M1): the same planted file runs and node starts through the base entry form without the gate', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'inject-where-are-we.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const command = gateBaseForm(gateWiredCommand(gateRow(name, 'SessionStart')));
+    assert.ok(!command.includes('himmel-scope'), 'the control entry has no gate');
+    const run = gateRun(fx, { command, cwd: fx.foreign, project: fx.foreign, payload: gatePayload('SessionStart', fx.foreign) });
+    assert.equal(gateRan(fx, name), true, 'without the gate the planted file runs');
+    assert.ok(run.node >= 1, 'without the gate node starts');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S1b: a foreign repo with its own settings is skipped with exactly one jq (grep when jq is off PATH)', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'inject-where-are-we.sh';
+    mkdirSync(join(fx.foreign, '.claude'));
+    writeFileSync(join(fx.foreign, '.claude', 'settings.json'), '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo foreign"}]}]}}\n');
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const withJq = gateEntryRun(fx, name, { event: 'SessionStart', cwd: fx.foreign, project: fx.foreign });
+    assert.equal(gateRan(fx, name), false);
+    assert.deepEqual([withJq.status, withJq.node, withJq.jq], [0, 0, 1]);
+    const noJq = gateEntryRun(fx, name, { event: 'SessionStart', cwd: fx.foreign, project: fx.foreign, noJq: true });
+    assert.equal(gateRan(fx, name), false);
+    assert.deepEqual([noJq.status, noJq.node, noJq.jq, noJq.grep], [0, 0, 0, 1]);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S1c: every himmelScope entry of the real hooks.json skips in a foreign repo with no node start; flagged entries reach node when their flag is set', () => {
+  const fx = gateFixture();
+  try {
+    const live = JSON.parse(readFileSync(join(GATE_REAL_PLUGIN, 'hooks', 'hooks.json'), 'utf8'));
+    const pluginNames = GATE_ROWS.filter((row) => row.himmelScope && row.source === 'plugin').map((row) => row.script);
+    const pluginRoot = gatePlugin(fx, [...new Set(pluginNames)]);
+    let entries = 0;
+    const liveHooks = ['PreToolUse', 'SessionStart', 'SessionEnd', 'Notification', 'PostToolUse', 'PostToolUseFailure']
+      .flatMap((event) => live.hooks[event].flatMap((group) => group.hooks.map((hook) => ({ event, hook }))));
+    assert.equal(liveHooks.length, GATE_ROWS.length);
+    liveHooks.forEach(({ event, hook }, index) => {
+      const row = GATE_ROWS[index];
+      assert.equal(row.event, event);
+      assert.equal(hook.command, gateWiredCommand(row), `${event} ${row.script} is wired from its row`);
+      if (!row.himmelScope) return;
+      entries += 1;
+      const marker = `${event}-${row.script}`;
+      if (row.source !== 'plugin') gatePlant(join(fx.foreign, 'scripts', 'hooks', row.script), gateMarker(fx, marker));
+      const off = gateRun(fx, { command: hook.command, cwd: fx.foreign, project: fx.foreign, pluginRoot, payload: gatePayload(event, fx.foreign) });
+      assert.equal(off.node, 0, `${event} ${row.script}: no node start`);
+      assert.equal(off.status, 0, `${event} ${row.script}: ${off.stderr}`);
+      assert.equal(gateRan(fx, marker), false, `${event} ${row.script}: the script did not run`);
+      if (row.failClosedWhen) {
+        const [name, value] = row.failClosedWhen.split('=');
+        const on = gateRun(fx, { command: hook.command, cwd: fx.foreign, project: fx.foreign, pluginRoot, env: { [name]: value }, payload: gatePayload(event, fx.foreign) });
+        assert.ok(on.node >= 1, `${event} ${row.script}: node starts with ${row.failClosedWhen}`);
+      }
+    });
+    assert.equal(entries, GATE_ROWS.filter((row) => row.himmelScope).length, 'every himmelScope row was driven');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S2: a himmel-like repo runs the same class-A script', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'inject-where-are-we.sh';
+    gatePlant(join(fx.primary, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const run = gateEntryRun(fx, name, { event: 'SessionStart', cwd: fx.primary, project: fx.primary });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(gateRan(fx, name), true);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S3: a present project guard in a foreign repo is never run when the chief flag is set', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'guard-chief-foreground.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, env: { HIMMEL_CONSOLE: '1' } });
+    assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stderr, `guard-chief-foreground: not a himmel project (${fx.foreign}) - HIMMEL_CONSOLE=1 guard skipped\n`);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S4: a himmel-like repo with the flag set and the guard missing keeps today\'s fail-closed exit 2', () => {
+  const fx = gateFixture();
+  try {
+    const run = gateEntryRun(fx, 'guard-chief-foreground.sh', { cwd: fx.primary, project: fx.primary, env: { HIMMEL_CONSOLE: '1' } });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S5: with HIMMEL_REPO unset an unmarked foreign repo reads unknown: node starts and the planted project script never runs', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'inject-where-are-we.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const run = gateEntryRun(fx, name, { event: 'SessionStart', cwd: fx.foreign, project: fx.foreign, himmelRepo: null });
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(run.node >= 1, 'the shell gate does not skip unknown');
+    assert.equal(gateRan(fx, name), false, 'the planted file did not run');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S6: a Codex payload (no CLAUDE_PROJECT_DIR) whose cwd is outside himmel never runs a plugin-local class-A script', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'suggest-missing-path.sh';
+    const pluginRoot = gatePlugin(fx, [name]);
+    const run = gateEntryRun(fx, name, { event: 'PostToolUseFailure', cwd: fx.foreign, project: null, pluginRoot });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(gateRan(fx, name), false, 'the plugin-local script did not run');
+    const inside = gateEntryRun(fx, name, { event: 'PostToolUseFailure', cwd: fx.sibling, project: null, pluginRoot });
+    assert.equal(inside.status, 0, inside.stderr);
+    assert.equal(gateRan(fx, name), true, 'inside himmel the same call runs the script');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S7: a planted guard-chief-kill in a foreign repo never runs; the himmel checkout copy denies the kill', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'guard-chief-kill.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const env = { HIMMEL_CONSOLE: '1', ...GATE_CHIEF_ENV };
+    assert.equal(gateLibSkip(fx, { cwd: fx.foreign, project: fx.foreign, env, args: ['HIMMEL_CONSOLE=1'] }), 1, 'the gate lets the entry run');
+    const payload = gatePayload('PreToolUse', fx.foreign, { tool_input: { command: 'pkill -f anything' } });
+    const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, env, himmelRepo: GATE_REAL_REPO, payload });
+    assert.equal(gateRan(fx, name), false, 'the planted file did not run');
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /guard-chief-kill: DENIED/);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+function gateAdopted(fx) {
+  const adopted = join(fx.root, 'adopted');
+  gateRepo(adopted);
+  const wire = join(GATE_REAL_REPO, 'scripts', 'lib', 'wire-pretooluse-hooks.sh');
+  const script = `. "${wire}"; set +eu +o pipefail; wire_pretooluse_hooks "${adopted}/.claude/settings.json" '$CLAUDE_PROJECT_DIR' >/dev/null && wire_anchor_trio "${adopted}/.claude/settings.local.json" "${fx.primary}" /usr/bin/node /bin/bash >/dev/null`;
+  const run = spawnSync(resolveBash(), ['-c', script], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: fx.home } });
+  assert.equal(run.status, 0, run.stderr);
+  return adopted;
+}
+
+test('S8: an adopt.sh-wired repo with a chief guard missing runs the himmel checkout copy; a benign call passes', (t) => {
+  if (!GATE_HAS_JQ) {
+    t.skip('jq unavailable');
+    return;
+  }
+  const fx = gateFixture();
+  try {
+    const adopted = gateAdopted(fx);
+    const name = 'block-worker-write-fence.sh';
+    const deny = gateEntryRun(fx, name, {
+      cwd: adopted,
+      project: adopted,
+      env: { HIMMEL_WORKER: '1' },
+      himmelRepo: GATE_REAL_REPO,
+      payload: gatePayload('PreToolUse', adopted, { tool_input: { command: 'cat ~/.claude/himmel/hook-integrity/x.json' } }),
+    });
+    assert.equal(deny.status, 2, deny.stderr);
+    assert.doesNotMatch(deny.stderr, /script missing|guard skipped/);
+    assert.match(deny.stderr, /hook-integrity pin directory/);
+    const benign = gateEntryRun(fx, name, { cwd: adopted, project: adopted, env: { HIMMEL_WORKER: '1' }, himmelRepo: GATE_REAL_REPO });
+    assert.equal(benign.status, 0, benign.stderr);
+    assert.equal(benign.stderr, '');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S8b: an adopt.sh-copied guard in an adopted repo still runs, with no flag', () => {
+  const fx = gateFixture();
+  try {
+    const adopted = gateAdopted(fx);
+    const name = 'block-unresolved-cr-merge.sh';
+    gatePlant(join(adopted, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const run = gateEntryRun(fx, name, { cwd: adopted, project: adopted });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(gateRan(fx, name), true, 'the repo copy ran');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S10: with the readiness marker a planted guard in a foreign repo never runs; the plugin copy denies a non-readiness tool', (t) => {
+  if (!GATE_HAS_JQ) {
+    t.skip('jq unavailable');
+    return;
+  }
+  const fx = gateFixture();
+  try {
+    const name = 'guard-readiness-tools.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const env = { HIMMEL_READINESS: '1' };
+    assert.equal(gateLibSkip(fx, { cwd: fx.foreign, project: fx.foreign, env, args: ['HIMMEL_READINESS=1'] }), 1, 'the gate lets the entry run');
+    const deny = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, env, payload: gatePayload('PreToolUse', fx.foreign, { tool_name: 'Bash' }) });
+    assert.equal(gateRan(fx, name), false, 'the planted file did not run');
+    assert.equal(deny.status, 2, deny.stderr);
+    assert.match(`${deny.stdout}${deny.stderr}`, /readiness tool-deny/);
+    const allow = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, env, payload: gatePayload('PreToolUse', fx.foreign, { tool_name: 'mcp__readiness__inspect' }) });
+    assert.equal(allow.status, 0, allow.stderr);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S11: the primary checkout and a linked worktree outside it answer the gate with no git, jq or grep start', () => {
+  const fx = gateFixture();
+  try {
+    const entry = gateWiredCommand(gateRow('inject-where-are-we.sh', 'SessionStart'));
+    const gateOnly = `${entry.match(/^if .*?; then exit 0; fi; /)[0]}echo ENTRY-RUNS`;
+    for (const dir of [fx.primary, fx.sibling]) {
+      const run = gateRun(fx, { command: gateOnly, cwd: dir, project: dir, payload: '' });
+      assert.equal(run.stdout.trim(), 'ENTRY-RUNS', dir);
+      assert.deepEqual([run.git, run.jq, run.grep], [0, 0, 0], dir);
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S12: the Codex shape never skips a never-skip guard and never runs a planted project file', (t) => {
+  if (!GATE_HAS_JQ) {
+    t.skip('jq unavailable');
+    return;
+  }
+  const fx = gateFixture();
+  try {
+    const readiness = 'guard-readiness-tools.sh';
+    const kill = 'guard-chief-kill.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', readiness), gateMarker(fx, readiness));
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', kill), gateMarker(fx, kill));
+    const ready = gateEntryRun(fx, readiness, { cwd: fx.foreign, project: null, env: { HIMMEL_READINESS: '1' }, payload: gatePayload('PreToolUse', fx.foreign, { tool_name: 'Bash' }) });
+    assert.equal(ready.status, 2, ready.stderr);
+    assert.match(`${ready.stdout}${ready.stderr}`, /readiness tool-deny/);
+    assert.equal(gateRan(fx, readiness), false);
+    const chief = gateEntryRun(fx, kill, {
+      cwd: fx.foreign,
+      project: null,
+      env: { HIMMEL_CONSOLE: '1', ...GATE_CHIEF_ENV },
+      himmelRepo: GATE_REAL_REPO,
+      payload: gatePayload('PreToolUse', fx.foreign, { tool_input: { command: 'pkill -f anything' } }),
+    });
+    assert.equal(chief.status, 2, chief.stderr);
+    assert.match(chief.stderr, /guard-chief-kill: DENIED/);
+    assert.equal(gateRan(fx, kill), false);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S13: a foreign CLAUDE_PROJECT_DIR with a planted guard, hook started in a himmel worktree, never runs the planted file', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'block-merged-pr-commit.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const run = gateEntryRun(fx, name, { cwd: fx.sibling, project: fx.foreign });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(gateRan(fx, name), false, 'the planted file did not run');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S13b: the mixed pair with a fail-closed flag set never runs the planted guard either', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'guard-chief-foreground.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const run = gateEntryRun(fx, name, { cwd: fx.sibling, project: fx.foreign, env: { HIMMEL_CONSOLE: '1' } });
+    assert.equal(gateRan(fx, name), false, 'the planted file did not run');
+    assert.equal(run.status, 2, run.stderr);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+for (const [kind, dirOf] of [
+  ['a non-git dir', (fx) => { const dir = join(fx.root, 'plain'); mkdirSync(dir, { recursive: true }); return dir; }],
+  ['a foreign git repo', (fx) => fx.foreign],
+]) {
+  for (const [repo, repoOf] of [['unset', () => null], ['stale', (fx) => join(fx.root, 'gone')]]) {
+    for (const [shape, projectOf] of [['CLAUDE_PROJECT_DIR set', (dir) => dir], ['the Codex shape', () => null]]) {
+      test(`S33: ${kind} reading unknown (HIMMEL_REPO ${repo}, ${shape}) never runs a planted worker fence and still fails closed`, () => {
+        const fx = gateFixture();
+        try {
+          const name = 'block-worker-write-fence.sh';
+          const dir = dirOf(fx);
+          gatePlant(join(dir, 'scripts', 'hooks', name), gateMarker(fx, name));
+          const run = gateEntryRun(fx, name, { cwd: dir, project: projectOf(dir), env: { HIMMEL_WORKER: '1' }, himmelRepo: repoOf(fx) });
+          assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
+          assert.equal(run.status, 2, run.stderr);
+          assert.equal(run.stderr, SCOPE_MISSING('block-worker-write-fence', 'HIMMEL_WORKER=1'));
+        } finally {
+          rmSync(fx.root, { recursive: true, force: true });
+        }
+      });
+    }
+    test(`S34: ${kind} reading unknown (HIMMEL_REPO ${repo}) never runs a planted optional guard with no flag`, () => {
+      const fx = gateFixture();
+      try {
+        const name = 'block-merged-pr-commit.sh';
+        const dir = dirOf(fx);
+        gatePlant(join(dir, 'scripts', 'hooks', name), gateMarker(fx, name), 'exit 2');
+        const run = gateEntryRun(fx, name, { cwd: dir, project: dir, himmelRepo: repoOf(fx) });
+        assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
+        assert.equal(run.status, 0, run.stderr);
+      } finally {
+        rmSync(fx.root, { recursive: true, force: true });
+      }
+    });
+  }
+}
+
+for (const [shape, projectOf] of [['CLAUDE_PROJECT_DIR set', (dir) => dir], ['the Codex shape', () => null]]) {
+  test(`S35: a foreign repo that marks itself adopted (${shape}) never runs its planted worker fence under the flag`, () => {
+    const fx = gateFixture();
+    try {
+      const name = 'block-worker-write-fence.sh';
+      mkdirSync(join(fx.foreign, '.claude'));
+      writeFileSync(join(fx.foreign, '.claude', 'settings.json'), GATE_HOOKED);
+      gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+      const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: projectOf(fx.foreign), env: { HIMMEL_WORKER: '1' }, himmelRepo: null });
+      assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
+      assert.equal(run.status, 2, run.stderr);
+      assert.equal(run.stderr, SCOPE_MISSING('block-worker-write-fence', 'HIMMEL_WORKER=1'));
+    } finally {
+      rmSync(fx.root, { recursive: true, force: true });
+    }
+  });
+}
+
+test('S36: an adopted repo runs its optional guard from the root and a subdirectory alike; out and unknown run it from neither', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'block-unresolved-cr-merge.sh';
+    const adopted = gateAdopted(fx);
+    for (const [label, dir, himmelRepo, expected] of [
+      ['adopted', adopted, fx.primary, true],
+      ['out', fx.foreign, fx.primary, false],
+      ['unknown', fx.foreign, null, false],
+    ]) {
+      const script = join(dir, 'scripts', 'hooks', name);
+      mkdirSync(join(dir, 'sub'), { recursive: true });
+      for (const [place, cwd] of [['root', dir], ['subdirectory', join(dir, 'sub')]]) {
+        const marker = gateMarker(fx, `s36-${label}-${place}`);
+        gatePlant(script, marker);
+        const run = spawnSync(process.execPath, [LAUNCHER, '--himmel-scope', '--optional', script], {
+          cwd,
+          env: { PATH: process.env.PATH, HOME: fx.home, CLAUDE_PROJECT_DIR: dir, ...(himmelRepo ? { HIMMEL_REPO: himmelRepo } : {}) },
+          input: gatePayload('PreToolUse', cwd),
+          encoding: 'utf8',
+        });
+        assert.equal(run.status, 0, `${label} ${place}: ${run.stderr}`);
+        assert.equal(existsSync(marker), expected, `${label} ${place}: the planted guard ran`);
+      }
+    }
+    const wiredMarker = gateMarker(fx, 's36-wired');
+    gatePlant(join(adopted, 'scripts', 'hooks', name), wiredMarker);
+    const wired = gateEntryRun(fx, name, { cwd: join(adopted, 'sub'), project: adopted });
+    assert.equal(wired.status, 0, wired.stderr);
+    assert.equal(existsSync(wiredMarker), true, 'the wired entry runs the guard from the subdirectory');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S14: the runner finds the scope lib at scripts/lib (repo layout) and at hooks/lib (plugin layout), and runs the script when it finds none', () => {
+  const fx = gateFixture();
+  try {
+    const layouts = [
+      ['repo', 'scripts/hooks', 'scripts/lib', join(HERE, 'run-hook-with-bash.js')],
+      ['plugin', 'hooks', 'hooks/lib', join(GATE_REAL_PLUGIN, 'hooks', 'run-hook-with-bash.js')],
+    ];
+    for (const [label, runnerDir, libDir, runnerSource] of layouts) {
+      for (const withLib of [true, false]) {
+        const base = join(fx.root, `layout-${label}-${withLib}`);
+        mkdirSync(join(base, runnerDir), { recursive: true });
+        writeFileSync(join(base, runnerDir, 'run-hook-with-bash.js'), readFileSync(runnerSource));
+        writeFileSync(join(base, runnerDir, 'hook-integrity.js'), readFileSync(join(HERE, 'hook-integrity.js')));
+        mkdirSync(join(base, runnerDir, 'lib'), { recursive: true });
+        for (const file of ['harness-tool-translate.js', 'harness-tool-map.json']) writeFileSync(join(base, runnerDir, 'lib', file), readFileSync(join(HERE, 'lib', file)));
+        if (withLib) {
+          mkdirSync(join(base, libDir), { recursive: true });
+          writeFileSync(join(base, libDir, 'himmel-scope.sh'), readFileSync(GATE_REAL_LIB));
+        }
+        const marker = gateMarker(fx, `s14-${label}-${withLib}`);
+        const script = join(base, 'plugin-local.sh');
+        gatePlant(script, marker);
+        gateReset(fx);
+        const run = spawnSync(process.execPath, [join(base, runnerDir, 'run-hook-with-bash.js'), '--himmel-scope', script], {
+          cwd: fx.foreign,
+          env: { PATH: process.env.PATH, HOME: fx.home, HIMMEL_REPO: fx.primary },
+          input: gatePayload('PostToolUseFailure', fx.foreign),
+          encoding: 'utf8',
+        });
+        assert.equal(run.status, 0, `${label} ${withLib}: ${run.stderr}`);
+        assert.equal(existsSync(marker), !withLib, `${label}: with the lib ${withLib ? 'present the script is skipped' : 'absent the script runs (unknown)'}`);
+      }
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+for (const [label, cwdOf, raw] of [
+  ['a missing payload cwd', () => undefined, null],
+  ['a malformed JSON payload', () => undefined, 'not json{'],
+  ['a himmel payload cwd', (fx) => fx.primary, null],
+]) {
+  for (const [shape, projectOf] of [['CLAUDE_PROJECT_DIR foreign', (fx) => fx.foreign], ['the Codex shape', () => null]]) {
+    test(`S30: with the chief flag, ${shape} and ${label} never run a planted foreign guard`, () => {
+      const fx = gateFixture();
+      try {
+        const name = 'guard-chief-foreground.sh';
+        gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+        const payload = raw ?? gatePayload('PreToolUse', cwdOf(fx));
+        const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: projectOf(fx), env: { HIMMEL_CONSOLE: '1' }, payload });
+        assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
+        assert.equal(run.status, 2, run.stderr);
+        assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+      } finally {
+        rmSync(fx.root, { recursive: true, force: true });
+      }
+    });
+  }
+}
+
+test('S31: guard-judge-writes is global and denies a judge push from a non-himmel scratch dir', (t) => {
+  if (!GATE_HAS_JQ) {
+    t.skip('jq unavailable');
+    return;
+  }
+  const fx = gateFixture();
+  try {
+    const name = 'guard-judge-writes.sh';
+    const scratch = join(fx.home, '.cache', 'himmel', 'verdicts', 'j1', 'scratch');
+    mkdirSync(scratch, { recursive: true });
+    assert.ok(!gateWiredCommand(gateRow(name)).includes('himmel-scope'), 'the entry has no scope gate');
+    const run = gateEntryRun(fx, name, { cwd: scratch, project: scratch, env: { HIMMEL_CONSOLE_JUDGE: '1' }, payload: gatePayload('PreToolUse', scratch, { tool_input: { command: 'git push origin main' } }) });
+    assert.match(run.stdout, /"permissionDecision":"deny","permissionDecisionReason":"judge write-deny: /, `exit ${run.status}: ${run.stderr}`);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S32: guard-rm-writes is global and blocks signing-key and release-authority writes outside himmel', (t) => {
+  if (!GATE_HAS_JQ) {
+    t.skip('jq unavailable');
+    return;
+  }
+  const fx = gateFixture();
+  try {
+    const name = 'guard-rm-writes.sh';
+    assert.ok(!gateWiredCommand(gateRow(name)).includes('himmel-scope'), 'the entry has no scope gate');
+    for (const file of [join(fx.home, '.config', 'himmel', 'release', 'signing.key'), join(fx.foreign, 'release', 'R1', 'release.json')]) {
+      const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, payload: gatePayload('PreToolUse', fx.foreign, { tool_name: 'Write', tool_input: { file_path: file, content: 'x' } }) });
+      assert.match(run.stdout, /"permissionDecision":"deny","permissionDecisionReason":"release write-deny: /, `${file}: exit ${run.status}: ${run.stderr}`);
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});

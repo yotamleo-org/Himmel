@@ -55,6 +55,7 @@ marketplace/plugins/himmel-ops/hooks/block-token-shaped-web-query.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/block-vault-sweep.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/guard-rm-writes.sh	pending	-	-
+marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-gate.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-resume.sh	pending	-	-
@@ -191,6 +192,7 @@ scripts/lib/coderabbit-signal.sh	pending	-	-
 scripts/lib/coderabbit-trigger-ledger.sh	pending	-	-
 scripts/lib/go-gate.sh	pending	-	-
 scripts/lib/guard-empty-expansion.sh	pending	-	-
+scripts/lib/himmel-scope.sh	pending	-	-
 scripts/lib/lane-grants.sh	pending	-	-
 scripts/lib/merge-block-alert.sh	pending	-	-
 scripts/lib/outside-issue-search.sh	pending	-	-

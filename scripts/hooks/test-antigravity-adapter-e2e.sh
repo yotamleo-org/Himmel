@@ -1738,6 +1738,18 @@ route_deny "a subfolder of the primary checkout" "$(make_pre call_mcp_tool "$(de
 route_deny "a checkout whose settings wire the himmel hooks" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$WT_REPO")"
 route_deny "a scratch cwd with the primary checkout as a workspace" \
     "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH" "$(jq -cn --arg a "$SCRATCH" --arg b "$REPO" '[$a,$b]')")"
+A2_CHAIN="$TMP/a2-chain"; A2_TRIO="$TMP/a2-trio"
+mk_vault "$A2_CHAIN"; mk_vault "$A2_TRIO"; mkdir -p "$A2_CHAIN/.claude" "$A2_TRIO/.claude"
+(
+    # shellcheck source=/dev/null
+    . "$REPO/scripts/lib/wire-pretooluse-hooks.sh"
+    set +eu +o pipefail
+    # shellcheck disable=SC2016
+    wire_pretooluse_hooks "$A2_CHAIN/.claude/settings.json" '$CLAUDE_PROJECT_DIR' >/dev/null
+    wire_anchor_trio "$A2_TRIO/.claude/settings.local.json" "$REPO" /usr/bin/node /bin/bash >/dev/null
+) || bad "A2 setup: the wirer functions built the adopted fixtures"
+route_deny "A2 a repo wired by wire_chain_specs" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$A2_CHAIN")"
+route_deny "A2 a repo wired by wire_trio_specs (settings.local.json only)" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$A2_TRIO")"
 qmd_deny() {
     local label="$1" json="$2"
     shift 2

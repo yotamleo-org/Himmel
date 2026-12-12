@@ -16,6 +16,9 @@ CANONICAL_RESOLVE_NODE="$REPO_ROOT/scripts/lib/resolve-node.sh"
 PLUGIN_RESOLVE_NODE="$PLUGIN_ROOT/hooks/resolve-node.sh"
 CANONICAL_HOOK_INTEGRITY="$HOOKS_DIR/hook-integrity.js"
 PLUGIN_HOOK_INTEGRITY="$PLUGIN_ROOT/hooks/hook-integrity.js"
+CANONICAL_HIMMEL_SCOPE="$REPO_ROOT/scripts/lib/himmel-scope.sh"
+PLUGIN_HIMMEL_SCOPE="$PLUGIN_ROOT/hooks/lib/himmel-scope.sh"
+TRUST_PATHS="$REPO_ROOT/scripts/ci/ci-trust-paths.txt"
 
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq not on PATH"; exit 1; }
 
@@ -59,6 +62,25 @@ if cmp -s "$CANONICAL_HOOK_INTEGRITY" "$PLUGIN_HOOK_INTEGRITY"; then
 else
     bad "plugin hook-integrity.js drifted from scripts/hooks/hook-integrity.js"
 fi
+
+if cmp -s "$CANONICAL_HIMMEL_SCOPE" "$PLUGIN_HIMMEL_SCOPE"; then
+    ok "plugin himmel-scope.sh is byte-identical to scripts/lib/himmel-scope.sh"
+else
+    bad "plugin himmel-scope.sh drifted from scripts/lib/himmel-scope.sh"
+fi
+
+grep -Ev '^[[:space:]]*(#|$)' "$TRUST_PATHS" > "$T/trust.re"
+trust_listed() { grep -Eq -f "$T/trust.re" <<<"$1"; }
+x1_check() {
+    if ! trust_listed "$1"; then
+        bad "X1: the source $1 is not matched by ci-trust-paths.txt"
+    elif ! trust_listed "$2"; then
+        bad "X1: $2 is not matched by ci-trust-paths.txt although its source $1 is"
+    else
+        ok "X1: $2 is matched by ci-trust-paths.txt like its source"
+    fi
+}
+x1_check scripts/lib/himmel-scope.sh marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh
 
 runner_libs="$(node -e 'process.stdout.write(require(process.argv[1]).RUNNER_LIBS.join("\n"))' "$CANONICAL_HOOK_INTEGRITY")"
 [ -n "$runner_libs" ] || bad "RUNNER_LIBS could not be read from $CANONICAL_HOOK_INTEGRITY"
@@ -141,6 +163,7 @@ while IFS= read -r command; do
     printf '%s' "$PAYLOAD" | env \
         CLAUDE_PLUGIN_ROOT="$T/plugin" \
         CLAUDE_PROJECT_DIR="$T/project" \
+        HIMMEL_REPO="$T/project" \
         FIRED="$FIRED" \
         bash -c "$command" >/dev/null 2>"$ERR"
     rc=$?

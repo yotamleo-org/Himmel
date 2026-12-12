@@ -247,9 +247,15 @@ function parseHookArgs(argv) {
   let chain = false;
   let lifecycle = false;
   let entryTimeoutS = null;
+  let himmelScope = false;
   let index = 0;
 
   while (index < argv.length && argv[index].startsWith('--')) {
+    if (argv[index] === '--himmel-scope') {
+      himmelScope = true;
+      index += 1;
+      continue;
+    }
     if (argv[index] === '--chain') {
       chain = true;
       index += 1;
@@ -292,7 +298,7 @@ function parseHookArgs(argv) {
   if (chain && hookArgs.some((arg) => arg.startsWith(ENTRY_TIMEOUT_OPTION))) {
     throw new Error(`${ENTRY_TIMEOUT_OPTION} must come right after --chain, before the members`);
   }
-  return { hookArgs, optional, failClosedWhen, chain, lifecycle, entryTimeoutS };
+  return { hookArgs, optional, failClosedWhen, chain, lifecycle, entryTimeoutS, himmelScope };
 }
 
 const MERGEABLE_TOP_KEYS = new Set(['hookSpecificOutput', 'systemMessage', 'continue', 'stopReason']);
@@ -1378,43 +1384,35 @@ function isUnderDir(dir, root) {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
-function inHimmelScope(dir) {
-  try {
-    if (typeof dir !== 'string' || !path.isAbsolute(dir) || /[\x00-\x1f]/.test(dir)) return true;
-    const repoEnv = process.env.HIMMEL_REPO;
-    if (!repoEnv || !path.isAbsolute(repoEnv) || !fs.statSync(repoEnv).isDirectory()) return true;
-    const repo = fs.realpathSync.native(repoEnv);
-    const real = fs.realpathSync.native(dir);
-    const roots = [repo];
-    if (process.env.HANDOVER_DIR) {
-      let handover = fs.realpathSync.native(process.env.HANDOVER_DIR);
-      if (path.basename(handover) === 'handovers') handover = path.dirname(handover);
-      roots.push(handover);
-    }
-    const home = os.homedir();
-    if (home && fs.existsSync(path.join(home, 'Documents', 'luna', 'handovers'))) {
-      roots.push(fs.realpathSync.native(path.join(home, 'Documents', 'luna')));
-    }
-    if (roots.some((root) => isUnderDir(real, root))) return true;
-    const common = gitOut(real, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-    if (common.unknown) return true;
-    if (!common.ok) {
-      for (let cur = real; ; cur = path.dirname(cur)) {
-        if (fs.existsSync(path.join(cur, '.git'))) return true;
-        if (path.dirname(cur) === cur) return false;
-      }
-    }
-    if (!common.out) return true;
-    const repoCommon = gitOut(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-    if (repoCommon.unknown || !repoCommon.ok || !repoCommon.out) return true;
-    if (fs.realpathSync.native(common.out) === fs.realpathSync.native(repoCommon.out)) return true;
-    const top = gitOut(real, ['rev-parse', '--show-toplevel']);
-    if (top.unknown || !top.ok || !top.out) return true;
-    const settings = path.join(top.out, '.claude', 'settings.json');
-    return fs.existsSync(settings) && fs.readFileSync(settings, 'utf8').includes('run-hook-with-bash.js');
-  } catch (_e) {
-    return true;
+function himmelScopeLib() {
+  for (const candidate of [path.join(__dirname, 'lib', 'himmel-scope.sh'), path.join(__dirname, '..', 'lib', 'himmel-scope.sh')]) {
+    if (fs.existsSync(candidate)) return candidate;
   }
+  return null;
+}
+
+function runScopeLib(verb, arg) {
+  const lib = himmelScopeLib();
+  if (!lib) return null;
+  const run = spawnSync('sh', [lib, verb, arg], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], env: scrubbedGitEnv() }); // git-env-ok: env from scrubbedGitEnv() drops every GIT_* redirect var
+  if (run.error) return null;
+  return run;
+}
+
+function himmelScopeOf(dir) {
+  try {
+    if (typeof dir !== 'string' || !path.isAbsolute(dir)) return 'unknown';
+    const run = runScopeLib('scope', dir);
+    if (!run || run.status !== 0) return 'unknown';
+    const word = String(run.stdout).trim();
+    return ['himmel', 'adopted', 'out'].includes(word) ? word : 'unknown';
+  } catch (_e) {
+    return 'unknown';
+  }
+}
+
+function inHimmelScope(dir) {
+  return himmelScopeOf(dir) !== 'out';
 }
 
 function himmelRepoCopy(base) {
@@ -1422,7 +1420,8 @@ function himmelRepoCopy(base) {
     const repoEnv = process.env.HIMMEL_REPO;
     if (!repoEnv || !path.isAbsolute(repoEnv)) return null;
     const repo = fs.realpathSync.native(repoEnv);
-    if (!fs.readFileSync(path.join(repo, '.claude', 'settings.json'), 'utf8').includes('run-hook-with-bash.js')) return null;
+    const hooked = runScopeLib('primary-hooked', repo);
+    if (!hooked || hooked.status !== 0) return null;
     const candidate = path.join(repo, 'scripts', 'hooks', base);
     if (!fs.statSync(candidate).isFile()) return null;
     fs.accessSync(candidate, fs.constants.R_OK);
@@ -1432,14 +1431,14 @@ function himmelRepoCopy(base) {
   }
 }
 
-function resolveMissingGuard(hookScript, failClosedWhen, failClosedActive) {
+function resolveMissingGuard(hookScript, failClosedWhen, failClosedActive, preRead = null, untrusted = false) {
   if (!failClosedActive) process.exit(0);
-  const input = readAllStdin();
+  const input = preRead === null ? readAllStdin() : preRead;
   const missingInput = parseJsonObject(input);
   const projectDir = resolveProjectDir(missingInput);
   const payloadCwd = missingInput && typeof missingInput.cwd === 'string' ? missingInput.cwd : '';
   const emptyPrefix = !process.env.CLAUDE_PROJECT_DIR && hookScript.startsWith('/scripts/hooks/');
-  if (emptyPrefix && fs.existsSync(path.join(projectDir, hookScript))) return { script: path.join(projectDir, hookScript), input };
+  if (!untrusted && emptyPrefix && fs.existsSync(path.join(projectDir, hookScript))) return { script: path.join(projectDir, hookScript), input };
   const hookName = path.basename(hookScript, path.extname(hookScript));
   const local = pluginLocalCopy(path.basename(hookScript));
   if (local) return { script: local, input };
@@ -1447,10 +1446,40 @@ function resolveMissingGuard(hookScript, failClosedWhen, failClosedActive) {
     process.stderr.write(`${hookName}: not a himmel project (${projectDir}) - ${failClosedWhen.display} guard skipped\n`);
     process.exit(0);
   }
-  const repoCopy = NEVER_SKIP_OUTSIDE_HIMMEL.has(path.basename(hookScript)) ? himmelRepoCopy(path.basename(hookScript)) : null;
-  if (repoCopy && !inHimmelScope(projectDir) && !inHimmelScope(payloadCwd)) return { script: repoCopy, input };
+  const adopted = himmelScopeOf(projectDir) === 'adopted' || himmelScopeOf(payloadCwd) === 'adopted';
+  const repoCopy = NEVER_SKIP_OUTSIDE_HIMMEL.has(path.basename(hookScript)) || adopted ? himmelRepoCopy(path.basename(hookScript)) : null;
+  if (repoCopy && (adopted || (!inHimmelScope(projectDir) && !inHimmelScope(payloadCwd)))) return { script: repoCopy, input };
   process.stderr.write(`${hookName}: hook script missing while ${failClosedWhen.display} (stale checkout?) - failing closed\n`);
   process.exit(2);
+}
+
+function sameDir(left, right) {
+  try {
+    return fs.realpathSync.native(left) === fs.realpathSync.native(right);
+  } catch (_e) {
+    return left === right;
+  }
+}
+
+function untrustedProject(dir, failClosedActive) {
+  const scope = himmelScopeOf(dir);
+  return failClosedActive ? scope !== 'himmel' : scope === 'out' || scope === 'unknown';
+}
+
+function himmelScopeGate(optional, failClosedActive) {
+  const projectEnv = process.env.CLAUDE_PROJECT_DIR || '';
+  const mixedPair = Boolean(projectEnv) && optional && !sameDir(projectEnv, process.cwd());
+  if (!failClosedActive && projectEnv && !mixedPair) {
+    return { untrusted: optional && untrustedProject(projectEnv, failClosedActive), input: null };
+  }
+  const input = readAllStdin();
+  const hookInput = parseJsonObject(input);
+  const projectDir = resolveProjectDir(hookInput);
+  const payloadCwd = hookInput && typeof hookInput.cwd === 'string' ? hookInput.cwd : '';
+  let untrusted = false;
+  if (!failClosedActive && !projectEnv && himmelScopeOf(payloadCwd) === 'out') process.exit(0);
+  if (optional && (failClosedActive || mixedPair)) untrusted = untrustedProject(projectDir, failClosedActive);
+  return { untrusted, input };
 }
 
 function main() {
@@ -1462,7 +1491,7 @@ function main() {
     process.exit(2);
   }
 
-  const { hookArgs, optional, failClosedWhen, chain, lifecycle, entryTimeoutS } = parsed;
+  const { hookArgs, optional, failClosedWhen, chain, lifecycle, entryTimeoutS, himmelScope } = parsed;
   if (chain) {
     process.exitCode = runChain(hookArgs, lifecycle, entryTimeoutS);
     return;
@@ -1471,8 +1500,14 @@ function main() {
   let hookScript = hookArgs[0];
   const failClosedActive = Boolean(failClosedWhen) && process.env[failClosedWhen.name] === failClosedWhen.value;
   let input = null;
-  if (optional && !fs.existsSync(hookScript)) {
-    const resolved = resolveMissingGuard(hookScript, failClosedWhen, failClosedActive);
+  let untrusted = false;
+  if (himmelScope) {
+    const gated = himmelScopeGate(optional, failClosedActive);
+    untrusted = gated.untrusted;
+    input = gated.input;
+  }
+  if (optional && (untrusted || !fs.existsSync(hookScript))) {
+    const resolved = resolveMissingGuard(hookScript, failClosedWhen, failClosedActive, input, untrusted);
     hookScript = resolved.script;
     input = resolved.input;
   }
