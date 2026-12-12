@@ -47,7 +47,7 @@ check "P-busy: exit 3" "3" "$FF_RC"
 check "P-busy: the ledger is unchanged" "$before" "$(ff_nrows)"
 ff_reset_state
 ff_plan
-lockpid="$(<"$FF_LOCK")"
+lockpid="$(<"$FF_LOCK")" # read-sink-ok: a fixture path the suite itself created under its own scratch dir, never agent input
 check "P-busy: the lock file holds the running fill's pid" "$(jq -r 'select(.row=="running") | .pid' "$FF_LEDGER")" "$lockpid"
 
 ff_reset_state
@@ -205,11 +205,11 @@ has "P-chains-unread: an unknown id stops" "$FF_OUT" "STOP chains-unread zz"
 ff_reset_state; : > "$FF_POOL_LOG"
 ff_fleet_raw "bank-preflight: FLEET native=0 claudex=0 openrouter=0 reserved=0 t3=10 pending=0 ciwait=0 held=0 mode=active occupied=10/60 slack=40 total=10/50"
 ff_plan
-has "P-top: slack 40 reads the pool with --top 80" "$(<"$FF_POOL_LOG")" "--top 80"
+has "P-top: slack 40 reads the pool with --top 80" "$(<"$FF_POOL_LOG")" "--top 80" # read-sink-ok: a fixture path the suite itself created under its own scratch dir, never agent input
 has "P-cap-warn: a target of 60 over a cap of 50 warns" "$FF_OUT" "WARN cap-below-target target=60 cap=50"
 ff_reset_state; : > "$FF_POOL_LOG"; ff_fleet 23
 ff_plan
-has "P-top: slack 23 reads the pool with --top 50" "$(<"$FF_POOL_LOG")" "--top 50"
+has "P-top: slack 23 reads the pool with --top 50" "$(<"$FF_POOL_LOG")" "--top 50" # read-sink-ok: a fixture path the suite itself created under its own scratch dir, never agent input
 lacks "P-cap-warn: a target of 40 does not warn" "$FF_OUT" "cap-below-target"
 
 ff_reset_state; ff_doc_plain

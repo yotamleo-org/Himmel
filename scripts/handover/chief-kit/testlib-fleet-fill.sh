@@ -134,9 +134,9 @@ ff_stubs() {
     cat > "$FF_STUBS/preflight.sh" <<'EOF'
 #!/usr/bin/env bash
 { printf 'preflight DOC=%s MAN=%s LAUNCH=%s\n' "${FLEET_LAUNCH_DOC-unset}" "${FLEET_LAUNCH_MANIFEST-unset}" "${CADENCE_USAGE_LAUNCH-unset}"
-  if [ -n "${FF_LOCKFILE:-}" ] && [ -r "$FF_LOCKFILE" ]; then read -r pid < "$FF_LOCKFILE"; printf 'lockpid=%s\n' "$pid"; fi; } >> "$FF_CALLS"
+  if [ -n "${FF_LOCKFILE:-}" ] && [ -r "$FF_LOCKFILE" ]; then read -r pid < "$FF_LOCKFILE"; printf 'lockpid=%s\n' "$pid"; fi; } >> "$FF_CALLS" # read-sink-ok: a fixture path the suite itself created under its own scratch dir, never agent input
 printf '%s\n' "${FF_VERDICT:-PROCEED}"
-while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l"; done < "$FF_FLEETLINE"
+while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l"; done < "$FF_FLEETLINE" # read-sink-ok: a fixture path the suite itself created under its own scratch dir, never agent input
 exit "${FF_PREFLIGHT_RC:-0}"
 EOF
     cat > "$FF_STUBS/route.sh" <<'EOF'
@@ -164,7 +164,7 @@ fi
 f="$dir/ask-$kind.json"
 [ "$files" = 1 ] || [ ! -r "$dir/ask-$kind.nofiles.json" ] || f="$dir/ask-$kind.nofiles.json"
 [ ! -r "$dir/ask-rc" ] || { read -r rc < "$dir/ask-rc"; if [ "$rc" != 0 ]; then printf '{"refusal":"no-route","next":"ask the chief"}\n'; exit "$rc"; fi; }
-while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l"; done < "$f"
+while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l"; done < "$f" # read-sink-ok: a fixture path the suite itself created under its own scratch dir, never agent input
 EOF
     cat > "$FF_STUBS/worktree.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -175,13 +175,13 @@ EOF
     cat > "$FF_STUBS/slots.sh" <<'EOF'
 #!/usr/bin/env bash
 { printf 'slots'; printf ' %s' "$@"; printf '\n'; } >> "$FF_CALLS"
-while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l"; done < "$FF_SLOTSOUT"
+while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l"; done < "$FF_SLOTSOUT" # read-sink-ok: a fixture path the suite itself created under its own scratch dir, never agent input
 exit "${FF_SLOTS_RC:-0}"
 EOF
     cat > "$FF_STUBS/threads.sh" <<'EOF'
 #!/usr/bin/env bash
 { printf 'threads'; printf ' %s' "$@"; printf '\n'; } >> "$FF_CALLS"
-[ -z "${FF_THREADS_FILE:-}" ] || while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l"; done < "$FF_THREADS_FILE"
+[ -z "${FF_THREADS_FILE:-}" ] || while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l"; done < "$FF_THREADS_FILE" # read-sink-ok: a fixture path the suite itself created under its own scratch dir, never agent input
 EOF
     cat > "$FF_STUBS/holds.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -199,7 +199,7 @@ $wants
 " in *"
 $p
 "*) printf '%s\n' "$row" ;; esac
-done < "$FF_HOLDS_TSV"
+done < "$FF_HOLDS_TSV" # read-sink-ok: a fixture path the suite itself created under its own scratch dir, never agent input
 EOF
     cat > "$FF_STUBS/checkname.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -246,7 +246,7 @@ ff_skip_of() { printf '%s\n' "$FF_OUT" | grep "^SKIP $1 " | head -n 1; }
 ff_rows() { jq -r "$1" "$FF_LEDGER" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
 ff_nrows() { local n; n="$(grep -c . "$FF_LEDGER" 2>/dev/null)"; printf '%s' "${n:-0}"; }  # swallow-ok: a missing ledger counts 0 rows
 ff_set_fo() { { sed '$d' "$FF_LISTING"; printf '%s\n' "$1"; } > "$WORK/listing.tmp"; cat "$WORK/listing.tmp" > "$FF_LISTING"; }
-ff_calls() { if [ -r "$FF_LOG" ]; then cat "$FF_LOG"; fi; }
+ff_calls() { if [ -r "$FF_LOG" ]; then cat "$FF_LOG"; fi; } # read-sink-ok: a fixture path the suite itself created under its own scratch dir, never agent input
 ff_reset_state() {
     local n
     : > "$FF_LEDGER"; : > "$FF_LOG"; rm -f "$FF_LOCK" "$FF_POOL_LOG"
