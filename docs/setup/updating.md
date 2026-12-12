@@ -632,7 +632,12 @@ including the entry and quoting rules and the keyring-comparison rules of the ba
   `.local`, the selected profile, then `himmel.conf`; `.env` is a one-release
   fallback. Station config is a trusted credential destination, guarded against
   agent writes; repository project config cannot choose it. Check that Jira still
-  works, then delete the migrated legacy URL line. `himmel-doctor` then stops warning about it.
+  works before you delete anything. From your himmel clone, run
+  `JIRA_PROJECT_KEY=<KEY> node scripts/jira/dist/index.js get <KEY>-1`, where
+  `<KEY>-1` is any ticket you can open. You should see one line with the ticket
+  key, type, status and title, then the ticket text. If it prints an error,
+  keep the legacy URL line. If it works, delete the migrated legacy URL line.
+  `himmel-doctor` then stops warning about it.
 - **Mismatch.** When `~/.himmel` already held a different value for a key, the
   apply prints `these keys hold different values in .env and in ~/.himmel
   (values not shown):`, then one `<KEY>: <.env path>  vs  <~/.himmel file>`
