@@ -2,12 +2,33 @@
 # shellcheck disable=SC2015  # A && B || C intentional in check() and final assert
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
-HERE="$(cd "$(dirname "$0")" && pwd)"; LA="$HERE/ledger-append.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; LA_REAL="$HERE/ledger-append.sh"; LA="$LA_REAL"
 KP=HIMMEL
 tmp="$(mktemp -d -t cr-ledger-fixture.XXXXXX)" || exit 1
 trap 'rm -rf "$tmp"' EXIT; L="$tmp/ledger.jsonl"
 export HOME="$tmp/home"
 mkdir -p "$HOME"
+cat > "$tmp/la-shim.sh" <<'SHIM'
+#!/usr/bin/env bash
+args=("$@"); has_rc=0; verdict=""; prev=""
+for a in "$@"; do
+  case "$a" in reason_code=*) has_rc=1;; verdict=*) [ "$prev" = --set ] && verdict="${a#verdict=}";; esac
+  [ "$prev" = --verdict ] && verdict="$a"
+  { [ "$a" = --reason-code ] || [ "$a" = --batch-file ]; } && has_rc=1
+  prev="$a"
+done
+if [ "$has_rc" = 0 ]; then
+  case "$verdict:$1" in
+    disproved:finding) args+=(--reason-code wrong);;
+    deferred:finding) args+=(--reason-code polish);;
+    disproved:amend) args+=(--set reason_code=wrong);;
+    deferred:amend) args+=(--set reason_code=polish);;
+  esac
+fi
+exec bash "$LA_REAL" "${args[@]}"
+SHIM
+export LA_REAL
+LA="$tmp/la-shim.sh"
 fails=0; check(){ [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 
 CR_LEDGER="$L" bash "$LA" finding --branch b --head H1 --model m --id m-1 --severity critical --file f --line 3 --verdict agreed
@@ -1017,7 +1038,7 @@ check "batch spec.detail flattens an embedded newline like argv --detail" "$(crl
 RSL="$tmp/reason-scrub.jsonl"; : > "$RSL"
 RSH=$(printf '%040d' 3209)
 rs_field(){ L="$RSL" K="$1" I="$2" F="$3" node -e 'const e=process.env;const rs=require("fs").readFileSync(e.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).filter(r=>r.kind===e.K&&(e.I==="-"||r.finding_id===e.I));const r=rs[rs.length-1];const v=e.F.startsWith("set.")?(r.set||{})[e.F.slice(4)]:r[e.F];console.log(v)'; }
-CT="$_c_tok" CH="$RSH" node -e 'const e=process.env;const row=(id,x)=>JSON.stringify(Object.assign({branch:"b",head:e.CH,model:"codex",id,severity:"imp",file:"f",line:1,verdict:"deferred"},x))+"\n";process.stdout.write(
+CT="$_c_tok" CH="$RSH" node -e 'const e=process.env;const row=(id,x)=>JSON.stringify(Object.assign({branch:"b",head:e.CH,model:"codex",id,severity:"imp",file:"f",line:1,verdict:"deferred",reason_code:"polish"},x))+"\n";process.stdout.write(
   row("rb-1",{reason:"out of diff, tracked Bearer "+e.CT,deferred_to:"ACME-1234"})
  +row("rb-2",{reason:"out of diff Bearer\r\n"+e.CT,deferred_to:"ACME-1234"})
  +row("rb-3",{reason:"ok",deferred_to:"see Bearer "+e.CT})
@@ -1126,7 +1147,8 @@ check "control: a multi-word name versioned twice is accepted" "$?" "0"
 PB="$tmp/disproval-batch.jsonl"; : > "$PB"
 PBH=$(printf 'b%.0s' $(seq 1 40))
 PBF="$tmp/disproval-batch-spec.jsonl"
-_pb_row() { printf '{"id":"%s","head":"%s","branch":"b","model":"codex","severity":"imp","file":"f","line":3,"verdict":"%s","reason":"%s"}\n' "$1" "$PBH" "$2" "$3"; }
+_pb_row() { local _rc=""; [ "$2" != disproved ] || _rc=',"reason_code":"wrong"'
+  printf '{"id":"%s","head":"%s","branch":"b","model":"codex","severity":"imp","file":"f","line":3,"verdict":"%s","reason":"%s"%s}\n' "$1" "$PBH" "$2" "$3" "$_rc"; }
 { _pb_row bat-1 disproved "measured on busybox ash: count=2"
   _pb_row bat-2 disproved "measured on dash 0.5.13.4-1.1: count=0"
   _pb_row bat-3 agreed "measured on busybox ash: count=2"
@@ -1346,7 +1368,7 @@ check "the same finding with a head still writes" "$(grep -c '"head":"H8870"' "$
 
 # shellcheck disable=SC2016  # the single-quoted pattern is a literal source-text match
 check "no \$set_pairs pipeline into grep remains in ledger-append.sh" \
-  "$(grep -cE 'printf .*\$set_pairs.*\| *grep' "$LA")" "0"
+  "$(grep -cE 'printf .*\$set_pairs.*\| *grep' "$LA_REAL")" "0"
 
 RS="$tmp/round-scope.jsonl"; : > "$RS"
 A40=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; B40=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; C40=cccccccccccccccccccccccccccccccccccccccc
@@ -1513,9 +1535,9 @@ CR_LEDGER="$BA" bash "$LA" comments --branch fb --head FBH1 --count 2 --status o
 OPS="$tmp/batch-ops.jsonl"
 cat > "$OPS" <<'OPSEOF'
 ["amend","--head","FBH1","--id","codex-1","--set","verdict=agreed","--reason","adjudicated by /pr-check step 4.5"]
-["amend","--head","FBH1","--id","codex-2","--set","verdict=disproved","--reason","adjudicated by /pr-check step 4.5"]
+["amend","--head","FBH1","--id","codex-2","--set","verdict=disproved","--set","reason_code=wrong","--reason","adjudicated by /pr-check step 4.5"]
 
-["amend","--head","FBH1","--id","codex-3","--set","verdict=deferred","--set","deferred_to=ACME-1","--set","fu_class=polish","--set","class=new:fixture-class","--set","reason=it's out of scope","--reason","deferred by /pr-check step 4.5"]
+["amend","--head","FBH1","--id","codex-3","--set","verdict=deferred","--set","deferred_to=ACME-1","--set","fu_class=polish","--set","class=new:fixture-class","--set","reason=it's out of scope","--set","reason_code=polish","--reason","deferred by /pr-check step 4.5"]
 ["avail","--branch","fb","--head","FBH1","--model","codex","--status","ok"]
 ["avail","--branch","fb","--head","FBH1","--model","glm","--status","unavailable","--reason","quota-5h"]
 ["comments","--branch","fb","--head","FBH1","--count","2","--status","ok"]
@@ -1704,12 +1726,14 @@ CR_LEDGER="$QL5" bash "$LA" attempt --branch b --head H1 --model codex --status 
 check "QL5 two identical attempt calls write two rows" "$(grep -c '"dispatch":"'"$PD64"'"' "$QL5")" "2"
 
 RCL="$tmp/reason-code.jsonl"
-run_la() { OUT=$(CR_LEDGER="$1" bash "$LA" "${@:2}" 2>&1); RC=$?; }
+run_la() { OUT=$(CR_LEDGER="$1" bash "$LA_REAL" "${@:2}" 2>&1); RC=$?; }
 for rc_id in rc-0 rc-1 rc-2 rc-7 rc-inc; do
-  CR_LEDGER="$RCL" bash "$LA" finding --branch b --head RH1 --model m --id "$rc_id" --severity imp --file a.sh --line 1 2>/dev/null
+  CR_LEDGER="$RCL" bash "$LA_REAL" finding --branch b --head RH1 --model m --id "$rc_id" --severity imp --file a.sh --line 1 2>/dev/null
 done
 run_la "$RCL" amend --head RH1 --id rc-0 --set verdict=disproved --reason x
-check "RC0 a disproved amend with no code still exits 0" "$RC" "0"
+check "RC0 a disproved amend with no code is refused" "$RC" "2"
+check "RC0 and names the codes allowed for a disproval" "$(printf '%s' "$OUT" | grep -c 'a disproved verdict needs a reason_code (scope-creep|by-design|pre-existing|wrong|duplicate|dismissed-unverified)')" "1"
+check "RC0 and writes nothing for that id" "$(grep -c '"finding_id":"rc-0".*"kind":"amend"\|"kind":"amend".*"finding_id":"rc-0"' "$RCL")" "0"
 run_la "$RCL" amend --head RH1 --id rc-1 --set verdict=disproved --set reason_code=bogus --reason x
 check "RC1 an unknown reason_code exits 2" "$RC" "2"
 check "RC1 and names the closed set" "$(printf '%s' "$OUT" | grep -c 'reason_code must be one of')" "1"
@@ -1734,11 +1758,82 @@ RB_HEAD=0123456789abcdef0123456789abcdef01234567
 printf '%s\n' \
   '{"id":"rc8-bad","branch":"b","head":"'"$RB_HEAD"'","model":"m","severity":"imp","file":"a.sh","line":1,"verdict":"disproved","reason":"x","reason_code":"bogus"}' \
   '{"id":"rc8-good","branch":"b","head":"'"$RB_HEAD"'","model":"m","severity":"imp","file":"a.sh","line":2,"verdict":"disproved","reason":"x","reason_code":"wrong"}' > "$RCBF"
-OUT=$(CR_LEDGER="$RCB" bash "$LA" finding --batch-file "$RCBF" 2>&1); RC=$?
+OUT=$(CR_LEDGER="$RCB" bash "$LA_REAL" finding --batch-file "$RCBF" 2>&1); RC=$?
 check "RC8 a batch with one bad code exits 3" "$RC" "3"
 check "RC8 and names the closed set for the bad row" "$(printf '%s' "$OUT" | grep -c 'rc8-bad: reason_code must be one of')" "1"
 check "RC8 and skips the bad row" "$(grep -c 'rc8-bad' "$RCB")" "0"
 check "RC8 and still writes the valid sibling with its code" "$(grep -c '"finding_id":"rc8-good".*"reason_code":"wrong"' "$RCB")" "1"
+run_la "$RCL" finding --branch b --head RH2 --model m --id rc-9 --severity imp --file a.sh --line 1 --verdict disproved --reason x
+check "RC9 a disproved finding row with no code exits 2" "$RC" "2"
+check "RC9 and says a code is needed" "$(printf '%s' "$OUT" | grep -c 'a disproved verdict needs a reason_code')" "1"
+check "RC9 and writes nothing" "$(grep -c '"finding_id":"rc-9"' "$RCL")" "0"
+run_la "$RCL" finding --branch b --head RH2 --model m --id rc-10 --severity imp --file a.sh --line 1 --verdict deferred --deferred-to ACME-1 --fu-class polish --reason x
+check "RC10 a deferred finding row with no code exits 2" "$RC" "2"
+check "RC10 and writes nothing" "$(grep -c '"finding_id":"rc-10"' "$RCL")" "0"
+run_la "$RCL" finding --branch b --head RH2 --model m --id rc-11 --severity imp --file a.sh --line 1 --verdict fixed --reason x
+check "RC11 control: a fixed finding row needs no code" "$RC" "0"
+CR_LEDGER="$RCL" bash "$LA_REAL" finding --branch b --head RH3 --model m --id rc-12 --severity imp --file a.sh --line 1 --verdict agreed 2>/dev/null
+run_la "$RCL" amend --head RH3 --id rc-12 --set verdict=agreed --reason x
+check "RC12 control: an agreed amend needs no code" "$RC" "0"
+run_la "$RCL" amend --head RH3 --id rc-12 --set verdict=deferred --set deferred_to=ACME-1 --set fu_class=polish --set class=new:rc-test --reason x
+check "RC13 a deferral amend with no code is refused" "$RC" "2"
+check "RC13 and says a code is needed" "$(printf '%s' "$OUT" | grep -c 'a deferred verdict needs a reason_code')" "1"
+run_la "$RCL" amend --head RH3 --id rc-12 --set verdict=deferred --set deferred_to=ACME-1 --set fu_class=polish --set class=new:rc-test --set reason_code=polish --reason x
+check "RC13 control: the same deferral amend with a code is written" "$RC" "0"
+CR_LEDGER="$RCL" bash "$LA_REAL" finding --branch b --head RH4 --model m --id rc-14 --severity imp --file a.sh --line 1 --verdict agreed 2>/dev/null
+run_la "$RCL" amend --head RH4 --id rc-14 --set reason_code=duplicate --reason x
+check "RC14 control: a code recorded by an earlier amend satisfies a later disproval" "$RC" "0"
+run_la "$RCL" amend --head RH4 --id rc-14 --set verdict=disproved --reason x
+check "RC14 and the disproval then needs no second code" "$RC" "0"
+RCB2="$tmp/reason-code-batch2.jsonl"
+printf '%s\n' \
+  '{"id":"rc15-dis","branch":"b","head":"'"$RB_HEAD"'","model":"m","severity":"imp","file":"a.sh","line":1,"verdict":"disproved","reason":"x"}' \
+  '{"id":"rc15-def","branch":"b","head":"'"$RB_HEAD"'","model":"m","severity":"imp","file":"a.sh","line":2,"verdict":"deferred","deferred_to":"ACME-1","fu_class":"polish","reason":"x"}' \
+  '{"id":"rc15-fix","branch":"b","head":"'"$RB_HEAD"'","model":"m","severity":"imp","file":"a.sh","line":3,"verdict":"fixed","reason":"x"}' > "$RCBF"
+OUT=$(CR_LEDGER="$RCB2" bash "$LA_REAL" finding --batch-file "$RCBF" 2>&1); RC=$?
+check "RC15 a batch with uncoded disproval and deferral exits 3" "$RC" "3"
+check "RC15 and refuses the uncoded disproval" "$(printf '%s' "$OUT" | grep -c 'rc15-dis: a disproved verdict needs a reason_code')" "1"
+check "RC15 and refuses the uncoded deferral" "$(printf '%s' "$OUT" | grep -c 'rc15-def: a deferred verdict needs a reason_code')" "1"
+check "RC15 and writes neither row" "$(grep -c 'rc15-dis\|rc15-def' "$RCB2")" "0"
+check "RC15 and still writes the fixed sibling" "$(grep -c '"finding_id":"rc15-fix"' "$RCB2")" "1"
+RCB3="$tmp/reason-code-batch3.jsonl"
+rc16_row() { printf '{"id":"%s","branch":"b","head":"%s","model":"m","severity":"imp","file":"a.sh","line":1,"verdict":"%s","disposition_round":4,"reason":"x","text":"%s"}\n' "$1" "$RB_HEAD" "$2" "$3" > "$RCBF"; }
+rc16_row rc16-none disproved "the loop never ends"
+OUT=$(CR_LEDGER="$RCB3" bash "$LA_REAL" finding --batch-file "$RCBF" 2>&1); RC=$?
+check "RC16 a disposition_round with no earlier disposition on the ledger is refused" "$RC" "3"
+check "RC16 and says a code is needed" "$(printf '%s' "$OUT" | grep -c 'rc16-none: a disproved verdict needs a reason_code')" "1"
+CR_LEDGER="$RCB3" bash "$LA_REAL" finding --branch b --head RH5 --model m --id rc16-prior --severity imp --file a.sh --line 1 --verdict disproved --reason-code duplicate --reason x --round 4 --text "the loop never ends" 2>/dev/null
+rc16_row rc16-inh disproved "the loop never ends"
+OUT=$(CR_LEDGER="$RCB3" bash "$LA_REAL" finding --batch-file "$RCBF" 2>&1); RC=$?
+check "RC16 a re-raise of that disposition needs no new code" "$RC" "0"
+check "RC16 and inherits the earlier code" "$(grep -c '"finding_id":"rc16-inh".*"reason_code":"duplicate"' "$RCB3")" "1"
+rc16_row rc16-other disproved "a different claim"
+OUT=$(CR_LEDGER="$RCB3" bash "$LA_REAL" finding --batch-file "$RCBF" 2>&1); RC=$?
+check "RC16 a different claim does not inherit" "$RC" "3"
+rc16_row rc16-verdict deferred "the loop never ends"
+OUT=$(CR_LEDGER="$RCB3" bash "$LA_REAL" finding --batch-file "$RCBF" 2>&1); RC=$?
+check "RC16 a different verdict does not inherit" "$RC" "3"
+check "RC16 and refuses for the missing code" "$(printf '%s' "$OUT" | grep -c 'rc16-verdict: a deferred verdict needs a reason_code')" "1"
+CR_LEDGER="$RCB3" bash "$LA_REAL" finding --branch b --head RH7 --model m --id rc16-reopen --severity imp --file a.sh --line 1 --verdict agreed --reason x --round 5 --text "the loop never ends" 2>/dev/null
+rc16_row rc16-stale disproved "the loop never ends"
+OUT=$(CR_LEDGER="$RCB3" bash "$LA_REAL" finding --batch-file "$RCBF" 2>&1); RC=$?
+check "RC16 a disposition reopened in a later round is not inherited" "$RC" "3"
+CR_LEDGER="$RCB3" bash "$LA_REAL" amend --head RH5 --id rc16-prior --set head=abcdef0123 --reason x >/dev/null 2>&1
+CR_LEDGER="$RCB3" bash "$LA_REAL" amend --head abcdef0123 --id rc16-prior --set verdict=disproved --reason x >/dev/null 2>&1
+rc16_row rc16-ruled disproved "the loop never ends"
+CR_LEDGER="$RCB3" bash "$LA_REAL" finding --batch-file "$RCBF" 2>/dev/null; RC=$?
+check "RC16 a later ruling on a re-keyed older row supersedes the newer row" "$RC" "0"
+RCB4="$tmp/reason-code-batch4.jsonl"
+printf '{"kind":"finding","branch":"b","head":"RH8","model":"m","finding_id":"rc16-old","severity":"imp","file":"a.sh","line":1,"verdict":"deferred","reason_code":"wrong","round":4,"text":"the loop never ends"}\n' > "$RCB4"
+rc16_row rc16-legacy deferred "the loop never ends"
+CR_LEDGER="$RCB4" bash "$LA_REAL" finding --batch-file "$RCBF" 2>/dev/null; RC=$?
+check "RC16 a legacy row with a code that does not fit is still re-raised" "$RC" "0"
+check "RC16 and it is written once" "$(grep -c '"finding_id":"rc16-legacy"' "$RCB4")" "1"
+check "RC16 and its bad code is not copied" "$(grep '"finding_id":"rc16-legacy"' "$RCB4" | grep -c reason_code)" "0"
+CR_LEDGER="$RCL" bash "$LA_REAL" finding --branch b --head RH6 --model m --id rc-17 --severity imp --file a.sh --line 1 --verdict disproved --reason-code wrong --reason x 2>/dev/null
+run_la "$RCL" amend --head RH6 --id rc-17 --set verdict=deferred --set deferred_to=ACME-1 --set fu_class=polish --set class=new:rc-test --reason x
+check "RC17 an earlier code that does not fit the new verdict is refused" "$RC" "2"
+check "RC17 and says it is not allowed for that verdict" "$(printf '%s' "$OUT" | grep -c 'reason_code wrong is not allowed for verdict deferred')" "1"
 run_la "$RCL" amend --head RH1 --id rc-inc --set increment=outside-delta --reason x
 check "INCK a valid increment exits 0" "$RC" "0"
 check "INCK and writes it" "$(grep -c '"increment":"outside-delta"' "$RCL")" "1"

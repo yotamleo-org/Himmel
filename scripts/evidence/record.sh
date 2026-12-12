@@ -6,13 +6,54 @@ set -uo pipefail
 
 DRIVERS=scripts/evidence/drivers
 
-refuse() { printf 'EVIDENCE-REFUSED %s\n' "$1" >&2; exit "${2:-2}"; }
-usage() { printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>]\n' >&2; exit 2; }
+mode=""
+refuse() {
+    local rc="${2:-2}"
+    [ "$mode" != verify ] || [ "${1%% *}" = claim-mismatch ] || rc=2
+    printf 'EVIDENCE-REFUSED %s\n' "$1" >&2
+    exit "$rc"
+}
+usage() {
+    if [ "$mode" = verify ]; then
+        printf 'usage: record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> --expect holds|fails --out <dir> [--base <sha> --mutate <path>:<line>] [--pin-ref <ref>] (verify mode accepts no --pr, --slug, --test-gh or --no-sandbox)\n' >&2
+        exit 2
+    fi
+    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>]\n       record.sh --print-header <driver> | --probe <file>\n' >&2
+    exit 2
+}
+print_header() {
+    awk '
+        !/^#/ { past = 1 }
+        match($0, /^# (verify|mutate|tools|capture):/) {
+            key = substr($0, 3, RLENGTH - 3)
+            if (past || key in seen) { bad = key; exit }
+            seen[key] = 1
+            val = substr($0, RLENGTH + 1)
+            gsub(/^[ \t]+|[ \t\r]+$/, "", val)
+            out = out key "\t" val "\n"
+        }
+        END {
+            if (bad != "") { print "EVIDENCE-REFUSED header-invalid " bad > "/dev/stderr"; exit 2 }
+            printf "%s", out
+        }' "$1"
+}
+mask_extra_roots() {
+    local p d under
+    for p in "$@"; do
+        case "$p" in ""|/|/home|/home/*|/root|/root/*|/run|/run/*) continue ;; esac
+        under=0
+        for d in /mnt /media /srv /var/tmp /opt/himmel; do
+            case "$p" in "$d"|"$d"/*) under=1 ;; esac
+        done
+        [ "$under" -eq 1 ] || printf '%s\n' --tmpfs "$p"
+    done
+}
 
 [ "$(uname -s)" = Linux ] || refuse "platform: Linux only"
 
-mode="" ticket="" side="" ref="" driver_ref="" pr="" slug="" out="" test_gh="" pin_ref=""
-no_media=0 no_sandbox=0
+ticket="" side="" ref="" driver_ref="" pr="" slug="" out="" test_gh="" pin_ref=""
+no_media=0 no_sandbox=0 gh_flag=0
+expect="" base="" mutate="" header_of="" probe_file=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --mode) [ $# -ge 2 ] || usage; mode="$2"; shift 2 ;;
@@ -20,31 +61,56 @@ while [ $# -gt 0 ]; do
         --side) [ $# -ge 2 ] || usage; side="$2"; shift 2 ;;
         --ref) [ $# -ge 2 ] || usage; ref="$2"; shift 2 ;;
         --driver-ref) [ $# -ge 2 ] || usage; driver_ref="$2"; shift 2 ;;
-        --pr) [ $# -ge 2 ] || usage; pr="$2"; shift 2 ;;
-        --slug) [ $# -ge 2 ] || usage; slug="$2"; shift 2 ;;
+        --pr) [ $# -ge 2 ] || usage; gh_flag=1; pr="$2"; shift 2 ;;
+        --slug) [ $# -ge 2 ] || usage; gh_flag=1; slug="$2"; shift 2 ;;
         --out) [ $# -ge 2 ] || usage; out="$2"; shift 2 ;;
-        --test-gh) [ $# -ge 2 ] || usage; test_gh="$2"; shift 2 ;;
+        --test-gh) [ $# -ge 2 ] || usage; gh_flag=1; test_gh="$2"; shift 2 ;;
         --pin-ref) [ $# -ge 2 ] || usage; pin_ref="$2"; shift 2 ;;
+        --expect) [ $# -ge 2 ] || usage; expect="$2"; shift 2 ;;
+        --base) [ $# -ge 2 ] || usage; base="$2"; shift 2 ;;
+        --mutate) [ $# -ge 2 ] || usage; mutate="$2"; shift 2 ;;
+        --print-header) [ $# -ge 2 ] || usage; header_of="$2"; shift 2 ;;
+        --probe) [ $# -ge 2 ] || usage; probe_file="$2"; shift 2 ;;
         --no-media) no_media=1; shift ;;
         --no-sandbox) no_sandbox=1; shift ;;
         *) usage ;;
     esac
 done
-case "$mode" in pr|proof) ;; *) usage ;; esac
-case "$side" in before|after) ;; *) usage ;; esac
-[[ $ticket =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || usage
-[[ $ref =~ ^[0-9a-f]{40}$ ]] || usage
-[[ $driver_ref =~ ^[0-9a-f]{40}$ ]] || usage
-[[ $pr =~ ^[0-9]+$ ]] || usage
-[[ $slug =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || usage
-[ -n "$out" ] || usage
-[ -z "$pin_ref" ] || [[ $pin_ref =~ ^[A-Za-z0-9._/@^~-]+$ ]] || usage
-if [ "$mode" = proof ]; then
-    [ "$side" = after ] && [ "$no_media" -eq 1 ] || usage
+if [ -n "$header_of" ]; then
+    [ -f "$header_of" ] || refuse "driver-missing $header_of"
+    print_header "$header_of"
+    exit $?
 fi
-if [ -n "$test_gh" ]; then
-    [[ $slug =~ ^fixture-[A-Za-z0-9._-]+/fixture-[A-Za-z0-9._-]+$ ]] || refuse "invalid-test-gh"
-    [[ $ticket =~ ^TEST-[0-9]+$ ]] || refuse "invalid-test-gh"
+[ -z "$pin_ref" ] || [[ $pin_ref =~ ^[A-Za-z0-9._/@^~-]+$ ]] || usage
+if [ -z "$probe_file" ]; then
+    case "$mode" in pr|proof|verify) ;; *) usage ;; esac
+    [[ $ticket =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || usage
+    [[ $ref =~ ^[0-9a-f]{40}$ ]] || usage
+    [[ $driver_ref =~ ^[0-9a-f]{40}$ ]] || usage
+    [ -n "$out" ] || usage
+    if [ "$mode" = verify ]; then
+        [ "$gh_flag" -eq 0 ] && [ "$no_sandbox" -eq 0 ] || usage
+        case "$side" in before|after|mutant) ;; *) usage ;; esac
+        case "$expect" in holds|fails) ;; *) usage ;; esac
+        if [ "$side" = mutant ]; then
+            [[ $base =~ ^[0-9a-f]{40}$ ]] && [ -n "$mutate" ] || usage
+        else
+            [ -z "$base$mutate" ] || usage
+        fi
+        no_media=1
+    else
+        [ -z "$expect$base$mutate" ] || usage
+        case "$side" in before|after) ;; *) usage ;; esac
+        [[ $pr =~ ^[0-9]+$ ]] || usage
+        [[ $slug =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || usage
+        if [ "$mode" = proof ]; then
+            [ "$side" = after ] && [ "$no_media" -eq 1 ] || usage
+        fi
+        if [ -n "$test_gh" ]; then
+            [[ $slug =~ ^fixture-[A-Za-z0-9._-]+/fixture-[A-Za-z0-9._-]+$ ]] || refuse "invalid-test-gh"
+            [[ $ticket =~ ^TEST-[0-9]+$ ]] || refuse "invalid-test-gh"
+        fi
+    fi
 fi
 case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
 
@@ -59,7 +125,7 @@ pin_commit="$(git -C "$ROOT" rev-parse "$pin^{commit}")"
 for p in scripts/evidence/record.sh scripts/evidence/render.mjs scripts/evidence/secret-scan.mjs scripts/evidence/gate.sh \
     scripts/evidence/compose.mjs scripts/evidence/publish.sh scripts/evidence/prove.sh \
     scripts/handover/chief-kit/redact.mjs scripts/handover/chief-kit/bucket-gitleaks.sh scripts/guardrails/leak-classes.sh \
-    scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh .gitleaks.toml; do
+    scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh scripts/evidence/opened-trace.py .gitleaks.toml; do
     here_has=0
     [ -e "$ROOT/$p" ] && here_has=1
     pin_blob="$(git -C "$ROOT" rev-parse -q --verify "$pin_commit:$p" 2>/dev/null)" || pin_blob=""
@@ -78,9 +144,47 @@ sys_tool() {
     done
     return 1
 }
+need_sandbox() {
+    SYSTEMD_RUN="$(sys_tool systemd-run)" || refuse "no-sandbox-available"
+    BWRAP="$(sys_tool bwrap)" || refuse "no-sandbox-available"
+    "$BWRAP" --ro-bind / / true >/dev/null 2>&1 || refuse "no-sandbox-available"
+    "$SYSTEMD_RUN" --user --scope --quiet true >/dev/null 2>&1 || refuse "no-sandbox-available"
+    wrap=("$SYSTEMD_RUN" --user --scope --quiet -p TasksMax=512 -p MemoryMax=4G --)
+}
+sandbox_base() {
+    local d real_home common arg
+    bwrap_args=(
+        --ro-bind / / --dev /dev --proc /proc
+        --tmpfs /home --tmpfs /root --tmpfs /run
+        --tmpfs /tmp
+    )
+    for d in /mnt /media /srv /var/tmp /opt/himmel; do
+        [ -d "$d" ] && bwrap_args+=(--tmpfs "$d")
+    done
+    real_home="$(cd "${HOME:-/}" 2>/dev/null && pwd -P)"
+    case "$real_home" in ""|/|/home|/home/*|/root|/root/*) ;; *) bwrap_args+=(--tmpfs "$real_home") ;; esac
+    common="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || refuse "no-sandbox-available"
+    while IFS= read -r arg; do bwrap_args+=("$arg"); done < <(mask_extra_roots "$ROOT" "$(dirname "$common")")
+}
+if [ -n "$probe_file" ]; then
+    [ -f "$probe_file" ] && [ ! -L "$probe_file" ] || refuse "probe-failed"
+    probe_file="$(cd "$(dirname "$probe_file")" && pwd -P)/$(basename "$probe_file")"
+    sys_tool ffprobe >/dev/null || refuse "tool-missing ffprobe"
+    TIMEOUT="$(sys_tool timeout)" || refuse "tool-missing timeout"
+    need_sandbox
+    sandbox_base
+    bwrap_args+=(--ro-bind "$probe_file" /run/evidence/probe --unshare-net --unshare-pid --unshare-ipc --unshare-uts
+        --die-with-parent --new-session --clearenv --setenv PATH /usr/bin:/bin)
+    probe_out="$("${wrap[@]}" "$TIMEOUT" --kill-after=5 10 "$BWRAP" "${bwrap_args[@]}" ffprobe -v error -count_packets \
+        -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x /run/evidence/probe 2>&1)" || refuse "probe-failed"
+    [[ $probe_out =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]] || refuse "probe-failed"
+    printf '%s\n' "$probe_out"
+    exit 0
+fi
 for t in node gitleaks git; do command -v "$t" >/dev/null 2>&1 || refuse "tool-missing $t"; done
 TIMEOUT="$(sys_tool timeout)" || refuse "tool-missing timeout"
 SCRIPT="$(sys_tool script)" || refuse "tool-missing script"
+[ "$mode" != verify ] || command -v python3 >/dev/null 2>&1 || refuse "trace-unavailable"
 script_help="$("$SCRIPT" --help 2>&1)"
 case "$script_help" in *log-timing*) ;; *) refuse "tool-missing script" ;; esac
 FFMPEG="${EVIDENCE_FFMPEG:-ffmpeg}"
@@ -111,12 +215,13 @@ fi
 
 # shellcheck source=../lib/himmel-tmp.sh
 . "$ROOT/scripts/lib/himmel-tmp.sh"
-run="" out_dirty=0
+run="" out_dirty=0 trace_pid=""
 drop_out() {
-    rm -rf -- "$out/frames" "$out/final.txt" "$out/transcript.txt" "$out/screenshot.png" "$out/recording.mp4" "$out/side.json"
+    rm -rf -- "$out/frames" "$out/final.txt" "$out/transcript.txt" "$out/screenshot.png" "$out/recording.mp4" "$out/side.json" "$out/opened.txt"
 }
 cleanup() {
     local rc=$?
+    [ -z "$trace_pid" ] || kill -KILL "$trace_pid" 2>/dev/null
     if [ -n "${run:-}" ] && [ -d "$run" ] && [ ! -L "$run" ] && [ -O "$run" ]; then
         find "$run" -type d -exec chmod u+rwx -- {} \; 2>/dev/null || true
         find "$run" ! -type l -exec chmod u+rwX -- {} + 2>/dev/null || true
@@ -200,13 +305,15 @@ if (cmd === 'hash') {
         sandbox: kv.sandbox, toolchain: kv.toolchain, test: kv.test === 'true',
         stable: kv.stable === '1' ? { captures: 2, gap_ms: 500, byte_identical: true } : null,
         text_hashes: textHashes(),
+        tools: (kv.tools || '').split(' ').filter(Boolean),
+        ...(kv.mode === 'verify' ? { opened_sha256: sha(join(out, 'opened.txt')) } : {}),
         files: { 'transcript.txt': fileHash('transcript.txt'), 'screenshot.png': fileHash('screenshot.png'), 'recording.mp4': fileHash('recording.mp4') },
     };
     writeFileSync(join(out, 'side.json'), `${JSON.stringify(side, null, 2)}\n`);
 }
 JS
 
-if [ "$no_sandbox" -eq 0 ]; then
+if [ "$no_sandbox" -eq 0 ] && [ "$mode" != verify ]; then
     if [ -n "$test_gh" ]; then
         pr_json="$(env -i HOME="$run/home" PATH="$PATH" node "$run/scratch/gh-read.mjs" "$real_dir" "$pr" "$slug" 2>/dev/null)" || refuse "pr-metadata-unavailable"
     else
@@ -242,6 +349,17 @@ case "$sc_rc" in
     1) sc_first="${sc_out%%$'\n'*}"; refuse "${sc_first//"$run/ev/driver.sh"/$driver_path}" 1 ;;
     *) refuse "scanner-error" ;;
 esac
+header="$(print_header "$run/ev/driver.sh" 2>&1)" || refuse "${header#EVIDENCE-REFUSED }"
+read -r -a tool_list <<<"$(printf '%s\n' "$header" | awk -F'\t' '$1 == "tools" { sub(/^tools\t/, ""); print }')"
+bun_bin="" tools=""
+for t in ${tool_list[@]+"${tool_list[@]}"}; do
+    case "$t" in
+        bun)
+            bun_bin="$(command -v bun)" && [ -x "$bun_bin" ] || refuse "tool-missing bun"
+            tools="bun" ;;
+        *) refuse "tool-missing $t" ;;
+    esac
+done
 claim_text="$(sed -n 's/^# evidence:[[:space:]]*//p' "$run/ev/driver.sh" | head -n 1)"
 size="$(sed -n 's/^# size:[[:space:]]*\([0-9][0-9]*x[0-9][0-9]*\)[[:space:]]*$/\1/p' "$run/ev/driver.sh" | head -n 1)"
 size="${size:-160x45}"
@@ -249,41 +367,89 @@ cols="${size%x*}" rows="${size#*x}"
 
 git -C "$ROOT" archive --format=tar "$ref" 2>/dev/null | tar -x -C "$run/work" 2>/dev/null || refuse "checkout-failed"
 
+apply_mutant() {
+    local path="${mutate%:*}" line="${mutate##*:}" entry status body bun numstat
+    [ "$path" != "$mutate" ] && [[ $line =~ ^[1-9][0-9]*$ ]] || refuse "mutate-invalid"
+    entry="$(git -C "$ROOT" -c core.quotePath=false ls-tree --full-tree "$ref" -- "$path" 2>/dev/null)"
+    case "$entry" in "100644 "*|"100755 "*) ;; *) refuse "mutate-invalid" ;; esac
+    [ "${entry#*$'\t'}" = "$path" ] && [ -f "$run/work/$path" ] && [ ! -L "$run/work/$path" ] || refuse "mutate-invalid"
+    status="$(git -C "$ROOT" -c core.quotePath=false diff --name-status -M "$base" "$ref" 2>/dev/null \
+        | awk -F'\t' -v p="$path" '$NF == p { print substr($1, 1, 1) }')"
+    case "$status" in
+        A|R) ;;
+        M)
+            numstat="$(git -C "$ROOT" -c core.quotePath=false diff --numstat -M "$base" "$ref" 2>/dev/null)" || refuse "mutate-invalid"
+            if awk -F'\t' '
+                $3 !~ /^(scripts\/evidence\/drivers\/|\.github\/)|\.(md|txt)$|(^|\/)(test-[^\/]*\.sh|test_[^\/]*\.py)$|(^|\/)(tests?|fixtures|testdata)\/|\.test\.[A-Za-z0-9]+$/ && $1 != "0" { f = 1 }
+                END { exit f ? 0 : 1 }' <<<"$numstat"; then
+                git -C "$ROOT" diff -U0 --no-ext-diff --no-textconv "$base" "$ref" -- ":(literal)$path" | awk -v n="$line" '
+                    /^@@ / { split($3, r, ","); s = substr(r[1], 2) + 0; c = (r[2] == "" ? 1 : r[2] + 0); if (n + 0 >= s && n + 0 < s + c) f = 1 }
+                    END { exit f ? 0 : 1 }' || refuse "mutate-invalid"
+            fi ;;
+        *) refuse "mutate-invalid" ;;
+    esac
+    body="$(awk -v n="$line" 'NR == n + 0 { print; f = 1 } END { exit f ? 0 : 1 }' "$run/work/$path")" || refuse "mutate-invalid"
+    body="${body//[[:space:]]/}"
+    case "$path" in *.sh|*.py) body="${body%%#*}" ;; esac
+    case "$body" in ''|'fi'|'done'|'esac'|'then'|'else'|'else:'|'finally:'|'except:'|'do'|'{'|'}'|'('|')'|';;') refuse "mutate-invalid" ;; esac
+    { awk -v n="$line" 'NR == n + 0 { print ""; next } { print }' "$run/work/$path" > "$run/scratch/mutant" \
+        && cat "$run/scratch/mutant" > "$run/work/$path"; } || refuse "scratch-unavailable"
+    case "$path" in
+        *.sh) bash -n "$run/work/$path" >/dev/null 2>&1 ;;
+        *.py) python3 -I -X "pycache_prefix=$run/scratch/pyc" -m py_compile "$run/work/$path" >/dev/null 2>&1 ;;
+        *.mjs|*.js) node --check "$run/work/$path" >/dev/null 2>&1 ;;
+        *.ts|*.tsx|*.jsx)
+            bun="$(command -v bun)" || refuse "tool-missing bun"
+            "$TIMEOUT" --kill-after=5 60 "$BWRAP" "${bwrap_args[@]}" --ro-bind "$run/work" /run/work --ro-bind "$bun" /run/tools/bin/bun \
+                --chdir /run/work --unshare-net --unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session \
+                --clearenv --setenv PATH /run/tools/bin:/usr/bin:/bin /run/tools/bin/bun build --no-bundle "./$path" >/dev/null 2>&1 ;;
+        *.css|*.html) true ;;
+        *) false ;;
+    esac || refuse "mutate-invalid"
+}
+
+side_env="$side"
+[ "$side" != mutant ] || side_env=after
+guest_path=/usr/local/bin:/usr/bin:/bin
 if [ "$no_sandbox" -eq 0 ]; then
-    SYSTEMD_RUN="$(sys_tool systemd-run)" || refuse "no-sandbox-available"
-    BWRAP="$(sys_tool bwrap)" || refuse "no-sandbox-available"
-    "$BWRAP" --ro-bind / / true >/dev/null 2>&1 || refuse "no-sandbox-available"
-    "$SYSTEMD_RUN" --user --scope --quiet true >/dev/null 2>&1 || refuse "no-sandbox-available"
-    bwrap_args=(
-        --ro-bind / / --dev /dev --proc /proc
-        --tmpfs /home --tmpfs /root --tmpfs /run
-        --tmpfs /tmp
-    )
-    for d in /mnt /media /srv /var/tmp /opt/himmel; do
-        [ -d "$d" ] && bwrap_args+=(--tmpfs "$d")
-    done
-    real_home="$(cd "${HOME:-/}" 2>/dev/null && pwd -P)"
-    case "$real_home" in ""|/|/home|/home/*|/root|/root/*) ;; *) bwrap_args+=(--tmpfs "$real_home") ;; esac
+    need_sandbox
+    sandbox_base
+    [ "$side" != mutant ] || apply_mutant
+    if [ -n "$bun_bin" ]; then
+        bwrap_args+=(--ro-bind "$bun_bin" /run/tools/bin/bun)
+        guest_path="/run/tools/bin:$guest_path"
+    fi
     bwrap_args+=(
         --bind "$run/work" /home/work --bind "$run/home" /home/evidence --ro-bind "$run/ev" /run/evidence # leak-allow: home-path | env-literal-ok: fixed guest mount points
         --bind "$run/tmp" /tmp
         --chdir /home/work --unshare-net --unshare-pid --unshare-ipc --unshare-uts --hostname evidence # leak-allow: home-path | env-literal-ok: fixed guest mount point
         --die-with-parent --new-session --clearenv
-        --setenv PATH /usr/local/bin:/usr/bin:/bin --setenv LANG C.UTF-8 --setenv TERM xterm-256color
+        --setenv PATH "$guest_path" --setenv LANG C.UTF-8 --setenv TERM xterm-256color
         --setenv COLUMNS "$cols" --setenv LINES "$rows" --setenv HOME /home/evidence --setenv USER evidence --setenv LOGNAME evidence # leak-allow: home-path | env-literal-ok: fixed guest home
         --setenv TMPDIR /tmp
-        --setenv EVIDENCE_SIDE "$side" --setenv EVIDENCE_REPO /home/work # leak-allow: home-path | env-literal-ok: fixed guest mount point
+        --setenv EVIDENCE_SIDE "$side_env" --setenv EVIDENCE_REPO /home/work # leak-allow: home-path | env-literal-ok: fixed guest mount point
     )
     inner="stty cols $cols rows $rows; exec bash /run/evidence/driver.sh"
     cmd_str="$(printf '%q ' "$BWRAP" "${bwrap_args[@]}")bash -c $(printf '%q' "$inner")"
-    wrap=("$SYSTEMD_RUN" --user --scope --quiet -p TasksMax=512 -p MemoryMax=4G --)
     sandbox=bwrap
 else
+    [ -z "$bun_bin" ] || guest_path="$(dirname "$bun_bin"):$guest_path"
     inner="cd $(printf '%q' "$run/work") && stty cols $cols rows $rows; exec bash $(printf '%q' "$run/ev/driver.sh")"
-    cmd_str="$(printf '%q ' /usr/bin/env -i "HOME=$run/home" "TMPDIR=$run/tmp" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 TERM=xterm-256color \
+    cmd_str="$(printf '%q ' /usr/bin/env -i "HOME=$run/home" "TMPDIR=$run/tmp" "PATH=$guest_path" LANG=C.UTF-8 TERM=xterm-256color \
         "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_SIDE=$side" "EVIDENCE_REPO=$run/work" /bin/bash)-c $(printf '%q' "$inner")"
     wrap=()
     sandbox=none
+fi
+
+if [ "$mode" = verify ]; then
+    python3 -I "$ROOT/scripts/evidence/opened-trace.py" "$run/work" "$run/opened.txt" "$$" > "$run/trace.out" 2>/dev/null &
+    trace_pid=$!
+    n=0
+    until grep -qx READY "$run/trace.out" 2>/dev/null; do
+        [ "$n" -lt 100 ] && kill -0 "$trace_pid" 2>/dev/null || refuse "trace-unavailable"
+        sleep 0.1
+        n=$((n + 1))
+    done
 fi
 
 start_ms="$(date +%s%3N)"
@@ -296,6 +462,12 @@ start_ms="$(date +%s%3N)"
 )
 drv_rc=$?
 duration_ms=$(($(date +%s%3N) - start_ms))
+trace_rc=0
+if [ -n "$trace_pid" ]; then
+    kill -TERM "$trace_pid" 2>/dev/null
+    wait "$trace_pid" || trace_rc=$?
+    trace_pid=""
+fi
 
 case "$drv_rc" in 124|137) refuse "timeout" 1 ;; esac
 raw_size=0
@@ -303,6 +475,9 @@ raw_size=0
 if [ "$drv_rc" -eq 153 ] || [ "$raw_size" -ge 10485760 ]; then refuse "output-cap" 1; fi
 if [ -s "$run/script.err" ] || [ ! -f "$run/raw.log" ] || [ ! -f "$run/timing.log" ]; then
     refuse "script-error $(wc -c < "$run/script.err" 2>/dev/null || echo 0)"
+fi
+if [ "$mode" = verify ]; then
+    [ "$trace_rc" -eq 0 ] && [ -f "$run/opened.txt" ] || refuse "trace-unavailable"
 fi
 
 ex_err="$(node "$ROOT/scripts/evidence/render.mjs" --raw "$run/raw.log" --timing "$run/timing.log" --extract-payload "$run/payload.txt" 2>&1 >/dev/null)" || relay "$ex_err" "scanner-error"
@@ -341,16 +516,23 @@ case "$last_line" in
     "EVIDENCE-CLAIM holds") claim=holds; want_exit=0 ;;
     "EVIDENCE-CLAIM fails: "?*) claim="fails: ${last_line#EVIDENCE-CLAIM fails: }"; want_exit=1 ;;
 esac
-want_claim=holds
-{ [ "$mode" = pr ] && [ "$side" = before ]; } && want_claim=fails
 claim_kind="${claim%%:*}"
-[ -n "$claim" ] && [ "$claim_kind" = "$want_claim" ] && [ "$drv_rc" -eq "$want_exit" ] || refuse "claim-mismatch side=$side exit=$drv_rc" 1
+if [ "$mode" = verify ]; then
+    [ -n "$claim" ] || refuse "no-claim"
+    [ "$claim_kind" = "$expect" ] || refuse "claim-mismatch side=$side exit=$drv_rc" 1
+    [ "$drv_rc" -eq "$want_exit" ] || refuse "exit-mismatch side=$side exit=$drv_rc"
+else
+    want_claim=holds
+    { [ "$mode" = pr ] && [ "$side" = before ]; } && want_claim=fails
+    [ -n "$claim" ] && [ "$claim_kind" = "$want_claim" ] && [ "$drv_rc" -eq "$want_exit" ] || refuse "claim-mismatch side=$side exit=$drv_rc" 1
+fi
 
 out_dirty=1
 drop_out
 mkdir -p "$out/frames" || refuse "scratch-unavailable"
 cp "$run/render/transcript.txt" "$run/render/final.txt" "$out/" || refuse "scratch-unavailable"
 cp "$run"/render/frames/*.txt "$out/frames/" || refuse "scratch-unavailable"
+[ "$mode" != verify ] || cp "$run/opened.txt" "$out/opened.txt" || refuse "scratch-unavailable"
 hashes_before="$(node "$run/scratch/evh.mjs" hash "$out")" || refuse "scratch-unavailable"
 
 stable=0
@@ -399,5 +581,5 @@ fi
 
 node "$run/scratch/evh.mjs" side "$out" "mode=$mode" "side=$side" "recorded_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" "ref=$ref" \
     "driver_path=$driver_path" "driver_blob=$driver_blob" "driver_file=$run/ev/driver.sh" "exit=$drv_rc" "claim=$claim" \
-    "duration_ms=$duration_ms" "size=$size" "sandbox=$sandbox" "toolchain=$toolchain" "test=$test_flag" "stable=$stable" || refuse "scratch-unavailable"
+    "duration_ms=$duration_ms" "size=$size" "sandbox=$sandbox" "toolchain=$toolchain" "test=$test_flag" "stable=$stable" "tools=$tools" || refuse "scratch-unavailable"
 printf 'EVIDENCE-RECORDED side=%s claim=%s\n' "$side" "$claim_kind"
