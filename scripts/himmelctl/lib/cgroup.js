@@ -118,7 +118,7 @@ function planStep(step, profile, uid) {
     guard = `test ! -e ${d.path}`;
     for (const u of units) changes[u] = step.changes;
     forward.push(`${guard} && printf '${d.content.replace(/\n/g, '\\n')}' | ${sudo}install -D -m 0644 /dev/stdin ${d.path}`, sc('daemon-reload'));
-    rollback.push(`${sudo}rm ${d.path}`, sc('daemon-reload'));
+    rollback.push(`${sudo}rm -f ${d.path}`, sc('daemon-reload'));
   } else {
     throw new Error(`${step.op}: unknown kind ${step.kind}`);
   }
