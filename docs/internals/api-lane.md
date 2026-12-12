@@ -488,9 +488,10 @@ an OpenAI account and an Anthropic account never share a ledger. It is OFF unles
 `HIMMEL_API_LANE=on`. Its flags, environment variables and exit codes are in the header of that script.
 
 With no prompt after `-p` the prompt is read from stdin (a terminal and a prompt over 8 MiB are refused).
-For GPT-6.2 Sol and Astra, the launcher sends the system-prompt file as a developer message before
-the user prompt so reusable instructions are eligible for prefix caching. It maps `--effort none`
-to `low`. Earlier models keep top-level `instructions` and receive effort as provided.
+For the 6.2 and 6.3 model versions (Sol and Astra), the launcher sends the system-prompt file as a
+developer message before the user prompt so reusable instructions are eligible for prefix caching. It maps
+`--effort none` to `low` on 6.2, refuses `none` on `gpt-6.3-astra`, and accepts `--effort max` only on
+`gpt-6.3-astra`. Earlier models keep top-level `instructions` and receive effort as provided.
 [OpenAI GPT-6.2 migration guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#migration-quickstart)
 
 ### Egress
