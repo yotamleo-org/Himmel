@@ -420,7 +420,7 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertIn("enrichment_state: text_ready", out)
         self.assertIn("pending_stages: [visual_digest]", out)
 
-    @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg missing")
+    @unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL, "ffmpeg or Pillow missing")
     def test_an_off_format_reply_defers_instead_of_clearing_the_stage(self):
         note = self.tmp / "n.md"
         note.write_text("---\npending_stages: [visual_digest]\n---\n\n# t\n")
@@ -433,7 +433,7 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertIn("pending_stages: [visual_digest]", text)
         self.assertNotIn("### Visual Digest", text)
 
-    @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg missing")
+    @unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL, "ffmpeg or Pillow missing")
     def test_explicit_cloud_providers_still_need_the_fallback_flag(self):
         note = self.tmp / "n.md"
         note.write_text("---\npending_stages: [visual_digest]\n---\n\n# t\n")
@@ -498,13 +498,16 @@ class ReviewFixesTest(unittest.TestCase):
         img = self.tmp / "a.jpg"
         img.write_bytes(b"x")
         with mock.patch.object(VD.NO_PROXY, "open", fake_open), \
+                mock.patch.object(VD, "OLLAMA_URL", "http://127.0.0.1:11434"), \
                 mock.patch.object(VD, "ollama_models", lambda: ["big", "small"]), \
                 mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.tmp)}):
             self.assertEqual(VD.call_ollama([str(img)], "p")[1], "small")
         self.assertEqual(asked, ["big", "small"])
 
     def test_ollama_requests_do_not_follow_redirects(self):
-        self.assertTrue(any(type(h).__name__ == "_NoRedirect" for h in VD.NO_PROXY.handlers))
+        handler = next(h for h in VD.NO_PROXY.handlers if type(h).__name__ == "_NoRedirect")
+        req = VD.urllib.request.Request("http://127.0.0.1:11434/api/chat")
+        self.assertIsNone(handler.redirect_request(req, None, 302, "Found", {}, "http://elsewhere.example.test/"))
 
     def test_a_remote_ollama_host_is_refused_as_not_local(self):
         with mock.patch.object(VD, "OLLAMA_URL", "http://ollama.example.test:11434"):
