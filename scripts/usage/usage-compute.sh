@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/usage/usage-compute.sh -- per-ticket usage records, computed once, append-only (schema: docs/internals/usage-records.md).
-# Joins per-session tokens with CR ledger rounds; --repo adds gh PR/CI facts. Fails closed: a gh failure aborts before any append. Usage: [--projects <dir>] [--ledger <file>] [--store <dir>] [--range KEY-a..KEY-b | --tickets K1,K2] [--since <iso>] [--repo OWNER/NAME [--gh <exe>]] [--budget-seconds <n> (default 240, 0 = no bound)] [--max-windows <n>] [--max-units-per-commit <n> (default 40, 0 = one commit per day)] [--print]; appends changed records to <store>/records.jsonl (--print writes them to stdout and touches no store); also appends `phase-cost` rows, which ignore --since and the ticket selectors.
+# Joins per-session tokens with CR ledger rounds; --repo adds gh PR/CI facts. Fails closed: a gh failure aborts before any append. Usage: [--projects <dir>] [--ledger <file>] [--store <dir>] [--range KEY-a..KEY-b | --tickets K1,K2] [--since <iso>] [--verdict-ledger <file> (default $CADENCE_USAGE_LEDGER, else ~/.himmel/cadence-ledger.jsonl; read only: the logins a phase-cost row's calls are stamped with)] [--repo OWNER/NAME [--gh <exe>]] [--budget-seconds <n> (default 240, 0 = no bound)] [--max-windows <n>] [--max-units-per-commit <n> (default 40, 0 = one commit per day)] [--print]; appends changed records to <store>/records.jsonl (--print writes them to stdout and touches no store); also appends `phase-cost` rows, which ignore --since and the ticket selectors.
 # Platform guard: pure bash 3.2-safe + jq.
 set -euo pipefail
 
@@ -25,6 +25,7 @@ GH=""
 BUDGET=240
 MAXWIN=0
 MAXUNITS=40
+VERDICT_LEDGER="${CADENCE_USAGE_LEDGER:-${HOME}/.himmel/cadence-ledger.jsonl}"
 
 need_val() { [ -n "${2:-}" ] || die "$1 needs a non-empty value"; }
 
@@ -36,6 +37,7 @@ while [ $# -gt 0 ]; do
     --range)    need_val "$@"; RANGE="$2"; shift 2 ;;
     --tickets)  need_val "$@"; TICKETS="$2"; shift 2 ;;
     --since)    need_val "$@"; SINCE="$2"; shift 2 ;;
+    --verdict-ledger) need_val "$@"; VERDICT_LEDGER="$2"; shift 2 ;;
     --repo)     need_val "$@"; REPO="$2"; shift 2 ;;
     --gh)       need_val "$@"; GH="$2"; shift 2 ;;
     --budget-seconds) need_val "$@"; BUDGET="$2"; shift 2 ;;
@@ -147,6 +149,14 @@ trap 'exit 130' INT TERM HUP
 
 : > "$WORK/ledger.jsonl"
 [ ! -f "$LEDGER" ] || cp "$LEDGER" "$WORK/ledger.jsonl" || die "cannot read ledger: $LEDGER"
+echo '[]' > "$WORK/intervals.json"
+if [ -f "$VERDICT_LEDGER" ]; then
+  # shellcheck disable=SC2016  # jq's own $vars
+  jq -Rn '[inputs | fromjson? | select(type == "object") | { t: (try (.ts | fromdateiso8601) catch null), a: (if ((.account // "") | test("^[0-9a-f]{16}$")) then .account else "?" end) } | select(.t != null)]
+    | sort_by(.t) | reduce .[] as $r ([]; if length > 0 and .[-1].a == $r.a then . else . + [{ a: $r.a, from: $r.t }] end)
+    | . as $runs | [ range(0; length) as $i | $runs[$i] | select(.a != "?") | [.from, ($runs[$i + 1].from // null), .a] ]' "$VERDICT_LEDGER" > "$WORK/intervals.json" \
+    || die "cannot read the verdict ledger: $VERDICT_LEDGER"
+fi
 
 # shellcheck disable=SC2016  # jq's own $vars
 BASE_PROGRAM='
@@ -273,6 +283,7 @@ PHASE_EMIT_JQ='
 def toplevel_class($s):
   if $s.fp == "critic" then "critic" elif $s.fp == "release-mgr" then "release-mgr" else ($s.role // $s.tc_class // $s.tc // $s.ac_class // $s.ac // "other") end;
 def zero: { calls: 0, i: 0, o: 0, cr: 0, c5: 0, c1: 0, nano: 0, unp: 0, models: {} };
+def ekey: "\(.day)|\(.session)|\(.phase)" + (if (.account // "unknown") == "unknown" then "" else "|\(.account)" end);
 [inputs] as $all
 | ( $all | map(select(.meta.parent == null) | { key: .meta.session, value: toplevel_class(.) }) | from_entries ) as $top
 | ( [ $all[] | . as $s | $s.meta.parent as $par
@@ -286,8 +297,8 @@ def zero: { calls: 0, i: 0, o: 0, cr: 0, c5: 0, c1: 0, nano: 0, unp: 0, models: 
           elif $class == "subagent" then (if $top[$par] == "chief" then "chief-turns" else "agent" end)
           else null end ) as $whole
       | $s.agg | to_entries[] | (.key | split("|")) as $kp
-      | { day: $kp[0], session: $s.meta.session, parent: $par, class: $class, phase: ($whole // $kp[1]), whole: ($whole != null), v: .value } ]
-    | group_by([.day, .session, .phase])
+      | { day: $kp[0], session: $s.meta.session, parent: $par, class: $class, phase: ($whole // $kp[1]), account: ($kp[2] // "unknown"), whole: ($whole != null), v: .value } ]
+    | group_by([.day, .session, .phase, .account])
     | map( . as $g | $g[0] as $h
         | ( reduce $g[].v as $v (zero;
               reduce ("calls", "i", "o", "cr", "c5", "c1", "nano", "unp") as $f (.; .[$f] += $v[$f])
@@ -295,16 +306,16 @@ def zero: { calls: 0, i: 0, o: 0, cr: 0, c5: 0, c1: 0, nano: 0, unp: 0, models: 
         | ( $t.models | keys ) as $ms
         | { kind: "phase-cost", day: $h.day, session: $h.session, parent: $h.parent,
             lane: (if ($ms | all(startswith("claude-"))) then "claude" elif ($ms | all(startswith("gpt-"))) then "codex" else "other" end),
-            class: $h.class, model: ($ms | join(",")), phase: $h.phase, phase_rule: "v1", role_rule: "launch-shape-v2", usage_rule: "final-v2",
+            class: $h.class, model: ($ms | join(",")), phase: $h.phase, account: $h.account, phase_rule: "v1", role_rule: "launch-shape-v2", usage_rule: "final-v2",
             calls: $t.calls, in: $t.i, out: $t.o, cache_read: $t.cr, cc_5m: $t.c5, cc_1h: $t.c1,
             usd: (if $t.unp == $t.calls then null else ($t.nano / 1000000000) end),
             mark: (if $t.unp > 0 then "unpriced" elif $h.whole then "counted" else "derived" end) } ) ) as $rows
-| ( $rows | map({ key: "\(.day)|\(.session)|\(.phase)", value: . }) | from_entries ) as $now
+| ( $rows | map({ key: ekey, value: . }) | from_entries ) as $now
 | $em[0] as $prev
 | ( $prev | to_entries | map(select(($now[.key]) == null) | (.value | fromjson) | select(.calls != 0)
       | .calls = 0 | .in = 0 | .out = 0 | .cache_read = 0 | .cc_5m = 0 | .cc_1h = 0 | .usd = (if .usd == null then null else 0 end)) ) as $closed
-| ( ($rows + $closed) | map(select(($prev["\(.day)|\(.session)|\(.phase)"]) != tojson)) ) as $changed
-| { rows: $changed, emitted: ($prev + ($changed | map({ key: "\(.day)|\(.session)|\(.phase)", value: tojson }) | from_entries)) }'
+| ( ($rows + $closed) | map(select(($prev[ekey]) != tojson)) ) as $changed
+| { rows: $changed, emitted: ($prev + ($changed | map({ key: ekey, value: tojson }) | from_entries)) }'
 
 if [ "$PRINT" = 1 ]; then CK="$WORK/ck"; PSTATE="$WORK/phase-state"; else CK="$STORE"; PSTATE="$STORE/phase-cost-state"; fi
 EMDIR="$PSTATE/emitted"
@@ -637,7 +648,7 @@ build_window() {
         | if ($t | startswith("[critic-first-pass]") or startswith("Read ./review-prompt.md")) then "critic" elif ($t | startswith("You are the release manager")) then "release-mgr" else "none" end' 2>/dev/null || true)"
     fi
     jq -nc --arg s "$stem" --arg p "$par" --arg a "$atype" --arg fp "$fp" '{session: $s, parent: (if $p == "" then null else $p end), agent_type: $a, fp: $fp}' > "$WORK/meta.json"
-    AD=(--chunk "$WORK/chunk" --start-offset "$off" --end-offset "$((off + consumed))" --meta "$WORK/meta.json")
+    AD=(--chunk "$WORK/chunk" --start-offset "$off" --end-offset "$((off + consumed))" --meta "$WORK/meta.json" --intervals "$WORK/intervals.json")
     [ -z "$st" ] || AD=(--state "$st" "${AD[@]}")
     rc=0
     "$NODE" "$HERE/phase-call-state.mjs" "${AD[@]}" > "$WORK/pnew.json" 2> "$WORK/adapter.err" || rc=$?

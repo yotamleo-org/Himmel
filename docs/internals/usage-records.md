@@ -60,7 +60,7 @@ Numbers and ids only: neither `records.jsonl` nor the `phase-cost-state/` direct
 
 ## Phase-cost rows (`kind: "phase-cost"`)
 
-The same run also appends one row per **(day, session, phase)** to `records.jsonl`,
+The same run also appends one row per **(day, session, phase, account)** to `records.jsonl`,
 the one record a cost view reads. A phase-cost row has **no `ticket`**; readers that
 want ticket records skip rows without one (`usage-read.sh` does).
 
@@ -74,6 +74,7 @@ want ticket records skip rows without one (`usage-read.sh` does).
 | `class` | `chief`, `worker`, `judge`, `brief-drafter`, `subagent`, `critic`, `release-mgr`, `other` |
 | `model` | the models of the row's calls, sorted, comma-joined |
 | `phase` | see below |
+| `account` | the login in use at each call's time: 16 hex, or `unknown` (see "Login on a row") |
 | `phase_rule` | `v1`: the rule set of the cost-page audit |
 | `role_rule` | `launch-shape-v2`: the class comes from the title's launch shape and the first prompt (see "Title classes"); `legacy-v1` on a row written before it |
 | `usage_rule` | `final-v2`: each call counts once at its final usage (see "Call state, corrected usage and old states") |
@@ -91,21 +92,25 @@ before any tool; `compaction` after a compaction boundary until the next tool):
 session has that one phase; a chief or brief-drafter (and a subagent of a chief) has
 `chief-turns`; a subagent of a worker has phase `agent`. All of these are mark `counted`. Classes `graph-eval` and `bots` are not detected yet (class `other`).
 
+**Login on a row.** Each call is stamped with the login whose verdict-ledger interval holds the call's time. The verdict ledger is the preflight's (`--verdict-ledger`, else `$CADENCE_USAGE_LEDGER`, else `~/.himmel/cadence-ledger.jsonl`), read only. Its rows are sorted by time; a run of consecutive rows with one 16-hex `account` is one interval, from its first row to the first row of the next run; the last run is open-ended; a row whose account is `?` ends the run before it and starts no interval. A call before the first interval, inside a `?` run, or with no ledger is `unknown`. A session whose calls span a login switch gets one row per login for the same (day, session, phase). The stamp is fixed when a call is first read; a call counted before this field existed stays `unknown` until its state is rebuilt. The first run after the field lands appends each row once more with `account`. The row's emitted key is `day|session|phase` for `unknown` and `day|session|phase|account` otherwise; readers key on (day, session, phase, account), a row without the field reading as `unknown`.
+
 **Rows are cumulative.** Each run reads every changed transcript from its saved byte offset
 (`<store>/phase-cost-state/`, one state file per transcript, named by a checksum of its path, the offset inside it), complete lines only (a last line with no newline waits), and appends a key's row only when
-its totals changed; the latest row for a (day, session, phase) is the total. What was
+its totals changed; the latest row for a (day, session, phase, account) is the total. What was
 emitted is kept per session in `<store>/phase-cost-state/emitted/`, one file per session.
 A key that disappears (a class change moved it) is closed with a zero row. The whole run
 renices itself to 19 and, where `ionice` exists, to the idle io class. `--since` and
 the ticket selectors do not apply to phase-cost rows.
 
 **Reading them.** `usage-read.sh --phase-cost` prints the latest row per (day, session,
-phase), in key order; `--day YYYY-MM-DD` keeps one day, `--all` prints every stored
+phase, account), in key order; `--day YYYY-MM-DD` keeps one day, `--all` prints every stored
 version in append order. It does not combine with `--ticket`, and without `--phase-cost`
 the reader still prints ticket records only. A row the writer closed with zero calls is
 still a row; the Cost page (`scripts/config-ui/cost.ts`) drops it. With no
 `records.jsonl` at all, the page says the usage store has not been built yet and names
 `scripts/usage/usage-compute.sh`, rather than "no data yet".
+
+**Fable by login.** The Cost model's `fable` section (`buildFableByLogin` in `cost.ts`, read from the phase-cost store, not the telemetry store) has one line per (login, week). The week is the login's own reset: the first `seven_day_reset` in the verdict ledger at or after the row's day that is within 7 days of it. Its dollars are the rows whose every model is Fable; a row mixing Fable with another model is `mixed_*`, never priced as Fable. A run is counted once, as `spare` (its route id names a route-ledger `ask` or `step` row with a `spare` field), `routed` (a ledger row without one) or `unrouted`; `spare_usd` is the Fable dollars of the worker runs on a spare route (a helper's dollars are in `fable_usd` only: no record joins a helper's phase rows to its route row). `used_at_reset` is the last verdict-ledger reading of the login at or before its reset (`fable_used` when the row has it, else `seven_day`). The page does not draw the section yet.
 
 **What the Cost page's dollars are.** The collector reads Claude transcripts only (by
 default `$HOME/.claude/projects`), and prices each call at list price, so every figure on
@@ -192,9 +197,9 @@ fnm) before it takes the lock or writes anything, so a scheduled run with no `PA
 and a missing runtime fails closed (exit 1, nothing written), never open.
 
 **State schema 2** (`<store>/phase-cost-state/<key>.json`): `schema`, `off` (the saved
-byte offset), `last` (the last-tool cursor), `agg` (`day|phase` to `calls, i, o, cr, c5,
-c1, nano, unp, models`), `seen`, `meta`, `role`, `fp`, `tc_class`, `ac_class`, `refused`.
-`seen` holds, for each call, its ids, model, normalized counters, the `day|phase` of its
+byte offset), `last` (the last-tool cursor), `agg` (`day|phase|account` to `calls, i, o, cr, c5,
+c1, nano, unp, models`; `day|phase` in a state written before the account, read as `unknown`), `seen`, `meta`, `role`, `fp`, `tc_class`, `ac_class`, `refused`.
+`seen` holds, for each call, its ids, model, normalized counters, the `day|phase|account` of its
 first usage and its contribution in integer nanodollars. It holds no message text and no
 title; a title is reduced to a class word (`chief`, `worker`, `other`) as it is read.
 

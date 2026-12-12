@@ -6,7 +6,7 @@ import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { buildCostModel, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
+import { buildCostModel, buildFableByLogin, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
 import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
 
@@ -740,7 +740,7 @@ test("cost once: the model is the one the usage-read rows build, and the async r
   const { env } = seedStore([...ROWS, row({ session: "w1", phase: "build", usd: 12 })]);
   const viaReader = buildCostModel(readPhaseCostRows(env));
   const m = readCost(env);
-  expect({ ...m, t3: undefined, route: undefined }).toEqual({ ...viaReader, t3: undefined, route: undefined });
+  expect({ ...m, t3: undefined, route: undefined, fable: undefined }).toEqual({ ...viaReader, t3: undefined, route: undefined, fable: undefined });
   expect(await readCostAsync(env)).toEqual(m);
 });
 
@@ -893,4 +893,58 @@ test("I10 telemetry mode: a stale store keeps its rows and says how old it is; a
   const incomplete = await readCostAsync(w.env, DAY);
   expect(incomplete).toMatchObject({ state: "nostore", phases: [], telemetry: { state: "incomplete" } });
   expect(incomplete.coverageNote).toContain("incomplete");
+});
+
+const LA = "aaaaaaaaaaaaaaaa", LB = "bbbbbbbbbbbbbbbb";
+const FABLE = "claude-fable-5-2";
+const vrow = (ts: string, account: string, fable_used: string, reset: string) => ({ ts, account, fable_used, seven_day_reset: reset });
+const VERDICT = [
+  vrow("2026-11-04T08:00:00Z", LA, "20", "2026-11-08T00:00:00Z"), vrow("2026-11-07T20:00:00Z", LA, "40", "2026-11-08T00:00:00Z"),
+  vrow("2026-11-08T01:00:00Z", LA, "3", "2026-11-15T00:00:00Z"), vrow("2026-11-04T14:00:00Z", LB, "10", "2026-11-10T00:00:00Z"),
+];
+const noRoutes = { calls: [], ledger: [] };
+const rcall = (o: Partial<RouteCallRow> & { session: string; route_id: string }): RouteCallRow => ({
+  kind: "route-call", day: DAY, tool_use_id: "", call: "session", ask_source: "ledger", effective_model: FABLE, effective_effort: "high", drift: "none", ...o,
+});
+
+test("fable by login: two logins switched mid-day render one row per login and week", () => {
+  const rows = [row({ session: "w1", phase: "build", usd: 4, calls: 2, model: FABLE, account: LA }), row({ session: "w1", phase: "build", usd: 6, calls: 3, model: FABLE, account: LB })];
+  const s = buildFableByLogin(rows, VERDICT, noRoutes, null);
+  expect(s.rows.map((r) => [r.account, r.week, r.fable_usd, r.fable_calls])).toEqual([[LB, "2026-11-10T00:00:00Z", 6, 3], [LA, "2026-11-08T00:00:00Z", 4, 2]]);
+});
+
+test("fable by login: a row mixing Fable and Opus is shown apart and not priced as Fable", () => {
+  const rows = [row({ session: "w1", phase: "build", usd: 4, model: FABLE, account: LA }), row({ session: "w1", phase: "review", usd: 9, calls: 5, model: `${FABLE},claude-opus-5-5`, account: LA })];
+  const [r] = buildFableByLogin(rows, VERDICT, noRoutes, null).rows;
+  expect([r.fable_usd, r.mixed_usd, r.mixed_calls]).toEqual([4, 9, 5]);
+});
+
+test("fable by login: a worker run and a helper run are each counted in exactly one of the spare, routed and unrouted counts", () => {
+  const rows = [
+    row({ session: "w1", phase: "build", usd: 3, model: FABLE, account: LA }), row({ session: "agent-h1", parent: "w1", phase: "agent", class: "subagent", usd: 2, model: FABLE, account: LA }),
+    row({ session: "w3", phase: "build", usd: 1, model: FABLE, account: LA }),
+  ];
+  const routes = {
+    calls: [rcall({ session: "w1", route_id: "r1" }), rcall({ session: "w1", route_id: "r2", call: "helper", tool_use_id: "t1" }), rcall({ session: "w3", route_id: "none" })],
+    ledger: [{ event: "ask", route_id: "r1", rule: "W5", spare: { account: LA } }, { event: "ask", route_id: "r2", rule: "H1" }] as LedgerRow[],
+  };
+  const s = buildFableByLogin(rows, VERDICT, routes, null);
+  const sum = (k: "spare_runs" | "routed_runs" | "unrouted_runs") => s.rows.reduce((a, r) => a + r[k], 0);
+  expect([sum("spare_runs"), sum("routed_runs"), sum("unrouted_runs")]).toEqual([1, 1, 1]);
+});
+
+test("fable by login: the allowance used at the reset is the last ledger reading before the login's reset", () => {
+  const rows = [row({ session: "w1", phase: "build", usd: 4, model: FABLE, account: LA })];
+  const [r] = buildFableByLogin(rows, VERDICT, noRoutes, null).rows;
+  expect([r.week, r.used_at_reset, r.window]).toEqual(["2026-11-08T00:00:00Z", 40, "fable"]);
+});
+
+test("fable by login: launches routed on the reading and their Fable spend count only runs whose route id names a spare row", () => {
+  const rows = [row({ session: "w1", phase: "build", usd: 3, model: FABLE, account: LA }), row({ session: "w2", phase: "build", usd: 5, model: FABLE, account: LA }), row({ session: "w3", phase: "build", usd: 7, model: "claude-opus-5-5", account: LA })];
+  const routes = {
+    calls: [rcall({ session: "w1", route_id: "r1" }), rcall({ session: "w2", route_id: "r2" })],
+    ledger: [{ event: "ask", route_id: "r1", rule: "W5", spare: { account: LA } }, { event: "ask", route_id: "r2", rule: "W5" }] as LedgerRow[],
+  };
+  const [r] = buildFableByLogin(rows, VERDICT, routes, { value: "yes", account: LA, left: "30.0" }).rows;
+  expect([r.fable_usd, r.spare_usd, r.spare_runs, r.routed_runs, r.reading?.value]).toEqual([8, 3, 1, 1, "yes"]);
 });

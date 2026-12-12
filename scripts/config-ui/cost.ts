@@ -17,14 +17,14 @@ type Env = Record<string, string | undefined>;
 export type PhaseCostRow = {
   kind: "phase-cost"; day: string; session: string; parent: string | null; lane: string; class: string; model: string;
   phase: string; phase_rule: string; calls: number; in: number; out: number; cache_read: number; cc_5m: number; cc_1h: number;
-  usd: number | null; mark: string;
+  usd: number | null; mark: string; account?: string;
 };
 export type Mark = "counted" | "derived" | "unpriced" | "nocount" | "inphase";
 export type CostPart = { id: string; name: string; note: string; usd: number | null; share: number | null; mark: Mark };
 export type CostPhase = { id: string; name: string; usd: number | null; share: number | null; mark: Mark; made: string; parts: CostPart[] };
 export type CostModel = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; calls: number;
-  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection; telemetry?: CostTelemetry;
+  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection; fable?: FableSection; telemetry?: CostTelemetry;
 };
 export type CostTelemetry = { mode: "telemetry"; state: "ok" | "stale" | "incomplete" | "missing" | "unavailable"; reason?: string; coverage: Record<string, { state: string; at?: string; age_ms?: number | null; reason?: string }> };
 
@@ -272,7 +272,7 @@ export type RouteCallRow = {
 export const OVER_STEP_FLAG = 0.2;
 export type LedgerRow = {
   event: string; route_id?: string; rule?: string; authority?: string; pointer?: string; session?: string; time?: string; refusal?: string; asked?: Record<string, string>; ranked?: boolean; class?: string;
-  outcome?: string;
+  outcome?: string; spare?: { account?: string; at?: string };
 };
 export type T3OpusLine = { kind: string; session: string; threads: number };
 export type RouteLine = {
@@ -392,6 +392,119 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
   };
 }
 
+export const FABLE_BASIS = "Fable dollars are phase-cost rows whose every model is Fable, at list prices, split by the login the verdict ledger says was in use at each call; a row that mixes Fable with another model is shown apart and not priced as Fable. " +
+  "A run counts once, as spare (its route id names a route ledger row with a spare field), routed on the ledger without one, or unrouted. A helper's dollars are in the Fable total but not joined to its route row. " +
+  "The allowance used at a reset is the last verdict ledger reading of that login before it.";
+export type VerdictRow = { ts?: string; account?: string; seven_day?: string; seven_day_reset?: string; fable_used?: string; fable_reset?: string };
+export type SpareReading = { value: "yes" | "no" | "unknown" | "idle"; account?: string; left?: string; reset_in?: string };
+export type RouteJoin = { calls: RouteCallRow[]; ledger: LedgerRow[] };
+export type FableLogin = {
+  account: string; week: string | null; used_at_reset: number | null; window: "fable" | "weekly" | null;
+  fable_usd: number | null; fable_calls: number; mixed_usd: number | null; mixed_calls: number;
+  spare_runs: number; routed_runs: number; unrouted_runs: number; spare_usd: number | null; reading?: SpareReading;
+};
+export type FableSection = { state: "ok" | "nodata" | "nostore"; reading: SpareReading | null; rows: FableLogin[]; basis: string; reason?: string };
+
+const DAY_S = 86_400;
+const epoch = (iso: unknown): number | null => {
+  const t = typeof iso === "string" ? Date.parse(iso) : NaN;
+  return Number.isNaN(t) ? null : t / 1000;
+};
+const isFable = (m: string) => /fable/i.test(m);
+const fableKind = (r: PhaseCostRow): "fable" | "mixed" | null => {
+  const ms = r.model.split(",").filter(Boolean);
+  return ms.length && ms.every(isFable) ? "fable" : ms.some(isFable) ? "mixed" : null;
+};
+const num = (v: unknown) => (typeof v === "string" && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
+
+export function buildFableByLogin(phaseRows: PhaseCostRow[], verdictLedger: VerdictRow[], routeRows: RouteJoin, reading: SpareReading | null): FableSection {
+  const resets = new Map<string, number[]>();
+  const readings = new Map<string, { t: number; used: number; window: "fable" | "weekly" }[]>();
+  for (const v of verdictLedger) {
+    const t = epoch(v.ts), a = v.account;
+    if (t === null || !a || a === "?") continue;
+    const reset = epoch(v.seven_day_reset);
+    if (reset !== null) resets.set(a, [...new Set([...(resets.get(a) ?? []), reset])].sort((x, y) => x - y));
+    const fable = num(v.fable_used), weekly = num(v.seven_day);
+    const used = fable ?? weekly;
+    if (used !== null) readings.set(a, [...(readings.get(a) ?? []), { t, used, window: fable !== null ? "fable" : "weekly" }]);
+  }
+  const weekOf = (account: string, day: string): number | null => {
+    const start = epoch(`${day}T00:00:00Z`);
+    return start === null ? null : (resets.get(account) ?? []).find((r) => r >= start && r - 7 * DAY_S <= start + DAY_S) ?? null;
+  };
+
+  const groups = new Map<string, FableLogin>();
+  const at = (account: string, week: number | null): FableLogin => {
+    const k = `${account}|${week}`;
+    let g = groups.get(k);
+    if (!g) {
+      g = { account, week: week === null ? null : new Date(week * 1000).toISOString().replace(".000Z", "Z"), used_at_reset: null, window: null, fable_usd: null, fable_calls: 0, mixed_usd: null, mixed_calls: 0, spare_runs: 0, routed_runs: 0, unrouted_runs: 0, spare_usd: null };
+      groups.set(k, g);
+    }
+    return g;
+  };
+  const add = (a: number | null, b: number | null) => (b === null ? a : round((a ?? 0) + b, 4));
+
+  const spareOf = new Map<string, string>(), routed = new Set<string>();
+  for (const l of routeRows.ledger) {
+    if (!(l.event === "ask" || l.event === "step") || !l.route_id) continue;
+    routed.add(l.route_id);
+    if (l.spare && typeof l.spare === "object") spareOf.set(l.route_id, l.spare.account ?? "unknown");
+  }
+  const routeOfSession = new Map<string, string>();
+  for (const c of routeRows.calls) if (c.call === "session" && c.route_id) routeOfSession.set(c.session, c.route_id);
+
+  const loginCalls = new Map<string, Map<string, number>>();
+  for (const r of phaseRows) {
+    const kind = fableKind(r);
+    if (!kind || r.calls <= 0) continue;
+    const account = r.account ?? "unknown";
+    const g = at(account, weekOf(account, r.day));
+    if (kind === "fable") {
+      g.fable_calls += r.calls;
+      g.fable_usd = add(g.fable_usd, r.usd);
+      const owner = r.parent ?? r.session;
+      const per = loginCalls.get(owner) ?? new Map<string, number>();
+      per.set(account, (per.get(account) ?? 0) + r.calls);
+      loginCalls.set(owner, per);
+      if (r.parent === null && spareOf.has(routeOfSession.get(r.session) ?? "")) g.spare_usd = add(g.spare_usd, r.usd);
+    } else {
+      g.mixed_calls += r.calls;
+      g.mixed_usd = add(g.mixed_usd, r.usd);
+    }
+  }
+
+  const runDay = new Map<string, string>();
+  const runs = new Map<string, { session: string; route: string }>();
+  for (const r of phaseRows) if (fableKind(r) === "fable" && r.parent === null && r.calls > 0) { runs.set(r.session, { session: r.session, route: routeOfSession.get(r.session) ?? "none" }); runDay.set(r.session, [runDay.get(r.session) ?? r.day, r.day].sort()[0]); }
+  for (const c of routeRows.calls) {
+    if (!isFable(c.effective_model)) continue;
+    const key = c.call === "session" ? c.session : `${c.session}|${c.tool_use_id}`;
+    runs.set(key, { session: c.session, route: c.route_id });
+    runDay.set(key, [runDay.get(key) ?? c.day, c.day].sort()[0]);
+  }
+  for (const [key, run] of runs) {
+    const spare = spareOf.get(run.route);
+    const per = loginCalls.get(run.session);
+    const account = spare ?? (per ? [...per].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0] : "unknown");
+    const g = at(account, weekOf(account, runDay.get(key)!));
+    if (spare !== undefined) g.spare_runs++;
+    else if (routed.has(run.route)) g.routed_runs++;
+    else g.unrouted_runs++;
+  }
+
+  for (const g of groups.values()) {
+    if (g.week === null) continue;
+    const reset = epoch(g.week)!;
+    const last = (readings.get(g.account) ?? []).filter((x) => x.t <= reset).sort((a, b) => a.t - b.t).at(-1);
+    if (last) { g.used_at_reset = last.used; g.window = last.window; }
+    if (reading && reading.account === g.account) g.reading = reading;
+  }
+  const rows = [...groups.values()].sort((a, b) => (b.week ?? "").localeCompare(a.week ?? "") || a.account.localeCompare(b.account));
+  return { state: rows.length ? "ok" : "nodata", reading, rows, basis: FABLE_BASIS };
+}
+
 type StoreRows = { phase: PhaseCostRow[]; calls: RouteCallRow[] };
 type Stamp = { size: number; mtimeMs: number; ino: number };
 const CHUNK = 1 << 20;
@@ -410,7 +523,7 @@ function folder() {
     if (!isPhase && !isRoute) return;
     let r;
     try { r = JSON.parse(l); } catch { return; }
-    if (isPhase && r?.kind === "phase-cost") phase.set(`${r.day}|${r.session}|${r.phase}`, r);
+    if (isPhase && r?.kind === "phase-cost") phase.set(`${r.day}|${r.session}|${r.phase}|${r.account ?? "unknown"}`, r);
     if (isRoute && r?.kind === "route-call" && typeof r.session === "string" && typeof r.day === "string" && DAY_RE.test(r.day)) routes.set(`${r.session}|${r.tool_use_id ?? ""}`, r);
   };
   return {
@@ -483,7 +596,10 @@ async function readStoreAsync(env: Env): Promise<StoreRows> {
   return p;
 }
 
-function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: boolean, ledger: LedgerRow[], turns: T3Turn[] | null): CostModel {
+const verdictFile = (env: Env) => env.CADENCE_USAGE_LEDGER || join(env.HOME ?? "", ".himmel", "cadence-ledger.jsonl");
+export const readVerdictLedger = (env: Env): VerdictRow[] => (jsonLines(verdictFile(env), () => true) as VerdictRow[]).filter((r) => r && typeof r.ts === "string");
+
+function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: boolean, ledger: LedgerRow[], turns: T3Turn[] | null, verdict: VerdictRow[]): CostModel {
   const base: CostModel = stored
     ? buildCostModel(rows.phase, day)
     : { state: "nostore", day: day ?? null, days: [], ...EMPTY };
@@ -491,11 +607,14 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: bo
     ? buildRouteSection(rows.calls, ledger, base.day ?? day)
     : { state: "nostore", day: day ?? null, ...ROUTE_EMPTY };
   const phaseSessions = new Set(rows.phase.filter((r) => r.day === base.day && r.usd != null).map((r) => r.session));
-  return { ...base, t3: buildT3Section(turns, base.day ?? day, phaseSessions), route };
+  const fable: FableSection = stored
+    ? buildFableByLogin(rows.phase, verdict, { calls: rows.calls, ledger }, null)
+    : { state: "nostore", reading: null, rows: [], basis: FABLE_BASIS };
+  return { ...base, t3: buildT3Section(turns, base.day ?? day, phaseSessions), route, fable };
 }
 
 export const readCost = (env: Env, day?: string): CostModel =>
-  costFrom(env, day, readStore(env), existsSync(storeFile(env)), readRouteLedger(env), readT3Turns(env));
+  costFrom(env, day, readStore(env), existsSync(storeFile(env)), readRouteLedger(env), readT3Turns(env), readVerdictLedger(env));
 
 const slots = new Map<string, { key: string; val: unknown }>();
 const flights = new Map<string, Promise<unknown>>();
@@ -516,16 +635,16 @@ const stampKey = async (file: string): Promise<string | null> => {
 
 let ledgerScans = 0;
 export const ledgerReads = () => ledgerScans;
-async function loadLedger(file: string): Promise<LedgerRow[]> {
-  ledgerScans++;
-  const out: LedgerRow[] = [];
+const loadLedger = (file: string): Promise<LedgerRow[]> => { ledgerScans++; return loadRows<LedgerRow>(file, (r) => typeof r.event === "string"); };
+async function loadRows<T>(file: string, keep: (r: Record<string, unknown>) => boolean): Promise<T[]> {
+  const out: T[] = [];
   const dec = new StringDecoder("utf8");
   let rest = "";
   const take = (l: string) => {
     if (!l) return;
     let r;
     try { r = JSON.parse(l); } catch { return; }
-    if (r && typeof r.event === "string") out.push(r as LedgerRow);
+    if (r && typeof r === "object" && keep(r)) out.push(r as T);
   };
   let h;
   try {
@@ -539,6 +658,10 @@ async function loadLedger(file: string): Promise<LedgerRow[]> {
   } finally { await h?.close(); }
   take(rest + dec.end());
   return out;
+}
+async function readVerdictLedgerAsync(env: Env): Promise<VerdictRow[]> {
+  const file = verdictFile(env), key = await stampKey(file);
+  return key ? once("verdict", `${file}|${key}`, () => loadRows<VerdictRow>(file, (r) => typeof r.ts === "string")).catch(() => []) : [];
 }
 export async function readRouteLedgerAsync(env: Env): Promise<LedgerRow[]> {
   const file = ledgerFile(env), key = await stampKey(file);
@@ -582,14 +705,15 @@ function costFromTelemetry(env: Env, day: string | undefined, now: number | unde
     ...base, coverageNote: telemetryNote(telemetry), telemetry,
     t3: { state: "nostore", day: base.day, days: [], ...T3_EMPTY, reason: `T3 turn usage is ${NOT_IN_STORE}` },
     route: { state: "nostore", day: base.day, ...ROUTE_EMPTY, reason: `Route calls and the route ledger are ${NOT_IN_STORE}` },
+    fable: { state: "nostore", reading: null, rows: [], basis: FABLE_BASIS, reason: `Route calls and the route ledger are ${NOT_IN_STORE}` },
   };
 }
 
 export async function readCostAsync(env: Env, day?: string, { now }: { now?: number } = {}): Promise<CostModel> {
   if (uiReadsTelemetry(env)) return costFromTelemetry(env, day, now);
   const stored = (await stampKey(storeFile(env))) !== null;
-  const [rows, ledger, turns] = await Promise.all([readStoreAsync(env), stored ? readRouteLedgerAsync(env) : [], readT3TurnsAsync(env)]);
-  return costFrom(env, day, rows, stored, ledger, turns);
+  const [rows, ledger, turns, verdict] = await Promise.all([readStoreAsync(env), stored ? readRouteLedgerAsync(env) : [], readT3TurnsAsync(env), stored ? readVerdictLedgerAsync(env) : []]);
+  return costFrom(env, day, rows, stored, ledger, turns, verdict);
 }
 
 if (!isMainThread && workerData?.t3env) parentPort!.postMessage(readT3Turns(workerData.t3env));
