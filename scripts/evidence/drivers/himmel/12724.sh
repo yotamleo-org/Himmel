@@ -25,7 +25,7 @@ EOF
 printf '#!/bin/sh\necho "$*" >>"%s"\ncase "$*" in *show*) echo active ;; esac\n' "$w/units.log" >"$w/bin/systemctl"
 chmod +x "$HOME/.t3/bin/t3" "$w/bin/systemctl"
 export PATH="$w/bin:$PATH"
-show() { sed "s#$w#<w>#g"; }
+show() { sed -e "s#$w#<w>#g" -e "s#statev2-[0-9][0-9TZ-]*#statev2-<ts>#g"; }
 vacuum() { printf 'y\n' | node "$src/scripts/himmelctl/bin.js" t3-compact vacuum 2>&1; }
 
 echo "== 1. a sqlite3 -readonly process holds the database"
