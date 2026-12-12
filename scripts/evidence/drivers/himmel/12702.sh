@@ -9,23 +9,25 @@ bad=0
 
 site() {
     local f="$1" label="$2" old="$3" new="$4" n_old n_new
-    [ -f "$f" ] || { echo "$label: file missing"; bad=$((bad + 1)); return; }
+    [ -r "$f" ] || { echo "$label: file missing or unreadable"; bad=$((bad + 1)); return; }
     n_old="$(grep -cE -e "$old" "$f")"
     n_new="$(grep -cF -e "$new" "$f")"
     echo "$label: old shape lines=$n_old, portable shape lines=$n_new"
     if [ "$n_old" -ne 0 ] || [ "$n_new" -eq 0 ]; then bad=$((bad + 1)); fi
 }
 
-phi_sub="$(mktemp "${TMPDIR:?}/ev-12702.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch file"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -f "$phi_sub"' EXIT
-awk '/^ *got="\$\($/ { f = 1 } f; f && /esac/ { f = 0 }' scripts/guardrails/test-phi-list-paths.sh > "$phi_sub"
+sub="$(mktemp -d "${TMPDIR:?}/ev-12702.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$sub"' EXIT
+awk '/^ *got="\$\($/ { f = 1 } f; f && /esac/ { f = 0 }' scripts/guardrails/test-phi-list-paths.sh > "$sub/phi"
+grep -F 'r="$(' scripts/lib/test-worker-state.sh > "$sub/worker"
+awk '/^ *out="\$\(while/ { f = 1 } f; f && /done <<<.*\)"$/ { f = 0 }' scripts/models/test-supported-models.sh > "$sub/models"
 
-site "$phi_sub" "case in substitution (phi-list-paths)" \
+site "$sub/phi" "case in substitution (phi-list-paths)" \
     '^[[:space:]]*(bash|cjs|py)\) with_deadline' '(bash) with_deadline'
-site scripts/lib/test-worker-state.sh "case in substitution (worker-state)" \
-    "in '' *\) echo none|in ''\) echo none" "in ('') echo none"
-site scripts/models/test-supported-models.sh "case in substitution (supported-models)" \
-    '^[[:space:]]*(claude-\*\|gpt-\*|gemini-\*)\)' '(claude-*|gpt-*)'
+site "$sub/worker" "case in substitution (worker-state)" \
+    "(in |;; )(''|\*swept\*|\*'<doc>'\*|\*)\)" "in ('') echo none"
+site "$sub/models" "case in substitution (supported-models)" \
+    '(in |;; |^[[:space:]]*)(\*\.\*|\*|\[0-9\]\*|claude-\*\|gpt-\*|gemini-\*)\)' '(claude-*|gpt-*)'
 site scripts/hooks/test-guard-worker-context-handoff.sh "heredoc in substitution (context-handoff)" \
     '^GOLDEN="\$\(sed .*<<' "read -r -d '' GOLDEN_RAW <<'GOLD'"
 site scripts/ci/tier-replay.sh "empty array (tier-replay)" \
@@ -39,5 +41,5 @@ if [ "$bad" -eq 0 ]; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
 fi
-echo "EVIDENCE-CLAIM fails: $bad of 7 sites still carry a bash 3.2 trap shape"
+echo "EVIDENCE-CLAIM fails: $bad of 7 sites did not verify as free of the bash 3.2 trap shape"
 exit 1
