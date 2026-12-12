@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: inside a systemd unit (INVOCATION_ID set) the state observer, run the way tick.sh runs it under a 2 s group timeout, hands its ingest drain to its own transient user unit and the drain still finishes, while outside a unit it still drains detached with no unit.
-# not-shown: a real systemd unit, its KillMode=control-group teardown and a real user manager; a recording stand-in for the unit launcher takes their place
+# evidence: when the oneshot unit that runs the state observer finishes and its leftover processes are killed, the ingest drain the observer started survives and completes, and outside a unit the drain still runs detached.
+# not-shown: a real systemd unit and its KillMode=control-group teardown and a real user manager; an environment marker on every process the oneshot spawns plays the cgroup, and a recording stand-in for the unit launcher plays the transient unit
 # not-shown: the real ingest transaction; a stub that sleeps stands in for it
 set -u
 
@@ -24,64 +24,68 @@ fs.writeFileSync(`${w}/ingest.done`, '1');
 JS
 cat >"$w/shim/systemd-run" <<'SH'
 #!/bin/sh
-w="$(dirname "$(dirname "$0")")"
-printf '%s\n' "$*" | cut -c1-120 >"$w/unit.call"
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --*) shift ;;
         *) break ;;
     esac
 done
-b="$1"; c="$2"; s="$(printf '%s' "$3" | sed 's/\$\$/$/g; s/%%/%/g')"
+b="$1"; c="$2"; s="$(printf '%s' "$3" | sed 's/\$\$/$/g')"
 shift 3
-setsid "$b" "$c" "$s" "$@" &
+env -u ONESHOT_ID setsid "$b" "$c" "$s" "$@" &
 exit 0
 SH
 chmod 700 "$w/db" "$w/db/spool" "$w/shim/systemd-run"
 printf '1 1\n' >"$w/db/active"
 chmod 600 "$w/db/active"
 
+# shellcheck disable=SC2016
 tick_shaped_observe() {
-    rm -f "$w/unit.call" "$w/ingest.done"
+    rm -f "$w/ingest.done"
     local mono
     mono="$(cut -d' ' -f1 /proc/uptime)"
-    # shellcheck disable=SC2016
-    env -u INVOCATION_ID ${1:+INVOCATION_ID="$1"} PATH="$w/shim:$PATH" HOME="$w/home" HIMMEL_TMP_ROOT="$(dirname "$w")" HIMMEL_STATE_DB_DIR="$w/db" GH_REPO=o/n \
+    env -u INVOCATION_ID ${1:+INVOCATION_ID="$1"} ${2:+ONESHOT_ID="$2"} PATH="$w/shim:$PATH" HOME="$w/home" HIMMEL_TMP_ROOT="$(dirname "$w")" HIMMEL_STATE_DB_DIR="$w/db" GH_REPO=o/n \
         timeout -k 1 2 bash -c 'exec bash "$1/scripts/state/observe.sh" --repo-dir "$2" --read-ok 1 --limit 200 --tick-elapsed 1 --mono0 "$3"' _ "$w/tree" "$w" "$mono" </dev/null >/dev/null 2>&1
+}
+teardown() {
+    local p
+    for _ in 1 2 3; do
+        for p in /proc/[0-9]*; do
+            if grep -qz "^ONESHOT_ID=$1\$" "$p/environ" 2>/dev/null; then
+                kill -TERM "${p#/proc/}" 2>/dev/null
+            fi
+        done
+        sleep 0.2
+    done
 }
 wait_done() {
     local n=0
-    until [ -e "$w/ingest.done" ] || [ "$n" -ge 150 ]; do
+    until [ -e "$w/ingest.done" ] || [ "$n" -ge 100 ]; do
         sleep 0.1
         n=$((n + 1))
     done
     [ -e "$w/ingest.done" ] && echo yes || echo no
 }
-launched() { [ -s "$w/unit.call" ] && echo yes || echo no; }
-user_unit() { grep -Eq '(^| )--user( |$)' "$w/unit.call" 2>/dev/null && grep -Eq '(^| )--collect( |$)' "$w/unit.call" 2>/dev/null && echo yes || echo no; }
 
 bad=""
-echo "== 1. tick-shaped observe.sh inside a unit (INVOCATION_ID set)"
-tick_shaped_observe test
+echo "== 1. the oneshot unit runs observe.sh the way tick.sh does, finishes, and its leftover processes are killed"
+tick_shaped_observe test "oneshot-$$"
 u_rc=$?
-u_unit="$(user_unit)"
+teardown "oneshot-$$"
+echo "   observe.sh returned before the 2 s timeout: $([ "$u_rc" -eq 0 ] && echo yes || echo no)"
 u_done="$(wait_done)"
-echo "   drain handed to a transient user unit: $u_unit"
-echo "   drain finished after the 2 s timeout: $u_done"
+echo "   ingest drain completed after the teardown: $u_done"
 [ "$u_rc" -eq 0 ] || bad="$bad observer-timed-out-in-unit"
-[ "$u_unit" = yes ] || bad="$bad no-transient-unit"
-[ "$u_done" = yes ] || bad="$bad drain-unfinished-in-unit"
+[ "$u_done" = yes ] || bad="$bad drain-killed-by-teardown"
 
 echo
-echo "== 2. tick-shaped observe.sh outside a unit (INVOCATION_ID unset)"
+echo "== 2. observe.sh outside a unit (INVOCATION_ID unset)"
 tick_shaped_observe ""
 o_rc=$?
-o_unit="$(launched)"
+echo "   observe.sh returned before the 2 s timeout: $([ "$o_rc" -eq 0 ] && echo yes || echo no)"
 o_done="$(wait_done)"
-echo "   drain handed to a transient user unit: $o_unit"
-echo "   detached drain finished afterwards: $o_done"
+echo "   detached drain completed afterwards: $o_done"
 [ "$o_rc" -eq 0 ] || bad="$bad observer-timed-out-outside-a-unit"
-[ "$o_unit" = no ] || bad="$bad unit-used-outside-a-unit"
 [ "$o_done" = yes ] || bad="$bad detached-drain-lost"
 
 echo

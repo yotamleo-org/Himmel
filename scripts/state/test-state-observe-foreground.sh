@@ -15,9 +15,10 @@ fails=0
 ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1"; fails=$((fails + 1)); }
 
-mkdir -p "$W/tree/scripts/state" "$W/home" "$W/db/spool" "$W/shim"
-cp "$SRC" "$W/tree/scripts/state/observe.sh"
-cat >"$W/tree/scripts/state/himmel-state.mjs" <<'JS'
+TREE="$W/tr\$ee"
+mkdir -p "$TREE/scripts/state" "$W/home" "$W/db/spool" "$W/shim"
+cp "$SRC" "$TREE/scripts/state/observe.sh"
+cat >"$TREE/scripts/state/himmel-state.mjs" <<'JS'
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,7 +51,7 @@ tick_shaped_observe() {
   mono="$(cut -d' ' -f1 /proc/uptime)"
   # shellcheck disable=SC2016
   env -u INVOCATION_ID ${1:+INVOCATION_ID="$1"} ${2:+PATH="$W/shim:$PATH"} HOME="$W/home" HIMMEL_TMP_ROOT="$base" HIMMEL_STATE_DB_DIR="$W/db" GH_REPO=o/n \
-    timeout -k 1 2 bash -c 'exec bash "$1/scripts/state/observe.sh" --repo-dir "$2" --read-ok 1 --limit 200 --tick-elapsed 1 --mono0 "$3"' _ "$W/tree" "$W" "$mono" </dev/null >/dev/null 2>&1
+    timeout -k 1 2 bash -c 'exec bash "$1/scripts/state/observe.sh" --repo-dir "$2" --read-ok 1 --limit 200 --tick-elapsed 1 --mono0 "$3"' _ "$TREE" "$W" "$mono" </dev/null >/dev/null 2>&1
 }
 wait_done() {
   local n=0
@@ -84,6 +85,25 @@ rc=$?
 if [ "$rc" -eq 0 ]; then ok "fallback: observe.sh returned before the 2 s timeout"; else bad "fallback: observe.sh exited $rc"; fi
 if wait_done; then ok "fallback: the drain finished after the 2 s group timeout"; else bad "fallback: the drain did not finish after the 2 s group timeout"; fi
 if [ -s "$W/ingest.pgrp" ] && [ -s "$W/caller.pgrp" ] && [ "$(cat "$W/ingest.pgrp")" != "$(cat "$W/caller.pgrp")" ]; then ok "fallback: the drain ran outside the observer's process group"; else bad "fallback: the drain shared the observer's process group"; fi
+
+echo "# real oneshot unit teardown (KillMode=control-group)"
+if [ "$have_user_manager" = 1 ]; then
+  cat >"$W/oneshot.sh" <<'EOS'
+#!/bin/bash
+mono="$(cut -d' ' -f1 /proc/uptime)"
+timeout -k 1 2 bash -c 'exec bash "$1/scripts/state/observe.sh" --repo-dir "$2" --read-ok 1 --limit 200 --tick-elapsed 1 --mono0 "$3"' _ "$OBS_TREE" "$OBS_W" "$mono" </dev/null >/dev/null 2>&1
+EOS
+  rm -f "$W/ingest.pgrp" "$W/ingest.cgroup" "$W/ingest.done" "$W/ingest.calls"
+  systemd-run --user --wait --collect --quiet -p Type=oneshot -p KillMode=control-group --unit="himmel-obs-test-$$-$RANDOM" \
+    --setenv=OBS_TREE="$TREE" --setenv=OBS_W="$W" --setenv=HOME="$W/home" --setenv=HIMMEL_TMP_ROOT="$base" \
+    --setenv=HIMMEL_STATE_DB_DIR="$W/db" --setenv=GH_REPO=o/n --setenv=PATH="$PATH" bash "$W/oneshot.sh" >/dev/null 2>&1
+  if wait_done; then ok "teardown: the drain finished after the oneshot unit was torn down"; else bad "teardown: the drain was killed by the oneshot unit's teardown"; fi
+  runs=0
+  [ ! -e "$W/ingest.calls" ] || runs="$(wc -c <"$W/ingest.calls")"
+  if [ "$runs" -eq 4 ]; then ok "teardown: ingest ran four times through an anchor path holding a dollar sign"; else bad "teardown: ingest did not run four times"; fi
+else
+  echo "skip - the teardown case needs a systemd user manager, and this host has none"
+fi
 
 echo "# no unit"
 tick_shaped_observe ""
