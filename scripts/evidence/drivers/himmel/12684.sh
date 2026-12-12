@@ -33,7 +33,8 @@ done
 b="$1"; c="$2"; s="$(printf '%s' "$3" | sed 's/\$\$/$/g')"
 r="$(printf '%s' "$5" | sed 's/\$\$/$/g')"
 a="$(printf '%s' "$6" | sed 's/\$\$/$/g')"
-env -u ONESHOT_ID setsid "$b" "$c" "$s" "$4" "$r" "$a" "$7" &
+set -- "$b" "$c" "$s" "$4" "$r" "$a" "$7"
+env -u ONESHOT_ID setsid "$@" &
 exit 0
 SH
 chmod 700 "$w/db" "$w/db/spool" "$w/shim/systemd-run"
