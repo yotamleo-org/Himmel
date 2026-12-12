@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: a clipped video or slide deck keeps its transcript and local visual digest contract
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
