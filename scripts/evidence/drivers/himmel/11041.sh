@@ -36,7 +36,7 @@ esac
 
 HERE="$W/himmel/scripts/handover/chief-kit"
 if [ ! -f "$HERE/fleet-fill.sh" ] || [ ! -f "$HERE/testlib-fleet-fill.sh" ]; then
-    echo "scripts/handover/chief-kit/fleet-fill.sh: absent"
+    echo "the planner fleet-fill.sh: absent"
     echo "EVIDENCE-CLAIM fails: there is no fleet-fill.sh to plan a fill"
     exit 1
 fi
@@ -50,7 +50,7 @@ ff_setup
 ff_wire
 echo "fleet-fill.sh --plan-only on a chief doc with 22 free slots and 40 To Do tickets:"
 ff_plan
-printf '%s\n' "$FF_OUT" | sed -n '1,6p' | cut -c1-200
+printf '%s\n' "$FF_OUT" | sed -n '1,6p' | sed -e 's/ doc=[^ ]*//' -e 's/ files=.*//' -e 's/ pool=.*//' | cut -c1-120
 picks="$(ff_picks)"
 plan_rc="$FF_RC"
 echo "   rc=$plan_rc; $picks PICK lines"
