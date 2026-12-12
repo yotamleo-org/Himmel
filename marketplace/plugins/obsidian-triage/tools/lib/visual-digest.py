@@ -117,7 +117,12 @@ def provider_allowed(provider, corpus=CORPUS, purpose=PURPOSE, matrix=None):
     return m.get("default") in ("allow", "allow+log")
 
 
-NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 
 
 def _b64(p):
@@ -168,7 +173,9 @@ def call_ollama(images, prompt):
     with gpu_lock():
         for model in ollama_models():
             try:
-                return _ollama_chat(model, images, prompt), model
+                text = _ollama_chat(model, images, prompt)
+                normalize_digest(text)
+                return text, model
             except (OSError, ValueError, RuntimeError) as e:
                 errors.append(f"{model}:{e}")
     raise RuntimeError("; ".join(errors))
@@ -254,15 +261,17 @@ def normalize_digest(raw):
         marks.append((m.start(), m.end()) if m else None)
     if not any(marks):
         raise RuntimeError("unparseable_digest")
-    out = []
+    out, parts = [], []
     for i, lab in enumerate(LABELS):
         if marks[i] is None:
             out.append(f"**{lab}:** none")
+            parts.append("none")
             continue
         end = min([m[0] for m in marks[i + 1:] if m and m[0] >= marks[i][1]] or [len(text)])
         part = text[marks[i][1]:end].strip() or "none"
         out.append(f"**{lab}:**" + ("\n" if part.startswith("```") else " ") + part)
-    if all(o.endswith(": none") or o.endswith(":** none") for o in out[:2]):
+        parts.append(part)
+    if all(p.lower() == "none" for p in parts[:2]):
         raise RuntimeError("unparseable_digest")
     joined = "\n\n".join(out)
     if joined.count("```") % 2:
@@ -279,7 +288,7 @@ def upsert_h3(body, heading, content):
     """Replace the `### heading` block, else append it to the media section
     (## Crawled content / ## Harvested content), else before ## Source, else at the end."""
     block = f"### {heading}\n{content.strip()}\n"
-    pat = re.compile(rf"(?ms)^### {re.escape(heading)}[ \t#]*$.*?(?=^#{{1,3}} |\Z)")
+    pat = re.compile(rf"(?ms)^### {re.escape(heading)}(?:[ \t]+#+)?[ \t]*$.*?(?=^#{{1,3}} |\Z)")
     if pat.search(body):
         return pat.sub(lambda m: block + "\n", body, count=1)
     m = re.search(r"(?m)^## (?:Crawled|Harvested) content\b", body)
@@ -472,7 +481,7 @@ def _digest(note, slug, media, carousel, providers, work, callers, allow_fallbac
     if not frames:
         raise RuntimeError("no_frames")
     sheets = fs.contact_sheets(frames, work)
-    details = fs.detail_frames(frames, min(DETAIL_MAX, max(1, OLLAMA_MAX_IMAGES - len(sheets))), carousel=carousel)
+    details = fs.detail_frames(frames, DETAIL_MAX, carousel=carousel)
     images = [str(p) for p in sheets + details]
     try:
         raw, prov, model, secs = vision_call(images, providers, callers=callers)
@@ -487,7 +496,7 @@ def _digest(note, slug, media, carousel, providers, work, callers, allow_fallbac
     head, body = (fm.group(1), fm.group(2)) if fm else ("", text)
     body = upsert_h3(body, "Visual Digest", block)
     note.write_text(mark_stage_done(head + body, "visual_digest"), encoding="utf-8")
-    return {"slug": slug, "frames": len(frames), "sampler": method, "images_sent": len(images),
+    return {"slug": slug, "frames": len(frames), "sampler": method, "images_sent": min(len(images), OLLAMA_MAX_IMAGES) if prov == "local-ollama" else len(images),
             "provider": prov, "model": model, "seconds": secs}
 
 

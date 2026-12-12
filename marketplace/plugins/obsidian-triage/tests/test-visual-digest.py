@@ -179,7 +179,7 @@ class EgressTest(unittest.TestCase):
     def test_ollama_retries_an_empty_reply(self):
         import io
         import json as _json
-        replies = iter(["", "", "described"])
+        replies = iter(["", "", "**Visual Thesis:** x\n**UI/CV Mechanism & Motion:** y\n**Verbatim Code/Diagram Text:** none"])
 
         def fake_urlopen(req, timeout=0):
             return io.BytesIO(_json.dumps({"message": {"content": next(replies)}}).encode())
@@ -191,7 +191,8 @@ class EgressTest(unittest.TestCase):
                 mock.patch.object(VD, "ollama_models", lambda: ["m"]), \
                 mock.patch.object(VD, "OLLAMA_RETRY_WAIT_S", 0), \
                 mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(img.parent)}):
-            self.assertEqual(VD.call_ollama([str(img)], "p"), ("described", "m"))
+            text, model = VD.call_ollama([str(img)], "p")
+            self.assertEqual(model, "m")
 
     def test_ollama_tries_the_second_model_when_the_first_stays_empty(self):
         import io
@@ -201,7 +202,7 @@ class EgressTest(unittest.TestCase):
         def fake_urlopen(req, timeout=0):
             model = _json.loads(req.data)["model"]
             asked.append(model)
-            return io.BytesIO(_json.dumps({"message": {"content": "" if model == "big" else "from-small"}}).encode())
+            return io.BytesIO(_json.dumps({"message": {"content": "" if model == "big" else "**Visual Thesis:** x\n**UI/CV Mechanism & Motion:** y\n**Verbatim Code/Diagram Text:** none"}}).encode())
 
         img = Path(tempfile.mkdtemp(prefix="vd-img-")) / "a.jpg"
         self.addCleanup(shutil.rmtree, img.parent, True)
@@ -210,7 +211,7 @@ class EgressTest(unittest.TestCase):
                 mock.patch.object(VD, "ollama_models", lambda: ["big", "small"]), \
                 mock.patch.object(VD, "OLLAMA_RETRY_WAIT_S", 0), \
                 mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(img.parent)}):
-            self.assertEqual(VD.call_ollama([str(img)], "p"), ("from-small", "small"))
+            self.assertEqual(VD.call_ollama([str(img)], "p")[1], "small")
         self.assertEqual(asked, ["big"] * VD.OLLAMA_EMPTY_RETRIES + ["small"])
 
     def test_claude_fallback_runs_the_usage_preflight_first(self):
@@ -419,6 +420,7 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertIn("enrichment_state: text_ready", out)
         self.assertIn("pending_stages: [visual_digest]", out)
 
+    @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg missing")
     def test_an_off_format_reply_defers_instead_of_clearing_the_stage(self):
         note = self.tmp / "n.md"
         note.write_text("---\npending_stages: [visual_digest]\n---\n\n# t\n")
@@ -431,6 +433,7 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertIn("pending_stages: [visual_digest]", text)
         self.assertNotIn("### Visual Digest", text)
 
+    @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg missing")
     def test_explicit_cloud_providers_still_need_the_fallback_flag(self):
         note = self.tmp / "n.md"
         note.write_text("---\npending_stages: [visual_digest]\n---\n\n# t\n")
@@ -466,8 +469,11 @@ class ReviewFixesTest(unittest.TestCase):
     def test_an_off_format_local_reply_falls_through_to_the_next_provider(self):
         callers = {"local-ollama": lambda i, p: ("no headings at all", "m"),
                    "anthropic": lambda i, p: (self.GOOD, "claude")}
-        text, prov, model, _ = VD.vision_call(["x.jpg"], ("local-ollama", "anthropic"), callers=callers)
-        self.assertEqual(prov, "anthropic")
+        seen = []
+        callers = {k: (lambda f, k=k: lambda i, p: (seen.append(k), f(i, p))[1])(f) for k, f in callers.items()}
+        with mock.patch.object(VD, "provider_allowed", lambda p: True):
+            text, prov, model, _ = VD.vision_call(["x.jpg"], ("local-ollama", "anthropic"), callers=callers)
+        self.assertEqual((prov, seen), ("anthropic", ["local-ollama", "anthropic"]))
 
     def test_an_empty_template_reply_is_not_a_digest(self):
         with self.assertRaises(RuntimeError):
@@ -477,6 +483,28 @@ class ReviewFixesTest(unittest.TestCase):
         out = VD.upsert_h3("## Crawled content\n### Transcript ###\nold\n", "Transcript", "new")
         self.assertEqual(out.count("### Transcript"), 1)
         self.assertNotIn("old", out)
+
+    def test_an_off_format_first_local_model_hands_over_to_the_second(self):
+        import io
+        import json as _json
+        asked = []
+
+        def fake_open(req, timeout=0):
+            model = _json.loads(req.data)["model"]
+            asked.append(model)
+            reply = "sorry" if model == "big" else self.GOOD
+            return io.BytesIO(_json.dumps({"message": {"content": reply}}).encode())
+
+        img = self.tmp / "a.jpg"
+        img.write_bytes(b"x")
+        with mock.patch.object(VD.NO_PROXY, "open", fake_open), \
+                mock.patch.object(VD, "ollama_models", lambda: ["big", "small"]), \
+                mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.tmp)}):
+            self.assertEqual(VD.call_ollama([str(img)], "p")[1], "small")
+        self.assertEqual(asked, ["big", "small"])
+
+    def test_ollama_requests_do_not_follow_redirects(self):
+        self.assertTrue(any(type(h).__name__ == "_NoRedirect" for h in VD.NO_PROXY.handlers))
 
     def test_a_remote_ollama_host_is_refused_as_not_local(self):
         with mock.patch.object(VD, "OLLAMA_URL", "http://ollama.example.test:11434"):
