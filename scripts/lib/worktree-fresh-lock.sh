@@ -2,31 +2,6 @@
 # worktree-fresh-lock.sh — is a worktree's worker still
 # holding a FRESH scripts/handover/queue-lock.sh lock on its own handover doc?
 #
-# WHY: a worker's handover doc records the worktree it runs in as `resume_cwd:`
-# in its frontmatter, and the worker holds queue-lock.sh's lock on that SAME doc
-# for its whole life (released only at wrap). clean-garden.sh's fleet-wide
-# prune already refuses a worktree that is some live process's CWD
-# (worktree_in_use, lib/worktree-inuse.sh) — but a worker's cwd can
-# fall back to the primary checkout while the worker is still mid-wrap, and the
-# window between that and the lock's actual release is exactly when a
-# fleet-wide sweep pruned a live worker's tree out from under it.
-# The lock, not the process cwd, is the worker's real "done with it" signal.
-#
-# HOW: reverse the normal doc -> lock lookup. For every lock dir under every
-# handover root queue-lock.sh itself knows about, read the doc path straight
-# out of its owner.json (the field queue-lock.sh treats as authoritative),
-# read that doc's `resume_cwd:` frontmatter, and compare it to the worktree
-# under consideration. A match whose lock is FRESH — queue-lock.sh's own
-# `status` verdict, never re-derived here — blocks the prune.
-#
-# Provides one function for any caller about to attempt a `git worktree
-# remove`:
-#   worktree_fresh_locked <path>   -- probe BEFORE the remove
-#
-# DO NOT add set -e / set -euo pipefail at file scope — this is a sourced
-# library; that would leak into the sourcing shell. queue-lock.sh itself sets
-# `set -uo pipefail` when executed, which is why it is sourced inside a
-# command-substitution subshell below rather than at this file's top level.
 
 # shellcheck disable=SC2034  # WORKTREE_FRESH_LOCK_DETAIL is an output contract global, read by sourcing scripts
 WORKTREE_FRESH_LOCK_DETAIL=""
