@@ -122,9 +122,8 @@ rc=0; differential "$lossy3" "lineage" || rc=$?
 check "RED control: a lane gate that drops the lineage rows fails the differential" "$((rc > 0))" "1"
 contains "RED control: ...on the lineage scenario" "$DIFFERED" "lineage"
 
-body=$(cat "$SCRIPT")
 needle=' -e "${q//\//\\\\/}"'
-printf '%s\n' "${body/"$needle"/}" > "$prev"
+NEEDLE="$needle" awk '{ i = index($0, ENVIRON["NEEDLE"]); if (i) $0 = substr($0, 1, i - 1) substr($0, i + length(ENVIRON["NEEDLE"])); print }' "$SCRIPT" > "$prev"
 cmp -s "$SCRIPT" "$prev" && { echo "FAIL - RED control: the fourth lossy copy equals the script"; fails=$((fails + 1)); }
 rc=0; differential "$prev" "escaped_slash" || rc=$?
 check "RED control: a prefilter that misses a slash written as \\/ fails the differential" "$((rc > 0))" "1"
