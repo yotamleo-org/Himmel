@@ -1836,7 +1836,7 @@ class TestExportCrTrainingData(unittest.TestCase):
         rows, amend = self._archive_fixture()
         alone, _ = self._local_splits(self._write_ledger("alone.jsonl", rows + [amend]))
         live = self._write_ledger("cr.jsonl", rows + [amend])
-        for sibling in ("cr.jsonl.lock", "other.2026-10.jsonl.zst", "cr-old.jsonl.zst",
+        for sibling in ("cr.jsonl.lock", "other.2026-10.jsonl.zst", "cr-old.jsonl.zst", "cr.jsonl.zst",
                         "cr.jsonl.g00000001-x.jsonl.zst.tmp"):
             with open(os.path.join(self.root, sibling), "w", encoding="utf-8") as fh:
                 fh.write("not a zstd frame")

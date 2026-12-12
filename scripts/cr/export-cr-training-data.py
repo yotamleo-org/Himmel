@@ -890,7 +890,7 @@ def ledger_archives(ledger_path):
         names = os.listdir(parent)
     except OSError:
         raise ExportError("cannot list the CR ledger directory to look for archives") from None
-    return [os.path.join(parent, n) for n in sorted(names) if n.startswith(prefix) and n.endswith(".jsonl.zst")]
+    return [os.path.join(parent, n) for n in sorted(names) if n.startswith(prefix) and n[len(prefix):].endswith(".jsonl.zst")]
 
 
 def read_archive_lines(path):

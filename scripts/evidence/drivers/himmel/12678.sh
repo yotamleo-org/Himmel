@@ -47,7 +47,7 @@ rc=$?
 rows="$(count "$w/out-corrupt")"
 echo "   export exit $rc, labelled rows written: $rows"
 grep -o 'cannot read ledger archive.*' "$w/export.log" | sed 's/^/   /'
-[ "$rows" = 0 ] && grep -q 'cannot read ledger archive' "$w/export.log" || bad="$bad corrupt-archive-not-refused"
+[ "$rc" = 2 ] && [ "$rows" = 0 ] && grep -q 'cannot read ledger archive' "$w/export.log" || bad="$bad corrupt-archive-not-refused"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
