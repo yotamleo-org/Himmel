@@ -433,7 +433,14 @@ run_smoke() {
     exit "$SMOKE_RC"
 }
 
-for p in $SELECTED; do prepare "$p"; done
+for p in $SELECTED; do
+    if [ "$MODE" = check ] && [ ! -e "$PROFILE_ROOT/$p" ] && [ ! -L "$PROFILE_ROOT/$p" ]; then
+        ( prepare "$p" ); prc=$?
+        [ "$prc" = 0 ] || [ "$prc" = 2 ] || exit "$prc"
+    else
+        prepare "$p"
+    fi
+done
 [ "$MODE" != smoke ] || run_smoke
 
 RC=0

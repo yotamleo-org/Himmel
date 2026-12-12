@@ -97,6 +97,10 @@ expect_ok "2 dry-run lists a1" grep -q "a1" <<<"$out"
 expect_ok "2 dry-run writes nothing" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT"
 bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "2 check before apply exits 1" "$?" 1
 expect_ok "2 check names NOT OK" grep -q "^NOT OK codex_design" <(bash "$CP" --check --profile design 2>&1)
+jq '.profiles.design.requireSkills = ["absent-skill"]' "$T3_CP_REGISTRY" > "$T/reg-req.json"
+out="$(T3_CP_REGISTRY="$T/reg-req.json" bash "$CP" --check --profile design 2>/dev/null)"; rc=$?
+expect_eq "2 an unprovisioned home whose skills do not resolve is not ready, not an error" "$rc:$out" "1:NOT OK codex_design; home missing"
+T3_CP_REGISTRY="$T/reg-req.json" bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "2 apply still fails on the missing skill" "$?" 2
 
 fresh
 out="$(bash "$CP" --apply --profile design 2>&1)"; rc=$?
@@ -337,7 +341,7 @@ mv "$T/hooks.away" "$CODEX_HOME/hooks.json"
 
 fresh
 jq '.profiles.design.requireSkills = ["nope-skill"]' "$T/codex-reg.json" > "$T/reg-req1.json"
-T3_CP_REGISTRY="$T/reg-req1.json" bash "$CP" --check --profile design >/dev/null 2>"$T/rq.err"; expect_eq "12 a required skill the profile does not resolve: check rc 2" "$?" 2
+T3_CP_REGISTRY="$T/reg-req1.json" bash "$CP" --check --profile design >/dev/null 2>"$T/rq.err"; expect_eq "12 a required skill the profile does not resolve, home never applied: check rc 1" "$?" 1
 expect_ok "12 and names it" grep -q "required skill 'nope-skill'" "$T/rq.err"
 T3_CP_REGISTRY="$T/reg-req1.json" bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "12 apply refuses too: rc 2" "$?" 2
 expect_ok "12 and writes nothing" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT"
@@ -346,6 +350,7 @@ T3_CP_REGISTRY="$T/reg-req2.json" bash "$CP" --list >/dev/null 2>&1; expect_eq "
 jq '.profiles.design.requireSkills = ["a1", "gpt-prompting"]' "$T/codex-reg.json" > "$T/reg-req3.json"
 T3_CP_REGISTRY="$T/reg-req3.json" bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "12 apply with every required skill resolved: rc 0" "$?" 0
 T3_CP_REGISTRY="$T/reg-req3.json" bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "12 check is OK" "$?" 0
+T3_CP_REGISTRY="$T/reg-req1.json" bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "12 a required skill the profile does not resolve, home applied: check rc 2" "$?" 2
 rm -rf "$H/skills/a1"
 out="$(T3_CP_REGISTRY="$T/reg-req3.json" bash "$CP" --check --profile design 2>&1)"; rc=$?
 expect_eq "12 a required skill missing from the home: check rc 1" "$rc" 1
