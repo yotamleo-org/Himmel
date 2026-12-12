@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/test-bank-attribution.sh -- fixture test for usage-attribution.sh.
-# Builds synthetic sessions under mktemp -d projects roots
-# (never a live vault), covering named, titled and unnamed sessions, subagent layouts and malformed transcripts.
+# Builds synthetic sessions under mktemp -d projects roots, never a live vault.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

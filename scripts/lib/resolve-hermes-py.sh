@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # resolve-hermes-py.sh — locate the hermes venv python at RUNTIME, cross-platform.
 #
-# HERMES_PY is honoured only while it points at an executable; a stale value never blocks re-resolving the venv.
 
 resolve_hermes_py() {
     if [ -n "${HERMES_PY:-}" ] && [ -x "${HERMES_PY}" ]; then

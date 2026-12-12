@@ -2,7 +2,6 @@
 # shellcheck disable=SC2016  # fixture files are built with single-quoted
 # printf on purpose -- every `$var`/`$(...)` below is literal text the
 # fixture must contain, never an expansion in THIS shell.
-# scripts/lib/test-unchecked-mktemp.sh -- suite for unchecked_mktemp_scan and its hook check-unchecked-mktemp.sh.
 set -uo pipefail
 
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

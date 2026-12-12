@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/test-fix-qmd-stub.sh — smoke test for fix-qmd-stub.sh.
 #
-# Checks dry-run, patching, idempotency, corrupted-patch repair and healthy-stub handling.
 
 set -uo pipefail
 

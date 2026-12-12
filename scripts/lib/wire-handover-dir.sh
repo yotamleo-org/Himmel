@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # wire-handover-dir.sh -- set env.HANDOVER_DIR in a Claude Code settings.json
 # to the handover state root.
-# handover_root() in scripts/lib/handover-path.sh reads it from the process environment.
 set -euo pipefail
 
 # shellcheck source=scripts/lib/provenance.sh
