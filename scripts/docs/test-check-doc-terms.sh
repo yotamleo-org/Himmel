@@ -360,6 +360,13 @@ DOC
 run_check --plain page.md
 expect 0 "plain: ordinary current-behaviour wording is not history"
 
+setup_repo || exit 1
+write_doc page.md <<'DOC'
+Start with a clean VM.
+DOC
+run_check --plain page.md
+expect 0 "plain: an instruction to use a clean VM is not history"
+
 run_check --plain nope.md
 expect 1 "plain: a missing plain-language page is an error"
 expect_says "no such plain-language page: nope.md" "plain: names the missing page"
@@ -378,6 +385,16 @@ expect 0 "plain: the list file is read when no --plain is given"
 printf 'clean.md\npage.md\n' > "$R/scripts/docs/plain-language-pages.txt"
 run_check clean.md
 expect 1 "RED plain: a page in the list file with a ticket key fails"
+
+setup_repo || exit 1
+mkdir -p "$R/scripts/docs"
+write_doc page.md <<'DOC'
+Fine.
+DOC
+mkdir "$R/scripts/docs/plain-language-pages.txt"
+run_check page.md
+expect 1 "plain: an unreadable page list is an error, not a silent OK"
+expect_says "cannot read plain-language page list" "plain: names the unreadable list"
 
 echo "test-check-doc-terms: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

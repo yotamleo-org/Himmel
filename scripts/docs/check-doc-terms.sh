@@ -33,8 +33,12 @@ if [ -z "$DOCS" ] && [ "$plain_given" -eq 0 ]; then
   DOCS="llms.txt docs/setup/install.md docs/setup/migrating.md"
 fi
 PLAIN_LIST="$ROOT/scripts/docs/plain-language-pages.txt"
-if [ "$plain_given" -eq 0 ] && [ -f "$PLAIN_LIST" ]; then
-  PLAIN_DOCS=$(grep -v '^[[:space:]]*$' "$PLAIN_LIST" | tr '\n' ' ')
+if [ "$plain_given" -eq 0 ] && [ -e "$PLAIN_LIST" ]; then
+  if [ ! -r "$PLAIN_LIST" ] || [ -d "$PLAIN_LIST" ]; then
+    echo "check-doc-terms: cannot read plain-language page list: scripts/docs/plain-language-pages.txt" >&2
+    exit 1
+  fi
+  PLAIN_DOCS=$(grep -v '^[[:space:]]*$' "$PLAIN_LIST" | tr '\n' ' ') || true
 fi
 
 GENERIC_ENV="PATH HOME USER SHELL TMPDIR PWD LANG"
@@ -123,7 +127,7 @@ for doc in $DOCS; do
   set +f
 done
 
-PLAIN_RULES='HIMMEL-[0-9]+|C[0-9]{1,3}($|[^A-Za-z0-9]|-[a-z])|npm-9 trap|build-verified|bash 3\.2-safe|was run on a clean|[Nn]ot tried here|clean VM'
+PLAIN_RULES='HIMMEL-[0-9]+|C[0-9]{1,3}($|[^A-Za-z0-9]|-[a-z])|npm-9 trap|build-verified|bash 3\.2-safe|was run on a clean|[Nn]ot tried here|[Cc]hecked on a clean VM'
 for doc in $PLAIN_DOCS; do
   path="$ROOT/$doc"
   [ -f "$path" ] || { report "no such plain-language page: $doc"; continue; }
