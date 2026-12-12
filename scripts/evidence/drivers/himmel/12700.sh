@@ -40,7 +40,7 @@ PATH="$w/bin:$PATH" bash "$runner" "$w/tree" > "$w/out" 2>&1
 rc=$?
 grep -E '\[(SKIP|FAIL|PASS)\]|scripts/evidence/test-|Summary|^ *(pass|fail|skip)' "$w/out" | sed "s|$w|<scratch>|g"
 echo "runner exit code: $rc"
-[ "$rc" -eq 0 ] || fail "the runner failed off Linux (exit $rc)"
+[ "$rc" -eq 0 ] || { tail -8 "$w/out" | cut -c1-200; fail "the runner failed off Linux (exit $rc)"; }
 for n in $names; do
     grep -F '[SKIP]' "$w/out" | grep -qF "test-$n.sh" || fail "no loud SKIP line for test-$n.sh"
 done
