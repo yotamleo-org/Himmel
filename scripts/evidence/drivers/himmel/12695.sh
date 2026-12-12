@@ -5,11 +5,11 @@
 set -u
 umask 077
 
-REPO="$PWD"
-RUNNER="$REPO/scripts/luna/post-merge-refresh.sh"
+r="$PWD"
+RUNNER="$r/scripts/luna/post-merge-refresh.sh"
 [ -f "$RUNNER" ] || { echo "setup: $RUNNER is absent"; exit 2; }
 WORK="$(mktemp -d "${TMPDIR:?}/ev-12695.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
-MUTANT="$REPO/scripts/luna/.pmr-mutant.$$.sh"
+MUTANT="$r/scripts/luna/.pmr-mutant.$$.sh"
 trap 'rm -rf "$WORK" "$MUTANT"' EXIT
 BASE=1800000000
 bad=""
@@ -41,7 +41,7 @@ printf '#!/bin/sh\nexit 0\n' > "$WORK/qmd-stub"
 printf '#!/usr/bin/env python3\n' > "$WORK/lag-stub.py"
 chmod +x "$WORK"/*.sh "$WORK/qmd-stub"
 mkdir -p "$WORK/cfg" "$WORK/cache"
-sed 's/^  golden:/  himmel:/' "$REPO/scripts/lib/fixtures/qmd-collection-golden/index.yml" > "$WORK/cfg/index.yml" || { echo "setup: no qmd config fixture"; exit 2; }
+sed 's/^  golden:/  himmel:/' "$r/scripts/lib/fixtures/qmd-collection-golden/index.yml" > "$WORK/cfg/index.yml" || { echo "setup: no qmd config fixture"; exit 2; }
 : > "$WORK/cache/index.sqlite"
 
 commit_at() {
