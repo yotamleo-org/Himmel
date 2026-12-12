@@ -69,6 +69,8 @@ echo
 echo "== 1b. judge-go on that stopped branch with a signed T3 GO carrying a repeat-ruling"
 # shellcheck disable=SC1091
 . "$src/scripts/lib/himmel-tmp.sh" || fail "setup: himmel-tmp.sh"
+export HIMMEL_TMP_ROOT="$w/tmp-root"
+git -C "$src" rev-parse --git-dir >/dev/null 2>&1 || git -C "$src" init -q || fail "setup: harness repository"
 jroot="$(himmel_judge_scratch_root)" || fail "setup: judge scratch root"
 { mkdir -p "$jroot" && chmod 700 "$jroot"; } || fail "setup: judge scratch dir"
 # shellcheck disable=SC1091
