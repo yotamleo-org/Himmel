@@ -32,8 +32,14 @@ echo "   CODEX_MODEL default                   : ${launcher:-<none>}"
 
 echo
 echo "== 4. Sol stays supported"
-sol="$(sm check --model gpt-6.2-sol)"
-[ -n "$sol" ] || sol="supported"
+sol="$(cd "$src" && run node scripts/lib/supported-models.cjs check --model gpt-6.2-sol)"
+sol_rc=$?
+if [ "$sol_rc" -eq 0 ] && [ -z "$sol" ]; then
+    sol="supported"
+else
+    sol="$(printf '%s' "$sol" | head -n 1 | cut -c1-120)"
+    [ -n "$sol" ] || sol="check exited $sol_rc without output"
+fi
 echo "   gpt-6.2-sol check                     : $sol"
 
 bad=""
