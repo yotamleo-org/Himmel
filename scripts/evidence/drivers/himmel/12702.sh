@@ -9,7 +9,7 @@ bad=0
 
 site() {
     local f="$1" label="$2" old="$3" new="$4" n_old n_new
-    [ -r "$f" ] || { echo "$label: file missing or unreadable"; bad=$((bad + 1)); return; }
+    [ -f "$f" ] && [ -r "$f" ] ||{ echo "$label: file missing or unreadable"; bad=$((bad + 1)); return; }
     n_old="$(grep -cE -e "$old" "$f")"
     n_new="$(grep -cF -e "$new" "$f")"
     echo "$label: old shape lines=$n_old, portable shape lines=$n_new"
@@ -25,7 +25,7 @@ awk '/^ *out="\$\(while/ { f = 1 } f; f && /done <<<.*\)"$/ { f = 0 }' scripts/m
 site "$sub/phi" "case in substitution (phi-list-paths)" \
     '^[[:space:]]*(bash|cjs|py)\) with_deadline' '(bash) with_deadline'
 site "$sub/worker" "case in substitution (worker-state)" \
-    "(in |;; )(''|\*swept\*|\*'<doc>'\*|\*)\)" "in ('') echo none"
+    "(in |;; )(''|\*swept\*|\*'<doc>'\*|\*) *\)" "in ('') echo none"
 site "$sub/models" "case in substitution (supported-models)" \
     '(in |;; |^[[:space:]]*)(\*\.\*|\*|\[0-9\]\*|claude-\*\|gpt-\*|gemini-\*)\)' '(claude-*|gpt-*)'
 site scripts/hooks/test-guard-worker-context-handoff.sh "heredoc in substitution (context-handoff)" \
