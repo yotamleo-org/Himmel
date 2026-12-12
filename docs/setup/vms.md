@@ -673,8 +673,9 @@ Homebrew, the Xcode command line tools, and `node`, `npm`, `bun`, `uv`, `gh`, `s
 `python3` 3.9 that macOS ships. Nothing needs installing after `up`. Brew `bash` comes first on
 the login `PATH`, so a plain `bash` there is 5.3. Use `/bin/bash` for a bash 3.2 check.
 
-Install the tools after `up` only if your golden is the plain `tahoe-dev-base` (Homebrew only) or
-a vanilla one. It takes about a minute. Better, build `tahoe-dev-base-v2` in step 5 below:
+Install the tools after `up` only if your golden is the plain `tahoe-dev-base` (Homebrew only). It
+takes about a minute. A vanilla golden has no Homebrew, so build it in step 4 below first. Better,
+build `tahoe-dev-base-v2` in step 5 below:
 
 ```bash
 ~/.himmel/vm-venv/bin/python scripts/lib/vmsdk.py mac_tahoe exec --timeout 900 -- \
