@@ -14,7 +14,8 @@ BASH_ABS="$(command -v bash)"
 for _t in jq timeout; do
   command -v "$_t" >/dev/null 2>&1 || { echo "SKIP - no $_t"; exit 0; }
 done
-T="$(mktemp -d "${TMPDIR:-/tmp}/cgroup-run-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+. "$HERE/himmel-tmp.sh"
+T="$(himmel_tmp_mkdir cgroup-run-test)" || { echo "FAIL: himmel_tmp_mkdir failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 
 fails=0

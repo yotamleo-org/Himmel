@@ -124,7 +124,8 @@ cr_run() {
   case "$caller" in init.scope|user@*) caller="" ;; *.scope|*.service) ;; *) caller="" ;; esac
 
   if [ -z "$reason" ]; then
-    res="$(mktemp "${TMPDIR:-/tmp}/cgroup-run.XXXXXX")" || { reason="no result file"; res=""; }
+    mkdir -p "$CR_STATE" 2>/dev/null || :
+    res="$(mktemp "$CR_STATE/cgroup-run.XXXXXX")" || { reason="no result file"; res=""; }
   fi
 
   if [ -z "$reason" ] && [ "$usermgr" = yes ]; then
