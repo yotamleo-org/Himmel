@@ -204,6 +204,7 @@ w1_writer phi-roots scripts/himmelctl/bin.js
 w1_writer graphify-wiring "PENDING(design doc D5 — separate ticket, not yet filed)"
 w1_writer marketplaces scripts/machine-setup/install-plugins.sh
 w1_writer himmelctl-cache scripts/himmelctl/bin.js
+w1_writer himmelctl-shims scripts/himmelctl/lib/launcher.js
 w1_writer qmd-fork scripts/lib/qmd-bin.sh:scripts/lib/fix-qmd-stub.sh
 w1_writer provenance-ledger scripts/lib/provenance.sh
 w1_writer workspace-trust scripts/himmelctl/bin.js
