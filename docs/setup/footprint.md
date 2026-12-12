@@ -44,22 +44,17 @@ moves it, for tests and non-default installs.
 | The same optional block for Gemini CLI or Antigravity | `~/.gemini/GEMINI.md` | user | himmel | Strip the recorded managed block; keep files with no install record | `user-gemini-md` |
 | The status-line config | `~/.claude/claude-hud.json` | user | himmel | Removed while it is still himmel's | `hud-config` |
 | A trust entry for the project, so Claude Code does not ask again | `~/.claude.json` | user | himmel | Removed while it is still himmel's own; an entry you had before is kept | `workspace-trust` |
+| The `himmelctl` and `himmel` commands on your PATH, small launchers install writes | `~/.local/bin/himmelctl`, `~/.local/bin/himmelctl.js`, `~/.local/bin/himmel` | user | himmel | Removed while each still carries himmel's marker; a file or link of the same name that is not himmel's is left alone | `himmelctl-shims` |
 | The installer's cache: your install answers, update-check stamps and launch records | `~/.claude/himmel/` | user | himmel | Removed | `himmelctl-cache` |
 | The install record: every write, and a backup of each file it replaced | `~/.himmel/provenance.jsonl`, `~/.himmel/provenance-backups/` | user | you | Kept; `--purge-state` removes them | `provenance-ledger` |
 | A copy of the uninstaller, so undo still works after you delete the download | `~/.himmel/uninstall/` | user | himmel | Kept; `--purge-state` removes it, last | `standalone-uninstaller` |
-
-The install also writes a `himmelctl` launcher and a `himmel` alias to
-`~/.local/bin`. Neither is a manifest row. After a successful teardown,
-`himmelctl uninstall` removes the `himmelctl` launcher if it carries himmel's
-marker, and never touches one it did not write. It leaves the `himmel` alias
-in place: delete `~/.local/bin/himmel` yourself.
 
 ## Only if `bun` is installed
 
 | What | Path | Where | Owner | Uninstall | Row |
 |---|---|---|---|---|---|
 | The qmd search tool and an index of your himmel download | `~/.himmel/qmd-fork` | user | himmel | Kept; `--purge-state` removes what this install created | `qmd-fork` |
-| The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Not removed yet: uninstall leaves it in place | `qmd-wrapper` |
+| The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Removed while it still carries himmel's marker; a `qmd` that is not himmel's is left alone | `qmd-wrapper` |
 
 qmd's search models (about 2 GB) live in qmd's own cache and are listed under
 [Never touched](#never-touched).
