@@ -1,54 +1,7 @@
 #!/usr/bin/env bash
 # Shared arming-time context-window (1m|standard) decision primitives
-# (re-pinned by T6).
-#
-# WHY: the same decisions -- is a model Fable-family (the CLI silently
-# strips a [1m] suffix there), what autocompact value a mode maps to, and
-# what the DEFAULT mode is when nothing explicit was given -- used to be
-# duplicated across scripts/handover/arm-resume.sh, headed-arm.sh and
-# chief.sh's print-only mirror. chief.sh's own header called that
-# duplication "deliberate ... mirrored here (not shared -- a different
-# script)"; this file is what makes it genuinely shared instead, so the
-# printed launch line and the actually-launched value cannot drift apart.
-#
-# Bash 3.2-compatible: no `local -n` namerefs (unavailable pre-4.3). Each
-# function that needs to hand back more than an exit code sets a bare
-# CHIEF_CONTEXT_* global instead. Callers keep their own prose/wording --
-# this file only owns the DECISION, not the human-readable reason string
-# each caller logs (those strings are pinned by each caller's own test
-# suite and legitimately differ between scripts) -- except the source word
-# after the mode (`context=1m (explicit)`) and the durable launch-context row,
-# which a reader keys on and so come from chief_context_source_label /
-# chief_context_write_record below.
-#
-# Functions:
-#   chief_context_valid <value>            -- rc 0 iff value is 1m|standard
-#   chief_context_is_chief                 -- rc 0 iff the calling shell holds the chief
-#                                                marker and no worker marker
-#   chief_context_model_is_fable <model>   -- rc 0 iff model is Fable-family
-#   chief_context_model_takes_1m_suffix <model>
-#                                             -- rc 0 iff the model needs [1m] to
-#                                                run 1M (opus-4-6 / sonnet-4-6)
-#   chief_context_has_1m_suffix <model>    -- rc 0 iff model ends in [1m]
-#   chief_context_strip_1m_suffix <model>  -- prints model with [1m] stripped
-#   chief_context_autocompact <mode>       -- prints the autocompact value
-#                                                for a resolved mode
-#   chief_context_default <is_chief> <chief_context_env>
-#                                             -- sets CHIEF_CONTEXT_RESOLVED_MODE
-#                                                and CHIEF_CONTEXT_RESOLVED_SOURCE
-#                                                for when no explicit value
-#                                                was given
-#   chief_context_source_label <explicit 0|1>
-#                                             -- prints explicit|default, the
-#                                                source word both arms log and record
-#   chief_context_write_record <session> <mode> <source> <autocompact>
-#                                             -- appends the durable launch-context
-# row, rc 0 iff written
-#   chief_context_worker_env_unset_names      -- prints, one per line, every var a
-#                                                worker sets on itself that must never
-# reach a chief it arms
-#   chief_context_launch_seam_env_names    -- prints the subset of that list that
-# only shapes a launch
+# Which models are Fable-family, what autocompact value a mode maps to, and the
+# default mode: shared by arm-resume.sh, headed-arm.sh and chief.sh.
 
 chief_context_valid() {
     case "$1" in

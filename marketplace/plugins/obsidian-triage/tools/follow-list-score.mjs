@@ -1,53 +1,6 @@
 #!/usr/bin/env node
-// follow-list-score.mjs — X-follow-list scorer CLI
-// entry + `gather` subcommand. Wires Tasks 1-4 (roster, dossier, verify,
-// screen) into one per-handle evidence-gathering pipeline.
-//
-// Usage:
-//   node follow-list-score.mjs gather --vault <path> [--limit N] [--dry-run] [--refetch]
-//   node follow-list-score.mjs assemble --vault <path>    (Task 7: reads every
-//     <handle>.judgment.json under <vault>/30-Resources/.follow-scores/,
-//     ranks via follow-score.mjs's rankAccounts (deterministic tiering +
-//     ./follow-overrides.json whitelist/force-exclude), regenerates ONLY
-//     the tier sections of ai-x-follow-list.md (frontmatter + any footer
-//     stay byte-identical), and writes ai-x-follow-scores.md.)
-//   node follow-list-score.mjs judge-prep --vault <path>  (Task 6: reads every
-//     dossier under <vault>/30-Resources/.follow-scores/*.json, trims it via
-//     follow-screen's trimForJudge, and writes the redacted judge queue to
-//     <vault>/30-Resources/.follow-scores/_judge-queue.jsonl. This is the
-//     pluggable LLM seam: a Claude judge pass (or any future replacement)
-//     consumes the queue against ./follow-judge-charter.md and writes
-//     <handle>.judgment.json — swapping the judge changes only that
-//     consumer, never gather/assemble.
-//
-// Exit codes: 0 — run completed; 1 — bad usage / vault not found.
-//
-// Account-level fetch (Task 0 SPIKE_RESULT: A) is encoded at
-// ./follow-account-source.json, read at runtime — never the state-repo
-// findings note (Global Constraint).
-//
-// gather pipeline, per roster handle:
-//   buildCorpusEvidence -> fetchAccount -> extractClaims -> resolveGithub
-//   + fetchRepos -> scanRepo (advisory) -> verifyClaims -> screenDossier -> verifyWebClaims
-// -> writeDossier
-// Repo content scans are off by default; FOLLOW_REPO_SCAN=1 opts in to the
-// extra GitHub calls (up to 51 per handle), each bounded to 30 seconds.
-// A handle with an existing (fresh) dossier is skipped unless --refetch.
-// "Fresh" == a dossier already exists on disk; the dossier schema (Task 2)
-// carries no fetch timestamp, so existence is the only signal available.
-//
-// Hermetic test seams (mirror fxtwitter-enrich.mjs's FXT_FIXTURE): when
-// FOLLOW_GH_FIXTURE / FOLLOW_ACCOUNT_FIXTURE / FOLLOW_SCAN_FIXTURE are set
-// (to a file path OR inline JSON text), the corresponding real dependency
-// is bypassed:
-//   FOLLOW_GH_FIXTURE      -> JSON object keyed by `args.join(" ")`
-//                             (e.g. "api users/x/repos?per_page=100").
-//   FOLLOW_ACCOUNT_FIXTURE -> JSON object keyed by the fetch URL.
-//   FOLLOW_SCAN_FIXTURE    -> a single JSON boolean (true = injection hit), or
-//                             the JSON string "error" (scanner-can't-run ->
-//                             fail-closed screen_error).
-//   FOLLOW_URL_FIXTURE     -> JSON object mapping a t.co shortUrl -> finalUrl
-//                             (bypasses the real curl redirect-follow).
+// follow-list-score.mjs — X-follow-list scorer CLI: `gather`, `judge-prep`, `assemble`.
+// Usage: node follow-list-score.mjs gather --vault <path> [--limit N] [--dry-run] [--refetch]
 
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
