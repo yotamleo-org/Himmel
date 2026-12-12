@@ -732,10 +732,11 @@ a vanilla one. It takes about a minute. Better, build `tahoe-dev-base-v2` in ste
    `tart run --no-graphics tahoe-dev-base-v2 &`, and install the test tools from the host:
    ```bash
    ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip --wait 120 tahoe-dev-base-v2)" \
-     "zsh -l -c 'brew install node bash shfmt shellcheck gitleaks gh uv bun'"
+     "zsh -l -c 'brew install node bash shfmt shellcheck gitleaks gh uv bun'" &&
    ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip tahoe-dev-base-v2)" 'sync; sudo shutdown -h now'
    ```
-   Wait until `tart list` shows `tahoe-dev-base-v2` as `stopped`. If it still shows `running`
+   The guest shuts down only if every tool installed. If it keeps running, fix the install and run
+   the block again. Wait until `tart list` shows `tahoe-dev-base-v2` as `stopped`. If it still shows `running`
    after a minute, run `tart stop tahoe-dev-base-v2`. Do not use the golden before it has stopped.
 
 `vmsdk.py` logs in as `admin` with `~/.ssh/tart_vm_ed25519` (`HIMMEL_TART_KEY` points
