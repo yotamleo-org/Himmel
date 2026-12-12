@@ -111,7 +111,8 @@ export function rankedModels(registry, entry, cls, chainName, { effort = null, k
     const fitsWithoutLift = (m) => {
       if (!present(effort)) return 0;
       const ce = effortsForClass(m, cls) ?? [];
-      return ce.includes(effort) || EFFORT_ORDER.indexOf(effort) > EFFORT_ORDER.indexOf(ce.at(-1)) ? 0 : 1;
+      if (ce.includes(effort)) return 0;
+      return EFFORT_ORDER.indexOf(effort) > EFFORT_ORDER.indexOf(ce.at(-1)) ? 1 : 2;
     };
     const fitDiff = fitsWithoutLift(a.model) - fitsWithoutLift(b.model);
     if (fitDiff !== 0) return fitDiff;

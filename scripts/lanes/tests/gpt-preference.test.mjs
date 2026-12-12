@@ -76,3 +76,17 @@ test('max is accepted on Astra and never sent to Sol', () => {
   assert.equal(at('gpt-6.2-sol', 'deep').effort_sent, 'xhigh');
   assert.equal(at('gpt-6.2-sol', 'deep').clamped, true);
 });
+
+test('a Sol preference still routes an unnamed deep max or persistent request to Astra unclamped', () => {
+  const reg = loadRegistry();
+  const saved = process.env.HIMMEL_CONFIG_DIR;
+  process.env.HIMMEL_CONFIG_DIR = configDir({ gpt: 'gpt-6.2-sol' });
+  try {
+    for (const effort of ['max', 'persistent']) {
+      assert.equal(rankedModels(reg, 'codex-t3', 'deep', 'impl', { effort })[0].model.id, 'gpt-6.3-astra');
+    }
+    assert.equal(rankedModels(reg, 'codex-t3', 'deep', 'impl', { effort: 'high' })[0].model.id, 'gpt-6.2-sol');
+  } finally {
+    process.env.HIMMEL_CONFIG_DIR = saved;
+  }
+});
