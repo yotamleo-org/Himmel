@@ -3071,7 +3071,7 @@ done
 pair56() {
   local l="$1" a="$2" b="$3"
   check "56 R2 $l same-profile launches differ only in the last line" \
-    "$(cmp -s <(head -n -1 "$a") <(head -n -1 "$b") && echo same || echo differs)" "same"
+    "$(cmp -s <(sed '$d' "$a") <(sed '$d' "$b") && echo same || echo differs)" "same"
   check "56 R2 $l the two last lines are the two Worker launch lines" \
     "$(tail -n 1 "$a" | sed 's/ model=.*//'),$(tail -n 1 "$b" | sed 's/ model=.*//')" "Worker launch: effort=high,Worker launch: effort=low"
 }
