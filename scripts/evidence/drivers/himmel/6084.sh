@@ -39,7 +39,7 @@ echo
 echo "== 3. the temp directory after the upgrade"
 left="$(find "$w/scratch" -mindepth 1 | wc -l | tr -d ' ')"
 echo "   entries: $left"
-find "$w/scratch" -mindepth 1 | sed 's#.*/#   #'
+find "$w/scratch" -mindepth 1 | sed -e 's#.*/#   #' -e 's#\.[A-Za-z0-9]\{6\}$#.<rand>#'
 
 echo
 if ! grep -q 'git is missing or not runnable' "$w/up.log"; then
