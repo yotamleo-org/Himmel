@@ -159,7 +159,7 @@ const isCrossFamilyAnswer = (o) => {
     const f = familyOf(o.responding_model);
     return f !== null && !authorFamilies.includes(f);
 };
-const SKIPPED = authorFamilies ? ["tier-excluded", "keep-one-skipped", "same-family-skipped", "standby-skipped"] : ["tier-excluded", "keep-one-skipped"];
+const SKIPPED = authorFamilies ? ["tier-excluded", "keep-one-skipped", "pair-reserve", "same-family-skipped", "standby-skipped"] : ["tier-excluded", "keep-one-skipped", "pair-reserve"];
 let txt;
 try { txt = fs.readFileSync(e.RG_LEDGER, "utf8"); }
 catch (_) { process.stdout.write("degraded\tno readable critic ledger at " + e.RG_LEDGER + "\n"); process.exit(0); }
@@ -412,6 +412,7 @@ _crg_family() {
     case "$state" in
         legacy) ;;
         family*)
+            _CRG_PAIR_BRANCH="$branch"; _CRG_PAIR_DEFAULT="$default"; _CRG_PAIR_AUTHORS="${state#family	}"
             if slot=$(critics_config_slot 2>/dev/null); then
                 _CRG_FAM="${state#family	}"
                 _CRG_FAM_SLOT=$(printf '%s\n' "$slot" | cut -f1 | tr '\n' ' ')
@@ -425,6 +426,55 @@ _crg_family() {
 
 _crg_family_hold() {
     echo "HOLD: review-family mode cannot clear head $2 of PR #$1: $_CRG_FAM_HOLD — stamp the branch (set-impl-family.sh --model <id> --actor chief, --author none, or --void), or repair the read, then re-run."
+}
+
+_crg_pair() {
+    local head="$1" anchor="" line="" root common origin node slot_f="" ctx_f="" got="" state why reason fams ask="$1" authors="${_CRG_PAIR_AUTHORS:-}"
+    _CRG_PAIR_NOTE=""; _CRG_PAIR_HOLD=""
+    if [ -n "${HIMMEL_REPO:-}" ]; then
+        case "$HIMMEL_REPO" in /*) [ -r "$HIMMEL_REPO/scripts/lib/pair-scope.sh" ] && anchor="$HIMMEL_REPO" ;; esac
+    elif [ -r "$_cmg_dir/pair-scope.sh" ]; then
+        anchor="$_cmg_dir/../.."
+    fi
+    root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
+    printf '%s' "$head" | grep -Eq '^[0-9a-f]{40}$' || ask=0000000000000000000000000000000000000000
+    if [ -n "$anchor" ]; then
+        line=$(bash "$anchor/scripts/lib/pair-scope.sh" --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$ask" --default "$_CRG_PAIR_DEFAULT" 2>/dev/null) || line=""
+        case "$line" in *$'\n'*) line="" ;; esac
+        printf '%s\n' "$line" | grep -Eq '^(single off|single base=[0-9a-f]{40}|pair (blast|trust) base=[0-9a-f]{40} [^[:cntrl:]]+|pair refused base=([0-9a-f]{40}|none) [^[:cntrl:]]+)$' || line=""
+    fi
+    case "$line" in "single off"|"single base="*) return 0 ;; esac
+    state=missing; why="anchor-unavailable"; reason="-"; fams="-,-"
+    if [ -n "$line" ]; then
+        state=incomplete; why=config-error
+        common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
+        origin=$(git config --get remote.origin.url 2>/dev/null) || origin=""
+        node=$(_ccfg_node) || node=""
+        slot_f=$(mktemp 2>/dev/null) || slot_f=""
+        ctx_f=$(mktemp 2>/dev/null) || ctx_f=""
+        if [ -n "$common" ] && [ -n "$node" ] && [ -n "$slot_f" ] && [ -n "$ctx_f" ] \
+            && critics_config_resolve "$anchor/scripts/cr" > "$slot_f" 2>/dev/null \
+            && "$node" "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$head" \
+                --slot-json "$slot_f" --families "$authors" --origin "$origin" --anchor "$anchor" > "$ctx_f" 2>/dev/null; then
+            got=$(CR_LEDGER="$common/cr-critic-scores.jsonl" "$node" "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" 2>/dev/null |
+                "$node" -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
+                  const fam = (m) => (m && m.family) || "-";
+                  process.stdout.write([j.state, j.why || "-", j.reason || "-", [fam(j.first), fam(j.second)].sort().join(",")].join(" "));' 2>/dev/null) || got=""
+        fi
+        [ -z "$slot_f" ] || rm -f "$slot_f"
+        [ -z "$ctx_f" ] || rm -f "$ctx_f"
+        [ -z "$got" ] || read -r state why reason fams <<<"$got"
+    fi
+    case "$state" in
+        met) _CRG_PAIR_NOTE="NOTE: k=2 met ($fams)"$'\n'; return 0 ;;
+        degraded)
+            case "$line" in
+                "pair refused "*) state=incomplete; why=degrade-on-refused ;;
+                *) _CRG_PAIR_NOTE="NOTE: k=2 degraded ($reason)"$'\n'; return 0 ;;
+            esac ;;
+    esac
+    _CRG_PAIR_HOLD="HOLD: k=2 pair not met at head $head (author ${authors:-none}; state $state: $why) — a guard change needs two reviewers from two families; re-run the panel."$'\n'
+    return 0
 }
 
 _crg_eval() {
@@ -455,6 +505,10 @@ _crg_eval() {
         fi
     fi
     [ "$cr_row" -eq 1 ] && { cr_app_configured "$PWD" || armed=0; }
+    if [ -n "${_CRG_PAIR_BRANCH:-}" ]; then
+        _crg_pair "$head"
+        note="$_CRG_PAIR_NOTE"; hold="$_CRG_PAIR_HOLD"
+    fi
     local fam_rows="$rows"
     if [ -n "${_CRG_FAM:-}" ] && [ -z "$crit_deg" ]; then
         printf '%s\n' "$states" | awk -F'\t' '$1 == "@accepted" { f = 1 } END { exit !f }' && fam_pass=1
@@ -523,7 +577,7 @@ _crg_eval() {
 
     case "$table" in *$'\t'to-read$'\t'*) _crg_coderabbit "$owner" "$name" "$num" "$head" ;; esac
     [ -n "${_CRG_CR_DEG:-}" ] && deg="${deg:+$deg; }$_CRG_CR_DEG"
-    [ -z "$fam_hold" ] || hold="$fam_hold"$'\n'
+    [ -z "$fam_hold" ] || hold="$hold$fam_hold"$'\n'
 
     while IFS=$'\t' read -r slug mode prov state detail; do
         [ -n "$slug" ] || continue
@@ -595,7 +649,7 @@ cr_reviewer_gate() {
     if [ -z "$owner" ] || [ -z "$name" ] || [ "$owner" = "$repo" ]; then
         echo "cr-reviewer-gate: degraded (cannot tell the repo's owner/name)" >&2; return 3
     fi
-    local _CRG_FAM="" _CRG_FAM_SLOT="" _CRG_FAM_HOLD=""
+    local _CRG_FAM="" _CRG_FAM_SLOT="" _CRG_FAM_HOLD="" _CRG_PAIR_BRANCH="" _CRG_PAIR_DEFAULT="" _CRG_PAIR_AUTHORS=""
     _crg_family "$owner" "$name" "$num" "$head"
     if [ -n "$_CRG_FAM_HOLD" ]; then
         _crg_family_hold "$num" "$head"
@@ -659,7 +713,7 @@ cr_merge_gate() {
     name=$(printf '%s' "$url"  | sed -n 's|^https://[^/]*/[^/]*/\([^/]*\)/.*|\1|p')
     if [ -z "$owner" ] || [ -z "$name" ]; then _cmg_degrade "cannot parse owner/name from $url"; return 0; fi
 
-    local crg_out crg_rc=0 crg_degraded=0 _CRG_RELEASE=0 _CRG_FAM="" _CRG_FAM_SLOT="" _CRG_FAM_HOLD=""
+    local crg_out crg_rc=0 crg_degraded=0 _CRG_RELEASE=0 _CRG_FAM="" _CRG_FAM_SLOT="" _CRG_FAM_HOLD="" _CRG_PAIR_BRANCH="" _CRG_PAIR_DEFAULT="" _CRG_PAIR_AUTHORS=""
     _crg_family "$owner" "$name" "$num" "$head"
     if [ -n "$_CRG_FAM_HOLD" ]; then
         _crg_family_hold "$num" "$head" | sed 's/^HOLD: /BLOCK: /'
