@@ -37,8 +37,8 @@ listed() { node "$cli" projects --json 2>&1 | jq -c '.projects[] | {path: (.path
 noclaude=(env -u CLAUDECODE)
 for v in $(compgen -e); do case "$v" in CLAUDE_CODE_*) noclaude+=(-u "$v") ;; esac; done
 run_remove() { ( cd "$1" && "${noclaude[@]}" node "$cli" projects remove "$1" ) > "$w/run.log" 2>&1; rc=$?; short < "$w/run.log" | head -n 20; echo "   exit $rc"; }
-env_keys=$(bash "$src/scripts/lib/seed-worktree-local.sh" --print-keys | jq -ce '.env | select(length > 0)') || fail "setup: no himmel env key set"
-has_env_key() { jq -e --argjson k "$env_keys" '(.env // {}) as $e | any($k[]; . as $n | $e | has($n))' "$1" > /dev/null; }
+env_keys=$(bash "$src/scripts/lib/seed-worktree-local.sh" --print-keys | jq -ce '.["env"] | select(length > 0)') || fail "setup: no himmel env key set"
+has_env_key() { jq -e --argjson k "$env_keys" '(.["env"] // {}) as $e | any($k[]; . as $n | $e | has($n))' "$1" > /dev/null; }
 is_listed() { node "$cli" projects --json 2> /dev/null | jq -e --arg p "$1" 'any(.projects[]; .path == $p)' > /dev/null; }
 
 bad=""
