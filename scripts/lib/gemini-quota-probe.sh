@@ -3,38 +3,6 @@
 # headless-gemini-ok: /usage runs no agent turn and spends no quota
 #   gemini-quota-probe.sh                 probe `agy -p "/usage" --output-format json`
 #   gemini-quota-probe.sh --record "<line>"
-#                                         backstop: parse "Individual quota
-#                                         reached ... Resets in 3h26m16s" from a
-#                                         thread's output and mark the group empty
-#                                         until the reset
-#
-# All Gemini models on Antigravity (Neon, Carbon, Hydrogen, and legacy
-# Orchestrators; Argon and 3.8 Flash were retired from consumer Antigravity on
-# 2026-12-01) share ONE group with a weekly and a 5-hour bucket, so this keys
-# on the group. The Claude and GPT models of the plan (Opus 5.5, Sonnet 5.5) are a
-# second group with its own two buckets: GEMINI_QUOTA_GROUP="Claude and GPT models"
-# probes it, prints THIRD-PARTY-* in place of GEMINI-*, and its backstop line is
-# "Third-party quota reached ... Resets in".
-#
-# Prints one line per bucket (`bucket=<id> remaining_fraction=<f> reset_time=<iso>
-# state=ok|empty`), then ONE verdict token, and exits:
-#   0  GEMINI-ADMIT                  every bucket has quota, or its window has reset
-#   1  GEMINI-EMPTY until=<iso>      a bucket is empty (or a recorded cap is live)
-#   2  GEMINI-UNKNOWN reason=<why>   agy missing, unreadable JSON, probe timed out
-# A caller that cannot tell must treat 2 like 1: refusing is the default.
-# `--record` is the one exception: a successful write prints GEMINI-EMPTY and
-# exits 0, which records a cap and is not an admission. It keeps the later of the
-# new and any live recorded deadline.
-#
-# A bucket is empty when remaining_fraction <= GEMINI_QUOTA_FLOOR (default 0.02)
-# AND its reset_time is in the future; an epoch reset means no window is running.
-#
-# Env: GEMINI_QUOTA_AGY (agy binary, default agy), GEMINI_QUOTA_TIMEOUT (seconds,
-# default 20), GEMINI_QUOTA_FLOOR, GEMINI_QUOTA_GROUP ("Gemini Models" default, or
-# "Claude and GPT models"), GEMINI_QUOTA_STATE_FILE (backstop; default
-# ~/.himmel/gemini-quota-empty-until; the Claude and GPT group appends
-# .third-party). Test seam: GEMINI_QUOTA_NOW (the clock, epoch seconds), honoured
-# only when GEMINI_QUOTA_TEST_MODE=1; without the marker the real clock is used.
 set -uo pipefail
 
 if [ "${GEMINI_QUOTA_TEST_MODE:-}" != 1 ]; then
