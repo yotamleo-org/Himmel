@@ -54,7 +54,8 @@
       "provider_slugs": { "openrouter": "anthropic/claude-fable-5.1" }
     },
     { "id": "gpt-6.2-sol",   "family": "gpt", "line": "gpt:sol",   "version": "6.2", "status": "current" },
-    { "id": "gpt-6.2-astra", "family": "gpt", "line": "gpt:astra", "version": "6.2", "status": "current" },
+    { "id": "gpt-6.3-astra", "family": "gpt", "line": "gpt:astra", "version": "6.3", "status": "current" },
+    { "id": "gpt-6.2-astra", "family": "gpt", "line": "gpt:astra", "version": "6.2", "status": "selectable" },
     { "id": "gpt-6.1-sol",   "family": "gpt", "line": "gpt:sol",   "version": "6.1", "status": "selectable" },
     { "id": "gpt-6.1-terra", "family": "gpt", "line": "gpt:terra", "version": "6.1", "status": "current" },
     { "id": "gpt-6-sol",     "family": "gpt", "line": "gpt:sol",   "version": "6",   "status": "selectable" },
