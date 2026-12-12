@@ -136,7 +136,10 @@ commands:
                           path (default: here). Stage 1 static + OSV by default;
                           --stage2 adds the AI review via an API key only.
                           exit 0 clean, 1 findings, 2 not scanned, 4 blocked
-  status                  read-only severity diff of installed vs desired items;
+  t3-compact vacuum       Linux: compact the T3 database through T3's own offline
+                          doctor, after a holder probe and a cold backup
+                          (plan and apply wait on upstream T3)
+  status                 read-only severity diff of installed vs desired items;
                           run from the adopted project's root for project scope,
                           or from the himmel checkout for user scope
   projects [--json] [--guard]
@@ -5726,6 +5729,9 @@ async function main() {
   }
   if (argv[0] === 'skill-scan') {
     return require('./lib/skill-scan.js').runSkillScan(argv.slice(1), { repoRoot: repoRoot() });
+  }
+  if (argv[0] === 't3-compact') {
+    return require('./lib/t3-compact.js').run(argv.slice(1));
   }
   const args = parseArgs(argv);
   if (typeof process.exitCode === 'number') return undefined;
