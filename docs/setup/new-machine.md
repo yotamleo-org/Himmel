@@ -758,8 +758,11 @@ unit-installed + enabled + linger, each with its own `degraded` reason (a
 unit that installs but whose linger step fails is reported as a partial
 install with the remediation named, never auto-rolled-back; without
 `loginctl enable-linger`, the systemd user unit only runs while that user is
-logged in and stops at logout). On macOS it always reports `degraded`, naming
-launchd as Stage 2; an unverified persistence state is never reported as
+logged in and stops at logout). On macOS it checks the LaunchAgent
+(`com.himmel.telegram-bridge`): a missing plist, a plist launchd has not
+loaded, or a `launchctl` that cannot answer each report `degraded` with the
+reason and the fix (`himmelctl bridge enable`); an installed and loaded agent
+reports `present`. An unverified persistence state is never reported as
 healthy. When `bridge.enabled` is not `true` in `~/.himmel/config.json`,
 `bridge-persistence` and `bridge-health` report a clean absence (`n/a`), not a
 failure: opting out is not a fault.

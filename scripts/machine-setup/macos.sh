@@ -27,6 +27,7 @@ fail_nonfatal() {
 
 # shellcheck source=installer-pins.sh
 . "$HIMMEL_PATH/scripts/machine-setup/installer-pins.sh"
+shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 version_ge() {
   local IFS=. i a b
   local -a have want
@@ -124,7 +125,12 @@ step "Register auto-arm-on-cap PreToolUse hook"
   else
     REG_ARGS=("$SETTINGS" "bash \"$ARM_HOOK\"")
     [ "${MACOS_ASSUME_YES:-0}" = "1" ] && REG_ARGS+=("--assume-yes")
-    bash "$HIMMEL_PATH/scripts/lib/register-auto-arm-hook.sh" "${REG_ARGS[@]}"
+    if [ "${MACOS_ASSUME_YES:-0}" != "1" ] && [ ! -t 0 ]; then
+      echo "  skipped: no terminal on stdin to confirm, so the hook is not registered unasked."
+      echo "  Register it later: MACOS_ASSUME_YES=1 bash \"$HIMMEL_PATH/scripts/machine-setup/macos.sh\" (or run it from a terminal)."
+    else
+      bash "$HIMMEL_PATH/scripts/lib/register-auto-arm-hook.sh" "${REG_ARGS[@]}"
+    fi
   fi
 } || fail_nonfatal "register auto-arm hook"
 
@@ -158,7 +164,12 @@ step "Seed operator leak denylist (private tooling — skipped if absent)"
 
 step "Hand off to the himmelctl install wizard (cadences, plugins, hooks)"
 {
-  HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" --default-scope user
+  if [ ! -t 0 ] && [ "${HIMMELCTL_INTERACTIVE:-}" != "1" ]; then
+    echo "  skipped: no terminal on stdin, and the wizard needs one (or --from-profile)."
+    printf '  Run it later from a terminal: HIMMELCTL_REPO_ROOT=%s bash %s --default-scope user\n' "$(shq "$HIMMEL_PATH")" "$(shq "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh")"
+  else
+    HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" --default-scope user
+  fi
 } || fail_nonfatal "himmelctl install wizard hand-off"
 
 echo ""
