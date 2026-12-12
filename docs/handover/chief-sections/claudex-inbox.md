@@ -2,13 +2,14 @@
 
 Read on demand from [`../running-a-chief.md`](../running-a-chief.md): read when a worker runs on a file-inbox lane (openrouter, deepseek). Moved verbatim from the runbook; links rewritten for this directory.
 
-## File-inbox workers: the inbox is the only channel
+## File-inbox workers: the inbox replaces SendMessage
 
 An openrouter or deepseek worker (`headed-arm-worker.sh --lane`) runs under
 `~/.claude-openrouter` or `~/.claude-deepseek`, which keeps it out of the session registry `ListAgents`
 reads on both ends, so `SendMessage` reaches it in neither direction, even
-though its socket is alive. The only channel either way is the file inbox
-(`inbox-send.sh`): chief → worker is `inbox-send.sh <worker-session>
+though its socket is alive. The file inbox (`inbox-send.sh`) replaces it either
+way, and a worker with `HIMMEL_BUS_NAME` set also sends `JUDGE-REQUEST` over
+himmel-bus ([`judge-request.md`](../worker-sections/judge-request.md)): chief → worker is `inbox-send.sh <worker-session>
 --file <path>`, delivered as `PostToolUse`/`SessionStart` additionalContext on
 the worker's next tool call; worker → chief is the same script addressed to the
 chief's own session name. `AskUserQuestion` reaches nobody on a file-inbox worker

@@ -195,7 +195,8 @@ trust-reviewed GO.
 enters the final CI run, after the local `/pr-check` round is clean. Dispatch
 the trust or docs judge on that head then, in parallel with CI, rather than at
 `READY`; `READY <pr> <head> GREEN` follows CI green. For a Codex-lane worker
-(a `codex/*` branch) also dispatch the lane judge: a Claude
+(a `codex/*` branch, or a worker launch record with `lane=codex`) also dispatch
+the lane judge: a Claude
 validating session that reviews the head with the lane rubric R1-R4
 (`docs/internals/validation-gates.md` §2) and records it with
 `write-verdict.sh lane-pr<n> GO|NO-GO <head> --lane --pr <n> …`, apart from the
