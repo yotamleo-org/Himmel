@@ -1,10 +1,10 @@
-BEFORE (530dd71cf6)
+BEFORE (6cae135b55)
   five merges at +0..+40 s; first run 620 s after the last merge; qmd runs=1 graph runs=1
   state files: graph.sha qmd.sha
   path list handed to the run: none
   OK   before: slower than 3 minutes (the gap this ticket closes)
 
-AFTER (530dd71cf6)
+AFTER (82cbf5e379)
   five merges at +0..+40 s; first run 140 s after the last merge
   OK   one coalesced qmd run (1)
   OK   one coalesced graph run (1)
@@ -17,7 +17,11 @@ AFTER (530dd71cf6)
     A	docs/m1020.md
     A	docs/m1030.md
     A	docs/m1040.md
-  OK   five added paths, nothing else (5)
+  OK   exactly the five added paths (A	docs/m1000.md
+A	docs/m1010.md
+A	docs/m1020.md
+A	docs/m1030.md
+A	docs/m1040.md)
   state dir:
     qmd_head_sha       0f63d4e960942b92a2bf89338b31339bb49ac320
     graphify_head_sha  0f63d4e960942b92a2bf89338b31339bb49ac320

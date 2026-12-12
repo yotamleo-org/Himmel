@@ -990,7 +990,9 @@ row_flock_held_skips() {
     local holder=$!
     echo "$holder" >> "$TMP_ROOT/bg.pids"
     sleep 1
+    printf 'A\told.md\n' > "$C/state/graph.paths"
     NOW=$((BASE+1000)); tick both
+    assert_eq "flock_held_skips: the previous path list is left alone" "A	old.md" "$(cat "$C/state/graph.paths")"
     assert_eq "flock_held_skips: graph did not run under a held flock" 0 "$(ncalls ast)"
     assert_eq "flock_held_skips: graphify_head_sha holds" "$W0" "$(sha_of graph)"
     assert_eq "flock_held_skips: qmd is unaffected" "$(head_sha)" "$(sha_of qmd)"

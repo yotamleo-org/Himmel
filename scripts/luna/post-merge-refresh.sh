@@ -402,22 +402,25 @@ pmr_half_step() {
     if [ "$(st_get "$wm")" != "$w" ]; then log "$half hold=raced"; return 0; fi
     if wait_gate_holds "$half" "$now"; then return 0; fi
 
-    if [ "$force" = 0 ]; then
-        git -C "$PMR_PRIMARY" -c core.quotepath=off diff --name-status --no-renames "$w..$main" > "$PMR_STATE/$pfx.paths.tmp.$$" \
-            && mv -f "$PMR_STATE/$pfx.paths.tmp.$$" "$PMR_STATE/$pfx.paths"
-        paths_n=$(wc -l < "$PMR_STATE/$pfx.paths" 2>/dev/null | tr -d ' ')
-        export PMR_CHANGED_PATHS="$PMR_STATE/$pfx.paths"
-        log "$half changed paths=$paths_n list=$PMR_CHANGED_PATHS"
-    else
-        rm -f "$PMR_STATE/$pfx.paths"
-        unset PMR_CHANGED_PATHS
-    fi
     if command -v flock >/dev/null 2>&1; then
         exec 8>"$PMR_STATE/$pfx.flock"
         if ! flock -n 8; then # prim-ok: probes a per-half lock held for the whole run; with_lock cannot hold it across the half
             exec 8>&-
             pmr_skip "$half" live-lock
             return 0
+        fi
+    fi
+    rm -f "$PMR_STATE/$pfx.paths"
+    unset PMR_CHANGED_PATHS
+    if [ "$force" = 0 ]; then
+        if git -C "$PMR_PRIMARY" -c core.quotepath=off diff --name-status --no-renames "$w..$main" > "$PMR_STATE/$pfx.paths.tmp.$$" \
+            && mv -f "$PMR_STATE/$pfx.paths.tmp.$$" "$PMR_STATE/$pfx.paths"; then
+            paths_n=$(wc -l < "$PMR_STATE/$pfx.paths" | tr -d ' ')
+            export PMR_CHANGED_PATHS="$PMR_STATE/$pfx.paths"
+            log "$half changed paths=$paths_n list=$PMR_CHANGED_PATHS"
+        else
+            rm -f "$PMR_STATE/$pfx.paths.tmp.$$"
+            log "$half changed-path list unavailable; running whole"
         fi
     fi
     pmr_cap_init

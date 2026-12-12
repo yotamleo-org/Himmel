@@ -82,7 +82,7 @@ burst() {
 
 printf 'BEFORE (%s)\n' "$(git -C "$REPO" rev-parse --short "$BEFORE_REF")"
 mkdir -p "$WORK/b/scripts/luna" "$WORK/b/scripts/lib"
-git -C "$REPO" show "$BEFORE_REF:scripts/luna/post-merge-refresh.sh" > "$WORK/b/scripts/luna/post-merge-refresh.sh"
+git -C "$REPO" show "$BEFORE_REF:scripts/luna/post-merge-refresh.sh" > "$WORK/b/scripts/luna/post-merge-refresh.sh" || { echo "demo: no runner at $BEFORE_REF" >&2; exit 2; }
 for f in "$REPO"/scripts/lib/*.sh "$REPO"/scripts/lib/*.py; do [ -e "$f" ] && cp "$f" "$WORK/b/scripts/lib/"; done
 new_case before
 burst "$WORK/b/scripts/luna/post-merge-refresh.sh" qmd.sha graph.sha
@@ -108,7 +108,7 @@ check "qmd_head_sha == main" "$MAIN" "$(cat "$C/state/qmd_head_sha")"
 check "graphify_head_sha == main" "$MAIN" "$(cat "$C/state/graphify_head_sha")"
 printf '  changed paths handed to the qmd run (git diff --name-status):\n'
 sed 's/^/    /' "$C/qmd.handed"
-check "five added paths, nothing else" 5 "$(grep -c '^A	docs/m' "$C/qmd.handed")"
+check "exactly the five added paths" "$(printf 'A\tdocs/m%s.md\n' 1000 1010 1020 1030 1040)" "$(cat "$C/qmd.handed")"
 printf '  state dir:\n'
 for f in qmd_head_sha graphify_head_sha qmd.paths graph.paths; do printf '    %-18s %s\n' "$f" "$(head -1 "$C/state/$f" 2>/dev/null | cut -c1-40)"; done
 
@@ -128,6 +128,7 @@ check "graph.fails counts one" 1 "$(cat "$C/state/graph.fails" 2>/dev/null || ec
 
 printf '\nRED CONTROL (mutant advances the watermark whatever the exit code)\n'
 MUTANT="$REPO/scripts/luna/.pmr-mutant.$$.sh"
+trap 'rm -rf "$WORK" "$MUTANT"' EXIT
 # shellcheck disable=SC2016
 sed 's/^    if \[ "\$rc" = 0 \]; then$/    if true; then/' "$AFTER_SCRIPT" > "$MUTANT"
 fail_case "$MUTANT" red
