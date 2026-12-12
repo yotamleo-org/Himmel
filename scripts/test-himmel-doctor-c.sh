@@ -3059,7 +3059,6 @@ rm -rf "$c104r_t"
 
 c107_t="$(mktemp -d "$SUITE_HOME/c107.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c107_t/home"
-printf 'codex_design_profile\toff\tfeature\t2099-01-01\tfixture row\n' > "$c107_t/flags.tsv"
 cat > "$c107_t/codex" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$C107_ARGV"
@@ -3075,36 +3074,33 @@ STUB
 chmod +x "$c107_t/codex"
 c107_run() {
     : > "$c107_t/argv"
-    C107_ARGV="$c107_t/argv" HIMMEL_DOCTOR_CODEX_PROFILES="$c107_t/codex" HIMMEL_FLAGS_TSV="${C107_TSV-$c107_t/flags.tsv}" HOME="$c107_t/home" \
+    C107_ARGV="$c107_t/argv" HIMMEL_DOCTOR_CODEX_PROFILES="$c107_t/codex" HIMMEL_CODEX_PROFILE_ROOT="$c107_t/pr" HOME="$c107_t/home" \
         bash "$DOC" --no-color --only C107 --root "$REPO_ROOT" 2>&1
 }
 
-echo "== C107 E-NOFLAG: the flag is not registered -> quiet, the helper is never run =="
-printf 'some_other_flag\ton\tfeature\t2099-01-01\tfixture row\n' > "$c107_t/noflag.tsv"
-out="$(C107_TSV="$c107_t/noflag.tsv" HIMMEL_FLAG_CODEX_DESIGN_PROFILE=1 c107_run)"
-if ! grepq "$out" 'C107' && [ ! -s "$c107_t/argv" ]; then pass "E-NOFLAG -> no C107 row, helper not run"; else fail "E-NOFLAG -> $(printf '%s' "$out" | grep -A1 C107)"; fi
-
-echo "== C107 E-OFF: the flag is off -> quiet, the helper is never run =="
+echo "== C107 E-NOROOT: no profile root on this station -> quiet, the helper is never run =="
 out="$(C107_CHECK_RC=1 C107_CHECK_OUT='NOT OK codex_design; skill a1 missing' c107_run)"
-if ! grepq "$out" 'C107' && [ ! -s "$c107_t/argv" ]; then pass "E-OFF -> no C107 row, helper not run"; else fail "E-OFF -> $(printf '%s' "$out" | grep -A1 C107)"; fi
+if ! grepq "$out" 'C107' && [ ! -s "$c107_t/argv" ]; then pass "E-NOROOT -> no C107 row, helper not run"; else fail "E-NOROOT -> $(printf '%s' "$out" | grep -A1 C107)"; fi
 
-echo "== C107 E-OK: the flag on, --check rc 0 -> OK =="
-out="$(HIMMEL_FLAG_CODEX_DESIGN_PROFILE=1 C107_CHECK_RC=0 C107_CHECK_OUT='OK codex_design' c107_run)"
+echo "== C107 E-NOHOME: the root exists but the profile home does not -> quiet, no --check =="
+mkdir -p "$c107_t/pr"
+out="$(C107_CHECK_RC=1 C107_CHECK_OUT='NOT OK codex_design; home missing' c107_run)"
+if ! grepq "$out" 'C107' && ! grep -q -- '--check' "$c107_t/argv"; then pass "E-NOHOME -> no C107 row, no --check"; else fail "E-NOHOME -> $(printf '%s' "$out" | grep -A1 C107)"; fi
+
+echo "== C107 E-OK: the profile home exists, --check rc 0 -> OK =="
+mkdir -p "$c107_t/pr/design"
+out="$(C107_CHECK_RC=0 C107_CHECK_OUT='OK codex_design' c107_run)"
 if grepq "$out" -F 'OK   C107-codex-profiles: codex_design: profile home current' && ! grepq "$out" -E '(WARN|INFO) C107'; then pass "E-OK -> OK row"; else fail "E-OK -> $(printf '%s' "$out" | grep -A1 C107)"; fi
 if ! grep -q -v -x -E -e '--list' -e '--check --profile [A-Za-z0-9._-]+' "$c107_t/argv"; then pass "E-OK only --list and --check ran"; else fail "E-OK argv=$(tr '\n' '|' < "$c107_t/argv")"; fi
 
-echo "== C107 E-STALE: the flag on, --check rc 1 -> WARN with the --apply fix =="
-out="$(HIMMEL_FLAG_CODEX_DESIGN_PROFILE=1 C107_CHECK_RC=1 C107_CHECK_OUT='NOT OK codex_design; skill a1 differs from what apply would write' c107_run)"
+echo "== C107 E-STALE: the profile home exists, --check rc 1 -> WARN with the --apply fix =="
+out="$(C107_CHECK_RC=1 C107_CHECK_OUT='NOT OK codex_design; skill a1 differs from what apply would write' c107_run)"
 if grepq "$out" -F 'WARN C107-codex-profiles: NOT OK codex_design; skill a1 differs' && grepq "$out" -F 'codex-profiles.sh --apply --profile design'; then pass "E-STALE -> WARN"; else fail "E-STALE -> $(printf '%s' "$out" | grep -A1 C107)"; fi
 
-echo "== C107 E-NOTSET: the flag on, home missing -> INFO =="
-out="$(HIMMEL_FLAG_CODEX_DESIGN_PROFILE=1 C107_CHECK_RC=1 C107_CHECK_OUT='NOT OK codex_design; home missing' c107_run)"
-if grepq "$out" -F 'INFO C107-codex-profiles: codex_design: not set up on this station' && ! grepq "$out" 'WARN C107'; then pass "E-NOTSET -> INFO"; else fail "E-NOTSET -> $(printf '%s' "$out" | grep -A1 C107)"; fi
-
 echo "== C107 E-LISTFAIL / E-OTHER: --list fails, or --check ends in another rc -> one WARN =="
-out="$(HIMMEL_FLAG_CODEX_DESIGN_PROFILE=1 C107_LIST_RC=2 C107_LIST_OUT='' c107_run)"
+out="$(C107_LIST_RC=2 C107_LIST_OUT='' c107_run)"
 if [ "$(printf '%s\n' "$out" | grep -c 'WARN C107-codex-profiles')" = 1 ] && grepq "$out" -F 'rc=2' && ! grep -q -- '--check' "$c107_t/argv"; then pass "E-LISTFAIL -> one WARN, no --check"; else fail "E-LISTFAIL -> $(printf '%s' "$out" | grep -A1 C107)"; fi
-out="$(HIMMEL_FLAG_CODEX_DESIGN_PROFILE=1 C107_CHECK_RC=96 C107_CHECK_ERR='codex-profiles.sh: seam(s) differ - refusing' c107_run)"
+out="$(C107_CHECK_RC=96 C107_CHECK_ERR='codex-profiles.sh: seam(s) differ - refusing' c107_run)"
 if grepq "$out" 'WARN C107-codex-profiles' && grepq "$out" -F 'rc=96' && grepq "$out" -F 'seam(s) differ' && ! grepq "$out" 'OK   C107'; then pass "E-OTHER -> WARN with rc and stderr"; else fail "E-OTHER -> $(printf '%s' "$out" | grep -A1 C107)"; fi
 rm -rf "$c107_t"
 

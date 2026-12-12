@@ -126,9 +126,10 @@ remove it from T3's settings and run `provider-instances.sh --apply` again. Add 
 
 ## Doctor
 
-`himmel-doctor` check `C107-codex-profiles` runs `--list` and `--check --profile <p>`. It prints
-nothing while the `codex_design_profile` flag is absent or off (the flag and the himmel-update step
-that reads it come in a follow-up). Flag on: `OK` when current, `INFO` when the home is missing, `WARN` otherwise.
+`himmel-doctor` check `C107-codex-profiles` runs `--list` and, for each profile whose home exists under
+the profile root, `--check --profile <p>`. It prints nothing when the root or the profile home is absent.
+A home that exists gets `OK` when current and `WARN` otherwise. It reads no flag: the flag
+and the himmel-update step that reads it come in a follow-up, which gates this row on the flag then.
 
 ## Not covered
 

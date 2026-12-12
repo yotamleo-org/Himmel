@@ -5417,29 +5417,22 @@ check_c104_agy_profiles() {
 
 check_c107_codex_profiles() {
     local prog="${HIMMEL_DOCTOR_CODEX_PROFILES:-$REPO_ROOT/scripts/codex/codex-profiles.sh}"
-    local names rc p out first reason
+    local root="${HIMMEL_CODEX_PROFILE_ROOT:-$HOME/.himmel/codex-profiles}"
+    local names rc p out first
     [ -f "$prog" ] || return 0
-    # shellcheck source=lib/flags.sh
-    . "$SELF_DIR/lib/flags.sh" 2>/dev/null || return 0
-    himmel_flag codex_design_profile >/dev/null 2>&1 || return 0
+    [ -d "$root" ] || return 0
     names="$(bash "$prog" --list 2>&1)"; rc=$?
     if [ "$rc" -ne 0 ]; then
         emit WARN C107-codex-profiles "codex-profiles.sh --list failed rc=$rc: ${names%%$'\n'*}" "run it to see why: bash $prog --list"
         return 0
     fi
     for p in $names; do
+        [ -d "$root/$p" ] || continue
         out="$(bash "$prog" --check --profile "$p" 2>&1)"; rc=$?
         first="${out%%$'\n'*}"
         case "$rc" in
             0) emit OK C107-codex-profiles "codex_$p: profile home current" ;;
-            1)
-                reason="${first#"NOT OK codex_$p; "}"
-                if [ "$reason" != "$first" ] && [ "${reason%%;*}" = "home missing" ]; then
-                    emit INFO C107-codex-profiles "codex_$p: not set up on this station" "bash scripts/codex/codex-profiles.sh --apply --profile $p, then scripts/t3/provider-instances.sh, if you use Codex design threads"
-                else
-                    emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply --profile $p (operator) or /himmel-ops:himmel-update"
-                fi
-                ;;
+            1) emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply --profile $p (operator) or /himmel-ops:himmel-update" ;;
             *) emit WARN C107-codex-profiles "codex_$p: --check exited rc=$rc: $first" "run: bash $prog --check --profile $p" ;;
         esac
     done

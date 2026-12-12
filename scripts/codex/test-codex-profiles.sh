@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: a Codex profile home that carries the wrong skills, a login, or a link outside the base home would pass --check unnoticed.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd -P)"
