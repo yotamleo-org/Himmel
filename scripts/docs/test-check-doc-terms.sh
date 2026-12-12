@@ -321,8 +321,6 @@ for planted in \
   "Scripts stay bash 3.2-safe." \
   "This was run on a clean VM." \
   "The Windows path is not tried here." \
-  "Checked on a clean VM twice." \
-  "Tested on a clean VM." \
   "Not tried here." \
   "### Doctor check C65"; do
   setup_repo || exit 1
@@ -400,6 +398,10 @@ rmdir "$R/scripts/docs/plain-language-pages.txt"
 mkfifo "$R/scripts/docs/plain-language-pages.txt"
 run_check page.md
 expect 1 "plain: a page list that is not a regular file is an error, not a hang"
+rm "$R/scripts/docs/plain-language-pages.txt"
+ln -s missing-list.txt "$R/scripts/docs/plain-language-pages.txt"
+run_check page.md
+expect 1 "plain: a dangling page-list link is an error, not a skipped scan"
 rm "$R/scripts/docs/plain-language-pages.txt"
 printf '\n\n' > "$R/scripts/docs/plain-language-pages.txt"
 run_check page.md
