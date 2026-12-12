@@ -121,10 +121,44 @@ cj MEMBER "Evidence\\n$MAN\\n$MARK\\ntrailing text"
 match
 want 1 "$FAILM" "(j) text after the marker fails"
 
-decide $'Evidence: none \xe2\x80\x94 macOS-only keychain path\n' scripts/x/y.sh
-want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) a valid opt-out is not required"
-decide $'## Proof\nEvidence: none - a browser-only change here\n' scripts/x/y.sh
+decide $'Evidence: none (scope: scripts/x/**) \xe2\x80\x94 macOS-only keychain path\n' scripts/x/y.sh
+want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) a valid scoped opt-out is not required"
+decide $'## Proof\nEvidence: none (scope: scripts/x/y.sh) - a browser-only change here\n' scripts/x/y.sh
 want 0 'evidence: not required (opt-out: a browser-only change here)' "(k) an ASCII hyphen separator is accepted"
+
+UNIT=$'Evidence: none (scope: scripts/x/**) - unit tests are full proof of this change\n'
+decide "$UNIT" scripts/x/y.sh
+want_has 2 "rests on test coverage alone" "(s) a unit-tests-only opt-out for a behaviour path exits 2"
+decide $'Evidence: none (scope: scripts/x/**) - the suites are green and cover it\n' scripts/x/y.sh
+want_has 2 "rests on test coverage alone" "(s) a suites-green opt-out exits 2"
+decide $'Evidence: none - unit tests are enough here\n' scripts/x/y.sh
+want_has 2 "rests on test coverage alone" "(s) an unscoped unit-tests-only opt-out exits 2"
+decide "$UNIT" docs/x.md scripts/x/test-y.sh
+want 0 'evidence: not required (opt-out: unit tests are full proof of this change)' "(s) a docs and test only PR is not held by the reason"
+decide $'Evidence: none (scope: scripts/x/**) - needs live paid API credentials; unit suites cover the rest\n' scripts/x/y.sh
+want 0 'evidence: not required (opt-out: needs live paid API credentials; unit suites cover the rest)' "(s) a named sandbox limit rescues a reason that also cites suites"
+
+decide $'Evidence: none (scope: scripts/x/**, scripts/y/z.sh) - nested bwrap namespaces\n' scripts/x/a/b.sh scripts/y/z.sh
+want 0 'evidence: not required (opt-out: nested bwrap namespaces)' "(t) every runtime path inside the scope is not required"
+decide $'Evidence: none (scope: scripts/x/) - nested bwrap namespaces\n' scripts/x/a/b.sh docs/x.md scripts/x/test-y.sh
+want 0 'evidence: not required (opt-out: nested bwrap namespaces)' "(t) a directory scope covers its subtree and docs/test paths need no scope"
+decide $'Evidence: none (scope: scripts/x/*.sh) - nested bwrap namespaces\n' scripts/x/a/b.sh
+want 0 'evidence: required (opt-out scope scripts/x/*.sh does not cover scripts/x/a/b.sh)' "(t) a single star stops at a slash"
+decide $'Evidence: none (scope: scripts/verify/**) - nested bwrap namespaces\n' scripts/verify/t1.sh scripts/evidence/record.sh scripts/evidence/opened-trace.py
+want 0 'evidence: required (opt-out scope scripts/verify/** does not cover scripts/evidence/record.sh, scripts/evidence/opened-trace.py)' "(t) a later slice outside the scope needs evidence"
+decide $'Evidence: none (scope: scripts/x/**) - nested bwrap namespaces\n' scripts/x/a.sh scripts/b/1.sh scripts/b/2.sh scripts/b/3.sh scripts/b/4.sh
+want 0 'evidence: required (opt-out scope scripts/x/** does not cover scripts/b/1.sh, scripts/b/2.sh, scripts/b/3.sh, +1 more)' "(t) the refusal names three paths and counts the rest"
+decide $'Evidence: none (scope: scripts/x/**) - nested bwrap namespaces\n' scripts/x/a.sh scripts/y/ab.sh
+want_has 0 'does not cover scripts/y/ab.sh' "(t) an outside path beside an inside one is caught"
+decide $'Evidence: none - nested bwrap namespaces for the evidence recorder\n' scripts/x/y.sh
+want 0 'evidence: required (opt-out names no scope; write: Evidence: none (scope: <path glob>[, ...]) - <reason>)' "(u) a legacy unscoped opt-out no longer exempts a behaviour path"
+decide $'Evidence: none - nested bwrap namespaces for the evidence recorder\n' docs/x.md
+want 0 'evidence: not required (opt-out: nested bwrap namespaces for the evidence recorder)' "(u) a legacy unscoped opt-out still passes a docs-only PR"
+for BAD in '**' '*' '**/*' '/etc/**' '../x/**' 'a b' ''; do
+    decide "Evidence: none (scope: $BAD) - nested bwrap namespaces
+" scripts/x/y.sh
+    want_has 2 "scope needs comma-separated relative path globs" "(v) scope '$BAD' is refused"
+done
 
 decide $'Evidence: none\n' scripts/x/y.sh
 want_has 2 "" "(l) Evidence: none with no reason exits 2"

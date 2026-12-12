@@ -1427,8 +1427,8 @@ EV25_COMMENTS="$tmp/ev25-comments.json"
 EV25_NEXT="$tmp/bin/gh"
 mkdir -p "$EV25_MIR" "$tmp/ev25bin"
 printf '## Proof\n\nRun the suite and read the output.\n' > "$EV25_MIR/$KP-100.md"
-printf '## Proof\n\nEvidence: none — macOS-only keychain path\n' > "$EV25_MIR/$KP-101.md"
-printf '## Proof\n\nEvidence: none — macOS-only keychain path\nEvidence: before-after\n' > "$EV25_MIR/$KP-103.md"
+printf '## Proof\n\nEvidence: none (scope: scripts/x/**) — macOS-only keychain path\n' > "$EV25_MIR/$KP-101.md"
+printf '## Proof\n\nEvidence: none (scope: scripts/x/**) — macOS-only keychain path\nEvidence: before-after\n' > "$EV25_MIR/$KP-103.md"
 cat > "$tmp/ev25bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -1514,6 +1514,19 @@ check "25 (l): with a trusted marker it passes" "$ev25_line" "[PASS] 25. evidenc
 STUB_PR_TITLE="feat(x): [$KP-101] [$KP-199] thing" ev25
 check "25 (l): the second key's missing mirror FAILs" "$ev25_line" "[FAIL] 25. evidence: unread ($KP-199 jira mirror)"
 check "25 (l): and no comment read" "$(ev25_reads)" "0"
+
+printf '## Proof\n\nEvidence: none — macOS-only keychain path\n' > "$EV25_MIR/$KP-105.md"
+printf '## Proof\n\nEvidence: none (scope: scripts/x/**) — unit tests are full proof\n' > "$EV25_MIR/$KP-106.md"
+printf '## Proof\n\nEvidence: none (scope: scripts/other/**) — macOS-only keychain path\n' > "$EV25_MIR/$KP-107.md"
+printf '[]\n' > "$EV25_COMMENTS"
+STUB_PR_TITLE="feat(x): [$KP-105] thing" ev25
+check "25 (m): an unscoped legacy opt-out needs evidence and says why" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted before/after evidence for head ${SHA:0:12}; $KP-105 (opt-out names no scope; write: Evidence: none (scope: <path glob>[, ...]) - <reason>)"
+STUB_PR_TITLE="feat(x): [$KP-106] thing" ev25
+check "25 (n): a unit-tests-only reason FAILs" "$ev25_line" "[FAIL] 25. evidence: unreadable input ($KP-106: Evidence: none reason rests on test coverage alone; name the sandbox limit (network, credentials, VM, macOS, nested namespaces) that stops a Before/After recording)"
+STUB_PR_TITLE="feat(x): [$KP-107] thing" ev25
+check "25 (o): a runtime path outside the scope needs evidence" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted before/after evidence for head ${SHA:0:12}; $KP-107 (opt-out scope scripts/other/** does not cover scripts/x/run.sh)"
+STUB_FILES="docs/x.md" STUB_PR_TITLE="feat(x): [$KP-105] thing" ev25
+check "25 (p): a docs-only PR on a legacy opt-out ticket still passes" "$ev25_line" "[PASS] 25. evidence: not required (opt-out: macOS-only keychain path)"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

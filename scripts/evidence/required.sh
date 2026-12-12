@@ -33,19 +33,43 @@ const exempt = (p) => {
     return [...TESTS, ...CHORE].some((r) => r.test(p));
 };
 
+// A reason that rests on test coverage alone proves no behaviour; it needs a named sandbox limit as well.
+const TESTISH = /\b(unit[- ]?tests?|tests?|test suites?|suites?|coverage|green|specs?)\b/i;
+const LIMIT = /\b(network|internet|credentials?|api[- ]keys?|paid|live[- ](paid[- ])?api|vms?|virtual machines?|macos|tart|nested|bwrap|namespaces?|sandbox|browser|tui|desktop|operator.?s? home|real home|hardware|gpu|systemd|sudo|docker|keychain|docs-only|comment-only)\b/i;
+const BROAD = /^(\*+|\*\*\/\*+|\.\/\*+)$/;
+const SPECIAL = /[\\^.+(){}|[\]$]/g;
+const globRe = (g) => {
+    const dir = g.endsWith('/');
+    const base = dir ? g.slice(0, -1) : g;
+    const body = base.replace(SPECIAL, '\\$&').replace(/\*\*/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\u0000/g, '.*');
+    return new RegExp('^' + body + (dir ? '/.*' : '') + '$');
+};
+
 if (verb === 'decide') {
     const o = flags(['--proof', '--changed']);
     const proof = lines(read(o['--proof']));
-    const none = proof.filter((l) => /^Evidence:[ \t]+none([ \t]|$)/.test(l));
+    const none = proof.filter((l) => /^Evidence:[ \t]+none([ \t(]|$)/.test(l));
     const beforeAfter = proof.some((l) => /^Evidence:[ \t]+before-after([ \t]|$)/.test(l));
     if (beforeAfter && none.length > 0) die('conflicting Evidence lines');
+    const changed = lines(read(o['--changed'])).filter((l) => l.trim() !== '');
     if (none.length > 0) {
-        const m = /^Evidence:[ \t]+none[ \t]+(—|--|-)[ \t]+(.{10,})$/u.exec(none[0]);
-        if (!m || m[2].trim().length < 10) die('Evidence: none needs a reason of 10 or more characters');
-        out(`evidence: not required (opt-out: ${m[2]})`, 0);
+        const m = /^Evidence:[ \t]+none(?:[ \t]+\(scope:([^)]*)\))?[ \t]+(—|--|-)[ \t]+(.{10,})$/u.exec(none[0]);
+        if (!m || m[3].trim().length < 10) die('Evidence: none needs a reason of 10 or more characters, written as: Evidence: none (scope: <path glob>[, ...]) - <reason>');
+        const reason = m[3];
+        const scope = m[1] === undefined ? null : m[1].split(',').map((g) => g.trim());
+        if (scope && scope.some((g) => g === '' || /\s/.test(g) || g.startsWith('/') || g.split('/').includes('..') || BROAD.test(g))) die('Evidence: none scope needs comma-separated relative path globs with no spaces that do not cover every path');
+        if (changed.length === 0) die('--changed lists no paths');
+        const runtime = changed.filter((p) => !exempt(p));
+        if (runtime.length === 0) out('evidence: not required (opt-out: ' + reason + ')', 0);
+        if (TESTISH.test(reason) && !LIMIT.test(reason)) die('Evidence: none reason rests on test coverage alone; name the sandbox limit (network, credentials, VM, macOS, nested namespaces) that stops a Before/After recording');
+        if (scope === null) out('evidence: required (opt-out names no scope; write: Evidence: none (scope: <path glob>[, ...]) - <reason>)', 0);
+        const res = scope.map(globRe);
+        const outside = runtime.filter((p) => !res.some((r) => r.test(p)));
+        const shown = outside.slice(0, 3).join(', ') + (outside.length > 3 ? ', +' + (outside.length - 3) + ' more' : '');
+        if (outside.length > 0) out('evidence: required (opt-out scope ' + scope.join(', ') + ' does not cover ' + shown + ')', 0);
+        out('evidence: not required (opt-out: ' + reason + ')', 0);
     }
     if (beforeAfter) out('evidence: required', 0);
-    const changed = lines(read(o['--changed'])).filter((l) => l.trim() !== '');
     if (changed.length === 0) die('--changed lists no paths');
     if (changed.every(exempt)) out('evidence: not required (exempt: docs/test/chore only)', 0);
     out('evidence: required', 0);

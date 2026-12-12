@@ -81,7 +81,11 @@ The host is the public repository `yotamleo-org/himmel-evidence`, one prerelease
 `required.sh decide` reads the ticket's Proof section and the changed paths and applies these rules in order:
 
 1. An `Evidence: before-after` line together with an `Evidence: none` line is an error.
-2. `Evidence: none - <reason>` with a reason of 10 or more characters opts out. The chief judges the reason at GO.
+2. `Evidence: none (scope: <path glob>[, <path glob>...]) - <reason>` opts out, for the changed runtime paths inside the scope only. The reason is 10 or more characters and the chief judges it at GO. The rules below apply when a PR changes at least one runtime path, meaning a path that is not docs, tests or chore:
+   - The reason must name a sandbox limit from "Not supported" below (network, credentials, a VM, macOS, nested namespaces, the operator's home, a browser or TUI). A reason that rests on test coverage alone ("unit tests are full proof", "suites are green") is an error, so check 25 FAILs.
+   - The scope names the paths the opt-out covers. `*` stays inside one path segment, `**` crosses segments, and a trailing `/` covers a directory's subtree. A scope that covers every path (`**`, `*`), an absolute path, or a `..` is an error.
+   - A runtime path outside the scope needs before/after evidence, and the refusal names up to three such paths. A later PR on the same ticket inherits the opt-out only for paths inside its scope.
+   - An opt-out with no scope (the legacy form `Evidence: none - <reason>`) covers no runtime path, so a PR that changes one needs evidence. A PR that changes only docs, tests or chore files is still not required. To keep an opt-out, add the scope to the ticket's Proof line.
 3. `Evidence: before-after` requires evidence.
 4. Otherwise a PR changing only docs, tests or chore files is exempt, and any other PR requires evidence.
 
@@ -90,7 +94,7 @@ The host is the public repository `yotamleo-org/himmel-evidence`, one prerelease
 ## Not supported
 
 - Browser pages and full-screen TUIs.
-- Drivers that need credentials, a network, a VM or tools under the operator's home. These use the `Evidence: none` opt-out.
+- Drivers that need credentials, a network, a VM or tools under the operator's home. These use the scoped `Evidence: none` opt-out.
 - macOS. Recording is Linux only.
 - Screen-grabbing a live desktop.
 
