@@ -44,6 +44,15 @@ test('a bogus models.gpt falls back to Astra and warns naming the key', () => {
   assert.equal(codexPick(dir), 'gpt-6.3-astra');
 });
 
+test('ROUTE: spec verifies persistent effort on Astra and never on Sol', () => {
+  const verify = (model) => JSON.parse(run([join(REPO, 'scripts/lanes/route.mjs'), 'verify', '--helper', '--route-line', 'ROUTE: spec', '--lane', 'codex-t3', '--model', model, '--effort', 'persistent'], configDir()).stdout);
+  assert.equal(verify('gpt-6.3-astra').ok, true);
+  assert.equal(verify('gpt-6.2-sol').ok, false);
+  const reg = loadRegistry();
+  const sol = resolveModel(reg, { lane: 'codex-t3', modelClass: 'deep', chain: 'impl', effort: 'persistent', model: 'gpt-6.2-sol', named: true });
+  assert.equal(sol.effort_sent, 'xhigh');
+});
+
 test('max is accepted on Astra and never sent to Sol', () => {
   const reg = loadRegistry();
   const at = (model, modelClass) => resolveModel(reg, { lane: 'codex-t3', modelClass, chain: 'impl', effort: 'max', model, named: true });

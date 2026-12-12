@@ -39,7 +39,7 @@ export function aliasOfModel(table, model) {
 
 const NATIVE_ENTRIES = ['native', 'parent', 'api'];
 const KNOWN_PROVIDERS = ['anthropic', 'openai-codex', 'google-antigravity', 'grok-harness'];
-const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
+const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max', 'persistent'];
 const claudeLanes = (registry) => (registry.lanes ?? []).filter((l) => l.class === 'claude-tier');
 const rankedClass = (m) => (present(m?.model_class) && m.model_class !== 'none' ? m.model_class : null);
 const onChain = (m, chainName) => Array.isArray(m?.chains) && m.chains.includes(chainName);

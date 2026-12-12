@@ -11,7 +11,7 @@
   "spare_cap_6h": 2,
   "$class-map": "lanes.json says which model of each provider fills each class on each chain (model_class, chains, efforts, evidence); this table says which lanes serve each chain and in what order. route.mjs table --lint fails a model ranked for a chain whose lanes here leave out its lane.",
   "alias": { "haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "fable": "claude-fable-5-2" },
-  "efforts": ["low", "medium", "high", "xhigh", "max"],
+  "efforts": ["low", "medium", "high", "xhigh", "max", "persistent"],
   "ladder": ["leaf:low", "leaf:medium", "standard:medium", "standard:high", "deep:medium", "deep:high", "top:medium", "top:high", "top:xhigh"],
   "chains": {
     "impl": { "lanes": ["native", "antigravity-t3", "codex-t3", "grok-t3", "cursor-t3"], "fallback": { "antigravity-t3": "native-spent", "codex-t3": "native-spent", "grok-t3": "native-spent", "cursor-t3": "native-spent" } },
@@ -118,7 +118,7 @@
       "proposed": { "class": "standard", "effort": "high", "review": false, "agent_type": null, "top_rung": "standard:high" },
       "pending": {}, "ruling": {} },
     { "id": "H9", "kinds": ["hard-call"], "family": "helper", "chain": "helper", "requires_authority": true, "tier_line": true,
-      "why": "hard-call: the one hard call on Fable at high, reached by an authority the router has opened",
+      "why": "hard-call: the one hard call on a top-class model at high (Fable natively, gpt-6.3-astra on codex-t3), reached by an authority the router has opened",
       "today": { "class": "top", "effort": "high", "review": false, "agent_type": null, "top_rung": "top:xhigh", "authority": "tier-line" },
       "proposed": { "class": "top", "effort": "high", "review": false, "agent_type": null, "top_rung": "top:xhigh", "authority": "evidence-or-operator" },
       "when_spare": { "authority": "evidence", "evidence_kinds": ["leg-doc"] },
