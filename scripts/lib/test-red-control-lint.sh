@@ -2,59 +2,6 @@
 # scripts/lib/test-red-control-lint.sh -- unit tests for the advisory
 # vacuous-mutation-control lint.
 #
-# A report-only lint is judged on two things and this suite asserts both:
-# what it FLAGS, and -- far more important -- what it leaves alone. T4 is the
-# load-bearing case: an inequality control that DOES compare the mutant's exit
-# status is a correct control, and a lint that flagged it would be noise nobody
-# runs twice. T5 is its sibling, with the exit-status check elsewhere in the
-# same block rather than in the test itself.
-#
-# Every case also asserts the exit status is 0, hits included. A suite that only
-# checked stdout would stay green while the lint started exiting 1 and somebody
-# wired it up as a gate -- the one outcome its header forbids.
-#
-# T9 scans the repo's real scripts/ tree and REPORTS. It asserts the exit status
-# but deliberately does NOT fail on hits: failing there
-# would make an advisory tool a gate via run-shell-tests.sh, so a heuristic
-# false positive on some future file would turn the whole shell suite red on
-# unrelated work -- exactly the outcome the always-exit-0 design exists to
-# prevent. The empty-on-main hit list stays a maintained invariant checked at
-# review time; T8's fixture-tree count is the deterministic assertion that
-# SHOULD fail on a regression.
-#
-# T11-T14 are the regressions: two false-negative holes
-# (a flat compliance window, and a bare `$?` counting as a comparison),
-# each pinned by the probe that exposed it.
-#
-# T15-T17 are a backward search that stopped at a CLOSED inner
-# conditional, a `[ "$?" ]` nonempty-string test mistaken for an exit-status
-# comparison, and -- the important one -- a failed awk run reporting itself as
-# a clean scan, which was a vacuous green inside the vacuous-green detector.
-#
-# T16f-g and T18 are a `$?` compared INSIDE the then-branch reads
-# the conditional's own status (0 because the branch was taken), never the
-# mutant's, and a failed ENUMERATION was the same incomplete-scan class as the
-# awk hole one layer up.
-#
-# T19-T20 are a control's own DIAGNOSTIC MESSAGE ("got != want
-# (rc=$rc)") satisfied the rc rule because a variable and a comparison glyph
-# merely co-occurred on the line; and T9 itself read EMPTY STDOUT as proof the
-# tree was clean, when a wholly failed scan produces exactly that. T20 pins the
-# fix by making a failed scan and a clean tree distinguishable to T9's own
-# classifier -- absence is not evidence, inside the tool built to say so.
-#
-# T21-T22 cover the diagnostic-message
-# family, which has a third spelling (`echo "expected $rc != 0"` satisfies
-# even the adjacency rule), so it was closed as a CLASS: an echo/printf line
-# establishes no exit-status evidence at all. T21d is the paired negative
-# control -- `[ "$rc" -eq 0 ] && echo ok` must STILL be evidence, because the
-# evidence there is the test, not the echo. T22 closes the last member of the
-# incomplete-scan family: an invalid scan root.
-#
-# Platform guard: POSIX bash 3.2+.
-# Pure shell over a mktemp scratch dir.
-#
-# Usage: bash scripts/lib/test-red-control-lint.sh
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

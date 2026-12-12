@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
 # Smoke tests for the fxtwitter enricher.
-#
-# Scope:
-#   - script parses (node --check)
-#   - package.json declares js-yaml
-#   - canonicalisation rules
-#   - DraftJS→md unit converter: header-two + unstyled + unordered-list-item
-#     fixture renders to expected markdown
-#   - inline styles (BOLD, ITALIC, CODE) + LINK entity render correctly
-#   - idempotency: re-run skips clips with enriched_at:
-#   - G-3 byte-identity check is present in the script
-#   - --dry-run blocks writes
-#   - smoke against cached fxt JSON in /tmp/fxt-compare/ (skip if absent)
-#
-# Does NOT hit the network.
 
 set -u -o pipefail
 

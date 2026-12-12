@@ -8,6 +8,10 @@ import { GUARD_FP_VERDICT, guardFpFromLogs, guardVerdict, rollupToolHealth } fro
 import { buildRecord } from "../../eval/worker-digest/tool-health-record.mjs";
 import { startServer } from "../server";
 import { navLinks, parseLanding } from "../public/nav.js";
+import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
+import { readT3ToolRowsAsync } from "../t3-tool-health";
+import { readStoreCoverage } from "../../telemetry/read.mjs";
+import { Database } from "bun:sqlite";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -1899,4 +1903,103 @@ test("the page shows each guard's refusals, reached-anyway, no-write-verb, react
   expect(row["guard-bus-store.sh"].slice(1, 6)).toEqual(["1", "0", "—", "—", "0 (+0 cache reads)"]);
   const absent = await page(roll([bEval(1, [bTool("Read", 5, {})])], [], { guardFp: () => ({ state: "absent" }) }));
   expect(absent).toContain('data-guard-fp-state="absent"');
+});
+
+const tworlds: TelemetryWorld[] = [];
+afterEach(() => { for (const w of tworlds.splice(0)) w.cleanup(); });
+function evalWorld() {
+  const w = telemetryWorld();
+  tworlds.push(w);
+  w.seedT3();
+  w.writeEvals([bEval(1, [bTool("Bash", 10, { "denied/read-clamp": 2 })]), bEval(2, [bTool("Read", 5)]), bEval(1, [bTool("Bash", 10, { "denied/read-clamp": 2 })], { status: "partial" })]);
+  return w;
+}
+const readAt = (env: object, now = B_NOW) => (sources as any).readToolHealth(env, new URLSearchParams(), now, { rtk: () => ({ state: "absent" }) });
+
+test("I4/I5/I10 telemetry mode: the tool-health rollup from the store equals the raw ledger rollup and is the same after the ledger is deleted", () => {
+  const w = evalWorld();
+  const expected = readAt(w.legacy());
+  expect(expected.state).toBe("ok");
+  expect(expected.tools.map((t: any) => t.tool).sort()).toEqual(["Bash", "Read"]);
+  w.ingestT3(); w.ingestLedgers();
+  rmSync(w.files.evals);
+  const { telemetry, ...actual } = readAt(w.env, B_NOW);
+  expect(actual).toEqual(expected);
+  expect(telemetry).toMatchObject({ mode: "telemetry", ledgers: { "eval-runs": { state: "ok" } } });
+  expect(readAt(w.legacy()).state).toBe("absent");
+});
+
+test("I4/I10 telemetry mode: a missing store is absent data with a missing indicator, no store is created and the raw ledger is not read", () => {
+  const w = evalWorld();
+  const data = readAt(w.env);
+  expect(data).toMatchObject({ state: "absent", tools: [], telemetry: { mode: "telemetry", state: "missing", ledgers: { "eval-runs": { state: "missing" } } } });
+  expect(w.storeCreated()).toBe(false);
+  expect(readAt(w.legacy()).state).toBe("ok");
+});
+
+test("I10 telemetry mode: the page says whether the store is current, stale, incomplete or missing, and says nothing in the legacy mode", async () => {
+  const data = roll([bEval(1, [bTool("Read", 5, {})])], []);
+  const said = async (state: string) => (await page({ ...data, telemetry: { mode: "telemetry", state, t3: { state, at: "2026-12-10T12:00:00.000Z" }, ledgers: {} } })).match(/data-note="telemetry">([^<]*)</)?.[1];
+  expect(await said("ok")).toBe("Telemetry store: current, oldest ingest 2026-12-10 12:00:00 UTC.");
+  expect(await said("stale")).toContain("stale");
+  expect(await said("incomplete")).toContain("incomplete");
+  expect(await said("missing")).toBe("Telemetry store: missing, so its rows are not shown, oldest ingest 2026-12-10 12:00:00 UTC.");
+  expect(await page(data)).not.toContain('data-note="telemetry"');
+});
+
+test("I10 telemetry mode: leg rows stored before the upgrade read as incomplete, never as current", () => {
+  const w = evalWorld();
+  w.ingestT3(); w.ingestLedgers();
+  w.amend("UPDATE jsonl_occurrence_facts SET data_json=json_remove(data_json,'$.row') WHERE ledger_id='eval-runs'");
+  expect(readAt(w.env)).toMatchObject({ tools: [], telemetry: { state: "incomplete", ledgers: { "eval-runs": { state: "incomplete", reason: "rows-need-reingest" } } } });
+});
+
+test("I10 telemetry mode: capped leg rows are counted and the page says so", async () => {
+  const w = evalWorld();
+  w.ingestT3(); w.ingestLedgers();
+  w.amend("UPDATE jsonl_occurrence_facts SET data_json=json_set(data_json,'$.truncated',json('true')) WHERE ledger_id='eval-runs'");
+  const data = readAt(w.env);
+  expect(data.telemetry.truncated).toBe(3);
+  expect(await page(data)).toContain("3 stored rows were capped, so their counts are partial");
+});
+
+test("I10 telemetry mode: a missing store keeps its indicator on the page while the KPIs stay unknown", async () => {
+  const w = evalWorld();
+  const html = await page(readAt(w.env));
+  expect(html).toContain("Telemetry store: missing, so its rows are not shown.");
+  expect(html).not.toContain("Try the 30-day window");
+});
+
+test("I10 telemetry mode: a stale ledger keeps its rows and says stale; an incomplete one withholds them and says incomplete", () => {
+  const w = evalWorld();
+  w.ingestT3(); w.ingestLedgers();
+  const expected = readAt(w.legacy());
+  w.amend("UPDATE jsonl_ingest_cursors SET ingested_at='2026-10-28T20:00:00.000Z'");
+  w.amend("UPDATE ingest_cursors SET swept_at='2026-10-28T20:00:00.000Z'");
+  const stale = readAt(w.env, B_NOW);
+  expect(stale.telemetry).toMatchObject({ state: "stale", ledgers: { "eval-runs": { state: "stale" } } });
+  expect(expected.tools.length).toBeGreaterThan(0);
+  expect(stale.tools).toEqual(expected.tools);
+  w.amend("UPDATE jsonl_ingest_cursors SET complete=0");
+  expect(readAt(w.env)).toMatchObject({ state: "absent", tools: [], telemetry: { state: "incomplete", ledgers: { "eval-runs": { state: "incomplete" } } } });
+});
+
+test("telemetry mode: an ingest landing after the caller read its T3 rows cannot make the banner describe rows the response never used", async () => {
+  const w = evalWorld();
+  w.ingestT3(); w.ingestLedgers();
+  const now = Date.now();
+  const callerRows = await readT3ToolRowsAsync(w.env);
+  const run = () => (sources as any).readToolHealth(w.env, new URLSearchParams(), now, { rtk: () => ({ state: "absent" }), t3: callerRows });
+  const before = run();
+  const src = new Database(w.files.source);
+  src.exec(`INSERT INTO orchestration_v2_projection_turn_items VALUES('k','t',NULL,'pt',3,'command_execution','completed','${new Date().toISOString()}','{}');
+    INSERT INTO orchestration_v2_events VALUES(2,'e2','turn-item.updated','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=2;
+    UPDATE orchestration_v2_projection_thread_item_counts SET item_count=3`);
+  src.close();
+  w.ingestT3();
+  const ingested = (readStoreCoverage(w.env) as any).t3.ingested_at;
+  expect(ingested).not.toBe(before.telemetry.t3.ingested_at);
+  const after = run();
+  expect(after.coverage.t3.calls).toBe(before.coverage.t3.calls + 1);
+  expect(after.telemetry.t3.ingested_at).toBe(ingested);
 });

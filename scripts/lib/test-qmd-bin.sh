@@ -1418,6 +1418,66 @@ rc=0; out="$(wr_ensure "$h")" || rc=$?
 assert "a user file that only mentions the marker in its body: refused (rc nonzero)" test "$rc" -ne 0
 assert "a user file that only mentions the marker in its body: left byte-identical" test "$(cksum <"$h/.local/bin/qmd")" = "$before"
 
+echo "[test-qmd-bin] pin ref: a real shallow pinned fork is not 'unpushed'"
+if command -v git >/dev/null 2>&1; then
+  pr="$tmpdir/pinref"; mkdir -p "$pr/bin" "$pr/origin"
+  for cmd in bun node node-gyp npx; do ln -s "$id2/bin/$cmd" "$pr/bin/$cmd"; done
+  pgit() { git -c user.name=t -c user.email=t@example.invalid -c protocol.file.allow=always "$@"; }
+  pgit -C "$pr/origin" init -q
+  pgit -C "$pr/origin" config uploadpack.allowAnySHA1InWant true
+  printf 'node_modules\ndist\n.himmel-*\n' > "$pr/origin/.gitignore"
+  echo '{}' > "$pr/origin/package.json"
+  pgit -C "$pr/origin" add -A; pgit -C "$pr/origin" commit -q -m one
+  pin1="$(git -C "$pr/origin" rev-parse HEAD)"
+  echo two > "$pr/origin/two.txt"
+  pgit -C "$pr/origin" add -A; pgit -C "$pr/origin" commit -q -m two
+  pin2="$(git -C "$pr/origin" rev-parse HEAD)"
+  pr_home="$pr/home"; mkdir -p "$pr_home"
+  pr_fork="$pr_home/.himmel/qmd-fork"
+  pr_install() {
+    : > "$bun_log"; : > "$node_log"
+    HOME="$pr_home" GIT_LOG=/dev/null BUN_LOG="$bun_log" NODE_LOG="$node_log" PATH="$pr/bin:$PATH" \
+      QMD_FORK_REPO="file://$pr/origin" QMD_FORK_REF="$1" QMD_FORK_DIR="$pr_fork" \
+      bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_install; echo "RC=$?"' 2>&1
+  }
+  unpushed() { git -C "$pr_fork" log HEAD --branches --not --remotes --format=%H || echo git-log-failed; }
+
+  bare="$pr/bare"; git init -q "$bare"
+  git -C "$bare" remote add origin "file://$pr/origin"
+  pgit -C "$bare" fetch -q --depth 1 origin "$pin1"; pgit -C "$bare" checkout -q "$pin1"
+  assert "bare shallow pinned checkout: pinned commit reads as unpushed (the bug)" \
+    test -n "$(git -C "$bare" log HEAD --branches --not --remotes --format=%H)"
+
+  out="$(pr_install "$pin1")"
+  assert "pin ref fresh: rc 0" grep -q '^RC=0$' <<<"$out"
+  assert "pin ref fresh: refs/remotes/origin/himmel-pin is the pinned SHA" \
+    test "$(git -C "$pr_fork" rev-parse refs/remotes/origin/himmel-pin 2>/dev/null)" = "$pin1"
+  assert "pin ref fresh: nothing unpushed" test -z "$(unpushed)"
+
+  cp -R "$pr_fork" "$pr/userclone"
+  pgit -C "$pr/userclone" commit -q --allow-empty -m "user work"
+  assert "pin ref: a genuine local user commit is STILL reported unpushed" \
+    test "$(git -C "$pr/userclone" log HEAD --branches --not --remotes --format=%s)" = "user work"
+
+  rm -f -- "$pr_fork/.git/refs/remotes/origin/himmel-pin"
+  out="$(pr_install "$pin1")"
+  assert "pin ref served: took the already-served path" grep -q 'already installed and served' <<<"$out"
+  assert "pin ref served: backfilled the missing ref" \
+    test "$(git -C "$pr_fork" rev-parse refs/remotes/origin/himmel-pin 2>/dev/null)" = "$pin1"
+  assert "pin ref served: nothing unpushed" test -z "$(unpushed)"
+
+  out="$(pr_install "$pin2")"
+  assert "pin ref update: rc 0" grep -q '^RC=0$' <<<"$out"
+  assert "pin ref update: HEAD re-pinned" test "$(git -C "$pr_fork" rev-parse HEAD)" = "$pin2"
+  assert "pin ref update: the ref moved to the new pin" \
+    test "$(git -C "$pr_fork" rev-parse refs/remotes/origin/himmel-pin 2>/dev/null)" = "$pin2"
+  assert "pin ref update: exactly one remote-tracking ref, none stale" \
+    test "$(git -C "$pr_fork" for-each-ref refs/remotes | wc -l)" -eq 1
+  assert "pin ref update: nothing unpushed" test -z "$(unpushed)"
+else
+  echo "  (git absent - skipped)"
+fi
+
 echo "[test-qmd-bin] has_qmd matches binary presence in this env"
 if has_qmd; then
   echo "  has_qmd=true in this env (real qmd present)"
