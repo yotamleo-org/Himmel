@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2016,SC2031,SC2034,SC2154,SC2329  # A && B || C is the check idiom; fixture suite bodies are single-quoted on purpose; names cross into the sourced fixtures
-# scripts/handover/chief-kit/test-current-base-interaction-report.sh - second half of the
-# current-base-interaction.sh suite (test-current-base-interaction.sh holds classify, prove and the
-# CI-tested base): the status log, replay, shadow report and the real gate through interaction_call.
+# shellcheck disable=SC2015,SC2016,SC2031,SC2034,SC2154,SC2329
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

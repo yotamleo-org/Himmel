@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2016,SC2031,SC2034,SC2154,SC2329  # A && B || C is the check idiom; fixture suite bodies are single-quoted on purpose; names cross into the sourced fixtures
+# shellcheck disable=SC2015,SC2016,SC2031,SC2034,SC2154,SC2329
 # scripts/handover/chief-kit/test-current-base-interaction.sh - suite for
 # current-base-interaction.sh (classify, prove, status): the one-hop interaction
 # classifier, the combined-tree floor and the paired-control proof executor,

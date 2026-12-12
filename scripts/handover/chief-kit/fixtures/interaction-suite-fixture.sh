@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2016,SC2031,SC2034,SC2329  # A && B || C is the check idiom; fixture suite bodies are single-quoted on purpose; the suites read these names
-# scripts/handover/chief-kit/fixtures/interaction-suite-fixture.sh - the throwaway git
-# fixtures and check helpers shared by test-current-base-interaction.sh and
-# test-current-base-interaction-report.sh. Sourced, never run: the caller sets HERE, SRC and HELPER.
+# shellcheck disable=SC2015,SC2016,SC2031,SC2034,SC2329
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_SIGNER 2>/dev/null || true
 
 # shellcheck source=../../lib/himmel-tmp.sh

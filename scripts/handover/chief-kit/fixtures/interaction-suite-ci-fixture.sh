@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2016,SC2031,SC2034,SC2154,SC2329  # names come from interaction-suite-fixture.sh
-# scripts/handover/chief-kit/fixtures/interaction-suite-ci-fixture.sh - the CI-tested-base
-# gh stub and fixtures shared by the two current-base-interaction suites. Sourced, never run,
-# and only at the point of use: it rewrites the gh stub in $TOP/ghbin.
+# shellcheck disable=SC2015,SC2016,SC2031,SC2034,SC2154,SC2329
 . "$SRC/scripts/lib/go-gate.sh"
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
 GHBIN="$TOP/ghbin"; mkdir -p "$GHBIN"
