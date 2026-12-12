@@ -226,7 +226,7 @@ for dots in . ..; do
   contains "dry-run, ambient HIMMEL_CONSOLE_NAME=[$dots]: treated as no source" "$out" "HIMMEL_CONSOLE_NAME=<unset>"
 done
 
-for lane in native claudex; do
+for lane in native deepseek; do
   out="$(HEADED_ARM_LAUNCHER_ENV="CHIEF_CONTEXT=1m KEEP_ME=1" bash "$SCRIPT" --dry-run --lane "$lane" --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)"
   lenv="$(printf '%s\n' "$out" | grep '^headed-arm-worker: lane=')"
   contains "--lane $lane, caller-preset launcher-env: dry-run reached the lane line" "$lenv" "launcher-env="
@@ -423,11 +423,6 @@ rc=0; out="$(bash "$SCRIPT" --dry-run --judge PROJ-9999-leg some/doc.md /tmp/nos
 check "dry-run --judge, explicit fable model: still hits the tier gate (exit 2)" "$rc" "2"
 contains "dry-run --judge, explicit fable model: refusal is the fable tier gate" "$out" "refusing fable launch"
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --judge --lane claudex PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-check "dry-run --judge --lane claudex: exit 0" "$rc" "0"
-not_contains "dry-run --judge --lane claudex: does not force claude-opus-5-5" "$out" "claude-opus-5-5"
-not_contains "dry-run --judge --lane claudex: does not force high effort" "$out" "CLAUDE_CODE_EFFORT_LEVEL=high"
-contains "dry-run --judge --lane claudex: still forces profile=console-judge" "$out" "profile=console-judge"
 
 rc=0; out="$(bash "$SCRIPT" --dry-run --judge --profile worker-impl PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "dry-run --judge --profile worker-impl: refused with exit 2" "$rc" "2"
@@ -479,7 +474,7 @@ rm_refuses "--judge" "console-judge" --judge --profile release-manager --rm-rele
 rm_refuses "--relay" "chief-relay" --relay --profile release-manager --rm-release v1.1.3
 rm_refuses "--consult" "release-manager" --consult --profile release-manager --rm-release v1.1.3
 rm_refuses "in a profile list" "release-manager" --profile release-manager,design --rm-release v1.1.3
-rm_refuses "--lane claudex" "native" --lane claudex --profile release-manager --rm-release v1.1.3
+rm_refuses "--lane deepseek" "native" --lane deepseek --profile release-manager --rm-release v1.1.3
 rm_refuses "--rm-release with a slash" "--rm-release" --profile release-manager --rm-release ../x
 rm_refuses "--rm-release on another profile" "--rm-release" --profile worker-impl --rm-release v1.1.3
 
@@ -725,9 +720,6 @@ not_contains "prompt target: claude-fable-5-1 prints nothing" "$out" "prompt-tar
 pt_dry claude-opus-4-8 "$doc_tier_judge" --judge
 check "prompt target: a judge on claude-opus-4-8 launches" "$rc" "0"
 not_contains "prompt target: the judge preface has no row" "$out" "prompt-target:"
-pt_dry gpt-6.1-sol "$some_doc" --profile worker-impl --lane claudex
-check "prompt target: a claudex launch on gpt-6.1-sol launches" "$rc" "0"
-not_contains "prompt target: a claudex launch prints nothing" "$out" "prompt-target:"
 printf '%s\n' '{"alias":{"opus":"claude-opus-5"}}' > "$tmp/pt-aliases.json"
 PROMPT_TARGETS_ALIASES="$tmp/pt-aliases.json" pt_dry claude-opus-5-5 "$sa_opus_doc" --profile worker-impl --lane openrouter
 check "prompt target: openrouter compares OR_MODEL, not the alias" "$rc" "0"
@@ -743,7 +735,7 @@ not_contains "prompt target: --no-profile native prints nothing" "$out" "prompt-
 PROMPT_TARGETS_FILE="$tmp/pt-absent.json" pt_dry claude-opus-5-5 "$sa_opus_doc" --profile worker-impl
 check "prompt target: a record that cannot be read refuses the launch" "$rc" "2"
 contains "prompt target: the refusal says the record cannot be read" "$out" "pt-absent.json cannot be read"
-PROMPT_TARGETS_FILE="$tmp/pt-absent.json" pt_dry gpt-6.2-sol "$some_doc" --no-profile --lane claudex
+PROMPT_TARGETS_FILE="$tmp/pt-absent.json" pt_dry gpt-6.2-sol "$some_doc" --no-profile --lane deepseek
 check "prompt target: --no-profile on a file-channel lane checks the lane preface" "$rc" "2"
 sa_reg="$opus_reg"
 sonnet_launch pt-opus6 worker-impl claude-opus-6
@@ -985,7 +977,7 @@ if [ -r /proc/self/environ ]; then
       "bo4-${bo_m%%=*}" "$BO_REC" "$bo_m" -- --brake-off
   done
   bo_refused "--headless" "--headless" bo4-headless "$BO_REC" -- --brake-off --headless
-  bo_refused "--lane claudex" "the lane is claudex, not native" bo4-lane "$BO_REC" -- --brake-off --lane claudex
+  bo_refused "--lane deepseek" "the lane is deepseek, not native" bo4-lane "$BO_REC" -- --brake-off --lane deepseek
   bo_refused "--judge" "--judge" bo4-judge "$BO_REC" -- --brake-off --judge
   bo_refused "--consult" "--consult" bo4-consult "$BO_REC" -- --brake-off --consult
   bo_refused "--relay" "--relay" bo4-relay "$BO_REC" -- --brake-off --relay
@@ -1042,58 +1034,9 @@ contains "unknown lane: names the bad value" "$out" "unknown lane: bogus"
 rc=0; out="$(WORKER_SESSION_LANE=bogus bash "$SCRIPT" HIMMEL-x some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "unknown lane via WORKER_SESSION_LANE: exit 2" "$rc" "2"
 
-rc=0; out="$(WORKER_SESSION_LANE=native WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run --no-profile --lane claudex PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-check "dry-run --lane claudex: exit 0 (flag wins over WORKER_SESSION_LANE=native)" "$rc" "0"
-contains "dry-run --lane claudex: reports lane=claudex" "$out" "lane=claudex"
-contains "dry-run --lane claudex: resolved launcher names claude-codex" "$out" "claude-codex"
-contains "dry-run --lane claudex: env carries CLAUDEX_LANE_OK=1" "$out" "CLAUDEX_LANE_OK=1"
-contains "dry-run --lane claudex: resolved lane overrides ambient native" "$out" "WORKER_SESSION_LANE=claudex"
-contains "dry-run --lane claudex: bank lane is claudex" "$out" "CADENCE_USAGE_LANE=claudex"
-contains "dry-run --lane claudex: env carries CLAUDE_CODE_EFFORT_LEVEL=xhigh default" "$out" "CLAUDE_CODE_EFFORT_LEVEL=xhigh"
-contains "dry-run --lane claudex: MODEL defaults to gpt-6.1-sol" "$out" "gpt-6.1-sol"
-
-rc=0; out="$(CADENCE_USAGE_LANE=native HEADED_ARM_LAUNCHER_ENV='WORKER_SESSION_LANE=native CADENCE_USAGE_LANE=native' bash "$SCRIPT" --dry-run --no-profile --lane claudex PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-check "claudex: stale caller lane tokens do not refuse launch" "$rc" "0"
-contains "claudex: resolved lane replaces stale launcher token" "$out" "WORKER_SESSION_LANE=claudex"
-contains "claudex: resolved bank replaces stale launcher token" "$out" "CADENCE_USAGE_LANE=claudex"
-not_contains "claudex: stale lane token is absent" "$out" "WORKER_SESSION_LANE=native"
-not_contains "claudex: stale bank token is absent" "$out" "CADENCE_USAGE_LANE=native"
-rc=0; out="$(CADENCE_USAGE_LANE=native HEADED_ARM_LAUNCHER_ENV='CADENCE_USAGE_LANE=native' bash "$SCRIPT" --dry-run --no-profile --lane claudex PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-check "claudex: a stale CADENCE_USAGE_LANE token does not refuse launch" "$rc" "0"
-contains "claudex: the resolved bank lane is propagated" "$out" "CADENCE_USAGE_LANE=claudex"
-not_contains "claudex: the stale usage lane token is dropped" "$out" "CADENCE_USAGE_LANE=native"
-
-rc=0; out="$(WORKER_SESSION_EFFORT=high bash "$SCRIPT" --dry-run --no-profile --lane claudex PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-contains "dry-run --lane claudex: WORKER_SESSION_EFFORT overrides the xhigh default" "$out" "CLAUDE_CODE_EFFORT_LEVEL=high"
-
-rc=0; out="$(env -u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME WORKER_SESSION_REPO="$guarded_repo" CLAUDE_CODE_EFFORT_LEVEL=medium bash "$SCRIPT" --dry-run --no-profile --lane claudex PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-check "dry-run --lane claudex: an explicit CLAUDE_CODE_EFFORT_LEVEL exits 0" "$rc" "0"
-contains "dry-run --lane claudex: an explicit CLAUDE_CODE_EFFORT_LEVEL overrides the xhigh default" "$out" "CLAUDE_CODE_EFFORT_LEVEL=medium"
-not_contains "dry-run --lane claudex: an explicit CLAUDE_CODE_EFFORT_LEVEL is not replaced by xhigh" "$out" "CLAUDE_CODE_EFFORT_LEVEL=xhigh"
-rc=0; out="$(env -u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME WORKER_SESSION_REPO="$guarded_repo" CLAUDE_CODE_EFFORT_LEVEL=medium WORKER_SESSION_EFFORT=high bash "$SCRIPT" --dry-run --no-profile --lane claudex PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-check "dry-run --lane claudex: an explicit CLAUDE_CODE_EFFORT_LEVEL with WORKER_SESSION_EFFORT exits 0" "$rc" "0"
-contains "dry-run --lane claudex: an explicit CLAUDE_CODE_EFFORT_LEVEL wins over WORKER_SESSION_EFFORT" "$out" "CLAUDE_CODE_EFFORT_LEVEL=medium"
-
-rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile --lane claudex PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-contains "dry-run --lane claudex: an explicit model is NOT overridden" "$out" "claude-sonnet-5"
-not_contains "dry-run --lane claudex: an explicit model is NOT overridden" "$out" "gpt-6.1-sol"
-
-rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile --lane claudex PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log gpt-6-astra 2>&1)" || rc=$?
-contains "dry-run --lane claudex: a named model reaches the launcher as CODEX_MODEL" "$out" "CODEX_MODEL=gpt-6-astra"
-rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile --lane claudex PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-contains "dry-run --lane claudex: no model names the default as CODEX_MODEL" "$out" "CODEX_MODEL=gpt-6.1-sol"
-rc=0; out="$(HEADED_ARM_LAUNCHER_ENV='CODEX_MODEL=preset-model' bash "$SCRIPT" --dry-run --no-profile --lane claudex PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log gpt-6-astra 2>&1)" || rc=$?
-contains "dry-run --lane claudex: an inherited CODEX_MODEL token is scrubbed, the named model wins" "$out" "CODEX_MODEL=gpt-6-astra"
-not_contains "dry-run --lane claudex: an inherited CODEX_MODEL token does not survive" "$out" "CODEX_MODEL=preset-model"
 rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 not_contains "dry-run, native lane: CODEX_MODEL is never set" "$out" "CODEX_MODEL"
 
-_access_env() { printf '%s\n' "$1" | tr ' ' '\n' | grep -E '^(WORKER_SESSION_PROFILE_SETTINGS|WORKER_SESSION_PROFILE_MCP_CONFIG|HIMMEL_LEAN_WORKER_SESSION|HANDOVER_DIR)=' | sort; }
-rc=0; out_n="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1)" || rc=$?
-rc_x=0; out_x="$(bash "$SCRIPT" --dry-run --profile worker-impl --lane claudex PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc_x=$?
-check "dry-run --profile worker-impl: native and claudex both exit 0" "$rc/$rc_x" "0/0"
-contains "dry-run --profile worker-impl --lane claudex: carries the qmd and himmel-bus MCP allowlist" "$out_x" 'mcp=["qmd","himmel-bus"] mcp-config=/tmp/PROJ-9999-leg.leg-mcp.json'
-check "dry-run --profile worker-impl: claudex access env equals native" "$(_access_env "$out_x")" "$(_access_env "$out_n")"
 
 rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 contains "dry-run, no --lane: reports lane=native" "$out" "lane=native"
@@ -1253,34 +1196,6 @@ contains "openrouter arm: pinned slug reaches child" "$rec_or" "OPENROUTER_MODEL
 contains "openrouter arm: backend retained" "$(cat "$d_or/env-record" 2>/dev/null || true)" "WORKER_SESSION_CLAUDE_BIN=$HERE/../../claude-openrouter"
 contains "openrouter arm: namespace channel appended" "$(cat "$d_or/PROJ-9999-or-arm.worker-preface.md" 2>/dev/null || true)" "# OpenRouter coordination"
 
-d16="$tmp/c16"; mk_launch_stubs "$d16" "PROJ-5555-worker"; mkdir -p "$tmp/repo16"
-rc=0
-IMPL_GUARD_OK='' \
-HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
-HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
-HEADED_ARM_WORKER_CLAUDEX_BIN="$claudex_stub" \
-KONSOLE_CMD="$d16/konsole" PGREP_CMD="$d16/pgrep" \
-WORKER_SESSION_REPO="$tmp/repo16" HEADED_ARM_LOCK_DIR="$d16/locks" HEADED_ARM_PROC="$d16/proc" \
-  bash "$SCRIPT" --lane claudex --no-profile "PROJ-5555-worker" "some/doc.md" "$d16/signal-never" "$PAST" "$d16/log" >/dev/null 2>&1 || rc=$?
-wait_record "$d16" || true
-rec16="$(cat "$d16/record" 2>/dev/null || true)"
-check "full launch, --lane claudex: exit 0" "$rc" "0"
-contains "full launch, --lane claudex: wrapped in script(1) with the SAME log path, appending (-a)" "$rec16" "script -q -a -f $d16/log -c"
-contains "full launch, --lane claudex: the preface shim reaches the recorded argv" "$rec16" "worker-claude-launcher.sh"
-contains "full launch, --lane claudex: the shim retains the claudex backend" \
-  "$(cat "$d16/env-record" 2>/dev/null || true)" "WORKER_SESSION_CLAUDE_BIN=$claudex_stub"
-not_contains "full launch, --lane claudex: launcher not force-wrapped in bash (execs via its own shebang)" "$rec16" "bash $claudex_stub"
-contains "full launch, --lane claudex: --model defaults to gpt-6.1-sol" "$rec16" "--model gpt-6.1-sol"
-contains "full launch, --lane claudex: --autocompact 200000 (standard context ceiling)" "$rec16" "--autocompact 200000"
-contains "full launch, --lane claudex: CLAUDEX_LANE_OK=1 reaches the konsole argv" "$rec16" "CLAUDEX_LANE_OK=1"
-contains "full launch, --lane claudex: lane reaches launcher argv" "$rec16" "WORKER_SESSION_LANE=claudex"
-contains "full launch, --lane claudex: bank lane reaches launcher argv" "$rec16" "CADENCE_USAGE_LANE=claudex"
-env16="$(cat "$d16/env-record" 2>/dev/null || true)"
-contains "full launch, --lane claudex: lane reaches child env" "$env16" "WORKER_SESSION_LANE=claudex"
-contains "full launch, --lane claudex: bank lane reaches child env" "$env16" "CADENCE_USAGE_LANE=claudex"
-contains "full launch, --lane claudex: CLAUDE_CODE_EFFORT_LEVEL=xhigh reaches the konsole argv" "$rec16" "CLAUDE_CODE_EFFORT_LEVEL=xhigh"
-contains "full launch, --lane claudex: CODEX_MODEL=gpt-6.1-sol reaches the konsole argv" "$rec16" "CODEX_MODEL=gpt-6.1-sol"
-contains "full launch, --lane claudex: CODEX_MODEL reaches child env" "$env16" "CODEX_MODEL=gpt-6.1-sol"
 
 shim_rec="$tmp/shim-claude"
 # shellcheck disable=SC2016 # literal $* belongs to the stub script, not this one
@@ -2033,12 +1948,6 @@ else
     echo "SKIP - usage: --profile with no value (hang-guard row needs GNU timeout/gtimeout)"
 fi
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --lane claudex --profile worker-impl PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-check "--profile with --lane claudex: exit 0" "$rc" "0"
-contains "composed dry-run: profile settings reported" "$out" "profile=worker-impl settings="
-contains "composed dry-run: claudex lane retained" "$out" "lane=claudex"
-rc=0; out="$(WORKER_SESSION_LANE=claudex WORKER_SESSION_PROFILE=worker-impl bash "$SCRIPT" --dry-run PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-check "composition via the env equivalents: exit 0" "$rc" "0"
 
 lane17e="$tmp/lane17e"; mkdir -p "$lane17e"
 cat > "$lane17e/profiles.mjs" <<'PROFILE_EOF'
@@ -2051,88 +1960,8 @@ switch (process.argv[3]) {
 }
 PROFILE_EOF
 HEADED_ARM_WORKER_PROFILES="$lane17e/profiles.mjs" bash "$SCRIPT" --dry-run --lane native --profile worker-impl PROJ-9998-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 >/dev/null 2>&1 || true
-HEADED_ARM_WORKER_PROFILES="$lane17e/profiles.mjs" bash "$SCRIPT" --dry-run --lane claudex --profile worker-impl PROJ-9998-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log >/dev/null 2>&1 || true
-check "17e launcher passes its lane to the resolver" "$(cat "$lane17e/calls" 2>/dev/null)" "worker-impl --lane native
-worker-impl --lane claudex"
+check "17e launcher passes its lane to the resolver" "$(cat "$lane17e/calls" 2>/dev/null)" "worker-impl --lane native"
 
-composed="$tmp/composed-launch"; mkdir -p "$composed"
-cat > "$composed/headed" <<'HEADED_EOF'
-#!/usr/bin/env bash
-read -r -a lane_env <<< "${HEADED_ARM_LAUNCHER_ENV:-}"
-exec env ${lane_env[@]+"${lane_env[@]}"} "$HEADED_ARM_LAUNCHER" --model "$6" --autocompact 200000 -n "$1" "load $2 and continue"
-HEADED_EOF
-cat > "$composed/claude-codex" <<'CLAUDEX_EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$@" > "$(dirname "$0")/args"
-printf '%s\n' "${CLAUDEX_LANE_OK:-}" "${CLAUDE_CODE_EFFORT_LEVEL:-}" > "$(dirname "$0")/lane-env"
-CLAUDEX_EOF
-cat > "$composed/profiles.mjs" <<'PROFILE_EOF'
-switch (process.argv[3]) {
-  case '--context': console.log('{"contextMode":"standard","autocompact":200000}'); break;
-  case '--mcp-servers': console.log('["qmd"]'); break;
-  case '--mcp-config': console.log('{"mcpServers":{"qmd":{"type":"http","url":"http://localhost:8181/mcp"}}}'); break;
-  default: console.log('{"enabledPlugins":{},"permissions":{"allow":["Bash(bash \\"$HIMMEL_REPO/scripts/handover/merge-on-green.sh\\":*)"]}}');
-}
-PROFILE_EOF
-chmod 755 "$composed/headed" "$composed/claude-codex"
-rc=0
-HEADED_ARM_WORKER_TARGET="$composed/headed" HEADED_ARM_WORKER_CLAUDEX_BIN="$composed/claude-codex" \
-HEADED_ARM_WORKER_PROFILES="$composed/profiles.mjs" HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" WORKER_SESSION_EFFORT=high \
-  bash "$SCRIPT" --lane claudex --profile worker-impl HIMMEL-composed "some/doc.md" "$composed/signal" "$PAST" "$composed/log" >/dev/null 2>&1 || rc=$?
-check "composition: real wrapper + shim reaches claudex" "$rc" "0"
-check "composition: lane env reaches the backend" "$(cat "$composed/lane-env" 2>/dev/null || true)" "$(printf '1\nhigh')"
-check "restore roles: a claudex launch gets no compact hook (control)" \
-  "$(jq -c '[(.hooks.SessionStart // [])[] | select(.matcher == "compact")] | length' "$composed/HIMMEL-composed.leg-settings.json" 2>/dev/null || echo unreadable)" "0"
-contains "launch identity: claudex prompt carries resolved effort and model" \
-  "$(cat "$composed/HIMMEL-composed.worker-preface.md" 2>/dev/null || true)" \
-  "Worker launch: effort=high model=gpt-6.1-sol"
-rc=0
-node - "$composed" "$HERE/../../../docs/handover/worker-preface.md" <<'NODE' || rc=$?
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const [dir, profilePreface] = process.argv.slice(2);
-const preface = `${dir}/HIMMEL-composed.worker-preface.md`;
-const claudexPreface = profilePreface.replace('worker-preface.md', 'worker-preface-claudex.md');
-assert.strictEqual(fs.readFileSync(preface, 'utf8'),
-  fs.readFileSync(profilePreface, 'utf8') + fs.readFileSync(claudexPreface, 'utf8') +
-  '\nWorker launch: effort=high model=gpt-6.1-sol\n');
-assert.deepStrictEqual(fs.readFileSync(`${dir}/args`, 'utf8').trimEnd().split('\n'), [
-  '--settings', `${dir}/HIMMEL-composed.leg-settings.json`,
-  '--append-system-prompt-file', preface,
-  '--mcp-config', `${dir}/HIMMEL-composed.leg-mcp.json`, '--strict-mcp-config',
-  '--model', 'gpt-6.1-sol', '--autocompact', '200000', '-n', 'HIMMEL-composed', 'load some/doc.md and continue',
-]);
-const settings = JSON.parse(fs.readFileSync(`${dir}/HIMMEL-composed.leg-settings.json`, 'utf8'));
-assert.ok(settings.permissions.allow.includes('Bash(bash "$HIMMEL_REPO/scripts/handover/merge-on-green.sh":*)'));
-// HANDOVER_DIR is exported suite-wide (line ~105), so this
-// non-relay launch also seeds the .locks deny alongside EnterWorktree.
-// only Edit is seeded now - the other three tools' rules were
-// dead (Claude Code applies an Edit(path) rule to every file-editing tool).
-assert.deepStrictEqual(settings.permissions.deny, [
-  'EnterWorktree',
-  `Edit(/${process.env.HANDOVER_DIR}/.locks/**)`,
-]);
-assert.deepStrictEqual(JSON.parse(fs.readFileSync(`${dir}/HIMMEL-composed.leg-mcp.json`, 'utf8')),
-  {mcpServers: {qmd: {type: 'http', url: 'http://localhost:8181/mcp'}}});
-NODE
-check "composition: both prefaces, all profile flags, argv order and gate settings survive" "$rc" "0"
-
-rc=0
-HEADED_ARM_WORKER_TARGET="$composed/headed" HEADED_ARM_WORKER_CLAUDEX_BIN="$composed/claude-codex" \
-HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
-  bash "$SCRIPT" --lane claudex --no-profile HIMMEL-unprofiled "some/doc.md" "$composed/signal" "$PAST" "$composed/log" >/dev/null 2>&1 || rc=$?
-check "unprofiled claudex: launcher succeeds" "$rc" "0"
-rc=0
-node - "$composed" "$HERE/../../../docs/handover/worker-preface-claudex.md" <<'NODE' || rc=$?
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const [dir, preface] = process.argv.slice(2);
-assert.deepStrictEqual(fs.readFileSync(`${dir}/args`, 'utf8').trimEnd().split('\n'), [
-  '--append-system-prompt-file', preface,
-  '--model', 'gpt-6.1-sol', '--autocompact', '200000', '-n', 'HIMMEL-unprofiled', 'load some/doc.md and continue',
-]);
-NODE
-check "unprofiled claudex: exactly one added preface pair, other argv unchanged" "$rc" "0"
 
 mcpfile="$tmp/leg-mcp.json"
 printf '{"mcpServers":{"qmd":{"type":"http","url":"http://localhost:8181/mcp"}}}' > "$mcpfile"
@@ -2296,8 +2125,6 @@ rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_
 check "tier gate: sonnet without a Tier line is unaffected (dry-run exit 0)" "$rc" "0"
 not_contains "tier gate: sonnet dry-run report carries no tier-reason=" "$out" "tier-reason="
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl --lane claudex PROJ-9999-leg "$doc_no_tier" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-check "tier gate: --lane claudex is unaffected (dry-run exit 0)" "$rc" "0"
 
 doc_tier_opus_blank="$tmp/tier-doc-opus-blank.md"
 fx_brief '# fixture brief' '> **Tier:** opus —    ' > "$doc_tier_opus_blank"
@@ -2592,10 +2419,6 @@ check "27g empty WORKER_SESSION_PROFILE is not a profile: refused with exit 2" "
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile '' "${args27[@]}" 2>&1)" || rc=$?
 check "27g --profile '' is not a profile: refused with exit 2" "$rc" "2"
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --lane claudex PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-check "27h --lane claudex, no profile, no opt-out: refused with exit 2" "$rc" "2"
-rc=0; out="$(bash "$SCRIPT" --dry-run --lane claudex --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-check "27h --lane claudex --no-profile: launches" "$rc" "0"
 
 check "28a no launch record exists for a session that was never launched" "$([ -e "$LL_DIR/PROJ-3270-N1-dry.log" ] && echo present || echo none)" "none"
 
@@ -2647,8 +2470,6 @@ nb28() {
 }
 nb28 "detached HEAD" "$tmp/c28nd" "$tmp/repo28w-det" "PROJ-3270-N9-det"
 nb28 "feat/x+y is outside the pattern" "$tmp/c28np" "$tmp/repo28w-plus" "PROJ-3270-N10-plus"
-HEADED_ARM_REPO='' RUN_WORKER_ARGS='--lane claudex --no-profile' RUN_WORKER_WRAP="env HEADED_ARM_WORKER_CLAUDEX_BIN=$claudex_stub" \
-  nb28 "--lane claudex from the primary checkout (the canary's shape)" "$tmp/c28nc" "" "PROJ-3270-N11-canary"
 
 d28b="$tmp/c28b"; mk_launch_stubs "$d28b" "PROJ-3270-N3-noprof"; mkdir -p "$tmp/repo28b"
 RUN_WORKER_ARGS='--no-profile' run_worker "$d28b" "$tmp/repo28b" "PROJ-3270-N3-noprof" "claude-sonnet-5" >/dev/null 2>&1 || true
@@ -2969,7 +2790,7 @@ check "54b an Antigravity worker chain, the chief marker typed and no worker mar
 contains "54b ... saying only the chief launches it" "$out" "launched only by the chief"
 rc=0; out="$(mt_dry "$mt_hooks_doc" --headless)" || rc=$?
 check "54b --headless: exit 2" "$rc" "2"
-rc=0; out="$(mt_dry "$mt_hooks_doc" --lane claudex)" || rc=$?
+rc=0; out="$(mt_dry "$mt_hooks_doc" --lane deepseek)" || rc=$?
 check "54b a non-native lane: exit 2" "$rc" "2"
 rc=0; out="$(mt_dry "$mt_hooks_doc" --profile maintainer-hooks,worker-docs)" || rc=$?
 check "54b the maintainer profile in a comma list: exit 2" "$rc" "2"
@@ -3038,8 +2859,6 @@ pf56() {
 ds56="$tmp/ds56-stub"; printf '#!/bin/sh\nexport ANTHROPIC_MODEL=ds56-model\nexit 0\n' > "$ds56"; chmod 755 "$ds56"
 p56_native="$(pf56 nat-hi high claude-sonnet-5 "" "--profile worker-impl")"
 p56_native_lo="$(pf56 nat-lo low claude-sonnet-5 "" "--profile worker-impl")"
-p56_claudex="$(pf56 cx-hi high "" "env HEADED_ARM_WORKER_CLAUDEX_BIN=$claudex_stub" "--lane claudex --profile worker-impl")"
-p56_claudex_lo="$(pf56 cx-lo low "" "env HEADED_ARM_WORKER_CLAUDEX_BIN=$claudex_stub" "--lane claudex --profile worker-impl")"
 p56_ds="$(pf56 ds-hi high "" "env HEADED_ARM_WORKER_DEEPSEEK_BIN=$ds56" "--lane deepseek --profile worker-impl")"
 p56_or="$(pf56 or-hi high "" "env HEADED_ARM_WORKER_OPENROUTER_BIN=$HERE/../../claude-openrouter" "--lane openrouter --profile worker-impl")"
 p56_or_lo="$(pf56 or-lo low "" "env HEADED_ARM_WORKER_OPENROUTER_BIN=$HERE/../../claude-openrouter" "--lane openrouter --profile worker-impl")"
@@ -3050,7 +2869,7 @@ exp56() {
   local out="$1" role="$2" block="$3" got="$4"
   { cat "$role" ${block:+"$block"}; printf '\n%s\n' "$(tail -n 1 "$got")"; } > "$out"
 }
-for row56 in "native:$p56_native:worker-preface-native.md" "claudex:$p56_claudex:worker-preface-claudex.md" \
+for row56 in "native:$p56_native:worker-preface-native.md" \
              "deepseek:$p56_ds:worker-preface-claudex.md" "openrouter:$p56_or:worker-preface-openrouter.md"; do
   l56="${row56%%:*}"; rest56="${row56#*:}"; got56="${rest56%%:*}"; blk56="${rest56#*:}"
   exp56 "$tmp/exp56-$l56" "$pfdocs56/worker-preface.md" "$pfdocs56/$blk56" "$got56"
@@ -3076,12 +2895,9 @@ pair56() {
     "$(tail -n 1 "$a" | sed 's/ model=.*//'),$(tail -n 1 "$b" | sed 's/ model=.*//')" "Worker launch: effort=high,Worker launch: effort=low"
 }
 pair56 native "$p56_native" "$p56_native_lo"
-pair56 claudex "$p56_claudex" "$p56_claudex_lo"
 pair56 openrouter "$p56_or" "$p56_or_lo"
 
 sm56() { grep -E 'SendMessage|ListAgents' "$1" | sort; }
-check "56 R1 claudex: the SendMessage/ListAgents lines are the claudex block's own" \
-  "$(sm56 "$p56_claudex" | cmp -s - <(sm56 "$pfdocs56/worker-preface-claudex.md") && echo same || echo differs)" "same"
 check "56 R1b openrouter: the SendMessage/ListAgents lines are the openrouter block's own" \
   "$(sm56 "$p56_or" | cmp -s - <(sm56 "$pfdocs56/worker-preface-openrouter.md") && echo same || echo differs)" "same"
 check "56 R1c deepseek: the SendMessage/ListAgents lines are the claudex block's own" \
@@ -3095,8 +2911,6 @@ rowmax56() { bash "$HERE/../../ci/check-doc-byte-budgets.sh" "docs/handover/$1" 
 size56() { printf '%s' "$(( $(wc -c < "$1") - $(tail -n 1 "$1" | wc -c) - 1 ))"; } # read-sink-ok: only called with this test's own composed prompt files under $tmp
 check "56 R9 composed native is within core + native rows" \
   "$([ "$(size56 "$p56_native")" -le "$(( $(rowmax56 worker-preface.md) + $(rowmax56 worker-preface-native.md) ))" ] && echo within || echo over)" "within"
-check "56 R9 composed claudex is within core + claudex rows" \
-  "$([ "$(size56 "$p56_claudex")" -le "$(( $(rowmax56 worker-preface.md) + $(rowmax56 worker-preface-claudex.md) ))" ] && echo within || echo over)" "within"
 check "56 R9 composed openrouter is within core + openrouter rows" \
   "$([ "$(size56 "$p56_or")" -le "$(( $(rowmax56 worker-preface.md) + $(rowmax56 worker-preface-openrouter.md) ))" ] && echo within || echo over)" "within"
 
@@ -3122,7 +2936,7 @@ h57_run() {
   mk_launch_stubs "$d" "$n"
   printf -- '---\nresume_cwd: %s\ndescription: x\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n> **Tier:** opus — design: multi-step design\n' "$wt" > "$d.md"
   H57_RC=0
-  some_doc="$d.md" RUN_WORKER_ARGS="${args:---no-profile}" RUN_WORKER_WRAP="env HEADED_ARM_WORKER_CLAUDEX_BIN=$claudex_stub" run_worker "$d" "$h57/ws" "$n" "$model" >/dev/null 2>"$d/err" || H57_RC=$?
+  some_doc="$d.md" RUN_WORKER_ARGS="${args:---no-profile}" run_worker "$d" "$h57/ws" "$n" "$model" >/dev/null 2>"$d/err" || H57_RC=$?
   wait_record "$d" || true
   H57_REC="$(cat "$d/record" 2>/dev/null || true)"; H57_ERR="$(cat "$d/err" 2>/dev/null || true)"
 }
@@ -3130,9 +2944,6 @@ h57_sign; h57_key 2026-12-01
 h57_wt h1; h57_run h1 "$h57/wt-h1" claude-opus-5-5
 check "57 H1 key set, native launch at claude-opus-5-5: exit 0" "$H57_RC" "0"
 check "57 H1 ... appends anthropic with actor launcher from source headed-arm" "$(h57_rows feat/h57-h1)" "feat/h57-h1 anthropic claude-opus-5-5 launcher headed-arm"
-h57_wt h1x; h57_run h1x "$h57/wt-h1x" "" "--lane claudex --no-profile"
-check "57 H1 key set, claudex launch (default model): exit 0" "$H57_RC" "0"
-check "57 H1 ... appends openai gpt-6.1-sol with actor launcher" "$(h57_rows feat/h57-h1x)" "feat/h57-h1x openai gpt-6.1-sol launcher headed-arm"
 h57_wt h1y; h57_run h1y "$h57/wt-h1y" "claude-opus-5-5[1m]"
 check "57 H1 ... a [1m] suffix still maps to anthropic" "$(h57_rows feat/h57-h1y)" "feat/h57-h1y anthropic claude-opus-5-5[1m] launcher headed-arm"
 h57_wt h1z; h57_run h1z "$h57/wt-h1z" claude-opus-5-5

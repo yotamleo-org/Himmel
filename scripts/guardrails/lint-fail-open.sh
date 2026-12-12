@@ -330,7 +330,6 @@ lang_of() {
         *.sh|*.bash) printf 'sh' ;;
         *.mjs) printf 'mjs' ;;
         *.js|*.ts|*.cjs) printf 'js' ;;
-        claude-codex) printf 'sh' ;;
         *) return 1 ;;
     esac
 }
@@ -369,7 +368,6 @@ else
     f="$root/scripts/graphify/refresh-graph-map.sh"
     [ -f "$f" ] || { echo "lint-fail-open.sh: expected guard-surface file missing: $f" >&2; exit 2; }
     shell_files+=("$f")
-    [ -f "$root/scripts/claude-codex" ] && shell_files+=("$root/scripts/claude-codex")
     find_out=$(find "$root/scripts/lanes" -type f -name '*.sh' -not -path '*/bench/*' 2>"$find_err") || { echo "lint-fail-open.sh: find failed under $root/scripts/lanes: $(cat "$find_err")" >&2; exit 2; }
     while IFS= read -r f; do
         [ -n "$f" ] || continue

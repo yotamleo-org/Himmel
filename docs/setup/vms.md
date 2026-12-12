@@ -39,8 +39,7 @@ are in the header comment of its script.
 - **Dependency upgrade.** `HIMMEL_VM_E2E_UPGRADE=1` makes the validator run
   `scripts/vm/upgrade-path-e2e.sh` after a green symmetry pass (also runnable
   alone). The upgrade targets are stage inputs (`UPGRADE_AST_GREP_VERSION`,
-  `UPGRADE_GRAPHIFY_VERSION`, `UPGRADE_CLIPROXY_VERSION`,
-  `UPGRADE_CLIPROXY_SHA256`), not repo pins. Restore `suite-ready-v4` and power
+  `UPGRADE_GRAPHIFY_VERSION`), not repo pins. Restore `suite-ready-v4` and power
   off after.
 - **Over-install.** `HIMMEL_VM_E2E_OVERINSTALL=1` makes the validator run
   `scripts/vm/over-install-e2e.sh` after a green symmetry pass (also runnable
@@ -67,8 +66,6 @@ model, prompt and `scripts/lib/claude-headless.sh` replay it with no model call
 (`HIMMEL_REPLAY_MODE=auto|record|replay-only`; evidence in
 `$HIMMEL_REPLAY_ROOT/evidence/last.json`). It replays only the inputs it keys on,
 so do not widen it to checks whose point is live plumbing.
-`scripts/setup/cli-proxy-lane.sh` accepts `CLIPROXY_API_VERSION` +
-`CLIPROXY_API_SHA256` (both required together) to install a non-pinned release.
 
 The upgrade-path counterpart `scripts/test-luna-upgrade-vm.sh [user@host] [port]
 [identity]` stages the real
@@ -237,13 +234,6 @@ user `himmel`:
 
 Keep NAT port forwards on loopback (`127.0.0.1`), set with `modifyvm` so they
 survive a power cycle. Run one VM at a time.
-
-**claudex guest.** `himmel-claudex` (host port `2229`) is a linked clone of
-`ubuntu_new` that carries the claudex lane. The operator makes
-the Codex login inside the guest; a session then starts with `scripts/vm/launch-guest.sh
---lane claudex --classifier-model <m> --debug-file <guest path> himmel-claudex
-<prompt-file>` (auto permission mode, never a skip-permissions flag). The full
-order is in [testing.md](../internals/testing.md#claudex-lane-on-a-test-vm).
 
 Two guest types are supported: an Ubuntu **desktop** guest set up by
 `ubuntu-vm-setup.py`, and an Ubuntu **server** cloud image provisioned by
@@ -461,11 +451,11 @@ bash scripts/vm/vm-maintain.sh run <vm>
 bash scripts/vm/vm-maintain.sh probe <vm>
 ```
 
-`run` takes the vm-lock, boots the VM from its current state (no restore), runs `apt update` and `apt upgrade`, brings claude and the CLIProxyAPI binary to the pins in `scripts/machine-setup/installer-pins.sh` and `scripts/setup/cli-proxy-lane.sh`, brings codex to npm latest, powers off, snapshots in place as `maint-YYYYMMDD-HHMM`, records it, and deletes `maint-*` snapshots beyond the last 3. A failed step prints `FAILED <step>`, takes no snapshot and leaves the record alone; the VM is powered off either way. Set `HIMMEL_VM_LOCK_WAIT=<seconds>` to wait behind another worker.
+`run` takes the vm-lock, boots the VM from its current state (no restore), runs `apt update` and `apt upgrade`, brings claude to the pin in `scripts/machine-setup/installer-pins.sh`, brings codex to npm latest, powers off, snapshots in place as `maint-YYYYMMDD-HHMM`, records it, and deletes `maint-*` snapshots beyond the last 3. A failed step prints `FAILED <step>`, takes no snapshot and leaves the record alone; the VM is powered off either way. Set `HIMMEL_VM_LOCK_WAIT=<seconds>` to wait behind another worker.
 
 `vmsdk` cannot scan a powered-off VM for host `.env` files, so the plain `run` uses the `vmsdk` verb `scan-down-snapshot <name>`: it scans the running guest, powers it off and then snapshots. A secret-bearing file stops the run with `FAILED secret-scan <files>` before power off and before any snapshot. `run <vm> --no-secret-scan` powers off and snapshots with no scan: use it only by hand, after checking the VM holds no host copy (the run itself copies nothing from the host), never as a standing command and never in a schedule.
 
-`probe` reads the login files in the guest, makes no model call, is silent when every login is live, reads the VM's current state only (it does not probe each saved snapshot), and prints the exact login command for each expired one (claude, codex, cli-proxy), paging the operator once per CLI. "Live" means not provably expired; a token revoked on the server side only shows on a real turn.
+`probe` reads the login files in the guest, makes no model call, is silent when every login is live, reads the VM's current state only (it does not probe each saved snapshot), and prints the exact login command for each expired one (claude, codex), paging the operator once per CLI. "Live" means not provably expired; a token revoked on the server side only shows on a real turn.
 
 A snapshot that holds a login is never cloned: maintain and snapshot the VM in place.
 

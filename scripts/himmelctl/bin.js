@@ -119,7 +119,7 @@ commands:
   --version [--all]       print the himmel version, git describe string and
                           commit; --all also prints one line per updatable
                           component (himmel checkout, plugins, jira CLI, qmd,
-                          hermes, luna template, cli-proxy pin, node/npm/bun)
+                          hermes, luna template, node/npm/bun)
                           with installed vs available — read-only; exit 1 when
                           any is behind, 3 when none is but one is unknown
   profile              inspect/toggle the two-tier plugin profile — thin

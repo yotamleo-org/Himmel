@@ -13,7 +13,6 @@ seeded scripts/_new-worktree.sh
 seeded scripts/handover/chief-kit/series-next.sh
 seeded scripts/handover/chief-kit/shepherd.sh
 seeded scripts/telegram/dispatch-lane.sh
-seeded scripts/telegram/spawn-claudex.ts
 seeded scripts/eval/lane-quality/run.sh
 seeded scripts/eval/graphify-ab/run.sh
 no-session scripts/ci/knockout-gate.sh

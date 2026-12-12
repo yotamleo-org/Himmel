@@ -3,7 +3,7 @@
 // object, injected per-dispatch via `claude --settings` (lever-b) so lane
 // workers run lean while the operator's own ~/.claude stays full. Zero-dep ESM,
 // mirroring resolve.mjs — the CI lanes-suite runs node --test over this dir.
-// Consumed by the Bun spawn scripts (spawn-glm.ts / spawn-claudex.ts import
+// Consumed by the Bun spawn scripts (the lane spawn scripts import
 // resolveProfileByName) and by a small CLI (measurement / launcher use).
 import { readFileSync, existsSync, lstatSync, openSync, fstatSync, closeSync, realpathSync, constants } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -940,7 +940,7 @@ if (isMain(import.meta.url)) {
       if (argv[i] === '--lane') {
         if (argv[i + 1] === undefined) die(2, 'plugin-profiles: --lane requires a value');
         lane = argv[++i];
-        if (!/^[a-z]+$/.test(lane)) die(2, `plugin-profiles: --lane "${lane}" must be a lane name such as native or claudex`);
+        if (!/^[a-z]+$/.test(lane)) die(2, `plugin-profiles: --lane "${lane}" must be a lane name such as native or openrouter`);
         continue;
       }
       if (argv[i] !== '--add-plugins') die(2, `plugin-profiles: unknown argument "${argv[i]}"`);

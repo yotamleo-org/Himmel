@@ -215,13 +215,6 @@ else
     else
         fail "a tree without the launchers: expected exit 0, got $LINT_RC" "$(cat "$OUT")"
     fi
-    cp "$FIX/instance2-provider-fallback.sh.fxt" "$NG_DIR/scripts/claude-codex"
-    run_lint --root "$NG_DIR"
-    if [ "$LINT_RC" -eq 1 ] && grep -q 'fail-open(sentinel-not-denied)' "$OUT"; then
-        pass "a present scripts/claude-codex is still scanned"
-    else
-        fail "a present scripts/claude-codex: expected exit 1 naming sentinel-not-denied, got $LINT_RC" "$(cat "$OUT")"
-    fi
 fi
 rm -rf "$NG_DIR"
 
